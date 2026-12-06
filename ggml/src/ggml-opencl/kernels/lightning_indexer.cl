@@ -32,6 +32,76 @@ kernel void kernel_lightning_indexer(
         int use_shuffle
 ) {
     const int tid = get_local_id(0);
+    local int live_flag;
+#ifdef cl_khr_subgroup_shuffle
+    if (use_shuffle == 2) {
+        // Tiled prefill path: one work-group = 4 keys (16 lanes each) x 8 tokens. Each lane keeps its
+        // 8 strided K elements in registers and reuses them for all 8 tokens. Lane assignment and the
+        // 16-lane reduction tree match the generic path below, so results are bit-identical to it.
+        // Tiles whose mask is fully closed (e.g. above the causal diagonal) skip the K reads and math.
+        const int l16   = tid & 15;
+        const int key_t = get_group_id(0)*4 + tid/16;
+        const int tok0  = get_group_id(1)*8;
+        const int strm  = get_group_id(2);
+        const int ntok  = min(8, n_tokens - tok0);
+
+        global const char * mbase = mask + offset_m + (ulong) (strm % n_masks)*nbm3;
+        global float * out = (global float *) ((global char *) dst + offset_d) + ((ulong) strm*n_tokens + tok0)*n_keys;
+
+        if (tid == 0) { live_flag = 0; }
+        barrier(CLK_LOCAL_MEM_FENCE);
+        if (l16 == 0 && key_t < n_keys) {
+            int any = 0;
+            for (int t = 0; t < ntok; ++t) {
+                const float m = (float) ((global const half *) (mbase + (ulong) (tok0 + t)*nbm1))[key_t];
+                any |= (m > -3.0e4f) ? 1 : 0;
+            }
+            if (any) { atomic_or(&live_flag, 1); }
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+
+        if (live_flag == 0) {
+            if (l16 == 0 && key_t < n_keys) {
+                for (int t = 0; t < ntok; ++t) {
+                    out[(ulong) t*n_keys + key_t] = (float) ((global const half *) (mbase + (ulong) (tok0 + t)*nbm1))[key_t];
+                }
+            }
+            return;
+        }
+
+        global const char * kp = k + offset_k + (ulong) key_t*nbk2 + (ulong) strm*nbk3;
+        float kreg[8];
+        #pragma unroll
+        for (int j = 0; j < 8; ++j) {
+            const int i = l16 + 16*j;
+            kreg[j] = key_t < n_keys ? (type_k == 0 ? ((global const float *) kp)[i] : (float) ((global const half *) kp)[i]) : 0.0f;
+        }
+
+        for (int t = 0; t < ntok; ++t) {
+            const int token_t = tok0 + t;
+            global const char * qp = q + offset_q + (ulong) token_t*nbq2 + (ulong) strm*nbq3;
+            global const float * wp = (global const float *) (w + offset_w + (ulong) token_t*nbw1 + (ulong) strm*nbw3);
+            float score = 0.0f;
+            for (int h = 0; h < n_heads; ++h) {
+                global const float * q_head = (global const float *) (qp + (ulong) h*nbq1);
+                float sum = 0.0f;
+                #pragma unroll
+                for (int j = 0; j < 8; ++j) {
+                    sum = mad(q_head[l16 + 16*j], kreg[j], sum);
+                }
+                sum += sub_group_shuffle_xor(sum, 8);
+                sum += sub_group_shuffle_xor(sum, 4);
+                sum += sub_group_shuffle_xor(sum, 2);
+                sum += sub_group_shuffle_xor(sum, 1);
+                score = mad(fmax(sum, 0.0f), wp[h], score);
+            }
+            if (l16 == 0 && key_t < n_keys) {
+                out[(ulong) t*n_keys + key_t] = score + (float) ((global const half *) (mbase + (ulong) token_t*nbm1))[key_t];
+            }
+        }
+        return;
+    }
+#endif
     const int lane = tid & (use_shuffle ? 3 : 15);
     const int key = use_shuffle ? get_group_id(0)*16 + tid/4 : get_group_id(0)*4 + tid/16;
     const int token = get_group_id(1);

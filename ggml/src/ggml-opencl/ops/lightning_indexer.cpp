@@ -39,7 +39,11 @@ void ggml_cl_lightning_indexer(ggml_backend_t backend, const ggml_tensor * src0,
     const int n_keys    = src1->ne[2];
     const int n_masks   = src3->ne[3];
     // Keep the local-memory reduction for small grids or few heads.
-    const int use_shuffle = head_size == 128 && backend_ctx->has_khr_subgroup_shuffle && n_heads >= 32 && ggml_nelements(dst) >= 1024;
+    int use_shuffle = head_size == 128 && backend_ctx->has_khr_subgroup_shuffle && n_heads >= 32 && ggml_nelements(dst) >= 1024;
+    // Prefill with few heads: tile 8 tokens per work-group so K is reused and closed mask tiles are skipped.
+    static const bool tile_enabled = []() { const char * e = getenv("GGML_OCL_INDEXER_TILE"); return !e || atoi(e) != 0; }();
+    const bool tiled = tile_enabled && head_size == 128 && backend_ctx->has_khr_subgroup_shuffle && n_heads < 32 && n_tokens >= 8;
+    if (tiled) { use_shuffle = 2; }
     // BF16 tensors are stored as F16 on the device.
     const int type_k = src1->type == GGML_TYPE_F32 ? 0 : 1;
 
@@ -80,8 +84,9 @@ void ggml_cl_lightning_indexer(ggml_backend_t backend, const ggml_tensor * src0,
     CL_CHECK(clSetKernelArg(kernel, 24, sizeof(cl_ulong), &nbm3));
     CL_CHECK(clSetKernelArg(kernel, 25, sizeof(int),      &use_shuffle));
 
-    const int keys_per_group = use_shuffle ? 16 : 4;
-    size_t global_work_size[] = { (size_t) ((src1->ne[2] + keys_per_group - 1)/keys_per_group)*64, (size_t) src0->ne[2], (size_t) src0->ne[3] };
+    const int keys_per_group = (use_shuffle == 1 || (use_shuffle && !tiled)) ? 16 : 4;
+    const size_t token_groups = tiled ? (size_t) ((src0->ne[2] + 7)/8) : (size_t) src0->ne[2];
+    size_t global_work_size[] = { (size_t) ((src1->ne[2] + keys_per_group - 1)/keys_per_group)*64, token_groups, (size_t) src0->ne[3] };
     size_t local_work_size[]  = { 64, 1, 1 };
     backend_ctx->enqueue_ndrange_kernel(kernel, 3, global_work_size, local_work_size, dst);
 }
