@@ -14,6 +14,11 @@ struct ggml_cl_flash_attn_temp_buffer {
     }
 };
 
+static std::string fa_tile_skip_opts(const std::string & base) {
+    const char * e = getenv("GGML_OPENCL_FA_TILE_SKIP");
+    return (e && e[0] == '0') ? base + " -DFA_NO_TILE_SKIP" : base;
+}
+
 void ggml_cl_load_kernels_flash_attn(ggml_backend_opencl_context * backend_ctx) {
     cl_int err;
     const std::string & compile_opts = backend_ctx->kernel_compile_opts;
@@ -120,7 +125,7 @@ void ggml_cl_load_kernels_flash_attn(ggml_backend_opencl_context * backend_ctx) 
             CL_CHECK((backend_ctx->fa.kernel_fa_q8_rows_f32 = clCreateKernel(prog, "kernel_fa_q8_rows_f32", &err), err));
             CL_CHECK(clReleaseProgram(prog));
         }
-        prog = build_program_from_source(backend_ctx, kq_src.c_str(), compile_opts, /*fatal=*/false);
+        prog = build_program_from_source(backend_ctx, kq_src.c_str(), fa_tile_skip_opts(compile_opts), /*fatal=*/false);
         if (prog != nullptr) {
             CL_CHECK((backend_ctx->fa.kernel_mul_mm_q8_kq_p8 = clCreateKernel(prog, "kernel_mul_mm_q8_kq_p8", &err), err));
             CL_CHECK(clReleaseProgram(prog));
@@ -195,7 +200,7 @@ void ggml_cl_load_kernels_flash_attn(ggml_backend_opencl_context * backend_ctx) 
         const std::string kernel_src = read_file("mul_mm_q8_f32_kqv.cl");
 #endif
         cl_program prog = build_program_from_source_ex(backend_ctx->context, backend_ctx->device, kernel_src.c_str(),
-                                                      compile_opts, /*fatal=*/false);
+                                                      fa_tile_skip_opts(compile_opts), /*fatal=*/false);
         if (prog != nullptr) {
             CL_CHECK((backend_ctx->fa.kernel_mul_mm_q8_f32_kqv = clCreateKernel(prog, "kernel_mul_mm_q8_f32_kqv", &err), err));
             CL_CHECK(clReleaseProgram(prog));

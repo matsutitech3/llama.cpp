@@ -56,6 +56,7 @@ kernel void kernel_mul_mm_q8_f32_kqv(
 
     __local uint  sh_pq[KQV_TN][KQV_NB][8];
     __local float sh_pd[KQV_TN][KQV_NB];
+    __local int   sh_live[KQV_NB];
 
     float acc[KQV_TN];
     #pragma unroll
@@ -71,28 +72,38 @@ kernel void kernel_mul_mm_q8_f32_kqv(
     for (int bg = 0; bg < nblk; bg += KQV_NB) {
         const int nb_here = min(KQV_NB, nblk - bg);
 
-        // stage P: each (query, block) is 8 uints = two 16-byte loads
+        if (lid < KQV_NB) { sh_live[lid] = 0; }
+        barrier(CLK_LOCAL_MEM_FENCE);
+        for (int i = lid; i < KQV_TN*KQV_NB; i += KQV_WG) {
+            const int t  = i / KQV_NB;
+            const int bb = i % KQV_NB;
+            const int qi = qn0 + t;
+            const float w = (qi < n_q && bb < nb_here) ? pd[(pbase + qi)*nbp + bg + bb] : 0.0f;
+            sh_pd[t][bb] = w;
+#ifndef FA_NO_TILE_SKIP
+            if (w != 0.0f) { sh_live[bb] = 1; }
+#else
+            sh_live[bb] = 1;
+#endif
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+
+        // stage P of live blocks: each (query, block) is 8 uints = two 16-byte loads
         for (int i = lid; i < KQV_TN*KQV_NB*2; i += KQV_WG) {
             const int t  = i / (KQV_NB*2);
             const int bb = (i / 2) % KQV_NB;
             const int h  = (i & 1) * 4;
             const int qi = qn0 + t;
             uint4 v = (uint4)(0u);
-            if (qi < n_q && bb < nb_here) {
+            if (qi < n_q && bb < nb_here && sh_live[bb]) {
                 v = vload4(0, &pq[(pbase + qi)*nu + (size_t)(bg + bb)*8 + h]);
             }
             vstore4(v, 0, &sh_pq[t][bb][h]);
         }
-        for (int i = lid; i < KQV_TN*KQV_NB; i += KQV_WG) {
-            const int t  = i / KQV_NB;
-            const int bb = i % KQV_NB;
-            const int qi = qn0 + t;
-            sh_pd[t][bb] = (qi < n_q && bb < nb_here)
-                ? pd[(pbase + qi)*nbp + bg + bb] : 0.0f;
-        }
         barrier(CLK_LOCAL_MEM_FENCE);
 
         for (int bb = 0; bb < nb_here; ++bb) {
+            if (!sh_live[bb]) { continue; }
             const uint4 w0 = vload4(0, &vq[vbase + (size_t)(bg + bb)*8]);
             const uint4 w1 = vload4(0, &vq[vbase + (size_t)(bg + bb)*8 + 4]);
             const float dvs = (float)vd[vdbas + bg + bb];

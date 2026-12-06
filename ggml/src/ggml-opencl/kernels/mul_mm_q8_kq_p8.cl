@@ -48,6 +48,7 @@ kernel void kernel_mul_mm_q8_kq_p8(
     __local uint  sh_q [KQ_TN][KQ_DK_MAX/4];
     __local half  sh_qd[KQ_TN][KQ_DK_MAX/32];
     __local float p8_lds[1024];
+    __local int tile_live;
 
     const size_t qbase = (size_t)head*n_q;
     for (int i = lid; i < KQ_TN*(KQ_DK_MAX/16); i += KQ_WG) {
@@ -94,7 +95,25 @@ kernel void kernel_mul_mm_q8_kq_p8(
         const size_t kbase = ((size_t)head_kv*n_kv + kl)*nu;
         const size_t kdbas = ((size_t)head_kv*n_kv + kl)*nblk;
 
-        for (int b = 0; b < nblk; ++b) {
+        int nb_run = nblk;
+#ifndef FA_NO_TILE_SKIP
+        // A tile whose mask is closed for every query adds nothing: skip the dot products.
+        // Its P and block max/sum are still written, and the fixup zeros its weight.
+        if (lid == 0) { tile_live = 0; }
+        barrier(CLK_LOCAL_MEM_FENCE);
+        {
+            int mine = 0;
+            for (int t = 0; t < KQ_TN; ++t) {
+                const int n = qn0 + t;
+                if (n < n_q && (float) mrow[(size_t)n*mstride + kl] > -3.0e4f) { mine = 1; }
+            }
+            if (mine) { tile_live = 1; }
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+        if (tile_live == 0) { nb_run = 0; }
+#endif
+
+        for (int b = 0; b < nb_run; ++b) {
             const uint4 w0 = vload4(0, &kq[kbase + b*8]);
             const uint4 w1 = vload4(0, &kq[kbase + b*8 + 4]);
             const float dks = (float)kd[kdbas + b];
