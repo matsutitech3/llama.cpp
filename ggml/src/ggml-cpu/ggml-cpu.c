@@ -1690,6 +1690,75 @@ static void ggml_compute_forward_mul_mat_id_scale(
     }
 }
 
+
+// decode fast path: one token, F32 activations. Each thread quantizes its own copy, so no barrier is needed
+static bool ggml_mmid_decode_fast(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
+    static int en = -1;
+    if (en < 0) { const char * e = getenv("GGML_MMID_FAST"); en = !(e && e[0] == '0'); }
+    if (!en || params->use_ref) { return false; }
+
+    const struct ggml_tensor * src0 = dst->src[0];
+    const struct ggml_tensor * src1 = dst->src[1];
+    const struct ggml_tensor * ids  = dst->src[2];
+
+    if (dst->src[3] != NULL || ids->type != GGML_TYPE_I32 || ids->ne[1] != 1 || ids->ne[2] != 1) { return false; }
+    if (src1->type != GGML_TYPE_F32 || src1->ne[2] != 1 || src1->ne[3] != 1 || src0->ne[3] != 1) { return false; }
+
+    const enum ggml_type type = src0->type;
+    const enum ggml_type vdt  = type_traits_cpu[type].vec_dot_type;
+    ggml_from_float_t const from_float = type_traits_cpu[vdt].from_float;
+    ggml_vec_dot_t    const vec_dot    = type_traits_cpu[type].vec_dot;
+    if (vdt == GGML_TYPE_F32 || !from_float || !vec_dot) { return false; }
+    if (src0->nb[0] != ggml_type_size(type) || src1->nb[0] != sizeof(float) || dst->nb[0] != sizeof(float)) { return false; }
+
+    const int64_t ne00 = src0->ne[0];
+    const int64_t ne01 = src0->ne[1];
+    const int64_t ne11 = src1->ne[1];
+    if (src1->ne[0] != ne00 || ne11 > 32) { return false; }
+
+    const size_t row_size = ggml_row_size(vdt, ne00);
+    if ((size_t) ne11 * row_size > 32768) { return false; }
+
+    char buf[32768] __attribute__((aligned(64)));
+    uint32_t done = 0;
+
+    const int     ith   = params->ith;
+    const int     nth   = params->nth;
+    const int64_t n_ids = ids->ne[0];
+    const int64_t blck  = 16;
+    const int64_t nbr   = (ne01 + blck - 1) / blck;
+    const int64_t nblk  = n_ids * nbr;
+    const int64_t b0    = nblk * ith / nth;
+    const int64_t b1    = nblk * (ith + 1) / nth;
+
+    for (int64_t b = b0; b < b1; ++b) {
+        const int64_t id = b / nbr;
+        const int64_t r0 = (b % nbr) * blck;
+        const int64_t r1 = MIN(r0 + blck, ne01);
+        const int32_t ex = *(const int32_t *) ((const char *) ids->data + id * ids->nb[0]);
+        float * dst_col = (float *) ((char *) dst->data + id * dst->nb[1]);
+
+        if (ex < 0) {
+            memset(dst_col + r0, 0, (r1 - r0) * sizeof(float));
+            continue;
+        }
+
+        const int64_t i11 = id % ne11;
+        if (!(done & (1u << i11))) {
+            from_float((const float *) ((const char *) src1->data + i11 * src1->nb[1]), buf + i11 * row_size, ne00);
+            done |= 1u << i11;
+        }
+
+        const char * src0_cur = (const char *) src0->data + ex * src0->nb[2];
+        float tmp[16];
+        for (int64_t r = r0; r < r1; ++r) {
+            vec_dot(ne00, &tmp[r - r0], 0, src0_cur + r * src0->nb[1], 0, buf + i11 * row_size, 0, 1);
+        }
+        memcpy(dst_col + r0, tmp, (r1 - r0) * sizeof(float));
+    }
+    return true;
+}
+
 static void ggml_compute_forward_mul_mat_id(
         const struct ggml_compute_params * params,
               struct ggml_tensor * dst) {
@@ -1722,6 +1791,10 @@ static void ggml_compute_forward_mul_mat_id(
     GGML_ASSERT(nb0 <= nb1);
     GGML_ASSERT(nb1 <= nb2);
     GGML_ASSERT(nb2 <= nb3);
+
+    if (ggml_mmid_decode_fast(params, dst)) {
+        return;
+    }
 
     // row groups
     const int n_ids = ids->ne[0]; // n_expert_used
@@ -3255,6 +3328,38 @@ static int ggml_cpu_try_fuse_ops(
     return 0;
 }
 
+
+// ---- per-op profiling (GGML_OP_PROF=1), thread 0 only ----
+#define PROF_MAX 512
+struct prof_ent { char key[64]; double comp_us; double wait_us; long n; };
+static struct prof_ent g_prof[PROF_MAX];
+static int  g_prof_n = 0;
+static int  g_prof_on = -1;
+static int  g_prof_reg = 0;
+static int  g_prof_every = 200;
+static long g_prof_graphs = 0;
+static void ggml_prof_dump(void) {
+    static struct prof_ent tmp[PROF_MAX]; memcpy(tmp, g_prof, sizeof(g_prof)); int n0 = g_prof_n;
+    double tc=0, tw=0;
+    for (int i=0;i<g_prof_n;i++){tc+=g_prof[i].comp_us;tw+=g_prof[i].wait_us;}
+    {struct prof_ent * g_prof = tmp; int g_prof_n = n0;
+    fprintf(stderr, "\n=== GGML_OP_PROF (thread 0): compute %.1f ms, barrier-wait %.1f ms ===\n", tc/1000, tw/1000);
+    fprintf(stderr, "%-44s %9s %9s %7s %9s\n", "op[type,mode]", "comp_ms", "wait_ms", "calls", "us/call");
+    for (int k=0;k<g_prof_n;k++){
+        int b=k; for (int i=k+1;i<g_prof_n;i++) if (g_prof[i].comp_us+g_prof[i].wait_us > g_prof[b].comp_us+g_prof[b].wait_us) b=i;
+        struct prof_ent t=g_prof[k]; g_prof[k]=g_prof[b]; g_prof[b]=t;
+        fprintf(stderr, "%-44s %9.1f %9.1f %7ld %9.1f\n", g_prof[k].key, g_prof[k].comp_us/1000, g_prof[k].wait_us/1000, g_prof[k].n, (g_prof[k].comp_us+g_prof[k].wait_us)/(g_prof[k].n?g_prof[k].n:1));
+    }}
+}
+static struct prof_ent * ggml_prof_get(const struct ggml_tensor * node) {
+    char key[64];
+    const char * st = node->src[0] ? ggml_type_name(node->src[0]->type) : "-";
+    snprintf(key, sizeof(key), "%s[%s,%s]", ggml_op_name(node->op), st, (node->op == GGML_OP_MUL_MAT_ID ? node->ne[2] : node->ne[1]) > 1 ? "pp" : "tg");
+    for (int i=0;i<g_prof_n;i++) if (!strcmp(g_prof[i].key,key)) return &g_prof[i];
+    if (g_prof_n >= PROF_MAX) return &g_prof[PROF_MAX-1];
+    struct prof_ent * e = &g_prof[g_prof_n++]; memset(e,0,sizeof(*e)); snprintf(e->key,sizeof(e->key),"%s",key); return e;
+}
+
 static thread_ret_t ggml_graph_compute_thread(void * data) {
     struct ggml_compute_state * state = (struct ggml_compute_state *) data;
     struct ggml_threadpool    * tp    = state->threadpool;
@@ -3297,12 +3402,16 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
 
         // TODO: move fused-op detection into ggml_graph_plan so fusion decisions are made once at planning time
         // Try fused ops, fall back to normal compute
+        if (g_prof_on < 0) { const char * e = getenv("GGML_OP_PROF"); g_prof_on = (e && *e && *e != '0'); if (g_prof_on && atoi(e) > 1) g_prof_every = atoi(e); }
+        const int64_t prof_t0 = (g_prof_on && state->ith == 0) ? ggml_time_us() : 0;
         const int n_fused = ggml_cpu_try_fuse_ops(cgraph, node_n, &params, cplan);
+        struct ggml_tensor * prof_node = node;
         if (n_fused > 0) {
             node_n += n_fused;
         } else {
             ggml_compute_forward(&params, node);
         }
+        const int64_t prof_t1 = prof_t0 ? ggml_time_us() : 0;
 
         if (state->ith == 0 && cplan->abort_callback &&
                 cplan->abort_callback(cplan->abort_callback_data)) {
@@ -3313,6 +3422,11 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         if (node_n + 1 < cgraph->n_nodes) {
             ggml_barrier(state->threadpool);
         }
+        if (prof_t0) {
+            const int64_t prof_t2 = ggml_time_us();
+                        struct prof_ent * pe = ggml_prof_get(prof_node);
+            pe->comp_us += (double)(prof_t1 - prof_t0); pe->wait_us += (double)(prof_t2 - prof_t1); pe->n++;
+        }
     }
 
 #ifdef GGML_USE_OPENMP
@@ -3322,6 +3436,8 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
 #endif
 
     ggml_barrier(state->threadpool);
+
+    if (g_prof_on > 0 && state->ith == 0 && (++g_prof_graphs % g_prof_every) == 0) { ggml_prof_dump(); }
 
 #ifdef GGML_USE_CPU_RISCV64_SPACEMIT
     ggml_backend_cpu_riscv64_spacemit_clear_numa_thread_affinity_threaded(state->ith);
