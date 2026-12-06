@@ -877,7 +877,13 @@ void ggml_cl_mul_mat_id(ggml_backend_t backend, const ggml_tensor * src0, const 
     GGML_ASSERT(ne00 == ne10);
 
     // The matmul kernels only write the rows an expert owns, so zero the skipped rows here.
-    {
+    // The Adreno q4_0 GEMV writes its own zero rows.
+    bool gemv_writes_zero = false;
+#ifdef GGML_OPENCL_USE_ADRENO_KERNELS
+    gemv_writes_zero = src0->type == GGML_TYPE_Q4_0 && use_adreno_moe_kernels(backend_ctx, src0) &&
+                       use_adreno_moe_gemv_small_batch(backend_ctx, ne12, ne20, ne02);
+#endif
+    if (!gemv_writes_zero) {
         const cl_ulong nb1 = dst->nb[1];
         const cl_ulong nb2 = dst->nb[2];
         cl_kernel kernel_zero = backend_ctx->mul_mat_id.kernel_moe_zero_dst;

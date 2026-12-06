@@ -43,6 +43,7 @@ ggml_add_backend_library(${TARGET_NAME}
                          ops/abs.cpp
                          ops/xielu.cpp
                          ops/softplus.cpp
+                         ops/fused_ew.cpp
                          ops/repeat.cpp
                          ops/pad.cpp
                          ops/upscale.cpp

@@ -1153,6 +1153,15 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
         }
 #endif
 
+        if (!backend_ctx->disable_fusion) {
+            const int ew_len = ggml_opencl_ew_chain_len(cgraph, i);
+            if (ew_len >= 2) {
+                ggml_opencl_ew_chain_run(backend, cgraph, i, ew_len);
+                i += ew_len - 1;
+                continue;
+            }
+        }
+
         bool ok = ggml_cl_compute_forward(backend, node);
         if (!ok) {
             GGML_LOG_ERROR("%s: error: op not supported %s (%s)\n", __func__, node->name, ggml_op_name(node->op));

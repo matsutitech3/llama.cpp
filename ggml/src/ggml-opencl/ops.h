@@ -1103,3 +1103,6 @@ void ggml_cl_load_kernels_sum_rows(ggml_backend_opencl_context * backend_ctx);
 void ggml_cl_load_kernels_cumsum(ggml_backend_opencl_context * backend_ctx);
 void ggml_cl_load_kernels_glu(ggml_backend_opencl_context * backend_ctx);
 void ggml_cl_load_kernels_gated_delta_net(ggml_backend_opencl_context * backend_ctx);
+
+int  ggml_opencl_ew_chain_len(const struct ggml_cgraph * cgraph, int idx);
+void ggml_opencl_ew_chain_run(ggml_backend_t backend, const struct ggml_cgraph * cgraph, int idx, int len);
