@@ -1752,16 +1752,26 @@ __kernel void flash_attn_f32_f16_q1_vec_mq_split(
     const int kv_lo    = kv_start + sgid * kv_per_sg;
     const int kv_hi    = min(kv_end, kv_lo + kv_per_sg);
 
-    for (int k_idx = kv_lo; k_idx < kv_hi; ++k_idx) {
-        // skip keys masked for every head in the group, so K and V rows are not read
-        if (mask_base[0] != NULL) {
-            bool live = false;
+    // each lane tests one key of a chunk; live keys are compacted so masked keys cost no K/V reads
+    __local int live_idx[MQ_NSG_SPLIT][Q1_WG_SIZE];
+    for (int kb = kv_lo; kb < kv_hi; kb += Q1_WG_SIZE) {
+        const int k_mine = kb + tid_sg;
+        int is_live = k_mine < kv_hi ? 1 : 0;
+        if (is_live && mask_base[0] != NULL) {
+            int any = 0;
             #pragma unroll
             for (int h = 0; h < MQ_GQA; ++h) {
-                live = live || ((float) ((const global MASK_DATA_TYPE *) mask_base[h])[k_idx] > -3.0e4f);
+                any |= ((float) ((const global MASK_DATA_TYPE *) mask_base[h])[k_mine] > -3.0e4f) ? 1 : 0;
             }
-            if (!live) { continue; }
+            is_live = any;
         }
+        const int n_live = sub_group_reduce_add(is_live);
+        if (n_live == 0) { continue; }
+        const int pos = sub_group_scan_exclusive_add(is_live);
+        if (is_live) { live_idx[sgid][pos] = k_mine; }
+        sub_group_barrier(CLK_LOCAL_MEM_FENCE);
+    for (int c = 0; c < n_live; ++c) {
+        const int k_idx = live_idx[sgid][c];
         const ulong k_row_off = batch_idx * k_nb3 + head_kv_idx * k_nb2 + k_idx * k_nb1;
         const ulong v_row_off = batch_idx * v_nb3 + head_kv_idx * v_nb2 + k_idx * v_nb1;
         const global KV_DATA_TYPE4 * k_ptr = (const global KV_DATA_TYPE4 *) (k_base + k_row_off);
@@ -1822,6 +1832,8 @@ __kernel void flash_attn_f32_f16_q1_vec_mq_split(
                 o_acc[h][idx] = mad(p_h[h], v_vec, o_acc[h][idx] * sp_h[h]);
             }
         }
+    }
+        sub_group_barrier(CLK_LOCAL_MEM_FENCE);
     }
 
     // per-h cross-subgroup merge
