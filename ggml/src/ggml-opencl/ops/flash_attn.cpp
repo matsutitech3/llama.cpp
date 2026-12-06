@@ -3340,6 +3340,12 @@ static void ggml_cl_flash_attn_decompose_kq_p8(
 // GGML_OPENCL_FA_KQ_P8=0 disables U8 probabilities and int8 KQV.
 // GGML_OPENCL_FA_KQV_DIRECT=0 disables direct PV for small query batches.
 // GGML_OPENCL_FA_KQ_INT8=0 keeps F16 KQ; =1 enables int8 KQ for supported shapes.
+// Prefill through the masked-decode kernel: it skips keys that the mask closes for every head.
+static bool ggml_cl_fa_sparse_prefill() {
+    static const bool on = [] { const char * e = getenv("GGML_OPENCL_FA_SPARSE_PREFILL"); return e && e[0] && e[0] != '0'; }();
+    return on;
+}
+
 static bool ggml_cl_flash_attn_decompose_dispatch(
     ggml_backend_t backend,
     const ggml_tensor * q, const ggml_tensor * k, ggml_tensor * dst
@@ -3359,6 +3365,9 @@ static bool ggml_cl_flash_attn_decompose_dispatch(
     }();
 
     if (env == 0) {
+        return false;
+    }
+    if (ggml_cl_fa_sparse_prefill() && q->ne[1] > 1) {
         return false;
     }
 
@@ -3630,7 +3639,7 @@ void ggml_cl_flash_attn(ggml_backend_t backend, const ggml_tensor * q, const ggm
                                     backend_ctx->has_subgroup_shuffle) ||
                                    ((d_head_q == 256 || d_head_q == 512) && (mq_gqa == 4 || mq_gqa == 8)) ||
                                    mq_decode_x2e);
-    const bool mq_decode_shape = mq_decode_kernel && n_q == 1;
+    const bool mq_decode_shape = mq_decode_kernel && (n_q == 1 || (n_q > 1 && ggml_cl_fa_sparse_prefill() && dst->src[3] != nullptr));
     // compile on the first call for this shape (the warmup is a prefill), not on the first decode
     if (mq_decode_kernel) {
         ggml_opencl_ensure_fa_f32_f16_mq_decode(backend_ctx, d_head_q, d_head_v, mq_gqa);
@@ -3915,7 +3924,7 @@ void ggml_cl_flash_attn(ggml_backend_t backend, const ggml_tensor * q, const ggm
         static const int N_MAX_VEC_NQ  = (vec_nq_env != NULL && vec_nq_env[0] != '\0')
                                            ? atoi(vec_nq_env) : 1;
 
-        const bool nq_in_vec_range = (n_q >= 1) && (n_q <= N_MAX_VEC_NQ);
+        const bool nq_in_vec_range = (n_q >= 1) && (n_q <= N_MAX_VEC_NQ || (n_q > 1 && mq_decode_shape));
         const bool nq1_only        = (n_q == 1);
 
         // Cluster-parallel decode default on for Adreno X2E/X1E
@@ -4219,7 +4228,11 @@ void ggml_cl_flash_attn(ggml_backend_t backend, const ggml_tensor * q, const ggm
         int n_splits = (n_kv + fd_kv_per_split - 1) / fd_kv_per_split;
         if (n_splits < FD_MIN_SPLITS) { n_splits = FD_MIN_SPLITS; }
         if (n_splits > fd_max_splits) { n_splits = fd_max_splits; }
-        if (use_fd_mq_decode) {
+        if (use_fd_mq_decode && n_q > 1) {
+            // many queries already fill the GPU: few splits keep the partial buffer small
+            static const int sp_splits = [] { const char * e = getenv("GGML_OPENCL_FA_SPARSE_SPLITS"); return (e && e[0]) ? atoi(e) : 4; }();
+            n_splits = std::max(1, std::min(n_splits, sp_splits));
+        } else if (use_fd_mq_decode) {
             const size_t wg_per_split = (size_t) n_head_kv * n_batch;
             const size_t wg_target = 4 * (size_t) backend_ctx->fa.compute_units;
             while (wg_per_split * n_splits < wg_target && n_splits < fd_max_splits &&
