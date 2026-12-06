@@ -1753,6 +1753,15 @@ __kernel void flash_attn_f32_f16_q1_vec_mq_split(
     const int kv_hi    = min(kv_end, kv_lo + kv_per_sg);
 
     for (int k_idx = kv_lo; k_idx < kv_hi; ++k_idx) {
+        // skip keys masked for every head in the group, so K and V rows are not read
+        if (mask_base[0] != NULL) {
+            bool live = false;
+            #pragma unroll
+            for (int h = 0; h < MQ_GQA; ++h) {
+                live = live || ((float) ((const global MASK_DATA_TYPE *) mask_base[h])[k_idx] > -3.0e4f);
+            }
+            if (!live) { continue; }
+        }
         const ulong k_row_off = batch_idx * k_nb3 + head_kv_idx * k_nb2 + k_idx * k_nb1;
         const ulong v_row_off = batch_idx * v_nb3 + head_kv_idx * v_nb2 + k_idx * v_nb1;
         const global KV_DATA_TYPE4 * k_ptr = (const global KV_DATA_TYPE4 *) (k_base + k_row_off);
