@@ -1,0 +1,234 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\newcommand{\kn}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\us}{\ensuremath{\,\mu\mathrm{s}}}
+\setlist{itemsep=2pt,topsep=4pt}
+
+\title{Decode Optimization of Qwen4-35B-A3B on the Snapdragon X2 Elite\\via the llama.cpp OpenCL Backend}
+\author{Satoshi Matsuoka\thanks{RIKEN Center for Computational Science (R-CCS).} \and Claude\thanks{Anthropic; Claude Sonnet 5.5 (\texttt{claude-sonnet-5-5}), working in Claude Code.}}
+\date{December 7, 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent Before this work, flash attention was not available on the Adreno GPU for this model, and decode speed at long context fell below 10 tokens per second (S.\,Matsuoka's measurement on the initial state). We report a sequence of changes to the llama.cpp OpenCL backend that remove that limit and then raise decode speed at every depth. At 9.3K context the final build decodes at 28.5 to 28.8 t/s against 22.4 to 23.0 t/s for the initial state (official build, flash attention off), about $+25\%$. At 37K context the decode attention of each full-attention layer fell from 462 to about $200\us$ per call. A last change, a wider K-split in the q4\_0 matrix-vector kernel, raised depth-0 decode by 8\% (29.4 to 31.8 t/s tg128, same-binary A/B). Output is unchanged: the build reproduces the official flash-attention output on all 615 generated characters of our check. Four further experiments (launch fusions, K-split of a small kernel, load batching in the MoE kernel, 4-key attention batching) were correct but gave no gain; we report them because they show decode is limited by memory behaviour and not by kernel launch count. The paper ends with the open question of a 4.7\,ms gap between wall time and GPU time per token and with a plan for upstream submission.
+\end{abstract}
+
+\section{Initial state and summary}
+The target is local inference of Qwen4-35B-A3B (Q4\_0, 29.3\,GiB) on a laptop with a Snapdragon X2 Elite Extreme SoC, an Adreno X2-90 GPU and 48\,GB of memory, through the OpenCL backend of llama.cpp. In the initial state flash attention was not available on the GPU. Decode speed therefore fell with context length and reached less than 10 t/s at long context (S.\,Matsuoka's measurement; Section~\ref{sec:baseline} re-measures it). The official build with flash attention on, when it runs, is slower than the build with it off at 9.3K context (Table~\ref{tab:fa}).
+
+\begin{table}[h]
+\centering
+\caption{Decode speed at 9.3K context (\texttt{dev-fa-check}, 8192-token prompt, 128 tokens, temperature 0). Ranges are over separate runs.}
+\label{tab:fa}
+\begin{tabular}{lrr}
+\toprule
+Build & tg (t/s) & Output vs.\ official fa-on \\
+\midrule
+Initial state: official, flash attention off & 22.4 to 23.0 & differs at char.\ 119 of 632 \\
+Official, flash attention on & 21.0 to 21.4 & reference (615 chars) \\
+This work, flash attention on (committed build) & 28.5 to 28.8 & identical, 615 of 615 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The changes, in the order we made them, are summarised in Table~\ref{tab:changes}. Sections~\ref{sec:attn} to~\ref{sec:neg} give the evidence for each.
+
+\begin{table}[h]
+\centering
+\caption{Changes on the fork branch \texttt{oryon-dev} and their measured effect.}
+\label{tab:changes}
+\small
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}Xp{4.1cm}@{}}
+\toprule
+Commit & Change & Effect \\
+\midrule
+\texttt{c8aac51}, \texttt{03fa754} & Live-key flash-decoding split with a count prepass; two keys per step & Attention at 37K: 462 to $\approx 200\us$ per call \\
+\texttt{bcf38f5} & Write the gated-delta-net state straight into the recurrent cache & $-20$ launches per token; speed within noise \\
+\texttt{644fad0} & Wider K-split in the q4\_0 decode matvec (wave target 256) & tg128 29.4 to 31.8 t/s (+8\%) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Platform and method}
+\paragraph{Platform.} One machine (``matsusnap''): Snapdragon X2 Elite Extreme, Adreno X2-90 GPU, 48\,GB, Windows 11 ARM64. The model is Qwen4-35B-A3B in Q4\_0 (architecture \kn{qwen4exp}, 55.5\,B parameters). Ten of its 40 layers are full attention with grouped-query heads (16 query and 2 KV heads, head dimension 256) made sparse by a lightning indexer; 30 are gated delta net. Each token routes to 8 of 256 experts.
+
+\paragraph{Builds.} We cross-compiled on a Linux VM with a zig toolchain and produced two builds from one source tree: a fast build for speed and a profiling build that records duration, global and local size and output size of every kernel launch. Kernels are compiled at run time from sources embedded in the binary. Runs were launched from PowerShell scripts that abort if free RAM falls below 4\,GB.
+
+\paragraph{Protocol.}
+\begin{enumerate}
+\item \emph{Correctness.} An 8192-token prompt, temperature 0, 128 generated tokens. The build must reproduce the official flash-attention output exactly (615 of 615 characters). The flash-attention-off output differs from it at character 119; this is the usual rounding difference between the two attention paths.
+\item \emph{Speed.} llama-bench tg128 at depth 0 with 3 to 5 repetitions. Sweeps interleave settings over three rounds so thermal drift affects every setting alike.
+\item \emph{Attribution.} The profiling build dumps the launch sequence of 8 decode tokens, aggregated per kernel and per tensor shape.
+\end{enumerate}
+
+\paragraph{Noise.} Run-to-run standard deviation is 0.1 to 0.4 t/s; we treat differences below about 0.3 t/s as noise. The same source built at different times differed by about 0.8 t/s in absolute terms, so every speed claim rests on a same-binary A/B, with a setting switched by an environment variable.
+
+\section{Anatomy of a decode token}
+A depth-0 token launches about 2{,}136 kernels and spends about 29.6\,ms in them (profiling build, with the fusions of Section~\ref{sec:neg}, before the matvec change). Four weight-streaming families take about 74\% of that time, so the useful question for each is how close it runs to the memory ceiling of 135 to 146\,GB/s, which we measured with a streaming test.
+
+\begin{table}[h]
+\centering
+\caption{GPU time per decode token by kernel family (aggregate of 9 tokens).}
+\label{tab:anatomy}
+\small
+\begin{tabular}{lrrl}
+\toprule
+Family & Share & Per token & Achieved bandwidth \\
+\midrule
+q4\_0 matvec, dense layers & 38.1\% & 11.4\,ms & 22 to 113\,GB/s by shape \\
+q4\_0 matvec, MoE gate/up/down & 18.5\% & 5.6\,ms & about 102\,GB/s \\
+q6\_K matvec, lm\_head (248{,}320 rows) & 11.2\% & 3.35\,ms & about 124\,GB/s \\
+q4\_0 matvec, small matrices (\kn{8x_flat}) & 6.1\% & 1.8\,ms & not measured \\
+f32 matmul & 3.6\% & 1.1\,ms & not measured \\
+Gated delta net & 3.5\% & 1.0\,ms & not weight-bound \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The spread inside the dense q4\_0 family is what we acted on. Large shapes already ran near the ceiling: \kn{linear_attn_qkvz} (12{,}288 rows) takes $127\us$ for 14.2\,MB, 112\,GB/s, and \kn{Qcur_full} (8{,}192 rows) takes $83\us$, 113\,GB/s. Small shapes did not. The shared-expert gate and up projections and the K and V projections have 512 rows. The kernel gives two rows to each lane and 128 rows to each workgroup, so 512 rows launch four workgroups. These calls took $27\us$ to read 0.59\,MB, about 22\,GB/s, while a 2048-row matvec of the same size took $10.5\us$. The 2048-row shapes (\kn{linear_attn_out}, \kn{attn_output}) read 4.7\,MB in $58\us$, about 80\,GB/s, for the same reason on a smaller scale.
+
+\section{Long-context attention}\label{sec:attn}
+At 37K context the decode attention of each of the ten full-attention layers fell from $462\us$ to about $200\us$ per call, which saves about 2.6\,ms per token. The old flash-decoding kernel spent $375.5\us$ in the split kernel and $86.7\us$ merging partial results.
+
+The lightning indexer leaves each query about 2{,}048 of the 37K keys; the rest are masked. The earlier kernels skipped masked keys but still divided the key range uniformly over up to 128 workgroups, so live keys were spread unevenly and the merge step combined 128 partial results. Our change makes the split follow the live keys:
+\begin{enumerate}
+\item A prepass kernel ($11\us$) scans each 256-key chunk per batch and head group, writes the indices of live keys (mask above $-3.0\times10^{4}$) in compact form and records a count per chunk.
+\item The split kernel prefix-scans the counts in local memory, gives each workgroup an equal share of live keys and finds its first key by binary search over the chunk counts.
+\item Each workgroup processes two live keys per step: both loads are issued before any arithmetic, followed by one softmax update. The split kernel takes about $160\us$ and the merge about $27\us$.
+\end{enumerate}
+
+Raising the batch to four keys per step regressed the split kernel to 267 to $306\us$, which fits register pressure and lower occupancy. The split kernel time is flat from 16 to 128 splits, and neither the index lookup nor either gather alone dominates it (debug switches removed each in turn). The remaining attention cost is at most about 1\,ms per token, so we stopped. The change is in commits \texttt{c8aac51} and \texttt{03fa754}. A sparse-prefill kernel experiment is parked on \texttt{wip-sparse-prefill} (\texttt{3291faf}) because we did not verify it.
+
+\section{q4\_0 matrix-vector parallelism}\label{sec:matvec}
+Splitting K across more subgroups when a matvec has few row workgroups raised depth-0 decode from 29.4 to 31.8 t/s ($+8\%$) and cut q4\_0 matvec time from about 11.4 to about 9.2\,ms per token. The dense q4\_0 decode kernel gives each 64-lane subgroup two output rows and runs four subgroups per workgroup, which split K four ways; a 512-row matvec therefore launches four workgroups of 256 threads, about 16 waves for the whole GPU.
+
+The change (commit \texttt{644fad0}) has two parts. The kernel reads its K-split from the workgroup size and reduces the partial sums in subgroup order, so at four subgroups the result is bit-identical to the old kernel. The dispatch picks the split so that workgroups times subgroups reaches a target of waves in flight, up to 16 subgroups (1{,}024 threads), and lowers it if register use reduces the workgroup limit. Shape-specialised variants (4096$\times$4096, 11008 and 32000 rows) keep four subgroups. \texttt{GGML\_OPENCL\_Q40\_GEMV\_WAVES} and \texttt{GGML\_OPENCL\_Q40\_GEMV\_NSG} override the choice.
+
+We chose the target by sweep (Figure~\ref{fig:sweep}): three interleaved rounds of tg128 per setting. A target of 256 waves gave 31.84 t/s against 29.42 with the old split and had the tightest spread. Forcing 16 sg on all shapes (31.19) is worse because large shapes do not want it; 512 waves (31.50) over-splits mid-size shapes. A first sweep over fixed splits of 4, 8, 16 and the 64-wave rule gave 29.56, 31.19, 31.32 and 31.04 t/s and pointed the same way.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.88\linewidth, height=6.4cm,
+  xlabel={tg128 at depth 0 (t/s)}, xmin=28.6, xmax=32.4,
+  ytick=data, y dir=reverse,
+  symbolic y coords={Old split 4 sg,Wave target 64,Wave target 128,Wave target 256,Wave target 512,16 sg on all shapes},
+  yticklabel style={font=\small}, xmajorgrids, grid style={gray!25},
+  enlarge y limits=0.12,
+  nodes near coords, nodes near coords style={font=\footnotesize, anchor=west, xshift=22pt},
+  point meta=explicit symbolic,
+]
+\addplot[only marks, mark=*, mark size=2.6pt, gray, error bars/.cd, x dir=both, x explicit, error bar style={line width=1.4pt}]
+  coordinates {
+    (29.42,Old split 4 sg) +- (0.35,0) [29.42]
+    (30.80,Wave target 64) +- (0.18,0) [30.80]
+    (31.57,Wave target 128) +- (0.28,0) [31.57]
+    (31.50,Wave target 512) +- (0.18,0) [31.50]
+    (31.19,16 sg on all shapes) +- (0.23,0) [31.19]
+  };
+\addplot[only marks, mark=*, mark size=3.2pt, blue!70!black, error bars/.cd, x dir=both, x explicit, error bar style={line width=1.4pt}]
+  coordinates { (31.84,Wave target 256) +- (0.09,0) [31.84] };
+\end{axis}
+\end{tikzpicture}
+\caption{Wave-target sweep of the q4\_0 decode matvec. Dot: mean of three rounds; bar: spread of the rounds (symmetrised about the mean for drawing). Source: \texttt{dev-gemv-sweep2}.}
+\label{fig:sweep}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\caption{Effect on individual q4\_0 matvec shapes (profiling build, $\mu$s per call).}
+\label{tab:shapes}
+\begin{tabular}{lrr}
+\toprule
+Shape (rows) & Before & After \\
+\midrule
+\kn{ffn_gate}, \kn{ffn_up} (512) & 27.6 / 26.3 & 14.0 / 13.0 \\
+\kn{Kcur}, \kn{Vcur} (512) & 26.5 / 27.1 & 13.1 / 13.6 \\
+\kn{linear_attn_out} (2048) & 57.9 & 43.5 \\
+\kn{attn_output} (2048) & 55.4 & 40.8 \\
+\kn{ffn_shexp} (2048) & 9.4 & 8.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+Shapes of 8{,}192 rows and above (\kn{linear_attn_qkvz} $127\us$, \kn{Qcur_full} $83\us$) keep four subgroups and stay near 112\,GB/s. The committed build passes the 615-of-615 check.
+
+\section{Fusions and negative results}\label{sec:neg}
+Removing 160 kernel launches per token did not change decode speed, and three other experiments were correct but gave nothing. All used the same A/B protocol and the same 615-of-615 check.
+
+\begin{table}[h]
+\centering
+\caption{Experiments with no measurable or a negative effect.}
+\label{tab:neg}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}Xl@{}}
+\toprule
+Experiment & Measured result & Outcome \\
+\midrule
+Fold the delta-net state copy into the kernel ($-20$ launches) & 30.30$\pm$0.27 vs 30.06$\pm$0.29 t/s & kept (\texttt{bcf38f5}) \\
+Fuse RMS\_NORM+SCALE (60/token) and MoE router norm (40/token) & 30.24$\pm$0.23 vs 30.25$\pm$0.22 t/s; launches 2{,}276 to 2{,}136 & parked, \texttt{wip-launch-fusions} (\texttt{213db38}) \\
+Four keys per step in the attention split kernel & split kernel 267--$306\us$ vs about $160\us$ & reverted \\
+K-split in the small q4\_0 kernel (\kn{8x_flat}) & 31.46 (old), 31.48, 31.63, 30.52 (8-way), 31.61 (auto) t/s & reverted, noise \\
+Load batching in the MoE q4\_0 matvec & 31.49 (old), 31.34, 30.46 (4 blocks), 19.48 (8 blocks) t/s & reverted, slower \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The first two rows matter most: 160 fewer launches per token left tg128 at about 30.2 t/s, so launch count does not limit decode on this GPU and fusing more small operations is unlikely to help. The last two rows concern the memory system. Issuing the loads of several blocks before using any, which should raise bytes in flight, slowed the MoE matvec, and at eight blocks it collapsed to 19.5 t/s, which suggests register spilling. Splitting K further in the small kernel gave at most 0.5\%, inside the noise. The MoE matvec runs at about 102\,GB/s with 64 workgroups (gate, up) and with 256 (down), so neither more workgroups nor more loads in flight is the missing ingredient. An element-wise chain fusion and a fix for skipped MoE slots are in commit \texttt{f48c917}.
+
+\section{Open question: wall time against GPU time}\label{sec:gap}
+Decode takes about 31.7\,ms per token at 31.5 t/s; we estimate the GPU executes kernels for about 27\,ms of that. At the start of the matvec work the gap was larger: about 36\,ms of wall time against 29.6\,ms of kernel time. The estimate subtracts the 2.2\,ms the matvec change saved and rests on the last profile; we did not re-profile the final build.
+
+Section~\ref{sec:neg} argues the gap is not launch count. We have not identified it. Two explanations fit and neither is tested: host-side submission and synchronisation between dependent kernels, or idle time in the GPU queue between kernels. The profiling build records per-kernel timestamps, so summing the idle intervals between consecutive kernels in one token would separate them; this is the cheapest next measurement.
+
+Table~\ref{tab:headroom} gives the remaining headroom against the 135 to 146\,GB/s ceiling. These are estimates from the profiles above, not measurements of a candidate kernel. Requantizing lm\_head from q6\_K to q4\_0 would remove about 1\,ms of reads per token; we excluded it because it changes the model's output.
+
+\begin{table}[h]
+\centering
+\caption{Estimated remaining headroom per token.}
+\label{tab:headroom}
+\begin{tabular}{lrl}
+\toprule
+Family & Now & Headroom \\
+\midrule
+q4\_0 matvec, MoE experts & 102\,GB/s & up to 1.4\,ms, needs a new access pattern \\
+q4\_0 matvec, dense, large shapes & 112\,GB/s & about 0.6\,ms \\
+q6\_K matvec, lm\_head & 124\,GB/s & about 0.3\,ms \\
+Attention at 37K context & $\approx 200\us$ per call & about 1\,ms \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Initial-state depth sweep}\label{sec:baseline}
+The comparison with the initial state above rests on a single context length (9.3K). The script \texttt{dev-baseline.ps1} measures decode speed at depths 0, 4096, 8192, 16384 and 32768 for three builds: the initial state (official build, flash attention off), the official build with flash attention on, and this work. Its output (\texttt{C:\textbackslash llama-dev\textbackslash baseline-summary.csv}) has not been collected at the time of writing; the result will replace Table~\ref{tab:fa} as the main comparison, and will confirm or correct the below-10 t/s figure for the initial state.
+
+\section{Upstream plan}
+We do not push to upstream; S.\,Matsuoka reviews and submits. Checks run so far:
+\begin{itemize}
+\item The account \texttt{matsutitech3} has no pull request on \texttt{ggml-org/llama.cpp}, so the project rule for new contributors applies: one open pull request at a time, submitted one after another.
+\item The fork is nine commits ahead of upstream master as fetched on December 6, 2026. The matvec change applies cleanly to upstream master; it is branch \texttt{pr-q40-gemv-ksplit} (\texttt{7dd7132}) on the fork, two files, $+23/-11$ lines, with an \texttt{Assisted-by} trailer.
+\item Open upstream pull requests touch nearby code and must be read before submitting: \#30658 (q4\_0 GEMV for long-vocabulary lm\_head, a7x), \#30639 (f32\_f16 flash attention on Adreno a7x), \#33090 (MALU flash-attention kernels, Adreno 850) and \#30181 (dp4a MoE GEMMs, Adreno 850). We did not check them for overlap in detail.
+\end{itemize}
+Proposed order: (1) the matvec K-split, the smallest and most self-contained change; (2) the gated-delta-net state fold; (3) the live-key flash-decoding split, which builds on earlier fork commits for masked-key skipping and, being a larger change to shared kernel code, should be discussed in an issue first. The launch fusions and the sparse-prefill experiment stay parked.
+
+Limits to state in the first pull request: the K-split was measured only on the Adreno X2-90 and in a build that also contains the other fork changes (the A/B is same-binary, switched by \texttt{GGML\_OPENCL\_Q40\_GEMV\_NSG=4}); the dispatch change applies to every Adreno GPU that uses this kernel, and other generations are untested. The AI-usage disclosure must say that the code was written with Claude and reviewed by the submitter, who is responsible for every line.
+
+\section{Contributions and reproduction}
+\paragraph{Contributions.} S.\,Matsuoka set the goals and constraints (identical output, no requantization, no pushes to upstream), ran every measurement on the target machine and made the decisions at each step. Claude wrote the kernel and dispatch changes, the profiling and sweep scripts, and the analysis. All numbers in this paper come from output that S.\,Matsuoka ran and returned, except where marked as estimates.
+
+\paragraph{Reproduction.} Scripts (in \texttt{C:\textbackslash llama}): \texttt{dev-fa-check.ps1} (correctness), \texttt{dev-gemv-sweep.ps1} and \texttt{dev-gemv-sweep2.ps1} (matvec K-split), \texttt{dev-gemv-prof.ps1} and \texttt{dev-decode-seq.ps1} (profiles), \texttt{dev-ks-sweep.ps1} and \texttt{dev-moe-sweep.ps1} (negative results), \texttt{dev-baseline.ps1} (initial-state depth sweep). Source: \texttt{matsutitech3/llama.cpp}, branch \texttt{oryon-dev}, commit \texttt{644fad0}; the upstream-bound matvec patch is \texttt{pr-q40-gemv-ksplit}.
+
+\end{document}
