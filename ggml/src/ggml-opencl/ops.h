@@ -138,6 +138,7 @@ struct ggml_opencl_norm_kernels {
 
 struct ggml_opencl_rms_norm_kernels {
     cl_kernel kernel_rms_norm;
+    cl_kernel kernel_rms_norm_scale;
     cl_kernel kernel_rms_norm_mul;
     cl_kernel kernel_rms_norm_mul_add;
 };
@@ -1023,6 +1024,7 @@ void ggml_cl_mul_mat_q6_K_f32_adreno(ggml_backend_t backend, const ggml_tensor *
 void ggml_cl_mul_mat_q5_K_f32_adreno(ggml_backend_t backend, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst);
 
 // fused ops
+void ggml_opencl_op_rms_norm_scale_fused(ggml_backend_t backend, ggml_tensor * rms_norm_tensor, ggml_tensor * scale_tensor);
 void ggml_opencl_op_rms_norm_fused(ggml_backend_t backend, ggml_tensor * rms_norm_tensor, ggml_tensor * mul_tensor);
 void ggml_opencl_op_rms_norm_mul_add_fused(ggml_backend_t backend, ggml_tensor * rms_norm_tensor, ggml_tensor * mul_tensor, ggml_tensor * add_tensor);
 void ggml_opencl_op_norm_fused(ggml_backend_t backend, ggml_tensor * norm_tensor, ggml_tensor * mul_tensor, ggml_tensor * add_tensor);
@@ -1106,4 +1108,6 @@ void ggml_cl_load_kernels_glu(ggml_backend_opencl_context * backend_ctx);
 void ggml_cl_load_kernels_gated_delta_net(ggml_backend_opencl_context * backend_ctx);
 
 int  ggml_opencl_ew_chain_len(const struct ggml_cgraph * cgraph, int idx);
+bool ggml_opencl_moe_norm_can_fuse(const struct ggml_cgraph * cgraph, int idx);
+void ggml_opencl_moe_norm_run(ggml_backend_t backend, const struct ggml_cgraph * cgraph, int idx);
 void ggml_opencl_ew_chain_run(ggml_backend_t backend, const struct ggml_cgraph * cgraph, int idx, int len);

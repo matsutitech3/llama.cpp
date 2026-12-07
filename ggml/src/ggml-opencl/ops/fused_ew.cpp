@@ -237,3 +237,89 @@ void ggml_opencl_ew_chain_run(ggml_backend_t backend, const ggml_cgraph * cgraph
     size_t global[3] = { (size_t) (ggml_nelements(last) / 4), 1, 1 };
     backend_ctx->enqueue_ndrange_kernel(kernel, 3, global, nullptr, last);
 }
+
+
+// MoE router weight normalisation: sum_rows + clamp + div over rows of 8 experts in one launch.
+// Same arithmetic as kernel_sum_rows_f32_4 (two dot() halves added), kernel_clamp and kernel_div.
+static cl_kernel moe_norm_kernel(ggml_backend_opencl_context * backend_ctx) {
+    static cl_kernel kernel = nullptr;
+    if (kernel == nullptr) {
+        const char * src =
+            "kernel void kernel_moe_weights_norm8(\n"
+            "    global char * src, ulong offs, global char * dst, ulong offd,\n"
+            "    ulong nbs1, ulong nbd1, float cmin, float cmax, int nrows) {\n"
+            "  const int r = get_global_id(0);\n"
+            "  if (r >= nrows) { return; }\n"
+            "  global const float4 * x = (global const float4 *)(src + offs + r*nbs1);\n"
+            "  const float4 a = x[0];\n"
+            "  const float4 b = x[1];\n"
+            "  const float sum = dot(a, (float4)(1.0f)) + dot(b, (float4)(1.0f));\n"
+            "  const float c = sum < cmin ? cmin : (sum > cmax ? cmax : sum);\n"
+            "  global float4 * y = (global float4 *)(dst + offd + r*nbd1);\n"
+            "  y[0] = (float4)(a.s0 / c, a.s1 / c, a.s2 / c, a.s3 / c);\n"
+            "  y[1] = (float4)(b.s0 / c, b.s1 / c, b.s2 / c, b.s3 / c);\n"
+            "}\n";
+        cl_int err;
+        cl_program prog = build_program_from_source(backend_ctx, src, backend_ctx->kernel_compile_opts);
+        kernel = clCreateKernel(prog, "kernel_moe_weights_norm8", &err);
+        CL_CHECK(err);
+        CL_CHECK(clReleaseProgram(prog));
+    }
+    return kernel;
+}
+
+// nodes idx..idx+2 = SUM_ROWS, CLAMP, DIV
+bool ggml_opencl_moe_norm_can_fuse(const struct ggml_cgraph * cgraph, int idx) {
+    static const bool on = [] { const char * e = getenv("GGML_OPENCL_FUSE_MOE_NORM"); return !(e && e[0] == '0'); }();
+    if (!on || idx + 2 >= cgraph->n_nodes) { return false; }
+    const ggml_tensor * sr = cgraph->nodes[idx];
+    const ggml_tensor * cl = cgraph->nodes[idx + 1];
+    const ggml_tensor * dv = cgraph->nodes[idx + 2];
+    if (sr->op != GGML_OP_SUM_ROWS || cl->op != GGML_OP_CLAMP || dv->op != GGML_OP_DIV) { return false; }
+    const ggml_tensor * x = sr->src[0];
+    if (cl->src[0] != sr || dv->src[0] != x || dv->src[1] != cl) { return false; }
+    if (x->type != GGML_TYPE_F32 || dv->type != GGML_TYPE_F32 || x->ne[0] != 8 || x->ne[2] != 1 || x->ne[3] != 1) { return false; }
+    if (x->nb[0] != sizeof(float) || dv->nb[0] != sizeof(float) || (x->nb[1] % 16) != 0 || (dv->nb[1] % 16) != 0) { return false; }
+    if (cl->ne[0] != 1 || cl->ne[1] != x->ne[1] || dv->ne[0] != 8 || dv->ne[1] != x->ne[1]) { return false; }
+    if (!x->extra || !dv->extra) { return false; }
+    // sum_rows and clamp outputs must have no other consumer
+    for (int i = idx + 3; i < cgraph->n_nodes; ++i) {
+        for (int j = 0; j < GGML_MAX_SRC; ++j) {
+            const ggml_tensor * s = cgraph->nodes[i]->src[j];
+            if (s == sr || s == cl) { return false; }
+        }
+    }
+    return true;
+}
+
+void ggml_opencl_moe_norm_run(ggml_backend_t backend, const struct ggml_cgraph * cgraph, int idx) {
+    ggml_backend_opencl_context * backend_ctx = (ggml_backend_opencl_context *) backend->context;
+    const ggml_tensor * x  = cgraph->nodes[idx]->src[0];
+    const ggml_tensor * cl = cgraph->nodes[idx + 1];
+    const ggml_tensor * dv = cgraph->nodes[idx + 2];
+    const ggml_tensor_extra_cl * ex = (const ggml_tensor_extra_cl *) x->extra;
+    const ggml_tensor_extra_cl * ed = (const ggml_tensor_extra_cl *) dv->extra;
+    const cl_ulong offs = ex->offset + x->view_offs;
+    const cl_ulong offd = ed->offset + dv->view_offs;
+    const cl_ulong nbs1 = x->nb[1];
+    const cl_ulong nbd1 = dv->nb[1];
+    float cmin, cmax;
+    memcpy(&cmin, (const float *) cl->op_params + 0, sizeof(float));
+    memcpy(&cmax, (const float *) cl->op_params + 1, sizeof(float));
+    const int nrows = (int) x->ne[1];
+
+    cl_kernel k = moe_norm_kernel(backend_ctx);
+    int a = 0;
+    CL_CHECK(clSetKernelArg(k, a++, sizeof(cl_mem),   &ex->data_device));
+    CL_CHECK(clSetKernelArg(k, a++, sizeof(cl_ulong), &offs));
+    CL_CHECK(clSetKernelArg(k, a++, sizeof(cl_mem),   &ed->data_device));
+    CL_CHECK(clSetKernelArg(k, a++, sizeof(cl_ulong), &offd));
+    CL_CHECK(clSetKernelArg(k, a++, sizeof(cl_ulong), &nbs1));
+    CL_CHECK(clSetKernelArg(k, a++, sizeof(cl_ulong), &nbd1));
+    CL_CHECK(clSetKernelArg(k, a++, sizeof(float),    &cmin));
+    CL_CHECK(clSetKernelArg(k, a++, sizeof(float),    &cmax));
+    CL_CHECK(clSetKernelArg(k, a++, sizeof(int),      &nrows));
+    size_t gws[1] = { (size_t) ((nrows + 63) / 64) * 64 };
+    size_t lws[1] = { 64 };
+    backend_ctx->enqueue_ndrange_kernel(k, 1, gws, lws, (ggml_tensor *) dv);
+}

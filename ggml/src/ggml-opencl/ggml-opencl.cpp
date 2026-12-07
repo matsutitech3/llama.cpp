@@ -1061,6 +1061,7 @@ static bool ggml_opencl_can_fuse(const ggml_backend_opencl_context * backend_ctx
 static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggml_cgraph * cgraph) {
     ggml_backend_opencl_context *backend_ctx = (ggml_backend_opencl_context *)backend->context;
 
+    static const bool rms_scale_fuse = [] { const char * e = getenv("GGML_OPENCL_FUSE_RMS_SCALE"); return !(e && e[0] == '0'); }();
     int skip_cpy = -1;   // state copy already done by the delta-net kernel
     static const bool gdn_state_fuse = [] { const char * e = getenv("GGML_OPENCL_FUSE_GDN_STATE"); return !(e && e[0] == '0'); }();
     for (int i = 0; i < cgraph->n_nodes; i++) {
@@ -1142,6 +1143,19 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
             i++;
             continue;
         }
+        // rms_norm + scale (qwen q/k pre-delta-net norms): one launch
+        if (!backend_ctx->disable_fusion && rms_scale_fuse && node->op == GGML_OP_RMS_NORM &&
+            ggml_opencl_can_fuse(backend_ctx, cgraph, i, { GGML_OP_RMS_NORM, GGML_OP_SCALE })) {
+            ggml_tensor * sc = cgraph->nodes[i+1];
+            float bias; memcpy(&bias, (const float *) sc->op_params + 1, sizeof(float));
+            if (bias == 0.0f && node->type == GGML_TYPE_F32 && sc->type == GGML_TYPE_F32 &&
+                node->src[0]->type == GGML_TYPE_F32 && ggml_is_contiguous(sc) && node->ne[0] % 4 == 0 &&
+                node->src[0]->nb[0] == sizeof(float)) {
+                ggml_opencl_op_rms_norm_scale_fused(backend, node, sc);
+                i++;
+                continue;
+            }
+        }
         // Fuse mul_mat(Wg,x) + mul_mat(Wu,x) + glu - fold the FFN's two decode
         // GEMVs and the GLU into one dispatch. q4_K only (guarded below); the
         // fused kernel uses the same accumulation/reduction order and the same
@@ -1171,6 +1185,12 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
                 skip_cpy = j;
                 continue;
             }
+        }
+
+        if (!backend_ctx->disable_fusion && node->op == GGML_OP_SUM_ROWS && ggml_opencl_moe_norm_can_fuse(cgraph, i)) {
+            ggml_opencl_moe_norm_run(backend, cgraph, i);
+            i += 2;
+            continue;
         }
 
         if (!backend_ctx->disable_fusion) {
