@@ -4922,6 +4922,18 @@ void ggml_cl_mul_mat_q4_0_f32_adreno(ggml_backend_t backend, const ggml_tensor *
         // the K-split count changes; the mc3 kernel reads it via get_local_size(1). The
         // ne1==1 base kernel hardcodes N_SIMDGROUP=4, so it always stays at 4.
         int mc3_nsg = (use_q40_mc3 && ne01 < 4096) ? 8 : 4;
+        if (!use_q40_mc3 && kernel == backend_ctx->mul_mat.kernel_gemv_noshuffle_q4_0_f32) {
+            // Few row-pair WGs leave the GPU idle: split K over more subgroups until ~256 waves are in flight
+            static const int nsg_env = getenv("GGML_OPENCL_Q40_GEMV_NSG") ? atoi(getenv("GGML_OPENCL_Q40_GEMV_NSG")) : 0;
+            static const int waves   = getenv("GGML_OPENCL_Q40_GEMV_WAVES") ? atoi(getenv("GGML_OPENCL_Q40_GEMV_WAVES")) : 256;
+            const int wgs = CEIL_DIV(ne01/2, 64);
+            mc3_nsg = nsg_env > 0 ? nsg_env : 4;
+            if (nsg_env <= 0) {
+                while (mc3_nsg < 16 && wgs * mc3_nsg < waves) mc3_nsg *= 2;
+            }
+            const size_t max_wg = backend_ctx->get_kernel_workgroup_size(kernel);
+            while (mc3_nsg > 4 && (size_t)(64 * mc3_nsg) > max_wg) mc3_nsg /= 2;
+        }
         if (use_q40_mc3) {
             // Register pressure can lower the kernel limit below the device limit.
             const size_t max_workgroup_size = backend_ctx->get_kernel_workgroup_size(kernel);
