@@ -620,14 +620,22 @@ static void ggml_opencl_ensure_fa_f32_f16_mq_decode(ggml_backend_opencl_context 
         }
         cl_int err;
         cl_kernel kernel = clCreateKernel(prog, kernel_name, &err);
+        cl_kernel live_kernel = nullptr;
+        if (err == CL_SUCCESS && !cluster) {
+            cl_int err_live;
+            live_kernel = clCreateKernel(prog, "flash_attn_f32_f16_mq_live_count", &err_live);
+            if (err_live != CL_SUCCESS) { live_kernel = nullptr; }
+        }
         clReleaseProgram(prog);
         if (err != CL_SUCCESS) {
             continue;
         }
         if (!ggml_opencl_fa_kernel_fits_wg(backend_ctx, kernel, wg, kernel_name, dk, dv)) {
             clReleaseKernel(kernel);
+            if (live_kernel) { clReleaseKernel(live_kernel); }
             continue;
         }
+        if (live_kernel) { fa.f32_f16_mq_decode_live[key] = live_kernel; }
         fa.f32_f16_mq_decode[key] = kernel;
         fa.f32_f16_mq_decode_wg[key] = wg;
         fa.f32_f16_mq_decode_hs[key] = head_sub;
@@ -4228,10 +4236,13 @@ void ggml_cl_flash_attn(ggml_backend_t backend, const ggml_tensor * q, const ggm
             }
         }
         const int kv_per_split = (n_kv + n_splits - 1) / n_splits;
+        static const bool live_env_on = [] { const char * e = getenv("GGML_OPENCL_FD_LIVE"); return !(e && e[0] == '0'); }();
+        static const int live_env_splits = [] { const char * e = getenv("GGML_OPENCL_FD_LIVE_SPLITS"); return (e && e[0]) ? atoi(e) : 32; }();
 
         const int fa_partial_floats = 2 + d_head_v;
+        const int n_splits_alloc = std::max(n_splits, std::min(std::max(1, live_env_splits), fd_max_splits));
         const size_t partial_size_bytes =
-            (size_t) n_batch * n_head * n_q * n_splits * fa_partial_floats * sizeof(float);
+            (size_t) n_batch * n_head * n_q * n_splits_alloc * fa_partial_floats * sizeof(float);
 
         ggml_cl_flash_attn_temp_buffer temp_partial;
         cl_mem partial_buffer;
@@ -4256,6 +4267,60 @@ void ggml_cl_flash_attn(ggml_backend_t backend, const ggml_tensor * q, const ggm
         }
 
         cl_kernel k_split = fd_k_split;
+
+        // live-key split: prepass lists the live keys, split kernel gives each work-group an equal share of them
+        const bool k_split_plain = [&] {
+            static std::map<cl_kernel, bool> cache;
+            auto it = cache.find(fd_k_split);
+            if (it != cache.end()) { return it->second; }
+            char name[128] = {0};
+            clGetKernelInfo(fd_k_split, CL_KERNEL_FUNCTION_NAME, sizeof(name) - 1, name, NULL);
+            const bool plain = strcmp(name, "flash_attn_f32_f16_q1_vec_mq_split") == 0;
+            cache[fd_k_split] = plain;
+            return plain;
+        }();
+        const int live_chunks = (n_kv + 255) / 256;
+        cl_kernel k_live = nullptr;
+        if (live_env_on && k_split_plain && use_fd_mq_decode && n_q == 1 && mask_buffer != NULL && live_chunks <= 1024 &&
+            backend_ctx->fa.f32_f16_mq_decode.count(mq_decode_key) > 0 &&
+            backend_ctx->fa.f32_f16_mq_decode.at(mq_decode_key) == fd_k_split &&
+            backend_ctx->fa.f32_f16_mq_decode_live.count(mq_decode_key) > 0) {
+            k_live = backend_ctx->fa.f32_f16_mq_decode_live.at(mq_decode_key);
+        }
+        const int n_live_groups = n_head_kv * fd_head_sub * n_batch;
+        cl_mem live_idx_buffer = partial_buffer;
+        cl_mem live_cnt_buffer = partial_buffer;
+        size_t live_idx_bytes = 0;
+        if (k_live) {
+            live_idx_bytes = (size_t) n_live_groups * live_chunks * 256 * sizeof(int);
+            const size_t live_cnt_bytes = (size_t) n_live_groups * live_chunks * sizeof(int);
+            if (live_idx_bytes > backend_ctx->fa.fd_live.size || live_cnt_bytes > backend_ctx->fa.fd_live_cnt.size) {
+                CL_CHECK(clFinish(backend_ctx->queue));
+                backend_ctx->fa.fd_live.allocate(backend_ctx->context, std::max(live_idx_bytes, backend_ctx->fa.fd_live.size));
+                backend_ctx->fa.fd_live_cnt.allocate(backend_ctx->context, std::max(live_cnt_bytes, backend_ctx->fa.fd_live_cnt.size));
+            }
+            live_idx_buffer = backend_ctx->fa.fd_live.buffer;
+            live_cnt_buffer = backend_ctx->fa.fd_live_cnt.buffer;
+        }
+        if (k_live) {
+            int a = 0;
+            CL_CHECK(clSetKernelArg(k_live, a++, sizeof(cl_mem),   &mask_buffer));
+            CL_CHECK(clSetKernelArg(k_live, a++, sizeof(cl_ulong), &offset_mask));
+            CL_CHECK(clSetKernelArg(k_live, a++, sizeof(cl_ulong), &mask_nb2));
+            CL_CHECK(clSetKernelArg(k_live, a++, sizeof(cl_ulong), &mask_nb3));
+            CL_CHECK(clSetKernelArg(k_live, a++, sizeof(int),      &mask_ne2));
+            CL_CHECK(clSetKernelArg(k_live, a++, sizeof(int),      &mask_ne3));
+            CL_CHECK(clSetKernelArg(k_live, a++, sizeof(int),      &n_kv));
+            CL_CHECK(clSetKernelArg(k_live, a++, sizeof(int),      &n_head_kv));
+            CL_CHECK(clSetKernelArg(k_live, a++, sizeof(int),      &live_chunks));
+            CL_CHECK(clSetKernelArg(k_live, a++, sizeof(cl_mem),   &live_idx_buffer));
+            CL_CHECK(clSetKernelArg(k_live, a++, sizeof(cl_mem),   &live_cnt_buffer));
+            size_t live_lws[3] = { 64, 1, 1 };
+            size_t live_gws[3] = { 64, (size_t) n_live_groups, (size_t) live_chunks };
+            backend_ctx->enqueue_ndrange_kernel(k_live, 3, live_gws, live_lws, dst);
+            n_splits = std::max(1, live_env_splits);
+            if (n_splits > fd_max_splits) { n_splits = fd_max_splits; }
+        }
         int argi = 0;
         CL_CHECK(clSetKernelArg(k_split, argi++, sizeof(cl_mem),   &extra_q->data_device));
         CL_CHECK(clSetKernelArg(k_split, argi++, sizeof(cl_ulong), &offset_q));
@@ -4324,6 +4389,13 @@ void ggml_cl_flash_attn(ggml_backend_t backend, const ggml_tensor * q, const ggm
         CL_CHECK(clSetKernelArg(k_split, argi++, sizeof(cl_mem),   &partial_buffer));
         CL_CHECK(clSetKernelArg(k_split, argi++, sizeof(int),      &n_splits));
         CL_CHECK(clSetKernelArg(k_split, argi++, sizeof(int),      &kv_per_split));
+        if (k_split_plain) {
+            const int live_mode = k_live ? 1 : 0;
+            CL_CHECK(clSetKernelArg(k_split, argi++, sizeof(cl_mem), &live_idx_buffer));
+            CL_CHECK(clSetKernelArg(k_split, argi++, sizeof(cl_mem), &live_cnt_buffer));
+            CL_CHECK(clSetKernelArg(k_split, argi++, sizeof(int),    &live_mode));
+            CL_CHECK(clSetKernelArg(k_split, argi++, sizeof(int),    &live_chunks));
+        }
 
         // MQ split kernel uses MQ_NSG_SPLIT subgroups and one WG per (kv_head, batch, split)
         // matches Q1_WG_SIZE * NSG (MQ_GQA=4 -> 256; MQ_GQA=8 -> 192)

@@ -1619,6 +1619,59 @@ __kernel void flash_attn_f32_f16_q1_vec_mq(
 #define FA_HEAD_SUB 1
 #endif
 
+#define LIVE_CHUNK 256
+#define LIVE_MAX_CHUNKS 1024
+
+#ifdef FA_MQ_SPLIT_ONLY
+// per (batch, head group, 256-key chunk): ascending list of keys live for any of the group's heads, and their count
+REQD_SUBGROUP_SIZE_64
+__kernel void flash_attn_f32_f16_mq_live_count(
+    const global void * mask_void,
+    const ulong mask_offset,
+    const ulong mask_nb2,
+    const ulong mask_nb3,
+    const int mask_ne2,
+    const int mask_ne3,
+    const int n_kv,
+    const int n_head_kv,
+    const int n_chunks,
+    global int * live_idx,
+    global int * live_cnt
+) {
+    const int lane = get_local_id(0);
+    const int hgb  = get_global_id(1);
+    const int chunk = get_global_id(2);
+    const int hgroups     = n_head_kv * FA_HEAD_SUB;
+    const int batch_idx   = hgb / hgroups;
+    const int hg          = hgb % hgroups;
+    const int head_kv_idx = hg / FA_HEAD_SUB;
+    const int head_sub    = hg % FA_HEAD_SUB;
+    const int k0 = chunk * LIVE_CHUNK + lane * 4;
+
+    const global char * mb = (const global char *) mask_void + mask_offset + (ulong) (batch_idx % mask_ne3) * mask_nb3;
+    int live[4] = {0, 0, 0, 0};
+    #pragma unroll
+    for (int h = 0; h < MQ_GQA; ++h) {
+        const int head_idx = head_kv_idx * (MQ_GQA * FA_HEAD_SUB) + head_sub * MQ_GQA + h;
+        const global MASK_DATA_TYPE * m = (const global MASK_DATA_TYPE *) (mb + (ulong) (head_idx % mask_ne2) * mask_nb2);
+        #pragma unroll
+        for (int j = 0; j < 4; ++j) {
+            if (k0 + j < n_kv && (float) m[k0 + j] > -3.0e4f) { live[j] = 1; }
+        }
+    }
+    const int c     = live[0] + live[1] + live[2] + live[3];
+    const int excl  = sub_group_scan_exclusive_add(c);
+    const int total = sub_group_reduce_add(c);
+    global int * out = live_idx + ((ulong) hgb * n_chunks + chunk) * LIVE_CHUNK + excl;
+    int w = 0;
+    #pragma unroll
+    for (int j = 0; j < 4; ++j) {
+        if (live[j]) { out[w++] = k0 + j; }
+    }
+    if (lane == 0) { live_cnt[hgb * n_chunks + chunk] = total; }
+}
+#endif
+
 REQD_SUBGROUP_SIZE_64
 __kernel void flash_attn_f32_f16_q1_vec_mq_split(
     const global void * q_void, ulong q_offset,
@@ -1646,7 +1699,11 @@ __kernel void flash_attn_f32_f16_q1_vec_mq_split(
     const int mask_ne3,
     global float * partial_void,
     const int n_splits,
-    const int kv_per_split
+    const int kv_per_split,
+    const global int * live_idx_buf,
+    const global int * live_cnt,
+    const int live_mode,
+    const int n_chunks
 ) {
     const int tid              = get_local_id(0);
     const int sgid             = tid / Q1_WG_SIZE;
@@ -1663,8 +1720,8 @@ __kernel void flash_attn_f32_f16_q1_vec_mq_split(
     const int head_sub    = hg % FA_HEAD_SUB;
 #define FA_MQS_HEAD_IDX(h) (head_kv_idx * (MQ_GQA * FA_HEAD_SUB) + head_sub * MQ_GQA + (h))
 
-    const int kv_start = split_idx * kv_per_split;
-    const int kv_end   = min(kv_start + kv_per_split, n_kv);
+    const int kv_start = live_mode ? 0 : split_idx * kv_per_split;
+    const int kv_end   = live_mode ? n_kv : min(kv_start + kv_per_split, n_kv);
 
     const ulong record_stride = (ulong) FA_PARTIAL_FLOATS;
 
@@ -1735,6 +1792,43 @@ __kernel void flash_attn_f32_f16_q1_vec_mq_split(
         for (int h = 0; h < MQ_GQA; ++h) mask_base[h] = NULL;
     }
 
+    // live mode: prefix sum of per-chunk live counts, then this split takes an equal share of live keys
+    __local int live_pre[LIVE_MAX_CHUNKS + 1];
+    int p_lo = 0, p_hi = 0;
+    if (live_mode) {
+        const global int * cnt = live_cnt + (ulong) kvhead_batch_idx * n_chunks;
+        if (sgid == 0) {
+            int carry = 0;
+            for (int b = 0; b < n_chunks; b += Q1_WG_SIZE) {
+                const int c = b + tid_sg;
+                const int v = c < n_chunks ? cnt[c] : 0;
+                const int ex = sub_group_scan_exclusive_add(v);
+                if (c < n_chunks) { live_pre[c] = carry + ex; }
+                carry += sub_group_reduce_add(v);
+            }
+            if (tid_sg == 0) { live_pre[n_chunks] = carry; }
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+        const int total = live_pre[n_chunks];
+        const int lps   = (total + n_splits - 1) / n_splits;
+        p_lo = split_idx * lps;
+        p_hi = min(p_lo + lps, total);
+        if (p_lo >= p_hi) {
+            if (tid == 0) {
+                #pragma unroll
+                for (int h = 0; h < MQ_GQA; ++h) {
+                    const int head_idx = FA_MQS_HEAD_IDX(h);
+                    const ulong rec_idx = ((((ulong) batch_idx * n_head + head_idx) * n_q + q_idx)
+                                           * n_splits + split_idx);
+                    global float * rec = partial_void + rec_idx * record_stride;
+                    rec[0] = FA_M_INIT;
+                    rec[1] = 0.0f;
+                }
+            }
+            return;
+        }
+    }
+
     ACC_TYPE4 o_acc[MQ_GQA][Q1V_DV_PER_THREAD];
     ACC_TYPE  m_i[MQ_GQA];
     ACC_TYPE  l_i[MQ_GQA];
@@ -1747,28 +1841,42 @@ __kernel void flash_attn_f32_f16_q1_vec_mq_split(
     }
 
     // each subgroup independently sweeps its slice of the split's kv range.
-    const int kv_len   = kv_end - kv_start;
+    const int kv_len   = live_mode ? (p_hi - p_lo) : (kv_end - kv_start);
     const int kv_per_sg = (kv_len + MQ_NSG_SPLIT - 1) / MQ_NSG_SPLIT;
-    const int kv_lo    = kv_start + sgid * kv_per_sg;
-    const int kv_hi    = min(kv_end, kv_lo + kv_per_sg);
+    const int kv_lo    = (live_mode ? p_lo : kv_start) + sgid * kv_per_sg;
+    const int kv_hi    = min(live_mode ? p_hi : kv_end, kv_lo + kv_per_sg);
 
     // each lane tests one key of a chunk; live keys are compacted so masked keys cost no K/V reads
     __local int live_idx[MQ_NSG_SPLIT][Q1_WG_SIZE];
     for (int kb = kv_lo; kb < kv_hi; kb += Q1_WG_SIZE) {
         const int k_mine = kb + tid_sg;
-        int is_live = k_mine < kv_hi ? 1 : 0;
-        if (is_live && mask_base[0] != NULL) {
-            int any = 0;
-            #pragma unroll
-            for (int h = 0; h < MQ_GQA; ++h) {
-                any |= ((float) ((const global MASK_DATA_TYPE *) mask_base[h])[k_mine] > -3.0e4f) ? 1 : 0;
+        int n_live;
+        if (live_mode) {
+            // k_mine is a position in the live list: find its chunk, then read the key index
+            n_live = min(Q1_WG_SIZE, kv_hi - kb);
+            if (k_mine < kv_hi) {
+                int lo = 0, hi = n_chunks;
+                while (hi - lo > 1) {
+                    const int mid = (lo + hi) >> 1;
+                    if (live_pre[mid] <= k_mine) { lo = mid; } else { hi = mid; }
+                }
+                live_idx[sgid][tid_sg] = live_idx_buf[((ulong) kvhead_batch_idx * n_chunks + lo) * LIVE_CHUNK + (k_mine - live_pre[lo])];
             }
-            is_live = any;
+        } else {
+            int is_live = k_mine < kv_hi ? 1 : 0;
+            if (is_live && mask_base[0] != NULL) {
+                int any = 0;
+                #pragma unroll
+                for (int h = 0; h < MQ_GQA; ++h) {
+                    any |= ((float) ((const global MASK_DATA_TYPE *) mask_base[h])[k_mine] > -3.0e4f) ? 1 : 0;
+                }
+                is_live = any;
+            }
+            n_live = sub_group_reduce_add(is_live);
+            if (n_live == 0) { continue; }
+            const int pos = sub_group_scan_exclusive_add(is_live);
+            if (is_live) { live_idx[sgid][pos] = k_mine; }
         }
-        const int n_live = sub_group_reduce_add(is_live);
-        if (n_live == 0) { continue; }
-        const int pos = sub_group_scan_exclusive_add(is_live);
-        if (is_live) { live_idx[sgid][pos] = k_mine; }
         sub_group_barrier(CLK_LOCAL_MEM_FENCE);
     for (int c = 0; c < n_live; ++c) {
         const int k_idx = live_idx[sgid][c];

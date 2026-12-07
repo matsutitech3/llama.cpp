@@ -507,7 +507,10 @@ struct ggml_opencl_fa_kernels {
     std::map<std::tuple<int, int, int>, size_t>    f32_f16_mq_decode_wg;
     std::map<std::tuple<int, int, int>, int>       f32_f16_mq_decode_hs;
     std::set<std::tuple<int, int, int>>           f32_f16_mq_decode_attempted;
+    std::map<std::tuple<int, int, int>, cl_kernel> f32_f16_mq_decode_live;
     ggml_cl_buffer fd_partial;
+    ggml_cl_buffer fd_live;
+    ggml_cl_buffer fd_live_cnt;
     cl_uint compute_units = 0;
     // kv-head-coalesced vec decode
     std::map<std::pair<int, int>, cl_kernel> f32_f16_q1_vec_mq;
@@ -1123,6 +1126,16 @@ struct ggml_backend_opencl_context {
                 CL_CHECK(clReleaseMemObject(fa.fd_partial.buffer));
                 fa.fd_partial.buffer = nullptr;
                 fa.fd_partial.size = 0;
+            }
+            if (fa.fd_live_cnt.buffer) {
+                CL_CHECK(clReleaseMemObject(fa.fd_live_cnt.buffer));
+                fa.fd_live_cnt.buffer = nullptr;
+                fa.fd_live_cnt.size = 0;
+            }
+            if (fa.fd_live.buffer) {
+                CL_CHECK(clReleaseMemObject(fa.fd_live.buffer));
+                fa.fd_live.buffer = nullptr;
+                fa.fd_live.size = 0;
             }
 #ifdef GGML_OPENCL_PROFILING
             flush_profiling_batch();
