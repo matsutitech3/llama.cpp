@@ -108,7 +108,8 @@ kernel void kernel_gated_delta_net(
         global const char * pgb_buf, ulong off_pgb, ulong spg1, ulong spg2, ulong spg3,
         global const char * rep_buf, ulong off_rep,
 #endif
-        uint K) {
+        uint K,
+        global char * so_buf, ulong off_so, uint so_on) {
 
     global const float * data_q     = (global const float *)(q_buf     + off_q);
     global const float * data_k     = (global const float *)(k_buf     + off_k);
@@ -330,7 +331,12 @@ kernel void kernel_gated_delta_net(
             const uint col = sg_col_base + cg * LANE_GROUPS_PER_SG + lane_group;
             #pragma unroll
             for (uint r = 0; r < ROWS_PER_LANE; r++) {
-                data_dst[s_off + state_base + col * S_V + r * LANES_PER_COLUMN + lane] = s_shard[cg][r];
+                const uint soff = state_base + col * S_V + r * LANES_PER_COLUMN + lane;
+                if (so_on) {
+                    ((global float *)(so_buf + off_so))[soff] = s_shard[cg][r];
+                } else {
+                    data_dst[s_off + soff] = s_shard[cg][r];
+                }
             }
         }
     }

@@ -1061,8 +1061,13 @@ static bool ggml_opencl_can_fuse(const ggml_backend_opencl_context * backend_ctx
 static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggml_cgraph * cgraph) {
     ggml_backend_opencl_context *backend_ctx = (ggml_backend_opencl_context *)backend->context;
 
+    int skip_cpy = -1;   // state copy already done by the delta-net kernel
+    static const bool gdn_state_fuse = [] { const char * e = getenv("GGML_OPENCL_FUSE_GDN_STATE"); return !(e && e[0] == '0'); }();
     for (int i = 0; i < cgraph->n_nodes; i++) {
         ggml_tensor * node = cgraph->nodes[i];
+        if (i == skip_cpy) {
+            continue;
+        }
 
         // NOTE: this may oversynchronize by synchronizing with
         //       backends/devices which don't compute 'cgraph's
@@ -1152,6 +1157,21 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
             continue;
         }
 #endif
+
+        // gated delta net + the copy of its new state into the recurrent cache: the kernel writes the cache itself
+        if (gdn_state_fuse && !backend_ctx->disable_fusion && node->op == GGML_OP_GATED_DELTA_NET) {
+            int j = i + 1;
+            while (j < cgraph->n_nodes && j <= i + 8 &&
+                   (cgraph->nodes[j]->op == GGML_OP_VIEW || cgraph->nodes[j]->op == GGML_OP_RESHAPE ||
+                    cgraph->nodes[j]->op == GGML_OP_PERMUTE || cgraph->nodes[j]->op == GGML_OP_TRANSPOSE)) {
+                j++;
+            }
+            if (j < cgraph->n_nodes && ggml_cl_gated_delta_net_can_fuse_state(node, cgraph->nodes[j])) {
+                ggml_cl_gated_delta_net(backend, node, cgraph->nodes[j]->src[1]);
+                skip_cpy = j;
+                continue;
+            }
+        }
 
         if (!backend_ctx->disable_fusion) {
             const int ew_len = ggml_opencl_ew_chain_len(cgraph, i);

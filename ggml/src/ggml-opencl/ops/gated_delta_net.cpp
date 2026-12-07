@@ -87,7 +87,44 @@ void ggml_cl_load_kernels_gated_delta_net(ggml_backend_opencl_context * backend_
     }
 }
 
-void ggml_cl_gated_delta_net(ggml_backend_t backend, ggml_tensor * dst) {
+// The model copies the op's new state into the recurrent cache right after the op. When that copy is a plain
+// contiguous f32 move of a single sequence, the kernel can write the cache directly and the copy is skipped.
+bool ggml_cl_gated_delta_net_can_fuse_state(const ggml_tensor * gdn, const ggml_tensor * cpy) {
+    if (gdn->op != GGML_OP_GATED_DELTA_NET || cpy->op != GGML_OP_CPY || gdn->src[6] != nullptr) {
+        return false;
+    }
+    const ggml_tensor * ns = cpy->src[0];   // view of the op result holding the new state
+    const ggml_tensor * cs = cpy->src[1];   // cache slot
+    if (ns == nullptr || cs == nullptr || ns->view_src != gdn || ns->extra == nullptr || cs->extra == nullptr) {
+        return false;
+    }
+    const ggml_tensor * v = gdn->src[2];
+    const ggml_tensor * st = gdn->src[5];
+    if (v->ne[3] != 1 || ns->type != GGML_TYPE_F32 || cs->type != GGML_TYPE_F32 || gdn->type != GGML_TYPE_F32) {
+        return false;
+    }
+    if (!ggml_is_contiguous(ns) || !ggml_is_contiguous(cs) || ggml_nelements(ns) != ggml_nelements(cs)) {
+        return false;
+    }
+    if (ns->view_offs != (size_t) (v->ne[0] * v->ne[1] * v->ne[2] * v->ne[3]) * sizeof(float)) {
+        return false;
+    }
+    if (ggml_nelements(ns) != v->ne[0] * v->ne[0] * v->ne[1]) {
+        return false;
+    }
+    // the kernel reads the old state while writing the new one: same place (in place, each thread owns its slice) or disjoint
+    const ggml_tensor_extra_cl * es = (const ggml_tensor_extra_cl *) st->extra;
+    const ggml_tensor_extra_cl * ec = (const ggml_tensor_extra_cl *) cs->extra;
+    if (es == nullptr || es->data_device != ec->data_device) {
+        return true;
+    }
+    const cl_ulong o_s = es->offset + st->view_offs;
+    const cl_ulong o_c = ec->offset + cs->view_offs;
+    const cl_ulong bytes = (cl_ulong) ggml_nelements(ns) * sizeof(float);
+    return o_s == o_c || o_s + bytes <= o_c || o_c + bytes <= o_s;
+}
+
+void ggml_cl_gated_delta_net(ggml_backend_t backend, ggml_tensor * dst, const ggml_tensor * state_dst) {
     GGML_ASSERT(dst);
     GGML_ASSERT(dst->extra);
 
@@ -274,6 +311,14 @@ void ggml_cl_gated_delta_net(ggml_backend_t backend, ggml_tensor * dst) {
         CL_CHECK(clSetKernelArg(kernel, idx++, sizeof(cl_ulong), &off_rep));
     }
     CL_CHECK(clSetKernelArg(kernel, idx++, sizeof(cl_uint), &K));
+    {
+        const ggml_tensor_extra_cl * extra_so = state_dst ? (const ggml_tensor_extra_cl *) state_dst->extra : extra_dst;
+        const cl_ulong off_so = state_dst ? extra_so->offset + state_dst->view_offs : 0;
+        const cl_uint  so_on  = state_dst ? 1 : 0;
+        CL_CHECK(clSetKernelArg(kernel, idx++, sizeof(cl_mem),   &extra_so->data_device));
+        CL_CHECK(clSetKernelArg(kernel, idx++, sizeof(cl_ulong), &off_so));
+        CL_CHECK(clSetKernelArg(kernel, idx++, sizeof(cl_uint),  &so_on));
+    }
 
     // Subgroup size is 64 for Adreno and 32 for Intel
     const int sg_size = backend_ctx->gpu_family == GPU_FAMILY::ADRENO ? 64 : backend_ctx->gpu_family == GPU_FAMILY::INTEL ? 32 : -1;
