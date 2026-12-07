@@ -1878,6 +1878,62 @@ __kernel void flash_attn_f32_f16_q1_vec_mq_split(
             if (is_live) { live_idx[sgid][pos] = k_mine; }
         }
         sub_group_barrier(CLK_LOCAL_MEM_FENCE);
+#if defined(FA_Q1_Q_REG) && defined(FA_LIVE_U) && (DV_VEC <= 64)
+    // FA_LIVE_U keys per step: K and V loads and the 4 x U reductions are independent, so their latencies can overlap
+    for (int c = 0; c < n_live; c += FA_LIVE_U) {
+        int       ok[FA_LIVE_U];
+        int       k_idx[FA_LIVE_U];
+        ACC_TYPE4 k_vec[FA_LIVE_U];
+        ACC_TYPE4 v_vec[FA_LIVE_U];
+        #pragma unroll
+        for (int u = 0; u < FA_LIVE_U; ++u) {
+            ok[u]    = (c + u) < n_live;
+            k_idx[u] = live_idx[sgid][ok[u] ? c + u : c];
+            const global KV_DATA_TYPE4 * k_ptr = (const global KV_DATA_TYPE4 *) (k_base + (batch_idx * k_nb3 + head_kv_idx * k_nb2 + k_idx[u] * k_nb1));
+            const global KV_DATA_TYPE4 * v_ptr = (const global KV_DATA_TYPE4 *) (v_base + (batch_idx * v_nb3 + head_kv_idx * v_nb2 + k_idx[u] * v_nb1));
+            k_vec[u] = (tid_sg < DK_VEC) ? CONVERT_KV_ACC4(k_ptr[tid_sg]) : (ACC_TYPE4)(0.0f);
+            v_vec[u] = (tid_sg < DV_VEC) ? CONVERT_KV_ACC4(v_ptr[tid_sg]) : (ACC_TYPE4)(0.0f);
+        }
+
+        ACC_TYPE score[FA_LIVE_U][MQ_GQA];
+        #pragma unroll
+        for (int u = 0; u < FA_LIVE_U; ++u) {
+            #pragma unroll
+            for (int h = 0; h < MQ_GQA; ++h) {
+                const ACC_TYPE4 d4 = q_reg[h] * k_vec[u];
+                ACC_TYPE s = sub_group_reduce_add(d4.s0 + d4.s1 + d4.s2 + d4.s3) * scale;
+                if (logit_softcap > 0.0f) {
+                    s = logit_softcap * tanh(s / logit_softcap);
+                }
+                if (mask_base[h] != NULL) {
+                    s += slope[h] * (ACC_TYPE) ((const global MASK_DATA_TYPE *) mask_base[h])[k_idx[u]];
+                }
+                score[u][h] = s;
+            }
+        }
+
+        #pragma unroll
+        for (int h = 0; h < MQ_GQA; ++h) {
+            ACC_TYPE m_new = m_i[h];
+            #pragma unroll
+            for (int u = 0; u < FA_LIVE_U; ++u) {
+                m_new = ok[u] ? max(m_new, score[u][h]) : m_new;
+            }
+            const ACC_TYPE sp = native_exp(m_i[h] - m_new);
+            ACC_TYPE l_new = l_i[h] * sp;
+            ACC_TYPE4 o_new = o_acc[h][0] * sp;
+            #pragma unroll
+            for (int u = 0; u < FA_LIVE_U; ++u) {
+                const ACC_TYPE p = ok[u] ? native_exp(score[u][h] - m_new) : 0.0f;
+                l_new += p;
+                o_new = mad((ACC_TYPE4)(p), v_vec[u], o_new);
+            }
+            l_i[h] = l_new;
+            m_i[h] = m_new;
+            o_acc[h][0] = o_new;
+        }
+    }
+#else
     for (int c = 0; c < n_live; ++c) {
         const int k_idx = live_idx[sgid][c];
         const ulong k_row_off = batch_idx * k_nb3 + head_kv_idx * k_nb2 + k_idx * k_nb1;
@@ -1941,6 +1997,7 @@ __kernel void flash_attn_f32_f16_q1_vec_mq_split(
             }
         }
     }
+#endif
         sub_group_barrier(CLK_LOCAL_MEM_FENCE);
     }
 

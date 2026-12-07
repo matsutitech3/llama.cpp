@@ -602,13 +602,15 @@ static void ggml_opencl_ensure_fa_f32_f16_mq_decode(ggml_backend_opencl_context 
                          cluster   ? 2 : (gqa == 8 ? (dk == 512 ? 4 : 2) : 1);
     const int nsg_max = dk == 64 ? 1 : (dk == 128 || (gqa == 8 && dk == 256) ? 2 : 4);
     const char * kernel_name = cluster ? "flash_attn_f32_f16_q1_vec_mq_split_c8" : "flash_attn_f32_f16_q1_vec_mq_split";
+    static const int live_u = [] { const char * e = getenv("GGML_OPENCL_FA_LIVE_U"); return (e && e[0]) ? atoi(e) : 2; }();
     const std::string src = ggml_opencl_fa_kernel_src(FA_VARIANT_F32_F16);
     const std::string opts = ggml_opencl_fa_compile_opts(backend_ctx, cfg, FA_VARIANT_F32_F16) +
                              " -D FA_MQ_ONLY -D MQ_GQA=" + std::to_string(gqa / head_sub) +
                              " -D FA_HEAD_SUB=" + std::to_string(head_sub) +
                              (cluster ? " -D MQ_NSG=" + std::to_string(nsg_max) + " -D FA_CL_C=16" : " -D FA_MQ_SPLIT_ONLY") +
                              (dk == 64 ? " -D FA_CL_MHRED -D FA_CL_MASK_BCAST" : (cluster && gqa == 16 ? " -D FA_CL_MHRED" : "")) +
-                             (gqa == 8 && dk == 256 ? " -D FA_Q1_Q_REG" : "");
+                             (gqa == 8 && dk == 256 ? " -D FA_Q1_Q_REG" : "") +
+                             (live_u > 0 ? " -D FA_LIVE_U=" + std::to_string(live_u) : std::string());
     for (int nsg = nsg_max; nsg >= 1; nsg /= 2) {
         const size_t wg = 64 * nsg;
         cl_program prog = build_program_from_source_ex(
@@ -635,6 +637,7 @@ static void ggml_opencl_ensure_fa_f32_f16_mq_decode(ggml_backend_opencl_context 
             if (live_kernel) { clReleaseKernel(live_kernel); }
             continue;
         }
+        ggml_opencl_log_fa_kernel_spill(backend_ctx, kernel, "flash_attn_f32_f16_q1_vec_mq_split (decode)", dk, dv);
         if (live_kernel) { fa.f32_f16_mq_decode_live[key] = live_kernel; }
         fa.f32_f16_mq_decode[key] = kernel;
         fa.f32_f16_mq_decode_wg[key] = wg;
