@@ -303,7 +303,13 @@ static void sdot_drop_source(const void * data, size_t size, size_t & since_drop
     if (it->second >= 0) posix_fadvise(it->second, 0, 0, POSIX_FADV_DONTNEED);
 }
 
+static int g_conv_cnt[3];  // q4_0, bf16, q6_K tensors converted (printed at exit with GGML_SDOT_STATS=1)
 static void sdot_convert(struct ggml_tensor * t, const void * data) {
+    {
+        static const bool reg = [] { if (getenv("GGML_SDOT_STATS")) atexit([] { fprintf(stderr, "SDOT_STATS converted tensors: q4_0=%d bf16=%d q6_K=%d\n", g_conv_cnt[0], g_conv_cnt[1], g_conv_cnt[2]); }); return true; }();
+        (void) reg;
+        g_conv_cnt[t->type == GGML_TYPE_BF16 ? 1 : t->type == GGML_TYPE_Q6_K ? 2 : 0]++;
+    }
     const int64_t K = t->ne[0], M = t->ne[1], E = t->ne[2];
     const int64_t nb = K / 32, N = (M + 15) / 16;
     const bool q8 = sdot_is_q8(t);

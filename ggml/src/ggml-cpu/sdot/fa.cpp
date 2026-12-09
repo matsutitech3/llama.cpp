@@ -1,4 +1,6 @@
 #include "fa.h"
+#include <cstdio>
+#include <cstdlib>
 
 #if defined(__aarch64__) && defined(__ARM_FEATURE_SVE) && defined(__ARM_FEATURE_SVE_BITS) && __ARM_FEATURE_SVE_BITS == 512
 #define FA_AVAILABLE 1
@@ -112,6 +114,11 @@ extern "C" size_t ggml_fa_sve_wsize(const struct ggml_tensor * dst, int n_thread
 }
 
 extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
+    if (params->ith == 0) {
+        static long calls = 0;
+        static const bool reg = [] { if (getenv("GGML_SDOT_STATS")) atexit([] { fprintf(stderr, "SDOT_STATS fa_sve calls=%ld\n", calls); }); return true; }();
+        (void) reg; calls++;
+    }
     fa_cfg c; fa_get_cfg(dst, c);
     const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * mask = dst->src[3], * sinks = dst->src[4];
     const int ith = params->ith, nth = params->nth;
