@@ -15,17 +15,17 @@ extern "C" ggml_backend_buffer_type_t ggml_backend_cpu_sdot_buffer_type(void);
 static std::mt19937 rng(1234);
 static float frand() { return std::uniform_real_distribution<float>(-1.f, 1.f)(rng); }
 
-static bool g_bf16 = false;
+static bool g_bf16 = false, g_q6 = false;
 static int run(bool moe, int K, int M, int E, int n_used, int T, int nth) {
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
     ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
     if (!bs) { printf("sdot buffer type unavailable\n"); return 1; }
     const size_t mem = 1 << 20;
     std::vector<float> wf((size_t) K * M * (moe ? E : 1)); for (auto & v : wf) v = frand();
-    const ggml_type WT = g_bf16 ? GGML_TYPE_BF16 : GGML_TYPE_Q4_0;
+    const ggml_type WT = g_bf16 ? GGML_TYPE_BF16 : g_q6 ? GGML_TYPE_Q6_K : GGML_TYPE_Q4_0;
     std::vector<uint8_t> wq(ggml_row_size(WT, K) * M * (moe ? E : 1));
     if (g_bf16) ggml_fp32_to_bf16_row(wf.data(), (ggml_bf16_t *) wq.data(), (int64_t) wf.size());
-    else ggml_quantize_chunk(GGML_TYPE_Q4_0, wf.data(), wq.data(), 0, (int64_t) M * (moe ? E : 1), K, nullptr);
+    else ggml_quantize_chunk(WT, wf.data(), wq.data(), 0, (int64_t) M * (moe ? E : 1), K, nullptr);
     std::vector<float> xf((size_t) K * (moe ? n_used : 1) * T); for (auto & v : xf) v = frand() * 3.f;
     std::vector<int32_t> ids((size_t) n_used * T);
     for (int t = 0; t < T; t++) { // distinct experts per token
@@ -54,9 +54,9 @@ static int run(bool moe, int K, int M, int E, int n_used, int T, int nth) {
     double se = 0, sr = 0, mx = 0;
     for (size_t i = 0; i < out[0].size(); i++) { double d = out[0][i] - out[1][i]; se += d * d; sr += (double) out[0][i] * out[0][i]; mx = std::max(mx, std::fabs(d)); }
     const double rel = std::sqrt(se / (sr + 1e-30));
-    printf("%s%s K=%d M=%d E=%d used=%d T=%d nth=%d  rel_rms_err=%.2e max_abs=%.3g  %s\n", g_bf16 ? "[bf16] " : "", moe ? "MUL_MAT_ID" : "MUL_MAT   ", K, M, E, n_used, T, nth, rel, mx, rel < (g_bf16 ? 3e-2 : 1e-2) ? "OK" : "FAIL");
+    printf("%s%s K=%d M=%d E=%d used=%d T=%d nth=%d  rel_rms_err=%.2e max_abs=%.3g  %s\n", g_bf16 ? "[bf16] " : g_q6 ? "[q6_K] " : "", moe ? "MUL_MAT_ID" : "MUL_MAT   ", K, M, E, n_used, T, nth, rel, mx, rel < ((g_bf16 || g_q6) ? 3e-2 : 1e-2) ? "OK" : "FAIL");
     ggml_backend_free(be);
-    return rel < (g_bf16 ? 3e-2 : 1e-2) ? 0 : 1;
+    return rel < ((g_bf16 || g_q6) ? 3e-2 : 1e-2) ? 0 : 1;
 }
 
 int main() {
@@ -74,7 +74,10 @@ int main() {
         for (int T : {1, 2, 3, 8, 19, 131}) { bad += run(false, 2048, 512, 0, 0, T, nth); bad += run(false, 2048, 128, 0, 0, T, nth); }
         for (int T : {1, 9, 40}) bad += run(false, 256, 260, 0, 0, T, nth);
     }
-    g_bf16 = false;
+    g_bf16 = false; g_q6 = true;
+    for (int nth : {1, 8, 48})
+        for (int T : {1, 2, 9}) { bad += run(false, 2048, 512, 0, 0, T, nth); bad += run(false, 256, 260, 0, 0, T, nth); }
+    g_q6 = false;
     printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
     return bad != 0;
 }

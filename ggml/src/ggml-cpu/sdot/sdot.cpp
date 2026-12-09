@@ -14,6 +14,7 @@ ggml_backend_buffer_type_t ggml_backend_cpu_sdot_buffer_type(void) { return null
 #include "ggml-impl.h"
 #include "ggml.h"
 #include "traits.h"
+#include "ggml-quants.h"
 
 #include <arm_sve.h>
 #include <fcntl.h>
@@ -247,6 +248,9 @@ static bool sdot_eligible(const struct ggml_tensor * t) {
     if (t->type == GGML_TYPE_BF16) {
         static const bool on = !(getenv("GGML_SDOT_BF16") && atoi(getenv("GGML_SDOT_BF16")) == 0);
         if (!on || t->ne[2] != 1) return false;
+    } else if (t->type == GGML_TYPE_Q6_K) {
+        static const bool on = !(getenv("GGML_SDOT_Q6") && atoi(getenv("GGML_SDOT_Q6")) == 0);
+        if (!on || t->ne[2] != 1) return false;
     } else if (t->type != GGML_TYPE_Q4_0) return false;
     const int64_t K = t->ne[0], M = t->ne[1];
     if (t->ne[3] != 1 || K % 32) return false;
@@ -255,7 +259,7 @@ static bool sdot_eligible(const struct ggml_tensor * t) {
     return true;
 }
 
-static inline bool sdot_is_q8(const struct ggml_tensor * t) { return t->type == GGML_TYPE_BF16; }
+static inline bool sdot_is_q8(const struct ggml_tensor * t) { return t->type == GGML_TYPE_BF16 || t->type == GGML_TYPE_Q6_K; }
 
 static std::vector<int> sdot_cpu_list() {
     std::vector<int> v;
@@ -329,30 +333,45 @@ static void sdot_convert(struct ggml_tensor * t, const void * data) {
             uint8_t * wq = dst + e * exp_bytes;
             uint16_t * ws = (uint16_t *) (wq + (size_t) N * nb * WBK);
             const sdot_blk_q4_0 * se = src + (size_t) e * M * nb;
-            for (int64_t rt = a; rt < b; rt++)
-                for (int64_t bk = 0; bk < nb; bk++) {
-                    uint8_t * wt = wq + (size_t) (rt * nb + bk) * WBK;
-                    uint16_t * st = ws + (size_t) (rt * nb + bk) * 16;
-                    if (q8) {
-                        // bf16 -> int8 per 32-block (q8_0-style, fp16 scale); byte [64 g + 4 r + i] = q(row r, k = 4 g + i)
-                        for (int r = 0; r < 16; r++) {
-                            if (rt * 16 + r >= M) { st[r] = 0; for (int g = 0; g < 8; g++) memset(wt + 64 * g + 4 * r, 0, 4); continue; }
-                            float xv[32]; float amax = 0.0f;
-                            const uint16_t * sb = srcb + (size_t) (rt * 16 + r) * K + (size_t) bk * 32;
-                            for (int k = 0; k < 32; k++) { const uint32_t u = (uint32_t) sb[k] << 16; memcpy(&xv[k], &u, 4); amax = std::max(amax, std::fabs(xv[k])); }
-                            const float d0 = amax / 127.0f;
-                            // fp16 scale (round to nearest), quantize with the scale that is actually stored
-                            const __fp16 d16 = (__fp16) d0; uint16_t dbits; memcpy(&dbits, &d16, 2);
+            if (q8) {
+                // bf16 / q6_K -> int8 per 32-block (q8_0-style, fp16 scale); byte [64 g + 4 r + i] = q(row r, k = 4 g + i)
+                std::vector<float> rowbuf(K);
+                for (int64_t rt = a; rt < b; rt++)
+                    for (int r = 0; r < 16; r++) {
+                        const int64_t row = rt * 16 + r;
+                        if (row >= M) {
+                            for (int64_t bk = 0; bk < nb; bk++) {
+                                ws[(size_t) (rt * nb + bk) * 16 + r] = 0;
+                                for (int g = 0; g < 8; g++) memset(wq + (size_t) (rt * nb + bk) * WBK + 64 * g + 4 * r, 0, 4);
+                            }
+                            continue;
+                        }
+                        if (t->type == GGML_TYPE_BF16) {
+                            const uint16_t * sb = srcb + (size_t) row * K;
+                            for (int64_t k = 0; k < K; k++) { const uint32_t u = (uint32_t) sb[k] << 16; memcpy(&rowbuf[k], &u, 4); }
+                        } else {
+                            dequantize_row_q6_K((const block_q6_K *) data + (size_t) row * (K / 256), rowbuf.data(), K);
+                        }
+                        for (int64_t bk = 0; bk < nb; bk++) {
+                            const float * xv = rowbuf.data() + bk * 32; float amax = 0.0f;
+                            for (int k = 0; k < 32; k++) amax = std::max(amax, std::fabs(xv[k]));
+                            const __fp16 d16 = (__fp16) (amax / 127.0f); uint16_t dbits; memcpy(&dbits, &d16, 2);
                             const float d = (float) d16, id = d != 0.0f ? 1.0f / d : 0.0f;
-                            st[r] = dbits;
+                            ws[(size_t) (rt * nb + bk) * 16 + r] = dbits;
+                            uint8_t * wt = wq + (size_t) (rt * nb + bk) * WBK;
                             for (int g = 0; g < 8; g++)
                                 for (int i = 0; i < 4; i++) {
                                     int q = (int) std::lrintf(xv[4 * g + i] * id); q = std::max(-127, std::min(127, q));
                                     wt[64 * g + 4 * r + i] = (uint8_t) (int8_t) q;
                                 }
                         }
-                        continue;
                     }
+                continue;
+            }
+            for (int64_t rt = a; rt < b; rt++)
+                for (int64_t bk = 0; bk < nb; bk++) {
+                    uint8_t * wt = wq + (size_t) (rt * nb + bk) * WBK;
+                    uint16_t * st = ws + (size_t) (rt * nb + bk) * 16;
                     for (int r = 0; r < 16; r++) {
                         if (rt * 16 + r >= M) { st[r] = 0; for (int j = 0; j < 4; j++) memset(wt + 64 * j + 4 * r, 0, 4); continue; }
                         const sdot_blk_q4_0 * p = se + (size_t) (rt * 16 + r) * nb + bk;
@@ -463,9 +482,12 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * (q8 ? 512 : 256));
         float * y = (float *) op->data;
         static const bool pf = !(getenv("GGML_SDOT_PF") && atoi(getenv("GGML_SDOT_PF")) == 0);
-        if (q8)
-            run_tiles_r<false, 0, true>(wq, ws, (int) a, (int) b, xr, y, nullptr, (int) M, (int) nb, (int) T, b0, b1, do_rem);
-        else if (pf && T < 8 && (size_t) N * nb * 256 > ((size_t) 8 << 20))
+        if (q8) {
+            if (pf && T < 8 && (size_t) N * nb * 512 > ((size_t) 8 << 20))
+                run_tiles_r<false, SDOT_PFD, true>(wq, ws, (int) a, (int) b, xr, y, nullptr, (int) M, (int) nb, (int) T, b0, b1, do_rem);
+            else
+                run_tiles_r<false, 0, true>(wq, ws, (int) a, (int) b, xr, y, nullptr, (int) M, (int) nb, (int) T, b0, b1, do_rem);
+        } else if (pf && T < 8 && (size_t) N * nb * 256 > ((size_t) 8 << 20))
             run_tiles_r<false, SDOT_PFD>(wq, ws, (int) a, (int) b, xr, y, nullptr, (int) M, (int) nb, (int) T, b0, b1, do_rem);
         else
             run_tiles_r<false, 0>(wq, ws, (int) a, (int) b, xr, y, nullptr, (int) M, (int) nb, (int) T, b0, b1, do_rem);
