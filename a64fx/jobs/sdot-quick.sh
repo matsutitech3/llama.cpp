@@ -15,5 +15,9 @@ GGML_SDOT_Q4=1 $B/bin/llama-bench -m $M $PIN -p 512 -n 0 -ub 512 -r 3 -o csv 2>/
 GGML_SDOT_Q4=1 $B/bin/llama-bench -m $M $PIN -p 0 -n 64 -r 3 -o csv 2>/dev/null | sed 's/"//g' | awk -F, 'NR>1{print "B tg64 tok/s",$(NF-1),"+-",$NF}'
 echo "== prefill profile: last two cumulative blocks (difference = 2 graphs)"
 GGML_SDOT_Q4=1 GGML_OP_PROF=2 $B/bin/llama-bench -m $M $PIN -p 512 -n 0 -ub 512 -r 6 -o csv > /dev/null 2> $HOME/sdot-prof-q.err
-awk '/=== GGML_OP_PROF/{n++} {b[n]=b[n]"\n"$0} END{for(i=n-1;i<=n;i++) if(i>0){c=split(b[i],L,"\n"); for(j=1;j<=22&&j<=c;j++) if(L[j]!="") print L[j]}}' $HOME/sdot-prof-q.err
+awk '/=== GGML_OP_PROF/{n++} {b[n]=b[n]"\n"$0} END{for(i=n-1;i<=n;i++) if(i>0){c=split(b[i],L,"\n"); for(j=1;j<=26&&j<=c;j++) if(L[j]!="") print L[j]}}' $HOME/sdot-prof-q.err
+GGML_SDOT_NOPRIV=1 GGML_SDOT_Q4=1 $B/bin/llama-bench -m $M $PIN -p 0 -n 64 -r 3 -o csv 2>/dev/null | sed 's/"//g' | awk -F, 'NR>1{print "B tg64 NOPRIV tok/s",$(NF-1),"+-",$NF}'
+echo "== decode profile: last two cumulative blocks (difference = 64 graphs)"
+GGML_SDOT_Q4=1 GGML_OP_PROF=64 $B/bin/llama-bench -m $M $PIN -p 0 -n 192 -r 1 -o csv > /dev/null 2> $HOME/sdot-prof-d.err
+awk '/=== GGML_OP_PROF/{n++} {b[n]=b[n]"\n"$0} END{for(i=n-1;i<=n;i++) if(i>0){c=split(b[i],L,"\n"); for(j=1;j<=30&&j<=c;j++) if(L[j]!="") print L[j]}}' $HOME/sdot-prof-d.err
 echo "== done"

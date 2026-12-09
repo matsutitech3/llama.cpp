@@ -165,6 +165,11 @@ template <bool GATHER, int PFD>
 static void run_tiles_r(const uint8_t * wq, const uint16_t * ws, int tlo, int thi, const uint8_t * xr,
                         float * y, float * const * yp, int ldy, int nb, int T, int b0, int b1, bool do_rem) {
     const int T8 = T / 8, Tr = T - T8 * 8;
+    // ragged M (dense only): the last tile has fewer than 16 valid rows; compute it into scratch and copy the valid columns
+    const int tail = GATHER ? 0 : (ldy & 15);
+    const int ntiles = (ldy + 15) / 16;
+    const bool do_tail = tail && thi == ntiles && tlo < thi;
+    if (do_tail) thi--;
     if (b1 > b0) {
         for (int rt = tlo; rt < thi; rt++)
             for (int b = b0; b < b1; b++) kern_g<8, 2, GATHER>(wq, ws, rt, xr, y, yp, ldy, nb, b * 8);
@@ -178,6 +183,25 @@ static void run_tiles_r(const uint8_t * wq, const uint16_t * ws, int tlo, int th
             for (int t = 0; t < Tr; t++) kern_rt<4, 4, PFD, GATHER>(wq, ws, rt, xr1, yr, ypr, ldy, nb, t);
         for (; rt < thi; rt++)
             for (int t = 0; t < Tr; t++) kern_rt<1, 4, PFD, GATHER>(wq, ws, rt, xr1, yr, ypr, ldy, nb, t);
+    }
+    if (do_tail) {
+        const int rt = thi;
+        alignas(256) float sc[8 * 16];
+        if (b1 > b0) {
+            for (int b = b0; b < b1; b++) {
+                float * ys = (float *) ((char *) sc - ((size_t) b * 8 * 16 + (size_t) rt * 16) * 4);
+                kern_g<8, 2, false>(wq, ws, rt, xr, ys, nullptr, 16, nb, b * 8);
+                for (int t = 0; t < 8; t++) memcpy(y + (size_t) (b * 8 + t) * ldy + (size_t) rt * 16, sc + t * 16, tail * 4);
+            }
+        }
+        if (do_rem && Tr) {
+            const uint8_t * xr1 = xr + (size_t) T8 * 8 * nb * 64;
+            for (int t = 0; t < Tr; t++) {
+                float * ys = (float *) ((char *) sc - ((size_t) t * 16 + (size_t) rt * 16) * 4);
+                kern_rt<1, 4, 0, false>(wq, ws, rt, xr1, ys, nullptr, 16, nb, t);
+                memcpy(y + (size_t) (T8 * 8 + t) * ldy + (size_t) rt * 16, sc, tail * 4);
+            }
+        }
     }
 }
 template <bool GATHER, int PFD>
@@ -213,8 +237,9 @@ static inline void thread_range(int64_t lo, int64_t hi, int w, int gsz, int64_t 
 static bool sdot_eligible(const struct ggml_tensor * t) {
     if (t->type != GGML_TYPE_Q4_0) return false;
     const int64_t K = t->ne[0], M = t->ne[1];
-    if (t->ne[3] != 1 || K % 32 || M % 16) return false;
-    if (((M / 16) * (K / 32)) % 8) return false;  // keeps every expert's tile stream 256 B aligned
+    if (t->ne[3] != 1 || K % 32) return false;
+    if (M % 16 && (t->ne[2] != 1 || M < 64)) return false;  // ragged M: dense only (expert stride is the q4_0 one), last tile zero-padded
+    if ((((M + 15) / 16) * (K / 32)) % 8) return false;  // keeps every expert's tile stream 256 B aligned
     return true;
 }
 
@@ -262,7 +287,7 @@ static void sdot_drop_source(const void * data, size_t size, size_t & since_drop
 
 static void sdot_convert(struct ggml_tensor * t, const void * data) {
     const int64_t K = t->ne[0], M = t->ne[1], E = t->ne[2];
-    const int64_t nb = K / 32, N = M / 16;
+    const int64_t nb = K / 32, N = (M + 15) / 16;
     const size_t exp_bytes = (size_t) N * nb * 288;
     const sdot_blk_q4_0 * src = (const sdot_blk_q4_0 *) data;
     uint8_t * dst = (uint8_t *) t->data;
@@ -292,6 +317,7 @@ static void sdot_convert(struct ggml_tensor * t, const void * data) {
                     uint8_t * wt = wq + (size_t) (rt * nb + bk) * 256;
                     uint16_t * st = ws + (size_t) (rt * nb + bk) * 16;
                     for (int r = 0; r < 16; r++) {
+                        if (rt * 16 + r >= M) { st[r] = 0; for (int j = 0; j < 4; j++) memset(wt + 64 * j + 4 * r, 0, 4); continue; }
                         const sdot_blk_q4_0 * p = se + (size_t) (rt * 16 + r) * nb + bk;
                         st[r] = p->d;
                         for (int j = 0; j < 4; j++) memcpy(wt + 64 * j + 4 * r, p->qs + 4 * j, 4);
@@ -367,7 +393,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
   private:
     static void mul_mat(struct ggml_compute_params * params, struct ggml_tensor * op) {
         const ggml_tensor * src0 = op->src[0]; const ggml_tensor * src1 = op->src[1];
-        const int64_t K = src0->ne[0], M = src0->ne[1], nb = K / 32, N = M / 16;
+        const int64_t K = src0->ne[0], M = src0->ne[1], nb = K / 32, N = (M + 15) / 16;
         const int64_t ne11 = src1->ne[1], ne12 = src1->ne[2], ne13 = src1->ne[3];
         const int64_t T = ne11 * ne12 * ne13;
         const int ith = params->ith, nth = params->nth;
@@ -409,7 +435,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
     // of every CMG over that CMG's quarter of the tiles; a thread quantizes only the source rows it actually needs.
     static void mul_mat_id_priv(struct ggml_compute_params * params, struct ggml_tensor * op) {
         const ggml_tensor * src0 = op->src[0]; const ggml_tensor * src1 = op->src[1]; const ggml_tensor * ids = op->src[2];
-        const int64_t K = src0->ne[0], M = src0->ne[1], n_exp = src0->ne[2], nb = K / 32, N = M / 16;
+        const int64_t K = src0->ne[0], M = src0->ne[1], n_exp = src0->ne[2], nb = K / 32, N = (M + 15) / 16;
         const int64_t n_used = ids->ne[0], ne11 = src1->ne[1];
         const int ith = params->ith, nth = params->nth;
         uint8_t * rec = (uint8_t *) GGML_PAD((uintptr_t) params->wdata, 256) + (size_t) ith * priv_stride(op);
@@ -443,7 +469,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
 
     static void mul_mat_id(struct ggml_compute_params * params, struct ggml_tensor * op) {
         const ggml_tensor * src0 = op->src[0]; const ggml_tensor * src1 = op->src[1]; const ggml_tensor * ids = op->src[2];
-        const int64_t K = src0->ne[0], M = src0->ne[1], n_exp = src0->ne[2], nb = K / 32, N = M / 16;
+        const int64_t K = src0->ne[0], M = src0->ne[1], n_exp = src0->ne[2], nb = K / 32, N = (M + 15) / 16;
         const int64_t n_used = ids->ne[0], n_tok = ids->ne[1], P = n_used * n_tok, ne11 = src1->ne[1];
         const int ith = params->ith, nth = params->nth;
         GGML_ASSERT(src1->type == GGML_TYPE_F32 && src1->nb[0] == 4 && ids->type == GGML_TYPE_I32 && src1->ne[3] == 1);
@@ -556,6 +582,10 @@ static ggml_backend_buffer_t sdot_buft_alloc(ggml_backend_buffer_type_t buft, si
     return buffer;
 }
 static size_t sdot_buft_alignment(ggml_backend_buffer_type_t) { return 256; }
+static size_t sdot_buft_alloc_size(ggml_backend_buffer_type_t, const struct ggml_tensor * t) {
+    if (!sdot_eligible(t)) return ggml_nbytes(t);
+    return std::max<size_t>(ggml_nbytes(t), (size_t) t->ne[2] * ((t->ne[1] + 15) / 16) * (t->ne[0] / 32) * 288);
+}
 
 ggml_backend_buffer_type_t ggml_backend_cpu_sdot_buffer_type(void) {
     const char * e = getenv("GGML_SDOT_Q4");
@@ -567,7 +597,7 @@ ggml_backend_buffer_type_t ggml_backend_cpu_sdot_buffer_type(void) {
             /* .alloc_buffer_n   = */ nullptr,
             /* .get_alignment    = */ sdot_buft_alignment,
             /* .get_max_size     = */ nullptr,
-            /* .get_alloc_size   = */ nullptr,
+            /* .get_alloc_size   = */ sdot_buft_alloc_size,
             /* .get_alloc_size_n = */ nullptr,
             /* .is_host          = */ nullptr,
         },

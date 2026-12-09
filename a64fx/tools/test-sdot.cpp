@@ -60,10 +60,11 @@ int main() {
     int bad = 0;
     for (int nth : {1, 8}) {
         for (int T : {1, 3, 8, 19, 40}) bad += run(false, 512, 96, 0, 0, T, nth);
+        for (int T : {1, 2, 3, 9}) bad += run(false, 512, 260, 0, 0, T, nth);
         for (int T : {1, 5, 37}) bad += run(true, 256, 64, 8, 2, T, nth);
     }
     for (int nth : {8, 24, 48})
-        for (int M : {32, 48, 96, 512})
+        for (int M : {32, 48, 96, 512, 100, 260})
             for (int T : {19, 64, 131}) bad += run(false, 512, M, 0, 0, T, nth);
     printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
     return bad != 0;

@@ -3354,6 +3354,7 @@ static void ggml_prof_dump(void) {
 static double ggml_prof_gop(const struct ggml_tensor * node) {
     if (node->op == GGML_OP_MUL_MAT)    return 2.0 * node->src[0]->ne[0] * node->src[0]->ne[1] * node->ne[1] * node->ne[2] * node->ne[3] * 1e-9;
     if (node->op == GGML_OP_MUL_MAT_ID) return 2.0 * node->src[0]->ne[0] * node->src[0]->ne[1] * node->ne[1] * node->ne[2] * 1e-9;
+    if (node->op == GGML_OP_FLASH_ATTN_EXT && node->src[1]) return 4.0 * node->src[0]->ne[0] * node->src[0]->ne[1] * node->src[1]->ne[1] * node->src[0]->ne[2] * 1e-9;  // non-causal count
     return 0.0;
 }
 static struct prof_ent * ggml_prof_get(const struct ggml_tensor * node) {
