@@ -498,6 +498,10 @@ struct ggml_threadpool {
     atomic_int n_graph;       // updated when there is work to be done (i.e each graph) holds graph and active thread counts.
     atomic_int GGML_CACHE_ALIGN n_barrier;
     atomic_int GGML_CACHE_ALIGN n_barrier_passed;
+    // CMG-hierarchical barrier (GGML_HBAR=1): per-group arrival counters, one top counter, one generation word, all on own 256 B lines
+    struct { _Alignas(256) atomic_int c; } hb_grp[4];
+    struct { _Alignas(256) atomic_int c; } hb_top;
+    struct { _Alignas(256) atomic_int c; } hb_gen;
     atomic_int GGML_CACHE_ALIGN current_chunk; // currently processing chunk during Mat_Mul, shared between all the threads.
 
     // these are atomic as an annotation for thread-sanitizer
@@ -582,9 +586,34 @@ struct ggml_state {
 
 static struct ggml_state g_state = {0};
 
+static __thread int ggml_tls_ith = 0;
+
+static int ggml_hbar_enabled(void) {
+    static int v = -1;
+    if (v < 0) { const char * e = getenv("GGML_HBAR"); v = (e && atoi(e)) ? 1 : 0; }
+    return v;
+}
+
 void ggml_barrier(struct ggml_threadpool * tp) {
     int n_threads = atomic_load_explicit(&tp->n_graph, memory_order_relaxed) & GGML_THREADPOOL_N_THREADS_MASK;
     if (n_threads == 1) {
+        return;
+    }
+    if (n_threads >= 8 && (n_threads % 4) == 0 && ggml_hbar_enabled()) {
+        const int gsize = n_threads / 4;
+        const int g = ggml_tls_ith / gsize < 3 ? ggml_tls_ith / gsize : 3;
+        const int gen = atomic_load_explicit(&tp->hb_gen.c, memory_order_acquire);
+        if (atomic_fetch_add_explicit(&tp->hb_grp[g].c, 1, memory_order_acq_rel) == gsize - 1) {
+            atomic_store_explicit(&tp->hb_grp[g].c, 0, memory_order_relaxed);
+            if (atomic_fetch_add_explicit(&tp->hb_top.c, 1, memory_order_acq_rel) == 3) {
+                atomic_store_explicit(&tp->hb_top.c, 0, memory_order_relaxed);
+                atomic_store_explicit(&tp->hb_gen.c, gen + 1, memory_order_release);
+                return;
+            }
+        }
+        while (atomic_load_explicit(&tp->hb_gen.c, memory_order_acquire) == gen) {
+            ggml_thread_cpu_relax();
+        }
         return;
     }
 
@@ -3378,6 +3407,7 @@ static struct prof_ent * ggml_prof_get(const struct ggml_tensor * node) {
 static thread_ret_t ggml_graph_compute_thread(void * data) {
     struct ggml_compute_state * state = (struct ggml_compute_state *) data;
     struct ggml_threadpool    * tp    = state->threadpool;
+    ggml_tls_ith = state->ith;
 
     const struct ggml_cgraph * cgraph = tp->cgraph;
     const struct ggml_cplan  * cplan  = tp->cplan;
@@ -3612,6 +3642,8 @@ static struct ggml_threadpool * ggml_threadpool_new_impl(
         threadpool->n_graph          = 0;
         threadpool->n_barrier        = 0;
         threadpool->n_barrier_passed = 0;
+        for (int i_ = 0; i_ < 4; i_++) atomic_store(&threadpool->hb_grp[i_].c, 0);
+        atomic_store(&threadpool->hb_top.c, 0); atomic_store(&threadpool->hb_gen.c, 0);
         threadpool->current_chunk    = 0;
         threadpool->stop             = false;
         threadpool->pause            = tpp->paused;
