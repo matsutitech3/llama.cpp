@@ -7,12 +7,14 @@ export CC=clang CXX=clang++
 B=$SRC/build-sdot; M=$HOME/models/Qwen4-35B-A3B-Q4_0.gguf
 cmake --build $B -j 48 --target llama-bench ggml > $HOME/sdot-build3.log 2>&1 || { echo BUILD FAILED; grep -E "error" $HOME/sdot-build3.log | head; exit 1; }
 clang++ -O2 -mcpu=a64fx -pthread -std=c++17 -Iggml/include a64fx/tools/test-sdot.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm -o $B/test-sdot 2>&1 | tail -3
-echo "== correctness"; GGML_SDOT_Q4=1 $B/test-sdot | grep -E "FAIL|ALL OK|FAILED"
+clang++ -O2 -mcpu=a64fx -pthread -std=c++17 -Iggml/include a64fx/tools/test-fa.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm -o $B/test-fa 2>&1 | tail -3
+echo "== correctness"; GGML_SDOT_Q4=1 $B/test-sdot | grep -E "FAIL|ALL OK|FAILED"; $B/test-fa | grep -E "FAIL|ALL OK|FAILED"
 export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores OMP_WAIT_POLICY=active
 PIN="-t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1"
 dd if=$M iflag=nocache count=0 2>/dev/null
 GGML_SDOT_Q4=1 $B/bin/llama-bench -m $M $PIN -p 512 -n 0 -ub 512 -r 3 -o csv 2>/dev/null | sed 's/"//g' | awk -F, 'NR>1{print "B pp512 tok/s",$(NF-1),"+-",$NF}'
 GGML_SDOT_Q4=1 $B/bin/llama-bench -m $M $PIN -p 0 -n 64 -r 3 -o csv 2>/dev/null | sed 's/"//g' | awk -F, 'NR>1{print "B tg64 tok/s",$(NF-1),"+-",$NF}'
+GGML_SDOT_FA=0 GGML_SDOT_Q4=1 $B/bin/llama-bench -m $M $PIN -p 512 -n 0 -ub 512 -r 3 -o csv 2>/dev/null | sed 's/"//g' | awk -F, 'NR>1{print "B pp512 FA=0 tok/s",$(NF-1),"+-",$NF}'
 GGML_HBAR=1 GGML_SDOT_Q4=1 $B/bin/llama-bench -m $M $PIN -p 512 -n 0 -ub 512 -r 3 -o csv 2>/dev/null | sed 's/"//g' | awk -F, 'NR>1{print "B pp512 HBAR tok/s",$(NF-1),"+-",$NF}'
 GGML_HBAR=1 GGML_SDOT_Q4=1 $B/bin/llama-bench -m $M $PIN -p 0 -n 64 -r 3 -o csv 2>/dev/null | sed 's/"//g' | awk -F, 'NR>1{print "B tg64 HBAR tok/s",$(NF-1),"+-",$NF}'
 echo "== prefill profile: last two cumulative blocks (difference = 2 graphs)"

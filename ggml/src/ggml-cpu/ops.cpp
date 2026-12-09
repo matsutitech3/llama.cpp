@@ -1,4 +1,5 @@
 #include "ops.h"
+#include "sdot/fa.h"
 
 #include "ggml-cpu.h"
 #include "ggml-impl.h"
@@ -9725,6 +9726,10 @@ void ggml_compute_forward_flash_attn_ext(
         const ggml_compute_params * params,
         ggml_tensor * dst) {
     GGML_ASSERT(!ggml_flash_attn_ext_has_bias(dst) || ggml_flash_attn_ext_bias_is_indexed(dst));
+    if (!params->use_ref && ggml_fa_sve_eligible(dst)) {
+        ggml_fa_sve_compute(params, dst);
+        return;
+    }
     switch (ggml_prec_get_acc(dst)) {
         case GGML_PREC_UNDEFINED:
         case GGML_PREC_F32:
