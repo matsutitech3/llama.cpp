@@ -1,9 +1,9 @@
 #!/bin/bash
 #SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 01:30:00 -o /home/users/satoshi.matsuoka/sdot-ab-%j.log
 set -u
-cd $HOME/llama.cpp
+SRC=${SRC:-$HOME/llama-sdot}; cd $SRC
 export CC=clang CXX=clang++
-B=$HOME/llama.cpp/build-sdot; M=$HOME/models/Qwen4-35B-A3B-Q4_0.gguf
+B=$SRC/build-sdot; M=$HOME/models/Qwen4-35B-A3B-Q4_0.gguf
 OMP=ON; cmake -S . -B $B -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+fp16+sve -DGGML_OPENMP=ON -DBUILD_SHARED_LIBS=OFF -DGGML_CPU_SDOT_SVE512=ON -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF > $HOME/sdot-cfg.log 2>&1 || { OMP=OFF; cmake -S . -B $B -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+fp16+sve -DGGML_OPENMP=OFF -DBUILD_SHARED_LIBS=OFF -DGGML_CPU_SDOT_SVE512=ON -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF > $HOME/sdot-cfg.log 2>&1; }
 echo "openmp=$OMP"
 cmake --build $B -j 48 --target llama-bench llama-completion ggml > $HOME/sdot-build.log 2>&1 || { echo BUILD FAILED; grep -E "error" $HOME/sdot-build.log | head -20; exit 1; }
