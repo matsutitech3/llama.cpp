@@ -41,6 +41,8 @@ function(ggml_add_cpu_backend_variant_impl tag_name)
         ggml-cpu/amx/amx.h
         ggml-cpu/amx/mmq.cpp
         ggml-cpu/amx/mmq.h
+        ggml-cpu/sdot/sdot.cpp
+        ggml-cpu/sdot/sdot.h
         ggml-cpu/tiled/tiled.cpp
         ggml-cpu/tiled/tiled.h
         ggml-cpu/tiled/tiled-kernel.cpp
@@ -625,6 +627,12 @@ function(ggml_add_cpu_backend_variant_impl tag_name)
 
     if (GGML_CPU_REPACK)
         target_compile_definitions(${GGML_CPU_NAME} PRIVATE GGML_USE_CPU_REPACK)
+    endif()
+
+    # A64FX SVE-512 W4A8 SDOT path for q4_0 (enabled at run time with GGML_SDOT_Q4=1)
+    if (GGML_CPU_SDOT_SVE512 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+        set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/ggml-cpu/sdot/sdot.cpp PROPERTIES COMPILE_OPTIONS "-msve-vector-bits=512;-mcpu=a64fx")
+        target_compile_definitions(${GGML_CPU_NAME} PRIVATE GGML_USE_CPU_SDOT)
     endif()
 
     if (GGML_CPU_KLEIDIAI)
