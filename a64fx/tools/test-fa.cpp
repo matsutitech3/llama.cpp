@@ -68,8 +68,34 @@ static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
     return rel < 2e-4 ? 0 : 1;
 }
 
-int main() {
+static int run_rms(int D, int R, int T, int nth) {
+    ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+    ggml_init_params ip = { 16 << 20, nullptr, true };
+    ggml_context * c = ggml_init(ip);
+    ggml_tensor * x = ggml_new_tensor_3d(c, GGML_TYPE_F32, D, R, T);
+    ggml_tensor * o = ggml_rms_norm(c, x, 1e-6f);
+    ggml_cgraph * g = ggml_new_graph(c); ggml_build_forward_expand(g, o);
+    ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(c, be);
+    std::vector<float> xf((size_t) D * R * T); for (auto & v : xf) v = frand() * 3.f;
+    ggml_backend_tensor_set(x, xf.data(), 0, xf.size() * 4);
+    ggml_backend_graph_compute(be, g);
+    std::vector<float> out(xf.size()); ggml_backend_tensor_get(o, out.data(), 0, out.size() * 4);
+    double se = 0, sr = 0;
+    for (int r = 0; r < R * T; r++) {
+        double s = 0; for (int d = 0; d < D; d++) s += (double) xf[(size_t) r * D + d] * xf[(size_t) r * D + d];
+        const double sc = 1.0 / std::sqrt(s / D + 1e-6);
+        for (int d = 0; d < D; d++) { const double a = xf[(size_t) r * D + d] * sc, df = out[(size_t) r * D + d] - a; se += df * df; sr += a * a; }
+    }
+    const double rel = std::sqrt(se / sr);
+    printf("RMS_NORM D=%d R=%d T=%d nth=%d rel_rms=%.2e %s\n", D, R, T, nth, rel, rel < 1e-5 ? "OK" : "FAIL");
+    ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be);
+    return rel < 1e-5 ? 0 : 1;
+}
+
+int main(int argc, char ** argv) {
     int bad = 0;
+    for (int nth : {1, 8, 48}) { bad += run_rms(2048, 1, 37, nth); bad += run_rms(8192, 5, 3, nth); bad += run_rms(256, 16, 33, nth); bad += run_rms(100, 1, 1, nth); }
+    if (argc > 1) { printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0; }
     for (int nth : {1, 8, 48}) {
         bad += run(256, 16, 2, 40, 70, true, nth);
         bad += run(256, 16, 2, 64, 64, true, nth);

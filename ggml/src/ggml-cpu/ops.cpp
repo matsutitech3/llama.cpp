@@ -4255,39 +4255,40 @@ static void ggml_compute_forward_rms_norm_f32(
     memcpy(&eps, dst_rms_norm->op_params, sizeof(float));
     GGML_ASSERT(eps >= 0.0f);
 
-    // TODO: optimize
-    for (int64_t i03 = 0; i03 < ne03; i03++) {
-        for (int64_t i02 = 0; i02 < ne02; i02++) {
-            for (int64_t i01 = ith; i01 < ne01; i01 += nth) {
-                const float * x = (float *) ((char *) src0->data + i01*nb01 + i02*nb02 + i03*nb03);
+    // rows are flattened over (i01, i02, i03) so single-row-per-slice shapes (ne01 == 1) still use all threads;
+    // the sum of squares uses the vectorized f32 dot (the double scalar chain was ~2 ns/element)
+    {
+        const int64_t nrows = ne01*ne02*ne03;
+        for (int64_t ir = ith; ir < nrows; ir += nth) {
+            const int64_t i03 = ir/(ne01*ne02);
+            const int64_t i02 = (ir - i03*ne01*ne02)/ne01;
+            const int64_t i01 = ir - i03*ne01*ne02 - i02*ne01;
+            const float * x = (float *) ((char *) src0->data + i01*nb01 + i02*nb02 + i03*nb03);
 
-                ggml_float sum = 0.0;
-                // worth switching to explicit SIMD?
+            float sumf = 0.0f;
+            ggml_vec_dot_f32((int) ne00, &sumf, 0, x, 0, x, 0, 1);
+            const ggml_float sum = sumf;
+
+            const float mean  = sum/ne00;
+            const float scale = 1.0f/sqrtf(mean + eps);
+
+            // if you hit this, likely you got an inf somewhere earlier
+            assert(scale > 0.0f);
+
+            float * y = (float *) ((char *) dst->data + i01*nb1 + i02*nb2 + i03*nb3);
+
+            if constexpr (FUSE_OP == GGML_RMS_NORM_FUSE_OP_MUL) {
+                const int64_t i11 = i01 % ne11;
+                const int64_t i12 = i02 % ne12;
+                const int64_t i13 = i03 % ne13;
+                const float * w = (float *) ((char *) src1->data + i11*nb11 + i12*nb12 + i13*nb13);
+
                 for (int64_t i00 = 0; i00 < ne00; i00++) {
-                    sum += (ggml_float)(x[i00] * x[i00]);
+                    y[i00] = x[i00] * scale * w[i00];
                 }
-
-                const float mean  = sum/ne00;
-                const float scale = 1.0f/sqrtf(mean + eps);
-
-                // if you hit this, likely you got an inf somewhere earlier
-                assert(scale > 0.0f);
-
-                float * y = (float *) ((char *) dst->data + i01*nb1 + i02*nb2 + i03*nb3);
-
-                if constexpr (FUSE_OP == GGML_RMS_NORM_FUSE_OP_MUL) {
-                    const int64_t i11 = i01 % ne11;
-                    const int64_t i12 = i02 % ne12;
-                    const int64_t i13 = i03 % ne13;
-                    const float * w = (float *) ((char *) src1->data + i11*nb11 + i12*nb12 + i13*nb13);
-
-                    for (int64_t i00 = 0; i00 < ne00; i00++) {
-                        y[i00] = x[i00] * scale * w[i00];
-                    }
-                } else {
-                    memcpy(y, x, ne00 * sizeof(float));
-                    ggml_vec_scale_f32(ne00, y, scale);
-                }
+            } else {
+                memcpy(y, x, ne00 * sizeof(float));
+                ggml_vec_scale_f32(ne00, y, scale);
             }
         }
     }
