@@ -6898,27 +6898,29 @@ static void ggml_compute_forward_im2col_f32(
     {
         float * const wdata = (float *) dst->data;
 
-        for (int64_t in = 0; in < N; in++) {
-            for (int64_t ioh = 0; ioh < OH; ioh++) { // 1
-                for (int64_t iow = 0; iow < OW; iow++) {
-                    for (int64_t iic = ith; iic < IC; iic += nth) {
+        // flattened over (n, oh, ow, ic) in contiguous blocks per thread: depthwise-conv style shapes have IC == 1
+        const int64_t total = N*OH*OW*IC;
+        const int64_t dr    = (total + nth - 1)/nth;
+        const int64_t i0    = dr*ith;
+        const int64_t i1    = MIN(i0 + dr, total);
+        for (int64_t idx = i0; idx < i1; idx++) {
+            const int64_t iic = idx % IC;
+            const int64_t iow = (idx / IC) % OW;
+            const int64_t ioh = (idx / (IC*OW)) % OH;
+            const int64_t in  = idx / (IC*OW*OH);
 
-                        // micro kernel
-                        float * dst_data = wdata + (in*OH*OW + ioh*OW + iow)*(IC*KH*KW); // [IC, KH, KW]
-                        const float * const src_data = (float *)((char *) src1->data + in*ofs0 + iic*ofs1); // [IH, IW]
+            float * dst_data = wdata + (in*OH*OW + ioh*OW + iow)*(IC*KH*KW); // [IC, KH, KW]
+            const float * const src_data = (float *)((char *) src1->data + in*ofs0 + iic*ofs1); // [IH, IW]
 
-                        for (int64_t ikh = 0; ikh < KH; ikh++) {  // 1
-                            for (int64_t ikw = 0; ikw < KW; ikw++) {
-                                const int64_t iiw = iow*s0 + ikw*d0 - p0;
-                                const int64_t iih = ioh*s1 + ikh*d1 - p1;
+            for (int64_t ikh = 0; ikh < KH; ikh++) {
+                for (int64_t ikw = 0; ikw < KW; ikw++) {
+                    const int64_t iiw = iow*s0 + ikw*d0 - p0;
+                    const int64_t iih = ioh*s1 + ikh*d1 - p1;
 
-                                if (iih < 0 || iih >= IH || iiw < 0 || iiw >= IW) {
-                                    dst_data[iic*(KH*KW) + ikh*KW + ikw] = 0;
-                                } else {
-                                    dst_data[iic*(KH*KW) + ikh*KW + ikw] = (src_data[iih*IW + iiw]);
-                                }
-                            }
-                        }
+                    if (iih < 0 || iih >= IH || iiw < 0 || iiw >= IW) {
+                        dst_data[iic*(KH*KW) + ikh*KW + ikw] = 0;
+                    } else {
+                        dst_data[iic*(KH*KW) + ikh*KW + ikw] = (src_data[iih*IW + iiw]);
                     }
                 }
             }
@@ -11735,6 +11737,38 @@ static void ggml_compute_forward_dsv4_hc_pre_f32(
     const int ith = params->ith;
     const int nth = params->nth;
 
+#if defined(__ARM_FEATURE_SVE) && defined(__aarch64__)
+    if (nbx0 == sizeof(float) && nbd0 == sizeof(float) && (!gated || nbw0 == sizeof(float))) {
+        const int64_t VL   = (int64_t) svcntw();
+        const int64_t nvec = (n_embd + VL - 1) / VL;
+        const int64_t tot  = nvec * n_tokens;
+        const int64_t dv   = (tot + nth - 1) / nth;
+        const int64_t u0   = dv * ith;
+        const int64_t u1   = MIN(u0 + dv, tot);
+        const svfloat32_t one = svdup_n_f32(1.0f);
+        for (int64_t u = u0; u < u1; ++u) {
+            const int64_t it = u / nvec;
+            const int64_t i0 = (u % nvec) * VL;
+            const svbool_t pg = svwhilelt_b32((uint64_t) i0, (uint64_t) n_embd);
+            svfloat32_t sum = svdup_n_f32(0.0f);
+            for (int64_t ih = 0; ih < hc; ++ih) {
+                const svfloat32_t xv = svld1_f32(pg, (const float *) ((const char *) x->data + ih*nbx1 + it*nbx2) + i0);
+                if (gated) {
+                    const svfloat32_t gv = svld1_f32(pg, (const float *) ((const char *) weights->data + ih*nbw1 + it*nbw2) + i0);
+                    const svfloat32_t ev = ggml_v_expf(pg, svneg_f32_x(pg, gv));
+                    const svfloat32_t wv = svdiv_f32_x(pg, one, svadd_f32_x(pg, one, ev));
+                    sum = svmla_f32_x(pg, sum, xv, wv);
+                } else {
+                    const float wv = *(const float *) ((const char *) weights->data + ih*nbw0 + it*nbw1);
+                    sum = svmla_n_f32_x(pg, sum, xv, wv);
+                }
+            }
+            svst1_f32(pg, (float *) ((char *) dst->data + it*nbd1) + i0, svmul_n_f32_x(pg, sum, scale));
+        }
+        return;
+    }
+#endif
+
     const int64_t nr  = n_embd * n_tokens;
     const int64_t dr  = (nr + nth - 1) / nth;
     const int64_t ir0 = dr * ith;
@@ -11826,6 +11860,35 @@ static void ggml_compute_forward_dsv4_hc_post_f32(
 
     const int ith = params->ith;
     const int nth = params->nth;
+
+#if defined(__ARM_FEATURE_SVE) && defined(__aarch64__)
+    if (nbx0 == sizeof(float) && nbr0 == sizeof(float) && nbd0 == sizeof(float)) {
+        const int64_t VL   = (int64_t) svcntw();
+        const int64_t nvec = (n_embd + VL - 1) / VL;
+        const int64_t tot  = nvec * hc * n_tokens;
+        const int64_t dv   = (tot + nth - 1) / nth;
+        const int64_t u0   = dv * ith;
+        const int64_t u1   = MIN(u0 + dv, tot);
+        for (int64_t u = u0; u < u1; ++u) {
+            const int64_t i0   = (u % nvec) * VL;
+            const int64_t idst = (u / nvec) % hc;
+            const int64_t it   = u / (nvec * hc);
+            const svbool_t pg = svwhilelt_b32((uint64_t) i0, (uint64_t) n_embd);
+            const float pv = *(const float *) ((const char *) post->data + idst*nbp0 + it*nbp1);
+            svfloat32_t sum = svmul_n_f32_x(pg, svld1_f32(pg, (const float *) ((const char *) x->data + it*nbx1) + i0), pv);
+            if (comb) {
+                for (int64_t isrc = 0; isrc < hc; ++isrc) {
+                    const float cv = *(const float *) ((const char *) comb->data + idst*nbc0 + isrc*nbc1 + it*nbc2);
+                    sum = svmla_n_f32_x(pg, sum, svld1_f32(pg, (const float *) ((const char *) residual->data + isrc*nbr1 + it*nbr2) + i0), cv);
+                }
+            } else {
+                sum = svadd_f32_x(pg, sum, svld1_f32(pg, (const float *) ((const char *) residual->data + idst*nbr1 + it*nbr2) + i0));
+            }
+            svst1_f32(pg, (float *) ((char *) dst->data + idst*nbd1 + it*nbd2) + i0, sum);
+        }
+        return;
+    }
+#endif
 
     const int64_t nr  = n_embd * hc * n_tokens;
     const int64_t dr  = (nr + nth - 1) / nth;

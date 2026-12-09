@@ -92,8 +92,72 @@ static int run_rms(int D, int R, int T, int nth) {
     return rel < 1e-5 ? 0 : 1;
 }
 
+static int run_hc(int E, int hc, int T, bool gated, bool comb, int nth) {
+    ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+    ggml_init_params ip = { 32 << 20, nullptr, true };
+    ggml_context * c = ggml_init(ip);
+    ggml_tensor * x3 = ggml_new_tensor_3d(c, GGML_TYPE_F32, E, hc, T);
+    ggml_tensor * w  = gated ? ggml_new_tensor_3d(c, GGML_TYPE_F32, E, hc, T) : ggml_new_tensor_2d(c, GGML_TYPE_F32, hc, T);
+    ggml_tensor * x2 = ggml_new_tensor_2d(c, GGML_TYPE_F32, E, T);
+    ggml_tensor * po = ggml_new_tensor_2d(c, GGML_TYPE_F32, hc, T);
+    ggml_tensor * cb = comb ? ggml_new_tensor_3d(c, GGML_TYPE_F32, hc, hc, T) : nullptr;
+    ggml_tensor * o1 = gated ? ggml_dsv4_hc_pre_gated(c, x3, w, 0.5f) : ggml_dsv4_hc_pre(c, x3, w);
+    ggml_tensor * o2 = ggml_dsv4_hc_post(c, x2, x3, po, cb);
+    ggml_cgraph * g = ggml_new_graph(c); ggml_build_forward_expand(g, o1); ggml_build_forward_expand(g, o2);
+    ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(c, be);
+    auto fill = [&](ggml_tensor * t, float s, std::vector<float> & v) { v.resize(ggml_nelements(t)); for (auto & e : v) e = frand() * s; ggml_backend_tensor_set(t, v.data(), 0, v.size() * 4); };
+    std::vector<float> vx3, vw, vx2, vpo, vcb;
+    fill(x3, 2.f, vx3); fill(w, gated ? 4.f : 1.f, vw); fill(x2, 2.f, vx2); fill(po, 1.f, vpo); if (cb) fill(cb, 1.f, vcb);
+    ggml_backend_graph_compute(be, g);
+    std::vector<float> r1(ggml_nelements(o1)), r2(ggml_nelements(o2));
+    ggml_backend_tensor_get(o1, r1.data(), 0, r1.size() * 4); ggml_backend_tensor_get(o2, r2.data(), 0, r2.size() * 4);
+    double se = 0, sr = 0;
+    for (int t = 0; t < T; t++) for (int i = 0; i < E; i++) {
+        double s = 0;
+        for (int h = 0; h < hc; h++) { double wv = gated ? 1.0 / (1.0 + std::exp(-(double) vw[((size_t) t * hc + h) * E + i])) : vw[(size_t) t * hc + h]; s += (double) vx3[((size_t) t * hc + h) * E + i] * wv; }
+        if (gated) s *= 0.5;
+        double d = r1[(size_t) t * E + i] - s; se += d * d; sr += s * s;
+        for (int ds = 0; ds < hc; ds++) {
+            double a = (double) vx2[(size_t) t * E + i] * vpo[(size_t) t * hc + ds];
+            if (cb) for (int sr_ = 0; sr_ < hc; sr_++) a += (double) vx3[((size_t) t * hc + sr_) * E + i] * vcb[((size_t) t * hc + sr_) * hc + ds];
+            else a += vx3[((size_t) t * hc + ds) * E + i];
+            d = r2[((size_t) t * hc + ds) * E + i] - a; se += d * d; sr += a * a;
+        }
+    }
+    const double rel = std::sqrt(se / sr);
+    printf("HC E=%d hc=%d T=%d gated=%d comb=%d nth=%d rel_rms=%.2e %s\n", E, hc, T, (int) gated, (int) comb, nth, rel, rel < 1e-5 ? "OK" : "FAIL");
+    ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be);
+    return rel < 1e-5 ? 0 : 1;
+}
+
+static int run_im2col(int KW, int OW, int IC, int N, int nth) {
+    ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+    ggml_init_params ip = { 32 << 20, nullptr, true };
+    ggml_context * c = ggml_init(ip);
+    const int IW = OW + KW - 1;
+    ggml_tensor * a = ggml_new_tensor_3d(c, GGML_TYPE_F32, KW, IC, 1);
+    ggml_tensor * b = ggml_new_tensor_3d(c, GGML_TYPE_F32, IW, IC, N);
+    ggml_tensor * o = ggml_im2col(c, a, b, 1, 0, 0, 0, 1, 0, false, GGML_TYPE_F32);
+    ggml_cgraph * g = ggml_new_graph(c); ggml_build_forward_expand(g, o);
+    ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(c, be);
+    std::vector<float> vb((size_t) IW * IC * N); for (auto & e : vb) e = frand();
+    ggml_backend_tensor_set(b, vb.data(), 0, vb.size() * 4);
+    ggml_backend_graph_compute(be, g);
+    std::vector<float> r(ggml_nelements(o)); ggml_backend_tensor_get(o, r.data(), 0, r.size() * 4);
+    double bad = 0;
+    for (int n = 0; n < N; n++) for (int ow = 0; ow < OW; ow++) for (int ic = 0; ic < IC; ic++) for (int k = 0; k < KW; k++)
+        bad += std::fabs(r[((size_t) n * OW + ow) * IC * KW + ic * KW + k] - vb[((size_t) n * IC + ic) * IW + ow + k]);
+    printf("IM2COL KW=%d OW=%d IC=%d N=%d nth=%d abs_err=%.3g %s\n", KW, OW, IC, N, nth, bad, bad == 0 ? "OK" : "FAIL");
+    ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be);
+    return bad != 0;
+}
+
 int main(int argc, char ** argv) {
     int bad = 0;
+    for (int nth : {1, 8, 48}) {
+        bad += run_hc(2048, 4, 37, true, true, nth); bad += run_hc(100, 4, 5, false, false, nth); bad += run_hc(257, 4, 9, false, true, nth); bad += run_hc(512, 4, 3, true, false, nth);
+        bad += run_im2col(4, 512, 1, 64, nth); bad += run_im2col(4, 50, 3, 7, nth);
+    }
     for (int nth : {1, 8, 48}) { bad += run_rms(2048, 1, 37, nth); bad += run_rms(8192, 5, 3, nth); bad += run_rms(256, 16, 33, nth); bad += run_rms(100, 1, 1, nth); }
     if (argc > 1) { printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0; }
     for (int nth : {1, 8, 48}) {
