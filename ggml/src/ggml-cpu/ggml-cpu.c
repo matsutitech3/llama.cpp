@@ -487,6 +487,12 @@ typedef pthread_mutex_t    ggml_mutex_t;
 #endif
 
 // Threadpool def
+struct ggml_hbar {
+    struct { _Alignas(256) atomic_int c; } grp[4];
+    struct { _Alignas(256) atomic_int c; } top;
+    struct { _Alignas(256) atomic_int c; } gen;
+};
+
 struct ggml_threadpool {
     ggml_mutex_t mutex;       // mutex for cond.var
     ggml_cond_t  cond;        // cond.var for waiting for new work
@@ -499,9 +505,7 @@ struct ggml_threadpool {
     atomic_int GGML_CACHE_ALIGN n_barrier;
     atomic_int GGML_CACHE_ALIGN n_barrier_passed;
     // CMG-hierarchical barrier (GGML_HBAR=1): per-group arrival counters, one top counter, one generation word, all on own 256 B lines
-    struct { _Alignas(256) atomic_int c; } hb_grp[4];
-    struct { _Alignas(256) atomic_int c; } hb_top;
-    struct { _Alignas(256) atomic_int c; } hb_gen;
+    struct ggml_hbar * hb;    // own 256 B-aligned allocation, never shares a line with the pool's hot read-mostly fields
     atomic_int GGML_CACHE_ALIGN current_chunk; // currently processing chunk during Mat_Mul, shared between all the threads.
 
     // these are atomic as an annotation for thread-sanitizer
@@ -599,19 +603,19 @@ void ggml_barrier(struct ggml_threadpool * tp) {
     if (n_threads == 1) {
         return;
     }
-    if (n_threads >= 8 && (n_threads % 4) == 0 && ggml_hbar_enabled()) {
+    if (n_threads >= 8 && (n_threads % 4) == 0 && tp->hb && ggml_hbar_enabled()) {
         const int gsize = n_threads / 4;
         const int g = ggml_tls_ith / gsize < 3 ? ggml_tls_ith / gsize : 3;
-        const int gen = atomic_load_explicit(&tp->hb_gen.c, memory_order_acquire);
-        if (atomic_fetch_add_explicit(&tp->hb_grp[g].c, 1, memory_order_acq_rel) == gsize - 1) {
-            atomic_store_explicit(&tp->hb_grp[g].c, 0, memory_order_relaxed);
-            if (atomic_fetch_add_explicit(&tp->hb_top.c, 1, memory_order_acq_rel) == 3) {
-                atomic_store_explicit(&tp->hb_top.c, 0, memory_order_relaxed);
-                atomic_store_explicit(&tp->hb_gen.c, gen + 1, memory_order_release);
+        const int gen = atomic_load_explicit(&tp->hb->gen.c, memory_order_acquire);
+        if (atomic_fetch_add_explicit(&tp->hb->grp[g].c, 1, memory_order_acq_rel) == gsize - 1) {
+            atomic_store_explicit(&tp->hb->grp[g].c, 0, memory_order_relaxed);
+            if (atomic_fetch_add_explicit(&tp->hb->top.c, 1, memory_order_acq_rel) == 3) {
+                atomic_store_explicit(&tp->hb->top.c, 0, memory_order_relaxed);
+                atomic_store_explicit(&tp->hb->gen.c, gen + 1, memory_order_release);
                 return;
             }
         }
-        while (atomic_load_explicit(&tp->hb_gen.c, memory_order_acquire) == gen) {
+        while (atomic_load_explicit(&tp->hb->gen.c, memory_order_acquire) == gen) {
             ggml_thread_cpu_relax();
         }
         return;
@@ -3023,6 +3027,7 @@ void ggml_threadpool_free(struct ggml_threadpool* threadpool) {
 #endif // GGML_USE_OPENMP
 
     const size_t workers_size = sizeof(struct ggml_compute_state) * n_threads;
+    free(threadpool->hb);
     ggml_aligned_free(threadpool->workers, workers_size);
     ggml_aligned_free(threadpool, sizeof(struct ggml_threadpool));
 }
@@ -3642,8 +3647,8 @@ static struct ggml_threadpool * ggml_threadpool_new_impl(
         threadpool->n_graph          = 0;
         threadpool->n_barrier        = 0;
         threadpool->n_barrier_passed = 0;
-        for (int i_ = 0; i_ < 4; i_++) atomic_store(&threadpool->hb_grp[i_].c, 0);
-        atomic_store(&threadpool->hb_top.c, 0); atomic_store(&threadpool->hb_gen.c, 0);
+        threadpool->hb = (struct ggml_hbar *) aligned_alloc(256, sizeof(struct ggml_hbar));
+        memset(threadpool->hb, 0, sizeof(struct ggml_hbar));
         threadpool->current_chunk    = 0;
         threadpool->stop             = false;
         threadpool->pause            = tpp->paused;
