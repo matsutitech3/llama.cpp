@@ -159,16 +159,17 @@ static inline void quant_rec(const float * x, uint8_t * rec) {
     memcpy(rec + 36, &d, 4);
 }
 
-// run tiles [tlo, thi) of one weight matrix over T tokens whose records start at xr
+// run tiles [tlo, thi) of one weight matrix over token blocks [b0, b1) of 8 (and the T%8 remainder if do_rem);
+// xr = records of all T tokens
 template <bool GATHER, int PFD>
-static void run_tiles(const uint8_t * wq, const uint16_t * ws, int tlo, int thi, const uint8_t * xr,
-                      float * y, float * const * yp, int ldy, int nb, int T) {
+static void run_tiles_r(const uint8_t * wq, const uint16_t * ws, int tlo, int thi, const uint8_t * xr,
+                        float * y, float * const * yp, int ldy, int nb, int T, int b0, int b1, bool do_rem) {
     const int T8 = T / 8, Tr = T - T8 * 8;
-    if (T8) {
+    if (b1 > b0) {
         for (int rt = tlo; rt < thi; rt++)
-            for (int b = 0; b < T8; b++) kern_g<8, 2, GATHER>(wq, ws, rt, xr, y, yp, ldy, nb, b * 8);
+            for (int b = b0; b < b1; b++) kern_g<8, 2, GATHER>(wq, ws, rt, xr, y, yp, ldy, nb, b * 8);
     }
-    if (Tr) {
+    if (do_rem && Tr) {
         const uint8_t * xr1 = xr + (size_t) T8 * 8 * nb * 64;
         float * yr = GATHER ? nullptr : y + (size_t) T8 * 8 * ldy;
         float * const * ypr = GATHER ? yp + T8 * 8 : nullptr;
@@ -178,6 +179,23 @@ static void run_tiles(const uint8_t * wq, const uint16_t * ws, int tlo, int thi,
         for (; rt < thi; rt++)
             for (int t = 0; t < Tr; t++) kern_rt<1, 4, PFD, GATHER>(wq, ws, rt, xr1, yr, ypr, ldy, nb, t);
     }
+}
+template <bool GATHER, int PFD>
+static void run_tiles(const uint8_t * wq, const uint16_t * ws, int tlo, int thi, const uint8_t * xr,
+                      float * y, float * const * yp, int ldy, int nb, int T) {
+    run_tiles_r<GATHER, PFD>(wq, ws, tlo, thi, xr, y, yp, ldy, nb, T, 0, T / 8, true);
+}
+
+// 2-D split of the gsz threads of one CMG: s token slices x (gsz/s) tile slices; picks the s (divisor of gsz,
+// at most T8) with the smallest per-thread work chunk, preferring fewer token slices (more weight reuse) on ties
+static inline int pick_split(int64_t nq, int64_t T8, int gsz) {
+    int best = 1; int64_t bestc = INT64_MAX;
+    for (int s = 1; s <= gsz && s <= std::max<int64_t>(1, T8); s++) {
+        if (gsz % s) continue;
+        const int64_t tg = gsz / s, ct = (nq + tg - 1) / tg, cb = T8 ? (T8 + s - 1) / s : 1;
+        if (ct * cb < bestc) { bestc = ct * cb; best = s; }
+    }
+    return best;
 }
 
 // ---------------------------------------------------------------- partitioning (CMG-aware)
@@ -349,15 +367,20 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         // 2. matmul over this thread's tiles
         const int G = sdot_groups(nth), gsz = nth / G, g = ith / gsz, w = ith % gsz;
         int64_t glo, ghi, a, b;
-        group_range(N, G, g, glo, ghi); thread_range(glo, ghi, w, gsz, a, b);
+        group_range(N, G, g, glo, ghi);
+        const int T8 = (int) (T / 8), sp = pick_split(ghi - glo, T8, gsz);
+        const int ti = w % sp, gi = w / sp, tg = gsz / sp;
+        thread_range(glo, ghi, gi, tg, a, b);
+        const int b0 = (int) ((int64_t) T8 * ti / sp), b1 = (int) ((int64_t) T8 * (ti + 1) / sp);
+        const bool do_rem = ti == sp - 1;
         const uint8_t * wq = (const uint8_t *) src0->data;
         const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * 256);
         float * y = (float *) op->data;
         static const bool pf = !(getenv("GGML_SDOT_PF") && atoi(getenv("GGML_SDOT_PF")) == 0);
         if (pf && T < 8 && (size_t) N * nb * 256 > ((size_t) 8 << 20))
-            run_tiles<false, SDOT_PFD>(wq, ws, (int) a, (int) b, xr, y, nullptr, (int) M, (int) nb, (int) T);
+            run_tiles_r<false, SDOT_PFD>(wq, ws, (int) a, (int) b, xr, y, nullptr, (int) M, (int) nb, (int) T, b0, b1, do_rem);
         else
-            run_tiles<false, 0>(wq, ws, (int) a, (int) b, xr, y, nullptr, (int) M, (int) nb, (int) T);
+            run_tiles_r<false, 0>(wq, ws, (int) a, (int) b, xr, y, nullptr, (int) M, (int) nb, (int) T, b0, b1, do_rem);
     }
 
     static void mul_mat_id(struct ggml_compute_params * params, struct ggml_tensor * op) {
