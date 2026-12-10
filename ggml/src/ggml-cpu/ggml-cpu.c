@@ -3520,11 +3520,13 @@ static int ggml_cpu_wpf_enabled(void) {
 static bool ggml_cpu_node_tiny(const struct ggml_tensor * node) {
     const int64_t LIM = 8192;
     switch (node->op) {
-        case GGML_OP_ADD: case GGML_OP_SUB: case GGML_OP_MUL: case GGML_OP_DIV: case GGML_OP_SCALE: case GGML_OP_UNARY:
-        case GGML_OP_GLU: case GGML_OP_CLAMP: case GGML_OP_FILL: case GGML_OP_CPY: case GGML_OP_CONT: case GGML_OP_DUP:
-        case GGML_OP_SQR: case GGML_OP_SQRT: case GGML_OP_CONCAT: case GGML_OP_SOFT_MAX:
+        case GGML_OP_ADD: case GGML_OP_SUB: case GGML_OP_MUL: case GGML_OP_DIV: case GGML_OP_SCALE:
+        case GGML_OP_CLAMP: case GGML_OP_FILL: case GGML_OP_CPY: case GGML_OP_CONT: case GGML_OP_DUP:
+        case GGML_OP_SQR: case GGML_OP_SQRT: case GGML_OP_CONCAT:
         case GGML_OP_SUM_ROWS: case GGML_OP_L2_NORM:
             return ggml_nelements(node) <= LIM && (!node->src[0] || ggml_nelements(node->src[0]) <= LIM);
+        case GGML_OP_UNARY: case GGML_OP_GLU: case GGML_OP_SOFT_MAX:   // exp/log inside: about 8 ns per element on one thread, so a much lower limit
+            return ggml_nelements(node) <= 256 && (!node->src[0] || ggml_nelements(node->src[0]) <= 512);
         case GGML_OP_SET_ROWS:
             return node->src[0] && ggml_nelements(node->src[0]) <= LIM;
         case GGML_OP_GET_ROWS:

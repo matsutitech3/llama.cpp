@@ -9,6 +9,7 @@
 #   armD   : tg64+pp512, HBAR=2 TINY=1 WPF=1 (+ weight prefetch by idle threads)  == the new default         expected ~7 min
 #   bar    : barrier/node-overhead microbenchmark (test-sync bench, HBAR 0/1/2 x TINY 0/1, same node) + node CPU/NUMA/memory info   expected ~4 min
 #   hwb    : A64FX hardware-barrier probe + shoot-out of all barrier designs (12 / 24 / 48 threads, verified)            expected ~4 min
+#   hwb2   : Fujitsu xos_hwb driver probe (devices, module, libfjomp strings) + OpenMP barrier latency with fcc/libfjomp FLIB_BARRIER=SOFT/HARD   expected ~3 min
 #   pairA/pairB : llama-bench tg128 r=3, 5 configs (c0 stock, c1 flag-tree, c4 CMG counters, c2 tree+tiny, c3 tree+tiny+wpf) mirrored order on ONE node each,
 #                 with major faults + page-cache size per run                                                     expected ~18 min each
 #   dpair  : N=1 op profile + roofline, stock config then all-on, same node, PLE gather row + roofline footer       expected ~9 min
@@ -52,6 +53,16 @@ hwb)
   for n in 12 24 48; do echo "== run n=$n (polling)"; $B/bench-barrier run $n 0 100000 2>&1 | tail -n 12; done
   echo "== run n=48 (wfe)"; HWB_WFE=1 $B/bench-barrier run 48 0 100000 2>&1 | grep -E "RUN|HWB|hwb|VERIFY" | head -n 6
   echo "== run n=48 software only (HWB_OFF)"; HWB_OFF=1 $B/bench-barrier run 48 0 100000 2>&1 | tail -n 7 ;;
+hwb2)
+  echo "== devices"; ls -l /dev | grep -i -E "hwb|xos|fujitsu"; grep -i -E "hwb|xos" /proc/devices
+  echo "== module"; modinfo xos_hwb 2>&1 | head -n 20; ls -R /sys/module/xos_hwb 2>&1 | head -n 30; systemctl cat FJSVxoshwb 2>&1 | head -n 20
+  echo "== libfjomp strings"; f=$(ls /opt/FJSVstclanga/*/lib64/libfjomp.so 2>/dev/null | head -n 1); echo "lib=$f"; [ -n "$f" ] && strings -a $f | grep -i -E "hwb|FLIB_BARRIER|FLIB_FASTOMP|/dev/|/sys/" | sort -u | head -n 40
+  echo "== xos_hwb.ko strings"; strings -a /lib/modules/$(uname -r)/weak-updates/hwb/xos_hwb.ko | grep -i -E "/dev|ioctl|sysfs|barrier|xos" | sort -u | head -n 30
+  FCC=$(ls /opt/FJSVstclanga/*/bin/fcc 2>/dev/null | head -n 1); echo "fcc=$FCC"; ls /opt/FJSVstclanga/*/bin 2>/dev/null | head -n 30
+  clang -fopenmp -O2 -mcpu=a64fx a64fx/tools/omp-barrier.c -o /tmp/ompbar-clang-$$ 2>&1 | tail -n 3
+  for n in 12 48; do echo "clang+system omp n=$n"; /tmp/ompbar-clang-$$ $n 2>&1 | tail -n 1; done
+  if [ -n "$FCC" ]; then $FCC -Nclang -fopenmp -O2 -mcpu=a64fx a64fx/tools/omp-barrier.c -o /tmp/ompbar-fcc-$$ 2>&1 | tail -n 5
+    for e in "X=1" "FLIB_BARRIER=SOFT" "FLIB_BARRIER=HARD" "FLIB_BARRIER=HARD FLIB_FASTOMP=TRUE" "FLIB_FASTOMP=TRUE"; do for n in 12 48; do echo "fcc/libfjomp cfg $e n=$n"; env $e /tmp/ompbar-fcc-$$ $n 2>&1 | tail -n 2; done; done; fi ;;
 bar)
   echo "== node"; cat /sys/devices/system/cpu/online; lscpu | grep -E "^CPU\(s\)|NUMA node[0-9]|Thread|Core\(s\)"; numactl -H 2>/dev/null | head -n 12
   lscpu -e=CPU,NODE,CORE,ONLINE 2>/dev/null | sed -n '1p;2p;48,56p'
@@ -83,6 +94,6 @@ specO)
   spec "code d3" "$CODE" --spec-draft-n-max 3
   spec "code d4" "$CODE" --spec-draft-n-max 4
   spec "prose d2" "$PROSE" --spec-draft-n-max 2 ;;
-*) echo "PART must be one of test hwb bar pairA pairB dpair dprof armA armB armC armD specN specO" ;;
+*) echo "PART must be one of test hwb hwb2 bar pairA pairB dpair dprof armA armB armC armD specN specO" ;;
 esac
 echo "== done"
