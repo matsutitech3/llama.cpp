@@ -11,8 +11,8 @@ PIN="-t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100"
 cat README.md docs/*.md 2>/dev/null | head -c 600000 > $HOME/ppl.txt
 KL=/tmp/kl-base-$$.bin; KR=/tmp/kl-repack-$$.bin
 K() { env GGML_SDOT_STATS=1 "$@" 2>&1 | grep -E "SDOT_STATS|Mean +KLD|RMS Δp|Same top p" | sed 's/^[^A-Za-z]*//' | tr '\n' ';'; echo; }
-# -b 512: one sequence per batch (default n_batch 2048 packs 4 sequences, which the SVE flash-attention path declines)
-PP="$B/bin/llama-perplexity -m $M -f $HOME/ppl.txt -c 512 -b 512 --chunks 8 $PIN -fa on -lzm auto"
+# CTX/CHUNKS env override the context (default 512 x 8); -b = CTX: one sequence per batch (default n_batch 2048 packs 4 sequences, which the SVE flash-attention path declines)
+PP="$B/bin/llama-perplexity -m $M -f $HOME/ppl.txt -c ${CTX:-512} -b ${CTX:-512} --chunks ${CHUNKS:-8} $PIN -fa on -lzm auto"
 echo "== references: stock -nr (base1), stock repack no SDOT (base2)"
 env $PP -nr --kl-divergence-base $KL 2>&1 | grep -E "Final estimate" | tail -1
 env $PP --repack --kl-divergence-base $KR 2>&1 | grep -E "Final estimate" | tail -1
