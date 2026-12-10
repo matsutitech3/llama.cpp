@@ -3402,6 +3402,8 @@ static struct prof_ent * ggml_prof_get(const struct ggml_tensor * node) {
         snprintf(key, sizeof(key), "MUL_MAT_ID[%s K=%ld M=%ld E=%ld used=%ld tok=%ld,%s]", st, (long) node->src[0]->ne[0], (long) node->src[0]->ne[1], (long) node->src[0]->ne[2], (long) node->ne[1], (long) node->ne[2], mode);
     } else if (node->op == GGML_OP_FLASH_ATTN_EXT && node->src[1]) {
         snprintf(key, sizeof(key), "FLASH_ATTN_EXT[D=%ld H=%ld Hkv=%ld Nq=%ld Nkv=%ld k=%s,%s]", (long) node->src[0]->ne[0], (long) node->src[0]->ne[2], (long) node->src[1]->ne[2], (long) node->src[0]->ne[1], (long) node->src[1]->ne[1], ggml_type_name(node->src[1]->type), mode);
+    } else if (node->op == GGML_OP_UNARY) {
+        snprintf(key, sizeof(key), "UNARY.%s[ne=%ldx%ldx%ldx%ld,%s]", ggml_unary_op_name(ggml_get_unary_op(node)), (long) node->ne[0], (long) node->ne[1], (long) node->ne[2], (long) node->ne[3], mode);
     } else if (node->op == GGML_OP_RMS_NORM || node->op == GGML_OP_GATED_DELTA_NET || node->op == GGML_OP_IM2COL || node->op == GGML_OP_GET_ROWS ||
                node->op == GGML_OP_MUL || node->op == GGML_OP_ADD || node->op == GGML_OP_SSM_CONV || node->op == GGML_OP_CONCAT || node->op == GGML_OP_UNARY || node->op == GGML_OP_GLU ||
                (int) node->op >= (int) GGML_OP_COUNT - 8) {
