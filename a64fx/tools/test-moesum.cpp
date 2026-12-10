@@ -99,6 +99,37 @@ int main(int argc, char ** argv) {
         bad += !ok;
         ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be);
     }
+    // deferred table gather (GGML_PLE_DEFER_MIN=1 in the environment makes any table qualify): gather first, long independent chain, consumer last
+    for (int nth : {1, 3, 8}) {
+        ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+        ggml_init_params ip = { 16 << 20, nullptr, true };
+        ggml_context * c = ggml_init(ip);
+        const int D = 64, R = 500, NI = 16;
+        ggml_tensor * tab = ggml_new_tensor_2d(c, GGML_TYPE_F32, D, R), * idt = ggml_new_tensor_1d(c, GGML_TYPE_I32, NI);
+        ggml_tensor * x = ggml_new_tensor_2d(c, GGML_TYPE_F32, D, NI);
+        ggml_tensor * rows = ggml_get_rows(c, tab, idt);
+        ggml_tensor * y = x;
+        for (int i = 0; i < 12; i++) y = ggml_scale_bias(c, y, 1.01f, 0.5f);
+        ggml_tensor * fin = ggml_add(c, rows, y);
+        ggml_set_output(fin);
+        ggml_cgraph * g = ggml_new_graph(c); ggml_build_forward_expand(g, fin);
+        ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(c, be);
+        std::vector<float> tv((size_t) D * R), xv((size_t) D * NI); for (auto & v : tv) v = fr(); for (auto & v : xv) v = fr();
+        std::vector<int32_t> iv(NI); for (auto & v : iv) v = (int32_t) (rng() % R);
+        ggml_backend_tensor_set(tab, tv.data(), 0, tv.size() * 4); ggml_backend_tensor_set(x, xv.data(), 0, xv.size() * 4); ggml_backend_tensor_set(idt, iv.data(), 0, NI * 4);
+        ggml_backend_graph_compute(be, g);
+        std::vector<float> out((size_t) D * NI); ggml_backend_tensor_get(fin, out.data(), 0, out.size() * 4);
+        double mxe = 0;
+        for (int r = 0; r < NI; r++) for (int j = 0; j < D; j++) {
+            double yy = xv[(size_t) r * D + j]; for (int i = 0; i < 12; i++) yy = yy * 1.01f + 0.5f;
+            const double ref = tv[(size_t) iv[r] * D + j] + yy;
+            mxe = std::max(mxe, std::fabs(out[(size_t) r * D + j] - ref) / (std::fabs(ref) + 1e-3));
+        }
+        const bool ok = mxe < 1e-5;
+        printf("DEFER nth=%d max_rel=%.2e %s\n", nth, mxe, ok ? "OK" : "FAIL");
+        bad += !ok;
+        ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be);
+    }
     printf("%s\n", bad ? "SOME FAILED" : "ALL OK");
     return bad;
 }

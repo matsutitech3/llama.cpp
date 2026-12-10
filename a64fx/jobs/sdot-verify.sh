@@ -9,7 +9,7 @@
 #   armD   : tg64+pp512, HBAR=2 TINY=1 WPF=1 (+ weight prefetch by idle threads)  == the new default         expected ~7 min
 #   bar    : barrier/node-overhead microbenchmark (test-sync bench, HBAR 0/1/2 x TINY 0/1, same node) + node CPU/NUMA/memory info   expected ~4 min
 #   hwb    : A64FX hardware-barrier probe + shoot-out of all barrier designs (12 / 24 / 48 threads, verified)            expected ~4 min
-#   yield  : HBAR=1 with sched_yield in the spin loops (every 256 / 4096 spins) and with 44 threads (free cores), vs stock, one node        expected ~11 min\n#   next   : f32 GEMV (router) A/B x2 on one node + per-node timeline of one decode token (GGML_NODE_TRACE)                       expected ~9 min\n#   defA   : defaults (HBAR=1 yield 4096, TINY=1, MoE-sum + router fusion, packed argsort, zero-node skip) vs commit 30f26dc state vs router fusion off, mirrored   expected ~9 min\n#   sweep  : yield 1024 / 16384 / 65536, TINY=1, TINY=1+WPF=1 on top of the defaults, one node                                    expected ~10 min\n#   trace2 : op profile + roofline and one-token node trace with the new defaults                                                    expected ~6 min\n#   hwb2   : Fujitsu xos_hwb driver probe (devices, module, libfjomp strings) + OpenMP barrier latency with fcc/libfjomp FLIB_BARRIER=SOFT/HARD   expected ~3 min
+#   yield  : HBAR=1 with sched_yield in the spin loops (every 256 / 4096 spins) and with 44 threads (free cores), vs stock, one node        expected ~11 min\n#   next   : f32 GEMV (router) A/B x2 on one node + per-node timeline of one decode token (GGML_NODE_TRACE)                       expected ~9 min\n#   defA   : defaults vs router fusion off vs PLE defer off vs both off (= commit 9221328 behaviour), one node   expected ~9 min\n#   sweep  : yield 1024 / 16384 / 65536, TINY=1, TINY=1+WPF=1 on top of the defaults, one node                                    expected ~10 min\n#   trace2 : op profile + roofline and one-token node trace with the new defaults                                                    expected ~6 min\n#   hwb2   : Fujitsu xos_hwb driver probe (devices, module, libfjomp strings) + OpenMP barrier latency with fcc/libfjomp FLIB_BARRIER=SOFT/HARD   expected ~3 min
 #   pairA/pairB : llama-bench tg128 r=3, 5 configs (c0 stock, c1 flag-tree, c4 CMG counters, c2 tree+tiny, c3 tree+tiny+wpf) mirrored order on ONE node each,
 #                 with major faults + page-cache size per run                                                     expected ~18 min each
 #   dpair  : N=1 op profile + roofline, stock config then all-on, same node, PLE gather row + roofline footer       expected ~9 min
@@ -76,10 +76,10 @@ defA)
   echo "== node info"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
   runy() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
   runy default "GGML_X=0"
-  runy prev30f26dc "GGML_TINY=0 GGML_FUSE_ROUTE=0"
   runy noroute "GGML_FUSE_ROUTE=0"
-  runy default "GGML_X=0"
-  runy prev30f26dc "GGML_TINY=0 GGML_FUSE_ROUTE=0" ;;
+  runy nople "GGML_PLE_DEFER=0"
+  runy prev9221328 "GGML_FUSE_ROUTE=0 GGML_PLE_DEFER=0"
+  runy default "GGML_X=0" ;;
 sweep)
   echo "== node info"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
   runy() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
