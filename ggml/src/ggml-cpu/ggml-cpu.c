@@ -3400,47 +3400,6 @@ struct ggml_cplan ggml_graph_plan(
 // Returns the number of nodes skipped by fusion (>=1), or 0 if no fusion was applied.
 static bool ggml_cpu_disable_fusion = false;  // initialized once in ggml_cpu_init(), read-only afterwards
 
-#ifdef GGML_USE_CPU_SDOT
-#include <sys/mman.h>
-#include <unistd.h>
-// A GET_ROWS from a huge lazily-paged table (the n-gram PLE embedding) is issued early as an asynchronous readahead of its rows and executed just before its first
-// consumer, so the cold-read latency (about 1.7 ms) overlaps the computation in between. GGML_PLE_DEFER=0 disables; GGML_PLE_DEFER_MIN is the table size threshold in bytes.
-static int ggml_ple_defer_enabled(void) {
-    static int v = -1;
-    if (v < 0) { const char * e = getenv("GGML_PLE_DEFER"); v = e ? atoi(e) : 0; }   // opt-in until measured on the FX700
-    return v;
-}
-static size_t ggml_ple_defer_min(void) {
-    static long long v = -1;
-    if (v < 0) { const char * e = getenv("GGML_PLE_DEFER_MIN"); v = e ? atoll(e) : (1LL << 30); }
-    return (size_t) v;
-}
-static void ggml_ple_prefetch(const struct ggml_tensor * node) {
-    const struct ggml_tensor * t = node->src[0], * ids = node->src[1];
-    const uintptr_t pg = (uintptr_t) sysconf(_SC_PAGESIZE);
-    const int64_t n = ggml_nelements(ids);
-    for (int64_t i = 0; i < n; i++) {
-        const int32_t id = ((const int32_t *) ids->data)[i];
-        if (id < 0 || id >= t->ne[1]) continue;
-        const uintptr_t a = (uintptr_t) t->data + (uintptr_t) id * t->nb[1], a0 = a & ~(pg - 1), a1 = (a + t->nb[1] + pg - 1) & ~(pg - 1);
-        madvise((void *) a0, a1 - a0, MADV_WILLNEED);
-    }
-}
-// index of the first computing node that reads `node` (directly or through views), or -1
-static int ggml_ple_first_consumer(const struct ggml_cgraph * g, int node_n) {
-    const struct ggml_tensor * alias[16]; int na = 0; alias[na++] = g->nodes[node_n];
-    for (int j = node_n + 1; j < g->n_nodes && j < node_n + 1200; j++) {
-        const struct ggml_tensor * t = g->nodes[j];
-        bool uses = false;
-        for (int k = 0; k < GGML_MAX_SRC && !uses; k++) for (int a = 0; a < na; a++) if (t->src[k] == alias[a]) { uses = true; break; }
-        if (!uses) continue;
-        if (ggml_op_is_empty(t->op)) { if (na < 16) alias[na++] = t; else return -1; continue; }
-        return j;
-    }
-    return -1;
-}
-#endif
-
 static int ggml_cpu_use_count(const struct ggml_cgraph * g, const struct ggml_tensor * t) {
     const size_t p = ggml_hash_find(&g->visited_hash_set, t);
     if (p == GGML_HASHSET_FULL || !ggml_bitset_get(g->visited_hash_set.used, p)) return 0;
@@ -3503,7 +3462,7 @@ static int ggml_cpu_try_fuse_ops(
 
 #ifdef GGML_USE_CPU_SDOT
     static int route_en = -1;
-    if (route_en < 0) { const char * e = getenv("GGML_FUSE_ROUTE"); route_en = e ? atoi(e) : 0; }   // opt-in until measured on the FX700
+    if (route_en < 0) { const char * e = getenv("GGML_FUSE_ROUTE"); route_en = e ? atoi(e) : 1; }   // FX700: 48.2 vs 45.4 tok/s
     if (route_en && node->op == GGML_OP_SOFT_MAX && node->type == GGML_TYPE_F32 && node->src[0] && !node->src[1] && !node->src[2] &&
         node->ne[0] >= 8 && node->ne[0] <= 1024 && node->ne[1] == 1 && node->ne[2] == 1 && node->ne[3] == 1 &&
         node->src[0]->type == GGML_TYPE_F32 && node->src[0]->nb[0] == 4 && node->nb[0] == 4 && ggml_cpu_use_count(cgraph, node) == 2) {
@@ -3766,7 +3725,6 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
 #endif
 
     bool wpf_done = false; int chain_start = 0;
-    int defer_idx = -1, defer_at = -1;   // deferred GET_ROWS (see ggml_ple_defer_enabled)
     int trace_on = 0;
     if (state->ith == 0) {
         static int trace_k = -1;
@@ -3775,24 +3733,6 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
     }
     for (int node_n = 0; node_n < cgraph->n_nodes && atomic_load_explicit(&tp->abort, memory_order_relaxed) != node_n; node_n++) {
         struct ggml_tensor * node = cgraph->nodes[node_n];
-
-#ifdef GGML_USE_CPU_SDOT
-        if (defer_idx >= 0 && node_n + 2 >= defer_at) {
-            ggml_compute_forward(&params, cgraph->nodes[defer_idx]);
-            ggml_barrier(state->threadpool);
-            defer_idx = -1;
-        }
-        if (defer_idx < 0 && defer_at < 0 && node_n < 4 && params.nth > 1 && ggml_ple_defer_enabled() && node->op == GGML_OP_GET_ROWS && node->src[0] && node->src[1] &&
-            node->src[1]->op == GGML_OP_NONE && node->src[1]->type == GGML_TYPE_I32 && node->src[1]->data && ggml_nbytes(node->src[0]) >= ggml_ple_defer_min()) {
-            const int c = ggml_ple_first_consumer(cgraph, node_n);
-            defer_at = c < 0 ? 0 : c;   // 0: tried, not deferred
-            if (c > node_n + 8) {
-                if (state->ith == 0) { ggml_ple_prefetch(node); if (getenv("GGML_FUSE_DEBUG")) fprintf(stderr, "ple deferred: node %d -> before %d\n", node_n, c); }
-                defer_idx = node_n;
-                continue;
-            }
-        }
-#endif
 
         if (ggml_op_is_empty(node->op)) {
             // skip NOPs
