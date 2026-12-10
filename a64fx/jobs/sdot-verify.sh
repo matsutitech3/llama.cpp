@@ -9,7 +9,7 @@
 #   armD   : tg64+pp512, HBAR=2 TINY=1 WPF=1 (+ weight prefetch by idle threads)  == the new default         expected ~7 min
 #   bar    : barrier/node-overhead microbenchmark (test-sync bench, HBAR 0/1/2 x TINY 0/1, same node) + node CPU/NUMA/memory info   expected ~4 min
 #   hwb    : A64FX hardware-barrier probe + shoot-out of all barrier designs (12 / 24 / 48 threads, verified)            expected ~4 min
-#   hwb2   : Fujitsu xos_hwb driver probe (devices, module, libfjomp strings) + OpenMP barrier latency with fcc/libfjomp FLIB_BARRIER=SOFT/HARD   expected ~3 min
+#   yield  : HBAR=1 with sched_yield in the spin loops (every 256 / 4096 spins) and with 44 threads (free cores), vs stock, one node        expected ~11 min\n#   hwb2   : Fujitsu xos_hwb driver probe (devices, module, libfjomp strings) + OpenMP barrier latency with fcc/libfjomp FLIB_BARRIER=SOFT/HARD   expected ~3 min
 #   pairA/pairB : llama-bench tg128 r=3, 5 configs (c0 stock, c1 flag-tree, c4 CMG counters, c2 tree+tiny, c3 tree+tiny+wpf) mirrored order on ONE node each,
 #                 with major faults + page-cache size per run                                                     expected ~18 min each
 #   dpair  : N=1 op profile + roofline, stock config then all-on, same node, PLE gather row + roofline footer       expected ~9 min
@@ -53,6 +53,17 @@ hwb)
   for n in 12 24 48; do echo "== run n=$n (polling)"; $B/bench-barrier run $n 0 100000 2>&1 | tail -n 12; done
   echo "== run n=48 (wfe)"; HWB_WFE=1 $B/bench-barrier run 48 0 100000 2>&1 | grep -E "RUN|HWB|hwb|VERIFY" | head -n 6
   echo "== run n=48 software only (HWB_OFF)"; HWB_OFF=1 $B/bench-barrier run 48 0 100000 2>&1 | tail -n 7 ;;
+yield)
+  echo "== node info"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
+  B44="$B/bin/llama-bench -m $M -t 44 -C 0xFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1"
+  runy() { local label=$1 envs=$2 cmd=$3; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" $cmd -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
+  runy c0 "GGML_HBAR=0" "$BENCH"
+  runy y256 "GGML_HBAR=1 GGML_HBAR_YIELD=256" "$BENCH"
+  runy y4096 "GGML_HBAR=1 GGML_HBAR_YIELD=4096" "$BENCH"
+  runy t44 "GGML_HBAR=1" "$B44"
+  runy t44y "GGML_HBAR=1 GGML_HBAR_YIELD=256" "$B44"
+  runy c4 "GGML_HBAR=1" "$BENCH"
+  runy c0 "GGML_HBAR=0" "$BENCH" ;;
 hwb2)
   echo "== devices"; ls -l /dev | grep -i -E "hwb|xos|fujitsu"; grep -i -E "hwb|xos" /proc/devices
   echo "== module"; modinfo xos_hwb 2>&1 | head -n 20; ls -R /sys/module/xos_hwb 2>&1 | head -n 30; systemctl cat FJSVxoshwb 2>&1 | head -n 20
@@ -61,8 +72,14 @@ hwb2)
   FCC=$(ls /opt/FJSVstclanga/*/bin/fcc 2>/dev/null | head -n 1); echo "fcc=$FCC"; ls /opt/FJSVstclanga/*/bin 2>/dev/null | head -n 30
   clang -fopenmp -O2 -mcpu=a64fx a64fx/tools/omp-barrier.c -o /tmp/ompbar-clang-$$ 2>&1 | tail -n 3
   for n in 12 48; do echo "clang+system omp n=$n"; /tmp/ompbar-clang-$$ $n 2>&1 | tail -n 1; done
+  echo "== libfjomp barrier code"; f=$(ls /opt/FJSVstclanga/*/lib64/libfjomp.so 2>/dev/null | head -n 1)
+  [ -n "$f" ] && { nm -D $f 2>/dev/null | grep -i -E "hwb|barrier" | head -n 30; objdump -d --no-show-raw-insn $f 2>/dev/null | grep -i -E "c15_c15|c15_c13|c15_c1[15]|s3_0_c11_c12" | head -n 30; }
+  find /dev -maxdepth 2 \( -iname "*hwb*" -o -iname "*xos*" -o -iname "*barrier*" \) 2>/dev/null | head; which strace ltrace gdb 2>&1 | head -n 3
   if [ -n "$FCC" ]; then $FCC -Nclang -fopenmp -O2 -mcpu=a64fx a64fx/tools/omp-barrier.c -o /tmp/ompbar-fcc-$$ 2>&1 | tail -n 5
-    for e in "X=1" "FLIB_BARRIER=SOFT" "FLIB_BARRIER=HARD" "FLIB_BARRIER=HARD FLIB_FASTOMP=TRUE" "FLIB_FASTOMP=TRUE"; do for n in 12 48; do echo "fcc/libfjomp cfg $e n=$n"; env $e /tmp/ompbar-fcc-$$ $n 2>&1 | tail -n 2; done; done; fi ;;
+    for e in "X=1" "FLIB_BARRIER=SOFT" "FLIB_BARRIER=HARD" "FLIB_BARRIER=HARD FLIB_FASTOMP=TRUE" "FLIB_FASTOMP=TRUE"; do for n in 12 48; do echo "fcc/libfjomp cfg $e n=$n"; env $e /tmp/ompbar-fcc-$$ $n 2>&1 | tail -n 2; done; done
+    for m in HARD SOFT; do echo "== strace FLIB_BARRIER=$m (n=12)"; FLIB_BARRIER=$m strace -f -tt -e trace=openat,open,ioctl,write,mmap,close,sched_setaffinity -s 200 -o /tmp/hwb-strace-$m-$$.txt /tmp/ompbar-fcc-$$ 12 2>&1 | tail -n 1
+      grep -v -E "ENOENT.*(\.so|ld\.so|locale|/etc/)|/usr/lib64|/lib64|PROT_|^[0-9]+ +[0-9:.]+ (mmap|close)" /tmp/hwb-strace-$m-$$.txt | grep -i -E "hwb|xos|barrier|ioctl|/dev/|/sys/|write\([0-9]+, \"[0-9-]" | head -n 40; done
+  fi ;;
 bar)
   echo "== node"; cat /sys/devices/system/cpu/online; lscpu | grep -E "^CPU\(s\)|NUMA node[0-9]|Thread|Core\(s\)"; numactl -H 2>/dev/null | head -n 12
   lscpu -e=CPU,NODE,CORE,ONLINE 2>/dev/null | sed -n '1p;2p;48,56p'
@@ -94,6 +111,6 @@ specO)
   spec "code d3" "$CODE" --spec-draft-n-max 3
   spec "code d4" "$CODE" --spec-draft-n-max 4
   spec "prose d2" "$PROSE" --spec-draft-n-max 2 ;;
-*) echo "PART must be one of test hwb hwb2 bar pairA pairB dpair dprof armA armB armC armD specN specO" ;;
+*) echo "PART must be one of test hwb hwb2 yield bar pairA pairB dpair dprof armA armB armC armD specN specO" ;;
 esac
 echo "== done"

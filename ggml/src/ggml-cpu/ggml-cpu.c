@@ -610,6 +610,19 @@ static int ggml_hbar_enabled(void) {
     return v;
 }
 
+// GGML_HBAR_YIELD=N: call sched_yield() every N spins in the custom barriers so a kernel thread woken on this core can run (0 = never)
+static int ggml_spin_yield_n(void) {
+    static int v = -1;
+    if (v < 0) { const char * e = getenv("GGML_HBAR_YIELD"); v = e ? atoi(e) : 0; }
+    return v;
+}
+static inline void ggml_spin(unsigned * n) {
+    ggml_thread_cpu_relax();
+    const int y = ggml_spin_yield_n();
+    if (y > 0 && ++*n >= (unsigned) y) { *n = 0; sched_yield(); }
+}
+#define GGML_SPIN_WAIT(cond) do { unsigned sp_ = 0; while (cond) ggml_spin(&sp_); } while (0)
+
 static void ggml_barrier_tree(struct ggml_threadpool * tp, int n_threads) {
     struct ggml_hbar * hb = tp->hb;
     const int ith = ggml_tls_ith, gsize = n_threads / 4;
@@ -618,21 +631,21 @@ static void ggml_barrier_tree(struct ggml_threadpool * tp, int n_threads) {
     const unsigned long long target = atomic_load_explicit(&hb->go_top.v, memory_order_acquire) + 1;
     if (ith != lead) {
         atomic_store_explicit(&hb->arrive[ith].v, target, memory_order_release);
-        while (atomic_load_explicit(&hb->go_grp[g].v, memory_order_acquire) != target) ggml_thread_cpu_relax();
+        GGML_SPIN_WAIT(atomic_load_explicit(&hb->go_grp[g].v, memory_order_acquire) != target);
         return;
     }
     for (int m = lead + 1; m < end; m++) {
-        while (atomic_load_explicit(&hb->arrive[m].v, memory_order_acquire) != target) ggml_thread_cpu_relax();
+        GGML_SPIN_WAIT(atomic_load_explicit(&hb->arrive[m].v, memory_order_acquire) != target);
     }
     if (g == 0) {
         for (int l = gsize; l < n_threads; l += gsize) {
             if (l / gsize > 3) break;
-            while (atomic_load_explicit(&hb->arrive[l].v, memory_order_acquire) != target) ggml_thread_cpu_relax();
+            GGML_SPIN_WAIT(atomic_load_explicit(&hb->arrive[l].v, memory_order_acquire) != target);
         }
         atomic_store_explicit(&hb->go_top.v, target, memory_order_release);
     } else {
         atomic_store_explicit(&hb->arrive[ith].v, target, memory_order_release);
-        while (atomic_load_explicit(&hb->go_top.v, memory_order_acquire) != target) ggml_thread_cpu_relax();
+        GGML_SPIN_WAIT(atomic_load_explicit(&hb->go_top.v, memory_order_acquire) != target);
     }
     atomic_store_explicit(&hb->go_grp[g].v, target, memory_order_release);
 }
@@ -661,9 +674,7 @@ void ggml_barrier(struct ggml_threadpool * tp) {
                 return;
             }
         }
-        while (atomic_load_explicit(&tp->hb->gen.c, memory_order_acquire) == gen) {
-            ggml_thread_cpu_relax();
-        }
+        GGML_SPIN_WAIT(atomic_load_explicit(&tp->hb->gen.c, memory_order_acquire) == gen);
         return;
     }
 
