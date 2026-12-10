@@ -1,4 +1,9 @@
 #include "llama-model-loader.h"
+#include <sys/mman.h>
+#include <thread>
+#include <vector>
+#include <string>
+#include <cstdlib>
 
 #include "ggml-alloc.h"
 #include "ggml.h"
@@ -1730,6 +1735,37 @@ const void * llama_model_loader::load_data_range(const llama_tensor_weight & w, 
     return data;
 }
 
+// Fault a small hot mmapped tensor in at load time (default: the token embedding table, 286 MB) so decode does not pay a
+// network-filesystem page fault (~0.8 ms) for every new token. GGML_PRELOAD_TENSORS=comma,list or 0 to disable.
+static void preload_mapped_tensor(const char * name, const uint8_t * data, size_t n) {
+    static const char * env = getenv("GGML_PRELOAD_TENSORS");
+    const std::string list = env ? env : "token_embd.weight";
+    if (list == "0") { return; }
+    bool hit = false;
+    size_t pos = 0;
+    while (pos <= list.size()) {
+        size_t e = list.find(',', pos); if (e == std::string::npos) { e = list.size(); }
+        if (list.compare(pos, e - pos, name) == 0 && e > pos) { hit = true; break; }
+        pos = e + 1;
+    }
+    if (!hit || n == 0) { return; }
+    const size_t page = 65536;
+    const uintptr_t a0 = (uintptr_t) data & ~(uintptr_t) (page - 1);
+    madvise((void *) a0, (uintptr_t) data + n - a0, MADV_WILLNEED);
+    const int nt = 8;
+    std::vector<std::thread> th;
+    std::vector<unsigned> sink(nt, 0);
+    for (int t = 0; t < nt; t++) {
+        th.emplace_back([&, t] {
+            unsigned acc = 0;
+            for (size_t off = (size_t) t * page; off < n; off += (size_t) nt * page) { acc += ((const volatile uint8_t *) data)[off]; }
+            sink[t] = acc;
+        });
+    }
+    for (auto & x : th) { x.join(); }
+    LLAMA_LOG_INFO("%s: preloaded %s (%.1f MiB)\n", "llama_model_loader", name, n / 1048576.0);
+}
+
 bool llama_model_loader::load_all_data(
         struct ggml_context * ctx,
         std::vector<ggml_backend_buffer_t> & bufs,
@@ -1904,6 +1940,7 @@ bool llama_model_loader::load_all_data(
             GGML_ASSERT(buf_mmap || cur->data); // either we have a buffer to allocate the tensor in, or it is already allocated
             if (buf_mmap && cur->data == nullptr) {
                 ggml_backend_tensor_alloc(buf_mmap, cur, data);
+                preload_mapped_tensor(ggml_get_name(cur), data, n_size);
 
                 // locking a lazy tensor would fault all of it in, which is what lazy avoids
                 if (lmlocks && !lazy.has(cur)) {

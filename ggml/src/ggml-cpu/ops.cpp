@@ -10575,6 +10575,31 @@ void ggml_compute_forward_unary(
         }
         return;
     }
+    // row-contiguous f32 views (e.g. permuted GDN tensors): split rows across threads, SVE per row
+    if (flat_on && (op == GGML_UNARY_OP_SILU || op == GGML_UNARY_OP_SIGMOID) &&
+        dst->src[0]->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 &&
+        dst->src[0]->nb[0] == 4 && dst->nb[0] == 4 && ggml_are_same_shape(dst->src[0], dst)) {
+        const ggml_tensor * s0 = dst->src[0];
+        const int64_t nr = ggml_nrows(dst), ne0 = dst->ne[0];
+        const int64_t dr = (nr + params->nth - 1) / params->nth;
+        const int64_t r0 = MIN(nr, dr * params->ith), r1 = MIN(nr, r0 + dr);
+        for (int64_t r = r0; r < r1; r++) {
+            const int64_t i3 = r / (dst->ne[2] * dst->ne[1]), i2 = (r - i3 * dst->ne[2] * dst->ne[1]) / dst->ne[1], i1 = r - i3 * dst->ne[2] * dst->ne[1] - i2 * dst->ne[1];
+            const float * x = (const float *) ((const char *) s0->data + i1 * s0->nb[1] + i2 * s0->nb[2] + i3 * s0->nb[3]);
+            float * y = (float *) ((char *) dst->data + i1 * dst->nb[1] + i2 * dst->nb[2] + i3 * dst->nb[3]);
+            if (op == GGML_UNARY_OP_SILU) {
+                ggml_vec_silu_f32((int) ne0, y, x);
+            } else {
+                const int vlen = (int) svcntw();
+                for (int i = 0; i < (int) ne0; i += vlen) {
+                    const svbool_t pg = svwhilelt_b32_s32(i, (int) ne0);
+                    const svfloat32_t e = ggml_v_expf(pg, svneg_f32_x(pg, svld1_f32(pg, x + i)));
+                    svst1_f32(pg, y + i, svdiv_f32_x(pg, svdup_n_f32(1.0f), svadd_n_f32_x(pg, e, 1.0f)));
+                }
+            }
+        }
+        return;
+    }
 #endif
 
     switch (op) {
