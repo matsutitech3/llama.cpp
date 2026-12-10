@@ -19,6 +19,7 @@
 #   specN  : MTP code d3/d4, prose d2 with everything on, then the N=4 verification-pass profile              expected ~12 min
 #   specO  : same MTP runs with PRIV_MAXT=2 GDN=0 HBAR=0 TINY=0 WPF=0 (state before this work)               expected ~9 min
 set -u
+#   stage  : only the NVMe staging report (the header of every part stages too)                                  expected ~1-3 min
 SRC=${SRC:-$HOME/llama-sdot}; cd $SRC
 B=$SRC/build-sdot; M=$HOME/models/Qwen4-35B-A3B-Q4_0.gguf; D=$HOME/models/drafters; MT=$D/ggml-mtp-Qwen4-35B-A3B-Q4_0.gguf
 export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores OMP_WAIT_POLICY=active GGML_SDOT_Q4=1
@@ -28,6 +29,37 @@ S=$B/bin/llama-speculative-simple
 CODE='Write a Python module that implements an LRU cache class with get, put and delete methods, full type hints, docstrings and a unittest suite.\n\n```python\n'
 PROSE='Explain in detail why the sky is blue and why sunsets are red, then discuss how this differs on Mars.'
 echo "== node $(hostname) part ${PART:-?} commit $(git log --oneline -1 | cut -c1-80)"
+
+# ---- PLE table on node-local NVMe instead of Lustre (LLAMA_STAGE_DIR, see src/llama-mmap.cpp) ----
+# The first model load on a node copies the PLE byte range from Lustre to the NVMe (logged as LLAMA_STAGE: staged ...); later
+# loads map the copy if it is still there. The copy is made by an untimed load below, never inside a measured run.
+pick_stage_dir() {
+  [ -n "${LLAMA_STAGE_DIR:-}" ] && { echo "$LLAMA_STAGE_DIR"; return; }
+  local t src fs d
+  for t in $(findmnt -rn -o TARGET 2>/dev/null) /local /scratch /worktmp /tmp; do
+    [ -d "$t" ] || continue
+    src=$(findmnt -rn -o SOURCE -T "$t" 2>/dev/null | head -n1); fs=$(findmnt -rn -o FSTYPE -T "$t" 2>/dev/null | head -n1)
+    case "$fs" in tmpfs|ramfs|lustre|nfs*|overlay|squashfs|proc|sysfs|devtmpfs|cgroup*|autofs|"") continue;; esac
+    case "$src" in /dev/*) ;; *) continue;; esac
+    lsblk -sno NAME "$src" 2>/dev/null | grep -q nvme || continue
+    for d in "$t/$USER/llama-stage" "$t/llama-stage-$USER"; do
+      mkdir -p "$d" 2>/dev/null && [ -w "$d" ] && { echo "$d"; return; }
+    done
+  done
+}
+SD=$(pick_stage_dir)
+if [ -n "$SD" ]; then
+  export LLAMA_STAGE_DIR=$SD
+  echo "== stage dir $SD on $(findmnt -rn -o SOURCE,FSTYPE -T "$SD" | head -n1), free $(df -h --output=avail "$SD" | tail -n1 | tr -d ' ')"
+  n=$(ls "$SD"/llama-stage-*.bin 2>/dev/null | wc -l)
+  if [ "$n" -gt 0 ]; then echo "== stage: $n copy(ies) present from an earlier job (NOT cleared between jobs):"; ls -l --time-style=+%F_%T "$SD"/llama-stage-*.bin | awk '{print "   ", $6, $5, $7}'
+  else echo "== stage: no copy present (first use on this node, or cleared between jobs)"; fi
+  t0=$(date +%s); timeout -s KILL 900 $B/bin/llama-bench -m $M -t 48 -p 1 -n 0 -r 1 -lzm auto 2>&1 | grep LLAMA_STAGE | sed 's/^/   /'
+  echo "== stage: untimed load took $(( $(date +%s) - t0 )) s"
+else
+  echo "== stage: no writable NVMe filesystem found, PLE rows still come from Lustre. Devices / mounts:"
+  lsblk -o NAME,TYPE,SIZE,TRAN,MOUNTPOINT 2>/dev/null | sed 's/^/   /'; findmnt -rn -o TARGET,SOURCE,FSTYPE | grep -v -E "cgroup|proc|sys|tmpfs|devpts|mqueue|hugetlb|debugfs|tracefs|bpf|pstore|configfs|fusectl|securityfs|autofs|binfmt" | sed 's/^/   /'
+fi
 spec() {  # label prompt extra-args...   (environment comes from the caller)
   local label=$1 pr=$2; shift 2; local out=/tmp/verify-$$.txt
   $S -m $M $PIN -p "$(printf "$pr")" -n 128 --temp 0 --top-k 1 -c 2048 -md $MT --spec-type draft-mtp "$@" > $out 2>&1; local rc=$?
@@ -35,6 +67,7 @@ spec() {  # label prompt extra-args...   (environment comes from the caller)
   grep -E "decoded|accept|error" $out | grep -v -E "ctx_other|memory of the extra model" | head -n 6
 }
 case ${PART:-?} in
+stage) ;;
 test)
   echo "== test-sdot"; $B/test-sdot 2>&1 | grep -v OK | head -n 8; echo "(lines above are non-OK; none = pass)"
   echo "== test-sdot, fused gate/up/SwiGLU (dense + MoE)"; SDOT_TEST_GLU_ONLY=1 GGML_FUSE_GLU=1 GGML_FUSE_DEBUG=1 $B/test-sdot 2>&1 | grep -E "glu fused|FAIL|ALL OK"

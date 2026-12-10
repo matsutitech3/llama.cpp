@@ -5,6 +5,8 @@
 #include "ggml.h"
 
 #include <cstring>
+#include <cstdio>
+#include <ctime>
 #include <cstdlib>
 #include <stdexcept>
 #include <cerrno>
@@ -701,6 +703,104 @@ static llama_mmap::ranges ranges_complement(llama_mmap::ranges ranges, size_t li
 }
 #endif
 
+
+#if defined(_POSIX_MAPPED_FILES) && defined(__linux__)
+#include <sys/statvfs.h>
+#include <dirent.h>
+#include <chrono>
+#include <string>
+#include <vector>
+
+// Staging of lazy ranges (PLE / engram tables) on node-local storage (LLAMA_STAGE_DIR, e.g. an NVMe mount):
+// the byte range [o0, o1) of the model file is copied once into the stage directory, and that file is mapped over the same
+// addresses (MAP_FIXED), so tensor pointers do not change and page faults read the local copy instead of the shared file
+// system. The copy is named by the source file's device, inode, size and mtime and by the range, so a changed model is
+// never served from a stale copy; it is written under a temporary name and renamed when complete. Returns the fd of the
+// staged file, or -1 (then the range keeps reading the original file).
+static int llama_stage_range(int src_fd, size_t o0, size_t o1) {
+    const char * dir = getenv("LLAMA_STAGE_DIR");
+    if (!dir || !*dir || o1 <= o0) {
+        return -1;
+    }
+    struct stat st;
+    if (fstat(src_fd, &st) != 0) {
+        return -1;
+    }
+    const size_t len = o1 - o0;
+    char name[512];
+    snprintf(name, sizeof(name), "%s/llama-stage-%llx-%llx-%llx-%llx-%zx-%zx.bin", dir,
+            (unsigned long long) st.st_dev, (unsigned long long) st.st_ino, (unsigned long long) st.st_size,
+            (unsigned long long) st.st_mtime, o0, len);
+
+    struct stat sst;
+    if (stat(name, &sst) == 0 && (size_t) sst.st_size == len) {
+        const int fd = open(name, O_RDONLY);
+        if (fd >= 0) {
+            fprintf(stderr, "LLAMA_STAGE: using staged copy %s (%.2f GiB, created %lld s ago)\n", name, len / 1073741824.0,
+                    (long long) (time(nullptr) - sst.st_mtime));
+            return fd;
+        }
+    }
+
+    struct statvfs vf;
+    if (statvfs(dir, &vf) != 0 || (size_t) vf.f_bavail * vf.f_frsize < len + ((size_t) 1 << 30)) {
+        fprintf(stderr, "LLAMA_STAGE: %s missing or too small for %.2f GiB, reading the original file\n", dir, len / 1073741824.0);
+        return -1;
+    }
+    const std::string tmp = std::string(name) + ".tmp." + std::to_string((long long) getpid());
+    const int out = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (out < 0) {
+        fprintf(stderr, "LLAMA_STAGE: cannot create %s: %s, reading the original file\n", tmp.c_str(), strerror(errno));
+        return -1;
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    posix_fadvise(src_fd, o0, len, POSIX_FADV_SEQUENTIAL);
+    const size_t chunk = (size_t) 64 << 20;
+    std::vector<char> buf(chunk);
+    bool ok = true;
+    for (size_t done = 0; done < len && ok;) {
+        const size_t want = std::min(chunk, len - done);
+        const ssize_t r = pread(src_fd, buf.data(), want, (off_t) (o0 + done));
+        if (r <= 0) { ok = false; break; }
+        for (ssize_t w = 0; w < r && ok;) {
+            const ssize_t k = pwrite(out, buf.data() + w, r - w, (off_t) (done + w));
+            if (k <= 0) { ok = false; } else { w += k; }
+        }
+        posix_fadvise(src_fd, o0 + done, r, POSIX_FADV_DONTNEED);   // the shared-FS pages are not used again
+        done += (size_t) r;
+    }
+    ok = ok && fsync(out) == 0;
+    close(out);
+    if (!ok || rename(tmp.c_str(), name) != 0) {
+        fprintf(stderr, "LLAMA_STAGE: staging into %s failed (%s), reading the original file\n", dir, strerror(errno));
+        unlink(tmp.c_str());
+        return -1;
+    }
+    {   // older copies of the same model file (other size or mtime: the model was replaced) are dead weight on the local disk
+        char pre[128];
+        snprintf(pre, sizeof(pre), "llama-stage-%llx-%llx-", (unsigned long long) st.st_dev, (unsigned long long) st.st_ino);
+        const char * base = strrchr(name, '/') ? strrchr(name, '/') + 1 : name;
+        if (DIR * d = opendir(dir)) {
+            while (struct dirent * e = readdir(d)) {
+                if (strncmp(e->d_name, pre, strlen(pre)) == 0 && strcmp(e->d_name, base) != 0 && !strstr(e->d_name, ".tmp.")) {
+                    const std::string old_copy = std::string(dir) + "/" + e->d_name;
+                    char cur[512]; snprintf(cur, sizeof(cur), "-%zx-%zx.bin", o0, len);
+                    const size_t lo = strlen(e->d_name), lc = strlen(cur);
+                    if (lo > lc && strcmp(e->d_name + lo - lc, cur) == 0 && unlink(old_copy.c_str()) == 0) {   // same range, stale model
+                        fprintf(stderr, "LLAMA_STAGE: removed stale copy %s\n", old_copy.c_str());
+                    }
+                }
+            }
+            closedir(d);
+        }
+    }
+    const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    fprintf(stderr, "LLAMA_STAGE: staged %.2f GiB to %s in %.1f s (%.2f GB/s); load time only, not part of any token timing\n",
+            len / 1073741824.0, name, sec, len / sec / 1e9);
+    return open(name, O_RDONLY);
+}
+#endif
+
 struct llama_mmap::impl {
 #ifdef _POSIX_MAPPED_FILES
     std::vector<std::pair<size_t, size_t>> mapped_fragments;
@@ -741,6 +841,23 @@ struct llama_mmap::impl {
                 advise(range.first, range.second, POSIX_MADV_WILLNEED, "POSIX_MADV_WILLNEED");
             }
         }
+#ifdef __linux__
+        // lazy ranges served from a node-local copy (LLAMA_STAGE_DIR), mapped over the same addresses
+        for (const auto & range : lazy_ranges) {
+            const size_t page_size = sysconf(_SC_PAGESIZE);
+            const size_t o0 = range.first & ~(page_size - 1);
+            const size_t o1 = std::min((range.second + page_size - 1) & ~(page_size - 1), file->size());
+            const int sfd = llama_stage_range(fd, o0, o1);
+            if (sfd < 0) {
+                continue;
+            }
+            void * p = mmap((char *) addr + o0, o1 - o0, PROT_READ, MAP_SHARED | MAP_FIXED, sfd, 0);
+            close(sfd);
+            if (p == MAP_FAILED) {
+                throw std::runtime_error(format("mmap of the staged copy failed: %s", strerror(errno)));
+            }
+        }
+#endif
         for (const auto & range : lazy_ranges) {
             advise(range.first, range.second, POSIX_MADV_RANDOM, "POSIX_MADV_RANDOM");
         }
