@@ -19,10 +19,13 @@ JSON='Output a JSON array of 12 user records with the fields id, name, email, ci
 echo "== node $(hostname) part $PART commit $(git log --oneline -1)"
 ls -l $D
 run() {  # label prompt draft_file spec_type nmax
-  local label=$1 prompt=$2 df=$3 st=$4 nmax=$5
+  local label=$1 prompt=$2 df=$3 st=$4 nmax=$5 out=/tmp/spec-$$.txt
   echo "-- $label"
-  $S -m $M -md $df $PIN --spec-type $st --spec-draft-n-max $nmax -p "$(printf "$prompt")" -n 128 --temp 0 --top-k 1 -c 2048 2>&1 \
-    | grep -E "^(decoded|encoded|n_draft|n_drafted|n_accept|accept)|error|failed|unknown|invalid|not supported|abort" | head -n 12
+  $S -m $M -md $df $PIN --spec-type $st --spec-draft-n-max $nmax -p "$(printf "$prompt")" -n 128 --temp 0 --top-k 1 -c 2048 > $out 2>&1
+  echo "exit=$?"
+  # log lines carry a timestamp prefix, so no ^ anchor; drop the known harmless memory-fitting warning
+  grep -E "decoded|encoded|n_draft|n_drafted|n_accept|accept +=|abort|fatal|error|not supported|invalid|unknown" $out | grep -v -E "ctx_other|memory of the extra model" | head -n 12
+  grep -q "decoded" $out || { echo "(no result line, last output:)"; tail -n 8 $out; }
 }
 if [ $PART = mtp ]; then
   echo "== baseline llama-bench tg64 (same node)"
