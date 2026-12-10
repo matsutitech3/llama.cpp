@@ -6,6 +6,7 @@
 
 #ifndef SDOT_AVAILABLE
 ggml_backend_buffer_type_t ggml_backend_cpu_sdot_buffer_type(void) { return nullptr; }
+long ggml_sdot_prefetch(const struct ggml_tensor *, int, int) { return 0; }
 #else
 
 #include "ggml-backend-impl.h"
@@ -695,5 +696,51 @@ ggml_backend_buffer_type_t ggml_backend_cpu_sdot_buffer_type(void) {
         /* .context = */ new ggml::cpu::sdot::extra_buffer_type(),
     };
     return &bt;
+}
+
+// Software prefetch of the weights that `op` (MUL_MAT / MUL_MAT_ID on a sdot tensor) will stream, issued by threads that would otherwise
+// idle while thread 0 runs a chain of tiny nodes. Each CMG prefetches its own quarter of the tiles into its own L2; the lines are split
+// over the CMG's prefetching threads (thread 0 never prefetches). Returns the number of lines issued by this thread (0 = nothing to do).
+extern "C" long ggml_sdot_prefetch(const struct ggml_tensor * op, int ith, int nth) {
+    const struct ggml_tensor * src0 = op->src[0];
+    if (!src0 || !src0->extra || src0->buffer == nullptr || src0->buffer->buft != ggml_backend_cpu_sdot_buffer_type()) return 0;
+    if (ith == 0) return 0;
+    const int64_t K = src0->ne[0], M = src0->ne[1], nb = K / 32, N = (M + 15) / 16;
+    const bool q8 = sdot_is_q8(src0);
+    const int64_t tile_b = nb * (q8 ? 512 : 256), scale_b = nb * 32;
+    const int G = sdot_groups(nth), gsz = nth / G, g = ith / gsz, w = ith % gsz;
+    int64_t glo, ghi; group_range(N, G, g, glo, ghi);
+    const int np = gsz - (g == 0 ? 1 : 0), pidx = w - (g == 0 ? 1 : 0);
+    if (np <= 0 || pidx < 0 || ghi <= glo) return 0;
+    const int64_t data_lines = (ghi - glo) * tile_b / 256, scale_lines = ((ghi - glo) * scale_b + 255) / 256;
+    const int64_t per = data_lines + scale_lines;
+    int32_t eids[16]; int ne_act = 0;
+    if (op->op == GGML_OP_MUL_MAT_ID) {
+        const ggml_tensor * ids = op->src[2];
+        const int64_t n_used = ids->ne[0], n_tok = ids->ne[1];
+        if (n_tok * n_used > 64 || ids->type != GGML_TYPE_I32) return 0;
+        for (int64_t tk = 0; tk < n_tok; tk++)
+            for (int64_t sl = 0; sl < n_used; sl++) {
+                const int32_t e = *(const int32_t *) ((const char *) ids->data + tk * ids->nb[1] + sl * ids->nb[0]);
+                if (e < 0 || e >= src0->ne[2]) return 0;
+                bool seen = false; for (int i = 0; i < ne_act; i++) seen |= eids[i] == e;
+                if (!seen && ne_act < 16) eids[ne_act++] = e;
+            }
+    } else if (op->op == GGML_OP_MUL_MAT) {
+        eids[0] = 0; ne_act = 1;
+    } else return 0;
+    static const int64_t cap = (getenv("GGML_WPF_CAP_KB") ? atoll(getenv("GGML_WPF_CAP_KB")) : 4096) * 1024 / 256;   // lines per CMG
+    int64_t total = per * ne_act;
+    if (total > cap) total = cap;
+    const int64_t lo = total * pidx / np, hi = total * (pidx + 1) / np;
+    const size_t exp_stride = op->op == GGML_OP_MUL_MAT_ID ? src0->nb[2] : 0;
+    for (int64_t i = lo; i < hi; i++) {
+        const int64_t ei = i / per, off = i % per;
+        const uint8_t * wq = (const uint8_t *) src0->data + (size_t) eids[ei] * exp_stride;
+        const uint8_t * a = off < data_lines ? wq + glo * tile_b + off * 256
+                                             : wq + (size_t) N * tile_b + glo * scale_b + (off - data_lines) * 256;
+        __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(a));
+    }
+    return hi - lo;
 }
 #endif  // SDOT_AVAILABLE

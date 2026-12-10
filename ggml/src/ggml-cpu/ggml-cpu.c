@@ -6,6 +6,7 @@
 #include "traits.h"
 #include "ggml-cpu-impl.h"
 #include "sdot/fa.h"
+#include "sdot/sdot.h"
 #include "ggml-impl.h"
 #include "quants.h"
 #include "ggml-threading.h"
@@ -492,6 +493,10 @@ struct ggml_hbar {
     struct { _Alignas(256) atomic_int c; } grp[4];
     struct { _Alignas(256) atomic_int c; } top;
     struct { _Alignas(256) atomic_int c; } gen;
+    // flag tree barrier (GGML_HBAR=2, default): no read-modify-write, one flag per thread / CMG on its own line
+    struct { _Alignas(256) atomic_ullong v; } arrive[GGML_MAX_N_THREADS];
+    struct { _Alignas(256) atomic_ullong v; } go_grp[4];
+    struct { _Alignas(256) atomic_ullong v; } go_top;
 };
 
 struct ggml_threadpool {
@@ -592,19 +597,55 @@ struct ggml_state {
 static struct ggml_state g_state = {0};
 
 static __thread int ggml_tls_ith = 0;
+static __thread int ggml_tls_solo = 0;   // thread 0 runs a tiny node alone: ggml_barrier is a no-op
 
+// 0: stock central counter, 1: CMG counters (atomic RMW), 2: flag tree (default)
 static int ggml_hbar_enabled(void) {
     static int v = -1;
-    if (v < 0) { const char * e = getenv("GGML_HBAR"); v = (e && atoi(e)) ? 1 : 0; }
+    if (v < 0) { const char * e = getenv("GGML_HBAR"); v = e ? atoi(e) : 2; }
     return v;
 }
 
+static void ggml_barrier_tree(struct ggml_threadpool * tp, int n_threads) {
+    struct ggml_hbar * hb = tp->hb;
+    const int ith = ggml_tls_ith, gsize = n_threads / 4;
+    const int g = ith / gsize < 3 ? ith / gsize : 3;
+    const int lead = g * gsize, end = g == 3 ? n_threads : lead + gsize;
+    const unsigned long long target = atomic_load_explicit(&hb->go_top.v, memory_order_acquire) + 1;
+    if (ith != lead) {
+        atomic_store_explicit(&hb->arrive[ith].v, target, memory_order_release);
+        while (atomic_load_explicit(&hb->go_grp[g].v, memory_order_acquire) != target) ggml_thread_cpu_relax();
+        return;
+    }
+    for (int m = lead + 1; m < end; m++) {
+        while (atomic_load_explicit(&hb->arrive[m].v, memory_order_acquire) != target) ggml_thread_cpu_relax();
+    }
+    if (g == 0) {
+        for (int l = gsize; l < n_threads; l += gsize) {
+            if (l / gsize > 3) break;
+            while (atomic_load_explicit(&hb->arrive[l].v, memory_order_acquire) != target) ggml_thread_cpu_relax();
+        }
+        atomic_store_explicit(&hb->go_top.v, target, memory_order_release);
+    } else {
+        atomic_store_explicit(&hb->arrive[ith].v, target, memory_order_release);
+        while (atomic_load_explicit(&hb->go_top.v, memory_order_acquire) != target) ggml_thread_cpu_relax();
+    }
+    atomic_store_explicit(&hb->go_grp[g].v, target, memory_order_release);
+}
+
 void ggml_barrier(struct ggml_threadpool * tp) {
+    if (ggml_tls_solo) {
+        return;
+    }
     int n_threads = atomic_load_explicit(&tp->n_graph, memory_order_relaxed) & GGML_THREADPOOL_N_THREADS_MASK;
     if (n_threads == 1) {
         return;
     }
-    if (n_threads >= 8 && (n_threads % 4) == 0 && tp->hb && ggml_hbar_enabled()) {
+    if (n_threads >= 8 && (n_threads % 4) == 0 && tp->hb && ggml_hbar_enabled() == 2) {
+        ggml_barrier_tree(tp, n_threads);
+        return;
+    }
+    if (n_threads >= 8 && (n_threads % 4) == 0 && tp->hb && ggml_hbar_enabled() == 1) {
         const int gsize = n_threads / 4;
         const int g = ggml_tls_ith / gsize < 3 ? ggml_tls_ith / gsize : 3;
         const int gen = atomic_load_explicit(&tp->hb->gen.c, memory_order_acquire);
@@ -3383,7 +3424,7 @@ static void ggml_prof_dump(void) {
     for (int k=0;k<g_prof_n;k++){
         int b=k; for (int i=k+1;i<g_prof_n;i++) if (g_prof[i].comp_us+g_prof[i].wait_us > g_prof[b].comp_us+g_prof[b].wait_us) b=i;
         struct prof_ent t=g_prof[k]; g_prof[k]=g_prof[b]; g_prof[b]=t;
-        fprintf(stderr, "%-78s %9.1f %9.1f %7ld %9.1f %6.2f %7.0f\n", g_prof[k].key, g_prof[k].comp_us/1000, g_prof[k].wait_us/1000, g_prof[k].n, (g_prof[k].comp_us+g_prof[k].wait_us)/(g_prof[k].n?g_prof[k].n:1), g_prof[k].gop*1000.0/(g_prof[k].comp_us+g_prof[k].wait_us+1e-9), g_prof[k].gb*1000.0/(g_prof[k].comp_us+g_prof[k].wait_us+1e-9));
+        fprintf(stderr, "%-78s %9.1f %9.1f %7ld %9.1f %6.2f %7.0f\n", g_prof[k].key, g_prof[k].comp_us/1000, g_prof[k].wait_us/1000, g_prof[k].n, (g_prof[k].comp_us+g_prof[k].wait_us)/(g_prof[k].n?g_prof[k].n:1), g_prof[k].gop*1000.0/(g_prof[k].comp_us+g_prof[k].wait_us+1e-9), g_prof[k].gb*1e6/(g_prof[k].comp_us+g_prof[k].wait_us+1e-9));
     }
     // roofline by category: time (compute+wait on thread 0) vs bytes / 917 GB/s (pinned STREAM read) and ops / 24.55 TOPS
     static const char * cn[] = {"MUL_MAT dense", "MUL_MAT_ID moe", "FLASH_ATTN", "GATED_DELTA_NET", "GET_ROWS", "elementwise/norm/other", "(unused)"};
@@ -3458,6 +3499,46 @@ static struct prof_ent * ggml_prof_get(const struct ggml_tensor * node) {
     struct prof_ent * e = &g_prof[g_prof_n++]; memset(e,0,sizeof(*e)); e->cat = ggml_prof_cat(node); snprintf(e->key,sizeof(e->key),"%s",key); return e;
 }
 
+// Tiny nodes (a few KB of data) cost less than one barrier: thread 0 runs them alone (nth = 1) and the barriers between
+// consecutive tiny nodes are dropped. GGML_TINY=0 disables.
+static int ggml_cpu_tiny_enabled(void) {
+    static int v = -1;
+    if (v < 0) { const char * e = getenv("GGML_TINY"); v = e ? atoi(e) : 1; }
+    return v;
+}
+
+static int ggml_cpu_wpf_enabled(void) {
+    static int v = -1;
+    if (v < 0) { const char * e = getenv("GGML_WPF"); v = e ? atoi(e) : 1; }
+    return v;
+}
+
+static bool ggml_cpu_node_tiny(const struct ggml_tensor * node) {
+    const int64_t LIM = 8192;
+    switch (node->op) {
+        case GGML_OP_ADD: case GGML_OP_SUB: case GGML_OP_MUL: case GGML_OP_DIV: case GGML_OP_SCALE: case GGML_OP_UNARY:
+        case GGML_OP_GLU: case GGML_OP_CLAMP: case GGML_OP_FILL: case GGML_OP_CPY: case GGML_OP_CONT: case GGML_OP_DUP:
+        case GGML_OP_SQR: case GGML_OP_SQRT: case GGML_OP_CONCAT: case GGML_OP_SOFT_MAX:
+        case GGML_OP_SUM_ROWS: case GGML_OP_L2_NORM:
+            return ggml_nelements(node) <= LIM && (!node->src[0] || ggml_nelements(node->src[0]) <= LIM);
+        case GGML_OP_SET_ROWS:
+            return node->src[0] && ggml_nelements(node->src[0]) <= LIM;
+        case GGML_OP_GET_ROWS:
+            return node->src[0] && !ggml_is_quantized(node->src[0]->type) && ggml_nelements(node) <= LIM && ggml_nelements(node->src[0]) <= (1 << 20);
+        default:
+            return false;
+    }
+}
+
+static struct ggml_tensor * ggml_cpu_next_node(const struct ggml_cgraph * cgraph, int node_n) {
+    for (int i = node_n + 1; i < cgraph->n_nodes; i++) {
+        struct ggml_tensor * n = cgraph->nodes[i];
+        if (ggml_op_is_empty(n->op) || (n->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) continue;
+        return n;
+    }
+    return NULL;
+}
+
 static thread_ret_t ggml_graph_compute_thread(void * data) {
     struct ggml_compute_state * state = (struct ggml_compute_state *) data;
     struct ggml_threadpool    * tp    = state->threadpool;
@@ -3487,6 +3568,7 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
     GGML_PRINT_DEBUG("thread #%d compute-start cplan %p last-graph %d\n", state->ith, (const void *)cplan, state->last_graph);
 #endif
 
+    bool wpf_done = false; int chain_start = 0;
     for (int node_n = 0; node_n < cgraph->n_nodes && atomic_load_explicit(&tp->abort, memory_order_relaxed) != node_n; node_n++) {
         struct ggml_tensor * node = cgraph->nodes[node_n];
 
@@ -3503,10 +3585,37 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         // Try fused ops, fall back to normal compute
         if (g_prof_on < 0) { const char * e = getenv("GGML_OP_PROF"); g_prof_on = (e && *e && *e != '0'); if (g_prof_on && atoi(e) > 1) g_prof_every = atoi(e); }
         const int64_t prof_t0 = (g_prof_on && state->ith == 0) ? ggml_time_us() : 0;
-        const int n_fused = ggml_cpu_try_fuse_ops(cgraph, node_n, &params, cplan);
+        const bool tiny = ggml_cpu_tiny_enabled() && params.nth > 1 && ggml_cpu_node_tiny(node);
+        if (!tiny) { wpf_done = false; chain_start = node_n + 1; }
+        const int n_fused = tiny ? 0 : ggml_cpu_try_fuse_ops(cgraph, node_n, &params, cplan);
         struct ggml_tensor * prof_node = node;
         if (n_fused > 0) {
             node_n += n_fused;
+        } else if (tiny) {
+            if (state->ith != 0 && ggml_cpu_wpf_enabled() && !wpf_done) {
+                // idle during the chain of tiny nodes: pull the next big matmul's weights into this CMG's L2
+                wpf_done = true;
+                for (int i = node_n + 1; i < cgraph->n_nodes && i < node_n + 64; i++) {
+                    struct ggml_tensor * nx = cgraph->nodes[i];
+                    if (ggml_op_is_empty(nx->op) || (nx->flags & GGML_TENSOR_FLAG_COMPUTE) == 0 || ggml_cpu_node_tiny(nx)) continue;
+                    if (nx->op == GGML_OP_MUL_MAT || nx->op == GGML_OP_MUL_MAT_ID) {
+                        bool ready = true;
+                        if (nx->op == GGML_OP_MUL_MAT_ID) {   // the expert ids must come from before this chain
+                            const struct ggml_tensor * ids = nx->src[2]; const struct ggml_tensor * root = ids->view_src ? ids->view_src : ids;
+                            ready = false;
+                            for (int j = chain_start - 1; j >= 0 && j >= chain_start - 12; j--) if (cgraph->nodes[j] == root) { ready = true; break; }
+                        }
+                        if (ready) ggml_sdot_prefetch(nx, state->ith, params.nth);
+                    }
+                    break;
+                }
+            }
+            if (state->ith == 0) {
+                struct ggml_compute_params solo = params; solo.ith = 0; solo.nth = 1;
+                ggml_tls_solo = 1;
+                ggml_compute_forward(&solo, node);
+                ggml_tls_solo = 0;
+            }
         } else {
             ggml_compute_forward(&params, node);
         }
@@ -3519,7 +3628,10 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         }
 
         if (node_n + 1 < cgraph->n_nodes) {
-            ggml_barrier(state->threadpool);
+            struct ggml_tensor * nx = tiny ? ggml_cpu_next_node(cgraph, node_n) : NULL;
+            if (!(nx && ggml_cpu_node_tiny(nx))) {
+                ggml_barrier(state->threadpool);
+            }
         }
         if (prof_t0) {
             const int64_t prof_t2 = ggml_time_us();

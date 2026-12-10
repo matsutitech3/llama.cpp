@@ -6,7 +6,7 @@ SRC=${SRC:-$HOME/llama-sdot}; cd $SRC
 export CC=clang CXX=clang++
 B=$SRC/build-sdot
 cmake --build $B -j 48 --target llama-bench llama-perplexity llama-batched-bench llama-speculative-simple ggml > $HOME/sdot-build6.log 2>&1 || { echo BUILD FAILED; grep -E "error" $HOME/sdot-build6.log | head; exit 1; }
-for t in test-sdot test-fa test-gdn; do
+for t in test-sdot test-fa test-gdn test-sync; do
   clang++ -O2 -mcpu=a64fx -pthread -std=c++17 -Iggml/include a64fx/tools/$t.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm -o $B/$t 2>&1 | tail -3
 done
 git log --oneline -1; echo "== build done"
