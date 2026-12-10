@@ -413,6 +413,12 @@ static moe_layout make_layout(const struct ggml_tensor * op) {
     return L;
 }
 
+// largest pass (in tokens) that takes the barrier-free paths; GGML_SDOT_PRIV_MAXT=2 reproduces the behaviour before 62eb8b743
+static int priv_max_t() {
+    static const int v = getenv("GGML_SDOT_PRIV_MAXT") ? std::max(1, std::min(8, atoi(getenv("GGML_SDOT_PRIV_MAXT")))) : 8;
+    return v;
+}
+
 class tensor_traits_sdot : public ggml::cpu::tensor_traits {
   public:
     // decode paths without internal barrier: every thread quantizes what it needs into a private record area
@@ -420,12 +426,12 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const int64_t T = op->src[1]->ne[1] * op->src[1]->ne[2] * op->src[1]->ne[3], nb = op->src[0]->ne[0] / 32;
         // decode and speculative-verification passes (up to 8 tokens): each thread quantizes all T x nb blocks itself,
         // which costs less than the barrier that the shared-record path needs
-        return T <= 8 && nb <= 128 && T * nb <= 512 && !(getenv("GGML_SDOT_NOPRIV") && atoi(getenv("GGML_SDOT_NOPRIV")));
+        return T <= priv_max_t() && nb <= 128 && T * nb <= 512 && !(getenv("GGML_SDOT_NOPRIV") && atoi(getenv("GGML_SDOT_NOPRIV")));
     }
     static bool moe_priv(const struct ggml_tensor * op) {
         // n_tok tokens x n_used slots; activation rows (one per token x source row) are tracked in a 64-bit mask
         const int64_t n_tok = op->src[2]->ne[1], P = op->src[2]->ne[0] * n_tok, rows = op->src[1]->ne[1] * op->src[1]->ne[2];
-        return n_tok <= 8 && P <= 64 && rows <= 64 && op->src[1]->ne[2] == n_tok && op->src[2]->ne[0] <= 16 &&
+        return n_tok <= (priv_max_t() > 2 ? priv_max_t() : 1) && P <= 64 && rows <= 64 && op->src[1]->ne[2] == n_tok && op->src[2]->ne[0] <= 16 &&
                !(getenv("GGML_SDOT_NOPRIV") && atoi(getenv("GGML_SDOT_NOPRIV")));
     }
     static size_t priv_stride(const struct ggml_tensor * op) {
