@@ -92,6 +92,28 @@ static int run_rms(int D, int R, int T, int nth) {
     return rel < 1e-5 ? 0 : 1;
 }
 
+static int run_unary(int op, int n, int nth) {   // op 0 = silu, 1 = sigmoid
+    ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+    ggml_init_params ip = { 16 << 20, nullptr, true };
+    ggml_context * c = ggml_init(ip);
+    ggml_tensor * x = ggml_new_tensor_1d(c, GGML_TYPE_F32, n);
+    ggml_tensor * o = op == 0 ? ggml_silu(c, x) : ggml_sigmoid(c, x);
+    ggml_cgraph * g = ggml_new_graph(c); ggml_build_forward_expand(g, o);
+    ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(c, be);
+    std::vector<float> xf(n); for (auto & v : xf) v = frand() * 12.f;
+    ggml_backend_tensor_set(x, xf.data(), 0, xf.size() * 4);
+    ggml_backend_graph_compute(be, g);
+    std::vector<float> out(n); ggml_backend_tensor_get(o, out.data(), 0, out.size() * 4);
+    double mx = 0;
+    for (int i = 0; i < n; i++) {
+        const double xv = xf[i], r = op == 0 ? xv / (1.0 + std::exp(-xv)) : 1.0 / (1.0 + std::exp(-xv));
+        mx = std::max(mx, std::fabs(out[i] - r) / (std::fabs(r) + 1e-6));
+    }
+    printf("%s n=%d nth=%d max_rel=%.2e %s\n", op == 0 ? "SILU" : "SIGMOID", n, nth, mx, mx < 1e-5 ? "OK" : "FAIL");
+    ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be);
+    return mx < 1e-5 ? 0 : 1;
+}
+
 static int run_hc(int E, int hc, int T, bool gated, bool comb, int nth) {
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
     ggml_init_params ip = { 32 << 20, nullptr, true };
@@ -158,6 +180,7 @@ int main(int argc, char ** argv) {
         bad += run_hc(2048, 4, 37, true, true, nth); bad += run_hc(100, 4, 5, false, false, nth); bad += run_hc(257, 4, 9, false, true, nth); bad += run_hc(512, 4, 3, true, false, nth);
         bad += run_im2col(4, 512, 1, 64, nth); bad += run_im2col(4, 50, 3, 7, nth);
     }
+    for (int nth : {1, 8, 48}) for (int op : {0, 1}) for (int n : {1, 15, 256, 4096, 8192, 1000003}) bad += run_unary(op, n, nth);
     for (int nth : {1, 8, 48}) { bad += run_rms(2048, 1, 37, nth); bad += run_rms(8192, 5, 3, nth); bad += run_rms(256, 16, 33, nth); bad += run_rms(100, 1, 1, nth); }
     if (argc > 1) { printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0; }
     for (int nth : {1, 8, 48}) {

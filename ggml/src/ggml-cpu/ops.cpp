@@ -10548,6 +10548,34 @@ void ggml_compute_forward_unary(
 
     const ggml_unary_op op = ggml_get_unary_op(dst);
 
+#if defined(__ARM_FEATURE_SVE) && defined(__aarch64__)
+    // SILU / SIGMOID on contiguous f32: split the flat array across threads (a decode tensor is one row, so the row split left
+    // 47 threads idle) and use the SVE expf for sigmoid (the generic path is scalar expf on one thread).
+    if ((op == GGML_UNARY_OP_SILU || op == GGML_UNARY_OP_SIGMOID) &&
+        dst->src[0]->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 &&
+        ggml_is_contiguous(dst->src[0]) && ggml_is_contiguous(dst)) {
+        const int64_t n = ggml_nelements(dst);
+        const int64_t per = ((n + params->nth - 1) / params->nth + 15) & ~(int64_t) 15;
+        const int64_t lo = MIN(n, per * params->ith), hi = MIN(n, lo + per);
+        if (hi > lo) {
+            const float * x = (const float *) dst->src[0]->data + lo;
+            float * y = (float *) dst->data + lo;
+            const int cnt = (int) (hi - lo);
+            if (op == GGML_UNARY_OP_SILU) {
+                ggml_vec_silu_f32(cnt, y, x);
+            } else {
+                const int vlen = (int) svcntw();
+                for (int i = 0; i < cnt; i += vlen) {
+                    const svbool_t pg = svwhilelt_b32_s32(i, cnt);
+                    const svfloat32_t e = ggml_v_expf(pg, svneg_f32_x(pg, svld1_f32(pg, x + i)));
+                    svst1_f32(pg, y + i, svdiv_f32_x(pg, svdup_n_f32(1.0f), svadd_n_f32_x(pg, e, 1.0f)));
+                }
+            }
+        }
+        return;
+    }
+#endif
+
     switch (op) {
         case GGML_UNARY_OP_ABS:
             {
