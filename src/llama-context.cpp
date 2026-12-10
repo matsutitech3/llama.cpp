@@ -1819,12 +1819,28 @@ bool llama_context::set_adapter_cvec(
     return res;
 }
 
+// LLAMA_DECODE_PROF=1: where the time of a one-token decode goes outside the graph (printed at exit, per decode call, us)
+struct llama_decode_prof {
+    double apply = 0, build = 0, alloc = 0, inputs = 0, compute = 0, total = 0; long n = 0, n_built = 0;
+    static bool on() { static const bool v = getenv("LLAMA_DECODE_PROF") && atoi(getenv("LLAMA_DECODE_PROF")); return v; }
+    ~llama_decode_prof() {
+        if (n > 0) fprintf(stderr, "LLAMA_DECODE_PROF one-token decodes=%ld graphs built=%ld | per decode us: memory apply %.0f, graph build %.0f, "
+                "sched alloc %.0f, set inputs %.0f, graph compute %.0f, rest of llama_decode %.0f, total %.0f\n",
+                n, n_built, apply / n, build / n, alloc / n, inputs / n, compute / n, (total - apply - build - alloc - inputs - compute) / n, total / n);
+    }
+};
+static llama_decode_prof g_dprof;
+static thread_local bool g_dprof_tok1 = false;
+
 llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, llm_graph_type gtype, llama_memory_context_i * mctx, ggml_status & ret) {
+    const bool dp = llama_decode_prof::on() && ubatch.n_tokens == 1 && gtype == LLM_GRAPH_TYPE_DECODER;
+    int64_t tp0 = dp ? ggml_time_us() : 0, tp1 = 0;
     if (mctx && !mctx->apply()) {
         LLAMA_LOG_ERROR("%s: failed to apply memory context\n", __func__);
         ret = GGML_STATUS_FAILED;
         return nullptr;
     }
+    if (dp) { tp1 = ggml_time_us(); g_dprof.apply += tp1 - tp0; tp0 = tp1; g_dprof_tok1 = true; }
 
     auto * res = get_gf_res_prev();
     auto * gf  = res->get_gf();
@@ -1847,6 +1863,7 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
         //const auto t_start_us = ggml_time_us();
 
         gf = model.build_graph(gparams);
+        if (dp) { tp1 = ggml_time_us(); g_dprof.build += tp1 - tp0; tp0 = tp1; g_dprof.n_built++; }
 
         //LLAMA_LOG_INFO("graph build time: %.3f ms\n", (ggml_time_us() - t_start_us)/1000.0);
 
@@ -1863,7 +1880,9 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
         }
 
         gf_res_prev_active = res;
+        if (dp) { tp1 = ggml_time_us(); g_dprof.alloc += tp1 - tp0; tp0 = tp1; }
     }
+    if (dp) { tp1 = ggml_time_us(); g_dprof.build += tp1 - tp0; tp0 = tp1; }   // reuse check (when reused)
 
     // set the input data for the input tensors
     {
@@ -1875,7 +1894,9 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
         //LLAMA_LOG_INFO("graph set inputs time: %.3f ms\n", (ggml_time_us() - t_start_us)/1000.0);
     }
 
+    if (dp) { tp1 = ggml_time_us(); g_dprof.inputs += tp1 - tp0; tp0 = tp1; }
     const auto status = graph_compute(res->get_gf(), ubatch.n_tokens > 1);
+    if (dp) { tp1 = ggml_time_us(); g_dprof.compute += tp1 - tp0; tp0 = tp1; }
     if (status != GGML_STATUS_SUCCESS) {
         LLAMA_LOG_ERROR("%s: failed to compute graph, compute status: %d\n", __func__, status);
         ret = status;
@@ -2150,6 +2171,8 @@ static bool needs_raw_logits(const llama_ubatch & ubatch, const std::map<llama_s
 }
 
 int llama_context::decode(const llama_batch_ext & batch_inp) {
+    struct dp_guard { int64_t t0; ~dp_guard() { if (t0 && g_dprof_tok1) { g_dprof.total += ggml_time_us() - t0; g_dprof.n++; } g_dprof_tok1 = false; } }
+        dpg { llama_decode_prof::on() ? ggml_time_us() : 0 };
     if (!memory) {
         LLAMA_LOG_DEBUG("%s: cannot decode batches with this context (calling encode() instead)\n", __func__);
         return encode(batch_inp);

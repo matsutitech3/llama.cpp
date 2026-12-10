@@ -67,7 +67,9 @@ static bool fa_get_cfg(const ggml_tensor * dst, fa_cfg & c) {
     if (c.G > RQ || RQ % c.G) return false;
     c.QB = RQ / c.G;
     if (c.DV % 64 || c.DK < 16 || c.DK > 512 || c.DV > 512) return false;
-    if (c.N < 16 || c.Nkv > 16384) return false;
+    // decode and short verification passes (N < 16) too, with the KV range split over threads (GGML_SDOT_FA_SMALL=0: stock path)
+    static const bool small = !(getenv("GGML_SDOT_FA_SMALL") && atoi(getenv("GGML_SDOT_FA_SMALL")) == 0);
+    if ((c.N < 16 && !small) || c.N < 1 || c.Nkv > 16384) return false;
     if (dst->nb[0] != 4 || dst->ne[0] != c.DV) return false;
     c.Npad = (c.Nkv + KVT - 1) / KVT * KVT;
     c.scale = scale;
@@ -76,6 +78,16 @@ static bool fa_get_cfg(const ggml_tensor * dst, fa_cfg & c) {
 
 static size_t align256(size_t x) { return (x + 255) & ~(size_t) 255; }
 
+// partial results of the KV-split units: per unit [RQ] max, [RQ] sum, [RQ][DV] unnormalized output
+static int64_t fa_nsplit(const fa_cfg & c, int nth) {
+    const int64_t nqb = (c.N + c.QB - 1) / c.QB, units = nqb * c.Hkv, ntiles = c.Npad / KVT;
+    if (units * 2 > nth || ntiles < 2) return 1;   // enough units already, or nothing to split
+    return std::max<int64_t>(1, std::min<int64_t>(ntiles, nth / units));
+}
+static size_t part_size(const fa_cfg & c, int nth) {
+    const int64_t nqb = (c.N + c.QB - 1) / c.QB;
+    return sizeof(float) * (size_t) nqb * c.Hkv * fa_nsplit(c, std::max(nth, 1)) * ((size_t) RQ * c.DV + 2 * RQ);
+}
 static size_t thread_scratch(const fa_cfg & c) {
     return align256(sizeof(float) * ((size_t) RQ * c.DK + 2 * (size_t) RQ * KVT + (size_t) RQ * c.DV + 2 * RQ));
 }
@@ -110,7 +122,7 @@ extern "C" size_t ggml_fa_sve_wsize(const struct ggml_tensor * dst, int n_thread
     fa_cfg c;
     if (!fa_enabled() || !fa_get_cfg(dst, c)) return 0;
     return 256 + align256(sizeof(float) * c.Hkv * c.DK * c.Npad) + align256(sizeof(float) * c.Hkv * c.Npad * c.DV) +
-           (size_t) n_threads * thread_scratch(c);
+           (size_t) n_threads * thread_scratch(c) + align256(part_size(c, n_threads));
 }
 
 extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
@@ -152,7 +164,7 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
     }
     ggml_barrier(params->threadpool);
 
-    // ---- phase 2: units = (kv head, block of QB query positions x G heads); heavy (late, causal) blocks first
+    // ---- phase 2: units = (kv head, block of QB query positions x G heads[, KV slice]); heavy (late, causal) blocks first
     float * sc = (float *) (ts + (size_t) ith * thread_scratch(c));
     float * Qs = sc;                       // [RQ][DK]
     float * S  = Qs + (size_t) RQ * DK;    // [RQ][KVT]
@@ -161,32 +173,32 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
     float * Mr = O + (size_t) RQ * DV;     // [RQ] running max
     float * Lr = Mr + RQ;                  // [RQ] running sum
 
-    const int64_t nqb = (N + QB - 1) / QB, nunits = nqb * Hkv;
-    int cur = ith;
-    while (cur < nunits) {
-        const int64_t qb = nqb - 1 - cur / Hkv, kvh = cur % Hkv;
-        const int64_t q0 = qb * QB, qn = std::min<int64_t>(QB, N - q0), nrow = qn * G;
+    const int64_t nqb = (N + QB - 1) / QB, ns = fa_nsplit(c, nth), ntiles = Npad / KVT, nunits = nqb * Hkv * ns;
+    float * part = (float *) (ts + (size_t) nth * thread_scratch(c));
+    const size_t pstride = (size_t) RQ * DV + 2 * RQ;
 
+    // one unit: rows of query block qb x kv head kvh over the KV tiles [t_lo, t_hi) -> Mr, Lr, O (unnormalized)
+    auto run_unit = [&](int64_t qb, int64_t kvh, int64_t t_lo, int64_t t_hi) {
+        const int64_t q0 = qb * QB, qn = std::min<int64_t>(QB, N - q0), nrow = qn * G;
+        const int r8 = (int) ((nrow + 7) & ~7), r4 = (int) ((nrow + 3) & ~3);   // rows actually computed (decode: G of RQ)
         for (int r = 0; r < RQ; r++) {
             float * dstq = Qs + (size_t) r * DK;
             if (r < nrow) {
                 const int64_t iq1 = q0 + r / G, iq2 = kvh * G + r % G;
                 memcpy(dstq, (const char *) q->data + iq1 * q->nb[1] + iq2 * q->nb[2], sizeof(float) * DK);
-                Mr[r] = -INFINITY; Lr[r] = 0.0f;
-            } else {
+            } else if (r < r8) {
                 memset(dstq, 0, sizeof(float) * DK);
-                Mr[r] = -INFINITY; Lr[r] = 0.0f;
             }
+            Mr[r] = -INFINITY; Lr[r] = 0.0f;
         }
-        memset(O, 0, sizeof(float) * RQ * DV);
+        memset(O, 0, sizeof(float) * r4 * DV);
         const float * kt = Kt + (size_t) kvh * DK * Npad;
         const float * vf = Vf + (size_t) kvh * Npad * DV;
 
-        for (int64_t ic = 0; ic < Nkv; ic += KVT) {
+        for (int64_t ic = t_lo * KVT; ic < std::min<int64_t>(Nkv, t_hi * KVT); ic += KVT) {
             const int kvn = (int) std::min<int64_t>(KVT, Nkv - ic);
-            // mask tile (f32), -inf for padded rows / columns; skip when everything is -inf
             bool any = false;
-            for (int r = 0; r < RQ; r++) {
+            for (int r = 0; r < r8; r++) {
                 float * mr = Mk + r * KVT;
                 if (r < nrow && mask) {
                     const int64_t iq1 = q0 + r / G, iq2 = kvh * G + r % G;
@@ -201,12 +213,10 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
             }
             if (!any) continue;
 
-            // S = Q * K^T   (8 rows x 32 cols blocks)
             for (int jc = 0; jc < KVT; jc += 32)
-                for (int r0 = 0; r0 < RQ; r0 += 8)
+                for (int r0 = 0; r0 < r8; r0 += 8)
                     gemm_blk<8, 2, false>(S + (size_t) r0 * KVT + jc, KVT, Qs + (size_t) r0 * DK, (int) DK, kt + ic + jc, (int) Npad, (int) DK);
 
-            // online softmax
             for (int r = 0; r < nrow; r++) {
                 float * sr = S + r * KVT; const float * mr = Mk + r * KVT;
                 float tmax = -INFINITY;
@@ -221,28 +231,68 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
                 }
                 Lr[r] += (float) ggml_vec_soft_max_f32(KVT, sr, sr, Mnew);
             }
-            for (int r = nrow; r < RQ; r++) memset(S + r * KVT, 0, sizeof(float) * KVT);
+            for (int r = (int) nrow; r < r4; r++) memset(S + r * KVT, 0, sizeof(float) * KVT);
 
-            // O += P * V
             for (int c0 = 0; c0 < DV; c0 += 64)
-                for (int r0 = 0; r0 < RQ; r0 += 4)
+                for (int r0 = 0; r0 < r4; r0 += 4)
                     gemm_blk<4, 4, true>(O + (size_t) r0 * DV + c0, (int) DV, S + (size_t) r0 * KVT, KVT, vf + (size_t) ic * DV + c0, (int) DV, KVT);
         }
-
-        for (int r = 0; r < nrow; r++) {
-            const int64_t iq1 = q0 + r / G, iq2 = kvh * G + r % G;
-            float * orow = O + (size_t) r * DV;
-            float L = Lr[r];
-            if (sinks) {
-                const float s = ((const float *) sinks->data)[iq2];
-                float ms = 1.0f, vs = 1.0f;
-                if (s > Mr[r]) { ms = expf(Mr[r] - s); ggml_vec_scale_f32((int) DV, orow, ms); } else { vs = expf(s - Mr[r]); }
-                L = L * ms + vs;
-            }
-            ggml_vec_scale_f32((int) DV, orow, L == 0.0f ? 0.0f : 1.0f / L);
-            memcpy((char *) dst->data + (iq1 * c.H + iq2) * dst->nb[1], orow, sizeof(float) * DV);
+        return nrow;
+    };
+    // normalize (with the attention sink) and store one row
+    auto finish_row = [&](int64_t qb, int64_t kvh, int r, float * orow, float Mx, float L) {
+        const int64_t iq1 = qb * QB + r / G, iq2 = kvh * G + r % G;
+        if (sinks) {
+            const float s = ((const float *) sinks->data)[iq2];
+            float ms = 1.0f, vs = 1.0f;
+            if (s > Mx) { ms = Mx == -INFINITY ? 0.0f : expf(Mx - s); ggml_vec_scale_f32((int) DV, orow, ms); } else { vs = expf(s - Mx); }
+            L = L * ms + vs;
         }
-        cur = ggml_threadpool_chunk_add(params->threadpool, 1);
+        ggml_vec_scale_f32((int) DV, orow, L == 0.0f ? 0.0f : 1.0f / L);
+        memcpy((char *) dst->data + (iq1 * c.H + iq2) * dst->nb[1], orow, sizeof(float) * DV);
+    };
+
+    if (ns == 1) {
+        int cur = ith;
+        while (cur < nunits) {
+            const int64_t qb = nqb - 1 - cur / Hkv, kvh = cur % Hkv;
+            const int64_t nrow = run_unit(qb, kvh, 0, ntiles);
+            for (int r = 0; r < nrow; r++) finish_row(qb, kvh, r, O + (size_t) r * DV, Mr[r], Lr[r]);
+            cur = ggml_threadpool_chunk_add(params->threadpool, 1);
+        }
+        return;
+    }
+    // KV split (decode, short passes): each unit leaves (max, sum, unnormalized O) of its slice; after a barrier the slices of
+    // each row are merged with the usual rescaling by exp(m_slice - m)
+    for (int64_t u = ith; u < nunits; u += nth) {
+        const int64_t sp = u % ns, hb = u / ns, qb = hb / Hkv, kvh = hb % Hkv;
+        const int64_t nrow = run_unit(qb, kvh, ntiles * sp / ns, ntiles * (sp + 1) / ns);
+        float * pp = part + (size_t) u * pstride;
+        memcpy(pp, Mr, sizeof(float) * RQ); memcpy(pp + RQ, Lr, sizeof(float) * RQ);
+        memcpy(pp + 2 * RQ, O, sizeof(float) * (size_t) nrow * DV);
+    }
+    ggml_barrier(params->threadpool);
+    const int64_t nrows_all = nqb * Hkv * RQ;
+    for (int64_t it = ith; it < nrows_all; it += nth) {
+        const int64_t hb = it / RQ, r = it % RQ, qb = hb / Hkv, kvh = hb % Hkv;
+        const int64_t nrow = std::min<int64_t>(QB, N - qb * QB) * G;
+        if (r >= nrow) continue;
+        float Mx = -INFINITY;
+        for (int64_t sp = 0; sp < ns; sp++) Mx = std::max(Mx, part[(size_t) (hb * ns + sp) * pstride + r]);
+        float L = 0.0f;
+        float * orow = O;   // this thread's scratch row
+        memset(orow, 0, sizeof(float) * DV);
+        if (Mx != -INFINITY) {
+            for (int64_t sp = 0; sp < ns; sp++) {
+                const float * pp = part + (size_t) (hb * ns + sp) * pstride;
+                if (pp[r] == -INFINITY) continue;
+                const float w = expf(pp[r] - Mx);
+                L += pp[RQ + r] * w;
+                const float * po = pp + 2 * RQ + (size_t) r * DV;
+                for (int64_t d = 0; d < DV; d++) orow[d] += po[d] * w;
+            }
+        }
+        finish_row(qb, kvh, (int) r, orow, Mx, L);
     }
 }
 #endif  // FA_AVAILABLE

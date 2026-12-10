@@ -201,6 +201,16 @@ static int run_im2col(int KW, int OW, int IC, int N, int nth) {
 
 int main(int argc, char ** argv) {
     int bad = 0;
+    // decode and short verification passes (N < 16): the SVE kernel with the KV range split over threads
+    {
+        std::vector<int> nths = {1, 3, 12}; if (!getenv("FA_ONLY_SMALL")) nths.push_back(48);
+        for (int nth : nths) {
+            bad += run(256, 16, 2, 1, 256, true, nth); bad += run(256, 16, 2, 1, 70, true, nth); bad += run(256, 16, 2, 4, 300, true, nth);
+            bad += run(256, 16, 2, 5, 1000, true, nth); bad += run(256, 16, 2, 1, 2000, false, nth); bad += run(128, 8, 8, 2, 129, true, nth);
+            bad += run(64, 4, 1, 1, 64, true, nth);
+        }
+        if (getenv("FA_ONLY_SMALL")) { printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0; }
+    }
     for (int nth : {1, 8, 48}) {
         bad += run_hc(2048, 4, 37, true, true, nth); bad += run_hc(100, 4, 5, false, false, nth); bad += run_hc(257, 4, 9, false, true, nth); bad += run_hc(512, 4, 3, true, false, nth);
         bad += run_im2col(4, 512, 1, 64, nth); bad += run_im2col(4, 50, 3, 7, nth);

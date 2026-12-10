@@ -90,6 +90,17 @@ static void apply_binary_op(const ggml_compute_params * params, ggml_tensor * ds
         const src0_t * src0_ptr = (const src0_t *) ((const char *) src0->data + i03*nb03 + i02*nb02 + i01*nb01);
         const src1_t * src1_ptr = (const src1_t *) ((const char *) src1->data + i13*nb13 + i12*nb12 + i11*nb11);
 
+        if (ne10 == 1 && ne00 > 1) {
+            // one value of src1 per row (a gate or scale, e.g. the shared-expert gate): the loop below would call the row kernel ne00
+            // times with n = 1 (FX700: 12-20 us for a 2048-float row on one thread). One pass with the value hoisted instead.
+            const float yv = type_conversion_table<src1_t>::to_f32(*src1_ptr);
+            constexpr auto src0_to_f32 = type_conversion_table<src0_t>::to_f32;
+            constexpr auto f32_to_dst  = type_conversion_table<dst_t >::from_f32;
+            for (int64_t i = 0; i < ne00; i++) {
+                dst_ptr[i] = f32_to_dst(op(src0_to_f32(src0_ptr[i]), yv));
+            }
+            continue;
+        }
         if (is_src1_contiguous_rows) {
             // src1 is broadcastable across src0 and dst in i1, i2, i3
             const int64_t nr0 = ne00 / ne10;
