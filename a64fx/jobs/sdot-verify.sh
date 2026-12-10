@@ -90,6 +90,7 @@ defA)
 skA|pfA|tpA|allA|gluA|gluB|pfd16|pfd64|pfd128|comboA|batA|oldA)
   # mirrored A/B of one new option against the defaults, same node, tg128 r=3 x2                                  expected ~6 min each
   echo "== node info"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
+  timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1   # warm-up: page cache (PLE rows on Lustre) before any measured arm
   case $PART in skA) A="GGML_SPLITK=1";; pfA) A="GGML_SDOT_MOEPF=1";; tpA) A="GGML_TINY_PF=1";; allA) A="GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1";;
     gluA) A="GGML_FUSE_GLU=1";; gluB) A="GGML_FUSE_GLU=1 GGML_SDOT_GLUPF=0";;
     pfd16) A="GGML_SDOT_PFD=16";; pfd64) A="GGML_SDOT_PFD=64";; pfd128) A="GGML_SDOT_PFD=128";;
@@ -106,24 +107,26 @@ ppK)
   for cfg in "GGML_X=0" "GGML_SDOT_KM=0" "GGML_X=0"; do echo "-- $cfg"; env $cfg timeout -s KILL 400 $BENCH -p 1,2,3,4,5,8,16,64,512 -n 0 -r 3 2>&1 | grep -E " pp[0-9]+ " | sed 's/|  *//g' | awk '{print $(NF-4), $(NF-3), $(NF-2), $(NF-1)}'; done ;;
 ppV1|ppV2)
   # pass throughput 4/8/64/512 tokens per arm, KM=0 (old kern_g) as the same-node reference in both jobs        expected ~10 min each
-  if [ $PART = ppV1 ]; then ARMS=("GGML_X=0" "GGML_SDOT_KM=0" "GGML_SDOT_KM_MAXT=1000" "GGML_SDOT_KM_MAXT=1000 GGML_SDOT_KBDUP=1")
+  timeout -s KILL 300 $BENCH -p 64,512 -n 0 -r 1 > /dev/null 2>&1   # warm-up (PLE rows of the prompt tokens come from Lustre)
+  if [ $PART = ppV1 ]; then ARMS=("GGML_X=0" "GGML_SDOT_TSPLIT=0 GGML_F32GEMV=0" "GGML_SDOT_KM=0 GGML_SDOT_TSPLIT=0 GGML_F32GEMV=0" "GGML_X=0")
   else ARMS=("GGML_SDOT_KM=0" "GGML_SDOT_KM_MAXT=1000 GGML_SDOT_L2KB=36" "GGML_SDOT_KM_MAXT=1000 GGML_SDOT_L1KB=16" "GGML_SDOT_KM_MAXT=1000 GGML_SDOT_KBDUP=1 GGML_SDOT_L2KB=36"); fi
   for cfg in "${ARMS[@]}"; do echo "-- $cfg"; env $cfg timeout -s KILL 300 $BENCH -p 4,8,64,512 -n 0 -r 3 2>&1 | grep -E " pp[0-9]+ " | sed 's/|  *//g' | awk '{print $(NF-4), $(NF-3), $(NF-2), $(NF-1)}'; done ;;
 specK)
+  timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1
   echo "-- plain decode reference"; timeout -s KILL 200 $BENCH -p 0 -n 128 -r 2 2>&1 | grep tg128 | sed 's/|  *//g' | awk '{print "tg128", $(NF-3), $(NF-2), $(NF-1)}'
   GGML_BATCH=0 timeout -s KILL 200 $BENCH -p 0 -n 128 -r 2 2>&1 | grep tg128 | sed 's/|  *//g' | awk '{print "tg128 BATCH=0", $(NF-3), $(NF-2), $(NF-1)}'
   # MTP speculative decoding (verification passes of 3-5 tokens), defaults vs previous kernels                                expected ~8 min
   spec "code d3" "$CODE" --spec-draft-n-max 3
   spec "code d4" "$CODE" --spec-draft-n-max 4
-  GGML_SDOT_KM=0 spec "code d3 KM=0" "$CODE" --spec-draft-n-max 3
-  GGML_SDOT_KM=0 spec "code d4 KM=0" "$CODE" --spec-draft-n-max 4
-  GGML_BATCH=0 spec "code d3 BATCH=0" "$CODE" --spec-draft-n-max 3 ;;
+  GGML_SDOT_TSPLIT=0 GGML_F32GEMV=0 spec "code d3 old small-matmul paths" "$CODE" --spec-draft-n-max 3
+  spec "code d3 (again)" "$CODE" --spec-draft-n-max 3 ;;
 ppT)
   # throughput of small prefill / verification passes: ideal is bandwidth-bound, i.e. T tokens in about the time of one          expected ~6 min
   $BENCH -p 1,2,3,4,6,8,16,64,512 -n 0 -r 3 2>&1 | grep -E "pp[0-9]+|tg" | sed 's/|  *//g' | cut -c1-150 ;;
 ppP)
   # op profile of a 512-token prefill: TOPS per op against the 24.55 TOPS ceiling, and the same for 8-token passes          expected ~6 min
-  for pp in 512 8; do
+  timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
+  for pp in 8 4; do
     echo "== profile pp$pp"
     GGML_OP_PROF=2 timeout -s KILL 300 $BENCH -p $pp -n 0 -r 3 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | head -n 30
   done ;;

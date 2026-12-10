@@ -29,7 +29,7 @@ bool ggml_f32_gemv_eligible(const struct ggml_tensor * dst) {
     if (!en) return false;
     const ggml_tensor * a = dst->src[0], * b = dst->src[1];
     return a->type == GGML_TYPE_F32 && b->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 &&
-           b->ne[1] == 1 && a->ne[2] == 1 && a->ne[3] == 1 && b->ne[2] == 1 && b->ne[3] == 1 &&
+           b->ne[1] >= 1 && b->ne[1] <= 16 && a->ne[2] == 1 && a->ne[3] == 1 && b->ne[2] == 1 && b->ne[3] == 1 &&   // up to 16 tokens
            a->ne[0] % 64 == 0 && a->nb[0] == 4 && b->nb[0] == 4 && ggml_is_contiguous(b) && dst->nb[0] == 4;
 }
 
@@ -49,9 +49,44 @@ static inline void dot2(const float * w0, const float * w1, const float * x, int
     *o1 = svaddv_f32(pg, svadd_f32_x(pg, svadd_f32_x(pg, b0, b1), svadd_f32_x(pg, b2, b3)));
 }
 
+// one weight row x TT tokens: each weight vector is loaded once and applied to all TT tokens (2 vectors of K per step)
+template <int TT>
+static inline void dotT(const float * w, const float * const * x, int K, float * o) {
+    const svbool_t pg = svptrue_b32();
+    v_f32 a0[TT], a1[TT];
+    for (int t = 0; t < TT; t++) { a0[t] = svdup_n_f32(0); a1[t] = svdup_n_f32(0); }
+    for (int k = 0; k < K; k += 32) {
+        const v_f32 w0 = svld1_f32(pg, w + k), w1 = svld1_f32(pg, w + k + 16);
+        for (int t = 0; t < TT; t++) { a0[t] = svmla_f32_x(pg, a0[t], w0, svld1_f32(pg, x[t] + k)); a1[t] = svmla_f32_x(pg, a1[t], w1, svld1_f32(pg, x[t] + k + 16)); }
+    }
+    for (int t = 0; t < TT; t++) o[t] = svaddv_f32(pg, svadd_f32_x(pg, a0[t], a1[t]));
+}
+
 void ggml_f32_gemv_compute(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
     const ggml_tensor * a = dst->src[0], * b = dst->src[1];
     const int K = (int) a->ne[0], M = (int) a->ne[1];
+    if (b->ne[1] > 1) {
+        // several tokens (speculative verification, small batches): the stock f32 path took 745 us at 8 tokens (K=2048 M=256)
+        const int T = (int) b->ne[1], ith = params->ith, nth = params->nth;
+        const int lo = (int) ((int64_t) M * ith / nth), hi = (int) ((int64_t) M * (ith + 1) / nth);
+        const float * xs[16];
+        for (int t = 0; t < T; t++) xs[t] = (const float *) ((const char *) b->data + (size_t) t * b->nb[1]);
+        for (int r = lo; r < hi; r++) {
+            const float * w = (const float *) ((const char *) a->data + (size_t) r * a->nb[1]);
+            float o[16];
+            for (int t0 = 0; t0 < T; t0 += 8) {
+                const int n = T - t0 < 8 ? T - t0 : 8;
+                switch (n) {
+                    case 1: dotT<1>(w, xs + t0, K, o + t0); break; case 2: dotT<2>(w, xs + t0, K, o + t0); break;
+                    case 3: dotT<3>(w, xs + t0, K, o + t0); break; case 4: dotT<4>(w, xs + t0, K, o + t0); break;
+                    case 5: dotT<5>(w, xs + t0, K, o + t0); break; case 6: dotT<6>(w, xs + t0, K, o + t0); break;
+                    case 7: dotT<7>(w, xs + t0, K, o + t0); break; default: dotT<8>(w, xs + t0, K, o + t0); break;
+                }
+            }
+            for (int t = 0; t < T; t++) *(float *) ((char *) dst->data + (size_t) t * dst->nb[1] + (size_t) r * 4) = o[t];
+        }
+        return;
+    }
     const int items = (M + 1) / 2;
     const int ith = params->ith, nth = params->nth;
     const int lo = (int) ((int64_t) items * ith / nth), hi = (int) ((int64_t) items * (ith + 1) / nth);

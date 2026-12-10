@@ -670,7 +670,8 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const int64_t nb = op->src[0]->ne[0] / 32;
         if (op->op == GGML_OP_MUL_MAT) {
             const int64_t T = op->src[1]->ne[1] * op->src[1]->ne[2] * op->src[1]->ne[3];
-            size = dense_priv(op) ? (size_t) n_threads * priv_stride(op) + 256 : (size_t) T * nb * 64 + 256;
+            size = (size_t) T * nb * 64 + 512;   // shared records (private records live in per-thread scratch)
+            GGML_UNUSED(n_threads);
             return true;
         }
         if (op->op == GGML_OP_MUL_MAT_ID) {
@@ -766,6 +767,51 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 }
                 return;
             }
+        }
+
+        // few tiles, 2..16 tokens (speculative verification, small batches): with tiles alone as the work items most threads have
+        // nothing to do (M=64: 4 tiles for 48 threads; M=260: 17), so the items are (tile, token chunk). Activations are quantized
+        // per thread when that is cheap, else once into shared per-token records (one barrier).
+        static const bool tsplit_on = !(getenv("GGML_SDOT_TSPLIT") && atoi(getenv("GGML_SDOT_TSPLIT")) == 0);
+        if (tsplit_on && km_on() && T >= 2 && T <= 16 && nth >= 8 && N < nth) {
+            const int64_t C = std::min<int64_t>(T, (nth + N - 1) / N), W = N * C;
+            const bool own = T * nb <= 256;
+            uint8_t * rec = own ? rec_scratch((size_t) T * nb * 64) : (uint8_t *) GGML_PAD((uintptr_t) params->wdata, 256);
+            auto tok_src = [&](int64_t t) {
+                const int64_t i13 = t / (ne11 * ne12), i12 = (t / ne11) % ne12, i11 = t % ne11;
+                return (const float *) ((const char *) src1->data + i11 * src1->nb[1] + i12 * src1->nb[2] + i13 * src1->nb[3]);
+            };
+            int64_t a, b; thread_range(0, W, ith, nth, a, b);
+            if (own) {
+                uint32_t done = 0;   // tokens this thread has quantized (T <= 16)
+                for (int64_t i = a; i < b; i++) {
+                    const int64_t c = i % C, t0 = T * c / C, t1 = T * (c + 1) / C;
+                    for (int64_t t = t0; t < t1; t++) if (!((done >> t) & 1)) {
+                        const float * xt = tok_src(t);
+                        for (int64_t bk = 0; bk < nb; bk++) quant_rec(xt + bk * 32, rec + (size_t) (t * nb + bk) * 64);
+                        done |= 1u << t;
+                    }
+                }
+            } else {
+                const int64_t items = T * nb, q0 = items * ith / nth, q1 = items * (ith + 1) / nth;
+                for (int64_t q = q0; q < q1; q++) quant_rec(tok_src(q / nb) + (q % nb) * 32, rec + (size_t) q * 64);
+                ggml_barrier(params->threadpool);
+            }
+            const uint8_t * wq = (const uint8_t *) src0->data;
+            const bool q8 = sdot_is_q8(src0);
+            const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * (q8 ? 512 : 256));
+            const int tail = (int) (M & 15);
+            for (int64_t i = a; i < b; i++) {
+                const int64_t rt = i / C, c = i % C, t0 = T * c / C, t1 = T * (c + 1) / C;
+                const int vlast = (tail && rt == N - 1) ? tail : 16;
+                for (int64_t q = t0; q < t1; q += 4) {
+                    tok_quad Q; Q.n = (int) std::min<int64_t>(4, t1 - q); Q.xbs = 64;
+                    for (int j = 0; j < Q.n; j++) { Q.xb[j] = rec + (size_t) (q + j) * nb * 64; Q.yo[j] = (float *) ((char *) op->data + (size_t) (q + j) * op->nb[1]); }
+                    if (q8) kb_call<SDOT_PFD, true, false>(1, Q, wq, ws, (int) rt, (int) nb, vlast);
+                    else    kb_call<SDOT_PFD, false, false>(1, Q, wq, ws, (int) rt, (int) nb, vlast);
+                }
+            }
+            return;
         }
 
         // 1. quantize activations (private copy per thread for decode, shared + barrier otherwise)

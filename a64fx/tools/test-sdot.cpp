@@ -166,6 +166,7 @@ int main() {
     if (getenv("SDOT_TEST_KM_ONLY")) {   // blocked multi-token kernel: dense 2..131 tokens, ragged M, bf16; MoE verification + prefill
         for (int nth : {4, 12}) {
             for (int T : {2, 3, 4, 5, 7, 8, 9, 13, 16, 19, 40}) { bad += run(false, 512, 96, 0, 0, T, nth); bad += run(false, 256, 260, 0, 0, T, nth); }
+            for (int T : {2, 5, 8, 16}) { bad += run(false, 512, 100, 0, 0, T, nth); bad += run(false, 4096, 64, 0, 0, T, nth); }   // token-split: ragged tile, shared records
             bad += run(false, 2048, 512, 0, 0, 131, nth); bad += run(false, 8192, 64, 0, 0, 3, nth);
             g_bf16 = true; for (int T : {2, 5, 9, 19}) bad += run(false, 512, 128, 0, 0, T, nth); g_bf16 = false;
             g_q6 = true; for (int T : {3, 8}) bad += run(false, 256, 260, 0, 0, T, nth); g_q6 = false;
