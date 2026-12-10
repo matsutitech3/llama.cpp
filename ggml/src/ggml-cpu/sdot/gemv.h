@@ -1,0 +1,13 @@
+#pragma once
+// A64FX (SVE-512) f32 matrix x vector for decode (one token): static row split over all threads, no chunk counter.
+// Used for the MoE router (K=2048, M=256) and other small f32 weights. Env GGML_F32GEMV=0 disables it.
+#include "ggml.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
+struct ggml_compute_params;
+bool ggml_f32_gemv_eligible(const struct ggml_tensor * dst);
+void ggml_f32_gemv_compute(const struct ggml_compute_params * params, struct ggml_tensor * dst);
+#ifdef __cplusplus
+}
+#endif

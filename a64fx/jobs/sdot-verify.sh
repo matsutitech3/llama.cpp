@@ -9,7 +9,7 @@
 #   armD   : tg64+pp512, HBAR=2 TINY=1 WPF=1 (+ weight prefetch by idle threads)  == the new default         expected ~7 min
 #   bar    : barrier/node-overhead microbenchmark (test-sync bench, HBAR 0/1/2 x TINY 0/1, same node) + node CPU/NUMA/memory info   expected ~4 min
 #   hwb    : A64FX hardware-barrier probe + shoot-out of all barrier designs (12 / 24 / 48 threads, verified)            expected ~4 min
-#   yield  : HBAR=1 with sched_yield in the spin loops (every 256 / 4096 spins) and with 44 threads (free cores), vs stock, one node        expected ~11 min\n#   hwb2   : Fujitsu xos_hwb driver probe (devices, module, libfjomp strings) + OpenMP barrier latency with fcc/libfjomp FLIB_BARRIER=SOFT/HARD   expected ~3 min
+#   yield  : HBAR=1 with sched_yield in the spin loops (every 256 / 4096 spins) and with 44 threads (free cores), vs stock, one node        expected ~11 min\n#   next   : f32 GEMV (router) A/B x2 on one node + per-node timeline of one decode token (GGML_NODE_TRACE)                       expected ~9 min\n#   hwb2   : Fujitsu xos_hwb driver probe (devices, module, libfjomp strings) + OpenMP barrier latency with fcc/libfjomp FLIB_BARRIER=SOFT/HARD   expected ~3 min
 #   pairA/pairB : llama-bench tg128 r=3, 5 configs (c0 stock, c1 flag-tree, c4 CMG counters, c2 tree+tiny, c3 tree+tiny+wpf) mirrored order on ONE node each,
 #                 with major faults + page-cache size per run                                                     expected ~18 min each
 #   dpair  : N=1 op profile + roofline, stock config then all-on, same node, PLE gather row + roofline footer       expected ~9 min
@@ -36,6 +36,7 @@ test)
   echo "== test-sdot"; $B/test-sdot 2>&1 | grep -v OK | head -n 8; echo "(lines above are non-OK; none = pass)"
   echo "== test-fa"; $B/test-fa 2>&1 | tail -n 1
   echo "== test-gdn"; $B/test-gdn 2>&1 | grep -v " OK$" | head -n 8
+  echo "== test-gemv"; $B/test-gemv 2>&1 | grep -v " OK$" | tail -n 3
   echo "== test-sync"; for cfg in "GGML_HBAR=2 GGML_TINY=1 GGML_WPF=1" "GGML_HBAR=1 GGML_TINY=0" "GGML_HBAR=0 GGML_TINY=0"; do echo "cfg $cfg"; env $cfg $B/test-sync 60 40 2>&1 | tail -n 6; done ;;
 dprof)
   GGML_OP_PROF=64 $BENCH -p 0 -n 128 -r 1 > /dev/null 2> $HOME/sdot-dprof.err
@@ -64,6 +65,12 @@ yield)
   runy t44y "GGML_HBAR=1 GGML_HBAR_YIELD=256" "$B44"
   runy c4 "GGML_HBAR=1" "$BENCH"
   runy c0 "GGML_HBAR=0" "$BENCH" ;;
+next)
+  echo "== node info"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
+  runn() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
+  runn gemv0 "GGML_HBAR=0 GGML_F32GEMV=0"; runn gemv1 "GGML_HBAR=0 GGML_F32GEMV=1"; runn gemv0 "GGML_HBAR=0 GGML_F32GEMV=0"; runn gemv1 "GGML_HBAR=0 GGML_F32GEMV=1"
+  echo "== node trace: one decode token, stock barrier, GEMV on (idx op name shape tiny fused comp_us wait_us)"
+  env GGML_NODE_TRACE=10 GGML_HBAR=0 GGML_F32GEMV=1 $BENCH -p 0 -n 24 -r 1 2>&1 >/dev/null | awk '/GGML_NODE_TRACE/{f=1} f' | head -n 340 ;;
 hwb2)
   echo "== devices"; ls -l /dev | grep -i -E "hwb|xos|fujitsu"; grep -i -E "hwb|xos" /proc/devices
   echo "== module"; modinfo xos_hwb 2>&1 | head -n 20; ls -R /sys/module/xos_hwb 2>&1 | head -n 30; systemctl cat FJSVxoshwb 2>&1 | head -n 20
@@ -111,6 +118,6 @@ specO)
   spec "code d3" "$CODE" --spec-draft-n-max 3
   spec "code d4" "$CODE" --spec-draft-n-max 4
   spec "prose d2" "$PROSE" --spec-draft-n-max 2 ;;
-*) echo "PART must be one of test hwb hwb2 yield bar pairA pairB dpair dprof armA armB armC armD specN specO" ;;
+*) echo "PART must be one of test hwb hwb2 yield next bar pairA pairB dpair dprof armA armB armC armD specN specO" ;;
 esac
 echo "== done"

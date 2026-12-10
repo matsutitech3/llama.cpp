@@ -7,6 +7,7 @@
 #include "ggml-cpu-impl.h"
 #include "sdot/fa.h"
 #include "sdot/sdot.h"
+#include "sdot/gemv.h"
 #include "ggml-impl.h"
 #include "quants.h"
 #include "ggml-threading.h"
@@ -1438,6 +1439,11 @@ void ggml_compute_forward_mul_mat(
     const int32_t hint = ggml_get_op_params_i32(dst, 1);
     if (hint == GGML_HINT_SRC0_IS_HADAMARD && !params->use_ref) {
         ggml_compute_forward_fwht(params, dst);
+        return;
+    }
+
+    if (!params->use_ref && ggml_f32_gemv_eligible(dst)) {
+        ggml_f32_gemv_compute(params, dst);
         return;
     }
 
@@ -3556,6 +3562,22 @@ static struct ggml_tensor * ggml_cpu_next_node(const struct ggml_cgraph * cgraph
     return NULL;
 }
 
+// ---- node trace (GGML_NODE_TRACE=K): per-node timeline of the K-th large graph, thread 0 ----
+struct trace_ent { int idx; int fused; int tiny; char op[28]; char name[28]; long ne[3]; double comp, wait; };
+static struct trace_ent g_trace[4096]; static int g_trace_n = 0, g_trace_seen = 0;
+static void ggml_trace_dump(void) {
+    fprintf(stderr, "\n=== GGML_NODE_TRACE (thread 0, one graph, %d nodes executed) ===\n idx  op                       name                       ne0 x ne1 x ne2        tiny fused   comp_us  wait_us\n", g_trace_n);
+    double tc = 0, tw = 0;
+    for (int i = 0; i < g_trace_n; i++) { tc += g_trace[i].comp; tw += g_trace[i].wait; if (i < 280) fprintf(stderr, "%4d  %-24s %-26s %6ld x %5ld x %-5ld %4d %5d %9.1f %8.1f\n", g_trace[i].idx, g_trace[i].op, g_trace[i].name, g_trace[i].ne[0], g_trace[i].ne[1], g_trace[i].ne[2], g_trace[i].tiny, g_trace[i].fused, g_trace[i].comp, g_trace[i].wait); }
+    fprintf(stderr, "--- total: comp %.1f us, wait %.1f us over %d nodes ---\n", tc, tw, g_trace_n);
+    static char keys[96][28]; static double kc[96], kw[96]; static int kn[96]; int nk = 0;
+    for (int i = 0; i < g_trace_n; i++) { int k = 0; for (; k < nk; k++) if (!strcmp(keys[k], g_trace[i].op)) break; if (k == nk && nk < 96) { snprintf(keys[nk], 28, "%s", g_trace[i].op); kc[nk] = kw[nk] = 0; kn[nk] = 0; nk++; } if (k < 96) { kc[k] += g_trace[i].comp; kw[k] += g_trace[i].wait; kn[k]++; } }
+    for (int a = 0; a < nk; a++) for (int b = a + 1; b < nk; b++) if (kc[b] + kw[b] > kc[a] + kw[a]) { double t; int ti; char tk[28]; t = kc[a]; kc[a] = kc[b]; kc[b] = t; t = kw[a]; kw[a] = kw[b]; kw[b] = t; ti = kn[a]; kn[a] = kn[b]; kn[b] = ti; memcpy(tk, keys[a], 28); memcpy(keys[a], keys[b], 28); memcpy(keys[b], tk, 28); }
+    fprintf(stderr, "--- by op (this graph): op nodes comp_us wait_us avg_us ---\n");
+    for (int k = 0; k < nk && k < 24; k++) fprintf(stderr, "%-26s %5d %9.1f %9.1f %7.2f\n", keys[k], kn[k], kc[k], kw[k], (kc[k] + kw[k]) / kn[k]);
+    g_trace_n = 0;
+}
+
 static thread_ret_t ggml_graph_compute_thread(void * data) {
     struct ggml_compute_state * state = (struct ggml_compute_state *) data;
     struct ggml_threadpool    * tp    = state->threadpool;
@@ -3586,6 +3608,12 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
 #endif
 
     bool wpf_done = false; int chain_start = 0;
+    int trace_on = 0;
+    if (state->ith == 0) {
+        static int trace_k = -1;
+        if (trace_k < 0) { const char * e = getenv("GGML_NODE_TRACE"); trace_k = e ? atoi(e) : 0; }
+        if (trace_k > 0 && cgraph->n_nodes > 1000 && g_trace_seen + 1 == trace_k) { trace_on = 1; g_trace_n = 0; }
+    }
     for (int node_n = 0; node_n < cgraph->n_nodes && atomic_load_explicit(&tp->abort, memory_order_relaxed) != node_n; node_n++) {
         struct ggml_tensor * node = cgraph->nodes[node_n];
 
@@ -3601,7 +3629,7 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         // TODO: move fused-op detection into ggml_graph_plan so fusion decisions are made once at planning time
         // Try fused ops, fall back to normal compute
         if (g_prof_on < 0) { const char * e = getenv("GGML_OP_PROF"); g_prof_on = (e && *e && *e != '0'); if (g_prof_on && atoi(e) > 1) g_prof_every = atoi(e); }
-        const int64_t prof_t0 = (g_prof_on && state->ith == 0) ? ggml_time_us() : 0;
+        const int64_t prof_t0 = ((g_prof_on || trace_on) && state->ith == 0) ? ggml_time_us() : 0;
         const bool tiny = ggml_cpu_tiny_enabled() && params.nth > 1 && ggml_cpu_node_tiny(node);
         if (!tiny) { wpf_done = false; chain_start = node_n + 1; }
         const int n_fused = tiny ? 0 : ggml_cpu_try_fuse_ops(cgraph, node_n, &params, cplan);
@@ -3652,8 +3680,20 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         }
         if (prof_t0) {
             const int64_t prof_t2 = ggml_time_us();
-                        struct prof_ent * pe = ggml_prof_get(prof_node);
-            pe->comp_us += (double)(prof_t1 - prof_t0); pe->wait_us += (double)(prof_t2 - prof_t1); pe->n++; pe->gop += ggml_prof_gop(prof_node); pe->gb += ggml_prof_bytes(prof_node);
+            if (g_prof_on) {
+                struct prof_ent * pe = ggml_prof_get(prof_node);
+                pe->comp_us += (double)(prof_t1 - prof_t0); pe->wait_us += (double)(prof_t2 - prof_t1); pe->n++; pe->gop += ggml_prof_gop(prof_node); pe->gb += ggml_prof_bytes(prof_node);
+            }
+            if (trace_on && g_trace_n < 4096) {
+                struct trace_ent * te = &g_trace[g_trace_n++];
+                te->idx = node_n; te->fused = n_fused; te->tiny = tiny;
+                if (prof_node->op == GGML_OP_UNARY) snprintf(te->op, sizeof te->op, "UNARY.%s", ggml_unary_op_name(ggml_get_unary_op(prof_node)));
+                else if (prof_node->op == GGML_OP_GLU) snprintf(te->op, sizeof te->op, "GLU.%s", ggml_glu_op_name(ggml_get_glu_op(prof_node)));
+                else snprintf(te->op, sizeof te->op, "%s", ggml_op_name(prof_node->op));
+                snprintf(te->name, sizeof te->name, "%s", prof_node->name);
+                te->ne[0] = prof_node->ne[0]; te->ne[1] = prof_node->ne[1]; te->ne[2] = prof_node->ne[2];
+                te->comp = (double)(prof_t1 - prof_t0); te->wait = (double)(prof_t2 - prof_t1);
+            }
         }
     }
 
@@ -3666,6 +3706,7 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
     ggml_barrier(state->threadpool);
 
     if (g_prof_on > 0 && state->ith == 0 && (++g_prof_graphs % g_prof_every) == 0) { ggml_prof_dump(); }
+    if (state->ith == 0 && cgraph->n_nodes > 1000) { if (trace_on) ggml_trace_dump(); g_trace_seen++; }
 
 #ifdef GGML_USE_CPU_RISCV64_SPACEMIT
     ggml_backend_cpu_riscv64_spacemit_clear_numa_thread_affinity_threaded(state->ith);
