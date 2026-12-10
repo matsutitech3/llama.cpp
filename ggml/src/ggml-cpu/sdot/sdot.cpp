@@ -232,7 +232,7 @@ static __attribute__((noinline)) void kern_g(const uint8_t * wq, const uint16_t 
 // the 4-byte group is picked by lane-indexed SDOT, so a token costs 2 + 2 scalar loads per block instead of 8 + 2 broadcasts.
 // RT=2, TK=4 (q4_0): 8 accumulators + 8 results + 8 weight vectors + 4 quads = 28 live vectors of 32.
 // Token t, block b record at xb[t] + b * xbs. Output tile r of token t at yo[t] + (rt0 + r) * 16; the last tile stores only vlast columns.
-template <int RT, int TK, int PFD, bool Q8>
+template <int RT, int TK, int PFD, bool Q8, bool DUP>
 static __attribute__((noinline)) void kern_blk(const uint8_t * wq, const uint16_t * ws, int rt0, const uint8_t * const * xb, size_t xbs,
         float * const * yo, int nb, int vlast) {
     constexpr int WB = Q8 ? 512 : 256, NV = Q8 ? 8 : 4;
@@ -260,7 +260,7 @@ static __attribute__((noinline)) void kern_blk(const uint8_t * wq, const uint16_
         }
         UNR for (int h = 0; h < 2; h++) {
             v_s8 xq[TK];
-            UNR for (int t = 0; t < TK; t++) xq[t] = svld1rq_s8(p8, (const int8_t *) (xp[t] + 16 * h));
+            if constexpr (!DUP) { UNR for (int t = 0; t < TK; t++) xq[t] = svld1rq_s8(p8, (const int8_t *) (xp[t] + 16 * h)); }
 #define KB_G(gg)                                                                                                                  \
             UNR for (int r = 0; r < RT; r++) {                                                                                     \
                 v_u8 wu;                                                                                                           \
@@ -268,7 +268,10 @@ static __attribute__((noinline)) void kern_blk(const uint8_t * wq, const uint16_
                 else if (h == 0)  wu = svand_n_u8_x(p8, v[r][gg], 0x0F);                                                           \
                 else              wu = svlsr_n_u8_x(p8, v[r][gg], 4);                                                              \
                 const v_s8 w = svreinterpret_s8_u8(wu);                                                                            \
-                UNR for (int t = 0; t < TK; t++) acc[r][t] = svdot_lane_s32(acc[r][t], w, xq[t], gg);                            \
+                UNR for (int t = 0; t < TK; t++) {                                                                                \
+                    if constexpr (DUP) acc[r][t] = svdot_s32(acc[r][t], w, svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xp[t] + 4 * (4 * h + gg))))); \
+                    else               acc[r][t] = svdot_lane_s32(acc[r][t], w, xq[t], gg);                                          \
+                }                                                                                                                  \
             }
             KB_G(0) KB_G(1) KB_G(2) KB_G(3)
 #undef KB_G
@@ -288,9 +291,9 @@ static __attribute__((noinline)) void kern_blk(const uint8_t * wq, const uint16_
 // up to 4 tokens that share a record stride
 struct tok_quad { int n; size_t xbs; const uint8_t * xb[4]; float * yo[4]; };
 
-template <int PFD, bool Q8>
+template <int PFD, bool Q8, bool DUP>
 static void kb_call(int rc, const tok_quad & q, const uint8_t * wq, const uint16_t * ws, int rt, int nb, int vlast) {
-#define KB(R, TK) kern_blk<R, TK, PFD, Q8>(wq, ws, rt, q.xb, q.xbs, q.yo, nb, vlast)
+#define KB(R, TK) kern_blk<R, TK, PFD, Q8, DUP>(wq, ws, rt, q.xb, q.xbs, q.yo, nb, vlast)
     if (!Q8 && rc == 2) { switch (q.n) { case 1: KB(2, 1); break; case 2: KB(2, 2); break; case 3: KB(2, 3); break; default: KB(2, 4); } }
     else                { switch (q.n) { case 1: KB(1, 1); break; case 2: KB(1, 2); break; case 3: KB(1, 3); break; default: KB(1, 4); } }
 #undef KB
@@ -305,6 +308,8 @@ template <int PFD, bool Q8>
 static void blk_run(const uint8_t * wq, const uint16_t * ws, int tlo, int thi, const tok_quad * Q, int nq, int nb, int tail, int ntiles) {
     static const size_t l2b = (getenv("GGML_SDOT_L2KB") ? atoll(getenv("GGML_SDOT_L2KB")) : 512) * 1024;
     static const size_t l1b = (getenv("GGML_SDOT_L1KB") ? atoll(getenv("GGML_SDOT_L1KB")) : 32) * 1024;
+    // GGML_SDOT_KBDUP=1: activation words broadcast from memory (LD1RW) with plain SDOT, in place of LD1RQ + lane-indexed SDOT
+    static const bool kb_dup = getenv("GGML_SDOT_KBDUP") && atoi(getenv("GGML_SDOT_KBDUP"));
     const size_t tile_b = (size_t) nb * ((Q8 ? 512 : 256) + 32);
     const int ct = std::max<int>(2, (int) (l2b / tile_b)) & ~1;
     const int qb = std::max<int>(1, (int) (l1b / ((size_t) nb * 64 * 4)));
@@ -316,13 +321,20 @@ static void blk_run(const uint8_t * wq, const uint16_t * ws, int tlo, int thi, c
             for (int rt = tc; rt < tce; rt += step) {
                 const int rc = std::min(step, tce - rt);
                 const int vlast = (tail && rt + rc - 1 == ntiles - 1) ? tail : 16;
-                for (int q = q0; q < q1; q++) kb_call<PFD, Q8>(rc, Q[q], wq, ws, rt, nb, vlast);
+                if (kb_dup) for (int q = q0; q < q1; q++) kb_call<PFD, Q8, true>(rc, Q[q], wq, ws, rt, nb, vlast);
+                else        for (int q = q0; q < q1; q++) kb_call<PFD, Q8, false>(rc, Q[q], wq, ws, rt, nb, vlast);
             }
         }
     }
 }
 static bool km_on() {   // GGML_SDOT_KM=0: previous kernels (kern_g / per-token kern_rt) for 2+ token passes
     static const bool v = !(getenv("GGML_SDOT_KM") && atoi(getenv("GGML_SDOT_KM")) == 0);
+    return v;
+}
+// largest dense pass (tokens) that takes the blocked kernel; above it kern_g<8>. FX700: blocked wins at 2-3 tokens and in MoE
+// verification, loses at 8+ (pp512 254 vs 303 tok/s), so 7 until a variant (GGML_SDOT_KBDUP, L1/L2 sizes) wins there
+static int km_maxt() {
+    static const int v = getenv("GGML_SDOT_KM_MAXT") ? atoi(getenv("GGML_SDOT_KM_MAXT")) : 7;
     return v;
 }
 static std::vector<tok_quad> & quad_buf() { static thread_local std::vector<tok_quad> v; return v; }
@@ -359,7 +371,7 @@ template <bool GATHER, int PFD, bool Q8 = false>
 static void run_tiles_r(const uint8_t * wq, const uint16_t * ws, int tlo, int thi, const uint8_t * xr,
                         float * y, float * const * yp, int ldy, int nb, int T, int b0, int b1, bool do_rem) {
     const int T8 = T / 8, Tr = T - T8 * 8;
-    if (km_on() && T >= 2 && tlo < thi) {
+    if (km_on() && T >= 2 && T <= km_maxt() && tlo < thi) {
         // tokens of the token groups [b0, b1) (interleaved records, stride 8 x 64 B) and, if do_rem, the T%8 remainder (64 B)
         std::vector<tok_quad> & Q = quad_buf(); Q.clear();
         for (int g = b0; g < b1; g++)

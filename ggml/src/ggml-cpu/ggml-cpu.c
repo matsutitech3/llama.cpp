@@ -3455,7 +3455,6 @@ static bool ggml_cpu_glu_triple(const struct ggml_cgraph * cgraph, int node_n, i
 // decisions, so the lists agree.
 #define BATCH_WIN 64
 #define BATCH_MAX 8
-static __thread int g_bskip[64]; static __thread int g_bskip_n = 0;
 static int ggml_cpu_batch_enabled(void) {
     static int v = -1;
     if (v < 0) { const char * e = getenv("GGML_BATCH"); v = e ? atoi(e) : 1; }
@@ -3479,34 +3478,60 @@ static int ggml_cpu_batch_kind(const struct ggml_cgraph * cgraph, int i, int nth
     if (n->op == GGML_OP_MUL_MAT && ggml_f32_gemv_eligible(n)) return 1;
     return 0;
 }
-static bool ggml_cpu_bskip_take(int node_n) {
-    for (int k = 0; k < g_bskip_n; k++) if (g_bskip[k] == node_n) { g_bskip[k] = g_bskip[--g_bskip_n]; return true; }
-    return false;
+
+// The batch plan of a graph, built once by one thread before the workers start (the scan is far too slow to repeat on every
+// thread at every node), and reused while the graph's structure and buffers stay the same (hash).
+// first[i] >= 0: node i starts a batch, whose members are mem[first[i] .. first[i] + cnt[i]); skip[i]: node i runs in a batch.
+static bool ggml_cpu_node_tiny(const struct ggml_tensor * node);
+static int ggml_cpu_tiny_enabled(void);
+struct bplan {
+    uint64_t hash; int n, nth, cap, mcap, nmem; long n_built;
+    int32_t * first; uint8_t * cnt, * skip, * k0; int32_t * iu0, * ig0;
+    int32_t * mem, * mkind, * miu, * mig;
+};
+#define BPLAN_N 4   // target and draft (MTP) graphs alternate: keep a few plans
+static struct bplan g_bps[BPLAN_N]; static struct bplan * g_bpp = &g_bps[0]; static long g_bp_tick = 0; static long g_bp_used[BPLAN_N];
+#define g_bp (*g_bpp)
+
+static uint64_t ggml_cpu_graph_hash(const struct ggml_cgraph * g, int nth) {
+    uint64_t h = 1469598103934665603ull ^ (uint64_t) g->n_nodes ^ ((uint64_t) nth << 40);
+#define HM(x) h = (h ^ (uint64_t) (x)) * 1099511628211ull
+    for (int i = 0; i < g->n_nodes; i++) {
+        const struct ggml_tensor * t = g->nodes[i];
+        HM((uintptr_t) t); HM(t->op | (t->flags & GGML_TENSOR_FLAG_COMPUTE) << 16 | (uint64_t) t->type << 24); HM(t->ne[0]); HM(t->ne[1]); HM(t->ne[2]);
+        HM((uintptr_t) (t->view_src ? t->view_src->data : t->data));
+        const bool mm = t->op == GGML_OP_MUL_MAT || t->op == GGML_OP_MUL_MAT_ID;
+        for (int s = 0; s < GGML_MAX_SRC; s++) {
+            const struct ggml_tensor * x = t->src[s];
+            if (!x) continue;
+            HM((uintptr_t) x); HM((uintptr_t) (x->view_src ? x->view_src->data : x->data));
+            if (mm) HM((uintptr_t) x->data);   // exact operand addresses of the candidates (KV-cache view offsets elsewhere may move)
+        }
+    }
+#undef HM
+    return h;
 }
-static bool ggml_cpu_bskip_has(int node_n) {
-    for (int k = 0; k < g_bskip_n; k++) if (g_bskip[k] == node_n) return true;
-    return false;
-}
-// returns -1 if node_n was not handled, else the number of extra contiguous nodes consumed by the start node (triple: ig - node_n)
-static int ggml_cpu_batch(const struct ggml_cgraph * cgraph, int node_n, const struct ggml_compute_params * params) {
-    int iu0, ig0;
-    const int k0 = ggml_cpu_batch_kind(cgraph, node_n, params->nth, &iu0, &ig0);
-    if (k0 == 0) return -1;
-    struct brange rd[BATCH_WIN * 4], wr[BATCH_WIN]; int nrd = 0, nwr = 0;          // ranges read / written by the nodes jumped over
-    struct brange mrd[BATCH_MAX * 8], mwr[BATCH_MAX + 1]; int nmrd = 0, nmwr = 0;  // ranges read / written by the batch members
-    int mem[BATCH_MAX], mkind[BATCH_MAX], miu[BATCH_MAX], mig[BATCH_MAX], nm = 0;
+
+// analysis of one start node: members that may run in its phase
+static int ggml_cpu_batch_analyze(const struct ggml_cgraph * cgraph, int node_n, int nth, const uint8_t * skip,
+                                  int * k0o, int * iu0o, int * ig0o, int * mem, int * mkind, int * miu, int * mig) {
+    int iu0 = -1, ig0 = -1;
+    const int k0 = ggml_cpu_batch_kind(cgraph, node_n, nth, &iu0, &ig0);
+    if (k0 == 0) return 0;
+    static struct brange rd[BATCH_WIN * 4], wr[BATCH_WIN];
+    struct brange mrd[BATCH_MAX * 8 + 8], mwr[BATCH_MAX + 1]; int nrd = 0, nwr = 0, nmrd = 0, nmwr = 0, nm = 0;
     struct ggml_tensor * n0 = cgraph->nodes[node_n];
     const int last0 = k0 == 2 ? ig0 : node_n;
     for (int s = 0; s < GGML_MAX_SRC; s++) if (n0->src[s]) mrd[nmrd++] = ggml_br(n0->src[s]);
     if (k0 == 2) for (int s = 0; s < GGML_MAX_SRC; s++) if (cgraph->nodes[iu0]->src[s]) mrd[nmrd++] = ggml_br(cgraph->nodes[iu0]->src[s]);
     mwr[nmwr++] = ggml_br(k0 == 2 ? cgraph->nodes[ig0] : n0);
-    int skip_to = -1;   // nodes of an accepted triple
+    int skip_to = -1;
     for (int j = last0 + 1; j < cgraph->n_nodes && j <= node_n + BATCH_WIN && nm < BATCH_MAX; j++) {
         struct ggml_tensor * t = cgraph->nodes[j];
         if (j <= skip_to) continue;
         if (ggml_op_is_empty(t->op) || (t->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) continue;
         int iu = -1, ig = -1;
-        const int kj = ggml_cpu_bskip_has(j) ? 0 : ggml_cpu_batch_kind(cgraph, j, params->nth, &iu, &ig);
+        const int kj = skip[j] ? 0 : ggml_cpu_batch_kind(cgraph, j, nth, &iu, &ig);
         bool ok = kj > 0 && nmrd + 8 <= BATCH_MAX * 8;
         if (ok) {
             struct ggml_tensor * parts[2] = { t, kj == 2 ? cgraph->nodes[iu] : NULL };
@@ -3516,7 +3541,7 @@ static int ggml_cpu_batch(const struct ggml_cgraph * cgraph, int node_n, const s
                 for (int s = 0; s < GGML_MAX_SRC && ok; s++) {
                     if (!parts[q]->src[s]) continue;
                     const struct brange r = ggml_br(parts[q]->src[s]);
-                    for (int x = 0; x < nwr && ok; x++) if (ggml_br_ov(r, wr[x])) ok = false;     // input produced by a jumped node
+                    for (int x = 0; x < nwr && ok; x++)  if (ggml_br_ov(r, wr[x]))  ok = false;   // input produced by a jumped node
                     for (int x = 0; x < nmwr && ok; x++) if (ggml_br_ov(r, mwr[x])) ok = false;   // or by another member
                 }
             }
@@ -3532,26 +3557,80 @@ static int ggml_cpu_batch(const struct ggml_cgraph * cgraph, int node_n, const s
                 continue;
             }
         }
-        // a node that is jumped over
         if (nwr >= BATCH_WIN || nrd + GGML_MAX_SRC > BATCH_WIN * 4) break;
         wr[nwr++] = ggml_br(t);
-        for (int s = 0; s < GGML_MAX_SRC; s++) if (t->src[s] && nrd < BATCH_WIN * 4) rd[nrd++] = ggml_br(t->src[s]);
+        for (int s = 0; s < GGML_MAX_SRC; s++) if (t->src[s]) rd[nrd++] = ggml_br(t->src[s]);
     }
-    if (nm == 0) return -1;
+    *k0o = k0; *iu0o = iu0; *ig0o = ig0;
+    return nm;
+}
+
+// called on one thread before the workers start; returns whether the plan applies to this graph
+static bool ggml_cpu_batch_plan(const struct ggml_cgraph * g, int nth) {
+    if (nth <= 1 || !ggml_cpu_batch_enabled() || ggml_cpu_disable_fusion || g->n_nodes < 2) return false;
+    const uint64_t h = ggml_cpu_graph_hash(g, nth);
+    g_bp_tick++;
+    for (int k = 0; k < BPLAN_N; k++)
+        if (g_bps[k].first && g_bps[k].hash == h && g_bps[k].n == g->n_nodes && g_bps[k].nth == nth) { g_bpp = &g_bps[k]; g_bp_used[k] = g_bp_tick; return true; }
+    { int lru = 0; for (int k = 1; k < BPLAN_N; k++) if (g_bp_used[k] < g_bp_used[lru]) lru = k; g_bpp = &g_bps[lru]; g_bp_used[lru] = g_bp_tick; }
+    static long n_built_all = 0; n_built_all++;
+    const int n = g->n_nodes;
+    if (n > g_bp.cap) {
+        free(g_bp.first); free(g_bp.cnt); free(g_bp.skip); free(g_bp.k0); free(g_bp.iu0); free(g_bp.ig0);
+        g_bp.first = malloc(n * sizeof(int32_t)); g_bp.cnt = malloc(n); g_bp.skip = malloc(n); g_bp.k0 = malloc(n);
+        g_bp.iu0 = malloc(n * sizeof(int32_t)); g_bp.ig0 = malloc(n * sizeof(int32_t)); g_bp.cap = n;
+    }
+    memset(g_bp.skip, 0, n); g_bp.nmem = 0;
+    for (int i = 0; i < n; i++) g_bp.first[i] = -1;
+    int mem[BATCH_MAX], mkind[BATCH_MAX], miu[BATCH_MAX], mig[BATCH_MAX];
+    for (int i = 0; i < n; i++) {
+        if (g_bp.skip[i]) continue;
+        const struct ggml_tensor * t = g->nodes[i];
+        if (ggml_op_is_empty(t->op) || (t->flags & GGML_TENSOR_FLAG_COMPUTE) == 0 || ggml_nelements(t) == 0 || (ggml_cpu_tiny_enabled() && ggml_cpu_node_tiny(t))) continue;
+        int k0, iu0, ig0;
+        const int nm = ggml_cpu_batch_analyze(g, i, nth, g_bp.skip, &k0, &iu0, &ig0, mem, mkind, miu, mig);
+        if (nm == 0) continue;
+        if (g_bp.nmem + nm > g_bp.mcap) {
+            g_bp.mcap = 2 * (g_bp.nmem + nm) + 64;
+            g_bp.mem = realloc(g_bp.mem, g_bp.mcap * sizeof(int32_t)); g_bp.mkind = realloc(g_bp.mkind, g_bp.mcap * sizeof(int32_t));
+            g_bp.miu = realloc(g_bp.miu, g_bp.mcap * sizeof(int32_t)); g_bp.mig = realloc(g_bp.mig, g_bp.mcap * sizeof(int32_t));
+        }
+        g_bp.first[i] = g_bp.nmem; g_bp.cnt[i] = (uint8_t) nm; g_bp.k0[i] = (uint8_t) k0; g_bp.iu0[i] = iu0; g_bp.ig0[i] = ig0;
+        for (int m = 0; m < nm; m++) {
+            g_bp.mem[g_bp.nmem] = mem[m]; g_bp.mkind[g_bp.nmem] = mkind[m]; g_bp.miu[g_bp.nmem] = miu[m]; g_bp.mig[g_bp.nmem] = mig[m]; g_bp.nmem++;
+            g_bp.skip[mem[m]] = 1;
+            if (mkind[m] == 2) { g_bp.skip[miu[m]] = 1; g_bp.skip[mig[m]] = 1; }
+        }
+        if (k0 == 2) i = ig0;   // the triple's own nodes
+    }
+    g_bp.hash = h; g_bp.n = n; g_bp.nth = nth; g_bp.n_built = n_built_all;
     static int dbg = -1; if (dbg < 0) { const char * e = getenv("GGML_FUSE_DEBUG"); dbg = e ? atoi(e) : 0; }
-    if (dbg && params->ith == 0) { static int shown = 0; if (shown < 12) { shown++; fprintf(stderr, "batch at %d (%s):", node_n, n0->name); for (int m = 0; m < nm; m++) fprintf(stderr, " %d(%s)", mem[m], cgraph->nodes[mem[m]]->name); fprintf(stderr, "\n"); } }
-    if (k0 == 2) ggml_sdot_glu_compute(params, n0, cgraph->nodes[iu0], cgraph->nodes[ig0]);
-    else ggml_compute_forward((struct ggml_compute_params *) params, n0);
-    for (int m = 0; m < nm; m++) {
-        if (mkind[m] == 2) {
-            ggml_sdot_glu_compute(params, cgraph->nodes[mem[m]], cgraph->nodes[miu[m]], cgraph->nodes[mig[m]]);
-            if (g_bskip_n + 3 <= 64) { g_bskip[g_bskip_n++] = mem[m]; g_bskip[g_bskip_n++] = miu[m]; g_bskip[g_bskip_n++] = mig[m]; }
-        } else {
-            ggml_compute_forward((struct ggml_compute_params *) params, cgraph->nodes[mem[m]]);
-            if (g_bskip_n < 64) g_bskip[g_bskip_n++] = mem[m];
+    if (dbg && g_bp.n_built <= 3) {
+        int nb = 0; for (int i = 0; i < n; i++) nb += g_bp.first[i] >= 0;
+        fprintf(stderr, "batch plan #%ld: %d nodes, %d batches, %d members\n", g_bp.n_built, n, nb, g_bp.nmem);
+        int shown = 0;
+        for (int i = 0; i < n && shown < 12; i++) if (g_bp.first[i] >= 0) {
+            shown++; fprintf(stderr, "batch at %d (%s):", i, g->nodes[i]->name);
+            for (int m = 0; m < g_bp.cnt[i]; m++) fprintf(stderr, " %d(%s)", g_bp.mem[g_bp.first[i] + m], g->nodes[g_bp.mem[g_bp.first[i] + m]]->name);
+            fprintf(stderr, "\n");
         }
     }
-    return k0 == 2 ? ig0 - node_n : 0;
+    return true;
+}
+static bool g_bp_on = false;   // set per graph in ggml_graph_compute
+
+// runs the batch that starts at node_n (plan entry): returns the extra contiguous nodes consumed by the start node
+static int ggml_cpu_batch_run(const struct ggml_cgraph * cgraph, int node_n, const struct ggml_compute_params * params) {
+    const int f = g_bp.first[node_n], nm = g_bp.cnt[node_n], k0 = g_bp.k0[node_n];
+    struct ggml_tensor * n0 = cgraph->nodes[node_n];
+    struct ggml_compute_params p = *params;
+    if (k0 == 2) ggml_sdot_glu_compute(&p, n0, cgraph->nodes[g_bp.iu0[node_n]], cgraph->nodes[g_bp.ig0[node_n]]);
+    else ggml_compute_forward(&p, n0);
+    for (int m = f; m < f + nm; m++) {
+        if (g_bp.mkind[m] == 2) ggml_sdot_glu_compute(&p, cgraph->nodes[g_bp.mem[m]], cgraph->nodes[g_bp.miu[m]], cgraph->nodes[g_bp.mig[m]]);
+        else ggml_compute_forward(&p, cgraph->nodes[g_bp.mem[m]]);
+    }
+    return k0 == 2 ? g_bp.ig0[node_n] - node_n : 0;
 }
 #endif
 
@@ -3900,7 +3979,7 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         if (trace_k > 0 && cgraph->n_nodes > 1000 && g_trace_seen + 1 == trace_k) { trace_on = 1; g_trace_n = 0; }
     }
 #ifdef GGML_USE_CPU_SDOT
-    g_bskip_n = 0;
+    const bool bp_on = g_bp_on && g_bp.nth == params.nth;   // the plan was built for this thread count
 #endif
     for (int node_n = 0; node_n < cgraph->n_nodes && atomic_load_explicit(&tp->abort, memory_order_relaxed) != node_n; node_n++) {
         struct ggml_tensor * node = cgraph->nodes[node_n];
@@ -3914,8 +3993,8 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
             continue;
         }
 #ifdef GGML_USE_CPU_SDOT
-        if (g_bskip_n && ggml_cpu_bskip_take(node_n)) {
-            continue;   // already computed in an earlier batch (its barrier came with that batch)
+        if (bp_on && g_bp.skip[node_n]) {
+            continue;   // computed in an earlier batch (its barrier came with that batch)
         }
 #endif
 
@@ -3932,9 +4011,8 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         if (!tiny) { wpf_done = false; chain_start = node_n + 1; }
         int n_fused = 0; bool batched = false;
 #ifdef GGML_USE_CPU_SDOT
-        if (!tiny && params.nth > 1 && !ggml_cpu_disable_fusion && !cplan->use_ref && ggml_cpu_batch_enabled()) {
-            const int r = ggml_cpu_batch(cgraph, node_n, &params);
-            if (r >= 0) { batched = true; n_fused = r; }
+        if (bp_on && g_bp.first[node_n] >= 0) {   // the plan made the same tiny / empty decisions
+            n_fused = ggml_cpu_batch_run(cgraph, node_n, &params); batched = true;
         }
 #endif
         if (!batched) n_fused = (!tiny || node->op == GGML_OP_SOFT_MAX) ? ggml_cpu_try_fuse_ops(cgraph, node_n, &params, cplan) : 0;   // the router chain starts at a (tiny) SOFT_MAX
@@ -4260,6 +4338,9 @@ struct ggml_threadpool * ggml_threadpool_new(struct ggml_threadpool_params * tpp
 enum ggml_status ggml_graph_compute(struct ggml_cgraph * cgraph, struct ggml_cplan * cplan) {
     ggml_cpu_init();
     const int64_t gc_t_in = (g_prof_on != 0 && cgraph->n_nodes > 1000) ? ggml_time_us() : 0;
+#ifdef GGML_USE_CPU_SDOT
+    g_bp_on = !cplan->use_ref && ggml_cpu_batch_plan(cgraph, cplan->n_threads);
+#endif
     if (gc_t_in && g_gc_last_end) { g_gc_gap_us += (double)(gc_t_in - g_gc_last_end); }
 
     GGML_ASSERT(cplan);
