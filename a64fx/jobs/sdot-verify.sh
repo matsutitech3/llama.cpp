@@ -8,6 +8,7 @@
 #   armC   : tg64+pp512, HBAR=2 TINY=1 WPF=0 (+ tiny-node chains on thread 0, no barriers between them)      expected ~7 min
 #   armD   : tg64+pp512, HBAR=2 TINY=1 WPF=1 (+ weight prefetch by idle threads)  == the new default         expected ~7 min
 #   bar    : barrier/node-overhead microbenchmark (test-sync bench, HBAR 0/1/2 x TINY 0/1, same node) + node CPU/NUMA/memory info   expected ~4 min
+#   hwb    : A64FX hardware-barrier probe + shoot-out of all barrier designs (12 / 24 / 48 threads, verified)            expected ~4 min
 #   pairA/pairB : llama-bench tg128 r=3, 5 configs (c0 stock, c1 flag-tree, c4 CMG counters, c2 tree+tiny, c3 tree+tiny+wpf) mirrored order on ONE node each,
 #                 with major faults + page-cache size per run                                                     expected ~18 min each
 #   dpair  : N=1 op profile + roofline, stock config then all-on, same node, PLE gather row + roofline footer       expected ~9 min
@@ -42,6 +43,15 @@ armA) export GGML_HBAR=0 GGML_TINY=0 GGML_WPF=0; $BENCH -p 512 -n 64 -r 3 2>&1 |
 armB) export GGML_HBAR=2 GGML_TINY=0 GGML_WPF=0; $BENCH -p 512 -n 64 -r 3 2>&1 | grep -E "pp512|tg64" ;;
 armC) export GGML_HBAR=2 GGML_TINY=1 GGML_WPF=0; $BENCH -p 512 -n 64 -r 3 2>&1 | grep -E "pp512|tg64" ;;
 armD) export GGML_HBAR=2 GGML_TINY=1 GGML_WPF=1; $BENCH -p 512 -n 64 -r 3 2>&1 | grep -E "pp512|tg64" ;;
+hwb)
+  echo "== hwb environment"; uname -r; id -un; ls -l /dev/fujitsu_hwb 2>&1; lsmod 2>/dev/null | grep -i -E "hwb|fujitsu"
+  find /sys -maxdepth 6 \( -iname '*hwb*' -o -iname '*barrier*' \) 2>/dev/null | head -n 20
+  find /opt /usr/lib64 /usr/local /lib/modules -maxdepth 6 \( -name 'libfhwb*' -o -name 'fhwb.h' -o -name 'libfjomp*' -o -name '*hwb*.ko*' \) 2>/dev/null | head -n 10
+  env | grep -i -E "^FLIB|HWB"; grep -i -E "GGML_OPENMP" $B/CMakeCache.txt | head -n 3
+  echo "== probe"; $B/bench-barrier probe 2>&1
+  for n in 12 24 48; do echo "== run n=$n (polling)"; $B/bench-barrier run $n 0 100000 2>&1 | tail -n 12; done
+  echo "== run n=48 (wfe)"; HWB_WFE=1 $B/bench-barrier run 48 0 100000 2>&1 | grep -E "RUN|HWB|hwb|VERIFY" | head -n 6
+  echo "== run n=48 software only (HWB_OFF)"; HWB_OFF=1 $B/bench-barrier run 48 0 100000 2>&1 | tail -n 7 ;;
 bar)
   echo "== node"; cat /sys/devices/system/cpu/online; lscpu | grep -E "^CPU\(s\)|NUMA node[0-9]|Thread|Core\(s\)"; numactl -H 2>/dev/null | head -n 12
   lscpu -e=CPU,NODE,CORE,ONLINE 2>/dev/null | sed -n '1p;2p;48,56p'
@@ -73,6 +83,6 @@ specO)
   spec "code d3" "$CODE" --spec-draft-n-max 3
   spec "code d4" "$CODE" --spec-draft-n-max 4
   spec "prose d2" "$PROSE" --spec-draft-n-max 2 ;;
-*) echo "PART must be one of test bar pairA pairB dpair dprof armA armB armC armD specN specO" ;;
+*) echo "PART must be one of test hwb bar pairA pairB dpair dprof armA armB armC armD specN specO" ;;
 esac
 echo "== done"
