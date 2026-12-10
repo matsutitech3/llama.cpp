@@ -7,6 +7,10 @@
 #   armB   : tg64+pp512, HBAR=2 TINY=0 WPF=0 (flag-tree barrier only)                                        expected ~7 min
 #   armC   : tg64+pp512, HBAR=2 TINY=1 WPF=0 (+ tiny-node chains on thread 0, no barriers between them)      expected ~7 min
 #   armD   : tg64+pp512, HBAR=2 TINY=1 WPF=1 (+ weight prefetch by idle threads)  == the new default         expected ~7 min
+#   bar    : barrier/node-overhead microbenchmark (test-sync bench, 4 env configs, same node) + node CPU/NUMA/memory info   expected ~3 min
+#   pairA/pairB : llama-bench tg128 r=3, 4 configs (c0 stock, c1 tree, c2 tree+tiny, c3 tree+tiny+wpf) ABCD DCBA / DCBA ABCD on ONE node each,
+#                 with major faults + page-cache size per run                                                     expected ~15 min each
+#   dpair  : N=1 op profile + roofline, stock config then all-on, same node, PLE gather row + roofline footer       expected ~9 min
 #   specN  : MTP code d3/d4, prose d2 with everything on, then the N=4 verification-pass profile              expected ~12 min
 #   specO  : same MTP runs with PRIV_MAXT=2 GDN=0 HBAR=0 TINY=0 WPF=0 (state before this work)               expected ~9 min
 set -u
@@ -30,7 +34,7 @@ test)
   echo "== test-sdot"; $B/test-sdot 2>&1 | grep -v OK | head -n 8; echo "(lines above are non-OK; none = pass)"
   echo "== test-fa"; $B/test-fa 2>&1 | tail -n 1
   echo "== test-gdn"; $B/test-gdn 2>&1 | grep -v " OK$" | head -n 8
-  echo "== test-sync"; for cfg in "GGML_HBAR=2" "GGML_HBAR=0 GGML_TINY=0"; do echo "cfg $cfg"; env $cfg $B/test-sync 60 40 2>&1 | tail -n 6; done ;;
+  echo "== test-sync"; for cfg in "GGML_HBAR=2 GGML_TINY=1 GGML_WPF=1" "GGML_HBAR=0 GGML_TINY=0"; do echo "cfg $cfg"; env $cfg $B/test-sync 60 40 2>&1 | tail -n 6; done ;;
 dprof)
   GGML_OP_PROF=64 $BENCH -p 0 -n 128 -r 1 > /dev/null 2> $HOME/sdot-dprof.err
   awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++){ if(L[j]=="") continue; if(j<=50 || L[j] ~ /roofline|category|^MUL_MAT|^FLASH|^GATED|^GET_ROWS|^elementwise|^TOTAL/) print L[j]}}' $HOME/sdot-dprof.err ;;
@@ -38,6 +42,26 @@ armA) export GGML_HBAR=0 GGML_TINY=0 GGML_WPF=0; $BENCH -p 512 -n 64 -r 3 2>&1 |
 armB) export GGML_HBAR=2 GGML_TINY=0 GGML_WPF=0; $BENCH -p 512 -n 64 -r 3 2>&1 | grep -E "pp512|tg64" ;;
 armC) export GGML_HBAR=2 GGML_TINY=1 GGML_WPF=0; $BENCH -p 512 -n 64 -r 3 2>&1 | grep -E "pp512|tg64" ;;
 armD) export GGML_HBAR=2 GGML_TINY=1 GGML_WPF=1; $BENCH -p 512 -n 64 -r 3 2>&1 | grep -E "pp512|tg64" ;;
+bar)
+  echo "== node"; cat /sys/devices/system/cpu/online; lscpu | grep -E "^CPU\(s\)|NUMA node[0-9]|Thread|Core\(s\)"; numactl -H 2>/dev/null | head -n 12
+  lscpu -e=CPU,NODE,CORE,ONLINE 2>/dev/null | sed -n '1p;2p;48,56p'
+  echo "== barrier bench (us per dependent ADD node; ne=16384 parallel, ne=2048 tiny-chain eligible)"
+  for cfg in "GGML_HBAR=0 GGML_TINY=0" "GGML_HBAR=2 GGML_TINY=0" "GGML_HBAR=0 GGML_TINY=1" "GGML_HBAR=2 GGML_TINY=1" "GGML_HBAR=0 GGML_TINY=0" "GGML_HBAR=2 GGML_TINY=0"; do echo "cfg $cfg"; env $cfg $B/test-sync bench 48 2>&1 | tail -n 3; done
+  echo "== 12 threads"; for cfg in "GGML_HBAR=0" "GGML_HBAR=2"; do env $cfg GGML_TINY=0 $B/test-sync bench 12 2>&1 | tail -n 2; done ;;
+pairA|pairB)
+  if [ "$PART" = pairA ]; then ORDER="c0 c1 c2 c3 c3 c2 c1 c0"; else ORDER="c3 c2 c1 c0 c0 c1 c2 c3"; fi
+  echo "== node info"; lscpu | grep -E "^CPU\(s\)"; grep -E "^(MemTotal|MemAvailable|Cached|Mapped)" /proc/meminfo | tr '\n' ' '; echo
+  for c in $ORDER; do
+    case $c in c0) E="GGML_HBAR=0 GGML_TINY=0 GGML_WPF=0";; c1) E="GGML_HBAR=2 GGML_TINY=0 GGML_WPF=0";; c2) E="GGML_HBAR=2 GGML_TINY=1 GGML_WPF=0";; c3) E="GGML_HBAR=2 GGML_TINY=1 GGML_WPF=1";; esac
+    echo "-- $c  $E"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
+    env $E python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d minflt=%d' % (u.ru_majflt, u.ru_minflt))" $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"
+  done ;;
+dpair)
+  for c in "GGML_HBAR=0 GGML_TINY=0 GGML_WPF=0" "GGML_HBAR=2 GGML_TINY=1 GGML_WPF=1" "GGML_HBAR=0 GGML_TINY=0 GGML_WPF=0"; do
+    echo "######## $c"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
+    env $c GGML_OP_PROF=64 $BENCH -p 0 -n 128 -r 1 > /dev/null 2> $HOME/sdot-dpair.err
+    awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); r=0; for(j=1;j<=c;j++){ if(L[j]=="") continue; if(L[j] ~ /GGML_OP_PROF/ || L[j] ~ /GET_ROWS\[q4_0 ne=128x16/ || L[j] ~ /^op\[/) print L[j]; if(L[j] ~ /roofline/) r=1; if(r) print L[j] }}' $HOME/sdot-dpair.err
+  done ;;
 specN)
   spec "code d3" "$CODE" --spec-draft-n-max 3
   spec "code d4" "$CODE" --spec-draft-n-max 4
@@ -49,6 +73,6 @@ specO)
   spec "code d3" "$CODE" --spec-draft-n-max 3
   spec "code d4" "$CODE" --spec-draft-n-max 4
   spec "prose d2" "$PROSE" --spec-draft-n-max 2 ;;
-*) echo "PART must be one of test dprof armA armB armC armD specN specO" ;;
+*) echo "PART must be one of test bar pairA pairB dpair dprof armA armB armC armD specN specO" ;;
 esac
 echo "== done"

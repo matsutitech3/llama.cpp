@@ -8,9 +8,42 @@
 #include <cstdio>
 #include <cstdlib>
 #include <random>
+#include <chrono>
+#include <cstring>
 #include <vector>
 
+// Barrier / node-overhead microbenchmark: chain of 3000 dependent ADD nodes; ne=16384 (parallel, one barrier per node) and ne=2048 (tiny-chain eligible).
+// usage: test-sync bench [nth...]   (set GGML_HBAR / GGML_TINY in the environment)
+static int bench_main(int argc, char ** argv) {
+    std::vector<int> nths = {48};
+    if (argc > 2) { nths.clear(); for (int i = 2; i < argc; i++) nths.push_back(atoi(argv[i])); }
+    for (int nth : nths) for (int ne : {16384, 2048}) {
+        const int N = 3000;
+        ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+        ggml_init_params ip = { 64 << 20, nullptr, true };
+        ggml_context * c = ggml_init(ip);
+        ggml_tensor * x0 = ggml_new_tensor_1d(c, GGML_TYPE_F32, ne), * cst = ggml_new_tensor_1d(c, GGML_TYPE_F32, ne);
+        ggml_tensor * x = x0;
+        for (int i = 0; i < N; i++) x = ggml_add(c, x, cst);
+        ggml_cgraph * g = ggml_new_graph_custom(c, 8192, false); ggml_build_forward_expand(g, x);
+        ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(c, be);
+        std::vector<float> z(ne, 0.f), o(ne, 1e-6f);
+        ggml_backend_tensor_set(x0, z.data(), 0, ne * 4); ggml_backend_tensor_set(cst, o.data(), 0, ne * 4);
+        for (int w = 0; w < 5; w++) ggml_backend_graph_compute(be, g);
+        double best = 1e30, sum = 0; const int R = 30;
+        for (int r = 0; r < R; r++) {
+            auto t0 = std::chrono::steady_clock::now(); ggml_backend_graph_compute(be, g);
+            double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / N;
+            best = std::min(best, us); sum += us;
+        }
+        printf("BENCH nth=%d ne=%d hbar=%s tiny=%s  us/node best=%.2f mean=%.2f\n", nth, ne, getenv("GGML_HBAR") ? getenv("GGML_HBAR") : "def", getenv("GGML_TINY") ? getenv("GGML_TINY") : "def", best, sum / R);
+        ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be);
+    }
+    return 0;
+}
+
 int main(int argc, char ** argv) {
+    if (argc > 1 && !strcmp(argv[1], "bench")) { setvbuf(stdout, nullptr, _IOLBF, 0); return bench_main(argc, argv); }
     const int LAYERS_ARG = argc > 1 ? atoi(argv[1]) : 60, REPS = argc > 2 ? atoi(argv[2]) : 40;
     std::vector<int> nths = {1, 4, 8, 12, 48};
     if (argc > 3) { nths.clear(); for (int i = 3; i < argc; i++) nths.push_back(atoi(argv[i])); }

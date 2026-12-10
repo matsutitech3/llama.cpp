@@ -60,7 +60,11 @@
 // Note: once we move threading into a separate C++ file
 // will use std::hardware_destructive_interference_size instead of hardcoding it here
 // and we'll use C++ attribute syntax.
+#ifdef GGML_CPU_CACHE_LINE
+#define GGML_CACHE_LINE  GGML_CPU_CACHE_LINE
+#else
 #define GGML_CACHE_LINE  64
+#endif
 
 #if defined(__clang__) || defined(__GNUC__)
 #define GGML_CACHE_ALIGN __attribute__((aligned(GGML_CACHE_LINE)))
@@ -599,10 +603,10 @@ static struct ggml_state g_state = {0};
 static __thread int ggml_tls_ith = 0;
 static __thread int ggml_tls_solo = 0;   // thread 0 runs a tiny node alone: ggml_barrier is a no-op
 
-// 0: stock central counter, 1: CMG counters (atomic RMW), 2: flag tree (default)
+// 0: stock barrier (default), 1: CMG counters (atomic RMW), 2: flag tree (opt-in: measured slower than stock on the cluster until proven otherwise)
 static int ggml_hbar_enabled(void) {
     static int v = -1;
-    if (v < 0) { const char * e = getenv("GGML_HBAR"); v = e ? atoi(e) : 2; }
+    if (v < 0) { const char * e = getenv("GGML_HBAR"); v = e ? atoi(e) : 0; }
     return v;
 }
 
@@ -3070,7 +3074,7 @@ void ggml_threadpool_free(struct ggml_threadpool* threadpool) {
 
     const size_t workers_size = sizeof(struct ggml_compute_state) * n_threads;
     free(threadpool->hb);
-    ggml_aligned_free(threadpool->workers, workers_size);
+    ggml_aligned_free(threadpool->workers, workers_size);   // free() on Linux, also for ggml_pool_malloc blocks
     ggml_aligned_free(threadpool, sizeof(struct ggml_threadpool));
 }
 
@@ -3503,13 +3507,13 @@ static struct prof_ent * ggml_prof_get(const struct ggml_tensor * node) {
 // consecutive tiny nodes are dropped. GGML_TINY=0 disables.
 static int ggml_cpu_tiny_enabled(void) {
     static int v = -1;
-    if (v < 0) { const char * e = getenv("GGML_TINY"); v = e ? atoi(e) : 1; }
+    if (v < 0) { const char * e = getenv("GGML_TINY"); v = e ? atoi(e) : 0; }
     return v;
 }
 
 static int ggml_cpu_wpf_enabled(void) {
     static int v = -1;
-    if (v < 0) { const char * e = getenv("GGML_WPF"); v = e ? atoi(e) : 1; }
+    if (v < 0) { const char * e = getenv("GGML_WPF"); v = e ? atoi(e) : 0; }
     return v;
 }
 
@@ -3795,13 +3799,24 @@ static void ggml_graph_compute_kickoff(struct ggml_threadpool * threadpool, int 
 
 #endif // GGML_USE_OPENMP
 
+// pool state holds GGML_CACHE_ALIGN members: the allocation itself must start on a hardware line (256 B on A64FX); ggml_aligned_malloc only guarantees 64
+static void * ggml_pool_malloc(size_t size) {
+#if defined(__linux__) && defined(GGML_CPU_CACHE_LINE)
+    const size_t a = GGML_CACHE_LINE;
+    void * p = aligned_alloc(a, (size + a - 1) / a * a);
+    GGML_ASSERT(p != NULL);
+    return p;
+#else
+    return ggml_aligned_malloc(size);
+#endif
+}
+
 static struct ggml_threadpool * ggml_threadpool_new_impl(
     struct ggml_threadpool_params * tpp,
                struct ggml_cgraph * cgraph,
                 struct ggml_cplan * cplan) {
 
-    struct ggml_threadpool * threadpool =
-        ggml_aligned_malloc(sizeof(struct ggml_threadpool));
+    struct ggml_threadpool * threadpool = ggml_pool_malloc(sizeof(struct ggml_threadpool));
     {
         threadpool->cgraph           = cgraph;
         threadpool->cplan            = cplan;
@@ -3823,7 +3838,7 @@ static struct ggml_threadpool * ggml_threadpool_new_impl(
 
     // Allocate and init workers state
     const size_t workers_size = sizeof(struct ggml_compute_state) * tpp->n_threads;
-    struct ggml_compute_state * workers = ggml_aligned_malloc(workers_size);
+    struct ggml_compute_state * workers = ggml_pool_malloc(workers_size);
 
     memset(workers, 0, workers_size);
     for (int j = 0; j < tpp->n_threads; j++) {

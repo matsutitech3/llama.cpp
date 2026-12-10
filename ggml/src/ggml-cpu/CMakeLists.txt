@@ -638,7 +638,7 @@ function(ggml_add_cpu_backend_variant_impl tag_name)
         set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/ggml-cpu/sdot/sdot.cpp PROPERTIES COMPILE_OPTIONS "-msve-vector-bits=512;-mcpu=a64fx")
         set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/ggml-cpu/sdot/fa.cpp PROPERTIES COMPILE_OPTIONS "-msve-vector-bits=512;-mcpu=a64fx")
         set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/ggml-cpu/sdot/gdn.cpp PROPERTIES COMPILE_OPTIONS "-msve-vector-bits=512;-mcpu=a64fx")
-        target_compile_definitions(${GGML_CPU_NAME} PRIVATE GGML_USE_CPU_SDOT)
+        target_compile_definitions(${GGML_CPU_NAME} PRIVATE GGML_USE_CPU_SDOT GGML_CPU_CACHE_LINE=256)   # A64FX: 256 B cache lines
     endif()
 
     if (GGML_CPU_KLEIDIAI)

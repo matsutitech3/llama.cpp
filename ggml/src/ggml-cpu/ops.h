@@ -9,7 +9,9 @@
 // can be used consistently between C and C++ TUs; the previous macro form
 // diverged based on include order and undersized the work buffer.
 // ref: https://github.com/ggml-org/llama.cpp/pull/28882
-#if defined(__POWER9_VECTOR__)
+#if defined(GGML_CPU_CACHE_LINE)
+#define CACHE_LINE_SIZE GGML_CPU_CACHE_LINE   // set by CMake for A64FX (256 B lines), one value for every TU
+#elif defined(__POWER9_VECTOR__)
 #define CACHE_LINE_SIZE 128
 #elif defined(__VXE__) || defined(__VXE2__)
 #define CACHE_LINE_SIZE 256
