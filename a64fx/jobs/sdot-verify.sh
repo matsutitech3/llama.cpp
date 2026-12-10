@@ -34,6 +34,7 @@ spec() {  # label prompt extra-args...   (environment comes from the caller)
 case ${PART:-?} in
 test)
   echo "== test-sdot"; $B/test-sdot 2>&1 | grep -v OK | head -n 8; echo "(lines above are non-OK; none = pass)"
+  echo "== test-sdot, fused gate/up/SwiGLU (dense + MoE)"; SDOT_TEST_GLU_ONLY=1 GGML_FUSE_GLU=1 GGML_FUSE_DEBUG=1 $B/test-sdot 2>&1 | grep -E "glu fused|FAIL|ALL OK"
   echo "== test-sdot, stream-K + MoE prefetch + tiny prefetch on"; GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1 $B/test-sdot 2>&1 | grep -v " OK$" | head -n 8; echo "(lines above are non-OK; ALL OK = pass)"
   echo "== test-fa"; $B/test-fa 2>&1 | tail -n 1
   echo "== test-gdn"; $B/test-gdn 2>&1 | grep -v " OK$" | head -n 8
@@ -80,23 +81,36 @@ defA)
   runy noroute "GGML_FUSE_ROUTE=0"
   runy default "GGML_X=0"
   runy noroute "GGML_FUSE_ROUTE=0" ;;
-skA|pfA|tpA|allA)
+skA|pfA|tpA|allA|gluA|gluB|pfd16|pfd64|pfd128|comboA)
   # mirrored A/B of one new option against the defaults, same node, tg128 r=3 x2                                  expected ~6 min each
   echo "== node info"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
-  case $PART in skA) A="GGML_SPLITK=1";; pfA) A="GGML_SDOT_MOEPF=1";; tpA) A="GGML_TINY_PF=1";; allA) A="GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1";; esac
+  case $PART in skA) A="GGML_SPLITK=1";; pfA) A="GGML_SDOT_MOEPF=1";; tpA) A="GGML_TINY_PF=1";; allA) A="GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1";;
+    gluA) A="GGML_FUSE_GLU=1";; gluB) A="GGML_FUSE_GLU=1 GGML_SDOT_GLUPF=0";;
+    pfd16) A="GGML_SDOT_PFD=16";; pfd64) A="GGML_SDOT_PFD=64";; pfd128) A="GGML_SDOT_PFD=128";;
+    comboA) A="GGML_FUSE_GLU=1 GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1";; esac
   runy() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" timeout -s KILL 330 $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
   runy default "GGML_X=0"
   runy arm "$A"
   runy default "GGML_X=0"
   runy arm "$A" ;;
+ppT)
+  # throughput of small prefill / verification passes: ideal is bandwidth-bound, i.e. T tokens in about the time of one          expected ~6 min
+  $BENCH -p 1,2,3,4,6,8,16,64,512 -n 0 -r 3 2>&1 | grep -E "pp[0-9]+|tg" | sed 's/|  *//g' | cut -c1-150 ;;
+ppP)
+  # op profile of a 512-token prefill: TOPS per op against the 24.55 TOPS ceiling, and the same for 8-token passes          expected ~6 min
+  for pp in 512 8; do
+    echo "== profile pp$pp"
+    GGML_OP_PROF=2 timeout -s KILL 300 $BENCH -p $pp -n 0 -r 3 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | head -n 30
+  done ;;
 trace3)
   # steady-state profile (first 8 graphs dropped) of the defaults, then with all new options on        expected ~8 min
-  for cfg in "GGML_X=0" "GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1"; do
+  $BENCH -p 0 -n 32 -r 1 > /dev/null 2>&1   # warm the page cache / PLE pages first: the first run on a node is cold
+  for cfg in "GGML_X=0" "GGML_FUSE_GLU=1 GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1"; do
     echo "== profile, $cfg"
     env $cfg GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 400 $BENCH -p 0 -n 128 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | head -n 44
   done
   echo "== node trace by-op summary, all options on"
-  GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1 GGML_NODE_TRACE=10 timeout -s KILL 300 $BENCH -p 0 -n 24 -r 1 2>&1 >/dev/null | awk '/--- total|--- by op/{f=1} f' | head -n 30 ;;
+  GGML_FUSE_GLU=1 GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1 GGML_NODE_TRACE=10 timeout -s KILL 300 $BENCH -p 0 -n 24 -r 1 2>&1 >/dev/null | awk '/--- total|--- by op/{f=1} f' | head -n 30 ;;
 sweep)
   echo "== node info"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
   runy() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" timeout -s KILL 330 $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }

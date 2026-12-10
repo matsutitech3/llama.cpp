@@ -3461,6 +3461,25 @@ static int ggml_cpu_try_fuse_ops(
     }
 
 #ifdef GGML_USE_CPU_SDOT
+    static int glu_en = -1;
+    if (glu_en < 0) { const char * e = getenv("GGML_FUSE_GLU"); glu_en = e ? atoi(e) : 0; }
+    if (glu_en && (node->op == GGML_OP_MUL_MAT || node->op == GGML_OP_MUL_MAT_ID) && params->nth > 1) {
+        // gate matmul, up matmul and SwiGLU of one FFN / MoE block (decode) -> one node, one barrier
+        int idx[2], c = 0;
+        for (int i = node_n + 1; i < cgraph->n_nodes && c < 2; i++) if (!ggml_op_is_empty(cgraph->nodes[i]->op)) idx[c++] = i;
+        if (c == 2) {
+            struct ggml_tensor * up = cgraph->nodes[idx[0]], * glu = cgraph->nodes[idx[1]];
+            if (up->op == node->op && glu->op == GGML_OP_GLU && ggml_get_glu_op(glu) == GGML_GLU_OP_SWIGLU && ggml_get_op_params_i32(glu, 1) == 0 &&
+                glu->src[0] == node && glu->src[1] == up && ggml_cpu_use_count(cgraph, node) == 1 && ggml_cpu_use_count(cgraph, up) == 1 &&
+                ggml_sdot_glu_eligible(node, up, glu, params->nth)) {
+                ggml_sdot_glu_compute(params, node, up, glu);
+                return idx[1] - node_n;
+            }
+        }
+    }
+#endif
+
+#ifdef GGML_USE_CPU_SDOT
     static int route_en = -1;
     if (route_en < 0) { const char * e = getenv("GGML_FUSE_ROUTE"); route_en = e ? atoi(e) : 1; }   // FX700: 48.2 vs 45.4 tok/s
     if (route_en && node->op == GGML_OP_SOFT_MAX && node->type == GGML_TYPE_F32 && node->src[0] && !node->src[1] && !node->src[2] &&
@@ -3548,12 +3567,15 @@ static int  g_prof_on = -1;
 static int  g_prof_reg = 0;
 static int  g_prof_every = 200;
 static long g_prof_graphs = 0;
+// GGML_OP_PROF: time spent outside the graph (llama.cpp graph build, allocation, input / output copies) between two decode graphs
+static double g_gc_gap_us = 0, g_gc_wall_us = 0; static long g_gc_n = 0; static int64_t g_gc_last_end = 0;
 static void ggml_prof_dump(void) {
     static struct prof_ent tmp[PROF_MAX]; memcpy(tmp, g_prof, sizeof(g_prof)); int n0 = g_prof_n;
     double tc=0, tw=0;
     for (int i=0;i<g_prof_n;i++){tc+=g_prof[i].comp_us;tw+=g_prof[i].wait_us;}
     {struct prof_ent * g_prof = tmp; int g_prof_n = n0;
     fprintf(stderr, "\n=== GGML_OP_PROF (thread 0): compute %.1f ms, barrier-wait %.1f ms ===\n", tc/1000, tw/1000);
+    if (g_gc_n) fprintf(stderr, "=== per decode graph: wall in ggml_graph_compute %.0f us, host gap between graphs %.0f us (%ld graphs) ===\n", g_gc_wall_us / g_gc_n, g_gc_gap_us / g_gc_n, g_gc_n);
     fprintf(stderr, "%-78s %9s %9s %7s %9s %6s %7s\n", "op[type,shape,mode]", "comp_ms", "wait_ms", "calls", "us/call", "TOPS", "GB/s");
     for (int k=0;k<g_prof_n;k++){
         int b=k; for (int i=k+1;i<g_prof_n;i++) if (g_prof[i].comp_us+g_prof[i].wait_us > g_prof[b].comp_us+g_prof[b].wait_us) b=i;
@@ -3857,7 +3879,7 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         // GGML_OP_PROF_SKIP=N: forget everything measured in the first N graphs (cold weights, page faults, prefill)
         static long skip = -1; if (skip < 0) { const char * e = getenv("GGML_OP_PROF_SKIP"); skip = e ? atol(e) : 0; }
         ++g_prof_graphs;
-        if (skip > 0 && g_prof_graphs == skip) g_prof_n = 0;
+        if (skip > 0 && g_prof_graphs == skip) { g_prof_n = 0; g_gc_gap_us = g_gc_wall_us = 0; g_gc_n = 0; }
         if ((g_prof_graphs % g_prof_every) == 0) { ggml_prof_dump(); }
     }
     if (state->ith == 0 && cgraph->n_nodes > 1000) { if (trace_on) ggml_trace_dump(); g_trace_seen++; }
@@ -4099,6 +4121,8 @@ struct ggml_threadpool * ggml_threadpool_new(struct ggml_threadpool_params * tpp
 
 enum ggml_status ggml_graph_compute(struct ggml_cgraph * cgraph, struct ggml_cplan * cplan) {
     ggml_cpu_init();
+    const int64_t gc_t_in = (g_prof_on != 0 && cgraph->n_nodes > 1000) ? ggml_time_us() : 0;
+    if (gc_t_in && g_gc_last_end) { g_gc_gap_us += (double)(gc_t_in - g_gc_last_end); }
 
     GGML_ASSERT(cplan);
     GGML_ASSERT(cplan->n_threads > 0);
@@ -4171,6 +4195,7 @@ enum ggml_status ggml_graph_compute(struct ggml_cgraph * cgraph, struct ggml_cpl
         ggml_threadpool_free(threadpool);
     }
 
+    if (gc_t_in) { g_gc_last_end = ggml_time_us(); g_gc_wall_us += (double)(g_gc_last_end - gc_t_in); g_gc_n++; }
     return ret;
 }
 
