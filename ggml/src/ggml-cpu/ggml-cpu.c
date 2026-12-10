@@ -3407,7 +3407,7 @@ static bool ggml_cpu_disable_fusion = false;  // initialized once in ggml_cpu_in
 // consumer, so the cold-read latency (about 1.7 ms) overlaps the computation in between. GGML_PLE_DEFER=0 disables; GGML_PLE_DEFER_MIN is the table size threshold in bytes.
 static int ggml_ple_defer_enabled(void) {
     static int v = -1;
-    if (v < 0) { const char * e = getenv("GGML_PLE_DEFER"); v = e ? atoi(e) : 1; }
+    if (v < 0) { const char * e = getenv("GGML_PLE_DEFER"); v = e ? atoi(e) : 0; }   // opt-in until measured on the FX700
     return v;
 }
 static size_t ggml_ple_defer_min(void) {
@@ -3503,7 +3503,7 @@ static int ggml_cpu_try_fuse_ops(
 
 #ifdef GGML_USE_CPU_SDOT
     static int route_en = -1;
-    if (route_en < 0) { const char * e = getenv("GGML_FUSE_ROUTE"); route_en = e ? atoi(e) : 1; }
+    if (route_en < 0) { const char * e = getenv("GGML_FUSE_ROUTE"); route_en = e ? atoi(e) : 0; }   // opt-in until measured on the FX700
     if (route_en && node->op == GGML_OP_SOFT_MAX && node->type == GGML_TYPE_F32 && node->src[0] && !node->src[1] && !node->src[2] &&
         node->ne[0] >= 8 && node->ne[0] <= 1024 && node->ne[1] == 1 && node->ne[2] == 1 && node->ne[3] == 1 &&
         node->src[0]->type == GGML_TYPE_F32 && node->src[0]->nb[0] == 4 && node->nb[0] == 4 && ggml_cpu_use_count(cgraph, node) == 2) {
