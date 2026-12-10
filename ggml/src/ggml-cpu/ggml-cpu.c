@@ -3651,6 +3651,31 @@ static int ggml_cpu_wpf_enabled(void) {
     return v;
 }
 
+// Tiny nodes read data that other cores (other CMGs) just wrote; thread 0 would pull those lines one miss after the other.
+// GGML_TINY_PF=1: issue all line prefetches of the sources (and destination) first so the misses overlap.
+static int ggml_cpu_tiny_pf_enabled(void) {
+    static int v = -1;
+    if (v < 0) { const char * e = getenv("GGML_TINY_PF"); v = e ? atoi(e) : 0; }
+    return v;
+}
+static void ggml_cpu_tiny_prefetch(const struct ggml_tensor * node) {
+#if defined(__aarch64__)
+    for (int s = -1; s < GGML_MAX_SRC; s++) {
+        const struct ggml_tensor * t = s < 0 ? node : node->src[s];
+        if (!t || !t->data) continue;
+        const size_t nbytes = ggml_nbytes(t);
+        if (nbytes == 0 || nbytes > 65536) continue;
+        const char * p = (const char *) t->data;
+        for (size_t o = 0; o < nbytes; o += 256) {
+            if (s < 0) __asm__ volatile("prfm pstl1keep, [%0]" :: "r"(p + o)); else __asm__ volatile("prfm pldl1keep, [%0]" :: "r"(p + o));
+        }
+        if (s < 0) __asm__ volatile("prfm pstl1keep, [%0]" :: "r"(p + nbytes - 1)); else __asm__ volatile("prfm pldl1keep, [%0]" :: "r"(p + nbytes - 1));
+    }
+#else
+    (void) node;
+#endif
+}
+
 static bool ggml_cpu_node_tiny(const struct ggml_tensor * node) {
     const int64_t LIM = 8192;
     switch (node->op) {
@@ -3778,6 +3803,7 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
                 }
             }
             if (state->ith == 0) {
+                if (ggml_cpu_tiny_pf_enabled()) ggml_cpu_tiny_prefetch(node);
                 struct ggml_compute_params solo = params; solo.ith = 0; solo.nth = 1;
                 ggml_tls_solo = 1;
                 ggml_compute_forward(&solo, node);
@@ -3827,7 +3853,13 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
 
     ggml_barrier(state->threadpool);
 
-    if (g_prof_on > 0 && state->ith == 0 && (++g_prof_graphs % g_prof_every) == 0) { ggml_prof_dump(); }
+    if (g_prof_on > 0 && state->ith == 0) {
+        // GGML_OP_PROF_SKIP=N: forget everything measured in the first N graphs (cold weights, page faults, prefill)
+        static long skip = -1; if (skip < 0) { const char * e = getenv("GGML_OP_PROF_SKIP"); skip = e ? atol(e) : 0; }
+        ++g_prof_graphs;
+        if (skip > 0 && g_prof_graphs == skip) g_prof_n = 0;
+        if ((g_prof_graphs % g_prof_every) == 0) { ggml_prof_dump(); }
+    }
     if (state->ith == 0 && cgraph->n_nodes > 1000) { if (trace_on) ggml_trace_dump(); g_trace_seen++; }
 
 #ifdef GGML_USE_CPU_RISCV64_SPACEMIT

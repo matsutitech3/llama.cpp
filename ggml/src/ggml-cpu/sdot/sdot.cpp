@@ -30,6 +30,7 @@ long ggml_sdot_prefetch(const struct ggml_tensor *, int, int) { return 0; }
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -104,6 +105,67 @@ static __attribute__((noinline)) void kern_rt(const uint8_t * wq, const uint16_t
         float * o = GATHER ? yp[t0] + (size_t) (rt0 + r) * 16 : y + (size_t) t0 * ldy + (size_t) (rt0 + r) * 16;
         svst1_f32(p32, o, res[r]);
     }
+}
+
+
+// one row-tile x one token over the blocks [b0, b1) of the K dimension (stream-K segments); returns the partial result
+template <int PFD, bool Q8>
+static inline __attribute__((always_inline)) v_f32 kern_k(const uint8_t * wq, const uint16_t * ws, int rt, const uint8_t * xr, int nb, int b0, int b1) {
+    constexpr int WB = Q8 ? 512 : 256, NACC = 4;
+    const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
+    const uint8_t * wp = wq + ((size_t) rt * nb + b0) * WB; const uint16_t * sp = ws + ((size_t) rt * nb + b0) * 16;
+    const uint8_t * xp = xr + (size_t) b0 * 64;
+    v_f32 res = svdup_n_f32(0.0f);
+    if (PFD) {   // the segment is short and cold: start its stream at once, then keep PFD blocks ahead
+        for (int j = 0; j < PFD && b0 + j < b1; j++) { PF2(wp + (size_t) WB * j); if (!(j & 7)) PF2(sp + 16 * j); }
+    }
+    for (int b = b0; b < b1; b++) {
+        v_u8 lo[Q8 ? 8 : 4], hi[4]; v_f32 dw;
+        if (PFD && b + PFD < b1) { PF2(wp + (size_t) WB * PFD); if (!(b & 7)) PF2(sp + 16 * PFD); }
+        if constexpr (Q8) {
+            UNR for (int j = 0; j < 8; j++) lo[j] = svld1_u8(p8, wp + 64 * j);
+        } else {
+            UNR for (int j = 0; j < 4; j++) {
+                v_u8 v = svld1_u8(p8, wp + 64 * j);
+                lo[j] = svand_n_u8_x(p8, v, 0x0F);
+                hi[j] = svlsr_n_u8_x(p8, v, 4);
+            }
+        }
+        dw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp)));
+        wp += WB; sp += 16;
+        v_s32 acc[NACC];
+        acc[0] = Q8 ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + 32));
+        UNR for (int a = 1; a < NACC; a++) acc[a] = svdup_n_s32(0);
+        UNR for (int g = 0; g < 8; g++) {
+            const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xp + 4 * g)));
+            const v_s8 w = svreinterpret_s8_u8(Q8 ? lo[g] : (g < 4 ? lo[g & 3] : hi[g & 3]));
+            acc[g % NACC] = svdot_s32(acc[g % NACC], w, xv);
+        }
+        const v_f32 dxv = svdup_n_f32(*(const float *) (xp + 36));
+        v_s32 sm = acc[0];
+        UNR for (int a = 1; a < NACC; a++) sm = svadd_s32_x(p32, sm, acc[a]);
+        res = svmla_f32_x(p32, res, svcvt_f32_s32_x(p32, sm), svmul_f32_x(p32, dw, dxv));
+        xp += 64;
+    }
+    return res;
+}
+
+// stream-K hand-over slots: a thread that computes the head of a tile another thread owns leaves its partial result here
+struct alignas(256) sk_slot { uint32_t flag; uint32_t pad[15]; float v[16]; };
+static sk_slot * sk_get(const void * pool) {
+    static thread_local const void * tl_pool = nullptr; static thread_local sk_slot * tl_slots = nullptr;
+    if (tl_pool != pool) {
+        static std::mutex mu; static std::map<const void *, sk_slot *> m;
+        std::lock_guard<std::mutex> lk(mu);
+        auto it = m.find(pool);
+        if (it == m.end()) { sk_slot * a = (sk_slot *) aligned_alloc(256, 64 * sizeof(sk_slot)); memset((void *) a, 0, 64 * sizeof(sk_slot)); it = m.emplace(pool, a).first; }
+        tl_pool = pool; tl_slots = it->second;
+    }
+    return tl_slots;
+}
+static bool splitk_on() {
+    static const bool v = getenv("GGML_SPLITK") && atoi(getenv("GGML_SPLITK"));
+    return v;
 }
 
 // 1 row-tile x TK tokens, weights unpacked just in time (g-outer). Activation records interleaved [token-block][block][TK].
@@ -427,7 +489,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const int64_t T = op->src[1]->ne[1] * op->src[1]->ne[2] * op->src[1]->ne[3], nb = op->src[0]->ne[0] / 32;
         // decode and speculative-verification passes (up to 8 tokens): each thread quantizes all T x nb blocks itself,
         // which costs less than the barrier that the shared-record path needs
-        return T <= priv_max_t() && nb <= 128 && T * nb <= 512 && !(getenv("GGML_SDOT_NOPRIV") && atoi(getenv("GGML_SDOT_NOPRIV")));
+        return T <= priv_max_t() && nb <= (splitk_on() ? 256 : 128) && T * nb <= 512 && !(getenv("GGML_SDOT_NOPRIV") && atoi(getenv("GGML_SDOT_NOPRIV")));
     }
     static bool moe_priv(const struct ggml_tensor * op) {
         // n_tok tokens x n_used slots; activation rows (one per token x source row) are tracked in a 64-bit mask
@@ -481,6 +543,68 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         GGML_ASSERT(op->type == GGML_TYPE_F32 && ggml_is_contiguous(op));
         const bool priv = dense_priv(op);
         uint8_t * xr = (uint8_t *) GGML_PAD((uintptr_t) params->wdata, 256) + (priv ? (size_t) ith * priv_stride(op) : 0);
+
+        // stream-K (decode, one token): the (tile, block) space of a CMG's tiles is cut into gsz equal ranges, so that a CMG with
+        // fewer tiles than threads (or a ragged tile count) keeps all its threads busy. A tile that spans threads is finished by
+        // the thread that owns its first block, which adds the partial results of the later threads (left in sk_slot).
+        if (T == 1 && priv && splitk_on() && nth % 4 == 0 && nth <= 64 && nb >= 16) {
+            const int G = 4, gsz = nth / G, g = ith / gsz, w = ith % gsz;
+            int64_t glo, ghi; group_range(N, G, g, glo, ghi);
+            const int64_t ng = ghi - glo;
+            if (ng > 0 && ((ng * nb + gsz - 1) / gsz) * 115 < ((ng + gsz - 1) / gsz) * nb * 100) {
+                const int64_t U = ng * nb;
+                auto ustart = [&](int ww) { return U * ww / gsz; };
+                const int64_t u0 = ustart(w), u1 = ustart(w + 1);
+                if (u0 >= u1) return;
+                const int64_t len = u1 - u0, q0 = u0 % nb;
+                auto quant_blocks = [&](int64_t lo, int64_t hi) {
+                    for (int64_t bk = lo; bk < hi; bk++) quant_rec((const float *) src1->data + bk * 32, xr + (size_t) bk * 64);
+                };
+                if (len >= nb) quant_blocks(0, nb);
+                else if (q0 + len <= nb) quant_blocks(q0, q0 + len);
+                else { quant_blocks(q0, nb); quant_blocks(0, q0 + len - nb); }
+                const uint8_t * wq = (const uint8_t *) src0->data;
+                const bool q8 = sdot_is_q8(src0);
+                const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * (q8 ? 512 : 256));
+                float * y = (float *) op->data;
+                sk_slot * S = sk_get(params->threadpool);
+                const svbool_t p32 = svptrue_b32();
+                for (int64_t u = u0; u < u1;) {
+                    const int64_t tl = u / nb, bs = u % nb, be = std::min<int64_t>(nb, bs + (u1 - u));
+                    const int rt = (int) (glo + tl);
+                    v_f32 acc = q8 ? kern_k<SDOT_PFD, true>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be)
+                                   : kern_k<SDOT_PFD, false>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be);
+                    if (bs != 0) {   // head of a tile owned by an earlier thread
+                        svst1_f32(p32, S[ith].v, acc);
+                        __atomic_store_n(&S[ith].flag, 1u, __ATOMIC_RELEASE);
+                    } else {
+                        if (be < nb) {   // the tile goes on in later threads: collect their heads
+                            const int64_t tile_end = (tl + 1) * nb;
+                            for (int ww = w + 1; ww < gsz; ww++) {
+                                const int64_t a0 = ustart(ww);
+                                if (a0 >= tile_end) break;
+                                if (a0 >= ustart(ww + 1)) continue;
+                                sk_slot & sl = S[g * gsz + ww];
+                                for (int spin = 1; __atomic_load_n(&sl.flag, __ATOMIC_ACQUIRE) == 0; spin++) {
+                                    __asm__ volatile("yield");
+                                    if ((spin & 1023) == 0) sched_yield();
+                                }
+                                acc = svadd_f32_x(p32, acc, svld1_f32(p32, sl.v));
+                                __atomic_store_n(&sl.flag, 0u, __ATOMIC_RELAXED);
+                            }
+                        }
+                        if (rt == N - 1 && (M & 15)) {
+                            alignas(64) float sc[16]; svst1_f32(p32, sc, acc);
+                            memcpy(y + (size_t) rt * 16, sc, (size_t) (M & 15) * 4);
+                        } else {
+                            svst1_f32(p32, y + (size_t) rt * 16, acc);
+                        }
+                    }
+                    u += be - bs;
+                }
+                return;
+            }
+        }
 
         // 1. quantize activations (private copy per thread for decode, shared + barrier otherwise)
         const int64_t items = priv ? T * nb : T * nb, i0 = priv ? 0 : items * ith / nth, i1 = priv ? items : items * (ith + 1) / nth;
@@ -540,9 +664,24 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         if (qn == 0) return;
         int64_t a, b; thread_range(0, W, w, gsz, a, b);
         uint64_t done = 0;
+        static const bool moepf = getenv("GGML_SDOT_MOEPF") && atoi(getenv("GGML_SDOT_MOEPF"));
+        // cold start of a stream: pull the first blocks of the first (up to 4) tiles of the item at (p, t0) into L2
+        auto pf_item = [&](int64_t p, int64_t t0, int64_t run) {
+            const int32_t e = eid[p];
+            const uint8_t * wq = (const uint8_t *) src0->data + (size_t) e * src0->nb[2];
+            const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * 256);
+            const int64_t nbk = std::min<int64_t>(nb, SDOT_PFD);
+            for (int64_t r = 0; r < std::min<int64_t>(run, 4); r++) {
+                const uint8_t * t = wq + (size_t) (t0 + r) * nb * 256; const uint16_t * st = ws + (size_t) (t0 + r) * nb * 16;
+                for (int64_t j = 0; j < nbk; j++) PF2(t + 256 * j);
+                for (int64_t j = 0; j < nbk; j += 8) PF2(st + 16 * j);
+            }
+        };
+        if (moepf && a < b) { const int64_t p = a / qn; pf_item(p, glo + a % qn, std::min<int64_t>(qn - a % qn, b - a)); }
         for (int64_t i = a; i < b;) {
             const int64_t p = i / qn, t0 = glo + i % qn, run = std::min<int64_t>(qn - i % qn, b - i);
             const int64_t tk = p / n_used, s = p % n_used;
+            if (moepf && i + run < b) { const int64_t i2 = i + run; pf_item(i2 / qn, glo + i2 % qn, std::min<int64_t>(qn - i2 % qn, b - i2)); }
             const int64_t r = tk * ne11 + s % ne11;   // activation row slot in this thread's private records
             if (!((done >> r) & 1)) {
                 const float * x = (const float *) ((const char *) src1->data + (s % ne11) * src1->nb[1] + tk * src1->nb[2]);
@@ -553,7 +692,8 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * 256);
             float * row = (float *) ((char *) op->data + s * op->nb[1] + tk * op->nb[2]);
             float * const yp1[1] = { row };
-            run_tiles<true, 0>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1);
+            if (moepf) run_tiles<true, SDOT_PFD>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1);
+            else       run_tiles<true, 0>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1);
             i += run;
         }
     }

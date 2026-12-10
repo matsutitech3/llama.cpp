@@ -62,11 +62,23 @@ static int run(bool moe, int K, int M, int E, int n_used, int T, int nth) {
 
 int main() {
     int bad = 0;
+    const bool sk_only = getenv("SDOT_TEST_SK_ONLY") != nullptr;   // only the stream-K shapes (the full suite takes 15+ min in qemu)
+    if (getenv("SDOT_TEST_MOE_ONLY")) {   // MoE decode / verification shapes only (GGML_SDOT_MOEPF check)
+        for (int nth : {4, 12})
+            for (int bc = 0; bc < 2; bc++) {
+                g_bcast = bc;
+                for (int T : {1, 2}) { bad += run(true, 1024, 256, 16, 8, T, nth); bad += run(true, 512, 512, 16, 4, T, nth); }
+            }
+        printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
+        return bad != 0;
+    }
+    if (!sk_only)
     for (int nth : {1, 8}) {
         for (int T : {1, 3, 8, 19, 40}) bad += run(false, 512, 96, 0, 0, T, nth);
         for (int T : {1, 2, 3, 9}) bad += run(false, 512, 260, 0, 0, T, nth);
         for (int T : {1, 5, 37}) bad += run(true, 256, 64, 8, 2, T, nth);
     }
+    if (sk_only) goto sk_section;
     // few-token paths (decode and speculative verification, barrier-free): dense T up to 8, MoE up to 8 tokens
     for (int nth : {1, 8, 48}) {
         for (int T : {2, 3, 4, 5, 6, 7, 8, 9}) { bad += run(false, 2048, 512, 0, 0, T, nth); bad += run(false, 512, 260, 0, 0, T, nth); }
@@ -89,6 +101,18 @@ int main() {
     for (int nth : {1, 8, 48})
         for (int T : {1, 2, 9}) { bad += run(false, 2048, 512, 0, 0, T, nth); bad += run(false, 256, 260, 0, 0, T, nth); }
     g_q6 = false;
+sk_section:
+    // single-token (decode) shapes for stream-K (GGML_SPLITK=1): tile counts that do not divide by the 12 threads of a CMG, tiles
+    // fewer than threads, ragged M, K up to 8192 (private records with nb = 256), bf16 / q6_K row streams (512 B per block)
+    for (int nth : {4, 12, 24, 48}) {
+        for (auto km : {std::pair<int, int>{2048, 512}, {8192, 260}, {2048, 64}, {4096, 2048}, {2048, 100}, {4096, 260}, {1024, 48 * 16}, {512, 2048}, {8192, 64}})
+            bad += run(false, km.first, km.second, 0, 0, 1, nth);
+        g_bf16 = true;
+        for (auto km : {std::pair<int, int>{2048, 128}, {2048, 512}, {4096, 260}}) bad += run(false, km.first, km.second, 0, 0, 1, nth);
+        g_bf16 = false; g_q6 = true;
+        for (auto km : {std::pair<int, int>{2048, 512}, {4096, 260}}) bad += run(false, km.first, km.second, 0, 0, 1, nth);
+        g_q6 = false;
+    }
     printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
     return bad != 0;
 }
