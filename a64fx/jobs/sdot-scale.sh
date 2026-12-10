@@ -21,7 +21,7 @@ if [ $PART = ub ] || [ $PART = all ]; then
 fi
 if [ $PART = batch ] || [ $PART = all ]; then
   echo "== decode with N parallel sequences: 32 prompt + 32 generated tokens each (S_TG = aggregate tok/s)"
-  GGML_SDOT_Q4=1 OMP_NUM_THREADS=48 $B/bin/llama-batched-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 \
+  GGML_SDOT_Q4=1 OMP_NUM_THREADS=48 $B/bin/llama-batched-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto \
      -c 2048 -b 2048 -ub 512 -npp 32 -ntg 32 -npl 1,2,4,8,16 2>&1 | grep -E "^\|" 
 fi
 echo "== done"
