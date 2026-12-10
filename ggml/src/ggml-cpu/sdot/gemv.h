@@ -10,6 +10,7 @@ bool ggml_f32_gemv_eligible(const struct ggml_tensor * dst);
 void ggml_f32_gemv_compute(const struct ggml_compute_params * params, struct ggml_tensor * dst);
 // dst[j] = sum_e (ex[j,e] * w[0,e]) in the same association order as MUL followed by a chain of ADDs over the row views (MoE output, one token)
 void ggml_moe_sum_compute(const struct ggml_compute_params * params, const struct ggml_tensor * mul, struct ggml_tensor * dst);
+void ggml_moe_topk_f32(const float * p, int n, int k, int32_t * ids);   // k largest of p[0..n), descending, lowest index first on ties
 #ifdef __cplusplus
 }
 #endif

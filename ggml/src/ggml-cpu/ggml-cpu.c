@@ -3406,6 +3406,29 @@ static int ggml_cpu_use_count(const struct ggml_cgraph * g, const struct ggml_te
     return g->use_counts[p];
 }
 
+#ifdef GGML_USE_CPU_SDOT
+// router chain on thread 0: probs = softmax(logits); ids = top-k(probs) (descending, lowest index first on ties); w = probs[ids] / max(sum(probs[ids]), cmin)
+static void ggml_moe_route_compute(const struct ggml_compute_params * params, struct ggml_tensor * sm, struct ggml_tensor * am, struct ggml_tensor * dv, int k, float cmin) {
+    if (params->ith != 0) return;
+    static int dbg = -1;
+    if (dbg < 0) { const char * e = getenv("GGML_FUSE_DEBUG"); dbg = e && atoi(e); }
+    if (dbg > 0) { static int once = 0; if (!once++) fprintf(stderr, "moe-route fused (n=%d k=%d)\n", (int) sm->ne[0], k); }
+    const int n = (int) sm->ne[0];
+    const float * x = (const float *) sm->src[0]->data;
+    float * pr = (float *) sm->data;
+    float mx = -INFINITY; for (int i = 0; i < n; i++) mx = x[i] > mx ? x[i] : mx;
+    const double sum = ggml_vec_soft_max_f32(n, pr, x, mx);
+    const float inv = (float) (1.0 / sum);
+    for (int i = 0; i < n; i++) pr[i] *= inv;
+    int32_t * ids = (int32_t *) am->data;
+    ggml_moe_topk_f32(pr, n, k, ids);
+    double s = 0.0; float w[16];
+    for (int e = 0; e < k; e++) { w[e] = pr[ids[e]]; s += w[e]; }
+    float sf = (float) s; sf = sf < cmin ? cmin : sf;
+    for (int e = 0; e < k; e++) *(float *) ((char *) dv->data + (size_t) e * dv->nb[0]) = w[e] / sf;
+}
+#endif
+
 static int ggml_cpu_try_fuse_ops(
         const struct ggml_cgraph * cgraph,
         const int node_n,
@@ -3436,6 +3459,41 @@ static int ggml_cpu_try_fuse_ops(
             }
         }
     }
+
+#ifdef GGML_USE_CPU_SDOT
+    static int route_en = -1;
+    if (route_en < 0) { const char * e = getenv("GGML_FUSE_ROUTE"); route_en = e ? atoi(e) : 1; }
+    if (route_en && node->op == GGML_OP_SOFT_MAX && node->type == GGML_TYPE_F32 && node->src[0] && !node->src[1] && !node->src[2] &&
+        node->ne[0] >= 8 && node->ne[0] <= 1024 && node->ne[1] == 1 && node->ne[2] == 1 && node->ne[3] == 1 &&
+        node->src[0]->type == GGML_TYPE_F32 && node->src[0]->nb[0] == 4 && node->nb[0] == 4 && ggml_cpu_use_count(cgraph, node) == 2) {
+        float sc, mb; memcpy(&sc, (const float *) node->op_params + 0, 4); memcpy(&mb, (const float *) node->op_params + 1, 4);
+        // MoE router (llama-graph build_moe_ffn): SOFT_MAX, ARGSORT(desc)+top-k view, GET_ROWS(probs, ids), SUM_ROWS, CLAMP, DIV  ->  one node on thread 0
+        int idx[5], c = 0;
+        for (int i = node_n + 1; i < cgraph->n_nodes && c < 5; i++) if (!ggml_op_is_empty(cgraph->nodes[i]->op)) idx[c++] = i;
+        if (sc == 1.0f && mb == 0.0f && c == 5) {
+            struct ggml_tensor * am = cgraph->nodes[idx[0]], * gr = cgraph->nodes[idx[1]], * sr = cgraph->nodes[idx[2]], * cl = cgraph->nodes[idx[3]], * dv = cgraph->nodes[idx[4]];
+#define GGML_ROOT(t) ((t)->view_src ? (t)->view_src : (t))
+            bool ok = am->op == GGML_OP_ARGSORT && gr->op == GGML_OP_GET_ROWS && sr->op == GGML_OP_SUM_ROWS && cl->op == GGML_OP_CLAMP && dv->op == GGML_OP_DIV &&
+                      am->src[0] == node && ggml_get_op_params_i32(am, 0) == GGML_SORT_ORDER_DESC && am->type == GGML_TYPE_I32 && am->ne[0] == node->ne[0] && am->ne[1] == 1 &&
+                      ggml_cpu_use_count(cgraph, am) == 1 && gr->type == GGML_TYPE_F32 && gr->src[0] && GGML_ROOT(gr->src[0]) == node && gr->src[1] &&
+                      gr->src[1]->view_src == am && gr->src[1]->view_offs == 0 && gr->src[1]->ne[0] <= 16 && gr->src[1]->ne[1] == 1 && gr->src[1]->ne[2] == 1 && gr->src[1]->nb[0] == 4 &&
+                      gr->ne[0] == 1 && gr->ne[1] == gr->src[1]->ne[0] && gr->ne[2] == 1 &&
+                      GGML_ROOT(sr->src[0]) == gr && sr->type == GGML_TYPE_F32 && cl->src[0] == sr && cl->type == GGML_TYPE_F32 &&
+                      GGML_ROOT(dv->src[0]) == gr && dv->src[1] == cl && dv->type == GGML_TYPE_F32 && dv->ne[0] == gr->ne[1] && dv->ne[1] == 1 && dv->ne[2] == 1 && dv->nb[0] == 4 &&
+                      ggml_cpu_use_count(cgraph, gr) == 1 && ggml_cpu_use_count(cgraph, sr) == 1 && ggml_cpu_use_count(cgraph, cl) == 1;
+            if (ok && gr->src[0] != node) ok = ggml_cpu_use_count(cgraph, gr->src[0]) == 1;      // reshape of the probabilities feeds only the gather
+            if (ok && dv->src[0] != gr)   ok = ggml_cpu_use_count(cgraph, dv->src[0]) == 2;      // reshape of the gathered weights feeds SUM_ROWS and DIV
+            // the full ARGSORT tensor is only partly written (first k entries): its sole consumer must be the top-k view
+            if (ok) ok = gr->src[1]->op == GGML_OP_VIEW && gr->src[1]->src[0] == am && gr->src[1]->ne[0] * 4 + gr->src[1]->view_offs <= (size_t) am->ne[0] * 4;
+#undef GGML_ROOT
+            if (ok) {
+                float cmin; memcpy(&cmin, (const float *) cl->op_params + 0, 4);
+                ggml_moe_route_compute(params, node, am, dv, (int) gr->src[1]->ne[0], cmin);
+                return idx[4] - node_n;
+            }
+        }
+    }
+#endif
 
 #ifdef GGML_USE_CPU_SDOT
     if (node->op == GGML_OP_MUL && (node->flags & GGML_TENSOR_FLAG_OUTPUT) == 0 && node->type == GGML_TYPE_F32 &&
@@ -3579,7 +3637,11 @@ static struct prof_ent * ggml_prof_get(const struct ggml_tensor * node) {
 // consecutive tiny nodes are dropped. GGML_TINY=0 disables.
 static int ggml_cpu_tiny_enabled(void) {
     static int v = -1;
+#ifdef GGML_USE_CPU_SDOT
+    if (v < 0) { const char * e = getenv("GGML_TINY"); v = e ? atoi(e) : 1; }   // FX700: 45.9 vs 44.4 tok/s
+#else
     if (v < 0) { const char * e = getenv("GGML_TINY"); v = e ? atoi(e) : 0; }
+#endif
     return v;
 }
 

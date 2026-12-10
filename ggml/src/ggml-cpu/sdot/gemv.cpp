@@ -10,6 +10,10 @@
 bool ggml_f32_gemv_eligible(const struct ggml_tensor *) { return false; }
 void ggml_f32_gemv_compute(const struct ggml_compute_params *, struct ggml_tensor *) {}
 void ggml_moe_sum_compute(const struct ggml_compute_params *, const struct ggml_tensor *, struct ggml_tensor *) {}
+void ggml_moe_topk_f32(const float * p, int n, int k, int32_t * ids) {
+    float t[1024]; for (int i = 0; i < n; i++) t[i] = p[i];
+    for (int e = 0; e < k; e++) { int b = 0; for (int i = 1; i < n; i++) if (t[i] > t[b]) b = i; ids[e] = b; t[b] = -__builtin_inff(); }
+}
 #else
 
 #include "ggml-cpu-impl.h"
@@ -86,6 +90,25 @@ void ggml_moe_sum_compute(const struct ggml_compute_params * params, const struc
             for (int e = 1; e < ne; e++) acc = svadd_f32_x(pg, acc, svmul_n_f32_x(pg, svld1_f32(pg, xp[e] + j), wv[e]));
             svst1_f32(pg, out + j, acc);
         }
+    }
+}
+
+
+void ggml_moe_topk_f32(const float * p, int n, int k, int32_t * ids) {
+    float t[1024];
+    for (int i = 0; i < n; i++) t[i] = p[i];
+    const svbool_t pt = svptrue_b32();
+    for (int e = 0; e < k; e++) {
+        svfloat32_t m = svdup_n_f32(-__builtin_inff());
+        for (int j = 0; j < n; j += 16) { const svbool_t pg = svwhilelt_b32_s32(j, n); m = svmax_f32_m(pg, m, svld1_f32(pg, t + j)); }
+        const float mx = svmaxv_f32(pt, m);
+        int idx = 0;
+        for (int j = 0; j < n; j += 16) {
+            const svbool_t pg = svwhilelt_b32_s32(j, n);
+            const svbool_t eq = svcmpeq_n_f32(pg, svld1_f32(pg, t + j), mx);
+            if (svptest_any(pg, eq)) { idx = j + (int) svcntp_b32(pg, svbrkb_b_z(pg, eq)); break; }
+        }
+        ids[e] = idx; t[idx] = -__builtin_inff();
     }
 }
 

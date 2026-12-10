@@ -66,6 +66,39 @@ int main(int argc, char ** argv) {
         bad += !ok;
         ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be);
     }
+    // router chain as built by llama-graph build_moe_ffn: softmax, argsort top-k, get_rows, sum_rows, clamp, div
+    for (int E : {256, 64, 128, 1000}) for (int K : {8, 4, 2}) for (int nth : {1, 3}) {
+        ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+        ggml_init_params ip = { 16 << 20, nullptr, true };
+        ggml_context * c = ggml_init(ip);
+        ggml_tensor * lg = ggml_new_tensor_2d(c, GGML_TYPE_F32, E, 1);
+        ggml_tensor * pr = ggml_soft_max(c, lg);
+        ggml_tensor * sel = ggml_argsort_top_k(c, pr, K);
+        ggml_tensor * p3 = ggml_reshape_3d(c, pr, 1, E, 1);
+        ggml_tensor * wg = ggml_get_rows(c, p3, sel);
+        wg = ggml_reshape_2d(c, wg, K, 1);
+        ggml_tensor * sm = ggml_sum_rows(c, wg);
+        sm = ggml_clamp(c, sm, 6.103515625e-5f, INFINITY);
+        ggml_tensor * wn = ggml_div(c, wg, sm);
+        ggml_set_output(wn); ggml_set_output(sel);
+        ggml_cgraph * g = ggml_new_graph(c); ggml_build_forward_expand(g, wn); ggml_build_forward_expand(g, sel);
+        ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(c, be);
+        std::vector<float> lv(E); for (auto & v : lv) v = 3.f * fr();
+        ggml_backend_tensor_set(lg, lv.data(), 0, E * 4);
+        ggml_backend_graph_compute(be, g);
+        std::vector<float> w(K); ggml_backend_tensor_get(wn, w.data(), 0, K * 4);
+        std::vector<int32_t> ids(K); ggml_backend_tensor_get(sel, ids.data(), 0, K * 4);
+        double mxl = -1e30, den = 0; for (float v : lv) mxl = std::max(mxl, (double) v);
+        std::vector<double> p(E); for (int i = 0; i < E; i++) { p[i] = std::exp(lv[i] - mxl); den += p[i]; } for (auto & v : p) v /= den;
+        std::vector<int> ord(E); std::iota(ord.begin(), ord.end(), 0); std::stable_sort(ord.begin(), ord.end(), [&](int a, int b) { return p[a] > p[b]; });
+        double ssum = 0; for (int e = 0; e < K; e++) ssum += p[ord[e]];
+        bool ok = true; double mxe = 0;
+        for (int e = 0; e < K; e++) { if (ids[e] != ord[e]) ok = false; mxe = std::max(mxe, std::fabs(w[e] - p[ord[e]] / ssum) / (p[ord[e]] / ssum)); }
+        ok = ok && mxe < 2e-6;
+        printf("ROUTER E=%d K=%d nth=%d max_rel=%.2e %s\n", E, K, nth, mxe, ok ? "OK" : "FAIL");
+        bad += !ok;
+        ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be);
+    }
     printf("%s\n", bad ? "SOME FAILED" : "ALL OK");
     return bad;
 }
