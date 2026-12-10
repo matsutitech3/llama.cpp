@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Print GGUF metadata keys matching a regex (Python 3.6 compatible, reads only the header).
-# usage: gguf-kv.py MODEL.gguf REGEX [REGEX...]
+# usage: gguf-kv.py MODEL.gguf [--tensors TREGEX] REGEX [REGEX...]
+#   --tensors TREGEX also lists tensors whose name matches (name, shape, ggml type id)
 import re, struct, sys
 
 SCALAR = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?", 10: "<Q", 11: "<q", 12: "<d"}
@@ -31,7 +32,12 @@ def rval(f, t, keep):
     raise ValueError("bad gguf type %d" % t)
 
 def main():
-    path, pats = sys.argv[1], [re.compile(p) for p in sys.argv[2:]] or [re.compile(".")]
+    args = sys.argv[1:]
+    path = args.pop(0)
+    tpat = None
+    if "--tensors" in args:
+        i = args.index("--tensors"); tpat = re.compile(args[i + 1]); del args[i:i + 2]
+    pats = [re.compile(p) for p in args] or [re.compile(".")]
     with open(path, "rb") as f:
         if f.read(4) != b"GGUF":
             sys.exit("not a gguf file")
@@ -46,5 +52,17 @@ def main():
                 if isinstance(v, list) and len(v) > 64:
                     v = "%s ... (%d items)" % (v[:64], len(v))
                 print("%s = %s" % (key, v))
+        if tpat:
+            n_shown = 0
+            for _ in range(nt):
+                name = rstr(f)
+                nd = rd(f, "<I")
+                dims = [rd(f, "<Q") for _ in range(nd)]
+                ty = rd(f, "<I"); rd(f, "<Q")
+                if tpat.search(name):
+                    n_shown += 1
+                    if n_shown <= 80:
+                        print("tensor %s %s type=%d" % (name, dims, ty))
+            print("tensors matching: %d" % n_shown)
 
 main()
