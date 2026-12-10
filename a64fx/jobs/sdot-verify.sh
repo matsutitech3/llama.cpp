@@ -40,7 +40,7 @@ test)
   echo "== test-moesum (MoE sum fusion + packed argsort)"; GGML_FUSE_DEBUG=1 $B/test-moesum 2>&1 | grep -vE " OK$" | tail -n 6
   echo "== test-sync"; for cfg in "GGML_HBAR=2 GGML_TINY=1 GGML_WPF=1" "GGML_HBAR=1 GGML_TINY=0" "GGML_HBAR=0 GGML_TINY=0"; do echo "cfg $cfg"; env $cfg $B/test-sync 60 40 2>&1 | tail -n 6; done ;;
 dprof)
-  GGML_OP_PROF=64 $BENCH -p 0 -n 128 -r 1 > /dev/null 2> $HOME/sdot-dprof.err
+  GGML_OP_PROF=64 timeout -s KILL 400 $BENCH -p 0 -n 128 -r 1 > /dev/null 2> $HOME/sdot-dprof.err
   awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++){ if(L[j]=="") continue; if(j<=50 || L[j] ~ /roofline|category|^MUL_MAT|^FLASH|^GATED|^GET_ROWS|^elementwise|^TOTAL/) print L[j]}}' $HOME/sdot-dprof.err ;;
 armA) export GGML_HBAR=0 GGML_TINY=0 GGML_WPF=0; $BENCH -p 512 -n 64 -r 3 2>&1 | grep -E "pp512|tg64" ;;
 armB) export GGML_HBAR=2 GGML_TINY=0 GGML_WPF=0; $BENCH -p 512 -n 64 -r 3 2>&1 | grep -E "pp512|tg64" ;;
@@ -58,7 +58,7 @@ hwb)
 yield)
   echo "== node info"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
   B44="$B/bin/llama-bench -m $M -t 44 -C 0xFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1"
-  runy() { local label=$1 envs=$2 cmd=$3; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" $cmd -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
+  runy() { local label=$1 envs=$2 cmd=$3; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" timeout -s KILL 330 $cmd -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
   runy c0 "GGML_HBAR=0" "$BENCH"
   runy y256 "GGML_HBAR=1 GGML_HBAR_YIELD=256" "$BENCH"
   runy y4096 "GGML_HBAR=1 GGML_HBAR_YIELD=4096" "$BENCH"
@@ -68,21 +68,21 @@ yield)
   runy c0 "GGML_HBAR=0" "$BENCH" ;;
 next)
   echo "== node info"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
-  runn() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
+  runn() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" timeout -s KILL 330 $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
   runn gemv0 "GGML_HBAR=0 GGML_F32GEMV=0"; runn gemv1 "GGML_HBAR=0 GGML_F32GEMV=1"; runn gemv0 "GGML_HBAR=0 GGML_F32GEMV=0"; runn gemv1 "GGML_HBAR=0 GGML_F32GEMV=1"
   echo "== node trace: one decode token, stock barrier, GEMV on (idx op name shape tiny fused comp_us wait_us)"
   env GGML_NODE_TRACE=10 GGML_HBAR=0 GGML_F32GEMV=1 $BENCH -p 0 -n 24 -r 1 2>&1 >/dev/null | awk '/GGML_NODE_TRACE/{f=1} f' | head -n 340 ;;
 defA)
   echo "== node info"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
-  runy() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
-  runy default "GGML_X=0"
+  runy() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" timeout -s KILL 330 $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
+  runy prev9221328 "GGML_FUSE_ROUTE=0 GGML_PLE_DEFER=0"
   runy noroute "GGML_FUSE_ROUTE=0"
   runy nople "GGML_PLE_DEFER=0"
-  runy prev9221328 "GGML_FUSE_ROUTE=0 GGML_PLE_DEFER=0"
-  runy default "GGML_X=0" ;;
+  runy default "GGML_X=0"
+  runy prev9221328 "GGML_FUSE_ROUTE=0 GGML_PLE_DEFER=0" ;;
 sweep)
   echo "== node info"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
-  runy() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
+  runy() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" timeout -s KILL 330 $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
   runy y1024 "GGML_HBAR_YIELD=1024"
   runy y16384 "GGML_HBAR_YIELD=16384"
   runy y65536 "GGML_HBAR_YIELD=65536"
@@ -91,9 +91,9 @@ sweep)
   runy default "GGML_X=0" ;;
 trace2)
   echo "== op profile + roofline, defaults (128 tokens)"
-  GGML_OP_PROF=64 $BENCH -p 0 -n 128 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | head -n 60
+  GGML_OP_PROF=64 timeout -s KILL 400 $BENCH -p 0 -n 128 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | head -n 60
   echo "== node trace, defaults, one decode token"
-  GGML_NODE_TRACE=10 $BENCH -p 0 -n 24 -r 1 2>&1 >/dev/null | awk '/GGML_NODE_TRACE/{f=1} f' | head -n 340 ;;
+  GGML_NODE_TRACE=10 timeout -s KILL 300 $BENCH -p 0 -n 24 -r 1 2>&1 >/dev/null | awk '/GGML_NODE_TRACE/{f=1} f' | head -n 340 ;;
 hwb2)
   echo "== devices"; ls -l /dev | grep -i -E "hwb|xos|fujitsu"; grep -i -E "hwb|xos" /proc/devices
   echo "== module"; modinfo xos_hwb 2>&1 | head -n 20; ls -R /sys/module/xos_hwb 2>&1 | head -n 30; systemctl cat FJSVxoshwb 2>&1 | head -n 20
@@ -122,12 +122,12 @@ pairA|pairB)
   for c in $ORDER; do
     case $c in c0) E="GGML_HBAR=0 GGML_TINY=0 GGML_WPF=0";; c1) E="GGML_HBAR=2 GGML_TINY=0 GGML_WPF=0";; c4) E="GGML_HBAR=1 GGML_TINY=0 GGML_WPF=0";; c2) E="GGML_HBAR=2 GGML_TINY=1 GGML_WPF=0";; c3) E="GGML_HBAR=2 GGML_TINY=1 GGML_WPF=1";; esac
     echo "-- $c  $E"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
-    env $E python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d minflt=%d' % (u.ru_majflt, u.ru_minflt))" $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"
+    env $E python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d minflt=%d' % (u.ru_majflt, u.ru_minflt))" timeout -s KILL 330 $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"
   done ;;
 dpair)
   for c in "GGML_HBAR=0 GGML_TINY=0 GGML_WPF=0" "GGML_HBAR=2 GGML_TINY=1 GGML_WPF=1" "GGML_HBAR=0 GGML_TINY=0 GGML_WPF=0"; do
     echo "######## $c"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
-    env $c GGML_OP_PROF=64 $BENCH -p 0 -n 128 -r 1 > /dev/null 2> $HOME/sdot-dpair.err
+    env $c GGML_OP_PROF=64 timeout -s KILL 400 $BENCH -p 0 -n 128 -r 1 > /dev/null 2> $HOME/sdot-dpair.err
     awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); r=0; for(j=1;j<=c;j++){ if(L[j]=="") continue; if(L[j] ~ /GGML_OP_PROF/ || L[j] ~ /GET_ROWS\[q4_0 ne=128x16/ || L[j] ~ /^op\[/) print L[j]; if(L[j] ~ /roofline/) r=1; if(r) print L[j] }}' $HOME/sdot-dpair.err
   done ;;
 specN)
