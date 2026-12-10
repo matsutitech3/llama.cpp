@@ -3366,7 +3366,7 @@ static int ggml_cpu_try_fuse_ops(
 
 // ---- per-op profiling (GGML_OP_PROF=1), thread 0 only ----
 #define PROF_MAX 512
-struct prof_ent { char key[112]; double comp_us; double wait_us; long n; double gop; };
+struct prof_ent { char key[112]; double comp_us; double wait_us; long n; double gop; double gb; int cat; };
 static struct prof_ent g_prof[PROF_MAX];
 static int  g_prof_n = 0;
 static int  g_prof_on = -1;
@@ -3379,18 +3379,60 @@ static void ggml_prof_dump(void) {
     for (int i=0;i<g_prof_n;i++){tc+=g_prof[i].comp_us;tw+=g_prof[i].wait_us;}
     {struct prof_ent * g_prof = tmp; int g_prof_n = n0;
     fprintf(stderr, "\n=== GGML_OP_PROF (thread 0): compute %.1f ms, barrier-wait %.1f ms ===\n", tc/1000, tw/1000);
-    fprintf(stderr, "%-78s %9s %9s %7s %9s %6s\n", "op[type,shape,mode]", "comp_ms", "wait_ms", "calls", "us/call", "TOPS");
+    fprintf(stderr, "%-78s %9s %9s %7s %9s %6s %7s\n", "op[type,shape,mode]", "comp_ms", "wait_ms", "calls", "us/call", "TOPS", "GB/s");
     for (int k=0;k<g_prof_n;k++){
         int b=k; for (int i=k+1;i<g_prof_n;i++) if (g_prof[i].comp_us+g_prof[i].wait_us > g_prof[b].comp_us+g_prof[b].wait_us) b=i;
         struct prof_ent t=g_prof[k]; g_prof[k]=g_prof[b]; g_prof[b]=t;
-        fprintf(stderr, "%-78s %9.1f %9.1f %7ld %9.1f %6.2f\n", g_prof[k].key, g_prof[k].comp_us/1000, g_prof[k].wait_us/1000, g_prof[k].n, (g_prof[k].comp_us+g_prof[k].wait_us)/(g_prof[k].n?g_prof[k].n:1), g_prof[k].gop*1000.0/(g_prof[k].comp_us+g_prof[k].wait_us+1e-9));
-    }}
+        fprintf(stderr, "%-78s %9.1f %9.1f %7ld %9.1f %6.2f %7.0f\n", g_prof[k].key, g_prof[k].comp_us/1000, g_prof[k].wait_us/1000, g_prof[k].n, (g_prof[k].comp_us+g_prof[k].wait_us)/(g_prof[k].n?g_prof[k].n:1), g_prof[k].gop*1000.0/(g_prof[k].comp_us+g_prof[k].wait_us+1e-9), g_prof[k].gb*1000.0/(g_prof[k].comp_us+g_prof[k].wait_us+1e-9));
+    }
+    // roofline by category: time (compute+wait on thread 0) vs bytes / 917 GB/s (pinned STREAM read) and ops / 24.55 TOPS
+    static const char * cn[] = {"MUL_MAT dense", "MUL_MAT_ID moe", "FLASH_ATTN", "GATED_DELTA_NET", "GET_ROWS", "elementwise/norm/other", "(unused)"};
+    double ct[8]={0}, cb[8]={0}, cg[8]={0}, cc[8]={0}; long cn_calls[8]={0};
+    for (int k=0;k<g_prof_n;k++){ int c=g_prof[k].cat; ct[c]+=g_prof[k].comp_us+g_prof[k].wait_us; cb[c]+=g_prof[k].gb; cg[c]+=g_prof[k].gop; cc[c]+=g_prof[k].comp_us; cn_calls[c]+=g_prof[k].n; }
+    fprintf(stderr, "--- roofline (all calls in this dump; ideal = max(bytes/917 GB/s, ops/24.55 TOPS)) ---\n");
+    fprintf(stderr, "%-24s %9s %9s %9s %9s %7s\n", "category", "ms", "calls", "GB", "ideal_ms", "eff%");
+    double tt=0, ti=0;
+    for (int c=0;c<6;c++){ double ib = cb[c]/0.917, io = cg[c]/24.55; double id = ib>io?ib:io; tt+=ct[c]; ti+=id;
+        fprintf(stderr, "%-24s %9.1f %9ld %9.2f %9.2f %7.1f\n", cn[c], ct[c]/1000, cn_calls[c], cb[c], id, ct[c]>0?100.0*id*1000.0/ct[c]:0.0); }
+    fprintf(stderr, "%-24s %9.1f %9s %9s %9.2f %7.1f\n", "TOTAL", tt/1000, "", "", ti, tt>0?100.0*ti*1000.0/tt:0.0);
+    }
 }
 static double ggml_prof_gop(const struct ggml_tensor * node) {
     if (node->op == GGML_OP_MUL_MAT)    return 2.0 * node->src[0]->ne[0] * node->src[0]->ne[1] * node->ne[1] * node->ne[2] * node->ne[3] * 1e-9;
     if (node->op == GGML_OP_MUL_MAT_ID) return 2.0 * node->src[0]->ne[0] * node->src[0]->ne[1] * node->ne[1] * node->ne[2] * 1e-9;
     if (node->op == GGML_OP_FLASH_ATTN_EXT && node->src[1]) return 4.0 * node->src[0]->ne[0] * node->src[0]->ne[1] * node->src[1]->ne[1] * node->src[0]->ne[2] * 1e-9;  // non-causal count
     return 0.0;
+}
+static double ggml_prof_bytes(const struct ggml_tensor * node) {   // bytes that must cross memory once (GB), weights as stored in the model
+    #define NB(t) ((t) ? (double) ggml_nbytes(t) : 0.0)
+    double b = 0.0;
+    if (node->op == GGML_OP_MUL_MAT) {
+        b = NB(node->src[0]);
+    } else if (node->op == GGML_OP_MUL_MAT_ID) {
+        const double per_exp = NB(node->src[0]) / (double) node->src[0]->ne[2];
+        double ne = (double) node->ne[1] * node->ne[2]; if (ne > node->src[0]->ne[2]) ne = node->src[0]->ne[2];
+        b = per_exp * ne;
+    } else if (node->op == GGML_OP_FLASH_ATTN_EXT && node->src[1]) {
+        b = NB(node->src[1]) + NB(node->src[2]);
+    } else if (node->op == GGML_OP_GET_ROWS) {
+        b = (double) node->ne[0] * node->ne[1] * node->ne[2] * (double) ggml_type_size(node->src[0]->type) / (double) ggml_blck_size(node->src[0]->type);
+    } else {
+        if (node->op == GGML_OP_GATED_DELTA_NET) { b = 2.0 * NB(node->src[5]); }   // state read + write
+        for (int i = 0; i < GGML_MAX_SRC; i++) if (node->src[i] && node->op != GGML_OP_GATED_DELTA_NET) b += NB(node->src[i]);
+        b += NB(node);
+    }
+    #undef NB
+    return b * 1e-9;
+}
+static int ggml_prof_cat(const struct ggml_tensor * node) {
+    switch (node->op) {
+        case GGML_OP_MUL_MAT: return 0;
+        case GGML_OP_MUL_MAT_ID: return 1;
+        case GGML_OP_FLASH_ATTN_EXT: return 2;
+        case GGML_OP_GATED_DELTA_NET: return 3;
+        case GGML_OP_GET_ROWS: return 4;
+        default: return 5;
+    }
 }
 static struct prof_ent * ggml_prof_get(const struct ggml_tensor * node) {
     char key[112];
@@ -3413,7 +3455,7 @@ static struct prof_ent * ggml_prof_get(const struct ggml_tensor * node) {
     }
     for (int i=0;i<g_prof_n;i++) if (!strcmp(g_prof[i].key,key)) return &g_prof[i];
     if (g_prof_n >= PROF_MAX) return &g_prof[PROF_MAX-1];
-    struct prof_ent * e = &g_prof[g_prof_n++]; memset(e,0,sizeof(*e)); snprintf(e->key,sizeof(e->key),"%s",key); return e;
+    struct prof_ent * e = &g_prof[g_prof_n++]; memset(e,0,sizeof(*e)); e->cat = ggml_prof_cat(node); snprintf(e->key,sizeof(e->key),"%s",key); return e;
 }
 
 static thread_ret_t ggml_graph_compute_thread(void * data) {
@@ -3482,7 +3524,7 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         if (prof_t0) {
             const int64_t prof_t2 = ggml_time_us();
                         struct prof_ent * pe = ggml_prof_get(prof_node);
-            pe->comp_us += (double)(prof_t1 - prof_t0); pe->wait_us += (double)(prof_t2 - prof_t1); pe->n++; pe->gop += ggml_prof_gop(prof_node);
+            pe->comp_us += (double)(prof_t1 - prof_t0); pe->wait_us += (double)(prof_t2 - prof_t1); pe->n++; pe->gop += ggml_prof_gop(prof_node); pe->gb += ggml_prof_bytes(prof_node);
         }
     }
 

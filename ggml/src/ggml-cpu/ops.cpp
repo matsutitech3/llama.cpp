@@ -1,5 +1,6 @@
 #include "ops.h"
 #include "sdot/fa.h"
+#include "sdot/gdn.h"
 
 #include "ggml-cpu.h"
 #include "ggml-impl.h"
@@ -11567,6 +11568,11 @@ static void ggml_compute_forward_gated_delta_net_one_chunk(
 static void ggml_compute_forward_gated_delta_net_f32(
         const ggml_compute_params * params,
         ggml_tensor * dst) {
+
+    if (!params->use_ref && ggml_gdn_sve_eligible(dst)) {
+        ggml_gdn_sve_compute(params, dst);
+        return;
+    }
 
     ggml_tensor * V = dst->src[2];
     int64_t nr = V->ne[1] * V->ne[3];

@@ -45,6 +45,8 @@ function(ggml_add_cpu_backend_variant_impl tag_name)
         ggml-cpu/sdot/sdot.h
         ggml-cpu/sdot/fa.cpp
         ggml-cpu/sdot/fa.h
+        ggml-cpu/sdot/gdn.cpp
+        ggml-cpu/sdot/gdn.h
         ggml-cpu/tiled/tiled.cpp
         ggml-cpu/tiled/tiled.h
         ggml-cpu/tiled/tiled-kernel.cpp
@@ -635,6 +637,7 @@ function(ggml_add_cpu_backend_variant_impl tag_name)
     if (GGML_CPU_SDOT_SVE512 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
         set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/ggml-cpu/sdot/sdot.cpp PROPERTIES COMPILE_OPTIONS "-msve-vector-bits=512;-mcpu=a64fx")
         set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/ggml-cpu/sdot/fa.cpp PROPERTIES COMPILE_OPTIONS "-msve-vector-bits=512;-mcpu=a64fx")
+        set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/ggml-cpu/sdot/gdn.cpp PROPERTIES COMPILE_OPTIONS "-msve-vector-bits=512;-mcpu=a64fx")
         target_compile_definitions(${GGML_CPU_NAME} PRIVATE GGML_USE_CPU_SDOT)
     endif()
 
