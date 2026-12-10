@@ -42,8 +42,9 @@ void llama_prefetch_rows(const ggml_tensor * tensor, const int32_t * rows, size_
         mr.push_back({ base + (size_t) rows[i] * tensor->nb[1], row_bytes });
     }
 
-    // LLAMA_PREFETCH=0 disables the prefetch (same-job A/B); LLAMA_PREFETCH_STATS=1 logs how long the reads take to land.
-    static const bool off   = getenv("LLAMA_PREFETCH") && atoi(getenv("LLAMA_PREFETCH")) == 0;
+    // The row prefetch is OFF by default: same-job A/B on the FX700 (Lustre) showed it never helps (pp512 247-254 on vs 256-258 off,
+    // pp2048 244 with lookahead vs 245 without, tg64 30.7 vs 30.9). LLAMA_PREFETCH=1 turns it on; LLAMA_PREFETCH_STATS=1 logs landing times.
+    static const bool off   = !(getenv("LLAMA_PREFETCH") && atoi(getenv("LLAMA_PREFETCH")) != 0);
     static const bool stats = getenv("LLAMA_PREFETCH_STATS") && atoi(getenv("LLAMA_PREFETCH_STATS"));
     if (off) {
         return;
