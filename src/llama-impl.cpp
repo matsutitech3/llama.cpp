@@ -11,6 +11,12 @@
 #include <cstdarg>
 #include <cstring>
 #include <vector>
+#include <thread>
+#include <chrono>
+#include <cstdlib>
+#include <cstdio>
+#include <sys/mman.h>
+#include <unistd.h>
 
 struct llama_logger_state {
     ggml_log_callback log_callback = llama_log_callback_default;
@@ -36,7 +42,44 @@ void llama_prefetch_rows(const ggml_tensor * tensor, const int32_t * rows, size_
         mr.push_back({ base + (size_t) rows[i] * tensor->nb[1], row_bytes });
     }
 
+    // LLAMA_PREFETCH=0 disables the prefetch (same-job A/B); LLAMA_PREFETCH_STATS=1 logs how long the reads take to land.
+    static const bool off   = getenv("LLAMA_PREFETCH") && atoi(getenv("LLAMA_PREFETCH")) == 0;
+    static const bool stats = getenv("LLAMA_PREFETCH_STATS") && atoi(getenv("LLAMA_PREFETCH_STATS"));
+    if (off) {
+        return;
+    }
+    std::vector<uintptr_t> pages;
+    if (stats) {
+        const uintptr_t pg = (uintptr_t) sysconf(_SC_PAGESIZE);
+        for (const auto & r : mr) {
+            const uintptr_t a = (uintptr_t) r.addr;
+            pages.push_back(a & ~(pg - 1));
+            pages.push_back((a + r.size - 1) & ~(pg - 1));
+        }
+        std::sort(pages.begin(), pages.end());
+        pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
+    }
+    const int64_t t_issue = ggml_time_us();
     llama_prefetch(std::move(mr));
+    if (stats) {
+        const int64_t t_ret = ggml_time_us();
+        std::thread([pages = std::move(pages), t_issue, t_ret, n_rows] {
+            const size_t pg = (size_t) sysconf(_SC_PAGESIZE);
+            auto resident = [&] {
+                size_t n = 0; unsigned char v = 0;
+                for (uintptr_t a : pages) { if (mincore((void *) a, pg, &v) == 0 && (v & 1)) { n++; } }
+                return n;
+            };
+            const double f0 = (double) resident() / pages.size();
+            double f = f0; int64_t t = ggml_time_us();
+            while (f < 0.99 && t - t_issue < 8000000) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                f = (double) resident() / pages.size(); t = ggml_time_us();
+            }
+            fprintf(stderr, "PLE_PREFETCH rows=%zu pages=%zu t_issue=%lld us madvise_returned_after=%lld us resident_at_issue=%.3f resident_final=%.3f done_after=%.1f ms\n",
+                    n_rows, pages.size(), (long long) t_issue, (long long) (t_ret - t_issue), f0, f, (t - t_issue) / 1000.0);
+        }).detach();
+    }
 }
 
 time_meas::time_meas(int64_t & t_acc, bool disable) : t_start_us(disable ? -1 : ggml_time_us()), t_acc(t_acc) {}

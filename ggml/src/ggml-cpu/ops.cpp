@@ -5557,6 +5557,13 @@ static void ggml_compute_forward_get_rows_f32(
 void ggml_compute_forward_get_rows(
         const ggml_compute_params * params,
         ggml_tensor * dst) {
+    {   // GGML_GETROWS_STATS=1: timestamp (same clock as PLE_PREFETCH) when a big gather starts
+        static const bool st = getenv("GGML_GETROWS_STATS") && atoi(getenv("GGML_GETROWS_STATS"));
+        if (st && params->ith == 0 && ggml_nbytes(dst->src[0]) > ((size_t) 1 << 30)) {
+            fprintf(stderr, "GETROWS_START t=%lld us rows=%lld\n", (long long) ggml_time_us(), (long long) dst->src[1]->ne[0]);
+        }
+    }
+
 
     const ggml_tensor * src0 = dst->src[0];
 
