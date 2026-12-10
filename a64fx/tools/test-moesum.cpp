@@ -1,0 +1,71 @@
+// MoE weighted-sum fusion (MUL + chain of ADDs over row views) and the packed-key ARGSORT against references.
+#include "ggml.h"
+#include "ggml-alloc.h"
+#include "ggml-backend.h"
+#include "ggml-cpu.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <numeric>
+#include <random>
+#include <vector>
+
+int main(int argc, char ** argv) {
+    setvbuf(stdout, nullptr, _IOLBF, 0);
+    std::vector<int> nths = {1, 3, 8, 48};
+    if (argc > 1) { nths.clear(); for (int i = 1; i < argc; i++) nths.push_back(atoi(argv[i])); }
+    std::mt19937 rng(11);
+    auto fr = [&] { return std::uniform_real_distribution<float>(-1.f, 1.f)(rng); };
+    int bad = 0;
+    const int shapes[][2] = {{2048, 8}, {2048, 4}, {100, 8}, {2048, 2}, {64, 16}};
+    for (auto & sh : shapes) for (int nth : nths) {
+        const int E = sh[0], U = sh[1];
+        ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+        ggml_init_params ip = { 16 << 20, nullptr, true };
+        ggml_context * c = ggml_init(ip);
+        ggml_tensor * ex = ggml_new_tensor_2d(c, GGML_TYPE_F32, E, U), * w = ggml_new_tensor_2d(c, GGML_TYPE_F32, 1, U);
+        ggml_tensor * wt = ggml_mul(c, ex, w);
+        ggml_tensor * acc = ggml_view_2d(c, wt, E, 1, wt->nb[2], 0);
+        std::vector<ggml_tensor *> vs; for (int i = 1; i < U; i++) vs.push_back(ggml_view_2d(c, wt, E, 1, wt->nb[2], (size_t) i * wt->nb[1]));
+        for (int i = 1; i < U; i++) acc = ggml_add(c, acc, vs[i - 1]);
+        ggml_cgraph * g = ggml_new_graph(c); ggml_build_forward_expand(g, acc);
+        ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(c, be);
+        std::vector<float> xv((size_t) E * U), wv(U); for (auto & v : xv) v = fr(); for (auto & v : wv) v = fr();
+        ggml_backend_tensor_set(ex, xv.data(), 0, xv.size() * 4); ggml_backend_tensor_set(w, wv.data(), 0, U * 4);
+        ggml_backend_graph_compute(be, g);
+        std::vector<float> out(E); ggml_backend_tensor_get(acc, out.data(), 0, E * 4);
+        double mx = 0;
+        for (int j = 0; j < E; j++) { double ref = 0, sa = 0; for (int e = 0; e < U; e++) { const double t = (double) xv[(size_t) e * E + j] * wv[e]; ref += t; sa += std::fabs(t); } mx = std::max(mx, std::fabs(out[j] - ref) / (sa + 1e-9)); }
+        const bool ok = mx < 5e-7;
+        printf("MOESUM E=%d U=%d nth=%d max_rel=%.2e %s\n", E, U, nth, mx, ok ? "OK" : "FAIL");
+        bad += !ok;
+        ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be);
+    }
+    for (int n : {256, 64, 1000, 1024, 2000}) for (int desc = 0; desc < 2; desc++) {
+        ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, 3);
+        ggml_init_params ip = { 16 << 20, nullptr, true };
+        ggml_context * c = ggml_init(ip);
+        ggml_tensor * x = ggml_new_tensor_2d(c, GGML_TYPE_F32, n, 3);
+        ggml_tensor * r = ggml_argsort(c, x, desc ? GGML_SORT_ORDER_DESC : GGML_SORT_ORDER_ASC);
+        ggml_cgraph * g = ggml_new_graph(c); ggml_build_forward_expand(g, r);
+        ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(c, be);
+        std::vector<float> xv((size_t) n * 3); for (auto & v : xv) v = fr();
+        xv[5] = -0.0f; xv[6] = 0.0f;   // sign-of-zero edge
+        ggml_backend_tensor_set(x, xv.data(), 0, xv.size() * 4);
+        ggml_backend_graph_compute(be, g);
+        std::vector<int32_t> out((size_t) n * 3); ggml_backend_tensor_get(r, out.data(), 0, out.size() * 4);
+        bool ok = true;
+        for (int row = 0; row < 3; row++) {
+            const float * d = xv.data() + (size_t) row * n; const int32_t * o = out.data() + (size_t) row * n;
+            std::vector<char> seen(n, 0);
+            for (int j = 0; j < n; j++) { if (o[j] < 0 || o[j] >= n || seen[o[j]]) { ok = false; break; } seen[o[j]] = 1; }
+            for (int j = 1; ok && j < n; j++) { const float a = d[o[j - 1]], b = d[o[j]]; if (desc ? a < b : a > b) ok = false; }
+        }
+        printf("ARGSORT n=%d %s %s\n", n, desc ? "desc" : "asc", ok ? "OK" : "FAIL");
+        bad += !ok;
+        ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be);
+    }
+    printf("%s\n", bad ? "SOME FAILED" : "ALL OK");
+    return bad;
+}

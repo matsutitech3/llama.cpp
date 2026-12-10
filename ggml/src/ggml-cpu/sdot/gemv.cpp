@@ -1,5 +1,6 @@
 #include "gemv.h"
 #include <cstdlib>
+#include <cstdio>
 
 #if defined(__aarch64__) && defined(__ARM_FEATURE_SVE) && defined(__ARM_FEATURE_SVE_BITS) && __ARM_FEATURE_SVE_BITS == 512
 #define GEMV_AVAILABLE 1
@@ -8,6 +9,7 @@
 #ifndef GEMV_AVAILABLE
 bool ggml_f32_gemv_eligible(const struct ggml_tensor *) { return false; }
 void ggml_f32_gemv_compute(const struct ggml_compute_params *, struct ggml_tensor *) {}
+void ggml_moe_sum_compute(const struct ggml_compute_params *, const struct ggml_tensor *, struct ggml_tensor *) {}
 #else
 
 #include "ggml-cpu-impl.h"
@@ -60,4 +62,31 @@ void ggml_f32_gemv_compute(const struct ggml_compute_params * params, struct ggm
         if (r1 != r0) y[r1] = o1;
     }
 }
+
+void ggml_moe_sum_compute(const struct ggml_compute_params * params, const struct ggml_tensor * mul, struct ggml_tensor * dst) {
+    static int dbg = -1;
+    if (dbg < 0) { const char * e = getenv("GGML_FUSE_DEBUG"); dbg = e && atoi(e); }
+    if (dbg > 0 && params->ith == 0) { static int once = 0; if (!once++) fprintf(stderr, "moe-sum fused (n_used=%d)\n", (int) mul->ne[1]); }
+    const ggml_tensor * ex = mul->src[0], * w = mul->src[1];
+    const int ne = (int) mul->ne[1];
+    const int64_t n = mul->ne[0];
+    const float * xp[16]; float wv[16];
+    for (int e = 0; e < ne; e++) {
+        xp[e] = (const float *) ((const char *) ex->data + (size_t) e * ex->nb[1]);
+        wv[e] = *(const float *) ((const char *) w->data + (size_t) e * w->nb[1]);
+    }
+    float * out = (float *) dst->data;
+    const int64_t nunit = (n + 63) / 64;                       // one unit = 4 vectors = 256 B of output = one cache line
+    for (int64_t u = params->ith; u < nunit; u += params->nth) {
+        for (int v = 0; v < 4; v++) {
+            const int64_t j = u * 64 + v * 16;
+            if (j >= n) break;
+            const svbool_t pg = svwhilelt_b32_s64(j, n);
+            svfloat32_t acc = svmul_n_f32_x(pg, svld1_f32(pg, xp[0] + j), wv[0]);
+            for (int e = 1; e < ne; e++) acc = svadd_f32_x(pg, acc, svmul_n_f32_x(pg, svld1_f32(pg, xp[e] + j), wv[e]));
+            svst1_f32(pg, out + j, acc);
+        }
+    }
+}
+
 #endif

@@ -1,4 +1,5 @@
 #include "ops.h"
+#include <functional>
 #include "sdot/fa.h"
 #include "sdot/gdn.h"
 
@@ -8875,6 +8876,25 @@ static void ggml_compute_forward_argsort_f32(
         const float * src_data = (float *)((char *) src0->data + i*nb01);
 
         int32_t * dst_data = (int32_t *)((char *) dst->data + i*nb1);
+
+#ifdef GGML_USE_CPU_SDOT
+        if (ne0 <= 1024 && (order == GGML_SORT_ORDER_ASC || order == GGML_SORT_ORDER_DESC)) {
+            // pack (order-preserving float key, index) into 64 bits and sort integers: no indirect loads in the comparator
+            uint64_t keys[1024];
+            for (int64_t j = 0; j < ne0; j++) {
+                uint32_t u; memcpy(&u, &src_data[j], 4);
+                u = (u & 0x80000000u) ? ~u : (u | 0x80000000u);                 // ascending in float order
+                keys[j] = order == GGML_SORT_ORDER_ASC ? ((uint64_t) u << 32) | (uint32_t) j
+                                                         : ((uint64_t) u << 32) | (uint32_t) (0xFFFFFFFFu - (uint32_t) j);
+            }
+            if (order == GGML_SORT_ORDER_ASC) std::sort(keys, keys + ne0);
+            else                              std::sort(keys, keys + ne0, std::greater<uint64_t>());
+            for (int64_t j = 0; j < ne0; j++) {
+                dst_data[j] = order == GGML_SORT_ORDER_ASC ? (int32_t) (uint32_t) keys[j] : (int32_t) (0xFFFFFFFFu - (uint32_t) keys[j]);
+            }
+            continue;
+        }
+#endif
 
         for (int64_t j = 0; j < ne0; j++) {
             dst_data[j] = j;

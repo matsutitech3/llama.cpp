@@ -607,14 +607,23 @@ static __thread int ggml_tls_solo = 0;   // thread 0 runs a tiny node alone: ggm
 // 0: stock barrier (default), 1: CMG counters (atomic RMW), 2: flag tree (opt-in: measured slower than stock on the cluster until proven otherwise)
 static int ggml_hbar_enabled(void) {
     static int v = -1;
+#ifdef GGML_USE_CPU_SDOT
+    // measured on FX700: per-CMG counters + sched_yield every 4096 spins = 40.7 tok/s vs 30.9 with libgomp's barrier
+    if (v < 0) { const char * e = getenv("GGML_HBAR"); v = e ? atoi(e) : 1; }
+#else
     if (v < 0) { const char * e = getenv("GGML_HBAR"); v = e ? atoi(e) : 0; }
+#endif
     return v;
 }
 
 // GGML_HBAR_YIELD=N: call sched_yield() every N spins in the custom barriers so a kernel thread woken on this core can run (0 = never)
 static int ggml_spin_yield_n(void) {
     static int v = -1;
+#ifdef GGML_USE_CPU_SDOT
+    if (v < 0) { const char * e = getenv("GGML_HBAR_YIELD"); v = e ? atoi(e) : 4096; }
+#else
     if (v < 0) { const char * e = getenv("GGML_HBAR_YIELD"); v = e ? atoi(e) : 0; }
+#endif
     return v;
 }
 static inline void ggml_spin(unsigned * n) {
@@ -3391,6 +3400,12 @@ struct ggml_cplan ggml_graph_plan(
 // Returns the number of nodes skipped by fusion (>=1), or 0 if no fusion was applied.
 static bool ggml_cpu_disable_fusion = false;  // initialized once in ggml_cpu_init(), read-only afterwards
 
+static int ggml_cpu_use_count(const struct ggml_cgraph * g, const struct ggml_tensor * t) {
+    const size_t p = ggml_hash_find(&g->visited_hash_set, t);
+    if (p == GGML_HASHSET_FULL || !ggml_bitset_get(g->visited_hash_set.used, p)) return 0;
+    return g->use_counts[p];
+}
+
 static int ggml_cpu_try_fuse_ops(
         const struct ggml_cgraph * cgraph,
         const int node_n,
@@ -3421,6 +3436,46 @@ static int ggml_cpu_try_fuse_ops(
             }
         }
     }
+
+#ifdef GGML_USE_CPU_SDOT
+    if (node->op == GGML_OP_MUL && (node->flags & GGML_TENSOR_FLAG_OUTPUT) == 0 && node->type == GGML_TYPE_F32 &&
+        node->ne[2] == 1 && node->ne[3] == 1 && node->ne[1] >= 2 && node->ne[1] <= 16 && node->src[0] && node->src[1]) {
+        // ffn_moe_weighted = experts[n_embd,n_used] * w[1,n_used], then n_used row views summed by a chain of n_used-1 ADDs (decode only)
+        const struct ggml_tensor * ex = node->src[0], * w = node->src[1];
+        const int ne = (int) node->ne[1];
+        if (ex->type == GGML_TYPE_F32 && w->type == GGML_TYPE_F32 && ggml_are_same_shape(ex, node) && ex->nb[0] == 4 &&
+            w->ne[0] == 1 && w->ne[1] == ne && w->ne[2] == 1 && w->ne[3] == 1 && ggml_cpu_use_count(cgraph, node) == ne) {
+            int i = node_n + 1;
+            while (i < cgraph->n_nodes && ggml_op_is_empty(cgraph->nodes[i]->op)) i++;
+            const struct ggml_tensor * prev = NULL;
+            bool ok = true;
+            int last = -1;
+            for (int k = 1; k < ne && ok; k++, i++) {
+                while (i < cgraph->n_nodes && ggml_op_is_empty(cgraph->nodes[i]->op)) i++;   // row views may be interleaved with the ADDs
+                if (i >= cgraph->n_nodes) { ok = false; break; }
+                const struct ggml_tensor * add = cgraph->nodes[i];
+                const struct ggml_tensor * a0 = add->src[0], * a1 = add->src[1];
+                ok = add->op == GGML_OP_ADD && add->type == GGML_TYPE_F32 && add->ne[0] == node->ne[0] && add->ne[1] == 1 && add->ne[2] == 1 && add->ne[3] == 1 &&
+                     add->nb[0] == 4 && a0 && a1 && a1->view_src == node && a1->view_offs == (size_t) k * node->nb[1] && a1->type == GGML_TYPE_F32 && a1->nb[0] == 4 &&
+                     a1->ne[0] == node->ne[0] && a1->ne[1] == 1 && ggml_cpu_use_count(cgraph, a1) == 1;
+                if (ok && k == 1) ok = a0->view_src == node && a0->view_offs == 0 && a0->type == GGML_TYPE_F32 && a0->nb[0] == 4 && ggml_cpu_use_count(cgraph, a0) == 1;
+                if (ok && k > 1)  ok = a0 == prev && ggml_cpu_use_count(cgraph, prev) == 1 && (prev->flags & GGML_TENSOR_FLAG_OUTPUT) == 0;
+                prev = add; last = i;
+            }
+            if (ok && last > 0) {
+                struct ggml_tensor * dst = cgraph->nodes[last];
+                const struct ggml_tensor * r0 = ex->view_src ? ex->view_src : ex, * r1 = w->view_src ? w->view_src : w;
+                const char * d0 = (const char *) dst->data;
+                const bool overlap = (d0 < (const char *) r0->data + ggml_nbytes(r0) && (const char *) r0->data < d0 + ggml_nbytes(dst)) ||
+                                     (d0 < (const char *) r1->data + ggml_nbytes(r1) && (const char *) r1->data < d0 + ggml_nbytes(dst));
+                if (!overlap) {
+                    ggml_moe_sum_compute(params, node, dst);
+                    return last - node_n;
+                }
+            }
+        }
+    }
+#endif
 
     return 0;
 }
@@ -3623,6 +3678,11 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         }
 
         if ((node->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) {
+            continue;
+        }
+
+        // nodes that produce zero elements (state-reset FILL/GET_ROWS/CPY with 0 rows) do nothing: skip them and their barrier on every thread
+        if (ggml_nelements(node) == 0) {
             continue;
         }
 
