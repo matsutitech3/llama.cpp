@@ -3429,6 +3429,132 @@ static void ggml_moe_route_compute(const struct ggml_compute_params * params, st
 }
 #endif
 
+#ifdef GGML_USE_CPU_SDOT
+// gate matmul, up matmul and SwiGLU of one FFN / MoE block (decode) -> one node (GGML_FUSE_GLU=0 disables)
+static bool ggml_cpu_glu_triple(const struct ggml_cgraph * cgraph, int node_n, int nth, int * iu, int * ig) {
+    static int glu_en = -1;
+    if (glu_en < 0) { const char * e = getenv("GGML_FUSE_GLU"); glu_en = e ? atoi(e) : 1; }   // FX700: 51.2 vs 47.5 tok/s
+    struct ggml_tensor * node = cgraph->nodes[node_n];
+    if (!glu_en || ggml_cpu_disable_fusion || nth <= 1 || (node->op != GGML_OP_MUL_MAT && node->op != GGML_OP_MUL_MAT_ID)) return false;
+    int idx[2], c = 0;
+    for (int i = node_n + 1; i < cgraph->n_nodes && c < 2; i++) if (!ggml_op_is_empty(cgraph->nodes[i]->op)) idx[c++] = i;
+    if (c < 2) return false;
+    struct ggml_tensor * up = cgraph->nodes[idx[0]], * glu = cgraph->nodes[idx[1]];
+    if (up->op == node->op && glu->op == GGML_OP_GLU && ggml_get_glu_op(glu) == GGML_GLU_OP_SWIGLU && ggml_get_op_params_i32(glu, 1) == 0 &&
+        glu->src[0] == node && glu->src[1] == up && ggml_cpu_use_count(cgraph, node) == 1 && ggml_cpu_use_count(cgraph, up) == 1 &&
+        ggml_sdot_glu_eligible(node, up, glu, nth)) { *iu = idx[0]; *ig = idx[1]; return true; }
+    return false;
+}
+
+// ---- batching of independent decode matmuls (GGML_BATCH=0 disables) ----
+// At a barrier-free decode matmul (sdot dense / MoE one-token, f32 GEMV, or a gate/up/SwiGLU triple), later nodes of the same kinds
+// whose inputs are already computed are pulled forward and run in the same phase, back to back with no barrier between them; the
+// threads that finish one start the next, and the small ones fill the idle time of the big ones. A pulled node must not read
+// anything written by the nodes it jumps over (or by the other members), and its output buffer must not overlap anything those
+// nodes read or write (the allocator reuses memory). Its index goes on a per-thread skip list; every thread takes the same
+// decisions, so the lists agree.
+#define BATCH_WIN 64
+#define BATCH_MAX 8
+static __thread int g_bskip[64]; static __thread int g_bskip_n = 0;
+static int ggml_cpu_batch_enabled(void) {
+    static int v = -1;
+    if (v < 0) { const char * e = getenv("GGML_BATCH"); v = e ? atoi(e) : 1; }
+    return v;
+}
+struct brange { const char * p; size_t n; };
+static inline struct brange ggml_br(const struct ggml_tensor * t) {
+    const struct ggml_tensor * r = t->view_src ? t->view_src : t;
+    struct brange b = { (const char *) r->data, ggml_nbytes(r) };
+    if (t->view_src) { b.p = (const char *) t->data; b.n = ggml_nbytes(t); }   // the view itself (subrange of the root)
+    return b;
+}
+static inline bool ggml_br_ov(struct brange a, struct brange b) { return a.p && b.p && a.p < b.p + b.n && b.p < a.p + a.n; }
+// kind: 0 no, 1 single barrier-free matmul, 2 gate/up/SwiGLU triple (iu, ig set)
+static int ggml_cpu_batch_kind(const struct ggml_cgraph * cgraph, int i, int nth, int * iu, int * ig) {
+    struct ggml_tensor * n = cgraph->nodes[i];
+    if (n->op != GGML_OP_MUL_MAT && n->op != GGML_OP_MUL_MAT_ID) return 0;
+    if ((n->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) return 0;
+    if (ggml_cpu_glu_triple(cgraph, i, nth, iu, ig)) return 2;
+    if (ggml_sdot_batchable(n, nth)) return 1;
+    if (n->op == GGML_OP_MUL_MAT && ggml_f32_gemv_eligible(n)) return 1;
+    return 0;
+}
+static bool ggml_cpu_bskip_take(int node_n) {
+    for (int k = 0; k < g_bskip_n; k++) if (g_bskip[k] == node_n) { g_bskip[k] = g_bskip[--g_bskip_n]; return true; }
+    return false;
+}
+static bool ggml_cpu_bskip_has(int node_n) {
+    for (int k = 0; k < g_bskip_n; k++) if (g_bskip[k] == node_n) return true;
+    return false;
+}
+// returns -1 if node_n was not handled, else the number of extra contiguous nodes consumed by the start node (triple: ig - node_n)
+static int ggml_cpu_batch(const struct ggml_cgraph * cgraph, int node_n, const struct ggml_compute_params * params) {
+    int iu0, ig0;
+    const int k0 = ggml_cpu_batch_kind(cgraph, node_n, params->nth, &iu0, &ig0);
+    if (k0 == 0) return -1;
+    struct brange rd[BATCH_WIN * 4], wr[BATCH_WIN]; int nrd = 0, nwr = 0;          // ranges read / written by the nodes jumped over
+    struct brange mrd[BATCH_MAX * 8], mwr[BATCH_MAX + 1]; int nmrd = 0, nmwr = 0;  // ranges read / written by the batch members
+    int mem[BATCH_MAX], mkind[BATCH_MAX], miu[BATCH_MAX], mig[BATCH_MAX], nm = 0;
+    struct ggml_tensor * n0 = cgraph->nodes[node_n];
+    const int last0 = k0 == 2 ? ig0 : node_n;
+    for (int s = 0; s < GGML_MAX_SRC; s++) if (n0->src[s]) mrd[nmrd++] = ggml_br(n0->src[s]);
+    if (k0 == 2) for (int s = 0; s < GGML_MAX_SRC; s++) if (cgraph->nodes[iu0]->src[s]) mrd[nmrd++] = ggml_br(cgraph->nodes[iu0]->src[s]);
+    mwr[nmwr++] = ggml_br(k0 == 2 ? cgraph->nodes[ig0] : n0);
+    int skip_to = -1;   // nodes of an accepted triple
+    for (int j = last0 + 1; j < cgraph->n_nodes && j <= node_n + BATCH_WIN && nm < BATCH_MAX; j++) {
+        struct ggml_tensor * t = cgraph->nodes[j];
+        if (j <= skip_to) continue;
+        if (ggml_op_is_empty(t->op) || (t->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) continue;
+        int iu = -1, ig = -1;
+        const int kj = ggml_cpu_bskip_has(j) ? 0 : ggml_cpu_batch_kind(cgraph, j, params->nth, &iu, &ig);
+        bool ok = kj > 0 && nmrd + 8 <= BATCH_MAX * 8;
+        if (ok) {
+            struct ggml_tensor * parts[2] = { t, kj == 2 ? cgraph->nodes[iu] : NULL };
+            const struct brange dst = ggml_br(kj == 2 ? cgraph->nodes[ig] : t);
+            for (int q = 0; q < 2 && ok; q++) {
+                if (!parts[q]) continue;
+                for (int s = 0; s < GGML_MAX_SRC && ok; s++) {
+                    if (!parts[q]->src[s]) continue;
+                    const struct brange r = ggml_br(parts[q]->src[s]);
+                    for (int x = 0; x < nwr && ok; x++) if (ggml_br_ov(r, wr[x])) ok = false;     // input produced by a jumped node
+                    for (int x = 0; x < nmwr && ok; x++) if (ggml_br_ov(r, mwr[x])) ok = false;   // or by another member
+                }
+            }
+            for (int x = 0; x < nwr && ok; x++)  if (ggml_br_ov(dst, wr[x]))  ok = false;
+            for (int x = 0; x < nrd && ok; x++)  if (ggml_br_ov(dst, rd[x]))  ok = false;
+            for (int x = 0; x < nmwr && ok; x++) if (ggml_br_ov(dst, mwr[x])) ok = false;
+            for (int x = 0; x < nmrd && ok; x++) if (ggml_br_ov(dst, mrd[x])) ok = false;
+            if (ok) {
+                mem[nm] = j; mkind[nm] = kj; miu[nm] = iu; mig[nm] = ig; nm++;
+                for (int q = 0; q < 2; q++) if (parts[q]) for (int s = 0; s < GGML_MAX_SRC; s++) if (parts[q]->src[s]) mrd[nmrd++] = ggml_br(parts[q]->src[s]);
+                mwr[nmwr++] = dst;
+                if (kj == 2) skip_to = ig;
+                continue;
+            }
+        }
+        // a node that is jumped over
+        if (nwr >= BATCH_WIN || nrd + GGML_MAX_SRC > BATCH_WIN * 4) break;
+        wr[nwr++] = ggml_br(t);
+        for (int s = 0; s < GGML_MAX_SRC; s++) if (t->src[s] && nrd < BATCH_WIN * 4) rd[nrd++] = ggml_br(t->src[s]);
+    }
+    if (nm == 0) return -1;
+    static int dbg = -1; if (dbg < 0) { const char * e = getenv("GGML_FUSE_DEBUG"); dbg = e ? atoi(e) : 0; }
+    if (dbg && params->ith == 0) { static int shown = 0; if (shown < 12) { shown++; fprintf(stderr, "batch at %d (%s):", node_n, n0->name); for (int m = 0; m < nm; m++) fprintf(stderr, " %d(%s)", mem[m], cgraph->nodes[mem[m]]->name); fprintf(stderr, "\n"); } }
+    if (k0 == 2) ggml_sdot_glu_compute(params, n0, cgraph->nodes[iu0], cgraph->nodes[ig0]);
+    else ggml_compute_forward((struct ggml_compute_params *) params, n0);
+    for (int m = 0; m < nm; m++) {
+        if (mkind[m] == 2) {
+            ggml_sdot_glu_compute(params, cgraph->nodes[mem[m]], cgraph->nodes[miu[m]], cgraph->nodes[mig[m]]);
+            if (g_bskip_n + 3 <= 64) { g_bskip[g_bskip_n++] = mem[m]; g_bskip[g_bskip_n++] = miu[m]; g_bskip[g_bskip_n++] = mig[m]; }
+        } else {
+            ggml_compute_forward((struct ggml_compute_params *) params, cgraph->nodes[mem[m]]);
+            if (g_bskip_n < 64) g_bskip[g_bskip_n++] = mem[m];
+        }
+    }
+    return k0 == 2 ? ig0 - node_n : 0;
+}
+#endif
+
 static int ggml_cpu_try_fuse_ops(
         const struct ggml_cgraph * cgraph,
         const int node_n,
@@ -3461,20 +3587,11 @@ static int ggml_cpu_try_fuse_ops(
     }
 
 #ifdef GGML_USE_CPU_SDOT
-    static int glu_en = -1;
-    if (glu_en < 0) { const char * e = getenv("GGML_FUSE_GLU"); glu_en = e ? atoi(e) : 0; }
-    if (glu_en && (node->op == GGML_OP_MUL_MAT || node->op == GGML_OP_MUL_MAT_ID) && params->nth > 1) {
-        // gate matmul, up matmul and SwiGLU of one FFN / MoE block (decode) -> one node, one barrier
-        int idx[2], c = 0;
-        for (int i = node_n + 1; i < cgraph->n_nodes && c < 2; i++) if (!ggml_op_is_empty(cgraph->nodes[i]->op)) idx[c++] = i;
-        if (c == 2) {
-            struct ggml_tensor * up = cgraph->nodes[idx[0]], * glu = cgraph->nodes[idx[1]];
-            if (up->op == node->op && glu->op == GGML_OP_GLU && ggml_get_glu_op(glu) == GGML_GLU_OP_SWIGLU && ggml_get_op_params_i32(glu, 1) == 0 &&
-                glu->src[0] == node && glu->src[1] == up && ggml_cpu_use_count(cgraph, node) == 1 && ggml_cpu_use_count(cgraph, up) == 1 &&
-                ggml_sdot_glu_eligible(node, up, glu, params->nth)) {
-                ggml_sdot_glu_compute(params, node, up, glu);
-                return idx[1] - node_n;
-            }
+    {
+        int iu, ig;
+        if (ggml_cpu_glu_triple(cgraph, node_n, params->nth, &iu, &ig)) {
+            ggml_sdot_glu_compute(params, node, cgraph->nodes[iu], cgraph->nodes[ig]);
+            return ig - node_n;
         }
     }
 #endif
@@ -3677,7 +3794,11 @@ static int ggml_cpu_wpf_enabled(void) {
 // GGML_TINY_PF=1: issue all line prefetches of the sources (and destination) first so the misses overlap.
 static int ggml_cpu_tiny_pf_enabled(void) {
     static int v = -1;
+#ifdef GGML_USE_CPU_SDOT
+    if (v < 0) { const char * e = getenv("GGML_TINY_PF"); v = e ? atoi(e) : 1; }
+#else
     if (v < 0) { const char * e = getenv("GGML_TINY_PF"); v = e ? atoi(e) : 0; }
+#endif
     return v;
 }
 static void ggml_cpu_tiny_prefetch(const struct ggml_tensor * node) {
@@ -3778,6 +3899,9 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         if (trace_k < 0) { const char * e = getenv("GGML_NODE_TRACE"); trace_k = e ? atoi(e) : 0; }
         if (trace_k > 0 && cgraph->n_nodes > 1000 && g_trace_seen + 1 == trace_k) { trace_on = 1; g_trace_n = 0; }
     }
+#ifdef GGML_USE_CPU_SDOT
+    g_bskip_n = 0;
+#endif
     for (int node_n = 0; node_n < cgraph->n_nodes && atomic_load_explicit(&tp->abort, memory_order_relaxed) != node_n; node_n++) {
         struct ggml_tensor * node = cgraph->nodes[node_n];
 
@@ -3789,6 +3913,11 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         if ((node->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) {
             continue;
         }
+#ifdef GGML_USE_CPU_SDOT
+        if (g_bskip_n && ggml_cpu_bskip_take(node_n)) {
+            continue;   // already computed in an earlier batch (its barrier came with that batch)
+        }
+#endif
 
         // nodes that produce zero elements (state-reset FILL/GET_ROWS/CPY with 0 rows) do nothing: skip them and their barrier on every thread
         if (ggml_nelements(node) == 0) {
@@ -3801,10 +3930,19 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         const int64_t prof_t0 = ((g_prof_on || trace_on) && state->ith == 0) ? ggml_time_us() : 0;
         const bool tiny = ggml_cpu_tiny_enabled() && params.nth > 1 && ggml_cpu_node_tiny(node);
         if (!tiny) { wpf_done = false; chain_start = node_n + 1; }
-        const int n_fused = (!tiny || node->op == GGML_OP_SOFT_MAX) ? ggml_cpu_try_fuse_ops(cgraph, node_n, &params, cplan) : 0;   // the router chain starts at a (tiny) SOFT_MAX
+        int n_fused = 0; bool batched = false;
+#ifdef GGML_USE_CPU_SDOT
+        if (!tiny && params.nth > 1 && !ggml_cpu_disable_fusion && !cplan->use_ref && ggml_cpu_batch_enabled()) {
+            const int r = ggml_cpu_batch(cgraph, node_n, &params);
+            if (r >= 0) { batched = true; n_fused = r; }
+        }
+#endif
+        if (!batched) n_fused = (!tiny || node->op == GGML_OP_SOFT_MAX) ? ggml_cpu_try_fuse_ops(cgraph, node_n, &params, cplan) : 0;   // the router chain starts at a (tiny) SOFT_MAX
         struct ggml_tensor * prof_node = node;
         if (n_fused > 0) {
             node_n += n_fused;
+        } else if (batched) {
+            // done in ggml_cpu_batch
         } else if (tiny) {
             if (state->ith != 0 && ggml_cpu_wpf_enabled() && !wpf_done) {
                 // idle during the chain of tiny nodes: pull the next big matmul's weights into this CMG's L2

@@ -13,6 +13,7 @@ long ggml_sdot_prefetch(const struct ggml_tensor * op, int ith, int nth);
 // their input: the two matmuls and the GLU become one pass, one barrier; only the SwiGLU result is written (into glu's buffer).
 struct ggml_compute_params;
 bool ggml_sdot_glu_eligible(const struct ggml_tensor * gate, const struct ggml_tensor * up, const struct ggml_tensor * glu, int nth);
+bool ggml_sdot_batchable(const struct ggml_tensor * op, int nth);   // barrier-free decode MUL_MAT / MUL_MAT_ID (batchable)
 void ggml_sdot_glu_compute(const struct ggml_compute_params * params, struct ggml_tensor * gate, struct ggml_tensor * up, struct ggml_tensor * glu);
 #ifdef __cplusplus
 }

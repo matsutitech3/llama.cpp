@@ -100,9 +100,82 @@ static int run_glu(bool moe, int K, int M, int E, int n_used, int nth) {
     return rel < 1e-2 ? 0 : 1;
 }
 
+// batching of independent decode matmuls (GGML_BATCH): graph with a node jumped over (a2, a3), a GLU triple, an f32 GEMV, a MoE
+// one-token matmul and a matmul that depends on a jumped node; gallocr reuses intermediate buffers. Reference: stock weights, 1 thread.
+static int run_batch(int nth, int K) {
+    const int MA = 256, MB = 64, MG = 512, MF = 128, E = 8, U = 4;
+    std::vector<std::vector<float>> wf(7);
+    const int dims[7][3] = { {K, MA, 1}, {K, MB, 1}, {K, MG, 1}, {K, MG, 1}, {K, MF, 1}, {MA, 64, 1}, {K, 128, E} };
+    for (int i = 0; i < 7; i++) { wf[i].resize((size_t) dims[i][0] * dims[i][1] * dims[i][2]); for (auto & v : wf[i]) v = frand(); }
+    std::vector<float> xf(K); for (auto & v : xf) v = frand() * 2.f;
+    std::vector<int32_t> ids = {5, 1, 7, 2};
+    std::vector<std::vector<float>> out[2];
+    for (int variant = 0; variant < 2; variant++) {
+        ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, variant ? nth : 1);
+        ggml_init_params ip = { 1 << 20, nullptr, true };
+        ggml_context * cw = ggml_init(ip), * cf = ggml_init(ip), * ca = ggml_init(ip);
+        ggml_tensor * W[7];
+        for (int i = 0; i < 7; i++) W[i] = i == 4 ? ggml_new_tensor_2d(cf, GGML_TYPE_F32, K, MF) : ggml_new_tensor_3d(cw, GGML_TYPE_Q4_0, dims[i][0], dims[i][1], dims[i][2]);
+        ggml_backend_buffer_t bw = ggml_backend_alloc_ctx_tensors_from_buft(cw, variant ? ggml_backend_cpu_sdot_buffer_type() : ggml_backend_cpu_buffer_type());
+        ggml_backend_buffer_t bf = ggml_backend_alloc_ctx_tensors_from_buft(cf, ggml_backend_cpu_buffer_type());
+        for (int i = 0; i < 7; i++) {
+            if (i == 4) { ggml_backend_tensor_set(W[i], wf[i].data(), 0, wf[i].size() * 4); continue; }
+            std::vector<uint8_t> q(ggml_row_size(GGML_TYPE_Q4_0, dims[i][0]) * dims[i][1] * dims[i][2]);
+            ggml_quantize_chunk(GGML_TYPE_Q4_0, wf[i].data(), q.data(), 0, (int64_t) dims[i][1] * dims[i][2], dims[i][0], nullptr);
+            ggml_backend_tensor_set(W[i], q.data(), 0, q.size());
+        }
+        ggml_tensor * x = ggml_new_tensor_2d(ca, GGML_TYPE_F32, K, 1); ggml_set_input(x);
+        ggml_tensor * id = ggml_new_tensor_2d(ca, GGML_TYPE_I32, U, 1); ggml_set_input(id);
+        ggml_tensor * a  = ggml_mul_mat(ca, W[0], x);
+        ggml_tensor * a3 = ggml_silu(ca, ggml_scale(ca, a, 0.5f));
+        ggml_tensor * b  = ggml_mul_mat(ca, W[1], x);
+        ggml_tensor * y  = ggml_swiglu_split(ca, ggml_mul_mat(ca, W[2], x), ggml_mul_mat(ca, W[3], x));
+        ggml_tensor * f  = ggml_mul_mat(ca, W[4], x);
+        ggml_tensor * c  = ggml_mul_mat(ca, W[5], a3);
+        ggml_tensor * m  = ggml_mul_mat_id(ca, W[6], ggml_reshape_3d(ca, x, K, 1, 1), id);
+        ggml_tensor * outs[6] = { ggml_scale(ca, b, 1.0f), ggml_scale(ca, y, 1.0f), ggml_scale(ca, f, 1.0f), ggml_scale(ca, c, 1.0f), ggml_scale(ca, m, 1.0f), ggml_scale(ca, a3, 1.0f) };
+        ggml_cgraph * g = ggml_new_graph(ca);
+        ggml_build_forward_expand(g, a3); ggml_build_forward_expand(g, b); ggml_build_forward_expand(g, y); ggml_build_forward_expand(g, f);
+        ggml_build_forward_expand(g, c); ggml_build_forward_expand(g, m);
+        for (auto * o : outs) { ggml_set_output(o); ggml_build_forward_expand(g, o); }
+        ggml_gallocr_t ga = ggml_gallocr_new(ggml_backend_cpu_buffer_type());
+        ggml_gallocr_alloc_graph(ga, g);
+        ggml_backend_tensor_set(x, xf.data(), 0, xf.size() * 4); ggml_backend_tensor_set(id, ids.data(), 0, ids.size() * 4);
+        ggml_backend_graph_compute(be, g);
+        for (auto * o : outs) { std::vector<float> v(ggml_nelements(o)); ggml_backend_tensor_get(o, v.data(), 0, v.size() * 4); out[variant].push_back(v); }
+        ggml_gallocr_free(ga); ggml_backend_buffer_free(bw); ggml_backend_buffer_free(bf); ggml_free(cw); ggml_free(cf); ggml_free(ca); ggml_backend_free(be);
+    }
+    int bad = 0; const char * nm[6] = {"b", "swiglu", "f32", "c(dep)", "moe", "a3"};
+    for (int k = 0; k < 6; k++) {
+        double se = 0, sr = 0; for (size_t i = 0; i < out[0][k].size(); i++) { double d = out[0][k][i] - out[1][k][i]; se += d * d; sr += (double) out[0][k][i] * out[0][k][i]; }
+        const double rel = std::sqrt(se / (sr + 1e-30)); const bool ok = rel < 1e-2;
+        printf("BATCH K=%d nth=%d %-7s rel_rms_err=%.2e %s\n", K, nth, nm[k], rel, ok ? "OK" : "FAIL"); bad += !ok;
+    }
+    return bad;
+}
+
 int main() {
     int bad = 0;
     const bool sk_only = getenv("SDOT_TEST_SK_ONLY") != nullptr;   // only the stream-K shapes (the full suite takes 15+ min in qemu)
+    if (getenv("SDOT_TEST_BATCH_ONLY")) {
+        std::vector<int> nths = {4, 8, 12}; if (getenv("SDOT_TEST_BIG")) { nths.push_back(24); nths.push_back(48); }   // 24 / 48 natively only
+        for (int rep = 0; rep < (getenv("SDOT_TEST_BIG") ? 20 : 3); rep++) for (int nth : nths) for (int K : {512, 2048}) bad += run_batch(nth, K);
+        printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
+        return bad != 0;
+    }
+    if (getenv("SDOT_TEST_KM_ONLY")) {   // blocked multi-token kernel: dense 2..131 tokens, ragged M, bf16; MoE verification + prefill
+        for (int nth : {4, 12}) {
+            for (int T : {2, 3, 4, 5, 7, 8, 9, 13, 16, 19, 40}) { bad += run(false, 512, 96, 0, 0, T, nth); bad += run(false, 256, 260, 0, 0, T, nth); }
+            bad += run(false, 2048, 512, 0, 0, 131, nth); bad += run(false, 8192, 64, 0, 0, 3, nth);
+            g_bf16 = true; for (int T : {2, 5, 9, 19}) bad += run(false, 512, 128, 0, 0, T, nth); g_bf16 = false;
+            g_q6 = true; for (int T : {3, 8}) bad += run(false, 256, 260, 0, 0, T, nth); g_q6 = false;
+            for (int bc = 0; bc < 2; bc++) { g_bcast = bc; for (int T : {2, 3, 4, 5, 8}) { bad += run(true, 512, 256, 6, 4, T, nth); bad += run(true, 256, 64, 8, 8, T, nth); } }
+            g_bcast = false;
+            for (int T : {9, 37, 64}) bad += run(true, 256, 64, 8, 2, T, nth);
+        }
+        printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
+        return bad != 0;
+    }
     if (getenv("SDOT_TEST_GLU_ONLY")) {   // fused gate/up/SwiGLU nodes (run with GGML_FUSE_GLU=1 GGML_FUSE_DEBUG=1)
         for (int nth : {4, 8, 12, 24}) {
             for (auto km : {std::pair<int, int>{2048, 512}, {512, 2048}, {1024, 64}, {4096, 256}}) bad += run_glu(false, km.first, km.second, 0, 0, nth);

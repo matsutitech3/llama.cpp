@@ -1,6 +1,9 @@
 #!/bin/bash
 #SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:45:00 -J sdot-verify -o /home/users/satoshi.matsuoka/sdot-verify-%j.log
 # Each PART runs on its own node (submit-verify.sh submits them as one batch after the build).
+#   oldA / batA : mirrored A/B, defaults vs everything from this session off / vs GGML_BATCH=0, tg128 r=3 x2   expected ~6 min each
+#   ppK    : 1..512-token pass throughput, blocked kernel vs GGML_SDOT_KM=0 (x2)   expected ~12 min
+#   specK  : MTP d3/d4, blocked kernel vs KM=0   expected ~8 min
 #   test   : test-sdot, test-fa, test-gdn, test-sync (native, all thread counts)                              expected ~4 min
 #   dprof  : N=1 decode op profile + roofline table, all new features on                                      expected ~5 min
 #   armA   : tg64+pp512, HBAR=0 TINY=0 WPF=0 (central barrier, no tiny chains, no weight prefetch)           expected ~7 min
@@ -35,6 +38,9 @@ case ${PART:-?} in
 test)
   echo "== test-sdot"; $B/test-sdot 2>&1 | grep -v OK | head -n 8; echo "(lines above are non-OK; none = pass)"
   echo "== test-sdot, fused gate/up/SwiGLU (dense + MoE)"; SDOT_TEST_GLU_ONLY=1 GGML_FUSE_GLU=1 GGML_FUSE_DEBUG=1 $B/test-sdot 2>&1 | grep -E "glu fused|FAIL|ALL OK"
+  echo "== test-sdot, blocked multi-token kernel (dense 2..131 tokens, MoE verification grouped by expert, MoE prefill)"; SDOT_TEST_KM_ONLY=1 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK"
+  echo "== test-sdot, batching of independent decode matmuls (gallocr buffer reuse, 4/8/12 threads) + 48 threads"; SDOT_TEST_BATCH_ONLY=1 SDOT_TEST_BIG=1 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK"
+  echo "== test-sdot, all paths with the previous kernels (GGML_SDOT_KM=0 GGML_BATCH=0)"; GGML_SDOT_KM=0 GGML_BATCH=0 SDOT_TEST_KM_ONLY=1 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK"
   echo "== test-sdot, stream-K + MoE prefetch + tiny prefetch on"; GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1 $B/test-sdot 2>&1 | grep -v " OK$" | head -n 8; echo "(lines above are non-OK; ALL OK = pass)"
   echo "== test-fa"; $B/test-fa 2>&1 | tail -n 1
   echo "== test-gdn"; $B/test-gdn 2>&1 | grep -v " OK$" | head -n 8
@@ -81,18 +87,29 @@ defA)
   runy noroute "GGML_FUSE_ROUTE=0"
   runy default "GGML_X=0"
   runy noroute "GGML_FUSE_ROUTE=0" ;;
-skA|pfA|tpA|allA|gluA|gluB|pfd16|pfd64|pfd128|comboA)
+skA|pfA|tpA|allA|gluA|gluB|pfd16|pfd64|pfd128|comboA|batA|oldA)
   # mirrored A/B of one new option against the defaults, same node, tg128 r=3 x2                                  expected ~6 min each
   echo "== node info"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
   case $PART in skA) A="GGML_SPLITK=1";; pfA) A="GGML_SDOT_MOEPF=1";; tpA) A="GGML_TINY_PF=1";; allA) A="GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1";;
     gluA) A="GGML_FUSE_GLU=1";; gluB) A="GGML_FUSE_GLU=1 GGML_SDOT_GLUPF=0";;
     pfd16) A="GGML_SDOT_PFD=16";; pfd64) A="GGML_SDOT_PFD=64";; pfd128) A="GGML_SDOT_PFD=128";;
-    comboA) A="GGML_FUSE_GLU=1 GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1";; esac
+    comboA) A="GGML_FUSE_GLU=1 GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1";;
+    batA) A="GGML_BATCH=0";;
+    oldA) A="GGML_BATCH=0 GGML_FUSE_GLU=0 GGML_SPLITK=0 GGML_SDOT_MOEPF=0 GGML_TINY_PF=0 GGML_SDOT_KM=0";; esac
   runy() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" timeout -s KILL 330 $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
   runy default "GGML_X=0"
   runy arm "$A"
   runy default "GGML_X=0"
   runy arm "$A" ;;
+ppK)
+  # blocked multi-token kernel vs previous kernels: throughput of 1..512-token passes (verification and prefill), same node   expected ~12 min
+  for cfg in "GGML_X=0" "GGML_SDOT_KM=0" "GGML_X=0"; do echo "-- $cfg"; env $cfg timeout -s KILL 400 $BENCH -p 1,2,3,4,5,8,16,64,512 -n 0 -r 3 2>&1 | grep -E " pp[0-9]+ " | sed 's/|  *//g' | awk '{print $(NF-3), $(NF-2), $(NF-1), $NF}'; done ;;
+specK)
+  # MTP speculative decoding (verification passes of 3-5 tokens), defaults vs previous kernels                                expected ~8 min
+  spec "code d3" "$CODE" --spec-draft-n-max 3
+  spec "code d4" "$CODE" --spec-draft-n-max 4
+  GGML_SDOT_KM=0 spec "code d3 KM=0" "$CODE" --spec-draft-n-max 3
+  GGML_SDOT_KM=0 spec "code d4 KM=0" "$CODE" --spec-draft-n-max 4 ;;
 ppT)
   # throughput of small prefill / verification passes: ideal is bandwidth-bound, i.e. T tokens in about the time of one          expected ~6 min
   $BENCH -p 1,2,3,4,6,8,16,64,512 -n 0 -r 3 2>&1 | grep -E "pp[0-9]+|tg" | sed 's/|  *//g' | cut -c1-150 ;;
@@ -105,12 +122,13 @@ ppP)
 trace3)
   # steady-state profile (first 8 graphs dropped) of the defaults, then with all new options on        expected ~8 min
   $BENCH -p 0 -n 32 -r 1 > /dev/null 2>&1   # warm the page cache / PLE pages first: the first run on a node is cold
-  for cfg in "GGML_X=0" "GGML_FUSE_GLU=1 GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1"; do
+  echo "== batch decisions (first 12)"; GGML_FUSE_DEBUG=1 timeout -s KILL 200 $BENCH -p 0 -n 4 -r 1 2>&1 >/dev/null | grep -E "^batch at" | head -n 12
+  for cfg in "GGML_X=0" "GGML_BATCH=0"; do
     echo "== profile, $cfg"
     env $cfg GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 400 $BENCH -p 0 -n 128 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | head -n 44
   done
-  echo "== node trace by-op summary, all options on"
-  GGML_FUSE_GLU=1 GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1 GGML_NODE_TRACE=10 timeout -s KILL 300 $BENCH -p 0 -n 24 -r 1 2>&1 >/dev/null | awk '/--- total|--- by op/{f=1} f' | head -n 30 ;;
+  echo "== node trace by-op summary, defaults"
+  GGML_NODE_TRACE=10 timeout -s KILL 300 $BENCH -p 0 -n 24 -r 1 2>&1 >/dev/null | awk '/--- total|--- by op/{f=1} f' | head -n 30 ;;
 sweep)
   echo "== node info"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
   runy() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" timeout -s KILL 330 $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }

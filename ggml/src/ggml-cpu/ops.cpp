@@ -10596,8 +10596,7 @@ void ggml_compute_forward_unary(
                 const int vlen = (int) svcntw();
                 for (int i = 0; i < cnt; i += vlen) {
                     const svbool_t pg = svwhilelt_b32_s32(i, cnt);
-                    const svfloat32_t e = ggml_v_expf(pg, svneg_f32_x(pg, svld1_f32(pg, x + i)));
-                    svst1_f32(pg, y + i, svdiv_f32_x(pg, svdup_n_f32(1.0f), svadd_n_f32_x(pg, e, 1.0f)));
+                    svst1_f32(pg, y + i, ggml_v_sigmoid(pg, svld1_f32(pg, x + i)));
                 }
             }
         }
@@ -10621,8 +10620,7 @@ void ggml_compute_forward_unary(
                 const int vlen = (int) svcntw();
                 for (int i = 0; i < (int) ne0; i += vlen) {
                     const svbool_t pg = svwhilelt_b32_s32(i, (int) ne0);
-                    const svfloat32_t e = ggml_v_expf(pg, svneg_f32_x(pg, svld1_f32(pg, x + i)));
-                    svst1_f32(pg, y + i, svdiv_f32_x(pg, svdup_n_f32(1.0f), svadd_n_f32_x(pg, e, 1.0f)));
+                    svst1_f32(pg, y + i, ggml_v_sigmoid(pg, svld1_f32(pg, x + i)));
                 }
             }
         }
@@ -11832,7 +11830,7 @@ static void ggml_compute_forward_dsv4_hc_pre_f32(
         const int64_t dv   = (tot + nth - 1) / nth;
         const int64_t u0   = dv * ith;
         const int64_t u1   = MIN(u0 + dv, tot);
-        const svfloat32_t one = svdup_n_f32(1.0f);
+        // (sigmoid via ggml_v_sigmoid: FRECPE + Newton, no FDIV)
         for (int64_t u = u0; u < u1; ++u) {
             const int64_t it = u / nvec;
             const int64_t i0 = (u % nvec) * VL;
@@ -11842,8 +11840,7 @@ static void ggml_compute_forward_dsv4_hc_pre_f32(
                 const svfloat32_t xv = svld1_f32(pg, (const float *) ((const char *) x->data + ih*nbx1 + it*nbx2) + i0);
                 if (gated) {
                     const svfloat32_t gv = svld1_f32(pg, (const float *) ((const char *) weights->data + ih*nbw1 + it*nbw2) + i0);
-                    const svfloat32_t ev = ggml_v_expf(pg, svneg_f32_x(pg, gv));
-                    const svfloat32_t wv = svdiv_f32_x(pg, one, svadd_f32_x(pg, one, ev));
+                    const svfloat32_t wv = ggml_v_sigmoid(pg, gv);
                     sum = svmla_f32_x(pg, sum, xv, wv);
                 } else {
                     const float wv = *(const float *) ((const char *) weights->data + ih*nbw0 + it*nbw1);

@@ -1158,6 +1158,26 @@ inline static svfloat32_t ggml_v_expf(svbool_t pg, svfloat32_t x) {
                      svsel_f32(c, svmul_f32_x(pg, svmla_f32_x(pg, s2, s2, j), s1), svmla_f32_x(pg, k, k, j)));
 }
 
+// 1/x without FDIV (A64FX: FDIV is unpipelined, ~100+ cycles per SVE vector): FRECPE table estimate (8 bits) + 2 Newton steps
+// with FRECPS (r' = r * (2 - x r)), ~23 bits. 1/inf = 0, 1/0 = inf, as with FDIV.
+inline static svfloat32_t ggml_v_recip(svbool_t pg, svfloat32_t x) {
+    svfloat32_t r = svrecpe_f32(x);
+    r = svmul_f32_x(pg, r, svrecps_f32(x, r));
+    r = svmul_f32_x(pg, r, svrecps_f32(x, r));
+    return r;
+}
+// 1/sqrt(x): FRSQRTE estimate + 2 FRSQRTS steps (r' = r * (3 - x r^2) / 2)
+inline static svfloat32_t ggml_v_rsqrt(svbool_t pg, svfloat32_t x) {
+    svfloat32_t r = svrsqrte_f32(x);
+    r = svmul_f32_x(pg, r, svrsqrts_f32(svmul_f32_x(pg, x, r), r));
+    r = svmul_f32_x(pg, r, svrsqrts_f32(svmul_f32_x(pg, x, r), r));
+    return r;
+}
+// 1 / (1 + exp(-x))
+inline static svfloat32_t ggml_v_sigmoid(svbool_t pg, svfloat32_t x) {
+    return ggml_v_recip(pg, svadd_n_f32_x(pg, ggml_v_expf(pg, svneg_f32_x(pg, x)), 1.0f));
+}
+
 // computes silu x/(1+exp(-x)) in single precision vector
 inline static svfloat32_t ggml_v_silu(svbool_t pg, svfloat32_t x) {
     const svfloat32_t one = svdup_n_f32_x(pg, 1.0f);
@@ -1165,14 +1185,14 @@ inline static svfloat32_t ggml_v_silu(svbool_t pg, svfloat32_t x) {
     const svfloat32_t neg_x = svsub_f32_x(pg, zero, x);
     const svfloat32_t exp_neg_x = ggml_v_expf(pg, neg_x);
     const svfloat32_t one_plus_exp_neg_x = svadd_f32_x(pg, one, exp_neg_x);
-    return svdiv_f32_x(pg, x, one_plus_exp_neg_x);
+    return svmul_f32_x(pg, x, ggml_v_recip(pg, one_plus_exp_neg_x));
 }
 
 // gelu_quick(x) = x / (1 + exp(-1.702 x)); x stays the numerator so it cannot overflow
 inline static svfloat32_t ggml_v_gelu_quick(svbool_t pg, svfloat32_t x) {
     const svfloat32_t one = svdup_n_f32_x(pg, 1.0f);
     const svfloat32_t exp_cx = ggml_v_expf(pg, svmul_n_f32_x(pg, x, GELU_QUICK_COEF));
-    return svdiv_f32_x(pg, x, svadd_f32_x(pg, one, exp_cx));
+    return svmul_f32_x(pg, x, ggml_v_recip(pg, svadd_f32_x(pg, one, exp_cx)));
 }
 
 #elif defined(__ARM_NEON) && defined(__aarch64__)
