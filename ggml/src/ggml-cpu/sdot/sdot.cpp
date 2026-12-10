@@ -447,6 +447,12 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
     }
 
     bool compute_forward(struct ggml_compute_params * params, struct ggml_tensor * op) override {
+        if (params->ith == 0) {
+            static long mm[3] = {0, 0, 0};
+            static const bool reg = [] { if (getenv("GGML_SDOT_STATS")) atexit([] { fprintf(stderr, "SDOT_STATS mul_mat calls: q4_0=%ld bf16=%ld q6_K=%ld\n", mm[0], mm[1], mm[2]); }); return true; }();
+            (void) reg;
+            if (op->op == GGML_OP_MUL_MAT) mm[op->src[0]->type == GGML_TYPE_BF16 ? 1 : op->src[0]->type == GGML_TYPE_Q6_K ? 2 : 0]++;
+        }
         if (op->op == GGML_OP_MUL_MAT) { mul_mat(params, op); return true; }
         if (op->op == GGML_OP_MUL_MAT_ID) { mul_mat_id(params, op); return true; }
         return false;
