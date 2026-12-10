@@ -30,6 +30,7 @@ if want speed; then
   run "B tg64 UNARYFLAT=0"      tg GGML_UNARY_FLAT=0
   run "B tg64 Q6=0"             tg GGML_SDOT_Q6=0
   run "B tg64 NOPRIV"           tg GGML_SDOT_NOPRIV=1
+  run "B tg64 PRELOAD=0"        tg GGML_PRELOAD_TENSORS=0
   run "B tg64 (rerun)"          tg
 fi
 if want prof; then

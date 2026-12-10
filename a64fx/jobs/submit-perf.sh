@@ -1,0 +1,11 @@
+#!/bin/bash
+# Run on the login node:  bash a64fx/jobs/submit-perf.sh
+# Build once, then correctness, same-job speed A/B arms and the op profiles on three separate nodes.
+cd ~/llama-sdot || exit 1
+J=a64fx/jobs
+bj=$(sbatch --parsable $J/sdot-build.sh) || exit 1
+D="--dependency=afterok:$bj"
+t=$(sbatch --parsable $D -J sdot-test  --export=ALL,SDOT_NOBUILD=1,PART=test  $J/sdot-quick.sh)
+s=$(sbatch --parsable $D -J sdot-speed --export=ALL,SDOT_NOBUILD=1,PART=speed $J/sdot-quick.sh)
+p=$(sbatch --parsable $D -J sdot-prof  --export=ALL,SDOT_NOBUILD=1,PART=prof  $J/sdot-quick.sh)
+echo "build=$bj test=$t speed=$s prof=$p"
