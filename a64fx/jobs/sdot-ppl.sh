@@ -5,7 +5,7 @@ set -u
 SRC=${SRC:-$HOME/llama-sdot}; cd $SRC
 export CC=clang CXX=clang++
 B=$SRC/build-sdot; M=$HOME/models/Qwen4-35B-A3B-Q4_0.gguf
-cmake --build $B -j 48 --target llama-perplexity ggml > $HOME/sdot-build4.log 2>&1 || { echo BUILD FAILED; grep -E "error" $HOME/sdot-build4.log | head; exit 1; }
+[ -n "${SDOT_NOBUILD:-}" ] || cmake --build $B -j 48 --target llama-perplexity ggml > $HOME/sdot-build4.log 2>&1 || { echo BUILD FAILED; grep -E "error" $HOME/sdot-build4.log | head; exit 1; }
 export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores OMP_WAIT_POLICY=active
 PIN="-t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100"
 cat README.md docs/*.md 2>/dev/null | head -c 600000 > $HOME/ppl.txt

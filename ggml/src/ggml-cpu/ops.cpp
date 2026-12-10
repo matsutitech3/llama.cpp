@@ -10551,7 +10551,8 @@ void ggml_compute_forward_unary(
 #if defined(__ARM_FEATURE_SVE) && defined(__aarch64__)
     // SILU / SIGMOID on contiguous f32: split the flat array across threads (a decode tensor is one row, so the row split left
     // 47 threads idle) and use the SVE expf for sigmoid (the generic path is scalar expf on one thread).
-    if ((op == GGML_UNARY_OP_SILU || op == GGML_UNARY_OP_SIGMOID) &&
+    static const bool flat_on = !(getenv("GGML_UNARY_FLAT") && atoi(getenv("GGML_UNARY_FLAT")) == 0);   // =0: previous path, for same-job A/B
+    if (flat_on && (op == GGML_UNARY_OP_SILU || op == GGML_UNARY_OP_SIGMOID) &&
         dst->src[0]->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 &&
         ggml_is_contiguous(dst->src[0]) && ggml_is_contiguous(dst)) {
         const int64_t n = ggml_nelements(dst);

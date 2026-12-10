@@ -1,0 +1,12 @@
+#!/bin/bash
+#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:30:00 -J sdot-build -o /home/users/satoshi.matsuoka/sdot-build-%j.log
+# Build everything once; the benchmark jobs then run with SDOT_NOBUILD=1 so they never touch the shared build tree concurrently.
+set -u
+SRC=${SRC:-$HOME/llama-sdot}; cd $SRC
+export CC=clang CXX=clang++
+B=$SRC/build-sdot
+cmake --build $B -j 48 --target llama-bench llama-perplexity ggml > $HOME/sdot-build6.log 2>&1 || { echo BUILD FAILED; grep -E "error" $HOME/sdot-build6.log | head; exit 1; }
+for t in test-sdot test-fa; do
+  clang++ -O2 -mcpu=a64fx -pthread -std=c++17 -Iggml/include a64fx/tools/$t.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm -o $B/$t 2>&1 | tail -3
+done
+git log --oneline -1; echo "== build done"
