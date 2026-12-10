@@ -77,7 +77,7 @@ yield)
 next)
   echo "== node info"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
   runn() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" timeout -s KILL 330 $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
-  runn gemv0 "GGML_HBAR=0 GGML_F32GEMV=0"; runn gemv1 "GGML_HBAR=0 GGML_F32GEMV=1"; runn gemv0 "GGML_HBAR=0 GGML_F32GEMV=0"; runn gemv1 "GGML_HBAR=0 GGML_F32GEMV=1"
+  runn gemv0 "GGML_HBAR=0 GGML_F32GEMV_MAXT=1"; runn gemv1 "GGML_HBAR=0 GGML_F32GEMV=1"; runn gemv0 "GGML_HBAR=0 GGML_F32GEMV_MAXT=1"; runn gemv1 "GGML_HBAR=0 GGML_F32GEMV=1"
   echo "== node trace: one decode token, stock barrier, GEMV on (idx op name shape tiny fused comp_us wait_us)"
   env GGML_NODE_TRACE=10 GGML_HBAR=0 GGML_F32GEMV=1 $BENCH -p 0 -n 24 -r 1 2>&1 >/dev/null | awk '/GGML_NODE_TRACE/{f=1} f' | head -n 340 ;;
 defA)
@@ -108,7 +108,7 @@ ppK)
 ppV1|ppV2)
   # pass throughput 4/8/64/512 tokens per arm, KM=0 (old kern_g) as the same-node reference in both jobs        expected ~10 min each
   timeout -s KILL 300 $BENCH -p 64,512 -n 0 -r 1 > /dev/null 2>&1   # warm-up (PLE rows of the prompt tokens come from Lustre)
-  if [ $PART = ppV1 ]; then ARMS=("GGML_X=0" "GGML_SDOT_TSPLIT=0 GGML_F32GEMV=0" "GGML_SDOT_KM=0 GGML_SDOT_TSPLIT=0 GGML_F32GEMV=0" "GGML_X=0")
+  if [ $PART = ppV1 ]; then ARMS=("GGML_X=0" "GGML_SDOT_TSPLIT=0 GGML_F32GEMV_MAXT=1" "GGML_SDOT_KM=0 GGML_SDOT_TSPLIT=0 GGML_F32GEMV_MAXT=1" "GGML_X=0")
   else ARMS=("GGML_SDOT_KM=0" "GGML_SDOT_KM_MAXT=1000 GGML_SDOT_L2KB=36" "GGML_SDOT_KM_MAXT=1000 GGML_SDOT_L1KB=16" "GGML_SDOT_KM_MAXT=1000 GGML_SDOT_KBDUP=1 GGML_SDOT_L2KB=36"); fi
   for cfg in "${ARMS[@]}"; do echo "-- $cfg"; env $cfg timeout -s KILL 300 $BENCH -p 4,8,64,512 -n 0 -r 3 2>&1 | grep -E " pp[0-9]+ " | sed 's/|  *//g' | awk '{print $(NF-4), $(NF-3), $(NF-2), $(NF-1)}'; done ;;
 specK)
@@ -118,7 +118,7 @@ specK)
   # MTP speculative decoding (verification passes of 3-5 tokens), defaults vs previous kernels                                expected ~8 min
   spec "code d3" "$CODE" --spec-draft-n-max 3
   spec "code d4" "$CODE" --spec-draft-n-max 4
-  GGML_SDOT_TSPLIT=0 GGML_F32GEMV=0 spec "code d3 old small-matmul paths" "$CODE" --spec-draft-n-max 3
+  GGML_SDOT_TSPLIT=0 GGML_F32GEMV_MAXT=1 spec "code d3 old small-matmul paths" "$CODE" --spec-draft-n-max 3
   spec "code d3 (again)" "$CODE" --spec-draft-n-max 3 ;;
 ppT)
   # throughput of small prefill / verification passes: ideal is bandwidth-bound, i.e. T tokens in about the time of one          expected ~6 min

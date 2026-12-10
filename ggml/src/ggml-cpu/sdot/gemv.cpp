@@ -23,13 +23,17 @@ void ggml_moe_topk_f32(const float * p, int n, int k, int32_t * ids) {
 
 typedef svfloat32_t v_f32 __attribute__((arm_sve_vector_bits(512)));
 
+static int gemv_maxt() {   // GGML_F32GEMV_MAXT=1: one token only (the previous behaviour)
+    static const int v = getenv("GGML_F32GEMV_MAXT") ? atoi(getenv("GGML_F32GEMV_MAXT")) : 16;
+    return v < 1 ? 1 : (v > 16 ? 16 : v);
+}
 bool ggml_f32_gemv_eligible(const struct ggml_tensor * dst) {
     static int en = -1;
     if (en < 0) { const char * e = getenv("GGML_F32GEMV"); en = e ? atoi(e) : 1; }
     if (!en) return false;
     const ggml_tensor * a = dst->src[0], * b = dst->src[1];
     return a->type == GGML_TYPE_F32 && b->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 &&
-           b->ne[1] >= 1 && b->ne[1] <= 16 && a->ne[2] == 1 && a->ne[3] == 1 && b->ne[2] == 1 && b->ne[3] == 1 &&   // up to 16 tokens
+           b->ne[1] >= 1 && b->ne[1] <= gemv_maxt() && a->ne[2] == 1 && a->ne[3] == 1 && b->ne[2] == 1 && b->ne[3] == 1 &&   // up to 16 tokens
            a->ne[0] % 64 == 0 && a->nb[0] == 4 && b->nb[0] == 4 && ggml_is_contiguous(b) && dst->nb[0] == 4;
 }
 
