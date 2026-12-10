@@ -15,7 +15,7 @@ extern "C" ggml_backend_buffer_type_t ggml_backend_cpu_sdot_buffer_type(void);
 static std::mt19937 rng(1234);
 static float frand() { return std::uniform_real_distribution<float>(-1.f, 1.f)(rng); }
 
-static bool g_bf16 = false, g_q6 = false;
+static bool g_bf16 = false, g_q6 = false, g_bcast = false;   // g_bcast: MUL_MAT_ID input has one row per token (ne11 = 1), as gate/up do
 static int run(bool moe, int K, int M, int E, int n_used, int T, int nth) {
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
     ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
@@ -26,7 +26,8 @@ static int run(bool moe, int K, int M, int E, int n_used, int T, int nth) {
     std::vector<uint8_t> wq(ggml_row_size(WT, K) * M * (moe ? E : 1));
     if (g_bf16) ggml_fp32_to_bf16_row(wf.data(), (ggml_bf16_t *) wq.data(), (int64_t) wf.size());
     else ggml_quantize_chunk(WT, wf.data(), wq.data(), 0, (int64_t) M * (moe ? E : 1), K, nullptr);
-    std::vector<float> xf((size_t) K * (moe ? n_used : 1) * T); for (auto & v : xf) v = frand() * 3.f;
+    const int ne11 = moe ? (g_bcast ? 1 : n_used) : 1;
+    std::vector<float> xf((size_t) K * ne11 * T); for (auto & v : xf) v = frand() * 3.f;
     std::vector<int32_t> ids((size_t) n_used * T);
     for (int t = 0; t < T; t++) { // distinct experts per token
         std::vector<int> p(E); for (int i = 0; i < E; i++) p[i] = i; std::shuffle(p.begin(), p.end(), rng);
@@ -40,7 +41,7 @@ static int run(bool moe, int K, int M, int E, int n_used, int T, int nth) {
         ggml_backend_buffer_t bw = variant ? ggml_backend_alloc_ctx_tensors_from_buft(cw, bs)
                                            : ggml_backend_alloc_ctx_tensors_from_buft(cw, ggml_backend_cpu_buffer_type());
         ggml_backend_tensor_set(w, wq.data(), 0, wq.size());
-        ggml_tensor * x = moe ? ggml_new_tensor_3d(ca, GGML_TYPE_F32, K, n_used, T) : ggml_new_tensor_2d(ca, GGML_TYPE_F32, K, T);
+        ggml_tensor * x = moe ? ggml_new_tensor_3d(ca, GGML_TYPE_F32, K, ne11, T) : ggml_new_tensor_2d(ca, GGML_TYPE_F32, K, T);
         ggml_tensor * id = moe ? ggml_new_tensor_2d(ca, GGML_TYPE_I32, n_used, T) : nullptr;
         ggml_tensor * o = moe ? ggml_mul_mat_id(ca, w, x, id) : ggml_mul_mat(ca, w, x);
         ggml_cgraph * g = ggml_new_graph(ca); ggml_build_forward_expand(g, o);
@@ -54,7 +55,7 @@ static int run(bool moe, int K, int M, int E, int n_used, int T, int nth) {
     double se = 0, sr = 0, mx = 0;
     for (size_t i = 0; i < out[0].size(); i++) { double d = out[0][i] - out[1][i]; se += d * d; sr += (double) out[0][i] * out[0][i]; mx = std::max(mx, std::fabs(d)); }
     const double rel = std::sqrt(se / (sr + 1e-30));
-    printf("%s%s K=%d M=%d E=%d used=%d T=%d nth=%d  rel_rms_err=%.2e max_abs=%.3g  %s\n", g_bf16 ? "[bf16] " : g_q6 ? "[q6_K] " : "", moe ? "MUL_MAT_ID" : "MUL_MAT   ", K, M, E, n_used, T, nth, rel, mx, rel < ((g_bf16 || g_q6) ? 3e-2 : 1e-2) ? "OK" : "FAIL");
+    printf("%s%s%s K=%d M=%d E=%d used=%d T=%d nth=%d  rel_rms_err=%.2e max_abs=%.3g  %s\n", g_bf16 ? "[bf16] " : g_q6 ? "[q6_K] " : "", g_bcast ? "[ne11=1] " : "", moe ? "MUL_MAT_ID" : "MUL_MAT   ", K, M, E, n_used, T, nth, rel, mx, rel < ((g_bf16 || g_q6) ? 3e-2 : 1e-2) ? "OK" : "FAIL");
     ggml_backend_free(be);
     return rel < ((g_bf16 || g_q6) ? 3e-2 : 1e-2) ? 0 : 1;
 }
@@ -65,6 +66,16 @@ int main() {
         for (int T : {1, 3, 8, 19, 40}) bad += run(false, 512, 96, 0, 0, T, nth);
         for (int T : {1, 2, 3, 9}) bad += run(false, 512, 260, 0, 0, T, nth);
         for (int T : {1, 5, 37}) bad += run(true, 256, 64, 8, 2, T, nth);
+    }
+    // few-token paths (decode and speculative verification, barrier-free): dense T up to 8, MoE up to 8 tokens
+    for (int nth : {1, 8, 48}) {
+        for (int T : {2, 3, 4, 5, 6, 7, 8, 9}) { bad += run(false, 2048, 512, 0, 0, T, nth); bad += run(false, 512, 260, 0, 0, T, nth); }
+        for (int T : {3, 5}) bad += run(false, 4096, 128, 0, 0, T, nth);   // T*nb > 512: shared path
+        for (int bc = 0; bc < 2; bc++) {
+            g_bcast = bc;
+            for (int T : {1, 2, 3, 4, 5, 6, 8, 9}) { bad += run(true, 512, 256, 16, 8, T, nth); bad += run(true, 256, 64, 8, 4, T, nth); }
+        }
+        g_bcast = false;
     }
     for (int nth : {8, 24, 48})
         for (int M : {32, 48, 96, 512, 100, 260})

@@ -418,11 +418,15 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
     // decode paths without internal barrier: every thread quantizes what it needs into a private record area
     static bool dense_priv(const struct ggml_tensor * op) {
         const int64_t T = op->src[1]->ne[1] * op->src[1]->ne[2] * op->src[1]->ne[3], nb = op->src[0]->ne[0] / 32;
-        return T <= 2 && nb <= 128 && !(getenv("GGML_SDOT_NOPRIV") && atoi(getenv("GGML_SDOT_NOPRIV")));
+        // decode and speculative-verification passes (up to 8 tokens): each thread quantizes all T x nb blocks itself,
+        // which costs less than the barrier that the shared-record path needs
+        return T <= 8 && nb <= 128 && T * nb <= 512 && !(getenv("GGML_SDOT_NOPRIV") && atoi(getenv("GGML_SDOT_NOPRIV")));
     }
     static bool moe_priv(const struct ggml_tensor * op) {
-        const int64_t P = op->src[2]->ne[0] * op->src[2]->ne[1];
-        return op->src[2]->ne[1] == 1 && P <= 16 && !(getenv("GGML_SDOT_NOPRIV") && atoi(getenv("GGML_SDOT_NOPRIV")));
+        // n_tok tokens x n_used slots; activation rows (one per token x source row) are tracked in a 64-bit mask
+        const int64_t n_tok = op->src[2]->ne[1], P = op->src[2]->ne[0] * n_tok, rows = op->src[1]->ne[1] * op->src[1]->ne[2];
+        return n_tok <= 8 && P <= 64 && rows <= 64 && op->src[1]->ne[2] == n_tok && op->src[2]->ne[0] <= 16 &&
+               !(getenv("GGML_SDOT_NOPRIV") && atoi(getenv("GGML_SDOT_NOPRIV")));
     }
     static size_t priv_stride(const struct ggml_tensor * op) {
         const int64_t nb = op->src[0]->ne[0] / 32;
@@ -430,7 +434,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             const int64_t T = op->src[1]->ne[1] * op->src[1]->ne[2] * op->src[1]->ne[3];
             return GGML_PAD((size_t) T * nb * 64, 256) + 256;
         }
-        return GGML_PAD((size_t) op->src[1]->ne[1] * nb * 64, 256) + 256;
+        return GGML_PAD((size_t) op->src[1]->ne[1] * op->src[1]->ne[2] * nb * 64, 256) + 256;
     }
 
     bool work_size(int n_threads, const struct ggml_tensor * op, size_t & size) override {
@@ -506,36 +510,41 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             run_tiles_r<false, 0>(wq, ws, (int) a, (int) b, xr, y, nullptr, (int) M, (int) nb, (int) T, b0, b1, do_rem);
     }
 
-    // single-token MoE: no routing tables, no shared records, no barrier. Each expert slot is processed by the threads
-    // of every CMG over that CMG's quarter of the tiles; a thread quantizes only the source rows it actually needs.
+    // few-token MoE (decode: 1 token, speculative verification: up to 8): no routing tables, no shared records, no barrier.
+    // Every (token, slot) pair is processed by the threads of every CMG over that CMG's quarter of the tiles; a thread
+    // quantizes only the source rows it actually needs. Weights of an expert shared by several pairs are streamed per pair
+    // (consecutive items of a thread are tiles of one pair, so a shared expert is often still in L2).
     static void mul_mat_id_priv(struct ggml_compute_params * params, struct ggml_tensor * op) {
         const ggml_tensor * src0 = op->src[0]; const ggml_tensor * src1 = op->src[1]; const ggml_tensor * ids = op->src[2];
         const int64_t K = src0->ne[0], M = src0->ne[1], n_exp = src0->ne[2], nb = K / 32, N = (M + 15) / 16;
-        const int64_t n_used = ids->ne[0], ne11 = src1->ne[1];
+        const int64_t n_used = ids->ne[0], n_tok = ids->ne[1], ne11 = src1->ne[1], P = n_used * n_tok;
         const int ith = params->ith, nth = params->nth;
         uint8_t * rec = (uint8_t *) GGML_PAD((uintptr_t) params->wdata, 256) + (size_t) ith * priv_stride(op);
-        int32_t eid[16];
-        for (int64_t s = 0; s < n_used; s++) {
-            eid[s] = *(const int32_t *) ((const char *) ids->data + s * ids->nb[0]);
-            GGML_ASSERT(eid[s] >= 0 && eid[s] < n_exp);
-        }
+        int32_t eid[64];
+        for (int64_t tk = 0; tk < n_tok; tk++)
+            for (int64_t s = 0; s < n_used; s++) {
+                const int32_t e = *(const int32_t *) ((const char *) ids->data + tk * ids->nb[1] + s * ids->nb[0]);
+                GGML_ASSERT(e >= 0 && e < n_exp);
+                eid[tk * n_used + s] = e;
+            }
         const int G = sdot_groups(nth), gsz = nth / G, g = ith / gsz, w = ith % gsz;
         int64_t glo, ghi; group_range(N, G, g, glo, ghi);
-        const int64_t qn = ghi - glo, W = n_used * qn;
+        const int64_t qn = ghi - glo, W = P * qn;
         if (qn == 0) return;
         int64_t a, b; thread_range(0, W, w, gsz, a, b);
-        uint32_t done = 0;
+        uint64_t done = 0;
         for (int64_t i = a; i < b;) {
-            const int64_t s = i / qn, t0 = glo + i % qn, run = std::min<int64_t>(qn - i % qn, b - i);
-            const int64_t r = s % ne11;
+            const int64_t p = i / qn, t0 = glo + i % qn, run = std::min<int64_t>(qn - i % qn, b - i);
+            const int64_t tk = p / n_used, s = p % n_used;
+            const int64_t r = tk * ne11 + s % ne11;   // activation row slot in this thread's private records
             if (!((done >> r) & 1)) {
-                const float * x = (const float *) ((const char *) src1->data + r * src1->nb[1]);
+                const float * x = (const float *) ((const char *) src1->data + (s % ne11) * src1->nb[1] + tk * src1->nb[2]);
                 for (int64_t bk = 0; bk < nb; bk++) quant_rec(x + bk * 32, rec + (size_t) (r * nb + bk) * 64);
-                done |= 1u << r;
+                done |= 1ull << r;
             }
-            const uint8_t * wq = (const uint8_t *) src0->data + (size_t) eid[s] * src0->nb[2];
+            const uint8_t * wq = (const uint8_t *) src0->data + (size_t) eid[p] * src0->nb[2];
             const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * 256);
-            float * row = (float *) ((char *) op->data + s * op->nb[1]);
+            float * row = (float *) ((char *) op->data + s * op->nb[1] + tk * op->nb[2]);
             float * const yp1[1] = { row };
             run_tiles<true, 0>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1);
             i += run;
