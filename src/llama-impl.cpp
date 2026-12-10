@@ -25,7 +25,7 @@ struct llama_logger_state {
 
 static llama_logger_state g_logger_state;
 
-void llama_prefetch_rows(const ggml_tensor * tensor, const int32_t * rows, size_t n_rows) {
+void llama_prefetch_rows(const ggml_tensor * tensor, const int32_t * rows, size_t n_rows, bool async) {
     if (!tensor || !tensor->data || !tensor->buffer || !ggml_backend_buffer_is_host(tensor->buffer) || n_rows == 0) {
         return;
     }
@@ -60,7 +60,11 @@ void llama_prefetch_rows(const ggml_tensor * tensor, const int32_t * rows, size_
         pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
     }
     const int64_t t_issue = ggml_time_us();
-    llama_prefetch(std::move(mr));
+    if (async) {
+        std::thread([mr = std::move(mr)]() mutable { llama_prefetch(std::move(mr)); }).detach();
+    } else {
+        llama_prefetch(std::move(mr));
+    }
     if (stats) {
         const int64_t t_ret = ggml_time_us();
         std::thread([pages = std::move(pages), t_issue, t_ret, n_rows] {

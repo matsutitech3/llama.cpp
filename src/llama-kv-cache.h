@@ -429,6 +429,10 @@ public:
     uint32_t get_n_kv() const;
     uint32_t get_n_kv_rows() const;
 
+    // lookahead for advisory work (page prefetch): the ubatch after the current one, or nullptr
+    const llama_ubatch * peek_next_ubatch() const { return i_cur + 1 < ubatches.size() ? &ubatches[i_cur + 1] : nullptr; }
+    bool is_first_ubatch() const { return i_cur == 0; }
+
     ggml_type type_k() const;
     ggml_type type_v() const;
 

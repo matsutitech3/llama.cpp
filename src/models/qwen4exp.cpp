@@ -1337,6 +1337,21 @@ void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
 
     GGML_ASSERT(mctx != nullptr);
 
+    // one token's n_heads row indices from its context ctx[0..n_gram-1] (token, then predecessors)
+    auto emit_rows = [&](const int64_t * ctx, int32_t * out) {
+        for (int64_t n = 2; n <= n_gram; ++n) {
+            uint64_t mixed = (uint64_t) ctx[0] * hparams.ple_layer_multipliers[0];
+            for (int64_t j = 1; j < n; ++j) {
+                mixed ^= (uint64_t) ctx[j] * hparams.ple_layer_multipliers[j];
+            }
+            const int64_t base = (n - 2) * per_gram;
+            for (int64_t g = 0; g < per_gram; ++g) {
+                const int64_t h_i = base + g;
+                out[h_i] = (int32_t) (mixed % hparams.ple_head_vocab_sizes[h_i] + hparams.ple_head_offsets[h_i]);
+            }
+        }
+    };
+
     for (int64_t i = 0; i < n_tokens; ++i) {
         // the preceding tokens would be ambiguous, see get_prev_tokens()
         GGML_ASSERT(ubatch->n_seq_id[i] == 1 && "PLE n-gram embeddings do not support tokens shared by multiple sequences");
@@ -1359,18 +1374,7 @@ void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
             ctx[s] = cut ? eos : t;
         }
 
-        for (int64_t n = 2; n <= n_gram; ++n) {
-            uint64_t mixed = (uint64_t) ctx[0] * hparams.ple_layer_multipliers[0];
-            for (int64_t j = 1; j < n; ++j) {
-                mixed ^= (uint64_t) ctx[j] * hparams.ple_layer_multipliers[j];
-            }
-            const int64_t base = (n - 2) * per_gram;
-            for (int64_t g = 0; g < per_gram; ++g) {
-                const int64_t h_i = base + g;
-                idx[i * n_heads + h_i] =
-                    (int32_t) (mixed % hparams.ple_head_vocab_sizes[h_i] + hparams.ple_head_offsets[h_i]);
-            }
-        }
+        emit_rows(ctx.data(), &idx[i * n_heads]);
     }
 
     {
@@ -1378,7 +1382,37 @@ void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
 
         const bool prefetch = model.can_prefetch.count(ple);
         if (prefetch) {
-            llama_prefetch_rows(ple, idx.data(), idx.size());
+            // LLAMA_PREFETCH_AHEAD=0 restores the old behaviour (prefetch only this ubatch, just before its gather).
+            // By default a ubatch is prefetched while the previous one computes: the prompt tokens are known up front,
+            // and landing 8k random 64 KiB pages takes 0.3-0.6 s on Lustre, longer than the gather can wait.
+            static const bool ahead = !(getenv("LLAMA_PREFETCH_AHEAD") && atoi(getenv("LLAMA_PREFETCH_AHEAD")) == 0);
+            if (!ahead || mctx->is_first_ubatch()) {
+                llama_prefetch_rows(ple, idx.data(), idx.size());
+            }
+            const llama_ubatch * nxt = ahead ? mctx->peek_next_ubatch() : nullptr;
+            if (nxt && nxt->token && ubatch->token && !ubatch->is_mixed() && !nxt->is_mixed() &&
+                ubatch->n_seqs == 1 && nxt->n_seqs == 1 && nxt->n_tokens > 0) {
+                // advisory only: predecessors are taken from the tail of this ubatch (same single sequence assumed),
+                // a wrong guess just prefetches a page that is not needed
+                const int64_t tail = std::min<int64_t>(n_prev, n_tokens);
+                std::vector<llama_token> seq(ubatch->token + (n_tokens - tail), ubatch->token + n_tokens);
+                seq.insert(seq.end(), nxt->token, nxt->token + nxt->n_tokens);
+                std::vector<int32_t> nidx(n_heads * nxt->n_tokens);
+                std::vector<int64_t> c(n_gram);
+                for (int64_t i = 0; i < nxt->n_tokens; ++i) {
+                    const int64_t pos = tail + i;
+                    bool cut = false;
+                    c[0] = seq[pos];
+                    for (int64_t s = 1; s < n_gram; ++s) {
+                        const int64_t q = pos - s;
+                        const llama_token t = (cut || q < 0) ? LLAMA_TOKEN_NULL : seq[q];
+                        cut = cut || t < 0 || t == eos;
+                        c[s] = cut ? eos : t;
+                    }
+                    emit_rows(c.data(), &nidx[i * n_heads]);
+                }
+                llama_prefetch_rows(ple, nidx.data(), nidx.size(), /*async=*/true);
+            }
         }
     }
 
