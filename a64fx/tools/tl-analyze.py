@@ -119,43 +119,32 @@ def tl(path):
 
 
 def pmu(path, nth):
+    # any GGML_PMU set: columns after 'instr' are the set's events. Parts: work/barrier summed over all threads, and
+    # work_t0/barrier_t0 for thread 0 alone (tiny nodes run on thread 0 only, so read their _t0 rows).
     rows = list(csv.DictReader(l for l in open(path) if not l.startswith('#')))
-    if rows and 'itlb_walk' in rows[0]:
-        return pmu2(rows, nth)
-    by = defaultdict(lambda: defaultdict(float))
+    if not rows:
+        return
+    evs = [c for c in rows[0].keys() if c not in ('node', 'label', 'calls', 'part', 'ns_sum_threads', 'cycles', 'instr')]
+    by = defaultdict(lambda: defaultdict(float)); t0 = {}
     for r in rows:
         lab = r['label'].split('|')
         shape = (' M=' + lab[3].split('x')[0]) if lab[0].startswith('MUL_MAT') else ''
-        k = lab[0] + '[' + lab[1] + ']' + shape + ('|' + lab[4] if len(lab) > 4 else '') + ('|bar' if r['part'] == 'barrier' else '')
+        part = {'work': '', 'barrier': '|bar', 'work_t0': '|t0', 'barrier_t0': '|bar|t0'}[r['part']]
+        k = lab[0] + '[' + lab[1] + ']' + shape + ('|' + lab[4] if len(lab) > 4 else '') + part
+        t0[k] = r['part'].endswith('t0')
         b = by[k]
-        for f in ('calls', 'ns_sum_threads', 'cycles', 'instr', 'stall_be', 'stall_fe', 'l1d_refill', 'l2d_refill'):
+        for f in ['calls', 'ns_sum_threads', 'cycles', 'instr'] + evs:
             b[f] += float(r[f])
-    print(f"== hardware counters by op ({nth} threads; ms = summed thread time / nth; GB/s from L2D refills x 256 B)")
-    print("   op                                   calls      ms    IPC  stall_be  stall_fe  L1refill/kinstr  L2 GB    GB/s")
-    tot = sum(b['ns_sum_threads'] for b in by.values())
-    for k, b in sorted(by.items(), key=lambda kv: -kv[1]['ns_sum_threads'])[:34]:
-        cyc = max(b['cycles'], 1)
-        ms = b['ns_sum_threads'] / nth / 1e6
-        gb = b['l2d_refill'] * 256 / 1e9
-        print(f"   {k:36s} {b['calls']:6.0f} {ms:8.2f} {b['instr']/cyc:6.2f} {b['stall_be']/cyc:8.2f} {b['stall_fe']/cyc:9.2f} {1000*b['l1d_refill']/max(b['instr'],1):15.1f} {gb:7.2f} {gb/max(ms,1e-9)*1000:7.1f}")
-    print(f"   (total {tot/nth/1e6:.2f} ms of thread time per thread)")
-
-
-def pmu2(rows, nth):
-    # GGML_PMU=2: instruction-cache refills and TLB walks per op (per thread, per call) and per 1000 instructions
-    by = defaultdict(lambda: defaultdict(float))
-    for r in rows:
-        lab = r['label'].split('|')
-        shape = (' M=' + lab[3].split('x')[0]) if lab[0].startswith('MUL_MAT') else ''
-        k = lab[0] + '[' + lab[1] + ']' + shape + ('|' + lab[4] if len(lab) > 4 else '') + ('|bar' if r['part'] == 'barrier' else '')
-        b = by[k]
-        for f in ('calls', 'ns_sum_threads', 'cycles', 'instr', 'l1i_refill', 'l1i_tlb_refill', 'dtlb_walk', 'itlb_walk'):
-            b[f] += float(r[f])
-    print(f"== instruction cache and TLB by op ({nth} threads; per call = per thread per call; tiny work = thread 0 alone)")
-    print("   op                                   calls      ms    IPC  cyc/call  L1I_refill/call  L1I_TLB/call  DTLB_walk/call  ITLB_walk/call  L1I_refill/kinstr")
-    for k, b in sorted(by.items(), key=lambda kv: -kv[1]['ns_sum_threads'])[:34]:
-        c = max(b['calls'], 1) * (1 if ('|tiny' in k and not k.endswith('|bar')) else nth)   # tiny work runs on thread 0 only
-        print(f"   {k:36s} {b['calls']:6.0f} {b['ns_sum_threads']/nth/1e6:8.2f} {b['instr']/max(b['cycles'],1):6.2f} {b['cycles']/c:9.0f} {b['l1i_refill']/c:16.1f} {b['l1i_tlb_refill']/c:13.2f} {b['dtlb_walk']/c:15.2f} {b['itlb_walk']/c:15.2f} {1000*b['l1i_refill']/max(b['instr'],1):18.1f}")
+    print(f"== hardware counters by op ({nth} threads). Rows without |t0: per thread per call, ms = thread time / nth.")
+    print("   Rows with |t0: thread 0 alone, per call, ms = thread 0 time. stall_* = fraction of cycles; others = count per call.")
+    hdr = ''.join(f"{e:>15s}" for e in evs)
+    print(f"   {'op':40s} {'calls':>6s} {'ms':>8s} {'IPC':>5s} {'cyc/call':>9s}{hdr}" + ("    GB/s" if 'l2d_refill' in evs else ''))
+    keys = sorted(by, key=lambda k: -(by[k]['ns_sum_threads'] / (1 if t0[k] else nth)))
+    for k in keys[:46]:
+        b = by[k]; div = max(b['calls'], 1) * (1 if t0[k] else nth); ms = b['ns_sum_threads'] / (1 if t0[k] else nth) / 1e6
+        cols = ''.join(f"{(b[e] / max(b['cycles'], 1)) if e.startswith('stall') else (b[e] / div):15.2f}" for e in evs)
+        gbs = f" {b['l2d_refill'] * 256 / 1e9 / max(ms, 1e-9) * 1000 * (1 if t0[k] else 1):7.1f}" if 'l2d_refill' in evs else ''
+        print(f"   {k:40s} {b['calls']:6.0f} {ms:8.2f} {b['instr'] / max(b['cycles'], 1):5.2f} {b['cycles'] / div:9.0f}{cols}{gbs}")
 
 
 if __name__ == '__main__':

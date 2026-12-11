@@ -4002,7 +4002,11 @@ static int pmu_open(void) {
         { PERF_TYPE_HARDWARE, PERF_COUNT_HW_CPU_CYCLES }, { PERF_TYPE_HARDWARE, PERF_COUNT_HW_INSTRUCTIONS },
         { PERF_TYPE_RAW, 0x01 /* L1I_CACHE_REFILL */ }, { PERF_TYPE_RAW, 0x02 /* L1I_TLB_REFILL */ },
         { PERF_TYPE_RAW, 0x34 /* DTLB_WALK */ }, { PERF_TYPE_RAW, 0x35 /* ITLB_WALK */ } };
-    const struct pmu_ev * ev = g_pmu_on == 2 ? ev2 : ev1;
+    static const struct pmu_ev ev3[PMU_NEV] = {
+        { PERF_TYPE_HARDWARE, PERF_COUNT_HW_CPU_CYCLES }, { PERF_TYPE_HARDWARE, PERF_COUNT_HW_INSTRUCTIONS },
+        { PERF_TYPE_RAW, 0x05 /* L1D_TLB_REFILL */ }, { PERF_TYPE_RAW, 0x2D /* L2D_TLB_REFILL */ },
+        { PERF_TYPE_RAW, 0x02 /* L1I_TLB_REFILL */ }, { PERF_TYPE_RAW, 0x01 /* L1I_CACHE_REFILL */ } };
+    const struct pmu_ev * ev = g_pmu_on == 3 ? ev3 : g_pmu_on == 2 ? ev2 : ev1;
     int lead = -1;
     for (int i = 0; i < PMU_NEV; i++) {
         struct perf_event_attr a; memset(&a, 0, sizeof a);
@@ -4028,14 +4032,16 @@ static void pmu_dump(void) {
     if (e) snprintf(fn, sizeof fn, "%s", e); else snprintf(fn, sizeof fn, "/tmp/ggml-pmu-%d.csv", (int) getpid());
     FILE * f = fopen(fn, "w"); if (!f) return;
     fprintf(f, "# graphs=%d skip=%ld set=%d\nnode,label,calls,part,ns_sum_threads,cycles,instr,%s\n", atomic_load(&g_pmu_graphs), g_pmu_skip, g_pmu_on,
+            g_pmu_on == 3 ? "l1d_tlb_refill,l2d_tlb_refill,l1i_tlb_refill,l1i_refill" :
             g_pmu_on == 2 ? "l1i_refill,l1i_tlb_refill,dtlb_walk,itlb_walk" : "stall_be,stall_fe,l1d_refill,l2d_refill");
     for (int n = 0; n < TL_MAXN; n++) {
         if (!g_pmu_label[n]) continue;
-        for (int p = 0; p < 2; p++) {
+        for (int p = 0; p < 4; p++) {   // 0 work, 1 barrier (all threads); 2 work, 3 barrier (thread 0 alone)
             uint64_t c[PMU_NEV] = {0}; double ns = 0; uint64_t calls = 0;
-            for (int t = 0; t < TL_MAXT; t++) if (g_pmu_tab[t]) { const struct pmu_acc * a = &g_pmu_tab[t][n]; for (int i = 0; i < PMU_NEV; i++) c[i] += a->c[p][i]; ns += a->ns[p] * 1000.0 / tl_ticks_per_us(); if (t == 0) calls = a->calls; }
+            for (int t = 0; t < (p >= 2 ? 1 : TL_MAXT); t++) if (g_pmu_tab[t]) { const struct pmu_acc * a = &g_pmu_tab[t][n]; for (int i = 0; i < PMU_NEV; i++) c[i] += a->c[p & 1][i]; ns += a->ns[p & 1] * 1000.0 / tl_ticks_per_us(); if (t == 0) calls = a->calls; }
             if (!calls) continue;
-            fprintf(f, "%d,%s,%llu,%s,%.0f,%llu,%llu,%llu,%llu,%llu,%llu\n", n, g_pmu_label[n], (unsigned long long) calls, p ? "barrier" : "work", ns,
+            static const char * pn[4] = { "work", "barrier", "work_t0", "barrier_t0" };
+            fprintf(f, "%d,%s,%llu,%s,%.0f,%llu,%llu,%llu,%llu,%llu,%llu\n", n, g_pmu_label[n], (unsigned long long) calls, pn[p], ns,
                     (unsigned long long) c[0], (unsigned long long) c[1], (unsigned long long) c[2], (unsigned long long) c[3], (unsigned long long) c[4], (unsigned long long) c[5]);
         }
     }
@@ -4102,7 +4108,7 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
     const int tl_on = g_tl_k > 0 && atomic_load(&g_tl_graph) + 1 == g_tl_k && state->ith < TL_MAXT;
     if (tl_on) { if (!g_tl_buf[state->ith]) g_tl_buf[state->ith] = (struct tl_ev *) malloc(sizeof(struct tl_ev) * TL_MAXN); g_tl_cnt[state->ith] = 0; }
 #if defined(__linux__)
-    if (g_pmu_on < 0 && state->ith == 0) { const char * e = getenv("GGML_PMU"); g_pmu_skip = getenv("GGML_PMU_SKIP") ? atol(getenv("GGML_PMU_SKIP")) : 0; g_pmu_on = (e && atoi(e) > 0) ? (atoi(e) == 2 ? 2 : 1) : 0; if (g_pmu_on) atexit(pmu_dump); }
+    if (g_pmu_on < 0 && state->ith == 0) { const char * e = getenv("GGML_PMU"); g_pmu_skip = getenv("GGML_PMU_SKIP") ? atol(getenv("GGML_PMU_SKIP")) : 0; g_pmu_on = (e && atoi(e) > 0) ? (atoi(e) >= 2 && atoi(e) <= 3 ? atoi(e) : 1) : 0; if (g_pmu_on) atexit(pmu_dump); }
     const int pmu_on = g_pmu_on > 0 && state->ith < TL_MAXT && atomic_load(&g_pmu_graphs) >= g_pmu_skip;
     if (pmu_on && g_pmu_fd == -1 && !atomic_load(&g_pmu_failed)) g_pmu_fd = pmu_open();
     if (pmu_on && !g_pmu_tab[state->ith]) g_pmu_tab[state->ith] = (struct pmu_acc *) calloc(TL_MAXN, sizeof(struct pmu_acc));

@@ -32,6 +32,9 @@ set -u
 #   ppN    : prefill MoE cost-balanced split + blocked SSM_CONV: greedy identity, mirrored pp512, profiles   expected ~14 min
 #   ilvA   : mirrored A/B tg128, defaults vs GGML_CPU_BUF_INTERLEAVE=1   expected ~9 min
 #   ilvP   : CPU buffers interleaved over nodes: SDOT placement, greedy identity, mirrored pp512, profile   expected ~13 min
+#   tinyB  : tiny-op cost microbenchmark (after weight streaming, page layout, warm/cold) + decode TLB counters   expected ~6 min
+#   tpfA   : mirrored A/B tg128, defaults vs GGML_TINY_PF=0   expected ~9 min
+#   tinyA  : mirrored A/B tg128, defaults vs GGML_TINY=0 (no thread-0 chains: every node parallel)   expected ~9 min
 #   pmu2   : instruction-cache refills and TLB walks per op, decode and prefill   expected ~6 min
 #   deep   : per-thread timeline (decode + prefill), hardware counters per node, host phases   expected ~10 min
 #   gdnC   : GDN column form for prefill: greedy, perplexity A/B, mirrored pp512+tg64, GDN profile   expected ~16 min
@@ -147,7 +150,7 @@ defA)
   runy noroute "GGML_FUSE_ROUTE=0"
   runy default "GGML_X=0"
   runy noroute "GGML_FUSE_ROUTE=0" ;;
-skA|pfA|tpA|allA|gluA|gluB|pfd16|pfd64|pfd128|comboA|batA|oldA|faA|numA|gdnA|dioA|newA|ilvA)
+skA|pfA|tpA|allA|gluA|gluB|pfd16|pfd64|pfd128|comboA|batA|oldA|faA|numA|gdnA|dioA|newA|ilvA|tpfA|tinyA)
   # mirrored A/B of one new option against the defaults, same node, tg128 r=3 x2                                  expected ~6 min each
   echo "== node info"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
   timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1   # warm-up: page cache (PLE rows on Lustre) before any measured arm
@@ -155,7 +158,7 @@ skA|pfA|tpA|allA|gluA|gluB|pfd16|pfd64|pfd128|comboA|batA|oldA|faA|numA|gdnA|dio
     gluA) A="GGML_FUSE_GLU=1";; gluB) A="GGML_FUSE_GLU=1 GGML_SDOT_GLUPF=0";;
     pfd16) A="GGML_SDOT_PFD=16";; pfd64) A="GGML_SDOT_PFD=64";; pfd128) A="GGML_SDOT_PFD=128";;
     comboA) A="GGML_FUSE_GLU=1 GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1";;
-    batA) A="GGML_BATCH=0";; faA) A="GGML_SDOT_FA_SMALL=0";; numA) A="GGML_SDOT_NUMA_MOVE=1";; gdnA) A="GGML_GDN_NUMA=1";; dioA) A="GGML_GETROWS_DIO=1";; newA) A="GGML_GETROWS_DIO=0 GGML_GDN_NUMA=0";; ilvA) A="GGML_CPU_BUF_INTERLEAVE=1";;
+    batA) A="GGML_BATCH=0";; faA) A="GGML_SDOT_FA_SMALL=0";; numA) A="GGML_SDOT_NUMA_MOVE=1";; gdnA) A="GGML_GDN_NUMA=1";; dioA) A="GGML_GETROWS_DIO=1";; newA) A="GGML_GETROWS_DIO=0 GGML_GDN_NUMA=0";; ilvA) A="GGML_CPU_BUF_INTERLEAVE=1";; tpfA) A="GGML_TINY_PF=0";; tinyA) A="GGML_TINY=0";;
     oldA) A="GGML_BATCH=0 GGML_FUSE_GLU=0 GGML_SPLITK=0 GGML_SDOT_MOEPF=0 GGML_TINY_PF=0 GGML_SDOT_KM=0";; esac
   runy() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" timeout -s KILL 330 $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
   # mirrored order A B B A: an A/A run (530091) showed the second slot about 1 tok/s low in A B A B
@@ -284,6 +287,18 @@ specO)
   spec "code d3" "$CODE" --spec-draft-n-max 3
   spec "code d4" "$CODE" --spec-draft-n-max 4
   spec "prose d2" "$PROSE" --spec-draft-n-max 2 ;;
+tinyB)
+  # root cause of the 2-4 us per tiny op on thread 0: a standalone chain of 8 tiny ops (256 or 2048 floats) on thread 0
+  # after all 48 threads stream 0..1024 MB (a matmul's weight stream), buffers one per 64 KiB page or packed in one page,
+  # cold or warmed by thread 0 just before; then GGML_PMU=3 (L1D/L2D TLB refills, L1I TLB and cache refills) for decode,
+  # with thread 0 recorded alone                                                                              expected ~6 min
+  clang -O2 -mcpu=a64fx -msve-vector-bits=512 -pthread a64fx/bench/bench-tiny.c -o /tmp/bench-tiny-$$ -lm || { echo "bench-tiny BUILD FAILED"; exit 1; }
+  echo "== bench-tiny (48 threads)"; timeout -s KILL 600 /tmp/bench-tiny-$$ 48; rm -f /tmp/bench-tiny-$$
+  timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1
+  D=/tmp/pmu3-$$; mkdir -p $D
+  GGML_PMU=3 GGML_PMU_SKIP=10 GGML_PMU_FILE=$D/pmu3-dec.csv timeout -s KILL 400 $BENCH -p 0 -n 64 -r 1 2>&1 | grep -E "GGML_PMU" | head -n 8
+  echo "######## DECODE TLB/ICACHE (GGML_PMU=3)"; [ -s $D/pmu3-dec.csv ] && python3 a64fx/tools/tl-analyze.py pmu $D/pmu3-dec.csv 48
+  mkdir -p $HOME/deep-prof && cp $D/*.csv $HOME/deep-prof/; rm -rf $D ;;
 pmu2)
   # instruction-cache refills and TLB walks per op (GGML_PMU=2) for decode and prefill: tests whether the 2-4 us of work and post
   # per tiny node is instruction fetch (L1I refills) or page walks (DTLB/ITLB walks after GB-sized weight streams)   expected ~6 min
