@@ -66,6 +66,27 @@ def tl(path):
     g = max(1, nth // 4)
     print("\n== work per thread (ms): " + " ".join(f"{wt[t]/1000:.2f}" for t in range(nth)))
     print("== work per CMG group (ms, mean of its threads): " + "  ".join(f"g{c}: {sum(wt[t] for t in range(c*g, min(nth,(c+1)*g)))/g/1000:.3f}" for c in range((nth + g - 1)//g)))
+    # thread 0 path: what fills its time between and around nodes (the serial tiny chains run here)
+    t0rows = sorted(((int(r['node']), float(r['t0_us']), float(r['t1_us']), float(r['t2_us']), int(r['flags'])) for r in rows if r['ith'] == '0'), key=lambda x: x[1])
+    gap = defaultdict(float); work = defaultdict(float); post = defaultdict(float); cnt = defaultdict(int)
+    prev_t2 = t0rows[0][1] if t0rows else 0.0
+    for n, a, b, c, f in t0rows:
+        k = 'tiny' if f & 1 else 'batched' if f & 2 else 'fused' if f & 4 else 'plain'
+        gap[k] += a - prev_t2; work[k] += b - a; post[k] += c - b; cnt[k] += 1; prev_t2 = c
+    T = sum(gap.values()) + sum(work.values()) + sum(post.values())
+    print(f"\n== thread 0 time split ({T/1000:.3f} ms): gap = loop overhead before the node starts, work = compute incl. dispatch/fusion/prefetch, post = after work (barrier or next-node checks)")
+    print("   kind       nodes   gap_ms  work_ms  post_ms   gap_us/node  work_us/node  post_us/node")
+    for k in sorted(cnt, key=lambda k: -(gap[k] + work[k] + post[k])):
+        print(f"   {k:9s} {cnt[k]:6d} {gap[k]/1000:8.3f} {work[k]/1000:8.3f} {post[k]/1000:8.3f} {gap[k]/cnt[k]:12.2f} {work[k]/cnt[k]:13.2f} {post[k]/cnt[k]:13.2f}")
+    # other threads: how long they wait in total for thread 0 and for each other
+    oth = defaultdict(float)
+    for r in rows:
+        if r['ith'] != '0':
+            oth[int(r['ith'])] += float(r['t2_us']) - float(r['t1_us'])
+    if oth:
+        v = sorted(oth.values())
+        print(f"== other threads, time in barriers per thread: min {v[0]/1000:.3f} ms, median {v[len(v)//2]/1000:.3f} ms, max {v[-1]/1000:.3f} ms")
+
     print("\n== top 20 nodes by imbalance + sync\n   node  op                         name                       ne                 span_us  useful   imbal    sync  active")
     for r in sorted(recs, key=lambda r: -(r['imb'] + r['sync']))[:20]:
         print(f"   {r['node']:5d} {r['op']:26s} {r['name'][:26]:26s} {r['ne']:18s} {r['span']:7.1f} {r['useful']:7.1f} {r['imb']:7.1f} {r['sync']:7.1f} {r['active']:5d}")
