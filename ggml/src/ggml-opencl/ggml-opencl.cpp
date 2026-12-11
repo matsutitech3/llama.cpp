@@ -1245,6 +1245,40 @@ static bool ggml_cl_hy_buft_is_ours(ggml_backend_buffer_type_t buft) {
     return buft && (buft->iface.get_name == ggml_cl_hy_buft_get_name || strcmp(ggml_backend_buft_name(buft), "CPU_REPACK") == 0);
 }
 
+// BF16 weights (the DSV4 indexer projections) stay BF16 in the shared buffers for the CPU. The OpenCL ops
+// expect them as F16 (the regular upload path converts), so the GPU gets a small F16 shadow copy (~25 MiB for
+// the whole model), created on first use.
+static cl_mem ggml_cl_hy_bf16_shadow(const ggml_tensor * t) {
+    static std::mutex mtx;
+    static std::unordered_map<const void *, cl_mem> cache;
+    std::lock_guard<std::mutex> lk(mtx);
+    auto it = cache.find(t->data);
+    if (it != cache.end()) {
+        return it->second;
+    }
+    if (!ggml_is_contiguous(t)) {
+        return nullptr;
+    }
+    auto * ctx = (ggml_backend_opencl_host_buffer_context *) t->buffer->context;
+    const size_t n = (size_t) ggml_nelements(t);
+    std::vector<ggml_fp16_t> h(n);
+    const uint16_t * src = (const uint16_t *) t->data;
+    for (size_t i = 0; i < n; ++i) {
+        const uint32_t bits = (uint32_t) src[i] << 16;
+        float f;
+        memcpy(&f, &bits, sizeof f);
+        h[i] = ggml_fp32_to_fp16(f);
+    }
+    cl_int err;
+    cl_mem mem = clCreateBuffer(ctx->backend_ctx->context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, n * sizeof(ggml_fp16_t), h.data(), &err);
+    if (err != CL_SUCCESS) {
+        GGML_LOG_ERROR("%s: clCreateBuffer failed: %d\n", __func__, err);
+        return nullptr;
+    }
+    cache[t->data] = mem;
+    return mem;
+}
+
 // Swaps tensor->extra of every tensor in hybrid buffers with a temporary ggml_tensor_extra_cl
 // for the duration of a graph, so the regular op implementations (which address tensors as
 // cl_mem + offset through ->extra) work on hybrid tensors unchanged. The previous extras
@@ -1261,6 +1295,14 @@ struct ggml_cl_hy_extra_guard {
         cl_mem mem; cl_ulong off;
         if (!ggml_cl_hy_locate(t, &mem, &off)) {
             return;
+        }
+        if (t->type == GGML_TYPE_BF16 && !t->view_src) {
+            cl_mem sh = ggml_cl_hy_bf16_shadow(t);
+            if (!sh) {
+                return;
+            }
+            mem = sh;
+            off = 0;
         }
         store.emplace_back();
         ggml_tensor_extra_cl & e = store.back();
@@ -1370,8 +1412,9 @@ static int ggml_cl_hy_supports_op_impl(ggml_backend_opencl_context * backend_ctx
     }
     // bf16 is stored as f16 in regular OpenCL buffers, the host buffers keep it as is
     for (int i = 0; i < GGML_MAX_SRC; ++i) {
-        if (op->src[i] && op->src[i]->type == GGML_TYPE_BF16 && ggml_cl_hy_is_host_buffer(op->src[i]->buffer)) {
-            return 0;
+        if (op->src[i] && op->src[i]->type == GGML_TYPE_BF16 && ggml_cl_hy_is_host_buffer(op->src[i]->buffer) &&
+            !(i == 0 && op->op == GGML_OP_MUL_MAT && !op->src[0]->view_src && ggml_is_contiguous(op->src[0]))) {
+            return 0;   // only BF16 weights of MUL_MAT get an F16 shadow copy
         }
     }
     switch (op->op) {
