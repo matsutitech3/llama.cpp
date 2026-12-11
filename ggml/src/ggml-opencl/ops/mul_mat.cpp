@@ -2685,11 +2685,13 @@ if (ne11 < 32) {
 static bool ggml_cl_mm_q4_0_dp4a_soa(ggml_backend_opencl_context * backend_ctx, const ggml_tensor * src0,
                                      const ggml_tensor * src1, ggml_tensor * dst) {
     static const char * env = getenv("GGML_OPENCL_Q4_0_SOA_DP4A");
-    const bool on = backend_ctx->has_integer_dot &&
-        (env ? atoi(env) != 0 : backend_ctx->adreno_gen == ADRENO_GPU_GEN::X2E);
-    if (!on) {
+    // 0: off, 1: two-term (q8 + q8 residual) activations, K' = 2K, 2: single-term q8 (faster, coarser)
+    // Default is off until the KL-divergence check against the f32-activation path passes.
+    const int mode = env ? atoi(env) : 0;
+    if (mode == 0 || !backend_ctx->has_integer_dot) {
         return false;
     }
+    const int rep = (mode == 2) ? 1 : 2;
     const int K = src0->ne[0];
     const int M = src0->ne[1];
     const int N = src1->ne[1];
@@ -2701,7 +2703,7 @@ static bool ggml_cl_mm_q4_0_dp4a_soa(ggml_backend_opencl_context * backend_ctx, 
         return false;
     }
     cl_kernel krep = backend_ctx->mul_mat.kernel_repack_q4_0_soa_ns;
-    cl_kernel kq   = backend_ctx->mul_mat.kernel_quant_a_q8_1;
+    cl_kernel kq   = (rep == 2) ? backend_ctx->mul_mat.kernel_quant_a_q8_1_x2 : backend_ctx->mul_mat.kernel_quant_a_q8_1;
     cl_kernel kd   = backend_ctx->mul_mat.kernel_gemm_noshuffle_q4_0_q8_1_dp4a_act_vload4;
     if (krep == nullptr || kq == nullptr || kd == nullptr) {
         return false;
@@ -2717,11 +2719,12 @@ static bool ggml_cl_mm_q4_0_dp4a_soa(ggml_backend_opencl_context * backend_ctx, 
     const int    nb       = K / 32;
     const size_t n_blocks = (size_t) N * nb;
 
-    backend_ctx->prealloc_w_q.allocate(context, (size_t) M * K / 2);
-    backend_ctx->prealloc_w_d.allocate(context, (size_t) M * nb * sizeof(cl_half));
-    backend_ctx->prealloc_moe_qa.allocate(context, (size_t) N * K * sizeof(cl_char));
-    backend_ctx->prealloc_moe_da.allocate(context, n_blocks * sizeof(cl_half));
-    backend_ctx->prealloc_moe_sa.allocate(context, n_blocks * sizeof(cl_half));
+    const int Kp = K * rep;   // effective K seen by the GEMM
+    backend_ctx->prealloc_w_q.allocate(context, (size_t) M * Kp / 2);
+    backend_ctx->prealloc_w_d.allocate(context, (size_t) M * nb * rep * sizeof(cl_half));
+    backend_ctx->prealloc_moe_qa.allocate(context, (size_t) N * Kp * sizeof(cl_char));
+    backend_ctx->prealloc_moe_da.allocate(context, n_blocks * rep * sizeof(cl_half));
+    backend_ctx->prealloc_moe_sa.allocate(context, n_blocks * rep * sizeof(cl_half));
 
     cl_int err;
     cl_buffer_region region;
@@ -2737,6 +2740,7 @@ static bool ggml_cl_mm_q4_0_dp4a_soa(ggml_backend_opencl_context * backend_ctx, 
     CL_CHECK(clSetKernelArg(krep, ai++, sizeof(cl_mem), &backend_ctx->prealloc_w_d.buffer));
     CL_CHECK(clSetKernelArg(krep, ai++, sizeof(int),    &M));
     CL_CHECK(clSetKernelArg(krep, ai++, sizeof(int),    &nb));
+    CL_CHECK(clSetKernelArg(krep, ai++, sizeof(int),    &rep));
     size_t r_local[1]  = { 64 };
     size_t r_global[1] = { (size_t) CEIL_DIV((size_t) M * nb, 64) * 64 };
     backend_ctx->enqueue_ndrange_kernel(krep, 1, r_global, r_local, dst);
@@ -2747,6 +2751,10 @@ static bool ggml_cl_mm_q4_0_dp4a_soa(ggml_backend_opencl_context * backend_ctx, 
     CL_CHECK(clSetKernelArg(kq, 2, sizeof(cl_mem), &backend_ctx->prealloc_moe_da.buffer));
     CL_CHECK(clSetKernelArg(kq, 3, sizeof(cl_mem), &backend_ctx->prealloc_moe_sa.buffer));
     CL_CHECK(clSetKernelArg(kq, 4, sizeof(cl_int), &tb));
+    if (rep == 2) {
+        const cl_int nbi = nb;
+        CL_CHECK(clSetKernelArg(kq, 5, sizeof(cl_int), &nbi));
+    }
     size_t q_local[1]  = { 64 };
     size_t q_global[1] = { (size_t) CEIL_DIV(n_blocks, 64) * 64 };
     backend_ctx->enqueue_ndrange_kernel(kq, 1, q_global, q_local, dst);
@@ -2761,7 +2769,7 @@ static bool ggml_cl_mm_q4_0_dp4a_soa(ggml_backend_opencl_context * backend_ctx, 
     CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_ulong), &offsetd));
     CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_int),   &M));
     CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_int),   &N));
-    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_int),   &K));
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_int),   &Kp));
     size_t d_local[3]  = { 64, 1, 1 };
     size_t d_global[3] = { 64, (size_t) CEIL_DIV(M, 64), (size_t) CEIL_DIV(N, 32) };
     backend_ctx->enqueue_ndrange_kernel(kd, 3, d_global, d_local, dst);
