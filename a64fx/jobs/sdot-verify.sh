@@ -289,6 +289,7 @@ pmu2)
   # per tiny node is instruction fetch (L1I refills) or page walks (DTLB/ITLB walks after GB-sized weight streams)   expected ~6 min
   timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1
   T=a64fx/tools/tl-analyze.py; D=/tmp/pmu2-$$; mkdir -p $D
+  echo "== page sizes: base $(getconf PAGESIZE) B; THP $(cat /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null); hugetlb pools:"; for h in /sys/kernel/mm/hugepages/*; do echo "   $(basename $h) total=$(cat $h/nr_hugepages) free=$(cat $h/free_hugepages)"; done
   GGML_PMU=2 GGML_PMU_SKIP=10 GGML_PMU_FILE=$D/pmu2-dec.csv timeout -s KILL 400 $BENCH -p 0 -n 64 -r 1 2>&1 | grep -E "GGML_PMU" | head -n 8
   echo "######## DECODE ICACHE/TLB"; [ -s $D/pmu2-dec.csv ] && python3 $T pmu $D/pmu2-dec.csv 48
   GGML_PMU=2 GGML_PMU_SKIP=1 GGML_PMU_FILE=$D/pmu2-pp.csv timeout -s KILL 400 $BENCH -p 512 -n 0 -r 2 2>&1 | grep -E "GGML_PMU" | head -n 8
