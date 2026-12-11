@@ -1420,7 +1420,7 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
         hy_guard = std::make_unique<ggml_cl_hy_extra_guard>(cgraph);
     }
 
-    const char * hy_last_op = nullptr; int64_t hy_last_t = 0; std::map<const char *, int64_t> hy_time;
+    const ggml_tensor * hy_last_op = nullptr; int64_t hy_last_t = 0, hy_graph_us = 0; std::map<std::string, int64_t> hy_time;
     int skip_cpy = -1;   // state copy already done by the delta-net kernel
     static const bool gdn_state_fuse = [] { const char * e = getenv("GGML_OPENCL_FUSE_GDN_STATE"); return !(e && e[0] == '0'); }();
     for (int i = 0; i < cgraph->n_nodes; i++) {
@@ -1442,13 +1442,22 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
             continue;
         }
 
-        if (hy_guard && ggml_cl_hy_trace_on()) {
+        if (ggml_cl_hy_trace_on()) {
             ggml_cl_hy_trace_add(std::string("exec     ") + ggml_op_name(node->op));
             if (ggml_cl_hy_trace_level() >= 2) {   // per-op GPU wall time (serializes the queue)
                 clFinish(backend_ctx->queue);
                 const int64_t t = ggml_time_us();
-                if (hy_last_op) { hy_time[hy_last_op] += t - hy_last_t; }
-                hy_last_op = ggml_op_name(node->op); hy_last_t = t;
+                if (hy_last_op) {
+                    hy_time[ggml_op_name(hy_last_op->op)] += t - hy_last_t;
+                    hy_graph_us += t - hy_last_t;
+                    if (t - hy_last_t > 8000) {
+                        fprintf(stderr, "slow %-16s %-30s %6.1f ms  src0 %s [%lld %lld %lld]\n", ggml_op_name(hy_last_op->op), hy_last_op->name,
+                                (t - hy_last_t) / 1000.0, hy_last_op->src[0] ? ggml_type_name(hy_last_op->src[0]->type) : "-",
+                                hy_last_op->src[0] ? (long long) hy_last_op->src[0]->ne[0] : 0, hy_last_op->src[0] ? (long long) hy_last_op->src[0]->ne[1] : 0,
+                                hy_last_op->src[0] ? (long long) hy_last_op->src[0]->ne[2] : 0);
+                    }
+                }
+                hy_last_op = node; hy_last_t = t;
             }
         }
 
@@ -1561,9 +1570,13 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
 
     if (hy_last_op) {
         clFinish(backend_ctx->queue);
-        hy_time[hy_last_op] += ggml_time_us() - hy_last_t;
+        const int64_t dt = ggml_time_us() - hy_last_t;
+        hy_time[ggml_op_name(hy_last_op->op)] += dt;
+        hy_graph_us += dt;
         for (auto & kv : hy_time) { ggml_cl_hy_trace_add_n(std::string("gpu_ms   ") + kv.first, kv.second / 1000); }
         ggml_cl_hy_trace_add_n("gpu_ms   (graphs)", 1);
+        static int hy_graph_idx = 0;
+        fprintf(stderr, "graph %d nodes %d gpu %.1f ms\n", hy_graph_idx++, cgraph->n_nodes, hy_graph_us / 1000.0);
     }
 
     return GGML_STATUS_SUCCESS;
