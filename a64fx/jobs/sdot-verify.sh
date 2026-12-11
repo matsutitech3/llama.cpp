@@ -34,6 +34,7 @@ set -u
 #   ilvP   : CPU buffers interleaved over nodes: SDOT placement, greedy identity, mirrored pp512, profile   expected ~13 min
 #   tinyB  : tiny-op cost microbenchmark (after weight streaming, page layout, warm/cold) + decode TLB counters   expected ~6 min
 #   tpfA   : mirrored A/B tg128, defaults vs GGML_TINY_PF=0   expected ~9 min
+#   binA   : mirrored A/B tg128, defaults vs GGML_BINOP_FLAT=0 (row loop for f32 MUL/ADD/SUB/DIV)   expected ~9 min
 #   tinyA  : mirrored A/B tg128, defaults vs GGML_TINY=0 (no thread-0 chains: every node parallel)   expected ~9 min
 #   pmu2   : instruction-cache refills and TLB walks per op, decode and prefill   expected ~6 min
 #   deep   : per-thread timeline (decode + prefill), hardware counters per node, host phases   expected ~10 min
@@ -150,7 +151,7 @@ defA)
   runy noroute "GGML_FUSE_ROUTE=0"
   runy default "GGML_X=0"
   runy noroute "GGML_FUSE_ROUTE=0" ;;
-skA|pfA|tpA|allA|gluA|gluB|pfd16|pfd64|pfd128|comboA|batA|oldA|faA|numA|gdnA|dioA|newA|ilvA|tpfA|tinyA)
+skA|pfA|tpA|allA|gluA|gluB|pfd16|pfd64|pfd128|comboA|batA|oldA|faA|numA|gdnA|dioA|newA|ilvA|tpfA|tinyA|binA)
   # mirrored A/B of one new option against the defaults, same node, tg128 r=3 x2                                  expected ~6 min each
   echo "== node info"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
   timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1   # warm-up: page cache (PLE rows on Lustre) before any measured arm
@@ -158,7 +159,7 @@ skA|pfA|tpA|allA|gluA|gluB|pfd16|pfd64|pfd128|comboA|batA|oldA|faA|numA|gdnA|dio
     gluA) A="GGML_FUSE_GLU=1";; gluB) A="GGML_FUSE_GLU=1 GGML_SDOT_GLUPF=0";;
     pfd16) A="GGML_SDOT_PFD=16";; pfd64) A="GGML_SDOT_PFD=64";; pfd128) A="GGML_SDOT_PFD=128";;
     comboA) A="GGML_FUSE_GLU=1 GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1";;
-    batA) A="GGML_BATCH=0";; faA) A="GGML_SDOT_FA_SMALL=0";; numA) A="GGML_SDOT_NUMA_MOVE=1";; gdnA) A="GGML_GDN_NUMA=1";; dioA) A="GGML_GETROWS_DIO=1";; newA) A="GGML_GETROWS_DIO=0 GGML_GDN_NUMA=0";; ilvA) A="GGML_CPU_BUF_INTERLEAVE=1";; tpfA) A="GGML_TINY_PF=0";; tinyA) A="GGML_TINY=0";;
+    batA) A="GGML_BATCH=0";; faA) A="GGML_SDOT_FA_SMALL=0";; numA) A="GGML_SDOT_NUMA_MOVE=1";; gdnA) A="GGML_GDN_NUMA=1";; dioA) A="GGML_GETROWS_DIO=1";; newA) A="GGML_GETROWS_DIO=0 GGML_GDN_NUMA=0";; ilvA) A="GGML_CPU_BUF_INTERLEAVE=1";; tpfA) A="GGML_TINY_PF=0";; tinyA) A="GGML_TINY=0";; binA) A="GGML_BINOP_FLAT=0";;
     oldA) A="GGML_BATCH=0 GGML_FUSE_GLU=0 GGML_SPLITK=0 GGML_SDOT_MOEPF=0 GGML_TINY_PF=0 GGML_SDOT_KM=0";; esac
   runy() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" timeout -s KILL 330 $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
   # mirrored order A B B A: an A/A run (530091) showed the second slot about 1 tok/s low in A B A B

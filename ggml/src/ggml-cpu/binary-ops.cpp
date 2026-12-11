@@ -1,5 +1,8 @@
 #include "binary-ops.h"
 
+#include <type_traits>
+#include <cstdlib>
+
 #if defined(GGML_USE_ACCELERATE)
 #include <Accelerate/Accelerate.h>
 
@@ -76,6 +79,31 @@ static void apply_binary_op(const ggml_compute_params * params, ggml_tensor * ds
         }
     }
 #endif
+
+    // all f32 and contiguous, src1 the same shape or one row repeated: one flat pass over this thread's rows. The row loop below
+    // spends ~100 instructions of index arithmetic per row; for the small tensors of decode (e.g. 128x32) that dominated
+    // (GGML_PMU=3: 17k instructions per MUL(128x32) call on thread 0). Same element-wise op, same results.
+    static const bool flat_on = [] { const char * e = getenv("GGML_BINOP_FLAT"); return !e || atoi(e) != 0; }();   // 0 = row loop only
+    if constexpr (std::is_same_v<src0_t, float> && std::is_same_v<src1_t, float> && std::is_same_v<dst_t, float>) {
+        if (flat_on && ir0 < ir1 && ggml_is_contiguous(src0) && ggml_is_contiguous(dst) && ggml_is_contiguous(src1) && ne10 == ne00 && ne00 > 1) {
+            const int64_t n1 = ggml_nelements(src1);
+            const float * a = (const float *) src0->data + ir0*ne00;
+            const float * b = (const float *) src1->data;
+            float       * d = (float *) dst->data + ir0*ne00;
+            const int64_t ne = (ir1 - ir0)*ne00;
+            if (n1 == ggml_nelements(src0)) {
+                b += ir0*ne00;
+                for (int64_t i = 0; i < ne; i++) d[i] = op(a[i], b[i]);
+                return;
+            }
+            if (n1 == ne00) {
+                for (int64_t r = 0; r < ir1 - ir0; r++) {
+                    for (int64_t i = 0; i < ne00; i++) d[r*ne00 + i] = op(a[r*ne00 + i], b[i]);
+                }
+                return;
+            }
+        }
+    }
 
     for (int64_t ir = ir0; ir < ir1; ++ir) {
         const int64_t i03 = ir/(ne02*ne01);
