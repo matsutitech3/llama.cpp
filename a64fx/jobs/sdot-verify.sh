@@ -49,6 +49,9 @@ set -u
 #   ppY    : SVE in-place binary ops (GGML_BINOP_SVE) + parallel MoE route / quantize-once (GGML_SDOT_MOE_V2), default on:
 #            greedy md5 on/off, pp512 all-on, all-off, each off, and GGML_SDOT_KM_GATHER=1 (blocked kernel for MoE remainders)  ~10 min
 #   tgY    : mirrored A/B tg128, defaults vs GGML_BINOP_SVE=0                                             expected ~9 min
+#   ppZ    : mirrored A/B pp512 r=5, defaults vs GGML_BINOP_SVE=0 (ppY's unmirrored arms showed SVE=0 faster)   expected ~8 min
+#   ppG    : greedy md5 + mirrored A/B pp512 r=5, defaults vs GGML_SDOT_KM_GATHER=1 (blocked kernel for MoE remainders)  ~9 min
+#   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
 #   deep   : per-thread timeline (decode + prefill), hardware counters per node, host phases   expected ~10 min
 #   gdnC   : GDN column form for prefill: greedy, perplexity A/B, mirrored pp512+tg64, GDN profile   expected ~16 min
 #   dayA   : defaults vs all of today's options off, tg128 + pp512 mirrored, greedy identity, pp512 profile   expected ~16 min
@@ -357,6 +360,28 @@ tgY)
   timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1
   runy() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" timeout -s KILL 330 $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
   runy default "GGML_X=0"; runy arm "GGML_BINOP_SVE=0"; runy arm "GGML_BINOP_SVE=0"; runy default "GGML_X=0" ;;
+ppZ|ppG)
+  timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
+  [ $PART = ppZ ] && A="GGML_BINOP_SVE=0" || A="GGML_SDOT_KM_GATHER=1"
+  if [ $PART = ppG ]; then
+    C=$B/bin/llama-completion
+    P="The following is a detailed technical comparison of three supercomputers, covering their processors, memory systems, interconnects, cooling, power consumption, programming models and the scientific applications they were designed for. The first machine is"
+    for cfg in "GGML_X=0" "$A"; do
+      env $cfg timeout -s KILL 300 $C -m $M $PIN -lm none -p "$P" -n 32 --temp 0 --top-k 1 -no-cnv 2>/dev/null | md5sum | sed "s/^/greedy md5 $cfg  /"
+    done
+  fi
+  for cfg in "GGML_X=0" "$A" "$A" "GGML_X=0"; do
+    echo "-- $cfg"; env $cfg timeout -s KILL 400 $BENCH -p 512 -n 0 -r 5 2>&1 | grep -E " pp512 " | sed 's/ *| */|/g' | awk -F'|' '{print "   ", $(NF-2), $(NF-1)}'
+  done ;;
+tlP)
+  timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
+  D=/tmp/tlp-$$; mkdir -p $D; T=a64fx/tools/tl-analyze.py
+  for cfg in "GGML_X=0" "GGML_BINOP_SVE=0"; do
+    echo "######## $cfg"
+    env $cfg GGML_TL=2 GGML_TL_FILE=$D/tl.csv timeout -s KILL 300 $BENCH -p 512 -n 0 -r 1 2>&1 | grep -E "pp512" | sed 's/ *| */|/g' | cut -c1-160
+    python3 $T tl $D/tl.csv | sed -n '/^== timeline/,/^   sync/p;/by op/,/node span histogram/p' | head -n 40
+  done
+  rm -rf $D ;;
 ppX)
   timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
   C=$B/bin/llama-completion
