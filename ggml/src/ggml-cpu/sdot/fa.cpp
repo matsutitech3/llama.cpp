@@ -69,7 +69,7 @@ static bool fa_get_cfg(const ggml_tensor * dst, fa_cfg & c) {
     if (c.DV % 64 || c.DK < 16 || c.DK > 512 || c.DV > 512) return false;
     // decode and short verification passes (N < 16) too, with the KV range split over threads (GGML_SDOT_FA_SMALL=0: stock path)
     static const bool small = !(getenv("GGML_SDOT_FA_SMALL") && atoi(getenv("GGML_SDOT_FA_SMALL")) == 0);
-    if ((c.N < 16 && !small) || c.N < 1 || c.Nkv > 16384) return false;
+    if ((c.N < 16 && (!small || c.DK % 32)) || c.N < 1 || c.Nkv > 16384) return false;
     if (dst->nb[0] != 4 || dst->ne[0] != c.DV) return false;
     c.Npad = (c.Nkv + KVT - 1) / KVT * KVT;
     c.scale = scale;
@@ -135,6 +135,144 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
     const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * mask = dst->src[3], * sinks = dst->src[4];
     const int ith = params->ith, nth = params->nth;
     const int64_t DK = c.DK, DV = c.DV, N = c.N, Nkv = c.Nkv, G = c.G, QB = c.QB, Npad = c.Npad, Hkv = c.Hkv;
+
+    if (N < 16) {
+        // decode / short verification passes: no f32 conversion of the whole KV (that pass and its barrier cost ~250 us per call,
+        // whatever N): each unit reads its slice of f16 K / V rows directly (SVE fp16 -> f32 per row), KV split over threads
+        uint8_t * wd = (uint8_t *) (((uintptr_t) params->wdata + 255) & ~(uintptr_t) 255);
+        uint8_t * tsd = wd + align256(sizeof(float) * Hkv * DK * Npad) + align256(sizeof(float) * Hkv * Npad * DV);
+        float * sc = (float *) (tsd + (size_t) ith * thread_scratch(c));
+        float * kb = sc;                        // [DK] one K row in f32, then [DV] one V row (Qs area: RQ*DK >= DK + DV)
+        float * vb = sc + DK;
+        float * S  = sc + (size_t) RQ * DK;     // [RQ][KVT]
+        float * Mk = S + RQ * KVT;              // [RQ][KVT]
+        float * O  = Mk + RQ * KVT;             // [RQ][DV]
+        float * Mr = O + (size_t) RQ * DV;
+        float * Lr = Mr + RQ;
+        const svbool_t p32 = svptrue_b32();
+        const int64_t nqb = (N + QB - 1) / QB, ns = fa_nsplit(c, nth), ntiles = Npad / KVT, nunits = nqb * Hkv * ns;
+        float * part = (float *) (tsd + (size_t) nth * thread_scratch(c));
+        const size_t pstride = (size_t) RQ * DV + 2 * RQ;
+        auto cvt_row = [&](const ggml_fp16_t * src, float * dstf, int64_t n) {
+            for (int64_t d = 0; d < n; d += 16)
+                svst1_f32(p32, dstf + d, svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, (const uint16_t *) src + d))));
+        };
+        for (int64_t u = ith; u < nunits; u += nth) {
+            const int64_t sp = u % ns, hb = u / ns, qb = hb / Hkv, kvh = hb % Hkv;
+            const int64_t q0 = qb * QB, qn = std::min<int64_t>(QB, N - q0), nrow = qn * G;
+            const float * qr[RQ];
+            for (int r = 0; r < nrow; r++)
+                qr[r] = (const float *) ((const char *) q->data + (q0 + r / G) * q->nb[1] + (kvh * G + r % G) * q->nb[2]);
+            for (int r = 0; r < RQ; r++) { Mr[r] = -INFINITY; Lr[r] = 0.0f; }
+            memset(O, 0, sizeof(float) * (size_t) nrow * DV);
+            const int64_t j_lo = ntiles * sp / ns * KVT, j_hi = std::min<int64_t>(Nkv, ntiles * (sp + 1) / ns * KVT);
+            for (int64_t ic = j_lo; ic < j_hi; ic += KVT) {
+                const int kvn = (int) std::min<int64_t>(KVT, j_hi - ic);
+                // mask / scale rows; skip the tile if every entry is masked
+                bool any = false;
+                for (int r = 0; r < nrow; r++) {
+                    float * mr = Mk + r * KVT;
+                    if (mask) {
+                        const ggml_fp16_t * mp = (const ggml_fp16_t *) ((const char *) mask->data + (q0 + r / G) * mask->nb[1] + ((kvh * G + r % G) % mask->ne[2]) * mask->nb[2]) + ic;
+                        ggml_cpu_fp16_to_fp32(mp, mr, kvn);
+                    } else {
+                        for (int j = 0; j < kvn; j++) mr[j] = 0.0f;
+                    }
+                    for (int j = kvn; j < KVT; j++) mr[j] = -INFINITY;
+                    if (!any) for (int j = 0; j < kvn; j++) if (mr[j] != -INFINITY) { any = true; break; }
+                }
+                if (!any) continue;
+                // S = Q K^T: one f16 K row converted once, dotted with every query row of the unit
+                for (int j = 0; j < kvn; j++) {
+                    cvt_row((const ggml_fp16_t *) ((const char *) k->data + (ic + j) * k->nb[1] + kvh * k->nb[2]), kb, DK);
+                    for (int r = 0; r < nrow; r++) {
+                        v_f32 a0 = svdup_n_f32(0.0f), a1 = svdup_n_f32(0.0f);
+                        for (int64_t d = 0; d < DK; d += 32) {
+                            a0 = svmla_f32_x(p32, a0, svld1_f32(p32, qr[r] + d), svld1_f32(p32, kb + d));
+                            a1 = svmla_f32_x(p32, a1, svld1_f32(p32, qr[r] + d + 16), svld1_f32(p32, kb + d + 16));
+                        }
+                        S[r * KVT + j] = svaddv_f32(p32, svadd_f32_x(p32, a0, a1));
+                    }
+                }
+                // online softmax per row (as in the prefill kernel)
+                for (int r = 0; r < nrow; r++) {
+                    float * sr = S + r * KVT; const float * mr = Mk + r * KVT;
+                    float tmax = -INFINITY;
+                    for (int j = 0; j < KVT; j++) { sr[j] = (j < kvn ? sr[j] * c.scale : 0.0f) + mr[j]; tmax = std::max(tmax, sr[j]); }
+                    if (tmax == -INFINITY) { memset(sr, 0, sizeof(float) * KVT); continue; }
+                    const float Mold = Mr[r], Mnew = std::max(Mold, tmax);
+                    if (Mnew > Mold) {
+                        const float ms = Mold == -INFINITY ? 0.0f : expf(Mold - Mnew);
+                        ggml_vec_scale_f32((int) DV, O + (size_t) r * DV, ms);
+                        Lr[r] *= ms;
+                        Mr[r] = Mnew;
+                    }
+                    Lr[r] += (float) ggml_vec_soft_max_f32(KVT, sr, sr, Mnew);
+                }
+                // O += P V: one f16 V row converted once, accumulated into every query row
+                for (int j = 0; j < kvn; j++) {
+                    cvt_row((const ggml_fp16_t *) ((const char *) v->data + (ic + j) * v->nb[1] + kvh * v->nb[2]), vb, DV);
+                    for (int r = 0; r < nrow; r++) {
+                        const float pj = S[r * KVT + j];
+                        if (pj == 0.0f) continue;
+                        float * orow = O + (size_t) r * DV;
+                        for (int64_t d = 0; d < DV; d += 16) svst1_f32(p32, orow + d, svmla_n_f32_x(p32, svld1_f32(p32, orow + d), svld1_f32(p32, vb + d), pj));
+                    }
+                }
+            }
+            if (ns == 1) {
+                for (int r = 0; r < nrow; r++) {
+                    const int64_t iq1 = q0 + r / G, iq2 = kvh * G + r % G;
+                    float * orow = O + (size_t) r * DV; float L = Lr[r];
+                    if (sinks) {
+                        const float s0 = ((const float *) sinks->data)[iq2];
+                        float ms = 1.0f, vs = 1.0f;
+                        if (s0 > Mr[r]) { ms = Mr[r] == -INFINITY ? 0.0f : expf(Mr[r] - s0); ggml_vec_scale_f32((int) DV, orow, ms); } else { vs = expf(s0 - Mr[r]); }
+                        L = L * ms + vs;
+                    }
+                    ggml_vec_scale_f32((int) DV, orow, L == 0.0f ? 0.0f : 1.0f / L);
+                    memcpy((char *) dst->data + (iq1 * c.H + iq2) * dst->nb[1], orow, sizeof(float) * DV);
+                }
+            } else {
+                float * pp = part + (size_t) u * pstride;
+                memcpy(pp, Mr, sizeof(float) * RQ); memcpy(pp + RQ, Lr, sizeof(float) * RQ);
+                memcpy(pp + 2 * RQ, O, sizeof(float) * (size_t) nrow * DV);
+            }
+        }
+        if (ns == 1) return;
+        ggml_barrier(params->threadpool);
+        const int64_t nrows_all = nqb * Hkv * RQ;
+        for (int64_t it = ith; it < nrows_all; it += nth) {
+            const int64_t hb = it / RQ, r = it % RQ, qb = hb / Hkv, kvh = hb % Hkv;
+            const int64_t nrow = std::min<int64_t>(QB, N - qb * QB) * G;
+            if (r >= nrow) continue;
+            float Mx = -INFINITY;
+            for (int64_t sp = 0; sp < ns; sp++) Mx = std::max(Mx, part[(size_t) (hb * ns + sp) * pstride + r]);
+            float L = 0.0f;
+            float * orow = O;
+            memset(orow, 0, sizeof(float) * DV);
+            if (Mx != -INFINITY) {
+                for (int64_t sp = 0; sp < ns; sp++) {
+                    const float * pp = part + (size_t) (hb * ns + sp) * pstride;
+                    if (pp[r] == -INFINITY) continue;
+                    const float wgt = expf(pp[r] - Mx);
+                    L += pp[RQ + r] * wgt;
+                    const float * po = pp + 2 * RQ + (size_t) r * DV;
+                    for (int64_t d = 0; d < DV; d += 16) svst1_f32(p32, orow + d, svmla_n_f32_x(p32, svld1_f32(p32, orow + d), svld1_f32(p32, po + d), wgt));
+                }
+            }
+            const int64_t iq1 = qb * QB + r / G, iq2 = kvh * G + r % G;
+            if (sinks) {
+                const float s0 = ((const float *) sinks->data)[iq2];
+                float ms = 1.0f, vs = 1.0f;
+                if (s0 > Mx) { ms = Mx == -INFINITY ? 0.0f : expf(Mx - s0); ggml_vec_scale_f32((int) DV, orow, ms); } else { vs = expf(s0 - Mx); }
+                L = L * ms + vs;
+            }
+            ggml_vec_scale_f32((int) DV, orow, L == 0.0f ? 0.0f : 1.0f / L);
+            memcpy((char *) dst->data + (iq1 * c.H + iq2) * dst->nb[1], orow, sizeof(float) * DV);
+        }
+        return;
+    }
 
     uint8_t * w = (uint8_t *) (((uintptr_t) params->wdata + 255) & ~(uintptr_t) 255);
     float * Kt = (float *) w;                                   // [Hkv][DK][Npad]

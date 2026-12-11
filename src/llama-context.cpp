@@ -1833,7 +1833,7 @@ static llama_decode_prof g_dprof;
 static thread_local bool g_dprof_tok1 = false;
 
 llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, llm_graph_type gtype, llama_memory_context_i * mctx, ggml_status & ret) {
-    const bool dp = llama_decode_prof::on() && ubatch.n_tokens == 1 && gtype == LLM_GRAPH_TYPE_DECODER;
+    const bool dp = llama_decode_prof::on() && ubatch.n_tokens == 1 && gtype != LLM_GRAPH_TYPE_ENCODER;
     int64_t tp0 = dp ? ggml_time_us() : 0, tp1 = 0;
     if (mctx && !mctx->apply()) {
         LLAMA_LOG_ERROR("%s: failed to apply memory context\n", __func__);

@@ -32,9 +32,18 @@ bool ggml_f32_gemv_eligible(const struct ggml_tensor * dst) {
     if (en < 0) { const char * e = getenv("GGML_F32GEMV"); en = e ? atoi(e) : 1; }
     if (!en) return false;
     const ggml_tensor * a = dst->src[0], * b = dst->src[1];
-    return a->type == GGML_TYPE_F32 && b->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 &&
-           b->ne[1] >= 1 && b->ne[1] <= gemv_maxt() && a->ne[2] == 1 && a->ne[3] == 1 && b->ne[2] == 1 && b->ne[3] == 1 &&   // up to 16 tokens
-           a->ne[0] % 64 == 0 && a->nb[0] == 4 && b->nb[0] == 4 && ggml_is_contiguous(b) && dst->nb[0] == 4;
+    // tokens = all rows of the activation, whatever dims they sit in ([K,T], [K,1,T]: the MoE router of a verification pass)
+    const int64_t T = b->ne[1] * b->ne[2] * b->ne[3];
+    const bool ok = a->type == GGML_TYPE_F32 && b->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 &&
+           T >= 1 && T <= gemv_maxt() && a->ne[2] == 1 && a->ne[3] == 1 &&
+           a->ne[0] % 64 == 0 && a->nb[0] == 4 && ggml_is_contiguous(b) && ggml_is_contiguous(dst) && dst->ne[0] == a->ne[1];
+    if (!ok && T >= 2 && T <= 16 && a->type == GGML_TYPE_F32 && getenv("GGML_FUSE_DEBUG")) {
+        static int shown = 0;
+        if (shown++ < 4) fprintf(stderr, "f32 gemv not eligible: %s a=[%lld,%lld,%lld,%lld] b=[%lld,%lld,%lld,%lld] nb1=%zu nb2=%zu contig=%d dst contig=%d\n", dst->name,
+            (long long) a->ne[0], (long long) a->ne[1], (long long) a->ne[2], (long long) a->ne[3], (long long) b->ne[0], (long long) b->ne[1], (long long) b->ne[2],
+            (long long) b->ne[3], b->nb[1], b->nb[2], (int) ggml_is_contiguous(b), (int) ggml_is_contiguous(dst));
+    }
+    return ok;
 }
 
 // two rows per step, four vectors of K per row in flight
@@ -69,12 +78,13 @@ static inline void dotT(const float * w, const float * const * x, int K, float *
 void ggml_f32_gemv_compute(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
     const ggml_tensor * a = dst->src[0], * b = dst->src[1];
     const int K = (int) a->ne[0], M = (int) a->ne[1];
-    if (b->ne[1] > 1) {
+    if (b->ne[1] * b->ne[2] * b->ne[3] > 1) {
         // several tokens (speculative verification, small batches): the stock f32 path took 745 us at 8 tokens (K=2048 M=256)
-        const int T = (int) b->ne[1], ith = params->ith, nth = params->nth;
+        // activation and output are contiguous: token t at t*K and t*M floats
+        const int T = (int) (b->ne[1] * b->ne[2] * b->ne[3]), ith = params->ith, nth = params->nth;
         const int lo = (int) ((int64_t) M * ith / nth), hi = (int) ((int64_t) M * (ith + 1) / nth);
         const float * xs[16];
-        for (int t = 0; t < T; t++) xs[t] = (const float *) ((const char *) b->data + (size_t) t * b->nb[1]);
+        for (int t = 0; t < T; t++) xs[t] = (const float *) b->data + (size_t) t * K;
         for (int r = lo; r < hi; r++) {
             const float * w = (const float *) ((const char *) a->data + (size_t) r * a->nb[1]);
             float o[16];
@@ -87,7 +97,7 @@ void ggml_f32_gemv_compute(const struct ggml_compute_params * params, struct ggm
                     case 7: dotT<7>(w, xs + t0, K, o + t0); break; default: dotT<8>(w, xs + t0, K, o + t0); break;
                 }
             }
-            for (int t = 0; t < T; t++) *(float *) ((char *) dst->data + (size_t) t * dst->nb[1] + (size_t) r * 4) = o[t];
+            for (int t = 0; t < T; t++) ((float *) dst->data)[(size_t) t * M + r] = o[t];
         }
         return;
     }

@@ -23,7 +23,7 @@ int main(int argc, char ** argv) {
         ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
         ggml_init_params ip = { 16 << 20, nullptr, true };
         ggml_context * c = ggml_init(ip);
-        ggml_tensor * W = ggml_new_tensor_2d(c, GGML_TYPE_F32, K, M), * x = ggml_new_tensor_2d(c, GGML_TYPE_F32, K, T);
+        ggml_tensor * W = ggml_new_tensor_2d(c, GGML_TYPE_F32, K, M), * x = getenv("GEMV_3D") ? ggml_new_tensor_3d(c, GGML_TYPE_F32, K, 1, T) : ggml_new_tensor_2d(c, GGML_TYPE_F32, K, T);
         ggml_tensor * y = ggml_mul_mat(c, W, x);
         ggml_cgraph * g = ggml_new_graph(c); ggml_build_forward_expand(g, y);
         ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(c, be);
