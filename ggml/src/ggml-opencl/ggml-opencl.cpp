@@ -1294,17 +1294,62 @@ struct ggml_cl_hy_extra_guard {
     }
 };
 
+// Optional diagnostics: GGML_OPENCL_HYBRID_TRACE=1 prints, at exit, per-op counts of supports_op
+// answers for hybrid tensors and of nodes executed by the OpenCL backend.
+#include <map>
+#include <mutex>
+#include <string>
+static bool ggml_cl_hy_trace_on() {
+    static const bool on = [] { const char * e = getenv("GGML_OPENCL_HYBRID_TRACE"); return e && e[0] == '1'; }();
+    return on;
+}
+struct ggml_cl_hy_trace_t {
+    std::mutex mtx;
+    std::map<std::string, long> cnt;
+    bool registered = false;
+    static void dump();
+};
+static ggml_cl_hy_trace_t g_cl_hy_trace;
+void ggml_cl_hy_trace_t::dump() {
+    fprintf(stderr, "== GGML_OPENCL_HYBRID_TRACE ==\n");
+    for (auto & kv : g_cl_hy_trace.cnt) {
+        fprintf(stderr, "%-48s %ld\n", kv.first.c_str(), kv.second);
+    }
+    fflush(stderr);
+}
+static void ggml_cl_hy_trace_add(const std::string & key) {
+    std::lock_guard<std::mutex> lk(g_cl_hy_trace.mtx);
+    if (!g_cl_hy_trace.registered) {
+        g_cl_hy_trace.registered = true;
+        atexit(ggml_cl_hy_trace_t::dump);
+    }
+    g_cl_hy_trace.cnt[key]++;
+}
+
 // Returns -1 when no tensor of the op is hybrid (the regular rules apply), otherwise 0/1.
+static int ggml_cl_hy_supports_op_impl(ggml_backend_opencl_context * backend_ctx, const ggml_tensor * op);
 static int ggml_cl_hy_supports_op(ggml_backend_opencl_context * backend_ctx, const ggml_tensor * op) {
+    const int r = ggml_cl_hy_supports_op_impl(backend_ctx, op);
+    if (r >= 0 && ggml_cl_hy_trace_on()) {
+        char key[128];
+        snprintf(key, sizeof key, "supports %-14s active=%d -> %d", ggml_op_name(op->op), g_cl_hy_active.load() ? 1 : 0, r);
+        ggml_cl_hy_trace_add(key);
+    }
+    return r;
+}
+static int ggml_cl_hy_supports_op_impl(ggml_backend_opencl_context * backend_ctx, const ggml_tensor * op) {
+    // In hybrid mode all weights and state live in host buffers, so the GPU takes nothing while it is not
+    // active (decode) or not allowed. This must not depend on the op's own buffers: intermediate tensors have
+    // no buffer yet when the scheduler assigns backends, and letting the GPU claim those splits the graph.
+    if (!ggml_cl_hy_gpu_allowed() || !g_cl_hy_active.load(std::memory_order_relaxed)) {
+        return 0;
+    }
     bool involved = ggml_cl_hy_is_host_buffer(op->buffer);
     for (int i = 0; i < GGML_MAX_SRC && !involved; ++i) {
         involved = op->src[i] && ggml_cl_hy_is_host_buffer(op->src[i]->buffer);
     }
     if (!involved) {
         return -1;
-    }
-    if (!ggml_cl_hy_gpu_allowed() || !g_cl_hy_active.load(std::memory_order_relaxed)) {
-        return 0;
     }
     // bf16 is stored as f16 in regular OpenCL buffers, the host buffers keep it as is
     for (int i = 0; i < GGML_MAX_SRC; ++i) {
@@ -1377,6 +1422,10 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
 
         if ((node->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) {
             continue;
+        }
+
+        if (hy_guard && ggml_cl_hy_trace_on()) {
+            ggml_cl_hy_trace_add(std::string("exec     ") + ggml_op_name(node->op));
         }
 
         if (!backend_ctx->disable_fusion && ggml_opencl_can_fuse(backend_ctx, cgraph, i, { GGML_OP_NORM, GGML_OP_MUL, GGML_OP_ADD })) {
