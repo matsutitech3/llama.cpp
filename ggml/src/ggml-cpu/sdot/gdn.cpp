@@ -40,6 +40,7 @@ constexpr int VL = 16;      // floats per vector
 constexpr int RB = 16;      // state rows per work item
 constexpr int TB = 16;      // tokens per block (k, q of a block stay in L1 across the row loop)
 constexpr int NVMAX = 8;    // S_v <= 128
+constexpr int GDN_PFT = 4;  // column form: tokens of prefetch distance
 
 static bool gdn_enabled() {
     static int v = -1;
@@ -120,6 +121,13 @@ static void gdn_items(const ggml_compute_params * params, ggml_tensor * dst, int
             }
             for (int64_t t = 0; t < n_tokens; ++t) {
                 const float * k = tk(t), * q = tq(t);
+                // k, q, v of a later token: tokens are 16 KB+ apart in the activation buffer, which the hardware prefetcher
+                // does not follow, so without this every token waits on ~5 cache-line misses to memory
+                if (t + GDN_PFT < n_tokens) {
+                    const float * kp = tk(t + GDN_PFT), * qp = tq(t + GDN_PFT);
+                    __builtin_prefetch(kp); __builtin_prefetch(kp + 64); __builtin_prefetch(qp); __builtin_prefetch(qp + 64);
+                    __builtin_prefetch(tv(t + GDN_PFT) + j0);
+                }
                 const float g = tg(t), beta = tb(t);
                 v_f32 kqv = zero;
                 UNR for (int v = 0; v < NV; ++v) kqv = svmla_f32_x(pg, kqv, svld1_f32(pg, k + v * VL), svld1_f32(pg, q + v * VL));
