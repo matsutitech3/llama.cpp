@@ -112,6 +112,32 @@ int main() {
         check(wn, mx, 1e-6);
         ggml_free(c);
     }
+    // DSV4_HC_PRE (gated and plain), four-vector units + single-vector tail; checksum must match GGML_HC_QUAD=0
+    for (int ne : {2048, 2048 + 16, 2048 + 7, 40}) for (int gated = 0; gated < 2; gated++) for (int nth : {1, 4}) {
+        const int hc = 4, T = 9;
+        ggml_init_params ip = { 64 << 20, nullptr, false };
+        ggml_context * c = ggml_init(ip);
+        ggml_tensor * x = ggml_new_tensor_3d(c, GGML_TYPE_F32, ne, hc, T); fill(x, rng, -2.f, 2.f);
+        ggml_tensor * w = gated ? ggml_new_tensor_3d(c, GGML_TYPE_F32, ne, hc, T) : ggml_new_tensor_2d(c, GGML_TYPE_F32, hc, T); fill(w, rng, -6.f, 6.f);
+        ggml_tensor * r = gated ? ggml_dsv4_hc_pre_gated(c, x, w, 0.5f) : ggml_dsv4_hc_pre(c, x, w);
+        ggml_cgraph * gr = ggml_new_graph(c); ggml_build_forward_expand(gr, r);
+        ggml_graph_compute_with_ctx(c, gr, nth);
+        double mx = 0;
+        for (int t = 0; t < T; t++) for (int i = 0; i < ne; i++) {
+            double sum = 0;
+            for (int h = 0; h < hc; h++) {
+                const double xv = ((float *) x->data)[(t * hc + h) * ne + i];
+                const double wv = gated ? 1.0 / (1.0 + std::exp(-(double) ((float *) w->data)[(t * hc + h) * ne + i])) : ((float *) w->data)[t * hc + h];
+                sum += xv * wv;
+            }
+            if (gated) sum *= 0.5;
+            mx = std::max(mx, std::fabs(((float *) r->data)[t * ne + i] - sum));
+        }
+        char wn[64]; snprintf(wn, sizeof wn, "hc_pre ne=%d gated=%d nth=%d", ne, gated, nth);
+        check(wn, mx, 2e-5);
+        cks += sum_bits(r);
+        ggml_free(c);
+    }
     printf("exp-op checksum %.17g\n", cks);
     printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
     return bad != 0;

@@ -11890,6 +11890,66 @@ static void ggml_compute_forward_dsv4_hc_pre_f32(
 #if defined(__ARM_FEATURE_SVE) && defined(__aarch64__)
     if (nbx0 == sizeof(float) && nbd0 == sizeof(float) && (!gated || nbw0 == sizeof(float))) {
         const int64_t VL   = (int64_t) svcntw();
+        // four vectors per unit: the gated form computes a sigmoid (a ~25-deep FP chain) per element and stream, and one vector
+        // at a time ran at IPC 0.26 (prefill: 45 ms per 512 tokens). Same operations per element, bit-identical results.
+        // GGML_HC_QUAD=0: one vector per unit, for same-job A/B.
+        static const bool quad_on = !(getenv("GGML_HC_QUAD") && atoi(getenv("GGML_HC_QUAD")) == 0);
+        if (quad_on) {
+            const int64_t Q    = 4 * VL;
+            const int64_t nq   = n_embd / Q;
+            const int64_t nrv  = (n_embd - nq * Q + VL - 1) / VL;   // remaining single vectors
+            const int64_t upt  = nq + nrv;
+            const int64_t tot  = upt * n_tokens;
+            const int64_t dv   = (tot + nth - 1) / nth;
+            const int64_t u0   = dv * ith;
+            const int64_t u1   = MIN(u0 + dv, tot);
+            const svbool_t pt  = svptrue_b32();
+            for (int64_t u = u0; u < u1; ++u) {
+                const int64_t it = u / upt, k = u % upt;
+                float * yo = (float *) ((char *) dst->data + it*nbd1);
+                if (k < nq) {
+                    const int64_t i0 = k * Q;
+                    svfloat32_t s0 = svdup_n_f32(0.0f), s1 = s0, s2 = s0, s3 = s0;
+                    for (int64_t ih = 0; ih < hc; ++ih) {
+                        const float * xp = (const float *) ((const char *) x->data + ih*nbx1 + it*nbx2) + i0;
+                        const svfloat32_t x0 = svld1_f32(pt, xp), x1 = svld1_f32(pt, xp + VL), x2 = svld1_f32(pt, xp + 2*VL), x3 = svld1_f32(pt, xp + 3*VL);
+                        if (gated) {
+                            const float * gp = (const float *) ((const char *) weights->data + ih*nbw1 + it*nbw2) + i0;
+                            const svfloat32_t w0 = ggml_v_sigmoid(pt, svld1_f32(pt, gp));
+                            const svfloat32_t w1 = ggml_v_sigmoid(pt, svld1_f32(pt, gp + VL));
+                            const svfloat32_t w2 = ggml_v_sigmoid(pt, svld1_f32(pt, gp + 2*VL));
+                            const svfloat32_t w3 = ggml_v_sigmoid(pt, svld1_f32(pt, gp + 3*VL));
+                            s0 = svmla_f32_x(pt, s0, x0, w0); s1 = svmla_f32_x(pt, s1, x1, w1);
+                            s2 = svmla_f32_x(pt, s2, x2, w2); s3 = svmla_f32_x(pt, s3, x3, w3);
+                        } else {
+                            const float wv = *(const float *) ((const char *) weights->data + ih*nbw0 + it*nbw1);
+                            s0 = svmla_n_f32_x(pt, s0, x0, wv); s1 = svmla_n_f32_x(pt, s1, x1, wv);
+                            s2 = svmla_n_f32_x(pt, s2, x2, wv); s3 = svmla_n_f32_x(pt, s3, x3, wv);
+                        }
+                    }
+                    svst1_f32(pt, yo + i0,          svmul_n_f32_x(pt, s0, scale));
+                    svst1_f32(pt, yo + i0 + VL,     svmul_n_f32_x(pt, s1, scale));
+                    svst1_f32(pt, yo + i0 + 2*VL,   svmul_n_f32_x(pt, s2, scale));
+                    svst1_f32(pt, yo + i0 + 3*VL,   svmul_n_f32_x(pt, s3, scale));
+                } else {
+                    const int64_t i0 = nq * Q + (k - nq) * VL;
+                    const svbool_t pg = svwhilelt_b32((uint64_t) i0, (uint64_t) n_embd);
+                    svfloat32_t sum = svdup_n_f32(0.0f);
+                    for (int64_t ih = 0; ih < hc; ++ih) {
+                        const svfloat32_t xv = svld1_f32(pg, (const float *) ((const char *) x->data + ih*nbx1 + it*nbx2) + i0);
+                        if (gated) {
+                            const svfloat32_t gv = svld1_f32(pg, (const float *) ((const char *) weights->data + ih*nbw1 + it*nbw2) + i0);
+                            sum = svmla_f32_x(pg, sum, xv, ggml_v_sigmoid(pg, gv));
+                        } else {
+                            const float wv = *(const float *) ((const char *) weights->data + ih*nbw0 + it*nbw1);
+                            sum = svmla_n_f32_x(pg, sum, xv, wv);
+                        }
+                    }
+                    svst1_f32(pg, yo + i0, svmul_n_f32_x(pg, sum, scale));
+                }
+            }
+            return;
+        }
         const int64_t nvec = (n_embd + VL - 1) / VL;
         const int64_t tot  = nvec * n_tokens;
         const int64_t dv   = (tot + nth - 1) / nth;

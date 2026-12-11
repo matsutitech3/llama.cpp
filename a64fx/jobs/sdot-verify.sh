@@ -51,6 +51,8 @@ set -u
 #   tgY    : mirrored A/B tg128, defaults vs GGML_BINOP_SVE=0                                             expected ~9 min
 #   ppZ    : mirrored A/B pp512 r=5, defaults vs GGML_BINOP_SVE=0 (ppY's unmirrored arms showed SVE=0 faster)   expected ~8 min
 #   ppG    : greedy md5 + mirrored A/B pp512 r=5, defaults vs GGML_SDOT_KM_GATHER=1 (blocked kernel for MoE remainders)  ~9 min
+#   ppH    : mirrored A/B pp512 r=5, defaults vs GGML_HC_QUAD=0 (one-vector DSV4_HC_PRE)                  expected ~8 min
+#   ppK2   : mirrored A/B pp512 r=5, defaults (KM_GATHER now on) vs GGML_SDOT_KM_GATHER=0, a second node     expected ~8 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
 #   deep   : per-thread timeline (decode + prefill), hardware counters per node, host phases   expected ~10 min
 #   gdnC   : GDN column form for prefill: greedy, perplexity A/B, mirrored pp512+tg64, GDN profile   expected ~16 min
@@ -118,7 +120,7 @@ test)
   echo "== test-fa"; $B/test-fa 2>&1 | tail -n 1
   echo "== test-binop (scalar-broadcast MUL/ADD/SUB/DIV)"; $B/test-binop 2>&1 | tail -n 1
   echo "== test-misc (unrolled SVE silu/sigmoid/swiglu, parallel REPEAT, CONCAT tile+prefetch, MoE norm chain not tiny)"
-  $B/test-misc 2>&1 | tail -n 2; GGML_EXP_UNROLL=0 GGML_CONCAT_PF=0 GGML_TINY_ROWS=0 $B/test-misc 2>&1 | tail -n 2 | sed 's/^/previous paths: /'
+  $B/test-misc 2>&1 | tail -n 2; GGML_EXP_UNROLL=0 GGML_CONCAT_PF=0 GGML_TINY_ROWS=0 GGML_HC_QUAD=0 $B/test-misc 2>&1 | tail -n 2 | sed 's/^/previous paths: /'
   echo "== test-gdn"; $B/test-gdn 2>&1 | grep -v " OK$" | head -n 8
   echo "== test-stage (staging + direct-I/O row reads of the staged copy, on this node's /tmp)"
   mkdir -p /tmp/stt/src /tmp/stt/stage; rm -f /tmp/stt/stage/*; L=$(ls $B/ggml/src/libggml-base.a 2>/dev/null || echo "-L$B/bin -lggml-base -Wl,-rpath,$B/bin")
@@ -360,9 +362,9 @@ tgY)
   timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1
   runy() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" timeout -s KILL 330 $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
   runy default "GGML_X=0"; runy arm "GGML_BINOP_SVE=0"; runy arm "GGML_BINOP_SVE=0"; runy default "GGML_X=0" ;;
-ppZ|ppG)
+ppZ|ppG|ppH|ppK2)
   timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
-  [ $PART = ppZ ] && A="GGML_BINOP_SVE=0" || A="GGML_SDOT_KM_GATHER=1"
+  case $PART in ppZ) A="GGML_BINOP_SVE=0";; ppG) A="GGML_SDOT_KM_GATHER=1";; ppH) A="GGML_HC_QUAD=0";; ppK2) A="GGML_SDOT_KM_GATHER=0";; esac
   if [ $PART = ppG ]; then
     C=$B/bin/llama-completion
     P="The following is a detailed technical comparison of three supercomputers, covering their processors, memory systems, interconnects, cooling, power consumption, programming models and the scientific applications they were designed for. The first machine is"

@@ -418,8 +418,10 @@ template <bool GATHER, int PFD, bool Q8 = false>
 static void run_tiles_r(const uint8_t * wq, const uint16_t * ws, int tlo, int thi, const uint8_t * xr,
                         float * y, float * const * yp, int ldy, int nb, int T, int b0, int b1, bool do_rem) {
     const int T8 = T / 8, Tr = T - T8 * 8;
-    // MoE prefill experts with 2..7 tokens (GATHER): FX700 pp512 358 (old kernels) vs 308-336, so off unless GGML_SDOT_KM_GATHER=1
-    static const bool km_gather = getenv("GGML_SDOT_KM_GATHER") && atoi(getenv("GGML_SDOT_KM_GATHER"));
+    // MoE prefill experts with 2..7 tokens (GATHER), and the T%8 remainder: an early A/B lost (pp512 358 vs 308-336), but with the
+    // current defaults ppG (fx14, mirrored) gave 514.1 vs 496.3 (+3.6%), greedy output identical; moeS: 370 single-token weight
+    // passes per call otherwise. Default on; GGML_SDOT_KM_GATHER=0 = per-token kernels for the remainder.
+    static const bool km_gather = !(getenv("GGML_SDOT_KM_GATHER") && atoi(getenv("GGML_SDOT_KM_GATHER")) == 0);
     if (km_on() && T >= 2 && T <= km_maxt() && tlo < thi && (!GATHER || km_gather)) {
         // tokens of the token groups [b0, b1) (interleaved records, stride 8 x 64 B) and, if do_rem, the T%8 remainder (64 B)
         std::vector<tok_quad> & Q = quad_buf(); Q.clear();
