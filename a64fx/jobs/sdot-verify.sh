@@ -37,6 +37,10 @@ set -u
 #   binA   : mirrored A/B tg128, defaults vs GGML_BINOP_FLAT=0 (row loop for f32 MUL/ADD/SUB/DIV)   expected ~9 min
 #   tinyA  : mirrored A/B tg128, defaults vs GGML_TINY=0 (no thread-0 chains: every node parallel)   expected ~9 min
 #   pmu2   : instruction-cache refills and TLB walks per op, decode and prefill   expected ~6 min
+#   ppX    : prefill fixes of fa83e72+1 (GGML_EXP_UNROLL, GGML_CONCAT_PF, GGML_TINY_ROWS, default on): greedy md5 on/off,
+#            mirrored pp512 all-on vs all-off, plus one arm with each option off                         expected ~9 min
+#   tgX    : mirrored A/B tg128, defaults vs the three options off                                       expected ~9 min
+#   tinyP  : bench-tiny producer table: one op reading a buffer just written by thread 0 / one CMG / all 48 threads  expected ~3 min
 #   deep   : per-thread timeline (decode + prefill), hardware counters per node, host phases   expected ~10 min
 #   gdnC   : GDN column form for prefill: greedy, perplexity A/B, mirrored pp512+tg64, GDN profile   expected ~16 min
 #   dayA   : defaults vs all of today's options off, tg128 + pp512 mirrored, greedy identity, pp512 profile   expected ~16 min
@@ -102,6 +106,8 @@ test)
   echo "== test-sdot, stream-K + MoE prefetch + tiny prefetch on"; GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1 $B/test-sdot 2>&1 | grep -v " OK$" | head -n 8; echo "(lines above are non-OK; ALL OK = pass)"
   echo "== test-fa"; $B/test-fa 2>&1 | tail -n 1
   echo "== test-binop (scalar-broadcast MUL/ADD/SUB/DIV)"; $B/test-binop 2>&1 | tail -n 1
+  echo "== test-misc (unrolled SVE silu/sigmoid/swiglu, parallel REPEAT, CONCAT tile+prefetch, MoE norm chain not tiny)"
+  $B/test-misc 2>&1 | tail -n 2; GGML_EXP_UNROLL=0 GGML_CONCAT_PF=0 GGML_TINY_ROWS=0 $B/test-misc 2>&1 | tail -n 2 | sed 's/^/previous paths: /'
   echo "== test-gdn"; $B/test-gdn 2>&1 | grep -v " OK$" | head -n 8
   echo "== test-stage (staging + direct-I/O row reads of the staged copy, on this node's /tmp)"
   mkdir -p /tmp/stt/src /tmp/stt/stage; rm -f /tmp/stt/stage/*; L=$(ls $B/ggml/src/libggml-base.a 2>/dev/null || echo "-L$B/bin -lggml-base -Wl,-rpath,$B/bin")
@@ -311,6 +317,26 @@ pmu2)
   GGML_PMU=2 GGML_PMU_SKIP=1 GGML_PMU_FILE=$D/pmu2-pp.csv timeout -s KILL 400 $BENCH -p 512 -n 0 -r 2 2>&1 | grep -E "GGML_PMU" | head -n 8
   echo "######## PREFILL ICACHE/TLB"; [ -s $D/pmu2-pp.csv ] && python3 $T pmu $D/pmu2-pp.csv 48
   mkdir -p $HOME/deep-prof && cp $D/*.csv $HOME/deep-prof/; rm -rf $D ;;
+ppX)
+  timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
+  C=$B/bin/llama-completion
+  P="The following is a detailed technical comparison of three supercomputers, covering their processors, memory systems, interconnects, cooling, power consumption, programming models and the scientific applications they were designed for. The first machine is"
+  OFF="GGML_EXP_UNROLL=0 GGML_CONCAT_PF=0 GGML_TINY_ROWS=0"
+  for cfg in "GGML_X=0" "$OFF"; do
+    env $cfg timeout -s KILL 300 $C -m $M $PIN -lm none -p "$P" -n 32 --temp 0 --top-k 1 -no-cnv 2>/dev/null | md5sum | sed "s/^/greedy md5 $cfg  /"
+  done
+  for cfg in "GGML_X=0" "$OFF" "GGML_EXP_UNROLL=0" "GGML_CONCAT_PF=0" "GGML_TINY_ROWS=0" "$OFF" "GGML_X=0"; do
+    echo "-- $cfg"; env $cfg timeout -s KILL 400 $BENCH -p 512 -n 0 -r 3 2>&1 | grep -E " pp512 " | sed 's/ *| */|/g' | awk -F'|' '{print "   ", $(NF-2), $(NF-1)}'
+  done ;;
+tgX)
+  echo "== node info"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
+  timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1
+  runy() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" timeout -s KILL 330 $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
+  OFF="GGML_EXP_UNROLL=0 GGML_CONCAT_PF=0 GGML_TINY_ROWS=0"
+  runy default "GGML_X=0"; runy arm "$OFF"; runy arm "$OFF"; runy default "GGML_X=0" ;;
+tinyP)
+  clang -O2 -mcpu=a64fx -msve-vector-bits=512 -pthread a64fx/bench/bench-tiny.c -o /tmp/bench-tiny-$$ -lm || { echo "bench-tiny BUILD FAILED"; exit 1; }
+  echo "== bench-tiny producer table (48 threads)"; BT_PROD_ONLY=1 timeout -s KILL 600 /tmp/bench-tiny-$$ 48; rm -f /tmp/bench-tiny-$$ ;;
 deep)
   # deep profile: per-thread timeline of one decode graph and one 512-token prefill graph (GGML_TL), hardware counters per node
   # (GGML_PMU: cycles, instructions, backend/frontend stalls, L1D/L2D refills), host-side decode phases               expected ~10 min

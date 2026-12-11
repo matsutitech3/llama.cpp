@@ -2631,6 +2631,10 @@ static int ggml_get_n_tasks(struct ggml_tensor * node, int n_threads) {
                 n_tasks = n_threads;
             } break;
         case GGML_OP_REPEAT:
+            {
+                // f32: dst rows split over the threads (ops.cpp); a 2048x4x512 prefill REPEAT took 0.7 ms on one thread
+                n_tasks = node->type == GGML_TYPE_F32 ? n_threads : 1;
+            } break;
         case GGML_OP_REPEAT_BACK:
         case GGML_OP_LEAKY_RELU:
         case GGML_OP_SLEEP:
@@ -3903,6 +3907,12 @@ static void ggml_cpu_tiny_prefetch(const struct ggml_tensor * node) {
 
 static bool ggml_cpu_node_tiny(const struct ggml_tensor * node) {
     const int64_t LIM = 8192;
+    // many short rows are not tiny: per-row cost (index math, a memcpy or a kernel call per row) dominates. In prefill the MoE
+    // weight normalization GET_ROWS(1x8x512) > SUM_ROWS(1x512) > CLAMP > DIV(8x512) ran on thread 0 alone: 4096 rows, 330 us per
+    // layer, 12.9 ms per 512-token prefill. GGML_TINY_ROWS (default 128, 0 = no limit). Decode tiny nodes have at most 64 rows.
+    static int max_rows = -1;
+    if (max_rows < 0) { const char * e = getenv("GGML_TINY_ROWS"); max_rows = e ? atoi(e) : 128; if (max_rows <= 0) max_rows = INT_MAX; }
+    if (node->op != GGML_OP_SET_ROWS && ggml_nrows(node) > max_rows) return false;
     switch (node->op) {
         case GGML_OP_ADD: case GGML_OP_SUB: case GGML_OP_MUL: case GGML_OP_DIV: case GGML_OP_SCALE:
         case GGML_OP_CLAMP: case GGML_OP_FILL: case GGML_OP_CPY: case GGML_OP_CONT: case GGML_OP_DUP:

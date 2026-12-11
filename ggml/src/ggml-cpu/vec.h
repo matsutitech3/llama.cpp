@@ -1195,6 +1195,53 @@ inline static svfloat32_t ggml_v_gelu_quick(svbool_t pg, svfloat32_t x) {
     return svmul_f32_x(pg, x, ggml_v_recip(pg, svadd_f32_x(pg, one, exp_cx)));
 }
 
+// Four vectors per iteration for the exp-based maps. ggml_v_expf + recip is a ~25-deep dependency chain with 9-cycle FP latency
+// on A64FX; one vector per iteration measured IPC 0.18-0.26 for SILU / SIGMOID / SWIGLU in prefill (53 ms per 512 tokens).
+// Four independent chains let the scheduler fill the FP pipes. Same arithmetic per element: results are bit-identical.
+// GGML_EXP_UNROLL=0: one vector per iteration (previous loop), for same-job A/B.
+bool ggml_sve_exp_unroll(void);
+#define GGML_SVE_MAP4_(n, LOAD, STORE, F)                                                            \
+    do {                                                                                              \
+        const int vl_ = (int) svcntw(); int i_ = 0;                                                    \
+        if (ggml_sve_exp_unroll()) {                                                                  \
+            const svbool_t pt_ = svptrue_b32();                                                       \
+            for (; i_ + 4*vl_ <= (n); i_ += 4*vl_) {                                                  \
+                svfloat32_t a0_ = F(pt_, LOAD(pt_, i_));                                              \
+                svfloat32_t a1_ = F(pt_, LOAD(pt_, i_ + vl_));                                        \
+                svfloat32_t a2_ = F(pt_, LOAD(pt_, i_ + 2*vl_));                                      \
+                svfloat32_t a3_ = F(pt_, LOAD(pt_, i_ + 3*vl_));                                      \
+                STORE(pt_, i_, a0_); STORE(pt_, i_ + vl_, a1_); STORE(pt_, i_ + 2*vl_, a2_); STORE(pt_, i_ + 3*vl_, a3_); \
+            }                                                                                         \
+        }                                                                                             \
+        for (; i_ < (n); i_ += vl_) {                                                                 \
+            const svbool_t pg_ = svwhilelt_b32_s32(i_, (n));                                          \
+            STORE(pg_, i_, F(pg_, LOAD(pg_, i_)));                                                    \
+        }                                                                                             \
+    } while (0)
+
+inline static void ggml_sve_silu_f32(const int n, float * y, const float * x) {
+#define L_(pg, i) svld1_f32(pg, x + (i))
+#define S_(pg, i, v) svst1_f32(pg, y + (i), v)
+    GGML_SVE_MAP4_(n, L_, S_, ggml_v_silu);
+#undef L_
+#undef S_
+}
+inline static void ggml_sve_sigmoid_f32(const int n, float * y, const float * x) {
+#define L_(pg, i) svld1_f32(pg, x + (i))
+#define S_(pg, i, v) svst1_f32(pg, y + (i), v)
+    GGML_SVE_MAP4_(n, L_, S_, ggml_v_sigmoid);
+#undef L_
+#undef S_
+}
+// swiglu: silu(x) * g; the multiply by g is applied at the store
+inline static void ggml_sve_swiglu_f32(const int n, float * y, const float * x, const float * g) {
+#define L_(pg, i) svld1_f32(pg, x + (i))
+#define S_(pg, i, v) svst1_f32(pg, y + (i), svmul_f32_x(pg, v, svld1_f32(pg, g + (i))))
+    GGML_SVE_MAP4_(n, L_, S_, ggml_v_silu);
+#undef L_
+#undef S_
+}
+
 #elif defined(__ARM_NEON) && defined(__aarch64__)
 
 // adapted from arm limited optimized routine

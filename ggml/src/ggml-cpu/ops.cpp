@@ -1734,23 +1734,35 @@ static void ggml_compute_forward_repeat_f32(
 
     const ggml_tensor * src0 = dst->src[0];
 
-    if (params->ith != 0) {
-        return;
-    }
-
     GGML_ASSERT(ggml_can_repeat(src0, dst));
 
     GGML_TENSOR_UNARY_OP_LOCALS
+
+    // TODO: support for transposed / permuted tensors
+    GGML_ASSERT(nb0  == sizeof(float));
+    GGML_ASSERT(nb00 == sizeof(float));
+
+    // dst rows split over the threads: each dst row is src0's row (i1 % ne01, i2 % ne02, i3 % ne03) repeated ne0/ne00 times
+    if (params->nth > 1) {
+        const int64_t nr = ne1*ne2*ne3;
+        const int64_t dr = (nr + params->nth - 1)/params->nth;
+        const int64_t r0 = MIN(nr, dr*params->ith), r1 = MIN(nr, r0 + dr);
+        for (int64_t r = r0; r < r1; r++) {
+            const int64_t i3 = r/(ne1*ne2), i2 = (r/ne1)%ne2, i1 = r%ne1;
+            float * y = (float *) ((char *) dst->data + i1*nb1 + i2*nb2 + i3*nb3);
+            const float * x = (const float *) ((const char *) src0->data + (i1%ne01)*nb01 + (i2%ne02)*nb02 + (i3%ne03)*nb03);
+            for (int64_t i0 = 0; i0 < ne0; i0 += ne00) {
+                ggml_vec_cpy_f32((int) ne00, y + i0, x);
+            }
+        }
+        return;
+    }
 
     // guaranteed to be an integer due to the check in ggml_can_repeat
     const int nr0 = (int)(ne0/ne00);
     const int nr1 = (int)(ne1/ne01);
     const int nr2 = (int)(ne2/ne02);
     const int nr3 = (int)(ne3/ne03);
-
-    // TODO: support for transposed / permuted tensors
-    GGML_ASSERT(nb0  == sizeof(float));
-    GGML_ASSERT(nb00 == sizeof(float));
 
     // TODO: maybe this is not optimal?
     for                         (int i3 = 0; i3 < nr3;  i3++) {
@@ -1930,13 +1942,26 @@ void ggml_compute_forward_repeat_back(
 
 // ggml_compute_forward_concat
 
-// rows of dst copied together, so that a strided source is read along neighboring rows
-static constexpr int64_t GGML_CONCAT_TILE = 32;
+// rows of dst copied together, so that a strided source is read along neighboring rows. 64 rows of f32 = one 256-byte A64FX
+// cache line of a transposed source per element step (32 read each line twice, from L2 or memory).
+// GGML_CONCAT_PF=0: previous tile of 32 rows and no prefetch, for same-job A/B.
+static bool ggml_concat_pf_on() {
+    static const bool on = [] { const char * e = getenv("GGML_CONCAT_PF"); return !e || atoi(e) != 0; }();
+    return on;
+}
+static int64_t ggml_concat_tile() { return ggml_concat_pf_on() ? 64 : 32; }
 
-// copy n_rows rows of n elements of es bytes from a source with element stride nb0, element by element
+// copy n_rows rows of n elements of es bytes from a source with element stride nb0, element by element.
+// The source of a GDN prefill CONCAT is a transposed activation (element stride 32 KB): the hardware prefetcher does not follow
+// it, so each step was an L2 miss (CONCAT at IPC 0.37, 0.7 ms per call). Prefetch 16 steps ahead into L1, 64 into L2.
 template <size_t es>
 static void ggml_concat_copy_strided(char * y, size_t nby, const char * x, size_t nbx, size_t nb0, int64_t n, int64_t n_rows) {
+    const bool pf = ggml_concat_pf_on() && nb0 >= 1024;
     for (int64_t i0 = 0; i0 < n; i0++) {
+        if (pf) {
+            if (i0 + 16 < n) __builtin_prefetch(x + (i0 + 16)*nb0, 0, 3);
+            if (i0 + 64 < n) __builtin_prefetch(x + (i0 + 64)*nb0, 0, 2);
+        }
         for (int64_t r = 0; r < n_rows; r++) {
             memcpy(y + r*nby + i0*es, x + r*nbx + i0*nb0, es);
         }
@@ -1993,7 +2018,7 @@ void ggml_compute_forward_concat(
         int64_t i[4] = { 0, ir % ne1, (ir/ne1) % ne2, ir/(ne1*ne2) };
 
         // a tile of consecutive rows sharing i2, i3 and their source
-        int64_t nt = MIN(MIN(ir1 - ir, ne1 - i[1]), GGML_CONCAT_TILE);
+        int64_t nt = MIN(MIN(ir1 - ir, ne1 - i[1]), ggml_concat_tile());
         if (dim == 1 && i[1] < ne01) {
             nt = MIN(nt, ne01 - i[1]);
         }
@@ -10641,11 +10666,7 @@ void ggml_compute_forward_unary(
             if (op == GGML_UNARY_OP_SILU) {
                 ggml_vec_silu_f32(cnt, y, x);
             } else {
-                const int vlen = (int) svcntw();
-                for (int i = 0; i < cnt; i += vlen) {
-                    const svbool_t pg = svwhilelt_b32_s32(i, cnt);
-                    svst1_f32(pg, y + i, ggml_v_sigmoid(pg, svld1_f32(pg, x + i)));
-                }
+                ggml_sve_sigmoid_f32(cnt, y, x);
             }
         }
         return;
@@ -10665,11 +10686,7 @@ void ggml_compute_forward_unary(
             if (op == GGML_UNARY_OP_SILU) {
                 ggml_vec_silu_f32((int) ne0, y, x);
             } else {
-                const int vlen = (int) svcntw();
-                for (int i = 0; i < (int) ne0; i += vlen) {
-                    const svbool_t pg = svwhilelt_b32_s32(i, (int) ne0);
-                    svst1_f32(pg, y + i, ggml_v_sigmoid(pg, svld1_f32(pg, x + i)));
-                }
+                ggml_sve_sigmoid_f32((int) ne0, y, x);
             }
         }
         return;
