@@ -32,6 +32,7 @@ set -u
 #   ppN    : prefill MoE cost-balanced split + blocked SSM_CONV: greedy identity, mirrored pp512, profiles   expected ~14 min
 #   ilvA   : mirrored A/B tg128, defaults vs GGML_CPU_BUF_INTERLEAVE=1   expected ~9 min
 #   ilvP   : CPU buffers interleaved over nodes: SDOT placement, greedy identity, mirrored pp512, profile   expected ~13 min
+#   pmu2   : instruction-cache refills and TLB walks per op, decode and prefill   expected ~6 min
 #   deep   : per-thread timeline (decode + prefill), hardware counters per node, host phases   expected ~10 min
 #   gdnC   : GDN column form for prefill: greedy, perplexity A/B, mirrored pp512+tg64, GDN profile   expected ~16 min
 #   dayA   : defaults vs all of today's options off, tg128 + pp512 mirrored, greedy identity, pp512 profile   expected ~16 min
@@ -283,6 +284,16 @@ specO)
   spec "code d3" "$CODE" --spec-draft-n-max 3
   spec "code d4" "$CODE" --spec-draft-n-max 4
   spec "prose d2" "$PROSE" --spec-draft-n-max 2 ;;
+pmu2)
+  # instruction-cache refills and TLB walks per op (GGML_PMU=2) for decode and prefill: tests whether the 2-4 us of work and post
+  # per tiny node is instruction fetch (L1I refills) or page walks (DTLB/ITLB walks after GB-sized weight streams)   expected ~6 min
+  timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1
+  T=a64fx/tools/tl-analyze.py; D=/tmp/pmu2-$$; mkdir -p $D
+  GGML_PMU=2 GGML_PMU_SKIP=10 GGML_PMU_FILE=$D/pmu2-dec.csv timeout -s KILL 400 $BENCH -p 0 -n 64 -r 1 2>&1 | grep -E "GGML_PMU" | head -n 8
+  echo "######## DECODE ICACHE/TLB"; [ -s $D/pmu2-dec.csv ] && python3 $T pmu $D/pmu2-dec.csv 48
+  GGML_PMU=2 GGML_PMU_SKIP=1 GGML_PMU_FILE=$D/pmu2-pp.csv timeout -s KILL 400 $BENCH -p 512 -n 0 -r 2 2>&1 | grep -E "GGML_PMU" | head -n 8
+  echo "######## PREFILL ICACHE/TLB"; [ -s $D/pmu2-pp.csv ] && python3 $T pmu $D/pmu2-pp.csv 48
+  mkdir -p $HOME/deep-prof && cp $D/*.csv $HOME/deep-prof/; rm -rf $D ;;
 deep)
   # deep profile: per-thread timeline of one decode graph and one 512-token prefill graph (GGML_TL), hardware counters per node
   # (GGML_PMU: cycles, instructions, backend/frontend stalls, L1D/L2D refills), host-side decode phases               expected ~10 min

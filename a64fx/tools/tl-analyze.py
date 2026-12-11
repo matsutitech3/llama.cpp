@@ -120,6 +120,8 @@ def tl(path):
 
 def pmu(path, nth):
     rows = list(csv.DictReader(l for l in open(path) if not l.startswith('#')))
+    if rows and 'itlb_walk' in rows[0]:
+        return pmu2(rows, nth)
     by = defaultdict(lambda: defaultdict(float))
     for r in rows:
         lab = r['label'].split('|')
@@ -137,6 +139,23 @@ def pmu(path, nth):
         gb = b['l2d_refill'] * 256 / 1e9
         print(f"   {k:36s} {b['calls']:6.0f} {ms:8.2f} {b['instr']/cyc:6.2f} {b['stall_be']/cyc:8.2f} {b['stall_fe']/cyc:9.2f} {1000*b['l1d_refill']/max(b['instr'],1):15.1f} {gb:7.2f} {gb/max(ms,1e-9)*1000:7.1f}")
     print(f"   (total {tot/nth/1e6:.2f} ms of thread time per thread)")
+
+
+def pmu2(rows, nth):
+    # GGML_PMU=2: instruction-cache refills and TLB walks per op (per thread, per call) and per 1000 instructions
+    by = defaultdict(lambda: defaultdict(float))
+    for r in rows:
+        lab = r['label'].split('|')
+        shape = (' M=' + lab[3].split('x')[0]) if lab[0].startswith('MUL_MAT') else ''
+        k = lab[0] + '[' + lab[1] + ']' + shape + ('|' + lab[4] if len(lab) > 4 else '') + ('|bar' if r['part'] == 'barrier' else '')
+        b = by[k]
+        for f in ('calls', 'ns_sum_threads', 'cycles', 'instr', 'l1i_refill', 'l1i_tlb_refill', 'dtlb_walk', 'itlb_walk'):
+            b[f] += float(r[f])
+    print(f"== instruction cache and TLB by op ({nth} threads; per call = summed over threads / calls / nth)")
+    print("   op                                   calls      ms    IPC  cyc/call  L1I_refill/call  L1I_TLB/call  DTLB_walk/call  ITLB_walk/call  L1I_refill/kinstr")
+    for k, b in sorted(by.items(), key=lambda kv: -kv[1]['ns_sum_threads'])[:34]:
+        c = max(b['calls'], 1) * nth
+        print(f"   {k:36s} {b['calls']:6.0f} {b['ns_sum_threads']/nth/1e6:8.2f} {b['instr']/max(b['cycles'],1):6.2f} {b['cycles']/c:9.0f} {b['l1i_refill']/c:16.1f} {b['l1i_tlb_refill']/c:13.2f} {b['dtlb_walk']/c:15.2f} {b['itlb_walk']/c:15.2f} {1000*b['l1i_refill']/max(b['instr'],1):18.1f}")
 
 
 if __name__ == '__main__':
