@@ -167,6 +167,10 @@ static __attribute__((noinline)) void NAME(const uint8_t * __restrict wq, const 
         wp[r] = wq + ((size_t) (rt0 + r) * nb + b0) * 256; sp[r] = ws + ((size_t) (rt0 + r) * nb + b0) * 16; \
     }                                                                                          \
     const uint8_t * xp = xr + ((size_t) (t0 / TK) * nb + b0) * TK * 64;                        \
+    /* partial sums in a private contiguous buffer: y rows are ldy apart, and with ldy*4 a multiple of 16 KiB all TK rows  \
+       of y fall into one 4-way L1 set and thrash on every block */                            \
+    _Alignas(256) float rb[RT * TK * 16];                                                      \
+    UNR for (int i = 0; i < RT * TK; i++) svst1_f32(p32, rb + 16 * i, svdup_n_f32(0.0f));      \
     for (int b = b0; b < b1; b++) {                                                            \
         if (PFD) { UNR for (int r = 0; r < RT; r++) PF(wp[r] + 256 * PFD); }                   \
         v_s32 acc[RT][TK];                                                                     \
@@ -192,14 +196,17 @@ static __attribute__((noinline)) void NAME(const uint8_t * __restrict wq, const 
         }                                                                                      \
         UNR for (int t = 0; t < TK; t++) {                                                     \
             const v_f32 dxv = svdup_n_f32(*(const float *) (xp + t * 64 + 36));                \
-            float * yt = y + (size_t) (t0 + t) * ldy;                                          \
             UNR for (int r = 0; r < RT; r++) {                                                 \
+                float * q = rb + 16 * (t * RT + r);                                            \
                 const v_f32 c = svcvt_f32_s32_x(p32, acc[r][t]);                               \
-                svst1_f32(p32, yt + 16 * r, svmla_f32_x(p32, svld1_f32(p32, yt + 16 * r), c, svmul_f32_x(p32, dw[r], dxv))); \
+                svst1_f32(p32, q, svmla_f32_x(p32, svld1_f32(p32, q), c, svmul_f32_x(p32, dw[r], dxv))); \
             }                                                                                  \
         }                                                                                      \
         xp += TK * 64;                                                                         \
     }                                                                                          \
+    UNR for (int t = 0; t < TK; t++) { UNR for (int r = 0; r < RT; r++) {                      \
+        float * yp = y + (size_t) (t0 + t) * ldy + 16 * r;                                     \
+        svst1_f32(p32, yp, svadd_f32_x(p32, svld1_f32(p32, yp), svld1_f32(p32, rb + 16 * (t * RT + r)))); } } \
 }
 
 DEF_PF(pf3x8, 3, 8)
@@ -213,10 +220,10 @@ DEF_PF(pf1x6, 1, 6)
 
 typedef void (*pfn)(const uint8_t *, const uint16_t *, int, const uint8_t *, float *, int, int, int, int, int);
 
-// K chunk in 32-blocks (PF_KC, default 16 = 512 K): weights of one tile group stay in L1 across all token blocks.
+// K chunk in 32-blocks (PF_KC, default 0 = whole K; chunking measured no gain on FX700).
 static int pf_kc(void) {
     static int kc = -1;
-    if (kc < 0) { const char * e = getenv("PF_KC"); kc = e ? atoi(e) : 16; if (kc <= 0) kc = 1 << 30; }
+    if (kc < 0) { const char * e = getenv("PF_KC"); kc = e ? atoi(e) : 0; if (kc <= 0) kc = 1 << 30; }
     return kc;
 }
 

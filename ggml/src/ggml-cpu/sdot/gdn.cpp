@@ -202,12 +202,12 @@ static int gdn_numa_mode() {
 static std::atomic<long> g_gdn_pg[2][8];       // [in/out][node]; node 7 = not resident / unknown
 static std::atomic<long> g_gdn_local[2];
 static void gdn_report() {
-    fprintf(stderr, "GDN_NUMA state pages (before placement) by node 0..3, 7=unknown; local = on the owning thread's node\\n");
+    fprintf(stderr, "GDN_NUMA state pages (before placement) by node 0..3, 7=unknown; local = on the owning CMG's node\n");
     for (int w = 0; w < 2; w++) {
         long tot = 0; fprintf(stderr, "GDN_NUMA  %s:", w ? "out slot" : "in (cache)");
         for (int n = 0; n < 8; n++) if (n < 4 || n == 7) { fprintf(stderr, " %6ld", g_gdn_pg[w][n].load()); }
         for (int n = 0; n < 8; n++) tot += g_gdn_pg[w][n].load();
-        fprintf(stderr, "   local %.1f%%\\n", tot ? 100.0 * g_gdn_local[w].load() / tot : 0.0);
+        fprintf(stderr, "   local %.1f%%\n", tot ? 100.0 * g_gdn_local[w].load() / tot : 0.0);
     }
 }
 static void gdn_place_range(const void * lo, const void * hi, int which, int mode) {
@@ -226,10 +226,15 @@ static void gdn_place_range(const void * lo, const void * hi, int which, int mod
         syscall(SYS_move_pages, 0, (unsigned long) pages.size(), pages.data(), nd.data(), st.data(), 2 /* MPOL_MF_MOVE */);
     }
 }
-// once per thread and state address: the graph (and so the addresses) repeat every token
-static void gdn_place(const ggml_tensor * dst, int64_t it0, int64_t it1) {
+// once per CMG group and state address (the graph, and so the addresses, repeat every token). A thread's own rows are smaller than
+// a 64 KiB page, so the first thread of each group of nth/4 threads moves the pages of the whole group's row range to its node.
+static void gdn_place(const ggml_tensor * dst, int64_t items, int64_t nth, int64_t ith) {
     const int mode = gdn_numa_mode();
-    if (!mode || it1 <= it0) return;
+    if (!mode) return;
+    const int64_t gs = (nth >= 4 && nth % 4 == 0) ? nth / 4 : nth;
+    if (ith % gs) return;
+    const int64_t it0 = items * ith / nth, it1 = items * (ith + gs) / nth;
+    if (it1 <= it0) return;
     const ggml_tensor * src_v = dst->src[2], * src_state = dst->src[5];
     if (src_v->ne[3] != 1) return;                                        // one sequence only
     static thread_local std::unordered_set<uintptr_t> seen;
@@ -273,7 +278,7 @@ void ggml_gdn_sve_compute(const struct ggml_compute_params * params, struct ggml
     const int64_t items = nr * (S_v / RB);
     const int64_t nth = params->nth, ith = params->ith;
     const int64_t it0 = items * ith / nth, it1 = items * (ith + 1) / nth;
-    gdn_place(dst, it0, it1);
+    gdn_place(dst, items, nth, ith);
     switch (S_v / VL) {
         case 4: gdn_items<4>(params, dst, it0, it1); break;
         case 6: gdn_items<6>(params, dst, it0, it1); break;

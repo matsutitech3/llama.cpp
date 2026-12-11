@@ -1,7 +1,8 @@
 // LLAMA_STAGE_DIR staging test (llama-mmap.cpp): stage, reuse, reads come from the copy, restage on model change, fallback.
-// Build: g++ -O1 -std=c++17 -Isrc -Iinclude -Iggml/include a64fx/tools/test-stage.cpp src/llama-mmap.cpp src/llama-impl.cpp <build>/ggml/src/libggml-base.a -fopenmp -o test-stage
+// Build: g++ -O1 -std=c++17 -Isrc -Iinclude -Iggml/include a64fx/tools/test-stage.cpp src/llama-mmap.cpp src/llama-impl.cpp <build>/ggml/src/libggml-base.a -fopenmp  (x86 or native) -o test-stage
 // Needs /tmp/stt/src and /tmp/stt/stage to exist.
 #include "llama-mmap.h"
+#include "ggml.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -17,6 +18,20 @@ static int check(const char * path, size_t a, size_t b, const std::vector<unsign
     size_t bad = 0, badc = 0;
     for (size_t i = 0; i < ref.size(); i++) { if (p[i] != ref[i]) { bad++; if (i >= a && i < b) badc++; } }
     printf("  mismatches total=%zu in-range=%zu (expected in-range %s)\n", bad, badc, corrupt_expect ? ">0 (reads the copy)" : "0");
+    // direct-I/O row reads (GGML_GETROWS_DIO) of the registered staged range must return what the mapping shows
+    size_t dio_n = 0, dio_bad = 0, nreg = 0;
+    alignas(4096) static unsigned char buf[3 * 4096];
+    for (size_t i = a; i + 72 <= b; i += 4099) {
+        uint64_t o; const int fd = ggml_file_range_find(p + i, &o);
+        if (fd < 0) continue;
+        nreg++;
+        const uint64_t lo = o & ~(uint64_t) 4095, hi = (o + 72 + 4095) & ~(uint64_t) 4095;
+        if (pread(fd, buf, hi - lo, (off_t) lo) != (ssize_t) (hi - lo)) { dio_bad++; continue; }
+        dio_n++; if (memcmp(buf + (o - lo), p + i, 72)) dio_bad++;
+    }
+    printf("  direct-I/O rows: registered=%zu read=%zu mismatched=%zu\n", nreg, dio_n, dio_bad);
+    const bool staged = getenv("LLAMA_STAGE_DIR") && strstr(getenv("LLAMA_STAGE_DIR"), "nonexistent") == nullptr;
+    if (dio_bad || (staged && dio_n == 0)) return 0;
     return corrupt_expect ? (badc > 0 && bad == badc) : (bad == 0);
 }
 int main() {

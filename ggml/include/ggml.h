@@ -581,6 +581,14 @@ extern "C" {
     GGML_API int64_t ggml_cycles(void);
     GGML_API int64_t ggml_cycles_per_ms(void);
 
+    // file-backed address ranges (lazily mapped weights): a backend may read rows of such a range with its own I/O instead of
+    // page faults. fd must stay open; file_off is the file offset of addr. Register before any graph computes.
+    GGML_API void ggml_file_range_register(const void * addr, size_t len, int fd, uint64_t file_off);
+    // fd of the range containing p and the file offset of p, or -1
+    GGML_API int  ggml_file_range_find(const void * p, uint64_t * file_off);
+    // drop (and close) every registered range inside [addr, addr + len)
+    GGML_API void ggml_file_range_unregister(const void * addr, size_t len);
+
     // accepts a UTF-8 path, even on Windows
     GGML_API FILE *  ggml_fopen(const char * fname, const char * mode);
 

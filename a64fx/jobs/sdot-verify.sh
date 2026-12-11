@@ -25,6 +25,9 @@ set -u
 #   gdnA   : mirrored A/B tg128, defaults vs GGML_GDN_NUMA=1 (recurrent state pages on the owning threads' nodes)   expected ~9 min
 #   gdnP   : GDN state page placement + decode profiles with and without moving them   expected ~8 min
 #   specL  : MTP collapse: LLAMA_ARG_LOAD_MODE unset vs none for llama-speculative-simple, swap/fault counters   expected ~10 min
+#   dioA   : mirrored A/B tg128, defaults vs GGML_GETROWS_DIO=1 (PLE rows by direct I/O from the NVMe copy)   expected ~9 min
+#   dioP   : direct-I/O PLE rows: greedy output identity, pp512 mirrored, GET_ROWS profile lines   expected ~12 min
+#   ubP    : pp512 op profiles at ubatch 256 and 512   expected ~8 min
 #   pfK    : prefill kernel microbenchmark, new RTxTK plain-SDOT kernels (a64fx/bench/sdot_q4.c)   expected ~5 min
 #   pfP    : pp512 op profile at HEAD + prefill throughput against ubatch size                    expected ~9 min
 #   stage  : only the NVMe staging report (the header of every part stages too)                                  expected ~1-3 min
@@ -88,6 +91,10 @@ test)
   echo "== test-fa"; $B/test-fa 2>&1 | tail -n 1
   echo "== test-binop (scalar-broadcast MUL/ADD/SUB/DIV)"; $B/test-binop 2>&1 | tail -n 1
   echo "== test-gdn"; $B/test-gdn 2>&1 | grep -v " OK$" | head -n 8
+  echo "== test-stage (staging + direct-I/O row reads of the staged copy, on this node's /tmp)"
+  mkdir -p /tmp/stt/src /tmp/stt/stage; rm -f /tmp/stt/stage/*; L=$(ls $B/ggml/src/libggml-base.a 2>/dev/null || echo "-L$B/bin -lggml-base -Wl,-rpath,$B/bin")
+  clang++ -O1 -std=c++17 -Isrc -Iinclude -Iggml/include a64fx/tools/test-stage.cpp src/llama-mmap.cpp src/llama-impl.cpp $L -fopenmp -o /tmp/test-stage-$$ 2>&1 | grep -E "error" | head -n 4
+  /tmp/test-stage-$$ 2>&1 | grep -E "direct-I/O|mismatches|ALL OK|FAIL" | sort | uniq -c; rm -rf /tmp/test-stage-$$ /tmp/stt
   echo "== test-gdn, GGML_GDN_NUMA=1 (state pages moved to the owning threads' nodes)"; GGML_GDN_NUMA=1 $B/test-gdn 2>&1 | grep -v " OK$" | head -n 8
   echo "== test-gemv"; $B/test-gemv 2>&1 | grep -v " OK$" | tail -n 3
   echo "== test-moesum (MoE sum fusion + packed argsort)"; GGML_FUSE_DEBUG=1 timeout -s KILL 300 $B/test-moesum 2>&1 | grep -vE " OK$" | tail -n 6
@@ -132,7 +139,7 @@ defA)
   runy noroute "GGML_FUSE_ROUTE=0"
   runy default "GGML_X=0"
   runy noroute "GGML_FUSE_ROUTE=0" ;;
-skA|pfA|tpA|allA|gluA|gluB|pfd16|pfd64|pfd128|comboA|batA|oldA|faA|numA|gdnA)
+skA|pfA|tpA|allA|gluA|gluB|pfd16|pfd64|pfd128|comboA|batA|oldA|faA|numA|gdnA|dioA)
   # mirrored A/B of one new option against the defaults, same node, tg128 r=3 x2                                  expected ~6 min each
   echo "== node info"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
   timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1   # warm-up: page cache (PLE rows on Lustre) before any measured arm
@@ -140,7 +147,7 @@ skA|pfA|tpA|allA|gluA|gluB|pfd16|pfd64|pfd128|comboA|batA|oldA|faA|numA|gdnA)
     gluA) A="GGML_FUSE_GLU=1";; gluB) A="GGML_FUSE_GLU=1 GGML_SDOT_GLUPF=0";;
     pfd16) A="GGML_SDOT_PFD=16";; pfd64) A="GGML_SDOT_PFD=64";; pfd128) A="GGML_SDOT_PFD=128";;
     comboA) A="GGML_FUSE_GLU=1 GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1";;
-    batA) A="GGML_BATCH=0";; faA) A="GGML_SDOT_FA_SMALL=0";; numA) A="GGML_SDOT_NUMA_MOVE=1";; gdnA) A="GGML_GDN_NUMA=1";;
+    batA) A="GGML_BATCH=0";; faA) A="GGML_SDOT_FA_SMALL=0";; numA) A="GGML_SDOT_NUMA_MOVE=1";; gdnA) A="GGML_GDN_NUMA=1";; dioA) A="GGML_GETROWS_DIO=1";;
     oldA) A="GGML_BATCH=0 GGML_FUSE_GLU=0 GGML_SPLITK=0 GGML_SDOT_MOEPF=0 GGML_TINY_PF=0 GGML_SDOT_KM=0";; esac
   runy() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" timeout -s KILL 330 $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
   runy default "GGML_X=0"
@@ -268,6 +275,29 @@ specO)
   spec "code d3" "$CODE" --spec-draft-n-max 3
   spec "code d4" "$CODE" --spec-draft-n-max 4
   spec "prose d2" "$PROSE" --spec-draft-n-max 2 ;;
+dioP)
+  # PLE rows by direct I/O from the NVMe copy (GGML_GETROWS_DIO=1) vs page faults: identical output, prefill and profile   expected ~12 min
+  timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1
+  C=$B/bin/llama-completion
+  for cfg in "GGML_X=0" "GGML_GETROWS_DIO=1"; do
+    env $cfg timeout -s KILL 300 $C -m $M $PIN -lm none -p "The capital cities of Japan, France and Brazil are" -n 48 --temp 0 --top-k 1 -no-cnv 2>/dev/null | md5sum | sed "s/^/greedy md5 $cfg  /"
+  done
+  for cfg in "GGML_X=0" "GGML_GETROWS_DIO=1" "GGML_X=0" "GGML_GETROWS_DIO=1"; do
+    echo "-- $cfg"; env $cfg timeout -s KILL 400 $BENCH -p 512 -n 0 -r 3 2>&1 | grep -E " pp512 " | sed 's/ *| */|/g' | awk -F'|' '{print "   ", $(NF-2), $(NF-1)}'
+  done
+  for cfg in "GGML_X=0" "GGML_GETROWS_DIO=1"; do
+    echo "== profile pp512 $cfg (GET_ROWS lines)"
+    env $cfg GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 400 $BENCH -p 512 -n 0 -r 3 2>&1 >/dev/null | grep -E "GGML_OP_PROF|per decode graph|^GET_ROWS" | head -n 6
+    echo "== profile tg $cfg (GET_ROWS lines)"
+    env $cfg GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 400 $BENCH -p 0 -n 128 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF|per decode graph|^GET_ROWS/) print L[j]}'
+  done ;;
+ubP)
+  # why is pp512 faster with ubatch 256 (347) than 512 (288)? op profile of pp512 at -ub 256 and -ub 512             expected ~8 min
+  timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
+  for ub in 256 512; do
+    echo "== profile pp512 -ub $ub"
+    GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 400 $BENCH -p 512 -n 0 -ub $ub -r 3 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++){ if(L[j]=="") continue; if(j<=26) print L[j]}}'
+  done ;;
 gdnP)
   # GDN recurrent state placement: where the state pages are, then decode op profile with and without moving them            expected ~8 min
   timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1

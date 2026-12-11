@@ -1,4 +1,8 @@
 #include "ops.h"
+
+#if defined(__linux__)
+#include <unistd.h>
+#endif
 #include <functional>
 #include "sdot/fa.h"
 #include "sdot/gdn.h"
@@ -5419,6 +5423,15 @@ static void ggml_compute_forward_get_rows_q(
     const int ir0 = dr*ith;
     const int ir1 = MIN(ir0 + dr, nr);
 
+    // rows of a file-backed lazy range (e.g. the PLE table on node-local NVMe): read each row with direct I/O (GGML_GETROWS_DIO=1)
+    // instead of a page fault that reads a whole page (64 KiB on A64FX) per row
+#if defined(__linux__)
+    static const int dio_mode = [] { const char * e = getenv("GGML_GETROWS_DIO"); return e ? atoi(e) : 0; }();
+    uint64_t foff0 = 0;
+    const int dio_fd = (dio_mode && ir0 < ir1) ? ggml_file_range_find(src0->data, &foff0) : -1;
+    alignas(4096) static thread_local uint8_t dio_buf[3 * 4096];
+#endif
+
     for (int64_t i = ir0; i < ir1; ++i) {
         const int64_t i12 = i/(ne11*ne10);
         const int64_t i11 = (i - i12*ne11*ne10)/ne10;
@@ -5427,9 +5440,17 @@ static void ggml_compute_forward_get_rows_q(
 
         GGML_ASSERT(i01 >= 0 && i01 < ne01);
 
-        dequantize_row_q(
-                (const void *) ((char *) src0->data + i01*nb01 + i11*nb02 + i12*nb03),
-                     (float *) ((char *)  dst->data + i10*nb1  + i11*nb2  + i12*nb3), nc);
+        const char * row = (const char *) src0->data + i01*nb01 + i11*nb02 + i12*nb03;
+#if defined(__linux__)
+        if (dio_fd >= 0 && nb01 <= 4096) {
+            const uint64_t o = foff0 + (uint64_t) (row - (const char *) src0->data);
+            const uint64_t a = o & ~(uint64_t) 4095, e = (o + nb01 + 4095) & ~(uint64_t) 4095;
+            if (pread(dio_fd, dio_buf, e - a, (off_t) a) == (ssize_t) (e - a)) {
+                row = (const char *) dio_buf + (o - a);
+            }
+        }
+#endif
+        dequantize_row_q((const void *) row, (float *) ((char *) dst->data + i10*nb1 + i11*nb2 + i12*nb3), nc);
     }
 }
 

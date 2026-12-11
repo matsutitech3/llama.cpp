@@ -590,6 +590,51 @@ int64_t ggml_cycles_per_ms(void) {
 }
 
 //
+// file-backed address ranges
+//
+
+#define GGML_MAX_FILE_RANGES 16
+static struct { const char * addr; size_t len; int fd; uint64_t off; } g_file_ranges[GGML_MAX_FILE_RANGES];
+static int g_n_file_ranges = 0;
+
+void ggml_file_range_register(const void * addr, size_t len, int fd, uint64_t file_off) {
+    if (g_n_file_ranges >= GGML_MAX_FILE_RANGES) {
+        return;
+    }
+    g_file_ranges[g_n_file_ranges].addr = (const char *) addr;
+    g_file_ranges[g_n_file_ranges].len  = len;
+    g_file_ranges[g_n_file_ranges].fd   = fd;
+    g_file_ranges[g_n_file_ranges].off  = file_off;
+    g_n_file_ranges++;
+}
+
+void ggml_file_range_unregister(const void * addr, size_t len) {
+    const char * a = (const char *) addr;
+    int j = 0;
+    for (int i = 0; i < g_n_file_ranges; i++) {
+        if (g_file_ranges[i].addr >= a && g_file_ranges[i].addr < a + len) {
+#if defined(__linux__)
+            close(g_file_ranges[i].fd);
+#endif
+            continue;
+        }
+        g_file_ranges[j++] = g_file_ranges[i];
+    }
+    g_n_file_ranges = j;
+}
+
+int ggml_file_range_find(const void * p, uint64_t * file_off) {
+    const char * c = (const char *) p;
+    for (int i = 0; i < g_n_file_ranges; i++) {
+        if (c >= g_file_ranges[i].addr && c < g_file_ranges[i].addr + g_file_ranges[i].len) {
+            *file_off = g_file_ranges[i].off + (uint64_t) (c - g_file_ranges[i].addr);
+            return g_file_ranges[i].fd;
+        }
+    }
+    return -1;
+}
+
+//
 // cross-platform UTF-8 file paths
 //
 

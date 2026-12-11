@@ -852,9 +852,18 @@ struct llama_mmap::impl {
                 continue;
             }
             void * p = mmap((char *) addr + o0, o1 - o0, PROT_READ, MAP_SHARED | MAP_FIXED, sfd, 0);
+            // a second descriptor of the copy with O_DIRECT: CPU GET_ROWS can then read single rows from the NVMe
+            // (GGML_GETROWS_DIO=1) instead of faulting in whole pages
+            const int dfd = open(("/proc/self/fd/" + std::to_string(sfd)).c_str(), O_RDONLY | O_DIRECT);
             close(sfd);
             if (p == MAP_FAILED) {
+                if (dfd >= 0) {
+                    close(dfd);
+                }
                 throw std::runtime_error(format("mmap of the staged copy failed: %s", strerror(errno)));
+            }
+            if (dfd >= 0) {
+                ggml_file_range_register((char *) addr + o0, o1 - o0, dfd, 0);
             }
         }
 #endif
@@ -920,6 +929,8 @@ struct llama_mmap::impl {
     }
 
     ~impl() {
+        // file ranges registered for direct-I/O row reads die with the mapping
+        ggml_file_range_unregister(addr, size);
         for (const auto & frag : mapped_fragments) {
             if (munmap((char *) addr + frag.first, frag.second - frag.first)) {
                 LLAMA_LOG_WARN("warning: munmap failed: %s\n", strerror(errno));
