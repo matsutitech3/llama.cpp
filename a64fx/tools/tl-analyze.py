@@ -147,8 +147,24 @@ def pmu(path, nth):
         print(f"   {k:40s} {b['calls']:6.0f} {ms:8.2f} {b['instr'] / max(b['cycles'], 1):5.2f} {b['cycles'] / div:9.0f}{cols}{gbs}")
 
 
+def join(pmu_path, ops):
+    # thread 0's counters per node (work_t0 rows), with the node name and shape from the label: which exact nodes carry the
+    # instructions / cycles of an op class
+    rows = [r for r in csv.DictReader(l for l in open(pmu_path) if not l.startswith('#')) if r['part'] == 'work_t0']
+    evs = [c for c in rows[0].keys() if c not in ('node', 'label', 'calls', 'part', 'ns_sum_threads', 'cycles', 'instr')] if rows else []
+    sel = [r for r in rows if r['label'].split('|')[0] in ops and float(r['calls']) > 0]
+    sel.sort(key=lambda r: -float(r['cycles']) / float(r['calls']))
+    print(f"== thread 0, per call, nodes of {','.join(ops)}")
+    print(f"   {'node':>5s} {'name':30s} {'shape':13s} {'kind':7s} {'src0':5s} {'calls':>6s} {'instr':>7s} {'cycles':>7s} {'IPC':>5s}" + ''.join(f"{e[:12]:>13s}" for e in evs))
+    for r in sel[:60]:
+        lab = r['label'].split('|') + ['', '', '', '', '']
+        c = float(r['calls']); cyc = float(r['cycles']) / c; ins = float(r['instr']) / c
+        print(f"   {int(r['node']):5d} {lab[2][:30]:30s} {lab[3]:13s} {lab[4] or 'plain':7s} {lab[1]:5s} {c:6.0f} {ins:7.0f} {cyc:7.0f} {ins / max(cyc, 1):5.2f}" + ''.join(f"{float(r[e]) / (float(r['cycles']) if e.startswith('stall') else c):13.2f}" for e in evs))
+
 if __name__ == '__main__':
     if sys.argv[1] == 'tl':
         tl(sys.argv[2])
+    elif sys.argv[1] == 'join':
+        join(sys.argv[2], sys.argv[3].split(',') if len(sys.argv) > 3 else ['MUL', 'ADD', 'SOFT_MAX'])
     else:
         pmu(sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 48)
