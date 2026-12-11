@@ -32,6 +32,7 @@ set -u
 #   ppN    : prefill MoE cost-balanced split + blocked SSM_CONV: greedy identity, mirrored pp512, profiles   expected ~14 min
 #   ilvA   : mirrored A/B tg128, defaults vs GGML_CPU_BUF_INTERLEAVE=1   expected ~9 min
 #   ilvP   : CPU buffers interleaved over nodes: SDOT placement, greedy identity, mirrored pp512, profile   expected ~13 min
+#   dayA   : defaults vs all of today's options off, tg128 + pp512 mirrored, greedy identity, pp512 profile   expected ~16 min
 #   pfK    : prefill kernel microbenchmark, new RTxTK plain-SDOT kernels (a64fx/bench/sdot_q4.c)   expected ~5 min
 #   pfP    : pp512 op profile at HEAD + prefill throughput against ubatch size                    expected ~9 min
 #   stage  : only the NVMe staging report (the header of every part stages too)                                  expected ~1-3 min
@@ -279,6 +280,21 @@ specO)
   spec "code d3" "$CODE" --spec-draft-n-max 3
   spec "code d4" "$CODE" --spec-draft-n-max 4
   spec "prose d2" "$PROSE" --spec-draft-n-max 2 ;;
+dayA)
+  # today's defaults (direct-I/O PLE rows, GDN state placement, CPU buffer interleave, MoE cost split, parallel SUM_ROWS) against
+  # all of them off, same node, mirrored, tg128 and pp512; greedy identity                                           expected ~16 min
+  timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1
+  OFF="GGML_GETROWS_DIO=0 GGML_GDN_NUMA=0 GGML_CPU_BUF_INTERLEAVE=0 GGML_SDOT_MOE_BAL=0"
+  C=$B/bin/llama-completion
+  P="The following is a detailed technical comparison of three supercomputers, covering their processors, memory systems, interconnects, cooling, power consumption, programming models and the scientific applications they were designed for. The first machine is"
+  for cfg in "GGML_X=0" "$OFF"; do
+    env $cfg timeout -s KILL 300 $C -m $M $PIN -lm none -p "$P" -n 32 --temp 0 --top-k 1 -no-cnv 2>/dev/null | md5sum | sed "s/^/greedy md5 ${cfg:0:20}  /"
+  done
+  for cfg in "GGML_X=0" "$OFF" "$OFF" "GGML_X=0"; do
+    echo "-- $cfg"; env $cfg timeout -s KILL 500 $BENCH -p 512 -n 128 -r 3 2>&1 | grep -E " (pp512|tg128) " | sed 's/ *| */|/g' | awk -F'|' '{print "   ", $(NF-2), $(NF-1)}'
+  done
+  echo "== profile pp512 defaults"
+  GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 400 $BENCH -p 512 -n 0 -r 3 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++){ if(L[j]=="") continue; if(j<=30) print L[j]}}' ;;
 ilvP)
   # CPU buffers (compute buffer, caches, non-repacked weights) interleaved over the 4 nodes (GGML_CPU_BUF_INTERLEAVE=1):
   # SDOT tiles must stay CMG-local, greedy identity, mirrored pp512, profile                                       expected ~13 min
