@@ -2610,8 +2610,11 @@ static int ggml_get_n_tasks(struct ggml_tensor * node, int n_threads) {
         case GGML_OP_LOG:
         case GGML_OP_SIN:
         case GGML_OP_COS:
-        case GGML_OP_SUM:
         case GGML_OP_SUM_ROWS:
+            {
+                n_tasks = n_threads;   // rows are split over the threads (ops.cpp)
+            } break;
+        case GGML_OP_SUM:
         case GGML_OP_MEAN:
         case GGML_OP_ARGMAX:
             {

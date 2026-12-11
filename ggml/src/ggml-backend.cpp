@@ -3006,12 +3006,12 @@ static const char * ggml_backend_cpu_buffer_type_get_name(ggml_backend_buffer_ty
 #include <dirent.h>
 #include <unistd.h>
 #include <cstdio>
-// GGML_CPU_BUF_INTERLEAVE=1: interleave the pages of large CPU buffers (compute buffers, KV / recurrent caches, non-repacked
+// GGML_CPU_BUF_INTERLEAVE=1 (default; 0 = off): interleave the pages of large CPU buffers (compute buffers, KV / recurrent caches, non-repacked
 // weights) over all NUMA nodes. They are otherwise first touched by whichever thread writes them first (often thread 0), so on a
 // multi-node CPU (A64FX: 4 CMGs) most threads read them from one remote node. Buffers that place their own pages by first touch
 // (the SDOT repack buffer) reset the policy with ggml_cpu_buffer_numa_default().
 static void ggml_cpu_buffer_numa_interleave(void * data, size_t size) {
-    static const int on = [] { const char * e = getenv("GGML_CPU_BUF_INTERLEAVE"); return e ? atoi(e) : 0; }();
+    static const int on = [] { const char * e = getenv("GGML_CPU_BUF_INTERLEAVE"); return e ? atoi(e) : 1; }();
     if (!on || size < ((size_t) 8 << 20)) {
         return;
     }
