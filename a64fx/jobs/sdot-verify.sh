@@ -32,6 +32,7 @@ set -u
 #   ppN    : prefill MoE cost-balanced split + blocked SSM_CONV: greedy identity, mirrored pp512, profiles   expected ~14 min
 #   ilvA   : mirrored A/B tg128, defaults vs GGML_CPU_BUF_INTERLEAVE=1   expected ~9 min
 #   ilvP   : CPU buffers interleaved over nodes: SDOT placement, greedy identity, mirrored pp512, profile   expected ~13 min
+#   gdnC   : GDN column form for prefill: greedy, perplexity A/B, mirrored pp512+tg64, GDN profile   expected ~16 min
 #   dayA   : defaults vs all of today's options off, tg128 + pp512 mirrored, greedy identity, pp512 profile   expected ~16 min
 #   pfK    : prefill kernel microbenchmark, new RTxTK plain-SDOT kernels (a64fx/bench/sdot_q4.c)   expected ~5 min
 #   pfP    : pp512 op profile at HEAD + prefill throughput against ubatch size                    expected ~9 min
@@ -155,10 +156,11 @@ skA|pfA|tpA|allA|gluA|gluB|pfd16|pfd64|pfd128|comboA|batA|oldA|faA|numA|gdnA|dio
     batA) A="GGML_BATCH=0";; faA) A="GGML_SDOT_FA_SMALL=0";; numA) A="GGML_SDOT_NUMA_MOVE=1";; gdnA) A="GGML_GDN_NUMA=1";; dioA) A="GGML_GETROWS_DIO=1";; newA) A="GGML_GETROWS_DIO=0 GGML_GDN_NUMA=0";; ilvA) A="GGML_CPU_BUF_INTERLEAVE=1";;
     oldA) A="GGML_BATCH=0 GGML_FUSE_GLU=0 GGML_SPLITK=0 GGML_SDOT_MOEPF=0 GGML_TINY_PF=0 GGML_SDOT_KM=0";; esac
   runy() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" timeout -s KILL 330 $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
+  # mirrored order A B B A: an A/A run (530091) showed the second slot about 1 tok/s low in A B A B
   runy default "GGML_X=0"
   runy arm "$A"
-  runy default "GGML_X=0"
-  runy arm "$A" ;;
+  runy arm "$A"
+  runy default "GGML_X=0" ;;
 ppK)
   # blocked multi-token kernel vs previous kernels: throughput of 1..512-token passes (verification and prefill), same node   expected ~12 min
   for cfg in "GGML_X=0" "GGML_SDOT_KM=0" "GGML_X=0"; do echo "-- $cfg"; env $cfg timeout -s KILL 400 $BENCH -p 1,2,3,4,5,8,16,64,512 -n 0 -r 3 2>&1 | grep -E " pp[0-9]+ " | sed 's/|  *//g' | awk '{print $(NF-4), $(NF-3), $(NF-2), $(NF-1)}'; done ;;
@@ -280,6 +282,27 @@ specO)
   spec "code d3" "$CODE" --spec-draft-n-max 3
   spec "code d4" "$CODE" --spec-draft-n-max 4
   spec "prose d2" "$PROSE" --spec-draft-n-max 2 ;;
+gdnC)
+  # GDN column form for prefill (GGML_GDN_COLS, default 1; 0 = row form): greedy output, perplexity A/B, mirrored pp512,
+  # GDN profile lines, and tg128 (decode takes the row form either way)                                            expected ~16 min
+  timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
+  C=$B/bin/llama-completion
+  P="The following is a detailed technical comparison of three supercomputers, covering their processors, memory systems, interconnects, cooling, power consumption, programming models and the scientific applications they were designed for. The first machine is"
+  for cfg in "GGML_X=0" "GGML_GDN_COLS=0"; do
+    env $cfg timeout -s KILL 300 $C -m $M $PIN -lm none -p "$P" -n 32 --temp 0 --top-k 1 -no-cnv 2>/dev/null | md5sum | sed "s/^/greedy md5 $cfg  /"
+  done
+  cat README.md docs/*.md 2>/dev/null | head -c 200000 > /tmp/ppl-$$.txt
+  for cfg in "GGML_X=0" "GGML_GDN_COLS=0"; do
+    env $cfg timeout -s KILL 400 $B/bin/llama-perplexity -m $M $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 8 2>&1 | grep -E "Final estimate" | sed "s/^/ppl $cfg  /"
+  done
+  rm -f /tmp/ppl-$$.txt
+  for cfg in "GGML_X=0" "GGML_GDN_COLS=0" "GGML_GDN_COLS=0" "GGML_X=0"; do
+    echo "-- $cfg"; env $cfg timeout -s KILL 500 $BENCH -p 512 -n 64 -r 3 2>&1 | grep -E " (pp512|tg64) " | sed 's/ *| */|/g' | awk -F'|' '{print "   ", $(NF-2), $(NF-1)}'
+  done
+  for cfg in "GGML_X=0" "GGML_GDN_COLS=0"; do
+    echo "== profile pp512 $cfg"
+    env $cfg GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 400 $BENCH -p 512 -n 0 -r 3 2>&1 >/dev/null | grep -E "GGML_OP_PROF|per decode graph|^GATED"
+  done ;;
 dayA)
   # today's defaults (direct-I/O PLE rows, GDN state placement, CPU buffer interleave, MoE cost split, parallel SUM_ROWS) against
   # all of them off, same node, mirrored, tg128 and pp512; greedy identity                                           expected ~16 min

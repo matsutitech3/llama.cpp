@@ -82,6 +82,7 @@ static void gdn_items(const ggml_compute_params * params, ggml_tensor * dst, int
     const svbool_t pg = svptrue_b32();
     const int64_t groups = S_v / RB;
     tok_t toks[TB];
+    static const bool cols_on = [] { const char * e = getenv("GGML_GDN_COLS"); return e ? atoi(e) != 0 : true; }();   // 0 = row form only
 
     for (int64_t it = it0; it < it1; ++it) {
         const int64_t ir = it / groups, j0 = (it % groups) * RB;
@@ -92,6 +93,60 @@ static void gdn_items(const ggml_compute_params * params, ggml_tensor * dst, int
         float * s_cur = direct ? state_base + (iv3 * H + iv1) * S_v * S_v : scratch;   // evolving rows (row j at j * S_v)
         float * s_committed = state_base + (iv3 * H + iv1) * S_v * S_v;                // keep: state after the replay
         float * snap_base = state_base + (iv3 * H + iv1) * S_v * S_v;                  // + slot * snap_size
+
+        // many tokens, plain state update (no replay, no snapshots): column form. The 16 rows of this item are one vector per
+        // state column, so k.S and q.S are FMAs into lane accumulators with no horizontal reductions, and the update of token t
+        // is fused with the dot products of token t+1. The row form below waits on two reductions per row pair per token.
+        if (cols_on && direct && !src_pk && n_tokens >= 16 && RB == VL) {
+            alignas(256) float St[NVMAX * VL][VL];
+            for (int r = 0; r < RB; ++r) for (int64_t c = 0; c < S_v; ++c) St[c][r] = s_in[(j0 + r) * S_v + c];
+            float * attn_head = attn_base + (iv3 * n_tokens * H + iv1) * S_v;
+            auto tk = [&](int64_t t) { return (const float *) ((const char *) src_k->data + ik3 * src_k->nb[3] + t * src_k->nb[2] + ik1 * src_k->nb[1]); };
+            auto tq = [&](int64_t t) { return (const float *) ((const char *) src_q->data + iq3 * src_q->nb[3] + t * src_q->nb[2] + iq1 * src_q->nb[1]); };
+            auto tv = [&](int64_t t) { return (const float *) ((const char *) src_v->data + iv3 * src_v->nb[3] + t * src_v->nb[2] + iv1 * src_v->nb[1]); };
+            auto tb = [&](int64_t t) { return *(const float *) ((const char *) src_beta->data + iv3 * src_beta->nb[3] + t * src_beta->nb[2] + iv1 * src_beta->nb[1]); };
+            auto tg = [&](int64_t t) { return expf(*(const float *) ((const char *) src_g->data + iv3 * src_g->nb[3] + t * src_g->nb[2] + iv1 * src_g->nb[1])); };
+            const v_f32 zero = svdup_n_f32(0.0f);
+            // dot products of token 0 with the incoming state
+            v_f32 ka0 = zero, ka1 = zero, ka2 = zero, ka3 = zero, qa0 = zero, qa1 = zero, qa2 = zero, qa3 = zero;
+            {
+                const float * k = tk(0), * q = tq(0);
+                for (int64_t c = 0; c < S_v; c += 4) {
+                    const v_f32 k4 = svld1rq_f32(pg, k + c), q4 = svld1rq_f32(pg, q + c);
+                    const v_f32 s0 = svld1_f32(pg, St[c]), s1 = svld1_f32(pg, St[c + 1]), s2 = svld1_f32(pg, St[c + 2]), s3 = svld1_f32(pg, St[c + 3]);
+                    ka0 = svmla_lane_f32(ka0, s0, k4, 0); ka1 = svmla_lane_f32(ka1, s1, k4, 1); ka2 = svmla_lane_f32(ka2, s2, k4, 2); ka3 = svmla_lane_f32(ka3, s3, k4, 3);
+                    qa0 = svmla_lane_f32(qa0, s0, q4, 0); qa1 = svmla_lane_f32(qa1, s1, q4, 1); qa2 = svmla_lane_f32(qa2, s2, q4, 2); qa3 = svmla_lane_f32(qa3, s3, q4, 3);
+                }
+            }
+            for (int64_t t = 0; t < n_tokens; ++t) {
+                const float * k = tk(t), * q = tq(t);
+                const float g = tg(t), beta = tb(t);
+                v_f32 kqv = zero;
+                UNR for (int v = 0; v < NV; ++v) kqv = svmla_f32_x(pg, kqv, svld1_f32(pg, k + v * VL), svld1_f32(pg, q + v * VL));
+                const float kq = svaddv_f32(pg, kqv);
+                const v_f32 kS = svadd_f32_x(pg, svadd_f32_x(pg, ka0, ka1), svadd_f32_x(pg, ka2, ka3));
+                const v_f32 qS = svadd_f32_x(pg, svadd_f32_x(pg, qa0, qa1), svadd_f32_x(pg, qa2, qa3));
+                const v_f32 gv = svdup_n_f32(g);
+                // delta = (v - g kS) beta ; o = (g qS + delta kq) scale
+                const v_f32 delta = svmul_n_f32_x(pg, svmls_f32_x(pg, svld1_f32(pg, tv(t) + j0), gv, kS), beta);
+                svst1_f32(pg, attn_head + t * (S_v * H) + j0, svmul_n_f32_x(pg, svmla_n_f32_x(pg, svmul_f32_x(pg, gv, qS), delta, kq), scale));
+                ka0 = ka1 = ka2 = ka3 = qa0 = qa1 = qa2 = qa3 = zero;
+                const bool nx = t + 1 < n_tokens;
+                const float * kn = nx ? tk(t + 1) : k, * qn = nx ? tq(t + 1) : q;
+                for (int64_t c = 0; c < S_v; c += 4) {
+                    const v_f32 k4 = svld1rq_f32(pg, k + c), kn4 = svld1rq_f32(pg, kn + c), qn4 = svld1rq_f32(pg, qn + c);
+                    v_f32 s0 = svld1_f32(pg, St[c]), s1 = svld1_f32(pg, St[c + 1]), s2 = svld1_f32(pg, St[c + 2]), s3 = svld1_f32(pg, St[c + 3]);
+                    s0 = svmla_lane_f32(svmul_f32_x(pg, s0, gv), delta, k4, 0); s1 = svmla_lane_f32(svmul_f32_x(pg, s1, gv), delta, k4, 1);
+                    s2 = svmla_lane_f32(svmul_f32_x(pg, s2, gv), delta, k4, 2); s3 = svmla_lane_f32(svmul_f32_x(pg, s3, gv), delta, k4, 3);
+                    svst1_f32(pg, St[c], s0); svst1_f32(pg, St[c + 1], s1); svst1_f32(pg, St[c + 2], s2); svst1_f32(pg, St[c + 3], s3);
+                    ka0 = svmla_lane_f32(ka0, s0, kn4, 0); ka1 = svmla_lane_f32(ka1, s1, kn4, 1); ka2 = svmla_lane_f32(ka2, s2, kn4, 2); ka3 = svmla_lane_f32(ka3, s3, kn4, 3);
+                    qa0 = svmla_lane_f32(qa0, s0, qn4, 0); qa1 = svmla_lane_f32(qa1, s1, qn4, 1); qa2 = svmla_lane_f32(qa2, s2, qn4, 2); qa3 = svmla_lane_f32(qa3, s3, qn4, 3);
+                }
+            }
+            float * s_out = state_base + (iv3 * H + iv1) * S_v * S_v;
+            for (int r = 0; r < RB; ++r) for (int64_t c = 0; c < S_v; ++c) s_out[(j0 + r) * S_v + c] = St[c][r];
+            continue;
+        }
 
         int64_t n_r = 0;
         const char * pk = nullptr, * pv = nullptr, * pgb = nullptr;

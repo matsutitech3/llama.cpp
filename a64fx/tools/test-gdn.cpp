@@ -110,8 +110,19 @@ static int run(int S, int H, int Hk, int T, int B, int K, int mode, bool keep, i
 int main() {
     setvbuf(stdout, nullptr, _IOLBF, 0);
     int bad = 0;
+    const char * q = getenv("GDN_TEST_QUICK");   // emulator: only the column-form cases at 8 threads
+    if (q) {
+        for (int T : {16, 33}) bad += run(128, 32, 16, T, 1, 1, 0, false, 8);
+        bad += run(64, 8, 4, 20, 2, 1, 0, false, 3);
+        bad += run(128, 32, 16, 17, 2, 1, 0, false, 5);
+        printf("%s\n", bad ? "SOME FAILED" : "ALL OK");
+        return bad;
+    }
     for (int nth : {1, 8, 48}) {
         for (int T : {1, 2, 3, 4, 8, 16, 17, 40}) bad += run(128, 32, 16, T, 1, 1, 0, false, nth);
+        for (int T : {64, 130}) bad += run(128, 32, 16, T, 1, 1, 0, false, nth);   // column form (many tokens)
+        bad += run(128, 32, 16, 33, 2, 1, 0, false, nth);
+        bad += run(64, 8, 4, 20, 2, 1, 0, false, nth);
         bad += run(128, 32, 16, 5, 3, 1, 0, false, nth);
         bad += run(128, 16, 16, 4, 2, 1, 0, false, nth);
         bad += run(64, 8, 4, 3, 2, 1, 0, false, nth);
