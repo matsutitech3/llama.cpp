@@ -1299,9 +1299,12 @@ struct ggml_cl_hy_extra_guard {
 #include <map>
 #include <mutex>
 #include <string>
+static int ggml_cl_hy_trace_level() {
+    static const int lvl = [] { const char * e = getenv("GGML_OPENCL_HYBRID_TRACE"); return e ? atoi(e) : 0; }();
+    return lvl;
+}
 static bool ggml_cl_hy_trace_on() {
-    static const bool on = [] { const char * e = getenv("GGML_OPENCL_HYBRID_TRACE"); return e && e[0] == '1'; }();
-    return on;
+    return ggml_cl_hy_trace_level() > 0;
 }
 struct ggml_cl_hy_trace_t {
     std::mutex mtx;
@@ -1317,13 +1320,16 @@ void ggml_cl_hy_trace_t::dump() {
     }
     fflush(stderr);
 }
-static void ggml_cl_hy_trace_add(const std::string & key) {
+static void ggml_cl_hy_trace_add_n(const std::string & key, long n) {
     std::lock_guard<std::mutex> lk(g_cl_hy_trace.mtx);
     if (!g_cl_hy_trace.registered) {
         g_cl_hy_trace.registered = true;
         atexit(ggml_cl_hy_trace_t::dump);
     }
-    g_cl_hy_trace.cnt[key]++;
+    g_cl_hy_trace.cnt[key] += n;
+}
+static void ggml_cl_hy_trace_add(const std::string & key) {
+    ggml_cl_hy_trace_add_n(key, 1);
 }
 
 // Returns -1 when no tensor of the op is hybrid (the regular rules apply), otherwise 0/1.
@@ -1334,6 +1340,17 @@ static int ggml_cl_hy_supports_op(ggml_backend_opencl_context * backend_ctx, con
         char key[128];
         snprintf(key, sizeof key, "supports %-14s active=%d -> %d", ggml_op_name(op->op), g_cl_hy_active.load() ? 1 : 0, r);
         ggml_cl_hy_trace_add(key);
+        if (r == 0 && g_cl_hy_active.load() && op->src[0] &&
+            (op->op == GGML_OP_MUL_MAT || op->op == GGML_OP_MUL_MAT_ID || op->op == GGML_OP_GET_ROWS)) {
+            // strip the layer number so the keys aggregate
+            std::string nm = op->src[0]->name;
+            for (auto & c : nm) { if (c >= '0' && c <= '9') { c = '#'; } }
+            char k2[256];
+            snprintf(k2, sizeof k2, "  rejected %-11s %-28s %-6s K=%lld M=%lld N=%lld", ggml_op_name(op->op), nm.c_str(),
+                     ggml_type_name(op->src[0]->type), (long long) op->src[0]->ne[0], (long long) op->src[0]->ne[1],
+                     (long long) (op->src[1] ? op->src[1]->ne[1] : 0));
+            ggml_cl_hy_trace_add(k2);
+        }
     }
     return r;
 }
@@ -1403,6 +1420,7 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
         hy_guard = std::make_unique<ggml_cl_hy_extra_guard>(cgraph);
     }
 
+    const char * hy_last_op = nullptr; int64_t hy_last_t = 0; std::map<const char *, int64_t> hy_time;
     int skip_cpy = -1;   // state copy already done by the delta-net kernel
     static const bool gdn_state_fuse = [] { const char * e = getenv("GGML_OPENCL_FUSE_GDN_STATE"); return !(e && e[0] == '0'); }();
     for (int i = 0; i < cgraph->n_nodes; i++) {
@@ -1426,6 +1444,12 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
 
         if (hy_guard && ggml_cl_hy_trace_on()) {
             ggml_cl_hy_trace_add(std::string("exec     ") + ggml_op_name(node->op));
+            if (ggml_cl_hy_trace_level() >= 2) {   // per-op GPU wall time (serializes the queue)
+                clFinish(backend_ctx->queue);
+                const int64_t t = ggml_time_us();
+                if (hy_last_op) { hy_time[hy_last_op] += t - hy_last_t; }
+                hy_last_op = ggml_op_name(node->op); hy_last_t = t;
+            }
         }
 
         if (!backend_ctx->disable_fusion && ggml_opencl_can_fuse(backend_ctx, cgraph, i, { GGML_OP_NORM, GGML_OP_MUL, GGML_OP_ADD })) {
@@ -1533,6 +1557,13 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
             GGML_LOG_ERROR("%s: error: op not supported %s (%s)\n", __func__, node->name, ggml_op_name(node->op));
         }
         GGML_ASSERT(ok);
+    }
+
+    if (hy_last_op) {
+        clFinish(backend_ctx->queue);
+        hy_time[hy_last_op] += ggml_time_us() - hy_last_t;
+        for (auto & kv : hy_time) { ggml_cl_hy_trace_add_n(std::string("gpu_ms   ") + kv.first, kv.second / 1000); }
+        ggml_cl_hy_trace_add_n("gpu_ms   (graphs)", 1);
     }
 
     return GGML_STATUS_SUCCESS;
