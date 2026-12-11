@@ -26,6 +26,7 @@ void ggml_sdot_glu_compute(const struct ggml_compute_params *, struct ggml_tenso
 #include <fcntl.h>
 #include <sched.h>
 #include <sys/mman.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -1053,12 +1054,83 @@ static enum ggml_status sdot_buffer_init_tensor(ggml_backend_buffer_t, struct gg
     t->extra = sdot_eligible(t) ? (void *) &ggml::cpu::sdot::g_traits : nullptr;
     return GGML_STATUS_SUCCESS;
 }
+// ---- NUMA placement of the repacked weights --------------------------------------------------------------------------------
+// CMG g (threads 12g..12g+11 at 48 threads) streams tiles group_range(N, 4, g) of every matrix (every expert), so those tiles
+// should sit in CMG g's HBM. Conversion writes them from CMG g (first touch), but that only holds if the pages were not touched
+// before and node g had free memory then (page cache of the model file fills node 0 first; with zone_reclaim_mode=0 the kernel
+// then places new pages on another node instead of evicting cache).
+// GGML_SDOT_NUMA_CHECK=1: tally where the tile bytes of each CMG group actually are (printed at exit).
+// GGML_SDOT_NUMA_MOVE=1: migrate every group's pages to its node after conversion (move_pages).
+static int sdot_cpu_node(int cpu) {
+    for (int n = 0; n < 64; n++) {
+        char p[128]; snprintf(p, sizeof(p), "/sys/devices/system/cpu/cpu%d/node%d", cpu, n);
+        if (access(p, F_OK) == 0) return n;
+    }
+    return -1;
+}
+static double g_numa_bytes[4][8];   // [group][node], node 7 = unknown / not resident
+static void sdot_numa_place(struct ggml_tensor * t) {
+    static const bool check = getenv("GGML_SDOT_NUMA_CHECK") && atoi(getenv("GGML_SDOT_NUMA_CHECK"));
+    static const bool move  = getenv("GGML_SDOT_NUMA_MOVE")  && atoi(getenv("GGML_SDOT_NUMA_MOVE"));
+    if (!check && !move) return;
+    static int gnode[4] = {-1, -1, -1, -1};
+    static bool init = [] {
+        std::vector<int> cpus = sdot_cpu_list();
+        if (cpus.size() >= 4) for (int g = 0; g < 4; g++) gnode[g] = sdot_cpu_node(cpus[cpus.size() * g / 4]);
+        if (getenv("GGML_SDOT_NUMA_CHECK")) atexit([] {
+            fprintf(stderr, "SDOT_NUMA tile bytes (GiB) by CMG group (rows) and NUMA node (cols 0..3, 7 = not resident); intended node per group:");
+            for (int g = 0; g < 4; g++) fprintf(stderr, " %d", gnode[g]);
+            fprintf(stderr, "\n");
+            double loc = 0, tot = 0;
+            for (int g = 0; g < 4; g++) {
+                fprintf(stderr, "SDOT_NUMA  group %d:", g);
+                for (int n = 0; n < 8; n++) if (n < 4 || n == 7) fprintf(stderr, " %7.3f", g_numa_bytes[g][n] / 1073741824.0);
+                fprintf(stderr, "\n");
+                for (int n = 0; n < 8; n++) tot += g_numa_bytes[g][n];
+                if (gnode[g] >= 0 && gnode[g] < 8) loc += g_numa_bytes[g][gnode[g]];
+            }
+            fprintf(stderr, "SDOT_NUMA local fraction %.1f%%\n", tot > 0 ? 100.0 * loc / tot : 0.0);
+        });
+        return true;
+    }();
+    (void) init;
+    if (gnode[0] < 0) return;
+    const int64_t K = t->ne[0], M = t->ne[1], E = t->ne[2], nb = K / 32, N = (M + 15) / 16;
+    const size_t WBK = sdot_is_q8(t) ? 512 : 256, exp_bytes = (size_t) N * nb * (WBK + 32);
+    const size_t pg = (size_t) sysconf(_SC_PAGESIZE);
+    std::vector<void *> pages; std::vector<int> nodes, status, grp;
+    for (int64_t e = 0; e < E; e++) {
+        uint8_t * base = (uint8_t *) t->data + e * exp_bytes;
+        for (int g = 0; g < 4; g++) {
+            int64_t glo, ghi; group_range(N, 4, g, glo, ghi);
+            const uint8_t * spans[2][2] = { { base + (size_t) glo * nb * WBK, base + (size_t) ghi * nb * WBK },
+                                            { base + (size_t) N * nb * WBK + (size_t) glo * nb * 32, base + (size_t) N * nb * WBK + (size_t) ghi * nb * 32 } };
+            for (auto & sp : spans) {
+                // whole pages inside the span (a boundary page shared with the next group stays where it is)
+                uintptr_t a = ((uintptr_t) sp[0] + pg - 1) & ~(uintptr_t) (pg - 1), b = (uintptr_t) sp[1] & ~(uintptr_t) (pg - 1);
+                for (uintptr_t q = a; q < b; q += pg) { pages.push_back((void *) q); nodes.push_back(gnode[g]); grp.push_back(g); }
+            }
+        }
+    }
+    if (pages.empty()) return;
+    status.assign(pages.size(), -1);
+    if (move) syscall(SYS_move_pages, 0, (unsigned long) pages.size(), pages.data(), nodes.data(), status.data(), 2 /* MPOL_MF_MOVE */);
+    if (check) {
+        syscall(SYS_move_pages, 0, (unsigned long) pages.size(), pages.data(), nullptr, status.data(), 0);
+        for (size_t i = 0; i < pages.size(); i++) {
+            const int n = (status[i] >= 0 && status[i] < 7) ? status[i] : 7;
+            g_numa_bytes[grp[i]][n] += (double) pg;
+        }
+    }
+}
+
 static void sdot_buffer_set_tensor(ggml_backend_buffer_t, struct ggml_tensor * t, const void * data, size_t offset, size_t size) {
     static size_t since_drop = 0;
     if (!t->extra) { memcpy((char *) t->data + offset, data, size); return; }
     GGML_ASSERT(offset == 0 && size == ggml_nbytes(t));
     sdot_convert(t, data);
     sdot_drop_source(data, size, since_drop);
+    sdot_numa_place(t);
 }
 static const char * sdot_buft_name(ggml_backend_buffer_type_t) { return "CPU_SDOT_Q4"; }
 static void * sdot_buffer_get_base(ggml_backend_buffer_t buffer) {
