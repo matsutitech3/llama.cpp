@@ -1162,7 +1162,7 @@ static bool ggml_cl_hy_is_host_buffer(ggml_backend_buffer_t buffer) {
 
 // Locate a tensor in a hybrid host buffer: the cl_mem chunk and the byte offset of the (view source)
 // data inside it. view_offs is not included, same convention as ggml_tensor_extra_cl::offset.
-static bool ggml_cl_hy_locate(const ggml_tensor * t, cl_mem * mem, cl_ulong * offset) {
+bool ggml_cl_hy_locate(const ggml_tensor * t, cl_mem * mem, cl_ulong * offset) {
     const ggml_tensor * bt = t->view_src ? t->view_src : t;
     if (!ggml_cl_hy_is_host_buffer(bt->buffer) || bt->data == nullptr) {
         return false;
@@ -1171,6 +1171,12 @@ static bool ggml_cl_hy_locate(const ggml_tensor * t, cl_mem * mem, cl_ulong * of
     *mem    = ctx->mem;
     *offset = (cl_ulong) ((const char *) bt->data - (const char *) ctx->base);
     return true;
+}
+
+// True for q4_0 tensors that the CPU backend repacked (block_q4_0x4, interleave 8) into a hybrid host buffer.
+bool ggml_cl_hy_is_repacked_q4_0(const ggml_tensor * t) {
+    return ggml_cl_hy_enabled() && t->type == GGML_TYPE_Q4_0 && ggml_cl_hy_is_host_buffer(t->buffer) &&
+           strcmp(ggml_backend_buft_name(t->buffer->buft), "CPU_REPACK") == 0;
 }
 
 static const char * ggml_cl_hy_buft_get_name(ggml_backend_buffer_type_t buft) {
@@ -1300,13 +1306,37 @@ static int ggml_cl_hy_supports_op(ggml_backend_opencl_context * backend_ctx, con
     if (!ggml_cl_hy_gpu_allowed() || !g_cl_hy_active.load(std::memory_order_relaxed)) {
         return 0;
     }
+    // bf16 is stored as f16 in regular OpenCL buffers, the host buffers keep it as is
+    for (int i = 0; i < GGML_MAX_SRC; ++i) {
+        if (op->src[i] && op->src[i]->type == GGML_TYPE_BF16 && ggml_cl_hy_is_host_buffer(op->src[i]->buffer)) {
+            return 0;
+        }
+    }
     switch (op->op) {
-        case GGML_OP_MUL_MAT:
-        case GGML_OP_MUL_MAT_ID:
-            if (ggml_is_quantized(op->src[0]->type)) {
-                return 0;   // CPU-layout q4_0 kernels are added separately
+        case GGML_OP_MUL_MAT: {
+            const ggml_tensor * s0 = op->src[0];
+            const ggml_tensor * s1 = op->src[1];
+            if (ggml_is_quantized(s0->type)) {
+                return ggml_cl_hy_is_repacked_q4_0(s0) && backend_ctx->has_integer_dot &&
+                       s0->ne[0] % 32 == 0 && s0->ne[1] % 4 == 0 && s0->ne[2] == 1 && s0->ne[3] == 1 &&
+                       s1->ne[1] >= 32 && s1->ne[2] == 1 && s1->ne[3] == 1 &&
+                       s1->type == GGML_TYPE_F32 && op->type == GGML_TYPE_F32 && ggml_is_contiguous(s1) ? 1 : 0;
             }
             break;
+        }
+        case GGML_OP_MUL_MAT_ID: {
+            const ggml_tensor * s0 = op->src[0];
+            const ggml_tensor * s1 = op->src[1];
+            if (ggml_is_quantized(s0->type)) {
+                const int n_used = op->src[2]->ne[0];
+                return ggml_cl_hy_is_repacked_q4_0(s0) && backend_ctx->has_integer_dot &&
+                       s0->ne[0] % 32 == 0 && s0->ne[1] % 4 == 0 && s0->ne[3] == 1 &&
+                       s1->type == GGML_TYPE_F32 && op->type == GGML_TYPE_F32 &&
+                       s1->ne[2] * op->src[2]->ne[0] >= 32 && s1->ne[1] > 0 && (n_used % s1->ne[1]) == 0 &&
+                       (n_used / s1->ne[1] == 1 || n_used / s1->ne[1] == n_used) ? 1 : 0;
+            }
+            break;
+        }
         case GGML_OP_GET_ROWS:
             if (ggml_is_quantized(op->src[0]->type)) {
                 return 0;

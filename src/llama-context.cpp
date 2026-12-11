@@ -766,6 +766,28 @@ void llama_context::sched_new(const sched_params & params) {
     sched_params_cur = params;
 }
 
+// single-copy CPU/GPU hybrid: tell the OpenCL backend whether the next graph is a prefill-sized batch (GPU may take
+// ops on the shared CPU tensors) or a decode-sized one (everything stays on the CPU)
+static void llama_hybrid_set_active(uint32_t n_tokens) {
+    static auto * fn = []() -> void (*)(bool) {
+        for (size_t i = 0; i < ggml_backend_reg_count(); ++i) {
+            ggml_backend_reg_t reg = ggml_backend_reg_get(i);
+            auto * f = (void (*)(bool)) ggml_backend_reg_get_proc_address(reg, "ggml_backend_opencl_hybrid_set_active");
+            if (f) {
+                return f;
+            }
+        }
+        return nullptr;
+    }();
+    static const uint32_t min_tokens = []() {
+        const char * e = getenv("LLAMA_HYBRID_MIN_TOKENS");
+        return e ? (uint32_t) atoi(e) : 32u;
+    }();
+    if (fn) {
+        fn(n_tokens >= min_tokens);
+    }
+}
+
 void llama_context::sched_reserve() {
     if (!sched_need_reserve) {
         return;
@@ -1825,6 +1847,8 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
         ret = GGML_STATUS_FAILED;
         return nullptr;
     }
+
+    llama_hybrid_set_active(ubatch.n_tokens);
 
     auto * res = get_gf_res_prev();
     auto * gf  = res->get_gf();
@@ -3039,6 +3063,8 @@ ggml_cgraph * llama_context::graph_reserve(
         n_tokens = ((n_tokens + (n_seqs - 1)) / n_seqs) * n_seqs; // round to next multiple of n_seqs
         LLAMA_LOG_DEBUG("%s: making n_tokens a multiple of n_seqs - n_tokens = %u, n_seqs = %u, n_outputs = %u\n", __func__, n_tokens, n_seqs, n_outputs);
     }
+
+    llama_hybrid_set_active(n_tokens);
 
     ggml_backend_sched_reset(sched.get());
 

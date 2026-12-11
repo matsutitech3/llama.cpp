@@ -783,7 +783,158 @@ static void ggml_cl_mul_mat_id_float(ggml_backend_t backend, const ggml_tensor *
     backend_ctx->enqueue_ndrange_kernel(kernel, 3, global_work_size, local_work_size, dst);
 }
 
+
+// Single-copy hybrid: prefill MoE matmul with the experts in the CPU repack layout living in a shared host buffer
+// ([expert][ne01/4][ne00/32] blocks of 72 B). Same flow as the Adreno dp4a path: zero dst, route, reorder+quantize
+// the activations to q8_1, then one dp4a GEMM over (row tiles x routed token tiles).
+static bool ggml_cl_mm_id_q4_0_cpul(ggml_backend_t backend, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst) {
+    ggml_backend_opencl_context * backend_ctx = (ggml_backend_opencl_context *) backend->context;
+    const ggml_tensor * src2 = dst->src[2];
+
+    const int ne00 = src0->ne[0];
+    const int ne01 = src0->ne[1];
+    const int ne02 = src0->ne[2];
+    const int ne10 = src1->ne[0];
+    const int ne11 = src1->ne[1];
+    const int ne12 = src1->ne[2];
+    const int ne20 = src2->ne[0];
+    const int ne21 = src2->ne[1];
+    const int ne0  = dst->ne[0];
+    const int ne1  = dst->ne[1];
+    const int ne2  = dst->ne[2];
+
+    cl_kernel kq = backend_ctx->mul_mat_id.kernel_moe_reorder_quant_a_q8_1;
+    cl_kernel dk = backend_ctx->mul_mat_id.kernel_gemm_moe_cpul_q4_0_q8_1_dp4a;
+    if (kq == nullptr || dk == nullptr || !backend_ctx->has_integer_dot) {
+        return false;
+    }
+    if (ne00 % 32 != 0 || ne01 % 4 != 0 || src1->type != GGML_TYPE_F32 || dst->type != GGML_TYPE_F32 || ne10 != ne00 || src0->ne[3] != 1) {
+        return false;
+    }
+    const unsigned short map_ratio = ne20 / ne11;
+    if (!(map_ratio == 1 || map_ratio == ne20)) {
+        return false;
+    }
+
+    cl_mem w_mem; cl_ulong w_off;
+    if (!ggml_cl_hy_locate(src0, &w_mem, &w_off)) {
+        return false;
+    }
+    w_off += src0->view_offs;
+    const cl_ulong expert_stride = (cl_ulong) (ne01 / 4) * (ne00 / 32) * 72;
+
+    ggml_tensor_extra_cl * extra1 = (ggml_tensor_extra_cl *) src1->extra;
+    ggml_tensor_extra_cl * extra2 = (ggml_tensor_extra_cl *) src2->extra;
+    ggml_tensor_extra_cl * extrad = (ggml_tensor_extra_cl *) dst->extra;
+    cl_ulong offset1 = extra1->offset + src1->view_offs;
+    cl_ulong offset2 = extra2->offset + src2->view_offs;
+    cl_ulong offsetd = extrad->offset + dst->view_offs;
+    const cl_ulong nb21 = src2->nb[1];
+
+    // zero the rows no expert writes
+    {
+        const cl_ulong nb1 = dst->nb[1];
+        const cl_ulong nb2 = dst->nb[2];
+        cl_kernel kernel_zero = backend_ctx->mul_mat_id.kernel_moe_zero_dst;
+        CL_CHECK(clSetKernelArg(kernel_zero, 0, sizeof(cl_mem),   &extra2->data_device));
+        CL_CHECK(clSetKernelArg(kernel_zero, 1, sizeof(cl_ulong), &offset2));
+        CL_CHECK(clSetKernelArg(kernel_zero, 2, sizeof(cl_ulong), &nb21));
+        CL_CHECK(clSetKernelArg(kernel_zero, 3, sizeof(cl_mem),   &extrad->data_device));
+        CL_CHECK(clSetKernelArg(kernel_zero, 4, sizeof(cl_ulong), &offsetd));
+        CL_CHECK(clSetKernelArg(kernel_zero, 5, sizeof(cl_ulong), &nb1));
+        CL_CHECK(clSetKernelArg(kernel_zero, 6, sizeof(cl_ulong), &nb2));
+        CL_CHECK(clSetKernelArg(kernel_zero, 7, sizeof(int),      &ne0));
+        size_t zero_local[3]  = {1, 1, 64};
+        size_t zero_global[3] = {(size_t) ne20, (size_t) ne21, 64};
+        backend_ctx->enqueue_ndrange_kernel(kernel_zero, 3, zero_global, zero_local, dst);
+    }
+
+    const int n_tile_size = 32;
+    const int max_post_router_tile = (ne20 * ne21 / n_tile_size) + ne02;
+
+    if ((strstr(src0->name, "as") != NULL) || backend_ctx->toggle_reorder) {
+        moe_router_reoerder(backend, src2, ne20);
+        backend_ctx->toggle_reorder = false;
+    }
+
+    cl_int status;
+    cl_buffer_region region;
+    region.origin = 0;
+    region.size = sizeof(int) * max_post_router_tile * n_tile_size;
+    cl_mem buf_src2 = clCreateSubBuffer(backend_ctx->prealloc_post_router.buffer, 0, CL_BUFFER_CREATE_TYPE_REGION, &region, &status);
+    CL_CHECK(status);
+    region.origin = 0;
+    region.size = sizeof(short) * max_post_router_tile;
+    cl_mem buf_src2_emap = clCreateSubBuffer(backend_ctx->prealloc_emap.buffer, 0, CL_BUFFER_CREATE_TYPE_REGION, &region, &status);
+    CL_CHECK(status);
+    region.origin = offset1;
+    region.size = (size_t) ne10 * ne11 * ne12 * sizeof(float);
+    cl_mem sub_buf_src1_pre = clCreateSubBuffer(extra1->data_device, 0, CL_BUFFER_CREATE_TYPE_REGION, &region, &status);
+    CL_CHECK(status);
+
+    region.origin = offsetd;
+    region.size = (size_t) ne0 * ne1 * ne2 * sizeof(float);
+    cl_mem sub_buf_dst = clCreateSubBuffer(extrad->data_device, 0, CL_BUFFER_CREATE_TYPE_REGION, &region, &status);
+    CL_CHECK(status);
+    cl_image_format image_format_buf_dst = {CL_R, CL_FLOAT};
+    cl_image_desc image_desc_buf_dst = {CL_MEM_OBJECT_IMAGE1D_BUFFER, static_cast<size_t>(ne0 * ne1 * ne2), 0,0,0,0,0,0,0, {sub_buf_dst}};
+    cl_mem buf_dst_image = clCreateImage(backend_ctx->context, CL_MEM_WRITE_ONLY, &image_format_buf_dst, &image_desc_buf_dst, NULL, &status);
+    CL_CHECK(status);
+
+    const size_t tok_slots = (size_t) max_post_router_tile * n_tile_size;
+    const size_t n_blocks  = tok_slots * (ne00 / 32);
+    backend_ctx->prealloc_moe_qa.allocate(backend_ctx->context, tok_slots * ne00 * sizeof(cl_char));
+    backend_ctx->prealloc_moe_da.allocate(backend_ctx->context, n_blocks * sizeof(cl_half));
+    backend_ctx->prealloc_moe_sa.allocate(backend_ctx->context, n_blocks * sizeof(cl_half));
+
+    const cl_uint n_kblocks = (cl_uint) (ne00 / 32);
+    const cl_uint ne00u = (cl_uint) ne00;
+    const cl_uint tile  = (cl_uint) n_tile_size;
+    CL_CHECK(clSetKernelArg(kq, 0, sizeof(cl_mem),         &sub_buf_src1_pre));
+    CL_CHECK(clSetKernelArg(kq, 1, sizeof(cl_mem),         &buf_src2));
+    CL_CHECK(clSetKernelArg(kq, 2, sizeof(cl_mem),         &backend_ctx->prealloc_moe_qa.buffer));
+    CL_CHECK(clSetKernelArg(kq, 3, sizeof(cl_mem),         &backend_ctx->prealloc_moe_da.buffer));
+    CL_CHECK(clSetKernelArg(kq, 4, sizeof(cl_mem),         &backend_ctx->prealloc_moe_sa.buffer));
+    CL_CHECK(clSetKernelArg(kq, 5, sizeof(cl_mem),         &(backend_ctx->prealloc_total_tiles.buffer)));
+    CL_CHECK(clSetKernelArg(kq, 6, sizeof(cl_uint),        &ne00u));
+    CL_CHECK(clSetKernelArg(kq, 7, sizeof(unsigned short), &map_ratio));
+    CL_CHECK(clSetKernelArg(kq, 8, sizeof(cl_uint),        &tile));
+    CL_CHECK(clSetKernelArg(kq, 9, sizeof(cl_uint),        &n_kblocks));
+    size_t rq_local[2]  = { 32, 1 };
+    size_t rq_global[2] = { (size_t) (((n_kblocks + 31) / 32) * 32), tok_slots };
+    backend_ctx->enqueue_ndrange_kernel(kq, 2, rq_global, rq_local, dst);
+
+    int aidx = 0;
+    CL_CHECK(clSetKernelArg(dk, aidx++, sizeof(cl_mem),   &w_mem));
+    CL_CHECK(clSetKernelArg(dk, aidx++, sizeof(cl_ulong), &w_off));
+    CL_CHECK(clSetKernelArg(dk, aidx++, sizeof(cl_ulong), &expert_stride));
+    CL_CHECK(clSetKernelArg(dk, aidx++, sizeof(cl_mem),   &backend_ctx->prealloc_moe_qa.buffer));
+    CL_CHECK(clSetKernelArg(dk, aidx++, sizeof(cl_mem),   &backend_ctx->prealloc_moe_da.buffer));
+    CL_CHECK(clSetKernelArg(dk, aidx++, sizeof(cl_mem),   &backend_ctx->prealloc_moe_sa.buffer));
+    CL_CHECK(clSetKernelArg(dk, aidx++, sizeof(cl_mem),   &buf_src2));
+    CL_CHECK(clSetKernelArg(dk, aidx++, sizeof(cl_mem),   &buf_src2_emap));
+    CL_CHECK(clSetKernelArg(dk, aidx++, sizeof(cl_mem),   &buf_dst_image));
+    CL_CHECK(clSetKernelArg(dk, aidx++, sizeof(cl_mem),   &(backend_ctx->prealloc_total_tiles.buffer)));
+    CL_CHECK(clSetKernelArg(dk, aidx++, sizeof(int),      &ne00));
+    CL_CHECK(clSetKernelArg(dk, aidx++, sizeof(int),      &ne01));
+    CL_CHECK(clSetKernelArg(dk, aidx++, sizeof(int),      &backend_ctx->adreno_use_moe_ragged_dp4));
+    size_t dp_global[3] = { 64, (size_t) ((ne01 + 63) / 64), (size_t) max_post_router_tile };
+    size_t dp_local[3]  = { 64, 1, 1 };
+    backend_ctx->enqueue_ndrange_kernel(dk, 3, dp_global, dp_local, dst);
+
+    clReleaseMemObject(sub_buf_src1_pre);
+    clReleaseMemObject(buf_src2);
+    clReleaseMemObject(buf_src2_emap);
+    clReleaseMemObject(sub_buf_dst);
+    clReleaseMemObject(buf_dst_image);
+    return true;
+}
+
 void ggml_cl_mul_mat_id(ggml_backend_t backend, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst) {
+    if (ggml_cl_hy_is_repacked_q4_0(src0)) {
+        GGML_ASSERT(ggml_cl_mm_id_q4_0_cpul(backend, src0, src1, dst) && "hybrid q4_0 mul_mat_id not supported for these shapes");
+        return;
+    }
     if (src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_F16 || src0->type == GGML_TYPE_BF16) {
         ggml_cl_mul_mat_id_float(backend, src0, src1, dst);
         return;

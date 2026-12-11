@@ -796,6 +796,7 @@ struct ggml_opencl_mul_mat_kernels {
     cl_kernel kernel_gemm_noshuffle_iq4_nl_q8_1_dp4a;
     cl_kernel kernel_gemm_noshuffle_q4_0_q8_1_dp4a;
     cl_kernel kernel_gemm_noshuffle_q4_0_q8_1_dp4a_act_vload4;
+    cl_kernel kernel_gemm_cpul_q4_0_q8_1_dp4a = nullptr;   // single-copy hybrid: A in the CPU repack layout
     cl_kernel kernel_pack_b_f16_coopmat;
     cl_kernel kernel_gemm_noshuffle_q4_0_f32_coopmat;
     cl_kernel kernel_gemm_noshuffle_q5_0_f32_coopmat;
@@ -866,6 +867,7 @@ struct ggml_opencl_mul_mat_id_kernels {
     cl_kernel kernel_gemv_moe_mxfp4_f32_ns_wimg;
     cl_kernel kernel_gemm_moe_mxfp4_q8_1_dp4a;
     cl_kernel kernel_gemm_moe_q4_0_q8_1_dp4a;
+    cl_kernel kernel_gemm_moe_cpul_q4_0_q8_1_dp4a = nullptr;   // single-copy hybrid: experts in the CPU repack layout
     cl_kernel kernel_gemm_moe_mxfp4_q8_1_dp4a_bin;
     cl_kernel kernel_gemm_moe_mxfp4_q8_1_dp4a_ldck_bin;
     cl_kernel kernel_gemm_moe_mxfp4_q8_1_dp4a_malu_bin = nullptr;
@@ -959,6 +961,10 @@ void ggml_cl_log(ggml_backend_t backend, const ggml_tensor * src0, const ggml_te
 void ggml_cl_softplus(ggml_backend_t backend, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst);
 void ggml_cl_repeat(ggml_backend_t backend, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst);
 void ggml_cl_concat(ggml_backend_t backend, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst);
+// single-copy hybrid helpers (defined in ggml-opencl.cpp)
+bool ggml_cl_hy_locate(const ggml_tensor * t, cl_mem * mem, cl_ulong * offset);
+bool ggml_cl_hy_is_repacked_q4_0(const ggml_tensor * t);
+
 void ggml_cl_mul_mat(ggml_backend_t backend, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst);
 void ggml_cl_conv_2d(ggml_backend_t backend, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst);
 void ggml_cl_conv2_dw(ggml_backend_t backend, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst);
