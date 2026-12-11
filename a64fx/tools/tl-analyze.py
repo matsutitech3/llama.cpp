@@ -151,10 +151,10 @@ def pmu2(rows, nth):
         b = by[k]
         for f in ('calls', 'ns_sum_threads', 'cycles', 'instr', 'l1i_refill', 'l1i_tlb_refill', 'dtlb_walk', 'itlb_walk'):
             b[f] += float(r[f])
-    print(f"== instruction cache and TLB by op ({nth} threads; per call = summed over threads / calls / nth)")
+    print(f"== instruction cache and TLB by op ({nth} threads; per call = per thread per call; tiny work = thread 0 alone)")
     print("   op                                   calls      ms    IPC  cyc/call  L1I_refill/call  L1I_TLB/call  DTLB_walk/call  ITLB_walk/call  L1I_refill/kinstr")
     for k, b in sorted(by.items(), key=lambda kv: -kv[1]['ns_sum_threads'])[:34]:
-        c = max(b['calls'], 1) * nth
+        c = max(b['calls'], 1) * (1 if ('|tiny' in k and not k.endswith('|bar')) else nth)   # tiny work runs on thread 0 only
         print(f"   {k:36s} {b['calls']:6.0f} {b['ns_sum_threads']/nth/1e6:8.2f} {b['instr']/max(b['cycles'],1):6.2f} {b['cycles']/c:9.0f} {b['l1i_refill']/c:16.1f} {b['l1i_tlb_refill']/c:13.2f} {b['dtlb_walk']/c:15.2f} {b['itlb_walk']/c:15.2f} {1000*b['l1i_refill']/max(b['instr'],1):18.1f}")
 
 
