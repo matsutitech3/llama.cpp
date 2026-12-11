@@ -1,6 +1,11 @@
 #include "cl-common.h"
 #include "ops.h"
 
+#include <deque>
+#include <memory>
+#include <unordered_set>
+#include <atomic>
+#include <algorithm>
 #include <climits>
 
 static ggml_backend_opencl_context * ggml_cl_init(ggml_backend_dev_t dev);
@@ -1058,8 +1063,270 @@ static bool ggml_opencl_can_fuse(const ggml_backend_opencl_context * backend_ctx
     return true;
 }
 
+
+//------------------------------------------------------------------------------
+// Single-copy CPU/GPU hybrid (GGML_OPENCL_HYBRID=1)
+//
+// Tensors that the CPU backend owns (repacked q4_0 weights, small weights, KV cache, recurrent
+// state) are allocated as CL_MEM_ALLOC_HOST_PTR buffers that are mapped once and never unmapped.
+// On Adreno X2 this memory is shared and coherent in both directions with no map/unmap, the CPU
+// reads it at full speed and the GPU reads it at ~125 GB/s, so a single copy serves CPU decode
+// and GPU prefill.
+//------------------------------------------------------------------------------
+static bool ggml_cl_hy_enabled() {
+    static const bool v = [] { const char * e = getenv("GGML_OPENCL_HYBRID"); return e && atoi(e) > 0; }();
+    return v;
+}
+
+// GGML_OPENCL_HYBRID_GPU: 0 = memory sharing only (the GPU takes no op on hybrid tensors),
+//                         1 = the GPU runs ops on hybrid tensors while "active" (see below)
+static bool ggml_cl_hy_gpu_allowed() {
+    static const bool v = [] { const char * e = getenv("GGML_OPENCL_HYBRID_GPU"); return !e || atoi(e) > 0; }();
+    return v;
+}
+
+// Set by the host (llama-context) per ubatch: true for prefill-sized batches. Ops are only
+// supported on hybrid tensors while this is true, so decode stays on the CPU.
+static std::atomic<int> g_cl_hy_active{1};
+
+struct ggml_backend_opencl_host_buffer_context {
+    cl_mem  mem  = nullptr;
+    void *  base = nullptr;
+    size_t  size = 0;
+    ggml_backend_opencl_context * backend_ctx = nullptr;
+};
+
+static void ggml_cl_hy_buffer_free(ggml_backend_buffer_t buffer) {
+    auto * ctx = (ggml_backend_opencl_host_buffer_context *) buffer->context;
+    if (ctx->mem) {
+        CL_CHECK(clEnqueueUnmapMemObject(ctx->backend_ctx->queue, ctx->mem, ctx->base, 0, NULL, NULL));
+        CL_CHECK(clFinish(ctx->backend_ctx->queue));
+        CL_CHECK(clReleaseMemObject(ctx->mem));
+    }
+    delete ctx;
+}
+
+static void * ggml_cl_hy_buffer_get_base(ggml_backend_buffer_t buffer) {
+    return ((ggml_backend_opencl_host_buffer_context *) buffer->context)->base;
+}
+
+static void ggml_cl_hy_buffer_memset_tensor(ggml_backend_buffer_t buffer, ggml_tensor * tensor, uint8_t value, size_t offset, size_t size) {
+    memset((char *) tensor->data + offset, value, size);
+    GGML_UNUSED(buffer);
+}
+
+static void ggml_cl_hy_buffer_set_tensor(ggml_backend_buffer_t buffer, ggml_tensor * tensor, const void * data, size_t offset, size_t size) {
+    memcpy((char *) tensor->data + offset, data, size);
+    GGML_UNUSED(buffer);
+}
+
+static void ggml_cl_hy_buffer_get_tensor(ggml_backend_buffer_t buffer, const ggml_tensor * tensor, void * data, size_t offset, size_t size) {
+    memcpy(data, (const char *) tensor->data + offset, size);
+    GGML_UNUSED(buffer);
+}
+
+static bool ggml_cl_hy_buffer_cpy_tensor(ggml_backend_buffer_t buffer, const ggml_tensor * src, ggml_tensor * dst) {
+    if (src->buffer && ggml_backend_buffer_is_host(src->buffer)) {
+        memcpy(dst->data, src->data, ggml_nbytes(src));
+        return true;
+    }
+    return false;
+    GGML_UNUSED(buffer);
+}
+
+static void ggml_cl_hy_buffer_clear(ggml_backend_buffer_t buffer, uint8_t value) {
+    auto * ctx = (ggml_backend_opencl_host_buffer_context *) buffer->context;
+    memset(ctx->base, value, ctx->size);
+}
+
+static ggml_backend_buffer_i ggml_cl_hy_buffer_interface = {
+    /* .free_buffer     = */ ggml_cl_hy_buffer_free,
+    /* .get_base        = */ ggml_cl_hy_buffer_get_base,
+    /* .init_tensor     = */ NULL,
+    /* .memset_tensor   = */ ggml_cl_hy_buffer_memset_tensor,
+    /* .set_tensor      = */ ggml_cl_hy_buffer_set_tensor,
+    /* .get_tensor      = */ ggml_cl_hy_buffer_get_tensor,
+    /* .set_tensor_2d   = */ NULL,
+    /* .get_tensor_2d   = */ NULL,
+    /* .cpy_tensor      = */ ggml_cl_hy_buffer_cpy_tensor,
+    /* .clear           = */ ggml_cl_hy_buffer_clear,
+    /* .reset           = */ NULL,
+    /* .set_tensor_n    = */ NULL,
+    /* .get_tensor_n    = */ NULL,
+    /* .cpy_tensor_n    = */ NULL,
+};
+
+static bool ggml_cl_hy_is_host_buffer(ggml_backend_buffer_t buffer) {
+    return buffer && buffer->iface.free_buffer == ggml_cl_hy_buffer_free;
+}
+
+// Locate a tensor in a hybrid host buffer: the cl_mem chunk and the byte offset of the (view source)
+// data inside it. view_offs is not included, same convention as ggml_tensor_extra_cl::offset.
+static bool ggml_cl_hy_locate(const ggml_tensor * t, cl_mem * mem, cl_ulong * offset) {
+    const ggml_tensor * bt = t->view_src ? t->view_src : t;
+    if (!ggml_cl_hy_is_host_buffer(bt->buffer) || bt->data == nullptr) {
+        return false;
+    }
+    auto * ctx = (ggml_backend_opencl_host_buffer_context *) bt->buffer->context;
+    *mem    = ctx->mem;
+    *offset = (cl_ulong) ((const char *) bt->data - (const char *) ctx->base);
+    return true;
+}
+
+static const char * ggml_cl_hy_buft_get_name(ggml_backend_buffer_type_t buft) {
+    return "OpenCL_Host";
+    GGML_UNUSED(buft);
+}
+
+static ggml_backend_buffer_t ggml_cl_hy_buft_alloc_buffer(ggml_backend_buffer_type_t buft, size_t size) {
+    ggml_backend_opencl_context * backend_ctx = ggml_cl_init(buft->device);
+
+    size_t alloc = size ? size : 4096;
+    alloc = (alloc + 4095) & ~(size_t) 4095;
+    if (alloc > backend_ctx->max_alloc_size) {
+        GGML_LOG_ERROR("%s: allocation of %zu bytes exceeds the device limit (%zu)\n", __func__, alloc, backend_ctx->max_alloc_size);
+        return nullptr;
+    }
+
+    cl_int err;
+    cl_mem mem = clCreateBuffer(backend_ctx->context, CL_MEM_READ_WRITE | CL_MEM_ALLOC_HOST_PTR, alloc, NULL, &err);
+    if (err != CL_SUCCESS) {
+        GGML_LOG_ERROR("%s: clCreateBuffer(ALLOC_HOST_PTR, %zu) failed: %d\n", __func__, alloc, err);
+        return nullptr;
+    }
+    void * base = clEnqueueMapBuffer(backend_ctx->queue, mem, CL_TRUE, CL_MAP_READ | CL_MAP_WRITE, 0, alloc, 0, NULL, NULL, &err);
+    if (err != CL_SUCCESS || base == nullptr) {
+        GGML_LOG_ERROR("%s: clEnqueueMapBuffer failed: %d\n", __func__, err);
+        clReleaseMemObject(mem);
+        return nullptr;
+    }
+
+    auto * ctx = new ggml_backend_opencl_host_buffer_context();
+    ctx->mem         = mem;
+    ctx->base        = base;
+    ctx->size        = alloc;
+    ctx->backend_ctx = backend_ctx;
+    return ggml_backend_buffer_init(buft, ggml_cl_hy_buffer_interface, ctx, size);
+}
+
+static size_t ggml_cl_hy_buft_get_alignment(ggml_backend_buffer_type_t buft) {
+    ggml_backend_opencl_context * backend_ctx = ggml_cl_init(buft->device);
+    return std::max<size_t>(backend_ctx->alignment, 128);
+}
+
+static size_t ggml_cl_hy_buft_get_max_size(ggml_backend_buffer_type_t buft) {
+    ggml_backend_opencl_context * backend_ctx = ggml_cl_init(buft->device);
+    return backend_ctx->max_alloc_size;
+}
+
+static bool ggml_cl_hy_buft_is_host(ggml_backend_buffer_type_t buft) {
+    return true;
+    GGML_UNUSED(buft);
+}
+
+static ggml_backend_buffer_type_i ggml_cl_hy_buft_interface = {
+    /* .get_name            = */ ggml_cl_hy_buft_get_name,
+    /* .alloc_buffer        = */ ggml_cl_hy_buft_alloc_buffer,
+    /* .alloc_buffer_n      = */ NULL,
+    /* .get_alignment       = */ ggml_cl_hy_buft_get_alignment,
+    /* .get_max_size        = */ ggml_cl_hy_buft_get_max_size,
+    /* .get_alloc_size      = */ NULL,
+    /* .get_alloc_size_n    = */ NULL,
+    /* .is_host             = */ ggml_cl_hy_buft_is_host,
+};
+
+static bool ggml_cl_hy_buft_is_ours(ggml_backend_buffer_type_t buft) {
+    return buft && (buft->iface.get_name == ggml_cl_hy_buft_get_name || strcmp(ggml_backend_buft_name(buft), "CPU_REPACK") == 0);
+}
+
+// Swaps tensor->extra of every tensor in hybrid buffers with a temporary ggml_tensor_extra_cl
+// for the duration of a graph, so the regular op implementations (which address tensors as
+// cl_mem + offset through ->extra) work on hybrid tensors unchanged. The previous extras
+// (e.g. CPU repack traits) are restored on destruction.
+struct ggml_cl_hy_extra_guard {
+    std::vector<std::pair<ggml_tensor *, void *>> saved;
+    std::deque<ggml_tensor_extra_cl>              store;
+    std::unordered_set<const ggml_tensor *>       seen;
+
+    void visit(ggml_tensor * t) {
+        if (!t || !seen.insert(t).second) {
+            return;
+        }
+        cl_mem mem; cl_ulong off;
+        if (!ggml_cl_hy_locate(t, &mem, &off)) {
+            return;
+        }
+        store.emplace_back();
+        ggml_tensor_extra_cl & e = store.back();
+        e.data_device = mem;
+        e.offset      = off;
+        e.actual_size = ggml_nbytes(t);
+        saved.emplace_back(t, t->extra);
+        t->extra = &e;
+    }
+
+    explicit ggml_cl_hy_extra_guard(ggml_cgraph * cgraph) {
+        for (int i = 0; i < cgraph->n_nodes; ++i) {
+            ggml_tensor * node = cgraph->nodes[i];
+            visit(node);
+            for (int j = 0; j < GGML_MAX_SRC; ++j) {
+                visit(node->src[j]);
+                if (node->src[j] && node->src[j]->view_src) {
+                    visit(node->src[j]->view_src);
+                }
+            }
+            if (node->view_src) {
+                visit(node->view_src);
+            }
+        }
+    }
+
+    ~ggml_cl_hy_extra_guard() {
+        for (size_t i = saved.size(); i-- > 0; ) {
+            saved[i].first->extra = saved[i].second;
+        }
+    }
+};
+
+// Returns -1 when no tensor of the op is hybrid (the regular rules apply), otherwise 0/1.
+static int ggml_cl_hy_supports_op(ggml_backend_opencl_context * backend_ctx, const ggml_tensor * op) {
+    bool involved = ggml_cl_hy_is_host_buffer(op->buffer);
+    for (int i = 0; i < GGML_MAX_SRC && !involved; ++i) {
+        involved = op->src[i] && ggml_cl_hy_is_host_buffer(op->src[i]->buffer);
+    }
+    if (!involved) {
+        return -1;
+    }
+    if (!ggml_cl_hy_gpu_allowed() || !g_cl_hy_active.load(std::memory_order_relaxed)) {
+        return 0;
+    }
+    switch (op->op) {
+        case GGML_OP_MUL_MAT:
+        case GGML_OP_MUL_MAT_ID:
+            if (ggml_is_quantized(op->src[0]->type)) {
+                return 0;   // CPU-layout q4_0 kernels are added separately
+            }
+            break;
+        case GGML_OP_GET_ROWS:
+            if (ggml_is_quantized(op->src[0]->type)) {
+                return 0;
+            }
+            break;
+        default:
+            break;
+    }
+    return -1;
+
+    GGML_UNUSED(backend_ctx);
+}
+
 static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggml_cgraph * cgraph) {
     ggml_backend_opencl_context *backend_ctx = (ggml_backend_opencl_context *)backend->context;
+
+    std::unique_ptr<ggml_cl_hy_extra_guard> hy_guard;
+    if (ggml_cl_hy_enabled()) {
+        hy_guard = std::make_unique<ggml_cl_hy_extra_guard>(cgraph);
+    }
 
     int skip_cpy = -1;   // state copy already done by the delta-net kernel
     static const bool gdn_state_fuse = [] { const char * e = getenv("GGML_OPENCL_FUSE_GDN_STATE"); return !(e && e[0] == '0'); }();
@@ -1201,6 +1468,13 @@ static bool ggml_opencl_supports_op(ggml_backend_dev_t dev, const struct ggml_te
     // reject ops that match the opfilter regex
     if (dev_ctx->opfilter && std::regex_match(std::string(ggml_op_desc(op)), *dev_ctx->opfilter)) {
         return false;
+    }
+
+    if (ggml_cl_hy_enabled()) {
+        const int hy = ggml_cl_hy_supports_op(backend_ctx, op);
+        if (hy >= 0) {
+            return hy != 0;
+        }
     }
 
     switch (op->op) {
@@ -2148,7 +2422,23 @@ static bool ggml_backend_opencl_device_supports_op(ggml_backend_dev_t dev, const
     return ggml_opencl_supports_op(dev, op);
 }
 
+static ggml_backend_buffer_type_t ggml_backend_opencl_device_get_host_buffer_type(ggml_backend_dev_t dev) {
+    if (!ggml_cl_hy_enabled()) {
+        return nullptr;
+    }
+    auto * dev_ctx = static_cast<ggml_backend_opencl_device_context *>(dev->context);
+    dev_ctx->host_buffer_type = ggml_backend_buffer_type{
+        /* .iface   = */ ggml_cl_hy_buft_interface,
+        /* .device  = */ dev,
+        /* .context = */ nullptr,
+    };
+    return &dev_ctx->host_buffer_type;
+}
+
 static bool ggml_backend_opencl_device_supports_buft(ggml_backend_dev_t dev, ggml_backend_buffer_type_t buft) {
+    if (ggml_cl_hy_enabled() && ggml_cl_hy_buft_is_ours(buft)) {
+        return true;
+    }
     // Check 'dev' and 'buffer_type' are not objects belonging to this backend.
     if (dev->iface.get_name != ggml_backend_opencl_device_get_name ||
         buft->iface.get_name != ggml_backend_opencl_buffer_type_get_name) {
@@ -2170,7 +2460,7 @@ struct ggml_backend_device_i ggml_backend_opencl_device_i = {
     /* .get_props            = */ ggml_backend_opencl_device_get_props,
     /* .init_backend         = */ ggml_backend_opencl_device_init,
     /* .get_buffer_type      = */ ggml_backend_opencl_device_get_buffer_type,
-    /* .get_host_buffer_type = */ NULL,
+    /* .get_host_buffer_type = */ ggml_backend_opencl_device_get_host_buffer_type,
     /* .buffer_from_host_ptr = */ ggml_backend_opencl_device_buffer_from_ptr,
     /* .supports_op          = */ ggml_backend_opencl_device_supports_op,
     /* .supports_buft        = */ ggml_backend_opencl_device_supports_buft,
@@ -2203,11 +2493,25 @@ static ggml_backend_dev_t ggml_backend_opencl_reg_device_get(ggml_backend_reg_t 
     GGML_UNUSED(index);
 }
 
+static void ggml_backend_opencl_hybrid_set_active(bool active) {
+    g_cl_hy_active.store(active ? 1 : 0, std::memory_order_relaxed);
+}
+
+static void * ggml_backend_opencl_reg_get_proc_address(ggml_backend_reg_t reg, const char * name) {
+    if (strcmp(name, "ggml_backend_opencl_hybrid_set_active") == 0) {
+        void (*fct)(bool) = ggml_backend_opencl_hybrid_set_active;
+        return (void *) fct;
+    }
+    return nullptr;
+
+    GGML_UNUSED(reg);
+}
+
 static struct ggml_backend_reg_i ggml_backend_opencl_reg_i = {
     /* .get_name         = */ ggml_backend_opencl_reg_get_name,
     /* .device_count     = */ ggml_backend_opencl_reg_device_count,
     /* .device_get       = */ ggml_backend_opencl_reg_device_get,
-    /* .get_proc_address = */ NULL,
+    /* .get_proc_address = */ ggml_backend_opencl_reg_get_proc_address,
 };
 
 ggml_backend_reg_t ggml_backend_opencl_reg(void) {

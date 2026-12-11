@@ -1036,6 +1036,9 @@ struct llama_model {
     void print_info() const;
 
     ggml_backend_dev_t dev_layer(int il) const;
+
+    // single-copy CPU/GPU hybrid: map the plain CPU buffer type to the zero-copy host buffer type of the first device (if any)
+    ggml_backend_buffer_type_t host_state_buft(ggml_backend_buffer_type_t buft) const;
     ggml_backend_dev_t dev_output() const;
 
     ggml_backend_buffer_type_t select_buft(int il) const;

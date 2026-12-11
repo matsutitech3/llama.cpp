@@ -97,6 +97,8 @@ llama_memory_recurrent::llama_memory_recurrent(
             dev_name = ggml_backend_dev_name(dev);
         }
 
+        buft = model.host_state_buft(buft);
+
         LLAMA_LOG_DEBUG("%s, layer %3d: dev = %s\n", __func__, i, dev_name);
 
         ggml_context * ctx = ctx_for_buft(buft);

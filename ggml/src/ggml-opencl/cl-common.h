@@ -463,7 +463,6 @@ struct ggml_backend_opencl_device_context {
 
     // Initialized by ggml_backend_opencl_device_get_buffer_type()
     ggml_backend_buffer_type buffer_type;
-
     cl_context context = nullptr;
 
     GPU_FAMILY     gpu_family = GPU_FAMILY::UNKNOWN;
@@ -472,6 +471,10 @@ struct ggml_backend_opencl_device_context {
     std::regex *opfilter = nullptr; // regex of ops to not claim
     std::string opfilter_str = ""; // regex string for opfilter
     size_t global_mem_size = 0;
+
+    // Host-visible (zero-copy) buffer type of the single-copy hybrid mode (GGML_OPENCL_HYBRID=1).
+    // Initialized by ggml_backend_opencl_device_get_host_buffer_type().
+    ggml_backend_buffer_type host_buffer_type = {};
 };
 
 // Lazily-compiled flash-attention kernels and their per-(dk,dv) tile metadata.

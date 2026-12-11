@@ -1354,6 +1354,10 @@ llm_ffn_op_type llm_ffn_op_type_from_string(const std::string & name, llm_ffn_op
 }
 
 // CPU: ACCEL -> GPU host -> CPU extra -> CPU
+static bool llama_buft_is_hybrid_host(ggml_backend_buffer_type_t buft) {
+    return buft && strcmp(ggml_backend_buft_name(buft), "OpenCL_Host") == 0;
+}
+
 static buft_list_t make_cpu_buft_list(const std::vector<llama_device> & devices, bool use_extra_bufts, bool no_host) {
     buft_list_t buft_list;
 
@@ -1375,9 +1379,18 @@ static buft_list_t make_cpu_buft_list(const std::vector<llama_device> & devices,
     // generally, this will be done using the first device in the list
     // a better approach would be to handle this on a weight-by-weight basis using the offload_op
     // function of the device to determine if it would benefit from being stored in a host buffer
+    // single-copy hybrid (GGML_OPENCL_HYBRID=1): the zero-copy host buffer type goes after the extra
+    // (repack) buffer types, and the repacked weights are backed by it
+    ggml_backend_dev_t         hybrid_dev  = nullptr;
+    ggml_backend_buffer_type_t hybrid_buft = nullptr;
     if (!no_host) {
         for (const auto & dev : devices) {
             ggml_backend_buffer_type_t buft = ggml_backend_dev_host_buffer_type(dev.dev);
+            if (llama_buft_is_hybrid_host(buft)) {
+                hybrid_dev  = dev.dev;
+                hybrid_buft = buft;
+                break;
+            }
             if (buft) {
                 buft_list.emplace_back(dev.dev, buft);
                 break;
@@ -1400,6 +1413,21 @@ static buft_list_t make_cpu_buft_list(const std::vector<llama_device> & devices,
             while (extra_bufts && *extra_bufts) {
                 buft_list.emplace_back(cpu_dev, *extra_bufts);
                 ++extra_bufts;
+            }
+        }
+    }
+
+    if (hybrid_buft) {
+        buft_list.emplace_back(hybrid_dev, hybrid_buft);
+
+        auto * cpu_dev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
+        if (cpu_dev) {
+            auto * cpu_reg = ggml_backend_dev_backend_reg(cpu_dev);
+            auto set_backing = (void (*)(ggml_backend_buffer_type_t))
+                ggml_backend_reg_get_proc_address(cpu_reg, "ggml_backend_cpu_repack_set_backing_buft");
+            if (set_backing) {
+                set_backing(hybrid_buft);
+                LLAMA_LOG_INFO("%s: single-copy hybrid: repacked CPU weights are backed by %s\n", __func__, ggml_backend_buft_name(hybrid_buft));
             }
         }
     }
@@ -2879,6 +2907,19 @@ void llama_model::print_info() const {
     }
 
     vocab.print_info();
+}
+
+ggml_backend_buffer_type_t llama_model::host_state_buft(ggml_backend_buffer_type_t buft) const {
+    if (buft != ggml_backend_cpu_buffer_type()) {
+        return buft;
+    }
+    for (const auto & d : devices) {
+        auto * h = ggml_backend_dev_host_buffer_type(d.dev);
+        if (llama_buft_is_hybrid_host(h)) {
+            return h;
+        }
+    }
+    return buft;
 }
 
 ggml_backend_dev_t llama_model::dev_layer(int il) const {

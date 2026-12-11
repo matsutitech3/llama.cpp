@@ -17,6 +17,7 @@
 #include <cstdio>  // for GGML_ASSERT
 
 #include "repack.h"
+#include <algorithm>
 
 #if defined(__GNUC__)
 #pragma GCC diagnostic ignored "-Woverlength-strings"
@@ -5188,8 +5189,22 @@ static const char * ggml_backend_cpu_repack_buffer_type_get_name(ggml_backend_bu
     GGML_UNUSED(buft);
 }
 
+// Optional backing buffer type for the repacked weights (single-copy CPU/GPU hybrid: the backing
+// buffer type hands out host memory that a GPU can address in place).
+static ggml_backend_buffer_type_t g_repack_backing_buft = nullptr;
+
+void ggml_backend_cpu_repack_set_backing_buft(ggml_backend_buffer_type_t buft) {
+    g_repack_backing_buft = buft;
+}
+
+static size_t ggml_backend_cpu_repack_buffer_type_get_max_size(ggml_backend_buffer_type_t buft) {
+    return g_repack_backing_buft ? ggml_backend_buft_get_max_size(g_repack_backing_buft) : SIZE_MAX;
+
+    GGML_UNUSED(buft);
+}
+
 static ggml_backend_buffer_t ggml_backend_cpu_repack_buffer_type_alloc_buffer(ggml_backend_buffer_type_t buft, size_t size) {
-    ggml_backend_buffer_t buffer = ggml_backend_buft_alloc_buffer(ggml_backend_cpu_buffer_type(), size);
+    ggml_backend_buffer_t buffer = ggml_backend_buft_alloc_buffer(g_repack_backing_buft ? g_repack_backing_buft : ggml_backend_cpu_buffer_type(), size);
 
     if (buffer == nullptr) {
         return nullptr;
@@ -5204,6 +5219,9 @@ static ggml_backend_buffer_t ggml_backend_cpu_repack_buffer_type_alloc_buffer(gg
 }
 
 static size_t ggml_backend_cpu_repack_buffer_type_get_alignment(ggml_backend_buffer_type_t buft) {
+    if (g_repack_backing_buft) {
+        return std::max<size_t>(TENSOR_ALIGNMENT, ggml_backend_buft_get_alignment(g_repack_backing_buft));
+    }
     return TENSOR_ALIGNMENT;
 
     GGML_UNUSED(buft);
@@ -5265,7 +5283,7 @@ ggml_backend_buffer_type_t ggml_backend_cpu_repack_buffer_type(void) {
                            /* .alloc_buffer         = */ ggml_backend_cpu_repack_buffer_type_alloc_buffer,
                            /* .alloc_buffer_n       = */ nullptr,
                            /* .get_alignment        = */ ggml_backend_cpu_repack_buffer_type_get_alignment,
-                           /* .get_max_size         = */ nullptr,  // defaults to SIZE_MAX
+                           /* .get_max_size         = */ ggml_backend_cpu_repack_buffer_type_get_max_size,
                            /* .get_alloc_size       = */ nullptr,  // defaults to ggml_nbytes
                            /* .get_alloc_size_n     = */ NULL,
                            /* .is_host              = */ nullptr,
