@@ -2685,9 +2685,9 @@ if (ne11 < 32) {
 static bool ggml_cl_mm_q4_0_dp4a_soa(ggml_backend_opencl_context * backend_ctx, const ggml_tensor * src0,
                                      const ggml_tensor * src1, ggml_tensor * dst) {
     static const char * env = getenv("GGML_OPENCL_Q4_0_SOA_DP4A");
-    // 0: off, 1: two-term (q8 + q8 residual) activations, K' = 2K, 2: single-term q8 (faster, coarser)
-    // Default is off until the KL-divergence check against the f32-activation path passes.
-    const int mode = env ? atoi(env) : 0;
+    // 0: off, 1: two-term (q8 + q8 residual) activations, K' = 2K, 2: single-term q8 (fastest).
+    // Default: single-term on Adreno X2E (same activation quantization as the other dp4a prefill matmuls), off elsewhere.
+    const int mode = env ? atoi(env) : (backend_ctx->adreno_gen == ADRENO_GPU_GEN::X2E ? 2 : 0);
     if (mode == 0 || !backend_ctx->has_integer_dot) {
         return false;
     }
