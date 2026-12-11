@@ -44,6 +44,8 @@ set -u
 #   opsB   : instructions / cycles per node of each decode tiny-op shape alone on one thread (bench-ops), defaults and
 #            GGML_BINOP_FLAT=0 GGML_EXP_UNROLL=0                                                         expected ~2 min
 #   moeT   : SDOT kernel throughput vs tokens per weight (8..512), expert-shaped 512x2048 weights, 64 copies (sdot_q4)  expected ~4 min
+#   moeS   : MoE prefill phases per call (route / wait / quantize / wait / matmul, per thread) and tokens-per-expert histogram,
+#            pp512 with GGML_SDOT_MOE_STAT=1                                                              expected ~3 min
 #   deep   : per-thread timeline (decode + prefill), hardware counters per node, host phases   expected ~10 min
 #   gdnC   : GDN column form for prefill: greedy, perplexity A/B, mirrored pp512+tg64, GDN profile   expected ~16 min
 #   dayA   : defaults vs all of today's options off, tg128 + pp512 mirrored, greedy identity, pp512 profile   expected ~16 min
@@ -331,6 +333,9 @@ moeT)
   echo "== same, dense-shaped M=8192 K=2048, 4 copies"
   for k in 8 88; do for T in 16 64 512; do timeout -s KILL 120 /tmp/sdot_q4-$$ 8192 2048 $T 48 4 30 $k hier | tail -n 1; done; done
   rm -f /tmp/sdot_q4-$$ ;;
+moeS)
+  timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
+  GGML_SDOT_MOE_STAT=1 timeout -s KILL 400 $BENCH -p 512 -n 0 -r 2 2>&1 | grep -E "MOE_STAT|^   |pp512" | sed 's/ *| */|/g' | cut -c1-220 ;;
 ppX)
   timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
   C=$B/bin/llama-completion
