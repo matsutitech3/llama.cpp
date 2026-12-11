@@ -41,6 +41,9 @@ set -u
 #            mirrored pp512 all-on vs all-off, plus one arm with each option off                         expected ~9 min
 #   tgX    : mirrored A/B tg128, defaults vs the three options off                                       expected ~9 min
 #   tinyP  : bench-tiny producer table: one op reading a buffer just written by thread 0 / one CMG / all 48 threads  expected ~3 min
+#   opsB   : instructions / cycles per node of each decode tiny-op shape alone on one thread (bench-ops), defaults and
+#            GGML_BINOP_FLAT=0 GGML_EXP_UNROLL=0                                                         expected ~2 min
+#   moeT   : SDOT kernel throughput vs tokens per weight (8..512), expert-shaped 512x2048 weights, 64 copies (sdot_q4)  expected ~4 min
 #   deep   : per-thread timeline (decode + prefill), hardware counters per node, host phases   expected ~10 min
 #   gdnC   : GDN column form for prefill: greedy, perplexity A/B, mirrored pp512+tg64, GDN profile   expected ~16 min
 #   dayA   : defaults vs all of today's options off, tg128 + pp512 mirrored, greedy identity, pp512 profile   expected ~16 min
@@ -317,6 +320,17 @@ pmu2)
   GGML_PMU=2 GGML_PMU_SKIP=1 GGML_PMU_FILE=$D/pmu2-pp.csv timeout -s KILL 400 $BENCH -p 512 -n 0 -r 2 2>&1 | grep -E "GGML_PMU" | head -n 8
   echo "######## PREFILL ICACHE/TLB"; [ -s $D/pmu2-pp.csv ] && python3 $T pmu $D/pmu2-pp.csv 48
   mkdir -p $HOME/deep-prof && cp $D/*.csv $HOME/deep-prof/; rm -rf $D ;;
+opsB)
+  echo "== bench-ops, defaults"; timeout -s KILL 300 $B/bench-ops
+  echo "== bench-ops, GGML_BINOP_FLAT=0 GGML_EXP_UNROLL=0"; GGML_BINOP_FLAT=0 GGML_EXP_UNROLL=0 timeout -s KILL 300 $B/bench-ops | tail -n +2 ;;
+moeT)
+  clang -O3 -mcpu=a64fx -msve-vector-bits=512 -pthread a64fx/bench/sdot_q4.c -o /tmp/sdot_q4-$$ -lm || { echo "sdot_q4 BUILD FAILED"; exit 1; }
+  echo "== sdot_q4 M=512 K=2048 (one expert's gate or up), 64 weight copies, 48 threads; T = tokens per expert"
+  echo "M,K,T,threads,copies,kern,barrier,us_per_op_min,us_per_op_med,GBps,TOPS"
+  for k in 8 88; do for T in 8 16 32 64 128 512; do timeout -s KILL 120 /tmp/sdot_q4-$$ 512 2048 $T 48 64 30 $k hier | tail -n 1; done; done
+  echo "== same, dense-shaped M=8192 K=2048, 4 copies"
+  for k in 8 88; do for T in 16 64 512; do timeout -s KILL 120 /tmp/sdot_q4-$$ 8192 2048 $T 48 4 30 $k hier | tail -n 1; done; done
+  rm -f /tmp/sdot_q4-$$ ;;
 ppX)
   timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
   C=$B/bin/llama-completion
