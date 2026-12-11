@@ -46,7 +46,7 @@ static std::atomic<int> g_nth{0};
 static void dump() {
     const int nth = g_nth.load(); if (!nth || !g_calls) return;
     const double tu = tick_us();
-    const char * nm[5] = {"route (thread 0)", "wait 1", "quantize", "wait 2", "matmul"};
+    const char * nm[5] = {"route: count", "wait + totals", "quantize", "wait 2", "matmul"};
     fprintf(stderr, "== GGML_SDOT_MOE_STAT: %llu prefill MoE calls, %d threads; us per call\n", (unsigned long long) g_calls, nth);
     for (int ph = 0; ph < 5; ph++) {
         double mn = 1e30, mx = 0, sm = 0;
@@ -670,7 +670,7 @@ static void sdot_convert(struct ggml_tensor * t, const void * data) {
 namespace ggml::cpu::sdot {
 
 struct moe_layout {
-    size_t cnt, start, nact, act, rows, yptr, rec, total;
+    size_t cnt, start, nact, act, rows, yptr, rec, cntT, pos, total;
 };
 struct pair_t { int32_t slot, tok, e, j; };
 
@@ -681,7 +681,10 @@ static moe_layout make_layout(const struct ggml_tensor * op) {
     auto take = [&](size_t n) { size_t r = o; o += GGML_PAD(n, 64); return r; };
     L.cnt = take(n_exp * 4); L.start = take(n_exp * 4); L.nact = take(64); L.act = take(n_exp * 4);
     L.rows = take(P * sizeof(pair_t)); L.yptr = take(P * sizeof(float *));
-    L.rec = take((size_t) P * nb * 64); L.total = o;
+    L.rec = take((size_t) P * nb * 64);
+    L.cntT = take((size_t) 64 * n_exp * 4);   // per-thread expert counts of the parallel route (up to 64 threads)
+    L.pos = take((size_t) P * 4);             // pair index of (token, slot)
+    L.total = o;
     return L;
 }
 
@@ -1012,39 +1015,97 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         pair_t * rows = (pair_t *) (base + L.rows); float ** yptr = (float **) (base + L.yptr);
         uint8_t * rec = (uint8_t *) (base + L.rec);
 
-        // 1. route (thread 0): counting sort of (slot, token) pairs by expert
-        if (ith == 0) {
-            memset(cnt, 0, n_exp * 4);
-            for (int64_t tk = 0; tk < n_tok; tk++)
-                for (int64_t s = 0; s < n_used; s++) {
-                    const int32_t e = *(const int32_t *) ((const char *) ids->data + tk * ids->nb[1] + s * ids->nb[0]);
-                    GGML_ASSERT(e >= 0 && e < n_exp);
-                    cnt[e]++;
+        // GGML_SDOT_MOE_V2=1 (default): route and quantize in parallel, each thread over its own tokens. moeS (FX700, pp512): the
+        // route ran on thread 0 alone while 47 threads waited (157 us per call), and quantize re-quantized each token's activation
+        // once per selected expert (8x for gate / up, whose activation is shared): 353 us per call. Same pairs, same order, same
+        // records: results are bit-identical. 0 = previous code.
+        static const bool v2 = !(getenv("GGML_SDOT_MOE_V2") && atoi(getenv("GGML_SDOT_MOE_V2")) == 0);
+        if (v2 && nth <= 64) {
+            int32_t * cntT = (int32_t *) (base + L.cntT), * pos = (int32_t *) (base + L.pos);
+            const int64_t tk0 = n_tok * ith / nth, tk1 = n_tok * (ith + 1) / nth;
+            auto eid_of = [&](int64_t tk, int64_t s) { return *(const int32_t *) ((const char *) ids->data + tk * ids->nb[1] + s * ids->nb[0]); };
+            // 1a. per-thread expert counts over own tokens
+            int32_t * my = cntT + (size_t) ith * n_exp;
+            memset(my, 0, n_exp * 4);
+            for (int64_t tk = tk0; tk < tk1; tk++)
+                for (int64_t s = 0; s < n_used; s++) { const int32_t e = eid_of(tk, s); GGML_ASSERT(e >= 0 && e < n_exp); my[e]++; }
+            if (mst) ts[1] = moestat::now();
+            ggml_barrier(params->threadpool);
+            // 1b. thread 0: totals, expert starts, active list; then each thread's first slot per expert (in cntT, in place)
+            if (ith == 0) {
+                int32_t acc = 0, na = 0;
+                for (int64_t e = 0; e < n_exp; e++) {
+                    int32_t c = 0;
+                    for (int t = 0; t < nth; t++) { int32_t & v = cntT[(size_t) t * n_exp + e]; const int32_t n = v; v = c; c += n; }
+                    cnt[e] = c; start[e] = acc; acc += c; if (c) act[na++] = (int32_t) e;
                 }
-            int32_t acc = 0, na = 0;
-            for (int64_t e = 0; e < n_exp; e++) { start[e] = acc; acc += cnt[e]; if (cnt[e]) act[na++] = (int32_t) e; }
-            *nact = na;
-            if (mst) moestat::count(cnt, act, na);
-            std::vector<int32_t> fill(n_exp, 0);
-            for (int64_t tk = 0; tk < n_tok; tk++)
+                *nact = na;
+                if (mst) moestat::count(cnt, act, na);
+            }
+            ggml_barrier(params->threadpool);
+            if (mst) ts[2] = moestat::now();
+            // 1c. own tokens' pairs: tokens of earlier threads come first within each expert, as in the serial counting sort
+            for (int64_t tk = tk0; tk < tk1; tk++)
                 for (int64_t s = 0; s < n_used; s++) {
-                    const int32_t e = *(const int32_t *) ((const char *) ids->data + tk * ids->nb[1] + s * ids->nb[0]);
-                    const int32_t j = fill[e]++, q = start[e] + j;
+                    const int32_t e = eid_of(tk, s), j = my[e]++, q = start[e] + j;
                     rows[q] = { (int32_t) s, (int32_t) tk, e, j };
                     yptr[q] = (float *) ((char *) op->data + s * op->nb[1] + tk * op->nb[2]);
+                    pos[tk * n_used + s] = q;
                 }
-        }
-        if (mst) ts[1] = moestat::now();
-        ggml_barrier(params->threadpool);
-        if (mst) ts[2] = moestat::now();
+            // 2. quantize own tokens: gate / up (one activation row per token) once per block, copied to every selected expert
+            alignas(64) uint8_t tmp[64];
+            for (int64_t tk = tk0; tk < tk1; tk++) {
+                for (int64_t b = 0; b < nb; b++) {
+                    if (ne11 == 1) {
+                        quant_rec((const float *) ((const char *) src1->data + tk * src1->nb[2]) + b * 32, tmp);
+                        for (int64_t s = 0; s < n_used; s++) {
+                            const pair_t & p = rows[pos[tk * n_used + s]];
+                            memcpy(rec + (size_t) start[p.e] * nb * 64 + rec_off(p.j, b, cnt[p.e], nb), tmp, 64);
+                        }
+                    } else {
+                        for (int64_t s = 0; s < n_used; s++) {
+                            const pair_t & p = rows[pos[tk * n_used + s]];
+                            const float * x = (const float *) ((const char *) src1->data + (s % ne11) * src1->nb[1] + tk * src1->nb[2]) + b * 32;
+                            quant_rec(x, rec + (size_t) start[p.e] * nb * 64 + rec_off(p.j, b, cnt[p.e], nb));
+                        }
+                    }
+                }
+            }
+        } else {
+            // 1. route (thread 0): counting sort of (slot, token) pairs by expert
+            if (ith == 0) {
+                memset(cnt, 0, n_exp * 4);
+                for (int64_t tk = 0; tk < n_tok; tk++)
+                    for (int64_t s = 0; s < n_used; s++) {
+                        const int32_t e = *(const int32_t *) ((const char *) ids->data + tk * ids->nb[1] + s * ids->nb[0]);
+                        GGML_ASSERT(e >= 0 && e < n_exp);
+                        cnt[e]++;
+                    }
+                int32_t acc = 0, na = 0;
+                for (int64_t e = 0; e < n_exp; e++) { start[e] = acc; acc += cnt[e]; if (cnt[e]) act[na++] = (int32_t) e; }
+                *nact = na;
+                if (mst) moestat::count(cnt, act, na);
+                std::vector<int32_t> fill(n_exp, 0);
+                for (int64_t tk = 0; tk < n_tok; tk++)
+                    for (int64_t s = 0; s < n_used; s++) {
+                        const int32_t e = *(const int32_t *) ((const char *) ids->data + tk * ids->nb[1] + s * ids->nb[0]);
+                        const int32_t j = fill[e]++, q = start[e] + j;
+                        rows[q] = { (int32_t) s, (int32_t) tk, e, j };
+                        yptr[q] = (float *) ((char *) op->data + s * op->nb[1] + tk * op->nb[2]);
+                    }
+            }
+            if (mst) ts[1] = moestat::now();
+            ggml_barrier(params->threadpool);
+            if (mst) ts[2] = moestat::now();
 
-        // 2. quantize activations straight into per-expert interleaved record regions
-        const int64_t items = P * nb, i0 = items * ith / nth, i1 = items * (ith + 1) / nth;
-        for (int64_t i = i0; i < i1; i++) {
-            const int64_t q = i / nb, b = i % nb;
-            const pair_t & p = rows[q];
-            const float * x = (const float *) ((const char *) src1->data + (p.slot % ne11) * src1->nb[1] + (int64_t) p.tok * src1->nb[2]) + b * 32;
-            quant_rec(x, rec + (size_t) start[p.e] * nb * 64 + rec_off(p.j, b, cnt[p.e], nb));
+            // 2. quantize activations straight into per-expert interleaved record regions
+            const int64_t items = P * nb, i0 = items * ith / nth, i1 = items * (ith + 1) / nth;
+            for (int64_t i = i0; i < i1; i++) {
+                const int64_t q = i / nb, b = i % nb;
+                const pair_t & p = rows[q];
+                const float * x = (const float *) ((const char *) src1->data + (p.slot % ne11) * src1->nb[1] + (int64_t) p.tok * src1->nb[2]) + b * 32;
+                quant_rec(x, rec + (size_t) start[p.e] * nb * 64 + rec_off(p.j, b, cnt[p.e], nb));
+            }
         }
         if (mst) ts[3] = moestat::now();
         ggml_barrier(params->threadpool);

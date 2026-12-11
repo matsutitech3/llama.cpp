@@ -46,6 +46,9 @@ set -u
 #   moeT   : SDOT kernel throughput vs tokens per weight (8..512), expert-shaped 512x2048 weights, 64 copies (sdot_q4)  expected ~4 min
 #   moeS   : MoE prefill phases per call (route / wait / quantize / wait / matmul, per thread) and tokens-per-expert histogram,
 #            pp512 with GGML_SDOT_MOE_STAT=1                                                              expected ~3 min
+#   ppY    : SVE in-place binary ops (GGML_BINOP_SVE) + parallel MoE route / quantize-once (GGML_SDOT_MOE_V2), default on:
+#            greedy md5 on/off, pp512 all-on, all-off, each off, and GGML_SDOT_KM_GATHER=1 (blocked kernel for MoE remainders)  ~10 min
+#   tgY    : mirrored A/B tg128, defaults vs GGML_BINOP_SVE=0                                             expected ~9 min
 #   deep   : per-thread timeline (decode + prefill), hardware counters per node, host phases   expected ~10 min
 #   gdnC   : GDN column form for prefill: greedy, perplexity A/B, mirrored pp512+tg64, GDN profile   expected ~16 min
 #   dayA   : defaults vs all of today's options off, tg128 + pp512 mirrored, greedy identity, pp512 profile   expected ~16 min
@@ -335,7 +338,25 @@ moeT)
   rm -f /tmp/sdot_q4-$$ ;;
 moeS)
   timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
-  GGML_SDOT_MOE_STAT=1 timeout -s KILL 400 $BENCH -p 512 -n 0 -r 2 2>&1 | grep -E "MOE_STAT|^   |pp512" | sed 's/ *| */|/g' | cut -c1-220 ;;
+  for cfg in "GGML_X=0" "GGML_SDOT_MOE_V2=0"; do echo "-- $cfg"
+    env $cfg GGML_SDOT_MOE_STAT=1 timeout -s KILL 400 $BENCH -p 512 -n 0 -r 2 2>&1 | grep -E "MOE_STAT|^   |pp512" | sed 's/ *| */|/g' | cut -c1-220
+  done ;;
+ppY)
+  timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
+  C=$B/bin/llama-completion
+  P="The following is a detailed technical comparison of three supercomputers, covering their processors, memory systems, interconnects, cooling, power consumption, programming models and the scientific applications they were designed for. The first machine is"
+  OFF="GGML_BINOP_SVE=0 GGML_SDOT_MOE_V2=0"
+  for cfg in "GGML_X=0" "$OFF"; do
+    env $cfg timeout -s KILL 300 $C -m $M $PIN -lm none -p "$P" -n 32 --temp 0 --top-k 1 -no-cnv 2>/dev/null | md5sum | sed "s/^/greedy md5 $cfg  /"
+  done
+  for cfg in "GGML_X=0" "$OFF" "GGML_BINOP_SVE=0" "GGML_SDOT_MOE_V2=0" "GGML_SDOT_KM_GATHER=1" "$OFF" "GGML_X=0"; do
+    echo "-- $cfg"; env $cfg timeout -s KILL 400 $BENCH -p 512 -n 0 -r 3 2>&1 | grep -E " pp512 " | sed 's/ *| */|/g' | awk -F'|' '{print "   ", $(NF-2), $(NF-1)}'
+  done ;;
+tgY)
+  echo "== node info"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
+  timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1
+  runy() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" timeout -s KILL 330 $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
+  runy default "GGML_X=0"; runy arm "GGML_BINOP_SVE=0"; runy arm "GGML_BINOP_SVE=0"; runy default "GGML_X=0" ;;
 ppX)
   timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
   C=$B/bin/llama-completion

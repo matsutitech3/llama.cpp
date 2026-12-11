@@ -2,6 +2,9 @@
 
 #include <type_traits>
 #include <cstdlib>
+#if defined(__ARM_FEATURE_SVE) && defined(__aarch64__)
+#include <arm_sve.h>
+#endif
 
 #if defined(GGML_USE_ACCELERATE)
 #include <Accelerate/Accelerate.h>
@@ -25,11 +28,67 @@ static inline float op_div(float a, float b) {
     return a / b;
 }
 
+// f32 element-wise ops with SVE intrinsics. The graph allocator runs most element-wise ops in place (dst == src0); the compiler's
+// vectorized loop checks for overlap at run time and falls back to scalar code when dst == src exactly, so in the real decode graph
+// MUL(4096) executed 26.4K instructions (6.4 per element) instead of 2.7K (GGML_PMU, tl-analyze join). Load-before-store per vector
+// is correct for exact aliasing. GGML_BINOP_SVE=0: compiler loops, for same-job A/B.
+#if defined(__ARM_FEATURE_SVE) && defined(__aarch64__)
+static bool binop_sve_on() {
+    static const bool on = [] { const char * e = getenv("GGML_BINOP_SVE"); return !e || atoi(e) != 0; }();
+    return on;
+}
+template <float (*op)(float, float)>
+static inline svfloat32_t sve_binop(svbool_t pg, svfloat32_t a, svfloat32_t b) {
+    if constexpr (op == op_add) return svadd_f32_x(pg, a, b);
+    else if constexpr (op == op_sub) return svsub_f32_x(pg, a, b);
+    else if constexpr (op == op_mul) return svmul_f32_x(pg, a, b);
+    else return svdiv_f32_x(pg, a, b);
+}
+// exact aliasing or no overlap (partial overlap never occurs in a valid graph; checked so it falls back to the scalar loop)
+static inline bool sve_alias_ok(const float * z, const float * x, int64_t n) {
+    return z == x || z + n <= x || x + n <= z;
+}
+template <float (*op)(float, float)>
+static inline bool sve_vv(int64_t n, float * z, const float * x, const float * y) {
+    if (!binop_sve_on() || !sve_alias_ok(z, x, n) || !sve_alias_ok(z, y, n)) return false;
+    const int64_t vl = (int64_t) svcntw();
+    int64_t i = 0;
+    const svbool_t pt = svptrue_b32();
+    for (; i + 2*vl <= n; i += 2*vl) {
+        const svfloat32_t a0 = svld1_f32(pt, x + i), b0 = svld1_f32(pt, y + i);
+        const svfloat32_t a1 = svld1_f32(pt, x + i + vl), b1 = svld1_f32(pt, y + i + vl);
+        svst1_f32(pt, z + i, sve_binop<op>(pt, a0, b0));
+        svst1_f32(pt, z + i + vl, sve_binop<op>(pt, a1, b1));
+    }
+    for (; i < n; i += vl) {
+        const svbool_t pg = svwhilelt_b32_s64(i, n);
+        svst1_f32(pg, z + i, sve_binop<op>(pg, svld1_f32(pg, x + i), svld1_f32(pg, y + i)));
+    }
+    return true;
+}
+template <float (*op)(float, float)>
+static inline bool sve_vs(int64_t n, float * z, const float * x, float yv) {
+    if (!binop_sve_on() || !sve_alias_ok(z, x, n)) return false;
+    const int64_t vl = (int64_t) svcntw();
+    const svfloat32_t y = svdup_n_f32(yv);
+    for (int64_t i = 0; i < n; i += vl) {
+        const svbool_t pg = svwhilelt_b32_s64(i, n);
+        svst1_f32(pg, z + i, sve_binop<op>(pg, svld1_f32(pg, x + i), y));
+    }
+    return true;
+}
+#endif
+
 template <float (*op)(float, float), typename src0_t, typename src1_t, typename dst_t>
 static inline void vec_binary_op_contiguous(const int64_t n, dst_t * z, const src0_t * x, const src1_t * y) {
     constexpr auto src0_to_f32 = type_conversion_table<src0_t>::to_f32;
     constexpr auto src1_to_f32 = type_conversion_table<src1_t>::to_f32;
     constexpr auto f32_to_dst  = type_conversion_table<dst_t >::from_f32;
+#if defined(__ARM_FEATURE_SVE) && defined(__aarch64__)
+    if constexpr (std::is_same_v<src0_t, float> && std::is_same_v<src1_t, float> && std::is_same_v<dst_t, float>) {
+        if (sve_vv<op>(n, z, x, y)) return;
+    }
+#endif
 
     for (int i = 0; i < n; i++) {
         z[i] = f32_to_dst(op(src0_to_f32(x[i]), src1_to_f32(y[i])));
@@ -93,12 +152,12 @@ static void apply_binary_op(const ggml_compute_params * params, ggml_tensor * ds
             const int64_t ne = (ir1 - ir0)*ne00;
             if (n1 == ggml_nelements(src0)) {
                 b += ir0*ne00;
-                for (int64_t i = 0; i < ne; i++) d[i] = op(a[i], b[i]);
+                vec_binary_op_contiguous<op>(ne, d, a, b);
                 return;
             }
             if (n1 == ne00) {
                 for (int64_t r = 0; r < ir1 - ir0; r++) {
-                    for (int64_t i = 0; i < ne00; i++) d[r*ne00 + i] = op(a[r*ne00 + i], b[i]);
+                    vec_binary_op_contiguous<op>(ne00, d + r*ne00, a + r*ne00, b);
                 }
                 return;
             }
@@ -124,6 +183,11 @@ static void apply_binary_op(const ggml_compute_params * params, ggml_tensor * ds
             const float yv = type_conversion_table<src1_t>::to_f32(*src1_ptr);
             constexpr auto src0_to_f32 = type_conversion_table<src0_t>::to_f32;
             constexpr auto f32_to_dst  = type_conversion_table<dst_t >::from_f32;
+#if defined(__ARM_FEATURE_SVE) && defined(__aarch64__)
+            if constexpr (std::is_same_v<src0_t, float> && std::is_same_v<dst_t, float>) {
+                if (sve_vs<op>(ne00, dst_ptr, src0_ptr, yv)) continue;
+            }
+#endif
             for (int64_t i = 0; i < ne00; i++) {
                 dst_ptr[i] = f32_to_dst(op(src0_to_f32(src0_ptr[i]), yv));
             }
