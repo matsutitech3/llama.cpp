@@ -153,11 +153,102 @@ DEF_KERNEL(k8_rt1, 1, 8, 2)
 DEF_KERNEL_G(k8g, 8, 2)
 DEF_KERNEL_G(k6g, 6, 3)
 
+
+// Prefill kernel: RT tiles x TK tokens, plain SDOT only (no lane-indexed SDOT, which is half rate on A64FX).
+// One int32 accumulator per (tile, token): RT*TK independent chains cover the 9-cycle SDOT latency.
+// Weights are unpacked per 4-K group just in time, so only RT weight registers are live.
+// Output is accumulated in y (caller zeroes y); this lets the caller split K into L1-sized chunks [b0, b1).
+#define DEF_PF(NAME, RT, TK)                                                                   \
+static __attribute__((noinline)) void NAME(const uint8_t * __restrict wq, const uint16_t * __restrict ws, \
+        int rt0, const uint8_t * __restrict xr, float * __restrict y, int ldy, int nb, int t0, int b0, int b1) { \
+    const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();                                     \
+    const uint8_t * wp[RT]; const uint16_t * sp[RT];                                           \
+    UNR for (int r = 0; r < RT; r++) {                                                         \
+        wp[r] = wq + ((size_t) (rt0 + r) * nb + b0) * 256; sp[r] = ws + ((size_t) (rt0 + r) * nb + b0) * 16; \
+    }                                                                                          \
+    const uint8_t * xp = xr + ((size_t) (t0 / TK) * nb + b0) * TK * 64;                        \
+    for (int b = b0; b < b1; b++) {                                                            \
+        if (PFD) { UNR for (int r = 0; r < RT; r++) PF(wp[r] + 256 * PFD); }                   \
+        v_s32 acc[RT][TK];                                                                     \
+        /* one broadcast load per accumulator from distinct copies of the offset: loads, not vector MOVs */ \
+        UNR for (int t = 0; t < TK; t++) { UNR for (int r = 0; r < RT; r++)                    \
+            acc[r][t] = svdup_n_s32(*(const int32_t *) (xp + t * 64 + 32 + 8 * (r & 3))); }    \
+        UNR for (int g = 0; g < 8; g++) {                                                      \
+            v_s8 w[RT];                                                                        \
+            UNR for (int r = 0; r < RT; r++) {                                                 \
+                const v_u8 v = svld1_u8(p8, wp[r] + 64 * (g & 3));                             \
+                w[r] = svreinterpret_s8_u8(g < 4 ? svand_n_u8_x(p8, v, 0x0F) : svlsr_n_u8_x(p8, v, 4)); \
+            }                                                                                  \
+            const int ko = g < 4 ? 4 * g : 16 + 4 * (g - 4);                                   \
+            UNR for (int t = 0; t < TK; t++) {                                                 \
+                const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xp + t * 64 + ko))); \
+                UNR for (int r = 0; r < RT; r++) acc[r][t] = svdot_s32(acc[r][t], w[r], xv);   \
+            }                                                                                  \
+        }                                                                                      \
+        v_f32 dw[RT];                                                                          \
+        UNR for (int r = 0; r < RT; r++) {                                                     \
+            dw[r] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r])));      \
+            wp[r] += 256; sp[r] += 16;                                                         \
+        }                                                                                      \
+        UNR for (int t = 0; t < TK; t++) {                                                     \
+            const v_f32 dxv = svdup_n_f32(*(const float *) (xp + t * 64 + 36));                \
+            float * yt = y + (size_t) (t0 + t) * ldy;                                          \
+            UNR for (int r = 0; r < RT; r++) {                                                 \
+                const v_f32 c = svcvt_f32_s32_x(p32, acc[r][t]);                               \
+                svst1_f32(p32, yt + 16 * r, svmla_f32_x(p32, svld1_f32(p32, yt + 16 * r), c, svmul_f32_x(p32, dw[r], dxv))); \
+            }                                                                                  \
+        }                                                                                      \
+        xp += TK * 64;                                                                         \
+    }                                                                                          \
+}
+
+DEF_PF(pf3x8, 3, 8)
+DEF_PF(pf1x8, 1, 8)
+DEF_PF(pf2x12, 2, 12)
+DEF_PF(pf1x12, 1, 12)
+DEF_PF(pf1x16, 1, 16)
+DEF_PF(pf2x8, 2, 8)
+DEF_PF(pf4x6, 4, 6)
+DEF_PF(pf1x6, 1, 6)
+
+typedef void (*pfn)(const uint8_t *, const uint16_t *, int, const uint8_t *, float *, int, int, int, int, int);
+
+// K chunk in 32-blocks (PF_KC, default 16 = 512 K): weights of one tile group stay in L1 across all token blocks.
+static int pf_kc(void) {
+    static int kc = -1;
+    if (kc < 0) { const char * e = getenv("PF_KC"); kc = e ? atoi(e) : 16; if (kc <= 0) kc = 1 << 30; }
+    return kc;
+}
+
+static int is_pf(int kern) { return kern == 308 || kern == 212 || kern == 116 || kern == 208 || kern == 406; }
+
+static void run_slice_pf(int kern, const uint8_t * wq, const uint16_t * ws, int n_tiles,
+                         const uint8_t * xr, float * y, int ldy, int nb, int T) {
+    pfn big, one; int rt_big, tk;
+    switch (kern) {
+        case 308: big = pf3x8;  rt_big = 3; one = pf1x8;  tk = 8;  break;
+        case 212: big = pf2x12; rt_big = 2; one = pf1x12; tk = 12; break;
+        case 208: big = pf2x8;  rt_big = 2; one = pf1x8;  tk = 8;  break;
+        case 406: big = pf4x6;  rt_big = 4; one = pf1x6;  tk = 6;  break;
+        default:  big = pf1x16; rt_big = 1; one = pf1x16; tk = 16; break;
+    }
+    const int kc = pf_kc();
+    for (int b0 = 0; b0 < nb; b0 += kc) {
+        const int b1 = b0 + kc < nb ? b0 + kc : nb;
+        int rt = 0;
+        for (; rt + rt_big <= n_tiles; rt += rt_big)
+            for (int t0 = 0; t0 < T; t0 += tk) big(wq, ws, rt, xr, y + (size_t) rt * 16, ldy, nb, t0, b0, b1);
+        for (; rt < n_tiles; rt++)
+            for (int t0 = 0; t0 < T; t0 += tk) one(wq, ws, rt, xr, y + (size_t) rt * 16, ldy, nb, t0, b0, b1);
+    }
+}
+
 typedef void (*kfn)(const uint8_t *, const uint16_t *, int, const uint8_t *, float *, int, int, int);
 
 // Process n row-tiles of a slice (wq/ws point at the slice start, y at the slice's first row) for T tokens.
 static void run_slice(int kern, const uint8_t * wq, const uint16_t * ws, int n_tiles,
                       const uint8_t * xr, float * y, int ldy, int nb, int T) {
+    if (is_pf(kern)) { run_slice_pf(kern, wq, ws, n_tiles, xr, y, ldy, nb, T); return; }
     kfn big, one; int rt_big, tk;
     switch (kern) {
         case 1:  big = k1_rt4; rt_big = 4; one = k1_rt1; tk = 1; break;
@@ -193,7 +284,7 @@ static void pack(const uint8_t * nib, const uint16_t * dw, int M, int K, uint8_t
     }
 }
 
-// activation records: 64 B per (token, 32-block): q[32], int32 off = -8*sum(q), float d.
+// activation records: 64 B per (token, 32-block): q[32], int32 off = -8*sum(q) at +32/+40/+48/+56, float d at +36.
 // Layout [token-block of TK][block][token in TK] so a kernel walks one pointer with +TK*64 per block.
 static uint8_t * make_xr(const int8_t * q, const float * d, int T, int K, int TK) {
     const int nb = K / 32;
@@ -202,22 +293,22 @@ static uint8_t * make_xr(const int8_t * q, const float * d, int T, int K, int TK
     for (int t = 0; t < T; t++) for (int b = 0; b < nb; b++) {
         uint8_t * r = xr + (((size_t) (t / TK) * nb + b) * TK + (t % TK)) * 64; int32_t a = 0;
         for (int k = 0; k < 32; k++) { r[k] = (uint8_t) q[(size_t) t * K + b * 32 + k]; a += q[(size_t) t * K + b * 32 + k]; }
-        const int32_t off = -8 * a; memcpy(r + 32, &off, 4); memcpy(r + 36, &d[(size_t) t * nb + b], 4);
+        const int32_t off = -8 * a; for (int c = 0; c < 4; c++) memcpy(r + 32 + 8 * c, &off, 4); memcpy(r + 36, &d[(size_t) t * nb + b], 4);
     }
     return xr;
 }
 
-static int tk_of(int kern) { return kern == 88 ? 8 : kern == 66 ? 6 : kern; }
+static int tk_of(int kern) { return kern == 88 ? 8 : kern == 66 ? 6 : kern == 308 || kern == 208 ? 8 : kern == 212 ? 12 : kern == 116 ? 16 : kern == 406 ? 6 : kern; }
 
 static int check(void) {
     int bad = 0;
-    const int Ms[] = {64, 112}, K = 256, nb = K / 32;
+    const int Ms[] = {64, 112};
     for (int mi = 0; mi < 2; mi++) {
         const int M = Ms[mi];
-        for (int ki = 0; ki < 6; ki++) {
-            const int kern = (int[]){1, 4, 8, 88, 66, 8}[ki];
-            if (ki == 5) break;
-            const int T = kern == 1 ? 3 : kern == 66 ? 12 : 16;
+        for (int ki = 0; ki < 10; ki++) {
+            const int kern = (int[]){1, 4, 8, 88, 66, 308, 212, 116, 208, 406}[ki];
+            const int K = is_pf(kern) ? 1024 : 256, nb = K / 32;
+            const int T = kern == 1 ? 3 : kern == 66 ? 12 : is_pf(kern) ? 2 * tk_of(kern) : 16;
             uint8_t * nib = malloc((size_t) M * K); uint16_t * dw = malloc((size_t) M * nb * 2);
             for (size_t i = 0; i < (size_t) M * K; i++) nib[i] = xs64(&rng_state) & 15;
             for (size_t i = 0; i < (size_t) M * nb; i++) dw[i] = f2h(0.001f + (xs64(&rng_state) % 1000) * 1e-5f);
@@ -229,7 +320,7 @@ static int check(void) {
             pack(nib, dw, M, K, wq, ws);
             float * y = calloc((size_t) T * M, 4);
             run_slice(kern, wq, ws, M / 16, xr, y, M, nb, T);
-            double maxerr = 0;
+            double maxerr = 0, maxabs = 0, ss = 0;
             for (int t = 0; t < T; t++) for (int r = 0; r < M; r++) {
                 double ref = 0;
                 for (int b = 0; b < nb; b++) {
@@ -238,9 +329,13 @@ static int check(void) {
                 }
                 const double e = fabs(ref - y[(size_t) t * M + r]) / (fabs(ref) + 1e-3);
                 if (e > maxerr) maxerr = e;
+                if (fabs(ref - y[(size_t) t * M + r]) > maxabs) maxabs = fabs(ref - y[(size_t) t * M + r]);
+                ss += ref * ref;
             }
-            printf("check M=%d kern=%d T=%d max_rel_err=%.2e %s\n", M, kern, T, maxerr, maxerr < 1e-4 ? "OK" : "FAIL");
-            bad += maxerr >= 1e-4;
+            // pass on max error relative to the output RMS: per-element relative error blows up near zero outputs
+            const double nerr = maxabs / sqrt(ss / ((double) T * M));
+            printf("check M=%d K=%d kern=%d T=%d max_rel_err=%.2e max_err/rms=%.2e %s\n", M, K, kern, T, maxerr, nerr, nerr < 1e-5 ? "OK" : "FAIL");
+            bad += nerr >= 1e-5;
             free(nib); free(dw); free(xq); free(xd); free(xr); free(wq); free(ws); free(y);
         }
     }

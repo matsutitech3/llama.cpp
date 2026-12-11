@@ -22,6 +22,8 @@ set -u
 #   numa   : NUMA nodes, placement of the repacked tiles (normal load and GGML_SDOT_NUMA_MOVE=1), bench-numa per-call bandwidth   expected ~8 min
 #   numA   : mirrored A/B tg128, defaults vs GGML_SDOT_NUMA_MOVE=1   expected ~9 min
 #   numP   : decode op profile with NUMA_MOVE=1   expected ~7 min
+#   pfK    : prefill kernel microbenchmark, new RTxTK plain-SDOT kernels (a64fx/bench/sdot_q4.c)   expected ~5 min
+#   pfP    : pp512 op profile at HEAD + prefill throughput against ubatch size                    expected ~9 min
 #   stage  : only the NVMe staging report (the header of every part stages too)                                  expected ~1-3 min
 SRC=${SRC:-$HOME/llama-sdot}; cd $SRC
 B=$SRC/build-sdot; M=$HOME/models/Qwen4-35B-A3B-Q4_0.gguf; D=$HOME/models/drafters; MT=$D/ggml-mtp-Qwen4-35B-A3B-Q4_0.gguf
@@ -262,6 +264,32 @@ specO)
   spec "code d3" "$CODE" --spec-draft-n-max 3
   spec "code d4" "$CODE" --spec-draft-n-max 4
   spec "prose d2" "$PROSE" --spec-draft-n-max 2 ;;
+pfK)
+  # prefill kernel microbenchmark (a64fx/bench/sdot_q4.c): correctness, then per-core and per-node TOPS of the new RTxTK kernels      expected ~5 min
+  # kern ids: 8 = current 1x8 prefill kernel, 88 = g-outer 1x8, 308 = 3 tiles x 8 tokens, 212 = 2x12, 116 = 1x16, 208 = 2x8, 406 = 4x6
+  CB=/tmp/sdq-$$; clang -O3 -mcpu=a64fx -msve-vector-bits=512 -pthread a64fx/bench/sdot_q4.c -o $CB -lm || { echo "pfK BUILD FAILED"; exit 1; }
+  $CB --check | grep -E "FAIL|kern=(308|212|116|208|406)"
+  H="M,K,T,threads,copies,kern,barrier,us_min,us_med,GBps,TOPS"
+  echo "== one core, weights in L2 (M=192 K=2048 T=480): kernel rate against 0.5115 TOPS per core"; echo $H
+  for k in 8 88 308 212 116 208 406; do $CB 192 2048 480 1 1 10 $k flat | tail -n 1; done
+  echo "== one core, expert-like (M=1024 K=2048, T=48 and T=96 tokens per expert)"; echo $H
+  for T in 48 96; do for k in 8 308 212 116 208; do $CB 1024 2048 $T 1 1 10 $k flat | tail -n 1; done; done
+  echo "== node, 48 threads (M=12288 K=2048 T=480)"; echo $H
+  for k in 8 88 308 212 116 208 406; do $CB 12288 2048 480 48 2 10 $k flat | tail -n 1; done
+  echo "== node, K-chunk PF_KC (32-blocks per L1 chunk; 0 = whole K) for 308 and 212"; echo "KC,$H"
+  for kc in 4 8 16 32 0; do for k in 308 212; do echo "$kc,$(PF_KC=$kc $CB 12288 2048 480 48 2 10 $k flat | tail -n 1)"; done; done
+  echo "== node, 4096x2048 T=480 and 12 threads on one CMG"; echo $H
+  for k in 8 308 212; do $CB 4096 2048 480 48 2 10 $k flat | tail -n 1; $CB 3072 2048 480 12 2 10 $k flat | tail -n 1; done
+  rm -f $CB ;;
+pfP)
+  # where prefill time goes now (op profile of pp512 at HEAD), and prefill throughput against ubatch size          expected ~9 min
+  timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
+  echo "== profile pp512 (last cumulative block)"
+  GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 400 $BENCH -p 512 -n 0 -r 3 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++){ if(L[j]=="") continue; if(j<=45 || L[j] ~ /roofline|category|TOTAL/) print L[j]}}'
+  echo "== pp2048 against ubatch (tokens per expert ~ ub/32); MemAvailable before: $(awk '/MemAvailable/{print int($2/1048576)" GiB"}' /proc/meminfo)"
+  timeout -s KILL 900 $BENCH -p 2048 -n 0 -b 2048 -ub 512,1024,2048 -r 2 2>&1 | grep -E "pp2048|error|failed|alloc" | sed 's/|  *//g' | cut -c1-160
+  echo "== pp512 against ubatch 128/256/512"
+  timeout -s KILL 600 $BENCH -p 512 -n 0 -ub 128,256,512 -r 2 2>&1 | grep -E "pp512|error|failed" | sed 's/|  *//g' | cut -c1-160 ;;
 *) echo "PART must be one of test hwb hwb2 yield next defA sweep trace2 bar pairA pairB dpair dprof armA armB armC armD specN specO" ;;
 esac
 echo "== done"
