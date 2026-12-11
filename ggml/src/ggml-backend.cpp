@@ -3001,6 +3001,44 @@ static const char * ggml_backend_cpu_buffer_type_get_name(ggml_backend_buffer_ty
     GGML_UNUSED(buft);
 }
 
+#if defined(__linux__)
+#include <sys/syscall.h>
+#include <dirent.h>
+#include <unistd.h>
+#include <cstdio>
+// GGML_CPU_BUF_INTERLEAVE=1: interleave the pages of large CPU buffers (compute buffers, KV / recurrent caches, non-repacked
+// weights) over all NUMA nodes. They are otherwise first touched by whichever thread writes them first (often thread 0), so on a
+// multi-node CPU (A64FX: 4 CMGs) most threads read them from one remote node. Buffers that place their own pages by first touch
+// (the SDOT repack buffer) reset the policy with ggml_cpu_buffer_numa_default().
+static void ggml_cpu_buffer_numa_interleave(void * data, size_t size) {
+    static const int on = [] { const char * e = getenv("GGML_CPU_BUF_INTERLEAVE"); return e ? atoi(e) : 0; }();
+    if (!on || size < ((size_t) 8 << 20)) {
+        return;
+    }
+    static const unsigned long mask = [] {
+        unsigned long m = 0;
+        if (DIR * d = opendir("/sys/devices/system/node")) {
+            while (struct dirent * e = readdir(d)) {
+                int n;
+                if (sscanf(e->d_name, "node%d", &n) == 1 && n >= 0 && n < 64) { m |= 1ul << n; }
+            }
+            closedir(d);
+        }
+        return m;
+    }();
+    if (__builtin_popcountl(mask) < 2) {
+        return;
+    }
+    const uintptr_t pg = (uintptr_t) sysconf(_SC_PAGESIZE);
+    const uintptr_t a = ((uintptr_t) data + pg - 1) & ~(pg - 1), b = ((uintptr_t) data + size) & ~(pg - 1);
+    if (a < b) {
+        syscall(SYS_mbind, (void *) a, (unsigned long) (b - a), 3 /* MPOL_INTERLEAVE */, &mask, 64ul, 2u /* MPOL_MF_MOVE */);
+    }
+}
+#else
+static void ggml_cpu_buffer_numa_interleave(void *, size_t) {}
+#endif
+
 static ggml_backend_buffer_t ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type_t buft, size_t size) {
     void * data = ggml_aligned_malloc(size);
 
@@ -3008,6 +3046,7 @@ static ggml_backend_buffer_t ggml_backend_cpu_buffer_type_alloc_buffer(ggml_back
         GGML_LOG_ERROR("%s: failed to allocate buffer of size %zu\n", __func__, size);
         return NULL;
     }
+    ggml_cpu_buffer_numa_interleave(data, size);
 
     return ggml_backend_buffer_init(buft, ggml_backend_cpu_buffer_i, data, size);
 }

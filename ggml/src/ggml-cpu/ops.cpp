@@ -10163,9 +10163,9 @@ static void ggml_compute_forward_ssm_conv_f32(
     const int ir1 = MIN(ir0 + dr, nr);
     const int ir  = ir1 - ir0;
 
-    // many tokens: channel blocks of 16 x token blocks of 16, each channel's window read contiguously along the tokens (the
-    // token-outer loop below reads every channel's row with a 4 * ncs byte stride); GGML_SSM_CONV_REF=1 keeps the original loop
-    static const bool ref = [] { const char * e = getenv("GGML_SSM_CONV_REF"); return e && atoi(e) != 0; }();
+    // many tokens: channel blocks of 16 x token blocks of 16, each channel's window read contiguously along the tokens.
+    // Opt-in (GGML_SSM_CONV_BLK=1): on A64FX it measured 1.6 ms per call against 1.2 ms for the original loop at 512 tokens.
+    static const bool ref = [] { const char * e = getenv("GGML_SSM_CONV_BLK"); return !(e && atoi(e) != 0); }();
     if (!ref && n_t >= 16 && ir > 0) {
         constexpr int CB = 16, TB = 16;
         float acc[CB][TB];

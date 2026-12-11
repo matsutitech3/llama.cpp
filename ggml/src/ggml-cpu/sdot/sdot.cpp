@@ -1163,6 +1163,14 @@ static void * sdot_buffer_get_base(ggml_backend_buffer_t buffer) {
 static ggml_backend_buffer_t sdot_buft_alloc(ggml_backend_buffer_type_t buft, size_t size) {
     ggml_backend_buffer_t buffer = ggml_backend_buft_alloc_buffer(ggml_backend_cpu_buffer_type(), size + 256);
     if (!buffer) return nullptr;
+#if defined(__linux__)
+    // tiles are placed by first touch per CMG during conversion: undo GGML_CPU_BUF_INTERLEAVE for this buffer
+    {
+        const uintptr_t pg = (uintptr_t) sysconf(_SC_PAGESIZE), p = (uintptr_t) buffer->context;
+        const uintptr_t a = (p + pg - 1) & ~(pg - 1), b = (p + size + 256) & ~(pg - 1);
+        if (a < b) syscall(SYS_mbind, (void *) a, (unsigned long) (b - a), 0 /* MPOL_DEFAULT */, nullptr, 0ul, 0u);
+    }
+#endif
     buffer->buft = buft;
     buffer->iface.get_base    = sdot_buffer_get_base;
     buffer->iface.init_tensor = sdot_buffer_init_tensor;
