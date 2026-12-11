@@ -2679,6 +2679,98 @@ if (ne11 < 32) {
 }
 
 
+#ifdef GGML_OPENCL_USE_ADRENO_KERNELS
+// SoA q4_0 weights that miss the Adreno noshuffle layout (rows not a multiple of 64):
+// repack the weight to feature-major on the fly, then run the dense dp4a prefill GEMM.
+static bool ggml_cl_mm_q4_0_dp4a_soa(ggml_backend_opencl_context * backend_ctx, const ggml_tensor * src0,
+                                     const ggml_tensor * src1, ggml_tensor * dst) {
+    static const char * env = getenv("GGML_OPENCL_Q4_0_SOA_DP4A");
+    const bool on = backend_ctx->has_integer_dot &&
+        (env ? atoi(env) != 0 : backend_ctx->adreno_gen == ADRENO_GPU_GEN::X2E);
+    if (!on) {
+        return false;
+    }
+    const int K = src0->ne[0];
+    const int M = src0->ne[1];
+    const int N = src1->ne[1];
+    if (src0->ne[2] != 1 || src0->ne[3] != 1 || src1->ne[2] != 1 || src1->ne[3] != 1 ||
+        src0->view_src != nullptr || src1->type != GGML_TYPE_F32 || dst->type != GGML_TYPE_F32) {
+        return false;
+    }
+    if (K % 32 != 0 || M % 4 != 0 || M < 128 || N <= 8 || !ggml_cl_is_q4_0_soa(src0)) {
+        return false;
+    }
+    cl_kernel krep = backend_ctx->mul_mat.kernel_repack_q4_0_soa_ns;
+    cl_kernel kq   = backend_ctx->mul_mat.kernel_quant_a_q8_1;
+    cl_kernel kd   = backend_ctx->mul_mat.kernel_gemm_noshuffle_q4_0_q8_1_dp4a_act_vload4;
+    if (krep == nullptr || kq == nullptr || kd == nullptr) {
+        return false;
+    }
+
+    ggml_tensor_extra_cl_q4_0 * extra0 = (ggml_tensor_extra_cl_q4_0 *) src0->extra;
+    ggml_tensor_extra_cl *      extra1 = (ggml_tensor_extra_cl *) src1->extra;
+    ggml_tensor_extra_cl *      extrad = (ggml_tensor_extra_cl *) dst->extra;
+    cl_ulong offset1 = extra1->offset + src1->view_offs;
+    cl_ulong offsetd = extrad->offset + dst->view_offs;
+
+    cl_context context = backend_ctx->context;
+    const int    nb       = K / 32;
+    const size_t n_blocks = (size_t) N * nb;
+
+    backend_ctx->prealloc_w_q.allocate(context, (size_t) M * K / 2);
+    backend_ctx->prealloc_w_d.allocate(context, (size_t) M * nb * sizeof(cl_half));
+    backend_ctx->prealloc_moe_qa.allocate(context, (size_t) N * K * sizeof(cl_char));
+    backend_ctx->prealloc_moe_da.allocate(context, n_blocks * sizeof(cl_half));
+    backend_ctx->prealloc_moe_sa.allocate(context, n_blocks * sizeof(cl_half));
+
+    cl_int err;
+    cl_buffer_region region;
+    region.origin = offset1;
+    region.size   = (size_t) K * N * sizeof(float);
+    cl_mem a_sub = nullptr;
+    CL_CHECK((a_sub = clCreateSubBuffer(extra1->data_device, 0, CL_BUFFER_CREATE_TYPE_REGION, &region, &err), err));
+
+    int ai = 0;
+    CL_CHECK(clSetKernelArg(krep, ai++, sizeof(cl_mem), &extra0->q));
+    CL_CHECK(clSetKernelArg(krep, ai++, sizeof(cl_mem), &extra0->d));
+    CL_CHECK(clSetKernelArg(krep, ai++, sizeof(cl_mem), &backend_ctx->prealloc_w_q.buffer));
+    CL_CHECK(clSetKernelArg(krep, ai++, sizeof(cl_mem), &backend_ctx->prealloc_w_d.buffer));
+    CL_CHECK(clSetKernelArg(krep, ai++, sizeof(int),    &M));
+    CL_CHECK(clSetKernelArg(krep, ai++, sizeof(int),    &nb));
+    size_t r_local[1]  = { 64 };
+    size_t r_global[1] = { (size_t) CEIL_DIV((size_t) M * nb, 64) * 64 };
+    backend_ctx->enqueue_ndrange_kernel(krep, 1, r_global, r_local, dst);
+
+    cl_int tb = (cl_int) n_blocks;
+    CL_CHECK(clSetKernelArg(kq, 0, sizeof(cl_mem), &a_sub));
+    CL_CHECK(clSetKernelArg(kq, 1, sizeof(cl_mem), &backend_ctx->prealloc_moe_qa.buffer));
+    CL_CHECK(clSetKernelArg(kq, 2, sizeof(cl_mem), &backend_ctx->prealloc_moe_da.buffer));
+    CL_CHECK(clSetKernelArg(kq, 3, sizeof(cl_mem), &backend_ctx->prealloc_moe_sa.buffer));
+    CL_CHECK(clSetKernelArg(kq, 4, sizeof(cl_int), &tb));
+    size_t q_local[1]  = { 64 };
+    size_t q_global[1] = { (size_t) CEIL_DIV(n_blocks, 64) * 64 };
+    backend_ctx->enqueue_ndrange_kernel(kq, 1, q_global, q_local, dst);
+
+    ai = 0;
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_mem),   &backend_ctx->prealloc_w_q.buffer));
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_mem),   &backend_ctx->prealloc_w_d.buffer));
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_mem),   &backend_ctx->prealloc_moe_qa.buffer));
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_mem),   &backend_ctx->prealloc_moe_da.buffer));
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_mem),   &backend_ctx->prealloc_moe_sa.buffer));
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_mem),   &extrad->data_device));
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_ulong), &offsetd));
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_int),   &M));
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_int),   &N));
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_int),   &K));
+    size_t d_local[3]  = { 64, 1, 1 };
+    size_t d_global[3] = { 64, (size_t) CEIL_DIV(M, 64), (size_t) CEIL_DIV(N, 32) };
+    backend_ctx->enqueue_ndrange_kernel(kd, 3, d_global, d_local, dst);
+
+    CL_CHECK(clReleaseMemObject(a_sub));
+    return true;
+}
+#endif
+
 static bool ggml_cl_mm_q4_0_f32(ggml_backend_t backend, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst) {
     GGML_TENSOR_LOCALS(int, ne0, src0, ne);
     GGML_TENSOR_LOCALS(int, ne1, src1, ne);
@@ -2692,6 +2784,12 @@ static bool ggml_cl_mm_q4_0_f32(ggml_backend_t backend, const ggml_tensor * src0
     }
 
     ggml_backend_opencl_context * backend_ctx = (ggml_backend_opencl_context *) backend->context;
+
+#ifdef GGML_OPENCL_USE_ADRENO_KERNELS
+    if (ggml_cl_mm_q4_0_dp4a_soa(backend_ctx, src0, src1, dst)) {
+        return true;
+    }
+#endif
 
     const ggml_tensor * soa0_src = src0->view_src != nullptr ? src0->view_src : src0;
     ggml_tensor_extra_cl_q4_0 * extra0 = (ggml_tensor_extra_cl_q4_0 *) soa0_src->extra;
