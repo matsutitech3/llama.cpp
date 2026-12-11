@@ -53,6 +53,8 @@ set -u
 #   ppG    : greedy md5 + mirrored A/B pp512 r=5, defaults vs GGML_SDOT_KM_GATHER=1 (blocked kernel for MoE remainders)  ~9 min
 #   ppH    : mirrored A/B pp512 r=5, defaults vs GGML_HC_QUAD=0 (one-vector DSV4_HC_PRE)                  expected ~8 min
 #   ppK2   : mirrored A/B pp512 r=5, defaults (KM_GATHER now on) vs GGML_SDOT_KM_GATHER=0, a second node     expected ~8 min
+#   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
+#            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
 #   deep   : per-thread timeline (decode + prefill), hardware counters per node, host phases   expected ~10 min
 #   gdnC   : GDN column form for prefill: greedy, perplexity A/B, mirrored pp512+tg64, GDN profile   expected ~16 min
@@ -382,6 +384,15 @@ tlP)
     echo "######## $cfg"
     env $cfg GGML_TL=2 GGML_TL_FILE=$D/tl.csv timeout -s KILL 300 $BENCH -p 512 -n 0 -r 1 2>&1 | grep -E "pp512" | sed 's/ *| */|/g' | cut -c1-160
     python3 $T tl $D/tl.csv | sed -n '/^== timeline/,/^   sync/p;/by op/,/node span histogram/p' | head -n 40
+  done
+  rm -rf $D ;;
+tlG)
+  timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
+  D=/tmp/tlg-$$; mkdir -p $D; T=a64fx/tools/tl-analyze.py
+  for cfg in "GGML_X=0" "GGML_GDN_NUMA=0"; do
+    echo "######## $cfg (graph 4 = third timed pp512)"
+    env $cfg GGML_TL=4 GGML_TL_FILE=$D/tl.csv timeout -s KILL 300 $BENCH -p 512 -n 0 -r 3 2>&1 | grep -E "pp512" | sed 's/ *| */|/g' | cut -c1-160
+    python3 $T tl $D/tl.csv | sed -n '/^== timeline/p;/GATED_DELTA_NET  /p;/top 20 nodes/,$p' | head -n 12
   done
   rm -rf $D ;;
 ppX)
