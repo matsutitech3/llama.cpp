@@ -18,8 +18,13 @@ void ggml_gdn_sve_compute(const struct ggml_compute_params *, struct ggml_tensor
 
 #include <arm_sve.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
+#include <unordered_set>
+#include <vector>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 #if defined(__clang__)
 #define UNR _Pragma("clang loop unroll(full)")
@@ -185,6 +190,65 @@ static void gdn_items(const ggml_compute_params * params, ggml_tensor * dst, int
     }
 }
 
+// ---------------------------------------------------------------- NUMA placement of the recurrent state
+// The state (2 MB per layer, read and written every token) is allocated and first touched by one thread, so it sits in one CMG's HBM
+// and 3/4 of the threads read it remotely (about 90 GB/s for 48 threads on one node's memory). Each thread owns a fixed contiguous
+// range of state rows (items it0..it1), so it moves those pages to its own node once, for the input state (cache) and the output slot.
+// GGML_GDN_NUMA=0 off (default), 1 move, 2 only count where the pages are (printed at exit).
+static int gdn_numa_mode() {
+    static int m = [] { const char * e = getenv("GGML_GDN_NUMA"); return e ? atoi(e) : 0; }();
+    return m;
+}
+static std::atomic<long> g_gdn_pg[2][8];       // [in/out][node]; node 7 = not resident / unknown
+static std::atomic<long> g_gdn_local[2];
+static void gdn_report() {
+    fprintf(stderr, "GDN_NUMA state pages (before placement) by node 0..3, 7=unknown; local = on the owning thread's node\\n");
+    for (int w = 0; w < 2; w++) {
+        long tot = 0; fprintf(stderr, "GDN_NUMA  %s:", w ? "out slot" : "in (cache)");
+        for (int n = 0; n < 8; n++) if (n < 4 || n == 7) { fprintf(stderr, " %6ld", g_gdn_pg[w][n].load()); }
+        for (int n = 0; n < 8; n++) tot += g_gdn_pg[w][n].load();
+        fprintf(stderr, "   local %.1f%%\\n", tot ? 100.0 * g_gdn_local[w].load() / tot : 0.0);
+    }
+}
+static void gdn_place_range(const void * lo, const void * hi, int which, int mode) {
+    static const uintptr_t pg = (uintptr_t) sysconf(_SC_PAGESIZE);
+    const uintptr_t a = ((uintptr_t) lo + pg - 1) & ~(pg - 1), b = (uintptr_t) hi & ~(pg - 1);   // whole pages only
+    if (a >= b) return;
+    std::vector<void *> pages;
+    for (uintptr_t q = a; q < b; q += pg) pages.push_back((void *) q);
+    std::vector<int> st(pages.size(), -1);
+    unsigned cpu = 0, node = 0;
+    syscall(SYS_getcpu, &cpu, &node, nullptr);
+    syscall(SYS_move_pages, 0, (unsigned long) pages.size(), pages.data(), nullptr, st.data(), 0);
+    for (int s : st) { g_gdn_pg[which][(s >= 0 && s < 7) ? s : 7]++; if (s == (int) node) g_gdn_local[which]++; }
+    if (mode == 1) {
+        std::vector<int> nd(pages.size(), (int) node);
+        syscall(SYS_move_pages, 0, (unsigned long) pages.size(), pages.data(), nd.data(), st.data(), 2 /* MPOL_MF_MOVE */);
+    }
+}
+// once per thread and state address: the graph (and so the addresses) repeat every token
+static void gdn_place(const ggml_tensor * dst, int64_t it0, int64_t it1) {
+    const int mode = gdn_numa_mode();
+    if (!mode || it1 <= it0) return;
+    const ggml_tensor * src_v = dst->src[2], * src_state = dst->src[5];
+    if (src_v->ne[3] != 1) return;                                        // one sequence only
+    static thread_local std::unordered_set<uintptr_t> seen;
+    const uintptr_t key = (uintptr_t) dst->data ^ ((uintptr_t) src_state->data << 3);
+    if (seen.size() > 4096 || !seen.insert(key).second) return;
+    static std::atomic<int> reg{0};
+    if (reg.exchange(1) == 0) atexit(gdn_report);
+    const int64_t S_v = src_v->ne[0], H = src_v->ne[1], n_tokens = src_v->ne[2], groups = S_v / RB;
+    auto off = [&](int64_t it) { return (it / groups) * S_v * S_v + (it % groups) * RB * S_v; };   // floats, head-major rows
+    const int64_t f0 = off(it0), f1 = off(it1 - 1) + RB * S_v;
+    const float * in = (const float *) src_state->data;
+    gdn_place_range(in + f0, in + f1, 0, mode);
+    const bool direct = ggml_get_op_params_i32(dst, 0) == 1 && !(dst->src[6] && ggml_get_op_params_i32(dst, 2) != 0);
+    if (direct) {
+        const float * out = (const float *) dst->data + S_v * H * n_tokens;
+        gdn_place_range(out + f0, out + f1, 1, mode);
+    }
+}
+
 } // namespace
 
 bool ggml_gdn_sve_eligible(const struct ggml_tensor * dst) {
@@ -209,6 +273,7 @@ void ggml_gdn_sve_compute(const struct ggml_compute_params * params, struct ggml
     const int64_t items = nr * (S_v / RB);
     const int64_t nth = params->nth, ith = params->ith;
     const int64_t it0 = items * ith / nth, it1 = items * (ith + 1) / nth;
+    gdn_place(dst, it0, it1);
     switch (S_v / VL) {
         case 4: gdn_items<4>(params, dst, it0, it1); break;
         case 6: gdn_items<6>(params, dst, it0, it1); break;

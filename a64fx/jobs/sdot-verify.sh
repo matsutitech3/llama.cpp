@@ -22,6 +22,9 @@ set -u
 #   numa   : NUMA nodes, placement of the repacked tiles (normal load and GGML_SDOT_NUMA_MOVE=1), bench-numa per-call bandwidth   expected ~8 min
 #   numA   : mirrored A/B tg128, defaults vs GGML_SDOT_NUMA_MOVE=1   expected ~9 min
 #   numP   : decode op profile with NUMA_MOVE=1   expected ~7 min
+#   gdnA   : mirrored A/B tg128, defaults vs GGML_GDN_NUMA=1 (recurrent state pages on the owning threads' nodes)   expected ~9 min
+#   gdnP   : GDN state page placement + decode profiles with and without moving them   expected ~8 min
+#   specL  : MTP collapse: LLAMA_ARG_LOAD_MODE unset vs none for llama-speculative-simple, swap/fault counters   expected ~10 min
 #   pfK    : prefill kernel microbenchmark, new RTxTK plain-SDOT kernels (a64fx/bench/sdot_q4.c)   expected ~5 min
 #   pfP    : pp512 op profile at HEAD + prefill throughput against ubatch size                    expected ~9 min
 #   stage  : only the NVMe staging report (the header of every part stages too)                                  expected ~1-3 min
@@ -85,6 +88,7 @@ test)
   echo "== test-fa"; $B/test-fa 2>&1 | tail -n 1
   echo "== test-binop (scalar-broadcast MUL/ADD/SUB/DIV)"; $B/test-binop 2>&1 | tail -n 1
   echo "== test-gdn"; $B/test-gdn 2>&1 | grep -v " OK$" | head -n 8
+  echo "== test-gdn, GGML_GDN_NUMA=1 (state pages moved to the owning threads' nodes)"; GGML_GDN_NUMA=1 $B/test-gdn 2>&1 | grep -v " OK$" | head -n 8
   echo "== test-gemv"; $B/test-gemv 2>&1 | grep -v " OK$" | tail -n 3
   echo "== test-moesum (MoE sum fusion + packed argsort)"; GGML_FUSE_DEBUG=1 timeout -s KILL 300 $B/test-moesum 2>&1 | grep -vE " OK$" | tail -n 6
   echo "== test-sync"; for cfg in "GGML_HBAR=2 GGML_TINY=1 GGML_WPF=1" "GGML_HBAR=1 GGML_TINY=0" "GGML_HBAR=0 GGML_TINY=0"; do echo "cfg $cfg"; env $cfg $B/test-sync 60 40 2>&1 | tail -n 6; done ;;
@@ -128,7 +132,7 @@ defA)
   runy noroute "GGML_FUSE_ROUTE=0"
   runy default "GGML_X=0"
   runy noroute "GGML_FUSE_ROUTE=0" ;;
-skA|pfA|tpA|allA|gluA|gluB|pfd16|pfd64|pfd128|comboA|batA|oldA|faA|numA)
+skA|pfA|tpA|allA|gluA|gluB|pfd16|pfd64|pfd128|comboA|batA|oldA|faA|numA|gdnA)
   # mirrored A/B of one new option against the defaults, same node, tg128 r=3 x2                                  expected ~6 min each
   echo "== node info"; grep -E "^(MemAvailable|Cached)" /proc/meminfo | tr '\n' ' '; echo
   timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1   # warm-up: page cache (PLE rows on Lustre) before any measured arm
@@ -136,7 +140,7 @@ skA|pfA|tpA|allA|gluA|gluB|pfd16|pfd64|pfd128|comboA|batA|oldA|faA|numA)
     gluA) A="GGML_FUSE_GLU=1";; gluB) A="GGML_FUSE_GLU=1 GGML_SDOT_GLUPF=0";;
     pfd16) A="GGML_SDOT_PFD=16";; pfd64) A="GGML_SDOT_PFD=64";; pfd128) A="GGML_SDOT_PFD=128";;
     comboA) A="GGML_FUSE_GLU=1 GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1";;
-    batA) A="GGML_BATCH=0";; faA) A="GGML_SDOT_FA_SMALL=0";; numA) A="GGML_SDOT_NUMA_MOVE=1";;
+    batA) A="GGML_BATCH=0";; faA) A="GGML_SDOT_FA_SMALL=0";; numA) A="GGML_SDOT_NUMA_MOVE=1";; gdnA) A="GGML_GDN_NUMA=1";;
     oldA) A="GGML_BATCH=0 GGML_FUSE_GLU=0 GGML_SPLITK=0 GGML_SDOT_MOEPF=0 GGML_TINY_PF=0 GGML_SDOT_KM=0";; esac
   runy() { local label=$1 envs=$2; echo "-- $label  $envs"; env $envs python3 -c "import resource,subprocess,sys; subprocess.call(sys.argv[1:]); u=resource.getrusage(resource.RUSAGE_CHILDREN); print('majflt=%d' % u.ru_majflt)" timeout -s KILL 330 $BENCH -p 0 -n 128 -r 3 2>&1 | grep -E "tg128|majflt"; }
   runy default "GGML_X=0"
@@ -264,6 +268,26 @@ specO)
   spec "code d3" "$CODE" --spec-draft-n-max 3
   spec "code d4" "$CODE" --spec-draft-n-max 4
   spec "prose d2" "$PROSE" --spec-draft-n-max 2 ;;
+gdnP)
+  # GDN recurrent state placement: where the state pages are, then decode op profile with and without moving them            expected ~8 min
+  timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1
+  echo "== state page placement (GGML_GDN_NUMA=2, count only)"; GGML_GDN_NUMA=2 timeout -s KILL 300 $BENCH -p 0 -n 16 -r 1 2>&1 | grep GDN_NUMA
+  for cfg in "GGML_X=0" "GGML_GDN_NUMA=1"; do
+    echo "== profile $cfg"
+    env $cfg GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 400 $BENCH -p 0 -n 128 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++){ if(L[j]=="") continue; if(L[j] ~ /GGML_OP_PROF|per decode graph|^GATED|^MUL_MAT|^CPY|^GET_ROWS|^FLASH/) print L[j]}}' | head -n 16
+  done ;;
+specL)
+  # MTP collapsed to 11-16 tok/s at ba9108e (46.9 at 2159c8b). Suspect: LLAMA_ARG_LOAD_MODE=none (exported since ba9108e) also applies
+  # to llama-speculative-simple (target + drafter fully loaded) -> memory pressure / swap. A/B on one node with swap and fault counters.   expected ~10 min
+  timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1
+  echo "-- plain decode reference"; timeout -s KILL 200 $BENCH -p 0 -n 128 -r 2 2>&1 | grep tg128 | sed 's/|  *//g' | awk '{print "tg128", $(NF-3), $(NF-2), $(NF-1)}'
+  vm() { awk '/^(pswpin|pswpout|pgmajfault) /{printf "%s=%s ", $1, $2}' /proc/vmstat; awk '/^(MemAvailable|SwapFree):/{printf "%s=%dMiB ", $1, $2/1024}' /proc/meminfo; echo; }
+  for lm in unset none unset none; do
+    echo "== LLAMA_ARG_LOAD_MODE=$lm"; vm
+    if [ $lm = unset ]; then (unset LLAMA_ARG_LOAD_MODE; spec "code d3" "$CODE" --spec-draft-n-max 3); else LLAMA_ARG_LOAD_MODE=none spec "code d3" "$CODE" --spec-draft-n-max 3; fi
+    vm
+  done
+  echo "== d4 and prose d2, load mode unset"; (unset LLAMA_ARG_LOAD_MODE; spec "code d4" "$CODE" --spec-draft-n-max 4; spec "prose d2" "$PROSE" --spec-draft-n-max 2) ;;
 pfK)
   # prefill kernel microbenchmark (a64fx/bench/sdot_q4.c): correctness, then per-core and per-node TOPS of the new RTxTK kernels      expected ~5 min
   # kern ids: 8 = current 1x8 prefill kernel, 88 = g-outer 1x8, 308 = 3 tiles x 8 tokens, 212 = 2x12, 116 = 1x16, 208 = 2x8, 406 = 4x6
