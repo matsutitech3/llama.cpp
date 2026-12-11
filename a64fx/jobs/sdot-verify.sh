@@ -32,6 +32,7 @@ set -u
 #   ppN    : prefill MoE cost-balanced split + blocked SSM_CONV: greedy identity, mirrored pp512, profiles   expected ~14 min
 #   ilvA   : mirrored A/B tg128, defaults vs GGML_CPU_BUF_INTERLEAVE=1   expected ~9 min
 #   ilvP   : CPU buffers interleaved over nodes: SDOT placement, greedy identity, mirrored pp512, profile   expected ~13 min
+#   deep   : per-thread timeline (decode + prefill), hardware counters per node, host phases   expected ~10 min
 #   gdnC   : GDN column form for prefill: greedy, perplexity A/B, mirrored pp512+tg64, GDN profile   expected ~16 min
 #   dayA   : defaults vs all of today's options off, tg128 + pp512 mirrored, greedy identity, pp512 profile   expected ~16 min
 #   pfK    : prefill kernel microbenchmark, new RTxTK plain-SDOT kernels (a64fx/bench/sdot_q4.c)   expected ~5 min
@@ -282,6 +283,22 @@ specO)
   spec "code d3" "$CODE" --spec-draft-n-max 3
   spec "code d4" "$CODE" --spec-draft-n-max 4
   spec "prose d2" "$PROSE" --spec-draft-n-max 2 ;;
+deep)
+  # deep profile: per-thread timeline of one decode graph and one 512-token prefill graph (GGML_TL), hardware counters per node
+  # (GGML_PMU: cycles, instructions, backend/frontend stalls, L1D/L2D refills), host-side decode phases               expected ~10 min
+  echo "== perf_event_paranoid $(cat /proc/sys/kernel/perf_event_paranoid 2>/dev/null)  kernel $(uname -r)"
+  timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1
+  T=a64fx/tools/tl-analyze.py; D=/tmp/deep-$$; mkdir -p $D
+  GGML_TL=60 GGML_TL_FILE=$D/tl-dec.csv timeout -s KILL 300 $BENCH -p 0 -n 128 -r 1 2>&1 | grep -E "GGML_TL|tg128" | sed 's/ *| */|/g' | cut -c1-160
+  echo "######## DECODE TIMELINE"; python3 $T tl $D/tl-dec.csv
+  GGML_TL=2 GGML_TL_FILE=$D/tl-pp.csv timeout -s KILL 300 $BENCH -p 512 -n 0 -r 1 2>&1 | grep -E "GGML_TL|pp512" | sed 's/ *| */|/g' | cut -c1-160
+  echo "######## PREFILL TIMELINE (512 tokens)"; python3 $T tl $D/tl-pp.csv
+  GGML_PMU=1 GGML_PMU_SKIP=10 GGML_PMU_FILE=$D/pmu-dec.csv timeout -s KILL 400 $BENCH -p 0 -n 64 -r 1 2>&1 | grep -E "GGML_PMU" | head -n 8
+  echo "######## DECODE COUNTERS"; [ -s $D/pmu-dec.csv ] && python3 $T pmu $D/pmu-dec.csv 48
+  GGML_PMU=1 GGML_PMU_SKIP=1 GGML_PMU_FILE=$D/pmu-pp.csv timeout -s KILL 400 $BENCH -p 512 -n 0 -r 2 2>&1 | grep -E "GGML_PMU" | head -n 8
+  echo "######## PREFILL COUNTERS"; [ -s $D/pmu-pp.csv ] && python3 $T pmu $D/pmu-pp.csv 48
+  echo "######## HOST PHASES (one-token decode)"; LLAMA_DECODE_PROF=1 timeout -s KILL 300 $BENCH -p 0 -n 64 -r 1 2>&1 | grep LLAMA_DECODE_PROF | tail -n 1 | fold -w 200
+  mkdir -p $HOME/deep-prof && cp $D/*.csv $HOME/deep-prof/ && echo "== raw CSVs copied to $HOME/deep-prof/"; rm -rf $D ;;
 gdnC)
   # GDN column form for prefill (GGML_GDN_COLS, default 1; 0 = row form): greedy output, perplexity A/B, mirrored pp512,
   # GDN profile lines, and tg128 (decode takes the row form either way)                                            expected ~16 min

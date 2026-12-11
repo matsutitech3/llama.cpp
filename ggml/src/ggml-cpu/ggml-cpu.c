@@ -3930,6 +3930,112 @@ static struct ggml_tensor * ggml_cpu_next_node(const struct ggml_cgraph * cgraph
 }
 
 // ---- node trace (GGML_NODE_TRACE=K): per-node timeline of the K-th large graph, thread 0 ----
+// ---------------------------------------------------------------- deep profiling
+// GGML_TL=K: per-thread timeline of graph K (1-based, counting every graph this process computes). Each thread records, for every
+//   node it passes, t0 (node start), t1 (own work done = arrival at the barrier) and t2 (barrier left). Written at the end of that
+//   graph to GGML_TL_FILE (default /tmp/ggml-tl-<pid>.csv); analyze with a64fx/tools/tl-analyze.py.
+// GGML_PMU=1: per-thread hardware counters (perf_event group: cycles, instructions, STALL_BACKEND, STALL_FRONTEND, L1D and L2D
+//   refills) around each node's work and around its barrier, summed per node index over all graphs after GGML_PMU_SKIP graphs,
+//   written at exit to GGML_PMU_FILE (default /tmp/ggml-pmu-<pid>.csv). Counter reads are syscalls: use a separate run for timing.
+#define TL_MAXN 8192
+#define TL_MAXT 64
+struct tl_ev { int32_t node; int16_t flags; int16_t pad; uint64_t t0, t1, t2; };
+static struct tl_ev * g_tl_buf[TL_MAXT];
+static int g_tl_cnt[TL_MAXT];
+static int g_tl_k = -1;
+static atomic_int g_tl_graph;   // graphs finished
+static inline uint64_t tl_now(void) {
+#if defined(__aarch64__)
+    uint64_t v; __asm__ volatile("isb; mrs %0, cntvct_el0" : "=r"(v)); return v;
+#else
+    return (uint64_t) ggml_time_us() * 1000;
+#endif
+}
+static double tl_ticks_per_us(void) {
+#if defined(__aarch64__)
+    uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f)); return (double) f / 1e6;
+#else
+    return 1000.0;
+#endif
+}
+static void tl_dump(const struct ggml_cgraph * g, int nth) {
+    char fn[256]; const char * e = getenv("GGML_TL_FILE");
+    if (e) snprintf(fn, sizeof fn, "%s", e); else snprintf(fn, sizeof fn, "/tmp/ggml-tl-%d.csv", (int) getpid());
+    FILE * f = fopen(fn, "w"); if (!f) return;
+    uint64_t tmin = UINT64_MAX;
+    for (int t = 0; t < nth && t < TL_MAXT; t++) for (int i = 0; i < g_tl_cnt[t]; i++) if (g_tl_buf[t][i].t0 < tmin) tmin = g_tl_buf[t][i].t0;
+    const double tpu = tl_ticks_per_us();
+    fprintf(f, "# ticks_per_us=%.3f nth=%d n_nodes=%d graph=%d\nith,node,op,name,ne0,ne1,ne2,src0type,flags,t0_us,t1_us,t2_us\n", tpu, nth, g->n_nodes, g_tl_k);
+    for (int t = 0; t < nth && t < TL_MAXT; t++) for (int i = 0; i < g_tl_cnt[t]; i++) {
+        const struct tl_ev * ev = &g_tl_buf[t][i]; const struct ggml_tensor * n = g->nodes[ev->node];
+        char op[40];
+        if (n->op == GGML_OP_UNARY) snprintf(op, sizeof op, "UNARY.%s", ggml_unary_op_name(ggml_get_unary_op(n)));
+        else if (n->op == GGML_OP_GLU) snprintf(op, sizeof op, "GLU.%s", ggml_glu_op_name(ggml_get_glu_op(n)));
+        else snprintf(op, sizeof op, "%s", ggml_op_name(n->op));
+        fprintf(f, "%d,%d,%s,%s,%ld,%ld,%ld,%s,%d,%.3f,%.3f,%.3f\n", t, ev->node, op, n->name, (long) n->ne[0], (long) n->ne[1], (long) n->ne[2],
+                n->src[0] ? ggml_type_name(n->src[0]->type) : "-", ev->flags,
+                (ev->t0 - tmin) / tpu, (ev->t1 - tmin) / tpu, (ev->t2 - tmin) / tpu);
+    }
+    fclose(f);
+    fprintf(stderr, "GGML_TL: wrote %s (graph %d, %d threads)\n", fn, g_tl_k, nth);
+}
+
+#if defined(__linux__)
+#include <linux/perf_event.h>
+#include <sys/syscall.h>
+#include <sys/ioctl.h>
+#define PMU_NEV 6
+struct pmu_acc { uint64_t c[2][PMU_NEV]; uint64_t calls; double ns[2]; };   // [0] node work, [1] its barrier
+static int g_pmu_on = -1; static long g_pmu_skip = 0; static atomic_int g_pmu_failed;
+static __thread int g_pmu_fd = -1;
+static struct pmu_acc * g_pmu_tab[TL_MAXT];      // per thread, per node index
+static const char * g_pmu_label[TL_MAXN];       // node labels (thread 0)
+static atomic_int g_pmu_graphs;
+static int pmu_open(void) {
+    static const struct { uint32_t type; uint64_t cfg; } ev[PMU_NEV] = {
+        { PERF_TYPE_HARDWARE, PERF_COUNT_HW_CPU_CYCLES }, { PERF_TYPE_HARDWARE, PERF_COUNT_HW_INSTRUCTIONS },
+        { PERF_TYPE_RAW, 0x24 /* STALL_BACKEND */ }, { PERF_TYPE_RAW, 0x23 /* STALL_FRONTEND */ },
+        { PERF_TYPE_RAW, 0x03 /* L1D_CACHE_REFILL */ }, { PERF_TYPE_RAW, 0x17 /* L2D_CACHE_REFILL */ } };
+    int lead = -1;
+    for (int i = 0; i < PMU_NEV; i++) {
+        struct perf_event_attr a; memset(&a, 0, sizeof a);
+        a.size = sizeof a; a.type = ev[i].type; a.config = ev[i].cfg; a.exclude_kernel = 1; a.exclude_hv = 1;
+        a.read_format = PERF_FORMAT_GROUP; a.disabled = (i == 0);
+        const int fd = (int) syscall(SYS_perf_event_open, &a, 0, -1, lead, 0);
+        if (fd < 0) {
+            if (i == 0) { if (atomic_exchange(&g_pmu_failed, 1) == 0) fprintf(stderr, "GGML_PMU: perf_event_open failed (errno %d); check /proc/sys/kernel/perf_event_paranoid\n", errno); return -2; }
+            fprintf(stderr, "GGML_PMU: event %d unavailable (errno %d), its column stays 0\n", i, errno); continue;
+        }
+        if (i == 0) lead = fd;
+    }
+    ioctl(lead, PERF_EVENT_IOC_ENABLE, 0);
+    return lead;
+}
+static inline void pmu_read(uint64_t * v) {
+    uint64_t buf[1 + PMU_NEV]; memset(buf, 0, sizeof buf);
+    if (read(g_pmu_fd, buf, sizeof buf) <= 0) { memset(v, 0, PMU_NEV * 8); return; }
+    for (int i = 0; i < PMU_NEV; i++) v[i] = i < (int) buf[0] ? buf[1 + i] : 0;
+}
+static void pmu_dump(void) {
+    char fn[256]; const char * e = getenv("GGML_PMU_FILE");
+    if (e) snprintf(fn, sizeof fn, "%s", e); else snprintf(fn, sizeof fn, "/tmp/ggml-pmu-%d.csv", (int) getpid());
+    FILE * f = fopen(fn, "w"); if (!f) return;
+    fprintf(f, "# graphs=%d skip=%ld\nnode,label,calls,part,ns_sum_threads,cycles,instr,stall_be,stall_fe,l1d_refill,l2d_refill\n", atomic_load(&g_pmu_graphs), g_pmu_skip);
+    for (int n = 0; n < TL_MAXN; n++) {
+        if (!g_pmu_label[n]) continue;
+        for (int p = 0; p < 2; p++) {
+            uint64_t c[PMU_NEV] = {0}; double ns = 0; uint64_t calls = 0;
+            for (int t = 0; t < TL_MAXT; t++) if (g_pmu_tab[t]) { const struct pmu_acc * a = &g_pmu_tab[t][n]; for (int i = 0; i < PMU_NEV; i++) c[i] += a->c[p][i]; ns += a->ns[p] * 1000.0 / tl_ticks_per_us(); if (t == 0) calls = a->calls; }
+            if (!calls) continue;
+            fprintf(f, "%d,%s,%llu,%s,%.0f,%llu,%llu,%llu,%llu,%llu,%llu\n", n, g_pmu_label[n], (unsigned long long) calls, p ? "barrier" : "work", ns,
+                    (unsigned long long) c[0], (unsigned long long) c[1], (unsigned long long) c[2], (unsigned long long) c[3], (unsigned long long) c[4], (unsigned long long) c[5]);
+        }
+    }
+    fclose(f);
+    fprintf(stderr, "GGML_PMU: wrote %s\n", fn);
+}
+#endif
+
 struct trace_ent { int idx; int fused; int tiny; char op[28]; char name[28]; long ne[3]; double comp, wait; };
 static struct trace_ent g_trace[4096]; static int g_trace_n = 0, g_trace_seen = 0;
 static void ggml_trace_dump(void) {
@@ -3984,6 +4090,16 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
 #ifdef GGML_USE_CPU_SDOT
     const bool bp_on = g_bp_on && g_bp.nth == params.nth;   // the plan was built for this thread count
 #endif
+    if (g_tl_k < 0) { const char * e = getenv("GGML_TL"); g_tl_k = e ? atoi(e) : 0; }
+    const int tl_on = g_tl_k > 0 && atomic_load(&g_tl_graph) + 1 == g_tl_k && state->ith < TL_MAXT;
+    if (tl_on) { if (!g_tl_buf[state->ith]) g_tl_buf[state->ith] = (struct tl_ev *) malloc(sizeof(struct tl_ev) * TL_MAXN); g_tl_cnt[state->ith] = 0; }
+#if defined(__linux__)
+    if (g_pmu_on < 0 && state->ith == 0) { const char * e = getenv("GGML_PMU"); g_pmu_skip = getenv("GGML_PMU_SKIP") ? atol(getenv("GGML_PMU_SKIP")) : 0; g_pmu_on = (e && atoi(e) > 0) ? 1 : 0; if (g_pmu_on) atexit(pmu_dump); }
+    const int pmu_on = g_pmu_on > 0 && state->ith < TL_MAXT && atomic_load(&g_pmu_graphs) >= g_pmu_skip;
+    if (pmu_on && g_pmu_fd == -1 && !atomic_load(&g_pmu_failed)) g_pmu_fd = pmu_open();
+    if (pmu_on && !g_pmu_tab[state->ith]) g_pmu_tab[state->ith] = (struct pmu_acc *) calloc(TL_MAXN, sizeof(struct pmu_acc));
+    uint64_t pmu_a[PMU_NEV], pmu_b[PMU_NEV], pmu_c[PMU_NEV];
+#endif
     for (int node_n = 0; node_n < cgraph->n_nodes && atomic_load_explicit(&tp->abort, memory_order_relaxed) != node_n; node_n++) {
         struct ggml_tensor * node = cgraph->nodes[node_n];
 
@@ -4010,6 +4126,12 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         // Try fused ops, fall back to normal compute
         if (g_prof_on < 0) { const char * e = getenv("GGML_OP_PROF"); g_prof_on = (e && *e && *e != '0'); if (g_prof_on && atoi(e) > 1) g_prof_every = atoi(e); }
         const int64_t prof_t0 = ((g_prof_on || trace_on) && state->ith == 0) ? ggml_time_us() : 0;
+        const int tl_node = node_n;
+        const uint64_t tl_t0 = tl_on ? tl_now() : 0;
+#if defined(__linux__)
+        const uint64_t pmu_ta = (pmu_on && g_pmu_fd >= 0) ? tl_now() : 0;
+        if (pmu_on && g_pmu_fd >= 0) pmu_read(pmu_a);
+#endif
         const bool tiny = ggml_cpu_tiny_enabled() && params.nth > 1 && ggml_cpu_node_tiny(node);
         if (!tiny) { wpf_done = false; chain_start = node_n + 1; }
         int n_fused = 0; bool batched = false;
@@ -4054,6 +4176,11 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
             ggml_compute_forward(&params, node);
         }
         const int64_t prof_t1 = prof_t0 ? ggml_time_us() : 0;
+        const uint64_t tl_t1 = tl_on ? tl_now() : 0;
+#if defined(__linux__)
+        if (pmu_on && g_pmu_fd >= 0) pmu_read(pmu_b);
+        const uint64_t pmu_tb = (pmu_on && g_pmu_fd >= 0) ? tl_now() : 0;
+#endif
 
         if (state->ith == 0 && cplan->abort_callback &&
                 cplan->abort_callback(cplan->abort_callback_data)) {
@@ -4067,6 +4194,28 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
                 ggml_barrier(state->threadpool);
             }
         }
+        if (tl_on && g_tl_cnt[state->ith] < TL_MAXN) {
+            struct tl_ev * ev = &g_tl_buf[state->ith][g_tl_cnt[state->ith]++];
+            ev->node = tl_node; ev->flags = (int16_t) ((tiny ? 1 : 0) | (batched ? 2 : 0) | (n_fused > 0 ? 4 : 0)); ev->t0 = tl_t0; ev->t1 = tl_t1; ev->t2 = tl_now();
+        }
+#if defined(__linux__)
+        if (pmu_on && g_pmu_fd >= 0 && tl_node < TL_MAXN) {
+            pmu_read(pmu_c);
+            struct pmu_acc * a = &g_pmu_tab[state->ith][tl_node];
+            for (int i = 0; i < PMU_NEV; i++) { a->c[0][i] += pmu_b[i] - pmu_a[i]; a->c[1][i] += pmu_c[i] - pmu_b[i]; }
+            const uint64_t pmu_tc = tl_now();
+            a->ns[0] += (double) (pmu_tb - pmu_ta); a->ns[1] += (double) (pmu_tc - pmu_tb);   // ticks, converted at dump
+            a->calls++;
+            if (state->ith == 0 && !g_pmu_label[tl_node]) {
+                char * l = (char *) malloc(96);
+                snprintf(l, 96, "%s|%s|%s|%ldx%ldx%ld%s", prof_node->op == GGML_OP_UNARY ? ggml_unary_op_name(ggml_get_unary_op(prof_node)) : ggml_op_name(prof_node->op),
+                         prof_node->src[0] ? ggml_type_name(prof_node->src[0]->type) : "-", prof_node->name, (long) prof_node->ne[0], (long) prof_node->ne[1], (long) prof_node->ne[2],
+                         tiny ? "|tiny" : batched ? "|batched" : n_fused > 0 ? "|fused" : "");
+                for (char * p = l; *p; p++) if (*p == ',') *p = ';';
+                g_pmu_label[tl_node] = l;
+            }
+        }
+#endif
         if (prof_t0) {
             const int64_t prof_t2 = ggml_time_us();
             if (g_prof_on) {
@@ -4102,6 +4251,13 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         if ((g_prof_graphs % g_prof_every) == 0) { ggml_prof_dump(); }
     }
     if (state->ith == 0 && cgraph->n_nodes > 1000) { if (trace_on) ggml_trace_dump(); g_trace_seen++; }
+    if (state->ith == 0) {
+        if (tl_on) tl_dump(cgraph, params.nth);
+        atomic_fetch_add(&g_tl_graph, 1);
+#if defined(__linux__)
+        if (g_pmu_on > 0) atomic_fetch_add(&g_pmu_graphs, 1);
+#endif
+    }
 
 #ifdef GGML_USE_CPU_RISCV64_SPACEMIT
     ggml_backend_cpu_riscv64_spacemit_clear_numa_thread_affinity_threaded(state->ith);
