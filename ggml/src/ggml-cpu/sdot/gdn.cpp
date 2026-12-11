@@ -194,9 +194,9 @@ static void gdn_items(const ggml_compute_params * params, ggml_tensor * dst, int
 // The state (2 MB per layer, read and written every token) is allocated and first touched by one thread, so it sits in one CMG's HBM
 // and 3/4 of the threads read it remotely (about 90 GB/s for 48 threads on one node's memory). Each thread owns a fixed contiguous
 // range of state rows (items it0..it1), so it moves those pages to its own node once, for the input state (cache) and the output slot.
-// GGML_GDN_NUMA=0 off (default), 1 move, 2 only count where the pages are (printed at exit).
+// GGML_GDN_NUMA=0 off, 1 move (default), 2 only count where the pages are (printed at exit).
 static int gdn_numa_mode() {
-    static int m = [] { const char * e = getenv("GGML_GDN_NUMA"); return e ? atoi(e) : 0; }();
+    static int m = [] { const char * e = getenv("GGML_GDN_NUMA"); return e ? atoi(e) : 1; }();
     return m;
 }
 static std::atomic<long> g_gdn_pg[2][8];       // [in/out][node]; node 7 = not resident / unknown

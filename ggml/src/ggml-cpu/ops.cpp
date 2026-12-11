@@ -5423,10 +5423,10 @@ static void ggml_compute_forward_get_rows_q(
     const int ir0 = dr*ith;
     const int ir1 = MIN(ir0 + dr, nr);
 
-    // rows of a file-backed lazy range (e.g. the PLE table on node-local NVMe): read each row with direct I/O (GGML_GETROWS_DIO=1)
+    // rows of a file-backed lazy range (e.g. the PLE table on node-local NVMe): read each row with direct I/O (GGML_GETROWS_DIO=1, default; 0 = page faults)
     // instead of a page fault that reads a whole page (64 KiB on A64FX) per row
 #if defined(__linux__)
-    static const int dio_mode = [] { const char * e = getenv("GGML_GETROWS_DIO"); return e ? atoi(e) : 0; }();
+    static const int dio_mode = [] { const char * e = getenv("GGML_GETROWS_DIO"); return e ? atoi(e) : 1; }();
     uint64_t foff0 = 0;
     const int dio_fd = (dio_mode && ir0 < ir1) ? ggml_file_range_find(src0->data, &foff0) : -1;
     alignas(4096) static thread_local uint8_t dio_buf[3 * 4096];
@@ -10162,6 +10162,37 @@ static void ggml_compute_forward_ssm_conv_f32(
     const int ir0 = dr*ith;
     const int ir1 = MIN(ir0 + dr, nr);
     const int ir  = ir1 - ir0;
+
+    // many tokens: channel blocks of 16 x token blocks of 16, each channel's window read contiguously along the tokens (the
+    // token-outer loop below reads every channel's row with a 4 * ncs byte stride); GGML_SSM_CONV_REF=1 keeps the original loop
+    static const bool ref = [] { const char * e = getenv("GGML_SSM_CONV_REF"); return e && atoi(e) != 0; }();
+    if (!ref && n_t >= 16 && ir > 0) {
+        constexpr int CB = 16, TB = 16;
+        float acc[CB][TB];
+        for (int i3 = 0; i3 < n_s; ++i3) {
+            for (int c0 = 0; c0 < ir; c0 += CB) {
+                const int cn = MIN(CB, ir - c0);
+                for (int t0 = 0; t0 < n_t; t0 += TB) {
+                    const int tn = MIN(TB, n_t - t0);
+                    for (int j = 0; j < cn; ++j) {
+                        const float * srow = (const float *) ((const char *) src0->data + (ir0 + c0 + j)*src0->nb[1] + i3*src0->nb[2]) + t0;
+                        const float * w    = (const float *) ((const char *) src1->data + (ir0 + c0 + j)*src1->nb[1]);
+                        float * a = acc[j];
+                        for (int t = 0; t < TB; ++t) a[t] = 0.0f;
+                        for (int i0 = 0; i0 < nc; ++i0) {
+                            const float wk = w[i0];
+                            for (int t = 0; t < tn; ++t) a[t] += srow[t + i0] * wk;
+                        }
+                    }
+                    for (int t = 0; t < tn; ++t) {
+                        float * x = (float *) ((char *) dst->data + (ir0 + c0)*dst->nb[0] + (t0 + t)*dst->nb[1] + i3*dst->nb[2]);
+                        for (int j = 0; j < cn; ++j) x[j] = acc[j][t];
+                    }
+                }
+            }
+        }
+        return;
+    }
 
     for (int i3 = 0; i3 < n_s; ++i3) {
         for (int i2 = 0; i2 < n_t; ++i2) {

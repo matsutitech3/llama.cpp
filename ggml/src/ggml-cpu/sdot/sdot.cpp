@@ -1002,7 +1002,31 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         int64_t glo, ghi; group_range(N, G, g, glo, ghi);
         const int64_t qn = ghi - glo, W = (int64_t) *nact * qn;
         if (qn == 0 || W == 0) return;
-        int64_t a, b; thread_range(0, W, w, gsz, a, b);
+        int64_t a, b;
+        // An (expert, tile) item costs about the expert's token count, which is ragged (1 to ~50 at 512 tokens). Equal item counts
+        // per thread left thread 0 waiting ~44% of MUL_MAT_ID time in pp512. GGML_SDOT_MOE_BAL=1 (default) splits by cost.
+        static const int bal = [] { const char * e = getenv("GGML_SDOT_MOE_BAL"); return e ? atoi(e) : 1; }();
+        if (bal) {
+            const int na = *nact;
+            auto cost = [&](int k) { return (int64_t) cnt[act[k]] + 2; };   // + fixed per-tile cost (weight unpack, epilogue)
+            int64_t tot = 0;
+            for (int k = 0; k < na; k++) tot += cost(k) * qn;
+            // first item whose cost-start is >= x (items of expert k start at C_k + j * cost(k))
+            auto first_at = [&](int64_t x) -> int64_t {
+                if (x >= tot) return W;
+                int64_t c = 0;
+                for (int k = 0; k < na; k++) {
+                    const int64_t ck = cost(k), blk = ck * qn;
+                    if (c + blk > x) return (int64_t) k * qn + (x - c + ck - 1) / ck;
+                    c += blk;
+                }
+                return W;
+            };
+            a = first_at(tot * w / gsz);
+            b = first_at(tot * (w + 1) / gsz);
+        } else {
+            thread_range(0, W, w, gsz, a, b);
+        }
         for (int64_t i = a; i < b;) {
             const int64_t ai = i / qn, t0 = glo + i % qn, run = std::min<int64_t>(qn - i % qn, b - i);
             const int32_t e = act[ai];
