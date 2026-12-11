@@ -78,6 +78,32 @@ def tl(path):
     print("   kind       nodes   gap_ms  work_ms  post_ms   gap_us/node  work_us/node  post_us/node")
     for k in sorted(cnt, key=lambda k: -(gap[k] + work[k] + post[k])):
         print(f"   {k:9s} {cnt[k]:6d} {gap[k]/1000:8.3f} {work[k]/1000:8.3f} {post[k]/1000:8.3f} {gap[k]/cnt[k]:12.2f} {work[k]/cnt[k]:13.2f} {post[k]/cnt[k]:13.2f}")
+    # tiny chains on thread 0: maximal runs of consecutive tiny nodes, ending at the barrier of their last node
+    oprow = {int(r['node']): r for r in rows if r['ith'] == '0'}
+    chains = []; cur = []
+    for n, a, b, c, f in t0rows:
+        if f & 1:
+            cur.append((n, a, b, c))
+        elif cur:
+            chains.append(cur); cur = []
+    if cur:
+        chains.append(cur)
+    if chains:
+        tot_c = sum(ch[-1][3] - ch[0][1] for ch in chains)
+        lens = sorted(len(ch) for ch in chains)
+        print(f"== tiny chains on thread 0: {len(chains)} chains, {sum(lens)} nodes, length median {lens[len(lens)//2]} max {lens[-1]}, total {tot_c/1000:.3f} ms (start of first node to end of last node incl. its barrier)")
+        sig = defaultdict(lambda: [0, 0.0])
+        for ch in chains:
+            k = '>'.join(oprow[n]['op'] + '(' + oprow[n]['ne0'] + 'x' + oprow[n]['ne1'] + ')' for n, *_ in ch)
+            sig[k][0] += 1; sig[k][1] += ch[-1][3] - ch[0][1]
+        print("   count  total_ms  us/chain  chain")
+        for k, v in sorted(sig.items(), key=lambda kv: -kv[1][1])[:14]:
+            print(f"   {v[0]:5d} {v[1]/1000:9.3f} {v[1]/v[0]:9.2f}  {k[:150]}")
+        per = defaultdict(lambda: [0, 0.0, 0.0])
+        for ch in chains:
+            for n, a, b, c in ch:
+                o = oprow[n]['op']; per[o][0] += 1; per[o][1] += b - a; per[o][2] += c - b
+        print("   tiny op on thread 0: nodes, work us/node, post us/node: " + ";  ".join(f"{o} {v[0]} {v[1]/v[0]:.2f} {v[2]/v[0]:.2f}" for o, v in sorted(per.items(), key=lambda kv: -(kv[1][1] + kv[1][2]))))
     # other threads: how long they wait in total for thread 0 and for each other
     oth = defaultdict(float)
     for r in rows:
