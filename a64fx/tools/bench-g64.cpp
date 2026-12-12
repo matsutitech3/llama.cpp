@@ -23,13 +23,28 @@ struct prepared {
 };
 
 static std::mt19937 rng(7);
+static auto g_t0 = std::chrono::steady_clock::now();
+static void stamp(const char * what, const char * name) {
+    fprintf(stderr, "  [%7.1f s] %s %s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - g_t0).count(), what, name); fflush(stderr);
+}
+// cheap normal-ish weights (sum of 4 uniforms from a xorshift), filled in parallel
+static void fill(std::vector<float> & v, float scale, uint64_t seed) {
+    const int nt = std::max(1, (int) std::thread::hardware_concurrency()); std::vector<std::thread> th;
+    for (int i = 0; i < nt; i++) th.emplace_back([&, i] {
+        uint64_t x = seed * 0x9E3779B97F4A7C15ull + (uint64_t) i * 0xD1B54A32D192ED03ull + 1;
+        const size_t a = v.size() * i / nt, b = v.size() * (i + 1) / nt;
+        for (size_t k = a; k < b; k++) {
+            float u = 0;
+            for (int j = 0; j < 4; j++) { x ^= x << 13; x ^= x >> 7; x ^= x << 17; u += (float) (x >> 40) * (1.0f / 16777216.0f); }
+            v[k] = (u - 2.0f) * 1.7320508f * scale;
+        }
+    });
+    for (auto & t : th) t.join();
+}
 
-static prepared prep(ggml_backend_t be, const shape & s, ggml_type WT) {
+static prepared prep(ggml_backend_t be, const shape & s, ggml_type WT, const std::vector<float> & wf, const std::vector<float> & xf, const std::vector<int32_t> & ids) {
     prepared p;
     const int E = s.moe ? s.E : 1;
-    std::vector<float> wf((size_t) s.K * s.M * E);
-    std::normal_distribution<float> nd(0.f, 1.f);
-    for (auto & v : wf) v = nd(rng) * 0.02f;
     std::vector<uint8_t> wq(ggml_row_size(WT, s.K) * (size_t) s.M * E);
     {   // quantize rows in parallel (the q4_g64 scale/min search is slow single-threaded)
         const int64_t rows = (int64_t) s.M * E; const int nt = std::max(1, (int) std::thread::hardware_concurrency());
@@ -51,16 +66,8 @@ static prepared prep(ggml_backend_t be, const shape & s, ggml_type WT) {
     ggml_tensor * o = s.moe ? ggml_mul_mat_id(p.ca, w, x, id) : ggml_mul_mat(p.ca, w, x);
     p.g = ggml_new_graph(p.ca); ggml_build_forward_expand(p.g, o);
     p.ba = ggml_backend_alloc_ctx_tensors(p.ca, be);
-    std::vector<float> xf((size_t) s.K * ne11 * s.T); for (auto & v : xf) v = nd(rng);
     ggml_backend_tensor_set(x, xf.data(), 0, xf.size() * 4);
-    if (id) {
-        std::vector<int32_t> ids((size_t) s.used * s.T);
-        for (int t = 0; t < s.T; t++) {
-            std::vector<int> q(s.E); for (int i = 0; i < s.E; i++) q[i] = i; std::shuffle(q.begin(), q.end(), rng);
-            for (int u = 0; u < s.used; u++) ids[(size_t) t * s.used + u] = q[u];
-        }
-        ggml_backend_tensor_set(id, ids.data(), 0, ids.size() * 4);
-    }
+    if (id) ggml_backend_tensor_set(id, ids.data(), 0, ids.size() * 4);
     return p;
 }
 
@@ -89,13 +96,26 @@ int main(int argc, char ** argv) {
     printf("nth %d reps %d   (median / min us per call; q4_g64 vs q4_0)\n", nth, reps);
     for (const shape & s : S) {
         if (only && !strstr(s.name, only)) continue;
-        prepared P[2] = { prep(be, s, GGML_TYPE_Q4_0), prep(be, s, GGML_TYPE_Q4_G64) };
+        stamp("start", s.name);
+        const int E = s.moe ? s.E : 1, ne11 = s.moe ? (s.bcast ? 1 : s.used) : 1;
+        std::vector<float> wf((size_t) s.K * s.M * E), xf((size_t) s.K * ne11 * s.T);
+        fill(wf, 0.02f, 1); fill(xf, 1.0f, 2);
+        std::vector<int32_t> ids((size_t) (s.moe ? s.used : 0) * s.T);
+        for (int t = 0; s.moe && t < s.T; t++) {
+            std::vector<int> q(s.E); for (int i = 0; i < s.E; i++) q[i] = i; std::shuffle(q.begin(), q.end(), rng);
+            for (int u = 0; u < s.used; u++) ids[(size_t) t * s.used + u] = q[u];
+        }
+        stamp("inputs", s.name);
+        prepared P[2];
+        P[0] = prep(be, s, GGML_TYPE_Q4_0, wf, xf, ids);   stamp("q4_0 ready", s.name);
+        P[1] = prep(be, s, GGML_TYPE_Q4_G64, wf, xf, ids); stamp("q4_g64 ready", s.name);
         std::vector<double> t[2];
         for (int r = 0; r < reps + 3; r++)
             for (int v = 0; v < 2; v++) {
                 const int vv = (r & 1) ? 1 - v : v;   // alternate the order
                 auto a = std::chrono::steady_clock::now();
                 ggml_backend_graph_compute(be, P[vv].g);
+                if (r == 0) stamp(vv ? "first q4_g64 call done" : "first q4_0 call done", s.name);
                 auto b = std::chrono::steady_clock::now();
                 if (r >= 3) t[vv].push_back(std::chrono::duration<double, std::micro>(b - a).count());
             }

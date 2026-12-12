@@ -94,7 +94,7 @@ set -u
 #            Q4_0-from-BF16 vs Q4_G64                                                                        expected ~30 min
 #   g64K   : isolated op timing, q4_0 vs q4_g64 on the SDOT buffer (bench-g64: MoE gate/up/down at 512 and 1 tokens, dense
 #            shapes from the profile), 48 threads, defaults then one knob at a time (KM_GATHER, MOE_BAL, SPLITK, MOEPF,
-#            MOE_V2), then 12 and 1 threads                                                                   expected ~20 min
+#            MOE_V2), then 12 and 1 threads; progress stamps on the first run                                  expected ~30 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -659,11 +659,17 @@ q40c)
   t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
 g64K)
-  for cfg in "GGML_X=0" "GGML_SDOT_KM_GATHER=1" "GGML_SDOT_MOE_BAL=0" "GGML_SPLITK=0" "GGML_SDOT_MOEPF=0" "GGML_SDOT_MOE_V2=0"; do
-    echo "== 48 threads  $cfg"; env $cfg timeout -s KILL 600 $B/bench-g64 48 30 2>&1 | grep -v "^nth"
+  # passive OpenMP wait: 47 actively spinning OpenMP threads must not compete with the next shape's setup threads
+  export OMP_WAIT_POLICY=passive
+  echo "== smoke: one decode shape, 48 threads (expect a result within ~1 min)"
+  BG_ONLY="K8192 M260 T1" timeout -s KILL 240 $B/bench-g64 48 10 2>&1 | grep -v "^nth"
+  for cfg in "GGML_X=0" "GGML_SDOT_KM_GATHER=1" "GGML_SDOT_MOE_BAL=0"; do
+    echo "== 48 threads  $cfg"; env $cfg timeout -s KILL 420 $B/bench-g64 48 20 2>&1 | grep -v "^nth" | grep -v "^  \[" 
   done
-  echo "== 12 threads (one CMG)"; taskset -c 0-11 timeout -s KILL 900 $B/bench-g64 12 20 2>&1 | grep -v "^nth"
-  echo "== 1 thread (kernel only), small shapes"; BG_ONLY=T1 timeout -s KILL 900 $B/bench-g64 1 20 2>&1 | grep -v "^nth" ;;
+  echo "== 48 threads, decode-only knobs"
+  for cfg in "GGML_SPLITK=0" "GGML_SDOT_MOEPF=0"; do echo "-- $cfg"; env $cfg BG_ONLY=T1 timeout -s KILL 240 $B/bench-g64 48 20 2>&1 | grep -v "^nth" | grep -v "^  \["; done
+  echo "== 12 threads (cores 0-11, one CMG)"; taskset -c 0-11 timeout -s KILL 420 $B/bench-g64 12 10 2>&1 | grep -v "^nth" | grep -v "^  \["
+  echo "== 1 thread, decode shapes"; BG_ONLY=T1 timeout -s KILL 300 $B/bench-g64 1 10 2>&1 | grep -v "^nth" | grep -v "^  \[" ;;
 g64C)
   G=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf; Q=$HOME/models/Qwen4-35B-A3B-Q4_0-fromBF16.gguf
   for f in "$G" "$Q"; do [ -s "$f" ] || { echo "missing $f"; exit 1; }; done
