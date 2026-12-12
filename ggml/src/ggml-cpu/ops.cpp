@@ -9638,6 +9638,7 @@ static void ggml_compute_forward_flash_attn_ext_decode_f16(const ggml_compute_pa
 
     // GGML_CPU_FA_DECODE_STATIC=1: fixed chunk -> thread assignment (bit-reproducible run to run, used to validate numerics)
     static const bool fixed_assign = [] { const char * e = getenv("GGML_CPU_FA_DECODE_STATIC"); return e && e[0] == '1'; }();
+    static const bool do_prefetch = [] { const char * e = getenv("GGML_CPU_FA_PREFETCH"); return !(e && e[0] == '0'); }();
     float K32[512];
     float V32[B][512];
     int chunk = ith;
@@ -9657,6 +9658,23 @@ static void ggml_compute_forward_flash_attn_ext_decode_f16(const ggml_compute_pa
         }
 
         if (nc > 0) {
+            if (do_prefetch) {
+                // the unmasked columns are scattered over a ~17 MB per layer cache: issue all row fetches of this chunk up front
+                // so the DRAM latency of the K/V rows overlaps instead of serialising behind each dot product
+                const size_t krow = (size_t) DK * sizeof(ggml_fp16_t), vrow = (size_t) DV * sizeof(ggml_fp16_t);
+                for (int64_t kh = 0; kh < nkh; ++kh) {
+                    for (int j = 0; j < nc; ++j) {
+                        const char * kp = (const char *) k->data + (int64_t) cols[j] * k->nb[1] + kh * k->nb[2];
+                        for (size_t o = 0; o < krow; o += 64) { __builtin_prefetch(kp + o, 0, 3); }
+                    }
+                }
+                for (int64_t kh = 0; kh < nkh; ++kh) {
+                    for (int j = 0; j < nc; ++j) {
+                        const char * vp = (const char *) v->data + (int64_t) cols[j] * v->nb[1] + kh * v->nb[2];
+                        for (size_t o = 0; o < vrow; o += 64) { __builtin_prefetch(vp + o, 0, 3); }
+                    }
+                }
+            }
             for (int64_t kh = 0; kh < nkh; ++kh) {
                 for (int b0 = 0; b0 < nc; b0 += B) {
                     const int nb = std::min(B, nc - b0);
