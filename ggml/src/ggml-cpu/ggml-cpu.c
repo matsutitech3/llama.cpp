@@ -3363,6 +3363,12 @@ static struct prof_ent * ggml_prof_get(const struct ggml_tensor * node) {
         snprintf(key + l, sizeof(key) - l, " k=%s v=%s q=%d,%d,%d k=%d,%d,%d,%d m=%d,%d r=%d", ggml_type_name(k->type), ggml_type_name(v->type),
             (int) q->ne[0], (int) q->ne[1], (int) q->ne[2], (int) k->ne[0], (int) k->ne[1], (int) k->ne[2], (int) k->ne[3],
             m ? (int) m->ne[0] : 0, m ? (int) m->ne[1] : 0, node->src[5] ? (int) node->src[5]->ne[0] : 0);
+        if (m && m->type == GGML_TYPE_F16 && m->data) {   // log2 bucket of the unmasked columns of the first mask row
+            const uint16_t * mp = (const uint16_t *) m->data; long cnt = 0;
+            for (int64_t c = 0; c < m->ne[0]; ++c) cnt += (mp[c] != 0xFC00);
+            int b = 0; while ((1L << (b + 1)) <= cnt + 1) ++b;
+            l = strlen(key); snprintf(key + l, sizeof(key) - l, " unmasked=2^%d", b);
+        }
     } else
     if (names && node->op == GGML_OP_MUL_MAT && node->src[0] && !strncmp(node->name, "node_", 5)) {
         const struct ggml_tensor * a = node->src[0], * b = node->src[1];

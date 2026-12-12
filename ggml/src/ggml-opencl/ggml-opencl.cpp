@@ -1634,7 +1634,10 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
         for (auto & kv : hy_time) { ggml_cl_hy_trace_add_n(std::string("gpu_ms   ") + kv.first, kv.second / 1000); }
         ggml_cl_hy_trace_add_n("gpu_ms   (graphs)", 1);
         static int hy_graph_idx = 0;
-        fprintf(stderr, "graph %d nodes %d gpu %.1f ms\n", hy_graph_idx++, cgraph->n_nodes, hy_graph_us / 1000.0);
+        fprintf(stderr, "graph %d nodes %d gpu %.1f ms\n", hy_graph_idx, cgraph->n_nodes, hy_graph_us / 1000.0);
+        fprintf(stderr, "gop %d", hy_graph_idx++);
+        for (auto & kv : hy_time) { fprintf(stderr, " %s=%lld", kv.first.c_str(), (long long) kv.second); }
+        fprintf(stderr, "\n");
     }
     if (ggml_cl_hy_trace_level() >= 3) {   // per-graph wall time and the gap since the previous OpenCL graph (= CPU splits + copies), no per-node sync
         clFinish(backend_ctx->queue);
