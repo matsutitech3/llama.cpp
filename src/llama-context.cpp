@@ -1860,7 +1860,28 @@ bool llama_context::set_adapter_cvec(
     return res;
 }
 
+// LLAMA_STAGE_PROF=1: host time per single-token decode step, split by stage (stderr, every 32 steps)
+namespace {
+struct stage_prof {
+    bool     on = getenv("LLAMA_STAGE_PROF") != nullptr;
+    int64_t  t_apply = 0, t_build = 0, t_inputs = 0, t_compute = 0, t_interval = 0, t_last = 0;
+    int      n = 0, n_reuse = 0;
+    void report(int reused) {
+        n_reuse += reused;
+        if (++n == 32) {
+            fprintf(stderr, "stage-prof: per token  interval %.2f ms | apply %.2f  build+alloc %.2f  set_inputs %.2f  compute-call %.2f  | reused %d/32\n",
+                    t_interval/32000.0, t_apply/32000.0, t_build/32000.0, t_inputs/32000.0, t_compute/32000.0, n_reuse);
+            t_apply = t_build = t_inputs = t_compute = t_interval = 0; n = 0; n_reuse = 0;
+        }
+    }
+};
+stage_prof g_stage_prof;
+} // namespace
+
 llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, llm_graph_type gtype, llama_memory_context_i * mctx, ggml_status & ret) {
+    const bool sp = g_stage_prof.on && ubatch.n_tokens == 1;
+    int64_t sp_t0 = sp ? ggml_time_us() : 0;
+    if (sp) { if (g_stage_prof.t_last) { g_stage_prof.t_interval += sp_t0 - g_stage_prof.t_last; } }
     if (mctx && !mctx->apply()) {
         LLAMA_LOG_ERROR("%s: failed to apply memory context\n", __func__);
         ret = GGML_STATUS_FAILED;
@@ -1868,6 +1889,8 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
     }
 
     llama_hybrid_set_active(ubatch.n_tokens);
+    const int64_t sp_t1 = sp ? ggml_time_us() : 0;
+    int sp_reused = 0;
 
     auto * res = get_gf_res_prev();
     auto * gf  = res->get_gf();
@@ -1880,6 +1903,7 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
         //LLAMA_LOG_DEBUG("%s: reusing previous graph\n", __func__);
 
         n_reused++;
+        sp_reused = 1;
     } else {
         gf_res_prev_active = nullptr;
         res->reset();
@@ -1908,6 +1932,7 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
         gf_res_prev_active = res;
     }
 
+    const int64_t sp_t2 = sp ? ggml_time_us() : 0;
     // set the input data for the input tensors
     {
         //const auto t_start_us = ggml_time_us();
@@ -1918,11 +1943,22 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
         //LLAMA_LOG_INFO("graph set inputs time: %.3f ms\n", (ggml_time_us() - t_start_us)/1000.0);
     }
 
+    const int64_t sp_t3 = sp ? ggml_time_us() : 0;
     const auto status = graph_compute(res->get_gf(), ubatch.n_tokens > 1);
     if (status != GGML_STATUS_SUCCESS) {
         LLAMA_LOG_ERROR("%s: failed to compute graph, compute status: %d\n", __func__, status);
         ret = status;
         return nullptr;
+    }
+
+    if (sp) {
+        const int64_t t4 = ggml_time_us();
+        g_stage_prof.t_apply   += sp_t1 - sp_t0;
+        g_stage_prof.t_build   += sp_t2 - sp_t1;
+        g_stage_prof.t_inputs  += sp_t3 - sp_t2;
+        g_stage_prof.t_compute += t4 - sp_t3;
+        g_stage_prof.t_last     = t4;
+        g_stage_prof.report(sp_reused);
     }
 
     ret = GGML_STATUS_SUCCESS;
