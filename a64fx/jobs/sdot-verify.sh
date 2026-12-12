@@ -53,6 +53,10 @@ set -u
 #   ppG    : greedy md5 + mirrored A/B pp512 r=5, defaults vs GGML_SDOT_KM_GATHER=1 (blocked kernel for MoE remainders)  ~9 min
 #   ppH    : mirrored A/B pp512 r=5, defaults vs GGML_HC_QUAD=0 (one-vector DSV4_HC_PRE)                  expected ~8 min
 #   ppK2   : mirrored A/B pp512 r=5, defaults (KM_GATHER now on) vs GGML_SDOT_KM_GATHER=0, a second node     expected ~8 min
+#   tlD    : GGML_FZ=1 (flush subnormals) vs defaults: greedy md5, prefill timeline (GDN layers 0-1), pp512 median A/B
+#            expected ~9 min
+#   tlA    : prefill timeline per op for HC_QUAD and KM_GATHER: defaults, GGML_HC_QUAD=0, GGML_SDOT_KM_GATHER=0, one node,
+#            graph wall and the affected op rows (deterministic, far below the pp512 noise floor)            expected ~5 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -374,8 +378,15 @@ ppZ|ppG|ppH|ppK2)
       env $cfg timeout -s KILL 300 $C -m $M $PIN -lm none -p "$P" -n 32 --temp 0 --top-k 1 -no-cnv 2>/dev/null | md5sum | sed "s/^/greedy md5 $cfg  /"
     done
   fi
+  # per-rep samples (llama-bench -o jsonl) and their median: a single collapsed rep (seen: +-33, +-75) no longer moves the arm
   for cfg in "GGML_X=0" "$A" "$A" "GGML_X=0"; do
-    echo "-- $cfg"; env $cfg timeout -s KILL 400 $BENCH -p 512 -n 0 -r 5 2>&1 | grep -E " pp512 " | sed 's/ *| */|/g' | awk -F'|' '{print "   ", $(NF-2), $(NF-1)}'
+    echo "-- $cfg"; env $cfg timeout -s KILL 400 $BENCH -p 512 -n 0 -r 5 -o jsonl 2>/dev/null | python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    if s: print('    pp512 median %.2f  min %.2f  max %.2f  reps %s' % (st.median(s), min(s), max(s), ' '.join('%.1f' % v for v in s)))"
   done ;;
 tlP)
   timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
@@ -393,6 +404,38 @@ tlG)
     echo "######## $cfg (graph 4 = third timed pp512)"
     env $cfg GGML_TL=4 GGML_TL_FILE=$D/tl.csv timeout -s KILL 300 $BENCH -p 512 -n 0 -r 3 2>&1 | grep -E "pp512" | sed 's/ *| */|/g' | cut -c1-160
     python3 $T tl $D/tl.csv | sed -n '/^== timeline/p;/GATED_DELTA_NET  /p;/top 20 nodes/,$p' | head -n 12
+  done
+  rm -rf $D ;;
+tlD)
+  timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
+  C=$B/bin/llama-completion
+  P="The following is a detailed technical comparison of three supercomputers, covering their processors, memory systems, interconnects, cooling, power consumption, programming models and the scientific applications they were designed for. The first machine is"
+  for cfg in "GGML_X=0" "GGML_FZ=1"; do
+    env $cfg timeout -s KILL 300 $C -m $M $PIN -lm none -p "$P" -n 32 --temp 0 --top-k 1 -no-cnv 2>/dev/null | md5sum | sed "s/^/greedy md5 $cfg  /"
+  done
+  D=/tmp/tld-$$; mkdir -p $D; T=a64fx/tools/tl-analyze.py
+  for cfg in "GGML_X=0" "GGML_FZ=1"; do
+    echo "######## $cfg"
+    env $cfg GGML_TL=2 GGML_TL_FILE=$D/tl.csv timeout -s KILL 300 $BENCH -p 512 -n 0 -r 1 > /dev/null 2>&1
+    python3 $T tl $D/tl.csv | sed -n '/^== timeline/p;/GATED_DELTA_NET  /p;/top 20 nodes/,$p' | head -n 8
+  done
+  for cfg in "GGML_X=0" "GGML_FZ=1" "GGML_FZ=1" "GGML_X=0"; do
+    echo "-- $cfg"; env $cfg timeout -s KILL 400 $BENCH -p 512 -n 0 -r 5 -o jsonl 2>/dev/null | python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    if s: print('    pp512 median %.2f  min %.2f  max %.2f  reps %s' % (st.median(s), min(s), max(s), ' '.join('%.1f' % v for v in s)))"
+  done
+  rm -rf $D ;;
+tlA)
+  timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
+  D=/tmp/tla-$$; mkdir -p $D; T=a64fx/tools/tl-analyze.py
+  for cfg in "GGML_X=0" "GGML_HC_QUAD=0" "GGML_SDOT_KM_GATHER=0" "GGML_X=0"; do
+    echo "######## $cfg"
+    env $cfg GGML_TL=2 GGML_TL_FILE=$D/tl.csv timeout -s KILL 300 $BENCH -p 512 -n 0 -r 1 > /dev/null 2>&1
+    python3 $T tl $D/tl.csv | sed -n '/^== timeline/p;/MUL_MAT_ID\[q4_0\]  /p;/DSV4_HC_PRE  /p'
   done
   rm -rf $D ;;
 ppX)

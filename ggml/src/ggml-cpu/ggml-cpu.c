@@ -4075,10 +4075,24 @@ static void ggml_trace_dump(void) {
     g_trace_n = 0;
 }
 
+// GGML_FZ=1: flush subnormal floats to zero (FPCR.FZ, applies to scalar, Advanced SIMD and SVE) on every compute thread.
+// Test of one hypothesis: the GDN nodes of layers 0 and 1 run one thread 7x longer in every 512-token prefill (17 + 13 ms,
+// tlG, with and without GDN_NUMA), as if a few heads' strongly decaying state went subnormal, which A64FX handles slowly.
+static void ggml_cpu_apply_fz(void) {
+#if defined(__aarch64__)
+    static int fz = -1;
+    if (fz < 0) { const char * e = getenv("GGML_FZ"); fz = e && atoi(e) ? 1 : 0; }
+    if (!fz) return;
+    uint64_t f; __asm__ volatile("mrs %0, fpcr" : "=r"(f));
+    if (!(f & (1ull << 24))) { f |= 1ull << 24; __asm__ volatile("msr fpcr, %0" : : "r"(f)); }
+#endif
+}
+
 static thread_ret_t ggml_graph_compute_thread(void * data) {
     struct ggml_compute_state * state = (struct ggml_compute_state *) data;
     struct ggml_threadpool    * tp    = state->threadpool;
     ggml_tls_ith = state->ith;
+    ggml_cpu_apply_fz();
 
     const struct ggml_cgraph * cgraph = tp->cgraph;
     const struct ggml_cplan  * cplan  = tp->cplan;
