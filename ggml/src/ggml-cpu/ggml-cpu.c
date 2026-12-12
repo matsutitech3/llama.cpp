@@ -3464,6 +3464,33 @@ static struct prof_ent * ggml_prof_get(const struct ggml_tensor * node) {
     struct prof_ent * e = &g_prof[g_prof_n++]; memset(e,0,sizeof(*e)); snprintf(e->key,sizeof(e->key),"%s",key); return e;
 }
 
+// ---- serial tiny-op segments (GGML_CPU_SERIAL=<max elements>, 0 disables) ----
+// Decode graphs have ~3,200 nodes per token and most of them touch a few thousand floats: splitting such a node over 12
+// threads costs more in the barrier after it than the work itself. A run of consecutive tiny nodes is executed by thread 0
+// alone, the other threads skip straight to the single barrier at the end of the run. The whitelisted ops have no internal
+// barriers or chunk counters, so running them with nth=1 is the same code path as a 1-thread graph.
+static int g_serial_max = -1;
+static bool ggml_cpu_serial_ok(const struct ggml_tensor * n) {
+    switch (n->op) {
+        case GGML_OP_ADD: case GGML_OP_SUB: case GGML_OP_MUL: case GGML_OP_DIV: case GGML_OP_SCALE: case GGML_OP_UNARY:
+        case GGML_OP_GLU: case GGML_OP_CLAMP: case GGML_OP_SUM_ROWS: case GGML_OP_SOFT_MAX: case GGML_OP_ARGSORT:
+        case GGML_OP_GET_ROWS: case GGML_OP_SET_ROWS: case GGML_OP_CPY: case GGML_OP_DUP: case GGML_OP_CONT:
+        case GGML_OP_RMS_NORM: case GGML_OP_FILL: case GGML_OP_CONCAT: case GGML_OP_ROPE: case GGML_OP_SQRT:
+        case GGML_OP_DSV4_HC_PRE: case GGML_OP_DSV4_HC_POST:
+            break;
+        default:
+            return false;
+    }
+    const int64_t T = g_serial_max;
+    if (ggml_nelements(n) > T) { return false; }
+    for (int j = 0; j < GGML_MAX_SRC && n->src[j]; j++) {
+        if (j == 0 && n->op == GGML_OP_GET_ROWS) { continue; }                 // table: only a few rows are read
+        if (j == 1 && (n->op == GGML_OP_CPY || n->op == GGML_OP_SET_ROWS)) { continue; }   // destination view
+        if (ggml_nelements(n->src[j]) > T) { return false; }
+    }
+    return true;
+}
+
 // ---- graph trace (GGML_CPU_TRACE=N): thread 0 prints every node of the N-th large graph it computes, once ----
 static void ggml_cpu_trace_graph(const struct ggml_cgraph * cgraph) {
     static int target = -1, seen = 0;
@@ -3536,6 +3563,41 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         }
 
         if ((node->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) {
+            continue;
+        }
+
+        if (g_serial_max > 0 && params.nth > 1 && ggml_cpu_serial_ok(node)) {
+            int end = node_n;
+            while (end + 1 < cgraph->n_nodes) {
+                const struct ggml_tensor * nx = cgraph->nodes[end + 1];
+                if (ggml_op_is_empty(nx->op) || (nx->flags & GGML_TENSOR_FLAG_COMPUTE) == 0 || ggml_cpu_serial_ok(nx)) { end++; } else { break; }
+            }
+            if (g_prof_on < 0) { const char * e = getenv("GGML_OP_PROF"); g_prof_on = (e && *e && *e != '0'); if (g_prof_on && atoi(e) > 1) g_prof_every = atoi(e); }
+            int64_t prof_seg_end = 0;
+            if (state->ith == 0) {
+                struct ggml_compute_params p1 = params;
+                p1.ith = 0;
+                p1.nth = 1;
+                for (int i = node_n; i <= end; i++) {
+                    struct ggml_tensor * nd = cgraph->nodes[i];
+                    if (ggml_op_is_empty(nd->op) || (nd->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) { continue; }
+                    const int64_t t0 = g_prof_on ? ggml_time_us() : 0;
+                    ggml_compute_forward(&p1, nd);
+                    if (t0) { struct prof_ent * pe = ggml_prof_get(nd); prof_seg_end = ggml_time_us(); pe->comp_us += (double)(prof_seg_end - t0); pe->n++; }
+                }
+                if (cplan->abort_callback && cplan->abort_callback(cplan->abort_callback_data)) {
+                    atomic_store_explicit(&tp->abort, end + 1, memory_order_relaxed);
+                    tp->ec = GGML_STATUS_ABORTED;
+                }
+            }
+            node_n = end;
+            if (node_n + 1 < cgraph->n_nodes) {
+                ggml_barrier(state->threadpool);
+            }
+            if (prof_seg_end) {
+                struct prof_ent * pe = ggml_prof_get(cgraph->nodes[end]);
+                pe->wait_us += (double)(ggml_time_us() - prof_seg_end);
+            }
             continue;
         }
 
@@ -4361,6 +4423,8 @@ void ggml_cpu_init(void) {
         {
             const char * env = getenv("GGML_CPU_DISABLE_FUSION");
             ggml_cpu_disable_fusion = (env != NULL && atoi(env) == 1);
+            env = getenv("GGML_CPU_SERIAL");
+            g_serial_max = env != NULL ? atoi(env) : 8192;
         }
 #if GGML_BAR_TREE
         {
