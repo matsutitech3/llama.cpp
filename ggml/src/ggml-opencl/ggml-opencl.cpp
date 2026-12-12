@@ -2694,14 +2694,15 @@ static void ggml_backend_opencl_hybrid_prefault(void) {
         "}\n";
     std::lock_guard<std::mutex> lk(g_cl_hy_bufs_mtx);
     if (g_cl_hy_bufs.empty()) {
+        GGML_LOG_INFO("%s: no shared buffers\n", __func__);
         return;
     }
     ggml_backend_opencl_context * bc = g_cl_hy_bufs[0]->backend_ctx;
     const int64_t t0 = ggml_time_ms();
     cl_int err;
     cl_program prog = clCreateProgramWithSource(bc->context, 1, &src, NULL, &err);
-    if (err != CL_SUCCESS) { return; }
-    if (clBuildProgram(prog, 1, &bc->device, "", NULL, NULL) != CL_SUCCESS) { clReleaseProgram(prog); return; }
+    if (err != CL_SUCCESS) { GGML_LOG_WARN("%s: clCreateProgramWithSource failed: %d\n", __func__, err); return; }
+    if (clBuildProgram(prog, 1, &bc->device, "", NULL, NULL) != CL_SUCCESS) { GGML_LOG_WARN("%s: clBuildProgram failed\n", __func__); clReleaseProgram(prog); return; }
     cl_kernel k = clCreateKernel(prog, "hy_touch", &err);
     cl_mem out = clCreateBuffer(bc->context, CL_MEM_READ_WRITE, 4096, NULL, &err);
     if (err == CL_SUCCESS && k) {

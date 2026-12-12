@@ -1540,6 +1540,18 @@ common_init_result_ptr common_init_from_params(common_params & params, bool mode
             tmp.push_back(decoder_start_token_id);
         }
         if (llama_model_has_decoder(model)) {
+            {
+                // single-copy CPU/GPU hybrid (OpenCL): also warm the GPU prefill path (kernel builds, first page
+                // mappings) so that the first real prompt does not pay for it
+                const char * hy = getenv("GGML_OPENCL_HYBRID");
+                if (hy && atoi(hy) > 0) {
+                    const size_t n = std::min<size_t>(std::min<size_t>(512, (size_t) params.n_batch), (size_t) params.n_ubatch);
+                    const llama_token fill = tmp.empty() ? 0 : tmp[0];
+                    while (tmp.size() < n) {
+                        tmp.push_back(fill);
+                    }
+                }
+            }
             tmp.resize(std::min(tmp.size(), (size_t) params.n_batch));
             common_batch batch = common_batch_get_one(lctx, tmp);
             std::vector<float> zeros;
