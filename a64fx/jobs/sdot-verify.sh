@@ -663,13 +663,14 @@ g64K)
   export OMP_WAIT_POLICY=passive
   echo "== smoke: one decode shape, 48 threads (expect a result within ~1 min)"
   BG_ONLY="K8192 M260 T1" timeout -s KILL 240 $B/bench-g64 48 10 2>&1 | grep -v "^nth"
-  for cfg in "GGML_X=0" "GGML_SDOT_KM_GATHER=1" "GGML_SDOT_MOE_BAL=0"; do
-    echo "== 48 threads  $cfg"; env $cfg timeout -s KILL 420 $B/bench-g64 48 20 2>&1 | grep -v "^nth" | grep -v "^  \[" 
+  echo "== 48 threads  defaults (with progress stamps)"; timeout -s KILL 360 $B/bench-g64 48 20 2>&1 | grep -v "^nth"
+  for cfg in "GGML_SDOT_KM_GATHER=1" "GGML_SDOT_MOE_BAL=0"; do
+    echo "== 48 threads  $cfg"; env $cfg timeout -s KILL 360 $B/bench-g64 48 20 2>&1 | grep -v "^nth" | grep -v "^  \[" 
   done
   echo "== 48 threads, decode-only knobs"
-  for cfg in "GGML_SPLITK=0" "GGML_SDOT_MOEPF=0"; do echo "-- $cfg"; env $cfg BG_ONLY=T1 timeout -s KILL 240 $B/bench-g64 48 20 2>&1 | grep -v "^nth" | grep -v "^  \["; done
-  echo "== 12 threads (cores 0-11, one CMG)"; taskset -c 0-11 timeout -s KILL 420 $B/bench-g64 12 10 2>&1 | grep -v "^nth" | grep -v "^  \["
-  echo "== 1 thread, decode shapes"; BG_ONLY=T1 timeout -s KILL 300 $B/bench-g64 1 10 2>&1 | grep -v "^nth" | grep -v "^  \[" ;;
+  for cfg in "GGML_SPLITK=0" "GGML_SDOT_MOEPF=0"; do echo "-- $cfg"; env $cfg BG_ONLY=T1 timeout -s KILL 180 $B/bench-g64 48 20 2>&1 | grep -v "^nth" | grep -v "^  \["; done
+  echo "== 12 threads (cores 0-11, one CMG)"; taskset -c 0-11 timeout -s KILL 360 $B/bench-g64 12 10 2>&1 | grep -v "^nth" | grep -v "^  \["
+  echo "== 1 thread, decode shapes"; BG_ONLY=T1 timeout -s KILL 240 $B/bench-g64 1 10 2>&1 | grep -v "^nth" | grep -v "^  \[" ;;
 g64C)
   G=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf; Q=$HOME/models/Qwen4-35B-A3B-Q4_0-fromBF16.gguf
   for f in "$G" "$Q"; do [ -s "$f" ] || { echo "missing $f"; exit 1; }; done
