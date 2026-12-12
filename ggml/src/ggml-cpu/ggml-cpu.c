@@ -3331,7 +3331,7 @@ static int ggml_cpu_try_fuse_ops(
 
 // ---- per-op profiling (GGML_OP_PROF=1), thread 0 only ----
 #define PROF_MAX 512
-struct prof_ent { char key[112]; double comp_us; double wait_us; long n; };
+struct prof_ent { char key[200]; double comp_us; double wait_us; long n; };
 static struct prof_ent g_prof[PROF_MAX];
 static int  g_prof_n = 0;
 static int  g_prof_on = -1;
@@ -3352,11 +3352,27 @@ static void ggml_prof_dump(void) {
     }}
 }
 static struct prof_ent * ggml_prof_get(const struct ggml_tensor * node) {
-    char key[112];
+    char key[200];
     static int names = -1;
     if (names < 0) { const char * e = getenv("GGML_OP_PROF_NAMES"); names = (e && *e && *e != '0'); }
     const char * st = node->src[0] ? ggml_type_name(node->src[0]->type) : "-";
     snprintf(key, sizeof(key), "%s[%s,%s]", ggml_op_name(node->op), st, (node->op == GGML_OP_MUL_MAT_ID ? node->ne[2] : node->ne[1]) > 1 ? "pp" : "tg");
+    if (names && node->op == GGML_OP_FLASH_ATTN_EXT) {
+        const struct ggml_tensor * q = node->src[0], * k = node->src[1], * v = node->src[2], * m = node->src[3];
+        size_t l = strlen(key);
+        snprintf(key + l, sizeof(key) - l, " k=%s v=%s q=%d,%d,%d k=%d,%d,%d,%d m=%d,%d r=%d", ggml_type_name(k->type), ggml_type_name(v->type),
+            (int) q->ne[0], (int) q->ne[1], (int) q->ne[2], (int) k->ne[0], (int) k->ne[1], (int) k->ne[2], (int) k->ne[3],
+            m ? (int) m->ne[0] : 0, m ? (int) m->ne[1] : 0, node->src[5] ? (int) node->src[5]->ne[0] : 0);
+    } else
+    if (names && node->op == GGML_OP_MUL_MAT && node->src[0] && !strncmp(node->name, "node_", 5)) {
+        const struct ggml_tensor * a = node->src[0], * b = node->src[1];
+        char vs[24]; int j = 0; const char * vn = a->view_src ? a->view_src->name : "-";
+        for (const char * c = vn; *c && j < (int) sizeof(vs) - 1; ++c) vs[j++] = (*c >= '0' && *c <= '9') ? '#' : *c;
+        vs[j] = 0;
+        size_t l = strlen(key);
+        snprintf(key + l, sizeof(key) - l, " a=%s/%s %d,%d,%d,%d nb1=%d b=%s %d,%d,%d", ggml_type_name(a->type), vs, (int) a->ne[0], (int) a->ne[1], (int) a->ne[2], (int) a->ne[3], (int) a->nb[1],
+            ggml_type_name(b->type), (int) b->ne[0], (int) b->ne[1], (int) b->ne[2]);
+    } else
     if (names && (node->op == GGML_OP_MUL_MAT || node->op == GGML_OP_MUL_MAT_ID) && node->src[0]) {
         // GGML_OP_PROF_NAMES=1: split MUL_MAT / MUL_MAT_ID by tensor name (digits -> '#') and weight shape
         char nm[48]; int j = 0;
