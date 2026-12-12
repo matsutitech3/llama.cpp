@@ -72,6 +72,8 @@ set -u
 #            --check, 1 thread L1-resident, 48 threads L1/L2-resident, 48 threads streaming M=8192 K=2048    expected ~4 min
 #   peak   : pure instruction throughput (no loads): SDOT, FMLA, SDOT+FMLA, SDOT+ld1rw, indexed SDOT, SDOT latency, AND,
 #            SDOT+AND; measured core clock; 1 and 48 threads. Settles the real SDOT peak                   expected ~2 min
+#   kabl   : ablations of the 2-tile x 4-token kernel (timing only): full / no float epilogue / no 4-bit unpack / no
+#            activation broadcasts / no -8*sum init / SDOT skeleton only; 1 thread L1-resident and 48 threads streaming  ~3 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -547,6 +549,16 @@ peak)
   echo "cpufreq: $(cat /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq 2>/dev/null) kHz max, $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null) kHz now; lscpu: $(lscpu 2>/dev/null | grep -iE 'MHz|Model name' | tr -s ' ' | tr '\n' ';')"
   for nt in 1 48; do timeout -s KILL 120 /tmp/peak-$$ $nt; done
   rm -f /tmp/peak-$$ ;;
+kabl)
+  clang -O3 -mcpu=a64fx -msve-vector-bits=512 -pthread a64fx/bench/sdot_q4.c -o /tmp/sdot_q4-$$ -lm || { echo "sdot_q4 BUILD FAILED"; exit 1; }
+  echo "M,K,T,threads,copies,kern,barrier,us_per_op_min,us_per_op_med,GBps,TOPS   (SDOT issue ceiling, peak.c: 1.91/cycle at 1.845 GHz = 0.451 TOPS per core)"
+  for k in 900 901 902 903 904 905; do
+    case $k in 900) n="full";; 901) n="no float epilogue";; 902) n="no 4-bit unpack";; 903) n="no activation broadcasts (24 spills)";; 904) n="no -8*sum init";; 905) n="SDOT skeleton only";; esac
+    echo "== $k $n"
+    timeout -s KILL 120 /tmp/sdot_q4-$$ 64 512 64 1 1 5000 $k none | tail -n 1
+    timeout -s KILL 120 /tmp/sdot_q4-$$ 8192 2048 64 48 4 30 $k hier | tail -n 1
+  done
+  rm -f /tmp/sdot_q4-$$ ;;
 ppX)
   timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
   C=$B/bin/llama-completion
