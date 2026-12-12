@@ -209,6 +209,17 @@ typedef struct {
     } GGML_COMMON_AGGR_U;
     uint8_t qs[QK4_1 / 2]; // nibbles / quants
 } block_q4_1;
+
+// fork-local Q4_G64: 64 values, x = d*q + m (m <= 0), q in 0..15; element i: qs[i % 32] low nibble for i < 32, high for i >= 32.
+// One scale step per 64 values instead of per 32 (the A64FX SDOT prefill kernel spends ~40% in the per-block scale epilogue);
+// least-squares scale/min search gives 0.94x the weight error of q4_0 on Qwen4-35B-A3B (a64fx/tools/qerr.py).
+#define QK4_G64 64
+typedef struct {
+    ggml_half d;
+    ggml_half m;
+    uint8_t qs[QK4_G64 / 2];
+} block_q4_g64;
+static_assert(sizeof(block_q4_g64) == 2 * sizeof(ggml_half) + QK4_G64 / 2, "wrong q4_g64 block size/padding");
 static_assert(sizeof(block_q4_1) == 2 * sizeof(ggml_half) + QK4_1 / 2, "wrong q4_1 block size/padding");
 
 #define QK_MXFP4 32

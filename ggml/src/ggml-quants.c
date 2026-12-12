@@ -5640,6 +5640,10 @@ bool ggml_validate_row_data(enum ggml_type type, const void * data, size_t nbyte
             {
                 VALIDATE_ROW_DATA_DM_F16_IMPL(block_q4_1, data, nb, d, m);
             } break;
+        case GGML_TYPE_Q4_G64:
+            {
+                VALIDATE_ROW_DATA_DM_F16_IMPL(block_q4_g64, data, nb, d, m);
+            } break;
         case GGML_TYPE_Q5_0:
             {
                 VALIDATE_ROW_DATA_D_F16_IMPL(block_q5_0, data, nb);
@@ -5769,4 +5773,76 @@ bool ggml_validate_row_data(enum ggml_type type, const void * data, size_t nbyte
     }
 
     return true;
+}
+
+
+// ---------------------------------------------------------------------------------------------------- Q4_G64 (fork-local)
+// Least-squares scale/min search (ggml make_qkx2_quants style): 21 candidate inverse scales around 15/(max-min); for each rounding,
+// the (d, m) minimizing the weighted squared error (m clamped to <= 0); errors evaluated with d, m rounded to fp16; best kept.
+// Weights: imatrix[i] * sqrt(sigma2 + x[i]^2) when an importance matrix is given, else 1.
+static void quantize_block_q4_g64(const float * GGML_RESTRICT x, const float * GGML_RESTRICT qw, block_q4_g64 * GGML_RESTRICT y) {
+    float lo = x[0], hi = x[0], s2 = 0;
+    for (int i = 0; i < QK4_G64; i++) { lo = MIN(lo, x[i]); hi = MAX(hi, x[i]); s2 += x[i] * x[i]; }
+    lo = MIN(lo, 0.0f);
+    float w[QK4_G64];
+    const float sigma2 = 2.0f * s2 / QK4_G64;
+    for (int i = 0; i < QK4_G64; i++) w[i] = qw ? qw[i] * sqrtf(sigma2 + x[i] * x[i]) : 1.0f;
+    float best_d = 0.0f, best_m = lo;
+    if (hi > lo) {
+        float best_err = INFINITY;
+        for (int is = 0; is <= 20; is++) {
+            const float iscale = (-1.0f + 0.1f * is + 15.0f) / (hi - lo);
+            float sw = 0, sl = 0, sll = 0, sx = 0, slx = 0;
+            uint8_t L[QK4_G64];
+            for (int i = 0; i < QK4_G64; i++) {
+                int l = (int) nearbyintf(iscale * (x[i] - lo)); l = MAX(0, MIN(15, l)); L[i] = (uint8_t) l;
+                sw += w[i]; sl += w[i] * l; sll += w[i] * l * l; sx += w[i] * x[i]; slx += w[i] * l * x[i];
+            }
+            const float det = sw * sll - sl * sl;
+            if (det <= 0) continue;
+            float d = (sw * slx - sl * sx) / det, m = (sll * sx - sl * slx) / det;
+            if (m > 0) { m = 0; d = sll > 0 ? slx / sll : 0; }
+            d = GGML_FP16_TO_FP32(GGML_FP32_TO_FP16(d)); m = GGML_FP16_TO_FP32(GGML_FP32_TO_FP16(m));
+            float err = 0;
+            for (int i = 0; i < QK4_G64; i++) { const float e = d * L[i] + m - x[i]; err += w[i] * e * e; }
+            if (err < best_err) { best_err = err; best_d = d; best_m = m; }
+        }
+    }
+    y->d = GGML_FP32_TO_FP16(best_d);
+    y->m = GGML_FP32_TO_FP16(best_m);
+    const float id = best_d != 0.0f ? 1.0f / best_d : 0.0f;
+    for (int j = 0; j < QK4_G64 / 2; j++) {
+        int l0 = best_d != 0.0f ? (int) nearbyintf((x[j] - best_m) * id) : 0;
+        int l1 = best_d != 0.0f ? (int) nearbyintf((x[j + 32] - best_m) * id) : 0;
+        l0 = MAX(0, MIN(15, l0)); l1 = MAX(0, MIN(15, l1));
+        y->qs[j] = (uint8_t) (l0 | (l1 << 4));
+    }
+}
+
+void quantize_row_q4_g64_ref(const float * GGML_RESTRICT x, block_q4_g64 * GGML_RESTRICT y, int64_t k) {
+    assert(k % QK4_G64 == 0);
+    for (int64_t b = 0; b < k / QK4_G64; b++) quantize_block_q4_g64(x + b * QK4_G64, NULL, y + b);
+}
+
+void dequantize_row_q4_g64(const block_q4_g64 * GGML_RESTRICT x, float * GGML_RESTRICT y, int64_t k) {
+    assert(k % QK4_G64 == 0);
+    for (int64_t b = 0; b < k / QK4_G64; b++) {
+        const float d = GGML_FP16_TO_FP32(x[b].d), m = GGML_FP16_TO_FP32(x[b].m);
+        for (int j = 0; j < QK4_G64 / 2; j++) {
+            y[b * QK4_G64 + j]      = d * (x[b].qs[j] & 0x0F) + m;
+            y[b * QK4_G64 + j + 32] = d * (x[b].qs[j] >> 4) + m;
+        }
+    }
+}
+
+size_t quantize_q4_g64(const float * GGML_RESTRICT src, void * GGML_RESTRICT dst, int64_t nrow, int64_t n_per_row, const float * quant_weights) {
+    const size_t row_size = ggml_row_size(GGML_TYPE_Q4_G64, n_per_row);
+    char * qrow = (char *) dst;
+    for (int64_t r = 0; r < nrow; r++) {
+        block_q4_g64 * y = (block_q4_g64 *) qrow;
+        for (int64_t b = 0; b < n_per_row / QK4_G64; b++)
+            quantize_block_q4_g64(src + b * QK4_G64, quant_weights ? quant_weights + b * QK4_G64 : NULL, y + b);
+        src += n_per_row; qrow += row_size;
+    }
+    return nrow * row_size;
 }

@@ -6,6 +6,9 @@
 #include "vec.h"
 #include "ggml-quants.h"
 #include "quants.h"
+#if defined(__ARM_FEATURE_SVE)
+#include <arm_sve.h>
+#endif
 
 #include "arch-fallback.h"
 
@@ -1375,4 +1378,55 @@ void quantize_row_iq4_nl(const float * GGML_RESTRICT x, void * GGML_RESTRICT y, 
 void quantize_row_iq4_xs(const float * GGML_RESTRICT x, void * GGML_RESTRICT y, int64_t k) {
     assert(k % QK_K == 0);
     quantize_iq4_xs(x, y, 1, k, NULL);
+}
+
+
+// Q4_G64 (fork-local) x Q8_0: generic C, for correctness and non-SDOT paths. One Q4_G64 block = two Q8_0 blocks:
+// sum_i (d q_i + m) x_i = d * (dx0 * sum_{i<32} q_i y_i + dx1 * sum q_{i+32} y_{i+32}) + m * (dx0 * sum y_0 + dx1 * sum y_1)
+void quantize_row_q4_g64(const float * GGML_RESTRICT x, void * GGML_RESTRICT y, int64_t k) {
+    quantize_row_q4_g64_ref(x, (block_q4_g64 *) y, k);
+}
+
+void ggml_vec_dot_q4_g64_q8_0(int n, float * GGML_RESTRICT s, size_t bs, const void * GGML_RESTRICT vx, size_t bx, const void * GGML_RESTRICT vy, size_t by, int nrc) {
+    assert(n % QK4_G64 == 0);
+    assert(nrc == 1);
+    UNUSED(nrc); UNUSED(bx); UNUSED(by); UNUSED(bs);
+    const block_q4_g64 * GGML_RESTRICT x = (const block_q4_g64 *) vx;
+    const block_q8_0   * GGML_RESTRICT y = (const block_q8_0 *) vy;
+    float sumf = 0;
+#if defined(__ARM_FEATURE_SVE)
+    if (svcntb() >= 32) {
+        // 32-byte predicated SDOTs: nibbles 0..15 are valid signed int8; sums of the activations by SDOT with ones
+        const svbool_t p = svwhilelt_b8_s32(0, 32);
+        const svint8_t ones = svdup_n_s8(1);
+        const svbool_t pa = svptrue_b32();
+        for (int b = 0; b < n / QK4_G64; b++) {
+            const block_q8_0 * y0 = y + 2 * b, * y1 = y0 + 1;
+            const svuint8_t nb = svld1_u8(p, x[b].qs);
+            const svint8_t lo = svreinterpret_s8_u8(svand_n_u8_z(p, nb, 0x0F));
+            const svint8_t hi = svreinterpret_s8_u8(svlsr_n_u8_z(p, nb, 4));
+            const svint8_t q0 = svld1_s8(p, y0->qs), q1 = svld1_s8(p, y1->qs);
+            const svint32_t z = svdup_n_s32(0);
+            const int32_t a0 = (int32_t) svaddv_s32(pa, svdot_s32(z, lo, q0));
+            const int32_t a1 = (int32_t) svaddv_s32(pa, svdot_s32(z, hi, q1));
+            const int32_t s0 = (int32_t) svaddv_s32(pa, svdot_s32(z, ones, q0));
+            const int32_t s1 = (int32_t) svaddv_s32(pa, svdot_s32(z, ones, q1));
+            const float dx0 = GGML_CPU_FP16_TO_FP32(y0->d), dx1 = GGML_CPU_FP16_TO_FP32(y1->d);
+            sumf += GGML_CPU_FP16_TO_FP32(x[b].d) * (dx0 * a0 + dx1 * a1) + GGML_CPU_FP16_TO_FP32(x[b].m) * (dx0 * s0 + dx1 * s1);
+        }
+        *s = sumf;
+        return;
+    }
+#endif
+    for (int b = 0; b < n / QK4_G64; b++) {
+        const block_q8_0 * y0 = y + 2 * b, * y1 = y0 + 1;
+        int32_t a0 = 0, a1 = 0, s0 = 0, s1 = 0;
+        for (int j = 0; j < 32; j++) {
+            a0 += (x[b].qs[j] & 0x0F) * y0->qs[j]; s0 += y0->qs[j];
+            a1 += (x[b].qs[j] >> 4)   * y1->qs[j]; s1 += y1->qs[j];
+        }
+        const float dx0 = GGML_CPU_FP16_TO_FP32(y0->d), dx1 = GGML_CPU_FP16_TO_FP32(y1->d);
+        sumf += GGML_CPU_FP16_TO_FP32(x[b].d) * (dx0 * a0 + dx1 * a1) + GGML_CPU_FP16_TO_FP32(x[b].m) * (dx0 * s0 + dx1 * s1);
+    }
+    *s = sumf;
 }

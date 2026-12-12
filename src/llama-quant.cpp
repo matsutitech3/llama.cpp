@@ -475,6 +475,7 @@ static ggml_type fallback_type_for(const ggml_type target_type) {
         case GGML_TYPE_TQ1_0:
         case GGML_TYPE_TQ2_0:  return GGML_TYPE_Q4_0;
         case GGML_TYPE_Q4_K:   return GGML_TYPE_Q5_0;
+        case GGML_TYPE_Q4_G64: return GGML_TYPE_Q4_1;   // fork-local: same per-block scale + min form at 32
         case GGML_TYPE_Q5_K:   return GGML_TYPE_Q5_1;
         case GGML_TYPE_Q6_K:   return GGML_TYPE_Q8_0;
         default:
@@ -960,6 +961,7 @@ static std::unordered_map<std::string, ggml_type> target_bpw_type(
         GGML_TYPE_Q3_K,
         GGML_TYPE_Q4_0,
         GGML_TYPE_Q4_1,
+        GGML_TYPE_Q4_G64,
         GGML_TYPE_Q4_K,
         GGML_TYPE_Q5_0,
         GGML_TYPE_Q5_1,
@@ -3157,6 +3159,7 @@ ggml_type llama_ftype_get_default_type(const llama_ftype ftype) {
     switch (ftype) {
         case LLAMA_FTYPE_MOSTLY_Q4_0: return GGML_TYPE_Q4_0;
         case LLAMA_FTYPE_MOSTLY_Q4_1: return GGML_TYPE_Q4_1;
+        case LLAMA_FTYPE_MOSTLY_Q4_G64: return GGML_TYPE_Q4_G64;
         case LLAMA_FTYPE_MOSTLY_Q5_0: return GGML_TYPE_Q5_0;
         case LLAMA_FTYPE_MOSTLY_Q5_1: return GGML_TYPE_Q5_1;
         case LLAMA_FTYPE_MOSTLY_Q8_0: return GGML_TYPE_Q8_0;

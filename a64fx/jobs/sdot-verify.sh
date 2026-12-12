@@ -82,6 +82,9 @@ set -u
 #            no broadcasts, all four, no epilogue, SDOT + weight loads only; 1 thread L1 and 48 threads streaming  ~3 min
 #   kq4k   : Q4_K-semantics SDOT kernels (sdot_q4k.c: 256-value super-blocks, integer sub-scales and mins, TK 4 / 6) vs the
 #            q4_0 kernels 88 and 3801 on the same shapes: --check, 1 thread L1-resident, 48 threads streaming   ~3 min
+#   qg64   : quantize the BF16 GGUF (~/models/Qwen4-35B-A3B-BF16.gguf, made on the login node) to Q4_G64 (fork-local, per-64
+#            scale + min, least-squares search; once), then Q4_0 vs Q4_G64: file size, perplexity (32 x 512 tokens, same text),
+#            a greedy sample. Q4_G64 runs through the generic SVE dot product (no SDOT path yet).   expected ~30-40 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -161,6 +164,7 @@ test)
   echo "== test-binop (scalar-broadcast MUL/ADD/SUB/DIV)"; $B/test-binop 2>&1 | tail -n 1
   echo "== test-aio (GET_ROWS of an O_DIRECT-registered q4_0 table: native AIO batch vs pread, on this node's /tmp)"
   $B/test-aio /tmp 2>&1 | grep -v " (aio)$\| (pread)$" | tail -n 3; $B/test-aio /tmp 2>&1 | grep -c " (aio)$" | sed 's/^/  cases that used AIO: /'
+  echo "== test-q4g64 (fork-local Q4_G64 type: error vs q4_0, imatrix path, CPU mul_mat)"; $B/test-q4g64 2>&1 | tail -n 4
   echo "== test-misc (unrolled SVE silu/sigmoid/swiglu, parallel REPEAT, CONCAT tile+prefetch, MoE norm chain not tiny)"
   $B/test-misc 2>&1 | tail -n 2; GGML_EXP_UNROLL=0 GGML_CONCAT_PF=0 GGML_TINY_ROWS=0 GGML_HC_QUAD=0 $B/test-misc 2>&1 | tail -n 2 | sed 's/^/previous paths: /'
   echo "== test-gdn"; $B/test-gdn 2>&1 | grep -v " OK$" | head -n 8
@@ -614,6 +618,24 @@ kq4k)
     timeout -s KILL 120 /tmp/sdot_q4k-$$ 9216 2048 48 48 4 30 $k | tail -n 1
   done
   rm -f /tmp/sdot_q4k-$$ /tmp/sdot_q4-$$ ;;
+qg64)
+  BF=$HOME/models/Qwen4-35B-A3B-BF16.gguf; G=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf
+  [ -s "$BF" ] || { echo "missing $BF: run the convert step on the login node first"; exit 1; }
+  if [ ! -s "$G" ]; then
+    echo "== quantize BF16 -> Q4_G64 (48 threads)"; t0=$(date +%s)
+    timeout -s KILL 5400 $B/bin/llama-quantize "$BF" "$G" Q4_G64 48 > /tmp/qg64-$$.log 2>&1 || { echo "QUANTIZE FAILED"; tail -n 20 /tmp/qg64-$$.log; exit 1; }
+    grep -E "model size|quant size|falling back|q4_g64" /tmp/qg64-$$.log | sort | uniq -c | sort -rn | head -n 12; echo "quantize took $(( $(date +%s) - t0 )) s"
+  fi
+  ls -la "$M" "$G" | awk '{print $5/1e9 " GB", $9}'
+  C=$B/bin/llama-completion
+  P="The following is a detailed technical comparison of three supercomputers, covering their processors, memory systems, interconnects, cooling, power consumption, programming models and the scientific applications they were designed for. The first machine is"
+  cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
+  for MM in "$M" "$G"; do
+    echo "######## $(basename $MM)"
+    timeout -s KILL 900 $C -m $MM $PIN -lm none -p "$P" -n 48 --temp 0 --top-k 1 -no-cnv 2>/dev/null | tail -c 400 | tr '\n' ' '; echo
+    t0=$(date +%s); timeout -s KILL 3600 $B/bin/llama-perplexity -m $MM $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
+  done
+  rm -f /tmp/ppl-$$.txt ;;
 ppX)
   timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
   C=$B/bin/llama-completion
