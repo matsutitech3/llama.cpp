@@ -8,7 +8,7 @@
 #   q4_0        symmetric, one scale per 32            (current file)
 #   q4_K~       asymmetric per 32, sub-scales and mins re-quantized to 6 bits per 256 (ggml Q4_K, without its scale search)
 #   g64a/g128a/g256a   asymmetric (scale + min) per 64 / 128 / 256 values
-#   g128s/g256s symmetric per 128 / 256
+#   g64a*/g128a*/g256a*  asymmetric with ggml-style scale/min search (least squares over 21 candidate roundings)
 # Output per tensor and per kind: relative RMS error ||W - Q(W)|| / ||W||. The kernel cost of the per-32 formats is
 # ~40% of the matmul (kasm2); per-128/256 formats remove most of it. A format is worth a perplexity run if its error is
 # close to q4_K~ / q4_0.
@@ -83,9 +83,33 @@ def q_k(w):
     return (q * d[..., None] - m[..., None]).reshape(r, c)
 
 
+def q_asym_opt(w, g, nstep=20, rdelta=0.1):
+    # ggml make_qkx2_quants-style search: try nstep+1 inverse scales around 15/(max-min), round, then least-squares (scale, min)
+    # for that rounding (min clamped to <= 0 as in ggml), keep the best; weights uniform (no imatrix)
+    r, c = w.shape; x = w.reshape(r, c // g, g).astype(np.float32)
+    lo = np.minimum(x.min(axis=2), 0.0); hi = x.max(axis=2); rng = np.maximum(hi - lo, 1e-30)
+    best_err = np.full(lo.shape, np.inf, np.float32); best_d = rng / 15.0; best_m = lo.copy()
+    n = float(g); sx = x.sum(axis=2)
+    for i in range(nstep + 1):
+        iscale = (-1.0 + rdelta * i + 15.0) / rng
+        q = np.clip(np.round(iscale[..., None] * (x - lo[..., None])), 0, 15)
+        sq = q.sum(axis=2); sqq = (q * q).sum(axis=2); sqx = (q * x).sum(axis=2)
+        det = n * sqq - sq * sq; ok = det > 0
+        d = np.where(ok, (n * sqx - sq * sx) / np.where(ok, det, 1), best_d)
+        m = np.where(ok, (sqq * sx - sq * sqx) / np.where(ok, det, 1), best_m)
+        m = np.minimum(m, 0.0)
+        d = np.where(ok, np.where(m == 0, sqx / np.maximum(sqq, 1e-30), d), d)
+        d = fp16(d); m = fp16(m)
+        err = ((d[..., None] * q + m[..., None] - x) ** 2).sum(axis=2)
+        better = err < best_err
+        best_err = np.where(better, err, best_err); best_d = np.where(better, d, best_d); best_m = np.where(better, m, best_m)
+    q = np.clip(np.round((x - best_m[..., None]) / np.where(best_d == 0, 1e-30, best_d)[..., None]), 0, 15)
+    return (q * best_d[..., None] + best_m[..., None]).reshape(r, c)
+
+
 FORMATS = [("q4_0", lambda w: q_sym(w, 32)), ("q4_K~", q_k), ("g64a", lambda w: q_asym(w, 64)),
-           ("g128a", lambda w: q_asym(w, 128)), ("g256a", lambda w: q_asym(w, 256)),
-           ("g128s", lambda w: q_sym(w, 128)), ("g256s", lambda w: q_sym(w, 256))]
+           ("g128a", lambda w: q_asym(w, 128)), ("g64a*", lambda w: q_asym_opt(w, 64)),
+           ("g128a*", lambda w: q_asym_opt(w, 128)), ("g256a*", lambda w: q_asym_opt(w, 256))]
 
 
 def kind(name):
