@@ -76,6 +76,8 @@ set -u
 #            activation broadcasts / no -8*sum init / SDOT skeleton only; 1 thread L1-resident and 48 threads streaming  ~3 min
 #   kmem   : 24-accumulator kernels with float results in L1 (3800: 3 tiles x 8 tokens, 2800: 2x8, 4600: 4x6) vs 88 / 241
 #            and the 905 skeleton: --check, 1 thread L1-resident, 48 threads streaming M=9216 K=2048 T=48   expected ~3 min
+#   kasm   : hand-scheduled inline-asm 3-tile x 8-token kernel (3801, gen_k38.py) vs 88 / 241 / 3800 and the 905 skeleton:
+#            --check, 1 thread L1-resident, 48 threads streaming M=9216 K=2048 T=48                       expected ~3 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -566,6 +568,16 @@ kmem)
   /tmp/sdot_q4-$$ --check | grep -E "kern=(3800|2800|4600) " | grep -c OK | sed 's/^/check OK lines (of 6): /'; /tmp/sdot_q4-$$ --check | grep FAIL
   echo "M,K,T,threads,copies,kern,barrier,us_per_op_min,us_per_op_med,GBps,TOPS   (SDOT issue ceiling 0.451 TOPS per core, ~20.9 per node)"
   for k in 88 241 905 3800 2800 4600; do
+    echo "== kern $k"
+    timeout -s KILL 120 /tmp/sdot_q4-$$ 96 256 48 1 1 20000 $k none | tail -n 1
+    timeout -s KILL 120 /tmp/sdot_q4-$$ 9216 2048 48 48 4 30 $k hier | tail -n 1
+  done
+  rm -f /tmp/sdot_q4-$$ ;;
+kasm)
+  clang -O3 -mcpu=a64fx -msve-vector-bits=512 -pthread a64fx/bench/sdot_q4.c -o /tmp/sdot_q4-$$ -lm || { echo "sdot_q4 BUILD FAILED"; exit 1; }
+  /tmp/sdot_q4-$$ --check | grep -E "kern=3801 "; /tmp/sdot_q4-$$ --check | grep FAIL
+  echo "M,K,T,threads,copies,kern,barrier,us_per_op_min,us_per_op_med,GBps,TOPS   (SDOT issue ceiling 0.451 TOPS per core; 3801 instruction-mix bound ~0.30)"
+  for k in 88 241 905 3800 3801; do
     echo "== kern $k"
     timeout -s KILL 120 /tmp/sdot_q4-$$ 96 256 48 1 1 20000 $k none | tail -n 1
     timeout -s KILL 120 /tmp/sdot_q4-$$ 9216 2048 48 48 4 30 $k hier | tail -n 1
