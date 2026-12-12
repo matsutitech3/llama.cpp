@@ -9638,6 +9638,8 @@ static void ggml_compute_forward_flash_attn_ext_decode_f16(const ggml_compute_pa
 
     // GGML_CPU_FA_DECODE_STATIC=1: fixed chunk -> thread assignment (bit-reproducible run to run, used to validate numerics)
     static const bool fixed_assign = [] { const char * e = getenv("GGML_CPU_FA_DECODE_STATIC"); return e && e[0] == '1'; }();
+    float K32[512];
+    float V32[B][512];
     int chunk = ith;
     while (chunk < n_chunks) {
         const int64_t c0 = (int64_t) chunk * CH;
@@ -9662,10 +9664,11 @@ static void ggml_compute_forward_flash_attn_ext_decode_f16(const ggml_compute_pa
 
                     for (int j = 0; j < nb; ++j) {
                         const ggml_fp16_t * kr = (const ggml_fp16_t *) ((const char *) k->data + (int64_t) cols[b0 + j] * k->nb[1] + kh * k->nb[2]);
+                        // K row converted to f32 once, shared by all heads of the GQA group (Q stays F32, no rounding of Q to F16)
+                        ggml_cpu_fp16_to_fp32(kr, K32, DK);
                         for (int64_t g = 0; g < rk2; ++g) {
                             float sv;
-                            // K is F16, Q stays F32 (this tree's F16 vec_dot_type is F32): no rounding of Q to F16
-                            ggml_vec_dot_f16_f32((int) DK, &sv, 0, kr, 0, (const float *) ((const char *) q->data + (kh * rk2 + g) * q->nb[2]), 0, 1);
+                            ggml_vec_dot_f32((int) DK, &sv, 0, K32, 0, (const float *) ((const char *) q->data + (kh * rk2 + g) * q->nb[2]), 0, 1);
                             sc[g][j] = sv * scale + mv[b0 + j];
                         }
                     }
@@ -9691,12 +9694,23 @@ static void ggml_compute_forward_flash_attn_ext_decode_f16(const ggml_compute_pa
                         p[1] += sum;
                     }
 
-                    float V32[512];
                     for (int j = 0; j < nb; ++j) {
                         const ggml_fp16_t * vr = (const ggml_fp16_t *) ((const char *) v->data + (int64_t) cols[b0 + j] * v->nb[1] + kh * v->nb[2]);
-                        ggml_cpu_fp16_to_fp32(vr, V32, DV);
-                        for (int64_t g = 0; g < rk2; ++g) {
-                            ggml_vec_mad_f32((int) DV, mine + (kh * rk2 + g) * partial_stride + 2, V32, sc[g][j]);
+                        ggml_cpu_fp16_to_fp32(vr, V32[j], DV);
+                    }
+                    // four columns per pass over the accumulator: quarter of the accumulator loads/stores
+                    for (int64_t g = 0; g < rk2; ++g) {
+                        float * GGML_RESTRICT y = mine + (kh * rk2 + g) * partial_stride + 2;
+                        int j = 0;
+                        for (; j + 4 <= nb; j += 4) {
+                            const float w0 = sc[g][j], w1 = sc[g][j + 1], w2 = sc[g][j + 2], w3 = sc[g][j + 3];
+                            const float * GGML_RESTRICT v0 = V32[j], * GGML_RESTRICT v1 = V32[j + 1], * GGML_RESTRICT v2 = V32[j + 2], * GGML_RESTRICT v3 = V32[j + 3];
+                            for (int64_t d = 0; d < DV; ++d) {
+                                y[d] += (w0 * v0[d] + w1 * v1[d]) + (w2 * v2[d] + w3 * v3[d]);
+                            }
+                        }
+                        for (; j < nb; ++j) {
+                            ggml_vec_mad_f32((int) DV, y, V32[j], sc[g][j]);
                         }
                     }
                 }
