@@ -1,5 +1,6 @@
 #include "models.h"
 #include "llama-impl.h"
+#include "llama-mmap.h"
 #include "llama-memory-hybrid-idx.h"
 #include "llama-memory-recurrent.h"
 
@@ -1378,6 +1379,14 @@ void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
 
         const bool prefetch = model.can_prefetch.count(ple);
         if (prefetch) {
+            // LLAMA_PLE_WARM=1: page the whole table into the file cache once, so the per-token random row
+            // reads become soft faults instead of ~1 ms disk waits on the decode critical path
+            static const bool warm = [] { const char * e = getenv("LLAMA_PLE_WARM"); return e && *e && *e != '0'; }();
+            static bool warmed = false;
+            if (warm && !warmed) {
+                warmed = true;
+                llama_prefetch({ { (const void *) ple->data, ggml_nbytes(ple) } });
+            }
             llama_prefetch_rows(ple, idx.data(), idx.size());
         }
     }

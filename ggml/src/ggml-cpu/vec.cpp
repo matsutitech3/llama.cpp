@@ -195,6 +195,21 @@ void ggml_vec_dot_bf16(int n, float * GGML_RESTRICT s, size_t bs, ggml_bf16_t * 
     sumf += (ggml_float)_mm_cvtss_f32(g);
 
 #undef LOAD
+#elif defined(__ARM_NEON) && defined(__aarch64__)
+    // bf16 -> f32 is a 16-bit left shift; products of two bf16 are exact in f32, accumulate in f32
+    float32x4_t a0 = vdupq_n_f32(0), a1 = vdupq_n_f32(0), a2 = vdupq_n_f32(0), a3 = vdupq_n_f32(0);
+    for (; i + 16 <= n; i += 16) {
+        const uint16x8_t x0 = vld1q_u16((const uint16_t *)(x + i));
+        const uint16x8_t y0 = vld1q_u16((const uint16_t *)(y + i));
+        const uint16x8_t x1 = vld1q_u16((const uint16_t *)(x + i + 8));
+        const uint16x8_t y1 = vld1q_u16((const uint16_t *)(y + i + 8));
+        a0 = vfmaq_f32(a0, vreinterpretq_f32_u32(vshll_n_u16(vget_low_u16(x0), 16)),  vreinterpretq_f32_u32(vshll_n_u16(vget_low_u16(y0), 16)));
+        a1 = vfmaq_f32(a1, vreinterpretq_f32_u32(vshll_high_n_u16(x0, 16)),           vreinterpretq_f32_u32(vshll_high_n_u16(y0, 16)));
+        a2 = vfmaq_f32(a2, vreinterpretq_f32_u32(vshll_n_u16(vget_low_u16(x1), 16)),  vreinterpretq_f32_u32(vshll_n_u16(vget_low_u16(y1), 16)));
+        a3 = vfmaq_f32(a3, vreinterpretq_f32_u32(vshll_high_n_u16(x1, 16)),           vreinterpretq_f32_u32(vshll_high_n_u16(y1, 16)));
+    }
+    sumf += (ggml_float) vaddvq_f32(vaddq_f32(vaddq_f32(a0, a1), vaddq_f32(a2, a3)));
+
 #elif defined(__riscv_v) && defined(__riscv_zvfbfwma)
     size_t vl = __riscv_vsetvlmax_e32m4();
 
