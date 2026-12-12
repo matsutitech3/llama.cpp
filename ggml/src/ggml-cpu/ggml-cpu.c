@@ -3378,6 +3378,12 @@ static struct prof_ent * ggml_prof_get(const struct ggml_tensor * node) {
         size_t l = strlen(key);
         snprintf(key + l, sizeof(key) - l, " a=%s/%s %d,%d,%d,%d nb1=%d b=%s %d,%d,%d", ggml_type_name(a->type), vs, (int) a->ne[0], (int) a->ne[1], (int) a->ne[2], (int) a->ne[3], (int) a->nb[1],
             ggml_type_name(b->type), (int) b->ne[0], (int) b->ne[1], (int) b->ne[2]);
+        if (b->type == GGML_TYPE_F32 && b->data && ggml_is_contiguous(b)) {   // log2 bucket of the denormal f32 values of the input
+            const float * bp = (const float *) b->data; long dn = 0, nn = 0; const long n = (long) ggml_nelements(b);
+            for (long i = 0; i < n; ++i) { const float v = bp[i]; const float av = v < 0 ? -v : v; dn += (av > 0.0f && av < 1.17549435e-38f); nn += (v != v); }
+            int bk = 0; while ((1L << (bk + 1)) <= dn + 1) ++bk;
+            l = strlen(key); snprintf(key + l, sizeof(key) - l, " denorm=%s%d nan=%ld", dn ? "2^" : "", dn ? bk : 0, nn);
+        }
     } else
     if (names && (node->op == GGML_OP_MUL_MAT || node->op == GGML_OP_MUL_MAT_ID) && node->src[0]) {
         // GGML_OP_PROF_NAMES=1: split MUL_MAT / MUL_MAT_ID by tensor name (digits -> '#') and weight shape
@@ -3403,6 +3409,14 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
     ggml_backend_cpu_riscv64_spacemit_set_numa_thread_affinity(state->ith);
 #else
     set_numa_thread_affinity(state->ith);
+#endif
+
+#if defined(__aarch64__) || defined(_M_ARM64)
+    {   // GGML_CPU_FTZ=1: flush denormals to zero (FPCR.FZ) in the compute threads, diagnostic for denormal slowdowns
+        static int ftz = -1;
+        if (ftz < 0) { const char * e = getenv("GGML_CPU_FTZ"); ftz = (e && *e && *e != '0'); }
+        if (ftz) { unsigned long long f; __asm__ volatile("mrs %0, fpcr" : "=r"(f)); f |= (1ULL << 24); __asm__ volatile("msr fpcr, %0" :: "r"(f)); }
+    }
 #endif
 
     struct ggml_compute_params params = {
