@@ -4551,9 +4551,49 @@ template <> void gemm<block_q2_K, 1, 16, GGML_TYPE_Q8_K>(int n, float * s, size_
 class tensor_traits_base : public ggml::cpu::tensor_traits {
   public:
     virtual int repack(struct ggml_tensor * t, const void * data, size_t data_size) = 0;
+    virtual int64_t nb_cols() const { return 0; }
 };
 
+// row chunking of forward_mul_mat (shared with the decode lookahead so both agree on which rows a thread reads)
+static void ggml_repack_mm_chunks(int64_t nr0, int nth, int64_t NB_COLS, bool disable_chunking, int64_t & nchunk0, int64_t & dr0) {
+    // 4x chunks per thread
+    int     nth_scaled  = nth * 4;
+    int64_t chunk_size0 = (nr0 + nth_scaled - 1) / nth_scaled;
+    nchunk0             = (nr0 + chunk_size0 - 1) / chunk_size0;
+
+    // Ensure minimum chunk size to avoid alignment issues with high thread counts
+    // Minimum chunk size should be at least NB_COLS to prevent overlapping chunks after alignment
+    const int64_t min_chunk_size = NB_COLS;
+    if (nchunk0 > 0 && (nr0 / nchunk0) < min_chunk_size && nr0 >= min_chunk_size) {
+        nchunk0 = (nr0 + min_chunk_size - 1) / min_chunk_size;
+    }
+
+    dr0 = (nr0 + nchunk0 - 1) / nchunk0;
+    // Only increase nchunk0 to nth if it won't make chunks too small
+    if (nth == 1 || ((nchunk0 < nth || disable_chunking) && (nr0 + nth - 1) / nth >= min_chunk_size)) {
+        nchunk0 = nth;
+        dr0 = (nr0 + nchunk0 - 1) / nchunk0;
+    }
+
+    // Ensure nchunk doesn't exceed the number of rows divided by minimum chunk size
+    // This prevents creating too many tiny chunks that could overlap after alignment
+    const int64_t max_nchunk = (nr0 + min_chunk_size - 1) / min_chunk_size;
+    nchunk0                  = MIN(nchunk0, max_nchunk);
+}
+
+// aligned row range of one chunk (same rounding as forward_mul_mat)
+static void ggml_repack_mm_chunk_rows(int64_t ith0, int64_t dr0, int64_t nr0, int64_t ne01, int64_t NB_COLS, int64_t & s, int64_t & e) {
+    s = dr0 * ith0;
+    e = MIN(s + dr0, nr0);
+    s = (s % NB_COLS) ? s + NB_COLS - (s % NB_COLS) : s;
+    e = (e % NB_COLS) ? e + NB_COLS - (e % NB_COLS) : e;
+    e = MIN(e, ne01);
+}
+
 template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PARAM_TYPE> class tensor_traits : public tensor_traits_base {
+  public:
+    int64_t nb_cols() const override { return NB_COLS; }
+  private:
 
     bool work_size(int /* n_threads */, const struct ggml_tensor * op, size_t & size) override {
         // not realy a GGML_TYPE_Q8_0 but same size.
@@ -4709,12 +4749,9 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
         // disable for NUMA
         const bool disable_chunking = ggml_is_numa();
 
-        // 4x chunks per thread
         const int64_t nr0 = ggml_nrows(op->src[0]);
-
-        int     nth_scaled  = nth * 4;
-        int64_t chunk_size0 = (nr0 + nth_scaled - 1) / nth_scaled;
-        int64_t nchunk0     = (nr0 + chunk_size0 - 1) / chunk_size0;
+        int64_t nchunk0, dr0;
+        ggml_repack_mm_chunks(nr0, nth, NB_COLS, disable_chunking, nchunk0, dr0);
 
         // src1 is chunked only by full planes.
         // When we flatten we need to address dimensions not multiple of the q8 INTER_SIZE
@@ -4723,24 +4760,8 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
         // to avoid affecting their performance
         int64_t nchunk1 = ne12;
 
-        // Ensure minimum chunk size to avoid alignment issues with high thread counts
-        // Minimum chunk size should be at least NB_COLS to prevent overlapping chunks after alignment
-        const int64_t min_chunk_size = NB_COLS;
-        if (nchunk0 > 0 && (nr0 / nchunk0) < min_chunk_size && nr0 >= min_chunk_size) {
-            nchunk0 = (nr0 + min_chunk_size - 1) / min_chunk_size;
-        }
-
-        int64_t dr0 = (nr0 + nchunk0 - 1) / nchunk0;
-        // Only increase nchunk0 to nth if it won't make chunks too small
-        if (nth == 1 || ((nchunk0 < nth || disable_chunking) && (nr0 + nth - 1) / nth >= min_chunk_size)) {
-            nchunk0 = nth;
-            dr0 = (nr0 + nchunk0 - 1) / nchunk0;
-        }
-
-        // Ensure nchunk doesn't exceed the number of rows divided by minimum chunk size
-        // This prevents creating too many tiny chunks that could overlap after alignment
-        const int64_t max_nchunk = (nr0 + min_chunk_size - 1) / min_chunk_size;
-        nchunk0                  = MIN(nchunk0, max_nchunk);
+        // decode lookahead: fixed chunk -> thread schedule (chunk ith, ith+nth, ...) so the rows a thread will read are known ahead
+        const bool fixed = ne11 == 1 && ne12 == 1 && ggml_cpu_lookahead_on();
 
         if (ith == 0) {
             // Every thread starts at ith, so the first unprocessed chunk is nth.  This save a bit of coordination right at the start.
@@ -4756,28 +4777,22 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
             const int64_t ith0 = current_chunk % nchunk0;
             const int64_t ith1 = current_chunk / nchunk0;
 
-            int64_t src0_start = dr0 * ith0;
-            int64_t src0_end   = MIN(src0_start + dr0, nr0);
+            int64_t src0_start, src0_end;
+            ggml_repack_mm_chunk_rows(ith0, dr0, nr0, ne01, NB_COLS, src0_start, src0_end);
 
             // full-plane range for src1
             int64_t src1_start = ith1 * ne11;
             int64_t src1_end = (ith1 + 1) * ne11;
 
-            // Align boundaries to NB_COLS - round up to ensure all data is included
-            // The chunk size limiting above ensures chunks are large enough to prevent overlaps
-            src0_start = (src0_start % NB_COLS) ? src0_start + NB_COLS - (src0_start % NB_COLS) : src0_start;
-            src0_end   = (src0_end % NB_COLS) ? src0_end + NB_COLS - (src0_end % NB_COLS) : src0_end;
-            src0_end   = MIN(src0_end, ne01);
-
             // Make sure current plane is the last one before exiting
             if (src0_start >= src0_end) {
-                current_chunk = ggml_threadpool_chunk_add(params->threadpool, 1);
+                current_chunk = fixed ? current_chunk + nth : ggml_threadpool_chunk_add(params->threadpool, 1);
                 continue;
             }
 
             forward_mul_mat_one_chunk(params, dst, src0_start, src0_end, src1_start, src1_end);
 
-            current_chunk = ggml_threadpool_chunk_add(params->threadpool, 1);
+            current_chunk = fixed ? current_chunk + nth : ggml_threadpool_chunk_add(params->threadpool, 1);
         }
     }
 
@@ -5275,6 +5290,34 @@ class extra_buffer_type : ggml::cpu::extra_buffer_type {
     }
 };
 }  // namespace ggml::cpu::repack
+
+extern "C" int ggml_cpu_repack_decode_ranges(const struct ggml_tensor * op, int ith, int nth, size_t * off, size_t * len, int max) {
+    if (op->op != GGML_OP_MUL_MAT || !op->src[0]->buffer || op->src[0]->buffer->buft != ggml_backend_cpu_repack_buffer_type() || !op->src[0]->extra) {
+        return -1;
+    }
+    const ggml_tensor * src0 = op->src[0];
+    const ggml_tensor * src1 = op->src[1];
+    if (src1->ne[1] != 1 || src1->ne[2] != 1 || src1->ne[3] != 1 || ggml_n_dims(src0) != 2) {
+        return 0;
+    }
+    const int64_t NB = ((const ggml::cpu::repack::tensor_traits_base *) src0->extra)->nb_cols();
+    if (NB <= 0) {
+        return 0;
+    }
+    const int64_t nr0 = ggml_nrows(src0), ne01 = src0->ne[1];
+    int64_t nchunk0, dr0;
+    ggml::cpu::repack::ggml_repack_mm_chunks(nr0, nth, NB, ggml_is_numa(), nchunk0, dr0);
+    int n = 0;
+    for (int64_t c = ith; c < nchunk0 && n < max; c += nth) {
+        int64_t s, e;
+        ggml::cpu::repack::ggml_repack_mm_chunk_rows(c, dr0, nr0, ne01, NB, s, e);
+        if (s >= e) { continue; }
+        off[n] = (size_t) s * src0->nb[1];
+        len[n] = (size_t) (e - s) * src0->nb[1];
+        n++;
+    }
+    return n;
+}
 
 ggml_backend_buffer_type_t ggml_backend_cpu_repack_buffer_type(void) {
     static struct ggml_backend_buffer_type ggml_backend_cpu_buffer_type_repack = {

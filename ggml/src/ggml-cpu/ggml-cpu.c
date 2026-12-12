@@ -640,7 +640,120 @@ static void ggml_barrier_tree(struct ggml_threadpool * tp, int ith, int nth) {
     }
     atomic_store_explicit(&tp->bar_g[g].v, e, memory_order_release);
 }
+
+// ---- decode weight lookahead (GGML_CPU_LOOKAHEAD=1) ----
+// zc10/zc11 (Snapdragon X2, 12 prime threads): a decode q4_0 matmul whose weights sit in cache runs at 190-215 GB/s, cold
+// at 65-128 GB/s (1.2 MB: 16.5 vs 6 us; 14 MB: 112 vs 74 us). PRFM hints are mostly dropped; real loads work. So while a
+// thread waits at a barrier it loads, with ordinary loads, the rows it will itself read in the next dense decode matmuls
+// (the matmuls use a fixed row -> thread schedule in this mode). Thread 1 also loads thread 0's rows, because thread 0 is
+// busy during the serial tiny-op segments; both sit on the same L2 cluster with the usual pinning.
+static int      g_la_on     = 0;
+static int      g_la_depth  = 2;                  // GGML_CPU_LOOKAHEAD_DEPTH: matmuls ahead of the current node
+static size_t   g_la_budget = 1536u * 1024u;      // GGML_CPU_LOOKAHEAD_KB: bytes per thread ahead of the current node
+static int    * g_la_tgt    = NULL;               // node indices of the dense decode matmuls of the current graph
+static int      g_la_ntgt   = 0, g_la_cap = 0;
+static const struct ggml_cgraph * g_la_graph = NULL;
+
+bool ggml_cpu_lookahead_on(void) { return g_la_on != 0; }
+
+static bool ggml_la_is_target(const struct ggml_tensor * n) {
+    if (n->op != GGML_OP_MUL_MAT || (n->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) { return false; }
+    const struct ggml_tensor * a = n->src[0], * b = n->src[1];
+    if (b->ne[1] != 1 || b->ne[2] != 1 || b->ne[3] != 1) { return false; }
+    if (a->op != GGML_OP_NONE || a->view_src || !a->data || a->ne[2] != 1 || a->ne[3] != 1) { return false; }
+    if (ggml_get_op_params_i32(n, 1) == GGML_HINT_SRC0_IS_HADAMARD) { return false; }
+    return true;
+}
+
+// rows of src0 that thread ith reads: repack path (fixed chunks ith, ith+nth, ...) or generic path (one slice per thread)
+static int ggml_la_ranges(const struct ggml_tensor * n, int ith, int nth, size_t * off, size_t * len, int max) {
+    const int r = ggml_cpu_repack_decode_ranges(n, ith, nth, off, len, max);
+    if (r >= 0) { return r; }
+    const struct ggml_tensor * a = n->src[0];
+    const int64_t nr0 = a->ne[1], dr0 = (nr0 + nth - 1) / nth;
+    const int64_t s = dr0 * ith, e = s + dr0 < nr0 ? s + dr0 : nr0;
+    if (s >= e || max < 1) { return 0; }
+    off[0] = (size_t) s * a->nb[1];
+    len[0] = (size_t) (e - s) * a->nb[1];
+    return 1;
+}
+
+// built by the calling thread before the workers are kicked off
+static void ggml_la_prepare(const struct ggml_cgraph * g) {
+    if (!g_la_on) { return; }
+    if (g_la_cap < g->n_nodes) {
+        free(g_la_tgt);
+        g_la_cap = g->n_nodes;
+        g_la_tgt = (int *) malloc(sizeof(int) * g_la_cap);
+    }
+    int n = 0;
+    for (int i = 0; i < g->n_nodes; i++) {
+        if (ggml_la_is_target(g->nodes[i])) { g_la_tgt[n++] = i; }
+    }
+    g_la_ntgt  = n;
+    g_la_graph = g;
+}
+
+#define GGML_LA_MAXR 16
+static __thread struct {
+    int    base;      // first target index (into g_la_tgt) after the current node
+    int    k;         // target being loaded
+    int    nr, ri;    // ranges of target k (nr < 0: not computed yet), range in progress
+    size_t pos;       // bytes done in range ri
+    size_t ahead;     // bytes loaded since base last moved
+    const char * data;
+    size_t off[GGML_LA_MAXR], len[GGML_LA_MAXR];
+} g_la;
+static __thread int      g_la_cur = -1;           // node the thread is executing (or waiting after)
+static __thread int      g_la_ith = -1, g_la_nth = 0;
+static __thread uint64_t g_la_sink;
+static __thread uint64_t g_la_total;               // bytes loaded by this thread in the current graph
+static atomic_ullong     g_la_stat_bytes;          // GGML_CPU_LOOKAHEAD_STATS=1: summed over threads and graphs
+static int               g_la_stats = 0;
+static long              g_la_stat_graphs = 0;
+
+static void ggml_la_thread_begin(int ith, int nth) {
+    g_la.base = 0; g_la.k = 0; g_la.nr = -1; g_la.ri = 0; g_la.pos = 0; g_la.ahead = 0;
+    g_la_cur = -1; g_la_ith = ith; g_la_nth = nth; g_la_total = 0;
+}
+
+// one small step of loading; returns false when there is nothing to do
+static bool ggml_la_step(void) {
+    if (g_la_ith < 0 || g_la_nth < 2) { return false; }
+    const int cur = g_la_cur;
+    int base = g_la.base;
+    while (base < g_la_ntgt && g_la_tgt[base] <= cur) { base++; }
+    if (base != g_la.base) {
+        g_la.base = base; g_la.ahead = 0;
+        if (g_la.k < base) { g_la.k = base; g_la.nr = -1; }
+    }
+    if (g_la.k >= g_la_ntgt || g_la.k >= base + g_la_depth || g_la.ahead >= g_la_budget) { return false; }
+    if (g_la.nr < 0) {
+        const struct ggml_tensor * n = g_la_graph->nodes[g_la_tgt[g_la.k]];
+        int nr = ggml_la_ranges(n, g_la_ith, g_la_nth, g_la.off, g_la.len, GGML_LA_MAXR / 2);
+        if (g_la_ith == 1 && nr >= 0) {
+            nr += ggml_la_ranges(n, 0, g_la_nth, g_la.off + nr, g_la.len + nr, GGML_LA_MAXR / 2);
+        }
+        g_la.nr = nr; g_la.ri = 0; g_la.pos = 0;
+        g_la.data = (const char *) n->src[0]->data;
+    }
+    if (g_la.ri >= g_la.nr) { g_la.k++; g_la.nr = -1; return true; }
+    const char * p   = g_la.data + g_la.off[g_la.ri] + g_la.pos;
+    const size_t rem = g_la.len[g_la.ri] - g_la.pos;
+    const size_t n   = rem < 1024 ? rem : 1024;
+    uint64_t acc = 0;
+    for (size_t o = 0; o < n; o += 64) { acc += *(const volatile uint64_t *) (p + o); }
+    g_la_sink += acc;
+    g_la.pos += n; g_la.ahead += n; g_la_total += n;
+    if (g_la.pos >= g_la.len[g_la.ri]) { g_la.ri++; g_la.pos = 0; }
+    return true;
+}
+#define GGML_LA_SPIN() do { if (!(g_la_on && ggml_la_step())) { ggml_thread_cpu_relax(); } } while (0)
+#else
+#define GGML_LA_SPIN() ggml_thread_cpu_relax()
+bool ggml_cpu_lookahead_on(void) { return false; }
 #endif
+
 
 void ggml_barrier(struct ggml_threadpool * tp) {
     int n_threads = atomic_load_explicit(&tp->n_graph, memory_order_relaxed) & GGML_THREADPOOL_N_THREADS_MASK;
@@ -671,9 +784,9 @@ void ggml_barrier(struct ggml_threadpool * tp) {
         return;
     }
 
-    // wait for other threads
+    // wait for other threads (with GGML_CPU_LOOKAHEAD the wait is used to load upcoming decode weights)
     while (atomic_load_explicit(&tp->n_barrier_passed, memory_order_relaxed) == n_passed) {
-        ggml_thread_cpu_relax();
+        GGML_LA_SPIN();
     }
 
     // exit barrier (full seq-cst fence)
@@ -1591,6 +1704,14 @@ UseGgmlGemm2:;
         nchunk0 = nr0 > nr1 ? nth : 1; // parallelize by src0 rows
         nchunk1 = nr0 > nr1 ? 1 : nth; // parallelize by src1 rows
     }
+
+#if GGML_BAR_TREE
+    // decode lookahead: one fixed row slice per thread, so the rows a thread will read are known ahead (see ggml_la_ranges)
+    if (g_la_on && nr1 == 1) {
+        nchunk0 = nth;
+        nchunk1 = 1;
+    }
+#endif
 
     // The number of elements in each chunk
     const int64_t dr0 = (nr0 + nchunk0 - 1) / nchunk0;
@@ -3550,6 +3671,7 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
 #if GGML_BAR_TREE
     g_bar_ith = state->ith;
     g_bar_ep  = (uint64_t) atomic_load_explicit(&tp->bar_gen, memory_order_acquire) << 32;
+    if (g_la_on && g_la_graph == cgraph) { ggml_la_thread_begin(state->ith, params.nth); } else { g_la_ith = -1; }
 #endif
 
     if (state->ith == 0) { ggml_cpu_trace_graph(cgraph); }
@@ -3572,6 +3694,9 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
                 const struct ggml_tensor * nx = cgraph->nodes[end + 1];
                 if (ggml_op_is_empty(nx->op) || (nx->flags & GGML_TENSOR_FLAG_COMPUTE) == 0 || ggml_cpu_serial_ok(nx)) { end++; } else { break; }
             }
+#if GGML_BAR_TREE
+            g_la_cur = end;
+#endif
             if (g_prof_on < 0) { const char * e = getenv("GGML_OP_PROF"); g_prof_on = (e && *e && *e != '0'); if (g_prof_on && atoi(e) > 1) g_prof_every = atoi(e); }
             int64_t prof_seg_end = 0;
             if (state->ith == 0) {
@@ -3601,6 +3726,9 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
             continue;
         }
 
+#if GGML_BAR_TREE
+        g_la_cur = node_n;
+#endif
         // TODO: move fused-op detection into ggml_graph_plan so fusion decisions are made once at planning time
         // Try fused ops, fall back to normal compute
         if (g_prof_on < 0) { const char * e = getenv("GGML_OP_PROF"); g_prof_on = (e && *e && *e != '0'); if (g_prof_on && atoi(e) > 1) g_prof_every = atoi(e); }
@@ -3640,6 +3768,14 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
 
 #if GGML_BAR_TREE
     g_bar_ith = -1;
+    if (g_la_ith >= 0 && g_la_stats) {
+        atomic_fetch_add_explicit(&g_la_stat_bytes, g_la_total, memory_order_relaxed);
+        if (state->ith == 0 && (++g_la_stat_graphs % 64) == 0) {
+            fprintf(stderr, "GGML_CPU_LOOKAHEAD: %d targets/graph, %.1f MB loaded/graph (avg of last 64 graphs, previous graph's late adds may spill over)\n",
+                g_la_ntgt, atomic_exchange_explicit(&g_la_stat_bytes, 0, memory_order_relaxed) / 64.0 / 1e6);
+        }
+    }
+    g_la_ith  = -1;
 #endif
 
     if (g_prof_on > 0 && state->ith == 0 && (++g_prof_graphs % g_prof_every) == 0) { ggml_prof_dump(); }
@@ -3934,6 +4070,10 @@ enum ggml_status ggml_graph_compute(struct ggml_cgraph * cgraph, struct ggml_cpl
         GGML_LOG_WARN("cplan requested more threads (%d) than available (%d)\n", n_threads, threadpool->n_threads);
         n_threads = threadpool->n_threads;
     }
+
+#if GGML_BAR_TREE
+    ggml_la_prepare(cgraph);
+#endif
 
     // Kick all threads to start the new graph
     ggml_graph_compute_kickoff(threadpool, n_threads);
@@ -4432,6 +4572,14 @@ void ggml_cpu_init(void) {
             g_bar_mode = (env != NULL && atoi(env) == 1);
             env = getenv("GGML_CPU_BARRIER_GROUP");
             if (env != NULL && atoi(env) >= 1) { g_bar_group = atoi(env); }
+            env = getenv("GGML_CPU_LOOKAHEAD");
+            g_la_on = (env != NULL && atoi(env) == 1);
+            env = getenv("GGML_CPU_LOOKAHEAD_DEPTH");
+            if (env != NULL && atoi(env) >= 1) { g_la_depth = atoi(env); }
+            env = getenv("GGML_CPU_LOOKAHEAD_STATS");
+            g_la_stats = (env != NULL && atoi(env) == 1);
+            env = getenv("GGML_CPU_LOOKAHEAD_KB");
+            if (env != NULL && atoi(env) >= 1) { g_la_budget = (size_t) atoi(env) * 1024u; }
         }
 #endif
 
