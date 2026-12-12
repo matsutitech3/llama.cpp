@@ -9597,7 +9597,7 @@ static bool ggml_fa_decode_fast_ok(const ggml_tensor * dst) {
     if (max_bias != 0.0f || softcap != 0.0f) { return false; }
     const int64_t nh = q->ne[2], nkh = k->ne[2];
     if (nkh <= 0 || nh % nkh != 0 || v->ne[2] != nkh || nh / nkh > 16) { return false; }
-    if (k->ne[0] > 512 || v->ne[0] > 512 || nh * k->ne[0] > 8192) { return false; }
+    if (k->ne[0] > 512 || v->ne[0] > 512 || q->nb[0] != sizeof(float) || q->type != GGML_TYPE_F32) { return false; }
     return true;
 }
 
@@ -9624,11 +9624,6 @@ static void ggml_compute_forward_flash_attn_ext_decode_f16(const ggml_compute_pa
         p[0] = -INFINITY;
         p[1] = 0.0f;
         memset(p + 2, 0, DV * sizeof(float));
-    }
-
-    ggml_fp16_t Qh[8192];
-    for (int64_t h = 0; h < nh; ++h) {
-        ggml_cpu_fp32_to_fp16((const float *) ((const char *) q->data + h * q->nb[2]), Qh + h * DK, DK);
     }
 
     if (ith == 0) {
@@ -9667,7 +9662,8 @@ static void ggml_compute_forward_flash_attn_ext_decode_f16(const ggml_compute_pa
                         const ggml_fp16_t * kr = (const ggml_fp16_t *) ((const char *) k->data + (int64_t) cols[b0 + j] * k->nb[1] + kh * k->nb[2]);
                         for (int64_t g = 0; g < rk2; ++g) {
                             float sv;
-                            ggml_vec_dot_f16((int) DK, &sv, 0, (ggml_fp16_t *) kr, 0, Qh + (kh * rk2 + g) * DK, 0, 1);
+                            // K is F16, Q stays F32 (this tree's F16 vec_dot_type is F32): no rounding of Q to F16
+                            ggml_vec_dot_f16_f32((int) DK, &sv, 0, kr, 0, (const float *) ((const char *) q->data + (kh * rk2 + g) * q->nb[2]), 0, 1);
                             sc[g][j] = sv * scale + mv[b0 + j];
                         }
                     }
