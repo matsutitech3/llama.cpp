@@ -3331,7 +3331,7 @@ static int ggml_cpu_try_fuse_ops(
 
 // ---- per-op profiling (GGML_OP_PROF=1), thread 0 only ----
 #define PROF_MAX 512
-struct prof_ent { char key[64]; double comp_us; double wait_us; long n; };
+struct prof_ent { char key[112]; double comp_us; double wait_us; long n; };
 static struct prof_ent g_prof[PROF_MAX];
 static int  g_prof_n = 0;
 static int  g_prof_on = -1;
@@ -3344,17 +3344,27 @@ static void ggml_prof_dump(void) {
     for (int i=0;i<g_prof_n;i++){tc+=g_prof[i].comp_us;tw+=g_prof[i].wait_us;}
     {struct prof_ent * g_prof = tmp; int g_prof_n = n0;
     fprintf(stderr, "\n=== GGML_OP_PROF (thread 0): compute %.1f ms, barrier-wait %.1f ms ===\n", tc/1000, tw/1000);
-    fprintf(stderr, "%-44s %9s %9s %7s %9s\n", "op[type,mode]", "comp_ms", "wait_ms", "calls", "us/call");
+    fprintf(stderr, "%-80s %9s %9s %7s %9s\n", "op[type,mode]", "comp_ms", "wait_ms", "calls", "us/call");
     for (int k=0;k<g_prof_n;k++){
         int b=k; for (int i=k+1;i<g_prof_n;i++) if (g_prof[i].comp_us+g_prof[i].wait_us > g_prof[b].comp_us+g_prof[b].wait_us) b=i;
         struct prof_ent t=g_prof[k]; g_prof[k]=g_prof[b]; g_prof[b]=t;
-        fprintf(stderr, "%-44s %9.1f %9.1f %7ld %9.1f\n", g_prof[k].key, g_prof[k].comp_us/1000, g_prof[k].wait_us/1000, g_prof[k].n, (g_prof[k].comp_us+g_prof[k].wait_us)/(g_prof[k].n?g_prof[k].n:1));
+        fprintf(stderr, "%-80s %9.1f %9.1f %7ld %9.1f\n", g_prof[k].key, g_prof[k].comp_us/1000, g_prof[k].wait_us/1000, g_prof[k].n, (g_prof[k].comp_us+g_prof[k].wait_us)/(g_prof[k].n?g_prof[k].n:1));
     }}
 }
 static struct prof_ent * ggml_prof_get(const struct ggml_tensor * node) {
-    char key[64];
+    char key[112];
+    static int names = -1;
+    if (names < 0) { const char * e = getenv("GGML_OP_PROF_NAMES"); names = (e && *e && *e != '0'); }
     const char * st = node->src[0] ? ggml_type_name(node->src[0]->type) : "-";
     snprintf(key, sizeof(key), "%s[%s,%s]", ggml_op_name(node->op), st, (node->op == GGML_OP_MUL_MAT_ID ? node->ne[2] : node->ne[1]) > 1 ? "pp" : "tg");
+    if (names && (node->op == GGML_OP_MUL_MAT || node->op == GGML_OP_MUL_MAT_ID) && node->src[0]) {
+        // GGML_OP_PROF_NAMES=1: split MUL_MAT / MUL_MAT_ID by tensor name (digits -> '#') and weight shape
+        char nm[48]; int j = 0;
+        for (const char * c = node->name; *c && j < (int) sizeof(nm) - 1; ++c) nm[j++] = (*c >= '0' && *c <= '9') ? '#' : *c;
+        nm[j] = 0;
+        size_t l = strlen(key);
+        snprintf(key + l, sizeof(key) - l, " %s K=%d M=%d", nm, (int) node->src[0]->ne[0], (int) node->src[0]->ne[1]);
+    }
     for (int i=0;i<g_prof_n;i++) if (!strcmp(g_prof[i].key,key)) return &g_prof[i];
     if (g_prof_n >= PROF_MAX) return &g_prof[PROF_MAX-1];
     struct prof_ent * e = &g_prof[g_prof_n++]; memset(e,0,sizeof(*e)); snprintf(e->key,sizeof(e->key),"%s",key); return e;
