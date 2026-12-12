@@ -10907,7 +10907,7 @@ void ggml_cl_mul_mat_q4_K_glu_fused(ggml_backend_t backend, ggml_tensor * gate_t
 }
 // q4_0 decode: gate GEMV + up GEMV + GLU in one dispatch (SWIGLU/GEGLU/REGLU variants), standard noshuffle layout only.
 bool ggml_cl_mul_mat_q4_0_glu_can_fuse(ggml_backend_opencl_context * backend_ctx, const ggml_tensor * gate, const ggml_tensor * up, const ggml_tensor * glu) {
-    static const bool on = [] { const char * e = getenv("GGML_OPENCL_FUSE_Q40_GLU"); return !e || atoi(e) != 0; }();
+    static const bool on = [] { const char * e = getenv("GGML_OPENCL_FUSE_Q40_GLU"); return e && atoi(e) != 0; }();   // opt-in: no measured gain on X2-90, PPL moved by 0.4% in the decode check
     if (!on || backend_ctx->mul_mat.kernel_gemv_noshuffle_q4_0_f32_glu == nullptr) {
         return false;
     }
