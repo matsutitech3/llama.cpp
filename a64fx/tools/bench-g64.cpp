@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cmath>
+#include <string>
 #include <thread>
 #include <random>
 #include <vector>
@@ -95,16 +97,37 @@ int main(int argc, char ** argv) {
     const char * only = getenv("BG_ONLY");
     printf("nth %d reps %d   (median / min us per call; q4_g64 vs q4_0)\n", nth, reps);
     for (const shape & s : S) {
-        if (only && !strstr(s.name, only)) continue;
+        if (only) {   // BG_ONLY: substrings separated by '|'
+            bool hit = false; std::string o(only); size_t a = 0;
+            while (a <= o.size()) { size_t b = o.find('|', a); if (b == std::string::npos) b = o.size(); if (b > a && strstr(s.name, o.substr(a, b - a).c_str())) hit = true; a = b + 1; }
+            if (!hit) continue;
+        }
         stamp("start", s.name);
         const int E = s.moe ? s.E : 1, ne11 = s.moe ? (s.bcast ? 1 : s.used) : 1;
         std::vector<float> wf((size_t) s.K * s.M * E), xf((size_t) s.K * ne11 * s.T);
         static const float wscale = getenv("BG_WSCALE") ? (float) atof(getenv("BG_WSCALE")) : 0.02f;   // tiny: fp16 subnormal scales
         fill(wf, wscale, 1); fill(xf, 1.0f, 2);
         std::vector<int32_t> ids((size_t) (s.moe ? s.used : 0) * s.T);
-        for (int t = 0; s.moe && t < s.T; t++) {
-            std::vector<int> q(s.E); for (int i = 0; i < s.E; i++) q[i] = i; std::shuffle(q.begin(), q.end(), rng);
-            for (int u = 0; u < s.used; u++) ids[(size_t) t * s.used + u] = q[u];
+        // BG_ZIPF=a: expert popularity ~ 1 / rank^a (random rank order), 8 distinct experts per token; 0 = uniform
+        static const double zipf = getenv("BG_ZIPF") ? atof(getenv("BG_ZIPF")) : 0.0;
+        if (s.moe) {
+            std::vector<int> rank(s.E); for (int i = 0; i < s.E; i++) rank[i] = i; std::shuffle(rank.begin(), rank.end(), rng);
+            std::vector<double> w(s.E); for (int e = 0; e < s.E; e++) w[e] = 1.0 / std::pow(rank[e] + 1.0, zipf);
+            std::discrete_distribution<int> dd(w.begin(), w.end());
+            std::vector<int> cnt(s.E, 0);
+            for (int t = 0; t < s.T; t++) {
+                int u = 0;
+                while (u < s.used) {
+                    const int e = dd(rng); bool dup = false;
+                    for (int j = 0; j < u; j++) dup |= ids[(size_t) t * s.used + j] == e;
+                    if (!dup) { ids[(size_t) t * s.used + u++] = e; cnt[e]++; }
+                }
+            }
+            if (s.T > 1) {
+                std::sort(cnt.begin(), cnt.end());
+                int act = 0; for (int c : cnt) act += c > 0;
+                fprintf(stderr, "  routing zipf %.2f: active experts %d, tokens per expert max %d p90 %d median %d\n", zipf, act, cnt.back(), cnt[cnt.size() * 9 / 10], cnt[cnt.size() / 2]);
+            }
         }
         stamp("inputs", s.name);
         prepared P[2];

@@ -98,6 +98,8 @@ set -u
 #   g64F   : subnormal fp16 scale/min test: Q4_G64 and Q4_0-from-BF16, pp512/tg128 medians with GGML_FZ=1 (default) vs
 #            GGML_FZ=2 (adds FPCR.FZ16: subnormal fp16 inputs flushed), mirrored; pp512 op profile of Q4_G64 with FZ=2;
 #            bench-g64 with tiny weights (fp16 subnormal scales) vs normal, FZ=1 vs FZ=2              expected ~30 min
+#   g64Z   : skewed routing: bench-g64 MoE gate/up + down at 512 tokens with uniform vs Zipf expert popularity (0.8, 1.2),
+#            then per-thread timelines of one pp512 graph, Q4_0-from-BF16 vs Q4_G64 (imbalance / sync by op)   expected ~20 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -661,6 +663,20 @@ q40c)
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
   t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
+g64Z)
+  G=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf; Q=$HOME/models/Qwen4-35B-A3B-Q4_0-fromBF16.gguf
+  for z in 0 0.8 1.2; do
+    echo "== bench-g64, 48 threads, routing zipf $z"
+    OMP_WAIT_POLICY=passive BG_ZIPF=$z BG_ONLY="T512 bcast|down    K512 M2048 T512" timeout -s KILL 400 $B/bench-g64 48 15 2>&1 | grep -v "^nth" | grep -E "routing|moe "
+  done
+  D=/tmp/tlz-$$; mkdir -p $D; T=a64fx/tools/tl-analyze.py
+  for MM in "$Q" "$G"; do
+    echo "######## timeline pp512 $(basename $MM)"
+    timeout -s KILL 300 $B/bin/llama-bench -m $MM -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none -p 64 -n 0 -r 1 > /dev/null 2>&1
+    GGML_TL=2 GGML_TL_FILE=$D/tl.csv timeout -s KILL 400 $B/bin/llama-bench -m $MM -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none -p 512 -n 0 -r 1 > /dev/null 2>&1
+    python3 $T tl $D/tl.csv | sed -n '1,4p;/^== by op/,/^== node span/p' | head -n 18
+  done
+  rm -rf $D ;;
 g64F)
   G=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf; Q=$HOME/models/Qwen4-35B-A3B-Q4_0-fromBF16.gguf
   bb() { local mm=$1; shift; timeout -s KILL 700 $B/bin/llama-bench -m $mm -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none "$@"; }
