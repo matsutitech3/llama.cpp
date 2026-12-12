@@ -3488,6 +3488,8 @@ struct ggml_cplan ggml_graph_plan(
 // Returns the number of nodes skipped by fusion (>=1), or 0 if no fusion was applied.
 static bool ggml_cpu_disable_fusion = false;  // initialized once in ggml_cpu_init(), read-only afterwards
 
+static int g_gdn_fuse = 1;   // GGML_CPU_GDN_FUSE=0 disables the GATED_DELTA_NET + state CPY fusion
+
 static int ggml_cpu_try_fuse_ops(
         const struct ggml_cgraph * cgraph,
         const int node_n,
@@ -3499,6 +3501,35 @@ static int ggml_cpu_try_fuse_ops(
     }
 
     struct ggml_tensor * node = cgraph->nodes[node_n];
+
+    if (node->op == GGML_OP_GATED_DELTA_NET && g_gdn_fuse) {
+        // GATED_DELTA_NET (K == 1) + CPY of its new-state part into the recurrent cache: the op writes the state there
+        // directly (in place when the cache slot is also the input state), the copy is skipped. Saves one 2 MB copy per
+        // linear-attention layer per token and a barrier.
+        const struct ggml_tensor * st = node->src[5];
+        const struct ggml_tensor * v  = node->src[2];
+        if (ggml_get_op_params_i32(node, 0) == 1 && !node->src[6] && st && ggml_is_contiguous(st) && st->type == GGML_TYPE_F32) {
+            const size_t attn_bytes  = (size_t) v->ne[0] * v->ne[1] * v->ne[2] * v->ne[3] * sizeof(float);
+            const size_t state_bytes = (size_t) v->ne[0] * v->ne[0] * v->ne[1] * v->ne[3] * sizeof(float);
+            for (int j = node_n + 1; j < cgraph->n_nodes && j <= node_n + 8; j++) {
+                struct ggml_tensor * c = cgraph->nodes[j];
+                if (ggml_op_is_empty(c->op)) { continue; }
+                if (c->op == GGML_OP_CPY && (c->flags & GGML_TENSOR_FLAG_COMPUTE) && c->type == GGML_TYPE_F32 &&
+                    c->src[0]->view_src == node && c->src[0]->view_offs == attn_bytes && ggml_nbytes(c->src[0]) == state_bytes &&
+                    ggml_is_contiguous(c->src[0]) && ggml_is_contiguous(c) && ggml_nbytes(c) == state_bytes) {
+                    const char * d0 = (const char *) c->data, * d1 = d0 + state_bytes;
+                    const char * s0 = (const char *) st->data, * s1 = s0 + ggml_nbytes(st);
+                    const bool same     = d0 == s0 && ggml_nbytes(st) == state_bytes;
+                    const bool disjoint = d1 <= s0 || s1 <= d0;
+                    if (same || disjoint) {
+                        ggml_compute_forward_gated_delta_net_out(params, node, (float *) c->data);
+                        return j - node_n;
+                    }
+                }
+                break;   // the first non-empty node after the op is not the state copy
+            }
+        }
+    }
 
     if (node->op == GGML_OP_RMS_NORM) {
         // RMS_NORM + MUL fusion
@@ -4570,6 +4601,8 @@ void ggml_cpu_init(void) {
         {
             const char * env = getenv("GGML_CPU_DISABLE_FUSION");
             ggml_cpu_disable_fusion = (env != NULL && atoi(env) == 1);
+            env = getenv("GGML_CPU_GDN_FUSE");
+            g_gdn_fuse = !(env != NULL && atoi(env) == 0);
             env = getenv("GGML_CPU_SERIAL");
             g_serial_max = env != NULL ? atoi(env) : 2048;   // m32: 2048 +1.6%, 8192 -22% (exp-heavy and hc ops are slow on one core)
         }
