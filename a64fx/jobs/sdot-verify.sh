@@ -100,6 +100,8 @@ set -u
 #            bench-g64 with tiny weights (fp16 subnormal scales) vs normal, FZ=1 vs FZ=2              expected ~30 min
 #   g64Z   : skewed routing: bench-g64 MoE gate/up + down at 512 tokens with uniform vs Zipf expert popularity (0.8, 1.2),
 #            then per-thread timelines of one pp512 graph, Q4_0-from-BF16 vs Q4_G64 (imbalance / sync by op)   expected ~20 min
+#   g64L   : L1-reuse regime (hot experts, dense 512-token passes): bench-g64 under uniform and Zipf 1.2 routing with defaults
+#            vs the L1/L2-blocked kernel for all token counts (KM_MAXT=1024, KM_GATHER=1), and its L1 block 16/48 KB  expected ~15 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -663,6 +665,13 @@ q40c)
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
   t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
+g64L)
+  SH="T512 bcast|down    K512 M2048 T512|dense K2048 M12288 T512|dense K2048 M8192 T512|dense K2048 M512 T512|dense K8192 M260 T512"
+  for z in 0 1.2; do
+    for cfg in "GGML_X=0" "GGML_SDOT_KM_MAXT=1024 GGML_SDOT_KM_GATHER=1" "GGML_SDOT_KM_MAXT=1024 GGML_SDOT_KM_GATHER=1 GGML_SDOT_L1KB=16" "GGML_SDOT_KM_MAXT=1024 GGML_SDOT_KM_GATHER=1 GGML_SDOT_L1KB=48"; do
+      echo "== zipf $z  $cfg"; env OMP_WAIT_POLICY=passive BG_ZIPF=$z BG_ONLY="$SH" $cfg timeout -s KILL 300 $B/bench-g64 48 15 2>&1 | grep -E "^(moe|dense) "
+    done
+  done ;;
 g64Z)
   G=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf; Q=$HOME/models/Qwen4-35B-A3B-Q4_0-fromBF16.gguf
   for z in 0 0.8 1.2; do
