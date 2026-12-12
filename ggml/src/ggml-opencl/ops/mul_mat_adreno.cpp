@@ -1608,6 +1608,7 @@ void ggml_cl_load_kernels_mul_mat_adreno(ggml_backend_opencl_context * backend_c
 
         CL_CHECK((backend_ctx->mul_mat.kernel_gemv_noshuffle_q4_0_f32 = clCreateKernel(prog, "kernel_gemv_noshuffle_q4_0_f32", &err), err));
         CL_CHECK((backend_ctx->mul_mat.kernel_gemv_noshuffle_q4_0_f32_mc3 = clCreateKernel(prog, "kernel_gemv_noshuffle_q4_0_f32_mc3", &err), err));
+        CL_CHECK((backend_ctx->mul_mat.kernel_gemv_noshuffle_q4_0_f32_glu = clCreateKernel(prog, "kernel_gemv_noshuffle_q4_0_f32_glu", &err), err));
         CL_CHECK(clReleaseProgram(prog));
         GGML_LOG_CONT(".");
     }
@@ -10897,6 +10898,121 @@ void ggml_cl_mul_mat_q4_K_glu_fused(ggml_backend_t backend, ggml_tensor * gate_t
         if (dbg < 3) { fprintf(stderr, "[FUSE_MM_GLU] fired #%d K=%d M=%d glu_op=%d nsg=%zu maxwg=%zu\n", ++dbg, K, M, glu_op, nsg_y, maxwg); fflush(stderr); }
     }
 
+    backend_ctx->enqueue_ndrange_kernel(kernel, 3, global_work_size, local_work_size, dst);
+
+    CL_CHECK(clReleaseMemObject(qg_img));
+    CL_CHECK(clReleaseMemObject(qu_img));
+    CL_CHECK(clReleaseMemObject(b_img));
+    CL_CHECK(clReleaseMemObject(b_sub_buf));
+}
+// q4_0 decode: gate GEMV + up GEMV + GLU in one dispatch (SWIGLU/GEGLU/REGLU variants), standard noshuffle layout only.
+bool ggml_cl_mul_mat_q4_0_glu_can_fuse(ggml_backend_opencl_context * backend_ctx, const ggml_tensor * gate, const ggml_tensor * up, const ggml_tensor * glu) {
+    static const bool on = [] { const char * e = getenv("GGML_OPENCL_FUSE_Q40_GLU"); return !e || atoi(e) != 0; }();
+    if (!on || backend_ctx->mul_mat.kernel_gemv_noshuffle_q4_0_f32_glu == nullptr) {
+        return false;
+    }
+    if (gate->ne[1] != 1 || up->ne[1] != 1 || gate->ne[2] != 1 || gate->ne[3] != 1) {
+        return false;
+    }
+    if (gate->src[0]->type != GGML_TYPE_Q4_0 || up->src[0]->type != GGML_TYPE_Q4_0 ||
+        gate->src[1]->type != GGML_TYPE_F32  || gate->type != GGML_TYPE_F32 || up->type != GGML_TYPE_F32 || glu->type != GGML_TYPE_F32) {
+        return false;
+    }
+    if (gate->src[1] != up->src[1] || !ggml_are_same_shape(gate->src[0], up->src[0]) || !ggml_are_same_stride(gate->src[0], up->src[0])) {
+        return false;
+    }
+    if (glu->src[0] != gate || glu->src[1] != up || ggml_get_op_params_i32(glu, 1) /* swapped */ || ggml_get_glu_op(glu) == GGML_GLU_OP_SWIGLU_OAI) {
+        return false;
+    }
+    if (gate->src[0]->extra == nullptr || up->src[0]->extra == nullptr || gate->src[1]->extra == nullptr || glu->extra == nullptr) {
+        return false;
+    }
+    if (ggml_get_src_scale(gate, 0) || ggml_get_src_scale(up, 0)) {
+        return false;
+    }
+    const ggml_tensor * Wg = gate->src[0];
+    if (!use_adreno_kernels(backend_ctx, Wg) || !use_adreno_kernels(backend_ctx, up->src[0]) ||
+        use_q4_0_bin_kernels(backend_ctx, Wg) || use_q4_0_bin_kernels(backend_ctx, up->src[0])) {
+        return false;
+    }
+    // the base GEMV has dedicated kernels for a few llama-sized shapes; keep those on the per-op path
+    const int M = (int) Wg->ne[1], K = (int) Wg->ne[0];
+    if ((M == 4096 && K == 4096) || (M == 4096 && K == 11008) || (M == 11008 && K == 4096) || (M == 32000 && K == 4096)) {
+        return false;
+    }
+    // ne11 == 1 and a contiguous glu output of M floats
+    if (gate->src[1]->ne[1] != 1 || glu->ne[0] != M || !ggml_is_contiguous(glu) || K % 32 != 0 || M % 2 != 0) {
+        return false;
+    }
+    return true;
+}
+
+void ggml_cl_mul_mat_q4_0_glu_fused(ggml_backend_t backend, ggml_tensor * gate_tensor, ggml_tensor * up_tensor, ggml_tensor * glu_tensor) {
+    const ggml_tensor * Wg   = gate_tensor->src[0];
+    const ggml_tensor * Wu   = up_tensor->src[0];
+    const ggml_tensor * src1 = gate_tensor->src[1];
+    const ggml_tensor * dst  = glu_tensor;
+
+    ggml_backend_opencl_context * backend_ctx = (ggml_backend_opencl_context *) backend->context;
+    ggml_tensor_extra_cl      * extra1  = (ggml_tensor_extra_cl *) src1->extra;
+    ggml_tensor_extra_cl      * extrad  = (ggml_tensor_extra_cl *) dst->extra;
+    ggml_tensor_extra_cl_q4_0 * extra_g = (ggml_tensor_extra_cl_q4_0 *) Wg->extra;
+    ggml_tensor_extra_cl_q4_0 * extra_u = (ggml_tensor_extra_cl_q4_0 *) Wu->extra;
+
+    cl_ulong offset1 = extra1->offset + src1->view_offs;
+    cl_ulong offsetd = extrad->offset + dst->view_offs;
+
+    const int K = Wg->ne[0];
+    const int M = Wg->ne[1];
+    const int N = 1;
+    const int glu_op = (int) ggml_get_glu_op(dst);
+
+    cl_context       context = backend_ctx->context;
+    cl_int           err;
+    cl_image_format  img_fmt;
+    cl_image_desc    img_desc;
+    cl_buffer_region region;
+
+    img_fmt = { CL_R, CL_UNSIGNED_INT32 };
+    memset(&img_desc, 0, sizeof(img_desc));
+    img_desc.image_type  = CL_MEM_OBJECT_IMAGE1D_BUFFER;
+    img_desc.image_width = (size_t) M * K / 2 / 4;
+    img_desc.buffer      = extra_g->q;
+    cl_mem qg_img = nullptr, qu_img = nullptr;
+    CL_CHECK((qg_img = clCreateImage(context, CL_MEM_READ_ONLY, &img_fmt, &img_desc, NULL, &err), err));
+    img_desc.buffer = extra_u->q;
+    CL_CHECK((qu_img = clCreateImage(context, CL_MEM_READ_ONLY, &img_fmt, &img_desc, NULL, &err), err));
+
+    region.origin = offset1;
+    region.size   = (size_t) K * N * sizeof(float);
+    cl_mem b_sub_buf = nullptr, b_img = nullptr;
+    CL_CHECK((b_sub_buf = clCreateSubBuffer(extra1->data_device, 0, CL_BUFFER_CREATE_TYPE_REGION, &region, &err), err));
+    img_fmt = { CL_RGBA, CL_FLOAT };
+    memset(&img_desc, 0, sizeof(img_desc));
+    img_desc.image_type  = CL_MEM_OBJECT_IMAGE1D_BUFFER;
+    img_desc.image_width = (size_t) K * N / 4;
+    img_desc.buffer      = b_sub_buf;
+    CL_CHECK((b_img = clCreateImage(context, CL_MEM_READ_ONLY, &img_fmt, &img_desc, NULL, &err), err));
+
+    cl_kernel kernel = backend_ctx->mul_mat.kernel_gemv_noshuffle_q4_0_f32_glu;
+    CL_CHECK(clSetKernelArg(kernel, 0, sizeof(cl_mem),   &qg_img));
+    CL_CHECK(clSetKernelArg(kernel, 1, sizeof(cl_mem),   &extra_g->d));
+    CL_CHECK(clSetKernelArg(kernel, 2, sizeof(cl_mem),   &qu_img));
+    CL_CHECK(clSetKernelArg(kernel, 3, sizeof(cl_mem),   &extra_u->d));
+    CL_CHECK(clSetKernelArg(kernel, 4, sizeof(cl_mem),   &b_img));
+    CL_CHECK(clSetKernelArg(kernel, 5, sizeof(cl_mem),   &extrad->data_device));
+    CL_CHECK(clSetKernelArg(kernel, 6, sizeof(cl_ulong), &offsetd));
+    CL_CHECK(clSetKernelArg(kernel, 7, sizeof(cl_int),   &K));
+    CL_CHECK(clSetKernelArg(kernel, 8, sizeof(cl_int),   &M));
+    CL_CHECK(clSetKernelArg(kernel, 9, sizeof(cl_int),   &glu_op));
+
+    // 8 subgroups: the float4 reduce buffer is twice the base kernel's local memory, so the 16-subgroup base width does not apply
+    static const int nsg_env = getenv("GGML_OPENCL_Q40_GLU_NSG") ? atoi(getenv("GGML_OPENCL_Q40_GLU_NSG")) : 8;
+    size_t nsg = (size_t) (nsg_env > 0 ? nsg_env : 8);
+    const size_t maxwg = backend_ctx->get_kernel_workgroup_size(kernel);
+    while (nsg > 1 && 64 * nsg > maxwg) { nsg >>= 1; }
+    size_t local_work_size[3]  = { 64, nsg, 1 };
+    size_t global_work_size[3] = { (size_t) CEIL_DIV(M / 2, 64) * 64, nsg, 1 };
     backend_ctx->enqueue_ndrange_kernel(kernel, 3, global_work_size, local_work_size, dst);
 
     CL_CHECK(clReleaseMemObject(qg_img));

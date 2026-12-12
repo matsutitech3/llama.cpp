@@ -288,6 +288,114 @@ __kernel void kernel_gemv_noshuffle_q4_0_f32(
 
 }
 
+// Fused gate + up GEMV + GLU for the q4_0 decode path (one dispatch instead of mul_mat, mul_mat, glu).
+// Two sequential K-loops (gate, then up) keep one weight's working set live at a time; partial sums are
+// reduced across subgroups in local memory with gate/up packed in a float4. Same dequant macros as the base kernel.
+#define GLU_GEGLU_COEF_A     0.044715f
+#define GLU_SQRT_2_OVER_PI   0.79788456080286535587989211986876f
+#define GLU_SQRT_2_INV       0.70710678118654752440084436210485f
+#define GLU_QUICK_COEF       -1.702f
+
+inline float glu_apply_q40(int glu_op, float g, float u) {
+    float act;
+    if (glu_op == 1) {        // GEGLU (tanh-approx gelu)
+        act = 0.5f*g*(1.0f + tanh(GLU_SQRT_2_OVER_PI*g*(1.0f + GLU_GEGLU_COEF_A*g*g)));
+    } else if (glu_op == 2) { // SWIGLU (silu)
+        act = g / (1.0f + exp(-g));
+    } else if (glu_op == 0) { // REGLU
+        return g*u*(g > 0.0f);
+    } else if (glu_op == 4) { // GEGLU_ERF
+        act = 0.5f*g*(1.0f + erf(g*GLU_SQRT_2_INV));
+    } else {                  // GEGLU_QUICK
+        act = g*(1.0f/(1.0f + exp(GLU_QUICK_COEF*g)));
+    }
+    return act*u;
+}
+
+#ifdef ADRENO_GPU
+REQD_SUBGROUP_SIZE_64
+#endif
+__kernel void kernel_gemv_noshuffle_q4_0_f32_glu(
+        __read_only  image1d_buffer_t src0g_q,
+        global half2  * src0g_d,
+        __read_only  image1d_buffer_t src0u_q,
+        global half2  * src0u_d,
+        __read_only  image1d_buffer_t src1,
+        global float * dst,
+        ulong offsetd,
+        int ne00,               // K
+        int ne01,               // M
+        int glu_op)
+{
+    uint groupId = get_local_id(1);
+    uint gid     = get_global_id(0);
+    ushort slid  = get_sub_group_local_id();
+
+    uint K = ne00;
+    uint M = ne01;
+
+    uint LINE_STRIDE_A = M / 2;
+    uint gid_s = min(gid, LINE_STRIDE_A - 1);
+    uint BLOCK_STRIDE_A = N_SIMDGROUP * M;
+    uint nsg = get_local_size(1);
+    MATERIALIZE_WG(nsg);
+
+    __private uint4     regA;
+    __private half2     regS;
+    __private float8    regB;
+
+    __private float2 gateSum = (float2)(0.0f);
+    __private float2 upSum   = (float2)(0.0f);
+
+#ifdef VECTOR_SUB_GROUP_BROADCAST
+#define Q40_GLU_HI dequantizeBlockAccum_ns_sgbroadcast_8_hi
+#define Q40_GLU_LO dequantizeBlockAccum_ns_sgbroadcast_8_lo
+#else
+#define Q40_GLU_HI dequantizeBlockAccum_ns_sgbroadcast_1_hi
+#define Q40_GLU_LO dequantizeBlockAccum_ns_sgbroadcast_1_lo
+#endif
+
+#define Q40_GLU_LOOP(SUM, Q, DD)                                                                  \
+    for (uint k = groupId; k < (K / QK4_0); k += nsg) {                                           \
+        regS = DD[gid_s + k * LINE_STRIDE_A];                                                     \
+        if (slid < 4) {                                                                           \
+            regB.s0123 = read_imagef(src1, (slid * 2 + k * 8));                                   \
+            regB.s4567 = read_imagef(src1, (1 + slid * 2 + k * 8));                               \
+        }                                                                                         \
+        regA.s0 = read_imageui(Q, (gid_s + k * BLOCK_STRIDE_A + LINE_STRIDE_A * 0)).x;            \
+        regA.s1 = read_imageui(Q, (gid_s + k * BLOCK_STRIDE_A + LINE_STRIDE_A * 1)).x;            \
+        regA.s2 = read_imageui(Q, (gid_s + k * BLOCK_STRIDE_A + LINE_STRIDE_A * 2)).x;            \
+        regA.s3 = read_imageui(Q, (gid_s + k * BLOCK_STRIDE_A + LINE_STRIDE_A * 3)).x;            \
+        Q40_GLU_HI(SUM, as_ushort8(regA), regS, regB);                                            \
+        regA.s0 = read_imageui(Q, (gid_s + k * BLOCK_STRIDE_A + LINE_STRIDE_A * 4)).x;            \
+        regA.s1 = read_imageui(Q, (gid_s + k * BLOCK_STRIDE_A + LINE_STRIDE_A * 5)).x;            \
+        regA.s2 = read_imageui(Q, (gid_s + k * BLOCK_STRIDE_A + LINE_STRIDE_A * 6)).x;            \
+        regA.s3 = read_imageui(Q, (gid_s + k * BLOCK_STRIDE_A + LINE_STRIDE_A * 7)).x;            \
+        Q40_GLU_LO(SUM, as_ushort8(regA), regS, regB);                                            \
+    }
+
+    Q40_GLU_LOOP(gateSum, src0g_q, src0g_d)
+    Q40_GLU_LOOP(upSum,   src0u_q, src0u_d)
+
+#undef Q40_GLU_LOOP
+#undef Q40_GLU_HI
+#undef Q40_GLU_LO
+
+    __local float4 reduceLM[SIMDGROUP_WIDTH * 15];
+    if (groupId > 0) reduceLM[SIMDGROUP_WIDTH * (groupId - 1) + slid] = (float4)(gateSum, upSum);
+    barrier(CLK_LOCAL_MEM_FENCE);
+    if (groupId == 0) {
+        for (uint g = 1; g < nsg; g++) {
+            const float4 p = reduceLM[SIMDGROUP_WIDTH * (g - 1) + slid];
+            gateSum += p.xy;
+            upSum   += p.zw;
+        }
+        dst = (global float*)((global char*)dst + offsetd);
+        if (gid * 2 + 0 < M) dst[gid * 2 + 0] = glu_apply_q40(glu_op, gateSum.s0, upSum.s0);
+        if (gid * 2 + 1 < M) dst[gid * 2 + 1] = glu_apply_q40(glu_op, gateSum.s1, upSum.s1);
+    }
+}
+
 // Multi-column (N in [2..4]) variant of the q4_0 decode GEMV, for the speculative
 // / MTP verify batch (n_cols = 2..4 = drafted + bonus positions). Routes the small-
 // batch verify OFF the transposed-GEMM dead-zone (gemm_noshuffle_q4_0) onto the

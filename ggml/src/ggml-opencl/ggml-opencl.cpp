@@ -1597,6 +1597,17 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
         // The fused executor (ggml_cl_mul_mat_q4_k_glu_fused) is image-path /
         // Adreno-only (GGML_ABORT on the non-Adreno #else); gate the dispatch to
         // match so the FFN GLU subgraph stays dormant on Intel/other drivers.
+        if (node->op == GGML_OP_MUL_MAT && !backend_ctx->disable_fusion && i + 2 < cgraph->n_nodes &&
+            cgraph->nodes[i+1]->op == GGML_OP_MUL_MAT && cgraph->nodes[i+2]->op == GGML_OP_GLU) {
+            const enum ggml_op glu_ops[] = { GGML_OP_MUL_MAT, GGML_OP_MUL_MAT, GGML_OP_GLU };
+            const int          glu_out[] = { i + 2 };
+            if (ggml_can_fuse_subgraph(cgraph, i, 3, glu_ops, glu_out, 1) &&
+                ggml_cl_mul_mat_q4_0_glu_can_fuse(backend_ctx, node, cgraph->nodes[i+1], cgraph->nodes[i+2])) {
+                ggml_cl_mul_mat_q4_0_glu_fused(backend, node, cgraph->nodes[i+1], cgraph->nodes[i+2]);
+                i += 2;
+                continue;
+            }
+        }
         if (backend_ctx->fuse_mm_glu && !backend_ctx->disable_fusion &&
             ggml_opencl_can_fuse(backend_ctx, cgraph, i, { GGML_OP_MUL_MAT, GGML_OP_MUL_MAT, GGML_OP_GLU })) {
             ggml_cl_mul_mat_q4_K_glu_fused(backend, node, cgraph->nodes[i+1], cgraph->nodes[i+2]);
