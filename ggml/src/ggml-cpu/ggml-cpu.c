@@ -657,6 +657,7 @@ static int      g_la_ntgt   = 0, g_la_cap = 0;
 static const struct ggml_cgraph * g_la_graph = NULL;
 
 bool ggml_cpu_lookahead_on(void) { return g_la_on != 0; }
+static int g_cpu_wfe = 0;   // GGML_CPU_WFE=1: barrier waits sleep in WFE instead of spinning (power; laptop sustained clocks, see m38)
 
 static bool ggml_la_is_target(const struct ggml_tensor * n) {
     if (n->op != GGML_OP_MUL_MAT || (n->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) { return false; }
@@ -793,6 +794,15 @@ void ggml_barrier(struct ggml_threadpool * tp) {
 
     // wait for other threads (with GGML_CPU_LOOKAHEAD the wait is used to load upcoming decode weights)
     while (atomic_load_explicit(&tp->n_barrier_passed, memory_order_relaxed) == n_passed) {
+#if GGML_BAR_TREE && defined(__aarch64__) && defined(__clang__)
+        if (g_cpu_wfe) {
+            if (g_la_on && ggml_la_step()) { continue; }
+            // low-power wait: arm the exclusive monitor on the counter's line and sleep until it is written (WFE wakes
+            // when another core's store clears the monitor, or on any other event)
+            if (__builtin_arm_ldaex((volatile int *) &tp->n_barrier_passed) == n_passed) { __builtin_arm_wfe(); } else { __builtin_arm_clrex(); }
+            continue;
+        }
+#endif
         GGML_LA_SPIN();
     }
 
@@ -4768,6 +4778,8 @@ void ggml_cpu_init(void) {
             g_la_skipmm = !(env != NULL && atoi(env) == 0);   // default on (m36: with fused GDN +4.3% depth 0, +5.1% at 16K)
             env = getenv("GGML_CPU_LOOKAHEAD_DEPTH");
             if (env != NULL && atoi(env) >= 1) { g_la_depth = atoi(env); }
+            env = getenv("GGML_CPU_WFE");
+            g_cpu_wfe = (env != NULL && atoi(env) == 1);
             env = getenv("GGML_CPU_LOOKAHEAD_STATS");
             g_la_stats = (env != NULL && atoi(env) == 1);
             env = getenv("GGML_CPU_LOOKAHEAD_KB");
