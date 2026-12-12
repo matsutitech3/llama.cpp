@@ -80,6 +80,8 @@ set -u
 #            --check, 1 thread L1-resident, 48 threads streaming M=9216 K=2048 T=48                       expected ~3 min
 #   kasm2  : ablations of the hand-scheduled 3x8 kernel 3801 (timing only): no L1 result load/store, no -8*sum init, no unpack,
 #            no broadcasts, all four, no epilogue, SDOT + weight loads only; 1 thread L1 and 48 threads streaming  ~3 min
+#   kq4k   : Q4_K-semantics SDOT kernels (sdot_q4k.c: 256-value super-blocks, integer sub-scales and mins, TK 4 / 6) vs the
+#            q4_0 kernels 88 and 3801 on the same shapes: --check, 1 thread L1-resident, 48 threads streaming   ~3 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -597,6 +599,21 @@ kasm2)
   done
   clang -O2 -mcpu=a64fx -msve-vector-bits=512 -pthread a64fx/bench/peak.c -o /tmp/peak-$$ && { echo "== peak, 1 thread (adds integer MLA and TBL for the Q4_K / IQ4 kernel designs)"; timeout -s KILL 120 /tmp/peak-$$ 1; rm -f /tmp/peak-$$; }
   rm -f /tmp/sdot_q4-$$ ;;
+kq4k)
+  clang -O3 -mcpu=a64fx -msve-vector-bits=512 -pthread a64fx/bench/sdot_q4k.c -o /tmp/sdot_q4k-$$ -lm || { echo "sdot_q4k BUILD FAILED"; exit 1; }
+  clang -O3 -mcpu=a64fx -msve-vector-bits=512 -pthread a64fx/bench/sdot_q4.c -o /tmp/sdot_q4-$$ -lm || { echo "sdot_q4 BUILD FAILED"; exit 1; }
+  /tmp/sdot_q4k-$$ --check
+  echo "== q4_0 kernels (M,K,T,threads,copies,kern,barrier,us_min,us_med,GBps,TOPS)"
+  for k in 88 3801; do
+    timeout -s KILL 120 /tmp/sdot_q4-$$ 96 256 48 1 1 20000 $k none | tail -n 1
+    timeout -s KILL 120 /tmp/sdot_q4-$$ 9216 2048 48 48 4 30 $k hier | tail -n 1
+  done
+  echo "== Q4_K kernels (M,K,T,threads,copies,kern,us_min,us_med,TOPS)"
+  for k in 4 6; do
+    timeout -s KILL 120 /tmp/sdot_q4k-$$ 96 256 48 1 1 20000 $k | tail -n 1
+    timeout -s KILL 120 /tmp/sdot_q4k-$$ 9216 2048 48 48 4 30 $k | tail -n 1
+  done
+  rm -f /tmp/sdot_q4k-$$ /tmp/sdot_q4-$$ ;;
 ppX)
   timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
   C=$B/bin/llama-completion
