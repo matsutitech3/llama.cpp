@@ -5414,6 +5414,83 @@ void ggml_compute_forward_cont(
 
 // ggml_compute_forward_get_rows
 
+#if defined(__linux__)
+#include <linux/aio_abi.h>
+#include <sys/syscall.h>
+#include <cerrno>
+// Rows ir0..ir1 of a GET_ROWS whose source is a registered O_DIRECT file range: submit all reads (Linux native AIO), wait, then
+// dequantize. Returns false (nothing written) if AIO is unavailable on this thread; rows whose read fails are read with pread.
+static bool ggml_get_rows_aio(const ggml_compute_params * params, ggml_tensor * dst, int fd, uint64_t foff0, int64_t ir0, int64_t ir1,
+                              ggml_to_float_t dequantize_row_q) {
+    (void) params;
+    const ggml_tensor * src0 = dst->src[0];
+    const ggml_tensor * src1 = dst->src[1];
+    GGML_TENSOR_BINARY_OP_LOCALS
+    constexpr int CH = 128;                       // reads in flight per thread
+    constexpr size_t SLOT = 8192;                 // a row of <= 4096 bytes spans at most two 4 KiB blocks
+    static thread_local aio_context_t ctx = 0;
+    static thread_local int state = 0;            // 0 untried, 1 ready, -1 unavailable
+    static thread_local uint8_t * buf = nullptr;
+    if (state == 0) {
+        state = -1;
+        if (syscall(SYS_io_setup, CH, &ctx) == 0 && posix_memalign((void **) &buf, 4096, (size_t) CH * SLOT) == 0) state = 1;
+    }
+    if (state != 1) return false;
+    struct iocb cb[CH]; struct iocb * cbp[CH]; struct io_event ev[CH];
+    uint64_t rel[CH]; int64_t rowi[CH];
+    for (int64_t c0 = ir0; c0 < ir1; c0 += CH) {
+        const int n = (int) MIN((int64_t) CH, ir1 - c0);
+        for (int k = 0; k < n; k++) {
+            const int64_t i = c0 + k;
+            const int64_t i12 = i/(ne11*ne10), i11 = (i - i12*ne11*ne10)/ne10, i10 = i - i12*ne11*ne10 - i11*ne10;
+            const int64_t i01 = *(int32_t *) ((char *) src1->data + i10*nb10 + i11*nb11 + i12*nb12);
+            GGML_ASSERT(i01 >= 0 && i01 < ne01);
+            const uint64_t o = foff0 + (uint64_t) (i01*nb01 + i11*nb02 + i12*nb03);
+            const uint64_t a = o & ~(uint64_t) 4095, e = (o + nb01 + 4095) & ~(uint64_t) 4095;
+            memset(&cb[k], 0, sizeof cb[k]);
+            cb[k].aio_fildes = (uint32_t) fd; cb[k].aio_lio_opcode = IOCB_CMD_PREAD;
+            cb[k].aio_buf = (uint64_t) (uintptr_t) (buf + (size_t) k * SLOT); cb[k].aio_nbytes = e - a; cb[k].aio_offset = (int64_t) a;
+            cb[k].aio_data = (uint64_t) k;
+            cbp[k] = &cb[k]; rel[k] = o - a; rowi[k] = i;
+        }
+        bool ok[CH]; for (int k = 0; k < n; k++) ok[k] = false;
+        int sub = 0;
+        while (state == 1 && sub < n) {   // after a lost completion, the rest of this call reads with pread (buf may still be written)
+            const long r = syscall(SYS_io_submit, ctx, (long) (n - sub), cbp + sub);
+            if (r <= 0) break;
+            sub += (int) r;
+        }
+        int got = 0;
+        while (got < sub) {
+            const long r = syscall(SYS_io_getevents, ctx, (long) (sub - got), (long) (sub - got), ev, nullptr);
+            if (r <= 0) { if (r < 0 && errno == EINTR) continue; break; }
+            for (long j = 0; j < r; j++) { const int k = (int) ev[j].data; ok[k] = ev[j].res == (int64_t) cb[k].aio_nbytes; }
+            got += (int) r;
+        }
+        if (got < sub) {   // should not happen: completions lost, so this thread stops using AIO (and its buffer)
+            state = -1;
+            for (int k = 0; k < n; k++) ok[k] = false;
+        }
+        for (int k = 0; k < n; k++) {
+            const int64_t i = rowi[k];
+            const int64_t i12 = i/(ne11*ne10), i11 = (i - i12*ne11*ne10)/ne10, i10 = i - i12*ne11*ne10 - i11*ne10;
+            const int64_t i01 = *(int32_t *) ((char *) src1->data + i10*nb10 + i11*nb11 + i12*nb12);
+            const char * row = (const char *) src0->data + i01*nb01 + i11*nb02 + i12*nb03;
+            if (ok[k]) {
+                row = (const char *) buf + (size_t) k * SLOT + rel[k];
+            } else {
+                alignas(4096) static thread_local uint8_t one[8192];
+                const uint64_t o = foff0 + (uint64_t) (row - (const char *) src0->data);
+                const uint64_t a = o & ~(uint64_t) 4095, e = (o + nb01 + 4095) & ~(uint64_t) 4095;
+                if (pread(fd, one, e - a, (off_t) a) == (ssize_t) (e - a)) row = (const char *) one + (o - a);
+            }
+            dequantize_row_q((const void *) row, (float *) ((char *) dst->data + i10*nb1 + i11*nb2 + i12*nb3), ne00);
+        }
+    }
+    return true;
+}
+#endif
+
 static void ggml_compute_forward_get_rows_q(
         const ggml_compute_params * params,
               ggml_tensor * dst) {
@@ -5451,6 +5528,17 @@ static void ggml_compute_forward_get_rows_q(
     uint64_t foff0 = 0;
     const int dio_fd = (dio_mode && ir0 < ir1) ? ggml_file_range_find(src0->data, &foff0) : -1;
     alignas(4096) static thread_local uint8_t dio_buf[3 * 4096];
+#endif
+
+#if defined(__linux__)
+    // many rows (prefill: 8192 rows of the PLE table, ~170 per thread): one synchronous 4 KiB read at a time per thread left the
+    // NVMe at queue depth 48 and took 48-63 ms per 512-token prefill. Submit the thread's rows together with Linux native AIO
+    // (O_DIRECT, raw syscalls) in chunks of 128, then dequantize. Any failed read falls back to pread below.
+    // GGML_GETROWS_AIO=0: one pread per row (previous path).
+    static const bool aio_on = [] { const char * e = getenv("GGML_GETROWS_AIO"); return !e || atoi(e) != 0; }();
+    if (aio_on && dio_fd >= 0 && nb01 <= 4096 && ir1 - ir0 >= 4 && ggml_get_rows_aio(params, dst, dio_fd, foff0, ir0, ir1, dequantize_row_q)) {
+        return;
+    }
 #endif
 
     for (int64_t i = ir0; i < ir1; ++i) {

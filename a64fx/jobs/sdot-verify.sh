@@ -61,6 +61,8 @@ set -u
 #   fzT    : mirrored tg128 r=5 medians, defaults vs GGML_FZ=0                                             expected ~9 min
 #   fzP    : mirrored pp512 r=5 medians, defaults vs GGML_FZ=0 (second node)                              expected ~8 min
 #   tlF    : prefill timeline by op, defaults vs GGML_FZ=0: which ops besides GDN had subnormals          expected ~4 min
+#   aioP   : mirrored pp512 r=5 medians, defaults (AIO row reads) vs GGML_GETROWS_AIO=0                     expected ~8 min
+#   aioT   : prefill timeline per op, defaults vs GGML_GETROWS_AIO=0 (GET_ROWS span)                      expected ~4 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -138,6 +140,8 @@ test)
   echo "== test-sdot, stream-K + MoE prefetch + tiny prefetch on"; GGML_SPLITK=1 GGML_SDOT_MOEPF=1 GGML_TINY_PF=1 $B/test-sdot 2>&1 | grep -v " OK$" | head -n 8; echo "(lines above are non-OK; ALL OK = pass)"
   echo "== test-fa"; $B/test-fa 2>&1 | tail -n 1
   echo "== test-binop (scalar-broadcast MUL/ADD/SUB/DIV)"; $B/test-binop 2>&1 | tail -n 1
+  echo "== test-aio (GET_ROWS of an O_DIRECT-registered q4_0 table: native AIO batch vs pread, on this node's /tmp)"
+  $B/test-aio /tmp 2>&1 | grep -v " (aio)$\| (pread)$" | tail -n 3; $B/test-aio /tmp 2>&1 | grep -c " (aio)$" | sed 's/^/  cases that used AIO: /'
   echo "== test-misc (unrolled SVE silu/sigmoid/swiglu, parallel REPEAT, CONCAT tile+prefetch, MoE norm chain not tiny)"
   $B/test-misc 2>&1 | tail -n 2; GGML_EXP_UNROLL=0 GGML_CONCAT_PF=0 GGML_TINY_ROWS=0 GGML_HC_QUAD=0 $B/test-misc 2>&1 | tail -n 2 | sed 's/^/previous paths: /'
   echo "== test-gdn"; $B/test-gdn 2>&1 | grep -v " OK$" | head -n 8
@@ -474,6 +478,17 @@ tlF)
     env $cfg GGML_TL=2 GGML_TL_FILE=$D/tl-$cfg.csv timeout -s KILL 300 $BENCH -p 512 -n 0 -r 1 > /dev/null 2>&1
   done
   echo "A = defaults (flush-to-zero), B = GGML_FZ=0"; python3 $T tldiff $D/tl-GGML_X=0.csv $D/tl-GGML_FZ=0.csv
+  rm -rf $D ;;
+aioP)
+  timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
+  for cfg in "GGML_X=0" "GGML_GETROWS_AIO=0" "GGML_GETROWS_AIO=0" "GGML_X=0"; do medrun "$cfg" -p 512 -n 0 -r 5; done ;;
+aioT)
+  timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
+  D=/tmp/tla-$$; mkdir -p $D; T=a64fx/tools/tl-analyze.py
+  for cfg in "GGML_X=0" "GGML_GETROWS_AIO=0"; do
+    env $cfg GGML_TL=2 GGML_TL_FILE=$D/tl-$cfg.csv timeout -s KILL 300 $BENCH -p 512 -n 0 -r 1 > /dev/null 2>&1
+  done
+  echo "A = defaults (AIO), B = GGML_GETROWS_AIO=0"; python3 $T tldiff $D/tl-GGML_X=0.csv $D/tl-GGML_GETROWS_AIO=0.csv
   rm -rf $D ;;
 ppX)
   timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
