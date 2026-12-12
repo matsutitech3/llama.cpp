@@ -103,13 +103,17 @@ typedef svint8_t    v_s8  __attribute__((arm_sve_vector_bits(512)));
 #define PF2(p) __asm__ volatile("prfm pldl2strm, [%0]" ::"r"(p))
 
 struct sdot_blk_q4_0 { uint16_t d; uint8_t qs[16]; } __attribute__((packed));
+struct sdot_blk_g64 { uint16_t d, m; uint8_t qs[32]; } __attribute__((packed));   // value i: qs[i % 32], low nibble for i < 32
 
 // ---------------------------------------------------------------- kernels
 // RT row-tiles x 1 token (decode / token remainder). x record: q[32] int8, int32 off(-8*sum q) @32, float d @36.
-template <int RT, int NACC, int PFD, bool GATHER, bool Q8 = false>
+// MD: 0 = q4_0, 1 = int8 (bf16 / q6_K), 2 = q4_g64 (pairs of 32-blocks share one scale (slot of the even block) and one min (slot
+// of the odd block); records quantized per 64: d @36 and d*sum(q of all 64) @40 of the even record; one epilogue per pair).
+template <int RT, int NACC, int PFD, bool GATHER, int MD = 0>
 static __attribute__((noinline)) void kern_rt(const uint8_t * wq, const uint16_t * ws, int rt0, const uint8_t * xr,
         float * y, float * const * yp, int ldy, int nb, int t0) {
-    constexpr int WB = Q8 ? 512 : 256;
+    constexpr bool Q8 = MD == 1, G = MD == 2;
+    constexpr int WB = Q8 ? 512 : 256, BS = G ? 2 : 1;
     const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
     const uint8_t * wp[RT]; const uint16_t * sp[RT];
     const uint8_t * xp = xr + (size_t) t0 * nb * 64;
@@ -118,32 +122,37 @@ static __attribute__((noinline)) void kern_rt(const uint8_t * wq, const uint16_t
         wp[r] = wq + (size_t) (rt0 + r) * nb * WB; sp[r] = ws + (size_t) (rt0 + r) * nb * 16;
         res[r] = svdup_n_f32(0.0f);
     }
-    for (int b = 0; b < nb; b++) {
-        v_u8 lo[RT][Q8 ? 8 : 4], hi[RT][4]; v_f32 dw[RT];
-        UNR for (int r = 0; r < RT; r++) {
-            if (PFD) { PF2(wp[r] + WB * PFD); if (!(b & 7)) PF2(sp[r] + 16 * 8 * PFD); }
-            if constexpr (Q8) {
-                UNR for (int j = 0; j < 8; j++) lo[r][j] = svld1_u8(p8, wp[r] + 64 * j);
-            } else {
-                UNR for (int j = 0; j < 4; j++) {
-                    v_u8 v = svld1_u8(p8, wp[r] + 64 * j);
-                    lo[r][j] = svand_n_u8_x(p8, v, 0x0F);
-                    hi[r][j] = svlsr_n_u8_x(p8, v, 4);
-                }
-            }
-            dw[r] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r])));
-            wp[r] += WB; sp[r] += 16;
-        }
+    for (int b = 0; b < nb; b += BS) {
+        v_f32 dw[RT], mw[RT];
         v_s32 acc[RT][NACC];
         UNR for (int r = 0; r < RT; r++) {
-            acc[r][0] = Q8 ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + 32));
+            acc[r][0] = (Q8 || G) ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + 32));
             UNR for (int a = 1; a < NACC; a++) acc[r][a] = svdup_n_s32(0);
         }
-        UNR for (int g = 0; g < 8; g++) {
-            const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xp + 4 * g)));
+        UNR for (int h = 0; h < BS; h++) {
+            v_u8 lo[RT][Q8 ? 8 : 4], hi[RT][4];
             UNR for (int r = 0; r < RT; r++) {
-                const v_s8 w = svreinterpret_s8_u8(Q8 ? lo[r][g] : (g < 4 ? lo[r][g & 3] : hi[r][g & 3]));
-                acc[r][g % NACC] = svdot_s32(acc[r][g % NACC], w, xv);
+                if (PFD) { PF2(wp[r] + WB * PFD); if (!((b + h) & 7)) PF2(sp[r] + 16 * 8 * PFD); }
+                if constexpr (Q8) {
+                    UNR for (int j = 0; j < 8; j++) lo[r][j] = svld1_u8(p8, wp[r] + 64 * j);
+                } else {
+                    UNR for (int j = 0; j < 4; j++) {
+                        v_u8 v = svld1_u8(p8, wp[r] + 64 * j);
+                        lo[r][j] = svand_n_u8_x(p8, v, 0x0F);
+                        hi[r][j] = svlsr_n_u8_x(p8, v, 4);
+                    }
+                }
+                if (h == 0) dw[r] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r])));
+                if (G && h == 1) mw[r] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r])));
+                wp[r] += WB; sp[r] += 16;
+            }
+            const uint8_t * xh = xp + 64 * h;
+            UNR for (int g = 0; g < 8; g++) {
+                const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xh + 4 * g)));
+                UNR for (int r = 0; r < RT; r++) {
+                    const v_s8 w = svreinterpret_s8_u8(Q8 ? lo[r][g] : (g < 4 ? lo[r][g & 3] : hi[r][g & 3]));
+                    acc[r][g % NACC] = svdot_s32(acc[r][g % NACC], w, xv);
+                }
             }
         }
         const v_f32 dxv = svdup_n_f32(*(const float *) (xp + 36));
@@ -151,8 +160,9 @@ static __attribute__((noinline)) void kern_rt(const uint8_t * wq, const uint16_t
             v_s32 s = acc[r][0];
             UNR for (int a = 1; a < NACC; a++) s = svadd_s32_x(p32, s, acc[r][a]);
             res[r] = svmla_f32_x(p32, res[r], svcvt_f32_s32_x(p32, s), svmul_f32_x(p32, dw[r], dxv));
+            if constexpr (G) res[r] = svmla_f32_x(p32, res[r], mw[r], svdup_n_f32(*(const float *) (xp + 40)));
         }
-        xp += 64;
+        xp += 64 * BS;
     }
     UNR for (int r = 0; r < RT; r++) {
         float * o = GATHER ? yp[t0] + (size_t) (rt0 + r) * 16 : y + (size_t) t0 * ldy + (size_t) (rt0 + r) * 16;
@@ -162,9 +172,11 @@ static __attribute__((noinline)) void kern_rt(const uint8_t * wq, const uint16_t
 
 
 // one row-tile x one token over the blocks [b0, b1) of the K dimension (stream-K segments); returns the partial result
-template <int PFD, bool Q8>
+// (MD = 2: b0, b1 even)
+template <int PFD, int MD>
 static inline __attribute__((always_inline)) v_f32 kern_k(const uint8_t * wq, const uint16_t * ws, int rt, const uint8_t * xr, int nb, int b0, int b1) {
-    constexpr int WB = Q8 ? 512 : 256, NACC = 4;
+    constexpr bool Q8 = MD == 1, G = MD == 2;
+    constexpr int WB = Q8 ? 512 : 256, NACC = 4, BS = G ? 2 : 1;
     const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
     const uint8_t * wp = wq + ((size_t) rt * nb + b0) * WB; const uint16_t * sp = ws + ((size_t) rt * nb + b0) * 16;
     const uint8_t * xp = xr + (size_t) b0 * 64;
@@ -172,33 +184,39 @@ static inline __attribute__((always_inline)) v_f32 kern_k(const uint8_t * wq, co
     if (PFD) {   // the segment is short and cold: start its stream at once, then keep PFD blocks ahead
         for (int j = 0; j < PFD && b0 + j < b1; j++) { PF2(wp + (size_t) WB * j); if (!(j & 7)) PF2(sp + 16 * j); }
     }
-    for (int b = b0; b < b1; b++) {
-        v_u8 lo[Q8 ? 8 : 4], hi[4]; v_f32 dw;
-        if (PFD && b + PFD < b1) { PF2(wp + (size_t) WB * PFD); if (!(b & 7)) PF2(sp + 16 * PFD); }
-        if constexpr (Q8) {
-            UNR for (int j = 0; j < 8; j++) lo[j] = svld1_u8(p8, wp + 64 * j);
-        } else {
-            UNR for (int j = 0; j < 4; j++) {
-                v_u8 v = svld1_u8(p8, wp + 64 * j);
-                lo[j] = svand_n_u8_x(p8, v, 0x0F);
-                hi[j] = svlsr_n_u8_x(p8, v, 4);
-            }
-        }
-        dw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp)));
-        wp += WB; sp += 16;
+    for (int b = b0; b < b1; b += BS) {
+        v_f32 dw, mw;
         v_s32 acc[NACC];
-        acc[0] = Q8 ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + 32));
+        acc[0] = (Q8 || G) ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + 32));
         UNR for (int a = 1; a < NACC; a++) acc[a] = svdup_n_s32(0);
-        UNR for (int g = 0; g < 8; g++) {
-            const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xp + 4 * g)));
-            const v_s8 w = svreinterpret_s8_u8(Q8 ? lo[g] : (g < 4 ? lo[g & 3] : hi[g & 3]));
-            acc[g % NACC] = svdot_s32(acc[g % NACC], w, xv);
+        UNR for (int h = 0; h < BS; h++) {
+            v_u8 lo[Q8 ? 8 : 4], hi[4];
+            if (PFD && b + h + PFD < b1) { PF2(wp + (size_t) WB * PFD); if (!((b + h) & 7)) PF2(sp + 16 * PFD); }
+            if constexpr (Q8) {
+                UNR for (int j = 0; j < 8; j++) lo[j] = svld1_u8(p8, wp + 64 * j);
+            } else {
+                UNR for (int j = 0; j < 4; j++) {
+                    v_u8 v = svld1_u8(p8, wp + 64 * j);
+                    lo[j] = svand_n_u8_x(p8, v, 0x0F);
+                    hi[j] = svlsr_n_u8_x(p8, v, 4);
+                }
+            }
+            if (h == 0) dw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp)));
+            else        mw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp)));
+            wp += WB; sp += 16;
+            const uint8_t * xh = xp + 64 * h;
+            UNR for (int g = 0; g < 8; g++) {
+                const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xh + 4 * g)));
+                const v_s8 w = svreinterpret_s8_u8(Q8 ? lo[g] : (g < 4 ? lo[g & 3] : hi[g & 3]));
+                acc[g % NACC] = svdot_s32(acc[g % NACC], w, xv);
+            }
         }
         const v_f32 dxv = svdup_n_f32(*(const float *) (xp + 36));
         v_s32 sm = acc[0];
         UNR for (int a = 1; a < NACC; a++) sm = svadd_s32_x(p32, sm, acc[a]);
         res = svmla_f32_x(p32, res, svcvt_f32_s32_x(p32, sm), svmul_f32_x(p32, dw, dxv));
-        xp += 64;
+        if constexpr (G) res = svmla_f32_x(p32, res, mw, svdup_n_f32(*(const float *) (xp + 40)));
+        xp += 64 * BS;
     }
     return res;
 }
@@ -232,30 +250,36 @@ static bool splitk_on() {
 }
 
 // 1 row-tile x TK tokens, weights unpacked just in time (g-outer). Activation records interleaved [token-block][block][TK].
-template <int TK, int NACC, bool GATHER, bool Q8 = false>
+template <int TK, int NACC, bool GATHER, int MD = 0>
 static __attribute__((noinline)) void kern_g(const uint8_t * wq, const uint16_t * ws, int rt0, const uint8_t * xr,
         float * y, float * const * yp, int ldy, int nb, int t0) {
-    constexpr int WB = Q8 ? 512 : 256;
+    constexpr bool Q8 = MD == 1, G = MD == 2;
+    constexpr int WB = Q8 ? 512 : 256, BS = G ? 2 : 1;
     const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
     const uint8_t * wp = wq + (size_t) rt0 * nb * WB; const uint16_t * sp = ws + (size_t) rt0 * nb * 16;
     const uint8_t * xp = xr + ((size_t) (t0 / TK) * nb) * TK * 64;
     v_f32 res[TK];
     UNR for (int t = 0; t < TK; t++) res[t] = svdup_n_f32(0.0f);
-    for (int b = 0; b < nb; b++) {
-        v_u8 v[Q8 ? 8 : 4]; UNR for (int j = 0; j < (Q8 ? 8 : 4); j++) v[j] = svld1_u8(p8, wp + 64 * j);
+    for (int b = 0; b < nb; b += BS) {
         const v_f32 dw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp)));
+        v_f32 mw;
+        if constexpr (G) mw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp + 16)));
         v_s32 acc[TK][NACC];
         UNR for (int t = 0; t < TK; t++) {
-            acc[t][0] = Q8 ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + t * 64 + 32));
+            acc[t][0] = (Q8 || G) ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + t * 64 + 32));
             UNR for (int a = 1; a < NACC; a++) acc[t][a] = svdup_n_s32(0);
         }
-        UNR for (int g = 0; g < 8; g++) {
-            v_s8 w;
-            if constexpr (Q8) w = svreinterpret_s8_u8(v[g]);
-            else w = svreinterpret_s8_u8(g < 4 ? svand_n_u8_x(p8, v[g & 3], 0x0F) : svlsr_n_u8_x(p8, v[g & 3], 4));
-            UNR for (int t = 0; t < TK; t++) {
-                const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xp + t * 64 + 4 * g)));
-                acc[t][g % NACC] = svdot_s32(acc[t][g % NACC], w, xv);
+        UNR for (int h = 0; h < BS; h++) {
+            v_u8 v[Q8 ? 8 : 4]; UNR for (int j = 0; j < (Q8 ? 8 : 4); j++) v[j] = svld1_u8(p8, wp + WB * h + 64 * j);
+            const uint8_t * xh = xp + h * TK * 64;
+            UNR for (int g = 0; g < 8; g++) {
+                v_s8 w;
+                if constexpr (Q8) w = svreinterpret_s8_u8(v[g]);
+                else w = svreinterpret_s8_u8(g < 4 ? svand_n_u8_x(p8, v[g & 3], 0x0F) : svlsr_n_u8_x(p8, v[g & 3], 4));
+                UNR for (int t = 0; t < TK; t++) {
+                    const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xh + t * 64 + 4 * g)));
+                    acc[t][g % NACC] = svdot_s32(acc[t][g % NACC], w, xv);
+                }
             }
         }
         UNR for (int t = 0; t < TK; t++) {
@@ -263,8 +287,9 @@ static __attribute__((noinline)) void kern_g(const uint8_t * wq, const uint16_t 
             UNR for (int a = 1; a < NACC; a++) s = svadd_s32_x(p32, s, acc[t][a]);
             const v_f32 dxv = svdup_n_f32(*(const float *) (xp + t * 64 + 36));
             res[t] = svmla_f32_x(p32, res[t], svcvt_f32_s32_x(p32, s), svmul_f32_x(p32, dw, dxv));
+            if constexpr (G) res[t] = svmla_f32_x(p32, res[t], mw, svdup_n_f32(*(const float *) (xp + t * 64 + 40)));
         }
-        wp += WB; sp += 16; xp += TK * 64;
+        wp += WB * BS; sp += 16 * BS; xp += TK * 64 * BS;
     }
     UNR for (int t = 0; t < TK; t++) {
         float * o = GATHER ? yp[t0 + t] + (size_t) rt0 * 16 : y + (size_t) (t0 + t) * ldy + (size_t) rt0 * 16;
@@ -279,10 +304,11 @@ static __attribute__((noinline)) void kern_g(const uint8_t * wq, const uint16_t 
 // the 4-byte group is picked by lane-indexed SDOT, so a token costs 2 + 2 scalar loads per block instead of 8 + 2 broadcasts.
 // RT=2, TK=4 (q4_0): 8 accumulators + 8 results + 8 weight vectors + 4 quads = 28 live vectors of 32.
 // Token t, block b record at xb[t] + b * xbs. Output tile r of token t at yo[t] + (rt0 + r) * 16; the last tile stores only vlast columns.
-template <int RT, int TK, int PFD, bool Q8, bool DUP>
+template <int RT, int TK, int PFD, int MD, bool DUP>
 static __attribute__((noinline)) void kern_blk(const uint8_t * wq, const uint16_t * ws, int rt0, const uint8_t * const * xb, size_t xbs,
         float * const * yo, int nb, int vlast) {
-    constexpr int WB = Q8 ? 512 : 256, NV = Q8 ? 8 : 4;
+    constexpr bool Q8 = MD == 1, G = MD == 2;
+    constexpr int WB = Q8 ? 512 : 256, NV = Q8 ? 8 : 4, BS = G ? 2 : 1;
     const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
     const uint8_t * wp[RT]; const uint16_t * sp[RT]; const uint8_t * xp[TK];
     v_f32 res[RT][TK];
@@ -292,22 +318,26 @@ static __attribute__((noinline)) void kern_blk(const uint8_t * wq, const uint16_
         if (PFD) for (int j = 0; j < PFD && j < nb; j++) { PF2(wp[r] + (size_t) WB * j); if (!(j & 7)) PF2(sp[r] + 16 * j); }
     }
     UNR for (int t = 0; t < TK; t++) xp[t] = xb[t];
-    for (int b = 0; b < nb; b++) {
-        v_u8 v[RT][NV]; v_f32 dw[RT];
-        UNR for (int r = 0; r < RT; r++) {
-            if (PFD && b + PFD < nb) { PF2(wp[r] + (size_t) WB * PFD); if (!(b & 7)) PF2(sp[r] + 16 * PFD); }
-            UNR for (int j = 0; j < NV; j++) v[r][j] = svld1_u8(p8, wp[r] + 64 * j);
-            dw[r] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r])));
-            wp[r] += WB; sp[r] += 16;
-        }
+    for (int b = 0; b < nb; b += BS) {
+        v_f32 dw[RT], mw[RT];
         v_s32 acc[RT][TK];
         UNR for (int t = 0; t < TK; t++) {
-            const v_s32 a0 = Q8 ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp[t] + 32));
+            const v_s32 a0 = (Q8 || G) ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp[t] + 32));
             UNR for (int r = 0; r < RT; r++) acc[r][t] = a0;
         }
+        UNR for (int hb = 0; hb < BS; hb++) {
+        v_u8 v[RT][NV];
+        UNR for (int r = 0; r < RT; r++) {
+            if (PFD && b + hb + PFD < nb) { PF2(wp[r] + (size_t) WB * PFD); if (!((b + hb) & 7)) PF2(sp[r] + 16 * PFD); }
+            UNR for (int j = 0; j < NV; j++) v[r][j] = svld1_u8(p8, wp[r] + 64 * j);
+            if (hb == 0) dw[r] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r])));
+            else         mw[r] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r])));
+            wp[r] += WB; sp[r] += 16;
+        }
+        const size_t xo = (size_t) hb * xbs;
         UNR for (int h = 0; h < 2; h++) {
             v_s8 xq[TK];
-            if constexpr (!DUP) { UNR for (int t = 0; t < TK; t++) xq[t] = svld1rq_s8(p8, (const int8_t *) (xp[t] + 16 * h)); }
+            if constexpr (!DUP) { UNR for (int t = 0; t < TK; t++) xq[t] = svld1rq_s8(p8, (const int8_t *) (xp[t] + xo + 16 * h)); }
 #define KB_G(gg)                                                                                                                  \
             UNR for (int r = 0; r < RT; r++) {                                                                                     \
                 v_u8 wu;                                                                                                           \
@@ -316,17 +346,21 @@ static __attribute__((noinline)) void kern_blk(const uint8_t * wq, const uint16_
                 else              wu = svlsr_n_u8_x(p8, v[r][gg], 4);                                                              \
                 const v_s8 w = svreinterpret_s8_u8(wu);                                                                            \
                 UNR for (int t = 0; t < TK; t++) {                                                                                \
-                    if constexpr (DUP) acc[r][t] = svdot_s32(acc[r][t], w, svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xp[t] + 4 * (4 * h + gg))))); \
+                    if constexpr (DUP) acc[r][t] = svdot_s32(acc[r][t], w, svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xp[t] + xo + 4 * (4 * h + gg))))); \
                     else               acc[r][t] = svdot_lane_s32(acc[r][t], w, xq[t], gg);                                          \
                 }                                                                                                                  \
             }
             KB_G(0) KB_G(1) KB_G(2) KB_G(3)
 #undef KB_G
         }
+        }
         UNR for (int t = 0; t < TK; t++) {
             const v_f32 dxv = svdup_n_f32(*(const float *) (xp[t] + 36));
-            UNR for (int r = 0; r < RT; r++) res[r][t] = svmla_f32_x(p32, res[r][t], svcvt_f32_s32_x(p32, acc[r][t]), svmul_f32_x(p32, dw[r], dxv));
-            xp[t] += xbs;
+            UNR for (int r = 0; r < RT; r++) {
+                res[r][t] = svmla_f32_x(p32, res[r][t], svcvt_f32_s32_x(p32, acc[r][t]), svmul_f32_x(p32, dw[r], dxv));
+                if constexpr (G) res[r][t] = svmla_f32_x(p32, res[r][t], mw[r], svdup_n_f32(*(const float *) (xp[t] + 40)));
+            }
+            xp[t] += xbs * BS;
         }
     }
     UNR for (int r = 0; r < RT; r++) {
@@ -338,10 +372,10 @@ static __attribute__((noinline)) void kern_blk(const uint8_t * wq, const uint16_
 // up to 4 tokens that share a record stride
 struct tok_quad { int n; size_t xbs; const uint8_t * xb[4]; float * yo[4]; };
 
-template <int PFD, bool Q8, bool DUP>
+template <int PFD, int MD, bool DUP>
 static void kb_call(int rc, const tok_quad & q, const uint8_t * wq, const uint16_t * ws, int rt, int nb, int vlast) {
-#define KB(R, TK) kern_blk<R, TK, PFD, Q8, DUP>(wq, ws, rt, q.xb, q.xbs, q.yo, nb, vlast)
-    if (!Q8 && rc == 2) { switch (q.n) { case 1: KB(2, 1); break; case 2: KB(2, 2); break; case 3: KB(2, 3); break; default: KB(2, 4); } }
+#define KB(R, TK) kern_blk<R, TK, PFD, MD, DUP>(wq, ws, rt, q.xb, q.xbs, q.yo, nb, vlast)
+    if (MD != 1 && rc == 2) { switch (q.n) { case 1: KB(2, 1); break; case 2: KB(2, 2); break; case 3: KB(2, 3); break; default: KB(2, 4); } }
     else                { switch (q.n) { case 1: KB(1, 1); break; case 2: KB(1, 2); break; case 3: KB(1, 3); break; default: KB(1, 4); } }
 #undef KB
 }
@@ -351,16 +385,16 @@ static void kb_call(int rc, const tok_quad & q, const uint8_t * wq, const uint16
 //   L1: token quads in blocks of <= 32 KB of activation records, reused from L1 by every tile pair of the chunk;
 //   registers: 2 tiles x 4 tokens (1 tile for the 512 B/block int8 weights).
 // tail: valid columns of tile ntiles-1 (0 = full).
-template <int PFD, bool Q8>
+template <int PFD, int MD>
 static void blk_run(const uint8_t * wq, const uint16_t * ws, int tlo, int thi, const tok_quad * Q, int nq, int nb, int tail, int ntiles) {
     static const size_t l2b = (getenv("GGML_SDOT_L2KB") ? atoll(getenv("GGML_SDOT_L2KB")) : 512) * 1024;
     static const size_t l1b = (getenv("GGML_SDOT_L1KB") ? atoll(getenv("GGML_SDOT_L1KB")) : 32) * 1024;
     // GGML_SDOT_KBDUP=1: activation words broadcast from memory (LD1RW) with plain SDOT, in place of LD1RQ + lane-indexed SDOT
     static const bool kb_dup = getenv("GGML_SDOT_KBDUP") && atoi(getenv("GGML_SDOT_KBDUP"));
-    const size_t tile_b = (size_t) nb * ((Q8 ? 512 : 256) + 32);
+    const size_t tile_b = (size_t) nb * ((MD == 1 ? 512 : 256) + 32);
     const int ct = std::max<int>(2, (int) (l2b / tile_b)) & ~1;
     const int qb = std::max<int>(1, (int) (l1b / ((size_t) nb * 64 * 4)));
-    const int step = Q8 ? 1 : 2;
+    const int step = MD == 1 ? 1 : 2;
     for (int tc = tlo; tc < thi; tc += ct) {
         const int tce = std::min(thi, tc + ct);
         for (int q0 = 0; q0 < nq; q0 += qb) {
@@ -368,8 +402,8 @@ static void blk_run(const uint8_t * wq, const uint16_t * ws, int tlo, int thi, c
             for (int rt = tc; rt < tce; rt += step) {
                 const int rc = std::min(step, tce - rt);
                 const int vlast = (tail && rt + rc - 1 == ntiles - 1) ? tail : 16;
-                if (kb_dup) for (int q = q0; q < q1; q++) kb_call<PFD, Q8, true>(rc, Q[q], wq, ws, rt, nb, vlast);
-                else        for (int q = q0; q < q1; q++) kb_call<PFD, Q8, false>(rc, Q[q], wq, ws, rt, nb, vlast);
+                if (kb_dup) for (int q = q0; q < q1; q++) kb_call<PFD, MD, true>(rc, Q[q], wq, ws, rt, nb, vlast);
+                else        for (int q = q0; q < q1; q++) kb_call<PFD, MD, false>(rc, Q[q], wq, ws, rt, nb, vlast);
             }
         }
     }
@@ -412,9 +446,38 @@ static inline void quant_rec(const float * x, uint8_t * rec) {
     memcpy(rec + 36, &d, 4);
 }
 
+// q4_g64: the 32-block bk of a row is half (bk & 1) of a 64-wide quantization block; both halves get the same d (from the
+// amax of all 64), the even record also gets d * sum(q of all 64) @40 for the min term. Each half quantizes the full 64 itself,
+// so callers may split blocks between threads anywhere.
+static inline void quant_rec_g(const float * x, uint8_t * rec, int64_t bk) {
+    const svbool_t p32 = svptrue_b32();
+    const float * x0 = x - (bk & 1) * 32;
+    const v_f32 a = svld1_f32(p32, x0), b = svld1_f32(p32, x0 + 16), c = svld1_f32(p32, x0 + 32), e = svld1_f32(p32, x0 + 48);
+    const float amax = svmaxv_f32(p32, svmax_f32_x(p32, svmax_f32_x(p32, svabs_f32_x(p32, a), svabs_f32_x(p32, b)),
+                                                       svmax_f32_x(p32, svabs_f32_x(p32, c), svabs_f32_x(p32, e))));
+    const float d = amax * (1.0f / 127.0f);
+    float id = 0.0f;
+    if (amax != 0.0f) { float r = vrecpes_f32(amax); r *= vrecpss_f32(amax, r); r *= vrecpss_f32(amax, r); id = 127.0f * r; }
+    const svfloat32_t vid = svdup_n_f32(id);
+    const v_s32 qa = svcvt_s32_f32_x(p32, svrinta_f32_x(p32, svmul_f32_x(p32, a, vid)));
+    const v_s32 qb = svcvt_s32_f32_x(p32, svrinta_f32_x(p32, svmul_f32_x(p32, b, vid)));
+    const v_s32 qc = svcvt_s32_f32_x(p32, svrinta_f32_x(p32, svmul_f32_x(p32, c, vid)));
+    const v_s32 qe = svcvt_s32_f32_x(p32, svrinta_f32_x(p32, svmul_f32_x(p32, e, vid)));
+    if (bk & 1) { svst1b_s32(p32, (int8_t *) rec, qc); svst1b_s32(p32, (int8_t *) rec + 16, qe); }
+    else        { svst1b_s32(p32, (int8_t *) rec, qa); svst1b_s32(p32, (int8_t *) rec + 16, qb); }
+    const float sd = d * (float) svaddv_s32(p32, svadd_s32_x(p32, svadd_s32_x(p32, qa, qb), svadd_s32_x(p32, qc, qe)));
+    const int32_t zero = 0;
+    memcpy(rec + 32, &zero, 4);
+    memcpy(rec + 36, &d, 4);
+    memcpy(rec + 40, &sd, 4);
+}
+static inline void quant_rec_m(bool g64, const float * x, uint8_t * rec, int64_t bk) {
+    if (g64) quant_rec_g(x, rec, bk); else quant_rec(x, rec);
+}
+
 // run tiles [tlo, thi) of one weight matrix over token blocks [b0, b1) of 8 (and the T%8 remainder if do_rem);
 // xr = records of all T tokens
-template <bool GATHER, int PFD, bool Q8 = false>
+template <bool GATHER, int PFD, int MD = 0>
 static void run_tiles_r(const uint8_t * wq, const uint16_t * ws, int tlo, int thi, const uint8_t * xr,
                         float * y, float * const * yp, int ldy, int nb, int T, int b0, int b1, bool do_rem) {
     const int T8 = T / 8, Tr = T - T8 * 8;
@@ -446,7 +509,7 @@ static void run_tiles_r(const uint8_t * wq, const uint16_t * ws, int tlo, int th
                 Q.push_back(q);
             }
         const int ntiles = GATHER ? 0 : (ldy + 15) / 16, tail = GATHER ? 0 : (ldy & 15);
-        blk_run<PFD, Q8>(wq, ws, tlo, thi, Q.data(), (int) Q.size(), nb, tail, ntiles);
+        blk_run<PFD, MD>(wq, ws, tlo, thi, Q.data(), (int) Q.size(), nb, tail, ntiles);
         return;
     }
     // ragged M (dense only): the last tile has fewer than 16 valid rows; compute it into scratch and copy the valid columns
@@ -456,7 +519,7 @@ static void run_tiles_r(const uint8_t * wq, const uint16_t * ws, int tlo, int th
     if (do_tail) thi--;
     if (b1 > b0) {
         for (int rt = tlo; rt < thi; rt++)
-            for (int b = b0; b < b1; b++) kern_g<8, 2, GATHER, Q8>(wq, ws, rt, xr, y, yp, ldy, nb, b * 8);
+            for (int b = b0; b < b1; b++) kern_g<8, 2, GATHER, MD>(wq, ws, rt, xr, y, yp, ldy, nb, b * 8);
     }
     if (do_rem && Tr) {
         const uint8_t * xr1 = xr + (size_t) T8 * 8 * nb * 64;
@@ -464,9 +527,9 @@ static void run_tiles_r(const uint8_t * wq, const uint16_t * ws, int tlo, int th
         float * const * ypr = GATHER ? yp + T8 * 8 : nullptr;
         int rt = tlo;
         for (; rt + 4 <= thi; rt += 4)
-            for (int t = 0; t < Tr; t++) kern_rt<4, 4, PFD, GATHER, Q8>(wq, ws, rt, xr1, yr, ypr, ldy, nb, t);
+            for (int t = 0; t < Tr; t++) kern_rt<4, 4, PFD, GATHER, MD>(wq, ws, rt, xr1, yr, ypr, ldy, nb, t);
         for (; rt < thi; rt++)
-            for (int t = 0; t < Tr; t++) kern_rt<1, 4, PFD, GATHER, Q8>(wq, ws, rt, xr1, yr, ypr, ldy, nb, t);
+            for (int t = 0; t < Tr; t++) kern_rt<1, 4, PFD, GATHER, MD>(wq, ws, rt, xr1, yr, ypr, ldy, nb, t);
     }
     if (do_tail) {
         const int rt = thi;
@@ -474,7 +537,7 @@ static void run_tiles_r(const uint8_t * wq, const uint16_t * ws, int tlo, int th
         if (b1 > b0) {
             for (int b = b0; b < b1; b++) {
                 float * ys = (float *) ((char *) sc - ((size_t) b * 8 * 16 + (size_t) rt * 16) * 4);
-                kern_g<8, 2, false, Q8>(wq, ws, rt, xr, ys, nullptr, 16, nb, b * 8);
+                kern_g<8, 2, false, MD>(wq, ws, rt, xr, ys, nullptr, 16, nb, b * 8);
                 for (int t = 0; t < 8; t++) memcpy(y + (size_t) (b * 8 + t) * ldy + (size_t) rt * 16, sc + t * 16, tail * 4);
             }
         }
@@ -482,16 +545,16 @@ static void run_tiles_r(const uint8_t * wq, const uint16_t * ws, int tlo, int th
             const uint8_t * xr1 = xr + (size_t) T8 * 8 * nb * 64;
             for (int t = 0; t < Tr; t++) {
                 float * ys = (float *) ((char *) sc - ((size_t) t * 16 + (size_t) rt * 16) * 4);
-                kern_rt<1, 4, 0, false, Q8>(wq, ws, rt, xr1, ys, nullptr, 16, nb, t);
+                kern_rt<1, 4, 0, false, MD>(wq, ws, rt, xr1, ys, nullptr, 16, nb, t);
                 memcpy(y + (size_t) (T8 * 8 + t) * ldy + (size_t) rt * 16, sc, tail * 4);
             }
         }
     }
 }
-template <bool GATHER, int PFD, bool Q8 = false>
+template <bool GATHER, int PFD, int MD = 0>
 static void run_tiles(const uint8_t * wq, const uint16_t * ws, int tlo, int thi, const uint8_t * xr,
                       float * y, float * const * yp, int ldy, int nb, int T) {
-    run_tiles_r<GATHER, PFD, Q8>(wq, ws, tlo, thi, xr, y, yp, ldy, nb, T, 0, T / 8, true);
+    run_tiles_r<GATHER, PFD, MD>(wq, ws, tlo, thi, xr, y, yp, ldy, nb, T, 0, T / 8, true);
 }
 
 // 2-D split of the gsz threads of one CMG: s token slices x (gsz/s) tile slices; picks the s (divisor of gsz,
@@ -525,6 +588,9 @@ static bool sdot_eligible(const struct ggml_tensor * t) {
     } else if (t->type == GGML_TYPE_Q6_K) {
         static const bool on = !(getenv("GGML_SDOT_Q6") && atoi(getenv("GGML_SDOT_Q6")) == 0);
         if (!on || t->ne[2] != 1) return false;
+    } else if (t->type == GGML_TYPE_Q4_G64) {
+        static const bool on = !(getenv("GGML_SDOT_G64") && atoi(getenv("GGML_SDOT_G64")) == 0);
+        if (!on || t->ne[0] % 64) return false;
     } else if (t->type != GGML_TYPE_Q4_0) return false;
     const int64_t K = t->ne[0], M = t->ne[1];
     if (t->ne[3] != 1 || K % 32) return false;
@@ -534,6 +600,8 @@ static bool sdot_eligible(const struct ggml_tensor * t) {
 }
 
 static inline bool sdot_is_q8(const struct ggml_tensor * t) { return t->type == GGML_TYPE_BF16 || t->type == GGML_TYPE_Q6_K; }
+static inline bool sdot_is_g64(const struct ggml_tensor * t) { return t->type == GGML_TYPE_Q4_G64; }
+static inline int sdot_mode(const struct ggml_tensor * t) { return sdot_is_q8(t) ? 1 : sdot_is_g64(t) ? 2 : 0; }
 
 static std::vector<int> sdot_cpu_list() {
     std::vector<int> v;
@@ -644,6 +712,28 @@ static void sdot_convert(struct ggml_tensor * t, const void * data) {
                                 for (int i = 0; i < 4; i++) {
                                     int q = (int) std::lrintf(xv[4 * g + i] * id); q = std::max(-127, std::min(127, q));
                                     wt[64 * g + 4 * r + i] = (uint8_t) (int8_t) q;
+                                }
+                        }
+                    }
+                continue;
+            }
+            if (sdot_is_g64(t)) {
+                // q4_g64 -> two q4_0-layout 32-blocks per 64-block: half h holds values 32 h .. 32 h + 31 (nibble h of qs[]),
+                // byte [64 j + 4 r + i] = value 4 j + i (low) | value 16 + 4 j + i (high); slot of block 2 bp = d, of 2 bp + 1 = m
+                const sdot_blk_g64 * sg = (const sdot_blk_g64 *) data + (size_t) e * M * (nb / 2);
+                for (int64_t rt = a; rt < b; rt++)
+                    for (int64_t bk = 0; bk < nb; bk++) {
+                        uint8_t * wt = wq + (size_t) (rt * nb + bk) * WBK;
+                        uint16_t * st = ws + (size_t) (rt * nb + bk) * 16;
+                        const int h = (int) (bk & 1);
+                        for (int r = 0; r < 16; r++) {
+                            if (rt * 16 + r >= M) { st[r] = 0; for (int j = 0; j < 4; j++) memset(wt + 64 * j + 4 * r, 0, 4); continue; }
+                            const sdot_blk_g64 * p = sg + (size_t) (rt * 16 + r) * (nb / 2) + bk / 2;
+                            st[r] = h ? p->m : p->d;
+                            for (int j = 0; j < 4; j++)
+                                for (int i = 0; i < 4; i++) {
+                                    const int lo = (p->qs[4 * j + i] >> (4 * h)) & 15, hi = (p->qs[16 + 4 * j + i] >> (4 * h)) & 15;
+                                    wt[64 * j + 4 * r + i] = (uint8_t) (lo | (hi << 4));
                                 }
                         }
                     }
@@ -768,12 +858,13 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             const int64_t ng = ghi - glo;
             if (ng > 0 && ((ng * nb + gsz - 1) / gsz) * 115 < ((ng + gsz - 1) / gsz) * nb * 100) {
                 const int64_t U = ng * nb;
-                auto ustart = [&](int ww) { return U * ww / gsz; };
+                const bool g64 = sdot_is_g64(src0);   // q4_g64: segments start on even blocks (pairs share one epilogue)
+                auto ustart = [&](int ww) { const int64_t v = U * ww / gsz; return g64 ? v & ~(int64_t) 1 : v; };
                 const int64_t u0 = ustart(w), u1 = ustart(w + 1);
                 if (u0 >= u1) return;
                 const int64_t len = u1 - u0, q0 = u0 % nb;
                 auto quant_blocks = [&](int64_t lo, int64_t hi) {
-                    for (int64_t bk = lo; bk < hi; bk++) quant_rec((const float *) src1->data + bk * 32, xr + (size_t) bk * 64);
+                    for (int64_t bk = lo; bk < hi; bk++) quant_rec_m(g64, (const float *) src1->data + bk * 32, xr + (size_t) bk * 64, bk);
                 };
                 if (len >= nb) quant_blocks(0, nb);
                 else if (q0 + len <= nb) quant_blocks(q0, q0 + len);
@@ -787,8 +878,9 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 for (int64_t u = u0; u < u1;) {
                     const int64_t tl = u / nb, bs = u % nb, be = std::min<int64_t>(nb, bs + (u1 - u));
                     const int rt = (int) (glo + tl);
-                    v_f32 acc = q8 ? kern_k<SDOT_PFD, true>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be)
-                                   : kern_k<SDOT_PFD, false>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be);
+                    v_f32 acc = q8  ? kern_k<SDOT_PFD, 1>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be)
+                              : g64 ? kern_k<SDOT_PFD, 2>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be)
+                                    : kern_k<SDOT_PFD, 0>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be);
                     if (bs != 0) {   // head of a tile owned by an earlier thread
                         for (int spin = 1; __atomic_load_n(&S[ith].flag, __ATOMIC_ACQUIRE) != 0; spin++) { __asm__ volatile("yield"); if ((spin & 1023) == 0) sched_yield(); }   // previous node's head not consumed yet (batched nodes)
                         svst1_f32(p32, S[ith].v, acc);
@@ -829,6 +921,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         static const bool tsplit_on = !(getenv("GGML_SDOT_TSPLIT") && atoi(getenv("GGML_SDOT_TSPLIT")) == 0);
         if (tsplit_on && km_on() && T >= 2 && T <= 16 && nth >= 8 && N < nth) {
             const int64_t C = std::min<int64_t>(T, (nth + N - 1) / N), W = N * C;
+            const bool g64 = sdot_is_g64(src0);
             const bool own = T * nb <= 256;
             uint8_t * rec = own ? rec_scratch((size_t) T * nb * 64) : (uint8_t *) GGML_PAD((uintptr_t) params->wdata, 256);
             auto tok_src = [&](int64_t t) {
@@ -842,13 +935,13 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                     const int64_t c = i % C, t0 = T * c / C, t1 = T * (c + 1) / C;
                     for (int64_t t = t0; t < t1; t++) if (!((done >> t) & 1)) {
                         const float * xt = tok_src(t);
-                        for (int64_t bk = 0; bk < nb; bk++) quant_rec(xt + bk * 32, rec + (size_t) (t * nb + bk) * 64);
+                        for (int64_t bk = 0; bk < nb; bk++) quant_rec_m(g64, xt + bk * 32, rec + (size_t) (t * nb + bk) * 64, bk);
                         done |= 1u << t;
                     }
                 }
             } else {
                 const int64_t items = T * nb, q0 = items * ith / nth, q1 = items * (ith + 1) / nth;
-                for (int64_t q = q0; q < q1; q++) quant_rec(tok_src(q / nb) + (q % nb) * 32, rec + (size_t) q * 64);
+                for (int64_t q = q0; q < q1; q++) quant_rec_m(g64, tok_src(q / nb) + (q % nb) * 32, rec + (size_t) q * 64, q % nb);
                 ggml_barrier(params->threadpool);
             }
             const uint8_t * wq = (const uint8_t *) src0->data;
@@ -861,8 +954,9 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 for (int64_t q = t0; q < t1; q += 4) {
                     tok_quad Q; Q.n = (int) std::min<int64_t>(4, t1 - q); Q.xbs = 64;
                     for (int j = 0; j < Q.n; j++) { Q.xb[j] = rec + (size_t) (q + j) * nb * 64; Q.yo[j] = (float *) ((char *) op->data + (size_t) (q + j) * op->nb[1]); }
-                    if (q8) kb_call<SDOT_PFD, true, false>(1, Q, wq, ws, (int) rt, (int) nb, vlast);
-                    else    kb_call<SDOT_PFD, false, false>(1, Q, wq, ws, (int) rt, (int) nb, vlast);
+                    if (q8)       kb_call<SDOT_PFD, 1, false>(1, Q, wq, ws, (int) rt, (int) nb, vlast);
+                    else if (g64) kb_call<SDOT_PFD, 2, false>(1, Q, wq, ws, (int) rt, (int) nb, vlast);
+                    else          kb_call<SDOT_PFD, 0, false>(1, Q, wq, ws, (int) rt, (int) nb, vlast);
                 }
             }
             return;
@@ -870,12 +964,13 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
 
         // 1. quantize activations (private copy per thread for decode, shared + barrier otherwise)
         const int64_t items = T * nb, i0 = priv ? 0 : items * ith / nth, i1 = priv ? items : items * (ith + 1) / nth;
+        const bool g64 = sdot_is_g64(src0);
         for (int64_t t = i0 / nb; t * nb < i1; t++) {   // divisions once per token, not per 32-float block
             const int64_t i13 = t / (ne11 * ne12), i12 = (t / ne11) % ne12, i11 = t % ne11;
             const float * xt = (const float *) ((const char *) src1->data + i11 * src1->nb[1] + i12 * src1->nb[2] + i13 * src1->nb[3]);
             const int64_t bl = std::max<int64_t>(0, i0 - t * nb), bh = std::min<int64_t>(nb, i1 - t * nb);
             const size_t base = rec_off(t, 0, T, nb), bstride = (t < (T / 8) * 8) ? 8 * 64 : 64;
-            for (int64_t b = bl; b < bh; b++) quant_rec(xt + b * 32, xr + base + (size_t) b * bstride);
+            for (int64_t b = bl; b < bh; b++) quant_rec_m(g64, xt + b * 32, xr + base + (size_t) b * bstride, b);
         }
         if (!priv) ggml_barrier(params->threadpool);
 
@@ -895,9 +990,14 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         static const bool pf = !(getenv("GGML_SDOT_PF") && atoi(getenv("GGML_SDOT_PF")) == 0);
         if (q8) {
             if (pf && T < 8 && (size_t) N * nb * 512 > ((size_t) 8 << 20))
-                run_tiles_r<false, SDOT_PFD, true>(wq, ws, (int) a, (int) b, xr, y, nullptr, (int) M, (int) nb, (int) T, b0, b1, do_rem);
+                run_tiles_r<false, SDOT_PFD, 1>(wq, ws, (int) a, (int) b, xr, y, nullptr, (int) M, (int) nb, (int) T, b0, b1, do_rem);
             else
-                run_tiles_r<false, 0, true>(wq, ws, (int) a, (int) b, xr, y, nullptr, (int) M, (int) nb, (int) T, b0, b1, do_rem);
+                run_tiles_r<false, 0, 1>(wq, ws, (int) a, (int) b, xr, y, nullptr, (int) M, (int) nb, (int) T, b0, b1, do_rem);
+        } else if (g64) {
+            if (pf && T < 8 && (size_t) N * nb * 256 > ((size_t) 8 << 20))
+                run_tiles_r<false, SDOT_PFD, 2>(wq, ws, (int) a, (int) b, xr, y, nullptr, (int) M, (int) nb, (int) T, b0, b1, do_rem);
+            else
+                run_tiles_r<false, 0, 2>(wq, ws, (int) a, (int) b, xr, y, nullptr, (int) M, (int) nb, (int) T, b0, b1, do_rem);
         } else if (pf && T < 8 && (size_t) N * nb * 256 > ((size_t) 8 << 20))
             run_tiles_r<false, SDOT_PFD>(wq, ws, (int) a, (int) b, xr, y, nullptr, (int) M, (int) nb, (int) T, b0, b1, do_rem);
         else
@@ -914,6 +1014,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const int64_t n_used = ids->ne[0], n_tok = ids->ne[1], ne11 = src1->ne[1], P = n_used * n_tok;
         const int ith = params->ith, nth = params->nth;
         uint8_t * rec = rec_scratch(priv_stride(op));
+        const bool g64 = sdot_is_g64(src0);
         int32_t eid[64];
         for (int64_t tk = 0; tk < n_tok; tk++)
             for (int64_t s = 0; s < n_used; s++) {
@@ -946,7 +1047,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                         const int64_t p = up[k][j], tk = p / n_used, s = p % n_used, r = tk * ne11 + s % ne11;
                         if (!((done2 >> r) & 1)) {
                             const float * x = (const float *) ((const char *) src1->data + (s % ne11) * src1->nb[1] + tk * src1->nb[2]);
-                            for (int64_t bk = 0; bk < nb; bk++) quant_rec(x + bk * 32, rec + (size_t) (r * nb + bk) * 64);
+                            for (int64_t bk = 0; bk < nb; bk++) quant_rec_m(g64, x + bk * 32, rec + (size_t) (r * nb + bk) * 64, bk);
                             done2 |= 1ull << r;
                         }
                         if (j % 4 == 0) { Q[nq].n = 0; Q[nq].xbs = 64; nq++; }
@@ -957,8 +1058,10 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                     }
                     const uint8_t * wq = (const uint8_t *) src0->data + (size_t) ue[k] * src0->nb[2];
                     const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * 256);
-                    if (moepf_g) blk_run<SDOT_PFD, false>(wq, ws, (int) t0, (int) (t0 + run), Q, nq, (int) nb, 0, 0);
-                    else         blk_run<0, false>(wq, ws, (int) t0, (int) (t0 + run), Q, nq, (int) nb, 0, 0);
+                    if (g64)          { if (moepf_g) blk_run<SDOT_PFD, 2>(wq, ws, (int) t0, (int) (t0 + run), Q, nq, (int) nb, 0, 0);
+                                        else         blk_run<0, 2>(wq, ws, (int) t0, (int) (t0 + run), Q, nq, (int) nb, 0, 0); }
+                    else if (moepf_g) blk_run<SDOT_PFD, 0>(wq, ws, (int) t0, (int) (t0 + run), Q, nq, (int) nb, 0, 0);
+                    else              blk_run<0, 0>(wq, ws, (int) t0, (int) (t0 + run), Q, nq, (int) nb, 0, 0);
                     i += run;
                 }
                 return;
@@ -987,15 +1090,17 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             const int64_t r = tk * ne11 + s % ne11;   // activation row slot in this thread's private records
             if (!((done >> r) & 1)) {
                 const float * x = (const float *) ((const char *) src1->data + (s % ne11) * src1->nb[1] + tk * src1->nb[2]);
-                for (int64_t bk = 0; bk < nb; bk++) quant_rec(x + bk * 32, rec + (size_t) (r * nb + bk) * 64);
+                for (int64_t bk = 0; bk < nb; bk++) quant_rec_m(g64, x + bk * 32, rec + (size_t) (r * nb + bk) * 64, bk);
                 done |= 1ull << r;
             }
             const uint8_t * wq = (const uint8_t *) src0->data + (size_t) eid[p] * src0->nb[2];
             const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * 256);
             float * row = (float *) ((char *) op->data + s * op->nb[1] + tk * op->nb[2]);
             float * const yp1[1] = { row };
-            if (moepf) run_tiles<true, SDOT_PFD>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1);
-            else       run_tiles<true, 0>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1);
+            if (g64)        { if (moepf) run_tiles<true, SDOT_PFD, 2>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1);
+                              else       run_tiles<true, 0, 2>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1); }
+            else if (moepf) run_tiles<true, SDOT_PFD>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1);
+            else            run_tiles<true, 0>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1);
             i += run;
         }
     }
@@ -1009,6 +1114,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         GGML_ASSERT(op->type == GGML_TYPE_F32 && op->nb[0] == 4);
         if (moe_priv(op)) { mul_mat_id_priv(params, op); return; }
         const moe_layout L = make_layout(op);
+        const bool g64 = sdot_is_g64(src0);
         const bool mst = moestat::on(); uint64_t ts[6] = {0, 0, 0, 0, 0, 0};
         if (mst) ts[0] = moestat::now();
         char * base = (char *) GGML_PAD((uintptr_t) params->wdata, 64);
@@ -1059,7 +1165,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             for (int64_t tk = tk0; tk < tk1; tk++) {
                 for (int64_t b = 0; b < nb; b++) {
                     if (ne11 == 1) {
-                        quant_rec((const float *) ((const char *) src1->data + tk * src1->nb[2]) + b * 32, tmp);
+                        quant_rec_m(g64, (const float *) ((const char *) src1->data + tk * src1->nb[2]) + b * 32, tmp, b);
                         for (int64_t s = 0; s < n_used; s++) {
                             const pair_t & p = rows[pos[tk * n_used + s]];
                             memcpy(rec + (size_t) start[p.e] * nb * 64 + rec_off(p.j, b, cnt[p.e], nb), tmp, 64);
@@ -1068,7 +1174,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                         for (int64_t s = 0; s < n_used; s++) {
                             const pair_t & p = rows[pos[tk * n_used + s]];
                             const float * x = (const float *) ((const char *) src1->data + (s % ne11) * src1->nb[1] + tk * src1->nb[2]) + b * 32;
-                            quant_rec(x, rec + (size_t) start[p.e] * nb * 64 + rec_off(p.j, b, cnt[p.e], nb));
+                            quant_rec_m(g64, x, rec + (size_t) start[p.e] * nb * 64 + rec_off(p.j, b, cnt[p.e], nb), b);
                         }
                     }
                 }
@@ -1106,7 +1212,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 const int64_t q = i / nb, b = i % nb;
                 const pair_t & p = rows[q];
                 const float * x = (const float *) ((const char *) src1->data + (p.slot % ne11) * src1->nb[1] + (int64_t) p.tok * src1->nb[2]) + b * 32;
-                quant_rec(x, rec + (size_t) start[p.e] * nb * 64 + rec_off(p.j, b, cnt[p.e], nb));
+                quant_rec_m(g64, x, rec + (size_t) start[p.e] * nb * 64 + rec_off(p.j, b, cnt[p.e], nb), b);
             }
         }
         if (mst) ts[3] = moestat::now();
@@ -1148,8 +1254,10 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             const int32_t e = act[ai];
             const uint8_t * wq = (const uint8_t *) src0->data + (size_t) e * src0->nb[2];
             const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * 256);
-            run_tiles<true, 0>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) start[e] * nb * 64, nullptr,
-                               yptr + start[e], 0, (int) nb, cnt[e]);
+            if (g64) run_tiles<true, 0, 2>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) start[e] * nb * 64, nullptr,
+                                           yptr + start[e], 0, (int) nb, cnt[e]);
+            else     run_tiles<true, 0>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) start[e] * nb * 64, nullptr,
+                                        yptr + start[e], 0, (int) nb, cnt[e]);
             i += run;
         }
         if (mst) { ts[5] = moestat::now(); moestat::add(ith, nth, ts); }
@@ -1186,7 +1294,7 @@ extern "C" bool ggml_sdot_batchable(const struct ggml_tensor * op, int nth) {
     if (op->op == GGML_OP_MUL_MAT)
         return op->src[1]->ne[1] * op->src[1]->ne[2] * op->src[1]->ne[3] == 1 && TT::dense_priv(op) && ggml_is_contiguous(op) && op->type == GGML_TYPE_F32;
     if (op->op == GGML_OP_MUL_MAT_ID)
-        return w->type == GGML_TYPE_Q4_0 && op->src[2] && op->src[2]->ne[1] == 1 && TT::moe_priv(op) && nth > 0;
+        return (w->type == GGML_TYPE_Q4_0 || w->type == GGML_TYPE_Q4_G64) && op->src[2] && op->src[2]->ne[1] == 1 && TT::moe_priv(op) && nth > 0;
     return false;
 }
 

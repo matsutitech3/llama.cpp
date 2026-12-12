@@ -85,6 +85,8 @@ set -u
 #   qg64   : quantize the BF16 GGUF (~/models/Qwen4-35B-A3B-BF16.gguf, made on the login node) to Q4_G64 (fork-local, per-64
 #            scale + min, least-squares search; once), then Q4_0 vs Q4_G64: file size, perplexity (32 x 512 tokens, same text),
 #            a greedy sample. Q4_G64 runs through the generic SVE dot product (no SDOT path yet).   expected ~30-40 min
+#   g64B   : Q4_G64 on the SDOT path vs Q4_0: greedy sample, pp512 and tg128 medians mirrored (A B B A, 3 reps each), perplexity
+#            of Q4_G64 on the SDOT path (same 32 x 512 text as qg64; generic path gave 4.8080)            expected ~25 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -155,6 +157,7 @@ case ${PART:-?} in
 stage) ;;
 test)
   echo "== test-sdot"; $B/test-sdot 2>&1 | grep -v OK | head -n 8; echo "(lines above are non-OK; none = pass)"
+  echo "== test-sdot, Q4_G64 tiles on every path"; SDOT_TEST_G64_ONLY=1 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK"
   echo "== test-sdot, fused gate/up/SwiGLU (dense + MoE)"; SDOT_TEST_GLU_ONLY=1 GGML_FUSE_GLU=1 GGML_FUSE_DEBUG=1 $B/test-sdot 2>&1 | grep -E "glu fused|FAIL|ALL OK"
   echo "== test-sdot, blocked multi-token kernel (dense 2..131 tokens, MoE verification grouped by expert, MoE prefill)"; SDOT_TEST_KM_ONLY=1 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK"
   echo "== test-sdot, batching of independent decode matmuls (gallocr buffer reuse, 4/8/12 threads) + 48 threads"; SDOT_TEST_BATCH_ONLY=1 SDOT_TEST_BIG=1 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK"
@@ -635,6 +638,31 @@ qg64)
     timeout -s KILL 900 $C -m $MM $PIN -lm none -p "$P" -n 48 --temp 0 --top-k 1 -no-cnv 2>/dev/null | tail -c 400 | tr '\n' ' '; echo
     t0=$(date +%s); timeout -s KILL 3600 $B/bin/llama-perplexity -m $MM $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   done
+  rm -f /tmp/ppl-$$.txt ;;
+g64B)
+  G=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf
+  [ -s "$G" ] || { echo "missing $G: run part qg64 first"; exit 1; }
+  BG="$B/bin/llama-bench -m $G -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none"
+  timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1; timeout -s KILL 300 $BG -p 64 -n 0 -r 1 > /dev/null 2>&1
+  C=$B/bin/llama-completion
+  P="The following is a detailed technical comparison of three supercomputers, covering their processors, memory systems, interconnects, cooling, power consumption, programming models and the scientific applications they were designed for. The first machine is"
+  echo "== greedy, Q4_G64 on the SDOT path"
+  GGML_SDOT_STATS=1 timeout -s KILL 600 $C -m $G $PIN -lm none -p "$P" -n 48 --temp 0 --top-k 1 -no-cnv 2>/tmp/g64s-$$.log | tail -c 300 | tr '\n' ' '; echo
+  grep -E "SDOT_STATS (converted|mul_mat)" /tmp/g64s-$$.log; rm -f /tmp/g64s-$$.log
+  echo "== pp512 / tg128 medians, mirrored"
+  for MM in "$M" "$G" "$G" "$M"; do
+    echo "-- $(basename $MM)"; timeout -s KILL 600 $B/bin/llama-bench -m $MM -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    t = 'pp%d' % d['n_prompt'] if d.get('n_prompt') else 'tg%d' % d.get('n_gen', 0)
+    if s: print('    %s median %.2f  min %.2f  max %.2f' % (t, st.median(s), min(s), max(s)))"
+  done
+  echo "== perplexity, Q4_G64 on the SDOT path"
+  cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
+  t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $G $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
 ppX)
   timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
