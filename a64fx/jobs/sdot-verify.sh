@@ -66,6 +66,8 @@ set -u
 #   aioT2  : same as aioT, on another node (aioT on fx09 showed GET_ROWS 330 ms in both arms: node problem)  ~4 min
 #   fzH    : FPCR.FZ16 too (GGML_FZ=2) vs defaults: greedy md5, perplexity, prefill per-op difference         ~9 min
 #   fzHT   : mirrored tg128 r=5 medians, defaults vs GGML_FZ=2                                             ~9 min
+#   kpeak  : SDOT prefill kernel ceiling: L1-resident weights (1 thread; 48 threads with one tile each), L2-resident,
+#            and streaming, kernels 8 and 88, T = 8 / 64. Tells whether the 8 TOPS limit is the inner loop or memory  ~5 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -512,6 +514,18 @@ fzH)
 fzHT)
   timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1
   for cfg in "GGML_X=0" "GGML_FZ=2" "GGML_FZ=2" "GGML_X=0"; do medrun "$cfg" -p 0 -n 128 -r 5; done ;;
+kpeak)
+  clang -O3 -mcpu=a64fx -msve-vector-bits=512 -pthread a64fx/bench/sdot_q4.c -o /tmp/sdot_q4-$$ -lm || { echo "sdot_q4 BUILD FAILED"; exit 1; }
+  echo "M,K,T,threads,copies,kern,barrier,us_per_op_min,us_per_op_med,GBps,TOPS   (peak: 0.511 TOPS per core, 24.5 per node)"
+  for k in 8 88; do
+    echo "== kern $k: 1 thread, L1-resident (16 rows x 1024 K = 8 KB of weights)"
+    for T in 8 64; do timeout -s KILL 120 /tmp/sdot_q4-$$ 16 1024 $T 1 1 20000 $k none | tail -n 1; done
+    echo "== kern $k: 48 threads, one 16-row tile each (L1-resident per thread)"
+    for T in 8 64; do timeout -s KILL 120 /tmp/sdot_q4-$$ 768 1024 $T 48 1 5000 $k hier | tail -n 1; done
+    echo "== kern $k: 48 threads, M=8192 K=2048, 1 copy (L2-resident per CMG) vs 4 copies (streaming)"
+    for c in 1 4; do timeout -s KILL 120 /tmp/sdot_q4-$$ 8192 2048 64 48 $c 30 $k hier | tail -n 1; done
+  done
+  rm -f /tmp/sdot_q4-$$ ;;
 ppX)
   timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
   C=$B/bin/llama-completion
