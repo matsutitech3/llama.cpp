@@ -1,0 +1,110 @@
+// Isolated op timing on the SDOT buffer: q4_0 vs q4_g64 weights, same shapes, same threads, interleaved A/B.
+// Usage: bench-g64 [nth] [reps]   (GGML_SDOT_Q4=1 required). Prints median / min us per call per shape and type.
+#include "ggml.h"
+#include "ggml-alloc.h"
+#include "ggml-backend.h"
+#include "ggml-cpu.h"
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <thread>
+#include <random>
+#include <vector>
+extern "C" ggml_backend_buffer_type_t ggml_backend_cpu_sdot_buffer_type(void);
+
+struct shape { const char * name; bool moe; int K, M, E, used, T; bool bcast; };
+
+struct prepared {
+    ggml_context * cw = nullptr, * ca = nullptr;
+    ggml_backend_buffer_t bw = nullptr, ba = nullptr;
+    ggml_cgraph * g = nullptr;
+};
+
+static std::mt19937 rng(7);
+
+static prepared prep(ggml_backend_t be, const shape & s, ggml_type WT) {
+    prepared p;
+    const int E = s.moe ? s.E : 1;
+    std::vector<float> wf((size_t) s.K * s.M * E);
+    std::normal_distribution<float> nd(0.f, 1.f);
+    for (auto & v : wf) v = nd(rng) * 0.02f;
+    std::vector<uint8_t> wq(ggml_row_size(WT, s.K) * (size_t) s.M * E);
+    {   // quantize rows in parallel (the q4_g64 scale/min search is slow single-threaded)
+        const int64_t rows = (int64_t) s.M * E; const int nt = std::max(1, (int) std::thread::hardware_concurrency());
+        std::vector<std::thread> th;
+        for (int i = 0; i < nt; i++) th.emplace_back([&, i] {
+            const int64_t r0 = rows * i / nt, r1 = rows * (i + 1) / nt;
+            if (r1 > r0) ggml_quantize_chunk(WT, wf.data() + (size_t) r0 * s.K, wq.data() + ggml_row_size(WT, s.K) * r0, 0, r1 - r0, s.K, nullptr);
+        });
+        for (auto & t : th) t.join();
+    }
+    ggml_init_params ip = { 1 << 20, nullptr, true };
+    p.cw = ggml_init(ip); p.ca = ggml_init(ip);
+    ggml_tensor * w = s.moe ? ggml_new_tensor_3d(p.cw, WT, s.K, s.M, E) : ggml_new_tensor_2d(p.cw, WT, s.K, s.M);
+    p.bw = ggml_backend_alloc_ctx_tensors_from_buft(p.cw, ggml_backend_cpu_sdot_buffer_type());
+    ggml_backend_tensor_set(w, wq.data(), 0, wq.size());
+    const int ne11 = s.moe ? (s.bcast ? 1 : s.used) : 1;
+    ggml_tensor * x = s.moe ? ggml_new_tensor_3d(p.ca, GGML_TYPE_F32, s.K, ne11, s.T) : ggml_new_tensor_2d(p.ca, GGML_TYPE_F32, s.K, s.T);
+    ggml_tensor * id = s.moe ? ggml_new_tensor_2d(p.ca, GGML_TYPE_I32, s.used, s.T) : nullptr;
+    ggml_tensor * o = s.moe ? ggml_mul_mat_id(p.ca, w, x, id) : ggml_mul_mat(p.ca, w, x);
+    p.g = ggml_new_graph(p.ca); ggml_build_forward_expand(p.g, o);
+    p.ba = ggml_backend_alloc_ctx_tensors(p.ca, be);
+    std::vector<float> xf((size_t) s.K * ne11 * s.T); for (auto & v : xf) v = nd(rng);
+    ggml_backend_tensor_set(x, xf.data(), 0, xf.size() * 4);
+    if (id) {
+        std::vector<int32_t> ids((size_t) s.used * s.T);
+        for (int t = 0; t < s.T; t++) {
+            std::vector<int> q(s.E); for (int i = 0; i < s.E; i++) q[i] = i; std::shuffle(q.begin(), q.end(), rng);
+            for (int u = 0; u < s.used; u++) ids[(size_t) t * s.used + u] = q[u];
+        }
+        ggml_backend_tensor_set(id, ids.data(), 0, ids.size() * 4);
+    }
+    return p;
+}
+
+static void release(prepared & p) { ggml_backend_buffer_free(p.ba); ggml_backend_buffer_free(p.bw); ggml_free(p.cw); ggml_free(p.ca); }
+
+int main(int argc, char ** argv) {
+    const int nth = argc > 1 ? atoi(argv[1]) : 48, reps = argc > 2 ? atoi(argv[2]) : 30;
+    if (!ggml_backend_cpu_sdot_buffer_type()) { printf("set GGML_SDOT_Q4=1\n"); return 1; }
+    ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+    const shape S[] = {
+        { "moe gate/up K2048 M512 T512 bcast", true, 2048, 512, 256, 8, 512, true },
+        { "moe gate/up K2048 M512 T512 rows ", true, 2048, 512, 256, 8, 512, false },
+        { "moe down    K512 M2048 T512 rows ", true, 512, 2048, 256, 8, 512, false },
+        { "moe gate/up K2048 M512 T1 bcast  ", true, 2048, 512, 256, 8, 1, true },
+        { "moe down    K512 M2048 T1 rows   ", true, 512, 2048, 256, 8, 1, false },
+        { "dense K2048 M12288 T512          ", false, 2048, 12288, 0, 0, 512, false },
+        { "dense K2048 M8192 T512           ", false, 2048, 8192, 0, 0, 512, false },
+        { "dense K2048 M512 T512            ", false, 2048, 512, 0, 0, 512, false },
+        { "dense K8192 M260 T512            ", false, 8192, 260, 0, 0, 512, false },
+        { "dense K2048 M12288 T1            ", false, 2048, 12288, 0, 0, 1, false },
+        { "dense K8192 M260 T1              ", false, 8192, 260, 0, 0, 1, false },
+        { "dense K4096 M2048 T1             ", false, 4096, 2048, 0, 0, 1, false },
+        { "dense K2048 M12288 T13 (rem)     ", false, 2048, 12288, 0, 0, 13, false },
+    };
+    const char * only = getenv("BG_ONLY");
+    printf("nth %d reps %d   (median / min us per call; q4_g64 vs q4_0)\n", nth, reps);
+    for (const shape & s : S) {
+        if (only && !strstr(s.name, only)) continue;
+        prepared P[2] = { prep(be, s, GGML_TYPE_Q4_0), prep(be, s, GGML_TYPE_Q4_G64) };
+        std::vector<double> t[2];
+        for (int r = 0; r < reps + 3; r++)
+            for (int v = 0; v < 2; v++) {
+                const int vv = (r & 1) ? 1 - v : v;   // alternate the order
+                auto a = std::chrono::steady_clock::now();
+                ggml_backend_graph_compute(be, P[vv].g);
+                auto b = std::chrono::steady_clock::now();
+                if (r >= 3) t[vv].push_back(std::chrono::duration<double, std::micro>(b - a).count());
+            }
+        double med[2], mn[2];
+        for (int v = 0; v < 2; v++) { std::sort(t[v].begin(), t[v].end()); med[v] = t[v][t[v].size() / 2]; mn[v] = t[v][0]; }
+        printf("%s  q4_0 %9.1f / %9.1f   q4_g64 %9.1f / %9.1f   %+6.1f%%\n", s.name, med[0], mn[0], med[1], mn[1], 100.0 * (med[1] - med[0]) / med[0]);
+        fflush(stdout);
+        release(P[0]); release(P[1]);
+    }
+    ggml_backend_free(be);
+    return 0;
+}
