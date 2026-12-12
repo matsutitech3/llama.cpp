@@ -42,7 +42,9 @@ void ggml_cl_lightning_indexer(ggml_backend_t backend, const ggml_tensor * src0,
     int use_shuffle = head_size == 128 && backend_ctx->has_khr_subgroup_shuffle && n_heads >= 32 && ggml_nelements(dst) >= 1024;
     // Prefill with few heads: tile 8 tokens per work-group so K is reused and closed mask tiles are skipped.
     static const bool tile_enabled = []() { const char * e = getenv("GGML_OCL_INDEXER_TILE"); return !e || atoi(e) != 0; }();
-    const bool tiled = tile_enabled && head_size == 128 && backend_ctx->has_khr_subgroup_shuffle && n_heads < 32 && n_tokens >= 8;
+    // Decode (one token) takes the same tile: 4 keys per group in registers, 16 lanes each, no barriers per head (GGML_OCL_INDEXER_DECODE_TILE=0 restores the generic kernel).
+    static const bool decode_tile = []() { const char * e = getenv("GGML_OCL_INDEXER_DECODE_TILE"); return !e || atoi(e) != 0; }();
+    const bool tiled = tile_enabled && head_size == 128 && backend_ctx->has_khr_subgroup_shuffle && n_heads < 32 && (n_tokens >= 8 || (decode_tile && n_tokens >= 1));
     if (tiled) { use_shuffle = 2; }
     // BF16 tensors are stored as F16 on the device.
     const int type_k = src1->type == GGML_TYPE_F32 ? 0 : 1;
