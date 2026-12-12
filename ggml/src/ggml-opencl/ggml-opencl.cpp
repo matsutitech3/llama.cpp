@@ -1519,6 +1519,11 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
             }
         }
 
+        if (node->op == GGML_OP_UNARY && !backend_ctx->disable_fusion && ggml_cl_dsv4_hc_post_gate_can_fuse(cgraph, i)) {
+            ggml_cl_dsv4_hc_post_gate(backend, cgraph, i);
+            i += 2;
+            continue;
+        }
         if (node->op == GGML_OP_SOFT_MAX && !backend_ctx->disable_fusion && ggml_opencl_topk_moe_can_fuse(cgraph, i)) {
             ggml_opencl_topk_moe_run(backend, cgraph, i);
             i += 9;
