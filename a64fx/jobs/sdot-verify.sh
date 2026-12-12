@@ -70,6 +70,8 @@ set -u
 #            and streaming, kernels 8 and 88, T = 8 / 64. Tells whether the 8 TOPS limit is the inner loop or memory  ~5 min
 #   kpeak2 : new multi-tile g-outer kernels (one activation broadcast feeds 2 or 4 tiles: 241 242 421 222) vs 88 and 181:
 #            --check, 1 thread L1-resident, 48 threads L1/L2-resident, 48 threads streaming M=8192 K=2048    expected ~4 min
+#   peak   : pure instruction throughput (no loads): SDOT, FMLA, SDOT+FMLA, SDOT+ld1rw, indexed SDOT, SDOT latency, AND,
+#            SDOT+AND; measured core clock; 1 and 48 threads. Settles the real SDOT peak                   expected ~2 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -540,6 +542,11 @@ kpeak2)
     timeout -s KILL 120 /tmp/sdot_q4-$$ 8192 2048 64 48 4 30 $k hier | tail -n 1
   done
   rm -f /tmp/sdot_q4-$$ ;;
+peak)
+  clang -O2 -mcpu=a64fx -msve-vector-bits=512 -pthread a64fx/bench/peak.c -o /tmp/peak-$$ || { echo "peak BUILD FAILED"; exit 1; }
+  echo "cpufreq: $(cat /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq 2>/dev/null) kHz max, $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null) kHz now; lscpu: $(lscpu 2>/dev/null | grep -iE 'MHz|Model name' | tr -s ' ' | tr '\n' ';')"
+  for nt in 1 48; do timeout -s KILL 120 /tmp/peak-$$ $nt; done
+  rm -f /tmp/peak-$$ ;;
 ppX)
   timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
   C=$B/bin/llama-completion
