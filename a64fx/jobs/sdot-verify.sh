@@ -78,6 +78,8 @@ set -u
 #            and the 905 skeleton: --check, 1 thread L1-resident, 48 threads streaming M=9216 K=2048 T=48   expected ~3 min
 #   kasm   : hand-scheduled inline-asm 3-tile x 8-token kernel (3801, gen_k38.py) vs 88 / 241 / 3800 and the 905 skeleton:
 #            --check, 1 thread L1-resident, 48 threads streaming M=9216 K=2048 T=48                       expected ~3 min
+#   kasm2  : ablations of the hand-scheduled 3x8 kernel 3801 (timing only): no L1 result load/store, no -8*sum init, no unpack,
+#            no broadcasts, all four, no epilogue, SDOT + weight loads only; 1 thread L1 and 48 threads streaming  ~3 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -579,6 +581,17 @@ kasm)
   echo "M,K,T,threads,copies,kern,barrier,us_per_op_min,us_per_op_med,GBps,TOPS   (SDOT issue ceiling 0.451 TOPS per core; 3801 instruction-mix bound ~0.30)"
   for k in 88 241 905 3800 3801; do
     echo "== kern $k"
+    timeout -s KILL 120 /tmp/sdot_q4-$$ 96 256 48 1 1 20000 $k none | tail -n 1
+    timeout -s KILL 120 /tmp/sdot_q4-$$ 9216 2048 48 48 4 30 $k hier | tail -n 1
+  done
+  rm -f /tmp/sdot_q4-$$ ;;
+kasm2)
+  clang -O3 -mcpu=a64fx -msve-vector-bits=512 -pthread a64fx/bench/sdot_q4.c -o /tmp/sdot_q4-$$ -lm || { echo "sdot_q4 BUILD FAILED"; exit 1; }
+  echo "M,K,T,threads,copies,kern,barrier,us_per_op_min,us_per_op_med,GBps,TOPS   (SDOT issue ceiling 0.451 TOPS per core)"
+  for k in 3801 3802 3803 3804 3805 3806 3807 3808; do
+    case $k in 3801) n="full (467 instr/block)";; 3802) n="no L1 result ld/st (419)";; 3803) n="no -8*sum init (443)";; 3804) n="no unpack (443)";;
+               3805) n="no broadcasts (405)";; 3806) n="all four removed (309)";; 3807) n="no epilogue at all, no result ld/st (333)";; 3808) n="SDOT + weight loads only (223)";; esac
+    echo "== $k $n"
     timeout -s KILL 120 /tmp/sdot_q4-$$ 96 256 48 1 1 20000 $k none | tail -n 1
     timeout -s KILL 120 /tmp/sdot_q4-$$ 9216 2048 48 48 4 30 $k hier | tail -n 1
   done

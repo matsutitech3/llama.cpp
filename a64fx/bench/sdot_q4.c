@@ -327,25 +327,34 @@ DEF_KERNEL_M(m16, 1, 6)
 // Hand-scheduled 3-tile x 8-token kernel: the per-block body is generated inline asm (gen_k38.py -> k38_asm.h, 24 accumulators,
 // next group's weights in a second register set, float results in L1). The C loop only advances the pointers.
 #include "k38_asm.h"
-static __attribute__((noinline)) void k38a(const uint8_t * wq, const uint16_t * ws, int rt0,
-        const uint8_t * xr, float * y, int ldy, int nb, int t0) {
-    const uint8_t * w0 = wq + (size_t) rt0 * nb * 256, * w1 = w0 + (size_t) nb * 256, * w2 = w1 + (size_t) nb * 256;
-    const uint16_t * s0 = ws + (size_t) rt0 * nb * 16, * s1 = s0 + (size_t) nb * 16, * s2 = s1 + (size_t) nb * 16;
-    const uint8_t * xp = xr + ((size_t) (t0 / 8) * nb) * 8 * 64;
-    float resm[24 * 16] __attribute__((aligned(256)));
-    memset(resm, 0, sizeof resm);
-    for (int b = 0; b < nb; b++) {
-        __asm__ volatile(K38_BLOCK_ASM
-            :
-            : [w0] "r"(w0), [w1] "r"(w1), [w2] "r"(w2), [s0] "r"(s0), [s1] "r"(s1), [s2] "r"(s2), [xp] "r"(xp), [res] "r"(resm)
-            : "x9", "x10", "x11", "p0", "p1", "memory",
-              "z0", "z1", "z2", "z3", "z4", "z5", "z6", "z7", "z8", "z9", "z10", "z11", "z12", "z13", "z14", "z15",
-              "z16", "z17", "z18", "z19", "z20", "z21", "z22", "z23", "z24", "z25", "z26", "z27", "z28", "z29", "z30", "z31");
-        w0 += 256; w1 += 256; w2 += 256; s0 += 16; s1 += 16; s2 += 16; xp += 8 * 64;
-    }
-    for (int r = 0; r < 3; r++) for (int t = 0; t < 8; t++)
-        memcpy(y + (size_t) (t0 + t) * ldy + (size_t) r * 16, resm + 16 * (8 * r + t), 64);
+#define DEF_K38(NAME, BODY)                                                                        \
+static __attribute__((noinline)) void NAME(const uint8_t * wq, const uint16_t * ws, int rt0,       \
+        const uint8_t * xr, float * y, int ldy, int nb, int t0) {                                  \
+    const uint8_t * w0 = wq + (size_t) rt0 * nb * 256, * w1 = w0 + (size_t) nb * 256, * w2 = w1 + (size_t) nb * 256; \
+    const uint16_t * s0 = ws + (size_t) rt0 * nb * 16, * s1 = s0 + (size_t) nb * 16, * s2 = s1 + (size_t) nb * 16; \
+    const uint8_t * xp = xr + ((size_t) (t0 / 8) * nb) * 8 * 64;                                   \
+    float resm[24 * 16] __attribute__((aligned(256)));                                             \
+    memset(resm, 0, sizeof resm);                                                                  \
+    for (int b = 0; b < nb; b++) {                                                                 \
+        __asm__ volatile(BODY                                                                      \
+            :                                                                                      \
+            : [w0] "r"(w0), [w1] "r"(w1), [w2] "r"(w2), [s0] "r"(s0), [s1] "r"(s1), [s2] "r"(s2), [xp] "r"(xp), [res] "r"(resm) \
+            : "x9", "x10", "x11", "p0", "p1", "memory",                                            \
+              "z0", "z1", "z2", "z3", "z4", "z5", "z6", "z7", "z8", "z9", "z10", "z11", "z12", "z13", "z14", "z15", \
+              "z16", "z17", "z18", "z19", "z20", "z21", "z22", "z23", "z24", "z25", "z26", "z27", "z28", "z29", "z30", "z31"); \
+        w0 += 256; w1 += 256; w2 += 256; s0 += 16; s1 += 16; s2 += 16; xp += 8 * 64;               \
+    }                                                                                              \
+    for (int r = 0; r < 3; r++) for (int t = 0; t < 8; t++)                                        \
+        memcpy(y + (size_t) (t0 + t) * ldy + (size_t) r * 16, resm + 16 * (8 * r + t), 64);       \
 }
+DEF_K38(k38a, K38_BLOCK_ASM)
+DEF_K38(k38_nores, K38_NORES_ASM)
+DEF_K38(k38_noinit, K38_NOINIT_ASM)
+DEF_K38(k38_nounp, K38_NOUNP_ASM)
+DEF_K38(k38_nobc, K38_NOBC_ASM)
+DEF_K38(k38_skel, K38_SKEL_ASM)
+DEF_K38(k38_noepi, K38_NOEPI_ASM)
+DEF_K38(k38_sdot, K38_SDOT_ASM)
 
 
 DEF_KERNEL(k1_rt4, 4, 1, 4)
@@ -479,6 +488,13 @@ static void run_slice(int kern, const uint8_t * wq, const uint16_t * ws, int n_t
         case 181: big = g181;  rt_big = 1; one = g181;   tk = 8; break;
         case 3800: big = m38;  rt_big = 3; one = m18;    tk = 8; break;
         case 3801: big = k38a; rt_big = 3; one = m18;    tk = 8; break;
+        case 3802: big = k38_nores;  rt_big = 3; one = m18; tk = 8; break;
+        case 3803: big = k38_noinit; rt_big = 3; one = m18; tk = 8; break;
+        case 3804: big = k38_nounp;  rt_big = 3; one = m18; tk = 8; break;
+        case 3805: big = k38_nobc;   rt_big = 3; one = m18; tk = 8; break;
+        case 3806: big = k38_skel;   rt_big = 3; one = m18; tk = 8; break;
+        case 3807: big = k38_noepi;  rt_big = 3; one = m18; tk = 8; break;
+        case 3808: big = k38_sdot;   rt_big = 3; one = m18; tk = 8; break;
         case 2800: big = m28;  rt_big = 2; one = m18;    tk = 8; break;
         case 4600: big = m46;  rt_big = 4; one = m16;    tk = 6; break;
         case 900: big = a_full;  rt_big = 2; one = a_full1; tk = 4; break;
@@ -530,7 +546,7 @@ static uint8_t * make_xr(const int8_t * q, const float * d, int T, int K, int TK
     return xr;
 }
 
-static int tk_of(int kern) { return kern == 3800 || kern == 3801 || kern == 2800 ? 8 : kern == 4600 ? 6 : (kern >= 900 && kern <= 905) || kern == 241 || kern == 242 ? 4 : kern == 421 || kern == 222 ? 2 : kern == 181 ? 8 : kern == 88 ? 8 : kern == 66 ? 6 : kern == 308 || kern == 208 ? 8 : kern == 212 ? 12 : kern == 116 ? 16 : kern == 406 ? 6 : kern; }
+static int tk_of(int kern) { return (kern >= 3800 && kern <= 3808) || kern == 2800 ? 8 : kern == 4600 ? 6 : (kern >= 900 && kern <= 905) || kern == 241 || kern == 242 ? 4 : kern == 421 || kern == 222 ? 2 : kern == 181 ? 8 : kern == 88 ? 8 : kern == 66 ? 6 : kern == 308 || kern == 208 ? 8 : kern == 212 ? 12 : kern == 116 ? 16 : kern == 406 ? 6 : kern; }
 
 static int check(void) {
     int bad = 0;
