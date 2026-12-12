@@ -160,6 +160,8 @@ static const llm_fused_op_probe llm_fused_op_top_k_mask_probe = {
     /*.n_tokens_per_seq =*/ 1,
 };
 
+static void llama_hybrid_prefault();
+
 llama_context::llama_context(
         const llama_model & model,
               llama_context_params params) :
@@ -599,6 +601,8 @@ llama_context::llama_context(
 
         sched_reserve();
 
+        llama_hybrid_prefault();
+
         if (!cparams.flash_attn) {
             if (ggml_is_quantized(params.type_v)) {
                 throw std::runtime_error("quantized V cache was requested, but this requires Flash Attention");
@@ -785,6 +789,21 @@ static void llama_hybrid_set_active(uint32_t n_tokens) {
     }();
     if (fn) {
         fn(n_tokens >= min_tokens);
+    }
+}
+
+static void llama_hybrid_prefault() {
+    static auto * fn = []() -> void (*)(void) {
+        for (size_t i = 0; i < ggml_backend_reg_count(); ++i) {
+            auto * f = (void (*)(void)) ggml_backend_reg_get_proc_address(ggml_backend_reg_get(i), "ggml_backend_opencl_hybrid_prefault");
+            if (f) {
+                return f;
+            }
+        }
+        return nullptr;
+    }();
+    if (fn) {
+        fn();
     }
 }
 

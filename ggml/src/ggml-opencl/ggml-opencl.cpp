@@ -1096,8 +1096,15 @@ struct ggml_backend_opencl_host_buffer_context {
     ggml_backend_opencl_context * backend_ctx = nullptr;
 };
 
+static std::mutex g_cl_hy_bufs_mtx;
+static std::vector<ggml_backend_opencl_host_buffer_context *> g_cl_hy_bufs;
+
 static void ggml_cl_hy_buffer_free(ggml_backend_buffer_t buffer) {
     auto * ctx = (ggml_backend_opencl_host_buffer_context *) buffer->context;
+    {
+        std::lock_guard<std::mutex> lk(g_cl_hy_bufs_mtx);
+        g_cl_hy_bufs.erase(std::remove(g_cl_hy_bufs.begin(), g_cl_hy_bufs.end(), ctx), g_cl_hy_bufs.end());
+    }
     if (ctx->mem) {
         CL_CHECK(clEnqueueUnmapMemObject(ctx->backend_ctx->queue, ctx->mem, ctx->base, 0, NULL, NULL));
         CL_CHECK(clFinish(ctx->backend_ctx->queue));
@@ -1212,6 +1219,10 @@ static ggml_backend_buffer_t ggml_cl_hy_buft_alloc_buffer(ggml_backend_buffer_ty
     ctx->base        = base;
     ctx->size        = alloc;
     ctx->backend_ctx = backend_ctx;
+    {
+        std::lock_guard<std::mutex> lk(g_cl_hy_bufs_mtx);
+        g_cl_hy_bufs.push_back(ctx);
+    }
     return ggml_backend_buffer_init(buft, ggml_cl_hy_buffer_interface, ctx, size);
 }
 
@@ -2669,6 +2680,51 @@ static ggml_backend_dev_t ggml_backend_opencl_reg_device_get(ggml_backend_reg_t 
     GGML_UNUSED(index);
 }
 
+// The first GPU access to each page of the shared buffers is slow (the driver maps the pages on demand, ~2 s for
+// the 18 GB of weights), which would otherwise land on the first prompt of a server. Touch one word per 4 KiB page
+// of every host buffer once, at context creation.
+static void ggml_backend_opencl_hybrid_prefault(void) {
+    if (!ggml_cl_hy_enabled() || !ggml_cl_hy_gpu_allowed()) {
+        return;
+    }
+    static const char * src =
+        "kernel void hy_touch(global const uint * p, global uint * out, ulong n_pages) {\n"
+        "    ulong i = get_global_id(0);\n"
+        "    if (i < n_pages) { uint v = p[i * 1024]; if (v == 0x9e3779b9u) { out[0] = v; } }\n"
+        "}\n";
+    std::lock_guard<std::mutex> lk(g_cl_hy_bufs_mtx);
+    if (g_cl_hy_bufs.empty()) {
+        return;
+    }
+    ggml_backend_opencl_context * bc = g_cl_hy_bufs[0]->backend_ctx;
+    const int64_t t0 = ggml_time_ms();
+    cl_int err;
+    cl_program prog = clCreateProgramWithSource(bc->context, 1, &src, NULL, &err);
+    if (err != CL_SUCCESS) { return; }
+    if (clBuildProgram(prog, 1, &bc->device, "", NULL, NULL) != CL_SUCCESS) { clReleaseProgram(prog); return; }
+    cl_kernel k = clCreateKernel(prog, "hy_touch", &err);
+    cl_mem out = clCreateBuffer(bc->context, CL_MEM_READ_WRITE, 4096, NULL, &err);
+    if (err == CL_SUCCESS && k) {
+        size_t total = 0;
+        for (auto * c : g_cl_hy_bufs) {
+            const cl_ulong n_pages = (cl_ulong) (c->size / 4096);
+            if (n_pages == 0) { continue; }
+            CL_CHECK(clSetKernelArg(k, 0, sizeof(cl_mem), &c->mem));
+            CL_CHECK(clSetKernelArg(k, 1, sizeof(cl_mem), &out));
+            CL_CHECK(clSetKernelArg(k, 2, sizeof(cl_ulong), &n_pages));
+            const size_t local  = 64;
+            const size_t global = ((size_t) n_pages + local - 1) / local * local;
+            CL_CHECK(clEnqueueNDRangeKernel(bc->queue, k, 1, NULL, &global, &local, 0, NULL, NULL));
+            total += c->size;
+        }
+        CL_CHECK(clFinish(bc->queue));
+        GGML_LOG_INFO("%s: touched %.1f GiB of shared buffers in %lld ms\n", __func__, total / 1073741824.0, (long long) (ggml_time_ms() - t0));
+    }
+    if (out) { clReleaseMemObject(out); }
+    if (k) { clReleaseKernel(k); }
+    clReleaseProgram(prog);
+}
+
 static void ggml_backend_opencl_hybrid_set_active(bool active) {
     g_cl_hy_active.store(active ? 1 : 0, std::memory_order_relaxed);
 }
@@ -2676,6 +2732,10 @@ static void ggml_backend_opencl_hybrid_set_active(bool active) {
 static void * ggml_backend_opencl_reg_get_proc_address(ggml_backend_reg_t reg, const char * name) {
     if (strcmp(name, "ggml_backend_opencl_hybrid_set_active") == 0) {
         void (*fct)(bool) = ggml_backend_opencl_hybrid_set_active;
+        return (void *) fct;
+    }
+    if (strcmp(name, "ggml_backend_opencl_hybrid_prefault") == 0) {
+        void (*fct)(void) = ggml_backend_opencl_hybrid_prefault;
         return (void *) fct;
     }
     return nullptr;
