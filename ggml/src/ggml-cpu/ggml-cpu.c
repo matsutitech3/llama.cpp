@@ -641,7 +641,7 @@ static void ggml_barrier_tree(struct ggml_threadpool * tp, int ith, int nth) {
     atomic_store_explicit(&tp->bar_g[g].v, e, memory_order_release);
 }
 
-// ---- decode weight lookahead (GGML_CPU_LOOKAHEAD=1) ----
+// ---- decode weight lookahead (default on, GGML_CPU_LOOKAHEAD=0 disables) ----
 // zc10/zc11 (Snapdragon X2, 12 prime threads): a decode q4_0 matmul whose weights sit in cache runs at 190-215 GB/s, cold
 // at 65-128 GB/s (1.2 MB: 16.5 vs 6 us; 14 MB: 112 vs 74 us). PRFM hints are mostly dropped; real loads work. So while a
 // thread waits at a barrier it loads, with ordinary loads, the rows it will itself read in the next dense decode matmuls
@@ -650,6 +650,8 @@ static void ggml_barrier_tree(struct ggml_threadpool * tp, int ith, int nth) {
 static int      g_la_on     = 0;
 static int      g_la_depth  = 2;                  // GGML_CPU_LOOKAHEAD_DEPTH: matmuls ahead of the current node
 static size_t   g_la_budget = 1536u * 1024u;      // GGML_CPU_LOOKAHEAD_KB: bytes per thread ahead of the current node
+static size_t   g_la_maxbytes = 0;                // GGML_CPU_LOOKAHEAD_MAXMB: only matmuls with weights <= this (0 = all)
+static int      g_la_skipmm = 0;                  // GGML_CPU_LOOKAHEAD_SKIPMM=1: do not load while waiting after a matmul (others still stream)
 static int    * g_la_tgt    = NULL;               // node indices of the dense decode matmuls of the current graph
 static int      g_la_ntgt   = 0, g_la_cap = 0;
 static const struct ggml_cgraph * g_la_graph = NULL;
@@ -662,6 +664,7 @@ static bool ggml_la_is_target(const struct ggml_tensor * n) {
     if (b->ne[1] != 1 || b->ne[2] != 1 || b->ne[3] != 1) { return false; }
     if (a->op != GGML_OP_NONE || a->view_src || !a->data || a->ne[2] != 1 || a->ne[3] != 1) { return false; }
     if (ggml_get_op_params_i32(n, 1) == GGML_HINT_SRC0_IS_HADAMARD) { return false; }
+    if (g_la_maxbytes && ggml_nbytes(a) > g_la_maxbytes) { return false; }
     return true;
 }
 
@@ -721,6 +724,10 @@ static void ggml_la_thread_begin(int ith, int nth) {
 static bool ggml_la_step(void) {
     if (g_la_ith < 0 || g_la_nth < 2) { return false; }
     const int cur = g_la_cur;
+    if (g_la_skipmm && cur >= 0) {
+        const enum ggml_op op = g_la_graph->nodes[cur]->op;
+        if (op == GGML_OP_MUL_MAT || op == GGML_OP_MUL_MAT_ID) { return false; }
+    }
     int base = g_la.base;
     while (base < g_la_ntgt && g_la_tgt[base] <= cur) { base++; }
     if (base != g_la.base) {
@@ -4573,7 +4580,11 @@ void ggml_cpu_init(void) {
             env = getenv("GGML_CPU_BARRIER_GROUP");
             if (env != NULL && atoi(env) >= 1) { g_bar_group = atoi(env); }
             env = getenv("GGML_CPU_LOOKAHEAD");
-            g_la_on = (env != NULL && atoi(env) == 1);
+            g_la_on = !(env != NULL && atoi(env) == 0);   // default on (m34: +4.8% depth 0, +2.6% at 16K, bit-identical output)
+            env = getenv("GGML_CPU_LOOKAHEAD_MAXMB");
+            if (env != NULL && atof(env) > 0) { g_la_maxbytes = (size_t) (atof(env) * 1e6); }
+            env = getenv("GGML_CPU_LOOKAHEAD_SKIPMM");
+            g_la_skipmm = (env != NULL && atoi(env) == 1);
             env = getenv("GGML_CPU_LOOKAHEAD_DEPTH");
             if (env != NULL && atoi(env) >= 1) { g_la_depth = atoi(env); }
             env = getenv("GGML_CPU_LOOKAHEAD_STATS");
