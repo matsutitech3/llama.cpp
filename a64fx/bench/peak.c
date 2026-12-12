@@ -19,6 +19,8 @@ static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
 #define FMLA(i)  "fmla z" #i ".s, p0/m, z28.s, z29.s\n"
 #define SDOTI(i) "sdot z" #i ".s, z28.b, z5.b[1]\n"
 #define AND(i)   "and z" #i ".b, z" #i ".b, #0x0f\n"
+#define MLAI(i)  "mla z" #i ".s, p0/m, z28.s, z29.s\n"
+#define TBL(i)   "tbl z" #i ".b, {z28.b}, z29.b\n"
 #define CLOB "z0","z1","z2","z3","z4","z5","z6","z7","z8","z9","z10","z11","z12","z13","z14","z15","z16","z17","z18","z19","z20","z21","z22","z23","z24","z25","z26","z27","z28","z29","p0","memory"
 
 static long ITERS = 2000000;
@@ -54,6 +56,16 @@ static void run_test(int id, const int32_t * mem) {
     case 7:  // 12 SDOT + 4 AND (unpack share in the kernels)
         __asm__ volatile("ptrue p0.s\n1:\n" SDOT(0) SDOT(1) SDOT(2) AND(12) SDOT(3) SDOT(4) SDOT(5) AND(13) SDOT(6) SDOT(7) SDOT(8) AND(14) SDOT(9) SDOT(10) SDOT(11) AND(15)
                          "subs %0, %0, #1\n b.ne 1b\n" : "+r"(n) :: CLOB); break;
+    case 9:  // 16 independent integer MLA (.s): Q4_K sub-block scale applied in the integer domain
+        __asm__ volatile("ptrue p0.s\n1:\n" R16(MLAI) "subs %0, %0, #1\n b.ne 1b\n" : "+r"(n) :: CLOB); break;
+    case 10: // 12 SDOT + 4 integer MLA (one scale MLA per 8 SDOT would be lighter than this mix)
+        __asm__ volatile("ptrue p0.s\n1:\n" SDOT(0) SDOT(1) SDOT(2) MLAI(12) SDOT(3) SDOT(4) SDOT(5) MLAI(13) SDOT(6) SDOT(7) SDOT(8) MLAI(14) SDOT(9) SDOT(10) SDOT(11) MLAI(15)
+                         "subs %0, %0, #1\n b.ne 1b\n" : "+r"(n) :: CLOB); break;
+    case 11: // 16 independent TBL (.b): non-linear 4-bit grids (IQ4_NL / IQ4_XS) unpack through a 16-entry table
+        __asm__ volatile("ptrue p0.s\n1:\n" R16(TBL) "subs %0, %0, #1\n b.ne 1b\n" : "+r"(n) :: CLOB); break;
+    case 12: // 12 SDOT + 4 TBL
+        __asm__ volatile("ptrue p0.s\n1:\n" SDOT(0) SDOT(1) SDOT(2) TBL(12) SDOT(3) SDOT(4) SDOT(5) TBL(13) SDOT(6) SDOT(7) SDOT(8) TBL(14) SDOT(9) SDOT(10) SDOT(11) TBL(15)
+                         "subs %0, %0, #1\n b.ne 1b\n" : "+r"(n) :: CLOB); break;
     case 8:  // clock calibration: 16 dependent scalar adds (1-cycle latency) per iteration
         __asm__ volatile("mov x9, #0\n1:\n"
             "add x9, x9, #1\n add x9, x9, #1\n add x9, x9, #1\n add x9, x9, #1\n add x9, x9, #1\n add x9, x9, #1\n add x9, x9, #1\n add x9, x9, #1\n"
@@ -61,8 +73,8 @@ static void run_test(int id, const int32_t * mem) {
             "subs %0, %0, #1\n b.ne 1b\n" : "+r"(n) :: "x9", "memory"); break;
     }
 }
-static const char * names[] = {"16 SDOT", "16 FMLA fp32", "8 SDOT + 8 FMLA", "16 SDOT + 16 ld1rw", "16 SDOT indexed", "SDOT dependent chain (latency)", "16 AND", "12 SDOT + 4 AND"};
-static const int nop[] = {16, 16, 16, 16, 16, 16, 16, 16};   // tested ops per iteration (the latency row: 16 chained)
+static const char * names[] = {"16 SDOT", "16 FMLA fp32", "8 SDOT + 8 FMLA", "16 SDOT + 16 ld1rw", "16 SDOT indexed", "SDOT dependent chain (latency)", "16 AND", "12 SDOT + 4 AND", "", "16 MLA int32", "12 SDOT + 4 MLA int32", "16 TBL", "12 SDOT + 4 TBL"};
+static const int nop[] = {16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16};   // tested ops per iteration (the latency row: 16 chained)
 
 static int nthreads = 1;
 static pthread_barrier_t bar;
@@ -92,7 +104,8 @@ int main(int argc, char ** argv) {
     const double ghz = argc > 2 ? atof(argv[2]) : ghz_m;
     printf("threads %d, measured core clock %.3f GHz (dependent adds), using %.3f GHz, %ld iterations\n", nthreads, ghz_m, ghz, ITERS);
     printf("test,ops_per_cycle_per_core,cycles_per_op,implied_per_core\n");
-    for (test_id = 0; test_id < 8; test_id++) {
+    for (test_id = 0; test_id < 13; test_id++) {
+        if (test_id == 8) continue;   // clock calibration, run above
         pthread_barrier_init(&bar, NULL, nthreads);
         pthread_t th[64];
         for (int t = 0; t < nthreads; t++) pthread_create(&th[t], NULL, worker, (void *) (intptr_t) t);

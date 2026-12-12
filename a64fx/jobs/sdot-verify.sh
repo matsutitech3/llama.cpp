@@ -595,6 +595,7 @@ kasm2)
     timeout -s KILL 120 /tmp/sdot_q4-$$ 96 256 48 1 1 20000 $k none | tail -n 1
     timeout -s KILL 120 /tmp/sdot_q4-$$ 9216 2048 48 48 4 30 $k hier | tail -n 1
   done
+  clang -O2 -mcpu=a64fx -msve-vector-bits=512 -pthread a64fx/bench/peak.c -o /tmp/peak-$$ && { echo "== peak, 1 thread (adds integer MLA and TBL for the Q4_K / IQ4 kernel designs)"; timeout -s KILL 120 /tmp/peak-$$ 1; rm -f /tmp/peak-$$; }
   rm -f /tmp/sdot_q4-$$ ;;
 ppX)
   timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
