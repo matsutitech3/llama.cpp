@@ -161,9 +161,34 @@ def join(pmu_path, ops):
         c = float(r['calls']); cyc = float(r['cycles']) / c; ins = float(r['instr']) / c
         print(f"   {int(r['node']):5d} {lab[2][:30]:30s} {lab[3]:13s} {lab[4] or 'plain':7s} {lab[1]:5s} {c:6.0f} {ins:7.0f} {cyc:7.0f} {ins / max(cyc, 1):5.2f}" + ''.join(f"{float(r[e]) / (float(r['cycles']) if e.startswith('stall') else c):13.2f}" for e in evs))
 
+def tl_byop(path):
+    rows = list(csv.DictReader(l for l in open(path) if not l.startswith('#')))
+    nodes = defaultdict(list)
+    for r in rows:
+        nodes[int(r['node'])].append(r)
+    order = sorted(nodes, key=lambda n: max(float(r['t2_us']) for r in nodes[n]))
+    prev_end, by, wall = 0.0, defaultdict(float), 0.0
+    for n in order:
+        rs = nodes[n]
+        end = max(float(r['t2_us']) for r in rs)
+        op = rs[0]['op'] + ('[' + rs[0]['src0type'] + ']' if rs[0]['op'].startswith('MUL_MAT') else '')
+        by[op] += end - prev_end; wall += end - prev_end; prev_end = end
+    return by, wall
+
+
+def tldiff(pa, pb, top=15):
+    # per-op span of two timelines of the same graph (A, B), largest differences first
+    a, wa = tl_byop(pa); b, wb = tl_byop(pb)
+    print(f"== graph wall A {wa/1000:.3f} ms, B {wb/1000:.3f} ms, B - A {(wb - wa)/1000:+.3f} ms; per op span (ms), largest |B - A| first")
+    for k in sorted(set(a) | set(b), key=lambda k: -abs(b.get(k, 0) - a.get(k, 0)))[:top]:
+        print(f"   {k:30s} A {a.get(k, 0)/1000:9.3f}  B {b.get(k, 0)/1000:9.3f}  B-A {(b.get(k, 0) - a.get(k, 0))/1000:+8.3f}")
+
+
 if __name__ == '__main__':
     if sys.argv[1] == 'tl':
         tl(sys.argv[2])
+    elif sys.argv[1] == 'tldiff':
+        tldiff(sys.argv[2], sys.argv[3])
     elif sys.argv[1] == 'join':
         join(sys.argv[2], sys.argv[3].split(',') if len(sys.argv) > 3 else ['MUL', 'ADD', 'SOFT_MAX'])
     else:

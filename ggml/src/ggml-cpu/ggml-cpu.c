@@ -4075,13 +4075,14 @@ static void ggml_trace_dump(void) {
     g_trace_n = 0;
 }
 
-// GGML_FZ=1: flush subnormal floats to zero (FPCR.FZ, applies to scalar, Advanced SIMD and SVE) on every compute thread.
-// Test of one hypothesis: the GDN nodes of layers 0 and 1 run one thread 7x longer in every 512-token prefill (17 + 13 ms,
-// tlG, with and without GDN_NUMA), as if a few heads' strongly decaying state went subnormal, which A64FX handles slowly.
+// Flush subnormal floats to zero (FPCR.FZ: scalar, Advanced SIMD and SVE) on every compute thread. A64FX handles subnormal
+// operands and results slowly; the strongly decaying GDN state of a few heads in layers 0 and 1 goes subnormal over a prompt, and
+// one thread ran 7x longer there in every 512-token prefill (17 + 13 ms). tlD (fx15): prefill graph 973 -> 907 ms, GDN 94 -> 65 ms,
+// pp512 median 511.5 -> 558.5 (+9.2%, mirrored), greedy output identical. Default on; GGML_FZ=0 keeps subnormals.
 static void ggml_cpu_apply_fz(void) {
 #if defined(__aarch64__)
     static int fz = -1;
-    if (fz < 0) { const char * e = getenv("GGML_FZ"); fz = e && atoi(e) ? 1 : 0; }
+    if (fz < 0) { const char * e = getenv("GGML_FZ"); fz = e && atoi(e) == 0 ? 0 : 1; }
     if (!fz) return;
     uint64_t f; __asm__ volatile("mrs %0, fpcr" : "=r"(f));
     if (!(f & (1ull << 24))) { f |= 1ull << 24; __asm__ volatile("msr fpcr, %0" : : "r"(f)); }

@@ -57,6 +57,10 @@ set -u
 #            expected ~9 min
 #   tlA    : prefill timeline per op for HC_QUAD and KM_GATHER: defaults, GGML_HC_QUAD=0, GGML_SDOT_KM_GATHER=0, one node,
 #            graph wall and the affected op rows (deterministic, far below the pp512 noise floor)            expected ~5 min
+#   fzQ    : flush-to-zero (default now) vs GGML_FZ=0: greedy md5 + perplexity (32 chunks of 512)            expected ~6 min
+#   fzT    : mirrored tg128 r=5 medians, defaults vs GGML_FZ=0                                             expected ~9 min
+#   fzP    : mirrored pp512 r=5 medians, defaults vs GGML_FZ=0 (second node)                              expected ~8 min
+#   tlF    : prefill timeline by op, defaults vs GGML_FZ=0: which ops besides GDN had subnormals          expected ~4 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -73,6 +77,15 @@ PIN="-t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto"
 BENCH0="$B/bin/llama-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1"
 # non-repacked tensors (token embeddings, f32 router, norms) in RAM instead of Lustre-backed mmap; the PLE table stays lazy (staged)
 BENCH="$BENCH0 -lm none"; export LLAMA_ARG_LOAD_MODE=none
+# median of llama-bench's per-rep samples: medrun "<ENV=..>" <llama-bench args>
+medrun() { local cfg=$1; shift; echo "-- $cfg"; env $cfg timeout -s KILL 500 $BENCH "$@" -o jsonl 2>/dev/null | python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    t = 'pp%d' % d['n_prompt'] if d.get('n_prompt') else 'tg%d' % d.get('n_gen', 0)
+    if s: print('    %s median %.2f  min %.2f  max %.2f  reps %s' % (t, st.median(s), min(s), max(s), ' '.join('%.1f' % v for v in s)))"; }
 S=$B/bin/llama-speculative-simple
 CODE='Write a Python module that implements an LRU cache class with get, put and delete methods, full type hints, docstrings and a unittest suite.\n\n```python\n'
 PROSE='Explain in detail why the sky is blue and why sunsets are red, then discuss how this differs on Mars.'
@@ -437,6 +450,30 @@ tlA)
     env $cfg GGML_TL=2 GGML_TL_FILE=$D/tl.csv timeout -s KILL 300 $BENCH -p 512 -n 0 -r 1 > /dev/null 2>&1
     python3 $T tl $D/tl.csv | sed -n '/^== timeline/p;/MUL_MAT_ID\[q4_0\]  /p;/DSV4_HC_PRE  /p'
   done
+  rm -rf $D ;;
+fzQ)
+  timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
+  C=$B/bin/llama-completion
+  P="The following is a detailed technical comparison of three supercomputers, covering their processors, memory systems, interconnects, cooling, power consumption, programming models and the scientific applications they were designed for. The first machine is"
+  cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
+  for cfg in "GGML_X=0" "GGML_FZ=0"; do
+    env $cfg timeout -s KILL 300 $C -m $M $PIN -lm none -p "$P" -n 64 --temp 0 --top-k 1 -no-cnv 2>/dev/null | md5sum | sed "s/^/greedy md5 (64 tokens) $cfg  /"
+    env $cfg timeout -s KILL 600 $B/bin/llama-perplexity -m $M $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate" | sed "s/^/ppl $cfg  /"
+  done
+  rm -f /tmp/ppl-$$.txt ;;
+fzT)
+  timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1
+  for cfg in "GGML_X=0" "GGML_FZ=0" "GGML_FZ=0" "GGML_X=0"; do medrun "$cfg" -p 0 -n 128 -r 5; done ;;
+fzP)
+  timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
+  for cfg in "GGML_X=0" "GGML_FZ=0" "GGML_FZ=0" "GGML_X=0"; do medrun "$cfg" -p 512 -n 0 -r 5; done ;;
+tlF)
+  timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
+  D=/tmp/tlf-$$; mkdir -p $D; T=a64fx/tools/tl-analyze.py
+  for cfg in "GGML_X=0" "GGML_FZ=0"; do
+    env $cfg GGML_TL=2 GGML_TL_FILE=$D/tl-$cfg.csv timeout -s KILL 300 $BENCH -p 512 -n 0 -r 1 > /dev/null 2>&1
+  done
+  echo "A = defaults (flush-to-zero), B = GGML_FZ=0"; python3 $T tldiff $D/tl-GGML_X=0.csv $D/tl-GGML_FZ=0.csv
   rm -rf $D ;;
 ppX)
   timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
