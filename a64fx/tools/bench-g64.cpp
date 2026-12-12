@@ -99,7 +99,8 @@ int main(int argc, char ** argv) {
         stamp("start", s.name);
         const int E = s.moe ? s.E : 1, ne11 = s.moe ? (s.bcast ? 1 : s.used) : 1;
         std::vector<float> wf((size_t) s.K * s.M * E), xf((size_t) s.K * ne11 * s.T);
-        fill(wf, 0.02f, 1); fill(xf, 1.0f, 2);
+        static const float wscale = getenv("BG_WSCALE") ? (float) atof(getenv("BG_WSCALE")) : 0.02f;   // tiny: fp16 subnormal scales
+        fill(wf, wscale, 1); fill(xf, 1.0f, 2);
         std::vector<int32_t> ids((size_t) (s.moe ? s.used : 0) * s.T);
         for (int t = 0; s.moe && t < s.T; t++) {
             std::vector<int> q(s.E); for (int i = 0; i < s.E; i++) q[i] = i; std::shuffle(q.begin(), q.end(), rng);

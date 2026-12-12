@@ -95,6 +95,9 @@ set -u
 #   g64K   : isolated op timing, q4_0 vs q4_g64 on the SDOT buffer (bench-g64: MoE gate/up/down at 512 and 1 tokens, dense
 #            shapes from the profile), 48 threads, defaults then one knob at a time (KM_GATHER, MOE_BAL, SPLITK, MOEPF,
 #            MOE_V2), then 12 and 1 threads; progress stamps on the first run                                  expected ~30 min
+#   g64F   : subnormal fp16 scale/min test: Q4_G64 and Q4_0-from-BF16, pp512/tg128 medians with GGML_FZ=1 (default) vs
+#            GGML_FZ=2 (adds FPCR.FZ16: subnormal fp16 inputs flushed), mirrored; pp512 op profile of Q4_G64 with FZ=2;
+#            bench-g64 with tiny weights (fp16 subnormal scales) vs normal, FZ=1 vs FZ=2              expected ~30 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -658,6 +661,27 @@ q40c)
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
   t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
+g64F)
+  G=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf; Q=$HOME/models/Qwen4-35B-A3B-Q4_0-fromBF16.gguf
+  bb() { local mm=$1; shift; timeout -s KILL 700 $B/bin/llama-bench -m $mm -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none "$@"; }
+  med() { python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    t = 'pp%d' % d['n_prompt'] if d.get('n_prompt') else 'tg%d' % d.get('n_gen', 0)
+    if s: print('    %s median %.2f  min %.2f  max %.2f' % (t, st.median(s), min(s), max(s)))"; }
+  echo "== isolated: bench-g64 normal vs tiny weights (fp16 subnormal scales), FZ=1 vs FZ=2, 48 threads"
+  for cfg in "GGML_FZ=1" "GGML_FZ=1 BG_WSCALE=0.00003" "GGML_FZ=2 BG_WSCALE=0.00003"; do
+    echo "-- $cfg"; env OMP_WAIT_POLICY=passive $cfg BG_ONLY="moe gate/up K2048 M512 T512 bcast" timeout -s KILL 300 $B/bench-g64 48 15 2>&1 | grep -v "^nth" | grep -v "^  \["
+  done
+  echo "== in-model medians, mirrored"
+  for x in "$G GGML_FZ=1" "$G GGML_FZ=2" "$Q GGML_FZ=1" "$Q GGML_FZ=2" "$G GGML_FZ=2" "$G GGML_FZ=1"; do
+    set -- $x; echo "-- $(basename $1)  $2"; env $2 bb $1 -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | med
+  done
+  echo "== profile pp512 Q4_G64, GGML_FZ=2 (last cumulative block, MUL_MAT rows)"
+  GGML_FZ=2 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 bb $G -p 512 -n 0 -r 3 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++){ if(L[j]=="") continue; if(j<=4 || L[j] ~ /MUL_MAT/) print L[j]}}' | cut -c1-170 ;;
 g64K)
   # passive OpenMP wait: 47 actively spinning OpenMP threads must not compete with the next shape's setup threads
   export OMP_WAIT_POLICY=passive
