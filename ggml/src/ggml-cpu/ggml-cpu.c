@@ -3464,7 +3464,7 @@ static struct prof_ent * ggml_prof_get(const struct ggml_tensor * node) {
     struct prof_ent * e = &g_prof[g_prof_n++]; memset(e,0,sizeof(*e)); snprintf(e->key,sizeof(e->key),"%s",key); return e;
 }
 
-// ---- serial tiny-op segments (GGML_CPU_SERIAL=<max elements>, 0 disables) ----
+// ---- serial tiny-op segments (GGML_CPU_SERIAL=<max elements>, default 2048, 0 disables) ----
 // Decode graphs have ~3,200 nodes per token and most of them touch a few thousand floats: splitting such a node over 12
 // threads costs more in the barrier after it than the work itself. A run of consecutive tiny nodes is executed by thread 0
 // alone, the other threads skip straight to the single barrier at the end of the run. The whitelisted ops have no internal
@@ -4424,7 +4424,7 @@ void ggml_cpu_init(void) {
             const char * env = getenv("GGML_CPU_DISABLE_FUSION");
             ggml_cpu_disable_fusion = (env != NULL && atoi(env) == 1);
             env = getenv("GGML_CPU_SERIAL");
-            g_serial_max = env != NULL ? atoi(env) : 8192;
+            g_serial_max = env != NULL ? atoi(env) : 2048;   // m32: 2048 +1.6%, 8192 -22% (exp-heavy and hc ops are slow on one core)
         }
 #if GGML_BAR_TREE
         {
