@@ -1115,3 +1115,5 @@ void ggml_cl_load_kernels_gated_delta_net(ggml_backend_opencl_context * backend_
 
 int  ggml_opencl_ew_chain_len(const struct ggml_cgraph * cgraph, int idx);
 void ggml_opencl_ew_chain_run(ggml_backend_t backend, const struct ggml_cgraph * cgraph, int idx, int len);
+bool ggml_opencl_topk_moe_can_fuse(const struct ggml_cgraph * cgraph, int idx);
+void ggml_opencl_topk_moe_run(ggml_backend_t backend, const struct ggml_cgraph * cgraph, int idx);
