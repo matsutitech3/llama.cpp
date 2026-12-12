@@ -3464,6 +3464,26 @@ static struct prof_ent * ggml_prof_get(const struct ggml_tensor * node) {
     struct prof_ent * e = &g_prof[g_prof_n++]; memset(e,0,sizeof(*e)); snprintf(e->key,sizeof(e->key),"%s",key); return e;
 }
 
+// ---- graph trace (GGML_CPU_TRACE=N): thread 0 prints every node of the N-th large graph it computes, once ----
+static void ggml_cpu_trace_graph(const struct ggml_cgraph * cgraph) {
+    static int target = -1, seen = 0;
+    if (target < 0) { const char * e = getenv("GGML_CPU_TRACE"); target = (e && *e) ? atoi(e) : 0; }
+    if (target <= 0 || cgraph->n_nodes < 500) { return; }
+    if (++seen != target) { return; }
+    fprintf(stderr, "=== GGML_CPU_TRACE graph %d: %d nodes ===\n", seen, cgraph->n_nodes);
+    for (int i = 0; i < cgraph->n_nodes; i++) {
+        const struct ggml_tensor * n = cgraph->nodes[i];
+        if (ggml_op_is_empty(n->op)) { continue; }
+        fprintf(stderr, "T %d %s %s %d,%d,%d,%d %s |", i, ggml_op_name(n->op), ggml_type_name(n->type), (int) n->ne[0], (int) n->ne[1], (int) n->ne[2], (int) n->ne[3], n->name);
+        for (int j = 0; j < 3 && n->src[j]; j++) {
+            const struct ggml_tensor * sj = n->src[j];
+            fprintf(stderr, " s%d=%s:%s:%d,%d,%d,%d:%s", j, ggml_op_name(sj->op), ggml_type_name(sj->type), (int) sj->ne[0], (int) sj->ne[1], (int) sj->ne[2], (int) sj->ne[3], sj->name);
+        }
+        fprintf(stderr, "\n");
+    }
+    fprintf(stderr, "=== END GGML_CPU_TRACE ===\n");
+}
+
 static thread_ret_t ggml_graph_compute_thread(void * data) {
     struct ggml_compute_state * state = (struct ggml_compute_state *) data;
     struct ggml_threadpool    * tp    = state->threadpool;
@@ -3504,6 +3524,8 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
     g_bar_ith = state->ith;
     g_bar_ep  = (uint64_t) atomic_load_explicit(&tp->bar_gen, memory_order_acquire) << 32;
 #endif
+
+    if (state->ith == 0) { ggml_cpu_trace_graph(cgraph); }
 
     for (int node_n = 0; node_n < cgraph->n_nodes && atomic_load_explicit(&tp->abort, memory_order_relaxed) != node_n; node_n++) {
         struct ggml_tensor * node = cgraph->nodes[node_n];
