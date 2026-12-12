@@ -3488,7 +3488,7 @@ struct ggml_cplan ggml_graph_plan(
 // Returns the number of nodes skipped by fusion (>=1), or 0 if no fusion was applied.
 static bool ggml_cpu_disable_fusion = false;  // initialized once in ggml_cpu_init(), read-only afterwards
 
-// ---- hc pre-block fusion (GGML_CPU_HC_FUSE=0 disables) ----
+// ---- hc pre-block fusion (GGML_CPU_HC_FUSE=1 enables, 2 = enable + log; default off, see m37) ----
 // Decode, one token: RMS_NORM -> MUL(gamma) -> MUL_MAT(q4_0 down+inject, ~260 rows) -> SCALE -> SILU(first n_lo) ->
 // MUL_MAT(q4_0 up, hc*n_embd rows) -> DSV4_HC_PRE(gated). Runs 80 times per token; as separate nodes it costs ~9 barriers
 // (2 inside each matmul) and most of its time is synchronisation. Fused: norm (row-parallel, barrier), down rows
@@ -3622,7 +3622,8 @@ static int ggml_cpu_try_hc_fuse(const struct ggml_cgraph * g, int i0, const stru
         !ggml_hc_view_of(n[6]->src[0], n[1]) || !ggml_hc_view_of(n[6]->src[1], n[5]) || n[6]->ne[1] != 1 ||
         n[6]->src[0]->ne[0] != n[6]->ne[0] || n[6]->src[1]->ne[0] != n[6]->ne[0] || n[6]->src[0]->ne[1] * n[6]->ne[0] != ggml_nelements(n[1])) { return 0; }
     ggml_cpu_hc_fused(params, n);
-    if (g_hc_fuse == 2 && params->ith == 0) { static int once = 0; if (!once) { once = 1; fprintf(stderr, "GGML_CPU_HC_FUSE: fused %d nodes (%s -> %s)\n", i6 - i0 + 1, n[2]->name, n[6]->name); } }
+    if (g_hc_fuse == 2 && params->ith == 0) { static int once = 0; if (!once) { once = 1; fprintf(stderr, "GGML_CPU_HC_FUSE: fused %d nodes (%s -> %s), repack nb_cols down %d up %d, buft %s\n", i6 - i0 + 1, n[2]->name, n[6]->name,
+        (int) ggml_cpu_repack_nb_cols(n[2]->src[0]), (int) ggml_cpu_repack_nb_cols(n[5]->src[0]), n[2]->src[0]->buffer ? ggml_backend_buft_name(n[2]->src[0]->buffer->buft) : "-"); } }
     return i6 - i0;
 }
 
@@ -4747,7 +4748,7 @@ void ggml_cpu_init(void) {
             const char * env = getenv("GGML_CPU_DISABLE_FUSION");
             ggml_cpu_disable_fusion = (env != NULL && atoi(env) == 1);
             env = getenv("GGML_CPU_HC_FUSE");
-            g_hc_fuse = env != NULL ? atoi(env) : 1;   // 2: also log the first fusion
+            g_hc_fuse = env != NULL ? atoi(env) : 0;   // default off: m37 no speed gain, and PPL differed on ARM (6.3404 vs 6.1362); 2 = on + log
             env = getenv("GGML_CPU_GDN_FUSE");
             g_gdn_fuse = !(env != NULL && atoi(env) == 0);
             env = getenv("GGML_CPU_SERIAL");
