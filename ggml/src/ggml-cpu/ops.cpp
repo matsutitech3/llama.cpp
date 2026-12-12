@@ -9579,6 +9579,139 @@ static void ggml_flash_attn_ext_reduce_partials(
     }
 }
 
+// Decode (1 query token) attention over an F16 KV cache with a (possibly very sparse) F16 mask, GQA aware.
+// Differences from the generic split-KV path: the mask is scanned once per column (not per head), unmasked columns
+// are processed in blocks (scores -> one max/rescale per block -> vector exp -> V accumulation, V converted once
+// and shared by all heads of a KV group), and the columns are handed out in small chunks through the shared chunk
+// counter so uneven mask density does not unbalance the threads. Partials use the same layout as the generic path.
+static bool ggml_fa_decode_fast_ok(const ggml_tensor * dst) {
+    static const bool enabled = [] { const char * e = getenv("GGML_CPU_FA_DECODE"); return !(e && e[0] == '0'); }();
+    if (!enabled) { return false; }
+    const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * mask = dst->src[3];
+    if (!mask || mask->type != GGML_TYPE_F16 || mask->ne[2] != 1 || mask->ne[3] != 1) { return false; }
+    if (dst->src[4] || dst->src[5] || dst->src[6] || dst->src[7]) { return false; }   // sinks, kv_rows, bias
+    if (k->type != GGML_TYPE_F16 || v->type != GGML_TYPE_F16) { return false; }
+    float max_bias = 0.0f, softcap = 0.0f;
+    memcpy(&max_bias, (const float *) dst->op_params + 1, sizeof(float));
+    memcpy(&softcap,  (const float *) dst->op_params + 2, sizeof(float));
+    if (max_bias != 0.0f || softcap != 0.0f) { return false; }
+    const int64_t nh = q->ne[2], nkh = k->ne[2];
+    if (nkh <= 0 || nh % nkh != 0 || v->ne[2] != nkh || nh / nkh > 16) { return false; }
+    if (k->ne[0] > 512 || v->ne[0] > 512 || nh * k->ne[0] > 8192) { return false; }
+    return true;
+}
+
+static void ggml_compute_forward_flash_attn_ext_decode_f16(const ggml_compute_params * params, ggml_tensor * dst) {
+    const ggml_tensor * q    = dst->src[0];
+    const ggml_tensor * k    = dst->src[1];
+    const ggml_tensor * v    = dst->src[2];
+    const ggml_tensor * mask = dst->src[3];
+
+    const int64_t DK = k->ne[0], DV = v->ne[0], nek1 = k->ne[1], nkh = k->ne[2], nh = q->ne[2];
+    const int64_t rk2 = nh / nkh;
+    const int ith = params->ith, nth = params->nth;
+
+    float scale = 1.0f;
+    memcpy(&scale, (const float *) dst->op_params + 0, sizeof(float));
+
+    const int64_t partial_size   = 2 + DV;
+    const int64_t partial_stride = nth * partial_size;
+    float * partials_base = (float *) params->wdata + nth * (DK + 2*DV + CACHE_LINE_SIZE_F32);
+    float * mine          = partials_base + ith * partial_size;
+
+    for (int64_t h = 0; h < nh; ++h) {
+        float * p = mine + h * partial_stride;
+        p[0] = -INFINITY;
+        p[1] = 0.0f;
+        memset(p + 2, 0, DV * sizeof(float));
+    }
+
+    ggml_fp16_t Qh[8192];
+    for (int64_t h = 0; h < nh; ++h) {
+        ggml_cpu_fp32_to_fp16((const float *) ((const char *) q->data + h * q->nb[2]), Qh + h * DK, DK);
+    }
+
+    if (ith == 0) {
+        ggml_threadpool_chunk_set(params->threadpool, nth);
+    }
+    ggml_barrier(params->threadpool);
+
+    constexpr int64_t CH = 128;   // columns per work item
+    constexpr int     B  = 16;    // unmasked columns per softmax block
+    const int64_t n_chunks = (nek1 + CH - 1) / CH;
+    const uint16_t * mp = (const uint16_t *) mask->data;
+
+    int chunk = ith;
+    while (chunk < n_chunks) {
+        const int64_t c0 = (int64_t) chunk * CH;
+        const int64_t c1 = std::min(c0 + CH, nek1);
+
+        int   cols[CH];
+        float mv[CH];
+        int   nc = 0;
+        for (int64_t c = c0; c < c1; ++c) {
+            const uint16_t bits = mp[c];
+            if (bits == 0xFC00) { continue; }   // -inf
+            cols[nc] = (int) c;
+            mv[nc]   = bits == 0 ? 0.0f : GGML_CPU_FP16_TO_FP32((ggml_fp16_t) bits);
+            ++nc;
+        }
+
+        if (nc > 0) {
+            for (int64_t kh = 0; kh < nkh; ++kh) {
+                for (int b0 = 0; b0 < nc; b0 += B) {
+                    const int nb = std::min(B, nc - b0);
+                    float sc[16][B];
+
+                    for (int j = 0; j < nb; ++j) {
+                        const ggml_fp16_t * kr = (const ggml_fp16_t *) ((const char *) k->data + (int64_t) cols[b0 + j] * k->nb[1] + kh * k->nb[2]);
+                        for (int64_t g = 0; g < rk2; ++g) {
+                            float sv;
+                            ggml_vec_dot_f16((int) DK, &sv, 0, (ggml_fp16_t *) kr, 0, Qh + (kh * rk2 + g) * DK, 0, 1);
+                            sc[g][j] = sv * scale + mv[b0 + j];
+                        }
+                    }
+
+                    for (int64_t g = 0; g < rk2; ++g) {
+                        float * p = mine + (kh * rk2 + g) * partial_stride;
+                        float bm = sc[g][0];
+                        for (int j = 1; j < nb; ++j) { bm = std::max(bm, sc[g][j]); }
+                        const float Mold = p[0];
+                        const float Mnew = std::max(Mold, bm);
+                        if (Mnew != Mold) {
+                            const float ms = Mold == -INFINITY ? 0.0f : expf(Mold - Mnew);
+                            ggml_vec_scale_f32((int) DV, p + 2, ms);
+                            p[1] *= ms;
+                            p[0]  = Mnew;
+                        }
+                        float sum = 0.0f;
+                        for (int j = 0; j < nb; ++j) {
+                            const float w = expf(sc[g][j] - Mnew);
+                            sc[g][j] = w;
+                            sum += w;
+                        }
+                        p[1] += sum;
+                    }
+
+                    float V32[512];
+                    for (int j = 0; j < nb; ++j) {
+                        const ggml_fp16_t * vr = (const ggml_fp16_t *) ((const char *) v->data + (int64_t) cols[b0 + j] * v->nb[1] + kh * v->nb[2]);
+                        ggml_cpu_fp16_to_fp32(vr, V32, DV);
+                        for (int64_t g = 0; g < rk2; ++g) {
+                            ggml_vec_mad_f32((int) DV, mine + (kh * rk2 + g) * partial_stride + 2, V32, sc[g][j]);
+                        }
+                    }
+                }
+            }
+        }
+
+        chunk = ggml_threadpool_chunk_add(params->threadpool, 1);
+    }
+
+    ggml_barrier(params->threadpool);
+    ggml_flash_attn_ext_reduce_partials(params, dst, nth, (nek1 + nth - 1) / nth);
+}
+
 static void ggml_compute_forward_flash_attn_ext_f16(
         const ggml_compute_params * params,
         ggml_tensor * dst) {
@@ -9635,6 +9768,11 @@ static void ggml_compute_forward_flash_attn_ext_f16(
 
     const bool kv_is_f32_or_f16 = (k->type == GGML_TYPE_F32 || k->type == GGML_TYPE_F16);
     const bool use_split_kv_path = !use_ref && !kv_rows && (neq1 == 1 && neq3 == 1) && kv_is_f32_or_f16 && (k->type == v->type) && q->type == GGML_TYPE_F32 && nek1 >= 512;
+
+    if (use_split_kv_path && ggml_fa_decode_fast_ok(dst)) {
+        ggml_compute_forward_flash_attn_ext_decode_f16(params, dst);
+        return;
+    }
 
     if (use_split_kv_path) {
         const int64_t chunk_size = (nek1 + nth - 1) / nth;

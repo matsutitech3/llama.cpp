@@ -601,7 +601,7 @@ static struct ggml_state g_state = {0};
 // leader gathers them, the leaders gather each other, then every leader releases its group with one store.
 // Measured on Snapdragon X2 Elite Extreme (12 threads): 275 ns vs 1056 ns for the atomic counter barrier;
 // at 16 threads 608 ns vs 1912 ns. Flags carry (graph generation << 32 | barrier index) so nothing needs resetting.
-static int g_bar_mode  = 1;   // GGML_CPU_BARRIER=0 selects the original atomic counter barrier
+static int g_bar_mode  = 0;   // GGML_CPU_BARRIER=1 selects this barrier (default: original atomic counter; no end-to-end gain measured, see m22)
 static int g_bar_group = 6;   // GGML_CPU_BARRIER_GROUP
 static __thread int      g_bar_ith = -1;
 static __thread uint64_t g_bar_ep  = 0;
@@ -4343,7 +4343,7 @@ void ggml_cpu_init(void) {
 #if GGML_BAR_TREE
         {
             const char * env = getenv("GGML_CPU_BARRIER");
-            g_bar_mode = !(env != NULL && atoi(env) == 0);
+            g_bar_mode = (env != NULL && atoi(env) == 1);
             env = getenv("GGML_CPU_BARRIER_GROUP");
             if (env != NULL && atoi(env) >= 1) { g_bar_group = atoi(env); }
         }
