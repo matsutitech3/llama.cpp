@@ -89,6 +89,9 @@ set -u
 #            of Q4_G64 on the SDOT path (same 32 x 512 text as qg64; generic path gave 4.8080)            expected ~25 min
 #   q40c   : control: quantize the same BF16 GGUF to Q4_0 with the same llama-quantize, perplexity on the same text, so the
 #            Q4_G64 gain is measured against Q4_0 from the same source and recipe                            expected ~12 min
+#   g64C   : same-recipe speed check: Dec 8 Q4_0 vs Q4_0-from-BF16 vs Q4_G64 (identical tensor-type mix for the last two):
+#            tensors on the int8 (bf16/q6_K) path per file, pp512/tg128 medians mirrored, pp512 and tg64 op profiles of
+#            Q4_0-from-BF16 vs Q4_G64                                                                        expected ~30 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -652,6 +655,31 @@ q40c)
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
   t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
+g64C)
+  G=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf; Q=$HOME/models/Qwen4-35B-A3B-Q4_0-fromBF16.gguf
+  for f in "$G" "$Q"; do [ -s "$f" ] || { echo "missing $f"; exit 1; }; done
+  bb() { local mm=$1; shift; timeout -s KILL 900 $B/bin/llama-bench -m $mm -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none "$@"; }
+  echo "== tensors on the int8 path (bf16 / q6_K) and SDOT conversions per file"
+  for MM in "$M" "$Q" "$G"; do
+    echo "-- $(basename $MM)"; GGML_SDOT_STATS=1 bb $MM -p 64 -n 0 -r 1 2>&1 >/dev/null | grep -E "SDOT_STATS (q8 tensor|converted)" | sed 's/SDOT_STATS q8 tensor /    int8: /' | sort | uniq -c | sort -rn | head -n 25
+  done
+  echo "== pp512 / tg128 medians, mirrored"
+  for MM in "$M" "$Q" "$G" "$G" "$Q" "$M"; do
+    echo "-- $(basename $MM)"; bb $MM -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    t = 'pp%d' % d['n_prompt'] if d.get('n_prompt') else 'tg%d' % d.get('n_gen', 0)
+    if s: print('    %s median %.2f  min %.2f  max %.2f' % (t, st.median(s), min(s), max(s)))"
+  done
+  for MM in "$Q" "$G"; do
+    echo "== profile pp512 $(basename $MM) (last cumulative block)"
+    GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 bb $MM -p 512 -n 0 -r 3 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++){ if(L[j]=="") continue; if(j<=34 || L[j] ~ /roofline|category|TOTAL/) print L[j]}}' | cut -c1-170
+    echo "== profile tg64 $(basename $MM) (last cumulative block)"
+    GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 bb $MM -p 0 -n 64 -r 2 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++){ if(L[j]=="") continue; if(j<=28 || L[j] ~ /roofline|category|TOTAL/) print L[j]}}' | cut -c1-170
+  done ;;
 g64B)
   G=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf
   [ -s "$G" ] || { echo "missing $G: run part qg64 first"; exit 1; }
