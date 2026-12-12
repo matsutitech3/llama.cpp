@@ -87,6 +87,8 @@ set -u
 #            a greedy sample. Q4_G64 runs through the generic SVE dot product (no SDOT path yet).   expected ~30-40 min
 #   g64B   : Q4_G64 on the SDOT path vs Q4_0: greedy sample, pp512 and tg128 medians mirrored (A B B A, 3 reps each), perplexity
 #            of Q4_G64 on the SDOT path (same 32 x 512 text as qg64; generic path gave 4.8080)            expected ~25 min
+#   q40c   : control: quantize the same BF16 GGUF to Q4_0 with the same llama-quantize, perplexity on the same text, so the
+#            Q4_G64 gain is measured against Q4_0 from the same source and recipe                            expected ~12 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -638,6 +640,17 @@ qg64)
     timeout -s KILL 900 $C -m $MM $PIN -lm none -p "$P" -n 48 --temp 0 --top-k 1 -no-cnv 2>/dev/null | tail -c 400 | tr '\n' ' '; echo
     t0=$(date +%s); timeout -s KILL 3600 $B/bin/llama-perplexity -m $MM $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   done
+  rm -f /tmp/ppl-$$.txt ;;
+q40c)
+  BF=$HOME/models/Qwen4-35B-A3B-BF16.gguf; Q=$HOME/models/Qwen4-35B-A3B-Q4_0-fromBF16.gguf
+  [ -s "$BF" ] || { echo "missing $BF"; exit 1; }
+  if [ ! -s "$Q" ]; then
+    t0=$(date +%s); timeout -s KILL 3600 $B/bin/llama-quantize "$BF" "$Q" Q4_0 48 > /tmp/q40c-$$.log 2>&1 || { echo "QUANTIZE FAILED"; tail -n 20 /tmp/q40c-$$.log; exit 1; }
+    grep -E "model size|quant size" /tmp/q40c-$$.log; echo "quantize took $(( $(date +%s) - t0 )) s"
+  fi
+  ls -la "$Q" | awk '{print $5/1e9 " GB", $9}'
+  cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
+  t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
 g64B)
   G=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf
