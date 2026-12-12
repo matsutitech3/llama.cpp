@@ -1379,9 +1379,9 @@ void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
 
         const bool prefetch = model.can_prefetch.count(ple);
         if (prefetch) {
-            // LLAMA_PLE_WARM=1: page the whole table into the file cache once, so the per-token random row
-            // reads become soft faults instead of ~1 ms disk waits on the decode critical path
-            static const bool warm = [] { const char * e = getenv("LLAMA_PLE_WARM"); return e && *e && *e != '0'; }();
+            // page the whole table into the file cache once (LLAMA_PLE_WARM=0 disables), so the per-token random
+            // row reads become soft faults instead of ~1 ms disk waits on the decode critical path (+6.8% tg, m23)
+            static const bool warm = [] { const char * e = getenv("LLAMA_PLE_WARM"); return !(e && *e == '0'); }();
             static bool warmed = false;
             if (warm && !warmed) {
                 warmed = true;

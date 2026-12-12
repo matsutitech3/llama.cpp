@@ -9636,6 +9636,8 @@ static void ggml_compute_forward_flash_attn_ext_decode_f16(const ggml_compute_pa
     const int64_t n_chunks = (nek1 + CH - 1) / CH;
     const uint16_t * mp = (const uint16_t *) mask->data;
 
+    // GGML_CPU_FA_DECODE_STATIC=1: fixed chunk -> thread assignment (bit-reproducible run to run, used to validate numerics)
+    static const bool fixed_assign = [] { const char * e = getenv("GGML_CPU_FA_DECODE_STATIC"); return e && e[0] == '1'; }();
     int chunk = ith;
     while (chunk < n_chunks) {
         const int64_t c0 = (int64_t) chunk * CH;
@@ -9701,7 +9703,7 @@ static void ggml_compute_forward_flash_attn_ext_decode_f16(const ggml_compute_pa
             }
         }
 
-        chunk = ggml_threadpool_chunk_add(params->threadpool, 1);
+        chunk = fixed_assign ? chunk + nth : ggml_threadpool_chunk_add(params->threadpool, 1);
     }
 
     ggml_barrier(params->threadpool);
