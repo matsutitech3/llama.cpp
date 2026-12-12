@@ -145,6 +145,60 @@ static __attribute__((noinline)) void NAME(const uint8_t * wq, const uint16_t * 
     UNR for (int t = 0; t < TK; t++) svst1_f32(p32, y + (size_t) (t0 + t) * ldy, res[t]);      \
 }
 
+// g-outer over RT row tiles: each activation broadcast (ld1rw) feeds RT SDOTs instead of one. k8g (RT=1) needs one broadcast
+// per SDOT and ran at 0.67 SDOT/cycle even with L1-resident weights (kpeak: 0.172 TOPS per core, 34% of peak).
+// Raw weight vector j is loaded per tile and unpacked just in time into the lo (group j) and hi (group j+4) halves.
+#define DEF_KERNEL_G2(NAME, RT, TK, NACC)                                                          \
+static __attribute__((noinline)) void NAME(const uint8_t * wq, const uint16_t * ws, int rt0,       \
+        const uint8_t * xr, float * y, int ldy, int nb, int t0) {                                  \
+    const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();                                         \
+    const uint8_t * wp[RT]; const uint16_t * sp[RT];                                               \
+    const uint8_t * xp = xr + ((size_t) (t0 / TK) * nb) * TK * 64;                                 \
+    v_f32 res[RT][TK];                                                                             \
+    UNR for (int r = 0; r < RT; r++) {                                                             \
+        wp[r] = wq + (size_t) (rt0 + r) * nb * 256; sp[r] = ws + (size_t) (rt0 + r) * nb * 16;     \
+        UNR for (int t = 0; t < TK; t++) res[r][t] = svdup_n_f32(0.0f);                            \
+    }                                                                                              \
+    for (int b = 0; b < nb; b++) {                                                                 \
+        v_s32 acc[RT][TK][NACC];                                                                   \
+        UNR for (int t = 0; t < TK; t++) {                                                         \
+            const v_s32 a0 = svdup_n_s32(*(const int32_t *) (xp + t * 64 + 32));                   \
+            UNR for (int r = 0; r < RT; r++) {                                                     \
+                acc[r][t][0] = a0;                                                                 \
+                UNR for (int a = 1; a < NACC; a++) acc[r][t][a] = svdup_n_s32(0);                  \
+            }                                                                                      \
+        }                                                                                          \
+        UNR for (int j = 0; j < 4; j++) {                                                          \
+            v_u8 raw[RT];                                                                          \
+            UNR for (int r = 0; r < RT; r++) raw[r] = svld1_u8(p8, wp[r] + 64 * j);                \
+            UNR for (int h = 0; h < 2; h++) {                                                      \
+                const int g = j + 4 * h;                                                           \
+                v_s8 w[RT];                                                                        \
+                UNR for (int r = 0; r < RT; r++)                                                   \
+                    w[r] = svreinterpret_s8_u8(h == 0 ? svand_n_u8_x(p8, raw[r], 0x0F) : svlsr_n_u8_x(p8, raw[r], 4)); \
+                UNR for (int t = 0; t < TK; t++) {                                                 \
+                    const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xp + t * 64 + 4 * g))); \
+                    UNR for (int r = 0; r < RT; r++)                                               \
+                        acc[r][t][g % NACC] = svdot_s32(acc[r][t][g % NACC], w[r], xv);            \
+                }                                                                                  \
+            }                                                                                      \
+        }                                                                                          \
+        UNR for (int t = 0; t < TK; t++) {                                                         \
+            const v_f32 dxv = svdup_n_f32(*(const float *) (xp + t * 64 + 36));                    \
+            UNR for (int r = 0; r < RT; r++) {                                                     \
+                v_s32 sum = acc[r][t][0];                                                          \
+                UNR for (int a = 1; a < NACC; a++) sum = svadd_s32_x(p32, sum, acc[r][t][a]);      \
+                const v_f32 dw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r]))); \
+                res[r][t] = svmla_f32_x(p32, res[r][t], svcvt_f32_s32_x(p32, sum), svmul_f32_x(p32, dw, dxv)); \
+            }                                                                                      \
+        }                                                                                          \
+        UNR for (int r = 0; r < RT; r++) { wp[r] += 256; sp[r] += 16; }                            \
+        xp += TK * 64;                                                                             \
+    }                                                                                              \
+    UNR for (int r = 0; r < RT; r++) { UNR for (int t = 0; t < TK; t++)                            \
+        svst1_f32(p32, y + (size_t) (t0 + t) * ldy + (size_t) r * 16, res[r][t]); }                \
+}
+
 DEF_KERNEL(k1_rt4, 4, 1, 4)
 DEF_KERNEL(k1_rt1, 1, 1, 4)
 DEF_KERNEL(k4_rt2, 2, 4, 2)
@@ -152,6 +206,13 @@ DEF_KERNEL(k4_rt1, 1, 4, 2)
 DEF_KERNEL(k8_rt1, 1, 8, 2)
 DEF_KERNEL_G(k8g, 8, 2)
 DEF_KERNEL_G(k6g, 6, 3)
+DEF_KERNEL_G2(g241, 2, 4, 1)
+DEF_KERNEL_G2(g242, 2, 4, 2)
+DEF_KERNEL_G2(g141, 1, 4, 2)
+DEF_KERNEL_G2(g421, 4, 2, 1)
+DEF_KERNEL_G2(g222, 2, 2, 2)
+DEF_KERNEL_G2(g122, 1, 2, 2)
+DEF_KERNEL_G2(g181, 1, 8, 2)
 
 
 // Prefill kernel: RT tiles x TK tokens, plain SDOT only (no lane-indexed SDOT, which is half rate on A64FX).
@@ -262,6 +323,11 @@ static void run_slice(int kern, const uint8_t * wq, const uint16_t * ws, int n_t
         case 4:  big = k4_rt2; rt_big = 2; one = k4_rt1; tk = 4; break;
         case 88: big = k8g;    rt_big = 1; one = k8g;    tk = 8; break;
         case 66: big = k6g;    rt_big = 1; one = k6g;    tk = 6; break;
+        case 241: big = g241;  rt_big = 2; one = g141;   tk = 4; break;
+        case 242: big = g242;  rt_big = 2; one = g141;   tk = 4; break;
+        case 421: big = g421;  rt_big = 4; one = g122;   tk = 2; break;
+        case 222: big = g222;  rt_big = 2; one = g122;   tk = 2; break;
+        case 181: big = g181;  rt_big = 1; one = g181;   tk = 8; break;
         default: big = k8_rt1; rt_big = 1; one = k8_rt1; tk = 8; break;
     }
     int rt = 0;
@@ -305,15 +371,15 @@ static uint8_t * make_xr(const int8_t * q, const float * d, int T, int K, int TK
     return xr;
 }
 
-static int tk_of(int kern) { return kern == 88 ? 8 : kern == 66 ? 6 : kern == 308 || kern == 208 ? 8 : kern == 212 ? 12 : kern == 116 ? 16 : kern == 406 ? 6 : kern; }
+static int tk_of(int kern) { return kern == 241 || kern == 242 ? 4 : kern == 421 || kern == 222 ? 2 : kern == 181 ? 8 : kern == 88 ? 8 : kern == 66 ? 6 : kern == 308 || kern == 208 ? 8 : kern == 212 ? 12 : kern == 116 ? 16 : kern == 406 ? 6 : kern; }
 
 static int check(void) {
     int bad = 0;
     const int Ms[] = {64, 112};
     for (int mi = 0; mi < 2; mi++) {
         const int M = Ms[mi];
-        for (int ki = 0; ki < 10; ki++) {
-            const int kern = (int[]){1, 4, 8, 88, 66, 308, 212, 116, 208, 406}[ki];
+        for (int ki = 0; ki < 15; ki++) {
+            const int kern = (int[]){1, 4, 8, 88, 66, 308, 212, 116, 208, 406, 241, 242, 421, 222, 181}[ki];
             const int K = is_pf(kern) ? 1024 : 256, nb = K / 32;
             const int T = kern == 1 ? 3 : kern == 66 ? 12 : is_pf(kern) ? 2 * tk_of(kern) : 16;
             uint8_t * nib = malloc((size_t) M * K); uint16_t * dw = malloc((size_t) M * nb * 2);
