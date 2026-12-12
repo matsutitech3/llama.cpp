@@ -63,6 +63,9 @@ set -u
 #   tlF    : prefill timeline by op, defaults vs GGML_FZ=0: which ops besides GDN had subnormals          expected ~4 min
 #   aioP   : mirrored pp512 r=5 medians, defaults (AIO row reads) vs GGML_GETROWS_AIO=0                     expected ~8 min
 #   aioT   : prefill timeline per op, defaults vs GGML_GETROWS_AIO=0 (GET_ROWS span)                      expected ~4 min
+#   aioT2  : same as aioT, on another node (aioT on fx09 showed GET_ROWS 330 ms in both arms: node problem)  ~4 min
+#   fzH    : FPCR.FZ16 too (GGML_FZ=2) vs defaults: greedy md5, perplexity, prefill per-op difference         ~9 min
+#   fzHT   : mirrored tg128 r=5 medians, defaults vs GGML_FZ=2                                             ~9 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -482,7 +485,7 @@ tlF)
 aioP)
   timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
   for cfg in "GGML_X=0" "GGML_GETROWS_AIO=0" "GGML_GETROWS_AIO=0" "GGML_X=0"; do medrun "$cfg" -p 512 -n 0 -r 5; done ;;
-aioT)
+aioT|aioT2)
   timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
   D=/tmp/tla-$$; mkdir -p $D; T=a64fx/tools/tl-analyze.py
   for cfg in "GGML_X=0" "GGML_GETROWS_AIO=0"; do
@@ -490,6 +493,25 @@ aioT)
   done
   echo "A = defaults (AIO), B = GGML_GETROWS_AIO=0"; python3 $T tldiff $D/tl-GGML_X=0.csv $D/tl-GGML_GETROWS_AIO=0.csv
   rm -rf $D ;;
+fzH)
+  timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
+  C=$B/bin/llama-completion
+  P="The following is a detailed technical comparison of three supercomputers, covering their processors, memory systems, interconnects, cooling, power consumption, programming models and the scientific applications they were designed for. The first machine is"
+  cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
+  for cfg in "GGML_X=0" "GGML_FZ=2"; do
+    env $cfg timeout -s KILL 300 $C -m $M $PIN -lm none -p "$P" -n 64 --temp 0 --top-k 1 -no-cnv 2>/dev/null | md5sum | sed "s/^/greedy md5 (64 tokens) $cfg  /"
+    env $cfg timeout -s KILL 600 $B/bin/llama-perplexity -m $M $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate" | sed "s/^/ppl $cfg  /"
+  done
+  rm -f /tmp/ppl-$$.txt
+  D=/tmp/fzh-$$; mkdir -p $D; T=a64fx/tools/tl-analyze.py
+  for cfg in "GGML_X=0" "GGML_FZ=2"; do
+    env $cfg GGML_TL=2 GGML_TL_FILE=$D/tl-$cfg.csv timeout -s KILL 300 $BENCH -p 512 -n 0 -r 1 > /dev/null 2>&1
+  done
+  echo "A = defaults (FZ), B = GGML_FZ=2 (FZ + FZ16)"; python3 $T tldiff $D/tl-GGML_X=0.csv $D/tl-GGML_FZ=2.csv
+  rm -rf $D ;;
+fzHT)
+  timeout -s KILL 300 $BENCH -p 64 -n 64 -r 1 > /dev/null 2>&1
+  for cfg in "GGML_X=0" "GGML_FZ=2" "GGML_FZ=2" "GGML_X=0"; do medrun "$cfg" -p 0 -n 128 -r 5; done ;;
 ppX)
   timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
   C=$B/bin/llama-completion

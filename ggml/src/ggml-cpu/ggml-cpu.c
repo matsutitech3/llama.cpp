@@ -4082,10 +4082,12 @@ static void ggml_trace_dump(void) {
 static void ggml_cpu_apply_fz(void) {
 #if defined(__aarch64__)
     static int fz = -1;
-    if (fz < 0) { const char * e = getenv("GGML_FZ"); fz = e && atoi(e) == 0 ? 0 : 1; }
+    // GGML_FZ=2 also sets FPCR.FZ16 (half-precision data processing; under test: f16 KV cache / f16 conv operands)
+    if (fz < 0) { const char * e = getenv("GGML_FZ"); fz = e ? atoi(e) : 1; }
     if (!fz) return;
+    const uint64_t want = (1ull << 24) | (fz >= 2 ? (1ull << 19) : 0);
     uint64_t f; __asm__ volatile("mrs %0, fpcr" : "=r"(f));
-    if (!(f & (1ull << 24))) { f |= 1ull << 24; __asm__ volatile("msr fpcr, %0" : : "r"(f)); }
+    if ((f & want) != want) { f |= want; __asm__ volatile("msr fpcr, %0" : : "r"(f)); }
 #endif
 }
 
