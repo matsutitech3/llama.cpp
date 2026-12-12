@@ -1024,7 +1024,8 @@ struct ggml_backend_opencl_context {
         CL_CHECK(clEnqueueNDRangeKernel(queue, kernel, work_dim, NULL, global_work_size, local_work_size, 0, NULL, &evt));
 
         static const bool decode_only = getenv("GGML_OPENCL_PROFILING_DECODE") != nullptr;
-        if (decode_only && tensor && (tensor->ne[1] > 8 || tensor->ne[2] > 64)) {
+        const bool fa_decode = tensor && tensor->op == GGML_OP_FLASH_ATTN_EXT && tensor->ne[2] == 1;
+        if (decode_only && tensor && !fa_decode && (tensor->ne[1] > 8 || tensor->ne[2] > 64)) {
             CL_CHECK(clWaitForEvents(1, &evt));
             CL_CHECK(clReleaseEvent(evt));
             return;
