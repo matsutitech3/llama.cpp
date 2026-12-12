@@ -1499,7 +1499,9 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
         }
 
         if (ggml_cl_hy_trace_on()) {
-            ggml_cl_hy_trace_add(std::string("exec     ") + ggml_op_name(node->op));
+            if (ggml_cl_hy_trace_level() < 3) {   // level 3 keeps the host-side cost per node at zero
+                ggml_cl_hy_trace_add(std::string("exec     ") + ggml_op_name(node->op));
+            }
             if (ggml_cl_hy_trace_level() == 2) {   // per-op GPU wall time (serializes the queue)
                 clFinish(backend_ctx->queue);
                 const int64_t t = ggml_time_us();
