@@ -4552,6 +4552,9 @@ class tensor_traits_base : public ggml::cpu::tensor_traits {
   public:
     virtual int repack(struct ggml_tensor * t, const void * data, size_t data_size) = 0;
     virtual int64_t nb_cols() const { return 0; }
+    // decode gemv over rows [r0, r1) (multiples of nb_cols) with an activation row already quantized to the param type
+    virtual void gemv_rows(const struct ggml_tensor * /*src0*/, const void * /*vy*/, float * /*out*/, int64_t /*r0*/, int64_t /*r1*/) const {}
+    virtual ggml_type param_type() const { return GGML_TYPE_COUNT; }
 };
 
 // row chunking of forward_mul_mat (shared with the decode lookahead so both agree on which rows a thread reads)
@@ -4593,6 +4596,10 @@ static void ggml_repack_mm_chunk_rows(int64_t ith0, int64_t dr0, int64_t nr0, in
 template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PARAM_TYPE> class tensor_traits : public tensor_traits_base {
   public:
     int64_t nb_cols() const override { return NB_COLS; }
+    ggml_type param_type() const override { return PARAM_TYPE; }
+    void gemv_rows(const struct ggml_tensor * src0, const void * vy, float * out, int64_t r0, int64_t r1) const override {
+        gemv<BLOC_TYPE, INTER_SIZE, NB_COLS, PARAM_TYPE>(src0->ne[0], out + r0, src0->ne[1], (const char *) src0->data + r0 * src0->nb[1], vy, 1, r1 - r0);
+    }
   private:
 
     bool work_size(int /* n_threads */, const struct ggml_tensor * op, size_t & size) override {
@@ -5290,6 +5297,34 @@ class extra_buffer_type : ggml::cpu::extra_buffer_type {
     }
 };
 }  // namespace ggml::cpu::repack
+
+static const ggml::cpu::repack::tensor_traits_base * ggml_cpu_repack_traits(const struct ggml_tensor * src0) {
+    if (!src0->buffer || src0->buffer->buft != ggml_backend_cpu_repack_buffer_type() || !src0->extra || ggml_n_dims(src0) != 2) {
+        return nullptr;
+    }
+    return (const ggml::cpu::repack::tensor_traits_base *) src0->extra;
+}
+
+extern "C" int64_t ggml_cpu_repack_nb_cols(const struct ggml_tensor * src0) {
+    const auto * tr = ggml_cpu_repack_traits(src0);
+    return tr ? tr->nb_cols() : 0;
+}
+
+extern "C" enum ggml_type ggml_cpu_repack_param_type(const struct ggml_tensor * src0) {
+    const auto * tr = ggml_cpu_repack_traits(src0);
+    return tr ? tr->param_type() : GGML_TYPE_COUNT;
+}
+
+extern "C" bool ggml_cpu_repack_gemv_rows(const struct ggml_tensor * src0, const void * vy, float * out, int64_t r0, int64_t r1) {
+    const auto * tr = ggml_cpu_repack_traits(src0);
+    if (!tr || tr->nb_cols() <= 0) {
+        return false;
+    }
+    if (r1 > r0) {
+        tr->gemv_rows(src0, vy, out, r0, r1);
+    }
+    return true;
+}
 
 extern "C" int ggml_cpu_repack_decode_ranges(const struct ggml_tensor * op, int ith, int nth, size_t * off, size_t * len, int max) {
     if (op->op != GGML_OP_MUL_MAT || !op->src[0]->buffer || op->src[0]->buffer->buft != ggml_backend_cpu_repack_buffer_type() || !op->src[0]->extra) {

@@ -543,6 +543,10 @@ bool ggml_cpu_lookahead_on(void);
 // byte ranges of src0->data that thread ith will read in a decode MUL_MAT handled by the repack path;
 // returns -1 if op is not a repack MUL_MAT, otherwise the number of ranges written (<= max)
 int  ggml_cpu_repack_decode_ranges(const struct ggml_tensor * op, int ith, int nth, size_t * off, size_t * len, int max);
+// repack helpers for fused decode ops: row interleave (0 = not a repacked tensor), activation type, gemv over rows [r0, r1)
+int64_t        ggml_cpu_repack_nb_cols(const struct ggml_tensor * src0);
+enum ggml_type ggml_cpu_repack_param_type(const struct ggml_tensor * src0);
+bool           ggml_cpu_repack_gemv_rows(const struct ggml_tensor * src0, const void * vy, float * out, int64_t r0, int64_t r1);
 
 void ggml_threadpool_chunk_set(struct ggml_threadpool * tp, int value);
 int  ggml_threadpool_chunk_add(struct ggml_threadpool * tp, int value);

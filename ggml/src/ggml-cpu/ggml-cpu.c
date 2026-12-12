@@ -3488,6 +3488,144 @@ struct ggml_cplan ggml_graph_plan(
 // Returns the number of nodes skipped by fusion (>=1), or 0 if no fusion was applied.
 static bool ggml_cpu_disable_fusion = false;  // initialized once in ggml_cpu_init(), read-only afterwards
 
+// ---- hc pre-block fusion (GGML_CPU_HC_FUSE=0 disables) ----
+// Decode, one token: RMS_NORM -> MUL(gamma) -> MUL_MAT(q4_0 down+inject, ~260 rows) -> SCALE -> SILU(first n_lo) ->
+// MUL_MAT(q4_0 up, hc*n_embd rows) -> DSV4_HC_PRE(gated). Runs 80 times per token; as separate nodes it costs ~9 barriers
+// (2 inside each matmul) and most of its time is synchronisation. Fused: norm (row-parallel, barrier), down rows
+// (barrier), then every thread redoes the tiny scale/silu/quantize itself and computes the up rows of its own n_embd
+// slice for all hc streams, so it can finish HC_PRE for that slice without another barrier. Same kernels and the same
+// per-element arithmetic as the unfused nodes (repack gemv on the same row groups, same q8_0 activation quantization),
+// so the outputs are bit-identical; every intermediate node's output is still written for any other consumer.
+static int g_hc_fuse = 1;
+
+static int ggml_hc_next(const struct ggml_cgraph * g, int i) {
+    for (int j = i + 1; j < g->n_nodes; j++) {
+        const struct ggml_tensor * t = g->nodes[j];
+        if (ggml_op_is_empty(t->op)) { continue; }
+        return (t->flags & GGML_TENSOR_FLAG_COMPUTE) ? j : -1;
+    }
+    return -1;
+}
+
+static bool ggml_hc_view_of(const struct ggml_tensor * t, const struct ggml_tensor * base) {
+    return t == base || (t->view_src == base && t->view_offs == 0);
+}
+
+static bool ggml_hc_mm_ok(const struct ggml_tensor * mm, int64_t max_k) {
+    const struct ggml_tensor * a = mm->src[0], * b = mm->src[1];
+    if (a->type != GGML_TYPE_Q4_0 || ggml_n_dims(a) != 2 || a->view_src || a->op != GGML_OP_NONE || !a->data) { return false; }
+    if (b->type != GGML_TYPE_F32 || !ggml_is_contiguous(b) || b->ne[1] != 1 || b->ne[2] != 1 || b->ne[3] != 1) { return false; }
+    if (mm->src[2] || ggml_get_op_params_i32(mm, 1) != 0 || !ggml_is_contiguous(mm) || a->ne[0] > max_k) { return false; }
+    const int64_t nb = ggml_cpu_repack_nb_cols(a);
+    if (nb > 0) { return ggml_cpu_repack_param_type(a) == GGML_TYPE_Q8_0 && a->ne[1] % nb == 0; }
+    return type_traits_cpu[a->type].vec_dot_type == GGML_TYPE_Q8_0;
+}
+
+// rows [r0, r1) of a decode q4_0 matmul with a q8_0 activation row; repack gemv (row groups) or per-row vec_dot
+static void ggml_hc_mm_rows(const struct ggml_tensor * a, const void * q8, float * out, int64_t r0, int64_t r1) {
+    if (r1 <= r0) { return; }
+    if (ggml_cpu_repack_gemv_rows(a, q8, out, r0, r1)) { return; }
+    ggml_vec_dot_t const vec_dot = type_traits_cpu[a->type].vec_dot;
+    for (int64_t r = r0; r < r1; r++) {
+        vec_dot((int) a->ne[0], out + r, 0, (const char *) a->data + r * a->nb[1], 0, q8, 0, 1);
+    }
+}
+
+static void ggml_cpu_hc_fused(const struct ggml_compute_params * params, struct ggml_tensor ** n) {
+    struct ggml_tensor * n0 = n[0], * n1 = n[1], * n2 = n[2], * n3 = n[3], * n4 = n[4], * n5 = n[5], * n6 = n[6];
+    const int ith = params->ith, nth = params->nth;
+
+    // A: xn = rms_norm(x) * gamma, rows over threads
+    ggml_compute_forward_rms_norm_mul_fused(params, n0, n1);
+    ggml_barrier(params->threadpool);
+
+    // B: down+inject rows (the rows this thread would get in the unfused matmul, so the lookahead loaded the right ones)
+    const struct ggml_tensor * W1 = n2->src[0];
+    const int64_t K1 = W1->ne[0], M1 = W1->ne[1];
+    char q1[16384 / QK8_0 * sizeof(block_q8_0)];
+    type_traits_cpu[GGML_TYPE_Q8_0].from_float((const float *) n2->src[1]->data, q1, K1);
+    float * lo_out = (float *) n2->data;
+    if (ggml_cpu_repack_nb_cols(W1) > 0) {
+        size_t off[8], len[8];
+        const int nr = ggml_cpu_repack_decode_ranges(n2, ith, nth, off, len, 8);
+        for (int k = 0; k < nr; k++) {
+            const int64_t r0 = (int64_t) (off[k] / W1->nb[1]);
+            ggml_hc_mm_rows(W1, q1, lo_out, r0, r0 + (int64_t) (len[k] / W1->nb[1]));
+        }
+    } else {
+        const int64_t dr = (M1 + nth - 1) / nth, r0 = dr * ith, r1 = MIN(r0 + dr, M1);
+        ggml_hc_mm_rows(W1, q1, lo_out, r0, r1);
+    }
+    ggml_barrier(params->threadpool);
+
+    // C: scale (all M1 rows, the inject part is read later), silu of the first n_lo, quantize; redundant in every thread
+    float sc[1024], sl[1024];
+    float s;
+    memcpy(&s, (const float *) n3->op_params + 0, sizeof(float));
+    memcpy(sc, lo_out, M1 * sizeof(float));
+    ggml_vec_scale_f32((int) M1, sc, s);
+    const int64_t n_lo = n4->ne[0];
+    ggml_vec_silu_f32((int) n_lo, sl, sc);
+    if (ith == 0) {
+        memcpy(n3->data, sc, M1 * sizeof(float));
+        memcpy(n4->data, sl, n_lo * sizeof(float));
+    }
+    char q2[1024 / QK8_0 * sizeof(block_q8_0)];
+    type_traits_cpu[GGML_TYPE_Q8_0].from_float(sl, q2, n_lo);
+
+    // D: up rows of this thread's n_embd slice for every stream, then HC_PRE for the slice
+    const struct ggml_tensor * W2 = n5->src[0];
+    const struct ggml_tensor * x  = n6->src[0];
+    const struct ggml_tensor * wg = n6->src[1];
+    const int64_t E = n6->ne[0], hc = x->ne[1];
+    int64_t al = ggml_cpu_repack_nb_cols(W2); if (al <= 0) { al = 1; }
+    int64_t chunk = (E + nth - 1) / nth; chunk = (chunk + al - 1) / al * al;
+    const int64_t a = MIN(chunk * ith, E), b = MIN(a + chunk, E);
+    float * gate = (float *) n5->data;
+    for (int64_t ih = 0; ih < hc; ih++) {
+        ggml_hc_mm_rows(W2, q2, gate, ih * E + a, ih * E + b);
+    }
+    const float scale = ggml_get_op_params_f32(n6, 0);
+    for (int64_t i0 = a; i0 < b; ++i0) {
+        float sum = 0.0f;
+        for (int64_t ih = 0; ih < hc; ++ih) {
+            const float xv = *(const float *) ((const char *) x->data  + i0*x->nb[0]  + ih*x->nb[1]);
+            const float gv = *(const float *) ((const char *) wg->data + i0*wg->nb[0] + ih*wg->nb[1]);
+            const float wv = 1.0f / (1.0f + expf(-gv));
+            sum += xv * wv;
+        }
+        *(float *) ((char *) n6->data + i0*n6->nb[0]) = scale * sum;
+    }
+}
+
+static int ggml_cpu_try_hc_fuse(const struct ggml_cgraph * g, int i0, const struct ggml_compute_params * params) {
+    struct ggml_tensor * n[7];
+    n[0] = g->nodes[i0];
+    if (n[0]->op != GGML_OP_RMS_NORM || n[0]->src[0]->type != GGML_TYPE_F32 || n[0]->ne[2] != 1 || n[0]->ne[3] != 1) { return 0; }
+    int i1 = ggml_hc_next(g, i0);                 if (i1 < 0) { return 0; } n[1] = g->nodes[i1];
+    if (n[1]->op != GGML_OP_MUL || (n[1]->src[0] != n[0] && n[1]->src[1] != n[0])) { return 0; }
+    const struct ggml_tensor * w = n[1]->src[0] == n[0] ? n[1]->src[1] : n[1]->src[0];
+    if (w->type != GGML_TYPE_F32 || n[1]->type != GGML_TYPE_F32 || w->ne[0] != n[0]->ne[0] || w->nb[0] != sizeof(float) || !ggml_is_contiguous(n[1])) { return 0; }
+    int i2 = ggml_hc_next(g, i1);                 if (i2 < 0) { return 0; } n[2] = g->nodes[i2];
+    if (n[2]->op != GGML_OP_MUL_MAT || !ggml_hc_mm_ok(n[2], 16384) || !ggml_hc_view_of(n[2]->src[1], n[1]) || n[2]->src[1]->ne[0] != ggml_nelements(n[1])) { return 0; }
+    if (n[2]->src[0]->ne[1] > 1024) { return 0; }
+    int i3 = ggml_hc_next(g, i2);                 if (i3 < 0) { return 0; } n[3] = g->nodes[i3];
+    if (n[3]->op != GGML_OP_SCALE || n[3]->src[0] != n[2] || !ggml_is_contiguous(n[3]) || ggml_get_op_params_f32(n[3], 1) != 0.0f) { return 0; }
+    int i4 = ggml_hc_next(g, i3);                 if (i4 < 0) { return 0; } n[4] = g->nodes[i4];
+    if (n[4]->op != GGML_OP_UNARY || ggml_get_unary_op(n[4]) != GGML_UNARY_OP_SILU || !ggml_hc_view_of(n[4]->src[0], n[3]) ||
+        !ggml_is_contiguous(n[4]) || !ggml_is_contiguous(n[4]->src[0]) || n[4]->ne[1] != 1 || n[4]->ne[0] > 1024) { return 0; }
+    int i5 = ggml_hc_next(g, i4);                 if (i5 < 0) { return 0; } n[5] = g->nodes[i5];
+    if (n[5]->op != GGML_OP_MUL_MAT || !ggml_hc_mm_ok(n[5], 1024) || !ggml_hc_view_of(n[5]->src[1], n[4]) ||
+        n[5]->src[0]->ne[0] != n[4]->ne[0] || n[5]->src[0]->ne[1] != ggml_nelements(n[1])) { return 0; }
+    int i6 = ggml_hc_next(g, i5);                 if (i6 < 0) { return 0; } n[6] = g->nodes[i6];
+    if (n[6]->op != GGML_OP_DSV4_HC_PRE || ggml_get_op_params_i32(n[6], 1) == 0 || n[6]->type != GGML_TYPE_F32 ||
+        !ggml_hc_view_of(n[6]->src[0], n[1]) || !ggml_hc_view_of(n[6]->src[1], n[5]) || n[6]->ne[1] != 1 ||
+        n[6]->src[0]->ne[0] != n[6]->ne[0] || n[6]->src[1]->ne[0] != n[6]->ne[0] || n[6]->src[0]->ne[1] * n[6]->ne[0] != ggml_nelements(n[1])) { return 0; }
+    ggml_cpu_hc_fused(params, n);
+    if (g_hc_fuse == 2 && params->ith == 0) { static int once = 0; if (!once) { once = 1; fprintf(stderr, "GGML_CPU_HC_FUSE: fused %d nodes (%s -> %s)\n", i6 - i0 + 1, n[2]->name, n[6]->name); } }
+    return i6 - i0;
+}
+
 static int g_gdn_fuse = 1;   // GGML_CPU_GDN_FUSE=0 disables the GATED_DELTA_NET + state CPY fusion
 
 static int ggml_cpu_try_fuse_ops(
@@ -3528,6 +3666,13 @@ static int ggml_cpu_try_fuse_ops(
                 }
                 break;   // the first non-empty node after the op is not the state copy
             }
+        }
+    }
+
+    if (node->op == GGML_OP_RMS_NORM && g_hc_fuse) {
+        const int nf = ggml_cpu_try_hc_fuse(cgraph, node_n, params);
+        if (nf > 0) {
+            return nf;
         }
     }
 
@@ -4601,6 +4746,8 @@ void ggml_cpu_init(void) {
         {
             const char * env = getenv("GGML_CPU_DISABLE_FUSION");
             ggml_cpu_disable_fusion = (env != NULL && atoi(env) == 1);
+            env = getenv("GGML_CPU_HC_FUSE");
+            g_hc_fuse = env != NULL ? atoi(env) : 1;   // 2: also log the first fusion
             env = getenv("GGML_CPU_GDN_FUSE");
             g_gdn_fuse = !(env != NULL && atoi(env) == 0);
             env = getenv("GGML_CPU_SERIAL");
@@ -4617,7 +4764,7 @@ void ggml_cpu_init(void) {
             env = getenv("GGML_CPU_LOOKAHEAD_MAXMB");
             if (env != NULL && atof(env) > 0) { g_la_maxbytes = (size_t) (atof(env) * 1e6); }
             env = getenv("GGML_CPU_LOOKAHEAD_SKIPMM");
-            g_la_skipmm = (env != NULL && atoi(env) == 1);
+            g_la_skipmm = !(env != NULL && atoi(env) == 0);   // default on (m36: with fused GDN +4.3% depth 0, +5.1% at 16K)
             env = getenv("GGML_CPU_LOOKAHEAD_DEPTH");
             if (env != NULL && atoi(env) >= 1) { g_la_depth = atoi(env); }
             env = getenv("GGML_CPU_LOOKAHEAD_STATS");
