@@ -112,6 +112,8 @@ set -u
 #   dsA    : decode synchronization baseline (default model): per-thread timeline of one mid-run decode graph (full analysis:
 #            useful / imbalance / sync by op, node-size histogram, thread-0 split, tiny chains), then tg128 medians with each
 #            scheduling knob flipped one at a time (HBAR 0/2, TINY=0, BATCH=0, WPF=1, FUSE_ROUTE=0)             expected ~25 min
+#   dsB    : steady-state decode timelines (default model): graphs 200 and 240 of a 256-token run (separate processes), summary
+#            + by-op tables, then the node sequence of one gated-delta-net layer (5) and one attention layer (7)      expected ~12 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -675,6 +677,17 @@ q40c)
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
   t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
+dsB)
+  D=/tmp/dsb-$$; mkdir -p $D; T=a64fx/tools/tl-analyze.py
+  bb() { timeout -s KILL 600 $B/bin/llama-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none "$@"; }
+  echo "== model $(basename $M); warm-up (discarded)"; bb -p 512 -n 64 -r 1 > /dev/null 2>&1
+  for K in 200 240; do
+    echo "######## timeline, decode graph $K of a 256-token run"
+    GGML_TL=$K GGML_TL_FILE=$D/tl$K.csv bb -p 0 -n 256 -r 1 > /dev/null 2>$D/err$K; grep "GGML_TL" $D/err$K | head -1
+    python3 $T tl $D/tl$K.csv 2>&1 | sed -n '1,4p;/^== by op/,/^== node span/p;/^== node span/,/^== sync per/p;/^== thread 0 time/,/^== tiny chains/p' | head -n 70
+  done
+  echo "######## layer sequences (graph 200)"; python3 $T seq $D/tl200.csv 5,7
+  rm -rf $D ;;
 dsA)
   bb() { timeout -s KILL 600 $B/bin/llama-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none "$@"; }
   echo "== model $(basename $M); warm-up (discarded)"; bb -p 512 -n 64 -r 1 > /dev/null 2>&1

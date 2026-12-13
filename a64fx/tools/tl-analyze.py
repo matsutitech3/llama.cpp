@@ -184,11 +184,47 @@ def tldiff(pa, pb, top=15):
         print(f"   {k:30s} A {a.get(k, 0)/1000:9.3f}  B {b.get(k, 0)/1000:9.3f}  B-A {(b.get(k, 0) - a.get(k, 0))/1000:+8.3f}")
 
 
+
+def seq(path, layer):
+    """nodes of one layer in execution order: kind, op, name, shape, span / useful / imbalance / sync (us), active threads"""
+    meta = open(path).readline()
+    rows = list(csv.DictReader(l for l in open(path) if not l.startswith('#')))
+    nth = int(meta.split('nth=')[1].split()[0])
+    nodes = defaultdict(list)
+    for r in rows: nodes[int(r['node'])].append(r)
+    order = sorted(nodes, key=lambda n: max(float(r['t2_us']) for r in nodes[n]))
+    prev_end = None; out = []
+    import re as _re
+    tag = _re.compile(r'-(\d+)$')
+    cur_layer = None
+    for n in order:
+        rs = nodes[n]
+        end = max(float(r['t2_us']) for r in rs)
+        start = min(float(r['t0_us']) for r in rs)
+        if prev_end is None: prev_end = start
+        w = [float(r['t1_us']) - float(r['t0_us']) for r in rs]
+        span = end - prev_end; prev_end = end
+        m = tag.search(rs[0]['name'])
+        if m: cur_layer = int(m.group(1))
+        if cur_layer != layer: continue
+        f = int(rs[0]['flags'])
+        kind = 'tiny' if f & 1 else 'batch' if f & 2 else 'fused' if f & 4 else ''
+        useful = sum(w) / nth; wmax = max(w)
+        out.append((n, kind, rs[0]['op'] + ('[' + rs[0]['src0type'] + ']' if rs[0]['op'].startswith('MUL_MAT') else ''), rs[0]['name'],
+                    rs[0]['ne0'] + 'x' + rs[0]['ne1'] + 'x' + rs[0]['ne2'], span, useful, wmax - useful, span - wmax, sum(1 for x in w if x > 0.2)))
+    tot = sum(o[5] for o in out)
+    print(f"== layer {layer}: {len(out)} nodes, {tot:.1f} us (useful {sum(o[6] for o in out):.1f}, imbalance {sum(o[7] for o in out):.1f}, sync {sum(o[8] for o in out):.1f})")
+    print("   node  kind   op                       name                         ne              span   useful    imbal     sync  act")
+    for o in out:
+        print(f"   {o[0]:5d} {o[1]:6s} {o[2][:24]:24s} {o[3][:28]:28s} {o[4][:14]:14s} {o[5]:7.1f} {o[6]:8.1f} {o[7]:8.1f} {o[8]:8.1f} {o[9]:4d}")
+
 if __name__ == '__main__':
     if sys.argv[1] == 'tl':
         tl(sys.argv[2])
     elif sys.argv[1] == 'tldiff':
         tldiff(sys.argv[2], sys.argv[3])
+    elif sys.argv[1] == 'seq':
+        for L in sys.argv[3].split(','): seq(sys.argv[2], int(L))
     elif sys.argv[1] == 'join':
         join(sys.argv[2], sys.argv[3].split(',') if len(sys.argv) > 3 else ['MUL', 'ADD', 'SOFT_MAX'])
     else:
