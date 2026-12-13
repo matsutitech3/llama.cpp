@@ -376,16 +376,19 @@ llama_model_qwen4exp::graph::build_hc_mix(
     xn = ggml_reshape_2d(ctx0, xn, hc_dim, nt);
     cb(xn, "hc_norm", il);
 
+    // the fused combine takes the inject logits unscaled and applies the 1/hc itself (build_hc_combine), so no separate SCALE
+    // reads them; the lo rows get their own SCALE -> SILU, which the CPU backend runs inside the hc_gate matmul at decode
+    const bool raw_inject = cparams.fused_dsv4_hc_post_x && il >= 0;
     ggml_tensor * lo = nullptr;
     ggml_tensor * inject = nullptr;
     if (w_down_inject) {
-        // one matmul for both: the hc_down rows, then the hc_inject rows
+        // one matmul for both: the hc_down rows, then the hc_inject rows; both use 1/hc
         const int64_t n_lo = w_down_inject->ne[1] - hc;
         ggml_tensor * lo_inject = build_lora_mm(w_down_inject, xn);
-        // scale the combined rows before the split; both lo and inject use 1/hc
-        lo_inject = ggml_scale(ctx0, lo_inject, 1.0f / (float) hc);
         lo     = ggml_view_2d(ctx0, lo_inject, n_lo, nt, lo_inject->nb[1], 0);
+        lo     = ggml_scale(ctx0, lo, 1.0f / (float) hc);
         inject = ggml_view_2d(ctx0, lo_inject, hc, nt, lo_inject->nb[1], ggml_row_size(lo_inject->type, n_lo));
+        if (!raw_inject) inject = ggml_scale(ctx0, inject, 1.0f / (float) hc);
         cb(inject, "hc_inject", il);
     } else {
         lo = ggml_scale(ctx0, build_lora_mm(w_down, xn), 1.0f / (float) hc);
@@ -420,7 +423,8 @@ llama_model_qwen4exp::graph::build_hc_mix(
     cb(mixed, "hc_mixed", il);
 
     if (!w_down_inject && w_inject) {
-        inject = ggml_scale(ctx0, build_lora_mm(w_inject, xn), 1.0f / (float) hc);
+        inject = build_lora_mm(w_inject, xn);
+        if (!raw_inject) inject = ggml_scale(ctx0, inject, 1.0f / (float) hc);
         cb(inject, "hc_inject", il);
     }
 
@@ -439,7 +443,8 @@ ggml_tensor * llama_model_qwen4exp::graph::build_hc_combine(
 
     if (cparams.fused_dsv4_hc_post_x && il >= 0) {
         // one op: (block_out + sigmoid(g) * y) * 2*sigmoid(inject) + residual per stream (no separate sigmoid / scale / mul / add)
-        ggml_tensor * cur = ggml_dsv4_hc_post_x(ctx0, block_out, residual, inject, 2.0f, y, g);
+        // inject arrives unscaled (build_hc_mix, same condition): the op applies the 1/hc to the logits
+        ggml_tensor * cur = ggml_dsv4_hc_post_x(ctx0, block_out, residual, inject, 2.0f, 1.0f / (float) hc, y, g);
         res->add_fused_node({LLM_FUSED_OP_DSV4_HC_POST_X, cur, il});
         cb(cur, "hc_combine", il);
         return cur;

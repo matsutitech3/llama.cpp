@@ -6899,6 +6899,7 @@ struct ggml_tensor * ggml_dsv4_hc_post_x(
         struct ggml_tensor  * residual,
         struct ggml_tensor  * post_logit,
         float                 post_scale,
+        float                 logit_scale,
         struct ggml_tensor  * y,
         struct ggml_tensor  * g) {
     GGML_ASSERT(x->type == GGML_TYPE_F32 && residual->type == GGML_TYPE_F32 && post_logit->type == GGML_TYPE_F32);
@@ -6914,6 +6915,7 @@ struct ggml_tensor * ggml_dsv4_hc_post_x(
     }
     struct ggml_tensor * result = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, n_embd, hc, n_tokens);
     ggml_set_op_params_f32(result, 0, post_scale);
+    ggml_set_op_params_f32(result, 1, logit_scale);
     result->op     = GGML_OP_DSV4_HC_POST_X;
     result->src[0] = x;
     result->src[1] = residual;

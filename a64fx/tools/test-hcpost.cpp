@@ -27,10 +27,12 @@ static int run(int64_t n_embd, int64_t hc, int64_t nt, bool shexp, int nth) {
 
     // reference: composite ops
     ggml_tensor * b = shexp ? ggml_add(ctx, x, ggml_mul(ctx, y, ggml_sigmoid(ctx, g))) : x;
-    ggml_tensor * w = ggml_scale(ctx, ggml_sigmoid(ctx, inject), 2.0f);
+    // the model passes the inject logits unscaled with logit_scale = 1/hc; the composite scales them first
+    const float ls = 1.0f / (float) hc;
+    ggml_tensor * w = ggml_scale(ctx, ggml_sigmoid(ctx, ggml_scale(ctx, inject, ls)), 2.0f);
     ggml_tensor * ref = ggml_dsv4_hc_post(ctx, b, res, w, nullptr);
     // fused
-    ggml_tensor * fus = ggml_dsv4_hc_post_x(ctx, x, res, inject, 2.0f, shexp ? y : nullptr, shexp ? g : nullptr);
+    ggml_tensor * fus = ggml_dsv4_hc_post_x(ctx, x, res, inject, 2.0f, ls, shexp ? y : nullptr, shexp ? g : nullptr);
 
     ggml_cgraph * gf = ggml_new_graph(ctx);
     ggml_build_forward_expand(gf, ref);

@@ -3684,6 +3684,36 @@ static int ggml_cpu_try_fuse_ops(
     }
 
 #ifdef GGML_USE_CPU_SDOT
+    if (node->op == GGML_OP_SCALE) {
+        // decode hc mix: SCALE(s) -> SILU -> MUL_MAT as one node: every thread runs the matmul on the SCALE input and applies
+        // silu(x * s) while quantizing its activations (ggml_sdot_xsilu_compute). Neither the SCALE nor the SILU output is written:
+        // each has exactly one reader, the next node of the chain. The matmul output must not overlap the SCALE input it reads.
+        int is = -1, im = -1;
+        for (int i = node_n + 1, k = 0; i < cgraph->n_nodes && k < 2; i++) {
+            const struct ggml_tensor * n = cgraph->nodes[i];
+            if (ggml_op_is_empty(n->op) || (n->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) continue;
+            if (k++ == 0) is = i; else im = i;
+        }
+        if (im > 0) {
+            struct ggml_tensor * si = cgraph->nodes[is];
+            struct ggml_tensor * mm = cgraph->nodes[im];
+            const struct ggml_tensor * x = node->src[0];
+            float sb[2]; memcpy(sb, node->op_params, sizeof sb);
+            if (si->op == GGML_OP_UNARY && ggml_get_unary_op(si) == GGML_UNARY_OP_SILU && si->src[0] == node && mm->op == GGML_OP_MUL_MAT &&
+                mm->src[1] == si && sb[1] == 0.0f && sb[0] != 0.0f && ggml_cpu_use_count(cgraph, node) == 1 && ggml_cpu_use_count(cgraph, si) == 1 &&
+                node->type == GGML_TYPE_F32 && x->type == GGML_TYPE_F32 && ggml_are_same_shape(node, x) && ggml_is_contiguous(x) &&
+                !(g_bp_on && (g_bp.first[im] >= 0 || g_bp.skip[im])) && ggml_sdot_xsilu_eligible(mm, x, params->nth)) {
+                const char * x0 = (const char *) x->data, * x1 = x0 + ggml_nbytes(x);
+                const char * d0 = (const char *) mm->data, * d1 = d0 + ggml_nbytes(mm);
+                if (x1 <= d0 || d1 <= x0) {
+                    ggml_sdot_xsilu_compute(params, mm, x, sb[0]);
+                    static int dbg = -1; if (dbg < 0) { const char * e = getenv("GGML_FUSE_DEBUG"); dbg = e ? atoi(e) : 0; }
+                    if (dbg && params->ith == 0) { static int said = 0; if (said++ < 2) fprintf(stderr, "xsilu fused: %s -> %s -> %s\n", node->name, si->name, mm->name); }
+                    return im - node_n;
+                }
+            }
+        }
+    }
     {
         int iu, ig;
         if (ggml_cpu_glu_triple(cgraph, node_n, params->nth, &iu, &ig)) {
@@ -4213,7 +4243,7 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         const uint64_t pmu_ta = (pmu_on && g_pmu_fd >= 0) ? tl_now() : 0;
         if (pmu_on && g_pmu_fd >= 0) pmu_read(pmu_a);
 #endif
-        const bool tiny = ggml_cpu_tiny_enabled() && params.nth > 1 && ggml_cpu_node_tiny(node);
+        bool tiny = ggml_cpu_tiny_enabled() && params.nth > 1 && ggml_cpu_node_tiny(node);
         if (!tiny) { wpf_done = false; chain_start = node_n + 1; }
         int n_fused = 0; bool batched = false;
 #ifdef GGML_USE_CPU_SDOT
@@ -4221,7 +4251,8 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
             n_fused = ggml_cpu_batch_run(cgraph, node_n, &params); batched = true;
         }
 #endif
-        if (!batched) n_fused = (!tiny || node->op == GGML_OP_SOFT_MAX) ? ggml_cpu_try_fuse_ops(cgraph, node_n, &params, cplan) : 0;   // the router chain starts at a (tiny) SOFT_MAX
+        if (!batched) n_fused = (!tiny || node->op == GGML_OP_SOFT_MAX || node->op == GGML_OP_SCALE) ? ggml_cpu_try_fuse_ops(cgraph, node_n, &params, cplan) : 0;   // the router chain starts at a (tiny) SOFT_MAX, the hc mix at a (tiny) SCALE
+        if (n_fused > 0 && node->op == GGML_OP_SCALE) tiny = false;   // SCALE -> SILU -> MUL_MAT ran on all threads: barrier after it
         struct ggml_tensor * prof_node = node;
         if (n_fused > 0) {
             node_n += n_fused;

@@ -12222,7 +12222,7 @@ static void ggml_compute_forward_dsv4_hc_post_f32(
     }
 }
 
-// ggml_compute_forward_dsv4_hc_post_x: dst[:, s, t] = (x[:, t] + sigmoid(g[t]) * y[:, t]) * scale * sigmoid(post[s, t]) + residual[:, s, t]
+// ggml_compute_forward_dsv4_hc_post_x: dst[:, s, t] = (x[:, t] + sigmoid(g[t]) * y[:, t]) * scale * sigmoid(ls * post[s, t]) + residual[:, s, t]
 // (fork-local; replaces SIGMOID + SCALE on the hc scatter logits and SIGMOID + MUL + ADD of the gated shared expert, five
 // single-thread decode nodes with their barrier, by one parallel pass)
 void ggml_compute_forward_dsv4_hc_post_x(
@@ -12230,6 +12230,7 @@ void ggml_compute_forward_dsv4_hc_post_x(
         ggml_tensor * dst) {
     const ggml_tensor * x = dst->src[0], * residual = dst->src[1], * post = dst->src[2], * y = dst->src[3], * g = dst->src[4];
     const float scale = ggml_get_op_params_f32(dst, 0);
+    const float ls    = ggml_get_op_params_f32(dst, 1);   // logit scale (the hc mix leaves the inject rows unscaled)
     const int64_t n_embd = x->ne[0], hc = residual->ne[1], n_tokens = x->ne[1];
     GGML_ASSERT(x->nb[0] == sizeof(float) && residual->nb[0] == sizeof(float) && dst->nb[0] == sizeof(float));
     GGML_ASSERT(!y || y->nb[0] == sizeof(float));
@@ -12250,7 +12251,7 @@ void ggml_compute_forward_dsv4_hc_post_x(
         const int64_t i0 = (u % nvec) * VL, idst = (u / nvec) % hc, it = u / (nvec * hc);
         const int64_t n  = MIN(VL, n_embd - i0);
         if (it != last_t) { gv = y ? sigm(*(const float *) ((const char *) g->data + it*g->nb[1])) : 0.0f; last_t = it; last_s = -1; }
-        if (idst != last_s) { pv = scale * sigm(*(const float *) ((const char *) post->data + idst*post->nb[0] + it*post->nb[1])); last_s = idst; }
+        if (idst != last_s) { pv = scale * sigm(ls * *(const float *) ((const char *) post->data + idst*post->nb[0] + it*post->nb[1])); last_s = idst; }
         const float * xp = (const float *) ((const char *) x->data + it*x->nb[1]) + i0;
         const float * yp = y ? (const float *) ((const char *) y->data + it*y->nb[1]) + i0 : nullptr;
         const float * rp = (const float *) ((const char *) residual->data + idst*residual->nb[1] + it*residual->nb[2]) + i0;

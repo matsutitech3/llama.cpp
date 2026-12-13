@@ -15,6 +15,11 @@ struct ggml_compute_params;
 bool ggml_sdot_glu_eligible(const struct ggml_tensor * gate, const struct ggml_tensor * up, const struct ggml_tensor * glu, int nth);
 bool ggml_sdot_batchable(const struct ggml_tensor * op, int nth);   // barrier-free decode MUL_MAT / MUL_MAT_ID (batchable)
 void ggml_sdot_glu_compute(const struct ggml_compute_params * params, struct ggml_tensor * gate, struct ggml_tensor * up, struct ggml_tensor * glu);
+// Decode MUL_MAT whose input is SILU(x * s): x (one F32 row of K values) is read raw and SILU(x * s) is applied while the
+// activations are quantized, so the SCALE and SILU nodes in front of it need no pass of their own. Results are bit-identical
+// to SCALE -> SILU -> MUL_MAT (same SVE silu, exact scale). Call on every thread; returns without work when not eligible.
+bool ggml_sdot_xsilu_eligible(const struct ggml_tensor * mm, const struct ggml_tensor * x, int nth);
+void ggml_sdot_xsilu_compute(const struct ggml_compute_params * params, struct ggml_tensor * mm, const struct ggml_tensor * x, float s);
 #ifdef __cplusplus
 }
 #endif

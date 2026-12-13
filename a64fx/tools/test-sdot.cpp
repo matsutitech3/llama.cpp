@@ -101,6 +101,52 @@ static int run_glu(bool moe, int K, int M, int E, int n_used, int nth) {
     return rel < 1e-2 ? 0 : 1;
 }
 
+// decode hc mix: MUL_MAT(K1 -> M1 = n_lo + 4) -> SCALE(1/4) of the n_lo rows -> SILU -> MUL_MAT(n_lo -> M2), plus the 4 inject
+// rows of the matmul output read later. Fused (SCALE -> SILU -> MUL_MAT as one node, SILU applied while quantizing) vs the same
+// sdot weights unfused (a second reader of the SILU output blocks the fusion): results must be bit-identical.
+static int run_xsilu(int K1, int n_lo, int M2, int nth) {
+    ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+    ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
+    const int M1 = n_lo + 4;
+    const ggml_type WT = g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
+    std::vector<float> f1((size_t) K1 * M1), f2((size_t) n_lo * M2); for (auto & v : f1) v = frand(); for (auto & v : f2) v = frand();
+    std::vector<uint8_t> q1(ggml_row_size(WT, K1) * M1), q2(ggml_row_size(WT, n_lo) * M2);
+    ggml_quantize_chunk(WT, f1.data(), q1.data(), 0, M1, K1, nullptr); ggml_quantize_chunk(WT, f2.data(), q2.data(), 0, M2, n_lo, nullptr);
+    std::vector<float> xf(K1); for (auto & v : xf) v = frand() * 3.f;
+    std::vector<float> out[2], inj[2];
+    for (int variant = 0; variant < 2; variant++) {   // 0: unfused, 1: fused
+        ggml_init_params ip = { 1 << 20, nullptr, true };
+        ggml_context * cw = ggml_init(ip), * ca = ggml_init(ip);
+        ggml_tensor * w1 = ggml_new_tensor_2d(cw, WT, K1, M1), * w2 = ggml_new_tensor_2d(cw, WT, n_lo, M2);
+        ggml_backend_buffer_t bw = ggml_backend_alloc_ctx_tensors_from_buft(cw, bs);
+        // the sdot upload drops the source pages after converting (madvise DONTNEED zeroes anonymous memory): upload copies
+        { std::vector<uint8_t> c1 = q1, c2 = q2; ggml_backend_tensor_set(w1, c1.data(), 0, c1.size()); ggml_backend_tensor_set(w2, c2.data(), 0, c2.size()); }
+        ggml_tensor * x  = ggml_new_tensor_2d(ca, GGML_TYPE_F32, K1, 1);
+        ggml_tensor * ra = ggml_mul_mat(ca, w1, x);   // the model graph: SCALE on the lo rows, inject rows read raw later
+        ggml_tensor * lo = ggml_scale(ca, ggml_view_2d(ca, ra, n_lo, 1, ra->nb[1], 0), 0.25f);
+        ggml_tensor * in = ggml_view_2d(ca, ra, 4, 1, ra->nb[1], (size_t) n_lo * 4);
+        ggml_tensor * si = ggml_silu(ca, lo);
+        ggml_tensor * g  = ggml_mul_mat(ca, w2, si);
+        ggml_tensor * io = ggml_sigmoid(ca, in);   // a later reader of the inject rows
+        ggml_cgraph * gr = ggml_new_graph(ca);
+        ggml_build_forward_expand(gr, g);
+        if (variant == 0) ggml_build_forward_expand(gr, ggml_scale(ca, si, 1.0f));   // second SILU reader: no fusion
+        ggml_build_forward_expand(gr, io);
+        ggml_backend_buffer_t ba = ggml_backend_alloc_ctx_tensors(ca, be);
+        ggml_backend_tensor_set(x, xf.data(), 0, xf.size() * 4);
+        ggml_backend_graph_compute(be, gr);
+        out[variant].resize(ggml_nelements(g)); ggml_backend_tensor_get(g, out[variant].data(), 0, out[variant].size() * 4);
+        inj[variant].resize(4); ggml_backend_tensor_get(io, inj[variant].data(), 0, 16);
+        ggml_backend_buffer_free(ba); ggml_backend_buffer_free(bw); ggml_free(cw); ggml_free(ca);
+    }
+    const bool same = memcmp(out[0].data(), out[1].data(), out[0].size() * 4) == 0 && memcmp(inj[0].data(), inj[1].data(), 16) == 0;
+    double sr = 0, md = 0; for (size_t i = 0; i < out[0].size(); i++) { sr += (double) out[0][i] * out[0][i]; md = std::max(md, (double) std::fabs(out[0][i] - out[1][i])); }
+    if (!same) printf("    max |diff| %.3g, out %g %g / %g %g, inject %g / %g\n", md, out[0][0], out[0][1], out[1][0], out[1][1], inj[0][0], inj[1][0]);
+    printf("%sXSILU K1=%d n_lo=%d M2=%d nth=%d  rms=%.3g  %s\n", g_g64 ? "[q4_g64] " : "", K1, n_lo, M2, nth, std::sqrt(sr / out[0].size()), same ? "bit-identical OK" : "DIFFERENT FAIL");
+    ggml_backend_free(be);
+    return same ? 0 : 1;
+}
+
 // batching of independent decode matmuls (GGML_BATCH): graph with a node jumped over (a2, a3), a GLU triple, an f32 GEMV, a MoE
 // one-token matmul and a matmul that depends on a jumped node; gallocr reuses intermediate buffers. Reference: stock weights, 1 thread.
 static int run_batch(int nth, int K) {
@@ -179,6 +225,17 @@ int main() {
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
         return bad != 0;
     }
+    if (getenv("SDOT_TEST_XSILU_ONLY")) {   // fused SCALE -> SILU -> MUL_MAT (decode hc mix), q4_0 and q4_g64
+        const bool big = getenv("SDOT_TEST_BIG") != nullptr;   // model shapes (K1 8192, M2 8192, 48 threads): natively only
+        for (int gg = 0; gg < 2; gg++) {
+            g_g64 = gg;
+            for (int nth : {2, 4}) { bad += run_xsilu(1024, 256, 512, nth); bad += run_xsilu(2048, 128, 1024, nth); }
+            if (big) for (int nth : {12, 24, 48}) bad += run_xsilu(8192, 256, 8192, nth);
+        }
+        g_g64 = false;
+        printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
+        return bad != 0;
+    }
     if (getenv("SDOT_TEST_SMOKE")) {   // emulator-sized: 8-token kernel, blocked kernel, remainder, MoE; q4_0 and q4_g64
         for (int gg = 0; gg < 2; gg++) {
             g_g64 = gg;
@@ -190,6 +247,8 @@ int main() {
             bad += run(true, 512, 64, 8, 4, 1, 4);     // MoE decode (private records)
             bad += run_glu(false, 1024, 64, 0, 0, 4);
             g_bcast = true; bad += run_glu(true, 512, 64, 8, 4, 4); g_bcast = false;
+            bad += run_xsilu(1024, 256, 512, 4);
+            bad += run_xsilu(512, 128, 64, 2);
         }
         g_g64 = false;
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);

@@ -2581,7 +2581,7 @@ extern "C" {
     //                       + sum_src residual[i, src, t]*comb[dst, src, t]
     //   comb == NULL uses the identity: result[i, dst, t] = x[i, t]*post[dst, t] + residual[i, dst, t]
     //
-    // fork-local: dsv4_hc_post(x + sigmoid(g) * y, residual, post_scale * sigmoid(post_logit)) with identity comb, one op.
+    // fork-local: dsv4_hc_post(x + sigmoid(g) * y, residual, post_scale * sigmoid(logit_scale * post_logit)) with identity comb, one op.
     // y [n_embd, n_tokens] and g [1, n_tokens] are optional (both or neither); post_logit [hc, n_tokens] may be a strided view.
     GGML_API struct ggml_tensor * ggml_dsv4_hc_post_x(
             struct ggml_context * ctx,
@@ -2589,6 +2589,7 @@ extern "C" {
             struct ggml_tensor  * residual,
             struct ggml_tensor  * post_logit,
             float                 post_scale,
+            float                 logit_scale,
             struct ggml_tensor  * y,
             struct ggml_tensor  * g);
 

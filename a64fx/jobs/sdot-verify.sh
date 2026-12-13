@@ -120,6 +120,8 @@ set -u
 #   dsD    : fused hc combine perplexity shift: GGML_CHK value checksums of the first prefill graph (perplexity, 1 x 512) and of a
 #            decode graph (greedy completion), LLAMA_HC_POST_X=1 vs 0, compared by node name (first divergent nodes); then
 #            perplexity 32 x 512 both ways and pp512 / tg128 mirrored (prefill fix: sigmoids cached)            expected ~25 min
+#   dsG    : decode hc mix SCALE -> SILU -> hc_gate MUL_MAT as one node (GGML_FUSE_XSILU=0 disables): bit-identical decode check,
+#            KL divergence (8 x 512) of the fused combine vs rounding-only changes, pp512 / tg128 mirrored, timeline   expected ~25 min
 #   dsE    : is the fused hc combine's +0.5% perplexity a bug or rounding sensitivity? 32 x 512, LLAMA_HC_POST_X=0/1, with libm
 #            sigmoid (GGML_UNARY_FLAT=0), with CPU fusions / batching / tiny nodes / f32 gemv off, and on the Q4_0 model
 #                                                                                                          expected ~25 min
@@ -196,6 +198,7 @@ stage) ;;
 test)
   echo "== test-sdot"; $B/test-sdot 2>&1 | grep -v OK | head -n 8; echo "(lines above are non-OK; none = pass)"
   echo "== test-sdot, Q4_G64 tiles on every path"; SDOT_TEST_G64_ONLY=1 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK"
+  echo "== test-sdot, decode hc mix SCALE -> SILU -> MUL_MAT fused vs unfused (bit-identical)"; SDOT_TEST_XSILU_ONLY=1 SDOT_TEST_BIG=1 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK"
   echo "== test-sdot, fused gate/up/SwiGLU (dense + MoE)"; SDOT_TEST_GLU_ONLY=1 GGML_FUSE_GLU=1 GGML_FUSE_DEBUG=1 $B/test-sdot 2>&1 | grep -E "glu fused|FAIL|ALL OK"
   echo "== test-sdot, blocked multi-token kernel (dense 2..131 tokens, MoE verification grouped by expert, MoE prefill)"; SDOT_TEST_KM_ONLY=1 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK"
   echo "== test-sdot, batching of independent decode matmuls (gallocr buffer reuse, 4/8/12 threads) + 48 threads"; SDOT_TEST_BATCH_ONLY=1 SDOT_TEST_BIG=1 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK"
@@ -689,6 +692,42 @@ q40c)
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
   t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
+dsG)
+  # decode hc mix: SCALE -> SILU -> hc_gate MUL_MAT as one node (GGML_FUSE_XSILU), inject logits scaled inside the fused combine;
+  # correctness (bit-identical decode), KL divergence of the fused combine against rounding-only changes, speed      ~25 min
+  D=/tmp/dsg-$$; mkdir -p $D; T=a64fx/tools/tl-analyze.py; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  echo "== test-sdot: fused vs unfused hc mix, model shapes, 12 / 24 / 48 threads"; SDOT_TEST_XSILU_ONLY=1 SDOT_TEST_BIG=1 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK"
+  echo "== test-hcpost (logit scale 1/hc)"; $B/test-hcpost 2>&1 | grep -E "FAIL|ALL OK"
+  P="The following is a detailed technical comparison of three supercomputers. The first machine is"
+  for f in 1 0; do GGML_FUSE_DEBUG=1 GGML_FUSE_XSILU=$f GGML_CHK=12 GGML_CHK_FILE=$D/c$f.csv timeout -s KILL 600 $B/bin/llama-completion -m $M $PIN -lm none -p "$P" -n 48 --temp 0 --top-k 1 -no-cnv > $D/o$f.txt 2>$D/e$f.txt; done
+  echo "== decode correctness, GGML_FUSE_XSILU=1 vs 0: $(grep -c 'xsilu fused' $D/e1.txt) fusion lines (first 2 printed), $(grep -c 'xsilu fused' $D/e0.txt) with it off"
+  grep -m1 "xsilu fused" $D/e1.txt
+  echo "-- 48-token greedy outputs identical: $(cmp -s $D/o1.txt $D/o0.txt && echo yes || echo NO)"
+  echo "-- value checksums of decode graph 12 (tolerance 0)"; python3 $T chk $D/c1.csv $D/c0.csv 0 | sed -n '1,3p;$p'
+  kl() { local nm=$1; shift; printf -- "-- %-44s " "$nm"; env "$@" timeout -s KILL 1500 $B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 --chunks 8 --kl-divergence-base $D/base.kld --kl-divergence 2>&1 | grep -E "Mean +PPL\(Q\)|Mean +KLD|Same top" | sed 's/  */ /g' | tr '\n' '|'; echo; }
+  echo "== KL divergence (8 x 512) against the unfused combine with the SVE sigmoid"
+  LLAMA_HC_POST_X=0 timeout -s KILL 900 $B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 --chunks 8 --kl-divergence-base $D/base.kld 2>&1 | grep -E "Final estimate" | sed 's/.*Final/-- base: Final/'; ls -l $D/base.kld | awk '{printf "   base logits %.1f GB\n", $5/1e9}'
+  kl "rounding only: libm sigmoid"            LLAMA_HC_POST_X=0 GGML_UNARY_FLAT=0
+  kl "rounding only: generic Q4_G64 kernels"  LLAMA_HC_POST_X=0 GGML_SDOT_G64=0
+  kl "fused combine"                          LLAMA_HC_POST_X=1
+  kl "fused combine, libm sigmoid"            LLAMA_HC_POST_X=1 GGML_UNARY_FLAT=0
+  rm -f $D/base.kld
+  bb() { timeout -s KILL 700 $B/bin/llama-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none "$@"; }
+  med() { python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    t = 'pp%d' % d['n_prompt'] if d.get('n_prompt') else 'tg%d' % d.get('n_gen', 0)
+    if s: print('    %s median %.2f  min %.2f  max %.2f' % (t, st.median(s), min(s), max(s)))"; }
+  echo "== pp512 / tg128 medians, mirrored"
+  for f in 1 0 0 1; do echo "-- GGML_FUSE_XSILU=$f"; GGML_FUSE_XSILU=$f bb -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | med; done
+  echo "######## decode timeline, graph 200 of a 256-token run (hc mix fused)"
+  GGML_TL=200 GGML_TL_FILE=$D/tl.csv bb -p 0 -n 256 -r 1 > /dev/null 2>&1
+  python3 $T tl $D/tl.csv 2>&1 | sed -n '1,4p;/^== thread 0 time/,/^== tiny chains/p' | head -n 30
+  python3 $T tl $D/tl.csv 2>&1 | sed -n '/^== tiny chains/,$p' | head -n 12
+  rm -rf $D ;;
 dsE)
   # is the +0.5% perplexity of the fused hc combine a bug or this model's sensitivity to rounding? 32 x 512 each, ~3.5 min per run
   D=/tmp/dse-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt

@@ -10,6 +10,8 @@ long ggml_sdot_prefetch(const struct ggml_tensor *, int, int) { return 0; }
 bool ggml_sdot_glu_eligible(const struct ggml_tensor *, const struct ggml_tensor *, const struct ggml_tensor *, int) { return false; }
 bool ggml_sdot_batchable(const struct ggml_tensor *, int) { return false; }
 void ggml_sdot_glu_compute(const struct ggml_compute_params *, struct ggml_tensor *, struct ggml_tensor *, struct ggml_tensor *) {}
+bool ggml_sdot_xsilu_eligible(const struct ggml_tensor *, const struct ggml_tensor *, int) { return false; }
+void ggml_sdot_xsilu_compute(const struct ggml_compute_params *, struct ggml_tensor *, const struct ggml_tensor *, float) {}
 #else
 
 #include "ggml-backend-impl.h"
@@ -442,9 +444,14 @@ static inline size_t rec_off(int64_t t, int64_t b, int64_t T, int64_t nb) {
 }
 
 // 32 floats -> 64 B record
+// activation pre-transform of ggml_sdot_xsilu_compute: 0 = none, else x -> silu(x * s) (per thread, set around one matmul)
+static thread_local float g_xsilu_s = 0.0f;
+static inline v_f32 xsilu(svbool_t pg, v_f32 v) { return ggml_v_silu(pg, svmul_n_f32_x(pg, v, g_xsilu_s)); }
+
 static inline void quant_rec(const float * x, uint8_t * rec) {
     const svbool_t p32 = svptrue_b32();
-    const v_f32 a = svld1_f32(p32, x), b = svld1_f32(p32, x + 16);
+    v_f32 a = svld1_f32(p32, x), b = svld1_f32(p32, x + 16);
+    if (__builtin_expect(g_xsilu_s != 0.0f, 0)) { a = xsilu(p32, a); b = xsilu(p32, b); }
     const float amax = svmaxv_f32(p32, svmax_f32_x(p32, svabs_f32_x(p32, a), svabs_f32_x(p32, b)));
     // no FDIV: d = amax * (1/127); 127/amax by FRECPE estimate + 2 FRECPS steps
     const float d = amax * (1.0f / 127.0f);
@@ -466,7 +473,8 @@ static inline void quant_rec(const float * x, uint8_t * rec) {
 // one 64-value block -> its two 32-block records r0 (even, gets d * sum @40) and r1; nullptr skips a half
 static inline void quant_rec_g2(const float * x0, uint8_t * r0, uint8_t * r1) {
     const svbool_t p32 = svptrue_b32();
-    const v_f32 a = svld1_f32(p32, x0), b = svld1_f32(p32, x0 + 16), c = svld1_f32(p32, x0 + 32), e = svld1_f32(p32, x0 + 48);
+    v_f32 a = svld1_f32(p32, x0), b = svld1_f32(p32, x0 + 16), c = svld1_f32(p32, x0 + 32), e = svld1_f32(p32, x0 + 48);
+    if (__builtin_expect(g_xsilu_s != 0.0f, 0)) { a = xsilu(p32, a); b = xsilu(p32, b); c = xsilu(p32, c); e = xsilu(p32, e); }
     const float amax = svmaxv_f32(p32, svmax_f32_x(p32, svmax_f32_x(p32, svabs_f32_x(p32, a), svabs_f32_x(p32, b)),
                                                        svmax_f32_x(p32, svabs_f32_x(p32, c), svabs_f32_x(p32, e))));
     const float d = amax * (1.0f / 127.0f);
@@ -1322,6 +1330,20 @@ extern "C" bool ggml_sdot_batchable(const struct ggml_tensor * op, int nth) {
     if (op->op == GGML_OP_MUL_MAT_ID)
         return (w->type == GGML_TYPE_Q4_0 || w->type == GGML_TYPE_Q4_G64) && op->src[2] && op->src[2]->ne[1] == 1 && TT::moe_priv(op) && nth > 0;
     return false;
+}
+
+extern "C" bool ggml_sdot_xsilu_eligible(const struct ggml_tensor * mm, const struct ggml_tensor * x, int nth) {
+    static const bool on = !(getenv("GGML_FUSE_XSILU") && atoi(getenv("GGML_FUSE_XSILU")) == 0);   // =0: SCALE / SILU nodes, for A/B
+    if (!on || !mm || mm->op != GGML_OP_MUL_MAT || !x || x->type != GGML_TYPE_F32 || x->nb[0] != 4) return false;
+    if (x->ne[0] != mm->src[0]->ne[0] || x->ne[1] * x->ne[2] * x->ne[3] != 1) return false;   // one row of K values (decode)
+    return ggml_sdot_batchable(mm, nth);   // T = 1, private per-thread records: no barrier or shared buffer inside
+}
+extern "C" void ggml_sdot_xsilu_compute(const struct ggml_compute_params * params, struct ggml_tensor * mm, const struct ggml_tensor * x, float s) {
+    struct ggml_tensor op = *mm;   // per-thread copy that reads x in place of the (unwritten) SILU output
+    op.src[1] = (struct ggml_tensor *) x;
+    g_xsilu_s = s;
+    ggml::cpu::sdot::g_traits.compute_forward((struct ggml_compute_params *) params, &op);
+    g_xsilu_s = 0.0f;
 }
 
 // ---------------------------------------------------------------- buffer type
