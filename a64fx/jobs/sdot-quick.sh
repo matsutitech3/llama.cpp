@@ -6,7 +6,7 @@ set -u
 PART=${PART:-all}; want() { [ "$PART" = all ] || [ "$PART" = "$1" ]; }
 SRC=${SRC:-$HOME/llama-sdot}; cd $SRC
 export CC=clang CXX=clang++
-B=$SRC/build-sdot; M=$HOME/models/Qwen4-35B-A3B-Q4_0.gguf
+B=$SRC/build-sdot; M=${MODEL:-$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf}; [ -s "$M" ] || M=$HOME/models/Qwen4-35B-A3B-Q4_0.gguf; Q40=$HOME/models/Qwen4-35B-A3B-Q4_0.gguf
 echo "== PART=$PART node=$(hostname) commit=$(git log --oneline -1)"
 if [ -z "${SDOT_NOBUILD:-}" ]; then
   cmake --build $B -j 48 --target llama-bench ggml > $HOME/sdot-build3.log 2>&1 || { echo BUILD FAILED; grep -E "error" $HOME/sdot-build3.log | head; exit 1; }

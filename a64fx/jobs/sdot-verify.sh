@@ -82,6 +82,7 @@ set -u
 #            no broadcasts, all four, no epilogue, SDOT + weight loads only; 1 thread L1 and 48 threads streaming  ~3 min
 #   kq4k   : Q4_K-semantics SDOT kernels (sdot_q4k.c: 256-value super-blocks, integer sub-scales and mins, TK 4 / 6) vs the
 #            q4_0 kernels 88 and 3801 on the same shapes: --check, 1 thread L1-resident, 48 threads streaming   ~3 min
+#   (default model: Q4_G64 since 2026-12-13, MODEL=... overrides; $Q40 = the Dec 8 Q4_0 file used as baseline)
 #   qg64   : quantize the BF16 GGUF (~/models/Qwen4-35B-A3B-BF16.gguf, made on the login node) to Q4_G64 (fork-local, per-64
 #            scale + min, least-squares search; once), then Q4_0 vs Q4_G64: file size, perplexity (32 x 512 tokens, same text),
 #            a greedy sample. Q4_G64 runs through the generic SVE dot product (no SDOT path yet).   expected ~30-40 min
@@ -118,7 +119,7 @@ set -u
 #   pfP    : pp512 op profile at HEAD + prefill throughput against ubatch size                    expected ~9 min
 #   stage  : only the NVMe staging report (the header of every part stages too)                                  expected ~1-3 min
 SRC=${SRC:-$HOME/llama-sdot}; cd $SRC
-B=$SRC/build-sdot; M=$HOME/models/Qwen4-35B-A3B-Q4_0.gguf; D=$HOME/models/drafters; MT=$D/ggml-mtp-Qwen4-35B-A3B-Q4_0.gguf
+B=$SRC/build-sdot; M=${MODEL:-$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf}; [ -s "$M" ] || M=$HOME/models/Qwen4-35B-A3B-Q4_0.gguf; Q40=$HOME/models/Qwen4-35B-A3B-Q4_0.gguf; D=$HOME/models/drafters; MT=$D/ggml-mtp-Qwen4-35B-A3B-Q4_0.gguf
 export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores OMP_WAIT_POLICY=active GGML_SDOT_Q4=1
 PIN="-t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto"
 BENCH0="$B/bin/llama-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1"
@@ -650,11 +651,11 @@ qg64)
     timeout -s KILL 5400 $B/bin/llama-quantize "$BF" "$G" Q4_G64 48 > /tmp/qg64-$$.log 2>&1 || { echo "QUANTIZE FAILED"; tail -n 20 /tmp/qg64-$$.log; exit 1; }
     grep -E "model size|quant size|falling back|q4_g64" /tmp/qg64-$$.log | sort | uniq -c | sort -rn | head -n 12; echo "quantize took $(( $(date +%s) - t0 )) s"
   fi
-  ls -la "$M" "$G" | awk '{print $5/1e9 " GB", $9}'
+  ls -la "$Q40" "$G" | awk '{print $5/1e9 " GB", $9}'
   C=$B/bin/llama-completion
   P="The following is a detailed technical comparison of three supercomputers, covering their processors, memory systems, interconnects, cooling, power consumption, programming models and the scientific applications they were designed for. The first machine is"
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
-  for MM in "$M" "$G"; do
+  for MM in "$Q40" "$G"; do
     echo "######## $(basename $MM)"
     timeout -s KILL 900 $C -m $MM $PIN -lm none -p "$P" -n 48 --temp 0 --top-k 1 -no-cnv 2>/dev/null | tail -c 400 | tr '\n' ' '; echo
     t0=$(date +%s); timeout -s KILL 3600 $B/bin/llama-perplexity -m $MM $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
@@ -774,11 +775,11 @@ g64C)
   for f in "$G" "$Q"; do [ -s "$f" ] || { echo "missing $f"; exit 1; }; done
   bb() { local mm=$1; shift; timeout -s KILL 900 $B/bin/llama-bench -m $mm -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none "$@"; }
   echo "== tensors on the int8 path (bf16 / q6_K) and SDOT conversions per file"
-  for MM in "$M" "$Q" "$G"; do
+  for MM in "$Q40" "$Q" "$G"; do
     echo "-- $(basename $MM)"; GGML_SDOT_STATS=1 bb $MM -p 64 -n 0 -r 1 2>&1 >/dev/null | grep -E "SDOT_STATS (q8 tensor|converted)" | sed 's/SDOT_STATS q8 tensor /    int8: /' | sort | uniq -c | sort -rn | head -n 25
   done
   echo "== pp512 / tg128 medians, mirrored"
-  for MM in "$M" "$Q" "$G" "$G" "$Q" "$M"; do
+  for MM in "$Q40" "$Q" "$G" "$G" "$Q" "$Q40"; do
     echo "-- $(basename $MM)"; bb $MM -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json, statistics as st
 for l in sys.stdin:
@@ -805,7 +806,7 @@ g64B)
   GGML_SDOT_STATS=1 timeout -s KILL 600 $C -m $G $PIN -lm none -p "$P" -n 48 --temp 0 --top-k 1 -no-cnv 2>/tmp/g64s-$$.log | tail -c 300 | tr '\n' ' '; echo
   grep -E "SDOT_STATS (converted|mul_mat)" /tmp/g64s-$$.log; rm -f /tmp/g64s-$$.log
   echo "== pp512 / tg128 medians, mirrored"
-  for MM in "$M" "$G" "$G" "$M"; do
+  for MM in "$Q40" "$G" "$G" "$Q40"; do
     echo "-- $(basename $MM)"; timeout -s KILL 600 $B/bin/llama-bench -m $MM -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json, statistics as st
 for l in sys.stdin:

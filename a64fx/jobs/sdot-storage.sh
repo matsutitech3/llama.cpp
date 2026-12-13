@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:15:00
 # Storage facts for the PLE / token-embedding gathers: filesystem, RAM, page-cache residency, random-read latency at 4 KiB and 64 KiB.
-M=$HOME/models/Qwen4-35B-A3B-Q4_0.gguf
+M=${MODEL:-$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf}; [ -s "$M" ] || M=$HOME/models/Qwen4-35B-A3B-Q4_0.gguf; Q40=$HOME/models/Qwen4-35B-A3B-Q4_0.gguf
 echo "== node: $(hostname)  page size: $(getconf PAGESIZE)"
 echo "== filesystem"; df -T "$M"; mount | grep -E " $(df --output=target "$M" | tail -n 1) " | head -n 2
 echo "== file"; ls -l "$M"

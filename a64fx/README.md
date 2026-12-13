@@ -49,3 +49,25 @@ Fugaku: `pjsub -g <group> -x MODEL=...,SRC=... a64fx/jobs/phase0.sh`, then `jobs
 - `touch threads` much faster than `touch main` (and `bw` local >> one) -> placement-bound:
   CMG-local placement goes first.
 - Both apply -> both, behind separate env switches so one same-binary A/B isolates each.
+
+## Model format: Q4_G64 (default since 2026-12-13)
+
+Fork-local 4-bit type `q4_g64`: 64 weights per block, fp16 scale + fp16 min (x = d·q + m), 4.5 bits per weight (same as Q4_0),
+least-squares scale/min search at quantization time. On the SDOT path a 64-block is two Q4_0-layout tiles (scale in the even
+slot, min in the odd), activations are quantized per 64, and the float epilogue runs once per 64 values.
+
+| Qwen4-35B-A3B, FX700, 48 threads | Q4_0 (same BF16 source) | Q4_G64 |
+|---|---|---|
+| Perplexity, 32 x 512 tokens (README + docs text) | 4.9773 | 4.7807 (−3.95%) |
+| pp512 tok/s (fx04, mirrored) | 526.9 | 522.6 |
+| tg128 tok/s (fx08, mirrored) | 60.7 | 61.0 |
+
+Make it from the BF16 checkpoint (login node, then a compute node):
+
+    ~/hfenv/bin/python convert_hf_to_gguf.py <hf dir> --outtype bf16 --outfile ~/models/Qwen4-35B-A3B-BF16.gguf
+    build-sdot/bin/llama-quantize ~/models/Qwen4-35B-A3B-BF16.gguf ~/models/Qwen4-35B-A3B-Q4_G64.gguf Q4_G64 48
+
+(the Qwen4 tokenizer-compat/tokenizer_config.json names a transformers-5 class; with transformers 4.57 set its
+tokenizer_class to PreTrainedTokenizerFast in a symlinked copy of the model directory). Job scripts use
+~/models/Qwen4-35B-A3B-Q4_G64.gguf when present (MODEL=... overrides, Q4_0 otherwise); GGML_SDOT_G64=0 runs it on the
+generic path.
