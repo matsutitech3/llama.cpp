@@ -1450,11 +1450,12 @@ ggml_backend_buffer_type_t ggml_backend_cpu_sdot_buffer_type(void) {
 
 // ---------------------------------------------------------------- gate + up + SwiGLU, one node (decode, one token)
 
-// two row-tile streams (gate, up) x one token over blocks [b0, b1)
-template <int PFD>
+// two row-tile streams (gate, up) x one token over blocks [b0, b1). MD 2 = q4_g64 (b0, b1 even; pairs share scale + min)
+template <int PFD, int MD = 0>
 static inline __attribute__((always_inline)) void kern_pair(const uint8_t * wg, const uint16_t * sg, const uint8_t * wu, const uint16_t * su,
         int rt, const uint8_t * xr, int nb, int b0, int b1, v_f32 & og, v_f32 & ou) {
-    constexpr int WB = 256, NACC = 4;
+    constexpr bool G = MD == 2;
+    constexpr int WB = 256, NACC = 4, BS = G ? 2 : 1;
     const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
     const uint8_t * wp[2] = { wg + ((size_t) rt * nb + b0) * WB, wu + ((size_t) rt * nb + b0) * WB };
     const uint16_t * sp[2] = { sg + ((size_t) rt * nb + b0) * 16, su + ((size_t) rt * nb + b0) * 16 };
@@ -1464,28 +1465,33 @@ static inline __attribute__((always_inline)) void kern_pair(const uint8_t * wg, 
         UNR for (int r = 0; r < 2; r++)
             for (int j = 0; j < PFD && b0 + j < b1; j++) { PF2(wp[r] + (size_t) WB * j); if (!(j & 7)) PF2(sp[r] + 16 * j); }
     }
-    for (int b = b0; b < b1; b++) {
-        v_u8 lo[2][4], hi[2][4]; v_f32 dw[2];
-        UNR for (int r = 0; r < 2; r++) {
-            if (PFD && b + PFD < b1) { PF2(wp[r] + (size_t) WB * PFD); if (!(b & 7)) PF2(sp[r] + 16 * PFD); }
-            UNR for (int j = 0; j < 4; j++) {
-                v_u8 v = svld1_u8(p8, wp[r] + 64 * j);
-                lo[r][j] = svand_n_u8_x(p8, v, 0x0F);
-                hi[r][j] = svlsr_n_u8_x(p8, v, 4);
-            }
-            dw[r] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r])));
-            wp[r] += WB; sp[r] += 16;
-        }
+    for (int b = b0; b < b1; b += BS) {
+        v_f32 dw[2], mw[2];
         v_s32 acc[2][NACC];
         UNR for (int r = 0; r < 2; r++) {
-            acc[r][0] = svdup_n_s32(*(const int32_t *) (xp + 32));
+            acc[r][0] = G ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + 32));
             UNR for (int a = 1; a < NACC; a++) acc[r][a] = svdup_n_s32(0);
         }
-        UNR for (int g = 0; g < 8; g++) {
-            const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xp + 4 * g)));
+        UNR for (int h = 0; h < BS; h++) {
+            v_u8 lo[2][4], hi[2][4];
             UNR for (int r = 0; r < 2; r++) {
-                const v_s8 w = svreinterpret_s8_u8(g < 4 ? lo[r][g & 3] : hi[r][g & 3]);
-                acc[r][g % NACC] = svdot_s32(acc[r][g % NACC], w, xv);
+                if (PFD && b + h + PFD < b1) { PF2(wp[r] + (size_t) WB * PFD); if (!((b + h) & 7)) PF2(sp[r] + 16 * PFD); }
+                UNR for (int j = 0; j < 4; j++) {
+                    v_u8 v = svld1_u8(p8, wp[r] + 64 * j);
+                    lo[r][j] = svand_n_u8_x(p8, v, 0x0F);
+                    hi[r][j] = svlsr_n_u8_x(p8, v, 4);
+                }
+                if (h == 0) dw[r] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r])));
+                else        mw[r] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r])));
+                wp[r] += WB; sp[r] += 16;
+            }
+            const uint8_t * xh = xp + 64 * h;
+            UNR for (int g = 0; g < 8; g++) {
+                const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xh + 4 * g)));
+                UNR for (int r = 0; r < 2; r++) {
+                    const v_s8 w = svreinterpret_s8_u8(g < 4 ? lo[r][g & 3] : hi[r][g & 3]);
+                    acc[r][g % NACC] = svdot_s32(acc[r][g % NACC], w, xv);
+                }
             }
         }
         const v_f32 dxv = svdup_n_f32(*(const float *) (xp + 36));
@@ -1493,8 +1499,9 @@ static inline __attribute__((always_inline)) void kern_pair(const uint8_t * wg, 
             v_s32 s = acc[r][0];
             UNR for (int a = 1; a < NACC; a++) s = svadd_s32_x(p32, s, acc[r][a]);
             res[r] = svmla_f32_x(p32, res[r], svcvt_f32_s32_x(p32, s), svmul_f32_x(p32, dw[r], dxv));
+            if constexpr (G) res[r] = svmla_f32_x(p32, res[r], mw[r], svdup_n_f32(*(const float *) (xp + 40)));
         }
-        xp += 64;
+        xp += 64 * BS;
     }
     og = res[0]; ou = res[1];
 }
@@ -1516,7 +1523,7 @@ static bool glu_overlaps(const struct ggml_tensor * glu, const struct ggml_tenso
     return d0 < (const char *) r->data + ggml_nbytes(r) && (const char *) r->data < d0 + dn;
 }
 
-template <int PFD>
+template <int PFD, int MD = 0>
 static void glu_dense_t(const struct ggml_compute_params * params, const struct ggml_tensor * gate, const struct ggml_tensor * up, struct ggml_tensor * glu) {
     const ggml_tensor * wg = gate->src[0]; const ggml_tensor * wu = up->src[0]; const ggml_tensor * x = gate->src[1];
     const int64_t K = wg->ne[0], M = wg->ne[1], nb = K / 32, N = M / 16;
@@ -1524,13 +1531,14 @@ static void glu_dense_t(const struct ggml_compute_params * params, const struct 
     const int G = 4, gsz = nth / G, g = ith / gsz, w = ith % gsz;
     int64_t glo, ghi; group_range(N, G, g, glo, ghi);
     const int64_t ng = ghi - glo, U = ng * nb;
-    auto ustart = [&](int ww) { return U * ww / gsz; };
+    constexpr bool g64 = MD == 2;   // q4_g64: stream-K segments start on even blocks
+    auto ustart = [&](int ww) { const int64_t v = U * ww / gsz; return g64 ? v & ~(int64_t) 1 : v; };
     const int64_t u0 = ustart(w), u1 = ustart(w + 1);
     const bool ov = glu_overlaps(glu, x);
     if (u0 >= u1 && !ov) return;
     uint8_t * xr = rec_scratch((size_t) nb * 64);
     const int64_t len = u1 - u0, q0 = u0 % nb;
-    auto quant_blocks = [&](int64_t lo, int64_t hi) { for (int64_t bk = lo; bk < hi; bk++) quant_rec((const float *) x->data + bk * 32, xr + (size_t) bk * 64); };
+    auto quant_blocks = [&](int64_t lo, int64_t hi) { for (int64_t bk = lo; bk < hi; bk++) quant_rec_m(g64, (const float *) x->data + bk * 32, xr + (size_t) bk * 64, bk); };
     if (u0 < u1) {
         if (len >= nb) quant_blocks(0, nb);
         else if (q0 + len <= nb) quant_blocks(q0, q0 + len);
@@ -1546,7 +1554,7 @@ static void glu_dense_t(const struct ggml_compute_params * params, const struct 
         const int64_t tl = u / nb, bs = u % nb, be = std::min<int64_t>(nb, bs + (u1 - u));
         const int rt = (int) (glo + tl);
         v_f32 ag, au;
-        kern_pair<PFD>(wqg, wsg, wqu, wsu, rt, xr, (int) nb, (int) bs, (int) be, ag, au);
+        kern_pair<PFD, MD>(wqg, wsg, wqu, wsu, rt, xr, (int) nb, (int) bs, (int) be, ag, au);
         if (bs != 0) {
             for (int spin = 1; __atomic_load_n(&S[ith].flag, __ATOMIC_ACQUIRE) != 0; spin++) { __asm__ volatile("yield"); if ((spin & 1023) == 0) sched_yield(); }
             svst1_f32(p32, S[ith].v, ag); svst1_f32(p32, S[ith].v + 16, au);
@@ -1574,7 +1582,7 @@ static void glu_dense_t(const struct ggml_compute_params * params, const struct 
     }
 }
 
-template <int PFD>
+template <int PFD, int MD = 0>
 static void glu_moe_t(const struct ggml_compute_params * params, const struct ggml_tensor * gate, const struct ggml_tensor * up, struct ggml_tensor * glu) {
     const ggml_tensor * wg = gate->src[0]; const ggml_tensor * wu = up->src[0]; const ggml_tensor * x = gate->src[1]; const ggml_tensor * ids = gate->src[2];
     const int64_t K = wg->ne[0], M = wg->ne[1], n_exp = wg->ne[2], nb = K / 32, N = M / 16;
@@ -1599,7 +1607,7 @@ static void glu_moe_t(const struct ggml_compute_params * params, const struct gg
             const int64_t r = (i / qn) % ne11;
             if (!((done >> r) & 1)) {
                 const float * xr = (const float *) ((const char *) x->data + r * x->nb[1]);
-                for (int64_t bk = 0; bk < nb; bk++) quant_rec(xr + bk * 32, rec + (size_t) (r * nb + bk) * 64);
+                for (int64_t bk = 0; bk < nb; bk++) quant_rec_m(MD == 2, xr + bk * 32, rec + (size_t) (r * nb + bk) * 64, bk);
                 done |= 1u << r;
             }
         }
@@ -1610,7 +1618,7 @@ static void glu_moe_t(const struct ggml_compute_params * params, const struct gg
         const int64_t r = p % ne11;
         if (!((done >> r) & 1)) {
             const float * xr = (const float *) ((const char *) x->data + r * x->nb[1]);
-            for (int64_t bk = 0; bk < nb; bk++) quant_rec(xr + bk * 32, rec + (size_t) (r * nb + bk) * 64);
+            for (int64_t bk = 0; bk < nb; bk++) quant_rec_m(MD == 2, xr + bk * 32, rec + (size_t) (r * nb + bk) * 64, bk);
             done |= 1u << r;
         }
         const uint8_t * wqg = (const uint8_t *) wg->data + (size_t) eid[p] * wg->nb[2]; const uint16_t * wsg = (const uint16_t *) (wqg + (size_t) N * nb * 256);
@@ -1618,7 +1626,7 @@ static void glu_moe_t(const struct ggml_compute_params * params, const struct gg
         float * orow = (float *) ((char *) glu->data + p * glu->nb[1]);
         for (int64_t rt = t0; rt < t0 + run; rt++) {
             v_f32 ag, au;
-            kern_pair<PFD>(wqg, wsg, wqu, wsu, (int) rt, rec + (size_t) r * nb * 64, (int) nb, 0, (int) nb, ag, au);
+            kern_pair<PFD, MD>(wqg, wsg, wqu, wsu, (int) rt, rec + (size_t) r * nb * 64, (int) nb, 0, (int) nb, ag, au);
             svst1_f32(p32, orow + (size_t) rt * 16, swiglu_v(ag, au));
         }
         i += run;
@@ -1631,7 +1639,8 @@ extern "C" bool ggml_sdot_glu_eligible(const struct ggml_tensor * gate, const st
     if (gate->op != up->op || (gate->op != GGML_OP_MUL_MAT && gate->op != GGML_OP_MUL_MAT_ID)) return false;
     const ggml_tensor * wg = gate->src[0]; const ggml_tensor * wu = up->src[0]; const ggml_tensor * x = gate->src[1];
     if (!wg || !wu || !x || up->src[1] != x) return false;
-    for (const ggml_tensor * t : {wg, wu}) if (!t->extra || !t->buffer || t->buffer->buft != bt || t->type != GGML_TYPE_Q4_0) return false;
+    for (const ggml_tensor * t : {wg, wu}) if (!t->extra || !t->buffer || t->buffer->buft != bt || (t->type != GGML_TYPE_Q4_0 && t->type != GGML_TYPE_Q4_G64)) return false;
+    if (wg->type != wu->type || (wg->type == GGML_TYPE_Q4_G64 && wg->ne[0] % 64)) return false;
     for (int d = 0; d < 4; d++) if (wg->ne[d] != wu->ne[d]) return false;
     const int64_t K = wg->ne[0], M = wg->ne[1];
     if (K % 32 || M % 16 || K / 32 > 512) return false;
@@ -1650,9 +1659,21 @@ extern "C" bool ggml_sdot_glu_eligible(const struct ggml_tensor * gate, const st
 
 extern "C" void ggml_sdot_glu_compute(const struct ggml_compute_params * params, struct ggml_tensor * gate, struct ggml_tensor * up, struct ggml_tensor * glu) {
     const bool pf = glu_pf_on();
-    if (params->ith == 0) { static const bool dbg = getenv("GGML_FUSE_DEBUG") && atoi(getenv("GGML_FUSE_DEBUG")); static bool once_k[2] = {false, false}; bool & once = once_k[gate->op == GGML_OP_MUL_MAT ? 0 : 1]; if (dbg && !once) { once = true; fprintf(stderr, "glu fused (%s)\n", gate->op == GGML_OP_MUL_MAT ? "dense" : "moe"); } }
-    if (gate->op == GGML_OP_MUL_MAT) { if (pf) glu_dense_t<SDOT_PFD>(params, gate, up, glu); else glu_dense_t<0>(params, gate, up, glu); }
-    else                             { if (pf) glu_moe_t<SDOT_PFD>(params, gate, up, glu);   else glu_moe_t<0>(params, gate, up, glu); }
+    if (params->ith == 0) {
+        static const bool dbg = getenv("GGML_FUSE_DEBUG") && atoi(getenv("GGML_FUSE_DEBUG"));
+        static bool once_k[2][2] = {{false, false}, {false, false}};
+        const int kg = gate->src[0]->type == GGML_TYPE_Q4_G64;
+        bool & once = once_k[kg][gate->op == GGML_OP_MUL_MAT ? 0 : 1];
+        if (dbg && !once) { once = true; fprintf(stderr, "glu fused (%s%s)\n", gate->op == GGML_OP_MUL_MAT ? "dense" : "moe", kg ? ", q4_g64" : ""); }
+    }
+    const bool g64 = gate->src[0]->type == GGML_TYPE_Q4_G64;
+    if (gate->op == GGML_OP_MUL_MAT) {
+        if (g64) { if (pf) glu_dense_t<SDOT_PFD, 2>(params, gate, up, glu); else glu_dense_t<0, 2>(params, gate, up, glu); }
+        else     { if (pf) glu_dense_t<SDOT_PFD>(params, gate, up, glu);    else glu_dense_t<0>(params, gate, up, glu); }
+    } else {
+        if (g64) { if (pf) glu_moe_t<SDOT_PFD, 2>(params, gate, up, glu); else glu_moe_t<0, 2>(params, gate, up, glu); }
+        else     { if (pf) glu_moe_t<SDOT_PFD>(params, gate, up, glu);    else glu_moe_t<0>(params, gate, up, glu); }
+    }
 }
 
 extern "C" long ggml_sdot_prefetch(const struct ggml_tensor * op, int ith, int nth) {

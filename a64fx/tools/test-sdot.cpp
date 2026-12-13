@@ -68,15 +68,16 @@ static int run_glu(bool moe, int K, int M, int E, int n_used, int nth) {
     const size_t rows = (size_t) M * (moe ? E : 1);
     std::vector<float> wf((size_t) K * rows);
     std::vector<uint8_t> wq[2];
-    for (int v = 0; v < 2; v++) { for (auto & x : wf) x = frand(); wq[v].resize(ggml_row_size(GGML_TYPE_Q4_0, K) * rows); ggml_quantize_chunk(GGML_TYPE_Q4_0, wf.data(), wq[v].data(), 0, rows, K, nullptr); }
+    const ggml_type WTG = g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
+    for (int v = 0; v < 2; v++) { for (auto & x : wf) x = frand(); wq[v].resize(ggml_row_size(WTG, K) * rows); ggml_quantize_chunk(WTG, wf.data(), wq[v].data(), 0, rows, K, nullptr); }
     std::vector<float> xf((size_t) K * ne11); for (auto & v : xf) v = frand() * 3.f;
     std::vector<int32_t> ids(n_used); { std::vector<int> p(E ? E : 1); for (int i = 0; i < E; i++) p[i] = i; std::shuffle(p.begin(), p.end(), rng); for (int s = 0; s < n_used; s++) ids[s] = p[s]; }
     std::vector<float> out[2];
     for (int variant = 0; variant < 2; variant++) {
         ggml_init_params ip = { 1 << 20, nullptr, true };
         ggml_context * cw = ggml_init(ip), * ca = ggml_init(ip);
-        ggml_tensor * wg = moe ? ggml_new_tensor_3d(cw, GGML_TYPE_Q4_0, K, M, E) : ggml_new_tensor_2d(cw, GGML_TYPE_Q4_0, K, M);
-        ggml_tensor * wu = moe ? ggml_new_tensor_3d(cw, GGML_TYPE_Q4_0, K, M, E) : ggml_new_tensor_2d(cw, GGML_TYPE_Q4_0, K, M);
+        ggml_tensor * wg = moe ? ggml_new_tensor_3d(cw, WTG, K, M, E) : ggml_new_tensor_2d(cw, WTG, K, M);
+        ggml_tensor * wu = moe ? ggml_new_tensor_3d(cw, WTG, K, M, E) : ggml_new_tensor_2d(cw, WTG, K, M);
         ggml_backend_buffer_t bw = variant ? ggml_backend_alloc_ctx_tensors_from_buft(cw, bs) : ggml_backend_alloc_ctx_tensors_from_buft(cw, ggml_backend_cpu_buffer_type());
         ggml_backend_tensor_set(wg, wq[0].data(), 0, wq[0].size()); ggml_backend_tensor_set(wu, wq[1].data(), 0, wq[1].size());
         ggml_tensor * x = moe ? ggml_new_tensor_3d(ca, GGML_TYPE_F32, K, ne11, 1) : ggml_new_tensor_2d(ca, GGML_TYPE_F32, K, 1);
@@ -95,7 +96,7 @@ static int run_glu(bool moe, int K, int M, int E, int n_used, int nth) {
     double se = 0, sr = 0;
     for (size_t i = 0; i < out[0].size(); i++) { double d = out[0][i] - out[1][i]; se += d * d; sr += (double) out[0][i] * out[0][i]; }
     const double rel = std::sqrt(se / (sr + 1e-30));
-    printf("%s%s GLU K=%d M=%d E=%d used=%d nth=%d  rel_rms_err=%.2e  %s\n", g_bcast ? "[ne11=1] " : "", moe ? "MUL_MAT_ID" : "MUL_MAT   ", K, M, E, n_used, nth, rel, rel < 1e-2 ? "OK" : "FAIL");
+    printf("%s%s%s GLU K=%d M=%d E=%d used=%d nth=%d  rel_rms_err=%.2e  %s\n", g_g64 ? "[q4_g64] " : "", g_bcast ? "[ne11=1] " : "", moe ? "MUL_MAT_ID" : "MUL_MAT   ", K, M, E, n_used, nth, rel, rel < 1e-2 ? "OK" : "FAIL");
     ggml_backend_free(be);
     return rel < 1e-2 ? 0 : 1;
 }
@@ -185,6 +186,8 @@ int main() {
             bad += run(false, 256, 260, 0, 0, 9, 2);
             g_bcast = true; bad += run(true, 256, 64, 8, 2, 37, 2); g_bcast = false;
             bad += run(true, 512, 64, 8, 4, 5, 1);
+            bad += run_glu(false, 1024, 64, 0, 0, 4);
+            g_bcast = true; bad += run_glu(true, 512, 64, 8, 4, 4); g_bcast = false;
         }
         g_g64 = false;
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
@@ -213,11 +216,15 @@ int main() {
         return bad != 0;
     }
     if (getenv("SDOT_TEST_GLU_ONLY")) {   // fused gate/up/SwiGLU nodes (run with GGML_FUSE_GLU=1 GGML_FUSE_DEBUG=1)
-        for (int nth : {4, 8, 12, 24}) {
+        for (int gg = 0; gg < 2; gg++) {   // q4_0, then q4_g64
+          g_g64 = gg;
+          for (int nth : {4, 8, 12, 24}) {
             for (auto km : {std::pair<int, int>{2048, 512}, {512, 2048}, {1024, 64}, {4096, 256}}) bad += run_glu(false, km.first, km.second, 0, 0, nth);
             for (int bc = 0; bc < 2; bc++) { g_bcast = bc; bad += run_glu(true, 1024, 256, 16, 8, nth); bad += run_glu(true, 512, 512, 16, 4, nth); bad += run_glu(true, 2048, 32, 8, 3, nth); }
             g_bcast = false;
+          }
         }
+        g_g64 = false;
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
         return bad != 0;
     }
