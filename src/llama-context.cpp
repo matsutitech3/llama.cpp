@@ -236,6 +236,13 @@ llama_context::llama_context(
 
     cparams.ctx_other = nullptr;
 
+    // a draft or MTP context (ctx_other = the target) only runs between the target's graphs: share the target's CPU
+    // threadpools instead of a disposable, unpinned pool created for every draft graph (LLAMA_SPEC_OWN_THREADPOOL=1: old behavior)
+    if (params.ctx_other && params.ctx_other->threadpool && !getenv("LLAMA_SPEC_OWN_THREADPOOL")) {
+        threadpool       = params.ctx_other->threadpool;
+        threadpool_batch = params.ctx_other->threadpool_batch;
+    }
+
     // TODO: more generic
     if (model.arch == LLM_ARCH_GEMMA4_ASSISTANT) {
         if (params.ctx_other == nullptr) {
