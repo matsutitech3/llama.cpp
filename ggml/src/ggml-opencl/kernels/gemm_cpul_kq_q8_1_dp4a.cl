@@ -66,13 +66,22 @@ CPUL_CONST unsigned char cpul_kvalues_iq4nl[16] = {
     (unsigned char)-49,  (unsigned char)-35,  (unsigned char)-22, (unsigned char)-10,
     1, 13, 25, 38, 53, 69, 89, 113 };
 
-// 4 nibbles (one per byte, bits 0-3) -> 4 int8 codebook values
+// 4 nibbles (one per byte, bits 0-3) -> 4 int8 codebook values.
+// CPUL_LUT 1 (default on the GPU): vector shuffle, the 16-entry codebook stays in registers.
+// CPUL_LUT 0: indexed loads from the __constant table (divergent indices, slow on Adreno: 199 vs 251 t/s CPU prefill in m42).
+#if defined(__OPENCL_VERSION__) && defined(CPUL_LUT) && CPUL_LUT == 1
+static inline uint cpul_lut4(uint n) {
+    const char16 kv = (char16)(-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113);
+    return as_uint(shuffle(kv, as_uchar4(n)));
+}
+#else
 static inline uint cpul_lut4(uint n) {
     return  (uint)cpul_kvalues_iq4nl[ n        & 15]        |
            ((uint)cpul_kvalues_iq4nl[(n >>  8) & 15] <<  8) |
            ((uint)cpul_kvalues_iq4nl[(n >> 16) & 15] << 16) |
            ((uint)cpul_kvalues_iq4nl[(n >> 24) & 15] << 24);
 }
+#endif
 #endif
 
 #if CPUL_T == 12 || CPUL_T == 13
