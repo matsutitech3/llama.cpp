@@ -218,11 +218,47 @@ def seq(path, layer):
     for o in out:
         print(f"   {o[0]:5d} {o[1]:6s} {o[2][:24]:24s} {o[3][:28]:28s} {o[4][:14]:14s} {o[5]:7.1f} {o[6]:8.1f} {o[7]:8.1f} {o[8]:8.1f} {o[9]:4d}")
 
+
+def chk(a_path, b_path, tol=1e-4):
+    """align two GGML_CHK dumps by node name (names ending in -<layer> or explicit names; generic node_<n> skipped), print the
+    first nodes whose sum / sum of squares differ beyond tol (relative), and per-layer max differences"""
+    import re as _re
+    def load(p):
+        out = {}; order = []
+        for r in csv.DictReader(open(p)):
+            nm = r['name']
+            if nm.startswith('node_') or '(view)' in nm or '(reshaped)' in nm or '(permuted)' in nm or '(transposed)' in nm: continue
+            key = nm
+            k = 1
+            while key in out: k += 1; key = f"{nm}#{k}"
+            out[key] = (int(r['idx']), r['op'], float(r['sum']), float(r['sumsq']), float(r['first']), r['ne0'] + 'x' + r['ne1'] + 'x' + r['ne2'])
+            order.append(key)
+        return out, order
+    A, oa = load(a_path); B, _ = load(b_path)
+    common = [k for k in oa if k in B]
+    onlyA = [k for k in oa if k not in B]; onlyB = [k for k in B if k not in A]
+    print(f"== chk: {len(common)} named nodes in both, {len(onlyA)} only in A, {len(onlyB)} only in B")
+    if onlyA[:8]: print("   only in A: " + ", ".join(onlyA[:8]))
+    if onlyB[:8]: print("   only in B: " + ", ".join(onlyB[:8]))
+    def rel(x, y): return abs(x - y) / max(abs(x), abs(y), 1e-12)
+    bad = 0
+    print("   first divergent nodes (A order): name, op, shape, rel diff of sum / sumsq / first")
+    for k in common:
+        a, b = A[k], B[k]
+        d = max(rel(a[3], b[3]), rel(a[2], b[2]) if abs(a[2]) > 1e-3 * (a[3] ** 0.5) else 0.0)
+        if d > tol:
+            bad += 1
+            if bad <= 15:
+                print(f"   {k[:34]:34s} {a[1][:16]:16s} {a[5]:16s} {rel(a[2], b[2]):9.2e} {rel(a[3], b[3]):9.2e} {rel(a[4], b[4]):9.2e}")
+    print(f"   {bad} of {len(common)} named nodes differ beyond {tol}")
+
 if __name__ == '__main__':
     if sys.argv[1] == 'tl':
         tl(sys.argv[2])
     elif sys.argv[1] == 'tldiff':
         tldiff(sys.argv[2], sys.argv[3])
+    elif sys.argv[1] == 'chk':
+        chk(sys.argv[2], sys.argv[3], float(sys.argv[4]) if len(sys.argv) > 4 else 1e-4)
     elif sys.argv[1] == 'seq':
         for L in sys.argv[3].split(','): seq(sys.argv[2], int(L))
     elif sys.argv[1] == 'join':

@@ -12244,11 +12244,13 @@ void ggml_compute_forward_dsv4_hc_post_x(
     const int64_t tot  = nvec * hc * n_tokens;
     const int64_t dv   = (tot + nth - 1) / nth;
     const int64_t u0   = dv * ith, u1 = MIN(u0 + dv, tot);
+    int64_t last_s = -1, last_t = -1;
+    float pv = 0.0f, gv = 0.0f;   // the sigmoids change only per (stream, token) and per token: nvec units share them
     for (int64_t u = u0; u < u1; ++u) {
         const int64_t i0 = (u % nvec) * VL, idst = (u / nvec) % hc, it = u / (nvec * hc);
         const int64_t n  = MIN(VL, n_embd - i0);
-        const float pv = scale * sigm(*(const float *) ((const char *) post->data + idst*post->nb[0] + it*post->nb[1]));
-        const float gv = y ? sigm(*(const float *) ((const char *) g->data + it*g->nb[1])) : 0.0f;
+        if (it != last_t) { gv = y ? sigm(*(const float *) ((const char *) g->data + it*g->nb[1])) : 0.0f; last_t = it; last_s = -1; }
+        if (idst != last_s) { pv = scale * sigm(*(const float *) ((const char *) post->data + idst*post->nb[0] + it*post->nb[1])); last_s = idst; }
         const float * xp = (const float *) ((const char *) x->data + it*x->nb[1]) + i0;
         const float * yp = y ? (const float *) ((const char *) y->data + it*y->nb[1]) + i0 : nullptr;
         const float * rp = (const float *) ((const char *) residual->data + idst*residual->nb[1] + it*residual->nb[2]) + i0;

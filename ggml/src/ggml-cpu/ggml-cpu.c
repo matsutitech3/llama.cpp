@@ -3965,6 +3965,27 @@ static struct tl_ev * g_tl_buf[TL_MAXT];
 static int g_tl_cnt[TL_MAXT];
 static int g_tl_k = -1;
 static atomic_int g_tl_graph;   // graphs finished
+// GGML_CHK=K: value checksums of graph K (1-based, like GGML_TL): for every node thread 0 writes name, op, shape, sum, sum of squares
+// and the first element right after the node is complete (before its buffer can be reused), to GGML_CHK_FILE (default
+// /tmp/ggml-chk-<pid>.csv). Compare two runs with a64fx/tools/tl-analyze.py chk A B. Debug only (serial pass over each output).
+static int g_chk_k = -1;
+static FILE * g_chk_f = NULL;
+static void ggml_chk_node(const struct ggml_tensor * t, int idx) {
+    if (!g_chk_f) {
+        char fn[256]; const char * e = getenv("GGML_CHK_FILE");
+        if (e) snprintf(fn, sizeof fn, "%s", e); else snprintf(fn, sizeof fn, "/tmp/ggml-chk-%d.csv", (int) getpid());
+        g_chk_f = fopen(fn, "w"); if (!g_chk_f) return;
+        fprintf(g_chk_f, "idx,name,op,ne0,ne1,ne2,sum,sumsq,first\n");
+    }
+    if (t->type != GGML_TYPE_F32 || !t->data) return;
+    double s = 0, q = 0; float first = 0; bool have = false;
+    for (int64_t i3 = 0; i3 < t->ne[3]; i3++) for (int64_t i2 = 0; i2 < t->ne[2]; i2++) for (int64_t i1 = 0; i1 < t->ne[1]; i1++) {
+        const float * r = (const float *) ((const char *) t->data + i1*t->nb[1] + i2*t->nb[2] + i3*t->nb[3]);
+        for (int64_t i0 = 0; i0 < t->ne[0]; i0++) { const float v = *(const float *) ((const char *) r + i0*t->nb[0]); s += v; q += (double) v * v; if (!have) { first = v; have = true; } }
+    }
+    char nm[64]; snprintf(nm, sizeof nm, "%s", t->name); for (char * c = nm; *c; c++) if (*c == ',') *c = ';';
+    fprintf(g_chk_f, "%d,%s,%s,%ld,%ld,%ld,%.9e,%.9e,%.9e\n", idx, nm, ggml_op_name(t->op), (long) t->ne[0], (long) t->ne[1], (long) t->ne[2], s, q, (double) first);
+}
 static inline uint64_t tl_now(void) {
 #if defined(__aarch64__)
     uint64_t v; __asm__ volatile("isb; mrs %0, cntvct_el0" : "=r"(v)); return v;
@@ -4144,6 +4165,8 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
 #endif
     if (g_tl_k < 0) { const char * e = getenv("GGML_TL"); g_tl_k = e ? atoi(e) : 0; }
     const int tl_on = g_tl_k > 0 && atomic_load(&g_tl_graph) + 1 == g_tl_k && state->ith < TL_MAXT;
+    if (g_chk_k < 0 && state->ith == 0) { const char * e = getenv("GGML_CHK"); g_chk_k = e ? atoi(e) : 0; }
+    const int chk_on = g_chk_k > 0 && atomic_load(&g_tl_graph) + 1 == g_chk_k && state->ith == 0;
     // allocate and touch the event buffer one graph early: faulting 256 KB per thread inside the recorded graph (48 threads at once,
     // on the process's memory-map lock) put 10-20 ms stalls into MoE nodes of the recorded graph (FX700, dsA / dsB)
     if (g_tl_k > 1 && atomic_load(&g_tl_graph) + 2 == g_tl_k && state->ith < TL_MAXT && !g_tl_buf[state->ith]) {
@@ -4252,6 +4275,7 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
                 ggml_barrier(state->threadpool);
             }
         }
+        if (chk_on && !batched) ggml_chk_node(cgraph->nodes[node_n], node_n);   // complete: after its barrier, or computed by thread 0 (tiny)
         if (tl_on && g_tl_cnt[state->ith] < TL_MAXN) {
             struct tl_ev * ev = &g_tl_buf[state->ith][g_tl_cnt[state->ith]++];
             ev->node = tl_node; ev->flags = (int16_t) ((tiny ? 1 : 0) | (batched ? 2 : 0) | (n_fused > 0 ? 4 : 0)); ev->t0 = tl_t0; ev->t1 = tl_t1; ev->t2 = tl_now();
@@ -4311,6 +4335,7 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
     if (state->ith == 0 && cgraph->n_nodes > 1000) { if (trace_on) ggml_trace_dump(); g_trace_seen++; }
     if (state->ith == 0) {
         if (tl_on) tl_dump(cgraph, params.nth);
+        if (chk_on && g_chk_f) { fflush(g_chk_f); fprintf(stderr, "GGML_CHK: graph %d written\n", g_chk_k); }
         atomic_fetch_add(&g_tl_graph, 1);
 #if defined(__linux__)
         if (g_pmu_on > 0) atomic_fetch_add(&g_pmu_graphs, 1);

@@ -117,6 +117,9 @@ set -u
 #   dsC    : fused hc combine (GGML_OP_DSV4_HC_POST_X: 2*sigmoid scatter weights + gated shared expert in the hc post) on vs
 #            LLAMA_HC_POST_X=0: pp512 / tg128 mirrored, perplexity (32 x 512) both ways, decode timeline graph 200 with it on
 #            (recorder buffers now faulted one graph early)                                                   expected ~25 min
+#   dsD    : fused hc combine perplexity shift: GGML_CHK value checksums of the first prefill graph (perplexity, 1 x 512) and of a
+#            decode graph (greedy completion), LLAMA_HC_POST_X=1 vs 0, compared by node name (first divergent nodes); then
+#            perplexity 32 x 512 both ways and pp512 / tg128 mirrored (prefill fix: sigmoids cached)            expected ~25 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -681,6 +684,31 @@ q40c)
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
   t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
+dsD)
+  T=a64fx/tools/tl-analyze.py; D=/tmp/dsd-$$; mkdir -p $D
+  cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  for x in 1 0; do
+    for K in 1 2; do GGML_CHK=$K GGML_CHK_FILE=$D/pp$x-g$K.csv LLAMA_HC_POST_X=$x timeout -s KILL 900 $B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 --chunks 1 > /dev/null 2>&1; done
+    head -c 0 /dev/null
+  done
+  for K in 1 2; do echo "######## prefill check, graph $K: rows $(wc -l < $D/pp1-g$K.csv) / $(wc -l < $D/pp0-g$K.csv), first ne1 $(awk -F, 'NR==2{print $5}' $D/pp1-g$K.csv)"; python3 $T chk $D/pp1-g$K.csv $D/pp0-g$K.csv 1e-4; done
+  P="The following is a detailed technical comparison of three supercomputers. The first machine is"
+  for x in 1 0; do GGML_CHK=8 GGML_CHK_FILE=$D/tg$x.csv LLAMA_HC_POST_X=$x timeout -s KILL 600 $B/bin/llama-completion -m $M $PIN -lm none -p "$P" -n 12 --temp 0 --top-k 1 -no-cnv > $D/out$x.txt 2>/dev/null; done
+  echo "######## decode check, graph 8"; python3 $T chk $D/tg1.csv $D/tg0.csv 1e-4
+  echo "-- greedy outputs identical: $(cmp -s $D/out1.txt $D/out0.txt && echo yes || echo NO)"; tail -c 160 $D/out1.txt | tr '\n' ' '; echo; tail -c 160 $D/out0.txt | tr '\n' ' '; echo
+  echo "== perplexity (32 x 512)"
+  for x in 1 0; do printf -- "-- LLAMA_HC_POST_X=%s  " $x; LLAMA_HC_POST_X=$x timeout -s KILL 1200 $B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; done
+  bb() { timeout -s KILL 700 $B/bin/llama-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none "$@"; }
+  echo "== pp512 / tg128 medians, mirrored"
+  for x in 1 0 0 1; do echo "-- LLAMA_HC_POST_X=$x"; LLAMA_HC_POST_X=$x bb -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    t = 'pp%d' % d['n_prompt'] if d.get('n_prompt') else 'tg%d' % d.get('n_gen', 0)
+    if s: print('    %s median %.2f  min %.2f  max %.2f' % (t, st.median(s), min(s), max(s)))"; done
+  rm -rf $D ;;
 dsC)
   bb() { timeout -s KILL 700 $B/bin/llama-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none "$@"; }
   med() { python3 -c "
