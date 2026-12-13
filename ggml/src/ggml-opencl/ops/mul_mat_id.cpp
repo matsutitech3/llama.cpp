@@ -787,6 +787,7 @@ static void ggml_cl_mul_mat_id_float(ggml_backend_t backend, const ggml_tensor *
 // Single-copy hybrid: prefill MoE matmul with the experts in the CPU repack layout living in a shared host buffer
 // ([expert][ne01/4][ne00/32] blocks of 72 B). Same flow as the Adreno dp4a path: zero dst, route, reorder+quantize
 // the activations to q8_1, then one dp4a GEMM over (row tiles x routed token tiles).
+// q4_0 and, via gemm_cpul_kq_q8_1_dp4a.cl, the other repacked types (ggml_cl_hy_is_repacked_kq)
 static bool ggml_cl_mm_id_q4_0_cpul(ggml_backend_t backend, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst) {
     ggml_backend_opencl_context * backend_ctx = (ggml_backend_opencl_context *) backend->context;
     const ggml_tensor * src2 = dst->src[2];
@@ -805,10 +806,14 @@ static bool ggml_cl_mm_id_q4_0_cpul(ggml_backend_t backend, const ggml_tensor * 
 
     cl_kernel kq = backend_ctx->mul_mat_id.kernel_moe_reorder_quant_a_q8_1;
     cl_kernel dk = backend_ctx->mul_mat_id.kernel_gemm_moe_cpul_q4_0_q8_1_dp4a;
+    ggml_cl_hy_cpul_layout lay = { 4, 32, 72 };   // q4_0: block_q4_0x4
+    if (ggml_cl_hy_is_repacked_kq(src0, &lay)) {
+        dk = backend_ctx->mul_mat_id.kernel_gemm_moe_cpul_kq_q8_1_dp4a[src0->type];
+    }
     if (kq == nullptr || dk == nullptr || !backend_ctx->has_integer_dot) {
         return false;
     }
-    if (ne00 % 32 != 0 || ne01 % 4 != 0 || src1->type != GGML_TYPE_F32 || dst->type != GGML_TYPE_F32 || ne10 != ne00 || src0->ne[3] != 1) {
+    if (ne00 % lay.sb != 0 || ne01 % lay.nr != 0 || src1->type != GGML_TYPE_F32 || dst->type != GGML_TYPE_F32 || ne10 != ne00 || src0->ne[3] != 1) {
         return false;
     }
     const unsigned short map_ratio = ne20 / ne11;
@@ -821,7 +826,7 @@ static bool ggml_cl_mm_id_q4_0_cpul(ggml_backend_t backend, const ggml_tensor * 
         return false;
     }
     w_off += src0->view_offs;
-    const cl_ulong expert_stride = (cl_ulong) (ne01 / 4) * (ne00 / 32) * 72;
+    const cl_ulong expert_stride = (cl_ulong) (ne01 / lay.nr) * (ne00 / lay.sb) * lay.blk;
 
     ggml_tensor_extra_cl * extra1 = (ggml_tensor_extra_cl *) src1->extra;
     ggml_tensor_extra_cl * extra2 = (ggml_tensor_extra_cl *) src2->extra;
@@ -931,8 +936,8 @@ static bool ggml_cl_mm_id_q4_0_cpul(ggml_backend_t backend, const ggml_tensor * 
 }
 
 void ggml_cl_mul_mat_id(ggml_backend_t backend, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst) {
-    if (ggml_cl_hy_is_repacked_q4_0(src0)) {
-        GGML_ASSERT(ggml_cl_mm_id_q4_0_cpul(backend, src0, src1, dst) && "hybrid q4_0 mul_mat_id not supported for these shapes");
+    if (ggml_cl_hy_is_repacked_q4_0(src0) || ggml_cl_hy_is_repacked_kq(src0, nullptr)) {
+        GGML_ASSERT(ggml_cl_mm_id_q4_0_cpul(backend, src0, src1, dst) && "hybrid mul_mat_id not supported for these shapes");
         return;
     }
     if (src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_F16 || src0->type == GGML_TYPE_BF16) {

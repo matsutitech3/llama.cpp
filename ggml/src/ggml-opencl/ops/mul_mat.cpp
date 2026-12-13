@@ -6274,6 +6274,80 @@ static bool ggml_cl_mm_q4_0_cpul(ggml_backend_opencl_context * backend_ctx, cons
     return true;
 }
 
+// Single-copy hybrid: dense matmul for the other repacked types (q8_0, q4_K, q5_K, q6_K, iq4_nl), A read in place
+// in its CPU repack layout (gemm_cpul_kq_q8_1_dp4a.cl). Same flow as the q4_0 version above.
+static bool ggml_cl_mm_kq_cpul(ggml_backend_opencl_context * backend_ctx, const ggml_tensor * src0,
+                                 const ggml_tensor * src1, ggml_tensor * dst) {
+    const int K = src0->ne[0];
+    const int M = src0->ne[1];
+    const int N = src1->ne[1];
+    if (src0->ne[2] != 1 || src0->ne[3] != 1 || src1->ne[2] != 1 || src1->ne[3] != 1 ||
+        src1->type != GGML_TYPE_F32 || dst->type != GGML_TYPE_F32 || !ggml_is_contiguous(src1)) {
+        return false;
+    }
+    ggml_cl_hy_cpul_layout l;
+    if (!ggml_cl_hy_is_repacked_kq(src0, &l) || K % l.sb != 0 || M % l.nr != 0 || N < 32) {
+        return false;
+    }
+    cl_kernel kq = backend_ctx->mul_mat.kernel_quant_a_q8_1;
+    cl_kernel kd = backend_ctx->mul_mat.kernel_gemm_cpul_kq_q8_1_dp4a[src0->type];
+    if (kq == nullptr || kd == nullptr) {
+        return false;
+    }
+    cl_mem w_mem; cl_ulong w_off;
+    if (!ggml_cl_hy_locate(src0, &w_mem, &w_off)) {
+        return false;
+    }
+    w_off += src0->view_offs;
+
+    ggml_tensor_extra_cl * extra1 = (ggml_tensor_extra_cl *) src1->extra;
+    ggml_tensor_extra_cl * extrad = (ggml_tensor_extra_cl *) dst->extra;
+    cl_ulong offset1 = extra1->offset + src1->view_offs;
+    cl_ulong offsetd = extrad->offset + dst->view_offs;
+
+    cl_context context = backend_ctx->context;
+    const int    nb       = K / 32;
+    const size_t n_blocks = (size_t) N * nb;
+    backend_ctx->prealloc_moe_qa.allocate(context, (size_t) N * K * sizeof(cl_char));
+    backend_ctx->prealloc_moe_da.allocate(context, n_blocks * sizeof(cl_half));
+    backend_ctx->prealloc_moe_sa.allocate(context, n_blocks * sizeof(cl_half));
+
+    cl_int err;
+    cl_buffer_region region;
+    region.origin = offset1;
+    region.size   = (size_t) K * N * sizeof(float);
+    cl_mem a_sub = nullptr;
+    CL_CHECK((a_sub = clCreateSubBuffer(extra1->data_device, 0, CL_BUFFER_CREATE_TYPE_REGION, &region, &err), err));
+
+    cl_int tb = (cl_int) n_blocks;
+    CL_CHECK(clSetKernelArg(kq, 0, sizeof(cl_mem), &a_sub));
+    CL_CHECK(clSetKernelArg(kq, 1, sizeof(cl_mem), &backend_ctx->prealloc_moe_qa.buffer));
+    CL_CHECK(clSetKernelArg(kq, 2, sizeof(cl_mem), &backend_ctx->prealloc_moe_da.buffer));
+    CL_CHECK(clSetKernelArg(kq, 3, sizeof(cl_mem), &backend_ctx->prealloc_moe_sa.buffer));
+    CL_CHECK(clSetKernelArg(kq, 4, sizeof(cl_int), &tb));
+    size_t q_local[1]  = { 64 };
+    size_t q_global[1] = { (size_t) CEIL_DIV(n_blocks, 64) * 64 };
+    backend_ctx->enqueue_ndrange_kernel(kq, 1, q_global, q_local, dst);
+
+    int ai = 0;
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_mem),   &w_mem));
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_ulong), &w_off));
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_mem),   &backend_ctx->prealloc_moe_qa.buffer));
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_mem),   &backend_ctx->prealloc_moe_da.buffer));
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_mem),   &backend_ctx->prealloc_moe_sa.buffer));
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_mem),   &extrad->data_device));
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_ulong), &offsetd));
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_int),   &M));
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_int),   &N));
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_int),   &K));
+    size_t d_local[3]  = { 64, 1, 1 };
+    size_t d_global[3] = { 64, (size_t) CEIL_DIV(M, 64), (size_t) CEIL_DIV(N, 32) };
+    backend_ctx->enqueue_ndrange_kernel(kd, 3, d_global, d_local, dst);
+
+    CL_CHECK(clReleaseMemObject(a_sub));
+    return true;
+}
+
 void ggml_cl_mul_mat(ggml_backend_t backend, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst) {
     GGML_ASSERT(src0);
     GGML_ASSERT(src0->extra);
@@ -6290,6 +6364,10 @@ void ggml_cl_mul_mat(ggml_backend_t backend, const ggml_tensor * src0, const ggm
 
     if (ggml_cl_hy_is_repacked_q4_0(src0)) {
         GGML_ASSERT(ggml_cl_mm_q4_0_cpul(backend_ctx, src0, src1, dst) && "hybrid q4_0 matmul not supported for these shapes");
+        return;
+    }
+    if (ggml_cl_hy_is_repacked_kq(src0, nullptr)) {
+        GGML_ASSERT(ggml_cl_mm_kq_cpul(backend_ctx, src0, src1, dst) && "hybrid matmul not supported for these shapes");
         return;
     }
 

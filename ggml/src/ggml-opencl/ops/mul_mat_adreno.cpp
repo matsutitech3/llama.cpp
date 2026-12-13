@@ -2885,6 +2885,25 @@ void ggml_cl_load_kernels_mul_mat_adreno(ggml_backend_opencl_context * backend_c
         GGML_LOG_CONT(".");
     }
 
+    // gemm_cpul_kq_q8_1_dp4a: single-copy hybrid dense + MoE GEMMs for the other repacked types, one build per type
+    if (backend_ctx->has_integer_dot) {
+#ifdef GGML_OPENCL_EMBED_KERNELS
+        const std::string kernel_src {
+            #include "gemm_cpul_kq_q8_1_dp4a.cl.h"
+        };
+#else
+        const std::string kernel_src = read_file("gemm_cpul_kq_q8_1_dp4a.cl");
+#endif
+        for (const int t : { (int) GGML_TYPE_Q8_0, (int) GGML_TYPE_Q4_K, (int) GGML_TYPE_Q5_K, (int) GGML_TYPE_Q6_K, (int) GGML_TYPE_IQ4_NL }) {
+            const std::string opts = CL_moe_compile_opts + " -DCPUL_T=" + std::to_string(t);
+            cl_program prog = build_program_from_source(backend_ctx, kernel_src.c_str(), opts);
+            CL_CHECK((backend_ctx->mul_mat.kernel_gemm_cpul_kq_q8_1_dp4a[t] = clCreateKernel(prog, "kernel_gemm_cpul_kq_q8_1_dp4a", &err), err));
+            CL_CHECK((backend_ctx->mul_mat_id.kernel_gemm_moe_cpul_kq_q8_1_dp4a[t] = clCreateKernel(prog, "kernel_gemm_moe_cpul_kq_q8_1_dp4a", &err), err));
+            CL_CHECK(clReleaseProgram(prog));
+        }
+        GGML_LOG_CONT(".");
+    }
+
     if (backend_ctx->has_integer_dot) {
         size_t bin_size = 0;
 

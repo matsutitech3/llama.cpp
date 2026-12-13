@@ -798,6 +798,7 @@ struct ggml_opencl_mul_mat_kernels {
     cl_kernel kernel_gemm_noshuffle_q4_0_q8_1_dp4a;
     cl_kernel kernel_gemm_noshuffle_q4_0_q8_1_dp4a_act_vload4;
     cl_kernel kernel_gemm_cpul_q4_0_q8_1_dp4a = nullptr;   // single-copy hybrid: A in the CPU repack layout
+    cl_kernel kernel_gemm_cpul_kq_q8_1_dp4a[24] = {};      // single-copy hybrid, other repacked types (index: ggml_type)
     cl_kernel kernel_pack_b_f16_coopmat;
     cl_kernel kernel_gemm_noshuffle_q4_0_f32_coopmat;
     cl_kernel kernel_gemm_noshuffle_q5_0_f32_coopmat;
@@ -869,6 +870,7 @@ struct ggml_opencl_mul_mat_id_kernels {
     cl_kernel kernel_gemm_moe_mxfp4_q8_1_dp4a;
     cl_kernel kernel_gemm_moe_q4_0_q8_1_dp4a;
     cl_kernel kernel_gemm_moe_cpul_q4_0_q8_1_dp4a = nullptr;   // single-copy hybrid: experts in the CPU repack layout
+    cl_kernel kernel_gemm_moe_cpul_kq_q8_1_dp4a[24] = {};      // single-copy hybrid, other repacked types (index: ggml_type)
     cl_kernel kernel_gemm_moe_mxfp4_q8_1_dp4a_bin;
     cl_kernel kernel_gemm_moe_mxfp4_q8_1_dp4a_ldck_bin;
     cl_kernel kernel_gemm_moe_mxfp4_q8_1_dp4a_malu_bin = nullptr;
@@ -965,6 +967,10 @@ void ggml_cl_concat(ggml_backend_t backend, const ggml_tensor * src0, const ggml
 // single-copy hybrid helpers (defined in ggml-opencl.cpp)
 bool ggml_cl_hy_locate(const ggml_tensor * t, cl_mem * mem, cl_ulong * offset);
 bool ggml_cl_hy_is_repacked_q4_0(const ggml_tensor * t);
+// Other repacked types the hybrid GPU prefill reads in place (q8_0, q4_K, q5_K, q6_K, iq4_nl), with their layout:
+// rows per interleaved group, K per block and bytes per block. False if t is not such a tensor.
+struct ggml_cl_hy_cpul_layout { int nr; int sb; int blk; };
+bool ggml_cl_hy_is_repacked_kq(const ggml_tensor * t, ggml_cl_hy_cpul_layout * layout);
 
 void ggml_cl_mul_mat(ggml_backend_t backend, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst);
 void ggml_cl_conv_2d(ggml_backend_t backend, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst);

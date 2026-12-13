@@ -1186,6 +1186,50 @@ bool ggml_cl_hy_is_repacked_q4_0(const ggml_tensor * t) {
            strcmp(ggml_backend_buft_name(t->buffer->buft), "CPU_REPACK") == 0;
 }
 
+// CPU backend feature flag (as reported by ggml_backend_get_features of the CPU registry), "1" -> true.
+static bool ggml_cl_hy_cpu_feature(const char * name) {
+    ggml_backend_reg_t reg = ggml_backend_reg_by_name("CPU");
+    if (!reg) {
+        return false;
+    }
+    auto get_features = (ggml_backend_get_features_t) ggml_backend_reg_get_proc_address(reg, "ggml_backend_get_features");
+    if (!get_features) {
+        return false;
+    }
+    for (ggml_backend_feature * f = get_features(reg); f && f->name; ++f) {
+        if (strcmp(f->name, name) == 0) {
+            return strcmp(f->value, "1") == 0;
+        }
+    }
+    return false;
+}
+
+// Repacked types besides q4_0 that the hybrid prefill GEMMs read in place. The GPU kernels hard-code the aarch64
+// repack layouts, so a type is only taken when the CPU backend picks that layout (see ggml_repack_get_optimal_repack_type):
+//   q8_0 4x8, q4_K/q5_K/q6_K 8x8 need i8mm; iq4_nl 4x4 needs dotprod. GGML_OPENCL_HYBRID_KQ=0 turns them off.
+bool ggml_cl_hy_is_repacked_kq(const ggml_tensor * t, ggml_cl_hy_cpul_layout * layout) {
+    static const bool on = [] { const char * e = getenv("GGML_OPENCL_HYBRID_KQ"); return !(e && e[0] == '0'); }();
+    static const bool i8mm    = ggml_cl_hy_cpu_feature("MATMUL_INT8");
+    static const bool dotprod = ggml_cl_hy_cpu_feature("DOTPROD");
+    if (!on || !ggml_cl_hy_enabled() || !ggml_cl_hy_is_host_buffer(t->buffer) ||
+        strcmp(ggml_backend_buft_name(t->buffer->buft), "CPU_REPACK") != 0) {
+        return false;
+    }
+    ggml_cl_hy_cpul_layout l;
+    switch (t->type) {
+        case GGML_TYPE_Q8_0:   if (!i8mm)    { return false; } l = { 4,  32,  136 }; break;
+        case GGML_TYPE_Q4_K:   if (!i8mm)    { return false; } l = { 8, 256, 1152 }; break;
+        case GGML_TYPE_Q5_K:   if (!i8mm)    { return false; } l = { 8, 256, 1408 }; break;
+        case GGML_TYPE_Q6_K:   if (!i8mm)    { return false; } l = { 8, 256, 1680 }; break;
+        case GGML_TYPE_IQ4_NL: if (!dotprod) { return false; } l = { 4,  32,   72 }; break;
+        default: return false;
+    }
+    if (layout) {
+        *layout = l;
+    }
+    return true;
+}
+
 static const char * ggml_cl_hy_buft_get_name(ggml_backend_buffer_type_t buft) {
     return "OpenCL_Host";
     GGML_UNUSED(buft);
@@ -1432,6 +1476,13 @@ static int ggml_cl_hy_supports_op_impl(ggml_backend_opencl_context * backend_ctx
         case GGML_OP_MUL_MAT: {
             const ggml_tensor * s0 = op->src[0];
             const ggml_tensor * s1 = op->src[1];
+            ggml_cl_hy_cpul_layout l;
+            if (ggml_is_quantized(s0->type) && ggml_cl_hy_is_repacked_kq(s0, &l)) {
+                return backend_ctx->has_integer_dot && backend_ctx->mul_mat.kernel_gemm_cpul_kq_q8_1_dp4a[s0->type] &&
+                       s0->ne[0] % l.sb == 0 && s0->ne[1] % l.nr == 0 && s0->ne[2] == 1 && s0->ne[3] == 1 &&
+                       s1->ne[1] >= 32 && s1->ne[2] == 1 && s1->ne[3] == 1 &&
+                       s1->type == GGML_TYPE_F32 && op->type == GGML_TYPE_F32 && ggml_is_contiguous(s1) ? 1 : 0;
+            }
             if (ggml_is_quantized(s0->type)) {
                 return ggml_cl_hy_is_repacked_q4_0(s0) && backend_ctx->has_integer_dot &&
                        s0->ne[0] % 32 == 0 && s0->ne[1] % 4 == 0 && s0->ne[2] == 1 && s0->ne[3] == 1 &&
@@ -1443,10 +1494,14 @@ static int ggml_cl_hy_supports_op_impl(ggml_backend_opencl_context * backend_ctx
         case GGML_OP_MUL_MAT_ID: {
             const ggml_tensor * s0 = op->src[0];
             const ggml_tensor * s1 = op->src[1];
+            ggml_cl_hy_cpul_layout l;
+            const bool kq = ggml_is_quantized(s0->type) && ggml_cl_hy_is_repacked_kq(s0, &l);
             if (ggml_is_quantized(s0->type)) {
                 const int n_used = op->src[2]->ne[0];
-                return ggml_cl_hy_is_repacked_q4_0(s0) && backend_ctx->has_integer_dot &&
-                       s0->ne[0] % 32 == 0 && s0->ne[1] % 4 == 0 && s0->ne[3] == 1 &&
+                const bool w_ok = kq ? (backend_ctx->mul_mat_id.kernel_gemm_moe_cpul_kq_q8_1_dp4a[s0->type] &&
+                                        s0->ne[0] % l.sb == 0 && s0->ne[1] % l.nr == 0)
+                                     : (ggml_cl_hy_is_repacked_q4_0(s0) && s0->ne[0] % 32 == 0 && s0->ne[1] % 4 == 0);
+                return w_ok && backend_ctx->has_integer_dot && s0->ne[3] == 1 &&
                        s1->type == GGML_TYPE_F32 && op->type == GGML_TYPE_F32 &&
                        s1->ne[2] * op->src[2]->ne[0] >= 32 && s1->ne[1] > 0 && (n_used % s1->ne[1]) == 0 &&
                        (n_used / s1->ne[1] == 1 || n_used / s1->ne[1] == n_used) ? 1 : 0;
