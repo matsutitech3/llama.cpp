@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 01:30:00 -o /home/users/satoshi.matsuoka/sdot-ppl-%j.log
+#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 01:30:00
 # Quality: perplexity (16 chunks x 512) for stock, SDOT with bf16 weights in int8 (default), SDOT with bf16 kept stock, SDOT with stock flash attention.
 set -u
 SRC=${SRC:-$HOME/llama-sdot}; cd $SRC

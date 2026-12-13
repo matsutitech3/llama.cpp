@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 02:00:00 -o /home/users/satoshi.matsuoka/sdot-check-%j.log
+#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 02:00:00
 # Quality check (perplexity A vs B), hparams, and decode + prefill op profiles for the SDOT build.
 set -u
 SRC=${SRC:-$HOME/llama-sdot}; cd $SRC

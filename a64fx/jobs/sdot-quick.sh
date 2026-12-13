@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:40:00 -o /home/users/satoshi.matsuoka/sdot-quick-%j.log
+#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:40:00
 # PART=test|speed|prof|all (default all). SDOT_NOBUILD=1 skips the build (the build job did it).
 # Absolute speed differs from node to node (pp512 188-255, tg64 25-28 seen), so only compare arms inside one speed job.
 set -u

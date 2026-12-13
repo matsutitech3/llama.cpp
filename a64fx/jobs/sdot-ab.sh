@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 01:30:00 -o /home/users/satoshi.matsuoka/sdot-ab-%j.log
+#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 01:30:00
 set -u
 SRC=${SRC:-$HOME/llama-sdot}; cd $SRC
 export CC=clang CXX=clang++

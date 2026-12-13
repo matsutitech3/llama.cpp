@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:20:00 -o /home/users/satoshi.matsuoka/sdot-info-%j.log
+#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:20:00
 # Which bf16 / q6_K tensors does SDOT convert (names, shapes), and how many matmuls hit them.
 set -u
 SRC=${SRC:-$HOME/llama-sdot}; cd $SRC

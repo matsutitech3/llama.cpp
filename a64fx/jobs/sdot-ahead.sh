@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:30:00 -J sdot-ahead -o /home/users/satoshi.matsuoka/sdot-ahead-%j.log
+#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:30:00 -J sdot-ahead
 # PART=stats: prefetch landing vs gather start with next-ubatch lookahead (pp2048, 4 ubatches) + PLE/indexer GGUF keys
 # PART=ab:    same-job A/B of lookahead vs old prefetch vs none, pp2048/pp512/tg64
 # SDOT_NOBUILD=1: the build job already built everything.

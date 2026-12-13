@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:30:00 -J sdot-ple -o /home/users/satoshi.matsuoka/sdot-ple-%j.log
+#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:30:00 -J sdot-ple
 # Does the existing PLE row prefetch (madvise WILLNEED in set_input) land before the gather needs it?
 # SDOT_NOBUILD=1: the build job already built everything.
 set -u

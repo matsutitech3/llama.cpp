@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:15:00 -o /home/users/satoshi.matsuoka/sdot-storage-%j.log
+#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:15:00
 # Storage facts for the PLE / token-embedding gathers: filesystem, RAM, page-cache residency, random-read latency at 4 KiB and 64 KiB.
 M=$HOME/models/Qwen4-35B-A3B-Q4_0.gguf
 echo "== node: $(hostname)  page size: $(getconf PAGESIZE)"

@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:30:00 -J sdot-spec -o /home/users/satoshi.matsuoka/sdot-spec-%j.log
+#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:30:00 -J sdot-spec
 # Speculative decoding on the FX700: does the post-Dec-7 MTP head / a DFlash2 drafter pay off with our SDOT target?
 # PART=mtp:    ggml-org mtp Q4_0 sidecar, draft depth 1/2/3 on code, prose, json (greedy, 128 tokens) + llama-bench tg64 baseline
 # PART=dflash: unsloth DFlash2 drafter (Q8_0 and Q4_K_M), code and prose

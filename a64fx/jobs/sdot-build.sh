@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:30:00 -J sdot-build -o /home/users/satoshi.matsuoka/sdot-build-%j.log
+#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:30:00 -J sdot-build
 # Build everything once; the benchmark jobs then run with SDOT_NOBUILD=1 so they never touch the shared build tree concurrently.
 set -u
 SRC=${SRC:-$HOME/llama-sdot}; cd $SRC

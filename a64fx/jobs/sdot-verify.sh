@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:45:00 -J sdot-verify -o /home/users/satoshi.matsuoka/sdot-verify-%j.log
+#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:45:00 -J sdot-verify
 # Each PART runs on its own node (submit-verify.sh submits them as one batch after the build).
 #   oldA / batA : mirrored A/B, defaults vs everything from this session off / vs GGML_BATCH=0, tg128 r=3 x2   expected ~6 min each
 #   ppK    : 1..512-token pass throughput, blocked kernel vs GGML_SDOT_KM=0 (x2)   expected ~12 min

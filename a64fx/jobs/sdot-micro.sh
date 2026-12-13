@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:15:00 -J sdot-micro -o /home/users/satoshi.matsuoka/sdot-micro-%j.log
+#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:15:00 -J sdot-micro
 # Unary micro-benchmark, flat path vs previous path, on the real 48-thread pool. Uses the libraries the build job produced.
 set -u
 SRC=${SRC:-$HOME/llama-sdot}; cd $SRC

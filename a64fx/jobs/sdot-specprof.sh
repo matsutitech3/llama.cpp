@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:30:00 -J sdot-specprof -o /home/users/satoshi.matsuoka/sdot-specprof-%j.log
+#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:30:00 -J sdot-specprof
 # Where does a speculative verification pass (N=2..5 tokens) lose time against the 1-token decode graph?
 # arms: same-tool baseline (no drafter), MTP depth 3/4/5 on code, then GGML_OP_PROF on depth 3.
 # Measured so far: pass cost 64 ms (N=2), 76 ms (N=3), 89 ms (N=4) against 34.5 ms for N=1.

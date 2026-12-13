@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:30:00 -J sdot-scale -o /home/users/satoshi.matsuoka/sdot-scale-%j.log
+#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:30:00 -J sdot-scale
 # PART=ub:    prefill vs ubatch size (MoE tokens per expert grow with the ubatch): does MoE efficiency scale?
 # PART=batch: decode with N parallel sequences (llama-batched-bench): how much does a fixed per-token overhead amortize?
 #             This bounds what speculative decoding / MTP verification / multi-user batching can give.
