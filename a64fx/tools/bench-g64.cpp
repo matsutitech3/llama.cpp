@@ -130,13 +130,16 @@ int main(int argc, char ** argv) {
             }
         }
         stamp("inputs", s.name);
+        // BG_TYPE=0 / 1: build and run only q4_0 / only q4_g64 (per-format counters such as GGML_SDOT_MOE_STAT)
+        static const int only_type = getenv("BG_TYPE") ? atoi(getenv("BG_TYPE")) : -1;
         prepared P[2];
-        P[0] = prep(be, s, GGML_TYPE_Q4_0, wf, xf, ids);   stamp("q4_0 ready", s.name);
-        P[1] = prep(be, s, GGML_TYPE_Q4_G64, wf, xf, ids); stamp("q4_g64 ready", s.name);
+        if (only_type != 1) { P[0] = prep(be, s, GGML_TYPE_Q4_0, wf, xf, ids);   stamp("q4_0 ready", s.name); }
+        if (only_type != 0) { P[1] = prep(be, s, GGML_TYPE_Q4_G64, wf, xf, ids); stamp("q4_g64 ready", s.name); }
         std::vector<double> t[2];
         for (int r = 0; r < reps + 3; r++)
             for (int v = 0; v < 2; v++) {
                 const int vv = (r & 1) ? 1 - v : v;   // alternate the order
+                if (only_type >= 0 && vv != only_type) { if (r >= 3) t[vv].push_back(0.0); continue; }
                 auto a = std::chrono::steady_clock::now();
                 ggml_backend_graph_compute(be, P[vv].g);
                 if (r == 0) stamp(vv ? "first q4_g64 call done" : "first q4_0 call done", s.name);
@@ -147,7 +150,7 @@ int main(int argc, char ** argv) {
         for (int v = 0; v < 2; v++) { std::sort(t[v].begin(), t[v].end()); med[v] = t[v][t[v].size() / 2]; mn[v] = t[v][0]; }
         printf("%s  q4_0 %9.1f / %9.1f   q4_g64 %9.1f / %9.1f   %+6.1f%%\n", s.name, med[0], mn[0], med[1], mn[1], 100.0 * (med[1] - med[0]) / med[0]);
         fflush(stdout);
-        release(P[0]); release(P[1]);
+        if (P[0].g) release(P[0]); if (P[1].g) release(P[1]);
     }
     ggml_backend_free(be);
     return 0;

@@ -102,6 +102,8 @@ set -u
 #            then per-thread timelines of one pp512 graph, Q4_0-from-BF16 vs Q4_G64 (imbalance / sync by op)   expected ~20 min
 #   g64L   : L1-reuse regime (hot experts, dense 512-token passes): bench-g64 under uniform and Zipf 1.2 routing with defaults
 #            vs the L1/L2-blocked kernel for all token counts (KM_MAXT=1024, KM_GATHER=1), and its L1 block 16/48 KB  expected ~15 min
+#   g64S   : per-thread MoE phase times (GGML_SDOT_MOE_STAT: quantize / matmul mean, min, max over threads) for MoE gate/up at
+#            512 tokens, uniform vs Zipf 1.2, q4_0 and q4_g64 run separately                              expected ~6 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -665,6 +667,11 @@ q40c)
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
   t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
+g64S)
+  for z in 0 1.2; do for ty in 0 1; do
+    echo "== zipf $z  type $([ $ty = 0 ] && echo q4_0 || echo q4_g64)"
+    OMP_WAIT_POLICY=passive GGML_SDOT_MOE_STAT=1 BG_TYPE=$ty BG_ZIPF=$z BG_ONLY="T512 bcast" timeout -s KILL 200 $B/bench-g64 48 20 2>&1 | grep -E "routing|MOE_STAT|^   |^moe" | sed -E 's/(q4_(0|g64)) +0\.0 \/ +0\.0/\1 (not run)/'
+  done; done ;;
 g64L)
   SH="T512 bcast|down    K512 M2048 T512|dense K2048 M12288 T512|dense K2048 M8192 T512|dense K2048 M512 T512|dense K8192 M260 T512"
   for z in 0 1.2; do
