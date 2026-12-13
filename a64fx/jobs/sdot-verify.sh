@@ -120,6 +120,11 @@ set -u
 #   dsD    : fused hc combine perplexity shift: GGML_CHK value checksums of the first prefill graph (perplexity, 1 x 512) and of a
 #            decode graph (greedy completion), LLAMA_HC_POST_X=1 vs 0, compared by node name (first divergent nodes); then
 #            perplexity 32 x 512 both ways and pp512 / tg128 mirrored (prefill fix: sigmoids cached)            expected ~25 min
+#   dsE    : is the fused hc combine's +0.5% perplexity a bug or rounding sensitivity? 32 x 512, LLAMA_HC_POST_X=0/1, with libm
+#            sigmoid (GGML_UNARY_FLAT=0), with CPU fusions / batching / tiny nodes / f32 gemv off, and on the Q4_0 model
+#                                                                                                          expected ~25 min
+#   dsF    : same switch at 8 x 512 with the SDOT kernels and with the generic Q4_G64 kernels (GGML_SDOT_G64=0)
+#                                                                                                          expected ~20 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -684,6 +689,26 @@ q40c)
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
   t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
+dsE)
+  # is the +0.5% perplexity of the fused hc combine a bug or this model's sensitivity to rounding? 32 x 512 each, ~3.5 min per run
+  D=/tmp/dse-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  pp() { local m=$1; shift; printf -- "-- %-58s " "$*"; env "$@" timeout -s KILL 1200 $B/bin/llama-perplexity -m $m $PIN -lm none -f $D/ppl.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate" | sed 's/.*Final/Final/'; }
+  echo "== $(basename $M): libm sigmoid instead of the SVE one (GGML_UNARY_FLAT=0)"
+  for x in 0 1; do pp $M LLAMA_HC_POST_X=$x GGML_UNARY_FLAT=0; done
+  echo "== $(basename $M): CPU fusions, batching, tiny nodes and f32 gemv off"
+  for x in 0 1; do pp $M LLAMA_HC_POST_X=$x GGML_CPU_DISABLE_FUSION=1 GGML_BATCH=0 GGML_TINY=0 GGML_F32GEMV=0; done
+  echo "== $(basename $Q40): same switch on the Q4_0 model"
+  for x in 0 1; do pp $Q40 LLAMA_HC_POST_X=$x; done
+  rm -rf $D ;;
+dsF)
+  # the same comparison with the generic (non-SDOT) Q4_G64 kernels: 8 x 512, SDOT ~1 min per run, generic ~8 min per run
+  D=/tmp/dsf-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  pp() { local m=$1; shift; printf -- "-- %-40s " "$*"; t0=$(date +%s); env "$@" timeout -s KILL 1500 $B/bin/llama-perplexity -m $m $PIN -lm none -f $D/ppl.txt -c 512 --chunks 8 2>&1 | grep -E "Final estimate" | sed 's/.*Final/Final/' | tr -d '\n'; echo "  ($(( $(date +%s) - t0 )) s)"; }
+  echo "== $(basename $M), 8 x 512: SDOT kernels"
+  for x in 0 1; do pp $M LLAMA_HC_POST_X=$x; done
+  echo "== $(basename $M), 8 x 512: generic kernels (GGML_SDOT_G64=0)"
+  for x in 0 1; do pp $M LLAMA_HC_POST_X=$x GGML_SDOT_G64=0; done
+  rm -rf $D ;;
 dsD)
   T=a64fx/tools/tl-analyze.py; D=/tmp/dsd-$$; mkdir -p $D
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
