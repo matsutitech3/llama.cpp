@@ -5326,13 +5326,11 @@ extern "C" bool ggml_cpu_repack_gemv_rows(const struct ggml_tensor * src0, const
     return true;
 }
 
-extern "C" int ggml_cpu_repack_decode_ranges(const struct ggml_tensor * op, int ith, int nth, size_t * off, size_t * len, int max) {
-    if (op->op != GGML_OP_MUL_MAT || !op->src[0]->buffer || op->src[0]->buffer->buft != ggml_backend_cpu_repack_buffer_type() || !op->src[0]->extra) {
+extern "C" int ggml_cpu_repack_decode_ranges(const struct ggml_tensor * src0, int64_t n_cols, int ith, int nth, size_t * off, size_t * len, int max) {
+    if (!src0->buffer || src0->buffer->buft != ggml_backend_cpu_repack_buffer_type() || !src0->extra) {
         return -1;
     }
-    const ggml_tensor * src0 = op->src[0];
-    const ggml_tensor * src1 = op->src[1];
-    if (src1->ne[1] > 4 || src1->ne[2] != 1 || src1->ne[3] != 1 || ggml_n_dims(src0) != 2) {
+    if (n_cols > 4 || ggml_n_dims(src0) != 2) {
         return 0;
     }
     const int64_t NB = ((const ggml::cpu::repack::tensor_traits_base *) src0->extra)->nb_cols();

@@ -652,9 +652,16 @@ static int      g_la_depth  = 2;                  // GGML_CPU_LOOKAHEAD_DEPTH: m
 static size_t   g_la_budget = 1536u * 1024u;      // GGML_CPU_LOOKAHEAD_KB: bytes per thread ahead of the current node
 static size_t   g_la_maxbytes = 0;                // GGML_CPU_LOOKAHEAD_MAXMB: only matmuls with weights <= this (0 = all)
 static int      g_la_skipmm = 0;                  // GGML_CPU_LOOKAHEAD_SKIPMM=1: do not load while waiting after a matmul (others still stream)
-static int    * g_la_tgt    = NULL;               // node indices of the dense decode matmuls of the current graph
-static int      g_la_ntgt   = 0, g_la_cap = 0;
-static const struct ggml_cgraph * g_la_graph = NULL;
+// target lists are double-buffered by graph generation: a worker that is still leaving the previous graph's last barrier
+// (the caller may already be preparing the next graph, e.g. a small MTP draft graph after the target graph) keeps reading
+// its own generation's buffer and stops as soon as it sees a newer generation
+// (the workers read only these buffers and the weight tensors, never the graph's nodes, which the caller may rebuild)
+struct ggml_la_target { int node; int ncols; const struct ggml_tensor * w; };
+static struct ggml_la_target * g_la_tgt_b[2] = { NULL, NULL };   // the dense decode matmuls, in node order
+static uint8_t * g_la_mm_b[2]   = { NULL, NULL };                 // per node: 1 if MUL_MAT or MUL_MAT_ID (for skipmm)
+static int       g_la_ntgt_b[2] = { 0, 0 }, g_la_cap_b[2] = { 0, 0 };
+static const struct ggml_cgraph * g_la_graph_b[2] = { NULL, NULL };
+static atomic_int g_la_gen;
 
 bool ggml_cpu_lookahead_on(void) { return g_la_on != 0; }
 static int g_cpu_wfe = 0;   // GGML_CPU_WFE=1: barrier waits sleep in WFE instead of spinning (power; laptop sustained clocks, see m38)
@@ -670,10 +677,9 @@ static bool ggml_la_is_target(const struct ggml_tensor * n) {
 }
 
 // rows of src0 that thread ith reads: repack path (fixed chunks ith, ith+nth, ...) or generic path (one slice per thread)
-static int ggml_la_ranges(const struct ggml_tensor * n, int ith, int nth, size_t * off, size_t * len, int max) {
-    const int r = ggml_cpu_repack_decode_ranges(n, ith, nth, off, len, max);
+static int ggml_la_ranges(const struct ggml_tensor * a, int64_t ncols, int ith, int nth, size_t * off, size_t * len, int max) {
+    const int r = ggml_cpu_repack_decode_ranges(a, ncols, ith, nth, off, len, max);
     if (r >= 0) { return r; }
-    const struct ggml_tensor * a = n->src[0];
     const int64_t nr0 = a->ne[1], dr0 = (nr0 + nth - 1) / nth;
     const int64_t s = dr0 * ith, e = s + dr0 < nr0 ? s + dr0 : nr0;
     if (s >= e || max < 1) { return 0; }
@@ -685,17 +691,26 @@ static int ggml_la_ranges(const struct ggml_tensor * n, int ith, int nth, size_t
 // built by the calling thread before the workers are kicked off
 static void ggml_la_prepare(const struct ggml_cgraph * g) {
     if (!g_la_on) { return; }
-    if (g_la_cap < g->n_nodes) {
-        free(g_la_tgt);
-        g_la_cap = g->n_nodes;
-        g_la_tgt = (int *) malloc(sizeof(int) * g_la_cap);
+    const int gen = atomic_load_explicit(&g_la_gen, memory_order_relaxed) + 1;
+    const int b = gen & 1;
+    if (g_la_cap_b[b] < g->n_nodes) {
+        free(g_la_tgt_b[b]); free(g_la_mm_b[b]);
+        g_la_cap_b[b] = g->n_nodes;
+        g_la_tgt_b[b] = (struct ggml_la_target *) malloc(sizeof(struct ggml_la_target) * g_la_cap_b[b]);
+        g_la_mm_b[b]  = (uint8_t *) malloc(g_la_cap_b[b]);
     }
     int n = 0;
     for (int i = 0; i < g->n_nodes; i++) {
-        if (ggml_la_is_target(g->nodes[i])) { g_la_tgt[n++] = i; }
+        const struct ggml_tensor * t = g->nodes[i];
+        g_la_mm_b[b][i] = t->op == GGML_OP_MUL_MAT || t->op == GGML_OP_MUL_MAT_ID;
+        if (ggml_la_is_target(t)) {
+            g_la_tgt_b[b][n].node = i; g_la_tgt_b[b][n].ncols = (int) t->src[1]->ne[1]; g_la_tgt_b[b][n].w = t->src[0];
+            n++;
+        }
     }
-    g_la_ntgt  = n;
-    g_la_graph = g;
+    g_la_ntgt_b[b]  = n;
+    g_la_graph_b[b] = g;
+    atomic_store_explicit(&g_la_gen, gen, memory_order_release);
 }
 
 #define GGML_LA_MAXR 16
@@ -709,6 +724,10 @@ static __thread struct {
     size_t off[GGML_LA_MAXR], len[GGML_LA_MAXR];
 } g_la;
 static __thread int      g_la_cur = -1;           // node the thread is executing (or waiting after)
+static __thread int      g_la_my_gen = -1;        // generation of the graph this thread runs
+static __thread const struct ggml_la_target * g_la_tgt = NULL;
+static __thread const uint8_t * g_la_mm = NULL;
+static __thread int      g_la_ntgt = 0, g_la_nnodes = 0;
 static __thread int      g_la_ith = -1, g_la_nth = 0;
 static __thread uint64_t g_la_sink;
 static __thread uint64_t g_la_total;               // bytes loaded by this thread in the current graph
@@ -716,34 +735,37 @@ static atomic_ullong     g_la_stat_bytes;          // GGML_CPU_LOOKAHEAD_STATS=1
 static int               g_la_stats = 0;
 static long              g_la_stat_graphs = 0;
 
-static void ggml_la_thread_begin(int ith, int nth) {
+static bool ggml_la_thread_begin(int ith, int nth, const struct ggml_cgraph * cgraph) {
+    const int gen = atomic_load_explicit(&g_la_gen, memory_order_acquire);
+    const int b = gen & 1;
+    if (g_la_graph_b[b] != cgraph) { g_la_ith = -1; return false; }
+    g_la_my_gen = gen; g_la_tgt = g_la_tgt_b[b]; g_la_mm = g_la_mm_b[b]; g_la_ntgt = g_la_ntgt_b[b]; g_la_nnodes = cgraph->n_nodes;
     g_la.base = 0; g_la.k = 0; g_la.nr = -1; g_la.ri = 0; g_la.pos = 0; g_la.ahead = 0;
     g_la_cur = -1; g_la_ith = ith; g_la_nth = nth; g_la_total = 0;
+    return true;
 }
 
 // one small step of loading; returns false when there is nothing to do
 static bool ggml_la_step(void) {
     if (g_la_ith < 0 || g_la_nth < 2) { return false; }
+    if (atomic_load_explicit(&g_la_gen, memory_order_relaxed) != g_la_my_gen) { return false; }   // the caller moved on to the next graph
     const int cur = g_la_cur;
-    if (g_la_skipmm && cur >= 0) {
-        const enum ggml_op op = g_la_graph->nodes[cur]->op;
-        if (op == GGML_OP_MUL_MAT || op == GGML_OP_MUL_MAT_ID) { return false; }
-    }
+    if (g_la_skipmm && cur >= 0 && cur < g_la_nnodes && g_la_mm[cur]) { return false; }
     int base = g_la.base;
-    while (base < g_la_ntgt && g_la_tgt[base] <= cur) { base++; }
+    while (base < g_la_ntgt && g_la_tgt[base].node <= cur) { base++; }
     if (base != g_la.base) {
         g_la.base = base; g_la.ahead = 0;
         if (g_la.k < base) { g_la.k = base; g_la.nr = -1; }
     }
     if (g_la.k >= g_la_ntgt || g_la.k >= base + g_la_depth || g_la.ahead >= g_la_budget) { return false; }
     if (g_la.nr < 0) {
-        const struct ggml_tensor * n = g_la_graph->nodes[g_la_tgt[g_la.k]];
-        int nr = ggml_la_ranges(n, g_la_ith, g_la_nth, g_la.off, g_la.len, GGML_LA_MAXR / 2);
+        const struct ggml_la_target * t = &g_la_tgt[g_la.k];
+        int nr = ggml_la_ranges(t->w, t->ncols, g_la_ith, g_la_nth, g_la.off, g_la.len, GGML_LA_MAXR / 2);
         if (g_la_ith == 1 && nr >= 0) {
-            nr += ggml_la_ranges(n, 0, g_la_nth, g_la.off + nr, g_la.len + nr, GGML_LA_MAXR / 2);
+            nr += ggml_la_ranges(t->w, t->ncols, 0, g_la_nth, g_la.off + nr, g_la.len + nr, GGML_LA_MAXR / 2);
         }
         g_la.nr = nr; g_la.ri = 0; g_la.pos = 0;
-        g_la.data = (const char *) n->src[0]->data;
+        g_la.data = (const char *) t->w->data;
     }
     if (g_la.ri >= g_la.nr) { g_la.k++; g_la.nr = -1; return true; }
     const char * p   = g_la.data + g_la.off[g_la.ri] + g_la.pos;
@@ -3559,7 +3581,7 @@ static void ggml_cpu_hc_fused(const struct ggml_compute_params * params, struct 
     float * lo_out = (float *) n2->data;
     if (ggml_cpu_repack_nb_cols(W1) > 0) {
         size_t off[8], len[8];
-        const int nr = ggml_cpu_repack_decode_ranges(n2, ith, nth, off, len, 8);
+        const int nr = ggml_cpu_repack_decode_ranges(n2->src[0], n2->src[1]->ne[1], ith, nth, off, len, 8);
         for (int k = 0; k < nr; k++) {
             const int64_t r0 = (int64_t) (off[k] / W1->nb[1]);
             ggml_hc_mm_rows(W1, q1, lo_out, r0, r0 + (int64_t) (len[k] / W1->nb[1]));
@@ -3867,7 +3889,7 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
 #if GGML_BAR_TREE
     g_bar_ith = state->ith;
     g_bar_ep  = (uint64_t) atomic_load_explicit(&tp->bar_gen, memory_order_acquire) << 32;
-    if (g_la_on && g_la_graph == cgraph) { ggml_la_thread_begin(state->ith, params.nth); } else { g_la_ith = -1; }
+    if (g_la_on) { ggml_la_thread_begin(state->ith, params.nth, cgraph); } else { g_la_ith = -1; }
 #endif
 
     if (state->ith == 0) { ggml_cpu_trace_graph(cgraph); }
