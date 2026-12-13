@@ -104,6 +104,8 @@ set -u
 #            vs the L1/L2-blocked kernel for all token counts (KM_MAXT=1024, KM_GATHER=1), and its L1 block 16/48 KB  expected ~15 min
 #   g64S   : per-thread MoE phase times (GGML_SDOT_MOE_STAT: quantize / matmul mean, min, max over threads) for MoE gate/up at
 #            512 tokens, uniform vs Zipf 1.2, q4_0 and q4_g64 run separately                              expected ~6 min
+#   g64R   : after the 8-token / blocked kernel addressing fix: bench-g64 (MoE gate/up + down, dense) under uniform and Zipf 1.2
+#            routing, defaults and blocked-for-all; in-model pp512 / tg128 medians Q4_0-from-BF16 vs Q4_G64 mirrored  ~25 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -667,6 +669,25 @@ q40c)
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
   t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
+g64R)
+  G=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf; Q=$HOME/models/Qwen4-35B-A3B-Q4_0-fromBF16.gguf
+  SH="T512 bcast|down    K512 M2048 T512|dense K2048 M12288 T512|dense K2048 M8192 T512|dense K2048 M512 T512|dense K8192 M260 T512|T1"
+  for z in 0 1.2; do
+    for cfg in "GGML_X=0" "GGML_SDOT_KM_MAXT=1024 GGML_SDOT_KM_GATHER=1"; do
+      echo "== zipf $z  $cfg"; env OMP_WAIT_POLICY=passive BG_ZIPF=$z BG_ONLY="$SH" $cfg timeout -s KILL 300 $B/bench-g64 48 15 2>&1 | grep -E "^(moe|dense) "
+    done
+  done
+  echo "== in-model pp512 / tg128 medians, mirrored"
+  for MM in "$Q" "$G" "$G" "$Q"; do
+    echo "-- $(basename $MM)"; timeout -s KILL 700 $B/bin/llama-bench -m $MM -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    t = 'pp%d' % d['n_prompt'] if d.get('n_prompt') else 'tg%d' % d.get('n_gen', 0)
+    if s: print('    %s median %.2f  min %.2f  max %.2f' % (t, st.median(s), min(s), max(s)))"
+  done ;;
 g64S)
   for z in 0 1.2; do for ty in 0 1; do
     echo "== zipf $z  type $([ $ty = 0 ] && echo q4_0 || echo q4_g64)"

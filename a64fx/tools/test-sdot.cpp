@@ -178,6 +178,18 @@ int main() {
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
         return bad != 0;
     }
+    if (getenv("SDOT_TEST_SMOKE")) {   // emulator-sized: 8-token kernel, blocked kernel, remainder, MoE; q4_0 and q4_g64
+        for (int gg = 0; gg < 2; gg++) {
+            g_g64 = gg;
+            for (int T : {3, 8, 19}) bad += run(false, 512, 96, 0, 0, T, 1);
+            bad += run(false, 256, 260, 0, 0, 9, 2);
+            g_bcast = true; bad += run(true, 256, 64, 8, 2, 37, 2); g_bcast = false;
+            bad += run(true, 512, 64, 8, 4, 5, 1);
+        }
+        g_g64 = false;
+        printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
+        return bad != 0;
+    }
     if (getenv("SDOT_TEST_G64_ONLY")) {   // q4_g64 tiles (pairs of 32-blocks, per-64 activation records) on every path
         g_g64 = true;
         const bool quick = getenv("SDOT_TEST_QUICK") != nullptr;   // qemu: 1 and 4 threads, stream-K at 4

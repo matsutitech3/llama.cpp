@@ -269,27 +269,34 @@ static __attribute__((noinline)) void kern_g(const uint8_t * wq, const uint16_t 
             acc[t][0] = (Q8 || G) ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + t * 64 + 32));
             UNR for (int a = 1; a < NACC; a++) acc[t][a] = svdup_n_s32(0);
         }
+        const uint8_t * const xe = xp;   // even record (d @36, d * sum @40)
         UNR for (int h = 0; h < BS; h++) {
-            v_u8 v[Q8 ? 8 : 4]; UNR for (int j = 0; j < (Q8 ? 8 : 4); j++) v[j] = svld1_u8(p8, wp + WB * h + 64 * j);
-            const uint8_t * xh = xp + h * TK * 64;
+            // halves advance wp / xp in place: every load keeps a small immediate offset from one base (as for q4_0); an
+            // offset of + 512 on the second half made the compiler compute an address for almost every broadcast load
+            v_u8 v[Q8 ? 8 : 4]; UNR for (int j = 0; j < (Q8 ? 8 : 4); j++) v[j] = svld1_u8(p8, wp + 64 * j);
+            const uint8_t * xh = xp, * xh4 = xp + 256;
+            __asm__("" : "+r"(xh), "+r"(xh4));   // keep two separate base registers (clang otherwise re-derives every load from xh + imm)
             UNR for (int g = 0; g < 8; g++) {
                 v_s8 w;
                 if constexpr (Q8) w = svreinterpret_s8_u8(v[g]);
                 else w = svreinterpret_s8_u8(g < 4 ? svand_n_u8_x(p8, v[g & 3], 0x0F) : svlsr_n_u8_x(p8, v[g & 3], 4));
                 UNR for (int t = 0; t < TK; t++) {
-                    const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xh + t * 64 + 4 * g)));
+                    // tokens 4.. from a second base 256 B ahead: ld1rw's immediate offset reaches only 252 B
+                    const uint8_t * xb = t < 4 ? xh : xh4;
+                    const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xb + (t & 3) * 64 + 4 * g)));
                     acc[t][g % NACC] = svdot_s32(acc[t][g % NACC], w, xv);
                 }
             }
+            wp += WB; xp += TK * 64;
         }
         UNR for (int t = 0; t < TK; t++) {
             v_s32 s = acc[t][0];
             UNR for (int a = 1; a < NACC; a++) s = svadd_s32_x(p32, s, acc[t][a]);
-            const v_f32 dxv = svdup_n_f32(*(const float *) (xp + t * 64 + 36));
+            const v_f32 dxv = svdup_n_f32(*(const float *) (xe + t * 64 + 36));
             res[t] = svmla_f32_x(p32, res[t], svcvt_f32_s32_x(p32, s), svmul_f32_x(p32, dw, dxv));
-            if constexpr (G) res[t] = svmla_f32_x(p32, res[t], mw, svdup_n_f32(*(const float *) (xp + t * 64 + 40)));
+            if constexpr (G) res[t] = svmla_f32_x(p32, res[t], mw, svdup_n_f32(*(const float *) (xe + t * 64 + 40)));
         }
-        wp += WB * BS; sp += 16 * BS; xp += TK * 64 * BS;
+        sp += 16 * BS;
     }
     UNR for (int t = 0; t < TK; t++) {
         float * o = GATHER ? yp[t0 + t] + (size_t) rt0 * 16 : y + (size_t) (t0 + t) * ldy + (size_t) rt0 * 16;
@@ -334,7 +341,7 @@ static __attribute__((noinline)) void kern_blk(const uint8_t * wq, const uint16_
             else         mw[r] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r])));
             wp[r] += WB; sp[r] += 16;
         }
-        const size_t xo = (size_t) hb * xbs;
+        constexpr size_t xo = 0;   // halves advance xp[] in place (see kern_g)
         UNR for (int h = 0; h < 2; h++) {
             v_s8 xq[TK];
             if constexpr (!DUP) { UNR for (int t = 0; t < TK; t++) xq[t] = svld1rq_s8(p8, (const int8_t *) (xp[t] + xo + 16 * h)); }
@@ -353,14 +360,16 @@ static __attribute__((noinline)) void kern_blk(const uint8_t * wq, const uint16_
             KB_G(0) KB_G(1) KB_G(2) KB_G(3)
 #undef KB_G
         }
+        if (G && hb == 0) { UNR for (int t = 0; t < TK; t++) xp[t] += xbs; }
         }
         UNR for (int t = 0; t < TK; t++) {
-            const v_f32 dxv = svdup_n_f32(*(const float *) (xp[t] + 36));
+            const uint8_t * xe = G ? xp[t] - xbs : xp[t];   // even record (d @36, d * sum @40)
+            const v_f32 dxv = svdup_n_f32(*(const float *) (xe + 36));
             UNR for (int r = 0; r < RT; r++) {
                 res[r][t] = svmla_f32_x(p32, res[r][t], svcvt_f32_s32_x(p32, acc[r][t]), svmul_f32_x(p32, dw[r], dxv));
-                if constexpr (G) res[r][t] = svmla_f32_x(p32, res[r][t], mw[r], svdup_n_f32(*(const float *) (xp[t] + 40)));
+                if constexpr (G) res[r][t] = svmla_f32_x(p32, res[r][t], mw[r], svdup_n_f32(*(const float *) (xe + 40)));
             }
-            xp[t] += xbs * BS;
+            xp[t] += xbs;
         }
     }
     UNR for (int r = 0; r < RT; r++) {
