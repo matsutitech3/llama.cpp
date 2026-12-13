@@ -270,8 +270,9 @@ static __attribute__((noinline)) void kern_g(const uint8_t * wq, const uint16_t 
             UNR for (int a = 1; a < NACC; a++) acc[t][a] = svdup_n_s32(0);
         }
         const uint8_t * const xe = xp;   // even record (d @36, d * sum @40)
-        if constexpr (G) {   // activation records one pair (1 KB) ahead into L1: with the pinned base registers below, clang's own
-                             // loop prefetch no longer targets the next pair, and dense passes stream their records from L2
+        if constexpr (G && !GATHER) {   // activation records one pair (1 KB) ahead into L1: with the pinned base registers below, clang's
+                             // own loop prefetch no longer targets the next pair, and dense passes stream their records from L2
+                             // (+62..132% without it). MoE (GATHER) runs over hot experts lose ~30% with it (FX700, g64R 56ae5aa)
             UNR for (int k = 0; k < 4; k++) __builtin_prefetch(xp + TK * 64 * BS + 256 * k, 0, 3);
         }
         UNR for (int h = 0; h < BS; h++) {
