@@ -463,9 +463,9 @@ static inline void quant_rec(const float * x, uint8_t * rec) {
 // q4_g64: the 32-block bk of a row is half (bk & 1) of a 64-wide quantization block; both halves get the same d (from the
 // amax of all 64), the even record also gets d * sum(q of all 64) @40 for the min term. Each half quantizes the full 64 itself,
 // so callers may split blocks between threads anywhere.
-static inline void quant_rec_g(const float * x, uint8_t * rec, int64_t bk) {
+// one 64-value block -> its two 32-block records r0 (even, gets d * sum @40) and r1; nullptr skips a half
+static inline void quant_rec_g2(const float * x0, uint8_t * r0, uint8_t * r1) {
     const svbool_t p32 = svptrue_b32();
-    const float * x0 = x - (bk & 1) * 32;
     const v_f32 a = svld1_f32(p32, x0), b = svld1_f32(p32, x0 + 16), c = svld1_f32(p32, x0 + 32), e = svld1_f32(p32, x0 + 48);
     const float amax = svmaxv_f32(p32, svmax_f32_x(p32, svmax_f32_x(p32, svabs_f32_x(p32, a), svabs_f32_x(p32, b)),
                                                        svmax_f32_x(p32, svabs_f32_x(p32, c), svabs_f32_x(p32, e))));
@@ -477,16 +477,28 @@ static inline void quant_rec_g(const float * x, uint8_t * rec, int64_t bk) {
     const v_s32 qb = svcvt_s32_f32_x(p32, svrinta_f32_x(p32, svmul_f32_x(p32, b, vid)));
     const v_s32 qc = svcvt_s32_f32_x(p32, svrinta_f32_x(p32, svmul_f32_x(p32, c, vid)));
     const v_s32 qe = svcvt_s32_f32_x(p32, svrinta_f32_x(p32, svmul_f32_x(p32, e, vid)));
-    if (bk & 1) { svst1b_s32(p32, (int8_t *) rec, qc); svst1b_s32(p32, (int8_t *) rec + 16, qe); }
-    else        { svst1b_s32(p32, (int8_t *) rec, qa); svst1b_s32(p32, (int8_t *) rec + 16, qb); }
     const float sd = d * (float) svaddv_s32(p32, svadd_s32_x(p32, svadd_s32_x(p32, qa, qb), svadd_s32_x(p32, qc, qe)));
     const int32_t zero = 0;
-    memcpy(rec + 32, &zero, 4);
-    memcpy(rec + 36, &d, 4);
-    memcpy(rec + 40, &sd, 4);
+    if (r0) { svst1b_s32(p32, (int8_t *) r0, qa); svst1b_s32(p32, (int8_t *) r0 + 16, qb); memcpy(r0 + 32, &zero, 4); memcpy(r0 + 36, &d, 4); memcpy(r0 + 40, &sd, 4); }
+    if (r1) { svst1b_s32(p32, (int8_t *) r1, qc); svst1b_s32(p32, (int8_t *) r1 + 16, qe); memcpy(r1 + 32, &zero, 4); memcpy(r1 + 36, &d, 4); memcpy(r1 + 40, &sd, 4); }
+}
+// q4_g64: the 32-block bk of a row is half (bk & 1) of a 64-wide quantization block; both halves get the same d (from the
+// amax of all 64), the even record also gets d * sum(q of all 64) @40 for the min term. Quantizes the full 64 for one half,
+// so callers may split blocks between threads anywhere; contiguous even ranges use quant_range (each 64-block once).
+static inline void quant_rec_g(const float * x, uint8_t * rec, int64_t bk) {
+    if (bk & 1) quant_rec_g2(x - 32, nullptr, rec); else quant_rec_g2(x, rec, nullptr);
 }
 static inline void quant_rec_m(bool g64, const float * x, uint8_t * rec, int64_t bk) {
     if (g64) quant_rec_g(x, rec, bk); else quant_rec(x, rec);
+}
+// blocks [lo, hi) of one row whose records are contiguous (rec + bk * 64); q4_g64 with an even range quantizes each 64-block
+// once and writes both halves (decode: per-thread quantization is comparable to the per-thread matmul)
+static inline void quant_range(bool g64, const float * x, uint8_t * rec, int64_t lo, int64_t hi) {
+    if (g64 && !(lo & 1) && !(hi & 1)) {
+        for (int64_t bk = lo; bk < hi; bk += 2) quant_rec_g2(x + bk * 32, rec + (size_t) bk * 64, rec + (size_t) (bk + 1) * 64);
+    } else {
+        for (int64_t bk = lo; bk < hi; bk++) quant_rec_m(g64, x + bk * 32, rec + (size_t) bk * 64, bk);
+    }
 }
 
 // run tiles [tlo, thi) of one weight matrix over token blocks [b0, b1) of 8 (and the T%8 remainder if do_rem);
@@ -878,7 +890,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 if (u0 >= u1) return;
                 const int64_t len = u1 - u0, q0 = u0 % nb;
                 auto quant_blocks = [&](int64_t lo, int64_t hi) {
-                    for (int64_t bk = lo; bk < hi; bk++) quant_rec_m(g64, (const float *) src1->data + bk * 32, xr + (size_t) bk * 64, bk);
+                    quant_range(g64, (const float *) src1->data, xr, lo, hi);
                 };
                 if (len >= nb) quant_blocks(0, nb);
                 else if (q0 + len <= nb) quant_blocks(q0, q0 + len);
@@ -949,7 +961,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                     const int64_t c = i % C, t0 = T * c / C, t1 = T * (c + 1) / C;
                     for (int64_t t = t0; t < t1; t++) if (!((done >> t) & 1)) {
                         const float * xt = tok_src(t);
-                        for (int64_t bk = 0; bk < nb; bk++) quant_rec_m(g64, xt + bk * 32, rec + (size_t) (t * nb + bk) * 64, bk);
+                        quant_range(g64, xt, rec + (size_t) t * nb * 64, 0, nb);
                         done |= 1u << t;
                     }
                 }
@@ -1061,7 +1073,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                         const int64_t p = up[k][j], tk = p / n_used, s = p % n_used, r = tk * ne11 + s % ne11;
                         if (!((done2 >> r) & 1)) {
                             const float * x = (const float *) ((const char *) src1->data + (s % ne11) * src1->nb[1] + tk * src1->nb[2]);
-                            for (int64_t bk = 0; bk < nb; bk++) quant_rec_m(g64, x + bk * 32, rec + (size_t) (r * nb + bk) * 64, bk);
+                            quant_range(g64, x, rec + (size_t) r * nb * 64, 0, nb);
                             done2 |= 1ull << r;
                         }
                         if (j % 4 == 0) { Q[nq].n = 0; Q[nq].xbs = 64; nq++; }
@@ -1104,7 +1116,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             const int64_t r = tk * ne11 + s % ne11;   // activation row slot in this thread's private records
             if (!((done >> r) & 1)) {
                 const float * x = (const float *) ((const char *) src1->data + (s % ne11) * src1->nb[1] + tk * src1->nb[2]);
-                for (int64_t bk = 0; bk < nb; bk++) quant_rec_m(g64, x + bk * 32, rec + (size_t) (r * nb + bk) * 64, bk);
+                quant_range(g64, x, rec + (size_t) r * nb * 64, 0, nb);
                 done |= 1ull << r;
             }
             const uint8_t * wq = (const uint8_t *) src0->data + (size_t) eid[p] * src0->nb[2];
@@ -1538,7 +1550,7 @@ static void glu_dense_t(const struct ggml_compute_params * params, const struct 
     if (u0 >= u1 && !ov) return;
     uint8_t * xr = rec_scratch((size_t) nb * 64);
     const int64_t len = u1 - u0, q0 = u0 % nb;
-    auto quant_blocks = [&](int64_t lo, int64_t hi) { for (int64_t bk = lo; bk < hi; bk++) quant_rec_m(g64, (const float *) x->data + bk * 32, xr + (size_t) bk * 64, bk); };
+    auto quant_blocks = [&](int64_t lo, int64_t hi) { quant_range(g64, (const float *) x->data, xr, lo, hi); };
     if (u0 < u1) {
         if (len >= nb) quant_blocks(0, nb);
         else if (q0 + len <= nb) quant_blocks(q0, q0 + len);
@@ -1607,7 +1619,7 @@ static void glu_moe_t(const struct ggml_compute_params * params, const struct gg
             const int64_t r = (i / qn) % ne11;
             if (!((done >> r) & 1)) {
                 const float * xr = (const float *) ((const char *) x->data + r * x->nb[1]);
-                for (int64_t bk = 0; bk < nb; bk++) quant_rec_m(MD == 2, xr + bk * 32, rec + (size_t) (r * nb + bk) * 64, bk);
+                quant_range(MD == 2, xr, rec + (size_t) r * nb * 64, 0, nb);
                 done |= 1u << r;
             }
         }
@@ -1618,7 +1630,7 @@ static void glu_moe_t(const struct ggml_compute_params * params, const struct gg
         const int64_t r = p % ne11;
         if (!((done >> r) & 1)) {
             const float * xr = (const float *) ((const char *) x->data + r * x->nb[1]);
-            for (int64_t bk = 0; bk < nb; bk++) quant_rec_m(MD == 2, xr + bk * 32, rec + (size_t) (r * nb + bk) * 64, bk);
+            quant_range(MD == 2, xr, rec + (size_t) r * nb * 64, 0, nb);
             done |= 1u << r;
         }
         const uint8_t * wqg = (const uint8_t *) wg->data + (size_t) eid[p] * wg->nb[2]; const uint16_t * wsg = (const uint16_t *) (wqg + (size_t) N * nb * 256);

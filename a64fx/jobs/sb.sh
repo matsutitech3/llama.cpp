@@ -3,8 +3,9 @@
 #   source it:  . a64fx/jobs/sb.sh; sb [sbatch options] a64fx/jobs/X.sh      (submit-*.sh do this)
 #   or run it:  bash a64fx/jobs/sb.sh [sbatch options] a64fx/jobs/X.sh       (direct submission of a single job)
 # Plain "sbatch a64fx/jobs/X.sh" still works; Slurm then writes slurm-<jobid>.out in the submit directory.
+# SDOT_EXCLUDE=fx09,fx30 keeps jobs off nodes that misbehaved (Slurm --exclude)
 sb() {
     local s="${@: -1}"
-    sbatch -o "$HOME/$(basename "$s" .sh)-%j.log" "$@"
+    sbatch -o "$HOME/$(basename "$s" .sh)-%j.log" ${SDOT_EXCLUDE:+--exclude=$SDOT_EXCLUDE} "$@"
 }
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then sb "$@"; fi

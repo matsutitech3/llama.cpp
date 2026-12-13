@@ -186,6 +186,8 @@ int main() {
             bad += run(false, 256, 260, 0, 0, 9, 2);
             g_bcast = true; bad += run(true, 256, 64, 8, 2, 37, 2); g_bcast = false;
             bad += run(true, 512, 64, 8, 4, 5, 1);
+            bad += run(false, 2048, 64, 0, 0, 1, 4);   // stream-K decode (4 threads)
+            bad += run(true, 512, 64, 8, 4, 1, 4);     // MoE decode (private records)
             bad += run_glu(false, 1024, 64, 0, 0, 4);
             g_bcast = true; bad += run_glu(true, 512, 64, 8, 4, 4); g_bcast = false;
         }
