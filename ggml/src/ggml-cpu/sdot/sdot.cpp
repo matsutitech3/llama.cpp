@@ -270,6 +270,10 @@ static __attribute__((noinline)) void kern_g(const uint8_t * wq, const uint16_t 
             UNR for (int a = 1; a < NACC; a++) acc[t][a] = svdup_n_s32(0);
         }
         const uint8_t * const xe = xp;   // even record (d @36, d * sum @40)
+        if constexpr (G) {   // activation records one pair (1 KB) ahead into L1: with the pinned base registers below, clang's own
+                             // loop prefetch no longer targets the next pair, and dense passes stream their records from L2
+            UNR for (int k = 0; k < 4; k++) __builtin_prefetch(xp + TK * 64 * BS + 256 * k, 0, 3);
+        }
         UNR for (int h = 0; h < BS; h++) {
             // halves advance wp / xp in place: every load keeps a small immediate offset from one base (as for q4_0); an
             // offset of + 512 on the second half made the compiler compute an address for almost every broadcast load
