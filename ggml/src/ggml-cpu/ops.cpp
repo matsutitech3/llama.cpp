@@ -9609,6 +9609,7 @@ static void ggml_compute_forward_flash_attn_ext_decode_f16(const ggml_compute_pa
 
     const int64_t DK = k->ne[0], DV = v->ne[0], nek1 = k->ne[1], nkh = k->ne[2], nh = q->ne[2];
     const int64_t rk2 = nh / nkh;
+    const int64_t T   = q->ne[1];   // query tokens: 1 for decode, up to 4 for speculative-decoding verify batches
     const int ith = params->ith, nth = params->nth;
 
     float scale = 1.0f;
@@ -9619,7 +9620,8 @@ static void ggml_compute_forward_flash_attn_ext_decode_f16(const ggml_compute_pa
     float * partials_base = (float *) params->wdata + nth * (DK + 2*DV + CACHE_LINE_SIZE_F32);
     float * mine          = partials_base + ith * partial_size;
 
-    for (int64_t h = 0; h < nh; ++h) {
+    // partials per (token, head): virtual head t*nh + h
+    for (int64_t h = 0; h < T * nh; ++h) {
         float * p = mine + h * partial_stride;
         p[0] = -INFINITY;
         p[1] = 0.0f;
@@ -9635,6 +9637,7 @@ static void ggml_compute_forward_flash_attn_ext_decode_f16(const ggml_compute_pa
     constexpr int     B  = 16;    // unmasked columns per softmax block
     const int64_t n_chunks = (nek1 + CH - 1) / CH;
     const uint16_t * mp = (const uint16_t *) mask->data;
+    const size_t     mstride = mask->nb[1] / sizeof(uint16_t);
 
     // GGML_CPU_FA_DECODE_STATIC=1: fixed chunk -> thread assignment (bit-reproducible run to run, used to validate numerics)
     static const bool fixed_assign = [] { const char * e = getenv("GGML_CPU_FA_DECODE_STATIC"); return e && e[0] == '1'; }();
@@ -9647,13 +9650,17 @@ static void ggml_compute_forward_flash_attn_ext_decode_f16(const ggml_compute_pa
         const int64_t c1 = std::min(c0 + CH, nek1);
 
         int   cols[CH];
-        float mv[CH];
+        float mv[4][CH];
         int   nc = 0;
         for (int64_t c = c0; c < c1; ++c) {
-            const uint16_t bits = mp[c];
-            if (bits == 0xFC00) { continue; }   // -inf
+            bool any = false;
+            for (int64_t t = 0; t < T; ++t) { any |= mp[t * mstride + c] != 0xFC00; }   // 0xFC00 = -inf
+            if (!any) { continue; }
             cols[nc] = (int) c;
-            mv[nc]   = bits == 0 ? 0.0f : GGML_CPU_FP16_TO_FP32((ggml_fp16_t) bits);
+            for (int64_t t = 0; t < T; ++t) {
+                const uint16_t bits = mp[t * mstride + c];
+                mv[t][nc] = bits == 0 ? 0.0f : GGML_CPU_FP16_TO_FP32((ggml_fp16_t) bits);
+            }
             ++nc;
         }
 
@@ -9678,23 +9685,30 @@ static void ggml_compute_forward_flash_attn_ext_decode_f16(const ggml_compute_pa
             for (int64_t kh = 0; kh < nkh; ++kh) {
                 for (int b0 = 0; b0 < nc; b0 += B) {
                     const int nb = std::min(B, nc - b0);
-                    float sc[16][B];
+                    float sc[64][B];   // row t*rk2 + g
 
                     for (int j = 0; j < nb; ++j) {
                         const ggml_fp16_t * kr = (const ggml_fp16_t *) ((const char *) k->data + (int64_t) cols[b0 + j] * k->nb[1] + kh * k->nb[2]);
                         // K row converted to f32 once, shared by all heads of the GQA group (Q stays F32, no rounding of Q to F16)
                         ggml_cpu_fp16_to_fp32(kr, K32, DK);
-                        for (int64_t g = 0; g < rk2; ++g) {
-                            float sv;
-                            ggml_vec_dot_f32((int) DK, &sv, 0, K32, 0, (const float *) ((const char *) q->data + (kh * rk2 + g) * q->nb[2]), 0, 1);
-                            sc[g][j] = sv * scale + mv[b0 + j];
+                        for (int64_t t = 0; t < T; ++t) {
+                            for (int64_t g = 0; g < rk2; ++g) {
+                                float sv;
+                                ggml_vec_dot_f32((int) DK, &sv, 0, K32, 0, (const float *) ((const char *) q->data + t * q->nb[1] + (kh * rk2 + g) * q->nb[2]), 0, 1);
+                                sc[t * rk2 + g][j] = sv * scale + mv[t][b0 + j];
+                            }
                         }
                     }
 
-                    for (int64_t g = 0; g < rk2; ++g) {
-                        float * p = mine + (kh * rk2 + g) * partial_stride;
-                        float bm = sc[g][0];
-                        for (int j = 1; j < nb; ++j) { bm = std::max(bm, sc[g][j]); }
+                    for (int64_t tg = 0; tg < T * rk2; ++tg) {
+                        const int64_t t = tg / rk2, g = tg % rk2;
+                        float * p = mine + (t * nh + kh * rk2 + g) * partial_stride;
+                        float bm = sc[tg][0];
+                        for (int j = 1; j < nb; ++j) { bm = std::max(bm, sc[tg][j]); }
+                        if (bm == -INFINITY) {   // every column of this block is masked for this token
+                            for (int j = 0; j < nb; ++j) { sc[tg][j] = 0.0f; }
+                            continue;
+                        }
                         const float Mold = p[0];
                         const float Mnew = std::max(Mold, bm);
                         if (Mnew != Mold) {
@@ -9705,8 +9719,8 @@ static void ggml_compute_forward_flash_attn_ext_decode_f16(const ggml_compute_pa
                         }
                         float sum = 0.0f;
                         for (int j = 0; j < nb; ++j) {
-                            const float w = expf(sc[g][j] - Mnew);
-                            sc[g][j] = w;
+                            const float w = expf(sc[tg][j] - Mnew);
+                            sc[tg][j] = w;
                             sum += w;
                         }
                         p[1] += sum;
@@ -9717,18 +9731,19 @@ static void ggml_compute_forward_flash_attn_ext_decode_f16(const ggml_compute_pa
                         ggml_cpu_fp16_to_fp32(vr, V32[j], DV);
                     }
                     // four columns per pass over the accumulator: quarter of the accumulator loads/stores
-                    for (int64_t g = 0; g < rk2; ++g) {
-                        float * GGML_RESTRICT y = mine + (kh * rk2 + g) * partial_stride + 2;
+                    for (int64_t tg = 0; tg < T * rk2; ++tg) {
+                        const int64_t t = tg / rk2, g = tg % rk2;
+                        float * GGML_RESTRICT y = mine + (t * nh + kh * rk2 + g) * partial_stride + 2;
                         int j = 0;
                         for (; j + 4 <= nb; j += 4) {
-                            const float w0 = sc[g][j], w1 = sc[g][j + 1], w2 = sc[g][j + 2], w3 = sc[g][j + 3];
+                            const float w0 = sc[tg][j], w1 = sc[tg][j + 1], w2 = sc[tg][j + 2], w3 = sc[tg][j + 3];
                             const float * GGML_RESTRICT v0 = V32[j], * GGML_RESTRICT v1 = V32[j + 1], * GGML_RESTRICT v2 = V32[j + 2], * GGML_RESTRICT v3 = V32[j + 3];
                             for (int64_t d = 0; d < DV; ++d) {
                                 y[d] += (w0 * v0[d] + w1 * v1[d]) + (w2 * v2[d] + w3 * v3[d]);
                             }
                         }
                         for (; j < nb; ++j) {
-                            ggml_vec_mad_f32((int) DV, y, V32[j], sc[g][j]);
+                            ggml_vec_mad_f32((int) DV, y, V32[j], sc[tg][j]);
                         }
                     }
                 }
@@ -9739,7 +9754,30 @@ static void ggml_compute_forward_flash_attn_ext_decode_f16(const ggml_compute_pa
     }
 
     ggml_barrier(params->threadpool);
-    ggml_flash_attn_ext_reduce_partials(params, dst, nth, (nek1 + nth - 1) / nth);
+    if (T == 1) {
+        ggml_flash_attn_ext_reduce_partials(params, dst, nth, (nek1 + nth - 1) / nth);
+        return;
+    }
+    // several query tokens: same combination as ggml_flash_attn_ext_reduce_partials, per (token, head)
+    float * acc = (float *) params->wdata + ith * (DK + 2*DV + CACHE_LINE_SIZE_F32);
+    for (int64_t vh = ith; vh < T * nh; vh += nth) {
+        float M_final = -INFINITY, S_final = 0.0f;
+        memset(acc, 0, DV * sizeof(float));
+        for (int c = 0; c < nth; ++c) {
+            const float * part = partials_base + (vh * nth + c) * partial_size;
+            const float M_chunk = part[0], S_chunk = part[1];
+            if (S_chunk == 0.0f) { continue; }
+            const float M_new = fmaxf(M_final, M_chunk);
+            const float scale_old = expf(M_final - M_new);
+            const float scale_new = expf(M_chunk - M_new);
+            for (int64_t d = 0; d < DV; ++d) { acc[d] = acc[d] * scale_old + part[2 + d] * scale_new; }
+            S_final = S_final * scale_old + S_chunk * scale_new;
+            M_final = M_new;
+        }
+        if (S_final != 0.0f) { ggml_vec_scale_f32((int) DV, acc, 1.0f / S_final); }
+        const int64_t t = vh / nh, h = vh % nh;
+        memcpy((char *) dst->data + (h + t * dst->ne[1]) * dst->nb[1], acc, dst->nb[1]);
+    }
 }
 
 static void ggml_compute_forward_flash_attn_ext_f16(
@@ -9800,6 +9838,13 @@ static void ggml_compute_forward_flash_attn_ext_f16(
     const bool use_split_kv_path = !use_ref && !kv_rows && (neq1 == 1 && neq3 == 1) && kv_is_f32_or_f16 && (k->type == v->type) && q->type == GGML_TYPE_F32 && nek1 >= 512;
 
     if (use_split_kv_path && ggml_fa_decode_fast_ok(dst)) {
+        ggml_compute_forward_flash_attn_ext_decode_f16(params, dst);
+        return;
+    }
+    // small multi-token batches (speculative-decoding verify): same decode kernel, one partial set per (token, head)
+    static const bool fa_multi = [] { const char * e = getenv("GGML_CPU_FA_DECODE_MULTI"); return !(e && e[0] == '0'); }();
+    if (fa_multi && !use_ref && !kv_rows && neq1 >= 2 && neq1 <= 4 && neq3 == 1 && k->type == GGML_TYPE_F16 && v->type == GGML_TYPE_F16 &&
+        q->type == GGML_TYPE_F32 && nek1 >= 512 && dst->src[3] && dst->src[3]->ne[1] >= neq1 && ggml_fa_decode_fast_ok(dst)) {
         ggml_compute_forward_flash_attn_ext_decode_f16(params, dst);
         return;
     }
@@ -11553,43 +11598,50 @@ static void ggml_compute_forward_gated_delta_net_one_chunk(
         const int64_t ik3 = iv3 / rk3;
 
         static const bool gdn_fast = [] { const char * e = getenv("GGML_CPU_GDN_FAST"); return !(e && e[0] == '0'); }();
-        if (gdn_fast && n_tokens == 1 && K == 1 && !src_pk && S_v <= 512) {
-            // decode: one pass over the state, row by row (row j of M = column j of S). Each row is read once into a
-            // stack buffer, updated and written once; the arithmetic per element is exactly the multi-pass version's
-            // (same vec kernels, same order inside a row; rows are independent), so results are bit-identical. The
-            // output may alias the input state (in-place update of the cache): a row is fully read before it is written.
+        if (gdn_fast && n_tokens <= 8 && !src_pk && S_v <= 512) {
+            // decode and small verify batches (speculative decoding): one pass over the state, row by row (row j of M =
+            // column j of S). Rows are independent through all tokens, so each row is read once into a stack buffer, run
+            // through every token, and written once (plus once per snapshot slot when K > 1). Per element the arithmetic
+            // is exactly the multi-pass version's (same vec kernels, same order inside a row), so results are bit-identical.
+            // The output may alias the input state (in-place update of the cache): a row is fully read before it is written.
             const float * s_in = state_in_base + iv3 * state_seq_stride + iv1 * S_v * S_v;
-            float * s_o = state_out_base + (iv3 * H + iv1) * S_v * S_v;
-            const float * q_d = (const float *)((const char *)src_q->data + iq3 * nbq3 + iq1 * nbq1);
-            const float * k_d = (const float *)((const char *)src_k->data + ik3 * nbk3 + ik1 * nbk1);
-            const float * v_d = (const float *)((const char *)src_v->data + iv3 * nbv3 + iv1 * nbv1);
-            const float beta_val = *(const float *)((const char *)src_beta->data + iv3 * nbb3 + iv1 * nbb1);
-            const float * g_d    =  (const float *)((const char *)src_g->data    + iv3 * nbg3 + iv1 * nbg1);
-            float * attn_data = attn_out_base + (iv3 * H + iv1) * S_v;
-            float row[512];
-            float eg_s = 0.0f;
-            if (kda) {
-                for (int64_t i = 0; i < S_v; ++i) {
-                    delta[i] = expf(g_d[i]);
-                }
-            } else {
-                eg_s = expf(g_d[0]);
-            }
-            for (int64_t j = 0; j < S_v; ++j) {
+            const float * q_t[8], * k_t[8], * v_t[8];
+            float beta_t[8], eg_t[8];
+            float egv[8][512];
+            for (int64_t t = 0; t < n_tokens; ++t) {
+                q_t[t]    = (const float *)((const char *)src_q->data + iq3 * nbq3 + t * nbq2 + iq1 * nbq1);
+                k_t[t]    = (const float *)((const char *)src_k->data + ik3 * nbk3 + t * nbk2 + ik1 * nbk1);
+                v_t[t]    = (const float *)((const char *)src_v->data + iv3 * nbv3 + t * nbv2 + iv1 * nbv1);
+                beta_t[t] = *(const float *)((const char *)src_beta->data + iv3 * nbb3 + t * nbb2 + iv1 * nbb1);
+                const float * g_d = (const float *)((const char *)src_g->data + iv3 * nbg3 + t * nbg2 + iv1 * nbg1);
                 if (kda) {
-                    ggml_vec_mul_f32(S_v, row, s_in + j * S_v, delta);
+                    for (int64_t i = 0; i < S_v; ++i) { egv[t][i] = expf(g_d[i]); }
                 } else {
-                    memcpy(row, s_in + j * S_v, S_v * sizeof(float));
-                    ggml_vec_scale_f32(S_v, row, eg_s);
+                    eg_t[t] = expf(g_d[0]);
                 }
-                float sum = 0.0f;
-                ggml_vec_dot_f32(S_v, &sum, 0, row, 0, k_d, 0, 1);
-                const float dj = (v_d[j] - sum) * beta_val;
-                ggml_vec_mad_f32(S_v, row, k_d, dj);
-                sum = 0.0f;
-                ggml_vec_dot_f32(S_v, &sum, 0, row, 0, q_d, 0, 1);
-                attn_data[j] = sum * scale;
-                memcpy(s_o + j * S_v, row, S_v * sizeof(float));
+            }
+            float * attn_data = attn_out_base + (iv3 * n_tokens * H + iv1) * S_v;
+            float row[512];
+            for (int64_t j = 0; j < S_v; ++j) {
+                memcpy(row, s_in + j * S_v, S_v * sizeof(float));
+                for (int64_t t = 0; t < n_tokens; ++t) {
+                    if (kda) {
+                        ggml_vec_mul_f32(S_v, row, row, egv[t]);
+                    } else {
+                        ggml_vec_scale_f32(S_v, row, eg_t[t]);
+                    }
+                    float sum = 0.0f;
+                    ggml_vec_dot_f32(S_v, &sum, 0, row, 0, k_t[t], 0, 1);
+                    const float dj = (v_t[t][j] - sum) * beta_t[t];
+                    ggml_vec_mad_f32(S_v, row, k_t[t], dj);
+                    sum = 0.0f;
+                    ggml_vec_dot_f32(S_v, &sum, 0, row, 0, q_t[t], 0, 1);
+                    attn_data[t * S_v * H + j] = sum * scale;
+                    const int64_t slot = n_tokens - 1 - t;
+                    if (slot < K) {
+                        memcpy(state_out_base + slot * state_size_per_snap + (iv3 * H + iv1) * S_v * S_v + j * S_v, row, S_v * sizeof(float));
+                    }
+                }
             }
             continue;
         }

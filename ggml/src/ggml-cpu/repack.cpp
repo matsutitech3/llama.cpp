@@ -4768,7 +4768,7 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
         int64_t nchunk1 = ne12;
 
         // decode lookahead: fixed chunk -> thread schedule (chunk ith, ith+nth, ...) so the rows a thread will read are known ahead
-        const bool fixed = ne11 == 1 && ne12 == 1 && ggml_cpu_lookahead_on();
+        const bool fixed = ne11 <= 4 && ne12 == 1 && ggml_cpu_lookahead_on();
 
         if (ith == 0) {
             // Every thread starts at ith, so the first unprocessed chunk is nth.  This save a bit of coordination right at the start.
@@ -5332,7 +5332,7 @@ extern "C" int ggml_cpu_repack_decode_ranges(const struct ggml_tensor * op, int 
     }
     const ggml_tensor * src0 = op->src[0];
     const ggml_tensor * src1 = op->src[1];
-    if (src1->ne[1] != 1 || src1->ne[2] != 1 || src1->ne[3] != 1 || ggml_n_dims(src0) != 2) {
+    if (src1->ne[1] > 4 || src1->ne[2] != 1 || src1->ne[3] != 1 || ggml_n_dims(src0) != 2) {
         return 0;
     }
     const int64_t NB = ((const ggml::cpu::repack::tensor_traits_base *) src0->extra)->nb_cols();

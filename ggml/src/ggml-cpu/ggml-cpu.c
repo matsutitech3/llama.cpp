@@ -662,7 +662,7 @@ static int g_cpu_wfe = 0;   // GGML_CPU_WFE=1: barrier waits sleep in WFE instea
 static bool ggml_la_is_target(const struct ggml_tensor * n) {
     if (n->op != GGML_OP_MUL_MAT || (n->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) { return false; }
     const struct ggml_tensor * a = n->src[0], * b = n->src[1];
-    if (b->ne[1] != 1 || b->ne[2] != 1 || b->ne[3] != 1) { return false; }
+    if (b->ne[1] > 4 || b->ne[2] != 1 || b->ne[3] != 1) { return false; }   // decode and small verify batches
     if (a->op != GGML_OP_NONE || a->view_src || !a->data || a->ne[2] != 1 || a->ne[3] != 1) { return false; }
     if (ggml_get_op_params_i32(n, 1) == GGML_HINT_SRC0_IS_HADAMARD) { return false; }
     if (g_la_maxbytes && ggml_nbytes(a) > g_la_maxbytes) { return false; }
@@ -1724,7 +1724,7 @@ UseGgmlGemm2:;
 
 #if GGML_BAR_TREE
     // decode lookahead: one fixed row slice per thread, so the rows a thread will read are known ahead (see ggml_la_ranges)
-    if (g_la_on && nr1 == 1) {
+    if (g_la_on && nr1 <= 4) {
         nchunk0 = nth;
         nchunk1 = 1;
     }
@@ -3430,7 +3430,9 @@ struct ggml_cplan ggml_graph_plan(
                         // Decode path: n_kv_chunks = n_tasks (one chunk per thread)
                         // Per-thread: VKQ accmulator (DV), partial M, partial S + intra-thread scratch for V, Q and VKQ
                         size_t n_chunks = n_tasks;
-                        size_t decode   = sizeof(float)*(neq2*n_chunks*(2+DV) + n_tasks*(DK + 2*DV));
+                        // up to 4 query tokens (speculative-decoding verify) use the decode path with one partial set per token
+                        const int64_t nq1 = node->src[0]->ne[1] <= 4 ? node->src[0]->ne[1] : 1;
+                        size_t decode   = sizeof(float)*(neq2*nq1*n_chunks*(2+DV) + n_tasks*(DK + 2*DV));
 
                         cur += MAX(prefill, decode);
                     } break;
