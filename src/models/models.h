@@ -3170,11 +3170,14 @@ struct llama_model_qwen4exp : public llama_model_base {
                     ggml_tensor * w_down_inject, // [w_down | w_inject] in one weight, can be null
                             int   il);
 
+        // y / g (optional): the shared expert output and its gate logit, block_out += sigmoid(g) * y (fused when available)
         ggml_tensor * build_hc_combine(
                     ggml_tensor * residual,
                     ggml_tensor * block_out,
                     ggml_tensor * inject,
-                            int   il);
+                            int   il,
+                    ggml_tensor * y = nullptr,
+                    ggml_tensor * g = nullptr);
 
         ggml_tensor * build_layer_attn(
               llm_graph_input_attn_kv * inp_attn,
@@ -3211,9 +3214,13 @@ struct llama_model_qwen4exp : public llama_model_base {
                     ggml_tensor * cur,
                             int   il);
 
+        // y_out / g_out non-null and the fused hc post available: the gated shared expert is not added here but returned for
+        // build_hc_combine (shared expert output, gate logit)
         ggml_tensor * build_layer_ffn(
                     ggml_tensor * cur,
-                            int   il);
+                            int   il,
+                    ggml_tensor ** y_out = nullptr,
+                    ggml_tensor ** g_out = nullptr);
 
         ggml_tensor * build_norm_gated(
                     ggml_tensor * input,

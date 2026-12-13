@@ -431,9 +431,23 @@ ggml_tensor * llama_model_qwen4exp::graph::build_hc_combine(
         ggml_tensor * residual,
         ggml_tensor * block_out,
         ggml_tensor * inject,
-        int           il) {
+        int           il,
+        ggml_tensor * y,
+        ggml_tensor * g) {
     const int64_t hc = hparams.dsv4_hc_mult;
     const int64_t nt = residual->ne[2];
+
+    if (cparams.fused_dsv4_hc_post_x && il >= 0) {
+        // one op: (block_out + sigmoid(g) * y) * 2*sigmoid(inject) + residual per stream (no separate sigmoid / scale / mul / add)
+        ggml_tensor * cur = ggml_dsv4_hc_post_x(ctx0, block_out, residual, inject, 2.0f, y, g);
+        res->add_fused_node({LLM_FUSED_OP_DSV4_HC_POST_X, cur, il});
+        cb(cur, "hc_combine", il);
+        return cur;
+    }
+    if (y) {
+        block_out = ggml_add(ctx0, block_out, ggml_mul(ctx0, y, ggml_sigmoid(ctx0, g)));
+        cb(block_out, "ffn_out", il);
+    }
 
     // 2*sigmoid centres the scatter weights on 1, so a zero injection is a plain residual add
     ggml_tensor * w = ggml_sigmoid(ctx0, inject);
@@ -553,10 +567,11 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
                 il);
         cur = ffn_mix.cur;
 
-        cur = build_layer_ffn(cur, il);
-        cb(cur, "ffn_out", il);
+        ggml_tensor * shexp_y = nullptr, * shexp_g = nullptr;
+        cur = build_layer_ffn(cur, il, &shexp_y, &shexp_g);
+        cb(cur, shexp_y ? "ffn_moe_out" : "ffn_out", il);
 
-        res_hc = build_hc_combine(res_hc, cur, ffn_mix.inject, il);
+        res_hc = build_hc_combine(res_hc, cur, ffn_mix.inject, il, shexp_y, shexp_g);
 
         res_hc = build_cvec(res_hc, il);
         cb(res_hc, "l_last", il);
@@ -660,8 +675,9 @@ llama_model_qwen4exp::graph_mtp::graph_mtp(const llm_graph_params & params) :
 
     hc_mix ffn_mix = build_hc_mix(res_hc, layer.hc_ffn_norm, layer.hc_ffn_down, layer.hc_ffn_up, layer.hc_ffn_inject, layer.hc_ffn_down_inject, il);
     cur    = ffn_mix.cur;
-    cur    = build_layer_ffn(cur, il);
-    res_hc = build_hc_combine(res_hc, cur, ffn_mix.inject, il);
+    ggml_tensor * shexp_y = nullptr, * shexp_g = nullptr;
+    cur    = build_layer_ffn(cur, il, &shexp_y, &shexp_g);
+    res_hc = build_hc_combine(res_hc, cur, ffn_mix.inject, il, shexp_y, shexp_g);
 
     // the next draft step reads this residual as its h
     ggml_tensor * flat     = ggml_reshape_2d(ctx0, res_hc, n_embd*hc, n_tokens);
@@ -1228,7 +1244,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn_linear(
     return cur;
 }
 
-ggml_tensor * llama_model_qwen4exp::graph::build_layer_ffn(ggml_tensor * cur, const int il) {
+ggml_tensor * llama_model_qwen4exp::graph::build_layer_ffn(ggml_tensor * cur, const int il, ggml_tensor ** y_out, ggml_tensor ** g_out) {
     if (model.layers[il].ffn_gate_inp == nullptr) {
         cur = build_ffn(cur,
             model.layers[il].ffn_up,   NULL,
@@ -1268,6 +1284,13 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_ffn(ggml_tensor * cur, co
         // shared expert has its own sigmoided gate (ffn_gate_inp_shexp, one value per token)
         ggml_tensor * shared_gate = build_lora_mm(model.layers[il].ffn_gate_inp_shexp, cur);
         cb(shared_gate, "shared_expert_gate", il);
+
+        if (y_out && g_out && cparams.fused_dsv4_hc_post_x && il >= 0) {
+            // build_hc_combine folds sigmoid(gate) * shared + moe into the hc post
+            *y_out = ffn_shexp;
+            *g_out = shared_gate;
+            return moe_out;
+        }
 
         shared_gate = ggml_sigmoid(ctx0, shared_gate);
         cb(shared_gate, "shared_expert_gate_sigmoid", il);

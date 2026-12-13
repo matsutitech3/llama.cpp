@@ -114,6 +114,9 @@ set -u
 #            scheduling knob flipped one at a time (HBAR 0/2, TINY=0, BATCH=0, WPF=1, FUSE_ROUTE=0)             expected ~25 min
 #   dsB    : steady-state decode timelines (default model): graphs 200 and 240 of a 256-token run (separate processes), summary
 #            + by-op tables, then the node sequence of one gated-delta-net layer (5) and one attention layer (7)      expected ~12 min
+#   dsC    : fused hc combine (GGML_OP_DSV4_HC_POST_X: 2*sigmoid scatter weights + gated shared expert in the hc post) on vs
+#            LLAMA_HC_POST_X=0: pp512 / tg128 mirrored, perplexity (32 x 512) both ways, decode timeline graph 200 with it on
+#            (recorder buffers now faulted one graph early)                                                   expected ~25 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -194,6 +197,7 @@ test)
   echo "== test-binop (scalar-broadcast MUL/ADD/SUB/DIV)"; $B/test-binop 2>&1 | tail -n 1
   echo "== test-aio (GET_ROWS of an O_DIRECT-registered q4_0 table: native AIO batch vs pread, on this node's /tmp)"
   $B/test-aio /tmp 2>&1 | grep -v " (aio)$\| (pread)$" | tail -n 3; $B/test-aio /tmp 2>&1 | grep -c " (aio)$" | sed 's/^/  cases that used AIO: /'
+  echo "== test-hcpost (fused hc post with scatter sigmoid and gated shared expert vs the composite ops)"; $B/test-hcpost 2>&1 | tail -n 1
   echo "== test-q4g64 (fork-local Q4_G64 type: error vs q4_0, imatrix path, CPU mul_mat)"; $B/test-q4g64 2>&1 | tail -n 4
   echo "== test-misc (unrolled SVE silu/sigmoid/swiglu, parallel REPEAT, CONCAT tile+prefetch, MoE norm chain not tiny)"
   $B/test-misc 2>&1 | tail -n 2; GGML_EXP_UNROLL=0 GGML_CONCAT_PF=0 GGML_TINY_ROWS=0 GGML_HC_QUAD=0 $B/test-misc 2>&1 | tail -n 2 | sed 's/^/previous paths: /'
@@ -677,6 +681,30 @@ q40c)
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
   t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
+dsC)
+  bb() { timeout -s KILL 700 $B/bin/llama-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none "$@"; }
+  med() { python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    t = 'pp%d' % d['n_prompt'] if d.get('n_prompt') else 'tg%d' % d.get('n_gen', 0)
+    if s: print('    %s median %.2f  min %.2f  max %.2f' % (t, st.median(s), min(s), max(s)))"; }
+  echo "== model $(basename $M); warm-up (discarded)"; bb -p 512 -n 64 -r 1 > /dev/null 2>&1
+  bb -p 0 -n 4 -r 1 2>&1 | grep -i "hc post\|HC post" | head -3
+  echo "== pp512 / tg128 medians, mirrored"
+  for x in 1 0 0 1; do echo "-- LLAMA_HC_POST_X=$x"; LLAMA_HC_POST_X=$x bb -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | med; done
+  echo "== perplexity (32 x 512), fused hc combine on / off"
+  cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
+  for x in 1 0; do printf -- "-- LLAMA_HC_POST_X=%s  " $x; LLAMA_HC_POST_X=$x timeout -s KILL 1200 $B/bin/llama-perplexity -m $M $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; done
+  rm -f /tmp/ppl-$$.txt
+  D=/tmp/dsc-$$; mkdir -p $D
+  echo "######## decode timeline, graph 200 of a 256-token run (fused hc combine on)"
+  GGML_TL=200 GGML_TL_FILE=$D/tl.csv bb -p 0 -n 256 -r 1 > /dev/null 2>&1
+  python3 a64fx/tools/tl-analyze.py tl $D/tl.csv 2>&1 | sed -n '1,4p;/^== by op/,/^== node span/p;/^== node span/,/^== sync per/p;/^== thread 0 time/,/^== tiny chains/p' | head -n 60
+  python3 a64fx/tools/tl-analyze.py seq $D/tl.csv 5 2>&1 | head -n 3
+  rm -rf $D ;;
 dsB)
   D=/tmp/dsb-$$; mkdir -p $D; T=a64fx/tools/tl-analyze.py
   bb() { timeout -s KILL 600 $B/bin/llama-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none "$@"; }

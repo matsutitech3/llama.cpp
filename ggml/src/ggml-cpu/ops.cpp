@@ -12222,6 +12222,48 @@ static void ggml_compute_forward_dsv4_hc_post_f32(
     }
 }
 
+// ggml_compute_forward_dsv4_hc_post_x: dst[:, s, t] = (x[:, t] + sigmoid(g[t]) * y[:, t]) * scale * sigmoid(post[s, t]) + residual[:, s, t]
+// (fork-local; replaces SIGMOID + SCALE on the hc scatter logits and SIGMOID + MUL + ADD of the gated shared expert, five
+// single-thread decode nodes with their barrier, by one parallel pass)
+void ggml_compute_forward_dsv4_hc_post_x(
+        const ggml_compute_params * params,
+        ggml_tensor * dst) {
+    const ggml_tensor * x = dst->src[0], * residual = dst->src[1], * post = dst->src[2], * y = dst->src[3], * g = dst->src[4];
+    const float scale = ggml_get_op_params_f32(dst, 0);
+    const int64_t n_embd = x->ne[0], hc = residual->ne[1], n_tokens = x->ne[1];
+    GGML_ASSERT(x->nb[0] == sizeof(float) && residual->nb[0] == sizeof(float) && dst->nb[0] == sizeof(float));
+    GGML_ASSERT(!y || y->nb[0] == sizeof(float));
+    const int ith = params->ith, nth = params->nth;
+    auto sigm = [](float v) { return 1.0f / (1.0f + expf(-v)); };
+#if defined(__ARM_FEATURE_SVE) && defined(__aarch64__)
+    const int64_t VL = (int64_t) svcntw();
+#else
+    const int64_t VL = 16;
+#endif
+    const int64_t nvec = (n_embd + VL - 1) / VL;
+    const int64_t tot  = nvec * hc * n_tokens;
+    const int64_t dv   = (tot + nth - 1) / nth;
+    const int64_t u0   = dv * ith, u1 = MIN(u0 + dv, tot);
+    for (int64_t u = u0; u < u1; ++u) {
+        const int64_t i0 = (u % nvec) * VL, idst = (u / nvec) % hc, it = u / (nvec * hc);
+        const int64_t n  = MIN(VL, n_embd - i0);
+        const float pv = scale * sigm(*(const float *) ((const char *) post->data + idst*post->nb[0] + it*post->nb[1]));
+        const float gv = y ? sigm(*(const float *) ((const char *) g->data + it*g->nb[1])) : 0.0f;
+        const float * xp = (const float *) ((const char *) x->data + it*x->nb[1]) + i0;
+        const float * yp = y ? (const float *) ((const char *) y->data + it*y->nb[1]) + i0 : nullptr;
+        const float * rp = (const float *) ((const char *) residual->data + idst*residual->nb[1] + it*residual->nb[2]) + i0;
+        float * dp = (float *) ((char *) dst->data + idst*dst->nb[1] + it*dst->nb[2]) + i0;
+#if defined(__ARM_FEATURE_SVE) && defined(__aarch64__)
+        const svbool_t pg = svwhilelt_b32((uint64_t) 0, (uint64_t) n);
+        svfloat32_t b = svld1_f32(pg, xp);
+        if (yp) b = svmla_n_f32_x(pg, b, svld1_f32(pg, yp), gv);
+        svst1_f32(pg, dp, svmla_n_f32_x(pg, svld1_f32(pg, rp), b, pv));
+#else
+        for (int64_t i = 0; i < n; ++i) dp[i] = (xp[i] + (yp ? gv * yp[i] : 0.0f)) * pv + rp[i];
+#endif
+    }
+}
+
 void ggml_compute_forward_dsv4_hc_post(
         const ggml_compute_params * params,
         ggml_tensor * dst) {

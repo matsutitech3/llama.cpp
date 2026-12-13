@@ -2443,6 +2443,10 @@ static void ggml_compute_forward(struct ggml_compute_params * params, struct ggm
             {
                 ggml_compute_forward_dsv4_hc_post(params, tensor);
             } break;
+        case GGML_OP_DSV4_HC_POST_X:
+            {
+                ggml_compute_forward_dsv4_hc_post_x(params, tensor);
+            } break;
         case GGML_OP_TOP_K_MASK:
             {
                 ggml_compute_forward_top_k_mask(params, tensor);
@@ -2632,6 +2636,7 @@ static int ggml_get_n_tasks(struct ggml_tensor * node, int n_threads) {
         case GGML_OP_DSV4_HC_COMB:
         case GGML_OP_DSV4_HC_PRE:
         case GGML_OP_DSV4_HC_POST:
+        case GGML_OP_DSV4_HC_POST_X:
         case GGML_OP_TOP_K_MASK:
             {
                 n_tasks = n_threads;
@@ -4139,6 +4144,12 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
 #endif
     if (g_tl_k < 0) { const char * e = getenv("GGML_TL"); g_tl_k = e ? atoi(e) : 0; }
     const int tl_on = g_tl_k > 0 && atomic_load(&g_tl_graph) + 1 == g_tl_k && state->ith < TL_MAXT;
+    // allocate and touch the event buffer one graph early: faulting 256 KB per thread inside the recorded graph (48 threads at once,
+    // on the process's memory-map lock) put 10-20 ms stalls into MoE nodes of the recorded graph (FX700, dsA / dsB)
+    if (g_tl_k > 1 && atomic_load(&g_tl_graph) + 2 == g_tl_k && state->ith < TL_MAXT && !g_tl_buf[state->ith]) {
+        g_tl_buf[state->ith] = (struct tl_ev *) malloc(sizeof(struct tl_ev) * TL_MAXN);
+        memset(g_tl_buf[state->ith], 0, sizeof(struct tl_ev) * TL_MAXN);
+    }
     if (tl_on) { if (!g_tl_buf[state->ith]) g_tl_buf[state->ith] = (struct tl_ev *) malloc(sizeof(struct tl_ev) * TL_MAXN); g_tl_cnt[state->ith] = 0; }
 #if defined(__linux__)
     if (g_pmu_on < 0 && state->ith == 0) { const char * e = getenv("GGML_PMU"); g_pmu_skip = getenv("GGML_PMU_SKIP") ? atol(getenv("GGML_PMU_SKIP")) : 0; g_pmu_on = (e && atoi(e) > 0) ? (atoi(e) >= 2 && atoi(e) <= 3 ? atoi(e) : 1) : 0; if (g_pmu_on) atexit(pmu_dump); }

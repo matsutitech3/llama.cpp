@@ -1171,9 +1171,11 @@ static const char * GGML_OP_NAME[GGML_OP_COUNT] = {
     "SLEEP",
 
     "SIGMOID_BACK",
+
+    "DSV4_HC_POST_X",
 };
 
-static_assert(GGML_OP_COUNT == 101, "GGML_OP_COUNT != 101");
+static_assert(GGML_OP_COUNT == 102, "GGML_OP_COUNT != 102");
 
 static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
     "none",
@@ -1288,9 +1290,11 @@ static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
     "sleep(x)",
 
     "sigmoid_back(x)",
+
+    "dsv4_hc_post_x(x)",
 };
 
-static_assert(GGML_OP_COUNT == 101, "GGML_OP_COUNT != 101");
+static_assert(GGML_OP_COUNT == 102, "GGML_OP_COUNT != 102");
 
 static_assert(GGML_OP_POOL_COUNT == 2, "GGML_OP_POOL_COUNT != 2");
 
@@ -6884,6 +6888,38 @@ struct ggml_tensor * ggml_dsv4_hc_post(
     result->src[2] = post;
     result->src[3] = comb;
 
+    return result;
+}
+
+// ggml_dsv4_hc_post_x
+
+struct ggml_tensor * ggml_dsv4_hc_post_x(
+        struct ggml_context * ctx,
+        struct ggml_tensor  * x,
+        struct ggml_tensor  * residual,
+        struct ggml_tensor  * post_logit,
+        float                 post_scale,
+        struct ggml_tensor  * y,
+        struct ggml_tensor  * g) {
+    GGML_ASSERT(x->type == GGML_TYPE_F32 && residual->type == GGML_TYPE_F32 && post_logit->type == GGML_TYPE_F32);
+    const int64_t n_embd = x->ne[0], n_tokens = x->ne[1], hc = residual->ne[1];
+    GGML_ASSERT(hc > 0 && x->ne[2] == 1 && x->ne[3] == 1);
+    GGML_ASSERT(residual->ne[0] == n_embd && residual->ne[2] == n_tokens && residual->ne[3] == 1);
+    GGML_ASSERT(post_logit->ne[0] == hc && post_logit->ne[1] == n_tokens && post_logit->ne[2] == 1 && post_logit->ne[3] == 1);
+    GGML_ASSERT((y == NULL) == (g == NULL));
+    if (y) {
+        GGML_ASSERT(y->type == GGML_TYPE_F32 && g->type == GGML_TYPE_F32);
+        GGML_ASSERT(y->ne[0] == n_embd && y->ne[1] == n_tokens && y->ne[2] == 1 && y->ne[3] == 1);
+        GGML_ASSERT(g->ne[0] == 1 && g->ne[1] == n_tokens && g->ne[2] == 1 && g->ne[3] == 1);
+    }
+    struct ggml_tensor * result = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, n_embd, hc, n_tokens);
+    ggml_set_op_params_f32(result, 0, post_scale);
+    result->op     = GGML_OP_DSV4_HC_POST_X;
+    result->src[0] = x;
+    result->src[1] = residual;
+    result->src[2] = post_logit;
+    result->src[3] = y;
+    result->src[4] = g;
     return result;
 }
 
