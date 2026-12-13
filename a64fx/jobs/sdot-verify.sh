@@ -109,6 +109,9 @@ set -u
 #            routing, defaults and blocked-for-all; in-model pp512 / tg128 medians Q4_0-from-BF16 vs Q4_G64 mirrored  ~25 min
 #   g64D   : decode gap: both models warmed up first (n-gram table staged to NVMe, pages faulted), then tg128 medians mirrored,
 #            tg64 op profiles (per op us/call) and the decode graph wall, Q4_0-from-BF16 vs Q4_G64                expected ~20 min
+#   dsA    : decode synchronization baseline (default model): per-thread timeline of one mid-run decode graph (full analysis:
+#            useful / imbalance / sync by op, node-size histogram, thread-0 split, tiny chains), then tg128 medians with each
+#            scheduling knob flipped one at a time (HBAR 0/2, TINY=0, BATCH=0, WPF=1, FUSE_ROUTE=0)             expected ~25 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -672,6 +675,24 @@ q40c)
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
   t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
+dsA)
+  bb() { timeout -s KILL 600 $B/bin/llama-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none "$@"; }
+  echo "== model $(basename $M); warm-up (discarded)"; bb -p 512 -n 64 -r 1 > /dev/null 2>&1
+  D=/tmp/dsa-$$; mkdir -p $D
+  echo "######## timeline, decode graph 24 of a tg64 run"
+  GGML_TL=24 GGML_TL_FILE=$D/tl.csv bb -p 0 -n 64 -r 1 > /dev/null 2>$D/tl.err; grep "GGML_TL" $D/tl.err | head -2
+  python3 a64fx/tools/tl-analyze.py tl $D/tl.csv 2>&1 | head -n 120
+  echo "######## tg128 medians, one knob at a time"
+  for cfg in "GGML_X=0" "GGML_HBAR=0" "GGML_HBAR=2" "GGML_TINY=0" "GGML_BATCH=0" "GGML_WPF=1" "GGML_FUSE_ROUTE=0" "GGML_X=0"; do
+    printf -- "-- %-20s" "$cfg"; env $cfg timeout -s KILL 600 $B/bin/llama-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none -p 0 -n 128 -r 3 -o jsonl 2>/dev/null | python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    if s: print('tg128 median %.2f  min %.2f  max %.2f' % (st.median(s), min(s), max(s)))"
+  done
+  rm -rf $D ;;
 g64D)
   G=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf; Q=$HOME/models/Qwen4-35B-A3B-Q4_0-fromBF16.gguf
   bb() { local mm=$1; shift; timeout -s KILL 700 $B/bin/llama-bench -m $mm -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none "$@"; }
