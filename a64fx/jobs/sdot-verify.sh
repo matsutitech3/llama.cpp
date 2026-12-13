@@ -106,6 +106,8 @@ set -u
 #            512 tokens, uniform vs Zipf 1.2, q4_0 and q4_g64 run separately                              expected ~6 min
 #   g64R   : after the 8-token / blocked kernel addressing fix: bench-g64 (MoE gate/up + down, dense) under uniform and Zipf 1.2
 #            routing, defaults and blocked-for-all; in-model pp512 / tg128 medians Q4_0-from-BF16 vs Q4_G64 mirrored  ~25 min
+#   g64D   : decode gap: both models warmed up first (n-gram table staged to NVMe, pages faulted), then tg128 medians mirrored,
+#            tg64 op profiles (per op us/call) and the decode graph wall, Q4_0-from-BF16 vs Q4_G64                expected ~20 min
 #   tlG    : are the 17 + 12 ms of GDN imbalance in layers 0-1 per prefill or first-graph only? timeline of graph 4
 #            (3 timed reps) with defaults and GGML_GDN_NUMA=0, top nodes by imbalance                  expected ~5 min
 #   tlP    : prefill timeline by op, defaults vs GGML_BINOP_SVE=0, same node                              expected ~5 min
@@ -669,6 +671,25 @@ q40c)
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
   t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
+g64D)
+  G=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf; Q=$HOME/models/Qwen4-35B-A3B-Q4_0-fromBF16.gguf
+  bb() { local mm=$1; shift; timeout -s KILL 700 $B/bin/llama-bench -m $mm -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none "$@"; }
+  echo "== warm-up (discarded): pp512 + tg64 once per model"
+  for MM in "$Q" "$G"; do bb $MM -p 512 -n 64 -r 1 > /dev/null 2>&1; done
+  echo "== tg128 medians, mirrored"
+  for MM in "$Q" "$G" "$G" "$Q"; do
+    echo "-- $(basename $MM)"; bb $MM -p 0 -n 128 -r 5 -o jsonl 2>/dev/null | python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    if s: print('    tg%d median %.2f  min %.2f  max %.2f' % (d.get('n_gen', 0), st.median(s), min(s), max(s)))"
+  done
+  for MM in "$Q" "$G"; do
+    echo "== profile tg64 $(basename $MM) (last cumulative block)"
+    GGML_FUSE_DEBUG=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 bb $MM -p 0 -n 64 -r 2 2>&1 >/dev/null | awk '/glu fused/ && !seen[$0]++ {print} /=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++){ if(L[j]=="") continue; if(j<=30 || L[j] ~ /roofline|category|TOTAL/) print L[j]}}' | cut -c1-170
+  done ;;
 g64R)
   G=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf; Q=$HOME/models/Qwen4-35B-A3B-Q4_0-fromBF16.gguf
   SH="T512 bcast|down    K512 M2048 T512|dense K2048 M12288 T512|dense K2048 M8192 T512|dense K2048 M512 T512|dense K8192 M260 T512|T1"
