@@ -1557,7 +1557,7 @@ struct ggml_tensor_extra_cl_iq4_nl {
     void reset() {
         if (q != nullptr) { CL_CHECK(clReleaseMemObject(q)); q = nullptr; }
         if (d != nullptr) { CL_CHECK(clReleaseMemObject(d)); d = nullptr; }
-        q_img = nullptr;
+        if (q_img != nullptr) { CL_CHECK(clReleaseMemObject(q_img)); q_img = nullptr; }
         d_img = nullptr;
         size_q = 0;
         size_d = 0;
@@ -2700,6 +2700,7 @@ bool ggml_cl_iq1_s_use_noshuffle(const ggml_backend_opencl_context * backend_ctx
 bool ggml_cl_iq4_xs_use_noshuffle(const ggml_backend_opencl_context * backend_ctx, const ggml_tensor * tensor);
 bool adreno_e17_compiler_quirks(const ggml_backend_opencl_context * backend_ctx);
 bool use_adreno_moe_kernels(const ggml_backend_opencl_context * backend_ctx, const ggml_tensor * tensor);
+bool use_adreno_moe_iq4_nl(const ggml_backend_opencl_context * backend_ctx, const ggml_tensor * tensor);
 bool enable_adreno_trans_weight(const ggml_backend_opencl_context * backend_ctx, const ggml_tensor * tensor);
 bool use_q6k_tiled(const ggml_backend_opencl_context * backend_ctx, const ggml_tensor * tensor);
 bool use_q4k_tiled(const ggml_backend_opencl_context * backend_ctx, const ggml_tensor * tensor);

@@ -573,6 +573,24 @@ bool use_adreno_moe_kernels(const ggml_backend_opencl_context *backend_ctx, cons
     return (((strstr(tensor->name, "ffn") != NULL) && (strstr(tensor->name, "exps") != NULL)) || (strstr(tensor->name, "as") != NULL)) && (ne01 % 32 == 0);
 }
 
+// iq4_nl experts reuse the q4_0 MoE layout and kernels with a codebook lookup.
+// GGML_OPENCL_IQ4NL_MOE=0 leaves them to the CPU.
+bool use_adreno_moe_iq4_nl(const ggml_backend_opencl_context * backend_ctx, const ggml_tensor * tensor) {
+#ifdef GGML_OPENCL_USE_ADRENO_KERNELS
+    static const char * env = getenv("GGML_OPENCL_IQ4NL_MOE");
+    if (env && env[0] == '0') {
+        return false;
+    }
+    return tensor->type == GGML_TYPE_IQ4_NL && use_adreno_moe_kernels(backend_ctx, tensor) &&
+           backend_ctx->mul_mat_id.kernel_gemv_moe_iq4_nl_f32_ns != nullptr &&
+           backend_ctx->mul_mat_id.kernel_gemm_moe_iq4_nl_q8_1_dp4a != nullptr;
+#else
+    GGML_UNUSED(backend_ctx);
+    GGML_UNUSED(tensor);
+    return false;
+#endif
+}
+
 bool enable_adreno_trans_weight(const ggml_backend_opencl_context *backend_ctx, const ggml_tensor *tensor) {
 
     bool adreno_kernel = use_adreno_kernels(backend_ctx, tensor);

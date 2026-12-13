@@ -19,9 +19,24 @@ static inline float8 q4_0_to_fp32_packed8(ushort2 q4x8) {
     return fp32x8;
 }
 
+// MOE_IQ4_NL: same layout as q4_0 (fp16 scale + 32 nibbles), values from the iq4_nl codebook instead of nibble - 8
+static inline float8 iq4_nl_to_fp32_packed8(uint q, char16 kv) {
+    char4 e = shuffle(kv, as_uchar4(q & 0x0F0F0F0Fu));
+    char4 o = shuffle(kv, as_uchar4((q >> 4) & 0x0F0F0F0Fu));
+    return convert_float8((char8)(e.s0, o.s0, e.s1, o.s1, e.s2, o.s2, e.s3, o.s3));
+}
+
+#ifdef MOE_IQ4_NL
+#define KERNEL_GEMV_MOE kernel_gemv_moe_iq4_nl_f32_ns
+#define DEQ8(q) iq4_nl_to_fp32_packed8((q), kv)
+#else
+#define KERNEL_GEMV_MOE kernel_gemv_moe_q4_0_f32_ns
+#define DEQ8(q) q4_0_to_fp32_packed8(as_ushort2(q))
+#endif
+
 
 __attribute__((qcom_reqd_sub_group_size("half")))
-__kernel void kernel_gemv_moe_q4_0_f32_ns(
+__kernel void KERNEL_GEMV_MOE(
     __global uint * src0_q,
     __global half * src0_d,
     __read_only image1d_buffer_t src1,
@@ -55,6 +70,9 @@ __kernel void kernel_gemv_moe_q4_0_f32_ns(
         return;
     }
     uint expert_offset = expert_id * ne00 * ne01 / 32;
+#ifdef MOE_IQ4_NL
+    const char16 kv = (char16)(-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113);
+#endif
 
     __private float sum = 0.0f; // each thread calculate partial sum of one output
 
@@ -72,7 +90,7 @@ __kernel void kernel_gemv_moe_q4_0_f32_ns(
 
         uint offset = i11 * ne00 / 4 + ib00 * 8;
 
-        float8 fp32x8 = q4_0_to_fp32_packed8(as_ushort2(regQ.s0));
+        float8 fp32x8 = DEQ8(regQ.s0);
 
         float4 shared_y4;
         shared_y4 = read_imagef(src1, (offset + 0));
@@ -81,7 +99,7 @@ __kernel void kernel_gemv_moe_q4_0_f32_ns(
         shared_y4 = read_imagef(src1, (offset + 1));
         acc += shared_y4 * fp32x8.hi;
 
-        fp32x8 = q4_0_to_fp32_packed8(as_ushort2(regQ.s1));
+        fp32x8 = DEQ8(regQ.s1);
 
         shared_y4 = read_imagef(src1, (offset + 2));
         acc += shared_y4 * fp32x8.lo;
@@ -90,7 +108,7 @@ __kernel void kernel_gemv_moe_q4_0_f32_ns(
         acc += shared_y4 * fp32x8.hi;
 
 
-        fp32x8 = q4_0_to_fp32_packed8(as_ushort2(regQ.s2));
+        fp32x8 = DEQ8(regQ.s2);
 
         shared_y4 = read_imagef(src1, (offset + 4));
         acc += shared_y4 * fp32x8.lo;
@@ -99,7 +117,7 @@ __kernel void kernel_gemv_moe_q4_0_f32_ns(
         acc += shared_y4 * fp32x8.hi;
 
 
-        fp32x8 = q4_0_to_fp32_packed8(as_ushort2(regQ.s3));
+        fp32x8 = DEQ8(regQ.s3);
 
         shared_y4 = read_imagef(src1, (offset + 6));
         acc += shared_y4 * fp32x8.lo;

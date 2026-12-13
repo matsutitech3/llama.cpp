@@ -2117,6 +2117,10 @@ static bool ggml_opencl_supports_op(ggml_backend_dev_t dev, const struct ggml_te
                     return ggml_is_contiguous(op->src[0]) && ggml_is_contiguous(op->src[1]);
                 }
             }
+            if (op->src[0]->type == GGML_TYPE_IQ4_NL) {
+                return op->src[1]->type == GGML_TYPE_F32 && use_adreno_moe_iq4_nl(backend_ctx, op->src[0]) &&
+                       ggml_is_contiguous(op->src[0]) && ggml_is_contiguous(op->src[1]);
+            }
             // q4_0, q8_0 and mxfp4 have general MUL_MAT_ID support,
             // the quantizations here currently do not - they are only supported by Adreno with certain shapes
             if (op->src[0]->type == GGML_TYPE_Q4_1 ||

@@ -15,6 +15,17 @@
                   (((uint)((u) & 0x0F00u)) << 8)  | \
                   (((uint)((u) & 0xF000u)) << 12) )
 
+// MOE_IQ4_NL: map each nibble byte to its int8 codebook value; no zero-point term.
+#ifdef MOE_IQ4_NL
+#define KERNEL_GEMM_MOE_DP4A kernel_gemm_moe_iq4_nl_q8_1_dp4a
+#define WQ(u) as_uint(shuffle(kv, as_uchar4(EXP4(u))))
+#define ZP_TERM(t) 0.0f
+#else
+#define KERNEL_GEMM_MOE_DP4A kernel_gemm_moe_q4_0_q8_1_dp4a
+#define WQ(u) EXP4(u)
+#define ZP_TERM(t) (8.0f * (float)sh_s[t])
+#endif
+
 // One token's dp4a dot (8 uints = 32 K elems) + q4_0 scale/zero-point epilogue.
 #define MOE_Q40_DP4A_T(t) do {                                       \
         uint4 a0 = vload4(0, &sh_qa[t][0]);                          \
@@ -28,11 +39,11 @@
         raw = dot_acc_sat_4x8packed_ss_int(qw[5], a1.s1, raw);       \
         raw = dot_acc_sat_4x8packed_ss_int(qw[6], a1.s2, raw);       \
         raw = dot_acc_sat_4x8packed_ss_int(qw[7], a1.s3, raw);       \
-        acc[t] += d_val * ((float)sh_d[t] * (float)raw - 8.0f * (float)sh_s[t]); \
+        acc[t] += d_val * ((float)sh_d[t] * (float)raw - ZP_TERM(t)); \
     } while (0)
 
 __attribute__((qcom_wave_pair_mode(1)))
-kernel void kernel_gemm_moe_q4_0_q8_1_dp4a(
+kernel void KERNEL_GEMM_MOE_DP4A(
         __read_only  image1d_buffer_t src0_q,   // q4_0 weights (transposed, packed nibbles)
         __global     half *           src0_d,   // per-32-block scale
         __global     uint *           src1_qa,  // q8_1 activations: int8 quants (as uint, 4/elem)
@@ -89,6 +100,10 @@ kernel void kernel_gemm_moe_q4_0_q8_1_dp4a(
     barrier(CLK_LOCAL_MEM_FENCE);
     const int n_real = sh_nreal;
 
+#ifdef MOE_IQ4_NL
+    const char16 kv = (char16)(-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113);
+#endif
+
     float acc[TILESIZE_N];
     #pragma unroll
     for (int t = 0; t < TILESIZE_N; ++t) acc[t] = 0.0f;
@@ -108,10 +123,10 @@ kernel void kernel_gemm_moe_q4_0_q8_1_dp4a(
         const uint r2 = read_imageui(src0_q, qoff1 + lid).x;
         const uint r3 = read_imageui(src0_q, qoff1 + lid + ne01).x;
         uint qw[8];
-        qw[0] = EXP4(r0);        qw[1] = EXP4(r0 >> 16);
-        qw[2] = EXP4(r1);        qw[3] = EXP4(r1 >> 16);
-        qw[4] = EXP4(r2);        qw[5] = EXP4(r2 >> 16);
-        qw[6] = EXP4(r3);        qw[7] = EXP4(r3 >> 16);
+        qw[0] = WQ(r0);        qw[1] = WQ(r0 >> 16);
+        qw[2] = WQ(r1);        qw[3] = WQ(r1 >> 16);
+        qw[4] = WQ(r2);        qw[5] = WQ(r2 >> 16);
+        qw[6] = WQ(r3);        qw[7] = WQ(r3 >> 16);
 
         // cooperatively stage the n_real-token x 32-K int8 activations
         // Stage each token's 8 activation uints as two 128-bit uint4 loads/stores.

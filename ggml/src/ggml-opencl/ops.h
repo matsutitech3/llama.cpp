@@ -834,6 +834,7 @@ struct ggml_opencl_mul_mat_kernels {
 struct ggml_opencl_mul_mat_id_kernels {
     cl_kernel kernel_add_id_add_id_swiglu_oai;
     cl_kernel kernel_gemv_moe_q4_0_f32_ns;
+    cl_kernel kernel_gemv_moe_iq4_nl_f32_ns = nullptr;
     cl_kernel kernel_gemm_moe_q4_0_f32_ns;
     cl_kernel kernel_gemm_moe_q4_0_f32_ns_bin;
     cl_kernel kernel_gemm_moe_q8_0_f32_ns;
@@ -869,6 +870,7 @@ struct ggml_opencl_mul_mat_id_kernels {
     cl_kernel kernel_gemv_moe_mxfp4_f32_ns_wimg;
     cl_kernel kernel_gemm_moe_mxfp4_q8_1_dp4a;
     cl_kernel kernel_gemm_moe_q4_0_q8_1_dp4a;
+    cl_kernel kernel_gemm_moe_iq4_nl_q8_1_dp4a = nullptr;
     cl_kernel kernel_gemm_moe_cpul_q4_0_q8_1_dp4a = nullptr;   // single-copy hybrid: experts in the CPU repack layout
     cl_kernel kernel_gemm_moe_cpul_kq_q8_1_dp4a[24] = {};      // single-copy hybrid, other repacked types (index: ggml_type)
     cl_kernel kernel_gemm_moe_mxfp4_q8_1_dp4a_bin;

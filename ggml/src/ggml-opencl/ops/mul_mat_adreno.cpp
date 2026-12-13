@@ -2448,6 +2448,11 @@ void ggml_cl_load_kernels_mul_mat_adreno(ggml_backend_opencl_context * backend_c
         CL_CHECK((backend_ctx->mul_mat_id.kernel_gemv_moe_q4_0_f32_ns = clCreateKernel(prog, "kernel_gemv_moe_q4_0_f32_ns", &err), err));
         CL_CHECK(clReleaseProgram(prog));
         GGML_LOG_CONT(".");
+
+        // same source, iq4_nl codebook variant
+        prog = build_program_from_source(backend_ctx, kernel_src.c_str(), CL_moe_compile_opts + " -DMOE_IQ4_NL");
+        CL_CHECK((backend_ctx->mul_mat_id.kernel_gemv_moe_iq4_nl_f32_ns = clCreateKernel(prog, "kernel_gemv_moe_iq4_nl_f32_ns", &err), err));
+        CL_CHECK(clReleaseProgram(prog));
     }
 
     // gemm_moe_q4_0_f32_ns
@@ -2866,6 +2871,10 @@ void ggml_cl_load_kernels_mul_mat_adreno(ggml_backend_opencl_context * backend_c
         CL_CHECK((backend_ctx->mul_mat_id.kernel_gemm_moe_q4_0_q8_1_dp4a = clCreateKernel(prog, "kernel_gemm_moe_q4_0_q8_1_dp4a", &err), err));
         CL_CHECK(clReleaseProgram(prog));
         GGML_LOG_CONT(".");
+
+        prog = build_program_from_source(backend_ctx, kernel_src.c_str(), CL_moe_compile_opts + " -DMOE_IQ4_NL");
+        CL_CHECK((backend_ctx->mul_mat_id.kernel_gemm_moe_iq4_nl_q8_1_dp4a = clCreateKernel(prog, "kernel_gemm_moe_iq4_nl_q8_1_dp4a", &err), err));
+        CL_CHECK(clReleaseProgram(prog));
     }
 
     // gemm_moe_cpul_q4_0_q8_1_dp4a (single-copy hybrid: experts in the CPU repack layout)
