@@ -120,7 +120,7 @@ set -u
 #   dsD    : fused hc combine perplexity shift: GGML_CHK value checksums of the first prefill graph (perplexity, 1 x 512) and of a
 #            decode graph (greedy completion), LLAMA_HC_POST_X=1 vs 0, compared by node name (first divergent nodes); then
 #            perplexity 32 x 512 both ways and pp512 / tg128 mirrored (prefill fix: sigmoids cached)            expected ~25 min
-#   dsO    : direct conv with 4 x 2 register blocks: test, KL divergence all on vs off, pp512/pp4096 mirrored, per call  ~15 min
+#   dsO    : direct conv (L1-set-aliasing fix: x rows loaded once, 3-row window in registers): test, KL divergence all on vs off, pp512/pp4096 mirrored, per call  ~15 min
 #   dsM    : prefill changes after the conv-store ordering fix: KL divergence of each alone and all together vs all off, next to
 #            a rounding-only change; 4 x 2048 perplexity at ubatch 512                                       expected ~15 min
 #   dsN    : the same, speed: pp512 / pp4096 all on vs off mirrored, DCONV per call                         expected ~8 min
@@ -726,7 +726,7 @@ for l in sys.stdin:
   echo "== pp512 / pp4096 (ubatch 512), 3 reps, mirrored"
   for x in on off off on; do echo "-- $x"; if [ $x = on ]; then E=""; else E="$OFF"; fi
     env $E timeout -s KILL 900 $BENCH -p 512,4096 -n 0 -r 3 -o jsonl 2>/dev/null | medu; done
-  echo "== pp512 op profile, all on: DCONV per call (dsN: 946 us, dsL: 751 us; the ops it replaced ~1830 us)"
+  echo "== pp512 op profile, all on: DCONV per call (dsO: 915 us, dsN: 946 us, dsL: 751 us; the ops it replaced ~1830 us)"
   GGML_OP_PROF=2 GGML_OP_PROF_SKIP=2 timeout -s KILL 600 $BENCH -p 512 -n 0 -r 4 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | grep -E "per decode|^op|DCONV" | cut -c1-170
   rm -rf $D ;;
 dsM)

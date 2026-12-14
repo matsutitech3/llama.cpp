@@ -13282,8 +13282,47 @@ void ggml_compute_forward_dconv_causal(const ggml_compute_params * params, ggml_
             }
             svst1_f32(pg, (float *) ((char *) dst->data + t * dst->nb[1] + s * dst->nb[2]) + c0 + c, a);
         };
-        const int64_t cfull = K == 4 ? (cn / (4 * vl)) * (4 * vl) : 0;   // channels covered by the 4 x 2 blocks (4 taps)
         const svbool_t pt = svptrue_b32();
+        // delta-net case (4 taps, no dilation): every x row (stride 48 KiB) and dst row (32 KiB) falls in the same L1 set (64 sets
+        // of 256 B lines, 4 ways), so taps that reload rows t-3..t evict each other on every access (915 us per call, dsO). Here
+        // each x row is loaded once: a 64-channel block (one line) walks the tokens with the previous 3 rows in registers.
+        if (K == 4 && dil == 1 && cn % (4 * vl) == 0) {
+            for (int64_t s = 0; s < S; s++) {
+                for (int64_t c = 0; c < cn; c += 4 * vl) {
+                    const float * w0 = wt.data() + c, * w1 = w0 + cn, * w2 = w1 + cn, * w3 = w2 + cn;
+                    // the window starts on the 3 history rows (time-major in the state)
+                    float tmp[3][64 * 4];
+                    for (int h = 0; h < 3; h++) for (int64_t q = 0; q < 4 * vl; q++)
+                        tmp[h][q] = *(const float *) ((const char *) st->data + h * sizeof(float) + s * st->nb[2] + (c0 + c + q) * st->nb[1]);
+                    svfloat32_t a0 = svld1_f32(pt, tmp[0]), a1 = svld1_f32(pt, tmp[0] + vl), a2 = svld1_f32(pt, tmp[0] + 2*vl), a3 = svld1_f32(pt, tmp[0] + 3*vl);   // x[t-3]
+                    svfloat32_t b0 = svld1_f32(pt, tmp[1]), b1 = svld1_f32(pt, tmp[1] + vl), b2 = svld1_f32(pt, tmp[1] + 2*vl), b3 = svld1_f32(pt, tmp[1] + 3*vl);   // x[t-2]
+                    svfloat32_t d0 = svld1_f32(pt, tmp[2]), d1 = svld1_f32(pt, tmp[2] + vl), d2 = svld1_f32(pt, tmp[2] + 2*vl), d3 = svld1_f32(pt, tmp[2] + 3*vl);   // x[t-1]
+                    const float * xr = (const float *) ((const char *) x->data + s * x->nb[2]) + c0 + c;
+                    float * yr = (float *) ((char *) dst->data + s * dst->nb[2]) + c0 + c;
+                    const size_t xs = x->nb[1] / sizeof(float), ys = dst->nb[1] / sizeof(float);
+                    for (int64_t t = 0; t < T; t++) {
+                        const float * xt = xr + t * xs;
+                        float * yt = yr + t * ys;
+#define DC_W(V) { const svfloat32_t e = svld1_f32(pt, xt + V * vl); \
+                        svfloat32_t r = svmul_f32_x(pt, svld1_f32(pt, w0 + V * vl), a##V); \
+                        r = svmla_f32_x(pt, r, svld1_f32(pt, w1 + V * vl), b##V); \
+                        r = svmla_f32_x(pt, r, svld1_f32(pt, w2 + V * vl), d##V); \
+                        r = svmla_f32_x(pt, r, svld1_f32(pt, w3 + V * vl), e); \
+                        svst1_f32(pt, yt + V * vl, r); a##V = b##V; b##V = d##V; d##V = e; }
+                        DC_W(0) DC_W(1) DC_W(2) DC_W(3)
+#undef DC_W
+                    }
+                }
+                if (act) {
+                    for (int64_t t = 0; t < T; t++) {
+                        float * y = (float *) ((char *) dst->data + t * dst->nb[1] + s * dst->nb[2]) + c0;
+                        ggml_vec_silu_f32((int) cn, y, y);
+                    }
+                }
+            }
+            return;
+        }
+        const int64_t cfull = K == 4 ? (cn / (4 * vl)) * (4 * vl) : 0;   // channels covered by the 4 x 2 blocks (4 taps)
         for (int64_t s = 0; s < S; s++) {
             const int64_t th = std::min(T, hist);
             for (int64_t t = 0; t < th; t++) for (int64_t c = 0; c < cn; c += vl) one(s, t, c);
