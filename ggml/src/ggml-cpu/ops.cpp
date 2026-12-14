@@ -13239,9 +13239,11 @@ void ggml_compute_forward_dconv_causal(const ggml_compute_params * params, ggml_
     const int64_t C = x->ne[0], T = x->ne[1], S = x->ne[2], K = w->ne[0], hist = st->ne[0];
     const size_t wcs = w->ne[1] == C ? w->nb[1] : w->nb[2];   // byte stride between channels of the weight
 
-    // channels split in units of 16 (one SVE512 vector) so every thread's rows stay vector-aligned
-    const int64_t nu = (C + 15) / 16;
-    const int64_t c0 = std::min(C, nu * params->ith / params->nth * 16), c1 = std::min(C, nu * (params->ith + 1) / params->nth * 16);
+    // channels split in units of 64 (the SVE512 4-vector block) when there are enough, else 16 (one vector): a thread's slice
+    // then has no ragged tail for the one-vector path
+    const int64_t un = C >= 64 * params->nth ? 64 : 16;
+    const int64_t nu = (C + un - 1) / un;
+    const int64_t c0 = std::min(C, nu * params->ith / params->nth * un), c1 = std::min(C, nu * (params->ith + 1) / params->nth * un);
     const int64_t cn = c1 - c0;
     if (cn <= 0) return;
 
@@ -13254,32 +13256,74 @@ void ggml_compute_forward_dconv_causal(const ggml_compute_params * params, ggml_
     }
 
 #if defined(__ARM_FEATURE_SVE)
-    // SVE: per token, one vector of channels at a time, all taps in registers (the scalar loop below ran at 56 GB/s, dsL)
+    // SVE. One vector of channels at a time was latency bound (946 us per 8192 x 512 call, dsN: 4 dependent FMAs and an inlined
+    // expf chain per vector, nothing else in flight). Now: blocks of 4 channel vectors x 2 tokens = 8 independent accumulators
+    // with the 16 tap weights held in registers; the raw sums go to dst, then one silu pass per token row (4-wide SVE silu).
+    // The first hist tokens of a sequence (taps that read the time-major history) and ragged channel tails go one vector at a time.
     {
         const int64_t vl = (int64_t) svcntw();
+        auto one = [&](int64_t s, int64_t t, int64_t c) {   // one vector of channels [c, c + vl) of token t, raw sum
+            const svbool_t pg = svwhilelt_b32_s64(c, cn);
+            svfloat32_t a = svdup_n_f32(0.0f);
+            for (int64_t k = 0; k < K; k++) {
+                const int64_t jj = t + k * dil - hist;
+                svfloat32_t xv;
+                if (jj >= 0) {
+                    xv = svld1_f32(pg, (const float *) ((const char *) x->data + jj * x->nb[1] + s * x->nb[2]) + c0 + c);
+                } else {
+                    float tmp[64];
+                    const char * sr = (const char *) st->data + (hist + jj) * sizeof(float) + s * st->nb[2] + (c0 + c) * st->nb[1];
+                    const int64_t m = std::min(vl, cn - c);
+                    for (int64_t q = 0; q < m; q++) tmp[q] = *(const float *) (sr + q * st->nb[1]);
+                    xv = svld1_f32(pg, tmp);
+                }
+                const svfloat32_t wv = svld1_f32(pg, wt.data() + k * cn + c);
+                a = k == 0 ? svmul_f32_x(pg, wv, xv) : svmla_f32_x(pg, a, wv, xv);
+            }
+            svst1_f32(pg, (float *) ((char *) dst->data + t * dst->nb[1] + s * dst->nb[2]) + c0 + c, a);
+        };
+        const int64_t cfull = K == 4 ? (cn / (4 * vl)) * (4 * vl) : 0;   // channels covered by the 4 x 2 blocks (4 taps)
+        const svbool_t pt = svptrue_b32();
         for (int64_t s = 0; s < S; s++) {
-            for (int64_t t = 0; t < T; t++) {
-                float * y = (float *) ((char *) dst->data + t * dst->nb[1] + s * dst->nb[2]) + c0;
-                for (int64_t c = 0; c < cn; c += vl) {
-                    const svbool_t pg = svwhilelt_b32_s64(c, cn);
-                    svfloat32_t a = svdup_n_f32(0.0f);
-                    for (int64_t k = 0; k < K; k++) {
-                        const int64_t j = t + k * dil - hist;
-                        svfloat32_t xv;
-                        if (j >= 0) {
-                            xv = svld1_f32(pg, (const float *) ((const char *) x->data + j * x->nb[1] + s * x->nb[2]) + c0 + c);
-                        } else {
-                            float tmp[64];
-                            const char * sr = (const char *) st->data + (hist + j) * sizeof(float) + s * st->nb[2] + (c0 + c) * st->nb[1];
-                            const int64_t m = std::min(vl, cn - c);
-                            for (int64_t i = 0; i < m; i++) tmp[i] = *(const float *) (sr + i * st->nb[1]);
-                            xv = svld1_f32(pg, tmp);
-                        }
-                        const svfloat32_t wv = svld1_f32(pg, wt.data() + k * cn + c);
-                        a = k == 0 ? svmul_f32_x(pg, wv, xv) : svmla_f32_x(pg, a, wv, xv);
-                    }
-                    if (act) a = ggml_v_silu(pg, a);
-                    svst1_f32(pg, y + c, a);
+            const int64_t th = std::min(T, hist);
+            for (int64_t t = 0; t < th; t++) for (int64_t c = 0; c < cn; c += vl) one(s, t, c);
+            for (int64_t c = 0; c < cfull; c += 4 * vl) {
+                const float * wp = wt.data() + c;
+                const svfloat32_t w00 = svld1_f32(pt, wp),          w01 = svld1_f32(pt, wp + vl),          w02 = svld1_f32(pt, wp + 2*vl),          w03 = svld1_f32(pt, wp + 3*vl);
+                const svfloat32_t w10 = svld1_f32(pt, wp + cn),     w11 = svld1_f32(pt, wp + cn + vl),     w12 = svld1_f32(pt, wp + cn + 2*vl),     w13 = svld1_f32(pt, wp + cn + 3*vl);
+                const svfloat32_t w20 = svld1_f32(pt, wp + 2*cn),   w21 = svld1_f32(pt, wp + 2*cn + vl),   w22 = svld1_f32(pt, wp + 2*cn + 2*vl),   w23 = svld1_f32(pt, wp + 2*cn + 3*vl);
+                const svfloat32_t w30 = svld1_f32(pt, wp + 3*cn),   w31 = svld1_f32(pt, wp + 3*cn + vl),   w32 = svld1_f32(pt, wp + 3*cn + 2*vl),   w33 = svld1_f32(pt, wp + 3*cn + 3*vl);
+                int64_t t = th;
+                for (; t + 2 <= T; t += 2) {
+                    const float * r[5];   // rows t - hist + k*dil for both tokens: tap k of token t+1 is row r[k] + one token
+                    for (int k = 0; k < 4; k++) r[k] = (const float *) ((const char *) x->data + (t + k * dil - hist) * x->nb[1] + s * x->nb[2]) + c0 + c;
+                    const size_t nx = x->nb[1] / sizeof(float);
+#define DC_ACC(V, OFF) \
+                    svfloat32_t a##V = svmul_f32_x(pt, w0##V, svld1_f32(pt, r[0] + (OFF))); \
+                    a##V = svmla_f32_x(pt, a##V, w1##V, svld1_f32(pt, r[1] + (OFF))); \
+                    a##V = svmla_f32_x(pt, a##V, w2##V, svld1_f32(pt, r[2] + (OFF))); \
+                    a##V = svmla_f32_x(pt, a##V, w3##V, svld1_f32(pt, r[3] + (OFF)));
+#define DC_ACC2(V, OFF) \
+                    svfloat32_t b##V = svmul_f32_x(pt, w0##V, svld1_f32(pt, r[0] + nx + (OFF))); \
+                    b##V = svmla_f32_x(pt, b##V, w1##V, svld1_f32(pt, r[1] + nx + (OFF))); \
+                    b##V = svmla_f32_x(pt, b##V, w2##V, svld1_f32(pt, r[2] + nx + (OFF))); \
+                    b##V = svmla_f32_x(pt, b##V, w3##V, svld1_f32(pt, r[3] + nx + (OFF)));
+                    DC_ACC(0, 0) DC_ACC(1, vl) DC_ACC(2, 2*vl) DC_ACC(3, 3*vl)
+                    DC_ACC2(0, 0) DC_ACC2(1, vl) DC_ACC2(2, 2*vl) DC_ACC2(3, 3*vl)
+#undef DC_ACC
+#undef DC_ACC2
+                    float * y0 = (float *) ((char *) dst->data + t * dst->nb[1] + s * dst->nb[2]) + c0 + c;
+                    float * y1 = (float *) ((char *) y0 + dst->nb[1]);
+                    svst1_f32(pt, y0, a0); svst1_f32(pt, y0 + vl, a1); svst1_f32(pt, y0 + 2*vl, a2); svst1_f32(pt, y0 + 3*vl, a3);
+                    svst1_f32(pt, y1, b0); svst1_f32(pt, y1 + vl, b1); svst1_f32(pt, y1 + 2*vl, b2); svst1_f32(pt, y1 + 3*vl, b3);
+                }
+                for (; t < T; t++) for (int64_t v = 0; v < 4; v++) one(s, t, c + v * vl);
+            }
+            for (int64_t t = th; t < T; t++) for (int64_t c = cfull; c < cn; c += vl) one(s, t, c);
+            if (act) {
+                for (int64_t t = 0; t < T; t++) {
+                    float * y = (float *) ((char *) dst->data + t * dst->nb[1] + s * dst->nb[2]) + c0;
+                    ggml_vec_silu_f32((int) cn, y, y);
                 }
             }
         }
