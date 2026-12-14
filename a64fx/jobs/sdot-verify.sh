@@ -120,6 +120,8 @@ set -u
 #   dsD    : fused hc combine perplexity shift: GGML_CHK value checksums of the first prefill graph (perplexity, 1 x 512) and of a
 #            decode graph (greedy completion), LLAMA_HC_POST_X=1 vs 0, compared by node name (first divergent nodes); then
 #            perplexity 32 x 512 both ways and pp512 / tg128 mirrored (prefill fix: sigmoids cached)            expected ~25 min
+#   dsJ    : pp4096 at ubatch 256..768, every op of a pp512 prefill, A/A decode checksums at 1 thread and with GGML_HBAR=0
+#                                                                                                          expected ~20 min
 #   dsH    : prefill ubatch sweep: pp4096 at ubatch 512..4096, pp512/pp2048, pp8192 at ubatch 8192, perplexity 4 x 2048 at ubatch
 #            512 vs 2048, op profile by category at ubatch 512 vs 2048                                                expected ~20 min
 #   dsI    : A/A decode checksums (SSM_CONV nondeterminism?), defaults and custom CPU machinery off, full KL divergence  ~20 min
@@ -695,6 +697,30 @@ q40c)
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
   t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
+dsJ)
+  # (1) smaller ubatches (bigger ones lost in dsH); (2) every op of a 512-token prefill, to split the 19% "elementwise/norm/other";
+  # (3) are the A/A checksum differences thread-related? same decode twice at 1 thread and twice with GGML_HBAR=0      ~20 min
+  D=/tmp/dsj-$$; mkdir -p $D; T=a64fx/tools/tl-analyze.py
+  medu() { python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    if s: print('    pp%-5d ubatch %-5d median %8.2f  min %8.2f  max %8.2f tok/s' % (d['n_prompt'], d['n_ubatch'], st.median(s), min(s), max(s)))"; }
+  echo "== pp4096 at ubatch 256 / 384 / 512 / 768 (batch 4096), 2 reps each"
+  timeout -s KILL 900 $BENCH -p 4096 -n 0 -b 4096 -ub 256,384,512,768 -r 2 -o jsonl 2>/dev/null | medu
+  echo "== pp512 at ubatch 512: every op (first 2 graphs dropped), sorted by time"
+  GGML_OP_PROF=2 GGML_OP_PROF_SKIP=2 timeout -s KILL 600 $BENCH -p 512 -n 0 -r 4 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | grep -v ",tg\]" | head -n 70 | cut -c1-170
+  P="The following is a detailed technical comparison of three supercomputers. The first machine is"
+  cr1() { local tag=$1; GGML_CHK=12 GGML_CHK_FILE=$D/c$tag.csv timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -t 1 -lm none -p "$P" -n 24 --temp 0 --top-k 1 -no-cnv > $D/o$tag.txt 2>/dev/null; }
+  cr1 s1; cr1 s2
+  echo "== decode graph 12 at 1 thread, twice; outputs identical: $(cmp -s $D/os1.txt $D/os2.txt && echo yes || echo NO)"
+  python3 $T chk $D/cs1.csv $D/cs2.csv 0 | sed -n '3,9p;$p'
+  for r in h1 h2; do GGML_HBAR=0 GGML_CHK=12 GGML_CHK_FILE=$D/c$r.csv timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -p "$P" -n 24 --temp 0 --top-k 1 -no-cnv > $D/o$r.txt 2>/dev/null; done
+  echo "== decode graph 12 at 48 threads with GGML_HBAR=0 (flat barrier), twice; outputs identical: $(cmp -s $D/oh1.txt $D/oh2.txt && echo yes || echo NO)"
+  python3 $T chk $D/ch1.csv $D/ch2.csv 0 | sed -n '3,9p;$p'
+  rm -rf $D ;;
 dsH)
   # prefill ubatch sweep: tokens per expert grow with the ubatch (512 tokens x 8 used / 256 experts = 16 on average), so each
   # weight tile loaded from memory serves more tokens and fewer expert tiles run part-empty                             ~20 min
