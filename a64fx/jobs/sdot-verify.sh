@@ -120,6 +120,9 @@ set -u
 #   dsD    : fused hc combine perplexity shift: GGML_CHK value checksums of the first prefill graph (perplexity, 1 x 512) and of a
 #            decode graph (greedy completion), LLAMA_HC_POST_X=1 vs 0, compared by node name (first divergent nodes); then
 #            perplexity 32 x 512 both ways and pp512 / tg128 mirrored (prefill fix: sigmoids cached)            expected ~25 min
+#   dsH    : prefill ubatch sweep: pp4096 at ubatch 512..4096, pp512/pp2048, pp8192 at ubatch 8192, perplexity 4 x 2048 at ubatch
+#            512 vs 2048, op profile by category at ubatch 512 vs 2048                                                expected ~20 min
+#   dsI    : A/A decode checksums (SSM_CONV nondeterminism?), defaults and custom CPU machinery off, full KL divergence  ~20 min
 #   dsG    : decode hc mix SCALE -> SILU -> hc_gate MUL_MAT as one node (GGML_FUSE_XSILU=0 disables): bit-identical decode check,
 #            KL divergence (8 x 512) of the fused combine vs rounding-only changes, pp512 / tg128 mirrored, timeline   expected ~25 min
 #   dsE    : is the fused hc combine's +0.5% perplexity a bug or rounding sensitivity? 32 x 512, LLAMA_HC_POST_X=0/1, with libm
@@ -692,6 +695,51 @@ q40c)
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
   t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
+dsH)
+  # prefill ubatch sweep: tokens per expert grow with the ubatch (512 tokens x 8 used / 256 experts = 16 on average), so each
+  # weight tile loaded from memory serves more tokens and fewer expert tiles run part-empty                             ~20 min
+  D=/tmp/dsh-$$; mkdir -p $D; T=a64fx/tools/tl-analyze.py; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  medu() { python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    if s: print('    pp%-5d ubatch %-5d batch %-5d median %8.2f  min %8.2f  max %8.2f tok/s' % (d['n_prompt'], d['n_ubatch'], d['n_batch'], st.median(s), min(s), max(s)))"; }
+  echo "== pp4096 at ubatch 512 / 1024 / 2048 / 4096 (batch 4096), 2 reps each"
+  timeout -s KILL 900 $BENCH -p 4096 -n 0 -b 4096 -ub 512,1024,2048,4096 -r 2 -o jsonl 2>$D/b1.err | medu; grep -m3 -iE "error|failed|abort" $D/b1.err
+  echo "== pp512 / pp2048 at ubatch = prompt, 2 reps (pp512 is the earlier reference)"
+  timeout -s KILL 600 $BENCH -p 512,2048 -n 0 -b 2048 -ub 2048 -r 2 -o jsonl 2>/dev/null | medu
+  echo "== pp8192 at ubatch 8192 (one rep; tests the memory limit)"
+  timeout -s KILL 600 $BENCH -p 8192 -n 0 -b 8192 -ub 8192 -r 1 -o jsonl 2>$D/b3.err | medu; grep -m3 -iE "error|failed|abort|alloc" $D/b3.err
+  echo "== perplexity 4 x 2048 tokens: ubatch 512 vs 2048 (same text and chunks; should agree within rounding, ~1%)"
+  for ub in 512 2048; do printf -- "-- ubatch %-5d " $ub; timeout -s KILL 900 $B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 2048 -b 2048 -ub $ub --chunks 4 2>&1 | grep -E "Final estimate" | sed 's/.*Final/Final/'; done
+  for ub in 512 2048; do
+    echo "== op profile by category, pp4096 at ubatch $ub (thread 0, all graphs)"
+    GGML_OP_PROF=2 timeout -s KILL 600 $BENCH -p 4096 -n 0 -b 4096 -ub $ub -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++){ if(L[j]=="") continue; if(j<=14 || L[j] ~ /roofline|category|^MUL_MAT dense|^MUL_MAT_ID|^FLASH|^GATED|^GET_ROWS|^elementwise|^TOTAL/) print L[j]}}' | cut -c1-200
+  done
+  rm -rf $D ;;
+dsI)
+  # (1) is the SSM_CONV checksum change in dsG run-to-run nondeterminism? same settings twice (A/A), then twice with the custom
+  #     CPU machinery off (tiny nodes, batching, fusions, CONCAT tiling);
+  # (2) the KL divergence values that dsG's output cut off                                                            ~20 min
+  D=/tmp/dsi-$$; mkdir -p $D; T=a64fx/tools/tl-analyze.py; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  P="The following is a detailed technical comparison of three supercomputers. The first machine is"
+  cr() { local tag=$1; shift; env "$@" GGML_CHK=12 GGML_CHK_FILE=$D/c$tag.csv timeout -s KILL 600 $B/bin/llama-completion -m $M $PIN -lm none -p "$P" -n 24 --temp 0 --top-k 1 -no-cnv > $D/o$tag.txt 2>/dev/null; }
+  OFF="GGML_TINY=0 GGML_BATCH=0 GGML_CPU_DISABLE_FUSION=1 GGML_CONCAT_PF=0 GGML_FUSE_XSILU=0"
+  cr a1; cr a2; cr b1 $OFF; cr b2 $OFF
+  echo "== decode graph 12, same settings twice (A/A), tolerance 0; outputs identical: $(cmp -s $D/oa1.txt $D/oa2.txt && echo yes || echo NO)"
+  python3 $T chk $D/ca1.csv $D/ca2.csv 0 | sed -n '3,9p;$p'
+  echo "== the same with tiny nodes, batching, CPU fusions, CONCAT tiling/prefetch and the hc mix fusion off; outputs identical: $(cmp -s $D/ob1.txt $D/ob2.txt && echo yes || echo NO)"
+  python3 $T chk $D/cb1.csv $D/cb2.csv 0 | sed -n '3,9p;$p'
+  kl() { local nm=$1; shift; echo "-- $nm"; env "$@" timeout -s KILL 1500 $B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 --chunks 8 --kl-divergence-base $D/base.kld --kl-divergence 2>&1 | grep -E "Mean +PPL\(Q\)/PPL|Mean +KLD|Maximum KLD|99\.0% +KLD|RMS Δp|Same top p" | sed 's/  */ /g; s/^/     /'; }
+  echo "== KL divergence (8 x 512) against the unfused combine with the SVE sigmoid"
+  LLAMA_HC_POST_X=0 timeout -s KILL 900 $B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 --chunks 8 --kl-divergence-base $D/base.kld > /dev/null 2>&1
+  kl "rounding only: libm sigmoid"            LLAMA_HC_POST_X=0 GGML_UNARY_FLAT=0
+  kl "rounding only: generic Q4_G64 kernels"  LLAMA_HC_POST_X=0 GGML_SDOT_G64=0
+  kl "fused combine"                          LLAMA_HC_POST_X=1
+  kl "fused combine, libm sigmoid"            LLAMA_HC_POST_X=1 GGML_UNARY_FLAT=0
+  rm -rf $D ;;
 dsG)
   # decode hc mix: SCALE -> SILU -> hc_gate MUL_MAT as one node (GGML_FUSE_XSILU), inject logits scaled inside the fused combine;
   # correctness (bit-identical decode), KL divergence of the fused combine against rounding-only changes, speed      ~25 min
