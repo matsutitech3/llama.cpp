@@ -3941,3 +3941,179 @@ void ggml_cl_mul_mat_id(ggml_backend_t backend, const ggml_tensor * src0, const 
 
     backend_ctx->enqueue_ndrange_kernel(kernel, 3, global_work_size, local_work_size, dst);
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Decode co-execution (experimental, single-copy hybrid only): the CPU backend hands part of the selected experts of
+// each MUL_MAT_ID on repacked weights to the GPU (ggml_cpu_coexec) and computes the rest; both read the same weights.
+// GGML_OPENCL_COEXEC=<fraction of the selected experts for the GPU, 0..1>; unset or 0 = off.
+// GGML_OPENCL_COEXEC_WAIT=spin (default: poll the event status) | block (clWaitForEvents).
+#include "ggml-cpu.h"
+
+namespace {
+struct cl_coexec_state {
+    ggml_backend_opencl_context * ctx = nullptr;
+    float  frac  = 0.0f;
+    bool   spin  = true;
+    cl_mem pairs = nullptr;  size_t pairs_cap = 0;
+    cl_mem qa = nullptr, da = nullptr, sa = nullptr;  size_t q_cap_blocks = 0;
+    cl_event ev = nullptr;
+    std::vector<cl_int4> host_pairs;
+    long n_submit = 0, n_pairs = 0, n_skip = 0;
+};
+cl_coexec_state g_cx;
+
+void cx_ensure(cl_mem & m, size_t bytes, cl_mem_flags fl) {
+    cl_int err;
+    if (m) { CL_CHECK(clReleaseMemObject(m)); }
+    m = clCreateBuffer(g_cx.ctx->context, fl, bytes, NULL, &err);
+    CL_CHECK(err);
+}
+
+bool cx_submit(void * /*vctx*/, ggml_tensor * op, const int64_t * rows, int n_as, uint8_t * take) {
+    cl_coexec_state & S = g_cx;
+    ggml_backend_opencl_context * b = S.ctx;
+    const ggml_tensor * src0 = op->src[0];
+    const ggml_tensor * src1 = op->src[1];
+    const ggml_tensor * ids  = op->src[2];
+
+    ggml_cl_hy_cpul_layout lay;
+    if (src1->ne[2] > 4 || !ggml_cl_hy_is_repacked_kq(src0, &lay) || src1->type != GGML_TYPE_F32 || op->type != GGML_TYPE_F32 ||
+        src0->ne[0] % lay.sb != 0 || src0->ne[1] % lay.nr != 0 || !ggml_is_contiguous(src1) || src0->ne[3] != 1) {
+        S.n_skip++;
+        return false;
+    }
+    cl_kernel kg = b->mul_mat_id.kernel_gemv_moe_cpul_kq_q8_1[src0->type];
+    cl_kernel kq = b->mul_mat_id.kernel_quant_rows_q8_1;
+    cl_mem w_mem, s1_mem, d_mem;
+    cl_ulong w_off, s1_off, d_off;
+    if (!kg || !kq || !ggml_cl_hy_locate(src0, &w_mem, &w_off) || !ggml_cl_hy_locate(src1, &s1_mem, &s1_off) ||
+        !ggml_cl_hy_locate(op, &d_mem, &d_off)) {
+        S.n_skip++;
+        return false;
+    }
+    w_off  += src0->view_offs;
+    s1_off += src1->view_offs;
+    d_off  += op->view_offs;
+
+    // take every k-th of the used experts so that the GPU share is spread over the expert ids
+    int n_used = 0;
+    for (int e = 0; e < n_as; ++e) { n_used += rows[e] > 0; }
+    const int n_take = (int) (S.frac * n_used + 0.5f);
+    if (n_take <= 0) {
+        return false;
+    }
+    int seen = 0, taken = 0;
+    for (int e = 0; e < n_as && taken < n_take; ++e) {
+        if (rows[e] <= 0) { continue; }
+        // pick used expert number `seen` when it crosses the next multiple of n_used / n_take
+        if ((int64_t) (seen + 1) * n_take / n_used > (int64_t) seen * n_take / n_used) { take[e] = 1; taken++; }
+        seen++;
+    }
+
+    const int64_t ne00 = src0->ne[0], ne01 = src0->ne[1];
+    const int64_t ne11 = src1->ne[1], ne12 = src1->ne[2];
+    S.host_pairs.clear();
+    for (int64_t iid1 = 0; iid1 < ids->ne[1]; ++iid1) {
+        for (int64_t id = 0; id < ids->ne[0]; ++id) {
+            const int32_t e = *(const int32_t *) ((const char *) ids->data + iid1 * ids->nb[1] + id * ids->nb[0]);
+            if (e < 0 || e >= n_as || !take[e]) { continue; }
+            const cl_ulong dofs = (d_off + id * op->nb[1] + iid1 * op->nb[2]) / sizeof(float);
+            cl_int4 p;
+            p.s[0] = e; p.s[1] = (cl_int) dofs; p.s[2] = (cl_int) (iid1 * ne11 + id % ne11); p.s[3] = 0;
+            S.host_pairs.push_back(p);
+        }
+    }
+    if (S.host_pairs.empty()) {
+        for (int e = 0; e < n_as; ++e) { take[e] = 0; }
+        return false;
+    }
+
+    const size_t np = S.host_pairs.size();
+    if (np > S.pairs_cap) { S.pairs_cap = std::max<size_t>(np, 256); cx_ensure(S.pairs, S.pairs_cap * sizeof(cl_int4), CL_MEM_READ_ONLY); }
+    const int nrows = (int) (ne11 * ne12);
+    const size_t nblk = (size_t) nrows * (ne00 / 32);
+    if (nblk > S.q_cap_blocks) {
+        S.q_cap_blocks = std::max<size_t>(nblk, 4096);
+        cx_ensure(S.qa, S.q_cap_blocks * 32, CL_MEM_READ_WRITE);
+        cx_ensure(S.da, S.q_cap_blocks * sizeof(cl_half), CL_MEM_READ_WRITE);
+        cx_ensure(S.sa, S.q_cap_blocks * sizeof(cl_half), CL_MEM_READ_WRITE);
+    }
+    CL_CHECK(clEnqueueWriteBuffer(b->queue, S.pairs, CL_FALSE, 0, np * sizeof(cl_int4), S.host_pairs.data(), 0, NULL, NULL));
+
+    const cl_ulong row_stride = src1->nb[1];
+    const int ne00i = (int) ne00, ne01i = (int) ne01;
+    CL_CHECK(clSetKernelArg(kq, 0, sizeof(cl_mem),   &s1_mem));
+    CL_CHECK(clSetKernelArg(kq, 1, sizeof(cl_ulong), &s1_off));
+    CL_CHECK(clSetKernelArg(kq, 2, sizeof(cl_ulong), &row_stride));
+    CL_CHECK(clSetKernelArg(kq, 3, sizeof(int),      &ne00i));
+    CL_CHECK(clSetKernelArg(kq, 4, sizeof(int),      &nrows));
+    CL_CHECK(clSetKernelArg(kq, 5, sizeof(cl_mem),   &S.qa));
+    CL_CHECK(clSetKernelArg(kq, 6, sizeof(cl_mem),   &S.da));
+    CL_CHECK(clSetKernelArg(kq, 7, sizeof(cl_mem),   &S.sa));
+    size_t gq = ((nblk + 63) / 64) * 64, lq = 64;
+    CL_CHECK(clEnqueueNDRangeKernel(b->queue, kq, 1, NULL, &gq, &lq, 0, NULL, NULL));
+
+    const cl_ulong expert_stride = (cl_ulong) (ne01 / lay.nr) * (ne00 / lay.sb) * lay.blk;
+    CL_CHECK(clSetKernelArg(kg, 0, sizeof(cl_mem),   &w_mem));
+    CL_CHECK(clSetKernelArg(kg, 1, sizeof(cl_ulong), &w_off));
+    CL_CHECK(clSetKernelArg(kg, 2, sizeof(cl_ulong), &expert_stride));
+    CL_CHECK(clSetKernelArg(kg, 3, sizeof(cl_mem),   &S.qa));
+    CL_CHECK(clSetKernelArg(kg, 4, sizeof(cl_mem),   &S.da));
+    CL_CHECK(clSetKernelArg(kg, 5, sizeof(cl_mem),   &S.sa));
+    CL_CHECK(clSetKernelArg(kg, 6, sizeof(cl_mem),   &S.pairs));
+    CL_CHECK(clSetKernelArg(kg, 7, sizeof(cl_mem),   &d_mem));
+    CL_CHECK(clSetKernelArg(kg, 8, sizeof(int),      &ne00i));
+    CL_CHECK(clSetKernelArg(kg, 9, sizeof(int),      &ne01i));
+    size_t gg[3] = { 64, (size_t) ((ne01 + 63) / 64), np }, lg[3] = { 64, 1, 1 };
+    CL_CHECK(clEnqueueNDRangeKernel(b->queue, kg, 3, NULL, gg, lg, 0, NULL, &S.ev));
+    CL_CHECK(clFlush(b->queue));
+    S.n_submit++;
+    S.n_pairs += (long) np;
+    return true;
+}
+
+void cx_wait(void * /*vctx*/, ggml_tensor * /*op*/) {
+    cl_coexec_state & S = g_cx;
+    if (!S.ev) { return; }
+    if (S.spin) {
+        cl_int st = CL_QUEUED;
+        while (st > CL_COMPLETE) {
+            CL_CHECK(clGetEventInfo(S.ev, CL_EVENT_COMMAND_EXECUTION_STATUS, sizeof st, &st, NULL));
+        }
+        GGML_ASSERT(st == CL_COMPLETE);
+    } else {
+        CL_CHECK(clWaitForEvents(1, &S.ev));
+    }
+    CL_CHECK(clReleaseEvent(S.ev));
+    S.ev = nullptr;
+}
+
+void cx_report() {
+    if (g_cx.n_submit || g_cx.n_skip) {
+        fprintf(stderr, "ggml_opencl: co-execution: %ld MUL_MAT_ID ops shared with the GPU (%ld expert rows), %ld not eligible\n",
+                g_cx.n_submit, g_cx.n_pairs, g_cx.n_skip);
+    }
+}
+} // namespace
+
+// Called once when the first single-copy hybrid buffer is allocated.
+void ggml_cl_coexec_register(ggml_backend_opencl_context * backend_ctx) {
+    static bool done = false;
+    if (done) { return; }
+    done = true;
+    const char * e = getenv("GGML_OPENCL_COEXEC");
+    const float frac = e ? (float) atof(e) : 0.0f;
+    if (!(frac > 0.0f) || !backend_ctx->has_integer_dot) { return; }
+    ggml_backend_reg_t reg = ggml_backend_reg_by_name("CPU");
+    auto set = reg ? (ggml_backend_cpu_set_coexec_t) ggml_backend_reg_get_proc_address(reg, "ggml_backend_cpu_set_coexec") : nullptr;
+    if (!set) { return; }
+    g_cx.ctx  = backend_ctx;
+    g_cx.frac = std::min(frac, 1.0f);
+    const char * w = getenv("GGML_OPENCL_COEXEC_WAIT");
+    g_cx.spin = !(w && strcmp(w, "block") == 0);
+    static ggml_cpu_coexec cx = { cx_submit, cx_wait, nullptr };
+    set(&cx);
+    atexit(cx_report);
+    GGML_LOG_INFO("ggml_opencl: co-execution on: the GPU takes %.0f%% of the selected experts in decode (%s wait)\n",
+                  100.0f * g_cx.frac, g_cx.spin ? "spin" : "block");
+}

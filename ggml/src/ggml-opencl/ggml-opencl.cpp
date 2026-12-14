@@ -1237,6 +1237,7 @@ static const char * ggml_cl_hy_buft_get_name(ggml_backend_buffer_type_t buft) {
 
 static ggml_backend_buffer_t ggml_cl_hy_buft_alloc_buffer(ggml_backend_buffer_type_t buft, size_t size) {
     ggml_backend_opencl_context * backend_ctx = ggml_cl_init(buft->device);
+    ggml_cl_coexec_register(backend_ctx);
 
     size_t alloc = size ? size : 4096;
     alloc = (alloc + 4095) & ~(size_t) 4095;

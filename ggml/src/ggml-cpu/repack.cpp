@@ -18,6 +18,21 @@
 
 #include "repack.h"
 #include <algorithm>
+#include <atomic>
+
+// co-execution of MoE expert matmuls with another device (see ggml_cpu_coexec in ggml-cpu.h)
+static ggml_cpu_coexec                       g_coexec_storage;
+static std::atomic<const ggml_cpu_coexec *> g_coexec{nullptr};
+
+void ggml_backend_cpu_set_coexec(const struct ggml_cpu_coexec * coexec) {
+    if (coexec && coexec->submit && coexec->wait) {
+        g_coexec.store(nullptr);
+        g_coexec_storage = *coexec;
+        g_coexec.store(&g_coexec_storage);
+    } else {
+        g_coexec.store(nullptr);
+    }
+}
 
 #if defined(__GNUC__)
 #pragma GCC diagnostic ignored "-Woverlength-strings"
@@ -4868,6 +4883,9 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
 
 #define MMID_MATRIX_ROW(row_id, i1) matrix_rows[(row_id) * ne12 + (i1)]
 
+        const ggml_cpu_coexec * coexec = g_coexec.load(std::memory_order_acquire);
+        bool coexec_taken = false;
+
         if (ith == 0) {
             // initialize matrix_row_counts
             memset(matrix_row_counts, 0, n_as * sizeof(int64_t));
@@ -4887,6 +4905,20 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
 
                     MMID_MATRIX_ROW(i02, matrix_row_counts[i02]) = { id, iid1 };
                     matrix_row_counts[i02] += 1;
+                }
+            }
+
+            // hand some experts to the co-executing device; it writes their dst rows itself
+            if (coexec != nullptr && n_as <= 1024) {
+                uint8_t take[1024];
+                memset(take, 0, (size_t) n_as);
+                if (coexec->submit(coexec->ctx, op, matrix_row_counts, n_as, take)) {
+                    coexec_taken = true;
+                    for (int e = 0; e < n_as; ++e) {
+                        if (take[e]) {
+                            matrix_row_counts[e] = 0;
+                        }
+                    }
                 }
             }
         }
@@ -4917,7 +4949,7 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
             }
 
             if (src0_cur_start >= src0_cur_end) {
-                return;
+                break;
             }
 
             for (int ir1 = 0; ir1 < nr1; ir1++) {
@@ -4937,6 +4969,9 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
                     ne00, (float *) ((char *) dst->data + (i1 * nb1 + i2 * nb2)) + src0_cur_start, ne01,
                     src0_cur + src0_cur_start * nb01, src1_col, 1, src0_cur_end - src0_cur_start);
             }
+        }
+        if (coexec_taken) {
+            coexec->wait(coexec->ctx, op);
         }
 #undef MMID_MATRIX_ROW
     }
