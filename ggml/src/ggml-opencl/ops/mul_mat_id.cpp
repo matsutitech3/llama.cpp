@@ -940,6 +940,7 @@ static bool ggml_cl_mm_id_q4_0_cpul(ggml_backend_t backend, const ggml_tensor * 
 static void ggml_cl_mm_id_iq4_nl_adreno(ggml_backend_t backend, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst) {
     ggml_backend_opencl_context * backend_ctx = (ggml_backend_opencl_context *) backend->context;
     const ggml_tensor * src2 = dst->src[2];
+    GGML_ASSERT(backend_ctx->mul_mat_id.kernel_gemv_moe_iq4_nl_f32_ns && backend_ctx->mul_mat_id.kernel_gemm_moe_iq4_nl_q8_1_dp4a);
 
     const ggml_tensor * w = src0->view_src != nullptr ? src0->view_src : src0;
     ggml_tensor_extra_cl_iq4_nl * extra0 = (ggml_tensor_extra_cl_iq4_nl *) w->extra;

@@ -581,9 +581,10 @@ bool use_adreno_moe_iq4_nl(const ggml_backend_opencl_context * backend_ctx, cons
     if (env && env[0] == '0') {
         return false;
     }
-    return tensor->type == GGML_TYPE_IQ4_NL && use_adreno_moe_kernels(backend_ctx, tensor) &&
-           backend_ctx->mul_mat_id.kernel_gemv_moe_iq4_nl_f32_ns != nullptr &&
-           backend_ctx->mul_mat_id.kernel_gemm_moe_iq4_nl_q8_1_dp4a != nullptr;
+    // supports_op runs at weight placement, before the kernels are loaded: decide on device
+    // capabilities only (the prefill GEMM is the dp4a one)
+    return tensor->type == GGML_TYPE_IQ4_NL && backend_ctx != nullptr && backend_ctx->has_integer_dot &&
+           use_adreno_moe_kernels(backend_ctx, tensor);
 #else
     GGML_UNUSED(backend_ctx);
     GGML_UNUSED(tensor);
