@@ -737,7 +737,9 @@ static void * ggml_rg_worker(void * arg) {
 
 void ggml_file_rows_prefetch(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n) {
     static int on = -1;
-    if (on < 0) { const char * e = getenv("GGML_ROWS_PREFETCH"); on = !e || atoi(e) != 0; }
+    // off by default: dsL (fx11) pp4096 493.0 off vs 457.0 on. The reads land in time (0.45-0.69 s per 8k rows), but the extra
+    // thread and its completions slow the 48 pinned compute threads by more than the 37 ms gather it hides. GGML_ROWS_PREFETCH=1 on.
+    if (on < 0) { const char * e = getenv("GGML_ROWS_PREFETCH"); on = e && atoi(e) != 0; }
     if (g_rg_debug < 0) { const char * e = getenv("GGML_ROWS_PREFETCH_DEBUG"); g_rg_debug = e && atoi(e) != 0; }
     uint64_t off0 = 0;
     if (!on || n <= 0 || row_bytes == 0 || row_bytes > 4096 || ggml_file_range_find(base, &off0) < 0) return;

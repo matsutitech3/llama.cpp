@@ -596,7 +596,7 @@ extern "C" {
     // fork-local: read rows of a registered file range ahead of their GET_ROWS (the next prefill ubatch's PLE rows while the
     // current one computes). A background thread reads them with direct I/O into a cache of the last two requests; GET_ROWS
     // takes a row from the cache when its read has landed, and reads it itself otherwise. Rows outside a registered range are
-    // ignored. Call between graph computes (a request replaces the older of the two cached requests). GGML_ROWS_PREFETCH=0 off.
+    // ignored. Call between graph computes (a request replaces the older of the two cached requests). Off unless GGML_ROWS_PREFETCH=1.
     GGML_API void ggml_file_rows_prefetch(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n);
     // the cached copy of the row at row_addr (row_bytes long), or NULL if it was not requested or has not landed yet
     GGML_API const void * ggml_file_rows_cached(const void * row_addr);

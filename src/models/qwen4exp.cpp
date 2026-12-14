@@ -1445,7 +1445,7 @@ void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
                 }
                 llama_prefetch_rows(ple, nidx.data(), nidx.size(), /*async=*/true);
                 // the gather reads the table with direct I/O, past the page cache: read the next ubatch's rows into ggml's row
-                // cache while this one computes (GGML_ROWS_PREFETCH=0 disables)
+                // cache while this one computes (GGML_ROWS_PREFETCH=1; off by default, it cost 7% on pp4096)
                 ggml_file_rows_prefetch(ple->data, ggml_row_size(ple->type, ple->ne[0]), ple->nb[1], nidx.data(), (int64_t) nidx.size());
             }
         }
@@ -1519,6 +1519,10 @@ ggml_tensor * llama_model_qwen4exp::graph::build_dconv(
                      : ggml_reshape_3d(ctx0, x, channels, n_seq_tokens, n_seqs);
     ggml_tensor * y  = ggml_dconv_causal(ctx0, state, x3, w, dilation, apply_silu);
     res->add_fused_node({LLM_FUSED_OP_DCONV_CAUSAL, y, il});
+
+    // the conv (and the gather of the old history it reads) must come before the store into the same cache cells: the store
+    // does not depend on them, so without this it was ordered first and the conv read the new history (dsK: KLD 0.39)
+    ggml_build_forward_expand(gf, y);
 
     // the new history: the last hist tokens, time-major as the cache stores them
     ggml_tensor * last = ggml_transpose(ctx0, ggml_view_3d(ctx0, x3, channels, hist, n_seqs, x3->nb[1], x3->nb[2],

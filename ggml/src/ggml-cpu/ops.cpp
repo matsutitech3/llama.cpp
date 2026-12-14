@@ -13253,6 +13253,39 @@ void ggml_compute_forward_dconv_causal(const ggml_compute_params * params, ggml_
         }
     }
 
+#if defined(__ARM_FEATURE_SVE)
+    // SVE: per token, one vector of channels at a time, all taps in registers (the scalar loop below ran at 56 GB/s, dsL)
+    {
+        const int64_t vl = (int64_t) svcntw();
+        for (int64_t s = 0; s < S; s++) {
+            for (int64_t t = 0; t < T; t++) {
+                float * y = (float *) ((char *) dst->data + t * dst->nb[1] + s * dst->nb[2]) + c0;
+                for (int64_t c = 0; c < cn; c += vl) {
+                    const svbool_t pg = svwhilelt_b32_s64(c, cn);
+                    svfloat32_t a = svdup_n_f32(0.0f);
+                    for (int64_t k = 0; k < K; k++) {
+                        const int64_t j = t + k * dil - hist;
+                        svfloat32_t xv;
+                        if (j >= 0) {
+                            xv = svld1_f32(pg, (const float *) ((const char *) x->data + j * x->nb[1] + s * x->nb[2]) + c0 + c);
+                        } else {
+                            float tmp[64];
+                            const char * sr = (const char *) st->data + (hist + j) * sizeof(float) + s * st->nb[2] + (c0 + c) * st->nb[1];
+                            const int64_t m = std::min(vl, cn - c);
+                            for (int64_t i = 0; i < m; i++) tmp[i] = *(const float *) (sr + i * st->nb[1]);
+                            xv = svld1_f32(pg, tmp);
+                        }
+                        const svfloat32_t wv = svld1_f32(pg, wt.data() + k * cn + c);
+                        a = k == 0 ? svmul_f32_x(pg, wv, xv) : svmla_f32_x(pg, a, wv, xv);
+                    }
+                    if (act) a = ggml_v_silu(pg, a);
+                    svst1_f32(pg, y + c, a);
+                }
+            }
+        }
+        return;
+    }
+#endif
     for (int64_t s = 0; s < S; s++) {
         for (int64_t t = 0; t < T; t++) {
             float * a = acc.data();

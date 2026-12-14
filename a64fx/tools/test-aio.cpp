@@ -25,6 +25,7 @@ static long syscr() {
 }
 
 int main(int argc, char ** argv) {
+    setenv("GGML_ROWS_PREFETCH", "1", 1);   // the read-ahead is off by default
     const std::string dir = argc > 1 ? argv[1] : "/tmp";
     const std::string path = dir + "/test-aio-" + std::to_string(getpid()) + ".bin";
     const int64_t ncol = 128, nrow = 50000;                      // q4_0 rows of 72 bytes, like the PLE table
