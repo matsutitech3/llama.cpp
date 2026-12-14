@@ -4970,6 +4970,9 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
                     src0_cur + src0_cur_start * nb01, src1_col, 1, src0_cur_end - src0_cur_start);
             }
         }
+        if (coexec != nullptr && coexec->wait_after_all) {
+            ggml_barrier(params->threadpool);
+        }
         if (coexec_taken) {
             coexec->wait(coexec->ctx, op);
         }

@@ -1525,6 +1525,9 @@ static int ggml_cl_hy_supports_op_impl(ggml_backend_opencl_context * backend_ctx
 static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggml_cgraph * cgraph) {
     ggml_backend_opencl_context *backend_ctx = (ggml_backend_opencl_context *)backend->context;
 
+    // a resident decode co-execution kernel (GGML_OPENCL_COEXEC) must leave the GPU before this graph's kernels
+    ggml_cl_coexec_quiesce();
+
     std::unique_ptr<ggml_cl_hy_extra_guard> hy_guard;
     if (ggml_cl_hy_enabled()) {
         hy_guard = std::make_unique<ggml_cl_hy_extra_guard>(cgraph);

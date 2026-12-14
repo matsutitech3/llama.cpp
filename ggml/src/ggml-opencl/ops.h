@@ -873,8 +873,6 @@ struct ggml_opencl_mul_mat_id_kernels {
     cl_kernel kernel_gemm_moe_iq4_nl_q8_1_dp4a = nullptr;
     cl_kernel kernel_gemm_moe_cpul_q4_0_q8_1_dp4a = nullptr;   // single-copy hybrid: experts in the CPU repack layout
     cl_kernel kernel_gemm_moe_cpul_kq_q8_1_dp4a[24] = {};      // single-copy hybrid, other repacked types (index: ggml_type)
-    cl_kernel kernel_gemv_moe_cpul_kq_q8_1[24] = {};           // decode co-execution with the CPU (index: ggml_type)
-    cl_kernel kernel_quant_rows_q8_1 = nullptr;
     cl_kernel kernel_gemm_moe_mxfp4_q8_1_dp4a_bin;
     cl_kernel kernel_gemm_moe_mxfp4_q8_1_dp4a_ldck_bin;
     cl_kernel kernel_gemm_moe_mxfp4_q8_1_dp4a_malu_bin = nullptr;
@@ -971,6 +969,7 @@ void ggml_cl_concat(ggml_backend_t backend, const ggml_tensor * src0, const ggml
 // single-copy hybrid helpers (defined in ggml-opencl.cpp)
 bool ggml_cl_hy_locate(const ggml_tensor * t, cl_mem * mem, cl_ulong * offset);
 void ggml_cl_coexec_register(ggml_backend_opencl_context * backend_ctx);
+void ggml_cl_coexec_quiesce();
 bool ggml_cl_hy_is_repacked_q4_0(const ggml_tensor * t);
 // Other repacked types the hybrid GPU prefill reads in place (q8_0, q4_K, q5_K, q6_K, iq4_nl), with their layout:
 // rows per interleaved group, K per block and bytes per block. False if t is not such a tensor.

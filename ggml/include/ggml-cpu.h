@@ -142,13 +142,15 @@ extern "C" {
 
     // Co-execution of MoE expert matmuls (MUL_MAT_ID on repacked weights) with another device that reads the same
     // weights in place (experimental). Before the CPU threads start on the experts of an op, one thread calls submit
-    // with the number of rows routed to each expert; submit may start computing some experts asynchronously (writing
-    // their rows of dst itself), sets take[e] = 1 for those, and returns true. The CPU then computes the other experts
-    // and calls wait before the op completes. Both callbacks run on one CPU thread; NULL turns co-execution off.
+    // with the number of rows routed to each expert; submit may start computing some experts asynchronously, sets
+    // take[e] = 1 for those, and returns true. The CPU then computes the other experts and calls wait before the op
+    // completes; their rows of dst are written when wait returns. Both callbacks run on one CPU thread; NULL turns co-execution off.
+    // wait_after_all: all CPU threads finish their experts before wait is called (wait may then read their rows of dst).
     struct ggml_cpu_coexec {
         bool (*submit)(void * ctx, struct ggml_tensor * op, const int64_t * expert_rows, int n_expert, uint8_t * take);
         void (*wait)(void * ctx, struct ggml_tensor * op);
         void * ctx;
+        bool wait_after_all;
     };
     GGML_BACKEND_API void ggml_backend_cpu_set_coexec(const struct ggml_cpu_coexec * coexec);
     typedef void (*ggml_backend_cpu_set_coexec_t)(const struct ggml_cpu_coexec * coexec);

@@ -2912,10 +2912,6 @@ void ggml_cl_load_kernels_mul_mat_adreno(ggml_backend_opencl_context * backend_c
             cl_program prog = build_program_from_source(backend_ctx, kernel_src.c_str(), opts);
             CL_CHECK((backend_ctx->mul_mat.kernel_gemm_cpul_kq_q8_1_dp4a[t] = clCreateKernel(prog, "kernel_gemm_cpul_kq_q8_1_dp4a", &err), err));
             CL_CHECK((backend_ctx->mul_mat_id.kernel_gemm_moe_cpul_kq_q8_1_dp4a[t] = clCreateKernel(prog, "kernel_gemm_moe_cpul_kq_q8_1_dp4a", &err), err));
-            CL_CHECK((backend_ctx->mul_mat_id.kernel_gemv_moe_cpul_kq_q8_1[t] = clCreateKernel(prog, "kernel_gemv_moe_cpul_kq_q8_1", &err), err));
-            if (backend_ctx->mul_mat_id.kernel_quant_rows_q8_1 == nullptr) {
-                CL_CHECK((backend_ctx->mul_mat_id.kernel_quant_rows_q8_1 = clCreateKernel(prog, "kernel_quant_rows_q8_1", &err), err));
-            }
             CL_CHECK(clReleaseProgram(prog));
         }
         GGML_LOG_CONT(".");

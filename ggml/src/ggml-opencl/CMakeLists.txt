@@ -375,6 +375,7 @@ set(GGML_OPENCL_KERNELS
     gemm_cpul_q4_0_q8_1_dp4a
     gemm_moe_cpul_q4_0_q8_1_dp4a
     gemm_cpul_kq_q8_1_dp4a
+    coexec_moe
     gemm_coopk_q4_0_q8_1_dp4a
     gemm_coopk_q4_k_q8_1_dp4a
     gemm_coopk_q4_k_q8_1_dp4a_bin_c8

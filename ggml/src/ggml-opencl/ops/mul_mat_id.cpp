@@ -3945,55 +3945,229 @@ void ggml_cl_mul_mat_id(ggml_backend_t backend, const ggml_tensor * src0, const 
 // ---------------------------------------------------------------------------------------------------------------
 // Decode co-execution (experimental, single-copy hybrid only): the CPU backend hands part of the selected experts of
 // each MUL_MAT_ID on repacked weights to the GPU (ggml_cpu_coexec) and computes the rest; both read the same weights.
-// GGML_OPENCL_COEXEC=<fraction of the selected experts for the GPU, 0..1>; unset or 0 = off.
-// GGML_OPENCL_COEXEC_WAIT=spin (default: poll the event status) | block (clWaitForEvents).
+// The CPU quantizes the activations to q8_1 into fine-grained SVM and copies the GPU's rows from SVM into dst in
+// wait(); only the weights are read from the hybrid buffers. Kernel and job protocol: kernels/coexec_moe.cl.
+//   GGML_OPENCL_COEXEC=<fraction of the selected experts for the GPU, 0..1>; unset or 0 = off
+//   GGML_OPENCL_COEXEC_MODE=persist (default: one resident kernel, jobs handed over through SVM) | launch (one per op)
+//   GGML_OPENCL_COEXEC_CHECK=1: the CPU also computes the GPU's experts and compares them (the output stays the CPU's)
+//   GGML_OPENCL_COEXEC_WG=<work groups> (default 4 x compute units, 8..64)
+//   GGML_OPENCL_COEXEC_IDLE=<idle polls before a resident work group exits> (default 2^20)
+//   GGML_OPENCL_COEXEC_JOBS=<jobs per resident work group before it exits> (default 2048; Windows TDR)
 #include "ggml-cpu.h"
 
+#include <chrono>
+
 namespace {
+
+constexpr int CX_TAG_SHIFT = 20;
+constexpr int CX_TAG_MASK  = 0x7FF;
+constexpr int CX_TNEXT = 0, CX_TDONE = 16, CX_DONE = 32, CX_ALIVE = 48, CX_P = 64;
+constexpr int CX_NSLOT = 16;
+constexpr size_t CX_MAXP = 64, CX_MAXR = 32, CX_MAXK = 16384, CX_MAXOUT = 64 * 16384;
+// fine-grained SVM layout (bytes)
+constexpr size_t CX_OFF_PAIRS = 1024;
+constexpr size_t CX_OFF_QA    = CX_OFF_PAIRS + CX_MAXP * 16;
+constexpr size_t CX_OFF_DA    = CX_OFF_QA + CX_MAXR * (CX_MAXK / 32) * 32;
+constexpr size_t CX_OFF_SA    = CX_OFF_DA + CX_MAXR * (CX_MAXK / 32) * 4;
+constexpr size_t CX_OFF_OUT   = CX_OFF_SA + CX_MAXR * (CX_MAXK / 32) * 4;
+constexpr size_t CX_SVM_SIZE  = CX_OFF_OUT + CX_MAXOUT * 4;
+
+using cx_clock = std::chrono::steady_clock;
+inline double cx_us(cx_clock::time_point a, cx_clock::time_point b) { return std::chrono::duration<double, std::micro>(b - a).count(); }
+
 struct cl_coexec_state {
     ggml_backend_opencl_context * ctx = nullptr;
-    float  frac  = 0.0f;
-    bool   spin  = true;
-    cl_mem pairs = nullptr;  size_t pairs_cap = 0;
-    cl_mem qa = nullptr, da = nullptr, sa = nullptr;  size_t q_cap_blocks = 0;
-    cl_event ev = nullptr;
-    std::vector<cl_int4> host_pairs;
-    long n_submit = 0, n_pairs = 0, n_skip = 0;
+    cl_command_queue queue  = nullptr;
+    cl_kernel        kernel = nullptr;
+    float frac       = 0.0f;
+    bool  persistent = true;
+    bool  check      = false;
+    int   n_wg = 32, max_idle = 1 << 20, max_jobs = 2048;
+    char * svm = nullptr;
+    int  * ctl = nullptr;
+    cl_mem slots[CX_NSLOT] = {};
+    int    n_slots = 0;
+    cl_event ev = nullptr;   // the resident instance (persist) or the last one (launch)
+    int tag = 0;             // tag of the last published job
+    // the job between submit and wait
+    bool pending = false;
+    int  np = 0, ne01 = 0;
+    std::vector<float *> dst_rows;
+    std::vector<uint8_t> need_row;
+    // stats
+    long   n_submit = 0, n_pairs = 0, n_skip = 0, n_launch = 0, n_quiesce = 0, n_recover = 0;
+    double t_submit = 0, t_wait = 0, t_copy = 0;
+    long   n_check_rows = 0, n_check_bad = 0;
+    double check_max = 0, check_sum = 0;
 };
 cl_coexec_state g_cx;
 
-void cx_ensure(cl_mem & m, size_t bytes, cl_mem_flags fl) {
-    cl_int err;
-    if (m) { CL_CHECK(clReleaseMemObject(m)); }
-    m = clCreateBuffer(g_cx.ctx->context, fl, bytes, NULL, &err);
-    CL_CHECK(err);
+inline int  cx_load_acq(const int * p)       { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
+inline void cx_store_rel(int * p, int v)     { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
+inline void cx_store_rlx(int * p, int v)     { __atomic_store_n(p, v, __ATOMIC_RELAXED); }
+
+// true when no instance is queued or running (releases the finished one)
+bool cx_instance_done() {
+    cl_coexec_state & S = g_cx;
+    if (!S.ev) {
+        return true;
+    }
+    cl_int st = CL_QUEUED;
+    CL_CHECK(clGetEventInfo(S.ev, CL_EVENT_COMMAND_EXECUTION_STATUS, sizeof st, &st, NULL));
+    if (st < 0) {
+        GGML_ABORT("ggml_opencl: co-execution kernel failed (%d)", (int) st);
+    }
+    if (st != CL_COMPLETE) {
+        return false;
+    }
+    CL_CHECK(clReleaseEvent(S.ev));
+    S.ev = nullptr;
+    return true;
+}
+
+void cx_launch(int start_tag) {
+    cl_coexec_state & S = g_cx;
+    cl_kernel k = S.kernel;
+    for (int i = 0; i < CX_NSLOT; ++i) {
+        cl_mem m = S.slots[i < S.n_slots ? i : 0];
+        CL_CHECK(clSetKernelArg(k, i, sizeof(cl_mem), &m));
+    }
+    CL_CHECK(clSetKernelArgSVMPointer(k, 16, S.ctl));
+    CL_CHECK(clSetKernelArgSVMPointer(k, 17, S.svm + CX_OFF_PAIRS));
+    CL_CHECK(clSetKernelArgSVMPointer(k, 18, S.svm + CX_OFF_QA));
+    CL_CHECK(clSetKernelArgSVMPointer(k, 19, S.svm + CX_OFF_DA));
+    CL_CHECK(clSetKernelArgSVMPointer(k, 20, S.svm + CX_OFF_SA));
+    CL_CHECK(clSetKernelArgSVMPointer(k, 21, S.svm + CX_OFF_OUT));
+    const int persistent = S.persistent ? 1 : 0;
+    CL_CHECK(clSetKernelArg(k, 22, sizeof(int), &start_tag));
+    CL_CHECK(clSetKernelArg(k, 23, sizeof(int), &persistent));
+    CL_CHECK(clSetKernelArg(k, 24, sizeof(int), &S.max_idle));
+    CL_CHECK(clSetKernelArg(k, 25, sizeof(int), &S.max_jobs));
+    if (S.ev) {
+        CL_CHECK(clReleaseEvent(S.ev));
+        S.ev = nullptr;
+    }
+    const size_t g = (size_t) S.n_wg * 64, l = 64;
+    CL_CHECK(clEnqueueNDRangeKernel(S.queue, k, 1, NULL, &g, &l, 0, NULL, &S.ev));
+    CL_CHECK(clFlush(S.queue));
+    S.n_launch++;
+}
+
+void cx_publish(int type, int ne00, int ne01, int np, int slot, cl_ulong w_off, cl_ulong es, int quit) {
+    cl_coexec_state & S = g_cx;
+    int * c = S.ctl;
+    const int nrb = (ne01 + 63) / 64;
+    c[CX_P + 0]  = type;
+    c[CX_P + 1]  = ne00;
+    c[CX_P + 2]  = ne01;
+    c[CX_P + 3]  = np;
+    c[CX_P + 4]  = slot;
+    c[CX_P + 5]  = nrb;
+    c[CX_P + 6]  = quit ? 0 : np * nrb;
+    c[CX_P + 7]  = quit;
+    c[CX_P + 8]  = (int) (uint32_t) w_off;
+    c[CX_P + 9]  = (int) (uint32_t) (w_off >> 32);
+    c[CX_P + 10] = (int) (uint32_t) es;
+    c[CX_P + 11] = (int) (uint32_t) (es >> 32);
+    S.tag = (S.tag + 1) & CX_TAG_MASK;
+    cx_store_rlx(&c[CX_TDONE], S.tag << CX_TAG_SHIFT);
+    cx_store_rel(&c[CX_TNEXT], S.tag << CX_TAG_SHIFT);
+}
+
+// stop the resident instance (before other GPU work, or to rebind its weight buffers)
+void cx_quiesce_impl() {
+    cl_coexec_state & S = g_cx;
+    if (!S.persistent || cx_instance_done()) {
+        return;
+    }
+    cx_publish(0, 0, 0, 0, 0, 0, 0, 1);
+    CL_CHECK(clWaitForEvents(1, &S.ev));
+    CL_CHECK(clReleaseEvent(S.ev));
+    S.ev = nullptr;
+    S.ctl[CX_P + 7] = 0;
+    S.n_quiesce++;
+}
+
+void cx_wait_done() {
+    cl_coexec_state & S = g_cx;
+    const auto t0 = cx_clock::now();
+    long spins = 0;
+    while (cx_load_acq(&S.ctl[CX_DONE]) != S.tag) {
+        if ((++spins & 4095) == 0) {
+            const double us = cx_us(t0, cx_clock::now());
+            // every resident work group left (idle or job limit) around the time the job was published: start another
+            if (S.persistent && us > 500.0 && cx_load_acq(&S.ctl[CX_ALIVE]) == 0 && cx_instance_done()) {
+                cx_launch((S.tag - 1) & CX_TAG_MASK);
+                S.n_recover++;
+            }
+            if (us > 5e6) {
+                GGML_ABORT("ggml_opencl: co-execution: the GPU did not finish job %d (done %d, next 0x%x, alive %d)",
+                           S.tag, S.ctl[CX_DONE], (unsigned) S.ctl[CX_TNEXT], S.ctl[CX_ALIVE]);
+            }
+        }
+    }
+}
+
+void cx_quant_row_q8_1(const float * x, int ne0, uint32_t * qa, float * da, float * sa) {
+    for (int b = 0; b < ne0 / 32; ++b) {
+        const float * xb = x + b * 32;
+        float amax = 0.0f;
+        for (int i = 0; i < 32; ++i) {
+            amax = std::max(amax, std::fabs(xb[i]));
+        }
+        const float d  = amax / 127.0f;
+        const float id = d > 0.0f ? 1.0f / d : 0.0f;
+        int sum = 0;
+        for (int w = 0; w < 8; ++w) {
+            uint32_t packed = 0;
+            for (int j = 0; j < 4; ++j) {
+                const int q = (int) std::nearbyint(xb[w * 4 + j] * id);
+                sum += q;
+                packed |= ((uint32_t) (q & 0xFF)) << (8 * j);
+            }
+            qa[b * 8 + w] = packed;
+        }
+        da[b] = d;
+        sa[b] = d * (float) sum;
+    }
 }
 
 bool cx_submit(void * /*vctx*/, ggml_tensor * op, const int64_t * rows, int n_as, uint8_t * take) {
     cl_coexec_state & S = g_cx;
-    ggml_backend_opencl_context * b = S.ctx;
+    const auto t0 = cx_clock::now();
     const ggml_tensor * src0 = op->src[0];
     const ggml_tensor * src1 = op->src[1];
     const ggml_tensor * ids  = op->src[2];
 
+    const int64_t ne00 = src0->ne[0], ne01 = src0->ne[1];
+    const int64_t ne11 = src1->ne[1], ne12 = src1->ne[2];
     ggml_cl_hy_cpul_layout lay;
-    if (src1->ne[2] > 4 || !ggml_cl_hy_is_repacked_kq(src0, &lay) || src1->type != GGML_TYPE_F32 || op->type != GGML_TYPE_F32 ||
-        src0->ne[0] % lay.sb != 0 || src0->ne[1] % lay.nr != 0 || !ggml_is_contiguous(src1) || src0->ne[3] != 1) {
+    if (ne12 > 4 || src1->type != GGML_TYPE_F32 || op->type != GGML_TYPE_F32 || !ggml_cl_hy_is_repacked_kq(src0, &lay) ||
+        ne00 % lay.sb != 0 || ne01 % lay.nr != 0 || src0->ne[3] != 1 || ne00 > (int64_t) CX_MAXK ||
+        ne11 * ne12 > (int64_t) CX_MAXR || src1->nb[0] != sizeof(float)) {
         S.n_skip++;
         return false;
     }
-    cl_kernel kg = b->mul_mat_id.kernel_gemv_moe_cpul_kq_q8_1[src0->type];
-    cl_kernel kq = b->mul_mat_id.kernel_quant_rows_q8_1;
-    cl_mem w_mem, s1_mem, d_mem;
-    cl_ulong w_off, s1_off, d_off;
-    if (!kg || !kq || !ggml_cl_hy_locate(src0, &w_mem, &w_off) || !ggml_cl_hy_locate(src1, &s1_mem, &s1_off) ||
-        !ggml_cl_hy_locate(op, &d_mem, &d_off)) {
+    cl_mem   w_mem;
+    cl_ulong w_off;
+    if (!ggml_cl_hy_locate(src0, &w_mem, &w_off)) {
         S.n_skip++;
         return false;
     }
-    w_off  += src0->view_offs;
-    s1_off += src1->view_offs;
-    d_off  += op->view_offs;
+    w_off += src0->view_offs;
+    int slot = -1;
+    for (int i = 0; i < S.n_slots; ++i) {
+        if (S.slots[i] == w_mem) { slot = i; break; }
+    }
+    if (slot < 0) {
+        if (S.n_slots == CX_NSLOT) {
+            S.n_skip++;
+            return false;
+        }
+        cx_quiesce_impl();   // the resident instance has the old buffer table bound
+        slot = S.n_slots;
+        S.slots[S.n_slots++] = w_mem;
+    }
 
     // take every k-th of the used experts so that the GPU share is spread over the expert ids
     int n_used = 0;
@@ -4005,96 +4179,175 @@ bool cx_submit(void * /*vctx*/, ggml_tensor * op, const int64_t * rows, int n_as
     int seen = 0, taken = 0;
     for (int e = 0; e < n_as && taken < n_take; ++e) {
         if (rows[e] <= 0) { continue; }
-        // pick used expert number `seen` when it crosses the next multiple of n_used / n_take
         if ((int64_t) (seen + 1) * n_take / n_used > (int64_t) seen * n_take / n_used) { take[e] = 1; taken++; }
         seen++;
     }
 
-    const int64_t ne00 = src0->ne[0], ne01 = src0->ne[1];
-    const int64_t ne11 = src1->ne[1], ne12 = src1->ne[2];
-    S.host_pairs.clear();
-    for (int64_t iid1 = 0; iid1 < ids->ne[1]; ++iid1) {
+    // pairs (expert, out offset, q8_1 row) and the dst rows they fill
+    cl_int4 * pairs = (cl_int4 *) (S.svm + CX_OFF_PAIRS);
+    S.dst_rows.clear();
+    S.need_row.assign((size_t) (ne11 * ne12), 0);
+    int np = 0;
+    bool fits = true;
+    for (int64_t iid1 = 0; iid1 < ids->ne[1] && fits; ++iid1) {
         for (int64_t id = 0; id < ids->ne[0]; ++id) {
             const int32_t e = *(const int32_t *) ((const char *) ids->data + iid1 * ids->nb[1] + id * ids->nb[0]);
             if (e < 0 || e >= n_as || !take[e]) { continue; }
-            const cl_ulong dofs = (d_off + id * op->nb[1] + iid1 * op->nb[2]) / sizeof(float);
+            if (np == (int) CX_MAXP || (size_t) (np + 1) * ne01 > CX_MAXOUT) { fits = false; break; }
+            const int qrow = (int) (iid1 * ne11 + id % ne11);
             cl_int4 p;
-            p.s[0] = e; p.s[1] = (cl_int) dofs; p.s[2] = (cl_int) (iid1 * ne11 + id % ne11); p.s[3] = 0;
-            S.host_pairs.push_back(p);
+            p.s[0] = e; p.s[1] = (cl_int) (np * ne01); p.s[2] = qrow; p.s[3] = 0;
+            pairs[np++] = p;
+            S.need_row[qrow] = 1;
+            S.dst_rows.push_back((float *) ((char *) op->data + id * op->nb[1] + iid1 * op->nb[2]));
         }
     }
-    if (S.host_pairs.empty()) {
+    if (!fits || np == 0) {
         for (int e = 0; e < n_as; ++e) { take[e] = 0; }
+        S.n_skip += !fits;
         return false;
     }
 
-    const size_t np = S.host_pairs.size();
-    if (np > S.pairs_cap) { S.pairs_cap = std::max<size_t>(np, 256); cx_ensure(S.pairs, S.pairs_cap * sizeof(cl_int4), CL_MEM_READ_ONLY); }
-    const int nrows = (int) (ne11 * ne12);
-    const size_t nblk = (size_t) nrows * (ne00 / 32);
-    if (nblk > S.q_cap_blocks) {
-        S.q_cap_blocks = std::max<size_t>(nblk, 4096);
-        cx_ensure(S.qa, S.q_cap_blocks * 32, CL_MEM_READ_WRITE);
-        cx_ensure(S.da, S.q_cap_blocks * sizeof(cl_half), CL_MEM_READ_WRITE);
-        cx_ensure(S.sa, S.q_cap_blocks * sizeof(cl_half), CL_MEM_READ_WRITE);
+    // q8_1 activations of the rows the pairs use
+    const int nb = (int) (ne00 / 32);
+    uint32_t * qa = (uint32_t *) (S.svm + CX_OFF_QA);
+    float    * da = (float *)    (S.svm + CX_OFF_DA);
+    float    * sa = (float *)    (S.svm + CX_OFF_SA);
+    for (int64_t r = 0; r < ne11 * ne12; ++r) {
+        if (!S.need_row[r]) { continue; }
+        const float * x = (const float *) ((const char *) src1->data + (r / ne11) * src1->nb[2] + (r % ne11) * src1->nb[1]);
+        cx_quant_row_q8_1(x, (int) ne00, qa + r * nb * 8, da + r * nb, sa + r * nb);
     }
-    CL_CHECK(clEnqueueWriteBuffer(b->queue, S.pairs, CL_FALSE, 0, np * sizeof(cl_int4), S.host_pairs.data(), 0, NULL, NULL));
 
-    const cl_ulong row_stride = src1->nb[1];
-    const int ne00i = (int) ne00, ne01i = (int) ne01;
-    CL_CHECK(clSetKernelArg(kq, 0, sizeof(cl_mem),   &s1_mem));
-    CL_CHECK(clSetKernelArg(kq, 1, sizeof(cl_ulong), &s1_off));
-    CL_CHECK(clSetKernelArg(kq, 2, sizeof(cl_ulong), &row_stride));
-    CL_CHECK(clSetKernelArg(kq, 3, sizeof(int),      &ne00i));
-    CL_CHECK(clSetKernelArg(kq, 4, sizeof(int),      &nrows));
-    CL_CHECK(clSetKernelArg(kq, 5, sizeof(cl_mem),   &S.qa));
-    CL_CHECK(clSetKernelArg(kq, 6, sizeof(cl_mem),   &S.da));
-    CL_CHECK(clSetKernelArg(kq, 7, sizeof(cl_mem),   &S.sa));
-    size_t gq = ((nblk + 63) / 64) * 64, lq = 64;
-    CL_CHECK(clEnqueueNDRangeKernel(b->queue, kq, 1, NULL, &gq, &lq, 0, NULL, NULL));
-
-    const cl_ulong expert_stride = (cl_ulong) (ne01 / lay.nr) * (ne00 / lay.sb) * lay.blk;
-    CL_CHECK(clSetKernelArg(kg, 0, sizeof(cl_mem),   &w_mem));
-    CL_CHECK(clSetKernelArg(kg, 1, sizeof(cl_ulong), &w_off));
-    CL_CHECK(clSetKernelArg(kg, 2, sizeof(cl_ulong), &expert_stride));
-    CL_CHECK(clSetKernelArg(kg, 3, sizeof(cl_mem),   &S.qa));
-    CL_CHECK(clSetKernelArg(kg, 4, sizeof(cl_mem),   &S.da));
-    CL_CHECK(clSetKernelArg(kg, 5, sizeof(cl_mem),   &S.sa));
-    CL_CHECK(clSetKernelArg(kg, 6, sizeof(cl_mem),   &S.pairs));
-    CL_CHECK(clSetKernelArg(kg, 7, sizeof(cl_mem),   &d_mem));
-    CL_CHECK(clSetKernelArg(kg, 8, sizeof(int),      &ne00i));
-    CL_CHECK(clSetKernelArg(kg, 9, sizeof(int),      &ne01i));
-    size_t gg[3] = { 64, (size_t) ((ne01 + 63) / 64), np }, lg[3] = { 64, 1, 1 };
-    CL_CHECK(clEnqueueNDRangeKernel(b->queue, kg, 3, NULL, gg, lg, 0, NULL, &S.ev));
-    CL_CHECK(clFlush(b->queue));
+    if (S.persistent && cx_load_acq(&S.ctl[CX_ALIVE]) == 0 && cx_instance_done()) {
+        cx_launch(S.tag);
+    }
+    const cl_ulong es = (cl_ulong) (ne01 / lay.nr) * (ne00 / lay.sb) * lay.blk;
+    cx_publish((int) src0->type, (int) ne00, (int) ne01, np, slot, w_off, es, 0);
+    if (!S.persistent) {
+        cx_launch((S.tag - 1) & CX_TAG_MASK);
+    }
+    if (S.check) {
+        for (int e = 0; e < n_as; ++e) { take[e] = 0; }   // the CPU computes everything; wait() compares
+    }
+    S.pending = true;
+    S.np      = np;
+    S.ne01    = (int) ne01;
     S.n_submit++;
-    S.n_pairs += (long) np;
+    S.n_pairs += np;
+    S.t_submit += cx_us(t0, cx_clock::now());
     return true;
 }
 
 void cx_wait(void * /*vctx*/, ggml_tensor * /*op*/) {
     cl_coexec_state & S = g_cx;
-    if (!S.ev) { return; }
-    if (S.spin) {
-        cl_int st = CL_QUEUED;
-        while (st > CL_COMPLETE) {
-            CL_CHECK(clGetEventInfo(S.ev, CL_EVENT_COMMAND_EXECUTION_STATUS, sizeof st, &st, NULL));
-        }
-        GGML_ASSERT(st == CL_COMPLETE);
-    } else {
-        CL_CHECK(clWaitForEvents(1, &S.ev));
+    if (!S.pending) {
+        return;
     }
-    CL_CHECK(clReleaseEvent(S.ev));
-    S.ev = nullptr;
+    const auto t0 = cx_clock::now();
+    cx_wait_done();
+    const auto t1 = cx_clock::now();
+    const float * out = (const float *) (S.svm + CX_OFF_OUT);
+    for (int p = 0; p < S.np; ++p) {
+        const float * g = out + (size_t) p * S.ne01;
+        float * c = S.dst_rows[p];
+        if (S.check) {
+            double amax = 0.0, dmax = 0.0;
+            for (int i = 0; i < S.ne01; ++i) {
+                amax = std::max(amax, (double) std::fabs(c[i]));
+                dmax = std::max(dmax, (double) std::fabs(c[i] - g[i]));
+            }
+            const double rel = dmax / std::max(amax, 1e-20);
+            S.n_check_rows++;
+            S.check_sum += rel;
+            S.check_max  = std::max(S.check_max, rel);
+            if (!(rel < 5e-2)) {
+                if (S.n_check_bad++ < 8) {
+                    GGML_LOG_WARN("ggml_opencl: co-execution check: job %d pair %d rel err %.3g (cpu max %.3g, gpu[0] %.4g cpu[0] %.4g)\n",
+                                  S.tag, p, rel, amax, (double) g[0], (double) c[0]);
+                }
+            }
+        } else {
+            memcpy(c, g, (size_t) S.ne01 * sizeof(float));
+        }
+    }
+    S.t_wait += cx_us(t0, t1);
+    S.t_copy += cx_us(t1, cx_clock::now());
+    S.pending = false;
 }
 
-void cx_report() {
-    if (g_cx.n_submit || g_cx.n_skip) {
-        fprintf(stderr, "ggml_opencl: co-execution: %ld MUL_MAT_ID ops shared with the GPU (%ld expert rows), %ld not eligible\n",
-                g_cx.n_submit, g_cx.n_pairs, g_cx.n_skip);
+void cx_atexit() {
+    cl_coexec_state & S = g_cx;
+    cx_quiesce_impl();
+    if (S.n_submit || S.n_skip) {
+        const double n = (double) std::max(S.n_submit, 1L);
+        fprintf(stderr, "ggml_opencl: co-execution: %ld MUL_MAT_ID ops shared with the GPU (%ld expert rows), %ld not eligible; "
+                        "%ld launches, %ld quiesces, %ld recoveries; per op: submit %.1f us, wait %.1f us, copy %.1f us\n",
+                S.n_submit, S.n_pairs, S.n_skip, S.n_launch, S.n_quiesce, S.n_recover, S.t_submit / n, S.t_wait / n, S.t_copy / n);
+        if (S.check) {
+            fprintf(stderr, "ggml_opencl: co-execution check: %ld rows, rel err mean %.3g max %.3g, %ld above 5e-2\n",
+                    S.n_check_rows, S.check_sum / std::max(S.n_check_rows, 1L), S.check_max, S.n_check_bad);
+        }
     }
 }
+
+std::string cx_program_source() {
+#ifdef GGML_OPENCL_EMBED_KERNELS
+    const std::string cpul {
+        #include "gemm_cpul_kq_q8_1_dp4a.cl.h"
+    };
+    const std::string body {
+        #include "coexec_moe.cl.h"
+    };
+#else
+    const std::string cpul = read_file("gemm_cpul_kq_q8_1_dp4a.cl");
+    const std::string body = read_file("coexec_moe.cl");
+#endif
+    const char * kb = "// BEGIN_CPUL_LOAD";
+    const char * ke = "// END_CPUL_LOAD";
+    const size_t b = cpul.find(kb), e = cpul.find(ke);
+    if (b == std::string::npos || e == std::string::npos || e < b) {
+        return {};
+    }
+    const std::string region = cpul.substr(b + strlen(kb), e - b - strlen(kb));
+    std::string src =
+        "#pragma OPENCL EXTENSION cl_khr_fp16 : enable\n"
+        "#ifdef cl_khr_integer_dot_product\n"
+        "#pragma OPENCL EXTENSION cl_khr_integer_dot_product : enable\n"
+        "#endif\n"
+        "#define GQ __global\n"
+        "#define CPUL_U8(p)  ((uint)*(GQ const uchar *)(p))\n"
+        "#define CPUL_I8(p)  ((int)*(GQ const char *)(p))\n"
+        "#define CPUL_U32(p) (*(GQ const uint *)(p))\n"
+        "#define CPUL_F16(p) vload_half(0, (GQ const half *)(p))\n"
+        "#define CPUL_CONST __constant\n";
+    for (const int t : { 8, 12, 13, 14, 20 }) {
+        const std::string ts = std::to_string(t);
+        src += "#define CPUL_T " + ts + "\n"
+               "#define cpul_load cpul_load_" + ts + "\n"
+               "#define cpul_lut4 cpul_lut4_" + ts + "\n"
+               "#define cpul_scale_min_k cpul_scale_min_k_" + ts + "\n"
+               "#define cpul_kvalues_iq4nl cpul_kvalues_iq4nl_" + ts + "\n";
+        src += region;
+        src += "\n#undef CPUL_T\n#undef CPUL_NR\n#undef CPUL_SB\n#undef CPUL_BLK\n#undef CPUL_OFF_QS\n#undef CPUL_OFF_QH\n"
+               "#undef CPUL_SPLIT\n#undef cpul_load\n#undef cpul_lut4\n#undef cpul_scale_min_k\n#undef cpul_kvalues_iq4nl\n";
+    }
+    src += body;
+    return src;
+}
+
+int cx_env_int(const char * name, int def) {
+    const char * e = getenv(name);
+    return e && *e ? atoi(e) : def;
+}
 } // namespace
+
+// Called before the OpenCL backend enqueues other work: the resident co-execution kernel must not hold the GPU.
+void ggml_cl_coexec_quiesce() {
+    if (g_cx.kernel) {
+        cx_quiesce_impl();
+    }
+}
 
 // Called once when the first single-copy hybrid buffer is allocated.
 void ggml_cl_coexec_register(ggml_backend_opencl_context * backend_ctx) {
@@ -4103,17 +4356,55 @@ void ggml_cl_coexec_register(ggml_backend_opencl_context * backend_ctx) {
     done = true;
     const char * e = getenv("GGML_OPENCL_COEXEC");
     const float frac = e ? (float) atof(e) : 0.0f;
-    if (!(frac > 0.0f) || !backend_ctx->has_integer_dot) { return; }
+    if (!(frac > 0.0f)) { return; }
     ggml_backend_reg_t reg = ggml_backend_reg_by_name("CPU");
     auto set = reg ? (ggml_backend_cpu_set_coexec_t) ggml_backend_reg_get_proc_address(reg, "ggml_backend_cpu_set_coexec") : nullptr;
     if (!set) { return; }
-    g_cx.ctx  = backend_ctx;
-    g_cx.frac = std::min(frac, 1.0f);
-    const char * w = getenv("GGML_OPENCL_COEXEC_WAIT");
-    g_cx.spin = !(w && strcmp(w, "block") == 0);
-    static ggml_cpu_coexec cx = { cx_submit, cx_wait, nullptr };
+
+    cl_device_svm_capabilities caps = 0;
+    clGetDeviceInfo(backend_ctx->device, CL_DEVICE_SVM_CAPABILITIES, sizeof caps, &caps, NULL);
+    if (!(caps & CL_DEVICE_SVM_FINE_GRAIN_BUFFER) || !(caps & CL_DEVICE_SVM_ATOMICS)) {
+        GGML_LOG_WARN("ggml_opencl: co-execution off: the device has no fine-grained SVM with atomics\n");
+        return;
+    }
+    const std::string src = cx_program_source();
+    if (src.empty()) {
+        GGML_LOG_WARN("ggml_opencl: co-execution off: the cpul_load region was not found\n");
+        return;
+    }
+    cl_program prog = build_program_from_source(backend_ctx, src.c_str(), "-cl-std=CL3.0 -cl-mad-enable -DCPUL_LUT=1", false);
+    if (!prog) {
+        GGML_LOG_WARN("ggml_opencl: co-execution off: the kernel did not build\n");
+        return;
+    }
+    cl_int err;
+    cl_coexec_state & S = g_cx;
+    S.kernel = clCreateKernel(prog, "kernel_coexec_moe", &err);
+    CL_CHECK(err);
+    CL_CHECK(clReleaseProgram(prog));
+    S.svm = (char *) clSVMAlloc(backend_ctx->context, CL_MEM_READ_WRITE | CL_MEM_SVM_FINE_GRAIN_BUFFER | CL_MEM_SVM_ATOMICS, CX_SVM_SIZE, 64);
+    if (!S.svm) {
+        GGML_LOG_WARN("ggml_opencl: co-execution off: clSVMAlloc(%zu) failed\n", CX_SVM_SIZE);
+        clReleaseKernel(S.kernel);
+        S.kernel = nullptr;
+        return;
+    }
+    memset(S.svm, 0, CX_SVM_SIZE);
+    S.ctl   = (int *) S.svm;
+    S.queue = clCreateCommandQueueWithProperties(backend_ctx->context, backend_ctx->device, NULL, &err);
+    CL_CHECK(err);
+    S.ctx  = backend_ctx;
+    S.frac = std::min(frac, 1.0f);
+    const char * m = getenv("GGML_OPENCL_COEXEC_MODE");
+    S.persistent = !(m && strcmp(m, "launch") == 0);
+    S.check      = cx_env_int("GGML_OPENCL_COEXEC_CHECK", 0) != 0;
+    S.n_wg       = std::max(1, cx_env_int("GGML_OPENCL_COEXEC_WG", std::min(64, std::max(8, 4 * (int) backend_ctx->fa.compute_units))));
+    S.max_idle   = std::max(1024, cx_env_int("GGML_OPENCL_COEXEC_IDLE", 1 << 20));
+    S.max_jobs   = std::max(1, cx_env_int("GGML_OPENCL_COEXEC_JOBS", 2048));
+    static ggml_cpu_coexec cx = { cx_submit, cx_wait, nullptr, false };
+    cx.wait_after_all = S.check;
     set(&cx);
-    atexit(cx_report);
-    GGML_LOG_INFO("ggml_opencl: co-execution on: the GPU takes %.0f%% of the selected experts in decode (%s wait)\n",
-                  100.0f * g_cx.frac, g_cx.spin ? "spin" : "block");
+    atexit(cx_atexit);
+    GGML_LOG_INFO("ggml_opencl: co-execution on: the GPU takes %.0f%% of the selected experts in decode (%s, %d work groups%s)\n",
+                  100.0f * S.frac, S.persistent ? "resident kernel" : "kernel per op", S.n_wg, S.check ? ", check" : "");
 }
