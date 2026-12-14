@@ -3950,24 +3950,22 @@ void ggml_cl_mul_mat_id(ggml_backend_t backend, const ggml_tensor * src0, const 
 //   GGML_OPENCL_COEXEC=<fraction of the selected experts for the GPU, 0..1>; unset or 0 = off
 //   GGML_OPENCL_COEXEC_MODE=persist (default: one resident kernel, jobs handed over through SVM) | launch (one per op)
 //   GGML_OPENCL_COEXEC_CHECK=1: the CPU also computes the GPU's experts and compares them (the output stays the CPU's)
-//   GGML_OPENCL_COEXEC_WG=<work groups> (default 16)
-//   GGML_OPENCL_COEXEC_IDLE=<idle polls before a resident work group exits> (default 2^17)
+//   GGML_OPENCL_COEXEC_WG=<work groups> (default: the compute units, at most 64; all must be resident at once)
+//   GGML_OPENCL_COEXEC_IDLE=<idle polls before a resident work group leaves> (default 2^17)
 //   GGML_OPENCL_COEXEC_BACKOFF=<delay iterations between idle polls> (default 32)
 //   GGML_OPENCL_COEXEC_ROTATE_MS=<age at which the resident instance is replaced> (default 100; Windows TDR ~2 s)
-//   GGML_OPENCL_COEXEC_JOBS=<jobs per resident work group before it exits> (default 2^20)
 #include "ggml-cpu.h"
 
 #include <chrono>
 
 namespace {
 
-constexpr int CX_TAG_SHIFT = 20;
-constexpr int CX_TAG_MASK  = 0x7FF;
-constexpr int CX_TNEXT = 0, CX_TDONE = 16, CX_DONE = 32, CX_ALIVE = 48, CX_P = 64, CX_EPOCH = 96;
+constexpr int CX_REQ = 0, CX_EPOCH = 16, CX_P = 64, CX_ACK = 256, CX_LIVE = 256 + 16 * 64;   // ints, as in the kernel
+constexpr int CX_MAXWG = 64;
 constexpr int CX_NSLOT = 16;
 constexpr size_t CX_MAXP = 64, CX_MAXR = 32, CX_MAXK = 8192, CX_MAXOUT = 64 * 16384;   // CX_MAXK = CX_LMAXK of the kernel
 // fine-grained SVM layout (bytes)
-constexpr size_t CX_OFF_PAIRS = 1024;
+constexpr size_t CX_OFF_PAIRS = 8192;
 constexpr size_t CX_OFF_QA    = CX_OFF_PAIRS + CX_MAXP * 16;
 constexpr size_t CX_OFF_DA    = CX_OFF_QA + CX_MAXR * (CX_MAXK / 32) * 32;
 constexpr size_t CX_OFF_SA    = CX_OFF_DA + CX_MAXR * (CX_MAXK / 32) * 4;
@@ -3984,16 +3982,18 @@ struct cl_coexec_state {
     float frac       = 0.0f;
     bool  persistent = true;
     bool  check      = false;
-    int   n_wg = 16, max_idle = 1 << 17, max_jobs = 1 << 20, backoff = 32;
-    double rotate_us = 100e3;   // replace the resident instance this often (Windows TDR ~2 s per kernel)
-    int    epoch = 0;
-    cx_clock::time_point t_launch;
+    bool  disabled   = false;
+    int   n_wg = 16, max_idle = 1 << 17, backoff = 32;
+    double rotate_us = 100e3;
     char * svm = nullptr;
     int  * ctl = nullptr;
     cl_mem slots[CX_NSLOT] = {};
     int    n_slots = 0;
     cl_event ev = nullptr;   // the resident instance (persist) or the last one (launch)
     int tag = 0;             // tag of the last published job
+    int epoch = 0;
+    int launch_id = 0;
+    cx_clock::time_point t_launch;
     // the job between submit and wait
     bool pending = false;
     int  np = 0, ne01 = 0;
@@ -4001,17 +4001,16 @@ struct cl_coexec_state {
     std::vector<uint8_t> need_row;
     // stats
     long   n_submit = 0, n_pairs = 0, n_skip = 0, n_launch = 0, n_quiesce = 0, n_recover = 0, n_rotate = 0;
-    double t_submit = 0, t_wait = 0, t_copy = 0;
+    double t_submit = 0, t_wait = 0, t_copy = 0, t_start = 0;
     long   n_check_rows = 0, n_check_bad = 0;
     double check_max = 0, check_sum = 0;
 };
 cl_coexec_state g_cx;
 
-inline int  cx_load_acq(const int * p)       { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
-inline void cx_store_rel(int * p, int v)     { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
-inline void cx_store_rlx(int * p, int v)     { __atomic_store_n(p, v, __ATOMIC_RELAXED); }
+inline int  cx_load_acq(const int * p)   { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
+inline void cx_store_rel(int * p, int v) { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
 
-// true when no instance is queued or running (releases the finished one)
+// true when no instance is queued or running (releases the finished one); aborts if the instance failed
 bool cx_instance_done() {
     cl_coexec_state & S = g_cx;
     if (!S.ev) {
@@ -4030,6 +4029,26 @@ bool cx_instance_done() {
     return true;
 }
 
+// work groups of the current launch that are running
+int cx_live() {
+    cl_coexec_state & S = g_cx;
+    int n = 0;
+    for (int w = 0; w < S.n_wg; ++w) {
+        n += cx_load_acq(&S.ctl[CX_LIVE + 16 * w]) == S.launch_id;
+    }
+    return n;
+}
+
+// work groups of the current launch that have already left (idle)
+int cx_exited() {
+    cl_coexec_state & S = g_cx;
+    int n = 0;
+    for (int w = 0; w < S.n_wg; ++w) {
+        n += cx_load_acq(&S.ctl[CX_LIVE + 16 * w]) == -S.launch_id;
+    }
+    return n;
+}
+
 void cx_launch(int start_tag) {
     cl_coexec_state & S = g_cx;
     cl_kernel k = S.kernel;
@@ -4044,12 +4063,13 @@ void cx_launch(int start_tag) {
     CL_CHECK(clSetKernelArgSVMPointer(k, 20, S.svm + CX_OFF_SA));
     CL_CHECK(clSetKernelArgSVMPointer(k, 21, S.svm + CX_OFF_OUT));
     const int persistent = S.persistent ? 1 : 0;
+    S.launch_id++;
     CL_CHECK(clSetKernelArg(k, 22, sizeof(int), &start_tag));
     CL_CHECK(clSetKernelArg(k, 23, sizeof(int), &persistent));
     CL_CHECK(clSetKernelArg(k, 24, sizeof(int), &S.max_idle));
-    CL_CHECK(clSetKernelArg(k, 25, sizeof(int), &S.max_jobs));
-    CL_CHECK(clSetKernelArg(k, 26, sizeof(int), &S.backoff));
-    CL_CHECK(clSetKernelArg(k, 27, sizeof(int), &S.epoch));
+    CL_CHECK(clSetKernelArg(k, 25, sizeof(int), &S.backoff));
+    CL_CHECK(clSetKernelArg(k, 26, sizeof(int), &S.epoch));
+    CL_CHECK(clSetKernelArg(k, 27, sizeof(int), &S.launch_id));
     if (S.ev) {
         CL_CHECK(clReleaseEvent(S.ev));
         S.ev = nullptr;
@@ -4061,7 +4081,50 @@ void cx_launch(int start_tag) {
     S.n_launch++;
 }
 
-void cx_publish(int type, int ne00, int ne01, int np, int slot, cl_ulong w_off, cl_ulong es, int quit) {
+// stop the resident instance: its work groups leave at their next poll (no job is in flight when this is called)
+void cx_stop() {
+    cl_coexec_state & S = g_cx;
+    if (cx_instance_done()) {
+        return;
+    }
+    S.epoch++;
+    cx_store_rel(&S.ctl[CX_EPOCH], S.epoch);
+    CL_CHECK(clWaitForEvents(1, &S.ev));
+    cx_instance_done();
+}
+
+// persist mode: make sure every work group of a resident instance is polling before a job is published
+bool cx_ensure_resident() {
+    cl_coexec_state & S = g_cx;
+    const auto t0 = cx_clock::now();
+    long spins = 0;
+    for (;;) {
+        if (cx_instance_done()) {
+            cx_launch(S.tag);
+        }
+        if (cx_live() == S.n_wg) {
+            return true;
+        }
+        if (cx_exited() > 0) {   // some work groups left on idle while the others still poll: replace the instance
+            cx_stop();
+            S.n_recover++;
+            continue;
+        }
+        // starting up (or still queued behind the previous instance)
+        if ((++spins & 255) == 0) {
+            const double us = cx_us(t0, cx_clock::now());
+            if (us > 2e6) {
+                cx_stop();
+                GGML_LOG_WARN("ggml_opencl: co-execution off: only %d of %d work groups became resident (set GGML_OPENCL_COEXEC_WG lower)\n",
+                              cx_live(), S.n_wg);
+                S.disabled = true;
+                return false;
+            }
+        }
+    }
+}
+
+void cx_publish(int type, int ne00, int ne01, int np, int slot, cl_ulong w_off, cl_ulong es) {
     cl_coexec_state & S = g_cx;
     int * c = S.ctl;
     const int nrb = (ne01 + 63) / 64;
@@ -4071,49 +4134,42 @@ void cx_publish(int type, int ne00, int ne01, int np, int slot, cl_ulong w_off, 
     c[CX_P + 3]  = np;
     c[CX_P + 4]  = slot;
     c[CX_P + 5]  = nrb;
-    c[CX_P + 6]  = quit ? 0 : np * nrb;
-    c[CX_P + 7]  = quit;
+    c[CX_P + 6]  = np * nrb;
     c[CX_P + 8]  = (int) (uint32_t) w_off;
     c[CX_P + 9]  = (int) (uint32_t) (w_off >> 32);
     c[CX_P + 10] = (int) (uint32_t) es;
     c[CX_P + 11] = (int) (uint32_t) (es >> 32);
-    S.tag = (S.tag + 1) & CX_TAG_MASK;
-    cx_store_rlx(&c[CX_TDONE], S.tag << CX_TAG_SHIFT);
-    cx_store_rel(&c[CX_TNEXT], S.tag << CX_TAG_SHIFT);
-}
-
-// stop the resident instance (before other GPU work, or to rebind its weight buffers)
-void cx_quiesce_impl() {
-    cl_coexec_state & S = g_cx;
-    if (!S.persistent || cx_instance_done()) {
-        return;
-    }
-    cx_publish(0, 0, 0, 0, 0, 0, 0, 1);
-    CL_CHECK(clWaitForEvents(1, &S.ev));
-    CL_CHECK(clReleaseEvent(S.ev));
-    S.ev = nullptr;
-    S.ctl[CX_P + 7] = 0;
-    S.n_quiesce++;
+    S.tag++;
+    cx_store_rel(&c[CX_REQ], S.tag);
 }
 
 void cx_wait_done() {
     cl_coexec_state & S = g_cx;
     const auto t0 = cx_clock::now();
     long spins = 0;
-    while (cx_load_acq(&S.ctl[CX_DONE]) != S.tag) {
+    int w = 0;   // first work group that has not acknowledged yet
+    for (;;) {
+        while (w < S.n_wg && cx_load_acq(&S.ctl[CX_ACK + 16 * w]) == S.tag) {
+            ++w;
+        }
+        if (w == S.n_wg) {
+            return;
+        }
         if ((++spins & 4095) == 0) {
             const double us = cx_us(t0, cx_clock::now());
-            // every resident work group left (idle or job limit) around the time the job was published: start another.
-            // cx_instance_done() aborts with the error if the instance was killed (e.g. by a GPU reset).
-            if (S.persistent && us > 500.0 && cx_instance_done() && cx_load_acq(&S.ctl[CX_ALIVE]) == 0) {
-                cx_launch((S.tag - 1) & CX_TAG_MASK);
+            // a work group left (idle) right as the job was published: restart the instance, it redoes the job
+            if (S.persistent && us > 500.0 && cx_live() < S.n_wg) {
+                cx_stop();
+                cx_launch(S.tag - 1);
                 S.n_recover++;
+                w = 0;
             }
             if (us > 2e6) {
-                const int job = S.tag, next = S.ctl[CX_TNEXT], d = S.ctl[CX_DONE], alive = S.ctl[CX_ALIVE];
-                cx_publish(0, 0, 0, 0, 0, 0, 0, 1);   // let the resident work groups exit before the abort
-                GGML_ABORT("ggml_opencl: co-execution: the GPU did not finish job %d (done %d, next 0x%x, alive %d)",
-                           job, d, (unsigned) next, alive);
+                const int job = S.tag, ack0 = S.ctl[CX_ACK], live = cx_live();
+                S.epoch++;
+                cx_store_rel(&S.ctl[CX_EPOCH], S.epoch);   // let the resident work groups leave before the abort
+                GGML_ABORT("ggml_opencl: co-execution: the GPU did not finish job %d (work group %d of %d missing, ack[0] %d, %d running)",
+                           job, w, S.n_wg, ack0, live);
             }
         }
     }
@@ -4145,6 +4201,9 @@ void cx_quant_row_q8_1(const float * x, int ne0, uint32_t * qa, float * da, floa
 
 bool cx_submit(void * /*vctx*/, ggml_tensor * op, const int64_t * rows, int n_as, uint8_t * take) {
     cl_coexec_state & S = g_cx;
+    if (S.disabled) {
+        return false;
+    }
     const auto t0 = cx_clock::now();
     const ggml_tensor * src0 = op->src[0];
     const ggml_tensor * src1 = op->src[1];
@@ -4175,7 +4234,7 @@ bool cx_submit(void * /*vctx*/, ggml_tensor * op, const int64_t * rows, int n_as
             S.n_skip++;
             return false;
         }
-        cx_quiesce_impl();   // the resident instance has the old buffer table bound
+        cx_stop();   // the resident instance has the old buffer table bound
         slot = S.n_slots;
         S.slots[S.n_slots++] = w_mem;
     }
@@ -4230,13 +4289,18 @@ bool cx_submit(void * /*vctx*/, ggml_tensor * op, const int64_t * rows, int n_as
         cx_quant_row_q8_1(x, (int) ne00, qa + r * nb * 8, da + r * nb, sa + r * nb);
     }
 
-    if (S.persistent && cx_load_acq(&S.ctl[CX_ALIVE]) == 0 && cx_instance_done()) {
-        cx_launch(S.tag);
+    if (S.persistent) {
+        const auto ts = cx_clock::now();
+        if (!cx_ensure_resident()) {
+            for (int e = 0; e < n_as; ++e) { take[e] = 0; }
+            return false;
+        }
+        S.t_start += cx_us(ts, cx_clock::now());
     }
     const cl_ulong es = (cl_ulong) (ne01 / lay.nr) * (ne00 / lay.sb) * lay.blk;
-    cx_publish((int) src0->type, (int) ne00, (int) ne01, np, slot, w_off, es, 0);
+    cx_publish((int) src0->type, (int) ne00, (int) ne01, np, slot, w_off, es);
     if (!S.persistent) {
-        cx_launch((S.tag - 1) & CX_TAG_MASK);
+        cx_launch(S.tag - 1);
     }
     if (S.check) {
         for (int e = 0; e < n_as; ++e) { take[e] = 0; }   // the CPU computes everything; wait() compares
@@ -4285,8 +4349,8 @@ void cx_wait(void * /*vctx*/, ggml_tensor * /*op*/) {
     S.t_wait += cx_us(t0, t1);
     S.t_copy += cx_us(t1, cx_clock::now());
     S.pending = false;
-    // rotate the resident instance well before the Windows GPU timeout: the old work groups leave at their next poll,
-    // the new instance (queued behind them) takes over; no job is in flight here
+    // replace the resident instance well before the Windows GPU timeout: bump the epoch (the old work groups leave at
+    // their next poll) and queue a new instance behind it; no job is in flight here
     if (S.persistent && S.ev && cx_us(S.t_launch, cx_clock::now()) > S.rotate_us) {
         S.epoch++;
         cx_store_rel(&S.ctl[CX_EPOCH], S.epoch);
@@ -4297,12 +4361,14 @@ void cx_wait(void * /*vctx*/, ggml_tensor * /*op*/) {
 
 void cx_atexit() {
     cl_coexec_state & S = g_cx;
-    cx_quiesce_impl();
+    cx_stop();
     if (S.n_submit || S.n_skip) {
         const double n = (double) std::max(S.n_submit, 1L);
         fprintf(stderr, "ggml_opencl: co-execution: %ld MUL_MAT_ID ops shared with the GPU (%ld expert rows), %ld not eligible; "
-                        "%ld launches (%ld rotations), %ld quiesces, %ld recoveries; per op: submit %.1f us, wait %.1f us, copy %.1f us\n",
-                S.n_submit, S.n_pairs, S.n_skip, S.n_launch, S.n_rotate, S.n_quiesce, S.n_recover, S.t_submit / n, S.t_wait / n, S.t_copy / n);
+                        "%ld launches (%ld rotations), %ld recoveries; per op: submit %.1f us (of which start-up wait %.1f), "
+                        "wait %.1f us, copy %.1f us\n",
+                S.n_submit, S.n_pairs, S.n_skip, S.n_launch, S.n_rotate, S.n_recover, S.t_submit / n, S.t_start / n,
+                S.t_wait / n, S.t_copy / n);
         if (S.check) {
             fprintf(stderr, "ggml_opencl: co-execution check: %ld rows, rel err mean %.3g max %.3g, %ld above 5e-2\n",
                     S.n_check_rows, S.check_sum / std::max(S.n_check_rows, 1L), S.check_max, S.n_check_bad);
@@ -4363,8 +4429,8 @@ int cx_env_int(const char * name, int def) {
 
 // Called before the OpenCL backend enqueues other work: the resident co-execution kernel must not hold the GPU.
 void ggml_cl_coexec_quiesce() {
-    if (g_cx.kernel) {
-        cx_quiesce_impl();
+    if (g_cx.kernel && g_cx.persistent) {
+        cx_stop();
     }
 }
 
@@ -4417,10 +4483,9 @@ void ggml_cl_coexec_register(ggml_backend_opencl_context * backend_ctx) {
     const char * m = getenv("GGML_OPENCL_COEXEC_MODE");
     S.persistent = !(m && strcmp(m, "launch") == 0);
     S.check      = cx_env_int("GGML_OPENCL_COEXEC_CHECK", 0) != 0;
-    S.n_wg       = std::max(1, cx_env_int("GGML_OPENCL_COEXEC_WG", 16));
+    S.n_wg       = std::min(CX_MAXWG, std::max(1, cx_env_int("GGML_OPENCL_COEXEC_WG", std::max(1, (int) backend_ctx->fa.compute_units))));
     S.max_idle   = std::max(1024, cx_env_int("GGML_OPENCL_COEXEC_IDLE", 1 << 17));
     S.backoff    = std::max(0, cx_env_int("GGML_OPENCL_COEXEC_BACKOFF", 32));
-    S.max_jobs   = std::max(1, cx_env_int("GGML_OPENCL_COEXEC_JOBS", 1 << 20));
     S.rotate_us  = 1e3 * std::max(1, cx_env_int("GGML_OPENCL_COEXEC_ROTATE_MS", 100));
     static ggml_cpu_coexec cx = { cx_submit, cx_wait, nullptr, false };
     cx.wait_after_all = S.check;

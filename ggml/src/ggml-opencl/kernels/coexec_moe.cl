@@ -9,35 +9,34 @@
 //
 // One kernel serves two modes:
 //   persistent = 1: launched once and kept running; the CPU hands it a job per MUL_MAT_ID through fine-grained SVM
-//                   (no kernel launch per op). Work groups exit when idle for max_idle polls, after max_jobs jobs,
-//                   or when the host bumps ctl[CX_EPOCH]: the host rotates instances every ~100 ms because Windows
-//                   resets the GPU (TDR) when one kernel runs for about 2 s (m57b: jobs stopped after ~1800 ops).
+//                   (no kernel launch per op). Work groups leave when idle for max_idle polls or when the host bumps
+//                   ctl[CX_EPOCH]; the host replaces the instance every ~100 ms because Windows resets the GPU (TDR)
+//                   when one kernel runs for about 2 s (m57b).
 //   persistent = 0: launched per job (baseline, same code path).
 //
-// Job protocol (ctl is fine-grained SVM with atomics, shared with the CPU):
-//   the host writes the job parameters, pairs and q8_1 activations with plain stores, resets ctl[CX_TDONE] to
-//   tag << 20 and publishes the job with a release store of tag << 20 to ctl[CX_TNEXT]. Work groups claim tiles
-//   (one pair x 64 rows) with fetch_add on ctl[CX_TNEXT]; the 11-bit tag in the high bits tells a claim of a newer
-//   job apart, so a work group that lags behind switches jobs instead of using stale parameters. The work group
-//   that completes the last tile stores the tag to ctl[CX_DONE] (release); the host spins on it (acquire).
-//   ctl[CX_P + 7] (quit) published with ntiles = 0 stops a persistent instance.
-// Everything the CPU writes while the kernel runs (job parameters, pairs, activations) is read with atomic loads and
-// the results are written with atomic stores: on Adreno, plain loads of fine-grained SVM inside a running kernel can
-// hit stale cache lines (m57: work groups read ntiles = 0 and dropped the tiles they had claimed). The activation row
-// of a tile is staged once into local memory.
+// Job protocol. Measured on Adreno X2-90 (gpu-probe2/3): GPU atomic loads and stores on fine-grained SVM reach the CPU
+// and back in 1-7 us from any work group, but atomic read-modify-writes from different work groups on the same SVM
+// word are not reliable (lost updates, wrong return values), and plain loads inside a running kernel can return
+// stale data (m57). So there is no shared counter at all:
+//   the CPU writes the job (parameters, pairs, q8_1 activations) and then stores its tag to ctl[CX_REQ] (release);
+//   every work group polls ctl[CX_REQ], reads the job with atomic loads, computes the tiles t = wg, wg + nwg, ...
+//   (one tile = one pair x 64 rows), writes them with atomic stores, and stores the tag to its own word
+//   ctl[CX_ACK + 16 * wg] (release). The CPU waits until every work group has acknowledged.
+//   ctl[CX_LIVE + 16 * wg] = launch id while the work group runs, -launch id after it left, so the CPU can tell a
+//   partly exited instance from one that has not started yet.
+// The activation row of a tile is staged once into local memory.
 
-#define CX_TAG_SHIFT 20
-#define CX_IDX_MASK  ((1 << CX_TAG_SHIFT) - 1)
-#define CX_TNEXT  0
-#define CX_TDONE 16
-#define CX_DONE  32
-#define CX_ALIVE 48
-#define CX_P     64
-#define CX_EPOCH 96
-#define CX_LMAXK 8192   // largest ne00 (local memory staging of one q8_1 row)
+#define CX_REQ     0
+#define CX_EPOCH  16
+#define CX_P      64
+#define CX_ACK   256            // + 16 * work group
+#define CX_LIVE  (256 + 16 * 64)
+#define CX_LMAXK 8192           // largest ne00 (local memory staging of one q8_1 row)
 
 #define CX_LD(p)     atomic_load_explicit((volatile GQ atomic_int *) (p), memory_order_relaxed, memory_scope_all_svm_devices)
+#define CX_LDA(p)    atomic_load_explicit((volatile GQ atomic_int *) (p), memory_order_acquire, memory_scope_all_svm_devices)
 #define CX_ST(p, v)  atomic_store_explicit((volatile GQ atomic_int *) (p), (v), memory_order_relaxed, memory_scope_all_svm_devices)
+#define CX_STR(p, v) atomic_store_explicit((volatile GQ atomic_int *) (p), (v), memory_order_release, memory_scope_all_svm_devices)
 
 #ifndef cl_khr_integer_dot_product
 static inline int dot_acc_sat_4x8packed_ss_int(uint a, uint b, int c) {
@@ -100,7 +99,7 @@ static GQ const uchar * cx_w(int s, CX_W_PARAMS) {
 }
 
 typedef struct {
-    int   type, ne00, ne01, nrb, ntiles, quit;
+    int   type, ne00, ne01, nrb, ntiles;
     GQ const uchar * w;   // slot buffer + w_off
     ulong es;             // expert stride (bytes)
 } cx_job;
@@ -112,7 +111,6 @@ static cx_job cx_load_job(GQ int * ctl, CX_W_PARAMS) {
     j.ne01   = CX_LD(ctl + CX_P + 2);
     j.nrb    = CX_LD(ctl + CX_P + 5);
     j.ntiles = CX_LD(ctl + CX_P + 6);
-    j.quit   = CX_LD(ctl + CX_P + 7);
     const ulong w_off = (ulong) (uint) CX_LD(ctl + CX_P + 8)  | ((ulong) (uint) CX_LD(ctl + CX_P + 9)  << 32);
     j.es              = (ulong) (uint) CX_LD(ctl + CX_P + 10) | ((ulong) (uint) CX_LD(ctl + CX_P + 11) << 32);
     j.w = cx_w(CX_LD(ctl + CX_P + 4), CX_W_ARGS) + w_off;
@@ -131,36 +129,33 @@ kernel void kernel_coexec_moe(
         int start_tag,
         int persistent,
         int max_idle,
-        int max_jobs,
-        int backoff,      // delay between idle polls (iterations), so that idle work groups do not saturate the fabric
-        int epoch) {      // this instance's epoch: work groups leave once ctl[CX_EPOCH] differs
+        int backoff,      // delay between idle polls (iterations), so that idle work groups do not load the fabric
+        int epoch,        // work groups leave once ctl[CX_EPOCH] differs
+        int launch_id) {
     local int l_v;
     local volatile int l_spin;
     local uint  l_qa[CX_LMAXK / 4];
     local float l_da[CX_LMAXK / 32];
     local float l_sa[CX_LMAXK / 32];
     const uint lid = get_local_id(0);
-    volatile GQ atomic_int * tnext = (volatile GQ atomic_int *) (ctl + CX_TNEXT);
-    volatile GQ atomic_int * tdone = (volatile GQ atomic_int *) (ctl + CX_TDONE);
-    volatile GQ atomic_int * done  = (volatile GQ atomic_int *) (ctl + CX_DONE);
-    volatile GQ atomic_int * alive = (volatile GQ atomic_int *) (ctl + CX_ALIVE);
+    const int  wg  = get_group_id(0);
+    const int  nwg = get_num_groups(0);
 
     if (lid == 0) {
-        atomic_fetch_add_explicit(alive, 1, memory_order_relaxed, memory_scope_all_svm_devices);
+        CX_STR(ctl + CX_LIVE + 16 * wg, launch_id);
     }
-    int tag  = start_tag;
-    int jobs = 0;
+    int tag = start_tag;
     for (;;) {
         // wait for a job with a tag other than the last one
         if (lid == 0) {
             int v, spins = 0;
             for (;;) {
                 if (CX_LD(ctl + CX_EPOCH) != epoch) {
-                    v = -1;    // superseded by a newer instance
+                    v = -1;    // superseded or stopped by the host
                     break;
                 }
-                v = atomic_load_explicit(tnext, memory_order_acquire, memory_scope_all_svm_devices);
-                if ((v >> CX_TAG_SHIFT) != tag) {
+                v = CX_LDA(ctl + CX_REQ);
+                if (v != tag) {
                     break;
                 }
                 if (++spins > max_idle) {
@@ -174,37 +169,14 @@ kernel void kernel_coexec_moe(
             l_v = v;
         }
         barrier(CLK_LOCAL_MEM_FENCE);
-        const int peek = l_v;
+        const int v = l_v;
         barrier(CLK_LOCAL_MEM_FENCE);
-        if (peek < 0) {
-            break;    // idle
-        }
-        tag = peek >> CX_TAG_SHIFT;
-        atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_acquire, memory_scope_all_svm_devices);
-        cx_job j = cx_load_job(ctl, CX_W_ARGS);
-        if (j.quit) {
+        if (v < 0) {
             break;
         }
-        for (;;) {
-            if (lid == 0) {
-                l_v = atomic_fetch_add_explicit(tnext, 1, memory_order_acq_rel, memory_scope_all_svm_devices);
-            }
-            barrier(CLK_LOCAL_MEM_FENCE);
-            const int c = l_v;
-            barrier(CLK_LOCAL_MEM_FENCE);
-            if ((c >> CX_TAG_SHIFT) != tag) {
-                // claimed into a newer job (published only after ours completed): switch to it
-                tag = c >> CX_TAG_SHIFT;
-                atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_acquire, memory_scope_all_svm_devices);
-                j = cx_load_job(ctl, CX_W_ARGS);
-                if (j.quit) {
-                    break;
-                }
-            }
-            const int idx = c & CX_IDX_MASK;
-            if (idx >= j.ntiles) {
-                break;
-            }
+        tag = v;
+        const cx_job j = cx_load_job(ctl, CX_W_ARGS);
+        for (int idx = wg; idx < j.ntiles; idx += nwg) {
             const int  p   = idx / j.nrb;
             const uint row = (uint) (idx % j.nrb) * 64 + lid;
             const int  pe  = CX_LD(pairs + 4 * p + 0);
@@ -232,20 +204,18 @@ kernel void kernel_coexec_moe(
                 }
                 CX_ST(out + (uint) po + row, as_int(acc));
             }
-            atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_release, memory_scope_all_svm_devices);
-            barrier(CLK_GLOBAL_MEM_FENCE | CLK_LOCAL_MEM_FENCE);
-            if (lid == 0) {
-                const int d = atomic_fetch_add_explicit(tdone, 1, memory_order_acq_rel, memory_scope_all_svm_devices);
-                if ((d & CX_IDX_MASK) == j.ntiles - 1) {
-                    atomic_store_explicit(done, tag, memory_order_release, memory_scope_all_svm_devices);
-                }
-            }
+            barrier(CLK_LOCAL_MEM_FENCE);   // l_qa is restaged for the next tile
         }
-        if (j.quit || !persistent || ++jobs >= max_jobs) {
+        atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_release, memory_scope_all_svm_devices);
+        barrier(CLK_GLOBAL_MEM_FENCE);
+        if (lid == 0) {
+            CX_STR(ctl + CX_ACK + 16 * wg, tag);
+        }
+        if (!persistent) {
             break;
         }
     }
     if (lid == 0) {
-        atomic_fetch_sub_explicit(alive, 1, memory_order_release, memory_scope_all_svm_devices);
+        CX_STR(ctl + CX_LIVE + 16 * wg, -launch_id);
     }
 }
