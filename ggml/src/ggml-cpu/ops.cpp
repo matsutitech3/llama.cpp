@@ -13322,31 +13322,39 @@ void ggml_compute_forward_dconv_causal(const ggml_compute_params * params, ggml_
             }
             return;
         }
+        // dilated (PLE) case: the history is hist = 3 x dilation tokens long. It is gathered once, channel-major, into hs (the
+        // state is time-major: one strided read per element), so every tap of every token is a contiguous row: x or hs.
+        std::vector<float> hs((size_t) hist * cn);
+        auto rowp = [&](int64_t s, int64_t j) -> const float * {   // row j (j < 0: history) at channel c0
+            return j >= 0 ? (const float *) ((const char *) x->data + j * x->nb[1] + s * x->nb[2]) + c0 : hs.data() + (hist + j) * cn;
+        };
         const int64_t cfull = K == 4 ? (cn / (4 * vl)) * (4 * vl) : 0;   // channels covered by the 4 x 2 blocks (4 taps)
         for (int64_t s = 0; s < S; s++) {
-            const int64_t th = std::min(T, hist);
-            for (int64_t t = 0; t < th; t++) for (int64_t c = 0; c < cn; c += vl) one(s, t, c);
+            for (int64_t h = 0; h < hist; h++) {
+                const char * sr = (const char *) st->data + h * sizeof(float) + s * st->nb[2] + c0 * st->nb[1];
+                float * hr = hs.data() + h * cn;
+                for (int64_t c = 0; c < cn; c++) hr[c] = *(const float *) (sr + c * st->nb[1]);
+            }
             for (int64_t c = 0; c < cfull; c += 4 * vl) {
                 const float * wp = wt.data() + c;
                 const svfloat32_t w00 = svld1_f32(pt, wp),          w01 = svld1_f32(pt, wp + vl),          w02 = svld1_f32(pt, wp + 2*vl),          w03 = svld1_f32(pt, wp + 3*vl);
                 const svfloat32_t w10 = svld1_f32(pt, wp + cn),     w11 = svld1_f32(pt, wp + cn + vl),     w12 = svld1_f32(pt, wp + cn + 2*vl),     w13 = svld1_f32(pt, wp + cn + 3*vl);
                 const svfloat32_t w20 = svld1_f32(pt, wp + 2*cn),   w21 = svld1_f32(pt, wp + 2*cn + vl),   w22 = svld1_f32(pt, wp + 2*cn + 2*vl),   w23 = svld1_f32(pt, wp + 2*cn + 3*vl);
                 const svfloat32_t w30 = svld1_f32(pt, wp + 3*cn),   w31 = svld1_f32(pt, wp + 3*cn + vl),   w32 = svld1_f32(pt, wp + 3*cn + 2*vl),   w33 = svld1_f32(pt, wp + 3*cn + 3*vl);
-                int64_t t = th;
+                int64_t t = 0;
                 for (; t + 2 <= T; t += 2) {
-                    const float * r[5];   // rows t - hist + k*dil for both tokens: tap k of token t+1 is row r[k] + one token
-                    for (int k = 0; k < 4; k++) r[k] = (const float *) ((const char *) x->data + (t + k * dil - hist) * x->nb[1] + s * x->nb[2]) + c0 + c;
-                    const size_t nx = x->nb[1] / sizeof(float);
+                    const float * p[4], * q[4];   // tap rows of tokens t and t+1
+                    for (int k = 0; k < 4; k++) { p[k] = rowp(s, t + k * dil - hist) + c; q[k] = rowp(s, t + 1 + k * dil - hist) + c; }
 #define DC_ACC(V, OFF) \
-                    svfloat32_t a##V = svmul_f32_x(pt, w0##V, svld1_f32(pt, r[0] + (OFF))); \
-                    a##V = svmla_f32_x(pt, a##V, w1##V, svld1_f32(pt, r[1] + (OFF))); \
-                    a##V = svmla_f32_x(pt, a##V, w2##V, svld1_f32(pt, r[2] + (OFF))); \
-                    a##V = svmla_f32_x(pt, a##V, w3##V, svld1_f32(pt, r[3] + (OFF)));
+                    svfloat32_t a##V = svmul_f32_x(pt, w0##V, svld1_f32(pt, p[0] + (OFF))); \
+                    a##V = svmla_f32_x(pt, a##V, w1##V, svld1_f32(pt, p[1] + (OFF))); \
+                    a##V = svmla_f32_x(pt, a##V, w2##V, svld1_f32(pt, p[2] + (OFF))); \
+                    a##V = svmla_f32_x(pt, a##V, w3##V, svld1_f32(pt, p[3] + (OFF)));
 #define DC_ACC2(V, OFF) \
-                    svfloat32_t b##V = svmul_f32_x(pt, w0##V, svld1_f32(pt, r[0] + nx + (OFF))); \
-                    b##V = svmla_f32_x(pt, b##V, w1##V, svld1_f32(pt, r[1] + nx + (OFF))); \
-                    b##V = svmla_f32_x(pt, b##V, w2##V, svld1_f32(pt, r[2] + nx + (OFF))); \
-                    b##V = svmla_f32_x(pt, b##V, w3##V, svld1_f32(pt, r[3] + nx + (OFF)));
+                    svfloat32_t b##V = svmul_f32_x(pt, w0##V, svld1_f32(pt, q[0] + (OFF))); \
+                    b##V = svmla_f32_x(pt, b##V, w1##V, svld1_f32(pt, q[1] + (OFF))); \
+                    b##V = svmla_f32_x(pt, b##V, w2##V, svld1_f32(pt, q[2] + (OFF))); \
+                    b##V = svmla_f32_x(pt, b##V, w3##V, svld1_f32(pt, q[3] + (OFF)));
                     DC_ACC(0, 0) DC_ACC(1, vl) DC_ACC(2, 2*vl) DC_ACC(3, 3*vl)
                     DC_ACC2(0, 0) DC_ACC2(1, vl) DC_ACC2(2, 2*vl) DC_ACC2(3, 3*vl)
 #undef DC_ACC
@@ -13358,7 +13366,7 @@ void ggml_compute_forward_dconv_causal(const ggml_compute_params * params, ggml_
                 }
                 for (; t < T; t++) for (int64_t v = 0; v < 4; v++) one(s, t, c + v * vl);
             }
-            for (int64_t t = th; t < T; t++) for (int64_t c = cfull; c < cn; c += vl) one(s, t, c);
+            for (int64_t t = 0; t < T; t++) for (int64_t c = cfull; c < cn; c += vl) one(s, t, c);
             if (act) {
                 for (int64_t t = 0; t < T; t++) {
                     float * y = (float *) ((char *) dst->data + t * dst->nb[1] + s * dst->nb[2]) + c0;

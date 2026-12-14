@@ -75,6 +75,7 @@ int main() {
         bad += run(1024, 40, 1, 4, 2, true, true, nth, false);          // PLE: F16 weights, dilation 2
         bad += run(1000, 23, 2, 4, 3, true, true, nth, false);          // dilation 3, two sequences, ragged channels
         bad += run(256, 9, 1, 4, 3, false, true, nth, false);           // exactly hist new tokens
+        bad += run(512, 300, 1, 4, 64, true, true, nth, false);         // long history (dilation 64: 192 history tokens)
     }
     printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
     return bad != 0;

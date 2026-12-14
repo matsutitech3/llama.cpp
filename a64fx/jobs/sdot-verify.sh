@@ -120,6 +120,7 @@ set -u
 #   dsD    : fused hc combine perplexity shift: GGML_CHK value checksums of the first prefill graph (perplexity, 1 x 512) and of a
 #            decode graph (greedy completion), LLAMA_HC_POST_X=1 vs 0, compared by node name (first divergent nodes); then
 #            perplexity 32 x 512 both ways and pp512 / tg128 mirrored (prefill fix: sigmoids cached)            expected ~25 min
+#   dsP    : direct conv, delta-net and dilated PLE calls timed apart (LLAMA_DCONV_PLE=0), pp512/pp4096 mirrored  ~12 min
 #   dsO    : direct conv (L1-set-aliasing fix: x rows loaded once, 3-row window in registers): test, KL divergence all on vs off, pp512/pp4096 mirrored, per call  ~15 min
 #   dsM    : prefill changes after the conv-store ordering fix: KL divergence of each alone and all together vs all off, next to
 #            a rounding-only change; 4 x 2048 perplexity at ubatch 512                                       expected ~15 min
@@ -707,6 +708,24 @@ q40c)
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
   t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
+dsP)
+  # direct conv: delta-net (60 calls) and dilated PLE (2 calls) timed apart, PLE history gathered once; pp512/pp4096 mirrored  ~12 min
+  OFF="LLAMA_DCONV=0 GGML_F32GEMM=0 GGML_SDOT_G1=0"
+  medu() { python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    if s: print('    pp%-5d median %8.2f  min %8.2f  max %8.2f tok/s' % (d['n_prompt'], st.median(s), min(s), max(s)))"; }
+  prof() { env "$@" GGML_OP_PROF=2 GGML_OP_PROF_SKIP=2 timeout -s KILL 600 $BENCH -p 512 -n 0 -r 4 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | grep -E "per decode|DCONV|IM2COL|f16 K=4|SSM_CONV|CONCAT\[f32 ne=5" | cut -c1-170; }
+  echo "-- test-dconv: $($B/test-dconv 2>&1 | grep -E 'FAIL|ALL OK' | tail -n 1)"
+  echo "-- PLE conv shape: $(timeout -s KILL 300 $BENCH -p 8 -n 0 -r 1 2>&1 | grep -iE 'ple_(ngram|conv)' | tr -s ' ' | tr '\n' ' ')"
+  echo "== pp512 op profile, all on (DCONV: 60 delta-net + 2 PLE calls)"; prof
+  echo "== pp512 op profile, PLE on the old path (DCONV: the 60 delta-net calls alone)"; prof LLAMA_DCONV_PLE=0
+  echo "== pp512 / pp4096 (ubatch 512), 3 reps, mirrored"
+  for x in on off off on; do echo "-- $x"; if [ $x = on ]; then E=""; else E="$OFF"; fi
+    env $E timeout -s KILL 900 $BENCH -p 512,4096 -n 0 -r 3 -o jsonl 2>/dev/null | medu; done ;;
 dsO)
   # direct conv with 4 x 2 register blocks: test, KL divergence vs all off, pp512 / pp4096 on vs off mirrored, per-call time   ~15 min
   D=/tmp/dso-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt

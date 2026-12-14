@@ -1611,7 +1611,8 @@ ggml_tensor * llama_model_qwen4exp::graph::build_ple(
     ggml_tensor * w = model.layers[il].ple_conv1d;
 
     // prefill: the direct dilated conv with the silu folded in, [hc_dim, n_seq_tokens, n_seqs]
-    ggml_tensor * direct = build_dconv(inp, inp->mctx->get_p_l(il), normalized, w, hist, (int) dil, hc_dim, true, il);
+    static const bool dconv_ple = !(getenv("LLAMA_DCONV_PLE") && atoi(getenv("LLAMA_DCONV_PLE")) == 0);   // =0: the delta-net only
+    ggml_tensor * direct = dconv_ple ? build_dconv(inp, inp->mctx->get_p_l(il), normalized, w, hist, (int) dil, hc_dim, true, il) : nullptr;
     if (direct) {
         ggml_tensor * conv_out = ggml_reshape_3d(ctx0, direct, n_embd, hc, n_tokens);
         cb(conv_out, "ple_conv_out", il);
