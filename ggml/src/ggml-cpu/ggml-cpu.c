@@ -4196,7 +4196,8 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
     if (g_tl_k < 0) { const char * e = getenv("GGML_TL"); g_tl_k = e ? atoi(e) : 0; }
     const int tl_on = g_tl_k > 0 && atomic_load(&g_tl_graph) + 1 == g_tl_k && state->ith < TL_MAXT;
     if (g_chk_k < 0 && state->ith == 0) { const char * e = getenv("GGML_CHK"); g_chk_k = e ? atoi(e) : 0; }
-    const int chk_on = g_chk_k > 0 && atomic_load(&g_tl_graph) + 1 == g_chk_k && state->ith == 0;
+    const int chk_graph = g_chk_k > 0 && atomic_load(&g_tl_graph) + 1 == g_chk_k;   // every thread: the extra barrier below
+    const int chk_on = chk_graph && state->ith == 0;
     // allocate and touch the event buffer one graph early: faulting 256 KB per thread inside the recorded graph (48 threads at once,
     // on the process's memory-map lock) put 10-20 ms stalls into MoE nodes of the recorded graph (FX700, dsA / dsB)
     if (g_tl_k > 1 && atomic_load(&g_tl_graph) + 2 == g_tl_k && state->ith < TL_MAXT && !g_tl_buf[state->ith]) {
@@ -4300,13 +4301,18 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
             tp->ec    = GGML_STATUS_ABORTED;
         }
 
+        bool synced = false;
         if (node_n + 1 < cgraph->n_nodes) {
             struct ggml_tensor * nx = tiny ? ggml_cpu_next_node(cgraph, node_n) : NULL;
             if (!(nx && ggml_cpu_node_tiny(nx))) {
                 ggml_barrier(state->threadpool);
+                synced = true;
             }
         }
         if (chk_on && !batched) ggml_chk_node(cgraph->nodes[node_n], node_n);   // complete: after its barrier, or computed by thread 0 (tiny)
+        // the other threads must not start the next node while thread 0 reads this one: the next node may write it in place
+        // (SILU on SSM_CONV, MUL on RMS_NORM, ...), which made decode checksums differ run to run at 48 threads but not at 1
+        if (chk_graph && !batched && synced) ggml_barrier(state->threadpool);
         if (tl_on && g_tl_cnt[state->ith] < TL_MAXN) {
             struct tl_ev * ev = &g_tl_buf[state->ith][g_tl_cnt[state->ith]++];
             ev->node = tl_node; ev->flags = (int16_t) ((tiny ? 1 : 0) | (batched ? 2 : 0) | (n_fused > 0 ? 4 : 0)); ev->t0 = tl_t0; ev->t1 = tl_t1; ev->t2 = tl_now();
