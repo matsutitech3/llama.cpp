@@ -3953,7 +3953,8 @@ void ggml_cl_mul_mat_id(ggml_backend_t backend, const ggml_tensor * src0, const 
 //   GGML_OPENCL_COEXEC_WG=<work groups> (default 16)
 //   GGML_OPENCL_COEXEC_IDLE=<idle polls before a resident work group exits> (default 2^17)
 //   GGML_OPENCL_COEXEC_BACKOFF=<delay iterations between idle polls> (default 32)
-//   GGML_OPENCL_COEXEC_JOBS=<jobs per resident work group before it exits> (default 2048; Windows TDR)
+//   GGML_OPENCL_COEXEC_ROTATE_MS=<age at which the resident instance is replaced> (default 100; Windows TDR ~2 s)
+//   GGML_OPENCL_COEXEC_JOBS=<jobs per resident work group before it exits> (default 2^20)
 #include "ggml-cpu.h"
 
 #include <chrono>
@@ -3962,7 +3963,7 @@ namespace {
 
 constexpr int CX_TAG_SHIFT = 20;
 constexpr int CX_TAG_MASK  = 0x7FF;
-constexpr int CX_TNEXT = 0, CX_TDONE = 16, CX_DONE = 32, CX_ALIVE = 48, CX_P = 64;
+constexpr int CX_TNEXT = 0, CX_TDONE = 16, CX_DONE = 32, CX_ALIVE = 48, CX_P = 64, CX_EPOCH = 96;
 constexpr int CX_NSLOT = 16;
 constexpr size_t CX_MAXP = 64, CX_MAXR = 32, CX_MAXK = 8192, CX_MAXOUT = 64 * 16384;   // CX_MAXK = CX_LMAXK of the kernel
 // fine-grained SVM layout (bytes)
@@ -3983,7 +3984,10 @@ struct cl_coexec_state {
     float frac       = 0.0f;
     bool  persistent = true;
     bool  check      = false;
-    int   n_wg = 16, max_idle = 1 << 17, max_jobs = 2048, backoff = 32;
+    int   n_wg = 16, max_idle = 1 << 17, max_jobs = 1 << 20, backoff = 32;
+    double rotate_us = 100e3;   // replace the resident instance this often (Windows TDR ~2 s per kernel)
+    int    epoch = 0;
+    cx_clock::time_point t_launch;
     char * svm = nullptr;
     int  * ctl = nullptr;
     cl_mem slots[CX_NSLOT] = {};
@@ -3996,7 +4000,7 @@ struct cl_coexec_state {
     std::vector<float *> dst_rows;
     std::vector<uint8_t> need_row;
     // stats
-    long   n_submit = 0, n_pairs = 0, n_skip = 0, n_launch = 0, n_quiesce = 0, n_recover = 0;
+    long   n_submit = 0, n_pairs = 0, n_skip = 0, n_launch = 0, n_quiesce = 0, n_recover = 0, n_rotate = 0;
     double t_submit = 0, t_wait = 0, t_copy = 0;
     long   n_check_rows = 0, n_check_bad = 0;
     double check_max = 0, check_sum = 0;
@@ -4045,6 +4049,7 @@ void cx_launch(int start_tag) {
     CL_CHECK(clSetKernelArg(k, 24, sizeof(int), &S.max_idle));
     CL_CHECK(clSetKernelArg(k, 25, sizeof(int), &S.max_jobs));
     CL_CHECK(clSetKernelArg(k, 26, sizeof(int), &S.backoff));
+    CL_CHECK(clSetKernelArg(k, 27, sizeof(int), &S.epoch));
     if (S.ev) {
         CL_CHECK(clReleaseEvent(S.ev));
         S.ev = nullptr;
@@ -4052,6 +4057,7 @@ void cx_launch(int start_tag) {
     const size_t g = (size_t) S.n_wg * 64, l = 64;
     CL_CHECK(clEnqueueNDRangeKernel(S.queue, k, 1, NULL, &g, &l, 0, NULL, &S.ev));
     CL_CHECK(clFlush(S.queue));
+    S.t_launch = cx_clock::now();
     S.n_launch++;
 }
 
@@ -4097,8 +4103,9 @@ void cx_wait_done() {
     while (cx_load_acq(&S.ctl[CX_DONE]) != S.tag) {
         if ((++spins & 4095) == 0) {
             const double us = cx_us(t0, cx_clock::now());
-            // every resident work group left (idle or job limit) around the time the job was published: start another
-            if (S.persistent && us > 500.0 && cx_load_acq(&S.ctl[CX_ALIVE]) == 0 && cx_instance_done()) {
+            // every resident work group left (idle or job limit) around the time the job was published: start another.
+            // cx_instance_done() aborts with the error if the instance was killed (e.g. by a GPU reset).
+            if (S.persistent && us > 500.0 && cx_instance_done() && cx_load_acq(&S.ctl[CX_ALIVE]) == 0) {
                 cx_launch((S.tag - 1) & CX_TAG_MASK);
                 S.n_recover++;
             }
@@ -4278,6 +4285,14 @@ void cx_wait(void * /*vctx*/, ggml_tensor * /*op*/) {
     S.t_wait += cx_us(t0, t1);
     S.t_copy += cx_us(t1, cx_clock::now());
     S.pending = false;
+    // rotate the resident instance well before the Windows GPU timeout: the old work groups leave at their next poll,
+    // the new instance (queued behind them) takes over; no job is in flight here
+    if (S.persistent && S.ev && cx_us(S.t_launch, cx_clock::now()) > S.rotate_us) {
+        S.epoch++;
+        cx_store_rel(&S.ctl[CX_EPOCH], S.epoch);
+        cx_launch(S.tag);
+        S.n_rotate++;
+    }
 }
 
 void cx_atexit() {
@@ -4286,8 +4301,8 @@ void cx_atexit() {
     if (S.n_submit || S.n_skip) {
         const double n = (double) std::max(S.n_submit, 1L);
         fprintf(stderr, "ggml_opencl: co-execution: %ld MUL_MAT_ID ops shared with the GPU (%ld expert rows), %ld not eligible; "
-                        "%ld launches, %ld quiesces, %ld recoveries; per op: submit %.1f us, wait %.1f us, copy %.1f us\n",
-                S.n_submit, S.n_pairs, S.n_skip, S.n_launch, S.n_quiesce, S.n_recover, S.t_submit / n, S.t_wait / n, S.t_copy / n);
+                        "%ld launches (%ld rotations), %ld quiesces, %ld recoveries; per op: submit %.1f us, wait %.1f us, copy %.1f us\n",
+                S.n_submit, S.n_pairs, S.n_skip, S.n_launch, S.n_rotate, S.n_quiesce, S.n_recover, S.t_submit / n, S.t_wait / n, S.t_copy / n);
         if (S.check) {
             fprintf(stderr, "ggml_opencl: co-execution check: %ld rows, rel err mean %.3g max %.3g, %ld above 5e-2\n",
                     S.n_check_rows, S.check_sum / std::max(S.n_check_rows, 1L), S.check_max, S.n_check_bad);
@@ -4405,7 +4420,8 @@ void ggml_cl_coexec_register(ggml_backend_opencl_context * backend_ctx) {
     S.n_wg       = std::max(1, cx_env_int("GGML_OPENCL_COEXEC_WG", 16));
     S.max_idle   = std::max(1024, cx_env_int("GGML_OPENCL_COEXEC_IDLE", 1 << 17));
     S.backoff    = std::max(0, cx_env_int("GGML_OPENCL_COEXEC_BACKOFF", 32));
-    S.max_jobs   = std::max(1, cx_env_int("GGML_OPENCL_COEXEC_JOBS", 2048));
+    S.max_jobs   = std::max(1, cx_env_int("GGML_OPENCL_COEXEC_JOBS", 1 << 20));
+    S.rotate_us  = 1e3 * std::max(1, cx_env_int("GGML_OPENCL_COEXEC_ROTATE_MS", 100));
     static ggml_cpu_coexec cx = { cx_submit, cx_wait, nullptr, false };
     cx.wait_after_all = S.check;
     set(&cx);

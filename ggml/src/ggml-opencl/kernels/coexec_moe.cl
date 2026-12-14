@@ -9,8 +9,9 @@
 //
 // One kernel serves two modes:
 //   persistent = 1: launched once and kept running; the CPU hands it a job per MUL_MAT_ID through fine-grained SVM
-//                   (no kernel launch per op). Work groups exit when idle for max_idle polls or after max_jobs jobs
-//                   (Windows TDR); the host relaunches on demand.
+//                   (no kernel launch per op). Work groups exit when idle for max_idle polls, after max_jobs jobs,
+//                   or when the host bumps ctl[CX_EPOCH]: the host rotates instances every ~100 ms because Windows
+//                   resets the GPU (TDR) when one kernel runs for about 2 s (m57b: jobs stopped after ~1800 ops).
 //   persistent = 0: launched per job (baseline, same code path).
 //
 // Job protocol (ctl is fine-grained SVM with atomics, shared with the CPU):
@@ -32,6 +33,7 @@
 #define CX_DONE  32
 #define CX_ALIVE 48
 #define CX_P     64
+#define CX_EPOCH 96
 #define CX_LMAXK 8192   // largest ne00 (local memory staging of one q8_1 row)
 
 #define CX_LD(p)     atomic_load_explicit((volatile GQ atomic_int *) (p), memory_order_relaxed, memory_scope_all_svm_devices)
@@ -130,7 +132,8 @@ kernel void kernel_coexec_moe(
         int persistent,
         int max_idle,
         int max_jobs,
-        int backoff) {    // delay between idle polls (iterations), so that idle work groups do not saturate the fabric
+        int backoff,      // delay between idle polls (iterations), so that idle work groups do not saturate the fabric
+        int epoch) {      // this instance's epoch: work groups leave once ctl[CX_EPOCH] differs
     local int l_v;
     local volatile int l_spin;
     local uint  l_qa[CX_LMAXK / 4];
@@ -152,6 +155,10 @@ kernel void kernel_coexec_moe(
         if (lid == 0) {
             int v, spins = 0;
             for (;;) {
+                if (CX_LD(ctl + CX_EPOCH) != epoch) {
+                    v = -1;    // superseded by a newer instance
+                    break;
+                }
                 v = atomic_load_explicit(tnext, memory_order_acquire, memory_scope_all_svm_devices);
                 if ((v >> CX_TAG_SHIFT) != tag) {
                     break;
