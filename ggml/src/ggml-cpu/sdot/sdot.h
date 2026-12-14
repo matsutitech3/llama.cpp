@@ -18,6 +18,26 @@ void ggml_sdot_glu_compute(const struct ggml_compute_params * params, struct ggm
 // Decode MUL_MAT whose input is SILU(x * s): x (one F32 row of K values) is read raw and SILU(x * s) is applied while the
 // activations are quantized, so the SCALE and SILU nodes in front of it need no pass of their own. Results are bit-identical
 // to SCALE -> SILU -> MUL_MAT (same SVE silu, exact scale). Call on every thread; returns without work when not eligible.
+// Static decode engine, stage 1: one MoE FFN sublayer at decode (one token) as a single persistent pass over nth threads
+// instead of ~15 graph nodes with full barriers. Four CMG groups: every thread quantizes x itself; phase A splits the router rows
+// and the shared expert's gate/up tiles by bytes over all threads; one global sync; every thread does the softmax / top-k itself;
+// phase B: CMG g takes routed experts g, g+4 (gate/up + SwiGLU), prefetches its down tiles, syncs within the CMG only; phase C:
+// down projections into a per-CMG partial (the shared expert's down tiles split over all threads); one global sync; phase D sums.
+struct ggml_sdot_moe_layer {
+    const struct ggml_tensor * router;                       // F32 [K, E]
+    const struct ggml_tensor * gate, * up, * down;           // SDOT [K, F, E], [K, F, E], [F, K, E]
+    const struct ggml_tensor * sh_gate, * sh_up, * sh_down;  // SDOT [K, Fs], [K, Fs], [Fs, K]; or NULL
+    const struct ggml_tensor * sh_gate_inp;                  // F32 [K]: y += sigmoid(sh_gate_inp . x) * shared expert; or NULL
+    int   n_used;
+    float w_scale;                                           // routed weights: softmax over the selected (normalized) times this
+};
+struct ggml_sdot_moe_ctx;
+struct ggml_sdot_moe_ctx * ggml_sdot_moe_ctx_new(int nth);
+void ggml_sdot_moe_ctx_free(struct ggml_sdot_moe_ctx * c);
+// every thread ith in [0, nth) calls this for the same token; y [K] complete when it returns on every thread
+void ggml_sdot_moe_decode(struct ggml_sdot_moe_ctx * c, const struct ggml_sdot_moe_layer * L, const float * x, float * y, int ith);
+// the ctx's global barrier, for callers driving their own threads
+void ggml_sdot_moe_barrier(struct ggml_sdot_moe_ctx * c, int ith);
 bool ggml_sdot_xsilu_eligible(const struct ggml_tensor * mm, const struct ggml_tensor * x, int nth);
 void ggml_sdot_xsilu_compute(const struct ggml_compute_params * params, struct ggml_tensor * mm, const struct ggml_tensor * x, float s);
 #ifdef __cplusplus

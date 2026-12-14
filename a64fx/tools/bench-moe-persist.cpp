@@ -1,0 +1,176 @@
+// bench-moe-persist: one MoE FFN sublayer at decode (one token), Qwen4-35B-A3B shape, as
+//   (a) the ggml graph the model builds (router, softmax, top-k, weights, gate/up MUL_MAT_ID + SwiGLU, down, weighted sum,
+//       shared expert with its sigmoid gate) on the CPU backend with SDOT weights, a 48-thread pool;
+//   (b) the persistent pass ggml_sdot_moe_decode on 48 pinned threads (stage 1 of the static decode engine).
+// NL layers of random Q4_G64 weights (453 MB each) and NX inputs rotate, so every call reads its experts from memory as in a
+// real token. Prints us per sublayer, the bytes it must read, the effective bandwidth, and (a) vs (b) on the same layer and x.
+//   bench-moe-persist [NL=8] [reps=400] [nth=48]      (BMP_SMALL=1: K 512, F 128, 32 experts, for an emulator)
+#include "ggml.h"
+#include "ggml-cpu.h"
+#include "ggml-backend.h"
+#include "ggml-alloc.h"
+#include "../../ggml/src/ggml-cpu/sdot/sdot.h"
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <random>
+#include <thread>
+#include <vector>
+#include <pthread.h>
+#include <sched.h>
+
+static int64_t K = 2048, F = 512, E = 256, NU = 8, FS = 512;
+static const int64_t NX = 16;
+static const ggml_type WT = GGML_TYPE_Q4_G64;
+static std::mt19937 rng(5);
+
+// random but well-formed Q4_G64 rows: per 64 values fp16 d, fp16 m (<= 0), 32 bytes of nibbles
+static std::vector<uint8_t> rand_q(int64_t n_rows, int64_t ncol) {
+    const size_t rb = ggml_row_size(WT, ncol);
+    std::vector<uint8_t> v(rb * n_rows);
+    std::uniform_int_distribution<int> b(0, 255);
+    for (int64_t r = 0; r < n_rows; r++) {
+        uint8_t * row = v.data() + r * rb;
+        for (int64_t blk = 0; blk < ncol / 64; blk++) {
+            uint8_t * p = row + blk * 36;
+            const ggml_fp16_t d = ggml_fp32_to_fp16(0.004f + 0.002f * (b(rng) & 7) / 7.0f), m = ggml_fp32_to_fp16(-0.03f);
+            memcpy(p, &d, 2); memcpy(p + 2, &m, 2);
+            for (int i = 4; i < 36; i++) p[i] = (uint8_t) b(rng);
+        }
+    }
+    return v;
+}
+
+struct layer {
+    ggml_context * cw = nullptr; ggml_backend_buffer_t bw = nullptr, bf = nullptr;
+    ggml_tensor * router, * gate, * up, * down, * sg, * su, * sd, * sgi;
+};
+
+static layer make_layer(ggml_backend_buffer_type_t bs) {
+    layer L;
+    ggml_init_params ip = { 64 * ggml_tensor_overhead(), nullptr, true };
+    L.cw = ggml_init(ip);
+    ggml_context * cf = ggml_init(ip);
+    L.gate = ggml_new_tensor_3d(L.cw, WT, K, F, E); L.up = ggml_new_tensor_3d(L.cw, WT, K, F, E); L.down = ggml_new_tensor_3d(L.cw, WT, F, K, E);
+    L.sg = ggml_new_tensor_2d(L.cw, WT, K, FS); L.su = ggml_new_tensor_2d(L.cw, WT, K, FS); L.sd = ggml_new_tensor_2d(L.cw, WT, FS, K);
+    L.router = ggml_new_tensor_2d(cf, GGML_TYPE_F32, K, E); L.sgi = ggml_new_tensor_2d(cf, GGML_TYPE_F32, K, 1);
+    L.bw = ggml_backend_alloc_ctx_tensors_from_buft(L.cw, bs);
+    L.bf = ggml_backend_alloc_ctx_tensors_from_buft(cf, ggml_backend_cpu_buffer_type());
+    for (ggml_tensor * t : { L.gate, L.up, L.down, L.sg, L.su, L.sd }) {
+        const int64_t rows = t->ne[1] * t->ne[2];
+        // the SDOT upload drops the source pages after converting: one fresh vector per tensor
+        std::vector<uint8_t> q = rand_q(rows, t->ne[0]);
+        ggml_backend_tensor_set(t, q.data(), 0, q.size());
+    }
+    std::normal_distribution<float> nd(0.f, 0.03f);
+    std::vector<float> r(K * E); for (auto & v : r) v = nd(rng);
+    ggml_backend_tensor_set(L.router, r.data(), 0, r.size() * 4);
+    std::vector<float> s(K); for (auto & v : s) v = nd(rng);
+    ggml_backend_tensor_set(L.sgi, s.data(), 0, s.size() * 4);
+    return L;
+}
+
+// the graph of build_moe_ffn (softmax gating, weights normalized over the selected) plus the gated shared expert
+struct gbuilt { ggml_context * ctx; ggml_cgraph * gf; ggml_tensor * x, * out; };
+static gbuilt build_graph(const layer & L, float w_scale) {
+    ggml_init_params ip = { (size_t) 64 << 20, nullptr, false };
+    ggml_context * ctx = ggml_init(ip);
+    ggml_tensor * x = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, K, 1);
+    ggml_tensor * logits = ggml_mul_mat(ctx, L.router, x);
+    ggml_tensor * probs = ggml_soft_max(ctx, logits);
+    ggml_tensor * sel = ggml_argsort_top_k(ctx, probs, NU);
+    ggml_tensor * w = ggml_get_rows(ctx, ggml_reshape_3d(ctx, probs, 1, E, 1), sel);
+    w = ggml_reshape_2d(ctx, w, NU, 1);
+    w = ggml_div(ctx, w, ggml_sum_rows(ctx, w));
+    w = ggml_scale(ctx, w, w_scale);
+    w = ggml_reshape_3d(ctx, w, 1, NU, 1);
+    ggml_tensor * x3 = ggml_reshape_3d(ctx, x, K, 1, 1);
+    ggml_tensor * gt = ggml_mul_mat_id(ctx, L.gate, x3, sel);
+    ggml_tensor * upv = ggml_mul_mat_id(ctx, L.up, x3, sel);
+    ggml_tensor * h = ggml_swiglu_split(ctx, gt, upv);
+    ggml_tensor * dn = ggml_mul_mat_id(ctx, L.down, h, sel);
+    dn = ggml_mul(ctx, dn, w);
+    ggml_tensor * moe = ggml_view_2d(ctx, dn, K, 1, dn->nb[2], 0);
+    for (int i = 1; i < NU; i++) moe = ggml_add(ctx, moe, ggml_view_2d(ctx, dn, K, 1, dn->nb[2], i * dn->nb[1]));
+    ggml_tensor * sh = ggml_mul_mat(ctx, L.sd, ggml_swiglu_split(ctx, ggml_mul_mat(ctx, L.sg, x), ggml_mul_mat(ctx, L.su, x)));
+    ggml_tensor * sgate = ggml_sigmoid(ctx, ggml_mul_mat(ctx, L.sgi, x));
+    ggml_tensor * out = ggml_add(ctx, moe, ggml_mul(ctx, sh, sgate));
+    ggml_cgraph * gf = ggml_new_graph(ctx);
+    ggml_build_forward_expand(gf, out);
+    return { ctx, gf, x, out };
+}
+
+static void pin(int cpu) {
+    cpu_set_t s; CPU_ZERO(&s); CPU_SET(cpu, &s);
+    pthread_setaffinity_np(pthread_self(), sizeof(s), &s);
+}
+
+int main(int argc, char ** argv) {
+    const int NL = argc > 1 ? atoi(argv[1]) : 8, reps = argc > 2 ? atoi(argv[2]) : 400, nth = argc > 3 ? atoi(argv[3]) : 48;
+    const float w_scale = 1.0f;
+    if (getenv("BMP_SMALL")) { K = 512; F = 128; E = 32; FS = 128; }   // emulator-sized check
+    ggml_time_init();
+    ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
+    if (!bs) { printf("no SDOT buffer type\nFAILED\n"); return 1; }
+    const int64_t t_load = ggml_time_us();
+    std::vector<layer> Ls; for (int l = 0; l < NL; l++) Ls.push_back(make_layer(bs));
+    std::vector<std::vector<float>> xs(NX, std::vector<float>(K));
+    std::normal_distribution<float> nx(0.f, 1.f);
+    for (auto & x : xs) for (auto & v : x) v = nx(rng);
+    printf("setup: %d layers of %.0f MB in %.1f s\n", NL, (3.0 * K * F * E + 3.0 * K * FS) * 36 / 64 / 1e6, (ggml_time_us() - t_load) / 1e6);
+    const double bytes = (double) K * E * 4 + K * 4 + (double) NU * 3 * K * F * 36 / 64 + 3.0 * K * FS * 36 / 64;
+    printf("bytes per sublayer: %.2f MB (router F32 %.2f MB, 8 routed experts %.2f MB, shared expert %.2f MB); at 900 GB/s: %.1f us\n",
+           bytes / 1e6, K * E * 4 / 1e6, NU * 3.0 * K * F * 36 / 64 / 1e6, 3.0 * K * FS * 36 / 64 / 1e6, bytes / 900e3);
+
+    // (a) graph
+    std::vector<gbuilt> gs; for (auto & L : Ls) gs.push_back(build_graph(L, w_scale));
+    ggml_threadpool_params tpp = ggml_threadpool_params_default(nth);
+    for (int i = 0; i < nth; i++) tpp.cpumask[i] = true;
+    tpp.strict_cpu = true; tpp.poll = 100;
+    ggml_threadpool * tp = ggml_threadpool_new(&tpp);
+    std::vector<ggml_cplan> plans; std::vector<std::vector<uint8_t>> works;
+    for (auto & g : gs) { plans.push_back(ggml_graph_plan(g.gf, nth, tp)); works.emplace_back(plans.back().work_size + 64); plans.back().work_data = works.back().data(); }
+    auto run_graph = [&](int l, int xi) { memcpy(gs[l].x->data, xs[xi].data(), K * 4); ggml_graph_compute(gs[l].gf, &plans[l]); };
+    for (int r = 0; r < 2 * NL; r++) run_graph(r % NL, r % NX);
+    int64_t t0 = ggml_time_us();
+    for (int r = 0; r < reps; r++) run_graph(r % NL, r % NX);
+    const double us_graph = (double) (ggml_time_us() - t0) / reps;
+    std::vector<float> y_graph(K); run_graph(1 % NL, 3); memcpy(y_graph.data(), gs[1 % NL].out->data, K * 4);
+    ggml_threadpool_free(tp);
+
+    // (b) persistent pass on pinned threads
+    ggml_sdot_moe_ctx * c = ggml_sdot_moe_ctx_new(nth);
+    std::vector<ggml_sdot_moe_layer> ml(NL);
+    for (int l = 0; l < NL; l++) ml[l] = { Ls[l].router, Ls[l].gate, Ls[l].up, Ls[l].down, Ls[l].sg, Ls[l].su, Ls[l].sd, Ls[l].sgi, (int) NU, w_scale };
+    std::vector<float> y(K), y_pers(K);
+    std::atomic<int64_t> t_start{0}, t_end{0};
+    std::vector<std::thread> th;
+    for (int i = 0; i < nth; i++) th.emplace_back([&, i] {
+        pin(i);
+        for (int r = 0; r < 2 * NL; r++) ggml_sdot_moe_decode(c, &ml[r % NL], xs[r % NX].data(), y.data(), i);
+        ggml_sdot_moe_barrier(c, i);
+        if (i == 0) t_start = ggml_time_us();
+        for (int r = 0; r < reps; r++) ggml_sdot_moe_decode(c, &ml[r % NL], xs[r % NX].data(), y.data(), i);
+        ggml_sdot_moe_barrier(c, i);
+        if (i == 0) t_end = ggml_time_us();
+        ggml_sdot_moe_decode(c, &ml[1 % NL], xs[3].data(), y_pers.data(), i);
+        ggml_sdot_moe_barrier(c, i);
+    });
+    for (auto & t : th) t.join();
+    const double us_pers = (double) (t_end - t_start) / reps;
+    ggml_sdot_moe_ctx_free(c);
+
+    double md = 0, mr = 0, se = 0, sr = 0;
+    for (int64_t i = 0; i < K; i++) {
+        const double d = y_pers[i] - y_graph[i];
+        md = std::max(md, std::fabs(d)); mr = std::max(mr, (double) std::fabs(y_graph[i])); se += d * d; sr += (double) y_graph[i] * y_graph[i];
+    }
+    const double rel = std::sqrt(se / sr);
+    printf("graph (ggml ops, %d-thread pool):    %8.1f us per sublayer  %6.1f GB/s\n", nth, us_graph, bytes / us_graph / 1e3);
+    printf("persistent (ggml_sdot_moe_decode):   %8.1f us per sublayer  %6.1f GB/s  (%.2fx)\n", us_pers, bytes / us_pers / 1e3, us_graph / us_pers);
+    printf("persistent vs graph, same layer and x: relative RMS %.2e, max |diff| %.3g of max |y| %.3g  %s\n", rel, md, mr, rel < 1e-3 ? "OK" : "FAIL");
+    printf(rel < 1e-3 ? "ALL OK\n" : "FAILED\n");
+    return rel < 1e-3 ? 0 : 1;
+}

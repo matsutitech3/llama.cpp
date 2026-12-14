@@ -12,6 +12,10 @@ bool ggml_sdot_batchable(const struct ggml_tensor *, int) { return false; }
 void ggml_sdot_glu_compute(const struct ggml_compute_params *, struct ggml_tensor *, struct ggml_tensor *, struct ggml_tensor *) {}
 bool ggml_sdot_xsilu_eligible(const struct ggml_tensor *, const struct ggml_tensor *, int) { return false; }
 void ggml_sdot_xsilu_compute(const struct ggml_compute_params *, struct ggml_tensor *, const struct ggml_tensor *, float) {}
+struct ggml_sdot_moe_ctx * ggml_sdot_moe_ctx_new(int) { return nullptr; }
+void ggml_sdot_moe_ctx_free(struct ggml_sdot_moe_ctx *) {}
+void ggml_sdot_moe_decode(struct ggml_sdot_moe_ctx *, const struct ggml_sdot_moe_layer *, const float *, float *, int) {}
+void ggml_sdot_moe_barrier(struct ggml_sdot_moe_ctx *, int) {}
 #else
 
 #include "ggml-backend-impl.h"
@@ -1768,5 +1772,193 @@ extern "C" long ggml_sdot_prefetch(const struct ggml_tensor * op, int ith, int n
         __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(a));
     }
     return hi - lo;
+}
+
+// ---------------------------------------------------------------- static decode engine, stage 1: persistent MoE FFN sublayer
+namespace moe_engine {
+constexpr int GMAX = 4, KMAX = 8192, EMAX = 512, FMAX = 4096, NUSED = 16;
+
+struct alignas(256) bar { std::atomic<int> cnt{0}; std::atomic<int> gen{0}; char pad[248]; };
+
+}  // namespace moe_engine
+
+struct ggml_sdot_moe_ctx {
+    int nth, G, gsz;
+    moe_engine::bar gbar;                   // all threads
+    moe_engine::bar cbar[moe_engine::GMAX]; // per CMG group
+    alignas(256) float logits[moe_engine::EMAX];
+    alignas(256) float shg;                 // shared-expert gate logit
+    alignas(256) float hs[moe_engine::FMAX];                              // shared expert SwiGLU output
+    alignas(256) float he[moe_engine::NUSED][moe_engine::FMAX];           // routed experts' SwiGLU outputs, by selection slot
+    alignas(256) float part[moe_engine::GMAX][moe_engine::KMAX];          // per-CMG partial outputs
+    alignas(256) float ys[moe_engine::KMAX];                              // shared expert's down projection (weighted)
+};
+
+namespace moe_engine {
+static inline void wait(bar & b, int n) {
+    const int g = b.gen.load(std::memory_order_acquire);
+    if (b.cnt.fetch_add(1, std::memory_order_acq_rel) == n - 1) {
+        b.cnt.store(0, std::memory_order_relaxed);
+        b.gen.store(g + 1, std::memory_order_release);
+    } else {
+        while (b.gen.load(std::memory_order_acquire) == g) __asm__ volatile("yield");
+    }
+}
+
+static inline float dot_f32(const float * a, const float * b, int64_t n) {
+    const svbool_t pt = svptrue_b32();
+    svfloat32_t s0 = svdup_n_f32(0), s1 = s0, s2 = s0, s3 = s0;
+    const int64_t vl = svcntw();
+    int64_t i = 0;
+    for (; i + 4 * vl <= n; i += 4 * vl) {
+        s0 = svmla_f32_x(pt, s0, svld1_f32(pt, a + i), svld1_f32(pt, b + i));
+        s1 = svmla_f32_x(pt, s1, svld1_f32(pt, a + i + vl), svld1_f32(pt, b + i + vl));
+        s2 = svmla_f32_x(pt, s2, svld1_f32(pt, a + i + 2 * vl), svld1_f32(pt, b + i + 2 * vl));
+        s3 = svmla_f32_x(pt, s3, svld1_f32(pt, a + i + 3 * vl), svld1_f32(pt, b + i + 3 * vl));
+    }
+    for (; i < n; i += vl) { const svbool_t pg = svwhilelt_b32_s64(i, n); s0 = svmla_f32_m(pg, s0, svld1_f32(pg, a + i), svld1_f32(pg, b + i)); }
+    return svaddv_f32(pt, svadd_f32_x(pt, svadd_f32_x(pt, s0, s1), svadd_f32_x(pt, s2, s3)));
+}
+
+struct wmat { const uint8_t * wq; const uint16_t * ws; int nb; int N; };   // one SDOT matrix (one expert): tiles of 16 rows
+static inline wmat mat(const ggml_tensor * t, int64_t e) {
+    const int nb = (int) (t->ne[0] / 32), N = (int) ((t->ne[1] + 15) / 16);
+    const uint8_t * wq = (const uint8_t *) t->data + (size_t) e * (t->ne[2] > 1 ? t->nb[2] : 0);
+    return { wq, (const uint16_t *) (wq + (size_t) N * nb * 256), nb, N };
+}
+
+template <int MD>
+static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const float * x, float * y, int ith) {
+    constexpr int PFD = 8;
+    const int nth = c->nth, G = c->G, gsz = c->gsz, g = ith / gsz, w = ith % gsz;
+    const int64_t K = L->router->ne[0], E = L->router->ne[1], F = L->gate->ne[1];
+    const int64_t Fs = L->sh_gate ? L->sh_gate->ne[1] : 0;
+    const int nbx = (int) (K / 32);
+    const svbool_t p32 = svptrue_b32();
+
+    // x quantized by every thread into its own records (no sync)
+    alignas(256) uint8_t xr[KMAX / 32 * 64];
+    quant_range(MD == 2, x, xr, 0, nbx);
+
+    // phase A: router rows and the shared expert's gate/up tile pairs, split over all threads by bytes read
+    {
+        const int64_t rb = K * 4, sb = (int64_t) nbx * 2 * (256 + 32);   // router row, shared gate+up tile pair
+        const int64_t Ns = Fs / 16, total = Ns * sb + E * rb + (L->sh_gate_inp ? rb : 0);
+        const int64_t lo = total * ith / nth, hi = total * (ith + 1) / nth;
+        // units in order: shared tile pairs [0, Ns), router rows [0, E), the shared gate row; a unit is ours if it starts in [lo, hi)
+        for (int64_t i = 0, off = 0; i < Ns; i++, off += sb) {
+            if (off < lo || off >= hi) continue;
+            const wmat mg = mat(L->sh_gate, 0), mu = mat(L->sh_up, 0);
+            v_f32 ag, au;
+            kern_pair<PFD, MD>(mg.wq, mg.ws, mu.wq, mu.ws, (int) i, xr, nbx, 0, nbx, ag, au);
+            svst1_f32(p32, c->hs + i * 16, swiglu_v(ag, au));
+        }
+        const int64_t r0 = Ns * sb;
+        for (int64_t e = 0; e < E; e++) {
+            const int64_t off = r0 + e * rb;
+            if (off < lo || off >= hi) continue;
+            c->logits[e] = dot_f32((const float *) ((const char *) L->router->data + e * L->router->nb[1]), x, K);
+        }
+        if (L->sh_gate_inp) {
+            const int64_t off = r0 + E * rb;
+            if (off >= lo && off < hi) c->shg = dot_f32((const float *) L->sh_gate_inp->data, x, K);
+        }
+    }
+    wait(c->gbar, nth);
+
+    // routing, by every thread (same inputs, same result): softmax, top n_used, weights normalized over the selected
+    const int nu = L->n_used;
+    int32_t sel[NUSED]; float sw[NUSED];
+    {
+        float mx = -INFINITY; for (int64_t e = 0; e < E; e++) mx = std::max(mx, c->logits[e]);
+        float p[EMAX]; double sum = 0;
+        for (int64_t e = 0; e < E; e++) { p[e] = expf(c->logits[e] - mx); sum += p[e]; }
+        for (int s = 0; s < nu; s++) {
+            int best = -1; for (int64_t e = 0; e < E; e++) { bool taken = false; for (int q = 0; q < s; q++) taken |= sel[q] == e;
+                if (!taken && (best < 0 || p[e] > p[best])) best = (int) e; }
+            sel[s] = best; sw[s] = (float) (p[best] / sum);
+        }
+        float ws = 0; for (int s = 0; s < nu; s++) ws += sw[s];
+        for (int s = 0; s < nu; s++) sw[s] = sw[s] / ws * L->w_scale;
+    }
+    const float shw = L->sh_gate_inp ? 1.0f / (1.0f + expf(-c->shg)) : 1.0f;
+
+    // phase B: CMG g takes selection slots g, g + G, ...: gate/up + SwiGLU, tiles split over its gsz threads
+    const int64_t Nf = F / 16;
+    int my_slots[NUSED]; int nms = 0;
+    for (int s = g; s < nu; s += G) my_slots[nms++] = s;
+    {
+        const int64_t W = (int64_t) nms * Nf, a = W * w / gsz, b = W * (w + 1) / gsz;
+        for (int64_t i = a; i < b; i++) {
+            const int s = my_slots[i / Nf]; const int64_t rt = i % Nf;
+            const wmat mg = mat(L->gate, sel[s]), mu = mat(L->up, sel[s]);
+            v_f32 ag, au;
+            kern_pair<PFD, MD>(mg.wq, mg.ws, mu.wq, mu.ws, (int) rt, xr, nbx, 0, nbx, ag, au);
+            svst1_f32(p32, c->he[s] + rt * 16, swiglu_v(ag, au));
+        }
+    }
+    // phase C tiles of this thread: output tiles [ta, tb) of K/16 for the CMG's experts; prefetch them while others finish B
+    const int64_t NK = K / 16, ta = NK * w / gsz, tb = NK * (w + 1) / gsz;
+    const int nbf = (int) (F / 32);
+    for (int q = 0; q < nms; q++) {
+        const wmat md = mat(L->down, sel[my_slots[q]]);
+        for (int64_t rt = ta; rt < tb; rt++) {
+            const uint8_t * a = md.wq + (size_t) rt * nbf * 256;
+            for (int j = 0; j < nbf * 256; j += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(a + j));
+            __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(md.ws + (size_t) rt * nbf * 16));
+        }
+    }
+    wait(c->cbar[g], gsz);
+
+    // phase C: down projections of the CMG's experts into its partial; the shared expert's down tiles over all threads
+    {
+        alignas(256) uint8_t hr[NUSED][FMAX / 32 * 64];
+        for (int q = 0; q < nms; q++) quant_range(MD == 2, c->he[my_slots[q]], hr[q], 0, nbf);
+        for (int64_t rt = ta; rt < tb; rt++) {
+            v_f32 acc = svdup_n_f32(0.0f);
+            for (int q = 0; q < nms; q++) {
+                const wmat md = mat(L->down, sel[my_slots[q]]);
+                acc = svmla_f32_x(p32, acc, kern_k<PFD, MD>(md.wq, md.ws, (int) rt, hr[q], nbf, 0, nbf), svdup_n_f32(sw[my_slots[q]]));
+            }
+            svst1_f32(p32, c->part[g] + rt * 16, acc);
+        }
+        if (Fs) {
+            const int64_t sa = NK * ith / nth, sbb = NK * (ith + 1) / nth;
+            if (sa < sbb) {
+                const int nbs = (int) (Fs / 32);
+                alignas(256) uint8_t sr[FMAX / 32 * 64];
+                quant_range(MD == 2, c->hs, sr, 0, nbs);
+                const wmat md = mat(L->sh_down, 0);
+                for (int64_t rt = sa; rt < sbb; rt++)
+                    svst1_f32(p32, c->ys + rt * 16, svmul_n_f32_x(p32, kern_k<PFD, MD>(md.wq, md.ws, (int) rt, sr, nbs, 0, nbs), shw));
+            }
+        }
+    }
+    wait(c->gbar, nth);
+
+    // phase D: y = sum of the CMG partials (+ shared expert), 16-float tiles split over all threads
+    {
+        const int64_t a = NK * ith / nth, b = NK * (ith + 1) / nth;
+        for (int64_t rt = a; rt < b; rt++) {
+            v_f32 s = Fs ? svld1_f32(p32, c->ys + rt * 16) : svdup_n_f32(0.0f);
+            for (int q = 0; q < std::min(G, nu); q++) s = svadd_f32_x(p32, s, svld1_f32(p32, c->part[q] + rt * 16));
+            svst1_f32(p32, y + rt * 16, s);
+        }
+    }
+}
+}  // namespace moe_engine
+
+extern "C" struct ggml_sdot_moe_ctx * ggml_sdot_moe_ctx_new(int nth) {
+    auto * c = new ggml_sdot_moe_ctx();
+    c->nth = nth; c->G = sdot_groups(nth); c->gsz = nth / c->G;
+    return c;
+}
+extern "C" void ggml_sdot_moe_ctx_free(struct ggml_sdot_moe_ctx * c) { delete c; }
+extern "C" void ggml_sdot_moe_barrier(struct ggml_sdot_moe_ctx * c, int) { moe_engine::wait(c->gbar, c->nth); }
+extern "C" void ggml_sdot_moe_decode(struct ggml_sdot_moe_ctx * c, const struct ggml_sdot_moe_layer * L, const float * x, float * y, int ith) {
+    GGML_ASSERT(L->router->ne[0] <= moe_engine::KMAX && L->router->ne[1] <= moe_engine::EMAX && L->gate->ne[1] <= moe_engine::FMAX);
+    GGML_ASSERT(L->n_used <= moe_engine::NUSED && L->router->ne[0] % 64 == 0 && L->gate->ne[1] % 64 == 0);
+    if (sdot_is_g64(L->gate)) moe_engine::decode_t<2>(c, L, x, y, ith);
+    else                      moe_engine::decode_t<0>(c, L, x, y, ith);
 }
 #endif  // SDOT_AVAILABLE
