@@ -67,7 +67,46 @@ static int run(int64_t C, int64_t T, int64_t S, int64_t K, int dil, bool f16w, b
     return ok ? 0 : 1;
 }
 
-int main() {
+// bench: the delta-net conv at model shape (8192 channels x 512 tokens, rows strided as in the fused qkvz output), timed alone
+// on a 48-thread pool: DCONV with and without silu, with strided and contiguous rows, and the old CONCAT -> SSM_CONV -> SILU.
+static void bench(int nth) {
+    const int64_t C = 8192, T = 512, K = 4, hist = 3, XS = 12288;
+    ggml_init_params ip = { (size_t) 512 << 20, nullptr, false };
+    ggml_context * ctx = ggml_init(ip);
+    ggml_tensor * st = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, hist, C, 1);
+    ggml_tensor * xb = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, XS, T);
+    ggml_tensor * xc = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, C, T);
+    ggml_tensor * w  = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, K, C);
+    for (ggml_tensor * t : {st, xb, xc, w}) for (int64_t i = 0; i < ggml_nelements(t); i++) ((float *) t->data)[i] = frand();
+    ggml_tensor * xs3 = ggml_view_3d(ctx, xb, C, T, 1, xb->nb[1], xb->nb[1] * T, 0);
+    ggml_tensor * xc3 = ggml_reshape_3d(ctx, xc, C, T, 1);
+    struct cfg { const char * name; ggml_tensor * out; };
+    std::vector<cfg> cs = {
+        { "DCONV silu, rows strided 48 KiB (model)", ggml_dconv_causal(ctx, st, xs3, w, 1, true) },
+        { "DCONV no silu, rows strided 48 KiB     ", ggml_dconv_causal(ctx, st, xs3, w, 1, false) },
+        { "DCONV silu, contiguous rows 32 KiB     ", ggml_dconv_causal(ctx, st, xc3, w, 1, true) },
+        { "old: CONCAT -> SSM_CONV -> SILU        ", ggml_silu(ctx, ggml_ssm_conv(ctx, ggml_concat(ctx, st, ggml_transpose(ctx, xs3), 0), w)) },
+        { "SILU alone, 8192 x 512                 ", ggml_silu(ctx, xc) },
+    };
+    ggml_threadpool_params tpp = ggml_threadpool_params_default(nth);
+    ggml_threadpool * tp = ggml_threadpool_new(&tpp);
+    for (auto & c : cs) {
+        ggml_cgraph * gf = ggml_new_graph(ctx); ggml_build_forward_expand(gf, c.out);
+        ggml_cplan pl = ggml_graph_plan(gf, nth, tp);
+        std::vector<uint8_t> work(pl.work_size + 64); pl.work_data = work.data();
+        for (int r = 0; r < 3; r++) ggml_graph_compute(gf, &pl);
+        const int reps = 20;
+        const int64_t t0 = ggml_time_us();
+        for (int r = 0; r < reps; r++) ggml_graph_compute(gf, &pl);
+        const double us = (double) (ggml_time_us() - t0) / reps;
+        printf("BENCH nth=%d  %s  %8.1f us per call  (%5.1f GB/s on 32 MiB)\n", nth, c.name, us, 32.0 * 1048576 / us / 1e3);
+    }
+    ggml_threadpool_free(tp);
+    ggml_free(ctx);
+}
+
+int main(int argc, char ** argv) {
+    if (argc > 1 && !strcmp(argv[1], "bench")) { ggml_time_init(); for (int nth : {48, 12, 1}) bench(nth); return 0; }
     int bad = 0;
     for (int nth : {1, 3, 4}) {
         bad += run(8192 / 16, 37, 1, 4, 1, false, true,  nth, true);    // delta-net shape (fewer channels), vs the old graph
