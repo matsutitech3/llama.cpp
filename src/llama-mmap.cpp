@@ -743,7 +743,30 @@ static int llama_stage_range(int src_fd, size_t o0, size_t o1) {
     }
 
     struct statvfs vf;
-    if (statvfs(dir, &vf) != 0 || (size_t) vf.f_bavail * vf.f_frsize < len + ((size_t) 1 << 30)) {
+    auto space_ok = [&] { return statvfs(dir, &vf) == 0 && (size_t) vf.f_bavail * vf.f_frsize >= len + ((size_t) 1 << 30); };
+    if (!space_ok()) {
+        // the node-local disk holds copies of other models (e.g. Q4_0 while Q4_G64 runs): drop the oldest until this one fits,
+        // or the model would read its table from the shared file system (fx03: 179 ms vs 37 ms per 512-token gather).
+        // A copy still mapped by a running process stays readable until it unmaps it. LLAMA_STAGE_EVICT=0 keeps them.
+        static const bool evict = !(getenv("LLAMA_STAGE_EVICT") && atoi(getenv("LLAMA_STAGE_EVICT")) == 0);
+        std::vector<std::pair<time_t, std::string>> olds;
+        if (DIR * d = evict ? opendir(dir) : nullptr) {
+            while (struct dirent * e = readdir(d)) {
+                if (strncmp(e->d_name, "llama-stage-", 12) != 0 || strstr(e->d_name, ".tmp.")) continue;
+                const std::string f = std::string(dir) + "/" + e->d_name;
+                struct stat fs;
+                if (f != name && stat(f.c_str(), &fs) == 0) olds.emplace_back(fs.st_mtime, f);
+            }
+            closedir(d);
+        }
+        std::sort(olds.begin(), olds.end());
+        for (size_t i = 0; i < olds.size() && !space_ok(); i++) {
+            if (unlink(olds[i].second.c_str()) == 0) {
+                fprintf(stderr, "LLAMA_STAGE: removed %s to make room\n", olds[i].second.c_str());
+            }
+        }
+    }
+    if (!space_ok()) {
         fprintf(stderr, "LLAMA_STAGE: %s missing or too small for %.2f GiB, reading the original file\n", dir, len / 1073741824.0);
         return -1;
     }

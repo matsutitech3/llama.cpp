@@ -1,6 +1,7 @@
 #include "gemv.h"
 #include <cstdlib>
 #include <cstdio>
+#include <algorithm>
 
 #if defined(__aarch64__) && defined(__ARM_FEATURE_SVE) && defined(__ARM_FEATURE_SVE_BITS) && __ARM_FEATURE_SVE_BITS == 512
 #define GEMV_AVAILABLE 1
@@ -9,6 +10,8 @@
 #ifndef GEMV_AVAILABLE
 bool ggml_f32_gemv_eligible(const struct ggml_tensor *) { return false; }
 void ggml_f32_gemv_compute(const struct ggml_compute_params *, struct ggml_tensor *) {}
+bool ggml_f32_gemm_eligible(const struct ggml_tensor *) { return false; }
+void ggml_f32_gemm_compute(const struct ggml_compute_params *, struct ggml_tensor *) {}
 void ggml_moe_sum_compute(const struct ggml_compute_params *, const struct ggml_tensor *, struct ggml_tensor *) {}
 void ggml_moe_topk_f32(const float * p, int n, int k, int32_t * ids) {
     float t[1024]; for (int i = 0; i < n; i++) t[i] = p[i];
@@ -142,6 +145,110 @@ void ggml_moe_sum_compute(const struct ggml_compute_params * params, const struc
     }
 }
 
+
+// ---------------------------------------------------------------- f32 GEMM (prefill)
+bool ggml_f32_gemm_eligible(const struct ggml_tensor * dst) {
+    static int en = -1;
+    if (en < 0) { const char * e = getenv("GGML_F32GEMM"); en = e ? atoi(e) : 1; }
+    if (!en) return false;
+    const ggml_tensor * a = dst->src[0], * b = dst->src[1];
+    const int64_t T = b->ne[1] * b->ne[2] * b->ne[3];
+    return a->type == GGML_TYPE_F32 && b->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 && T > gemv_maxt() &&
+           a->ne[2] == 1 && a->ne[3] == 1 && a->ne[0] % 16 == 0 && a->nb[0] == 4 && b->nb[0] == 4 &&
+           ggml_is_contiguous(b) && ggml_is_contiguous(dst) && dst->ne[0] == a->ne[1];
+}
+
+// 4 rows x 6 tokens of dot products over K (multiple of 16): 24 vector accumulators (named: arrays of SVE vectors end up in
+// memory), 4 weight + 1 activation vector live, reduced once at the end
+static inline void gemm_4x6(const float * const * w, const float * const * x, int K, float * out, size_t os) {
+    const svbool_t pg = svptrue_b32();
+    const float * w0 = w[0], * w1 = w[1], * w2 = w[2], * w3 = w[3];
+    v_f32 a00 = svdup_n_f32(0), a01 = a00, a02 = a00, a03 = a00, a04 = a00, a05 = a00;
+    v_f32 a10 = a00, a11 = a00, a12 = a00, a13 = a00, a14 = a00, a15 = a00;
+    v_f32 a20 = a00, a21 = a00, a22 = a00, a23 = a00, a24 = a00, a25 = a00;
+    v_f32 a30 = a00, a31 = a00, a32 = a00, a33 = a00, a34 = a00, a35 = a00;
+    for (int k = 0; k < K; k += 16) {
+        const v_f32 v0 = svld1_f32(pg, w0 + k), v1 = svld1_f32(pg, w1 + k), v2 = svld1_f32(pg, w2 + k), v3 = svld1_f32(pg, w3 + k);
+#define G4(U) { const v_f32 xv = svld1_f32(pg, x[U] + k); \
+        a0##U = svmla_f32_x(pg, a0##U, v0, xv); a1##U = svmla_f32_x(pg, a1##U, v1, xv); \
+        a2##U = svmla_f32_x(pg, a2##U, v2, xv); a3##U = svmla_f32_x(pg, a3##U, v3, xv); }
+        G4(0) G4(1) G4(2) G4(3) G4(4) G4(5)
+#undef G4
+    }
+#define S4(U) { float * o = out + U * os; o[0] = svaddv_f32(pg, a0##U); o[1] = svaddv_f32(pg, a1##U); \
+        o[2] = svaddv_f32(pg, a2##U); o[3] = svaddv_f32(pg, a3##U); }
+    S4(0) S4(1) S4(2) S4(3) S4(4) S4(5)
+#undef S4
+}
+
+// edges: up to 4 rows x 1 token, or 1 row x 6 tokens
+static inline void gemm_rx1(const float * const * w, int R, const float * x, int K, float * out) {
+    const svbool_t pg = svptrue_b32();
+    v_f32 a0 = svdup_n_f32(0), a1 = a0, a2 = a0, a3 = a0;
+    for (int k = 0; k < K; k += 16) {
+        const v_f32 xv = svld1_f32(pg, x + k);
+        a0 = svmla_f32_x(pg, a0, svld1_f32(pg, w[0] + k), xv);
+        if (R > 1) a1 = svmla_f32_x(pg, a1, svld1_f32(pg, w[1] + k), xv);
+        if (R > 2) a2 = svmla_f32_x(pg, a2, svld1_f32(pg, w[2] + k), xv);
+        if (R > 3) a3 = svmla_f32_x(pg, a3, svld1_f32(pg, w[3] + k), xv);
+    }
+    out[0] = svaddv_f32(pg, a0);
+    if (R > 1) out[1] = svaddv_f32(pg, a1);
+    if (R > 2) out[2] = svaddv_f32(pg, a2);
+    if (R > 3) out[3] = svaddv_f32(pg, a3);
+}
+static inline void gemm_1x6(const float * w0, const float * const * x, int K, float * out, size_t os) {
+    const svbool_t pg = svptrue_b32();
+    v_f32 a0 = svdup_n_f32(0), a1 = a0, a2 = a0, a3 = a0, a4 = a0, a5 = a0;
+    for (int k = 0; k < K; k += 16) {
+        const v_f32 v = svld1_f32(pg, w0 + k);
+        a0 = svmla_f32_x(pg, a0, v, svld1_f32(pg, x[0] + k)); a1 = svmla_f32_x(pg, a1, v, svld1_f32(pg, x[1] + k));
+        a2 = svmla_f32_x(pg, a2, v, svld1_f32(pg, x[2] + k)); a3 = svmla_f32_x(pg, a3, v, svld1_f32(pg, x[3] + k));
+        a4 = svmla_f32_x(pg, a4, v, svld1_f32(pg, x[4] + k)); a5 = svmla_f32_x(pg, a5, v, svld1_f32(pg, x[5] + k));
+    }
+    out[0] = svaddv_f32(pg, a0); out[os] = svaddv_f32(pg, a1); out[2 * os] = svaddv_f32(pg, a2);
+    out[3 * os] = svaddv_f32(pg, a3); out[4 * os] = svaddv_f32(pg, a4); out[5 * os] = svaddv_f32(pg, a5);
+}
+
+static void gemm_rows(const float * const * w, int R, const float * xb, size_t xs, int64_t t0, int64_t t1, int K, float * d, size_t ds) {
+    int64_t t = t0;
+    for (; t + 6 <= t1; t += 6) {
+        const float * x[6]; for (int u = 0; u < 6; u++) x[u] = xb + (t + u) * xs;
+        if (R == 4) gemm_4x6(w, x, K, d + t * ds, ds);
+        else for (int r = 0; r < R; r++) gemm_1x6(w[r], x, K, d + t * ds + r, ds);
+    }
+    for (; t < t1; t++) gemm_rx1(w, R, xb + t * xs, K, d + t * ds);
+}
+
+void ggml_f32_gemm_compute(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
+    const ggml_tensor * a = dst->src[0], * b = dst->src[1];
+    const int K = (int) a->ne[0];
+    const int64_t M = a->ne[1], T = b->ne[1] * b->ne[2] * b->ne[3];
+    const int nth = params->nth, ith = params->ith;
+    // threads on a gm x gt grid: row groups of >= 32 rows (their weights stay in L2), the rest split the tokens
+    int gm = 1;
+    while (gm * 2 <= nth && nth % (gm * 2) == 0 && M / (gm * 2) >= 32) gm *= 2;
+    const int gt = nth / gm;
+    if (ith >= gm * gt) return;
+    const int im = ith % gm, it = ith / gm;
+    const int64_t nrt = (M + 3) / 4;   // 4-row tiles
+    const int64_t r0 = std::min(M, nrt * im / gm * 4), r1 = std::min(M, nrt * (im + 1) / gm * 4);
+    const int64_t ntt = (T + 5) / 6;   // 6-token tiles
+    const int64_t t0 = std::min(T, ntt * it / gt * 6), t1 = std::min(T, ntt * (it + 1) / gt * 6);
+    if (r0 >= r1 || t0 >= t1) return;
+    const float * xb = (const float *) b->data;
+    const size_t xs = b->nb[1] / 4, ds = dst->nb[1] / 4;
+    float * d = (float *) dst->data;
+    int64_t r = r0;
+    for (; r + 4 <= r1; r += 4) {
+        const float * w[4]; for (int i = 0; i < 4; i++) w[i] = (const float *) ((const char *) a->data + (r + i) * a->nb[1]);
+        gemm_rows(w, 4, xb, xs, t0, t1, K, d + r, ds);
+    }
+    for (; r < r1; r++) {
+        const float * w[1] = { (const float *) ((const char *) a->data + r * a->nb[1]) };
+        gemm_rows(w, 1, xb, xs, t0, t1, K, d + r, ds);
+    }
+}
 
 void ggml_moe_topk_f32(const float * p, int n, int k, int32_t * ids) {
     float t[1024];

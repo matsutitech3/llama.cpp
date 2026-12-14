@@ -1009,10 +1009,27 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         if (!priv) ggml_barrier(params->threadpool);
 
         // 2. matmul over this thread's tiles
-        const int G = sdot_groups(nth), gsz = nth / G, g = ith / gsz, w = ith % gsz;
+        // Few tiles (prefill of the 260-row hc matmul: 17 tiles, the last one 4 rows): four CMG groups of 4/4/4/5 tiles leave the
+        // 5-tile group 25% behind; one group over all threads splits 17 x 64 token blocks within 6% of even. Pick it when it is
+        // >= 15% cheaper in (tile, token block) items per thread. GGML_SDOT_G1=0: always the CMG groups.
+        const int T8 = (int) (T / 8);
+        int G = sdot_groups(nth);
+        {
+            static const bool g1_on = !(getenv("GGML_SDOT_G1") && atoi(getenv("GGML_SDOT_G1")) == 0);
+            auto units = [](int64_t nq, int64_t t8, int gs) {
+                const int s = pick_split(nq, t8, gs); const int64_t tg = gs / s;
+                return ((nq + tg - 1) / tg) * (t8 ? (t8 + s - 1) / s : 1);
+            };
+            if (g1_on && G > 1 && T8 >= 8) {
+                int64_t c4 = 0;
+                for (int gg = 0; gg < G; gg++) { int64_t l, h; group_range(N, G, gg, l, h); c4 = std::max(c4, units(h - l, T8, nth / G)); }
+                if (units(N, T8, nth) * 100 < c4 * 85) G = 1;
+            }
+        }
+        const int gsz = nth / G, g = ith / gsz, w = ith % gsz;
         int64_t glo, ghi, a, b;
         group_range(N, G, g, glo, ghi);
-        const int T8 = (int) (T / 8), sp = pick_split(ghi - glo, T8, gsz);
+        const int sp = pick_split(ghi - glo, T8, gsz);
         const int ti = w % sp, gi = w / sp, tg = gsz / sp;
         thread_range(glo, ghi, gi, tg, a, b);
         const int b0 = (int) ((int64_t) T8 * ti / sp), b1 = (int) ((int64_t) T8 * (ti + 1) / sp);

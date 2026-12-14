@@ -225,6 +225,17 @@ int main() {
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
         return bad != 0;
     }
+    if (getenv("SDOT_TEST_G1_ONLY")) {   // dense prefill with few tiles: one thread group over all tiles (GGML_SDOT_G1)
+        for (int gg = 0; gg < 2; gg++) {
+            g_g64 = gg;
+            for (int nth : {8, 12}) for (int T : {64, 131, 200}) { bad += run(false, 512, 260, 0, 0, T, nth); bad += run(false, 256, 100, 0, 0, T, nth); }
+            bad += run(false, 512, 260, 0, 0, 512, 48);   // the model's case: 17 tiles x 64 token blocks, 48 threads (one group)
+            bad += run(false, 256, 100, 0, 0, 515, 48);
+        }
+        g_g64 = false;
+        printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
+        return bad != 0;
+    }
     if (getenv("SDOT_TEST_XSILU_ONLY")) {   // fused SCALE -> SILU -> MUL_MAT (decode hc mix), q4_0 and q4_g64
         const bool big = getenv("SDOT_TEST_BIG") != nullptr;   // model shapes (K1 8192, M2 8192, 48 threads): natively only
         for (int gg = 0; gg < 2; gg++) {

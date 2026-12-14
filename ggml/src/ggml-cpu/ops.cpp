@@ -16,6 +16,7 @@
 #include "vec.h"
 
 #include <algorithm>
+#include <vector>
 #include <cfloat>
 #include <cmath>
 
@@ -5443,13 +5444,20 @@ static bool ggml_get_rows_aio(const ggml_compute_params * params, ggml_tensor * 
     if (state != 1) return false;
     struct iocb cb[CH]; struct iocb * cbp[CH]; struct io_event ev[CH];
     uint64_t rel[CH]; int64_t rowi[CH];
-    for (int64_t c0 = ir0; c0 < ir1; c0 += CH) {
-        const int n = (int) MIN((int64_t) CH, ir1 - c0);
-        for (int k = 0; k < n; k++) {
-            const int64_t i = c0 + k;
+    for (int64_t c0 = ir0; c0 < ir1;) {
+        // rows read ahead by ggml_file_rows_prefetch (the previous ubatch's compute time) are taken from its cache; up to CH others
+        // are read here
+        int n = 0;
+        for (; c0 < ir1 && n < CH; c0++) {
+            const int64_t i = c0;
             const int64_t i12 = i/(ne11*ne10), i11 = (i - i12*ne11*ne10)/ne10, i10 = i - i12*ne11*ne10 - i11*ne10;
             const int64_t i01 = *(int32_t *) ((char *) src1->data + i10*nb10 + i11*nb11 + i12*nb12);
             GGML_ASSERT(i01 >= 0 && i01 < ne01);
+            if (const void * c = ggml_file_rows_cached((const char *) src0->data + i01*nb01 + i11*nb02 + i12*nb03)) {
+                dequantize_row_q(c, (float *) ((char *) dst->data + i10*nb1 + i11*nb2 + i12*nb3), ne00);
+                continue;
+            }
+            const int k = n++;
             const uint64_t o = foff0 + (uint64_t) (i01*nb01 + i11*nb02 + i12*nb03);
             const uint64_t a = o & ~(uint64_t) 4095, e = (o + nb01 + 4095) & ~(uint64_t) 4095;
             memset(&cb[k], 0, sizeof cb[k]);
@@ -13214,6 +13222,56 @@ void ggml_compute_forward_lightning_indexer(
                 // apply mask
                 dst_row[ik] = score + GGML_CPU_FP16_TO_FP32(m_row[ik]);
             }
+        }
+    }
+}
+
+// ggml_compute_forward_dconv_causal: depthwise causal conv with dilation over [history | new tokens], without the CONCAT that
+// transposes the new tokens to time-major and without SSM_CONV / IM2COL transposing them back. The new tokens are channel-major,
+// so every tap is a contiguous multiply-add over channels; only the first hist tokens read the (time-major) history.
+//   y[c, t, s] = act(sum_k w[k, c] * X[c, t + k*dil - hist, s]),  X[c, j] = j >= 0 ? x[c, j, s] : state[hist + j, c, s]
+void ggml_compute_forward_dconv_causal(const ggml_compute_params * params, ggml_tensor * dst) {
+    const ggml_tensor * st = dst->src[0];
+    const ggml_tensor * x  = dst->src[1];
+    const ggml_tensor * w  = dst->src[2];
+    const int dil  = ggml_get_op_params_i32(dst, 0);
+    const bool act = ggml_get_op_params_i32(dst, 1) != 0;
+    const int64_t C = x->ne[0], T = x->ne[1], S = x->ne[2], K = w->ne[0], hist = st->ne[0];
+    const size_t wcs = w->ne[1] == C ? w->nb[1] : w->nb[2];   // byte stride between channels of the weight
+
+    // channels split in units of 16 (one SVE512 vector) so every thread's rows stay vector-aligned
+    const int64_t nu = (C + 15) / 16;
+    const int64_t c0 = std::min(C, nu * params->ith / params->nth * 16), c1 = std::min(C, nu * (params->ith + 1) / params->nth * 16);
+    const int64_t cn = c1 - c0;
+    if (cn <= 0) return;
+
+    std::vector<float> wt((size_t) K * cn), acc((size_t) cn);   // weights tap-major: wt[k][c]
+    for (int64_t k = 0; k < K; k++) {
+        for (int64_t c = 0; c < cn; c++) {
+            const char * p = (const char *) w->data + k * w->nb[0] + (c0 + c) * wcs;
+            wt[k * cn + c] = w->type == GGML_TYPE_F16 ? GGML_CPU_FP16_TO_FP32(*(const ggml_fp16_t *) p) : *(const float *) p;
+        }
+    }
+
+    for (int64_t s = 0; s < S; s++) {
+        for (int64_t t = 0; t < T; t++) {
+            float * a = acc.data();
+            for (int64_t k = 0; k < K; k++) {
+                const float * wk = wt.data() + k * cn;
+                const int64_t j = t + k * dil - hist;
+                if (j >= 0) {
+                    const float * xr = (const float *) ((const char *) x->data + j * x->nb[1] + s * x->nb[2]) + c0;
+                    if (k == 0) { for (int64_t c = 0; c < cn; c++) a[c] = wk[c] * xr[c]; }
+                    else        { for (int64_t c = 0; c < cn; c++) a[c] += wk[c] * xr[c]; }
+                } else {
+                    const char * sr = (const char *) st->data + (hist + j) * sizeof(float) + s * st->nb[2] + c0 * st->nb[1];
+                    if (k == 0) { for (int64_t c = 0; c < cn; c++) a[c] = wk[c] * *(const float *) (sr + c * st->nb[1]); }
+                    else        { for (int64_t c = 0; c < cn; c++) a[c] += wk[c] * *(const float *) (sr + c * st->nb[1]); }
+                }
+            }
+            float * y = (float *) ((char *) dst->data + t * dst->nb[1] + s * dst->nb[2]) + c0;
+            if (act) ggml_vec_silu_f32((int) cn, y, a);
+            else     memcpy(y, a, cn * sizeof(float));
         }
     }
 }

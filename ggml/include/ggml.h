@@ -437,6 +437,7 @@ extern "C" {
         GGML_OP_SIGMOID_BACK,
 
         GGML_OP_DSV4_HC_POST_X,   // fork-local: hc post with the 2*sigmoid weights and the gated shared expert folded in
+        GGML_OP_DCONV_CAUSAL,     // fork-local: depthwise causal (dilated) conv on [history | new tokens] without the concat
 
         GGML_OP_COUNT,
     };
@@ -591,6 +592,14 @@ extern "C" {
     GGML_API int  ggml_file_range_find(const void * p, uint64_t * file_off);
     // drop (and close) every registered range inside [addr, addr + len)
     GGML_API void ggml_file_range_unregister(const void * addr, size_t len);
+
+    // fork-local: read rows of a registered file range ahead of their GET_ROWS (the next prefill ubatch's PLE rows while the
+    // current one computes). A background thread reads them with direct I/O into a cache of the last two requests; GET_ROWS
+    // takes a row from the cache when its read has landed, and reads it itself otherwise. Rows outside a registered range are
+    // ignored. Call between graph computes (a request replaces the older of the two cached requests). GGML_ROWS_PREFETCH=0 off.
+    GGML_API void ggml_file_rows_prefetch(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n);
+    // the cached copy of the row at row_addr (row_bytes long), or NULL if it was not requested or has not landed yet
+    GGML_API const void * ggml_file_rows_cached(const void * row_addr);
 
     // accepts a UTF-8 path, even on Windows
     GGML_API FILE *  ggml_fopen(const char * fname, const char * mode);
@@ -2583,6 +2592,19 @@ extern "C" {
     //
     // fork-local: dsv4_hc_post(x + sigmoid(g) * y, residual, post_scale * sigmoid(logit_scale * post_logit)) with identity comb, one op.
     // y [n_embd, n_tokens] and g [1, n_tokens] are optional (both or neither); post_logit [hc, n_tokens] may be a strided view.
+    // fork-local: depthwise causal convolution, dilated, over the history and the new tokens without concatenating them.
+    // state [hist, C, S] (time on ne[0], as the conv cache stores it), x [C, T, S] (channels on ne[0]), w [K, C] or [K, 1, C]
+    // (F32 or F16), hist = (K - 1) * dilation. Returns [C, T, S] F32:
+    //   y[c, t, s] = act(sum_k w[k, c] * X[c, t + k*dilation - hist, s]),  X[c, j] = j >= 0 ? x[c, j] : state[hist + j, c]
+    // with act = silu when apply_silu, else identity.
+    GGML_API struct ggml_tensor * ggml_dconv_causal(
+            struct ggml_context * ctx,
+            struct ggml_tensor  * state,
+            struct ggml_tensor  * x,
+            struct ggml_tensor  * w,
+            int                   dilation,
+            bool                  apply_silu);
+
     GGML_API struct ggml_tensor * ggml_dsv4_hc_post_x(
             struct ggml_context * ctx,
             struct ggml_tensor  * x,

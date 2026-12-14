@@ -1461,6 +1461,10 @@ void ggml_compute_forward_mul_mat(
         ggml_f32_gemv_compute(params, dst);
         return;
     }
+    if (!params->use_ref && ggml_f32_gemm_eligible(dst)) {
+        ggml_f32_gemm_compute(params, dst);
+        return;
+    }
 
     // If tiled is supported, it will execute the full op here and we return
     if (ggml_compute_forward_mul_mat_tiled(params, dst)) {
@@ -2447,6 +2451,10 @@ static void ggml_compute_forward(struct ggml_compute_params * params, struct ggm
             {
                 ggml_compute_forward_dsv4_hc_post_x(params, tensor);
             } break;
+        case GGML_OP_DCONV_CAUSAL:
+            {
+                ggml_compute_forward_dconv_causal(params, tensor);
+            } break;
         case GGML_OP_TOP_K_MASK:
             {
                 ggml_compute_forward_top_k_mask(params, tensor);
@@ -2637,6 +2645,7 @@ static int ggml_get_n_tasks(struct ggml_tensor * node, int n_threads) {
         case GGML_OP_DSV4_HC_PRE:
         case GGML_OP_DSV4_HC_POST:
         case GGML_OP_DSV4_HC_POST_X:
+        case GGML_OP_DCONV_CAUSAL:
         case GGML_OP_TOP_K_MASK:
             {
                 n_tasks = n_threads;

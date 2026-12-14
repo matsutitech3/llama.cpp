@@ -635,6 +635,174 @@ int ggml_file_range_find(const void * p, uint64_t * file_off) {
 }
 
 //
+// rows of file-backed ranges read ahead of their GET_ROWS (fork-local)
+//
+
+#if defined(__linux__)
+#include <linux/aio_abi.h>
+#include <sys/syscall.h>
+#include <pthread.h>
+#include <stdatomic.h>
+
+struct ggml_rows_gen {
+    int64_t            n;          // rows in this request (after removing duplicates); 0 = empty
+    int64_t            cap;        // hash table size, a power of two
+    size_t             rb;         // row bytes
+    uintptr_t        * keys;       // row address per table entry, 0 = free
+    int32_t          * slot;       // table entry -> slot
+    uintptr_t        * addr;       // slot -> row address
+    uint8_t          * data;       // slot -> row bytes
+    _Atomic uint8_t  * ready;      // slot -> 1 once its bytes are in data
+};
+static struct ggml_rows_gen g_rg[2];
+static pthread_mutex_t g_rg_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t  g_rg_cv = PTHREAD_COND_INITIALIZER;
+static int g_rg_last = 1, g_rg_busy = -1, g_rg_started = 0;
+static int g_rg_queue[2], g_rg_nq = 0;
+static atomic_int g_rg_cancel;
+static int g_rg_debug = -1;
+
+static inline uint64_t ggml_rg_hash(uintptr_t a) { uint64_t h = (uint64_t) a; h ^= h >> 33; h *= 0xff51afd7ed558ccdULL; h ^= h >> 33; return h; }
+
+static void ggml_rg_free(struct ggml_rows_gen * g) {
+    free(g->keys); free(g->slot); free(g->addr); free(g->data); free((void *) g->ready);
+    memset(g, 0, sizeof(*g));
+}
+
+static void * ggml_rg_worker(void * arg) {
+    (void) arg;
+    enum { CH = 64, SLOT = 8192 };
+    aio_context_t ctx = 0;
+    const int aio = syscall(SYS_io_setup, CH, &ctx) == 0;
+    uint8_t * buf = NULL;
+    if (posix_memalign((void **) &buf, 4096, (size_t) CH * SLOT) != 0) return NULL;
+    for (;;) {
+        pthread_mutex_lock(&g_rg_mu);
+        while (g_rg_nq == 0) pthread_cond_wait(&g_rg_cv, &g_rg_mu);
+        const int gi = g_rg_queue[0];
+        g_rg_queue[0] = g_rg_queue[1]; g_rg_nq--;
+        g_rg_busy = gi;
+        atomic_store(&g_rg_cancel, 0);
+        pthread_mutex_unlock(&g_rg_mu);
+
+        struct ggml_rows_gen * g = &g_rg[gi];
+        const int64_t t0 = ggml_time_us();
+        int64_t got = 0;
+        for (int64_t c0 = 0; c0 < g->n && !atomic_load(&g_rg_cancel); c0 += CH) {
+            const int n = (int) (g->n - c0 < CH ? g->n - c0 : CH);
+            struct iocb cb[CH]; struct iocb * cbp[CH]; struct io_event ev[CH];
+            uint64_t rel[CH]; int fds[CH]; uint64_t offs[CH], lens[CH];
+            int m = 0;
+            for (int k = 0; k < n; k++) {
+                uint64_t off = 0;
+                const int fd = ggml_file_range_find((const void *) g->addr[c0 + k], &off);
+                fds[k] = fd;
+                if (fd < 0) continue;
+                const uint64_t a = off & ~(uint64_t) 4095, e = (off + g->rb + 4095) & ~(uint64_t) 4095;
+                rel[k] = off - a; offs[k] = a; lens[k] = e - a;
+                memset(&cb[m], 0, sizeof(cb[m]));
+                cb[m].aio_fildes = (uint32_t) fd; cb[m].aio_lio_opcode = IOCB_CMD_PREAD;
+                cb[m].aio_buf = (uint64_t) (uintptr_t) (buf + (size_t) k * SLOT); cb[m].aio_nbytes = e - a; cb[m].aio_offset = (int64_t) a;
+                cb[m].aio_data = (uint64_t) k;
+                cbp[m] = &cb[m]; m++;
+            }
+            bool ok[CH]; for (int k = 0; k < n; k++) ok[k] = false;
+            int sub = 0;
+            while (aio && sub < m) { const long r = syscall(SYS_io_submit, ctx, (long) (m - sub), cbp + sub); if (r <= 0) break; sub += (int) r; }
+            int done = 0;
+            while (done < sub) {
+                const long r = syscall(SYS_io_getevents, ctx, (long) (sub - done), (long) (sub - done), ev, NULL);
+                if (r <= 0) { if (r < 0 && errno == EINTR) continue; break; }
+                for (long j = 0; j < r; j++) { const int k = (int) ev[j].data; ok[k] = ev[j].res == (int64_t) lens[k]; }
+                done += (int) r;
+            }
+            if (done < sub) break;   // completions lost: leave the rest to GET_ROWS
+            for (int k = 0; k < n; k++) {
+                if (fds[k] < 0) continue;
+                if (!ok[k] && pread(fds[k], buf + (size_t) k * SLOT, lens[k], (off_t) offs[k]) != (ssize_t) lens[k]) continue;
+                memcpy(g->data + (size_t) (c0 + k) * g->rb, buf + (size_t) k * SLOT + rel[k], g->rb);
+                atomic_store_explicit(&g->ready[c0 + k], 1, memory_order_release);
+                got++;
+            }
+        }
+        if (g_rg_debug) fprintf(stderr, "ggml rows prefetch: %lld of %lld rows read in %.1f ms\n", (long long) got, (long long) g->n, (ggml_time_us() - t0) / 1000.0);
+
+        pthread_mutex_lock(&g_rg_mu);
+        g_rg_busy = -1;
+        pthread_cond_broadcast(&g_rg_cv);
+        pthread_mutex_unlock(&g_rg_mu);
+    }
+    return NULL;
+}
+
+void ggml_file_rows_prefetch(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n) {
+    static int on = -1;
+    if (on < 0) { const char * e = getenv("GGML_ROWS_PREFETCH"); on = !e || atoi(e) != 0; }
+    if (g_rg_debug < 0) { const char * e = getenv("GGML_ROWS_PREFETCH_DEBUG"); g_rg_debug = e && atoi(e) != 0; }
+    uint64_t off0 = 0;
+    if (!on || n <= 0 || row_bytes == 0 || row_bytes > 4096 || ggml_file_range_find(base, &off0) < 0) return;
+
+    pthread_mutex_lock(&g_rg_mu);
+    const int gi = g_rg_last ^ 1;   // replace the older of the two requests
+    g_rg_last = gi;
+    for (int q = 0; q < g_rg_nq; q++) if (g_rg_queue[q] == gi) { g_rg_queue[q] = g_rg_queue[g_rg_nq - 1]; g_rg_nq--; break; }
+    if (g_rg_busy == gi) {
+        atomic_store(&g_rg_cancel, 1);
+        while (g_rg_busy == gi) pthread_cond_wait(&g_rg_cv, &g_rg_mu);
+    }
+    struct ggml_rows_gen * g = &g_rg[gi];
+    ggml_rg_free(g);
+    int64_t cap = 16; while (cap < 2 * n) cap <<= 1;
+    g->cap = cap; g->rb = row_bytes;
+    g->keys  = (uintptr_t *) calloc((size_t) cap, sizeof(uintptr_t));
+    g->slot  = (int32_t *)   malloc((size_t) cap * sizeof(int32_t));
+    g->addr  = (uintptr_t *) malloc((size_t) n * sizeof(uintptr_t));
+    g->data  = (uint8_t *)   malloc((size_t) n * row_bytes);
+    g->ready = (_Atomic uint8_t *) calloc((size_t) n, 1);
+    if (!g->keys || !g->slot || !g->addr || !g->data || !g->ready) { ggml_rg_free(g); pthread_mutex_unlock(&g_rg_mu); return; }
+    int64_t m = 0;
+    for (int64_t i = 0; i < n; i++) {
+        const uintptr_t a = (uintptr_t) base + (uintptr_t) rows[i] * row_stride;
+        int64_t h = (int64_t) (ggml_rg_hash(a) & (uint64_t) (cap - 1));
+        while (g->keys[h] != 0 && g->keys[h] != a) h = (h + 1) & (cap - 1);
+        if (g->keys[h] == a) continue;   // duplicate row
+        g->keys[h] = a; g->slot[h] = (int32_t) m; g->addr[m++] = a;
+    }
+    g->n = m;
+    g_rg_queue[g_rg_nq++] = gi;
+    if (!g_rg_started) {
+        pthread_t th;
+        if (pthread_create(&th, NULL, ggml_rg_worker, NULL) == 0) { pthread_detach(th); g_rg_started = 1; }
+        else { g_rg_nq = 0; ggml_rg_free(g); }
+    }
+    pthread_cond_broadcast(&g_rg_cv);
+    pthread_mutex_unlock(&g_rg_mu);
+}
+
+const void * ggml_file_rows_cached(const void * row_addr) {
+    const uintptr_t a = (uintptr_t) row_addr;
+    for (int gi = 0; gi < 2; gi++) {
+        const struct ggml_rows_gen * g = &g_rg[gi];
+        if (g->n == 0) continue;
+        int64_t h = (int64_t) (ggml_rg_hash(a) & (uint64_t) (g->cap - 1));
+        while (g->keys[h] != 0) {
+            if (g->keys[h] == a) {
+                const int32_t s = g->slot[h];
+                return atomic_load_explicit(&g->ready[s], memory_order_acquire) ? g->data + (size_t) s * g->rb : NULL;
+            }
+            h = (h + 1) & (g->cap - 1);
+        }
+    }
+    return NULL;
+}
+#else
+void ggml_file_rows_prefetch(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n) {
+    (void) base; (void) row_bytes; (void) row_stride; (void) rows; (void) n;
+}
+const void * ggml_file_rows_cached(const void * row_addr) { (void) row_addr; return NULL; }
+#endif
+
+//
 // cross-platform UTF-8 file paths
 //
 
@@ -1173,9 +1341,10 @@ static const char * GGML_OP_NAME[GGML_OP_COUNT] = {
     "SIGMOID_BACK",
 
     "DSV4_HC_POST_X",
+    "DCONV_CAUSAL",
 };
 
-static_assert(GGML_OP_COUNT == 102, "GGML_OP_COUNT != 102");
+static_assert(GGML_OP_COUNT == 103, "GGML_OP_COUNT != 103");
 
 static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
     "none",
@@ -1292,9 +1461,10 @@ static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
     "sigmoid_back(x)",
 
     "dsv4_hc_post_x(x)",
+    "dconv_causal(x)",
 };
 
-static_assert(GGML_OP_COUNT == 102, "GGML_OP_COUNT != 102");
+static_assert(GGML_OP_COUNT == 103, "GGML_OP_COUNT != 103");
 
 static_assert(GGML_OP_POOL_COUNT == 2, "GGML_OP_POOL_COUNT != 2");
 
@@ -6892,6 +7062,31 @@ struct ggml_tensor * ggml_dsv4_hc_post(
 }
 
 // ggml_dsv4_hc_post_x
+
+struct ggml_tensor * ggml_dconv_causal(
+        struct ggml_context * ctx,
+        struct ggml_tensor  * state,
+        struct ggml_tensor  * x,
+        struct ggml_tensor  * w,
+        int                   dilation,
+        bool                  apply_silu) {
+    GGML_ASSERT(state->type == GGML_TYPE_F32 && x->type == GGML_TYPE_F32);
+    GGML_ASSERT(w->type == GGML_TYPE_F32 || w->type == GGML_TYPE_F16);
+    GGML_ASSERT(dilation >= 1);
+    const int64_t C = x->ne[0], T = x->ne[1], S = x->ne[2];
+    const int64_t K = w->ne[0];
+    GGML_ASSERT(x->nb[0] == sizeof(float) && state->nb[0] == sizeof(float));
+    GGML_ASSERT(state->ne[0] == (K - 1) * dilation && state->ne[1] == C && state->ne[2] == S);
+    GGML_ASSERT((w->ne[1] == C && w->ne[2] == 1) || (w->ne[1] == 1 && w->ne[2] == C));
+    struct ggml_tensor * result = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, C, T, S);
+    ggml_set_op_params_i32(result, 0, dilation);
+    ggml_set_op_params_i32(result, 1, apply_silu ? 1 : 0);
+    result->op     = GGML_OP_DCONV_CAUSAL;
+    result->src[0] = state;
+    result->src[1] = x;
+    result->src[2] = w;
+    return result;
+}
 
 struct ggml_tensor * ggml_dsv4_hc_post_x(
         struct ggml_context * ctx,

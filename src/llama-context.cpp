@@ -160,6 +160,13 @@ static const llm_fused_op_probe llm_fused_op_dsv4_hc_post_x_probe = {
     /*.n_tokens_per_seq =*/ 1,
 };
 
+// prefill shape: the direct conv is used once a sequence brings at least the conv history's length of new tokens
+static const llm_fused_op_probe llm_fused_op_dconv_causal_probe = {
+    /*.op               =*/ LLM_FUSED_OP_DCONV_CAUSAL,
+    /*.name             =*/ "fused depthwise causal conv over history and new tokens",
+    /*.n_tokens_per_seq =*/ 16,
+};
+
 static const llm_fused_op_probe llm_fused_op_top_k_mask_probe = {
     /*.op               =*/ LLM_FUSED_OP_TOP_K_MASK,
     /*.name             =*/ "fused top-k mask",
@@ -316,6 +323,7 @@ llama_context::llama_context(
     cparams.fused_dsv4_hc_comb = true;
     cparams.fused_dsv4_hc_post = true;
     cparams.fused_dsv4_hc_post_x = !(getenv("LLAMA_HC_POST_X") && atoi(getenv("LLAMA_HC_POST_X")) == 0);
+    cparams.fused_dconv          = !(getenv("LLAMA_DCONV") && atoi(getenv("LLAMA_DCONV")) == 0);
     cparams.auto_fhc           = true;
 
     // only the indexer models build this mask, skip the probe for the others
@@ -716,6 +724,7 @@ void llama_context::resolve_fused_ops(const llama_memory_context_i * mctx, uint3
         resolve(llm_fused_op_dsv4_hc_comb_probe, cparams.fused_dsv4_hc_comb);
         resolve(llm_fused_op_dsv4_hc_post_probe, cparams.fused_dsv4_hc_post);
         resolve(llm_fused_op_dsv4_hc_post_x_probe, cparams.fused_dsv4_hc_post_x);
+        resolve(llm_fused_op_dconv_causal_probe, cparams.fused_dconv);
         cparams.auto_fhc = false;
     }
 

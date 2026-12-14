@@ -3240,6 +3240,20 @@ struct llama_model_qwen4exp : public llama_model_base {
                         int64_t   channels,
                             int   il);
 
+        // the same convolution without the concat: GGML_OP_DCONV_CAUSAL reads the history and the channel-major new tokens,
+        // and the last hist tokens are copied to the cache. nullptr when it does not apply (fewer new tokens than the history,
+        // rollback slots, replay, or the op unsupported): use build_conv_state_at and the old conv then.
+        ggml_tensor * build_dconv(
+             llm_graph_input_rs * inp,
+                    ggml_tensor * conv_states_all,
+                    ggml_tensor * x,
+                    ggml_tensor * w,
+                        int64_t   hist,
+                            int   dilation,
+                        int64_t   channels,
+                           bool   apply_silu,
+                            int   il);
+
         ggml_tensor * build_inp_ple(
   const llama_memory_hybrid_idx_context * mctx_hyb);
 

@@ -1182,17 +1182,21 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn_linear(
     // the channels must match how load_arch_tensors sizes wqkv, not ssm_d_inner
     const int64_t conv_channels    = head_k_dim * num_k_heads * 2 + head_v_dim * num_v_heads;
 
-    ggml_tensor * conv_input = build_conv_state_at(inp, conv_states_all, qkv_mixed,
+    // prefill: the direct conv (no concat, silu folded in); decode and the other cases: concat + SSM_CONV + SILU
+    ggml_tensor * conv_output_silu = build_dconv(inp, conv_states_all, qkv_mixed, conv_kernel,
+            conv_kernel_size - 1, 1, conv_channels, true, il);
+    ggml_tensor * conv_input = conv_output_silu ? nullptr : build_conv_state_at(inp, conv_states_all, qkv_mixed,
             conv_kernel_size - 1, conv_channels, il);
 
     ggml_tensor * state = build_rs(inp, ssm_states_all, hparams.n_embd_s(), n_seqs);
     state = ggml_reshape_4d(ctx0, state, head_v_dim, head_v_dim, num_v_heads, n_seqs);
     cb(state, "state_predelta", il);
 
-    ggml_tensor * conv_output_proper = ggml_ssm_conv(ctx0, conv_input, conv_kernel);
-    cb(conv_output_proper, "conv_output_raw", il);
-
-    ggml_tensor * conv_output_silu = ggml_silu(ctx0, conv_output_proper);
+    if (!conv_output_silu) {
+        ggml_tensor * conv_output_proper = ggml_ssm_conv(ctx0, conv_input, conv_kernel);
+        cb(conv_output_proper, "conv_output_raw", il);
+        conv_output_silu = ggml_silu(ctx0, conv_output_proper);
+    }
     cb(conv_output_silu, "conv_output_silu", il);
 
     ggml_tensor * conv_qkv_mix = conv_output_silu;
@@ -1440,6 +1444,9 @@ void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
                     emit_rows(c.data(), &nidx[i * n_heads]);
                 }
                 llama_prefetch_rows(ple, nidx.data(), nidx.size(), /*async=*/true);
+                // the gather reads the table with direct I/O, past the page cache: read the next ubatch's rows into ggml's row
+                // cache while this one computes (GGML_ROWS_PREFETCH=0 disables)
+                ggml_file_rows_prefetch(ple->data, ggml_row_size(ple->type, ple->ne[0]), ple->nb[1], nidx.data(), (int64_t) nidx.size());
             }
         }
     }
@@ -1480,6 +1487,46 @@ ggml_tensor * llama_model_qwen4exp::graph::build_conv_state_at(
     build_conv_state_store(inp, conv_states_all, conv_input, state_cols, 0);
 
     return conv_input;
+}
+
+ggml_tensor * llama_model_qwen4exp::graph::build_dconv(
+        llm_graph_input_rs * inp,
+        ggml_tensor *        conv_states_all,
+        ggml_tensor *        x,
+        ggml_tensor *        w,
+        int64_t              hist,
+        int                  dilation,
+        int64_t              channels,
+        bool                 apply_silu,
+        int                  il) {
+    const int64_t n_seqs       = ubatch.n_seqs;
+    const int64_t n_seq_tokens = ubatch.n_seq_tokens;
+    if (!cparams.fused_dconv || cparams.rs_replay || cparams.n_rs_seq != 0 || n_seq_tokens < hist || hist < 1) {
+        return nullptr;
+    }
+    const int64_t row_total = conv_states_all->ne[0];
+    GGML_ASSERT(hist * channels == row_total);
+
+    auto it = rs_rows.find(conv_states_all);
+    if (it == rs_rows.end()) {
+        it = rs_rows.emplace(conv_states_all, build_rs(inp, conv_states_all, row_total, n_seqs)).first;
+    }
+    ggml_tensor * state = ggml_reshape_3d(ctx0, it->second, hist, channels, n_seqs);
+    cb(state, "conv_state_at", il);
+
+    // the delta-net qkv is a strided view of the fused qkvz matmul: the op reads rows by their stride, so only reshape 2D input
+    ggml_tensor * x3 = (x->ne[0] == channels && x->ne[1] == n_seq_tokens && x->ne[2] == n_seqs) ? x
+                     : ggml_reshape_3d(ctx0, x, channels, n_seq_tokens, n_seqs);
+    ggml_tensor * y  = ggml_dconv_causal(ctx0, state, x3, w, dilation, apply_silu);
+    res->add_fused_node({LLM_FUSED_OP_DCONV_CAUSAL, y, il});
+
+    // the new history: the last hist tokens, time-major as the cache stores them
+    ggml_tensor * last = ggml_transpose(ctx0, ggml_view_3d(ctx0, x3, channels, hist, n_seqs, x3->nb[1], x3->nb[2],
+            (size_t) (n_seq_tokens - hist) * x3->nb[1]));
+    const size_t row_size = conv_states_all->nb[1];
+    ggml_tensor * cell = ggml_view_2d(ctx0, conv_states_all, hist * channels, n_seqs, row_size, inp->mctx->get_head() * row_size);
+    ggml_build_forward_expand(gf, ggml_cpy(ctx0, last, cell));
+    return y;
 }
 
 ggml_tensor * llama_model_qwen4exp::graph::build_inp_ple(
@@ -1557,12 +1604,20 @@ ggml_tensor * llama_model_qwen4exp::graph::build_ple(
     const int64_t n_seqs       = ubatch.n_seqs;
     const int64_t n_seq_tokens = ubatch.n_seq_tokens;
 
+    ggml_tensor * w = model.layers[il].ple_conv1d;
+
+    // prefill: the direct dilated conv with the silu folded in, [hc_dim, n_seq_tokens, n_seqs]
+    ggml_tensor * direct = build_dconv(inp, inp->mctx->get_p_l(il), normalized, w, hist, (int) dil, hc_dim, true, il);
+    if (direct) {
+        ggml_tensor * conv_out = ggml_reshape_3d(ctx0, direct, n_embd, hc, n_tokens);
+        cb(conv_out, "ple_conv_out", il);
+        return ggml_add(ctx0, hidden, ggml_add(ctx0, gated, conv_out));
+    }
+
     // [hist + n_seq_tokens, hc_dim, n_seqs], tokens on ne[0]
     ggml_tensor * padded = build_conv_state_at(inp, inp->mctx->get_p_l(il),
             ggml_reshape_3d(ctx0, normalized, hc_dim, n_seq_tokens, n_seqs),
             hist, hc_dim, il);
-
-    ggml_tensor * w = model.layers[il].ple_conv1d;
 
     ggml_tensor * padded2 = ggml_reshape_3d(ctx0, padded, padded->ne[0], 1, hc_dim * n_seqs);
     ggml_tensor * kshape = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, kern, 1);

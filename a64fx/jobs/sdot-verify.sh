@@ -120,6 +120,9 @@ set -u
 #   dsD    : fused hc combine perplexity shift: GGML_CHK value checksums of the first prefill graph (perplexity, 1 x 512) and of a
 #            decode graph (greedy completion), LLAMA_HC_POST_X=1 vs 0, compared by node name (first divergent nodes); then
 #            perplexity 32 x 512 both ways and pp512 / tg128 mirrored (prefill fix: sigmoids cached)            expected ~25 min
+#   dsK    : prefill changes (direct conv, f32 GEMM, one thread group for few tiles, table rows read ahead, staging eviction):
+#            tests, KL divergence all on vs off, 4 x 2048 perplexity at ubatch 512, read-ahead landing      expected ~15 min
+#   dsL    : the same changes, speed: pp512/pp4096 all on vs off mirrored, each off alone, pp512 op profile  expected ~15 min
 #   dsJ    : pp4096 at ubatch 256..768, every op of a pp512 prefill, A/A decode checksums at 1 thread and with GGML_HBAR=0
 #                                                                                                          expected ~20 min
 #   dsH    : prefill ubatch sweep: pp4096 at ubatch 512..4096, pp512/pp2048, pp8192 at ubatch 8192, perplexity 4 x 2048 at ubatch
@@ -204,6 +207,9 @@ test)
   echo "== test-sdot"; $B/test-sdot 2>&1 | grep -v OK | head -n 8; echo "(lines above are non-OK; none = pass)"
   echo "== test-sdot, Q4_G64 tiles on every path"; SDOT_TEST_G64_ONLY=1 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK"
   echo "== test-sdot, decode hc mix SCALE -> SILU -> MUL_MAT fused vs unfused (bit-identical)"; SDOT_TEST_XSILU_ONLY=1 SDOT_TEST_BIG=1 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK"
+  echo "== test-sdot, dense prefill with few tiles on one thread group (GGML_SDOT_G1)"; SDOT_TEST_G1_ONLY=1 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK"
+  echo "== test-dconv (direct depthwise causal conv vs reference and vs CONCAT + SSM_CONV + SILU)"; $B/test-dconv 2>&1 | grep -E "FAIL|ALL OK"
+  echo "== test-f32gemm (SVE f32 GEMM for prefill, router and shared-expert gate shapes)"; $B/test-f32gemm 2>&1 | grep -E "FAIL|ALL OK"
   echo "== test-sdot, fused gate/up/SwiGLU (dense + MoE)"; SDOT_TEST_GLU_ONLY=1 GGML_FUSE_GLU=1 GGML_FUSE_DEBUG=1 $B/test-sdot 2>&1 | grep -E "glu fused|FAIL|ALL OK"
   echo "== test-sdot, blocked multi-token kernel (dense 2..131 tokens, MoE verification grouped by expert, MoE prefill)"; SDOT_TEST_KM_ONLY=1 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK"
   echo "== test-sdot, batching of independent decode matmuls (gallocr buffer reuse, 4/8/12 threads) + 48 threads"; SDOT_TEST_BATCH_ONLY=1 SDOT_TEST_BIG=1 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK"
@@ -697,6 +703,47 @@ q40c)
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
   t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
+dsK)
+  # prefill changes, correctness: tests, KL divergence of all of them together, chunked prefill (conv history handed across
+  # ubatches by the direct conv), the row read-ahead landing, and the staged table on this node                   ~15 min
+  D=/tmp/dsk-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  OFF="LLAMA_DCONV=0 GGML_F32GEMM=0 GGML_SDOT_G1=0 GGML_ROWS_PREFETCH=0"
+  echo "== tests"
+  echo "-- test-dconv:   $($B/test-dconv 2>&1 | grep -E 'FAIL|ALL OK' | tail -n 1)"
+  echo "-- test-f32gemm: $($B/test-f32gemm 2>&1 | grep -E 'FAIL|ALL OK' | tail -n 1)"
+  echo "-- test-sdot G1: $(SDOT_TEST_G1_ONLY=1 $B/test-sdot 2>&1 | grep -E 'FAIL|ALL OK' | tail -n 1)"
+  echo "-- test-aio (direct-I/O GET_ROWS, then with the rows read ahead):"; $B/test-aio /tmp 2>&1 | grep -E "prefetched|FAIL|ALL OK" | sed 's/^/   /'
+  echo "== staged table on this node (first load stages it; older copies are removed if the disk is full)"
+  timeout -s KILL 900 $BENCH -p 8 -n 0 -r 1 2>&1 | grep -E "LLAMA_STAGE" | sed 's/LLAMA_STAGE/   staging note/' | cut -c1-160
+  echo "== KL divergence (8 x 512) of all prefill changes against all of them off"
+  env $OFF timeout -s KILL 900 $B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 --chunks 8 --kl-divergence-base $D/base.kld 2>&1 | grep -E "Final estimate" | sed 's/.*Final/-- off: Final/'
+  timeout -s KILL 900 $B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 --chunks 8 --kl-divergence-base $D/base.kld --kl-divergence 2>&1 | grep -E "Mean +PPL\(Q\)/PPL|Mean +KLD|99\.0% +KLD|Same top p" | sed 's/  */ /g; s/^/   on: /'
+  rm -f $D/base.kld
+  echo "== perplexity 4 x 2048 tokens at ubatch 512 (four ubatches per chunk: the conv history crosses three ubatch boundaries)"
+  for x in on off; do printf -- "-- %-4s " $x; if [ $x = on ]; then E=""; else E="$OFF"; fi
+    env $E timeout -s KILL 900 $B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 2048 -b 2048 -ub 512 --chunks 4 2>&1 | grep -E "Final estimate" | sed 's/.*Final/Final/'; done
+  echo "== the next ubatch's table rows read ahead (pp4096 at ubatch 512: 7 requests of ~8k rows)"
+  GGML_ROWS_PREFETCH_DEBUG=1 timeout -s KILL 600 $BENCH -p 4096 -n 0 -r 1 2>&1 | grep "rows prefetch" | head -n 8 | sed 's/^/   /'
+  rm -rf $D ;;
+dsL)
+  # prefill changes, speed: all on vs all off (mirrored), each one off alone, op profile of a pp512 with all on      ~15 min
+  OFF="LLAMA_DCONV=0 GGML_F32GEMM=0 GGML_SDOT_G1=0 GGML_ROWS_PREFETCH=0"
+  medu() { python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    if s: print('    pp%-5d median %8.2f  min %8.2f  max %8.2f tok/s' % (d['n_prompt'], st.median(s), min(s), max(s)))"; }
+  timeout -s KILL 900 $BENCH -p 8 -n 0 -r 1 > /dev/null 2>&1   # stage the table first
+  echo "== pp512 / pp4096 (ubatch 512), 3 reps, mirrored"
+  for x in on off off on; do echo "-- $x"; if [ $x = on ]; then E=""; else E="$OFF"; fi
+    env $E timeout -s KILL 900 $BENCH -p 512,4096 -n 0 -r 3 -o jsonl 2>/dev/null | medu; done
+  echo "== pp4096 with one change off at a time, 2 reps"
+  for v in LLAMA_DCONV GGML_F32GEMM GGML_SDOT_G1 GGML_ROWS_PREFETCH; do echo "-- $v=0"; env $v=0 timeout -s KILL 600 $BENCH -p 4096 -n 0 -r 2 -o jsonl 2>/dev/null | medu; done
+  echo "-- all on"; timeout -s KILL 600 $BENCH -p 4096 -n 0 -r 2 -o jsonl 2>/dev/null | medu
+  echo "== pp512 op profile, all on (first 2 graphs dropped)"
+  GGML_OP_PROF=2 GGML_OP_PROF_SKIP=2 timeout -s KILL 600 $BENCH -p 512 -n 0 -r 4 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | grep -v ",tg\]" | head -n 30 | cut -c1-170 ;;
 dsJ)
   # (1) smaller ubatches (bigger ones lost in dsH); (2) every op of a 512-token prefill, to split the 19% "elementwise/norm/other";
   # (3) are the A/A checksum differences thread-related? same decode twice at 1 thread and twice with GGML_HBAR=0      ~20 min
