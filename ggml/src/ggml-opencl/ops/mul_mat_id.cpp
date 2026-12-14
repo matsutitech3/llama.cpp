@@ -3950,8 +3950,9 @@ void ggml_cl_mul_mat_id(ggml_backend_t backend, const ggml_tensor * src0, const 
 //   GGML_OPENCL_COEXEC=<fraction of the selected experts for the GPU, 0..1>; unset or 0 = off
 //   GGML_OPENCL_COEXEC_MODE=persist (default: one resident kernel, jobs handed over through SVM) | launch (one per op)
 //   GGML_OPENCL_COEXEC_CHECK=1: the CPU also computes the GPU's experts and compares them (the output stays the CPU's)
-//   GGML_OPENCL_COEXEC_WG=<work groups> (default 4 x compute units, 8..64)
-//   GGML_OPENCL_COEXEC_IDLE=<idle polls before a resident work group exits> (default 2^20)
+//   GGML_OPENCL_COEXEC_WG=<work groups> (default 16)
+//   GGML_OPENCL_COEXEC_IDLE=<idle polls before a resident work group exits> (default 2^17)
+//   GGML_OPENCL_COEXEC_BACKOFF=<delay iterations between idle polls> (default 32)
 //   GGML_OPENCL_COEXEC_JOBS=<jobs per resident work group before it exits> (default 2048; Windows TDR)
 #include "ggml-cpu.h"
 
@@ -3963,7 +3964,7 @@ constexpr int CX_TAG_SHIFT = 20;
 constexpr int CX_TAG_MASK  = 0x7FF;
 constexpr int CX_TNEXT = 0, CX_TDONE = 16, CX_DONE = 32, CX_ALIVE = 48, CX_P = 64;
 constexpr int CX_NSLOT = 16;
-constexpr size_t CX_MAXP = 64, CX_MAXR = 32, CX_MAXK = 16384, CX_MAXOUT = 64 * 16384;
+constexpr size_t CX_MAXP = 64, CX_MAXR = 32, CX_MAXK = 8192, CX_MAXOUT = 64 * 16384;   // CX_MAXK = CX_LMAXK of the kernel
 // fine-grained SVM layout (bytes)
 constexpr size_t CX_OFF_PAIRS = 1024;
 constexpr size_t CX_OFF_QA    = CX_OFF_PAIRS + CX_MAXP * 16;
@@ -3982,7 +3983,7 @@ struct cl_coexec_state {
     float frac       = 0.0f;
     bool  persistent = true;
     bool  check      = false;
-    int   n_wg = 32, max_idle = 1 << 20, max_jobs = 2048;
+    int   n_wg = 16, max_idle = 1 << 17, max_jobs = 2048, backoff = 32;
     char * svm = nullptr;
     int  * ctl = nullptr;
     cl_mem slots[CX_NSLOT] = {};
@@ -4043,6 +4044,7 @@ void cx_launch(int start_tag) {
     CL_CHECK(clSetKernelArg(k, 23, sizeof(int), &persistent));
     CL_CHECK(clSetKernelArg(k, 24, sizeof(int), &S.max_idle));
     CL_CHECK(clSetKernelArg(k, 25, sizeof(int), &S.max_jobs));
+    CL_CHECK(clSetKernelArg(k, 26, sizeof(int), &S.backoff));
     if (S.ev) {
         CL_CHECK(clReleaseEvent(S.ev));
         S.ev = nullptr;
@@ -4100,9 +4102,11 @@ void cx_wait_done() {
                 cx_launch((S.tag - 1) & CX_TAG_MASK);
                 S.n_recover++;
             }
-            if (us > 5e6) {
+            if (us > 2e6) {
+                const int job = S.tag, next = S.ctl[CX_TNEXT], d = S.ctl[CX_DONE], alive = S.ctl[CX_ALIVE];
+                cx_publish(0, 0, 0, 0, 0, 0, 0, 1);   // let the resident work groups exit before the abort
                 GGML_ABORT("ggml_opencl: co-execution: the GPU did not finish job %d (done %d, next 0x%x, alive %d)",
-                           S.tag, S.ctl[CX_DONE], (unsigned) S.ctl[CX_TNEXT], S.ctl[CX_ALIVE]);
+                           job, d, (unsigned) next, alive);
             }
         }
     }
@@ -4398,8 +4402,9 @@ void ggml_cl_coexec_register(ggml_backend_opencl_context * backend_ctx) {
     const char * m = getenv("GGML_OPENCL_COEXEC_MODE");
     S.persistent = !(m && strcmp(m, "launch") == 0);
     S.check      = cx_env_int("GGML_OPENCL_COEXEC_CHECK", 0) != 0;
-    S.n_wg       = std::max(1, cx_env_int("GGML_OPENCL_COEXEC_WG", std::min(64, std::max(8, 4 * (int) backend_ctx->fa.compute_units))));
-    S.max_idle   = std::max(1024, cx_env_int("GGML_OPENCL_COEXEC_IDLE", 1 << 20));
+    S.n_wg       = std::max(1, cx_env_int("GGML_OPENCL_COEXEC_WG", 16));
+    S.max_idle   = std::max(1024, cx_env_int("GGML_OPENCL_COEXEC_IDLE", 1 << 17));
+    S.backoff    = std::max(0, cx_env_int("GGML_OPENCL_COEXEC_BACKOFF", 32));
     S.max_jobs   = std::max(1, cx_env_int("GGML_OPENCL_COEXEC_JOBS", 2048));
     static ggml_cpu_coexec cx = { cx_submit, cx_wait, nullptr, false };
     cx.wait_after_all = S.check;

@@ -20,6 +20,10 @@
 //   job apart, so a work group that lags behind switches jobs instead of using stale parameters. The work group
 //   that completes the last tile stores the tag to ctl[CX_DONE] (release); the host spins on it (acquire).
 //   ctl[CX_P + 7] (quit) published with ntiles = 0 stops a persistent instance.
+// Everything the CPU writes while the kernel runs (job parameters, pairs, activations) is read with atomic loads and
+// the results are written with atomic stores: on Adreno, plain loads of fine-grained SVM inside a running kernel can
+// hit stale cache lines (m57: work groups read ntiles = 0 and dropped the tiles they had claimed). The activation row
+// of a tile is staged once into local memory.
 
 #define CX_TAG_SHIFT 20
 #define CX_IDX_MASK  ((1 << CX_TAG_SHIFT) - 1)
@@ -28,6 +32,10 @@
 #define CX_DONE  32
 #define CX_ALIVE 48
 #define CX_P     64
+#define CX_LMAXK 8192   // largest ne00 (local memory staging of one q8_1 row)
+
+#define CX_LD(p)     atomic_load_explicit((volatile GQ atomic_int *) (p), memory_order_relaxed, memory_scope_all_svm_devices)
+#define CX_ST(p, v)  atomic_store_explicit((volatile GQ atomic_int *) (p), (v), memory_order_relaxed, memory_scope_all_svm_devices)
 
 #ifndef cl_khr_integer_dot_product
 static inline int dot_acc_sat_4x8packed_ss_int(uint a, uint b, int c) {
@@ -47,8 +55,8 @@ static inline int cx_dot4(const uint * q, const uint4 a) {
 
 // one output row of one expert: dot(weight row, q8_1 activation row)
 #define CX_DEF_ROWDOT(T, NR, SB, BLK, SPLIT)                                                                      \
-static float cx_rowdot_##T(GQ const uchar * we, uint row, uint ne00, GQ const uint * a_row,                       \
-                           GQ const float * da, GQ const float * sa) {                                            \
+static float cx_rowdot_##T(GQ const uchar * we, uint row, uint ne00, __local const uint * a_row,                  \
+                           __local const float * da, __local const float * sa) {                                  \
     const uint rr = row % (NR);                                                                                    \
     const uint nb = ne00 >> 5;                                                                                     \
     GQ const uchar * rp = we + (ulong) (row / (NR)) * (ne00 / (SB)) * (BLK);                                       \
@@ -95,17 +103,17 @@ typedef struct {
     ulong es;             // expert stride (bytes)
 } cx_job;
 
-static cx_job cx_load_job(GQ const int * ctl, CX_W_PARAMS) {
+static cx_job cx_load_job(GQ int * ctl, CX_W_PARAMS) {
     cx_job j;
-    j.type   = ctl[CX_P + 0];
-    j.ne00   = ctl[CX_P + 1];
-    j.ne01   = ctl[CX_P + 2];
-    j.nrb    = ctl[CX_P + 5];
-    j.ntiles = ctl[CX_P + 6];
-    j.quit   = ctl[CX_P + 7];
-    const ulong w_off = (ulong) (uint) ctl[CX_P + 8]  | ((ulong) (uint) ctl[CX_P + 9]  << 32);
-    j.es              = (ulong) (uint) ctl[CX_P + 10] | ((ulong) (uint) ctl[CX_P + 11] << 32);
-    j.w = cx_w(ctl[CX_P + 4], CX_W_ARGS) + w_off;
+    j.type   = CX_LD(ctl + CX_P + 0);
+    j.ne00   = CX_LD(ctl + CX_P + 1);
+    j.ne01   = CX_LD(ctl + CX_P + 2);
+    j.nrb    = CX_LD(ctl + CX_P + 5);
+    j.ntiles = CX_LD(ctl + CX_P + 6);
+    j.quit   = CX_LD(ctl + CX_P + 7);
+    const ulong w_off = (ulong) (uint) CX_LD(ctl + CX_P + 8)  | ((ulong) (uint) CX_LD(ctl + CX_P + 9)  << 32);
+    j.es              = (ulong) (uint) CX_LD(ctl + CX_P + 10) | ((ulong) (uint) CX_LD(ctl + CX_P + 11) << 32);
+    j.w = cx_w(CX_LD(ctl + CX_P + 4), CX_W_ARGS) + w_off;
     return j;
 }
 
@@ -113,16 +121,21 @@ __attribute__((reqd_work_group_size(64, 1, 1)))
 kernel void kernel_coexec_moe(
         CX_W_PARAMS,
         GQ int         * ctl,
-        GQ const int4  * pairs,   // (expert, out offset in floats, q8_1 row, 0)
-        GQ const uint  * qa,      // q8_1 rows: 8 packed int8x4 words per 32-block
-        GQ const float * da,      // per 32-block scale
-        GQ const float * sa,      // per 32-block scale * sum(q)
+        GQ int         * pairs,   // int4 (expert, out offset in floats, q8_1 row, 0)
+        GQ uint        * qa,      // q8_1 rows: 8 packed int8x4 words per 32-block
+        GQ float       * da,      // per 32-block scale
+        GQ float       * sa,      // per 32-block scale * sum(q)
         GQ float       * out,
         int start_tag,
         int persistent,
         int max_idle,
-        int max_jobs) {
+        int max_jobs,
+        int backoff) {    // delay between idle polls (iterations), so that idle work groups do not saturate the fabric
     local int l_v;
+    local volatile int l_spin;
+    local uint  l_qa[CX_LMAXK / 4];
+    local float l_da[CX_LMAXK / 32];
+    local float l_sa[CX_LMAXK / 32];
     const uint lid = get_local_id(0);
     volatile GQ atomic_int * tnext = (volatile GQ atomic_int *) (ctl + CX_TNEXT);
     volatile GQ atomic_int * tdone = (volatile GQ atomic_int *) (ctl + CX_TDONE);
@@ -146,6 +159,9 @@ kernel void kernel_coexec_moe(
                 if (++spins > max_idle) {
                     v = -1;
                     break;
+                }
+                for (int k = 0; k < backoff; ++k) {
+                    l_spin = k;
                 }
             }
             l_v = v;
@@ -184,25 +200,33 @@ kernel void kernel_coexec_moe(
             }
             const int  p   = idx / j.nrb;
             const uint row = (uint) (idx % j.nrb) * 64 + lid;
+            const int  pe  = CX_LD(pairs + 4 * p + 0);
+            const int  po  = CX_LD(pairs + 4 * p + 1);
+            const int  pq  = CX_LD(pairs + 4 * p + 2);
+            const uint nb  = (uint) j.ne00 >> 5;
+            // stage the q8_1 activation row of this pair
+            for (uint i = lid; i < nb * 8; i += 64) {
+                l_qa[i] = (uint) CX_LD(qa + (ulong) pq * nb * 8 + i);
+            }
+            for (uint i = lid; i < nb; i += 64) {
+                l_da[i] = as_float(CX_LD(da + (ulong) pq * nb + i));
+                l_sa[i] = as_float(CX_LD(sa + (ulong) pq * nb + i));
+            }
+            barrier(CLK_LOCAL_MEM_FENCE);
             if (row < (uint) j.ne01) {
-                const int4 pr = pairs[p];
-                const uint nb = (uint) j.ne00 >> 5;
-                GQ const uchar * we = j.w + (ulong) pr.x * j.es;
-                GQ const uint  * ar = qa + (ulong) pr.z * nb * 8;
-                GQ const float * dr = da + (ulong) pr.z * nb;
-                GQ const float * sr = sa + (ulong) pr.z * nb;
+                GQ const uchar * we = j.w + (ulong) pe * j.es;
                 float acc;
                 switch (j.type) {
-                    case 8:  acc = cx_rowdot_8 (we, row, (uint) j.ne00, ar, dr, sr); break;
-                    case 12: acc = cx_rowdot_12(we, row, (uint) j.ne00, ar, dr, sr); break;
-                    case 13: acc = cx_rowdot_13(we, row, (uint) j.ne00, ar, dr, sr); break;
-                    case 14: acc = cx_rowdot_14(we, row, (uint) j.ne00, ar, dr, sr); break;
-                    default: acc = cx_rowdot_20(we, row, (uint) j.ne00, ar, dr, sr); break;
+                    case 8:  acc = cx_rowdot_8 (we, row, (uint) j.ne00, l_qa, l_da, l_sa); break;
+                    case 12: acc = cx_rowdot_12(we, row, (uint) j.ne00, l_qa, l_da, l_sa); break;
+                    case 13: acc = cx_rowdot_13(we, row, (uint) j.ne00, l_qa, l_da, l_sa); break;
+                    case 14: acc = cx_rowdot_14(we, row, (uint) j.ne00, l_qa, l_da, l_sa); break;
+                    default: acc = cx_rowdot_20(we, row, (uint) j.ne00, l_qa, l_da, l_sa); break;
                 }
-                out[(uint) pr.y + row] = acc;
+                CX_ST(out + (uint) po + row, as_int(acc));
             }
             atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_release, memory_scope_all_svm_devices);
-            barrier(CLK_GLOBAL_MEM_FENCE);
+            barrier(CLK_GLOBAL_MEM_FENCE | CLK_LOCAL_MEM_FENCE);
             if (lid == 0) {
                 const int d = atomic_fetch_add_explicit(tdone, 1, memory_order_acq_rel, memory_scope_all_svm_devices);
                 if ((d & CX_IDX_MASK) == j.ntiles - 1) {
