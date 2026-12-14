@@ -4127,7 +4127,7 @@ bool cx_ensure_resident() {
 void cx_publish(int type, int ne00, int ne01, int np, int slot, cl_ulong w_off, cl_ulong es) {
     cl_coexec_state & S = g_cx;
     int * c = S.ctl;
-    const int nrb = (ne01 + 63) / 64;
+    const int nrb = ne01 / 4;   // row tiles of CX_RPT = 4 rows (ne01 is a multiple of the repack's 4 or 8 rows)
     c[CX_P + 0]  = type;
     c[CX_P + 1]  = ne00;
     c[CX_P + 2]  = ne01;
