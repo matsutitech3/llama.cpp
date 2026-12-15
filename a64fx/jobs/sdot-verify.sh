@@ -131,6 +131,7 @@ set -u
 #   dsAB   : persistent pass on the OpenMP team (no co-runners) vs extra std::threads; 48/44/36             ~11 min
 #   dsAC   : MoE engine node: bench (separate/merged gate/up) and model KLD at -ub 1 vs graph MoE           ~10 min
 #   dsAD   : MoE engine node: model tg128 / pp512 on vs off, mirrored                                         ~8 min
+#   dsAE   : decode op profile, MoE engine node on vs off                                                  ~6 min
 #   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
 #   dsQ    : the delta-net conv alone at model shape (test-dconv bench), with and without silu, strided vs contiguous rows,
@@ -878,6 +879,13 @@ for l in sys.stdin:
     LLAMA_MOE_ENGINE=$e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | medd; done
   echo "-- LLAMA_MOE_ENGINE=1, GGML_OP_PROF (decode ops by time)"
   LLAMA_MOE_ENGINE=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=1 timeout -s KILL 900 $BENCH -p 0 -n 32 -r 1 2>&1 | grep -A 16 "=== GGML_OP_PROF" | head -n 18 | cut -c1-140 | sed 's/^/   /' ;;
+dsAE)
+  # dsAD: tg128 unchanged with the engine node (62.95/63.53 vs 62.91/63.03) although the engine is 2.9x the bench graph.
+  # Where decode time goes, engine on vs off: GGML_OP_PROF over graphs 21-100 of tg128 (thread 0: compute and barrier wait
+  # per op, per decode graph wall and host gap); MUL_MAT_ID tg entries should move into CUSTOM[...,tg]               ~6 min
+  for e in 1 0; do echo "== LLAMA_MOE_ENGINE=$e: decode op profile (graphs 21-100)"
+    LLAMA_MOE_ENGINE=$e GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=100 GGML_OP_PROF_SKIP=20 timeout -s KILL 900 $BENCH -p 0 -n 128 -r 1 2>&1 | \
+      awk '/=== GGML_OP_PROF/{f=1} f' | head -n 40 | cut -c1-150 | sed 's/^/   /'; done ;;
 dsS)
   # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
   # barrier) vs the graph, 48 and 24 threads                                                                          ~7 min
