@@ -149,6 +149,8 @@ set -u
 #   dsSC   : MTP vs plain decode in the same load mode, draft/target timing blocks                            ~7 min
 #   dsPE   : prefill: accumulator-chain count and integer sub-scale epilogue variants                         ~3 min
 #   dsSD   : spec decoding, whole GGUF staged to SSD: baseline, MTP d1-3, DFlash2 Q8_0 n4/n8, Q4_K_M n4      ~20 min
+#   dsSE   : MTP per-step cost: graph calls by size, host breakdown, draft 0/1/3                             ~6 min
+#   dsPF   : prefill: full kernel with 24 accumulator chains, float results in L1                            ~3 min
 #   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
 #   dsQ    : the delta-net conv alone at model shape (test-dconv bench), with and without silu, strided vs contiguous rows,
@@ -1108,6 +1110,17 @@ dsSD)
   done
   echo "== plain decode reference (llama-bench, staged model, default load mode)"
   (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 ${BENCH0/-m $M/-m $ML} -p 0 -n 128 -r 3 2>/dev/null | grep -E "tg128" | sed 's/^/   /') ;;
+dsSE)
+  # MTP per-step cost (dsSC: plain decode 70.3 tok/s in the same load mode; MTP d1 47 tok/s with 90% acceptance; 61% of total time
+  # outside the target's eval). Per backend graph call by size (draft-head graphs are small), host breakdown, both drafts  ~6 min
+  for d in 0 1 3; do out=/tmp/dsse-$$.txt
+    if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
+    (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
+    echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsPF)
+  # prefill track: the full kernel work (unpack + per-block float epilogue) with 24 accumulator chains, float results in L1
+  # (TK12 NACC2, TK8 NACC3) vs kern_g (TK8 NACC2: 42-43%)                                                             ~3 min
+  timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | grep -E "==|kern_g|SDOT \+ loads only|TK12|TK8 NACC3|peak" | sed 's/^/   /' ;;
 dsS)
   # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
   # barrier) vs the graph, 48 and 24 threads                                                                          ~7 min

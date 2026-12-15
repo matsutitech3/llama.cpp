@@ -538,9 +538,48 @@ static __attribute__((noinline)) void kern_s(const uint8_t * wq, const uint16_t 
     }
 }
 
+// dsPE: SDOT + loads reach 77% of peak with 24 accumulator chains (TK12 NACC2) vs 60% with 16 (kern_g's TK8 NACC2): latency-bound.
+// TK tokens x NACC accumulators with the full kern_g work (unpack, per-block float epilogue), the float results in an L1 scratch
+// (load, fmla, store per token per block) so all registers go to the integer chains.
+template <int TK, int NACC, int MD>
+static __attribute__((noinline)) void kern_m(const uint8_t * wq, const uint16_t * ws, const uint8_t * xr, float * y, int nb) {
+    constexpr bool G = MD == 2;
+    constexpr int WB = 256, BS = G ? 2 : 1;
+    const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
+    const uint8_t * wp = wq; const uint16_t * sp = ws; const uint8_t * xp = xr;
+    alignas(256) float res[TK * 16];
+    UNR for (int t = 0; t < TK; t++) svst1_f32(p32, res + 16 * t, svdup_n_f32(0.0f));
+    for (int b = 0; b < nb; b += BS) {
+        v_s32 acc[TK][NACC];
+        UNR for (int t = 0; t < TK; t++) UNR for (int a = 0; a < NACC; a++) acc[t][a] = svdup_n_s32(0);
+        const uint8_t * const xe = xp;
+        UNR for (int h = 0; h < BS; h++) {
+            v_u8 v[4]; UNR for (int j = 0; j < 4; j++) v[j] = svld1_u8(p8, wp + 64 * j);
+            const uint8_t * xh = xp; __asm__("" : "+r"(xh));
+            UNR for (int g = 0; g < 8; g++) {
+                const v_s8 w = svreinterpret_s8_u8(g < 4 ? svand_n_u8_x(p8, v[g & 3], 0x0F) : svlsr_n_u8_x(p8, v[g & 3], 4));
+                UNR for (int t = 0; t < TK; t++)
+                    acc[t][g % NACC] = svdot_s32(acc[t][g % NACC], w, svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xh + (t % 8) * 64 + 4 * g))));
+            }
+            wp += WB; xp += 8 * 64;
+        }
+        const v_f32 dw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp)));
+        v_f32 mw = svdup_n_f32(0.0f);
+        if constexpr (G) mw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp + 16)));
+        UNR for (int t = 0; t < TK; t++) {
+            v_s32 sum = acc[t][0]; UNR for (int a = 1; a < NACC; a++) sum = svadd_s32_x(p32, sum, acc[t][a]);
+            v_f32 r = svmla_f32_x(p32, svld1_f32(p32, res + 16 * t), svcvt_f32_s32_x(p32, sum), svmul_n_f32_x(p32, dw, *(const float *) (xe + (t % 8) * 64 + 36)));
+            if constexpr (G) r = svmla_n_f32_x(p32, r, mw, *(const float *) (xe + (t % 8) * 64 + 40));
+            svst1_f32(p32, res + 16 * t, r);
+        }
+        sp += 16 * BS;
+    }
+    UNR for (int t = 0; t < TK; t++) svst1_f32(p32, y + 16 * (t % 8), svld1_f32(p32, res + 16 * t));
+}
+
 // rows x tokens per call for the variant (kern_bench computes TOPS from it)
 extern "C" int ggml_sdot_kern_bench_tokens(int variant) {
-    switch (variant) { case 8: return 6; case 9: case 10: case 11: return 2 * 4; case 12: return 2 * 3; case 15: return 12; default: return 8; }
+    switch (variant) { case 8: return 6; case 9: case 10: case 11: return 2 * 4; case 12: return 2 * 3; case 15: case 17: return 12; default: return 8; }
 }
 
 // variant 0: kern_g<8, 2, false, MD> itself; 1: SDOT + loads only; 2: + unpack; 3: + epilogue (no unpack); 4: unpack + epilogue (= 0's work)
@@ -581,7 +620,9 @@ extern "C" double ggml_sdot_kern_bench(int variant, int md, int nb, int reps) {
             case 13: return run([&] { kern_c<8, 3>(W, X, y, nb); });
             case 14: return run([&] { kern_c<8, 4>(W, X, y, nb); });
             case 15: return run([&] { kern_c<12, 2>(W, X, y, nb); });
-            default: return run([&] { kern_s<8, 2>(W, S, X, y, nb); });
+            case 16: return run([&] { kern_s<8, 2>(W, S, X, y, nb); });
+            case 17: return run([&] { kern_m<12, 2, 2>(W, S, X, y, nb); });
+            default: return run([&] { kern_m<8, 3, 2>(W, S, X, y, nb); });
         }
     }
     switch (variant) {
@@ -601,7 +642,9 @@ extern "C" double ggml_sdot_kern_bench(int variant, int md, int nb, int reps) {
         case 13: return run([&] { kern_c<8, 3>(W, X, y, nb); });
         case 14: return run([&] { kern_c<8, 4>(W, X, y, nb); });
         case 15: return run([&] { kern_c<12, 2>(W, X, y, nb); });
-        default: return run([&] { kern_s<8, 2>(W, S, X, y, nb); });
+        case 16: return run([&] { kern_s<8, 2>(W, S, X, y, nb); });
+        case 17: return run([&] { kern_m<12, 2, 0>(W, S, X, y, nb); });
+        default: return run([&] { kern_m<8, 3, 0>(W, S, X, y, nb); });
     }
 }
 
