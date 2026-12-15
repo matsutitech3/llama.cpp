@@ -1287,6 +1287,14 @@ struct cmd_params_instance {
         cparams.op_offload      = !no_op_offload;
         cparams.swa_full        = false;
 
+        // pp and tg tests read only the last token's logits; without this cap the
+        // worst-case graph reserves logits for every ubatch token (n_vocab x n_ubatch f32,
+        // 3.9 GB at n_vocab 248k and -ub 4096) and large -ub values fail to allocate
+        if (!embeddings) {
+            cparams.n_outputs_max         = 1;
+            cparams.n_outputs_max_per_seq = 1;
+        }
+
         return cparams;
     }
 };
