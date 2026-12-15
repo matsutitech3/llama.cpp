@@ -9,29 +9,38 @@
 //
 // One kernel serves two modes:
 //   persistent = 1: launched once and kept running; the CPU hands it a job per MUL_MAT_ID through fine-grained SVM
-//                   (no kernel launch per op). Work groups leave when idle for max_idle polls or when the host bumps
-//                   ctl[CX_EPOCH]; the host replaces the instance every ~100 ms because Windows resets the GPU (TDR)
-//                   when one kernel runs for about 2 s (m57b).
+//                   (no kernel launch per op). Work groups leave when idle for max_idle polls or when told to stop;
+//                   the host replaces the instance every ~100 ms because Windows resets the GPU (TDR) when one kernel
+//                   runs for about 2 s (m57b).
 //   persistent = 0: launched per job (baseline, same code path).
 //
-// Job protocol. Measured on Adreno X2-90 (gpu-probe2/3): GPU atomic loads and stores on fine-grained SVM reach the CPU
-// and back in 1-7 us from any work group, but atomic read-modify-writes from different work groups on the same SVM
-// word are not reliable (lost updates, wrong return values), and plain loads inside a running kernel can return
-// stale data (m57). So there is no shared counter at all:
-//   the CPU writes the job (parameters, pairs, q8_1 activations) and then stores its tag to ctl[CX_REQ] (release);
-//   every work group polls ctl[CX_REQ], reads the job with atomic loads, computes a contiguous range of tiles
-//   (one tile = one pair x 4 rows, 16 lanes per row splitting K: a lane-per-row loop over all of K was latency bound
-//   at ~400 us per op in m57d), writes them with atomic stores, and stores the tag to its own word
-//   ctl[CX_ACK + 16 * wg] (release). The CPU waits until every work group has acknowledged.
-//   ctl[CX_LIVE + 16 * wg] = launch id while the work group runs, -launch id after it left, so the CPU can tell a
-//   partly exited instance from one that has not started yet.
-// The activation row of a pair is staged once per work group into local memory.
+// What the Adreno X2-90 does with fine-grained SVM inside a running kernel (gpu-probe2..7, m57):
+//   - atomic loads/stores from any work group reach the CPU and back in ~10 us, also under full CPU memory load;
+//   - each atomic load costs ~4 us (12 job words read with atomics: 11 -> 60 us per hand-off);
+//   - plain loads of an address the GPU has read before can return stale data;
+//   - atomic adds from different work groups on one word are unreliable.
+// So:
+//   - the CPU writes each job to a fresh slot of a ring (256 slots of 64 KB, CX_ARENA): header, pairs, activations,
+//     with the job tag at the start and at the end. A slot is reused only every 256 jobs, after megabytes of weight
+//     traffic, so the GPU reads it with plain loads; it checks both tags and falls back to atomic loads (and counts
+//     it) if they do not match;
+//   - the only atomic load per hand-off is the poll of ctl[CX_REQ] (the job tag, release-stored last by the CPU);
+//   - work group wg computes a contiguous range of tiles (one tile = one pair x 4 rows, 16 lanes per row splitting K),
+//     stores the results with atomic stores and acknowledges with the tag in its own word ctl[CX_ACK + 16 wg];
+//   - ctl[CX_LIVE + 16 wg] = launch id while the work group runs, -launch id after it left;
+//   - stop: the CPU publishes the tag with CX_STOP set (and new jobs carry the new epoch in their header, so a work group
+//     that missed the stop still leaves at the next job).
 
 #define CX_REQ     0
-#define CX_EPOCH  16
-#define CX_P      64
-#define CX_ACK   256            // + 16 * work group
+#define CX_ACK   256            // + 16 * work group; ctl[CX_ACK + 16 wg + 1] = 1 if this job was read on the slow path
 #define CX_LIVE  (256 + 16 * 64)
+#define CX_STOP  0x40000000
+#define CX_SLOT  65536          // bytes per ring slot
+#define CX_NSLOT 256
+// slot layout (ints): 0 tag, 1 type, 2 ne00, 3 ne01, 4 npairs, 5 weight buffer, 6 nrb, 7 ntiles, 8 nrows,
+//   9/10 w_off, 11/12 expert stride, 13 epoch, 14 byte offset of the trailing tag; pairs at 64 (int4 expert, out
+//   offset, row, 0); then qa (nrows x nb x 8 uint), da (nrows x nb float), sa (nrows x nb float), trailing tag
+#define CX_H_PAIRS 64
 #define CX_LMAXK 8192           // largest ne00 (local memory staging of one q8_1 row)
 #define CX_RPT   4              // rows per tile
 #define CX_SPL   16             // lanes per row: each takes 1/16 of K (64 = CX_RPT * CX_SPL)
@@ -100,42 +109,26 @@ static GQ const uchar * cx_w(int s, CX_W_PARAMS) {
     }
 }
 
-typedef struct {
-    int   type, ne00, ne01, nrb, ntiles;
-    GQ const uchar * w;   // slot buffer + w_off
-    ulong es;             // expert stride (bytes)
-} cx_job;
-
-static cx_job cx_load_job(GQ int * ctl, CX_W_PARAMS) {
-    cx_job j;
-    j.type   = CX_LD(ctl + CX_P + 0);
-    j.ne00   = CX_LD(ctl + CX_P + 1);
-    j.ne01   = CX_LD(ctl + CX_P + 2);
-    j.nrb    = CX_LD(ctl + CX_P + 5);
-    j.ntiles = CX_LD(ctl + CX_P + 6);
-    const ulong w_off = (ulong) (uint) CX_LD(ctl + CX_P + 8)  | ((ulong) (uint) CX_LD(ctl + CX_P + 9)  << 32);
-    j.es              = (ulong) (uint) CX_LD(ctl + CX_P + 10) | ((ulong) (uint) CX_LD(ctl + CX_P + 11) << 32);
-    j.w = cx_w(CX_LD(ctl + CX_P + 4), CX_W_ARGS) + w_off;
-    return j;
+// a job word: plain load normally, atomic load on the slow path
+static inline int cx_rd(GQ const int * p, int slow) {
+    return slow ? CX_LD(p) : *p;
 }
 
 __attribute__((reqd_work_group_size(64, 1, 1)))
 kernel void kernel_coexec_moe(
         CX_W_PARAMS,
         GQ int         * ctl,
-        GQ int         * pairs,   // int4 (expert, out offset in floats, q8_1 row, 0)
-        GQ uint        * qa,      // q8_1 rows: 8 packed int8x4 words per 32-block
-        GQ float       * da,      // per 32-block scale
-        GQ float       * sa,      // per 32-block scale * sum(q)
+        GQ int         * arena,   // CX_NSLOT slots of CX_SLOT bytes
         GQ float       * out,
         int start_tag,
         int persistent,
         int max_idle,
         int backoff,      // delay between idle polls (iterations), so that idle work groups do not load the fabric
-        int epoch,        // work groups leave once ctl[CX_EPOCH] differs
+        int epoch,
         int launch_id,
         int diag) {       // timing diagnostics (wrong results): 1 skip all work, 2 skip activation staging, 4 skip the dot
     local int l_v;
+    local int l_hdr[16];
     local volatile int l_spin;
     local uint  l_qa[CX_LMAXK / 4];
     local float l_da[CX_LMAXK / 32];
@@ -148,16 +141,12 @@ kernel void kernel_coexec_moe(
     if (lid == 0) {
         CX_STR(ctl + CX_LIVE + 16 * wg, launch_id);
     }
-    int tag = start_tag;
+    int tag  = start_tag;
     for (;;) {
-        // wait for a job with a tag other than the last one
+        // wait for a new doorbell value
         if (lid == 0) {
             int v, spins = 0;
             for (;;) {
-                if (CX_LD(ctl + CX_EPOCH) != epoch) {
-                    v = -1;    // superseded or stopped by the host
-                    break;
-                }
                 v = CX_LDA(ctl + CX_REQ);
                 if (v != tag) {
                     break;
@@ -170,52 +159,84 @@ kernel void kernel_coexec_moe(
                     l_spin = k;
                 }
             }
+            int slow = 0;
+            if (v >= 0 && !(v & CX_STOP)) {
+                // job header with plain loads; both tags must match, else read the job with atomic loads
+                GQ const int * h = arena + (ulong) (v % CX_NSLOT) * (CX_SLOT / 4);
+                const int tlen = h[14];
+                if (h[0] != v || tlen <= 0 || tlen > CX_SLOT - 4 || h[tlen / 4] != v) {
+                    slow = 1;
+                }
+                for (int k = 0; k < 16; ++k) {
+                    l_hdr[k] = cx_rd(h + k, slow);
+                }
+                if (l_hdr[13] != epoch) {
+                    v = -1;    // a job of a newer instance: this one was superseded
+                }
+            }
             l_v = v;
+            l_hdr[15] = slow;
         }
         barrier(CLK_LOCAL_MEM_FENCE);
         const int v = l_v;
-        barrier(CLK_LOCAL_MEM_FENCE);
-        if (v < 0) {
+        if (v < 0 || (v & CX_STOP)) {
             break;
         }
         tag = v;
-        const cx_job j = cx_load_job(ctl, CX_W_ARGS);
+        const int slow   = l_hdr[15];
+        const int type   = l_hdr[1];
+        const int ne00   = l_hdr[2];
+        const int ne01   = l_hdr[3];
+        const int nrb    = l_hdr[6];
+        const int ntiles = l_hdr[7];
+        const int nrows  = l_hdr[8];
+        const ulong w_off = (ulong) (uint) l_hdr[9]  | ((ulong) (uint) l_hdr[10] << 32);
+        const ulong es    = (ulong) (uint) l_hdr[11] | ((ulong) (uint) l_hdr[12] << 32);
+        GQ const uchar * wbase = cx_w(l_hdr[5], CX_W_ARGS) + w_off;
+        barrier(CLK_LOCAL_MEM_FENCE);   // l_hdr is rewritten by the next poll
+
+        GQ const int  * h  = arena + (ulong) (v % CX_NSLOT) * (CX_SLOT / 4);
+        const uint nb = (uint) ne00 >> 5;
+        GQ const int  * pr = h + CX_H_PAIRS;
+        GQ const uint * qa = (GQ const uint *) (pr + 4 * 64);
+        GQ const int  * da = (GQ const int *) (qa + (ulong) nrows * nb * 8);
+        GQ const int  * sa = da + (ulong) nrows * nb;
+
         // contiguous tile range: a work group mostly stays on one pair, so the activation row is staged rarely
-        const int t0 = (int) (((long) wg * j.ntiles) / nwg);
-        const int t1 = (int) (((long) (wg + 1) * j.ntiles) / nwg);
-        const uint nb = (uint) j.ne00 >> 5;
+        const int t0 = (int) (((long) wg * ntiles) / nwg);
+        const int t1 = (int) (((long) (wg + 1) * ntiles) / nwg);
         const uint r  = lid / CX_SPL;
         const uint sl = lid % CX_SPL;
         const uint s0 = sl * nb / CX_SPL;
         const uint s1 = (sl + 1) * nb / CX_SPL;
         int cur = -1, po = 0;
-        GQ const uchar * we = j.w;
+        GQ const uchar * we = wbase;
         for (int idx = (diag & 1) ? t1 : t0; idx < t1; ++idx) {
-            const int p = idx / j.nrb;
+            const int p = idx / nrb;
             if (p != cur) {
                 cur = p;
-                const int pe = CX_LD(pairs + 4 * p + 0);
-                const int pq = CX_LD(pairs + 4 * p + 2);
-                po = CX_LD(pairs + 4 * p + 1);
-                we = j.w + (ulong) pe * j.es;
+                const int pe = cx_rd(pr + 4 * p + 0, slow);
+                const int pq = cx_rd(pr + 4 * p + 2, slow);
+                po = cx_rd(pr + 4 * p + 1, slow);
+                we = wbase + (ulong) pe * es;
                 barrier(CLK_LOCAL_MEM_FENCE);   // previous pair's row no longer read
                 for (uint i = (diag & 2) ? nb * 8 : lid; i < nb * 8; i += 64) {
-                    l_qa[i] = (uint) CX_LD(qa + (ulong) pq * nb * 8 + i);
+                    l_qa[i] = (uint) cx_rd((GQ const int *) qa + (ulong) pq * nb * 8 + i, slow);
                 }
                 for (uint i = (diag & 2) ? nb : lid; i < nb; i += 64) {
-                    l_da[i] = as_float(CX_LD(da + (ulong) pq * nb + i));
-                    l_sa[i] = as_float(CX_LD(sa + (ulong) pq * nb + i));
+                    l_da[i] = as_float(cx_rd(da + (ulong) pq * nb + i, slow));
+                    l_sa[i] = as_float(cx_rd(sa + (ulong) pq * nb + i, slow));
                 }
                 barrier(CLK_LOCAL_MEM_FENCE);
             }
-            const uint row = (uint) (idx % j.nrb) * CX_RPT + r;
+            const uint row = (uint) (idx % nrb) * CX_RPT + r;
             float part = 0.0f;
-            if (!(diag & 4)) switch (j.type) {
-                case 8:  part = cx_rowdot_8 (we, row, (uint) j.ne00, s0, s1, l_qa, l_da, l_sa); break;
-                case 12: part = cx_rowdot_12(we, row, (uint) j.ne00, s0, s1, l_qa, l_da, l_sa); break;
-                case 13: part = cx_rowdot_13(we, row, (uint) j.ne00, s0, s1, l_qa, l_da, l_sa); break;
-                case 14: part = cx_rowdot_14(we, row, (uint) j.ne00, s0, s1, l_qa, l_da, l_sa); break;
-                default: part = cx_rowdot_20(we, row, (uint) j.ne00, s0, s1, l_qa, l_da, l_sa); break;
+            if (!(diag & 4)) switch (type) {
+                case 8:  part = cx_rowdot_8 (we, row, (uint) ne00, s0, s1, l_qa, l_da, l_sa); break;
+                case 12: part = cx_rowdot_12(we, row, (uint) ne00, s0, s1, l_qa, l_da, l_sa); break;
+                case 13: part = cx_rowdot_13(we, row, (uint) ne00, s0, s1, l_qa, l_da, l_sa); break;
+                case 14: part = cx_rowdot_14(we, row, (uint) ne00, s0, s1, l_qa, l_da, l_sa); break;
+                default: part = cx_rowdot_20(we, row, (uint) ne00, s0, s1, l_qa, l_da, l_sa); break;
             }
             l_red[lid] = part;
             barrier(CLK_LOCAL_MEM_FENCE);
@@ -231,6 +252,7 @@ kernel void kernel_coexec_moe(
         atomic_work_item_fence(CLK_GLOBAL_MEM_FENCE, memory_order_release, memory_scope_all_svm_devices);
         barrier(CLK_GLOBAL_MEM_FENCE);
         if (lid == 0) {
+            CX_ST(ctl + CX_ACK + 16 * wg + 1, slow);
             CX_STR(ctl + CX_ACK + 16 * wg, tag);
         }
         if (!persistent) {

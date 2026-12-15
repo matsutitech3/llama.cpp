@@ -3962,17 +3962,17 @@ void ggml_cl_mul_mat_id(ggml_backend_t backend, const ggml_tensor * src0, const 
 
 namespace {
 
-constexpr int CX_REQ = 0, CX_EPOCH = 16, CX_P = 64, CX_ACK = 256, CX_LIVE = 256 + 16 * 64;   // ints, as in the kernel
+// as in the kernel (ints): ctl words, the stop bit of the doorbell, the job ring
+constexpr int CX_REQ = 0, CX_ACK = 256, CX_LIVE = 256 + 16 * 64, CX_STOP = 0x40000000;
 constexpr int CX_MAXWG = 64;
-constexpr int CX_NSLOT = 16;
-constexpr size_t CX_MAXP = 64, CX_MAXR = 32, CX_MAXK = 8192, CX_MAXOUT = 64 * 16384;   // CX_MAXK = CX_LMAXK of the kernel
+constexpr int CX_NSLOT = 16;                                   // weight buffers bound to the kernel
+constexpr size_t CX_RSLOT = 65536, CX_NRSLOT = 256;            // job ring: slot bytes, slots
+constexpr size_t CX_H_PAIRS = 64, CX_MAXP = 64;                // slot: 64-int header, 64 pairs, then activations
+constexpr size_t CX_MAXR = 32, CX_MAXK = 8192, CX_MAXOUT = 64 * 16384;   // CX_MAXK = CX_LMAXK of the kernel
 // fine-grained SVM layout (bytes)
-constexpr size_t CX_OFF_PAIRS = 8192;
-constexpr size_t CX_OFF_QA    = CX_OFF_PAIRS + CX_MAXP * 16;
-constexpr size_t CX_OFF_DA    = CX_OFF_QA + CX_MAXR * (CX_MAXK / 32) * 32;
-constexpr size_t CX_OFF_SA    = CX_OFF_DA + CX_MAXR * (CX_MAXK / 32) * 4;
-constexpr size_t CX_OFF_OUT   = CX_OFF_SA + CX_MAXR * (CX_MAXK / 32) * 4;
-constexpr size_t CX_SVM_SIZE  = CX_OFF_OUT + CX_MAXOUT * 4;
+constexpr size_t CX_OFF_OUT   = 8192;
+constexpr size_t CX_OFF_RING  = CX_OFF_OUT + CX_MAXOUT * 4;
+constexpr size_t CX_SVM_SIZE  = CX_OFF_RING + CX_RSLOT * CX_NRSLOT;
 
 using cx_clock = std::chrono::steady_clock;
 inline double cx_us(cx_clock::time_point a, cx_clock::time_point b) { return std::chrono::duration<double, std::micro>(b - a).count(); }
@@ -4001,8 +4001,9 @@ struct cl_coexec_state {
     int  np = 0, ne01 = 0;
     std::vector<float *> dst_rows;
     std::vector<uint8_t> need_row;
+    std::vector<int>     cidx;
     // stats
-    long   n_submit = 0, n_pairs = 0, n_skip = 0, n_launch = 0, n_quiesce = 0, n_recover = 0, n_rotate = 0;
+    long   n_submit = 0, n_pairs = 0, n_skip = 0, n_launch = 0, n_quiesce = 0, n_recover = 0, n_rotate = 0, n_slow = 0;
     double t_submit = 0, t_wait = 0, t_copy = 0, t_start = 0, t_first = 0, t_last = 0;
     cx_clock::time_point t_pub;
     long   n_check_rows = 0, n_check_bad = 0;
@@ -4060,20 +4061,17 @@ void cx_launch(int start_tag) {
         CL_CHECK(clSetKernelArg(k, i, sizeof(cl_mem), &m));
     }
     CL_CHECK(clSetKernelArgSVMPointer(k, 16, S.ctl));
-    CL_CHECK(clSetKernelArgSVMPointer(k, 17, S.svm + CX_OFF_PAIRS));
-    CL_CHECK(clSetKernelArgSVMPointer(k, 18, S.svm + CX_OFF_QA));
-    CL_CHECK(clSetKernelArgSVMPointer(k, 19, S.svm + CX_OFF_DA));
-    CL_CHECK(clSetKernelArgSVMPointer(k, 20, S.svm + CX_OFF_SA));
-    CL_CHECK(clSetKernelArgSVMPointer(k, 21, S.svm + CX_OFF_OUT));
+    CL_CHECK(clSetKernelArgSVMPointer(k, 17, S.svm + CX_OFF_RING));
+    CL_CHECK(clSetKernelArgSVMPointer(k, 18, S.svm + CX_OFF_OUT));
     const int persistent = S.persistent ? 1 : 0;
     S.launch_id++;
-    CL_CHECK(clSetKernelArg(k, 22, sizeof(int), &start_tag));
-    CL_CHECK(clSetKernelArg(k, 23, sizeof(int), &persistent));
-    CL_CHECK(clSetKernelArg(k, 24, sizeof(int), &S.max_idle));
-    CL_CHECK(clSetKernelArg(k, 25, sizeof(int), &S.backoff));
-    CL_CHECK(clSetKernelArg(k, 26, sizeof(int), &S.epoch));
-    CL_CHECK(clSetKernelArg(k, 27, sizeof(int), &S.launch_id));
-    CL_CHECK(clSetKernelArg(k, 28, sizeof(int), &S.diag));
+    CL_CHECK(clSetKernelArg(k, 19, sizeof(int), &start_tag));
+    CL_CHECK(clSetKernelArg(k, 20, sizeof(int), &persistent));
+    CL_CHECK(clSetKernelArg(k, 21, sizeof(int), &S.max_idle));
+    CL_CHECK(clSetKernelArg(k, 22, sizeof(int), &S.backoff));
+    CL_CHECK(clSetKernelArg(k, 23, sizeof(int), &S.epoch));
+    CL_CHECK(clSetKernelArg(k, 24, sizeof(int), &S.launch_id));
+    CL_CHECK(clSetKernelArg(k, 25, sizeof(int), &S.diag));
     if (S.ev) {
         CL_CHECK(clReleaseEvent(S.ev));
         S.ev = nullptr;
@@ -4085,14 +4083,22 @@ void cx_launch(int start_tag) {
     S.n_launch++;
 }
 
-// stop the resident instance: its work groups leave at their next poll (no job is in flight when this is called)
+// tell the running instance to leave: new epoch (jobs carry it in their header) and the doorbell with CX_STOP set;
+// returns the doorbell value a new instance must start from
+int cx_signal_stop() {
+    cl_coexec_state & S = g_cx;
+    S.epoch++;
+    cx_store_rel(&S.ctl[CX_REQ], S.tag | CX_STOP);
+    return S.tag | CX_STOP;
+}
+
+// stop the resident instance and wait until it left (no job is in flight when this is called)
 void cx_stop() {
     cl_coexec_state & S = g_cx;
     if (cx_instance_done()) {
         return;
     }
-    S.epoch++;
-    cx_store_rel(&S.ctl[CX_EPOCH], S.epoch);
+    cx_signal_stop();
     CL_CHECK(clWaitForEvents(1, &S.ev));
     cx_instance_done();
 }
@@ -4104,7 +4110,7 @@ bool cx_ensure_resident() {
     long spins = 0;
     for (;;) {
         if (cx_instance_done()) {
-            cx_launch(S.tag);
+            cx_launch(cx_load_acq(&S.ctl[CX_REQ]));
         }
         if (cx_live() == S.n_wg) {
             return true;
@@ -4128,24 +4134,36 @@ bool cx_ensure_resident() {
     }
 }
 
-void cx_publish(int type, int ne00, int ne01, int np, int slot, cl_ulong w_off, cl_ulong es) {
+// the job's slot in the ring (the CPU fills pairs and activations there before cx_publish)
+int * cx_slot(int tag) {
+    return (int *) (g_cx.svm + CX_OFF_RING + (size_t) (tag % (int) CX_NRSLOT) * CX_RSLOT);
+}
+
+// write the header and the tags of the next job's slot, then ring the doorbell
+void cx_publish(int type, int ne00, int ne01, int np, int nrows, int slot, cl_ulong w_off, cl_ulong es, int tlen) {
     cl_coexec_state & S = g_cx;
-    int * c = S.ctl;
+    const int tag = S.tag + 1;
+    int * h = cx_slot(tag);
     const int nrb = ne01 / 4;   // row tiles of CX_RPT = 4 rows (ne01 is a multiple of the repack's 4 or 8 rows)
-    c[CX_P + 0]  = type;
-    c[CX_P + 1]  = ne00;
-    c[CX_P + 2]  = ne01;
-    c[CX_P + 3]  = np;
-    c[CX_P + 4]  = slot;
-    c[CX_P + 5]  = nrb;
-    c[CX_P + 6]  = np * nrb;
-    c[CX_P + 8]  = (int) (uint32_t) w_off;
-    c[CX_P + 9]  = (int) (uint32_t) (w_off >> 32);
-    c[CX_P + 10] = (int) (uint32_t) es;
-    c[CX_P + 11] = (int) (uint32_t) (es >> 32);
-    S.tag++;
+    h[1]  = type;
+    h[2]  = ne00;
+    h[3]  = ne01;
+    h[4]  = np;
+    h[5]  = slot;
+    h[6]  = nrb;
+    h[7]  = np * nrb;
+    h[8]  = nrows;
+    h[9]  = (int) (uint32_t) w_off;
+    h[10] = (int) (uint32_t) (w_off >> 32);
+    h[11] = (int) (uint32_t) es;
+    h[12] = (int) (uint32_t) (es >> 32);
+    h[13] = S.epoch;
+    h[14] = tlen;
+    h[tlen / 4] = tag;
+    h[0]  = tag;
+    S.tag = tag;
     S.t_pub = cx_clock::now();
-    cx_store_rel(&c[CX_REQ], S.tag);
+    cx_store_rel(&S.ctl[CX_REQ], tag);
 }
 
 void cx_wait_done() {
@@ -4169,6 +4187,9 @@ void cx_wait_done() {
         }
         if (w == S.n_wg) {
             S.t_last += cx_us(S.t_pub, cx_clock::now());
+            for (int i = 0; i < S.n_wg; ++i) {
+                if (S.ctl[CX_ACK + 16 * i + 1]) { S.n_slow++; break; }
+            }
             return;
         }
         if ((++spins & 4095) == 0) {
@@ -4176,14 +4197,16 @@ void cx_wait_done() {
             // a work group left (idle) right as the job was published: restart the instance, it redoes the job
             if (S.persistent && us > 500.0 && cx_live() < S.n_wg) {
                 cx_stop();
-                cx_launch(S.tag - 1);
+                const int start = cx_load_acq(&S.ctl[CX_REQ]);
+                cx_slot(S.tag)[13] = S.epoch;              // the job now belongs to the new instance
+                cx_launch(start);
+                cx_store_rel(&S.ctl[CX_REQ], S.tag);
                 S.n_recover++;
                 w = 0;
             }
             if (us > 2e6) {
                 const int job = S.tag, ack0 = S.ctl[CX_ACK], live = cx_live();
-                S.epoch++;
-                cx_store_rel(&S.ctl[CX_EPOCH], S.epoch);   // let the resident work groups leave before the abort
+                cx_signal_stop();                          // let the resident work groups leave before the abort
                 GGML_ABORT("ggml_opencl: co-execution: the GPU did not finish job %d (work group %d of %d missing, ack[0] %d, %d running)",
                            job, w, S.n_wg, ack0, live);
             }
@@ -4269,8 +4292,9 @@ bool cx_submit(void * /*vctx*/, ggml_tensor * op, const int64_t * rows, int n_as
         seen++;
     }
 
-    // pairs (expert, out offset, q8_1 row) and the dst rows they fill
-    cl_int4 * pairs = (cl_int4 *) (S.svm + CX_OFF_PAIRS);
+    // pairs (expert, out offset, compact q8_1 row) and the dst rows they fill, in the next ring slot
+    int * hs = cx_slot(S.tag + 1);
+    cl_int4 * pairs = (cl_int4 *) (hs + CX_H_PAIRS);
     S.dst_rows.clear();
     S.need_row.assign((size_t) (ne11 * ne12), 0);
     int np = 0;
@@ -4282,7 +4306,7 @@ bool cx_submit(void * /*vctx*/, ggml_tensor * op, const int64_t * rows, int n_as
             if (np == (int) CX_MAXP || (size_t) (np + 1) * ne01 > CX_MAXOUT) { fits = false; break; }
             const int qrow = (int) (iid1 * ne11 + id % ne11);
             cl_int4 p;
-            p.s[0] = e; p.s[1] = (cl_int) (np * ne01); p.s[2] = qrow; p.s[3] = 0;
+            p.s[0] = e; p.s[1] = (cl_int) (np * ne01); p.s[2] = qrow; p.s[3] = 0;   // s[2] made compact below
             pairs[np++] = p;
             S.need_row[qrow] = 1;
             S.dst_rows.push_back((float *) ((char *) op->data + id * op->nb[1] + iid1 * op->nb[2]));
@@ -4294,15 +4318,31 @@ bool cx_submit(void * /*vctx*/, ggml_tensor * op, const int64_t * rows, int n_as
         return false;
     }
 
-    // q8_1 activations of the rows the pairs use
+    // q8_1 activations of the rows the pairs use, packed (compact row index c)
     const int nb = (int) (ne00 / 32);
-    uint32_t * qa = (uint32_t *) (S.svm + CX_OFF_QA);
-    float    * da = (float *)    (S.svm + CX_OFF_DA);
-    float    * sa = (float *)    (S.svm + CX_OFF_SA);
+    int nrows = 0;
+    std::vector<int> & cidx = S.cidx;
+    cidx.assign((size_t) (ne11 * ne12), -1);
     for (int64_t r = 0; r < ne11 * ne12; ++r) {
-        if (!S.need_row[r]) { continue; }
+        if (S.need_row[r]) { cidx[r] = nrows++; }
+    }
+    const size_t tlen = (CX_H_PAIRS + CX_MAXP * 4) * 4 + (size_t) nrows * nb * (32 + 4 + 4);   // byte offset of the trailing tag
+    if (tlen + 4 > CX_RSLOT) {
+        for (int e = 0; e < n_as; ++e) { take[e] = 0; }
+        S.n_skip++;
+        return false;
+    }
+    for (int p = 0; p < np; ++p) {
+        pairs[p].s[2] = cidx[pairs[p].s[2]];
+    }
+    uint32_t * qa = (uint32_t *) (pairs + CX_MAXP);
+    float    * da = (float *) (qa + (size_t) nrows * nb * 8);
+    float    * sa = da + (size_t) nrows * nb;
+    for (int64_t r = 0; r < ne11 * ne12; ++r) {
+        if (cidx[r] < 0) { continue; }
+        const int c = cidx[r];
         const float * x = (const float *) ((const char *) src1->data + (r / ne11) * src1->nb[2] + (r % ne11) * src1->nb[1]);
-        cx_quant_row_q8_1(x, (int) ne00, qa + r * nb * 8, da + r * nb, sa + r * nb);
+        cx_quant_row_q8_1(x, (int) ne00, qa + (size_t) c * nb * 8, da + (size_t) c * nb, sa + (size_t) c * nb);
     }
 
     if (S.persistent) {
@@ -4314,9 +4354,9 @@ bool cx_submit(void * /*vctx*/, ggml_tensor * op, const int64_t * rows, int n_as
         S.t_start += cx_us(ts, cx_clock::now());
     }
     const cl_ulong es = (cl_ulong) (ne01 / lay.nr) * (ne00 / lay.sb) * lay.blk;
-    cx_publish((int) src0->type, (int) ne00, (int) ne01, np, slot, w_off, es);
+    cx_publish((int) src0->type, (int) ne00, (int) ne01, np, nrows, slot, w_off, es, (int) tlen);
     if (!S.persistent) {
-        cx_launch(S.tag - 1);
+        cx_launch(-2);
     }
     if (S.check) {
         for (int e = 0; e < n_as; ++e) { take[e] = 0; }   // the CPU computes everything; wait() compares
@@ -4368,9 +4408,7 @@ void cx_wait(void * /*vctx*/, ggml_tensor * /*op*/) {
     // replace the resident instance well before the Windows GPU timeout: bump the epoch (the old work groups leave at
     // their next poll) and queue a new instance behind it; no job is in flight here
     if (S.persistent && S.ev && cx_us(S.t_launch, cx_clock::now()) > S.rotate_us) {
-        S.epoch++;
-        cx_store_rel(&S.ctl[CX_EPOCH], S.epoch);
-        cx_launch(S.tag);
+        cx_launch(cx_signal_stop());
         S.n_rotate++;
     }
 }
@@ -4382,9 +4420,9 @@ void cx_atexit() {
         const double n = (double) std::max(S.n_submit, 1L);
         fprintf(stderr, "ggml_opencl: co-execution: %ld MUL_MAT_ID ops shared with the GPU (%ld expert rows), %ld not eligible; "
                         "%ld launches (%ld rotations), %ld recoveries; per op: submit %.1f us (of which start-up wait %.1f), "
-                        "wait %.1f us, copy %.1f us; from publishing: first ack %.1f us, last ack %.1f us%s\n",
+                        "wait %.1f us, copy %.1f us; from publishing: first ack %.1f us, last ack %.1f us; %ld jobs read on the slow path%s\n",
                 S.n_submit, S.n_pairs, S.n_skip, S.n_launch, S.n_rotate, S.n_recover, S.t_submit / n, S.t_start / n,
-                S.t_wait / n, S.t_copy / n, S.t_first / n, S.t_last / n, S.diag ? " (diag run: results invalid)" : "");
+                S.t_wait / n, S.t_copy / n, S.t_first / n, S.t_last / n, S.n_slow, S.diag ? " (diag run: results invalid)" : "");
         if (S.check) {
             fprintf(stderr, "ggml_opencl: co-execution check: %ld rows, rel err mean %.3g max %.3g, %ld above 5e-2\n",
                     S.n_check_rows, S.check_sum / std::max(S.n_check_rows, 1L), S.check_max, S.n_check_bad);
