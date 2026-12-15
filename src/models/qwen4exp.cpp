@@ -1180,6 +1180,8 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn_linear(
     auto supported = [&](ggml_tensor * node, const ggml_tensor * w) -> bool {
         if (!w || !w->buffer) { why(ggml_get_name(node), "reference weight has no buffer"); return false; }
         ggml_backend_dev_t dev = ggml_backend_buft_get_device(ggml_backend_buffer_get_type(w->buffer));
+        // host buffers (mmap / -lm none) report no device (dsAL): they are CPU memory, so ask the CPU device
+        if (!dev && ggml_backend_buft_is_host(ggml_backend_buffer_get_type(w->buffer))) dev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
         if (!dev) { why("op", "no device for the weight's buffer type"); return false; }
         if (!ggml_backend_dev_supports_op(dev, node)) {
             static char msg[256];

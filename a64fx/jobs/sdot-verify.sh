@@ -140,6 +140,8 @@ set -u
 #   dsAK   : tg128/pp512 all on vs off; plan cache, scheduler, host, op profile; PLE read-ahead timing         ~15 min
 #   dsAL   : decode: GDN fusion debug lines, plan cache check cost, tg128 GDN fusions on vs off                ~10 min
 #   dsPA   : prefill: kernel issue-mix ceiling on L1 data (bench-kern), pp512 op profile                      ~6 min
+#   dsAM   : decode: GDN fusions (device fallback) KLD + tg128, MoE down expert-outer A/B                     ~15 min
+#   dsPB   : prefill: kernel issue mix with normal activation scales                                         ~3 min
 #   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
 #   dsQ    : the delta-net conv alone at model shape (test-dconv bench), with and without silu, strided vs contiguous rows,
@@ -992,6 +994,29 @@ dsPA)
   timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | sed 's/^/   /'
   echo "== pp512 op profile (graphs 2-3)"
   GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=3 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 2 2>&1 | awk '/=== GGML_OP_PROF/{f=1} f' | head -n 30 | cut -c1-150 | sed 's/^/   /' ;;
+dsAM)
+  # decode: GDN fusions with the host-buffer device fallback (dsAL: "no device for the weight's buffer type") - debug lines, KLD
+  # at -ub 1 vs off, tg128 mirrored; MoE down expert-outer (one stream per expert per thread) vs tile-outer in the bench  ~15 min
+  medm() { python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    t = 'pp%d' % d['n_prompt'] if d.get('n_prompt') else 'tg%d' % d.get('n_gen', 0)
+    if s: print('    %s median %8.2f  min %8.2f  max %8.2f tok/s' % (t, st.median(s), min(s), max(s)))"; }
+  echo "== debug lines"; GGML_SDOT_NUMA_MOVE=1 LLAMA_MOE_ENGINE_DEBUG=1 timeout -s KILL 900 $BENCH -p 0 -n 8 -r 1 2>&1 | grep -E "GDN fusion|build_moe_engine" | sort | uniq -c | head -n 6 | cut -c1-200 | sed 's/^/   /'
+  for e in 1 0 1; do echo "== MoE bench, GGML_MOE_EOUTER=$e"; GGML_MOE_EOUTER=$e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $B/bench-moe-persist 8 2000 48 2>&1 | grep -E "engine op node|^persistent \(|FAIL" | sed 's/^/   /'; done
+  for x in 1 0 0 1; do echo "-- LLAMA_GDN_FUSE=$x"; LLAMA_GDN_FUSE=$x GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 0 -n 128 -r 3 -o jsonl 2>/dev/null | medm; done
+  echo "== decode ops (graphs 21-100), GDN fusions on"; GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=100 GGML_OP_PROF_SKIP=20 timeout -s KILL 900 $BENCH -p 0 -n 128 -r 1 2>&1 | grep -E "per decode graph|SOFTPLUS|RMS_NORM\[f32 ne=128|SIGMOID\[ne=128|CUSTOM" | cut -c1-150 | sed 's/^/   /'
+  D=/tmp/dsam-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 -ub 1 --chunks 3"
+  LLAMA_GDN_FUSE=0 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld 2>&1 | grep -E "Final estimate" | sed 's/.*Final/== base (GDN fusions off, -ub 1): Final/'
+  echo "-- GDN fusions on"; timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence 2>&1 | grep -E "Mean +PPL\(Q\)/PPL|Mean +KLD|Same top p" | sed 's/  */ /g; s/^/     /'
+  rm -rf $D ;;
+dsPB)
+  # prefill track: kernel issue mix again with normal activation scales (dsPA's records held subnormal / NaN floats)  ~3 min
+  timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | sed 's/^/   /' ;;
 dsS)
   # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
   # barrier) vs the graph, 48 and 24 threads                                                                          ~7 min

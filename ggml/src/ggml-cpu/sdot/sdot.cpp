@@ -384,6 +384,9 @@ extern "C" double ggml_sdot_kern_bench(int variant, int md, int nb, int reps) {
     std::vector<uint16_t> ws((size_t) nb * 16 + 64);
     for (size_t i = 0; i < wq.size(); i++) wq[i] = (uint8_t) (i * 37 + 11);
     for (size_t i = 0; i < xr.size(); i++) xr[i] = (uint8_t) (i * 13 + 5);
+    // record floats (d @36, d*sum @40) must be normal: the byte pattern alone made subnormal / NaN scales, which A64FX handles
+    // in microcode (dsPA's first run: the epilogue variants at 8-13% were that)
+    for (size_t r = 0; r + 64 <= xr.size(); r += 64) { const float d = 0.0123f, ds = 0.5f; memcpy(&xr[r + 36], &d, 4); memcpy(&xr[r + 40], &ds, 4); }
     for (size_t i = 0; i < ws.size(); i++) ws[i] = 0x3c00;   // fp16 1.0
     alignas(256) float y[16 * 8];
     auto run = [&](auto fn) {
@@ -2129,6 +2132,25 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
             }
             const uint8_t * sr = hr + (size_t) nu * nbf * 64;
             P(7);
+            static const bool eouter = !(getenv("GGML_MOE_EOUTER") && atoi(getenv("GGML_MOE_EOUTER")) == 0);
+            if (eouter && tb - ta <= 8) {
+                // expert-outer: this thread's tiles of one expert are adjacent in memory, so each expert is one stream of
+                // (tb - ta) x nbf x 256 B instead of (tb - ta) separate short ones
+                v_f32 accs[8];
+                for (int64_t i = 0; i < tb - ta; i++) accs[i] = svdup_n_f32(0.0f);
+                for (int s = 0; s < nu; s++) {
+                    const wmat md = mat(L->down, sel[s]);
+                    const v_f32 wsv = svdup_n_f32(sw[s]);
+                    for (int64_t rt = ta; rt < tb; rt++)
+                        accs[rt - ta] = svmla_f32_x(p32, accs[rt - ta], kern_k<PFD, MD>(md.wq, md.ws, (int) rt, hr + (size_t) s * nbf * 64, nbf, 0, nbf), wsv);
+                }
+                if (Fs) {
+                    const wmat md = mat(L->sh_down, 0);
+                    for (int64_t rt = ta; rt < tb; rt++)
+                        accs[rt - ta] = svmla_f32_x(p32, accs[rt - ta], kern_k<PFD, MD>(md.wq, md.ws, (int) rt, sr, nbs, 0, nbs), svdup_n_f32(shw));
+                }
+                for (int64_t rt = ta; rt < tb; rt++) svst1_f32(p32, y + rt * 16, accs[rt - ta]);
+            } else
             for (int64_t rt = ta; rt < tb; rt++) {
                 v_f32 acc = svdup_n_f32(0.0f);
                 for (int s = 0; s < nu; s++) {
