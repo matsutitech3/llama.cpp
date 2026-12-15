@@ -133,7 +133,8 @@ kernel void kernel_coexec_moe(
         int max_idle,
         int backoff,      // delay between idle polls (iterations), so that idle work groups do not load the fabric
         int epoch,        // work groups leave once ctl[CX_EPOCH] differs
-        int launch_id) {
+        int launch_id,
+        int diag) {       // timing diagnostics (wrong results): 1 skip all work, 2 skip activation staging, 4 skip the dot
     local int l_v;
     local volatile int l_spin;
     local uint  l_qa[CX_LMAXK / 4];
@@ -189,7 +190,7 @@ kernel void kernel_coexec_moe(
         const uint s1 = (sl + 1) * nb / CX_SPL;
         int cur = -1, po = 0;
         GQ const uchar * we = j.w;
-        for (int idx = t0; idx < t1; ++idx) {
+        for (int idx = (diag & 1) ? t1 : t0; idx < t1; ++idx) {
             const int p = idx / j.nrb;
             if (p != cur) {
                 cur = p;
@@ -198,18 +199,18 @@ kernel void kernel_coexec_moe(
                 po = CX_LD(pairs + 4 * p + 1);
                 we = j.w + (ulong) pe * j.es;
                 barrier(CLK_LOCAL_MEM_FENCE);   // previous pair's row no longer read
-                for (uint i = lid; i < nb * 8; i += 64) {
+                for (uint i = (diag & 2) ? nb * 8 : lid; i < nb * 8; i += 64) {
                     l_qa[i] = (uint) CX_LD(qa + (ulong) pq * nb * 8 + i);
                 }
-                for (uint i = lid; i < nb; i += 64) {
+                for (uint i = (diag & 2) ? nb : lid; i < nb; i += 64) {
                     l_da[i] = as_float(CX_LD(da + (ulong) pq * nb + i));
                     l_sa[i] = as_float(CX_LD(sa + (ulong) pq * nb + i));
                 }
                 barrier(CLK_LOCAL_MEM_FENCE);
             }
             const uint row = (uint) (idx % j.nrb) * CX_RPT + r;
-            float part;
-            switch (j.type) {
+            float part = 0.0f;
+            if (!(diag & 4)) switch (j.type) {
                 case 8:  part = cx_rowdot_8 (we, row, (uint) j.ne00, s0, s1, l_qa, l_da, l_sa); break;
                 case 12: part = cx_rowdot_12(we, row, (uint) j.ne00, s0, s1, l_qa, l_da, l_sa); break;
                 case 13: part = cx_rowdot_13(we, row, (uint) j.ne00, s0, s1, l_qa, l_da, l_sa); break;

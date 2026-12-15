@@ -3954,6 +3954,8 @@ void ggml_cl_mul_mat_id(ggml_backend_t backend, const ggml_tensor * src0, const 
 //   GGML_OPENCL_COEXEC_IDLE=<idle polls before a resident work group leaves> (default 2^17)
 //   GGML_OPENCL_COEXEC_BACKOFF=<delay iterations between idle polls> (default 32)
 //   GGML_OPENCL_COEXEC_ROTATE_MS=<age at which the resident instance is replaced> (default 100; Windows TDR ~2 s)
+//   GGML_OPENCL_COEXEC_DIAG=<bits> timing diagnostics, results invalid: 1 skip all GPU work, 2 skip activation
+//                    staging, 4 skip the dot products
 #include "ggml-cpu.h"
 
 #include <chrono>
@@ -3983,7 +3985,7 @@ struct cl_coexec_state {
     bool  persistent = true;
     bool  check      = false;
     bool  disabled   = false;
-    int   n_wg = 16, max_idle = 1 << 17, backoff = 32;
+    int   n_wg = 16, max_idle = 1 << 17, backoff = 32, diag = 0;
     double rotate_us = 100e3;
     char * svm = nullptr;
     int  * ctl = nullptr;
@@ -4001,7 +4003,8 @@ struct cl_coexec_state {
     std::vector<uint8_t> need_row;
     // stats
     long   n_submit = 0, n_pairs = 0, n_skip = 0, n_launch = 0, n_quiesce = 0, n_recover = 0, n_rotate = 0;
-    double t_submit = 0, t_wait = 0, t_copy = 0, t_start = 0;
+    double t_submit = 0, t_wait = 0, t_copy = 0, t_start = 0, t_first = 0, t_last = 0;
+    cx_clock::time_point t_pub;
     long   n_check_rows = 0, n_check_bad = 0;
     double check_max = 0, check_sum = 0;
 };
@@ -4070,6 +4073,7 @@ void cx_launch(int start_tag) {
     CL_CHECK(clSetKernelArg(k, 25, sizeof(int), &S.backoff));
     CL_CHECK(clSetKernelArg(k, 26, sizeof(int), &S.epoch));
     CL_CHECK(clSetKernelArg(k, 27, sizeof(int), &S.launch_id));
+    CL_CHECK(clSetKernelArg(k, 28, sizeof(int), &S.diag));
     if (S.ev) {
         CL_CHECK(clReleaseEvent(S.ev));
         S.ev = nullptr;
@@ -4140,6 +4144,7 @@ void cx_publish(int type, int ne00, int ne01, int np, int slot, cl_ulong w_off, 
     c[CX_P + 10] = (int) (uint32_t) es;
     c[CX_P + 11] = (int) (uint32_t) (es >> 32);
     S.tag++;
+    S.t_pub = cx_clock::now();
     cx_store_rel(&c[CX_REQ], S.tag);
 }
 
@@ -4148,11 +4153,22 @@ void cx_wait_done() {
     const auto t0 = cx_clock::now();
     long spins = 0;
     int w = 0;   // first work group that has not acknowledged yet
+    bool first = false;
     for (;;) {
+        if (!first) {
+            for (int i = 0; i < S.n_wg; ++i) {
+                if (cx_load_acq(&S.ctl[CX_ACK + 16 * i]) == S.tag) {
+                    first = true;   // time from publishing to the first acknowledgment (or to this wait, if earlier)
+                    S.t_first += cx_us(S.t_pub, cx_clock::now());
+                    break;
+                }
+            }
+        }
         while (w < S.n_wg && cx_load_acq(&S.ctl[CX_ACK + 16 * w]) == S.tag) {
             ++w;
         }
         if (w == S.n_wg) {
+            S.t_last += cx_us(S.t_pub, cx_clock::now());
             return;
         }
         if ((++spins & 4095) == 0) {
@@ -4366,9 +4382,9 @@ void cx_atexit() {
         const double n = (double) std::max(S.n_submit, 1L);
         fprintf(stderr, "ggml_opencl: co-execution: %ld MUL_MAT_ID ops shared with the GPU (%ld expert rows), %ld not eligible; "
                         "%ld launches (%ld rotations), %ld recoveries; per op: submit %.1f us (of which start-up wait %.1f), "
-                        "wait %.1f us, copy %.1f us\n",
+                        "wait %.1f us, copy %.1f us; from publishing: first ack %.1f us, last ack %.1f us%s\n",
                 S.n_submit, S.n_pairs, S.n_skip, S.n_launch, S.n_rotate, S.n_recover, S.t_submit / n, S.t_start / n,
-                S.t_wait / n, S.t_copy / n);
+                S.t_wait / n, S.t_copy / n, S.t_first / n, S.t_last / n, S.diag ? " (diag run: results invalid)" : "");
         if (S.check) {
             fprintf(stderr, "ggml_opencl: co-execution check: %ld rows, rel err mean %.3g max %.3g, %ld above 5e-2\n",
                     S.n_check_rows, S.check_sum / std::max(S.n_check_rows, 1L), S.check_max, S.n_check_bad);
@@ -4487,6 +4503,7 @@ void ggml_cl_coexec_register(ggml_backend_opencl_context * backend_ctx) {
     S.max_idle   = std::max(1024, cx_env_int("GGML_OPENCL_COEXEC_IDLE", 1 << 17));
     S.backoff    = std::max(0, cx_env_int("GGML_OPENCL_COEXEC_BACKOFF", 32));
     S.rotate_us  = 1e3 * std::max(1, cx_env_int("GGML_OPENCL_COEXEC_ROTATE_MS", 100));
+    S.diag       = cx_env_int("GGML_OPENCL_COEXEC_DIAG", 0);
     static ggml_cpu_coexec cx = { cx_submit, cx_wait, nullptr, false };
     cx.wait_after_all = S.check;
     set(&cx);
