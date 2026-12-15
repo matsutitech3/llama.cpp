@@ -247,6 +247,18 @@ int main() {
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
         return bad != 0;
     }
+    if (getenv("SDOT_TEST_K12")) {   // 12-token prefill kernel (three 8-token groups per pass pair): dense, ragged M, MoE; q4_0 and q4_g64
+        for (int gg = 0; gg < 2; gg++) {
+            g_g64 = gg;
+            for (int T : {24, 31, 48, 131}) { bad += run(false, 512, 96, 0, 0, T, 1); bad += run(false, 256, 100, 0, 0, T, 2); }
+            bad += run(false, 1024, 64, 0, 0, 96, 4);
+            bad += run(true, 256, 64, 4, 4, 48, 2);   // every expert sees all 48 tokens
+            g_bcast = true; bad += run(true, 512, 64, 4, 3, 40, 1); g_bcast = false;
+        }
+        g_g64 = false;
+        printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
+        return bad != 0;
+    }
     if (getenv("SDOT_TEST_SMOKE")) {   // emulator-sized: 8-token kernel, blocked kernel, remainder, MoE; q4_0 and q4_g64
         for (int gg = 0; gg < 2; gg++) {
             g_g64 = gg;

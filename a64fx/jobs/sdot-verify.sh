@@ -1117,6 +1117,17 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsPG)
+  # prefill track: the 12-token kernel (kern_12: 24 SDOT chains, float results in L1; dsPF 57% vs 43% of peak for kern_g<8>) in
+  # production for the 8-token-group passes. (1) correctness on real SVE-512, (2) pp512 mirrored A/B GGML_SDOT_K12=1/0, (3) pp512
+  # op profile with it on                                                                                             ~12 min
+  echo "== test-sdot K12 mode (q4_0 + q4_g64, dense / ragged / MoE)"; SDOT_TEST_K12=1 GGML_SDOT_Q4=1 timeout -s KILL 300 $B/test-sdot 2>&1 | tail -3 | sed 's/^/   /'
+  echo "== pp512 A/B (mirrored: on off off on), tok/s"
+  for k in 1 0 0 1; do
+    printf "   K12=%s " $k; GGML_SDOT_K12=$k GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 512 -n 0 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.1f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+  done
+  echo "== pp512 op profile, K12 on (graphs 2-3)"
+  GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=3 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 2 2>&1 | awk '/=== GGML_OP_PROF/{f=1} f' | head -n 30 | cut -c1-150 | sed 's/^/   /' ;;
 dsPF)
   # prefill track: the full kernel work (unpack + per-block float epilogue) with 24 accumulator chains, float results in L1
   # (TK12 NACC2, TK8 NACC3) vs kern_g (TK8 NACC2: 42-43%)                                                             ~3 min

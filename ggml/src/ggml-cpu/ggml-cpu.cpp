@@ -10,6 +10,7 @@
 #include <cctype>
 #include <string>
 #include <vector>
+#include <atomic>
 
 #ifdef GGML_USE_CPU_HBM
 #    include "hbm.h"
@@ -114,6 +115,8 @@ struct ggml_backend_cpu_context {
     void *              abort_callback_data;
 
     bool                use_ref;  // use reference implementation
+
+    uint64_t            uid;      // plan cache key: a new backend at a freed one's address must not hit its entries
 };
 
 static const char * ggml_backend_cpu_get_name(ggml_backend_t backend) {
@@ -192,14 +195,26 @@ static cpu_plan_prof g_cpp;
 // independent loads (dsAK: a chained hash over the 2950 nodes cost 340 us per token, as much as the plan it saved)
 static void cpu_graph_snap(const struct ggml_cgraph * g, int n_threads, std::vector<uint64_t> & v) {
     const int n = ggml_graph_n_nodes(const_cast<struct ggml_cgraph *>(g));
-    v.resize(2 + (size_t) n * 7);
+    v.resize(2 + (size_t) n * 10);
     v[0] = (uint64_t) n; v[1] = (uint64_t) n_threads;
     uint64_t * p = v.data() + 2;
-    for (int i = 0; i < n; i++, p += 7) {
+    for (int i = 0; i < n; i++, p += 10) {
         const ggml_tensor * t = ggml_graph_node(const_cast<struct ggml_cgraph *>(g), i);
         p[0] = (uint64_t) (uintptr_t) t; p[1] = (uint64_t) t->op | ((uint64_t) t->type << 16) | ((uint64_t) (uint32_t) t->op_params[0] << 32);
         p[2] = (uint64_t) t->ne[0]; p[3] = (uint64_t) t->ne[1] ^ ((uint64_t) t->ne[2] << 32) ^ ((uint64_t) t->ne[3] << 48);
         p[4] = (uint64_t) (uintptr_t) t->src[0]; p[5] = (uint64_t) (uintptr_t) t->src[1]; p[6] = (uint64_t) (uintptr_t) t->src[2];
+        // source types and shapes and op_params[1]: the work size depends on them (a leaf source can change at the same address)
+        uint64_t ty = (uint64_t) (uint32_t) t->op_params[1] << 32, sh = 0;
+        for (int j = 0; j < 3; j++) if (t->src[j]) {
+            ty |= (uint64_t) (t->src[j]->type & 0xFF) << (8 * j);
+            sh ^= ((uint64_t) t->src[j]->ne[0] | ((uint64_t) t->src[j]->ne[1] << 24) | ((uint64_t) t->src[j]->ne[2] << 48)) * (j + 1);
+        }
+        p[7] = ty; p[8] = sh;
+        // buffer types of the sources: a weight in an extra (repacked) buffer takes another path and work size than the same
+        // tensor address in a host buffer (test-sdot builds both variants at identical addresses)
+        uint64_t bt = 0;
+        for (int j = 0; j < 3; j++) if (t->src[j] && t->src[j]->buffer) bt ^= (uint64_t) (uintptr_t) ggml_backend_buffer_get_type(t->src[j]->buffer) * (2 * j + 3);
+        p[9] = bt;
     }
 }
 
@@ -207,7 +222,7 @@ static enum ggml_status ggml_backend_cpu_graph_compute(ggml_backend_t backend, s
     struct ggml_backend_cpu_context * cpu_ctx = (struct ggml_backend_cpu_context *)backend->context;
 
     static const bool cache_on = !(getenv("GGML_CPLAN_CACHE") && atoi(getenv("GGML_CPLAN_CACHE")) == 0);
-    struct centry { const void * ctx; std::vector<uint64_t> snap; struct ggml_cplan plan; bool valid = false; };
+    struct centry { uint64_t ctx; std::vector<uint64_t> snap; struct ggml_cplan plan; bool valid = false; };
     static thread_local centry last[4];
     static thread_local std::vector<uint64_t> cur;
     const bool pp = cpu_plan_prof::on();
@@ -217,13 +232,13 @@ static enum ggml_status ggml_backend_cpu_graph_compute(ggml_backend_t backend, s
     if (cache_on) {
         cpu_graph_snap(cgraph, cpu_ctx->n_threads, cur);
         for (auto & e : last) {
-            if (e.valid && e.ctx == cpu_ctx && e.plan.threadpool == cpu_ctx->threadpool && e.snap.size() == cur.size() &&
+            if (e.valid && e.ctx == cpu_ctx->uid && e.plan.threadpool == cpu_ctx->threadpool && e.snap.size() == cur.size() &&
                 memcmp(e.snap.data(), cur.data(), cur.size() * sizeof(uint64_t)) == 0) { cplan = e.plan; hit = true; break; }
         }
         if (!hit) {
             cplan = ggml_graph_plan(cgraph, cpu_ctx->n_threads, cpu_ctx->threadpool);
             static thread_local int rr = 0;
-            last[rr].ctx = cpu_ctx; last[rr].snap = cur; last[rr].plan = cplan; last[rr].valid = true; rr = (rr + 1) % 4;
+            last[rr].ctx = cpu_ctx->uid; last[rr].snap = cur; last[rr].plan = cplan; last[rr].valid = true; rr = (rr + 1) % 4;
         }
     } else {
         cplan = ggml_graph_plan(cgraph, cpu_ctx->n_threads, cpu_ctx->threadpool);
@@ -289,6 +304,7 @@ ggml_backend_t ggml_backend_cpu_init(void) {
 
     ctx->n_threads           = GGML_DEFAULT_N_THREADS;
     ctx->threadpool          = NULL;
+    { static std::atomic<uint64_t> next_uid{1}; ctx->uid = next_uid++; }
     ctx->work_data           = NULL;
     ctx->work_size           = 0;
     ctx->abort_callback      = NULL;

@@ -325,6 +325,69 @@ static __attribute__((noinline)) void kern_g(const uint8_t * wq, const uint16_t 
 }
 
 
+// 1 row-tile x 12 tokens, 2 accumulators each: 24 independent SDOT chains (kern_g<8,2> has 16; dsPE/dsPF: the loop is latency-bound,
+// 77% of peak for SDOT + loads at 24 chains vs 60% at 16; with the full work 57% vs 43% on q4_g64). The 12 tokens are three quads of
+// 4 consecutive records from the [8-token group][block][8] layout (q[i] = quad base at block 0; blocks 512 B apart), so the
+// layout of kern_g is kept: three groups make two 12-token passes. Float results in an L1 scratch, so all registers go to the
+// chains. outs[t]: token t's output row. q4_0 / q4_g64 only.
+template <bool GATHER, int MD>
+static __attribute__((noinline)) void kern_12(const uint8_t * wq, const uint16_t * ws, int rt0, const uint8_t * const * q,
+        float * const * outs, int nb) {
+    static_assert(MD == 0 || MD == 2, "kern_12: q4_0 / q4_g64");
+    constexpr int TK = 12, NACC = 2;
+    constexpr bool G = MD == 2;
+    constexpr int WB = 256, BS = G ? 2 : 1;
+    const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
+    const uint8_t * wp = wq + (size_t) rt0 * nb * WB; const uint16_t * sp = ws + (size_t) rt0 * nb * 16;
+    const uint8_t * x0 = q[0], * x1 = q[1], * x2 = q[2];
+    alignas(256) float res[TK * 16];
+    UNR for (int t = 0; t < TK; t++) svst1_f32(p32, res + 16 * t, svdup_n_f32(0.0f));
+    for (int b = 0; b < nb; b += BS) {
+        const v_f32 dw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp)));
+        v_f32 mw = svdup_n_f32(0.0f);
+        if constexpr (G) mw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp + 16)));
+        const uint8_t * const e0 = x0, * const e1 = x1, * const e2 = x2;   // even records (d @36, d * sum @40)
+        v_s32 acc[TK][NACC];
+        UNR for (int t = 0; t < TK; t++) {
+            const uint8_t * eb = t < 4 ? e0 : (t < 8 ? e1 : e2);
+            acc[t][0] = G ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (eb + (t & 3) * 64 + 32));
+            UNR for (int a = 1; a < NACC; a++) acc[t][a] = svdup_n_s32(0);
+        }
+        if constexpr (G && !GATHER) {   // next pair of each quad into L1 (as kern_g)
+            __builtin_prefetch(x0 + 1024, 0, 3); __builtin_prefetch(x0 + 1536, 0, 3);
+            __builtin_prefetch(x1 + 1024, 0, 3); __builtin_prefetch(x1 + 1536, 0, 3);
+            __builtin_prefetch(x2 + 1024, 0, 3); __builtin_prefetch(x2 + 1536, 0, 3);
+        }
+        UNR for (int h = 0; h < BS; h++) {
+            v_u8 v[4]; UNR for (int j = 0; j < 4; j++) v[j] = svld1_u8(p8, wp + 64 * j);
+            const uint8_t * xa = x0, * xb = x1, * xc = x2;
+            __asm__("" : "+r"(xa), "+r"(xb), "+r"(xc));
+            UNR for (int g = 0; g < 8; g++) {
+                const v_s8 w = svreinterpret_s8_u8(g < 4 ? svand_n_u8_x(p8, v[g & 3], 0x0F) : svlsr_n_u8_x(p8, v[g & 3], 4));
+                UNR for (int t = 0; t < TK; t++) {
+                    const uint8_t * xq = t < 4 ? xa : (t < 8 ? xb : xc);
+                    const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xq + (t & 3) * 64 + 4 * g)));
+                    acc[t][g % NACC] = svdot_s32(acc[t][g % NACC], w, xv);
+                }
+            }
+            wp += WB; x0 += 512; x1 += 512; x2 += 512;
+        }
+        UNR for (int t = 0; t < TK; t++) {
+            const uint8_t * eb = t < 4 ? e0 : (t < 8 ? e1 : e2);
+            const v_s32 sm = svadd_s32_x(p32, acc[t][0], acc[t][1]);
+            v_f32 r = svmla_f32_x(p32, svld1_f32(p32, res + 16 * t), svcvt_f32_s32_x(p32, sm), svmul_n_f32_x(p32, dw, *(const float *) (eb + (t & 3) * 64 + 36)));
+            if constexpr (G) r = svmla_n_f32_x(p32, r, mw, *(const float *) (eb + (t & 3) * 64 + 40));
+            svst1_f32(p32, res + 16 * t, r);
+        }
+        sp += 16 * BS;
+    }
+    UNR for (int t = 0; t < TK; t++) svst1_f32(p32, outs[t] + (size_t) rt0 * 16, svld1_f32(p32, res + 16 * t));
+}
+static bool k12_on() {   // GGML_SDOT_K12=0: kern_g<8> for every 8-token group
+    static const bool v = !(getenv("GGML_SDOT_K12") && atoi(getenv("GGML_SDOT_K12")) == 0);
+    return v;
+}
+
 // ---------------------------------------------------------------- prefill kernel issue-mix microbenchmark
 // kern_g's loop with parts switched off, on L1-resident data: what the SDOTs alone, + the nibble unpack, + the per-block float
 // epilogue cost (ggml_sdot_kern_bench, a64fx/tools/bench-kern). Same register use and loads as kern_g<8, 2, false, MD>.
@@ -888,8 +951,26 @@ static void run_tiles_r(const uint8_t * wq, const uint16_t * ws, int tlo, int th
     const bool do_tail = tail && thi == ntiles && tlo < thi;
     if (do_tail) thi--;
     if (b1 > b0) {
-        for (int rt = tlo; rt < thi; rt++)
-            for (int b = b0; b < b1; b++) kern_g<8, 2, GATHER, MD>(wq, ws, rt, xr, y, yp, ldy, nb, b * 8);
+        const bool k12 = MD != 1 && k12_on() && b1 - b0 >= 3;
+        for (int rt = tlo; rt < thi; rt++) {
+            int b = b0;
+            if constexpr (MD != 1) if (k12) {
+                // three 8-token groups as two 12-token passes: (g: 0-7, g+1: 0-3) and (g+1: 4-7, g+2: 0-7)
+                for (; b + 3 <= b1; b += 3) {
+                    const uint8_t * g0 = xr + (size_t) b * nb * 8 * 64, * g1 = g0 + (size_t) nb * 8 * 64, * g2 = g1 + (size_t) nb * 8 * 64;
+                    float * oa[12], * ob[12];
+                    for (int i = 0; i < 12; i++) {
+                        const int ta = b * 8 + i, tb = b * 8 + 12 + i;
+                        oa[i] = GATHER ? yp[ta] : y + (size_t) ta * ldy;
+                        ob[i] = GATHER ? yp[tb] : y + (size_t) tb * ldy;
+                    }
+                    const uint8_t * qa[3] = { g0, g0 + 4 * 64, g1 }, * qb[3] = { g1 + 4 * 64, g2, g2 + 4 * 64 };
+                    kern_12<GATHER, MD>(wq, ws, rt, qa, oa, nb);
+                    kern_12<GATHER, MD>(wq, ws, rt, qb, ob, nb);
+                }
+            }
+            for (; b < b1; b++) kern_g<8, 2, GATHER, MD>(wq, ws, rt, xr, y, yp, ldy, nb, b * 8);
+        }
     }
     if (do_rem && Tr) {
         const uint8_t * xr1 = xr + (size_t) T8 * 8 * nb * 64;
