@@ -148,6 +148,7 @@ set -u
 #   dsPD   : prefill: kernel issue mix incl. 2-tile register blocks                                           ~3 min
 #   dsSC   : MTP vs plain decode in the same load mode, draft/target timing blocks                            ~7 min
 #   dsPE   : prefill: accumulator-chain count and integer sub-scale epilogue variants                         ~3 min
+#   dsSD   : spec decoding, whole GGUF staged to SSD: baseline, MTP d1-3, DFlash2 Q8_0 n4/n8, Q4_K_M n4      ~20 min
 #   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
 #   dsQ    : the delta-net conv alone at model shape (test-dconv bench), with and without silu, strided vs contiguous rows,
@@ -1071,6 +1072,42 @@ dsPE)
   # prefill track: is the SDOT+loads ceiling latency-bound (more accumulator chains: TK8 NACC3/4, TK12 NACC2) and what does an
   # integer sub-scale epilogue (int MLA per block, float per 8 blocks) cost                                          ~3 min
   timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | sed 's/^/   /' ;;
+dsSD)
+  # speculative decoding with the whole GGUF (target, MTP head, DFlash2 drafters) staged to the node SSD, so tensors used as-is are
+  # mapped from local storage in the default load mode (dsSB: 47-52 tok/s, Lustre-backed). Same tool for all: no drafter
+  # (baseline), MTP d1/d2/d3, DFlash2 (unsloth Q8_0 n4/n8, Q4_K_M n4) on code and prose; greedy, 128 tokens          ~20 min
+  [ -n "$SD" ] || { echo "no node-local stage dir: cannot stage the model"; exit 0; }
+  mkdir -p "$SD/full"
+  stage_full() {   # src -> $SD/full/<name> (copied once per node; size must match)
+    local f=$1 dst="$SD/full/$(basename "$1")"
+    [ -s "$f" ] || { echo "   missing $f" >&2; echo ""; return; }
+    if [ "$(stat -c %s "$f")" != "$(stat -c %s "$dst" 2>/dev/null)" ]; then
+      local t0=$(date +%s.%N); cp "$f" "$dst.tmp" && mv "$dst.tmp" "$dst"; local t1=$(date +%s.%N)
+      echo "   staged $(basename "$f") $(stat -c %s "$dst") B in $(python3 -c "print('%.1f' % ($t1 - $t0))") s" >&2
+    else echo "   using staged $(basename "$f")" >&2; fi
+    echo "$dst"; }
+  echo "== staging to $SD/full (free $(df -h --output=avail "$SD" | tail -n1 | tr -d ' '))"
+  ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); DQ8=$(stage_full "$D/unsloth-dflash-Qwen4-35B-A3B-Q8_0.gguf"); DQ4=$(stage_full "$D/unsloth-dflash-Qwen4-35B-A3B-Q4_K_M.gguf")
+  [ -n "$ML" ] || { echo "target missing"; exit 0; }
+  sp() {   # label prompt args...
+    local label=$1 pr=$2; shift 2; local out=/tmp/dssd-$$.txt
+    (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $ML $PIN -p "$(printf "$pr")" -n 128 --temp 0 --top-k 1 -c 2048 "$@" > $out 2>&1); local rc=$?
+    echo "-- $label exit=$rc"
+    grep -E "decoded|n_drafted|n_accept|accept  |error" $out | grep -v -E "ctx_other|memory of the extra" | head -n 5 | sed 's/^/   /'
+    awk '/^.*draft:$/{f=1} f && /eval time|prompt eval/' $out | head -n 4 | sed 's/^/   draft  /'
+    awk '/^.*target:$/{f=1} f && /eval time|prompt eval/' $out | head -n 4 | sed 's/^/   target /'
+    rm -f $out; }
+  for pr in CODE PROSE; do P_="${!pr}"; lc=$(echo $pr | tr A-Z a-z)
+    sp "$lc: no drafter (baseline)" "$P_" --spec-type none
+    sp "$lc: MTP d1" "$P_" -md $MTL --spec-type draft-mtp --spec-draft-n-max 1
+    sp "$lc: MTP d2" "$P_" -md $MTL --spec-type draft-mtp --spec-draft-n-max 2
+    sp "$lc: MTP d3" "$P_" -md $MTL --spec-type draft-mtp --spec-draft-n-max 3
+    [ -n "$DQ8" ] && sp "$lc: DFlash2 Q8_0 n4" "$P_" -md $DQ8 --spec-type draft-dflash2 --spec-draft-n-max 4
+    [ -n "$DQ8" ] && [ $pr = CODE ] && sp "$lc: DFlash2 Q8_0 n8" "$P_" -md $DQ8 --spec-type draft-dflash2 --spec-draft-n-max 8
+    [ -n "$DQ4" ] && [ $pr = CODE ] && sp "$lc: DFlash2 Q4_K_M n4" "$P_" -md $DQ4 --spec-type draft-dflash2 --spec-draft-n-max 4
+  done
+  echo "== plain decode reference (llama-bench, staged model, default load mode)"
+  (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 ${BENCH0/-m $M/-m $ML} -p 0 -n 128 -r 3 2>/dev/null | grep -E "tg128" | sed 's/^/   /') ;;
 dsS)
   # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
   # barrier) vs the graph, 48 and 24 threads                                                                          ~7 min
