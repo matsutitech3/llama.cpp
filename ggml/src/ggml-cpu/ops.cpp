@@ -12676,6 +12676,9 @@ typedef void (*ggml_internal_op_fun)(const ggml_compute_params * params, ggml_te
 static void ggml_compute_forward_internal_sdot_moe(const ggml_compute_params * params, ggml_tensor * dst) {
     ggml_sdot_moe_op_compute(dst, params->ith, params->nth);
 }
+static void ggml_compute_forward_internal_sdot_hc_mix(const ggml_compute_params * params, ggml_tensor * dst) {
+    ggml_sdot_hc_mix_op_compute(dst, params->ith, params->nth);
+}
 #endif
 
 static const struct {
@@ -12685,6 +12688,7 @@ static const struct {
     { "ggml_internal_saxpy", ggml_compute_forward_internal_saxpy },
 #ifdef GGML_USE_CPU_SDOT
     { GGML_SDOT_MOE_OP_ID, ggml_compute_forward_internal_sdot_moe },
+    { GGML_SDOT_HC_MIX_OP_ID, ggml_compute_forward_internal_sdot_hc_mix },
 #endif
 };
 

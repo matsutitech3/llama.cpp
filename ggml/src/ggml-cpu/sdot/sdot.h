@@ -46,6 +46,12 @@ void ggml_sdot_moe_prof_print(struct ggml_sdot_moe_ctx * c);   // GGML_MOE_PROF=
 #define GGML_SDOT_MOE_OP_ID "ggml_internal_sdot_moe"
 bool ggml_sdot_moe_op_supported(const struct ggml_tensor * op);
 void ggml_sdot_moe_op_compute(struct ggml_tensor * dst, int ith, int nth);
+// stage 2: the hc mix of one token as one node, the internal op "ggml_internal_sdot_hc_mix". src: x F32 [E, hc] (contiguous),
+// w_norm F32 [E, hc], W_di SDOT [hc*E, n_lo + hc], W_up SDOT [n_lo, hc*E]. op_params[GGML_INTERNAL_OP_PARAMS] = hc, [+1] = n_lo,
+// [+2] = rms eps (f32). dst F32 [E + hc]: the gated stream mean, then the raw inject logits.
+#define GGML_SDOT_HC_MIX_OP_ID "ggml_internal_sdot_hc_mix"
+bool ggml_sdot_hc_mix_op_supported(const struct ggml_tensor * op);
+void ggml_sdot_hc_mix_op_compute(struct ggml_tensor * dst, int ith, int nth);
 bool ggml_sdot_xsilu_eligible(const struct ggml_tensor * mm, const struct ggml_tensor * x, int nth);
 void ggml_sdot_xsilu_compute(const struct ggml_compute_params * params, struct ggml_tensor * mm, const struct ggml_tensor * x, float s);
 #ifdef __cplusplus

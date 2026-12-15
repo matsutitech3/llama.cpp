@@ -132,6 +132,9 @@ set -u
 #   dsAC   : MoE engine node: bench (separate/merged gate/up) and model KLD at -ub 1 vs graph MoE           ~10 min
 #   dsAD   : MoE engine node: model tg128 / pp512 on vs off, mirrored                                         ~8 min
 #   dsAE   : decode op profile, MoE engine node on vs off                                                  ~6 min
+#   dsAF   : decode FA row split and hc mix op: unit correctness and time per call                         ~6 min
+#   dsAG   : model KLD at -ub 1: hc mix engine, FA row split, all on, vs all off                           ~14 min
+#   dsAH   : tg128/pp512 all new paths on vs off; decode op profile and host breakdown; bf16 with GGML_SPLITK=0 ~14 min
 #   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
 #   dsQ    : the delta-net conv alone at model shape (test-dconv bench), with and without silu, strided vs contiguous rows,
@@ -886,6 +889,44 @@ dsAE)
   for e in 1 0; do echo "== LLAMA_MOE_ENGINE=$e: decode op profile (graphs 21-100)"
     LLAMA_MOE_ENGINE=$e GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=100 GGML_OP_PROF_SKIP=20 timeout -s KILL 900 $BENCH -p 0 -n 128 -r 1 2>&1 | \
       awk '/=== GGML_OP_PROF/{f=1} f' | head -n 40 | cut -c1-150 | sed 's/^/   /'; done ;;
+dsAF)
+  # outlier fixes and stage 2, unit level: decode flash attention (KV split by rows, 4-row QK blocks) correctness + time per call
+  # (GGML_SDOT_FA_ROWS=64 = the old 64-row tile split); the hc mix op vs the 6-node graph it replaces, correctness + time  ~6 min
+  echo "== test-fa decode cases (all thread counts): $(FA_ONLY_SMALL=1 timeout -s KILL 600 $B/test-fa 2>&1 | grep -cE ' OK$') OK, $(FA_ONLY_SMALL=1 timeout -s KILL 600 $B/test-fa 2>&1 | grep -E 'FAIL' | head -n 3)"
+  for r in 8 64; do echo "== decode FA time per call, GGML_SDOT_FA_ROWS=$r (one-node graph, includes its launch)"
+    GGML_SDOT_FA_ROWS=$r FA_BENCH_REPS=2000 FA_ONLY_SMALL=1 timeout -s KILL 600 $B/test-fa 2>&1 | grep -E "FA_BENCH.*nth=48" | grep -E "N=1 " | sed 's/^/   /'; done
+  echo "== test-hcmix (48 threads timed)"; HCMIX_BENCH=4000 timeout -s KILL 600 $B/test-hcmix 2>&1 | sed 's/^/   /' ;;
+dsAG)
+  # model at decode (-ub 1): KL divergence of each new path against all of them off, next to a rounding-only change     ~14 min
+  D=/tmp/dsag-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  OFFN="LLAMA_MOE_ENGINE=0 LLAMA_HC_ENGINE=0 GGML_SDOT_FA_ROWS=64 GGML_ROWS_PREFETCH_DECODE=0"
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 -ub 1 --chunks 3"
+  env $OFFN timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld 2>&1 | grep -E "Final estimate" | sed 's/.*Final/== base (all new paths off, -ub 1): Final/'
+  kl() { local nm=$1; shift; echo "-- $nm"; env "$@" timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence 2>&1 | grep -E "Mean +PPL\(Q\)/PPL|Mean +KLD|Same top p" | sed 's/  */ /g; s/^/     /'; }
+  kl "rounding only: libm sigmoid"   $OFFN GGML_UNARY_FLAT=0
+  kl "hc mix engine only"            LLAMA_MOE_ENGINE=0 GGML_SDOT_FA_ROWS=64 GGML_ROWS_PREFETCH_DECODE=0
+  kl "FA row split only"             LLAMA_MOE_ENGINE=0 LLAMA_HC_ENGINE=0 GGML_ROWS_PREFETCH_DECODE=0
+  kl "all on (defaults)"             LLAMA_MOE_ENGINE_DEBUG=1
+  rm -rf $D ;;
+dsAH)
+  # decode speed: all new paths on (defaults) vs off, tg128 / pp512 mirrored; then decode op profile and host-side breakdown
+  # (LLAMA_DECODE_PROF) with all on; then the bf16 2048x128 outlier with stream-K off (GGML_SPLITK=0)                 ~14 min
+  medh() { python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    t = 'pp%d' % d['n_prompt'] if d.get('n_prompt') else 'tg%d' % d.get('n_gen', 0)
+    if s: print('    %s median %8.2f  min %8.2f  max %8.2f tok/s' % (t, st.median(s), min(s), max(s)))"; }
+  OFFN="LLAMA_MOE_ENGINE=0 LLAMA_HC_ENGINE=0 GGML_SDOT_FA_ROWS=64 GGML_ROWS_PREFETCH_DECODE=0"
+  for x in on off off on; do echo "-- $x"; if [ $x = on ]; then E="GGML_SDOT_NUMA_MOVE=1"; else E="GGML_SDOT_NUMA_MOVE=1 $OFFN"; fi
+    env $E timeout -s KILL 900 $BENCH -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | medh; done
+  echo "== all on: decode op profile (graphs 21-100) and host breakdown"
+  GGML_SDOT_NUMA_MOVE=1 LLAMA_DECODE_PROF=1 GGML_OP_PROF=100 GGML_OP_PROF_SKIP=20 timeout -s KILL 900 $BENCH -p 0 -n 128 -r 1 2>&1 | \
+    awk '/=== GGML_OP_PROF/{f=1} f{print; n++} /LLAMA_DECODE_PROF/{print}' | head -n 44 | cut -c1-150 | sed 's/^/   /'
+  echo "== GGML_SPLITK=0: the bf16 entries"
+  GGML_SPLITK=0 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=100 GGML_OP_PROF_SKIP=20 timeout -s KILL 900 $BENCH -p 0 -n 128 -r 1 2>&1 | grep -E "per decode graph|bf16" | head -n 4 | cut -c1-150 | sed 's/^/   /' ;;
 dsS)
   # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
   # barrier) vs the graph, 48 and 24 threads                                                                          ~7 min

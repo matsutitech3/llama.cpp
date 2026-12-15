@@ -43,6 +43,13 @@ static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
     ggml_backend_tensor_set(v, v16.data(), 0, v16.size() * 2);
     if (m) ggml_backend_tensor_set(m, mk.data(), 0, mk.size() * 2);
     ggml_backend_graph_compute(be, g);
+    if (const char * e = getenv("FA_BENCH_REPS")) {   // time the node (one-node graph: includes the graph launch)
+        const int reps = atoi(e);
+        for (int r = 0; r < 20; r++) ggml_backend_graph_compute(be, g);
+        const int64_t t0 = ggml_time_us();
+        for (int r = 0; r < reps; r++) ggml_backend_graph_compute(be, g);
+        printf("FA_BENCH D=%d H=%d Hkv=%d N=%d Nkv=%d nth=%d: %.1f us per call\n", D, H, Hkv, N, Nkv, nth, (double) (ggml_time_us() - t0) / reps);
+    }
     std::vector<float> out(ggml_nelements(o)); ggml_backend_tensor_get(o, out.data(), 0, out.size() * 4);
 
     double se = 0, sr = 0, mx = 0;

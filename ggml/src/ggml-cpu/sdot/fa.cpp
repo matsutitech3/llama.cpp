@@ -81,6 +81,12 @@ static size_t align256(size_t x) { return (x + 255) & ~(size_t) 255; }
 // partial results of the KV-split units: per unit [RQ] max, [RQ] sum, [RQ][DV] unnormalized output
 static int64_t fa_nsplit(const fa_cfg & c, int nth) {
     const int64_t nqb = (c.N + c.QB - 1) / c.QB, units = nqb * c.Hkv, ntiles = c.Npad / KVT;
+    if (c.N < 16) {
+        // decode: split the KV rows (not 64-row tiles) so every thread gets a unit. dsAE: 4 tiles x 2 KV heads = 8 units for 48
+        // threads, 64 rows x 8 query rows each, 75 us per call at 256 context
+        static const int64_t minrows = [] { const char * e = getenv("GGML_SDOT_FA_ROWS"); return e ? std::max(1, atoi(e)) : 8; }();
+        return std::max<int64_t>(1, std::min<int64_t>((c.Nkv + minrows - 1) / minrows, nth / units));
+    }
     if (units * 2 > nth || ntiles < 2) return 1;   // enough units already, or nothing to split
     return std::max<int64_t>(1, std::min<int64_t>(ntiles, nth / units));
 }
@@ -165,7 +171,8 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
                 qr[r] = (const float *) ((const char *) q->data + (q0 + r / G) * q->nb[1] + (kvh * G + r % G) * q->nb[2]);
             for (int r = 0; r < RQ; r++) { Mr[r] = -INFINITY; Lr[r] = 0.0f; }
             memset(O, 0, sizeof(float) * (size_t) nrow * DV);
-            const int64_t j_lo = ntiles * sp / ns * KVT, j_hi = std::min<int64_t>(Nkv, ntiles * (sp + 1) / ns * KVT);
+            const int64_t j_lo = Nkv * sp / ns, j_hi = Nkv * (sp + 1) / ns;   // row-granular split (fa_nsplit)
+            (void) ntiles;
             for (int64_t ic = j_lo; ic < j_hi; ic += KVT) {
                 const int kvn = (int) std::min<int64_t>(KVT, j_hi - ic);
                 // mask / scale rows; skip the tile if every entry is masked
@@ -185,7 +192,20 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
                 // S = Q K^T: one f16 K row converted once, dotted with every query row of the unit
                 for (int j = 0; j < kvn; j++) {
                     cvt_row((const ggml_fp16_t *) ((const char *) k->data + (ic + j) * k->nb[1] + kvh * k->nb[2]), kb, DK);
-                    for (int r = 0; r < nrow; r++) {
+                    int r = 0;
+                    for (; r + 4 <= nrow; r += 4) {   // 4 query rows at once: 8 independent FMA chains hide the 9-cycle latency
+                        v_f32 a[4][2];
+                        for (int i = 0; i < 4; i++) { a[i][0] = svdup_n_f32(0.0f); a[i][1] = svdup_n_f32(0.0f); }
+                        for (int64_t d = 0; d < DK; d += 32) {
+                            const v_f32 k0 = svld1_f32(p32, kb + d), k1 = svld1_f32(p32, kb + d + 16);
+                            for (int i = 0; i < 4; i++) {
+                                a[i][0] = svmla_f32_x(p32, a[i][0], svld1_f32(p32, qr[r + i] + d), k0);
+                                a[i][1] = svmla_f32_x(p32, a[i][1], svld1_f32(p32, qr[r + i] + d + 16), k1);
+                            }
+                        }
+                        for (int i = 0; i < 4; i++) S[(r + i) * KVT + j] = svaddv_f32(p32, svadd_f32_x(p32, a[i][0], a[i][1]));
+                    }
+                    for (; r < nrow; r++) {
                         v_f32 a0 = svdup_n_f32(0.0f), a1 = svdup_n_f32(0.0f);
                         for (int64_t d = 0; d < DK; d += 32) {
                             a0 = svmla_f32_x(p32, a0, svld1_f32(p32, qr[r] + d), svld1_f32(p32, kb + d));

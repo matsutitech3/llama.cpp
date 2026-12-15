@@ -370,6 +370,32 @@ llama_model_qwen4exp::graph::build_hc_mix(
     const int64_t hc_dim = hc * n_embd;
     const int64_t nt     = x->ne[2];
 
+    // decode (one token): the whole mix as one SDOT node (stage 2 of the decode engine; dsAE: ~25 us and 6 barriers per mix, 80 per
+    // token). Built where the CPU backend supports it for these weights, with the raw inject of the fused combine.
+    if (nt == 1 && cparams.hc_engine && cparams.fused_dsv4_hc_post_x && cparams.fused_dsv4_hc_pre && il >= 0 && w_down_inject &&
+        x->type == GGML_TYPE_F32 && ggml_is_contiguous(x) && w_norm->type == GGML_TYPE_F32 && (!loras || loras->empty()) &&
+        !get_weight_scale(w_down_inject) && !get_input_scale(w_down_inject) && !get_weight_scale(w_up) && !get_input_scale(w_up) &&
+        w_down_inject->buffer && w_up->buffer) {
+        const int64_t n_lo = w_down_inject->ne[1] - hc;
+        ggml_tensor * args[4] = { x, w_norm, w_down_inject, w_up };
+        static const char * id = "ggml_internal_sdot_hc_mix";   // GGML_SDOT_HC_MIX_OP_ID in ggml-cpu/sdot/sdot.h
+        ggml_tensor * node = ggml_custom_4d(ctx0, GGML_TYPE_F32, n_embd + hc, 1, 1, 1, args, 4, nullptr, GGML_N_TASKS_MAX, (void *) id);
+        node->op_params[GGML_INTERNAL_OP_PARAMS]     = (int32_t) hc;
+        node->op_params[GGML_INTERNAL_OP_PARAMS + 1] = (int32_t) n_lo;
+        const float eps = hparams.f_norm_rms_eps;
+        memcpy(&node->op_params[GGML_INTERNAL_OP_PARAMS + 2], &eps, sizeof(float));
+        ggml_backend_dev_t dev = ggml_backend_buft_get_device(ggml_backend_buffer_get_type(w_down_inject->buffer));
+        if (dev && ggml_backend_dev_supports_op(dev, node)) {
+            cb(node, "hc_mix_engine", il);
+            ggml_tensor * mixed  = ggml_view_2d(ctx0, node, n_embd, 1, node->nb[1], 0);
+            ggml_tensor * inject = ggml_view_2d(ctx0, node, hc, 1, node->nb[1], ggml_row_size(node->type, n_embd));
+            cb(mixed, "hc_mixed", il);
+            return { mixed, inject };
+        }
+        static bool told = false;
+        if (!told && getenv("LLAMA_MOE_ENGINE_DEBUG")) { told = true; LLAMA_LOG_INFO("%s: layer %d: hc mix engine not supported for these weights (%s, %s), using the graph\n", __func__, il, ggml_type_name(w_down_inject->type), ggml_type_name(w_up->type)); }
+    }
+
     // grouped RMSNorm: reduce over one stream, then scale all streams with the [n_embd, hc] gamma
     // the converter folded each gamma to (1 + w)
     ggml_tensor * xn = ggml_mul(ctx0, ggml_rms_norm(ctx0, x, hparams.f_norm_rms_eps), w_norm);
@@ -1463,6 +1489,10 @@ void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
 
         const bool prefetch = model.can_prefetch.count(ple);
         if (prefetch) {
+            // decode: start the direct reads of this token's rows now; the gather in the graph waits for them
+            if (n_tokens <= 4) {
+                ggml_file_rows_prefetch_now(ple->data, ggml_row_size(ple->type, ple->ne[0]), ple->nb[1], idx.data(), (int64_t) idx.size());
+            }
             // LLAMA_PREFETCH_AHEAD=0 restores the old behaviour (prefetch only this ubatch, just before its gather).
             // By default a ubatch is prefetched while the previous one computes: the prompt tokens are known up front,
             // and landing 8k random 64 KiB pages takes 0.3-0.6 s on Lustre, longer than the gather can wait.

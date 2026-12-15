@@ -642,6 +642,7 @@ int ggml_file_range_find(const void * p, uint64_t * file_off) {
 #include <linux/aio_abi.h>
 #include <sys/syscall.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdatomic.h>
 
 struct ggml_rows_gen {
@@ -653,6 +654,7 @@ struct ggml_rows_gen {
     uintptr_t        * addr;       // slot -> row address
     uint8_t          * data;       // slot -> row bytes
     _Atomic uint8_t  * ready;      // slot -> 1 once its bytes are in data
+    _Atomic int        done;       // the worker is through this request (rows not ready by then never will be)
 };
 static struct ggml_rows_gen g_rg[2];
 static pthread_mutex_t g_rg_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -726,6 +728,7 @@ static void * ggml_rg_worker(void * arg) {
             }
         }
         if (g_rg_debug) fprintf(stderr, "ggml rows prefetch: %lld of %lld rows read in %.1f ms\n", (long long) got, (long long) g->n, (ggml_time_us() - t0) / 1000.0);
+        atomic_store_explicit(&g->done, 1, memory_order_release);
 
         pthread_mutex_lock(&g_rg_mu);
         g_rg_busy = -1;
@@ -735,14 +738,28 @@ static void * ggml_rg_worker(void * arg) {
     return NULL;
 }
 
+static void ggml_file_rows_prefetch_impl(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n);
+
 void ggml_file_rows_prefetch(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n) {
     static int on = -1;
     // off by default: dsL (fx11) pp4096 493.0 off vs 457.0 on. The reads land in time (0.45-0.69 s per 8k rows), but the extra
     // thread and its completions slow the 48 pinned compute threads by more than the 37 ms gather it hides. GGML_ROWS_PREFETCH=1 on.
     if (on < 0) { const char * e = getenv("GGML_ROWS_PREFETCH"); on = e && atoi(e) != 0; }
+    if (on) ggml_file_rows_prefetch_impl(base, row_bytes, row_stride, rows, n);
+}
+
+// decode: the current token's rows, requested when its inputs are set; the gather waits for them instead of reading them itself
+// (dsAE: the PLE gather was 357 us per token of direct-I/O latency). GGML_ROWS_PREFETCH_DECODE=0 off.
+void ggml_file_rows_prefetch_now(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n) {
+    static int on = -1;
+    if (on < 0) { const char * e = getenv("GGML_ROWS_PREFETCH_DECODE"); on = !(e && atoi(e) == 0); }
+    if (on) ggml_file_rows_prefetch_impl(base, row_bytes, row_stride, rows, n);
+}
+
+static void ggml_file_rows_prefetch_impl(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n) {
     if (g_rg_debug < 0) { const char * e = getenv("GGML_ROWS_PREFETCH_DEBUG"); g_rg_debug = e && atoi(e) != 0; }
     uint64_t off0 = 0;
-    if (!on || n <= 0 || row_bytes == 0 || row_bytes > 4096 || ggml_file_range_find(base, &off0) < 0) return;
+    if (n <= 0 || row_bytes == 0 || row_bytes > 4096 || ggml_file_range_find(base, &off0) < 0) return;
 
     pthread_mutex_lock(&g_rg_mu);
     const int gi = g_rg_last ^ 1;   // replace the older of the two requests
@@ -756,6 +773,7 @@ void ggml_file_rows_prefetch(const void * base, size_t row_bytes, size_t row_str
     ggml_rg_free(g);
     int64_t cap = 16; while (cap < 2 * n) cap <<= 1;
     g->cap = cap; g->rb = row_bytes;
+    atomic_store_explicit(&g->done, 0, memory_order_relaxed);
     g->keys  = (uintptr_t *) calloc((size_t) cap, sizeof(uintptr_t));
     g->slot  = (int32_t *)   malloc((size_t) cap * sizeof(int32_t));
     g->addr  = (uintptr_t *) malloc((size_t) n * sizeof(uintptr_t));
@@ -790,7 +808,14 @@ const void * ggml_file_rows_cached(const void * row_addr) {
         while (g->keys[h] != 0) {
             if (g->keys[h] == a) {
                 const int32_t s = g->slot[h];
-                return atomic_load_explicit(&g->ready[s], memory_order_acquire) ? g->data + (size_t) s * g->rb : NULL;
+                if (atomic_load_explicit(&g->ready[s], memory_order_acquire)) return g->data + (size_t) s * g->rb;
+                // requested but in flight: wait for it (its read was issued before ours would be), up to 5 ms
+                const int64_t t0 = ggml_time_us();
+                while (!atomic_load_explicit(&g->ready[s], memory_order_acquire)) {
+                    if (atomic_load_explicit(&g->done, memory_order_acquire) || ggml_time_us() - t0 > 5000) return NULL;
+                    sched_yield();
+                }
+                return g->data + (size_t) s * g->rb;
             }
             h = (h + 1) & (g->cap - 1);
         }
@@ -799,6 +824,9 @@ const void * ggml_file_rows_cached(const void * row_addr) {
 }
 #else
 void ggml_file_rows_prefetch(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n) {
+    (void) base; (void) row_bytes; (void) row_stride; (void) rows; (void) n;
+}
+void ggml_file_rows_prefetch_now(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n) {
     (void) base; (void) row_bytes; (void) row_stride; (void) rows; (void) n;
 }
 const void * ggml_file_rows_cached(const void * row_addr) { (void) row_addr; return NULL; }
