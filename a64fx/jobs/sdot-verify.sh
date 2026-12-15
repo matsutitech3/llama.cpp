@@ -144,6 +144,8 @@ set -u
 #   dsPB   : prefill: kernel issue mix with normal activation scales                                         ~3 min
 #   dsSA   : speculative groundwork: k-token pass cost k=1..16 at depth 256; MTP draft 1..4 acceptance/speed  ~10 min
 #   dsPC   : prefill: kernel issue mix with lane-indexed SDOT variants                                       ~3 min
+#   dsSB   : MTP draft 1..4 with the default load mode (not none), swap/fault counters                       ~9 min
+#   dsPD   : prefill: kernel issue mix incl. 2-tile register blocks                                           ~3 min
 #   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
 #   dsQ    : the delta-net conv alone at model shape (test-dconv bench), with and without silu, strided vs contiguous rows,
@@ -1038,6 +1040,16 @@ for k, ms in rows: print('    k=%2d  %7.2f ms per pass  %5.2fx the 1-token pass 
   for d in 1 2 3; do GGML_SDOT_NUMA_MOVE=1 spec "MTP prose draft $d" "$PROSE" --spec-draft-n-max $d; done ;;
 dsPC)
   # prefill track: kernel issue mix incl. lane-indexed SDOT variants (2 LD1RQ per token per 32-block instead of 8 broadcasts) ~3 min
+  timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | sed 's/^/   /' ;;
+dsSB)
+  # MTP again without LLAMA_ARG_LOAD_MODE=none (specL: the exported none also loads target + drafter fully -> memory pressure,
+  # 11-16 tok/s; dsSA ran with it and got 13-53 tok/s), with swap / major-fault counters around each run          ~9 min
+  vm() { awk '/^(pswpin|pswpout|pgmajfault) /{printf "%s=%s ", $1, $2}' /proc/vmstat; awk '/^(MemAvailable|SwapFree):/{printf "%s=%dMiB ", $1, $2/1024}' /proc/meminfo; echo; }
+  echo "== before: $(vm)"
+  for d in 1 2 3 4; do (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 spec "MTP code draft $d (load mode default)" "$CODE" --spec-draft-n-max $d); echo "   vm: $(vm)"; done
+  for d in 1 2 3; do (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 spec "MTP prose draft $d (load mode default)" "$PROSE" --spec-draft-n-max $d); echo "   vm: $(vm)"; done ;;
+dsPD)
+  # prefill track: + 2-tile register blocks with broadcast loads (each broadcast feeds 2 SDOTs; dsPC: lane-indexed SDOT slower)  ~3 min
   timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | sed 's/^/   /' ;;
 dsS)
   # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
