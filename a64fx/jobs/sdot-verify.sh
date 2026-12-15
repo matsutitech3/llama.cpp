@@ -128,6 +128,7 @@ set -u
 #   dsY    : sync cost at 11-12 threads per CMG: per-call distribution, context switches, interrupts per cpu     ~9 min
 #   dsZ    : the rare multi-ms calls: NUMA balancing vs preemption; move_pages vs mbind (vs SCHED_FIFO)            ~9 min
 #   dsAA   : the multi-ms calls: sched_yield every N spins in the engine (as the graph barriers), N = 0/4096/256/64 ~9 min
+#   dsAB   : persistent pass on the OpenMP team (no co-runners) vs extra std::threads; 48/44/36             ~11 min
 #   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
 #   dsQ    : the delta-net conv alone at model shape (test-dconv bench), with and without silu, strided vs contiguous rows,
@@ -839,6 +840,14 @@ dsAA)
   # graph should now show long calls too), 4096 (default), 256, 64; 48 threads, mirrored                            ~9 min
   for y in 0 4096 256 64 4096 0; do echo "== 48 threads, GGML_HBAR_YIELD=$y"
     GGML_HBAR_YIELD=$y GGML_SDOT_NUMA_MOVE=1 GGML_MOE_PROF=1 timeout -s KILL 600 $B/bench-moe-persist 8 2000 48 2>&1 | grep -E "per call|over 2x|context|^graph \(|^persistent \(|FAIL" | sed 's/^/   /'; done ;;
+dsAB)
+  # dsAA: the graph never had long calls, even without sched_yield, and the persistent pass had them on n-1 threads: its extra
+  # std::threads shared cores 1..47 with the OpenMP workers spinning forever (OMP_WAIT_POLICY=active), time-sliced at 10 ms.
+  # Now the persistent pass runs on the OpenMP team, as it will in the model. Team (default) vs new std::threads; YIELD 4096
+  # and 0 on the team; 48, 44, 36 threads                                                                          ~11 min
+  for cfg in "48 0 4096" "48 1 4096" "48 0 0" "44 0 4096" "36 0 4096" "48 0 4096"; do set -- $cfg
+    echo "== $1 threads, BMP_STD_THREADS=$2, GGML_HBAR_YIELD=$3"
+    BMP_STD_THREADS=$2 GGML_HBAR_YIELD=$3 GGML_SDOT_NUMA_MOVE=1 GGML_MOE_PROF=1 timeout -s KILL 600 $B/bench-moe-persist 8 2000 $1 2>&1 | grep -E "pinning|pass on|per call|over 2x|context|^graph \(|^persistent \(|wait_all|FAIL" | sed 's/^/   /'; done ;;
 dsS)
   # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
   # barrier) vs the graph, 48 and 24 threads                                                                          ~7 min

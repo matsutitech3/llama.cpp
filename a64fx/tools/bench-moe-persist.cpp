@@ -11,6 +11,9 @@
 #include "ggml-alloc.h"
 #include "../../ggml/src/ggml-cpu/sdot/sdot.h"
 #include <algorithm>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -175,8 +178,7 @@ int main(int argc, char ** argv) {
     std::vector<float> y(K), y_pers(K);
     std::atomic<int64_t> t_start{0}, t_end{0};
     std::vector<long> inv(nth), vol(nth), mig(nth), flt(nth);
-    std::vector<std::thread> th;
-    for (int i = 0; i < nth; i++) th.emplace_back([&, i] {
+    auto body = [&](int i) {
         pin(cpu_of(i));
         for (int r = 0; r < 2 * NL; r++) ggml_sdot_moe_decode(c, &ml[r % NL], xs[r % NX].data(), y.data(), i);
         ggml_sdot_moe_barrier(c, i);
@@ -190,8 +192,31 @@ int main(int argc, char ** argv) {
         if (i == 0) t_end = ggml_time_us();
         ggml_sdot_moe_decode(c, &ml[1 % NL], xs[3].data(), y_pers.data(), i);
         ggml_sdot_moe_barrier(c, i);
-    });
-    for (auto & t : th) t.join();
+    };
+    // The persistent pass runs on the OpenMP team that ran the graph, as it will inside the model. dsAA: extra std::threads
+    // (BMP_STD_THREADS=1) share cores 1..n-1 with the OpenMP workers, which spin forever under OMP_WAIT_POLICY=active; the
+    // scheduler then time-slices them at 10 ms (HZ=100): the 18-60 ms calls, and the switches that grow with sched_yield
+    const bool std_threads = getenv("BMP_STD_THREADS") && atoi(getenv("BMP_STD_THREADS"));
+#ifdef _OPENMP
+    if (!std_threads) {
+        int got = 0;
+        #pragma omp parallel num_threads(nth)
+        {
+            #pragma omp single
+            got = omp_get_num_threads();
+        }
+        if (got != nth) { printf("OpenMP team of %d, not %d\nFAILED\n", got, nth); return 1; }
+        #pragma omp parallel num_threads(nth)
+        body(omp_get_thread_num());
+        printf("persistent pass on the OpenMP team (OMP_WAIT_POLICY=%s)\n", getenv("OMP_WAIT_POLICY") ? getenv("OMP_WAIT_POLICY") : "unset");
+    } else
+#endif
+    {
+        std::vector<std::thread> th;
+        for (int i = 0; i < nth; i++) th.emplace_back(body, i);
+        for (auto & t : th) t.join();
+        printf("persistent pass on %d new std::threads\n", nth);
+    }
     const double us_pers = (double) (t_end - t_start) / reps;
     ggml_sdot_moe_prof_print(c);
     ggml_sdot_moe_ctx_free(c);
