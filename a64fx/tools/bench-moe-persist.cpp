@@ -163,6 +163,7 @@ int main(int argc, char ** argv) {
     });
     for (auto & t : th) t.join();
     const double us_pers = (double) (t_end - t_start) / reps;
+    ggml_sdot_moe_prof_print(c);
     ggml_sdot_moe_ctx_free(c);
 
     double md = 0, mr = 0, se = 0, sr = 0;

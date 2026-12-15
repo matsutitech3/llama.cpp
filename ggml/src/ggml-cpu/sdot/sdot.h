@@ -38,6 +38,7 @@ void ggml_sdot_moe_ctx_free(struct ggml_sdot_moe_ctx * c);
 void ggml_sdot_moe_decode(struct ggml_sdot_moe_ctx * c, const struct ggml_sdot_moe_layer * L, const float * x, float * y, int ith);
 // the ctx's global barrier, for callers driving their own threads
 void ggml_sdot_moe_barrier(struct ggml_sdot_moe_ctx * c, int ith);
+void ggml_sdot_moe_prof_print(struct ggml_sdot_moe_ctx * c);   // GGML_MOE_PROF=1: per-phase times
 bool ggml_sdot_xsilu_eligible(const struct ggml_tensor * mm, const struct ggml_tensor * x, int nth);
 void ggml_sdot_xsilu_compute(const struct ggml_compute_params * params, struct ggml_tensor * mm, const struct ggml_tensor * x, float s);
 #ifdef __cplusplus

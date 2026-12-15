@@ -122,6 +122,7 @@ set -u
 #            perplexity 32 x 512 both ways and pp512 / tg128 mirrored (prefill fix: sigmoids cached)            expected ~25 min
 #   dsT    : MoE sublayer bench under first touch / GGML_SDOT_NUMA_MOVE=1 / interleave, tile vs expert ownership  ~10 min
 #   dsU    : the model: where its SDOT weights live (first touch vs NUMA_MOVE), tg128 / pp512 mirrored            ~12 min
+#   dsV    : persistent MoE per-phase profile at 48/36/24/12 threads                                             ~8 min
 #   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
 #   dsQ    : the delta-net conv alone at model shape (test-dconv bench), with and without silu, strided vs contiguous rows,
@@ -742,6 +743,14 @@ for l in sys.stdin:
   echo "== tg128 / pp512, 3 reps, mirrored"
   for x in move off off move; do echo "-- $x"; if [ $x = move ]; then E="GGML_SDOT_NUMA_MOVE=1"; else E=""; fi
     env $E timeout -s KILL 900 $BENCH -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | medu; done ;;
+dsV)
+  # persistent MoE sublayer: where the time goes. Per-phase time per call (mean/min/max over threads) at 48, 36, 24, 12
+  # threads (GGML_MOE_PROF=1, timer reads at each phase mark), then 48 threads unprofiled for the overhead of the marks;
+  # weights moved to their CMG (dsT: placement is not the cause)                                                   ~8 min
+  for n in 48 36 24 12; do echo "== $n threads, profiled"
+    GGML_SDOT_NUMA_MOVE=1 GGML_MOE_PROF=1 timeout -s KILL 600 $B/bench-moe-persist 8 400 $n 2>&1 | grep -vE "^setup|^bytes|^batch|affinity|ALL OK" | sed 's/^/   /'; done
+  echo "== 48 threads, unprofiled"
+  GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $B/bench-moe-persist 8 400 48 2>&1 | grep -E "^graph|^persistent \(|FAIL" | sed 's/^/   /' ;;
 dsS)
   # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
   # barrier) vs the graph, 48 and 24 threads                                                                          ~7 min

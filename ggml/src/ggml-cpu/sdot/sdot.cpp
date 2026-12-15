@@ -16,6 +16,7 @@ struct ggml_sdot_moe_ctx * ggml_sdot_moe_ctx_new(int) { return nullptr; }
 void ggml_sdot_moe_ctx_free(struct ggml_sdot_moe_ctx *) {}
 void ggml_sdot_moe_decode(struct ggml_sdot_moe_ctx *, const struct ggml_sdot_moe_layer *, const float *, float *, int) {}
 void ggml_sdot_moe_barrier(struct ggml_sdot_moe_ctx *, int) {}
+void ggml_sdot_moe_prof_print(struct ggml_sdot_moe_ctx *) {}
 #else
 
 #include "ggml-backend-impl.h"
@@ -1796,6 +1797,9 @@ struct ggml_sdot_moe_ctx {
     alignas(256) float he[moe_engine::NUSED][moe_engine::FMAX];           // routed experts' SwiGLU outputs, by selection slot
     alignas(256) float part[moe_engine::GMAX][moe_engine::KMAX];          // per-CMG partial outputs
     alignas(256) float ys[moe_engine::KMAX];                              // shared expert's down projection (weighted)
+    // GGML_MOE_PROF=1: per-thread time per phase (timer ticks), each thread on its own 256 B line
+    bool prof; int64_t ncalls;
+    struct alignas(256) pl { uint64_t t[16]; } pt[256];
 };
 
 namespace moe_engine {
@@ -1823,6 +1827,10 @@ static inline void wait_all(ggml_sdot_moe_ctx * c, int ith) {
         while (rel.v.load(std::memory_order_acquire) == r) __asm__ volatile("yield");
     }
 }
+
+static inline uint64_t tick() { uint64_t v; __asm__ volatile("isb; mrs %0, cntvct_el0" : "=r"(v) :: "memory"); return v; }
+// phase marks: P(k) adds the time since the previous mark to slot k of this thread
+#define P(k) do { if (pr) { const uint64_t t_ = tick(); c->pt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
 
 static inline float dot_f32(const float * a, const float * b, int64_t n) {
     const svbool_t pt = svptrue_b32();
@@ -1854,10 +1862,13 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
     const int64_t Fs = L->sh_gate ? L->sh_gate->ne[1] : 0;
     const int nbx = (int) (K / 32);
     const svbool_t p32 = svptrue_b32();
+    const bool pr = c->prof; uint64_t t_last = pr ? tick() : 0;
+    if (pr && ith == 0) c->ncalls++;
 
     // x quantized by every thread into its own records (no sync)
     alignas(256) uint8_t xr[KMAX / 32 * 64];
     quant_range(MD == 2, x, xr, 0, nbx);
+    P(0);
 
     // phase A: router rows and the shared expert's gate/up tile pairs, split over all threads by bytes read
     {
@@ -1883,24 +1894,29 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
             if (off >= lo && off < hi) c->shg = dot_f32((const float *) L->sh_gate_inp->data, x, K);
         }
     }
+    P(1);
     wait_all(c, ith);
+    P(2);
 
-    // routing, by every thread (same inputs, same result): softmax, top n_used, weights normalized over the selected
+    // routing, by every thread (same inputs, same result): top n_used of the logits (softmax is monotonic), weights softmax-
+    // normalized over the selected only (the full softmax sum cancels): 8 expf instead of 256 and one pass instead of n_used
     const int nu = L->n_used;
     int32_t sel[NUSED]; float sw[NUSED];
     {
-        float mx = -INFINITY; for (int64_t e = 0; e < E; e++) mx = std::max(mx, c->logits[e]);
-        float p[EMAX]; double sum = 0;
-        for (int64_t e = 0; e < E; e++) { p[e] = expf(c->logits[e] - mx); sum += p[e]; }
-        for (int s = 0; s < nu; s++) {
-            int best = -1; for (int64_t e = 0; e < E; e++) { bool taken = false; for (int q = 0; q < s; q++) taken |= sel[q] == e;
-                if (!taken && (best < 0 || p[e] > p[best])) best = (int) e; }
-            sel[s] = best; sw[s] = (float) (p[best] / sum);
+        float tv[NUSED]; int n = 0;
+        for (int64_t e = 0; e < E; e++) {
+            const float v = c->logits[e];
+            if (n == nu && !(v > tv[nu - 1])) continue;
+            int q = n < nu ? n++ : nu - 1;
+            while (q > 0 && v > tv[q - 1]) { tv[q] = tv[q - 1]; sel[q] = sel[q - 1]; q--; }
+            tv[q] = v; sel[q] = (int32_t) e;
         }
-        float ws = 0; for (int s = 0; s < nu; s++) ws += sw[s];
-        for (int s = 0; s < nu; s++) sw[s] = sw[s] / ws * L->w_scale;
+        float ws = 0;
+        for (int q = 0; q < nu; q++) { sw[q] = expf(tv[q] - tv[0]); ws += sw[q]; }
+        for (int q = 0; q < nu; q++) sw[q] = sw[q] / ws * L->w_scale;
     }
     const float shw = L->sh_gate_inp ? 1.0f / (1.0f + expf(-c->shg)) : 1.0f;
+    P(3);
 
     const int64_t Nf = F / 16, NK = K / 16;
     const int nbf = (int) (F / 32);
@@ -1921,6 +1937,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
                 svst1_f32(p32, c->he[s] + rt * 16, swiglu_v(ag, au));
             }
         }
+        P(4);
         int64_t olo, ohi; group_range(NK, G, g, olo, ohi);
         const int64_t ta = olo + (ohi - olo) * w / gsz, tb = olo + (ohi - olo) * (w + 1) / gsz;
         for (int s = 0; s < nu; s++) {   // prefetch this thread's down tiles while the other CMGs finish B
@@ -1931,13 +1948,16 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
                 __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(md.ws + (size_t) rt * nbf * 16));
             }
         }
+        P(5);
         wait_all(c, ith);
+        P(6);
         if (ta < tb) {
             alignas(256) uint8_t hr[NUSED][FMAX / 32 * 64];
             for (int s = 0; s < nu; s++) quant_range(MD == 2, c->he[s], hr[s], 0, nbf);
             const int nbs = (int) (Fs / 32);
             alignas(256) uint8_t sr[FMAX / 32 * 64];
             if (Fs) quant_range(MD == 2, c->hs, sr, 0, nbs);
+            P(7);
             for (int64_t rt = ta; rt < tb; rt++) {
                 v_f32 acc = svdup_n_f32(0.0f);
                 for (int s = 0; s < nu; s++) {
@@ -1951,7 +1971,9 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
                 svst1_f32(p32, y + rt * 16, acc);
             }
         }
+        P(8);
         wait_all(c, ith);   // y complete for every thread (a fused consumer of y's own quarter would not need this)
+        P(9);
         return;
     }
 
@@ -2023,7 +2045,30 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
 extern "C" struct ggml_sdot_moe_ctx * ggml_sdot_moe_ctx_new(int nth) {
     auto * c = new ggml_sdot_moe_ctx();
     c->nth = nth; c->G = sdot_groups(nth); c->gsz = nth / c->G;
+    c->prof = getenv("GGML_MOE_PROF") && atoi(getenv("GGML_MOE_PROF")); c->ncalls = 0;
     return c;
+}
+// per-phase time per call (tile-ownership path): mean, min, max over threads, and the thread with the max
+extern "C" void ggml_sdot_moe_prof_print(struct ggml_sdot_moe_ctx * c) {
+    if (!c->prof || c->ncalls == 0) return;
+    uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
+    static const char * nm[10] = { "quant x", "A: router + shexp gate/up", "A: wait_all", "routing (top-k, weights)",
+                                   "B: routed gate/up quarter", "B: down prefetch", "B: wait_all", "C: quant h (8 + shexp)",
+                                   "C: down + shexp down", "C: wait_all (end)" };
+    printf("persistent per-phase time, us per call over %lld calls (%d threads, %d groups of %d; timer %.0f MHz)\n",
+           (long long) c->ncalls, c->nth, c->G, c->gsz, f / 1e6);
+    printf("  %-28s %8s %8s %8s  %s\n", "phase", "mean", "min", "max", "argmax thread (group)");
+    double tot = 0;
+    for (int k = 0; k < 10; k++) {
+        double sm = 0, mn = 1e30, mx = -1; int am = 0;
+        for (int i = 0; i < c->nth; i++) {
+            const double v = (double) c->pt[i].t[k] / f * 1e6 / c->ncalls;
+            sm += v; mn = std::min(mn, v); if (v > mx) { mx = v; am = i; }
+        }
+        tot += sm / c->nth;
+        printf("  %-28s %8.2f %8.2f %8.2f  %d (%d)\n", nm[k], sm / c->nth, mn, mx, am, am / c->gsz);
+    }
+    printf("  %-28s %8.2f\n", "sum of means", tot);
 }
 extern "C" void ggml_sdot_moe_ctx_free(struct ggml_sdot_moe_ctx * c) { delete c; }
 extern "C" void ggml_sdot_moe_barrier(struct ggml_sdot_moe_ctx * c, int ith) { moe_engine::wait_all(c, ith); }
@@ -2033,4 +2078,5 @@ extern "C" void ggml_sdot_moe_decode(struct ggml_sdot_moe_ctx * c, const struct 
     if (sdot_is_g64(L->gate)) moe_engine::decode_t<2>(c, L, x, y, ith);
     else                      moe_engine::decode_t<0>(c, L, x, y, ith);
 }
+#undef P
 #endif  // SDOT_AVAILABLE
