@@ -3948,6 +3948,8 @@ void ggml_cl_mul_mat_id(ggml_backend_t backend, const ggml_tensor * src0, const 
 // The CPU quantizes the activations to q8_1 into fine-grained SVM and copies the GPU's rows from SVM into dst in
 // wait(); only the weights are read from the hybrid buffers. Kernel and job protocol: kernels/coexec_moe.cl.
 //   GGML_OPENCL_COEXEC=<fraction of the selected experts for the GPU, 0..1>; unset or 0 = off
+//   GGML_OPENCL_COEXEC_DENSE=<fraction of the rows of each dense MUL_MAT for the GPU, 0..0.95>; unset or 0 = off
+//   GGML_OPENCL_COEXEC_DENSE_MIN_KB=<smallest dense weight worth a hand-off> (default 1024)
 //   GGML_OPENCL_COEXEC_MODE=persist (default: one resident kernel, jobs handed over through SVM) | launch (one per op)
 //   GGML_OPENCL_COEXEC_CHECK=1: the CPU also computes the GPU's experts and compares them (the output stays the CPU's)
 //   GGML_OPENCL_COEXEC_WG=<work groups> (default: the compute units, at most 64; all must be resident at once)
@@ -3982,7 +3984,9 @@ struct cl_coexec_state {
     ggml_backend_opencl_context * ctx = nullptr;
     cl_command_queue queue  = nullptr;
     cl_kernel        kernel = nullptr;
-    float frac       = 0.0f;
+    float frac       = 0.0f;   // share of the selected experts (MUL_MAT_ID)
+    float dense_frac = 0.0f;   // share of the rows of a dense MUL_MAT
+    size_t dense_min = 1 << 20;   // smallest dense weight (bytes) worth a hand-off
     bool  persistent = true;
     bool  check      = false;
     bool  disabled   = false;
@@ -4004,6 +4008,7 @@ struct cl_coexec_state {
     std::vector<uint8_t> need_row;
     std::vector<int>     cidx;
     // stats
+    long   n_dense = 0, n_dense_rows = 0;
     long   n_submit = 0, n_pairs = 0, n_skip = 0, n_launch = 0, n_quiesce = 0, n_recover = 0, n_rotate = 0, n_slow = 0;
     double t_submit = 0, t_wait = 0, t_copy = 0, t_start = 0, t_first = 0, t_last = 0;
     cx_clock::time_point t_pub;
@@ -4158,7 +4163,7 @@ int * cx_slot(int tag) {
 }
 
 // write the header and the tags of the next job's slot, then ring the doorbell
-void cx_publish(int type, int ne00, int ne01, int np, int nrows, int slot, cl_ulong w_off, cl_ulong es, int tlen) {
+void cx_publish(int type, int ne00, int ne01, int np, int nrows, int slot, cl_ulong w_off, cl_ulong es, int tlen, int row0) {
     cl_coexec_state & S = g_cx;
     const int tag = S.tag + 1;
     int * h = cx_slot(tag);
@@ -4177,6 +4182,7 @@ void cx_publish(int type, int ne00, int ne01, int np, int nrows, int slot, cl_ul
     h[12] = (int) (uint32_t) (es >> 32);
     h[13] = S.epoch;
     h[14] = tlen;
+    h[15] = row0;
     h[tlen / 4] = tag;
     h[0]  = tag;
     S.tag = tag;
@@ -4263,7 +4269,7 @@ void cx_quant_row_q8_1(const float * x, int ne0, uint32_t * qa, float * da, floa
 
 bool cx_submit(void * /*vctx*/, ggml_tensor * op, const int64_t * rows, int n_as, uint8_t * take) {
     cl_coexec_state & S = g_cx;
-    if (S.disabled) {
+    if (S.disabled || !(S.frac > 0.0f)) {
         return false;
     }
     const auto t0 = cx_clock::now();
@@ -4377,7 +4383,7 @@ bool cx_submit(void * /*vctx*/, ggml_tensor * op, const int64_t * rows, int n_as
         S.t_start += cx_us(ts, cx_clock::now());
     }
     const cl_ulong es = (cl_ulong) (ne01 / lay.nr) * (ne00 / lay.sb) * lay.blk;
-    cx_publish((int) src0->type, (int) ne00, (int) ne01, np, nrows, slot, w_off, es, (int) tlen);
+    cx_publish((int) src0->type, (int) ne00, (int) ne01, np, nrows, slot, w_off, es, (int) tlen, 0);
     if (!S.persistent) {
         cx_launch(-2);
     }
@@ -4391,6 +4397,94 @@ bool cx_submit(void * /*vctx*/, ggml_tensor * op, const int64_t * rows, int n_as
     S.n_pairs += np;
     S.t_submit += cx_us(t0, cx_clock::now());
     return true;
+}
+
+// dense MUL_MAT (decode, 1-4 activation rows): the GPU takes the trailing rows of src0, the CPU the leading ones
+int64_t cx_submit_mm(void * /*vctx*/, ggml_tensor * op, bool * pending) {
+    cl_coexec_state & S = g_cx;
+    const ggml_tensor * src0 = op->src[0];
+    const ggml_tensor * src1 = op->src[1];
+    const int64_t ne00 = src0->ne[0], ne01 = src0->ne[1];
+    const int64_t ne11 = src1->ne[1];
+    *pending = false;
+    if (S.disabled || !(S.dense_frac > 0.0f)) {
+        return ne01;
+    }
+    const auto t0 = cx_clock::now();
+    ggml_cl_hy_cpul_layout lay;
+    if (src1->type != GGML_TYPE_F32 || op->type != GGML_TYPE_F32 || src0->ne[2] != 1 || src0->ne[3] != 1 ||
+        src1->ne[2] != 1 || src1->ne[3] != 1 || ne11 < 1 || ne11 > 4 || src1->nb[0] != sizeof(float) ||
+        ggml_nbytes(src0) < S.dense_min || !ggml_cl_hy_is_repacked_kq(src0, &lay) || ne00 % lay.sb != 0 ||
+        ne01 % lay.nr != 0 || ne00 > (int64_t) CX_MAXK) {
+        return ne01;
+    }
+    // trailing rows for the GPU: a multiple of 64 (whole repack groups, whole tiles)
+    const int64_t rows_gpu = ((int64_t) (S.dense_frac * (float) ne01) / 64) * 64;
+    if (rows_gpu < 64 || rows_gpu >= ne01 || (size_t) (rows_gpu * ne11) > CX_MAXOUT) {
+        return ne01;
+    }
+    const int64_t row0 = ne01 - rows_gpu;
+    cl_mem   w_mem;
+    cl_ulong w_off;
+    if (!ggml_cl_hy_locate(src0, &w_mem, &w_off)) {
+        S.n_skip++;
+        return ne01;
+    }
+    w_off += src0->view_offs;
+    int slot = -1;
+    for (int i = 0; i < S.n_slots; ++i) {
+        if (S.slots[i] == w_mem) { slot = i; break; }
+    }
+    if (slot < 0) {
+        if (S.n_slots == CX_NSLOT) {
+            S.n_skip++;
+            return ne01;
+        }
+        cx_stop();   // the resident instance has the old buffer table bound
+        slot = S.n_slots;
+        S.slots[S.n_slots++] = w_mem;
+    }
+    const int nb = (int) (ne00 / 32);
+    const size_t tlen = (CX_H_PAIRS + CX_MAXP * 4) * 4 + (size_t) ne11 * nb * (32 + 4 + 4);
+    if (tlen + 4 > CX_RSLOT) {
+        S.n_skip++;
+        return ne01;
+    }
+    // one pair per activation row: (matrix 0, out offset, row)
+    int * hs = cx_slot(S.tag + 1);
+    cl_int4 * pairs = (cl_int4 *) (hs + CX_H_PAIRS);
+    uint32_t * qa = (uint32_t *) (pairs + CX_MAXP);
+    float    * da = (float *) (qa + (size_t) ne11 * nb * 8);
+    float    * sa = da + (size_t) ne11 * nb;
+    S.dst_rows.clear();
+    for (int64_t i11 = 0; i11 < ne11; ++i11) {
+        cl_int4 p;
+        p.s[0] = 0; p.s[1] = (cl_int) (i11 * rows_gpu); p.s[2] = (cl_int) i11; p.s[3] = 0;
+        pairs[i11] = p;
+        S.dst_rows.push_back((float *) ((char *) op->data + i11 * op->nb[1]) + row0);
+        const float * x = (const float *) ((const char *) src1->data + i11 * src1->nb[1]);
+        cx_quant_row_q8_1(x, (int) ne00, qa + (size_t) i11 * nb * 8, da + (size_t) i11 * nb, sa + (size_t) i11 * nb);
+    }
+    if (S.persistent) {
+        const auto ts = cx_clock::now();
+        if (!cx_ensure_resident()) {
+            return ne01;
+        }
+        S.t_start += cx_us(ts, cx_clock::now());
+    }
+    cx_publish((int) src0->type, (int) ne00, (int) rows_gpu, (int) ne11, (int) ne11, slot, w_off, 0, (int) tlen, (int) row0);
+    if (!S.persistent) {
+        cx_launch(-2);
+    }
+    S.pending = true;
+    S.np      = (int) ne11;
+    S.ne01    = (int) rows_gpu;
+    S.n_dense++;
+    S.n_dense_rows += rows_gpu * ne11;
+    S.n_submit++;
+    S.t_submit += cx_us(t0, cx_clock::now());
+    *pending = true;
+    return S.check ? ne01 : row0;   // check: the CPU computes every row and wait() compares the GPU's
 }
 
 void cx_wait(void * /*vctx*/, ggml_tensor * /*op*/) {
@@ -4441,7 +4535,8 @@ void cx_atexit() {
     cx_stop();
     if (S.n_submit || S.n_skip) {
         const double n = (double) std::max(S.n_submit, 1L);
-        fprintf(stderr, "ggml_opencl: co-execution: %ld MUL_MAT_ID ops shared with the GPU (%ld expert rows), %ld not eligible; "
+        fprintf(stderr, "ggml_opencl: co-execution: %ld dense MUL_MAT ops shared (%ld GPU rows)\n", S.n_dense, S.n_dense_rows);
+        fprintf(stderr, "ggml_opencl: co-execution: %ld ops shared with the GPU (%ld expert rows), %ld not eligible; "
                         "%ld launches (%ld rotations), %ld recoveries; per op: submit %.1f us (of which start-up wait %.1f), "
                         "wait %.1f us, copy %.1f us; from publishing: first ack %.1f us, last ack %.1f us; %ld jobs read on the slow path%s\n",
                 S.n_submit, S.n_pairs, S.n_skip, S.n_launch, S.n_rotate, S.n_recover, S.t_submit / n, S.t_start / n,
@@ -4518,7 +4613,9 @@ void ggml_cl_coexec_register(ggml_backend_opencl_context * backend_ctx) {
     done = true;
     const char * e = getenv("GGML_OPENCL_COEXEC");
     const float frac = e ? (float) atof(e) : 0.0f;
-    if (!(frac > 0.0f)) { return; }
+    const char * ed = getenv("GGML_OPENCL_COEXEC_DENSE");
+    const float dfrac = ed ? (float) atof(ed) : 0.0f;
+    if (!(frac > 0.0f) && !(dfrac > 0.0f)) { return; }
     ggml_backend_reg_t reg = ggml_backend_reg_by_name("CPU");
     auto set = reg ? (ggml_backend_cpu_set_coexec_t) ggml_backend_reg_get_proc_address(reg, "ggml_backend_cpu_set_coexec") : nullptr;
     if (!set) { return; }
@@ -4560,7 +4657,9 @@ void ggml_cl_coexec_register(ggml_backend_opencl_context * backend_ctx) {
     S.queue = clCreateCommandQueueWithProperties(backend_ctx->context, backend_ctx->device, NULL, &err);
     CL_CHECK(err);
     S.ctx  = backend_ctx;
-    S.frac = std::min(frac, 1.0f);
+    S.frac = std::max(0.0f, std::min(frac, 1.0f));
+    S.dense_frac = std::max(0.0f, std::min(dfrac, 0.95f));
+    S.dense_min  = (size_t) std::max(0, cx_env_int("GGML_OPENCL_COEXEC_DENSE_MIN_KB", 1024)) * 1024;
     const char * m = getenv("GGML_OPENCL_COEXEC_MODE");
     S.persistent = !(m && strcmp(m, "launch") == 0);
     S.check      = cx_env_int("GGML_OPENCL_COEXEC_CHECK", 0) != 0;
@@ -4569,10 +4668,11 @@ void ggml_cl_coexec_register(ggml_backend_opencl_context * backend_ctx) {
     S.backoff    = std::max(0, cx_env_int("GGML_OPENCL_COEXEC_BACKOFF", 256));
     S.rotate_us  = 1e3 * std::max(1, cx_env_int("GGML_OPENCL_COEXEC_ROTATE_MS", 100));
     S.diag       = cx_env_int("GGML_OPENCL_COEXEC_DIAG", 0);
-    static ggml_cpu_coexec cx = { cx_submit, cx_wait, nullptr, false };
+    static ggml_cpu_coexec cx = { cx_submit, cx_wait, nullptr, false, cx_submit_mm };
     cx.wait_after_all = S.check;
     set(&cx);
     atexit(cx_atexit);
-    GGML_LOG_INFO("ggml_opencl: co-execution on: the GPU takes %.0f%% of the selected experts in decode (%s, %d work groups%s)\n",
-                  100.0f * S.frac, S.persistent ? "resident kernel" : "kernel per op", S.n_wg, S.check ? ", check" : "");
+    GGML_LOG_INFO("ggml_opencl: co-execution on: the GPU takes %.0f%% of the selected experts and %.0f%% of the rows of dense "
+                  "matmuls >= %zu KB in decode (%s, %d work groups%s)\n", 100.0f * S.frac, 100.0f * S.dense_frac,
+                  S.dense_min / 1024, S.persistent ? "resident kernel" : "kernel per op", S.n_wg, S.check ? ", check" : "");
 }

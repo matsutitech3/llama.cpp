@@ -146,11 +146,14 @@ extern "C" {
     // take[e] = 1 for those, and returns true. The CPU then computes the other experts and calls wait before the op
     // completes; their rows of dst are written when wait returns. Both callbacks run on one CPU thread; NULL turns co-execution off.
     // wait_after_all: all CPU threads finish their experts before wait is called (wait may then read their rows of dst).
+    // submit_mm (may be NULL): the same for a decode MUL_MAT on repacked weights; returns the number of leading rows of
+    // src0 the CPU computes (ne01 = all) and sets *pending when the rest was handed over (wait is then called too).
     struct ggml_cpu_coexec {
         bool (*submit)(void * ctx, struct ggml_tensor * op, const int64_t * expert_rows, int n_expert, uint8_t * take);
         void (*wait)(void * ctx, struct ggml_tensor * op);
         void * ctx;
         bool wait_after_all;
+        int64_t (*submit_mm)(void * ctx, struct ggml_tensor * op, bool * pending);
     };
     GGML_BACKEND_API void ggml_backend_cpu_set_coexec(const struct ggml_cpu_coexec * coexec);
     typedef void (*ggml_backend_cpu_set_coexec_t)(const struct ggml_cpu_coexec * coexec);

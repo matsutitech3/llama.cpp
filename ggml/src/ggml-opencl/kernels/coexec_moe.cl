@@ -38,8 +38,9 @@
 #define CX_SLOT  65536          // bytes per ring slot
 #define CX_NSLOT 256
 // slot layout (ints): 0 tag, 1 type, 2 ne00, 3 ne01, 4 npairs, 5 weight buffer, 6 nrb, 7 ntiles, 8 nrows,
-//   9/10 w_off, 11/12 expert stride, 13 epoch, 14 byte offset of the trailing tag; pairs at 64 (int4 expert, out
-//   offset, row, 0); then qa (nrows x nb x 8 uint), da (nrows x nb float), sa (nrows x nb float), trailing tag
+//   9/10 w_off, 11/12 expert stride, 13 epoch, 14 byte offset of the trailing tag, 15 first weight row (dense jobs:
+//   the GPU computes rows row0 .. row0 + ne01 of one matrix); pairs at 64 (int4 expert, out offset, row, 0); then qa
+//   (nrows x nb x 8 uint), da (nrows x nb float), sa (nrows x nb float), trailing tag
 #define CX_H_PAIRS 64
 #define CX_LMAXK 8192           // largest ne00 (local memory staging of one q8_1 row)
 #define CX_RPT   4              // rows per tile
@@ -128,7 +129,7 @@ kernel void kernel_coexec_moe(
         int launch_id,
         int diag) {       // timing diagnostics (wrong results): 1 skip all work, 2 skip activation staging, 4 skip the dot
     local int l_v;
-    local int l_hdr[16];
+    local int l_hdr[17];
     local volatile int l_spin;
     local uint  l_qa[CX_LMAXK / 4];
     local float l_da[CX_LMAXK / 32];
@@ -175,7 +176,7 @@ kernel void kernel_coexec_moe(
                 }
             }
             l_v = v;
-            l_hdr[15] = slow;
+            l_hdr[16] = slow;
         }
         barrier(CLK_LOCAL_MEM_FENCE);
         const int v = l_v;
@@ -183,7 +184,8 @@ kernel void kernel_coexec_moe(
             break;
         }
         tag = v;
-        const int slow   = l_hdr[15];
+        const int slow   = l_hdr[16];
+        const uint row0  = (uint) l_hdr[15];
         const int type   = l_hdr[1];
         const int ne00   = l_hdr[2];
         const int ne01   = l_hdr[3];
@@ -229,14 +231,15 @@ kernel void kernel_coexec_moe(
                 }
                 barrier(CLK_LOCAL_MEM_FENCE);
             }
-            const uint row = (uint) (idx % nrb) * CX_RPT + r;
+            const uint row = (uint) (idx % nrb) * CX_RPT + r;   // output row of the job
+            const uint wr  = row0 + row;                         // weight row
             float part = 0.0f;
             if (!(diag & 4)) switch (type) {
-                case 8:  part = cx_rowdot_8 (we, row, (uint) ne00, s0, s1, l_qa, l_da, l_sa); break;
-                case 12: part = cx_rowdot_12(we, row, (uint) ne00, s0, s1, l_qa, l_da, l_sa); break;
-                case 13: part = cx_rowdot_13(we, row, (uint) ne00, s0, s1, l_qa, l_da, l_sa); break;
-                case 14: part = cx_rowdot_14(we, row, (uint) ne00, s0, s1, l_qa, l_da, l_sa); break;
-                default: part = cx_rowdot_20(we, row, (uint) ne00, s0, s1, l_qa, l_da, l_sa); break;
+                case 8:  part = cx_rowdot_8 (we, wr, (uint) ne00, s0, s1, l_qa, l_da, l_sa); break;
+                case 12: part = cx_rowdot_12(we, wr, (uint) ne00, s0, s1, l_qa, l_da, l_sa); break;
+                case 13: part = cx_rowdot_13(we, wr, (uint) ne00, s0, s1, l_qa, l_da, l_sa); break;
+                case 14: part = cx_rowdot_14(we, wr, (uint) ne00, s0, s1, l_qa, l_da, l_sa); break;
+                default: part = cx_rowdot_20(we, wr, (uint) ne00, s0, s1, l_qa, l_da, l_sa); break;
             }
             l_red[lid] = part;
             barrier(CLK_LOCAL_MEM_FENCE);

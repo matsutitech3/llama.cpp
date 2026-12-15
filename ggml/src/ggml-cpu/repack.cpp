@@ -20,9 +20,13 @@
 #include <algorithm>
 #include <atomic>
 
-// co-execution of MoE expert matmuls with another device (see ggml_cpu_coexec in ggml-cpu.h)
+// co-execution of expert and dense matmuls with another device (see ggml_cpu_coexec in ggml-cpu.h)
 static ggml_cpu_coexec                       g_coexec_storage;
 static std::atomic<const ggml_cpu_coexec *> g_coexec{nullptr};
+// dense MUL_MAT co-execution: rows of src0 the CPU computes and whether the rest went to the other device (set by thread
+// 0 before the barrier of forward_mul_mat, read by all threads after it)
+static std::atomic<int64_t> g_coexec_mm_rows{0};
+static std::atomic<bool>    g_coexec_mm_pending{false};
 
 void ggml_backend_cpu_set_coexec(const struct ggml_cpu_coexec * coexec) {
     if (coexec && coexec->submit && coexec->wait) {
@@ -4771,9 +4775,9 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
         // disable for NUMA
         const bool disable_chunking = ggml_is_numa();
 
-        const int64_t nr0 = ggml_nrows(op->src[0]);
-        int64_t nchunk0, dr0;
-        ggml_repack_mm_chunks(nr0, nth, NB_COLS, disable_chunking, nchunk0, dr0);
+        // decode co-execution: thread 0 may hand the trailing rows of src0 to another device (ggml_cpu_coexec)
+        const ggml_cpu_coexec * coexec = g_coexec.load(std::memory_order_acquire);
+        const bool coexec_try = coexec != nullptr && coexec->submit_mm != nullptr && ne11 <= 4 && ne12 == 1;
 
         // src1 is chunked only by full planes.
         // When we flatten we need to address dimensions not multiple of the q8 INTER_SIZE
@@ -4788,9 +4792,20 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
         if (ith == 0) {
             // Every thread starts at ith, so the first unprocessed chunk is nth.  This save a bit of coordination right at the start.
             ggml_threadpool_chunk_set(params->threadpool, nth);
+            if (coexec_try) {
+                bool pending = false;
+                g_coexec_mm_rows.store(coexec->submit_mm(coexec->ctx, op, &pending), std::memory_order_relaxed);
+                g_coexec_mm_pending.store(pending, std::memory_order_relaxed);
+            }
         }
 
         ggml_barrier(params->threadpool);
+
+        // rows of src0 this CPU computes (all of them unless co-execution took the trailing ones)
+        const bool    coexec_pending = coexec_try && g_coexec_mm_pending.load(std::memory_order_relaxed);
+        const int64_t nr0 = coexec_pending ? g_coexec_mm_rows.load(std::memory_order_relaxed) : ggml_nrows(op->src[0]);
+        int64_t nchunk0, dr0;
+        ggml_repack_mm_chunks(nr0, nth, NB_COLS, disable_chunking, nchunk0, dr0);
 
         // The first chunk comes from our thread_id, the rest will get auto-assigned.
         int current_chunk = ith;
@@ -4800,7 +4815,7 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
             const int64_t ith1 = current_chunk / nchunk0;
 
             int64_t src0_start, src0_end;
-            ggml_repack_mm_chunk_rows(ith0, dr0, nr0, ne01, NB_COLS, src0_start, src0_end);
+            ggml_repack_mm_chunk_rows(ith0, dr0, nr0, nr0, NB_COLS, src0_start, src0_end);
 
             // full-plane range for src1
             int64_t src1_start = ith1 * ne11;
@@ -4815,6 +4830,15 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
             forward_mul_mat_one_chunk(params, dst, src0_start, src0_end, src1_start, src1_end);
 
             current_chunk = fixed ? current_chunk + nth : ggml_threadpool_chunk_add(params->threadpool, 1);
+        }
+
+        if (coexec_pending) {
+            if (coexec->wait_after_all) {
+                ggml_barrier(params->threadpool);
+            }
+            if (ith == 0) {
+                coexec->wait(coexec->ctx, op);
+            }
         }
     }
 
