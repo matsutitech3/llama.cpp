@@ -3971,7 +3971,7 @@ constexpr int CX_MAXWG = 64;
 constexpr int CX_NSLOT = 16;                                   // weight buffers bound to the kernel
 constexpr size_t CX_RSLOT = 65536, CX_NRSLOT = 256;            // job ring: slot bytes, slots
 constexpr size_t CX_H_PAIRS = 64, CX_MAXP = 64;                // slot: 64-int header, 64 pairs, then activations
-constexpr size_t CX_MAXR = 32, CX_MAXK = 4096, CX_MAXOUT = 64 * 16384;   // CX_MAXK = CX_LMAXK of the kernel
+constexpr size_t CX_MAXR = 32, CX_MAXK = 8192, CX_MAXOUT = 64 * 16384;   // CX_MAXK = CX_LMAXK of the kernel
 // fine-grained SVM layout (bytes)
 constexpr size_t CX_OFF_OUT   = 8192;
 constexpr size_t CX_OFF_RING  = CX_OFF_OUT + CX_MAXOUT * 4;
@@ -4167,7 +4167,7 @@ void cx_publish(int type, int ne00, int ne01, int np, int nrows, int slot, cl_ul
     cl_coexec_state & S = g_cx;
     const int tag = S.tag + 1;
     int * h = cx_slot(tag);
-    const int nrb = ne01 / 16;  // row tiles of CX_RPT = 16 rows (the kernel derives the same from ne01)
+    const int nrb = ne01 / 4;   // row tiles of CX_RPT = 4 rows (ne01 is a multiple of the repack's 4 or 8 rows)
     h[1]  = type;
     h[2]  = ne00;
     h[3]  = ne01;
@@ -4281,7 +4281,7 @@ bool cx_submit(void * /*vctx*/, ggml_tensor * op, const int64_t * rows, int n_as
     const int64_t ne11 = src1->ne[1], ne12 = src1->ne[2];
     ggml_cl_hy_cpul_layout lay;
     if (ne12 > 4 || src1->type != GGML_TYPE_F32 || op->type != GGML_TYPE_F32 || !ggml_cl_hy_is_repacked_kq(src0, &lay) ||
-        ne00 % lay.sb != 0 || ne01 % lay.nr != 0 || ne01 % 16 != 0 || src0->ne[3] != 1 || ne00 > (int64_t) CX_MAXK ||
+        ne00 % lay.sb != 0 || ne01 % lay.nr != 0 || src0->ne[3] != 1 || ne00 > (int64_t) CX_MAXK ||
         ne11 * ne12 > (int64_t) CX_MAXR || src1->nb[0] != sizeof(float)) {
         S.n_skip++;
         return false;

@@ -25,7 +25,7 @@
 //     traffic, so the GPU reads it with plain loads; it checks both tags and falls back to atomic loads (and counts
 //     it) if they do not match;
 //   - the only atomic load per hand-off is the poll of ctl[CX_REQ] (the job tag, release-stored last by the CPU);
-//   - work group wg computes a contiguous range of tiles (one tile = one pair x 16 rows: 4 lane groups of 4 rows, 16 lanes per group splitting K),
+//   - work group wg computes a contiguous range of tiles (one tile = one pair x 4 rows, 16 lanes per row splitting K),
 //     stores the results with atomic stores and acknowledges with the tag in its own word ctl[CX_ACK + 16 wg];
 //   - ctl[CX_LIVE + 16 wg] = launch id while the work group runs, -launch id after it left;
 //   - stop: the CPU publishes the tag with CX_STOP set (and new jobs carry the new epoch in their header, so a work group
@@ -42,9 +42,9 @@
 //   the GPU computes rows row0 .. row0 + ne01 of one matrix); pairs at 64 (int4 expert, out offset, row, 0); then qa
 //   (nrows x nb x 8 uint), da (nrows x nb float), sa (nrows x nb float), trailing tag
 #define CX_H_PAIRS 64
-#define CX_LMAXK 4096           // largest ne00 (local memory staging of one q8_1 row; small, so more work groups fit)
-#define CX_RPT   16             // rows per tile: 4 lane groups x 4 rows per lane
-#define CX_SPL   16             // lanes per row group: each takes 1/16 of K
+#define CX_LMAXK 8192           // largest ne00 (local memory staging of one q8_1 row)
+#define CX_RPT   4              // rows per tile
+#define CX_SPL   16             // lanes per row: each takes 1/16 of K (64 = CX_RPT * CX_SPL)
 
 #define CX_LD(p)     atomic_load_explicit((volatile GQ atomic_int *) (p), memory_order_relaxed, memory_scope_all_svm_devices)
 #define CX_LDA(p)    atomic_load_explicit((volatile GQ atomic_int *) (p), memory_order_acquire, memory_scope_all_svm_devices)
@@ -94,13 +94,6 @@ CX_DEF_ROWDOT(13, 8, 256, 1408, 0)
 CX_DEF_ROWDOT(14, 8, 256, 1680, 1)
 CX_DEF_ROWDOT(20, 4,  32,   72, 0)
 
-// four consecutive rows per lane: four independent dot chains (m59b: one row per lane read weights at ~7 GB/s). Four
-// separate row walks rather than one walk with four rows per block: the fused form computed NaN under PoCL.
-#define CX_ROWS4(T) (float4) (cx_rowdot_##T(we, wr,     (uint) ne00, s0, s1, l_qa, l_da, l_sa),                     \
-                              cx_rowdot_##T(we, wr + 1, (uint) ne00, s0, s1, l_qa, l_da, l_sa),                     \
-                              cx_rowdot_##T(we, wr + 2, (uint) ne00, s0, s1, l_qa, l_da, l_sa),                     \
-                              cx_rowdot_##T(we, wr + 3, (uint) ne00, s0, s1, l_qa, l_da, l_sa))
-
 #define CX_W_PARAMS                                                                                                 \
     GQ const uchar * w0,  GQ const uchar * w1,  GQ const uchar * w2,  GQ const uchar * w3,                         \
     GQ const uchar * w4,  GQ const uchar * w5,  GQ const uchar * w6,  GQ const uchar * w7,                         \
@@ -141,7 +134,7 @@ kernel void kernel_coexec_moe(
     local uint  l_qa[CX_LMAXK / 4];
     local float l_da[CX_LMAXK / 32];
     local float l_sa[CX_LMAXK / 32];
-    local float4 l_red[64];
+    local float l_red[64];
     const uint lid = get_local_id(0);
     const int  wg  = get_group_id(0);
     const int  nwg = get_num_groups(0);
@@ -196,8 +189,8 @@ kernel void kernel_coexec_moe(
         const int type   = l_hdr[1];
         const int ne00   = l_hdr[2];
         const int ne01   = l_hdr[3];
-        const int nrb    = ne01 / CX_RPT;   // row tiles of one pair (the host keeps ne01 a multiple of 16)
-        const int ntiles = l_hdr[4] * nrb;
+        const int nrb    = l_hdr[6];
+        const int ntiles = l_hdr[7];
         const int nrows  = l_hdr[8];
         const ulong w_off = (ulong) (uint) l_hdr[9]  | ((ulong) (uint) l_hdr[10] << 32);
         const ulong es    = (ulong) (uint) l_hdr[11] | ((ulong) (uint) l_hdr[12] << 32);
@@ -214,7 +207,7 @@ kernel void kernel_coexec_moe(
         // contiguous tile range: a work group mostly stays on one pair, so the activation row is staged rarely
         const int t0 = (int) (((long) wg * ntiles) / nwg);
         const int t1 = (int) (((long) (wg + 1) * ntiles) / nwg);
-        const uint r  = lid / CX_SPL;   // row group: rows 4r .. 4r+3 of the tile
+        const uint r  = lid / CX_SPL;
         const uint sl = lid % CX_SPL;
         const uint s0 = sl * nb / CX_SPL;
         const uint s1 = (sl + 1) * nb / CX_SPL;
@@ -238,27 +231,24 @@ kernel void kernel_coexec_moe(
                 }
                 barrier(CLK_LOCAL_MEM_FENCE);
             }
-            const uint row = (uint) (idx % nrb) * CX_RPT + 4 * r;   // first of the lane's 4 output rows
-            const uint wr  = row0 + row;                             // weight row
-            float4 part = (float4) 0.0f;
+            const uint row = (uint) (idx % nrb) * CX_RPT + r;   // output row of the job
+            const uint wr  = row0 + row;                         // weight row
+            float part = 0.0f;
             if (!(diag & 4)) switch (type) {
-                case 8:  part = CX_ROWS4(8);  break;
-                case 12: part = CX_ROWS4(12); break;
-                case 13: part = CX_ROWS4(13); break;
-                case 14: part = CX_ROWS4(14); break;
-                default: part = CX_ROWS4(20); break;
+                case 8:  part = cx_rowdot_8 (we, wr, (uint) ne00, s0, s1, l_qa, l_da, l_sa); break;
+                case 12: part = cx_rowdot_12(we, wr, (uint) ne00, s0, s1, l_qa, l_da, l_sa); break;
+                case 13: part = cx_rowdot_13(we, wr, (uint) ne00, s0, s1, l_qa, l_da, l_sa); break;
+                case 14: part = cx_rowdot_14(we, wr, (uint) ne00, s0, s1, l_qa, l_da, l_sa); break;
+                default: part = cx_rowdot_20(we, wr, (uint) ne00, s0, s1, l_qa, l_da, l_sa); break;
             }
             l_red[lid] = part;
             barrier(CLK_LOCAL_MEM_FENCE);
             if (sl == 0) {
-                float4 acc = (float4) 0.0f;
+                float acc = 0.0f;
                 for (uint k = 0; k < CX_SPL; ++k) {
                     acc += l_red[lid + k];
                 }
-                CX_ST(out + (uint) po + row + 0, as_int(acc.x));
-                CX_ST(out + (uint) po + row + 1, as_int(acc.y));
-                CX_ST(out + (uint) po + row + 2, as_int(acc.z));
-                CX_ST(out + (uint) po + row + 3, as_int(acc.w));
+                CX_ST(out + (uint) po + row, as_int(acc));
             }
             barrier(CLK_LOCAL_MEM_FENCE);
         }
