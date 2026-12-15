@@ -1902,8 +1902,62 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
     }
     const float shw = L->sh_gate_inp ? 1.0f / (1.0f + expf(-c->shg)) : 1.0f;
 
-    // phase B: CMG g takes selection slots g, g + G, ...: gate/up + SwiGLU, tiles split over its gsz threads
-    const int64_t Nf = F / 16;
+    const int64_t Nf = F / 16, NK = K / 16;
+    const int nbf = (int) (F / 32);
+    static const bool by_tile = !(getenv("GGML_MOE_OWN") && !strcmp(getenv("GGML_MOE_OWN"), "expert"));
+    if (by_tile) {
+        // Tile ownership (default): CMG g computes its quarter of the row tiles of every selected expert, the quarter that
+        // GGML_SDOT_NUMA_MOVE places in its own HBM stack (the graph's split). B: gate/up quarter of all experts; global sync
+        // (each expert's SwiGLU output is spread over the CMGs); C: the CMG's quarter of the output rows, summed over all experts
+        // and the shared expert, written straight to y: no partials, no phase D.
+        int64_t glo, ghi; group_range(Nf, G, g, glo, ghi);
+        {
+            const int64_t qn = ghi - glo, W = (int64_t) nu * qn, a = W * w / gsz, b = W * (w + 1) / gsz;
+            for (int64_t i = a; i < b; i++) {
+                const int s = (int) (i / qn); const int64_t rt = glo + i % qn;
+                const wmat mg = mat(L->gate, sel[s]), mu = mat(L->up, sel[s]);
+                v_f32 ag, au;
+                kern_pair<PFD, MD>(mg.wq, mg.ws, mu.wq, mu.ws, (int) rt, xr, nbx, 0, nbx, ag, au);
+                svst1_f32(p32, c->he[s] + rt * 16, swiglu_v(ag, au));
+            }
+        }
+        int64_t olo, ohi; group_range(NK, G, g, olo, ohi);
+        const int64_t ta = olo + (ohi - olo) * w / gsz, tb = olo + (ohi - olo) * (w + 1) / gsz;
+        for (int s = 0; s < nu; s++) {   // prefetch this thread's down tiles while the other CMGs finish B
+            const wmat md = mat(L->down, sel[s]);
+            for (int64_t rt = ta; rt < tb; rt++) {
+                const uint8_t * a = md.wq + (size_t) rt * nbf * 256;
+                for (int j = 0; j < nbf * 256; j += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(a + j));
+                __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(md.ws + (size_t) rt * nbf * 16));
+            }
+        }
+        wait_all(c, ith);
+        if (ta < tb) {
+            alignas(256) uint8_t hr[NUSED][FMAX / 32 * 64];
+            for (int s = 0; s < nu; s++) quant_range(MD == 2, c->he[s], hr[s], 0, nbf);
+            const int nbs = (int) (Fs / 32);
+            alignas(256) uint8_t sr[FMAX / 32 * 64];
+            if (Fs) quant_range(MD == 2, c->hs, sr, 0, nbs);
+            for (int64_t rt = ta; rt < tb; rt++) {
+                v_f32 acc = svdup_n_f32(0.0f);
+                for (int s = 0; s < nu; s++) {
+                    const wmat md = mat(L->down, sel[s]);
+                    acc = svmla_f32_x(p32, acc, kern_k<PFD, MD>(md.wq, md.ws, (int) rt, hr[s], nbf, 0, nbf), svdup_n_f32(sw[s]));
+                }
+                if (Fs) {
+                    const wmat md = mat(L->sh_down, 0);
+                    acc = svmla_f32_x(p32, acc, kern_k<PFD, MD>(md.wq, md.ws, (int) rt, sr, nbs, 0, nbs), svdup_n_f32(shw));
+                }
+                svst1_f32(p32, y + rt * 16, acc);
+            }
+        }
+        wait_all(c, ith);   // y complete for every thread (a fused consumer of y's own quarter would not need this)
+        return;
+    }
+
+    // Expert ownership (GGML_MOE_OWN=expert): CMG g takes selection slots g, g + G, ...: gate/up + SwiGLU, tiles split over its
+    // gsz threads
+
     int my_slots[NUSED]; int nms = 0;
     for (int s = g; s < nu; s += G) my_slots[nms++] = s;
     {
@@ -1917,8 +1971,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
         }
     }
     // phase C tiles of this thread: output tiles [ta, tb) of K/16 for the CMG's experts; prefetch them while others finish B
-    const int64_t NK = K / 16, ta = NK * w / gsz, tb = NK * (w + 1) / gsz;
-    const int nbf = (int) (F / 32);
+    const int64_t ta = NK * w / gsz, tb = NK * (w + 1) / gsz;
     for (int q = 0; q < nms; q++) {
         const wmat md = mat(L->down, sel[my_slots[q]]);
         for (int64_t rt = ta; rt < tb; rt++) {

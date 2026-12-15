@@ -120,6 +120,8 @@ set -u
 #   dsD    : fused hc combine perplexity shift: GGML_CHK value checksums of the first prefill graph (perplexity, 1 x 512) and of a
 #            decode graph (greedy completion), LLAMA_HC_POST_X=1 vs 0, compared by node name (first divergent nodes); then
 #            perplexity 32 x 512 both ways and pp512 / tg128 mirrored (prefill fix: sigmoids cached)            expected ~25 min
+#   dsT    : MoE sublayer bench under first touch / GGML_SDOT_NUMA_MOVE=1 / interleave, tile vs expert ownership  ~10 min
+#   dsU    : the model: where its SDOT weights live (first touch vs NUMA_MOVE), tg128 / pp512 mirrored            ~12 min
 #   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
 #   dsQ    : the delta-net conv alone at model shape (test-dconv bench), with and without silu, strided vs contiguous rows,
@@ -712,6 +714,34 @@ q40c)
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
   t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
+dsT)
+  # where the weights live: SDOT weights are first-touched by the one converting thread (all on one CMG's HBM stack?).
+  # MoE sublayer bench under first touch, GGML_SDOT_NUMA_MOVE=1 (each tile quarter on the CMG that computes it), interleave;
+  # persistent pass with tile ownership (default) and expert ownership                                              ~10 min
+  run() { local nm=$1; shift; echo "== $nm"; env "$@" GGML_SDOT_NUMA_CHECK=1 timeout -s KILL 900 $PRE $B/bench-moe-persist 8 400 48 2>&1 | grep -E "^graph|^persistent \(|SDOT_NUMA +group|local fraction|FAIL" | sed 's/^/   /'; }
+  PRE=""; run "first touch (default)"
+  PRE=""; run "GGML_SDOT_NUMA_MOVE=1, tile ownership" GGML_SDOT_NUMA_MOVE=1
+  PRE=""; run "GGML_SDOT_NUMA_MOVE=1, expert ownership" GGML_SDOT_NUMA_MOVE=1 GGML_MOE_OWN=expert
+  if command -v numactl > /dev/null; then PRE="numactl --interleave=all"; run "numactl --interleave=all, tile ownership"; else echo "== numactl not installed"; fi
+  echo "== NUMA nodes on this node: $(ls -d /sys/devices/system/node/node* 2>/dev/null | wc -l); node0-3 MemTotal: $(grep -h MemTotal /sys/devices/system/node/node[0-3]/meminfo 2>/dev/null | awk '{printf "%s ", $4}')kB" ;;
+dsU)
+  # the model under GGML_SDOT_NUMA_MOVE=1: where its weights live by default and with each tile quarter moved to its CMG;
+  # tg128 / pp512 mirrored                                                                                          ~12 min
+  medu() { python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    t = 'pp%d' % d['n_prompt'] if d.get('n_prompt') else 'tg%d' % d.get('n_gen', 0)
+    if s: print('    %s median %8.2f  min %8.2f  max %8.2f tok/s' % (t, st.median(s), min(s), max(s)))"; }
+  echo "== placement of the model's SDOT weights, first touch (default)"
+  GGML_SDOT_NUMA_CHECK=1 timeout -s KILL 900 $BENCH -p 8 -n 0 -r 1 2>&1 | grep -E "SDOT_NUMA +group|local fraction" | sed 's/^/   /'
+  echo "== placement with GGML_SDOT_NUMA_MOVE=1"
+  GGML_SDOT_NUMA_MOVE=1 GGML_SDOT_NUMA_CHECK=1 timeout -s KILL 900 $BENCH -p 8 -n 0 -r 1 2>&1 | grep -E "SDOT_NUMA +group|local fraction" | sed 's/^/   /'
+  echo "== tg128 / pp512, 3 reps, mirrored"
+  for x in move off off move; do echo "-- $x"; if [ $x = move ]; then E="GGML_SDOT_NUMA_MOVE=1"; else E=""; fi
+    env $E timeout -s KILL 900 $BENCH -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | medu; done ;;
 dsS)
   # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
   # barrier) vs the graph, 48 and 24 threads                                                                          ~7 min

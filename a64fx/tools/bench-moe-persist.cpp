@@ -30,14 +30,17 @@ static std::mt19937 rng(5);
 static std::vector<uint8_t> rand_q(int64_t n_rows, int64_t ncol) {
     const size_t rb = ggml_row_size(WT, ncol);
     std::vector<uint8_t> v(rb * n_rows);
-    std::uniform_int_distribution<int> b(0, 255);
+    uint64_t z = rng() | ((uint64_t) rng() << 32) | 1;   // xorshift: the mt19937-per-byte fill took 78 s for 8 layers
+    auto nx = [&z] { z ^= z << 13; z ^= z >> 7; z ^= z << 17; return z; };
+    ggml_fp16_t dv[8]; for (int i = 0; i < 8; i++) dv[i] = ggml_fp32_to_fp16(0.004f + 0.002f * i / 7.0f);
+    const ggml_fp16_t m = ggml_fp32_to_fp16(-0.03f);
     for (int64_t r = 0; r < n_rows; r++) {
         uint8_t * row = v.data() + r * rb;
         for (int64_t blk = 0; blk < ncol / 64; blk++) {
             uint8_t * p = row + blk * 36;
-            const ggml_fp16_t d = ggml_fp32_to_fp16(0.004f + 0.002f * (b(rng) & 7) / 7.0f), m = ggml_fp32_to_fp16(-0.03f);
-            memcpy(p, &d, 2); memcpy(p + 2, &m, 2);
-            for (int i = 4; i < 36; i++) p[i] = (uint8_t) b(rng);
+            uint64_t q[4] = { nx(), nx(), nx(), nx() };
+            memcpy(p, &dv[q[0] & 7], 2); memcpy(p + 2, &m, 2);
+            memcpy(p + 4, q, 32);
         }
     }
     return v;
