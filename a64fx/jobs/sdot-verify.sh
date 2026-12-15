@@ -122,7 +122,8 @@ set -u
 #            perplexity 32 x 512 both ways and pp512 / tg128 mirrored (prefill fix: sigmoids cached)            expected ~25 min
 #   dsT    : MoE sublayer bench under first touch / GGML_SDOT_NUMA_MOVE=1 / interleave, tile vs expert ownership  ~10 min
 #   dsU    : the model: where its SDOT weights live (first touch vs NUMA_MOVE), tg128 / pp512 mirrored            ~12 min
-#   dsV    : persistent MoE per-phase profile at 48/36/24/12 threads                                             ~8 min
+#   dsV    : persistent MoE per-phase profile, 48/36/24/12 threads, spread vs packed pinning                    ~11 min
+#   dsW    : the model at 36 threads spread (9 per CMG) vs packed, vs 48 and 24; tg128 / pp512 mirrored          ~12 min
 #   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
 #   dsQ    : the delta-net conv alone at model shape (test-dconv bench), with and without silu, strided vs contiguous rows,
@@ -744,13 +745,28 @@ for l in sys.stdin:
   for x in move off off move; do echo "-- $x"; if [ $x = move ]; then E="GGML_SDOT_NUMA_MOVE=1"; else E=""; fi
     env $E timeout -s KILL 900 $BENCH -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | medu; done ;;
 dsV)
-  # persistent MoE sublayer: where the time goes. Per-phase time per call (mean/min/max over threads) at 48, 36, 24, 12
-  # threads (GGML_MOE_PROF=1, timer reads at each phase mark), then 48 threads unprofiled for the overhead of the marks;
-  # weights moved to their CMG (dsT: placement is not the cause)                                                   ~8 min
-  for n in 48 36 24 12; do echo "== $n threads, profiled"
-    GGML_SDOT_NUMA_MOVE=1 GGML_MOE_PROF=1 timeout -s KILL 600 $B/bench-moe-persist 8 400 $n 2>&1 | grep -vE "^setup|^bytes|^batch|affinity|ALL OK" | sed 's/^/   /'; done
+  # persistent MoE sublayer: where the time goes. Per-phase time per call (mean/min/max over threads), GGML_MOE_PROF=1.
+  # 36 and 24 threads both spread (9 / 6 per CMG, every HBM stack) and packed (cpus 0..n-1: fewer CMGs, kernel groups
+  # sharing a CMG; dsS's 24-thread 195 us was packed on CMGs 0-1). Then 48 unprofiled for the marks' overhead    ~11 min
+  for cfg in "48 spread" "36 spread" "36 packed" "24 spread" "24 packed" "12 spread"; do set -- $cfg; echo "== $1 threads, $2, profiled"
+    BMP_PIN=$2 GGML_SDOT_NUMA_MOVE=1 GGML_MOE_PROF=1 timeout -s KILL 600 $B/bench-moe-persist 8 400 $1 2>&1 | grep -vE "^setup|^bytes|^batch|affinity|ALL OK" | sed 's/^/   /'; done
   echo "== 48 threads, unprofiled"
   GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $B/bench-moe-persist 8 400 48 2>&1 | grep -E "^graph|^persistent \(|FAIL" | sed 's/^/   /' ;;
+dsW)
+  # the model at 36 threads: 9 per CMG (spread cpumask, all 4 HBM stacks) vs packed on CMGs 0-2, vs 48 and 24 spread;
+  # tg128 / pp512, 3 reps, mirrored order, weights moved to their CMG                                               ~12 min
+  medw() { python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    t = 'pp%d' % d['n_prompt'] if d.get('n_prompt') else 'tg%d' % d.get('n_gen', 0)
+    if s: print('    %s median %8.2f  min %8.2f  max %8.2f tok/s' % (t, st.median(s), min(s), max(s)))"; }
+  BW="$B/bin/llama-bench -m $M -fa 1 -lzm auto --repack 1 --cpu-strict 1 --poll 100 -lm none"
+  for cfg in "48 0xFFFFFFFFFFFF" "36 0x1FF1FF1FF1FF" "36 0x000FFFFFFFFF" "24 0x03F03F03F03F" \
+             "24 0x03F03F03F03F" "36 0x000FFFFFFFFF" "36 0x1FF1FF1FF1FF" "48 0xFFFFFFFFFFFF"; do set -- $cfg
+    echo "-- -t $1 -C $2"; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BW -t $1 -C $2 -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | medw; done ;;
 dsS)
   # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
   # barrier) vs the graph, 48 and 24 threads                                                                          ~7 min

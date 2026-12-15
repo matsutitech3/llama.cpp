@@ -127,10 +127,20 @@ int main(int argc, char ** argv) {
     printf("bytes per sublayer: %.2f MB (router F32 %.2f MB, 8 routed experts %.2f MB, shared expert %.2f MB); at 900 GB/s: %.1f us\n",
            bytes / 1e6, K * E * 4 / 1e6, NU * 3.0 * K * F * 36 / 64 / 1e6, 3.0 * K * FS * 36 / 64 / 1e6, bytes / 900e3);
 
+    // thread i -> cpu. spread (default): the kernels' group g = i / (nth/4) sits on CMG g (cores 12g ..), so 36 threads are
+    // 9 per CMG and every HBM stack is used; packed (BMP_PIN=packed): cpu i, so 36 threads fill CMGs 0-2 and the kernels'
+    // group 3 runs on CMG 2 (what -t 36 without a spread cpumask does)
+    const bool packed = getenv("BMP_PIN") && !strcmp(getenv("BMP_PIN"), "packed");
+    const int gsz4 = nth % 4 == 0 ? nth / 4 : nth;
+    auto cpu_of = [&](int i) { return (packed || nth % 4 != 0 || nth > 48) ? i : (i / gsz4) * 12 + i % gsz4; };
+    printf("pinning: %s (cpus", packed || nth % 4 != 0 ? "packed" : "spread");
+    for (int i = 0; i < nth; i += std::max(1, gsz4)) printf(" %d-%d", cpu_of(i), cpu_of(std::min(nth, i + gsz4) - 1));
+    printf(")\n");
+
     // (a) graph
     std::vector<gbuilt> gs; for (auto & L : Ls) gs.push_back(build_graph(L, w_scale));
     ggml_threadpool_params tpp = ggml_threadpool_params_default(nth);
-    for (int i = 0; i < nth; i++) tpp.cpumask[i] = true;
+    for (int i = 0; i < nth; i++) tpp.cpumask[cpu_of(i)] = true;   // strict: thread i takes the i-th set cpu
     tpp.strict_cpu = true; tpp.poll = 100;
     ggml_threadpool * tp = ggml_threadpool_new(&tpp);
     std::vector<ggml_cplan> plans; std::vector<std::vector<uint8_t>> works;
@@ -151,7 +161,7 @@ int main(int argc, char ** argv) {
     std::atomic<int64_t> t_start{0}, t_end{0};
     std::vector<std::thread> th;
     for (int i = 0; i < nth; i++) th.emplace_back([&, i] {
-        pin(i);
+        pin(cpu_of(i));
         for (int r = 0; r < 2 * NL; r++) ggml_sdot_moe_decode(c, &ml[r % NL], xs[r % NX].data(), y.data(), i);
         ggml_sdot_moe_barrier(c, i);
         if (i == 0) t_start = ggml_time_us();
