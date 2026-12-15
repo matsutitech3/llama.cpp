@@ -4011,6 +4011,12 @@ struct cl_coexec_state {
 };
 cl_coexec_state g_cx;
 
+// GGML_OPENCL_COEXEC_TRACE=<n>: print the first n protocol events (launch, stop, publish, done) to stderr
+int g_cx_trace = 0;
+cx_clock::time_point g_cx_t0 = cx_clock::now();
+#define CX_TRACE(...) do { if (g_cx_trace > 0) { g_cx_trace--; \
+    fprintf(stderr, "cx %10.1f us: ", cx_us(g_cx_t0, cx_clock::now())); fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); fflush(stderr); } } while (0)
+
 inline int  cx_load_acq(const int * p)   { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
 inline void cx_store_rel(int * p, int v) { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
 
@@ -4077,6 +4083,7 @@ void cx_launch(int start_tag) {
         S.ev = nullptr;
     }
     const size_t g = (size_t) S.n_wg * 64, l = 64;
+    CX_TRACE("launch id %d start_tag 0x%x epoch %d persistent %d", S.launch_id, (unsigned) start_tag, S.epoch, persistent);
     CL_CHECK(clEnqueueNDRangeKernel(S.queue, k, 1, NULL, &g, &l, 0, NULL, &S.ev));
     CL_CHECK(clFlush(S.queue));
     S.t_launch = cx_clock::now();
@@ -4099,8 +4106,15 @@ void cx_stop() {
         return;
     }
     cx_signal_stop();
-    CL_CHECK(clWaitForEvents(1, &S.ev));
-    cx_instance_done();
+    CX_TRACE("stop: waiting for launch %d (live %d, exited %d)", S.launch_id, cx_live(), cx_exited());
+    const auto t0 = cx_clock::now();
+    while (!cx_instance_done()) {
+        if (cx_us(t0, cx_clock::now()) > 3e6) {
+            GGML_ABORT("ggml_opencl: co-execution: instance %d did not stop (live %d, exited %d, req 0x%x)",
+                       S.launch_id, cx_live(), cx_exited(), (unsigned) S.ctl[CX_REQ]);
+        }
+    }
+    CX_TRACE("stop: done");
 }
 
 // persist mode: make sure every work group of a resident instance is polling before a job is published
@@ -4123,6 +4137,9 @@ bool cx_ensure_resident() {
         // starting up (or still queued behind the previous instance)
         if ((++spins & 255) == 0) {
             const double us = cx_us(t0, cx_clock::now());
+            if ((spins & 0xFFFFF) == 0) {
+                CX_TRACE("resident? live %d exited %d of %d after %.0f us", cx_live(), cx_exited(), S.n_wg, us);
+            }
             if (us > 2e6) {
                 cx_stop();
                 GGML_LOG_WARN("ggml_opencl: co-execution off: only %d of %d work groups became resident (set GGML_OPENCL_COEXEC_WG lower)\n",
@@ -4163,6 +4180,7 @@ void cx_publish(int type, int ne00, int ne01, int np, int nrows, int slot, cl_ul
     h[0]  = tag;
     S.tag = tag;
     S.t_pub = cx_clock::now();
+    CX_TRACE("publish tag %d type %d ne00 %d ne01 %d pairs %d rows %d buf %d bytes %d", tag, type, ne00, ne01, np, nrows, slot, tlen);
     cx_store_rel(&S.ctl[CX_REQ], tag);
 }
 
@@ -4187,6 +4205,7 @@ void cx_wait_done() {
         }
         if (w == S.n_wg) {
             S.t_last += cx_us(S.t_pub, cx_clock::now());
+            CX_TRACE("done tag %d after %.1f us", S.tag, cx_us(S.t_pub, cx_clock::now()));
             for (int i = 0; i < S.n_wg; ++i) {
                 if (S.ctl[CX_ACK + 16 * i + 1]) { S.n_slow++; break; }
             }
@@ -4203,6 +4222,9 @@ void cx_wait_done() {
                 cx_store_rel(&S.ctl[CX_REQ], S.tag);
                 S.n_recover++;
                 w = 0;
+            }
+            if ((spins & 0xFFFFF) == 0) {
+                CX_TRACE("waiting for tag %d: work group %d of %d missing, live %d, exited %d", S.tag, w, S.n_wg, cx_live(), cx_exited());
             }
             if (us > 2e6) {
                 const int job = S.tag, ack0 = S.ctl[CX_ACK], live = cx_live();
@@ -4511,7 +4533,10 @@ void ggml_cl_coexec_register(ggml_backend_opencl_context * backend_ctx) {
         GGML_LOG_WARN("ggml_opencl: co-execution off: the cpul_load region was not found\n");
         return;
     }
+    g_cx_trace = cx_env_int("GGML_OPENCL_COEXEC_TRACE", 0);
+    CX_TRACE("register: building the kernel (%zu bytes of source)", src.size());
     cl_program prog = build_program_from_source(backend_ctx, src.c_str(), "-cl-std=CL3.0 -cl-mad-enable -DCPUL_LUT=1", false);
+    CX_TRACE("register: build %s", prog ? "ok" : "FAILED");
     if (!prog) {
         GGML_LOG_WARN("ggml_opencl: co-execution off: the kernel did not build\n");
         return;
@@ -4529,6 +4554,7 @@ void ggml_cl_coexec_register(ggml_backend_opencl_context * backend_ctx) {
         return;
     }
     memset(S.svm, 0, CX_SVM_SIZE);
+    CX_TRACE("register: %zu bytes of fine-grained SVM", CX_SVM_SIZE);
     S.ctl   = (int *) S.svm;
     S.queue = clCreateCommandQueueWithProperties(backend_ctx->context, backend_ctx->device, NULL, &err);
     CL_CHECK(err);
