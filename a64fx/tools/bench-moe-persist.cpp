@@ -17,6 +17,7 @@
 #include <cstring>
 #include <random>
 #include <thread>
+#include <sys/resource.h>
 #include <vector>
 #include <pthread.h>
 #include <sched.h>
@@ -147,9 +148,12 @@ int main(int argc, char ** argv) {
     for (auto & g : gs) { plans.push_back(ggml_graph_plan(g.gf, nth, tp)); works.emplace_back(plans.back().work_size + 64); plans.back().work_data = works.back().data(); }
     auto run_graph = [&](int l, int xi) { memcpy(gs[l].x->data, xs[xi].data(), K * 4); ggml_graph_compute(gs[l].gf, &plans[l]); };
     for (int r = 0; r < 2 * NL; r++) run_graph(r % NL, r % NX);
+    rusage ru0, ru1; getrusage(RUSAGE_SELF, &ru0);
     int64_t t0 = ggml_time_us();
     for (int r = 0; r < reps; r++) run_graph(r % NL, r % NX);
     const double us_graph = (double) (ggml_time_us() - t0) / reps;
+    getrusage(RUSAGE_SELF, &ru1);
+    const long g_inv = ru1.ru_nivcsw - ru0.ru_nivcsw, g_vol = ru1.ru_nvcsw - ru0.ru_nvcsw;
     std::vector<float> y_graph(K); run_graph(1 % NL, 3); memcpy(y_graph.data(), gs[1 % NL].out->data, K * 4);
     ggml_threadpool_free(tp);
 
@@ -159,13 +163,17 @@ int main(int argc, char ** argv) {
     for (int l = 0; l < NL; l++) ml[l] = { Ls[l].router, Ls[l].gate, Ls[l].up, Ls[l].down, Ls[l].sg, Ls[l].su, Ls[l].sd, Ls[l].sgi, (int) NU, w_scale };
     std::vector<float> y(K), y_pers(K);
     std::atomic<int64_t> t_start{0}, t_end{0};
+    std::vector<long> inv(nth), vol(nth), mig(nth);
     std::vector<std::thread> th;
     for (int i = 0; i < nth; i++) th.emplace_back([&, i] {
         pin(cpu_of(i));
         for (int r = 0; r < 2 * NL; r++) ggml_sdot_moe_decode(c, &ml[r % NL], xs[r % NX].data(), y.data(), i);
         ggml_sdot_moe_barrier(c, i);
         if (i == 0) t_start = ggml_time_us();
+        rusage a, b; getrusage(RUSAGE_THREAD, &a); const int cpu0 = sched_getcpu();
         for (int r = 0; r < reps; r++) ggml_sdot_moe_decode(c, &ml[r % NL], xs[r % NX].data(), y.data(), i);
+        getrusage(RUSAGE_THREAD, &b);
+        inv[i] = b.ru_nivcsw - a.ru_nivcsw; vol[i] = b.ru_nvcsw - a.ru_nvcsw; mig[i] = sched_getcpu() != cpu0;
         ggml_sdot_moe_barrier(c, i);
         if (i == 0) t_end = ggml_time_us();
         ggml_sdot_moe_decode(c, &ml[1 % NL], xs[3].data(), y_pers.data(), i);
@@ -182,6 +190,13 @@ int main(int argc, char ** argv) {
         md = std::max(md, std::fabs(d)); mr = std::max(mr, (double) std::fabs(y_graph[i])); se += d * d; sr += (double) y_graph[i] * y_graph[i];
     }
     const double rel = std::sqrt(se / sr);
+    {
+        long si = 0, sv = 0, mx = 0, nm = 0; int am = 0, nz = 0;
+        for (int i = 0; i < nth; i++) { si += inv[i]; sv += vol[i]; nm += mig[i]; nz += inv[i] > 0; if (inv[i] > mx) { mx = inv[i]; am = i; } }
+        printf("context switches in the timed loops (%d calls): graph process involuntary %ld voluntary %ld; persistent threads "
+               "involuntary %ld (on %d of %d threads, max %ld on thread %d = cpu %d) voluntary %ld, moved cpu %ld\n",
+               reps, g_inv, g_vol, si, nz, nth, mx, am, cpu_of(am), sv, nm);
+    }
     printf("graph (ggml ops, %d-thread pool):    %8.1f us per sublayer  %6.1f GB/s\n", nth, us_graph, bytes / us_graph / 1e3);
     printf("persistent (ggml_sdot_moe_decode):   %8.1f us per sublayer  %6.1f GB/s  (%.2fx)\n", us_pers, bytes / us_pers / 1e3, us_graph / us_pers);
     printf("persistent vs graph, same layer and x: relative RMS %.2e, max |diff| %.3g of max |y| %.3g  %s\n", rel, md, mr, rel < 1e-3 ? "OK" : "FAIL");

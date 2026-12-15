@@ -125,6 +125,7 @@ set -u
 #   dsV    : persistent MoE per-phase profile, 48/46/44/36/24/12 threads, spread vs packed pinning              ~14 min
 #   dsX    : the model at -t 46 (cpus 0-45) and -t 44 (11 per CMG) vs 48; tg128 / pp512 mirrored               ~9 min
 #   dsW    : the model at 36 threads spread (9 per CMG) vs packed, vs 48 and 24; tg128 / pp512 mirrored          ~12 min
+#   dsY    : sync cost at 11-12 threads per CMG: per-call distribution, context switches, interrupts per cpu     ~9 min
 #   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
 #   dsQ    : the delta-net conv alone at model shape (test-dconv bench), with and without silu, strided vs contiguous rows,
@@ -783,6 +784,29 @@ for l in sys.stdin:
   BX="$B/bin/llama-bench -m $M -fa 1 -lzm auto --repack 1 --cpu-strict 1 --poll 100 -lm none"
   for cfg in "48 0xFFFFFFFFFFFF" "46 0x3FFFFFFFFFFF" "44 0x7FF7FF7FF7FF" "44 0x7FF7FF7FF7FF" "46 0x3FFFFFFFFFFF" "48 0xFFFFFFFFFFFF"; do
     set -- $cfg; echo "-- -t $1 -C $2"; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BX -t $1 -C $2 -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | medx; done ;;
+dsY)
+  # why syncs cost 100-200 us at 11-12 threads per CMG but 5-10 us at 9 (dsV): per-call distribution (rare long calls =
+  # a participant preempted while the others spin), context switches per thread, interrupts per cpu during each run,
+  # and what else runs on the node. 36 / 40 / 44 / 48 spread, 48 twice                                            ~9 min
+  echo "== kernel cmdline: $(cat /proc/cmdline)"
+  echo "== nohz_full: $(cat /sys/devices/system/cpu/nohz_full 2>/dev/null)  isolated: $(cat /sys/devices/system/cpu/isolated 2>/dev/null)  default irq affinity: $(cat /proc/irq/default_smp_affinity 2>/dev/null)"
+  echo "== busiest other tasks (psr = cpu):"; ps -eLo psr,pcpu,cls,rtprio,comm --sort=-pcpu | head -n 12 | sed 's/^/   /'
+  irqs() { python3 -c "
+import sys
+rows = open('/proc/interrupts').read().split('\n'); n = len(rows[0].split()); s = [0] * n
+for r in rows[1:]:
+    f = r.split()
+    for i in range(n):
+        if i + 1 < len(f) and f[i + 1].isdigit(): s[i] += int(f[i + 1])
+print(' '.join(map(str, s)))"; }
+  irqd() { python3 -c "
+import sys
+a = list(map(int, sys.argv[1].split())); b = list(map(int, sys.argv[2].split())); d = [y - x for x, y in zip(a, b)]
+print('   interrupts during the run: total %d; per CMG %s; top cpus %s' % (sum(d), [sum(d[12*g:12*g+12]) for g in range(4)],
+      ', '.join('%d:%d' % (i, d[i]) for i in sorted(range(len(d)), key=lambda i: -d[i])[:6])))" "$1" "$2"; }
+  for n in 36 40 44 48 48; do echo "== $n threads, spread, profiled"; i0=$(irqs)
+    GGML_SDOT_NUMA_MOVE=1 GGML_MOE_PROF=1 timeout -s KILL 600 $B/bench-moe-persist 8 2000 $n 2>&1 | grep -E "pinning|per call|over 2x|context|^graph|^persistent \(|wait_all|FAIL" | sed 's/^/   /'
+    irqd "$i0" "$(irqs)"; done ;;
 dsS)
   # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
   # barrier) vs the graph, 48 and 24 threads                                                                          ~7 min

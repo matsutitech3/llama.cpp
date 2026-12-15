@@ -1799,6 +1799,7 @@ struct ggml_sdot_moe_ctx {
     alignas(256) float ys[moe_engine::KMAX];                              // shared expert's down projection (weighted)
     // GGML_MOE_PROF=1: per-thread time per phase (timer ticks), each thread on its own 256 B line
     bool prof; int64_t ncalls;
+    static constexpr int NH = 16384; uint32_t hist[NH];   // thread 0's per-call duration (ticks), first NH calls
     struct alignas(256) pl { uint64_t t[16]; } pt[256];
 };
 
@@ -1863,6 +1864,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
     const int nbx = (int) (K / 32);
     const svbool_t p32 = svptrue_b32();
     const bool pr = c->prof; uint64_t t_last = pr ? tick() : 0;
+    const uint64_t t_call = t_last;
     if (pr && ith == 0) c->ncalls++;
 
     // x quantized by every thread into its own records (no sync)
@@ -1974,6 +1976,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
         P(8);
         wait_all(c, ith);   // y complete for every thread (a fused consumer of y's own quarter would not need this)
         P(9);
+        if (pr && ith == 0 && c->ncalls <= ggml_sdot_moe_ctx::NH) c->hist[c->ncalls - 1] = (uint32_t) (t_last - t_call);
         return;
     }
 
@@ -2069,6 +2072,18 @@ extern "C" void ggml_sdot_moe_prof_print(struct ggml_sdot_moe_ctx * c) {
         printf("  %-28s %8.2f %8.2f %8.2f  %d (%d)\n", nm[k], sm / c->nth, mn, mx, am, am / c->gsz);
     }
     printf("  %-28s %8.2f\n", "sum of means", tot);
+    // per-call distribution (thread 0, entry to exit): a typical call vs rare long ones (a thread preempted or stalled
+    // while the others spin at a sync)
+    const int n = (int) std::min<int64_t>(c->ncalls, ggml_sdot_moe_ctx::NH);
+    std::vector<double> d(n); for (int i = 0; i < n; i++) d[i] = c->hist[i] / (double) f * 1e6;
+    std::sort(d.begin(), d.end());
+    auto q = [&](double p) { return d[std::min(n - 1, (int) (p * n))]; };
+    double sum = 0, over = 0; int nover = 0;
+    for (double v : d) { sum += v; if (v > 2 * q(0.5)) { over += v - q(0.5); nover++; } }
+    printf("  per call (thread 0, %d calls): min %.1f  p10 %.1f  p50 %.1f  p90 %.1f  p99 %.1f  max %.1f  mean %.1f us\n",
+           n, d[0], q(0.10), q(0.50), q(0.90), q(0.99), d[n - 1], sum / n);
+    printf("  calls over 2x median: %d (%.1f%%), their excess over the median is %.1f%% of all time\n",
+           nover, 100.0 * nover / n, 100.0 * over / sum);
 }
 extern "C" void ggml_sdot_moe_ctx_free(struct ggml_sdot_moe_ctx * c) { delete c; }
 extern "C" void ggml_sdot_moe_barrier(struct ggml_sdot_moe_ctx * c, int ith) { moe_engine::wait_all(c, ith); }
