@@ -923,8 +923,8 @@ for l in sys.stdin:
   for x in on off off on; do echo "-- $x"; if [ $x = on ]; then E="GGML_SDOT_NUMA_MOVE=1"; else E="GGML_SDOT_NUMA_MOVE=1 $OFFN"; fi
     env $E timeout -s KILL 900 $BENCH -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | medh; done
   echo "== all on: decode op profile (graphs 21-100) and host breakdown"
-  GGML_SDOT_NUMA_MOVE=1 LLAMA_DECODE_PROF=1 GGML_OP_PROF=100 GGML_OP_PROF_SKIP=20 timeout -s KILL 900 $BENCH -p 0 -n 128 -r 1 2>&1 | \
-    awk '/=== GGML_OP_PROF/{f=1} f{print; n++} /LLAMA_DECODE_PROF/{print}' | head -n 44 | cut -c1-150 | sed 's/^/   /'
+  F=/tmp/dsah-$$.txt; GGML_SDOT_NUMA_MOVE=1 LLAMA_DECODE_PROF=1 GGML_OP_PROF=100 GGML_OP_PROF_SKIP=20 timeout -s KILL 900 $BENCH -p 0 -n 128 -r 1 > $F 2>&1
+  grep -E "LLAMA_DECODE_PROF" $F | cut -c1-220 | sed 's/^/   /'; awk '/=== GGML_OP_PROF/{f=1} f' $F | head -n 40 | cut -c1-150 | sed 's/^/   /'; rm -f $F
   echo "== GGML_SPLITK=0: the bf16 entries"
   GGML_SPLITK=0 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=100 GGML_OP_PROF_SKIP=20 timeout -s KILL 900 $BENCH -p 0 -n 128 -r 1 2>&1 | grep -E "per decode graph|bf16" | head -n 4 | cut -c1-150 | sed 's/^/   /' ;;
 dsS)
