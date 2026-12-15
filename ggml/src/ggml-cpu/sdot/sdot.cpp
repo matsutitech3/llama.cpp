@@ -88,6 +88,7 @@ static void add(int ith, int nth, const uint64_t * ts) {
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cerrno>
 #include <map>
 #include <mutex>
 #include <string>
@@ -1391,7 +1392,10 @@ static double g_numa_bytes[4][8];   // [group][node], node 7 = unknown / not res
 static void sdot_numa_place(struct ggml_tensor * t) {
     static const bool check = getenv("GGML_SDOT_NUMA_CHECK") && atoi(getenv("GGML_SDOT_NUMA_CHECK"));
     static const bool move  = getenv("GGML_SDOT_NUMA_MOVE")  && atoi(getenv("GGML_SDOT_NUMA_MOVE"));
-    if (!check && !move) return;
+    // GGML_SDOT_NUMA_BIND=1: mbind(MPOL_BIND, MPOL_MF_MOVE) each tile quarter to its CMG's node instead of move_pages. Pages under an
+    // explicit policy are skipped by automatic NUMA balancing, whose hinting faults stall a thread while every other spins (dsY)
+    static const bool bind  = getenv("GGML_SDOT_NUMA_BIND")  && atoi(getenv("GGML_SDOT_NUMA_BIND"));
+    if (!check && !move && !bind) return;
     static int gnode[4] = {-1, -1, -1, -1};
     static bool init = [] {
         std::vector<int> cpus = sdot_cpu_list();
@@ -1417,6 +1421,25 @@ static void sdot_numa_place(struct ggml_tensor * t) {
     const int64_t K = t->ne[0], M = t->ne[1], E = t->ne[2], nb = K / 32, N = (M + 15) / 16;
     const size_t WBK = sdot_is_q8(t) ? 512 : 256, exp_bytes = (size_t) N * nb * (WBK + 32);
     const size_t pg = (size_t) sysconf(_SC_PAGESIZE);
+    if (bind) {
+        static int nbind_err = 0;
+        for (int64_t e = 0; e < E; e++) {
+            uint8_t * base = (uint8_t *) t->data + e * exp_bytes;
+            for (int g = 0; g < 4; g++) {
+                int64_t glo, ghi; group_range(N, 4, g, glo, ghi);
+                const uint8_t * spans[2][2] = { { base + (size_t) glo * nb * WBK, base + (size_t) ghi * nb * WBK },
+                                                { base + (size_t) N * nb * WBK + (size_t) glo * nb * 32, base + (size_t) N * nb * WBK + (size_t) ghi * nb * 32 } };
+                for (auto & sp : spans) {
+                    uintptr_t a = ((uintptr_t) sp[0] + pg - 1) & ~(uintptr_t) (pg - 1), b = (uintptr_t) sp[1] & ~(uintptr_t) (pg - 1);
+                    if (a >= b) continue;
+                    unsigned long mask = 1UL << gnode[g];
+                    if (syscall(SYS_mbind, (void *) a, (unsigned long) (b - a), 2 /* MPOL_BIND */, &mask, 8 * sizeof(mask) + 1,
+                                2 /* MPOL_MF_MOVE */) != 0 && nbind_err++ < 3)
+                        fprintf(stderr, "SDOT_NUMA mbind %s: %s\n", t->name, strerror(errno));
+                }
+            }
+        }
+    }
     std::vector<void *> pages; std::vector<int> nodes, status, grp;
     for (int64_t e = 0; e < E; e++) {
         uint8_t * base = (uint8_t *) t->data + e * exp_bytes;

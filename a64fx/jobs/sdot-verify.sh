@@ -126,6 +126,7 @@ set -u
 #   dsX    : the model at -t 46 (cpus 0-45) and -t 44 (11 per CMG) vs 48; tg128 / pp512 mirrored               ~9 min
 #   dsW    : the model at 36 threads spread (9 per CMG) vs packed, vs 48 and 24; tg128 / pp512 mirrored          ~12 min
 #   dsY    : sync cost at 11-12 threads per CMG: per-call distribution, context switches, interrupts per cpu     ~9 min
+#   dsZ    : the rare multi-ms calls: NUMA balancing vs preemption; move_pages vs mbind (vs SCHED_FIFO)            ~9 min
 #   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
 #   dsQ    : the delta-net conv alone at model shape (test-dconv bench), with and without silu, strided vs contiguous rows,
@@ -807,6 +808,30 @@ print('   interrupts during the run: total %d; per CMG %s; top cpus %s' % (sum(d
   for n in 36 40 44 48 48; do echo "== $n threads, spread, profiled"; i0=$(irqs)
     GGML_SDOT_NUMA_MOVE=1 GGML_MOE_PROF=1 timeout -s KILL 600 $B/bench-moe-persist 8 2000 $n 2>&1 | grep -E "pinning|per call|over 2x|context|^graph|^persistent \(|wait_all|FAIL" | sed 's/^/   /'
     irqd "$i0" "$(irqs)"; done ;;
+dsZ)
+  # the rare multi-ms calls (dsY: 0.5% of calls take 18-60 ms and are 37-57% of all time; the median call is 69 us at 48
+  # threads): NUMA balancing hinting faults or scheduler preemption? Node settings, vmstat NUMA/THP counters and page faults
+  # per run; 48 threads with move_pages (default) vs mbind (pages under an explicit policy are not scanned by NUMA
+  # balancing) vs mbind under SCHED_FIFO if allowed; both twice, mirrored                                           ~9 min
+  for f in kernel/numa_balancing kernel/numa_balancing_scan_period_min_ms kernel/numa_balancing_scan_delay_ms kernel/sched_min_granularity_ns kernel/sched_wakeup_granularity_ns kernel/sched_rt_runtime_us; do
+    echo "== /proc/sys/$f: $(cat /proc/sys/$f 2>/dev/null)"; done
+  echo "== THP: enabled $(cat /sys/kernel/mm/transparent_hugepage/enabled) defrag $(cat /sys/kernel/mm/transparent_hugepage/defrag) khugepaged defrag $(cat /sys/kernel/mm/transparent_hugepage/khugepaged/defrag)"
+  echo "== hugepages: $(grep -E 'HugePages_(Total|Free)|Hugepagesize' /proc/meminfo | tr -s ' ' | tr '\n' ' ')"
+  echo "== HZ: $(grep -E '^CONFIG_HZ=|^CONFIG_NO_HZ|^CONFIG_PREEMPT' /boot/config-$(uname -r) 2>/dev/null | tr '\n' ' ')  rtprio limit: $(ulimit -r)"
+  vm() { grep -E '^(numa_hint_faults|numa_hint_faults_local|numa_pages_migrated|numa_pte_updates|pgmigrate_success|thp_fault_alloc|thp_collapse_alloc|compact_stall|pgfault) ' /proc/vmstat | awk '{print $1"="$2}' | tr '\n' ' '; }
+  vmd() { python3 -c "
+import sys
+a = dict(x.split('=') for x in sys.argv[1].split()); b = dict(x.split('=') for x in sys.argv[2].split())
+print('   vmstat during the run: ' + '  '.join('%s %d' % (k, int(b[k]) - int(a[k])) for k in a if int(b[k]) != int(a[k])))" "$1" "$2"; }
+  FIFO=""; if chrt -f 1 true 2>/dev/null; then FIFO="chrt -f 1"; echo "== SCHED_FIFO allowed"; else echo "== SCHED_FIFO not allowed (chrt -f 1 failed)"; fi
+  one() { local nm=$1; shift; echo "== $nm"; v0=$(vm)
+    env "$@" GGML_MOE_PROF=1 timeout -s KILL 600 $PRE $B/bench-moe-persist 8 2000 48 2>&1 | grep -E "per call|over 2x|context|page faults|^graph|^persistent \(|SDOT_NUMA mbind|FAIL" | sed 's/^/   /'
+    vmd "$v0" "$(vm)"; }
+  PRE=""; one "48, move_pages" GGML_SDOT_NUMA_MOVE=1
+  PRE=""; one "48, mbind" GGML_SDOT_NUMA_BIND=1
+  if [ -n "$FIFO" ]; then PRE="$FIFO"; one "48, mbind, SCHED_FIFO 1" GGML_SDOT_NUMA_BIND=1; fi
+  PRE=""; one "48, mbind" GGML_SDOT_NUMA_BIND=1
+  PRE=""; one "48, move_pages" GGML_SDOT_NUMA_MOVE=1 ;;
 dsS)
   # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
   # barrier) vs the graph, 48 and 24 threads                                                                          ~7 min

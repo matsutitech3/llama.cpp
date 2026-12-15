@@ -10,6 +10,7 @@
 #include "ggml-backend.h"
 #include "ggml-alloc.h"
 #include "../../ggml/src/ggml-cpu/sdot/sdot.h"
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -149,11 +150,21 @@ int main(int argc, char ** argv) {
     auto run_graph = [&](int l, int xi) { memcpy(gs[l].x->data, xs[xi].data(), K * 4); ggml_graph_compute(gs[l].gf, &plans[l]); };
     for (int r = 0; r < 2 * NL; r++) run_graph(r % NL, r % NX);
     rusage ru0, ru1; getrusage(RUSAGE_SELF, &ru0);
+    std::vector<double> gcall(reps);
     int64_t t0 = ggml_time_us();
-    for (int r = 0; r < reps; r++) run_graph(r % NL, r % NX);
+    for (int r = 0; r < reps; r++) { const int64_t a = ggml_time_us(); run_graph(r % NL, r % NX); gcall[r] = (double) (ggml_time_us() - a); }
     const double us_graph = (double) (ggml_time_us() - t0) / reps;
     getrusage(RUSAGE_SELF, &ru1);
-    const long g_inv = ru1.ru_nivcsw - ru0.ru_nivcsw, g_vol = ru1.ru_nvcsw - ru0.ru_nvcsw;
+    const long g_inv = ru1.ru_nivcsw - ru0.ru_nivcsw, g_vol = ru1.ru_nvcsw - ru0.ru_nvcsw, g_flt = ru1.ru_minflt - ru0.ru_minflt + ru1.ru_majflt - ru0.ru_majflt;
+    {
+        std::vector<double> d = gcall; std::sort(d.begin(), d.end()); const int n = (int) d.size();
+        auto q = [&](double p) { return d[std::min(n - 1, (int) (p * n))]; };
+        double sum = 0, over = 0; int nover = 0;
+        for (double v : d) { sum += v; if (v > 2 * q(0.5)) { over += v - q(0.5); nover++; } }
+        printf("graph per call (%d calls): min %.1f  p10 %.1f  p50 %.1f  p90 %.1f  p99 %.1f  max %.1f  mean %.1f us; "
+               "calls over 2x median %d, excess %.1f%% of time\n", n, d[0], q(0.10), q(0.50), q(0.90), q(0.99), d[n - 1], sum / n,
+               nover, 100.0 * over / sum);
+    }
     std::vector<float> y_graph(K); run_graph(1 % NL, 3); memcpy(y_graph.data(), gs[1 % NL].out->data, K * 4);
     ggml_threadpool_free(tp);
 
@@ -163,7 +174,7 @@ int main(int argc, char ** argv) {
     for (int l = 0; l < NL; l++) ml[l] = { Ls[l].router, Ls[l].gate, Ls[l].up, Ls[l].down, Ls[l].sg, Ls[l].su, Ls[l].sd, Ls[l].sgi, (int) NU, w_scale };
     std::vector<float> y(K), y_pers(K);
     std::atomic<int64_t> t_start{0}, t_end{0};
-    std::vector<long> inv(nth), vol(nth), mig(nth);
+    std::vector<long> inv(nth), vol(nth), mig(nth), flt(nth);
     std::vector<std::thread> th;
     for (int i = 0; i < nth; i++) th.emplace_back([&, i] {
         pin(cpu_of(i));
@@ -174,6 +185,7 @@ int main(int argc, char ** argv) {
         for (int r = 0; r < reps; r++) ggml_sdot_moe_decode(c, &ml[r % NL], xs[r % NX].data(), y.data(), i);
         getrusage(RUSAGE_THREAD, &b);
         inv[i] = b.ru_nivcsw - a.ru_nivcsw; vol[i] = b.ru_nvcsw - a.ru_nvcsw; mig[i] = sched_getcpu() != cpu0;
+        flt[i] = b.ru_minflt - a.ru_minflt + b.ru_majflt - a.ru_majflt;
         ggml_sdot_moe_barrier(c, i);
         if (i == 0) t_end = ggml_time_us();
         ggml_sdot_moe_decode(c, &ml[1 % NL], xs[3].data(), y_pers.data(), i);
@@ -191,8 +203,11 @@ int main(int argc, char ** argv) {
     }
     const double rel = std::sqrt(se / sr);
     {
-        long si = 0, sv = 0, mx = 0, nm = 0; int am = 0, nz = 0;
-        for (int i = 0; i < nth; i++) { si += inv[i]; sv += vol[i]; nm += mig[i]; nz += inv[i] > 0; if (inv[i] > mx) { mx = inv[i]; am = i; } }
+        long si = 0, sv = 0, mx = 0, nm = 0, sf = 0, mf = 0; int am = 0, nz = 0, af = 0;
+        for (int i = 0; i < nth; i++) { si += inv[i]; sv += vol[i]; nm += mig[i]; nz += inv[i] > 0; if (inv[i] > mx) { mx = inv[i]; am = i; }
+                                        sf += flt[i]; if (flt[i] > mf) { mf = flt[i]; af = i; } }
+        printf("page faults in the timed loops (weights are resident: any here are NUMA-balancing hinting faults or THP work): "
+               "graph process %ld; persistent threads %ld (max %ld on thread %d)\n", g_flt, sf, mf, af);
         printf("context switches in the timed loops (%d calls): graph process involuntary %ld voluntary %ld; persistent threads "
                "involuntary %ld (on %d of %d threads, max %ld on thread %d = cpu %d) voluntary %ld, moved cpu %ld\n",
                reps, g_inv, g_vol, si, nz, nth, mx, am, cpu_of(am), sv, nm);
