@@ -129,6 +129,8 @@ set -u
 #   dsZ    : the rare multi-ms calls: NUMA balancing vs preemption; move_pages vs mbind (vs SCHED_FIFO)            ~9 min
 #   dsAA   : the multi-ms calls: sched_yield every N spins in the engine (as the graph barriers), N = 0/4096/256/64 ~9 min
 #   dsAB   : persistent pass on the OpenMP team (no co-runners) vs extra std::threads; 48/44/36             ~11 min
+#   dsAC   : MoE engine node: bench (separate/merged gate/up) and model KLD at -ub 1 vs graph MoE           ~10 min
+#   dsAD   : MoE engine node: model tg128 / pp512 on vs off, mirrored                                         ~8 min
 #   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
 #   dsQ    : the delta-net conv alone at model shape (test-dconv bench), with and without silu, strided vs contiguous rows,
@@ -848,6 +850,34 @@ dsAB)
   for cfg in "48 0 4096" "48 1 4096" "48 0 0" "44 0 4096" "36 0 4096" "48 0 4096"; do set -- $cfg
     echo "== $1 threads, BMP_STD_THREADS=$2, GGML_HBAR_YIELD=$3"
     BMP_STD_THREADS=$2 GGML_HBAR_YIELD=$3 GGML_SDOT_NUMA_MOVE=1 GGML_MOE_PROF=1 timeout -s KILL 600 $B/bench-moe-persist 8 2000 $1 2>&1 | grep -E "pinning|pass on|per call|over 2x|context|^graph \(|^persistent \(|wait_all|FAIL" | sed 's/^/   /'; done ;;
+dsAC)
+  # the engine as a graph node: bench (op node on the graph's pool, separate and merged gate/up), then the model at decode
+  # (-ub 1, every token a one-token ubatch): KL divergence of the engine against the graph, next to a rounding-only change
+  # (libm sigmoid); LLAMA_MOE_ENGINE_DEBUG shows whether the model's layers take the engine                        ~10 min
+  for m in 0 1; do echo "== bench, 48 threads, BMP_MERGED=$m"
+    BMP_MERGED=$m GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $B/bench-moe-persist 8 2000 48 2>&1 | grep -E "engine op|^graph \(|^persistent \(|FAIL" | sed 's/^/   /'; done
+  D=/tmp/dsac-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 -ub 1 --chunks 3"
+  LLAMA_MOE_ENGINE=0 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld 2>&1 | grep -E "Final estimate" | sed 's/.*Final/== base (graph MoE, -ub 1): Final/'
+  kl() { local nm=$1; shift; echo "-- $nm"; env "$@" timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence 2>&1 | grep -E "build_moe_engine|Mean +PPL\(Q\)/PPL|Mean +KLD|Same top p" | sed 's/  */ /g; s/^/     /'; }
+  kl "rounding only: libm sigmoid (graph MoE)" LLAMA_MOE_ENGINE=0 GGML_UNARY_FLAT=0
+  kl "MoE engine node"                          LLAMA_MOE_ENGINE_DEBUG=1
+  rm -rf $D ;;
+dsAD)
+  # decode speed with the MoE engine node vs the graph MoE: tg128 / pp512 (prefill never takes the engine), 3 reps, mirrored;
+  # weights moved to their CMG                                                                                       ~8 min
+  medd() { python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    t = 'pp%d' % d['n_prompt'] if d.get('n_prompt') else 'tg%d' % d.get('n_gen', 0)
+    if s: print('    %s median %8.2f  min %8.2f  max %8.2f tok/s' % (t, st.median(s), min(s), max(s)))"; }
+  for e in 1 0 0 1; do echo "-- LLAMA_MOE_ENGINE=$e"
+    LLAMA_MOE_ENGINE=$e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | medd; done
+  echo "-- LLAMA_MOE_ENGINE=1, GGML_OP_PROF (decode ops by time)"
+  LLAMA_MOE_ENGINE=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=1 timeout -s KILL 900 $BENCH -p 0 -n 32 -r 1 2>&1 | grep -A 16 "=== GGML_OP_PROF" | head -n 18 | cut -c1-140 | sed 's/^/   /' ;;
 dsS)
   # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
   # barrier) vs the graph, 48 and 24 threads                                                                          ~7 min

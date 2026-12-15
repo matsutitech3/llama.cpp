@@ -324,6 +324,7 @@ llama_context::llama_context(
     cparams.fused_dsv4_hc_post = true;
     cparams.fused_dsv4_hc_post_x = !(getenv("LLAMA_HC_POST_X") && atoi(getenv("LLAMA_HC_POST_X")) == 0);
     cparams.fused_dconv          = !(getenv("LLAMA_DCONV") && atoi(getenv("LLAMA_DCONV")) == 0);
+    cparams.moe_engine           = !(getenv("LLAMA_MOE_ENGINE") && atoi(getenv("LLAMA_MOE_ENGINE")) == 0);
     cparams.auto_fhc           = true;
 
     // only the indexer models build this mask, skip the probe for the others

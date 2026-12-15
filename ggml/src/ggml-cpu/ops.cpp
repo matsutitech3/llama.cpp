@@ -6,6 +6,7 @@
 #include <functional>
 #include "sdot/fa.h"
 #include "sdot/gdn.h"
+#include "sdot/sdot.h"
 
 #include "ggml-cpu.h"
 #include "ggml-impl.h"
@@ -12670,11 +12671,21 @@ static void ggml_compute_forward_internal_saxpy(
 
 typedef void (*ggml_internal_op_fun)(const ggml_compute_params * params, ggml_tensor * dst);
 
+#ifdef GGML_USE_CPU_SDOT
+// the static decode engine's MoE FFN sublayer (sdot/sdot.cpp): every thread of the node takes part
+static void ggml_compute_forward_internal_sdot_moe(const ggml_compute_params * params, ggml_tensor * dst) {
+    ggml_sdot_moe_op_compute(dst, params->ith, params->nth);
+}
+#endif
+
 static const struct {
     const char         * id;
     ggml_internal_op_fun fun;
 } ggml_internal_ops[] = {
     { "ggml_internal_saxpy", ggml_compute_forward_internal_saxpy },
+#ifdef GGML_USE_CPU_SDOT
+    { GGML_SDOT_MOE_OP_ID, ggml_compute_forward_internal_sdot_moe },
+#endif
 };
 
 static ggml_internal_op_fun ggml_internal_op_find(const char * id) {

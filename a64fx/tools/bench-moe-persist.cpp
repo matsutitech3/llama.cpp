@@ -10,6 +10,7 @@
 #include "ggml-backend.h"
 #include "ggml-alloc.h"
 #include "../../ggml/src/ggml-cpu/sdot/sdot.h"
+#include "ggml-backend.h"
 #include <algorithm>
 #ifdef _OPENMP
 #include <omp.h>
@@ -54,6 +55,7 @@ static std::vector<uint8_t> rand_q(int64_t n_rows, int64_t ncol) {
 struct layer {
     ggml_context * cw = nullptr; ggml_backend_buffer_t bw = nullptr, bf = nullptr;
     ggml_tensor * router, * gate, * up, * down, * sg, * su, * sd, * sgi;
+    ggml_tensor * gu = nullptr;   // BMP_MERGED=1: the merged gate_up [K, 2F, E] (per expert: gate rows, then up rows)
 };
 
 static layer make_layer(ggml_backend_buffer_type_t bs) {
@@ -66,11 +68,23 @@ static layer make_layer(ggml_backend_buffer_type_t bs) {
     L.router = ggml_new_tensor_2d(cf, GGML_TYPE_F32, K, E); L.sgi = ggml_new_tensor_2d(cf, GGML_TYPE_F32, K, 1);
     L.bw = ggml_backend_alloc_ctx_tensors_from_buft(L.cw, bs);
     L.bf = ggml_backend_alloc_ctx_tensors_from_buft(cf, ggml_backend_cpu_buffer_type());
+    const bool merged = getenv("BMP_MERGED") && atoi(getenv("BMP_MERGED"));
+    ggml_context * cm = nullptr;
+    if (merged) { cm = ggml_init(ip); L.gu = ggml_new_tensor_3d(cm, WT, K, 2 * F, E); ggml_backend_alloc_ctx_tensors_from_buft(cm, bs); }
+    std::vector<uint8_t> qg, qu;
     for (ggml_tensor * t : { L.gate, L.up, L.down, L.sg, L.su, L.sd }) {
         const int64_t rows = t->ne[1] * t->ne[2];
         // the SDOT upload drops the source pages after converting: one fresh vector per tensor
         std::vector<uint8_t> q = rand_q(rows, t->ne[0]);
+        if (merged && t == L.gate) qg = q;
+        if (merged && t == L.up) qu = q;
         ggml_backend_tensor_set(t, q.data(), 0, q.size());
+    }
+    if (merged) {
+        const size_t eb = qg.size() / E;
+        std::vector<uint8_t> m(2 * qg.size());
+        for (int64_t e = 0; e < E; e++) { memcpy(m.data() + 2 * e * eb, qg.data() + e * eb, eb); memcpy(m.data() + (2 * e + 1) * eb, qu.data() + e * eb, eb); }
+        ggml_backend_tensor_set(L.gu, m.data(), 0, m.size());
     }
     std::normal_distribution<float> nd(0.f, 0.03f);
     std::vector<float> r(K * E); for (auto & v : r) v = nd(rng);
@@ -157,6 +171,44 @@ int main(int argc, char ** argv) {
     int64_t t0 = ggml_time_us();
     for (int r = 0; r < reps; r++) { const int64_t a = ggml_time_us(); run_graph(r % NL, r % NX); gcall[r] = (double) (ggml_time_us() - a); }
     const double us_graph = (double) (ggml_time_us() - t0) / reps;
+    std::vector<float> y_graph0(K); run_graph(1 % NL, 3); memcpy(y_graph0.data(), gs[1 % NL].out->data, K * 4);
+
+    // (a2) the engine as one graph node (internal op GGML_SDOT_MOE_OP_ID) on the same pool, as the model builds it
+    {
+        const bool merged = Ls[0].gu != nullptr;
+        ggml_backend_dev_t cpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
+        std::vector<gbuilt> os; std::vector<ggml_cplan> op; std::vector<std::vector<uint8_t>> ow;
+        bool sup = true;
+        for (auto & L : Ls) {
+            ggml_init_params ip = { (size_t) 1 << 20, nullptr, false };
+            ggml_context * ctx = ggml_init(ip);
+            ggml_tensor * x = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, K, 1);
+            ggml_tensor * args[9] = { x, L.router, merged ? L.gu : L.gate, L.down, L.sg, L.su, L.sd, L.sgi, merged ? nullptr : L.up };
+            ggml_tensor * node = ggml_custom_4d(ctx, GGML_TYPE_F32, K, 1, 1, 1, args, merged ? 8 : 9, nullptr, GGML_N_TASKS_MAX, (void *) GGML_SDOT_MOE_OP_ID);
+            node->op_params[GGML_INTERNAL_OP_PARAMS] = (int32_t) NU;
+            memcpy(&node->op_params[GGML_INTERNAL_OP_PARAMS + 1], &w_scale, sizeof(float));
+            sup = sup && ggml_backend_dev_supports_op(cpu, node);
+            ggml_cgraph * gf = ggml_new_graph(ctx); ggml_build_forward_expand(gf, node);
+            os.push_back({ ctx, gf, x, node });
+        }
+        printf("engine op (%s gate/up): CPU device supports_op %s\n", merged ? "merged" : "separate", sup ? "yes" : "NO");
+        if (!sup) { printf("FAILED\n"); return 1; }
+        for (auto & g : os) { op.push_back(ggml_graph_plan(g.gf, nth, tp)); ow.emplace_back(op.back().work_size + 64); op.back().work_data = ow.back().data(); }
+        auto run_op = [&](int l, int xi) { memcpy(os[l].x->data, xs[xi].data(), K * 4); ggml_graph_compute(os[l].gf, &op[l]); };
+        for (int r = 0; r < 2 * NL; r++) run_op(r % NL, r % NX);
+        std::vector<double> d(reps);
+        const int64_t t1 = ggml_time_us();
+        for (int r = 0; r < reps; r++) { const int64_t a = ggml_time_us(); run_op(r % NL, r % NX); d[r] = (double) (ggml_time_us() - a); }
+        const double us_op = (double) (ggml_time_us() - t1) / reps;
+        run_op(1 % NL, 3);
+        double se = 0, sr = 0;
+        for (int64_t i = 0; i < K; i++) { const double e = ((float *) os[1 % NL].out->data)[i] - y_graph0[i]; se += e * e; sr += (double) y_graph0[i] * y_graph0[i]; }
+        std::sort(d.begin(), d.end());
+        printf("engine op node:                      %8.1f us per sublayer  %6.1f GB/s  (%.2fx graph); p50 %.1f p99 %.1f max %.1f us; "
+               "vs graph relative RMS %.2e %s\n", us_op, bytes / us_op / 1e3, us_graph / us_op, d[reps / 2], d[std::min(reps - 1, reps * 99 / 100)],
+               d[reps - 1], std::sqrt(se / sr), std::sqrt(se / sr) < 1e-3 ? "OK" : "FAIL");
+        if (!(std::sqrt(se / sr) < 1e-3)) { printf("FAILED\n"); return 1; }
+    }
     getrusage(RUSAGE_SELF, &ru1);
     const long g_inv = ru1.ru_nivcsw - ru0.ru_nivcsw, g_vol = ru1.ru_nvcsw - ru0.ru_nvcsw, g_flt = ru1.ru_minflt - ru0.ru_minflt + ru1.ru_majflt - ru0.ru_majflt;
     {

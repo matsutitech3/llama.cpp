@@ -1253,6 +1253,40 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn_linear(
     return cur;
 }
 
+ggml_tensor * llama_model_qwen4exp::graph::build_moe_engine(ggml_tensor * cur, const int il) {
+    const auto & L = model.layers[il];
+    if (!cparams.moe_engine || cparams.moe_random_routing || moe_cache != nullptr || (loras && !loras->empty())) return nullptr;
+    if (cur->type != GGML_TYPE_F32 || cur->ne[1] != 1 || ggml_nelements(cur) != cur->ne[0] || !ggml_is_contiguous(cur)) return nullptr;
+    if (!L.ffn_gate_inp || !L.ffn_down_exps || !(L.ffn_gate_up_exps || (L.ffn_gate_exps && L.ffn_up_exps))) return nullptr;
+    if (il >= 0 && il < LLAMA_MAX_LAYERS && hparams.swiglu_clamp_exp[il] > 1e-6f) return nullptr;
+    ggml_tensor * ws[] = { L.ffn_gate_inp, L.ffn_gate_up_exps, L.ffn_gate_exps, L.ffn_up_exps, L.ffn_down_exps,
+                           L.ffn_gate_shexp, L.ffn_up_shexp, L.ffn_down_shexp, L.ffn_gate_inp_shexp };
+    for (ggml_tensor * w : ws) {
+        if (w && (get_weight_scale(w) || get_input_scale(w) || !w->buffer)) return nullptr;
+    }
+    ggml_tensor * args[9] = { cur, L.ffn_gate_inp, L.ffn_gate_up_exps ? L.ffn_gate_up_exps : L.ffn_gate_exps, L.ffn_down_exps,
+                              L.ffn_gate_shexp, L.ffn_up_shexp, L.ffn_down_shexp, L.ffn_gate_inp_shexp,
+                              L.ffn_gate_up_exps ? nullptr : L.ffn_up_exps };
+    if ((args[4] || args[5] || args[6]) && !(args[4] && args[5] && args[6])) return nullptr;
+    static const char * id = "ggml_internal_sdot_moe";   // GGML_SDOT_MOE_OP_ID in ggml-cpu/sdot/sdot.h
+    ggml_tensor * node = ggml_custom_4d(ctx0, GGML_TYPE_F32, cur->ne[0], 1, 1, 1, args, args[8] ? 9 : 8, nullptr, GGML_N_TASKS_MAX, (void *) id);
+    node->op_params[GGML_INTERNAL_OP_PARAMS] = (int32_t) n_expert_used;
+    const float w_scale = (hparams.expert_weights_scale != 0.0f) ? hparams.expert_weights_scale : 1.0f;
+    memcpy(&node->op_params[GGML_INTERNAL_OP_PARAMS + 1], &w_scale, sizeof(float));
+    // the device of the expert weights decides (the SDOT buffer's supports_op checks types, shapes, layout and limits)
+    ggml_backend_dev_t dev = ggml_backend_buft_get_device(ggml_backend_buffer_get_type(args[2]->buffer));
+    const bool ok = dev && ggml_backend_dev_supports_op(dev, node);
+    static bool told[2] = { false, false };
+    if (!told[ok] && getenv("LLAMA_MOE_ENGINE_DEBUG")) {
+        told[ok] = true;
+        LLAMA_LOG_INFO("%s: layer %d: %s (experts %s %s, gate/up %s, router %s, shared expert %s)\n", __func__, il,
+            ok ? "MoE FFN as one SDOT engine node" : "MoE engine not supported for these weights, using the graph",
+            ggml_type_name(args[2]->type), ggml_backend_buft_name(ggml_backend_buffer_get_type(args[2]->buffer)),
+            args[8] ? "separate" : "merged", ggml_type_name(args[1]->type), args[4] ? ggml_type_name(args[4]->type) : "none");
+    }
+    return ok ? node : nullptr;
+}
+
 ggml_tensor * llama_model_qwen4exp::graph::build_layer_ffn(ggml_tensor * cur, const int il, ggml_tensor ** y_out, ggml_tensor ** g_out) {
     if (model.layers[il].ffn_gate_inp == nullptr) {
         cur = build_ffn(cur,
@@ -1263,6 +1297,13 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_ffn(ggml_tensor * cur, co
             LLM_FFN_SILU, LLM_FFN_PAR, il);
         cb(cur, "ffn_out", il);
         return cur;
+    }
+
+    // decode (one token): the whole MoE FFN with the gated shared expert as one node, the SDOT persistent engine (2.9x the
+    // ~15-node graph per sublayer, dsAB). Built only where the CPU backend supports it for these weights; otherwise the graph.
+    if (ggml_tensor * eng = build_moe_engine(cur, il)) {
+        cb(eng, "ffn_out", il);
+        return eng;
     }
 
     ggml_tensor * moe_out =

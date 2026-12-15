@@ -17,6 +17,8 @@ void ggml_sdot_moe_ctx_free(struct ggml_sdot_moe_ctx *) {}
 void ggml_sdot_moe_decode(struct ggml_sdot_moe_ctx *, const struct ggml_sdot_moe_layer *, const float *, float *, int) {}
 void ggml_sdot_moe_barrier(struct ggml_sdot_moe_ctx *, int) {}
 void ggml_sdot_moe_prof_print(struct ggml_sdot_moe_ctx *) {}
+bool ggml_sdot_moe_op_supported(const struct ggml_tensor *) { return false; }
+void ggml_sdot_moe_op_compute(struct ggml_tensor *, int, int) {}
 #else
 
 #include "ggml-backend-impl.h"
@@ -1325,6 +1327,10 @@ static tensor_traits_sdot g_traits;
 
 class extra_buffer_type : ggml::cpu::extra_buffer_type {
     bool supports_op(ggml_backend_dev_t, const struct ggml_tensor * op) override {
+        if (op->op == GGML_OP_CUSTOM) {
+            const char * id = ggml_internal_op_id(op);
+            return id && !strcmp(id, GGML_SDOT_MOE_OP_ID) && ggml_sdot_moe_op_supported(op);
+        }
         if (op->op != GGML_OP_MUL_MAT && op->op != GGML_OP_MUL_MAT_ID) return false;
         const ggml_tensor * w = op->src[0];
         if (!w->buffer || w->buffer->buft != ggml_backend_cpu_sdot_buffer_type() || !sdot_eligible(w)) return false;
@@ -1892,11 +1898,20 @@ static inline wmat mat(const ggml_tensor * t, int64_t e) {
     return { wq, (const uint16_t *) (wq + (size_t) N * nb * 256), nb, N };
 }
 
+// expert e's gate and up matrices: separate tensors, or the two row halves of the merged gate_up (up tile t = merged tile Nf + t)
+static inline void gate_up_of(const ggml_sdot_moe_layer * L, int64_t e, wmat & mg, wmat & mu) {
+    mg = mat(L->gate, e);
+    if (L->up) { mu = mat(L->up, e); return; }
+    const int Nf = mg.N / 2;
+    mu = { mg.wq + (size_t) Nf * mg.nb * 256, mg.ws + (size_t) Nf * mg.nb * 16, mg.nb, Nf };
+    mg.N = Nf;
+}
+
 template <int MD>
 static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const float * x, float * y, int ith) {
     constexpr int PFD = 8;
     const int nth = c->nth, G = c->G, gsz = c->gsz, g = ith / gsz, w = ith % gsz;
-    const int64_t K = L->router->ne[0], E = L->router->ne[1], F = L->gate->ne[1];
+    const int64_t K = L->router->ne[0], E = L->router->ne[1], F = L->up ? L->gate->ne[1] : L->gate->ne[1] / 2;
     const int64_t Fs = L->sh_gate ? L->sh_gate->ne[1] : 0;
     const int nbx = (int) (K / 32);
     const svbool_t p32 = svptrue_b32();
@@ -1970,7 +1985,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
             const int64_t qn = ghi - glo, W = (int64_t) nu * qn, a = W * w / gsz, b = W * (w + 1) / gsz;
             for (int64_t i = a; i < b; i++) {
                 const int s = (int) (i / qn); const int64_t rt = glo + i % qn;
-                const wmat mg = mat(L->gate, sel[s]), mu = mat(L->up, sel[s]);
+                wmat mg, mu; gate_up_of(L, sel[s], mg, mu);
                 v_f32 ag, au;
                 kern_pair<PFD, MD>(mg.wq, mg.ws, mu.wq, mu.ws, (int) rt, xr, nbx, 0, nbx, ag, au);
                 svst1_f32(p32, c->he[s] + rt * 16, swiglu_v(ag, au));
@@ -2026,7 +2041,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
         const int64_t W = (int64_t) nms * Nf, a = W * w / gsz, b = W * (w + 1) / gsz;
         for (int64_t i = a; i < b; i++) {
             const int s = my_slots[i / Nf]; const int64_t rt = i % Nf;
-            const wmat mg = mat(L->gate, sel[s]), mu = mat(L->up, sel[s]);
+            wmat mg, mu; gate_up_of(L, sel[s], mg, mu);
             v_f32 ag, au;
             kern_pair<PFD, MD>(mg.wq, mg.ws, mu.wq, mu.ws, (int) rt, xr, nbx, 0, nbx, ag, au);
             svst1_f32(p32, c->he[s] + rt * 16, swiglu_v(ag, au));
@@ -2126,9 +2141,63 @@ extern "C" void ggml_sdot_moe_ctx_free(struct ggml_sdot_moe_ctx * c) { delete c;
 extern "C" void ggml_sdot_moe_barrier(struct ggml_sdot_moe_ctx * c, int ith) { moe_engine::wait_all(c, ith); }
 extern "C" void ggml_sdot_moe_decode(struct ggml_sdot_moe_ctx * c, const struct ggml_sdot_moe_layer * L, const float * x, float * y, int ith) {
     GGML_ASSERT(L->router->ne[0] <= moe_engine::KMAX && L->router->ne[1] <= moe_engine::EMAX && L->gate->ne[1] <= moe_engine::FMAX);
-    GGML_ASSERT(L->n_used <= moe_engine::NUSED && L->router->ne[0] % 64 == 0 && L->gate->ne[1] % 64 == 0);
+    GGML_ASSERT(L->n_used <= moe_engine::NUSED && L->router->ne[0] % 64 == 0 && (L->up ? L->gate->ne[1] : L->gate->ne[1] / 2) % 64 == 0);
     if (sdot_is_g64(L->gate)) moe_engine::decode_t<2>(c, L, x, y, ith);
     else                      moe_engine::decode_t<0>(c, L, x, y, ith);
 }
 #undef P
+
+// ---- the engine as the internal op GGML_SDOT_MOE_OP_ID ----
+static bool sdot_moe_mat_ok(const ggml_tensor * t, int64_t K, int64_t M, int64_t E, int md) {
+    static const ggml_backend_buffer_type_t bt = ggml_backend_cpu_sdot_buffer_type();
+    if (!t || !t->extra || !t->buffer || t->buffer->buft != bt || !sdot_eligible(t) || sdot_is_q8(t)) return false;
+    if ((sdot_is_g64(t) ? 2 : 0) != md) return false;
+    return t->ne[0] == K && t->ne[1] == M && t->ne[2] == E && M % 64 == 0;
+}
+
+extern "C" bool ggml_sdot_moe_op_supported(const struct ggml_tensor * op) {
+    static const bool on = !(getenv("GGML_SDOT_MOE_OP") && atoi(getenv("GGML_SDOT_MOE_OP")) == 0);
+    if (!on || op->type != GGML_TYPE_F32 || !ggml_is_contiguous(op)) return false;
+    const ggml_tensor * x = op->src[0], * r = op->src[1], * g = op->src[2], * d = op->src[3];
+    const ggml_tensor * sg = op->src[4], * su = op->src[5], * sd = op->src[6], * si = op->src[7], * u = op->src[8];
+    if (!x || !r || !g || !d) return false;
+    const int64_t K = x->ne[0];
+    if (x->type != GGML_TYPE_F32 || !ggml_is_contiguous(x) || ggml_nelements(x) != K || op->ne[0] != K || ggml_nelements(op) != K) return false;
+    if (K > moe_engine::KMAX || K % 64) return false;
+    if (r->type != GGML_TYPE_F32 || r->ne[0] != K || r->ne[1] > moe_engine::EMAX || r->nb[0] != 4 || r->ne[2] != 1) return false;
+    if (r->buffer && !ggml_backend_buft_is_host(r->buffer->buft)) return false;
+    const int64_t E = r->ne[1];
+    const int md = sdot_is_g64(g) ? 2 : 0;
+    const int64_t F = u ? g->ne[1] : g->ne[1] / 2;
+    if (F > moe_engine::FMAX) return false;
+    if (!sdot_moe_mat_ok(g, K, u ? F : 2 * F, E, md) || (u && !sdot_moe_mat_ok(u, K, F, E, md)) || !sdot_moe_mat_ok(d, F, K, E, md)) return false;
+    if (sg || su || sd) {
+        if (!sg || !su || !sd) return false;
+        const int64_t Fs = sg->ne[1];
+        if (Fs > moe_engine::FMAX || !sdot_moe_mat_ok(sg, K, Fs, 1, md) || !sdot_moe_mat_ok(su, K, Fs, 1, md) || !sdot_moe_mat_ok(sd, Fs, K, 1, md)) return false;
+    }
+    if (si && (si->type != GGML_TYPE_F32 || ggml_nelements(si) != K || !ggml_is_contiguous(si) ||
+               (si->buffer && !ggml_backend_buft_is_host(si->buffer->buft)))) return false;
+    const int32_t nu = op->op_params[GGML_INTERNAL_OP_PARAMS];
+    return nu >= 1 && nu <= moe_engine::NUSED && nu <= E;
+}
+
+extern "C" void ggml_sdot_moe_op_compute(struct ggml_tensor * dst, int ith, int nth) {
+    // one engine ctx per thread count: its sync lines are reused by every layer and token
+    static std::atomic<ggml_sdot_moe_ctx *> tab[257];
+    static std::mutex mu;
+    GGML_ASSERT(nth >= 1 && nth <= 256);
+    ggml_sdot_moe_ctx * c = tab[nth].load(std::memory_order_acquire);
+    if (!c) {
+        std::lock_guard<std::mutex> lk(mu);
+        c = tab[nth].load(std::memory_order_relaxed);
+        if (!c) { c = ggml_sdot_moe_ctx_new(nth); tab[nth].store(c, std::memory_order_release); }
+    }
+    ggml_sdot_moe_layer L;
+    L.router = dst->src[1]; L.gate = dst->src[2]; L.down = dst->src[3];
+    L.sh_gate = dst->src[4]; L.sh_up = dst->src[5]; L.sh_down = dst->src[6]; L.sh_gate_inp = dst->src[7]; L.up = dst->src[8];
+    L.n_used = dst->op_params[GGML_INTERNAL_OP_PARAMS];
+    memcpy(&L.w_scale, &dst->op_params[GGML_INTERNAL_OP_PARAMS + 1], sizeof(float));
+    ggml_sdot_moe_decode(c, &L, (const float *) dst->src[0]->data, (float *) dst->data, ith);
+}
 #endif  // SDOT_AVAILABLE

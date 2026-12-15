@@ -25,7 +25,8 @@ void ggml_sdot_glu_compute(const struct ggml_compute_params * params, struct ggm
 // down projections into a per-CMG partial (the shared expert's down tiles split over all threads); one global sync; phase D sums.
 struct ggml_sdot_moe_layer {
     const struct ggml_tensor * router;                       // F32 [K, E]
-    const struct ggml_tensor * gate, * up, * down;           // SDOT [K, F, E], [K, F, E], [F, K, E]
+    const struct ggml_tensor * gate, * up, * down;           // SDOT [K, F, E], [K, F, E], [F, K, E]; up NULL: gate is the merged
+                                                             // gate_up [K, 2F, E] (gate rows [0, F), up rows [F, 2F))
     const struct ggml_tensor * sh_gate, * sh_up, * sh_down;  // SDOT [K, Fs], [K, Fs], [Fs, K]; or NULL
     const struct ggml_tensor * sh_gate_inp;                  // F32 [K]: y += sigmoid(sh_gate_inp . x) * shared expert; or NULL
     int   n_used;
@@ -39,6 +40,12 @@ void ggml_sdot_moe_decode(struct ggml_sdot_moe_ctx * c, const struct ggml_sdot_m
 // the ctx's global barrier, for callers driving their own threads
 void ggml_sdot_moe_barrier(struct ggml_sdot_moe_ctx * c, int ith);
 void ggml_sdot_moe_prof_print(struct ggml_sdot_moe_ctx * c);   // GGML_MOE_PROF=1: per-phase times
+// the engine as a graph node: the internal op "ggml_internal_sdot_moe" (ggml_custom_4d with fun NULL), F32 [K, 1] =
+// MoE FFN (+ gated shared expert) of src[0] (F32 [K, 1]). src: x, router, gate (or merged gate_up), down, sh_gate, sh_up, sh_down,
+// sh_gate_inp, [up]; op_params[GGML_INTERNAL_OP_PARAMS] = n_used (i32), [+1] = w_scale (f32)
+#define GGML_SDOT_MOE_OP_ID "ggml_internal_sdot_moe"
+bool ggml_sdot_moe_op_supported(const struct ggml_tensor * op);
+void ggml_sdot_moe_op_compute(struct ggml_tensor * dst, int ith, int nth);
 bool ggml_sdot_xsilu_eligible(const struct ggml_tensor * mm, const struct ggml_tensor * x, int nth);
 void ggml_sdot_xsilu_compute(const struct ggml_compute_params * params, struct ggml_tensor * mm, const struct ggml_tensor * x, float s);
 #ifdef __cplusplus

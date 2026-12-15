@@ -45,6 +45,7 @@ struct llama_cparams {
     bool fused_dsv4_hc_post;
     bool fused_dsv4_hc_post_x;   // fork-local GGML_OP_DSV4_HC_POST_X (CPU), LLAMA_HC_POST_X=0 disables
     bool fused_dconv;            // fork-local GGML_OP_DCONV_CAUSAL for the delta-net and PLE convs (CPU), LLAMA_DCONV=0 disables
+    bool moe_engine;             // fork-local decode MoE FFN as one SDOT engine node (CPU, one token), LLAMA_MOE_ENGINE=0 disables
     bool auto_fhc;
     bool fused_top_k_mask;   // use fused top-k sparse attention mask
     bool auto_ftkm;

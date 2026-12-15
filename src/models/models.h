@@ -3214,6 +3214,9 @@ struct llama_model_qwen4exp : public llama_model_base {
                     ggml_tensor * cur,
                             int   il);
 
+        // decode MoE FFN + gated shared expert as one SDOT engine node, or nullptr where not supported
+        ggml_tensor * build_moe_engine(ggml_tensor * cur, int il);
+
         // y_out / g_out non-null and the fused hc post available: the gated shared expert is not added here but returned for
         // build_hc_combine (shared expert output, gate logit)
         ggml_tensor * build_layer_ffn(
