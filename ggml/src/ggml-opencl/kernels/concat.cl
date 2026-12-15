@@ -126,3 +126,78 @@ kernel void kernel_concat_b4_pack(
         *y = *x;
     }
 }
+
+// dim==0 concat whose src1 is a transposed view (contiguous along dim 1, e.g. the ssm conv input
+// concat(state, transpose(x), 0)). The generic kernel walks src1 down a column with a stride of a
+// whole row, which falls apart once x outgrows the caches (-ub 2048: 82 ms per call instead of 3).
+// This one moves 32x32 tiles through local memory: reads run along dim 1, writes along dim 0.
+// 4-byte elements; local size 32x8; group (i0 tile, i1 tile, i2 + ne2*i3).
+#define CT_TILE 32
+#define CT_ROWS 8
+kernel void kernel_concat_b4_t1(
+    global  const char * src0,
+    ulong                offset0,
+    global  const char * src1,
+    ulong                offset1,
+    global        char * dst,
+    ulong                offsetd,
+    int             ne00,
+    int             ne01,
+    int             ne02,
+    ulong           nb00,
+    ulong           nb01,
+    ulong           nb02,
+    ulong           nb03,
+    ulong           nb10,
+    ulong           nb11,
+    ulong           nb12,
+    ulong           nb13,
+    int             ne0,
+    int             ne1,
+    int             ne2,
+    ulong           nb0,
+    ulong           nb1,
+    ulong           nb2,
+    ulong           nb3
+) {
+    src0 = src0 + offset0;
+    src1 = src1 + offset1;
+    dst  = dst  + offsetd;
+
+    local int tile[CT_TILE][CT_TILE + 1];
+
+    const int tx = get_local_id(0);
+    const int ty = get_local_id(1);
+    const int b0 = get_group_id(0) * CT_TILE;
+    const int b1 = get_group_id(1) * CT_TILE;
+    const int i23 = get_group_id(2);
+    const int i2 = i23 % ne2;
+    const int i3 = i23 / ne2;
+
+    // load: lanes run along dim 1 (contiguous in src1)
+    const int l1 = b1 + tx;
+    for (int j = ty; j < CT_TILE; j += CT_ROWS) {
+        const int i0 = b0 + j;
+        int v = 0;
+        if (i0 < ne0 && l1 < ne1) {
+            global const int * x;
+            if (i0 < ne00) {
+                x = (global const int *)(src0 + i3*nb03 + i2*nb02 + l1*nb01 + i0*nb00);
+            } else {
+                x = (global const int *)(src1 + i3*nb13 + i2*nb12 + l1*nb11 + (i0 - ne00)*nb10);
+            }
+            v = *x;
+        }
+        tile[j][tx] = v;
+    }
+    barrier(CLK_LOCAL_MEM_FENCE);
+
+    // store: lanes run along dim 0 (contiguous in dst)
+    const int s0 = b0 + tx;
+    for (int j = ty; j < CT_TILE; j += CT_ROWS) {
+        const int i1 = b1 + j;
+        if (s0 < ne0 && i1 < ne1) {
+            *(global int *)(dst + i3*nb3 + i2*nb2 + i1*nb1 + s0*nb0) = tile[tx][j];
+        }
+    }
+}

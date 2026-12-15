@@ -6340,8 +6340,13 @@ static bool ggml_cl_mm_kq_cpul(ggml_backend_opencl_context * backend_ctx, const 
     CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_int),   &M));
     CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_int),   &N));
     CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_int),   &K));
+    static const cl_int nmajor = [] { const char * e = getenv("GGML_OPENCL_HY_NMAJOR"); return (cl_int) (e ? atoi(e) : 0); }();
+    CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_int),   &nmajor));
     size_t d_local[3]  = { 64, 1, 1 };
     size_t d_global[3] = { 64, (size_t) CEIL_DIV(M, 64), (size_t) CEIL_DIV(N, 32) };
+    if (nmajor) {
+        std::swap(d_global[1], d_global[2]);
+    }
     backend_ctx->enqueue_ndrange_kernel(kd, 3, d_global, d_local, dst);
 
     CL_CHECK(clReleaseMemObject(a_sub));

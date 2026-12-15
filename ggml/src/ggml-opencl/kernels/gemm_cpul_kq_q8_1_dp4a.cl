@@ -195,14 +195,17 @@ kernel void kernel_gemm_cpul_kq_q8_1_dp4a(
         ulong  offsetd,
         int    m,
         int    n_no_padding,
-        int    k
+        int    k,
+        int    nmajor
 ) {
     dst  = (global float *)((global char *)dst + offsetd);
     src0 = src0 + offset0;
 
     const uint lid = get_local_id(0);
-    const uint block_id_m = get_global_id(1);
-    const uint block_id_n = get_global_id(2);
+    // nmajor: token tiles vary fastest across consecutive work-groups, so the work-groups in flight
+    // share one 64-row weight tile instead of one token tile
+    const uint block_id_m = nmajor ? get_global_id(2) : get_global_id(1);
+    const uint block_id_n = nmajor ? get_global_id(1) : get_global_id(2);
 
     const uint row       = block_id_m * 64 + lid;
     const uint col_base  = block_id_n * TILESIZE_N;
