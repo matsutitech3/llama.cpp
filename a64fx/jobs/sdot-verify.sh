@@ -142,6 +142,7 @@ set -u
 #   dsPA   : prefill: kernel issue-mix ceiling on L1 data (bench-kern), pp512 op profile                      ~6 min
 #   dsAM   : decode: GDN fusions (device fallback) KLD + tg128, MoE down expert-outer A/B                     ~15 min
 #   dsPB   : prefill: kernel issue mix with normal activation scales                                         ~3 min
+#   dsSA   : speculative groundwork: k-token pass cost k=1..16 at depth 256; MTP draft 1..4 acceptance/speed  ~10 min
 #   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
 #   dsQ    : the delta-net conv alone at model shape (test-dconv bench), with and without silu, strided vs contiguous rows,
@@ -1017,6 +1018,23 @@ for l in sys.stdin:
 dsPB)
   # prefill track: kernel issue mix again with normal activation scales (dsPA's records held subnormal / NaN floats)  ~3 min
   timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | sed 's/^/   /' ;;
+dsSA)
+  # speculative decoding groundwork: (1) cost of one k-token pass (k = 1..16, at context depth 256) vs a 1-token pass: the price
+  # of verifying k-1 drafted tokens; k=1 takes the decode engines, k>1 the general graph path. (2) the model's own MTP head:
+  # acceptance and end-to-end speed at draft 1..4 on code and prose (greedy), all current decode paths on              ~10 min
+  echo "== k-token passes (llama-bench -p k -d 256), ms per pass and relative to k=1"
+  GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 1,2,3,4,6,8,12,16 -n 0 -d 256 -r 10 -o jsonl 2>/dev/null | python3 -c "
+import sys, json, statistics as st
+rows = []
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    if s and d.get('n_prompt'): rows.append((d['n_prompt'], d['n_prompt'] / st.median(s) * 1e3))
+b = dict(rows).get(1)
+for k, ms in rows: print('    k=%2d  %7.2f ms per pass  %5.2fx the 1-token pass  (%6.1f tok/s if all k accepted)' % (k, ms, ms / b if b else 0, k / ms * 1e3))"
+  for d in 1 2 3 4; do GGML_SDOT_NUMA_MOVE=1 spec "MTP code draft $d" "$CODE" --spec-draft-n-max $d; done
+  for d in 1 2 3; do GGML_SDOT_NUMA_MOVE=1 spec "MTP prose draft $d" "$PROSE" --spec-draft-n-max $d; done ;;
 dsS)
   # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
   # barrier) vs the graph, 48 and 24 threads                                                                          ~7 min
