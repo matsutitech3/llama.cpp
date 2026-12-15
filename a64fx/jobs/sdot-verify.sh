@@ -122,7 +122,8 @@ set -u
 #            perplexity 32 x 512 both ways and pp512 / tg128 mirrored (prefill fix: sigmoids cached)            expected ~25 min
 #   dsT    : MoE sublayer bench under first touch / GGML_SDOT_NUMA_MOVE=1 / interleave, tile vs expert ownership  ~10 min
 #   dsU    : the model: where its SDOT weights live (first touch vs NUMA_MOVE), tg128 / pp512 mirrored            ~12 min
-#   dsV    : persistent MoE per-phase profile, 48/36/24/12 threads, spread vs packed pinning                    ~11 min
+#   dsV    : persistent MoE per-phase profile, 48/46/44/36/24/12 threads, spread vs packed pinning              ~14 min
+#   dsX    : the model at -t 46 (cpus 0-45) and -t 44 (11 per CMG) vs 48; tg128 / pp512 mirrored               ~9 min
 #   dsW    : the model at 36 threads spread (9 per CMG) vs packed, vs 48 and 24; tg128 / pp512 mirrored          ~12 min
 #   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
@@ -747,8 +748,9 @@ for l in sys.stdin:
 dsV)
   # persistent MoE sublayer: where the time goes. Per-phase time per call (mean/min/max over threads), GGML_MOE_PROF=1.
   # 36 and 24 threads both spread (9 / 6 per CMG, every HBM stack) and packed (cpus 0..n-1: fewer CMGs, kernel groups
-  # sharing a CMG; dsS's 24-thread 195 us was packed on CMGs 0-1). Then 48 unprofiled for the marks' overhead    ~11 min
-  for cfg in "48 spread" "36 spread" "36 packed" "24 spread" "24 packed" "12 spread"; do set -- $cfg; echo "== $1 threads, $2, profiled"
+  # sharing a CMG; dsS's 24-thread 195 us was packed on CMGs 0-1). 46 (not a multiple of 4: one group of 46, cpus 0-45,
+  # cores 46-47 left to the OS) and 44 (11 per CMG, one core per CMG left). Then 48 unprofiled for the marks' overhead ~14 min
+  for cfg in "48 spread" "46 packed" "44 spread" "36 spread" "36 packed" "24 spread" "24 packed" "12 spread"; do set -- $cfg; echo "== $1 threads, $2, profiled"
     BMP_PIN=$2 GGML_SDOT_NUMA_MOVE=1 GGML_MOE_PROF=1 timeout -s KILL 600 $B/bench-moe-persist 8 400 $1 2>&1 | grep -vE "^setup|^bytes|^batch|affinity|ALL OK" | sed 's/^/   /'; done
   echo "== 48 threads, unprofiled"
   GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $B/bench-moe-persist 8 400 48 2>&1 | grep -E "^graph|^persistent \(|FAIL" | sed 's/^/   /' ;;
@@ -767,6 +769,20 @@ for l in sys.stdin:
   for cfg in "48 0xFFFFFFFFFFFF" "36 0x1FF1FF1FF1FF" "36 0x000FFFFFFFFF" "24 0x03F03F03F03F" \
              "24 0x03F03F03F03F" "36 0x000FFFFFFFFF" "36 0x1FF1FF1FF1FF" "48 0xFFFFFFFFFFFF"; do set -- $cfg
     echo "-- -t $1 -C $2"; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BW -t $1 -C $2 -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | medw; done ;;
+dsX)
+  # the model with cores left to the OS: -t 46 (cpus 0-45; not a multiple of 4, so the SDOT kernels run as one group of 46)
+  # and -t 44 (11 per CMG, 4 groups), vs 48; tg128 / pp512, 3 reps, mirrored order, weights moved to their CMG     ~9 min
+  medx() { python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    t = 'pp%d' % d['n_prompt'] if d.get('n_prompt') else 'tg%d' % d.get('n_gen', 0)
+    if s: print('    %s median %8.2f  min %8.2f  max %8.2f tok/s' % (t, st.median(s), min(s), max(s)))"; }
+  BX="$B/bin/llama-bench -m $M -fa 1 -lzm auto --repack 1 --cpu-strict 1 --poll 100 -lm none"
+  for cfg in "48 0xFFFFFFFFFFFF" "46 0x3FFFFFFFFFFF" "44 0x7FF7FF7FF7FF" "44 0x7FF7FF7FF7FF" "46 0x3FFFFFFFFFFF" "48 0xFFFFFFFFFFFF"; do
+    set -- $cfg; echo "-- -t $1 -C $2"; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BX -t $1 -C $2 -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | medx; done ;;
 dsS)
   # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
   # barrier) vs the graph, 48 and 24 threads                                                                          ~7 min
