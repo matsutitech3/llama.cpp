@@ -21,6 +21,7 @@ bool ggml_sdot_moe_op_supported(const struct ggml_tensor *) { return false; }
 void ggml_sdot_moe_op_compute(struct ggml_tensor *, int, int) {}
 bool ggml_sdot_hc_mix_op_supported(const struct ggml_tensor *) { return false; }
 double ggml_sdot_kern_bench(int, int, int, int) { return 0.0; }
+int ggml_sdot_kern_bench_tokens(int) { return 8; }
 void ggml_sdot_hc_mix_op_compute(struct ggml_tensor *, int, int) {}
 #else
 
@@ -376,6 +377,56 @@ static __attribute__((noinline)) void kern_x(const uint8_t * wq, const uint16_t 
     UNR for (int t = 0; t < TK; t++) { if constexpr (EPI) svst1_f32(p32, y + 16 * t, res[t]); else svst1_f32(p32, y + 16 * t, svcvt_f32_s32_x(p32, tot[t])); }
 }
 
+// kern_g's loop with each token's 32 activation bytes loaded as two replicated quads (LD1RQ) and the group picked by lane-indexed
+// SDOT: 2 loads per token per 32-block instead of 8 broadcasts (dsPB: SDOT + broadcasts alone reach only 58-60% of peak)
+template <int TK, int NACC, bool UNPACK, bool EPI, int MD>
+static __attribute__((noinline)) void kern_l(const uint8_t * wq, const uint16_t * ws, const uint8_t * xr, float * y, int nb) {
+    constexpr bool G = MD == 2;
+    constexpr int WB = 256, BS = G ? 2 : 1;
+    const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
+    const uint8_t * wp = wq; const uint16_t * sp = ws; const uint8_t * xp = xr;
+    v_f32 res[TK]; v_s32 tot[TK];
+    UNR for (int t = 0; t < TK; t++) { res[t] = svdup_n_f32(0.0f); tot[t] = svdup_n_s32(0); }
+    for (int b = 0; b < nb; b += BS) {
+        v_s32 acc[TK][NACC];
+        UNR for (int t = 0; t < TK; t++) UNR for (int a = 0; a < NACC; a++) { if constexpr (EPI) acc[t][a] = svdup_n_s32(0); else { if (a) acc[t][a] = svdup_n_s32(0); else acc[t][a] = tot[t]; } }
+        const uint8_t * const xe = xp;
+        UNR for (int h = 0; h < BS; h++) {
+            v_s8 w[8];
+            UNR for (int j = 0; j < 4; j++) {
+                const v_u8 v = svld1_u8(p8, wp + 64 * j);
+                if constexpr (UNPACK) { w[j] = svreinterpret_s8_u8(svand_n_u8_x(p8, v, 0x0F)); w[j + 4] = svreinterpret_s8_u8(svlsr_n_u8_x(p8, v, 4)); }
+                else { w[j] = svreinterpret_s8_u8(v); w[j + 4] = svreinterpret_s8_u8(v); }
+            }
+            UNR for (int t = 0; t < TK; t++) {
+                const v_s8 q0 = svld1rq_s8(p8, (const int8_t *) (xp + t * 64)), q1 = svld1rq_s8(p8, (const int8_t *) (xp + t * 64 + 16));
+                acc[t][0 % NACC] = svdot_lane_s32(acc[t][0 % NACC], w[0], q0, 0);
+                acc[t][1 % NACC] = svdot_lane_s32(acc[t][1 % NACC], w[1], q0, 1);
+                acc[t][2 % NACC] = svdot_lane_s32(acc[t][2 % NACC], w[2], q0, 2);
+                acc[t][3 % NACC] = svdot_lane_s32(acc[t][3 % NACC], w[3], q0, 3);
+                acc[t][4 % NACC] = svdot_lane_s32(acc[t][4 % NACC], w[4], q1, 0);
+                acc[t][5 % NACC] = svdot_lane_s32(acc[t][5 % NACC], w[5], q1, 1);
+                acc[t][6 % NACC] = svdot_lane_s32(acc[t][6 % NACC], w[6], q1, 2);
+                acc[t][7 % NACC] = svdot_lane_s32(acc[t][7 % NACC], w[7], q1, 3);
+            }
+            wp += WB; xp += TK * 64;
+        }
+        UNR for (int t = 0; t < TK; t++) {
+            v_s32 sum = acc[t][0];
+            UNR for (int a = 1; a < NACC; a++) sum = svadd_s32_x(p32, sum, acc[t][a]);
+            if constexpr (EPI) {
+                const v_f32 dw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp)));
+                res[t] = svmla_f32_x(p32, res[t], svcvt_f32_s32_x(p32, sum), svmul_f32_x(p32, dw, svdup_n_f32(*(const float *) (xe + t * 64 + 36))));
+                if constexpr (G) res[t] = svmla_f32_x(p32, res[t], svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp + 16))), svdup_n_f32(*(const float *) (xe + t * 64 + 40)));
+            } else tot[t] = sum;
+        }
+        sp += 16 * BS;
+    }
+    UNR for (int t = 0; t < TK; t++) { if constexpr (EPI) svst1_f32(p32, y + 16 * t, res[t]); else svst1_f32(p32, y + 16 * t, svcvt_f32_s32_x(p32, tot[t])); }
+}
+
+extern "C" int ggml_sdot_kern_bench_tokens(int variant) { return variant == 8 ? 6 : 8; }
+
 // variant 0: kern_g<8, 2, false, MD> itself; 1: SDOT + loads only; 2: + unpack; 3: + epilogue (no unpack); 4: unpack + epilogue (= 0's work)
 // md 0 = q4_0 layout, 2 = q4_g64. One 16-row tile x 8 tokens x nb 32-blocks per call, data in L1 (nb <= 64). Returns ns per call.
 extern "C" double ggml_sdot_kern_bench(int variant, int md, int nb, int reps) {
@@ -402,7 +453,11 @@ extern "C" double ggml_sdot_kern_bench(int variant, int md, int nb, int reps) {
             case 1: return run([&] { kern_x<8, false, false, 2>(W, S, X, y, nb); });
             case 2: return run([&] { kern_x<8, true, false, 2>(W, S, X, y, nb); });
             case 3: return run([&] { kern_x<8, false, true, 2>(W, S, X, y, nb); });
-            default: return run([&] { kern_x<8, true, true, 2>(W, S, X, y, nb); });
+            case 4: return run([&] { kern_x<8, true, true, 2>(W, S, X, y, nb); });
+            case 5: return run([&] { kern_l<8, 2, false, false, 2>(W, S, X, y, nb); });
+            case 6: return run([&] { kern_l<8, 2, true, true, 2>(W, S, X, y, nb); });
+            case 7: return run([&] { kern_l<8, 1, true, true, 2>(W, S, X, y, nb); });
+            default: return run([&] { kern_l<6, 2, true, true, 2>(W, S, X, y, nb); });
         }
     }
     switch (variant) {
@@ -410,7 +465,11 @@ extern "C" double ggml_sdot_kern_bench(int variant, int md, int nb, int reps) {
         case 1: return run([&] { kern_x<8, false, false, 0>(W, S, X, y, nb); });
         case 2: return run([&] { kern_x<8, true, false, 0>(W, S, X, y, nb); });
         case 3: return run([&] { kern_x<8, false, true, 0>(W, S, X, y, nb); });
-        default: return run([&] { kern_x<8, true, true, 0>(W, S, X, y, nb); });
+        case 4: return run([&] { kern_x<8, true, true, 0>(W, S, X, y, nb); });
+        case 5: return run([&] { kern_l<8, 2, false, false, 0>(W, S, X, y, nb); });
+        case 6: return run([&] { kern_l<8, 2, true, true, 0>(W, S, X, y, nb); });
+        case 7: return run([&] { kern_l<8, 1, true, true, 0>(W, S, X, y, nb); });
+        default: return run([&] { kern_l<6, 2, true, true, 0>(W, S, X, y, nb); });
     }
 }
 

@@ -13,11 +13,12 @@
 
 int main(int argc, char ** argv) {
     const int nth = argc > 1 ? atoi(argv[1]) : 48, nb = argc > 2 ? atoi(argv[2]) : 64, reps = argc > 3 ? atoi(argv[3]) : 200000;
-    const char * vn[5] = { "kern_g (real)", "SDOT + loads only", "+ unpack", "+ epilogue, no unpack", "unpack + epilogue" };
-    const double ops = 16.0 * nb * 32 * 8 * 2;   // per call
+    const char * vn[9] = { "kern_g (real)", "SDOT + loads only", "+ unpack", "+ epilogue, no unpack", "unpack + epilogue",
+                           "LANE: SDOT + LD1RQ only", "LANE TK8 NACC2 full", "LANE TK8 NACC1 full", "LANE TK6 NACC2 full" };
     for (int md : { 0, 2 }) {
         printf("== %s, one 16-row tile x 8 tokens x K=%d, data in L1\n", md == 2 ? "q4_g64" : "q4_0", nb * 32);
-        for (int v = 0; v < 5; v++) {
+        for (int v = 0; v < 9; v++) {
+            const double ops = 16.0 * nb * 32 * ggml_sdot_kern_bench_tokens(v) * 2;   // per call
             const double ns1 = ggml_sdot_kern_bench(v, md, nb, reps / 4);
             std::vector<double> ns(nth);
             std::vector<std::thread> th;
