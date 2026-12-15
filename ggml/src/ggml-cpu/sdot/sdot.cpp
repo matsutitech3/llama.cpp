@@ -1778,14 +1778,18 @@ extern "C" long ggml_sdot_prefetch(const struct ggml_tensor * op, int ith, int n
 namespace moe_engine {
 constexpr int GMAX = 4, KMAX = 8192, EMAX = 512, FMAX = 4096, NUSED = 16;
 
-struct alignas(256) bar { std::atomic<int> cnt{0}; std::atomic<int> gen{0}; char pad[248]; };
+// counters and release flags each on their own 256 B line: dsR, one shared line for 48 spinners across 4 CMGs cost 325 us per
+// 3 syncs (514 us at 48 threads vs 189 us at 24)
+struct alignas(256) line_i { std::atomic<int> v{0}; char pad[252]; };
+struct bar { line_i cnt, gen; };
 
 }  // namespace moe_engine
 
 struct ggml_sdot_moe_ctx {
     int nth, G, gsz;
-    moe_engine::bar gbar;                   // all threads
-    moe_engine::bar cbar[moe_engine::GMAX]; // per CMG group
+    moe_engine::bar gbar;                   // the CMG leaders (hierarchical global barrier)
+    moe_engine::bar cbar[moe_engine::GMAX]; // per CMG group: arrival, and the release of a CMG-only sync
+    moe_engine::line_i grel[moe_engine::GMAX]; // per CMG: release of a global sync, set by its leader
     alignas(256) float logits[moe_engine::EMAX];
     alignas(256) float shg;                 // shared-expert gate logit
     alignas(256) float hs[moe_engine::FMAX];                              // shared expert SwiGLU output
@@ -1795,13 +1799,28 @@ struct ggml_sdot_moe_ctx {
 };
 
 namespace moe_engine {
-static inline void wait(bar & b, int n) {
-    const int g = b.gen.load(std::memory_order_acquire);
-    if (b.cnt.fetch_add(1, std::memory_order_acq_rel) == n - 1) {
-        b.cnt.store(0, std::memory_order_relaxed);
-        b.gen.store(g + 1, std::memory_order_release);
+static inline void wait(bar & b, int n) {   // flat barrier over n threads (a CMG's own threads)
+    const int g = b.gen.v.load(std::memory_order_acquire);
+    if (b.cnt.v.fetch_add(1, std::memory_order_acq_rel) == n - 1) {
+        b.cnt.v.store(0, std::memory_order_relaxed);
+        b.gen.v.store(g + 1, std::memory_order_release);
     } else {
-        while (b.gen.load(std::memory_order_acquire) == g) __asm__ volatile("yield");
+        while (b.gen.v.load(std::memory_order_acquire) == g) __asm__ volatile("yield");
+    }
+}
+
+// global barrier: the CMG's threads arrive on its own counter; its last arrival meets the other CMGs' last arrivals on the
+// global counter, then releases its CMG through the CMG's own flag. Spinners only read lines of their own CMG.
+static inline void wait_all(ggml_sdot_moe_ctx * c, int ith) {
+    const int g = ith / c->gsz;
+    bar & cb = c->cbar[g]; line_i & rel = c->grel[g];
+    const int r = rel.v.load(std::memory_order_acquire);
+    if (cb.cnt.v.fetch_add(1, std::memory_order_acq_rel) == c->gsz - 1) {
+        cb.cnt.v.store(0, std::memory_order_relaxed);
+        wait(c->gbar, c->G);
+        rel.v.store(r + 1, std::memory_order_release);
+    } else {
+        while (rel.v.load(std::memory_order_acquire) == r) __asm__ volatile("yield");
     }
 }
 
@@ -1864,7 +1883,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
             if (off >= lo && off < hi) c->shg = dot_f32((const float *) L->sh_gate_inp->data, x, K);
         }
     }
-    wait(c->gbar, nth);
+    wait_all(c, ith);
 
     // routing, by every thread (same inputs, same result): softmax, top n_used, weights normalized over the selected
     const int nu = L->n_used;
@@ -1934,7 +1953,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
             }
         }
     }
-    wait(c->gbar, nth);
+    wait_all(c, ith);
 
     // phase D: y = sum of the CMG partials (+ shared expert), 16-float tiles split over all threads
     {
@@ -1954,7 +1973,7 @@ extern "C" struct ggml_sdot_moe_ctx * ggml_sdot_moe_ctx_new(int nth) {
     return c;
 }
 extern "C" void ggml_sdot_moe_ctx_free(struct ggml_sdot_moe_ctx * c) { delete c; }
-extern "C" void ggml_sdot_moe_barrier(struct ggml_sdot_moe_ctx * c, int) { moe_engine::wait(c->gbar, c->nth); }
+extern "C" void ggml_sdot_moe_barrier(struct ggml_sdot_moe_ctx * c, int ith) { moe_engine::wait_all(c, ith); }
 extern "C" void ggml_sdot_moe_decode(struct ggml_sdot_moe_ctx * c, const struct ggml_sdot_moe_layer * L, const float * x, float * y, int ith) {
     GGML_ASSERT(L->router->ne[0] <= moe_engine::KMAX && L->router->ne[1] <= moe_engine::EMAX && L->gate->ne[1] <= moe_engine::FMAX);
     GGML_ASSERT(L->n_used <= moe_engine::NUSED && L->router->ne[0] % 64 == 0 && L->gate->ne[1] % 64 == 0);

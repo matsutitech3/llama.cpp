@@ -120,6 +120,7 @@ set -u
 #   dsD    : fused hc combine perplexity shift: GGML_CHK value checksums of the first prefill graph (perplexity, 1 x 512) and of a
 #            decode graph (greedy completion), LLAMA_HC_POST_X=1 vs 0, compared by node name (first divergent nodes); then
 #            perplexity 32 x 512 both ways and pp512 / tg128 mirrored (prefill fix: sigmoids cached)            expected ~25 min
+#   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
 #   dsQ    : the delta-net conv alone at model shape (test-dconv bench), with and without silu, strided vs contiguous rows,
 #            the old CONCAT -> SSM_CONV -> SILU, a bare SILU; 48 / 12 / 1 threads                             expected ~2 min
@@ -711,6 +712,12 @@ q40c)
   cat README.md docs/*.md 2>/dev/null | head -c 400000 > /tmp/ppl-$$.txt
   t0=$(date +%s); timeout -s KILL 1800 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/ppl-$$.txt -c 512 --chunks 32 2>&1 | grep -E "Final estimate"; echo "perplexity took $(( $(date +%s) - t0 )) s"
   rm -f /tmp/ppl-$$.txt ;;
+dsS)
+  # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
+  # barrier) vs the graph, 48 and 24 threads                                                                          ~7 min
+  echo "== conv alone"; $B/test-dconv bench 2>&1 | grep BENCH
+  echo "== MoE sublayer, 48 threads"; timeout -s KILL 900 $B/bench-moe-persist 8 400 48 2>&1 | grep -vE "^batch|affinity"
+  echo "== MoE sublayer, 24 threads"; timeout -s KILL 900 $B/bench-moe-persist 8 400 24 2>&1 | grep -E "graph|persistent" ;;
 dsR)
   # static decode engine, stage 1: one MoE FFN sublayer at decode, ggml graph vs the persistent pass (8 layers of weights rotate
   # so every call reads from memory), 48 and 24 threads                                                               ~5 min

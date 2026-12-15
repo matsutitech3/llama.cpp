@@ -13239,6 +13239,63 @@ void ggml_compute_forward_dconv_causal(const ggml_compute_params * params, ggml_
     const int64_t C = x->ne[0], T = x->ne[1], S = x->ne[2], K = w->ne[0], hist = st->ne[0];
     const size_t wcs = w->ne[1] == C ? w->nb[1] : w->nb[2];   // byte stride between channels of the weight
 
+#if defined(__ARM_FEATURE_SVE)
+    // Tokens split over threads, whole rows streamed (4 taps, F32 weights [4, C]: the delta-net). Splitting channels made every
+    // thread walk its slice token by token: one 256 B line per step from rows 48 KiB apart, which the prefetcher does not follow
+    // (dsQ: 116 ns per step, 855 us per 8192 x 512 call at 48 threads). Here a thread reads whole contiguous rows: per group of
+    // 4 tokens and 16 channels, the 4 tap weights come in with one ld4 (channel-interleaved [4, C]), the rows t-hist..t+3 from L1/L2,
+    // silu is applied in registers and each output row is written once, in order.
+    if (K == 4 && dil == 1 && w->type == GGML_TYPE_F32 && w->nb[0] == sizeof(float) && wcs == 4 * sizeof(float)) {
+        const int64_t vl = (int64_t) svcntw();
+        const int64_t NT = S * T, ta = NT * params->ith / params->nth, tb = NT * (params->ith + 1) / params->nth;
+        const float * wd = (const float *) w->data;
+        float hb[4][4096];   // history rows (channel-major) gathered for the first tokens of a sequence, when C <= 4096 per chunk
+        for (int64_t i = ta; i < tb;) {
+            const int64_t s = i / T, t = i % T;
+            const int64_t nu = std::min<int64_t>({ 4, tb - i, T - t });   // tokens in this group, same sequence
+            for (int64_t cc = 0; cc < C; cc += 4096) {   // channel chunks (history rows gathered per chunk)
+                const int64_t ce = std::min<int64_t>(C, cc + 4096);
+                // row pointers per (tap, token); history taps (j < 0) read hb, gathered here from the time-major state
+                const float * rp[4][4];
+                int nh = 0; int64_t hj[16];
+                for (int k = 0; k < 4; k++) for (int64_t u = 0; u < nu; u++) {
+                    const int64_t j = t + u + k * dil - hist;
+                    if (j >= 0) { rp[k][u] = (const float *) ((const char *) x->data + j * x->nb[1] + s * x->nb[2]) + cc; continue; }
+                    int h = 0; while (h < nh && hj[h] != j) h++;
+                    if (h == nh) {
+                        GGML_ASSERT(nh < 4);
+                        hj[nh] = j;
+                        const char * sr = (const char *) st->data + (hist + j) * sizeof(float) + s * st->nb[2];
+                        for (int64_t c = cc; c < ce; c++) hb[nh][c - cc] = *(const float *) (sr + c * st->nb[1]);
+                        nh++;
+                    }
+                    rp[k][u] = hb[h];
+                }
+                for (int64_t u = nu; u < 4; u++) for (int k = 0; k < 4; k++) rp[k][u] = rp[k][0];
+                float * yp[4];
+                for (int64_t u = 0; u < 4; u++) yp[u] = (float *) ((char *) dst->data + (t + std::min<int64_t>(u, nu - 1)) * dst->nb[1] + s * dst->nb[2]) + cc;
+                for (int64_t c = 0; c < ce - cc; c += vl) {
+                    const svbool_t pg = svwhilelt_b32_s64(c, ce - cc);
+                    const svfloat32x4_t wv = svld4_f32(pg, wd + (cc + c) * 4);
+                    const svfloat32_t w0 = svget4_f32(wv, 0), w1 = svget4_f32(wv, 1), w2 = svget4_f32(wv, 2), w3 = svget4_f32(wv, 3);
+#define DT(U) svfloat32_t a##U = svmul_f32_x(pg, w0, svld1_f32(pg, rp[0][U] + c)); \
+                    a##U = svmla_f32_x(pg, a##U, w1, svld1_f32(pg, rp[1][U] + c)); \
+                    a##U = svmla_f32_x(pg, a##U, w2, svld1_f32(pg, rp[2][U] + c)); \
+                    a##U = svmla_f32_x(pg, a##U, w3, svld1_f32(pg, rp[3][U] + c)); \
+                    if (act) a##U = ggml_v_silu(pg, a##U);
+                    DT(0) DT(1) DT(2) DT(3)
+#undef DT
+                    // groups shorter than 4 point the extra tokens at the last real one: store those in order so it wins
+                    svst1_f32(pg, yp[0] + c, a0); svst1_f32(pg, yp[1] + c, nu > 1 ? a1 : a0);
+                    svst1_f32(pg, yp[2] + c, nu > 2 ? a2 : (nu > 1 ? a1 : a0)); svst1_f32(pg, yp[3] + c, nu > 3 ? a3 : (nu > 2 ? a2 : (nu > 1 ? a1 : a0)));
+                }
+            }
+            i += nu;
+        }
+        return;
+    }
+#endif
+
     // channels split in units of 64 (the SVE512 4-vector block) when there are enough, else 16 (one vector): a thread's slice
     // then has no ragged tail for the one-vector path
     const int64_t un = C >= 64 * params->nth ? 64 : 16;
