@@ -50,6 +50,8 @@ void ggml_sdot_moe_op_compute(struct ggml_tensor * dst, int ith, int nth);
 // w_norm F32 [E, hc], W_di SDOT [hc*E, n_lo + hc], W_up SDOT [n_lo, hc*E]. op_params[GGML_INTERNAL_OP_PARAMS] = hc, [+1] = n_lo,
 // [+2] = rms eps (f32). dst F32 [E + hc]: the gated stream mean, then the raw inject logits.
 #define GGML_SDOT_HC_MIX_OP_ID "ggml_internal_sdot_hc_mix"
+// prefill kernel issue-mix microbenchmark (L1-resident): ns per call of one 16-row tile x 8 tokens x nb 32-blocks
+double ggml_sdot_kern_bench(int variant, int md, int nb, int reps);
 bool ggml_sdot_hc_mix_op_supported(const struct ggml_tensor * op);
 void ggml_sdot_hc_mix_op_compute(struct ggml_tensor * dst, int ith, int nth);
 bool ggml_sdot_xsilu_eligible(const struct ggml_tensor * mm, const struct ggml_tensor * x, int nth);

@@ -1,0 +1,36 @@
+// Prefill kernel issue mix on L1-resident data (ggml_sdot_kern_bench): kern_g<8,2> itself and its loop with the nibble unpack and
+// the per-32-block float epilogue switched on/off, one thread and all threads (each on its own data). TOPS counts 2 ops per MAC.
+// usage: bench-kern [nth=48] [nb=64] [reps=200000]
+#include "../../ggml/src/ggml-cpu/sdot/sdot.h"
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <pthread.h>
+#include <sched.h>
+#include <thread>
+#include <vector>
+
+int main(int argc, char ** argv) {
+    const int nth = argc > 1 ? atoi(argv[1]) : 48, nb = argc > 2 ? atoi(argv[2]) : 64, reps = argc > 3 ? atoi(argv[3]) : 200000;
+    const char * vn[5] = { "kern_g (real)", "SDOT + loads only", "+ unpack", "+ epilogue, no unpack", "unpack + epilogue" };
+    const double ops = 16.0 * nb * 32 * 8 * 2;   // per call
+    for (int md : { 0, 2 }) {
+        printf("== %s, one 16-row tile x 8 tokens x K=%d, data in L1\n", md == 2 ? "q4_g64" : "q4_0", nb * 32);
+        for (int v = 0; v < 5; v++) {
+            const double ns1 = ggml_sdot_kern_bench(v, md, nb, reps / 4);
+            std::vector<double> ns(nth);
+            std::vector<std::thread> th;
+            for (int i = 0; i < nth; i++) th.emplace_back([&, i] {
+                cpu_set_t cs; CPU_ZERO(&cs); CPU_SET(i, &cs); pthread_setaffinity_np(pthread_self(), sizeof(cs), &cs);
+                ns[i] = ggml_sdot_kern_bench(v, md, nb, reps);
+            });
+            for (auto & t : th) t.join();
+            double mx = 0; for (double x : ns) mx = x > mx ? x : mx;
+            printf("   %-24s 1 thread %7.1f ns/call %6.3f TOPS/core (%.0f%% of 0.4608) | %d threads %8.2f TOPS\n", vn[v], ns1, ops / ns1 / 1e3,
+                   100.0 * ops / ns1 / 1e3 / 0.4608, nth, ops * nth / mx / 1e3);
+        }
+    }
+    printf("(peak per core at 1.8 GHz: 2 pipes x 16 lanes x 4 MACs x 2 = 256 ops/cycle = 0.4608 TOPS; 48 cores 22.1 TOPS)\n");
+    return 0;
+}

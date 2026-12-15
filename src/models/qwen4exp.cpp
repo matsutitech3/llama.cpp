@@ -1172,11 +1172,23 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn_linear(
         ggml_tensor * node = ggml_custom_4d(ctx0, GGML_TYPE_F32, ne0, ne1, 1, 1, args, n_args, nullptr, GGML_N_TASKS_MAX, (void *) id);
         return node;
     };
-    auto supported = [&](ggml_tensor * node, const ggml_tensor * w) -> bool {
-        if (!w || !w->buffer) return false;
-        ggml_backend_dev_t dev = ggml_backend_buft_get_device(ggml_backend_buffer_get_type(w->buffer));
-        return dev && ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_CPU && ggml_backend_dev_supports_op(dev, node);
+    static const bool gdn_dbg = getenv("LLAMA_MOE_ENGINE_DEBUG") != nullptr;
+    auto why = [&](const char * what, const char * reason) {
+        static int n = 0;
+        if (gdn_dbg && n++ < 6) fprintf(stderr, "%s: layer %d: GDN fusion %s not used: %s\n", __func__, il, what, reason);
     };
+    auto supported = [&](ggml_tensor * node, const ggml_tensor * w) -> bool {
+        if (!w || !w->buffer) { why(ggml_get_name(node), "reference weight has no buffer"); return false; }
+        ggml_backend_dev_t dev = ggml_backend_buft_get_device(ggml_backend_buffer_get_type(w->buffer));
+        if (!dev) { why("op", "no device for the weight's buffer type"); return false; }
+        if (!ggml_backend_dev_supports_op(dev, node)) {
+            static char msg[256];
+            snprintf(msg, sizeof(msg), "device %s (buffer %s) does not support the node", ggml_backend_dev_name(dev), ggml_backend_buft_name(ggml_backend_buffer_get_type(w->buffer)));
+            why("op", msg); return false;
+        }
+        return true;
+    };
+    if (gdn_dbg && !fuse) why("all", cparams.gdn_fuse ? "not a one-token one-sequence ubatch or LoRA" : "LLAMA_GDN_FUSE=0");
 
     ggml_tensor * beta  = nullptr;
     ggml_tensor * alpha = nullptr;
@@ -1202,6 +1214,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn_linear(
     ggml_tensor * gate = nullptr;
     {
         ggml_tensor * ba = model.layers[il].ssm_beta_alpha_cat ? beta->view_src : nullptr;
+        if (fuse && !ba) why("gates", model.layers[il].ssm_beta_alpha_cat ? "beta is not a view of the beta/alpha matmul" : "no merged beta/alpha weight");
         ggml_tensor * dt = model.layers[il].ssm_dt, * A = model.layers[il].ssm_a;
         if (fuse && ba && ba->type == GGML_TYPE_F32 && ggml_is_contiguous(ba) && ggml_nelements(ba) == 2 * num_v_heads &&
             dt && A && dt->type == GGML_TYPE_F32 && A->type == GGML_TYPE_F32 && ggml_nelements(dt) == num_v_heads && ggml_nelements(A) == num_v_heads &&
@@ -1351,7 +1364,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_moe_engine(ggml_tensor * cur, c
     static const bool dbg = getenv("LLAMA_MOE_ENGINE_DEBUG") != nullptr;
     auto no = [&](const char * why) -> ggml_tensor * {
         static int n = 0;
-        if (dbg && cur->ne[1] == 1 && n++ < 3) LLAMA_LOG_INFO("%s: layer %d: graph MoE (%s)\n", __func__, il, why);
+        if (dbg && cur->ne[1] == 1 && n++ < 3) fprintf(stderr, "%s: layer %d: graph MoE (%s)\n", __func__, il, why);
         return nullptr;
     };
     if (!cparams.moe_engine) return nullptr;
@@ -1380,7 +1393,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_moe_engine(ggml_tensor * cur, c
     static bool told[2] = { false, false };
     if (!told[ok] && dbg) {
         told[ok] = true;
-        LLAMA_LOG_INFO("%s: layer %d: %s (experts %s %s, gate/up %s, router %s, shared expert %s)\n", __func__, il,
+        fprintf(stderr, "%s: layer %d: %s (experts %s %s, gate/up %s, router %s, shared expert %s)\n", __func__, il,
             ok ? "MoE FFN as one SDOT engine node" : "MoE engine not supported for these weights, using the graph",
             ggml_type_name(args[2]->type), ggml_backend_buft_name(ggml_backend_buffer_get_type(args[2]->buffer)),
             args[8] ? "separate" : "merged", ggml_type_name(args[1]->type), args[4] ? ggml_type_name(args[4]->type) : "none");

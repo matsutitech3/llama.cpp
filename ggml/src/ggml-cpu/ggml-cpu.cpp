@@ -188,40 +188,42 @@ struct cpu_plan_prof {
 static cpu_plan_prof g_cpp;
 
 // the work size of a graph the backend saw last: a reused llama graph (same nodes, ops, shapes) does not need ggml_graph_plan again.
-// GGML_CPLAN_CACHE=0 off. The key covers every node's address, op, type and shape, and its sources' addresses and types.
-static uint64_t cpu_graph_key(const struct ggml_cgraph * g, int n_threads) {
-    uint64_t h = 1469598103934665603ULL ^ (uint64_t) n_threads;
-    auto mix = [&h](uint64_t v) { h ^= v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2); };
+// GGML_CPLAN_CACHE=0 off. The graph is compared node by node (address, op, type, shape, first sources): a flat snapshot and memcmp,
+// independent loads (dsAK: a chained hash over the 2950 nodes cost 340 us per token, as much as the plan it saved)
+static void cpu_graph_snap(const struct ggml_cgraph * g, int n_threads, std::vector<uint64_t> & v) {
     const int n = ggml_graph_n_nodes(const_cast<struct ggml_cgraph *>(g));
-    mix((uint64_t) n);
-    for (int i = 0; i < n; i++) {
+    v.resize(2 + (size_t) n * 7);
+    v[0] = (uint64_t) n; v[1] = (uint64_t) n_threads;
+    uint64_t * p = v.data() + 2;
+    for (int i = 0; i < n; i++, p += 7) {
         const ggml_tensor * t = ggml_graph_node(const_cast<struct ggml_cgraph *>(g), i);
-        mix((uint64_t) (uintptr_t) t); mix((uint64_t) t->op | ((uint64_t) t->type << 16));
-        for (int d = 0; d < 4; d++) mix((uint64_t) t->ne[d]);
-        for (int k = 0; k < 3; k++) if (t->src[k]) { mix((uint64_t) (uintptr_t) t->src[k]); mix((uint64_t) t->src[k]->type); }
-        mix((uint64_t) t->op_params[0]);
+        p[0] = (uint64_t) (uintptr_t) t; p[1] = (uint64_t) t->op | ((uint64_t) t->type << 16) | ((uint64_t) (uint32_t) t->op_params[0] << 32);
+        p[2] = (uint64_t) t->ne[0]; p[3] = (uint64_t) t->ne[1] ^ ((uint64_t) t->ne[2] << 32) ^ ((uint64_t) t->ne[3] << 48);
+        p[4] = (uint64_t) (uintptr_t) t->src[0]; p[5] = (uint64_t) (uintptr_t) t->src[1]; p[6] = (uint64_t) (uintptr_t) t->src[2];
     }
-    return h;
 }
 
 static enum ggml_status ggml_backend_cpu_graph_compute(ggml_backend_t backend, struct ggml_cgraph * cgraph) {
     struct ggml_backend_cpu_context * cpu_ctx = (struct ggml_backend_cpu_context *)backend->context;
 
     static const bool cache_on = !(getenv("GGML_CPLAN_CACHE") && atoi(getenv("GGML_CPLAN_CACHE")) == 0);
-    static thread_local struct { const void * ctx; uint64_t key; struct ggml_cplan plan; bool valid; } last[4];
+    struct centry { const void * ctx; std::vector<uint64_t> snap; struct ggml_cplan plan; bool valid = false; };
+    static thread_local centry last[4];
+    static thread_local std::vector<uint64_t> cur;
     const bool pp = cpu_plan_prof::on();
     const int64_t t0 = pp ? ggml_time_us() : 0;
     struct ggml_cplan cplan;
     bool hit = false;
     if (cache_on) {
-        const uint64_t key = cpu_graph_key(cgraph, cpu_ctx->n_threads);
+        cpu_graph_snap(cgraph, cpu_ctx->n_threads, cur);
         for (auto & e : last) {
-            if (e.valid && e.ctx == cpu_ctx && e.key == key && e.plan.threadpool == cpu_ctx->threadpool) { cplan = e.plan; hit = true; break; }
+            if (e.valid && e.ctx == cpu_ctx && e.plan.threadpool == cpu_ctx->threadpool && e.snap.size() == cur.size() &&
+                memcmp(e.snap.data(), cur.data(), cur.size() * sizeof(uint64_t)) == 0) { cplan = e.plan; hit = true; break; }
         }
         if (!hit) {
             cplan = ggml_graph_plan(cgraph, cpu_ctx->n_threads, cpu_ctx->threadpool);
             static thread_local int rr = 0;
-            last[rr] = { cpu_ctx, key, cplan, true }; rr = (rr + 1) % 4;
+            last[rr].ctx = cpu_ctx; last[rr].snap = cur; last[rr].plan = cplan; last[rr].valid = true; rr = (rr + 1) % 4;
         }
     } else {
         cplan = ggml_graph_plan(cgraph, cpu_ctx->n_threads, cpu_ctx->threadpool);

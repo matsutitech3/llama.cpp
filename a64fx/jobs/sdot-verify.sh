@@ -138,6 +138,8 @@ set -u
 #   dsAI   : GDN fusions, one-sync hc mix, MoE per-CMG h quantization: unit tests and timing               ~7 min
 #   dsAJ   : model KLD at -ub 1: GDN fusions, all on, vs all off                                             ~10 min
 #   dsAK   : tg128/pp512 all on vs off; plan cache, scheduler, host, op profile; PLE read-ahead timing         ~15 min
+#   dsAL   : decode: GDN fusion debug lines, plan cache check cost, tg128 GDN fusions on vs off                ~10 min
+#   dsPA   : prefill: kernel issue-mix ceiling on L1 data (bench-kern), pp512 op profile                      ~6 min
 #   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
 #   dsQ    : the delta-net conv alone at model shape (test-dconv bench), with and without silu, strided vs contiguous rows,
@@ -969,6 +971,27 @@ for l in sys.stdin:
   echo "== PLE read-ahead timing (GGML_ROWS_PREFETCH_DEBUG, decode)"
   GGML_SDOT_NUMA_MOVE=1 GGML_ROWS_PREFETCH_DEBUG=1 timeout -s KILL 900 $BENCH -p 0 -n 32 -r 1 2>&1 | grep -E "rows prefetch" | tail -n 5 | sed 's/^/   /'
   echo "   (lines seen: $(GGML_SDOT_NUMA_MOVE=1 GGML_ROWS_PREFETCH_DEBUG=1 timeout -s KILL 900 $BENCH -p 0 -n 32 -r 1 2>&1 | grep -c 'rows prefetch'))" ;;
+dsAL)
+  # decode: why the GDN fusions did not take (dsAK profile still had SOFTPLUS / RMS_NORM 128x16 / SIGMOID 128x32), the cheaper
+  # plan-cache check (snapshot compare instead of a chained hash), tg128 mirrored with the GDN fusions on vs off      ~10 min
+  medl() { python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    t = 'pp%d' % d['n_prompt'] if d.get('n_prompt') else 'tg%d' % d.get('n_gen', 0)
+    if s: print('    %s median %8.2f  min %8.2f  max %8.2f tok/s' % (t, st.median(s), min(s), max(s)))"; }
+  echo "== debug lines (decode build)"; GGML_SDOT_NUMA_MOVE=1 LLAMA_MOE_ENGINE_DEBUG=1 GGML_CPU_PLAN_PROF=1 timeout -s KILL 900 $BENCH -p 0 -n 16 -r 1 2>&1 | grep -E "GDN fusion|build_moe_engine|hc mix engine|GGML_CPU_PLAN_PROF" | sort | uniq -c | sort -rn | head -n 12 | cut -c1-230 | sed 's/^/   /'
+  for x in 1 0 0 1; do echo "-- LLAMA_GDN_FUSE=$x"; LLAMA_GDN_FUSE=$x GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 0 -n 128 -r 3 -o jsonl 2>/dev/null | medl; done
+  echo "== decode ops still present (graphs 21-100): SOFTPLUS / RMS_NORM / SIGMOID / CUSTOM"
+  GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=100 GGML_OP_PROF_SKIP=20 timeout -s KILL 900 $BENCH -p 0 -n 128 -r 1 2>&1 | grep -E "per decode graph|SOFTPLUS|RMS_NORM|SIGMOID|CUSTOM|SCALE" | cut -c1-150 | sed 's/^/   /' ;;
+dsPA)
+  # prefill track: the kernel's own ceiling on L1-resident data (bench-kern: kern_g and its loop with the 4-bit unpack and the
+  # per-32-block float epilogue switched on/off; 1 thread and 48), then where pp512 time goes now (op profile)       ~6 min
+  timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | sed 's/^/   /'
+  echo "== pp512 op profile (graphs 2-3)"
+  GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=3 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 2 2>&1 | awk '/=== GGML_OP_PROF/{f=1} f' | head -n 30 | cut -c1-150 | sed 's/^/   /' ;;
 dsS)
   # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
   # barrier) vs the graph, 48 and 24 threads                                                                          ~7 min

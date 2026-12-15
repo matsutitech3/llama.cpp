@@ -20,6 +20,7 @@ void ggml_sdot_moe_prof_print(struct ggml_sdot_moe_ctx *) {}
 bool ggml_sdot_moe_op_supported(const struct ggml_tensor *) { return false; }
 void ggml_sdot_moe_op_compute(struct ggml_tensor *, int, int) {}
 bool ggml_sdot_hc_mix_op_supported(const struct ggml_tensor *) { return false; }
+double ggml_sdot_kern_bench(int, int, int, int) { return 0.0; }
 void ggml_sdot_hc_mix_op_compute(struct ggml_tensor *, int, int) {}
 #else
 
@@ -95,6 +96,7 @@ static void add(int ith, int nth, const uint64_t * ts) {
 #include <cerrno>
 #include <map>
 #include <mutex>
+#include <chrono>
 #include <string>
 #include <thread>
 #include <type_traits>
@@ -321,6 +323,93 @@ static __attribute__((noinline)) void kern_g(const uint8_t * wq, const uint16_t 
     }
 }
 
+
+// ---------------------------------------------------------------- prefill kernel issue-mix microbenchmark
+// kern_g's loop with parts switched off, on L1-resident data: what the SDOTs alone, + the nibble unpack, + the per-block float
+// epilogue cost (ggml_sdot_kern_bench, a64fx/tools/bench-kern). Same register use and loads as kern_g<8, 2, false, MD>.
+template <int TK, bool UNPACK, bool EPI, int MD>
+static __attribute__((noinline)) void kern_x(const uint8_t * wq, const uint16_t * ws, const uint8_t * xr, float * y, int nb) {
+    constexpr int NACC = 2;
+    constexpr bool G = MD == 2;
+    constexpr int WB = 256, BS = G ? 2 : 1;
+    const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
+    const uint8_t * wp = wq; const uint16_t * sp = ws; const uint8_t * xp = xr;
+    v_f32 res[TK]; v_s32 tot[TK];
+    UNR for (int t = 0; t < TK; t++) { res[t] = svdup_n_f32(0.0f); tot[t] = svdup_n_s32(0); }
+    for (int b = 0; b < nb; b += BS) {
+        v_f32 dw = svdup_n_f32(0.0f), mw = dw;
+        if constexpr (EPI) {
+            dw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp)));
+            if constexpr (G) mw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp + 16)));
+        }
+        v_s32 acc[TK][NACC];
+        UNR for (int t = 0; t < TK; t++) UNR for (int a = 0; a < NACC; a++) { if constexpr (EPI) acc[t][a] = svdup_n_s32(0); else { if (a) acc[t][a] = svdup_n_s32(0); else acc[t][a] = tot[t]; } }
+        const uint8_t * const xe = xp;
+        UNR for (int h = 0; h < BS; h++) {
+            v_u8 v[4]; UNR for (int j = 0; j < 4; j++) v[j] = svld1_u8(p8, wp + 64 * j);
+            const uint8_t * xh = xp, * xh4 = xp + 256;
+            __asm__("" : "+r"(xh), "+r"(xh4));
+            UNR for (int g = 0; g < 8; g++) {
+                v_s8 w;
+                if constexpr (UNPACK) w = svreinterpret_s8_u8(g < 4 ? svand_n_u8_x(p8, v[g & 3], 0x0F) : svlsr_n_u8_x(p8, v[g & 3], 4));
+                else w = svreinterpret_s8_u8(v[g & 3]);
+                UNR for (int t = 0; t < TK; t++) {
+                    const uint8_t * xb = t < 4 ? xh : xh4;
+                    const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xb + (t & 3) * 64 + 4 * g)));
+                    acc[t][g % NACC] = svdot_s32(acc[t][g % NACC], w, xv);
+                }
+            }
+            wp += WB; xp += TK * 64;
+        }
+        UNR for (int t = 0; t < TK; t++) {
+            if constexpr (EPI) {
+                v_s32 sum = svadd_s32_x(p32, acc[t][0], acc[t][1]);
+                const v_f32 dxv = svdup_n_f32(*(const float *) (xe + t * 64 + 36));
+                res[t] = svmla_f32_x(p32, res[t], svcvt_f32_s32_x(p32, sum), svmul_f32_x(p32, dw, dxv));
+                if constexpr (G) res[t] = svmla_f32_x(p32, res[t], mw, svdup_n_f32(*(const float *) (xe + t * 64 + 40)));
+            } else {
+                tot[t] = svadd_s32_x(p32, acc[t][0], acc[t][1]);
+            }
+        }
+        sp += 16 * BS;
+    }
+    UNR for (int t = 0; t < TK; t++) { if constexpr (EPI) svst1_f32(p32, y + 16 * t, res[t]); else svst1_f32(p32, y + 16 * t, svcvt_f32_s32_x(p32, tot[t])); }
+}
+
+// variant 0: kern_g<8, 2, false, MD> itself; 1: SDOT + loads only; 2: + unpack; 3: + epilogue (no unpack); 4: unpack + epilogue (= 0's work)
+// md 0 = q4_0 layout, 2 = q4_g64. One 16-row tile x 8 tokens x nb 32-blocks per call, data in L1 (nb <= 64). Returns ns per call.
+extern "C" double ggml_sdot_kern_bench(int variant, int md, int nb, int reps) {
+    nb &= ~1; if (nb < 2) nb = 2; if (nb > 64) nb = 64;
+    std::vector<uint8_t> wq((size_t) nb * 256 + 256), xr((size_t) nb * 8 * 64 + 1024);
+    std::vector<uint16_t> ws((size_t) nb * 16 + 64);
+    for (size_t i = 0; i < wq.size(); i++) wq[i] = (uint8_t) (i * 37 + 11);
+    for (size_t i = 0; i < xr.size(); i++) xr[i] = (uint8_t) (i * 13 + 5);
+    for (size_t i = 0; i < ws.size(); i++) ws[i] = 0x3c00;   // fp16 1.0
+    alignas(256) float y[16 * 8];
+    auto run = [&](auto fn) {
+        for (int r = 0; r < 16; r++) fn();
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int r = 0; r < reps; r++) fn();
+        return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t0).count() / reps;
+    };
+    const uint8_t * W = wq.data(); const uint16_t * S = ws.data(); const uint8_t * X = xr.data();
+    if (md == 2) {
+        switch (variant) {
+            case 0: return run([&] { kern_g<8, 2, false, 2>(W, S, 0, X, y, nullptr, 16, nb, 0); });
+            case 1: return run([&] { kern_x<8, false, false, 2>(W, S, X, y, nb); });
+            case 2: return run([&] { kern_x<8, true, false, 2>(W, S, X, y, nb); });
+            case 3: return run([&] { kern_x<8, false, true, 2>(W, S, X, y, nb); });
+            default: return run([&] { kern_x<8, true, true, 2>(W, S, X, y, nb); });
+        }
+    }
+    switch (variant) {
+        case 0: return run([&] { kern_g<8, 2, false, 0>(W, S, 0, X, y, nullptr, 16, nb, 0); });
+        case 1: return run([&] { kern_x<8, false, false, 0>(W, S, X, y, nb); });
+        case 2: return run([&] { kern_x<8, true, false, 0>(W, S, X, y, nb); });
+        case 3: return run([&] { kern_x<8, false, true, 0>(W, S, X, y, nb); });
+        default: return run([&] { kern_x<8, true, true, 0>(W, S, X, y, nb); });
+    }
+}
 
 // ---------------------------------------------------------------- blocked multi-token kernel (2..T tokens)
 // Register block: RT row tiles (16 rows each) x TK tokens. Per 32-wide K block the weights of the RT tiles are loaded ONCE and
