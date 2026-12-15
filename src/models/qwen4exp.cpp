@@ -1166,6 +1166,18 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn_linear(
     ggml_tensor * qkv_mixed = qkvz.first;
     ggml_tensor * z         = qkvz.second;
 
+    // decode (one token): fused small-op chains (internal CPU ops), where the CPU backend takes them; LLAMA_GDN_FUSE=0 off
+    const bool fuse = cparams.gdn_fuse && n_seq_tokens == 1 && n_seqs == 1 && (!loras || loras->empty());
+    auto internal = [&](const char * id, ggml_tensor ** args, int n_args, int64_t ne0, int64_t ne1) -> ggml_tensor * {
+        ggml_tensor * node = ggml_custom_4d(ctx0, GGML_TYPE_F32, ne0, ne1, 1, 1, args, n_args, nullptr, GGML_N_TASKS_MAX, (void *) id);
+        return node;
+    };
+    auto supported = [&](ggml_tensor * node, const ggml_tensor * w) -> bool {
+        if (!w || !w->buffer) return false;
+        ggml_backend_dev_t dev = ggml_backend_buft_get_device(ggml_backend_buffer_get_type(w->buffer));
+        return dev && ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_CPU && ggml_backend_dev_supports_op(dev, node);
+    };
+
     ggml_tensor * beta  = nullptr;
     ggml_tensor * alpha = nullptr;
     if (model.layers[il].ssm_beta_alpha_cat) {
@@ -1187,17 +1199,37 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn_linear(
     cb(beta, "beta", il);
     cb(alpha, "alpha", il);
 
-    beta = ggml_sigmoid(ctx0, beta);
-    cb(beta, "beta_sigmoid", il);
+    ggml_tensor * gate = nullptr;
+    {
+        ggml_tensor * ba = model.layers[il].ssm_beta_alpha_cat ? beta->view_src : nullptr;
+        ggml_tensor * dt = model.layers[il].ssm_dt, * A = model.layers[il].ssm_a;
+        if (fuse && ba && ba->type == GGML_TYPE_F32 && ggml_is_contiguous(ba) && ggml_nelements(ba) == 2 * num_v_heads &&
+            dt && A && dt->type == GGML_TYPE_F32 && A->type == GGML_TYPE_F32 && ggml_nelements(dt) == num_v_heads && ggml_nelements(A) == num_v_heads &&
+            ggml_is_contiguous(dt) && ggml_is_contiguous(A)) {
+            ggml_tensor * args[3] = { ba, dt, A };
+            ggml_tensor * node = internal("ggml_internal_gdn_gates", args, 3, 2 * num_v_heads, 1);
+            if (supported(node, A)) {
+                cb(node, "gdn_gates", il);
+                beta = ggml_view_4d(ctx0, node, 1, num_v_heads, 1, 1, ggml_element_size(node), ggml_element_size(node) * num_v_heads,
+                        ggml_element_size(node) * num_v_heads, 0);
+                gate = ggml_view_4d(ctx0, node, 1, num_v_heads, 1, 1, ggml_element_size(node), ggml_element_size(node) * num_v_heads,
+                        ggml_element_size(node) * num_v_heads, ggml_element_size(node) * num_v_heads);
+            }
+        }
+    }
+    if (!gate) {
+        beta = ggml_sigmoid(ctx0, beta);
+        cb(beta, "beta_sigmoid", il);
 
-    ggml_tensor * alpha_biased   = ggml_add(ctx0, alpha, model.layers[il].ssm_dt);
-    ggml_tensor * alpha_softplus = ggml_softplus(ctx0, alpha_biased);
-    cb(alpha_softplus, "a_softplus", il);
+        ggml_tensor * alpha_biased   = ggml_add(ctx0, alpha, model.layers[il].ssm_dt);
+        ggml_tensor * alpha_softplus = ggml_softplus(ctx0, alpha_biased);
+        cb(alpha_softplus, "a_softplus", il);
 
-    ggml_tensor * gate = ggml_mul(ctx0, alpha_softplus, model.layers[il].ssm_a);  // -A_log.exp() * softplus
-    cb(gate, "gate", il);
+        gate = ggml_mul(ctx0, alpha_softplus, model.layers[il].ssm_a);  // -A_log.exp() * softplus
+        cb(gate, "gate", il);
 
-    gate = ggml_reshape_4d(ctx0, gate, 1, num_v_heads, n_seq_tokens, n_seqs);
+        gate = ggml_reshape_4d(ctx0, gate, 1, num_v_heads, n_seq_tokens, n_seqs);
+    }
 
     ggml_tensor * conv_states_all = mctx_cur->get_r_l(il);
     ggml_tensor * ssm_states_all  = mctx_cur->get_s_l(il);
@@ -1255,8 +1287,27 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn_linear(
 
     const float eps_norm = hparams.f_norm_rms_eps;
 
-    q_conv = build_gdn_l2_norm(ctx0, q_conv, eps_norm);
-    k_conv = build_gdn_l2_norm(ctx0, k_conv, eps_norm);
+    bool qk_done = false;
+    if (fuse && conv_qkv_mix->type == GGML_TYPE_F32 && ggml_is_contiguous(conv_qkv_mix)) {
+        ggml_tensor * args[1] = { conv_qkv_mix };
+        ggml_tensor * node = internal("ggml_internal_gdn_qk_l2", args, 1, 2 * head_k_dim * num_k_heads, 1);
+        node->op_params[GGML_INTERNAL_OP_PARAMS]     = (int32_t) num_k_heads;
+        node->op_params[GGML_INTERNAL_OP_PARAMS + 1] = (int32_t) head_k_dim;
+        memcpy(&node->op_params[GGML_INTERNAL_OP_PARAMS + 2], &eps_norm, sizeof(float));
+        if (supported(node, model.layers[il].ssm_a)) {
+            cb(node, "gdn_qk_l2", il);
+            const size_t es = ggml_element_size(node);
+            q_conv = ggml_view_4d(ctx0, node, head_k_dim, num_k_heads, 1, 1, es * head_k_dim, es * head_k_dim * num_k_heads,
+                    es * 2 * head_k_dim * num_k_heads, 0);
+            k_conv = ggml_view_4d(ctx0, node, head_k_dim, num_k_heads, 1, 1, es * head_k_dim, es * head_k_dim * num_k_heads,
+                    es * 2 * head_k_dim * num_k_heads, es * head_k_dim * num_k_heads);
+            qk_done = true;
+        }
+    }
+    if (!qk_done) {
+        q_conv = build_gdn_l2_norm(ctx0, q_conv, eps_norm);
+        k_conv = build_gdn_l2_norm(ctx0, k_conv, eps_norm);
+    }
 
     cb(q_conv, "q_conv_predelta", il);
     cb(k_conv, "k_conv_predelta", il);
@@ -1268,7 +1319,23 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn_linear(
             ggml_row_size(z->type, head_v_dim), z->nb[1], z->nb[1] * n_seq_tokens, 0);
 
     // gated normalization, as self.norm(core_attn_out, z) in the reference
-    ggml_tensor * attn_out_norm = build_norm_gated(output, model.layers[il].ssm_norm, z_2d, il);
+    ggml_tensor * attn_out_norm = nullptr;
+    {
+        ggml_tensor * w = model.layers[il].ssm_norm;
+        if (fuse && output->type == GGML_TYPE_F32 && output->nb[0] == sizeof(float) && output->ne[0] == head_v_dim &&
+            ggml_nrows(output) == num_v_heads && z_2d->type == GGML_TYPE_F32 && z_2d->nb[0] == sizeof(float) &&
+            w && w->type == GGML_TYPE_F32 && ggml_nelements(w) == head_v_dim && ggml_is_contiguous(w) &&
+            ggml_is_contiguous_rows(output) && ggml_is_contiguous_rows(z_2d)) {
+            ggml_tensor * o2 = ggml_reshape_2d(ctx0, ggml_is_contiguous(output) ? output : ggml_cont(ctx0, output), head_v_dim, num_v_heads);
+            ggml_tensor * z2 = ggml_view_2d(ctx0, z_2d, head_v_dim, num_v_heads, z_2d->nb[1], 0);
+            ggml_tensor * args[3] = { o2, w, z2 };
+            ggml_tensor * node = internal("ggml_internal_gdn_norm_gate", args, 3, head_v_dim, num_v_heads);
+            const float eps = hparams.f_norm_rms_eps;
+            memcpy(&node->op_params[GGML_INTERNAL_OP_PARAMS], &eps, sizeof(float));
+            if (supported(node, w)) { cb(node, "gdn_norm_gate", il); attn_out_norm = node; }
+        }
+    }
+    if (!attn_out_norm) attn_out_norm = build_norm_gated(output, model.layers[il].ssm_norm, z_2d, il);
 
     ggml_tensor * final_output = ggml_reshape_2d(ctx0, attn_out_norm, head_v_dim * num_v_heads, n_seq_tokens * n_seqs);
     cb(final_output, "final_output", il);

@@ -12643,6 +12643,55 @@ void ggml_compute_forward_map_custom3(
 
 // internal ops (custom ops without a function, see ggml_custom_4d)
 
+// ---- decode GDN small-op fusions (qwen4exp, one token): each replaces a chain of tiny nodes run with a barrier or on thread 0 ----
+
+// gates: dst[0:H] = sigmoid(ba[0:H]) (beta); dst[H:2H] = softplus(ba[H + i] + dt[i]) * A[i] (gate). src: ba F32 [2H], dt F32 [H], A F32 [H].
+// Graph: SIGMOID, ADD, SOFTPLUS, MUL on 32 values, about 10 us of thread-0 time per GDN layer (dsAE). Tiny: thread 0 only.
+static void ggml_compute_forward_internal_gdn_gates(const ggml_compute_params * params, ggml_tensor * dst) {
+    if (params->ith != 0) return;
+    const float * ba = (const float *) dst->src[0]->data, * dt = (const float *) dst->src[1]->data, * A = (const float *) dst->src[2]->data;
+    float * o = (float *) dst->data;
+    const int64_t H = dst->src[1]->ne[0];
+    for (int64_t i = 0; i < H; i++) o[i] = 1.0f / (1.0f + expf(-ba[i]));
+    for (int64_t i = 0; i < H; i++) { const float x = ba[H + i] + dt[i]; o[H + i] = ((x > 20.0f) ? x : log1pf(expf(x))) * A[i]; }
+}
+
+// q/k L2 norm: for each of the 2*nk heads of hd values at the start of x (q heads, then k heads), y = x / sqrt(sum x^2 + eps),
+// the same as rms_norm(eps / hd) then scale 1/sqrt(hd). op_params: nk, hd, eps (f32). Graph: RMS_NORM + SCALE twice per layer.
+static void ggml_compute_forward_internal_gdn_qk_l2(const ggml_compute_params * params, ggml_tensor * dst) {
+    const float * x = (const float *) dst->src[0]->data;
+    float * y = (float *) dst->data;
+    const int32_t nk = ggml_get_op_params_i32(dst, GGML_INTERNAL_OP_PARAMS), hd = ggml_get_op_params_i32(dst, GGML_INTERNAL_OP_PARAMS + 1);
+    const float eps = ggml_get_op_params_f32(dst, GGML_INTERNAL_OP_PARAMS + 2);
+    const int64_t nh = 2 * (int64_t) nk, h0 = nh * params->ith / params->nth, h1 = nh * (params->ith + 1) / params->nth;
+    for (int64_t h = h0; h < h1; h++) {
+        const float * a = x + h * hd; float * b = y + h * hd;
+        ggml_float sum = 0.0;
+        for (int64_t i = 0; i < hd; i++) sum += (ggml_float) (a[i] * a[i]);
+        const float sc = 1.0f / sqrtf((float) sum + eps);
+        for (int64_t i = 0; i < hd; i++) b[i] = a[i] * sc;
+    }
+}
+
+// gated norm: y[h] = rms_norm(o[h], eps) * w * sigmoid(z[h]) per head h (rows of hd). src: o F32 [hd, H] contiguous, w F32 [hd],
+// z F32 [hd, H] (rows nb1 apart). op_params: eps (f32). Graph: RMS_NORM, MUL, SIGMOID, MUL.
+static void ggml_compute_forward_internal_gdn_norm_gate(const ggml_compute_params * params, ggml_tensor * dst) {
+    const ggml_tensor * o = dst->src[0], * w = dst->src[1], * z = dst->src[2];
+    const int64_t hd = o->ne[0], H = ggml_nrows(o);
+    const float eps = ggml_get_op_params_f32(dst, GGML_INTERNAL_OP_PARAMS);
+    const float * wd = (const float *) w->data;
+    const int64_t h0 = H * params->ith / params->nth, h1 = H * (params->ith + 1) / params->nth;
+    for (int64_t h = h0; h < h1; h++) {
+        const float * a = (const float *) ((const char *) o->data + h * o->nb[1]);
+        const float * g = (const float *) ((const char *) z->data + h * z->nb[1]);
+        float * b = (float *) ((char *) dst->data + h * dst->nb[1]);
+        ggml_float sum = 0.0;
+        for (int64_t i = 0; i < hd; i++) sum += (ggml_float) (a[i] * a[i]);
+        const float sc = 1.0f / sqrtf((float) (sum / hd) + eps);
+        for (int64_t i = 0; i < hd; i++) b[i] = (a[i] * sc) * wd[i] * (1.0f / (1.0f + expf(-g[i])));
+    }
+}
+
 // dst = a*x + y
 static void ggml_compute_forward_internal_saxpy(
         const ggml_compute_params * params,
@@ -12686,6 +12735,9 @@ static const struct {
     ggml_internal_op_fun fun;
 } ggml_internal_ops[] = {
     { "ggml_internal_saxpy", ggml_compute_forward_internal_saxpy },
+    { "ggml_internal_gdn_gates", ggml_compute_forward_internal_gdn_gates },
+    { "ggml_internal_gdn_qk_l2", ggml_compute_forward_internal_gdn_qk_l2 },
+    { "ggml_internal_gdn_norm_gate", ggml_compute_forward_internal_gdn_norm_gate },
 #ifdef GGML_USE_CPU_SDOT
     { GGML_SDOT_MOE_OP_ID, ggml_compute_forward_internal_sdot_moe },
     { GGML_SDOT_HC_MIX_OP_ID, ggml_compute_forward_internal_sdot_hc_mix },

@@ -135,6 +135,9 @@ set -u
 #   dsAF   : decode FA row split and hc mix op: unit correctness and time per call                         ~6 min
 #   dsAG   : model KLD at -ub 1: hc mix engine, FA row split, all on, vs all off                           ~14 min
 #   dsAH   : tg128/pp512 all new paths on vs off; decode op profile and host breakdown; bf16 with GGML_SPLITK=0 ~14 min
+#   dsAI   : GDN fusions, one-sync hc mix, MoE per-CMG h quantization: unit tests and timing               ~7 min
+#   dsAJ   : model KLD at -ub 1: GDN fusions, all on, vs all off                                             ~10 min
+#   dsAK   : tg128/pp512 all on vs off; plan cache, scheduler, host, op profile; PLE read-ahead timing         ~15 min
 #   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
 #   dsQ    : the delta-net conv alone at model shape (test-dconv bench), with and without silu, strided vs contiguous rows,
@@ -927,6 +930,45 @@ for l in sys.stdin:
   grep -E "LLAMA_DECODE_PROF" $F | cut -c1-220 | sed 's/^/   /'; awk '/=== GGML_OP_PROF/{f=1} f' $F | head -n 40 | cut -c1-150 | sed 's/^/   /'; rm -f $F
   echo "== GGML_SPLITK=0: the bf16 entries"
   GGML_SPLITK=0 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=100 GGML_OP_PROF_SKIP=20 timeout -s KILL 900 $BENCH -p 0 -n 128 -r 1 2>&1 | grep -E "per decode graph|bf16" | head -n 4 | cut -c1-150 | sed 's/^/   /' ;;
+dsAI)
+  # unit level: GDN fusions (gates, q/k L2, gated norm) vs their graph chains; the one-sync hc mix op (correctness + time);
+  # the MoE engine with h quantized once per CMG (GGML_MOE_QSPLIT=1, default) vs per thread                         ~7 min
+  echo "== test-gdnfuse"; timeout -s KILL 300 $B/test-gdnfuse 2>&1 | sed 's/^/   /'
+  echo "== test-hcmix"; HCMIX_BENCH=4000 timeout -s KILL 600 $B/test-hcmix 2>&1 | grep -E "nth=48|ALL|FAIL" | sed 's/^/   /'
+  for q in 1 0 1; do echo "== MoE bench, 48 threads, GGML_MOE_QSPLIT=$q"
+    GGML_MOE_QSPLIT=$q GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $B/bench-moe-persist 8 2000 48 2>&1 | grep -E "engine op node|^persistent \(|FAIL" | sed 's/^/   /'; done ;;
+dsAJ)
+  # model at decode (-ub 1): KLD of the GDN fusions alone and of everything on, against everything new off             ~10 min
+  D=/tmp/dsaj-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  OFFN="LLAMA_MOE_ENGINE=0 LLAMA_HC_ENGINE=0 LLAMA_GDN_FUSE=0 GGML_SDOT_FA_ROWS=64 GGML_ROWS_PREFETCH_DECODE=0"
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 -ub 1 --chunks 3"
+  env $OFFN timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld 2>&1 | grep -E "Final estimate" | sed 's/.*Final/== base (all new paths off, -ub 1): Final/'
+  kl() { local nm=$1; shift; echo "-- $nm"; env "$@" timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence 2>&1 | grep -E "Mean +PPL\(Q\)/PPL|Mean +KLD|Same top p" | sed 's/  */ /g; s/^/     /'; }
+  kl "GDN fusions only"  LLAMA_MOE_ENGINE=0 LLAMA_HC_ENGINE=0 GGML_SDOT_FA_ROWS=64 GGML_ROWS_PREFETCH_DECODE=0
+  kl "all on (defaults)" GGML_CPLAN_CACHE=1
+  rm -rf $D ;;
+dsAK)
+  # decode speed, everything on (defaults) vs everything new off, tg128 / pp512 mirrored; then (all on) the plan cache and
+  # scheduler numbers, the host breakdown, the decode op profile, and the PLE read-ahead's own timing                 ~15 min
+  medk() { python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    t = 'pp%d' % d['n_prompt'] if d.get('n_prompt') else 'tg%d' % d.get('n_gen', 0)
+    if s: print('    %s median %8.2f  min %8.2f  max %8.2f tok/s' % (t, st.median(s), min(s), max(s)))"; }
+  OFFN="LLAMA_MOE_ENGINE=0 LLAMA_HC_ENGINE=0 LLAMA_GDN_FUSE=0 GGML_SDOT_FA_ROWS=64 GGML_ROWS_PREFETCH_DECODE=0 GGML_CPLAN_CACHE=0 GGML_MOE_QSPLIT=0"
+  for x in on off off on; do echo "-- $x"; if [ $x = on ]; then E="GGML_SDOT_NUMA_MOVE=1"; else E="GGML_SDOT_NUMA_MOVE=1 $OFFN"; fi
+    env $E timeout -s KILL 900 $BENCH -p 512 -n 128 -r 3 -o jsonl 2>/dev/null | medk; done
+  echo "-- on, GGML_CPLAN_CACHE=0 (plan cache alone)"
+  GGML_SDOT_NUMA_MOVE=1 GGML_CPLAN_CACHE=0 timeout -s KILL 900 $BENCH -p 0 -n 128 -r 3 -o jsonl 2>/dev/null | medk
+  echo "== all on: plan, scheduler, host breakdown, decode op profile (graphs 21-100)"
+  F=/tmp/dsak-$$.txt; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 GGML_OP_PROF=100 GGML_OP_PROF_SKIP=20 timeout -s KILL 900 $BENCH -p 0 -n 128 -r 1 > $F 2>&1
+  grep -E "GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $F | cut -c1-220 | sed 's/^/   /'; awk '/=== GGML_OP_PROF/{f=1} f' $F | head -n 34 | cut -c1-150 | sed 's/^/   /'; rm -f $F
+  echo "== PLE read-ahead timing (GGML_ROWS_PREFETCH_DEBUG, decode)"
+  GGML_SDOT_NUMA_MOVE=1 GGML_ROWS_PREFETCH_DEBUG=1 timeout -s KILL 900 $BENCH -p 0 -n 32 -r 1 2>&1 | grep -E "rows prefetch" | tail -n 5 | sed 's/^/   /'
+  echo "   (lines seen: $(GGML_SDOT_NUMA_MOVE=1 GGML_ROWS_PREFETCH_DEBUG=1 timeout -s KILL 900 $BENCH -p 0 -n 32 -r 1 2>&1 | grep -c 'rows prefetch'))" ;;
 dsS)
   # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
   # barrier) vs the graph, 48 and 24 threads                                                                          ~7 min

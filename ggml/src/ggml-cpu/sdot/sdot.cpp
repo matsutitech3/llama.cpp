@@ -1834,6 +1834,8 @@ struct ggml_sdot_moe_ctx {
     alignas(256) float hpart[256][3][16];
     int htile[256][3];
     alignas(256) float hfull[64][16];   // down tiles computed whole by one thread
+    // MoE phase C: the routed experts' h and the shared expert's, quantized once per CMG (split over its threads)
+    alignas(256) uint8_t hq[moe_engine::GMAX][(moe_engine::NUSED + 1) * (moe_engine::FMAX / 32) * 64];
     alignas(256) float hlo[1024];
     // GGML_MOE_PROF=1: per-thread time per phase (timer ticks), each thread on its own 256 B line
     bool prof; int64_t ncalls;
@@ -2014,18 +2016,35 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
         P(5);
         wait_all(c, ith);
         P(6);
+        // h of the routed and shared experts quantized once per CMG: block pairs split over the CMG's threads, then a CMG-only sync
+        // (dsV: every thread quantizing all of it took 9-11 us per call)
+        const int nbs = (int) (Fs / 32);
+        uint8_t * Q = c->hq[g];
+        static const bool qsplit = !(getenv("GGML_MOE_QSPLIT") && atoi(getenv("GGML_MOE_QSPLIT")) == 0);
+        if (qsplit) {
+            const int64_t NP = ((int64_t) nu * nbf + nbs) / 2, pa = NP * w / gsz, pb = NP * (w + 1) / gsz;
+            for (int64_t pi = pa; pi < pb; pi++) {
+                const int64_t b = 2 * pi;
+                if (b < (int64_t) nu * nbf) { const int s = (int) (b / nbf); quant_range(MD == 2, c->he[s], Q + (size_t) s * nbf * 64, b % nbf, b % nbf + 2); }
+                else { const int64_t bb = b - (int64_t) nu * nbf; quant_range(MD == 2, c->hs, Q + (size_t) nu * nbf * 64, bb, bb + 2); }
+            }
+            wait(c->cbar[g], gsz);
+        }
         if (ta < tb) {
-            alignas(256) uint8_t hr[NUSED][FMAX / 32 * 64];
-            for (int s = 0; s < nu; s++) quant_range(MD == 2, c->he[s], hr[s], 0, nbf);
-            const int nbs = (int) (Fs / 32);
-            alignas(256) uint8_t sr[FMAX / 32 * 64];
-            if (Fs) quant_range(MD == 2, c->hs, sr, 0, nbs);
+            alignas(256) uint8_t hr_own[qsplit ? 1 : (NUSED + 1) * (FMAX / 32) * 64];
+            const uint8_t * hr = Q;
+            if (!qsplit) {
+                for (int s = 0; s < nu; s++) quant_range(MD == 2, c->he[s], hr_own + (size_t) s * nbf * 64, 0, nbf);
+                if (Fs) quant_range(MD == 2, c->hs, hr_own + (size_t) nu * nbf * 64, 0, nbs);
+                hr = hr_own;
+            }
+            const uint8_t * sr = hr + (size_t) nu * nbf * 64;
             P(7);
             for (int64_t rt = ta; rt < tb; rt++) {
                 v_f32 acc = svdup_n_f32(0.0f);
                 for (int s = 0; s < nu; s++) {
                     const wmat md = mat(L->down, sel[s]);
-                    acc = svmla_f32_x(p32, acc, kern_k<PFD, MD>(md.wq, md.ws, (int) rt, hr[s], nbf, 0, nbf), svdup_n_f32(sw[s]));
+                    acc = svmla_f32_x(p32, acc, kern_k<PFD, MD>(md.wq, md.ws, (int) rt, hr + (size_t) s * nbf * 64, nbf, 0, nbf), svdup_n_f32(sw[s]));
                 }
                 if (Fs) {
                     const wmat md = mat(L->sh_down, 0);
@@ -2304,32 +2323,35 @@ static void hc_mix_t(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, in
     }
     wait_all(c, ith);
 
-    // tile reduction (one thread per down tile): lo rows -> silu(v / hc) into hlo; the inject rows -> dst (raw logits)
-    for (int64_t t = ith; t < ND; t += nth) {
+    // every thread reduces the down tiles itself (17 x a few partial vectors) and applies silu(v / hc) to the lo rows: no second sync.
+    // Thread 0 writes the raw inject logits.
+    alignas(256) float lov[1024];
+    for (int64_t t = 0; t < ND; t++) {
         v_f32 acc = svdup_n_f32(0.0f);
-        bool whole = false;
         for (int w = 0; w < nth; w++) {
             const int64_t a = ustart(w), b = ustart(w + 1);
             if (a >= (t + 1) * nbd) break;
             if (b <= t * nbd) continue;
-            if (a <= t * nbd && b >= (t + 1) * nbd) { acc = svld1_f32(p32, c->hfull[t]); whole = true; break; }
+            if (a <= t * nbd && b >= (t + 1) * nbd) { acc = svld1_f32(p32, c->hfull[t]); break; }
             for (int k = 0; k < 3; k++) if (c->htile[w][k] == (int) t) acc = svadd_f32_x(p32, acc, svld1_f32(p32, c->hpart[w][k]));
         }
-        (void) whole;
-        alignas(64) float v[16]; svst1_f32(p32, v, acc);
-        for (int r = 0; r < 16; r++) {
-            const int64_t row = t * 16 + r;
-            if (row < n_lo) { const float z = v[r] / (float) hc; c->hlo[row] = z / (1.0f + expf(-z)); }
-            else if (row < n_lo + hc) out[E + (row - n_lo)] = v[r];
+        if (t * 16 + 16 <= n_lo) {
+            svst1_f32(p32, lov + t * 16, ggml_v_silu(p32, svmul_n_f32_x(p32, acc, 1.0f / (float) hc)));
+        } else {
+            alignas(64) float v[16]; svst1_f32(p32, v, acc);
+            for (int r = 0; r < 16; r++) {
+                const int64_t row = t * 16 + r;
+                if (row < n_lo) { const float z = v[r] / (float) hc; lov[row] = z / (1.0f + expf(-z)); }
+                else if (row < n_lo + hc && ith == 0) out[E + (row - n_lo)] = v[r];
+            }
         }
     }
-    wait_all(c, ith);
 
     // up matmul + gated mean: element groups of 16, the hc gate tiles of a group computed together, mixed written directly
     {
         const int nbu = n_lo / 32;
         alignas(256) uint8_t lr[1024 / 32 * 64];
-        quant_range(g64, c->hlo, lr, 0, nbu);
+        quant_range(g64, lov, lr, 0, nbu);
         const wmat mu = mat(wu, 0);
         const int64_t NG = E / 16, ga = NG * ith / nth, gb = NG * (ith + 1) / nth, TS = E / 16;
         const float ih = 1.0f / (float) hc;

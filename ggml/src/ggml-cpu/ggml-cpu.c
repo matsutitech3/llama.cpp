@@ -3975,6 +3975,10 @@ static bool ggml_cpu_node_tiny(const struct ggml_tensor * node) {
             return node->src[0] && ggml_nelements(node->src[0]) <= LIM;
         case GGML_OP_GET_ROWS:
             return node->src[0] && !ggml_is_quantized(node->src[0]->type) && ggml_nelements(node) <= LIM && ggml_nelements(node->src[0]) <= (1 << 20);
+        case GGML_OP_CUSTOM: {   // the fused GDN gates (64 values, thread 0 does all of it anyway)
+            const char * id = ggml_internal_op_id(node);
+            return id && strcmp(id, "ggml_internal_gdn_gates") == 0 && ggml_nelements(node) <= 256;
+        }
         default:
             return false;
     }

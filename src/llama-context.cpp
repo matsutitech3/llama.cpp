@@ -326,6 +326,7 @@ llama_context::llama_context(
     cparams.fused_dconv          = !(getenv("LLAMA_DCONV") && atoi(getenv("LLAMA_DCONV")) == 0);
     cparams.moe_engine           = !(getenv("LLAMA_MOE_ENGINE") && atoi(getenv("LLAMA_MOE_ENGINE")) == 0);
     cparams.hc_engine            = !(getenv("LLAMA_HC_ENGINE") && atoi(getenv("LLAMA_HC_ENGINE")) == 0);
+    cparams.gdn_fuse             = !(getenv("LLAMA_GDN_FUSE") && atoi(getenv("LLAMA_GDN_FUSE")) == 0);
     cparams.auto_fhc           = true;
 
     // only the indexer models build this mask, skip the probe for the others
@@ -1840,12 +1841,13 @@ bool llama_context::set_adapter_cvec(
 
 // LLAMA_DECODE_PROF=1: where the time of a one-token decode goes outside the graph (printed at exit, per decode call, us)
 struct llama_decode_prof {
-    double apply = 0, build = 0, alloc = 0, inputs = 0, compute = 0, total = 0; long n = 0, n_built = 0;
+    double apply = 0, build = 0, alloc = 0, inputs = 0, compute = 0, total = 0; long n = 0, n_built = 0; int n_splits = 0, n_copies = 0;
     static bool on() { static const bool v = getenv("LLAMA_DECODE_PROF") && atoi(getenv("LLAMA_DECODE_PROF")); return v; }
     ~llama_decode_prof() {
         if (n > 0) fprintf(stderr, "LLAMA_DECODE_PROF one-token decodes=%ld graphs built=%ld | per decode us: memory apply %.0f, graph build %.0f, "
                 "sched alloc %.0f, set inputs %.0f, graph compute %.0f, rest of llama_decode %.0f, total %.0f\n",
                 n, n_built, apply / n, build / n, alloc / n, inputs / n, compute / n, (total - apply - build - alloc - inputs - compute) / n, total / n);
+        if (n > 0) fprintf(stderr, "LLAMA_DECODE_PROF scheduler: %d splits, %d copies in the last one-token graph\n", n_splits, n_copies);
     }
 };
 static llama_decode_prof g_dprof;
@@ -1915,7 +1917,8 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
 
     if (dp) { tp1 = ggml_time_us(); g_dprof.inputs += tp1 - tp0; tp0 = tp1; }
     const auto status = graph_compute(res->get_gf(), ubatch.n_tokens > 1);
-    if (dp) { tp1 = ggml_time_us(); g_dprof.compute += tp1 - tp0; tp0 = tp1; }
+    if (dp) { tp1 = ggml_time_us(); g_dprof.compute += tp1 - tp0; tp0 = tp1;
+              if (ubatch.n_tokens == 1) { g_dprof.n_splits = ggml_backend_sched_get_n_splits(sched.get()); g_dprof.n_copies = ggml_backend_sched_get_n_copies(sched.get()); } }
     if (status != GGML_STATUS_SUCCESS) {
         LLAMA_LOG_ERROR("%s: failed to compute graph, compute status: %d\n", __func__, status);
         ret = status;
