@@ -127,6 +127,7 @@ set -u
 #   dsW    : the model at 36 threads spread (9 per CMG) vs packed, vs 48 and 24; tg128 / pp512 mirrored          ~12 min
 #   dsY    : sync cost at 11-12 threads per CMG: per-call distribution, context switches, interrupts per cpu     ~9 min
 #   dsZ    : the rare multi-ms calls: NUMA balancing vs preemption; move_pages vs mbind (vs SCHED_FIFO)            ~9 min
+#   dsAA   : the multi-ms calls: sched_yield every N spins in the engine (as the graph barriers), N = 0/4096/256/64 ~9 min
 #   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
 #   dsQ    : the delta-net conv alone at model shape (test-dconv bench), with and without silu, strided vs contiguous rows,
@@ -832,6 +833,12 @@ print('   vmstat during the run: ' + '  '.join('%s %d' % (k, int(b[k]) - int(a[k
   if [ -n "$FIFO" ]; then PRE="$FIFO"; one "48, mbind, SCHED_FIFO 1" GGML_SDOT_NUMA_BIND=1; fi
   PRE=""; one "48, mbind" GGML_SDOT_NUMA_BIND=1
   PRE=""; one "48, move_pages" GGML_SDOT_NUMA_MOVE=1 ;;
+dsAA)
+  # the multi-ms calls: the graph's barriers sched_yield() every 4096 spins and had no long calls (dsZ), the persistent
+  # engine's did not yield and lost 55% of its time to 0.5% of calls. GGML_HBAR_YIELD sets both: 0 (neither yields; the
+  # graph should now show long calls too), 4096 (default), 256, 64; 48 threads, mirrored                            ~9 min
+  for y in 0 4096 256 64 4096 0; do echo "== 48 threads, GGML_HBAR_YIELD=$y"
+    GGML_HBAR_YIELD=$y GGML_SDOT_NUMA_MOVE=1 GGML_MOE_PROF=1 timeout -s KILL 600 $B/bench-moe-persist 8 2000 48 2>&1 | grep -E "per call|over 2x|context|^graph \(|^persistent \(|FAIL" | sed 's/^/   /'; done ;;
 dsS)
   # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
   # barrier) vs the graph, 48 and 24 threads                                                                          ~7 min

@@ -1827,13 +1827,26 @@ struct ggml_sdot_moe_ctx {
 };
 
 namespace moe_engine {
+// spin with sched_yield() every GGML_HBAR_YIELD spins (default 4096, as ggml's barriers; 0 = never). dsZ: without it 0.5% of
+// calls took 18-60 ms (55% of all time) while the graph, whose barriers yield, had none: a task woken on a spinning core
+// otherwise waits for the 10 ms tick (HZ=100, sched_wakeup_granularity 15 ms) to preempt it
+static int spin_yield_n() {
+    static const int v = [] { const char * e = getenv("GGML_HBAR_YIELD"); return e ? atoi(e) : 4096; }();
+    return v;
+}
+static inline void spin(unsigned & n) {
+    __asm__ volatile("yield" ::: "memory");
+    const int y = spin_yield_n();
+    if (y > 0 && ++n >= (unsigned) y) { n = 0; sched_yield(); }
+}
 static inline void wait(bar & b, int n) {   // flat barrier over n threads (a CMG's own threads)
     const int g = b.gen.v.load(std::memory_order_acquire);
     if (b.cnt.v.fetch_add(1, std::memory_order_acq_rel) == n - 1) {
         b.cnt.v.store(0, std::memory_order_relaxed);
         b.gen.v.store(g + 1, std::memory_order_release);
     } else {
-        while (b.gen.v.load(std::memory_order_acquire) == g) __asm__ volatile("yield");
+        unsigned sp = 0;
+        while (b.gen.v.load(std::memory_order_acquire) == g) spin(sp);
     }
 }
 
@@ -1848,7 +1861,8 @@ static inline void wait_all(ggml_sdot_moe_ctx * c, int ith) {
         wait(c->gbar, c->G);
         rel.v.store(r + 1, std::memory_order_release);
     } else {
-        while (rel.v.load(std::memory_order_acquire) == r) __asm__ volatile("yield");
+        unsigned sp = 0;
+        while (rel.v.load(std::memory_order_acquire) == r) spin(sp);
     }
 }
 
