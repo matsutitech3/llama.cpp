@@ -483,9 +483,64 @@ static __attribute__((noinline)) void kern_r(const uint8_t * wq, const uint16_t 
     }
 }
 
+// TK tokens x NACC accumulators, SDOT + broadcast loads only: does the SDOT+loads ceiling (57-60% at NACC=2) rise with more
+// independent accumulator chains (latency-bound) or not (issue-bound)?
+template <int TK, int NACC>
+static __attribute__((noinline)) void kern_c(const uint8_t * wq, const uint8_t * xr, float * y, int nb) {
+    const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
+    const uint8_t * wp = wq; const uint8_t * xp = xr;
+    v_s32 acc[TK][NACC];
+    UNR for (int t = 0; t < TK; t++) UNR for (int a = 0; a < NACC; a++) acc[t][a] = svdup_n_s32(0);
+    for (int b = 0; b < nb; b++) {
+        v_u8 v[4]; UNR for (int j = 0; j < 4; j++) v[j] = svld1_u8(p8, wp + 64 * j);
+        const uint8_t * xh = xp; __asm__("" : "+r"(xh));
+        UNR for (int g = 0; g < 8; g++) {
+            const v_s8 w = svreinterpret_s8_u8(v[g & 3]);
+            UNR for (int t = 0; t < TK; t++)
+                acc[t][g % NACC] = svdot_s32(acc[t][g % NACC], w, svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xh + (t % 8) * 64 + 4 * g))));
+        }
+        wp += 256; xp += 8 * 64;
+    }
+    UNR for (int t = 0; t < TK; t++) { v_s32 sum = acc[t][0]; UNR for (int a = 1; a < NACC; a++) sum = svadd_s32_x(p32, sum, acc[t][a]); svst1_f32(p32, y + 16 * (t % 8), svcvt_f32_s32_x(p32, sum)); }
+}
+
+// integer sub-scales (q4_0-like, symmetric): per 32-block a 16-lane int8 sub-scale vector and one integer MLA per token; the float
+// epilogue every 8 blocks (activations with one scale per 256), float results kept in memory (frees 8 registers)
+template <int TK, int NACC>
+static __attribute__((noinline)) void kern_s(const uint8_t * wq, const uint16_t * ws, const uint8_t * xr, float * y, int nb) {
+    const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
+    const uint8_t * wp = wq; const uint8_t * xp = xr; const int8_t * sub = (const int8_t *) ws;
+    UNR for (int t = 0; t < TK; t++) svst1_f32(p32, y + 16 * t, svdup_n_f32(0.0f));
+    for (int b0 = 0; b0 < nb; b0 += 8) {
+        v_s32 tot[TK];
+        UNR for (int t = 0; t < TK; t++) tot[t] = svdup_n_s32(0);
+        const uint8_t * const xe = xp;
+        for (int b = b0; b < b0 + 8 && b < nb; b++) {
+            v_s32 acc[TK][NACC];
+            UNR for (int t = 0; t < TK; t++) UNR for (int a = 0; a < NACC; a++) acc[t][a] = svdup_n_s32(0);
+            v_u8 v[4]; UNR for (int j = 0; j < 4; j++) v[j] = svld1_u8(p8, wp + 64 * j);
+            const uint8_t * xh = xp; __asm__("" : "+r"(xh));
+            UNR for (int g = 0; g < 8; g++) {
+                const v_s8 w = svreinterpret_s8_u8(g < 4 ? svand_n_u8_x(p8, v[g & 3], 0x0F) : svlsr_n_u8_x(p8, v[g & 3], 4));
+                UNR for (int t = 0; t < TK; t++)
+                    acc[t][g % NACC] = svdot_s32(acc[t][g % NACC], w, svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xh + t * 64 + 4 * g))));
+            }
+            const v_s32 sv = svld1sb_s32(p32, sub + (size_t) b * 16);
+            UNR for (int t = 0; t < TK; t++) {
+                v_s32 sum = acc[t][0]; UNR for (int a = 1; a < NACC; a++) sum = svadd_s32_x(p32, sum, acc[t][a]);
+                tot[t] = svmla_s32_x(p32, tot[t], sum, sv);
+            }
+            wp += 256; xp += TK * 64;
+        }
+        const v_f32 dw = svdup_n_f32(0.001f);
+        UNR for (int t = 0; t < TK; t++)
+            svst1_f32(p32, y + 16 * t, svmla_f32_x(p32, svld1_f32(p32, y + 16 * t), svcvt_f32_s32_x(p32, tot[t]), svmul_n_f32_x(p32, dw, *(const float *) (xe + t * 64 + 36))));
+    }
+}
+
 // rows x tokens per call for the variant (kern_bench computes TOPS from it)
 extern "C" int ggml_sdot_kern_bench_tokens(int variant) {
-    switch (variant) { case 8: return 6; case 9: case 10: case 11: return 2 * 4; case 12: return 2 * 3; default: return 8; }
+    switch (variant) { case 8: return 6; case 9: case 10: case 11: return 2 * 4; case 12: return 2 * 3; case 15: return 12; default: return 8; }
 }
 
 // variant 0: kern_g<8, 2, false, MD> itself; 1: SDOT + loads only; 2: + unpack; 3: + epilogue (no unpack); 4: unpack + epilogue (= 0's work)
@@ -522,7 +577,11 @@ extern "C" double ggml_sdot_kern_bench(int variant, int md, int nb, int reps) {
             case 9: return run([&] { kern_r<2, 4, 1, false, false, 2>(W, S, X, y, nb); });
             case 10: return run([&] { kern_r<2, 4, 1, true, true, 2>(W, S, X, y, nb); });
             case 11: return run([&] { kern_r<2, 4, 2, true, true, 2>(W, S, X, y, nb); });
-            default: return run([&] { kern_r<2, 3, 2, true, true, 2>(W, S, X, y, nb); });
+            case 12: return run([&] { kern_r<2, 3, 2, true, true, 2>(W, S, X, y, nb); });
+            case 13: return run([&] { kern_c<8, 3>(W, X, y, nb); });
+            case 14: return run([&] { kern_c<8, 4>(W, X, y, nb); });
+            case 15: return run([&] { kern_c<12, 2>(W, X, y, nb); });
+            default: return run([&] { kern_s<8, 2>(W, S, X, y, nb); });
         }
     }
     switch (variant) {
@@ -538,7 +597,11 @@ extern "C" double ggml_sdot_kern_bench(int variant, int md, int nb, int reps) {
         case 9: return run([&] { kern_r<2, 4, 1, false, false, 0>(W, S, X, y, nb); });
         case 10: return run([&] { kern_r<2, 4, 1, true, true, 0>(W, S, X, y, nb); });
         case 11: return run([&] { kern_r<2, 4, 2, true, true, 0>(W, S, X, y, nb); });
-        default: return run([&] { kern_r<2, 3, 2, true, true, 0>(W, S, X, y, nb); });
+        case 12: return run([&] { kern_r<2, 3, 2, true, true, 0>(W, S, X, y, nb); });
+        case 13: return run([&] { kern_c<8, 3>(W, X, y, nb); });
+        case 14: return run([&] { kern_c<8, 4>(W, X, y, nb); });
+        case 15: return run([&] { kern_c<12, 2>(W, X, y, nb); });
+        default: return run([&] { kern_s<8, 2>(W, S, X, y, nb); });
     }
 }
 

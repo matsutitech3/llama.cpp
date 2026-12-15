@@ -13,12 +13,13 @@
 
 int main(int argc, char ** argv) {
     const int nth = argc > 1 ? atoi(argv[1]) : 48, nb = argc > 2 ? atoi(argv[2]) : 64, reps = argc > 3 ? atoi(argv[3]) : 200000;
-    const char * vn[13] = { "kern_g (real)", "SDOT + loads only", "+ unpack", "+ epilogue, no unpack", "unpack + epilogue",
+    const char * vn[17] = { "kern_g (real)", "SDOT + loads only", "+ unpack", "+ epilogue, no unpack", "unpack + epilogue",
                             "LANE: SDOT + LD1RQ only", "LANE TK8 NACC2 full", "LANE TK8 NACC1 full", "LANE TK6 NACC2 full",
-                            "2x4 NACC1: SDOT+loads", "2x4 NACC1 full", "2x4 NACC2 full", "2x3 NACC2 full" };
+                            "2x4 NACC1: SDOT+loads", "2x4 NACC1 full", "2x4 NACC2 full", "2x3 NACC2 full",
+                            "TK8 NACC3: SDOT+loads", "TK8 NACC4: SDOT+loads", "TK12 NACC2: SDOT+loads", "SUBSCALE int MLA, float/8blk" };
     for (int md : { 0, 2 }) {
         printf("== %s, 16-row tile(s) x tokens x K=%d, data in L1\n", md == 2 ? "q4_g64" : "q4_0", nb * 32);
-        for (int v = 0; v < 13; v++) {
+        for (int v = 0; v < 17; v++) {
             const double ops = 16.0 * nb * 32 * ggml_sdot_kern_bench_tokens(v) * 2;   // per call (tiles x tokens)
             const double ns1 = ggml_sdot_kern_bench(v, md, nb, reps / 4);
             std::vector<double> ns(nth);

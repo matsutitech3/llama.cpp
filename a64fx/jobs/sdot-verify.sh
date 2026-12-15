@@ -146,6 +146,8 @@ set -u
 #   dsPC   : prefill: kernel issue mix with lane-indexed SDOT variants                                       ~3 min
 #   dsSB   : MTP draft 1..4 with the default load mode (not none), swap/fault counters                       ~9 min
 #   dsPD   : prefill: kernel issue mix incl. 2-tile register blocks                                           ~3 min
+#   dsSC   : MTP vs plain decode in the same load mode, draft/target timing blocks                            ~7 min
+#   dsPE   : prefill: accumulator-chain count and integer sub-scale epilogue variants                         ~3 min
 #   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
 #   dsQ    : the delta-net conv alone at model shape (test-dconv bench), with and without silu, strided vs contiguous rows,
@@ -1050,6 +1052,24 @@ dsSB)
   for d in 1 2 3; do (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 spec "MTP prose draft $d (load mode default)" "$PROSE" --spec-draft-n-max $d); echo "   vm: $(vm)"; done ;;
 dsPD)
   # prefill track: + 2-tile register blocks with broadcast loads (each broadcast feeds 2 SDOTs; dsPC: lane-indexed SDOT slower)  ~3 min
+  timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | sed 's/^/   /' ;;
+dsSC)
+  # MTP: why 47-52 tok/s with 62-90% acceptance (dsSB) when plain decode is ~68. Baseline: plain decode in the same (default) load
+  # mode; then draft 1 and 3 with the tool's draft / target timing blocks                                            ~7 min
+  medc() { python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    l = l.strip()
+    if not l.startswith('{'): continue
+    d = json.loads(l); s = d.get('samples_ts') or []
+    if s: print('    tg%d median %8.2f tok/s' % (d.get('n_gen', 0), st.median(s)))"; }
+  echo "== plain decode, default load mode"; (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH0 -p 0 -n 128 -r 3 -o jsonl 2>/dev/null | medc)
+  for d in 1 3; do echo "== MTP code draft $d: timing blocks"; out=/tmp/dssc-$$.txt
+    (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 -md $MT --spec-type draft-mtp --spec-draft-n-max $d > $out 2>&1)
+    awk '/n_draft  /{f=1} f' $out | grep -vE "^\s*$" | head -n 40 | cut -c1-160 | sed 's/^/   /'; rm -f $out; done ;;
+dsPE)
+  # prefill track: is the SDOT+loads ceiling latency-bound (more accumulator chains: TK8 NACC3/4, TK12 NACC2) and what does an
+  # integer sub-scale epilogue (int MLA per block, float per 8 blocks) cost                                          ~3 min
   timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | sed 's/^/   /' ;;
 dsS)
   # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
