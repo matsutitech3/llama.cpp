@@ -3952,7 +3952,8 @@ void ggml_cl_mul_mat_id(ggml_backend_t backend, const ggml_tensor * src0, const 
 //   GGML_OPENCL_COEXEC_CHECK=1: the CPU also computes the GPU's experts and compares them (the output stays the CPU's)
 //   GGML_OPENCL_COEXEC_WG=<work groups> (default: the compute units, at most 64; all must be resident at once)
 //   GGML_OPENCL_COEXEC_IDLE=<idle polls before a resident work group leaves> (default 2^17)
-//   GGML_OPENCL_COEXEC_BACKOFF=<delay iterations between idle polls> (default 32)
+//   GGML_OPENCL_COEXEC_BACKOFF=<delay iterations between idle polls> (default 256; at 32 the polling work groups
+//                    starved the one still computing, so jobs took up to seconds)
 //   GGML_OPENCL_COEXEC_ROTATE_MS=<age at which the resident instance is replaced> (default 100; Windows TDR ~2 s)
 //   GGML_OPENCL_COEXEC_DIAG=<bits> timing diagnostics, results invalid: 1 skip all GPU work, 2 skip activation
 //                    staging, 4 skip the dot products
@@ -3985,7 +3986,7 @@ struct cl_coexec_state {
     bool  persistent = true;
     bool  check      = false;
     bool  disabled   = false;
-    int   n_wg = 16, max_idle = 1 << 17, backoff = 32, diag = 0;
+    int   n_wg = 16, max_idle = 1 << 17, backoff = 256, diag = 0;
     double rotate_us = 100e3;
     char * svm = nullptr;
     int  * ctl = nullptr;
@@ -4565,7 +4566,7 @@ void ggml_cl_coexec_register(ggml_backend_opencl_context * backend_ctx) {
     S.check      = cx_env_int("GGML_OPENCL_COEXEC_CHECK", 0) != 0;
     S.n_wg       = std::min(CX_MAXWG, std::max(1, cx_env_int("GGML_OPENCL_COEXEC_WG", std::max(1, (int) backend_ctx->fa.compute_units))));
     S.max_idle   = std::max(1024, cx_env_int("GGML_OPENCL_COEXEC_IDLE", 1 << 17));
-    S.backoff    = std::max(0, cx_env_int("GGML_OPENCL_COEXEC_BACKOFF", 32));
+    S.backoff    = std::max(0, cx_env_int("GGML_OPENCL_COEXEC_BACKOFF", 256));
     S.rotate_us  = 1e3 * std::max(1, cx_env_int("GGML_OPENCL_COEXEC_ROTATE_MS", 100));
     S.diag       = cx_env_int("GGML_OPENCL_COEXEC_DIAG", 0);
     static ggml_cpu_coexec cx = { cx_submit, cx_wait, nullptr, false };
