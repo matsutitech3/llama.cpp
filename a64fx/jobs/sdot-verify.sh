@@ -143,6 +143,7 @@ set -u
 #   dsAM   : decode: GDN fusions (device fallback) KLD + tg128, MoE down expert-outer A/B                     ~15 min
 #   dsPB   : prefill: kernel issue mix with normal activation scales                                         ~3 min
 #   dsSA   : speculative groundwork: k-token pass cost k=1..16 at depth 256; MTP draft 1..4 acceptance/speed  ~10 min
+#   dsPC   : prefill: kernel issue mix with lane-indexed SDOT variants                                       ~3 min
 #   dsS    : conv alone (token-split) and the persistent MoE sublayer (hierarchical barrier) vs graph        expected ~7 min
 #   dsR    : static decode engine stage 1: one MoE FFN sublayer at decode, ggml graph vs persistent pass   expected ~5 min
 #   dsQ    : the delta-net conv alone at model shape (test-dconv bench), with and without silu, strided vs contiguous rows,
@@ -1035,6 +1036,9 @@ b = dict(rows).get(1)
 for k, ms in rows: print('    k=%2d  %7.2f ms per pass  %5.2fx the 1-token pass  (%6.1f tok/s if all k accepted)' % (k, ms, ms / b if b else 0, k / ms * 1e3))"
   for d in 1 2 3 4; do GGML_SDOT_NUMA_MOVE=1 spec "MTP code draft $d" "$CODE" --spec-draft-n-max $d; done
   for d in 1 2 3; do GGML_SDOT_NUMA_MOVE=1 spec "MTP prose draft $d" "$PROSE" --spec-draft-n-max $d; done ;;
+dsPC)
+  # prefill track: kernel issue mix incl. lane-indexed SDOT variants (2 LD1RQ per token per 32-block instead of 8 broadcasts) ~3 min
+  timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | sed 's/^/   /' ;;
 dsS)
   # after the fixes: the delta-net conv timed alone (token-split streaming) and the persistent MoE sublayer (hierarchical
   # barrier) vs the graph, 48 and 24 threads                                                                          ~7 min
