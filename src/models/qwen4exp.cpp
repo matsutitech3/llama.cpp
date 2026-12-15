@@ -1255,19 +1255,27 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn_linear(
 
 ggml_tensor * llama_model_qwen4exp::graph::build_moe_engine(ggml_tensor * cur, const int il) {
     const auto & L = model.layers[il];
-    if (!cparams.moe_engine || cparams.moe_random_routing || moe_cache != nullptr || (loras && !loras->empty())) return nullptr;
-    if (cur->type != GGML_TYPE_F32 || cur->ne[1] != 1 || ggml_nelements(cur) != cur->ne[0] || !ggml_is_contiguous(cur)) return nullptr;
-    if (!L.ffn_gate_inp || !L.ffn_down_exps || !(L.ffn_gate_up_exps || (L.ffn_gate_exps && L.ffn_up_exps))) return nullptr;
-    if (il >= 0 && il < LLAMA_MAX_LAYERS && hparams.swiglu_clamp_exp[il] > 1e-6f) return nullptr;
+    static const bool dbg = getenv("LLAMA_MOE_ENGINE_DEBUG") != nullptr;
+    auto no = [&](const char * why) -> ggml_tensor * {
+        static int n = 0;
+        if (dbg && cur->ne[1] == 1 && n++ < 3) LLAMA_LOG_INFO("%s: layer %d: graph MoE (%s)\n", __func__, il, why);
+        return nullptr;
+    };
+    if (!cparams.moe_engine) return nullptr;
+    if (cur->ne[1] != 1) return nullptr;   // decode only
+    if (cparams.moe_random_routing || moe_cache != nullptr || (loras && !loras->empty())) return no("random routing, MoE cache or LoRA");
+    if (cur->type != GGML_TYPE_F32 || ggml_nelements(cur) != cur->ne[0] || !ggml_is_contiguous(cur)) return no("input not a contiguous F32 vector");
+    if (!L.ffn_gate_inp || !L.ffn_down_exps || !(L.ffn_gate_up_exps || (L.ffn_gate_exps && L.ffn_up_exps))) return no("missing expert tensors");
+    if (il >= 0 && il < LLAMA_MAX_LAYERS && hparams.swiglu_clamp_exp[il] > 1e-6f) return no("clamped SwiGLU");
     ggml_tensor * ws[] = { L.ffn_gate_inp, L.ffn_gate_up_exps, L.ffn_gate_exps, L.ffn_up_exps, L.ffn_down_exps,
                            L.ffn_gate_shexp, L.ffn_up_shexp, L.ffn_down_shexp, L.ffn_gate_inp_shexp };
     for (ggml_tensor * w : ws) {
-        if (w && (get_weight_scale(w) || get_input_scale(w) || !w->buffer)) return nullptr;
+        if (w && (get_weight_scale(w) || get_input_scale(w) || !w->buffer)) return no("weight or input scale, or no buffer");
     }
     ggml_tensor * args[9] = { cur, L.ffn_gate_inp, L.ffn_gate_up_exps ? L.ffn_gate_up_exps : L.ffn_gate_exps, L.ffn_down_exps,
                               L.ffn_gate_shexp, L.ffn_up_shexp, L.ffn_down_shexp, L.ffn_gate_inp_shexp,
                               L.ffn_gate_up_exps ? nullptr : L.ffn_up_exps };
-    if ((args[4] || args[5] || args[6]) && !(args[4] && args[5] && args[6])) return nullptr;
+    if ((args[4] || args[5] || args[6]) && !(args[4] && args[5] && args[6])) return no("partial shared expert");
     static const char * id = "ggml_internal_sdot_moe";   // GGML_SDOT_MOE_OP_ID in ggml-cpu/sdot/sdot.h
     ggml_tensor * node = ggml_custom_4d(ctx0, GGML_TYPE_F32, cur->ne[0], 1, 1, 1, args, args[8] ? 9 : 8, nullptr, GGML_N_TASKS_MAX, (void *) id);
     node->op_params[GGML_INTERNAL_OP_PARAMS] = (int32_t) n_expert_used;
@@ -1277,7 +1285,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_moe_engine(ggml_tensor * cur, c
     ggml_backend_dev_t dev = ggml_backend_buft_get_device(ggml_backend_buffer_get_type(args[2]->buffer));
     const bool ok = dev && ggml_backend_dev_supports_op(dev, node);
     static bool told[2] = { false, false };
-    if (!told[ok] && getenv("LLAMA_MOE_ENGINE_DEBUG")) {
+    if (!told[ok] && dbg) {
         told[ok] = true;
         LLAMA_LOG_INFO("%s: layer %d: %s (experts %s %s, gate/up %s, router %s, shared expert %s)\n", __func__, il,
             ok ? "MoE FFN as one SDOT engine node" : "MoE engine not supported for these weights, using the graph",
