@@ -1116,6 +1116,15 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsTB)
+  # new baseline with the stalls gone (pinned weights, dsTA: p50 13.24-13.32 ms, max <= 13.63 ms): full op table with weight names,
+  # the per-token budget, and the model's delta-net / attention shapes, to size the mixer-half engine node                    ~6 min
+  $B/bin/llama-completion -m $M -t 48 -n 1 -p hi -lm none -no-cnv 2>&1 | grep -E "print_info: (n_embd|n_layer|n_head|n_head_kv|n_embd_head|ssm_|n_expert|n_ff|hc|ple|n_ctx_train|causal|full_attn|rope)" | head -40 | sed 's/^/   /'
+  out=/tmp/dstb-$$.txt
+  GGML_OP_PROF_NAMES=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 >/dev/null | \
+    awk '/=== GGML_OP_PROF \(/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' > $out
+  echo "== per-token budget"; python3 a64fx/tools/opsum.py 830 < $out
+  echo "== op table (per 64 tokens)"; grep -vE "^SDOT|^$" $out | head -90 | cut -c1-150 | sed 's/^/   /'; rm -f $out ;;
 dsTA)
   # dsSZ: the pin removed the stalls (3/3 pinned runs p90 = p50 + 0.2 ms; unpinned 2/3 stalled, p90 24-46 ms, 6-12 slow graphs with
   # swap-ins), but two pinned runs had p50 14.1 ms instead of 13.3: their load had swapped tiles out (pswpin ~2400-2900 at the final
