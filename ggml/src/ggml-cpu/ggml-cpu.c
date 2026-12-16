@@ -3739,6 +3739,9 @@ static int ggml_cpu_try_fuse_ops(
 struct prof_ent { char key[200]; double comp_us; double wait_us; long n; };
 static struct prof_ent g_prof[PROF_MAX];
 static int  g_prof_n = 0;
+// Last node each CPU thread started, read by the OpenCL crash tracer (GGML_OPENCL_CRASH_TRACE).
+struct ggml_tensor * volatile ggml_crash_cpu_nodes[64];
+
 static int  g_prof_on = -1;
 static int  g_prof_reg = 0;
 static int  g_prof_every = 200;
@@ -3925,6 +3928,7 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
                     struct ggml_tensor * nd = cgraph->nodes[i];
                     if (ggml_op_is_empty(nd->op) || (nd->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) { continue; }
                     const int64_t t0 = g_prof_on ? ggml_time_us() : 0;
+                    ggml_crash_cpu_nodes[state->ith & 63] = nd;
                     ggml_compute_forward(&p1, nd);
                     if (t0) { struct prof_ent * pe = ggml_prof_get(nd); prof_seg_end = ggml_time_us(); pe->comp_us += (double)(prof_seg_end - t0); pe->n++; }
                 }
@@ -3951,6 +3955,7 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         // Try fused ops, fall back to normal compute
         if (g_prof_on < 0) { const char * e = getenv("GGML_OP_PROF"); g_prof_on = (e && *e && *e != '0'); if (g_prof_on && atoi(e) > 1) g_prof_every = atoi(e); }
         const int64_t prof_t0 = (g_prof_on && state->ith == 0) ? ggml_time_us() : 0;
+        ggml_crash_cpu_nodes[state->ith & 63] = node;
         const int n_fused = ggml_cpu_try_fuse_ops(cgraph, node_n, &params, cplan);
         struct ggml_tensor * prof_node = node;
         if (n_fused > 0) {

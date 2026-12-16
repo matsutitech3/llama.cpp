@@ -1118,6 +1118,8 @@ static bool ggml_cl_crash_readable(uint64_t p, size_t n) {
     return p + n <= (uint64_t) mbi.BaseAddress + mbi.RegionSize;
 }
 
+extern "C" ggml_tensor * volatile ggml_crash_cpu_nodes[64];
+
 static void ggml_cl_crash_tensor(const char * tag, const ggml_tensor * t) {
     if (!t || !ggml_cl_crash_readable((uint64_t) t, sizeof(ggml_tensor))) {
         return;
@@ -1132,6 +1134,20 @@ static LONG WINAPI ggml_cl_crash_filter(EXCEPTION_POINTERS * ep) {
     fprintf(stderr, "\nggml-opencl crash: code 0x%08lx at %p, info %llx %llx, hybrid active=%d\n", er->ExceptionCode, er->ExceptionAddress,
             er->NumberParameters > 0 ? (unsigned long long) er->ExceptionInformation[0] : 0ULL,
             er->NumberParameters > 1 ? (unsigned long long) er->ExceptionInformation[1] : 0ULL, g_cl_hy_active.load());
+    for (int i = 0; i < 64; ++i) {
+        const ggml_tensor * c = ggml_crash_cpu_nodes[i];
+        if (c && ggml_cl_crash_readable((uint64_t) c, sizeof(ggml_tensor))) {
+            fprintf(stderr, "cpu thread %d data=%p\n", i, c->data);
+            ggml_cl_crash_tensor(" cpu", c);
+            for (int j = 0; j < 3; ++j) {
+                ggml_cl_crash_tensor("  src", c->src[j]);
+            }
+            if (c->view_src) {
+                fprintf(stderr, "  view_src data=%p offs=%zu\n", c->view_src->data, c->view_offs);
+                ggml_cl_crash_tensor("  vsrc", c->view_src);
+            }
+        }
+    }
     const ggml_tensor * n = g_cl_crash_node;
     if (n) {
         ggml_cl_crash_tensor("node", n);
