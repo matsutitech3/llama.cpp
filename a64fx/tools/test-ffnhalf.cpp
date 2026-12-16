@@ -14,35 +14,39 @@
 #include <vector>
 
 static std::mt19937 rng(11);
-
+static uint64_t xs = 88172645463325252ull;
+static inline float frand(float sd) {   // fast: the full-size weights are ~0.8 G values (std::normal_distribution took minutes on A64FX)
+    xs ^= xs << 13; xs ^= xs >> 7; xs ^= xs << 17;
+    return sd * 3.4641f * ((float) (xs >> 40) / 16777216.0f - 0.5f);   // uniform, standard deviation sd
+}
 static std::vector<uint8_t> rand_q(ggml_type t, int64_t rows, int64_t ncol, float sd) {
     std::vector<float> f(ncol);
-    std::normal_distribution<float> nd(0.f, sd);
     const size_t rb = ggml_row_size(t, ncol);
     std::vector<uint8_t> v(rb * rows);
-    for (int64_t r = 0; r < rows; r++) { for (auto & x : f) x = nd(rng); ggml_quantize_chunk(t, f.data(), v.data() + r * rb, 0, 1, ncol, nullptr); }
+    for (int64_t r = 0; r < rows; r++) { for (auto & x : f) x = frand(sd); ggml_quantize_chunk(t, f.data(), v.data() + r * rb, 0, 1, ncol, nullptr); }
     return v;
 }
 
-static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t NE, int n_used, int64_t F, int64_t Fs, int nth, int reps) {
+static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t NE, int n_used, int64_t F, int64_t Fs, bool merged, std::vector<int> nths, int reps) {
     ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
     const ggml_type WT = GGML_TYPE_Q4_G64;
     ggml_init_params ipw = { 32 * ggml_tensor_overhead(), nullptr, true };
     ggml_context * cw = ggml_init(ipw), * cf = ggml_init(ipw);
     ggml_tensor * wd = ggml_new_tensor_2d(cw, WT, hc * E, n_lo + hc), * wu = ggml_new_tensor_2d(cw, WT, n_lo, hc * E);
-    ggml_tensor * gu = ggml_new_tensor_3d(cw, WT, E, 2 * F, NE), * dn = ggml_new_tensor_3d(cw, WT, F, E, NE);
+    ggml_tensor * gu = ggml_new_tensor_3d(cw, WT, E, (merged ? 2 : 1) * F, NE), * up = merged ? nullptr : ggml_new_tensor_3d(cw, WT, E, F, NE), * dn = ggml_new_tensor_3d(cw, WT, F, E, NE);
     ggml_tensor * sg = ggml_new_tensor_2d(cw, WT, E, Fs), * su = ggml_new_tensor_2d(cw, WT, E, Fs), * sd = ggml_new_tensor_2d(cw, WT, Fs, E);
     ggml_tensor * wn = ggml_new_tensor_2d(cf, GGML_TYPE_F32, E, hc), * rt = ggml_new_tensor_2d(cf, GGML_TYPE_F32, E, NE);
     ggml_tensor * sgi = ggml_new_tensor_1d(cf, GGML_TYPE_F32, E);
     ggml_backend_buffer_t bw = ggml_backend_alloc_ctx_tensors_from_buft(cw, bs), bf = ggml_backend_alloc_ctx_tensors_from_buft(cf, ggml_backend_cpu_buffer_type());
     auto setq = [&](ggml_tensor * t, float s) { auto q = rand_q(WT, ggml_nrows(t), t->ne[0], s); ggml_backend_tensor_set(t, q.data(), 0, q.size()); };
-    setq(wd, 0.05f); setq(wu, 0.05f); setq(gu, 0.05f); setq(dn, 0.05f); setq(sg, 0.05f); setq(su, 0.05f); setq(sd, 0.05f);
+    setq(wd, 0.05f); setq(wu, 0.05f); setq(gu, 0.05f); if (up) setq(up, 0.05f); setq(dn, 0.05f); setq(sg, 0.05f); setq(su, 0.05f); setq(sd, 0.05f);
     std::normal_distribution<float> n1(1.f, 0.1f), n0(0.f, 1.f), nr(0.f, 0.1f);
     auto setf = [&](ggml_tensor * t, std::normal_distribution<float> & d) { std::vector<float> v(ggml_nelements(t)); for (auto & x : v) x = d(rng); ggml_backend_tensor_set(t, v.data(), 0, v.size() * 4); };
     setf(wn, n1); setf(rt, nr); setf(sgi, nr);
     std::vector<float> xv(E * hc); for (auto & v : xv) v = n0(rng);
     const float eps = 1e-6f, w_scale = 1.0f;
-
+    int bad = 0;
+    for (int nth : nths) {
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
     ggml_backend_dev_t cpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
     ggml_init_params ip = { (size_t) 64 << 20, nullptr, false };
@@ -55,8 +59,8 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t NE, int n_used, int6
     hm->op_params[GGML_INTERNAL_OP_PARAMS] = (int32_t) hc; hm->op_params[GGML_INTERNAL_OP_PARAMS + 1] = (int32_t) n_lo;
     memcpy(&hm->op_params[GGML_INTERNAL_OP_PARAMS + 2], &eps, 4);
     ggml_tensor * mixed = ggml_view_2d(c, hm, E, 1, hm->nb[1], 0), * inj = ggml_view_2d(c, hm, hc, 1, hm->nb[1], E * sizeof(float));
-    ggml_tensor * a8[8] = { mixed, rt, gu, dn, sg, su, sd, sgi };
-    ggml_tensor * mo = ggml_custom_4d(c, GGML_TYPE_F32, E, 1, 1, 1, a8, 8, nullptr, GGML_N_TASKS_MAX, (void *) GGML_SDOT_MOE_OP_ID);
+    ggml_tensor * a9r[9] = { mixed, rt, gu, dn, sg, su, sd, sgi, up };
+    ggml_tensor * mo = ggml_custom_4d(c, GGML_TYPE_F32, E, 1, 1, 1, a9r, up ? 9 : 8, nullptr, GGML_N_TASKS_MAX, (void *) GGML_SDOT_MOE_OP_ID);
     mo->op_params[GGML_INTERNAL_OP_PARAMS] = n_used; memcpy(&mo->op_params[GGML_INTERNAL_OP_PARAMS + 1], &w_scale, 4);
     ggml_tensor * ref = ggml_dsv4_hc_post_x(c, mo, x, inj, 2.0f, 1.0f / (float) hc, nullptr, nullptr);
     if (!ggml_backend_dev_supports_op(cpu, hm) || !ggml_backend_dev_supports_op(cpu, mo)) { printf("reference ops not supported\nFAILED\n"); return 1; }
@@ -66,8 +70,8 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t NE, int n_used, int6
     ggml_tensor * fh = ggml_custom_4d(c, GGML_TYPE_F32, E, hc, 1, 1, a9, 9, nullptr, GGML_N_TASKS_MAX, (void *) GGML_SDOT_FFN_HALF_OP_ID);
     fh->op_params[GGML_INTERNAL_OP_PARAMS] = n_used; memcpy(&fh->op_params[GGML_INTERNAL_OP_PARAMS + 1], &w_scale, 4);
     memcpy(&fh->op_params[GGML_INTERNAL_OP_PARAMS + 2], &eps, 4);
-    const uintptr_t sp = (uintptr_t) sgi, np = (uintptr_t) wn;
-    memcpy(&fh->op_params[GGML_INTERNAL_OP_PARAMS + 3], &sp, sizeof(sp)); memcpy(&fh->op_params[GGML_INTERNAL_OP_PARAMS + 5], &np, sizeof(np));
+    static ggml_sdot_ffn_half_extra ex; ex = { sgi, wn, up };
+    const uintptr_t ep = (uintptr_t) &ex; memcpy(&fh->op_params[GGML_INTERNAL_OP_PARAMS + 3], &ep, sizeof(ep));
     if (!ggml_backend_dev_supports_op(cpu, fh)) { printf("ffn half E=%lld: supports_op NO\nFAILED\n", (long long) E); return 1; }
     ggml_cgraph * go = ggml_new_graph(c); ggml_build_forward_expand(go, fh);
     ggml_backend_graph_compute(be, gr);
@@ -77,16 +81,21 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t NE, int n_used, int6
     for (int64_t i = 0; i < E * hc; i++) { const double d = o[i] - r[i]; se += d * d; sr += (double) r[i] * r[i]; }
     const double rel = std::sqrt(se / (sr + 1e-30));
     const bool ok = rel < 1e-5;
-    printf("ffn half E=%lld hc=%lld n_lo=%lld experts=%lld used=%d F=%lld Fs=%lld nth=%d: rel_rms %.2e %s\n", (long long) E, (long long) hc,
-           (long long) n_lo, (long long) NE, n_used, (long long) F, (long long) Fs, nth, rel, ok ? "OK" : "FAIL");
-    if (reps > 0) {
+    printf("ffn half E=%lld hc=%lld n_lo=%lld experts=%lld used=%d F=%lld Fs=%lld gate/up %s nth=%d: rel_rms %.2e %s\n", (long long) E, (long long) hc,
+           (long long) n_lo, (long long) NE, n_used, (long long) F, (long long) Fs, merged ? "merged" : "separate", nth, rel, ok ? "OK" : "FAIL");
+    fflush(stdout);
+    bad += !ok;
+    if (reps > 0 && nth == nths.back()) {
         for (int i = 0; i < 50; i++) { ggml_backend_graph_compute(be, gr); ggml_backend_graph_compute(be, go); }
         int64_t t0 = ggml_time_us(); for (int i = 0; i < reps; i++) ggml_backend_graph_compute(be, gr); const double tr = (double) (ggml_time_us() - t0) / reps;
         t0 = ggml_time_us(); for (int i = 0; i < reps; i++) ggml_backend_graph_compute(be, go); const double tf = (double) (ggml_time_us() - t0) / reps;
-        printf("FFNHALF_BENCH nth=%d: three nodes %.1f us, one node %.1f us per call (each includes one graph launch; weights rotate only within L2/HBM as reused)\n", nth, tr, tf);
+        printf("FFNHALF_BENCH nth=%d: three nodes %.1f us, one node %.1f us per call (one graph launch each, same inputs every call)\n", nth, tr, tf);
+        fflush(stdout);
     }
-    ggml_free(c); ggml_backend_free(be); ggml_backend_buffer_free(bw); ggml_backend_buffer_free(bf); ggml_free(cw); ggml_free(cf);
-    return ok ? 0 : 1;
+    ggml_free(c); ggml_backend_free(be);
+    }
+    ggml_backend_buffer_free(bw); ggml_backend_buffer_free(bf); ggml_free(cw); ggml_free(cf);
+    return bad;
 }
 
 int main() {
@@ -94,10 +103,11 @@ int main() {
     const int reps = getenv("FFNHALF_BENCH") ? atoi(getenv("FFNHALF_BENCH")) : 0;
     int bad = 0;
     if (getenv("FFNHALF_SMALL")) {
-        for (int nth : {1, 4, 8}) bad += run(256, 4, 64, 16, 4, 128, 128, nth, 0);
-        bad += run(512, 2, 128, 8, 2, 64, 64, 8, 0);
-    } else {
-        for (int nth : {1, 12, 48}) bad += run(2048, 4, 256, 256, 8, 512, 512, nth, nth == 48 ? reps : 0);
+        bad += run(256, 4, 64, 16, 4, 128, 128, true, {1, 4, 8}, 0);
+        bad += run(512, 2, 128, 8, 2, 64, 64, false, {8}, 0);
+    } else {   // the model's shapes, 64 of its 256 experts
+        bad += run(2048, 4, 256, 64, 8, 512, 512, false, {1, 12, 48}, reps);
+        bad += run(2048, 4, 256, 64, 8, 512, 512, true, {48}, 0);
     }
     printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
     return bad != 0;

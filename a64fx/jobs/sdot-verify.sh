@@ -1116,6 +1116,29 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsSJ)
+  # rerun of dsSI after the fix: the FFN half node now takes separate expert gate/up (the model's layout; dsSI never built the node:
+  # no debug line, CUSTOM calls unchanged) and the test builds its weights once (dsSI: killed at 600 s with its output buffered).
+  # token engine, stage 3a: the FFN half of every layer as one node (hc mix -> MoE + gated shared expert -> hc combine; was three
+  # nodes and their barriers) and the hc up weights placed in the HBM of the CMG that reads them (was 3/4 remote).
+  # (1) test-ffnhalf: correctness at 1/12/48 threads, one node vs three nodes per call; (2) model KLD at -ub 1, FFN half on vs off;
+  # (3) tg128 at depth 256 mirrored: new / FFN half off / placement off; (4) the decode budget per token (new)            ~22 min
+  echo "== test-ffnhalf"; FFNHALF_BENCH=2000 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $B/test-ffnhalf 2>&1 | sed 's/^/   /'
+  D=/tmp/dssj-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 -ub 1 --chunks 3"
+  LLAMA_FFN_HALF=0 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld 2>&1 | grep -E "Final estimate" | sed 's/.*Final/== base (FFN half off, -ub 1): Final/'
+  echo "-- FFN half on"; LLAMA_MOE_ENGINE_DEBUG=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence 2>&1 | \
+    grep -E "build_ffn_half|Mean +PPL\(Q\)/PPL|Mean +KLD|Same top p" | sed 's/  */ /g; s/^/     /'; rm -rf $D
+  echo "== tg128 @ d256 tok/s (mirrored)"
+  for c in new ffnoff placeoff placeoff ffnoff new; do
+    case $c in new) e="LLAMA_FFN_HALF=1";; ffnoff) e="LLAMA_FFN_HALF=0";; placeoff) e="GGML_SDOT_HCUP_PLACE=0";; esac
+    printf "   %-24s" "$e"; env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 5 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+  done
+  out=/tmp/dssj-$$.txt
+  GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 >/dev/null | \
+    awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' > $out
+  echo "== per-token budget (new)"; python3 a64fx/tools/opsum.py 830 < $out
+  echo "== op table, top rows (per 64 tokens)"; head -n 16 $out | cut -c1-150 | sed 's/^/   /'; rm -f $out ;;
 dsSI)
   # token engine, stage 3a: the FFN half of every layer as one node (hc mix -> MoE + gated shared expert -> hc combine; was three
   # nodes and their barriers) and the hc up weights placed in the HBM of the CMG that reads them (was 3/4 remote).

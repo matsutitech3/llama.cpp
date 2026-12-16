@@ -5,6 +5,9 @@
 
 #include <algorithm>
 #include <cinttypes>
+#include <cstring>
+#include <deque>
+#include <mutex>
 
 // bad metadata must be catchable: GGML_ASSERT aborts the whole process
 static void qwen4exp_require_nonzero(const llama_model_loader & ml, llm_kv kid, uint32_t value) {
@@ -1413,24 +1416,45 @@ ggml_tensor * llama_model_qwen4exp::graph::build_moe_engine(ggml_tensor * cur, c
 // stage 3 of the decode engine (one token): hc mix -> MoE FFN with the gated shared expert -> hc combine as one SDOT node, in place of
 // three engine/fused nodes with their barriers. Needs the same conditions as the hc mix and MoE engine nodes, merged gate_up experts.
 // LLAMA_FFN_HALF=0 disables.
+// the weights past a custom op's 9 sources, read in place by the node (same layout as ggml_sdot_ffn_half_extra in ggml-cpu/sdot/sdot.h)
+struct qwen4exp_ffn_half_extra { const ggml_tensor * sh_gate_inp, * hc_norm, * up; };
+
 ggml_tensor * llama_model_qwen4exp::graph::build_ffn_half(ggml_tensor * res_hc, const int il) {
     static const bool on = !(getenv("LLAMA_FFN_HALF") && atoi(getenv("LLAMA_FFN_HALF")) == 0);
     static const bool dbg = getenv("LLAMA_MOE_ENGINE_DEBUG") != nullptr;
     const auto & L = model.layers[il];
     const int64_t hc = hparams.dsv4_hc_mult;
-    if (!on || !cparams.moe_engine || !cparams.hc_engine || !cparams.fused_dsv4_hc_post_x || !cparams.fused_dsv4_hc_pre || il < 0) return nullptr;
-    if (res_hc->ne[2] != 1 || res_hc->type != GGML_TYPE_F32 || !ggml_is_contiguous(res_hc) || res_hc->ne[1] != hc) return nullptr;
-    if (cparams.moe_random_routing || moe_cache != nullptr || (loras && !loras->empty())) return nullptr;
-    if (!L.ffn_gate_inp || !L.ffn_gate_up_exps || !L.ffn_down_exps || !L.hc_ffn_down_inject || !L.hc_ffn_up || !L.hc_ffn_norm) return nullptr;
-    if (il < LLAMA_MAX_LAYERS && hparams.swiglu_clamp_exp[il] > 1e-6f) return nullptr;
-    if ((L.ffn_gate_shexp || L.ffn_up_shexp || L.ffn_down_shexp) && !(L.ffn_gate_shexp && L.ffn_up_shexp && L.ffn_down_shexp)) return nullptr;
-    ggml_tensor * ws[] = { L.ffn_gate_inp, L.ffn_gate_up_exps, L.ffn_down_exps, L.ffn_gate_shexp, L.ffn_up_shexp, L.ffn_down_shexp,
-                           L.ffn_gate_inp_shexp, L.hc_ffn_down_inject, L.hc_ffn_up };
+    auto no = [&](const char * why) -> ggml_tensor * {
+        static int n = 0;
+        if (dbg && res_hc->ne[2] == 1 && n++ < 2) fprintf(stderr, "%s: layer %d: separate nodes (%s)\n", __func__, il, why);
+        return nullptr;
+    };
+    if (!on || il < 0) return nullptr;
+    if (res_hc->ne[2] != 1) return nullptr;   // decode only
+    if (!cparams.moe_engine || !cparams.hc_engine || !cparams.fused_dsv4_hc_post_x || !cparams.fused_dsv4_hc_pre) return no("an engine or fusion is off");
+    if (res_hc->type != GGML_TYPE_F32 || !ggml_is_contiguous(res_hc) || res_hc->ne[1] != hc) return no("streams not contiguous F32");
+    if (cparams.moe_random_routing || moe_cache != nullptr || (loras && !loras->empty())) return no("random routing, MoE cache or LoRA");
+    if (!L.ffn_gate_inp || !L.ffn_down_exps || !(L.ffn_gate_up_exps || (L.ffn_gate_exps && L.ffn_up_exps))) return no("missing expert tensors");
+    if (!L.hc_ffn_down_inject || !L.hc_ffn_up || !L.hc_ffn_norm) return no("missing hc tensors");
+    if (il < LLAMA_MAX_LAYERS && hparams.swiglu_clamp_exp[il] > 1e-6f) return no("clamped SwiGLU");
+    if ((L.ffn_gate_shexp || L.ffn_up_shexp || L.ffn_down_shexp) && !(L.ffn_gate_shexp && L.ffn_up_shexp && L.ffn_down_shexp)) return no("partial shared expert");
+    ggml_tensor * ws[] = { L.ffn_gate_inp, L.ffn_gate_up_exps, L.ffn_gate_exps, L.ffn_up_exps, L.ffn_down_exps, L.ffn_gate_shexp, L.ffn_up_shexp,
+                           L.ffn_down_shexp, L.ffn_gate_inp_shexp, L.hc_ffn_down_inject, L.hc_ffn_up };
     for (ggml_tensor * w : ws) {
-        if (w && (get_weight_scale(w) || get_input_scale(w) || !w->buffer)) return nullptr;
+        if (w && (get_weight_scale(w) || get_input_scale(w) || !w->buffer)) return no("weight or input scale, or no buffer");
     }
-    if (L.hc_ffn_norm->type != GGML_TYPE_F32 || !ggml_is_contiguous(L.hc_ffn_norm)) return nullptr;
-    ggml_tensor * args[9] = { res_hc, L.hc_ffn_down_inject, L.hc_ffn_up, L.ffn_gate_inp, L.ffn_gate_up_exps, L.ffn_down_exps,
+    if (L.hc_ffn_norm->type != GGML_TYPE_F32 || !ggml_is_contiguous(L.hc_ffn_norm)) return no("hc norm not contiguous F32");
+    // per-layer extras live as long as the process (the model's tensors outlive every graph built from them)
+    static std::mutex mx; static std::deque<qwen4exp_ffn_half_extra> pool;
+    const qwen4exp_ffn_half_extra want = { L.ffn_gate_inp_shexp, L.hc_ffn_norm, L.ffn_gate_up_exps ? nullptr : L.ffn_up_exps };
+    const qwen4exp_ffn_half_extra * ex = nullptr;
+    {
+        std::lock_guard<std::mutex> lk(mx);
+        for (const auto & e : pool) if (!memcmp(&e, &want, sizeof(want))) { ex = &e; break; }
+        if (!ex) { pool.push_back(want); ex = &pool.back(); }
+    }
+    ggml_tensor * gate = L.ffn_gate_up_exps ? L.ffn_gate_up_exps : L.ffn_gate_exps;
+    ggml_tensor * args[9] = { res_hc, L.hc_ffn_down_inject, L.hc_ffn_up, L.ffn_gate_inp, gate, L.ffn_down_exps,
                               L.ffn_gate_shexp, L.ffn_up_shexp, L.ffn_down_shexp };
     const int n_args = L.ffn_gate_shexp ? 9 : 6;
     static const char * id = "ggml_internal_sdot_ffn_half";   // GGML_SDOT_FFN_HALF_OP_ID in ggml-cpu/sdot/sdot.h
@@ -1440,11 +1464,9 @@ ggml_tensor * llama_model_qwen4exp::graph::build_ffn_half(ggml_tensor * res_hc, 
     memcpy(&node->op_params[GGML_INTERNAL_OP_PARAMS + 1], &w_scale, sizeof(float));
     const float eps = hparams.f_norm_rms_eps;
     memcpy(&node->op_params[GGML_INTERNAL_OP_PARAMS + 2], &eps, sizeof(float));
-    // two weights ride in op_params (a custom op takes at most 9 sources): F32 host tensors, read in place
-    const uintptr_t sgi = (uintptr_t) L.ffn_gate_inp_shexp, wn = (uintptr_t) L.hc_ffn_norm;
-    memcpy(&node->op_params[GGML_INTERNAL_OP_PARAMS + 3], &sgi, sizeof(sgi));
-    memcpy(&node->op_params[GGML_INTERNAL_OP_PARAMS + 5], &wn, sizeof(wn));
-    ggml_backend_dev_t dev = ggml_backend_buft_get_device(ggml_backend_buffer_get_type(L.ffn_gate_up_exps->buffer));
+    const uintptr_t exp = (uintptr_t) ex;
+    memcpy(&node->op_params[GGML_INTERNAL_OP_PARAMS + 3], &exp, sizeof(exp));
+    ggml_backend_dev_t dev = ggml_backend_buft_get_device(ggml_backend_buffer_get_type(gate->buffer));
     const bool ok = dev && ggml_backend_dev_supports_op(dev, node);
     static bool told[2] = { false, false };
     if (dbg && !told[ok]) { told[ok] = true; fprintf(stderr, "%s: layer %d: %s\n", __func__, il, ok ? "FFN half as one SDOT node" : "FFN half not supported, using separate nodes"); }

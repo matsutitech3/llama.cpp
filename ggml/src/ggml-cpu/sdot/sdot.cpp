@@ -2992,9 +2992,9 @@ extern "C" void ggml_sdot_hc_mix_op_compute(struct ggml_tensor * dst, int ith, i
 // ---- stage 3: the FFN half of a layer as one node (hc mix -> MoE -> hc combine), internal op GGML_SDOT_FFN_HALF_OP_ID ----
 // The graph ran it as three nodes (hc mix, MoE, DSV4_HC_POST_X) with their barriers and executor steps (dsSH: 905 executed nodes and
 // 2.2 ms outside any op per token). Here one wait_all between the mix and the MoE; the combine runs on the MoE's last-phase tiles.
-static const ggml_tensor * ffn_half_ptr(const ggml_tensor * op, int k) {   // k = 3: sh_gate_inp, 5: hc w_norm
-    uintptr_t v = 0; memcpy(&v, &op->op_params[GGML_INTERNAL_OP_PARAMS + k], sizeof(v));
-    return (const ggml_tensor *) v;
+static const ggml_sdot_ffn_half_extra * ffn_half_x(const ggml_tensor * op) {
+    uintptr_t v = 0; memcpy(&v, &op->op_params[GGML_INTERNAL_OP_PARAMS + 3], sizeof(v));
+    return (const ggml_sdot_ffn_half_extra *) v;
 }
 extern "C" bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor * op) {
     static const bool on = !(getenv("GGML_SDOT_FFN_HALF_OP") && atoi(getenv("GGML_SDOT_FFN_HALF_OP")) == 0);
@@ -3003,7 +3003,8 @@ extern "C" bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor * op) {
     if (!x || x->type != GGML_TYPE_F32 || !ggml_is_contiguous(x) || x->ne[2] != 1 || x->ne[3] != 1) return false;
     const int64_t E = x->ne[0], hc = x->ne[1];
     if (op->ne[0] != E || op->ne[1] != hc || ggml_nelements(op) != E * hc || hc < 1 || hc > 8 || E > moe_engine::KMAX) return false;
-    const ggml_tensor * wd = op->src[1], * wn = ffn_half_ptr(op, 5);
+    const ggml_sdot_ffn_half_extra * ex = ffn_half_x(op);
+    const ggml_tensor * wd = op->src[1], * wn = ex ? ex->hc_norm : nullptr;
     if (!wd || !wn) return false;
     // the hc mix part, checked as its own op
     ggml_tensor hm = *op;
@@ -3020,7 +3021,8 @@ extern "C" bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor * op) {
     ggml_tensor xv = *x; xv.ne[1] = 1; xv.nb[2] = xv.nb[3] = xv.nb[1];
     for (int i = 0; i < GGML_MAX_SRC; i++) mo.src[i] = nullptr;
     mo.src[0] = &xv; mo.src[1] = op->src[3]; mo.src[2] = op->src[4]; mo.src[3] = op->src[5];
-    mo.src[4] = op->src[6]; mo.src[5] = op->src[7]; mo.src[6] = op->src[8]; mo.src[7] = const_cast<ggml_tensor *>(ffn_half_ptr(op, 3));
+    mo.src[4] = op->src[6]; mo.src[5] = op->src[7]; mo.src[6] = op->src[8]; mo.src[7] = const_cast<ggml_tensor *>(ex->sh_gate_inp);
+    mo.src[8] = const_cast<ggml_tensor *>(ex->up);
     mo.op_params[GGML_INTERNAL_OP_PARAMS] = op->op_params[GGML_INTERNAL_OP_PARAMS];
     mo.op_params[GGML_INTERNAL_OP_PARAMS + 1] = op->op_params[GGML_INTERNAL_OP_PARAMS + 1];
     return ggml_sdot_moe_op_supported(&mo);
@@ -3030,7 +3032,8 @@ extern "C" void ggml_sdot_ffn_half_op_compute(struct ggml_tensor * dst, int ith,
     const ggml_tensor * x = dst->src[0];
     const int64_t E = x->ne[0], hc = x->ne[1];
     float eps; memcpy(&eps, &dst->op_params[GGML_INTERNAL_OP_PARAMS + 2], sizeof(float));
-    const ggml_tensor * wd = dst->src[1], * wu = dst->src[2], * wn = ffn_half_ptr(dst, 5);
+    const ggml_sdot_ffn_half_extra * ex = ffn_half_x(dst);
+    const ggml_tensor * wd = dst->src[1], * wu = dst->src[2], * wn = ex->hc_norm;
     const int32_t n_lo = (int32_t) (wd->ne[1] - hc);
     float * mix = c->fmix;
     if (sdot_is_g64(wd)) hc_mix_core<2>(c, x, wn, wd, wu, n_lo, eps, mix, ith, nth);
@@ -3038,7 +3041,7 @@ extern "C" void ggml_sdot_ffn_half_op_compute(struct ggml_tensor * dst, int ith,
     moe_engine::wait_all(c, ith);
     ggml_sdot_moe_layer L = {};
     L.router = dst->src[3]; L.gate = dst->src[4]; L.down = dst->src[5];
-    L.sh_gate = dst->src[6]; L.sh_up = dst->src[7]; L.sh_down = dst->src[8]; L.sh_gate_inp = ffn_half_ptr(dst, 3); L.up = nullptr;
+    L.sh_gate = dst->src[6]; L.sh_up = dst->src[7]; L.sh_down = dst->src[8]; L.sh_gate_inp = ex->sh_gate_inp; L.up = ex->up;
     L.n_used = dst->op_params[GGML_INTERNAL_OP_PARAMS];
     memcpy(&L.w_scale, &dst->op_params[GGML_INTERNAL_OP_PARAMS + 1], sizeof(float));
     L.comb_res = (const float *) x->data; L.comb_dst = (float *) dst->data; L.comb_inj = mix + E; L.comb_hc = (int) hc;

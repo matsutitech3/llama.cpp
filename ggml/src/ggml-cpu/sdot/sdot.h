@@ -55,9 +55,14 @@ void ggml_sdot_moe_op_compute(struct ggml_tensor * dst, int ith, int nth);
 #define GGML_SDOT_HC_MIX_OP_ID "ggml_internal_sdot_hc_mix"
 // stage 3 (token engine), FFN half of a layer as one node, the internal op "ggml_internal_sdot_ffn_half": hc mix -> MoE FFN (+ gated
 // shared expert) -> hc combine. src (9, the most a custom op takes): x F32 [E, hc] (residual streams), hc W_di [hc*E, n_lo + hc],
-// hc W_up, router, merged gate_up, down, sh_gate, sh_up, sh_down (or the last three NULL). op_params[GGML_INTERNAL_OP_PARAMS] = n_used,
-// [+1] = w_scale (f32), [+2] = rms eps (f32), [+3..+4] = sh_gate_inp (const ggml_tensor *, F32 [E], or 0), [+5..+6] = hc w_norm
-// (const ggml_tensor *, F32 [E, hc]). dst F32 [E, hc]: the new streams
+// hc W_up, router, gate_up (merged) or gate, down, sh_gate, sh_up, sh_down (or the last three NULL). op_params[GGML_INTERNAL_OP_PARAMS]
+// = n_used, [+1] = w_scale (f32), [+2] = rms eps (f32), [+3..+4] = const struct ggml_sdot_ffn_half_extra * (model lifetime): the
+// weights past the 9 sources. dst F32 [E, hc]: the new streams
+struct ggml_sdot_ffn_half_extra {   // same layout as the copy in src/models/qwen4exp.cpp
+    const struct ggml_tensor * sh_gate_inp;   // F32 [E] or NULL
+    const struct ggml_tensor * hc_norm;       // F32 [E, hc]
+    const struct ggml_tensor * up;            // separate expert up (gate in src 4), or NULL with merged gate_up
+};
 #define GGML_SDOT_FFN_HALF_OP_ID "ggml_internal_sdot_ffn_half"
 bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor * op);
 void ggml_sdot_ffn_half_op_compute(struct ggml_tensor * dst, int ith, int nth);
