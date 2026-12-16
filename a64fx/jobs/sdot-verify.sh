@@ -1116,6 +1116,22 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsSX)
+  # dsSW: dropping the files' cache after the load changed nothing (stalls with it on and off: 3 of 6 runs, p90 30-84 ms), and the
+  # counters span the whole process, load included. Now measured per decode graph (GGML_OP_PROF_RU=1): each thread's involuntary
+  # context switches (preempted) and major/minor faults, and per graph the kswapd scanning, memory-pressure stall time and the CPU
+  # ticks / last CPU of kswapd0-3. Tells "kswapd runs on a compute core" from "a thread faults on a reclaimed page" from neither.
+  # Per-node free memory before and after. Four op-profiled decode runs                                                   ~9 min
+  nodefree() { for f in /sys/devices/system/node/node*/meminfo; do awk '/MemFree|FilePages/{printf "%s %s=%.1fG ", $1, $3, $4/1048576}' $f; echo; done | sed 's/^/     /'; }
+  for r in 1 2 3 4; do out=/tmp/dssx-$$.txt
+    echo "== run $r, free before:"; nodefree
+    GGML_OP_PROF_RU=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 > /dev/null 2> $out
+    grep -E "dropped the model files" $out | sed 's/^.*: dropped/   dropped/'
+    awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' $out > $out.p
+    python3 a64fx/tools/opsum.py 830 < $out.p | head -n 2
+    grep -A48 "GGML_OP_PROF_RU" $out.p | grep -E "^=== GGML_OP_PROF_RU|^  " | cut -c1-260
+    echo "   free after:"; nodefree; rm -f $out $out.p
+  done ;;
 dsSW)
   # stalls = kswapd (dsSV: all three stalled runs had the most kswapd scanning, 139-187 K pages vs 85-91 K in the clean ones; a
   # CMG-0 thread slow in B/C each time). The model load reads ~30 GB through the page cache on a 32 GB node, and kswapd keeps

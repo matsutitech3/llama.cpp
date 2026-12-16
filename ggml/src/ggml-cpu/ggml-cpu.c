@@ -3823,6 +3823,108 @@ static long g_prof_graphs = 0;
 // GGML_OP_PROF: time spent outside the graph (llama.cpp graph build, allocation, input / output copies) between two decode graphs
 static double g_gc_gap_us = 0, g_gc_wall_us = 0; static long g_gc_n = 0; static int64_t g_gc_last_end = 0;
 static float g_gc_walls[4096];   // per-graph wall (us) of the profiled graphs: median and tail
+// GGML_OP_PROF_RU=1 (with GGML_OP_PROF): per decode graph, what each compute thread suffered (getrusage(RUSAGE_THREAD): involuntary
+// context switches = preempted, major / minor page faults) and what the kernel did meanwhile (/proc/vmstat kswapd scanning,
+// /proc/pressure/memory stall time, CPU ticks of each kswapd and the CPU it last ran on). Printed for the slow graphs at exit.
+// It tells a preempted thread (kswapd or another task on its core) from a faulting one (reclaimed or migrated weight pages).
+struct ru_rec { float wall; int niv, nv, maj, minf; int nt; unsigned char t[8], tniv[8], tmaj[8]; long long scan, steal, direct, psome, pfull; int kt[8]; short kc[8]; };
+static struct ru_rec g_ru[4096];
+static int g_ru_on = -1;
+#if defined(__linux__)
+#include <sys/resource.h>
+#include <dirent.h>
+#include <fcntl.h>
+struct ru_cum { long niv, nv, maj, minf; char pad[256 - 4 * sizeof(long)]; };
+static struct ru_cum g_ru_cum[256], g_ru_prev[256];
+static int g_ksw_pid[8], g_ksw_n = -1;
+static void ru_thread_sample(int ith) {   // each compute thread, end of its part of a decode graph
+#ifdef RUSAGE_THREAD
+    if (ith >= 256) return;
+    struct rusage u; if (getrusage(RUSAGE_THREAD, &u) != 0) return;
+    g_ru_cum[ith].niv = u.ru_nivcsw; g_ru_cum[ith].nv = u.ru_nvcsw; g_ru_cum[ith].maj = u.ru_majflt; g_ru_cum[ith].minf = u.ru_minflt;
+#else
+    (void) ith;
+#endif
+}
+static void ru_threads_collect(int nth, long idx) {   // thread 0 after the graph's last barrier: per-thread deltas of this graph
+    if (idx < 0 || idx >= 4096) return;
+    struct ru_rec * r = &g_ru[idx]; memset(r, 0, sizeof(*r));
+    for (int i = 0; i < nth && i < 256; i++) {
+        const long dn = g_ru_cum[i].niv - g_ru_prev[i].niv, dv = g_ru_cum[i].nv - g_ru_prev[i].nv;
+        const long dm = g_ru_cum[i].maj - g_ru_prev[i].maj, df = g_ru_cum[i].minf - g_ru_prev[i].minf;
+        g_ru_prev[i] = g_ru_cum[i];
+        r->niv += dn; r->nv += dv; r->maj += dm; r->minf += df;
+        if ((dn > 0 || dm > 0) && r->nt < 8) { r->t[r->nt] = i; r->tniv[r->nt] = dn > 255 ? 255 : dn; r->tmaj[r->nt] = dm > 255 ? 255 : dm; r->nt++; }
+    }
+}
+static long long ru_read_key(const char * path, const char * key) {
+    char buf[8192]; int fd = open(path, O_RDONLY); if (fd < 0) return -1;
+    ssize_t n = read(fd, buf, sizeof(buf) - 1); close(fd); if (n <= 0) return -1; buf[n] = 0;
+    const size_t kl = strlen(key);
+    for (char * p = buf; p && *p; p = strchr(p, '\n'), p = p ? p + 1 : NULL) if (!strncmp(p, key, kl) && p[kl] == ' ') return atoll(p + kl + 1);
+    return -1;
+}
+static long long ru_psi_total(const char * which) {   // "some avg10=.. avg60=.. avg300=.. total=N"
+    char buf[512]; int fd = open("/proc/pressure/memory", O_RDONLY); if (fd < 0) return -1;
+    ssize_t n = read(fd, buf, sizeof(buf) - 1); close(fd); if (n <= 0) return -1; buf[n] = 0;
+    char * p = strstr(buf, which); if (!p) return -1; p = strstr(p, "total="); return p ? atoll(p + 6) : -1;
+}
+static void ru_ksw_find(void) {
+    g_ksw_n = 0; DIR * d = opendir("/proc"); if (!d) return; struct dirent * e;
+    while ((e = readdir(d)) && g_ksw_n < 8) {
+        if (e->d_name[0] < '0' || e->d_name[0] > '9') continue;
+        char p[300], c[32] = {0}; snprintf(p, sizeof(p), "/proc/%s/comm", e->d_name);
+        int fd = open(p, O_RDONLY); if (fd < 0) continue; ssize_t n = read(fd, c, sizeof(c) - 1); close(fd);
+        if (n > 6 && !strncmp(c, "kswapd", 6)) { int k = atoi(c + 6); if (k >= 0 && k < 8) { g_ksw_pid[k] = atoi(e->d_name); if (k + 1 > g_ksw_n) g_ksw_n = k + 1; } }
+    }
+    closedir(d);
+}
+static void ru_ksw_stat(int k, long long * ticks, int * cpu) {
+    *ticks = -1; *cpu = -1; if (!g_ksw_pid[k]) return;
+    char p[64], buf[1024]; snprintf(p, sizeof(p), "/proc/%d/stat", g_ksw_pid[k]);
+    int fd = open(p, O_RDONLY); if (fd < 0) return; ssize_t n = read(fd, buf, sizeof(buf) - 1); close(fd); if (n <= 0) return; buf[n] = 0;
+    char * q = strrchr(buf, ')'); if (!q) return; q += 2;   // field 3 onwards
+    long long f[40] = {0}; int i = 3; char * save = NULL;
+    for (char * t = strtok_r(q, " ", &save); t && i < 40; t = strtok_r(NULL, " ", &save), i++) f[i] = atoll(t);
+    *ticks = f[14] + f[15]; *cpu = (int) f[39];
+}
+static void ru_system_sample(long idx, float wall) {   // main thread, after the graph's wall is known
+    static long long ps = -1, pst, pd, pps, ppf, pk[8];
+    if (g_ksw_n < 0) ru_ksw_find();
+    const long long sc = ru_read_key("/proc/vmstat", "pgscan_kswapd"), st = ru_read_key("/proc/vmstat", "pgsteal_kswapd");
+    const long long dr = ru_read_key("/proc/vmstat", "pgscan_direct"), so = ru_psi_total("some"), fu = ru_psi_total("full");
+    long long kt[8]; int kc[8]; for (int k = 0; k < g_ksw_n; k++) ru_ksw_stat(k, &kt[k], &kc[k]);
+    if (idx >= 0 && idx < 4096 && ps >= 0) {
+        struct ru_rec * r = &g_ru[idx]; r->wall = wall;
+        r->scan = sc - ps; r->steal = st - pst; r->direct = dr - pd; r->psome = so - pps; r->pfull = fu - ppf;
+        for (int k = 0; k < g_ksw_n; k++) { r->kt[k] = (int) (kt[k] - pk[k]); r->kc[k] = (short) kc[k]; }
+    }
+    ps = sc; pst = st; pd = dr; pps = so; ppf = fu; for (int k = 0; k < g_ksw_n; k++) pk[k] = kt[k];
+}
+static void ru_dump(long n, float p50) {
+    fprintf(stderr, "=== GGML_OP_PROF_RU: graphs slower than 1.5 x p50 (%.0f us); kswapd ticks are 10 ms, kswapdN@cpu = last CPU it ran on ===\n", p50);
+    double fs[6] = {0}, ss[6] = {0}; long nf = 0, ns = 0; int shown = 0;
+    for (long i = 1; i < n && i < 4096; i++) {   // record 0 holds deltas since before the skip
+        const struct ru_rec * r = &g_ru[i]; const int slow = r->wall > 1.5f * p50;
+        double * a = slow ? ss : fs; a[0] += r->niv; a[1] += r->maj; a[2] += r->minf; a[3] += r->scan; a[4] += r->psome; a[5] += r->nv; if (slow) ns++; else nf++;
+        if (!slow || shown >= 40) continue;
+        shown++;
+        fprintf(stderr, "  g%-4ld %6.1f ms  invol-csw %3d  majflt %3d  minflt %4d  scan %6lld steal %6lld direct %4lld  psi some %6lld full %6lld us  ksw",
+                i, r->wall / 1000, r->niv, r->maj, r->minf, r->scan, r->steal, r->direct, r->psome, r->pfull);
+        for (int k = 0; k < g_ksw_n; k++) fprintf(stderr, " %d:%d@%d", k, r->kt[k], r->kc[k]);
+        fprintf(stderr, "  thr");
+        for (int j = 0; j < r->nt; j++) fprintf(stderr, " %d(c%d,f%d)", r->t[j], r->tniv[j], r->tmaj[j]);
+        fprintf(stderr, "\n");
+    }
+    if (nf) fprintf(stderr, "  fast graphs (%ld): per graph invol-csw %.2f  majflt %.2f  minflt %.1f  vol-csw %.1f  kswapd scan %.0f  psi some %.0f us\n", nf, fs[0]/nf, fs[1]/nf, fs[2]/nf, fs[5]/nf, fs[3]/nf, fs[4]/nf);
+    if (ns) fprintf(stderr, "  slow graphs (%ld): per graph invol-csw %.2f  majflt %.2f  minflt %.1f  vol-csw %.1f  kswapd scan %.0f  psi some %.0f us\n", ns, ss[0]/ns, ss[1]/ns, ss[2]/ns, ss[5]/ns, ss[3]/ns, ss[4]/ns);
+}
+#else
+static void ru_thread_sample(int ith) { (void) ith; }
+static void ru_threads_collect(int nth, long idx) { (void) nth; (void) idx; }
+static void ru_system_sample(long idx, float wall) { (void) idx; (void) wall; }
+static void ru_dump(long n, float p50) { (void) n; (void) p50; }
+#endif
 static void ggml_prof_dump(void) {
     static struct prof_ent tmp[PROF_MAX]; memcpy(tmp, g_prof, sizeof(g_prof)); int n0 = g_prof_n;
     double tc=0, tw=0;
@@ -3834,6 +3936,7 @@ static void ggml_prof_dump(void) {
         long n = g_gc_n < 4096 ? g_gc_n : 4096; float v[4096]; memcpy(v, g_gc_walls, n * sizeof(float));
         for (long i = 1; i < n; i++) { float x = v[i]; long j = i - 1; while (j >= 0 && v[j] > x) { v[j + 1] = v[j]; j--; } v[j + 1] = x; }
         fprintf(stderr, "=== per decode graph wall: min %.0f  p50 %.0f  p90 %.0f  max %.0f us ===\n", v[0], v[n / 2], v[(n * 9) / 10], v[n - 1]);
+        if (g_ru_on > 0) ru_dump(n, v[n / 2]);
     }
     fprintf(stderr, "%-78s %9s %9s %7s %9s %6s %7s\n", "op[type,shape,mode]", "comp_ms", "wait_ms", "calls", "us/call", "TOPS", "GB/s");
     for (int k=0;k<g_prof_n;k++){
@@ -4389,6 +4492,10 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
     GGML_PRINT_DEBUG("thread #%d compute-done cplan %p last-graph %d\n", state->ith, (const void *)cplan, state->last_graph);
 #endif
 
+    if (g_ru_on < 0 && state->ith == 0) { const char * e = getenv("GGML_OP_PROF_RU"); g_ru_on = e && atoi(e) > 0; }
+    const int ru_graph = g_ru_on > 0 && g_prof_on > 0 && cgraph->n_nodes > 1000;
+    if (ru_graph) ru_thread_sample(state->ith);
+
     ggml_barrier(state->threadpool);
 
     if (g_prof_on > 0 && state->ith == 0) {
@@ -4396,6 +4503,7 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         static long skip = -1; if (skip < 0) { const char * e = getenv("GGML_OP_PROF_SKIP"); skip = e ? atol(e) : 0; }
         ++g_prof_graphs;
         if (skip > 0 && g_prof_graphs == skip) { g_prof_n = 0; g_gc_gap_us = g_gc_wall_us = 0; g_gc_n = 0; }
+        if (ru_graph) ru_threads_collect(params.nth, g_gc_n);
         if ((g_prof_graphs % g_prof_every) == 0) { ggml_prof_dump(); }
     }
     if (state->ith == 0 && cgraph->n_nodes > 1000) { if (trace_on) ggml_trace_dump(); g_trace_seen++; }
@@ -4722,7 +4830,9 @@ enum ggml_status ggml_graph_compute(struct ggml_cgraph * cgraph, struct ggml_cpl
         ggml_threadpool_free(threadpool);
     }
 
-    if (gc_t_in) { g_gc_last_end = ggml_time_us(); g_gc_wall_us += (double)(g_gc_last_end - gc_t_in); if (g_gc_n < 4096) g_gc_walls[g_gc_n] = (float) (g_gc_last_end - gc_t_in); g_gc_n++; }
+    if (gc_t_in) { g_gc_last_end = ggml_time_us(); g_gc_wall_us += (double)(g_gc_last_end - gc_t_in); if (g_gc_n < 4096) g_gc_walls[g_gc_n] = (float) (g_gc_last_end - gc_t_in);
+                   if (g_ru_on > 0) ru_system_sample(g_gc_n, (float) (g_gc_last_end - gc_t_in));
+                   g_gc_n++; }
     return ret;
 }
 

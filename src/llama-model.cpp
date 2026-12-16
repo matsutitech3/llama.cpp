@@ -2210,7 +2210,7 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
             if (v != last) { last = v; quiet_since = ggml_time_us(); }
             else if (ggml_time_us() - quiet_since >= 300000) break;
         }
-        LLAMA_LOG_INFO("%s: dropped the model files' page cache; kswapd scanned %lld pages in %.2f s after the load\n", __func__,
+        fprintf(stderr, "%s: dropped the model files' page cache; kswapd scanned %lld pages in %.2f s after the load\n", __func__,
                        last >= 0 ? last - start : 0, (ggml_time_us() - t0) / 1e6);
     }
 #endif
