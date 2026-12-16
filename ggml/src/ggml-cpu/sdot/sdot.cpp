@@ -2504,7 +2504,11 @@ static inline float dot_f32(const float * a, const float * b, int64_t n) {
     svfloat32_t s0 = svdup_n_f32(0), s1 = s0, s2 = s0, s3 = s0;
     const int64_t vl = svcntw();
     int64_t i = 0;
+    // a (the router row, cold in HBM) prefetched 8 lines (2 KB) ahead: without it the row streamed at ~4 GB/s per thread, one miss at
+    // a time (dsST: phase A2, 8 router rows per thread, 10.8 us mean, 21 us for the slowest thread; 2 MB per layer)
+    for (int64_t j = 0; j < 8 * 64 && j < n; j += 64) __builtin_prefetch(a + j, 0, 3);
     for (; i + 4 * vl <= n; i += 4 * vl) {
+        __builtin_prefetch(a + i + 8 * 64, 0, 3);
         s0 = svmla_f32_x(pt, s0, svld1_f32(pt, a + i), svld1_f32(pt, b + i));
         s1 = svmla_f32_x(pt, s1, svld1_f32(pt, a + i + vl), svld1_f32(pt, b + i + vl));
         s2 = svmla_f32_x(pt, s2, svld1_f32(pt, a + i + 2 * vl), svld1_f32(pt, b + i + 2 * vl));

@@ -1116,6 +1116,19 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsSU)
+  # (1) stalls: dsST had them on fx02 too (3 of 4 runs; slow threads 5/10 in group 0, in the FFN half's B/C phases), so not fx01.
+  # Suspect: the decode PLE row read-ahead worker (GGML_ROWS_PREFETCH_DECODE, default on), an unpinned 49th thread doing direct I/O
+  # every token next to 48 pinned spinning threads (the same co-scheduling that cost 10 ms slices before the OpenMP team).
+  # (2) router rows: dot_f32 now prefetches the row 2 KB ahead (phase A2 was ~4 GB/s per thread, the logit burst changed nothing).
+  # Six op-profiled decode runs alternating read-ahead on/off: token distribution, GET_ROWS (PLE) cost, phase table   ~13 min
+  for r in 1 2 3; do for m in 1 0; do out=/tmp/dssu-$$.txt
+    GGML_ROWS_PREFETCH_DECODE=$m GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 > /dev/null 2> $out
+    echo "== run $r, GGML_ROWS_PREFETCH_DECODE=$m"
+    awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' $out > $out.p
+    python3 a64fx/tools/opsum.py 830 < $out.p | head -n 2; grep -E "GET_ROWS\[q4_g64" $out.p | cut -c1-150 | sed 's/^/   /'
+    awk '/persistent per-phase/{f=1} f' $out | grep -E "A[12]?: |B: wait|C: down|sum of" | sed 's/^/   /'; rm -f $out $out.p
+  done; done ;;
 dsST)
   # phase A of the FFN half (dsSS: prefetching its data under the hc mix moved it only 13.4 -> 11.8 us, wait unchanged ~19 us, so
   # it is not read latency). Now timed in two parts (A1 shared gate/up pairs, A2 router rows) and the router's logits stored per
