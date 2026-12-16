@@ -1116,6 +1116,24 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsTD)
+  # dsTC: the mixer half node took decode to 86.7-87.2 tok/s (75.8-76.2 off, graph p50 11.45 vs 13.11 ms) and matches the separate
+  # nodes' ops in test-mixer (2.5e-7, also vs a graph of the model's own ops), but the model's KLD at -ub 1 was 0.044 (same top p
+  # 94.4%), not ~0. (1) LLAMA_MIXER_HALF=2: the node runs on copies of the states beside the separate nodes, and a check node
+  # compares the block outputs per layer and token: math/race in the node (large at some calls) vs state plumbing (all ~1e-7);
+  # (2) KLD bisect at -ub 1: node on with graph reuse disabled, and node on at 12 threads                                    ~10 min
+  D=/tmp/dstd-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  echo "== shadow check (LLAMA_MIXER_HALF=2, -ub 1, one chunk)"
+  LLAMA_MIXER_HALF=2 timeout -s KILL 900 $B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 -ub 1 --chunks 1 2>&1 | \
+    grep -E "mixer check|Final estimate" | head -80 | cut -c1-400 | sed 's/^/   /'
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 -ub 1 --chunks 3"
+  LLAMA_MIXER_HALF=0 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld 2>&1 | grep -E "Final estimate" | sed 's/.*Final/== base (mixer half off): Final/'
+  for e in "LLAMA_MIXER_HALF=1" "LLAMA_MIXER_HALF=1 LLAMA_GRAPH_REUSE_DISABLE=1" "LLAMA_MIXER_HALF=0 LLAMA_GRAPH_REUSE_DISABLE=1"; do
+    echo "-- $e"; env $e timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence 2>&1 | \
+      grep -E "Mean +KLD|Same top p" | sed 's/  */ /g; s/^/     /'
+  done
+  echo "-- LLAMA_MIXER_HALF=1, 12 threads"; timeout -s KILL 900 ${PP/-t 48/-t 12} --kl-divergence-base $D/base.kld --kl-divergence 2>&1 | grep -E "Mean +KLD|Same top p" | sed 's/  */ /g; s/^/     /'
+  rm -rf $D ;;
 dsTC)
   # token engine, stage 3b: the mixer half of each delta-net layer (30 of 40) as one node: hc mix -> in_proj + beta/alpha -> conv +
   # SiLU + q/k L2 (conv state updated in place) -> gated delta rule (state updated in place) -> gated norm -> ssm_out -> hc combine.

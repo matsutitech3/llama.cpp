@@ -90,6 +90,48 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t Hk, int64_t Hv, int6
         if (!ggml_backend_dev_supports_op(cpu, hm)) { printf("hc mix reference not supported\nFAILED\n"); return 1; }
         if (!ggml_backend_dev_supports_op(cpu, mn)) { printf("mixer E=%lld: supports_op NO\nFAILED\n", (long long) E); return 1; }
         ggml_cgraph * go = ggml_new_graph(c); ggml_build_forward_expand(go, mn);
+        // reference 2: the model's separate nodes (as build_layer_attn_linear builds them for one token), own copies of the states
+        ggml_tensor * gcs = ggml_new_tensor_1d(c, GGML_TYPE_F32, (dc - 1) * n_qkv), * gss = ggml_new_tensor_1d(c, GGML_TYPE_F32, S * S * Hv);
+        memcpy(gcs->data, cs0.data(), cs0.size() * 4); memcpy(gss->data, ss0.data(), ss0.size() * 4);
+        ggml_tensor * gout = nullptr, * gnew = nullptr, * gconv_store = nullptr, * gconv_src = nullptr, * gconv_silu = nullptr, * gdn_o = nullptr;
+        {
+            auto internal = [&](const char * id, ggml_tensor ** args, int n, int64_t ne0, int64_t ne1) {
+                return ggml_custom_4d(c, GGML_TYPE_F32, ne0, ne1, 1, 1, args, n, nullptr, GGML_N_TASKS_MAX, (void *) id); };
+            ggml_tensor * gq = ggml_view_2d(c, qkvz, n_qkv, 1, qkvz->nb[1], 0);
+            ggml_tensor * gz = ggml_view_2d(c, qkvz, n_z, 1, qkvz->nb[1], n_qkv * sizeof(float));
+            ggml_tensor * ga3[3] = { ba, dt, A };
+            ggml_tensor * gates = internal("ggml_internal_gdn_gates", ga3, 3, 2 * Hv, 1);
+            ggml_tensor * beta = ggml_view_4d(c, gates, 1, Hv, 1, 1, 4, 4 * Hv, 4 * Hv, 0);
+            ggml_tensor * gate = ggml_view_4d(c, gates, 1, Hv, 1, 1, 4, 4 * Hv, 4 * Hv, 4 * Hv);
+            ggml_tensor * st = ggml_reshape_3d(c, gcs, dc - 1, n_qkv, 1);
+            ggml_tensor * cin = ggml_concat(c, st, ggml_transpose(c, ggml_reshape_3d(c, gq, n_qkv, 1, 1)), 0);
+            gconv_src = cin;
+            gconv_store = ggml_cpy(c, ggml_view_2d(c, cin, dc - 1, n_qkv, cin->nb[1], cin->nb[0]), ggml_reshape_2d(c, gcs, dc - 1, n_qkv));
+            ggml_tensor * conv = ggml_silu(c, ggml_ssm_conv(c, cin, cwt));
+            gconv_silu = conv;
+            ggml_tensor * a1[1] = { conv };
+            ggml_tensor * qk = internal("ggml_internal_gdn_qk_l2", a1, 1, 2 * Hk * S, 1);
+            qk->op_params[GGML_INTERNAL_OP_PARAMS] = (int32_t) Hk; qk->op_params[GGML_INTERNAL_OP_PARAMS + 1] = (int32_t) S;
+            memcpy(&qk->op_params[GGML_INTERNAL_OP_PARAMS + 2], &eps, 4);
+            ggml_tensor * q4 = ggml_view_4d(c, qk, S, Hk, 1, 1, 4 * S, 4 * S * Hk, 4 * 2 * S * Hk, 0);
+            ggml_tensor * k4 = ggml_view_4d(c, qk, S, Hk, 1, 1, 4 * S, 4 * S * Hk, 4 * 2 * S * Hk, 4 * S * Hk);
+            ggml_tensor * v4 = ggml_view_4d(c, conv, S, Hv, 1, 1, 4 * S, conv->nb[1], conv->nb[1], 4 * 2 * S * Hk);
+            ggml_tensor * s4 = ggml_reshape_4d(c, gss, S, S, Hv, 1);
+            ggml_tensor * r = ggml_gated_delta_net_ext(c, q4, k4, v4, gate, beta, s4, nullptr, nullptr, nullptr, nullptr, false);
+            ggml_tensor * o = ggml_view_2d(c, r, S, Hv, 4 * S, 0);
+            gdn_o = o;
+            gnew = ggml_cpy(c, ggml_view_1d(c, r, S * S * Hv, 4 * S * Hv), gss);
+            ggml_tensor * o2 = ggml_cont(c, o);
+            ggml_tensor * z2 = ggml_view_2d(c, gz, S, Hv, 4 * S, 0);
+            ggml_tensor * a3[3] = { o2, nw, z2 };
+            ggml_tensor * ng = internal("ggml_internal_gdn_norm_gate", a3, 3, S, Hv);
+            memcpy(&ng->op_params[GGML_INTERNAL_OP_PARAMS], &eps, 4);
+            ggml_tensor * y = ggml_mul_mat(c, wo, ggml_reshape_2d(c, ng, Kd, 1));
+            ggml_tensor * inj = ggml_view_2d(c, hm, hc, 1, hm->nb[1], E * sizeof(float));
+            gout = ggml_dsv4_hc_post_x(c, y, x, inj, 2.0f, 1.0f / (float) hc, nullptr, nullptr);
+        }
+        ggml_cgraph * g3 = ggml_new_graph_custom(c, 4096, false);
+        ggml_build_forward_expand(g3, gout); ggml_build_forward_expand(g3, gconv_store); ggml_build_forward_expand(g3, gnew);
 
         if (!ba_q) { ba_host.resize(E * 2 * Hv); memcpy(ba_host.data(), wba->data, ba_host.size() * 4); }
         std::vector<double> rcs(cs0.begin(), cs0.end()), rss(ss0.begin(), ss0.end());
@@ -145,6 +187,20 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t Hk, int64_t Hv, int6
             }
             // the node (x still holds token t's streams; cs, ss carry the node's own states)
             ggml_backend_graph_compute(be, go);
+            ggml_backend_graph_compute(be, g3);
+            {
+                const double e3 = rel_rms((const float *) gout->data, (const float *) mn->data, E * hc);
+                std::vector<float> dn(E * hc), dg(E * hc);
+                for (int64_t i = 0; i < E * hc; i++) { dn[i] = ((const float *) mn->data)[i] - xin[t][i]; dg[i] = ((const float *) gout->data)[i] - xin[t][i]; }
+                std::vector<float> cvf(cv.begin(), cv.end()), of(o.begin(), o.end());
+                // conv + silu before the L2 of q/k: compare v channels only (the graph's conv output is pre-L2)
+                const double ev = rel_rms((const float *) gconv_silu->data + 2 * Hk * S, cvf.data() + 2 * Hk * S, Hv * S);
+                const double eo = rel_rms((const float *) gdn_o->data, of.data(), Kd);
+                printf("  token %d vs separate graph nodes: streams %.2e, block output %.2e, conv state %.2e, recurrent state %.2e | v after conv %.2e, delta-rule out %.2e\n", t, e3,
+                       rel_rms(dn.data(), dg.data(), dg.size()), rel_rms((const float *) cs->data, (const float *) gcs->data, cs0.size()),
+                       rel_rms((const float *) ss->data, (const float *) gss->data, ss0.size()), ev, eo);
+                worst = std::max(worst, rel_rms(dn.data(), dg.data(), dg.size()));
+            }
             std::vector<float> rcsf(rcs.begin(), rcs.end()), rssf(rss.begin(), rss.end());
             const double e_out = rel_rms((const float *) mn->data, ref.data(), ref.size());
             const double e_cs = rel_rms((const float *) cs->data, rcsf.data(), rcsf.size()), e_ss = rel_rms((const float *) ss->data, rssf.data(), rssf.size());

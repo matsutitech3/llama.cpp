@@ -505,6 +505,22 @@ ggml_tensor * llama_model_qwen4exp::graph::build_hc_combine(
     return cur;
 }
 
+// LLAMA_MIXER_HALF=2: compares the mixer half node's block output (node - input streams) with the separate nodes' one, per layer
+static double g_mxchk_worst[512]; static long g_mxchk_n[512]; static int g_mxchk_lines = 0;
+static void qwen4exp_mixer_check(ggml_tensor * dst, int ith, int, void * ud) {
+    if (ith != 0) return;
+    const int il = (int) (intptr_t) ud;
+    const float * a = (const float *) dst->src[0]->data, * b = (const float *) dst->src[1]->data, * r = (const float *) dst->src[2]->data;
+    const int64_t n = ggml_nelements(dst->src[1]);
+    double se = 0, sr = 0;
+    for (int64_t i = 0; i < n; i++) { const double da = (double) a[i] - r[i], db = (double) b[i] - r[i]; se += (da - db) * (da - db); sr += db * db; }
+    const double e = std::sqrt(se / (sr + 1e-30));
+    static bool reg = false;
+    if (!reg) { reg = true; atexit([] { fprintf(stderr, "mixer check: worst block-output rel_rms per layer:"); for (int l = 0; l < 512; l++) if (g_mxchk_n[l]) fprintf(stderr, " %d:%.1e", l, g_mxchk_worst[l]); fprintf(stderr, "\n"); }); }
+    if (il >= 0 && il < 512) { g_mxchk_worst[il] = std::max(g_mxchk_worst[il], e); g_mxchk_n[il]++; }
+    if (g_mxchk_lines < 64 && (e > 1e-4 || g_mxchk_lines < 8)) { g_mxchk_lines++; fprintf(stderr, "mixer check: layer %d call %ld: block output rel_rms %.2e\n", il, il >= 0 && il < 512 ? g_mxchk_n[il] : 0L, e); }
+}
+
 llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
     llm_build_delta_net_base(params) {
     const int64_t hc = hparams.dsv4_hc_mult;
@@ -565,7 +581,12 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
 
         // decode: the whole mixer half of a delta-net layer (hc mix, in_proj, conv, delta rule, gated norm, ssm_out, hc combine) as one
         // engine node (token engine, stage 3)
-        ggml_tensor * mh = hparams.is_recr(il) ? build_mixer_half(inp->get_recr(), res_hc, inp_out_ids, il) : nullptr;
+        // LLAMA_MIXER_HALF=2 (check): the node runs on copies of the states next to the separate nodes, and a check node compares the
+        // two block outputs per layer (printed; per-layer worst at exit)
+        static const int mh_mode = getenv("LLAMA_MIXER_HALF") ? atoi(getenv("LLAMA_MIXER_HALF")) : 1;
+        ggml_tensor * mh_shadow = (mh_mode == 2 && hparams.is_recr(il)) ? build_mixer_half(inp->get_recr(), res_hc, inp_out_ids, il, true) : nullptr;
+        ggml_tensor * res_in = res_hc;
+        ggml_tensor * mh = (mh_mode != 2 && hparams.is_recr(il)) ? build_mixer_half(inp->get_recr(), res_hc, inp_out_ids, il) : nullptr;
         if (mh) {
             res_hc = mh;
             cb(res_hc, "mixer_half", il);
@@ -598,6 +619,11 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
             }
 
             res_hc = build_hc_combine(res_hc, cur, attn_mix.inject, il);
+            if (mh_shadow) {
+                ggml_tensor * a3[3] = { mh_shadow, res_hc, res_in };
+                ggml_tensor * chk = ggml_custom_4d(ctx0, GGML_TYPE_F32, 1, 1, 1, 1, a3, 3, qwen4exp_mixer_check, 1, (void *) (intptr_t) il);
+                ggml_build_forward_expand(gf, chk);
+            }
         }
 
         // decode: the whole FFN half (hc mix, MoE with the shared expert, hc combine) as one engine node (token engine, stage 3)
@@ -1427,7 +1453,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_moe_engine(ggml_tensor * cur, c
 // the weights past a custom op's 9 sources, read in place by the node (same layout as ggml_sdot_ffn_half_extra in ggml-cpu/sdot/sdot.h)
 struct qwen4exp_mixer_extra { const ggml_tensor * hc_norm, * dt, * a, * conv_w, * norm_w; };   // = ggml_sdot_mixer_extra
 
-ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half(llm_graph_input_rs * inp, ggml_tensor * res_hc, ggml_tensor * inp_out_ids, const int il) {
+ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half(llm_graph_input_rs * inp, ggml_tensor * res_hc, ggml_tensor * inp_out_ids, const int il, bool shadow) {
     static const bool on = !(getenv("LLAMA_MIXER_HALF") && atoi(getenv("LLAMA_MIXER_HALF")) == 0);
     static const bool dbg = getenv("LLAMA_MOE_ENGINE_DEBUG") != nullptr;
     const auto & L = model.layers[il];
@@ -1462,6 +1488,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half(llm_graph_input_rs *
     if (it == rs_rows.end()) it = rs_rows.emplace(conv_states_all, build_rs(inp, conv_states_all, conv_states_all->ne[0], 1)).first;
     ggml_tensor * cst = it->second;
     ggml_tensor * sst = build_rs(inp, ssm_states_all, hparams.n_embd_s(), 1);
+    if (shadow) { cst = ggml_dup(ctx0, cst); sst = ggml_dup(ctx0, sst); }   // LLAMA_MIXER_HALF=2: the node updates copies only
 
     static std::mutex mx; static std::deque<qwen4exp_mixer_extra> pool;
     const qwen4exp_mixer_extra want = { L.hc_attn_norm, L.ssm_dt, L.ssm_a, L.ssm_conv1d, L.ssm_norm };
