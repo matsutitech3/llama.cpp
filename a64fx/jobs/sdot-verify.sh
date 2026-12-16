@@ -1116,6 +1116,20 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsSK)
+  # dsSJ contradiction: tg128 with the FFN half node on ran at 68-70 tok/s (14.3 ms/token), but the op-profiled run of the same build
+  # took 25.0 ms/token with the node at ~300 us/call (98 us in test-ffnhalf). Is it the profiler with this node, or slow runs?
+  # (1) tg128 @ d256, 5 reps each, mean and stddev, mirrored on/off; (2) op-profiled runs with the node on and off, budget lines only;
+  # (3) the node under the profiler with GGML_HBAR_YIELD=0 (no sched_yield in the engine's spins)                         ~12 min
+  tgs() { printf "   %-28s" "$1"; shift; env "$@" GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 5 -o jsonl 2>/dev/null | \
+    python3 -c "import sys,json; [print('%.2f +/- %.2f tok/s' % (d['avg_ts'], d['stddev_ts'])) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))]"; }
+  echo "== tg128 @ d256"
+  tgs "FFN half on" LLAMA_FFN_HALF=1; tgs "FFN half off" LLAMA_FFN_HALF=0; tgs "FFN half off" LLAMA_FFN_HALF=0; tgs "FFN half on" LLAMA_FFN_HALF=1
+  prof() { echo "== op-profiled: $1"; shift; out=/tmp/dssk-$$.txt
+    env "$@" GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 >/dev/null | \
+      awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' > $out
+    python3 a64fx/tools/opsum.py 830 < $out | head -n 4; grep -E "CUSTOM" $out | cut -c1-150 | sed 's/^/   /'; rm -f $out; }
+  prof "FFN half on" LLAMA_FFN_HALF=1; prof "FFN half off" LLAMA_FFN_HALF=0; prof "FFN half on, GGML_HBAR_YIELD=0" LLAMA_FFN_HALF=1 GGML_HBAR_YIELD=0 ;;
 dsSJ)
   # rerun of dsSI after the fix: the FFN half node now takes separate expert gate/up (the model's layout; dsSI never built the node:
   # no debug line, CUSTOM calls unchanged) and the test builds its weights once (dsSI: killed at 600 s with its output buffered).
