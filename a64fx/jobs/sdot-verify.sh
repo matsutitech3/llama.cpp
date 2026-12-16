@@ -1116,6 +1116,36 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsTE)
+  # dsTD: the shadow check (node beside the separate nodes, same inputs and states each call) agrees to 2-4e-7 on most calls, with
+  # rare calls at 1e-4..1.8e-3 on random layers: an activation that lands on an int8 rounding boundary flips by one step when its
+  # input differs by 1e-7 (summation order). Graph reuse plays no part. Is KLD 0.044 then the model's own sensitivity to such
+  # rounding noise? Noise floor at -ub 1 against the same base (mixer off): equally valid runs that only change summation order
+  # (GGML_SPLITK=0: decode matvecs without stream-K; 12 threads), next to the mixer half node                              ~10 min
+  D=/tmp/dste-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 -ub 1 --chunks 3"
+  LLAMA_MIXER_HALF=0 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld 2>&1 | grep -E "Final estimate" | sed 's/.*Final/== base (mixer half off, 48 threads): Final/'
+  kl() { echo "-- $1"; shift; env "$@" --kl-divergence-base $D/base.kld --kl-divergence 2>&1 | grep -E "Mean +PPL\(Q\)/PPL|Mean +KLD|Same top p" | sed 's/  */ /g; s/^/     /'; }
+  kl "mixer off, GGML_SPLITK=0" LLAMA_MIXER_HALF=0 GGML_SPLITK=0 timeout -s KILL 900 $PP
+  kl "mixer off, 12 threads" LLAMA_MIXER_HALF=0 timeout -s KILL 900 ${PP/-t 48/-t 12}
+  kl "mixer on" LLAMA_MIXER_HALF=1 timeout -s KILL 900 $PP
+  rm -rf $D ;;
+dsTF)
+  # mixer half node, round 2 (dsTC in the model: conv+silu+l2 13.5 us (max 19) + 7.8 us wait, delta rule 19 us + 22.6 us wait,
+  # norm+quant 15 us): conv + SiLU vectorized over 16 channels (SVE exp, state/weights deinterleaved by svld3/svld4) and split evenly
+  # over threads; q/k L2 folded into the delta rule; two state rows per step; gated norm vectorized. (1) test-mixer + phase table;
+  # (2) the model's phase table (GGML_MOE_PROF=1); (3) op-profiled decode budget; (4) tg128 @ d256 mirrored on/off        ~14 min
+  echo "== test-mixer"; MIXER_BENCH=2000 GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $B/test-mixer 2>&1 | grep -vE "^  token" | sed 's/^/   /'
+  echo "== engine phase tables in the model (GGML_MOE_PROF=1, d256, 96 tokens)"
+  GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 | grep -A11 "mixer half node" | sed 's/^/   /'
+  out=/tmp/dstf-$$.txt
+  GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 >/dev/null | \
+    awk '/=== GGML_OP_PROF \(/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' > $out
+  echo "== per-token budget"; python3 a64fx/tools/opsum.py 830 < $out | head -n 9; grep -E "CUSTOM" $out | cut -c1-150 | sed 's/^/   /'; rm -f $out
+  echo "== tg128 @ d256 tok/s (mirrored)"
+  for e in LLAMA_MIXER_HALF=1 LLAMA_MIXER_HALF=0 LLAMA_MIXER_HALF=0 LLAMA_MIXER_HALF=1; do
+    printf "   %-24s" "$e"; env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 5 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+  done ;;
 dsTD)
   # dsTC: the mixer half node took decode to 86.7-87.2 tok/s (75.8-76.2 off, graph p50 11.45 vs 13.11 ms) and matches the separate
   # nodes' ops in test-mixer (2.5e-7, also vs a graph of the model's own ops), but the model's KLD at -ub 1 was 0.044 (same top p

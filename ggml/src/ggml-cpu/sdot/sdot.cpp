@@ -3350,28 +3350,37 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     wait_all(c, ith);
     MP(3);
 
-    // 4. causal conv over the conv state (updated in place) + SiLU, per head of S channels: q heads, k heads (L2-normalized), v heads
+    // 4. causal conv over the conv state (updated in place) + SiLU, channels split evenly over all threads in groups of 16 (dsTC: per
+    // head of 128 channels, 64 heads over 48 threads, scalar expf: 13.5 us mean, 19 us for the slowest thread). The q/k L2 moved to 5.
     {
         float * cst = (float *) dst->src[6]->data;
         const float * cw = (const float *) ex->conv_w->data;
-        const int64_t U = 2 * Hk + Hv, u0 = U * ith / nth, u1 = U * (ith + 1) / nth;
-        for (int64_t u = u0; u < u1; u++) {
-            float * y = c->mcv + u * S;
-            for (int64_t i = 0; i < S; i++) {
-                const int64_t ch = u * S + i;
+        const int64_t NG = n_qkv / 16, g0 = NG * ith / nth, g1 = NG * (ith + 1) / nth;
+        if (dc == 4) {
+            for (int64_t gi = g0; gi < g1; gi++) {
+                const int64_t ch = gi * 16;
+                const svfloat32x3_t st = svld3_f32(p32, cst + ch * 3);
+                const svfloat32x4_t wv = svld4_f32(p32, cw + ch * 4);
+                const v_f32 xin = svld1_f32(p32, c->mqkvz + ch);
+                const v_f32 s0 = svget3_f32(st, 0), s1 = svget3_f32(st, 1), s2 = svget3_f32(st, 2);
+                v_f32 acc = svmul_f32_x(p32, s0, svget4_f32(wv, 0));
+                acc = svmla_f32_x(p32, acc, s1, svget4_f32(wv, 1));
+                acc = svmla_f32_x(p32, acc, s2, svget4_f32(wv, 2));
+                acc = svmla_f32_x(p32, acc, xin, svget4_f32(wv, 3));
+                svst3_f32(p32, cst + ch * 3, svcreate3_f32(s1, s2, xin));
+                svst1_f32(p32, c->mcv + ch, ggml_v_silu(p32, acc));
+            }
+        } else {
+            for (int64_t ch = g0 * 16; ch < g1 * 16; ch++) {
                 float * st = cst + ch * (dc - 1);
                 const float * wc = cw + ch * dc;
                 const float xin = c->mqkvz[ch];
-                float acc = xin * wc[dc - 1];
+                float acc = 0;
                 for (int64_t j = 0; j < dc - 1; j++) acc += st[j] * wc[j];
+                acc += xin * wc[dc - 1];
                 for (int64_t j = 0; j + 1 < dc - 1; j++) st[j] = st[j + 1];
                 st[dc - 2] = xin;
-                y[i] = acc / (1.0f + expf(-acc));
-            }
-            if (u < 2 * Hk) {
-                double sum = 0; for (int64_t i = 0; i < S; i++) sum += (double) (y[i] * y[i]);
-                const float sc = 1.0f / sqrtf((float) sum + eps);
-                for (int64_t i = 0; i < S; i++) y[i] *= sc;
+                c->mcv[ch] = acc / (1.0f + expf(-acc));
             }
         }
     }
@@ -3379,7 +3388,8 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     wait_all(c, ith);
     MP(5);
 
-    // 5. gated delta rule on 16-row items of the state, contiguous per thread (so per CMG): S_new = g S + delta k^T, o = (g qS + delta kq) / sqrt(S)
+    // 5. gated delta rule on 16-row items of the state, contiguous per thread (so per CMG): S_new = g S + delta k^T,
+    // o = (g qS + delta kq) / sqrt(S), with q, k L2-normalized here (per head, when a thread's items enter it). Two rows at a time.
     {
         float * st_all = (float *) dst->src[7]->data;
         const int64_t RB = 16, per = S / RB, items = Hv * per, i0 = items * ith / nth, i1 = items * (ith + 1) / nth;
@@ -3391,35 +3401,52 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         }
         const float scale = 1.0f / sqrtf((float) S);
         const int NV = (int) (S / 16);
-        int64_t hprev = -1; float gq = 0, beta = 0, kq = 0; const float * q = nullptr, * k = nullptr, * v = nullptr;
+        alignas(256) float qn[512], kn[512];
+        int64_t hprev = -1; float gq = 0, beta = 0, kq = 0; const float * v = nullptr;
+        auto dot = [&](const float * a, const float * b) {
+            v_f32 x0 = svdup_n_f32(0.0f), x1 = x0;
+            for (int vv = 0; vv < NV; vv += 2) { x0 = svmla_f32_x(p32, x0, svld1_f32(p32, a + vv * 16), svld1_f32(p32, b + vv * 16));
+                                                 x1 = svmla_f32_x(p32, x1, svld1_f32(p32, a + vv * 16 + 16), svld1_f32(p32, b + vv * 16 + 16)); }
+            return svaddv_f32(p32, svadd_f32_x(p32, x0, x1));
+        };
         for (int64_t it = i0; it < i1; it++) {
             const int64_t h = it / per, j0 = (it % per) * RB;
             if (h != hprev) {
                 hprev = h;
                 const int64_t kh = h % Hk;
-                q = c->mcv + kh * S; k = c->mcv + (Hk + kh) * S; v = c->mcv + 2 * Hk * S + h * S;
+                const float * q = c->mcv + kh * S, * k = c->mcv + (Hk + kh) * S;
+                v = c->mcv + 2 * Hk * S + h * S;
+                const float sq = 1.0f / sqrtf(dot(q, q) + eps), sk = 1.0f / sqrtf(dot(k, k) + eps);
+                for (int vv = 0; vv < NV; vv++) {
+                    svst1_f32(p32, qn + vv * 16, svmul_n_f32_x(p32, svld1_f32(p32, q + vv * 16), sq));
+                    svst1_f32(p32, kn + vv * 16, svmul_n_f32_x(p32, svld1_f32(p32, k + vv * 16), sk));
+                }
                 beta = 1.0f / (1.0f + expf(-c->mba[h]));
                 const float xa = c->mba[Hv + h] + ((const float *) ex->dt->data)[h];
                 gq = expf(((xa > 20.0f) ? xa : log1pf(expf(xa))) * ((const float *) ex->a->data)[h]);
-                v_f32 a = svdup_n_f32(0.0f);
-                for (int vv = 0; vv < NV; vv++) a = svmla_f32_x(p32, a, svld1_f32(p32, k + vv * 16), svld1_f32(p32, q + vv * 16));
-                kq = svaddv_f32(p32, a);
+                kq = dot(kn, qn);
             }
             float * srow = st_all + h * S * S + j0 * S;
             float * o = c->mo + h * S + j0;
-            for (int64_t r = 0; r < RB; r++, srow += S) {
-                v_f32 ak0 = svdup_n_f32(0.0f), ak1 = ak0, aq0 = ak0, aq1 = ak0;
-                for (int vv = 0; vv < NV; vv += 2) {
-                    const v_f32 s0 = svld1_f32(p32, srow + vv * 16), s1 = svld1_f32(p32, srow + vv * 16 + 16);
-                    ak0 = svmla_f32_x(p32, ak0, s0, svld1_f32(p32, k + vv * 16)); ak1 = svmla_f32_x(p32, ak1, s1, svld1_f32(p32, k + vv * 16 + 16));
-                    aq0 = svmla_f32_x(p32, aq0, s0, svld1_f32(p32, q + vv * 16)); aq1 = svmla_f32_x(p32, aq1, s1, svld1_f32(p32, q + vv * 16 + 16));
+            const v_f32 gv = svdup_n_f32(gq);
+            for (int64_t r = 0; r < RB; r += 2, srow += 2 * S) {
+                float * sa = srow, * sb = srow + S;
+                v_f32 ka = svdup_n_f32(0.0f), kb = ka, qa = ka, qb = ka;
+                for (int vv = 0; vv < NV; vv++) {
+                    const v_f32 kk = svld1_f32(p32, kn + vv * 16), qq = svld1_f32(p32, qn + vv * 16);
+                    const v_f32 a = svld1_f32(p32, sa + vv * 16), b = svld1_f32(p32, sb + vv * 16);
+                    ka = svmla_f32_x(p32, ka, a, kk); kb = svmla_f32_x(p32, kb, b, kk);
+                    qa = svmla_f32_x(p32, qa, a, qq); qb = svmla_f32_x(p32, qb, b, qq);
                 }
-                const float kS = svaddv_f32(p32, svadd_f32_x(p32, ak0, ak1)), qS = svaddv_f32(p32, svadd_f32_x(p32, aq0, aq1));
-                const float delta = (v[j0 + r] - gq * kS) * beta;
-                o[r] = (gq * qS + delta * kq) * scale;
-                const v_f32 gv = svdup_n_f32(gq), dv = svdup_n_f32(delta);
-                for (int vv = 0; vv < NV; vv++)
-                    svst1_f32(p32, srow + vv * 16, svmla_f32_x(p32, svmul_f32_x(p32, gv, svld1_f32(p32, srow + vv * 16)), dv, svld1_f32(p32, k + vv * 16)));
+                const float kSa = svaddv_f32(p32, ka), kSb = svaddv_f32(p32, kb), qSa = svaddv_f32(p32, qa), qSb = svaddv_f32(p32, qb);
+                const float da = (v[j0 + r] - gq * kSa) * beta, db = (v[j0 + r + 1] - gq * kSb) * beta;
+                o[r] = (gq * qSa + da * kq) * scale; o[r + 1] = (gq * qSb + db * kq) * scale;
+                const v_f32 dva = svdup_n_f32(da), dvb = svdup_n_f32(db);
+                for (int vv = 0; vv < NV; vv++) {
+                    const v_f32 kk = svld1_f32(p32, kn + vv * 16);
+                    svst1_f32(p32, sa + vv * 16, svmla_f32_x(p32, svmul_f32_x(p32, gv, svld1_f32(p32, sa + vv * 16)), dva, kk));
+                    svst1_f32(p32, sb + vv * 16, svmla_f32_x(p32, svmul_f32_x(p32, gv, svld1_f32(p32, sb + vv * 16)), dvb, kk));
+                }
             }
         }
     }
@@ -3438,11 +3465,15 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         const float * z = c->mqkvz + n_qkv;
         int64_t h0, h1; thread_range(0, Hv, w, gsz, h0, h1);
         alignas(256) float tmp[512];
+        const int NV = (int) (S / 16);
         for (int64_t h = h0; h < h1; h++) {
             const float * o = c->mo + h * S; const float * zz = z + h * S;
-            double sum = 0; for (int64_t i = 0; i < S; i++) sum += (double) (o[i] * o[i]);
-            const float sc = 1.0f / sqrtf((float) (sum / S) + eps);
-            for (int64_t i = 0; i < S; i++) tmp[i] = (o[i] * sc) * nw[i] * (1.0f / (1.0f + expf(-zz[i])));
+            v_f32 a0 = svdup_n_f32(0.0f);
+            for (int vv = 0; vv < NV; vv++) { const v_f32 x = svld1_f32(p32, o + vv * 16); a0 = svmla_f32_x(p32, a0, x, x); }
+            const float sc = 1.0f / sqrtf(svaddv_f32(p32, a0) / (float) S + eps);
+            for (int vv = 0; vv < NV; vv++)
+                svst1_f32(p32, tmp + vv * 16, svmul_f32_x(p32, svmul_f32_x(p32, svmul_n_f32_x(p32, svld1_f32(p32, o + vv * 16), sc), svld1_f32(p32, nw + vv * 16)),
+                                                          ggml_v_sigmoid(p32, svld1_f32(p32, zz + vv * 16))));
             quant_range(MD == 2, tmp, c->moq[g] + (size_t) h * (S / 32) * 64, 0, S / 32);
         }
         wait(c->cbar[g], gsz);
