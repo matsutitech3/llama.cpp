@@ -1552,6 +1552,12 @@ static int ggml_cl_hy_supports_op_impl(ggml_backend_opencl_context * backend_ctx
         involved = op->src[i] && ggml_cl_hy_is_host_buffer(op->src[i]->buffer);
     }
     if (!involved) {
+        // An intermediate that feeds an in-place CPU op (SET_ROWS into the top-k mask) must live in a host-visible
+        // buffer, so keep the mask builders off the GPU. GGML_OPENCL_HYBRID_CPU_INTERMEDIATE=1 does that for all.
+        static const bool all_cpu = [] { const char * e = getenv("GGML_OPENCL_HYBRID_CPU_INTERMEDIATE"); return e && e[0] == '1'; }();
+        if (all_cpu || op->op == GGML_OP_FILL || op->op == GGML_OP_REPEAT) {
+            return 0;
+        }
         return -1;
     }
     // bf16 is stored as f16 in regular OpenCL buffers, the host buffers keep it as is
