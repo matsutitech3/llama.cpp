@@ -1119,7 +1119,7 @@ dsSE)
 dsTB)
   # new baseline with the stalls gone (pinned weights, dsTA: p50 13.24-13.32 ms, max <= 13.63 ms): full op table with weight names,
   # the per-token budget, and the model's delta-net / attention shapes, to size the mixer-half engine node                    ~6 min
-  $B/bin/llama-completion -m $M -t 48 -n 1 -p hi -lm none -no-cnv 2>&1 | grep -E "print_info: (n_embd|n_layer|n_head|n_head_kv|n_embd_head|ssm_|n_expert|n_ff|hc|ple|n_ctx_train|causal|full_attn|rope)" | head -40 | sed 's/^/   /'
+  $B/bin/llama-completion -m $M -t 48 -n 1 -p hi -lm none 2>&1 | grep -E "print_info: (n_embd|n_layer|n_head|n_head_kv|n_embd_head|ssm_|n_expert|n_ff|hc|ple|n_ctx_train|causal|full_attn|rope)" | head -40 | sed 's/^/   /'
   out=/tmp/dstb-$$.txt
   GGML_OP_PROF_NAMES=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 >/dev/null | \
     awk '/=== GGML_OP_PROF \(/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' > $out
