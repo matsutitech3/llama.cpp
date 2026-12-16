@@ -2217,51 +2217,39 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
 #endif
 
 #if defined(__linux__)
-    // dsSX: the decode stalls (25-52 ms graphs) are major page faults, one per thread on CMG-0 threads 2-10 at once, in the routed
-    // expert phases, with no reclaim during decode: the load's reclaim on node 0 (the fullest node) pushed cold expert pages out,
-    // and the first token routed to such an expert faults them back from disk while 47 threads wait. After the load, bring every
-    // anonymous page of the model's host buffers back in and mlock it. File-backed buffers (the lazy PLE table) are left alone.
-    // LLAMA_PIN_WEIGHTS=0: off (the count of non-resident pages is still printed)
+    // dsSX/dsSY: the decode stalls (25-52 ms graphs) are major page faults (swap-ins), one per thread on CMG-0 threads 2-10 at once,
+    // in the routed-expert phases, with no reclaim during decode: the load's reclaim on node 0 (the fullest node) swaps out cold
+    // expert pages, and the first token routed to such an expert reads them back from the swap partition while 47 threads wait.
+    // After the load, lock every private anonymous writable mapping of the process (the weight tiles live in the CPU_SDOT_Q4
+    // buffers, which are not "host" buffers, plus KV cache, compute buffers, heap); mlock swaps in and populates them. File-backed
+    // mappings (the lazy PLE table on the NVMe copy) are left alone. LLAMA_PIN_WEIGHTS=0: off (the counts are still printed)
     {
         const bool pin = !(getenv("LLAMA_PIN_WEIGHTS") && atoi(getenv("LLAMA_PIN_WEIGHTS")) == 0);
-        std::vector<std::pair<uintptr_t, uintptr_t>> filemaps;
+        const size_t pg = sysconf(_SC_PAGESIZE);
+        size_t tot = 0, nonres = 0, locked = 0; int nreg = 0, lock_errno = 0;
+        const int64_t t0 = ggml_time_us();
+        std::vector<std::pair<uintptr_t, uintptr_t>> regs;
         if (FILE * fm = fopen("/proc/self/maps", "r")) {
             char line[1024];
             while (fgets(line, sizeof(line), fm)) {
                 unsigned long lo, hi, off, ino; char perm[8], dev[32];
-                if (sscanf(line, "%lx-%lx %7s %lx %31s %lu", &lo, &hi, perm, &off, dev, &ino) == 6 && ino != 0) filemaps.push_back({lo, hi});
+                if (sscanf(line, "%lx-%lx %7s %lx %31s %lu", &lo, &hi, perm, &off, dev, &ino) == 6 && ino == 0 && !strcmp(perm, "rw-p") &&
+                    !strstr(line, "[vvar]") && !strstr(line, "[vdso]")) {
+                    regs.push_back({lo, hi});
+                }
             }
             fclose(fm);
         }
-        const size_t pg = sysconf(_SC_PAGESIZE);
-        size_t tot = 0, nonres = 0, skipped = 0, locked = 0; int lock_errno = 0;
-        const int64_t t0 = ggml_time_us();
-        for (auto & cb : pimpl->ctxs_bufs) {
-            for (auto & b : cb.second) {
-                if (!b || !ggml_backend_buffer_is_host(b.get())) continue;
-                const uintptr_t a  = (uintptr_t) ggml_backend_buffer_get_base(b.get());
-                const size_t    n  = ggml_backend_buffer_get_size(b.get());
-                if (!a || !n) continue;
-                const uintptr_t a0 = a & ~(uintptr_t) (pg - 1), a1 = (a + n + pg - 1) & ~(uintptr_t) (pg - 1);
-                bool file = false;
-                for (const auto & f : filemaps) if (f.first < a1 && a0 < f.second) { file = true; break; }
-                if (file) { skipped += a1 - a0; continue; }
-                tot += a1 - a0;
-                std::vector<unsigned char> v((a1 - a0) / pg);
-                if (mincore((void *) a0, a1 - a0, v.data()) == 0) {
-                    for (size_t i = 0; i < v.size(); i++) {
-                        if (!(v[i] & 1)) { nonres += pg; if (pin) { (void) *(volatile const char *) (a0 + i * pg); } }
-                    }
-                }
-                if (pin) {
-                    if (mlock((void *) a0, a1 - a0) == 0) locked += a1 - a0; else if (!lock_errno) lock_errno = errno;
-                }
-            }
+        for (const auto & r : regs) {
+            const size_t n = r.second - r.first; tot += n; nreg++;
+            std::vector<unsigned char> v(n / pg);
+            if (mincore((void *) r.first, n, v.data()) == 0) for (unsigned char c : v) if (!(c & 1)) nonres += pg;
+            if (pin) { if (mlock((void *) r.first, n) == 0) locked += n; else if (!lock_errno) lock_errno = errno; }
         }
-        fprintf(stderr, "%s: model host buffers: %.2f GiB anonymous, %.2f GiB of it not resident after the load (swapped out or never touched); "
-                        "%.2f GiB file-backed left alone; %s %.2f GiB%s%s (%.2f s)\n", __func__, tot / 1073741824.0, nonres / 1073741824.0,
-                skipped / 1073741824.0, pin ? "faulted in and mlocked" : "pinning off,", locked / 1073741824.0,
-                lock_errno ? ", mlock failed: " : "", lock_errno ? strerror(lock_errno) : "", (ggml_time_us() - t0) / 1e6);
+        fprintf(stderr, "%s: private anonymous memory: %.2f GiB in %d mappings, %.2f GiB of it not resident after the load (swapped out or "
+                        "never touched); %s %.2f GiB%s%s (%.2f s)\n", __func__, tot / 1073741824.0, nreg, nonres / 1073741824.0,
+                pin ? "mlocked" : "pinning off,", locked / 1073741824.0, lock_errno ? ", mlock failed: " : "",
+                lock_errno ? strerror(lock_errno) : "", (ggml_time_us() - t0) / 1e6);
     }
 #endif
 
