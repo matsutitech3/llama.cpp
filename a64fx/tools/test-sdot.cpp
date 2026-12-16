@@ -251,7 +251,7 @@ int main() {
         for (int gg = 0; gg < 2; gg++) {
             g_g64 = gg;
             for (int T : {24, 31, 48, 131}) { bad += run(false, 512, 96, 0, 0, T, 1); bad += run(false, 256, 100, 0, 0, T, 2); }
-            bad += run(false, 1024, 64, 0, 0, 96, 4);
+            bad += run(false, 1024, 64, 0, 0, 96, 4); bad += run(false, 4096, 32, 0, 0, 48, 2);   // K chunks (KC 32 blocks)
             bad += run(true, 256, 64, 4, 4, 48, 2);   // every expert sees all 48 tokens
             g_bcast = true; bad += run(true, 512, 64, 4, 3, 40, 1); g_bcast = false;
         }

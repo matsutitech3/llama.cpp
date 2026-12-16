@@ -235,6 +235,14 @@ else
   echo "== stage: no writable NVMe filesystem found, PLE rows still come from Lustre. Devices / mounts:"
   lsblk -o NAME,TYPE,SIZE,TRAN,MOUNTPOINT 2>/dev/null | sed 's/^/   /'; findmnt -rn -o TARGET,SOURCE,FSTYPE | grep -v -E "cgroup|proc|sys|tmpfs|devpts|mqueue|hugetlb|debugfs|tracefs|bpf|pstore|configfs|fusectl|securityfs|autofs|binfmt" | sed 's/^/   /'
 fi
+stage_full() {   # src -> $SD/full/<name> (copied once per node; size must match)
+  local f=$1 dst="$SD/full/$(basename "$1")"
+  [ -s "$f" ] || { echo "   missing $f" >&2; echo ""; return; }
+  if [ "$(stat -c %s "$f")" != "$(stat -c %s "$dst" 2>/dev/null)" ]; then
+    local t0=$(date +%s.%N); cp "$f" "$dst.tmp" && mv "$dst.tmp" "$dst"; local t1=$(date +%s.%N)
+    echo "   staged $(basename "$f") $(stat -c %s "$dst") B in $(python3 -c "print('%.1f' % ($t1 - $t0))") s" >&2
+  else echo "   using staged $(basename "$f")" >&2; fi
+  echo "$dst"; }
 spec() {  # label prompt extra-args...   (environment comes from the caller)
   local label=$1 pr=$2; shift 2; local out=/tmp/verify-$$.txt
   $S -m $M $PIN -p "$(printf "$pr")" -n 128 --temp 0 --top-k 1 -c 2048 -md $MT --spec-type draft-mtp "$@" > $out 2>&1; local rc=$?
@@ -1080,14 +1088,6 @@ dsSD)
   # (baseline), MTP d1/d2/d3, DFlash2 (unsloth Q8_0 n4/n8, Q4_K_M n4) on code and prose; greedy, 128 tokens          ~20 min
   [ -n "$SD" ] || { echo "no node-local stage dir: cannot stage the model"; exit 0; }
   mkdir -p "$SD/full"
-  stage_full() {   # src -> $SD/full/<name> (copied once per node; size must match)
-    local f=$1 dst="$SD/full/$(basename "$1")"
-    [ -s "$f" ] || { echo "   missing $f" >&2; echo ""; return; }
-    if [ "$(stat -c %s "$f")" != "$(stat -c %s "$dst" 2>/dev/null)" ]; then
-      local t0=$(date +%s.%N); cp "$f" "$dst.tmp" && mv "$dst.tmp" "$dst"; local t1=$(date +%s.%N)
-      echo "   staged $(basename "$f") $(stat -c %s "$dst") B in $(python3 -c "print('%.1f' % ($t1 - $t0))") s" >&2
-    else echo "   using staged $(basename "$f")" >&2; fi
-    echo "$dst"; }
   echo "== staging to $SD/full (free $(df -h --output=avail "$SD" | tail -n1 | tr -d ' '))"
   ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); DQ8=$(stage_full "$D/unsloth-dflash-Qwen4-35B-A3B-Q8_0.gguf"); DQ4=$(stage_full "$D/unsloth-dflash-Qwen4-35B-A3B-Q4_K_M.gguf")
   [ -n "$ML" ] || { echo "target missing"; exit 0; }
@@ -1100,8 +1100,7 @@ dsSD)
     awk '/^.*target:$/{f=1} f && /eval time|prompt eval/' $out | head -n 4 | sed 's/^/   target /'
     rm -f $out; }
   for pr in CODE PROSE; do P_="${!pr}"; lc=$(echo $pr | tr A-Z a-z)
-    sp "$lc: no drafter (baseline)" "$P_" --spec-type none
-    sp "$lc: MTP d1" "$P_" -md $MTL --spec-type draft-mtp --spec-draft-n-max 1
+        sp "$lc: MTP d1" "$P_" -md $MTL --spec-type draft-mtp --spec-draft-n-max 1
     sp "$lc: MTP d2" "$P_" -md $MTL --spec-type draft-mtp --spec-draft-n-max 2
     sp "$lc: MTP d3" "$P_" -md $MTL --spec-type draft-mtp --spec-draft-n-max 3
     [ -n "$DQ8" ] && sp "$lc: DFlash2 Q8_0 n4" "$P_" -md $DQ8 --spec-type draft-dflash2 --spec-draft-n-max 4
@@ -1117,6 +1116,37 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsPH)
+  # prefill track: kern_12 with K chunks. dsPG: unchunked kern_12 lost (pp512 579 vs 610 tok/s): at K=2048 one 12-token pass
+  # streams 48 KB of records past the 18 KB weight tile, which then falls out of the 64 KB L1. Chunks of KC 32-blocks keep
+  # tile chunk + records in L1. (1) correctness, (2) pp512 mirrored over K12 off / KC 32 / KC 16 / whole K, (3) op profiles
+  # K12 off vs KC 32 (dense matmul TOPS)                                                                              ~20 min
+  echo "== test-sdot K12 mode"; SDOT_TEST_K12=1 GGML_SDOT_Q4=1 timeout -s KILL 300 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | sed 's/^/   /'
+  echo "== pp512 tok/s (mirrored order)"
+  for c in off 32 16 0 0 16 32 off; do
+    if [ $c = off ]; then e="GGML_SDOT_K12=0"; else e="GGML_SDOT_K12=1 GGML_SDOT_K12_KC=$c"; fi
+    printf "   %-32s " "$e"; env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 512 -n 0 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.1f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+  done
+  for e in GGML_SDOT_K12=0 "GGML_SDOT_K12=1 GGML_SDOT_K12_KC=32"; do
+    echo "== pp512 op profile, $e (graphs 2-3, matmuls)"
+    env $e GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=3 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 2 2>&1 | awk '/=== GGML_OP_PROF/{f=1} f' | grep -E "===|op\[|MUL_MAT" | head -n 16 | cut -c1-150 | sed 's/^/   /'
+  done ;;
+dsSF)
+  # MTP step breakdown (dsSD, whole GGUF staged: plain decode 72.1 tok/s, MTP d2 51-52 tok/s at 76% acceptance). Where one step
+  # goes: verify pass (3 tokens) vs draft head vs host. (1) MTP d2 on code with the op profiler (per op shape, token count in
+  # the label separates verify / draft graphs), plan / graph counts and decode host profile; (2) the same op profile for a
+  # plain 3-token pass in llama-bench (-p 3 -d 256), the verify floor                                                ~10 min
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] || { echo "target missing"; exit 0; }
+  out=/tmp/dssf-$$.txt
+  (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 GGML_OP_PROF=400 GGML_OP_PROF_SKIP=10 timeout -s KILL 600 \
+    $S -m $ML $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 -md $MTL --spec-type draft-mtp --spec-draft-n-max 2 > $out 2>&1)
+  echo "-- MTP d2 code exit=$?"
+  grep -E "decoded|n_drafted|n_accept|sampling time|GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF|graphs (built|reused)" $out | cut -c1-200 | head -n 20 | sed 's/^/   /'
+  awk '/=== GGML_OP_PROF/{f=1} f' $out | head -n 40 | cut -c1-150 | sed 's/^/   /'; rm -f $out
+  echo "== llama-bench 3-token pass at depth 256, op profile"
+  (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=20 GGML_OP_PROF_SKIP=10 timeout -s KILL 600 ${BENCH0/-m $M/-m $ML} -p 3 -n 0 -d 256 -r 30 2>&1 | \
+    awk '/=== GGML_OP_PROF/{f=1} f || /pp3/' | head -n 30 | cut -c1-150 | sed 's/^/   /') ;;
 dsPG)
   # prefill track: the 12-token kernel (kern_12: 24 SDOT chains, float results in L1; dsPF 57% vs 43% of peak for kern_g<8>) in
   # production for the 8-token-group passes. (1) correctness on real SVE-512, (2) pp512 mirrored A/B GGML_SDOT_K12=1/0, (3) pp512

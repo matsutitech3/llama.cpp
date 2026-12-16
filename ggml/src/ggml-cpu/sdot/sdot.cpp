@@ -332,17 +332,17 @@ static __attribute__((noinline)) void kern_g(const uint8_t * wq, const uint16_t 
 // chains. outs[t]: token t's output row. q4_0 / q4_g64 only.
 template <bool GATHER, int MD>
 static __attribute__((noinline)) void kern_12(const uint8_t * wq, const uint16_t * ws, int rt0, const uint8_t * const * q,
-        float * const * outs, int nb) {
+        float * const * outs, int nb, int b_lo, int b_hi, bool accum) {
     static_assert(MD == 0 || MD == 2, "kern_12: q4_0 / q4_g64");
     constexpr int TK = 12, NACC = 2;
     constexpr bool G = MD == 2;
     constexpr int WB = 256, BS = G ? 2 : 1;
     const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
-    const uint8_t * wp = wq + (size_t) rt0 * nb * WB; const uint16_t * sp = ws + (size_t) rt0 * nb * 16;
-    const uint8_t * x0 = q[0], * x1 = q[1], * x2 = q[2];
+    const uint8_t * wp = wq + ((size_t) rt0 * nb + b_lo) * WB; const uint16_t * sp = ws + ((size_t) rt0 * nb + b_lo) * 16;
+    const uint8_t * x0 = q[0] + (size_t) b_lo * 512, * x1 = q[1] + (size_t) b_lo * 512, * x2 = q[2] + (size_t) b_lo * 512;
     alignas(256) float res[TK * 16];
-    UNR for (int t = 0; t < TK; t++) svst1_f32(p32, res + 16 * t, svdup_n_f32(0.0f));
-    for (int b = 0; b < nb; b += BS) {
+    UNR for (int t = 0; t < TK; t++) svst1_f32(p32, res + 16 * t, accum ? svld1_f32(p32, outs[t] + (size_t) rt0 * 16) : svdup_n_f32(0.0f));
+    for (int b = b_lo; b < b_hi; b += BS) {
         const v_f32 dw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp)));
         v_f32 mw = svdup_n_f32(0.0f);
         if constexpr (G) mw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp + 16)));
@@ -382,6 +382,13 @@ static __attribute__((noinline)) void kern_12(const uint8_t * wq, const uint16_t
         sp += 16 * BS;
     }
     UNR for (int t = 0; t < TK; t++) svst1_f32(p32, outs[t] + (size_t) rt0 * 16, svld1_f32(p32, res + 16 * t));
+}
+// K chunk (32-blocks) of the 12-token passes: one pass streams 12 x 64 B of activation records per block past the weight tile, so
+// at K=2048 (48 KB of records + 18 KB of tile) the tile no longer stays in the 64 KB L1 between the passes of a tile (dsPG: pp512
+// 579 vs 610 tok/s unchunked). Chunks of KC blocks: all passes of a tile over one chunk, results accumulated in y. 0 = whole K
+static int k12_kc() {
+    static const int v = getenv("GGML_SDOT_K12_KC") ? atoi(getenv("GGML_SDOT_K12_KC")) : 32;
+    return v;
 }
 static bool k12_on() {   // GGML_SDOT_K12=0: kern_g<8> for every 8-token group
     static const bool v = !(getenv("GGML_SDOT_K12") && atoi(getenv("GGML_SDOT_K12")) == 0);
@@ -956,7 +963,11 @@ static void run_tiles_r(const uint8_t * wq, const uint16_t * ws, int tlo, int th
             int b = b0;
             if constexpr (MD != 1) if (k12) {
                 // three 8-token groups as two 12-token passes: (g: 0-7, g+1: 0-3) and (g+1: 4-7, g+2: 0-7)
-                for (; b + 3 <= b1; b += 3) {
+                const int nb3 = (b1 - b0) / 3 * 3;
+                int kc = k12_kc(); if (kc <= 0 || kc >= nb) kc = nb; kc = (kc + 1) & ~1;
+                for (int k0 = 0; k0 < nb; k0 += kc)
+                for (b = b0; b < b0 + nb3; b += 3) {
+                    const int k1 = std::min(nb, k0 + kc);
                     const uint8_t * g0 = xr + (size_t) b * nb * 8 * 64, * g1 = g0 + (size_t) nb * 8 * 64, * g2 = g1 + (size_t) nb * 8 * 64;
                     float * oa[12], * ob[12];
                     for (int i = 0; i < 12; i++) {
@@ -965,9 +976,10 @@ static void run_tiles_r(const uint8_t * wq, const uint16_t * ws, int tlo, int th
                         ob[i] = GATHER ? yp[tb] : y + (size_t) tb * ldy;
                     }
                     const uint8_t * qa[3] = { g0, g0 + 4 * 64, g1 }, * qb[3] = { g1 + 4 * 64, g2, g2 + 4 * 64 };
-                    kern_12<GATHER, MD>(wq, ws, rt, qa, oa, nb);
-                    kern_12<GATHER, MD>(wq, ws, rt, qb, ob, nb);
+                    kern_12<GATHER, MD>(wq, ws, rt, qa, oa, nb, k0, k1, k0 > 0);
+                    kern_12<GATHER, MD>(wq, ws, rt, qb, ob, nb, k0, k1, k0 > 0);
                 }
+                b = b0 + nb3;
             }
             for (; b < b1; b++) kern_g<8, 2, GATHER, MD>(wq, ws, rt, xr, y, yp, ldy, nb, b * 8);
         }
