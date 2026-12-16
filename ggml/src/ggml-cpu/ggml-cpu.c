@@ -3813,7 +3813,7 @@ static int ggml_cpu_try_fuse_ops(
 
 // ---- per-op profiling (GGML_OP_PROF=1), thread 0 only ----
 #define PROF_MAX 512
-struct prof_ent { char key[112]; double comp_us; double wait_us; long n; double gop; double gb; int cat; };
+struct prof_ent { char key[160]; double comp_us; double wait_us; long n; double gop; double gb; int cat; };
 static struct prof_ent g_prof[PROF_MAX];
 static int  g_prof_n = 0;
 static int  g_prof_on = -1;
@@ -3885,10 +3885,20 @@ static int ggml_prof_cat(const struct ggml_tensor * node) {
     }
 }
 static struct prof_ent * ggml_prof_get(const struct ggml_tensor * node) {
-    char key[112];
+    char key[160];
     const char * st = node->src[0] ? ggml_type_name(node->src[0]->type) : "-";
     const char * mode = (node->op == GGML_OP_MUL_MAT_ID ? node->ne[2] : node->ne[1]) > 1 ? "pp" : "tg";
     if (node->op == GGML_OP_MUL_MAT) {
+        // GGML_OP_PROF_NAMES=1: also the weight's name (without its blk.N. prefix), its buffer type and whether src1 is contiguous
+        static int names = -1;
+        if (names < 0) names = getenv("GGML_OP_PROF_NAMES") && atoi(getenv("GGML_OP_PROF_NAMES"));
+        if (names) {
+            const char * nm = node->src[0]->name, * dot = nm;
+            if (!strncmp(nm, "blk.", 4)) { dot = strchr(nm + 4, '.'); dot = dot ? dot + 1 : nm; }
+            const char * bt = node->src[0]->buffer ? ggml_backend_buft_name(ggml_backend_buffer_get_type(node->src[0]->buffer)) : "-";
+            snprintf(key, sizeof(key), "MUL_MAT[%s K=%ld M=%ld T=%ld,%s %.28s %.12s%s]", st, (long) node->src[0]->ne[0], (long) node->src[0]->ne[1],
+                     (long) (node->ne[1]*node->ne[2]*node->ne[3]), mode, dot, bt, ggml_is_contiguous(node->src[1]) ? "" : " src1-nc");
+        } else
         snprintf(key, sizeof(key), "MUL_MAT[%s K=%ld M=%ld T=%ld,%s]", st, (long) node->src[0]->ne[0], (long) node->src[0]->ne[1], (long) (node->ne[1]*node->ne[2]*node->ne[3]), mode);
     } else if (node->op == GGML_OP_MUL_MAT_ID) {
         snprintf(key, sizeof(key), "MUL_MAT_ID[%s K=%ld M=%ld E=%ld used=%ld tok=%ld,%s]", st, (long) node->src[0]->ne[0], (long) node->src[0]->ne[1], (long) node->src[0]->ne[2], (long) node->ne[1], (long) node->ne[2], mode);

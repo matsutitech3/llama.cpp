@@ -2615,8 +2615,8 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
         int64_t glo, ghi; group_range(Nf, G, g, glo, ghi);
         {
             // items (expert slot, tile) handed out from the CMG's counter: a thread whose reads come in slowly takes fewer.
-            // GGML_MOE_BDYN=0: the static split
-            static const bool bdyn = !(getenv("GGML_MOE_BDYN") && atoi(getenv("GGML_MOE_BDYN")) == 0);
+            // GGML_MOE_BDYN=1 (off by default: slower in dsSM)
+            static const bool bdyn = getenv("GGML_MOE_BDYN") && atoi(getenv("GGML_MOE_BDYN")) != 0;   // off: dsSM B + wait 22.9 us dynamic vs 21.7 static
             const int64_t qn = ghi - glo, W = (int64_t) nu * qn, a = W * w / gsz, b = W * (w + 1) / gsz;
             for (int64_t i = bdyn ? c->bctr[g].v.fetch_add(1, std::memory_order_relaxed) : a; i < (bdyn ? W : b);
                  i = bdyn ? c->bctr[g].v.fetch_add(1, std::memory_order_relaxed) : i + 1) {

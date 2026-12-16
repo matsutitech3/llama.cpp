@@ -1116,6 +1116,15 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsSN)
+  # which weights the slow dense matmuls are (dsSH: bf16 K=2048 M=128 at 41 us for 0.5 MB; in_proj K=2048 M=12288 at 40 us and
+  # out_proj K=4096 M=2048 at 22 us vs 20 / 9 us for the same bytes in bench-numa; FA decode 42 us at Nkv=512). Op-profiled decode
+  # at d256 with GGML_OP_PROF_NAMES=1 (weight name, buffer type, src1 contiguity) and the per-token budget (dynamic phase B now off)  ~5 min
+  out=/tmp/dssn-$$.txt
+  GGML_OP_PROF_NAMES=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 >/dev/null | \
+    awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' > $out
+  echo "== per-token budget"; python3 a64fx/tools/opsum.py 830 < $out
+  echo "== matmuls and attention (per 64 tokens)"; grep -E "===|op\[|MUL_MAT|FLASH|INDEXER|TOP_K" $out | cut -c1-170 | sed 's/^/   /'; rm -f $out ;;
 dsSM)
   # FFN half node, round 2 (dsSL phases, weights from HBM: 73 us of phases). (a) hc reduce reads ~3 contributors per tile, not a scan
   # from thread 0 (was 8.2 us), partial slots one line per thread; (b) x quantized once per CMG (was every thread, 3-4 us);
