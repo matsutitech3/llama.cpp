@@ -1116,6 +1116,26 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsTG)
+  # (1) mixer half: its in_proj tiles requested into L2 at node entry (they stream in during the latency-bound hc mix) and its ssm_out
+  # tiles at the conv step (GGML_MIXER_PF, default 1): tg128 @ d256 mirrored on/off, then both engines' phase tables;
+  # (2) Fugaku projection input: hardware counters per node in decode (GGML_PMU=1: cycles, instructions, backend / frontend stalls),
+  # effective clock and the share of work cycles that scale with the core clock; (3) indexer.k_proj (bf16 K=2048 M=128, 42 us for
+  # 0.5 MB): default vs GGML_SPLITK=0                                                                                        ~14 min
+  echo "== tg128 @ d256 tok/s (mirrored)"
+  for e in GGML_MIXER_PF=1 GGML_MIXER_PF=0 GGML_MIXER_PF=0 GGML_MIXER_PF=1; do
+    printf "   %-24s" "$e"; env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 5 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+  done
+  echo "== engine phase tables (GGML_MOE_PROF=1, d256, 96 tokens)"
+  GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 | grep -E "^persistent|^  |^mixer half" | grep -vE "^  per call|calls over" | sed 's/^/   /'
+  echo "== hardware counters, decode (GGML_PMU=1, graphs after the first 8)"
+  pf=/tmp/dstg-pmu-$$.csv
+  GGML_PMU=1 GGML_PMU_SKIP=8 GGML_PMU_FILE=$pf GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 64 -d 256 -r 1 2>&1 | grep -E "GGML_PMU" | sed 's/^/   /'
+  [ -s $pf ] && python3 a64fx/tools/pmusum.py $pf | sed 's/^/   /'; rm -f $pf
+  for e in "GGML_SPLITK=1" "GGML_SPLITK=0"; do echo "== indexer projections, $e"
+    env $e GGML_OP_PROF_NAMES=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 >/dev/null | \
+      awk '/=== GGML_OP_PROF \(/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | grep -E "per decode graph wall|indexer|attn_output" | cut -c1-150 | sed 's/^/   /'
+  done ;;
 dsTE)
   # dsTD: the shadow check (node beside the separate nodes, same inputs and states each call) agrees to 2-4e-7 on most calls, with
   # rare calls at 1e-4..1.8e-3 on random layers: an activation that lands on an int8 rounding boundary flips by one step when its

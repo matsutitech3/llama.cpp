@@ -3312,6 +3312,20 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     #define MP(k) do { if (pr) { const uint64_t t_ = tick(); c->mpt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
     if (pr && ith == 0) c->mcalls++;
 
+    // 0. GGML_MIXER_PF (default 1): this thread's in_proj tiles (and beta/alpha tiles) requested into L2 now, so they stream in while
+    // the hc mix runs (its matmuls are small and latency-bound); the ssm_out tiles are requested the same way at step 4
+    static const bool mpf = !(getenv("GGML_MIXER_PF") && atoi(getenv("GGML_MIXER_PF")) == 0);
+    auto pf_l2 = [](const void * p, size_t n) {
+        const char * a = (const char *) p;
+        for (size_t o = 0; o < n; o += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(a + o));
+    };
+    const int nbx = (int) (E / 32);
+    if (mpf) {
+        const wmat mq = mat(wq, 0);
+        int64_t lo, hi, a, b; group_range(mq.N, G, g, lo, hi); thread_range(lo, hi, w, gsz, a, b);
+        if (b > a) { pf_l2(mq.wq + (size_t) a * nbx * 256, (size_t) (b - a) * nbx * 256); pf_l2(mq.ws + (size_t) a * nbx * 16, (size_t) (b - a) * nbx * 32); }
+    }
+
     // 1. hc mix -> c->fmix: the mixed vector [E], then the inject logits [hc]
     const ggml_tensor * wd = dst->src[1], * wu = dst->src[2];
     if (sdot_is_g64(wd)) hc_mix_any<2>(c, x, ex->hc_norm, wd, wu, (int32_t) (wd->ne[1] - hc), eps, c->fmix, ith, nth);
@@ -3321,7 +3335,6 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     const float * xm = c->fmix;
 
     // 2. x quantized once per CMG (block pairs split over its threads) and a float copy for an F32 beta/alpha
-    const int nbx = (int) (E / 32);
     {
         const int np = nbx / 2, pa = np * w / gsz, pb = np * (w + 1) / gsz;
         if (pb > pa) quant_range(MD == 2, xm, c->xq[g], 2 * pa, 2 * pb);
@@ -3353,6 +3366,16 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     // 4. causal conv over the conv state (updated in place) + SiLU, channels split evenly over all threads in groups of 16 (dsTC: per
     // head of 128 channels, 64 heads over 48 threads, scalar expf: 13.5 us mean, 19 us for the slowest thread). The q/k L2 moved to 5.
     {
+        if (mpf) {   // this thread's ssm_out K-chunk units of step 7 (same split)
+            const wmat mo = mat(wo, 0);
+            const int nbo = (int) (Kd / 32), cb = nbo / MX_KC;
+            int64_t lo, hi; group_range(mo.N, G, g, lo, hi);
+            int64_t ua, ub; thread_range(0, (hi - lo) * MX_KC, w, gsz, ua, ub);
+            for (int64_t u = ua; u < ub; u++) {
+                const int64_t rt = lo + u / MX_KC; const int ch = (int) (u % MX_KC);
+                pf_l2(mo.wq + ((size_t) rt * nbo + ch * cb) * 256, (size_t) cb * 256); pf_l2(mo.ws + ((size_t) rt * nbo + ch * cb) * 16, (size_t) cb * 32);
+            }
+        }
         float * cst = (float *) dst->src[6]->data;
         const float * cw = (const float *) ex->conv_w->data;
         const int64_t NG = n_qkv / 16, g0 = NG * ith / nth, g1 = NG * (ith + 1) / nth;
