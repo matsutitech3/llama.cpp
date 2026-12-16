@@ -1116,6 +1116,19 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsSH)
+  # decode budget for the token engine (stage 3): where one decode token goes now, by category, against the bytes it reads.
+  # (1) tg op profile at depth 256 summarized per token (compute / barrier wait / residual outside any op, bytes vs bandwidth),
+  # (2) the full op table, (3) per-call bandwidth of 1..64 MB reads on 48 threads (bench-numa), (4) page size / THP     ~10 min
+  echo "== system: page size $(getconf PAGESIZE) B, THP $(cat /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null), hugepages $(grep -E 'HugePages_Total|Hugepagesize' /proc/meminfo | tr -s ' ' | tr '\n' ' ')"
+  echo "== tg128 at depth 256, no profiler"
+  GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 3 2>/dev/null | grep -E "tg128" | sed 's/^/   /'
+  out=/tmp/dssh-$$.txt
+  GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 >/dev/null | \
+    awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' > $out
+  echo "== per-token budget"; python3 a64fx/tools/opsum.py 830 < $out
+  echo "== op table (per 64 tokens)"; head -n 70 $out | cut -c1-150 | sed 's/^/   /'; rm -f $out
+  echo "== per-call bandwidth (bench-numa: 48 threads, CMG g reads quarter g, barrier per call)"; timeout -s KILL 600 $B/bench-numa 2>&1 | sed 's/^/   /' ;;
 dsSG)
   # MTP verify pass (dsSF: llama-bench 3-token pass 33.8 ms + 5.4 ms host vs 14 ms for one token). Fixes: (a) DCONV with fewer
   # tokens than threads splits channels (was 3 of 48 threads: 152 us per call, 4.5 ms per pass); (b) dense matmuls of 2..4 tokens
