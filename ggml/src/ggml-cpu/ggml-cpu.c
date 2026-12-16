@@ -3827,7 +3827,7 @@ static float g_gc_walls[4096];   // per-graph wall (us) of the profiled graphs: 
 // context switches = preempted, major / minor page faults) and what the kernel did meanwhile (/proc/vmstat kswapd scanning,
 // /proc/pressure/memory stall time, CPU ticks of each kswapd and the CPU it last ran on). Printed for the slow graphs at exit.
 // It tells a preempted thread (kswapd or another task on its core) from a faulting one (reclaimed or migrated weight pages).
-struct ru_rec { float wall; int niv, nv, maj, minf; int nt; unsigned char t[8], tniv[8], tmaj[8]; long long scan, steal, direct, psome, pfull; int kt[8]; short kc[8]; };
+struct ru_rec { float wall; int niv, nv, maj, minf; int nt; unsigned char t[8], tniv[8], tmaj[8]; long long scan, steal, direct, psome, pfull, swin; int kt[8]; short kc[8]; };
 static struct ru_rec g_ru[4096];
 static int g_ru_on = -1;
 #if defined(__linux__)
@@ -3889,17 +3889,18 @@ static void ru_ksw_stat(int k, long long * ticks, int * cpu) {
     *ticks = f[14] + f[15]; *cpu = (int) f[39];
 }
 static void ru_system_sample(long idx, float wall) {   // main thread, after the graph's wall is known
-    static long long ps = -1, pst, pd, pps, ppf, pk[8];
+    static long long ps = -1, pst, pd, pps, ppf, psw, pk[8];
     if (g_ksw_n < 0) ru_ksw_find();
     const long long sc = ru_read_key("/proc/vmstat", "pgscan_kswapd"), st = ru_read_key("/proc/vmstat", "pgsteal_kswapd");
     const long long dr = ru_read_key("/proc/vmstat", "pgscan_direct"), so = ru_psi_total("some"), fu = ru_psi_total("full");
+    const long long sw = ru_read_key("/proc/vmstat", "pswpin");
     long long kt[8]; int kc[8]; for (int k = 0; k < g_ksw_n; k++) ru_ksw_stat(k, &kt[k], &kc[k]);
     if (idx >= 0 && idx < 4096 && ps >= 0) {
         struct ru_rec * r = &g_ru[idx]; r->wall = wall;
-        r->scan = sc - ps; r->steal = st - pst; r->direct = dr - pd; r->psome = so - pps; r->pfull = fu - ppf;
+        r->scan = sc - ps; r->steal = st - pst; r->direct = dr - pd; r->psome = so - pps; r->pfull = fu - ppf; r->swin = sw - psw;
         for (int k = 0; k < g_ksw_n; k++) { r->kt[k] = (int) (kt[k] - pk[k]); r->kc[k] = (short) kc[k]; }
     }
-    ps = sc; pst = st; pd = dr; pps = so; ppf = fu; for (int k = 0; k < g_ksw_n; k++) pk[k] = kt[k];
+    ps = sc; pst = st; pd = dr; pps = so; ppf = fu; psw = sw; for (int k = 0; k < g_ksw_n; k++) pk[k] = kt[k];
 }
 static void ru_dump(long n, float p50) {
     fprintf(stderr, "=== GGML_OP_PROF_RU: graphs slower than 1.5 x p50 (%.0f us); kswapd ticks are 10 ms, kswapdN@cpu = last CPU it ran on ===\n", p50);
@@ -3909,8 +3910,8 @@ static void ru_dump(long n, float p50) {
         double * a = slow ? ss : fs; a[0] += r->niv; a[1] += r->maj; a[2] += r->minf; a[3] += r->scan; a[4] += r->psome; a[5] += r->nv; if (slow) ns++; else nf++;
         if (!slow || shown >= 40) continue;
         shown++;
-        fprintf(stderr, "  g%-4ld %6.1f ms  invol-csw %3d  majflt %3d  minflt %4d  scan %6lld steal %6lld direct %4lld  psi some %6lld full %6lld us  ksw",
-                i, r->wall / 1000, r->niv, r->maj, r->minf, r->scan, r->steal, r->direct, r->psome, r->pfull);
+        fprintf(stderr, "  g%-4ld %6.1f ms  invol-csw %3d  majflt %3d  minflt %4d  scan %6lld steal %6lld direct %4lld  psi some %6lld full %6lld us  swapin %4lld  ksw",
+                i, r->wall / 1000, r->niv, r->maj, r->minf, r->scan, r->steal, r->direct, r->psome, r->pfull, r->swin);
         for (int k = 0; k < g_ksw_n; k++) fprintf(stderr, " %d:%d@%d", k, r->kt[k], r->kc[k]);
         fprintf(stderr, "  thr");
         for (int j = 0; j < r->nt; j++) fprintf(stderr, " %d(c%d,f%d)", r->t[j], r->tniv[j], r->tmaj[j]);

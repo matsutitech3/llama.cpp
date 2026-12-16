@@ -1116,6 +1116,24 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsSY)
+  # dsSX: no reclaim during decode (kswapd scan 0, memory pressure 0); the slow graphs (2-4 of 55, 25-52 ms) each have major faults,
+  # one per thread on CMG-0 threads 2-10 together, in the routed-expert phases: cold expert pages pushed out during the load (node 0
+  # is the fullest) and faulted back from disk on first use. Now the load faults every anonymous page of the model's buffers back in
+  # and mlocks it (LLAMA_PIN_WEIGHTS, default 1); it prints how much was not resident. Swap config, mlock limit, swap-in per run.
+  # Four op-profiled decode runs alternating pin on/off                                                                        ~9 min
+  echo "== swap:"; cat /proc/swaps | sed 's/^/   /'; echo "== ulimit -l: $(ulimit -l)"
+  sw() { awk '/^(pswpin|pswpout|pgmajfault) /{printf "%s %s\n", $1, $2}' /proc/vmstat; }
+  for r in 1 2; do for m in 1 0; do out=/tmp/dssy-$$.txt; sw > /tmp/dssy-v0-$$
+    LLAMA_PIN_WEIGHTS=$m GGML_OP_PROF_RU=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 > /dev/null 2> $out
+    sw > /tmp/dssy-v1-$$
+    echo "== run $r: LLAMA_PIN_WEIGHTS=$m   process counters: $(join /tmp/dssy-v0-$$ /tmp/dssy-v1-$$ | awk '{printf "%s +%d  ", $1, $3 - $2}')"
+    grep -E "model host buffers:" $out | sed 's/^.*: model host/   model host/'
+    awk '/=== GGML_OP_PROF \(/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' $out > $out.p
+    python3 a64fx/tools/opsum.py 830 < $out.p | head -n 2
+    grep -A48 "GGML_OP_PROF_RU" $out | grep -E "^  " | head -8 | cut -c1-200
+    rm -f $out $out.p /tmp/dssy-v0-$$ /tmp/dssy-v1-$$
+  done; done ;;
 dsSX)
   # dsSW: dropping the files' cache after the load changed nothing (stalls with it on and off: 3 of 6 runs, p90 30-84 ms), and the
   # counters span the whole process, load included. Now measured per decode graph (GGML_OP_PROF_RU=1): each thread's involuntary
@@ -1127,9 +1145,9 @@ dsSX)
     echo "== run $r, free before:"; nodefree
     GGML_OP_PROF_RU=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 > /dev/null 2> $out
     grep -E "dropped the model files" $out | sed 's/^.*: dropped/   dropped/'
-    awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' $out > $out.p
+    awk '/=== GGML_OP_PROF \(/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' $out > $out.p
     python3 a64fx/tools/opsum.py 830 < $out.p | head -n 2
-    grep -A48 "GGML_OP_PROF_RU" $out.p | grep -E "^=== GGML_OP_PROF_RU|^  " | cut -c1-260
+    grep -A48 "GGML_OP_PROF_RU" $out | grep -E "^=== GGML_OP_PROF_RU|^  " | cut -c1-260
     echo "   free after:"; nodefree; rm -f $out $out.p
   done ;;
 dsSW)
