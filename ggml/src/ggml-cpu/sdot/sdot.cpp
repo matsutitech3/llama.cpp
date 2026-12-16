@@ -1483,9 +1483,14 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 for (int64_t u = u0; u < u1;) {
                     const int64_t tl = u / nb, bs = u % nb, be = std::min<int64_t>(nb, bs + (u1 - u));
                     const int rt = (int) (glo + tl);
-                    v_f32 acc = q8  ? kern_k<SDOT_PFD, 1>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be)
-                              : g64 ? kern_k<SDOT_PFD, 2>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be)
-                                    : kern_k<SDOT_PFD, 0>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be);
+                    // GGML_SDOT_SKPFD=16: half the decode prefetch distance (32 default) for the one-token stream-K matvecs
+                    static const bool pf16 = getenv("GGML_SDOT_SKPFD") && atoi(getenv("GGML_SDOT_SKPFD")) == 16;
+                    v_f32 acc = pf16 ? (q8  ? kern_k<16, 1>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be)
+                                      : g64 ? kern_k<16, 2>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be)
+                                            : kern_k<16, 0>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be))
+                                     : (q8  ? kern_k<SDOT_PFD, 1>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be)
+                                      : g64 ? kern_k<SDOT_PFD, 2>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be)
+                                            : kern_k<SDOT_PFD, 0>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be));
                     if (bs != 0) {   // head of a tile owned by an earlier thread
                         for (int spin = 1; __atomic_load_n(&S[ith].flag, __ATOMIC_ACQUIRE) != 0; spin++) { __asm__ volatile("yield"); if ((spin & 1023) == 0) sched_yield(); }   // previous node's head not consumed yet (batched nodes)
                         svst1_f32(p32, S[ith].v, acc);
@@ -2939,11 +2944,10 @@ extern "C" bool ggml_sdot_hc_mix_op_supported(const struct ggml_tensor * op) {
 
 // out [E + hc]: the gated stream mean, then the raw inject logits (thread 0). No end sync.
 #define HP(k) do { if (pr) { const uint64_t t_ = tick(); c->pt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
-template <int MD>
+template <int MD, int PFD>
 static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml_tensor * wn, const ggml_tensor * wd, const ggml_tensor * wu,
                         int32_t n_lo, float eps, float * out, int ith, int nth) {
     using namespace moe_engine;
-    constexpr int PFD = 8;
     const int64_t E = x->ne[0], hc = x->ne[1], KD = hc * E, nbd = KD / 32;
     const float * xf = (const float *) x->data, * gw = (const float *) wn->data;
     const svbool_t p32 = svptrue_b32();
@@ -3051,10 +3055,24 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
     // no end sync: the node's barrier follows
 }
 
+// GGML_HC_PFD: the hc mix's prefetch distance (8, 16, 32; default: GGML_MOE_PFD's, 16)
+static int hc_pfd() {
+    static const int v = [] { const char * e = getenv("GGML_HC_PFD"); if (!e) e = getenv("GGML_MOE_PFD");
+                              const int p = e ? atoi(e) : 16; return p >= 32 ? 32 : p >= 16 ? 16 : 8; }();
+    return v;
+}
+template <int MD>
+static void hc_mix_any(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml_tensor * wn, const ggml_tensor * wd, const ggml_tensor * wu,
+                       int32_t n_lo, float eps, float * out, int ith, int nth) {
+    const int p = hc_pfd();
+    if (p == 32)      hc_mix_core<MD, 32>(c, x, wn, wd, wu, n_lo, eps, out, ith, nth);
+    else if (p == 16) hc_mix_core<MD, 16>(c, x, wn, wd, wu, n_lo, eps, out, ith, nth);
+    else              hc_mix_core<MD, 8>(c, x, wn, wd, wu, n_lo, eps, out, ith, nth);
+}
 template <int MD>
 static void hc_mix_t(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, int nth) {
     float eps; memcpy(&eps, &dst->op_params[GGML_INTERNAL_OP_PARAMS + 2], sizeof(float));
-    hc_mix_core<MD>(c, dst->src[0], dst->src[1], dst->src[2], dst->src[3], dst->op_params[GGML_INTERNAL_OP_PARAMS + 1], eps, (float *) dst->data, ith, nth);
+    hc_mix_any<MD>(c, dst->src[0], dst->src[1], dst->src[2], dst->src[3], dst->op_params[GGML_INTERNAL_OP_PARAMS + 1], eps, (float *) dst->data, ith, nth);
 }
 
 extern "C" void ggml_sdot_hc_mix_op_compute(struct ggml_tensor * dst, int ith, int nth) {
@@ -3115,8 +3133,8 @@ extern "C" void ggml_sdot_ffn_half_op_compute(struct ggml_tensor * dst, int ith,
     const ggml_tensor * wd = dst->src[1], * wu = dst->src[2], * wn = ex->hc_norm;
     const int32_t n_lo = (int32_t) (wd->ne[1] - hc);
     float * mix = c->fmix;
-    if (sdot_is_g64(wd)) hc_mix_core<2>(c, x, wn, wd, wu, n_lo, eps, mix, ith, nth);
-    else                 hc_mix_core<0>(c, x, wn, wd, wu, n_lo, eps, mix, ith, nth);
+    if (sdot_is_g64(wd)) hc_mix_any<2>(c, x, wn, wd, wu, n_lo, eps, mix, ith, nth);
+    else                 hc_mix_any<0>(c, x, wn, wd, wu, n_lo, eps, mix, ith, nth);
     moe_engine::wait_all(c, ith);
     ggml_sdot_moe_layer L = {};
     L.router = dst->src[3]; L.gate = dst->src[4]; L.down = dst->src[5];

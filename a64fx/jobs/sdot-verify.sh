@@ -1116,6 +1116,17 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsSQ)
+  # prefetch distances in the model, now that runs are stall-free (dsSP: MPOL_LOCAL on, zero NUMA hinting faults, max token 13.7 ms
+  # vs 18-26 ms off). Defaults now: MoE engine 16, hc mix 16 (was 8), one-token stream-K matvecs 32. Op-profiled decode at d256,
+  # two runs each: defaults / hc mix 8 / stream-K 16; per-token budget and the engine + matmul rows                     ~11 min
+  for r in 1 2; do for c in def hc8 sk16; do out=/tmp/dssq-$$.txt
+    case $c in def) e="GGML_HC_PFD=16";; hc8) e="GGML_HC_PFD=8";; sk16) e="GGML_SDOT_SKPFD=16";; esac
+    GGML_OP_PROF_NAMES=1 env $e GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 >/dev/null | \
+      awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' > $out
+    echo "== run $r: $e"; python3 a64fx/tools/opsum.py 830 < $out | head -n 2
+    grep -E "CUSTOM|attn_qkv_gate|ssm_out|output.weight" $out | cut -c1-150 | sed 's/^/   /'; rm -f $out
+  done; done ;;
 dsSP)
   # decode stalls (dsSO: tokens p50 13.1 ms but p90 48.9 ms, max 72.7 ms in one run; max 22.1 ms in the other). Suspect: automatic
   # NUMA balancing (numa_balancing=1): its hinting faults stall one thread while 47 spin at the next sync. Fix: the process gets an
