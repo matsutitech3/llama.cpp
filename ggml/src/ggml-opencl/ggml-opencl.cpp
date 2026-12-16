@@ -8,6 +8,12 @@
 #include <algorithm>
 #include <climits>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 static ggml_backend_opencl_context * ggml_cl_init(ggml_backend_dev_t dev);
 static bool ggml_opencl_is_device_supported(ggml_backend_dev_t dev);
 
@@ -1089,6 +1095,73 @@ static bool ggml_cl_hy_gpu_allowed() {
 // supported on hybrid tensors while this is true, so decode stays on the CPU.
 static std::atomic<int> g_cl_hy_active{1};
 
+// GGML_OPENCL_CRASH_TRACE=1 (Windows): on an unhandled exception print the faulting node and a frame-pointer stack
+static const ggml_tensor * volatile g_cl_crash_node = nullptr;
+#ifdef _WIN32
+static void ggml_cl_crash_frame(uint64_t a) {
+    HMODULE m = nullptr;
+    char path[MAX_PATH] = "?";
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR) a, &m) && m) {
+        GetModuleFileNameA(m, path, sizeof path);
+        const char * s = strrchr(path, '\\');
+        fprintf(stderr, "  0x%016llx %s+0x%llx\n", (unsigned long long) a, s ? s + 1 : path, (unsigned long long) (a - (uint64_t) m));
+    } else {
+        fprintf(stderr, "  0x%016llx ?\n", (unsigned long long) a);
+    }
+}
+
+static bool ggml_cl_crash_readable(uint64_t p, size_t n) {
+    MEMORY_BASIC_INFORMATION mbi;
+    if (!VirtualQuery((const void *) p, &mbi, sizeof mbi) || mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD))) {
+        return false;
+    }
+    return p + n <= (uint64_t) mbi.BaseAddress + mbi.RegionSize;
+}
+
+static void ggml_cl_crash_tensor(const char * tag, const ggml_tensor * t) {
+    if (!t || !ggml_cl_crash_readable((uint64_t) t, sizeof(ggml_tensor))) {
+        return;
+    }
+    fprintf(stderr, "  %s %s op=%s type=%s ne=[%lld %lld %lld %lld] extra=%p buf=%s view_src=%p\n", tag, t->name, ggml_op_name(t->op),
+            ggml_type_name(t->type), (long long) t->ne[0], (long long) t->ne[1], (long long) t->ne[2], (long long) t->ne[3],
+            t->extra, t->buffer ? ggml_backend_buffer_name(t->buffer) : "none", (const void *) t->view_src);
+}
+
+static LONG WINAPI ggml_cl_crash_filter(EXCEPTION_POINTERS * ep) {
+    const EXCEPTION_RECORD * er = ep->ExceptionRecord;
+    fprintf(stderr, "\nggml-opencl crash: code 0x%08lx at %p, info %llx %llx, hybrid active=%d\n", er->ExceptionCode, er->ExceptionAddress,
+            er->NumberParameters > 0 ? (unsigned long long) er->ExceptionInformation[0] : 0ULL,
+            er->NumberParameters > 1 ? (unsigned long long) er->ExceptionInformation[1] : 0ULL, g_cl_hy_active.load());
+    const ggml_tensor * n = g_cl_crash_node;
+    if (n) {
+        ggml_cl_crash_tensor("node", n);
+        for (int i = 0; i < GGML_MAX_SRC; ++i) {
+            ggml_cl_crash_tensor("  src", n->src[i]);
+        }
+    }
+#if defined(_M_ARM64)
+    fprintf(stderr, "stack:\n");
+    ggml_cl_crash_frame(ep->ContextRecord->Pc);
+    ggml_cl_crash_frame(ep->ContextRecord->Lr);
+    uint64_t fp = ep->ContextRecord->Fp;
+    for (int i = 0; i < 24 && ggml_cl_crash_readable(fp, 16); ++i) {
+        const uint64_t next = ((const uint64_t *) fp)[0];
+        const uint64_t ret  = ((const uint64_t *) fp)[1];
+        if (ret == 0) {
+            break;
+        }
+        ggml_cl_crash_frame(ret);
+        if (next <= fp) {
+            break;
+        }
+        fp = next;
+    }
+#endif
+    fflush(stderr);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+#endif
+
 struct ggml_backend_opencl_host_buffer_context {
     cl_mem  mem  = nullptr;
     void *  base = nullptr;
@@ -1552,6 +1625,8 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
         if ((node->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) {
             continue;
         }
+
+        g_cl_crash_node = node;
 
         if (ggml_cl_hy_trace_on()) {
             if (ggml_cl_hy_trace_level() < 3) {   // level 3 keeps the host-side cost per node at zero
@@ -2841,6 +2916,18 @@ ggml_backend_reg_t ggml_backend_opencl_reg(void) {
     static ggml_backend_reg reg;
     static bool initialized = false;
     std::lock_guard<std::mutex> lock(mutex);
+
+#ifdef _WIN32
+    static const bool crash_trace = [] {
+        const char * e = getenv("GGML_OPENCL_CRASH_TRACE");
+        if (e && atoi(e) > 0) {
+            SetUnhandledExceptionFilter(ggml_cl_crash_filter);
+            return true;
+        }
+        return false;
+    }();
+    GGML_UNUSED(crash_trace);
+#endif
 
     if (initialized) {
         return &reg;
