@@ -1116,6 +1116,17 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsSS)
+  # FFN half phase A in the model (dsSR: router + shared gate/up 13.4-14.3 us mean, slowest thread 19-23 us, then 18-20 us of
+  # wait; 3 + 3 us in test-ffnhalf where the one router stays hot in L2). Now each thread prefetches its phase-A rows and tiles to
+  # L2 at the node's start, under the hc mix (GGML_MOE_APF, default 1). Four op-profiled decode runs, prefetch on/off/off/on:
+  # per-token budget, token distribution, engine phase table (calls include the first-use router placement: per-call tail
+  # is from those 40 calls)                                                                                             ~9 min
+  for m in 1 0 0 1; do out=/tmp/dsss-$$.txt
+    GGML_MOE_APF=$m GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 > /dev/null 2> $out
+    echo "== GGML_MOE_APF=$m"
+    awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' $out | python3 a64fx/tools/opsum.py 830 | head -n 4
+    awk '/persistent per-phase/{f=1} f' $out | grep -E "phase |A: |routing|B: |C: |sum of" | sed 's/^/   /'; rm -f $out; done ;;
 dsSR)
   # stalled tokens are back with MPOL_LOCAL on (dsSQ: per run at random, p90 30-47 ms, max 72-118 ms; p50 13.4 ms always), and the
   # time lands inside the FFN half node (CUSTOM pp 128-182 us/call vs 53). Not configuration: the same setting is clean in one run

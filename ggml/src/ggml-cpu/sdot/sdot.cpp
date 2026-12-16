@@ -2530,6 +2530,33 @@ static inline void gate_up_of(const ggml_sdot_moe_layer * L, int64_t e, wmat & m
     mg.N = Nf;
 }
 
+// Phase A's data (this thread's router rows and shared-expert gate/up tile pairs, the split decode_t uses) pulled into L2 ahead of
+// time: the FFN half node calls it before its hc mix, so the reads overlap the mix. dsSR (in the model): phase A 13.4-14.3 us,
+// slowest thread 19-23 us, then 18-20 us of wait; in the test, with the router hot in L2, 3 + 3 us.
+static void prefetch_phase_a(const ggml_sdot_moe_layer * L, int ith, int nth) {
+    const int64_t K = L->router->ne[0], E = L->router->ne[1], Fs = L->sh_gate ? L->sh_gate->ne[1] : 0;
+    const int nbx = (int) (K / 32);
+    const int64_t rb = K * 4, sb = (int64_t) nbx * 2 * (256 + 32);
+    const int64_t Ns = Fs / 16, total = Ns * sb + E * rb + (L->sh_gate_inp ? rb : 0);
+    const int64_t lo = total * ith / nth, hi = total * (ith + 1) / nth;
+    auto pf = [](const void * p, size_t n) {
+        const char * a = (const char *) p;
+        for (size_t o = 0; o < n; o += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(a + o));
+    };
+    for (int64_t i = 0, off = 0; i < Ns; i++, off += sb) {
+        if (off < lo || off >= hi) continue;
+        const wmat mg = mat(L->sh_gate, 0), mu = mat(L->sh_up, 0);
+        pf(mg.wq + (size_t) i * nbx * 256, (size_t) nbx * 256); pf(mg.ws + (size_t) i * nbx * 16, (size_t) nbx * 32);
+        pf(mu.wq + (size_t) i * nbx * 256, (size_t) nbx * 256); pf(mu.ws + (size_t) i * nbx * 16, (size_t) nbx * 32);
+    }
+    const int64_t r0 = Ns * sb;
+    for (int64_t e = 0; e < E; e++) {
+        const int64_t off = r0 + e * rb;
+        if (off < lo || off >= hi) continue;
+        pf((const char *) L->router->data + e * L->router->nb[1], (size_t) rb);
+    }
+}
+
 template <int MD, int PFD>
 static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const float * x, float * y, int ith) {
     const int nth = c->nth, G = c->G, gsz = c->gsz, g = ith / gsz, w = ith % gsz;
@@ -3140,12 +3167,14 @@ extern "C" void ggml_sdot_ffn_half_op_compute(struct ggml_tensor * dst, int ith,
     const ggml_tensor * wd = dst->src[1], * wu = dst->src[2], * wn = ex->hc_norm;
     const int32_t n_lo = (int32_t) (wd->ne[1] - hc);
     float * mix = c->fmix;
-    if (sdot_is_g64(wd)) hc_mix_any<2>(c, x, wn, wd, wu, n_lo, eps, mix, ith, nth);
-    else                 hc_mix_any<0>(c, x, wn, wd, wu, n_lo, eps, mix, ith, nth);
-    moe_engine::wait_all(c, ith);
     ggml_sdot_moe_layer L = {};
     L.router = dst->src[3]; L.gate = dst->src[4]; L.down = dst->src[5];
     L.sh_gate = dst->src[6]; L.sh_up = dst->src[7]; L.sh_down = dst->src[8]; L.sh_gate_inp = ex->sh_gate_inp; L.up = ex->up;
+    static const bool apf = !(getenv("GGML_MOE_APF") && atoi(getenv("GGML_MOE_APF")) == 0);   // phase A prefetch during the mix
+    if (apf) moe_engine::prefetch_phase_a(&L, ith, nth);
+    if (sdot_is_g64(wd)) hc_mix_any<2>(c, x, wn, wd, wu, n_lo, eps, mix, ith, nth);
+    else                 hc_mix_any<0>(c, x, wn, wd, wu, n_lo, eps, mix, ith, nth);
+    moe_engine::wait_all(c, ith);
     L.n_used = dst->op_params[GGML_INTERNAL_OP_PARAMS];
     memcpy(&L.w_scale, &dst->op_params[GGML_INTERNAL_OP_PARAMS + 1], sizeof(float));
     L.comb_res = (const float *) x->data; L.comb_dst = (float *) dst->data; L.comb_inj = mix + E; L.comb_hc = (int) hc;
