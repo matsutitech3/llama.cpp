@@ -2517,9 +2517,8 @@ static inline void gate_up_of(const ggml_sdot_moe_layer * L, int64_t e, wmat & m
     mg.N = Nf;
 }
 
-template <int MD>
+template <int MD, int PFD>
 static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const float * x, float * y, int ith) {
-    constexpr int PFD = 8;
     const int nth = c->nth, G = c->G, gsz = c->gsz, g = ith / gsz, w = ith % gsz;
     const int64_t K = L->router->ne[0], E = L->router->ne[1], F = L->up ? L->gate->ne[1] : L->gate->ne[1] / 2;
     const int64_t Fs = L->sh_gate ? L->sh_gate->ne[1] : 0;
@@ -2831,8 +2830,12 @@ extern "C" void ggml_sdot_moe_barrier(struct ggml_sdot_moe_ctx * c, int ith) { m
 extern "C" void ggml_sdot_moe_decode(struct ggml_sdot_moe_ctx * c, const struct ggml_sdot_moe_layer * L, const float * x, float * y, int ith) {
     GGML_ASSERT(L->router->ne[0] <= moe_engine::KMAX && L->router->ne[1] <= moe_engine::EMAX && L->gate->ne[1] <= moe_engine::FMAX);
     GGML_ASSERT(L->n_used <= moe_engine::NUSED && L->router->ne[0] % 64 == 0 && (L->up ? L->gate->ne[1] : L->gate->ne[1] / 2) % 64 == 0);
-    if (sdot_is_g64(L->gate)) moe_engine::decode_t<2>(c, L, x, y, ith);
-    else                      moe_engine::decode_t<0>(c, L, x, y, ith);
+    // GGML_MOE_PFD: software prefetch distance of the engine's weight streams, in 256 B tiles (8 default; 16, 32)
+    static const int pfd = [] { const char * e = getenv("GGML_MOE_PFD"); const int v = e ? atoi(e) : 8; return v >= 32 ? 32 : v >= 16 ? 16 : 8; }();
+    const bool g = sdot_is_g64(L->gate);
+    if (pfd == 32)      { if (g) moe_engine::decode_t<2, 32>(c, L, x, y, ith); else moe_engine::decode_t<0, 32>(c, L, x, y, ith); }
+    else if (pfd == 16) { if (g) moe_engine::decode_t<2, 16>(c, L, x, y, ith); else moe_engine::decode_t<0, 16>(c, L, x, y, ith); }
+    else                { if (g) moe_engine::decode_t<2, 8>(c, L, x, y, ith);  else moe_engine::decode_t<0, 8>(c, L, x, y, ith); }
 }
 #undef P
 

@@ -3822,6 +3822,7 @@ static int  g_prof_every = 200;
 static long g_prof_graphs = 0;
 // GGML_OP_PROF: time spent outside the graph (llama.cpp graph build, allocation, input / output copies) between two decode graphs
 static double g_gc_gap_us = 0, g_gc_wall_us = 0; static long g_gc_n = 0; static int64_t g_gc_last_end = 0;
+static float g_gc_walls[4096];   // per-graph wall (us) of the profiled graphs: median and tail
 static void ggml_prof_dump(void) {
     static struct prof_ent tmp[PROF_MAX]; memcpy(tmp, g_prof, sizeof(g_prof)); int n0 = g_prof_n;
     double tc=0, tw=0;
@@ -3829,6 +3830,11 @@ static void ggml_prof_dump(void) {
     {struct prof_ent * g_prof = tmp; int g_prof_n = n0;
     fprintf(stderr, "\n=== GGML_OP_PROF (thread 0): compute %.1f ms, barrier-wait %.1f ms ===\n", tc/1000, tw/1000);
     if (g_gc_n) fprintf(stderr, "=== per decode graph: wall in ggml_graph_compute %.0f us, host gap between graphs %.0f us (%ld graphs) ===\n", g_gc_wall_us / g_gc_n, g_gc_gap_us / g_gc_n, g_gc_n);
+    if (g_gc_n) {   // distribution: a mean pulled up by a few slow graphs (preemption, a stalled thread) vs a slower typical graph
+        long n = g_gc_n < 4096 ? g_gc_n : 4096; float v[4096]; memcpy(v, g_gc_walls, n * sizeof(float));
+        for (long i = 1; i < n; i++) { float x = v[i]; long j = i - 1; while (j >= 0 && v[j] > x) { v[j + 1] = v[j]; j--; } v[j + 1] = x; }
+        fprintf(stderr, "=== per decode graph wall: min %.0f  p50 %.0f  p90 %.0f  max %.0f us ===\n", v[0], v[n / 2], v[(n * 9) / 10], v[n - 1]);
+    }
     fprintf(stderr, "%-78s %9s %9s %7s %9s %6s %7s\n", "op[type,shape,mode]", "comp_ms", "wait_ms", "calls", "us/call", "TOPS", "GB/s");
     for (int k=0;k<g_prof_n;k++){
         int b=k; for (int i=k+1;i<g_prof_n;i++) if (g_prof[i].comp_us+g_prof[i].wait_us > g_prof[b].comp_us+g_prof[b].wait_us) b=i;
@@ -4716,7 +4722,7 @@ enum ggml_status ggml_graph_compute(struct ggml_cgraph * cgraph, struct ggml_cpl
         ggml_threadpool_free(threadpool);
     }
 
-    if (gc_t_in) { g_gc_last_end = ggml_time_us(); g_gc_wall_us += (double)(g_gc_last_end - gc_t_in); g_gc_n++; }
+    if (gc_t_in) { g_gc_last_end = ggml_time_us(); g_gc_wall_us += (double)(g_gc_last_end - gc_t_in); if (g_gc_n < 4096) g_gc_walls[g_gc_n] = (float) (g_gc_last_end - gc_t_in); g_gc_n++; }
     return ret;
 }
 

@@ -1116,6 +1116,19 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsSO)
+  # (1) dense decode matvecs in isolation, weights cold (bench-mm): in_proj, out_proj, indexer bf16 (k_proj M=128 at 42 us / 12 GB/s
+  # in the model), lm_head; vs bench-numa floors (14 MB 20 us, 4 MB 8.8 us, 1 MB 4.9 us). (2) FFN half phases with the engine's
+  # prefetch distance 8 / 16 / 32 (GGML_MOE_PFD; B gate/up at 15-18 us vs ~11 us of reads). (3) two op-profiled decode runs with
+  # the per-graph wall distribution (dsSN took 16.2 ms/token vs 13.4 in dsSM on the same node and build path)         ~14 min
+  echo "== bench-mm"; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $B/bench-mm 48 400 2>&1 | sed 's/^/   /'
+  for p in 8 16 32; do echo "== FFN half phases, new input every call, GGML_MOE_PFD=$p"
+    GGML_MOE_PFD=$p FFNHALF_ROTATE=1 FFNHALF_BENCH=2000 GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $B/test-ffnhalf 2>&1 | \
+      grep -E "FFNHALF_BENCH|B: |C: down|sum of means|per call" | sed 's/^/   /'; done
+  for r in 1 2; do echo "== op-profiled decode at d256, run $r"; out=/tmp/dsso-$$.txt
+    GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 >/dev/null | \
+      awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' > $out
+    python3 a64fx/tools/opsum.py 830 < $out | head -n 3; grep -E "graph wall:" $out | sed 's/^/   /'; rm -f $out; done ;;
 dsSN)
   # which weights the slow dense matmuls are (dsSH: bf16 K=2048 M=128 at 41 us for 0.5 MB; in_proj K=2048 M=12288 at 40 us and
   # out_proj K=4096 M=2048 at 22 us vs 20 / 9 us for the same bytes in bench-numa; FA decode 42 us at Nkv=512). Op-profiled decode
