@@ -1116,6 +1116,14 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsSL)
+  # where the FFN half node's 97 us go (dsSK: 3.9 ms/token over 40 layers, about 17 MB of weights per call, i.e. ~180 GB/s; a
+  # 14 MB read costs 20 us in bench-numa). Phase profile (GGML_MOE_PROF=1) of the node at the model's shapes, 48 threads:
+  # hc mix rms / down matmul / wait / reduce / up, then the MoE phases. Same input every call (weights hot in L2) and a new
+  # input every call (weights from HBM, as in the model)                                                                 ~6 min
+  for r in 0 1; do echo "== FFNHALF_ROTATE=$r"
+    FFNHALF_ROTATE=$r FFNHALF_BENCH=2000 GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $B/test-ffnhalf 2>&1 | \
+      grep -vE "nth=1:|nth=12:|merged" | sed 's/^/   /'; done ;;
 dsSK)
   # dsSJ contradiction: tg128 with the FFN half node on ran at 68-70 tok/s (14.3 ms/token), but the op-profiled run of the same build
   # took 25.0 ms/token with the node at ~300 us/call (98 us in test-ffnhalf). Is it the profiler with this node, or slow runs?

@@ -86,11 +86,21 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t NE, int n_used, int6
     fflush(stdout);
     bad += !ok;
     if (reps > 0 && nth == nths.back()) {
-        for (int i = 0; i < 50; i++) { ggml_backend_graph_compute(be, gr); ggml_backend_graph_compute(be, go); }
-        int64_t t0 = ggml_time_us(); for (int i = 0; i < reps; i++) ggml_backend_graph_compute(be, gr); const double tr = (double) (ggml_time_us() - t0) / reps;
-        t0 = ggml_time_us(); for (int i = 0; i < reps; i++) ggml_backend_graph_compute(be, go); const double tf = (double) (ggml_time_us() - t0) / reps;
-        printf("FFNHALF_BENCH nth=%d: three nodes %.1f us, one node %.1f us per call (one graph launch each, same inputs every call)\n", nth, tr, tf);
+        // FFNHALF_ROTATE=1: a new input every call (16 fixed random ones), so routing picks other experts and the weights come
+        // from HBM as in the model; otherwise the same 8 experts stay in L2 (hot)
+        const bool rot = getenv("FFNHALF_ROTATE") && atoi(getenv("FFNHALF_ROTATE"));
+        std::vector<std::vector<float>> xs(16, std::vector<float>(E * hc));
+        for (auto & v : xs) for (auto & f : v) f = frand(1.0f);
+        auto nextx = [&](int i) { if (rot) memcpy(x->data, xs[i & 15].data(), E * hc * 4); };
+        for (int i = 0; i < 50; i++) { nextx(i); ggml_backend_graph_compute(be, gr); nextx(i); ggml_backend_graph_compute(be, go); }
+        int64_t tc = 0;   // input copies, timed and subtracted
+        { const int64_t a0 = ggml_time_us(); for (int i = 0; i < reps; i++) nextx(i); tc = ggml_time_us() - a0; }
+        int64_t t0 = ggml_time_us(); for (int i = 0; i < reps; i++) { nextx(i); ggml_backend_graph_compute(be, gr); } const double tr = (double) (ggml_time_us() - t0 - tc) / reps;
+        ggml_sdot_engine_prof(nth, 1);   // GGML_MOE_PROF=1: phases of the one-node calls only
+        t0 = ggml_time_us(); for (int i = 0; i < reps; i++) { nextx(i); ggml_backend_graph_compute(be, go); } const double tf = (double) (ggml_time_us() - t0 - tc) / reps;
+        printf("FFNHALF_BENCH nth=%d: three nodes %.1f us, one node %.1f us per call (one graph launch each, %s)\n", nth, tr, tf, rot ? "a new input every call: weights from HBM" : "same input every call: weights hot in L2");
         fflush(stdout);
+        ggml_sdot_engine_prof(nth, 0); fflush(stdout);
     }
     ggml_free(c); ggml_backend_free(be);
     }

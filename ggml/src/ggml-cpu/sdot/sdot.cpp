@@ -25,6 +25,7 @@ int ggml_sdot_kern_bench_tokens(int) { return 8; }
 void ggml_sdot_hc_mix_op_compute(struct ggml_tensor *, int, int) {}
 bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor *) { return false; }
 void ggml_sdot_ffn_half_op_compute(struct ggml_tensor *, int, int) {}
+void ggml_sdot_engine_prof(int, int) {}
 #else
 
 #include "ggml-backend-impl.h"
@@ -2745,14 +2746,16 @@ extern "C" struct ggml_sdot_moe_ctx * ggml_sdot_moe_ctx_new(int nth) {
 extern "C" void ggml_sdot_moe_prof_print(struct ggml_sdot_moe_ctx * c) {
     if (!c->prof || c->ncalls == 0) return;
     uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
-    static const char * nm[10] = { "quant x", "A: router + shexp gate/up", "A: wait_all", "routing (top-k, weights)",
+    static const char * nm[15] = { "quant x", "A: router + shexp gate/up", "A: wait_all", "routing (top-k, weights)",
                                    "B: routed gate/up quarter", "B: down prefetch", "B: wait_all", "C: quant h (8 + shexp)",
-                                   "C: down + shexp down", "C: wait_all (end)" };
+                                   "C: down + shexp down", "C: wait_all (end)",
+                                   "hc: per-stream rms", "hc: down/inject matmul", "hc: wait_all", "hc: reduce + silu", "hc: up + gated mean" };
     printf("persistent per-phase time, us per call over %lld calls (%d threads, %d groups of %d; timer %.0f MHz)\n",
            (long long) c->ncalls, c->nth, c->G, c->gsz, f / 1e6);
     printf("  %-28s %8s %8s %8s  %s\n", "phase", "mean", "min", "max", "argmax thread (group)");
     double tot = 0;
-    for (int k = 0; k < 10; k++) {
+    for (int k = 0; k < 15; k++) {
+        if (k >= 10 && c->pt[0].t[k] == 0) continue;   // no hc mix in these calls
         double sm = 0, mn = 1e30, mx = -1; int am = 0;
         for (int i = 0; i < c->nth; i++) {
             const double v = (double) c->pt[i].t[k] / f * 1e6 / c->ncalls;
@@ -2876,6 +2879,7 @@ extern "C" bool ggml_sdot_hc_mix_op_supported(const struct ggml_tensor * op) {
 }
 
 // out [E + hc]: the gated stream mean, then the raw inject logits (thread 0). No end sync.
+#define HP(k) do { if (pr) { const uint64_t t_ = tick(); c->pt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
 template <int MD>
 static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml_tensor * wn, const ggml_tensor * wd, const ggml_tensor * wu,
                         int32_t n_lo, float eps, float * out, int ith, int nth) {
@@ -2885,6 +2889,8 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
     const float * xf = (const float *) x->data, * gw = (const float *) wn->data;
     const svbool_t p32 = svptrue_b32();
     const bool g64 = MD == 2;
+    // GGML_MOE_PROF: hc mix phases in timer slots 10..14 (printed with the MoE phases)
+    const bool pr = c->prof; uint64_t t_last = pr ? tick() : 0;
 
     // per-stream 1/rms, by every thread (hc*E floats, from L2 after the first readers)
     float inv[8];
@@ -2899,6 +2905,7 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
         inv[s] = 1.0f / sqrtf(ss / (float) E + eps);
     }
 
+    HP(10);
     // down / inject matmul: this thread's (tile, block) range, xn quantized for the blocks it reads
     const int64_t ND = (n_lo + hc + 15) / 16, U = ND * nbd;
     auto ustart = [&](int w) { const int64_t v = U * w / nth; return g64 ? v & ~(int64_t) 1 : v; };
@@ -2929,7 +2936,9 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
         }
         for (; k < 3; k++) c->htile[ith][k] = -1;
     }
+    HP(11);
     wait_all(c, ith);
+    HP(12);
 
     // every thread reduces the down tiles itself (17 x a few partial vectors) and applies silu(v / hc) to the lo rows: no second sync.
     // Thread 0 writes the raw inject logits.
@@ -2955,6 +2964,7 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
         }
     }
 
+    HP(13);
     // up matmul + gated mean: element groups of 16, the hc gate tiles of a group computed together, mixed written directly
     {
         const int nbu = n_lo / 32;
@@ -2974,6 +2984,7 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
             svst1_f32(p32, out + j * 16, svmul_n_f32_x(p32, acc, ih));
         }
     }
+    HP(14);
     // no end sync: the node's barrier follows
 }
 
@@ -3026,6 +3037,11 @@ extern "C" bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor * op) {
     mo.op_params[GGML_INTERNAL_OP_PARAMS] = op->op_params[GGML_INTERNAL_OP_PARAMS];
     mo.op_params[GGML_INTERNAL_OP_PARAMS + 1] = op->op_params[GGML_INTERNAL_OP_PARAMS + 1];
     return ggml_sdot_moe_op_supported(&mo);
+}
+extern "C" void ggml_sdot_engine_prof(int nth, int reset) {   // the shared engine context's phase profile (GGML_MOE_PROF=1)
+    ggml_sdot_moe_ctx * c = engine_ctx(nth);
+    if (reset) { for (int i = 0; i < 256; i++) memset(c->pt[i].t, 0, sizeof(c->pt[i].t)); c->ncalls = 0; return; }
+    ggml_sdot_moe_prof_print(c);
 }
 extern "C" void ggml_sdot_ffn_half_op_compute(struct ggml_tensor * dst, int ith, int nth) {
     ggml_sdot_moe_ctx * c = engine_ctx(nth);

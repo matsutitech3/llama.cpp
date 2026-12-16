@@ -66,6 +66,8 @@ struct ggml_sdot_ffn_half_extra {   // same layout as the copy in src/models/qwe
 #define GGML_SDOT_FFN_HALF_OP_ID "ggml_internal_sdot_ffn_half"
 bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor * op);
 void ggml_sdot_ffn_half_op_compute(struct ggml_tensor * dst, int ith, int nth);
+// the engine context of nth threads: print its GGML_MOE_PROF phase profile, or reset it
+void ggml_sdot_engine_prof(int nth, int reset);
 // prefill kernel issue-mix microbenchmark (L1-resident): ns per call of one 16-row tile x 8 tokens x nb 32-blocks
 double ggml_sdot_kern_bench(int variant, int md, int nb, int reps);
 int ggml_sdot_kern_bench_tokens(int variant);
