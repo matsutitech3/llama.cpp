@@ -1116,6 +1116,29 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsTI)
+  # MTP / DFlash2 revisited after the stall fix and the token engine (plain decode now 10.8 ms per token). The engine nodes are
+  # decode-only (one token, no state replay), so a 2-4 token verify pass still runs the separate nodes: (1) k-token pass at depth 256,
+  # k = 1..4; (2) end to end on the staged model: plain, MTP d1/d2/d3, DFlash2 Q8_0 n4, code and prose; greedy, 128 tokens  ~22 min
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); DQ8=$(stage_full "$D/unsloth-dflash-Qwen4-35B-A3B-Q8_0.gguf"); [ -n "$ML" ] || { echo "target missing"; exit 0; }
+  BL="${BENCH0/-m $M/-m $ML}"
+  echo "== k-token pass at depth 256, ms"
+  (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BL -p 1,2,3,4 -n 0 -d 256 -r 10 -o jsonl 2>/dev/null) | python3 -c "
+import sys, json
+r = [json.loads(l) for l in sys.stdin if l.startswith('{')]
+print('   ' + '  '.join('k=%d %.2f ms' % (d['n_prompt'], 1000.0 * d['n_prompt'] / d['avg_ts']) for d in r))"
+  sp() { local label=$1 pr=$2; shift 2; local out=/tmp/dsti-$$.txt
+    (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $ML $PIN -p "$(printf "$pr")" -n 128 --temp 0 --top-k 1 -c 2048 "$@" > $out 2>&1)
+    echo "-- $label exit=$? $(grep -E 'decoded' $out | sed 's/.*decoded/decoded/') | $(grep -E 'accept  ' $out | sed 's/.*accept/accept/')"; rm -f $out; }
+  for pr in CODE PROSE; do P_="${!pr}"; lc=$(echo $pr | tr A-Z a-z)
+    sp "$lc: MTP d1" "$P_" -md $MTL --spec-type draft-mtp --spec-draft-n-max 1
+    sp "$lc: MTP d2" "$P_" -md $MTL --spec-type draft-mtp --spec-draft-n-max 2
+    sp "$lc: MTP d3" "$P_" -md $MTL --spec-type draft-mtp --spec-draft-n-max 3
+    [ -n "$DQ8" ] && sp "$lc: DFlash2 Q8_0 n4" "$P_" -md $DQ8 --spec-type draft-dflash2 --spec-draft-n-max 4
+  done
+  echo "== plain decode reference (staged)"
+  (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BL -p 0 -n 128 -r 3 2>/dev/null | grep -E "tg128" | sed 's/^/   /') ;;
 dsTH)
   # per-thread streams that ran at ~5 GB/s now requested into L2 ahead of use: the MoE router rows at node entry (GGML_MOE_RPF) and
   # the mixer's recurrent-state rows during its conv step (GGML_MIXER_SPF); both default on. dsTG: A2 14.3 us (max 26.4) + 21.8 us
