@@ -1116,6 +1116,17 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsST)
+  # phase A of the FFN half (dsSS: prefetching its data under the hc mix moved it only 13.4 -> 11.8 us, wait unchanged ~19 us, so
+  # it is not read latency). Now timed in two parts (A1 shared gate/up pairs, A2 router rows) and the router's logits stored per
+  # thread in one burst after its rows (GGML_MOE_LOGIT_LOCAL, default 1): 8 threads' logits share each 256 B line, and a store
+  # per row moved that line between CMGs per row. Prefetch now off by default. Four op-profiled decode runs, logit burst
+  # on/off/off/on. Submit with fx01 excluded: its threads 7/9 stalled in dsSQ and dsSS (6 clean runs on fx03 in dsSR)  ~9 min
+  for m in 1 0 0 1; do out=/tmp/dsst-$$.txt
+    GGML_MOE_LOGIT_LOCAL=$m GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 > /dev/null 2> $out
+    echo "== GGML_MOE_LOGIT_LOCAL=$m"
+    awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' $out | python3 a64fx/tools/opsum.py 830 | head -n 4
+    awk '/persistent per-phase/{f=1} f' $out | grep -E "phase |A[12]?: |routing|B: |C: |sum of" | sed 's/^/   /'; rm -f $out; done ;;
 dsSS)
   # FFN half phase A in the model (dsSR: router + shared gate/up 13.4-14.3 us mean, slowest thread 19-23 us, then 18-20 us of
   # wait; 3 + 3 us in test-ffnhalf where the one router stays hot in L2). Now each thread prefetches its phase-A rows and tiles to

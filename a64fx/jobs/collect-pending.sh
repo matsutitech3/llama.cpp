@@ -37,5 +37,5 @@ if [ -n "$missing" ]; then
   echo "== newest verify logs (part / commit in their first line):"
   ls -t ~/sdot-verify-*.log 2>/dev/null | head -n 6 | while read -r f; do echo "   $f: $(head -n 1 "$f" | cut -c1-110)"; done
   echo "If a part is missing and nothing is queued, it was not submitted (or its job failed before writing a log):"
-  echo "   SDOT_EXCLUDE=fx09,fx30 PARTS=\"$(echo $missing)\" bash a64fx/jobs/submit-verify.sh"
+  echo "   SDOT_EXCLUDE=fx01,fx09,fx30 PARTS=\"$(echo $missing)\" bash a64fx/jobs/submit-verify.sh"
 fi

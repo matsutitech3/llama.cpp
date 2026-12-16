@@ -2597,18 +2597,26 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
             kern_pair<PFD, MD>(mg.wq, mg.ws, mu.wq, mu.ws, (int) i, xr, nbx, 0, nbx, ag, au);
             svst1_f32(p32, c->hs + i * 16, swiglu_v(ag, au));
         }
+        P(15);   // A1: shared-expert gate/up pairs; the rest of phase A (router rows) stays in slot 1
         const int64_t r0 = Ns * sb;
         // first call with this router: move the pages that start in this thread's rows to its CMG's node (GGML_SDOT_NUMA_MOVE)
         static const bool rplace = !(getenv("GGML_MOE_ROUTER_PLACE") && atoi(getenv("GGML_MOE_ROUTER_PLACE")) == 0);
         bool place = rplace && sdot_numa_move_on();
+        float lg[64]; int le[64]; int nlg = 0;
         for (int i = 0; place && i < c->nplaced; i++) if (c->placed[i] == L->router->data) place = false;
         for (int64_t e = 0; e < E; e++) {
             const int64_t off = r0 + e * rb;
             if (off < lo || off >= hi) continue;
             const char * row = (const char *) L->router->data + e * L->router->nb[1];
             if (place) sdot_move_to_own_node(row, L->router->nb[1], ith, nth);
-            c->logits[e] = dot_f32((const float *) row, x, K);
+            // GGML_MOE_LOGIT_LOCAL (default 1): this thread's logits kept in registers and stored together after its rows: 8
+            // threads' logits share each 256 B line of c->logits, and one store per row pulled that line across CMGs per row
+            static const bool ll = !(getenv("GGML_MOE_LOGIT_LOCAL") && atoi(getenv("GGML_MOE_LOGIT_LOCAL")) == 0);
+            const float v = dot_f32((const float *) row, x, K);
+            if (!ll) { c->logits[e] = v; continue; }
+            if (nlg < 64) { lg[nlg] = v; le[nlg] = (int) e; nlg++; } else c->logits[e] = v;
         }
+        for (int i = 0; i < nlg; i++) c->logits[le[i]] = lg[i];
         if (L->sh_gate_inp) {
             const int64_t off = r0 + E * rb;
             if (off >= lo && off < hi) c->shg = dot_f32((const float *) L->sh_gate_inp->data, x, K);
@@ -2833,15 +2841,16 @@ extern "C" struct ggml_sdot_moe_ctx * ggml_sdot_moe_ctx_new(int nth) {
 extern "C" void ggml_sdot_moe_prof_print(struct ggml_sdot_moe_ctx * c) {
     if (!c->prof || c->ncalls == 0) return;
     uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
-    static const char * nm[15] = { "quant x", "A: router + shexp gate/up", "A: wait_all", "routing (top-k, weights)",
+    static const char * nm[16] = { "quant x", "A2: router rows (of A)", "A: wait_all", "routing (top-k, weights)",
                                    "B: routed gate/up quarter", "B: down prefetch", "B: wait_all", "C: quant h (8 + shexp)",
                                    "C: down + shexp down", "C: wait_all (end)",
-                                   "hc: per-stream rms", "hc: down/inject matmul", "hc: wait_all", "hc: reduce + silu", "hc: up + gated mean" };
+                                   "hc: per-stream rms", "hc: down/inject matmul", "hc: wait_all", "hc: reduce + silu", "hc: up + gated mean",
+                                   "A1: shared gate/up (of A)" };
     printf("persistent per-phase time, us per call over %lld calls (%d threads, %d groups of %d; timer %.0f MHz)\n",
            (long long) c->ncalls, c->nth, c->G, c->gsz, f / 1e6);
     printf("  %-28s %8s %8s %8s  %s\n", "phase", "mean", "min", "max", "argmax thread (group)");
     double tot = 0;
-    for (int k = 0; k < 15; k++) {
+    for (int k = 0; k < 16; k++) {
         if (k >= 10 && c->pt[0].t[k] == 0) continue;   // no hc mix in these calls
         double sm = 0, mn = 1e30, mx = -1; int am = 0;
         for (int i = 0; i < c->nth; i++) {
@@ -3170,7 +3179,7 @@ extern "C" void ggml_sdot_ffn_half_op_compute(struct ggml_tensor * dst, int ith,
     ggml_sdot_moe_layer L = {};
     L.router = dst->src[3]; L.gate = dst->src[4]; L.down = dst->src[5];
     L.sh_gate = dst->src[6]; L.sh_up = dst->src[7]; L.sh_down = dst->src[8]; L.sh_gate_inp = ex->sh_gate_inp; L.up = ex->up;
-    static const bool apf = !(getenv("GGML_MOE_APF") && atoi(getenv("GGML_MOE_APF")) == 0);   // phase A prefetch during the mix
+    static const bool apf = getenv("GGML_MOE_APF") && atoi(getenv("GGML_MOE_APF")) != 0;   // phase A prefetch during the mix: off, dsSS A 13.4 -> 11.8 us only
     if (apf) moe_engine::prefetch_phase_a(&L, ith, nth);
     if (sdot_is_g64(wd)) hc_mix_any<2>(c, x, wn, wd, wu, n_lo, eps, mix, ith, nth);
     else                 hc_mix_any<0>(c, x, wn, wd, wu, n_lo, eps, mix, ith, nth);
