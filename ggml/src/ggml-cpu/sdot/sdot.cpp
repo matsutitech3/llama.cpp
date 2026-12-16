@@ -2088,6 +2088,15 @@ static void sdot_buffer_set_tensor(ggml_backend_buffer_t, struct ggml_tensor * t
     sdot_convert(t, data);
     sdot_drop_source(data, size, since_drop);
     sdot_numa_place(t);
+    // dsSZ: locking only after the whole load left the tiles exposed while it ran: node 0's reclaim swapped some out, and the final
+    // mlock swapped them back in on the main thread's node, not their CMG's (pinned runs: p50 14.1 ms vs 13.3 ms when nothing had
+    // been swapped). Lock each tile as soon as it is converted and placed. LLAMA_PIN_WEIGHTS=0: off
+    static const bool pin = !(getenv("LLAMA_PIN_WEIGHTS") && atoi(getenv("LLAMA_PIN_WEIGHTS")) == 0);
+    if (pin) {
+        const size_t bytes = std::max<size_t>(ggml_nbytes(t), (size_t) t->ne[2] * ((t->ne[1] + 15) / 16) * (t->ne[0] / 32) * (sdot_is_q8(t) ? 544 : 288));
+        static int nerr = 0;
+        if (mlock(t->data, bytes) != 0 && nerr++ < 3) fprintf(stderr, "SDOT: mlock %s: %s\n", t->name, strerror(errno));
+    }
 }
 static const char * sdot_buft_name(ggml_backend_buffer_type_t) { return "CPU_SDOT_Q4"; }
 static void * sdot_buffer_get_base(ggml_backend_buffer_t buffer) {

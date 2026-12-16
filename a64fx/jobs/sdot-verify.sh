@@ -1116,7 +1116,22 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
-dsSZ)
+dsTA)
+  # dsSZ: the pin removed the stalls (3/3 pinned runs p90 = p50 + 0.2 ms; unpinned 2/3 stalled, p90 24-46 ms, 6-12 slow graphs with
+  # swap-ins), but two pinned runs had p50 14.1 ms instead of 13.3: their load had swapped tiles out (pswpin ~2400-2900 at the final
+  # mlock), and mlock brought them back on the main thread's node instead of their CMG's. Now each weight tile is mlocked as soon as it
+  # is converted and NUMA-placed during the load; the final pass still locks the rest. Six decode runs alternating pin on/off  ~13 min
+  sw() { awk '/^(pswpin|pswpout|pgmajfault) /{printf "%s %s\n", $1, $2}' /proc/vmstat; }
+  for r in 1 2 3; do for m in 1 0; do out=/tmp/dsta-$$.txt; sw > /tmp/dsta-v0-$$
+    LLAMA_PIN_WEIGHTS=$m GGML_OP_PROF_RU=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 > /dev/null 2> $out
+    sw > /tmp/dsta-v1-$$
+    echo "== run $r: LLAMA_PIN_WEIGHTS=$m   process counters: $(join /tmp/dsta-v0-$$ /tmp/dsta-v1-$$ | awk '{printf "%s +%d  ", $1, $3 - $2}')"
+    grep -E "private anonymous memory:" $out | sed 's/^.*: private/   private/'
+    awk '/=== GGML_OP_PROF \(/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' $out > $out.p
+    python3 a64fx/tools/opsum.py 830 < $out.p | head -n 2
+    grep -A48 "GGML_OP_PROF_RU" $out | grep -E "^  (fast|slow)" | cut -c1-200
+    rm -f $out $out.p /tmp/dsta-v0-$$ /tmp/dsta-v1-$$
+  done; done ;;dsSZ)
   # dsSY: the pin covered only 0.35 GiB (the weight tiles are in CPU_SDOT_Q4 buffers, not "host" buffers). Unpinned run 2 had 5 slow
   # graphs, each with swap-ins (pswpout +1325 pages over the run): the stalls are swap-ins from the swap partition. Now every private
   # anonymous mapping is mlocked after the load (weights, KV, compute buffers). Six decode runs alternating pin on/off  ~13 min
