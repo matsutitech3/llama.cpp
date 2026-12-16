@@ -563,34 +563,42 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
             res_hc = build_ple(inp->get_recr(), ple_emb, res_hc, il);
         }
 
-        hc_mix attn_mix = build_hc_mix(res_hc,
-                model.layers[il].hc_attn_norm,
-                model.layers[il].hc_attn_down,
-                model.layers[il].hc_attn_up,
-                model.layers[il].hc_attn_inject,
-                model.layers[il].hc_attn_down_inject,
-                il);
-        ggml_tensor * cur = attn_mix.cur;
-
-        ggml_build_forward_expand(gf, cur);
-
-        if (hparams.is_recr(il)) {
-            cur = build_layer_attn_linear(inp->get_recr(), cur, il);
+        // decode: the whole mixer half of a delta-net layer (hc mix, in_proj, conv, delta rule, gated norm, ssm_out, hc combine) as one
+        // engine node (token engine, stage 3)
+        ggml_tensor * mh = hparams.is_recr(il) ? build_mixer_half(inp->get_recr(), res_hc, inp_out_ids, il) : nullptr;
+        if (mh) {
+            res_hc = mh;
+            cb(res_hc, "mixer_half", il);
         } else {
-            cur = build_layer_attn(inp->get_attn(), mctx_hyb, inp_kpool, cur, inp_pos, il);
+            hc_mix attn_mix = build_hc_mix(res_hc,
+                    model.layers[il].hc_attn_norm,
+                    model.layers[il].hc_attn_down,
+                    model.layers[il].hc_attn_up,
+                    model.layers[il].hc_attn_inject,
+                    model.layers[il].hc_attn_down_inject,
+                    il);
+            ggml_tensor * cur = attn_mix.cur;
+
+            ggml_build_forward_expand(gf, cur);
+
+            if (hparams.is_recr(il)) {
+                cur = build_layer_attn_linear(inp->get_recr(), cur, il);
+            } else {
+                cur = build_layer_attn(inp->get_attn(), mctx_hyb, inp_kpool, cur, inp_pos, il);
+            }
+
+            if (il == n_layer - 1 && crop_before_nextn(inp_out_ids)) {
+                // everything below is per token, so drop the rows that produce no output
+                cur = ggml_get_rows(ctx0, cur, inp_out_ids);
+                attn_mix.inject = ggml_get_rows(ctx0, attn_mix.inject, inp_out_ids);
+
+                res_hc = ggml_reshape_2d(ctx0, res_hc, n_embd*hc, res_hc->ne[2]);
+                res_hc = ggml_get_rows(ctx0, res_hc, inp_out_ids);
+                res_hc = ggml_reshape_3d(ctx0, res_hc, n_embd, hc, res_hc->ne[1]);
+            }
+
+            res_hc = build_hc_combine(res_hc, cur, attn_mix.inject, il);
         }
-
-        if (il == n_layer - 1 && crop_before_nextn(inp_out_ids)) {
-            // everything below is per token, so drop the rows that produce no output
-            cur = ggml_get_rows(ctx0, cur, inp_out_ids);
-            attn_mix.inject = ggml_get_rows(ctx0, attn_mix.inject, inp_out_ids);
-
-            res_hc = ggml_reshape_2d(ctx0, res_hc, n_embd*hc, res_hc->ne[2]);
-            res_hc = ggml_get_rows(ctx0, res_hc, inp_out_ids);
-            res_hc = ggml_reshape_3d(ctx0, res_hc, n_embd, hc, res_hc->ne[1]);
-        }
-
-        res_hc = build_hc_combine(res_hc, cur, attn_mix.inject, il);
 
         // decode: the whole FFN half (hc mix, MoE with the shared expert, hc combine) as one engine node (token engine, stage 3)
         if (ggml_tensor * fh = build_ffn_half(res_hc, il)) {
@@ -606,7 +614,7 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
                 model.layers[il].hc_ffn_inject,
                 model.layers[il].hc_ffn_down_inject,
                 il);
-        cur = ffn_mix.cur;
+        ggml_tensor * cur = ffn_mix.cur;
 
         ggml_tensor * shexp_y = nullptr, * shexp_g = nullptr;
         cur = build_layer_ffn(cur, il, &shexp_y, &shexp_g);
@@ -1417,6 +1425,72 @@ ggml_tensor * llama_model_qwen4exp::graph::build_moe_engine(ggml_tensor * cur, c
 // three engine/fused nodes with their barriers. Needs the same conditions as the hc mix and MoE engine nodes, merged gate_up experts.
 // LLAMA_FFN_HALF=0 disables.
 // the weights past a custom op's 9 sources, read in place by the node (same layout as ggml_sdot_ffn_half_extra in ggml-cpu/sdot/sdot.h)
+struct qwen4exp_mixer_extra { const ggml_tensor * hc_norm, * dt, * a, * conv_w, * norm_w; };   // = ggml_sdot_mixer_extra
+
+ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half(llm_graph_input_rs * inp, ggml_tensor * res_hc, ggml_tensor * inp_out_ids, const int il) {
+    static const bool on = !(getenv("LLAMA_MIXER_HALF") && atoi(getenv("LLAMA_MIXER_HALF")) == 0);
+    static const bool dbg = getenv("LLAMA_MOE_ENGINE_DEBUG") != nullptr;
+    const auto & L = model.layers[il];
+    const int64_t hc = hparams.dsv4_hc_mult;
+    auto no = [&](const char * why) -> ggml_tensor * {
+        static int n = 0;
+        if (dbg && res_hc->ne[2] == 1 && n++ < 2) fprintf(stderr, "%s: layer %d: separate nodes (%s)\n", __func__, il, why);
+        return nullptr;
+    };
+    if (!on || il < 0) return nullptr;
+    if (res_hc->ne[2] != 1 || ubatch.n_tokens != 1 || ubatch.n_seqs != 1) return nullptr;   // decode only
+    if (il == n_layer - 1 && crop_before_nextn(inp_out_ids)) return no("output rows cropped in this layer");
+    if (!cparams.hc_engine || !cparams.fused_dsv4_hc_post_x || !cparams.fused_dsv4_hc_pre) return no("an engine or fusion is off");
+    if (cparams.rs_replay || cparams.n_rs_seq != 0 || inp->mctx->get_rs_snapshots()) return no("state replay or snapshots");
+    if (res_hc->type != GGML_TYPE_F32 || !ggml_is_contiguous(res_hc) || res_hc->ne[1] != hc) return no("streams not contiguous F32");
+    if (loras && !loras->empty()) return no("LoRA");
+    if (!L.wqkv_z || !L.ssm_beta_alpha_cat || !L.ssm_dt || !L.ssm_a || !L.ssm_conv1d || !L.ssm_norm || !L.ssm_out) return no("missing delta-net tensors");
+    if (!L.hc_attn_down_inject || !L.hc_attn_up || !L.hc_attn_norm) return no("missing hc tensors");
+    ggml_tensor * ws[] = { L.wqkv_z, L.ssm_beta_alpha_cat, L.ssm_out, L.hc_attn_down_inject, L.hc_attn_up };
+    for (ggml_tensor * w : ws) {
+        if (get_weight_scale(w) || get_input_scale(w) || !w->buffer) return no("weight or input scale, or no buffer");
+    }
+    if (L.hc_attn_norm->type != GGML_TYPE_F32 || !ggml_is_contiguous(L.hc_attn_norm)) return no("hc norm not contiguous F32");
+
+    const int64_t S = hparams.ssm_d_state, Hk = hparams.ssm_n_group, Hv = hparams.ssm_dt_rank;
+    const int64_t n_qkv = (2 * Hk + Hv) * S;
+    const int64_t hist = L.ssm_conv1d->ne[0] - 1;
+    ggml_tensor * conv_states_all = inp->mctx->get_r_l(il);
+    ggml_tensor * ssm_states_all  = inp->mctx->get_s_l(il);
+    if (conv_states_all->ne[0] != hist * n_qkv) return no("conv state row is not this convolution's state");
+    auto it = rs_rows.find(conv_states_all);
+    if (it == rs_rows.end()) it = rs_rows.emplace(conv_states_all, build_rs(inp, conv_states_all, conv_states_all->ne[0], 1)).first;
+    ggml_tensor * cst = it->second;
+    ggml_tensor * sst = build_rs(inp, ssm_states_all, hparams.n_embd_s(), 1);
+
+    static std::mutex mx; static std::deque<qwen4exp_mixer_extra> pool;
+    const qwen4exp_mixer_extra want = { L.hc_attn_norm, L.ssm_dt, L.ssm_a, L.ssm_conv1d, L.ssm_norm };
+    const qwen4exp_mixer_extra * ex = nullptr;
+    {
+        std::lock_guard<std::mutex> lk(mx);
+        for (const auto & e : pool) if (!memcmp(&e, &want, sizeof(want))) { ex = &e; break; }
+        if (!ex) { pool.push_back(want); ex = &pool.back(); }
+    }
+    ggml_tensor * args[8] = { res_hc, L.hc_attn_down_inject, L.hc_attn_up, L.wqkv_z, L.ssm_beta_alpha_cat, L.ssm_out, cst, sst };
+    static const char * id = "ggml_internal_sdot_mixer";   // GGML_SDOT_MIXER_OP_ID in ggml-cpu/sdot/sdot.h
+    ggml_tensor * node = ggml_custom_4d(ctx0, GGML_TYPE_F32, n_embd, hc, 1, 1, args, 8, nullptr, GGML_N_TASKS_MAX, (void *) id);
+    node->op_params[GGML_INTERNAL_OP_PARAMS]     = (int32_t) Hk;
+    node->op_params[GGML_INTERNAL_OP_PARAMS + 1] = (int32_t) Hv;
+    node->op_params[GGML_INTERNAL_OP_PARAMS + 2] = (int32_t) S;
+    const float eps = hparams.f_norm_rms_eps;
+    memcpy(&node->op_params[GGML_INTERNAL_OP_PARAMS + 3], &eps, sizeof(float));
+    const uintptr_t exp = (uintptr_t) ex;
+    memcpy(&node->op_params[GGML_INTERNAL_OP_PARAMS + 4], &exp, sizeof(exp));
+    ggml_backend_dev_t dev = ggml_backend_buft_get_device(ggml_backend_buffer_get_type(L.wqkv_z->buffer));
+    const bool ok = dev && ggml_backend_dev_supports_op(dev, node);
+    static bool told[2] = { false, false };
+    if (dbg && !told[ok]) { told[ok] = true; fprintf(stderr, "%s: layer %d: %s\n", __func__, il, ok ? "mixer half as one SDOT node" : "mixer half not supported, using separate nodes"); }
+    if (!ok) return nullptr;
+    // the node writes the new states into the cells it read them from: nothing in this graph reads them afterwards
+    ggml_build_forward_expand(gf, node);
+    return node;
+}
+
 struct qwen4exp_ffn_half_extra { const ggml_tensor * sh_gate_inp, * hc_norm, * up; };
 
 ggml_tensor * llama_model_qwen4exp::graph::build_ffn_half(ggml_tensor * res_hc, const int il) {

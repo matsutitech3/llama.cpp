@@ -1116,6 +1116,30 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsTC)
+  # token engine, stage 3b: the mixer half of each delta-net layer (30 of 40) as one node: hc mix -> in_proj + beta/alpha -> conv +
+  # SiLU + q/k L2 (conv state updated in place) -> gated delta rule (state updated in place) -> gated norm -> ssm_out -> hc combine.
+  # Was ~16 nodes per layer; now 4 global + 3 CMG syncs. (1) test-mixer: node vs reference (graph matmuls + scalar double) over 3
+  # tokens at 1/12/48 threads, and its phase profile; (2) model KLD at -ub 1, mixer half on vs off (expect ~0); (3) op-profiled
+  # decode at d256, on vs off, mirrored: per-token budget, graph wall percentiles, CUSTOM rows; (4) the mixer's phase table in the
+  # model; (5) tg128 @ d256 mirrored                                                                                    ~25 min
+  echo "== test-mixer"; MIXER_BENCH=2000 GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $B/test-mixer 2>&1 | grep -vE "^  token" | sed 's/^/   /'
+  D=/tmp/dstc-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 -ub 1 --chunks 3"
+  LLAMA_MIXER_HALF=0 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld 2>&1 | grep -E "Final estimate" | sed 's/.*Final/== base (mixer half off, -ub 1): Final/'
+  echo "-- mixer half on"; LLAMA_MOE_ENGINE_DEBUG=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence 2>&1 | \
+    grep -E "build_mixer_half|Mean +PPL\(Q\)/PPL|Mean +KLD|Same top p" | sed 's/  */ /g; s/^/     /'; rm -rf $D
+  prof() { echo "== op-profiled decode: $1"; shift; out=/tmp/dstc-$$.txt
+    env "$@" GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 >/dev/null | \
+      awk '/=== GGML_OP_PROF \(/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' > $out
+    python3 a64fx/tools/opsum.py 830 < $out | head -n 4; grep -E "CUSTOM" $out | cut -c1-150 | sed 's/^/   /'; rm -f $out; }
+  prof "mixer half on" LLAMA_MIXER_HALF=1; prof "mixer half off" LLAMA_MIXER_HALF=0; prof "mixer half off" LLAMA_MIXER_HALF=0; prof "mixer half on" LLAMA_MIXER_HALF=1
+  echo "== engine phase tables in the model (GGML_MOE_PROF=1, d256, 96 tokens)"
+  GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 | grep -A11 "mixer half node" | sed 's/^/   /'
+  echo "== tg128 @ d256 tok/s (mirrored)"
+  for e in LLAMA_MIXER_HALF=1 LLAMA_MIXER_HALF=0 LLAMA_MIXER_HALF=0 LLAMA_MIXER_HALF=1; do
+    printf "   %-24s" "$e"; env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 5 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+  done ;;
 dsTB)
   # new baseline with the stalls gone (pinned weights, dsTA: p50 13.24-13.32 ms, max <= 13.63 ms): full op table with weight names,
   # the per-token budget, and the model's delta-net / attention shapes, to size the mixer-half engine node                    ~6 min

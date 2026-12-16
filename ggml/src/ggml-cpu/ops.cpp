@@ -12731,6 +12731,9 @@ static void ggml_compute_forward_internal_sdot_hc_mix(const ggml_compute_params 
 static void ggml_compute_forward_internal_sdot_ffn_half(const ggml_compute_params * params, ggml_tensor * dst) {
     ggml_sdot_ffn_half_op_compute(dst, params->ith, params->nth);
 }
+static void ggml_compute_forward_internal_sdot_mixer(const ggml_compute_params * params, ggml_tensor * dst) {
+    ggml_sdot_mixer_op_compute(dst, params->ith, params->nth);
+}
 #endif
 
 static const struct {
@@ -12745,6 +12748,7 @@ static const struct {
     { GGML_SDOT_MOE_OP_ID, ggml_compute_forward_internal_sdot_moe },
     { GGML_SDOT_HC_MIX_OP_ID, ggml_compute_forward_internal_sdot_hc_mix },
     { GGML_SDOT_FFN_HALF_OP_ID, ggml_compute_forward_internal_sdot_ffn_half },
+    { GGML_SDOT_MIXER_OP_ID, ggml_compute_forward_internal_sdot_mixer },
 #endif
 };
 

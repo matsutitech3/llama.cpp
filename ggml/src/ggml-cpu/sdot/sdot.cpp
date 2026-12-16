@@ -26,6 +26,8 @@ void ggml_sdot_hc_mix_op_compute(struct ggml_tensor *, int, int) {}
 bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor *) { return false; }
 void ggml_sdot_ffn_half_op_compute(struct ggml_tensor *, int, int) {}
 void ggml_sdot_engine_prof(int, int) {}
+bool ggml_sdot_mixer_op_supported(const struct ggml_tensor *) { return false; }
+void ggml_sdot_mixer_op_compute(struct ggml_tensor *, int, int) {}
 #else
 
 #include "ggml-backend-impl.h"
@@ -1900,6 +1902,7 @@ class extra_buffer_type : ggml::cpu::extra_buffer_type {
             if (id && !strcmp(id, GGML_SDOT_MOE_OP_ID)) return ggml_sdot_moe_op_supported(op);
             if (id && !strcmp(id, GGML_SDOT_HC_MIX_OP_ID)) return ggml_sdot_hc_mix_op_supported(op);
             if (id && !strcmp(id, GGML_SDOT_FFN_HALF_OP_ID)) return ggml_sdot_ffn_half_op_supported(op);
+            if (id && !strcmp(id, GGML_SDOT_MIXER_OP_ID)) return ggml_sdot_mixer_op_supported(op);
             return false;
         }
         if (op->op != GGML_OP_MUL_MAT && op->op != GGML_OP_MUL_MAT_ID) return false;
@@ -2425,6 +2428,8 @@ extern "C" long ggml_sdot_prefetch(const struct ggml_tensor * op, int ith, int n
 // ---------------------------------------------------------------- static decode engine, stage 1: persistent MoE FFN sublayer
 namespace moe_engine {
 constexpr int GMAX = 4, KMAX = 8192, EMAX = 512, FMAX = 4096, NUSED = 16;
+// mixer half (delta-net layer): in_proj rows (qkv + z), conv channels, GDN output, ssm_out row tiles
+constexpr int MX_QKVZ = 16384, MX_CONV = 12288, MX_O = 8192, MX_T = KMAX / 16, MX_KC = 4;
 
 // counters and release flags each on their own 256 B line: dsR, one shared line for 48 spinners across 4 CMGs cost 325 us per
 // 3 syncs (514 us at 48 threads vs 189 us at 24)
@@ -2466,6 +2471,16 @@ struct ggml_sdot_moe_ctx {
     bool prof; int64_t ncalls;
     static constexpr int NH = 16384; uint32_t hist[NH];   // thread 0's per-call duration (ticks), first NH calls
     struct alignas(256) pl { uint64_t t[16]; } pt[256];
+    // mixer half node (delta-net layer): in_proj output (qkv rows, then z), beta/alpha, conv + silu output (q, k L2-normalized, then
+    // v), GDN output, its gated norm quantized once per CMG, ssm_out K-chunk partials; recurrent states already moved to the CMGs
+    alignas(256) float mqkvz[moe_engine::MX_QKVZ];
+    alignas(256) float mba[256];
+    alignas(256) float mcv[moe_engine::MX_CONV];
+    alignas(256) float mo[moe_engine::MX_O];
+    alignas(256) uint8_t moq[moe_engine::GMAX][moe_engine::MX_O / 32 * 64];
+    alignas(256) float mpart[moe_engine::MX_T][moe_engine::MX_KC][16];
+    const void * mplaced[1024]; int nmplaced;
+    int64_t mcalls; struct alignas(256) mpl { uint64_t t[8]; } mpt[256];
 };
 
 namespace moe_engine {
@@ -2857,8 +2872,25 @@ extern "C" struct ggml_sdot_moe_ctx * ggml_sdot_moe_ctx_new(int nth) {
     return c;
 }
 // per-phase time per call (tile-ownership path): mean, min, max over threads, and the thread with the max
+static void ggml_sdot_mixer_prof_print(struct ggml_sdot_moe_ctx * c) {
+    if (!c->prof || c->mcalls == 0) return;
+    uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
+    static const char * nm[8] = { "M1: hc mix + wait_all", "M2/6: quant x, norm+quant o (+CMG)", "M3/7: in_proj, ssm_out chunks", "M3/7: wait (all / CMG)",
+                                  "M4/7: conv+silu+l2, reduce+combine", "M4: wait_all", "M5: delta rule", "M5: wait_all" };
+    printf("mixer half node, us per call over %lld calls (%d threads)\n", (long long) c->mcalls, c->nth);
+    printf("  %-36s %8s %8s %8s  %s\n", "phase", "mean", "min", "max", "argmax thread (group)");
+    double tot = 0;
+    for (int k = 0; k < 8; k++) {
+        double sm = 0, mn = 1e30, mx = -1; int am = 0;
+        for (int i = 0; i < c->nth; i++) { const double v = (double) c->mpt[i].t[k] / f * 1e6 / c->mcalls; sm += v; mn = std::min(mn, v); if (v > mx) { mx = v; am = i; } }
+        tot += sm / c->nth;
+        printf("  %-36s %8.2f %8.2f %8.2f  %d (%d)\n", nm[k], sm / c->nth, mn, mx, am, am / c->gsz);
+    }
+    printf("  %-36s %8.2f\n", "sum of means", tot);
+}
 extern "C" void ggml_sdot_moe_prof_print(struct ggml_sdot_moe_ctx * c) {
-    if (!c->prof || c->ncalls == 0) return;
+    if (!c->prof) return;
+    if (c->ncalls == 0) { ggml_sdot_mixer_prof_print(c); return; }
     uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
     static const char * nm[16] = { "quant x", "A2: router rows (of A)", "A: wait_all", "routing (top-k, weights)",
                                    "B: routed gate/up quarter", "B: down prefetch", "B: wait_all", "C: quant h (8 + shexp)",
@@ -2892,6 +2924,7 @@ extern "C" void ggml_sdot_moe_prof_print(struct ggml_sdot_moe_ctx * c) {
            n, d[0], q(0.10), q(0.50), q(0.90), q(0.99), d[n - 1], sum / n);
     printf("  calls over 2x median: %d (%.1f%%), their excess over the median is %.1f%% of all time\n",
            nover, 100.0 * nover / n, 100.0 * over / sum);
+    ggml_sdot_mixer_prof_print(c);
 }
 extern "C" void ggml_sdot_moe_ctx_free(struct ggml_sdot_moe_ctx * c) { delete c; }
 extern "C" void ggml_sdot_moe_barrier(struct ggml_sdot_moe_ctx * c, int ith) { moe_engine::wait_all(c, ith); }
@@ -3183,7 +3216,7 @@ extern "C" bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor * op) {
 }
 extern "C" void ggml_sdot_engine_prof(int nth, int reset) {   // the shared engine context's phase profile (GGML_MOE_PROF=1)
     ggml_sdot_moe_ctx * c = engine_ctx(nth);
-    if (reset) { for (int i = 0; i < 256; i++) memset(c->pt[i].t, 0, sizeof(c->pt[i].t)); c->ncalls = 0; return; }
+    if (reset) { for (int i = 0; i < 256; i++) { memset(c->pt[i].t, 0, sizeof(c->pt[i].t)); memset(c->mpt[i].t, 0, sizeof(c->mpt[i].t)); } c->ncalls = 0; c->mcalls = 0; return; }
     ggml_sdot_moe_prof_print(c);
 }
 extern "C" void ggml_sdot_ffn_half_op_compute(struct ggml_tensor * dst, int ith, int nth) {
@@ -3207,5 +3240,251 @@ extern "C" void ggml_sdot_ffn_half_op_compute(struct ggml_tensor * dst, int ith,
     memcpy(&L.w_scale, &dst->op_params[GGML_INTERNAL_OP_PARAMS + 1], sizeof(float));
     L.comb_res = (const float *) x->data; L.comb_dst = (float *) dst->data; L.comb_inj = mix + E; L.comb_hc = (int) hc;
     ggml_sdot_moe_decode(c, &L, mix, nullptr, ith);
+}
+
+// ---- stage 3: the mixer half of a gated delta-net layer as one node (internal op GGML_SDOT_MIXER_OP_ID) ----
+// The graph ran it as ~16 nodes per layer (hc mix, qkvz and beta/alpha matmuls, gates, conv-state gather/concat/store, conv, SiLU,
+// q/k L2, state gather, GDN, state store, gated norm, ssm_out, hc combine), each with a barrier and an executor step. Here: hc mix,
+// global sync, x quantized per CMG (CMG sync), in_proj on the CMG's own row tiles (NUMA-placed quarters), global sync, conv + SiLU
+// + L2 per head, global sync, delta rule on the CMG's own state rows, global sync, gated norm + quantization per CMG (CMG sync),
+// ssm_out K-chunks on the CMG's own tiles (CMG sync), reduce + hc combine. 4 global and 3 CMG syncs.
+static const ggml_sdot_mixer_extra * mixer_x(const ggml_tensor * op) {
+    uintptr_t v = 0; memcpy(&v, &op->op_params[GGML_INTERNAL_OP_PARAMS + 4], sizeof(v));
+    return (const ggml_sdot_mixer_extra *) v;
+}
+static bool mixer_mat_ok(const ggml_tensor * t, int64_t K, int64_t M, int md) {
+    static const ggml_backend_buffer_type_t bt = ggml_backend_cpu_sdot_buffer_type();
+    if (!t || !t->extra || !t->buffer || t->buffer->buft != bt || !sdot_eligible(t) || sdot_is_q8(t)) return false;
+    if ((sdot_is_g64(t) ? 2 : 0) != md) return false;
+    return t->ne[0] == K && t->ne[1] == M && t->ne[2] == 1 && M % 16 == 0 && K % 64 == 0;
+}
+static bool f32_host_ok(const ggml_tensor * t, int64_t n) {
+    return t && t->type == GGML_TYPE_F32 && ggml_is_contiguous(t) && ggml_nelements(t) == n && t->data &&
+           (!t->buffer || ggml_backend_buft_is_host(t->buffer->buft));
+}
+extern "C" bool ggml_sdot_mixer_op_supported(const struct ggml_tensor * op) {
+    static const bool on = !(getenv("GGML_SDOT_MIXER_OP") && atoi(getenv("GGML_SDOT_MIXER_OP")) == 0);
+    if (!on || op->type != GGML_TYPE_F32 || !ggml_is_contiguous(op)) return false;
+    const ggml_tensor * x = op->src[0], * wd = op->src[1], * wu = op->src[2], * wq = op->src[3], * wba = op->src[4], * wo = op->src[5];
+    const ggml_tensor * cs = op->src[6], * ss = op->src[7];
+    const ggml_sdot_mixer_extra * ex = mixer_x(op);
+    if (!x || !wd || !wu || !wq || !wba || !wo || !cs || !ss || !ex || !ex->hc_norm) return false;
+    if (x->type != GGML_TYPE_F32 || !ggml_is_contiguous(x) || x->ne[2] != 1 || x->ne[3] != 1) return false;
+    const int64_t E = x->ne[0], hc = x->ne[1];
+    if (op->ne[0] != E || op->ne[1] != hc || ggml_nelements(op) != E * hc || hc < 1 || hc > 8 || E > moe_engine::KMAX || E % 64) return false;
+    const int64_t Hk = op->op_params[GGML_INTERNAL_OP_PARAMS], Hv = op->op_params[GGML_INTERNAL_OP_PARAMS + 1], S = op->op_params[GGML_INTERNAL_OP_PARAMS + 2];
+    if (Hk < 1 || Hv < 1 || Hv % Hk || S != 128 || 2 * Hv > 256) return false;
+    const int64_t n_qkv = (2 * Hk + Hv) * S, n_z = Hv * S, Kd = Hv * S;
+    if (n_qkv > moe_engine::MX_CONV || n_qkv + n_z > moe_engine::MX_QKVZ || Kd > moe_engine::MX_O) return false;
+    // the hc mix part, checked as its own op
+    ggml_tensor hm = *op;
+    hm.ne[0] = E + hc; hm.ne[1] = 1; hm.nb[1] = hm.nb[2] = hm.nb[3] = (E + hc) * sizeof(float);
+    for (int i = 0; i < GGML_MAX_SRC; i++) hm.src[i] = nullptr;
+    hm.src[0] = op->src[0]; hm.src[1] = const_cast<ggml_tensor *>(ex->hc_norm); hm.src[2] = op->src[1]; hm.src[3] = op->src[2];
+    hm.op_params[GGML_INTERNAL_OP_PARAMS] = (int32_t) hc;
+    hm.op_params[GGML_INTERNAL_OP_PARAMS + 1] = (int32_t) (wd->ne[1] - hc);
+    hm.op_params[GGML_INTERNAL_OP_PARAMS + 2] = op->op_params[GGML_INTERNAL_OP_PARAMS + 3];
+    if (!ggml_sdot_hc_mix_op_supported(&hm)) return false;
+    const int md = sdot_is_g64(wq) ? 2 : 0;
+    if (!mixer_mat_ok(wq, E, n_qkv + n_z, md) || !mixer_mat_ok(wo, Kd, E, md) || (Kd / 32) % (2 * moe_engine::MX_KC)) return false;
+    if (!mixer_mat_ok(wba, E, 2 * Hv, md) && !f32_host_ok(wba, E * 2 * Hv)) return false;
+    if (wba->type == GGML_TYPE_F32 && wba->ne[0] != E) return false;
+    if (!f32_host_ok(ex->dt, Hv) || !f32_host_ok(ex->a, Hv) || !f32_host_ok(ex->norm_w, S) || !ex->conv_w || ex->conv_w->type != GGML_TYPE_F32 ||
+        !ggml_is_contiguous(ex->conv_w) || ex->conv_w->ne[1] != n_qkv || ex->conv_w->ne[0] < 2 || ex->conv_w->ne[0] > 8) return false;
+    const int64_t dc = ex->conv_w->ne[0];
+    if (cs->type != GGML_TYPE_F32 || ggml_nelements(cs) != (dc - 1) * n_qkv || !ggml_is_contiguous(cs)) return false;
+    if (ss->type != GGML_TYPE_F32 || ggml_nelements(ss) != S * S * Hv || !ggml_is_contiguous(ss)) return false;
+    return true;
+}
+
+namespace moe_engine {
+template <int MD, int PFD>
+static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
+    const int nth = c->nth, G = c->G, gsz = c->gsz, g = ith / gsz, w = ith % gsz;
+    const ggml_tensor * x = dst->src[0], * wq = dst->src[3], * wba = dst->src[4], * wo = dst->src[5];
+    const ggml_sdot_mixer_extra * ex = mixer_x(dst);
+    const int64_t E = x->ne[0], hc = x->ne[1];
+    const int64_t Hk = dst->op_params[GGML_INTERNAL_OP_PARAMS], Hv = dst->op_params[GGML_INTERNAL_OP_PARAMS + 1], S = dst->op_params[GGML_INTERNAL_OP_PARAMS + 2];
+    float eps; memcpy(&eps, &dst->op_params[GGML_INTERNAL_OP_PARAMS + 3], sizeof(float));
+    const int64_t n_qkv = (2 * Hk + Hv) * S, Kd = Hv * S, dc = ex->conv_w->ne[0];
+    const svbool_t p32 = svptrue_b32();
+    const bool pr = c->prof; uint64_t t_last = pr ? tick() : 0;
+    #define MP(k) do { if (pr) { const uint64_t t_ = tick(); c->mpt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
+    if (pr && ith == 0) c->mcalls++;
+
+    // 1. hc mix -> c->fmix: the mixed vector [E], then the inject logits [hc]
+    const ggml_tensor * wd = dst->src[1], * wu = dst->src[2];
+    if (sdot_is_g64(wd)) hc_mix_any<2>(c, x, ex->hc_norm, wd, wu, (int32_t) (wd->ne[1] - hc), eps, c->fmix, ith, nth);
+    else                 hc_mix_any<0>(c, x, ex->hc_norm, wd, wu, (int32_t) (wd->ne[1] - hc), eps, c->fmix, ith, nth);
+    wait_all(c, ith);
+    MP(0);
+    const float * xm = c->fmix;
+
+    // 2. x quantized once per CMG (block pairs split over its threads) and a float copy for an F32 beta/alpha
+    const int nbx = (int) (E / 32);
+    {
+        const int np = nbx / 2, pa = np * w / gsz, pb = np * (w + 1) / gsz;
+        if (pb > pa) quant_range(MD == 2, xm, c->xq[g], 2 * pa, 2 * pb);
+        if (pb > pa && wba->type == GGML_TYPE_F32) memcpy(c->xf[g] + 2 * pa * 32, xm + 2 * pa * 32, (size_t) (pb - pa) * 64 * sizeof(float));
+        wait(c->cbar[g], gsz);
+    }
+    const uint8_t * xr = c->xq[g];
+    MP(1);
+
+    // 3. in_proj: the CMG's quarter of the row tiles (where GGML_SDOT_NUMA_MOVE put them), split over its threads; beta/alpha tiles
+    // (or F32 rows) handed out from the other end of the CMG so the thread with the most in_proj tiles gets none
+    {
+        const wmat mq = mat(wq, 0);
+        int64_t lo, hi, a, b; group_range(mq.N, G, g, lo, hi); thread_range(lo, hi, w, gsz, a, b);
+        for (int64_t rt = a; rt < b; rt++) svst1_f32(p32, c->mqkvz + rt * 16, kern_k<PFD, MD>(mq.wq, mq.ws, (int) rt, xr, nbx, 0, nbx));
+        if (wba->type != GGML_TYPE_F32) {
+            const wmat mb = mat(wba, 0);
+            int64_t blo, bhi, ba_, bb_; group_range(mb.N, G, g, blo, bhi); thread_range(blo, bhi, gsz - 1 - w, gsz, ba_, bb_);
+            for (int64_t rt = ba_; rt < bb_; rt++) svst1_f32(p32, c->mba + rt * 16, kern_k<PFD, MD>(mb.wq, mb.ws, (int) rt, xr, nbx, 0, nbx));
+        } else {
+            const int64_t R = 2 * Hv, r0 = R * (nth - 1 - ith) / nth, r1 = R * (nth - ith) / nth;
+            for (int64_t r = r0; r < r1; r++) c->mba[r] = dot_f32((const float *) wba->data + r * E, c->xf[g], E);
+        }
+    }
+    MP(2);
+    wait_all(c, ith);
+    MP(3);
+
+    // 4. causal conv over the conv state (updated in place) + SiLU, per head of S channels: q heads, k heads (L2-normalized), v heads
+    {
+        float * cst = (float *) dst->src[6]->data;
+        const float * cw = (const float *) ex->conv_w->data;
+        const int64_t U = 2 * Hk + Hv, u0 = U * ith / nth, u1 = U * (ith + 1) / nth;
+        for (int64_t u = u0; u < u1; u++) {
+            float * y = c->mcv + u * S;
+            for (int64_t i = 0; i < S; i++) {
+                const int64_t ch = u * S + i;
+                float * st = cst + ch * (dc - 1);
+                const float * wc = cw + ch * dc;
+                const float xin = c->mqkvz[ch];
+                float acc = xin * wc[dc - 1];
+                for (int64_t j = 0; j < dc - 1; j++) acc += st[j] * wc[j];
+                for (int64_t j = 0; j + 1 < dc - 1; j++) st[j] = st[j + 1];
+                st[dc - 2] = xin;
+                y[i] = acc / (1.0f + expf(-acc));
+            }
+            if (u < 2 * Hk) {
+                double sum = 0; for (int64_t i = 0; i < S; i++) sum += (double) (y[i] * y[i]);
+                const float sc = 1.0f / sqrtf((float) sum + eps);
+                for (int64_t i = 0; i < S; i++) y[i] *= sc;
+            }
+        }
+    }
+    MP(4);
+    wait_all(c, ith);
+    MP(5);
+
+    // 5. gated delta rule on 16-row items of the state, contiguous per thread (so per CMG): S_new = g S + delta k^T, o = (g qS + delta kq) / sqrt(S)
+    {
+        float * st_all = (float *) dst->src[7]->data;
+        const int64_t RB = 16, per = S / RB, items = Hv * per, i0 = items * ith / nth, i1 = items * (ith + 1) / nth;
+        // first call with this state: move the pages that start in this thread's rows to its CMG's node (GGML_SDOT_NUMA_MOVE)
+        if (sdot_numa_move_on() && i1 > i0) {
+            bool seen = false;
+            for (int i = 0; i < c->nmplaced; i++) if (c->mplaced[i] == st_all) { seen = true; break; }
+            if (!seen) sdot_move_to_own_node(st_all + i0 * RB * S, (size_t) (i1 - i0) * RB * S * sizeof(float), ith, nth);
+        }
+        const float scale = 1.0f / sqrtf((float) S);
+        const int NV = (int) (S / 16);
+        int64_t hprev = -1; float gq = 0, beta = 0, kq = 0; const float * q = nullptr, * k = nullptr, * v = nullptr;
+        for (int64_t it = i0; it < i1; it++) {
+            const int64_t h = it / per, j0 = (it % per) * RB;
+            if (h != hprev) {
+                hprev = h;
+                const int64_t kh = h % Hk;
+                q = c->mcv + kh * S; k = c->mcv + (Hk + kh) * S; v = c->mcv + 2 * Hk * S + h * S;
+                beta = 1.0f / (1.0f + expf(-c->mba[h]));
+                const float xa = c->mba[Hv + h] + ((const float *) ex->dt->data)[h];
+                gq = expf(((xa > 20.0f) ? xa : log1pf(expf(xa))) * ((const float *) ex->a->data)[h]);
+                v_f32 a = svdup_n_f32(0.0f);
+                for (int vv = 0; vv < NV; vv++) a = svmla_f32_x(p32, a, svld1_f32(p32, k + vv * 16), svld1_f32(p32, q + vv * 16));
+                kq = svaddv_f32(p32, a);
+            }
+            float * srow = st_all + h * S * S + j0 * S;
+            float * o = c->mo + h * S + j0;
+            for (int64_t r = 0; r < RB; r++, srow += S) {
+                v_f32 ak0 = svdup_n_f32(0.0f), ak1 = ak0, aq0 = ak0, aq1 = ak0;
+                for (int vv = 0; vv < NV; vv += 2) {
+                    const v_f32 s0 = svld1_f32(p32, srow + vv * 16), s1 = svld1_f32(p32, srow + vv * 16 + 16);
+                    ak0 = svmla_f32_x(p32, ak0, s0, svld1_f32(p32, k + vv * 16)); ak1 = svmla_f32_x(p32, ak1, s1, svld1_f32(p32, k + vv * 16 + 16));
+                    aq0 = svmla_f32_x(p32, aq0, s0, svld1_f32(p32, q + vv * 16)); aq1 = svmla_f32_x(p32, aq1, s1, svld1_f32(p32, q + vv * 16 + 16));
+                }
+                const float kS = svaddv_f32(p32, svadd_f32_x(p32, ak0, ak1)), qS = svaddv_f32(p32, svadd_f32_x(p32, aq0, aq1));
+                const float delta = (v[j0 + r] - gq * kS) * beta;
+                o[r] = (gq * qS + delta * kq) * scale;
+                const v_f32 gv = svdup_n_f32(gq), dv = svdup_n_f32(delta);
+                for (int vv = 0; vv < NV; vv++)
+                    svst1_f32(p32, srow + vv * 16, svmla_f32_x(p32, svmul_f32_x(p32, gv, svld1_f32(p32, srow + vv * 16)), dv, svld1_f32(p32, k + vv * 16)));
+            }
+        }
+    }
+    MP(6);
+    wait_all(c, ith);
+    if (ith == 0 && sdot_numa_move_on()) {   // the state recorded as placed (between this sync and the next call's step 5)
+        const void * sp = dst->src[7]->data; bool seen = false;
+        for (int i = 0; i < c->nmplaced; i++) if (c->mplaced[i] == sp) seen = true;
+        if (!seen && c->nmplaced < 1024) c->mplaced[c->nmplaced++] = sp;
+    }
+    MP(7);
+
+    // 6. gated RMS norm per head (rms(o) * w * sigmoid(z)), quantized once per CMG: heads split over the CMG's threads, CMG sync
+    {
+        const float * nw = (const float *) ex->norm_w->data;
+        const float * z = c->mqkvz + n_qkv;
+        int64_t h0, h1; thread_range(0, Hv, w, gsz, h0, h1);
+        alignas(256) float tmp[512];
+        for (int64_t h = h0; h < h1; h++) {
+            const float * o = c->mo + h * S; const float * zz = z + h * S;
+            double sum = 0; for (int64_t i = 0; i < S; i++) sum += (double) (o[i] * o[i]);
+            const float sc = 1.0f / sqrtf((float) (sum / S) + eps);
+            for (int64_t i = 0; i < S; i++) tmp[i] = (o[i] * sc) * nw[i] * (1.0f / (1.0f + expf(-zz[i])));
+            quant_range(MD == 2, tmp, c->moq[g] + (size_t) h * (S / 32) * 64, 0, S / 32);
+        }
+        wait(c->cbar[g], gsz);
+    }
+    MP(1);
+
+    // 7. ssm_out: the CMG's own row tiles in MX_KC K-chunks each (units split over its threads), CMG sync, then each thread sums the
+    // chunks of its tiles and writes the hc combine: dst[q] = x[q] + y * 2 sigmoid(inject[q] / hc)
+    {
+        const wmat mo = mat(wo, 0);
+        const int nbo = (int) (Kd / 32), cb = nbo / MX_KC;
+        int64_t lo, hi; group_range(mo.N, G, g, lo, hi);
+        int64_t ua, ub; thread_range(0, (hi - lo) * MX_KC, w, gsz, ua, ub);
+        for (int64_t u = ua; u < ub; u++) {
+            const int64_t rt = lo + u / MX_KC; const int ch = (int) (u % MX_KC);
+            svst1_f32(p32, c->mpart[rt][ch], kern_k<PFD, MD>(mo.wq, mo.ws, (int) rt, c->moq[g], nbo, ch * cb, (ch + 1) * cb));
+        }
+        MP(2);
+        wait(c->cbar[g], gsz);
+        MP(3);
+        float pv[8];
+        for (int64_t q = 0; q < hc; q++) pv[q] = 2.0f / (1.0f + expf(-xm[E + q] / (float) hc));
+        const float * res = (const float *) x->data; float * out = (float *) dst->data;
+        int64_t ta, tb; thread_range(lo, hi, w, gsz, ta, tb);
+        for (int64_t rt = ta; rt < tb; rt++) {
+            v_f32 y = svld1_f32(p32, c->mpart[rt][0]);
+            for (int ch = 1; ch < MX_KC; ch++) y = svadd_f32_x(p32, y, svld1_f32(p32, c->mpart[rt][ch]));
+            for (int64_t q = 0; q < hc; q++)
+                svst1_f32(p32, out + q * E + rt * 16, svmla_n_f32_x(p32, svld1_f32(p32, res + q * E + rt * 16), y, pv[q]));
+        }
+    }
+    MP(4);
+    #undef MP
+    // no end sync: the node's barrier follows
+}
+}  // namespace moe_engine
+
+extern "C" void ggml_sdot_mixer_op_compute(struct ggml_tensor * dst, int ith, int nth) {
+    ggml_sdot_moe_ctx * c = engine_ctx(nth);
+    const int pfd = hc_pfd();
+    const bool g = sdot_is_g64(dst->src[3]);
+    if (pfd >= 16) { if (g) moe_engine::mixer_t<2, 16>(c, dst, ith); else moe_engine::mixer_t<0, 16>(c, dst, ith); }
+    else           { if (g) moe_engine::mixer_t<2, 8>(c, dst, ith);  else moe_engine::mixer_t<0, 8>(c, dst, ith); }
 }
 #endif  // SDOT_AVAILABLE

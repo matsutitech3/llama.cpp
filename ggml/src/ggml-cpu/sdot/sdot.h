@@ -66,6 +66,24 @@ struct ggml_sdot_ffn_half_extra {   // same layout as the copy in src/models/qwe
 #define GGML_SDOT_FFN_HALF_OP_ID "ggml_internal_sdot_ffn_half"
 bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor * op);
 void ggml_sdot_ffn_half_op_compute(struct ggml_tensor * dst, int ith, int nth);
+// stage 3 (token engine), the mixer half of a gated delta-net layer as one node, the internal op "ggml_internal_sdot_mixer": hc mix ->
+// in_proj (qkv rows, then z) and beta/alpha -> causal conv over the conv state + SiLU (q, k L2-normalized) -> gated delta rule over the
+// recurrent state -> gated RMS norm -> ssm_out -> hc combine. One token, one sequence. The two states (src 6, 7: views of the cache
+// cell the token's states live in) are updated in place, as the separate nodes' stores into the same cell do.
+// src: x F32 [E, hc] (residual streams), hc W_di, hc W_up, W_qkvz SDOT [E, n_qkv + Hv*S], beta/alpha SDOT or F32 [E, 2*Hv] (beta rows,
+// then alpha rows), ssm_out SDOT [Hv*S, E], conv state F32 [(d_conv-1)*n_qkv] (channel-major, d_conv-1 values per channel), recurrent
+// state F32 [S*S*Hv]. op_params[GGML_INTERNAL_OP_PARAMS] = Hk, [+1] = Hv, [+2] = S, [+3] = rms eps (f32), [+4..+5] = const struct
+// ggml_sdot_mixer_extra * (model lifetime). dst F32 [E, hc]: the new streams
+struct ggml_sdot_mixer_extra {   // same layout as the copy in src/models/qwen4exp.cpp
+    const struct ggml_tensor * hc_norm;    // F32 [E, hc]
+    const struct ggml_tensor * dt;         // F32 [Hv]
+    const struct ggml_tensor * a;          // F32 [Hv] (-exp(A_log))
+    const struct ggml_tensor * conv_w;     // F32 [d_conv, n_qkv]
+    const struct ggml_tensor * norm_w;     // F32 [S]
+};
+#define GGML_SDOT_MIXER_OP_ID "ggml_internal_sdot_mixer"
+bool ggml_sdot_mixer_op_supported(const struct ggml_tensor * op);
+void ggml_sdot_mixer_op_compute(struct ggml_tensor * dst, int ith, int nth);
 // the engine context of nth threads: print its GGML_MOE_PROF phase profile, or reset it
 void ggml_sdot_engine_prof(int nth, int reset);
 // prefill kernel issue-mix microbenchmark (L1-resident): ns per call of one 16-row tile x 8 tokens x nb 32-blocks
