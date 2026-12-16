@@ -1116,6 +1116,34 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsSV)
+  # (1) router rows (A2 ~11 us, unchanged by prefetching the row): x, which they dot against, was just written by all 48 threads,
+  # so its lines sit modified in other CMGs' caches. Now each CMG copies x into a CMG-local buffer during its x quantization
+  # (GGML_MOE_XF_CMG, default 1). (2) stalls: the row read-ahead is not it (dsSU: a stalled run with it off). Pattern so far:
+  # a CMG-0 thread slow in phases B/C, random per run. Suspect kswapd (node 0's runs on CMG 0's cores) reclaiming the page cache
+  # that each run's model load fills. Per run: kswapd counters and per-node free memory before it; runs 5-6 first drop this
+  # job's own cached files (posix_fadvise DONTNEED on the model and staged copies). Six op-profiled decode runs        ~14 min
+  vm() { awk '/^(pgscan_kswapd|pgsteal_kswapd|pageoutrun|kswapd_low_wmark_hit_quickly|kswapd_high_wmark_hit_quickly|pgscan_direct|compact_stall) /{printf "%s %s\n", $1, $2}' /proc/vmstat; }
+  nodefree() { for f in /sys/devices/system/node/node*/meminfo; do awk '/MemFree:|FilePages:/{printf " n%s.%s%dM", $2, $3, $4/1024}' $f; done; }
+  evict() { python3 -c "
+import os, sys
+for p in sys.argv[1:]:
+    for root, _, files in (os.walk(p) if os.path.isdir(p) else [(os.path.dirname(p), [], [os.path.basename(p)])]):
+        for f in files:
+            try:
+                fd = os.open(os.path.join(root, f), os.O_RDONLY); os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED); os.close(fd)
+            except OSError: pass" "$M" "$SD"; }
+  for r in 1 2 3 4 5 6; do
+    case $r in 1|3) x=1;; 2|4) x=0;; *) x=1;; esac
+    [ $r -ge 5 ] && evict
+    out=/tmp/dssv-$$.txt; vm > /tmp/dssv-v0-$$; fr="$(nodefree)"
+    GGML_MOE_XF_CMG=$x GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 > /dev/null 2> $out
+    vm > /tmp/dssv-v1-$$
+    echo "== run $r: GGML_MOE_XF_CMG=$x$([ $r -ge 5 ] && echo ', page cache of model + staged files dropped first')"
+    echo "   free before:$fr"; echo "   kernel counters changed: $(join /tmp/dssv-v0-$$ /tmp/dssv-v1-$$ | awk '$3 != $2 {printf "%s +%d  ", $1, $3 - $2}')"
+    awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' $out | python3 a64fx/tools/opsum.py 830 | head -n 2
+    awk '/persistent per-phase/{f=1} f' $out | grep -E "A[12]?: |B: wait|C: down|sum of" | sed 's/^/   /'; rm -f $out /tmp/dssv-v0-$$ /tmp/dssv-v1-$$
+  done ;;
 dsSU)
   # (1) stalls: dsST had them on fx02 too (3 of 4 runs; slow threads 5/10 in group 0, in the FFN half's B/C phases), so not fx01.
   # Suspect: the decode PLE row read-ahead worker (GGML_ROWS_PREFETCH_DECODE, default on), an unpinned 49th thread doing direct I/O

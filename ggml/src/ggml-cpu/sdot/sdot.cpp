@@ -2445,6 +2445,10 @@ struct ggml_sdot_moe_ctx {
     alignas(256) float fmix[moe_engine::KMAX + 64];
     // x quantized once per CMG (split over its threads, CMG-only sync); dsSL: every thread quantizing all of x took 3-4 us
     alignas(256) uint8_t xq[moe_engine::GMAX][moe_engine::KMAX / 32 * 64];
+    // and a float copy of x per CMG for the router's F32 dot products: x was written by all 48 threads (hc mix up phase), so its
+    // 256 B lines sit modified in other CMGs' caches; each router thread pulled all 32 of them across (dsSU: A2 11 us mean, and
+    // prefetching the router row changed nothing)
+    alignas(256) float xf[moe_engine::GMAX][moe_engine::KMAX];
     // phase B work items handed out per CMG (dsSL: static split, threads 10.9-24.7 us, 9.7 us mean wait after)
     struct alignas(256) ctr { std::atomic<int64_t> v; } bctr[moe_engine::GMAX];
     // routers whose rows were moved to the HBM of the CMG reading them in phase A (host F32, first-touched by the loader)
@@ -2579,6 +2583,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
     if (xq_cmg) {
         const int np = nbx / 2, pa = np * w / gsz, pb = np * (w + 1) / gsz;
         if (pb > pa) quant_range(MD == 2, x, c->xq[g], 2 * pa, 2 * pb);
+        if (pb > pa) memcpy(c->xf[g] + 2 * pa * 32, x + 2 * pa * 32, (size_t) (pb - pa) * 64 * sizeof(float));
         if (w == 0) c->bctr[g].v.store(0, std::memory_order_relaxed);   // this call's B items (the last call's B ended at its sync)
         wait(c->cbar[g], gsz);
         xr = c->xq[g];
@@ -2616,7 +2621,8 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
             // GGML_MOE_LOGIT_LOCAL (default 1): this thread's logits kept in registers and stored together after its rows: 8
             // threads' logits share each 256 B line of c->logits, and one store per row pulled that line across CMGs per row
             static const bool ll = !(getenv("GGML_MOE_LOGIT_LOCAL") && atoi(getenv("GGML_MOE_LOGIT_LOCAL")) == 0);
-            const float v = dot_f32((const float *) row, x, K);
+            static const bool xloc = !(getenv("GGML_MOE_XF_CMG") && atoi(getenv("GGML_MOE_XF_CMG")) == 0);
+            const float v = dot_f32((const float *) row, xloc && xq_cmg ? c->xf[g] : x, K);
             if (!ll) { c->logits[e] = v; continue; }
             if (nlg < 64) { lg[nlg] = v; le[nlg] = (int) e; nlg++; } else c->logits[e] = v;
         }
