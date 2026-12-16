@@ -1976,6 +1976,14 @@ static void sdot_move_to_own_node(const void * p, size_t bytes, int, int) {
     status.resize(pages.size());
     syscall(SYS_move_pages, 0, (unsigned long) pages.size(), pages.data(), nodes.data(), status.data(), 2 /* MPOL_MF_MOVE */);
 }
+// GGML_MPOL_LOCAL (default 1): give the process an explicit "local" memory policy before any worker thread exists. Allocation stays
+// first-touch local, but automatic NUMA balancing skips memory whose policy lacks MPOL_F_MOF, so its hinting faults (a thread
+// stalled in the fault while the other 47 spin at the next sync) stop. dsSO: decode tokens p50 13.1 ms, p90 48.9 ms, max 72.7 ms.
+__attribute__((constructor)) static void sdot_mpol_local() {
+    const char * e = getenv("GGML_MPOL_LOCAL");
+    if (e && atoi(e) == 0) return;
+    syscall(SYS_set_mempolicy, 4 /* MPOL_LOCAL */, nullptr, 0ul);
+}
 static double g_numa_bytes[4][8];   // [group][node], node 7 = unknown / not resident
 static void sdot_numa_place(struct ggml_tensor * t) {
     static const bool check = getenv("GGML_SDOT_NUMA_CHECK") && atoi(getenv("GGML_SDOT_NUMA_CHECK"));
@@ -2830,8 +2838,8 @@ extern "C" void ggml_sdot_moe_barrier(struct ggml_sdot_moe_ctx * c, int ith) { m
 extern "C" void ggml_sdot_moe_decode(struct ggml_sdot_moe_ctx * c, const struct ggml_sdot_moe_layer * L, const float * x, float * y, int ith) {
     GGML_ASSERT(L->router->ne[0] <= moe_engine::KMAX && L->router->ne[1] <= moe_engine::EMAX && L->gate->ne[1] <= moe_engine::FMAX);
     GGML_ASSERT(L->n_used <= moe_engine::NUSED && L->router->ne[0] % 64 == 0 && (L->up ? L->gate->ne[1] : L->gate->ne[1] / 2) % 64 == 0);
-    // GGML_MOE_PFD: software prefetch distance of the engine's weight streams, in 256 B tiles (8 default; 16, 32)
-    static const int pfd = [] { const char * e = getenv("GGML_MOE_PFD"); const int v = e ? atoi(e) : 8; return v >= 32 ? 32 : v >= 16 ? 16 : 8; }();
+    // GGML_MOE_PFD: software prefetch distance of the engine's weight streams, in 256 B tiles (8, 16 default, 32)
+    static const int pfd = [] { const char * e = getenv("GGML_MOE_PFD"); const int v = e ? atoi(e) : 16; return v >= 32 ? 32 : v >= 16 ? 16 : 8; }();   // dsSO: 16 best (B 13.4 vs 18.7 us at 8, 17.7 at 32)
     const bool g = sdot_is_g64(L->gate);
     if (pfd == 32)      { if (g) moe_engine::decode_t<2, 32>(c, L, x, y, ith); else moe_engine::decode_t<0, 32>(c, L, x, y, ith); }
     else if (pfd == 16) { if (g) moe_engine::decode_t<2, 16>(c, L, x, y, ith); else moe_engine::decode_t<0, 16>(c, L, x, y, ith); }

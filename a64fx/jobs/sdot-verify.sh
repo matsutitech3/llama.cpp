@@ -1116,6 +1116,18 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsSP)
+  # decode stalls (dsSO: tokens p50 13.1 ms but p90 48.9 ms, max 72.7 ms in one run; max 22.1 ms in the other). Suspect: automatic
+  # NUMA balancing (numa_balancing=1): its hinting faults stall one thread while 47 spin at the next sync. Fix: the process gets an
+  # explicit MPOL_LOCAL memory policy before its threads exist (GGML_MPOL_LOCAL, default 1), which NUMA balancing skips. Six
+  # op-profiled decode runs at d256, alternating on/off, each with the node's numa_hint_faults / numa_pages_migrated deltas and
+  # the per-token wall distribution. Engine prefetch distance now 16 (dsSO: FFN half p50 39.4 vs 50.3 us at 8)          ~12 min
+  vm() { awk '/^numa_hint_faults |^numa_pages_migrated /{printf "%s=%s ", $1, $2}' /proc/vmstat; }
+  for r in 1 2 3; do for m in 1 0; do out=/tmp/dssp-$$.txt; v0=$(vm)
+    GGML_MPOL_LOCAL=$m GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 >/dev/null | \
+      awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' > $out
+    echo "== run $r, GGML_MPOL_LOCAL=$m   vmstat before: $v0  after: $(vm)"; python3 a64fx/tools/opsum.py 830 < $out | head -n 4; rm -f $out
+  done; done ;;
 dsSO)
   # (1) dense decode matvecs in isolation, weights cold (bench-mm): in_proj, out_proj, indexer bf16 (k_proj M=128 at 42 us / 12 GB/s
   # in the model), lm_head; vs bench-numa floors (14 MB 20 us, 4 MB 8.8 us, 1 MB 4.9 us). (2) FFN half phases with the engine's

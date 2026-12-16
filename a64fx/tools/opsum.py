@@ -7,7 +7,8 @@ import re, sys
 bw = float(sys.argv[1]) if len(sys.argv) > 1 else 830.0
 txt = sys.stdin.read().splitlines()
 hdr = [l for l in txt if 'GGML_OP_PROF (thread 0)' in l]
-grp = [l for l in txt if 'per decode graph' in l]
+grp = [l for l in txt if 'per decode graph: wall in' in l]
+pct = [l for l in txt if 'per decode graph wall:' in l]
 if not hdr or not grp:
     print("   no GGML_OP_PROF block"); sys.exit(0)
 comp_all, wait_all = map(float, re.search(r'compute ([\d.]+) ms, barrier-wait ([\d.]+) ms', hdr[-1]).groups())
@@ -36,6 +37,7 @@ for name, c, w, n, gbs in rows:
 wall = wall_us / 1000.0
 print("   per token (%d graphs): wall %.2f ms + host gap %.2f ms; thread 0 compute %.2f ms, barrier wait %.2f ms, residual %.2f ms" %
       (ng, wall, gap_us / 1000.0, comp_all / ng, wait_all / ng, wall - comp_all / ng - wait_all / ng))
+if pct: print("  " + pct[-1].strip().strip("=").strip())
 print("   listed rows cover %.2f ms compute + %.2f ms wait, %d calls per token" % (listed_c / ng, listed_w / ng, ncalls / ng))
 for k, (c, w, n) in sorted(cat.items(), key=lambda kv: -kv[1][0] - kv[1][1]):
     print("     %-22s compute %6.2f ms  wait %5.2f ms  calls %6.0f  (%.1f us/call)" % (k, c, w, n, 1000.0 * (c + w) / max(n, 1)))
