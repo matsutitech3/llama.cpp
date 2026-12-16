@@ -3312,9 +3312,10 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     #define MP(k) do { if (pr) { const uint64_t t_ = tick(); c->mpt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
     if (pr && ith == 0) c->mcalls++;
 
-    // 0. GGML_MIXER_PF (default 1): this thread's in_proj tiles (and beta/alpha tiles) requested into L2 now, so they stream in while
+    // 0. GGML_MIXER_PF=1 (default 0): this thread's in_proj tiles (and beta/alpha tiles) requested into L2 now, so they stream in while
     // the hc mix runs (its matmuls are small and latency-bound); the ssm_out tiles are requested the same way at step 4
-    static const bool mpf = !(getenv("GGML_MIXER_PF") && atoi(getenv("GGML_MIXER_PF")) == 0);
+    // dsTG: off by default. tg128 87.4-87.7 tok/s with it vs 92.6-92.7 without: the requests compete with the hc mix (44 vs 25 us)
+    static const bool mpf = getenv("GGML_MIXER_PF") && atoi(getenv("GGML_MIXER_PF")) != 0;
     auto pf_l2 = [](const void * p, size_t n) {
         const char * a = (const char *) p;
         for (size_t o = 0; o < n; o += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(a + o));
