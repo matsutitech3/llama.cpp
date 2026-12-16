@@ -2534,9 +2534,12 @@ static inline float dot_f32(const float * a, const float * b, int64_t n) {
     int64_t i = 0;
     // a (the router row, cold in HBM) prefetched 8 lines (2 KB) ahead: without it the row streamed at ~4 GB/s per thread, one miss at
     // a time (dsST: phase A2, 8 router rows per thread, 10.8 us mean, 21 us for the slowest thread; 2 MB per layer)
-    for (int64_t j = 0; j < 8 * 64 && j < n; j += 64) __builtin_prefetch(a + j, 0, 3);
+    // GGML_DOT_PFD: prefetch distance in 256 B lines, paced one line per iteration (dsTH: 256 bulk L2 requests per thread at node
+    // entry changed nothing, most of them dropped; the router rows still stream at ~3 GB/s per thread with 8 lines)
+    static const int64_t pfd = [] { const char * e = getenv("GGML_DOT_PFD"); return (int64_t) (e ? atoi(e) : 24); }();
+    for (int64_t j = 0; j < pfd * 64 && j < n; j += 64) __builtin_prefetch(a + j, 0, 3);
     for (; i + 4 * vl <= n; i += 4 * vl) {
-        __builtin_prefetch(a + i + 8 * 64, 0, 3);
+        __builtin_prefetch(a + i + pfd * 64, 0, 3);
         s0 = svmla_f32_x(pt, s0, svld1_f32(pt, a + i), svld1_f32(pt, b + i));
         s1 = svmla_f32_x(pt, s1, svld1_f32(pt, a + i + vl), svld1_f32(pt, b + i + vl));
         s2 = svmla_f32_x(pt, s2, svld1_f32(pt, a + i + 2 * vl), svld1_f32(pt, b + i + 2 * vl));
@@ -2600,10 +2603,10 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
     const uint64_t t_call = t_last;
     if (pr && ith == 0) c->ncalls++;
 
-    // GGML_MOE_RPF (default 1): this thread's phase-A router rows requested into L2 before quant x and its CMG sync. dsTG: the router
+    // GGML_MOE_RPF=1 (default 0): this thread's phase-A router rows requested into L2 before quant x and its CMG sync. dsTG: the router
     // rows (64 KB per thread, contiguous) streamed at ~4.6 GB/s per thread (A2 14.3 us mean, 26.4 us slowest, then 21.8 us of wait),
     // while the SDOT tiles with their deep software prefetch run at 15+ GB/s per thread: dot_f32 only prefetches 2 KB ahead
-    static const bool rpf = !(getenv("GGML_MOE_RPF") && atoi(getenv("GGML_MOE_RPF")) == 0);
+    static const bool rpf = getenv("GGML_MOE_RPF") && atoi(getenv("GGML_MOE_RPF")) != 0;   // dsTH: no gain (bulk requests dropped), default off
     if (rpf) {
         const int64_t rb = K * 4, sb = (int64_t) nbx * 2 * (256 + 32);
         const int64_t Ns = Fs / 16, total = Ns * sb + E * rb + (L->sh_gate_inp ? rb : 0);
@@ -3392,9 +3395,9 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
                 pf_l2(mo.wq + ((size_t) rt * nbo + ch * cb) * 256, (size_t) cb * 256); pf_l2(mo.ws + ((size_t) rt * nbo + ch * cb) * 16, (size_t) cb * 32);
             }
         }
-        // GGML_MIXER_SPF (default 1): this thread's recurrent-state rows of step 5 (43 KB, contiguous) requested into L2 here, during
+        // GGML_MIXER_SPF=1 (default 0): this thread's recurrent-state rows of step 5 (43 KB, contiguous) requested into L2 here, during
         // the light conv step. dsTG: the delta rule streamed them at ~5 GB/s per thread (18 us mean, 26.5 us slowest, 21 us of wait)
-        static const bool spf = !(getenv("GGML_MIXER_SPF") && atoi(getenv("GGML_MIXER_SPF")) == 0);
+        static const bool spf = getenv("GGML_MIXER_SPF") && atoi(getenv("GGML_MIXER_SPF")) != 0;   // dsTH: no gain, default off
         if (spf) {
             const int64_t RB = 16, items = Hv * (S / RB), i0 = items * ith / nth, i1 = items * (ith + 1) / nth;
             const char * a0 = (const char *) dst->src[7]->data + (size_t) i0 * RB * S * sizeof(float);
@@ -3449,6 +3452,8 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         }
         const float scale = 1.0f / sqrtf((float) S);
         const int NV = (int) (S / 16);
+        // GGML_GDN_PFD: paced prefetch distance in row pairs (1 KB each), 0 = off. dsTH: the bulk L2 request at the conv step changed nothing
+        static const int64_t gpfd = [] { const char * e = getenv("GGML_GDN_PFD"); return (int64_t) (e ? atoi(e) : 8); }();
         alignas(256) float qn[512], kn[512];
         int64_t hprev = -1; float gq = 0, beta = 0, kq = 0; const float * v = nullptr;
         auto dot = [&](const float * a, const float * b) {
@@ -3479,6 +3484,10 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
             const v_f32 gv = svdup_n_f32(gq);
             for (int64_t r = 0; r < RB; r += 2, srow += 2 * S) {
                 float * sa = srow, * sb = srow + S;
+                if (gpfd > 0) {   // the row pair gpfd pairs ahead (same thread's range, contiguous): 4 lines, for store
+                    const char * pa = (const char *) (srow + gpfd * 2 * S);
+                    __asm__ volatile("prfm pstl1keep, [%0]\n prfm pstl1keep, [%0, #256]\n prfm pstl1keep, [%0, #512]\n prfm pstl1keep, [%0, #768]" :: "r"(pa));
+                }
                 v_f32 ka = svdup_n_f32(0.0f), kb = ka, qa = ka, qb = ka;
                 for (int vv = 0; vv < NV; vv++) {
                     const v_f32 kk = svld1_f32(p32, kn + vv * 16), qq = svld1_f32(p32, qn + vv * 16);

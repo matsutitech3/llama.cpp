@@ -1116,6 +1116,17 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsTJ)
+  # dsTH: bulk L2 requests at node entry (router rows) / conv step (state rows) changed nothing (92.5-93.5 all four ways): too many
+  # outstanding requests at once, most dropped. Now paced: router dots prefetch GGML_DOT_PFD lines ahead (default 24, was 8), the delta
+  # rule GGML_GDN_PFD row pairs ahead (default 8, was none). tg128 @ d256 mirrored: new / old (8, 0) / far (48, 16); phase tables  ~12 min
+  echo "== tg128 @ d256 tok/s (mirrored)"
+  for e in "GGML_DOT_PFD=24 GGML_GDN_PFD=8" "GGML_DOT_PFD=8 GGML_GDN_PFD=0" "GGML_DOT_PFD=48 GGML_GDN_PFD=16" \
+           "GGML_DOT_PFD=48 GGML_GDN_PFD=16" "GGML_DOT_PFD=8 GGML_GDN_PFD=0" "GGML_DOT_PFD=24 GGML_GDN_PFD=8"; do
+    printf "   %-34s" "$e"; env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+  done
+  echo "== engine phase tables, new defaults (GGML_MOE_PROF=1, d256, 96 tokens)"
+  GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 | grep -E "^persistent|^  |^mixer half" | grep -vE "^  per call|calls over" | sed 's/^/   /' ;;
 dsTI)
   # MTP / DFlash2 revisited after the stall fix and the token engine (plain decode now 10.8 ms per token). The engine nodes are
   # decode-only (one token, no state replay), so a 2-4 token verify pass still runs the separate nodes: (1) k-token pass at depth 256,
