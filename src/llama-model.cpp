@@ -1,5 +1,10 @@
 #include "llama-model.h"
 
+#if defined(__linux__)
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
 #include "llama-arch.h"
 #include "llama-ext.h"
 #include "llama-hparams.h"
@@ -2179,6 +2184,36 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
             pimpl->mappings.emplace_back(std::move(mapping));
         }
     }
+
+#if defined(__linux__)
+    // the load read every model file through the page cache; on a node whose memory the weights nearly fill (FX700: 32 GB HBM),
+    // kswapd then reclaims that cache for seconds into decode, on the cores of the node it reclaims, while the 48 pinned compute
+    // threads spin at their syncs (dsSV: stalled decode runs were the ones with most kswapd scanning, 139-187 K pages vs 85-91 K).
+    // Drop the files' clean pages now (mapped pages stay), then wait until kswapd stops scanning. LLAMA_DROP_FILE_CACHE=0: off;
+    // LLAMA_RECLAIM_SETTLE_MS: longest wait (default 5000, 0 = no wait)
+    if (!(getenv("LLAMA_DROP_FILE_CACHE") && atoi(getenv("LLAMA_DROP_FILE_CACHE")) == 0)) {
+        for (const auto & f : ml.files) {
+            posix_fadvise(f->file_id(), 0, 0, POSIX_FADV_DONTNEED);
+        }
+        const int settle_ms = getenv("LLAMA_RECLAIM_SETTLE_MS") ? atoi(getenv("LLAMA_RECLAIM_SETTLE_MS")) : 5000;
+        auto kscan = [] {
+            long long v = -1; FILE * fp = fopen("/proc/vmstat", "r"); if (!fp) return v;
+            char k[64]; long long x;
+            while (fscanf(fp, "%63s %lld", k, &x) == 2) if (!strcmp(k, "pgscan_kswapd")) { v = x; break; }
+            fclose(fp); return v;
+        };
+        const int64_t t0 = ggml_time_us();
+        long long last = kscan(), start = last; int64_t quiet_since = t0;
+        while (settle_ms > 0 && last >= 0 && ggml_time_us() - t0 < (int64_t) settle_ms * 1000) {
+            usleep(50000);
+            const long long v = kscan();
+            if (v != last) { last = v; quiet_since = ggml_time_us(); }
+            else if (ggml_time_us() - quiet_since >= 300000) break;
+        }
+        LLAMA_LOG_INFO("%s: dropped the model files' page cache; kswapd scanned %lld pages in %.2f s after the load\n", __func__,
+                       last >= 0 ? last - start : 0, (ggml_time_us() - t0) / 1e6);
+    }
+#endif
 
     if (per_layer_tok_embd_s) {
         ggml_backend_tensor_get(per_layer_tok_embd_s, &per_layer_tok_embd_scale, 0, sizeof(per_layer_tok_embd_scale));

@@ -1116,6 +1116,21 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsSW)
+  # stalls = kswapd (dsSV: all three stalled runs had the most kswapd scanning, 139-187 K pages vs 85-91 K in the clean ones; a
+  # CMG-0 thread slow in B/C each time). The model load reads ~30 GB through the page cache on a 32 GB node, and kswapd keeps
+  # reclaiming into decode. Now: after the load the model files' clean pages are dropped and the load waits (up to 5 s) until
+  # kswapd stops scanning (LLAMA_DROP_FILE_CACHE, default 1). Six op-profiled decode runs alternating on/off: the load's own
+  # report, kernel counters around the run, token distribution                                                          ~13 min
+  vm() { awk '/^(pgscan_kswapd|pgsteal_kswapd|pgscan_direct|pgmajfault) /{printf "%s %s\n", $1, $2}' /proc/vmstat; }
+  for r in 1 2 3; do for m in 1 0; do out=/tmp/dssw-$$.txt; vm > /tmp/dssw-v0-$$
+    LLAMA_DROP_FILE_CACHE=$m GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 > /dev/null 2> $out
+    vm > /tmp/dssw-v1-$$
+    echo "== run $r: LLAMA_DROP_FILE_CACHE=$m   counters: $(join /tmp/dssw-v0-$$ /tmp/dssw-v1-$$ | awk '$3 != $2 {printf "%s +%d  ", $1, $3 - $2}')"
+    grep -E "dropped the model files" $out | sed 's/^.*: dropped/   dropped/'
+    awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' $out | python3 a64fx/tools/opsum.py 830 | head -n 2
+    rm -f $out /tmp/dssw-v0-$$ /tmp/dssw-v1-$$
+  done; done ;;
 dsSV)
   # (1) router rows (A2 ~11 us, unchanged by prefetching the row): x, which they dot against, was just written by all 48 threads,
   # so its lines sit modified in other CMGs' caches. Now each CMG copies x into a CMG-local buffer during its x quantization
