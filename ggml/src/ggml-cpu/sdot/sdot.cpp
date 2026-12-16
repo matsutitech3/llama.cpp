@@ -2896,7 +2896,14 @@ static ggml_sdot_moe_ctx * engine_ctx(int nth) {
     if (!c) {
         std::lock_guard<std::mutex> lk(mu);
         c = tab[nth].load(std::memory_order_relaxed);
-        if (!c) { c = ggml_sdot_moe_ctx_new(nth); tab[nth].store(c, std::memory_order_release); }
+        if (!c) {
+            c = ggml_sdot_moe_ctx_new(nth); tab[nth].store(c, std::memory_order_release);
+            // GGML_MOE_PROF=1 in a model run: the engine's phase table for the whole run at exit (stderr)
+            if (c->prof) {
+                static ggml_sdot_moe_ctx * at_exit = nullptr;
+                if (!at_exit) { at_exit = c; atexit([] { fflush(stdout); dup2(2, 1); ggml_sdot_moe_prof_print(at_exit); fflush(stdout); }); }
+            }
+        }
     }
     return c;
 }

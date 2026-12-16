@@ -1116,6 +1116,20 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsSR)
+  # stalled tokens are back with MPOL_LOCAL on (dsSQ: per run at random, p90 30-47 ms, max 72-118 ms; p50 13.4 ms always), and the
+  # time lands inside the FFN half node (CUSTOM pp 128-182 us/call vs 53). Not configuration: the same setting is clean in one run
+  # and stalled in the next. Six identical op-profiled decode runs, each with: kernel counters around it (NUMA hinting faults /
+  # migrations, major faults, direct reclaim and compaction stalls, THP), the per-token wall distribution, and the engine's own
+  # phase table for the run (GGML_MOE_PROF=1: which phase and which thread stall, and the per-call tail)                ~12 min
+  vm() { awk '/^(numa_hint_faults|numa_pages_migrated|pgmajfault|allocstall_normal|allocstall_movable|compact_stall|pgscan_direct|thp_fault_alloc|thp_collapse_alloc|pgmigrate_success) /{printf "%s %s\n", $1, $2}' /proc/vmstat; }
+  for r in 1 2 3 4 5 6; do out=/tmp/dssr-$$.txt; vm > /tmp/dssr-v0-$$
+    GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 > /dev/null 2> $out
+    vm > /tmp/dssr-v1-$$
+    echo "== run $r   counters changed: $(join /tmp/dssr-v0-$$ /tmp/dssr-v1-$$ | awk '$3 != $2 {printf "%s +%d  ", $1, $3 - $2}')"
+    awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' $out | python3 a64fx/tools/opsum.py 830 | head -n 2
+    awk '/persistent per-phase/{f=1} f' $out | sed 's/^/   /'
+    rm -f $out /tmp/dssr-v0-$$ /tmp/dssr-v1-$$; done ;;
 dsSQ)
   # prefetch distances in the model, now that runs are stall-free (dsSP: MPOL_LOCAL on, zero NUMA hinting faults, max token 13.7 ms
   # vs 18-26 ms off). Defaults now: MoE engine 16, hc mix 16 (was 8), one-token stream-K matvecs 32. Op-profiled decode at d256,
