@@ -1116,6 +1116,33 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsSG)
+  # MTP verify pass (dsSF: llama-bench 3-token pass 33.8 ms + 5.4 ms host vs 14 ms for one token). Fixes: (a) DCONV with fewer
+  # tokens than threads splits channels (was 3 of 48 threads: 152 us per call, 4.5 ms per pass); (b) dense matmuls of 2..4 tokens
+  # by stream-K (each thread quantizes its own block range, reads its weight segment once for all tokens; was 42-292 GB/s).
+  # (1) correctness, (2) k-token pass ms at depth 256, new (default) vs GGML_SDOT_SKT=1 (old matmul path) mirrored,
+  # (3) op profile of the 3-token pass, (4) MTP d2 / d3 end to end on the staged model                               ~18 min
+  echo "== test-sdot SKT mode"; SDOT_TEST_SKT=1 GGML_SDOT_Q4=1 timeout -s KILL 300 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | sed 's/^/   /'
+  echo "== test-dconv"; timeout -s KILL 300 $B/test-dconv 2>&1 | grep -E "FAIL|ALL OK" | sed 's/^/   /'
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] || { echo "target missing"; exit 0; }
+  BL="${BENCH0/-m $M/-m $ML}"
+  kpass() {   # label env...: ms per k-token pass at depth 256 for k = 1..4
+    printf "   %-22s" "$1"; shift
+    (unset LLAMA_ARG_LOAD_MODE; env "$@" GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BL -p 1,2,3,4 -n 0 -d 256 -r 10 -o jsonl 2>/dev/null) | python3 -c "
+import sys, json
+r = [json.loads(l) for l in sys.stdin if l.startswith('{')]
+print('  '.join('k=%d %.2f ms' % (d['n_prompt'], 1000.0 * d['n_prompt'] / d['avg_ts']) for d in r))"; }
+  echo "== k-token pass at depth 256, ms (mirrored)"
+  kpass "new" GGML_SDOT_SKT=4; kpass "old matmul (SKT=1)" GGML_SDOT_SKT=1; kpass "old matmul (SKT=1)" GGML_SDOT_SKT=1; kpass "new" GGML_SDOT_SKT=4
+  echo "== 3-token pass op profile (new)"
+  (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=20 GGML_OP_PROF_SKIP=10 timeout -s KILL 600 $BL -p 3 -n 0 -d 256 -r 30 2>&1 | \
+    awk '/=== GGML_OP_PROF/{f=1} f' | head -n 24 | cut -c1-150 | sed 's/^/   /')
+  for d in 2 3; do for pr in CODE PROSE; do out=/tmp/dssg-$$.txt
+    (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $ML $PIN -p "$(printf "${!pr}")" -n 128 --temp 0 --top-k 1 -c 2048 -md $MTL --spec-type draft-mtp --spec-draft-n-max $d > $out 2>&1)
+    echo "-- MTP d$d $pr exit=$? $(grep -E 'decoded' $out | sed 's/.*decoded/decoded/') | $(grep -E 'accept  ' $out | sed 's/.*accept/accept/')"; rm -f $out; done; done
+  echo "== plain decode reference (staged)"
+  (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BL -p 0 -n 128 -r 3 2>/dev/null | grep -E "tg128" | sed 's/^/   /') ;;
 dsPH)
   # prefill track: kern_12 with K chunks. dsPG: unchunked kern_12 lost (pp512 579 vs 610 tok/s): at K=2048 one 12-token pass
   # streams 48 KB of records past the 18 KB weight tile, which then falls out of the 64 KB L1. Chunks of KC 32-blocks keep

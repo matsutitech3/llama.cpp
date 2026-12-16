@@ -247,6 +247,18 @@ int main() {
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
         return bad != 0;
     }
+    if (getenv("SDOT_TEST_SKT")) {   // stream-K over 2..4 tokens: q4_0, q4_g64, bf16; ragged M, tiles spanning threads, K up to 8192
+        for (int ty = 0; ty < 3; ty++) {
+            g_g64 = ty == 1; g_bf16 = ty == 2;
+            for (int T : {2, 3, 4}) for (int nth : {4, 8}) {
+                bad += run(false, 512, 96, 0, 0, T, nth); bad += run(false, 2048, 260, 0, 0, T, nth); bad += run(false, 8192, 64, 0, 0, T, nth);
+            }
+            bad += run(false, 2048, 100, 0, 0, 5, 8);   // 5 tokens: previous paths
+        }
+        g_g64 = g_bf16 = false;
+        printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
+        return bad != 0;
+    }
     if (getenv("SDOT_TEST_K12")) {   // 12-token prefill kernel (three 8-token groups per pass pair): dense, ragged M, MoE; q4_0 and q4_g64
         for (int gg = 0; gg < 2; gg++) {
             g_g64 = gg;

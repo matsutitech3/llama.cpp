@@ -236,8 +236,62 @@ static inline __attribute__((always_inline)) v_f32 kern_k(const uint8_t * wq, co
     return res;
 }
 
+// kern_k for NT = 2..4 tokens (speculative verification): one pass over the weight segment, NT token records (nb * 64 B apart)
+template <int PFD, int MD, int NT>
+static inline __attribute__((always_inline)) void kern_kt(const uint8_t * wq, const uint16_t * ws, int rt, const uint8_t * xr, int nb, int b0, int b1, v_f32 * out) {
+    constexpr bool Q8 = MD == 1, G = MD == 2;
+    constexpr int WB = Q8 ? 512 : 256, NACC = 2, BS = G ? 2 : 1;
+    const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
+    const uint8_t * wp = wq + ((size_t) rt * nb + b0) * WB; const uint16_t * sp = ws + ((size_t) rt * nb + b0) * 16;
+    const uint8_t * xp = xr + (size_t) b0 * 64;
+    const size_t xs = (size_t) nb * 64;
+    v_f32 res[NT];
+    UNR for (int t = 0; t < NT; t++) res[t] = svdup_n_f32(0.0f);
+    if (PFD) {
+        for (int j = 0; j < PFD && b0 + j < b1; j++) { PF2(wp + (size_t) WB * j); if (!(j & 7)) PF2(sp + 16 * j); }
+    }
+    for (int b = b0; b < b1; b += BS) {
+        v_f32 dw, mw;
+        v_s32 acc[NT][NACC];
+        UNR for (int t = 0; t < NT; t++) {
+            acc[t][0] = (Q8 || G) ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + t * xs + 32));
+            UNR for (int a = 1; a < NACC; a++) acc[t][a] = svdup_n_s32(0);
+        }
+        UNR for (int h = 0; h < BS; h++) {
+            v_u8 lo[Q8 ? 8 : 4], hi[4];
+            if (PFD && b + h + PFD < b1) { PF2(wp + (size_t) WB * PFD); if (!((b + h) & 7)) PF2(sp + 16 * PFD); }
+            if constexpr (Q8) {
+                UNR for (int j = 0; j < 8; j++) lo[j] = svld1_u8(p8, wp + 64 * j);
+            } else {
+                UNR for (int j = 0; j < 4; j++) {
+                    v_u8 v = svld1_u8(p8, wp + 64 * j);
+                    lo[j] = svand_n_u8_x(p8, v, 0x0F);
+                    hi[j] = svlsr_n_u8_x(p8, v, 4);
+                }
+            }
+            if (h == 0) dw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp)));
+            else        mw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp)));
+            wp += WB; sp += 16;
+            UNR for (int g = 0; g < 8; g++) {
+                const v_s8 w = svreinterpret_s8_u8(Q8 ? lo[g] : (g < 4 ? lo[g & 3] : hi[g & 3]));
+                UNR for (int t = 0; t < NT; t++) {
+                    const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xp + t * xs + 64 * h + 4 * g)));
+                    acc[t][g % NACC] = svdot_s32(acc[t][g % NACC], w, xv);
+                }
+            }
+        }
+        UNR for (int t = 0; t < NT; t++) {
+            const v_s32 sm = svadd_s32_x(p32, acc[t][0], acc[t][1]);
+            res[t] = svmla_f32_x(p32, res[t], svcvt_f32_s32_x(p32, sm), svmul_n_f32_x(p32, dw, *(const float *) (xp + t * xs + 36)));
+            if constexpr (G) res[t] = svmla_n_f32_x(p32, res[t], mw, *(const float *) (xp + t * xs + 40));
+        }
+        xp += 64 * BS;
+    }
+    UNR for (int t = 0; t < NT; t++) out[t] = res[t];
+}
+
 // stream-K hand-over slots: a thread that computes the head of a tile another thread owns leaves its partial result here
-struct alignas(256) sk_slot { uint32_t flag; uint32_t pad[15]; float v[32]; };   // v: up to two 16-float partial results
+struct alignas(256) sk_slot { uint32_t flag; uint32_t pad[15]; float v[64]; };   // v: up to four 16-float partial results (stream-K over 1..4 tokens)
 static sk_slot * sk_get(const void * pool) {
     static thread_local const void * tl_pool = nullptr; static thread_local sk_slot * tl_slots = nullptr;
     if (tl_pool != pool) {
@@ -390,8 +444,10 @@ static int k12_kc() {
     static const int v = getenv("GGML_SDOT_K12_KC") ? atoi(getenv("GGML_SDOT_K12_KC")) : 32;
     return v;
 }
-static bool k12_on() {   // GGML_SDOT_K12=0: kern_g<8> for every 8-token group
-    static const bool v = !(getenv("GGML_SDOT_K12") && atoi(getenv("GGML_SDOT_K12")) == 0);
+static bool k12_on() {   // GGML_SDOT_K12=1: on. Off by default: dsPG/dsPH pp512 566 (KC 32) / 580 (whole K) vs 616 tok/s off. Suspected:
+                         // the three record streams are nb * 512 B apart (32 KB at K=2048), a multiple of the 16 KB L1 way, so
+                         // they and their prefetches share L1 sets (4-way); the fix would be the 12-token record layout of dsPF
+    static const bool v = getenv("GGML_SDOT_K12") && atoi(getenv("GGML_SDOT_K12")) != 0;
     return v;
 }
 
@@ -1249,6 +1305,79 @@ static int priv_max_t() {
     return v;
 }
 
+static int skt_max() {   // largest token count of the multi-token stream-K path (GGML_SDOT_SKT, 1 = off)
+    static const int v = getenv("GGML_SDOT_SKT") ? std::max(1, std::min(4, atoi(getenv("GGML_SDOT_SKT")))) : 4;
+    return v;
+}
+// stream-K over NT tokens: the (tile, block) space of a CMG's tiles cut into gsz equal ranges as for one token; a tile spanning
+// threads is finished by the thread that owns its first block (partial results of the later threads, NT vectors, in sk_slot)
+template <int NT>
+static void streamk_t(const struct ggml_compute_params * params, struct ggml_tensor * op) {
+    const ggml_tensor * src0 = op->src[0]; const ggml_tensor * src1 = op->src[1];
+    const int64_t K = src0->ne[0], M = src0->ne[1], nb = K / 32, N = (M + 15) / 16;
+    const int ith = params->ith, nth = params->nth;
+    uint8_t * xr = rec_scratch((size_t) NT * nb * 64 + 256);   // private records (each thread writes only its own block range)
+    const int G = 4, gsz = nth / G, g = ith / gsz, w = ith % gsz;
+    int64_t glo, ghi; group_range(N, G, g, glo, ghi);
+    const int64_t ng = ghi - glo;
+    if (ng <= 0) return;
+    const int64_t U = ng * nb;
+    const bool g64 = sdot_is_g64(src0), q8 = sdot_is_q8(src0);
+    auto ustart = [&](int ww) { const int64_t v = U * ww / gsz; return g64 ? v & ~(int64_t) 1 : v; };
+    const int64_t u0 = ustart(w), u1 = ustart(w + 1);
+    if (u0 >= u1) return;
+    const int64_t len = u1 - u0, q0 = u0 % nb;
+    for (int t = 0; t < NT; t++) {
+        const float * xt = (const float *) ((const char *) src1->data + t * src1->nb[1]);
+        uint8_t * rt0 = xr + (size_t) t * nb * 64;
+        if (len >= nb) quant_range(g64, xt, rt0, 0, nb);
+        else if (q0 + len <= nb) quant_range(g64, xt, rt0, q0, q0 + len);
+        else { quant_range(g64, xt, rt0, q0, nb); quant_range(g64, xt, rt0, 0, q0 + len - nb); }
+    }
+    const uint8_t * wq = (const uint8_t *) src0->data;
+    const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * (q8 ? 512 : 256));
+    float * y = (float *) op->data;
+    const size_t ldy = op->nb[1] / sizeof(float);
+    sk_slot * S = sk_get(params->threadpool);
+    const svbool_t p32 = svptrue_b32();
+    for (int64_t u = u0; u < u1;) {
+        const int64_t tl = u / nb, bs = u % nb, be = std::min<int64_t>(nb, bs + (u1 - u));
+        const int rt = (int) (glo + tl);
+        v_f32 acc[NT];
+        if (q8)       kern_kt<SDOT_PFD, 1, NT>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be, acc);
+        else if (g64) kern_kt<SDOT_PFD, 2, NT>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be, acc);
+        else          kern_kt<SDOT_PFD, 0, NT>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be, acc);
+        const uint32_t tag = sk_tag(y + (size_t) rt * 16);
+        if (bs != 0) {   // head of a tile owned by an earlier thread
+            for (int spin = 1; __atomic_load_n(&S[ith].flag, __ATOMIC_ACQUIRE) != 0; spin++) { __asm__ volatile("yield"); if ((spin & 1023) == 0) sched_yield(); }
+            for (int t = 0; t < NT; t++) svst1_f32(p32, S[ith].v + 16 * t, acc[t]);
+            __atomic_store_n(&S[ith].flag, tag, __ATOMIC_RELEASE);
+        } else {
+            if (be < nb) {
+                const int64_t tile_end = (tl + 1) * nb;
+                for (int ww = w + 1; ww < gsz; ww++) {
+                    const int64_t a0 = ustart(ww);
+                    if (a0 >= tile_end) break;
+                    if (a0 >= ustart(ww + 1)) continue;
+                    sk_slot & sl = S[g * gsz + ww];
+                    for (int spin = 1; __atomic_load_n(&sl.flag, __ATOMIC_ACQUIRE) != tag; spin++) {
+                        __asm__ volatile("yield");
+                        if ((spin & 1023) == 0) sched_yield();
+                    }
+                    for (int t = 0; t < NT; t++) acc[t] = svadd_f32_x(p32, acc[t], svld1_f32(p32, sl.v + 16 * t));
+                    __atomic_store_n(&sl.flag, 0u, __ATOMIC_RELEASE);
+                }
+            }
+            for (int t = 0; t < NT; t++) {
+                float * o = y + (size_t) t * ldy + (size_t) rt * 16;
+                if (rt == N - 1 && (M & 15)) { alignas(64) float sc[16]; svst1_f32(p32, sc, acc[t]); memcpy(o, sc, (size_t) (M & 15) * 4); }
+                else svst1_f32(p32, o, acc[t]);
+            }
+        }
+        u += be - bs;
+    }
+}
+
 class tensor_traits_sdot : public ggml::cpu::tensor_traits {
   public:
     // decode paths without internal barrier: every thread quantizes what it needs into a private record area
@@ -1315,6 +1444,16 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         // stream-K (decode, one token): the (tile, block) space of a CMG's tiles is cut into gsz equal ranges, so that a CMG with
         // fewer tiles than threads (or a ragged tile count) keeps all its threads busy. A tile that spans threads is finished by
         // the thread that owns its first block, which adds the partial results of the later threads (left in sk_slot).
+        // stream-K over 2..4 tokens (MTP / speculative verification). The tile path quantized all T x nb blocks on every thread and
+        // split whole tiles (dsSF, 3 tokens: K=4096 M=2048 45.9 us / 103 GB/s, K=2048 M=512 14.2 us / 42 GB/s). Here each thread
+        // quantizes T tokens of its own block range and reads its weight segment once for all T. GGML_SDOT_SKT=1: off (max T)
+        if (T >= 2 && T <= skt_max() && T * nb <= 1024 && splitk_on() && nth % 4 == 0 && nth <= 64 && nb >= 16 && ne12 == 1 && ne13 == 1) {
+            switch (T) {
+                case 2: streamk_t<2>(params, op); return;
+                case 3: streamk_t<3>(params, op); return;
+                default: streamk_t<4>(params, op); return;
+            }
+        }
         if (T == 1 && priv && splitk_on() && nth % 4 == 0 && nth <= 64 && nb >= 16) {
             const int G = 4, gsz = nth / G, g = ith / gsz, w = ith % gsz;
             int64_t glo, ghi; group_range(N, G, g, glo, ghi);

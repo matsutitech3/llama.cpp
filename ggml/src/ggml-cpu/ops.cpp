@@ -13312,7 +13312,9 @@ void ggml_compute_forward_dconv_causal(const ggml_compute_params * params, ggml_
     // (dsQ: 116 ns per step, 855 us per 8192 x 512 call at 48 threads). Here a thread reads whole contiguous rows: per group of
     // 4 tokens and 16 channels, the 4 tap weights come in with one ld4 (channel-interleaved [4, C]), the rows t-hist..t+3 from L1/L2,
     // silu is applied in registers and each output row is written once, in order.
-    if (K == 4 && dil == 1 && w->type == GGML_TYPE_F32 && w->nb[0] == sizeof(float) && wcs == 4 * sizeof(float)) {
+    // only when every thread gets a token: a 3-token verify pass (MTP) put the 3 tokens on 3 of 48 threads, each gathering its
+    // history rows channel by channel (dsSF: 152 us per call, 4.5 ms per pass); the channel split below takes all threads
+    if (K == 4 && dil == 1 && w->type == GGML_TYPE_F32 && w->nb[0] == sizeof(float) && wcs == 4 * sizeof(float) && S * T >= params->nth) {
         const int64_t vl = (int64_t) svcntw();
         const int64_t NT = S * T, ta = NT * params->ith / params->nth, tb = NT * (params->ith + 1) / params->nth;
         const float * wd = (const float *) w->data;
