@@ -589,6 +589,13 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
 
         res_hc = build_hc_combine(res_hc, cur, attn_mix.inject, il);
 
+        // decode: the whole FFN half (hc mix, MoE with the shared expert, hc combine) as one engine node (token engine, stage 3)
+        if (ggml_tensor * fh = build_ffn_half(res_hc, il)) {
+            res_hc = build_cvec(fh, il);
+            cb(res_hc, "l_last", il);
+            continue;
+        }
+
         hc_mix ffn_mix = build_hc_mix(res_hc,
                 model.layers[il].hc_ffn_norm,
                 model.layers[il].hc_ffn_down,
@@ -1401,6 +1408,49 @@ ggml_tensor * llama_model_qwen4exp::graph::build_moe_engine(ggml_tensor * cur, c
             args[8] ? "separate" : "merged", ggml_type_name(args[1]->type), args[4] ? ggml_type_name(args[4]->type) : "none");
     }
     return ok ? node : nullptr;
+}
+
+// stage 3 of the decode engine (one token): hc mix -> MoE FFN with the gated shared expert -> hc combine as one SDOT node, in place of
+// three engine/fused nodes with their barriers. Needs the same conditions as the hc mix and MoE engine nodes, merged gate_up experts.
+// LLAMA_FFN_HALF=0 disables.
+ggml_tensor * llama_model_qwen4exp::graph::build_ffn_half(ggml_tensor * res_hc, const int il) {
+    static const bool on = !(getenv("LLAMA_FFN_HALF") && atoi(getenv("LLAMA_FFN_HALF")) == 0);
+    static const bool dbg = getenv("LLAMA_MOE_ENGINE_DEBUG") != nullptr;
+    const auto & L = model.layers[il];
+    const int64_t hc = hparams.dsv4_hc_mult;
+    if (!on || !cparams.moe_engine || !cparams.hc_engine || !cparams.fused_dsv4_hc_post_x || !cparams.fused_dsv4_hc_pre || il < 0) return nullptr;
+    if (res_hc->ne[2] != 1 || res_hc->type != GGML_TYPE_F32 || !ggml_is_contiguous(res_hc) || res_hc->ne[1] != hc) return nullptr;
+    if (cparams.moe_random_routing || moe_cache != nullptr || (loras && !loras->empty())) return nullptr;
+    if (!L.ffn_gate_inp || !L.ffn_gate_up_exps || !L.ffn_down_exps || !L.hc_ffn_down_inject || !L.hc_ffn_up || !L.hc_ffn_norm) return nullptr;
+    if (il < LLAMA_MAX_LAYERS && hparams.swiglu_clamp_exp[il] > 1e-6f) return nullptr;
+    if ((L.ffn_gate_shexp || L.ffn_up_shexp || L.ffn_down_shexp) && !(L.ffn_gate_shexp && L.ffn_up_shexp && L.ffn_down_shexp)) return nullptr;
+    ggml_tensor * ws[] = { L.ffn_gate_inp, L.ffn_gate_up_exps, L.ffn_down_exps, L.ffn_gate_shexp, L.ffn_up_shexp, L.ffn_down_shexp,
+                           L.ffn_gate_inp_shexp, L.hc_ffn_down_inject, L.hc_ffn_up };
+    for (ggml_tensor * w : ws) {
+        if (w && (get_weight_scale(w) || get_input_scale(w) || !w->buffer)) return nullptr;
+    }
+    if (L.hc_ffn_norm->type != GGML_TYPE_F32 || !ggml_is_contiguous(L.hc_ffn_norm)) return nullptr;
+    ggml_tensor * args[9] = { res_hc, L.hc_ffn_down_inject, L.hc_ffn_up, L.ffn_gate_inp, L.ffn_gate_up_exps, L.ffn_down_exps,
+                              L.ffn_gate_shexp, L.ffn_up_shexp, L.ffn_down_shexp };
+    const int n_args = L.ffn_gate_shexp ? 9 : 6;
+    static const char * id = "ggml_internal_sdot_ffn_half";   // GGML_SDOT_FFN_HALF_OP_ID in ggml-cpu/sdot/sdot.h
+    ggml_tensor * node = ggml_custom_4d(ctx0, GGML_TYPE_F32, n_embd, hc, 1, 1, args, n_args, nullptr, GGML_N_TASKS_MAX, (void *) id);
+    node->op_params[GGML_INTERNAL_OP_PARAMS] = (int32_t) n_expert_used;
+    const float w_scale = (hparams.expert_weights_scale != 0.0f) ? hparams.expert_weights_scale : 1.0f;
+    memcpy(&node->op_params[GGML_INTERNAL_OP_PARAMS + 1], &w_scale, sizeof(float));
+    const float eps = hparams.f_norm_rms_eps;
+    memcpy(&node->op_params[GGML_INTERNAL_OP_PARAMS + 2], &eps, sizeof(float));
+    // two weights ride in op_params (a custom op takes at most 9 sources): F32 host tensors, read in place
+    const uintptr_t sgi = (uintptr_t) L.ffn_gate_inp_shexp, wn = (uintptr_t) L.hc_ffn_norm;
+    memcpy(&node->op_params[GGML_INTERNAL_OP_PARAMS + 3], &sgi, sizeof(sgi));
+    memcpy(&node->op_params[GGML_INTERNAL_OP_PARAMS + 5], &wn, sizeof(wn));
+    ggml_backend_dev_t dev = ggml_backend_buft_get_device(ggml_backend_buffer_get_type(L.ffn_gate_up_exps->buffer));
+    const bool ok = dev && ggml_backend_dev_supports_op(dev, node);
+    static bool told[2] = { false, false };
+    if (dbg && !told[ok]) { told[ok] = true; fprintf(stderr, "%s: layer %d: %s\n", __func__, il, ok ? "FFN half as one SDOT node" : "FFN half not supported, using separate nodes"); }
+    if (!ok) return nullptr;
+    cb(node, "ffn_half", il);
+    return node;
 }
 
 ggml_tensor * llama_model_qwen4exp::graph::build_layer_ffn(ggml_tensor * cur, const int il, ggml_tensor ** y_out, ggml_tensor ** g_out) {

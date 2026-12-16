@@ -31,6 +31,9 @@ struct ggml_sdot_moe_layer {
     const struct ggml_tensor * sh_gate_inp;                  // F32 [K]: y += sigmoid(sh_gate_inp . x) * shared expert; or NULL
     int   n_used;
     float w_scale;                                           // routed weights: softmax over the selected (normalized) times this
+    // optional hc combine fused into the last phase (FFN half node): comb_dst[s][i] = y[i] * 2 sigmoid(comb_inj[s] / comb_hc)
+    // + comb_res[s][i] for the hc streams s; y is then not written. comb_dst NULL: plain y
+    const float * comb_res; float * comb_dst; const float * comb_inj; int comb_hc;
 };
 struct ggml_sdot_moe_ctx;
 struct ggml_sdot_moe_ctx * ggml_sdot_moe_ctx_new(int nth);
@@ -50,6 +53,14 @@ void ggml_sdot_moe_op_compute(struct ggml_tensor * dst, int ith, int nth);
 // w_norm F32 [E, hc], W_di SDOT [hc*E, n_lo + hc], W_up SDOT [n_lo, hc*E]. op_params[GGML_INTERNAL_OP_PARAMS] = hc, [+1] = n_lo,
 // [+2] = rms eps (f32). dst F32 [E + hc]: the gated stream mean, then the raw inject logits.
 #define GGML_SDOT_HC_MIX_OP_ID "ggml_internal_sdot_hc_mix"
+// stage 3 (token engine), FFN half of a layer as one node, the internal op "ggml_internal_sdot_ffn_half": hc mix -> MoE FFN (+ gated
+// shared expert) -> hc combine. src (9, the most a custom op takes): x F32 [E, hc] (residual streams), hc W_di [hc*E, n_lo + hc],
+// hc W_up, router, merged gate_up, down, sh_gate, sh_up, sh_down (or the last three NULL). op_params[GGML_INTERNAL_OP_PARAMS] = n_used,
+// [+1] = w_scale (f32), [+2] = rms eps (f32), [+3..+4] = sh_gate_inp (const ggml_tensor *, F32 [E], or 0), [+5..+6] = hc w_norm
+// (const ggml_tensor *, F32 [E, hc]). dst F32 [E, hc]: the new streams
+#define GGML_SDOT_FFN_HALF_OP_ID "ggml_internal_sdot_ffn_half"
+bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor * op);
+void ggml_sdot_ffn_half_op_compute(struct ggml_tensor * dst, int ith, int nth);
 // prefill kernel issue-mix microbenchmark (L1-resident): ns per call of one 16-row tile x 8 tokens x nb 32-blocks
 double ggml_sdot_kern_bench(int variant, int md, int nb, int reps);
 int ggml_sdot_kern_bench_tokens(int variant);
