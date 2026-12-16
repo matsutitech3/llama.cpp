@@ -1116,6 +1116,18 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsTH)
+  # per-thread streams that ran at ~5 GB/s now requested into L2 ahead of use: the MoE router rows at node entry (GGML_MOE_RPF) and
+  # the mixer's recurrent-state rows during its conv step (GGML_MIXER_SPF); both default on. dsTG: A2 14.3 us (max 26.4) + 21.8 us
+  # wait, delta rule 18 us (max 26.5) + 21.4 us wait. tg128 @ d256: both / router only / state only / neither, mirrored; then the
+  # engines' phase tables with both on                                                                                     ~14 min
+  echo "== tg128 @ d256 tok/s (mirrored)"
+  for e in "GGML_MOE_RPF=1 GGML_MIXER_SPF=1" "GGML_MOE_RPF=1 GGML_MIXER_SPF=0" "GGML_MOE_RPF=0 GGML_MIXER_SPF=1" "GGML_MOE_RPF=0 GGML_MIXER_SPF=0" \
+           "GGML_MOE_RPF=0 GGML_MIXER_SPF=0" "GGML_MOE_RPF=0 GGML_MIXER_SPF=1" "GGML_MOE_RPF=1 GGML_MIXER_SPF=0" "GGML_MOE_RPF=1 GGML_MIXER_SPF=1"; do
+    printf "   %-34s" "$e"; env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+  done
+  echo "== engine phase tables (GGML_MOE_PROF=1, d256, 96 tokens)"
+  GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 | grep -E "^persistent|^  |^mixer half" | grep -vE "^  per call|calls over" | sed 's/^/   /' ;;
 dsTG)
   # (1) mixer half: its in_proj tiles requested into L2 at node entry (they stream in during the latency-bound hc mix) and its ssm_out
   # tiles at the conv step (GGML_MIXER_PF, default 1): tg128 @ d256 mirrored on/off, then both engines' phase tables;

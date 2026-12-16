@@ -2600,6 +2600,21 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
     const uint64_t t_call = t_last;
     if (pr && ith == 0) c->ncalls++;
 
+    // GGML_MOE_RPF (default 1): this thread's phase-A router rows requested into L2 before quant x and its CMG sync. dsTG: the router
+    // rows (64 KB per thread, contiguous) streamed at ~4.6 GB/s per thread (A2 14.3 us mean, 26.4 us slowest, then 21.8 us of wait),
+    // while the SDOT tiles with their deep software prefetch run at 15+ GB/s per thread: dot_f32 only prefetches 2 KB ahead
+    static const bool rpf = !(getenv("GGML_MOE_RPF") && atoi(getenv("GGML_MOE_RPF")) == 0);
+    if (rpf) {
+        const int64_t rb = K * 4, sb = (int64_t) nbx * 2 * (256 + 32);
+        const int64_t Ns = Fs / 16, total = Ns * sb + E * rb + (L->sh_gate_inp ? rb : 0);
+        const int64_t lo = total * ith / nth, hi = total * (ith + 1) / nth, r0 = Ns * sb;
+        for (int64_t e = 0; e < E; e++) {
+            const int64_t off = r0 + e * rb;
+            if (off < lo || off >= hi) continue;
+            const char * row = (const char *) L->router->data + e * L->router->nb[1];
+            for (int64_t o = 0; o < rb; o += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(row + o));
+        }
+    }
     // x quantized once per CMG: block pairs split over its threads, then a CMG-only sync. GGML_MOE_XQ_CMG=0: every thread
     static const bool xq_cmg = !(getenv("GGML_MOE_XQ_CMG") && atoi(getenv("GGML_MOE_XQ_CMG")) == 0);
     alignas(256) uint8_t xr_own[xq_cmg ? 64 : KMAX / 32 * 64];
@@ -3376,6 +3391,15 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
                 const int64_t rt = lo + u / MX_KC; const int ch = (int) (u % MX_KC);
                 pf_l2(mo.wq + ((size_t) rt * nbo + ch * cb) * 256, (size_t) cb * 256); pf_l2(mo.ws + ((size_t) rt * nbo + ch * cb) * 16, (size_t) cb * 32);
             }
+        }
+        // GGML_MIXER_SPF (default 1): this thread's recurrent-state rows of step 5 (43 KB, contiguous) requested into L2 here, during
+        // the light conv step. dsTG: the delta rule streamed them at ~5 GB/s per thread (18 us mean, 26.5 us slowest, 21 us of wait)
+        static const bool spf = !(getenv("GGML_MIXER_SPF") && atoi(getenv("GGML_MIXER_SPF")) == 0);
+        if (spf) {
+            const int64_t RB = 16, items = Hv * (S / RB), i0 = items * ith / nth, i1 = items * (ith + 1) / nth;
+            const char * a0 = (const char *) dst->src[7]->data + (size_t) i0 * RB * S * sizeof(float);
+            const size_t n = (size_t) (i1 - i0) * RB * S * sizeof(float);
+            for (size_t o = 0; o < n; o += 256) __asm__ volatile("prfm pstl2keep, [%0]" :: "r"(a0 + o));
         }
         float * cst = (float *) dst->src[6]->data;
         const float * cw = (const float *) ex->conv_w->data;
