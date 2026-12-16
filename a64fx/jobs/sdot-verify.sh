@@ -1116,6 +1116,29 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsSM)
+  # FFN half node, round 2 (dsSL phases, weights from HBM: 73 us of phases). (a) hc reduce reads ~3 contributors per tile, not a scan
+  # from thread 0 (was 8.2 us), partial slots one line per thread; (b) x quantized once per CMG (was every thread, 3-4 us);
+  # (c) phase B items handed out per CMG (static split: 10.9-24.7 us per thread, 9.7 us mean wait); (d) router rows moved to the
+  # HBM of the CMG reading them on first use (host F32, first-touched by the loader: 2 MB/layer read mostly remotely).
+  # (1) phase profiles, new input every call: all on / BDYN=0 / XQ_CMG=0; (2) model KLD at -ub 1, FFN half on vs off (expect 0);
+  # (3) op-profiled decode at d256, all on vs (b,c,d) off, mirrored: wall per token                                   ~20 min
+  for e in "GGML_MOE_BDYN=1" "GGML_MOE_BDYN=0" "GGML_MOE_XQ_CMG=0"; do echo "== phases, new input every call: $e"
+    env $e FFNHALF_ROTATE=1 FFNHALF_BENCH=2000 GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $B/test-ffnhalf 2>&1 | \
+      grep -vE "nth=1:|nth=12:|merged|ALL OK|calls over" | sed 's/^/   /'; done
+  D=/tmp/dssm-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 -ub 1 --chunks 3"
+  LLAMA_FFN_HALF=0 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld 2>&1 | grep -E "Final estimate" | sed 's/.*Final/== base (FFN half off, -ub 1): Final/'
+  echo "-- FFN half on"; timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence 2>&1 | \
+    grep -E "Mean +PPL\(Q\)/PPL|Mean +KLD|Same top p" | sed 's/  */ /g; s/^/     /'; rm -rf $D
+  OLD="GGML_MOE_BDYN=0 GGML_MOE_XQ_CMG=0 GGML_MOE_ROUTER_PLACE=0"
+  for c in new old old new; do
+    if [ $c = new ]; then e="LLAMA_FFN_HALF=1"; else e="$OLD"; fi
+    echo "== op-profiled decode at d256: $c ($e)"; out=/tmp/dssm-$$.txt
+    env $e GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 >/dev/null | \
+      awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' > $out
+    python3 a64fx/tools/opsum.py 830 < $out | head -n 3; grep -E "CUSTOM" $out | cut -c1-150 | sed 's/^/   /'; rm -f $out
+  done ;;
 dsSL)
   # where the FFN half node's 97 us go (dsSK: 3.9 ms/token over 40 layers, about 17 MB of weights per call, i.e. ~180 GB/s; a
   # 14 MB read costs 20 us in bench-numa). Phase profile (GGML_MOE_PROF=1) of the node at the model's shapes, 48 threads:

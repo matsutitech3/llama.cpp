@@ -1960,6 +1960,22 @@ static int sdot_cpu_node(int cpu) {
     }
     return -1;
 }
+static bool sdot_numa_move_on() {
+    static const bool v = getenv("GGML_SDOT_NUMA_MOVE") && atoi(getenv("GGML_SDOT_NUMA_MOVE"));
+    return v;
+}
+// move the pages that start inside [p, p + bytes) to the NUMA node of the CPU this thread runs on (pinned workers)
+static void sdot_move_to_own_node(const void * p, size_t bytes, int, int) {
+    static thread_local int node = -2;
+    if (node == -2) { const int cpu = sched_getcpu(); node = cpu >= 0 ? sdot_cpu_node(cpu) : -1; }
+    if (node < 0) return;
+    const uintptr_t pg = (uintptr_t) sysconf(_SC_PAGESIZE), a = (uintptr_t) p, b = a + bytes;
+    std::vector<void *> pages; std::vector<int> nodes, status;
+    for (uintptr_t q = (a + pg - 1) & ~(pg - 1); q < b; q += pg) { pages.push_back((void *) q); nodes.push_back(node); }
+    if (pages.empty()) return;
+    status.resize(pages.size());
+    syscall(SYS_move_pages, 0, (unsigned long) pages.size(), pages.data(), nodes.data(), status.data(), 2 /* MPOL_MF_MOVE */);
+}
 static double g_numa_bytes[4][8];   // [group][node], node 7 = unknown / not resident
 static void sdot_numa_place(struct ggml_tensor * t) {
     static const bool check = getenv("GGML_SDOT_NUMA_CHECK") && atoi(getenv("GGML_SDOT_NUMA_CHECK"));
@@ -2407,13 +2423,19 @@ struct ggml_sdot_moe_ctx {
     alignas(256) float part[moe_engine::GMAX][moe_engine::KMAX];          // per-CMG partial outputs
     alignas(256) float ys[moe_engine::KMAX];                              // shared expert's down projection (weighted)
     // hc mix op: per-thread K-split partials of the down/inject matmul (up to 3 tile segments each) and the SiLU'd lo vector
-    alignas(256) float hpart[256][3][16];
-    int htile[256][3];
+    // one 256 B line per thread: partials and their tile numbers (were packed: 21 threads' tile numbers per line, written by all CMGs)
+    struct alignas(256) hpl { float v[3][16]; int t[3]; } hp[256];
     alignas(256) float hfull[64][16];   // down tiles computed whole by one thread
     // MoE phase C: the routed experts' h and the shared expert's, quantized once per CMG (split over its threads)
     alignas(256) uint8_t hq[moe_engine::GMAX][(moe_engine::NUSED + 1) * (moe_engine::FMAX / 32) * 64];
     alignas(256) float hlo[1024];
-    alignas(256) float fmix[moe_engine::KMAX + 64];   // FFN half node: the hc mix output (mixed vector, then the inject logits)
+    alignas(256) float fmix[moe_engine::KMAX + 64];
+    // x quantized once per CMG (split over its threads, CMG-only sync); dsSL: every thread quantizing all of x took 3-4 us
+    alignas(256) uint8_t xq[moe_engine::GMAX][moe_engine::KMAX / 32 * 64];
+    // phase B work items handed out per CMG (dsSL: static split, threads 10.9-24.7 us, 9.7 us mean wait after)
+    struct alignas(256) ctr { std::atomic<int64_t> v; } bctr[moe_engine::GMAX];
+    // routers whose rows were moved to the HBM of the CMG reading them in phase A (host F32, first-touched by the loader)
+    const void * placed[512]; int nplaced;   // FFN half node: the hc mix output (mixed vector, then the inject logits)
     // GGML_MOE_PROF=1: per-thread time per phase (timer ticks), each thread on its own 256 B line
     bool prof; int64_t ncalls;
     static constexpr int NH = 16384; uint32_t hist[NH];   // thread 0's per-call duration (ticks), first NH calls
@@ -2507,9 +2529,20 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
     const uint64_t t_call = t_last;
     if (pr && ith == 0) c->ncalls++;
 
-    // x quantized by every thread into its own records (no sync)
-    alignas(256) uint8_t xr[KMAX / 32 * 64];
-    quant_range(MD == 2, x, xr, 0, nbx);
+    // x quantized once per CMG: block pairs split over its threads, then a CMG-only sync. GGML_MOE_XQ_CMG=0: every thread
+    static const bool xq_cmg = !(getenv("GGML_MOE_XQ_CMG") && atoi(getenv("GGML_MOE_XQ_CMG")) == 0);
+    alignas(256) uint8_t xr_own[xq_cmg ? 64 : KMAX / 32 * 64];
+    const uint8_t * xr = xr_own;
+    if (xq_cmg) {
+        const int np = nbx / 2, pa = np * w / gsz, pb = np * (w + 1) / gsz;
+        if (pb > pa) quant_range(MD == 2, x, c->xq[g], 2 * pa, 2 * pb);
+        if (w == 0) c->bctr[g].v.store(0, std::memory_order_relaxed);   // this call's B items (the last call's B ended at its sync)
+        wait(c->cbar[g], gsz);
+        xr = c->xq[g];
+    } else {
+        quant_range(MD == 2, x, xr_own, 0, nbx);
+        if (w == 0) c->bctr[g].v.store(0, std::memory_order_relaxed);
+    }
     P(0);
 
     // phase A: router rows and the shared expert's gate/up tile pairs, split over all threads by bytes read
@@ -2526,10 +2559,16 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
             svst1_f32(p32, c->hs + i * 16, swiglu_v(ag, au));
         }
         const int64_t r0 = Ns * sb;
+        // first call with this router: move the pages that start in this thread's rows to its CMG's node (GGML_SDOT_NUMA_MOVE)
+        static const bool rplace = !(getenv("GGML_MOE_ROUTER_PLACE") && atoi(getenv("GGML_MOE_ROUTER_PLACE")) == 0);
+        bool place = rplace && sdot_numa_move_on();
+        for (int i = 0; place && i < c->nplaced; i++) if (c->placed[i] == L->router->data) place = false;
         for (int64_t e = 0; e < E; e++) {
             const int64_t off = r0 + e * rb;
             if (off < lo || off >= hi) continue;
-            c->logits[e] = dot_f32((const float *) ((const char *) L->router->data + e * L->router->nb[1]), x, K);
+            const char * row = (const char *) L->router->data + e * L->router->nb[1];
+            if (place) sdot_move_to_own_node(row, L->router->nb[1], ith, nth);
+            c->logits[e] = dot_f32((const float *) row, x, K);
         }
         if (L->sh_gate_inp) {
             const int64_t off = r0 + E * rb;
@@ -2538,6 +2577,11 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
     }
     P(1);
     wait_all(c, ith);
+    if (ith == 0 && sdot_numa_move_on() && !(getenv("GGML_MOE_ROUTER_PLACE") && atoi(getenv("GGML_MOE_ROUTER_PLACE")) == 0)) {   // record the router as placed (between this sync and the next call's phase A)
+        bool seen = false;
+        for (int i = 0; i < c->nplaced; i++) if (c->placed[i] == L->router->data) seen = true;
+        if (!seen && c->nplaced < 512) c->placed[c->nplaced++] = L->router->data;
+    }
     P(2);
 
     // routing, by every thread (same inputs, same result): top n_used of the logits (softmax is monotonic), weights softmax-
@@ -2570,8 +2614,12 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
         // and the shared expert, written straight to y: no partials, no phase D.
         int64_t glo, ghi; group_range(Nf, G, g, glo, ghi);
         {
+            // items (expert slot, tile) handed out from the CMG's counter: a thread whose reads come in slowly takes fewer.
+            // GGML_MOE_BDYN=0: the static split
+            static const bool bdyn = !(getenv("GGML_MOE_BDYN") && atoi(getenv("GGML_MOE_BDYN")) == 0);
             const int64_t qn = ghi - glo, W = (int64_t) nu * qn, a = W * w / gsz, b = W * (w + 1) / gsz;
-            for (int64_t i = a; i < b; i++) {
+            for (int64_t i = bdyn ? c->bctr[g].v.fetch_add(1, std::memory_order_relaxed) : a; i < (bdyn ? W : b);
+                 i = bdyn ? c->bctr[g].v.fetch_add(1, std::memory_order_relaxed) : i + 1) {
                 const int s = (int) (i / qn); const int64_t rt = glo + i % qn;
                 wmat mg, mu; gate_up_of(L, sel[s], mg, mu);
                 v_f32 ag, au;
@@ -2931,10 +2979,10 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
             const int64_t tl = u / nbd, bs = u % nbd, be = std::min<int64_t>(nbd, bs + (u1 - u));
             const v_f32 r = kern_k<PFD, MD>(md.wq, md.ws, (int) tl, xr, (int) nbd, (int) bs, (int) be);
             if (bs == 0 && be == nbd) svst1_f32(p32, c->hfull[tl], r);
-            else { GGML_ASSERT(k < 3); svst1_f32(p32, c->hpart[ith][k], r); c->htile[ith][k] = (int) tl; k++; }
+            else { GGML_ASSERT(k < 3); svst1_f32(p32, c->hp[ith].v[k], r); c->hp[ith].t[k] = (int) tl; k++; }
             u += be - bs;
         }
-        for (; k < 3; k++) c->htile[ith][k] = -1;
+        for (; k < 3; k++) c->hp[ith].t[k] = -1;
     }
     HP(11);
     wait_all(c, ith);
@@ -2945,12 +2993,16 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
     alignas(256) float lov[1024];
     for (int64_t t = 0; t < ND; t++) {
         v_f32 acc = svdup_n_f32(0.0f);
-        for (int w = 0; w < nth; w++) {
+        // start at the first thread whose range can reach tile t (ustart(w) <= t * nbd, with the g64 even rounding): ~3 contributors
+        // per tile instead of scanning from thread 0 (dsSL: 8.2 us of remote-line reads per thread per call)
+        int w0 = (int) std::min<int64_t>(nth - 1, (t * nbd) * nth / U);
+        while (w0 > 0 && ustart(w0) > t * nbd) w0--;
+        for (int w = w0; w < nth; w++) {
             const int64_t a = ustart(w), b = ustart(w + 1);
             if (a >= (t + 1) * nbd) break;
             if (b <= t * nbd) continue;
             if (a <= t * nbd && b >= (t + 1) * nbd) { acc = svld1_f32(p32, c->hfull[t]); break; }
-            for (int k = 0; k < 3; k++) if (c->htile[w][k] == (int) t) acc = svadd_f32_x(p32, acc, svld1_f32(p32, c->hpart[w][k]));
+            for (int k = 0; k < 3; k++) if (c->hp[w].t[k] == (int) t) acc = svadd_f32_x(p32, acc, svld1_f32(p32, c->hp[w].v[k]));
         }
         if (t * 16 + 16 <= n_lo) {
             svst1_f32(p32, lov + t * 16, ggml_v_silu(p32, svmul_n_f32_x(p32, acc, 1.0f / (float) hc)));
