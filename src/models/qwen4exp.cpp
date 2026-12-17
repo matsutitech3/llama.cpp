@@ -9,6 +9,12 @@
 #include <deque>
 #include <mutex>
 
+// LLAMA_PLE_ASYNC=1: read a prefill ubatch's PLE rows in the background from set_input on, gather where the PLE layer uses them
+static bool qwen4exp_ple_async() {
+    static const bool v = getenv("LLAMA_PLE_ASYNC") && atoi(getenv("LLAMA_PLE_ASYNC")) != 0;
+    return v;
+}
+
 // bad metadata must be catchable: GGML_ASSERT aborts the whole process
 static void qwen4exp_require_nonzero(const llama_model_loader & ml, llm_kv kid, uint32_t value) {
     if (value == 0) {
@@ -542,8 +548,9 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
     ggml_tensor * ple_emb = nullptr;
     if (hparams.ple_n_heads > 0) {
         ple_emb = build_inp_ple(mctx_hyb);
-        // make sure ple_emb and build_inp_embd are in the same graph split
-        ggml_build_forward_expand(gf, ple_emb);
+        // make sure ple_emb and build_inp_embd are in the same graph split (LLAMA_PLE_ASYNC=1, CPU only: leave the gather where
+        // the PLE layer consumes it, after the layers before it, while its rows are read in the background)
+        if (!qwen4exp_ple_async()) ggml_build_forward_expand(gf, ple_emb);
     }
 
     ggml_tensor * inpL = build_inp_embd(model.tok_embd);
@@ -1751,8 +1758,10 @@ void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
 
         const bool prefetch = model.can_prefetch.count(ple);
         if (prefetch) {
-            // decode: start the direct reads of this token's rows now; the gather in the graph waits for them
-            if (n_tokens <= 4) {
+            // decode: start the direct reads of this token's rows now; the gather in the graph waits for them.
+            // LLAMA_PLE_ASYNC=1: prefill too, and the gather node sits in the PLE layer (not first in the graph), so the reads
+            // overlap the layers before it (FX700: an extra thread beside the 48 compute threads; Fugaku/FX1000: assistant cores)
+            if (n_tokens <= 4 || qwen4exp_ple_async()) {
                 ggml_file_rows_prefetch_now(ple->data, ggml_row_size(ple->type, ple->ne[0]), ple->nb[1], idx.data(), (int64_t) idx.size());
             }
             // LLAMA_PREFETCH_AHEAD=0 restores the old behaviour (prefetch only this ubatch, just before its gather).

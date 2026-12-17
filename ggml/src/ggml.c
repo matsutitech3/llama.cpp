@@ -673,7 +673,9 @@ static void ggml_rg_free(struct ggml_rows_gen * g) {
 
 static void * ggml_rg_worker(void * arg) {
     (void) arg;
-    enum { CH = 64, SLOT = 8192 };
+    // 512 reads in flight per batch (was 64): a whole prefill ubatch's PLE rows (8192 at 512 tokens) are requested at once when
+    // LLAMA_PLE_ASYNC=1, and the node-local NVMe needs a deep queue to reach the ~200k IOPS the 48-thread gather gets
+    enum { CH = 512, SLOT = 8192 };
     aio_context_t ctx = 0;
     const int aio = syscall(SYS_io_setup, CH, &ctx) == 0;
     uint8_t * buf = NULL;

@@ -20,9 +20,13 @@ int main(int argc, char ** argv) {
                             "TK12 NACC2 full, res in L1", "TK8 NACC3 full, res in L1",
                             "PK 2x12 (kern_p)", "PK 2x8", "PK 1x12", "PK 1x8", "PK 1x6" };
     const int v0 = getenv("BK_FROM") ? atoi(getenv("BK_FROM")) : 0;   // BK_FROM=19: kern_p variants only
-    for (int md : { 0, 2 }) {
-        printf("== %s, 16-row tile(s) x tokens x K=%d, data in L1\n", md == 2 ? "q4_g64" : "q4_0", nb * 32);
-        for (int v = v0; v < 24; v++) {
+    const int v1 = getenv("BK_TO") ? atoi(getenv("BK_TO")) : 24;      // BK_TO=1: kern_g only (node check)
+    const bool g64_only = getenv("BK_G64") != nullptr;                // q4_g64 layouts only (packed and pre-unpacked)
+    for (int md : { 0, 2, 3 }) {   // 3: q4_g64 tiles pre-unpacked to bytes (GGML_SDOT_PK_U8), kern_p variants only
+        if (g64_only && md == 0) continue;
+        if (md == 3 && v1 <= 19) continue;
+        printf("== %s, 16-row tile(s) x tokens x K=%d, data in L1\n", md == 3 ? "q4_g64 pre-unpacked (PK_U8)" : md == 2 ? "q4_g64" : "q4_0", nb * 32);
+        for (int v = md == 3 ? (v0 > 19 ? v0 : 19) : v0; v < v1; v++) {
             const double ops = 16.0 * nb * 32 * ggml_sdot_kern_bench_tokens(v) * 2;   // per call (tiles x tokens)
             const double ns1 = ggml_sdot_kern_bench(v, md, nb, reps / 4);
             std::vector<double> ns(nth);

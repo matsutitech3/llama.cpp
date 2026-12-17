@@ -147,12 +147,14 @@ int main() {
         for (int T : {16, 33}) bad += run(128, 32, 16, T, 1, 1, 0, false, 8);
         bad += run(64, 8, 4, 20, 2, 1, 0, false, 3);
         bad += run(128, 32, 16, 17, 2, 1, 0, false, 5);
+        for (int T : {64, 130, 200}) for (int nth : {8, 5}) bad += run(128, 32, 16, T, 1, 1, 0, false, nth);   // chunked form
+        bad += run(64, 8, 4, 100, 1, 1, 0, false, 3);
         printf("%s\n", bad ? "SOME FAILED" : "ALL OK");
         return bad;
     }
     for (int nth : {1, 8, 48}) {
         for (int T : {1, 2, 3, 4, 8, 16, 17, 40}) bad += run(128, 32, 16, T, 1, 1, 0, false, nth);
-        for (int T : {64, 130}) bad += run(128, 32, 16, T, 1, 1, 0, false, nth);   // column form (many tokens)
+        for (int T : {64, 130, 512, 700}) bad += run(128, 32, 16, T, 1, 1, 0, false, nth);   // chunked form (many tokens)
         bad += run(128, 32, 16, 33, 2, 1, 0, false, nth);
         bad += run(64, 8, 4, 20, 2, 1, 0, false, nth);
         bad += run(128, 32, 16, 5, 3, 1, 0, false, nth);

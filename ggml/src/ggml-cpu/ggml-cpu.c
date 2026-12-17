@@ -8,6 +8,7 @@
 #include "sdot/fa.h"
 #include "sdot/sdot.h"
 #include "sdot/gemv.h"
+#include "sdot/gdn.h"
 #include "ggml-impl.h"
 #include "quants.h"
 #include "ggml-threading.h"
@@ -3391,6 +3392,9 @@ struct ggml_cplan ggml_graph_plan(
                         const bool    keep = node->src[6] && ggml_get_op_params_i32(node, 2) != 0;
                         const int64_t per_thread = S_v + (K > 1 || keep ? S_v * S_v : 0);
                         cur = per_thread * sizeof(float) * n_tasks;
+#ifdef GGML_USE_CPU_SDOT
+                        { const size_t cw = ggml_gdn_sve_work_size(node, n_tasks); if (cw > cur) cur = cw; }   // chunked prefill form
+#endif
                     } break;
                 case GGML_OP_COUNT:
                     {

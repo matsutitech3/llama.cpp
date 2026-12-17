@@ -9,6 +9,7 @@
 #ifndef GDN_AVAILABLE
 bool ggml_gdn_sve_eligible(const struct ggml_tensor *) { return false; }
 void ggml_gdn_sve_compute(const struct ggml_compute_params *, struct ggml_tensor *) {}
+size_t ggml_gdn_sve_work_size(const struct ggml_tensor *, int) { return 0; }
 #else
 
 #include "ggml-cpu-impl.h"
@@ -417,6 +418,183 @@ static void gdn_place(const ggml_tensor * dst, int64_t items, int64_t nth, int64
     }
 }
 
+// ---------------------------------------------------------------- chunked prefill form (GGML_GDN_CHUNK, default 64 = min tokens)
+// The per-token column form is a dependent chain per token (dsTW: ~780 cycles per token per 16-row block on one thread with all
+// data in cache, ~1340 at the model shape, against ~260 for its FMAs). Chunks of CH tokens: with lg = cumulative log decay,
+// gamma_i = exp(lg_i), A_ij = beta_i exp(lg_i - lg_j) (k_i . k_j) for j < i,
+//   U = (I + A)^-1 diag(beta) V,  W = (I + A)^-1 diag(beta gamma) K           (forward substitution, phase 1)
+//   D = U - W S0^T                    (D_i = delta_i of the recurrence)
+//   O = diag(gamma) Q S0^T + P D,     P_ij = exp(lg_i - lg_j) (q_i . k_j), j <= i
+//   S = gamma_C S0 + D^T K',          K'_i = exp(lg_C - lg_i) k_i
+// Phase 1: one task per (head, chunk); barrier; phase 2: one task per (head, 16-row block of S), its rows as vector lanes as in
+// the column form, chunk after chunk. Same arithmetic up to rounding (test-gdn tolerance 3e-5).
+constexpr int CH = 64;
+static int gdn_chunk_min() {
+    static const int v = [] { const char * e = getenv("GGML_GDN_CHUNK"); return e ? atoi(e) : 64; }();
+    return v;
+}
+static bool gdn_chunk_eligible(const ggml_tensor * dst) {
+    const int m = gdn_chunk_min();
+    if (m <= 0) return false;
+    const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2];
+    const int64_t S = v->ne[0], T = v->ne[2];
+    if (T < m || S % VL || S > NVMAX * VL || q->ne[0] != S || k->ne[0] != S) return false;
+    if (v->ne[3] != 1 || q->ne[3] != 1 || k->ne[3] != 1) return false;            // one sequence
+    if (dst->src[6] || ggml_get_op_params_i32(dst, 0) != 1) return false;          // plain state update (direct)
+    if (v->ne[1] % q->ne[1] || v->ne[1] % k->ne[1]) return false;
+    return true;
+}
+struct chunk_lay {   // floats
+    int64_t S, H, nc, hc, base_tmp, tmp, total;
+    int64_t U, W, KP, P, G;   // offsets inside one (head, chunk) block
+};
+static chunk_lay chunk_layout(const ggml_tensor * dst, int nth) {
+    chunk_lay L;
+    L.S = dst->src[2]->ne[0]; L.H = dst->src[2]->ne[1]; L.nc = (dst->src[2]->ne[2] + CH - 1) / CH;
+    L.U = 0; L.W = L.U + CH * L.S; L.KP = L.W + CH * L.S; L.P = L.KP + CH * L.S; L.G = L.P + CH * CH;
+    L.hc = (L.G + CH + 16 + 63) & ~(int64_t) 63;
+    L.base_tmp = L.H * L.nc * L.hc;
+    L.tmp = (2 * L.S * CH + CH * CH + 63) & ~(int64_t) 63;   // per thread: Kt, Qt (S x CH), A (CH x CH)
+    L.total = L.base_tmp + (int64_t) nth * L.tmp + 64;
+    return L;
+}
+
+static void gdn_chunked(const ggml_compute_params * params, ggml_tensor * dst) {
+    const ggml_tensor * src_q = dst->src[0], * src_k = dst->src[1], * src_v = dst->src[2];
+    const ggml_tensor * src_g = dst->src[3], * src_beta = dst->src[4], * src_state = dst->src[5];
+    const int64_t S = src_v->ne[0], H = src_v->ne[1], T = src_v->ne[2], NV = S / VL;
+    const int64_t neq1 = src_q->ne[1], nek1 = src_k->ne[1];
+    const int ith = params->ith, nth = params->nth;
+    const chunk_lay L = chunk_layout(dst, nth);
+    float * ws = (float *) (((uintptr_t) params->wdata + 255) & ~(uintptr_t) 255);
+    const float scale = 1.0f / sqrtf((float) S);
+    const svbool_t pg = svptrue_b32();
+    const v_f32 zero = svdup_n_f32(0.0f);
+    auto rk = [&](int64_t h, int64_t t) { return (const float *) ((const char *) src_k->data + t * src_k->nb[2] + (h % nek1) * src_k->nb[1]); };
+    auto rq = [&](int64_t h, int64_t t) { return (const float *) ((const char *) src_q->data + t * src_q->nb[2] + (h % neq1) * src_q->nb[1]); };
+    auto rv = [&](int64_t h, int64_t t) { return (const float *) ((const char *) src_v->data + t * src_v->nb[2] + h * src_v->nb[1]); };
+    auto sg = [&](int64_t h, int64_t t) { return *(const float *) ((const char *) src_g->data + t * src_g->nb[2] + h * src_g->nb[1]); };
+    auto sb = [&](int64_t h, int64_t t) { return *(const float *) ((const char *) src_beta->data + t * src_beta->nb[2] + h * src_beta->nb[1]); };
+
+    // ---- phase 1: per (head, chunk)
+    {
+        float * Kt = ws + L.base_tmp + (int64_t) ith * L.tmp, * Qt = Kt + S * CH, * A = Qt + S * CH;
+        const int64_t ntask = H * L.nc, a0 = ntask * ith / nth, a1 = ntask * (ith + 1) / nth;
+        for (int64_t task = a0; task < a1; task++) {
+            const int64_t h = task / L.nc, c = task % L.nc, t0 = c * CH, cc = std::min<int64_t>(CH, T - t0);
+            float * blk = ws + task * L.hc;
+            float * U = blk + L.U, * W = blk + L.W, * KP = blk + L.KP, * P = blk + L.P, * G = blk + L.G;
+            float lg[CH], be[CH];
+            double acc = 0.0;
+            for (int i = 0; i < cc; i++) { acc += sg(h, t0 + i); lg[i] = (float) acc; be[i] = sb(h, t0 + i); G[i] = expf(lg[i]); }
+            G[CH] = expf(lg[cc - 1]);   // gamma_C
+            // transposes: Kt[c][i], Qt[c][i] (i < CH, zero past cc)
+            for (int64_t x = 0; x < S; x++) for (int i = cc; i < CH; i++) { Kt[x * CH + i] = 0.0f; Qt[x * CH + i] = 0.0f; }
+            for (int i = 0; i < cc; i++) {
+                const float * k = rk(h, t0 + i), * q = rq(h, t0 + i);
+                for (int64_t x = 0; x < S; x++) { Kt[x * CH + i] = k[x]; Qt[x * CH + i] = q[x]; }
+            }
+            // A (strictly lower) and P (lower incl. diagonal): row i, 16 columns j at a time
+            for (int i = 0; i < cc; i++) {
+                const float * k = rk(h, t0 + i), * q = rq(h, t0 + i);
+                for (int jb = 0; jb <= i / VL; jb++) {
+                    v_f32 ak0 = zero, ak1 = zero, aq0 = zero, aq1 = zero;
+                    for (int64_t x = 0; x < S; x += 2) {
+                        const v_f32 t0v = svld1_f32(pg, Kt + x * CH + jb * VL), t1v = svld1_f32(pg, Kt + (x + 1) * CH + jb * VL);
+                        ak0 = svmla_n_f32_x(pg, ak0, t0v, k[x]); ak1 = svmla_n_f32_x(pg, ak1, t1v, k[x + 1]);
+                        aq0 = svmla_n_f32_x(pg, aq0, t0v, q[x]); aq1 = svmla_n_f32_x(pg, aq1, t1v, q[x + 1]);
+                    }
+                    alignas(64) float kk[VL], qk[VL];
+                    svst1_f32(pg, kk, svadd_f32_x(pg, ak0, ak1)); svst1_f32(pg, qk, svadd_f32_x(pg, aq0, aq1));
+                    for (int l = 0; l < VL; l++) {
+                        const int j = jb * VL + l;
+                        const float dec = j <= i ? expf(lg[i] - lg[j]) : 0.0f;
+                        A[i * CH + j] = j < i ? be[i] * dec * kk[l] : 0.0f;
+                        P[i * CH + j] = j <= i ? dec * qk[l] : 0.0f;
+                    }
+                }
+                for (int j = (i / VL + 1) * VL; j < CH; j++) { A[i * CH + j] = 0.0f; P[i * CH + j] = 0.0f; }
+            }
+            // forward substitution for U and W (rows of S floats), K'
+            for (int i = 0; i < cc; i++) {
+                const float * k = rk(h, t0 + i), * v = rv(h, t0 + i);
+                v_f32 u[NVMAX], w[NVMAX];
+                const float bg = be[i] * G[i];
+                for (int n = 0; n < NV; n++) { u[n] = svmul_n_f32_x(pg, svld1_f32(pg, v + n * VL), be[i]); w[n] = svmul_n_f32_x(pg, svld1_f32(pg, k + n * VL), bg); }
+                for (int j = 0; j < i; j++) {
+                    const float a = A[i * CH + j];
+                    const float * uj = U + j * S, * wj = W + j * S;
+                    for (int n = 0; n < NV; n++) { u[n] = svmls_n_f32_x(pg, u[n], svld1_f32(pg, uj + n * VL), a); w[n] = svmls_n_f32_x(pg, w[n], svld1_f32(pg, wj + n * VL), a); }
+                }
+                const float dc = expf(lg[cc - 1] - lg[i]);
+                for (int n = 0; n < NV; n++) {
+                    svst1_f32(pg, U + i * S + n * VL, u[n]); svst1_f32(pg, W + i * S + n * VL, w[n]);
+                    svst1_f32(pg, KP + i * S + n * VL, svmul_n_f32_x(pg, svld1_f32(pg, k + n * VL), dc));
+                }
+            }
+        }
+    }
+    ggml_barrier(params->threadpool);
+
+    // ---- phase 2: per (head, 16-row block of S)
+    const int64_t groups = S / VL, items = H * groups, i0 = items * ith / nth, i1 = items * (ith + 1) / nth;
+    const float * state_in = (const float *) src_state->data;
+    float * attn_base = (float *) dst->data, * state_base = (float *) dst->data + S * H * T;
+    for (int64_t it = i0; it < i1; it++) {
+        const int64_t h = it / groups, j0 = (it % groups) * VL;
+        alignas(256) float St[NVMAX * VL][VL];   // St[c] = column c of the 16 rows (lane r = row j0 + r)
+        const float * s_in = state_in + h * S * S;
+        for (int r = 0; r < VL; ++r) for (int64_t x = 0; x < S; ++x) St[x][r] = s_in[(j0 + r) * S + x];
+        alignas(256) float Dl[CH][VL];
+        for (int64_t c = 0; c < L.nc; c++) {
+            const int64_t t0 = c * CH, cc = std::min<int64_t>(CH, T - t0);
+            const float * blk = ws + (h * L.nc + c) * L.hc;
+            const float * U = blk + L.U, * W = blk + L.W, * KP = blk + L.KP, * P = blk + L.P, * G = blk + L.G;
+            // D_i = U_i - W_i S0^T ; Y_i = q_i S0^T ; 8 tokens at a time
+            for (int ib = 0; ib < cc; ib += 8) {
+                const int nb8 = (int) std::min<int64_t>(8, cc - ib);
+                v_f32 X[8], Y[8];
+                const float * wr[8], * qr[8];
+                for (int u = 0; u < 8; u++) { X[u] = zero; Y[u] = zero; const int i = ib + (u < nb8 ? u : 0); wr[u] = W + i * S; qr[u] = rq(h, t0 + i); }
+                for (int64_t x = 0; x < S; x++) {
+                    const v_f32 sv = svld1_f32(pg, St[x]);
+                    UNR for (int u = 0; u < 8; u++) { X[u] = svmla_n_f32_x(pg, X[u], sv, wr[u][x]); Y[u] = svmla_n_f32_x(pg, Y[u], sv, qr[u][x]); }
+                }
+                for (int u = 0; u < nb8; u++) {
+                    const int i = ib + u;
+                    const v_f32 d = svsub_f32_x(pg, svld1_f32(pg, U + i * S + j0), X[u]);
+                    svst1_f32(pg, Dl[i], d);
+                    Y[u] = svmul_n_f32_x(pg, Y[u], G[i]);
+                }
+                // O_i = gamma_i Y_i + sum_{j <= i} P_ij D_j (D_j for j < ib + 8 are final: rows of this block were just stored)
+                for (int u = 0; u < nb8; u++) {
+                    const int i = ib + u;
+                    v_f32 o0 = Y[u], o1 = zero;
+                    const float * pr = P + i * CH;
+                    int j = 0;
+                    for (; j + 1 <= i; j += 2) { o0 = svmla_n_f32_x(pg, o0, svld1_f32(pg, Dl[j]), pr[j]); o1 = svmla_n_f32_x(pg, o1, svld1_f32(pg, Dl[j + 1]), pr[j + 1]); }
+                    if (j == i) o0 = svmla_n_f32_x(pg, o0, svld1_f32(pg, Dl[j]), pr[j]);
+                    svst1_f32(pg, attn_base + (t0 + i) * (S * H) + h * S + j0, svmul_n_f32_x(pg, svadd_f32_x(pg, o0, o1), scale));
+                }
+            }
+            // S = gamma_C S0 + D^T K' : columns x of St, 8 at a time
+            const float gC = G[CH];
+            for (int64_t x0 = 0; x0 < S; x0 += 8) {
+                v_f32 a[8];
+                UNR for (int u = 0; u < 8; u++) a[u] = svmul_n_f32_x(pg, svld1_f32(pg, St[x0 + u]), gC);
+                for (int i = 0; i < cc; i++) {
+                    const v_f32 d = svld1_f32(pg, Dl[i]);
+                    const float * kp = KP + i * S + x0;
+                    UNR for (int u = 0; u < 8; u++) a[u] = svmla_n_f32_x(pg, a[u], d, kp[u]);
+                }
+                UNR for (int u = 0; u < 8; u++) svst1_f32(pg, St[x0 + u], a[u]);
+            }
+        }
+        float * s_out = state_base + h * S * S;
+        for (int r = 0; r < VL; ++r) for (int64_t x = 0; x < S; ++x) s_out[(j0 + r) * S + x] = St[x][r];
+    }
+}
+
 // ---------------------------------------------------------------- GGML_GDN_STAT=1: multi-token (prefill) calls, per-thread busy time
 // of the delta rule (state placement included) and items per thread, printed at exit: is the 27% wait in the prefill op table
 // static imbalance (some threads own more rows) or something else?
@@ -453,6 +631,11 @@ static void add(int ith, int nth, double ticks, int64_t items, int64_t tok) {
 
 } // namespace
 
+size_t ggml_gdn_sve_work_size(const struct ggml_tensor * dst, int n_tasks) {
+    if (!gdn_enabled() || !ggml_gdn_sve_eligible(dst) || !gdn_chunk_eligible(dst)) return 0;
+    return (size_t) chunk_layout(dst, n_tasks).total * sizeof(float) + 512;
+}
+
 bool ggml_gdn_sve_eligible(const struct ggml_tensor * dst) {
     if (!gdn_enabled()) return false;
     const ggml_tensor * v = dst->src[2], * g = dst->src[3], * q = dst->src[0], * k = dst->src[1];
@@ -478,6 +661,11 @@ void ggml_gdn_sve_compute(const struct ggml_compute_params * params, struct ggml
     const int64_t ntok = V->ne[2];
     const bool st = ntok > 1 && gstat::on();
     const uint64_t t0 = st ? gstat::now() : 0;
+    if (gdn_chunk_eligible(dst)) {
+        gdn_chunked(params, dst);
+        if (st) gstat::add((int) ith, (int) nth, (double) (gstat::now() - t0), it1 - it0, ntok);
+        return;
+    }
     gdn_place(dst, items, nth, ith);
     switch (S_v / VL) {
         case 4: gdn_items<4>(params, dst, it0, it1); break;

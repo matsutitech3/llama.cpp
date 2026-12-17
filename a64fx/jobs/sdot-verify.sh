@@ -1135,6 +1135,51 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsTX)
+  # round 6 correctness + kernels: (a) GGML_SDOT_PK_U8 (default 1): dense prefill weights pre-unpacked to bytes; (b) GGML_GDN_CHUNK
+  # (default 64): chunked delta rule (phase 1 per head x 64-token chunk, phase 2 per 16-row block). (1) node check; (2) test-sdot
+  # PK (U8 on), fused GLU; test-gdn (chunked T=64..700 included); (3) kernel bench, q4_g64 packed vs pre-unpacked (L1);
+  # (4) GDN bench: chunked vs GGML_GDN_CHUNK=0 (pair kernel)                                                                ~12 min
+  printf "== node check (kern_g on L1 data, 48 x 200k calls; fx04 ~40%%, fx03 ~36%%): "; BK_TO=1 timeout -s KILL 120 $B/bench-kern 48 64 200000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  printf "== test-sdot PK (U8): "; GGML_SDOT_Q4=1 SDOT_TEST_PK=1 timeout -s KILL 900 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; echo
+  printf "== test-sdot fused GLU: "; GGML_SDOT_Q4=1 SDOT_TEST_GLUPP=1 timeout -s KILL 900 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; echo
+  printf "== test-gdn: "; timeout -s KILL 900 $B/test-gdn 2>&1 | grep -E "FAIL|ALL OK" | head -n 6 | tr '\n' ' '; echo
+  echo "== kernel bench (L1, K=2048), q4_g64 packed vs pre-unpacked"
+  BK_FROM=19 BK_G64=1 timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | grep -E "==|PK " | sed 's/^/   /'
+  for e in "GGML_GDN_CHUNK=64" "GGML_GDN_CHUNK=0"; do echo "== GDN bench, $e"
+    env $e GDN_BENCH=1 timeout -s KILL 300 $B/test-gdn 2>&1 | grep "GDN bench" | sed 's/^/   /'; done ;;
+dsTY)
+  # round 6 end to end: pp512 r=3 mirrored: defaults / PK_U8=0 / GDN_CHUNK=0 / GDN_CHUNK=0 / PK_U8=0 / defaults; pp2048 -ub 2048;
+  # tg128 @ d256 (decode unchanged); KLD of the chunked delta rule vs the pair kernel (-ub 512, 8 chunks)                 ~22 min
+  printf "== node check (kern_g on L1 data, 48 x 200k calls; fx04 ~40%%, fx03 ~36%%): "; BK_TO=1 timeout -s KILL 120 $B/bench-kern 48 64 200000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  echo "== pp512 tok/s by arm (-ub 512, r=3, mirrored)"
+  for e in "GGML_SDOT_PK_U8=1" "GGML_SDOT_PK_U8=0" "GGML_GDN_CHUNK=0" "GGML_GDN_CHUNK=0" "GGML_SDOT_PK_U8=0" "GGML_SDOT_PK_U8=1"; do printf "   %-22s" "$e"
+    env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('pp512 %.1f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"; done
+  printf "   %-22s" "pp2048 -ub 2048"; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('pp2048 %.1f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+  printf "== tg128 @ d256: "; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+  D=/tmp/dsty-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 200000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 -ub 512 --chunks 8"
+  GGML_GDN_CHUNK=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld 2>&1 | grep -E "Final estimate" | sed 's/.*Final/== base (GDN_CHUNK=0): Final/'
+  echo "-- chunked delta rule"; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence 2>&1 | grep -E "Final estimate|Mean +KLD|Same top p" | sed 's/  */ /g; s/^/     /'; rm -rf $D ;;
+dsTZ)
+  # round 6: PLE read-ahead and page placement. LLAMA_PLE_ASYNC=1: prefill PLE rows read by the background reader from set_input
+  # on (512 in flight), the gather node in layer 1 instead of first; GGML_CPU_BUF_INTERLEAVE=0: compute buffer pages by first
+  # touch instead of interleaved. pp512 r=3 mirrored: defaults / PLE_ASYNC=1 / INTERLEAVE=0 / INTERLEAVE=0 / PLE_ASYNC=1 /
+  # defaults; then one PLE_ASYNC=1 run with the reader's timing (GGML_ROWS_PREFETCH_DEBUG)                               ~17 min
+  printf "== node check (kern_g on L1 data, 48 x 200k calls; fx04 ~40%%, fx03 ~36%%): "; BK_TO=1 timeout -s KILL 120 $B/bench-kern 48 64 200000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  echo "== pp512 tok/s by arm (-ub 512, r=3, mirrored)"
+  for e in "LLAMA_PLE_ASYNC=0" "LLAMA_PLE_ASYNC=1" "GGML_CPU_BUF_INTERLEAVE=0" "GGML_CPU_BUF_INTERLEAVE=0" "LLAMA_PLE_ASYNC=1" "LLAMA_PLE_ASYNC=0"; do printf "   %-26s" "$e"
+    env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('pp512 %.1f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"; done
+  echo "== PLE reader timing (LLAMA_PLE_ASYNC=1, pp512 r=2)"
+  LLAMA_PLE_ASYNC=1 GGML_ROWS_PREFETCH_DEBUG=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 512 -n 0 -r 2 2>&1 >/dev/null | grep -E "rows prefetch" | head -n 6 | sed 's/^/   /' ;;
+dsUA)
+  # round 6 profiles with the new defaults: (1) node check; (2) GDN_STAT (chunked); (3) pp512 op table                     ~9 min
+  printf "== node check (kern_g on L1 data, 48 x 200k calls; fx04 ~40%%, fx03 ~36%%): "; BK_TO=1 timeout -s KILL 120 $B/bench-kern 48 64 200000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  echo "== pp512 GDN stats"
+  GGML_GDN_STAT=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 512 -n 0 -r 3 2>&1 >/dev/null | awk '/GGML_GDN_STAT/{f=1} f' | grep -v GDN_NUMA | head -n 8 | sed 's/^/   /'
+  echo "== pp512 op table, defaults (per 4 prompts)"
+  GGML_OP_PROF_NAMES=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=4 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 5 2>&1 >/dev/null | \
+    awk '/=== GGML_OP_PROF \(/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | grep -vE "^SDOT|^$" | head -n 45 | cut -c1-150 | sed 's/^/   /' ;;
 dsTW)
   # delta rule diagnosis. dsTV: busy 1597 us per call (store prefetch: -4% only), ~1150 cycles per token per row block against a
   # ~260-cycle FP bound, so not the output-store miss. (1) node check; (2) test-gdn with GGML_GDN_BC=1 (scalar-broadcast FMAs

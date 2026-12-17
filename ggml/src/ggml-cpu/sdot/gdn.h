@@ -10,6 +10,8 @@ extern "C" {
 struct ggml_compute_params;
 bool ggml_gdn_sve_eligible(const struct ggml_tensor * dst);
 void ggml_gdn_sve_compute(const struct ggml_compute_params * params, struct ggml_tensor * dst);
+// bytes of work buffer the chunked prefill form needs for this node (0: it will not use it)
+size_t ggml_gdn_sve_work_size(const struct ggml_tensor * dst, int n_tasks);
 #ifdef __cplusplus
 }
 #endif

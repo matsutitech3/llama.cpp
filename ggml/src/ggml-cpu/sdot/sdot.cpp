@@ -1023,15 +1023,18 @@ static const int g_pk_l2d = [] { const char * e = getenv("GGML_SDOT_PK_L2D"); re
 template <int RT, int TK, int MD>
 static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t * ws, int rt0, const uint8_t * xg,
         float * const * outs, int b_lo, int b_hi, int nb, int vlast, bool accum, int pf) {
-    static_assert(MD == 0 || MD == 2, "kern_p: q4_0 / q4_g64");
+    // MD 0 q4_0, 2 q4_g64; 1 / 3: the same tiles pre-unpacked to bytes (GGML_SDOT_PK_U8: 8 x 64 B per tile-block, group g at
+    // 64 g, the values the unpack would produce), so the loop loads instead of masking / shifting. Same results.
+    static_assert(MD >= 0 && MD <= 3, "kern_p: q4_0 / q4_g64 (packed or unpacked)");
     static_assert(RT >= 1 && RT <= 2 && TK >= 1 && TK <= 12, "kern_p: 1-2 tiles x 1-12 tokens");
-    constexpr bool G = MD == 2;
+    constexpr bool G = MD >= 2, U = MD == 1 || MD == 3;
+    constexpr int WB = U ? 512 : 256;   // weight bytes per tile per 32-block
     constexpr int BS = G ? 2 : 1, XBS = TK * 64;
     constexpr int NA0 = 24 / (RT * TK), NACC = NA0 < 1 ? 1 : (NA0 > 4 ? 4 : NA0);
     const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
     const svbool_t pl = vlast < 16 ? svwhilelt_b32_s32(0, vlast) : p32;
     const uint8_t * wp[RT]; const uint16_t * sp[RT];
-    UNR for (int r = 0; r < RT; r++) { wp[r] = wq + ((size_t) (rt0 + r) * nb + b_lo) * 256; sp[r] = ws + ((size_t) (rt0 + r) * nb + b_lo) * 16; }
+    UNR for (int r = 0; r < RT; r++) { wp[r] = wq + ((size_t) (rt0 + r) * nb + b_lo) * WB; sp[r] = ws + ((size_t) (rt0 + r) * nb + b_lo) * 16; }
     const uint8_t * xp = xg + (size_t) b_lo * XBS;
     alignas(256) float res[RT * TK * 16];
     UNR for (int r = 0; r < RT; r++) {
@@ -1047,15 +1050,27 @@ static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t 
         }
         const uint8_t * const xe = xp;   // even record (d @36, q4_g64: d * sum @40)
         if (pf & 1) { UNR for (int o = 0; o < BS * XBS; o += 256) __builtin_prefetch(xp + BS * XBS + o, 0, 3); }
-        if (pf & 2) { UNR for (int r = 0; r < RT; r++) UNR for (int o = 0; o < BS * 256; o += 256) __builtin_prefetch(wp[r] + BS * 256 + o, 0, 3); }
+        if (pf & 2) { UNR for (int r = 0; r < RT; r++) UNR for (int o = 0; o < BS * WB; o += 256) __builtin_prefetch(wp[r] + BS * WB + o, 0, 3); }
         UNR for (int h = 0; h < BS; h++) {
             // tokens 0-3 / 4-7 / 8-11 from three base registers: ld1rw's immediate offset reaches only 252 B
             const uint8_t * x0 = xp, * x1 = xp + 256, * x2 = xp + 512;
             if constexpr (TK > 8) __asm__("" : "+r"(x0), "+r"(x1), "+r"(x2));
             else if constexpr (TK > 4) __asm__("" : "+r"(x0), "+r"(x1));
             else __asm__("" : "+r"(x0));
-            if (pf & 4) { UNR for (int r = 0; r < RT; r++) PF2(wp[r] + g_pk_l2d); }
-            if constexpr (RT == 1) {
+            if (pf & 4) { UNR for (int r = 0; r < RT; r++) { PF2(wp[r] + (U ? 2 : 1) * g_pk_l2d); if constexpr (U) PF2(wp[r] + 2 * g_pk_l2d + 256); } }
+            if constexpr (U) {
+                // pre-unpacked: group g is one load; consecutive groups -> different accumulators (as the packed RT == 2 order)
+                UNR for (int g0 = 0; g0 < 8; g0++) {
+                    const int g = (g0 >> 1) + 4 * (g0 & 1), ai = g0 % NACC;   // order j0 lo, j0 hi, j1 lo, ...
+                    v_s8 w[RT];
+                    UNR for (int r = 0; r < RT; r++) w[r] = svld1_s8(p8, (const int8_t *) wp[r] + 64 * g);
+                    UNR for (int t = 0; t < TK; t++) {
+                        const uint8_t * xb = t < 4 ? x0 : (t < 8 ? x1 : x2);
+                        const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xb + (t & 3) * 64 + 4 * g)));
+                        UNR for (int r = 0; r < RT; r++) acc[r][t][ai] = svdot_s32(acc[r][t][ai], w[r], xv);
+                    }
+                }
+            } else if constexpr (RT == 1) {
                 // kern_m's order (dsTM bench: 59% of peak at 1 x 12 NACC 2): the 4 raw vectors loaded, one unpacked vector at a
                 // time, groups g = 0..7 in order so consecutive groups go to different accumulators
                 v_u8 v[4]; UNR for (int j = 0; j < 4; j++) v[j] = svld1_u8(p8, wp[0] + 64 * j);
@@ -1082,7 +1097,7 @@ static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t 
                     }
                 }
             }
-            UNR for (int r = 0; r < RT; r++) wp[r] += 256;
+            UNR for (int r = 0; r < RT; r++) wp[r] += WB;
             xp += XBS;
             // compiler barrier between the halves of a q4_g64 block: clang 18 -mcpu=a64fx otherwise interleaves the second half's
             // loads and the epilogue into the first half and spills (2 x 12: 37 spills / 48 reloads per 64-block -> 1 / 1; 2 x 11: 0)
@@ -1120,22 +1135,53 @@ static kp_fn kp_get(int rt, int tk) {
 #undef KP12
     return tab[rt - 1][tk - 1];
 }
-static inline kp_fn kp_get_md(int md, int rt, int tk) { return md == 2 ? kp_get<2>(rt, tk) : kp_get<0>(rt, tk); }
+static inline kp_fn kp_get_md(int md, int rt, int tk) {
+    switch (md) { case 1: return kp_get<1>(rt, tk); case 2: return kp_get<2>(rt, tk); case 3: return kp_get<3>(rt, tk); default: return kp_get<0>(rt, tk); }
+}
+
+// ---- GGML_SDOT_PK_U8 (default 1): dense prefill weights pre-unpacked to bytes, built once per tensor on its first prefill call
+// (~1.7 GB for this model's dense projections; MoE experts stay packed). Kernel bench: SDOT + loads 60-68% of peak, with the
+// nibble unpack 46-48%. Each CMG's threads convert (and so first-touch) the tiles that CMG computes.
+static bool pk_u8_on() { static const bool v = !(getenv("GGML_SDOT_PK_U8") && atoi(getenv("GGML_SDOT_PK_U8")) == 0); return v; }
+// keyed by address, size and a hash of 64 sampled 8-byte words: a freed tensor's address can come back with other weights
+struct pk_u8_ent { std::atomic<const void *> key{nullptr}; size_t bytes = 0; uint64_t h = 0; uint8_t * buf = nullptr; };
+static pk_u8_ent g_pk_u8[1024];
+static std::atomic<int> g_pk_u8_n{0};
+static std::atomic<uint8_t *> g_pk_u8_new{nullptr};
+static uint64_t pk_u8_hash(const uint8_t * p, size_t bytes) {
+    uint64_t h = 1469598103934665603ull ^ bytes;
+    for (int i = 0; i < 64; i++) { uint64_t v; memcpy(&v, p + (bytes - 8) * i / 63, 8); h = (h ^ v) * 1099511628211ull; }
+    return h;
+}
+static const uint8_t * pk_u8_find(const void * key, size_t bytes, uint64_t h) {
+    const int n = g_pk_u8_n.load(std::memory_order_acquire);
+    for (int i = 0; i < n; i++) if (g_pk_u8[i].key.load(std::memory_order_acquire) == key && g_pk_u8[i].bytes == bytes && g_pk_u8[i].h == h) return g_pk_u8[i].buf;
+    return nullptr;
+}
+static inline void pk_u8_block(const uint8_t * src, uint8_t * dst) {   // one tile-block: 4 x 64 B packed -> 8 x 64 B bytes
+    const svbool_t p8 = svptrue_b8();
+    UNR for (int j = 0; j < 4; j++) {
+        const v_u8 v = svld1_u8(p8, src + 64 * j);
+        svst1_u8(p8, dst + 64 * j, svand_n_u8_x(p8, v, 0x0F));
+        svst1_u8(p8, dst + 64 * (j + 4), svlsr_n_u8_x(p8, v, 4));
+    }
+}
 
 // kern_p on L1-resident data (two 16-row tiles, 12 token records per block), as ggml_sdot_kern_bench: 19 = 2x12, 20 = 2x8,
 // 21 = 1x12, 22 = 1x8, 23 = 1x6 (tiles x tokens; 1 x TK: kern_m order, NACC = 24 / TK up to 4). ns per call.
 static double kp_bench(int variant, int md, int nb, int reps) {
     nb &= ~1; if (nb < 2) nb = 2; if (nb > 64) nb = 64;
     const int rt = variant >= 21 ? 1 : 2, tk = variant == 19 || variant == 21 ? 12 : variant == 20 || variant == 22 ? 8 : 6;
-    std::vector<uint8_t> wq(2 * (size_t) nb * 256 + 256), xr((size_t) nb * 12 * 64 + 1024);
+    const bool u8 = md == 1 || md == 3;   // pre-unpacked tiles (GGML_SDOT_PK_U8): 512 B per tile-block, values 0..15
+    std::vector<uint8_t> wq(2 * (size_t) nb * (u8 ? 512 : 256) + 256), xr((size_t) nb * 12 * 64 + 1024);
     std::vector<uint16_t> ws(2 * (size_t) nb * 16 + 64);
-    for (size_t i = 0; i < wq.size(); i++) wq[i] = (uint8_t) (i * 37 + 11);
+    for (size_t i = 0; i < wq.size(); i++) wq[i] = (uint8_t) (i * 37 + 11) & (u8 ? 0x0F : 0xFF);
     for (size_t i = 0; i < xr.size(); i++) xr[i] = (uint8_t) (i * 13 + 5);
     for (size_t r = 0; r + 64 <= xr.size(); r += 64) { const float d = 0.0123f, ds = 0.5f; memcpy(&xr[r + 36], &d, 4); memcpy(&xr[r + 40], &ds, 4); }
     for (size_t i = 0; i < ws.size(); i++) ws[i] = 0x3c00;
     alignas(256) static thread_local float y[12 * 32];
     float * outs[12]; for (int t = 0; t < 12; t++) outs[t] = y + 32 * t;
-    const kp_fn fn = kp_get_md(md == 2 ? 2 : 0, rt, tk);
+    const kp_fn fn = kp_get_md(md >= 0 && md <= 3 ? md : 0, rt, tk);
     auto call = [&] { fn(wq.data(), ws.data(), 0, xr.data(), outs, 0, nb, nb, 16, false, 0); };
     for (int r = 0; r < 16; r++) call();
     const auto t0 = std::chrono::steady_clock::now();
@@ -1871,6 +1917,37 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
 
     // dense prefill on kern_p: records in balanced token groups (one barrier), then (tile pair, token group) blocks. Each CMG owns
     // a quarter of the tiles (where sdot_numa_place put them); its threads split them 2-D (tile pairs x token groups, pick_split).
+    // the pre-unpacked copy of a dense q4 tensor (GGML_SDOT_PK_U8), built on its first prefill call by all threads together
+    static const uint8_t * pk_u8_get(struct ggml_compute_params * params, const ggml_tensor * src0, int64_t N, int64_t nb) {
+        const void * key = src0->data;
+        const size_t bytes = (size_t) N * nb * 256;
+        const uint64_t h = pk_u8_hash((const uint8_t *) key, bytes);
+        if (const uint8_t * b = pk_u8_find(key, bytes, h)) return b;
+        const int ith = params->ith, nth = params->nth;
+        ggml_barrier(params->threadpool);   // every thread has looked up before the new entry can appear
+        if (ith == 0) {
+            void * p = nullptr;
+            if (g_pk_u8_n.load() >= (int) (sizeof(g_pk_u8) / sizeof(g_pk_u8[0])) || posix_memalign(&p, 65536, (size_t) N * nb * 512) != 0) p = nullptr;
+            g_pk_u8_new.store((uint8_t *) p);
+        }
+        ggml_barrier(params->threadpool);
+        uint8_t * p = g_pk_u8_new.load();
+        if (!p) return nullptr;
+        const uint8_t * wq = (const uint8_t *) src0->data;
+        const int G = sdot_groups(nth), gsz = nth / G, g = ith / gsz, w = ith % gsz;
+        int64_t lo, hi; group_range(N, G, g, lo, hi);
+        const int64_t a = lo * nb + (hi - lo) * nb * w / gsz, b = lo * nb + (hi - lo) * nb * (w + 1) / gsz;
+        for (int64_t i = a; i < b; i++) pk_u8_block(wq + (size_t) i * 256, p + (size_t) i * 512);
+        ggml_barrier(params->threadpool);
+        if (ith == 0) {
+            const int i = g_pk_u8_n.load();
+            g_pk_u8[i].buf = p; g_pk_u8[i].bytes = bytes; g_pk_u8[i].h = h; g_pk_u8[i].key.store(key, std::memory_order_release); g_pk_u8_n.store(i + 1, std::memory_order_release);
+            static const bool dbg = getenv("GGML_SDOT_PK_U8_DEBUG") != nullptr;
+            if (dbg) fprintf(stderr, "pk_u8: %s %lld x %lld -> %.1f MB (total %d tensors)\n", src0->name, (long long) src0->ne[0], (long long) src0->ne[1], N * nb * 512 / 1e6, i + 1);
+        }
+        return p;
+    }
+
     static void mul_mat_pk(struct ggml_compute_params * params, struct ggml_tensor * op) {
         const ggml_tensor * src0 = op->src[0]; const ggml_tensor * src1 = op->src[1];
         const int64_t K = src0->ne[0], M = src0->ne[1], nb = K / 32, N = (M + 15) / 16;
@@ -1878,6 +1955,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const int64_t T = ne11 * ne12 * src1->ne[3];
         const int ith = params->ith, nth = params->nth;
         const bool g64 = sdot_is_g64(src0);
+        const uint8_t * wq8 = (pk_u8_on() && (g64 || src0->type == GGML_TYPE_Q4_0)) ? pk_u8_get(params, src0, N, nb) : nullptr;
         const int tg = pk_tg();
         const int64_t ng = pk_ng(T, tg);
         uint8_t * xr = (uint8_t *) GGML_PAD((uintptr_t) params->wdata, 256);
@@ -1924,9 +2002,9 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const int ti = w % sp, gi = w / sp, tgs = gsz / sp;
         int64_t pa, pb; thread_range(0, npair, gi, tgs, pa, pb);
         const int64_t k0 = ng * ti / sp, k1 = ng * (ti + 1) / sp;
-        const uint8_t * wq = (const uint8_t *) src0->data;
-        const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * 256);
-        const int md = g64 ? 2 : 0, pf = pk_pf(false), tail = (int) (M & 15);
+        const uint16_t * ws = (const uint16_t *) ((const uint8_t *) src0->data + (size_t) N * nb * 256);
+        const uint8_t * wq = wq8 ? wq8 : (const uint8_t *) src0->data;
+        const int md = (g64 ? 2 : 0) + (wq8 ? 1 : 0), pf = pk_pf(false), tail = (int) (M & 15);
         int kc = pk_kc(); if (kc <= 0 || kc >= nb) kc = (int) nb; if (g64) kc = (kc + 1) & ~1;
         const bool opf = pk_opf();
         float * outs[12];
