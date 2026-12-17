@@ -1146,7 +1146,7 @@ dsTO)
   for e in "GGML_SDOT_PK_RT=2" "GGML_SDOT_PK_RT=1 GGML_SDOT_PK_ORD=2"; do printf "== test-sdot PK (%s): " "$e"
     env $e GGML_SDOT_Q4=1 SDOT_TEST_PK=1 timeout -s KILL 600 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; echo; done
   echo "== kernel bench (L1 data, K=2048; % of 0.4608 TOPS/core = 1.8 GHz peak; FX700 runs ~2.0 GHz)"
-  timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | grep -E "==|kern_g \(real\)|TK12 NACC2 full|TK8 NACC3 full|TK12 NACC2 \(|PK " | sed 's/^/   /'
+  timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | grep -E "==|kern_g \(real\)|SDOT \+ loads only|TK12 NACC2|TK8 NACC3|PK " | sed 's/^/   /'
   echo "== pp512 tok/s by arm (-ub 512, r=3)"
   for e in "GGML_SDOT_PK=1" "GGML_SDOT_PK_RT=1" "GGML_SDOT_PK_MPF=0" "GGML_SDOT_PK_ORD=1" "GGML_SDOT_PK=1"; do printf "   %-22s" "$e"
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('pp512 %.1f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"; done
