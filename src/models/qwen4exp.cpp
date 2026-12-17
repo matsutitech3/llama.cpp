@@ -748,11 +748,16 @@ llama_model_qwen4exp::graph_mtp::graph_mtp(const llm_graph_params & params) :
     cur    = build_layer_attn(inp_hyb->get_attn(), mctx_hyb, inp_kpool, cur, inp_pos, il);
     res_hc = build_hc_combine(res_hc, cur, attn_mix.inject, il);
 
-    hc_mix ffn_mix = build_hc_mix(res_hc, layer.hc_ffn_norm, layer.hc_ffn_down, layer.hc_ffn_up, layer.hc_ffn_inject, layer.hc_ffn_down_inject, il);
-    cur    = ffn_mix.cur;
-    ggml_tensor * shexp_y = nullptr, * shexp_g = nullptr;
-    cur    = build_layer_ffn(cur, il, &shexp_y, &shexp_g);
-    res_hc = build_hc_combine(res_hc, cur, ffn_mix.inject, il, shexp_y, shexp_g);
+    // the MTP block's FFN half as one engine node, as in the trunk (LLAMA_FFN_HALF=0: separate nodes)
+    if (ggml_tensor * fh = build_ffn_half(res_hc, il)) {
+        res_hc = fh;
+    } else {
+        hc_mix ffn_mix = build_hc_mix(res_hc, layer.hc_ffn_norm, layer.hc_ffn_down, layer.hc_ffn_up, layer.hc_ffn_inject, layer.hc_ffn_down_inject, il);
+        cur    = ffn_mix.cur;
+        ggml_tensor * shexp_y = nullptr, * shexp_g = nullptr;
+        cur    = build_layer_ffn(cur, il, &shexp_y, &shexp_g);
+        res_hc = build_hc_combine(res_hc, cur, ffn_mix.inject, il, shexp_y, shexp_g);
+    }
 
     // the next draft step reads this residual as its h
     ggml_tensor * flat     = ggml_reshape_2d(ctx0, res_hc, n_embd*hc, n_tokens);
@@ -1531,7 +1536,9 @@ ggml_tensor * llama_model_qwen4exp::graph::build_ffn_half(ggml_tensor * res_hc, 
         return nullptr;
     };
     if (!on || il < 0) return nullptr;
-    if (res_hc->ne[2] != 1) return nullptr;   // decode only
+    // decode, and verify passes of up to LLAMA_FFN_HALF_T tokens (default 4): the node runs its one-token engine once per token
+    static const int64_t max_t = getenv("LLAMA_FFN_HALF_T") ? std::max(1, atoi(getenv("LLAMA_FFN_HALF_T"))) : 4;
+    if (res_hc->ne[2] < 1 || res_hc->ne[2] > std::min<int64_t>(max_t, 4)) return nullptr;
     if (!cparams.moe_engine || !cparams.hc_engine || !cparams.fused_dsv4_hc_post_x || !cparams.fused_dsv4_hc_pre) return no("an engine or fusion is off");
     if (res_hc->type != GGML_TYPE_F32 || !ggml_is_contiguous(res_hc) || res_hc->ne[1] != hc) return no("streams not contiguous F32");
     if (cparams.moe_random_routing || moe_cache != nullptr || (loras && !loras->empty())) return no("random routing, MoE cache or LoRA");
@@ -1559,7 +1566,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_ffn_half(ggml_tensor * res_hc, 
                               L.ffn_gate_shexp, L.ffn_up_shexp, L.ffn_down_shexp };
     const int n_args = L.ffn_gate_shexp ? 9 : 6;
     static const char * id = "ggml_internal_sdot_ffn_half";   // GGML_SDOT_FFN_HALF_OP_ID in ggml-cpu/sdot/sdot.h
-    ggml_tensor * node = ggml_custom_4d(ctx0, GGML_TYPE_F32, n_embd, hc, 1, 1, args, n_args, nullptr, GGML_N_TASKS_MAX, (void *) id);
+    ggml_tensor * node = ggml_custom_4d(ctx0, GGML_TYPE_F32, n_embd, hc, res_hc->ne[2], 1, args, n_args, nullptr, GGML_N_TASKS_MAX, (void *) id);
     node->op_params[GGML_INTERNAL_OP_PARAMS] = (int32_t) n_expert_used;
     const float w_scale = (hparams.expert_weights_scale != 0.0f) ? hparams.expert_weights_scale : 1.0f;
     memcpy(&node->op_params[GGML_INTERNAL_OP_PARAMS + 1], &w_scale, sizeof(float));

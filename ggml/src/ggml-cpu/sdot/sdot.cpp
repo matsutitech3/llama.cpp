@@ -3206,10 +3206,14 @@ static const ggml_sdot_ffn_half_extra * ffn_half_x(const ggml_tensor * op) {
 extern "C" bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor * op) {
     static const bool on = !(getenv("GGML_SDOT_FFN_HALF_OP") && atoi(getenv("GGML_SDOT_FFN_HALF_OP")) == 0);
     if (!on || op->type != GGML_TYPE_F32 || !ggml_is_contiguous(op)) return false;
-    const ggml_tensor * x = op->src[0];
-    if (!x || x->type != GGML_TYPE_F32 || !ggml_is_contiguous(x) || x->ne[2] != 1 || x->ne[3] != 1) return false;
-    const int64_t E = x->ne[0], hc = x->ne[1];
-    if (op->ne[0] != E || op->ne[1] != hc || ggml_nelements(op) != E * hc || hc < 1 || hc > 8 || E > moe_engine::KMAX) return false;
+    const ggml_tensor * x0 = op->src[0];
+    // 1..4 tokens (MTP / speculative verify passes run the one-token engine once per token inside the node)
+    if (!x0 || x0->type != GGML_TYPE_F32 || !ggml_is_contiguous(x0) || x0->ne[2] < 1 || x0->ne[2] > 4 || x0->ne[3] != 1) return false;
+    const int64_t E = x0->ne[0], hc = x0->ne[1], T = x0->ne[2];
+    if (op->ne[0] != E || op->ne[1] != hc || op->ne[2] != T || ggml_nelements(op) != E * hc * T || hc < 1 || hc > 8 || E > moe_engine::KMAX) return false;
+    ggml_tensor x1 = *x0; x1.ne[2] = 1; x1.nb[3] = x1.nb[2];   // the checks below see one token
+    const ggml_tensor * x = &x1;
+    ggml_tensor op1 = *op; op1.ne[2] = 1; op1.nb[3] = op1.nb[2]; op1.src[0] = &x1; op = &op1;
     const ggml_sdot_ffn_half_extra * ex = ffn_half_x(op);
     const ggml_tensor * wd = op->src[1], * wn = ex ? ex->hc_norm : nullptr;
     if (!wd || !wn) return false;
@@ -3239,9 +3243,21 @@ extern "C" void ggml_sdot_engine_prof(int nth, int reset) {   // the shared engi
     if (reset) { for (int i = 0; i < 256; i++) { memset(c->pt[i].t, 0, sizeof(c->pt[i].t)); memset(c->mpt[i].t, 0, sizeof(c->mpt[i].t)); } c->ncalls = 0; c->mcalls = 0; return; }
     ggml_sdot_moe_prof_print(c);
 }
+static void ffn_half_one(ggml_sdot_moe_ctx * c, struct ggml_tensor * dst, const ggml_tensor * x, float * out, int ith, int nth);
 extern "C" void ggml_sdot_ffn_half_op_compute(struct ggml_tensor * dst, int ith, int nth) {
     ggml_sdot_moe_ctx * c = engine_ctx(nth);
-    const ggml_tensor * x = dst->src[0];
+    const ggml_tensor * x0 = dst->src[0];
+    const int64_t T = x0->ne[2];
+    if (T == 1) { ffn_half_one(c, dst, x0, (float *) dst->data, ith, nth); return; }
+    // several tokens (verify passes): the one-token node once per token; a sync between them, since the next token's hc mix
+    // rewrites the mix and the inject logits the last one's phase C still reads
+    for (int64_t t = 0; t < T; t++) {
+        ggml_tensor xt = *x0; xt.data = (char *) x0->data + t * x0->nb[2]; xt.ne[2] = 1; xt.nb[3] = xt.nb[2];
+        if (t > 0) moe_engine::wait_all(c, ith);
+        ffn_half_one(c, dst, &xt, (float *) ((char *) dst->data + t * dst->nb[2]), ith, nth);
+    }
+}
+static void ffn_half_one(ggml_sdot_moe_ctx * c, struct ggml_tensor * dst, const ggml_tensor * x, float * out, int ith, int nth) {
     const int64_t E = x->ne[0], hc = x->ne[1];
     float eps; memcpy(&eps, &dst->op_params[GGML_INTERNAL_OP_PARAMS + 2], sizeof(float));
     const ggml_sdot_ffn_half_extra * ex = ffn_half_x(dst);
@@ -3258,7 +3274,7 @@ extern "C" void ggml_sdot_ffn_half_op_compute(struct ggml_tensor * dst, int ith,
     moe_engine::wait_all(c, ith);
     L.n_used = dst->op_params[GGML_INTERNAL_OP_PARAMS];
     memcpy(&L.w_scale, &dst->op_params[GGML_INTERNAL_OP_PARAMS + 1], sizeof(float));
-    L.comb_res = (const float *) x->data; L.comb_dst = (float *) dst->data; L.comb_inj = mix + E; L.comb_hc = (int) hc;
+    L.comb_res = (const float *) x->data; L.comb_dst = out; L.comb_inj = mix + E; L.comb_hc = (int) hc;
     ggml_sdot_moe_decode(c, &L, mix, nullptr, ith);
 }
 

@@ -6,6 +6,7 @@
 #include "ggml-backend.h"
 #include "ggml-alloc.h"
 #include "../../ggml/src/ggml-cpu/sdot/sdot.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -85,6 +86,30 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t NE, int n_used, int6
            (long long) n_lo, (long long) NE, n_used, (long long) F, (long long) Fs, merged ? "merged" : "separate", nth, rel, ok ? "OK" : "FAIL");
     fflush(stdout);
     bad += !ok;
+    // several tokens in one node (verify passes): T = 2..4 against the one-token node on each token
+    for (int64_t T = 2; T <= 4; T++) {
+        ggml_tensor * xT = ggml_new_tensor_3d(c, GGML_TYPE_F32, E, hc, T);
+        for (int64_t i = 0; i < E * hc * T; i++) ((float *) xT->data)[i] = frand(1.0f);
+        ggml_tensor * aT[9] = { xT, wd, wu, rt, gu, dn, sg, su, sd };
+        ggml_tensor * fT = ggml_custom_4d(c, GGML_TYPE_F32, E, hc, T, 1, aT, 9, nullptr, GGML_N_TASKS_MAX, (void *) GGML_SDOT_FFN_HALF_OP_ID);
+        memcpy(fT->op_params, fh->op_params, sizeof(fT->op_params));
+        if (!ggml_backend_dev_supports_op(cpu, fT)) { printf("ffn half T=%lld: supports_op NO\n", (long long) T); bad++; continue; }
+        ggml_cgraph * gT = ggml_new_graph(c); ggml_build_forward_expand(gT, fT);
+        ggml_backend_graph_compute(be, gT);
+        double worst = 0;
+        for (int64_t t = 0; t < T; t++) {
+            memcpy(x->data, (const float *) xT->data + t * E * hc, E * hc * 4);
+            ggml_backend_graph_compute(be, go);
+            const float * a1 = (const float *) fh->data, * aT2 = (const float *) fT->data + t * E * hc;
+            double se = 0, sr = 0;
+            for (int64_t i = 0; i < E * hc; i++) { const double d = (double) aT2[i] - a1[i]; se += d * d; sr += (double) a1[i] * a1[i]; }
+            worst = std::max(worst, std::sqrt(se / (sr + 1e-30)));
+        }
+        const bool okT = worst == 0.0;
+        printf("ffn half T=%lld tokens nth=%d vs the one-token node per token: worst rel_rms %.2e %s\n", (long long) T, nth, worst, okT ? "OK (bit-exact)" : "FAIL");
+        bad += !okT;
+        memcpy(x->data, xv.data(), xv.size() * 4);
+    }
     if (reps > 0 && nth == nths.back()) {
         // FFNHALF_ROTATE=1: a new input every call (16 fixed random ones), so routing picks other experts and the weights come
         // from HBM as in the model; otherwise the same 8 experts stay in L2 (hot)

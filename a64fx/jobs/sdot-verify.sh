@@ -1116,22 +1116,43 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsTL)
+  # MTP path, step 1: the FFN half node takes 1-4 tokens (its one-token engine once per token inside the node; bit-exact with the
+  # one-token node in test-ffnhalf), so verify passes and the MTP head's catch-up use it instead of hc mix + MUL_MAT_ID + combine
+  # nodes; the MTP head's own FFN half too. (1) test-ffnhalf; (2) k-token pass ms at d256, LLAMA_FFN_HALF_T=4 (new) vs 1 (old);
+  # (3) KLD at -ub 4 against the separate nodes (expect 0); (4) MTP d1/d2/d3 on code, new vs old; (5) op table of an MTP d1 run
+  # with weight names (dsSE: 2 draft-head graphs per pass at ~3.2 ms each, 2-token verify 23 ms)                            ~20 min
+  echo "== test-ffnhalf"; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $B/test-ffnhalf 2>&1 | grep -E "ffn half|FAIL|ALL OK" | sed 's/^/   /'
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] || { echo "target missing"; exit 0; }
+  BL="${BENCH0/-m $M/-m $ML}"
+  for t in 4 1; do printf "   k-token pass at d256, LLAMA_FFN_HALF_T=%s: " $t
+    (unset LLAMA_ARG_LOAD_MODE; LLAMA_FFN_HALF_T=$t GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BL -p 1,2,3,4 -n 0 -d 256 -r 10 -o jsonl 2>/dev/null) | python3 -c "
+import sys, json
+r = [json.loads(l) for l in sys.stdin if l.startswith('{')]
+print('  '.join('k=%d %.2f ms' % (d['n_prompt'], 1000.0 * d['n_prompt'] / d['avg_ts']) for d in r))"; done
+  D=/tmp/dstl-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 200000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 -ub 4 --chunks 2"
+  LLAMA_FFN_HALF=0 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld 2>&1 | grep -E "Final estimate" | sed 's/.*Final/== base (FFN half off, -ub 4): Final/'
+  echo "-- FFN half on (4-token node)"; timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence 2>&1 | grep -E "Mean +KLD|Same top p" | sed 's/  */ /g; s/^/     /'; rm -rf $D
+  for t in 4 1; do for d in 1 2 3; do out=/tmp/dstl-$$.txt
+    (unset LLAMA_ARG_LOAD_MODE; LLAMA_FFN_HALF_T=$t GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $ML $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 -md $MTL --spec-type draft-mtp --spec-draft-n-max $d > $out 2>&1)
+    echo "-- MTP d$d, LLAMA_FFN_HALF_T=$t: $(grep -E 'decoded' $out | sed 's/.*decoded/decoded/') | $(grep -E 'accept  ' $out | sed 's/.*accept/accept/')"; rm -f $out; done; done
+  echo "== MTP d1, op table of the run (graphs 5-200, weight names)"
+  out=/tmp/dstl-$$.txt
+  (unset LLAMA_ARG_LOAD_MODE; GGML_OP_PROF_NAMES=1 GGML_OP_PROF=200 GGML_OP_PROF_SKIP=4 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $ML $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 -md $MTL --spec-type draft-mtp --spec-draft-n-max 1 > $out 2>&1)
+  awk '/=== GGML_OP_PROF \(/{f=1} f' $out | grep -vE "^SDOT|^$" | head -n 40 | cut -c1-150 | sed 's/^/   /'; rm -f $out ;;
 dsTK)
   # (1) dsTJ: L1 prefetch 8-48 lines ahead did nothing for the router dots / delta rule (L1 miss queue). Now L2 streaming prefetch
   # (pldl2strm / pstl2keep, as the SDOT kernels use): GGML_DOT_PFD 32 lines, GGML_GDN_PFD 16 row pairs vs both 0: tg128 mirrored,
-  # phase tables. (2) MTP d1 (dsSE: 138 draft-head graphs of ~159 nodes at 3.2 ms each, 2 per pass, ~6.3 ms of the ~30 ms pass):
-  # op table of the whole run with weight names, to split the draft head (MTP layer, its lm_head) from the 2-token verify       ~14 min
+  # phase tables                                                                                                             ~9 min
   echo "== tg128 @ d256 tok/s (mirrored)"
   for e in "GGML_DOT_PFD=32 GGML_GDN_PFD=16" "GGML_DOT_PFD=0 GGML_GDN_PFD=0" "GGML_DOT_PFD=0 GGML_GDN_PFD=0" "GGML_DOT_PFD=32 GGML_GDN_PFD=16"; do
     printf "   %-34s" "$e"; env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
   done
   echo "== engine phase tables, new defaults (GGML_MOE_PROF=1, d256, 96 tokens)"
-  GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 | grep -E "^persistent|A2:|A: wait|^mixer half|M5:" | sed 's/^/   /'
-  echo "== MTP d1, op table of the run (graphs 5-200, weight names)"
-  out=/tmp/dstk-$$.txt
-  (unset LLAMA_ARG_LOAD_MODE; GGML_OP_PROF_NAMES=1 GGML_OP_PROF=200 GGML_OP_PROF_SKIP=4 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 -md $MT --spec-type draft-mtp --spec-draft-n-max 1 > $out 2>&1)
-  grep -E "decoded|accept  " $out | sed 's/^/   /'
-  awk '/=== GGML_OP_PROF \(/{f=1} f' $out | grep -vE "^SDOT|^$" | head -n 40 | cut -c1-150 | sed 's/^/   /'; rm -f $out ;;
+  GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 | grep -E "^persistent|A2:|A: wait|^mixer half|M5:" | sed 's/^/   /' ;;
+
 dsTJ)
   # dsTH: bulk L2 requests at node entry (router rows) / conv step (state rows) changed nothing (92.5-93.5 all four ways): too many
   # outstanding requests at once, most dropped. Now paced: router dots prefetch GGML_DOT_PFD lines ahead (default 24, was 8), the delta
