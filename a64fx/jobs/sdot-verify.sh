@@ -1161,7 +1161,8 @@ dsUH)
     awk '/=== GGML_OP_PROF \(/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | grep -vE "^SDOT|^$" | head -n 45 | cut -c1-150 | sed 's/^/   /' ;;
 dsUC|dsUD|dsUE|dsUF)
   # GGML_SDOT_PK_U8 on four nodes at once (same part, four names): does the dsTY/dsTZ/dsUA collapse follow the node? The copy
-  # now has a memory guard (MemAvailable > size + 8 GB) and is mlock'ed. (1) node check, memory; (2) pp512 r=3 per arm with
+  # has a memory guard (MemAvailable after it > 2 GB; the first run's 8 GB skipped every tensor: ~6 GB free with the model
+  # resident) and is mlock'ed; a skipped tensor is now remembered (re-deciding per call cost -5%). (1) node check, memory; (2) pp512 r=3 per arm with
   # swap-out / major-fault deltas: U8=0 / U8=1 / U8=1 / U8=0 / U8=1; (3) U8=1 pp512 + tg128 in one process (copy resident
   # during decode) with the build summary; memory after                                                                     ~16 min
   printf "== node check (kern_g on L1 data, 48 x 200k calls; ~40%% normal): "; BK_TO=1 timeout -s KILL 120 $B/bench-kern 48 64 200000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
