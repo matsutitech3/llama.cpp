@@ -2821,11 +2821,12 @@ static inline float dot_f32(const float * a, const float * b, int64_t n) {
     int64_t i = 0;
     // a (the router row, cold in HBM) prefetched 8 lines (2 KB) ahead: without it the row streamed at ~4 GB/s per thread, one miss at
     // a time (dsST: phase A2, 8 router rows per thread, 10.8 us mean, 21 us for the slowest thread; 2 MB per layer)
+    // dsTK: tg128 @ d256 93.7 with GGML_DOT_PFD=32 GGML_GDN_PFD=16 vs 93.7 with both 0 (mirrored): no effect, both default 0
     // GGML_DOT_PFD: prefetch distance in 256 B lines, paced one line per iteration (dsTH: 256 bulk L2 requests per thread at node
     // entry changed nothing, most of them dropped; the router rows still stream at ~3 GB/s per thread with 8 lines)
     // dsTJ: L1 prefetches (pldl1keep) 8-48 lines ahead all ran the same: the L1 miss queue caps them. The SDOT kernels that stream at
     // 13+ GB/s per thread use pldl2strm, tracked by the CMG's L2: same here, started at once for the first pfd lines, then one per step
-    static const int64_t pfd = [] { const char * e = getenv("GGML_DOT_PFD"); return (int64_t) (e ? atoi(e) : 32); }();
+    static const int64_t pfd = [] { const char * e = getenv("GGML_DOT_PFD"); return (int64_t) (e ? atoi(e) : 0); }();
     for (int64_t j = 0; j < pfd * 64 && j < n; j += 64) PF2(a + j);
     for (; i + 4 * vl <= n; i += 4 * vl) {
         PF2(a + i + pfd * 64);
@@ -3758,7 +3759,7 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         const float scale = 1.0f / sqrtf((float) S);
         const int NV = (int) (S / 16);
         // GGML_GDN_PFD: paced L2 prefetch distance in row pairs (1 KB each), 0 = off (dsTJ: L1 prefetch did nothing). dsTH: the bulk L2 request at the conv step changed nothing
-        static const int64_t gpfd = [] { const char * e = getenv("GGML_GDN_PFD"); return (int64_t) (e ? atoi(e) : 16); }();
+        static const int64_t gpfd = [] { const char * e = getenv("GGML_GDN_PFD"); return (int64_t) (e ? atoi(e) : 0); }();
         alignas(256) float qn[512], kn[512];
         int64_t hprev = -1; float gq = 0, beta = 0, kq = 0; const float * v = nullptr;
         auto dot = [&](const float * a, const float * b) {
