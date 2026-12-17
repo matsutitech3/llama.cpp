@@ -1135,6 +1135,30 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsUG)
+  # small prefill items, A/B on one node. New defaults: (a) GGML_ARGSORT_TOPK=1: an ARGSORT read only through a first-k view (MoE
+  # top-8 of 256) is a partial sort, same k entries (dsTV: 186 us per call); (b) GGML_FUSE_GLU_PP_DENSE=1: prefill dense gate + up
+  # + SwiGLU (shared expert) as one kern_p node; (c) GGML_LI_SKIP_MASKED=1: the lightning indexer skips causally masked pairs
+  # (exact) with rows round-robin over threads. (1) node check; test-sdot top-k and fused GLU (dense + MoE); (2) pp512 r=3
+  # mirrored: defaults / TOPK=0 / GLU_PP_DENSE=0 / LI_SKIP=0 / LI_SKIP=0 / GLU_PP_DENSE=0 / TOPK=0 / defaults; (3) tg128;
+  # (4) KLD of the new defaults vs all three off (-ub 512, 8 chunks)                                                          ~24 min
+  printf "== node check (kern_g on L1 data, 48 x 200k calls; ~40%% normal): "; BK_TO=1 timeout -s KILL 120 $B/bench-kern 48 64 200000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  printf "== test-sdot top-k: "; SDOT_TEST_TOPK=1 timeout -s KILL 300 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; echo
+  printf "== test-sdot fused GLU (MoE + dense): "; GGML_SDOT_Q4=1 SDOT_TEST_GLUPP=1 timeout -s KILL 900 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; echo
+  echo "== pp512 tok/s by arm (-ub 512, r=3, mirrored)"
+  for e in "GGML_ARGSORT_TOPK=1" "GGML_ARGSORT_TOPK=0" "GGML_FUSE_GLU_PP_DENSE=0" "GGML_LI_SKIP_MASKED=0" "GGML_LI_SKIP_MASKED=0" "GGML_FUSE_GLU_PP_DENSE=0" "GGML_ARGSORT_TOPK=0" "GGML_ARGSORT_TOPK=1"; do printf "   %-26s" "$e"
+    env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('pp512 %.1f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"; done
+  printf "== tg128 @ d256: "; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+  D=$(mktemp -d); cat README.md docs/*.md 2>/dev/null | head -c 200000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 -ub 512 --chunks 8"
+  GGML_ARGSORT_TOPK=0 GGML_FUSE_GLU_PP_DENSE=0 GGML_LI_SKIP_MASKED=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld 2>&1 | grep -E "Final estimate" | sed 's/.*Final/== base (all three off): Final/'
+  echo "-- new defaults"; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence 2>&1 | grep -E "Mean +KLD|Same top p" | sed 's/  */ /g; s/^/     /'; rm -rf $D ;;
+dsUH)
+  # small prefill items: pp512 op table with the new defaults (ARGSORT, shared-expert GLU, LIGHTNING_INDEXER rows)           ~9 min
+  printf "== node check (kern_g on L1 data, 48 x 200k calls; ~40%% normal): "; BK_TO=1 timeout -s KILL 120 $B/bench-kern 48 64 200000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  echo "== pp512 op table, defaults (per 4 prompts)"
+  GGML_OP_PROF_NAMES=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=4 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 5 2>&1 >/dev/null | \
+    awk '/=== GGML_OP_PROF \(/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | grep -vE "^SDOT|^$" | head -n 45 | cut -c1-150 | sed 's/^/   /' ;;
 dsUC|dsUD|dsUE|dsUF)
   # GGML_SDOT_PK_U8 on four nodes at once (same part, four names): does the dsTY/dsTZ/dsUA collapse follow the node? The copy
   # now has a memory guard (MemAvailable > size + 8 GB) and is mlock'ed. (1) node check, memory; (2) pp512 r=3 per arm with

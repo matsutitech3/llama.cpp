@@ -3476,7 +3476,9 @@ static bool ggml_cpu_glu_triple(const struct ggml_cgraph * cgraph, int node_n, i
         ggml_sdot_glu_eligible(node, up, glu, nth)) { *iu = idx[0]; *ig = idx[1]; return true; }
     // build_moe_ffn emits up, gate, SwiGLU(gate, up): node is the up matmul, the next one the gate (compute takes both from glu)
     struct ggml_tensor * gate = up;
-    if (node->op == GGML_OP_MUL_MAT_ID && node->src[2] && node->src[2]->ne[1] > 1 && gate->op == node->op && glu->op == GGML_OP_GLU && ggml_get_glu_op(glu) == GGML_GLU_OP_SWIGLU && ggml_get_op_params_i32(glu, 1) == 0 &&
+    const bool pre = (node->op == GGML_OP_MUL_MAT_ID && node->src[2] && node->src[2]->ne[1] > 1) ||
+                     (node->op == GGML_OP_MUL_MAT && node->src[1] && node->src[1]->ne[1] * node->src[1]->ne[2] * node->src[1]->ne[3] > 1);
+    if (pre && gate->op == node->op && glu->op == GGML_OP_GLU && ggml_get_glu_op(glu) == GGML_GLU_OP_SWIGLU && ggml_get_op_params_i32(glu, 1) == 0 &&
         glu->src[0] == gate && glu->src[1] == node && ggml_cpu_use_count(cgraph, node) == 1 && ggml_cpu_use_count(cgraph, gate) == 1 &&
         ggml_sdot_glu_eligible(gate, node, glu, nth)) { *iu = idx[0]; *ig = idx[1]; return true; }
     return false;
@@ -3510,6 +3512,7 @@ static int ggml_cpu_batch_kind(const struct ggml_cgraph * cgraph, int i, int nth
     if (n->op != GGML_OP_MUL_MAT && n->op != GGML_OP_MUL_MAT_ID) return 0;
     if ((n->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) return 0;
     if (n->op == GGML_OP_MUL_MAT_ID && n->src[2] && n->src[2]->ne[1] > 1) return 0;   // prefill MoE (incl. fused GLU): barriers inside
+    if (n->op == GGML_OP_MUL_MAT && n->src[1] && n->src[1]->ne[1] * n->src[1]->ne[2] * n->src[1]->ne[3] > 1) return 0;   // prefill dense
     if (ggml_cpu_glu_triple(cgraph, i, nth, iu, ig)) return 2;
     if (ggml_sdot_batchable(n, nth)) return 1;
     if (n->op == GGML_OP_MUL_MAT && ggml_f32_gemv_eligible(n)) return 1;
@@ -3776,6 +3779,30 @@ static int ggml_cpu_try_fuse_ops(
         }
     }
 #endif
+
+    // ARGSORT read only through a view of its first k entries per row (MoE top-k): partial sort (GGML_ARGSORT_TOPK=0: full sort)
+    {
+        static int topk_en = -1;
+        if (topk_en < 0) { const char * e = getenv("GGML_ARGSORT_TOPK"); topk_en = e ? atoi(e) : 1; }
+        if (topk_en && node->op == GGML_OP_ARGSORT && node->type == GGML_TYPE_I32 && node->src[0] && node->src[0]->type == GGML_TYPE_F32 &&
+            node->src[0]->nb[0] == 4 && node->ne[0] <= 1024 && (node->flags & GGML_TENSOR_FLAG_OUTPUT) == 0 && ggml_cpu_use_count(cgraph, node) == 1) {
+            const enum ggml_sort_order ord = (enum ggml_sort_order) ggml_get_op_params_i32(node, 0);
+            // the view must follow with only empty ops in between: the return value skips to it (n_fused > 0 = this node is done)
+            for (int i = node_n + 1; i < cgraph->n_nodes; i++) {
+                const struct ggml_tensor * v = cgraph->nodes[i];
+                if (v->op == GGML_OP_VIEW && v->src[0] == node) {
+                    if ((ord == GGML_SORT_ORDER_ASC || ord == GGML_SORT_ORDER_DESC) && v->view_offs == 0 && v->ne[0] < node->ne[0] &&
+                        v->ne[1] == node->ne[1] && v->ne[2] == node->ne[2] && v->ne[3] == node->ne[3] && v->nb[1] == node->nb[1] &&
+                        v->nb[2] == node->nb[2] && v->nb[3] == node->nb[3] && v->nb[0] == 4) {
+                        ggml_compute_forward_argsort_top_k(params, node, (int) v->ne[0]);
+                        return i - node_n;
+                    }
+                    break;
+                }
+                if (!ggml_op_is_empty(v->op)) break;
+            }
+        }
+    }
 
 #ifdef GGML_USE_CPU_SDOT
     if (node->op == GGML_OP_MUL && (node->flags & GGML_TENSOR_FLAG_OUTPUT) == 0 && node->type == GGML_TYPE_F32 &&

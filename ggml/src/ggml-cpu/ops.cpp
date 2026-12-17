@@ -9001,6 +9001,33 @@ struct cmp_argsort {
     }
 };
 
+// ARGSORT whose only consumer is a view of its first k entries per row (build_moe_ffn: ggml_argsort_top_k): partial sort of the
+// same packed keys, so those k entries are identical to the full sort's; the rest of the row is not written (dsTV: ARGSORT 186 us
+// per prefill call, 256 experts x 512 tokens, ~7 ms per pass). Rows split in contiguous blocks.
+void ggml_compute_forward_argsort_top_k(const ggml_compute_params * params, ggml_tensor * dst, int k) {
+    const ggml_tensor * src0 = dst->src[0];
+    GGML_TENSOR_UNARY_OP_LOCALS
+    const int64_t nr = ggml_nrows(src0), r0 = nr * params->ith / params->nth, r1 = nr * (params->ith + 1) / params->nth;
+    const ggml_sort_order order = (ggml_sort_order) ggml_get_op_params_i32(dst, 0);
+    uint64_t keys[1024];
+    for (int64_t i = r0; i < r1; i++) {
+        const int64_t i01 = i % ne01, i02 = (i / ne01) % ne02, i03 = i / (ne01 * ne02);
+        const float * src_data = (const float *) ((const char *) src0->data + i01*nb01 + i02*nb02 + i03*nb03);
+        int32_t * dst_data = (int32_t *) ((char *) dst->data + i01*nb1 + i02*nb2 + i03*nb3);
+        for (int64_t j = 0; j < ne00; j++) {
+            uint32_t u; memcpy(&u, &src_data[j], 4);
+            u = (u & 0x80000000u) ? ~u : (u | 0x80000000u);
+            keys[j] = order == GGML_SORT_ORDER_ASC ? ((uint64_t) u << 32) | (uint32_t) j
+                                                     : ((uint64_t) u << 32) | (uint32_t) (0xFFFFFFFFu - (uint32_t) j);
+        }
+        if (order == GGML_SORT_ORDER_ASC) std::partial_sort(keys, keys + k, keys + ne00);
+        else                              std::partial_sort(keys, keys + k, keys + ne00, std::greater<uint64_t>());
+        for (int j = 0; j < k; j++) {
+            dst_data[j] = order == GGML_SORT_ORDER_ASC ? (int32_t) (uint32_t) keys[j] : (int32_t) (0xFFFFFFFFu - (uint32_t) keys[j]);
+        }
+    }
+}
+
 static void ggml_compute_forward_argsort_f32(
     const ggml_compute_params * params,
     ggml_tensor * dst) {
@@ -13273,12 +13300,21 @@ void ggml_compute_forward_lightning_indexer(
     const int ir0 = dr*ith;
     const int ir1 = MIN(ir0 + dr, nr);
 
+    static const bool li_skip = !(getenv("GGML_LI_SKIP_MASKED") && atoi(getenv("GGML_LI_SKIP_MASKED")) == 0);
     for (int s = 0; s < n_stream; ++s) {
         for (int t = 0; t < n_tokens; ++t) {
             const float       *   w_row =       (float *) ((char *)   w->data + t*nbw1 +        s*nbw3);
             const ggml_fp16_t *   m_row = (ggml_fp16_t *) ((char *)   m->data + t*nbm1 + (s%nem3)*nbm3);
             float             * dst_row =       (float *) ((char *) dst->data + t*nb1  +        s*nb3 );
-            for (int ik = ir0; ik < ir1; ++ik) {
+            // with skipping, rows round-robin over the threads: a contiguous block of early rows would keep almost all unmasked pairs
+            const int ika = li_skip ? ith : ir0, ikb = li_skip ? nr : ir1, iks = li_skip ? nth : 1;
+            for (int ik = ika; ik < ikb; ik += iks) {
+                // causally masked (-inf): the score is -inf whatever q.k is, so skip the row's conversion and its n_head dot
+                // products (about half of a prompt's pairs; GGML_LI_SKIP_MASKED=0: compute them anyway)
+                if (li_skip) {
+                    const float mv = GGML_CPU_FP16_TO_FP32(m_row[ik]);
+                    if (mv == -INFINITY) { dst_row[ik] = -INFINITY; continue; }
+                }
                 char * k_row = (char *) k->data + ik*nbk2 + s*nbk3;
                 if (k_to_float) {
                     k_to_float(k_row, k_row_f32, n_embd);

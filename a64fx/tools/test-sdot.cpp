@@ -194,6 +194,66 @@ static int run_glu_pp(int K, int M, int E, int n_used, int T, int nth) {
     return rel < 1e-2 ? 0 : 1;
 }
 
+// prefill dense gate + up + SwiGLU (shared expert) in the builder's order, T tokens: stock vs sdot (one fused kern_p node)
+static int run_glu_dense_pp(int K, int M, int T, int nth) {
+    ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+    ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
+    const ggml_type WTG = g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
+    std::vector<float> wf((size_t) K * M); std::vector<uint8_t> wq[2];
+    for (int v = 0; v < 2; v++) { for (auto & x : wf) x = frand(); wq[v].resize(ggml_row_size(WTG, K) * M); ggml_quantize_chunk(WTG, wf.data(), wq[v].data(), 0, M, K, nullptr); }
+    std::vector<float> xf((size_t) K * T); for (auto & v : xf) v = frand() * 3.f;
+    std::vector<float> out[2];
+    for (int variant = 0; variant < 2; variant++) {
+        ggml_init_params ip = { 1 << 20, nullptr, true };
+        ggml_context * cw = ggml_init(ip), * ca = ggml_init(ip);
+        ggml_tensor * wg = ggml_new_tensor_2d(cw, WTG, K, M), * wu = ggml_new_tensor_2d(cw, WTG, K, M);
+        ggml_backend_buffer_t bw = variant ? ggml_backend_alloc_ctx_tensors_from_buft(cw, bs) : ggml_backend_alloc_ctx_tensors_from_buft(cw, ggml_backend_cpu_buffer_type());
+        ggml_backend_tensor_set(wg, wq[0].data(), 0, wq[0].size()); ggml_backend_tensor_set(wu, wq[1].data(), 0, wq[1].size());
+        ggml_tensor * x = ggml_new_tensor_2d(ca, GGML_TYPE_F32, K, T);
+        ggml_tensor * up = ggml_mul_mat(ca, wu, x);
+        ggml_tensor * gt = ggml_mul_mat(ca, wg, x);
+        ggml_tensor * o = ggml_swiglu_split(ca, gt, up);
+        ggml_cgraph * g = ggml_new_graph(ca); ggml_build_forward_expand(g, o);
+        ggml_backend_buffer_t ba = ggml_backend_alloc_ctx_tensors(ca, be);
+        ggml_backend_tensor_set(x, xf.data(), 0, xf.size() * 4);
+        ggml_backend_graph_compute(be, g);
+        out[variant].resize(ggml_nelements(o)); ggml_backend_tensor_get(o, out[variant].data(), 0, out[variant].size() * 4);
+        ggml_backend_buffer_free(ba); ggml_backend_buffer_free(bw); ggml_free(cw); ggml_free(ca);
+    }
+    double se = 0, sr = 0;
+    for (size_t i = 0; i < out[0].size(); i++) { double d = out[0][i] - out[1][i]; se += d * d; sr += (double) out[0][i] * out[0][i]; }
+    const double rel = std::sqrt(se / (sr + 1e-30));
+    printf("%sGLU dense prefill K=%d M=%d T=%d nth=%d  rel_rms_err=%.2e  %s\n", g_g64 ? "[q4_g64] " : "", K, M, T, nth, rel, rel < 1e-2 ? "OK" : "FAIL");
+    ggml_backend_free(be);
+    return rel < 1e-2 ? 0 : 1;
+}
+
+// MoE top-k: ARGSORT read through a first-k view (partial sort, GGML_ARGSORT_TOPK) vs a reference sort with the same tie rule
+static int run_topk(int ne0, int nr, int k, int nth) {
+    ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+    ggml_init_params ip = { 1 << 20, nullptr, true };
+    ggml_context * c = ggml_init(ip);
+    ggml_tensor * x = ggml_new_tensor_2d(c, GGML_TYPE_F32, ne0, nr);
+    ggml_tensor * o = ggml_cont(c, ggml_argsort_top_k(c, x, k));
+    ggml_cgraph * g = ggml_new_graph(c); ggml_build_forward_expand(g, o);
+    ggml_backend_buffer_t b = ggml_backend_alloc_ctx_tensors(c, be);
+    std::vector<float> xf((size_t) ne0 * nr);
+    for (size_t i = 0; i < xf.size(); i++) xf[i] = (i % 7 == 0) ? 0.25f : frand();   // ties included
+    ggml_backend_tensor_set(x, xf.data(), 0, xf.size() * 4);
+    ggml_backend_graph_compute(be, g);
+    std::vector<int32_t> got((size_t) k * nr); ggml_backend_tensor_get(o, got.data(), 0, got.size() * 4);
+    int bad = 0;
+    for (int r = 0; r < nr; r++) {
+        std::vector<int> idx(ne0); for (int j = 0; j < ne0; j++) idx[j] = j;
+        const float * xr = &xf[(size_t) r * ne0];
+        std::sort(idx.begin(), idx.end(), [&](int a, int b2) { return xr[a] != xr[b2] ? xr[a] > xr[b2] : a < b2; });
+        for (int j = 0; j < k; j++) bad += got[(size_t) r * k + j] != idx[j];
+    }
+    printf("top-k ne0=%d rows=%d k=%d nth=%d  mismatches=%d  %s\n", ne0, nr, k, nth, bad, bad ? "FAIL" : "OK");
+    ggml_backend_buffer_free(b); ggml_free(c); ggml_backend_free(be);
+    return bad ? 1 : 0;
+}
+
 // batching of independent decode matmuls (GGML_BATCH): graph with a node jumped over (a2, a3), a GLU triple, an f32 GEMV, a MoE
 // one-token matmul and a matmul that depends on a jumped node; gallocr reuses intermediate buffers. Reference: stock weights, 1 thread.
 static int run_batch(int nth, int K) {
@@ -318,6 +378,10 @@ int main() {
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
         return bad != 0;
     }
+    if (getenv("SDOT_TEST_TOPK")) {
+        bad += run_topk(256, 512, 8, 8); bad += run_topk(256, 37, 8, 5); bad += run_topk(128, 64, 6, 3); bad += run_topk(256, 1, 8, 1);
+        printf(bad ? "FAILURES: %d\n" : "ALL OK\n", bad); return bad ? 1 : 0;
+    }
     if (getenv("SDOT_TEST_GLUPP")) {   // prefill gate + up + SwiGLU fused node (needs GGML_SDOT_Q4=1 for the PK path)
         const bool quick = getenv("SDOT_TEST_QUICK") != nullptr;
         for (int g = 0; g < 2; g++) { g_g64 = g;
@@ -325,6 +389,8 @@ int main() {
                 for (int T : quick ? std::vector<int>{9, 40} : std::vector<int>{9, 33, 130, 512}) {
                     bad += run_glu_pp(256, 64, 16, 4, T, nth);
                     if (!quick) bad += run_glu_pp(2048, 512, 64, 8, T, nth);
+                    bad += run_glu_dense_pp(256, 64, T, nth);
+                    if (!quick) bad += run_glu_dense_pp(2048, 512, T, nth);
                 } }
         g_g64 = false;
         printf(bad ? "FAILURES: %d\n" : "ALL OK\n", bad); return bad ? 1 : 0;

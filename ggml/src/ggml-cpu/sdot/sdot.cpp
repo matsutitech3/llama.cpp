@@ -1979,15 +1979,21 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         return p;
     }
 
-    static void mul_mat_pk(struct ggml_compute_params * params, struct ggml_tensor * op) {
+  public:   // also called by the fused prefill gate + up + SwiGLU node
+    // up / glu: op is the gate; every (tile block, token group) runs the gate tiles, then the up tiles on the same records into a
+    // per-thread scratch, then SwiGLU into glu's rows
+    static void mul_mat_pk(struct ggml_compute_params * params, struct ggml_tensor * op, const ggml_tensor * up = nullptr, ggml_tensor * glu = nullptr) {
         const ggml_tensor * src0 = op->src[0]; const ggml_tensor * src1 = op->src[1];
+        const ggml_tensor * dsto = glu ? glu : op;
         const int64_t K = src0->ne[0], M = src0->ne[1], nb = K / 32, N = (M + 15) / 16;
         const int64_t ne11 = src1->ne[1], ne12 = src1->ne[2];
         const int64_t T = ne11 * ne12 * src1->ne[3];
         const int ith = params->ith, nth = params->nth;
         const bool g64 = sdot_is_g64(src0);
         const uint8_t * wq8 = (pk_u8_on() && (g64 || src0->type == GGML_TYPE_Q4_0)) ? pk_u8_get(params, src0, N, nb) : nullptr;
+        const uint8_t * wq8u = (up && wq8) ? pk_u8_get(params, up->src[0], N, nb) : nullptr;
         const int tg = pk_tg();
+        GGML_ASSERT(!up || (tg <= 12 && (M & 15) == 0));
         const int64_t ng = pk_ng(T, tg);
         uint8_t * xr = (uint8_t *) GGML_PAD((uintptr_t) params->wdata, 256);
         auto tok_src = [&](int64_t t) {
@@ -2036,16 +2042,31 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const uint16_t * ws = (const uint16_t *) ((const uint8_t *) src0->data + (size_t) N * nb * 256);
         const uint8_t * wq = wq8 ? wq8 : (const uint8_t *) src0->data;
         const int md = (g64 ? 2 : 0) + (wq8 ? 1 : 0), pf = pk_pf(false), tail = (int) (M & 15);
-        int kc = pk_kc(); if (kc <= 0 || kc >= nb) kc = (int) nb; if (g64) kc = (kc + 1) & ~1;
+        // up (fused): its own weights, packed or pre-unpacked (md may differ from the gate's if only one copy was built)
+        const uint16_t * wsu = up ? (const uint16_t *) ((const uint8_t *) up->src[0]->data + (size_t) N * nb * 256) : nullptr;
+        const uint8_t * wqu = up ? (wq8u ? wq8u : (const uint8_t *) up->src[0]->data) : nullptr;
+        const int mdu = (g64 ? 2 : 0) + (wq8u ? 1 : 0);
+        int kc = pk_kc(); if (kc <= 0 || kc >= nb || up) kc = (int) nb; if (g64) kc = (kc + 1) & ~1;
         const bool opf = pk_opf();
         float * outs[12];
         auto blk = [&](int64_t p, int64_t k, int c0, int c1) {
             const int rt = (int) (glo + RT * p), rc = (int) std::min<int64_t>(RT, ghi - rt);
             const int vlast = (tail && rt + rc == N) ? tail : 16;
             const int64_t s0 = pk_s(T, ng, k), wk = pk_s(T, ng, k + 1) - s0;
-            for (int i = 0; i < wk; i++) outs[i] = (float *) ((char *) op->data + (size_t) (s0 + i) * op->nb[1]);
+            for (int i = 0; i < wk; i++) outs[i] = (float *) ((char *) dsto->data + (size_t) (s0 + i) * dsto->nb[1]);
             if (opf && c0 == 0 && rt + RT < ghi) pk_prefetch_out(outs, (int) wk, (size_t) (rt + RT) * 16);
             kp_get_md(md, rc, (int) wk)(wq, ws, rt, xr + (size_t) s0 * nb * 64, outs, c0, c1, (int) nb, vlast, c0 > 0, pf);
+            if (up) {
+                alignas(256) static thread_local float us[12 * 32];
+                float * uo[12]; for (int j = 0; j < (int) wk; j++) uo[j] = us + 32 * j - (ptrdiff_t) rt * 16;
+                kp_get_md(mdu, rc, (int) wk)(wqu, wsu, rt, xr + (size_t) s0 * nb * 64, uo, 0, (int) nb, (int) nb, 16, false, pf);
+                const svbool_t p32 = svptrue_b32();
+                for (int j = 0; j < (int) wk; j++)
+                    for (int r = 0; r < rc; r++) {
+                        float * gp = outs[j] + (size_t) (rt + r) * 16;
+                        svst1_f32(p32, gp, swiglu_v(svld1_f32(p32, gp), svld1_f32(p32, us + 32 * j + 16 * r)));
+                    }
+            }
         };
         if (pk_ord(nb) == 2) {
             for (int64_t k = k0; k < k1; k++) for (int64_t p = pa; p < pb; p++) blk(p, k, 0, (int) nb);
@@ -2862,7 +2883,18 @@ extern "C" bool ggml_sdot_glu_eligible(const struct ggml_tensor * gate, const st
     if (x->type != GGML_TYPE_F32 || x->nb[0] != 4 || gate->type != GGML_TYPE_F32 || up->type != GGML_TYPE_F32) return false;
     if (glu->type != GGML_TYPE_F32 || glu->nb[0] != 4 || glu->ne[0] != M) return false;
     if (gate->op == GGML_OP_MUL_MAT) {
-        if (wg->ne[2] != 1 || x->ne[1] * x->ne[2] * x->ne[3] != 1 || glu->ne[1] * glu->ne[2] * glu->ne[3] != 1) return false;
+        if (wg->ne[2] != 1) return false;
+        const int64_t T = x->ne[1] * x->ne[2] * x->ne[3];
+        if (T > 1) {
+            // prefill (shared expert, dense FFNs): one kern_p node, gate and up tiles of a token group back to back on the same
+            // records, SwiGLU epilogue (GGML_FUSE_GLU_PP=0: off)
+            static const bool pp = !(getenv("GGML_FUSE_GLU_PP") && atoi(getenv("GGML_FUSE_GLU_PP")) == 0) &&
+                                   !(getenv("GGML_FUSE_GLU_PP_DENSE") && atoi(getenv("GGML_FUSE_GLU_PP_DENSE")) == 0);
+            if (!pp || !pk_on() || T < pk_mint() || x->ne[2] != 1 || x->ne[3] != 1) return false;
+            if (glu->ne[1] != x->ne[1] || glu->ne[2] != 1 || glu->ne[3] != 1 || glu->nb[1] < (size_t) M * 4) return false;
+            return true;
+        }
+        if (glu->ne[1] * glu->ne[2] * glu->ne[3] != 1) return false;
         return true;
     }
     const ggml_tensor * ids = gate->src[2];
@@ -2893,6 +2925,10 @@ extern "C" void ggml_sdot_glu_compute(const struct ggml_compute_params * params,
         if (dbg && !once) { once = true; fprintf(stderr, "glu fused (%s%s)\n", gate->op == GGML_OP_MUL_MAT ? "dense" : "moe", kg ? ", q4_g64" : ""); }
     }
     const bool g64 = gate->src[0]->type == GGML_TYPE_Q4_G64;
+    if (gate->op == GGML_OP_MUL_MAT && gate->src[1]->ne[1] > 1) {
+        ggml::cpu::sdot::tensor_traits_sdot::mul_mat_pk(const_cast<struct ggml_compute_params *>(params), gate, up, glu);
+        return;
+    }
     if (gate->op == GGML_OP_MUL_MAT_ID && gate->src[2]->ne[1] > 1) {
         if (params->ith == 0) {
             static const bool dbg = getenv("GGML_FUSE_DEBUG") && atoi(getenv("GGML_FUSE_DEBUG"));
