@@ -1000,6 +1000,13 @@ static int pk_rt() { static const int v = getenv("GGML_SDOT_PK_RT") && atoi(gete
 // dense loop order: 1 = tile blocks outer (weights reused across token groups), 2 = token groups outer (each thread writes whole
 // output row segments, records reused across tile blocks: small K, e.g. hc_*_up K=256 M=8192 at 3.6 TOPS writes 16 MB per call
 // 64-128 B at a time). 0 = auto: 2 when K <= 1024
+// GGML_SDOT_PK_OPF (default 1): before each kern_p call, prefetch-for-store the output lines the next tile block of the same
+// tokens will write (fresh rows of a large output: every first write to a 256 B line misses; short-K calls such as hc_*_up,
+// K=256, write 12 new lines per ~1 us of compute and ran at 4.0 TOPS against 8.9 for K=2048)
+static bool pk_opf() { static const bool v = !(getenv("GGML_SDOT_PK_OPF") && atoi(getenv("GGML_SDOT_PK_OPF")) == 0); return v; }
+static inline void pk_prefetch_out(float * const * outs, int n, size_t off) {
+    for (int i = 0; i < n; i++) __asm__ volatile("prfm pstl2keep, [%0]" :: "r"(outs[i] + off));
+}
 static int pk_ord(int64_t nb) {
     static const int v = getenv("GGML_SDOT_PK_ORD") ? atoi(getenv("GGML_SDOT_PK_ORD")) : 0;
     return v ? v : (nb <= 32 ? 2 : 1);
@@ -1921,12 +1928,14 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * 256);
         const int md = g64 ? 2 : 0, pf = pk_pf(false), tail = (int) (M & 15);
         int kc = pk_kc(); if (kc <= 0 || kc >= nb) kc = (int) nb; if (g64) kc = (kc + 1) & ~1;
+        const bool opf = pk_opf();
         float * outs[12];
         auto blk = [&](int64_t p, int64_t k, int c0, int c1) {
             const int rt = (int) (glo + RT * p), rc = (int) std::min<int64_t>(RT, ghi - rt);
             const int vlast = (tail && rt + rc == N) ? tail : 16;
             const int64_t s0 = pk_s(T, ng, k), wk = pk_s(T, ng, k + 1) - s0;
             for (int i = 0; i < wk; i++) outs[i] = (float *) ((char *) op->data + (size_t) (s0 + i) * op->nb[1]);
+            if (opf && c0 == 0 && rt + RT < ghi) pk_prefetch_out(outs, (int) wk, (size_t) (rt + RT) * 16);
             kp_get_md(md, rc, (int) wk)(wq, ws, rt, xr + (size_t) s0 * nb * 64, outs, c0, c1, (int) nb, vlast, c0 > 0, pf);
         };
         if (pk_ord(nb) == 2) {
@@ -2206,6 +2215,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             };
             const int64_t a2 = first_at(tot * w / gsz), b2 = first_at(tot * (w + 1) / gsz);
             const int md = g64 ? 2 : 0, pf = pk_pf(true), tail = (int) (M & 15);
+            const bool opf = pk_opf();
             for (int64_t i = a2; i < b2; i++) {
                 const int64_t ai = i / npair, pp = i % npair;
                 const int32_t e = act[ai];
@@ -2219,6 +2229,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 for (int64_t k = 0; k < ng; k++) {
                     const int64_t s0 = pk_s(c, ng, k), wk = pk_s(c, ng, k + 1) - s0;
                     float ** yo = yptr + start[e] + s0;
+                    if (opf && rt + RT < ghi) pk_prefetch_out(yo, (int) wk, (size_t) (rt + RT) * 16);
                     kp_get_md(md, rc, (int) wk)(wq, ws, rt, re + (size_t) s0 * nb * 64, yo, 0, (int) nb, (int) nb, vlast, false, pf);
                     if (up) {
                         // up tiles into a per-thread scratch (row j at us + 32 j, addressed by the kernel at outs[j] + rt * 16),

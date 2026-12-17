@@ -84,6 +84,10 @@ static void gdn_items(const ggml_compute_params * params, ggml_tensor * dst, int
     const int64_t groups = S_v / RB;
     tok_t toks[TB];
     static const bool cols_on = [] { const char * e = getenv("GGML_GDN_COLS"); return e ? atoi(e) != 0 : true; }();   // 0 = row form only
+    // GGML_GDN_PFW (default 8, 0 off): prefetch-for-store of the output line PFW tokens ahead. Each token's output is a fresh
+    // 256 B line 16 KB from the last; its write miss (line fill from HBM) held the 128-256 state stores behind it in the store buffer
+    // (dsTT: ~1200 cycles per token per row block against a ~260-cycle compute bound).
+    static const int pfw = [] { const char * e = getenv("GGML_GDN_PFW"); return e ? atoi(e) : 8; }();
 
     // GGML_GDN_PAIR=1 (default): column form for two items (row blocks) of the same head at once. One item's token step is a
     // ~300-cycle chain (32 dependent FMAs per accumulator); two independent items fill the FP pipes, and a thread's 5 or 6
@@ -126,6 +130,7 @@ static void gdn_items(const ggml_compute_params * params, ggml_tensor * dst, int
                     __builtin_prefetch(kp); __builtin_prefetch(kp + 64); __builtin_prefetch(qp); __builtin_prefetch(qp + 64);
                     __builtin_prefetch(tv(t + GDN_PFT) + jA);
                 }
+                if (pfw && t + pfw < n_tokens) __asm__ volatile("prfm pstl2keep, [%0]" :: "r"(attn_head + (t + pfw) * (S_v * H) + jA));
                 const float g = tg(t), beta = tb(t);
                 v_f32 kqv = zero;
                 UNR for (int v = 0; v < NV; ++v) kqv = svmla_f32_x(pg, kqv, svld1_f32(pg, k + v * VL), svld1_f32(pg, q + v * VL));
@@ -205,6 +210,7 @@ static void gdn_items(const ggml_compute_params * params, ggml_tensor * dst, int
                     __builtin_prefetch(kp); __builtin_prefetch(kp + 64); __builtin_prefetch(qp); __builtin_prefetch(qp + 64);
                     __builtin_prefetch(tv(t + GDN_PFT) + j0);
                 }
+                if (pfw && t + pfw < n_tokens) __asm__ volatile("prfm pstl2keep, [%0]" :: "r"(attn_head + (t + pfw) * (S_v * H) + j0));
                 const float g = tg(t), beta = tb(t);
                 v_f32 kqv = zero;
                 UNR for (int v = 0; v < NV; ++v) kqv = svmla_f32_x(pg, kqv, svld1_f32(pg, k + v * VL), svld1_f32(pg, q + v * VL));

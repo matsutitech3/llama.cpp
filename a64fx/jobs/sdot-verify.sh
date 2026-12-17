@@ -1135,6 +1135,27 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsTU)
+  # prefill round 4, A/B on one node. New defaults (prefetch only, results unchanged): (a) GGML_GDN_PFW=8: the delta rule's output
+  # line 8 tokens ahead is prefetched for store (each token writes a fresh line 16 KB from the last; dsTT ~1200 cycles per token
+  # per row block vs a ~260-cycle compute bound); (b) GGML_SDOT_PK_OPF=1: kern_p prefetches for store the output lines of the next
+  # tile block (hc_*_up K=256 at 4.0 TOPS vs 8.9 for K=2048). (1) node check; (2) test-gdn, test-sdot PK; (3) pp512 r=3
+  # mirrored: defaults / OPF=0 / PFW=0 / PFW=0 / OPF=0 / defaults; (4) tg128 @ d256                                        ~15 min
+  printf "== node check (kern_g on L1 data; fx04 40%%, fx03 36%%): "; timeout -s KILL 120 $B/bench-kern 48 64 20000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  printf "== test-gdn: "; timeout -s KILL 600 $B/test-gdn 2>&1 | grep -E "FAIL|ALL OK" | head -n 4 | tr '\n' ' '; echo
+  printf "== test-sdot PK: "; GGML_SDOT_Q4=1 SDOT_TEST_PK=1 timeout -s KILL 600 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; echo
+  echo "== pp512 tok/s by arm (-ub 512, r=3, mirrored)"
+  for e in "GGML_SDOT_PK_OPF=1" "GGML_SDOT_PK_OPF=0" "GGML_GDN_PFW=0" "GGML_GDN_PFW=0" "GGML_SDOT_PK_OPF=0" "GGML_SDOT_PK_OPF=1"; do printf "   %-22s" "$e"
+    env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('pp512 %.1f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"; done
+  printf "== tg128 @ d256: "; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" ;;
+dsTV)
+  # prefill round 4, profiles with the new defaults: (1) node check; (2) GGML_GDN_STAT busy per thread; (3) pp512 op table  ~8 min
+  printf "== node check (kern_g on L1 data; fx04 40%%, fx03 36%%): "; timeout -s KILL 120 $B/bench-kern 48 64 20000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  echo "== pp512 GDN stats"
+  GGML_GDN_STAT=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 512 -n 0 -r 3 2>&1 >/dev/null | awk '/GGML_GDN_STAT/{f=1} f' | grep -v GDN_NUMA | head -n 8 | sed 's/^/   /'
+  echo "== pp512 op table, defaults (per 4 prompts)"
+  GGML_OP_PROF_NAMES=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=4 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 5 2>&1 >/dev/null | \
+    awk '/=== GGML_OP_PROF \(/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | grep -vE "^SDOT|^$" | head -n 40 | cut -c1-150 | sed 's/^/   /' ;;
 dsTS)
   # prefill round 3, A/B on one node. New defaults: (a) GGML_FUSE_GLU_PP=1: MoE gate + up + SwiGLU in one node (route and
   # quantize once, both expert matmuls per item, SwiGLU epilogue; the matcher now takes the builder's up / gate / glu order);
