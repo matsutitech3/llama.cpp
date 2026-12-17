@@ -18,7 +18,7 @@ int main(int argc, char ** argv) {
                             "2x4 NACC1: SDOT+loads", "2x4 NACC1 full", "2x4 NACC2 full", "2x3 NACC2 full",
                             "TK8 NACC3: SDOT+loads", "TK8 NACC4: SDOT+loads", "TK12 NACC2: SDOT+loads", "SUBSCALE int MLA, float/8blk",
                             "TK12 NACC2 full, res in L1", "TK8 NACC3 full, res in L1",
-                            "PK 2x12 (kern_p)", "PK 2x8", "PK 1x12", "PK 2x4", "PK 2x10" };
+                            "PK 2x12 (kern_p)", "PK 2x8", "PK 1x12", "PK 1x8", "PK 1x6" };
     const int v0 = getenv("BK_FROM") ? atoi(getenv("BK_FROM")) : 0;   // BK_FROM=19: kern_p variants only
     for (int md : { 0, 2 }) {
         printf("== %s, 16-row tile(s) x tokens x K=%d, data in L1\n", md == 2 ? "q4_g64" : "q4_0", nb * 32);

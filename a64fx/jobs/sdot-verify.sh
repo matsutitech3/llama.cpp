@@ -1135,6 +1135,25 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsTO)
+  # prefill GEMM v2, round 2. dsTM/dsTN: PK on pp512 717 vs 628 (-ub 512), pp2048 619 vs 531 (-ub 2048), KLD 0; kernel bench
+  # 2x12 q4_g64 51% of peak. Changes: (a) the bench's kern_m / kern_c read token t%8, so their TK12 "54-59%" did 2/3 of the work
+  # (clang merged the aliased chains): now 12 distinct tokens; (b) kern_p 1 x TK in kern_m order (1x12 was 37%: consecutive
+  # nibble groups hit the same accumulator), GGML_SDOT_PK_RT=1; (c) MoE expert weights L2-prefetched 16 blocks ahead (MPF=4,
+  # new default; MUL_MAT_ID streamed ~100 GB/s); (d) token-group-outer loop for K <= 1024 (hc_*_up K=256 at 3.6 TOPS).
+  # (1) test-sdot PK in both tile modes; (2) kernel bench; (3) pp512 by arm (-ub 512, r=3): default / RT=1 / MPF=0 / ORD=1 /
+  # default; (4) pp2048 -ub 2048 default; (5) pp512 op table, default                                                   ~18 min
+  for e in "GGML_SDOT_PK_RT=2" "GGML_SDOT_PK_RT=1 GGML_SDOT_PK_ORD=2"; do printf "== test-sdot PK (%s): " "$e"
+    env $e GGML_SDOT_Q4=1 SDOT_TEST_PK=1 timeout -s KILL 600 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; echo; done
+  echo "== kernel bench (L1 data, K=2048; % of 0.4608 TOPS/core = 1.8 GHz peak; FX700 runs ~2.0 GHz)"
+  timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | grep -E "==|kern_g \(real\)|TK12 NACC2 full|TK8 NACC3 full|TK12 NACC2 \(|PK " | sed 's/^/   /'
+  echo "== pp512 tok/s by arm (-ub 512, r=3)"
+  for e in "GGML_SDOT_PK=1" "GGML_SDOT_PK_RT=1" "GGML_SDOT_PK_MPF=0" "GGML_SDOT_PK_ORD=1" "GGML_SDOT_PK=1"; do printf "   %-22s" "$e"
+    env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('pp512 %.1f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"; done
+  printf "   %-22s" "pp2048 -ub 2048"; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('pp2048 %.1f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+  echo "== pp512 op table, defaults (per 4 prompts)"
+  GGML_OP_PROF_NAMES=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=4 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 5 2>&1 >/dev/null | \
+    awk '/=== GGML_OP_PROF \(/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | grep -vE "^SDOT|^$" | head -n 30 | cut -c1-150 | sed 's/^/   /' ;;
 dsTN)
   # prefill GEMM v2: (1) pp512 op tables with weight names, PK on vs off (MUL_MAT / MUL_MAT_ID per weight); (2) knobs, pp512 r=3
   # each: groups of <= 8 (2x8 is spill-free; 12 default), K chunks of 16 blocks (weights stay in L1 across token groups), MoE record

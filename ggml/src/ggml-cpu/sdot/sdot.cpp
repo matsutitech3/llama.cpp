@@ -616,6 +616,10 @@ static __attribute__((noinline)) void kern_r(const uint8_t * wq, const uint16_t 
 
 // TK tokens x NACC accumulators, SDOT + broadcast loads only: does the SDOT+loads ceiling (57-60% at NACC=2) rise with more
 // independent accumulator chains (latency-bound) or not (issue-bound)?
+// dsTM correction: kern_c and kern_m read token t % 8 (8 records per block), so for TK = 12 tokens 8-11 repeated tokens 0-3:
+// clang shared their loads (kern_c: 64 ld1rw per 96 SDOT) or merged the identical chains outright (kern_m<12,2,2>: 128 SDOT per
+// 64-block instead of 192), so dsPE's "77% at 24 chains" and the bench's 54-59% for TK12 counted work not done (kern_m TK12 really
+// ~39%; kern_12 never won in the model for that reason). Both now read TK distinct token records per block.
 template <int TK, int NACC>
 static __attribute__((noinline)) void kern_c(const uint8_t * wq, const uint8_t * xr, float * y, int nb) {
     const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
@@ -628,11 +632,11 @@ static __attribute__((noinline)) void kern_c(const uint8_t * wq, const uint8_t *
         UNR for (int g = 0; g < 8; g++) {
             const v_s8 w = svreinterpret_s8_u8(v[g & 3]);
             UNR for (int t = 0; t < TK; t++)
-                acc[t][g % NACC] = svdot_s32(acc[t][g % NACC], w, svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xh + (t % 8) * 64 + 4 * g))));
+                acc[t][g % NACC] = svdot_s32(acc[t][g % NACC], w, svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xh + t * 64 + 4 * g))));
         }
-        wp += 256; xp += 8 * 64;
+        wp += 256; xp += TK * 64;
     }
-    UNR for (int t = 0; t < TK; t++) { v_s32 sum = acc[t][0]; UNR for (int a = 1; a < NACC; a++) sum = svadd_s32_x(p32, sum, acc[t][a]); svst1_f32(p32, y + 16 * (t % 8), svcvt_f32_s32_x(p32, sum)); }
+    UNR for (int t = 0; t < TK; t++) { v_s32 sum = acc[t][0]; UNR for (int a = 1; a < NACC; a++) sum = svadd_s32_x(p32, sum, acc[t][a]); svst1_f32(p32, y + 16 * t, svcvt_f32_s32_x(p32, sum)); }
 }
 
 // integer sub-scales (q4_0-like, symmetric): per 32-block a 16-lane int8 sub-scale vector and one integer MLA per token; the float
@@ -690,28 +694,28 @@ static __attribute__((noinline)) void kern_m(const uint8_t * wq, const uint16_t 
             UNR for (int g = 0; g < 8; g++) {
                 const v_s8 w = svreinterpret_s8_u8(g < 4 ? svand_n_u8_x(p8, v[g & 3], 0x0F) : svlsr_n_u8_x(p8, v[g & 3], 4));
                 UNR for (int t = 0; t < TK; t++)
-                    acc[t][g % NACC] = svdot_s32(acc[t][g % NACC], w, svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xh + (t % 8) * 64 + 4 * g))));
+                    acc[t][g % NACC] = svdot_s32(acc[t][g % NACC], w, svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xh + t * 64 + 4 * g))));
             }
-            wp += WB; xp += 8 * 64;
+            wp += WB; xp += TK * 64;
         }
         const v_f32 dw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp)));
         v_f32 mw = svdup_n_f32(0.0f);
         if constexpr (G) mw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp + 16)));
         UNR for (int t = 0; t < TK; t++) {
             v_s32 sum = acc[t][0]; UNR for (int a = 1; a < NACC; a++) sum = svadd_s32_x(p32, sum, acc[t][a]);
-            v_f32 r = svmla_f32_x(p32, svld1_f32(p32, res + 16 * t), svcvt_f32_s32_x(p32, sum), svmul_n_f32_x(p32, dw, *(const float *) (xe + (t % 8) * 64 + 36)));
-            if constexpr (G) r = svmla_n_f32_x(p32, r, mw, *(const float *) (xe + (t % 8) * 64 + 40));
+            v_f32 r = svmla_f32_x(p32, svld1_f32(p32, res + 16 * t), svcvt_f32_s32_x(p32, sum), svmul_n_f32_x(p32, dw, *(const float *) (xe + t * 64 + 36)));
+            if constexpr (G) r = svmla_n_f32_x(p32, r, mw, *(const float *) (xe + t * 64 + 40));
             svst1_f32(p32, res + 16 * t, r);
         }
         sp += 16 * BS;
     }
-    UNR for (int t = 0; t < TK; t++) svst1_f32(p32, y + 16 * (t % 8), svld1_f32(p32, res + 16 * t));
+    UNR for (int t = 0; t < TK; t++) svst1_f32(p32, y + 16 * t, svld1_f32(p32, res + 16 * t));
 }
 
 // rows x tokens per call for the variant (kern_bench computes TOPS from it)
 extern "C" int ggml_sdot_kern_bench_tokens(int variant) {
     switch (variant) { case 8: return 6; case 9: case 10: case 11: return 2 * 4; case 12: return 2 * 3; case 15: case 17: return 12;
-                       case 19: return 2 * 12; case 20: return 2 * 8; case 21: return 12; case 22: return 2 * 4; case 23: return 2 * 10; default: return 8; }
+                       case 19: return 2 * 12; case 20: return 2 * 8; case 21: return 12; case 22: return 8; case 23: return 6; default: return 8; }
 }
 static double kp_bench(int variant, int md, int nb, int reps);   // kern_p variants 19-23 (defined after kern_p)
 
@@ -720,7 +724,7 @@ static double kp_bench(int variant, int md, int nb, int reps);   // kern_p varia
 extern "C" double ggml_sdot_kern_bench(int variant, int md, int nb, int reps) {
     if (variant >= 19) return kp_bench(variant, md, nb, reps);
     nb &= ~1; if (nb < 2) nb = 2; if (nb > 64) nb = 64;
-    std::vector<uint8_t> wq(2 * (size_t) nb * 256 + 256), xr((size_t) nb * 8 * 64 + 1024);
+    std::vector<uint8_t> wq(2 * (size_t) nb * 256 + 256), xr((size_t) nb * 12 * 64 + 1024);
     std::vector<uint16_t> ws(2 * (size_t) nb * 16 + 64);
     for (size_t i = 0; i < wq.size(); i++) wq[i] = (uint8_t) (i * 37 + 11);
     for (size_t i = 0; i < xr.size(); i++) xr[i] = (uint8_t) (i * 13 + 5);
@@ -958,15 +962,31 @@ static int pk_kc() {    // K chunk (32-blocks) of the dense passes, so a tile pa
 }
 // software prefetch into L1, bit 1: next scale block's activation records, bit 2: next scale block's weights. kern_g's record
 // prefetch was worth +62..132% on dense passes and cost ~30% on MoE experts (hot in L2): dense default 1, MoE 0
+// bit 4: L2 weight prefetch GGML_SDOT_PK_L2D 32-blocks ahead (default 16 = 4 KB per tile). dsTN pp512: PF=3 726 vs 717 (noise
+// +-3%), MPF=1 712. MoE default 4 (cold expert weights), dense 1
 static int pk_pf(bool moe) {
     static const int d = getenv("GGML_SDOT_PK_PF") ? atoi(getenv("GGML_SDOT_PK_PF")) : 1;
-    static const int m = getenv("GGML_SDOT_PK_MPF") ? atoi(getenv("GGML_SDOT_PK_MPF")) : 0;
+    static const int m = getenv("GGML_SDOT_PK_MPF") ? atoi(getenv("GGML_SDOT_PK_MPF")) : 4;
     return moe ? m : d;
+}
+// tiles per register block: dsTM kernel bench (q4_g64, L1): 2x12 51%, 2x8 47%, 2x10 34% (spills), 1x12 37% (consecutive nibble
+// groups hit the same accumulator: fixed, now kern_m's order). The bench's kern_m TK12 "59%" was ~39% (aliased tokens, see kern_c).
+// Default 2 tiles; GGML_SDOT_PK_RT=1 for 1 x TK.
+static int pk_rt() { static const int v = getenv("GGML_SDOT_PK_RT") && atoi(getenv("GGML_SDOT_PK_RT")) == 1 ? 1 : 2; return v; }
+// dense loop order: 1 = tile blocks outer (weights reused across token groups), 2 = token groups outer (each thread writes whole
+// output row segments, records reused across tile blocks: small K, e.g. hc_*_up K=256 M=8192 at 3.6 TOPS writes 16 MB per call
+// 64-128 B at a time). 0 = auto: 2 when K <= 1024
+static int pk_ord(int64_t nb) {
+    static const int v = getenv("GGML_SDOT_PK_ORD") ? atoi(getenv("GGML_SDOT_PK_ORD")) : 0;
+    return v ? v : (nb <= 32 ? 2 : 1);
 }
 
 #ifndef KP_HB
 #define KP_HB 1
 #endif
+// pf bit 4: L2 prefetch (pldl2strm) of the weights g_pk_l2d bytes ahead, one line per tile per 32-block: MoE expert weights come
+// cold from HBM once per pass (dsTN: MUL_MAT_ID at ~100 GB/s), and the L1 prefetch one block ahead is too short for HBM latency
+static const int g_pk_l2d = [] { const char * e = getenv("GGML_SDOT_PK_L2D"); return 256 * (e ? std::max(1, atoi(e)) : 16); }();
 // outs[t]: output row of token t; tile r of it at outs[t] + (rt0 + r) * 16, the last tile (r = RT - 1) stores vlast columns.
 // xg: the group's records at block 0 ([block][TK][64 B]). Blocks [b_lo, b_hi) (even for q4_g64); accum: add to the outputs.
 template <int RT, int TK, int MD>
@@ -1003,17 +1023,31 @@ static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t 
             if constexpr (TK > 8) __asm__("" : "+r"(x0), "+r"(x1), "+r"(x2));
             else if constexpr (TK > 4) __asm__("" : "+r"(x0), "+r"(x1));
             else __asm__("" : "+r"(x0));
-            UNR for (int j = 0; j < 4; j++) {
-                v_u8 raw[RT];
-                UNR for (int r = 0; r < RT; r++) raw[r] = svld1_u8(p8, wp[r] + 64 * j);
-                UNR for (int hn = 0; hn < 2; hn++) {   // low nibbles: group j, high nibbles: group j + 4
-                    const int g = j + 4 * hn;
-                    v_s8 w[RT];
-                    UNR for (int r = 0; r < RT; r++) w[r] = svreinterpret_s8_u8(hn ? svlsr_n_u8_x(p8, raw[r], 4) : svand_n_u8_x(p8, raw[r], 0x0F));
+            if (pf & 4) { UNR for (int r = 0; r < RT; r++) PF2(wp[r] + g_pk_l2d); }
+            if constexpr (RT == 1) {
+                // kern_m's order (dsTM bench: 59% of peak at 1 x 12 NACC 2): the 4 raw vectors loaded, one unpacked vector at a
+                // time, groups g = 0..7 in order so consecutive groups go to different accumulators
+                v_u8 v[4]; UNR for (int j = 0; j < 4; j++) v[j] = svld1_u8(p8, wp[0] + 64 * j);
+                UNR for (int g = 0; g < 8; g++) {
+                    const v_s8 w = svreinterpret_s8_u8(g < 4 ? svand_n_u8_x(p8, v[g & 3], 0x0F) : svlsr_n_u8_x(p8, v[g & 3], 4));
                     UNR for (int t = 0; t < TK; t++) {
                         const uint8_t * xb = t < 4 ? x0 : (t < 8 ? x1 : x2);
-                        const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xb + (t & 3) * 64 + 4 * g)));
-                        UNR for (int r = 0; r < RT; r++) acc[r][t][g % NACC] = svdot_s32(acc[r][t][g % NACC], w[r], xv);
+                        acc[0][t][g % NACC] = svdot_s32(acc[0][t][g % NACC], w, svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xb + (t & 3) * 64 + 4 * g))));
+                    }
+                }
+            } else {
+                UNR for (int j = 0; j < 4; j++) {
+                    v_u8 raw[RT];
+                    UNR for (int r = 0; r < RT; r++) raw[r] = svld1_u8(p8, wp[r] + 64 * j);
+                    UNR for (int hn = 0; hn < 2; hn++) {   // low nibbles: group j, high nibbles: group j + 4
+                        const int g = j + 4 * hn, ai = (2 * j + hn) % NACC;   // consecutive groups -> different accumulators
+                        v_s8 w[RT];
+                        UNR for (int r = 0; r < RT; r++) w[r] = svreinterpret_s8_u8(hn ? svlsr_n_u8_x(p8, raw[r], 4) : svand_n_u8_x(p8, raw[r], 0x0F));
+                        UNR for (int t = 0; t < TK; t++) {
+                            const uint8_t * xb = t < 4 ? x0 : (t < 8 ? x1 : x2);
+                            const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xb + (t & 3) * 64 + 4 * g)));
+                            UNR for (int r = 0; r < RT; r++) acc[r][t][ai] = svdot_s32(acc[r][t][ai], w[r], xv);
+                        }
                     }
                 }
             }
@@ -1058,10 +1092,10 @@ static kp_fn kp_get(int rt, int tk) {
 static inline kp_fn kp_get_md(int md, int rt, int tk) { return md == 2 ? kp_get<2>(rt, tk) : kp_get<0>(rt, tk); }
 
 // kern_p on L1-resident data (two 16-row tiles, 12 token records per block), as ggml_sdot_kern_bench: 19 = 2x12, 20 = 2x8,
-// 21 = 1x12, 22 = 2x4, 23 = 2x10 (tiles x tokens; 2x9 / 2x10 q4_g64 spill ~30 vectors per 64-block with clang 18). ns per call.
+// 21 = 1x12, 22 = 1x8, 23 = 1x6 (tiles x tokens; 1 x TK: kern_m order, NACC = 24 / TK up to 4). ns per call.
 static double kp_bench(int variant, int md, int nb, int reps) {
     nb &= ~1; if (nb < 2) nb = 2; if (nb > 64) nb = 64;
-    const int rt = variant == 21 ? 1 : 2, tk = variant == 19 || variant == 21 ? 12 : variant == 20 ? 8 : variant == 22 ? 4 : 10;
+    const int rt = variant >= 21 ? 1 : 2, tk = variant == 19 || variant == 21 ? 12 : variant == 20 || variant == 22 ? 8 : 6;
     std::vector<uint8_t> wq(2 * (size_t) nb * 256 + 256), xr((size_t) nb * 12 * 64 + 1024);
     std::vector<uint16_t> ws(2 * (size_t) nb * 16 + 64);
     for (size_t i = 0; i < wq.size(); i++) wq[i] = (uint8_t) (i * 37 + 11);
@@ -1845,12 +1879,14 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         };
         if (G > 1) {
             int64_t c4 = 0;
-            for (int gg = 0; gg < G; gg++) { int64_t l, h; group_range(N, G, gg, l, h); c4 = std::max(c4, units((h - l + 1) / 2, ng, nth / G)); }
-            if (units((N + 1) / 2, ng, nth) * 100 < c4 * 85) G = 1;
+            const int R = pk_rt();
+            for (int gg = 0; gg < G; gg++) { int64_t l, h; group_range(N, G, gg, l, h); c4 = std::max(c4, units((h - l + R - 1) / R, ng, nth / G)); }
+            if (units((N + R - 1) / R, ng, nth) * 100 < c4 * 85) G = 1;
         }
         const int gsz = nth / G, g = ith / gsz, w = ith % gsz;
         int64_t glo, ghi; group_range(N, G, g, glo, ghi);
-        const int64_t npair = (ghi - glo + 1) / 2;
+        const int RT = pk_rt();
+        const int64_t npair = (ghi - glo + RT - 1) / RT;   // tile blocks of RT tiles
         if (npair <= 0) return;
         const int sp = pick_split(npair, ng, gsz);
         const int ti = w % sp, gi = w / sp, tgs = gsz / sp;
@@ -1861,17 +1897,19 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const int md = g64 ? 2 : 0, pf = pk_pf(false), tail = (int) (M & 15);
         int kc = pk_kc(); if (kc <= 0 || kc >= nb) kc = (int) nb; if (g64) kc = (kc + 1) & ~1;
         float * outs[12];
-        for (int64_t p = pa; p < pb; p++) {
-            const int rt = (int) (glo + 2 * p), rc = (int) std::min<int64_t>(2, ghi - rt);
+        auto blk = [&](int64_t p, int64_t k, int c0, int c1) {
+            const int rt = (int) (glo + RT * p), rc = (int) std::min<int64_t>(RT, ghi - rt);
             const int vlast = (tail && rt + rc == N) ? tail : 16;
-            for (int c0 = 0; c0 < nb; c0 += kc) {
-                const int c1 = (int) std::min<int64_t>(nb, c0 + kc);
-                for (int64_t k = k0; k < k1; k++) {
-                    const int64_t s0 = pk_s(T, ng, k), wk = pk_s(T, ng, k + 1) - s0;
-                    for (int i = 0; i < wk; i++) outs[i] = (float *) ((char *) op->data + (size_t) (s0 + i) * op->nb[1]);
-                    kp_get_md(md, rc, (int) wk)(wq, ws, rt, xr + (size_t) s0 * nb * 64, outs, c0, c1, (int) nb, vlast, c0 > 0, pf);
-                }
-            }
+            const int64_t s0 = pk_s(T, ng, k), wk = pk_s(T, ng, k + 1) - s0;
+            for (int i = 0; i < wk; i++) outs[i] = (float *) ((char *) op->data + (size_t) (s0 + i) * op->nb[1]);
+            kp_get_md(md, rc, (int) wk)(wq, ws, rt, xr + (size_t) s0 * nb * 64, outs, c0, c1, (int) nb, vlast, c0 > 0, pf);
+        };
+        if (pk_ord(nb) == 2) {
+            for (int64_t k = k0; k < k1; k++) for (int64_t p = pa; p < pb; p++) blk(p, k, 0, (int) nb);
+        } else {
+            for (int64_t p = pa; p < pb; p++)
+                for (int c0 = 0; c0 < nb; c0 += kc)
+                    for (int64_t k = k0; k < k1; k++) blk(p, k, c0, (int) std::min<int64_t>(nb, c0 + kc));
         }
     }
 
@@ -2107,7 +2145,8 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         if (tgp) {
             // kern_p: items (expert, tile pair) of this CMG's tiles, split by cost (token count + fixed per-pair cost); every item
             // runs the expert's balanced token groups (<= tgp tokens, 2 tiles x group per register block)
-            const int64_t npair = (qn + 1) / 2, W2 = (int64_t) *nact * npair, na = *nact;
+            const int RT = pk_rt();
+            const int64_t npair = (qn + RT - 1) / RT, W2 = (int64_t) *nact * npair, na = *nact;
             auto cost = [&](int64_t k) { return (int64_t) cnt[act[k]] + 2; };
             int64_t tot = 0;
             for (int64_t k = 0; k < na; k++) tot += cost(k) * npair;
@@ -2127,7 +2166,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 const int64_t ai = i / npair, pp = i % npair;
                 const int32_t e = act[ai];
                 const int64_t c = cnt[e], ng = pk_ng(c, tgp);
-                const int rt = (int) (glo + 2 * pp), rc = (int) std::min<int64_t>(2, ghi - rt);
+                const int rt = (int) (glo + RT * pp), rc = (int) std::min<int64_t>(RT, ghi - rt);
                 const int vlast = (tail && rt + rc == N) ? tail : 16;
                 const uint8_t * wq = (const uint8_t *) src0->data + (size_t) e * src0->nb[2];
                 const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * 256);
