@@ -271,6 +271,25 @@ int main() {
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
         return bad != 0;
     }
+    if (getenv("SDOT_TEST_PK")) {   // prefill GEMM v2 (kern_p): dense 8..600 tokens (balanced 4..12-token groups), ragged M, odd tile
+        // counts, K chunks; MoE with ragged per-expert counts and ne11 = 1 / n_used; q4_0 and q4_g64 (run with GGML_SDOT_PK_KC=4 too)
+        const bool quick = getenv("SDOT_TEST_QUICK") != nullptr;
+        for (int gg = 0; gg < 2; gg++) {
+            g_g64 = gg;
+            for (int T : {8, 13, 24, 25, 37, 131}) { bad += run(false, 512, 96, 0, 0, T, 1); bad += run(false, 256, 100, 0, 0, T, 4); }
+            bad += run(false, 256, 260, 0, 0, 64, 4);    // 17 tiles, last one 4 rows (one group over all threads)
+            bad += run(false, 1024, 48, 0, 0, 29, 8);    // 3 tiles: odd tile count per group, idle threads
+            bad += run(false, 4096, 32, 0, 0, 40, 2);    // long K
+            if (!quick) { bad += run(false, 2048, 512, 0, 0, 600, 12); bad += run(false, 512, 2048, 0, 0, 97, 12); }
+            bad += run(true, 256, 64, 4, 4, 48, 2);      // every expert sees all 48 tokens
+            bad += run(true, 512, 96, 16, 4, 37, 4);     // ragged per-expert counts, 6 tiles
+            g_bcast = true; bad += run(true, 512, 64, 8, 3, 40, 1); bad += run(true, 256, 32, 32, 8, 70, 8); g_bcast = false;
+            if (!quick) { g_bcast = true; bad += run(true, 2048, 512, 64, 8, 512, 12); g_bcast = false; bad += run(true, 512, 2048, 64, 8, 256, 12); }
+        }
+        g_g64 = false;
+        printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
+        return bad != 0;
+    }
     if (getenv("SDOT_TEST_SMOKE")) {   // emulator-sized: 8-token kernel, blocked kernel, remainder, MoE; q4_0 and q4_g64
         for (int gg = 0; gg < 2; gg++) {
             g_g64 = gg;

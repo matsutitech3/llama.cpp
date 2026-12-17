@@ -15,7 +15,9 @@ missing=""
 while read -r P C; do
   case "$P" in ""|\#*) continue;; esac
   # the commit it was pushed in, or the current one (a part resubmitted after newer pushes logs the newer commit)
-  L=$(grep -l -e "part $P commit $C" -e "part $P commit $HEAD7" ~/sdot-verify-*.log 2>/dev/null | tail -n 1)
+  # C may list several commits (c1,c2): a part submitted before or after a later push of the same part
+  pat="-e part\ $P\ commit\ $HEAD7"; for c in ${C//,/ }; do pat="$pat -e part\ $P\ commit\ $c"; done
+  L=$(eval grep -l $pat ~/sdot-verify-*.log 2>/dev/null | tail -n 1)
   if [ -n "$L" ]; then
     echo "##### $P (commit $C) $L"
     cat "$L"

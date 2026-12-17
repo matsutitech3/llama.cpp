@@ -1116,6 +1116,35 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsTM)
+  # prefill GEMM v2 (kern_p, GGML_SDOT_PK=1 default): 2 tiles x up to 12 tokens per register block (each broadcast feeds 2 SDOTs,
+  # 24 chains), one contiguous record stream per token group, balanced groups (no T%8 single-token passes in MoE experts).
+  # (1) test-sdot PK suite (vs the stock q4 path); (2) kernel bench on L1 data: kern_g / TK12 / kern_p 2x12, 2x8, 1x12, 2x4, 2x10
+  # (2x9-2x10 q4_g64 spill ~30 vectors per block with clang 18); (3) KLD of PK on vs off at -ub 512 (expect 0: same epilogue
+  # order); (4) pp512 / pp2048 at -ub 2048, PK on vs off, mirrored                                                     ~16 min
+  echo "== test-sdot PK"; GGML_SDOT_Q4=1 SDOT_TEST_PK=1 timeout -s KILL 600 $B/test-sdot > /tmp/dstm-t-$$.txt 2>&1
+  echo "   OK cases: $(grep -cE ' OK$' /tmp/dstm-t-$$.txt)"; grep -E "FAIL|ALL OK" /tmp/dstm-t-$$.txt | sed 's/^/   /'; rm -f /tmp/dstm-t-$$.txt
+  echo "== kernel bench (L1 data, K=2048; % of 0.4608 TOPS/core = 1.8 GHz peak; FX700 runs ~2.0 GHz)"
+  timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | grep -E "==|kern_g \(real\)|TK12 NACC2 full|PK " | sed 's/^/   /'
+  D=/tmp/dstm-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 200000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 -ub 512 --chunks 8"
+  GGML_SDOT_PK=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld 2>&1 | grep -E "Final estimate" | sed 's/.*Final/== base (PK off, -ub 512): Final/'
+  echo "-- PK on"; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence 2>&1 | grep -E "Final estimate|Mean +KLD|Same top p" | sed 's/  */ /g; s/^/     /'; rm -rf $D
+  echo "== prefill tok/s, -ub 2048 -b 2048, r=3 (mirrored)"
+  for e in GGML_SDOT_PK=1 GGML_SDOT_PK=0 GGML_SDOT_PK=0 GGML_SDOT_PK=1; do printf "   %-16s" $e
+    env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
+import sys, json
+print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsTN)
+  # prefill GEMM v2: (1) pp512 op tables with weight names, PK on vs off (MUL_MAT / MUL_MAT_ID per weight); (2) knobs, pp512 r=3
+  # each: groups of <= 8 (2x8 is spill-free; 12 default), K chunks of 16 blocks (weights stay in L1 across token groups), MoE record
+  # prefetch on, dense record + weight prefetch, MoE path off (dense only)                                              ~17 min
+  for pk in 1 0; do echo "== pp512 op table, GGML_SDOT_PK=$pk (per 4 prompts)"
+    GGML_SDOT_PK=$pk GGML_OP_PROF_NAMES=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=4 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 5 2>&1 >/dev/null | \
+      awk '/=== GGML_OP_PROF \(/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | grep -vE "^SDOT|^$" | head -n 40 | cut -c1-150 | sed 's/^/   /'; done
+  echo "== pp512 tok/s by knob (-ub 512, r=3)"
+  for e in "GGML_SDOT_PK=1" "GGML_SDOT_PK_TG=8" "GGML_SDOT_PK_KC=16" "GGML_SDOT_PK_MPF=1" "GGML_SDOT_PK_PF=3" "GGML_SDOT_PK_MOE=0" "GGML_SDOT_PK=1"; do printf "   %-22s" "$e"
+    env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('pp512 %.1f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"; done ;;
 dsTL)
   # MTP path, step 1: the FFN half node takes 1-4 tokens (its one-token engine once per token inside the node; bit-exact with the
   # one-token node in test-ffnhalf), so verify passes and the MTP head's catch-up use it instead of hc mix + MUL_MAT_ID + combine
