@@ -1135,6 +1135,14 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsTP)
+  # prefill diagnostics for the next round: (1) which layers carry the PLE (its gather can overlap the layers before the first);
+  # (2) the MoE prefill phases (route / quantize / waits / matmul, GGML_SDOT_MOE_STAT): MUL_MAT_ID runs 5.9 TOPS against 8.9 for
+  # the dense projections with the same kernel; (3) tg128 @ d256, to confirm decode is unchanged by the prefill work     ~7 min
+  echo "== PLE layers / tensors"; python3 a64fx/tools/gguf-kv.py $M --tensors 'ple_key|per_layer' 'ple' 2>&1 | head -n 24 | sed 's/^/   /'
+  echo "== MoE prefill phases, pp512 (GGML_SDOT_MOE_STAT=1)"
+  GGML_SDOT_MOE_STAT=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 512 -n 0 -r 3 2>&1 >/dev/null | grep -A14 "GGML_SDOT_MOE_STAT" | head -n 30 | sed 's/^/   /'
+  printf "== tg128 @ d256: "; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" ;;
 dsTO)
   # prefill GEMM v2, round 2. dsTM/dsTN: PK on pp512 717 vs 628 (-ub 512), pp2048 619 vs 531 (-ub 2048), KLD 0; kernel bench
   # 2x12 q4_g64 51% of peak. Changes: (a) the bench's kern_m / kern_c read token t%8, so their TK12 "54-59%" did 2/3 of the work
