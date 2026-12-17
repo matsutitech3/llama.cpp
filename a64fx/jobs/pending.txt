@@ -5,5 +5,3 @@ dsUC b6f815a
 dsUD b6f815a
 dsUE b6f815a
 dsUF b6f815a
-dsUG b6f815a
-dsUH b6f815a
