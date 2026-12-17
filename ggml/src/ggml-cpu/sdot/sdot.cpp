@@ -1155,6 +1155,23 @@ static uint64_t pk_u8_hash(const uint8_t * p, size_t bytes) {
     for (int i = 0; i < 64; i++) { uint64_t v; memcpy(&v, p + (bytes - 8) * i / 63, 8); h = (h ^ v) * 1099511628211ull; }
     return h;
 }
+// guard (dsUB: +2.9% pp512 when built, but dsTY/dsTZ/dsUA swung to 360-540 on fx30/fx00/fx01 with it): a copy is built only while
+// MemAvailable stays above its size + GGML_SDOT_PK_U8_RESERVE_MB (default 8192), and it is mlock'ed (GGML_SDOT_PK_U8_LOCK=0: not), so
+// reclaim takes neither it nor, to make room for it, the weights. GGML_SDOT_PK_U8_SUMMARY=1 prints what was built at exit.
+static std::atomic<int64_t> g_pk_u8_bytes{0}, g_pk_u8_locked{0}, g_pk_u8_skipped{0};
+static int64_t pk_u8_mem_available() {
+    FILE * f = fopen("/proc/meminfo", "r");
+    if (!f) return -1;
+    char line[256]; long long kb = -1;
+    while (fgets(line, sizeof line, f)) if (sscanf(line, "MemAvailable: %lld kB", &kb) == 1) break;
+    fclose(f);
+    return kb < 0 ? -1 : (int64_t) kb * 1024;
+}
+static void pk_u8_summary() {
+    fprintf(stderr, "pk_u8: %d tensors, %.0f MB built, %.0f MB locked, %lld skipped for memory (MemAvailable now %.0f MB)\n",
+            g_pk_u8_n.load(), g_pk_u8_bytes.load() / 1048576.0, g_pk_u8_locked.load() / 1048576.0, (long long) g_pk_u8_skipped.load(),
+            pk_u8_mem_available() / 1048576.0);
+}
 static const uint8_t * pk_u8_find(const void * key, size_t bytes, uint64_t h) {
     const int n = g_pk_u8_n.load(std::memory_order_acquire);
     for (int i = 0; i < n; i++) if (g_pk_u8[i].key.load(std::memory_order_acquire) == key && g_pk_u8[i].bytes == bytes && g_pk_u8[i].h == h) return g_pk_u8[i].buf;
@@ -1929,7 +1946,15 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         ggml_barrier(params->threadpool);   // every thread has looked up before the new entry can appear
         if (ith == 0) {
             void * p = nullptr;
-            if (g_pk_u8_n.load() >= (int) (sizeof(g_pk_u8) / sizeof(g_pk_u8[0])) || posix_memalign(&p, 65536, (size_t) N * nb * 512) != 0) p = nullptr;
+            static const int64_t reserve = (int64_t) (getenv("GGML_SDOT_PK_U8_RESERVE_MB") ? atoll(getenv("GGML_SDOT_PK_U8_RESERVE_MB")) : 8192) << 20;
+            static std::atomic<bool> reg{false};
+            if (!reg.exchange(true) && getenv("GGML_SDOT_PK_U8_SUMMARY") && atoi(getenv("GGML_SDOT_PK_U8_SUMMARY"))) atexit(pk_u8_summary);
+            const int64_t need = (int64_t) N * nb * 512, avail = pk_u8_mem_available();
+            if (g_pk_u8_n.load() >= (int) (sizeof(g_pk_u8) / sizeof(g_pk_u8[0])) || (avail >= 0 && avail < need + reserve)) {
+                g_pk_u8_skipped++;
+            } else if (posix_memalign(&p, 65536, (size_t) need) != 0) {
+                p = nullptr;
+            }
             g_pk_u8_new.store((uint8_t *) p);
         }
         ggml_barrier(params->threadpool);
@@ -1942,6 +1967,10 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         for (int64_t i = a; i < b; i++) pk_u8_block(wq + (size_t) i * 256, p + (size_t) i * 512);
         ggml_barrier(params->threadpool);
         if (ith == 0) {
+            static const bool lock = !(getenv("GGML_SDOT_PK_U8_LOCK") && atoi(getenv("GGML_SDOT_PK_U8_LOCK")) == 0);
+            const size_t sz = (size_t) N * nb * 512;
+            g_pk_u8_bytes += (int64_t) sz;
+            if (lock && mlock(p, sz) == 0) g_pk_u8_locked += (int64_t) sz;
             const int i = g_pk_u8_n.load();
             g_pk_u8[i].buf = p; g_pk_u8[i].bytes = bytes; g_pk_u8[i].h = h; g_pk_u8[i].key.store(key, std::memory_order_release); g_pk_u8_n.store(i + 1, std::memory_order_release);
             static const bool dbg = getenv("GGML_SDOT_PK_U8_DEBUG") != nullptr;

@@ -1135,6 +1135,25 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsUC|dsUD|dsUE|dsUF)
+  # GGML_SDOT_PK_U8 on four nodes at once (same part, four names): does the dsTY/dsTZ/dsUA collapse follow the node? The copy
+  # now has a memory guard (MemAvailable > size + 8 GB) and is mlock'ed. (1) node check, memory; (2) pp512 r=3 per arm with
+  # swap-out / major-fault deltas: U8=0 / U8=1 / U8=1 / U8=0 / U8=1; (3) U8=1 pp512 + tg128 in one process (copy resident
+  # during decode) with the build summary; memory after                                                                     ~16 min
+  printf "== node check (kern_g on L1 data, 48 x 200k calls; ~40%% normal): "; BK_TO=1 timeout -s KILL 120 $B/bench-kern 48 64 200000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  vm() { awk '/^(pswpout|pswpin|pgmajfault) /{printf "%s=%s ", $1, $2}' /proc/vmstat; }
+  mem() { free -m | awk '/^Mem:/{printf "used %s MB, available %s MB", $3, $7} /^Swap:/{printf ", swap used %s of %s MB", $3, $2}'; }
+  echo "== memory before: $(mem); ulimit -l $(ulimit -l)"
+  echo "== pp512 tok/s by arm (-ub 512, r=3) with vmstat deltas"
+  for e in "GGML_SDOT_PK_U8=0" "GGML_SDOT_PK_U8=1" "GGML_SDOT_PK_U8=1" "GGML_SDOT_PK_U8=0" "GGML_SDOT_PK_U8=1"; do printf "   %-20s" "$e"
+    a=$(vm); r=$(env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('pp512 %.1f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"); b=$(vm)
+    echo "$r   before: $a  after: $b"; done
+  echo "== U8=1, pp512 then tg128 in one process (copy resident during decode)"
+  U8S=$(mktemp)
+  GGML_SDOT_PK_U8=1 GGML_SDOT_PK_U8_SUMMARY=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512 -n 128 -r 3 -o jsonl 2>$U8S | \
+    python3 -c "import sys,json; [print('   %s %.2f tok/s' % ('pp512' if json.loads(l)['n_prompt'] else 'tg128', json.loads(l)['avg_ts'])) for l in sys.stdin if l.startswith('{')]"
+  grep -m1 "pk_u8:" $U8S | sed 's/^/   /'; rm -f $U8S
+  echo "== memory after: $(mem)" ;;
 dsUB)
   # round 6 follow-up, defaults back to round 5 (PK_U8 off, GDN chunk off). dsTY/dsTZ swung between ~535 and ~710 with tg128 at
   # 79.6 and a 2.2-8.3 s pass in dsUA: memory reclaim from the 1.7 GB pre-unpacked copy? (1) node check, memory and swap before;
