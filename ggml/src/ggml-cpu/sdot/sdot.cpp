@@ -1139,10 +1139,12 @@ static inline kp_fn kp_get_md(int md, int rt, int tk) {
     switch (md) { case 1: return kp_get<1>(rt, tk); case 2: return kp_get<2>(rt, tk); case 3: return kp_get<3>(rt, tk); default: return kp_get<0>(rt, tk); }
 }
 
-// ---- GGML_SDOT_PK_U8 (default 1): dense prefill weights pre-unpacked to bytes, built once per tensor on its first prefill call
+// ---- GGML_SDOT_PK_U8 (default 0, see pk_u8_on): dense prefill weights pre-unpacked to bytes, built once per tensor on its first prefill call
 // (~1.7 GB for this model's dense projections; MoE experts stay packed). Kernel bench: SDOT + loads 60-68% of peak, with the
 // nibble unpack 46-48%. Each CMG's threads convert (and so first-touch) the tiles that CMG computes.
-static bool pk_u8_on() { static const bool v = !(getenv("GGML_SDOT_PK_U8") && atoi(getenv("GGML_SDOT_PK_U8")) == 0); return v; }
+// default OFF (dsTX/dsTY/dsUA): +12% on the 2x12 kernel and +2.7% pp512 when memory is free, but the extra ~1.7 GB pushed the node
+// into reclaim: pp512 swung between ~360 and ~715, tg128 fell to 79.6 and one op table showed 0.2 TOPS matmuls. GGML_SDOT_PK_U8=1 on.
+static bool pk_u8_on() { static const bool v = getenv("GGML_SDOT_PK_U8") && atoi(getenv("GGML_SDOT_PK_U8")) != 0; return v; }
 // keyed by address, size and a hash of 64 sampled 8-byte words: a freed tensor's address can come back with other weights
 struct pk_u8_ent { std::atomic<const void *> key{nullptr}; size_t bytes = 0; uint64_t h = 0; uint8_t * buf = nullptr; };
 static pk_u8_ent g_pk_u8[1024];

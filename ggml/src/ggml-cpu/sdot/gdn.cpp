@@ -418,7 +418,7 @@ static void gdn_place(const ggml_tensor * dst, int64_t items, int64_t nth, int64
     }
 }
 
-// ---------------------------------------------------------------- chunked prefill form (GGML_GDN_CHUNK, default 64 = min tokens)
+// ---------------------------------------------------------------- chunked prefill form (GGML_GDN_CHUNK=64 to enable; off by default, slower)
 // The per-token column form is a dependent chain per token (dsTW: ~780 cycles per token per 16-row block on one thread with all
 // data in cache, ~1340 at the model shape, against ~260 for its FMAs). Chunks of CH tokens: with lg = cumulative log decay,
 // gamma_i = exp(lg_i), A_ij = beta_i exp(lg_i - lg_j) (k_i . k_j) for j < i,
@@ -430,7 +430,9 @@ static void gdn_place(const ggml_tensor * dst, int64_t items, int64_t nth, int64
 // the column form, chunk after chunk. Same arithmetic up to rounding (test-gdn tolerance 3e-5).
 constexpr int CH = 64;
 static int gdn_chunk_min() {
-    static const int v = [] { const char * e = getenv("GGML_GDN_CHUNK"); return e ? atoi(e) : 64; }();
+    // default OFF (dsTX): 1641 vs 780 cycles per token per block on one thread in cache, 3009 vs 1338 at the model shape.
+    // GGML_GDN_CHUNK=64 on (minimum tokens).
+    static const int v = [] { const char * e = getenv("GGML_GDN_CHUNK"); return e ? atoi(e) : 0; }();
     return v;
 }
 static bool gdn_chunk_eligible(const ggml_tensor * dst) {

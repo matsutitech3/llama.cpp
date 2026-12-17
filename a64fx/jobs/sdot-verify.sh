@@ -1135,6 +1135,20 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsUB)
+  # round 6 follow-up, defaults back to round 5 (PK_U8 off, GDN chunk off). dsTY/dsTZ swung between ~535 and ~710 with tg128 at
+  # 79.6 and a 2.2-8.3 s pass in dsUA: memory reclaim from the 1.7 GB pre-unpacked copy? (1) node check, memory and swap before;
+  # (2) pp512 r=3 per arm with the swap-out / major-fault counters of each arm: defaults / PK_U8=1 / PK_U8=1 / defaults;
+  # (3) tg128 @ d256; memory after                                                                                          ~12 min
+  printf "== node check (kern_g on L1 data, 48 x 200k calls; ~40%% normal): "; BK_TO=1 timeout -s KILL 120 $B/bench-kern 48 64 200000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  vm() { awk '/^(pswpout|pswpin|pgmajfault) /{printf "%s=%s ", $1, $2}' /proc/vmstat; }
+  echo "== memory before: $(free -m | awk '/^Mem:/{printf "used %s MB, available %s MB", $3, $7} /^Swap:/{printf ", swap used %s of %s MB", $3, $2}')"
+  echo "== pp512 tok/s by arm (-ub 512, r=3) with vmstat deltas"
+  for e in "GGML_SDOT_PK_U8=0" "GGML_SDOT_PK_U8=1" "GGML_SDOT_PK_U8=1" "GGML_SDOT_PK_U8=0"; do printf "   %-20s" "$e"
+    a=$(vm); r=$(env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('pp512 %.1f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"); b=$(vm)
+    echo "$r   before: $a  after: $b"; done
+  printf "== tg128 @ d256: "; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+  echo "== memory after: $(free -m | awk '/^Mem:/{printf "used %s MB, available %s MB", $3, $7} /^Swap:/{printf ", swap used %s of %s MB", $3, $2}')" ;;
 dsTX)
   # round 6 correctness + kernels: (a) GGML_SDOT_PK_U8 (default 1): dense prefill weights pre-unpacked to bytes; (b) GGML_GDN_CHUNK
   # (default 64): chunked delta rule (phase 1 per head x 64-token chunk, phase 2 per 16-row block). (1) node check; (2) test-sdot
