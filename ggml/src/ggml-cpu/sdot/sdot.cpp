@@ -51,47 +51,71 @@ void ggml_sdot_mixer_op_compute(struct ggml_tensor *, int, int) {}
 #include <atomic>
 
 // GGML_SDOT_MOE_STAT=1: MoE prefill (MUL_MAT_ID, more than one token) phase times per thread and the tokens-per-expert histogram,
-// printed at exit. Phases: route (counting sort, thread 0), wait, quantize activations, wait, matmul. Thread 0 also counts the
-// kernel passes: 8-token passes (kern_g) and single-token remainder passes (T % 8 tokens, one weight pass each).
+// printed at exit, separately for calls with one activation row per token (gate / up) and one per slot (down). Phases: route,
+// wait, quantize activations, wait, matmul. The kern_p matmul is also timed per (expert, tile pair) item and binned by the expert's
+// token count: thread-us, per-core weight GB/s and per-core GOPS of each bin. Weight passes = token groups actually run.
 namespace moestat {
 static inline uint64_t now() { uint64_t v; __asm__ volatile("isb; mrs %0, cntvct_el0" : "=r"(v)); return v; }
 static inline double tick_us() { uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f)); return 1e6 / (double) f; }
 static bool on() { static const bool v = getenv("GGML_SDOT_MOE_STAT") && atoi(getenv("GGML_SDOT_MOE_STAT")); return v; }
-struct alignas(256) acc { double t[5]; uint64_t calls; };
-static acc g_acc[64];
-static uint64_t g_hist[10], g_tok, g_pass8, g_rem, g_ideal, g_calls, g_act;
+enum { NCLS = 5 };
+static const char * cls_nm[NCLS] = {"1 token", "2-7", "8-12", "13-24", "25+"};
+static inline int cls_of(int64_t c) { return c <= 1 ? 0 : c <= 7 ? 1 : c <= 12 ? 2 : c <= 24 ? 3 : 4; }
+struct alignas(256) acc { double t[5]; uint64_t calls; double ct[NCLS], cb[NCLS], co[NCLS]; uint64_t ci[NCLS]; };
+static acc g_acc[2][64];
+static uint64_t g_hist[2][10], g_tok[2], g_pkg[2], g_old[2], g_calls[2], g_act[2], g_K[2];
 static std::atomic<int> g_nth{0};
 static void dump() {
-    const int nth = g_nth.load(); if (!nth || !g_calls) return;
+    const int nth = g_nth.load(); if (!nth) return;
     const double tu = tick_us();
     const char * nm[5] = {"route: count", "wait + totals", "quantize", "wait 2", "matmul"};
-    fprintf(stderr, "== GGML_SDOT_MOE_STAT: %llu prefill MoE calls, %d threads; us per call\n", (unsigned long long) g_calls, nth);
-    for (int ph = 0; ph < 5; ph++) {
-        double mn = 1e30, mx = 0, sm = 0;
-        for (int t = 0; t < nth; t++) { const double v = g_acc[t].calls ? g_acc[t].t[ph] * tu / g_acc[t].calls : 0; mn = std::min(mn, v); mx = std::max(mx, v); sm += v; }
-        fprintf(stderr, "   %-18s mean %9.1f  min %9.1f  max %9.1f\n", nm[ph], sm / nth, mn, mx);
+    for (int kd = 0; kd < 2; kd++) {
+        const uint64_t C = g_calls[kd]; if (!C) continue;
+        fprintf(stderr, "== GGML_SDOT_MOE_STAT %s: %llu prefill MoE calls, K=%llu, %d threads; us per call\n",
+                kd ? "per-slot activation (down)" : "shared activation (gate/up)", (unsigned long long) C, (unsigned long long) (g_K[kd] / C), nth);
+        for (int ph = 0; ph < 5; ph++) {
+            double mn = 1e30, mx = 0, sm = 0;
+            for (int t = 0; t < nth; t++) { const acc & a = g_acc[kd][t]; const double v = a.calls ? a.t[ph] * tu / a.calls : 0; mn = std::min(mn, v); mx = std::max(mx, v); sm += v; }
+            fprintf(stderr, "   %-18s mean %9.1f  min %9.1f  max %9.1f\n", nm[ph], sm / nth, mn, mx);
+        }
+        const char * hb[10] = {"1", "2-3", "4-7", "8", "9-15", "16", "17-31", "32-63", "64-127", "128+"};
+        fprintf(stderr, "   active experts per call %.1f, tokens per active expert %.1f; experts by token count:", (double) g_act[kd] / C, (double) g_tok[kd] / std::max<uint64_t>(g_act[kd], 1));
+        for (int i = 0; i < 10; i++) fprintf(stderr, " %s:%.1f", hb[i], (double) g_hist[kd][i] / C);
+        fprintf(stderr, "\n   weight passes per call (token groups run): %.0f; old 8-token path would run %.0f\n", (double) g_pkg[kd] / C, (double) g_old[kd] / C);
+        double tt = 0; for (int t = 0; t < nth; t++) for (int c = 0; c < NCLS; c++) tt += g_acc[kd][t].ct[c];
+        if (tt > 0) {
+            fprintf(stderr, "   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %%peak(460.8)\n");
+            for (int c = 0; c < NCLS; c++) {
+                double t = 0, b = 0, o = 0; uint64_t it = 0;
+                for (int th = 0; th < nth; th++) { const acc & a = g_acc[kd][th]; t += a.ct[c]; b += a.cb[c]; o += a.co[c]; it += a.ci[c]; }
+                const double us = t * tu;
+                fprintf(stderr, "   %-9s %18.1f %15.1f  %5.1f%%  %9.2f  %9.1f  %6.1f%%\n", cls_nm[c], (double) it / C, us / C, 100.0 * t / tt,
+                        us > 0 ? b / us * 1e-3 : 0.0, us > 0 ? o / us * 1e-3 : 0.0, us > 0 ? o / us * 1e-3 / 460.8 * 100.0 : 0.0);
+            }
+        }
     }
-    const char * hb[10] = {"1", "2-3", "4-7", "8", "9-15", "16", "17-31", "32-63", "64-127", "128+"};
-    fprintf(stderr, "   active experts per call %.1f, tokens per active expert %.1f; experts by token count:", (double) g_act / g_calls, (double) g_tok / std::max<uint64_t>(g_act, 1));
-    for (int i = 0; i < 10; i++) fprintf(stderr, " %s:%.1f", hb[i], (double) g_hist[i] / g_calls);
-    fprintf(stderr, "\n   weight passes per call: 8-token %.0f + single-token remainder %.0f = %.0f (ceil(T/8) would be %.0f)\n",
-            (double) g_pass8 / g_calls, (double) g_rem / g_calls, (double) (g_pass8 + g_rem) / g_calls, (double) g_ideal / g_calls);
 }
-static void count(const int32_t * cnt, const int32_t * act, int na) {
-    g_calls++; g_act += na;
+static void count(const int32_t * cnt, const int32_t * act, int na, int tgp, int kd, int64_t K) {
+    g_calls[kd]++; g_act[kd] += na; g_K[kd] += (uint64_t) K;
     for (int k = 0; k < na; k++) {
         const int c = cnt[act[k]];
         const int b = c <= 1 ? 0 : c <= 3 ? 1 : c <= 7 ? 2 : c == 8 ? 3 : c <= 15 ? 4 : c == 16 ? 5 : c <= 31 ? 6 : c <= 63 ? 7 : c <= 127 ? 8 : 9;
-        g_hist[b]++; g_tok += c; g_pass8 += c / 8; g_rem += c % 8; g_ideal += (c + 7) / 8;
+        g_hist[kd][b]++; g_tok[kd] += c; g_old[kd] += c / 8 + c % 8;
+        g_pkg[kd] += tgp ? (c + tgp - 1) / tgp : c / 8 + c % 8;
     }
 }
-static void add(int ith, int nth, const uint64_t * ts) {
+static void add(int ith, int nth, const uint64_t * ts, int kd) {
     static std::atomic<bool> reg{false};
     if (!reg.exchange(true)) atexit(dump);
     if (nth > g_nth.load()) g_nth.store(nth);
     if (ith >= 64) return;
-    for (int i = 0; i < 5; i++) g_acc[ith].t[i] += (double) (ts[i + 1] - ts[i]);
-    g_acc[ith].calls++;
+    for (int i = 0; i < 5; i++) g_acc[kd][ith].t[i] += (double) (ts[i + 1] - ts[i]);
+    g_acc[kd][ith].calls++;
+}
+static void item(int ith, int kd, int64_t c, double ticks, double bytes, double ops) {
+    if (ith >= 64) return;
+    acc & a = g_acc[kd][ith]; const int k = cls_of(c);
+    a.ct[k] += ticks; a.cb[k] += bytes; a.co[k] += ops; a.ci[k]++;
 }
 }  // namespace moestat
 #include <cmath>
@@ -2026,6 +2050,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const bool g64 = sdot_is_g64(src0);
         const int tgp = pk_moe_on() ? pk_tg() : 0;   // kern_p: records in balanced token groups of <= tgp per expert
         const bool mst = moestat::on(); uint64_t ts[6] = {0, 0, 0, 0, 0, 0};
+        const int mkd = ne11 == 1 ? 0 : 1;   // moestat kind: shared activation (gate / up) or per-slot (down)
         if (mst) ts[0] = moestat::now();
         char * base = (char *) GGML_PAD((uintptr_t) params->wdata, 64);
         int32_t * cnt = (int32_t *) (base + L.cnt), * start = (int32_t *) (base + L.start), * nact = (int32_t *) (base + L.nact);
@@ -2058,7 +2083,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                     cnt[e] = c; start[e] = acc; acc += c; if (c) act[na++] = (int32_t) e;
                 }
                 *nact = na;
-                if (mst) moestat::count(cnt, act, na);
+                if (mst) moestat::count(cnt, act, na, tgp, mkd, nb * 32);
             }
             ggml_barrier(params->threadpool);
             if (mst) ts[2] = moestat::now();
@@ -2072,6 +2097,8 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 }
             // 2. quantize own tokens: gate / up (one activation row per token) once per block, copied to every selected expert
             alignas(64) uint8_t tmp[128];
+            alignas(256) static thread_local uint8_t qrow[16384];
+            static const bool qord = getenv("GGML_SDOT_MOE_QORD") && atoi(getenv("GGML_SDOT_MOE_QORD")) == 1;
             uint8_t * rb[64]; size_t rs[64];
             GGML_ASSERT(n_used <= 64);
             for (int64_t tk = tk0; tk < tk1; tk++) {
@@ -2079,7 +2106,18 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                     const pair_t & p = rows[pos[tk * n_used + s]];
                     rb[s] = rec + (size_t) start[p.e] * nb * 64 + rec_base(p.j, cnt[p.e], nb, tgp, rs[s]);
                 }
-                if (ne11 == 1) {
+                if (ne11 == 1 && qord && nb * 64 <= (int64_t) sizeof(qrow)) {
+                    // GGML_SDOT_MOE_QORD=1: the whole row into a local buffer first, then one strided copy stream per slot
+                    // (the default interleaves the 8 destinations block by block). Same records, bit-identical.
+                    const float * x = (const float *) ((const char *) src1->data + tk * src1->nb[2]);
+                    if (g64) for (int64_t b = 0; b < nb; b += 2) quant_rec_g2(x + b * 32, qrow + b * 64, qrow + (b + 1) * 64);
+                    else     for (int64_t b = 0; b < nb; b++) quant_rec(x + b * 32, qrow + b * 64);
+                    for (int64_t s = 0; s < n_used; s++) {
+                        uint8_t * d = rb[s]; const size_t st = rs[s];
+                        if (st == 64) memcpy(d, qrow, (size_t) nb * 64);
+                        else for (int64_t b = 0; b < nb; b++) memcpy(d + b * st, qrow + b * 64, 64);
+                    }
+                } else if (ne11 == 1) {
                     const float * x = (const float *) ((const char *) src1->data + tk * src1->nb[2]);
                     for (int64_t b = 0; b < nb; b += g64 ? 2 : 1) {
                         if (g64) quant_rec_g2(x + b * 32, tmp, tmp + 64); else quant_rec(x + b * 32, tmp);
@@ -2109,7 +2147,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 int32_t acc = 0, na = 0;
                 for (int64_t e = 0; e < n_exp; e++) { start[e] = acc; acc += cnt[e]; if (cnt[e]) act[na++] = (int32_t) e; }
                 *nact = na;
-                if (mst) moestat::count(cnt, act, na);
+                if (mst) moestat::count(cnt, act, na, tgp, mkd, nb * 32);
                 std::vector<int32_t> fill(n_exp, 0);
                 for (int64_t tk = 0; tk < n_tok; tk++)
                     for (int64_t s = 0; s < n_used; s++) {
@@ -2141,7 +2179,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const int G = sdot_groups(nth), gsz = nth / G, g = ith / gsz, w = ith % gsz;
         int64_t glo, ghi; group_range(N, G, g, glo, ghi);
         const int64_t qn = ghi - glo, W = (int64_t) *nact * qn;
-        if (qn == 0 || W == 0) { if (mst) { ts[5] = moestat::now(); moestat::add(ith, nth, ts); } return; }
+        if (qn == 0 || W == 0) { if (mst) { ts[5] = moestat::now(); moestat::add(ith, nth, ts, mkd); } return; }
         if (tgp) {
             // kern_p: items (expert, tile pair) of this CMG's tiles, split by cost (token count + fixed per-pair cost); every item
             // runs the expert's balanced token groups (<= tgp tokens, 2 tiles x group per register block)
@@ -2171,12 +2209,15 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 const uint8_t * wq = (const uint8_t *) src0->data + (size_t) e * src0->nb[2];
                 const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * 256);
                 const uint8_t * re = rec + (size_t) start[e] * nb * 64;
+                const uint64_t it0 = mst ? moestat::now() : 0;
                 for (int64_t k = 0; k < ng; k++) {
                     const int64_t s0 = pk_s(c, ng, k), wk = pk_s(c, ng, k + 1) - s0;
                     kp_get_md(md, rc, (int) wk)(wq, ws, rt, re + (size_t) s0 * nb * 64, yptr + start[e] + s0, 0, (int) nb, (int) nb, vlast, false, pf);
                 }
+                if (mst) moestat::item(ith, mkd, c, (double) (moestat::now() - it0), (double) rc * (double) src0->nb[2] / (double) N,
+                                       2.0 * 16.0 * rc * 32.0 * (double) nb * (double) c);
             }
-            if (mst) { ts[5] = moestat::now(); moestat::add(ith, nth, ts); }
+            if (mst) { ts[5] = moestat::now(); moestat::add(ith, nth, ts, mkd); }
             return;
         }
         int64_t a, b;
@@ -2215,7 +2256,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                                         yptr + start[e], 0, (int) nb, cnt[e]);
             i += run;
         }
-        if (mst) { ts[5] = moestat::now(); moestat::add(ith, nth, ts); }
+        if (mst) { ts[5] = moestat::now(); moestat::add(ith, nth, ts, mkd); }
     }
 };
 

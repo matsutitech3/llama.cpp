@@ -317,6 +317,40 @@ static void gdn_place(const ggml_tensor * dst, int64_t items, int64_t nth, int64
     }
 }
 
+// ---------------------------------------------------------------- GGML_GDN_STAT=1: multi-token (prefill) calls, per-thread busy time
+// of the delta rule (state placement included) and items per thread, printed at exit: is the 27% wait in the prefill op table
+// static imbalance (some threads own more rows) or something else?
+namespace gstat {
+static inline uint64_t now() { uint64_t v; __asm__ volatile("isb; mrs %0, cntvct_el0" : "=r"(v)); return v; }
+static bool on() { static const bool v = getenv("GGML_GDN_STAT") && atoi(getenv("GGML_GDN_STAT")); return v; }
+struct alignas(256) acc { double busy; uint64_t calls, items, tok; };
+static acc g[64];
+static std::atomic<int> g_nth{0};
+static void dump() {
+    const int nth = g_nth.load(); if (!nth || !g[0].calls) return;
+    uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f)); const double tu = 1e6 / (double) f;
+    double mn = 1e30, mx = 0, sm = 0; uint64_t imn = ~0ull, imx = 0;
+    for (int t = 0; t < nth; t++) {
+        const double v = g[t].calls ? g[t].busy * tu / g[t].calls : 0; mn = std::min(mn, v); mx = std::max(mx, v); sm += v;
+        const uint64_t i = g[t].calls ? g[t].items / g[t].calls : 0; imn = std::min(imn, i); imx = std::max(imx, i);
+    }
+    fprintf(stderr, "== GGML_GDN_STAT: %llu multi-token delta-rule calls, %.1f tokens per call, %d threads\n",
+            (unsigned long long) g[0].calls, (double) g[0].tok / g[0].calls, nth);
+    fprintf(stderr, "   busy us per call: mean %.1f  min %.1f  max %.1f  (max/mean %.2f); items per thread min %llu max %llu\n",
+            sm / nth, mn, mx, sm > 0 ? mx / (sm / nth) : 0.0, (unsigned long long) imn, (unsigned long long) imx);
+    fprintf(stderr, "   busy us per call by thread:");
+    for (int t = 0; t < nth; t++) fprintf(stderr, "%s%.0f", t % 12 ? " " : "\n     ", g[t].calls ? g[t].busy * tu / g[t].calls : 0.0);
+    fprintf(stderr, "\n");
+}
+static void add(int ith, int nth, double ticks, int64_t items, int64_t tok) {
+    static std::atomic<bool> reg{false};
+    if (!reg.exchange(true)) atexit(dump);
+    if (nth > g_nth.load()) g_nth.store(nth);
+    if (ith >= 64) return;
+    g[ith].busy += ticks; g[ith].calls++; g[ith].items += (uint64_t) items; g[ith].tok += (uint64_t) tok;
+}
+} // namespace gstat
+
 } // namespace
 
 bool ggml_gdn_sve_eligible(const struct ggml_tensor * dst) {
@@ -341,6 +375,9 @@ void ggml_gdn_sve_compute(const struct ggml_compute_params * params, struct ggml
     const int64_t items = nr * (S_v / RB);
     const int64_t nth = params->nth, ith = params->ith;
     const int64_t it0 = items * ith / nth, it1 = items * (ith + 1) / nth;
+    const int64_t ntok = V->ne[2];
+    const bool st = ntok > 1 && gstat::on();
+    const uint64_t t0 = st ? gstat::now() : 0;
     gdn_place(dst, items, nth, ith);
     switch (S_v / VL) {
         case 4: gdn_items<4>(params, dst, it0, it1); break;
@@ -348,6 +385,7 @@ void ggml_gdn_sve_compute(const struct ggml_compute_params * params, struct ggml
         case 8: gdn_items<8>(params, dst, it0, it1); break;
         default: GGML_ABORT("gdn: unsupported S_v");
     }
+    if (st) gstat::add((int) ith, (int) nth, (double) (gstat::now() - t0), it1 - it0, ntok);
 }
 
 #endif

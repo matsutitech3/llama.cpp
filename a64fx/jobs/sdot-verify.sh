@@ -1135,6 +1135,27 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsTQ)
+  # prefill diagnostics, round 2 (dsTP: MoE quantize 143 us per call, matmul 1074 us; GDN 71 ms per pass with 27% wait).
+  # (1) pp512 with GGML_SDOT_MOE_STAT (now split into gate/up calls with a shared activation row and down calls with one row per
+  # slot; matmul time per expert-size bin with per-core GB/s and GOPS; weight passes = token groups kern_p really runs) and
+  # GGML_GDN_STAT (delta-rule busy time per thread in prefill: static imbalance or something else); (2) the same with
+  # GGML_SDOT_MOE_QORD=1 (gate/up quantize: whole row first, then one copy stream per slot); (3) pp512 op table, all rows  ~10 min
+  st() { env "$@" GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 512 -n 0 -r 3 2>&1 >/dev/null | \
+    awk '/GGML_SDOT_MOE_STAT|GGML_GDN_STAT/{f=1} f' | head -n 60 | sed 's/^/   /'; }
+  echo "== pp512 stats, defaults (GGML_SDOT_MOE_STAT=1 GGML_GDN_STAT=1)"; st GGML_SDOT_MOE_STAT=1 GGML_GDN_STAT=1
+  echo "== pp512 MoE stats, GGML_SDOT_MOE_QORD=1"; st GGML_SDOT_MOE_STAT=1 GGML_SDOT_MOE_QORD=1
+  echo "== pp512 op table, defaults (per 4 prompts, all rows)"
+  GGML_OP_PROF_NAMES=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=4 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 5 2>&1 >/dev/null | \
+    awk '/=== GGML_OP_PROF \(/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | grep -vE "^SDOT|^$" | head -n 70 | cut -c1-150 | sed 's/^/   /' ;;
+dsTR)
+  # A/B of this round's knobs on one node: (1) test-sdot PK suite with GGML_SDOT_MOE_QORD=1 (must stay bit-identical);
+  # (2) pp512 r=3 mirrored: defaults / QORD=1 / GGML_GDN_NUMA=0 (is the state placement still worth anything in prefill) /
+  # QORD=1 / defaults                                                                                                       ~13 min
+  printf "== test-sdot PK, GGML_SDOT_MOE_QORD=1: "; GGML_SDOT_MOE_QORD=1 GGML_SDOT_Q4=1 SDOT_TEST_PK=1 timeout -s KILL 600 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; echo
+  echo "== pp512 tok/s by arm (-ub 512, r=3, mirrored)"
+  for e in "GGML_SDOT_PK=1" "GGML_SDOT_MOE_QORD=1" "GGML_GDN_NUMA=0" "GGML_SDOT_MOE_QORD=1" "GGML_SDOT_PK=1"; do printf "   %-22s" "$e"
+    env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('pp512 %.1f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"; done ;;
 dsTP)
   # prefill diagnostics for the next round: (1) which layers carry the PLE (its gather can overlap the layers before the first);
   # (2) the MoE prefill phases (route / quantize / waits / matmul, GGML_SDOT_MOE_STAT): MUL_MAT_ID runs 5.9 TOPS against 8.9 for
