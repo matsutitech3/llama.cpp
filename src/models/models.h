@@ -3218,6 +3218,8 @@ struct llama_model_qwen4exp : public llama_model_base {
         ggml_tensor * build_moe_engine(ggml_tensor * cur, int il);
         ggml_tensor * build_ffn_half(ggml_tensor * res_hc, int il);
         ggml_tensor * build_mixer_half(llm_graph_input_rs * inp, ggml_tensor * res_hc, ggml_tensor * inp_out_ids, int il, bool shadow = false);
+        ggml_tensor * build_mixer_half_rp(llm_graph_input_rs * inp, ggml_tensor * res_hc, int il, bool shadow,
+                ggml_tensor * conv_states_all, ggml_tensor * ssm_states_all, int64_t n_pend);
 
         // y_out / g_out non-null and the fused hc post available: the gated shared expert is not added here but returned for
         // build_hc_combine (shared expert output, gate logit)

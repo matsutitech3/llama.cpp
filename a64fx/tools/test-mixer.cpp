@@ -231,10 +231,122 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t Hk, int64_t Hv, int6
     return bad;
 }
 
+// MIXER_RP=1: the replay node (ggml_internal_sdot_mixer_rp, 1..4 tokens, rollback by replay) against the one-token node run token
+// by token: a verify-like sequence of ubatches, each first accepting some of the previous ubatch's tokens (rep_n), outputs of every
+// token, the committed recurrent state and the conv window compared after every ubatch
+static int run_rp(int64_t E, int64_t hc, int64_t n_lo, int64_t Hk, int64_t Hv, int64_t S, bool ba_q, std::vector<int> nths) {
+    const int64_t n_qkv = (2 * Hk + Hv) * S, n_z = Hv * S, Kd = Hv * S, dc = 4, ncv = dc - 1, n_pend = 4, head = 1;
+    ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
+    const ggml_type WT = GGML_TYPE_Q4_G64;
+    ggml_init_params ipw = { 32 * ggml_tensor_overhead(), nullptr, true };
+    ggml_context * cw = ggml_init(ipw), * cf = ggml_init(ipw);
+    ggml_tensor * wd = ggml_new_tensor_2d(cw, WT, hc * E, n_lo + hc), * wu = ggml_new_tensor_2d(cw, WT, n_lo, hc * E);
+    ggml_tensor * wq = ggml_new_tensor_2d(cw, WT, E, n_qkv + n_z), * wo = ggml_new_tensor_2d(cw, WT, Kd, E);
+    ggml_tensor * wba = ba_q ? ggml_new_tensor_2d(cw, WT, E, 2 * Hv) : ggml_new_tensor_2d(cf, GGML_TYPE_F32, E, 2 * Hv);
+    ggml_tensor * wn = ggml_new_tensor_2d(cf, GGML_TYPE_F32, E, hc), * dt = ggml_new_tensor_1d(cf, GGML_TYPE_F32, Hv), * A = ggml_new_tensor_1d(cf, GGML_TYPE_F32, Hv);
+    ggml_tensor * cwt = ggml_new_tensor_2d(cf, GGML_TYPE_F32, dc, n_qkv), * nw = ggml_new_tensor_1d(cf, GGML_TYPE_F32, S);
+    ggml_backend_buffer_t bw = ggml_backend_alloc_ctx_tensors_from_buft(cw, bs), bf = ggml_backend_alloc_ctx_tensors_from_buft(cf, ggml_backend_cpu_buffer_type());
+    auto setq = [&](ggml_tensor * t, float sc) { auto q = rand_q(WT, ggml_nrows(t), t->ne[0], sc); ggml_backend_tensor_set(t, q.data(), 0, q.size()); };
+    auto setf = [&](ggml_tensor * t, float m, float sd) { std::vector<float> v(ggml_nelements(t)); for (auto & x : v) x = m + frand(sd); ggml_backend_tensor_set(t, v.data(), 0, v.size() * 4); };
+    setq(wd, 0.05f); setq(wu, 0.05f); setq(wq, 0.05f); setq(wo, 0.05f);
+    if (ba_q) setq(wba, 0.05f); else setf(wba, 0.f, 0.05f);
+    setf(wn, 1.f, 0.1f); setf(dt, 0.f, 0.5f); setf(cwt, 0.f, 0.3f); setf(nw, 1.f, 0.1f);
+    std::vector<float> Av(Hv); for (auto & a : Av) a = -std::exp(frand(0.5f)); ggml_backend_tensor_set(A, Av.data(), 0, Hv * 4);
+    const float eps = 1e-6f;
+    std::vector<float> cs0(ncv * n_qkv), ss0(S * S * Hv);
+    for (auto & f : cs0) f = frand(0.5f);
+    for (auto & f : ss0) f = frand(0.05f);
+    // ubatches: {tokens, tokens of the previous ubatch accepted}
+    const std::vector<std::pair<int, int>> steps = { {1, 0}, {3, 0}, {3, 2}, {2, 3}, {4, 0}, {1, 4}, {2, 0}, {1, 1}, {4, 0}, {4, 4}, {3, 1} };
+    std::vector<std::vector<std::vector<float>>> xs_(steps.size());
+    for (size_t i = 0; i < steps.size(); i++) { xs_[i].resize(steps[i].first, std::vector<float>(E * hc)); for (auto & v : xs_[i]) for (auto & f : v) f = frand(1.0f); }
+    int bad = 0;
+    for (int nth : nths) {
+        ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+        ggml_backend_dev_t cpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
+        ggml_init_params ip = { (size_t) 256 << 20, nullptr, false };
+        ggml_context * c = ggml_init(ip);
+        // reference: the one-token node on its own (window-layout) states
+        ggml_tensor * x1 = ggml_new_tensor_3d(c, GGML_TYPE_F32, E, hc, 1);
+        ggml_tensor * rcs = ggml_new_tensor_1d(c, GGML_TYPE_F32, ncv * n_qkv), * rss = ggml_new_tensor_1d(c, GGML_TYPE_F32, S * S * Hv);
+        ggml_tensor * a8[8] = { x1, wd, wu, wq, wba, wo, rcs, rss };
+        ggml_tensor * mn = ggml_custom_4d(c, GGML_TYPE_F32, E, hc, 1, 1, a8, 8, nullptr, GGML_N_TASKS_MAX, (void *) GGML_SDOT_MIXER_OP_ID);
+        mn->op_params[GGML_INTERNAL_OP_PARAMS] = (int32_t) Hk; mn->op_params[GGML_INTERNAL_OP_PARAMS + 1] = (int32_t) Hv;
+        mn->op_params[GGML_INTERNAL_OP_PARAMS + 2] = (int32_t) S; memcpy(&mn->op_params[GGML_INTERNAL_OP_PARAMS + 3], &eps, 4);
+        static ggml_sdot_mixer_extra ex1; ex1 = { wn, dt, A, cwt, nw };
+        const uintptr_t ep1 = (uintptr_t) &ex1; memcpy(&mn->op_params[GGML_INTERNAL_OP_PARAMS + 4], &ep1, sizeof(ep1));
+        ggml_cgraph * g1 = ggml_new_graph(c); ggml_build_forward_expand(g1, mn);
+        // the replay node's cell: history [window | pending], state, pending k (src) and the pending v / gate+beta caches (2 cells)
+        ggml_tensor * hist = ggml_new_tensor_1d(c, GGML_TYPE_F32, n_qkv * (ncv + n_pend)), * ss = ggml_new_tensor_1d(c, GGML_TYPE_F32, S * S * Hv);
+        ggml_tensor * repn = ggml_new_tensor_1d(c, GGML_TYPE_I32, 1), * pk = ggml_new_tensor_2d(c, GGML_TYPE_F32, S * Hk * n_pend, 2);
+        ggml_tensor * spv = ggml_new_tensor_2d(c, GGML_TYPE_F32, S * Hv * n_pend, 2), * spgb = ggml_new_tensor_2d(c, GGML_TYPE_F32, Hv * 2 * n_pend, 2);
+        memset(hist->data, 0, ggml_nbytes(hist)); memset(pk->data, 0, ggml_nbytes(pk)); memset(spv->data, 0, ggml_nbytes(spv)); memset(spgb->data, 0, ggml_nbytes(spgb));
+        for (int64_t j = 0; j < ncv; j++) for (int64_t ch = 0; ch < n_qkv; ch++) ((float *) hist->data)[j * n_qkv + ch] = cs0[ch * ncv + j];
+        memcpy(ss->data, ss0.data(), ss0.size() * 4);
+        static ggml_sdot_mixer_rp_extra exr; exr = { wn, dt, A, cwt, nw, pk, spv, spgb, 0 };
+        ggml_tensor * xT[5] = {}, * nodes[5] = {}; ggml_cgraph * gT[5] = {};
+        for (int T = 1; T <= 4; T++) {
+            xT[T] = ggml_new_tensor_3d(c, GGML_TYPE_F32, E, hc, T);
+            ggml_tensor * a9[9] = { xT[T], wd, wu, wq, wba, wo, hist, ss, repn };
+            ggml_tensor * n = ggml_custom_4d(c, GGML_TYPE_F32, E, hc, T, 1, a9, 9, nullptr, GGML_N_TASKS_MAX, (void *) GGML_SDOT_MIXER_RP_OP_ID);
+            memcpy(n->op_params + GGML_INTERNAL_OP_PARAMS, mn->op_params + GGML_INTERNAL_OP_PARAMS, 4 * sizeof(int32_t));
+            const uintptr_t ep = (uintptr_t) &exr; memcpy(&n->op_params[GGML_INTERNAL_OP_PARAMS + 4], &ep, sizeof(ep));
+            n->op_params[GGML_INTERNAL_OP_PARAMS + 6] = (int32_t) n_pend; n->op_params[GGML_INTERNAL_OP_PARAMS + 7] = (int32_t) head;
+            if (!ggml_backend_dev_supports_op(cpu, n)) { printf("mixer_rp T=%d: supports_op NO\nFAILED\n", T); return 1; }
+            nodes[T] = n; gT[T] = ggml_new_graph(c); ggml_build_forward_expand(gT[T], n);
+        }
+        // reference states: committed (window layout) and the last kept ubatch's tokens
+        std::vector<float> ccs = cs0, css = ss0; std::vector<std::vector<float>> pend; bool kept = false;
+        auto ref_run = [&](const std::vector<float> & xv) { memcpy(x1->data, xv.data(), E * hc * 4); ggml_backend_graph_compute(be, g1); };
+        double worst = 0;
+        for (size_t si = 0; si < steps.size(); si++) {
+            const int T = steps[si].first, acc = kept ? steps[si].second : 0;
+            // reference: accept acc of the pending tokens into the committed state
+            memcpy(rcs->data, ccs.data(), ccs.size() * 4); memcpy(rss->data, css.data(), css.size() * 4);
+            for (int t = 0; t < acc; t++) ref_run(pend[t]);
+            memcpy(ccs.data(), rcs->data, ccs.size() * 4); memcpy(css.data(), rss->data, css.size() * 4);
+            std::vector<std::vector<float>> rout(T, std::vector<float>(E * hc));
+            for (int t = 0; t < T; t++) { ref_run(xs_[si][t]); memcpy(rout[t].data(), mn->data, E * hc * 4); }
+            const bool keep = T >= 2 && T <= n_pend;
+            if (!keep) { memcpy(ccs.data(), rcs->data, ccs.size() * 4); memcpy(css.data(), rss->data, css.size() * 4); }
+            // the replay node
+            ((int32_t *) repn->data)[0] = acc;
+            for (int t = 0; t < T; t++) memcpy((float *) xT[T]->data + t * E * hc, xs_[si][t].data(), E * hc * 4);
+            ggml_backend_graph_compute(be, gT[T]);
+            double eo = 0;
+            for (int t = 0; t < T; t++) {
+                std::vector<float> dn(E * hc), dr(E * hc);
+                for (int64_t i = 0; i < E * hc; i++) { dn[i] = ((const float *) nodes[T]->data)[t * E * hc + i] - xs_[si][t][i]; dr[i] = rout[t][i] - xs_[si][t][i]; }
+                eo = std::max(eo, rel_rms(dn.data(), dr.data(), dr.size()));
+            }
+            std::vector<float> win(ncv * n_qkv);
+            for (int64_t j = 0; j < ncv; j++) for (int64_t ch = 0; ch < n_qkv; ch++) win[ch * ncv + j] = ((const float *) hist->data)[j * n_qkv + ch];
+            const double ew = rel_rms(win.data(), ccs.data(), ccs.size()), es = rel_rms((const float *) ss->data, css.data(), css.size());
+            printf("  ubatch %zu: %d tokens, %d accepted (%s): block outputs %.2e, conv window %.2e, committed state %.2e\n", si, T, acc, keep ? "kept" : "committed", eo, ew, es);
+            worst = std::max(worst, std::max(eo, std::max(ew, es)));
+            kept = keep; pend = xs_[si];
+        }
+        const bool ok = worst < 2e-4;
+        printf("mixer_rp E=%lld hc=%lld Hk=%lld Hv=%lld beta/alpha %s nth=%d: worst %.2e %s\n", (long long) E, (long long) hc, (long long) Hk, (long long) Hv,
+               ba_q ? "q4_g64" : "F32", nth, worst, ok ? "OK" : "FAIL");
+        fflush(stdout);
+        bad += !ok;
+        ggml_free(c); ggml_backend_free(be);
+    }
+    ggml_backend_buffer_free(bw); ggml_backend_buffer_free(bf); ggml_free(cw); ggml_free(cf);
+    return bad;
+}
+
 int main() {
     ggml_time_init();
     const int reps = getenv("MIXER_BENCH") ? atoi(getenv("MIXER_BENCH")) : 0;
     int bad = 0;
+    if (getenv("MIXER_RP")) {
+        if (getenv("MIXER_SMALL")) { bad += run_rp(256, 4, 64, 2, 4, 128, false, {1, 8}); bad += run_rp(256, 4, 64, 2, 8, 128, true, {6}); }
+        else { bad += run_rp(2048, 4, 256, 16, 32, 128, true, {1, 12, 48}); }
+        printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
+        return bad != 0;
+    }
     if (getenv("MIXER_SMALL")) {
         bad += run(256, 4, 64, 2, 4, 128, false, {1, 4, 8}, 0);
         bad += run(512, 2, 128, 1, 2, 128, false, {8}, 0);

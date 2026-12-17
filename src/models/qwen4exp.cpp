@@ -1472,14 +1472,20 @@ ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half(llm_graph_input_rs *
     const int64_t hc = hparams.dsv4_hc_mult;
     auto no = [&](const char * why) -> ggml_tensor * {
         static int n = 0;
-        if (dbg && res_hc->ne[2] == 1 && n++ < 2) fprintf(stderr, "%s: layer %d: separate nodes (%s)\n", __func__, il, why);
+        if (dbg && res_hc->ne[2] <= 4 && n++ < 2) fprintf(stderr, "%s: layer %d: separate nodes (%s)\n", __func__, il, why);
         return nullptr;
     };
     if (!on || il < 0) return nullptr;
-    if (res_hc->ne[2] != 1 || ubatch.n_tokens != 1 || ubatch.n_seqs != 1) return nullptr;   // decode only
+    // rollback by replay (MTP / speculative verification): the replay node, 1..LLAMA_MIXER_RP_T (default 4) tokens of one sequence
+    static const int64_t rp_max = getenv("LLAMA_MIXER_RP_T") ? std::max(0, atoi(getenv("LLAMA_MIXER_RP_T"))) : 4;
+    const bool rp = cparams.rs_replay;
+    const int64_t T = rp ? (int64_t) ubatch.n_tokens : 1;
+    if (rp ? (T < 1 || T > std::min<int64_t>(rp_max, 4)) : ubatch.n_tokens != 1) return nullptr;   // decode (and verify passes) only
+    if (res_hc->ne[2] != T || ubatch.n_seqs != 1 || (int64_t) ubatch.n_seq_tokens != T) return nullptr;
     if (il == n_layer - 1 && crop_before_nextn(inp_out_ids)) return no("output rows cropped in this layer");
     if (!cparams.hc_engine || !cparams.fused_dsv4_hc_post_x || !cparams.fused_dsv4_hc_pre) return no("an engine or fusion is off");
-    if (cparams.rs_replay || cparams.n_rs_seq != 0 || inp->mctx->get_rs_snapshots()) return no("state replay or snapshots");
+    if (inp->mctx->get_rs_snapshots()) return no("state snapshots");
+    if (rp ? (cparams.n_rs_seq == 0 || !inp->has_rep || !inp->rep_n) : cparams.n_rs_seq != 0) return no("rollback without replay inputs");
     if (res_hc->type != GGML_TYPE_F32 || !ggml_is_contiguous(res_hc) || res_hc->ne[1] != hc) return no("streams not contiguous F32");
     if (loras && !loras->empty()) return no("LoRA");
     if (!L.wqkv_z || !L.ssm_beta_alpha_cat || !L.ssm_dt || !L.ssm_a || !L.ssm_conv1d || !L.ssm_norm || !L.ssm_out) return no("missing delta-net tensors");
@@ -1495,7 +1501,9 @@ ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half(llm_graph_input_rs *
     const int64_t hist = L.ssm_conv1d->ne[0] - 1;
     ggml_tensor * conv_states_all = inp->mctx->get_r_l(il);
     ggml_tensor * ssm_states_all  = inp->mctx->get_s_l(il);
-    if (conv_states_all->ne[0] != hist * n_qkv) return no("conv state row is not this convolution's state");
+    const int64_t n_pend = (int64_t) cparams.n_rs_seq + 1;
+    if (conv_states_all->ne[0] != (rp ? hist + n_pend : hist) * n_qkv) return no("conv state row is not this convolution's state");
+    if (rp) return build_mixer_half_rp(inp, res_hc, il, shadow, conv_states_all, ssm_states_all, n_pend);
     auto it = rs_rows.find(conv_states_all);
     if (it == rs_rows.end()) it = rs_rows.emplace(conv_states_all, build_rs(inp, conv_states_all, conv_states_all->ne[0], 1)).first;
     ggml_tensor * cst = it->second;
@@ -1526,6 +1534,66 @@ ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half(llm_graph_input_rs *
     if (dbg && !told[ok]) { told[ok] = true; fprintf(stderr, "%s: layer %d: %s\n", __func__, il, ok ? "mixer half as one SDOT node" : "mixer half not supported, using separate nodes"); }
     if (!ok) return nullptr;
     // the node writes the new states into the cells it read them from: nothing in this graph reads them afterwards
+    ggml_build_forward_expand(gf, node);
+    return node;
+}
+
+struct qwen4exp_mixer_rp_extra {   // = ggml_sdot_mixer_rp_extra
+    const ggml_tensor * hc_norm, * dt, * a, * conv_w, * norm_w, * spk, * spv, * spgb;
+    int64_t no_pend_store;
+};
+
+// the mixer half for T = 1..4 tokens with rollback by replay (see GGML_SDOT_MIXER_RP_OP_ID in ggml-cpu/sdot/sdot.h): the cell's conv
+// history [window | pending], its state, rep_n, and the pending input caches, which the node replays and rewrites as the separate
+// nodes of build_conv_state_replay / build_recurrent_attn_replay do
+ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half_rp(llm_graph_input_rs * inp, ggml_tensor * res_hc, const int il, bool shadow,
+        ggml_tensor * conv_states_all, ggml_tensor * ssm_states_all, int64_t n_pend) {
+    static const bool dbg = getenv("LLAMA_MOE_ENGINE_DEBUG") != nullptr;
+    const auto & L = model.layers[il];
+    const int64_t T = res_hc->ne[2];
+    ggml_tensor * spk = inp->mctx->get_spk_l(il), * spv = inp->mctx->get_spv_l(il), * spgb = inp->mctx->get_spgb_l(il);
+    if (!spk || !spv || !spgb || !spk->data || !spv->data || !spgb->data) {
+        if (dbg) fprintf(stderr, "%s: layer %d: separate nodes (pending input caches not allocated)\n", __func__, il);
+        return nullptr;
+    }
+    const uint32_t head = inp->mctx->get_head();
+    ggml_tensor * cst = build_rs(inp, conv_states_all, conv_states_all->ne[0], 1);
+    ggml_tensor * sst = build_rs(inp, ssm_states_all, hparams.n_embd_s(), 1);
+    // the pending caches are read and written through the extra (ggml_custom takes 9 sources): their gathers (cell moves, zeroing)
+    // are expanded here, before the node
+    ggml_build_forward_expand(gf, build_rs(inp, spk, spk->ne[0], 1));
+    ggml_build_forward_expand(gf, build_rs(inp, spv, spv->ne[0], 1));
+    ggml_build_forward_expand(gf, build_rs(inp, spgb, spgb->ne[0], 1));
+    if (shadow) { cst = ggml_dup(ctx0, cst); sst = ggml_dup(ctx0, sst); }   // LLAMA_MIXER_HALF=2: copies, the pending inputs untouched
+
+    static std::mutex mx; static std::deque<qwen4exp_mixer_rp_extra> pool;
+    qwen4exp_mixer_rp_extra want;
+    memset(&want, 0, sizeof(want));
+    want.hc_norm = L.hc_attn_norm; want.dt = L.ssm_dt; want.a = L.ssm_a; want.conv_w = L.ssm_conv1d; want.norm_w = L.ssm_norm;
+    want.spk = spk; want.spv = spv; want.spgb = spgb; want.no_pend_store = shadow ? 1 : 0;
+    const qwen4exp_mixer_rp_extra * ex = nullptr;
+    {
+        std::lock_guard<std::mutex> lk(mx);
+        for (const auto & e : pool) if (!memcmp(&e, &want, sizeof(want))) { ex = &e; break; }
+        if (!ex) { pool.push_back(want); ex = &pool.back(); }
+    }
+    ggml_tensor * args[9] = { res_hc, L.hc_attn_down_inject, L.hc_attn_up, L.wqkv_z, L.ssm_beta_alpha_cat, L.ssm_out, cst, sst, inp->rep_n };
+    static const char * id = "ggml_internal_sdot_mixer_rp";   // GGML_SDOT_MIXER_RP_OP_ID in ggml-cpu/sdot/sdot.h
+    ggml_tensor * node = ggml_custom_4d(ctx0, GGML_TYPE_F32, n_embd, hparams.dsv4_hc_mult, T, 1, args, 9, nullptr, GGML_N_TASKS_MAX, (void *) id);
+    node->op_params[GGML_INTERNAL_OP_PARAMS]     = (int32_t) hparams.ssm_n_group;
+    node->op_params[GGML_INTERNAL_OP_PARAMS + 1] = (int32_t) hparams.ssm_dt_rank;
+    node->op_params[GGML_INTERNAL_OP_PARAMS + 2] = (int32_t) hparams.ssm_d_state;
+    const float eps = hparams.f_norm_rms_eps;
+    memcpy(&node->op_params[GGML_INTERNAL_OP_PARAMS + 3], &eps, sizeof(float));
+    const uintptr_t exp = (uintptr_t) ex;
+    memcpy(&node->op_params[GGML_INTERNAL_OP_PARAMS + 4], &exp, sizeof(exp));
+    node->op_params[GGML_INTERNAL_OP_PARAMS + 6] = (int32_t) n_pend;
+    node->op_params[GGML_INTERNAL_OP_PARAMS + 7] = (int32_t) head;
+    ggml_backend_dev_t dev = ggml_backend_buft_get_device(ggml_backend_buffer_get_type(L.wqkv_z->buffer));
+    const bool ok = dev && ggml_backend_dev_supports_op(dev, node);
+    static bool told[2] = { false, false };
+    if (dbg && !told[ok]) { told[ok] = true; fprintf(stderr, "%s: layer %d: T=%lld: %s\n", __func__, il, (long long) T, ok ? "mixer half (replay) as one SDOT node" : "replay mixer half not supported, using separate nodes"); }
+    if (!ok) return nullptr;
     ggml_build_forward_expand(gf, node);
     return node;
 }

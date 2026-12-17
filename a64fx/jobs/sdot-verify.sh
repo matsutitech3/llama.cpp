@@ -1135,6 +1135,33 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsUK)
+  # MTP step 1: the delta-net mixer half of a verify pass as one node (GGML_SDOT_MIXER_RP, default on): 1..4 tokens, rollback by
+  # replay (the kept pending tokens replayed, state after the replay committed, new tokens' inputs stored pending) as the separate
+  # nodes do; each weight tile read once for all tokens. dsUI: a verify pass took ~4500 nodes, 25.2 ms for 2 tokens (decode 10.7).
+  # (1) node check; test-mixer replay sequences (vs the one-token node, model shapes); (2) LLAMA_MIXER_HALF=2: the replay node on
+  # copies next to the separate nodes, per-layer worst difference; (3) engines taken; (4) plain and MTP d1/d2/d3 on code:
+  # RP on / off / on (same greedy tokens: the accept counts must match); (5) MTP d2 op table and host / graph breakdown  ~20 min
+  printf "== node check (kern_g on L1 data, 48 x 200k calls; ~40%% normal): "; BK_TO=1 timeout -s KILL 120 $B/bench-kern 48 64 200000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  echo "== test-mixer replay node"; GGML_SDOT_Q4=1 MIXER_RP=1 timeout -s KILL 600 $B/test-mixer 2>&1 | grep -E "^mixer_rp|FAIL|ALL OK|supports_op" | sed 's/^/   /'
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] || { echo "target missing"; exit 0; }
+  mtp() { local out=$1 d=$2; shift 2
+    if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MTL --spec-type draft-mtp --spec-draft-n-max $d"; fi
+    (unset LLAMA_ARG_LOAD_MODE; env "$@" GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $ML $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1); }
+  echo "== LLAMA_MIXER_HALF=2 (replay node on copies vs the separate nodes), MTP d2 and d3"
+  for d in 2 3; do out=$(mktemp); mtp $out $d LLAMA_MIXER_HALF=2
+    printf "   d$d: %s | %s\n" "$(grep -E 'decoded' $out | sed 's/.*speed: *//')" "$(grep -E 'accept  ' $out | sed 's/.*accept *= *//')"
+    grep -E "mixer check: worst" $out | cut -c1-400 | sed 's/^/   /'; grep -E "mixer check: layer" $out | sort -k7 -g | tail -n 3 | sed 's/^/   /'; rm -f $out; done
+  echo "== engines taken in an MTP d2 run"; out=$(mktemp); mtp $out 2 LLAMA_MOE_ENGINE_DEBUG=1
+  grep -E "separate nodes|engine|half" $out | sort | uniq -c | sort -rn | head -n 12 | sed 's/^/   /'; rm -f $out
+  for arm in "GGML_SDOT_MIXER_RP=1" "GGML_SDOT_MIXER_RP=0" "GGML_SDOT_MIXER_RP=1"; do echo "== $arm"
+    for d in 0 1 2 3; do out=$(mktemp); mtp $out $d $arm
+      printf "   %-14s %s | %s\n" "$([ $d = 0 ] && echo plain || echo MTP d$d)" "$(grep -E 'decoded' $out | sed 's/.*speed: *//')" "$(grep -E 'accept  ' $out | sed 's/.*accept *= *//')"; rm -f $out; done; done
+  echo "== MTP d2: host / graph breakdown"; out=$(mktemp); mtp $out 2 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1
+  grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out
+  echo "== MTP d2, op table of the run (graphs 5-200, weight names)"; out=$(mktemp); mtp $out 2 GGML_OP_PROF_NAMES=1 GGML_OP_PROF=200 GGML_OP_PROF_SKIP=4
+  awk '/=== GGML_OP_PROF \(/{f=1} f' $out | grep -vE "^SDOT|^$" | head -n 40 | cut -c1-150 | sed 's/^/   /'; rm -f $out ;;
 dsUJ)
   # MTP step 0 (dsUI: MTP d1 67.0 tok/s at 88% accepted, d3 69.0 at 75%, plain ~93; verify graph ~4500 nodes, 27 ms at k=3):
   # (a) GGML_SDOT_Q8=1: the MTP head's q8_0 weights (attn_q / attn_output / hc down_inject) on SDOT int8 tiles, exact (were

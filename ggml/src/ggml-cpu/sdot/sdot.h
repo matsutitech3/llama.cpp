@@ -84,6 +84,24 @@ struct ggml_sdot_mixer_extra {   // same layout as the copy in src/models/qwen4e
 #define GGML_SDOT_MIXER_OP_ID "ggml_internal_sdot_mixer"
 bool ggml_sdot_mixer_op_supported(const struct ggml_tensor * op);
 void ggml_sdot_mixer_op_compute(struct ggml_tensor * dst, int ith, int nth);
+// The mixer half for 1..4 tokens with delta-net rollback by replay (MTP / speculative verification, cparams.rs_replay): the cache
+// cell keeps one committed state, the conv history as [window | pending] (channel-major columns of n_qkv: d_conv-1 window columns,
+// then n_pend pending columns) and the inputs of the last ubatch's tokens (k after L2, v, the log gate, beta). The node first replays
+// the rep_n kept pending tokens (state only), then runs its own T tokens, as ggml_gated_delta_net_ext and the conv-history store do:
+// keep (2 <= T <= n_pend): the state after the replay is committed, the new tokens' inputs stay pending; else the final state.
+// src: 0..5 as the one-token node (x F32 [E, hc, T]), 6 conv history F32 [n_qkv * (d_conv - 1 + n_pend)], 7 recurrent state F32
+// [S*S*Hv], 8 rep_n I32 [1] (ggml_custom takes 9 sources: the pending caches are in the extra). op_params as the one-token node,
+// [+4..+5] = const struct ggml_sdot_mixer_rp_extra *, [+6] = n_pend, [+7] = the cell index (head) of the pending caches. dst F32 [E, hc, T]
+struct ggml_sdot_mixer_rp_extra {   // same layout as the copy in src/models/qwen4exp.cpp
+    const struct ggml_tensor * hc_norm, * dt, * a, * conv_w, * norm_w;   // as ggml_sdot_mixer_extra
+    const struct ggml_tensor * spk;    // pending k cache F32 [S*Hk*n_pend, cells] (k after L2)
+    const struct ggml_tensor * spv;    // pending v cache F32 [S*Hv*n_pend, cells]
+    const struct ggml_tensor * spgb;   // pending gates, then betas F32 [Hv*2*n_pend, cells]
+    int64_t no_pend_store;             // 1: leave the pending inputs alone (LLAMA_MIXER_HALF=2 shadow node)
+};
+#define GGML_SDOT_MIXER_RP_OP_ID "ggml_internal_sdot_mixer_rp"
+bool ggml_sdot_mixer_rp_op_supported(const struct ggml_tensor * op);
+void ggml_sdot_mixer_rp_op_compute(struct ggml_tensor * dst, int ith, int nth);
 // the engine context of nth threads: print its GGML_MOE_PROF phase profile, or reset it
 void ggml_sdot_engine_prof(int nth, int reset);
 // prefill kernel issue-mix microbenchmark (L1-resident): ns per call of one 16-row tile x 8 tokens x nb 32-blocks
