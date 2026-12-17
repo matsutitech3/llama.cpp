@@ -1,4 +1,7 @@
 # Parts whose results Claude has not received yet: one "part commit" per line (commit = 7-char hash the part was pushed in).
 # collect-pending.sh prints the log of each, or says why it is missing. Claude updates this file with every revision.
 # Several commits (c1,c2): the part may run at either.
-dsUB 03d537a
+dsUC a07be8d
+dsUD a07be8d
+dsUE a07be8d
+dsUF a07be8d
