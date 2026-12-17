@@ -2536,10 +2536,12 @@ static inline float dot_f32(const float * a, const float * b, int64_t n) {
     // a time (dsST: phase A2, 8 router rows per thread, 10.8 us mean, 21 us for the slowest thread; 2 MB per layer)
     // GGML_DOT_PFD: prefetch distance in 256 B lines, paced one line per iteration (dsTH: 256 bulk L2 requests per thread at node
     // entry changed nothing, most of them dropped; the router rows still stream at ~3 GB/s per thread with 8 lines)
-    static const int64_t pfd = [] { const char * e = getenv("GGML_DOT_PFD"); return (int64_t) (e ? atoi(e) : 24); }();
-    for (int64_t j = 0; j < pfd * 64 && j < n; j += 64) __builtin_prefetch(a + j, 0, 3);
+    // dsTJ: L1 prefetches (pldl1keep) 8-48 lines ahead all ran the same: the L1 miss queue caps them. The SDOT kernels that stream at
+    // 13+ GB/s per thread use pldl2strm, tracked by the CMG's L2: same here, started at once for the first pfd lines, then one per step
+    static const int64_t pfd = [] { const char * e = getenv("GGML_DOT_PFD"); return (int64_t) (e ? atoi(e) : 32); }();
+    for (int64_t j = 0; j < pfd * 64 && j < n; j += 64) PF2(a + j);
     for (; i + 4 * vl <= n; i += 4 * vl) {
-        __builtin_prefetch(a + i + pfd * 64, 0, 3);
+        PF2(a + i + pfd * 64);
         s0 = svmla_f32_x(pt, s0, svld1_f32(pt, a + i), svld1_f32(pt, b + i));
         s1 = svmla_f32_x(pt, s1, svld1_f32(pt, a + i + vl), svld1_f32(pt, b + i + vl));
         s2 = svmla_f32_x(pt, s2, svld1_f32(pt, a + i + 2 * vl), svld1_f32(pt, b + i + 2 * vl));
@@ -3452,8 +3454,8 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         }
         const float scale = 1.0f / sqrtf((float) S);
         const int NV = (int) (S / 16);
-        // GGML_GDN_PFD: paced prefetch distance in row pairs (1 KB each), 0 = off. dsTH: the bulk L2 request at the conv step changed nothing
-        static const int64_t gpfd = [] { const char * e = getenv("GGML_GDN_PFD"); return (int64_t) (e ? atoi(e) : 8); }();
+        // GGML_GDN_PFD: paced L2 prefetch distance in row pairs (1 KB each), 0 = off (dsTJ: L1 prefetch did nothing). dsTH: the bulk L2 request at the conv step changed nothing
+        static const int64_t gpfd = [] { const char * e = getenv("GGML_GDN_PFD"); return (int64_t) (e ? atoi(e) : 16); }();
         alignas(256) float qn[512], kn[512];
         int64_t hprev = -1; float gq = 0, beta = 0, kq = 0; const float * v = nullptr;
         auto dot = [&](const float * a, const float * b) {
@@ -3486,7 +3488,7 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
                 float * sa = srow, * sb = srow + S;
                 if (gpfd > 0) {   // the row pair gpfd pairs ahead (same thread's range, contiguous): 4 lines, for store
                     const char * pa = (const char *) (srow + gpfd * 2 * S);
-                    __asm__ volatile("prfm pstl1keep, [%0]\n prfm pstl1keep, [%0, #256]\n prfm pstl1keep, [%0, #512]\n prfm pstl1keep, [%0, #768]" :: "r"(pa));
+                    __asm__ volatile("prfm pstl2keep, [%0]\n prfm pstl2keep, [%0, #256]\n prfm pstl2keep, [%0, #512]\n prfm pstl2keep, [%0, #768]" :: "r"(pa));
                 }
                 v_f32 ka = svdup_n_f32(0.0f), kb = ka, qa = ka, qb = ka;
                 for (int vv = 0; vv < NV; vv++) {

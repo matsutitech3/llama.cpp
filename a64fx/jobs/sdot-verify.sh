@@ -1116,6 +1116,22 @@ dsSE)
     if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MT --spec-type draft-mtp --spec-draft-n-max $d"; fi
     (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
     echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done ;;
+dsTK)
+  # (1) dsTJ: L1 prefetch 8-48 lines ahead did nothing for the router dots / delta rule (L1 miss queue). Now L2 streaming prefetch
+  # (pldl2strm / pstl2keep, as the SDOT kernels use): GGML_DOT_PFD 32 lines, GGML_GDN_PFD 16 row pairs vs both 0: tg128 mirrored,
+  # phase tables. (2) MTP d1 (dsSE: 138 draft-head graphs of ~159 nodes at 3.2 ms each, 2 per pass, ~6.3 ms of the ~30 ms pass):
+  # op table of the whole run with weight names, to split the draft head (MTP layer, its lm_head) from the 2-token verify       ~14 min
+  echo "== tg128 @ d256 tok/s (mirrored)"
+  for e in "GGML_DOT_PFD=32 GGML_GDN_PFD=16" "GGML_DOT_PFD=0 GGML_GDN_PFD=0" "GGML_DOT_PFD=0 GGML_GDN_PFD=0" "GGML_DOT_PFD=32 GGML_GDN_PFD=16"; do
+    printf "   %-34s" "$e"; env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+  done
+  echo "== engine phase tables, new defaults (GGML_MOE_PROF=1, d256, 96 tokens)"
+  GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 | grep -E "^persistent|A2:|A: wait|^mixer half|M5:" | sed 's/^/   /'
+  echo "== MTP d1, op table of the run (graphs 5-200, weight names)"
+  out=/tmp/dstk-$$.txt
+  (unset LLAMA_ARG_LOAD_MODE; GGML_OP_PROF_NAMES=1 GGML_OP_PROF=200 GGML_OP_PROF_SKIP=4 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $M $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 -md $MT --spec-type draft-mtp --spec-draft-n-max 1 > $out 2>&1)
+  grep -E "decoded|accept  " $out | sed 's/^/   /'
+  awk '/=== GGML_OP_PROF \(/{f=1} f' $out | grep -vE "^SDOT|^$" | head -n 40 | cut -c1-150 | sed 's/^/   /'; rm -f $out ;;
 dsTJ)
   # dsTH: bulk L2 requests at node entry (router rows) / conv step (state rows) changed nothing (92.5-93.5 all four ways): too many
   # outstanding requests at once, most dropped. Now paced: router dots prefetch GGML_DOT_PFD lines ahead (default 24, was 8), the delta
