@@ -88,6 +88,10 @@ static void gdn_items(const ggml_compute_params * params, ggml_tensor * dst, int
     // 256 B line 16 KB from the last; its write miss (line fill from HBM) held the 128-256 state stores behind it in the store buffer
     // (dsTT: ~1200 cycles per token per row block against a ~260-cycle compute bound).
     static const int pfw = [] { const char * e = getenv("GGML_GDN_PFW"); return e ? atoi(e) : 8; }();
+    // diagnostics for the pair kernel (bench only): GGML_GDN_BC=1 scalar-broadcast FMAs instead of ld1rq + indexed FMLA;
+    // GGML_GDN_NOOUT=1 skips the output stores (wrong results: timing only)
+    static const bool bc = [] { const char * e = getenv("GGML_GDN_BC"); return e && atoi(e) != 0; }();
+    static const bool noout = [] { const char * e = getenv("GGML_GDN_NOOUT"); return e && atoi(e) != 0; }();
 
     // GGML_GDN_PAIR=1 (default): column form for two items (row blocks) of the same head at once. One item's token step is a
     // ~300-cycle chain (32 dependent FMAs per accumulator); two independent items fill the FP pipes, and a thread's 5 or 6
@@ -144,11 +148,24 @@ static void gdn_items(const ggml_compute_params * params, ggml_tensor * dst, int
                 const v_f32 dA = svmul_n_f32_x(pg, svmls_f32_x(pg, svld1_f32(pg, vt + jA), gv, kSA), beta);
                 const v_f32 dB = svmul_n_f32_x(pg, svmls_f32_x(pg, svld1_f32(pg, vt + jB), gv, kSB), beta);
                 float * ao = attn_head + t * (S_v * H);
-                svst1_f32(pg, ao + jA, svmul_n_f32_x(pg, svmla_n_f32_x(pg, svmul_f32_x(pg, gv, qSA), dA, kq), scale));
-                svst1_f32(pg, ao + jB, svmul_n_f32_x(pg, svmla_n_f32_x(pg, svmul_f32_x(pg, gv, qSB), dB, kq), scale));
+                if (!noout) {
+                    svst1_f32(pg, ao + jA, svmul_n_f32_x(pg, svmla_n_f32_x(pg, svmul_f32_x(pg, gv, qSA), dA, kq), scale));
+                    svst1_f32(pg, ao + jB, svmul_n_f32_x(pg, svmla_n_f32_x(pg, svmul_f32_x(pg, gv, qSB), dB, kq), scale));
+                }
                 a0 = a1 = a2 = a3 = b0 = b1 = b2 = b3 = c0 = c1 = c2 = c3 = d0 = d1 = d2 = d3 = zero;
                 const bool nx = t + 1 < n_tokens;
                 const float * kn = nx ? tk(t + 1) : k, * qn = nx ? tq(t + 1) : q;
+                if (bc) {
+                    // same arithmetic, each k / kn / qn element as a broadcast scalar (ld1rw) and plain FMLA
+#define GDN_BC_COL(cc, AA, CC, SS, DD) { \
+                        v_f32 x = svld1_f32(pg, SS[cc]); x = svmla_n_f32_x(pg, svmul_f32_x(pg, x, gv), DD, k[cc]); svst1_f32(pg, SS[cc], x); \
+                        AA = svmla_n_f32_x(pg, AA, x, kn[cc]); CC = svmla_n_f32_x(pg, CC, x, qn[cc]); }
+                    for (int64_t c = 0; c < S_v; c += 4) {
+                        GDN_BC_COL(c, a0, c0, SA, dA) GDN_BC_COL(c + 1, a1, c1, SA, dA) GDN_BC_COL(c + 2, a2, c2, SA, dA) GDN_BC_COL(c + 3, a3, c3, SA, dA)
+                        GDN_BC_COL(c, b0, d0, SB, dB) GDN_BC_COL(c + 1, b1, d1, SB, dB) GDN_BC_COL(c + 2, b2, d2, SB, dB) GDN_BC_COL(c + 3, b3, d3, SB, dB)
+                    }
+#undef GDN_BC_COL
+                } else
                 for (int64_t c = 0; c < S_v; c += 4) {
                     const v_f32 k4 = svld1rq_f32(pg, k + c), kn4 = svld1rq_f32(pg, kn + c), qn4 = svld1rq_f32(pg, qn + c);
                     v_f32 s0 = svld1_f32(pg, SA[c]), s1 = svld1_f32(pg, SA[c + 1]), s2 = svld1_f32(pg, SA[c + 2]), s3 = svld1_f32(pg, SA[c + 3]);

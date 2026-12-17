@@ -5,6 +5,7 @@
 #include "ggml-backend.h"
 #include "ggml-cpu.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <random>
@@ -107,8 +108,39 @@ static int run(int S, int H, int Hk, int T, int B, int K, int mode, bool keep, i
     return ok ? 0 : 1;
 }
 
+// GDN_BENCH=1: timing of the prefill delta rule (K=1, column form), plain op. Shapes: one thread on 2 heads (16 row blocks; all
+// data in L2), one CMG (12 threads, 8 heads), the model's (48 threads, 32 heads, 16 key heads). Prints us per call and cycles per
+// token per row block at 2.0 GHz. Variants via GGML_GDN_PAIR / GGML_GDN_BC / GGML_GDN_NOOUT / GGML_GDN_PFW in the environment.
+static void bench(int H, int Hk, int T, int nth, int reps) {
+    const int S = 128;
+    ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+    ggml_init_params ip = { 64 << 20, nullptr, true };
+    ggml_context * c = ggml_init(ip);
+    ggml_tensor * q = ggml_new_tensor_4d(c, GGML_TYPE_F32, S, Hk, T, 1), * k = ggml_new_tensor_4d(c, GGML_TYPE_F32, S, Hk, T, 1);
+    ggml_tensor * v = ggml_new_tensor_4d(c, GGML_TYPE_F32, S, H, T, 1), * g = ggml_new_tensor_4d(c, GGML_TYPE_F32, 1, H, T, 1);
+    ggml_tensor * bt = ggml_new_tensor_4d(c, GGML_TYPE_F32, 1, H, T, 1), * st = ggml_new_tensor_4d(c, GGML_TYPE_F32, S, S, H, 1);
+    ggml_tensor * o = ggml_gated_delta_net(c, q, k, v, g, bt, st, 1);
+    ggml_cgraph * gr = ggml_new_graph(c); ggml_build_forward_expand(gr, o);
+    ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(c, be);
+    const float ks = 1.0f / std::sqrt((float) S);
+    auto fill = [&](ggml_tensor * t, float a, float b0) { std::vector<float> d(ggml_nelements(t)); for (auto & x : d) x = b0 + a * frand(); ggml_backend_tensor_set(t, d.data(), 0, d.size() * 4); };
+    fill(q, 1.f, 0); fill(k, ks, 0); fill(v, 1.f, 0); fill(g, 0.25f, -0.25f); fill(bt, 0.4f, 0.5f); fill(st, 0.5f, 0);
+    ggml_backend_graph_compute(be, gr); ggml_backend_graph_compute(be, gr);
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int r = 0; r < reps; r++) ggml_backend_graph_compute(be, gr);
+    const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / reps;
+    const double items = H * (S / 16.0) / nth;
+    printf("GDN bench H=%d Hk=%d T=%d nth=%d: %.1f us per call, %.0f cycles per token per row block (2.0 GHz, %.2f blocks per thread)\n",
+           H, Hk, T, nth, us, us * 2000.0 / (T * items), items);
+    ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be);
+}
+
 int main() {
     setvbuf(stdout, nullptr, _IOLBF, 0);
+    if (getenv("GDN_BENCH")) {
+        bench(2, 1, 512, 1, 20); bench(8, 4, 512, 12, 20); bench(32, 16, 512, 48, 20);
+        return 0;
+    }
     int bad = 0;
     const char * q = getenv("GDN_TEST_QUICK");   // emulator: only the column-form cases at 8 threads
     if (q) {

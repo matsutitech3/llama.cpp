@@ -1135,6 +1135,18 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsTW)
+  # delta rule diagnosis. dsTV: busy 1597 us per call (store prefetch: -4% only), ~1150 cycles per token per row block against a
+  # ~260-cycle FP bound, so not the output-store miss. (1) node check; (2) test-gdn with GGML_GDN_BC=1 (scalar-broadcast FMAs
+  # instead of ld1rq + indexed FMLA); (3) test-gdn bench (cache-resident: 1 thread x 2 heads; 1 CMG x 8 heads; model shape 48 x
+  # 32 heads) for: default (pair), PAIR=0, BC=1, NOOUT=1 (no output stores), PFW=0; (4) pp512 r=3 mirrored: default / BC=1  ~11 min
+  printf "== node check (kern_g on L1 data; fx04 40%%, fx03 36%%): "; timeout -s KILL 120 $B/bench-kern 48 64 20000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  printf "== test-gdn GGML_GDN_BC=1: "; GGML_GDN_BC=1 timeout -s KILL 600 $B/test-gdn 2>&1 | grep -E "FAIL|ALL OK" | head -n 4 | tr '\n' ' '; echo
+  for e in "GGML_GDN_PAIR=1" "GGML_GDN_PAIR=0" "GGML_GDN_BC=1" "GGML_GDN_NOOUT=1" "GGML_GDN_PFW=0"; do echo "== GDN bench, $e"
+    env $e GDN_BENCH=1 timeout -s KILL 300 $B/test-gdn 2>&1 | grep "GDN bench" | sed 's/^/   /'; done
+  echo "== pp512 tok/s by arm (-ub 512, r=3, mirrored)"
+  for e in "GGML_GDN_BC=0" "GGML_GDN_BC=1" "GGML_GDN_BC=1" "GGML_GDN_BC=0"; do printf "   %-22s" "$e"
+    env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('pp512 %.1f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"; done ;;
 dsTU)
   # prefill round 4, A/B on one node. New defaults (prefetch only, results unchanged): (a) GGML_GDN_PFW=8: the delta rule's output
   # line 8 tokens ahead is prefetched for store (each token writes a fresh line 16 KB from the last; dsTT ~1200 cycles per token
