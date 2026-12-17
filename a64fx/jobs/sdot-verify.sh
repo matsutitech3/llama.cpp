@@ -1135,6 +1135,30 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsUI)
+  # MTP diagnosis with today's decode (93.6 tok/s). GPUs: a k-token verify pass costs ~1 decode step; here dsTL measured a 2-token
+  # pass at 20-23 ms vs 10.7. (1) node check; (2) k-token pass ms at d256, k=1..4; (3) plain decode and MTP d1/d2/d3 on code with
+  # the host / graph breakdown (LLAMA_DECODE_PROF, GGML_CPU_PLAN_PROF); (4) which engines MTP passes take (LLAMA_MOE_ENGINE_DEBUG);
+  # (5) op table of an MTP d2 run (graphs 5-200, weight names)                                                              ~16 min
+  printf "== node check (kern_g on L1 data, 48 x 200k calls; ~40%% normal): "; BK_TO=1 timeout -s KILL 120 $B/bench-kern 48 64 200000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] || { echo "target missing"; exit 0; }
+  BL="${BENCH0/-m $M/-m $ML}"
+  printf "== k-token pass at d256: "
+  (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BL -p 1,2,3,4 -n 0 -d 256 -r 10 -o jsonl 2>/dev/null) | python3 -c "
+import sys, json
+r = [json.loads(l) for l in sys.stdin if l.startswith('{')]
+print('  '.join('k=%d %.2f ms' % (d['n_prompt'], 1000.0 * d['n_prompt'] / d['avg_ts']) for d in r))"
+  for d in 0 1 2 3; do out=$(mktemp)
+    if [ $d = 0 ]; then a="--spec-type none"; else a="-md $MTL --spec-type draft-mtp --spec-draft-n-max $d"; fi
+    (unset LLAMA_ARG_LOAD_MODE; GGML_SDOT_NUMA_MOVE=1 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1 timeout -s KILL 600 $S -m $ML $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $a > $out 2>&1)
+    echo "-- MTP draft $d (0 = no drafter)"; grep -E "decoded|accept  |GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out; done
+  echo "== engines taken in an MTP d2 run (first messages)"; out=$(mktemp)
+  (unset LLAMA_ARG_LOAD_MODE; LLAMA_MOE_ENGINE_DEBUG=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $ML $PIN -p "$(printf "$CODE")" -n 32 --temp 0 --top-k 1 -c 2048 -md $MTL --spec-type draft-mtp --spec-draft-n-max 2 > $out 2>&1)
+  grep -E "separate nodes|engine|half" $out | sort | uniq -c | sort -rn | head -n 12 | sed 's/^/   /'; rm -f $out
+  echo "== MTP d2, op table of the run (graphs 5-200, weight names)"; out=$(mktemp)
+  (unset LLAMA_ARG_LOAD_MODE; GGML_OP_PROF_NAMES=1 GGML_OP_PROF=200 GGML_OP_PROF_SKIP=4 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $ML $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 -md $MTL --spec-type draft-mtp --spec-draft-n-max 2 > $out 2>&1)
+  awk '/=== GGML_OP_PROF \(/{f=1} f' $out | grep -vE "^SDOT|^$" | head -n 45 | cut -c1-150 | sed 's/^/   /'; rm -f $out ;;
 dsUG)
   # small prefill items, A/B on one node. New defaults: (a) GGML_ARGSORT_TOPK=1: an ARGSORT read only through a first-k view (MoE
   # top-8 of 256) is a partial sort, same k entries (dsTV: 186 us per call); (b) GGML_FUSE_GLU_PP_DENSE=1: prefill dense gate + up
