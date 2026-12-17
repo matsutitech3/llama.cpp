@@ -1135,6 +1135,26 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsUJ)
+  # MTP step 0 (dsUI: MTP d1 67.0 tok/s at 88% accepted, d3 69.0 at 75%, plain ~93; verify graph ~4500 nodes, 27 ms at k=3):
+  # (a) GGML_SDOT_Q8=1: the MTP head's q8_0 weights (attn_q / attn_output / hc down_inject) on SDOT int8 tiles, exact (were
+  # CPU_REPACK at 0.11-0.14 TOPS, ~2.3 ms per d2 step); (b) GGML_TOPK_SPLIT=1: vocabulary TOP_K split over the threads (was one
+  # thread, 233 us, 4 per step). (1) node check; tests (q8_0 dense, top-k); (2) MTP d1/d2/d3 on code: defaults / Q8=0 /
+  # TOPK_SPLIT=0 / defaults, plain decode in between; (3) op table of an MTP d2 run                                         ~22 min
+  printf "== node check (kern_g on L1 data, 48 x 200k calls; ~40%% normal): "; BK_TO=1 timeout -s KILL 120 $B/bench-kern 48 64 200000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  printf "== test-sdot q8_0: "; GGML_SDOT_Q4=1 SDOT_TEST_Q8=1 timeout -s KILL 300 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; echo
+  printf "== test-sdot top-k: "; SDOT_TEST_TOPK=1 timeout -s KILL 300 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; echo
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] || { echo "target missing"; exit 0; }
+  run() { local tag="$1"; shift; out=$(mktemp)
+    (unset LLAMA_ARG_LOAD_MODE; env "$@" GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $ML $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 $SPEC > $out 2>&1)
+    printf "   %-34s %s | %s\n" "$tag" "$(grep -E 'decoded' $out | sed 's/.*speed: *//')" "$(grep -E 'accept  ' $out | sed 's/.*accept *= *//')"; rm -f $out; }
+  for arm in "GGML_SDOT_Q8=1" "GGML_SDOT_Q8=0" "GGML_TOPK_SPLIT=0" "GGML_SDOT_Q8=1"; do echo "== $arm"
+    SPEC="--spec-type none"; run "plain decode" $arm
+    for d in 1 2 3; do SPEC="-md $MTL --spec-type draft-mtp --spec-draft-n-max $d"; run "MTP d$d" $arm; done; done
+  echo "== MTP d2, op table of the run (graphs 5-200, weight names)"; out=$(mktemp)
+  (unset LLAMA_ARG_LOAD_MODE; GGML_OP_PROF_NAMES=1 GGML_OP_PROF=200 GGML_OP_PROF_SKIP=4 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $ML $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 -md $MTL --spec-type draft-mtp --spec-draft-n-max 2 > $out 2>&1)
+  awk '/=== GGML_OP_PROF \(/{f=1} f' $out | grep -vE "^SDOT|^$" | head -n 40 | cut -c1-150 | sed 's/^/   /'; rm -f $out ;;
 dsUI)
   # MTP diagnosis with today's decode (93.6 tok/s). GPUs: a k-token verify pass costs ~1 decode step; here dsTL measured a 2-token
   # pass at 20-23 ms vs 10.7. (1) node check; (2) k-token pass ms at d256, k=1..4; (3) plain decode and MTP d1/d2/d3 on code with

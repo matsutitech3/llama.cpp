@@ -9132,6 +9132,32 @@ static void ggml_compute_forward_top_k_f32(
 
     const int top_k = ne0;
 
+    // few long rows (sampling over the vocabulary: 1-4 rows of 248k, dsUI: 233 us each on one thread while 47 wait): every thread
+    // takes the top k of its slice, then thread 0 picks the top k of the nth*k candidates (GGML_TOPK_SPLIT=0: one thread per row)
+    static const bool split_on = !(getenv("GGML_TOPK_SPLIT") && atoi(getenv("GGML_TOPK_SPLIT")) == 0);
+    if (split_on && nth > 1 && nr < nth && ne00 >= 8192 && top_k <= 64 && ne00 / nth >= top_k) {
+        int32_t * cand = (int32_t *) params->wdata;                                  // nth * top_k candidates
+        const int64_t c0 = ne00 * ith / nth, c1 = ne00 * (ith + 1) / nth, csz = (ne00 + nth - 1) / nth;
+        int32_t * loc = cand + (int64_t) nth * 64 + (csz + 16) * ith;                // this thread's slice indices
+        for (int64_t i = 0; i < nr; i++) {
+            const float * src_data = (float *)((char *) src0->data + i*nb01);
+            const int64_t n = c1 - c0;
+            for (int64_t j = 0; j < n; j++) loc[j] = (int32_t) (c0 + j);
+            std::partial_sort(loc, loc + top_k, loc + n, cmp_top_k{src_data});
+            std::copy(loc, loc + top_k, cand + (int64_t) ith * top_k);
+            ggml_barrier(params->threadpool);
+            if (ith == 0) {
+                const int64_t nc = (int64_t) nth * top_k;
+                std::partial_sort(cand, cand + top_k, cand + nc, cmp_top_k{src_data});
+                int32_t * dst_data = (int32_t *)((char *) dst->data + i*nb1);
+                std::copy(cand, cand + top_k, dst_data);
+                if (top_k > 1) std::swap(dst_data[0], dst_data[1]);   // as below: the order is not important
+            }
+            ggml_barrier(params->threadpool);
+        }
+        return;
+    }
+
     int32_t * tmp = (int32_t *) params->wdata + (ne00 + CACHE_LINE_SIZE_F32) * ith;
 
     for (int64_t i = ith; i < nr; i += nth) {

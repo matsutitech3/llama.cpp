@@ -15,14 +15,14 @@ extern "C" ggml_backend_buffer_type_t ggml_backend_cpu_sdot_buffer_type(void);
 static std::mt19937 rng(1234);
 static float frand() { return std::uniform_real_distribution<float>(-1.f, 1.f)(rng); }
 
-static bool g_bf16 = false, g_q6 = false, g_g64 = false, g_bcast = false;   // g_bcast: MUL_MAT_ID input has one row per token (ne11 = 1), as gate/up do
+static bool g_bf16 = false, g_q6 = false, g_q8 = false, g_g64 = false, g_bcast = false;   // g_bcast: MUL_MAT_ID input has one row per token (ne11 = 1), as gate/up do
 static int run(bool moe, int K, int M, int E, int n_used, int T, int nth) {
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
     ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
     if (!bs) { printf("sdot buffer type unavailable\n"); return 1; }
     const size_t mem = 1 << 20;
     std::vector<float> wf((size_t) K * M * (moe ? E : 1)); for (auto & v : wf) v = frand();
-    const ggml_type WT = g_bf16 ? GGML_TYPE_BF16 : g_q6 ? GGML_TYPE_Q6_K : g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
+    const ggml_type WT = g_bf16 ? GGML_TYPE_BF16 : g_q6 ? GGML_TYPE_Q6_K : g_q8 ? GGML_TYPE_Q8_0 : g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
     std::vector<uint8_t> wq(ggml_row_size(WT, K) * M * (moe ? E : 1));
     if (g_bf16) ggml_fp32_to_bf16_row(wf.data(), (ggml_bf16_t *) wq.data(), (int64_t) wf.size());
     else ggml_quantize_chunk(WT, wf.data(), wq.data(), 0, (int64_t) M * (moe ? E : 1), K, nullptr);
@@ -55,9 +55,9 @@ static int run(bool moe, int K, int M, int E, int n_used, int T, int nth) {
     double se = 0, sr = 0, mx = 0;
     for (size_t i = 0; i < out[0].size(); i++) { double d = out[0][i] - out[1][i]; se += d * d; sr += (double) out[0][i] * out[0][i]; mx = std::max(mx, std::fabs(d)); }
     const double rel = std::sqrt(se / (sr + 1e-30));
-    printf("%s%s%s%s K=%d M=%d E=%d used=%d T=%d nth=%d  rel_rms_err=%.2e max_abs=%.3g  %s\n", g_bf16 ? "[bf16] " : g_q6 ? "[q6_K] " : "", g_g64 ? "[q4_g64] " : "", g_bcast ? "[ne11=1] " : "", moe ? "MUL_MAT_ID" : "MUL_MAT   ", K, M, E, n_used, T, nth, rel, mx, rel < ((g_bf16 || g_q6) ? 3e-2 : 1e-2) ? "OK" : "FAIL");
+    printf("%s%s%s%s K=%d M=%d E=%d used=%d T=%d nth=%d  rel_rms_err=%.2e max_abs=%.3g  %s\n", g_bf16 ? "[bf16] " : g_q6 ? "[q6_K] " : g_q8 ? "[q8_0] " : "", g_g64 ? "[q4_g64] " : "", g_bcast ? "[ne11=1] " : "", moe ? "MUL_MAT_ID" : "MUL_MAT   ", K, M, E, n_used, T, nth, rel, mx, rel < ((g_bf16 || g_q6 || g_q8) ? 3e-2 : 1e-2) ? "OK" : "FAIL");
     ggml_backend_free(be);
-    return rel < ((g_bf16 || g_q6) ? 3e-2 : 1e-2) ? 0 : 1;
+    return rel < ((g_bf16 || g_q6 || g_q8) ? 3e-2 : 1e-2) ? 0 : 1;
 }
 
 // gate + up + SwiGLU graph (decode): stock path on plain weights vs sdot weights with GGML_FUSE_GLU=1 (one fused node)
@@ -254,6 +254,33 @@ static int run_topk(int ne0, int nr, int k, int nth) {
     return bad ? 1 : 0;
 }
 
+// ggml_top_k on vocabulary-sized rows (sampling): the selected set vs a reference (the op leaves the order unspecified)
+static int run_topk_vocab(int ne0, int nr, int k, int nth) {
+    ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+    ggml_init_params ip = { 1 << 20, nullptr, true };
+    ggml_context * c = ggml_init(ip);
+    ggml_tensor * x = ggml_new_tensor_2d(c, GGML_TYPE_F32, ne0, nr);
+    ggml_tensor * o = ggml_top_k(c, x, k);
+    ggml_cgraph * g = ggml_new_graph(c); ggml_build_forward_expand(g, o);
+    ggml_backend_buffer_t b = ggml_backend_alloc_ctx_tensors(c, be);
+    std::vector<float> xf((size_t) ne0 * nr); for (auto & v : xf) v = frand() * 10.f;
+    ggml_backend_tensor_set(x, xf.data(), 0, xf.size() * 4);
+    ggml_backend_graph_compute(be, g);
+    std::vector<int32_t> got((size_t) k * nr); ggml_backend_tensor_get(o, got.data(), 0, got.size() * 4);
+    int bad = 0;
+    for (int r = 0; r < nr; r++) {
+        const float * xr = &xf[(size_t) r * ne0];
+        std::vector<int> idx(ne0); for (int j = 0; j < ne0; j++) idx[j] = j;
+        std::partial_sort(idx.begin(), idx.begin() + k, idx.end(), [&](int a, int b2) { return xr[a] > xr[b2]; });
+        std::vector<int> ref(idx.begin(), idx.begin() + k), gt(got.begin() + (size_t) r * k, got.begin() + (size_t) (r + 1) * k);
+        std::sort(ref.begin(), ref.end()); std::sort(gt.begin(), gt.end());
+        bad += ref != gt;
+    }
+    printf("top_k vocab ne0=%d rows=%d k=%d nth=%d  %s\n", ne0, nr, k, nth, bad ? "FAIL" : "OK");
+    ggml_backend_buffer_free(b); ggml_free(c); ggml_backend_free(be);
+    return bad ? 1 : 0;
+}
+
 // batching of independent decode matmuls (GGML_BATCH): graph with a node jumped over (a2, a3), a GLU triple, an f32 GEMV, a MoE
 // one-token matmul and a matmul that depends on a jumped node; gallocr reuses intermediate buffers. Reference: stock weights, 1 thread.
 static int run_batch(int nth, int K) {
@@ -378,8 +405,15 @@ int main() {
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
         return bad != 0;
     }
+    if (getenv("SDOT_TEST_Q8")) {   // q8_0 weights on SDOT int8 tiles (MTP head), dense, decode and verify sizes
+        g_q8 = true;
+        for (int nth : {4, 8}) for (int T : {1, 2, 3, 4, 9}) { bad += run(false, 256, 64, 0, 0, T, nth); bad += run(false, 512, 260, 0, 0, T, nth); }
+        g_q8 = false;
+        printf(bad ? "FAILURES: %d\n" : "ALL OK\n", bad); return bad ? 1 : 0;
+    }
     if (getenv("SDOT_TEST_TOPK")) {
         bad += run_topk(256, 512, 8, 8); bad += run_topk(256, 37, 8, 5); bad += run_topk(128, 64, 6, 3); bad += run_topk(256, 1, 8, 1);
+        bad += run_topk_vocab(248320, 1, 40, 8); bad += run_topk_vocab(248320, 3, 8, 8); bad += run_topk_vocab(100000, 1, 1, 5); bad += run_topk_vocab(248320, 2, 40, 1);
         printf(bad ? "FAILURES: %d\n" : "ALL OK\n", bad); return bad ? 1 : 0;
     }
     if (getenv("SDOT_TEST_GLUPP")) {   // prefill gate + up + SwiGLU fused node (needs GGML_SDOT_Q4=1 for the PK path)

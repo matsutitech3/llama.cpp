@@ -1419,6 +1419,11 @@ static bool sdot_eligible(const struct ggml_tensor * t) {
     } else if (t->type == GGML_TYPE_Q6_K) {
         static const bool on = !(getenv("GGML_SDOT_Q6") && atoi(getenv("GGML_SDOT_Q6")) == 0);
         if (!on || t->ne[2] != 1) return false;
+    } else if (t->type == GGML_TYPE_Q8_0) {
+        // q8_0 is the int8-tile format already (fp16 scale per 32, int8 values): converted exactly (dsUI: the MTP head's q8_0
+        // attention / hc weights ran on CPU_REPACK at 0.11-0.14 TOPS, ~2.3 ms per d2 step). GGML_SDOT_Q8=0: off
+        static const bool on = !(getenv("GGML_SDOT_Q8") && atoi(getenv("GGML_SDOT_Q8")) == 0);
+        if (!on || t->ne[2] != 1) return false;
     } else if (t->type == GGML_TYPE_Q4_G64) {
         static const bool on = !(getenv("GGML_SDOT_G64") && atoi(getenv("GGML_SDOT_G64")) == 0);
         if (!on || t->ne[0] % 64) return false;
@@ -1430,7 +1435,7 @@ static bool sdot_eligible(const struct ggml_tensor * t) {
     return true;
 }
 
-static inline bool sdot_is_q8(const struct ggml_tensor * t) { return t->type == GGML_TYPE_BF16 || t->type == GGML_TYPE_Q6_K; }
+static inline bool sdot_is_q8(const struct ggml_tensor * t) { return t->type == GGML_TYPE_BF16 || t->type == GGML_TYPE_Q6_K || t->type == GGML_TYPE_Q8_0; }
 static inline bool sdot_is_g64(const struct ggml_tensor * t) { return t->type == GGML_TYPE_Q4_G64; }
 static inline int sdot_mode(const struct ggml_tensor * t) { return sdot_is_q8(t) ? 1 : sdot_is_g64(t) ? 2 : 0; }
 
@@ -1523,6 +1528,16 @@ static void sdot_convert(struct ggml_tensor * t, const void * data) {
                             for (int64_t bk = 0; bk < nb; bk++) {
                                 ws[(size_t) (rt * nb + bk) * 16 + r] = 0;
                                 for (int g = 0; g < 8; g++) memset(wq + (size_t) (rt * nb + bk) * WBK + 64 * g + 4 * r, 0, 4);
+                            }
+                            continue;
+                        }
+                        if (t->type == GGML_TYPE_Q8_0) {   // exact: same scale, same int8 values
+                            const block_q8_0 * qb = (const block_q8_0 *) data + (size_t) row * nb;
+                            for (int64_t bk = 0; bk < nb; bk++) {
+                                uint16_t dbits; memcpy(&dbits, &qb[bk].d, 2);
+                                ws[(size_t) (rt * nb + bk) * 16 + r] = dbits;
+                                uint8_t * wt = wq + (size_t) (rt * nb + bk) * WBK;
+                                for (int g = 0; g < 8; g++) memcpy(wt + 64 * g + 4 * r, qb[bk].qs + 4 * g, 4);
                             }
                             continue;
                         }
