@@ -88,9 +88,9 @@ static void gdn_items(const ggml_compute_params * params, ggml_tensor * dst, int
     // 256 B line 16 KB from the last; its write miss (line fill from HBM) held the 128-256 state stores behind it in the store buffer
     // (dsTT: ~1200 cycles per token per row block against a ~260-cycle compute bound).
     static const int pfw = [] { const char * e = getenv("GGML_GDN_PFW"); return e ? atoi(e) : 8; }();
-    // diagnostics for the pair kernel (bench only): GGML_GDN_BC=1 scalar-broadcast FMAs instead of ld1rq + indexed FMLA;
+    // pair kernel: GGML_GDN_BC (default 1) scalar-broadcast FMAs instead of ld1rq + indexed FMLA;
     // GGML_GDN_NOOUT=1 skips the output stores (wrong results: timing only)
-    static const bool bc = [] { const char * e = getenv("GGML_GDN_BC"); return e && atoi(e) != 0; }();
+    static const bool bc = [] { const char * e = getenv("GGML_GDN_BC"); return e ? atoi(e) != 0 : true; }();   // dsTW: 778 vs 843 cycles (1 thread), pp512 775.3 vs 772.4
     static const bool noout = [] { const char * e = getenv("GGML_GDN_NOOUT"); return e && atoi(e) != 0; }();
 
     // GGML_GDN_PAIR=1 (default): column form for two items (row blocks) of the same head at once. One item's token step is a
