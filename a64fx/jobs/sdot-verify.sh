@@ -1145,13 +1145,21 @@ print('  '.join('k=%d %.2f ms' % (d['n_prompt'], 1000.0 * d['n_prompt'] / d['avg
 dsTK)
   # (1) dsTJ: L1 prefetch 8-48 lines ahead did nothing for the router dots / delta rule (L1 miss queue). Now L2 streaming prefetch
   # (pldl2strm / pstl2keep, as the SDOT kernels use): GGML_DOT_PFD 32 lines, GGML_GDN_PFD 16 row pairs vs both 0: tg128 mirrored,
-  # phase tables                                                                                                             ~9 min
+  # phase tables; (3) prefill pp512 / pp2048 at -ub 512 / 2048 and the pp512 op table                                         ~16 min
   echo "== tg128 @ d256 tok/s (mirrored)"
   for e in "GGML_DOT_PFD=32 GGML_GDN_PFD=16" "GGML_DOT_PFD=0 GGML_GDN_PFD=0" "GGML_DOT_PFD=0 GGML_GDN_PFD=0" "GGML_DOT_PFD=32 GGML_GDN_PFD=16"; do
     printf "   %-34s" "$e"; env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
   done
   echo "== engine phase tables, new defaults (GGML_MOE_PROF=1, d256, 96 tokens)"
-  GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 | grep -E "^persistent|A2:|A: wait|^mixer half|M5:" | sed 's/^/   /' ;;
+  GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 | grep -E "^persistent|A2:|A: wait|^mixer half|M5:" | sed 's/^/   /' 
+  # (3) prefill: pp512 / pp2048 at -ub 512 and -ub 2048 (the dsPG baseline was pp512 ~610 tok/s), then the op table of pp512
+  echo "== prefill tok/s"
+  for ub in 512 2048; do printf "   -ub %-5s" $ub; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub $ub -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
+import sys, json
+print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done
+  echo "== pp512 op table (per 4 prompts)"
+  GGML_OP_PROF_NAMES=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=4 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -r 5 2>&1 >/dev/null | \
+    awk '/=== GGML_OP_PROF \(/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | grep -vE "^SDOT|^$" | head -n 34 | cut -c1-150 | sed 's/^/   /' ;;
 
 dsTJ)
   # dsTH: bulk L2 requests at node entry (router rows) / conv step (state rows) changed nothing (92.5-93.5 all four ways): too many
