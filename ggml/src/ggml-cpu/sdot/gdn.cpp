@@ -85,9 +85,86 @@ static void gdn_items(const ggml_compute_params * params, ggml_tensor * dst, int
     tok_t toks[TB];
     static const bool cols_on = [] { const char * e = getenv("GGML_GDN_COLS"); return e ? atoi(e) != 0 : true; }();   // 0 = row form only
 
+    // GGML_GDN_PAIR=1 (default): column form for two items (row blocks) of the same head at once. One item's token step is a
+    // ~300-cycle chain (32 dependent FMAs per accumulator); two independent items fill the FP pipes, and a thread's 5 or 6
+    // items become 3 pair steps either way (dsTQ: 5 vs 6 items per thread, max/mean busy 1.20).
+    static const bool pair_on = [] { const char * e = getenv("GGML_GDN_PAIR"); return e ? atoi(e) != 0 : true; }();
     for (int64_t it = it0; it < it1; ++it) {
         const int64_t ir = it / groups, j0 = (it % groups) * RB;
         const int64_t iv1 = ir % H, iv3 = ir / H;
+        if (pair_on && cols_on && direct && !src_pk && n_tokens >= 16 && RB == VL && it + 1 < it1 && (it + 1) / groups == ir) {
+            const int64_t iq1 = iv1 % neq1, ik1 = iv1 % nek1, iq3 = iv3 / rq3, ik3 = iv3 / rk3;
+            const float * s_in = state_in + iv3 * state_seq_stride + iv1 * S_v * S_v;
+            const int64_t jA = j0, jB = j0 + RB;
+            alignas(256) float SA[NVMAX * VL][VL], SB[NVMAX * VL][VL];
+            for (int r = 0; r < RB; ++r) for (int64_t c = 0; c < S_v; ++c) { SA[c][r] = s_in[(jA + r) * S_v + c]; SB[c][r] = s_in[(jB + r) * S_v + c]; }
+            float * attn_head = attn_base + (iv3 * n_tokens * H + iv1) * S_v;
+            auto tk = [&](int64_t t) { return (const float *) ((const char *) src_k->data + ik3 * src_k->nb[3] + t * src_k->nb[2] + ik1 * src_k->nb[1]); };
+            auto tq = [&](int64_t t) { return (const float *) ((const char *) src_q->data + iq3 * src_q->nb[3] + t * src_q->nb[2] + iq1 * src_q->nb[1]); };
+            auto tv = [&](int64_t t) { return (const float *) ((const char *) src_v->data + iv3 * src_v->nb[3] + t * src_v->nb[2] + iv1 * src_v->nb[1]); };
+            auto tb = [&](int64_t t) { return *(const float *) ((const char *) src_beta->data + iv3 * src_beta->nb[3] + t * src_beta->nb[2] + iv1 * src_beta->nb[1]); };
+            auto tg = [&](int64_t t) { return expf(*(const float *) ((const char *) src_g->data + iv3 * src_g->nb[3] + t * src_g->nb[2] + iv1 * src_g->nb[1])); };
+            const v_f32 zero = svdup_n_f32(0.0f);
+            v_f32 a0 = zero, a1 = zero, a2 = zero, a3 = zero, b0 = zero, b1 = zero, b2 = zero, b3 = zero;   // k.S, items A / B
+            v_f32 c0 = zero, c1 = zero, c2 = zero, c3 = zero, d0 = zero, d1 = zero, d2 = zero, d3 = zero;   // q.S, items A / B
+            {
+                const float * k = tk(0), * q = tq(0);
+                for (int64_t c = 0; c < S_v; c += 4) {
+                    const v_f32 k4 = svld1rq_f32(pg, k + c), q4 = svld1rq_f32(pg, q + c);
+                    v_f32 s0 = svld1_f32(pg, SA[c]), s1 = svld1_f32(pg, SA[c + 1]), s2 = svld1_f32(pg, SA[c + 2]), s3 = svld1_f32(pg, SA[c + 3]);
+                    a0 = svmla_lane_f32(a0, s0, k4, 0); a1 = svmla_lane_f32(a1, s1, k4, 1); a2 = svmla_lane_f32(a2, s2, k4, 2); a3 = svmla_lane_f32(a3, s3, k4, 3);
+                    c0 = svmla_lane_f32(c0, s0, q4, 0); c1 = svmla_lane_f32(c1, s1, q4, 1); c2 = svmla_lane_f32(c2, s2, q4, 2); c3 = svmla_lane_f32(c3, s3, q4, 3);
+                    s0 = svld1_f32(pg, SB[c]); s1 = svld1_f32(pg, SB[c + 1]); s2 = svld1_f32(pg, SB[c + 2]); s3 = svld1_f32(pg, SB[c + 3]);
+                    b0 = svmla_lane_f32(b0, s0, k4, 0); b1 = svmla_lane_f32(b1, s1, k4, 1); b2 = svmla_lane_f32(b2, s2, k4, 2); b3 = svmla_lane_f32(b3, s3, k4, 3);
+                    d0 = svmla_lane_f32(d0, s0, q4, 0); d1 = svmla_lane_f32(d1, s1, q4, 1); d2 = svmla_lane_f32(d2, s2, q4, 2); d3 = svmla_lane_f32(d3, s3, q4, 3);
+                }
+            }
+            for (int64_t t = 0; t < n_tokens; ++t) {
+                const float * k = tk(t), * q = tq(t);
+                if (t + GDN_PFT < n_tokens) {
+                    const float * kp = tk(t + GDN_PFT), * qp = tq(t + GDN_PFT);
+                    __builtin_prefetch(kp); __builtin_prefetch(kp + 64); __builtin_prefetch(qp); __builtin_prefetch(qp + 64);
+                    __builtin_prefetch(tv(t + GDN_PFT) + jA);
+                }
+                const float g = tg(t), beta = tb(t);
+                v_f32 kqv = zero;
+                UNR for (int v = 0; v < NV; ++v) kqv = svmla_f32_x(pg, kqv, svld1_f32(pg, k + v * VL), svld1_f32(pg, q + v * VL));
+                const float kq = svaddv_f32(pg, kqv);
+                const v_f32 gv = svdup_n_f32(g);
+                const v_f32 kSA = svadd_f32_x(pg, svadd_f32_x(pg, a0, a1), svadd_f32_x(pg, a2, a3));
+                const v_f32 kSB = svadd_f32_x(pg, svadd_f32_x(pg, b0, b1), svadd_f32_x(pg, b2, b3));
+                const v_f32 qSA = svadd_f32_x(pg, svadd_f32_x(pg, c0, c1), svadd_f32_x(pg, c2, c3));
+                const v_f32 qSB = svadd_f32_x(pg, svadd_f32_x(pg, d0, d1), svadd_f32_x(pg, d2, d3));
+                const float * vt = tv(t);
+                const v_f32 dA = svmul_n_f32_x(pg, svmls_f32_x(pg, svld1_f32(pg, vt + jA), gv, kSA), beta);
+                const v_f32 dB = svmul_n_f32_x(pg, svmls_f32_x(pg, svld1_f32(pg, vt + jB), gv, kSB), beta);
+                float * ao = attn_head + t * (S_v * H);
+                svst1_f32(pg, ao + jA, svmul_n_f32_x(pg, svmla_n_f32_x(pg, svmul_f32_x(pg, gv, qSA), dA, kq), scale));
+                svst1_f32(pg, ao + jB, svmul_n_f32_x(pg, svmla_n_f32_x(pg, svmul_f32_x(pg, gv, qSB), dB, kq), scale));
+                a0 = a1 = a2 = a3 = b0 = b1 = b2 = b3 = c0 = c1 = c2 = c3 = d0 = d1 = d2 = d3 = zero;
+                const bool nx = t + 1 < n_tokens;
+                const float * kn = nx ? tk(t + 1) : k, * qn = nx ? tq(t + 1) : q;
+                for (int64_t c = 0; c < S_v; c += 4) {
+                    const v_f32 k4 = svld1rq_f32(pg, k + c), kn4 = svld1rq_f32(pg, kn + c), qn4 = svld1rq_f32(pg, qn + c);
+                    v_f32 s0 = svld1_f32(pg, SA[c]), s1 = svld1_f32(pg, SA[c + 1]), s2 = svld1_f32(pg, SA[c + 2]), s3 = svld1_f32(pg, SA[c + 3]);
+                    s0 = svmla_lane_f32(svmul_f32_x(pg, s0, gv), dA, k4, 0); s1 = svmla_lane_f32(svmul_f32_x(pg, s1, gv), dA, k4, 1);
+                    s2 = svmla_lane_f32(svmul_f32_x(pg, s2, gv), dA, k4, 2); s3 = svmla_lane_f32(svmul_f32_x(pg, s3, gv), dA, k4, 3);
+                    svst1_f32(pg, SA[c], s0); svst1_f32(pg, SA[c + 1], s1); svst1_f32(pg, SA[c + 2], s2); svst1_f32(pg, SA[c + 3], s3);
+                    a0 = svmla_lane_f32(a0, s0, kn4, 0); a1 = svmla_lane_f32(a1, s1, kn4, 1); a2 = svmla_lane_f32(a2, s2, kn4, 2); a3 = svmla_lane_f32(a3, s3, kn4, 3);
+                    c0 = svmla_lane_f32(c0, s0, qn4, 0); c1 = svmla_lane_f32(c1, s1, qn4, 1); c2 = svmla_lane_f32(c2, s2, qn4, 2); c3 = svmla_lane_f32(c3, s3, qn4, 3);
+                    s0 = svld1_f32(pg, SB[c]); s1 = svld1_f32(pg, SB[c + 1]); s2 = svld1_f32(pg, SB[c + 2]); s3 = svld1_f32(pg, SB[c + 3]);
+                    s0 = svmla_lane_f32(svmul_f32_x(pg, s0, gv), dB, k4, 0); s1 = svmla_lane_f32(svmul_f32_x(pg, s1, gv), dB, k4, 1);
+                    s2 = svmla_lane_f32(svmul_f32_x(pg, s2, gv), dB, k4, 2); s3 = svmla_lane_f32(svmul_f32_x(pg, s3, gv), dB, k4, 3);
+                    svst1_f32(pg, SB[c], s0); svst1_f32(pg, SB[c + 1], s1); svst1_f32(pg, SB[c + 2], s2); svst1_f32(pg, SB[c + 3], s3);
+                    b0 = svmla_lane_f32(b0, s0, kn4, 0); b1 = svmla_lane_f32(b1, s1, kn4, 1); b2 = svmla_lane_f32(b2, s2, kn4, 2); b3 = svmla_lane_f32(b3, s3, kn4, 3);
+                    d0 = svmla_lane_f32(d0, s0, qn4, 0); d1 = svmla_lane_f32(d1, s1, qn4, 1); d2 = svmla_lane_f32(d2, s2, qn4, 2); d3 = svmla_lane_f32(d3, s3, qn4, 3);
+                }
+            }
+            float * s_out = state_base + (iv3 * H + iv1) * S_v * S_v;
+            for (int r = 0; r < RB; ++r) for (int64_t c = 0; c < S_v; ++c) { s_out[(jA + r) * S_v + c] = SA[c][r]; s_out[(jB + r) * S_v + c] = SB[c][r]; }
+            ++it;   // the second item of the pair
+            continue;
+        }
         const int64_t iq1 = iv1 % neq1, ik1 = iv1 % nek1, iq3 = iv3 / rq3, ik3 = iv3 / rk3;
 
         const float * s_in = state_in + iv3 * state_seq_stride + iv1 * S_v * S_v;

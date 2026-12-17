@@ -147,6 +147,53 @@ static int run_xsilu(int K1, int n_lo, int M2, int nth) {
     return same ? 0 : 1;
 }
 
+// prefill MoE gate + up + SwiGLU in the builder's node order (up, gate, SwiGLU(gate, up)), T tokens with skewed expert loads:
+// stock path on plain weights vs sdot weights (GGML_FUSE_GLU_PP=1: one fused node, kern_p groups)
+static int run_glu_pp(int K, int M, int E, int n_used, int T, int nth) {
+    ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+    ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
+    const size_t rows = (size_t) M * E;
+    const ggml_type WTG = g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
+    std::vector<float> wf((size_t) K * rows); std::vector<uint8_t> wq[2];
+    for (int v = 0; v < 2; v++) { for (auto & x : wf) x = frand(); wq[v].resize(ggml_row_size(WTG, K) * rows); ggml_quantize_chunk(WTG, wf.data(), wq[v].data(), 0, rows, K, nullptr); }
+    std::vector<float> xf((size_t) K * T); for (auto & v : xf) v = frand() * 3.f;
+    std::vector<int32_t> ids((size_t) n_used * T);
+    for (int t = 0; t < T; t++) {   // skewed: low expert ids far more likely, so loads range from 1 to many tokens
+        std::vector<int> used;
+        while ((int) used.size() < n_used) {
+            const double u = (frand() + 1.0) * 0.5; int e = (int) (E * u * u * u); e = e < 0 ? 0 : e >= E ? E - 1 : e;
+            if (std::find(used.begin(), used.end(), e) == used.end()) used.push_back(e);
+        }
+        for (int s = 0; s < n_used; s++) ids[(size_t) t * n_used + s] = used[s];
+    }
+    std::vector<float> out[2];
+    for (int variant = 0; variant < 2; variant++) {
+        ggml_init_params ip = { 1 << 20, nullptr, true };
+        ggml_context * cw = ggml_init(ip), * ca = ggml_init(ip);
+        ggml_tensor * wg = ggml_new_tensor_3d(cw, WTG, K, M, E), * wu = ggml_new_tensor_3d(cw, WTG, K, M, E);
+        ggml_backend_buffer_t bw = variant ? ggml_backend_alloc_ctx_tensors_from_buft(cw, bs) : ggml_backend_alloc_ctx_tensors_from_buft(cw, ggml_backend_cpu_buffer_type());
+        ggml_backend_tensor_set(wg, wq[0].data(), 0, wq[0].size()); ggml_backend_tensor_set(wu, wq[1].data(), 0, wq[1].size());
+        ggml_tensor * x = ggml_new_tensor_3d(ca, GGML_TYPE_F32, K, 1, T);
+        ggml_tensor * id = ggml_new_tensor_2d(ca, GGML_TYPE_I32, n_used, T);
+        ggml_tensor * up = ggml_mul_mat_id(ca, wu, x, id);
+        ggml_tensor * gt = ggml_mul_mat_id(ca, wg, x, id);
+        ggml_tensor * o = ggml_swiglu_split(ca, gt, up);
+        ggml_cgraph * g = ggml_new_graph(ca); ggml_build_forward_expand(g, o);
+        ggml_backend_buffer_t ba = ggml_backend_alloc_ctx_tensors(ca, be);
+        ggml_backend_tensor_set(x, xf.data(), 0, xf.size() * 4);
+        ggml_backend_tensor_set(id, ids.data(), 0, ids.size() * 4);
+        ggml_backend_graph_compute(be, g);
+        out[variant].resize(ggml_nelements(o)); ggml_backend_tensor_get(o, out[variant].data(), 0, out[variant].size() * 4);
+        ggml_backend_buffer_free(ba); ggml_backend_buffer_free(bw); ggml_free(cw); ggml_free(ca);
+    }
+    double se = 0, sr = 0;
+    for (size_t i = 0; i < out[0].size(); i++) { double d = out[0][i] - out[1][i]; se += d * d; sr += (double) out[0][i] * out[0][i]; }
+    const double rel = std::sqrt(se / (sr + 1e-30));
+    printf("%sGLU prefill K=%d M=%d E=%d used=%d T=%d nth=%d  rel_rms_err=%.2e  %s\n", g_g64 ? "[q4_g64] " : "", K, M, E, n_used, T, nth, rel, rel < 1e-2 ? "OK" : "FAIL");
+    ggml_backend_free(be);
+    return rel < 1e-2 ? 0 : 1;
+}
+
 // batching of independent decode matmuls (GGML_BATCH): graph with a node jumped over (a2, a3), a GLU triple, an f32 GEMV, a MoE
 // one-token matmul and a matmul that depends on a jumped node; gallocr reuses intermediate buffers. Reference: stock weights, 1 thread.
 static int run_batch(int nth, int K) {
@@ -270,6 +317,17 @@ int main() {
         g_g64 = false;
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
         return bad != 0;
+    }
+    if (getenv("SDOT_TEST_GLUPP")) {   // prefill gate + up + SwiGLU fused node (needs GGML_SDOT_Q4=1 for the PK path)
+        const bool quick = getenv("SDOT_TEST_QUICK") != nullptr;
+        for (int g = 0; g < 2; g++) { g_g64 = g;
+            for (int nth : quick ? std::vector<int>{8} : std::vector<int>{4, 12, 48})
+                for (int T : quick ? std::vector<int>{9, 40} : std::vector<int>{9, 33, 130, 512}) {
+                    bad += run_glu_pp(256, 64, 16, 4, T, nth);
+                    if (!quick) bad += run_glu_pp(2048, 512, 64, 8, T, nth);
+                } }
+        g_g64 = false;
+        printf(bad ? "FAILURES: %d\n" : "ALL OK\n", bad); return bad ? 1 : 0;
     }
     if (getenv("SDOT_TEST_PK")) {   // prefill GEMM v2 (kern_p): dense 8..600 tokens (balanced 4..12-token groups), ragged M, odd tile
         // counts, K chunks; MoE with ragged per-expert counts and ne11 = 1 / n_used; q4_0 and q4_g64 (run with GGML_SDOT_PK_KC=4 too)

@@ -3470,6 +3470,11 @@ static bool ggml_cpu_glu_triple(const struct ggml_cgraph * cgraph, int node_n, i
     if (up->op == node->op && glu->op == GGML_OP_GLU && ggml_get_glu_op(glu) == GGML_GLU_OP_SWIGLU && ggml_get_op_params_i32(glu, 1) == 0 &&
         glu->src[0] == node && glu->src[1] == up && ggml_cpu_use_count(cgraph, node) == 1 && ggml_cpu_use_count(cgraph, up) == 1 &&
         ggml_sdot_glu_eligible(node, up, glu, nth)) { *iu = idx[0]; *ig = idx[1]; return true; }
+    // build_moe_ffn emits up, gate, SwiGLU(gate, up): node is the up matmul, the next one the gate (compute takes both from glu)
+    struct ggml_tensor * gate = up;
+    if (node->op == GGML_OP_MUL_MAT_ID && node->src[2] && node->src[2]->ne[1] > 1 && gate->op == node->op && glu->op == GGML_OP_GLU && ggml_get_glu_op(glu) == GGML_GLU_OP_SWIGLU && ggml_get_op_params_i32(glu, 1) == 0 &&
+        glu->src[0] == gate && glu->src[1] == node && ggml_cpu_use_count(cgraph, node) == 1 && ggml_cpu_use_count(cgraph, gate) == 1 &&
+        ggml_sdot_glu_eligible(gate, node, glu, nth)) { *iu = idx[0]; *ig = idx[1]; return true; }
     return false;
 }
 
@@ -3500,6 +3505,7 @@ static int ggml_cpu_batch_kind(const struct ggml_cgraph * cgraph, int i, int nth
     struct ggml_tensor * n = cgraph->nodes[i];
     if (n->op != GGML_OP_MUL_MAT && n->op != GGML_OP_MUL_MAT_ID) return 0;
     if ((n->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) return 0;
+    if (n->op == GGML_OP_MUL_MAT_ID && n->src[2] && n->src[2]->ne[1] > 1) return 0;   // prefill MoE (incl. fused GLU): barriers inside
     if (ggml_cpu_glu_triple(cgraph, i, nth, iu, ig)) return 2;
     if (ggml_sdot_batchable(n, nth)) return 1;
     if (n->op == GGML_OP_MUL_MAT && ggml_f32_gemv_eligible(n)) return 1;

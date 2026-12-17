@@ -1164,6 +1164,7 @@ static inline void quant_rec(const float * x, uint8_t * rec) {
 // amax of all 64), the even record also gets d * sum(q of all 64) @40 for the min term. Each half quantizes the full 64 itself,
 // so callers may split blocks between threads anywhere.
 // one 64-value block -> its two 32-block records r0 (even, gets d * sum @40) and r1; nullptr skips a half
+static inline v_f32 swiglu_v(v_f32 g, v_f32 u);
 static inline void quant_rec_g2(const float * x0, uint8_t * r0, uint8_t * r1) {
     const svbool_t p32 = svptrue_b32();
     v_f32 a = svld1_f32(p32, x0), b = svld1_f32(p32, x0 + 16), c = svld1_f32(p32, x0 + 32), e = svld1_f32(p32, x0 + 48);
@@ -2038,17 +2039,22 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         }
     }
 
-    static void mul_mat_id(struct ggml_compute_params * params, struct ggml_tensor * op) {
+  public:   // the fused gate + up + SwiGLU node calls mul_mat_id directly
+    // up / glu (prefill gate + up + SwiGLU in one node, GGML_FUSE_GLU_PP): op is the gate; route and quantize once, every
+    // (expert, tile pair) item runs the gate and the up tiles of its token groups and writes SwiGLU into glu's rows.
+    static void mul_mat_id(struct ggml_compute_params * params, struct ggml_tensor * op, const ggml_tensor * up = nullptr, ggml_tensor * glu = nullptr) {
         const ggml_tensor * src0 = op->src[0]; const ggml_tensor * src1 = op->src[1]; const ggml_tensor * ids = op->src[2];
+        const ggml_tensor * dsto = glu ? glu : op;   // output rows (gate's own output is not written when fused)
         const int64_t K = src0->ne[0], M = src0->ne[1], n_exp = src0->ne[2], nb = K / 32, N = (M + 15) / 16;
         const int64_t n_used = ids->ne[0], n_tok = ids->ne[1], P = n_used * n_tok, ne11 = src1->ne[1];
         const int ith = params->ith, nth = params->nth;
         GGML_ASSERT(src1->type == GGML_TYPE_F32 && src1->nb[0] == 4 && ids->type == GGML_TYPE_I32 && src1->ne[3] == 1);
         GGML_ASSERT(op->type == GGML_TYPE_F32 && op->nb[0] == 4);
-        if (moe_priv(op)) { mul_mat_id_priv(params, op); return; }
+        if (!glu && moe_priv(op)) { mul_mat_id_priv(params, op); return; }
         const moe_layout L = make_layout(op);
         const bool g64 = sdot_is_g64(src0);
         const int tgp = pk_moe_on() ? pk_tg() : 0;   // kern_p: records in balanced token groups of <= tgp per expert
+        GGML_ASSERT(!glu || (tgp > 0 && tgp <= 12 && ne11 == 1 && nth <= 64));
         const bool mst = moestat::on(); uint64_t ts[6] = {0, 0, 0, 0, 0, 0};
         const int mkd = ne11 == 1 ? 0 : 1;   // moestat kind: shared activation (gate / up) or per-slot (down)
         if (mst) ts[0] = moestat::now();
@@ -2063,7 +2069,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         // once per selected expert (8x for gate / up, whose activation is shared): 353 us per call. Same pairs, same order, same
         // records: results are bit-identical. 0 = previous code.
         static const bool v2 = !(getenv("GGML_SDOT_MOE_V2") && atoi(getenv("GGML_SDOT_MOE_V2")) == 0);
-        if (v2 && nth <= 64) {
+        if ((v2 || glu) && nth <= 64) {
             int32_t * cntT = (int32_t *) (base + L.cntT), * pos = (int32_t *) (base + L.pos);
             const int64_t tk0 = n_tok * ith / nth, tk1 = n_tok * (ith + 1) / nth;
             auto eid_of = [&](int64_t tk, int64_t s) { return *(const int32_t *) ((const char *) ids->data + tk * ids->nb[1] + s * ids->nb[0]); };
@@ -2092,13 +2098,13 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 for (int64_t s = 0; s < n_used; s++) {
                     const int32_t e = eid_of(tk, s), j = my[e]++, q = start[e] + j;
                     rows[q] = { (int32_t) s, (int32_t) tk, e, j };
-                    yptr[q] = (float *) ((char *) op->data + s * op->nb[1] + tk * op->nb[2]);
+                    yptr[q] = (float *) ((char *) dsto->data + s * dsto->nb[1] + tk * dsto->nb[2]);
                     pos[tk * n_used + s] = q;
                 }
             // 2. quantize own tokens: gate / up (one activation row per token) once per block, copied to every selected expert
             alignas(64) uint8_t tmp[128];
             alignas(256) static thread_local uint8_t qrow[16384];
-            static const bool qord = getenv("GGML_SDOT_MOE_QORD") && atoi(getenv("GGML_SDOT_MOE_QORD")) == 1;
+            static const bool qord = !(getenv("GGML_SDOT_MOE_QORD") && atoi(getenv("GGML_SDOT_MOE_QORD")) == 0);   // dsTQ: 156 vs 174 us
             uint8_t * rb[64]; size_t rs[64];
             GGML_ASSERT(n_used <= 64);
             for (int64_t tk = tk0; tk < tk1; tk++) {
@@ -2107,7 +2113,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                     rb[s] = rec + (size_t) start[p.e] * nb * 64 + rec_base(p.j, cnt[p.e], nb, tgp, rs[s]);
                 }
                 if (ne11 == 1 && qord && nb * 64 <= (int64_t) sizeof(qrow)) {
-                    // GGML_SDOT_MOE_QORD=1: the whole row into a local buffer first, then one strided copy stream per slot
+                    // GGML_SDOT_MOE_QORD (default 1): the whole row into a local buffer first, then one strided copy stream per slot
                     // (the default interleaves the 8 destinations block by block). Same records, bit-identical.
                     const float * x = (const float *) ((const char *) src1->data + tk * src1->nb[2]);
                     if (g64) for (int64_t b = 0; b < nb; b += 2) quant_rec_g2(x + b * 32, qrow + b * 64, qrow + (b + 1) * 64);
@@ -2154,7 +2160,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                         const int32_t e = *(const int32_t *) ((const char *) ids->data + tk * ids->nb[1] + s * ids->nb[0]);
                         const int32_t j = fill[e]++, q = start[e] + j;
                         rows[q] = { (int32_t) s, (int32_t) tk, e, j };
-                        yptr[q] = (float *) ((char *) op->data + s * op->nb[1] + tk * op->nb[2]);
+                        yptr[q] = (float *) ((char *) dsto->data + s * dsto->nb[1] + tk * dsto->nb[2]);
                     }
             }
             if (mst) ts[1] = moestat::now();
@@ -2212,10 +2218,26 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 const uint64_t it0 = mst ? moestat::now() : 0;
                 for (int64_t k = 0; k < ng; k++) {
                     const int64_t s0 = pk_s(c, ng, k), wk = pk_s(c, ng, k + 1) - s0;
-                    kp_get_md(md, rc, (int) wk)(wq, ws, rt, re + (size_t) s0 * nb * 64, yptr + start[e] + s0, 0, (int) nb, (int) nb, vlast, false, pf);
+                    float ** yo = yptr + start[e] + s0;
+                    kp_get_md(md, rc, (int) wk)(wq, ws, rt, re + (size_t) s0 * nb * 64, yo, 0, (int) nb, (int) nb, vlast, false, pf);
+                    if (up) {
+                        // up tiles into a per-thread scratch (row j at us + 32 j, addressed by the kernel at outs[j] + rt * 16),
+                        // then SwiGLU in place over the gate values already in the output rows
+                        alignas(256) static thread_local float us[12 * 32];
+                        float * uo[12]; for (int j = 0; j < (int) wk; j++) uo[j] = us + 32 * j - (ptrdiff_t) rt * 16;
+                        const uint8_t * wqu = (const uint8_t *) up->src[0]->data + (size_t) e * up->src[0]->nb[2];
+                        const uint16_t * wsu = (const uint16_t *) (wqu + (size_t) N * nb * 256);
+                        kp_get_md(md, rc, (int) wk)(wqu, wsu, rt, re + (size_t) s0 * nb * 64, uo, 0, (int) nb, (int) nb, vlast, false, pf);
+                        const svbool_t p32 = svptrue_b32();
+                        for (int j = 0; j < (int) wk; j++)
+                            for (int r = 0; r < rc; r++) {
+                                float * gp = yo[j] + (size_t) (rt + r) * 16;
+                                svst1_f32(p32, gp, swiglu_v(svld1_f32(p32, gp), svld1_f32(p32, us + 32 * j + 16 * r)));
+                            }
+                    }
                 }
-                if (mst) moestat::item(ith, mkd, c, (double) (moestat::now() - it0), (double) rc * (double) src0->nb[2] / (double) N,
-                                       2.0 * 16.0 * rc * 32.0 * (double) nb * (double) c);
+                if (mst) moestat::item(ith, mkd, c, (double) (moestat::now() - it0), (up ? 2.0 : 1.0) * (double) rc * (double) src0->nb[2] / (double) N,
+                                       (up ? 2.0 : 1.0) * 2.0 * 16.0 * rc * 32.0 * (double) nb * (double) c);
             }
             if (mst) { ts[5] = moestat::now(); moestat::add(ith, nth, ts, mkd); }
             return;
@@ -2724,6 +2746,16 @@ extern "C" bool ggml_sdot_glu_eligible(const struct ggml_tensor * gate, const st
         return true;
     }
     const ggml_tensor * ids = gate->src[2];
+    if (ids && up->src[2] == ids && ids->type == GGML_TYPE_I32 && ids->ne[1] > 1) {
+        // prefill: one node runs route + quantize once and both expert matmuls with a SwiGLU epilogue (kern_p path only)
+        static const bool pp = !(getenv("GGML_FUSE_GLU_PP") && atoi(getenv("GGML_FUSE_GLU_PP")) == 0);
+        using TT = ggml::cpu::sdot::tensor_traits_sdot;
+        if (!pp || !pk_moe_on() || pk_tg() < 1 || pk_tg() > 12 || TT::moe_priv(gate)) return false;
+        if (x->ne[1] != 1 || x->ne[2] != ids->ne[1] || x->ne[3] != 1 || ids->ne[0] > 64) return false;   // one shared activation row per token
+        if (glu->ne[1] != ids->ne[0] || glu->ne[2] != ids->ne[1] || glu->ne[3] != 1 || glu->nb[1] < (size_t) M * 4) return false;
+        if (gate->src[1] != up->src[1]) return false;
+        return true;
+    }
     if (!ids || up->src[2] != ids || ids->type != GGML_TYPE_I32 || ids->ne[1] != 1 || ids->ne[0] > 16 || ids->ne[0] < 1) return false;
     if (x->ne[2] != 1 || x->ne[3] != 1 || (x->ne[1] != 1 && x->ne[1] != ids->ne[0])) return false;
     if (glu->ne[1] != ids->ne[0] || glu->ne[2] != 1 || glu->ne[3] != 1) return false;
@@ -2731,6 +2763,7 @@ extern "C" bool ggml_sdot_glu_eligible(const struct ggml_tensor * gate, const st
 }
 
 extern "C" void ggml_sdot_glu_compute(const struct ggml_compute_params * params, struct ggml_tensor * gate, struct ggml_tensor * up, struct ggml_tensor * glu) {
+    if (glu->src[0] && glu->src[1]) { gate = glu->src[0]; up = glu->src[1]; }   // the matcher accepts either node order
     const bool pf = glu_pf_on();
     if (params->ith == 0) {
         static const bool dbg = getenv("GGML_FUSE_DEBUG") && atoi(getenv("GGML_FUSE_DEBUG"));
@@ -2740,6 +2773,14 @@ extern "C" void ggml_sdot_glu_compute(const struct ggml_compute_params * params,
         if (dbg && !once) { once = true; fprintf(stderr, "glu fused (%s%s)\n", gate->op == GGML_OP_MUL_MAT ? "dense" : "moe", kg ? ", q4_g64" : ""); }
     }
     const bool g64 = gate->src[0]->type == GGML_TYPE_Q4_G64;
+    if (gate->op == GGML_OP_MUL_MAT_ID && gate->src[2]->ne[1] > 1) {
+        if (params->ith == 0) {
+            static const bool dbg = getenv("GGML_FUSE_DEBUG") && atoi(getenv("GGML_FUSE_DEBUG"));
+            static bool once = false; if (dbg && !once) { once = true; fprintf(stderr, "glu fused (moe prefill, %lld tokens)\n", (long long) gate->src[2]->ne[1]); }
+        }
+        ggml::cpu::sdot::tensor_traits_sdot::mul_mat_id(const_cast<struct ggml_compute_params *>(params), gate, up, glu);
+        return;
+    }
     if (gate->op == GGML_OP_MUL_MAT) {
         if (g64) { if (pf) glu_dense_t<SDOT_PFD, 2>(params, gate, up, glu); else glu_dense_t<0, 2>(params, gate, up, glu); }
         else     { if (pf) glu_dense_t<SDOT_PFD>(params, gate, up, glu);    else glu_dense_t<0>(params, gate, up, glu); }
