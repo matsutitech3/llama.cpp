@@ -741,7 +741,7 @@ static __attribute__((noinline)) void kern_m(const uint8_t * wq, const uint16_t 
 // rows x tokens per call for the variant (kern_bench computes TOPS from it)
 extern "C" int ggml_sdot_kern_bench_tokens(int variant) {
     switch (variant) { case 8: return 6; case 9: case 10: case 11: return 2 * 4; case 12: return 2 * 3; case 15: case 17: return 12;
-                       case 19: case 28: case 29: case 30: return 2 * 12; case 20: return 2 * 8; case 21: return 12; case 22: return 8; case 23: return 6;
+                       case 19: case 28: case 29: case 30: case 31: return 2 * 12; case 20: return 2 * 8; case 21: return 12; case 22: return 8; case 23: return 6;
                        case 24: return 3 * 8; case 25: return 4 * 6; case 26: return 3 * 6; case 27: return 4 * 4; default: return 8; }
 }
 static double kp_bench(int variant, int md, int nb, int reps);   // kern_p variants 19-23 (defined after kern_p)
@@ -1037,7 +1037,14 @@ static const int g_pk_l2d = [] { const char * e = getenv("GGML_SDOT_PK_L2D"); re
 // xg: the group's records at block 0 ([block][TK][64 B]). Blocks [b_lo, b_hi) (even for q4_g64); accum: add to the outputs.
 // EPI (bench only, ggml_sdot_kern_bench 28-30): the per-64-block float step with fewer FP-pipe ops, to price a format change.
 // 0 = real (per (tile, token): dup, scvtf, fmul dw*d, fmla, fmla min = 5 FP ops per 16 SDOTs); 1 = one activation scale per
-// block shared by the group's tokens (fmul per tile, not per (tile, token)); 2 = 1 without the min term; 3 = no float step
+// block shared by the group's tokens (fmul per tile, not per (tile, token)); 2 = 1 without the min term; 3 = no float step.
+// dsVB (2x12 packed, L1): 0 48%, 1 46%, 2 48%, 3 87% of peak: fewer FP ops do not help, the cost is the float step sitting
+// between the blocks' SDOT bursts (each (tile, token) chain: load res, convert, fma, fma, store, right after the SDOTs that
+// feed it). 4 = deferred (q4_g64 only, GGML_SDOT_PK_DEFER): the int32 sums of each 64-block go to an L1 buffer (one store, as
+// 3), and every KD 64-blocks a separate pass does the float step with the results in registers, in the same order of the same
+// operations as 0, so the results are bit-identical
+// GGML_SDOT_PK_DEFER=1: kern_p with the deferred float step (EPI 4, q4_g64 only; bit-identical results). Default 0 until measured
+static bool pk_defer() { static const bool v = getenv("GGML_SDOT_PK_DEFER") && atoi(getenv("GGML_SDOT_PK_DEFER")) != 0; return v; }
 template <int RT, int TK, int MD, int EPI = 0>
 static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t * ws, int rt0, const uint8_t * xg,
         float * const * outs, int b_lo, int b_hi, int nb, int vlast, bool accum, int pf) {
@@ -1055,6 +1062,11 @@ static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t 
     UNR for (int r = 0; r < RT; r++) { wp[r] = wq + ((size_t) (rt0 + r) * nb + b_lo) * WB; sp[r] = ws + ((size_t) (rt0 + r) * nb + b_lo) * 16; }
     const uint8_t * xp = xg + (size_t) b_lo * XBS;
     alignas(256) float res[RT * TK * 16];
+    constexpr int KD = 16;   // 64-blocks per deferred pass: 16 x RT*TK x 64 B = 24 KB of int32 sums at 2x12
+    alignas(256) int32_t pbuf[EPI == 4 ? KD * RT * TK * 16 : 16];
+    int ci = 0; const uint16_t * sp0[RT]; const uint8_t * xe0 = xp;
+    UNR for (int r = 0; r < RT; r++) sp0[r] = sp[r];
+    static_assert(EPI != 4 || G, "kern_p: deferred float step for q4_g64 only");
     UNR for (int r = 0; r < RT; r++) {
         const svbool_t pr = r == RT - 1 ? pl : p32;
         UNR for (int t = 0; t < TK; t++)
@@ -1121,6 +1133,35 @@ static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t 
             // loads and the epilogue into the first half and spills (2 x 12: 37 spills / 48 reloads per 64-block -> 1 / 1; 2 x 11: 0)
             if constexpr (KP_HB && G && RT * TK > 16) if (h == 0) __asm__ volatile("" ::: "memory");
         }
+        if constexpr (EPI == 4) {
+            UNR for (int t = 0; t < TK; t++) UNR for (int r = 0; r < RT; r++) {
+                v_s32 sacc = acc[r][t][0];
+                UNR for (int a = 1; a < NACC; a++) sacc = svadd_s32_x(p32, sacc, acc[r][t][a]);
+                svst1_s32(p32, pbuf + 16 * ((ci * RT + r) * TK + t), sacc);
+            }
+            UNR for (int r = 0; r < RT; r++) sp[r] += 16 * BS;
+            if (++ci == KD || b + BS >= b_hi) {
+                // the float step of the buffered blocks: per tile, the TK results in registers across the blocks
+                UNR for (int r = 0; r < RT; r++) {
+                    v_f32 rv[TK];
+                    UNR for (int t = 0; t < TK; t++) rv[t] = svld1_f32(p32, res + 16 * (r * TK + t));
+                    for (int c = 0; c < ci; c++) {
+                        const v_f32 dwc = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp0[r] + 32 * c)));
+                        const v_f32 mwc = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp0[r] + 32 * c + 16)));
+                        const uint8_t * xc = xe0 + (size_t) c * 2 * XBS;
+                        UNR for (int t = 0; t < TK; t++) {
+                            const v_s32 sv = svld1_s32(p32, pbuf + 16 * ((c * RT + r) * TK + t));
+                            rv[t] = svmla_f32_x(p32, rv[t], svcvt_f32_s32_x(p32, sv), svmul_n_f32_x(p32, dwc, *(const float *) (xc + t * 64 + 36)));
+                            rv[t] = svmla_n_f32_x(p32, rv[t], mwc, *(const float *) (xc + t * 64 + 40));
+                        }
+                    }
+                    UNR for (int t = 0; t < TK; t++) svst1_f32(p32, res + 16 * (r * TK + t), rv[t]);
+                }
+                ci = 0; xe0 = xp;
+                UNR for (int r = 0; r < RT; r++) sp0[r] = sp[r];
+            }
+            continue;
+        }
         v_f32 dw[RT], mw[RT];
         UNR for (int r = 0; r < RT; r++) {
             dw[r] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r])));
@@ -1169,9 +1210,13 @@ static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t 
 typedef void (*kp_fn)(const uint8_t *, const uint16_t *, int, const uint8_t *, float * const *, int, int, int, int, bool, int);
 template <int MD>
 static kp_fn kp_get(int rt, int tk) {
-#define KP12(R) { &kern_p<R, 1, MD>, &kern_p<R, 2, MD>, &kern_p<R, 3, MD>, &kern_p<R, 4, MD>, &kern_p<R, 5, MD>, &kern_p<R, 6, MD>, \
-                  &kern_p<R, 7, MD>, &kern_p<R, 8, MD>, &kern_p<R, 9, MD>, &kern_p<R, 10, MD>, &kern_p<R, 11, MD>, &kern_p<R, 12, MD> }
-    static const kp_fn tab[2][12] = { KP12(1), KP12(2) };
+#define KP12(R, E) { &kern_p<R, 1, MD, E>, &kern_p<R, 2, MD, E>, &kern_p<R, 3, MD, E>, &kern_p<R, 4, MD, E>, &kern_p<R, 5, MD, E>, &kern_p<R, 6, MD, E>, \
+                     &kern_p<R, 7, MD, E>, &kern_p<R, 8, MD, E>, &kern_p<R, 9, MD, E>, &kern_p<R, 10, MD, E>, &kern_p<R, 11, MD, E>, &kern_p<R, 12, MD, E> }
+    static const kp_fn tab[2][12] = { KP12(1, 0), KP12(2, 0) };
+    if constexpr (MD >= 2) {
+        static const kp_fn tabd[2][12] = { KP12(1, 4), KP12(2, 4) };
+        if (pk_defer()) return tabd[rt - 1][tk - 1];
+    }
 #undef KP12
     return tab[rt - 1][tk - 1];
 }
@@ -1239,7 +1284,8 @@ static inline void pk_u8_block(const uint8_t * src, uint8_t * dst) {   // one ti
 // variants 24-27: 3 x 8, 4 x 6, 3 x 6, 4 x 4 tiles x tokens (more row tiles per x broadcast: one ld1rw feeds RT SDOTs; 2 x 12 ran at
 // 51% of peak in dsTM). Bench only for now.
 static kp_fn kp_get_wide(int md, int variant) {
-#define KW(MD) switch (variant) { case 28: return &kern_p<2, 12, MD, 1>; case 29: return &kern_p<2, 12, MD, 2>; case 30: return &kern_p<2, 12, MD, 3>; \
+#define KW(MD) switch (variant) { case 31: return MD >= 2 ? (kp_fn) &kern_p<2, 12, (MD >= 2 ? MD : 2), 4> : (kp_fn) &kern_p<2, 12, MD>; \
+                                  case 28: return &kern_p<2, 12, MD, 1>; case 29: return &kern_p<2, 12, MD, 2>; case 30: return &kern_p<2, 12, MD, 3>; \
                                   case 24: return &kern_p<3, 8, MD>; case 25: return &kern_p<4, 6, MD>; case 26: return &kern_p<3, 6, MD>; default: return &kern_p<4, 4, MD>; }
     switch (md) { case 1: KW(1) case 2: KW(2) case 3: KW(3) default: KW(0) }
 #undef KW

@@ -7,7 +7,17 @@ export CC=clang CXX=clang++
 B=$SRC/build-sdot
 cmake --build $B -j 48 --target llama-bench llama-perplexity llama-batched-bench llama-speculative-simple llama-completion llama-quantize ggml > $HOME/sdot-build6.log 2>&1 || { echo BUILD FAILED; grep -E "error" $HOME/sdot-build6.log | head; exit 1; }
 # llama-server separately: a failure there (e.g. no OpenSSL headers) must not stop the benchmark builds
-cmake --build $B -j 48 --target llama-server > $HOME/sdot-build-server.log 2>&1 || { echo "llama-server build failed (parts that need it skip):"; grep -E "error|Error" $HOME/sdot-build-server.log | head -5; }
+# dsVC: the first try left no llama-server (target off in this build tree, or OpenSSL): on failure, turn the server on and
+# HTTPS off in the cache (only common / server rebuild) and try once more
+SL=$HOME/sdot-build-server.log
+if ! cmake --build $B -j 48 --target llama-server > $SL 2>&1; then
+  { echo "== first try failed:"; grep -E "error|Error|No rule|unknown target" $SL | head -5; echo "== reconfigure: -DLLAMA_BUILD_SERVER=ON -DLLAMA_OPENSSL=OFF"; } > $SL.1
+  cmake -B $B -DLLAMA_BUILD_SERVER=ON -DLLAMA_OPENSSL=OFF >> $SL.1 2>&1 && cmake --build $B -j 48 --target llama-server >> $SL.1 2>&1 \
+    && echo "llama-server built after reconfigure" || { echo "llama-server build failed (parts that need it skip):"; grep -E "error|Error" $SL.1 | head -8; }
+  cat $SL.1 >> $SL
+  # the reconfigure may have touched common: rebuild the benchmark targets so they match
+  cmake --build $B -j 48 --target llama-bench llama-perplexity llama-batched-bench llama-speculative-simple llama-completion llama-quantize ggml >> $HOME/sdot-build6.log 2>&1 || { echo BUILD FAILED after reconfigure; exit 1; }
+fi
 for t in test-sdot test-fa test-gdn test-sync test-gemv test-moesum test-binop test-misc bench-ops test-aio test-q4g64 bench-g64 test-hcpost test-dconv test-f32gemm bench-moe-persist test-hcmix test-gdnfuse bench-kern test-ffnhalf bench-mm test-mixer; do
   clang++ -O2 -mcpu=a64fx -pthread -std=c++17 -Iggml/include a64fx/tools/$t.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm -o $B/$t 2>&1 | tail -3
 done

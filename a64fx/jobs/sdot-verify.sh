@@ -1135,6 +1135,31 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVD)
+  # dsVB (2x12 q4_g64 on L1 data): float step as is 48% of peak, shared activation scale 46%, also no min 48%, NO float step 87%.
+  # Cutting FP ops does nothing; the cost is where the float step sits (each tile x token chain right behind the SDOTs that feed
+  # it). GGML_SDOT_PK_DEFER=1: the int32 sums of each 64-block go to a 24 KB L1 buffer and every 16 blocks a separate pass does
+  # the float step with the results in registers, same operations in the same order (bit-identical; emulator tests print the
+  # same errors to the digit). (1) bench-kern 2x12 incl. "deferred"; (2) test-sdot K12 + GLUPP with DEFER=1; (3) pp2048 -ub 1024
+  # and pp512 r=3 mirrored DEFER 0/1/1/0; (4) KLD DEFER=1 against DEFER=0 (must be exactly 0); (5) timeline, DEFER=1        ~16 min
+  echo "== bench-kern, q4_g64 2x12 variants, data in L1"; BK_FROM=19 BK_G64=1 timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | grep -E "==|PK 2x12" | sed 's/^/   /'
+  printf "== test-sdot K12 + GLUPP, DEFER=1: "; for m in SDOT_TEST_K12 SDOT_TEST_GLUPP; do env GGML_SDOT_PK_DEFER=1 GGML_SDOT_Q4=1 $m=1 timeout -s KILL 900 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; done; echo
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 600 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dsvd-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dsvd-$$.err | sed 's/^/      /'; }; }
+  for a in "-p 2048 -b 2048 -ub 1024" "-p 512 -b 512 -ub 512"; do echo "== pp $a (r=3)"
+    for e in 0 1 1 0; do printf "   GGML_SDOT_PK_DEFER=%s  " $e; pp GGML_SDOT_PK_DEFER=$e $a -r 3; done; done
+  rm -f /tmp/dsvd-$$.err
+  D=/tmp/dsvd-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 --chunks 8"
+  out=$(mktemp); env GGML_SDOT_PK_DEFER=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld > $out 2>&1
+  grep -E "Final estimate" $out | sed 's/.*Final/== base (DEFER=0): Final/'; rm -f $out
+  out=$(mktemp); env GGML_SDOT_PK_DEFER=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence > $out 2>&1
+  echo "-- DEFER=1"; grep -E "Mean +PPL\(Q\)/PPL|Mean +KLD|Maximum KLD|Same top p" $out | sed 's/  */ /g; s/^/     /'; grep -qE "Mean +KLD" $out || tail -n 6 $out | sed 's/^/     /'; rm -f $out
+  rm -rf $D
+  echo "== timeline, one 1024-token prefill graph, DEFER=1"
+  T=a64fx/tools/tl-analyze.py; D=/tmp/dsvdtl-$$; mkdir -p $D
+  GGML_SDOT_PK_DEFER=1 GGML_TL=2 GGML_TL_FILE=$D/tl.csv GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 1024 -b 1024 -ub 1024 -n 0 -r 1 > /dev/null 2>&1
+  [ -s $D/tl.csv ] && python3 $T tl $D/tl.csv | sed -n '1,4p;/^== by op/,/^== node span/p' | head -n 14 | sed 's/^/   /' || echo "   no timeline written"
+  rm -rf $D ;;
 dsVB)
   # Price of the per-64-block float step in kern_p (dsVA: SDOT + loads 60% of peak, kern_p 2x12 48%). 2x12 q4_g64 on L1 data, packed
   # and pre-unpacked, with the step as it is / one activation scale per block shared by the 12 tokens (fmul per tile, not per tile
@@ -1147,7 +1172,7 @@ dsVC)
   # prompt leaves the slot's tokens at the previous assistant turn). Per turn: prompt tokens computed vs reused, prefill ms,
   # decode tok/s. Arms: checkpoints off / on / on + n-gram then MTP d3. Replies compared with the checkpoints-off run (greedy:
   # equal up to the model's rounding sensitivity)                                                                          ~9 min
-  [ -x $B/bin/llama-server ] || { echo "llama-server not built (see the build log)"; exit 0; }
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built; build log:"; grep -E "error|Error|No rule|reconfigure|built" $HOME/sdot-build-server.log 2>/dev/null | head -12 | sed 's/^/   /'; exit 0; }
   [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
   mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] || { echo "target missing"; exit 0; }
   D=/tmp/dsvc-$$; mkdir -p $D; head -c 7000 README.md > $D/sys.txt
