@@ -1135,6 +1135,14 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVG)
+  # dsVF: pipelining the float step into the next block's SDOT groups is far slower (20% of peak; pp2048 472 vs 757), results
+  # bit-identical (KLD 0): with chains in the SDOT stream, every stalled FSUB -> FMLA -> FMLA chain holds the SDOTs behind it.
+  # clang emits each (tile, token) as one back-to-back chain (FSUB, FMAD, FMLA on one register, store), 3 x 9-cycle FP latency.
+  # Bench-only split of the cost, 2x12 q4_g64 on L1 data: the FP ops without the res load / the res load-add-store without FP ops
+  # / the FP ops batched by stage (all FSUBs, then all FMULs, ...: 24 independent ops between dependent ones); 2x8 with no float
+  # step and as now (16 accumulators leave ~11 registers for a staged float step)                                          ~3 min
+  BK_FROM=19 BK_G64=1 timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | grep -E "==|PK 2x" | sed 's/^/   /' ;;
 dsVF)
   # dsVE: no SCVTF (FSUB) is bit-identical (KLD 0) but the same 48% on one thread (48 threads 10.36 -> 10.97 TOPS; pp2048 ~+1%,
   # pp512 =): the conversion is not the cost. Now default (GGML_SDOT_PK_FSUB=1). With "no float step" at 85-90% and every

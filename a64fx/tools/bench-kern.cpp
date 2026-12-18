@@ -13,7 +13,7 @@
 
 int main(int argc, char ** argv) {
     const int nth = argc > 1 ? atoi(argv[1]) : 48, nb = argc > 2 ? atoi(argv[2]) : 64, reps = argc > 3 ? atoi(argv[3]) : 200000;
-    const char * vn[35] = { "kern_g (real)", "SDOT + loads only", "+ unpack", "+ epilogue, no unpack", "unpack + epilogue",
+    const char * vn[40] = { "kern_g (real)", "SDOT + loads only", "+ unpack", "+ epilogue, no unpack", "unpack + epilogue",
                             "LANE: SDOT + LD1RQ only", "LANE TK8 NACC2 full", "LANE TK8 NACC1 full", "LANE TK6 NACC2 full",
                             "2x4 NACC1: SDOT+loads", "2x4 NACC1 full", "2x4 NACC2 full", "2x3 NACC2 full",
                             "TK8 NACC3: SDOT+loads", "TK8 NACC4: SDOT+loads", "TK12 NACC2: SDOT+loads", "SUBSCALE int MLA, float/8blk",
@@ -21,9 +21,10 @@ int main(int argc, char ** argv) {
                             "PK 2x12 (kern_p)", "PK 2x8", "PK 1x12", "PK 1x8", "PK 1x6", "PK 3x8", "PK 4x6", "PK 3x6", "PK 4x4",
                             "PK 2x12 shared d", "PK 2x12 shared d, no min", "PK 2x12 no float step",
                             "PK 2x12 deferred float step", "PK 2x12 FSUB, no SCVTF", "PK 2x12 pipelined float step",
-                            "PK 2x11 pipelined float step" };
+                            "PK 2x11 pipelined float step", "PK 2x12 FP ops, no res load", "PK 2x12 res ld/st, no FP op",
+                            "PK 2x12 FP ops batched by stage", "PK 2x8 no float step", "PK 2x8 FSUB (current)" };
     const int v0 = getenv("BK_FROM") ? atoi(getenv("BK_FROM")) : 0;   // BK_FROM=19: kern_p variants only
-    const int v1 = getenv("BK_TO") ? atoi(getenv("BK_TO")) : 35;      // BK_TO=1: kern_g only (node check)
+    const int v1 = getenv("BK_TO") ? atoi(getenv("BK_TO")) : 40;      // BK_TO=1: kern_g only (node check)
     const bool g64_only = getenv("BK_G64") != nullptr;                // q4_g64 layouts only (packed and pre-unpacked)
     for (int md : { 0, 2, 3 }) {   // 3: q4_g64 tiles pre-unpacked to bytes (GGML_SDOT_PK_U8), kern_p variants only
         if (g64_only && md == 0) continue;
