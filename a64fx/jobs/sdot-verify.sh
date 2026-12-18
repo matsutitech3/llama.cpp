@@ -1135,6 +1135,91 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsUQ)
+  # (1) prefill batch size: pp2048 at -ub 512 / 1024 / 2048 (-b 2048), each separately (larger batches put more tokens on each expert:
+  # ~16 per expert at 512, ~64 at 2048). (2) drafts copied from the context (ngram-simple: a match of the last n tokens earlier in
+  # the context proposes what followed it; no draft compute), alone (rollback room from LLAMA_N_RS_SEQ=3) and in front of MTP d3
+  # (the n-gram draft is used when it finds one, MTP otherwise), on the code prompt and on an edit prompt that repeats its input;
+  # MTP d1 / d3 alone for reference. All with -bs, 192 tokens                                                               ~18 min
+  printf "== node check (kern_g on L1 data, 48 x 200k calls; ~40%% normal): "; BK_TO=1 timeout -s KILL 120 $B/bench-kern 48 64 200000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  echo "== prefill pp2048 by ubatch size (r=2)"
+  for ub in 512 1024 2048 1024 512; do printf "   -ub %-5s" $ub
+    GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 2048 -n 0 -b 2048 -ub $ub -r 2 -o jsonl 2>/tmp/dsuq-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dsuq-$$.err | sed 's/^/      /'; }; done
+  rm -f /tmp/dsuq-$$.err
+  printf "== tg128 @ d256: "; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] || { echo "target missing"; exit 0; }
+  D=/tmp/dsuq-$$; mkdir -p $D; printf "$CODE" > $D/code.txt
+  cat > $D/edit.txt <<'PROMPT'
+Rewrite the following Python module: add full type hints and a one-line docstring to every function, and keep everything else exactly as it is. Output the complete module.
+
+```python
+import heapq
+import math
+
+
+def dijkstra(graph, source):
+    dist = {node: math.inf for node in graph}
+    dist[source] = 0
+    prev = {node: None for node in graph}
+    queue = [(0, source)]
+    while queue:
+        d, u = heapq.heappop(queue)
+        if d > dist[u]:
+            continue
+        for v, w in graph[u].items():
+            alt = d + w
+            if alt < dist[v]:
+                dist[v] = alt
+                prev[v] = u
+                heapq.heappush(queue, (alt, v))
+    return dist, prev
+
+
+def shortest_path(prev, target):
+    path = []
+    node = target
+    while node is not None:
+        path.append(node)
+        node = prev[node]
+    path.reverse()
+    return path
+
+
+def total_weight(graph, path):
+    weight = 0
+    for a, b in zip(path, path[1:]):
+        weight += graph[a][b]
+    return weight
+
+
+def reachable(graph, source):
+    seen = {source}
+    stack = [source]
+    while stack:
+        u = stack.pop()
+        for v in graph[u]:
+            if v not in seen:
+                seen.add(v)
+                stack.append(v)
+    return seen
+```
+
+```python
+PROMPT
+  run() { local pf=$1 nm=$2; shift 2; out=$(mktemp)
+    (unset LLAMA_ARG_LOAD_MODE; env $ENV1 LLAMA_SPEC_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $ML $PIN -f $pf -n 192 --temp 0 --top-k 1 -c 4096 -bs "$@" > $out 2>&1)
+    printf "   %-34s %s | drafted %s accepted %s\n" "$nm" "$(grep -E 'decoded' $out | sed 's/.*speed: *//')" "$(grep -E 'n_drafted' $out | sed 's/.*= *//')" "$(grep -E 'n_accept +=' $out | sed 's/.*= *//')"
+    grep -E "LLAMA_SPEC_PROF" $out | sed 's/.*LLAMA_SPEC_PROF/        /'; grep -qE "decoded" $out || tail -n 4 $out | sed 's/^/      /'; rm -f $out; }
+  NG="--spec-ngram-simple-size-n 6 --spec-ngram-simple-size-m 3"
+  for pr in code edit; do echo "== $pr prompt"
+    ENV1=GGML_X=0;           run $D/$pr.txt "MTP d1"                    -md $MTL --spec-type draft-mtp --spec-draft-n-max 1
+    ENV1=GGML_X=0;           run $D/$pr.txt "MTP d3"                    -md $MTL --spec-type draft-mtp --spec-draft-n-max 3
+    ENV1=LLAMA_N_RS_SEQ=3;   run $D/$pr.txt "n-gram (6 -> 3) alone"     --spec-type ngram-simple $NG
+    ENV1=GGML_X=0;           run $D/$pr.txt "n-gram (6 -> 3), then MTP d3" -md $MTL --spec-type ngram-simple,draft-mtp --spec-draft-n-max 3 $NG
+    ENV1=GGML_X=0;           run $D/$pr.txt "n-gram (4 -> 3), then MTP d3" -md $MTL --spec-type ngram-simple,draft-mtp --spec-draft-n-max 3 --spec-ngram-simple-size-n 4 --spec-ngram-simple-size-m 3
+  done
+  rm -rf $D ;;
 dsUP)
   # Both directions. (a) Draft head: LLAMA_MTP_VOCAB=n, the draft's output head over the first n vocab rows (dsUO: the q4_0 head is
   # 0.39 ms of a ~1.4 ms draft token); the MTP head's tensor types and why the engines refuse it. (b) Plain decode MoE: phase tables
