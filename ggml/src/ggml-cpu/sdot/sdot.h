@@ -62,6 +62,8 @@ struct ggml_sdot_ffn_half_extra {   // same layout as the copy in src/models/qwe
     const struct ggml_tensor * sh_gate_inp;   // F32 [E] or NULL
     const struct ggml_tensor * hc_norm;       // F32 [E, hc]
     const struct ggml_tensor * up;            // separate expert up (gate in src 4), or NULL with merged gate_up
+    // the next engine node's hc mix weights (W_di, W_up), or NULL: requested into L2 at the end of this node (GGML_HC_NEXT_PF)
+    const struct ggml_tensor * next_wd, * next_wu;
 };
 #define GGML_SDOT_FFN_HALF_OP_ID "ggml_internal_sdot_ffn_half"
 bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor * op);
@@ -80,6 +82,7 @@ struct ggml_sdot_mixer_extra {   // same layout as the copy in src/models/qwen4e
     const struct ggml_tensor * a;          // F32 [Hv] (-exp(A_log))
     const struct ggml_tensor * conv_w;     // F32 [d_conv, n_qkv]
     const struct ggml_tensor * norm_w;     // F32 [S]
+    const struct ggml_tensor * next_wd, * next_wu;   // the next engine node's hc mix weights, or NULL (GGML_HC_NEXT_PF)
 };
 #define GGML_SDOT_MIXER_OP_ID "ggml_internal_sdot_mixer"
 bool ggml_sdot_mixer_op_supported(const struct ggml_tensor * op);

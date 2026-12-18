@@ -1135,6 +1135,25 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsUS)
+  # Surgery round 1 (data + two candidates). Decode: GGML_HC_NEXT_PF=1, each engine node ends by requesting into L2 the next engine
+  # node's hc mix weights (dsUP: hc mixes 41 us of a 127 us FFN half and 24 of a 109 us mixer half, streaming 2.4 MB at ~2 GB/s per
+  # thread). Prefill: wider kern_p register blocks (3x8, 4x6, 3x6, 4x4 tiles x tokens: one x broadcast feeds 3-4 SDOTs instead of
+  # 2; 2x12 runs at ~51%) in the kernel bench only. (1) bench-kern kern_p variants (q4_g64); (2) tg128 mirrored HC_NEXT_PF 0/1;
+  # (3) decode phase tables with HC_NEXT_PF=1; (4) decode op table; (5) pp512 op table at -ub 512 and 1024                    ~16 min
+  echo "== kern_p register blocks, q4_g64, L1 data, 48 threads"
+  BK_FROM=19 BK_G64=1 timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | grep -E "^==|PK " | sed 's/  */ /g; s/^/   /'
+  echo "== tg128 @ d256 (mirrored)"
+  for e in GGML_HC_NEXT_PF=0 GGML_HC_NEXT_PF=1 GGML_HC_NEXT_PF=1 GGML_HC_NEXT_PF=0; do printf "   %-20s" "$e"
+    env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"; done
+  echo "== decode phase tables (GGML_MOE_PROF=1, d256, 96 tokens), GGML_HC_NEXT_PF=1"
+  GGML_HC_NEXT_PF=1 GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 | grep -E "^persistent|^  |^mixer half" | grep -vE "^  per call|calls over" | head -n 40 | sed 's/^/   /'
+  echo "== decode op table (graphs 9-72, weight names)"
+  GGML_OP_PROF_NAMES=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 >/dev/null | \
+    awk '/=== GGML_OP_PROF \(/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | grep -vE "^SDOT|^$" | head -n 28 | cut -c1-150 | sed 's/^/   /'
+  for ub in 512 1024; do echo "== pp512 op table, -ub $ub (per prompt, last 4 prompts)"
+    GGML_OP_PROF_NAMES=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=4 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 512 -n 0 -ub $ub -r 5 2>&1 >/dev/null | \
+      awk '/=== GGML_OP_PROF \(/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' | grep -vE "^SDOT|^$" | head -n 36 | cut -c1-150 | sed 's/^/   /'; done ;;
 dsUR)
   # dsUQ: the n-gram drafter never drafted (0 of 0): common_ngram_simple_draft required a draft at least as long as the lookup
   # n-gram (3 < 6), fixed. Meanwhile MTP d3 on the edit prompt: 105.2 tok/s (141/154 accepted) vs tg128 92.5. Again, with the fix:

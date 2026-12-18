@@ -741,7 +741,8 @@ static __attribute__((noinline)) void kern_m(const uint8_t * wq, const uint16_t 
 // rows x tokens per call for the variant (kern_bench computes TOPS from it)
 extern "C" int ggml_sdot_kern_bench_tokens(int variant) {
     switch (variant) { case 8: return 6; case 9: case 10: case 11: return 2 * 4; case 12: return 2 * 3; case 15: case 17: return 12;
-                       case 19: return 2 * 12; case 20: return 2 * 8; case 21: return 12; case 22: return 8; case 23: return 6; default: return 8; }
+                       case 19: return 2 * 12; case 20: return 2 * 8; case 21: return 12; case 22: return 8; case 23: return 6;
+                       case 24: return 3 * 8; case 25: return 4 * 6; case 26: return 3 * 6; case 27: return 4 * 4; default: return 8; }
 }
 static double kp_bench(int variant, int md, int nb, int reps);   // kern_p variants 19-23 (defined after kern_p)
 
@@ -1028,7 +1029,7 @@ static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t 
     // MD 0 q4_0, 2 q4_g64; 1 / 3: the same tiles pre-unpacked to bytes (GGML_SDOT_PK_U8: 8 x 64 B per tile-block, group g at
     // 64 g, the values the unpack would produce), so the loop loads instead of masking / shifting. Same results.
     static_assert(MD >= 0 && MD <= 3, "kern_p: q4_0 / q4_g64 (packed or unpacked)");
-    static_assert(RT >= 1 && RT <= 2 && TK >= 1 && TK <= 12, "kern_p: 1-2 tiles x 1-12 tokens");
+    static_assert(RT >= 1 && RT <= 4 && TK >= 1 && TK <= 12 && RT * TK <= 24, "kern_p: 1-4 tiles x 1-12 tokens, at most 24 accumulators");
     constexpr bool G = MD >= 2, U = MD == 1 || MD == 3;
     constexpr int WB = U ? 512 : 256;   // weight bytes per tile per 32-block
     constexpr int BS = G ? 2 : 1, XBS = TK * 64;
@@ -1198,19 +1199,28 @@ static inline void pk_u8_block(const uint8_t * src, uint8_t * dst) {   // one ti
 
 // kern_p on L1-resident data (two 16-row tiles, 12 token records per block), as ggml_sdot_kern_bench: 19 = 2x12, 20 = 2x8,
 // 21 = 1x12, 22 = 1x8, 23 = 1x6 (tiles x tokens; 1 x TK: kern_m order, NACC = 24 / TK up to 4). ns per call.
+// variants 24-27: 3 x 8, 4 x 6, 3 x 6, 4 x 4 tiles x tokens (more row tiles per x broadcast: one ld1rw feeds RT SDOTs; 2 x 12 ran at
+// 51% of peak in dsTM). Bench only for now.
+static kp_fn kp_get_wide(int md, int variant) {
+#define KW(MD) switch (variant) { case 24: return &kern_p<3, 8, MD>; case 25: return &kern_p<4, 6, MD>; case 26: return &kern_p<3, 6, MD>; default: return &kern_p<4, 4, MD>; }
+    switch (md) { case 1: KW(1) case 2: KW(2) case 3: KW(3) default: KW(0) }
+#undef KW
+}
 static double kp_bench(int variant, int md, int nb, int reps) {
     nb &= ~1; if (nb < 2) nb = 2; if (nb > 64) nb = 64;
-    const int rt = variant >= 21 ? 1 : 2, tk = variant == 19 || variant == 21 ? 12 : variant == 20 || variant == 22 ? 8 : 6;
+    const bool wide = variant >= 24;
+    const int rt = wide ? (variant == 24 || variant == 26 ? 3 : 4) : variant >= 21 ? 1 : 2;
+    const int tk = wide ? (variant == 24 ? 8 : variant == 27 ? 4 : 6) : variant == 19 || variant == 21 ? 12 : variant == 20 || variant == 22 ? 8 : 6;
     const bool u8 = md == 1 || md == 3;   // pre-unpacked tiles (GGML_SDOT_PK_U8): 512 B per tile-block, values 0..15
-    std::vector<uint8_t> wq(2 * (size_t) nb * (u8 ? 512 : 256) + 256), xr((size_t) nb * 12 * 64 + 1024);
-    std::vector<uint16_t> ws(2 * (size_t) nb * 16 + 64);
+    std::vector<uint8_t> wq(4 * (size_t) nb * (u8 ? 512 : 256) + 256), xr((size_t) nb * 12 * 64 + 1024);
+    std::vector<uint16_t> ws(4 * (size_t) nb * 16 + 64);
     for (size_t i = 0; i < wq.size(); i++) wq[i] = (uint8_t) (i * 37 + 11) & (u8 ? 0x0F : 0xFF);
     for (size_t i = 0; i < xr.size(); i++) xr[i] = (uint8_t) (i * 13 + 5);
     for (size_t r = 0; r + 64 <= xr.size(); r += 64) { const float d = 0.0123f, ds = 0.5f; memcpy(&xr[r + 36], &d, 4); memcpy(&xr[r + 40], &ds, 4); }
     for (size_t i = 0; i < ws.size(); i++) ws[i] = 0x3c00;
-    alignas(256) static thread_local float y[12 * 32];
-    float * outs[12]; for (int t = 0; t < 12; t++) outs[t] = y + 32 * t;
-    const kp_fn fn = kp_get_md(md >= 0 && md <= 3 ? md : 0, rt, tk);
+    alignas(256) static thread_local float y[12 * 64];
+    float * outs[12]; for (int t = 0; t < 12; t++) outs[t] = y + 64 * t;
+    const kp_fn fn = wide ? kp_get_wide(md >= 0 && md <= 3 ? md : 0, variant) : kp_get_md(md >= 0 && md <= 3 ? md : 0, rt, tk);
     auto call = [&] { fn(wq.data(), ws.data(), 0, xr.data(), outs, 0, nb, nb, 16, false, 0); };
     for (int r = 0; r < 16; r++) call();
     const auto t0 = std::chrono::steady_clock::now();
@@ -3821,6 +3831,40 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
     // no end sync: the node's barrier follows
 }
 
+// GGML_HC_NEXT_PF=1: at the end of an engine node, each thread requests into L2 the part of the next engine node's hc mix weights
+// (W_di over K = hc*E, W_up) it will read there (same split as hc_mix_core). dsUP: the hc mixes stream their 2.4 MB at ~2 GB/s per
+// thread (down/inject 15.2 us, up 11.2 us per FFN half; 41 us of its 127 with the reduce and the sync; 24 us per mixer half): short
+// per-thread streams from HBM, no reuse. The requests overlap the node barrier and the executor step instead.
+static bool hc_next_pf_on() {
+    static const bool v = getenv("GGML_HC_NEXT_PF") && atoi(getenv("GGML_HC_NEXT_PF")) != 0;
+    return v;
+}
+static void hc_mix_prefetch(const ggml_tensor * wd, const ggml_tensor * wu, int64_t E, int64_t hc, int ith, int nth) {
+    if (!wd || !wu || !wd->data || !wu->data) return;
+    const bool g64 = sdot_is_g64(wd);
+    const int64_t n_lo = wd->ne[1] - hc, KD = hc * E, nbd = KD / 32;
+    const int64_t ND = (n_lo + hc + 15) / 16, U = ND * nbd;
+    auto ustart = [&](int w) { const int64_t v = U * w / nth; return g64 ? v & ~(int64_t) 1 : v; };
+    const int64_t u0 = ustart(ith), u1 = ustart(ith + 1);
+    const moe_engine::wmat md = moe_engine::mat(wd, 0);
+    for (int64_t u = u0; u < u1;) {
+        const int64_t tl = u / nbd, bs = u % nbd, be = std::min<int64_t>(nbd, bs + (u1 - u));
+        const char * a = (const char *) (md.wq + (size_t) (tl * nbd + bs) * 256);
+        for (int64_t o = 0; o < (be - bs) * 256; o += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(a + o));
+        const char * sa = (const char *) (md.ws + (size_t) (tl * nbd + bs) * 16);
+        for (int64_t o = 0; o < (be - bs) * 32; o += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(sa + o));
+        u += be - bs;
+    }
+    const moe_engine::wmat mu = moe_engine::mat(wu, 0);
+    const int64_t nbu = n_lo / 32, NG = E / 16, ga = NG * ith / nth, gb = NG * (ith + 1) / nth, TS = E / 16;
+    for (int64_t j = ga; j < gb; j++) for (int64_t s = 0; s < hc; s++) {
+        const int64_t t = s * TS + j;
+        const char * a = (const char *) (mu.wq + (size_t) t * nbu * 256);
+        for (int64_t o = 0; o < nbu * 256; o += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(a + o));
+        __asm__ volatile("prfm pldl2keep, [%0]" :: "r"((const char *) (mu.ws + (size_t) t * nbu * 16)));
+    }
+}
+
 // GGML_HC_PFD: the hc mix's prefetch distance (8, 16, 32; default: GGML_MOE_PFD's, 16)
 static int hc_pfd() {
     static const int v = [] { const char * e = getenv("GGML_HC_PFD"); if (!e) e = getenv("GGML_MOE_PFD");
@@ -4207,6 +4251,7 @@ static void ffn_half_one(ggml_sdot_moe_ctx * c, struct ggml_tensor * dst, const 
     memcpy(&L.w_scale, &dst->op_params[GGML_INTERNAL_OP_PARAMS + 1], sizeof(float));
     L.comb_res = (const float *) x->data; L.comb_dst = out; L.comb_inj = mix + E; L.comb_hc = (int) hc;
     ggml_sdot_moe_decode(c, &L, mix, nullptr, ith);
+    if (hc_next_pf_on()) hc_mix_prefetch(ex->next_wd, ex->next_wu, E, hc, ith, nth);
 }
 
 // ---- stage 3: the mixer half of a gated delta-net layer as one node (internal op GGML_SDOT_MIXER_OP_ID) ----
@@ -4513,6 +4558,7 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     }
     MP(4);
     #undef MP
+    if (hc_next_pf_on()) hc_mix_prefetch(ex->next_wd, ex->next_wu, E, hc, ith, nth);
     // no end sync: the node's barrier follows
 }
 }  // namespace moe_engine

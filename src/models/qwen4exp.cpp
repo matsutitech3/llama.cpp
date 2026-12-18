@@ -1476,7 +1476,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_moe_engine(ggml_tensor * cur, c
 // three engine/fused nodes with their barriers. Needs the same conditions as the hc mix and MoE engine nodes, merged gate_up experts.
 // LLAMA_FFN_HALF=0 disables.
 // the weights past a custom op's 9 sources, read in place by the node (same layout as ggml_sdot_ffn_half_extra in ggml-cpu/sdot/sdot.h)
-struct qwen4exp_mixer_extra { const ggml_tensor * hc_norm, * dt, * a, * conv_w, * norm_w; };   // = ggml_sdot_mixer_extra
+struct qwen4exp_mixer_extra { const ggml_tensor * hc_norm, * dt, * a, * conv_w, * norm_w, * next_wd, * next_wu; };   // = ggml_sdot_mixer_extra
 
 ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half(llm_graph_input_rs * inp, ggml_tensor * res_hc, ggml_tensor * inp_out_ids, const int il, bool shadow) {
     static const bool on = !(getenv("LLAMA_MIXER_HALF") && atoi(getenv("LLAMA_MIXER_HALF")) == 0);
@@ -1524,7 +1524,8 @@ ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half(llm_graph_input_rs *
     if (shadow) { cst = ggml_dup(ctx0, cst); sst = ggml_dup(ctx0, sst); }   // LLAMA_MIXER_HALF=2: the node updates copies only
 
     static std::mutex mx; static std::deque<qwen4exp_mixer_extra> pool;
-    const qwen4exp_mixer_extra want = { L.hc_attn_norm, L.ssm_dt, L.ssm_a, L.ssm_conv1d, L.ssm_norm };
+    // the next engine node is this layer's FFN half: its hc mix weights requested into L2 at the end of this node (GGML_HC_NEXT_PF)
+    const qwen4exp_mixer_extra want = { L.hc_attn_norm, L.ssm_dt, L.ssm_a, L.ssm_conv1d, L.ssm_norm, L.hc_ffn_down_inject, L.hc_ffn_up };
     const qwen4exp_mixer_extra * ex = nullptr;
     {
         std::lock_guard<std::mutex> lk(mx);
@@ -1614,7 +1615,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half_rp(llm_graph_input_r
     return node;
 }
 
-struct qwen4exp_ffn_half_extra { const ggml_tensor * sh_gate_inp, * hc_norm, * up; };
+struct qwen4exp_ffn_half_extra { const ggml_tensor * sh_gate_inp, * hc_norm, * up, * next_wd, * next_wu; };   // = ggml_sdot_ffn_half_extra
 
 ggml_tensor * llama_model_qwen4exp::graph::build_ffn_half(ggml_tensor * res_hc, const int il) {
     static const bool on = !(getenv("LLAMA_FFN_HALF") && atoi(getenv("LLAMA_FFN_HALF")) == 0);
@@ -1645,7 +1646,10 @@ ggml_tensor * llama_model_qwen4exp::graph::build_ffn_half(ggml_tensor * res_hc, 
     if (L.hc_ffn_norm->type != GGML_TYPE_F32 || !ggml_is_contiguous(L.hc_ffn_norm)) return no("hc norm not contiguous F32");
     // per-layer extras live as long as the process (the model's tensors outlive every graph built from them)
     static std::mutex mx; static std::deque<qwen4exp_ffn_half_extra> pool;
-    const qwen4exp_ffn_half_extra want = { L.ffn_gate_inp_shexp, L.hc_ffn_norm, L.ffn_gate_up_exps ? nullptr : L.ffn_up_exps };
+    // the next engine node: the next layer's mixer half or attention hc mix (GGML_HC_NEXT_PF)
+    const bool has_next = il + 1 < n_layer;
+    const qwen4exp_ffn_half_extra want = { L.ffn_gate_inp_shexp, L.hc_ffn_norm, L.ffn_gate_up_exps ? nullptr : L.ffn_up_exps,
+                                           has_next ? model.layers[il + 1].hc_attn_down_inject : nullptr, has_next ? model.layers[il + 1].hc_attn_up : nullptr };
     const qwen4exp_ffn_half_extra * ex = nullptr;
     {
         std::lock_guard<std::mutex> lk(mx);
