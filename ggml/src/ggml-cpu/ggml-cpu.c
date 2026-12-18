@@ -1411,6 +1411,28 @@ static inline void ggml_deinterleave_f32(
 
 // ggml_compute_forward_mul_mat
 
+// multi-column dot kernels for small token counts (2..8 columns): weights unpacked once for several columns.
+// GGML_MC_DOT=0 disables.
+typedef void (*ggml_vec_dot_mc_t)(int n, float * s, const void * vx, const void * vy, size_t by, int nc);
+
+static ggml_vec_dot_mc_t ggml_get_vec_dot_mc(enum ggml_type type) {
+    static int enabled = -1;
+    if (enabled < 0) {
+        const char * e = getenv("GGML_MC_DOT");
+        enabled = (e && e[0] == '0') ? 0 : 1;
+    }
+    if (!enabled) {
+        return NULL;
+    }
+#if defined(__ARM_NEON) && defined(__ARM_FEATURE_DOTPROD)
+    if (type == GGML_TYPE_IQ4_NL) {
+        return ggml_vec_dot_iq4_nl_q8_0_mc;
+    }
+#endif
+    GGML_UNUSED(type);
+    return NULL;
+}
+
 static void ggml_compute_forward_mul_mat_one_chunk(
     const struct ggml_compute_params * params,
     struct ggml_tensor * dst,
@@ -1457,6 +1479,31 @@ static void ggml_compute_forward_mul_mat_one_chunk(
     // attempt to reduce false-sharing (does not seem to make a difference)
     // 16 * 2, accounting for mmla kernels
     float tmp[32];
+
+    // small token counts: multi-column kernel (each weight row unpacked once for up to 4 columns)
+    {
+        const int64_t ncols_total = ir1_end - ir1_start;
+        ggml_vec_dot_mc_t const vec_dot_mc = (num_rows_per_vec_dot == 1 && ne12 == 1 && ne13 == 1 && ncols_total >= 2 && ncols_total <= 8)
+            ? ggml_get_vec_dot_mc(type) : NULL;
+        if (vec_dot_mc) {
+            for (int64_t iir0 = ir0_start; iir0 < ir0_end; iir0 += blck_0) {
+                const int64_t ir0_blk_end = MIN(iir0 + blck_0, ir0_end);
+                for (int64_t ir1 = ir1_start; ir1 < ir1_end; ir1 += 4) {
+                    const int nc = (int) MIN(4, ir1_end - ir1);
+                    const char * src1_col = (const char *) wdata +
+                        (src1_cont || src1->type != vec_dot_type ? ir1 * row_size : ir1 * nb11);
+                    for (int64_t ir0 = iir0; ir0 < ir0_blk_end; ++ir0) {
+                        float t4[4];
+                        vec_dot_mc(ne00, t4, (const char *) src0->data + ir0 * nb01, src1_col, src1_col_stride, nc);
+                        for (int c = 0; c < nc; ++c) {
+                            ((float *) ((char *) dst->data + (ir1 + c) * nb1))[ir0] = t4[c];
+                        }
+                    }
+                }
+            }
+            return;
+        }
+    }
 
     const int64_t nr0_split = (ir0_end - ir0_start) / num_rows_per_vec_dot; // rows per stream
     const int64_t ir0_end_split = ir0_start + nr0_split;

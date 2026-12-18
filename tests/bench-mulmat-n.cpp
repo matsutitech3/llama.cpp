@@ -8,6 +8,7 @@
 #include "ggml-cpu.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -121,6 +122,44 @@ int main(int argc, char ** argv) {
             us[n] = t[t.size() / 2];
 
             ggml_backend_buffer_free(xb);
+            ggml_backend_buffer_free(wb);
+            ggml_free(cx);
+            ggml_free(cw);
+        }
+        // numerics: 4 columns in one op versus each column on its own (n=1 kernel)
+        {
+            ggml_init_params ip = { (size_t) 1 << 22, nullptr, true };
+            ggml_context * cw = ggml_init(ip);
+            ggml_context * cx = ggml_init(ip);
+            ggml_tensor * w = ggml_new_tensor_2d(cw, c.type, c.K, c.M);
+            ggml_backend_buffer_t wb = rbuft ? ggml_backend_alloc_ctx_tensors_from_buft(cw, rbuft)
+                                             : ggml_backend_alloc_ctx_tensors_from_buft(cw, ggml_backend_dev_buffer_type(dev));
+            ggml_backend_tensor_set(w, wq.data(), 0, wq.size());
+            std::vector<float> af(c.K * 4), y4(c.M * 4), y1(c.M), worst(1, 0.f);
+            for (auto & v : af) v = nd(rng);
+            double maxd = 0, maxv = 0;
+            for (int mode = 0; mode < 5; mode++) {
+                const int ncol = mode == 0 ? 4 : 1;
+                ggml_tensor * a = ggml_new_tensor_2d(cx, GGML_TYPE_F32, c.K, ncol);
+                ggml_tensor * y = ggml_mul_mat(cx, w, a);
+                ggml_cgraph * g = ggml_new_graph(cx);
+                ggml_build_forward_expand(g, y);
+                ggml_backend_buffer_t xb = ggml_backend_alloc_ctx_tensors(cx, be);
+                ggml_backend_tensor_set(a, af.data() + (mode == 0 ? 0 : (mode - 1) * c.K), 0, c.K * ncol * sizeof(float));
+                ggml_backend_graph_compute(be, g);
+                if (mode == 0) {
+                    ggml_backend_tensor_get(y, y4.data(), 0, y4.size() * sizeof(float));
+                } else {
+                    ggml_backend_tensor_get(y, y1.data(), 0, y1.size() * sizeof(float));
+                    for (int64_t i = 0; i < c.M; i++) {
+                        maxd = std::max(maxd, (double) fabsf(y1[i] - y4[(mode - 1) * c.M + i]));
+                        maxv = std::max(maxv, (double) fabsf(y1[i]));
+                    }
+                }
+                ggml_backend_buffer_free(xb);
+                ggml_reset(cx);
+            }
+            printf("\n%s numerics (n=4 vs 4x n=1): max|diff|/max|y| = %.2e\n", c.name, maxv > 0 ? maxd / maxv : 0.0);
             ggml_backend_buffer_free(wb);
             ggml_free(cx);
             ggml_free(cw);

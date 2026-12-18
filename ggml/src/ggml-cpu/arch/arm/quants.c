@@ -4486,6 +4486,65 @@ void ggml_vec_dot_iq4_nl_q8_0(int n, float * GGML_RESTRICT s, size_t bs, const v
     *s = sumf;
 }
 
+#if defined(__ARM_NEON) && defined(__ARM_FEATURE_DOTPROD)
+// multi-column iq4_nl x q8_0 dot: s[c] = dot(x, y_c) for nc (1..4) activation columns stored `by` bytes apart.
+// Each weight block is unpacked once and dotted against every column; the per-block int32 sums are converted
+// and accumulated in float vectors (one horizontal add at the end instead of one per block).
+static inline __attribute__((always_inline)) void ggml_vec_dot_iq4_nl_q8_0_mc_n(
+        const int nb, float * GGML_RESTRICT s, const block_iq4_nl * GGML_RESTRICT x, const char * GGML_RESTRICT vy, const size_t by, const int NC) {
+    const int8x16_t  values = vld1q_s8(kvalues_iq4nl);
+    const uint8x16_t m4b    = vdupq_n_u8(0x0f);
+
+    float32x4_t acc0[4], acc1[4];
+    for (int c = 0; c < NC; ++c) { acc0[c] = vdupq_n_f32(0.0f); acc1[c] = vdupq_n_f32(0.0f); }
+
+    int ib = 0;
+    for (; ib + 1 < nb; ib += 2) {
+        const uint8x16_t q4a = vld1q_u8(x[ib + 0].qs);
+        const uint8x16_t q4b = vld1q_u8(x[ib + 1].qs);
+        const int8x16_t a0 = ggml_vqtbl1q_s8(values, vandq_u8  (q4a, m4b));
+        const int8x16_t a1 = ggml_vqtbl1q_s8(values, vshrq_n_u8(q4a, 4));
+        const int8x16_t b0 = ggml_vqtbl1q_s8(values, vandq_u8  (q4b, m4b));
+        const int8x16_t b1 = ggml_vqtbl1q_s8(values, vshrq_n_u8(q4b, 4));
+        const float dxa = GGML_CPU_FP16_TO_FP32(x[ib + 0].d);
+        const float dxb = GGML_CPU_FP16_TO_FP32(x[ib + 1].d);
+        for (int c = 0; c < NC; ++c) {
+            const block_q8_0 * GGML_RESTRICT y = (const block_q8_0 *) (vy + c * by) + ib;
+            const int32x4_t pa = ggml_vdotq_s32(ggml_vdotq_s32(vdupq_n_s32(0), a0, vld1q_s8(y[0].qs)), a1, vld1q_s8(y[0].qs + 16));
+            const int32x4_t pb = ggml_vdotq_s32(ggml_vdotq_s32(vdupq_n_s32(0), b0, vld1q_s8(y[1].qs)), b1, vld1q_s8(y[1].qs + 16));
+            acc0[c] = vfmaq_n_f32(acc0[c], vcvtq_f32_s32(pa), dxa * GGML_CPU_FP16_TO_FP32(y[0].d));
+            acc1[c] = vfmaq_n_f32(acc1[c], vcvtq_f32_s32(pb), dxb * GGML_CPU_FP16_TO_FP32(y[1].d));
+        }
+    }
+    for (; ib < nb; ++ib) {
+        const uint8x16_t q4a = vld1q_u8(x[ib].qs);
+        const int8x16_t a0 = ggml_vqtbl1q_s8(values, vandq_u8  (q4a, m4b));
+        const int8x16_t a1 = ggml_vqtbl1q_s8(values, vshrq_n_u8(q4a, 4));
+        const float dxa = GGML_CPU_FP16_TO_FP32(x[ib].d);
+        for (int c = 0; c < NC; ++c) {
+            const block_q8_0 * GGML_RESTRICT y = (const block_q8_0 *) (vy + c * by) + ib;
+            const int32x4_t pa = ggml_vdotq_s32(ggml_vdotq_s32(vdupq_n_s32(0), a0, vld1q_s8(y[0].qs)), a1, vld1q_s8(y[0].qs + 16));
+            acc0[c] = vfmaq_n_f32(acc0[c], vcvtq_f32_s32(pa), dxa * GGML_CPU_FP16_TO_FP32(y[0].d));
+        }
+    }
+    for (int c = 0; c < NC; ++c) {
+        s[c] = vaddvq_f32(vaddq_f32(acc0[c], acc1[c]));
+    }
+}
+
+void ggml_vec_dot_iq4_nl_q8_0_mc(int n, float * GGML_RESTRICT s, const void * GGML_RESTRICT vx, const void * GGML_RESTRICT vy, size_t by, int nc) {
+    assert(n % QK4_NL == 0);
+    const block_iq4_nl * x = vx;
+    const int nb = n / QK4_NL;
+    switch (nc) {
+        case 1:  ggml_vec_dot_iq4_nl_q8_0_mc_n(nb, s, x, vy, by, 1); break;
+        case 2:  ggml_vec_dot_iq4_nl_q8_0_mc_n(nb, s, x, vy, by, 2); break;
+        case 3:  ggml_vec_dot_iq4_nl_q8_0_mc_n(nb, s, x, vy, by, 3); break;
+        default: ggml_vec_dot_iq4_nl_q8_0_mc_n(nb, s, x, vy, by, 4); break;
+    }
+}
+#endif
+
 void ggml_vec_dot_iq4_xs_q8_K(int n, float * GGML_RESTRICT s, size_t bs, const void * GGML_RESTRICT vx, size_t bx, const void * GGML_RESTRICT vy, size_t by, int nrc) {
     assert(nrc == 1);
     UNUSED(nrc);
