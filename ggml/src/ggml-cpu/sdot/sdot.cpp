@@ -741,7 +741,7 @@ static __attribute__((noinline)) void kern_m(const uint8_t * wq, const uint16_t 
 // rows x tokens per call for the variant (kern_bench computes TOPS from it)
 extern "C" int ggml_sdot_kern_bench_tokens(int variant) {
     switch (variant) { case 8: return 6; case 9: case 10: case 11: return 2 * 4; case 12: return 2 * 3; case 15: case 17: return 12;
-                       case 19: return 2 * 12; case 20: return 2 * 8; case 21: return 12; case 22: return 8; case 23: return 6;
+                       case 19: case 28: case 29: case 30: return 2 * 12; case 20: return 2 * 8; case 21: return 12; case 22: return 8; case 23: return 6;
                        case 24: return 3 * 8; case 25: return 4 * 6; case 26: return 3 * 6; case 27: return 4 * 4; default: return 8; }
 }
 static double kp_bench(int variant, int md, int nb, int reps);   // kern_p variants 19-23 (defined after kern_p)
@@ -1035,7 +1035,10 @@ static int pk_ord(int64_t nb) {
 static const int g_pk_l2d = [] { const char * e = getenv("GGML_SDOT_PK_L2D"); return 256 * (e ? std::max(1, atoi(e)) : 16); }();
 // outs[t]: output row of token t; tile r of it at outs[t] + (rt0 + r) * 16, the last tile (r = RT - 1) stores vlast columns.
 // xg: the group's records at block 0 ([block][TK][64 B]). Blocks [b_lo, b_hi) (even for q4_g64); accum: add to the outputs.
-template <int RT, int TK, int MD>
+// EPI (bench only, ggml_sdot_kern_bench 28-30): the per-64-block float step with fewer FP-pipe ops, to price a format change.
+// 0 = real (per (tile, token): dup, scvtf, fmul dw*d, fmla, fmla min = 5 FP ops per 16 SDOTs); 1 = one activation scale per
+// block shared by the group's tokens (fmul per tile, not per (tile, token)); 2 = 1 without the min term; 3 = no float step
+template <int RT, int TK, int MD, int EPI = 0>
 static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t * ws, int rt0, const uint8_t * xg,
         float * const * outs, int b_lo, int b_hi, int nb, int vlast, bool accum, int pf) {
     // MD 0 q4_0, 2 q4_g64; 1 / 3: the same tiles pre-unpacked to bytes (GGML_SDOT_PK_U8: 8 x 64 B per tile-block, group g at
@@ -1124,6 +1127,7 @@ static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t 
             if constexpr (G) mw[r] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r] + 16)));
             sp[r] += 16 * BS;
         }
+        if constexpr (EPI == 0) {
         UNR for (int t = 0; t < TK; t++) {
             const float d = *(const float *) (xe + t * 64 + 36);
             UNR for (int r = 0; r < RT; r++) {
@@ -1133,6 +1137,27 @@ static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t 
                 v_f32 v = svmla_f32_x(p32, svld1_f32(p32, R), svcvt_f32_s32_x(p32, s), svmul_n_f32_x(p32, dw[r], d));
                 if constexpr (G) v = svmla_n_f32_x(p32, v, mw[r], *(const float *) (xe + t * 64 + 40));
                 svst1_f32(p32, R, v);
+            }
+        }
+        } else if constexpr (EPI == 1 || EPI == 2) {
+            v_f32 dd[RT];
+            const float d0 = *(const float *) (xe + 36);
+            UNR for (int r = 0; r < RT; r++) dd[r] = svmul_n_f32_x(p32, dw[r], d0);
+            UNR for (int t = 0; t < TK; t++) {
+                UNR for (int r = 0; r < RT; r++) {
+                    v_s32 s = acc[r][t][0];
+                    UNR for (int a = 1; a < NACC; a++) s = svadd_s32_x(p32, s, acc[r][t][a]);
+                    float * R = res + 16 * (r * TK + t);
+                    v_f32 v = svmla_f32_x(p32, svld1_f32(p32, R), svcvt_f32_s32_x(p32, s), dd[r]);
+                    if constexpr (G && EPI == 1) v = svmla_n_f32_x(p32, v, mw[r], *(const float *) (xe + t * 64 + 40));
+                    svst1_f32(p32, R, v);
+                }
+            }
+        } else {
+            UNR for (int t = 0; t < TK; t++) UNR for (int r = 0; r < RT; r++) {
+                v_s32 s = acc[r][t][0];
+                UNR for (int a = 1; a < NACC; a++) s = svadd_s32_x(p32, s, acc[r][t][a]);
+                svst1_s32(p32, (int32_t *) (res + 16 * (r * TK + t)), s);
             }
         }
     }
@@ -1214,15 +1239,16 @@ static inline void pk_u8_block(const uint8_t * src, uint8_t * dst) {   // one ti
 // variants 24-27: 3 x 8, 4 x 6, 3 x 6, 4 x 4 tiles x tokens (more row tiles per x broadcast: one ld1rw feeds RT SDOTs; 2 x 12 ran at
 // 51% of peak in dsTM). Bench only for now.
 static kp_fn kp_get_wide(int md, int variant) {
-#define KW(MD) switch (variant) { case 24: return &kern_p<3, 8, MD>; case 25: return &kern_p<4, 6, MD>; case 26: return &kern_p<3, 6, MD>; default: return &kern_p<4, 4, MD>; }
+#define KW(MD) switch (variant) { case 28: return &kern_p<2, 12, MD, 1>; case 29: return &kern_p<2, 12, MD, 2>; case 30: return &kern_p<2, 12, MD, 3>; \
+                                  case 24: return &kern_p<3, 8, MD>; case 25: return &kern_p<4, 6, MD>; case 26: return &kern_p<3, 6, MD>; default: return &kern_p<4, 4, MD>; }
     switch (md) { case 1: KW(1) case 2: KW(2) case 3: KW(3) default: KW(0) }
 #undef KW
 }
 static double kp_bench(int variant, int md, int nb, int reps) {
     nb &= ~1; if (nb < 2) nb = 2; if (nb > 64) nb = 64;
-    const bool wide = variant >= 24;
-    const int rt = wide ? (variant == 24 || variant == 26 ? 3 : 4) : variant >= 21 ? 1 : 2;
-    const int tk = wide ? (variant == 24 ? 8 : variant == 27 ? 4 : 6) : variant == 19 || variant == 21 ? 12 : variant == 20 || variant == 22 ? 8 : 6;
+    const bool wide = variant >= 24;   // 28-30: 2 x 12 with the EPI variants of the float step
+    const int rt = wide ? (variant >= 28 ? 2 : variant == 24 || variant == 26 ? 3 : 4) : variant >= 21 ? 1 : 2;
+    const int tk = wide ? (variant >= 28 ? 12 : variant == 24 ? 8 : variant == 27 ? 4 : 6) : variant == 19 || variant == 21 ? 12 : variant == 20 || variant == 22 ? 8 : 6;
     const bool u8 = md == 1 || md == 3;   // pre-unpacked tiles (GGML_SDOT_PK_U8): 512 B per tile-block, values 0..15
     std::vector<uint8_t> wq(4 * (size_t) nb * (u8 ? 512 : 256) + 256), xr((size_t) nb * 12 * 64 + 1024);
     std::vector<uint16_t> ws(4 * (size_t) nb * 16 + 64);

@@ -1135,6 +1135,43 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVB)
+  # Price of the per-64-block float step in kern_p (dsVA: SDOT + loads 60% of peak, kern_p 2x12 48%). 2x12 q4_g64 on L1 data, packed
+  # and pre-unpacked, with the step as it is / one activation scale per block shared by the 12 tokens (fmul per tile, not per tile
+  # and token) / that without the min term / no float step at all. Bench only: the shared scale would change the activation
+  # quantization (KLD to check), the min term is part of q4_g64                                                            ~3 min
+  BK_FROM=19 BK_G64=1 timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | grep -E "==|PK 2x12|peak" | sed 's/^/   /' ;;
+dsVC)
+  # Prompt reuse in llama-server (context checkpoints of the recurrent state, --ctx-checkpoints, default 8): a 4-turn chat with
+  # a ~1.8k-token system prompt, greedy, reasoning on and not sent back (the template re-renders the history, so each turn's
+  # prompt leaves the slot's tokens at the previous assistant turn). Per turn: prompt tokens computed vs reused, prefill ms,
+  # decode tok/s. Arms: checkpoints off / on / on + n-gram then MTP d3. Replies compared with the checkpoints-off run (greedy:
+  # equal up to the model's rounding sensitivity)                                                                          ~9 min
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built (see the build log)"; exit 0; }
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] || { echo "target missing"; exit 0; }
+  D=/tmp/dsvc-$$; mkdir -p $D; head -c 7000 README.md > $D/sys.txt
+  srv() { local nm=$1; shift; local port=$((18000 + RANDOM % 2000)); local log=$D/$nm.log
+    (unset LLAMA_ARG_LOAD_MODE; exec env GGML_SDOT_NUMA_MOVE=1 $B/bin/llama-server -m $ML $PIN -c 8192 -b 2048 -ub 1024 --parallel 1 --host 127.0.0.1 --port $port -bs "$@") > $log 2>&1 &
+    local pid=$!
+    python3 -c "
+import time, urllib.request, sys
+for i in range(600):
+    try:
+        if urllib.request.urlopen('http://127.0.0.1:$port/health', timeout=2).status == 200: sys.exit(0)
+    except Exception: pass
+    time.sleep(1)
+sys.exit(1)" || { echo "== $nm: server did not come up"; tail -n 8 $log | sed 's/^/   /'; kill $pid 2>/dev/null; wait $pid 2>/dev/null; return; }
+    echo "== $nm"
+    timeout -s KILL 900 python3 a64fx/tools/server-turns.py http://127.0.0.1:$port $D/sys.txt 128 $D/$nm.json
+    printf "   checkpoints created %s, restored %s, full re-processing %s\n" "$(grep -c 'created context checkpoint' $log)" "$(grep -ci 'restored context checkpoint' $log)" "$(grep -ci 'full prompt re-processing' $log)"
+    kill $pid 2>/dev/null; wait $pid 2>/dev/null; }
+  srv ckpt-off --ctx-checkpoints 0
+  srv ckpt-on
+  srv ckpt-on-spec -md $MTL --spec-type ngram-simple,draft-mtp --spec-draft-n-max 3 --spec-ngram-simple-size-n 6 --spec-ngram-simple-size-m 3
+  echo "== replies against the checkpoints-off run"
+  ls $D/*.json >/dev/null 2>&1 && python3 a64fx/tools/server-turns.py --compare $D/ckpt-off.json $D/ckpt-on.json $D/ckpt-on-spec.json 2>&1 | sed 's/^/ /'
+  rm -rf $D ;;
 dsVA)
   # dsUZ: x prefetch for the hc gate epilogue: pp2048 758.9 vs 754.2 (XPF=0); up phase 1006 -> 914 us (epilogue ~466 -> ~375 us,
   # still ~2x its op count). MoE: gate/up large chunks + down chunks of 2 beat dsUY's 2/2 (758.9 vs 750.0). Now: prefetch 2 groups

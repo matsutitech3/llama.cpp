@@ -6,6 +6,8 @@ SRC=${SRC:-$HOME/llama-sdot}; cd $SRC
 export CC=clang CXX=clang++
 B=$SRC/build-sdot
 cmake --build $B -j 48 --target llama-bench llama-perplexity llama-batched-bench llama-speculative-simple llama-completion llama-quantize ggml > $HOME/sdot-build6.log 2>&1 || { echo BUILD FAILED; grep -E "error" $HOME/sdot-build6.log | head; exit 1; }
+# llama-server separately: a failure there (e.g. no OpenSSL headers) must not stop the benchmark builds
+cmake --build $B -j 48 --target llama-server > $HOME/sdot-build-server.log 2>&1 || { echo "llama-server build failed (parts that need it skip):"; grep -E "error|Error" $HOME/sdot-build-server.log | head -5; }
 for t in test-sdot test-fa test-gdn test-sync test-gemv test-moesum test-binop test-misc bench-ops test-aio test-q4g64 bench-g64 test-hcpost test-dconv test-f32gemm bench-moe-persist test-hcmix test-gdnfuse bench-kern test-ffnhalf bench-mm test-mixer; do
   clang++ -O2 -mcpu=a64fx -pthread -std=c++17 -Iggml/include a64fx/tools/$t.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm -o $B/$t 2>&1 | tail -3
 done
