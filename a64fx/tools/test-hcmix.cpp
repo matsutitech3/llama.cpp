@@ -42,7 +42,7 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int nth, int reps, int64_t T
 
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
     // reference graph
-    ggml_init_params ip = { (size_t) 64 << 20, nullptr, false };
+    ggml_init_params ip = { (size_t) (64 + T * 200 / 1024) << 20, nullptr, false };   // T > 1: the graph path holds T x (hc*E) gates and xn
     ggml_context * c = ggml_init(ip);
     ggml_tensor * x = ggml_new_tensor_3d(c, GGML_TYPE_F32, E, hc, T);
     memcpy(x->data, xv.data(), xv.size() * 4);

@@ -1135,6 +1135,37 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsUV)
+  # dsUT: the prefill hc mix node gave pp512 783 -> 811 (+3.6%), pp2048 -ub 1024 733 -> 747 (+1.9%), but its CUSTOM row is 2.04 ms per
+  # 1024-token call, ~4.3 TOPS against ~9 for the dense passes. Its KLD 0.050 had no real floor (GGML_SPLITK does not touch prefill:
+  # 0.000000). Now: the down/inject GEMM in K chunks (GGML_HC_PP_KC, default 64 blocks: a token group's records stay in L1, as in
+  # the K = 2048 dense passes) and per-phase busy times (GGML_HC_PP_PROF). (1) test-hcmix at T = 3 / 64 / 1024 (fixed test pool) +
+  # time per call; (2) pp2048 -ub 1024 mirrored KC 0 / 64 / 32 / 64 / 0; (3) node phase table at KC 64 and 0; (4) KLD of batched
+  # perplexity: base without the node, floor = dense passes in K chunks of 32 (GGML_SDOT_PK_KC=32: only the float summation order
+  # changes), node; (5) timeline of one 1024-token prefill graph: imbalance and sync by op (the 223 ms of barrier wait per graph
+  # in dsUT's op table: SET_ROWS 77 ms, GDN 49 ms, GET_ROWS f16 19 ms, ...)                                                ~16 min
+  echo "== test-hcmix, prefill ubatches"; HCMIX_T=3,64,1024 HCMIX_BENCH=20 GGML_SDOT_Q4=1 timeout -s KILL 900 $B/test-hcmix 2>&1 | grep -E "hc mix|HCMIX|FAIL|ALL OK|ASSERT" | sed 's/^/   /'
+  pp() { local e=$1; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 600 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dsuv-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dsuv-$$.err | sed 's/^/      /'; }; }
+  echo "== pp2048 -ub 1024 (r=3)"
+  for kc in 0 64 32 64 0; do printf "   GGML_HC_PP_KC=%-3s " $kc; pp GGML_HC_PP_KC=$kc -p 2048 -b 2048 -ub 1024 -r 3; done
+  for kc in 64 0; do echo "== node phases, GGML_HC_PP_KC=$kc (pp2048 -ub 1024, r=1)"
+    env GGML_HC_PP_PROF=1 GGML_HC_PP_KC=$kc GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 1 2>&1 >/dev/null | grep -A4 "GGML_HC_PP_PROF" | sed 's/^/   /'; done
+  rm -f /tmp/dsuv-$$.err
+  D=/tmp/dsuv-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 --chunks 8"
+  kl() { echo "-- $1"; shift; out=$(mktemp); env "$@" GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence > $out 2>&1
+    grep -E "Mean +PPL\(Q\)/PPL|Mean +KLD|Maximum KLD|Same top p" $out | sed 's/  */ /g; s/^/     /'
+    grep -qE "Mean +KLD" $out || { echo "     (no result; last lines:)"; tail -n 6 $out | sed 's/^/     /'; }; rm -f $out; }
+  out=$(mktemp); env LLAMA_HC_MIX_PP=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld > $out 2>&1
+  grep -E "Final estimate" $out | sed 's/.*Final/== base (batched prefill, graph hc mix): Final/'; grep -q "Final estimate" $out || tail -n 6 $out; rm -f $out
+  kl "floor: dense passes in K chunks of 32 (GGML_SDOT_PK_KC=32)" LLAMA_HC_MIX_PP=0 GGML_SDOT_PK_KC=32
+  kl "hc mix node, KC 64" LLAMA_HC_MIX_PP=1
+  rm -rf $D
+  echo "== timeline, one 1024-token prefill graph (graph 2 = the measured run after the warmup)"
+  T=a64fx/tools/tl-analyze.py; D=/tmp/dsuvtl-$$; mkdir -p $D
+  GGML_TL=2 GGML_TL_FILE=$D/tl.csv GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 1024 -b 1024 -ub 1024 -n 0 -r 1 > /dev/null 2>&1
+  [ -s $D/tl.csv ] && python3 $T tl $D/tl.csv | sed -n '1,4p;/^== by op/,/^== node span/p' | head -n 36 | sed 's/^/   /' || echo "   no timeline written"
+  rm -rf $D ;;
 dsUT)
   # Prefill surgery 1: the hc mix of a prefill ubatch as one node (LLAMA_HC_MIX_PP / GGML_SDOT_HC_MIX_PP, default on). dsUS pp512
   # op table: RMS_NORM 2048x4 12 ms, hc down_inject 24 ms (+10 wait), hc up 35 ms (4.35 TOPS, 16 MB gate written per call),

@@ -3909,6 +3909,28 @@ static void ensure(int64_t T, int64_t nbd, int64_t nbu, int64_t ODW, int64_t hc)
     g_b.cap = T;
 }
 }  // namespace hcpp
+// GGML_HC_PP_PROF=1: per phase, the mean and the slowest thread's busy time per call (rms+records, down, silu, up+gate), printed at exit
+namespace hcpp {
+static std::atomic<uint64_t> g_busy[4], g_max[4], g_calls, g_tok;
+static uint64_t g_per[4][256];
+static bool prof() { static const bool v = getenv("GGML_HC_PP_PROF") && atoi(getenv("GGML_HC_PP_PROF")); return v; }
+static void dump() {
+    const uint64_t n = g_calls.load(); if (!n) return;
+    uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
+    const double us = 1e6 / (double) f;
+    static const char * nm[4] = { "rms+records", "down/inject", "silu+inject", "up+gate+mean" };
+    fprintf(stderr, "GGML_HC_PP_PROF: %lu calls, %.0f tokens per call; per call, mean / slowest thread busy (us):\n", (unsigned long) n, (double) g_tok.load() / n);
+    for (int k = 0; k < 4; k++) fprintf(stderr, "   %-14s %9.1f %9.1f\n", nm[k], (double) g_busy[k].load() * us / n, (double) g_max[k].load() * us / n);
+}
+static void add_phase(int k, int nth) {   // thread 0, after the phase's barrier
+    uint64_t m = 0, sum = 0; for (int i = 0; i < nth; i++) { m = std::max(m, g_per[k][i]); sum += g_per[k][i]; }
+    g_max[k] += m; g_busy[k] += sum / nth;
+}
+}  // namespace hcpp
+// GGML_HC_PP_KC: K chunk (32-blocks) of the down/inject GEMM (K = hc*E = 8192 is 256 blocks; a 12-token group's records are 196 KB,
+// past L1: dsUT measured the node at ~2.0 ms per 1024 tokens, ~4.3 TOPS). Default 64 (48 KB of records, as the dense passes'
+// K = 2048), 0 = whole K
+static int hc_pp_kc() { static const int v = getenv("GGML_HC_PP_KC") ? std::max(0, atoi(getenv("GGML_HC_PP_KC"))) : 64; return v; }
 static bool hc_mix_pp_on() {
     static const bool v = !(getenv("GGML_SDOT_HC_MIX_PP") && atoi(getenv("GGML_SDOT_HC_MIX_PP")) == 0);
     return v;
@@ -3931,6 +3953,11 @@ static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, i
     wait_all(c, ith);
     uint8_t * xr = hcpp::g_b.xr, * lr = hcpp::g_b.lr; float * od = hcpp::g_b.od, * inv = hcpp::g_b.inv;
     auto xrow = [&](int64_t t) { return (const float *) ((const char *) x->data + t * x->nb[2]); };
+    const bool pr = hcpp::prof() && nth <= 256;
+    uint64_t tp = pr ? tick() : 0;
+    auto mark = [&](int k) { if (pr) hcpp::g_per[k][ith] = tick() - tp; };
+    auto settle = [&](int k) { if (pr) { if (ith == 0) hcpp::add_phase(k, nth); tp = tick(); } };
+    if (pr && ith == 0) { static const bool reg = [] { atexit(hcpp::dump); return true; }(); (void) reg; hcpp::g_calls++; hcpp::g_tok += T; }
 
     // 1. per token: 1/rms per stream, xn = x * inv * gw, its records in kern_p's balanced token groups
     {
@@ -3956,7 +3983,7 @@ static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, i
             else     for (int64_t b = 0; b < nbd; b++) quant_rec_m(false, xn + b * 32, rb + b * bst, b);
         }
     }
-    wait_all(c, ith);
+    mark(0); wait_all(c, ith); settle(0);
 
     // 2. down / inject GEMM [T x KD] x [KD -> ND*16]: tile pairs x token groups over all threads
     const int md = g64 ? 2 : 0, pf = pk_pf(false);
@@ -3966,17 +3993,22 @@ static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, i
         const int sp = pick_split(npair, ng, nth), ti = ith % sp, gi = ith / sp, tgs = nth / sp;
         int64_t pa, pb; thread_range(0, npair, gi, tgs, pa, pb);
         const int64_t k0 = ng * ti / sp, k1 = ng * (ti + 1) / sp;
+        const int64_t kc = hc_pp_kc() > 0 ? std::min<int64_t>(nbd, (hc_pp_kc() + 1) & ~1) : nbd;   // even (q4_g64 pairs)
         float * outs[12];
         for (int64_t k = k0; k < k1; k++) {
             const int64_t s0 = pk_s(T, ng, k), wk = pk_s(T, ng, k + 1) - s0;
             for (int i = 0; i < wk; i++) outs[i] = od + (s0 + i) * ODW;
-            for (int64_t p = pa; p < pb; p++) {
-                const int rt = (int) (2 * p), rc = (int) std::min<int64_t>(2, ND - rt);
-                kp_get_md(md, rc, (int) wk)(mdw.wq, mdw.ws, rt, xr + (size_t) s0 * nbd * 64, outs, 0, (int) nbd, (int) nbd, 16, false, pf);
+            // K chunks outer: the group's records of a chunk stay in L1 across this thread's tile pairs
+            for (int64_t c0 = 0; c0 < nbd; c0 += kc) {
+                const int64_t c1 = std::min(nbd, c0 + kc);
+                for (int64_t p = pa; p < pb; p++) {
+                    const int rt = (int) (2 * p), rc = (int) std::min<int64_t>(2, ND - rt);
+                    kp_get_md(md, rc, (int) wk)(mdw.wq, mdw.ws, rt, xr + (size_t) s0 * nbd * 64, outs, (int) c0, (int) c1, (int) nbd, 16, c0 > 0, pf);
+                }
             }
         }
     }
-    wait_all(c, ith);
+    mark(1); wait_all(c, ith); settle(1);
 
     // 3. per token: silu(lo / hc) records for the up GEMM, the raw inject logits
     {
@@ -3992,7 +4024,7 @@ static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, i
             else     for (int64_t b = 0; b < nbu; b++) quant_rec_m(false, lov + b * 32, rb + b * bst, b);
         }
     }
-    wait_all(c, ith);
+    mark(2); wait_all(c, ith); settle(2);
 
     // 4. up GEMM + gate + stream mean: units (pair of 16-column groups j, j+1) x token groups; the hc gate tiles of a group
     // (s*TS + j) computed into an L1 scratch, then mixed[t] = 1/hc sum_s xn[t, s] * sigmoid(gate[t, s])
@@ -4030,6 +4062,7 @@ static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, i
             }
         }
     }
+    if (pr) { mark(3); wait_all(c, ith); if (ith == 0) hcpp::add_phase(3, nth); }
     // no end sync: the node's barrier follows
 }
 extern "C" void ggml_sdot_hc_mix_op_compute(struct ggml_tensor * dst, int ith, int nth) {
