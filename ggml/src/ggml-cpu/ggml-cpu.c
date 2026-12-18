@@ -1967,12 +1967,12 @@ static void ggml_compute_forward_mul_mat_id_scale(
 // decode fast path: 1..8 tokens, F32 activations. Each thread quantizes its own copy of the rows it needs, so no
 // barrier is needed. Work items are (token, expert slot, 16-row block), spread evenly over the threads: no per-expert
 // launch, which is what the general path pays for every expert it visits. GGML_MMID_FAST=0 disables it entirely,
-// GGML_MMID_FAST_MT=0 keeps it for one token only.
+// GGML_MMID_FAST_MT=1 enables the 2..8 token case (off by default, slower than the general path).
 static bool ggml_mmid_decode_fast(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
     static int en = -1, en_mt = -1;
     if (en < 0) {
         const char * e = getenv("GGML_MMID_FAST");    en    = !(e && e[0] == '0');
-        const char * m = getenv("GGML_MMID_FAST_MT"); en_mt = !(m && m[0] == '0');
+        const char * m = getenv("GGML_MMID_FAST_MT"); en_mt = (m && m[0] == '1'); // off by default: measured slower than the general path for 2..8 tokens
     }
     if (!en || params->use_ref) { return false; }
 
