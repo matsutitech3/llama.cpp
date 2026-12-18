@@ -973,8 +973,12 @@ static inline size_t rec_base(int64_t j, int64_t c, int64_t nb, int tg, size_t &
     stride = (size_t) w * 64;
     return (size_t) (s * nb + (j - s)) * 64;
 }
-// GGML_MOE_PP_DYN (default 1): prefill MoE (kern_p) items from a per-CMG work counter instead of the static cost-model split
-static bool moe_dyn() { static const bool v = !(getenv("GGML_MOE_PP_DYN") && atoi(getenv("GGML_MOE_PP_DYN")) == 0); return v; }
+// GGML_MOE_PP_DYN: prefill MoE (kern_p) items from a per-CMG work counter instead of the static cost-model split. Bit 1: the
+// fused gate/up pass, bit 2: single passes (down). dsUW (chunks of W2 / (24 gsz) items): pp2048 745.4 vs 741.3 tok/s (both bits),
+// timeline gate/up imbalance 25.9 -> 18.6 ms but down 7.1 -> 15.9 ms per 1024-token graph. Default 3 with chunks of
+// GGML_MOE_PP_CH items (default 2: a chunk is ~2 x 8 us of thread time, so the tail is short; 0 = the dsUW size)
+static int moe_dyn_mask() { static const int v = getenv("GGML_MOE_PP_DYN") ? atoi(getenv("GGML_MOE_PP_DYN")) : 3; return v; }
+static int moe_dyn_ch() { static const int v = getenv("GGML_MOE_PP_CH") ? atoi(getenv("GGML_MOE_PP_CH")) : 2; return v; }
 struct alignas(256) moe_ctr { std::atomic<int64_t> v{0}; char pad[248]; };
 static moe_ctr g_moe_next[8];
 static bool pk_on() { static const bool v = !(getenv("GGML_SDOT_PK") && atoi(getenv("GGML_SDOT_PK")) == 0); return v; }
@@ -2431,11 +2435,11 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 if (mst) moestat::item(ith, mkd, c, (double) (moestat::now() - it0), (up ? 2.0 : 1.0) * (double) rc * (double) src0->nb[2] / (double) N,
                                        (up ? 2.0 : 1.0) * 2.0 * 16.0 * rc * 32.0 * (double) nb * (double) c);
             };
-            if (moe_dyn() && G <= 8) {
+            if ((moe_dyn_mask() & (up ? 1 : 2)) && G <= 8) {
                 // dynamic: the CMG's threads take chunks of consecutive items (expert-major, so a chunk mostly shares one expert's
                 // records) from a CMG-local counter. dsUV timeline: the cost-model split left 25.9 of 193.5 ms (13%) as imbalance in
                 // the fused gate/up and 7.1 of 103 ms in down per 1024-token graph
-                const int64_t CH = std::max<int64_t>(1, std::min<int64_t>(npair, W2 / ((int64_t) gsz * 24)));
+                const int64_t CH = moe_dyn_ch() > 0 ? moe_dyn_ch() : std::max<int64_t>(1, std::min<int64_t>(npair, W2 / ((int64_t) gsz * 24)));
                 for (;;) {
                     const int64_t i0d = g_moe_next[g].v.fetch_add((int) CH, std::memory_order_relaxed);
                     if (i0d >= W2) break;
@@ -3980,7 +3984,8 @@ static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, i
     // GGML_HC_PP_REC (default 1): 1/rms by token ranges, then the records by (token group, 32-block chunk) units: a group's records
     // are [block][token][64 B], so splitting by tokens had up to 4 threads writing each 256 B line (dsUV: 330 us per 1024-token call
     // for 32 MB of reads and 16 MB of writes)
-    static const bool rec2 = !(getenv("GGML_HC_PP_REC") && atoi(getenv("GGML_HC_PP_REC")) == 0);
+    // dsUW: slower (382 vs 336 us per call, pp2048 745.4 vs 748.0): the units re-read each token's x in 4 KB pieces. Default 0
+    static const bool rec2 = getenv("GGML_HC_PP_REC") && atoi(getenv("GGML_HC_PP_REC")) != 0;
     if (rec2) {
         {
             const int64_t t0 = T * ith / nth, t1 = T * (ith + 1) / nth;
@@ -4098,6 +4103,8 @@ static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, i
         alignas(256) float gu[8][12 * 32];
         float * outs[12];
         const float ih = 1.0f / (float) hc;
+        // GGML_HC_PP_NOGATE=1: timing only (wrong results): the up GEMM without the sigmoid / mean epilogue, to split phase 4
+        static const bool nogate = getenv("GGML_HC_PP_NOGATE") && atoi(getenv("GGML_HC_PP_NOGATE")) != 0;
         for (int64_t k = k0; k < k1; k++) {
             const int64_t s0 = pk_s(T, ng, k), wk = pk_s(T, ng, k + 1) - s0;
             for (int64_t p = pa; p < pb; p++) {
@@ -4107,6 +4114,7 @@ static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, i
                     for (int i = 0; i < wk; i++) outs[i] = gu[s] + 32 * i - (ptrdiff_t) rt * 16;
                     kp_get_md(md, 2, (int) wk)(mu.wq, mu.ws, rt, lr + (size_t) s0 * nbu * 64, outs, 0, (int) nbu, (int) nbu, 16, false, pf);
                 }
+                if (nogate) continue;
                 for (int i = 0; i < wk; i++) {
                     const int64_t t = s0 + i;
                     const float * xf = xrow(t);

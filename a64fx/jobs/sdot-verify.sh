@@ -1135,6 +1135,25 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsUY)
+  # dsUW/dsUX: the node's KLD (0.0499) sits between the two 1-ulp floors (0.0474 / 0.0514): accepted. GGML_HC_PP_REC slower
+  # (default off again); GGML_ROWS_PREFETCH -9% (reader 27k IOPS against the gather's ~215k, and it slows the compute threads):
+  # stays off. MoE work counter: +0.5% overall, but down's imbalance rose 7.1 -> 15.9 ms (chunks of ~14 items, long tail). Now
+  # chunks of 2 items (GGML_MOE_PP_CH), per pass (GGML_MOE_PP_DYN bit 1 gate/up, bit 2 down). (1) test-sdot GLUPP; (2) pp2048
+  # -ub 1024 r=3: defaults (3, CH 2) / DYN=0 / DYN=1 (gate/up only) / CH=0 (dsUW chunks), mirrored; (3) node phases with and
+  # without the gate epilogue (GGML_HC_PP_NOGATE=1, timing only); (4) timeline of a 1024-token graph                       ~13 min
+  printf "== test-sdot GLUPP: "; GGML_SDOT_Q4=1 SDOT_TEST_GLUPP=1 timeout -s KILL 900 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; echo
+  pp() { local e=$1; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 600 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dsuy-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dsuy-$$.err | sed 's/^/      /'; }; }
+  echo "== pp2048 -ub 1024 (r=3)"
+  for e in GGML_X=0 GGML_MOE_PP_DYN=0 GGML_MOE_PP_DYN=1 GGML_MOE_PP_CH=0 GGML_MOE_PP_DYN=1 GGML_MOE_PP_DYN=0 GGML_X=0; do printf "   %-20s " "${e/GGML_X=0/defaults}"; pp $e -p 2048 -b 2048 -ub 1024 -r 3; done
+  rm -f /tmp/dsuy-$$.err
+  for e in GGML_X=0 GGML_HC_PP_NOGATE=1; do echo "== node phases, ${e/GGML_X=0/defaults} (pp2048 -ub 1024, r=1)"
+    env GGML_HC_PP_PROF=1 $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 1 2>&1 >/dev/null | grep -A4 "GGML_HC_PP_PROF" | sed 's/^/   /'; done
+  echo "== timeline, one 1024-token prefill graph"
+  T=a64fx/tools/tl-analyze.py; D=/tmp/dsuytl-$$; mkdir -p $D
+  GGML_TL=2 GGML_TL_FILE=$D/tl.csv GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 1024 -b 1024 -ub 1024 -n 0 -r 1 > /dev/null 2>&1
+  [ -s $D/tl.csv ] && python3 $T tl $D/tl.csv | sed -n '1,4p;/^== by op/,/^== node span/p' | head -n 14 | sed 's/^/   /' || echo "   no timeline written"
+  rm -rf $D ;;
 dsUW)
   # Prefill round 3. dsUV: K-chunking the hc node's down GEMM gives nothing (KC 0 747.9 / 64 747.6 / 32 743.3; down already ~9.4 TOPS);
   # its phases per 1024-token call: rms+records 330 us, down 439-467, silu 20, up+gate 1002. Timeline of a 1024-token graph
