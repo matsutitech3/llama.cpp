@@ -15,6 +15,7 @@
 #include <cstring>
 #include <cassert>
 #include <cstdio>  // for GGML_ASSERT
+#include <cstdlib>
 
 #include "repack.h"
 #include <algorithm>
@@ -4593,6 +4594,27 @@ static void ggml_repack_mm_chunk_rows(int64_t ith0, int64_t dr0, int64_t nr0, in
     e = MIN(e, ne01);
 }
 
+
+// Small-batch tail: when src1 has 2..3 columns left over after the 4-column groups (e.g. 2-4 token speculative
+// verify batches), the stock driver runs one gemv per leftover column and re-reads the weights each time.
+// With GGML_REPACK_TAIL_GEMM the leftover columns are quantized as one zero-padded 4-column group and run
+// through a single gemm, so the weights are read once. Value = minimum leftover columns (default 2, >=4 = off).
+static int ggml_repack_tail_min() {
+    static const int v = []() {
+        const char * e = getenv("GGML_REPACK_TAIL_GEMM");
+        if (!e || !*e) { return 2; }
+        const int x = atoi(e);
+        return x < 2 ? 2 : x;
+    }();
+    return v;
+}
+
+// true if the leftover columns of an ne11-column src1 take the padded-gemm path
+static inline bool ggml_repack_use_tail_gemm(int64_t ne11, int64_t ne12) {
+    const int64_t tail = ne11 % 4;
+    return ne12 == 1 && ne11 < 8 && tail >= ggml_repack_tail_min();
+}
+
 template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PARAM_TYPE> class tensor_traits : public tensor_traits_base {
   public:
     int64_t nb_cols() const override { return NB_COLS; }
@@ -4608,6 +4630,7 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
             case GGML_OP_MUL_MAT:
                 {
                     size = ggml_row_size(PARAM_TYPE, ggml_nelements(op->src[1]));
+                    size += 3 * ggml_row_size(PARAM_TYPE, op->src[1]->ne[0]); // padding rows of the tail group
                     return true;
                 }
             case GGML_OP_MUL_MAT_ID:
@@ -4688,6 +4711,22 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
                                                              src0_ptr + src0_start * nb01, src1_ptr,
                                                              nrows - (nrows % 4), ncols);
         }
+        if (ggml_repack_use_tail_gemm(ne11, ne12)) {
+            // one gemm over the zero-padded 4-column tail group, in slices so the temporary stays small
+            const int64_t t0   = nrows - (nrows % 4);
+            const int64_t tail = nrows - t0;
+            constexpr int64_t SL = 256; // columns per slice (multiple of NB_COLS)
+            float tmp[4 * SL];
+            for (int64_t c = 0; c < ncols; c += SL) {
+                const int64_t nc = MIN(SL, ncols - c);
+                gemm<BLOC_TYPE, INTER_SIZE, NB_COLS, PARAM_TYPE>(ne00, tmp, nc, src0_ptr + (src0_start + c) * nb01,
+                                                                 src1_ptr + src1_col_stride * t0, 4, nc);
+                for (int64_t r = 0; r < tail; r++) {
+                    memcpy((float *) (dst_ptr + ((t0 + r) * nb1)) + src0_start + c, tmp + r * nc, nc * sizeof(float));
+                }
+            }
+            return;
+        }
         for (int iter = nrows - (nrows % 4); iter < nrows; iter++) {
             gemv<BLOC_TYPE, INTER_SIZE, NB_COLS, PARAM_TYPE>(ne00, (float *) (dst_ptr + (iter * nb1)) + src0_start,
                                                              ne01, src0_ptr + src0_start * nb01,
@@ -4748,8 +4787,32 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
             }
 
             const int64_t i11_processed = ne11 - ne11 % 4;
-            for (int64_t i11 = i11_processed + ith; i11 < ne11; i11 += nth) {
-                from_float((float *) (data_ptr + i11 * nb11), (void *) (wdata_ptr + i11 * nbw1), ne10);
+            if (ggml_repack_use_tail_gemm(ne11, ne12)) {
+                // leftover columns -> one 4-column interleaved group, missing columns zero; blocks split across threads
+                constexpr int64_t qk  = PARAM_TYPE == GGML_TYPE_Q8_K ? QK_K : QK8_0;
+                constexpr int64_t CHK = 1024; // elements per scratch slice (multiple of qk)
+                const int64_t tail = ne11 - i11_processed;
+                const int64_t nblk = ne10 / qk;
+                const int64_t b0   = nblk * ith / nth;
+                const int64_t b1   = nblk * (ith + 1) / nth;
+                float scratch[4 * CHK];
+                for (int64_t b = b0; b < b1;) {
+                    const int64_t nbc = MIN(b1 - b, CHK / qk);
+                    const int64_t len = nbc * qk;
+                    for (int64_t r = 0; r < 4; r++) {
+                        if (r < tail) {
+                            memcpy(scratch + r * len, (const float *) (data_ptr + (i11_processed + r) * nb11) + b * qk, len * sizeof(float));
+                        } else {
+                            memset(scratch + r * len, 0, len * sizeof(float));
+                        }
+                    }
+                    ggml_quantize_mat_t<INTER_SIZE, PARAM_TYPE>(scratch, (void *) (wdata_ptr + i11_processed * nbw1 + b * 4 * ggml_type_size(PARAM_TYPE)), 4, len);
+                    b += nbc;
+                }
+            } else {
+                for (int64_t i11 = i11_processed + ith; i11 < ne11; i11 += nth) {
+                    from_float((float *) (data_ptr + i11 * nb11), (void *) (wdata_ptr + i11 * nbw1), ne10);
+                }
             }
         }
 
