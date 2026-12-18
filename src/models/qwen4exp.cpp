@@ -1553,7 +1553,10 @@ ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half_rp(llm_graph_input_r
     const int64_t T = res_hc->ne[2];
     ggml_tensor * spk = inp->mctx->get_spk_l(il), * spv = inp->mctx->get_spv_l(il), * spgb = inp->mctx->get_spgb_l(il);
     if (!spk || !spv || !spgb || !spk->data || !spv->data || !spgb->data) {
-        if (dbg) fprintf(stderr, "%s: layer %d: separate nodes (pending input caches not allocated)\n", __func__, il);
+        static int n = 0;
+        if (dbg && n++ < 4) fprintf(stderr, "%s: layer %d: T=%lld: separate nodes (pending caches: k %s, v %s, gb %s; conv row %lld, n_rs_seq %u)\n", __func__, il,
+                (long long) T, !spk ? "null" : spk->data ? "ok" : "no data", !spv ? "null" : spv->data ? "ok" : "no data", !spgb ? "null" : spgb->data ? "ok" : "no data",
+                (long long) conv_states_all->ne[0], cparams.n_rs_seq);
         return nullptr;
     }
     const uint32_t head = inp->mctx->get_head();

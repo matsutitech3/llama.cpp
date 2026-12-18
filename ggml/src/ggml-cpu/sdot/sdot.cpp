@@ -4212,7 +4212,7 @@ extern "C" bool ggml_sdot_mixer_rp_op_supported(const struct ggml_tensor * op) {
     const int64_t n_pend = op->op_params[GGML_INTERNAL_OP_PARAMS + 6], head = op->op_params[GGML_INTERNAL_OP_PARAMS + 7];
     const int64_t n_qkv = (2 * Hk + Hv) * S, dc = ex->conv_w->ne[0];
     if (n_pend < 1 || n_pend > 8 || head < 0 || dc < 2 || dc > 8) return false;
-    if (cs->type != GGML_TYPE_F32 || !ggml_is_contiguous(cs) || ggml_nelements(cs) != n_qkv * (dc - 1 + n_pend) || !cs->data) return false;
+    if (cs->type != GGML_TYPE_F32 || !ggml_is_contiguous(cs) || ggml_nelements(cs) != n_qkv * (dc - 1 + n_pend)) return false;
     if (rn->type != GGML_TYPE_I32 || ggml_nelements(rn) < 1) return false;
     const ggml_tensor * pk = ex->spk, * pv = ex->spv, * pg = ex->spgb;
     if (pk->type != GGML_TYPE_F32 || pk->ne[0] != S * Hk * n_pend || head >= pk->ne[1] || !pk->data || pk->nb[0] != sizeof(float)) return false;

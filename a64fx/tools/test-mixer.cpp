@@ -342,7 +342,9 @@ int main() {
     const int reps = getenv("MIXER_BENCH") ? atoi(getenv("MIXER_BENCH")) : 0;
     int bad = 0;
     if (getenv("MIXER_RP")) {
-        if (getenv("MIXER_SMALL")) { bad += run_rp(256, 4, 64, 2, 4, 128, false, {1, 8}); bad += run_rp(256, 4, 64, 2, 8, 128, true, {6}); }
+        if (getenv("MIXER_RP_SHAPE")) {   // E,Hk,Hv,nth
+            int e, hk, hv, nt; if (sscanf(getenv("MIXER_RP_SHAPE"), "%d,%d,%d,%d", &e, &hk, &hv, &nt) == 4) bad += run_rp(e, 4, 256, hk, hv, 128, true, {nt});
+        } else if (getenv("MIXER_SMALL")) { bad += run_rp(256, 4, 64, 2, 4, 128, false, {1, 8}); bad += run_rp(256, 4, 64, 2, 8, 128, true, {6}); }
         else { bad += run_rp(2048, 4, 256, 16, 32, 128, true, {1, 12, 48}); }
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
         return bad != 0;

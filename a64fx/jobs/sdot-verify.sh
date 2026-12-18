@@ -1135,6 +1135,49 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsUL)
+  # Is the replay mixer node accurate? dsUK: MTP faster (d2 88 vs 78.6 tok/s) but the greedy run's accept counts changed (d2 79/104
+  # vs 81/98), and the shadow check never ran (the node refused copied states). This model flips greedy tokens on 1e-7 noise
+  # (dsTE: int8 rounding boundaries), so accept counts alone cannot tell. (1) test-mixer replay sequences, every ubatch;
+  # (2) KLD on text, ubatches of 3 tokens: base without rollback; with LLAMA_N_RS_SEQ=3 every ubatch replays the previous one as a
+  # verify pass does: replay node off (separate nodes) / on; noise floor: no rollback with GGML_SPLITK=0 (summation order only);
+  # (3) LLAMA_MIXER_HALF=2 shadow check in MTP d2/d3 (node on copies vs separate nodes, per layer); (4) MTP d2 RP on / off:
+  # accept counts and where the generated texts first differ                                                                ~20 min
+  printf "== node check (kern_g on L1 data, 48 x 200k calls; ~40%% normal): "; BK_TO=1 timeout -s KILL 120 $B/bench-kern 48 64 200000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  echo "== test-mixer replay node (every ubatch; single int8 rounding flips show as isolated 1e-4..2e-3)"
+  GGML_SDOT_Q4=1 MIXER_RP=1 timeout -s KILL 600 $B/test-mixer 2>&1 | grep -E "ubatch|^mixer_rp|FAIL|ALL OK|supports_op" | sed 's/^/   /'
+  D=/tmp/dsul-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 -ub 3 --chunks 4"
+  GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld 2>&1 | grep -E "Final estimate" | sed 's/.*Final/== base (-ub 3, no rollback): Final/'
+  kl() { echo "-- $1"; shift; env "$@" GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence 2>&1 | grep -E "Mean +PPL\(Q\)/PPL|Mean +KLD|Maximum KLD|Same top p" | sed 's/  */ /g; s/^/     /'; }
+  kl "noise floor: no rollback, GGML_SPLITK=0" GGML_SPLITK=0
+  kl "replay every ubatch, separate nodes (RP=0)" LLAMA_N_RS_SEQ=3 GGML_SDOT_MIXER_RP=0
+  kl "replay every ubatch, replay node (RP=1)" LLAMA_N_RS_SEQ=3 GGML_SDOT_MIXER_RP=1
+  printf "   engines in the RP=1 run: "; LLAMA_N_RS_SEQ=3 LLAMA_MOE_ENGINE_DEBUG=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 ${PP/--chunks 4/--chunks 1} 2>&1 | grep -E "build_mixer_half" | sort | uniq -c | sort -rn | head -n 4 | tr '\n' ';'; echo
+  rm -rf $D
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] || { echo "target missing"; exit 0; }
+  mtp() { local out=$1 d=$2; shift 2
+    (unset LLAMA_ARG_LOAD_MODE; env "$@" GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $ML $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 -md $MTL --spec-type draft-mtp --spec-draft-n-max $d > $out 2>&1); }
+  res() { printf "%s | drafted %s accepted %s\n" "$(grep -E 'decoded' $1 | sed 's/.*speed: *//')" "$(grep -E 'n_drafted' $1 | sed 's/.*= *//')" "$(grep -E 'n_accept +=' $1 | sed 's/.*= *//')"; }
+  echo "== LLAMA_MIXER_HALF=2 (replay node on copies vs the separate nodes)"
+  for d in 2 3; do out=$(mktemp); mtp $out $d LLAMA_MIXER_HALF=2; printf "   d$d: "; res $out
+    grep -E "mixer check: worst" $out | cut -c1-600 | sed 's/^/   /'; grep -E "mixer check: layer" $out | sort -k10 -g | tail -n 4 | sed 's/^/   /'; rm -f $out; done
+  echo "== MTP d2: replay node on / off, accept counts and the first difference in the generated text"
+  on=$(mktemp); off=$(mktemp); mtp $on 2 GGML_SDOT_MIXER_RP=1; mtp $off 2 GGML_SDOT_MIXER_RP=0
+  printf "   RP=1: "; res $on; printf "   RP=0: "; res $off
+  python3 - $on $off <<'PY'
+import sys, re
+def txt(p):
+    t = open(p, errors='replace').read()
+    m = re.search(r'```python\n', t); t = t[m.end():] if m else t
+    return t.split('\n\nencoded')[0].split('decoded ')[0]
+a, b = txt(sys.argv[1]), txt(sys.argv[2])
+i = next((k for k in range(min(len(a), len(b))) if a[k] != b[k]), min(len(a), len(b)))
+print('   texts identical over %d chars' % i if a[:len(b)] == b[:len(a)] else '   first difference at char %d of %d/%d' % (i, len(a), len(b)))
+for n, t in (('RP=1', a), ('RP=0', b)): print('   %s: ...%r' % (n, t[max(0, i - 60):i + 60]))
+PY
+  rm -f $on $off ;;
 dsUK)
   # MTP step 1: the delta-net mixer half of a verify pass as one node (GGML_SDOT_MIXER_RP, default on): 1..4 tokens, rollback by
   # replay (the kept pending tokens replayed, state after the replay committed, new tokens' inputs stored pending) as the separate

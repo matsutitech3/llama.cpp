@@ -197,6 +197,9 @@ llama_context::llama_context(
     }
 
     cparams.n_rs_seq = params.n_rs_seq;
+    // LLAMA_N_RS_SEQ=n (test only): rollback room for n tokens without a drafter, e.g. llama-perplexity -ub n+1 runs every ubatch
+    // with the replay of the previous one, as MTP verification passes do
+    if (const char * e = getenv("LLAMA_N_RS_SEQ"); e && atoi(e) > 0 && params.n_rs_seq == 0) cparams.n_rs_seq = (uint32_t) atoi(e);
     if (cparams.n_rs_seq > 0 && (!llm_arch_supports_rs_rollback(model.arch) || !hparams.causal_attn)) {
         LLAMA_LOG_DEBUG("%s: n_rs_seq=%u requested but model does not support recurrent partial rollback; clamping to 0\n",
                         __func__, cparams.n_rs_seq);
