@@ -6,6 +6,7 @@
 #include "llama.h"
 
 #include <algorithm>
+#include <chrono>
 #include <clocale>
 #include <cstdio>
 #include <cstring>
@@ -13,6 +14,12 @@
 #include <string>
 #include <vector>
 #include <utility>
+
+// LLAMA_SPEC_PROF=1: host time per verify iteration by phase, printed at the end
+static double g_sp[4] = {0, 0, 0, 0}; static long g_sp_n[4] = {0, 0, 0, 0};
+static void sp_add(int k, std::chrono::steady_clock::time_point t0) {
+    g_sp[k] += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count(); g_sp_n[k]++;
+}
 
 int main(int argc, char ** argv) {
     std::setlocale(LC_NUMERIC, "C");
@@ -198,7 +205,7 @@ int main(int argc, char ** argv) {
                 /* .prompt     = */ &prompt_tgt,
                 /* .result     = */ &draft, // output
             };
-            common_speculative_draft(spec);
+            { const auto t0_ = std::chrono::steady_clock::now(); common_speculative_draft(spec); sp_add(0, t0_); }
 
             // save a checkpoint of the target context before evaluating the draft
             // this allows us to restore the state if partial draft acceptance occurs
@@ -234,14 +241,19 @@ int main(int argc, char ** argv) {
             }
 
 
+            const auto t0_ = std::chrono::steady_clock::now();
             llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, batch_tgt.get());
+            llama_synchronize(ctx_tgt);
+            sp_add(1, t0_);
         }
 
         // feed the batch to the speculative implementation(s) - this drives the draft model, MTP, Eagle3, etc.
+        const auto t2_ = std::chrono::steady_clock::now();
         if (!common_speculative_process(spec, batch_tgt)) {
             LOG_ERR("%s", "failed to process speculative batch\n");
             break;
         }
+        sp_add(2, t2_);
 
         // only save the sampler sampler state if we use checkpoints
         common_sampler_ptr smpl_save;
@@ -259,7 +271,9 @@ int main(int argc, char ** argv) {
         // available logits from the batch and sample the next token until we run out of logits or the sampler
         // disagrees with the draft
         //
+        const auto t3_ = std::chrono::steady_clock::now();
         auto ids = common_sampler_sample_and_accept_n(smpl.get(), ctx_tgt, draft);
+        sp_add(3, t3_);
 
         //LOG_DBG("ids: %s\n", string_from(ctx_tgt, ids).c_str());
 
@@ -352,6 +366,10 @@ int main(int argc, char ** argv) {
     LOG("\n\n");
 
     LOG_INF("encoded %4d tokens in %8.3f seconds, speed: %8.3f t/s\n", n_input,   (t_enc_end - t_enc_start) / 1e6f, inp.size() / ((t_enc_end - t_enc_start) / 1e6f));
+    if (getenv("LLAMA_SPEC_PROF")) {
+        LOG_INF("LLAMA_SPEC_PROF per verify iteration (%ld): draft %.0f us | target decode %.0f us | speculative process %.0f us | sample+accept %.0f us\n",
+                g_sp_n[1], g_sp[0] / std::max(1L, g_sp_n[1]), g_sp[1] / std::max(1L, g_sp_n[1]), g_sp[2] / std::max(1L, g_sp_n[1]), g_sp[3] / std::max(1L, g_sp_n[1]));
+    }
     LOG_INF("decoded %4d tokens in %8.3f seconds, speed: %8.3f t/s\n", n_predict, (t_dec_end - t_dec_start) / 1e6f, n_predict  / ((t_dec_end - t_dec_start) / 1e6f));
 
     LOG_INF("\n");

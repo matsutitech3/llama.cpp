@@ -1135,6 +1135,27 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsUO)
+  # MTP step 4, host side. dsUN: batched FFN half accepted (KLD 0.0466 vs floor 0.0412; MTP d1 89.8, d2 88.7, d3 87.0 vs tg128 92.5),
+  # but a d2 step is 20.5 ms of verify graph + 8.4 ms between graphs, of which the two draft graphs take ~2.9. Suspects: CPU
+  # sampling (248k-entry candidate array per sampled position, ~5 per step) and the PLE row reads (GET_ROWS 1.03 ms per verify,
+  # ~0.8 ms per plain decode token: the gather waits for its direct reads at the top of the graph). (1) LLAMA_SPEC_PROF host phases;
+  # (2) arms: defaults / -bs (backend sampling: greedy in the graph) / LLAMA_PLE_ASYNC=1 (PLE gather moved into its layer, reads
+  # overlap the layers before it) / both, MTP d1/d2/d3; (3) tg128 with LLAMA_PLE_ASYNC=0/1 mirrored                          ~16 min
+  printf "== node check (kern_g on L1 data, 48 x 200k calls; ~40%% normal): "; BK_TO=1 timeout -s KILL 120 $B/bench-kern 48 64 200000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  echo "== tg128 @ d256 (mirrored)"
+  for e in LLAMA_PLE_ASYNC=0 LLAMA_PLE_ASYNC=1 LLAMA_PLE_ASYNC=1 LLAMA_PLE_ASYNC=0; do printf "   %-20s" "$e"
+    env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"; done
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] || { echo "target missing"; exit 0; }
+  mtp() { local out=$1 d=$2 x=$3; shift 3
+    (unset LLAMA_ARG_LOAD_MODE; env "$@" LLAMA_SPEC_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $ML $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 -md $MTL --spec-type draft-mtp --spec-draft-n-max $d $x > $out 2>&1); }
+  for arm in "defaults|" "-bs|-bs" "PLE_ASYNC|" "-bs + PLE_ASYNC|-bs" "defaults|"; do nm=${arm%%|*}; x=${arm#*|}; e=GGML_X=0
+    case "$nm" in *PLE_ASYNC*) e=LLAMA_PLE_ASYNC=1;; esac
+    echo "== $nm"
+    for d in 1 2 3; do out=$(mktemp); mtp $out $d "$x" $e
+      printf "   MTP d%d  %s | drafted %s accepted %s\n" $d "$(grep -E 'decoded' $out | sed 's/.*speed: *//')" "$(grep -E 'n_drafted' $out | sed 's/.*= *//')" "$(grep -E 'n_accept +=' $out | sed 's/.*= *//')"
+      grep -E "LLAMA_SPEC_PROF" $out | sed 's/.*LLAMA_SPEC_PROF/     /'; grep -qE "decoded" $out || tail -n 4 $out | sed 's/^/     /'; rm -f $out; done; done ;;
 dsUN)
   # MTP step 2: the FFN half of a verify pass in one pass (GGML_FFN_HALF_BATCH, default on): router rows and shared-expert tiles read
   # once for all tokens, each expert of the tokens' union read once for its tokens. dsUM: the replay node's KLD sits at the noise
