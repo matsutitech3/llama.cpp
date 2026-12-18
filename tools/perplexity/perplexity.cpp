@@ -1786,7 +1786,45 @@ static void kl_divergence(llama_context * ctx, const common_params & params) {
         // clear the KV cache
         llama_memory_clear(llama_get_memory(ctx), true);
 
-        for (int j = 0; j < num_batches; ++j) {
+        // LLAMA_PPL_STEP=k (test): the chunk in llama_decode calls of k tokens, as speculative verification passes decode them;
+        // LLAMA_PPL_ROLLBACK=1 also removes the last r (pseudo-random 0..k-1) tokens of each call from memory and decodes them again
+        // in the next call, as a rejected draft (needs rollback room: LLAMA_N_RS_SEQ >= k-1). One sequence per chunk.
+        static const int ppl_step = getenv("LLAMA_PPL_STEP") ? std::max(0, atoi(getenv("LLAMA_PPL_STEP"))) : 0;
+        static const bool ppl_rb = getenv("LLAMA_PPL_ROLLBACK") && atoi(getenv("LLAMA_PPL_ROLLBACK")) != 0;
+        std::vector<float> step_logits;
+        if (ppl_step > 0) {
+            GGML_ASSERT(n_seq_batch == 1 && "LLAMA_PPL_STEP needs one sequence per chunk (-b = -c)");
+            step_logits.resize(size_t(n_ctx - first) * n_vocab);
+            uint32_t rng = 2463534242u + 7919u * (uint32_t) i;
+            int64_t n_calls = 0, n_back = 0;
+            for (int p = 0; p < (int) n_ctx;) {
+                const int n = std::min<int>(ppl_step, (int) n_ctx - p);
+                batch.clear();
+                for (int k = 0; k < n; ++k) {
+                    llama_token t = tokens[start + p + k];
+                    if (add_bos && p + k == 0) t = llama_vocab_bos(vocab);
+                    batch.add(t, p + k, 0, true);
+                }
+                if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get())) {
+                    LOG_ERR("%s : failed to decode (step %d at %d)\n", __func__, n, p);
+                    return;
+                }
+                for (int k = 0; k < n; ++k) {
+                    if (p + k >= first) memcpy(step_logits.data() + size_t(p + k - first) * n_vocab, llama_get_logits_ith(ctx, k), size_t(n_vocab) * sizeof(float));
+                }
+                int r = 0;
+                if (ppl_rb && n == ppl_step && p + n < (int) n_ctx) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; r = (int) (rng % (uint32_t) ppl_step); }
+                if (r > 0 && !llama_memory_seq_rm(llama_get_memory(ctx), 0, p + n - r, -1)) {
+                    LOG_ERR("%s : rollback of %d tokens at %d refused\n", __func__, r, p + n);
+                    return;
+                }
+                n_calls++; n_back += r;
+                p += n - r;
+            }
+            if (i == 0) LOG_INF("%s: LLAMA_PPL_STEP=%d: %lld calls, %lld tokens rolled back and decoded again in the first chunk\n", __func__, ppl_step, (long long) n_calls, (long long) n_back);
+        }
+
+        for (int j = 0; j < (ppl_step > 0 ? 0 : num_batches); ++j) {
             const int batch_start = start + j * n_batch;
             const int batch_size  = std::min(end - batch_start, n_batch);
 
@@ -1848,7 +1886,7 @@ static void kl_divergence(llama_context * ctx, const common_params & params) {
                 return;
             }
 
-            const float * all_logits = num_batches > 1 ? logits.data() : llama_get_logits_ith(ctx, seq*n_ctx + first);
+            const float * all_logits = ppl_step > 0 ? step_logits.data() : num_batches > 1 ? logits.data() : llama_get_logits_ith(ctx, seq*n_ctx + first);
 
             process_logits(n_vocab, all_logits, tokens.data() + start + seq*n_ctx + first, n_ctx - 1 - first,
                     workers, log_probs_uint16, kld, kld_ptr, p_diff_ptr);

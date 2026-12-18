@@ -1135,6 +1135,47 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsUM)
+  # Is the replay mixer node accurate? dsUL: perplexity with -ub 3 cannot roll back (split_equal needs n_ubatch > n_rs_seq + 1), and
+  # the shadow check differs by 1e-4..7e-3 per layer from the separate nodes, which at 3 tokens are a different graph (hc mix as
+  # graph nodes, other kernels), so neither settles it. Now llama-perplexity KLD with LLAMA_PPL_STEP=k: every chunk in decode calls
+  # of k tokens, as verify passes; LLAMA_PPL_ROLLBACK=1 removes 0..k-1 tokens of each call and decodes them again (rejected drafts).
+  # Base: steps of k without rollback room. Arms: noise floor (GGML_SPLITK=0), rollback by replay through the separate nodes (RP=0)
+  # and through the replay node (RP=1), k = 3 (d2) and 4 (d3); then MTP d2 RP on / off: where the generated texts first differ ~16 min
+  printf "== node check (kern_g on L1 data, 48 x 200k calls; ~40%% normal): "; BK_TO=1 timeout -s KILL 120 $B/bench-kern 48 64 200000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  D=/tmp/dsum-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 --chunks 4"
+  kl() { echo "-- $1"; shift; out=$(mktemp); env "$@" GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence > $out 2>&1
+    grep -E "Mean +PPL\(Q\)/PPL|Mean +KLD|Maximum KLD|99.9%  KLD|Same top p|LLAMA_PPL_STEP" $out | sed 's/  */ /g; s/^/     /'
+    grep -qE "Mean +KLD" $out || { echo "     (no result; last lines:)"; tail -n 6 $out | sed 's/^/     /'; }; rm -f $out; }
+  for k in 3 4; do r=$((k - 1))
+    echo "== decode calls of $k tokens (verify passes of MTP d$r)"
+    out=$(mktemp); LLAMA_PPL_STEP=$k GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld > $out 2>&1
+    grep -E "Final estimate" $out | sed 's/.*Final/   base (no rollback room): Final/'; grep -q "Final estimate" $out || tail -n 6 $out | sed 's/^/   /'; rm -f $out
+    kl "noise floor: no rollback room, GGML_SPLITK=0" LLAMA_PPL_STEP=$k GGML_SPLITK=0
+    kl "rollback by replay, separate nodes (RP=0)" LLAMA_PPL_STEP=$k LLAMA_PPL_ROLLBACK=1 LLAMA_N_RS_SEQ=$r GGML_SDOT_MIXER_RP=0
+    kl "rollback by replay, replay node (RP=1)" LLAMA_PPL_STEP=$k LLAMA_PPL_ROLLBACK=1 LLAMA_N_RS_SEQ=$r GGML_SDOT_MIXER_RP=1
+  done
+  printf "== engines in an RP=1 run: "; LLAMA_PPL_STEP=3 LLAMA_PPL_ROLLBACK=1 LLAMA_N_RS_SEQ=2 LLAMA_MOE_ENGINE_DEBUG=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 ${PP/--chunks 4/--chunks 1} --kl-divergence-base $D/base.kld --kl-divergence 2>&1 | grep -E "build_mixer_half" | sed 's/: layer [0-9]*:/:/' | sort | uniq -c | sort -rn | head -n 4 | cut -c1-200 | tr '\n' ';'; echo
+  rm -rf $D
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] || { echo "target missing"; exit 0; }
+  mtp() { local out=$1 d=$2; shift 2
+    (unset LLAMA_ARG_LOAD_MODE; env "$@" GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $ML $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 -md $MTL --spec-type draft-mtp --spec-draft-n-max $d > $out 2>/dev/null); }
+  echo "== MTP d2 (generated text on stdout): replay node on / off, where the texts first differ"
+  on=$(mktemp); off=$(mktemp); mtp $on 2 GGML_SDOT_MIXER_RP=1; mtp $off 2 GGML_SDOT_MIXER_RP=0
+  python3 - $on $off <<'PY'
+import sys
+def txt(p):
+    t = open(p, errors='replace').read(); k = t.rfind('```python\n')
+    return t[k + 10:] if k >= 0 else t
+a, b = txt(sys.argv[1]), txt(sys.argv[2])
+n = min(len(a), len(b)); i = next((k for k in range(n) if a[k] != b[k]), n)
+print('   %s (RP=1 %d chars, RP=0 %d chars)' % ('identical' if a == b else 'first difference at char %d' % i, len(a), len(b)))
+if a != b:
+    for nm, t in (('RP=1', a), ('RP=0', b)): print('   %s: %r' % (nm, t[max(0, i - 80):i + 80]))
+PY
+  rm -f $on $off ;;
 dsUL)
   # Is the replay mixer node accurate? dsUK: MTP faster (d2 88 vs 78.6 tok/s) but the greedy run's accept counts changed (d2 79/104
   # vs 81/98), and the shadow check never ran (the node refused copied states). This model flips greedy tokens on 1e-7 noise
