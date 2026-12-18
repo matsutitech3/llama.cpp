@@ -381,14 +381,17 @@ llama_model_qwen4exp::graph::build_hc_mix(
 
     // decode (one token): the whole mix as one SDOT node (stage 2 of the decode engine; dsAE: ~25 us and 6 barriers per mix, 80 per
     // token). Built where the CPU backend supports it for these weights, with the raw inject of the fused combine.
-    if (nt == 1 && cparams.hc_engine && cparams.fused_dsv4_hc_post_x && cparams.fused_dsv4_hc_pre && il >= 0 && w_down_inject &&
+    // prefill ubatches (nt > 1) too, LLAMA_HC_MIX_PP (default 1): the node's prefill path (GGML_SDOT_HC_MIX_PP in ggml-cpu/sdot)
+    static const bool hc_pp = !(getenv("LLAMA_HC_MIX_PP") && atoi(getenv("LLAMA_HC_MIX_PP")) == 0);
+    if ((nt == 1 || hc_pp) && cparams.hc_engine && cparams.fused_dsv4_hc_post_x && cparams.fused_dsv4_hc_pre && il >= 0 && w_down_inject &&
         x->type == GGML_TYPE_F32 && ggml_is_contiguous(x) && w_norm->type == GGML_TYPE_F32 && (!loras || loras->empty()) &&
         !get_weight_scale(w_down_inject) && !get_input_scale(w_down_inject) && !get_weight_scale(w_up) && !get_input_scale(w_up) &&
         w_down_inject->buffer && w_up->buffer) {
         const int64_t n_lo = w_down_inject->ne[1] - hc;
         ggml_tensor * args[4] = { x, w_norm, w_down_inject, w_up };
         static const char * id = "ggml_internal_sdot_hc_mix";   // GGML_SDOT_HC_MIX_OP_ID in ggml-cpu/sdot/sdot.h
-        ggml_tensor * node = ggml_custom_4d(ctx0, GGML_TYPE_F32, n_embd + hc, 1, 1, 1, args, 4, nullptr, GGML_N_TASKS_MAX, (void *) id);
+        // nt tokens: [n_embd x nt] mixed, then [hc x nt] raw inject (nt = 1: the old [n_embd + hc] layout)
+        ggml_tensor * node = ggml_custom_4d(ctx0, GGML_TYPE_F32, n_embd + hc, nt, 1, 1, args, 4, nullptr, GGML_N_TASKS_MAX, (void *) id);
         node->op_params[GGML_INTERNAL_OP_PARAMS]     = (int32_t) hc;
         node->op_params[GGML_INTERNAL_OP_PARAMS + 1] = (int32_t) n_lo;
         const float eps = hparams.f_norm_rms_eps;
@@ -396,8 +399,8 @@ llama_model_qwen4exp::graph::build_hc_mix(
         ggml_backend_dev_t dev = ggml_backend_buft_get_device(ggml_backend_buffer_get_type(w_down_inject->buffer));
         if (dev && ggml_backend_dev_supports_op(dev, node)) {
             cb(node, "hc_mix_engine", il);
-            ggml_tensor * mixed  = ggml_view_2d(ctx0, node, n_embd, 1, node->nb[1], 0);
-            ggml_tensor * inject = ggml_view_2d(ctx0, node, hc, 1, node->nb[1], ggml_row_size(node->type, n_embd));
+            ggml_tensor * mixed  = ggml_view_2d(ctx0, node, n_embd, nt, ggml_row_size(node->type, n_embd), 0);
+            ggml_tensor * inject = ggml_view_2d(ctx0, node, hc, nt, ggml_row_size(node->type, hc), ggml_row_size(node->type, n_embd * nt));
             cb(mixed, "hc_mixed", il);
             return { mixed, inject };
         }

@@ -3700,6 +3700,7 @@ static bool hc_mat_ok(const ggml_tensor * t, int64_t K, int64_t M, int md) {
     return t->ne[0] == K && t->ne[1] == M && t->ne[2] == 1;
 }
 
+static bool hc_mix_pp_on();
 extern "C" bool ggml_sdot_hc_mix_op_supported(const struct ggml_tensor * op) {
     static const bool on = !(getenv("GGML_SDOT_HC_MIX_OP") && atoi(getenv("GGML_SDOT_HC_MIX_OP")) == 0);
     if (!on || op->type != GGML_TYPE_F32 || !ggml_is_contiguous(op)) return false;
@@ -3707,8 +3708,11 @@ extern "C" bool ggml_sdot_hc_mix_op_supported(const struct ggml_tensor * op) {
     if (!x || !wn || !wd || !wu) return false;
     const int64_t E = x->ne[0], hc = x->ne[1];
     const int32_t n_lo = op->op_params[GGML_INTERNAL_OP_PARAMS + 1];
-    if (x->type != GGML_TYPE_F32 || !ggml_is_contiguous(x) || x->ne[2] != 1 || x->ne[3] != 1 || hc < 1 || hc > 8) return false;
-    if (op->op_params[GGML_INTERNAL_OP_PARAMS] != hc || ggml_nelements(op) != E + hc) return false;
+    // ne[2] = T > 1: a prefill ubatch (hc_mix_pp; dst [E x T] mixed, then [hc x T] inject)
+    const int64_t T = x->ne[2];
+    if (x->type != GGML_TYPE_F32 || x->ne[3] != 1 || hc < 1 || hc > 8 || T < 1 || T > 8192) return false;
+    if (T == 1 ? !ggml_is_contiguous(x) : (x->nb[0] != sizeof(float) || x->nb[1] != (size_t) E * sizeof(float) || !hc_mix_pp_on())) return false;
+    if (op->op_params[GGML_INTERNAL_OP_PARAMS] != hc || ggml_nelements(op) != (E + hc) * T) return false;
     if (wn->type != GGML_TYPE_F32 || !ggml_is_contiguous(wn) || wn->ne[0] != E || wn->ne[1] != hc) return false;
     if (wn->buffer && !ggml_backend_buft_is_host(wn->buffer->buft)) return false;
     if (E % 64 || hc * E > 16384 || n_lo < 64 || n_lo > 1024 || n_lo % 64) return false;
@@ -3885,8 +3889,156 @@ static void hc_mix_t(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, in
     hc_mix_any<MD>(c, dst->src[0], dst->src[1], dst->src[2], dst->src[3], dst->op_params[GGML_INTERNAL_OP_PARAMS + 1], eps, (float *) dst->data, ith, nth);
 }
 
+
+// ---- the hc mix of a prefill ubatch (T > 1 tokens) as one node: GGML_SDOT_HC_MIX_PP (default on) ----
+// dsUS pp512 op table, per 512-token pass: per-stream RMS_NORM 11.7 ms, hc_*_down_inject 24.3 ms (+10 ms wait), hc_*_up 34.9 ms
+// (K = 256, M = hc*E: writes hc*E floats per token, 16 MB per call), DSV4_HC_PRE (sigmoid gate, stream mean) 11.8 ms, ~79 mixes per
+// pass. Here: rms + xn records per token, the down/inject GEMM (kern_p, tile pairs x token groups), silu(lo / hc) records + the raw
+// inject, the up GEMM with the gate and the stream mean in its epilogue (the hc*E-wide gate is never written). Same math as
+// hc_mix_core (the decode node), the same records as the graph's matmuls. dst: [E x T] mixed, then [hc x T] raw inject.
+namespace hcpp {
+struct bufs { uint8_t * xr = nullptr; uint8_t * lr = nullptr; float * od = nullptr; float * inv = nullptr; int64_t cap = 0; };
+static bufs g_b;
+static void ensure(int64_t T, int64_t nbd, int64_t nbu, int64_t ODW, int64_t hc) {
+    if (T <= g_b.cap) return;
+    free(g_b.xr); free(g_b.lr); free(g_b.od); free(g_b.inv);
+    g_b.xr  = (uint8_t *) aligned_alloc(256, (size_t) T * nbd * 64 + 256);
+    g_b.lr  = (uint8_t *) aligned_alloc(256, (size_t) T * nbu * 64 + 256);
+    g_b.od  = (float *) aligned_alloc(256, (size_t) T * ODW * sizeof(float) + 256);
+    g_b.inv = (float *) aligned_alloc(256, (size_t) T * hc * sizeof(float) + 256);
+    g_b.cap = T;
+}
+}  // namespace hcpp
+static bool hc_mix_pp_on() {
+    static const bool v = !(getenv("GGML_SDOT_HC_MIX_PP") && atoi(getenv("GGML_SDOT_HC_MIX_PP")) == 0);
+    return v;
+}
+template <int MD>
+static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, int nth) {
+    using namespace moe_engine;
+    const ggml_tensor * x = dst->src[0], * wn = dst->src[1], * wd = dst->src[2], * wu = dst->src[3];
+    const int64_t E = x->ne[0], hc = x->ne[1], T = x->ne[2], KD = hc * E, nbd = KD / 32;
+    const int32_t n_lo = dst->op_params[GGML_INTERNAL_OP_PARAMS + 1];
+    float eps; memcpy(&eps, &dst->op_params[GGML_INTERNAL_OP_PARAMS + 2], sizeof(float));
+    const int64_t nbu = n_lo / 32, ND = (n_lo + hc + 15) / 16, ODW = ND * 16, TS = E / 16;
+    const bool g64 = MD == 2;
+    const int tg = pk_tg();
+    const int64_t ng = pk_ng(T, tg);
+    const svbool_t p32 = svptrue_b32();
+    const float * gw = (const float *) wn->data;
+    float * outm = (float *) dst->data, * outi = outm + E * T;
+    if (ith == 0) hcpp::ensure(T, nbd, nbu, ODW, hc);
+    wait_all(c, ith);
+    uint8_t * xr = hcpp::g_b.xr, * lr = hcpp::g_b.lr; float * od = hcpp::g_b.od, * inv = hcpp::g_b.inv;
+    auto xrow = [&](int64_t t) { return (const float *) ((const char *) x->data + t * x->nb[2]); };
+
+    // 1. per token: 1/rms per stream, xn = x * inv * gw, its records in kern_p's balanced token groups
+    {
+        const int64_t t0 = T * ith / nth, t1 = T * (ith + 1) / nth;
+        alignas(256) float xn[16384];
+        for (int64_t t = t0; t < t1; t++) {
+            const float * xf = xrow(t);
+            for (int64_t s = 0; s < hc; s++) {
+                const float * r = xf + s * E;
+                v_f32 a0 = svdup_n_f32(0.0f), a1 = a0;
+                for (int64_t i = 0; i < E; i += 32) {
+                    const v_f32 v0 = svld1_f32(p32, r + i), v1 = svld1_f32(p32, r + i + 16);
+                    a0 = svmla_f32_x(p32, a0, v0, v0); a1 = svmla_f32_x(p32, a1, v1, v1);
+                }
+                const float iv = 1.0f / sqrtf(svaddv_f32(p32, svadd_f32_x(p32, a0, a1)) / (float) E + eps);
+                inv[t * hc + s] = iv;
+                for (int64_t i = 0; i < E; i += 16)
+                    svst1_f32(p32, xn + s * E + i, svmul_f32_x(p32, svmul_n_f32_x(p32, svld1_f32(p32, r + i), iv), svld1_f32(p32, gw + s * E + i)));
+            }
+            size_t bst; const size_t base = rec_base(t, T, nbd, tg, bst);
+            uint8_t * rb = xr + base;
+            if (g64) for (int64_t b = 0; b < nbd; b += 2) quant_rec_g2(xn + b * 32, rb + b * bst, rb + (b + 1) * bst);
+            else     for (int64_t b = 0; b < nbd; b++) quant_rec_m(false, xn + b * 32, rb + b * bst, b);
+        }
+    }
+    wait_all(c, ith);
+
+    // 2. down / inject GEMM [T x KD] x [KD -> ND*16]: tile pairs x token groups over all threads
+    const int md = g64 ? 2 : 0, pf = pk_pf(false);
+    {
+        const wmat mdw = mat(wd, 0);
+        const int64_t npair = (ND + 1) / 2;
+        const int sp = pick_split(npair, ng, nth), ti = ith % sp, gi = ith / sp, tgs = nth / sp;
+        int64_t pa, pb; thread_range(0, npair, gi, tgs, pa, pb);
+        const int64_t k0 = ng * ti / sp, k1 = ng * (ti + 1) / sp;
+        float * outs[12];
+        for (int64_t k = k0; k < k1; k++) {
+            const int64_t s0 = pk_s(T, ng, k), wk = pk_s(T, ng, k + 1) - s0;
+            for (int i = 0; i < wk; i++) outs[i] = od + (s0 + i) * ODW;
+            for (int64_t p = pa; p < pb; p++) {
+                const int rt = (int) (2 * p), rc = (int) std::min<int64_t>(2, ND - rt);
+                kp_get_md(md, rc, (int) wk)(mdw.wq, mdw.ws, rt, xr + (size_t) s0 * nbd * 64, outs, 0, (int) nbd, (int) nbd, 16, false, pf);
+            }
+        }
+    }
+    wait_all(c, ith);
+
+    // 3. per token: silu(lo / hc) records for the up GEMM, the raw inject logits
+    {
+        const int64_t t0 = T * ith / nth, t1 = T * (ith + 1) / nth;
+        alignas(256) float lov[1024];
+        for (int64_t t = t0; t < t1; t++) {
+            const float * o = od + t * ODW;
+            for (int64_t i = 0; i < n_lo; i += 16) svst1_f32(p32, lov + i, ggml_v_silu(p32, svmul_n_f32_x(p32, svld1_f32(p32, o + i), 1.0f / (float) hc)));
+            for (int64_t q = 0; q < hc; q++) outi[t * hc + q] = o[n_lo + q];
+            size_t bst; const size_t base = rec_base(t, T, nbu, tg, bst);
+            uint8_t * rb = lr + base;
+            if (g64) for (int64_t b = 0; b < nbu; b += 2) quant_rec_g2(lov + b * 32, rb + b * bst, rb + (b + 1) * bst);
+            else     for (int64_t b = 0; b < nbu; b++) quant_rec_m(false, lov + b * 32, rb + b * bst, b);
+        }
+    }
+    wait_all(c, ith);
+
+    // 4. up GEMM + gate + stream mean: units (pair of 16-column groups j, j+1) x token groups; the hc gate tiles of a group
+    // (s*TS + j) computed into an L1 scratch, then mixed[t] = 1/hc sum_s xn[t, s] * sigmoid(gate[t, s])
+    {
+        const wmat mu = mat(wu, 0);
+        const int64_t npair = TS / 2;
+        const int sp = pick_split(npair, ng, nth), ti = ith % sp, gi = ith / sp, tgs = nth / sp;
+        int64_t pa, pb; thread_range(0, npair, gi, tgs, pa, pb);
+        const int64_t k0 = ng * ti / sp, k1 = ng * (ti + 1) / sp;
+        alignas(256) float gu[8][12 * 32];
+        float * outs[12];
+        const float ih = 1.0f / (float) hc;
+        for (int64_t k = k0; k < k1; k++) {
+            const int64_t s0 = pk_s(T, ng, k), wk = pk_s(T, ng, k + 1) - s0;
+            for (int64_t p = pa; p < pb; p++) {
+                const int64_t j0 = 2 * p;
+                for (int64_t s = 0; s < hc; s++) {
+                    const int rt = (int) (s * TS + j0);
+                    for (int i = 0; i < wk; i++) outs[i] = gu[s] + 32 * i - (ptrdiff_t) rt * 16;
+                    kp_get_md(md, 2, (int) wk)(mu.wq, mu.ws, rt, lr + (size_t) s0 * nbu * 64, outs, 0, (int) nbu, (int) nbu, 16, false, pf);
+                }
+                for (int i = 0; i < wk; i++) {
+                    const int64_t t = s0 + i;
+                    const float * xf = xrow(t);
+                    for (int r = 0; r < 2; r++) {
+                        const int64_t col = (j0 + r) * 16;
+                        v_f32 acc = svdup_n_f32(0.0f);
+                        for (int64_t s = 0; s < hc; s++) {
+                            const v_f32 xnv = svmul_f32_x(p32, svmul_n_f32_x(p32, svld1_f32(p32, xf + s * E + col), inv[t * hc + s]), svld1_f32(p32, gw + s * E + col));
+                            acc = svmla_f32_x(p32, acc, xnv, ggml_v_sigmoid(p32, svld1_f32(p32, gu[s] + 32 * i + 16 * r)));
+                        }
+                        svst1_f32(p32, outm + t * E + col, svmul_n_f32_x(p32, acc, ih));
+                    }
+                }
+            }
+        }
+    }
+    // no end sync: the node's barrier follows
+}
 extern "C" void ggml_sdot_hc_mix_op_compute(struct ggml_tensor * dst, int ith, int nth) {
     ggml_sdot_moe_ctx * c = engine_ctx(nth);
+    if (dst->src[0]->ne[2] > 1) {   // a prefill ubatch (hc_mix_pp)
+        if (sdot_is_g64(dst->src[2])) hc_mix_pp<2>(c, dst, ith, nth);
+        else                          hc_mix_pp<0>(c, dst, ith, nth);
+        return;
+    }
     if (sdot_is_g64(dst->src[2])) hc_mix_t<2>(c, dst, ith, nth);
     else                          hc_mix_t<0>(c, dst, ith, nth);
 }

@@ -25,7 +25,7 @@ static std::vector<uint8_t> rand_q(ggml_type t, int64_t rows, int64_t ncol) {
     return v;
 }
 
-static int run(int64_t E, int64_t hc, int64_t n_lo, int nth, int reps) {
+static int run(int64_t E, int64_t hc, int64_t n_lo, int nth, int reps, int64_t T = 1) {
     ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
     const ggml_type WT = GGML_TYPE_Q4_G64;
     ggml_init_params ipw = { 16 * ggml_tensor_overhead(), nullptr, true };
@@ -37,26 +37,26 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int nth, int reps) {
     { auto q = rand_q(WT, hc * E, n_lo); ggml_backend_tensor_set(wu, q.data(), 0, q.size()); }
     std::normal_distribution<float> nd(1.f, 0.1f), nx(0.f, 1.f);
     std::vector<float> g(E * hc); for (auto & v : g) v = nd(rng); ggml_backend_tensor_set(wn, g.data(), 0, g.size() * 4);
-    std::vector<float> xv(E * hc); for (auto & v : xv) v = nx(rng);
+    std::vector<float> xv(E * hc * T); for (auto & v : xv) v = nx(rng);
     const float eps = 1e-6f;
 
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
     // reference graph
     ggml_init_params ip = { (size_t) 64 << 20, nullptr, false };
     ggml_context * c = ggml_init(ip);
-    ggml_tensor * x = ggml_new_tensor_3d(c, GGML_TYPE_F32, E, hc, 1);
+    ggml_tensor * x = ggml_new_tensor_3d(c, GGML_TYPE_F32, E, hc, T);
     memcpy(x->data, xv.data(), xv.size() * 4);
     ggml_tensor * xn = ggml_mul(c, ggml_rms_norm(c, x, eps), wn);
-    xn = ggml_reshape_2d(c, xn, hc * E, 1);
+    xn = ggml_reshape_2d(c, xn, hc * E, T);
     ggml_tensor * li = ggml_mul_mat(c, wd, xn);
-    ggml_tensor * lo = ggml_silu(c, ggml_scale(c, ggml_view_2d(c, li, n_lo, 1, li->nb[1], 0), 1.0f / (float) hc));
-    ggml_tensor * inj = ggml_cont(c, ggml_view_2d(c, li, hc, 1, li->nb[1], ggml_row_size(li->type, n_lo)));
+    ggml_tensor * lo = ggml_silu(c, ggml_scale(c, ggml_view_2d(c, li, n_lo, T, li->nb[1], 0), 1.0f / (float) hc));
+    ggml_tensor * inj = ggml_cont(c, ggml_view_2d(c, li, hc, T, li->nb[1], ggml_row_size(li->type, n_lo)));
     ggml_tensor * gate = ggml_mul_mat(c, wu, lo);
-    ggml_tensor * mixed = ggml_dsv4_hc_pre_gated(c, ggml_reshape_3d(c, xn, E, hc, 1), ggml_reshape_3d(c, gate, E, hc, 1), 1.0f / (float) hc);
+    ggml_tensor * mixed = ggml_dsv4_hc_pre_gated(c, ggml_reshape_3d(c, xn, E, hc, T), ggml_reshape_3d(c, gate, E, hc, T), 1.0f / (float) hc);
     ggml_cgraph * gr = ggml_new_graph(c); ggml_build_forward_expand(gr, mixed); ggml_build_forward_expand(gr, inj);
     // the op
     ggml_tensor * args[4] = { x, wn, wd, wu };
-    ggml_tensor * op = ggml_custom_4d(c, GGML_TYPE_F32, E + hc, 1, 1, 1, args, 4, nullptr, GGML_N_TASKS_MAX, (void *) GGML_SDOT_HC_MIX_OP_ID);
+    ggml_tensor * op = ggml_custom_4d(c, GGML_TYPE_F32, E + hc, T, 1, 1, args, 4, nullptr, GGML_N_TASKS_MAX, (void *) GGML_SDOT_HC_MIX_OP_ID);
     op->op_params[GGML_INTERNAL_OP_PARAMS] = (int32_t) hc; op->op_params[GGML_INTERNAL_OP_PARAMS + 1] = (int32_t) n_lo;
     memcpy(&op->op_params[GGML_INTERNAL_OP_PARAMS + 2], &eps, 4);
     ggml_backend_dev_t cpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
@@ -66,16 +66,20 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int nth, int reps) {
     ggml_backend_graph_compute(be, go);
     const float * o = (const float *) op->data, * m = (const float *) mixed->data, * ij = (const float *) inj->data;
     double se = 0, sr = 0, si = 0, sri = 0;
-    for (int64_t e = 0; e < E; e++) { const double d = o[e] - m[e]; se += d * d; sr += (double) m[e] * m[e]; }
-    for (int64_t s = 0; s < hc; s++) { const double d = o[E + s] - ij[s]; si += d * d; sri += (double) ij[s] * ij[s]; }
+    // T = 1: [E + hc]; T > 1: [E x T] mixed, then [hc x T] inject (the same for T = 1)
+    for (int64_t e = 0; e < E * T; e++) { const double d = o[e] - m[e]; se += d * d; sr += (double) m[e] * m[e]; }
+    for (int64_t s = 0; s < hc * T; s++) { const double d = o[E * T + s] - ij[s]; si += d * d; sri += (double) ij[s] * ij[s]; }
     const double rm = std::sqrt(se / sr), ri = std::sqrt(si / (sri + 1e-30));
-    const bool ok = rm < 1e-4 && ri < 1e-4;
-    printf("hc mix E=%lld hc=%lld n_lo=%lld nth=%d: mixed rel_rms %.2e inject rel_rms %.2e %s\n", (long long) E, (long long) hc, (long long) n_lo, nth, rm, ri, ok ? "OK" : "FAIL");
+    // T > 1: the down sums run in another order than the graph's matmul, so an int8 rounding tie of a silu record can flip (one in
+    // ~10^5 values; emulator T=25 nth=1: 8.7e-5 against ~1e-7 elsewhere)
+    const double tol = T > 1 ? 5e-4 : 1e-4;
+    const bool ok = rm < tol && ri < tol;
+    printf("hc mix T=%lld E=%lld hc=%lld n_lo=%lld nth=%d: mixed rel_rms %.2e inject rel_rms %.2e %s\n", (long long) T, (long long) E, (long long) hc, (long long) n_lo, nth, rm, ri, ok ? "OK" : "FAIL"); (void) 0;
     if (reps > 0) {
         for (int r = 0; r < 50; r++) { ggml_backend_graph_compute(be, gr); ggml_backend_graph_compute(be, go); }
         int64_t t0 = ggml_time_us(); for (int r = 0; r < reps; r++) ggml_backend_graph_compute(be, gr); const double tg = (double) (ggml_time_us() - t0) / reps;
         t0 = ggml_time_us(); for (int r = 0; r < reps; r++) ggml_backend_graph_compute(be, go); const double to = (double) (ggml_time_us() - t0) / reps;
-        printf("HCMIX_BENCH E=%lld hc=%lld n_lo=%lld nth=%d: graph %.1f us, op %.1f us per call (both include one graph launch)\n", (long long) E, (long long) hc, (long long) n_lo, nth, tg, to);
+        printf("HCMIX_BENCH T=%lld E=%lld hc=%lld n_lo=%lld nth=%d: graph %.1f us, op %.1f us per call (both include one graph launch)\n", (long long) T, (long long) E, (long long) hc, (long long) n_lo, nth, tg, to);
     }
     ggml_free(c); ggml_backend_free(be); ggml_backend_buffer_free(bw); ggml_backend_buffer_free(bf); ggml_free(cw); ggml_free(cf);
     return ok ? 0 : 1;
@@ -85,6 +89,14 @@ int main() {
     ggml_time_init();
     const int reps = getenv("HCMIX_BENCH") ? atoi(getenv("HCMIX_BENCH")) : 0;
     int bad = 0;
+    if (getenv("HCMIX_T")) {   // prefill ubatches: HCMIX_T=t1,t2,... (the node's hc_mix_pp path)
+        std::vector<int64_t> ts; for (const char * p = getenv("HCMIX_T"); *p;) { ts.push_back(atoll(p)); while (*p && *p != ',') p++; if (*p) p++; }
+        const bool sm = getenv("HCMIX_SMALL") != nullptr;
+        for (int64_t T : ts) for (int nth : (sm ? std::vector<int>{1, 3, 8} : std::vector<int>{1, 12, 48}))
+            bad += sm ? run(256, 4, 64, nth, 0, T) : run(2048, 4, 256, nth, nth == 48 ? reps : 0, T);
+        printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
+        return bad != 0;
+    }
     if (getenv("HCMIX_SMALL")) {
         for (int nth : {1, 3, 8}) { bad += run(256, 4, 64, nth, 0); bad += run(512, 4, 128, nth, 0); bad += run(256, 2, 64, nth, 0); }
     } else {
