@@ -3859,6 +3859,16 @@ static struct prof_ent * ggml_prof_get(const struct ggml_tensor * node) {
         nm[j] = 0;
         size_t l = strlen(key);
         snprintf(key + l, sizeof(key) - l, " %s K=%d M=%d", nm, (int) node->src[0]->ne[0], (int) node->src[0]->ne[1]);
+    } else
+    if (names && node->op != GGML_OP_MUL_MAT && node->op != GGML_OP_MUL_MAT_ID && node->op != GGML_OP_FLASH_ATTN_EXT) {
+        // any other op: split by tensor name (digits -> '#') and dst / src0 shape, to see what a slow small op works on
+        char nm[40]; int j = 0;
+        for (const char * c = node->name; *c && j < (int) sizeof(nm) - 1; ++c) nm[j++] = (*c >= '0' && *c <= '9') ? '#' : *c;
+        nm[j] = 0;
+        const struct ggml_tensor * s0 = node->src[0];
+        size_t l = strlen(key);
+        snprintf(key + l, sizeof(key) - l, " %s d=%d,%d,%d,%d s0=%d,%d,%d", nm, (int) node->ne[0], (int) node->ne[1], (int) node->ne[2], (int) node->ne[3],
+            s0 ? (int) s0->ne[0] : 0, s0 ? (int) s0->ne[1] : 0, s0 ? (int) s0->ne[2] : 0);
     }
     for (int i=0;i<g_prof_n;i++) if (!strcmp(g_prof[i].key,key)) return &g_prof[i];
     if (g_prof_n >= PROF_MAX) return &g_prof[PROF_MAX-1];
