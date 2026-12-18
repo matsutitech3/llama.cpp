@@ -1135,6 +1135,38 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsUN)
+  # MTP step 2: the FFN half of a verify pass in one pass (GGML_FFN_HALF_BATCH, default on): router rows and shared-expert tiles read
+  # once for all tokens, each expert of the tokens' union read once for its tokens. dsUM: the replay node's KLD sits at the noise
+  # floor (k=3: 0.0445 vs 0.0438; k=4: 0.0557 vs 0.0513; PPL ratio 0.98-0.99), accepted. (1) node check; test-ffnhalf (model
+  # shapes: batched vs the one-token node per token); (2) KLD in decode calls of 3 tokens with rollback (replay node on): base
+  # GGML_FFN_HALF_BATCH=0, then batched, and the noise floor (GGML_SPLITK=0); (3) tg128, then MTP d1/d2/d3: batch on / off / on;
+  # (4) MTP d2 host / graph breakdown and op table                                                                          ~20 min
+  printf "== node check (kern_g on L1 data, 48 x 200k calls; ~40%% normal): "; BK_TO=1 timeout -s KILL 120 $B/bench-kern 48 64 200000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  echo "== test-ffnhalf"; GGML_SDOT_Q4=1 timeout -s KILL 900 $B/test-ffnhalf 2>&1 | grep -E "ffn half|FAIL|ALL OK" | sed 's/^/   /'
+  D=/tmp/dsun-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 --chunks 4"
+  RB="LLAMA_PPL_STEP=3 LLAMA_PPL_ROLLBACK=1 LLAMA_N_RS_SEQ=2"
+  kl() { echo "-- $1"; shift; out=$(mktemp); env "$@" GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence > $out 2>&1
+    grep -E "Mean +PPL\(Q\)/PPL|Mean +KLD|Maximum KLD|Same top p" $out | sed 's/  */ /g; s/^/     /'
+    grep -qE "Mean +KLD" $out || { echo "     (no result; last lines:)"; tail -n 6 $out | sed 's/^/     /'; }; rm -f $out; }
+  out=$(mktemp); env $RB GGML_FFN_HALF_BATCH=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld > $out 2>&1
+  grep -E "Final estimate" $out | sed 's/.*Final/== base (calls of 3 tokens with rollback, FFN half per token): Final/'; grep -q "Final estimate" $out || tail -n 6 $out; rm -f $out
+  kl "noise floor: GGML_SPLITK=0" $RB GGML_FFN_HALF_BATCH=0 GGML_SPLITK=0
+  kl "FFN half batched" $RB GGML_FFN_HALF_BATCH=1
+  rm -rf $D
+  printf "== tg128 @ d256: "; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] || { echo "target missing"; exit 0; }
+  mtp() { local out=$1 d=$2; shift 2
+    (unset LLAMA_ARG_LOAD_MODE; env "$@" GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $ML $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 -md $MTL --spec-type draft-mtp --spec-draft-n-max $d > $out 2>&1); }
+  for arm in "GGML_FFN_HALF_BATCH=1" "GGML_FFN_HALF_BATCH=0" "GGML_FFN_HALF_BATCH=1"; do echo "== $arm"
+    for d in 1 2 3; do out=$(mktemp); mtp $out $d $arm
+      printf "   MTP d%d  %s | drafted %s accepted %s\n" $d "$(grep -E 'decoded' $out | sed 's/.*speed: *//')" "$(grep -E 'n_drafted' $out | sed 's/.*= *//')" "$(grep -E 'n_accept +=' $out | sed 's/.*= *//')"; rm -f $out; done; done
+  echo "== MTP d2: host / graph breakdown"; out=$(mktemp); mtp $out 2 GGML_CPU_PLAN_PROF=1 LLAMA_DECODE_PROF=1
+  grep -E "decoded|GGML_CPU_PLAN_PROF|LLAMA_DECODE_PROF" $out | cut -c1-230 | sed 's/^/   /'; rm -f $out
+  echo "== MTP d2, op table of the run (graphs 5-200, weight names)"; out=$(mktemp); mtp $out 2 GGML_OP_PROF_NAMES=1 GGML_OP_PROF=200 GGML_OP_PROF_SKIP=4
+  awk '/=== GGML_OP_PROF \(/{f=1} f' $out | grep -vE "^SDOT|^$" | head -n 30 | cut -c1-150 | sed 's/^/   /'; rm -f $out ;;
 dsUM)
   # Is the replay mixer node accurate? dsUL: perplexity with -ub 3 cannot roll back (split_equal needs n_ubatch > n_rs_seq + 1), and
   # the shadow check differs by 1e-4..7e-3 per layer from the separate nodes, which at 3 tokens are a different graph (hc mix as

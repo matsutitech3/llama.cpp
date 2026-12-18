@@ -101,12 +101,18 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t NE, int n_used, int6
             memcpy(x->data, (const float *) xT->data + t * E * hc, E * hc * 4);
             ggml_backend_graph_compute(be, go);
             const float * a1 = (const float *) fh->data, * aT2 = (const float *) fT->data + t * E * hc;
+            // block output (new streams minus the residual): the residual would hide differences
+            const float * xr0 = (const float *) xT->data + t * E * hc;
             double se = 0, sr = 0;
-            for (int64_t i = 0; i < E * hc; i++) { const double d = (double) aT2[i] - a1[i]; se += d * d; sr += (double) a1[i] * a1[i]; }
+            for (int64_t i = 0; i < E * hc; i++) { const double d = (double) aT2[i] - a1[i], r = (double) a1[i] - xr0[i]; se += d * d; sr += r * r; }
             worst = std::max(worst, std::sqrt(se / (sr + 1e-30)));
         }
-        const bool okT = worst == 0.0;
-        printf("ffn half T=%lld tokens nth=%d vs the one-token node per token: worst rel_rms %.2e %s\n", (long long) T, nth, worst, okT ? "OK (bit-exact)" : "FAIL");
+        // batched (GGML_FFN_HALF_BATCH, default): other summation order (union of experts), ~1e-7, an isolated int8 rounding flip
+        // up to ~2e-3; per token (GGML_FFN_HALF_BATCH=0): bit-exact
+        static const bool batched = !(getenv("GGML_FFN_HALF_BATCH") && atoi(getenv("GGML_FFN_HALF_BATCH")) == 0);
+        const bool okT = batched ? worst < 3e-3 : worst == 0.0;
+        printf("ffn half T=%lld tokens nth=%d vs the one-token node per token (%s): worst block-output rel_rms %.2e %s\n", (long long) T, nth,
+               batched ? "batched" : "per token", worst, okT ? (worst == 0.0 ? "OK (bit-exact)" : "OK") : "FAIL");
         bad += !okT;
         memcpy(x->data, xv.data(), xv.size() * 4);
     }

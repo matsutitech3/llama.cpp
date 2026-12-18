@@ -3838,12 +3838,281 @@ extern "C" void ggml_sdot_engine_prof(int nth, int reset) {   // the shared engi
     if (reset) { for (int i = 0; i < 256; i++) { memset(c->pt[i].t, 0, sizeof(c->pt[i].t)); memset(c->mpt[i].t, 0, sizeof(c->mpt[i].t)); } c->ncalls = 0; c->mcalls = 0; return; }
     ggml_sdot_moe_prof_print(c);
 }
+
+// ---- the FFN half for 2..4 tokens in one pass (MTP / speculative verification) ----
+// dsUK: a verify pass ran the one-token FFN half once per token (40 layers x ~190 us at 3 tokens). Here: the tokens' hc mixes,
+// router rows read once for all tokens, the shared expert's tiles read once (kern_kt), then the union of the tokens' experts: each
+// expert's gate/up and down tiles read once for the tokens routed to it (kern_kp), outputs summed per token, hc combine per token.
+// GGML_FFN_HALF_BATCH=0: the one-token node per token as before.
+namespace moe_engine {
+// kern_kt with one record pointer per token (the tokens routed to an expert are not adjacent)
+template <int PFD, int MD, int NT>
+static inline __attribute__((always_inline)) void kern_kp(const uint8_t * wq, const uint16_t * ws, int rt, const uint8_t * const * xps, int nb, int b0, int b1, v_f32 * out) {
+    constexpr bool G = MD == 2;
+    constexpr int WB = 256, NACC = 2, BS = G ? 2 : 1;
+    const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
+    const uint8_t * wp = wq + ((size_t) rt * nb + b0) * WB; const uint16_t * sp = ws + ((size_t) rt * nb + b0) * 16;
+    const uint8_t * xp[NT];
+    UNR for (int t = 0; t < NT; t++) xp[t] = xps[t] + (size_t) b0 * 64;
+    v_f32 res[NT];
+    UNR for (int t = 0; t < NT; t++) res[t] = svdup_n_f32(0.0f);
+    if (PFD) {
+        for (int j = 0; j < PFD && b0 + j < b1; j++) { PF2(wp + (size_t) WB * j); if (!(j & 7)) PF2(sp + 16 * j); }
+    }
+    for (int b = b0; b < b1; b += BS) {
+        v_f32 dw, mw;
+        v_s32 acc[NT][NACC];
+        UNR for (int t = 0; t < NT; t++) {
+            acc[t][0] = G ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp[t] + 32));
+            UNR for (int a = 1; a < NACC; a++) acc[t][a] = svdup_n_s32(0);
+        }
+        UNR for (int h = 0; h < BS; h++) {
+            v_u8 lo[4], hi[4];
+            if (PFD && b + h + PFD < b1) { PF2(wp + (size_t) WB * PFD); if (!((b + h) & 7)) PF2(sp + 16 * PFD); }
+            UNR for (int j = 0; j < 4; j++) {
+                v_u8 v = svld1_u8(p8, wp + 64 * j);
+                lo[j] = svand_n_u8_x(p8, v, 0x0F);
+                hi[j] = svlsr_n_u8_x(p8, v, 4);
+            }
+            if (h == 0) dw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp)));
+            else        mw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp)));
+            wp += WB; sp += 16;
+            UNR for (int g = 0; g < 8; g++) {
+                const v_s8 w = svreinterpret_s8_u8(g < 4 ? lo[g & 3] : hi[g & 3]);
+                UNR for (int t = 0; t < NT; t++) {
+                    const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xp[t] + 64 * h + 4 * g)));
+                    acc[t][g % NACC] = svdot_s32(acc[t][g % NACC], w, xv);
+                }
+            }
+        }
+        UNR for (int t = 0; t < NT; t++) {
+            const v_s32 sm = svadd_s32_x(p32, acc[t][0], acc[t][1]);
+            res[t] = svmla_f32_x(p32, res[t], svcvt_f32_s32_x(p32, sm), svmul_n_f32_x(p32, dw, *(const float *) (xp[t] + 36)));
+            if constexpr (G) res[t] = svmla_n_f32_x(p32, res[t], mw, *(const float *) (xp[t] + 40));
+            xp[t] += 64 * BS;
+        }
+    }
+    UNR for (int t = 0; t < NT; t++) out[t] = res[t];
+}
+template <int PFD, int MD>
+static inline void kern_kp_n(int n, const uint8_t * wq, const uint16_t * ws, int rt, const uint8_t * const * xps, int nb, int b0, int b1, v_f32 * out) {
+    switch (n) {
+        case 1:  kern_kp<PFD, MD, 1>(wq, ws, rt, xps, nb, b0, b1, out); break;
+        case 2:  kern_kp<PFD, MD, 2>(wq, ws, rt, xps, nb, b0, b1, out); break;
+        case 3:  kern_kp<PFD, MD, 3>(wq, ws, rt, xps, nb, b0, b1, out); break;
+        default: kern_kp<PFD, MD, 4>(wq, ws, rt, xps, nb, b0, b1, out); break;
+    }
+}
+constexpr int UMAX = 4 * NUSED;   // experts in the union of 4 tokens' selections
+struct ffnt_bufs {
+    alignas(256) float fmix[4][KMAX + 64];
+    alignas(256) uint8_t xq[GMAX][4][KMAX / 32 * 64];
+    alignas(256) float xf[GMAX][4][KMAX];
+    alignas(256) float logits[4][EMAX];
+    alignas(256) float shg[4][16];
+    alignas(256) float hs[4][FMAX];
+    alignas(256) float he[UMAX][4][FMAX];                       // union expert u, its j-th token
+    alignas(256) uint8_t hq[GMAX][UMAX][4][FMAX / 32 * 64];
+    alignas(256) uint8_t hsq[GMAX][4][FMAX / 32 * 64];
+};
+static ffnt_bufs * ffnt_get() {
+    static ffnt_bufs * b = (ffnt_bufs *) aligned_alloc(256, (sizeof(ffnt_bufs) + 255) & ~(size_t) 255);
+    return b;
+}
+
+template <int MD, int PFD, int NT>
+static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
+    ffnt_bufs * B = ffnt_get();
+    const int nth = c->nth, G = c->G, gsz = c->gsz, g = ith / gsz, w = ith % gsz;
+    const ggml_tensor * x0 = dst->src[0];
+    const int64_t K = x0->ne[0], hcn = x0->ne[1];
+    float eps; memcpy(&eps, &dst->op_params[GGML_INTERNAL_OP_PARAMS + 2], sizeof(float));
+    const ggml_sdot_ffn_half_extra * ex = ffn_half_x(dst);
+    const ggml_tensor * wd = dst->src[1], * wu = dst->src[2];
+    ggml_sdot_moe_layer Ls = {}; ggml_sdot_moe_layer * L = &Ls;
+    L->router = dst->src[3]; L->gate = dst->src[4]; L->down = dst->src[5];
+    L->sh_gate = dst->src[6]; L->sh_up = dst->src[7]; L->sh_down = dst->src[8]; L->sh_gate_inp = ex->sh_gate_inp; L->up = ex->up;
+    L->n_used = dst->op_params[GGML_INTERNAL_OP_PARAMS];
+    memcpy(&L->w_scale, &dst->op_params[GGML_INTERNAL_OP_PARAMS + 1], sizeof(float));
+    const int64_t E = L->router->ne[1], F = L->up ? L->gate->ne[1] : L->gate->ne[1] / 2, Fs = L->sh_gate ? L->sh_gate->ne[1] : 0;
+    const int nbx = (int) (K / 32), nbf = (int) (F / 32), nbs = (int) (Fs / 32);
+    const svbool_t p32 = svptrue_b32();
+    const bool pr = c->prof; uint64_t t_last = pr ? tick() : 0;
+    #define FP(k) do { if (pr) { const uint64_t t_ = tick(); c->pt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
+    if (pr && ith == 0) c->ncalls++;
+
+    // 1. hc mix per token (a sync after each: the mix reuses the engine context's scratch)
+    for (int t = 0; t < NT; t++) {
+        ggml_tensor xt = *x0; xt.data = (char *) x0->data + t * x0->nb[2]; xt.ne[2] = 1; xt.nb[3] = xt.nb[2];
+        if (sdot_is_g64(wd)) hc_mix_any<2>(c, &xt, ex->hc_norm, wd, wu, (int32_t) (wd->ne[1] - hcn), eps, B->fmix[t], ith, nth);
+        else                 hc_mix_any<0>(c, &xt, ex->hc_norm, wd, wu, (int32_t) (wd->ne[1] - hcn), eps, B->fmix[t], ith, nth);
+        wait_all(c, ith);
+    }
+    FP(10);
+    // 2. tokens quantized once per CMG (records nb * 64 B apart) + float copies for the router
+    uint8_t * xr = B->xq[g][0];
+    {
+        const int np = nbx / 2, pa = np * w / gsz, pb = np * (w + 1) / gsz;
+        if (pb > pa) for (int t = 0; t < NT; t++) {
+            quant_range(MD == 2, B->fmix[t], xr + (size_t) t * nbx * 64, 2 * pa, 2 * pb);
+            memcpy(B->xf[g][t] + 2 * pa * 32, B->fmix[t] + 2 * pa * 32, (size_t) (pb - pa) * 64 * sizeof(float));
+        }
+        wait(c->cbar[g], gsz);
+    }
+    FP(0);
+    // 3. phase A: shared expert gate/up tiles (all tokens per tile) and router rows (all tokens per row), split by bytes read
+    {
+        const int64_t rb = K * 4, sb = (int64_t) nbx * 2 * (256 + 32);
+        const int64_t Ns = Fs / 16, total = Ns * sb + E * rb + (L->sh_gate_inp ? rb : 0);
+        const int64_t lo = total * ith / nth, hi = total * (ith + 1) / nth;
+        for (int64_t i = 0, off = 0; i < Ns; i++, off += sb) {
+            if (off < lo || off >= hi) continue;
+            const wmat mg = mat(L->sh_gate, 0), mu = mat(L->sh_up, 0);
+            v_f32 ag[NT], au[NT];
+            kern_kt<PFD, MD, NT>(mg.wq, mg.ws, (int) i, xr, nbx, 0, nbx, ag);
+            kern_kt<PFD, MD, NT>(mu.wq, mu.ws, (int) i, xr, nbx, 0, nbx, au);
+            for (int t = 0; t < NT; t++) svst1_f32(p32, B->hs[t] + i * 16, swiglu_v(ag[t], au[t]));
+        }
+        FP(15);
+        const int64_t r0 = Ns * sb;
+        static const bool rplace = !(getenv("GGML_MOE_ROUTER_PLACE") && atoi(getenv("GGML_MOE_ROUTER_PLACE")) == 0);
+        bool place = rplace && sdot_numa_move_on();
+        for (int i = 0; place && i < c->nplaced; i++) if (c->placed[i] == L->router->data) place = false;
+        for (int64_t e = 0; e < E; e++) {
+            const int64_t off = r0 + e * rb;
+            if (off < lo || off >= hi) continue;
+            const char * row = (const char *) L->router->data + e * L->router->nb[1];
+            if (place) sdot_move_to_own_node(row, L->router->nb[1], ith, nth);
+            for (int t = 0; t < NT; t++) B->logits[t][e] = dot_f32((const float *) row, B->xf[g][t], K);
+        }
+        if (L->sh_gate_inp) {
+            const int64_t off = r0 + E * rb;
+            if (off >= lo && off < hi) for (int t = 0; t < NT; t++) B->shg[t][0] = dot_f32((const float *) L->sh_gate_inp->data, B->xf[g][t], K);
+        }
+    }
+    FP(1);
+    wait_all(c, ith);
+    if (ith == 0 && sdot_numa_move_on() && !(getenv("GGML_MOE_ROUTER_PLACE") && atoi(getenv("GGML_MOE_ROUTER_PLACE")) == 0)) {
+        bool seen = false;
+        for (int i = 0; i < c->nplaced; i++) if (c->placed[i] == L->router->data) seen = true;
+        if (!seen && c->nplaced < 512) c->placed[c->nplaced++] = L->router->data;
+    }
+    FP(2);
+    // 4. routing per token (every thread, same result), then the union of the selected experts: expert, its tokens, their weights
+    const int nu = L->n_used;
+    int ue[UMAX], un[UMAX], utk[UMAX][4]; float uw[UMAX][4]; int nU = 0;
+    float shw[4];
+    for (int t = 0; t < NT; t++) {
+        int32_t sel[NUSED]; float sw[NUSED], tv[NUSED]; int n = 0;
+        for (int64_t e = 0; e < E; e++) {
+            const float v = B->logits[t][e];
+            if (n == nu && !(v > tv[nu - 1])) continue;
+            int q = n < nu ? n++ : nu - 1;
+            while (q > 0 && v > tv[q - 1]) { tv[q] = tv[q - 1]; sel[q] = sel[q - 1]; q--; }
+            tv[q] = v; sel[q] = (int32_t) e;
+        }
+        float ws = 0;
+        for (int q = 0; q < nu; q++) { sw[q] = expf(tv[q] - tv[0]); ws += sw[q]; }
+        for (int q = 0; q < nu; q++) {
+            const float wgt = sw[q] / ws * L->w_scale;
+            int u = 0; while (u < nU && ue[u] != sel[q]) u++;
+            if (u == nU) { ue[u] = sel[q]; un[u] = 0; nU++; }
+            utk[u][un[u]] = t; uw[u][un[u]] = wgt; un[u]++;
+        }
+        shw[t] = L->sh_gate_inp ? 1.0f / (1.0f + expf(-B->shg[t][0])) : 1.0f;
+    }
+    FP(3);
+    // 5. phase B: the CMG's quarter of every union expert's gate/up tiles, for that expert's tokens only
+    const int64_t Nf = F / 16, NKt = K / 16;
+    {
+        int64_t glo, ghi; group_range(Nf, G, g, glo, ghi);
+        const int64_t qn = ghi - glo, W = (int64_t) nU * qn, a = W * w / gsz, b = W * (w + 1) / gsz;
+        for (int64_t i = a; i < b; i++) {
+            const int u = (int) (i / qn); const int64_t rt = glo + i % qn;
+            wmat mg, mu; gate_up_of(L, ue[u], mg, mu);
+            const uint8_t * xps[4]; for (int j = 0; j < un[u]; j++) xps[j] = xr + (size_t) utk[u][j] * nbx * 64;
+            v_f32 ag[4], au[4];
+            kern_kp_n<PFD, MD>(un[u], mg.wq, mg.ws, (int) rt, xps, nbx, 0, nbx, ag);
+            kern_kp_n<PFD, MD>(un[u], mu.wq, mu.ws, (int) rt, xps, nbx, 0, nbx, au);
+            for (int j = 0; j < un[u]; j++) svst1_f32(p32, B->he[u][j] + rt * 16, swiglu_v(ag[j], au[j]));
+        }
+    }
+    FP(4);
+    wait_all(c, ith);
+    FP(6);
+    // 6. the SwiGLU outputs quantized once per CMG (64-block pairs split over its threads), CMG sync
+    {
+        int64_t nunits = 0; for (int u = 0; u < nU; u++) nunits += un[u];
+        const int64_t pe = (int64_t) nbf / 2, ps = (int64_t) nbs / 2, NP = nunits * pe + (int64_t) NT * ps, pa = NP * w / gsz, pb = NP * (w + 1) / gsz;
+        for (int64_t pi = pa; pi < pb; pi++) {
+            if (pi < nunits * pe) {
+                int64_t k = pi / pe; const int64_t bb = 2 * (pi % pe);
+                int u = 0; while (k >= un[u]) { k -= un[u]; u++; }
+                quant_range(MD == 2, B->he[u][k], B->hq[g][u][k], bb, bb + 2);
+            } else {
+                const int64_t q = pi - nunits * pe; const int t = (int) (q / ps); const int64_t bb = 2 * (q % ps);
+                quant_range(MD == 2, B->hs[t], B->hsq[g][0] + (size_t) t * nbs * 64, bb, bb + 2);   // records nbs * 64 B apart, as kern_kt reads them
+            }
+        }
+        wait(c->cbar[g], gsz);
+    }
+    FP(7);
+    // 7. phase C: the CMG's quarter of the output rows: each union expert's down tile for its tokens, the shared expert's for all,
+    // summed per token, then the hc combine per token on these rows
+    {
+        int64_t olo, ohi; group_range(NKt, G, g, olo, ohi);
+        const int64_t ta = olo + (ohi - olo) * w / gsz, tb = olo + (ohi - olo) * (w + 1) / gsz;
+        float pv[4][8];
+        for (int t = 0; t < NT; t++) for (int64_t q = 0; q < hcn; q++) pv[t][q] = 2.0f / (1.0f + expf(-B->fmix[t][K + q] / (float) hcn));
+        for (int64_t rt = ta; rt < tb; rt++) {
+            v_f32 acc[NT];
+            for (int t = 0; t < NT; t++) acc[t] = svdup_n_f32(0.0f);
+            for (int u = 0; u < nU; u++) {
+                const wmat md = mat(L->down, ue[u]);
+                const uint8_t * hps[4]; for (int j = 0; j < un[u]; j++) hps[j] = B->hq[g][u][j];
+                v_f32 y[4];
+                kern_kp_n<PFD, MD>(un[u], md.wq, md.ws, (int) rt, hps, nbf, 0, nbf, y);
+                for (int j = 0; j < un[u]; j++) { const int t = utk[u][j]; acc[t] = svmla_n_f32_x(p32, acc[t], y[j], uw[u][j]); }
+            }
+            if (Fs) {
+                const wmat md = mat(L->sh_down, 0);
+                v_f32 y[NT];
+                kern_kt<PFD, MD, NT>(md.wq, md.ws, (int) rt, B->hsq[g][0], nbs, 0, nbs, y);
+                for (int t = 0; t < NT; t++) acc[t] = svmla_n_f32_x(p32, acc[t], y[t], shw[t]);
+            }
+            for (int t = 0; t < NT; t++) {
+                const float * res = (const float *) ((const char *) x0->data + t * x0->nb[2]);
+                float * out = (float *) ((char *) dst->data + t * dst->nb[2]);
+                for (int64_t q = 0; q < hcn; q++)
+                    svst1_f32(p32, out + q * K + rt * 16, svmla_n_f32_x(p32, svld1_f32(p32, res + q * K + rt * 16), acc[t], pv[t][q]));
+            }
+        }
+    }
+    FP(8);
+    #undef FP
+    // no end sync: the node's barrier follows
+}
+}  // namespace moe_engine
+static bool ffn_half_batch_on() {
+    static const bool v = !(getenv("GGML_FFN_HALF_BATCH") && atoi(getenv("GGML_FFN_HALF_BATCH")) == 0);
+    return v;
+}
+static void ffn_half_multi(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
+    static const bool p16 = [] { const char * e = getenv("GGML_MOE_PFD"); return !e || atoi(e) >= 16; }();   // as the one-token engine
+    const bool g = sdot_is_g64(dst->src[4]);
+    const int T = (int) dst->src[0]->ne[2];
+    #define FT(NT) do { if (p16) { if (g) moe_engine::ffn_half_t<2, 16, NT>(c, dst, ith); else moe_engine::ffn_half_t<0, 16, NT>(c, dst, ith); } \
+                        else     { if (g) moe_engine::ffn_half_t<2, 8, NT>(c, dst, ith);  else moe_engine::ffn_half_t<0, 8, NT>(c, dst, ith); } } while (0)
+    switch (T) { case 2: FT(2); break; case 3: FT(3); break; default: FT(4); break; }
+    #undef FT
+}
 static void ffn_half_one(ggml_sdot_moe_ctx * c, struct ggml_tensor * dst, const ggml_tensor * x, float * out, int ith, int nth);
 extern "C" void ggml_sdot_ffn_half_op_compute(struct ggml_tensor * dst, int ith, int nth) {
     ggml_sdot_moe_ctx * c = engine_ctx(nth);
     const ggml_tensor * x0 = dst->src[0];
     const int64_t T = x0->ne[2];
     if (T == 1) { ffn_half_one(c, dst, x0, (float *) dst->data, ith, nth); return; }
+    if (ffn_half_batch_on() && T <= 4 && dst->src[3]->ne[1] <= moe_engine::EMAX) { ffn_half_multi(c, dst, ith); return; }
     // several tokens (verify passes): the one-token node once per token; a sync between them, since the next token's hc mix
     // rewrites the mix and the inject logits the last one's phase C still reads
     for (int64_t t = 0; t < T; t++) {
