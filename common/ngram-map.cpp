@@ -2,6 +2,7 @@
 #include "log.h"
 #include "ngram-map.h"
 
+#include <algorithm>
 #include <cinttypes>
 #include <cstdint>
 #include <cstdio>
@@ -97,7 +98,9 @@ llama_tokens common_ngram_simple_draft(
             n_draft_max,
             cur_len - (match_pos + n_draft_min)
             );
-    if (copy_max < n_draft_min) {
+    // a draft at least as long as the lookup n-gram, or the whole m-gram when that is shorter: with m < n (a short draft for
+    // recurrent models, whose rollback room is a few tokens) the old test (copy_max < n) never let a draft through (dsUQ: 0 drafted)
+    if (copy_max < std::min(n_draft_min, n_draft_max)) {
         return draft_tokens;
     }
     LOG_DBG("%s: #tokens = %zu: found matching pattern at pos %zu, length %zu, draft length %zu\n",
