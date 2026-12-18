@@ -1135,6 +1135,87 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsUR)
+  # dsUQ: the n-gram drafter never drafted (0 of 0): common_ngram_simple_draft required a draft at least as long as the lookup
+  # n-gram (3 < 6), fixed. Meanwhile MTP d3 on the edit prompt: 105.2 tok/s (141/154 accepted) vs tg128 92.5. Again, with the fix:
+  # n-gram alone (lookup 6 / 4 / 3 tokens, draft 3), n-gram in front of MTP d3, MTP d1 / d3, code and edit prompts, -bs, 192 tokens ~16 min
+  printf "== node check (kern_g on L1 data, 48 x 200k calls; ~40%% normal): "; BK_TO=1 timeout -s KILL 120 $B/bench-kern 48 64 200000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  printf "== tg128 @ d256: "; GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] || { echo "target missing"; exit 0; }
+  D=/tmp/dsuq-$$; mkdir -p $D; printf "$CODE" > $D/code.txt
+  cat > $D/edit.txt <<'PROMPT'
+Rewrite the following Python module: add full type hints and a one-line docstring to every function, and keep everything else exactly as it is. Output the complete module.
+
+```python
+import heapq
+import math
+
+
+def dijkstra(graph, source):
+    dist = {node: math.inf for node in graph}
+    dist[source] = 0
+    prev = {node: None for node in graph}
+    queue = [(0, source)]
+    while queue:
+        d, u = heapq.heappop(queue)
+        if d > dist[u]:
+            continue
+        for v, w in graph[u].items():
+            alt = d + w
+            if alt < dist[v]:
+                dist[v] = alt
+                prev[v] = u
+                heapq.heappush(queue, (alt, v))
+    return dist, prev
+
+
+def shortest_path(prev, target):
+    path = []
+    node = target
+    while node is not None:
+        path.append(node)
+        node = prev[node]
+    path.reverse()
+    return path
+
+
+def total_weight(graph, path):
+    weight = 0
+    for a, b in zip(path, path[1:]):
+        weight += graph[a][b]
+    return weight
+
+
+def reachable(graph, source):
+    seen = {source}
+    stack = [source]
+    while stack:
+        u = stack.pop()
+        for v in graph[u]:
+            if v not in seen:
+                seen.add(v)
+                stack.append(v)
+    return seen
+```
+
+```python
+PROMPT
+  run() { local pf=$1 nm=$2; shift 2; out=$(mktemp)
+    (unset LLAMA_ARG_LOAD_MODE; env $ENV1 LLAMA_SPEC_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $ML $PIN -f $pf -n 192 --temp 0 --top-k 1 -c 4096 -bs "$@" > $out 2>&1)
+    printf "   %-34s %s | drafted %s accepted %s\n" "$nm" "$(grep -E 'decoded' $out | sed 's/.*speed: *//')" "$(grep -E 'n_drafted' $out | sed 's/.*= *//')" "$(grep -E 'n_accept +=' $out | sed 's/.*= *//')"
+    grep -E "LLAMA_SPEC_PROF" $out | sed 's/.*LLAMA_SPEC_PROF/        /'; grep -qE "decoded" $out || tail -n 4 $out | sed 's/^/      /'; rm -f $out; }
+  NG="--spec-ngram-simple-size-n 6 --spec-ngram-simple-size-m 3"
+  for pr in code edit; do echo "== $pr prompt"
+    ENV1=GGML_X=0;           run $D/$pr.txt "MTP d1"                    -md $MTL --spec-type draft-mtp --spec-draft-n-max 1
+    ENV1=GGML_X=0;           run $D/$pr.txt "MTP d3"                    -md $MTL --spec-type draft-mtp --spec-draft-n-max 3
+    ENV1=LLAMA_N_RS_SEQ=3;   run $D/$pr.txt "n-gram (6 -> 3) alone"     --spec-type ngram-simple $NG
+    ENV1=GGML_X=0;           run $D/$pr.txt "n-gram (6 -> 3), then MTP d3" -md $MTL --spec-type ngram-simple,draft-mtp --spec-draft-n-max 3 $NG
+    ENV1=GGML_X=0;           run $D/$pr.txt "n-gram (4 -> 3), then MTP d3" -md $MTL --spec-type ngram-simple,draft-mtp --spec-draft-n-max 3 --spec-ngram-simple-size-n 4 --spec-ngram-simple-size-m 3
+    ENV1=LLAMA_N_RS_SEQ=3;   run $D/$pr.txt "n-gram (4 -> 3) alone"     --spec-type ngram-simple --spec-ngram-simple-size-n 4 --spec-ngram-simple-size-m 3
+    ENV1=LLAMA_N_RS_SEQ=3;   run $D/$pr.txt "n-gram (3 -> 3) alone"     --spec-type ngram-simple --spec-ngram-simple-size-n 3 --spec-ngram-simple-size-m 3
+  done
+  rm -rf $D ;;
 dsUQ)
   # (1) prefill batch size: pp2048 at -ub 512 / 1024 / 2048 (-b 2048), each separately (larger batches put more tokens on each expert:
   # ~16 per expert at 512, ~64 at 2048). (2) drafts copied from the context (ngram-simple: a match of the last n tokens earlier in
