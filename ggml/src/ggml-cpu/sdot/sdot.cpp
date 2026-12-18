@@ -973,6 +973,10 @@ static inline size_t rec_base(int64_t j, int64_t c, int64_t nb, int tg, size_t &
     stride = (size_t) w * 64;
     return (size_t) (s * nb + (j - s)) * 64;
 }
+// GGML_MOE_PP_DYN (default 1): prefill MoE (kern_p) items from a per-CMG work counter instead of the static cost-model split
+static bool moe_dyn() { static const bool v = !(getenv("GGML_MOE_PP_DYN") && atoi(getenv("GGML_MOE_PP_DYN")) == 0); return v; }
+struct alignas(256) moe_ctr { std::atomic<int64_t> v{0}; char pad[248]; };
+static moe_ctr g_moe_next[8];
 static bool pk_on() { static const bool v = !(getenv("GGML_SDOT_PK") && atoi(getenv("GGML_SDOT_PK")) == 0); return v; }
 static bool pk_moe_on() { static const bool v = pk_on() && !(getenv("GGML_SDOT_PK_MOE") && atoi(getenv("GGML_SDOT_PK_MOE")) == 0); return v; }
 static int pk_tg() {   // largest token group (tokens per register block), 4..12
@@ -2363,6 +2367,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             }
         }
         if (mst) ts[3] = moestat::now();
+        if (ith == 0) for (int gq = 0; gq < 8; gq++) g_moe_next[gq].v.store(0, std::memory_order_relaxed);   // before the barrier: nobody is in step 3
         ggml_barrier(params->threadpool);
         if (mst) ts[4] = moestat::now();
 
@@ -2392,7 +2397,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             const int64_t a2 = first_at(tot * w / gsz), b2 = first_at(tot * (w + 1) / gsz);
             const int md = g64 ? 2 : 0, pf = pk_pf(true), tail = (int) (M & 15);
             const bool opf = pk_opf();
-            for (int64_t i = a2; i < b2; i++) {
+            auto item = [&](int64_t i) {
                 const int64_t ai = i / npair, pp = i % npair;
                 const int32_t e = act[ai];
                 const int64_t c = cnt[e], ng = pk_ng(c, tgp);
@@ -2425,6 +2430,19 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 }
                 if (mst) moestat::item(ith, mkd, c, (double) (moestat::now() - it0), (up ? 2.0 : 1.0) * (double) rc * (double) src0->nb[2] / (double) N,
                                        (up ? 2.0 : 1.0) * 2.0 * 16.0 * rc * 32.0 * (double) nb * (double) c);
+            };
+            if (moe_dyn() && G <= 8) {
+                // dynamic: the CMG's threads take chunks of consecutive items (expert-major, so a chunk mostly shares one expert's
+                // records) from a CMG-local counter. dsUV timeline: the cost-model split left 25.9 of 193.5 ms (13%) as imbalance in
+                // the fused gate/up and 7.1 of 103 ms in down per 1024-token graph
+                const int64_t CH = std::max<int64_t>(1, std::min<int64_t>(npair, W2 / ((int64_t) gsz * 24)));
+                for (;;) {
+                    const int64_t i0d = g_moe_next[g].v.fetch_add((int) CH, std::memory_order_relaxed);
+                    if (i0d >= W2) break;
+                    for (int64_t i = i0d; i < std::min<int64_t>(W2, i0d + CH); i++) item(i);
+                }
+            } else {
+                for (int64_t i = a2; i < b2; i++) item(i);
             }
             if (mst) { ts[5] = moestat::now(); moestat::add(ith, nth, ts, mkd); }
             return;
@@ -3928,9 +3946,8 @@ static void add_phase(int k, int nth) {   // thread 0, after the phase's barrier
 }
 }  // namespace hcpp
 // GGML_HC_PP_KC: K chunk (32-blocks) of the down/inject GEMM (K = hc*E = 8192 is 256 blocks; a 12-token group's records are 196 KB,
-// past L1: dsUT measured the node at ~2.0 ms per 1024 tokens, ~4.3 TOPS). Default 64 (48 KB of records, as the dense passes'
-// K = 2048), 0 = whole K
-static int hc_pp_kc() { static const int v = getenv("GGML_HC_PP_KC") ? std::max(0, atoi(getenv("GGML_HC_PP_KC"))) : 64; return v; }
+// past L1). dsUV: no gain (KC 0 747.9, 64 747.6, 32 743.3 tok/s; the down GEMM runs at ~9.4 TOPS either way). Default 0 = whole K
+static int hc_pp_kc() { static const int v = getenv("GGML_HC_PP_KC") ? std::max(0, atoi(getenv("GGML_HC_PP_KC"))) : 0; return v; }
 static bool hc_mix_pp_on() {
     static const bool v = !(getenv("GGML_SDOT_HC_MIX_PP") && atoi(getenv("GGML_SDOT_HC_MIX_PP")) == 0);
     return v;
@@ -3959,8 +3976,52 @@ static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, i
     auto settle = [&](int k) { if (pr) { if (ith == 0) hcpp::add_phase(k, nth); tp = tick(); } };
     if (pr && ith == 0) { static const bool reg = [] { atexit(hcpp::dump); return true; }(); (void) reg; hcpp::g_calls++; hcpp::g_tok += T; }
 
-    // 1. per token: 1/rms per stream, xn = x * inv * gw, its records in kern_p's balanced token groups
-    {
+    // 1. per token: 1/rms per stream, xn = x * inv * gw, its records in kern_p's balanced token groups.
+    // GGML_HC_PP_REC (default 1): 1/rms by token ranges, then the records by (token group, 32-block chunk) units: a group's records
+    // are [block][token][64 B], so splitting by tokens had up to 4 threads writing each 256 B line (dsUV: 330 us per 1024-token call
+    // for 32 MB of reads and 16 MB of writes)
+    static const bool rec2 = !(getenv("GGML_HC_PP_REC") && atoi(getenv("GGML_HC_PP_REC")) == 0);
+    if (rec2) {
+        {
+            const int64_t t0 = T * ith / nth, t1 = T * (ith + 1) / nth;
+            for (int64_t t = t0; t < t1; t++) {
+                const float * xf = xrow(t);
+                for (int64_t sidx = 0; sidx < hc; sidx++) {
+                    const float * r = xf + sidx * E;
+                    v_f32 a0 = svdup_n_f32(0.0f), a1 = a0;
+                    for (int64_t i = 0; i < E; i += 32) {
+                        const v_f32 v0 = svld1_f32(p32, r + i), v1 = svld1_f32(p32, r + i + 16);
+                        a0 = svmla_f32_x(p32, a0, v0, v0); a1 = svmla_f32_x(p32, a1, v1, v1);
+                    }
+                    inv[t * hc + sidx] = 1.0f / sqrtf(svaddv_f32(p32, svadd_f32_x(p32, a0, a1)) / (float) E + eps);
+                }
+            }
+        }
+        wait_all(c, ith);
+        constexpr int64_t BC = 32;   // blocks per unit (1024 values per token: 4 KB of x, 2 KB of records)
+        const int64_t nbc = (nbd + BC - 1) / BC, U = ng * nbc, u0 = U * ith / nth, u1 = U * (ith + 1) / nth;
+        alignas(256) float xn[BC * 32];
+        for (int64_t u = u0; u < u1; u++) {
+            const int64_t k = u / nbc, b0 = (u % nbc) * BC, b1 = std::min(nbd, b0 + BC);
+            const int64_t s0 = pk_s(T, ng, k), wk = pk_s(T, ng, k + 1) - s0;
+            uint8_t * gb = xr + (size_t) s0 * nbd * 64;   // group base: [block][wk][64 B]
+            for (int64_t j = 0; j < wk; j++) {
+                const int64_t t = s0 + j;
+                const float * xf = xrow(t);
+                for (int64_t b = b0; b < b1; b++) {
+                    const int64_t e0 = b * 32, sidx = e0 / E; const float sc = inv[t * hc + sidx];
+                    float * o = xn + (b - b0) * 32;
+                    svst1_f32(p32, o,      svmul_f32_x(p32, svmul_n_f32_x(p32, svld1_f32(p32, xf + e0),      sc), svld1_f32(p32, gw + e0)));
+                    svst1_f32(p32, o + 16, svmul_f32_x(p32, svmul_n_f32_x(p32, svld1_f32(p32, xf + e0 + 16), sc), svld1_f32(p32, gw + e0 + 16)));
+                }
+                uint8_t * rb = gb + j * 64;
+                const size_t bst = (size_t) wk * 64;
+                if (g64) for (int64_t b = b0; b < b1; b += 2) quant_rec_g2(xn + (b - b0) * 32, rb + b * bst, rb + (b + 1) * bst);
+                else     for (int64_t b = b0; b < b1; b++) quant_rec_m(false, xn + (b - b0) * 32, rb + b * bst, b);
+            }
+        }
+    } else {
+
         const int64_t t0 = T * ith / nth, t1 = T * (ith + 1) / nth;
         alignas(256) float xn[16384];
         for (int64_t t = t0; t < t1; t++) {

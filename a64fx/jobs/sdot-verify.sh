@@ -1135,6 +1135,51 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsUW)
+  # Prefill round 3. dsUV: K-chunking the hc node's down GEMM gives nothing (KC 0 747.9 / 64 747.6 / 32 743.3; down already ~9.4 TOPS);
+  # its phases per 1024-token call: rms+records 330 us, down 439-467, silu 20, up+gate 1002. Timeline of a 1024-token graph
+  # (1262 ms): 92.3% useful, 6.8% imbalance (MoE gate/up 25.9 of 193.5 ms, GDN 12.1, MoE down 7.1), 0.9% sync. Now:
+  # (a) MoE prefill items from a per-CMG work counter (GGML_MOE_PP_DYN, default 1) instead of the static cost-model split;
+  # (b) hc node records split by (token group, block chunk) (GGML_HC_PP_REC, default 1): token ranges had up to 4 threads writing
+  # each 256 B record line; GGML_HC_PP_KC default back to 0. (1) test-hcmix T = 64 / 1024; test-sdot GLUPP (MoE + dense prefill
+  # gate/up, 4/12/48 threads); (2) pp2048 -ub 1024 r=3: defaults / MOE_PP_DYN=0 / HC_PP_REC=0, twice; (3) node phases;
+  # (4) timeline of one 1024-token graph                                                                                    ~14 min
+  echo "== test-hcmix"; HCMIX_T=64,1024 HCMIX_BENCH=20 GGML_SDOT_Q4=1 timeout -s KILL 900 $B/test-hcmix 2>&1 | grep -E "hc mix|HCMIX|FAIL|ALL OK|ASSERT" | sed 's/^/   /'
+  printf "== test-sdot GLUPP: "; GGML_SDOT_Q4=1 SDOT_TEST_GLUPP=1 timeout -s KILL 900 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; echo
+  pp() { local e=$1; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 600 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dsuw-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dsuw-$$.err | sed 's/^/      /'; }; }
+  echo "== pp2048 -ub 1024 (r=3)"
+  for e in GGML_X=0 GGML_MOE_PP_DYN=0 GGML_HC_PP_REC=0 GGML_X=0 GGML_MOE_PP_DYN=0 GGML_HC_PP_REC=0; do printf "   %-20s " "${e/GGML_X=0/defaults}"; pp $e -p 2048 -b 2048 -ub 1024 -r 3; done
+  rm -f /tmp/dsuw-$$.err
+  for e in GGML_X=0 GGML_HC_PP_REC=0; do echo "== node phases, ${e/GGML_X=0/defaults} (pp2048 -ub 1024, r=1)"
+    env GGML_HC_PP_PROF=1 $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 1 2>&1 >/dev/null | grep -A4 "GGML_HC_PP_PROF" | sed 's/^/   /'; done
+  echo "== timeline, one 1024-token prefill graph"
+  T=a64fx/tools/tl-analyze.py; D=/tmp/dsuwtl-$$; mkdir -p $D
+  GGML_TL=2 GGML_TL_FILE=$D/tl.csv GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 1024 -b 1024 -ub 1024 -n 0 -r 1 > /dev/null 2>&1
+  [ -s $D/tl.csv ] && python3 $T tl $D/tl.csv | sed -n '1,4p;/^== by op/,/^== node span/p' | head -n 24 | sed 's/^/   /' || echo "   no timeline written"
+  rm -rf $D ;;
+dsUX)
+  # (1) PLE rows of the next ubatch read into ggml's row cache while this one computes (GGML_ROWS_PREFETCH=1; off since dsL,
+  # where it cost 7% on pp4096 with a 64-deep queue; the reader now keeps 512 reads in flight). dsUT op table: the PLE gather is
+  # 76 ms per 1024-token ubatch (6%). pp4096 -ub 1024 (3 of 4 ubatches can be prefetched) r=2 mirrored 0/1/1/0, then one run with
+  # the reader's timing. (2) KLD floor for batched prefill: the graph hc mix scaled by 1 + 1.2e-7 (LLAMA_HC_PP_NOISE, ~1 ulp, the
+  # size of the node-vs-graph difference), against the node                                                                  ~9 min
+  pp() { local e=$1; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 600 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dsux-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dsux-$$.err | sed 's/^/      /'; }; }
+  echo "== pp4096 -ub 1024 (r=2)"
+  for e in 0 1 1 0; do printf "   GGML_ROWS_PREFETCH=%s  " $e; pp GGML_ROWS_PREFETCH=$e -p 4096 -b 4096 -ub 1024 -r 2; done
+  rm -f /tmp/dsux-$$.err
+  echo "== reader timing (GGML_ROWS_PREFETCH=1, pp4096 -ub 1024, r=1)"
+  env GGML_ROWS_PREFETCH=1 GGML_ROWS_PREFETCH_DEBUG=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 4096 -b 4096 -ub 1024 -n 0 -r 1 2>&1 >/dev/null | grep "rows prefetch" | head -n 8 | sed 's/^/   /'
+  D=/tmp/dsux-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 --chunks 8"
+  kl() { echo "-- $1"; shift; out=$(mktemp); env "$@" GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence > $out 2>&1
+    grep -E "Mean +PPL\(Q\)/PPL|Mean +KLD|Maximum KLD|Same top p" $out | sed 's/  */ /g; s/^/     /'
+    grep -qE "Mean +KLD" $out || { echo "     (no result; last lines:)"; tail -n 6 $out | sed 's/^/     /'; }; rm -f $out; }
+  out=$(mktemp); env LLAMA_HC_MIX_PP=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld > $out 2>&1
+  grep -E "Final estimate" $out | sed 's/.*Final/== base (batched prefill, graph hc mix): Final/'; grep -q "Final estimate" $out || tail -n 6 $out; rm -f $out
+  kl "floor: graph hc mix x (1 + 1.2e-7)" LLAMA_HC_MIX_PP=0 LLAMA_HC_PP_NOISE=1.2e-7
+  kl "floor: graph hc mix x (1 - 1.2e-7)" LLAMA_HC_MIX_PP=0 LLAMA_HC_PP_NOISE=-1.2e-7
+  kl "hc mix node" LLAMA_HC_MIX_PP=1
+  rm -rf $D ;;
 dsUV)
   # dsUT: the prefill hc mix node gave pp512 783 -> 811 (+3.6%), pp2048 -ub 1024 733 -> 747 (+1.9%), but its CUSTOM row is 2.04 ms per
   # 1024-token call, ~4.3 TOPS against ~9 for the dense passes. Its KLD 0.050 had no real floor (GGML_SPLITK does not touch prefill:

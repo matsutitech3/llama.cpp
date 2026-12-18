@@ -442,6 +442,11 @@ llama_model_qwen4exp::graph::build_hc_mix(
                 ggml_reshape_3d(ctx0, xn,   n_embd, hc, nt),
                 ggml_reshape_3d(ctx0, gate, n_embd, hc, nt), 1.0f / (float) hc);
         res->add_fused_node({LLM_FUSED_OP_DSV4_HC_PRE, mixed, il});
+        // LLAMA_HC_PP_NOISE=eps (KLD floor, prefill only): the graph path's mixed stream scaled by 1 + eps, a perturbation of the size
+        // that separates the hc mix node from this path (~1e-7 relative, test-hcmix). The batched prefill path is otherwise
+        // bit-deterministic (dsUV: GGML_SPLITK and GGML_SDOT_PK_KC both give KLD 0.000000), so it had no floor
+        static const float hc_noise = getenv("LLAMA_HC_PP_NOISE") ? (float) atof(getenv("LLAMA_HC_PP_NOISE")) : 0.0f;
+        if (hc_noise != 0.0f && nt > 1) mixed = ggml_scale(ctx0, mixed, 1.0f + hc_noise);
     } else {
         ggml_tensor * gated = ggml_mul(ctx0, xn, ggml_sigmoid(ctx0, gate));
         gated = ggml_reshape_3d(ctx0, gated, n_embd, hc, nt);
