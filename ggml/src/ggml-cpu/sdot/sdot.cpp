@@ -979,6 +979,10 @@ static inline size_t rec_base(int64_t j, int64_t c, int64_t nb, int tg, size_t &
 // GGML_MOE_PP_CH items (default 2: a chunk is ~2 x 8 us of thread time, so the tail is short; 0 = the dsUW size)
 static int moe_dyn_mask() { static const int v = getenv("GGML_MOE_PP_DYN") ? atoi(getenv("GGML_MOE_PP_DYN")) : 3; return v; }
 static int moe_dyn_ch() { static const int v = getenv("GGML_MOE_PP_CH") ? atoi(getenv("GGML_MOE_PP_CH")) : 2; return v; }
+// dsUY (timeline): chunks of 2 fixed down (imbalance 7.1 static -> 2.3 ms) but hurt the fused gate/up (25.9 -> 30.7: its items
+// carry two experts' weights and the expert's records, so interleaving experts across a CMG's threads loses L2 reuse); dsUW's
+// large chunks gave gate/up 18.6. GGML_MOE_PP_CH_GU: chunk for gate/up, default 0 = W2 / (24 gsz) items
+static int moe_dyn_ch_gu() { static const int v = getenv("GGML_MOE_PP_CH_GU") ? atoi(getenv("GGML_MOE_PP_CH_GU")) : 0; return v; }
 struct alignas(256) moe_ctr { std::atomic<int64_t> v{0}; char pad[248]; };
 static moe_ctr g_moe_next[8];
 static bool pk_on() { static const bool v = !(getenv("GGML_SDOT_PK") && atoi(getenv("GGML_SDOT_PK")) == 0); return v; }
@@ -2439,7 +2443,8 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 // dynamic: the CMG's threads take chunks of consecutive items (expert-major, so a chunk mostly shares one expert's
                 // records) from a CMG-local counter. dsUV timeline: the cost-model split left 25.9 of 193.5 ms (13%) as imbalance in
                 // the fused gate/up and 7.1 of 103 ms in down per 1024-token graph
-                const int64_t CH = moe_dyn_ch() > 0 ? moe_dyn_ch() : std::max<int64_t>(1, std::min<int64_t>(npair, W2 / ((int64_t) gsz * 24)));
+                const int chs = up ? moe_dyn_ch_gu() : moe_dyn_ch();
+                const int64_t CH = chs > 0 ? chs : std::max<int64_t>(1, std::min<int64_t>(npair, W2 / ((int64_t) gsz * 24)));
                 for (;;) {
                     const int64_t i0d = g_moe_next[g].v.fetch_add((int) CH, std::memory_order_relaxed);
                     if (i0d >= W2) break;
@@ -4105,8 +4110,27 @@ static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, i
         const float ih = 1.0f / (float) hc;
         // GGML_HC_PP_NOGATE=1: timing only (wrong results): the up GEMM without the sigmoid / mean epilogue, to split phase 4
         static const bool nogate = getenv("GGML_HC_PP_NOGATE") && atoi(getenv("GGML_HC_PP_NOGATE")) != 0;
+        // GGML_HC_PP_XPF (default 1): prefetch to L2 the x slices the epilogue of the NEXT token group reads (wk tokens x hc
+        // streams x this thread's columns, 512 B pieces 8 KB apart), one group ahead. dsUY: the epilogue took 466 of 1005 us per
+        // call (GGML_HC_PP_NOGATE: 538 us without it) for ~32 ops per vector: ~0.4 IPC, i.e. the scattered x reads miss to HBM
+        static const bool xpf = !(getenv("GGML_HC_PP_XPF") && atoi(getenv("GGML_HC_PP_XPF")) == 0);
+        auto pf_group = [&](int64_t kk) {
+            if (!xpf || kk >= k1 || pb <= pa) return;
+            const int64_t a0 = pk_s(T, ng, kk), a1 = pk_s(T, ng, kk + 1);
+            const int64_t c0 = pa * 32, c1 = pb * 32;   // floats
+            for (int64_t t = a0; t < a1; t++) {
+                const char * xf = (const char *) xrow(t);
+                for (int64_t s = 0; s < hc; s++) {
+                    const char * r = xf + (s * E + c0) * sizeof(float), * re = xf + (s * E + c1) * sizeof(float);
+                    for (const char * q = (const char *) ((uintptr_t) r & ~(uintptr_t) 255); q < re; q += 256)
+                        __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(q));
+                }
+            }
+        };
+        pf_group(k0);
         for (int64_t k = k0; k < k1; k++) {
             const int64_t s0 = pk_s(T, ng, k), wk = pk_s(T, ng, k + 1) - s0;
+            pf_group(k + 1);
             for (int64_t p = pa; p < pb; p++) {
                 const int64_t j0 = 2 * p;
                 for (int64_t s = 0; s < hc; s++) {
