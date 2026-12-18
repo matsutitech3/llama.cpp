@@ -1135,6 +1135,31 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVE)
+  # dsVD: deferring the float step is slower (bench 27% of peak, pp2048 569 vs 753), results bit-identical (KLD 0.000000). Its
+  # flush is ~21 cycles per (tile, token, block) with nothing to overlap: SCVTF is the slow op (cutting FMUL/FMLA gained nothing,
+  # dropping SCVTF too gave 85-87%). GGML_SDOT_PK_FSUB=1: no SCVTF; accumulators start at 0x4B400000 so the int32 sum sits in
+  # the mantissa of 1.5 * 2^23 and one FSUB gives float(s) exactly (bit-identical). (1) bench-kern 2x12 incl. "FSUB";
+  # (2) test-sdot K12 + GLUPP with FSUB=1; (3) pp2048 -ub 1024 and pp512 r=3 mirrored FSUB 0/1/1/0; (4) KLD FSUB=1 against 0
+  # (must be exactly 0); (5) timeline, FSUB=1                                                                            ~16 min
+  echo "== bench-kern, q4_g64 2x12 variants, data in L1"; BK_FROM=19 BK_G64=1 timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | grep -E "==|PK 2x12" | sed 's/^/   /'
+  printf "== test-sdot K12 + GLUPP, FSUB=1: "; for m in SDOT_TEST_K12 SDOT_TEST_GLUPP; do env GGML_SDOT_PK_FSUB=1 GGML_SDOT_Q4=1 $m=1 timeout -s KILL 900 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; done; echo
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 600 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dsve-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dsve-$$.err | sed 's/^/      /'; }; }
+  for a in "-p 2048 -b 2048 -ub 1024" "-p 512 -b 512 -ub 512"; do echo "== pp $a (r=3)"
+    for e in 0 1 1 0; do printf "   GGML_SDOT_PK_FSUB=%s  " $e; pp GGML_SDOT_PK_FSUB=$e $a -r 3; done; done
+  rm -f /tmp/dsve-$$.err
+  D=/tmp/dsve-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 --chunks 8"
+  out=$(mktemp); env GGML_SDOT_PK_FSUB=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld > $out 2>&1
+  grep -E "Final estimate" $out | sed 's/.*Final/== base (FSUB=0): Final/'; rm -f $out
+  out=$(mktemp); env GGML_SDOT_PK_FSUB=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence > $out 2>&1
+  echo "-- FSUB=1"; grep -E "Mean +PPL\(Q\)/PPL|Mean +KLD|Maximum KLD|Same top p" $out | sed 's/  */ /g; s/^/     /'; grep -qE "Mean +KLD" $out || tail -n 6 $out | sed 's/^/     /'; rm -f $out
+  rm -rf $D
+  echo "== timeline, one 1024-token prefill graph, FSUB=1"
+  T=a64fx/tools/tl-analyze.py; D=/tmp/dsvetl-$$; mkdir -p $D
+  GGML_SDOT_PK_FSUB=1 GGML_TL=2 GGML_TL_FILE=$D/tl.csv GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 1024 -b 1024 -ub 1024 -n 0 -r 1 > /dev/null 2>&1
+  [ -s $D/tl.csv ] && python3 $T tl $D/tl.csv | sed -n '1,4p;/^== by op/,/^== node span/p' | head -n 14 | sed 's/^/   /' || echo "   no timeline written"
+  rm -rf $D ;;
 dsVD)
   # dsVB (2x12 q4_g64 on L1 data): float step as is 48% of peak, shared activation scale 46%, also no min 48%, NO float step 87%.
   # Cutting FP ops does nothing; the cost is where the float step sits (each tile x token chain right behind the SDOTs that feed

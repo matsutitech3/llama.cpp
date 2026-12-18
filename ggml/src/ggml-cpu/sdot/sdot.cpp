@@ -741,7 +741,7 @@ static __attribute__((noinline)) void kern_m(const uint8_t * wq, const uint16_t 
 // rows x tokens per call for the variant (kern_bench computes TOPS from it)
 extern "C" int ggml_sdot_kern_bench_tokens(int variant) {
     switch (variant) { case 8: return 6; case 9: case 10: case 11: return 2 * 4; case 12: return 2 * 3; case 15: case 17: return 12;
-                       case 19: case 28: case 29: case 30: case 31: return 2 * 12; case 20: return 2 * 8; case 21: return 12; case 22: return 8; case 23: return 6;
+                       case 19: case 28: case 29: case 30: case 31: case 32: return 2 * 12; case 20: return 2 * 8; case 21: return 12; case 22: return 8; case 23: return 6;
                        case 24: return 3 * 8; case 25: return 4 * 6; case 26: return 3 * 6; case 27: return 4 * 4; default: return 8; }
 }
 static double kp_bench(int variant, int md, int nb, int reps);   // kern_p variants 19-23 (defined after kern_p)
@@ -1043,8 +1043,12 @@ static const int g_pk_l2d = [] { const char * e = getenv("GGML_SDOT_PK_L2D"); re
 // feed it). 4 = deferred (q4_g64 only, GGML_SDOT_PK_DEFER): the int32 sums of each 64-block go to an L1 buffer (one store, as
 // 3), and every KD 64-blocks a separate pass does the float step with the results in registers, in the same order of the same
 // operations as 0, so the results are bit-identical
-// GGML_SDOT_PK_DEFER=1: kern_p with the deferred float step (EPI 4, q4_g64 only; bit-identical results). Default 0 until measured
-static bool pk_defer() { static const bool v = getenv("GGML_SDOT_PK_DEFER") && atoi(getenv("GGML_SDOT_PK_DEFER")) != 0; return v; }
+// dsVD: the deferred step (EPI 4) is slower (27% of peak in L1, pp2048 569 vs 753) with bit-identical results (KLD 0). Its
+// flush pass is ~21 cycles per (tile, token, block) with nothing else to overlap: SCVTF looks like the slow op (EPI 1 / 2 cut
+// FMUL / FMLA and gained nothing, EPI 3 dropped SCVTF too and ran at 85-87%). GGML_SDOT_PK_FSUB=1: EPI 5, the int-to-float
+// conversion by the 2^23 mantissa trick (accumulators start at 0x4B400000, one FSUB), q4_g64 only, bit-identical. Default 0
+// until measured
+static bool pk_fsub() { static const bool v = getenv("GGML_SDOT_PK_FSUB") && atoi(getenv("GGML_SDOT_PK_FSUB")) != 0; return v; }
 template <int RT, int TK, int MD, int EPI = 0>
 static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t * ws, int rt0, const uint8_t * xg,
         float * const * outs, int b_lo, int b_hi, int nb, int vlast, bool accum, int pf) {
@@ -1066,7 +1070,7 @@ static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t 
     alignas(256) int32_t pbuf[EPI == 4 ? KD * RT * TK * 16 : 16];
     int ci = 0; const uint16_t * sp0[RT]; const uint8_t * xe0 = xp;
     UNR for (int r = 0; r < RT; r++) sp0[r] = sp[r];
-    static_assert(EPI != 4 || G, "kern_p: deferred float step for q4_g64 only");
+    static_assert((EPI != 4 && EPI != 5) || G, "kern_p: deferred / FSUB float step for q4_g64 only");
     UNR for (int r = 0; r < RT; r++) {
         const svbool_t pr = r == RT - 1 ? pl : p32;
         UNR for (int t = 0; t < TK; t++)
@@ -1075,7 +1079,7 @@ static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t 
     for (int b = b_lo; b < b_hi; b += BS) {
         v_s32 acc[RT][TK][NACC];
         UNR for (int t = 0; t < TK; t++) {
-            const v_s32 a0 = G ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + t * 64 + 32));
+            const v_s32 a0 = G ? svdup_n_s32(EPI == 5 ? 0x4B400000 : 0) : svdup_n_s32(*(const int32_t *) (xp + t * 64 + 32));
             UNR for (int r = 0; r < RT; r++) { acc[r][t][0] = a0; UNR for (int a = 1; a < NACC; a++) acc[r][t][a] = svdup_n_s32(0); }
         }
         const uint8_t * const xe = xp;   // even record (d @36, q4_g64: d * sum @40)
@@ -1168,7 +1172,22 @@ static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t 
             if constexpr (G) mw[r] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r] + 16)));
             sp[r] += 16 * BS;
         }
-        if constexpr (EPI == 0) {
+        if constexpr (EPI == 5) {
+            // the int32 sum s (|s| <= 64 * 15 * 127 < 2^22) sits in the mantissa of 1.5 * 2^23 + s: the accumulator started at
+            // 0x4B400000, so float(s) = bits - 1.5 * 2^23 exactly (FSUB) instead of SCVTF, the rest as EPI 0: bit-identical
+            UNR for (int t = 0; t < TK; t++) {
+                const float d = *(const float *) (xe + t * 64 + 36);
+                UNR for (int r = 0; r < RT; r++) {
+                    v_s32 sm = acc[r][t][0];
+                    UNR for (int a = 1; a < NACC; a++) sm = svadd_s32_x(p32, sm, acc[r][t][a]);
+                    float * R = res + 16 * (r * TK + t);
+                    const v_f32 sf = svsub_n_f32_x(p32, svreinterpret_f32_s32(sm), 12582912.0f);
+                    v_f32 v = svmla_f32_x(p32, svld1_f32(p32, R), sf, svmul_n_f32_x(p32, dw[r], d));
+                    v = svmla_n_f32_x(p32, v, mw[r], *(const float *) (xe + t * 64 + 40));
+                    svst1_f32(p32, R, v);
+                }
+            }
+        } else if constexpr (EPI == 0) {
         UNR for (int t = 0; t < TK; t++) {
             const float d = *(const float *) (xe + t * 64 + 36);
             UNR for (int r = 0; r < RT; r++) {
@@ -1214,8 +1233,8 @@ static kp_fn kp_get(int rt, int tk) {
                      &kern_p<R, 7, MD, E>, &kern_p<R, 8, MD, E>, &kern_p<R, 9, MD, E>, &kern_p<R, 10, MD, E>, &kern_p<R, 11, MD, E>, &kern_p<R, 12, MD, E> }
     static const kp_fn tab[2][12] = { KP12(1, 0), KP12(2, 0) };
     if constexpr (MD >= 2) {
-        static const kp_fn tabd[2][12] = { KP12(1, 4), KP12(2, 4) };
-        if (pk_defer()) return tabd[rt - 1][tk - 1];
+        static const kp_fn tabm[2][12] = { KP12(1, 5), KP12(2, 5) };
+        if (pk_fsub()) return tabm[rt - 1][tk - 1];
     }
 #undef KP12
     return tab[rt - 1][tk - 1];
@@ -1285,6 +1304,7 @@ static inline void pk_u8_block(const uint8_t * src, uint8_t * dst) {   // one ti
 // 51% of peak in dsTM). Bench only for now.
 static kp_fn kp_get_wide(int md, int variant) {
 #define KW(MD) switch (variant) { case 31: return MD >= 2 ? (kp_fn) &kern_p<2, 12, (MD >= 2 ? MD : 2), 4> : (kp_fn) &kern_p<2, 12, MD>; \
+                                  case 32: return MD >= 2 ? (kp_fn) &kern_p<2, 12, (MD >= 2 ? MD : 2), 5> : (kp_fn) &kern_p<2, 12, MD>; \
                                   case 28: return &kern_p<2, 12, MD, 1>; case 29: return &kern_p<2, 12, MD, 2>; case 30: return &kern_p<2, 12, MD, 3>; \
                                   case 24: return &kern_p<3, 8, MD>; case 25: return &kern_p<4, 6, MD>; case 26: return &kern_p<3, 6, MD>; default: return &kern_p<4, 4, MD>; }
     switch (md) { case 1: KW(1) case 2: KW(2) case 3: KW(3) default: KW(0) }
