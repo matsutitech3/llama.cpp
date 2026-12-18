@@ -1964,18 +1964,26 @@ static void ggml_compute_forward_mul_mat_id_scale(
 }
 
 
-// decode fast path: one token, F32 activations. Each thread quantizes its own copy, so no barrier is needed
+// decode fast path: 1..8 tokens, F32 activations. Each thread quantizes its own copy of the rows it needs, so no
+// barrier is needed. Work items are (token, expert slot, 16-row block), spread evenly over the threads: no per-expert
+// launch, which is what the general path pays for every expert it visits. GGML_MMID_FAST=0 disables it entirely,
+// GGML_MMID_FAST_MT=0 keeps it for one token only.
 static bool ggml_mmid_decode_fast(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
-    static int en = -1;
-    if (en < 0) { const char * e = getenv("GGML_MMID_FAST"); en = !(e && e[0] == '0'); }
+    static int en = -1, en_mt = -1;
+    if (en < 0) {
+        const char * e = getenv("GGML_MMID_FAST");    en    = !(e && e[0] == '0');
+        const char * m = getenv("GGML_MMID_FAST_MT"); en_mt = !(m && m[0] == '0');
+    }
     if (!en || params->use_ref) { return false; }
 
     const struct ggml_tensor * src0 = dst->src[0];
     const struct ggml_tensor * src1 = dst->src[1];
     const struct ggml_tensor * ids  = dst->src[2];
 
-    if (dst->src[3] != NULL || ids->type != GGML_TYPE_I32 || ids->ne[1] != 1 || ids->ne[2] != 1) { return false; }
-    if (src1->type != GGML_TYPE_F32 || src1->ne[2] != 1 || src1->ne[3] != 1 || src0->ne[3] != 1) { return false; }
+    const int64_t T = ids->ne[1];
+    if (dst->src[3] != NULL || ids->type != GGML_TYPE_I32 || ids->ne[2] != 1 || ids->ne[3] != 1) { return false; }
+    if (T < 1 || T > 8 || (T > 1 && !en_mt)) { return false; }
+    if (src1->type != GGML_TYPE_F32 || src1->ne[2] != T || src1->ne[3] != 1 || src0->ne[3] != 1) { return false; }
 
     const enum ggml_type type = src0->type;
     const enum ggml_type vdt  = type_traits_cpu[type].vec_dot_type;
@@ -1987,29 +1995,32 @@ static bool ggml_mmid_decode_fast(const struct ggml_compute_params * params, str
     const int64_t ne00 = src0->ne[0];
     const int64_t ne01 = src0->ne[1];
     const int64_t ne11 = src1->ne[1];
-    if (src1->ne[0] != ne00 || ne11 > 32) { return false; }
+    if (src1->ne[0] != ne00 || ne11 * T > 64) { return false; }
 
     const size_t row_size = ggml_row_size(vdt, ne00);
-    if ((size_t) ne11 * row_size > 32768) { return false; }
+    if ((size_t) (ne11 * T) * row_size > 32768) { return false; }
 
     char buf[32768] __attribute__((aligned(64)));
-    uint32_t done = 0;
+    uint64_t done = 0;
 
     const int     ith   = params->ith;
     const int     nth   = params->nth;
     const int64_t n_ids = ids->ne[0];
     const int64_t blck  = 16;
     const int64_t nbr   = (ne01 + blck - 1) / blck;
-    const int64_t nblk  = n_ids * nbr;
+    const int64_t per_t = n_ids * nbr;
+    const int64_t nblk  = T * per_t;
     const int64_t b0    = nblk * ith / nth;
     const int64_t b1    = nblk * (ith + 1) / nth;
 
     for (int64_t b = b0; b < b1; ++b) {
-        const int64_t id = b / nbr;
-        const int64_t r0 = (b % nbr) * blck;
-        const int64_t r1 = MIN(r0 + blck, ne01);
-        const int32_t ex = *(const int32_t *) ((const char *) ids->data + id * ids->nb[0]);
-        float * dst_col = (float *) ((char *) dst->data + id * dst->nb[1]);
+        const int64_t t   = b / per_t;
+        const int64_t rem = b % per_t;
+        const int64_t id  = rem / nbr;
+        const int64_t r0  = (rem % nbr) * blck;
+        const int64_t r1  = MIN(r0 + blck, ne01);
+        const int32_t ex  = *(const int32_t *) ((const char *) ids->data + t * ids->nb[1] + id * ids->nb[0]);
+        float * dst_col = (float *) ((char *) dst->data + id * dst->nb[1] + t * dst->nb[2]);
 
         if (ex < 0) {
             memset(dst_col + r0, 0, (r1 - r0) * sizeof(float));
@@ -2017,15 +2028,16 @@ static bool ggml_mmid_decode_fast(const struct ggml_compute_params * params, str
         }
 
         const int64_t i11 = id % ne11;
-        if (!(done & (1u << i11))) {
-            from_float((const float *) ((const char *) src1->data + i11 * src1->nb[1]), buf + i11 * row_size, ne00);
-            done |= 1u << i11;
+        const int64_t row = t * ne11 + i11;
+        if (!(done & (1ull << row))) {
+            from_float((const float *) ((const char *) src1->data + i11 * src1->nb[1] + t * src1->nb[2]), buf + row * row_size, ne00);
+            done |= 1ull << row;
         }
 
         const char * src0_cur = (const char *) src0->data + ex * src0->nb[2];
         float tmp[16];
         for (int64_t r = r0; r < r1; ++r) {
-            vec_dot(ne00, &tmp[r - r0], 0, src0_cur + r * src0->nb[1], 0, buf + i11 * row_size, 0, 1);
+            vec_dot(ne00, &tmp[r - r0], 0, src0_cur + r * src0->nb[1], 0, buf + row * row_size, 0, 1);
         }
         memcpy(dst_col + r0, tmp, (r1 - r0) * sizeof(float));
     }
@@ -4048,7 +4060,11 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
     g_la_ith  = -1;
 #endif
 
-    if (g_prof_on > 0 && state->ith == 0 && (++g_prof_graphs % g_prof_every) == 0) { ggml_prof_dump(); }
+    if (g_prof_on > 0 && state->ith == 0 && (++g_prof_graphs % g_prof_every) == 0) {
+        ggml_prof_dump();
+        // GGML_OP_PROF_RESET=1: every table covers only the last interval (steady state, no cold-start pages)
+        { const char * rs = getenv("GGML_OP_PROF_RESET"); if (rs && *rs && *rs != '0') { memset(g_prof, 0, sizeof(g_prof)); g_prof_n = 0; } }
+    }
 
 #ifdef GGML_USE_CPU_RISCV64_SPACEMIT
     ggml_backend_cpu_riscv64_spacemit_clear_numa_thread_affinity_threaded(state->ith);
