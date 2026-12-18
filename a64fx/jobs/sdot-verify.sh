@@ -1135,6 +1135,46 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsUP)
+  # Both directions. (a) Draft head: LLAMA_MTP_VOCAB=n, the draft's output head over the first n vocab rows (dsUO: the q4_0 head is
+  # 0.39 ms of a ~1.4 ms draft token); the MTP head's tensor types and why the engines refuse it. (b) Plain decode MoE: phase tables
+  # (GGML_MOE_PROF) and GGML_MOE_ROUTER_Q8=1 (router as an int8 SDOT matrix, 0.53 instead of 2 MB per layer, phase A at tile speed):
+  # tg128 mirrored and its KLD in 1-token decode calls (LLAMA_PPL_STEP=1). (1) tests; (2) phase tables; (3) tg128; (4) KLD;
+  # (5) MTP with -bs: vocab 0 / 65536 / 32768 / 16384 at d1 and d2, then the best with the int8 router; (6) MTP head types and
+  # engine messages                                                                                                         ~24 min
+  printf "== node check (kern_g on L1 data, 48 x 200k calls; ~40%% normal): "; BK_TO=1 timeout -s KILL 120 $B/bench-kern 48 64 200000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
+  printf "== test-sdot row-prefix view: "; GGML_SDOT_Q4=1 SDOT_TEST_VIEW=1 timeout -s KILL 300 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; echo
+  printf "== test-ffnhalf, int8 router: "; GGML_MOE_ROUTER_Q8=1 GGML_SDOT_Q4=1 timeout -s KILL 900 $B/test-ffnhalf 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; echo
+  for e in GGML_MOE_ROUTER_Q8=0 GGML_MOE_ROUTER_Q8=1; do echo "== decode phase tables (GGML_MOE_PROF=1, d256, 96 tokens), $e"
+    env $e GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 | grep -E "^persistent|^  |^mixer half" | grep -vE "^  per call|calls over" | head -n 40 | sed 's/^/   /'; done
+  echo "== tg128 @ d256 (mirrored)"
+  for e in GGML_MOE_ROUTER_Q8=0 GGML_MOE_ROUTER_Q8=1 GGML_MOE_ROUTER_Q8=1 GGML_MOE_ROUTER_Q8=0; do printf "   %-22s" "$e"
+    env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"; done
+  D=/tmp/dsup-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 --chunks 4"
+  kl() { echo "-- $1"; shift; out=$(mktemp); env "$@" GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence > $out 2>&1
+    grep -E "Mean +PPL\(Q\)/PPL|Mean +KLD|Maximum KLD|Same top p" $out | sed 's/  */ /g; s/^/     /'
+    grep -qE "Mean +KLD" $out || { echo "     (no result; last lines:)"; tail -n 6 $out | sed 's/^/     /'; }; rm -f $out; }
+  out=$(mktemp); LLAMA_PPL_STEP=1 GGML_MOE_ROUTER_Q8=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld > $out 2>&1
+  grep -E "Final estimate" $out | sed 's/.*Final/== KLD, 1-token decode calls; base (f32 router): Final/'; grep -q "Final estimate" $out || tail -n 6 $out; rm -f $out
+  kl "noise floor: GGML_SPLITK=0" LLAMA_PPL_STEP=1 GGML_SPLITK=0
+  kl "int8 router" LLAMA_PPL_STEP=1 GGML_MOE_ROUTER_Q8=1
+  rm -rf $D
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] || { echo "target missing"; exit 0; }
+  mtp() { local out=$1 d=$2; shift 2
+    (unset LLAMA_ARG_LOAD_MODE; env "$@" LLAMA_SPEC_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $ML $PIN -p "$(printf "$CODE")" -n 128 --temp 0 --top-k 1 -c 2048 -md $MTL --spec-type draft-mtp --spec-draft-n-max $d -bs > $out 2>&1); }
+  for arm in "LLAMA_MTP_VOCAB=0" "LLAMA_MTP_VOCAB=65536" "LLAMA_MTP_VOCAB=32768" "LLAMA_MTP_VOCAB=16384" "LLAMA_MTP_VOCAB=0" "LLAMA_MTP_VOCAB=32768 GGML_MOE_ROUTER_Q8=1"; do echo "== -bs $arm"
+    for d in 1 2; do out=$(mktemp); mtp $out $d $arm
+      printf "   MTP d%d  %s | drafted %s accepted %s\n" $d "$(grep -E 'decoded' $out | sed 's/.*speed: *//')" "$(grep -E 'n_drafted' $out | sed 's/.*= *//')" "$(grep -E 'n_accept +=' $out | sed 's/.*= *//')"
+      grep -E "LLAMA_SPEC_PROF" $out | sed 's/.*LLAMA_SPEC_PROF/     /'; grep -qE "decoded" $out || tail -n 4 $out | sed 's/^/     /'; rm -f $out; done; done
+  echo "== MTP head tensors (draft GGUF)"
+  python3 -c "
+import sys; sys.path.insert(0, 'gguf-py'); import gguf
+r = gguf.GGUFReader(sys.argv[1])
+for t in r.tensors: print('   %-40s %-8s %s' % (t.name, t.tensor_type.name, list(t.shape)))" $MT 2>&1 | head -n 40
+  echo "== engine messages in an MTP d1 run (draft context included)"; out=$(mktemp); mtp $out 1 LLAMA_MOE_ENGINE_DEBUG=1
+  grep -E "separate nodes|not supported|engine|half" $out | sed 's/layer [0-9]*/layer N/' | sort | uniq -c | sort -rn | head -n 16 | cut -c1-220 | sed 's/^/   /'; rm -f $out ;;
 dsUO)
   # MTP step 4, host side. dsUN: batched FFN half accepted (KLD 0.0466 vs floor 0.0412; MTP d1 89.8, d2 88.7, d3 87.0 vs tg128 92.5),
   # but a d2 step is 20.5 ms of verify graph + 8.4 ms between graphs, of which the two draft graphs take ~2.9. Suspects: CPU

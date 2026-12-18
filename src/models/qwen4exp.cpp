@@ -780,7 +780,20 @@ llama_model_qwen4exp::graph_mtp::graph_mtp(const llm_graph_params & params) :
     cb(cur, "result_norm", -1);
     res->t_embd = cur;
 
-    cur = build_lora_mm(model.output, cur);
+    // LLAMA_MTP_VOCAB=n (test): the draft head over the first n vocab rows only (the low ids, the frequent BPE merges), the other
+    // logits -inf. dsUO: the q4_0 head (248320 x 2048, 286 MB) is 0.39 ms of a ~1.4 ms draft token, at memory bandwidth. A draft
+    // that cannot propose a rare token only costs acceptance there; the target still verifies every token
+    static const int64_t mtp_vocab = getenv("LLAMA_MTP_VOCAB") ? atoll(getenv("LLAMA_MTP_VOCAB")) & ~(int64_t) 15 : 0;
+    ggml_tensor * W = model.output;
+    if (mtp_vocab > 0 && mtp_vocab < W->ne[1] && W->buffer && W->data && (!loras || loras->empty())) {
+        ggml_tensor * Wv = ggml_view_2d(ctx0, W, W->ne[0], mtp_vocab, W->nb[1], 0);
+        Wv->buffer = W->buffer; Wv->extra = W->extra;   // a view of a weight: buffer and extra-buffer traits of its source
+        ggml_tensor * lv = ggml_mul_mat(ctx0, Wv, cur);
+        ggml_tensor * rest = ggml_fill(ctx0, ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, W->ne[1] - mtp_vocab, lv->ne[1]), -INFINITY);
+        cur = ggml_concat(ctx0, lv, rest, 0);
+    } else {
+        cur = build_lora_mm(model.output, cur);
+    }
     cb(cur, "result_output", -1);
     res->t_logits = cur;
 }

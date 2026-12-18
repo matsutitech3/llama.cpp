@@ -1438,6 +1438,13 @@ static bool sdot_eligible(const struct ggml_tensor * t) {
 }
 
 static inline bool sdot_is_q8(const struct ggml_tensor * t) { return t->type == GGML_TYPE_BF16 || t->type == GGML_TYPE_Q6_K || t->type == GGML_TYPE_Q8_0; }
+// row tiles of the stored layout (the scales follow all tiles): a view of the first rows of a dense SDOT tensor (offset 0, same K)
+// computes those rows only but finds the scales where its source keeps them (LLAMA_MTP_VOCAB: the draft head over a vocab prefix)
+static inline int64_t sdot_wtiles(const struct ggml_tensor * t) {
+    const struct ggml_tensor * b = (t->view_src && t->view_offs == 0 && t->view_src->ne[0] == t->ne[0] && t->view_src->ne[2] == 1 &&
+                                    t->view_src->type == t->type) ? t->view_src : t;
+    return (b->ne[1] + 15) / 16;
+}
 static inline bool sdot_is_g64(const struct ggml_tensor * t) { return t->type == GGML_TYPE_Q4_G64; }
 static inline int sdot_mode(const struct ggml_tensor * t) { return sdot_is_q8(t) ? 1 : sdot_is_g64(t) ? 2 : 0; }
 
@@ -1664,7 +1671,7 @@ static void streamk_t(const struct ggml_compute_params * params, struct ggml_ten
         else { quant_range(g64, xt, rt0, q0, nb); quant_range(g64, xt, rt0, 0, q0 + len - nb); }
     }
     const uint8_t * wq = (const uint8_t *) src0->data;
-    const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * (q8 ? 512 : 256));
+    const uint16_t * ws = (const uint16_t *) (wq + (size_t) sdot_wtiles(src0) * nb * (q8 ? 512 : 256));
     float * y = (float *) op->data;
     const size_t ldy = op->nb[1] / sizeof(float);
     sk_slot * S = sk_get(params->threadpool);
@@ -1802,7 +1809,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 else { quant_blocks(q0, nb); quant_blocks(0, q0 + len - nb); }
                 const uint8_t * wq = (const uint8_t *) src0->data;
                 const bool q8 = sdot_is_q8(src0);
-                const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * (q8 ? 512 : 256));
+                const uint16_t * ws = (const uint16_t *) (wq + (size_t) sdot_wtiles(src0) * nb * (q8 ? 512 : 256));
                 float * y = (float *) op->data;
                 sk_slot * S = sk_get(params->threadpool);
                 const svbool_t p32 = svptrue_b32();
@@ -1882,7 +1889,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             }
             const uint8_t * wq = (const uint8_t *) src0->data;
             const bool q8 = sdot_is_q8(src0);
-            const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * (q8 ? 512 : 256));
+            const uint16_t * ws = (const uint16_t *) (wq + (size_t) sdot_wtiles(src0) * nb * (q8 ? 512 : 256));
             const int tail = (int) (M & 15);
             for (int64_t i = a; i < b; i++) {
                 const int64_t rt = i / C, c = i % C, t0 = T * c / C, t1 = T * (c + 1) / C;
@@ -1940,7 +1947,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const bool do_rem = ti == sp - 1;
         const uint8_t * wq = (const uint8_t *) src0->data;
         const bool q8 = sdot_is_q8(src0);
-        const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * (q8 ? 512 : 256));
+        const uint16_t * ws = (const uint16_t *) (wq + (size_t) sdot_wtiles(src0) * nb * (q8 ? 512 : 256));
         float * y = (float *) op->data;
         static const bool pf = !(getenv("GGML_SDOT_PF") && atoi(getenv("GGML_SDOT_PF")) == 0);
         if (q8) {
@@ -2068,7 +2075,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const int ti = w % sp, gi = w / sp, tgs = gsz / sp;
         int64_t pa, pb; thread_range(0, npair, gi, tgs, pa, pb);
         const int64_t k0 = ng * ti / sp, k1 = ng * (ti + 1) / sp;
-        const uint16_t * ws = (const uint16_t *) ((const uint8_t *) src0->data + (size_t) N * nb * 256);
+        const uint16_t * ws = (const uint16_t *) ((const uint8_t *) src0->data + (size_t) sdot_wtiles(src0) * nb * 256);
         const uint8_t * wq = wq8 ? wq8 : (const uint8_t *) src0->data;
         const int md = (g64 ? 2 : 0) + (wq8 ? 1 : 0), pf = pk_pf(false), tail = (int) (M & 15);
         // up (fused): its own weights, packed or pre-unpacked (md may differ from the gate's if only one copy was built)
@@ -3189,6 +3196,45 @@ static void prefetch_phase_a(const ggml_sdot_moe_layer * L, int ith, int nth) {
     }
 }
 
+// GGML_MOE_ROUTER_Q8=1 (test, default off): the f32 router (256 x 2048, 2 MB per layer) as an int8 SDOT matrix (q8_0 per 32,
+// 0.53 MB), read by kern_k at tile speed. The f32 rows stream at 3-5 GB/s per thread through dot_f32 (phase A, dsST/dsTG/dsTH); the
+// top-8 selection sees logits with ~0.3% weight rounding. Converted once per router, on its first call (a copy beside the f32 one)
+static bool router_q8_on() {
+    static const bool v = getenv("GGML_MOE_ROUTER_Q8") && atoi(getenv("GGML_MOE_ROUTER_Q8")) != 0;
+    return v;
+}
+struct router_q8 { const void * key; wmat m; };
+static router_q8 g_rq8[512];
+static std::atomic<int> g_nrq8{0};
+static std::mutex g_rq8_mx;
+static const wmat * router_q8_get(const ggml_tensor * r) {
+    const int n = g_nrq8.load(std::memory_order_acquire);
+    for (int i = 0; i < n; i++) if (g_rq8[i].key == r->data) return &g_rq8[i].m;
+    std::lock_guard<std::mutex> lk(g_rq8_mx);
+    const int n2 = g_nrq8.load(std::memory_order_relaxed);
+    for (int i = 0; i < n2; i++) if (g_rq8[i].key == r->data) return &g_rq8[i].m;
+    if (n2 >= 512 || r->type != GGML_TYPE_F32 || r->ne[0] % 32 || r->ne[1] % 16) return nullptr;
+    const int64_t K = r->ne[0], E = r->ne[1], nb = K / 32, N = E / 16;
+    uint8_t * wq = (uint8_t *) aligned_alloc(256, (size_t) N * nb * (512 + 32) + 256);
+    uint16_t * ws = (uint16_t *) (wq + (size_t) N * nb * 512);
+    for (int64_t row = 0; row < E; row++) {
+        const float * src = (const float *) ((const char *) r->data + row * r->nb[1]);
+        const int64_t rt = row / 16, rr = row % 16;
+        for (int64_t bk = 0; bk < nb; bk++) {
+            float amax = 0; for (int j = 0; j < 32; j++) amax = std::max(amax, fabsf(src[bk * 32 + j]));
+            const float d = amax / 127.0f, id = d > 0 ? 1.0f / d : 0.0f;
+            const ggml_fp16_t dh = GGML_FP32_TO_FP16(d);
+            memcpy(&ws[(size_t) (rt * nb + bk) * 16 + rr], &dh, 2);
+            uint8_t * wt = wq + (size_t) (rt * nb + bk) * 512;
+            for (int g = 0; g < 8; g++) for (int j = 0; j < 4; j++)
+                wt[64 * g + 4 * rr + j] = (uint8_t) (int8_t) lrintf(src[bk * 32 + 4 * g + j] * id);
+        }
+    }
+    g_rq8[n2] = { r->data, { wq, ws, (int) nb, (int) N } };
+    g_nrq8.store(n2 + 1, std::memory_order_release);
+    return &g_rq8[n2].m;
+}
+
 template <int MD, int PFD>
 static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const float * x, float * y, int ith) {
     const int nth = c->nth, G = c->G, gsz = c->gsz, g = ith / gsz, w = ith % gsz;
@@ -3234,8 +3280,11 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
 
     // phase A: router rows and the shared expert's gate/up tile pairs, split over all threads by bytes read
     {
-        const int64_t rb = K * 4, sb = (int64_t) nbx * 2 * (256 + 32);   // router row, shared gate+up tile pair
-        const int64_t Ns = Fs / 16, total = Ns * sb + E * rb + (L->sh_gate_inp ? rb : 0);
+        const wmat * rq = router_q8_on() ? router_q8_get(L->router) : nullptr;
+        // router row (f32), or 16-row int8 tile (GGML_MOE_ROUTER_Q8); shared gate+up tile pair
+        const int64_t rb = rq ? (int64_t) nbx * (512 + 32) : K * 4, sb = (int64_t) nbx * 2 * (256 + 32);
+        const int64_t NR = rq ? E / 16 : E;
+        const int64_t Ns = Fs / 16, total = Ns * sb + NR * rb + (L->sh_gate_inp ? K * 4 : 0);
         const int64_t lo = total * ith / nth, hi = total * (ith + 1) / nth;
         // units in order: shared tile pairs [0, Ns), router rows [0, E), the shared gate row; a unit is ours if it starts in [lo, hi)
         for (int64_t i = 0, off = 0; i < Ns; i++, off += sb) {
@@ -3252,7 +3301,14 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
         bool place = rplace && sdot_numa_move_on();
         float lg[64]; int le[64]; int nlg = 0;
         for (int i = 0; place && i < c->nplaced; i++) if (c->placed[i] == L->router->data) place = false;
-        for (int64_t e = 0; e < E; e++) {
+        if (rq) {
+            for (int64_t rt = 0; rt < NR; rt++) {
+                const int64_t off = r0 + rt * rb;
+                if (off < lo || off >= hi) continue;
+                svst1_f32(p32, c->logits + rt * 16, kern_k<PFD, 1>(rq->wq, rq->ws, (int) rt, xr, nbx, 0, nbx));
+            }
+        }
+        for (int64_t e = 0; e < (rq ? 0 : E); e++) {
             const int64_t off = r0 + e * rb;
             if (off < lo || off >= hi) continue;
             const char * row = (const char *) L->router->data + e * L->router->nb[1];
@@ -3267,7 +3323,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
         }
         for (int i = 0; i < nlg; i++) c->logits[le[i]] = lg[i];
         if (L->sh_gate_inp) {
-            const int64_t off = r0 + E * rb;
+            const int64_t off = r0 + NR * rb;
             if (off >= lo && off < hi) c->shg = dot_f32((const float *) L->sh_gate_inp->data, x, K);
         }
     }
@@ -3962,8 +4018,10 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     FP(0);
     // 3. phase A: shared expert gate/up tiles (all tokens per tile) and router rows (all tokens per row), split by bytes read
     {
-        const int64_t rb = K * 4, sb = (int64_t) nbx * 2 * (256 + 32);
-        const int64_t Ns = Fs / 16, total = Ns * sb + E * rb + (L->sh_gate_inp ? rb : 0);
+        const wmat * rq = router_q8_on() ? router_q8_get(L->router) : nullptr;
+        const int64_t rb = rq ? (int64_t) nbx * (512 + 32) : K * 4, sb = (int64_t) nbx * 2 * (256 + 32);
+        const int64_t NR = rq ? E / 16 : E;
+        const int64_t Ns = Fs / 16, total = Ns * sb + NR * rb + (L->sh_gate_inp ? K * 4 : 0);
         const int64_t lo = total * ith / nth, hi = total * (ith + 1) / nth;
         for (int64_t i = 0, off = 0; i < Ns; i++, off += sb) {
             if (off < lo || off >= hi) continue;
@@ -3978,7 +4036,16 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         static const bool rplace = !(getenv("GGML_MOE_ROUTER_PLACE") && atoi(getenv("GGML_MOE_ROUTER_PLACE")) == 0);
         bool place = rplace && sdot_numa_move_on();
         for (int i = 0; place && i < c->nplaced; i++) if (c->placed[i] == L->router->data) place = false;
-        for (int64_t e = 0; e < E; e++) {
+        if (rq) {
+            for (int64_t rt = 0; rt < NR; rt++) {
+                const int64_t off = r0 + rt * rb;
+                if (off < lo || off >= hi) continue;
+                v_f32 lg[NT];
+                kern_kt<PFD, 1, NT>(rq->wq, rq->ws, (int) rt, xr, nbx, 0, nbx, lg);
+                for (int t = 0; t < NT; t++) svst1_f32(p32, B->logits[t] + rt * 16, lg[t]);
+            }
+        }
+        for (int64_t e = 0; e < (rq ? 0 : E); e++) {
             const int64_t off = r0 + e * rb;
             if (off < lo || off >= hi) continue;
             const char * row = (const char *) L->router->data + e * L->router->nb[1];
@@ -3986,7 +4053,7 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
             for (int t = 0; t < NT; t++) B->logits[t][e] = dot_f32((const float *) row, B->xf[g][t], K);
         }
         if (L->sh_gate_inp) {
-            const int64_t off = r0 + E * rb;
+            const int64_t off = r0 + NR * rb;
             if (off >= lo && off < hi) for (int t = 0; t < NT; t++) B->shg[t][0] = dot_f32((const float *) L->sh_gate_inp->data, B->xf[g][t], K);
         }
     }

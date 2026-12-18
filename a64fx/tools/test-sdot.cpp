@@ -254,6 +254,41 @@ static int run_topk(int ne0, int nr, int k, int nth) {
     return bad ? 1 : 0;
 }
 
+// a view of the first Mv rows of a dense SDOT weight (LLAMA_MTP_VOCAB: the draft head over a vocab prefix) against those rows of the
+// full product on plain CPU weights
+static int run_view(int K, int M, int Mv, int T, int nth, ggml_type WT) {
+    ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+    std::vector<float> wf((size_t) K * M); for (auto & v : wf) v = frand();
+    std::vector<uint8_t> wq(ggml_row_size(WT, K) * M);
+    ggml_quantize_chunk(WT, wf.data(), wq.data(), 0, M, K, nullptr);
+    std::vector<float> xf((size_t) K * T); for (auto & v : xf) v = frand() * 3.f;
+    std::vector<float> out[2];
+    for (int variant = 0; variant < 2; variant++) {
+        ggml_init_params ip = { 1 << 20, nullptr, true };
+        ggml_context * cw = ggml_init(ip), * ca = ggml_init(ip);
+        ggml_tensor * w = ggml_new_tensor_2d(cw, WT, K, M);
+        ggml_backend_buffer_t bw = ggml_backend_alloc_ctx_tensors_from_buft(cw, variant ? ggml_backend_cpu_sdot_buffer_type() : ggml_backend_cpu_buffer_type());
+        ggml_backend_tensor_set(w, wq.data(), 0, wq.size());
+        ggml_tensor * wv = ggml_view_2d(ca, w, K, Mv, w->nb[1], 0); wv->buffer = w->buffer; wv->extra = w->extra;
+        ggml_tensor * x = ggml_new_tensor_2d(ca, GGML_TYPE_F32, K, T);
+        ggml_tensor * o = ggml_mul_mat(ca, variant ? wv : w, x);
+        ggml_cgraph * g = ggml_new_graph(ca); ggml_build_forward_expand(g, o);
+        ggml_backend_buffer_t ba = ggml_backend_alloc_ctx_tensors(ca, be);
+        ggml_backend_tensor_set(x, xf.data(), 0, xf.size() * 4);
+        ggml_backend_graph_compute(be, g);
+        out[variant].resize(ggml_nelements(o)); ggml_backend_tensor_get(o, out[variant].data(), 0, out[variant].size() * 4);
+        if (variant) out[1].resize((size_t) Mv * T);
+        if (getenv("SDOT_VIEW_DBG")) { int nn = 0; for (float v : out[variant]) nn += !std::isfinite(v); printf("  variant %d: %zu outputs, %d non-finite, first %g\n", variant, out[variant].size(), nn, out[variant][0]); }
+        ggml_backend_buffer_free(ba); ggml_backend_buffer_free(bw); ggml_free(ca); ggml_free(cw);
+    }
+    double se = 0, sr = 0;
+    for (int t = 0; t < T; t++) for (int r = 0; r < Mv; r++) { const double a = out[1][(size_t) t * Mv + r], b = out[0][(size_t) t * M + r]; se += (a - b) * (a - b); sr += b * b; }
+    const double rel = std::sqrt(se / (sr + 1e-30));
+    printf("row-prefix view %s K=%d M=%d rows %d T=%d nth=%d: rel_rms %.2e %s\n", ggml_type_name(WT), K, M, Mv, T, nth, rel, rel < 1e-2 ? "OK" : "FAIL");
+    ggml_backend_free(be);
+    return rel < 1e-2 ? 0 : 1;
+}
+
 // ggml_top_k on vocabulary-sized rows (sampling): the selected set vs a reference (the op leaves the order unspecified)
 static int run_topk_vocab(int ne0, int nr, int k, int nth) {
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
@@ -404,6 +439,11 @@ int main() {
         g_g64 = false;
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
         return bad != 0;
+    }
+    if (getenv("SDOT_TEST_VIEW")) {
+        for (int nth : {1, 8}) for (int T : {1, 2, 4}) { bad += run_view(256, 1024, 512, T, nth, GGML_TYPE_Q4_0); bad += run_view(512, 768, 256, T, nth, GGML_TYPE_Q4_0); }
+        bad += run_view(256, 1024, 512, 1, 8, GGML_TYPE_Q8_0); bad += run_view(256, 1024, 512, 9, 8, GGML_TYPE_Q4_0);
+        printf(bad ? "FAILURES: %d\n" : "ALL OK\n", bad); return bad ? 1 : 0;
     }
     if (getenv("SDOT_TEST_Q8")) {   // q8_0 weights on SDOT int8 tiles (MTP head), dense, decode and verify sizes
         g_q8 = true;
