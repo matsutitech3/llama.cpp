@@ -1140,7 +1140,7 @@ dsUM)
   # the shadow check differs by 1e-4..7e-3 per layer from the separate nodes, which at 3 tokens are a different graph (hc mix as
   # graph nodes, other kernels), so neither settles it. Now llama-perplexity KLD with LLAMA_PPL_STEP=k: every chunk in decode calls
   # of k tokens, as verify passes; LLAMA_PPL_ROLLBACK=1 removes 0..k-1 tokens of each call and decodes them again (rejected drafts).
-  # Base: steps of k without rollback room. Arms: noise floor (GGML_SPLITK=0), rollback by replay through the separate nodes (RP=0)
+  # Base: the same steps of k (also in the base pass) without rollback room. Arms: noise floor (GGML_SPLITK=0), rollback by replay through the separate nodes (RP=0)
   # and through the replay node (RP=1), k = 3 (d2) and 4 (d3); then MTP d2 RP on / off: where the generated texts first differ ~16 min
   printf "== node check (kern_g on L1 data, 48 x 200k calls; ~40%% normal): "; BK_TO=1 timeout -s KILL 120 $B/bench-kern 48 64 200000 2>&1 | grep -m1 "kern_g (real)" | sed 's/  */ /g'
   D=/tmp/dsum-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
