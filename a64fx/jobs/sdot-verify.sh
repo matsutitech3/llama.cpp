@@ -1135,6 +1135,21 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVA)
+  # dsUZ: x prefetch for the hc gate epilogue: pp2048 758.9 vs 754.2 (XPF=0); up phase 1006 -> 914 us (epilogue ~466 -> ~375 us,
+  # still ~2x its op count). MoE: gate/up large chunks + down chunks of 2 beat dsUY's 2/2 (758.9 vs 750.0). Now: prefetch 2 groups
+  # ahead (GGML_HC_PP_XPF=2) and the next tile pair's x pieces to L1 (GGML_HC_PP_XPF1=1). (1) pp2048 -ub 1024 r=3 mirrored:
+  # XPF 1 (default) / 2 / 2 + L1; (2) node phases for XPF 2 and 2 + L1; (3) kernel issue mix on L1 data (bench-kern, q4_g64,
+  # packed and pre-unpacked: SDOT + loads ceiling vs full kern_p) for the next kernel surgery                               ~11 min
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 600 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dsva-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dsva-$$.err | sed 's/^/      /'; }; }
+  echo "== pp2048 -ub 1024 (r=3)"
+  for e in "GGML_HC_PP_XPF=1" "GGML_HC_PP_XPF=2" "GGML_HC_PP_XPF=2 GGML_HC_PP_XPF1=1" "GGML_HC_PP_XPF=2 GGML_HC_PP_XPF1=1" "GGML_HC_PP_XPF=2" "GGML_HC_PP_XPF=1"; do
+    printf "   %-36s " "$e"; pp "$e" -p 2048 -b 2048 -ub 1024 -r 3; done
+  rm -f /tmp/dsva-$$.err
+  for e in "GGML_HC_PP_XPF=2" "GGML_HC_PP_XPF=2 GGML_HC_PP_XPF1=1"; do echo "== node phases, $e (pp2048 -ub 1024, r=1)"
+    env GGML_HC_PP_PROF=1 $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 1 2>&1 >/dev/null | grep -A4 "GGML_HC_PP_PROF" | grep -E "up\+gate|calls" | sed 's/^/   /'; done
+  echo "== kernel issue mix, q4_g64, data in L1 (bench-kern 48 64 200000, BK_G64)"
+  BK_G64=1 timeout -s KILL 600 $B/bench-kern 48 64 200000 2>&1 | grep -E "==|kern_g \(real\)|SDOT \+ loads only|\+ unpack|epilogue|TK12 NACC2|PK 2x12|PK 2x8|PK 1x12|peak" | sed 's/^/   /' ;;
 dsUZ)
   # dsUY: MoE work counter is a wash overall (pp2048: defaults 747.0/746.6, DYN=0 746.7/746.9, DYN=1 743.7/744.4, CH=0 747.8);
   # timeline: chunks of 2 fixed down's imbalance (7.1 -> 2.3 ms) but hurt gate/up (25.9 -> 30.7). Now gate/up keeps dsUW's large

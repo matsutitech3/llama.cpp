@@ -4113,7 +4113,10 @@ static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, i
         // GGML_HC_PP_XPF (default 1): prefetch to L2 the x slices the epilogue of the NEXT token group reads (wk tokens x hc
         // streams x this thread's columns, 512 B pieces 8 KB apart), one group ahead. dsUY: the epilogue took 466 of 1005 us per
         // call (GGML_HC_PP_NOGATE: 538 us without it) for ~32 ops per vector: ~0.4 IPC, i.e. the scattered x reads miss to HBM
-        static const bool xpf = !(getenv("GGML_HC_PP_XPF") && atoi(getenv("GGML_HC_PP_XPF")) == 0);
+        // dsUZ: up phase 1006 -> 914 us, pp2048 754.2 -> 758.9. GGML_HC_PP_XPF = groups ahead (default 1, 0 = off);
+        // GGML_HC_PP_XPF1=1: also the next tile pair's x pieces of this group to L1 before this pair's epilogue
+        static const int xpf = getenv("GGML_HC_PP_XPF") ? std::max(0, atoi(getenv("GGML_HC_PP_XPF"))) : 1;
+        static const bool xpf1 = getenv("GGML_HC_PP_XPF1") && atoi(getenv("GGML_HC_PP_XPF1")) != 0;
         auto pf_group = [&](int64_t kk) {
             if (!xpf || kk >= k1 || pb <= pa) return;
             const int64_t a0 = pk_s(T, ng, kk), a1 = pk_s(T, ng, kk + 1);
@@ -4127,10 +4130,10 @@ static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, i
                 }
             }
         };
-        pf_group(k0);
+        for (int64_t d = 0; d < xpf; d++) pf_group(k0 + d);
         for (int64_t k = k0; k < k1; k++) {
             const int64_t s0 = pk_s(T, ng, k), wk = pk_s(T, ng, k + 1) - s0;
-            pf_group(k + 1);
+            if (xpf) pf_group(k + xpf);
             for (int64_t p = pa; p < pb; p++) {
                 const int64_t j0 = 2 * p;
                 for (int64_t s = 0; s < hc; s++) {
@@ -4139,6 +4142,14 @@ static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, i
                     kp_get_md(md, 2, (int) wk)(mu.wq, mu.ws, rt, lr + (size_t) s0 * nbu * 64, outs, 0, (int) nbu, (int) nbu, 16, false, pf);
                 }
                 if (nogate) continue;
+                if (xpf1 && p + 1 < pb)
+                    for (int i = 0; i < wk; i++) {
+                        const char * xf = (const char *) xrow(s0 + i);
+                        for (int64_t s = 0; s < hc; s++) {
+                            const char * q = xf + (s * E + (j0 + 2) * 16) * sizeof(float);
+                            __asm__ volatile("prfm pldl1keep, [%0]" :: "r"(q));
+                        }
+                    }
                 for (int i = 0; i < wk; i++) {
                     const int64_t t = s0 + i;
                     const float * xf = xrow(t);
