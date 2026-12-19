@@ -56,6 +56,7 @@ kernel void kernel_mul_mm_q8_f32_kqv(
 
     __local uint  sh_pq[KQV_TN][KQV_NB][8];
     __local float sh_pd[KQV_TN][KQV_NB];
+    __local int   sh_live[KQV_NB];
 
     float acc[KQV_TN];
     #pragma unroll
@@ -71,18 +72,8 @@ kernel void kernel_mul_mm_q8_f32_kqv(
     for (int bg = 0; bg < nblk; bg += KQV_NB) {
         const int nb_here = min(KQV_NB, nblk - bg);
 
-        // stage P: each (query, block) is 8 uints = two 16-byte loads
-        for (int i = lid; i < KQV_TN*KQV_NB*2; i += KQV_WG) {
-            const int t  = i / (KQV_NB*2);
-            const int bb = (i / 2) % KQV_NB;
-            const int h  = (i & 1) * 4;
-            const int qi = qn0 + t;
-            uint4 v = (uint4)(0u);
-            if (qi < n_q && bb < nb_here) {
-                v = vload4(0, &pq[(pbase + qi)*nu + (size_t)(bg + bb)*8 + h]);
-            }
-            vstore4(v, 0, &sh_pq[t][bb][h]);
-        }
+        // stage the P scales first: a block whose scale is 0 for every query of the tile (a closed mask tile)
+        // contributes exactly nothing, so its P bytes and V^T are neither staged nor read
         for (int i = lid; i < KQV_TN*KQV_NB; i += KQV_WG) {
             const int t  = i / KQV_NB;
             const int bb = i % KQV_NB;
@@ -91,8 +82,40 @@ kernel void kernel_mul_mm_q8_f32_kqv(
                 ? pd[(pbase + qi)*nbp + bg + bb] : 0.0f;
         }
         barrier(CLK_LOCAL_MEM_FENCE);
+        if (lid < KQV_NB) {
+            int any = 0;
+            for (int t = 0; t < KQV_TN; ++t) {
+                any |= (sh_pd[t][lid] > 0.0f) ? 1 : 0;
+            }
+            sh_live[lid] = any;
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+        int any_live = 0;
+        for (int bb = 0; bb < KQV_NB; ++bb) {
+            any_live |= sh_live[bb];
+        }
+        if (!any_live) {
+            continue;
+        }
+
+        // stage P: each (query, block) is 8 uints = two 16-byte loads
+        for (int i = lid; i < KQV_TN*KQV_NB*2; i += KQV_WG) {
+            const int t  = i / (KQV_NB*2);
+            const int bb = (i / 2) % KQV_NB;
+            const int h  = (i & 1) * 4;
+            const int qi = qn0 + t;
+            uint4 v = (uint4)(0u);
+            if (qi < n_q && bb < nb_here && sh_live[bb]) {
+                v = vload4(0, &pq[(pbase + qi)*nu + (size_t)(bg + bb)*8 + h]);
+            }
+            vstore4(v, 0, &sh_pq[t][bb][h]);
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
 
         for (int bb = 0; bb < nb_here; ++bb) {
+            if (!sh_live[bb]) {
+                continue;
+            }
             const uint4 w0 = vload4(0, &vq[vbase + (size_t)(bg + bb)*8]);
             const uint4 w1 = vload4(0, &vq[vbase + (size_t)(bg + bb)*8 + 4]);
             const float dvs = (float)vd[vdbas + bg + bb];

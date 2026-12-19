@@ -2872,6 +2872,14 @@ static void ggml_cl_fa_kq_p8_dispatch(
         CL_CHECK(clSetKernelArg(kernel, a++, sizeof(int), &D_B));
         CL_CHECK(clSetKernelArg(kernel, a++, sizeof(int), &D_A));
         CL_CHECK(clSetKernelArg(kernel, a++, sizeof(int), &p_pitch));
+        if (K <= 256) {
+            // skip fully masked tiles (GGML_OPENCL_FA_SKIP_DEAD=0 disables)
+            static const int skip_dead = [] {
+                const char * e = getenv("GGML_OPENCL_FA_SKIP_DEAD");
+                return (e && e[0] == '0') ? 0 : 1;
+            }();
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(int), &skip_dead));
+        }
         size_t gws[3] = {64 * (((size_t) N + 31) / 32) * (D_B / D_A), ((size_t) M + 511) / 512, (size_t) D_A};
         size_t lws[3] = {64, 1, 1};
         backend_ctx->enqueue_ndrange_kernel(kernel, 3, gws, lws, dst);

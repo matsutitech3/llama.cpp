@@ -32,7 +32,8 @@ kernel void kernel_mul_mm_q8_kq_p8(
         int                  n_q,
         int                  n_head,
         int                  n_head_kv,
-        int                  p_pitch     // bytes per P row, >= n_kv, multiple of 32
+        int                  p_pitch,    // bytes per P row, >= n_kv, multiple of 32
+        int                  skip_dead   // 1: skip 64-key x 32-query tiles whose mask is fully closed
 ) {
     const int lid  = get_local_id(0);
     const int gsz  = n_head / n_head_kv;
@@ -48,6 +49,7 @@ kernel void kernel_mul_mm_q8_kq_p8(
     __local uint  sh_q [KQ_TN][KQ_DK_MAX/4];
     __local half  sh_qd[KQ_TN][KQ_DK_MAX/32];
     __local float p8_lds[1024];
+    __local int live_any;
 
     const size_t qbase = (size_t)head*n_q;
     for (int i = lid; i < KQ_TN*(KQ_DK_MAX/16); i += KQ_WG) {
@@ -82,6 +84,41 @@ kernel void kernel_mul_mm_q8_kq_p8(
         const int kv = kv0 + m*KQ_TM;
         if (kv - lid >= n_kv) {
             break; // uniform across the workgroup
+        }
+
+        if (skip_dead) {
+            // A closed tile gives p = 0 and a block max below the fixup's sentinel, so nothing downstream
+            // reads its P bytes: only bmax / bsum are written.
+            if (lid == 0) {
+                live_any = 0;
+            }
+            barrier(CLK_LOCAL_MEM_FENCE);
+            int mine = 0;
+            if (kv < n_kv) {
+                for (int t = 0; t < KQ_TN; ++t) {
+                    const int n = qn0 + t;
+                    if (n < n_q) {
+                        mine |= ((float)mrow[(size_t)n*mstride + kv] > -3.0e4f) ? 1 : 0;
+                    }
+                }
+            }
+            if (mine) {
+                live_any = 1;
+            }
+            barrier(CLK_LOCAL_MEM_FENCE);
+            if (live_any == 0) {
+                const int j = lid >> 1;
+                const int b = lid & 1;
+                const int n = qn0 + j;
+                if (n < n_q) {
+                    const size_t prow = qbase + n;
+                    const int    blk  = ((kv - lid) + b*32) >> 5;
+                    bmax[prow*pblk + blk] = -3.0e38f;
+                    bsum[prow*pblk + blk] = 0.0f;
+                }
+                barrier(CLK_LOCAL_MEM_FENCE);
+                continue;
+            }
         }
 
         float acc[KQ_TN];
