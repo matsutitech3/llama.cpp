@@ -33,7 +33,7 @@ def gen(tk, mode, batch=3):
     e("ptrue p1.b")
     e("add x15, %[res], #512")
     e("add x16, %[res], #1024")
-    if mode == "staged":
+    if mode.startswith("staged"):
         e("add x17, %[dd], #512")
         e("add x9, %[dd], #1024")
     e("1:")
@@ -44,7 +44,7 @@ def gen(tk, mode, batch=3):
     e("2:")
     e("add x10, %[xp], #256")
     e("add x11, %[xp], #512")
-    if mode == "staged":
+    if mode.startswith("staged"):
         # dw * d of this block into ddbuf (z0/z1 = dw, z2.. = d_t, products in z14..z23 rotating)
         e("ld1h {z0.s}, p0/z, [%[s0]]")
         e("ld1h {z1.s}, p0/z, [%[s1]]")
@@ -62,34 +62,75 @@ def gen(tk, mode, batch=3):
                 e("st1w {z%d.s}, p0, [%s, #%d, mul vl]" % (pz, b, i))
     for u in range(na):
         e("mov z%d.s, #0" % u)
-    for h in range(2):
-        if h == 1:
-            e("add %%[xp], %%[xp], #%d" % (tk * 64))
-            e("add x10, %[xp], #256")
-            e("add x11, %[xp], #512")
-        for j in range(4):
-            if True:   # pf bit 4: L2 prefetch of the weights l2d ahead, one line per tile per 32-block
-                if j == 0:
-                    e("tbz %w[pf], #2, 3f")
-                    e("prfm pldl2strm, [%[w0], %[l2d]]")
-                    e("prfm pldl2strm, [%[w1], %[l2d]]")
-                    e("3:")
-            e("ld1b {z28.b}, p1/z, [%%[w0], #%d, mul vl]" % (4 * h + j))
-            e("ld1b {z29.b}, p1/z, [%%[w1], #%d, mul vl]" % (4 * h + j))
-            e("movprfx z24, z28")
-            e("and z24.b, z24.b, #0xf")
-            e("movprfx z25, z29")
-            e("and z25.b, z25.b, #0xf")
-            e("lsr z26.b, z28.b, #4")
-            e("lsr z27.b, z29.b, #4")
+    if mode.endswith("2"):
+        # pipelined unpack (dsVK: an unpack feeding the next SDOTs costs ~30% at 24 accumulators; kern_p loads raw and unpacks
+        # right before each group, exposing load + AND/LSR latency 8 times per 64-block): raw(j+1) is loaded at the start of
+        # group lo(j), hi(j) = raw(j) >> 4 at the start of lo(j), lo(j+1) = raw(j+1) & 15 a few tokens into hi(j)
+        e("ld1b {z28.b}, p1/z, [%[w0]]")
+        e("ld1b {z29.b}, p1/z, [%[w1]]")
+        e("movprfx z24, z28")
+        e("and z24.b, z24.b, #0xf")
+        e("movprfx z25, z29")
+        e("and z25.b, z25.b, #0xf")
+        for idx in range(8):
+            h, j = idx // 4, idx % 4
+            if j == 0 and h == 1:
+                e("add %%[xp], %%[xp], #%d" % (tk * 64))
+                e("add x10, %[xp], #256")
+                e("add x11, %[xp], #512")
+            if j == 0:
+                e("tbz %w[pf], #2, 3f")
+                e("prfm pldl2strm, [%[w0], %[l2d]]")
+                e("prfm pldl2strm, [%[w1], %[l2d]]")
+                e("3:")
             for hn in range(2):
                 g = j + 4 * hn
-                wl, wh = (24, 25) if hn == 0 else (26, 27)
+                w0r, w1r = (24, 25) if hn == 0 else (26, 27)
+                if hn == 0:
+                    e("lsr z26.b, z28.b, #4")
+                    e("lsr z27.b, z29.b, #4")
+                    if idx < 7:
+                        e("ld1b {z28.b}, p1/z, [%%[w0], #%d, mul vl]" % (idx + 1))
+                        e("ld1b {z29.b}, p1/z, [%%[w1], #%d, mul vl]" % (idx + 1))
                 for t in range(tk):
+                    if hn == 1 and idx < 7 and t == min(4, tk - 1):
+                        e("movprfx z24, z28")
+                        e("and z24.b, z24.b, #0xf")
+                        e("movprfx z25, z29")
+                        e("and z25.b, z25.b, #0xf")
                     xv = 30 + (t & 1)
                     e("ld1rw {z%d.s}, p0/z, [%s, #%d]" % (xv, xb(t), (t & 3) * 64 + 4 * g))
-                    e("sdot z%d.s, z%d.b, z%d.b" % (2 * t, wl, xv))
-                    e("sdot z%d.s, z%d.b, z%d.b" % (2 * t + 1, wh if False else wh, xv))
+                    e("sdot z%d.s, z%d.b, z%d.b" % (2 * t, w0r, xv))
+                    e("sdot z%d.s, z%d.b, z%d.b" % (2 * t + 1, w1r, xv))
+    else:
+        for h in range(2):
+            if h == 1:
+                e("add %%[xp], %%[xp], #%d" % (tk * 64))
+                e("add x10, %[xp], #256")
+                e("add x11, %[xp], #512")
+            for j in range(4):
+                if True:   # pf bit 4: L2 prefetch of the weights l2d ahead, one line per tile per 32-block
+                    if j == 0:
+                        e("tbz %w[pf], #2, 3f")
+                        e("prfm pldl2strm, [%[w0], %[l2d]]")
+                        e("prfm pldl2strm, [%[w1], %[l2d]]")
+                        e("3:")
+                e("ld1b {z28.b}, p1/z, [%%[w0], #%d, mul vl]" % (4 * h + j))
+                e("ld1b {z29.b}, p1/z, [%%[w1], #%d, mul vl]" % (4 * h + j))
+                e("movprfx z24, z28")
+                e("and z24.b, z24.b, #0xf")
+                e("movprfx z25, z29")
+                e("and z25.b, z25.b, #0xf")
+                e("lsr z26.b, z28.b, #4")
+                e("lsr z27.b, z29.b, #4")
+                for hn in range(2):
+                    g = j + 4 * hn
+                    wl, wh = (24, 25) if hn == 0 else (26, 27)
+                    for t in range(tk):
+                        xv = 30 + (t & 1)
+                        e("ld1rw {z%d.s}, p0/z, [%s, #%d]" % (xv, xb(t), (t & 3) * 64 + 4 * g))
+                        e("sdot z%d.s, z%d.b, z%d.b" % (2 * t, wl, xv))
+                        e("sdot z%d.s, z%d.b, z%d.b" % (2 * t + 1, wh if False else wh, xv))
     # end of the block's SDOTs: records of this block's even half start at xp - tk*64 (xp points at the odd half)
     e("sub x12, %%[xp], #%d" % (tk * 64))
     e("add x13, x12, #256")
@@ -102,7 +143,7 @@ def gen(tk, mode, batch=3):
     e("ld1h {z25.s}, p0/z, [%[s1], #1, mul vl]")
     e("fcvt z24.s, p0/m, z24.h")
     e("fcvt z25.s, p0/m, z25.h")
-    if mode == "chain":
+    if mode.startswith("chain"):
         e("ld1h {z26.s}, p0/z, [%[s0]]")
         e("ld1h {z27.s}, p0/z, [%[s1]]")
         e("fcvt z26.s, p0/m, z26.h")
@@ -156,7 +197,7 @@ HDR = """// Generated by a64fx/tools/gen-kern-pa.py: do not edit. Hand-scheduled
 
 def func(tk, mode, batch=3):
     name, body = gen(tk, mode, batch)
-    staged = mode == "staged"
+    staged = mode.startswith("staged")
     return """
 static __attribute__((noinline)) void %(name)s(const uint8_t * wq, const uint16_t * ws, int rt0, const uint8_t * xg,
         float * const * outs, int b_lo, int b_hi, int nb, int vlast, bool accum, int pf) {
@@ -195,13 +236,15 @@ if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else "ggml/src/ggml-cpu/sdot/kern-pa.inc"
     s = HDR
     for tk in range(1, 13):
-        s += func(tk, "chain")
-        s += func(tk, "staged")
+        for m in ("chain", "staged", "chain2", "staged2"):
+            s += func(tk, m)
     s += """
 typedef void (*kpa_fn)(const uint8_t *, const uint16_t *, int, const uint8_t *, float * const *, int, int, int, int, bool, int);
 static const kpa_fn g_kpa_chain[12] = { %s };
 static const kpa_fn g_kpa_staged[12] = { %s };
-""" % (", ".join("&kern_pa_chain_%d" % t for t in range(1, 13)), ", ".join("&kern_pa_staged_%d" % t for t in range(1, 13)))
+static const kpa_fn g_kpa_chain2[12] = { %s };
+static const kpa_fn g_kpa_staged2[12] = { %s };
+""" % tuple(", ".join("&kern_pa_%s_%d" % (m, t) for t in range(1, 13)) for m in ("chain", "staged", "chain2", "staged2"))
     open(out, "w").write(s)
     print("wrote", out)
 

@@ -1135,6 +1135,28 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVL)
+  # dsVK (one core): pure SDOT needs >= 20 independent accumulators (4 acc 2.25 cycles/SDOT = 9-cycle latency; 24 acc 0.50);
+  # the ld1rw per 2 SDOTs costs 7% (0.535); adding the 4-bit unpack costs ~30% at 24 accumulators (0.688, FL_COMP_WAIT 21%):
+  # SDOTs wait for the AND/LSR result. kern_p (and the dsVJ asm) load the raw weights and unpack them right before each group,
+  # 8 times per 64-block. GGML_SDOT_PK_ASM=3 / 4 (chain / staged epilogue): unpack pipelined: raw(j+1) loaded at the start of
+  # lo(j), hi(j) = raw(j) >> 4 at the start of lo(j), lo(j+1) = raw(j+1) & 15 inside hi(j): every unpack 12+ cycles ahead of
+  # its first SDOT. Bit-identical (emulator tests identical). (1) bench-kern + PMU: kern_p, ASM 1, ASM 3 / 4 2x12 and 2x10;
+  # (2) test-sdot K12 + GLUPP ASM 3 / 4; (3) pp2048 -ub 1024 and pp512 r=3: ASM 0 / 1 / 3 / 4 / 0; (4) KLD ASM 3, 4 vs kern_p ~20 min
+  echo "== bench-kern + PMU, q4_g64 packed, data in L1"
+  for r in "19 20" "42 43" "46 50"; do set -- $r; BK_PMU=1 BK_FROM=$1 BK_TO=$2 BK_G64=1 timeout -s KILL 600 $B/bench-kern 48 64 100000 2>&1 | awk '/pre-unpacked/{exit} {print}' | grep -E "PK 2x12|ASM|pmu" | sed 's/^/   /'; done
+  printf "== test-sdot K12 + GLUPP, ASM 3 / 4: "; for a in 3 4; do for m in SDOT_TEST_K12 SDOT_TEST_GLUPP; do env GGML_SDOT_PK_ASM=$a GGML_SDOT_Q4=1 $m=1 timeout -s KILL 900 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; done; done; echo
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 600 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dsvl-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dsvl-$$.err | sed 's/^/      /'; }; }
+  for a in "-p 2048 -b 2048 -ub 1024" "-p 512 -b 512 -ub 512"; do echo "== pp $a (r=3)"
+    for e in 0 1 3 4 0; do printf "   GGML_SDOT_PK_ASM=%s  " $e; pp GGML_SDOT_PK_ASM=$e $a -r 3; done; done
+  rm -f /tmp/dsvl-$$.err
+  D=/tmp/dsvl-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 --chunks 8"
+  out=$(mktemp); env GGML_SDOT_PK_FSUB=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld > $out 2>&1
+  grep -E "Final estimate" $out | sed 's/.*Final/== base (kern_p, SCVTF): Final/'; rm -f $out
+  for a in 3 4; do out=$(mktemp); env GGML_SDOT_PK_ASM=$a GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence > $out 2>&1
+    echo "-- ASM=$a"; grep -E "Mean +KLD|Maximum KLD|Same top p" $out | sed 's/  */ /g; s/^/     /'; grep -qE "Mean +KLD" $out || tail -n 6 $out | sed 's/^/     /'; rm -f $out; done
+  rm -rf $D ;;
 dsVK)
   # dsVJ: hand-scheduled asm with kern_p's order: 13.7k vs 14.0k cycles per call, FL_COMP_WAIT unchanged at 24%; pp2048 765.5 vs
   # 758, pp512 832 vs 820 (+1-1.5%), KLD 0. Clean registers are not it. Next question: how many independent accumulators the
