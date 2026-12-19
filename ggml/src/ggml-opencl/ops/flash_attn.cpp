@@ -3517,7 +3517,7 @@ static bool ggml_cl_fa_qsa_gather(
     static bool logged = false;
     if (!logged) {
         logged = true;
-        GGML_LOG_INFO("ggml_opencl: QSA gather attention in use (n_sel = %d, n_kv = %d, n_q = %d)\n", (int) n_sel, (int) n_kv, (int) n_q);
+        fprintf(stderr, "ggml_opencl: QSA gather attention in use (n_sel = %d, n_kv = %d, n_q = %d)\n", (int) n_sel, (int) n_kv, (int) n_q);
     }
     return true;
 }
