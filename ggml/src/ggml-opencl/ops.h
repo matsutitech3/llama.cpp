@@ -802,6 +802,7 @@ struct ggml_opencl_mul_mat_kernels {
     cl_kernel kernel_gemm_noshuffle_q4_0_q8_1_dp4a_act_vload4;
     cl_kernel kernel_gemm_cpul_q4_0_q8_1_dp4a = nullptr;   // single-copy hybrid: A in the CPU repack layout
     cl_kernel kernel_gemm_cpul_kq_q8_1_dp4a[24] = {};      // single-copy hybrid, other repacked types (index: ggml_type)
+    cl_kernel kernel_cpul_predec_iq4nl = nullptr;          // iq4_nl cpul blocks -> q8_0x4 layout (GGML_OPENCL_IQ4NL_PREDEC)
     cl_kernel kernel_pack_b_f16_coopmat;
     cl_kernel kernel_gemm_noshuffle_q4_0_f32_coopmat;
     cl_kernel kernel_gemm_noshuffle_q5_0_f32_coopmat;

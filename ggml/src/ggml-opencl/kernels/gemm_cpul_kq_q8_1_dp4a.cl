@@ -530,3 +530,36 @@ kernel void kernel_gemm_moe_cpul_kq_q8_1_dp4a(
         }
     }
 }
+
+#if CPUL_T == 20
+// Pre-decode of iq4_nl blocks (block_iq4_nlx4, 72 B) into the block_q8_0x4 layout (136 B: 4 f16 scales, then
+// interleave-8 int8 quants) so the existing q8_0 cpul GEMMs can run on them without any codebook decode.
+// One work item per (block, row of the 4-row group). Block order is preserved.
+kernel void kernel_cpul_predec_iq4nl(
+        __global const uchar * src0,
+        ulong  offset0,
+        __global       uchar * dst,
+        ulong  nblk
+) {
+    const ulong gid = get_global_id(0);
+    if (gid >= nblk * 4) {
+        return;
+    }
+    const ulong b  = gid >> 2;
+    const uint  rr = (uint)(gid & 3);
+    __global const uchar * s = src0 + offset0 + b * 72;
+    __global       uchar * d = dst + b * 136;
+    uint qw[8];
+    for (uint k = 0; k < 4; ++k) {
+        const uint u = CPUL_U32(s + 8 + (k * 4 + rr) * 4);
+        qw[k]     = cpul_lut4(u & 0x0F0F0F0Fu);
+        qw[4 + k] = cpul_lut4((u >> 4) & 0x0F0F0F0Fu);
+    }
+    for (uint k = 0; k < 4; ++k) {
+        __global uint * o = (__global uint *)(d + 8 + (k * 4 + rr) * 8);
+        o[0] = qw[2 * k];
+        o[1] = qw[2 * k + 1];
+    }
+    *(__global ushort *)(d + rr * 2) = *(__global const ushort *)(s + rr * 2);
+}
+#endif

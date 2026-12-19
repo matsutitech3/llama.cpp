@@ -6300,6 +6300,30 @@ static bool ggml_cl_mm_kq_cpul(ggml_backend_opencl_context * backend_ctx, const 
     }
     w_off += src0->view_offs;
 
+    // GGML_OPENCL_IQ4NL_PREDEC=1: decode the iq4_nl weights once per matmul into the q8_0x4 layout and run the q8_0
+    // GEMM, instead of repeating the codebook decode for every 32-token tile.
+    static const bool predec = [] { const char * e = getenv("GGML_OPENCL_IQ4NL_PREDEC"); return e && e[0] == '1'; }();
+    if (predec && src0->type == GGML_TYPE_IQ4_NL && backend_ctx->mul_mat.kernel_cpul_predec_iq4nl &&
+        backend_ctx->mul_mat.kernel_gemm_cpul_kq_q8_1_dp4a[GGML_TYPE_Q8_0] && N >= 128) {
+        const size_t nblk = (size_t) (M / 4) * (K / 32);
+        const size_t bytes = nblk * 136;
+        if (bytes <= ((size_t) 768 << 20)) {
+            backend_ctx->prealloc_predec.allocate(backend_ctx->context, bytes);
+            cl_kernel kp = backend_ctx->mul_mat.kernel_cpul_predec_iq4nl;
+            cl_ulong nb64 = (cl_ulong) nblk;
+            CL_CHECK(clSetKernelArg(kp, 0, sizeof(cl_mem),   &w_mem));
+            CL_CHECK(clSetKernelArg(kp, 1, sizeof(cl_ulong), &w_off));
+            CL_CHECK(clSetKernelArg(kp, 2, sizeof(cl_mem),   &backend_ctx->prealloc_predec.buffer));
+            CL_CHECK(clSetKernelArg(kp, 3, sizeof(cl_ulong), &nb64));
+            size_t p_local[1]  = { 64 };
+            size_t p_global[1] = { (size_t) CEIL_DIV(nblk * 4, 64) * 64 };
+            backend_ctx->enqueue_ndrange_kernel(kp, 1, p_global, p_local, dst);
+            kd    = backend_ctx->mul_mat.kernel_gemm_cpul_kq_q8_1_dp4a[GGML_TYPE_Q8_0];
+            w_mem = backend_ctx->prealloc_predec.buffer;
+            w_off = 0;
+        }
+    }
+
     ggml_tensor_extra_cl * extra1 = (ggml_tensor_extra_cl *) src1->extra;
     ggml_tensor_extra_cl * extrad = (ggml_tensor_extra_cl *) dst->extra;
     cl_ulong offset1 = extra1->offset + src1->view_offs;

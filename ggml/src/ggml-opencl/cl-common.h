@@ -747,6 +747,7 @@ struct ggml_backend_opencl_context {
     ggml_cl_buffer prealloc_w_q;
     ggml_cl_buffer prealloc_w_d;
     // q8_1-quantized reordered MoE activations for the dp4a prefill GEMM.
+    ggml_cl_buffer prealloc_predec;   // pre-decoded dense weights (q8_0x4 layout)
     ggml_cl_buffer prealloc_moe_qa;   // int8 quants  [tok_slots * ne00]
     ggml_cl_buffer prealloc_moe_da;   // per-block d  [tok_slots * ne00/32] (half)
     ggml_cl_buffer prealloc_moe_sa;   // per-block s  [tok_slots * ne00/32] (half)
