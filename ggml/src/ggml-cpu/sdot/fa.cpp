@@ -130,7 +130,13 @@ constexpr int FA_NU_MAX = 4;   // FA-T units per pass (GGML_SDOT_FA_NU); each ha
 static size_t thread_scratch(const fa_cfg & c) {
     return (size_t) FA_NU_MAX * align256(sizeof(float) * ((size_t) RQ * c.DK + 2 * (size_t) RQ * KVT + (size_t) RQ * c.DV + 2 * RQ));
 }
-static int fa_nu() { static const int v = getenv("GGML_SDOT_FA_NU") ? std::max(1, std::min(FA_NU_MAX, atoi(getenv("GGML_SDOT_FA_NU")))) : 1; return v; }
+// dsVZ: NU 4 at Nkv 8k: FA 62.2 -> 48.1 ms per call (L2D refills / 4, IPC 1.31 -> 1.84), pp8192 718.0 vs 684.8, pp4096 809.0 vs
+// 780.3; at Nkv 2k NU 4 is slower (10.07 vs 9.52 ms), pp2048 861 vs 869, pp512 887 vs 901. Default: NU 4 from Nkv 3072, else 1
+// (bit-identical either way). GGML_SDOT_FA_NU=n fixes it
+static int fa_nu(int64_t nkv) {
+    static const int v = getenv("GGML_SDOT_FA_NU") ? std::max(1, std::min(FA_NU_MAX, atoi(getenv("GGML_SDOT_FA_NU")))) : 0;
+    return v > 0 ? v : (nkv >= 3072 ? 4 : 1);
+}
 
 // C[MR x 16NV] (+)= A[MR x K] (row-major, lda) * B[K x 16NV] (row stride ldb); A elements are broadcast.
 template <int MR, int NV, bool ACC>
@@ -674,8 +680,8 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
         }
         return;
     }
-    if (ns == 1 && use_t && grp && fa_nu() > 1) {
-        const int nu = fa_nu();
+    if (ns == 1 && use_t && grp && fa_nu(Nkv) > 1) {
+        const int nu = fa_nu(Nkv);
         for (int64_t i = g_fa_next[gk].fetch_add(nu, std::memory_order_relaxed); i < nqb; i = g_fa_next[gk].fetch_add(nu, std::memory_order_relaxed)) {
             int64_t qbs[FA_NU_MAX]; int n = 0;
             for (int k = 0; k < nu && i + k < nqb; k++) qbs[n++] = nqb - 1 - (i + k);
