@@ -1135,6 +1135,20 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVV)
+  # dsVU: FA per-KV-head thread groups: FA 11.8 -> 9.7 ms per layer at Nkv 2048 (2.9 -> 3.5 TFLOPS), pp2048 860.1 vs 854.0,
+  # pp4096 780.7 vs 774.0, pp512 898: accepted (default). Production focus is long prompts (agent / coding first requests,
+  # 4k-16k): pp8192 joins the standard set. GGML_SDOT_FA_T_BLK=12: FA-T QK / PV blocks of 12 rows / columns (24 accumulators;
+  # 8 = 16 accumulators leaves the 9-cycle FMLA latency exposed). Same arithmetic order (emulator: test-fa output identical).
+  # (1) test-fa BLK 12; (2) pp2048 / pp4096 / pp8192 -ub 1024: BLK 12 / 8 / 12; (3) op profile pp8192 -ub 1024 (defaults,
+  # top 22 ops): where long-prompt time goes                                                                          ~30 min
+  printf "== test-fa FA_T_BLK=12: "; GGML_SDOT_FA_T_BLK=12 timeout -s KILL 900 $B/test-fa 2>&1 | tail -n 1
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1200 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dsvv-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dsvv-$$.err | sed 's/^/      /'; }; }
+  for a in "-p 2048 -b 2048 -ub 1024 -r 3" "-p 4096 -b 4096 -ub 1024 -r 2" "-p 8192 -b 8192 -ub 1024 -r 2"; do echo "== pp $a"
+    for e in 12 8 12; do printf "   GGML_SDOT_FA_T_BLK=%s  " $e; pp GGML_SDOT_FA_T_BLK=$e $a; done; done
+  rm -f /tmp/dsvv-$$.err
+  echo "== op profile pp8192 -ub 1024 (defaults, last cumulative block)"
+  GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 1200 $BENCH -p 8192 -b 8192 -ub 1024 -n 0 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++){ if(L[j]=="") continue; if(j<=26 || L[j] ~ /TOTAL/) print L[j]}}' | cut -c1-190 ;;
 dsVU)
   # dsVT: FA-T (rows as lanes) FA 21.9 -> 11.4 ms per layer at Nkv 2048 (1.6 -> 3.0 TFLOPS; 5.0 at Nkv 1024), pp2048 852.9 vs
   # 807.5 (+5.6%), pp4096 775.0 vs 699.9 (+10.7%), pp512 ~ +0.6%, KLD 0.039 (this model's rounding-noise floor is 0.047-0.051):

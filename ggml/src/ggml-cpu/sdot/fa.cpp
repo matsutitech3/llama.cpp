@@ -142,6 +142,45 @@ static inline __attribute__((always_inline)) void gemm_blk(float * C, int ldc, c
         UNR for (int v = 0; v < NV; v++) svst1_f32(p, C + (size_t) m * ldc + 16 * v, acc[m][v]);
 }
 
+
+// FA-T blocks: JB KV rows (QK) or JB output columns (PV) x 2 lane vectors = 2*JB accumulators. JB 8: 16 accumulators, short of
+// the 18 that hide the 9-cycle FMLA latency on 2 pipes; JB 12: 24 (GGML_SDOT_FA_T_BLK)
+template <int JB>
+static inline __attribute__((always_inline)) void fa_t_qk(float * ST, const float * QT, const float * kr0, int64_t KR, int64_t DK,
+                                                         float scale, const float * MT, bool mt) {
+    const svbool_t p = svptrue_b32();
+    v_f32 acc[JB][2];
+    UNR for (int jj = 0; jj < JB; jj++) { acc[jj][0] = svdup_n_f32(0.0f); acc[jj][1] = svdup_n_f32(0.0f); }
+    for (int64_t d = 0; d < DK; d++) {
+        const v_f32 a0 = svld1_f32(p, QT + d * 32), a1 = svld1_f32(p, QT + d * 32 + 16);
+        UNR for (int jj = 0; jj < JB; jj++) {
+            const v_f32 b = svdup_n_f32(kr0[(size_t) jj * KR + d]);
+            acc[jj][0] = svmla_f32_x(p, acc[jj][0], a0, b);
+            acc[jj][1] = svmla_f32_x(p, acc[jj][1], a1, b);
+        }
+    }
+    UNR for (int jj = 0; jj < JB; jj++) {
+        v_f32 s0 = svmul_n_f32_x(p, acc[jj][0], scale), s1 = svmul_n_f32_x(p, acc[jj][1], scale);
+        if (mt) { s0 = svadd_f32_x(p, s0, svld1_f32(p, MT + jj * 32)); s1 = svadd_f32_x(p, s1, svld1_f32(p, MT + jj * 32 + 16)); }
+        svst1_f32(p, ST + jj * 32, s0); svst1_f32(p, ST + jj * 32 + 16, s1);
+    }
+}
+template <int JB>
+static inline __attribute__((always_inline)) void fa_t_pv(float * OT, const float * ST, const float * vr, int64_t VS, int kvn) {
+    const svbool_t p = svptrue_b32();
+    v_f32 acc[JB][2];
+    UNR for (int cc = 0; cc < JB; cc++) { acc[cc][0] = svld1_f32(p, OT + cc * 32); acc[cc][1] = svld1_f32(p, OT + cc * 32 + 16); }
+    for (int j = 0; j < kvn; j++) {
+        const v_f32 p0 = svld1_f32(p, ST + j * 32), p1 = svld1_f32(p, ST + j * 32 + 16);
+        UNR for (int cc = 0; cc < JB; cc++) {
+            const v_f32 b = svdup_n_f32(vr[(size_t) j * VS + cc]);
+            acc[cc][0] = svmla_f32_x(p, acc[cc][0], p0, b);
+            acc[cc][1] = svmla_f32_x(p, acc[cc][1], p1, b);
+        }
+    }
+    UNR for (int cc = 0; cc < JB; cc++) { svst1_f32(p, OT + cc * 32, acc[cc][0]); svst1_f32(p, OT + cc * 32 + 16, acc[cc][1]); }
+}
+static int fa_t_blk() { static const int v = getenv("GGML_SDOT_FA_T_BLK") ? atoi(getenv("GGML_SDOT_FA_T_BLK")) : 8; return v == 12 ? 12 : 8; }
 }  // namespace
 
 extern "C" bool ggml_fa_sve_eligible(const struct ggml_tensor * dst) {
@@ -495,25 +534,13 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
                 for (int j = 0; j < KVT; j++) { const v_f32 v = j < kvn ? zero : ninf; svst1_f32(p, MT + j * 32, v); svst1_f32(p, MT + j * 32 + 16, v); }
                 mt = true;
             }
-            // ---- S^T = scale * (Q K^T)^T (+ MT): blocks of 8 KV rows x 2 lane vectors
-            for (int jb = 0; jb < KVT; jb += 8) {
-                v_f32 acc[8][2];
-                UNR for (int jj = 0; jj < 8; jj++) { acc[jj][0] = zero; acc[jj][1] = zero; }
-                const float * kr0 = kf + (size_t) (ic + jb) * KR;
-                for (int64_t d = 0; d < DK; d++) {
-                    const v_f32 a0 = svld1_f32(p, QT + d * 32), a1 = svld1_f32(p, QT + d * 32 + 16);
-                    UNR for (int jj = 0; jj < 8; jj++) {
-                        const v_f32 b = svdup_n_f32(kr0[(size_t) jj * KR + d]);
-                        acc[jj][0] = svmla_f32_x(p, acc[jj][0], a0, b);
-                        acc[jj][1] = svmla_f32_x(p, acc[jj][1], a1, b);
-                    }
-                }
-                UNR for (int jj = 0; jj < 8; jj++) {
-                    float * st = ST + (jb + jj) * 32;
-                    v_f32 s0 = svmul_n_f32_x(p, acc[jj][0], c.scale), s1 = svmul_n_f32_x(p, acc[jj][1], c.scale);
-                    if (mt) { s0 = svadd_f32_x(p, s0, svld1_f32(p, MT + (jb + jj) * 32)); s1 = svadd_f32_x(p, s1, svld1_f32(p, MT + (jb + jj) * 32 + 16)); }
-                    svst1_f32(p, st, s0); svst1_f32(p, st + 16, s1);
-                }
+            // ---- S^T = scale * (Q K^T)^T (+ MT): blocks of 8 or 12 KV rows x 2 lane vectors
+            if (fa_t_blk() == 12) {
+                int jb = 0;
+                for (; jb + 12 <= KVT; jb += 12) fa_t_qk<12>(ST + jb * 32, QT, kf + (size_t) (ic + jb) * KR, KR, DK, c.scale, MT + jb * 32, mt);
+                for (; jb < KVT; jb += 4) fa_t_qk<4>(ST + jb * 32, QT, kf + (size_t) (ic + jb) * KR, KR, DK, c.scale, MT + jb * 32, mt);
+            } else {
+                for (int jb = 0; jb < KVT; jb += 8) fa_t_qk<8>(ST + jb * 32, QT, kf + (size_t) (ic + jb) * KR, KR, DK, c.scale, MT + jb * 32, mt);
             }
             // ---- online softmax across the tile, vectorized over the 32 lanes
             v_f32 t0 = ninf, t1 = ninf;
@@ -535,20 +562,13 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
                 svst1_f32(p, ST + j * 32, e0); svst1_f32(p, ST + j * 32 + 16, e1);
                 l0 = svadd_f32_x(p, l0, e0); l1 = svadd_f32_x(p, l1, e1);
             }
-            // ---- O^T += V^T P^T: blocks of 8 output columns x 2 lane vectors
-            for (int64_t cb = 0; cb < DV; cb += 8) {
-                v_f32 acc[8][2];
-                UNR for (int cc = 0; cc < 8; cc++) { acc[cc][0] = svld1_f32(p, OT + (cb + cc) * 32); acc[cc][1] = svld1_f32(p, OT + (cb + cc) * 32 + 16); }
-                const float * vr = vf + (size_t) ic * VS + cb;
-                for (int j = 0; j < kvn; j++) {
-                    const v_f32 p0 = svld1_f32(p, ST + j * 32), p1 = svld1_f32(p, ST + j * 32 + 16);
-                    UNR for (int cc = 0; cc < 8; cc++) {
-                        const v_f32 b = svdup_n_f32(vr[(size_t) j * VS + cc]);
-                        acc[cc][0] = svmla_f32_x(p, acc[cc][0], p0, b);
-                        acc[cc][1] = svmla_f32_x(p, acc[cc][1], p1, b);
-                    }
-                }
-                UNR for (int cc = 0; cc < 8; cc++) { svst1_f32(p, OT + (cb + cc) * 32, acc[cc][0]); svst1_f32(p, OT + (cb + cc) * 32 + 16, acc[cc][1]); }
+            // ---- O^T += V^T P^T: blocks of 8 or 12 output columns x 2 lane vectors
+            {
+                const float * vr = vf + (size_t) ic * VS;
+                int64_t cb = 0;
+                if (fa_t_blk() == 12) for (; cb + 12 <= DV; cb += 12) fa_t_pv<12>(OT + cb * 32, ST, vr + cb, VS, kvn);
+                for (; cb + 8 <= DV; cb += 8) fa_t_pv<8>(OT + cb * 32, ST, vr + cb, VS, kvn);
+                for (; cb + 4 <= DV; cb += 4) fa_t_pv<4>(OT + cb * 32, ST, vr + cb, VS, kvn);
             }
         }
         svst1_f32(p, Mr, m0); svst1_f32(p, Mr + 16, m1); svst1_f32(p, Lr, l0); svst1_f32(p, Lr + 16, l1);
