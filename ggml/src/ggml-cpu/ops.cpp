@@ -9173,6 +9173,47 @@ struct cmp_top_k {
     }
 };
 
+// Threshold selection of the k largest of n floats (same set as partial_sort, order unspecified): a strided sample
+// gives a threshold expected to keep about 1.6 k elements, one branch-free pass gathers the elements >= threshold, and
+// nth_element picks the k best of those. A second, lower threshold covers a sample that was too optimistic; if that
+// also fails the caller falls back to partial_sort. Much faster than partial_sort for k << n (one cheap pass over n).
+static bool ggml_top_k_row_fast(const float * x, int64_t n, int k, int32_t * out, int32_t * tmp) {
+    constexpr int S = 1024;
+    const int64_t step = n / S;
+    if (step < 2) {
+        return false;
+    }
+    float smp[S];
+    for (int j = 0; j < S; ++j) {
+        const float v = x[j * step + (j & 1)];
+        smp[j] = v == v ? v : -INFINITY;
+    }
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        const double f = attempt == 0 ? 1.6 : 4.0;
+        int r = (int) std::ceil((double) k * S / (double) n * f);
+        r = std::min(std::max(r, 1), S - 1);
+        std::nth_element(smp, smp + r, smp + S, std::greater<float>());
+        const float t = smp[r];
+        if (!(t > -INFINITY)) {
+            return false;
+        }
+        int m = 0;
+        for (int64_t i = 0; i < n; ++i) {
+            tmp[m] = (int32_t) i;
+            m += x[i] >= t;
+        }
+        if (m < k) {
+            continue;
+        }
+        if (m > k) {
+            std::nth_element(tmp, tmp + k, tmp + m, cmp_top_k{x});
+        }
+        std::copy(tmp, tmp + k, out);
+        return true;
+    }
+    return false;
+}
+
 static void ggml_compute_forward_top_k_f32(
     const ggml_compute_params * params,
     ggml_tensor * dst) {
@@ -9221,13 +9262,19 @@ static void ggml_compute_forward_top_k_f32(
     for (int64_t i = ith; i < nr; i += nth) {
         const float * src_data = (float *)((char *) src0->data + i*nb01);
 
+        int32_t * dst_data = (int32_t *)((char *) dst->data + i*nb1);
+
+        static const bool fast_on = [] { const char * e = getenv("GGML_CPU_TOPK_FAST"); return !(e && e[0] == '0'); }();
+        if (fast_on && ne00 >= 2048 && (int64_t) top_k * 4 <= ne00 && nb00 == sizeof(float) &&
+                ggml_top_k_row_fast(src_data, ne00, top_k, dst_data, tmp)) {
+            continue;
+        }
+
         for (int64_t j = 0; j < ne00; j++) {
             tmp[j] = j;
         }
 
         std::partial_sort(tmp, tmp + top_k, tmp + ne00, cmp_top_k{src_data});
-
-        int32_t * dst_data = (int32_t *)((char *) dst->data + i*nb1);
 
         std::copy(tmp, tmp + top_k, dst_data);
 
