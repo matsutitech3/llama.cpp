@@ -741,8 +741,8 @@ static __attribute__((noinline)) void kern_m(const uint8_t * wq, const uint16_t 
 // rows x tokens per call for the variant (kern_bench computes TOPS from it)
 extern "C" int ggml_sdot_kern_bench_tokens(int variant) {
     switch (variant) { case 8: return 6; case 9: case 10: case 11: return 2 * 4; case 12: return 2 * 3; case 15: case 17: return 12;
-                       case 19: case 28: case 29: case 30: case 31: case 32: case 33: case 35: case 36: case 37: return 2 * 12;
-                       case 38: case 39: return 2 * 8;
+                       case 19: case 28: case 29: case 30: case 31: case 32: case 33: case 35: case 36: case 37: case 40: return 2 * 12;
+                       case 38: case 39: case 41: return 2 * 8;
                        case 34: return 2 * 11; case 20: return 2 * 8; case 21: return 12; case 22: return 8; case 23: return 6;
                        case 24: return 3 * 8; case 25: return 4 * 6; case 26: return 3 * 6; case 27: return 4 * 4; default: return 8; }
 }
@@ -1052,7 +1052,8 @@ static const int g_pk_l2d = [] { const char * e = getenv("GGML_SDOT_PK_L2D"); re
 // until measured. dsVE: same 48% on one thread, 48 threads 10.36 -> 10.97 TOPS, pp2048 755.7 / 720.4 -> 758.1 / 759.3, pp512
 // unchanged, KLD 0.000000: SCVTF is not the cost. Default 1 (bit-identical, a little faster on 48 threads).
 // GGML_SDOT_PK_FSUB=2: EPI 6, the float step of each block pipelined into the next block's SDOT groups; 0: SCVTF.
-// dsVF: EPI 6 20% of peak (pp2048 472 vs 757), bit-identical: never use
+// dsVF: EPI 6 20% of peak (pp2048 472 vs 757), bit-identical: never use. GGML_SDOT_PK_FSUB=3: EPI 10, the float step batched by
+// stage (bit-identical)
 static int pk_fsub() { static const int v = getenv("GGML_SDOT_PK_FSUB") ? atoi(getenv("GGML_SDOT_PK_FSUB")) : 1; return v; }
 template <int RT, int TK, int MD, int EPI = 0>
 static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t * ws, int rt0, const uint8_t * xg,
@@ -1084,6 +1085,7 @@ static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t 
     alignas(256) int32_t pbuf6[EPI == 6 ? NU * 16 : 16];
     alignas(256) float dwf[EPI == 6 ? RT * 16 : 16], mwf[EPI == 6 ? RT * 16 : 16];
     const uint8_t * xe6 = nullptr;
+    alignas(256) float ddbuf[EPI == 10 ? NU * 16 : 16];   // EPI 10: dw[r] * d_t of the current block, computed before its SDOTs
     auto unit6 = [&](int u) __attribute__((always_inline)) {
         const int t = u / RT, r = u % RT;
         const v_f32 sf = svsub_n_f32_x(p32, svreinterpret_f32_s32(svld1_s32(p32, pbuf6 + 16 * u)), 12582912.0f);
@@ -1101,9 +1103,16 @@ static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t 
             svst1_f32(p32, res + 16 * (r * TK + t), accum ? svld1_f32(pr, outs[t] + (size_t) (rt0 + r) * 16) : svdup_n_f32(0.0f));
     }
     for (int b = b_lo; b < b_hi; b += BS) {
+        if constexpr (EPI == 10) {
+            // the products dw * d the float step needs, while the registers are free (before the accumulators exist)
+            v_f32 dwv[RT];
+            UNR for (int r = 0; r < RT; r++) dwv[r] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r])));
+            UNR for (int t = 0; t < TK; t++) UNR for (int r = 0; r < RT; r++)
+                svst1_f32(p32, ddbuf + 16 * (t * RT + r), svmul_n_f32_x(p32, dwv[r], *(const float *) (xp + t * 64 + 36)));
+        }
         v_s32 acc[RT][TK][NACC];
         UNR for (int t = 0; t < TK; t++) {
-            const v_s32 a0 = G ? svdup_n_s32(EPI == 5 || EPI == 6 || EPI == 7 || EPI == 9 ? 0x4B400000 : 0) : svdup_n_s32(*(const int32_t *) (xp + t * 64 + 32));
+            const v_s32 a0 = G ? svdup_n_s32(EPI == 5 || EPI == 6 || EPI == 7 || EPI == 9 || EPI == 10 ? 0x4B400000 : 0) : svdup_n_s32(*(const int32_t *) (xp + t * 64 + 32));
             UNR for (int r = 0; r < RT; r++) { acc[r][t][0] = a0; UNR for (int a = 1; a < NACC; a++) acc[r][t][a] = svdup_n_s32(0); }
         }
         const uint8_t * const xe = xp;   // even record (d @36, q4_g64: d * sum @40)
@@ -1228,6 +1237,24 @@ static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t 
                     svst1_f32(p32, R, v);
                 }
             }
+        } else if constexpr (EPI == 10) {
+            // dsVG: the same FP ops at 38% of peak in clang's per-unit chains (FSUB -> FMAD -> FMLA on one register, 3 x 9 cycles)
+            // and 95% batched by stage. So the float step by stage over all RT*TK units: all FSUBs (in place), then all
+            // res + sf * (dw * d) (FMAD, products from ddbuf), then all + mw * ds, then all stores. Same operations on the same
+            // values per unit as EPI 0 / 5 (FMAD(sf, dd, R) = FMLA(R, sf, dd), one rounding): bit-identical
+            v_f32 sf[RT][TK];
+            UNR for (int t = 0; t < TK; t++) UNR for (int r = 0; r < RT; r++) {
+                v_s32 sm = acc[r][t][0];
+                UNR for (int a = 1; a < NACC; a++) sm = svadd_s32_x(p32, sm, acc[r][t][a]);
+                sf[r][t] = svsub_n_f32_x(p32, svreinterpret_f32_s32(sm), 12582912.0f);
+            }
+            UNR for (int t = 0; t < TK; t++) UNR for (int r = 0; r < RT; r++)
+                sf[r][t] = svmad_f32_x(p32, sf[r][t], svld1_f32(p32, ddbuf + 16 * (t * RT + r)), svld1_f32(p32, res + 16 * (r * TK + t)));
+            UNR for (int t = 0; t < TK; t++) {
+                const float ds = *(const float *) (xe + t * 64 + 40);
+                UNR for (int r = 0; r < RT; r++) sf[r][t] = svmla_n_f32_x(p32, sf[r][t], mw[r], ds);
+            }
+            UNR for (int t = 0; t < TK; t++) UNR for (int r = 0; r < RT; r++) svst1_f32(p32, res + 16 * (r * TK + t), sf[r][t]);
         } else if constexpr (EPI == 7 || EPI == 8 || EPI == 9) {
             // bench only, to split the float step's cost: 7 = its FP ops (FSUB, FMUL, FMLA, FMLA) with no load of res (the chain
             // starts from 0, result stored); 8 = the res round trip (load, integer add, store) with no FP op; 9 = 7, stages
@@ -1305,6 +1332,8 @@ static kp_fn kp_get(int rt, int tk) {
     if constexpr (MD >= 2) {
         static const kp_fn tabm[2][12] = { KP12(1, 5), KP12(2, 5) };
         static const kp_fn tabp[2][12] = { KP12(1, 6), KP12(2, 6) };
+        static const kp_fn tabs[2][12] = { KP12(1, 10), KP12(2, 10) };
+        if (pk_fsub() == 3) return tabs[rt - 1][tk - 1];
         if (pk_fsub() == 2) return tabp[rt - 1][tk - 1];
         if (pk_fsub() == 1) return tabm[rt - 1][tk - 1];
     }
@@ -1383,6 +1412,8 @@ static kp_fn kp_get_wide(int md, int variant) {
                                   case 36: return MD >= 2 ? (kp_fn) &kern_p<2, 12, (MD >= 2 ? MD : 2), 8> : (kp_fn) &kern_p<2, 12, MD>; \
                                   case 37: return MD >= 2 ? (kp_fn) &kern_p<2, 12, (MD >= 2 ? MD : 2), 9> : (kp_fn) &kern_p<2, 12, MD>; \
                                   case 38: return &kern_p<2, 8, MD, 3>; \
+                                  case 40: return MD >= 2 ? (kp_fn) &kern_p<2, 12, (MD >= 2 ? MD : 2), 10> : (kp_fn) &kern_p<2, 12, MD>; \
+                                  case 41: return MD >= 2 ? (kp_fn) &kern_p<2, 8, (MD >= 2 ? MD : 2), 10> : (kp_fn) &kern_p<2, 8, MD>; \
                                   case 39: return MD >= 2 ? (kp_fn) &kern_p<2, 8, (MD >= 2 ? MD : 2), 5> : (kp_fn) &kern_p<2, 8, MD>; \
                                   case 28: return &kern_p<2, 12, MD, 1>; case 29: return &kern_p<2, 12, MD, 2>; case 30: return &kern_p<2, 12, MD, 3>; \
                                   case 24: return &kern_p<3, 8, MD>; case 25: return &kern_p<4, 6, MD>; case 26: return &kern_p<3, 6, MD>; default: return &kern_p<4, 4, MD>; }
@@ -1393,7 +1424,7 @@ static double kp_bench(int variant, int md, int nb, int reps) {
     nb &= ~1; if (nb < 2) nb = 2; if (nb > 64) nb = 64;
     const bool wide = variant >= 24;   // 28-30: 2 x 12 with the EPI variants of the float step
     const int rt = wide ? (variant >= 28 ? 2 : variant == 24 || variant == 26 ? 3 : 4) : variant >= 21 ? 1 : 2;
-    const int tk = wide ? (variant == 38 || variant == 39 ? 8 : variant == 34 ? 11 : variant >= 28 ? 12 : variant == 24 ? 8 : variant == 27 ? 4 : 6) : variant == 19 || variant == 21 ? 12 : variant == 20 || variant == 22 ? 8 : 6;
+    const int tk = wide ? (variant == 38 || variant == 39 || variant == 41 ? 8 : variant == 34 ? 11 : variant >= 28 ? 12 : variant == 24 ? 8 : variant == 27 ? 4 : 6) : variant == 19 || variant == 21 ? 12 : variant == 20 || variant == 22 ? 8 : 6;
     const bool u8 = md == 1 || md == 3;   // pre-unpacked tiles (GGML_SDOT_PK_U8): 512 B per tile-block, values 0..15
     std::vector<uint8_t> wq(4 * (size_t) nb * (u8 ? 512 : 256) + 256), xr((size_t) nb * 12 * 64 + 1024);
     std::vector<uint16_t> ws(4 * (size_t) nb * 16 + 64);
