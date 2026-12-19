@@ -2908,9 +2908,9 @@ void ggml_cl_load_kernels_mul_mat_adreno(ggml_backend_opencl_context * backend_c
             if (const char * ab = getenv("GGML_OPENCL_CPUL_ABLATE")) {   // timing experiments only (wrong results)
                 opts += std::string(" -DCPUL_ABLATE=") + ab;
             }
-            if (t == GGML_TYPE_IQ4_NL) {   // codebook lookup: 1 = vector shuffle (default), 0 = __constant table
+            if (t == GGML_TYPE_IQ4_NL) {   // codebook lookup: 1 = per-word vector shuffle (default), 2 = two 16-wide shuffles, 0 = __constant table
                 const char * e = getenv("GGML_OPENCL_IQ4NL_LUT");
-                opts += std::string(" -DCPUL_LUT=") + (e && e[0] == '0' ? "0" : "1");
+                opts += std::string(" -DCPUL_LUT=") + (e && e[0] == '0' ? "0" : (e && e[0] == '2' ? "2" : "1"));
             }
             cl_program prog = build_program_from_source(backend_ctx, kernel_src.c_str(), opts);
             CL_CHECK((backend_ctx->mul_mat.kernel_gemm_cpul_kq_q8_1_dp4a[t] = clCreateKernel(prog, "kernel_gemm_cpul_kq_q8_1_dp4a", &err), err));
