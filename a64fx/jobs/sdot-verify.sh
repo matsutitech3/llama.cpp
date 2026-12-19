@@ -1154,29 +1154,35 @@ accQ8|accIQ4|accQ4K)
   ls -la "$OUT" | awk '{printf "== %s: %.2f GB\n", $9, $5/1e9}'
   if [ $PART = accQ8 ]; then
     [ -s $KD/ppl.txt ] || cat README.md docs/*.md 2>/dev/null | head -c 400000 > $KD/ppl.txt
-    t0=$(date +%s); out=$(mktemp)
-    # q015: Q8_0 is 60 GB (body ~38 GB > 32 GB HBM) and was OOM-killed with repacked (anonymous) weights. Here: no repack (-nr),
-    # weights stay file-backed mmap pages (reclaimable, re-read from Lustre per 512-token chunk), PLE rows on demand (-lzm on)
-    # q017: still OOM-killed after 57 s: the SDOT path converts dense Q8_0 tensors into its own int8 tiles (anonymous memory, on top
-    # of the file). GGML_SDOT_Q8=0 / _Q6=0 / _BF16=0: generic path reads the mmapped Q8_0 weights in place. q019: killed again: this
-    # command carried -lm none (read the whole file into memory, no mmap) from the benchmark settings: -lm mmap
+    # q015 / q017 / q019 were OOM-killed: Q8_0 is 60 GB (body ~38 GB > 32 GB HBM); the SDOT path converted dense Q8_0 into int8
+    # tiles, and -lm none read the whole file into memory. Now: mmap (-lm mmap), no repack (-nr), SDOT conversions off, PLE rows on
+    # demand; the weights stay file-backed pages, re-read per chunk. If Q8_0 still fails, the reference falls back to Q6_K.
     free -g | sed -n '1,2p' | sed 's/^/   /'
-    GGML_SDOT_Q8=0 GGML_SDOT_Q6=0 GGML_SDOT_BF16=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 7000 $B/bin/llama-perplexity -m $OUT $PIN -nr -lzm on -lm mmap -f $KD/ppl.txt -c 512 -b 512 --chunks 8 --kl-divergence-base $KD/q8-8x512.kld.tmp > $out 2>&1 \
-      && mv $KD/q8-8x512.kld.tmp $KD/q8-8x512.kld
-    grep -E "Final estimate" $out | sed 's/^/== Q8_0 reference: /'; grep -qE "Final estimate" $out || tail -n 8 $out
-    echo "== reference logits: $(ls -la $KD/q8-8x512.kld 2>/dev/null | awk '{print $5/1e9 " GB"}'), took $(( $(date +%s) - t0 )) s"; rm -f $out
+    rm -f $KD/ref-8x512.kld $KD/ref.txt
+    for R in Q8_0 Q6_K; do
+      RF=$HOME/models/Qwen4-35B-A3B-$R.gguf
+      if [ ! -s "$RF" ]; then echo "== quantize BF16 -> $R"; timeout -s KILL 3600 $B/bin/llama-quantize "$BF" "$RF.tmp" $R 48 > /dev/null 2>&1 && mv "$RF.tmp" "$RF" || { rm -f "$RF.tmp"; continue; }; fi
+      t0=$(date +%s); out=$(mktemp)
+      GGML_SDOT_Q8=0 GGML_SDOT_Q6=0 GGML_SDOT_BF16=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 7000 $B/bin/llama-perplexity -m $RF $PIN -nr -lzm on -lm mmap -f $KD/ppl.txt -c 512 -b 512 --chunks 8 --kl-divergence-base $KD/ref.kld.tmp > $out 2>&1 \
+        && mv $KD/ref.kld.tmp $KD/ref-8x512.kld
+      grep -E "Final estimate" $out | sed "s/^/== $R reference: /"; echo "== $R reference took $(( $(date +%s) - t0 )) s"
+      if [ -s $KD/ref-8x512.kld ]; then echo "$R" > $KD/ref.txt; rm -f $out; break; fi
+      echo "== $R reference FAILED:"; tail -n 6 $out | sed 's/^/   /'; rm -f $out $KD/ref.kld.tmp
+    done
+    echo "== reference: $(cat $KD/ref.txt 2>/dev/null || echo none), $(ls -la $KD/ref-8x512.kld 2>/dev/null | awk '{print $5/1e9 " GB"}')"
   fi ;;
 klG64|klIQ4|klQ4K|klQ40)
   # KLD of each 4-bit file against the Q8_0 reference logits of accQ8 (same 8 x 512 tokens). Q4_G64 on the SDOT path
   # (production); IQ4_NL / Q4_K_M / Q4_0 on the generic ggml-cpu path. Mean / median / 99% / max KLD, same top token, PPL  ~15-30 min
-  KD=$HOME/models/kld; [ -s $KD/q8-8x512.kld ] || { echo "missing reference $KD/q8-8x512.kld (run accQ8 first)"; exit 0; }
+  KD=$HOME/models/kld; [ -s $KD/ref-8x512.kld ] || { echo "missing reference $KD/ref-8x512.kld (run accQ8 first)"; exit 0; }
+  echo "== reference: $(cat $KD/ref.txt)"
   case $PART in klG64) F=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf;; klIQ4) F=$HOME/models/Qwen4-35B-A3B-IQ4_NL.gguf;;
     klQ4K) F=$HOME/models/Qwen4-35B-A3B-Q4_K_M.gguf;; klQ40) F=$HOME/models/Qwen4-35B-A3B-Q4_0-fromBF16.gguf; [ -s "$F" ] || F=$Q40;; esac
   [ -s "$F" ] || { echo "missing $F"; exit 0; }
   ls -la "$F" | awk '{printf "== %s: %.2f GB\n", $9, $5/1e9}'
   t0=$(date +%s); out=$(mktemp)
   X=""; [ $PART = klG64 ] || X="-nr"; export GGML_SDOT_Q6=0   # Q4_K_M's Q6_K tensors: no int8-tile copy (memory)   # generic-path files: no repacked copy (memory headroom; their speed does not matter here)
-  GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 5400 $B/bin/llama-perplexity -m $F $PIN $X -lm none -f $KD/ppl.txt -c 512 -b 512 --chunks 8 --kl-divergence-base $KD/q8-8x512.kld --kl-divergence > $out 2>&1
+  GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 5400 $B/bin/llama-perplexity -m $F $PIN $X -lm none -f $KD/ppl.txt -c 512 -b 512 --chunks 8 --kl-divergence-base $KD/ref-8x512.kld --kl-divergence > $out 2>&1
   grep -E "Final estimate|Mean +PPL|Mean +KLD|Median +KLD|99\.0% +KLD|Maximum KLD|Same top p|RMS Δp" $out | sed 's/  */ /g; s/^/   /'
   grep -qE "Mean +KLD" $out || tail -n 8 $out; echo "== took $(( $(date +%s) - t0 )) s"; rm -f $out ;;
 dsVZ)
