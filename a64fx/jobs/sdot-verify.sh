@@ -1135,6 +1135,21 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVW)
+  # dsVV: FA-T 12-wide blocks no gain (pp2048 857 vs 859, pp4096 776 vs 780, pp8192 652.7 vs 654.5): rejected, 8 stays.
+  # pp8192 -ub 1024 profile (thread 0, 23.3 s): FA ~5.5 s (~24%) at only 2.1 TFLOPS for Nkv 5-8k (3.5 at 2k), MoE gate/up 2.3 s,
+  # dense M=12288 2.3 s, hc CUSTOM 1.9 s, GDN 1.4 s, LIGHTNING_INDEXER 1.3 s + TOP_K 0.4 s, PLE GET_ROWS 1.1 s. At 8k one head's
+  # f32 K + V is 21 MB and each 32-row unit streams it from HBM on its own. GGML_SDOT_FA_SB=1 (default): a CMG's 12 threads take
+  # 12 consecutive query blocks of the same head together, so each KV tile is loaded into that CMG's L2 once for 12 units.
+  # Same arithmetic (emulator: test-fa identical). (1) test-fa; (2) pp2048 / pp4096 / pp8192 -ub 1024 and pp512: SB 1 / 0 / 1;
+  # (3) FA op profile pp8192 SB 1 vs 0                                                                                ~35 min
+  printf "== test-fa (defaults): "; timeout -s KILL 900 $B/test-fa 2>&1 | tail -n 1
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1200 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dsvw-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dsvw-$$.err | sed 's/^/      /'; }; }
+  for a in "-p 2048 -b 2048 -ub 1024 -r 3" "-p 4096 -b 4096 -ub 1024 -r 2" "-p 8192 -b 8192 -ub 1024 -r 2" "-p 512 -b 512 -ub 512 -r 3"; do echo "== pp $a"
+    for e in 1 0 1; do printf "   GGML_SDOT_FA_SB=%s  " $e; pp GGML_SDOT_FA_SB=$e $a; done; done
+  rm -f /tmp/dsvw-$$.err
+  for e in 1 0; do echo "== FA op profile pp8192 -ub 1024, GGML_SDOT_FA_SB=$e"
+    GGML_SDOT_FA_SB=$e GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 1200 $BENCH -p 8192 -b 8192 -ub 1024 -n 0 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /FLASH_ATTN|GGML_OP_PROF \(/) print L[j]}' | cut -c1-170; done ;;
 dsVV)
   # dsVU: FA per-KV-head thread groups: FA 11.8 -> 9.7 ms per layer at Nkv 2048 (2.9 -> 3.5 TFLOPS), pp2048 860.1 vs 854.0,
   # pp4096 780.7 vs 774.0, pp512 898: accepted (default). Production focus is long prompts (agent / coding first requests,

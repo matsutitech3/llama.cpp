@@ -13,3 +13,4 @@ date	tag	what	pp512	pp2048_ub1024	tg128	kern_cyc_per_call	kld	verdict
 2026-12-19	dsVS	per-op PMU (no change)						FA IPC 1.05, 70% backend stall, L1D thrash; DCONV IPC 0.43
 2026-12-19	dsVT	FA-T: FA prefill with rows as vector lanes (FA 2x faster)	892.1	852.9			0.039 (floor 0.047-0.051)	accepted (default; pp4096 775.0 vs 699.9)
 2026-12-19	dsVU	FA per-KV-head thread groups	898.7	860.2			0 (same arithmetic)	accepted (default; FA 11.8->9.7 ms/layer, pp4096 780.7)
+2026-12-19	dsVV	FA-T 12-wide blocks (pp8192 653 measured)		857.8			0	rejected (no gain; pp8192 654.5 with 8)

@@ -102,6 +102,11 @@ static bool fa_t_on() { static const int v = getenv("GGML_SDOT_FA_T") ? atoi(get
 // GGML_SDOT_FA_GRP=0: shared queue over both heads
 static bool fa_grp_on() { static const int v = getenv("GGML_SDOT_FA_GRP") ? atoi(getenv("GGML_SDOT_FA_GRP")) : 1; return v != 0; }
 static std::atomic<int64_t> g_fa_next[8];
+// FA-T CMG superblocks: within a head group, the 12 threads of a CMG take 12 consecutive query blocks at once (static, heavy
+// first) and walk the same KV tiles at about the same pace, so a tile comes from HBM into that CMG's L2 once for 12 units.
+// dsVV (pp8192): FA falls to 2.1 TFLOPS at Nkv 5-8k (3.5 at 2k): one head's f32 K + V is 21 MB at 8k, and units streamed it
+// independently. GGML_SDOT_FA_SB=0: dynamic queue per head
+static bool fa_sb_on() { static const int v = getenv("GGML_SDOT_FA_SB") ? atoi(getenv("GGML_SDOT_FA_SB")) : 1; return v != 0; }
 
 // partial results of the KV-split units: per unit [RQ] max, [RQ] sum, [RQ][DV] unnormalized output
 static int64_t fa_nsplit(const fa_cfg & c, int nth) {
@@ -574,6 +579,22 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
         svst1_f32(p, Mr, m0); svst1_f32(p, Mr + 16, m1); svst1_f32(p, Lr, l0); svst1_f32(p, Lr + 16, l1);
         return nrow;
     };
+    if (ns == 1 && use_t && grp && fa_sb_on() && gs % 12 == 0) {
+        float * orow = S;
+        const int ncmg = gs / 12, cl = gi / 12, lane = gi % 12;
+        for (int64_t k = 0;; k++) {
+            const int64_t i = (k * ncmg + cl) * 12 + lane;
+            if ((k * ncmg + cl) * 12 >= nqb) break;
+            if (i >= nqb) continue;
+            const int64_t qb = nqb - 1 - i, kvh = gk;
+            const int64_t nrow = run_unit_t(qb, kvh);
+            for (int r = 0; r < nrow; r++) {
+                for (int64_t d = 0; d < DV; d++) orow[d] = O[d * 32 + r];
+                finish_row(qb, kvh, r, orow, Mr[r], Lr[r]);
+            }
+        }
+        return;
+    }
     if (ns == 1 && use_t && grp) {
         float * orow = S;
         for (int64_t i = g_fa_next[gk].fetch_add(1, std::memory_order_relaxed); i < nqb; i = g_fa_next[gk].fetch_add(1, std::memory_order_relaxed)) {
