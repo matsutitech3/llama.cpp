@@ -1140,7 +1140,7 @@ accQ8|accIQ4|accQ4K)
   # Q4_G64 (fork-local, per-64 fp16 scale + min, 4.5 bpw), so far only checked by perplexity against Q4_0. Reference: Q8_0 from
   # the same BF16 GGUF (BF16 does not fit in 32 GB). accQ8: quantize Q8_0, write the reference logits (8 x 512 tokens) to
   # ~/models/kld/; accIQ4 / accQ4K: quantize IQ4_NL (4.5 bpw, same size as Q4_G64) and Q4_K_M. Separate nodes, run together.
-  # Then q016 (klG64 / klIQ4 / klQ4K / klQ40) measures KLD of each against the reference.     accQ8 ~45 min, accIQ4 / accQ4K ~30 min
+  # Then klG64 / klIQ4 / klQ4K / klQ40 measure KLD of each against the reference.   accQ8 (reference, mmap) ~40-60 min, accIQ4 / accQ4K ~10 min
   BF=$HOME/models/Qwen4-35B-A3B-BF16.gguf; KD=$HOME/models/kld; mkdir -p $KD
   [ -s "$BF" ] || { echo "missing $BF"; exit 0; }
   case $PART in accQ8) T=Q8_0;; accIQ4) T=IQ4_NL;; accQ4K) T=Q4_K_M;; esac
@@ -1155,7 +1155,9 @@ accQ8|accIQ4|accQ4K)
   if [ $PART = accQ8 ]; then
     [ -s $KD/ppl.txt ] || cat README.md docs/*.md 2>/dev/null | head -c 400000 > $KD/ppl.txt
     t0=$(date +%s); out=$(mktemp)
-    GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 5400 $B/bin/llama-perplexity -m $OUT $PIN -lm none -f $KD/ppl.txt -c 512 -b 512 --chunks 8 --kl-divergence-base $KD/q8-8x512.kld.tmp > $out 2>&1 \
+    # q015: Q8_0 is 60 GB (body ~38 GB > 32 GB HBM) and was OOM-killed with repacked (anonymous) weights. Here: no repack (-nr),
+    # weights stay file-backed mmap pages (reclaimable, re-read from Lustre per 512-token chunk), PLE rows on demand (-lzm on)
+    GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 7000 $B/bin/llama-perplexity -m $OUT $PIN -nr -lzm on -lm none -f $KD/ppl.txt -c 512 -b 512 --chunks 8 --kl-divergence-base $KD/q8-8x512.kld.tmp > $out 2>&1 \
       && mv $KD/q8-8x512.kld.tmp $KD/q8-8x512.kld
     grep -E "Final estimate" $out | sed 's/^/== Q8_0 reference: /'; grep -qE "Final estimate" $out || tail -n 8 $out
     echo "== reference logits: $(ls -la $KD/q8-8x512.kld 2>/dev/null | awk '{print $5/1e9 " GB"}'), took $(( $(date +%s) - t0 )) s"; rm -f $out
@@ -1169,7 +1171,8 @@ klG64|klIQ4|klQ4K|klQ40)
   [ -s "$F" ] || { echo "missing $F"; exit 0; }
   ls -la "$F" | awk '{printf "== %s: %.2f GB\n", $9, $5/1e9}'
   t0=$(date +%s); out=$(mktemp)
-  GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 5400 $B/bin/llama-perplexity -m $F $PIN -lm none -f $KD/ppl.txt -c 512 -b 512 --chunks 8 --kl-divergence-base $KD/q8-8x512.kld --kl-divergence > $out 2>&1
+  X=""; [ $PART = klG64 ] || X="-nr"   # generic-path files: no repacked copy (memory headroom; their speed does not matter here)
+  GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 5400 $B/bin/llama-perplexity -m $F $PIN $X -lm none -f $KD/ppl.txt -c 512 -b 512 --chunks 8 --kl-divergence-base $KD/q8-8x512.kld --kl-divergence > $out 2>&1
   grep -E "Final estimate|Mean +PPL|Mean +KLD|Median +KLD|99\.0% +KLD|Maximum KLD|Same top p|RMS Δp" $out | sed 's/  */ /g; s/^/   /'
   grep -qE "Mean +KLD" $out || tail -n 8 $out; echo "== took $(( $(date +%s) - t0 )) s"; rm -f $out ;;
 dsVZ)
