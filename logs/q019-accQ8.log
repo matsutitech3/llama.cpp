@@ -1,0 +1,24 @@
+== node fx04.cloud.r-ccs.riken.jp part accQ8 commit 520802e accuracy study: reference OOM again (SDOT converts dense Q8_0 into int8 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 371G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_08:26:05 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_16:24:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 553455 s ago)
+== stage: untimed load took 27 s
+== disk: 10.129.64.102@o2ib:10.129.64.104@o2ib:10.129.64.103@o2ib:10.129.64.105@o2ib:/WORK0  207T   65T  140T  32% /hs/work0
+== /home/users/satoshi.matsuoka/models/Qwen4-35B-A3B-Q8_0.gguf: 59.99 GB
+                 total        used        free      shared  buff/cache   available
+   Mem:             31           2          27           0           1          25
+/var/spool/slurm/d/job537531/slurm_script: line 252: 1348957 Killed                  GGML_SDOT_Q8=0 GGML_SDOT_Q6=0 GGML_SDOT_BF16=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 7000 $B/bin/llama-perplexity -m $OUT $PIN -nr -lzm on -lm none -f $KD/ppl.txt -c 512 -b 512 --chunks 8 --kl-divergence-base $KD/q8-8x512.kld.tmp > $out 2>&1
+0.01.988.731 W model has unused tensor blk.40.nextn.eh_proj.weight (size = 8912896 bytes) -- ignoring
+0.01.988.820 W model has unused tensor blk.40.nextn.enorm.weight (size = 8192 bytes) -- ignoring
+0.01.988.849 W model has unused tensor blk.40.nextn.hnorm.weight (size = 32768 bytes) -- ignoring
+0.01.988.873 W model has unused tensor blk.40.nextn.hc_head_norm.weight (size = 32768 bytes) -- ignoring
+0.01.988.898 W model has unused tensor blk.40.nextn.hc_head_down.weight (size = 2228224 bytes) -- ignoring
+0.01.988.986 W model has unused tensor blk.40.nextn.hc_head_up.weight (size = 2228224 bytes) -- ignoring
+LLAMA_STAGE: staged 20.27 GiB to /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin in 23.0 s (0.95 GB/s); load time only, not part of any token timing
+load_tensors: dropped the model files' page cache; kswapd scanned 13724 pages in 0.58 s after the load
+== reference logits: , took 57 s
+== done
