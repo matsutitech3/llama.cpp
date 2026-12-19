@@ -23,6 +23,7 @@ void   ggml_fa_sve_compute(const struct ggml_compute_params *, struct ggml_tenso
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <atomic>
 
 #if defined(__clang__)
 #define UNR _Pragma("clang loop unroll(full)")
@@ -93,7 +94,14 @@ static size_t k_area(const fa_cfg & c) { return align256(sizeof(float) * std::ma
 // FA at IPC 1.05, 70% backend stalls, ~1800 L1D refills per 64-row KV tile (its Q, O, K^T and V working sets, ~208 KB, cycle
 // through the 64 KB L1). Here a tile touches Q^T 32 KB + K 64 KB (streamed) in QK and O^T 32 KB + V 64 KB (streamed) in PV, and
 // the online softmax is vectorized across rows. Not bit-identical (row sums in another order): KLD check.
-static bool fa_t_on() { static const int v = getenv("GGML_SDOT_FA_T") ? atoi(getenv("GGML_SDOT_FA_T")) : 0; return v != 0; }
+// dsVT: FA 21.9 -> 11.4 ms per layer (Nkv 2048), pp2048 852.9 vs 807.5, pp4096 775.0 vs 699.9, KLD 0.039 (below this model's
+// rounding-noise floor 0.047-0.051): default on
+static bool fa_t_on() { static const int v = getenv("GGML_SDOT_FA_T") ? atoi(getenv("GGML_SDOT_FA_T")) : 1; return v != 0; }
+// FA-T thread groups: with nth % Hkv == 0, thread group g = ith / (nth / Hkv) takes only KV head g (convert + units), so a CMG's
+// L2 (8 MB) holds one head's f32 K and V (5.2 MB at Nkv 2048) instead of both (dsVT: 3.0 TFLOPS at Nkv 2048 vs 5.0 at 1024).
+// GGML_SDOT_FA_GRP=0: shared queue over both heads
+static bool fa_grp_on() { static const int v = getenv("GGML_SDOT_FA_GRP") ? atoi(getenv("GGML_SDOT_FA_GRP")) : 1; return v != 0; }
+static std::atomic<int64_t> g_fa_next[8];
 
 // partial results of the KV-split units: per unit [RQ] max, [RQ] sum, [RQ][DV] unnormalized output
 static int64_t fa_nsplit(const fa_cfg & c, int nth) {
@@ -318,12 +326,15 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
     const int64_t ns0 = fa_nsplit(c, nth);
     const bool use_t = fa_t_on() && ns0 == 1 && RQ == 32 && DV % 8 == 0;
     const int64_t KR = c.KR;
+    const bool grp = use_t && fa_grp_on() && Hkv >= 2 && Hkv <= 8 && nth % Hkv == 0 && nth / Hkv >= 4;
+    const int gs = grp ? nth / (int) Hkv : nth, gk = grp ? ith / gs : 0, gi = grp ? ith % gs : ith;
+    if (grp && ith == 0) for (int h = 0; h < Hkv; h++) g_fa_next[h].store(0, std::memory_order_relaxed);
 
     // ---- phase 1: convert K (transposed) and V to f32, zero padded to Npad
     if (ith == 0) ggml_threadpool_chunk_set(params->threadpool, nth);
     {
         const int64_t njb = Npad / 16, items = Hkv * njb;
-        for (int64_t it = ith; it < items; it += nth) {
+        for (int64_t it = grp ? gk * njb + gi : ith; it < (grp ? (gk + 1) * njb : items); it += grp ? gs : nth) {
             const int64_t kvh = it / njb, jb = it % njb;
             float * kt = Kt + (size_t) kvh * DK * KS + jb * 16;
             for (int jj = 0; jj < 16; jj++) {
@@ -543,6 +554,18 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
         svst1_f32(p, Mr, m0); svst1_f32(p, Mr + 16, m1); svst1_f32(p, Lr, l0); svst1_f32(p, Lr + 16, l1);
         return nrow;
     };
+    if (ns == 1 && use_t && grp) {
+        float * orow = S;
+        for (int64_t i = g_fa_next[gk].fetch_add(1, std::memory_order_relaxed); i < nqb; i = g_fa_next[gk].fetch_add(1, std::memory_order_relaxed)) {
+            const int64_t qb = nqb - 1 - i, kvh = gk;
+            const int64_t nrow = run_unit_t(qb, kvh);
+            for (int r = 0; r < nrow; r++) {
+                for (int64_t d = 0; d < DV; d++) orow[d] = O[d * 32 + r];
+                finish_row(qb, kvh, r, orow, Mr[r], Lr[r]);
+            }
+        }
+        return;
+    }
     if (ns == 1 && use_t) {
         int cur = ith;
         float * orow = S;   // [DV] (S is free after a unit: KVT * 32 >= DV)

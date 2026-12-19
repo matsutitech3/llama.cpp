@@ -1135,6 +1135,20 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVU)
+  # dsVT: FA-T (rows as lanes) FA 21.9 -> 11.4 ms per layer at Nkv 2048 (1.6 -> 3.0 TFLOPS; 5.0 at Nkv 1024), pp2048 852.9 vs
+  # 807.5 (+5.6%), pp4096 775.0 vs 699.9 (+10.7%), pp512 ~ +0.6%, KLD 0.039 (this model's rounding-noise floor is 0.047-0.051):
+  # accepted, default on. Nkv 2048 runs at 60% of the Nkv 1024 rate: both KV heads' f32 K + V (10.5 MB) exceed a CMG's 8 MB L2.
+  # GGML_SDOT_FA_GRP=1 (default): thread group g (nth / Hkv threads = 2 CMGs) converts and processes only KV head g. Same
+  # arithmetic per unit (emulator: identical test-fa errors). (1) test-fa; (2) pp2048 -ub 1024, pp4096 -ub 1024, pp512: GRP 1 /
+  # 0 / 1; (3) FA op profile pp2048 GRP 1 vs 0                                                                         ~20 min
+  printf "== test-fa (defaults): "; timeout -s KILL 900 $B/test-fa 2>&1 | tail -n 1
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 900 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dsvu-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dsvu-$$.err | sed 's/^/      /'; }; }
+  for a in "-p 2048 -b 2048 -ub 1024 -r 3" "-p 4096 -b 4096 -ub 1024 -r 2" "-p 512 -b 512 -ub 512 -r 3"; do echo "== pp $a"
+    for e in 1 0 1; do printf "   GGML_SDOT_FA_GRP=%s  " $e; pp GGML_SDOT_FA_GRP=$e $a; done; done
+  rm -f /tmp/dsvu-$$.err
+  for e in 1 0; do echo "== FA op profile pp2048 -ub 1024, GGML_SDOT_FA_GRP=$e"
+    GGML_SDOT_FA_GRP=$e GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 2 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /FLASH_ATTN|GGML_OP_PROF \(/) print L[j]}' | cut -c1-170; done ;;
 dsVT)
   # dsVS (per-op PMU, pp2048 -ub 1024): FA IPC 1.05, 70% backend stalls, ~1800 L1D refills per 64-row KV tile and thread: the
   # row kernel's working set per tile (Q 32 KB, O 32 KB, K^T tile 64 KB, V tile 64 KB, S / mask 16 KB) cycles through the 64 KB
