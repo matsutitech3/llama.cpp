@@ -1,0 +1,25 @@
+== node fx00.cloud.r-ccs.riken.jp part dsWB commit af62db4 dsWA profile recorded; dsWB (ubatch size sweep pp2048/4096/8192) queued 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 354G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_15:42:35 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 577540 s ago)
+== stage: untimed load took 29 s
+== pp8192
+   -ub 1024  718.0 tok/s
+   -ub 2048  714.0 tok/s
+   -ub 4096  710.8 tok/s
+   -ub 1024  717.7 tok/s
+== pp4096
+   -ub 1024  810.9 tok/s
+   -ub 2048  784.1 tok/s
+   -ub 4096  802.9 tok/s
+   -ub 1024  811.0 tok/s
+== pp2048
+   -ub 1024  869.6 tok/s
+   -ub 2048  863.9 tok/s
+   -ub 1024  869.7 tok/s
+== done
