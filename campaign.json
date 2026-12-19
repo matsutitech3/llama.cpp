@@ -4,15 +4,57 @@
   "title": "Register-tiled lightning indexer (4 heads, 32x32 tile)",
   "commit": "f4d7171",
   "flag": "GGML_OCL_INDEXER_REG=1",
-  "gate": "not run",
-  "gate_ok": false,
-  "micro": {},
-  "micro_speedup": null,
-  "kld": null,
-  "top": null,
-  "off": {},
-  "on": {},
-  "bench_gain": {},
-  "verdict": "PENDING"
+  "gate": "18/18",
+  "gate_ok": true,
+  "micro": {
+   "hsk=128,nh=4,kv=4096,nb=512,ns=1,nm=1,type_K=f32": [
+    10225.47,
+    1778.52
+   ],
+   "hsk=128,nh=4,kv=4096,nb=512,ns=1,nm=1,type_K=f16": [
+    10130.45,
+    1744.6
+   ],
+   "hsk=128,nh=4,kv=4096,nb=2048,ns=1,nm=1,type_K=f32": [
+    41620.56,
+    6986.81
+   ],
+   "hsk=128,nh=4,kv=4096,nb=2048,ns=1,nm=1,type_K=f16": [
+    39961.44,
+    6919.91
+   ],
+   "hsk=128,nh=4,kv=65536,nb=512,ns=1,nm=1,type_K=f32": [
+    181564.83,
+    28297.64
+   ],
+   "hsk=128,nh=4,kv=65536,nb=512,ns=1,nm=1,type_K=f16": [
+    175168.5,
+    28098.72
+   ],
+   "hsk=128,nh=4,kv=65536,nb=2048,ns=1,nm=1,type_K=f32": [
+    717778.0,
+    111829.0
+   ],
+   "hsk=128,nh=4,kv=65536,nb=2048,ns=1,nm=1,type_K=f16": [
+    694107.5,
+    111657.0
+   ]
+  },
+  "micro_speedup": 6.065887012529329,
+  "kld": 0.005978,
+  "top": 98.334,
+  "off": {
+   "32768": 261.839037,
+   "65536": 218.194577
+  },
+  "on": {
+   "32768": 289.917806,
+   "65536": 270.08749
+  },
+  "bench_gain": {
+   "32768": 0.10723675629772478,
+   "65536": 0.23782861019501866
+  },
+  "verdict": "KEEP"
  }
 ]

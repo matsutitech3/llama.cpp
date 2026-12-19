@@ -1,6 +1,6 @@
 # QSA gather attention benchmark (live)
 
-_Updated 2026-12-19 15:56 JST. Fork branch `exp-smalln` of llama.cpp, OpenCL backend, Snapdragon X2 Elite Extreme (Adreno X2-90), Qwen4-35B-A3B iq4_nl, hybrid prefill, repack on, ub 1024._
+_Updated 2026-12-19 16:18 JST. Fork branch `exp-smalln` of llama.cpp, OpenCL backend, Snapdragon X2 Elite Extreme (Adreno X2-90), Qwen4-35B-A3B iq4_nl, hybrid prefill, repack on, ub 1024._
 
 ![prefill speed](speed.png)
 
@@ -9,9 +9,9 @@ _Updated 2026-12-19 15:56 JST. Fork branch `exp-smalln` of llama.cpp, OpenCL bac
 | 8192 | 287.5 | 293.1 | +2.0% | 2/2 |
 | 16384 | 256.6 | 283.5 | +10.5% | 2/2 |
 | 32768 | 213.1 | 261.3 | +22.6% | 2/2 |
-| 65536 | 141.4 |  |  | 1/0 |
+| 65536 | 141.4 | 223.6 | +58.2% | 1/1 |
 
-**Progress:** 24 / 52 jobs done (46%). Running: pp2048 depth 65536 gather 1. Estimated remaining: 67 min. State: running.
+**Progress:** 35 / 54 jobs done (65%). Running: pp2048 depth 8192 gather 0 round 3. Estimated remaining: 48 min. State: running.
 
 ## Correctness gates
 
@@ -19,6 +19,7 @@ _Updated 2026-12-19 15:56 JST. Fork branch `exp-smalln` of llama.cpp, OpenCL bac
 - Greedy text, log prompt: **differs** from character 2 (dense: "451 of the log: the quick brown fox jumps over the lazy dog while the supercomputer schedules job 3157 on node 9 and rep", gather: "450 log entries were written. The log file is 108000 bytes. The log file is 108000 bytes. The log file is 108000 bytes. ")
 - Greedy text, nat prompt: **differs** from character 73 (dense: "They are llama.cpp benchmark and diagnostic scripts for this ARM laptop: bolt-bench.ps1 measures prefill and decode spee", gather: "They are llama.cpp benchmark and diagnostic scripts for this ARM laptop:    bolt-bench / bolt-tune: measure and tune Bol")
 - Flash-attention tests: 767/767 passed; gather path used in the tests: **True**
+- Flash-attention tests: 18/18 passed; gather path used in the tests: **False**
 
 ## Jobs
 
@@ -51,16 +52,18 @@ _Updated 2026-12-19 15:56 JST. Fork branch `exp-smalln` of llama.cpp, OpenCL bac
 | indexer microbench (perf), baseline kernel | done | 0.2 min | 1565 chars, prompt 0.0 tok/s |
 | pp2048 depth 32768 gather 0 round 2 | done | 2.9 min | 213.4 tok/s (sd 0.4) |
 | pp2048 depth 65536 gather 0 | done | 5.8 min | 141.4 tok/s (sd 0.0) |
-| pp2048 depth 65536 gather 1 | running | | |
-| [ix1] backend-op tests, candidate on | pending | | |
-| [ix1] microbench, candidate off | pending | | |
-| [ix1] microbench, candidate on | pending | | |
-| [ix1] KLD vs dense baseline, candidate on | pending | | |
-| [ix1] pp2048 depth 32768 candidate off | pending | | |
-| [ix1] pp2048 depth 32768 candidate on | pending | | |
-| [ix1] pp2048 depth 65536 candidate off | pending | | |
-| [ix1] pp2048 depth 65536 candidate on | pending | | |
-| pp2048 depth 8192 gather 0 round 3 | pending | | |
+| pp2048 depth 65536 gather 1 | done | 4.8 min | 223.6 tok/s (sd 0.0) |
+| [ix1] backend-op tests, candidate on | done | 0.0 min | 18/18 passed |
+| [ix1] microbench, candidate off | done | 0.2 min | 1565 chars, prompt 0.0 tok/s |
+| [ix1] microbench, candidate on | done | 0.2 min | 1563 chars, prompt 0.0 tok/s |
+| [ix1] KLD vs dense baseline, candidate on | done | 2.6 min | 38 chars, prompt 0.0 tok/s |
+| [ix1] pp2048 depth 32768 candidate off | done | 2.6 min | 261.8 tok/s (sd 1.0) |
+| [ix1] pp2048 depth 32768 candidate on | done | 2.5 min | 289.9 tok/s (sd 0.6) |
+| [ix1] pp2048 depth 65536 candidate off | done | 4.8 min | 218.2 tok/s (sd 0.0) |
+| [ix1] KLD vs dense baseline, candidate on (fixed args) | done | 2.6 min | 1545 chars, prompt 0.0 tok/s |
+| [ix1] pp2048 depth 65536 candidate on | done | 4.3 min | 270.1 tok/s (sd 0.0) |
+| [profile] per-kernel GPU time, depth 16384, gather+ix1 | done | 1.3 min | 1104 chars, prompt 0.0 tok/s |
+| pp2048 depth 8192 gather 0 round 3 | running | | |
 | pp2048 depth 8192 gather 1 round 3 | pending | | |
 | pp2048 depth 16384 gather 0 round 3 | pending | | |
 | pp2048 depth 16384 gather 1 round 3 | pending | | |
