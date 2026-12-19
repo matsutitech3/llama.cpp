@@ -1135,6 +1135,28 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVT)
+  # dsVS (per-op PMU, pp2048 -ub 1024): FA IPC 1.05, 70% backend stalls, ~1800 L1D refills per 64-row KV tile and thread: the
+  # row kernel's working set per tile (Q 32 KB, O 32 KB, K^T tile 64 KB, V tile 64 KB, S / mask 16 KB) cycles through the 64 KB
+  # L1. (Other ops: MoE gate/up IPC 1.67, dense 1.94, hc CUSTOM 1.35, GDN 1.31, DCONV 0.43.) GGML_SDOT_FA_T=1: FA-T, the unit's
+  # 32 rows as vector lanes: Q^T and O^T stay in L1, K / V rows broadcast-loaded and streamed once per tile, the online softmax
+  # vectorized across rows, mask only built for tiles that have non-zero entries. Emulator: test-fa all OK, errors as the row
+  # kernel's (not bit-identical: per-row sums in another order). (1) test-fa FA_T=1; (2) pp2048 -ub 1024, pp512, pp4096 -ub 1024:
+  # FA_T 1 / 0 / 1; (3) FA op profile pp2048 FA_T 1 vs 0; (4) KLD FA_T=1 against FA_T=0                                  ~25 min
+  printf "== test-fa FA_T=1: "; GGML_SDOT_FA_T=1 timeout -s KILL 900 $B/test-fa 2>&1 | tail -n 1
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 900 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dsvt-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dsvt-$$.err | sed 's/^/      /'; }; }
+  for a in "-p 2048 -b 2048 -ub 1024 -r 3" "-p 512 -b 512 -ub 512 -r 3" "-p 4096 -b 4096 -ub 1024 -r 2"; do echo "== pp $a"
+    for e in 1 0 1; do printf "   GGML_SDOT_FA_T=%s  " $e; pp GGML_SDOT_FA_T=$e $a; done; done
+  rm -f /tmp/dsvt-$$.err
+  for e in 1 0; do echo "== FA op profile pp2048 -ub 1024, GGML_SDOT_FA_T=$e"
+    GGML_SDOT_FA_T=$e GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 2 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /FLASH_ATTN|GGML_OP_PROF \(/) print L[j]}' | cut -c1-170; done
+  D=/tmp/dsvt-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 --chunks 8"
+  out=$(mktemp); env GGML_SDOT_FA_T=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld > $out 2>&1
+  grep -E "Final estimate" $out | sed 's/.*Final/== base (FA row kernel): Final/'; rm -f $out
+  out=$(mktemp); env GGML_SDOT_FA_T=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence > $out 2>&1
+  echo "-- FA_T=1"; grep -E "Final estimate|Mean +KLD|Maximum KLD|Same top p" $out | sed 's/  */ /g; s/^/     /'; grep -qE "Mean +KLD" $out || tail -n 6 $out | sed 's/^/     /'; rm -f $out
+  rm -rf $D ;;
 dsVS)
   # dsVR: FA row-stride padding: FA 22.0 vs 23.2 ms per layer (-5%), pp512 879 vs 866 (+1.5%), pp4096 698.7 vs 688.6 (+1.5%),
   # pp2048 805 vs 802, KLD 0: kept (default). FA is still ~1.5 TFLOPS: my cycle model of its gemms (QK 8x2 blocks

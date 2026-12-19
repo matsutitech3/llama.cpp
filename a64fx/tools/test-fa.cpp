@@ -208,6 +208,7 @@ static int run_im2col(int KW, int OW, int IC, int N, int nth) {
 
 int main(int argc, char ** argv) {
     int bad = 0;
+    if (getenv("FA_ONLY_PREFILL")) goto prefill;
     // decode and short verification passes (N < 16): the SVE kernel with the KV range split over threads
     {
         std::vector<int> nths = {1, 3, 12}; if (!getenv("FA_ONLY_SMALL")) nths.push_back(48);
@@ -226,6 +227,7 @@ int main(int argc, char ** argv) {
     for (int nth : {1, 8, 48}) for (int op : {0, 1}) { bad += run_unary_perm(op, 128, 32, 40, nth); bad += run_unary_perm(op, 33, 5, 7, nth); }
     for (int nth : {1, 8, 48}) { bad += run_rms(2048, 1, 37, nth); bad += run_rms(8192, 5, 3, nth); bad += run_rms(256, 16, 33, nth); bad += run_rms(100, 1, 1, nth); }
     if (argc > 1) { printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0; }
+prefill:
     for (int nth : {1, 8, 48}) {
         bad += run(256, 16, 2, 40, 70, true, nth);
         bad += run(256, 16, 2, 64, 64, true, nth);

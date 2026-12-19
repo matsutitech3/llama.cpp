@@ -10,3 +10,4 @@ date	tag	what	pp512	pp2048_ub1024	tg128	kern_cyc_per_call	kld	verdict
 2026-12-19	dsVP	ASM 8 zero-by-load / ASM 9 mask AND	879.4	797.6		12124	0	rejected (no pp gain; ASM 6 stays)
 2026-12-19	dsVQ	timeline pp2048 (no change)						94% useful work; SET_ROWS wait was a profiler artifact; FA 17% at ~18% of f32 peak
 2026-12-19	dsVR	FA K^T/V row-stride padding (L1 set conflicts)	879.4	806.1			0	accepted (default; FA -5%, pp4096 698.8 vs 688.6)
+2026-12-19	dsVS	per-op PMU (no change)						FA IPC 1.05, 70% backend stall, L1D thrash; DCONV IPC 0.43
