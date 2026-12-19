@@ -1,0 +1,56 @@
+== node fx24.cloud.r-ccs.riken.jp part dsVY commit 10d03f6 autoloop: long chart
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx24-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_00:59:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_01:57:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 590750 s ago)
+== stage: untimed load took 28 s
+######## FA 256,16,2,1024,1024,48
+FA_BENCH D=256 H=16 Hkv=2 N=1024 Nkv=1024 nth=48: 3439.2 us per call
+   op                                        calls       ms   IPC  cyc/call       stall_be       stall_fe     l1d_refill     l2d_refill    GB/s
+   FLASH_ATTN_EXT[f32]|t0                       24   357.83  0.67  29275708           0.71           0.00      120626.83       12147.54     0.2
+   FLASH_ATTN_EXT[f32]                          24   173.12  1.02  14225595           0.63           0.01      111561.38       10810.20    18.4
+   op                                        calls       ms   IPC  cyc/call l1d_tlb_refill l2d_tlb_refill l1i_tlb_refill     l1i_refill
+   FLASH_ATTN_EXT[f32]|t0                       24   277.37  0.78  22736178         884.71          14.92         202.25         139.50
+   FLASH_ATTN_EXT[f32]                          24   172.61  1.02  14186541         694.03          11.84         101.51         112.76
+######## FA 256,16,2,1024,2048,48
+FA_BENCH D=256 H=16 Hkv=2 N=1024 Nkv=2048 nth=48: 9296.0 us per call
+   op                                        calls       ms   IPC  cyc/call       stall_be       stall_fe     l1d_refill     l2d_refill    GB/s
+   FLASH_ATTN_EXT[f32]|t0                       24   448.62  1.10  36941029           0.62           0.01      306851.92       39737.21     0.5
+   FLASH_ATTN_EXT[f32]                          24   291.08  1.47  24057475           0.54           0.01      291115.01       26656.59    27.0
+   op                                        calls       ms   IPC  cyc/call l1d_tlb_refill l2d_tlb_refill l1i_tlb_refill     l1i_refill
+   FLASH_ATTN_EXT[f32]|t0                       24   476.53  1.08  39207168        1648.83          21.21         260.88         154.79
+   FLASH_ATTN_EXT[f32]                          24   321.15  1.38  26498368        1389.04          13.64         125.29         129.31
+######## FA 256,16,2,1024,4096,48
+FA_BENCH D=256 H=16 Hkv=2 N=1024 Nkv=4096 nth=48: 28485.4 us per call
+   op                                        calls       ms   IPC  cyc/call       stall_be       stall_fe     l1d_refill     l2d_refill    GB/s
+   FLASH_ATTN_EXT[f32]|t0                       24   917.92  1.14  75926443           0.64           0.01      663769.08      289490.38     1.9
+   FLASH_ATTN_EXT[f32]                          24   708.78  1.32  58785143           0.61           0.01      634215.32      209417.48    87.1
+   op                                        calls       ms   IPC  cyc/call l1d_tlb_refill l2d_tlb_refill l1i_tlb_refill     l1i_refill
+   FLASH_ATTN_EXT[f32]|t0                       24   852.73  1.20  70569423        2884.04          26.46         204.88         193.38
+   FLASH_ATTN_EXT[f32]                          24   710.31  1.33  58889544        2674.42          19.91         101.60         161.24
+######## FA 256,16,2,1024,8192,48
+FA_BENCH D=256 H=16 Hkv=2 N=1024 Nkv=8192 nth=48: 62007.0 us per call
+   op                                        calls       ms   IPC  cyc/call       stall_be       stall_fe     l1d_refill     l2d_refill    GB/s
+   FLASH_ATTN_EXT[f32]|t0                       24  1769.45  1.19 146597947           0.63           0.01     1324237.75      656022.92     2.3
+   FLASH_ATTN_EXT[f32]                          24  1518.49  1.30 126031455           0.61           0.01     1297445.65      508407.57    98.7
+   op                                        calls       ms   IPC  cyc/call l1d_tlb_refill l2d_tlb_refill l1i_tlb_refill     l1i_refill
+   FLASH_ATTN_EXT[f32]|t0                       24  1853.81  1.17 153343849        5752.38          58.83         384.08         249.25
+   FLASH_ATTN_EXT[f32]                          24  1471.76  1.33 122212068        5300.51          40.55         102.91         218.16
+######## FA 256,16,2,1024,8192,24
+FA_BENCH D=256 H=16 Hkv=2 N=1024 Nkv=8192 nth=24: 114246.6 us per call
+   op                                        calls       ms   IPC  cyc/call       stall_be       stall_fe     l1d_refill     l2d_refill    GB/s
+   FLASH_ATTN_EXT[f32]|t0                       24  2858.89  1.42 237430058           0.58           0.01     2694939.00     1304433.88     2.8
+   FLASH_ATTN_EXT[f32]                          24  2680.44  1.47 222775789           0.57           0.01     2610612.05      931695.87    51.3
+   op                                        calls       ms   IPC  cyc/call l1d_tlb_refill l2d_tlb_refill l1i_tlb_refill     l1i_refill
+   FLASH_ATTN_EXT[f32]|t0                       24  2865.93  1.42 237706891       10698.21          93.00         246.50         380.46
+   FLASH_ATTN_EXT[f32]                          24  2623.84  1.47 218106701       10372.64          76.16         117.45         292.02
+######## FA 256,16,2,1024,8192,12
+FA_BENCH D=256 H=16 Hkv=2 N=1024 Nkv=8192 nth=12: 226842.2 us per call
+   op                                        calls       ms   IPC  cyc/call       stall_be       stall_fe     l1d_refill     l2d_refill    GB/s
+   FLASH_ATTN_EXT[f32]|t0                       24  5399.27  1.49 448899406           0.57           0.01     5371529.58     2519390.17     2.9
+   FLASH_ATTN_EXT[f32]                          24  5167.90  1.49 429857593           0.57           0.01     5112929.25     2297539.15    32.8
+   op                                        calls       ms   IPC  cyc/call l1d_tlb_refill l2d_tlb_refill l1i_tlb_refill     l1i_refill
+   FLASH_ATTN_EXT[f32]|t0                       24  5423.39  1.49 450679653       20888.71         171.17         160.50         630.12
+   FLASH_ATTN_EXT[f32]                          24  5172.89  1.49 430247992       20511.39         160.65         104.91         510.38
+== done
