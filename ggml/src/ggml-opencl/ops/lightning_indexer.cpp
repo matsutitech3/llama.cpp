@@ -48,8 +48,8 @@ void ggml_cl_lightning_indexer(ggml_backend_t backend, const ggml_tensor * src0,
     const bool tiled = tile_enabled && head_size == 128 && backend_ctx->has_khr_subgroup_shuffle && n_heads < 32 && (n_tokens >= 8 || (decode_tile && n_tokens >= 1));
     if (tiled) { use_shuffle = 2; }
     // Register-tiled prefill kernel for the 4-head pooled indexer: 32 keys x 32 tokens per work-group, K and Q staged
-    // through local memory, no shuffles (GGML_OCL_INDEXER_REG=1, default off).
-    static const bool reg_enabled = []() { const char * e = getenv("GGML_OCL_INDEXER_REG"); return e && atoi(e) != 0; }();
+    // through local memory, no shuffles (GGML_OCL_INDEXER_REG=0 turns it off; kept after the campaign A/B: 6x kernel, +11% pp at 32k, +24% at 64k).
+    static const bool reg_enabled = []() { const char * e = getenv("GGML_OCL_INDEXER_REG"); return !e || atoi(e) != 0; }();
     const bool reg4 = reg_enabled && head_size == 128 && n_heads == 4 && n_tokens >= 16;
     if (reg4) { kernel = backend_ctx->lightning_indexer.kernel_lightning_indexer_reg4; }
     // BF16 tensors are stored as F16 on the device.
