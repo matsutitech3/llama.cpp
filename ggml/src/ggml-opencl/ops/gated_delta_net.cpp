@@ -1,6 +1,16 @@
 #include "../cl-common.h"
 #include "../ops.h"
 
+// columns per lane group in prompt processing mode, 4 by default
+static int gdn_pp_cpl() {
+    static const int v = [] {
+        const char * e = getenv("GGML_OCL_GDN_CPL");
+        const int c = e ? atoi(e) : 4;
+        return (c == 2 || c == 4 || c == 8) ? c : 4;
+    }();
+    return v;
+}
+
 void ggml_cl_load_kernels_gated_delta_net(ggml_backend_opencl_context * backend_ctx) {
     cl_int err;
     const std::string & compile_opts = backend_ctx->kernel_compile_opts;
@@ -56,7 +66,7 @@ void ggml_cl_load_kernels_gated_delta_net(ggml_backend_opencl_context * backend_
             }
             for (int kda = 0; kda < 2; kda++) {
                 for (int tgpp = 0; tgpp < 2; tgpp++) {
-                    const int cpl = (tgpp == 0) ? 1 : 4;
+                    const int cpl = (tgpp == 0) ? 1 : gdn_pp_cpl();
                     const int spw  = (tgpp == 0) ? 1 : 1;
 
                     std::string opts = compile_opts;
@@ -181,7 +191,7 @@ void ggml_cl_gated_delta_net(ggml_backend_t backend, ggml_tensor * dst, const gg
     // for S_v=128.
     // Empirically found that when spw=1, we get the best performance for both tg and pp
     const int tgpp = (n_tokens == 1) ? 0 : 1;
-    const int cpl  = (tgpp == 0) ? 1 : 4;
+    const int cpl  = (tgpp == 0) ? 1 : gdn_pp_cpl();
     // spw needs adjustment when S_v != 128
     const int spw  = (tgpp == 0) ? 1 : 1;
 
