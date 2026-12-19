@@ -1135,6 +1135,21 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVQ)
+  # dsVO (pp2048 -ub 1024 op profile, thread 0, 9.59 s): MUL_MAT_ID gate/up 1099 ms, dense 1048, CUSTOM (hc) 958, FA 1119
+  # (1.5-2.4 TOPS), GDN 676, MoE down 654, PLE GET_ROWS 510 (direct I/O), and SET_ROWS with 1.3 ms of work but 497 ms of
+  # barrier wait (absent at pp512). Noise: pp2048 802.8 / 801.1 (sd <= 1), pp512 873.4 / 880.7. Where does the SET_ROWS wait
+  # come from, and how much of each op is imbalance vs useful work? (1) GGML_TL timeline of pp2048 -ub 1024, graphs 2 and 4
+  # (the second ubatch sees nkv 2048); (2) GGML_HC_PP_PROF phase split                                                  ~8 min
+  T=a64fx/tools/tl-analyze.py; D=/tmp/dsvq-$$; mkdir -p $D
+  for K in 2 4; do echo "######## timeline pp2048 -ub 1024, graph $K"
+    GGML_TL=$K GGML_TL_FILE=$D/tl$K.csv timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 1 > /dev/null 2>&1
+    [ -s $D/tl$K.csv ] || { echo "   no timeline file"; continue; }
+    python3 $T tl $D/tl$K.csv 2>&1 | sed -n '1,5p;/^== by op/,/^== node span/p' | head -n 34
+    python3 $T tl $D/tl$K.csv 2>&1 | sed -n '/^== work per thread/,/^== work per CMG/p;/^== top 20 nodes/,$p' | head -n 26; done
+  echo "######## GGML_HC_PP_PROF pp2048 -ub 1024"
+  GGML_HC_PP_PROF=1 timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 1 2>&1 >/dev/null | grep -A5 "GGML_HC_PP_PROF" | tail -n 6
+  rm -rf $D ;;
 dsVP)
   # Survey (LLVM A64FX scheduling model; syoyo's A64FX int8 SDOT notes, 90% of peak): DUP/MOV immediate runs on FLA only,
   # MOVPRFX is a separate FL op (not fused). ASM 6 spends 24 MOV #0 (FLA) + 32 MOVPRFX per 64-block: ~10% of its FL ops, and
