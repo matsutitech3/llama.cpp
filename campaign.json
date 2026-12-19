@@ -1,0 +1,18 @@
+[
+ {
+  "tag": "ix1",
+  "title": "Register-tiled lightning indexer (4 heads, 32x32 tile)",
+  "commit": "f4d7171",
+  "flag": "GGML_OCL_INDEXER_REG=1",
+  "gate": "not run",
+  "gate_ok": false,
+  "micro": {},
+  "micro_speedup": null,
+  "kld": null,
+  "top": null,
+  "off": {},
+  "on": {},
+  "bench_gain": {},
+  "verdict": "PENDING"
+ }
+]

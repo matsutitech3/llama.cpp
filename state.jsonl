@@ -20,3 +20,8 @@
 {"id":"bench-d8192-g1-r2","note":"","metrics":{"gather_seen":true,"std":0.408298,"depth":8192,"tps":293.394106},"secs":65.9,"end":"2026-12-19T15:35:56.6320973+09:00","status":"ok"}
 {"id":"bench-d8192-g0-r2","note":"","metrics":{"gather_seen":false,"std":0.458522,"depth":8192,"tps":288.438059},"secs":66.9,"end":"2026-12-19T15:37:03.5092549+09:00","status":"ok"}
 {"id":"bench-d16384-g1-r2","note":"","metrics":{"gather_seen":true,"std":0.043892,"depth":16384,"tps":283.543822},"secs":95.7,"end":"2026-12-19T15:38:39.2958088+09:00","status":"ok"}
+{"id":"bench-d16384-g0-r2","note":"","metrics":{"gather_seen":false,"std":0.574685,"depth":16384,"tps":256.825487},"secs":98.9,"end":"2026-12-19T15:40:18.2074080+09:00","status":"ok"}
+{"id":"bench-d32768-g1-r2","note":"","metrics":{"gather_seen":true,"std":1.173818,"depth":32768,"tps":260.677587},"secs":158,"end":"2026-12-19T15:42:56.2616336+09:00","status":"ok"}
+{"id":"perf-indexer-base","note":"","metrics":{"head":"Testing 2 devices\r\n\r\nBackend 1/2: GPUOpenCL\r\n  Device description: Qualcomm(R) Adreno(TM) X2-90 GPU\r\n  Device memory: 24379 MB (23355 MB free)\r\n\r\n  LIGHTNING_IN","gather_seen":false,"chars":1565},"secs":14.6,"end":"2026-12-19T15:43:10.8496168+09:00","status":"ok"}
+{"id":"bench-d32768-g0-r2","note":"","metrics":{"gather_seen":false,"std":0.376161,"depth":32768,"tps":213.385042},"secs":171.2,"end":"2026-12-19T15:46:02.0397315+09:00","status":"ok"}
+{"id":"bench-d65536-g0-r1","note":"","metrics":{"gather_seen":false,"std":0,"depth":65536,"tps":141.370339},"secs":347.2,"end":"2026-12-19T15:51:49.3047844+09:00","status":"ok"}

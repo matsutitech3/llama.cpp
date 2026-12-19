@@ -1,16 +1,17 @@
 # QSA gather attention benchmark (live)
 
-_Updated 2026-12-19 15:39 JST. Fork branch `exp-smalln` of llama.cpp, OpenCL backend, Snapdragon X2 Elite Extreme (Adreno X2-90), Qwen4-35B-A3B iq4_nl, hybrid prefill, repack on, ub 1024._
+_Updated 2026-12-19 15:56 JST. Fork branch `exp-smalln` of llama.cpp, OpenCL backend, Snapdragon X2 Elite Extreme (Adreno X2-90), Qwen4-35B-A3B iq4_nl, hybrid prefill, repack on, ub 1024._
 
 ![prefill speed](speed.png)
 
 | KV depth | gather off | gather on | speedup | rounds |
 |---|---|---|---|---|
 | 8192 | 287.5 | 293.1 | +2.0% | 2/2 |
-| 16384 | 256.3 | 283.5 | +10.6% | 1/2 |
-| 32768 | 212.9 | 261.8 | +23.0% | 1/1 |
+| 16384 | 256.6 | 283.5 | +10.5% | 2/2 |
+| 32768 | 213.1 | 261.3 | +22.6% | 2/2 |
+| 65536 | 141.4 |  |  | 1/0 |
 
-**Progress:** 19 / 27 jobs done (70%). Running: pp2048 depth 16384 gather 0 round 2. Estimated remaining: 23 min. State: running.
+**Progress:** 24 / 52 jobs done (46%). Running: pp2048 depth 65536 gather 1. Estimated remaining: 67 min. State: running.
 
 ## Correctness gates
 
@@ -45,10 +46,35 @@ _Updated 2026-12-19 15:39 JST. Fork branch `exp-smalln` of llama.cpp, OpenCL bac
 | pp2048 depth 8192 gather 1 round 2 | done | 1.1 min | 293.4 tok/s (sd 0.4) |
 | pp2048 depth 8192 gather 0 round 2 | done | 1.1 min | 288.4 tok/s (sd 0.5) |
 | pp2048 depth 16384 gather 1 round 2 | done | 1.6 min | 283.5 tok/s (sd 0.0) |
-| pp2048 depth 16384 gather 0 round 2 | running | | |
-| pp2048 depth 32768 gather 1 round 2 | pending | | |
-| pp2048 depth 32768 gather 0 round 2 | pending | | |
-| pp2048 depth 65536 gather 0 | pending | | |
-| pp2048 depth 65536 gather 1 | pending | | |
+| pp2048 depth 16384 gather 0 round 2 | done | 1.6 min | 256.8 tok/s (sd 0.6) |
+| pp2048 depth 32768 gather 1 round 2 | done | 2.6 min | 260.7 tok/s (sd 1.2) |
+| indexer microbench (perf), baseline kernel | done | 0.2 min | 1565 chars, prompt 0.0 tok/s |
+| pp2048 depth 32768 gather 0 round 2 | done | 2.9 min | 213.4 tok/s (sd 0.4) |
+| pp2048 depth 65536 gather 0 | done | 5.8 min | 141.4 tok/s (sd 0.0) |
+| pp2048 depth 65536 gather 1 | running | | |
+| [ix1] backend-op tests, candidate on | pending | | |
+| [ix1] microbench, candidate off | pending | | |
+| [ix1] microbench, candidate on | pending | | |
+| [ix1] KLD vs dense baseline, candidate on | pending | | |
+| [ix1] pp2048 depth 32768 candidate off | pending | | |
+| [ix1] pp2048 depth 32768 candidate on | pending | | |
+| [ix1] pp2048 depth 65536 candidate off | pending | | |
+| [ix1] pp2048 depth 65536 candidate on | pending | | |
+| pp2048 depth 8192 gather 0 round 3 | pending | | |
+| pp2048 depth 8192 gather 1 round 3 | pending | | |
+| pp2048 depth 16384 gather 0 round 3 | pending | | |
+| pp2048 depth 16384 gather 1 round 3 | pending | | |
+| pp2048 depth 32768 gather 0 round 3 | pending | | |
+| pp2048 depth 32768 gather 1 round 3 | pending | | |
+| pp2048 depth 8192 gather 1 round 4 | pending | | |
+| pp2048 depth 8192 gather 0 round 4 | pending | | |
+| pp2048 depth 16384 gather 1 round 4 | pending | | |
+| pp2048 depth 16384 gather 0 round 4 | pending | | |
+| pp2048 depth 32768 gather 1 round 4 | pending | | |
+| pp2048 depth 32768 gather 0 round 4 | pending | | |
+| pp2048 depth 4096 gather 0 round 1 | pending | | |
+| pp2048 depth 4096 gather 1 round 1 | pending | | |
+| pp2048 depth 131072 gather 0 | pending | | |
+| pp2048 depth 131072 gather 1 | pending | | |
 
 Raw results: [state.jsonl](state.jsonl). Each bench job is one llama-bench run with 2 repetitions (64k depth: 1).
