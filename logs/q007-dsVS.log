@@ -1,0 +1,68 @@
+== node fx18.cloud.r-ccs.riken.jp part dsVS commit 6208187 dsVR: FA padding accepted; dsVS (per-op PMU counters) queued as q007
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:59:46 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-19_14:33:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 9603 s ago)
+== stage: untimed load took 28 s
+######## GGML_PMU=1 pp2048 -ub 1024 (skip 2 graphs)
+GGML_PMU: wrote /tmp/dsvs-2815285/pmu1.csv
+== hardware counters by op (48 threads). Rows without |t0: per thread per call, ms = thread time / nth.
+   Rows with |t0: thread 0 alone, per call, ms = thread 0 time. stall_* = fraction of cycles; others = count per call.
+   op                                        calls       ms   IPC  cyc/call       stall_be       stall_fe     l1d_refill     l2d_refill    GB/s
+   MUL_MAT_ID[q4_g64] M=512|fused               78   315.86  1.67   8043720           0.49           0.03      197304.21       42967.45   130.4
+   op                                        calls       ms   IPC  cyc/call       stall_be       stall_fe     l1d_refill     l2d_refill    GB/s
+   MUL_MAT_ID[q4_g64] M=512|fused               78   315.86  1.67   8043720           0.49           0.03      197304.21       42967.45   130.4
+   MUL_MAT_ID[q4_g64] M=512|fused|t0            78   313.41  1.69   7980296           0.48           0.03      199195.42       46312.32     3.0
+   MUL_MAT[q4_g64] M=12288                      60   300.62  1.94   9953833           0.45           0.01      253753.31       24061.54    59.0
+   MUL_MAT[q4_g64] M=12288|t0                   60   300.07  1.95   9927134           0.45           0.01      252499.98       26480.75     1.4
+   FLASH_ATTN_EXT[f32]|t0                       20   288.46  1.05  28735184           0.70           0.01      473357.90       58725.30     1.0
+   FLASH_ATTN_EXT[f32]                          20   287.19  1.05  28609707           0.70           0.01      465399.87       49341.32    42.2
+   CUSTOM[f32]                                 159   264.74  1.35   3289850           0.56           0.02       62725.06       15523.68   114.6
+   CUSTOM[f32]|t0                              159   259.77  1.34   3222316           0.56           0.02       60800.42       16956.25     2.7
+   MUL_MAT_ID[q4_g64] M=2048|t0                 78   189.74  1.48   4799533           0.52           0.05       86964.99       27355.23     2.9
+   MUL_MAT_ID[q4_g64] M=2048                    78   188.70  1.45   4778147           0.53           0.05       84852.74       25042.02   127.2
+   GATED_DELTA_NET[f32]                         60   186.94  1.31   6179316           0.60           0.01       58904.11       22304.92    88.0
+   GATED_DELTA_NET[f32]|t0                      60   177.55  1.28   5858382           0.60           0.01       62296.58       21255.23     1.8
+   MUL_MAT[q4_g64] M=2048                      160   155.65  1.94   1914769           0.43           0.02       47175.18       10302.36   130.1
+   MUL_MAT[q4_g64] M=2048|t0                   160   152.25  1.94   1869502           0.43           0.02       46391.49       11354.66     3.1
+   GET_ROWS[q4_g64]|t0                           4   108.64  0.61    174216           0.62           0.07        1259.25        1283.00     0.0
+   GET_ROWS[q4_g64]                              4   108.11  0.57    183795           0.64           0.08        1241.31        1228.33     0.6
+   MUL_MAT[q4_g64] M=8192                       22    73.10  1.96   6594582           0.44           0.01      169739.78       14235.55    52.6
+   MUL_MAT[q4_g64] M=8192|t0                    22    71.08  1.97   6408096           0.44           0.01      164828.36       15130.91     1.2
+   DCONV_CAUSAL[f32]                            62    65.71  0.43   2083736           0.79           0.02       52475.44        8277.47    96.0
+   DCONV_CAUSAL[f32]|t0                         62    63.39  0.51   2003024           0.76           0.02       50174.31        8198.31     2.1
+   GET_ROWS[q4_g64]|bar|t0                       4    59.05  0.31  28941960           0.78           0.00          26.50           3.50     0.0
+   DSV4_HC_POST_X[f32]                         157    48.99  0.91    594880           0.57           0.02        6976.91        6974.17   274.6
+   MUL_MAT[f32] M=256                           78    48.08  1.01   1211150           0.63           0.03       84301.80        3497.77    69.7
+######## GGML_PMU=3 pp2048 -ub 1024 (skip 2 graphs)
+GGML_PMU: wrote /tmp/dsvs-2815285/pmu3.csv
+== hardware counters by op (48 threads). Rows without |t0: per thread per call, ms = thread time / nth.
+   Rows with |t0: thread 0 alone, per call, ms = thread 0 time. stall_* = fraction of cycles; others = count per call.
+   op                                        calls       ms   IPC  cyc/call l1d_tlb_refill l2d_tlb_refill l1i_tlb_refill     l1i_refill
+   MUL_MAT_ID[q4_g64] M=512|fused               78   315.80  1.67   8044393        7756.33         591.94          18.85         217.38
+   op                                        calls       ms   IPC  cyc/call l1d_tlb_refill l2d_tlb_refill l1i_tlb_refill     l1i_refill
+   MUL_MAT_ID[q4_g64] M=512|fused               78   315.80  1.67   8044393        7756.33         591.94          18.85         217.38
+   MUL_MAT_ID[q4_g64] M=512|fused|t0            78   311.72  1.68   7939539        7735.31         590.99          18.09         223.23
+   MUL_MAT[q4_g64] M=12288                      60   301.14  1.94   9972599       11912.25         856.95          23.56         108.01
+   MUL_MAT[q4_g64] M=12288|t0                   60   300.55  1.94   9949729       11848.05         885.97          23.40         113.90
+   FLASH_ATTN_EXT[f32]|t0                       20   288.87  1.05  28785581       50648.95         119.95          27.80         110.00
+   FLASH_ATTN_EXT[f32]                          20   286.55  1.05  28546014       50240.36         113.29          29.55         109.62
+   CUSTOM[f32]                                 159   265.19  1.35   3293552        3251.11         247.83          19.85         125.34
+   CUSTOM[f32]|t0                              159   260.87  1.33   3236264        3174.04         221.13          19.84         124.86
+   MUL_MAT_ID[q4_g64] M=2048                    78   188.90  1.45   4782713       21782.36        1753.44          25.94         208.70
+   MUL_MAT_ID[q4_g64] M=2048|t0                 78   188.77  1.46   4781110       21919.51        1763.49          25.69         216.33
+   GATED_DELTA_NET[f32]                         60   187.03  1.31   6182169       11765.16         976.48          13.96         139.40
+   GATED_DELTA_NET[f32]|t0                      60   184.50  1.23   6094475       11886.70         963.42          17.05         159.88
+   MUL_MAT[q4_g64] M=2048                      160   155.60  1.94   1913731         381.27          62.28          21.80         107.28
+   MUL_MAT[q4_g64] M=2048|t0                   160   152.37  1.93   1870388         368.31          58.08          21.93         113.37
+   GET_ROWS[q4_g64]|t0                           4   115.18  0.60    176269          92.00          23.00          19.75          89.75
+   GET_ROWS[q4_g64]                              4   109.09  0.58    182806          87.19          24.43          19.19          87.15
+   MUL_MAT[q4_g64] M=8192                       22    72.98  1.96   6592316        4900.82         181.32          22.40         110.71
+   MUL_MAT[q4_g64] M=8192|t0                    22    71.04  1.96   6412890        4752.36         170.23          22.05         115.82
+   DCONV_CAUSAL[f32]                            62    65.67  0.43   2083377         200.16          47.26           9.64          48.94
+   DCONV_CAUSAL[f32]|t0                         62    62.53  0.52   1974456         175.19          48.97           9.74          50.27
+   GET_ROWS[q4_g64]|bar|t0                       4    52.21  0.31  25598762         461.50           0.25         302.00          25.00
+   DSV4_HC_POST_X[f32]                         157    48.89  0.91    594200          65.56          26.14          10.54          23.56
+   MUL_MAT[f32] M=256                           78    48.11  1.01   1210960         287.57          21.54          15.98          64.61
+== done
