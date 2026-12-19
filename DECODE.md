@@ -39,3 +39,26 @@ Deep context in the server: 38.65 at 31K, 35.5 at 60K (bench 37.9 and 32.5 at 32
 
 ## Verdicts
 keep: fast top-k (CPU, default on). revert: lut0, lut2, lut3, pf1, pf2, pd, tab (LUT4, exact but 210.6 vs 323.7). discarded: fused gather (slower).
+
+## Power overlay A/B (Balanced vs Best performance, overlay restored afterwards)
+| test | Balanced | Best performance |
+|---|---|---|
+| llama-server decode, prod preset (steady) | 44.62 | 44.58 |
+| llama-server first decode after start | 39.8 | 40.5 |
+| llama-bench decode, depth 0 | 45.07 | 46.55 |
+| llama-bench decode, depth 32K | 35.23 (sd 2.2) | 38.15 (sd 0.9) |
+Conclusion: the overlay does not explain a server-vs-bench gap (server decode identical); it helps llama-bench decode by about 3% at depth 0 and about 8% at 32K (noisy).
+
+## lm_head Q6_K -> Q5_K (output.weight only, separate model copy, production untouched)
+| metric | Q6_K (production) | Q5_K |
+|---|---|---|
+| KLD (2 chunks, 16K) | 0.005978 | 0.006868 (+14.9%) |
+| top-1 agreement | 98.334% | 98.157% |
+| bench decode depth 0, two paired runs | 44.55, 45.45 | 47.08, 46.75 (+4.2%) |
+| bench decode depth 32K | 37.9 | 37.88 |
+| server decode (steady) | 44.6 | 44.4 |
+| bench prefill pp2048 | 322.6 | 272.5 (-15%) |
+| server prefill | 307.0 | 259.7 (-15%) |
+| greedy 80-token text | identical | identical |
+Verdict: reject. Prefill drops 15%, server decode does not improve, KLD rises 15%.
+(A first copy of the model was corrupt: 32-bit fseek in my copy tool. Its numbers were discarded; the second copy was verified tensor-by-tensor against the original.)
