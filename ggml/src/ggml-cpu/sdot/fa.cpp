@@ -10,6 +10,7 @@
 bool   ggml_fa_sve_eligible(const struct ggml_tensor *) { return false; }
 size_t ggml_fa_sve_wsize(const struct ggml_tensor *, int) { return 0; }
 void   ggml_fa_sve_compute(const struct ggml_compute_params *, struct ggml_tensor *) {}
+bool   ggml_li_sve_try(const struct ggml_compute_params *, struct ggml_tensor *) { return false; }
 #else
 
 #include "ggml-cpu-impl.h"
@@ -106,7 +107,8 @@ static std::atomic<int64_t> g_fa_next[8];
 // first) and walk the same KV tiles at about the same pace, so a tile comes from HBM into that CMG's L2 once for 12 units.
 // dsVV (pp8192): FA falls to 2.1 TFLOPS at Nkv 5-8k (3.5 at 2k): one head's f32 K + V is 21 MB at 8k, and units streamed it
 // independently. GGML_SDOT_FA_SB=0: dynamic queue per head
-static bool fa_sb_on() { static const int v = getenv("GGML_SDOT_FA_SB") ? atoi(getenv("GGML_SDOT_FA_SB")) : 1; return v != 0; }
+// dsVW: no gain (FA per call unchanged at 8k): off by default
+static bool fa_sb_on() { static const int v = getenv("GGML_SDOT_FA_SB") ? atoi(getenv("GGML_SDOT_FA_SB")) : 0; return v != 0; }
 
 // partial results of the KV-split units: per unit [RQ] max, [RQ] sum, [RQ][DV] unnormalized output
 static int64_t fa_nsplit(const fa_cfg & c, int nth) {
@@ -185,6 +187,37 @@ static inline __attribute__((always_inline)) void fa_t_pv(float * OT, const floa
     }
     UNR for (int cc = 0; cc < JB; cc++) { svst1_f32(p, OT + cc * 32, acc[cc][0]); svst1_f32(p, OT + cc * 32 + 16, acc[cc][1]); }
 }
+// QK over a slice [d0, d0 + dn) of the head dimension: partial sums kept in ST between slices (exact f32 store / load, same
+// addition order as one pass: bit-identical). GGML_SDOT_FA_T_DC=64: the 32 KB Q^T is read 64 rows (8 KB) at a time, so a
+// slice stays in L1 across the 8 KV-row blocks of a tile instead of being re-read from L2 per block (O^T, the K / V streams and
+// Q^T together exceed the 64 KB L1)
+template <int JB>
+static inline __attribute__((always_inline)) void fa_t_qk_part(float * ST, const float * QT, const float * kr0, int64_t KR, int64_t dn,
+                                                              bool first, bool last, float scale, const float * MT, bool mt) {
+    const svbool_t p = svptrue_b32();
+    v_f32 acc[JB][2];
+    UNR for (int jj = 0; jj < JB; jj++) {
+        acc[jj][0] = first ? svdup_n_f32(0.0f) : svld1_f32(p, ST + jj * 32);
+        acc[jj][1] = first ? svdup_n_f32(0.0f) : svld1_f32(p, ST + jj * 32 + 16);
+    }
+    for (int64_t d = 0; d < dn; d++) {
+        const v_f32 a0 = svld1_f32(p, QT + d * 32), a1 = svld1_f32(p, QT + d * 32 + 16);
+        UNR for (int jj = 0; jj < JB; jj++) {
+            const v_f32 b = svdup_n_f32(kr0[(size_t) jj * KR + d]);
+            acc[jj][0] = svmla_f32_x(p, acc[jj][0], a0, b);
+            acc[jj][1] = svmla_f32_x(p, acc[jj][1], a1, b);
+        }
+    }
+    UNR for (int jj = 0; jj < JB; jj++) {
+        v_f32 s0 = acc[jj][0], s1 = acc[jj][1];
+        if (last) {
+            s0 = svmul_n_f32_x(p, s0, scale); s1 = svmul_n_f32_x(p, s1, scale);
+            if (mt) { s0 = svadd_f32_x(p, s0, svld1_f32(p, MT + jj * 32)); s1 = svadd_f32_x(p, s1, svld1_f32(p, MT + jj * 32 + 16)); }
+        }
+        svst1_f32(p, ST + jj * 32, s0); svst1_f32(p, ST + jj * 32 + 16, s1);
+    }
+}
+static int fa_t_dc() { static const int v = getenv("GGML_SDOT_FA_T_DC") ? atoi(getenv("GGML_SDOT_FA_T_DC")) : 0; return v > 0 ? v : 0; }
 static int fa_t_blk() { static const int v = getenv("GGML_SDOT_FA_T_BLK") ? atoi(getenv("GGML_SDOT_FA_T_BLK")) : 8; return v == 12 ? 12 : 8; }
 }  // namespace
 
@@ -540,7 +573,14 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
                 mt = true;
             }
             // ---- S^T = scale * (Q K^T)^T (+ MT): blocks of 8 or 12 KV rows x 2 lane vectors
-            if (fa_t_blk() == 12) {
+            if (fa_t_dc() > 0 && fa_t_dc() < DK) {
+                const int64_t dc = fa_t_dc();
+                for (int64_t d0 = 0; d0 < DK; d0 += dc) {
+                    const int64_t dn = std::min<int64_t>(dc, DK - d0);
+                    for (int jb = 0; jb < KVT; jb += 8)
+                        fa_t_qk_part<8>(ST + jb * 32, QT + d0 * 32, kf + (size_t) (ic + jb) * KR + d0, KR, dn, d0 == 0, d0 + dn >= DK, c.scale, MT + jb * 32, mt);
+                }
+            } else if (fa_t_blk() == 12) {
                 int jb = 0;
                 for (; jb + 12 <= KVT; jb += 12) fa_t_qk<12>(ST + jb * 32, QT, kf + (size_t) (ic + jb) * KR, KR, DK, c.scale, MT + jb * 32, mt);
                 for (; jb < KVT; jb += 4) fa_t_qk<4>(ST + jb * 32, QT, kf + (size_t) (ic + jb) * KR, KR, DK, c.scale, MT + jb * 32, mt);
@@ -664,4 +704,87 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
         finish_row(qb, kvh, (int) r, orow, Mx, L);
     }
 }
+// LI-T (GGML_LI_T=1): one token at a time, the heads as vector lanes (NV vectors of 16), JB key rows per block with broadcast
+// loads: per (token, key) one horizontal sum instead of n_head dot products each ending in its own reduction (+ call). dsVV
+// (pp8192): LIGHTNING_INDEXER 1.33 s of 23.3 s. Tokens are split over threads; the pooled keys (f32) stay in L2.
+typedef v_f32 li_f32;
+template <int NV>
+static void li_t_token(const float * QT, int64_t D, const float * kb, size_t kstride, const float * wv, const ggml_fp16_t * mrow,
+                       float * drow, int64_t nkv) {
+    constexpr int JB = NV == 1 ? 16 : NV == 2 ? 8 : NV == 3 ? 5 : 4;
+    const svbool_t p = svptrue_b32();
+    li_f32 w[NV];
+    for (int v = 0; v < NV; v++) w[v] = svld1_f32(p, wv + 16 * v);
+    for (int64_t i0 = 0; i0 < nkv; i0 += JB) {
+        const int jn = (int) std::min<int64_t>(JB, nkv - i0);
+        bool any = false;
+        for (int jj = 0; jj < jn; jj++) if (GGML_CPU_FP16_TO_FP32(mrow[i0 + jj]) != -INFINITY) { any = true; break; }
+        if (!any) { for (int jj = 0; jj < jn; jj++) drow[i0 + jj] = -INFINITY; continue; }
+        li_f32 acc[JB][NV];
+        for (int jj = 0; jj < JB; jj++) for (int v = 0; v < NV; v++) acc[jj][v] = svdup_n_f32(0.0f);
+        const float * k0 = kb + (size_t) i0 * kstride;
+        if (jn == JB) {
+            for (int64_t d = 0; d < D; d++) {
+                li_f32 q[NV];
+                for (int v = 0; v < NV; v++) q[v] = svld1_f32(p, QT + d * 16 * NV + 16 * v);
+                for (int jj = 0; jj < JB; jj++) {
+                    const li_f32 b = svdup_n_f32(k0[(size_t) jj * kstride + d]);
+                    for (int v = 0; v < NV; v++) acc[jj][v] = svmla_f32_x(p, acc[jj][v], q[v], b);
+                }
+            }
+        } else {
+            for (int64_t d = 0; d < D; d++) {
+                li_f32 q[NV];
+                for (int v = 0; v < NV; v++) q[v] = svld1_f32(p, QT + d * 16 * NV + 16 * v);
+                for (int jj = 0; jj < jn; jj++) {
+                    const li_f32 b = svdup_n_f32(k0[(size_t) jj * kstride + d]);
+                    for (int v = 0; v < NV; v++) acc[jj][v] = svmla_f32_x(p, acc[jj][v], q[v], b);
+                }
+            }
+        }
+        for (int jj = 0; jj < jn; jj++) {
+            const float mv = GGML_CPU_FP16_TO_FP32(mrow[i0 + jj]);
+            if (mv == -INFINITY) { drow[i0 + jj] = -INFINITY; continue; }
+            li_f32 sv = svmul_f32_x(p, svmax_n_f32_x(p, acc[jj][0], 0.0f), w[0]);
+            for (int v = 1; v < NV; v++) sv = svmla_f32_x(p, sv, svmax_n_f32_x(p, acc[jj][v], 0.0f), w[v]);
+            drow[i0 + jj] = svaddv_f32(p, sv) + mv;
+        }
+    }
+}
+extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
+    static const bool on = getenv("GGML_LI_T") && atoi(getenv("GGML_LI_T")) != 0;
+    const ggml_tensor * q = dst->src[0], * k = dst->src[1], * w = dst->src[2], * m = dst->src[3];
+    const int64_t D = q->ne[0], H = q->ne[1], T = q->ne[2], S = q->ne[3], NKV = k->ne[2];
+    if (!on || k->type != GGML_TYPE_F32 || k->nb[0] != sizeof(float) || H > 64 || H < 1) return false;
+    const int NV = (int) ((H + 15) / 16);
+    const int ith = params->ith, nth = params->nth;
+    float * QT = (float *) params->wdata + (size_t) ith * (D * 16 * NV + 16 * NV + 64);
+    float * wv = QT + D * 16 * NV;
+    const int64_t NT = S * T;
+    for (int64_t it = (NT * ith) / nth; it < (NT * (ith + 1)) / nth; it++) {
+        const int64_t s = it / T, t = it % T;
+        for (int64_t h = 0; h < 16 * NV; h++) {
+            if (h < H) {
+                const float * qr = (const float *) ((const char *) q->data + h * q->nb[1] + t * q->nb[2] + s * q->nb[3]);
+                for (int64_t d = 0; d < D; d++) QT[d * 16 * NV + h] = qr[d];
+                wv[h] = ((const float *) ((const char *) w->data + t * w->nb[1] + s * w->nb[3]))[h];
+            } else {
+                for (int64_t d = 0; d < D; d++) QT[d * 16 * NV + h] = 0.0f;
+                wv[h] = 0.0f;
+            }
+        }
+        const float * kb = (const float *) ((const char *) k->data + s * k->nb[3]);
+        const size_t kstride = k->nb[2] / sizeof(float);
+        const ggml_fp16_t * mrow = (const ggml_fp16_t *) ((const char *) m->data + t * m->nb[1] + (s % m->ne[3]) * m->nb[3]);
+        float * drow = (float *) ((char *) dst->data + t * dst->nb[1] + s * dst->nb[3]);
+        switch (NV) {
+            case 1: li_t_token<1>(QT, D, kb, kstride, wv, mrow, drow, NKV); break;
+            case 2: li_t_token<2>(QT, D, kb, kstride, wv, mrow, drow, NKV); break;
+            case 3: li_t_token<3>(QT, D, kb, kstride, wv, mrow, drow, NKV); break;
+            default: li_t_token<4>(QT, D, kb, kstride, wv, mrow, drow, NKV); break;
+        }
+    }
+    return true;
+}
+
 #endif  // FA_AVAILABLE

@@ -4,3 +4,4 @@ date	tag	what	pp512	pp2048_ub1024	pp4096_ub1024	pp8192_ub1024	verdict
 2026-12-19	dsVT	FA-T (rows as lanes)	892.1	852.9	775.0		accepted
 2026-12-19	dsVU	FA per-KV-head groups	898.7	860.2	780.7		accepted
 2026-12-19	dsVV	(defaults re-measured; 12-wide blocks rejected)		859.4	780.3	654.5	reference for pp8192
+2026-12-19	dsVW	FA CMG superblocks (no gain)	897.0	859.1	779.6	661.0	rejected

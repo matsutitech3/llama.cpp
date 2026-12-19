@@ -13276,9 +13276,11 @@ void ggml_compute_forward_fwht(const ggml_compute_params * params, ggml_tensor *
 
 // ggml_compute_forward_lightning_indexer
 
+
 void ggml_compute_forward_lightning_indexer(
         const ggml_compute_params * params,
         ggml_tensor * dst) {
+    if (ggml_li_sve_try(params, dst)) return;   // sdot/fa.cpp (built for 512-bit SVE): LI-T, GGML_LI_T=1
 
     const ggml_tensor * q = dst->src[0];
     const ggml_tensor * k = dst->src[1];

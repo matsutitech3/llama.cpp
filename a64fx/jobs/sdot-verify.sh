@@ -1135,6 +1135,30 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVX)
+  # dsVW: FA-T CMG superblocks no gain (pp8192 660.6 vs 662.0, per-call FA times identical): FA at long context is not HBM-
+  # bound; rejected (GGML_SDOT_FA_SB now default 0). Two independent
+  # switches, A/B'd separately:
+  # (A) GGML_SDOT_FA_T_DC=64: QK over 64-row slices of the head dimension (Q^T read 8 KB at a time, partial sums in ST);
+  #     bit-identical (emulator). (B) GGML_LI_T=1: LI-T lightning indexer, heads as vector lanes, one horizontal sum per
+  #     (token, key) instead of n_head dot-product calls; 1.33 s of 23.3 s at pp8192. test-li vs double reference OK
+  #     (rel 1e-7), not bit-identical: KLD. (1) test-li (stock, LI_T) with LI_BENCH; (2) pp2048 / pp4096 / pp8192 -ub 1024,
+  #     pp512: base / DC=64 / LI_T=1 / both / base; (3) op profile pp8192 with both (FA + LIGHTNING lines);
+  #     (4) KLD LI_T=1 vs stock                                                                                       ~45 min
+  for v in 0 1; do printf "== test-li GGML_LI_T=%s: " $v; GGML_LI_T=$v LI_BENCH_REPS=20 timeout -s KILL 900 $B/test-li 2>&1 | grep -E "LI_BENCH|ALL OK|FAIL" | tr '\n' ' '; echo; done
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1200 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dsvx-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dsvx-$$.err | sed 's/^/      /'; }; }
+  for a in "-p 8192 -b 8192 -ub 1024 -r 2" "-p 4096 -b 4096 -ub 1024 -r 2" "-p 2048 -b 2048 -ub 1024 -r 3" "-p 512 -b 512 -ub 512 -r 3"; do echo "== pp $a"
+    for e in "GGML_LI_T=0" "GGML_SDOT_FA_T_DC=64" "GGML_LI_T=1" "GGML_LI_T=1 GGML_SDOT_FA_T_DC=64" "GGML_LI_T=0"; do printf "   %-36s " "$e"; pp "$e" $a; done; done
+  rm -f /tmp/dsvx-$$.err
+  echo "== op profile pp8192 -ub 1024, GGML_LI_T=1 GGML_SDOT_FA_T_DC=64"
+  GGML_LI_T=1 GGML_SDOT_FA_T_DC=64 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 1200 $BENCH -p 8192 -b 8192 -ub 1024 -n 0 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /FLASH_ATTN|LIGHTNING|TOP_K|GGML_OP_PROF \(|TOTAL/) print L[j]}' | cut -c1-170
+  D=/tmp/dsvx-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 --chunks 8"
+  out=$(mktemp); env GGML_LI_T=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld > $out 2>&1
+  grep -E "Final estimate" $out | sed 's/.*Final/== base (stock indexer): Final/'; rm -f $out
+  out=$(mktemp); env GGML_LI_T=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence > $out 2>&1
+  echo "-- LI_T=1"; grep -E "Mean +KLD|Maximum KLD|Same top p" $out | sed 's/  */ /g; s/^/     /'; grep -qE "Mean +KLD" $out || tail -n 6 $out | sed 's/^/     /'; rm -f $out
+  rm -rf $D ;;
 dsVW)
   # dsVV: FA-T 12-wide blocks no gain (pp2048 857 vs 859, pp4096 776 vs 780, pp8192 652.7 vs 654.5): rejected, 8 stays.
   # pp8192 -ub 1024 profile (thread 0, 23.3 s): FA ~5.5 s (~24%) at only 2.1 TFLOPS for Nkv 5-8k (3.5 at 2k), MoE gate/up 2.3 s,

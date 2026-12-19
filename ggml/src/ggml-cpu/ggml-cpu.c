@@ -3405,6 +3405,8 @@ struct ggml_cplan ggml_graph_plan(
                         // temp buffer for dequantizing lightning indexer keys
                         const int64_t ne10 = node->src[1]->ne[0];
                         cur += sizeof(float)*ne10*n_tasks;
+                        // LI-T (ops.cpp): per thread Q^T [D][16*NV] + weights [16*NV] + slack, NV <= 4
+                        cur += sizeof(float)*(node->src[0]->ne[0]*64 + 64 + 64)*n_tasks;
                     } break;
                 default:
                     break;
