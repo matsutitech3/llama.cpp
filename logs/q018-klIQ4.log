@@ -1,0 +1,15 @@
+== node fx23.cloud.r-ccs.riken.jp part klIQ4 commit b371ad0 accuracy study: Q8_0 reference OOM (60 GB file, body > HBM) -> mmap with
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx23-root xfs, free 403G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_23:51:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_23:54:51 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_00:31:29 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 520971 s ago)
+== stage: untimed load took 28 s
+missing reference /home/users/satoshi.matsuoka/models/kld/q8-8x512.kld (run accQ8 first)
+##### build log tail (537500)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+2 warnings generated.
+b371ad0 accuracy study: Q8_0 reference OOM (60 GB file, body > HBM) -> mmap without repack, PLE on demand; requeue as q017 (reference) + q018 (KLD x4)
+== build done
