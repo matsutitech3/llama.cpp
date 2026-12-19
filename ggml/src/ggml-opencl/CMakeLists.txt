@@ -487,6 +487,7 @@ set(GGML_OPENCL_KERNELS
     mul_mm_q8_kq_p8
     mul_mm_q8_kq_p8_dk512
     flash_attn_q8_rows
+    fa_qsa_gather
     conv2d
     conv2d_f16_f32
     conv2_dw

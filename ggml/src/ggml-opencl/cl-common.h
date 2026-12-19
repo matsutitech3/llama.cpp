@@ -597,6 +597,9 @@ struct ggml_opencl_fa_kernels {
     cl_kernel kernel_fa_q8_rows_f32 = nullptr;
     cl_kernel kernel_mul_mm_q8_kq_p8 = nullptr;
     cl_kernel kernel_mul_mm_q8_kq_p8_dk512 = nullptr;
+    cl_kernel kernel_fa_sel_compact = nullptr;
+    cl_kernel kernel_fa_sel_qk = nullptr;
+    cl_kernel kernel_fa_sel_pv = nullptr;
     // generic prefill tile dims (f16 / f32 paths)
     std::map<std::pair<int, int>, int>       bm;
     std::map<std::pair<int, int>, int>       bn;
@@ -815,6 +818,10 @@ struct ggml_backend_opencl_context {
     ggml_cl_buffer prealloc_fa_k8_scale;
     ggml_cl_buffer prealloc_fa_q8;
     ggml_cl_buffer prealloc_fa_q8_scale;
+    ggml_cl_buffer prealloc_fa_sel_idx;
+    ggml_cl_buffer prealloc_fa_sel_cnt;
+    ggml_cl_buffer prealloc_fa_sel_sc;
+    ggml_cl_buffer prealloc_fa_sel_st;
 
 #ifdef GGML_OPENCL_USE_ADRENO_KERNELS
     ggml_cl_buffer prealloc_adreno_xmem_const;
@@ -1090,7 +1097,10 @@ struct ggml_backend_opencl_context {
                 fa.kernel_fa_q8_rows_f16,
                 fa.kernel_fa_q8_rows_f32,
                 fa.kernel_mul_mm_q8_kq_p8,
-                fa.kernel_mul_mm_q8_kq_p8_dk512
+                fa.kernel_mul_mm_q8_kq_p8_dk512,
+                fa.kernel_fa_sel_compact,
+                fa.kernel_fa_sel_qk,
+                fa.kernel_fa_sel_pv
         }) {
             if (kernel != nullptr) {
                 CL_CHECK(clReleaseKernel(kernel));
