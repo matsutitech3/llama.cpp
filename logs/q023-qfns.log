@@ -1,0 +1,34 @@
+== node fx04.cloud.r-ccs.riken.jp part qfns commit aef930b accuracy study results (Q4_G64 0.368 / Q4_K_M 0.386 / Q4_0 0.514 / IQ4_N
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 350G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_08:26:05 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_16:24:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 559802 s ago)
+== stage: untimed load took 27 s
+Testing q4_0
+ q4_0 absolute quantization error:    ok (0.001121)
+ q4_0 reference implementation error: ok (0.000000)
+ q4_0 dot product error:              ok (0.001142)
+Testing q8_0
+ q8_0 absolute quantization error:    ok (0.000074)
+ q8_0 reference implementation error: ok (0.000000)
+ q8_0 dot product error:              ok (0.000092)
+Testing q4_K
+ q4_K absolute quantization error:    ok (0.000982)
+ q4_K reference implementation error: ok (0.000000)
+ q4_K dot product error:              ok (0.002318)
+Testing iq4_nl
+iq4_nl absolute quantization error:    ok (0.001296)
+iq4_nl reference implementation error: ok (0.000000)
+iq4_nl dot product error:              ok (0.005155)
+Testing q4_g64
+q4_g64 absolute quantization error:    ok (0.000984)
+q4_g64 reference implementation error: ok (0.000000)
+q4_g64 dot product error:              ok (0.002649)
+  - q4_K
+ q4_K imatrix degenerate groups:      ok
+0 tests failed
+== done
