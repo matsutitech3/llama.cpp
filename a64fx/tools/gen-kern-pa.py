@@ -17,10 +17,14 @@ import sys
 
 def gen(tk, mode, batch=3):
     assert 1 <= tk <= 12
+    mode_full = mode
+    wpf = "p" in mode.split("_")[1:] if "_" in mode else False
+    cvf = "f" in mode.split("_")[1:] if "_" in mode else False
+    mode = mode.split("_")[0]
     na = 2 * tk
     L = []
     e = L.append
-    name = "kern_pa_%s_%d" % (mode, tk)
+    name = "kern_pa_%s_%d" % (mode_full, tk)
     def xb(t):          # base register for token t's record in the current half
         return ["%[xp]", "x10", "x11"][t // 4]
     def eb(t):          # base for token t's even record of the block being finished
@@ -42,6 +46,10 @@ def gen(tk, mode, batch=3):
     for o in range(0, 2 * tk * 64, 256):
         e("prfm pldl1keep, [%%[xp], #%d]" % (2 * tk * 64 + o))
     e("2:")
+    if wpf:   # the next 64-block's weights (2 x 512 B per tile) into L1
+        for o in (512, 768):
+            e("prfm pldl1keep, [%%[w0], #%d]" % o)
+            e("prfm pldl1keep, [%%[w1], #%d]" % o)
     e("add x10, %[xp], #256")
     e("add x11, %[xp], #512")
     if mode.startswith("staged"):
@@ -148,13 +156,15 @@ def gen(tk, mode, batch=3):
         e("ld1h {z27.s}, p0/z, [%[s1]]")
         e("fcvt z26.s, p0/m, z26.h")
         e("fcvt z27.s, p0/m, z27.h")
+        if cvf:
+            for u in range(na): e("scvtf z%d.s, p0/m, z%d.s" % (u, u))
         for t in range(tk):
             e("ld1rw {z30.s}, p0/z, [%s, #%d]" % (eb(t), (t & 3) * 64 + 36))   # d
             e("ld1rw {z31.s}, p0/z, [%s, #%d]" % (eb(t), (t & 3) * 64 + 40))   # ds
             for r in range(2):
                 u = 2 * t + r
                 b, i = rb(r * tk + t)
-                e("scvtf z%d.s, p0/m, z%d.s" % (u, u))
+                if not cvf: e("scvtf z%d.s, p0/m, z%d.s" % (u, u))
                 e("ld1w {z28.s}, p0/z, [%s, #%d, mul vl]" % (b, i))
                 e("fmul z29.s, z%d.s, z30.s" % (26 + r))
                 e("fmla z28.s, p0/m, z%d.s, z29.s" % u)
@@ -236,7 +246,7 @@ if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else "ggml/src/ggml-cpu/sdot/kern-pa.inc"
     s = HDR
     for tk in range(1, 13):
-        for m in ("chain", "staged", "chain2", "staged2"):
+        for m in ("chain", "staged", "chain2", "staged2", "chain2_p", "chain2_p_f"):
             s += func(tk, m)
     s += """
 typedef void (*kpa_fn)(const uint8_t *, const uint16_t *, int, const uint8_t *, float * const *, int, int, int, int, bool, int);
@@ -244,7 +254,9 @@ static const kpa_fn g_kpa_chain[12] = { %s };
 static const kpa_fn g_kpa_staged[12] = { %s };
 static const kpa_fn g_kpa_chain2[12] = { %s };
 static const kpa_fn g_kpa_staged2[12] = { %s };
-""" % tuple(", ".join("&kern_pa_%s_%d" % (m, t) for t in range(1, 13)) for m in ("chain", "staged", "chain2", "staged2"))
+static const kpa_fn g_kpa_chain2p[12] = { %s };
+static const kpa_fn g_kpa_chain2pf[12] = { %s };
+""" % tuple(", ".join("&kern_pa_%s_%d" % (m, t) for t in range(1, 13)) for m in ("chain", "staged", "chain2", "staged2", "chain2_p", "chain2_p_f"))
     open(out, "w").write(s)
     print("wrote", out)
 
