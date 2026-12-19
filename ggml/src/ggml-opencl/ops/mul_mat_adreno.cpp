@@ -2905,10 +2905,6 @@ void ggml_cl_load_kernels_mul_mat_adreno(ggml_backend_opencl_context * backend_c
 #endif
         for (const int t : { (int) GGML_TYPE_Q8_0, (int) GGML_TYPE_Q4_K, (int) GGML_TYPE_Q5_K, (int) GGML_TYPE_Q6_K, (int) GGML_TYPE_IQ4_NL }) {
             std::string opts = CL_moe_compile_opts + " -DCPUL_T=" + std::to_string(t);
-            {   // two K sub-blocks per barrier pair, experimental (default off): GGML_OPENCL_CPUL_PAIR=1 or 2
-                const char * e = getenv("GGML_OPENCL_CPUL_PAIR");
-                opts += std::string(" -DCPUL_PAIR=") + (e && (e[0] == '1' || e[0] == '2') ? e : "0");
-            }
             if (const char * ab = getenv("GGML_OPENCL_CPUL_ABLATE")) {   // timing experiments only (wrong results)
                 opts += std::string(" -DCPUL_ABLATE=") + ab;
             }
