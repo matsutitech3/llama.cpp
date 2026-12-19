@@ -1157,7 +1157,10 @@ accQ8|accIQ4|accQ4K)
     t0=$(date +%s); out=$(mktemp)
     # q015: Q8_0 is 60 GB (body ~38 GB > 32 GB HBM) and was OOM-killed with repacked (anonymous) weights. Here: no repack (-nr),
     # weights stay file-backed mmap pages (reclaimable, re-read from Lustre per 512-token chunk), PLE rows on demand (-lzm on)
-    GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 7000 $B/bin/llama-perplexity -m $OUT $PIN -nr -lzm on -lm none -f $KD/ppl.txt -c 512 -b 512 --chunks 8 --kl-divergence-base $KD/q8-8x512.kld.tmp > $out 2>&1 \
+    # q017: still OOM-killed after 57 s: the SDOT path converts dense Q8_0 tensors into its own int8 tiles (anonymous memory, on top
+    # of the file). GGML_SDOT_Q8=0 / _Q6=0 / _BF16=0: generic path reads the mmapped Q8_0 weights in place
+    free -g | sed -n '1,2p' | sed 's/^/   /'
+    GGML_SDOT_Q8=0 GGML_SDOT_Q6=0 GGML_SDOT_BF16=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 7000 $B/bin/llama-perplexity -m $OUT $PIN -nr -lzm on -lm none -f $KD/ppl.txt -c 512 -b 512 --chunks 8 --kl-divergence-base $KD/q8-8x512.kld.tmp > $out 2>&1 \
       && mv $KD/q8-8x512.kld.tmp $KD/q8-8x512.kld
     grep -E "Final estimate" $out | sed 's/^/== Q8_0 reference: /'; grep -qE "Final estimate" $out || tail -n 8 $out
     echo "== reference logits: $(ls -la $KD/q8-8x512.kld 2>/dev/null | awk '{print $5/1e9 " GB"}'), took $(( $(date +%s) - t0 )) s"; rm -f $out
@@ -1171,7 +1174,7 @@ klG64|klIQ4|klQ4K|klQ40)
   [ -s "$F" ] || { echo "missing $F"; exit 0; }
   ls -la "$F" | awk '{printf "== %s: %.2f GB\n", $9, $5/1e9}'
   t0=$(date +%s); out=$(mktemp)
-  X=""; [ $PART = klG64 ] || X="-nr"   # generic-path files: no repacked copy (memory headroom; their speed does not matter here)
+  X=""; [ $PART = klG64 ] || X="-nr"; export GGML_SDOT_Q6=0   # Q4_K_M's Q6_K tensors: no int8-tile copy (memory)   # generic-path files: no repacked copy (memory headroom; their speed does not matter here)
   GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 5400 $B/bin/llama-perplexity -m $F $PIN $X -lm none -f $KD/ppl.txt -c 512 -b 512 --chunks 8 --kl-divergence-base $KD/q8-8x512.kld --kl-divergence > $out 2>&1
   grep -E "Final estimate|Mean +PPL|Mean +KLD|Median +KLD|99\.0% +KLD|Maximum KLD|Same top p|RMS Δp" $out | sed 's/  */ /g; s/^/   /'
   grep -qE "Mean +KLD" $out || tail -n 8 $out; echo "== took $(( $(date +%s) - t0 )) s"; rm -f $out ;;
