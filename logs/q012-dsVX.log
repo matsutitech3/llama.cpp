@@ -1,0 +1,56 @@
+== node fx30.cloud.r-ccs.riken.jp part dsVX commit 5f044bf dsVW: FA superblocks rejected (default 0); FA-T QK head-dim slicing (GGM
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx30-root xfs, free 412G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:39:32 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_16:40:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_16:41:02 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 534441 s ago)
+== stage: untimed load took 29 s
+== test-li GGML_LI_T=0: LI_BENCH D=128 H=32 T=37 NKV=300 nth=1: 26315.1 us per call LI_BENCH D=128 H=64 T=20 NKV=129 nth=1: 12063.6 us per call LI_BENCH D=64 H=16 T=9 NKV=70 nth=1: 584.4 us per call LI_BENCH D=128 H=8 T=33 NKV=33 nth=1: 366.3 us per call LI_BENCH D=128 H=40 T=5 NKV=517 nth=1: 8121.6 us per call LI_BENCH D=128 H=32 T=37 NKV=300 nth=7: 3885.8 us per call LI_BENCH D=128 H=64 T=20 NKV=129 nth=7: 1794.0 us per call LI_BENCH D=64 H=16 T=9 NKV=70 nth=7: 107.3 us per call LI_BENCH D=128 H=8 T=33 NKV=33 nth=7: 82.5 us per call LI_BENCH D=128 H=40 T=5 NKV=517 nth=7: 1197.0 us per call LI_BENCH D=128 H=32 T=37 NKV=300 nth=48: 643.1 us per call LI_BENCH D=128 H=64 T=20 NKV=129 nth=48: 344.6 us per call LI_BENCH D=64 H=16 T=9 NKV=70 nth=48: 59.0 us per call LI_BENCH D=128 H=8 T=33 NKV=33 nth=48: 64.5 us per call LI_BENCH D=128 H=40 T=5 NKV=517 nth=48: 220.6 us per call LI_BENCH D=128 H=32 T=1024 NKV=2048 nth=48: 85455.3 us per call LI_BENCH D=128 H=64 T=1024 NKV=2048 nth=48: 168992.0 us per call ALL OK 
+== test-li GGML_LI_T=1: LI_BENCH D=128 H=32 T=37 NKV=300 nth=1: 1650.4 us per call LI_BENCH D=128 H=64 T=20 NKV=129 nth=1: 745.8 us per call LI_BENCH D=64 H=16 T=9 NKV=70 nth=1: 65.5 us per call LI_BENCH D=128 H=8 T=33 NKV=33 nth=1: 164.2 us per call LI_BENCH D=128 H=40 T=5 NKV=517 nth=1: 498.1 us per call LI_BENCH D=128 H=32 T=37 NKV=300 nth=7: 318.3 us per call LI_BENCH D=128 H=64 T=20 NKV=129 nth=7: 137.6 us per call LI_BENCH D=64 H=16 T=9 NKV=70 nth=7: 34.0 us per call LI_BENCH D=128 H=8 T=33 NKV=33 nth=7: 53.1 us per call LI_BENCH D=128 H=40 T=5 NKV=517 nth=7: 131.6 us per call LI_BENCH D=128 H=32 T=37 NKV=300 nth=48: 85.8 us per call LI_BENCH D=128 H=64 T=20 NKV=129 nth=48: 76.8 us per call LI_BENCH D=64 H=16 T=9 NKV=70 nth=48: 43.8 us per call LI_BENCH D=128 H=8 T=33 NKV=33 nth=48: 45.5 us per call LI_BENCH D=128 H=40 T=5 NKV=517 nth=48: 140.1 us per call LI_BENCH D=128 H=32 T=1024 NKV=2048 nth=48: 6333.4 us per call LI_BENCH D=128 H=64 T=1024 NKV=2048 nth=48: 10276.5 us per call ALL OK 
+== pp -p 8192 -b 8192 -ub 1024 -r 2
+   GGML_LI_T=0                          660.7 tok/s
+   GGML_SDOT_FA_T_DC=64                 659.8 tok/s
+   GGML_LI_T=1                          685.3 tok/s
+   GGML_LI_T=1 GGML_SDOT_FA_T_DC=64     684.8 tok/s
+   GGML_LI_T=0                          458.3 tok/s
+== pp -p 4096 -b 4096 -ub 1024 -r 2
+   GGML_LI_T=0                          779.1 tok/s
+   GGML_SDOT_FA_T_DC=64                 764.5 tok/s
+   GGML_LI_T=1                          796.0 tok/s
+   GGML_LI_T=1 GGML_SDOT_FA_T_DC=64     796.4 tok/s
+   GGML_LI_T=0                          778.8 tok/s
+== pp -p 2048 -b 2048 -ub 1024 -r 3
+   GGML_LI_T=0                          859.9 tok/s
+   GGML_SDOT_FA_T_DC=64                 858.5 tok/s
+   GGML_LI_T=1                          868.5 tok/s
+   GGML_LI_T=1 GGML_SDOT_FA_T_DC=64     867.7 tok/s
+   GGML_LI_T=0                          859.3 tok/s
+== pp -p 512 -b 512 -ub 512 -r 3
+   GGML_LI_T=0                          893.6 tok/s
+   GGML_SDOT_FA_T_DC=64                 897.9 tok/s
+   GGML_LI_T=1                          900.9 tok/s
+   GGML_LI_T=1 GGML_SDOT_FA_T_DC=64     900.3 tok/s
+   GGML_LI_T=0                          897.1 tok/s
+== op profile pp8192 -ub 1024, GGML_LI_T=1 GGML_SDOT_FA_T_DC=64
+=== GGML_OP_PROF (thread 0): compute 21266.5 ms, barrier-wait 1310.3 ms ===
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=8192 k=f16,pp]                        1261.5      11.4      20   63642.3   2.16       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=7168 k=f16,pp]                        1155.2       0.1      20   57761.4   2.08       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=6144 k=f16,pp]                         977.4      21.1      20   49925.6   2.06       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=5120 k=f16,pp]                         821.6      10.3      20   41593.1   2.07       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=4096 k=f16,pp]                         633.6       1.0      20   31729.5   2.17       0
+LIGHTNING_INDEXER[f32,pp]                                                          360.5     122.3     150    3218.3   0.00       3
+TOP_K[f32,pp]                                                                      405.5       5.9     150    2742.2   0.00       3
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=3072 k=f16,pp]                         381.2      21.4      20   20128.8   2.56       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=2048 k=f16,pp]                         193.1       2.3      20    9770.1   3.52       0
+TOP_K_MASK[f16,pp]                                                                  88.0       4.6     150     617.4   0.00      28
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=1024 k=f16,pp]                          33.7       0.3      10    3396.7   5.06       1
+FLASH_ATTN                  5525.0       150      1.49    496.85     9.0
+TOTAL                      22576.7                       4007.51    17.8
+== base (stock indexer): Final estimate: PPL = 6.8047 +/- 0.46502
+-- LI_T=1
+     chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p
+     Mean KLD: -0.000000 ± 0.000000
+     Maximum KLD: 0.000054
+     Same top p: 100.000 ± 0.000 %
+== done
