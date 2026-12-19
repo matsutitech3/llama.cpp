@@ -201,13 +201,161 @@ def gen(tk, mode, batch=3):
     body = "\n".join('        "%s\\n"' % l for l in L)
     return name, body
 
+def gen_ilv(tk, mode_full):
+    # ilv: the float step of block b runs inside block b+1's first SDOT group, token by token: dsVM (PMU, ASM 6) leaves the FP
+    # pipes ~25% idle, FL_COMP_WAIT 16%: the 2 x TK epilogue chains (SCVTF -> FMLA -> FMLA -> store) sit alone between two
+    # blocks' SDOTs, and the in-order ROB (128) cannot reach the next block's SDOTs past ~170 epilogue instructions.
+    # Here a token's accumulators are read (FMLA R += s * dd) and zeroed right before that token's first SDOT of the next block,
+    # so the epilogue chains always have independent SDOTs next to them. Register budget: TK <= 10 (2x10: one x register).
+    # dd = dw * d of block b is computed into ddbuf during block b's SDOT groups 1.. (two tokens per group), and the next
+    # block's first raw weights are loaded and unpacked inside the last group (x8 = 512, or 0 on the last block).
+    # Same operations on the same values as kern_p<2, TK, 2, 0>: bit-identical.
+    assert 1 <= tk <= 10
+    wpf = "p" in mode_full.split("_")[1:]
+    na = 2 * tk
+    WL, WH, RW = (na, na + 1), (na + 2, na + 3), (na + 4, na + 5)
+    nx = 2 if 32 - (na + 6) >= 7 else 1
+    XR = [na + 6 + i for i in range(nx)]
+    T = list(range(na + 6 + nx, 32))
+    assert len(T) >= 5
+    L = []
+    e = L.append
+    name = "kern_pa_%s_%d" % (mode_full, tk)
+    xb = lambda t: ["%[xp]", "x10", "x11"][t // 4]
+    eb = lambda t: ["x12", "x13", "x14"][t // 4]
+    rb = lambda i: (["%[res]", "x15", "x16"][i // 8], i % 8)
+    db = lambda i: (["%[dd]", "x17", "x9"][i // 8], i % 8)
+    def epi_head():          # previous block (s0 / s1 already advanced): SCVTF all, mw (fp32) into T0 / T1
+        for u in range(na):
+            e("scvtf z%d.s, p0/m, z%d.s" % (u, u))
+        e("ld1h {z%d.s}, p0/z, [%%[s0], #-1, mul vl]" % T[0])
+        e("ld1h {z%d.s}, p0/z, [%%[s1], #-1, mul vl]" % T[1])
+        e("fcvt z%d.s, p0/m, z%d.h" % (T[0], T[0]))
+        e("fcvt z%d.s, p0/m, z%d.h" % (T[1], T[1]))
+    def epi_token(t, zero):  # R = (R + s * dd) + mw * ds, as kern_p's SCVTF float step
+        R, D, DS = T[2], T[3], T[4]
+        e("ld1rw {z%d.s}, p0/z, [%s, #%d]" % (DS, eb(t), (t & 3) * 64 + 40))
+        for r in range(2):
+            u = 2 * t + r
+            b, i = rb(r * tk + t)
+            b2, i2 = db(u)
+            e("ld1w {z%d.s}, p0/z, [%s, #%d, mul vl]" % (R, b, i))
+            e("ld1w {z%d.s}, p0/z, [%s, #%d, mul vl]" % (D, b2, i2))
+            e("fmla z%d.s, p0/m, z%d.s, z%d.s" % (R, u, D))
+            if zero:
+                e("mov z%d.s, #0" % u)
+            e("fmla z%d.s, p0/m, z%d.s, z%d.s" % (R, T[r], DS))
+            e("st1w {z%d.s}, p0, [%s, #%d, mul vl]" % (R, b, i))
+    def dd_head():           # dw of the current block (fp32) into T0 / T1
+        e("ld1h {z%d.s}, p0/z, [%%[s0]]" % T[0])
+        e("ld1h {z%d.s}, p0/z, [%%[s1]]" % T[1])
+        e("fcvt z%d.s, p0/m, z%d.h" % (T[0], T[0]))
+        e("fcvt z%d.s, p0/m, z%d.h" % (T[1], T[1]))
+    def dd_token(t):
+        e("ld1rw {z%d.s}, p0/z, [%s, #%d]" % (T[2], xb(t), (t & 3) * 64 + 36))
+        for r in range(2):
+            e("fmul z%d.s, z%d.s, z%d.s" % (T[3], T[r], T[2]))
+            b, i = db(2 * t + r)
+            e("st1w {z%d.s}, p0, [%s, #%d, mul vl]" % (T[3], b, i))
+    def body(epi, first):
+        e("tbz %w[pf], #0, 2f")
+        for o in range(0, 2 * tk * 64, 256):
+            e("prfm pldl1keep, [%%[xp], #%d]" % (2 * tk * 64 + o))
+        e("2:")
+        if wpf:
+            for o in (512, 768):
+                e("prfm pldl1keep, [%%[w0], #%d]" % o)
+                e("prfm pldl1keep, [%%[w1], #%d]" % o)
+        e("add x10, %[xp], #256")
+        e("add x11, %[xp], #512")
+        if epi:
+            epi_head()
+        if first:
+            for u in range(na):
+                e("mov z%d.s, #0" % u)
+            e("ld1b {z%d.b}, p1/z, [%%[w0]]" % RW[0])
+            e("ld1b {z%d.b}, p1/z, [%%[w1]]" % RW[1])
+            for k in range(2):
+                e("movprfx z%d, z%d" % (WL[k], RW[k]))
+                e("and z%d.b, z%d.b, #0xf" % (WL[k], WL[k]))
+        e("mov x8, #512")
+        e("cmp %[n], #1")
+        e("csel x8, x8, xzr, ne")
+        nddg = (tk + 1) // 2
+        for idx in range(8):
+            h, j = idx // 4, idx % 4
+            if j == 0 and h == 1:
+                e("add %%[xp], %%[xp], #%d" % (tk * 64))
+                e("add x10, %[xp], #256")
+                e("add x11, %[xp], #512")
+            if j == 0:
+                e("tbz %w[pf], #2, 3f")
+                e("prfm pldl2strm, [%[w0], %[l2d]]")
+                e("prfm pldl2strm, [%[w1], %[l2d]]")
+                e("3:")
+            for hn in range(2):
+                gi, g = 2 * idx + hn, j + 4 * hn
+                wr = WL if hn == 0 else WH
+                if hn == 0:
+                    for k in range(2):
+                        e("lsr z%d.b, z%d.b, #4" % (WH[k], RW[k]))
+                    for k, wp in enumerate(("%[w0]", "%[w1]")):
+                        if idx < 7:
+                            e("ld1b {z%d.b}, p1/z, [%s, #%d, mul vl]" % (RW[k], wp, idx + 1))
+                        else:
+                            e("ld1b {z%d.b}, p1/z, [%s, x8]" % (RW[k], wp))
+                if gi == 1:
+                    dd_head()
+                for t in range(tk):
+                    if hn == 1 and t == min(4, tk - 1):
+                        for k in range(2):
+                            e("movprfx z%d, z%d" % (WL[k], RW[k]))
+                            e("and z%d.b, z%d.b, #0xf" % (WL[k], WL[k]))
+                    if epi and gi == 0:
+                        epi_token(t, True)
+                    xv = XR[t % nx]
+                    e("ld1rw {z%d.s}, p0/z, [%s, #%d]" % (xv, xb(t), (t & 3) * 64 + 4 * g))
+                    e("sdot z%d.s, z%d.b, z%d.b" % (2 * t, wr[0], xv))
+                    e("sdot z%d.s, z%d.b, z%d.b" % (2 * t + 1, wr[1], xv))
+                    if 1 <= gi <= nddg and t == min(1, tk - 1):
+                        for tt in (2 * (gi - 1), 2 * (gi - 1) + 1):
+                            if tt < tk:
+                                dd_token(tt)
+        e("sub x12, %%[xp], #%d" % (tk * 64))
+        e("add x13, x12, #256")
+        e("add x14, x12, #512")
+        e("add %%[xp], %%[xp], #%d" % (tk * 64))
+        e("add %[w0], %[w0], #512")
+        e("add %[w1], %[w1], #512")
+        e("add %[s0], %[s0], #64")
+        e("add %[s1], %[s1], #64")
+    e("ptrue p0.s")
+    e("ptrue p1.b")
+    e("add x15, %[res], #512")
+    e("add x16, %[res], #1024")
+    e("add x17, %[dd], #512")
+    e("add x9, %[dd], #1024")
+    body(False, True)
+    e("subs %[n], %[n], #1")
+    e("b.eq 8f")
+    e("1:")
+    body(True, False)
+    e("subs %[n], %[n], #1")
+    e("b.ne 1b")
+    e("8:")
+    epi_head()
+    for t in range(tk):
+        epi_token(t, False)
+    body = "\n".join('        "%s\\n"' % l for l in L)
+    return name, body
+
 HDR = """// Generated by a64fx/tools/gen-kern-pa.py: do not edit. Hand-scheduled q4_g64 (packed) 2 x TK kern_p loop, bit-identical to
 // kern_p<2, TK, 2, 0> (SCVTF float step). See the generator for the register map and modes.
 """
 
 def func(tk, mode, batch=3):
-    name, body = gen(tk, mode, batch)
-    staged = mode.startswith("staged")
+    name, body = gen_ilv(tk, mode) if mode.startswith("ilv") else gen(tk, mode, batch)
+    staged = mode.startswith("staged") or mode.startswith("ilv")
     return """
 static __attribute__((noinline)) void %(name)s(const uint8_t * wq, const uint16_t * ws, int rt0, const uint8_t * xg,
         float * const * outs, int b_lo, int b_hi, int nb, int vlast, bool accum, int pf) {
@@ -231,7 +379,7 @@ static __attribute__((noinline)) void %(name)s(const uint8_t * wq, const uint16_
 %(body)s
         : [w0] "+r"(w0), [w1] "+r"(w1), [s0] "+r"(s0), [s1] "+r"(s1), [xp] "+r"(xp), [n] "+r"(n)
         : [res] "r"(res), [dd] "r"(dd), [pf] "r"(pf), [l2d] "r"(l2d)
-        : "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "p0", "p1", "memory", "cc",
+        : "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "p0", "p1", "memory", "cc",
           "z0", "z1", "z2", "z3", "z4", "z5", "z6", "z7", "z8", "z9", "z10", "z11", "z12", "z13", "z14", "z15",
           "z16", "z17", "z18", "z19", "z20", "z21", "z22", "z23", "z24", "z25", "z26", "z27", "z28", "z29", "z30", "z31");
     }
@@ -248,6 +396,8 @@ if __name__ == "__main__":
     for tk in range(1, 13):
         for m in ("chain", "staged", "chain2", "staged2", "chain2_p", "chain2_p_f"):
             s += func(tk, m)
+        if tk <= 10:
+            s += func(tk, "ilv_p")
     s += """
 typedef void (*kpa_fn)(const uint8_t *, const uint16_t *, int, const uint8_t *, float * const *, int, int, int, int, bool, int);
 static const kpa_fn g_kpa_chain[12] = { %s };
@@ -256,7 +406,9 @@ static const kpa_fn g_kpa_chain2[12] = { %s };
 static const kpa_fn g_kpa_staged2[12] = { %s };
 static const kpa_fn g_kpa_chain2p[12] = { %s };
 static const kpa_fn g_kpa_chain2pf[12] = { %s };
-""" % tuple(", ".join("&kern_pa_%s_%d" % (m, t) for t in range(1, 13)) for m in ("chain", "staged", "chain2", "staged2", "chain2_p", "chain2_p_f"))
+static const kpa_fn g_kpa_ilv[12] = { %s };   // 2x11 / 2x12: chain2_p_f (registers)
+""" % (tuple(", ".join("&kern_pa_%s_%d" % (m, t) for t in range(1, 13)) for m in ("chain", "staged", "chain2", "staged2", "chain2_p", "chain2_p_f"))
+         + (", ".join(["&kern_pa_ilv_p_%d" % t for t in range(1, 11)] + ["&kern_pa_chain2_p_f_11", "&kern_pa_chain2_p_f_12"]),))
     open(out, "w").write(s)
     print("wrote", out)
 

@@ -1135,6 +1135,32 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVN)
+  # dsVM: ASM 6 (chain2 + weight L1 pf + SCVTF first) pp2048 800.6 / pp512 878.3 vs ASM 3 787.8 / 857.9, KLD 0: default 6.
+  # PMU (ASM 6, 2x12): FLA 77% / FLB 70%, FL_COMP_WAIT 16%: per 64-block ~385 cycles for 384 SDOTs (ideal 192 + ~80 other FP
+  # ops). The 24 epilogue chains sit alone between blocks; the in-order ROB cannot reach the next block's SDOTs past them.
+  # ASM 7 = ilv: block b's float step inside block b+1's first SDOT group, token by token (read + zero the accumulators right
+  # before that token's first SDOT), dd = dw * d computed during groups 1.., next block's raw weights loaded in the last group.
+  # Needs 2 x TK <= 10 registers -> GGML_SDOT_PK_TG=8 / 10. Bit-identical (emulator; a deliberate bug fails the test).
+  # (1) bench-kern + PMU: ASM 6 2x12, chain2pf 2x8 / ilv 2x8, chain2pf 2x10 / ilv 2x10; (2) test-sdot K12 + GLUPP ASM 7 at
+  # TG 8 / 10; (3) pp2048 -ub 1024 and pp512 r=3: ASM 6 TG 12 / ASM 7 TG 10 / ASM 7 TG 8 / ASM 6 TG 10 / ASM 6 TG 8 / ASM 6
+  # TG 12; (4) KLD ASM 7 TG 10, TG 8 against SCVTF kern_p                                                                ~25 min
+  echo "== bench-kern + PMU, q4_g64 packed, data in L1"
+  BK_PMU=1 BK_FROM=51 BK_TO=56 BK_G64=1 timeout -s KILL 900 $B/bench-kern 48 64 100000 2>&1 | awk '/pre-unpacked/{exit} {print}' | grep -E "ASM|pmu" | sed 's/^/   /'
+  printf "== test-sdot K12 + GLUPP, ASM 7 TG 8 / 10: "; for g in 8 10; do for m in SDOT_TEST_K12 SDOT_TEST_GLUPP; do env GGML_SDOT_PK_ASM=7 GGML_SDOT_PK_TG=$g GGML_SDOT_Q4=1 $m=1 timeout -s KILL 900 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; done; done; echo
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 600 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dsvn-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dsvn-$$.err | sed 's/^/      /'; }; }
+  for a in "-p 2048 -b 2048 -ub 1024" "-p 512 -b 512 -ub 512"; do echo "== pp $a (r=3)"
+    for e in "GGML_SDOT_PK_ASM=6 GGML_SDOT_PK_TG=12" "GGML_SDOT_PK_ASM=7 GGML_SDOT_PK_TG=10" "GGML_SDOT_PK_ASM=7 GGML_SDOT_PK_TG=8" \
+             "GGML_SDOT_PK_ASM=6 GGML_SDOT_PK_TG=10" "GGML_SDOT_PK_ASM=6 GGML_SDOT_PK_TG=8" "GGML_SDOT_PK_ASM=6 GGML_SDOT_PK_TG=12"; do
+      printf "   %-40s " "$e"; pp "$e" $a -r 3; done; done
+  rm -f /tmp/dsvn-$$.err
+  D=/tmp/dsvn-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 --chunks 8"
+  out=$(mktemp); env GGML_SDOT_PK_ASM=0 GGML_SDOT_PK_FSUB=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld > $out 2>&1
+  grep -E "Final estimate" $out | sed 's/.*Final/== base (kern_p, SCVTF): Final/'; rm -f $out
+  for g in 10 8; do out=$(mktemp); env GGML_SDOT_PK_ASM=7 GGML_SDOT_PK_TG=$g GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence > $out 2>&1
+    echo "-- ASM=7 TG=$g"; grep -E "Mean +KLD|Maximum KLD|Same top p" $out | sed 's/  */ /g; s/^/     /'; grep -qE "Mean +KLD" $out || tail -n 6 $out | sed 's/^/     /'; rm -f $out; done
+  rm -rf $D ;;
 dsVM)
   # dsVL: pipelined unpack (ASM 3) pp2048 784.5 vs 756, pp512 856.9 vs 818.5, 12.45k vs 13.98k cycles, KLD 0: now the default.
   # Left: FL_COMP_WAIT 17% (epilogue chains), LD_COMP_WAIT 11% with L1-miss load waits 9% (2 tiles x 64 blocks x 256 B of
