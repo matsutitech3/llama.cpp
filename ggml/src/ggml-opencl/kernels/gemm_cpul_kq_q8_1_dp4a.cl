@@ -164,6 +164,24 @@ static inline void cpul_load(GQ const unsigned char * blk, uint rr, uint j, uint
 }
 // END_CPUL_LOAD
 
+// Timing ablations (results are wrong): CPUL_ABLATE bit0 = synthetic weights (no global reads, no decode),
+// bit1 = raw weight words (global reads, no decode), bit2 = skip the activation tile fill.
+#ifndef CPUL_ABLATE
+#define CPUL_ABLATE 0
+#endif
+inline void cpul_load_x(GQ const unsigned char * blk, uint rr, uint sub, uint * qw, float * sc0, float * sc1, float * bias) {
+#if (CPUL_ABLATE & 1)
+    for (uint u = 0; u < 8; ++u) qw[u] = (rr + 1u) * 0x9e3779b1u + (sub + 1u) * 0x85ebca6bu + u * 0xc2b2ae35u;
+    *sc0 = 0.015625f * (float)(1 + (sub & 3)); *sc1 = *sc0; *bias = 0.0f;
+#elif (CPUL_ABLATE & 2)
+    for (uint u = 0; u < 8; ++u) qw[u] = CPUL_U32(blk + 8 + ((u & 3) * 4 + rr) * 4) ^ (u * 0x01010101u);
+    *sc0 = CPUL_F16(blk + rr * 2); *sc1 = *sc0; *bias = 0.0f;
+    (void) sub;
+#else
+    cpul_load(blk, rr, sub, qw, sc0, sc1, bias);
+#endif
+}
+
 #define TILESIZE_N 32
 #define CPUL_SUBS (CPUL_SB / 32)
 
@@ -228,8 +246,9 @@ kernel void kernel_gemm_cpul_kq_q8_1_dp4a(
 
         uint qw[8];
         float sc0, sc1, bias;
-        cpul_load(rp + (ulong)(sub / CPUL_SUBS) * CPUL_BLK, rr, sub % CPUL_SUBS, qw, &sc0, &sc1, &bias);
+        cpul_load_x(rp + (ulong)(sub / CPUL_SUBS) * CPUL_BLK, rr, sub % CPUL_SUBS, qw, &sc0, &sc1, &bias);
 
+#if !(CPUL_ABLATE & 4)
         for (uint idx = lid; idx < TILESIZE_N * 8; idx += 64) {
             const uint t = idx >> 3;
             const uint u = idx & 7;
@@ -241,6 +260,7 @@ kernel void kernel_gemm_cpul_kq_q8_1_dp4a(
             sh_d[lid] = (c < (uint)n_no_padding) ? src1_da[c * k_b + sub] : (half)0;
             sh_s[lid] = (c < (uint)n_no_padding) ? src1_sa[c * k_b + sub] : (half)0;
         }
+#endif
         barrier(CLK_LOCAL_MEM_FENCE);
 
         #pragma unroll
@@ -333,8 +353,9 @@ kernel void kernel_gemm_moe_cpul_kq_q8_1_dp4a(
 
         uint qw[8];
         float sc0, sc1, bias;
-        cpul_load(rp + (ulong)(sub / CPUL_SUBS) * CPUL_BLK, rr, sub % CPUL_SUBS, qw, &sc0, &sc1, &bias);
+        cpul_load_x(rp + (ulong)(sub / CPUL_SUBS) * CPUL_BLK, rr, sub % CPUL_SUBS, qw, &sc0, &sc1, &bias);
 
+#if !(CPUL_ABLATE & 4)
         const uint vlim = (uint)n_real * 2;
         for (uint idx = lid; idx < vlim; idx += 64) {
             const uint t = idx >> 1;
@@ -346,6 +367,7 @@ kernel void kernel_gemm_moe_cpul_kq_q8_1_dp4a(
             sh_d[lid] = src1_da[(col + lid) * num_blocks + sub];
             sh_s[lid] = src1_sa[(col + lid) * num_blocks + sub];
         }
+#endif
         barrier(CLK_LOCAL_MEM_FENCE);
 
         if (n_real == TILESIZE_N) {
