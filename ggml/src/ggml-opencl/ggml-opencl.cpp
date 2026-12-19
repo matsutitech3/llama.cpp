@@ -1616,6 +1616,24 @@ static int ggml_cl_hy_supports_op_impl(ggml_backend_opencl_context * backend_ctx
     GGML_UNUSED(backend_ctx);
 }
 
+// GGML_OPENCL_HYBRID_TRACE=2 key: op, src0 type, tensor name with digits folded (unnamed nodes: dst shape)
+static std::string ggml_cl_hy_time_key(const ggml_tensor * t) {
+    std::string s = ggml_op_name(t->op);
+    s += "[";
+    s += t->src[0] ? ggml_type_name(t->src[0]->type) : "-";
+    s += "] ";
+    std::string nm;
+    for (const char * c = t->name; *c && nm.size() < 40; ++c) {
+        nm += (*c >= '0' && *c <= '9') ? '#' : *c;
+    }
+    if (nm.compare(0, 5, "node_") == 0 || nm.empty()) {
+        char b[64];
+        snprintf(b, sizeof(b), "d=%d,%d,%d", (int) t->ne[0], (int) t->ne[1], (int) t->ne[2]);
+        nm = b;
+    }
+    return s + nm;
+}
+
 static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggml_cgraph * cgraph) {
     ggml_backend_opencl_context *backend_ctx = (ggml_backend_opencl_context *)backend->context;
 
@@ -1658,7 +1676,7 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
                 clFinish(backend_ctx->queue);
                 const int64_t t = ggml_time_us();
                 if (hy_last_op) {
-                    hy_time[ggml_op_name(hy_last_op->op)] += t - hy_last_t;
+                    hy_time[ggml_cl_hy_time_key(hy_last_op)] += t - hy_last_t;
                     hy_graph_us += t - hy_last_t;
                     if (t - hy_last_t > 8000) {
                         fprintf(stderr, "slow %-16s %-30s %6.1f ms  src0 %s [%lld %lld %lld]\n", ggml_op_name(hy_last_op->op), hy_last_op->name,
@@ -1802,7 +1820,7 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
     if (hy_last_op) {
         clFinish(backend_ctx->queue);
         const int64_t dt = ggml_time_us() - hy_last_t;
-        hy_time[ggml_op_name(hy_last_op->op)] += dt;
+        hy_time[ggml_cl_hy_time_key(hy_last_op)] += dt;
         hy_graph_us += dt;
         for (auto & kv : hy_time) { ggml_cl_hy_trace_add_n(std::string("gpu_ms   ") + kv.first, kv.second / 1000); }
         ggml_cl_hy_trace_add_n("gpu_ms   (graphs)", 1);
