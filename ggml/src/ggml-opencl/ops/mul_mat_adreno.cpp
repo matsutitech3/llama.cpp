@@ -2908,6 +2908,9 @@ void ggml_cl_load_kernels_mul_mat_adreno(ggml_backend_opencl_context * backend_c
             if (const char * ab = getenv("GGML_OPENCL_CPUL_ABLATE")) {   // timing experiments only (wrong results)
                 opts += std::string(" -DCPUL_ABLATE=") + ab;
             }
+            if (const char * pf = getenv("GGML_OPENCL_CPUL_PF")) {   // 1 = software pipelined activation and weight loads
+                opts += std::string(" -DCPUL_PF=") + (pf[0] == '1' ? "1" : "0");
+            }
             if (t == GGML_TYPE_IQ4_NL) {   // codebook lookup: 1 = vector shuffle (default), 0 = __constant table, 2 = f32 polynomial, 3 = f16 polynomial
                 const char * e = getenv("GGML_OPENCL_IQ4NL_LUT");
                 opts += std::string(" -DCPUL_LUT=") + (e && e[0] >= '0' && e[0] <= '3' ? std::string(1, e[0]) : std::string("1"));
