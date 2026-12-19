@@ -36,3 +36,22 @@
 {"id":"kld-ix1b","note":"","metrics":{"head":"2.07 minutes\r\n\r\nchunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              ﾎ廃 RMS            Same top p\r\n   1       1.8636 ﾂｱ ","gather_seen":true,"chars":1545},"secs":156.1,"end":"2026-12-19T16:12:06.3600370+09:00","status":"ok"}
 {"id":"bench-d65536-ix1-on","note":"","metrics":{"gather_seen":true,"std":0,"depth":65536,"tps":270.08749},"secs":259.2,"end":"2026-12-19T16:16:25.5794680+09:00","status":"ok"}
 {"id":"prof-d16384-ix1","note":"","metrics":{"head":"{\"build_commit\": \"f4d71714f\", \"build_number\": 13104, \"cpu_info\": \"Snapdragon(R) X2 Elite Extreme - X2E94100 - Qualcomm Oryon(TM) CPU\", \"gpu_info\": \"Qualcomm(R) ","gather_seen":true,"chars":1104},"secs":79.6,"end":"2026-12-19T16:17:45.1856032+09:00","status":"ok"}
+{"id":"bench-d8192-g0-r3","note":"","metrics":{"gather_seen":false,"std":2.028401,"depth":8192,"tps":288.04307},"secs":67,"end":"2026-12-19T16:18:52.1819201+09:00","status":"ok"}
+{"id":"bench-d8192-g1-r3","note":"","metrics":{"gather_seen":true,"std":3.174368,"depth":8192,"tps":292.844236},"secs":67.1,"end":"2026-12-19T16:19:59.3587498+09:00","status":"ok"}
+{"id":"bench-d16384-g0-r3","note":"","metrics":{"gather_seen":false,"std":1.783691,"depth":16384,"tps":258.05518},"secs":98.8,"end":"2026-12-19T16:21:38.2104518+09:00","status":"ok"}
+{"id":"bench-d16384-g1-r3","note":"","metrics":{"gather_seen":true,"std":1.815093,"depth":16384,"tps":281.734354},"secs":96.2,"end":"2026-12-19T16:23:14.4571908+09:00","status":"ok"}
+{"id":"bench-d32768-g0-r3","note":"","metrics":{"gather_seen":false,"std":1.141295,"depth":32768,"tps":213.153805},"secs":170.8,"end":"2026-12-19T16:26:05.2888873+09:00","status":"ok"}
+{"id":"gate-gt1","note":"","metrics":{"gather_seen":true,"total":45,"passed":45},"secs":25.4,"end":"2026-12-19T16:26:30.7414656+09:00","status":"ok"}
+{"id":"micro-gt1-off","note":"empty output exit code 1","metrics":{"head":"","gather_seen":false,"chars":0},"secs":0.1,"end":"2026-12-19T16:26:30.8349440+09:00","status":"fail"}
+{"id":"micro-gt1-on","note":"empty output exit code 1","metrics":{"head":"","gather_seen":false,"chars":0},"secs":0.1,"end":"2026-12-19T16:26:30.9157064+09:00","status":"fail"}
+{"id":"kld-gt1","note":"","metrics":{"head":"2.08 minutes\r\n\r\nchunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              ﾎ廃 RMS            Same top p\r\n   1       1.8681 ﾂｱ ","gather_seen":true,"chars":1545},"secs":158,"end":"2026-12-19T16:29:08.9257693+09:00","status":"ok"}
+{"id":"bench-d16384-gt1-off","note":"","metrics":{"gather_seen":true,"std":0.123083,"depth":16384,"tps":300.773614},"secs":91.4,"end":"2026-12-19T16:30:40.3870578+09:00","status":"ok"}
+{"id":"bench-d16384-gt1-on","note":"","metrics":{"gather_seen":true,"std":1.741624,"depth":16384,"tps":301.4161},"secs":92.6,"end":"2026-12-19T16:32:13.0640084+09:00","status":"ok"}
+{"id":"bench-d32768-gt1-off","note":"","metrics":{"gather_seen":true,"std":0.089153,"depth":32768,"tps":290.631857},"secs":148.8,"end":"2026-12-19T16:34:41.9421958+09:00","status":"ok"}
+{"id":"bench-d32768-gt1-on","note":"","metrics":{"gather_seen":true,"std":1.139613,"depth":32768,"tps":290.665799},"secs":149.6,"end":"2026-12-19T16:37:11.5318983+09:00","status":"ok"}
+{"id":"bench-d32768-g1-r3","note":"","metrics":{"gather_seen":true,"std":0.504703,"depth":32768,"tps":261.25487},"secs":157.9,"end":"2026-12-19T16:39:49.5011647+09:00","status":"ok"}
+{"id":"gate-gt2","note":"","metrics":{"gather_seen":true,"total":45,"passed":45},"secs":26.1,"end":"2026-12-19T16:40:15.6375343+09:00","status":"ok"}
+{"id":"kld-gt2","note":"","metrics":{"head":"3.45 minutes\r\n\r\nchunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              ﾎ廃 RMS            Same top p\r\n   1       1.8626 ﾂｱ ","gather_seen":true,"chars":1545},"secs":242.5,"end":"2026-12-19T16:44:18.1901117+09:00","status":"ok"}
+{"id":"bench-d16384-gt2-off","note":"","metrics":{"gather_seen":true,"std":2.07092,"depth":16384,"tps":300.415467},"secs":91.9,"end":"2026-12-19T16:45:50.0941875+09:00","status":"ok"}
+{"id":"bench-d16384-gt2-on","note":"","metrics":{"gather_seen":true,"std":0.076294,"depth":16384,"tps":117.540972},"secs":156.7,"end":"2026-12-19T16:48:26.8542908+09:00","status":"ok"}
+{"id":"bench-d32768-gt2-off","note":"","metrics":{"gather_seen":true,"std":0.019902,"depth":32768,"tps":292.14048},"secs":149.2,"end":"2026-12-19T16:50:56.0652236+09:00","status":"ok"}
