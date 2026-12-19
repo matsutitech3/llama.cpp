@@ -69,7 +69,7 @@ CPUL_CONST unsigned char cpul_kvalues_iq4nl[16] = {
 // 4 nibbles (one per byte, bits 0-3) -> 4 int8 codebook values.
 // CPUL_LUT 1 (default on the GPU): vector shuffle, the 16-entry codebook stays in registers.
 // CPUL_LUT 0: indexed loads from the __constant table (divergent indices, slow on Adreno: 199 vs 251 t/s CPU prefill in m42).
-#if defined(__OPENCL_VERSION__) && defined(CPUL_LUT) && (CPUL_LUT == 1 || CPUL_LUT == 2)
+#if defined(__OPENCL_VERSION__) && defined(CPUL_LUT) && CPUL_LUT == 1
 static inline uint cpul_lut4(uint n) {
     const char16 kv = (char16)(-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113);
     return as_uint(shuffle(kv, as_uchar4(n)));
@@ -113,25 +113,11 @@ static inline void cpul_load(GQ const unsigned char * blk, uint rr, uint j, uint
     *bias = 0.0f;
     (void) j;
 #elif CPUL_T == 20
-#if defined(__OPENCL_VERSION__) && defined(CPUL_LUT) && CPUL_LUT == 2
-    // Two 16-wide shuffles for all 32 nibbles. shuffle() only looks at the low 4 index bits of each byte
-    // (char16 table), so no 0x0F mask is needed and the cross-byte bits left by the shift are ignored.
-    {
-        const char16 kv = (char16)(-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113);
-        const uint4 u4 = (uint4)(CPUL_U32(blk + 8 + (0 * 4 + rr) * 4), CPUL_U32(blk + 8 + (1 * 4 + rr) * 4),
-                                 CPUL_U32(blk + 8 + (2 * 4 + rr) * 4), CPUL_U32(blk + 8 + (3 * 4 + rr) * 4));
-        const uint4 lo = as_uint4(shuffle(kv, as_uchar16(u4)));
-        const uint4 hi = as_uint4(shuffle(kv, as_uchar16(u4 >> 4)));
-        qw[0] = lo.s0; qw[1] = lo.s1; qw[2] = lo.s2; qw[3] = lo.s3;
-        qw[4] = hi.s0; qw[5] = hi.s1; qw[6] = hi.s2; qw[7] = hi.s3;
-    }
-#else
     for (uint k = 0; k < 4; ++k) {
         const uint u = CPUL_U32(blk + 8 + (k * 4 + rr) * 4);
         qw[k]     = cpul_lut4(u & 0x0F0F0F0Fu);
         qw[4 + k] = cpul_lut4((u >> 4) & 0x0F0F0F0Fu);
     }
-#endif
     *sc0 = CPUL_F16(blk + rr * 2);
     *sc1 = *sc0;
     *bias = 0.0f;
