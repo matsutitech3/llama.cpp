@@ -1158,9 +1158,10 @@ accQ8|accIQ4|accQ4K)
     # q015: Q8_0 is 60 GB (body ~38 GB > 32 GB HBM) and was OOM-killed with repacked (anonymous) weights. Here: no repack (-nr),
     # weights stay file-backed mmap pages (reclaimable, re-read from Lustre per 512-token chunk), PLE rows on demand (-lzm on)
     # q017: still OOM-killed after 57 s: the SDOT path converts dense Q8_0 tensors into its own int8 tiles (anonymous memory, on top
-    # of the file). GGML_SDOT_Q8=0 / _Q6=0 / _BF16=0: generic path reads the mmapped Q8_0 weights in place
+    # of the file). GGML_SDOT_Q8=0 / _Q6=0 / _BF16=0: generic path reads the mmapped Q8_0 weights in place. q019: killed again: this
+    # command carried -lm none (read the whole file into memory, no mmap) from the benchmark settings: -lm mmap
     free -g | sed -n '1,2p' | sed 's/^/   /'
-    GGML_SDOT_Q8=0 GGML_SDOT_Q6=0 GGML_SDOT_BF16=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 7000 $B/bin/llama-perplexity -m $OUT $PIN -nr -lzm on -lm none -f $KD/ppl.txt -c 512 -b 512 --chunks 8 --kl-divergence-base $KD/q8-8x512.kld.tmp > $out 2>&1 \
+    GGML_SDOT_Q8=0 GGML_SDOT_Q6=0 GGML_SDOT_BF16=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 7000 $B/bin/llama-perplexity -m $OUT $PIN -nr -lzm on -lm mmap -f $KD/ppl.txt -c 512 -b 512 --chunks 8 --kl-divergence-base $KD/q8-8x512.kld.tmp > $out 2>&1 \
       && mv $KD/q8-8x512.kld.tmp $KD/q8-8x512.kld
     grep -E "Final estimate" $out | sed 's/^/== Q8_0 reference: /'; grep -qE "Final estimate" $out || tail -n 8 $out
     echo "== reference logits: $(ls -la $KD/q8-8x512.kld 2>/dev/null | awk '{print $5/1e9 " GB"}'), took $(( $(date +%s) - t0 )) s"; rm -f $out
