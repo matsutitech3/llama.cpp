@@ -1135,6 +1135,17 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsWB)
+  # dsWA (pp8192 -ub 1024, thread 0, 20.0 s): FA 4.0 s (20%), MoE gate/up 2.33 + down 1.37 (18.5%, 11% of gate/up is barrier
+  # wait), dense M=12288 2.25, hc node 1.95 (up+gate+mean 52% of it), GDN 1.43, PLE gather 1.11 (I/O), DCONV 0.44, TOP_K 0.41,
+  # indexer 0.35 + 0.13 wait, f32 router K=2048 M=256 0.35 (1.7 TOPS). No single op above 12%. Ubatch size changes several of them
+  # at once (tokens per expert, per-graph PLE gather and overheads, FA units): pp4096 / pp8192 at -ub 1024 / 2048 / 4096 (-b = p),
+  # and pp2048 at -ub 1024 / 2048. Env only (no code change)                                                          ~25 min
+  pp() { env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1500 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dswb-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dswb-$$.err | sed 's/^/      /'; }; }
+  for p in 8192 4096 2048; do echo "== pp$p"
+    for ub in 1024 2048 4096 1024; do [ $ub -gt $p ] && continue; [ $p = 2048 ] && [ $ub = 4096 ] && continue
+      printf "   -ub %-5s " $ub; pp -p $p -b $p -ub $ub -r 2; done; done
+  rm -f /tmp/dswb-$$.err ;;
 dsWA)
   # Restart of the perf loop after the accuracy study (production stays Q4_G64). Current defaults: pp512 901.7, pp2048 870.7,
   # pp4096 809.0, pp8192 718.0 (FA-T + groups + adaptive NU, LI-T). Fresh map for the next targets: (1) op profile pp8192 and
