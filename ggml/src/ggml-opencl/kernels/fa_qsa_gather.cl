@@ -200,6 +200,7 @@ kernel void kernel_fa_sel_qk(
 }
 
 #define PV_CH 256
+#define PV16_FLUSH 16
 
 // grid: (SEL_WG*nq, n_head_kv), local SEL_WG. Lane l owns output columns 4l..4l+3.
 kernel void kernel_fa_sel_pv(
@@ -287,6 +288,107 @@ kernel void kernel_fa_sel_pv(
         }
     }
 }
+
+// Same as kernel_fa_sel_pv with half4 multiply-adds (2x ALU rate), f32 accumulation across groups of PV16_FLUSH keys.
+kernel void kernel_fa_sel_pv16(
+        global const half  * v,         // V cache f16, byte offset off_v
+        ulong                off_v,
+        ulong                v_nb1,     // bytes per key row
+        ulong                v_nb2,     // bytes per KV head
+        global const int   * idx,
+        global const int   * cnt,
+        global const float * sc,
+        global const float * st,
+        global       float * dst,       // [n_q_total][n_head][dv], byte offset off_dst
+        ulong                off_dst,
+        ulong                dst_nb1,   // bytes per head row
+        ulong                dst_nb2,   // bytes per query
+        int                  q0,
+        int                  dv,
+        int                  nq,
+        int                  gsz,
+        int                  cap
+) {
+    const int lid     = get_local_id(0);
+    const int q       = get_group_id(0);
+    const int head_kv = get_group_id(1);
+
+    __local float sh_p[PV_CH][GS_MAX];
+    __local float sh_inv[GS_MAX];
+    __local float sh_max[GS_MAX];
+
+    const int n = min(cnt[q], cap);
+    global const int * irow = idx + (size_t) q*cap;
+    global const float * srow = sc + ((size_t)(head_kv*nq + q)*GS_MAX)*cap;
+
+    if (lid < GS_MAX) {
+        const float m = st[((size_t)(head_kv*nq + q)*GS_MAX + lid)*2 + 0];
+        const float l = st[((size_t)(head_kv*nq + q)*GS_MAX + lid)*2 + 1];
+        sh_max[lid] = m;
+        sh_inv[lid] = l > 0.0f ? 1.0f/l : 0.0f;
+    }
+    barrier(CLK_LOCAL_MEM_FENCE);
+
+    float4 acc[GS_MAX];
+    half4  hacc[GS_MAX];
+    #pragma unroll
+    for (int g = 0; g < GS_MAX; ++g) {
+        acc[g]  = (float4)(0.0f);
+        hacc[g] = (half4)((half)0.0f);
+    }
+
+    global const char * vb = (global const char *)v + off_v + (ulong) head_kv*v_nb2;
+    const int d0 = lid*4;
+
+    for (int c0 = 0; c0 < n; c0 += PV_CH) {
+        const int nc = min(PV_CH, n - c0);
+        for (int i = lid; i < PV_CH*GS_MAX; i += SEL_WG) {
+            const int j = i / GS_MAX;
+            const int g = i % GS_MAX;
+            float p = 0.0f;
+            if (j < nc && g < gsz) {
+                p = exp(srow[(size_t)g*cap + c0 + j] - sh_max[g]) * sh_inv[g];
+            }
+            sh_p[j][g] = p;
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+
+        if (d0 < dv) {
+            // half math, flushed to f32 every PV16_FLUSH keys
+            for (int j0 = 0; j0 < nc; j0 += PV16_FLUSH) {
+                const int je = min(nc, j0 + PV16_FLUSH);
+                for (int j = j0; j < je; ++j) {
+                    const int key = irow[c0 + j];
+                    const half4 vv = vload4(0, (global const half *)(vb + (ulong) key*v_nb1) + d0);
+                    const float4 p0 = vload4(0, &sh_p[j][0]);
+                    const float4 p1 = vload4(0, &sh_p[j][4]);
+                    hacc[0] = fma((half4)((half)p0.s0), vv, hacc[0]); hacc[1] = fma((half4)((half)p0.s1), vv, hacc[1]);
+                    hacc[2] = fma((half4)((half)p0.s2), vv, hacc[2]); hacc[3] = fma((half4)((half)p0.s3), vv, hacc[3]);
+                    hacc[4] = fma((half4)((half)p1.s0), vv, hacc[4]); hacc[5] = fma((half4)((half)p1.s1), vv, hacc[5]);
+                    hacc[6] = fma((half4)((half)p1.s2), vv, hacc[6]); hacc[7] = fma((half4)((half)p1.s3), vv, hacc[7]);
+                }
+                #pragma unroll
+                for (int g = 0; g < GS_MAX; ++g) {
+                    acc[g] += convert_float4(hacc[g]);
+                    hacc[g] = (half4)((half)0.0f);
+                }
+            }
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+    }
+
+    if (d0 < dv) {
+        #pragma unroll
+        for (int g = 0; g < GS_MAX; ++g) {
+            if (g < gsz) {
+                const int head = head_kv*gsz + g;
+                global float * o = (global float *)((global char *)dst + off_dst + (ulong)(q0 + q)*dst_nb2 + (ulong) head*dst_nb1) + d0;
+                vstore4(acc[g], 0, o);
+            }
+        }
+    }
+}
+
 
 // Fused variant of qk + pv: one work-group per (query, KV head) walks the kept keys in chunks of SEL_WG. Lane j scores key
 // c0+j for all heads of the group (int8 dp4a, as in kernel_fa_sel_qk), the chunk goes through an online softmax, and then all

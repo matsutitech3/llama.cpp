@@ -601,6 +601,7 @@ struct ggml_opencl_fa_kernels {
     cl_kernel kernel_fa_sel_qk = nullptr;
     cl_kernel kernel_fa_sel_pv = nullptr;
     cl_kernel kernel_fa_sel_fused = nullptr;
+    cl_kernel kernel_fa_sel_pv16 = nullptr;
     // generic prefill tile dims (f16 / f32 paths)
     std::map<std::pair<int, int>, int>       bm;
     std::map<std::pair<int, int>, int>       bn;
@@ -1102,7 +1103,8 @@ struct ggml_backend_opencl_context {
                 fa.kernel_fa_sel_compact,
                 fa.kernel_fa_sel_qk,
                 fa.kernel_fa_sel_pv,
-                fa.kernel_fa_sel_fused
+                fa.kernel_fa_sel_fused,
+                fa.kernel_fa_sel_pv16
         }) {
             if (kernel != nullptr) {
                 CL_CHECK(clReleaseKernel(kernel));

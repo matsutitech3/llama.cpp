@@ -138,6 +138,7 @@ void ggml_cl_load_kernels_flash_attn(ggml_backend_opencl_context * backend_ctx) 
             CL_CHECK((backend_ctx->fa.kernel_fa_sel_qk = clCreateKernel(prog, "kernel_fa_sel_qk", &err), err));
             CL_CHECK((backend_ctx->fa.kernel_fa_sel_pv = clCreateKernel(prog, "kernel_fa_sel_pv", &err), err));
             CL_CHECK((backend_ctx->fa.kernel_fa_sel_fused = clCreateKernel(prog, "kernel_fa_sel_fused", &err), err));
+            CL_CHECK((backend_ctx->fa.kernel_fa_sel_pv16 = clCreateKernel(prog, "kernel_fa_sel_pv16", &err), err));
             CL_CHECK(clReleaseProgram(prog));
         }
         GGML_LOG_CONT(".");
@@ -3392,7 +3393,7 @@ static bool ggml_cl_fa_qsa_gather(
     const int64_t gsz       = n_head / n_head_kv;
 
     if (backend_ctx->fa.kernel_fa_sel_compact == nullptr || backend_ctx->fa.kernel_fa_sel_qk == nullptr ||
-        backend_ctx->fa.kernel_fa_sel_pv == nullptr || backend_ctx->fa.kernel_fa_sel_fused == nullptr) {
+        backend_ctx->fa.kernel_fa_sel_pv == nullptr || backend_ctx->fa.kernel_fa_sel_fused == nullptr || backend_ctx->fa.kernel_fa_sel_pv16 == nullptr) {
         return false;
     }
     if (n_kv < (int64_t) ratio * cap || n_kv > INT_MAX / 8 || (n_kv % 4) != 0) {
@@ -3445,6 +3446,8 @@ static bool ggml_cl_fa_qsa_gather(
     const int dk_i = (int) dk, n_kv_i = (int) n_kv, gsz_i = (int) gsz, dv_i = (int) dv;
 
     // GGML_OPENCL_QSA_FUSED=1: one fused qk+softmax+pv kernel instead of the three-kernel path
+    // GGML_OPENCL_QSA_PV16=1: P*V with half multiply-adds (f32 accumulation every 16 keys)
+    static const bool use_pv16 = []() { const char * e = getenv("GGML_OPENCL_QSA_PV16"); return e && atoi(e) != 0; }();
     static const bool use_fused = []() { const char * e = getenv("GGML_OPENCL_QSA_FUSED"); return e && atoi(e) != 0; }();
 
     for (int64_t q0 = 0; q0 < n_q; q0 += nqc_max) {
@@ -3527,7 +3530,7 @@ static bool ggml_cl_fa_qsa_gather(
             backend_ctx->enqueue_ndrange_kernel(kernel, 3, gws, lws, dst);
         }
         {
-            cl_kernel kernel = backend_ctx->fa.kernel_fa_sel_pv;
+            cl_kernel kernel = use_pv16 ? backend_ctx->fa.kernel_fa_sel_pv16 : backend_ctx->fa.kernel_fa_sel_pv;
             cl_uint a = 0;
             CL_CHECK(clSetKernelArg(kernel, a++, sizeof(cl_mem),   &extra_v->data_device));
             CL_CHECK(clSetKernelArg(kernel, a++, sizeof(cl_ulong), &off_v));
