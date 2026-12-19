@@ -1135,6 +1135,13 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+qfns)
+  # q022 KLD vs Q8_0 (8 x 512): Q4_G64 0.368, Q4_K_M 0.386, Q4_0 0.514, IQ4_NL 0.663. IQ4_NL worse than Q4_0 is unusual: check
+  # that ggml-cpu's IQ4_NL (and the other) quantize / dot kernels are correct on A64FX: tests/test-quantize-fns (quantize,
+  # dequantize and vec_dot errors per type against the reference implementations), verbose                         ~5 min
+  if [ ! -x $B/bin/test-quantize-fns ]; then cmake -B $B -DLLAMA_BUILD_TESTS=ON > /dev/null 2>&1; cmake --build $B -j 48 --target test-quantize-fns > /tmp/qf-$$.log 2>&1 || { echo "build failed"; tail -n 8 /tmp/qf-$$.log; }; rm -f /tmp/qf-$$.log; fi
+  [ -x $B/bin/test-quantize-fns ] || { echo "no test-quantize-fns"; exit 0; }
+  timeout -s KILL 600 $B/bin/test-quantize-fns -v 2>&1 | grep -iE "iq4_nl|q4_0|q4_g64|q4_k|q8_0|failed|FAILED|passed" | head -n 40 ;;
 accQ8|accIQ4|accQ4K)
   # Accuracy study (user, 2026-12-19: keep the weights at proven 4-bit accuracy, e.g. IQ4_NL; no Q4_0). The production file is
   # Q4_G64 (fork-local, per-64 fp16 scale + min, 4.5 bpw), so far only checked by perplexity against Q4_0. Reference: Q8_0 from
