@@ -5,3 +5,4 @@ date	tag	what	pp512	pp2048_ub1024	tg128	kern_cyc_per_call	kld	verdict
 2026-12-19	dsVE	kern_p FSUB instead of SCVTF	822	759		13688	0	accepted (default)
 2026-12-19	dsVL	asm kern_p, pipelined unpack	857	785		12454	0	accepted (default)
 2026-12-19	dsVM	asm kern_p + weight L1 prefetch + SCVTF first (ASM 6)	878.3	800.6		12316	0	accepted (default)
+2026-12-19	dsVN	ASM 7 ilv epilogue 2x8/2x10 (TG 8/10)	856.1	785.3		10633 (2x10)	0	rejected (-2%; ASM 6 TG 12 stays)

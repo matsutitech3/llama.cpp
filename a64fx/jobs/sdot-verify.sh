@@ -1135,6 +1135,18 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVO)
+  # dsVN: ASM 7 (ilv epilogue, 2x8 / 2x10) no gain: FLA/FLB busy and FL_COMP_WAIT unchanged (15%), pp2048 785 (TG 10) vs
+  # 803 (ASM 6 TG 12), pp512 856 vs 881; TG 12 stays best. The kernel deep dive is at diminishing returns (ASM 3 +4.5%,
+  # ASM 6 +2%, ASM 7 -2%). Before the next target: where prefill time goes now at the defaults (ASM 6), and how noisy pp2048
+  # is (dsVN measured ASM 6 TG 12 at 803.1 and 747.3 in one job). (1) op profile pp512 and pp2048 -ub 1024;
+  # (2) pp2048 -ub 1024 r=5, twice; pp512 r=5, twice                                                                  ~15 min
+  timeout -s KILL 300 $BENCH -p 64 -n 0 -r 1 > /dev/null 2>&1
+  for a in "-p 512 -b 512 -ub 512" "-p 2048 -b 2048 -ub 1024"; do echo "== op profile $a (last cumulative block)"
+    GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH $a -n 0 -r 3 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++){ if(L[j]=="") continue; if(j<=45 || L[j] ~ /roofline|category|TOTAL/) print L[j]}}' | cut -c1-200; done
+  echo "== HC_PP phase profile pp2048 -ub 1024"; GGML_HC_PP_PROF=1 timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 1 2>&1 >/dev/null | grep -iE "hc_pp|hc pp|phase" | tail -n 6 | cut -c1-200
+  pp() { env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH "$@" -n 0 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.1f tok/s (sd %.1f)' % (json.loads(l)['avg_ts'], json.loads(l)['stddev_ts'])) for l in sys.stdin if l.startswith('{')]"; }
+  for i in 1 2; do printf "== pp2048 -ub 1024 r=5 #%d  " $i; pp -p 2048 -b 2048 -ub 1024 -r 5; printf "== pp512 r=5 #%d          " $i; pp -p 512 -b 512 -ub 512 -r 5; done ;;
 dsVN)
   # dsVM: ASM 6 (chain2 + weight L1 pf + SCVTF first) pp2048 800.6 / pp512 878.3 vs ASM 3 787.8 / 857.9, KLD 0: default 6.
   # PMU (ASM 6, 2x12): FLA 77% / FLB 70%, FL_COMP_WAIT 16%: per 64-block ~385 cycles for 384 SDOTs (ideal 192 + ~80 other FP
