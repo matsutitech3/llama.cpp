@@ -12,6 +12,7 @@ void ggml_cl_load_kernels_lightning_indexer(ggml_backend_opencl_context * backen
 #endif
     cl_program prog = build_program_from_source(backend_ctx, kernel_src.c_str(), compile_opts);
     CL_CHECK((backend_ctx->lightning_indexer.kernel_lightning_indexer = clCreateKernel(prog, "kernel_lightning_indexer", &err), err));
+    CL_CHECK((backend_ctx->lightning_indexer.kernel_lightning_indexer_reg4 = clCreateKernel(prog, "kernel_lightning_indexer_reg4", &err), err));
     CL_CHECK(clReleaseProgram(prog));
     GGML_LOG_CONT(".");
 }
@@ -46,6 +47,11 @@ void ggml_cl_lightning_indexer(ggml_backend_t backend, const ggml_tensor * src0,
     static const bool decode_tile = []() { const char * e = getenv("GGML_OCL_INDEXER_DECODE_TILE"); return !e || atoi(e) != 0; }();
     const bool tiled = tile_enabled && head_size == 128 && backend_ctx->has_khr_subgroup_shuffle && n_heads < 32 && (n_tokens >= 8 || (decode_tile && n_tokens >= 1));
     if (tiled) { use_shuffle = 2; }
+    // Register-tiled prefill kernel for the 4-head pooled indexer: 32 keys x 32 tokens per work-group, K and Q staged
+    // through local memory, no shuffles (GGML_OCL_INDEXER_REG=1, default off).
+    static const bool reg_enabled = []() { const char * e = getenv("GGML_OCL_INDEXER_REG"); return e && atoi(e) != 0; }();
+    const bool reg4 = reg_enabled && head_size == 128 && n_heads == 4 && n_tokens >= 16;
+    if (reg4) { kernel = backend_ctx->lightning_indexer.kernel_lightning_indexer_reg4; }
     // BF16 tensors are stored as F16 on the device.
     const int type_k = src1->type == GGML_TYPE_F32 ? 0 : 1;
 
@@ -86,8 +92,8 @@ void ggml_cl_lightning_indexer(ggml_backend_t backend, const ggml_tensor * src0,
     CL_CHECK(clSetKernelArg(kernel, 24, sizeof(cl_ulong), &nbm3));
     CL_CHECK(clSetKernelArg(kernel, 25, sizeof(int),      &use_shuffle));
 
-    const int keys_per_group = (use_shuffle == 1 || (use_shuffle && !tiled)) ? 16 : 4;
-    const size_t token_groups = tiled ? (size_t) ((src0->ne[2] + 7)/8) : (size_t) src0->ne[2];
+    const int keys_per_group = reg4 ? 32 : (use_shuffle == 1 || (use_shuffle && !tiled)) ? 16 : 4;
+    const size_t token_groups = reg4 ? (size_t) ((src0->ne[2] + 31)/32) : tiled ? (size_t) ((src0->ne[2] + 7)/8) : (size_t) src0->ne[2];
     size_t global_work_size[] = { (size_t) ((src1->ne[2] + keys_per_group - 1)/keys_per_group)*64, token_groups, (size_t) src0->ne[3] };
     size_t local_work_size[]  = { 64, 1, 1 };
     backend_ctx->enqueue_ndrange_kernel(kernel, 3, global_work_size, local_work_size, dst);

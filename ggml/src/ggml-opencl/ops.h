@@ -237,6 +237,7 @@ struct ggml_opencl_top_k_mask_kernels {
 
 struct ggml_opencl_lightning_indexer_kernels {
     cl_kernel kernel_lightning_indexer;
+    cl_kernel kernel_lightning_indexer_reg4;
 };
 
 struct ggml_opencl_argsort_kernels {
