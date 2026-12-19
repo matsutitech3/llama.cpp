@@ -1,0 +1,37 @@
+== node fx18.cloud.r-ccs.riken.jp part dsVR commit e74c385 FA: pad K^T / V row strides to odd 256 B lines (L1 set conflicts; GGML_S
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:59:46 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-19_14:33:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 7386 s ago)
+== stage: untimed load took 29 s
+== test-fa: ALL OK
+== pp -p 2048 -b 2048 -ub 1024 -r 3
+   GGML_SDOT_FA_PAD=1  803.7 tok/s
+   GGML_SDOT_FA_PAD=0  802.0 tok/s
+   GGML_SDOT_FA_PAD=1  806.1 tok/s
+== pp -p 512 -b 512 -ub 512 -r 3
+   GGML_SDOT_FA_PAD=1  879.1 tok/s
+   GGML_SDOT_FA_PAD=0  866.1 tok/s
+   GGML_SDOT_FA_PAD=1  879.4 tok/s
+== pp -p 4096 -b 4096 -ub 1024 -r 2
+   GGML_SDOT_FA_PAD=1  698.5 tok/s
+   GGML_SDOT_FA_PAD=0  688.6 tok/s
+   GGML_SDOT_FA_PAD=1  698.8 tok/s
+== FA op profile pp2048 -ub 1024, GGML_SDOT_FA_PAD=1
+=== GGML_OP_PROF (thread 0): compute 5982.1 ms, barrier-wait 378.8 ms ===
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=2048 k=f16,pp]                         649.9      11.4      30   22046.6   1.56       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=1024 k=f16,pp]                         140.3       1.4      20    7082.7   2.43       0
+FLASH_ATTN                   803.1        50      0.17     55.98     7.0
+== FA op profile pp2048 -ub 1024, GGML_SDOT_FA_PAD=0
+=== GGML_OP_PROF (thread 0): compute 6015.2 ms, barrier-wait 381.1 ms ===
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=2048 k=f16,pp]                         679.6      17.8      30   23248.1   1.48       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=1024 k=f16,pp]                         144.6       1.2      20    7288.9   2.36       0
+FLASH_ATTN                   843.2        50      0.17     55.98     6.6
+== base (FA unpadded): Final estimate: PPL = 6.7479 +/- 0.46055
+-- FA_PAD=1
+     chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p
+     Mean KLD: 0.000000 ± 0.000000
+     Maximum KLD: 0.000049
+     Same top p: 100.000 ± 0.000 %
+== done
