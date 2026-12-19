@@ -1,5 +1,6 @@
 #include "../cl-common.h"
 #include "../ops.h"
+#include <cstdlib>
 
 void ggml_cl_load_kernels_ssm_conv(ggml_backend_opencl_context * backend_ctx) {
     cl_int err;
@@ -18,6 +19,7 @@ void ggml_cl_load_kernels_ssm_conv(ggml_backend_opencl_context * backend_ctx) {
 
         CL_CHECK((backend_ctx->ssm_conv.kernel_ssm_conv_f32_f32   = clCreateKernel(prog, "kernel_ssm_conv_f32_f32", &err), err));
         CL_CHECK((backend_ctx->ssm_conv.kernel_ssm_conv_f32_f32_4 = clCreateKernel(prog, "kernel_ssm_conv_f32_f32_4", &err), err));
+        CL_CHECK((backend_ctx->ssm_conv.kernel_ssm_conv_f32_tiled = clCreateKernel(prog, "kernel_ssm_conv_f32_tiled", &err), err));
         CL_CHECK(clReleaseProgram(prog));
         GGML_LOG_CONT(".");
     }
@@ -54,6 +56,34 @@ void ggml_cl_ssm_conv(ggml_backend_t backend, const ggml_tensor * src0, const gg
     cl_ulong nb0 = dst->nb[0];
     cl_ulong nb1 = dst->nb[1];
     cl_ulong nb2 = dst->nb[2];
+
+    // Prompt processing: tiled kernel (GGML_OPENCL_SSM_CONV_TILED=0 disables it).
+    static const bool tiled_enabled = [] {
+        const char * e = getenv("GGML_OPENCL_SSM_CONV_TILED");
+        return !(e && e[0] == '0');
+    }();
+    if (tiled_enabled && ne1 >= 16 && nb00 == 4 && nb0 == 4 && ne10 >= 1 && ne10 <= 8) {
+        cl_kernel kt = backend_ctx->ssm_conv.kernel_ssm_conv_f32_tiled;
+        CL_CHECK(clSetKernelArg(kt,  0, sizeof(cl_mem),   &extra0->data_device));
+        CL_CHECK(clSetKernelArg(kt,  1, sizeof(cl_ulong), &offset0));
+        CL_CHECK(clSetKernelArg(kt,  2, sizeof(cl_mem),   &extra1->data_device));
+        CL_CHECK(clSetKernelArg(kt,  3, sizeof(cl_ulong), &offset1));
+        CL_CHECK(clSetKernelArg(kt,  4, sizeof(cl_mem),   &extrad->data_device));
+        CL_CHECK(clSetKernelArg(kt,  5, sizeof(cl_ulong), &offsetd));
+        CL_CHECK(clSetKernelArg(kt,  6, sizeof(cl_ulong), &nb01));
+        CL_CHECK(clSetKernelArg(kt,  7, sizeof(cl_ulong), &nb02));
+        CL_CHECK(clSetKernelArg(kt,  8, sizeof(int),      &ne10));
+        CL_CHECK(clSetKernelArg(kt,  9, sizeof(cl_ulong), &nb11));
+        CL_CHECK(clSetKernelArg(kt, 10, sizeof(cl_ulong), &nb1));
+        CL_CHECK(clSetKernelArg(kt, 11, sizeof(cl_ulong), &nb2));
+        CL_CHECK(clSetKernelArg(kt, 12, sizeof(int),      &ne01));
+        CL_CHECK(clSetKernelArg(kt, 13, sizeof(int),      &ne1));
+
+        size_t gws[] = {(size_t)((ne01 + 31) / 32) * 32, (size_t)((ne1 + 31) / 32) * 8, (size_t)ne2};
+        size_t lws[] = {32, 8, 1};
+        backend_ctx->enqueue_ndrange_kernel(kt, 3, gws, lws, dst);
+        return;
+    }
 
     cl_kernel kernel = backend_ctx->ssm_conv.kernel_ssm_conv_f32_f32;
 
