@@ -1,0 +1,40 @@
+== node fx18.cloud.r-ccs.riken.jp part dsVZ commit 4c23011 FA-T: NU units per K/V tile pass (GGML_SDOT_FA_NU 1..4, bit-identical); 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:59:46 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-19_14:33:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 29852 s ago)
+== stage: untimed load took 28 s
+== FA 256,16,2,1024,2048,48 NU=1: 9521.0 us per call
+== FA 256,16,2,1024,2048,48 NU=2: 10163.4 us per call
+== FA 256,16,2,1024,2048,48 NU=4: 10068.8 us per call
+== FA 256,16,2,1024,8192,48 NU=1: 62230.0 us per call
+== FA 256,16,2,1024,8192,48 NU=2: 54115.2 us per call
+== FA 256,16,2,1024,8192,48 NU=4: 48111.2 us per call
+== PMU FA Nkv 8192 NU=1
+   op                                        calls       ms   IPC  cyc/call       stall_be       stall_fe     l1d_refill     l2d_refill    GB/s
+   FLASH_ATTN_EXT[f32]                          24  1511.04  1.31 125434409           0.62           0.01     1283105.42      511391.97    99.8
+== PMU FA Nkv 8192 NU=4
+   op                                        calls       ms   IPC  cyc/call       stall_be       stall_fe     l1d_refill     l2d_refill    GB/s
+   FLASH_ATTN_EXT[f32]                          24  1059.67  1.84  87958912           0.47           0.01     1270517.18      125757.23    35.0
+== pp -p 8192 -b 8192 -ub 1024 -r 2
+   GGML_SDOT_FA_NU=1  684.8 tok/s
+   GGML_SDOT_FA_NU=2  702.8 tok/s
+   GGML_SDOT_FA_NU=4  718.0 tok/s
+   GGML_SDOT_FA_NU=1  672.6 tok/s
+== pp -p 4096 -b 4096 -ub 1024 -r 2
+   GGML_SDOT_FA_NU=1  780.3 tok/s
+   GGML_SDOT_FA_NU=2  799.0 tok/s
+   GGML_SDOT_FA_NU=4  809.0 tok/s
+   GGML_SDOT_FA_NU=1  780.1 tok/s
+== pp -p 2048 -b 2048 -ub 1024 -r 3
+   GGML_SDOT_FA_NU=1  870.7 tok/s
+   GGML_SDOT_FA_NU=2  863.9 tok/s
+   GGML_SDOT_FA_NU=4  861.4 tok/s
+   GGML_SDOT_FA_NU=1  866.7 tok/s
+== pp -p 512 -b 512 -ub 512 -r 3
+   GGML_SDOT_FA_NU=1  901.7 tok/s
+   GGML_SDOT_FA_NU=2  894.5 tok/s
+   GGML_SDOT_FA_NU=4  886.7 tok/s
+   GGML_SDOT_FA_NU=1  901.3 tok/s
+== done
