@@ -287,3 +287,203 @@ kernel void kernel_fa_sel_pv(
         }
     }
 }
+
+// Fused variant of qk + pv: one work-group per (query, KV head) walks the kept keys in chunks of SEL_WG. Lane j scores key
+// c0+j for all heads of the group (int8 dp4a, as in kernel_fa_sel_qk), the chunk goes through an online softmax, and then all
+// lanes accumulate P*V for their four output columns. No score buffer, no second pass over the keys.
+// grid: (SEL_WG*nq, n_head_kv), local SEL_WG.
+__attribute__((qcom_wave_pair_mode(1)))
+kernel void kernel_fa_sel_fused(
+        global const uint  * kq,        // K int8 [head_kv][n_kv][dk]
+        global const half  * kd,        // K scales [head_kv][n_kv][dk/32]
+        global const uint  * qq,        // Q int8 [head][nq][dk]
+        global const half  * qd,        // Q scales [head][nq][dk/32]
+        global const int   * idx,       // [nq][cap]
+        global const int   * cnt,       // [nq]
+        global const char  * mask,
+        ulong                off_mask,
+        ulong                mask_nb1,
+        global const half  * v,         // V cache f16, byte offset off_v
+        ulong                off_v,
+        ulong                v_nb1,
+        ulong                v_nb2,
+        global       float * dst,       // [n_q_total][n_head][dv], byte offset off_dst
+        ulong                off_dst,
+        ulong                dst_nb1,
+        ulong                dst_nb2,
+        float                scale,
+        int                  q0,
+        int                  dk,
+        int                  dv,
+        int                  n_kv,
+        int                  nq,
+        int                  gsz,
+        int                  cap
+) {
+    const int lid     = get_local_id(0);
+    const int q       = get_group_id(0);
+    const int head_kv = get_group_id(1);
+    const int nblk = dk / 32;
+    const int nu   = dk / 4;
+
+    __local uint  sh_q [GS_MAX][64];
+    __local half  sh_qd[GS_MAX][8];
+    __local float sh_s [GS_MAX][SEL_WG];
+    __local float sh_p [SEL_WG][GS_MAX];
+    __local float sh_l [GS_MAX][SEL_WG];
+    __local float sh_m [GS_MAX];
+    __local float sh_alpha[GS_MAX];
+    __local float sh_inv[GS_MAX];
+    __local int   sh_key[SEL_WG];
+
+    for (int i = lid; i < GS_MAX*64; i += SEL_WG) {
+        const int g = i / 64;
+        const int u = i % 64;
+        uint w = 0u;
+        if (g < gsz && u < nu) {
+            w = qq[((size_t)(head_kv*gsz + g)*nq + q)*nu + u];
+        }
+        sh_q[g][u] = w;
+    }
+    for (int i = lid; i < GS_MAX*8; i += SEL_WG) {
+        const int g = i / 8;
+        const int b = i % 8;
+        half w = (half)0.0f;
+        if (g < gsz && b < nblk) {
+            w = qd[((size_t)(head_kv*gsz + g)*nq + q)*nblk + b];
+        }
+        sh_qd[g][b] = w;
+    }
+    if (lid < GS_MAX) {
+        sh_m[lid] = -1.0e30f;
+    }
+    barrier(CLK_LOCAL_MEM_FENCE);
+
+    const int n = min(cnt[q], cap);
+    global const ushort * mrow = (global const ushort *)(mask + off_mask + (ulong) q*mask_nb1);
+    global const int * irow = idx + (size_t) q*cap;
+    global const char * vb = (global const char *)v + off_v + (ulong) head_kv*v_nb2;
+    const int d0 = lid*4;
+
+    float4 acc[GS_MAX];
+    float  lp[GS_MAX];
+    #pragma unroll
+    for (int g = 0; g < GS_MAX; ++g) {
+        acc[g] = (float4)(0.0f);
+        lp[g]  = 0.0f;
+    }
+
+    for (int c0 = 0; c0 < n; c0 += SEL_WG) {
+        const int  j     = c0 + lid;
+        const bool valid = j < n;
+        const int  key   = valid ? irow[j] : 0;
+        sh_key[lid] = key;
+
+        float s[GS_MAX];
+        #pragma unroll
+        for (int g = 0; g < GS_MAX; ++g) {
+            s[g] = -1.0e30f;
+        }
+        if (valid) {
+            const size_t kbase = ((size_t)head_kv*n_kv + key)*nu;
+            const size_t kdbas = ((size_t)head_kv*n_kv + key)*nblk;
+            const float  madd  = (float) vload_half(0, (global const half *)&mrow[key]);
+            float a[GS_MAX];
+            #pragma unroll
+            for (int g = 0; g < GS_MAX; ++g) {
+                a[g] = 0.0f;
+            }
+            for (int b = 0; b < nblk; ++b) {
+                const uint4 w0 = vload4(0, &kq[kbase + b*8]);
+                const uint4 w1 = vload4(0, &kq[kbase + b*8 + 4]);
+                const float dks = (float)kd[kdbas + b];
+                #pragma unroll
+                for (int g = 0; g < GS_MAX; ++g) {
+                    const uint4 a0 = vload4(0, &sh_q[g][b*8]);
+                    const uint4 a1 = vload4(0, &sh_q[g][b*8 + 4]);
+                    int raw = 0;
+                    raw = dot_acc_sat_4x8packed_ss_int(w0.s0, a0.s0, raw);
+                    raw = dot_acc_sat_4x8packed_ss_int(w0.s1, a0.s1, raw);
+                    raw = dot_acc_sat_4x8packed_ss_int(w0.s2, a0.s2, raw);
+                    raw = dot_acc_sat_4x8packed_ss_int(w0.s3, a0.s3, raw);
+                    raw = dot_acc_sat_4x8packed_ss_int(w1.s0, a1.s0, raw);
+                    raw = dot_acc_sat_4x8packed_ss_int(w1.s1, a1.s1, raw);
+                    raw = dot_acc_sat_4x8packed_ss_int(w1.s2, a1.s2, raw);
+                    raw = dot_acc_sat_4x8packed_ss_int(w1.s3, a1.s3, raw);
+                    a[g] += dks * (float)sh_qd[g][b] * (float)raw;
+                }
+            }
+            #pragma unroll
+            for (int g = 0; g < GS_MAX; ++g) {
+                if (g < gsz) {
+                    s[g] = a[g]*scale + madd;
+                }
+            }
+        }
+        #pragma unroll
+        for (int g = 0; g < GS_MAX; ++g) {
+            sh_s[g][lid] = s[g];
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+
+        if (lid < gsz) {
+            float cm = -1.0e30f;
+            for (int i = 0; i < SEL_WG; ++i) {
+                cm = fmax(cm, sh_s[lid][i]);
+            }
+            const float mo = sh_m[lid];
+            const float mn = fmax(mo, cm);
+            sh_alpha[lid] = exp(mo - mn);
+            sh_m[lid] = mn;
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+
+        #pragma unroll
+        for (int g = 0; g < GS_MAX; ++g) {
+            const float al = (g < gsz) ? sh_alpha[g] : 1.0f;
+            const float p  = (valid && g < gsz) ? exp(s[g] - sh_m[g]) : 0.0f;
+            sh_p[lid][g] = p;
+            lp[g] = lp[g]*al + p;
+            acc[g] *= al;
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+
+        if (d0 < dv) {
+            const int nc = min(SEL_WG, n - c0);
+            for (int jj = 0; jj < nc; ++jj) {
+                const int kk = sh_key[jj];
+                const float4 vv = convert_float4(vload4(0, (global const half *)(vb + (ulong) kk*v_nb1) + d0));
+                const float4 p0 = vload4(0, &sh_p[jj][0]);
+                const float4 p1 = vload4(0, &sh_p[jj][4]);
+                acc[0] += p0.s0*vv; acc[1] += p0.s1*vv; acc[2] += p0.s2*vv; acc[3] += p0.s3*vv;
+                acc[4] += p1.s0*vv; acc[5] += p1.s1*vv; acc[6] += p1.s2*vv; acc[7] += p1.s3*vv;
+            }
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+    }
+
+    #pragma unroll
+    for (int g = 0; g < GS_MAX; ++g) {
+        sh_l[g][lid] = lp[g];
+    }
+    barrier(CLK_LOCAL_MEM_FENCE);
+    if (lid < gsz) {
+        float l = 0.0f;
+        for (int i = 0; i < SEL_WG; ++i) {
+            l += sh_l[lid][i];
+        }
+        sh_inv[lid] = l > 0.0f ? 1.0f/l : 0.0f;
+    }
+    barrier(CLK_LOCAL_MEM_FENCE);
+
+    if (d0 < dv) {
+        #pragma unroll
+        for (int g = 0; g < GS_MAX; ++g) {
+            if (g < gsz) {
+                const int head = head_kv*gsz + g;
+                global float * o = (global float *)((global char *)dst + off_dst + (ulong)(q0 + q)*dst_nb2 + (ulong) head*dst_nb1) + d0;
+                vstore4(acc[g]*sh_inv[g], 0, o);
+            }
+        }
+    }
+}

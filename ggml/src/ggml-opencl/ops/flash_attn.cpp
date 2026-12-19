@@ -137,6 +137,7 @@ void ggml_cl_load_kernels_flash_attn(ggml_backend_opencl_context * backend_ctx) 
             CL_CHECK((backend_ctx->fa.kernel_fa_sel_compact = clCreateKernel(prog, "kernel_fa_sel_compact", &err), err));
             CL_CHECK((backend_ctx->fa.kernel_fa_sel_qk = clCreateKernel(prog, "kernel_fa_sel_qk", &err), err));
             CL_CHECK((backend_ctx->fa.kernel_fa_sel_pv = clCreateKernel(prog, "kernel_fa_sel_pv", &err), err));
+            CL_CHECK((backend_ctx->fa.kernel_fa_sel_fused = clCreateKernel(prog, "kernel_fa_sel_fused", &err), err));
             CL_CHECK(clReleaseProgram(prog));
         }
         GGML_LOG_CONT(".");
@@ -3391,7 +3392,7 @@ static bool ggml_cl_fa_qsa_gather(
     const int64_t gsz       = n_head / n_head_kv;
 
     if (backend_ctx->fa.kernel_fa_sel_compact == nullptr || backend_ctx->fa.kernel_fa_sel_qk == nullptr ||
-        backend_ctx->fa.kernel_fa_sel_pv == nullptr) {
+        backend_ctx->fa.kernel_fa_sel_pv == nullptr || backend_ctx->fa.kernel_fa_sel_fused == nullptr) {
         return false;
     }
     if (n_kv < (int64_t) ratio * cap || n_kv > INT_MAX / 8 || (n_kv % 4) != 0) {
@@ -3443,6 +3444,9 @@ static bool ggml_cl_fa_qsa_gather(
 
     const int dk_i = (int) dk, n_kv_i = (int) n_kv, gsz_i = (int) gsz, dv_i = (int) dv;
 
+    // GGML_OPENCL_QSA_FUSED=1: one fused qk+softmax+pv kernel instead of the three-kernel path
+    static const bool use_fused = []() { const char * e = getenv("GGML_OPENCL_QSA_FUSED"); return e && atoi(e) != 0; }();
+
     for (int64_t q0 = 0; q0 < n_q; q0 += nqc_max) {
         const int nqc = (int) MIN(nqc_max, n_q - q0);
         const cl_ulong off_m = off_m_base + (cl_ulong) q0 * mask_nb1;
@@ -3464,6 +3468,39 @@ static bool ggml_cl_fa_qsa_gather(
             size_t gws[3] = { (size_t) 64 * nqc, 1, 1 };
             size_t lws[3] = { 64, 1, 1 };
             backend_ctx->enqueue_ndrange_kernel(kernel, 3, gws, lws, dst);
+        }
+        if (use_fused) {
+            cl_kernel kernel = backend_ctx->fa.kernel_fa_sel_fused;
+            cl_uint a = 0;
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(cl_mem),   &backend_ctx->prealloc_fa_k8.buffer));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(cl_mem),   &backend_ctx->prealloc_fa_k8_scale.buffer));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(cl_mem),   &backend_ctx->prealloc_fa_q8.buffer));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(cl_mem),   &backend_ctx->prealloc_fa_q8_scale.buffer));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(cl_mem),   &backend_ctx->prealloc_fa_sel_idx.buffer));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(cl_mem),   &backend_ctx->prealloc_fa_sel_cnt.buffer));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(cl_mem),   &extra_m->data_device));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(cl_ulong), &off_m));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(cl_ulong), &mask_nb1));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(cl_mem),   &extra_v->data_device));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(cl_ulong), &off_v));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(cl_ulong), &v_nb1));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(cl_ulong), &v_nb2));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(cl_mem),   &extra_d->data_device));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(cl_ulong), &off_d));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(cl_ulong), &d_nb1));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(cl_ulong), &d_nb2));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(float),    &scale));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(int),      &q0_i));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(int),      &dk_i));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(int),      &dv_i));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(int),      &n_kv_i));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(int),      &nqc));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(int),      &gsz_i));
+            CL_CHECK(clSetKernelArg(kernel, a++, sizeof(int),      &cap));
+            size_t gws[3] = { (size_t) 64 * nqc, (size_t) n_head_kv, 1 };
+            size_t lws[3] = { 64, 1, 1 };
+            backend_ctx->enqueue_ndrange_kernel(kernel, 3, gws, lws, dst);
+            continue;
         }
         {
             cl_kernel kernel = backend_ctx->fa.kernel_fa_sel_qk;
