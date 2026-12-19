@@ -1135,6 +1135,43 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+accQ8|accIQ4|accQ4K)
+  # Accuracy study (user, 2026-12-19: keep the weights at proven 4-bit accuracy, e.g. IQ4_NL; no Q4_0). The production file is
+  # Q4_G64 (fork-local, per-64 fp16 scale + min, 4.5 bpw), so far only checked by perplexity against Q4_0. Reference: Q8_0 from
+  # the same BF16 GGUF (BF16 does not fit in 32 GB). accQ8: quantize Q8_0, write the reference logits (8 x 512 tokens) to
+  # ~/models/kld/; accIQ4 / accQ4K: quantize IQ4_NL (4.5 bpw, same size as Q4_G64) and Q4_K_M. Separate nodes, run together.
+  # Then q016 (klG64 / klIQ4 / klQ4K / klQ40) measures KLD of each against the reference.     accQ8 ~45 min, accIQ4 / accQ4K ~30 min
+  BF=$HOME/models/Qwen4-35B-A3B-BF16.gguf; KD=$HOME/models/kld; mkdir -p $KD
+  [ -s "$BF" ] || { echo "missing $BF"; exit 0; }
+  case $PART in accQ8) T=Q8_0;; accIQ4) T=IQ4_NL;; accQ4K) T=Q4_K_M;; esac
+  OUT=$HOME/models/Qwen4-35B-A3B-$T.gguf
+  echo "== disk: $(df -h $HOME/models | tail -n 1)"
+  if [ ! -s "$OUT" ]; then
+    echo "== quantize BF16 -> $T (48 threads)"; t0=$(date +%s)
+    timeout -s KILL 5400 $B/bin/llama-quantize "$BF" "$OUT.tmp" $T 48 > /tmp/acc-$$.log 2>&1 && mv "$OUT.tmp" "$OUT" || { echo "QUANTIZE FAILED"; tail -n 20 /tmp/acc-$$.log; rm -f "$OUT.tmp"; exit 0; }
+    grep -E "model size|quant size" /tmp/acc-$$.log; echo "quantize took $(( $(date +%s) - t0 )) s"; rm -f /tmp/acc-$$.log
+  fi
+  ls -la "$OUT" | awk '{printf "== %s: %.2f GB\n", $9, $5/1e9}'
+  if [ $PART = accQ8 ]; then
+    [ -s $KD/ppl.txt ] || cat README.md docs/*.md 2>/dev/null | head -c 400000 > $KD/ppl.txt
+    t0=$(date +%s); out=$(mktemp)
+    GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 5400 $B/bin/llama-perplexity -m $OUT $PIN -lm none -f $KD/ppl.txt -c 512 -b 512 --chunks 8 --kl-divergence-base $KD/q8-8x512.kld.tmp > $out 2>&1 \
+      && mv $KD/q8-8x512.kld.tmp $KD/q8-8x512.kld
+    grep -E "Final estimate" $out | sed 's/^/== Q8_0 reference: /'; grep -qE "Final estimate" $out || tail -n 8 $out
+    echo "== reference logits: $(ls -la $KD/q8-8x512.kld 2>/dev/null | awk '{print $5/1e9 " GB"}'), took $(( $(date +%s) - t0 )) s"; rm -f $out
+  fi ;;
+klG64|klIQ4|klQ4K|klQ40)
+  # KLD of each 4-bit file against the Q8_0 reference logits of accQ8 (same 8 x 512 tokens). Q4_G64 on the SDOT path
+  # (production); IQ4_NL / Q4_K_M / Q4_0 on the generic ggml-cpu path. Mean / median / 99% / max KLD, same top token, PPL  ~15-30 min
+  KD=$HOME/models/kld; [ -s $KD/q8-8x512.kld ] || { echo "missing reference $KD/q8-8x512.kld (run accQ8 first)"; exit 0; }
+  case $PART in klG64) F=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf;; klIQ4) F=$HOME/models/Qwen4-35B-A3B-IQ4_NL.gguf;;
+    klQ4K) F=$HOME/models/Qwen4-35B-A3B-Q4_K_M.gguf;; klQ40) F=$HOME/models/Qwen4-35B-A3B-Q4_0-fromBF16.gguf; [ -s "$F" ] || F=$Q40;; esac
+  [ -s "$F" ] || { echo "missing $F"; exit 0; }
+  ls -la "$F" | awk '{printf "== %s: %.2f GB\n", $9, $5/1e9}'
+  t0=$(date +%s); out=$(mktemp)
+  GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 5400 $B/bin/llama-perplexity -m $F $PIN -lm none -f $KD/ppl.txt -c 512 -b 512 --chunks 8 --kl-divergence-base $KD/q8-8x512.kld --kl-divergence > $out 2>&1
+  grep -E "Final estimate|Mean +PPL|Mean +KLD|Median +KLD|99\.0% +KLD|Maximum KLD|Same top p|RMS Δp" $out | sed 's/  */ /g; s/^/   /'
+  grep -qE "Mean +KLD" $out || tail -n 8 $out; echo "== took $(( $(date +%s) - t0 )) s"; rm -f $out ;;
 dsVZ)
   # dsVY (FA microbench, causal last 1024 of Nkv): 3.4 / 9.3 / 28.5 / 62.0 ms at Nkv 1k / 2k / 4k / 8k (48 threads); at 8k
   # 226.8 / 114.2 / 62.0 ms on 12 / 24 / 48 threads (near-linear: not contention); IPC 1.3-1.5, backend stalls ~60%; per
