@@ -53,6 +53,20 @@ int main(int argc, char ** argv) {
                             "PK 2x12 FP ops batched by stage", "PK 2x8 no float step", "PK 2x8 FSUB (current)",
                             "PK 2x12 staged float step", "PK 2x8 staged float step",
                             "ASM 2x12 chain", "ASM 2x12 staged", "ASM 2x10 chain", "ASM 2x10 staged" };
+    if (getenv("BK_TP")) {   // SDOT throughput: N independent accumulators, with / without ld1rw and the unpack, one core
+        cpu_set_t cs; CPU_ZERO(&cs); CPU_SET(12, &cs); pthread_setaffinity_np(pthread_self(), sizeof(cs), &cs);
+        printf("== SDOT issue rate (one core): cycles per SDOT, 0.5 = both FP pipes every cycle\n");
+        for (int i = 0; i < ggml_sdot_tp_count(); i++) {
+            int n, ld, up; const long reps = 2000000;
+            double c[2][6]; double ns = 0;
+            const bool ok = pmu_run(0, c[0], [&] { ns = ggml_sdot_tp_bench(i, reps, &n, &ld, &up); });
+            if (!ok) ns = ggml_sdot_tp_bench(i, reps, &n, &ld, &up);
+            const double cyc = ok ? c[0][0] : ns * 1.98;
+            printf("   acc %2d %-14s %-8s cycles/SDOT %.3f  FL_COMP_WAIT %s\n", n, ld ? "+ld1rw/2 SDOT" : "", up ? "+unpack" : "",
+                   cyc / (reps * (double) n), ok ? (std::to_string((int) (100.0 * c[0][4] / c[0][0] + 0.5)) + "%").c_str() : "n/a");
+        }
+        return 0;
+    }
     const int v0 = getenv("BK_FROM") ? atoi(getenv("BK_FROM")) : 0;   // BK_FROM=19: kern_p variants only
     const int v1 = getenv("BK_TO") ? atoi(getenv("BK_TO")) : 46;      // BK_TO=1: kern_g only (node check)
     const bool g64_only = getenv("BK_G64") != nullptr;                // q4_g64 layouts only (packed and pre-unpacked)

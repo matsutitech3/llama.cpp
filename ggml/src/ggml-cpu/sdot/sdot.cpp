@@ -1332,6 +1332,17 @@ typedef void (*kp_fn)(const uint8_t *, const uint16_t *, int, const uint8_t *, f
 // hand-scheduled inline-asm kern_p for q4_g64 packed, 2 tiles (a64fx/tools/gen-kern-pa.py): GGML_SDOT_PK_ASM=1 chain epilogue,
 // 2 staged epilogue; bit-identical to kern_p<2, TK, 2, 0>
 #include "kern-pa.inc"
+// SDOT throughput microbench (kern-pa.inc g_sdot_tp): entry i -> its accumulator count / ld1rw / unpack flags, time per call
+extern "C" int ggml_sdot_tp_count(void) { return (int) (sizeof(g_sdot_tp) / sizeof(g_sdot_tp[0])); }
+extern "C" double ggml_sdot_tp_bench(int i, long reps, int * n, int * ld, int * up) {
+    static uint8_t buf[512] __attribute__((aligned(256))) = { 1 };
+    const sdot_tp_ent & e = g_sdot_tp[i];
+    *n = e.n; *ld = e.ld; *up = e.up;
+    e.fn(16, buf);
+    const auto t0 = std::chrono::steady_clock::now();
+    e.fn(reps, buf);
+    return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t0).count();
+}
 static int pk_asm() { static const int v = getenv("GGML_SDOT_PK_ASM") ? atoi(getenv("GGML_SDOT_PK_ASM")) : 0; return v; }
 template <int MD>
 static kp_fn kp_get(int rt, int tk) {

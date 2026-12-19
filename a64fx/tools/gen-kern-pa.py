@@ -204,3 +204,49 @@ static const kpa_fn g_kpa_staged[12] = { %s };
 """ % (", ".join("&kern_pa_chain_%d" % t for t in range(1, 13)), ", ".join("&kern_pa_staged_%d" % t for t in range(1, 13)))
     open(out, "w").write(s)
     print("wrote", out)
+
+# ---- SDOT throughput / latency microbench: N independent accumulators, `reps` rounds of N SDOTs (no loads), optionally one
+# ld1rw per 2 SDOTs (the kernel's broadcast pattern) and the 4-bit unpack (AND + LSR per 24 SDOTs)
+def gen_tp(n, ld, unpack):
+    L = []
+    e = L.append
+    e("ptrue p0.s")
+    e("ptrue p1.b")
+    for i in range(n): e("mov z%d.s, #0" % i)
+    e("1:")
+    for i in range(n):
+        if unpack and i % 24 == 0:
+            e("movprfx z29, z28"); e("and z29.b, z29.b, #0xf"); e("lsr z27.b, z28.b, #4")
+        x = 31
+        if ld and i % 2 == 0:
+            x = 30 + ((i // 2) & 1); e("ld1rw {z%d.s}, p0/z, [%%[buf], #%d]" % (x, 4 * ((i // 2) % 32)))
+        elif ld:
+            x = 30 + ((i // 2) & 1)
+        e("sdot z%d.s, z%d.b, z%d.b" % (i, 29 if unpack else 28, x))
+    e("subs %[n], %[n], #1")
+    e("b.ne 1b")
+    return "\n".join('        "%s\\n"' % l for l in L)
+
+def tp_funcs():
+    s = ""
+    names = []
+    for ld, up in ((0, 0), (1, 0), (1, 1)):
+        for n in (4, 8, 12, 16, 20, 24, 26):
+            nm = "sdot_tp_%d_%d_%d" % (n, ld, up)
+            names.append((n, ld, up, nm))
+            s += """
+static __attribute__((noinline)) void %s(int64_t reps, const uint8_t * buf) {
+    __asm__ volatile(
+%s
+        : [n] "+r"(reps) : [buf] "r"(buf) : "p0", "p1", "memory", "cc",
+          "z0", "z1", "z2", "z3", "z4", "z5", "z6", "z7", "z8", "z9", "z10", "z11", "z12", "z13", "z14", "z15",
+          "z16", "z17", "z18", "z19", "z20", "z21", "z22", "z23", "z24", "z25", "z26", "z27", "z28", "z29", "z30", "z31");
+}
+""" % (nm, gen_tp(n, ld, up))
+    s += "\nstruct sdot_tp_ent { int n, ld, up; void (*fn)(int64_t, const uint8_t *); };\nstatic const sdot_tp_ent g_sdot_tp[] = {\n"
+    s += ",\n".join("    { %d, %d, %d, &%s }" % (n, ld, up, nm) for n, ld, up, nm in names) + "\n};\n"
+    return s
+
+if __name__ == "__main__":
+    out = sys.argv[1] if len(sys.argv) > 1 else "ggml/src/ggml-cpu/sdot/kern-pa.inc"
+    open(out, "a").write(tp_funcs())

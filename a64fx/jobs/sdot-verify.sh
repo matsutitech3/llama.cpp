@@ -1135,6 +1135,12 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVK)
+  # dsVJ: hand-scheduled asm with kern_p's order: 13.7k vs 14.0k cycles per call, FL_COMP_WAIT unchanged at 24%; pp2048 765.5 vs
+  # 758, pp512 832 vs 820 (+1-1.5%), KLD 0. Clean registers are not it. Next question: how many independent accumulators the
+  # A64FX needs to issue SDOT on both FP pipes every cycle (2x12 gives 24, one SDOT on each per group = 12 cycles apart): pure
+  # SDOT loops with 4..26 accumulators, then with the kernel's ld1rw per 2 SDOTs, then with its 4-bit unpack too        ~2 min
+  BK_TP=1 timeout -s KILL 300 $B/bench-kern 2>&1 | sed 's/^/   /' ;;
 dsVJ)
   # Hand-scheduled inline asm for kern_p's q4_g64 2-tile loop (a64fx/tools/gen-kern-pa.py -> sdot/kern-pa.inc): every register
   # placed by hand (24 accumulators, weights, raw, broadcasts; no pointer reloads, no spills), same operations on the same

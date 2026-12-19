@@ -114,6 +114,9 @@ bool ggml_sdot_hc_mix_op_supported(const struct ggml_tensor * op);
 void ggml_sdot_hc_mix_op_compute(struct ggml_tensor * dst, int ith, int nth);
 bool ggml_sdot_xsilu_eligible(const struct ggml_tensor * mm, const struct ggml_tensor * x, int nth);
 void ggml_sdot_xsilu_compute(const struct ggml_compute_params * params, struct ggml_tensor * mm, const struct ggml_tensor * x, float s);
+int ggml_sdot_tp_count(void);
+double ggml_sdot_tp_bench(int i, long reps, int * n, int * ld, int * up);
+
 #ifdef __cplusplus
 }
 #endif
