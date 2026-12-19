@@ -171,6 +171,8 @@ static inline void cpul_load(GQ const unsigned char * blk, uint rr, uint j, uint
 #endif
 // CPUL_PAIR 1: two 32-K sub-blocks per barrier pair (both weight blocks loaded up front, activation tile
 // filled with uint4 loads); the single-step loop below only handles the tail.
+// CPUL_PAIR 2: same, but the second weight block is loaded after the first sub-block's dot products
+// (fewer live registers). CPUL_PAIR 0: single-step loop only.
 #ifndef CPUL_PAIR
 #define CPUL_PAIR 0
 #endif
@@ -258,7 +260,9 @@ kernel void kernel_gemm_cpul_kq_q8_1_dp4a(
             uint qwa[8], qwb[8];
             float sca0, sca1, ba, scb0, scb1, bb;
             cpul_load_x(rp + (ulong)(sub0 / CPUL_SUBS) * CPUL_BLK, rr, sub0 % CPUL_SUBS, qwa, &sca0, &sca1, &ba);
+#if CPUL_PAIR != 2
             cpul_load_x(rp + (ulong)((sub0 + 1) / CPUL_SUBS) * CPUL_BLK, rr, (sub0 + 1) % CPUL_SUBS, qwb, &scb0, &scb1, &bb);
+#endif
 
 #if !(CPUL_ABLATE & 4)
             for (uint idx = lid; idx < TILESIZE_N * 4; idx += 64) {
@@ -282,6 +286,9 @@ kernel void kernel_gemm_cpul_kq_q8_1_dp4a(
             for (int t = 0; t < TILESIZE_N; ++t) {
                 acc[t] += (float)sh_d2[0][t] * CPUL_TOK(qwa, sh_qa2[0][t], sca0, sca1) - ba * (float)sh_s2[0][t];
             }
+#if CPUL_PAIR == 2
+            cpul_load_x(rp + (ulong)((sub0 + 1) / CPUL_SUBS) * CPUL_BLK, rr, (sub0 + 1) % CPUL_SUBS, qwb, &scb0, &scb1, &bb);
+#endif
             #pragma unroll
             for (int t = 0; t < TILESIZE_N; ++t) {
                 acc[t] += (float)sh_d2[1][t] * CPUL_TOK(qwb, sh_qa2[1][t], scb0, scb1) - bb * (float)sh_s2[1][t];
@@ -410,7 +417,9 @@ kernel void kernel_gemm_moe_cpul_kq_q8_1_dp4a(
             uint qwa[8], qwb[8];
             float sca0, sca1, ba, scb0, scb1, bb;
             cpul_load_x(rp + (ulong)(sub0 / CPUL_SUBS) * CPUL_BLK, rr, sub0 % CPUL_SUBS, qwa, &sca0, &sca1, &ba);
+#if CPUL_PAIR != 2
             cpul_load_x(rp + (ulong)((sub0 + 1) / CPUL_SUBS) * CPUL_BLK, rr, (sub0 + 1) % CPUL_SUBS, qwb, &scb0, &scb1, &bb);
+#endif
 
 #if !(CPUL_ABLATE & 4)
             const uint vlim2 = (uint)n_real * 4;
@@ -434,6 +443,9 @@ kernel void kernel_gemm_moe_cpul_kq_q8_1_dp4a(
                 for (int t = 0; t < TILESIZE_N; ++t) {
                     acc[t] += (float)sh_d2[0][t] * CPUL_TOK(qwa, sh_qa2[0][t], sca0, sca1) - ba * (float)sh_s2[0][t];
                 }
+#if CPUL_PAIR == 2
+                cpul_load_x(rp + (ulong)((sub0 + 1) / CPUL_SUBS) * CPUL_BLK, rr, (sub0 + 1) % CPUL_SUBS, qwb, &scb0, &scb1, &bb);
+#endif
                 #pragma unroll
                 for (int t = 0; t < TILESIZE_N; ++t) {
                     acc[t] += (float)sh_d2[1][t] * CPUL_TOK(qwb, sh_qa2[1][t], scb0, scb1) - bb * (float)sh_s2[1][t];
@@ -443,6 +455,9 @@ kernel void kernel_gemm_moe_cpul_kq_q8_1_dp4a(
                 for (int t = 0; t < n_real; ++t) {
                     acc[t] += (float)sh_d2[0][t] * CPUL_TOK(qwa, sh_qa2[0][t], sca0, sca1) - ba * (float)sh_s2[0][t];
                 }
+#if CPUL_PAIR == 2
+                cpul_load_x(rp + (ulong)((sub0 + 1) / CPUL_SUBS) * CPUL_BLK, rr, (sub0 + 1) % CPUL_SUBS, qwb, &scb0, &scb1, &bb);
+#endif
                 #pragma unroll 4
                 for (int t = 0; t < n_real; ++t) {
                     acc[t] += (float)sh_d2[1][t] * CPUL_TOK(qwb, sh_qa2[1][t], scb0, scb1) - bb * (float)sh_s2[1][t];
