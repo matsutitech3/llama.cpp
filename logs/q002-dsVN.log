@@ -1,0 +1,44 @@
+== node fx18.cloud.r-ccs.riken.jp part dsVN commit d2e1647 autoloop: progress chart
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:59:46 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: staged 10.73 GiB to /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin in 11.8 s (0.97 GB/s); load time only, not part of any token timing
+== stage: untimed load took 41 s
+== bench-kern + PMU, q4_g64 packed, data in L1
+         pmu ASM 2x12 chain2 + pf + SCVTF first cyc/call    12092 IPC 2.30 | 0-commit 24% LD_COMP_WAIT 9% FL_COMP_WAIT 15% EU_COMP_WAIT 0% FLA_VAL 79% FLB_VAL 71% LD_WAIT_L1MISS 7% ROB_EMPTY_STQ 0% 1-commit 17%
+      ASM 2x12 chain2 + pf + SCVTF first 1 thread  6042.4 ns/call  0.260 TOPS/core (56% of 0.4608) | 48 threads    12.05 TOPS
+         pmu ASM 2x8 chain2 pf f    cyc/call     8887 IPC 2.20 | 0-commit 28% LD_COMP_WAIT 11% FL_COMP_WAIT 17% EU_COMP_WAIT 0% FLA_VAL 74% FLB_VAL 67% LD_WAIT_L1MISS 9% ROB_EMPTY_STQ 0% 1-commit 13%
+      ASM 2x8 chain2 pf f      1 thread  4672.9 ns/call  0.224 TOPS/core (49% of 0.4608) | 48 threads    11.06 TOPS
+         pmu ASM 2x8 ilv (epilogue in next block) cyc/call     9048 IPC 2.28 | 0-commit 28% LD_COMP_WAIT 13% FL_COMP_WAIT 15% EU_COMP_WAIT 0% FLA_VAL 74% FLB_VAL 69% LD_WAIT_L1MISS 11% ROB_EMPTY_STQ 0% 1-commit 13%
+      ASM 2x8 ilv (epilogue in next block) 1 thread  4580.8 ns/call  0.229 TOPS/core (50% of 0.4608) | 48 threads    11.04 TOPS
+         pmu ASM 2x10 chain2 pf f   cyc/call    10335 IPC 2.29 | 0-commit 23% LD_COMP_WAIT 8% FL_COMP_WAIT 15% EU_COMP_WAIT 0% FLA_VAL 77% FLB_VAL 71% LD_WAIT_L1MISS 6% ROB_EMPTY_STQ 0% 1-commit 16%
+      ASM 2x10 chain2 pf f     1 thread  5433.3 ns/call  0.241 TOPS/core (52% of 0.4608) | 48 threads    11.74 TOPS
+         pmu ASM 2x10 ilv (epilogue in next block) cyc/call    10633 IPC 2.36 | 0-commit 23% LD_COMP_WAIT 8% FL_COMP_WAIT 15% EU_COMP_WAIT 0% FLA_VAL 77% FLB_VAL 72% LD_WAIT_L1MISS 6% ROB_EMPTY_STQ 0% 1-commit 16%
+      ASM 2x10 ilv (epilogue in next block) 1 thread  5323.2 ns/call  0.246 TOPS/core (53% of 0.4608) | 48 threads    11.64 TOPS
+== test-sdot K12 + GLUPP, ASM 7 TG 8 / 10: ALL OK ALL OK ALL OK ALL OK 
+== pp -p 2048 -b 2048 -ub 1024 (r=3)
+   GGML_SDOT_PK_ASM=6 GGML_SDOT_PK_TG=12    803.1 tok/s
+   GGML_SDOT_PK_ASM=7 GGML_SDOT_PK_TG=10    785.3 tok/s
+   GGML_SDOT_PK_ASM=7 GGML_SDOT_PK_TG=8     771.8 tok/s
+   GGML_SDOT_PK_ASM=6 GGML_SDOT_PK_TG=10    789.4 tok/s
+   GGML_SDOT_PK_ASM=6 GGML_SDOT_PK_TG=8     773.8 tok/s
+   GGML_SDOT_PK_ASM=6 GGML_SDOT_PK_TG=12    747.3 tok/s
+== pp -p 512 -b 512 -ub 512 (r=3)
+   GGML_SDOT_PK_ASM=6 GGML_SDOT_PK_TG=12    881.2 tok/s
+   GGML_SDOT_PK_ASM=7 GGML_SDOT_PK_TG=10    856.1 tok/s
+   GGML_SDOT_PK_ASM=7 GGML_SDOT_PK_TG=8     847.7 tok/s
+   GGML_SDOT_PK_ASM=6 GGML_SDOT_PK_TG=10    862.3 tok/s
+   GGML_SDOT_PK_ASM=6 GGML_SDOT_PK_TG=8     854.0 tok/s
+   GGML_SDOT_PK_ASM=6 GGML_SDOT_PK_TG=12    882.1 tok/s
+== base (kern_p, SCVTF): Final estimate: PPL = 6.7479 +/- 0.46055
+-- ASM=7 TG=10
+     chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p
+     Mean KLD: 0.000000 ± 0.000000
+     Maximum KLD: 0.000049
+     Same top p: 100.000 ± 0.000 %
+-- ASM=7 TG=8
+     chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p
+     Mean KLD: 0.000000 ± 0.000000
+     Maximum KLD: 0.000049
+     Same top p: 100.000 ± 0.000 %
+== done
