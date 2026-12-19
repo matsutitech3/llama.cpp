@@ -1,0 +1,35 @@
+== node fx00.cloud.r-ccs.riken.jp part dsWC commit f7886c9 f32 GEMM outer-product form with cached W^T (GGML_F32GEMM=2) + test-f32g
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 354G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_15:42:35 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 578451 s ago)
+== stage: untimed load took 36 s
+== test-f32gemm GGML_F32GEMM=1: BENCH K=2048 M=256 T=37 nth=1: 1094.1 us, 0.04 TFLOPS BENCH K=512 M=64 T=33 nth=1: 80.0 us, 0.03 TFLOPS BENCH K=256 M=32 T=20 nth=1: 19.4 us, 0.02 TFLOPS BENCH K=2048 M=256 T=37 nth=7: 219.8 us, 0.18 TFLOPS BENCH K=512 M=64 T=33 nth=7: 34.7 us, 0.06 TFLOPS BENCH K=256 M=32 T=20 nth=7: 24.9 us, 0.01 TFLOPS BENCH K=2048 M=256 T=37 nth=48: 70.2 us, 0.55 TFLOPS BENCH K=512 M=64 T=33 nth=48: 44.6 us, 0.05 TFLOPS BENCH K=256 M=32 T=20 nth=48: 40.2 us, 0.01 TFLOPS BENCH K=2048 M=256 T=1024 nth=48: 704.9 us, 1.52 TFLOPS ALL OK 
+== test-f32gemm GGML_F32GEMM=2: BENCH K=2048 M=256 T=37 nth=1: 1261.7 us, 0.03 TFLOPS BENCH K=512 M=64 T=33 nth=1: 44.6 us, 0.05 TFLOPS BENCH K=256 M=32 T=20 nth=1: 16.6 us, 0.02 TFLOPS BENCH K=2048 M=256 T=37 nth=7: 368.1 us, 0.11 TFLOPS BENCH K=512 M=64 T=33 nth=7: 55.5 us, 0.04 TFLOPS BENCH K=256 M=32 T=20 nth=7: 49.6 us, 0.01 TFLOPS BENCH K=2048 M=256 T=37 nth=48: 196.7 us, 0.20 TFLOPS BENCH K=512 M=64 T=33 nth=48: 148.1 us, 0.01 TFLOPS BENCH K=256 M=32 T=20 nth=48: 149.2 us, 0.00 TFLOPS BENCH K=2048 M=256 T=1024 nth=48: 756.5 us, 1.42 TFLOPS ALL OK 
+== pp -p 8192 -b 8192 -ub 1024 -r 2
+   GGML_F32GEMM=1  718.7 tok/s
+   GGML_F32GEMM=2  711.4 tok/s
+   GGML_F32GEMM=1  717.9 tok/s
+== pp -p 2048 -b 2048 -ub 1024 -r 3
+   GGML_F32GEMM=1  867.8 tok/s
+   GGML_F32GEMM=2  856.9 tok/s
+   GGML_F32GEMM=1  866.7 tok/s
+== pp -p 512 -b 512 -ub 512 -r 3
+   GGML_F32GEMM=1  898.6 tok/s
+   GGML_F32GEMM=2  877.6 tok/s
+   GGML_F32GEMM=1  898.7 tok/s
+== op profile pp2048 -ub 1024 GGML_F32GEMM=2 (f32 MUL_MAT lines)
+=== GGML_OP_PROF (thread 0): compute 5482.1 ms, barrier-wait 431.6 ms ===
+MUL_MAT[f32 K=2048 M=256 T=1024,pp]                                                163.8      30.9     195     998.6   1.08       2
+MUL_MAT[f32 K=2048 M=1 T=1024,pp]                                                    2.8       0.7     195      17.7   0.24       0
+== base (F32GEMM=1): Final estimate: PPL = 6.8047 +/- 0.46502
+-- F32GEMM=2
+     chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p
+     Mean KLD: 0.044372 ± 0.002227
+     Maximum KLD: 1.195742
+     Same top p: 92.696 ± 0.576 %
+== done
