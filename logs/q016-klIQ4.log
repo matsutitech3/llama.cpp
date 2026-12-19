@@ -1,0 +1,15 @@
+== node fx24.cloud.r-ccs.riken.jp part klIQ4 commit 4784c9e autoloop: chart
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx24-root xfs, free 403G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_00:59:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_01:57:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-19_23:26:06 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 596540 s ago)
+== stage: untimed load took 31 s
+missing reference /home/users/satoshi.matsuoka/models/kld/q8-8x512.kld (run accQ8 first)
+##### build log tail (537460)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+2 warnings generated.
+4784c9e autoloop: chart
+== build done
