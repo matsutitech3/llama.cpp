@@ -1135,6 +1135,17 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVS)
+  # dsVR: FA row-stride padding: FA 22.0 vs 23.2 ms per layer (-5%), pp512 879 vs 866 (+1.5%), pp4096 698.7 vs 688.6 (+1.5%),
+  # pp2048 805 vs 802, KLD 0: kept (default). FA is still ~1.5 TFLOPS: my cycle model of its gemms (QK 8x2 blocks
+  # latency-bound, PV 4x4) gives ~5 ms per layer, measured 22 ms. Before rewriting it: hardware counters per op for one
+  # prefill run (GGML_PMU=1: IPC, backend/frontend stalls, L1D / L2D refills; =3: TLB walks), pp2048 -ub 1024    ~10 min
+  D=/tmp/dsvs-$$; mkdir -p $D
+  for P in 1 3; do echo "######## GGML_PMU=$P pp2048 -ub 1024 (skip 2 graphs)"
+    GGML_PMU=$P GGML_PMU_SKIP=2 GGML_PMU_FILE=$D/pmu$P.csv timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 1 2>&1 | grep -E "GGML_PMU" | head -n 3
+    [ -s $D/pmu$P.csv ] && python3 a64fx/tools/tl-analyze.py pmu $D/pmu$P.csv 48 2>&1 | head -n 4
+    [ -s $D/pmu$P.csv ] && python3 a64fx/tools/tl-analyze.py pmu $D/pmu$P.csv 48 2>&1 | grep -E "FLASH|MUL_MAT|CUSTOM|GATED|GET_ROWS|DCONV|LIGHTNING|HC_POST|^   op" | head -n 24 | cut -c1-230; done
+  rm -rf $D ;;
 dsVR)
   # dsVP: ASM 8 (zero by load) balances the FP pipes (FLA 78 -> 72%) but pp2048 797.6 vs 801.2, pp512 879.4 vs 881.1; ASM 9 worse
   # (791.8 / 853.0): both rejected, ASM 6 stays. dsVQ timeline (pp2048 -ub 1024, 2nd ubatch, 1.37 s): 94% useful, no real
