@@ -126,9 +126,11 @@ static size_t part_size(const fa_cfg & c, int nth) {
     const int64_t nqb = (c.N + c.QB - 1) / c.QB;
     return sizeof(float) * (size_t) nqb * c.Hkv * fa_nsplit(c, std::max(nth, 1)) * ((size_t) RQ * c.DV + 2 * RQ);
 }
+constexpr int FA_NU_MAX = 4;   // FA-T units per pass (GGML_SDOT_FA_NU); each has a scratch slot
 static size_t thread_scratch(const fa_cfg & c) {
-    return align256(sizeof(float) * ((size_t) RQ * c.DK + 2 * (size_t) RQ * KVT + (size_t) RQ * c.DV + 2 * RQ));
+    return (size_t) FA_NU_MAX * align256(sizeof(float) * ((size_t) RQ * c.DK + 2 * (size_t) RQ * KVT + (size_t) RQ * c.DV + 2 * RQ));
 }
+static int fa_nu() { static const int v = getenv("GGML_SDOT_FA_NU") ? std::max(1, std::min(FA_NU_MAX, atoi(getenv("GGML_SDOT_FA_NU")))) : 1; return v; }
 
 // C[MR x 16NV] (+)= A[MR x K] (row-major, lda) * B[K x 16NV] (row stride ldb); A elements are broadcast.
 template <int MR, int NV, bool ACC>
@@ -523,101 +525,138 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
 
     // FA-T unit (see fa_t_on): lanes r = (query - q0) * G + head-in-group; QT [DK][32], ST [KVT][32] (scores, then P),
     // MT [KVT][32] (additive mask), OT [DV][32]; running max / sum per lane in registers. Leaves Mr / Lr; output via OT.
-    auto run_unit_t = [&](int64_t qb, int64_t kvh) -> int64_t {
-        const int64_t q0 = qb * QB, qn = std::min<int64_t>(QB, N - q0), nrow = qn * G;
+    // FA-T over NU units (consecutive query blocks of one KV head) at once, tile by tile: each 64-row K / V tile is streamed from
+    // memory once for NU units (dsVY microbench: ~450 L2 misses per tile and unit at Nkv 8k, ~115 KB of the tile's 164 KB from
+    // HBM; per-thread rate nearly independent of thread count, so latency-bound streaming, not contention). Unit u uses its own
+    // scratch slot (sc + u * slot floats: Qs, S, Mk, O, Mr, Lr as for one unit); per unit the same operations as before
+    // (bit-identical). GGML_SDOT_FA_NU (1..4, default 1)
+    const size_t slot = thread_scratch(c) / sizeof(float) / FA_NU_MAX;
+    auto run_units_t = [&](const int64_t * qbs, int nu, int64_t kvh) {
         const svbool_t p = svptrue_b32();
         const v_f32 ninf = svdup_n_f32(-INFINITY), zero = svdup_n_f32(0.0f);
-        float * QT = Qs, * ST = S, * MT = Mk, * OT = O;
-        for (int r = 0; r < 32; r++) {
-            if (r < nrow) {
-                const float * qr = (const float *) ((const char *) q->data + (q0 + r / G) * q->nb[1] + (kvh * G + r % G) * q->nb[2]);
-                for (int64_t d = 0; d < DK; d++) QT[d * 32 + r] = qr[d];
-            } else {
-                for (int64_t d = 0; d < DK; d++) QT[d * 32 + r] = 0.0f;
-            }
-        }
-        memset(OT, 0, sizeof(float) * DV * 32);
-        v_f32 m0 = ninf, m1 = ninf, l0 = zero, l1 = zero;
+        v_f32 m0[FA_NU_MAX], m1[FA_NU_MAX], l0[FA_NU_MAX], l1[FA_NU_MAX];
+        int64_t q0s[FA_NU_MAX], nrows[FA_NU_MAX], ntl[FA_NU_MAX];
         const float * kf = Kt + (size_t) kvh * Npad * KR;
         const float * vf = Vf + (size_t) kvh * Npad * VS;
         const bool mrow_shared = mask && mask->ne[2] == 1;   // rows of one query share a mask row
         float mrow[KVT];
-        auto mask_row = [&](int r, int kvn, int64_t ic) {
-            const int64_t iq1 = q0 + r / G, iq2 = kvh * G + r % G;
-            const ggml_fp16_t * mp = (const ggml_fp16_t *) ((const char *) mask->data + iq1 * mask->nb[1] + (iq2 % mask->ne[2]) * mask->nb[2]) + ic;
-            ggml_cpu_fp16_to_fp32(mp, mrow, kvn);
-        };
-        for (int64_t ic = 0; ic < Nkv; ic += KVT) {
-            const int kvn = (int) std::min<int64_t>(KVT, Nkv - ic);
-            bool mt = false;
-            if (mask) {
-                bool nz = false, live = false;
-                for (int r = 0; r < nrow; r++) {
-                    if (mrow_shared && r % G) continue;
-                    mask_row(r, kvn, ic);
-                    for (int j = 0; j < kvn; j++) { nz |= mrow[j] != 0.0f; live |= mrow[j] != -INFINITY; }
+        int64_t icmax = 0;
+        for (int u = 0; u < nu; u++) {
+            float * QT = sc + u * slot, * OT = QT + (size_t) RQ * DK + 2 * RQ * KVT;
+            const int64_t q0 = qbs[u] * QB, qn = std::min<int64_t>(QB, N - q0), nrow = qn * G;
+            q0s[u] = q0; nrows[u] = nrow;
+            for (int r = 0; r < 32; r++) {
+                if (r < nrow) {
+                    const float * qr = (const float *) ((const char *) q->data + (q0 + r / G) * q->nb[1] + (kvh * G + r % G) * q->nb[2]);
+                    for (int64_t d = 0; d < DK; d++) QT[d * 32 + r] = qr[d];
+                } else {
+                    for (int64_t d = 0; d < DK; d++) QT[d * 32 + r] = 0.0f;
                 }
-                if (!live) continue;
-                if (nz) {
-                    for (int r = 0; r < 32; r++) {
-                        if (r < nrow) { if (!mrow_shared || r % G == 0) mask_row(r, kvn, ic); }
-                        else for (int j = 0; j < kvn; j++) mrow[j] = 0.0f;
-                        for (int j = 0; j < kvn; j++) MT[j * 32 + r] = mrow[j];
-                        for (int j = kvn; j < KVT; j++) MT[j * 32 + r] = -INFINITY;
+            }
+            memset(OT, 0, sizeof(float) * DV * 32);
+            m0[u] = ninf; m1[u] = ninf; l0[u] = zero; l1[u] = zero;
+            ntl[u] = Nkv; icmax = Nkv;
+        }
+        (void) ntl;
+        for (int64_t ic = 0; ic < icmax; ic += KVT) {
+            const int kvn = (int) std::min<int64_t>(KVT, Nkv - ic);
+            for (int u = 0; u < nu; u++) {
+                float * QT = sc + u * slot, * ST = QT + (size_t) RQ * DK, * MT = ST + RQ * KVT, * OT = MT + RQ * KVT;
+                const int64_t q0 = q0s[u], nrow = nrows[u];
+                auto mask_row = [&](int r) {
+                    const int64_t iq1 = q0 + r / G, iq2 = kvh * G + r % G;
+                    const ggml_fp16_t * mp = (const ggml_fp16_t *) ((const char *) mask->data + iq1 * mask->nb[1] + (iq2 % mask->ne[2]) * mask->nb[2]) + ic;
+                    ggml_cpu_fp16_to_fp32(mp, mrow, kvn);
+                };
+                bool mt = false;
+                if (mask) {
+                    bool nz = false, live = false;
+                    for (int r = 0; r < nrow; r++) {
+                        if (mrow_shared && r % G) continue;
+                        mask_row(r);
+                        for (int j = 0; j < kvn; j++) { nz |= mrow[j] != 0.0f; live |= mrow[j] != -INFINITY; }
                     }
+                    if (!live) continue;
+                    if (nz) {
+                        for (int r = 0; r < 32; r++) {
+                            if (r < nrow) { if (!mrow_shared || r % G == 0) mask_row(r); }
+                            else for (int j = 0; j < kvn; j++) mrow[j] = 0.0f;
+                            for (int j = 0; j < kvn; j++) MT[j * 32 + r] = mrow[j];
+                            for (int j = kvn; j < KVT; j++) MT[j * 32 + r] = -INFINITY;
+                        }
+                        mt = true;
+                    }
+                }
+                if (!mt && kvn < KVT) {
+                    for (int j = 0; j < KVT; j++) { const v_f32 v = j < kvn ? zero : ninf; svst1_f32(p, MT + j * 32, v); svst1_f32(p, MT + j * 32 + 16, v); }
                     mt = true;
                 }
-            }
-            if (!mt && kvn < KVT) {
-                for (int j = 0; j < KVT; j++) { const v_f32 v = j < kvn ? zero : ninf; svst1_f32(p, MT + j * 32, v); svst1_f32(p, MT + j * 32 + 16, v); }
-                mt = true;
-            }
-            // ---- S^T = scale * (Q K^T)^T (+ MT): blocks of 8 or 12 KV rows x 2 lane vectors
-            if (fa_t_dc() > 0 && fa_t_dc() < DK) {
-                const int64_t dc = fa_t_dc();
-                for (int64_t d0 = 0; d0 < DK; d0 += dc) {
-                    const int64_t dn = std::min<int64_t>(dc, DK - d0);
-                    for (int jb = 0; jb < KVT; jb += 8)
-                        fa_t_qk_part<8>(ST + jb * 32, QT + d0 * 32, kf + (size_t) (ic + jb) * KR + d0, KR, dn, d0 == 0, d0 + dn >= DK, c.scale, MT + jb * 32, mt);
+                // ---- S^T = scale * (Q K^T)^T (+ MT): blocks of 8 or 12 KV rows x 2 lane vectors
+                if (fa_t_dc() > 0 && fa_t_dc() < DK) {
+                    const int64_t dc = fa_t_dc();
+                    for (int64_t d0 = 0; d0 < DK; d0 += dc) {
+                        const int64_t dn = std::min<int64_t>(dc, DK - d0);
+                        for (int jb = 0; jb < KVT; jb += 8)
+                            fa_t_qk_part<8>(ST + jb * 32, QT + d0 * 32, kf + (size_t) (ic + jb) * KR + d0, KR, dn, d0 == 0, d0 + dn >= DK, c.scale, MT + jb * 32, mt);
+                    }
+                } else if (fa_t_blk() == 12) {
+                    int jb = 0;
+                    for (; jb + 12 <= KVT; jb += 12) fa_t_qk<12>(ST + jb * 32, QT, kf + (size_t) (ic + jb) * KR, KR, DK, c.scale, MT + jb * 32, mt);
+                    for (; jb < KVT; jb += 4) fa_t_qk<4>(ST + jb * 32, QT, kf + (size_t) (ic + jb) * KR, KR, DK, c.scale, MT + jb * 32, mt);
+                } else {
+                    for (int jb = 0; jb < KVT; jb += 8) fa_t_qk<8>(ST + jb * 32, QT, kf + (size_t) (ic + jb) * KR, KR, DK, c.scale, MT + jb * 32, mt);
                 }
-            } else if (fa_t_blk() == 12) {
-                int jb = 0;
-                for (; jb + 12 <= KVT; jb += 12) fa_t_qk<12>(ST + jb * 32, QT, kf + (size_t) (ic + jb) * KR, KR, DK, c.scale, MT + jb * 32, mt);
-                for (; jb < KVT; jb += 4) fa_t_qk<4>(ST + jb * 32, QT, kf + (size_t) (ic + jb) * KR, KR, DK, c.scale, MT + jb * 32, mt);
-            } else {
-                for (int jb = 0; jb < KVT; jb += 8) fa_t_qk<8>(ST + jb * 32, QT, kf + (size_t) (ic + jb) * KR, KR, DK, c.scale, MT + jb * 32, mt);
-            }
-            // ---- online softmax across the tile, vectorized over the 32 lanes
-            v_f32 t0 = ninf, t1 = ninf;
-            for (int j = 0; j < KVT; j++) { t0 = svmax_f32_x(p, t0, svld1_f32(p, ST + j * 32)); t1 = svmax_f32_x(p, t1, svld1_f32(p, ST + j * 32 + 16)); }
-            const v_f32 n0 = svmax_f32_x(p, m0, t0), n1 = svmax_f32_x(p, m1, t1);
-            const v_f32 s0 = svsel_f32(svcmpeq_f32(p, n0, ninf), zero, n0), s1 = svsel_f32(svcmpeq_f32(p, n1, ninf), zero, n1);
-            if (svptest_any(p, svcmpne_f32(p, n0, m0)) || svptest_any(p, svcmpne_f32(p, n1, m1))) {
-                const v_f32 a0 = ggml_v_expf(p, svsub_f32_x(p, m0, s0)), a1 = ggml_v_expf(p, svsub_f32_x(p, m1, s1));
-                l0 = svmul_f32_x(p, l0, a0); l1 = svmul_f32_x(p, l1, a1);
-                for (int64_t d = 0; d < DV; d++) {
-                    svst1_f32(p, OT + d * 32, svmul_f32_x(p, svld1_f32(p, OT + d * 32), a0));
-                    svst1_f32(p, OT + d * 32 + 16, svmul_f32_x(p, svld1_f32(p, OT + d * 32 + 16), a1));
+                // ---- online softmax across the tile, vectorized over the 32 lanes
+                v_f32 t0 = ninf, t1 = ninf;
+                for (int j = 0; j < KVT; j++) { t0 = svmax_f32_x(p, t0, svld1_f32(p, ST + j * 32)); t1 = svmax_f32_x(p, t1, svld1_f32(p, ST + j * 32 + 16)); }
+                const v_f32 n0 = svmax_f32_x(p, m0[u], t0), n1 = svmax_f32_x(p, m1[u], t1);
+                const v_f32 s0 = svsel_f32(svcmpeq_f32(p, n0, ninf), zero, n0), s1 = svsel_f32(svcmpeq_f32(p, n1, ninf), zero, n1);
+                if (svptest_any(p, svcmpne_f32(p, n0, m0[u])) || svptest_any(p, svcmpne_f32(p, n1, m1[u]))) {
+                    const v_f32 a0 = ggml_v_expf(p, svsub_f32_x(p, m0[u], s0)), a1 = ggml_v_expf(p, svsub_f32_x(p, m1[u], s1));
+                    l0[u] = svmul_f32_x(p, l0[u], a0); l1[u] = svmul_f32_x(p, l1[u], a1);
+                    for (int64_t d = 0; d < DV; d++) {
+                        svst1_f32(p, OT + d * 32, svmul_f32_x(p, svld1_f32(p, OT + d * 32), a0));
+                        svst1_f32(p, OT + d * 32 + 16, svmul_f32_x(p, svld1_f32(p, OT + d * 32 + 16), a1));
+                    }
                 }
-            }
-            m0 = n0; m1 = n1;
-            for (int j = 0; j < KVT; j++) {
-                const v_f32 e0 = ggml_v_expf(p, svsub_f32_x(p, svld1_f32(p, ST + j * 32), s0));
-                const v_f32 e1 = ggml_v_expf(p, svsub_f32_x(p, svld1_f32(p, ST + j * 32 + 16), s1));
-                svst1_f32(p, ST + j * 32, e0); svst1_f32(p, ST + j * 32 + 16, e1);
-                l0 = svadd_f32_x(p, l0, e0); l1 = svadd_f32_x(p, l1, e1);
-            }
-            // ---- O^T += V^T P^T: blocks of 8 or 12 output columns x 2 lane vectors
-            {
-                const float * vr = vf + (size_t) ic * VS;
-                int64_t cb = 0;
-                if (fa_t_blk() == 12) for (; cb + 12 <= DV; cb += 12) fa_t_pv<12>(OT + cb * 32, ST, vr + cb, VS, kvn);
-                for (; cb + 8 <= DV; cb += 8) fa_t_pv<8>(OT + cb * 32, ST, vr + cb, VS, kvn);
-                for (; cb + 4 <= DV; cb += 4) fa_t_pv<4>(OT + cb * 32, ST, vr + cb, VS, kvn);
+                m0[u] = n0; m1[u] = n1;
+                v_f32 la = l0[u], lb = l1[u];
+                for (int j = 0; j < KVT; j++) {
+                    const v_f32 e0 = ggml_v_expf(p, svsub_f32_x(p, svld1_f32(p, ST + j * 32), s0));
+                    const v_f32 e1 = ggml_v_expf(p, svsub_f32_x(p, svld1_f32(p, ST + j * 32 + 16), s1));
+                    svst1_f32(p, ST + j * 32, e0); svst1_f32(p, ST + j * 32 + 16, e1);
+                    la = svadd_f32_x(p, la, e0); lb = svadd_f32_x(p, lb, e1);
+                }
+                l0[u] = la; l1[u] = lb;
+                // ---- O^T += V^T P^T: blocks of 8 or 12 output columns x 2 lane vectors
+                {
+                    const float * vr = vf + (size_t) ic * VS;
+                    int64_t cb = 0;
+                    if (fa_t_blk() == 12) for (; cb + 12 <= DV; cb += 12) fa_t_pv<12>(OT + cb * 32, ST, vr + cb, VS, kvn);
+                    for (; cb + 8 <= DV; cb += 8) fa_t_pv<8>(OT + cb * 32, ST, vr + cb, VS, kvn);
+                    for (; cb + 4 <= DV; cb += 4) fa_t_pv<4>(OT + cb * 32, ST, vr + cb, VS, kvn);
+                }
             }
         }
-        svst1_f32(p, Mr, m0); svst1_f32(p, Mr + 16, m1); svst1_f32(p, Lr, l0); svst1_f32(p, Lr + 16, l1);
-        return nrow;
+        for (int u = 0; u < nu; u++) {
+            float * Mru = sc + u * slot + (size_t) RQ * DK + 2 * RQ * KVT + (size_t) RQ * DV, * Lru = Mru + RQ;
+            svst1_f32(p, Mru, m0[u]); svst1_f32(p, Mru + 16, m1[u]); svst1_f32(p, Lru, l0[u]); svst1_f32(p, Lru + 16, l1[u]);
+        }
+    };
+    // finish the rows of unit slot u
+    auto finish_units_t = [&](const int64_t * qbs, int nu, int64_t kvh) {
+        for (int u = 0; u < nu; u++) {
+            float * QT = sc + u * slot, * ST = QT + (size_t) RQ * DK, * OT = ST + 2 * RQ * KVT, * Mru = OT + (size_t) RQ * DV, * Lru = Mru + RQ;
+            const int64_t nrow = std::min<int64_t>(QB, N - qbs[u] * QB) * G;
+            for (int r = 0; r < nrow; r++) {
+                for (int64_t d = 0; d < DV; d++) ST[d] = OT[d * 32 + r];
+                finish_row(qbs[u], kvh, r, ST, Mru[r], Lru[r]);
+            }
+        }
+    };
+    auto run_unit_t = [&](int64_t qb, int64_t kvh) -> int64_t {
+        run_units_t(&qb, 1, kvh);
+        return std::min<int64_t>(QB, N - qb * QB) * G;
     };
     if (ns == 1 && use_t && grp && fa_sb_on() && gs % 12 == 0) {
         float * orow = S;
@@ -632,6 +671,16 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
                 for (int64_t d = 0; d < DV; d++) orow[d] = O[d * 32 + r];
                 finish_row(qb, kvh, r, orow, Mr[r], Lr[r]);
             }
+        }
+        return;
+    }
+    if (ns == 1 && use_t && grp && fa_nu() > 1) {
+        const int nu = fa_nu();
+        for (int64_t i = g_fa_next[gk].fetch_add(nu, std::memory_order_relaxed); i < nqb; i = g_fa_next[gk].fetch_add(nu, std::memory_order_relaxed)) {
+            int64_t qbs[FA_NU_MAX]; int n = 0;
+            for (int k = 0; k < nu && i + k < nqb; k++) qbs[n++] = nqb - 1 - (i + k);
+            run_units_t(qbs, n, gk);
+            finish_units_t(qbs, n, gk);
         }
         return;
     }

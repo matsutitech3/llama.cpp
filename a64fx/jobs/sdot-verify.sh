@@ -1135,6 +1135,24 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVZ)
+  # dsVY (FA microbench, causal last 1024 of Nkv): 3.4 / 9.3 / 28.5 / 62.0 ms at Nkv 1k / 2k / 4k / 8k (48 threads); at 8k
+  # 226.8 / 114.2 / 62.0 ms on 12 / 24 / 48 threads (near-linear: not contention); IPC 1.3-1.5, backend stalls ~60%; per
+  # 64-key tile and unit ~1000 L1D and ~450 L2D refills (~115 KB of the tile's 164 KB of f32 K + V from HBM), TLB walks low.
+  # So each unit streams its K / V from memory with little reuse. GGML_SDOT_FA_NU=2 / 4: a thread runs NU consecutive query
+  # blocks of one head together, tile by tile, so a K / V tile is read from memory once for NU units (the other reads hit
+  # L1 / L2). Same operations per unit: bit-identical (emulator: test-fa identical for NU 1 and 4).
+  # (1) FA microbench Nkv 2k / 8k: NU 1 / 2 / 4 (+ PMU=1 at 8k); (2) pp8192 / pp4096 / pp2048 -ub 1024, pp512: NU 1 / 2 / 4 / 1 ~30 min
+  T=a64fx/tools/tl-analyze.py; D=/tmp/dsvz-$$; mkdir -p $D
+  for sh in "256,16,2,1024,2048,48" "256,16,2,1024,8192,48"; do for nu in 1 2 4; do
+    printf "== FA %s NU=%s: " "$sh" $nu; GGML_SDOT_FA_NU=$nu FA_NO_CHECK=1 FA_BENCH_SHAPE=$sh FA_BENCH_REPS=5 timeout -s KILL 300 $B/test-fa 2>&1 | grep FA_BENCH | sed 's/.*: //'
+  done; done
+  for nu in 1 4; do echo "== PMU FA Nkv 8192 NU=$nu"; GGML_SDOT_FA_NU=$nu GGML_PMU=1 GGML_PMU_FILE=$D/p.csv FA_NO_CHECK=1 FA_BENCH_SHAPE=256,16,2,1024,8192,48 FA_BENCH_REPS=3 timeout -s KILL 300 $B/test-fa > /dev/null 2>&1
+    [ -s $D/p.csv ] && python3 $T pmu $D/p.csv 48 2>&1 | grep -E "^   op|FLASH_ATTN_EXT\[f32\] " | head -n 2 | cut -c1-200; rm -f $D/p.csv; done
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1200 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dsvz-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dsvz-$$.err | sed 's/^/      /'; }; }
+  for a in "-p 8192 -b 8192 -ub 1024 -r 2" "-p 4096 -b 4096 -ub 1024 -r 2" "-p 2048 -b 2048 -ub 1024 -r 3" "-p 512 -b 512 -ub 512 -r 3"; do echo "== pp $a"
+    for e in 1 2 4 1; do printf "   GGML_SDOT_FA_NU=%s  " $e; pp GGML_SDOT_FA_NU=$e $a; done; done
+  rm -f /tmp/dsvz-$$.err; rm -rf $D ;;
 dsVY)
   # dsVX: LI-T lightning indexer accepted (default on): op 16x faster, pp8192 685.3 vs 660.7 (+3.7%), pp4096 796.0 vs 779.1,
   # pp2048 868.5 vs 859.9, pp512 900.9 vs 893.6, KLD 0. FA_T_DC=64 rejected (no gain). (One base pp8192 run read 458.3: outlier.)
