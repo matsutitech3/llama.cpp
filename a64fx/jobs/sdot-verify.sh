@@ -1135,6 +1135,19 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsWA)
+  # Restart of the perf loop after the accuracy study (production stays Q4_G64). Current defaults: pp512 901.7, pp2048 870.7,
+  # pp4096 809.0, pp8192 718.0 (FA-T + groups + adaptive NU, LI-T). Fresh map for the next targets: (1) op profile pp8192 and
+  # pp2048 -ub 1024 (top 24 ops); (2) per-op PMU (GGML_PMU=1) pp2048 -ub 1024; (3) hc node phase split (GGML_HC_PP_PROF) ~20 min
+  T=a64fx/tools/tl-analyze.py; D=/tmp/dswa-$$; mkdir -p $D
+  for a in "-p 8192 -b 8192 -ub 1024" "-p 2048 -b 2048 -ub 1024"; do echo "== op profile $a (last cumulative block)"
+    GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 1200 $BENCH $a -n 0 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++){ if(L[j]=="") continue; if(j<=28 || L[j] ~ /TOTAL/) print L[j]}}' | cut -c1-190; done
+  echo "== PMU per op, pp2048 -ub 1024"
+  GGML_PMU=1 GGML_PMU_SKIP=2 GGML_PMU_FILE=$D/p.csv timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 1 > /dev/null 2>&1
+  [ -s $D/p.csv ] && python3 $T pmu $D/p.csv 48 2>&1 | head -n 22 | cut -c1-200
+  echo "== hc node phases (GGML_HC_PP_PROF) pp2048 -ub 1024"
+  GGML_HC_PP_PROF=1 timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 1 2>&1 >/dev/null | grep -A12 "GGML_HC_PP_PROF" | head -n 14 | cut -c1-200
+  rm -rf $D ;;
 qfns)
   # q022 KLD vs Q8_0 (8 x 512): Q4_G64 0.368, Q4_K_M 0.386, Q4_0 0.514, IQ4_NL 0.663. IQ4_NL worse than Q4_0 is unusual: check
   # that ggml-cpu's IQ4_NL (and the other) quantize / dot kernels are correct on A64FX: tests/test-quantize-fns (quantize,
