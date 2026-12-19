@@ -225,6 +225,33 @@ inline void cpul_dec20(const uint * wu, float wsc, uint * qw, float * sc0, float
 }
 #endif
 
+// CPUL_LUT 4 (iq4_nl only): 64-bit entries in local memory, 4 lookups per word (one per byte), result is
+// the low 32 bits = qw[k] (low nibbles) and the high 32 bits = qw[4 + k] (high nibbles).
+#if CPUL_T == 20 && defined(CPUL_LUT) && CPUL_LUT == 4
+#define CPUL_LUT_TAB __local ulong sh_lut[1024];
+#define CPUL_LUT_FILL(lid_) \
+    for (uint e_ = (lid_); e_ < 1024u; e_ += 64u) { \
+        const uint j_ = e_ >> 8, b_ = e_ & 255u; \
+        sh_lut[e_] = ((ulong)cpul_kvalues_iq4nl[b_ & 15u] << (8u * j_)) | ((ulong)cpul_kvalues_iq4nl[b_ >> 4] << (32u + 8u * j_)); \
+    }
+inline void cpul_load20_tab(GQ const unsigned char * blk, uint rr, __local const ulong * t, uint * qw, float * sc0, float * sc1, float * bias) {
+    for (uint k = 0; k < 4; ++k) {
+        const uint u = CPUL_U32(blk + 8 + (k * 4 + rr) * 4);
+        const ulong r = t[u & 255u] | t[256u + ((u >> 8) & 255u)] | t[512u + ((u >> 16) & 255u)] | t[768u + (u >> 24)];
+        qw[k]     = (uint)r;
+        qw[4 + k] = (uint)(r >> 32);
+    }
+    *sc0 = CPUL_F16(blk + rr * 2);
+    *sc1 = *sc0;
+    *bias = 0.0f;
+}
+#define CPUL_LOAD_CALL(blk_, rr_, sub_, qw_, a_, b_, c_) cpul_load20_tab((blk_), (rr_), sh_lut, (qw_), (a_), (b_), (c_))
+#else
+#define CPUL_LUT_TAB
+#define CPUL_LUT_FILL(lid_)
+#define CPUL_LOAD_CALL(blk_, rr_, sub_, qw_, a_, b_, c_) cpul_load_x((blk_), (rr_), (sub_), (qw_), (a_), (b_), (c_))
+#endif
+
 #define TILESIZE_N 32
 #define CPUL_SUBS (CPUL_SB / 32)
 
@@ -279,6 +306,9 @@ kernel void kernel_gemm_cpul_kq_q8_1_dp4a(
     __local uint sh_qa[TILESIZE_N][8];
     __local half sh_d[TILESIZE_N];
     __local half sh_s[TILESIZE_N];
+    CPUL_LUT_TAB
+    CPUL_LUT_FILL(lid)
+    barrier(CLK_LOCAL_MEM_FENCE);
 
     float acc[TILESIZE_N];
     #pragma unroll
@@ -311,7 +341,7 @@ kernel void kernel_gemm_cpul_kq_q8_1_dp4a(
 #if CPUL_PF && CPUL_T == 20
         cpul_dec20(wu, wsc, qw, &sc0, &sc1, &bias);
 #else
-        cpul_load_x(rp + (ulong)(sub / CPUL_SUBS) * CPUL_BLK, rr, sub % CPUL_SUBS, qw, &sc0, &sc1, &bias);
+        CPUL_LOAD_CALL(rp + (ulong)(sub / CPUL_SUBS) * CPUL_BLK, rr, sub % CPUL_SUBS, qw, &sc0, &sc1, &bias);
 #endif
 
 #if CPUL_PF
@@ -398,6 +428,8 @@ kernel void kernel_gemm_moe_cpul_kq_q8_1_dp4a(
     __local uint sh_qa[TILESIZE_N][8];
     __local half sh_d[TILESIZE_N];
     __local half sh_s[TILESIZE_N];
+    CPUL_LUT_TAB
+    CPUL_LUT_FILL(lid)
 
     __local uint sh_src2[TILESIZE_N];
     __local int  sh_nreal;
@@ -455,7 +487,7 @@ kernel void kernel_gemm_moe_cpul_kq_q8_1_dp4a(
 #if CPUL_PF && CPUL_T == 20
         cpul_dec20(wu, wsc, qw, &sc0, &sc1, &bias);
 #else
-        cpul_load_x(rp + (ulong)(sub / CPUL_SUBS) * CPUL_BLK, rr, sub % CPUL_SUBS, qw, &sc0, &sc1, &bias);
+        CPUL_LOAD_CALL(rp + (ulong)(sub / CPUL_SUBS) * CPUL_BLK, rr, sub % CPUL_SUBS, qw, &sc0, &sc1, &bias);
 #endif
 
 #if CPUL_PF

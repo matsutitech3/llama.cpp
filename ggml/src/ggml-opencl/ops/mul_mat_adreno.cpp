@@ -2913,7 +2913,7 @@ void ggml_cl_load_kernels_mul_mat_adreno(ggml_backend_opencl_context * backend_c
             }
             if (t == GGML_TYPE_IQ4_NL) {   // codebook lookup: 1 = vector shuffle (default), 0 = __constant table, 2 = f32 polynomial, 3 = f16 polynomial
                 const char * e = getenv("GGML_OPENCL_IQ4NL_LUT");
-                opts += std::string(" -DCPUL_LUT=") + (e && e[0] >= '0' && e[0] <= '3' ? std::string(1, e[0]) : std::string("1"));
+                opts += std::string(" -DCPUL_LUT=") + (e && e[0] >= '0' && e[0] <= '4' ? std::string(1, e[0]) : std::string("1"));
             }
             cl_program prog = build_program_from_source(backend_ctx, kernel_src.c_str(), opts);
             CL_CHECK((backend_ctx->mul_mat.kernel_gemm_cpul_kq_q8_1_dp4a[t] = clCreateKernel(prog, "kernel_gemm_cpul_kq_q8_1_dp4a", &err), err));
