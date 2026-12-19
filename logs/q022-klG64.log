@@ -1,0 +1,23 @@
+== node fx23.cloud.r-ccs.riken.jp part klG64 commit d32601d kl parts: accept the older q8-8x512.kld name
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx23-root xfs, free 403G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_23:51:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_23:54:51 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_00:31:29 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 529193 s ago)
+== stage: untimed load took 31 s
+== reference: Q8_0
+== /home/users/satoshi.matsuoka/models/Qwen4-35B-A3B-Q4_G64.gguf: 31.95 GB
+   chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p
+   Mean PPL(Q) : 6.810428 ± 0.465459
+   Mean PPL(base) : 5.644411 ± 0.352208
+   Mean PPL(Q)/PPL(base) : 1.206579 ± 0.031203
+   Mean PPL(Q)-PPL(base) : 1.166017 ± 0.192809
+   Mean KLD: 0.367957 ± 0.014795
+   Maximum KLD: 7.139406
+   99.0% KLD: 3.083111
+   Median KLD: 0.081832
+   RMS Δp : 14.620 ± 0.577 %
+   Same top p: 79.657 ± 0.891 %
+== took 59 s
+== done
