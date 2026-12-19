@@ -1,0 +1,110 @@
+== node fx18.cloud.r-ccs.riken.jp part dsVO commit 0fbcf27 dsVN: ASM 7 rejected; dsVO (op profile + noise) queued as q003
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:59:46 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-19_14:33:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1951 s ago)
+== stage: untimed load took 29 s
+== op profile -p 512 -b 512 -ub 512 (last cumulative block)
+=== GGML_OP_PROF (thread 0): compute 1575.8 ms, barrier-wait 140.5 ms ===
+=== per decode graph: wall in ggml_graph_compute 622347 us, host gap between graphs 4109 us (3 graphs) ===
+=== per decode graph wall: min 578814  p50 579131  p90 709097  max 709097 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+MUL_MAT_ID[q4_g64 K=2048 M=512 E=256 used=8 tok=512,pp]                            246.5      24.2     117    2313.7   3.71      65
+MUL_MAT[q4_g64 K=2048 M=12288 T=512,pp]                                            223.6       5.2      90    2542.1  10.14       6
+CUSTOM[f32,pp]                                                                     204.1       9.1     240     888.4   0.00      30
+MUL_MAT_ID[q4_g64 K=512 M=2048 E=256 used=8 tok=512,pp]                            146.0       3.2     117    1274.7   6.74     118
+GATED_DELTA_NET[f32 ne=4096x640x1x1,pp]                                            111.8      25.5      90    1525.2   0.00      10
+GET_ROWS[q4_g64 ne=128x8192x1x1,pp]                                                105.3      10.6       3   38615.3   0.00       0
+MUL_MAT[q4_g64 K=4096 M=2048 T=512,pp]                                              91.7       6.9     120     821.2  10.46       6
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=512 Nkv=512 k=f16,pp]                            63.1       3.3      30    2212.9   1.94       0
+MUL_MAT[q4_g64 K=2048 M=8192 T=512,pp]                                              53.9       5.0      33    1787.0   9.61       5
+DCONV_CAUSAL[f32 ne=8192x512x1x1,pp]                                                41.3       6.7      93     517.1   0.00      81
+MUL_MAT[q4_g64 K=2048 M=512 T=512,pp]                                               37.5       4.0     177     234.7   4.57       3
+MUL_MAT[f32 K=2048 M=256 T=512,pp]                                                  36.4       4.0     117     345.1   1.56       6
+DSV4_HC_POST_X[f32 ne=2048x4x512x1,pp]                                              32.4       5.4     234     161.2   0.00     247
+RMS_NORM[f32 ne=128x32x512x1,pp]                                                    16.2       3.1      90     214.0   0.00      78
+RMS_NORM[f32 ne=128x16x512x1,pp]                                                    16.6       2.1     180     103.9   0.00     202
+MUL_MAT[q4_g64 K=512 M=2048 T=512,pp]                                               15.4       1.8     117     146.4   7.34       4
+ADD[f32 ne=2048x512x1x1,pp]                                                         15.6       1.0     819      20.3   0.00    2270
+LIGHTNING_INDEXER[f32,pp]                                                           11.6       0.2      30     393.6   0.00       4
+ROPE[f32,pp]                                                                         8.9       2.6      90     127.0   0.00      55
+MUL[f32 ne=2048x8x512x1,pp]                                                          9.9       0.2     117      86.4   0.00     777
+GET_ROWS[f32 ne=524288x1x1x1,tg]                                                     8.5       0.1      90      94.9   0.00      22
+FILL[f32,tg]                                                                         7.7       0.2     183      43.0   0.00      50
+UNARY.SIGMOID[ne=128x32x512x1,pp]                                                    7.3       0.3      90      84.0   0.00     399
+CPY[f32,tg]                                                                          1.5       5.9     366      20.3   0.00     160
+MUL_MAT[bf16 K=2048 M=512 T=512,pp]                                                  5.8       0.7      30     218.9   4.90      10
+MUL_MAT[q4_g64 K=2048 M=64 T=512,pp]                                                 5.0       1.5      90      72.1   1.86       1
+TOP_K[f32,pp]                                                                        5.1       0.7      30     193.1   0.00       4
+CONT[f32,pp]                                                                         4.7       0.3      60      83.7   0.00     152
+SOFT_MAX[f32,pp]                                                                     4.0       0.3     117      36.7   0.00      29
+SCALE[f32,pp]                                                                        3.3       0.7     213      18.7   0.00     380
+RMS_NORM[f32 ne=256x16x512x1,pp]                                                     3.7       0.3      30     132.4   0.00     190
+ARGSORT[f32,pp]                                                                      3.1       0.7     117      32.3   0.00      32
+UNARY.SIGMOID[ne=1x32x512x1,pp]                                                      3.2       0.3      90      38.8   0.00       5
+MUL_MAT[bf16 K=2048 M=128 T=512,pp]                                                  2.8       0.4      30     108.5   2.47       5
+UNARY.SOFTPLUS[ne=32x512x1x1,pp]                                                     2.7       0.1      90      31.7   0.00       4
+MUL[f32 ne=128x32x512x1,pp]                                                          2.4       0.3      90      30.9   0.00     815
+MUL_MAT[q6_K K=2048 M=248320 T=1,tg]                                                 2.1       0.0       3     690.0   1.47     605
+CLAMP[f32,pp]                                                                        1.6       0.3     120      16.2   0.00       0
+UNARY.SIGMOID[ne=4096x512x1x1,pp]                                                    1.2       0.6      30      61.9   0.00     271
+TOP_K_MASK[f16,pp]                                                                   1.6       0.3      30      61.8   0.00      21
+--- roofline (all calls in this dump; ideal = max(bytes/917 GB/s, ops/24.55 TOPS)) ---
+category                        ms     calls        GB  ideal_ms    eff%
+TOTAL                       1716.3                        358.38    20.9
+== op profile -p 2048 -b 2048 -ub 1024 (last cumulative block)
+=== GGML_OP_PROF (thread 0): compute 8533.1 ms, barrier-wait 1057.4 ms ===
+=== per decode graph: wall in ggml_graph_compute 1580874 us, host gap between graphs 18911 us (7 graphs) ===
+=== per decode graph wall: min 1184604  p50 1359463  p90 2782624  max 2782624 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+MUL_MAT_ID[q4_g64 K=2048 M=512 E=256 used=8 tok=1024,pp]                          1099.2     121.9     273    4472.7   3.84      34
+MUL_MAT[q4_g64 K=2048 M=12288 T=1024,pp]                                          1048.3       8.7     210    5033.0  10.24       3
+CUSTOM[f32,pp]                                                                     957.7      35.5     557    1783.0   0.00      26
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=2048 k=f16,pp]                         902.2      17.0      40   22980.3   1.50       0
+GATED_DELTA_NET[f32 ne=4096x1152x1x1,pp]                                           675.6     123.0     210    3802.7   0.00       6
+MUL_MAT_ID[q4_g64 K=512 M=2048 E=256 used=8 tok=1024,pp]                           654.0      17.8     273    2461.0   6.98      61
+GET_ROWS[q4_g64 ne=128x16384x1x1,pp]                                               510.2      21.3       7   75919.6   0.00       0
+SET_ROWS[f32,pp]                                                                     1.3     496.8     280    1779.0   0.00       3
+MUL_MAT[q4_g64 K=4096 M=2048 T=1024,pp]                                            447.4      19.2     280    1666.6  10.31       3
+MUL_MAT[q4_g64 K=2048 M=8192 T=1024,pp]                                            246.3      13.8      77    3377.7  10.17       3
+DCONV_CAUSAL[f32 ne=8192x1024x1x1,pp]                                              218.3      39.7     217    1188.9   0.00      70
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=1024 k=f16,pp]                         217.1       1.7      30    7291.7   2.36       0
+MUL_MAT[q4_g64 K=2048 M=512 T=1024,pp]                                             173.0      10.5     413     444.4   4.83       1
+MUL_MAT[f32 K=2048 M=256 T=1024,pp]                                                163.2      11.0     273     638.3   1.68       3
+DSV4_HC_POST_X[f32 ne=2048x4x1024x1,pp]                                            148.7      23.0     546     314.5   0.00     253
+LIGHTNING_INDEXER[f32,pp]                                                          166.4       1.0      70    2391.8   0.00       2
+ADD[f32 ne=2048x1024x1x1,pp]                                                       147.4       4.9    1911      79.7   0.00    1157
+RMS_NORM[f32 ne=128x16x1024x1,pp]                                                   90.1       3.9     420     223.8   0.00     187
+RMS_NORM[f32 ne=128x32x1024x1,pp]                                                   76.9      16.2     210     443.1   0.00      76
+MUL_MAT[q4_g64 K=512 M=2048 T=1024,pp]                                              71.4       3.9     273     275.9   7.78       2
+TOP_K[f32,pp]                                                                       70.4       2.9      70    1047.0   0.00       4
+MUL[f32 ne=2048x8x1024x1,pp]                                                        69.4       1.7     273     260.3   0.00     516
+ROPE[f32,pp]                                                                        43.6       8.4     210     247.3   0.00      57
+UNARY.SIGMOID[ne=128x32x1024x1,pp]                                                  32.5       2.5     210     166.8   0.00     402
+MUL_MAT[bf16 K=2048 M=512 T=1024,pp]                                                26.9       2.6      70     420.8   5.10       5
+MUL_MAT[q4_g64 K=2048 M=64 T=1024,pp]                                               21.3       6.8     210     133.8   2.01       1
+CONT[f32,pp]                                                                        22.7       4.7     140     195.3   0.00     131
+TOP_K_MASK[f16,pp]                                                                  25.0       0.7      70     367.5   0.00      19
+MUL[f32 ne=128x32x1024x1,pp]                                                        21.4       1.5     210     108.9   0.00     462
+SCALE[f32,pp]                                                                       17.3       3.1     497      41.1   0.00     346
+RMS_NORM[f32 ne=256x16x1024x1,pp]                                                   15.9       3.5      70     277.4   0.00     181
+SOFT_MAX[f32,pp]                                                                    18.0       0.3     273      67.1   0.00      31
+ARGSORT[f32,pp]                                                                     14.6       1.6     273      59.3   0.00      35
+UNARY.SIGMOID[ne=1x32x1024x1,pp]                                                    14.5       1.6     210      76.8   0.00       5
+MUL_MAT[bf16 K=2048 M=128 T=1024,pp]                                                12.3       1.3      70     194.0   2.77       3
+UNARY.SIGMOID[ne=4096x1024x1x1,pp]                                                   5.9       6.7      70     179.5   0.00     187
+UNARY.SOFTPLUS[ne=32x1024x1x1,pp]                                                   12.0       0.5     210      59.6   0.00       4
+CPY[f32,tg]                                                                          3.6       7.5     610      18.1   0.00     180
+GET_ROWS[f32 ne=524288x1x1x1,tg]                                                     8.6       0.1      90      96.3   0.00      22
+FILL[f32,tg]                                                                         7.7       0.2     183      42.9   0.00      51
+--- roofline (all calls in this dump; ideal = max(bytes/917 GB/s, ops/24.55 TOPS)) ---
+category                        ms     calls        GB  ideal_ms    eff%
+TOTAL                       9590.5                       1713.17    17.9
+== HC_PP phase profile pp2048 -ub 1024
+GGML_HC_PP_PROF: 316 calls, 1024 tokens per call; per call, mean / slowest thread busy (us):
+== pp2048 -ub 1024 r=5 #1  802.8 tok/s (sd 0.5)
+== pp512 r=5 #1          873.4 tok/s (sd 5.4)
+== pp2048 -ub 1024 r=5 #2  801.1 tok/s (sd 1.0)
+== pp512 r=5 #2          880.7 tok/s (sd 2.2)
+== done
