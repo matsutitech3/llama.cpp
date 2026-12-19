@@ -1174,7 +1174,8 @@ accQ8|accIQ4|accQ4K)
 klG64|klIQ4|klQ4K|klQ40)
   # KLD of each 4-bit file against the Q8_0 reference logits of accQ8 (same 8 x 512 tokens). Q4_G64 on the SDOT path
   # (production); IQ4_NL / Q4_K_M / Q4_0 on the generic ggml-cpu path. Mean / median / 99% / max KLD, same top token, PPL  ~15-30 min
-  KD=$HOME/models/kld; [ -s $KD/ref-8x512.kld ] || { echo "missing reference $KD/ref-8x512.kld (run accQ8 first)"; exit 0; }
+  KD=$HOME/models/kld; [ -s $KD/ref-8x512.kld ] || { [ -s $KD/q8-8x512.kld ] && ln -sf q8-8x512.kld $KD/ref-8x512.kld && echo Q8_0 > $KD/ref.txt; }
+  [ -s $KD/ref-8x512.kld ] || { echo "missing reference $KD/ref-8x512.kld (run accQ8 first)"; exit 0; }
   echo "== reference: $(cat $KD/ref.txt)"
   case $PART in klG64) F=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf;; klIQ4) F=$HOME/models/Qwen4-35B-A3B-IQ4_NL.gguf;;
     klQ4K) F=$HOME/models/Qwen4-35B-A3B-Q4_K_M.gguf;; klQ40) F=$HOME/models/Qwen4-35B-A3B-Q4_0-fromBF16.gguf; [ -s "$F" ] || F=$Q40;; esac
