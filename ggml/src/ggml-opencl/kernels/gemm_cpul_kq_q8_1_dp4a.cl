@@ -69,10 +69,31 @@ CPUL_CONST unsigned char cpul_kvalues_iq4nl[16] = {
 // 4 nibbles (one per byte, bits 0-3) -> 4 int8 codebook values.
 // CPUL_LUT 1 (default on the GPU): vector shuffle, the 16-entry codebook stays in registers.
 // CPUL_LUT 0: indexed loads from the __constant table (divergent indices, slow on Adreno: 199 vs 251 t/s CPU prefill in m42).
+// CPUL_LUT 2: degree 4 polynomial in f32, rounded; exact for all 16 codes (max error 0.434).
+// CPUL_LUT 3: degree 5 polynomial in f16 on x = (n - 7.5) / 8, rounded; exact (max error 0.375).
 #if defined(__OPENCL_VERSION__) && defined(CPUL_LUT) && CPUL_LUT == 1
 static inline uint cpul_lut4(uint n) {
     const char16 kv = (char16)(-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113);
     return as_uint(shuffle(kv, as_uchar4(n)));
+}
+#elif defined(__OPENCL_VERSION__) && defined(CPUL_LUT) && CPUL_LUT == 2
+static inline uint cpul_lut4(uint n) {
+    const float4 x = convert_float4(as_uchar4(n));
+    float4 y = fma((float4)(1.58659438e-03f), x, (float4)(3.10659493e-02f));
+    y = fma(y, x, (float4)(-1.37167533e+00f));
+    y = fma(y, x, (float4)(2.41727766e+01f));
+    y = fma(y, x, (float4)(-1.26566609e+02f));
+    return as_uint(convert_char4_rte(y));
+}
+#elif defined(__OPENCL_VERSION__) && defined(CPUL_LUT) && CPUL_LUT == 3
+static inline uint cpul_lut4(uint n) {
+    const half4 x = convert_half4(as_uchar4(n)) * (half4)(0.125h) - (half4)(0.9375h);
+    half4 y = fma((half4)(4.74609375h), x, (half4)(4.44140625h));
+    y = fma(y, x, (half4)(35.71875h));
+    y = fma(y, x, (half4)(-7.265625h));
+    y = fma(y, x, (half4)(92.9375h));
+    y = fma(y, x, (half4)(-4.41796875h));
+    return as_uint(convert_char4_rte(y));
 }
 #else
 static inline uint cpul_lut4(uint n) {

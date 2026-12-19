@@ -964,8 +964,11 @@ struct ggml_backend_opencl_context {
             return;
         }
 
+        const char * pfx_env = getenv("GGML_OPENCL_PROFILE_PREFIX");
+        const std::string pfx = pfx_env ? pfx_env : "";
+
         // Dump a csv
-        FILE * fperf = fopen("cl_profiling.csv", "w");
+        FILE * fperf = fopen((pfx + "cl_profiling.csv").c_str(), "w");
         if (!fperf) {
             GGML_LOG_ERROR("Failed to open cl_profiling.csv\n");
             return;
@@ -983,7 +986,7 @@ struct ggml_backend_opencl_context {
         fclose(fperf);
 
         // Dump a simple chrome trace
-        FILE * ftrace = fopen("cl_trace.json", "w");
+        FILE * ftrace = fopen((pfx + "cl_trace.json").c_str(), "w");
         if (!ftrace) {
             GGML_LOG_ERROR("Failed to open cl_trace.json\n");
             return;
