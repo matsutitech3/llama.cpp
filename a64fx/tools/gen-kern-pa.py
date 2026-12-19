@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+# Generates ggml/src/ggml-cpu/sdot/kern-pa.inc: hand-scheduled SVE inline-asm versions of kern_p's q4_g64 (packed) 2 x TK loop
+# over 64-blocks, the same operations on the same values as kern_p<2, TK, 2, 0> (SCVTF), so results are bit-identical.
+#
+# Why: dsVI (A64FX PMU) on kern_p 2x12: 14.0k cycles per call, FLA 67% / FLB 64% busy, commit blocked by FP ops 24% / loads 11%.
+# clang's code reloads pointers from the stack inside the epilogue and spills a few vectors; the epilogue is one dependent chain
+# per (tile, token). Here every register is placed by hand: z0..z(2TK-1) accumulators, then weights / raw / broadcast / temps.
+#
+# Modes:
+#   chain  : the epilogue as kern_p (per unit: SCVTF, load res, FMUL dw*d, FMLA, load ds, FMLA, store), clean registers
+#   staged : the products dw*d of the block computed into L1 before its SDOTs (accumulator registers are free then); the
+#            epilogue in batches of B units by stage: SCVTF all, load res + dd all, FMAD all, load ds all, FMLA all, store all
+#
+# Register map (TK <= 12): z0..z(2TK-1) acc (u = 2t + r); z24/z25 w lo (tile 0/1), z26/z27 w hi, z28/z29 raw, z30/z31 x.
+# Epilogue reuses z24..z31. p0 = ptrue.s, p1 = ptrue.b.
+import sys
+
+def gen(tk, mode, batch=3):
+    assert 1 <= tk <= 12
+    na = 2 * tk
+    L = []
+    e = L.append
+    name = "kern_pa_%s_%d" % (mode, tk)
+    def xb(t):          # base register for token t's record in the current half
+        return ["%[xp]", "x10", "x11"][t // 4]
+    def eb(t):          # base for token t's even record of the block being finished
+        return ["x12", "x13", "x14"][t // 4]
+    def rb(idx):        # res vector idx (16 floats = 64 B): base and mul-vl immediate
+        return (["%[res]", "x15", "x16"][idx // 8], idx % 8)
+    def db(idx):        # ddbuf vector idx
+        return (["%[dd]", "x17", "x9"][idx // 8], idx % 8)
+    e("ptrue p0.s")
+    e("ptrue p1.b")
+    e("add x15, %[res], #512")
+    e("add x16, %[res], #1024")
+    if mode == "staged":
+        e("add x17, %[dd], #512")
+        e("add x9, %[dd], #1024")
+    e("1:")
+    # prefetch the next 64-block's records into L1 (pf bit 1)
+    e("tbz %w[pf], #0, 2f")
+    for o in range(0, 2 * tk * 64, 256):
+        e("prfm pldl1keep, [%%[xp], #%d]" % (2 * tk * 64 + o))
+    e("2:")
+    e("add x10, %[xp], #256")
+    e("add x11, %[xp], #512")
+    if mode == "staged":
+        # dw * d of this block into ddbuf (z0/z1 = dw, z2.. = d_t, products in z14..z23 rotating)
+        e("ld1h {z0.s}, p0/z, [%[s0]]")
+        e("ld1h {z1.s}, p0/z, [%[s1]]")
+        e("fcvt z0.s, p0/m, z0.h")
+        e("fcvt z1.s, p0/m, z1.h")
+        for t in range(tk):
+            e("ld1rw {z%d.s}, p0/z, [%s, #%d]" % (2 + t, xb(t), (t & 3) * 64 + 36))
+        k = 0
+        for t in range(tk):
+            for r in range(2):
+                u = 2 * t + r
+                pz = 14 + (k % 10); k += 1
+                e("fmul z%d.s, z%d.s, z%d.s" % (pz, r, 2 + t))
+                b, i = db(u)
+                e("st1w {z%d.s}, p0, [%s, #%d, mul vl]" % (pz, b, i))
+    for u in range(na):
+        e("mov z%d.s, #0" % u)
+    for h in range(2):
+        if h == 1:
+            e("add %%[xp], %%[xp], #%d" % (tk * 64))
+            e("add x10, %[xp], #256")
+            e("add x11, %[xp], #512")
+        for j in range(4):
+            if True:   # pf bit 4: L2 prefetch of the weights l2d ahead, one line per tile per 32-block
+                if j == 0:
+                    e("tbz %w[pf], #2, 3f")
+                    e("prfm pldl2strm, [%[w0], %[l2d]]")
+                    e("prfm pldl2strm, [%[w1], %[l2d]]")
+                    e("3:")
+            e("ld1b {z28.b}, p1/z, [%%[w0], #%d, mul vl]" % (4 * h + j))
+            e("ld1b {z29.b}, p1/z, [%%[w1], #%d, mul vl]" % (4 * h + j))
+            e("movprfx z24, z28")
+            e("and z24.b, z24.b, #0xf")
+            e("movprfx z25, z29")
+            e("and z25.b, z25.b, #0xf")
+            e("lsr z26.b, z28.b, #4")
+            e("lsr z27.b, z29.b, #4")
+            for hn in range(2):
+                g = j + 4 * hn
+                wl, wh = (24, 25) if hn == 0 else (26, 27)
+                for t in range(tk):
+                    xv = 30 + (t & 1)
+                    e("ld1rw {z%d.s}, p0/z, [%s, #%d]" % (xv, xb(t), (t & 3) * 64 + 4 * g))
+                    e("sdot z%d.s, z%d.b, z%d.b" % (2 * t, wl, xv))
+                    e("sdot z%d.s, z%d.b, z%d.b" % (2 * t + 1, wh if False else wh, xv))
+    # end of the block's SDOTs: records of this block's even half start at xp - tk*64 (xp points at the odd half)
+    e("sub x12, %%[xp], #%d" % (tk * 64))
+    e("add x13, x12, #256")
+    e("add x14, x12, #512")
+    e("add %%[xp], %%[xp], #%d" % (tk * 64))
+    e("add %[w0], %[w0], #512")
+    e("add %[w1], %[w1], #512")
+    # mw (fp32) into z24 / z25
+    e("ld1h {z24.s}, p0/z, [%[s0], #1, mul vl]")
+    e("ld1h {z25.s}, p0/z, [%[s1], #1, mul vl]")
+    e("fcvt z24.s, p0/m, z24.h")
+    e("fcvt z25.s, p0/m, z25.h")
+    if mode == "chain":
+        e("ld1h {z26.s}, p0/z, [%[s0]]")
+        e("ld1h {z27.s}, p0/z, [%[s1]]")
+        e("fcvt z26.s, p0/m, z26.h")
+        e("fcvt z27.s, p0/m, z27.h")
+        for t in range(tk):
+            e("ld1rw {z30.s}, p0/z, [%s, #%d]" % (eb(t), (t & 3) * 64 + 36))   # d
+            e("ld1rw {z31.s}, p0/z, [%s, #%d]" % (eb(t), (t & 3) * 64 + 40))   # ds
+            for r in range(2):
+                u = 2 * t + r
+                b, i = rb(r * tk + t)
+                e("scvtf z%d.s, p0/m, z%d.s" % (u, u))
+                e("ld1w {z28.s}, p0/z, [%s, #%d, mul vl]" % (b, i))
+                e("fmul z29.s, z%d.s, z30.s" % (26 + r))
+                e("fmla z28.s, p0/m, z%d.s, z29.s" % u)
+                e("fmla z28.s, p0/m, z%d.s, z31.s" % (24 + r))
+                e("st1w {z28.s}, p0, [%s, #%d, mul vl]" % (b, i))
+    else:
+        units = [(t, r) for t in range(tk) for r in range(2)]
+        for s in range(0, len(units), batch):
+            bu = units[s:s + batch]
+            for (t, r) in bu:
+                u = 2 * t + r
+                e("scvtf z%d.s, p0/m, z%d.s" % (u, u))
+            for k, (t, r) in enumerate(bu):
+                b, i = rb(r * tk + t)
+                e("ld1w {z%d.s}, p0/z, [%s, #%d, mul vl]" % (26 + k, b, i))
+                b2, i2 = db(2 * t + r)
+                e("ld1w {z%d.s}, p0/z, [%s, #%d, mul vl]" % (29 + k, b2, i2))
+            for k, (t, r) in enumerate(bu):
+                u = 2 * t + r
+                e("fmad z%d.s, p0/m, z%d.s, z%d.s" % (u, 29 + k, 26 + k))   # u = u * dd + R
+            for k, (t, r) in enumerate(bu):
+                e("ld1rw {z%d.s}, p0/z, [%s, #%d]" % (29 + k, eb(t), (t & 3) * 64 + 40))
+            for k, (t, r) in enumerate(bu):
+                u = 2 * t + r
+                e("fmla z%d.s, p0/m, z%d.s, z%d.s" % (u, 24 + r, 29 + k))   # u += mw * ds
+            for k, (t, r) in enumerate(bu):
+                u = 2 * t + r
+                b, i = rb(r * tk + t)
+                e("st1w {z%d.s}, p0, [%s, #%d, mul vl]" % (u, b, i))
+    e("add %[s0], %[s0], #64")
+    e("add %[s1], %[s1], #64")
+    e("subs %[n], %[n], #1")
+    e("b.ne 1b")
+    body = "\n".join('        "%s\\n"' % l for l in L)
+    return name, body
+
+HDR = """// Generated by a64fx/tools/gen-kern-pa.py: do not edit. Hand-scheduled q4_g64 (packed) 2 x TK kern_p loop, bit-identical to
+// kern_p<2, TK, 2, 0> (SCVTF float step). See the generator for the register map and modes.
+"""
+
+def func(tk, mode, batch=3):
+    name, body = gen(tk, mode, batch)
+    staged = mode == "staged"
+    return """
+static __attribute__((noinline)) void %(name)s(const uint8_t * wq, const uint16_t * ws, int rt0, const uint8_t * xg,
+        float * const * outs, int b_lo, int b_hi, int nb, int vlast, bool accum, int pf) {
+    constexpr int TK = %(tk)d;
+    const svbool_t p32 = svptrue_b32();
+    const svbool_t pl = vlast < 16 ? svwhilelt_b32_s32(0, vlast) : p32;
+    alignas(256) float res[2 * TK * 16];
+    alignas(256) float dd[%(ddn)d];
+    for (int r = 0; r < 2; r++) {
+        const svbool_t pr = r == 1 ? pl : p32;
+        for (int t = 0; t < TK; t++)
+            svst1_f32(p32, res + 16 * (r * TK + t), accum ? svld1_f32(pr, outs[t] + (size_t) (rt0 + r) * 16) : svdup_n_f32(0.0f));
+    }
+    const uint8_t * w0 = wq + ((size_t) rt0 * nb + b_lo) * 256, * w1 = wq + ((size_t) (rt0 + 1) * nb + b_lo) * 256;
+    const uint16_t * s0 = ws + ((size_t) rt0 * nb + b_lo) * 16, * s1 = ws + ((size_t) (rt0 + 1) * nb + b_lo) * 16;
+    const uint8_t * xp = xg + (size_t) b_lo * TK * 64;
+    int64_t n = (b_hi - b_lo) / 2;
+    const int64_t l2d = g_pk_l2d;
+    if (n > 0) {
+    __asm__ volatile(
+%(body)s
+        : [w0] "+r"(w0), [w1] "+r"(w1), [s0] "+r"(s0), [s1] "+r"(s1), [xp] "+r"(xp), [n] "+r"(n)
+        : [res] "r"(res), [dd] "r"(dd), [pf] "r"(pf), [l2d] "r"(l2d)
+        : "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "p0", "p1", "memory", "cc",
+          "z0", "z1", "z2", "z3", "z4", "z5", "z6", "z7", "z8", "z9", "z10", "z11", "z12", "z13", "z14", "z15",
+          "z16", "z17", "z18", "z19", "z20", "z21", "z22", "z23", "z24", "z25", "z26", "z27", "z28", "z29", "z30", "z31");
+    }
+    for (int r = 0; r < 2; r++) {
+        const svbool_t pr = r == 1 ? pl : p32;
+        for (int t = 0; t < TK; t++) svst1_f32(pr, outs[t] + (size_t) (rt0 + r) * 16, svld1_f32(p32, res + 16 * (r * TK + t)));
+    }
+}
+""" % dict(name=name, tk=tk, body=body, ddn=(2 * tk * 16 if staged else 16))
+
+if __name__ == "__main__":
+    out = sys.argv[1] if len(sys.argv) > 1 else "ggml/src/ggml-cpu/sdot/kern-pa.inc"
+    s = HDR
+    for tk in range(1, 13):
+        s += func(tk, "chain")
+        s += func(tk, "staged")
+    s += """
+typedef void (*kpa_fn)(const uint8_t *, const uint16_t *, int, const uint8_t *, float * const *, int, int, int, int, bool, int);
+static const kpa_fn g_kpa_chain[12] = { %s };
+static const kpa_fn g_kpa_staged[12] = { %s };
+""" % (", ".join("&kern_pa_chain_%d" % t for t in range(1, 13)), ", ".join("&kern_pa_staged_%d" % t for t in range(1, 13)))
+    open(out, "w").write(s)
+    print("wrote", out)

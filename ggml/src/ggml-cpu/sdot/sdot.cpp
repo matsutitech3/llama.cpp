@@ -741,7 +741,8 @@ static __attribute__((noinline)) void kern_m(const uint8_t * wq, const uint16_t 
 // rows x tokens per call for the variant (kern_bench computes TOPS from it)
 extern "C" int ggml_sdot_kern_bench_tokens(int variant) {
     switch (variant) { case 8: return 6; case 9: case 10: case 11: return 2 * 4; case 12: return 2 * 3; case 15: case 17: return 12;
-                       case 19: case 28: case 29: case 30: case 31: case 32: case 33: case 35: case 36: case 37: case 40: return 2 * 12;
+                       case 19: case 28: case 29: case 30: case 31: case 32: case 33: case 35: case 36: case 37: case 40: case 42: case 43: return 2 * 12;
+                       case 44: case 45: return 2 * 10;
                        case 38: case 39: case 41: return 2 * 8;
                        case 34: return 2 * 11; case 20: return 2 * 8; case 21: return 12; case 22: return 8; case 23: return 6;
                        case 24: return 3 * 8; case 25: return 4 * 6; case 26: return 3 * 6; case 27: return 4 * 4; default: return 8; }
@@ -1328,11 +1329,19 @@ static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t 
     }
 }
 typedef void (*kp_fn)(const uint8_t *, const uint16_t *, int, const uint8_t *, float * const *, int, int, int, int, bool, int);
+// hand-scheduled inline-asm kern_p for q4_g64 packed, 2 tiles (a64fx/tools/gen-kern-pa.py): GGML_SDOT_PK_ASM=1 chain epilogue,
+// 2 staged epilogue; bit-identical to kern_p<2, TK, 2, 0>
+#include "kern-pa.inc"
+static int pk_asm() { static const int v = getenv("GGML_SDOT_PK_ASM") ? atoi(getenv("GGML_SDOT_PK_ASM")) : 0; return v; }
 template <int MD>
 static kp_fn kp_get(int rt, int tk) {
 #define KP12(R, E) { &kern_p<R, 1, MD, E>, &kern_p<R, 2, MD, E>, &kern_p<R, 3, MD, E>, &kern_p<R, 4, MD, E>, &kern_p<R, 5, MD, E>, &kern_p<R, 6, MD, E>, \
                      &kern_p<R, 7, MD, E>, &kern_p<R, 8, MD, E>, &kern_p<R, 9, MD, E>, &kern_p<R, 10, MD, E>, &kern_p<R, 11, MD, E>, &kern_p<R, 12, MD, E> }
     static const kp_fn tab[2][12] = { KP12(1, 0), KP12(2, 0) };
+    if constexpr (MD == 2) {
+        if (rt == 2 && pk_asm() == 1) return g_kpa_chain[tk - 1];
+        if (rt == 2 && pk_asm() == 2) return g_kpa_staged[tk - 1];
+    }
     if constexpr (MD >= 2) {
         static const kp_fn tabm[2][12] = { KP12(1, 5), KP12(2, 5) };
         static const kp_fn tabp[2][12] = { KP12(1, 6), KP12(2, 6) };
@@ -1417,6 +1426,10 @@ static kp_fn kp_get_wide(int md, int variant) {
                                   case 37: return MD >= 2 ? (kp_fn) &kern_p<2, 12, (MD >= 2 ? MD : 2), 9> : (kp_fn) &kern_p<2, 12, MD>; \
                                   case 38: return &kern_p<2, 8, MD, 3>; \
                                   case 40: return MD >= 2 ? (kp_fn) &kern_p<2, 12, (MD >= 2 ? MD : 2), 10> : (kp_fn) &kern_p<2, 12, MD>; \
+                                  case 42: return MD == 2 ? (kp_fn) g_kpa_chain[11] : (kp_fn) &kern_p<2, 12, MD>; \
+                                  case 43: return MD == 2 ? (kp_fn) g_kpa_staged[11] : (kp_fn) &kern_p<2, 12, MD>; \
+                                  case 44: return MD == 2 ? (kp_fn) g_kpa_chain[9] : (kp_fn) &kern_p<2, 10, MD>; \
+                                  case 45: return MD == 2 ? (kp_fn) g_kpa_staged[9] : (kp_fn) &kern_p<2, 10, MD>; \
                                   case 41: return MD >= 2 ? (kp_fn) &kern_p<2, 8, (MD >= 2 ? MD : 2), 10> : (kp_fn) &kern_p<2, 8, MD>; \
                                   case 39: return MD >= 2 ? (kp_fn) &kern_p<2, 8, (MD >= 2 ? MD : 2), 5> : (kp_fn) &kern_p<2, 8, MD>; \
                                   case 28: return &kern_p<2, 12, MD, 1>; case 29: return &kern_p<2, 12, MD, 2>; case 30: return &kern_p<2, 12, MD, 3>; \
@@ -1428,7 +1441,7 @@ static double kp_bench(int variant, int md, int nb, int reps) {
     nb &= ~1; if (nb < 2) nb = 2; if (nb > 64) nb = 64;
     const bool wide = variant >= 24;   // 28-30: 2 x 12 with the EPI variants of the float step
     const int rt = wide ? (variant >= 28 ? 2 : variant == 24 || variant == 26 ? 3 : 4) : variant >= 21 ? 1 : 2;
-    const int tk = wide ? (variant == 38 || variant == 39 || variant == 41 ? 8 : variant == 34 ? 11 : variant >= 28 ? 12 : variant == 24 ? 8 : variant == 27 ? 4 : 6) : variant == 19 || variant == 21 ? 12 : variant == 20 || variant == 22 ? 8 : 6;
+    const int tk = wide ? (variant == 44 || variant == 45 ? 10 : variant == 38 || variant == 39 || variant == 41 ? 8 : variant == 34 ? 11 : variant >= 28 ? 12 : variant == 24 ? 8 : variant == 27 ? 4 : 6) : variant == 19 || variant == 21 ? 12 : variant == 20 || variant == 22 ? 8 : 6;
     const bool u8 = md == 1 || md == 3;   // pre-unpacked tiles (GGML_SDOT_PK_U8): 512 B per tile-block, values 0..15
     std::vector<uint8_t> wq(4 * (size_t) nb * (u8 ? 512 : 256) + 256), xr((size_t) nb * 12 * 64 + 1024);
     std::vector<uint16_t> ws(4 * (size_t) nb * 16 + 64);

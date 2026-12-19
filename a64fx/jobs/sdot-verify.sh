@@ -1135,6 +1135,28 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVJ)
+  # Hand-scheduled inline asm for kern_p's q4_g64 2-tile loop (a64fx/tools/gen-kern-pa.py -> sdot/kern-pa.inc): every register
+  # placed by hand (24 accumulators, weights, raw, broadcasts; no pointer reloads, no spills), same operations on the same
+  # values as kern_p's SCVTF float step: bit-identical (emulator tests print identical output). GGML_SDOT_PK_ASM=1: epilogue
+  # as kern_p (one chain per tile x token); =2: products dw*d computed into L1 before the block's SDOTs, epilogue in batches
+  # of 3 units by stage. (1) bench-kern with A64FX PMU: kern_p 2x12 vs ASM 2x12 / 2x10 chain / staged; (2) test-sdot K12 + GLUPP
+  # with ASM 1 and 2; (3) pp2048 -ub 1024 and pp512 r=3: ASM 0 / 1 / 2 / 0; (4) KLD ASM 1 and 2 against SCVTF kern_p (must
+  # be exactly 0)                                                                                                         ~18 min
+  echo "== bench-kern + PMU, q4_g64 packed, data in L1"
+  for r in "19 20" "42 46"; do set -- $r; BK_PMU=1 BK_FROM=$1 BK_TO=$2 BK_G64=1 timeout -s KILL 600 $B/bench-kern 48 64 100000 2>&1 | grep -E "PK 2x12|ASM|pmu" | grep -v "PK_U8" | head -n 12 | sed 's/^/   /'; done
+  printf "== test-sdot K12 + GLUPP, ASM 1 / 2: "; for a in 1 2; do for m in SDOT_TEST_K12 SDOT_TEST_GLUPP; do env GGML_SDOT_PK_ASM=$a GGML_SDOT_Q4=1 $m=1 timeout -s KILL 900 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; done; done; echo
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 600 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dsvj-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dsvj-$$.err | sed 's/^/      /'; }; }
+  for a in "-p 2048 -b 2048 -ub 1024" "-p 512 -b 512 -ub 512"; do echo "== pp $a (r=3)"
+    for e in 0 1 2 0; do printf "   GGML_SDOT_PK_ASM=%s  " $e; pp GGML_SDOT_PK_ASM=$e $a -r 3; done; done
+  rm -f /tmp/dsvj-$$.err
+  D=/tmp/dsvj-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 --chunks 8"
+  out=$(mktemp); env GGML_SDOT_PK_FSUB=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld > $out 2>&1
+  grep -E "Final estimate" $out | sed 's/.*Final/== base (kern_p, SCVTF): Final/'; rm -f $out
+  for a in 1 2; do out=$(mktemp); env GGML_SDOT_PK_ASM=$a GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence > $out 2>&1
+    echo "-- ASM=$a"; grep -E "Mean +KLD|Maximum KLD|Same top p" $out | sed 's/  */ /g; s/^/     /'; grep -qE "Mean +KLD" $out || tail -n 6 $out | sed 's/^/     /'; rm -f $out; done
+  rm -rf $D ;;
 dsVI)
   # dsVH: the real float step batched by stage (FSUB=3) is slower (2x12 40% of peak, pp2048 680 vs 758), bit-identical (KLD 0),
   # while the same batching without the res load ran at 93%, and the res load-add-store alone (no FP op) at 35% packed / 69%
