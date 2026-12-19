@@ -1,0 +1,37 @@
+== node fx18.cloud.r-ccs.riken.jp part dsVP commit 62e8cb4 kern_p ASM 8 (zero by load) / 9 (+ mask AND, no MOVPRFX): FLA-only DUP a
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:59:46 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-19_14:33:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 2857 s ago)
+== stage: untimed load took 31 s
+== bench-kern + PMU, q4_g64 packed, data in L1
+         pmu ASM 2x12 chain2 + pf + SCVTF first cyc/call    12262 IPC 2.27 | 0-commit 25% LD_COMP_WAIT 10% FL_COMP_WAIT 15% EU_COMP_WAIT 0% FLA_VAL 78% FLB_VAL 70% LD_WAIT_L1MISS 9% ROB_EMPTY_STQ 0% 1-commit 16%
+      ASM 2x12 chain2 + pf + SCVTF first 1 thread  6072.8 ns/call  0.259 TOPS/core (56% of 0.4608) | 48 threads    12.14 TOPS
+         pmu ASM 2x12 ASM6 + zero by load cyc/call    12124 IPC 2.29 | 0-commit 25% LD_COMP_WAIT 9% FL_COMP_WAIT 15% EU_COMP_WAIT 0% FLA_VAL 72% FLB_VAL 71% LD_WAIT_L1MISS 7% ROB_EMPTY_STQ 0% 1-commit 15%
+      ASM 2x12 ASM6 + zero by load 1 thread  6047.5 ns/call  0.260 TOPS/core (56% of 0.4608) | 48 threads    12.20 TOPS
+         pmu ASM 2x12 ASM6 + zero ld + mask AND cyc/call    12434 IPC 2.26 | 0-commit 26% LD_COMP_WAIT 9% FL_COMP_WAIT 17% EU_COMP_WAIT 0% FLA_VAL 69% FLB_VAL 70% LD_WAIT_L1MISS 7% ROB_EMPTY_STQ 0% 1-commit 13%
+      ASM 2x12 ASM6 + zero ld + mask AND 1 thread  6197.4 ns/call  0.254 TOPS/core (55% of 0.4608) | 48 threads    11.86 TOPS
+== test-sdot K12 + GLUPP, ASM 8 / 9: ALL OK ALL OK ALL OK ALL OK 
+== pp -p 2048 -b 2048 -ub 1024 (r=3)
+   GGML_SDOT_PK_ASM=6  801.2 tok/s
+   GGML_SDOT_PK_ASM=8  797.6 tok/s
+   GGML_SDOT_PK_ASM=9  791.8 tok/s
+   GGML_SDOT_PK_ASM=6  801.5 tok/s
+== pp -p 512 -b 512 -ub 512 (r=3)
+   GGML_SDOT_PK_ASM=6  881.1 tok/s
+   GGML_SDOT_PK_ASM=8  879.4 tok/s
+   GGML_SDOT_PK_ASM=9  853.0 tok/s
+   GGML_SDOT_PK_ASM=6  878.7 tok/s
+== base (kern_p, SCVTF): Final estimate: PPL = 6.7479 +/- 0.46055
+-- ASM=8
+     chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p
+     Mean KLD: 0.000000 ± 0.000000
+     Maximum KLD: 0.000049
+     Same top p: 100.000 ± 0.000 %
+-- ASM=9
+     chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p
+     Mean KLD: 0.000000 ± 0.000000
+     Maximum KLD: 0.000049
+     Same top p: 100.000 ± 0.000 %
+== done
