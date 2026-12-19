@@ -1,0 +1,6 @@
+{"id": "bench-d8192-g0-r1", "status": "ok", "secs": 0, "metrics": {"tps": 286.200612, "std": 1.564246, "depth": 8192}, "note": ""}
+{"id": "bench-d16384-g0-r1", "status": "ok", "secs": 0, "metrics": {"tps": 252.233314, "std": 0.117819, "depth": 16384}, "note": ""}
+{"id": "bench-d32768-g0-r1", "status": "ok", "secs": 0, "metrics": {"tps": 206.994619, "std": 0.203796, "depth": 32768}, "note": ""}
+{"id": "bench-d8192-g1-r1", "status": "ok", "secs": 0, "metrics": {"tps": 290.96548, "std": 10.022357, "depth": 8192}, "note": ""}
+{"id": "bench-d16384-g1-r1", "status": "ok", "secs": 0, "metrics": {"tps": 279.051813, "std": 3.266479, "depth": 16384}, "note": ""}
+{"id": "bench-d32768-g1-r1", "status": "ok", "secs": 0, "metrics": {"tps": 258.899779, "std": 0.119408, "depth": 32768}, "note": ""}
