@@ -1,0 +1,16 @@
+== node fx23.cloud.r-ccs.riken.jp part accQ8 commit c4d7f22 accuracy study: reference with Q6_K fallback in the same job (ref-8x512.
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx23-root xfs, free 403G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_23:51:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_23:54:51 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_00:31:29 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 528554 s ago)
+== stage: untimed load took 29 s
+== disk: 10.129.64.102@o2ib:10.129.64.104@o2ib:10.129.64.103@o2ib:10.129.64.105@o2ib:/WORK0  207T   65T  140T  32% /hs/work0
+== /home/users/satoshi.matsuoka/models/Qwen4-35B-A3B-Q8_0.gguf: 59.99 GB
+                 total        used        free      shared  buff/cache   available
+   Mem:             31           2          27           0           1          25
+== Q8_0 reference: 4.12.324.863 I Final estimate: PPL = 5.6455 +/- 0.35241
+== Q8_0 reference took 253 s
+== reference: Q8_0, 1.01318 GB
+== done
