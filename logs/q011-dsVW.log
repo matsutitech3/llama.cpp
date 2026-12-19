@@ -1,0 +1,47 @@
+== node fx24.cloud.r-ccs.riken.jp part dsVW commit 0ec2a88 FA-T CMG superblocks (GGML_SDOT_FA_SB, default 1; KV tiles shared throug
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx24-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_00:59:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_01:57:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 583988 s ago)
+== stage: untimed load took 28 s
+== test-fa (defaults): ALL OK
+== pp -p 2048 -b 2048 -ub 1024 -r 3
+   GGML_SDOT_FA_SB=1  858.8 tok/s
+   GGML_SDOT_FA_SB=0  859.9 tok/s
+   GGML_SDOT_FA_SB=1  859.1 tok/s
+== pp -p 4096 -b 4096 -ub 1024 -r 2
+   GGML_SDOT_FA_SB=1  773.9 tok/s
+   GGML_SDOT_FA_SB=0  781.1 tok/s
+   GGML_SDOT_FA_SB=1  779.6 tok/s
+== pp -p 8192 -b 8192 -ub 1024 -r 2
+   GGML_SDOT_FA_SB=1  660.2 tok/s
+   GGML_SDOT_FA_SB=0  662.0 tok/s
+   GGML_SDOT_FA_SB=1  661.0 tok/s
+== pp -p 512 -b 512 -ub 512 -r 3
+   GGML_SDOT_FA_SB=1  895.3 tok/s
+   GGML_SDOT_FA_SB=0  898.8 tok/s
+   GGML_SDOT_FA_SB=1  897.0 tok/s
+== FA op profile pp8192 -ub 1024, GGML_SDOT_FA_SB=1
+=== GGML_OP_PROF (thread 0): compute 22282.6 ms, barrier-wait 1067.4 ms ===
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=8192 k=f16,pp]                        1259.0       0.1      20   62954.8   2.18       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=7168 k=f16,pp]                        1142.6       0.0      20   57132.5   2.10       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=6144 k=f16,pp]                         986.7       0.0      20   49338.9   2.09       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=5120 k=f16,pp]                         822.0       0.0      20   41104.1   2.09       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=4096 k=f16,pp]                         627.0       3.0      20   31499.7   2.18       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=3072 k=f16,pp]                         405.4       0.0      20   20271.6   2.54       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=2048 k=f16,pp]                         196.5       0.5      20    9852.3   3.49       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=1024 k=f16,pp]                          34.1       0.5      10    3455.7   4.97       1
+FLASH_ATTN                  5477.6       150      1.49    496.85     9.1
+== FA op profile pp8192 -ub 1024, GGML_SDOT_FA_SB=0
+=== GGML_OP_PROF (thread 0): compute 21855.5 ms, barrier-wait 1473.1 ms ===
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=8192 k=f16,pp]                        1166.8      92.1      20   62944.6   2.18       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=7168 k=f16,pp]                        1047.8      92.9      20   57034.7   2.11       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=6144 k=f16,pp]                         923.6      61.2      20   49240.8   2.09       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=5120 k=f16,pp]                         766.4      49.9      20   40814.6   2.10       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=4096 k=f16,pp]                         588.7      40.2      20   31444.7   2.19       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=3072 k=f16,pp]                         390.5      10.2      20   20038.8   2.57       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=2048 k=f16,pp]                         179.8      12.6      20    9621.0   3.57       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=1024 k=f16,pp]                          32.8       0.3      10    3317.7   5.18       1
+FLASH_ATTN                  5456.0       150      1.49    496.85     9.1
+== done
