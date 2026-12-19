@@ -1,0 +1,15 @@
+== node fx30.cloud.r-ccs.riken.jp part klG64 commit 520802e accuracy study: reference OOM again (SDOT converts dense Q8_0 into int8 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx30-root xfs, free 412G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:39:32 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_16:40:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_16:41:02 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 552961 s ago)
+== stage: untimed load took 30 s
+missing reference /home/users/satoshi.matsuoka/models/kld/q8-8x512.kld (run accQ8 first)
+##### build log tail (537550)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+2 warnings generated.
+520802e accuracy study: reference OOM again (SDOT converts dense Q8_0 into int8 tiles) -> GGML_SDOT_Q8/Q6/BF16=0 for the reference; requeue q019 + q020
+== build done
