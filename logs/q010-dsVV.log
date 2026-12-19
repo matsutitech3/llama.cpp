@@ -1,0 +1,48 @@
+== node fx18.cloud.r-ccs.riken.jp part dsVV commit 905d318 FA groups accepted (dsVU); FA-T 12-wide QK/PV blocks (GGML_SDOT_FA_T_BLK
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:59:46 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-19_14:33:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 17276 s ago)
+== stage: untimed load took 28 s
+== test-fa FA_T_BLK=12: ALL OK
+== pp -p 2048 -b 2048 -ub 1024 -r 3
+   GGML_SDOT_FA_T_BLK=12  856.4 tok/s
+   GGML_SDOT_FA_T_BLK=8  859.4 tok/s
+   GGML_SDOT_FA_T_BLK=12  857.8 tok/s
+== pp -p 4096 -b 4096 -ub 1024 -r 2
+   GGML_SDOT_FA_T_BLK=12  776.0 tok/s
+   GGML_SDOT_FA_T_BLK=8  780.3 tok/s
+   GGML_SDOT_FA_T_BLK=12  776.3 tok/s
+== pp -p 8192 -b 8192 -ub 1024 -r 2
+   GGML_SDOT_FA_T_BLK=12  653.0 tok/s
+   GGML_SDOT_FA_T_BLK=8  654.5 tok/s
+   GGML_SDOT_FA_T_BLK=12  652.4 tok/s
+== op profile pp8192 -ub 1024 (defaults, last cumulative block)
+=== GGML_OP_PROF (thread 0): compute 22185.2 ms, barrier-wait 1150.6 ms ===
+=== per decode graph: wall in ggml_graph_compute 1527085 us, host gap between graphs 16913 us (15 graphs) ===
+=== per decode graph wall: min 1136374  p50 1497759  p90 1829885  max 1945052 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+MUL_MAT_ID[q4_g64 K=2048 M=512 E=256 used=8 tok=1024,pp]                          2326.8     257.7     585    4418.0   3.89      34
+MUL_MAT[q4_g64 K=2048 M=12288 T=1024,pp]                                          2250.5      36.9     450    5083.3  10.14       3
+CUSTOM[f32,pp]                                                                    1947.9      69.6    1187    1699.6   0.00      26
+GATED_DELTA_NET[f32 ne=4096x1152x1x1,pp]                                          1425.3     213.6     450    3641.9   0.00       6
+MUL_MAT_ID[q4_g64 K=512 M=2048 E=256 used=8 tok=1024,pp]                          1368.4      45.9     585    2417.6   7.11      62
+LIGHTNING_INDEXER[f32,pp]                                                         1329.7      24.6     150    9028.3   0.00       1
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=8192 k=f16,pp]                        1259.1       0.1      20   62957.1   2.18       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=7168 k=f16,pp]                        1141.3       0.1      20   57069.5   2.11       0
+GET_ROWS[q4_g64 ne=128x16384x1x1,pp]                                              1087.2      49.8      15   75799.9   0.00       0
+MUL_MAT[q4_g64 K=4096 M=2048 T=1024,pp]                                            950.3      47.8     600    1663.6  10.33       3
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=6144 k=f16,pp]                         987.3       0.1      20   49369.7   2.09       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=5120 k=f16,pp]                         821.1       3.5      20   41226.8   2.08       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=4096 k=f16,pp]                         618.6       8.7      20   31368.7   2.19       0
+MUL_MAT[q4_g64 K=2048 M=8192 T=1024,pp]                                            536.9      29.1     165    3430.8  10.01       3
+DCONV_CAUSAL[f32 ne=8192x1024x1x1,pp]                                              443.5      44.5     465    1049.4   0.00      80
+TOP_K[f32,pp]                                                                      403.3       6.0     150    2728.5   0.00       3
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=3072 k=f16,pp]                         399.2       5.5      20   20236.2   2.55       0
+MUL_MAT[q4_g64 K=2048 M=512 T=1024,pp]                                             368.4      23.0     885     442.3   4.86       1
+MUL_MAT[f32 K=2048 M=256 T=1024,pp]                                                350.1      22.9     585     637.6   1.68       3
+DSV4_HC_POST_X[f32 ne=2048x4x1024x1,pp]                                            314.6      49.6    1170     311.3   0.00     256
+ADD[f32 ne=2048x1024x1x1,pp]                                                       219.5      20.9    4095      58.7   0.00    1571
+TOTAL                      23335.7                       4007.51    17.2
+== done
