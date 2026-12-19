@@ -1,0 +1,5 @@
+time    2026-12-19 14:08:51
+host    login2
+head    7735dcc
+queue:
+     JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
