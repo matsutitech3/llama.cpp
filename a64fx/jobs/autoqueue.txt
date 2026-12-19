@@ -1,4 +1,4 @@
 # Queue for a64fx/jobs/autoloop.sh: "<tag> <part> [<part> ...]" (tags unique, never reused). Each entry = one build + its
 # parts in parallel, submitted when none of our jobs is queued or running. Appended by Claude; results come back on the
 # a64fx-results branch as logs/<tag>-<part>.log.
-q001 dsVM
+# q001 dsVM   (submitted by hand on 2026-12-19; collected with collect-pending.sh)
