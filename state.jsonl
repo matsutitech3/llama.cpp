@@ -10,3 +10,13 @@
 {"id":"bench-d16384-g0-r1","note":"","metrics":{"gather_seen":false,"std":0.142461,"depth":16384,"tps":256.338851},"secs":99.6,"end":"2026-12-19T15:21:25.1578913+09:00","status":"ok"}
 {"id":"gate-tests59","note":"","metrics":{"gather_seen":true,"total":767,"passed":767},"secs":61,"end":"2026-12-19T15:22:26.1353218+09:00","status":"ok"}
 {"id":"bench-d16384-g1-r1","note":"","metrics":{"gather_seen":true,"std":2.747054,"depth":16384,"tps":283.363764},"secs":96.3,"end":"2026-12-19T15:24:02.4982358+09:00","status":"ok"}
+{"id":"bench-d32768-g0-r1","note":"","metrics":{"gather_seen":false,"std":0.72803,"depth":32768,"tps":212.908063},"secs":171.8,"end":"2026-12-19T15:26:54.2605888+09:00","status":"ok"}
+{"id":"kld-base","note":"","metrics":{"head":"2.25 minutes\r\n[1]1.8692,[2]1.6764,","gather_seen":false,"chars":38},"secs":164.7,"end":"2026-12-19T15:29:39.0108196+09:00","status":"ok"}
+{"id":"kld-gather","note":"","metrics":{"head":"2.13 minutes\r\n\r\nchunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              ﾎ廃 RMS            Same top p\r\n   1       1.8671 ﾂｱ ","gather_seen":true,"chars":1545},"secs":156.6,"end":"2026-12-19T15:32:15.6834294+09:00","status":"ok"}
+{"id":"bench-d32768-g1-r1","note":"","metrics":{"gather_seen":true,"std":1.199949,"depth":32768,"tps":261.82715},"secs":154.5,"end":"2026-12-19T15:34:50.2401763+09:00","status":"ok"}
+{"id":"kld-ref","note":"empty output exit code 1","metrics":{"head":"","gather_seen":false,"chars":0},"secs":0.2,"end":"2026-12-19T15:34:50.4683119+09:00","status":"fail"}
+{"id":"kld-dense-vs-ref","note":"empty output exit code 1","metrics":{"head":"","gather_seen":false,"chars":0},"secs":0.1,"end":"2026-12-19T15:34:50.5949236+09:00","status":"fail"}
+{"id":"kld-gather-vs-ref","note":"empty output exit code 1","metrics":{"head":"","gather_seen":false,"chars":0},"secs":0.1,"end":"2026-12-19T15:34:50.7255129+09:00","status":"fail"}
+{"id":"bench-d8192-g1-r2","note":"","metrics":{"gather_seen":true,"std":0.408298,"depth":8192,"tps":293.394106},"secs":65.9,"end":"2026-12-19T15:35:56.6320973+09:00","status":"ok"}
+{"id":"bench-d8192-g0-r2","note":"","metrics":{"gather_seen":false,"std":0.458522,"depth":8192,"tps":288.438059},"secs":66.9,"end":"2026-12-19T15:37:03.5092549+09:00","status":"ok"}
+{"id":"bench-d16384-g1-r2","note":"","metrics":{"gather_seen":true,"std":0.043892,"depth":16384,"tps":283.543822},"secs":95.7,"end":"2026-12-19T15:38:39.2958088+09:00","status":"ok"}

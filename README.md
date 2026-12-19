@@ -1,15 +1,16 @@
 # QSA gather attention benchmark (live)
 
-_Updated 2026-12-19 15:24 JST. Fork branch `exp-smalln` of llama.cpp, OpenCL backend, Snapdragon X2 Elite Extreme (Adreno X2-90), Qwen4-35B-A3B iq4_nl, hybrid prefill, repack on, ub 1024._
+_Updated 2026-12-19 15:39 JST. Fork branch `exp-smalln` of llama.cpp, OpenCL backend, Snapdragon X2 Elite Extreme (Adreno X2-90), Qwen4-35B-A3B iq4_nl, hybrid prefill, repack on, ub 1024._
 
 ![prefill speed](speed.png)
 
 | KV depth | gather off | gather on | speedup | rounds |
 |---|---|---|---|---|
-| 8192 | 286.5 | 292.8 | +2.2% | 1/1 |
-| 16384 | 256.3 | 283.4 | +10.5% | 1/1 |
+| 8192 | 287.5 | 293.1 | +2.0% | 2/2 |
+| 16384 | 256.3 | 283.5 | +10.6% | 1/2 |
+| 32768 | 212.9 | 261.8 | +23.0% | 1/1 |
 
-**Progress:** 12 / 24 jobs done (50%). Running: pp2048 depth 32768 gather 0 round 1. Estimated remaining: 22 min. State: running.
+**Progress:** 19 / 27 jobs done (70%). Running: pp2048 depth 16384 gather 0 round 2. Estimated remaining: 23 min. State: running.
 
 ## Correctness gates
 
@@ -34,14 +35,17 @@ _Updated 2026-12-19 15:24 JST. Fork branch `exp-smalln` of llama.cpp, OpenCL bac
 | pp2048 depth 16384 gather 0 round 1 | done | 1.7 min | 256.3 tok/s (sd 0.1) |
 | FA tests, packed K/V layout (gather path), gather on | done | 1.0 min | 767/767 passed |
 | pp2048 depth 16384 gather 1 round 1 | done | 1.6 min | 283.4 tok/s (sd 2.7) |
-| pp2048 depth 32768 gather 0 round 1 | running | | |
-| KLD baseline logits, dense (gather 0) | pending | | |
-| KLD gather (1) vs dense baseline | pending | | |
-| pp2048 depth 32768 gather 1 round 1 | pending | | |
-| pp2048 depth 8192 gather 1 round 2 | pending | | |
-| pp2048 depth 8192 gather 0 round 2 | pending | | |
-| pp2048 depth 16384 gather 1 round 2 | pending | | |
-| pp2048 depth 16384 gather 0 round 2 | pending | | |
+| pp2048 depth 32768 gather 0 round 1 | done | 2.9 min | 212.9 tok/s (sd 0.7) |
+| KLD baseline logits, dense (gather 0) | done | 2.7 min | 38 chars, prompt 0.0 tok/s |
+| KLD gather (1) vs dense baseline | done | 2.6 min | 1545 chars, prompt 0.0 tok/s |
+| pp2048 depth 32768 gather 1 round 1 | done | 2.6 min | 261.8 tok/s (sd 1.2) |
+| KLD reference logits, non-decomposed FA (DECOMPOSE=0) | pending | | |
+| KLD dense (decomposed, gather 0) vs reference | pending | | |
+| KLD gather 1 vs reference | pending | | |
+| pp2048 depth 8192 gather 1 round 2 | done | 1.1 min | 293.4 tok/s (sd 0.4) |
+| pp2048 depth 8192 gather 0 round 2 | done | 1.1 min | 288.4 tok/s (sd 0.5) |
+| pp2048 depth 16384 gather 1 round 2 | done | 1.6 min | 283.5 tok/s (sd 0.0) |
+| pp2048 depth 16384 gather 0 round 2 | running | | |
 | pp2048 depth 32768 gather 1 round 2 | pending | | |
 | pp2048 depth 32768 gather 0 round 2 | pending | | |
 | pp2048 depth 65536 gather 0 | pending | | |
