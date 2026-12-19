@@ -38,7 +38,7 @@ constexpr int KVT = 64;   // kv tile
 constexpr int RQ  = 32;   // rows per unit: QB query positions x G heads
 
 struct fa_cfg {
-    int64_t DK, DV, N, Nkv, H, Hkv, G, QB, Npad;
+    int64_t DK, DV, N, Nkv, H, Hkv, G, QB, Npad, KS, VS;   // KS / VS: row strides (floats) of the f32 K^T / V copies
     float scale;
 };
 
@@ -72,6 +72,14 @@ static bool fa_get_cfg(const ggml_tensor * dst, fa_cfg & c) {
     if ((c.N < 16 && (!small || c.DK % 32)) || c.N < 1 || c.Nkv > 16384) return false;
     if (dst->nb[0] != 4 || dst->ne[0] != c.DV) return false;
     c.Npad = (c.Nkv + KVT - 1) / KVT * KVT;
+    // dsVQ: FA is 17% of pp2048 at ~18% of f32 peak. K^T rows were Npad floats apart (8 KB at Npad 2048): the QK gemm walks 256 of
+    // them per column block, and with 64 sets of 256 B lines (A64FX L1D: 64 KB, 4-way) they all fell into 2 sets -> conflict misses
+    // on every B load. Pad both strides to an odd number of 256 B lines so consecutive rows land in different sets.
+    // GGML_SDOT_FA_PAD=0: unpadded (as before). Same arithmetic, bit-identical.
+    static const bool pad = !(getenv("GGML_SDOT_FA_PAD") && atoi(getenv("GGML_SDOT_FA_PAD")) == 0);
+    auto odd_lines = [](int64_t n) { int64_t l = (n * 4 + 255) / 256; if (!(l & 1)) l++; return l * 64; };
+    c.KS = pad ? odd_lines(c.Npad) : c.Npad;
+    c.VS = pad ? odd_lines(c.DV) : c.DV;
     c.scale = scale;
     return true;
 }
@@ -127,7 +135,7 @@ extern "C" bool ggml_fa_sve_eligible(const struct ggml_tensor * dst) {
 extern "C" size_t ggml_fa_sve_wsize(const struct ggml_tensor * dst, int n_threads) {
     fa_cfg c;
     if (!fa_enabled() || !fa_get_cfg(dst, c)) return 0;
-    return 256 + align256(sizeof(float) * c.Hkv * c.DK * c.Npad) + align256(sizeof(float) * c.Hkv * c.Npad * c.DV) +
+    return 256 + align256(sizeof(float) * c.Hkv * c.DK * c.KS) + align256(sizeof(float) * c.Hkv * c.Npad * c.VS) +
            (size_t) n_threads * thread_scratch(c) + align256(part_size(c, n_threads));
 }
 
@@ -140,13 +148,13 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
     fa_cfg c; fa_get_cfg(dst, c);
     const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * mask = dst->src[3], * sinks = dst->src[4];
     const int ith = params->ith, nth = params->nth;
-    const int64_t DK = c.DK, DV = c.DV, N = c.N, Nkv = c.Nkv, G = c.G, QB = c.QB, Npad = c.Npad, Hkv = c.Hkv;
+    const int64_t DK = c.DK, DV = c.DV, N = c.N, Nkv = c.Nkv, G = c.G, QB = c.QB, Npad = c.Npad, Hkv = c.Hkv, KS = c.KS, VS = c.VS;
 
     if (N < 16) {
         // decode / short verification passes: no f32 conversion of the whole KV (that pass and its barrier cost ~250 us per call,
         // whatever N): each unit reads its slice of f16 K / V rows directly (SVE fp16 -> f32 per row), KV split over threads
         uint8_t * wd = (uint8_t *) (((uintptr_t) params->wdata + 255) & ~(uintptr_t) 255);
-        uint8_t * tsd = wd + align256(sizeof(float) * Hkv * DK * Npad) + align256(sizeof(float) * Hkv * Npad * DV);
+        uint8_t * tsd = wd + align256(sizeof(float) * Hkv * DK * KS) + align256(sizeof(float) * Hkv * Npad * VS);
         float * sc = (float *) (tsd + (size_t) ith * thread_scratch(c));
         float * kb = sc;                        // [DK] one K row in f32, then [DV] one V row (Qs area: RQ*DK >= DK + DV)
         float * vb = sc + DK;
@@ -295,9 +303,9 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
     }
 
     uint8_t * w = (uint8_t *) (((uintptr_t) params->wdata + 255) & ~(uintptr_t) 255);
-    float * Kt = (float *) w;                                   // [Hkv][DK][Npad]
-    float * Vf = (float *) (w + align256(sizeof(float) * Hkv * DK * Npad));   // [Hkv][Npad][DV]
-    uint8_t * ts = w + align256(sizeof(float) * Hkv * DK * Npad) + align256(sizeof(float) * Hkv * Npad * DV);
+    float * Kt = (float *) w;                                   // [Hkv][DK][KS]  (KS >= Npad)
+    float * Vf = (float *) (w + align256(sizeof(float) * Hkv * DK * KS));   // [Hkv][Npad][VS]  (VS >= DV)
+    uint8_t * ts = w + align256(sizeof(float) * Hkv * DK * KS) + align256(sizeof(float) * Hkv * Npad * VS);
 
     // ---- phase 1: convert K (transposed) and V to f32, zero padded to Npad
     if (ith == 0) ggml_threadpool_chunk_set(params->threadpool, nth);
@@ -305,16 +313,16 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
         const int64_t njb = Npad / 16, items = Hkv * njb;
         for (int64_t it = ith; it < items; it += nth) {
             const int64_t kvh = it / njb, jb = it % njb;
-            float * kt = Kt + (size_t) kvh * DK * Npad + jb * 16;
+            float * kt = Kt + (size_t) kvh * DK * KS + jb * 16;
             for (int jj = 0; jj < 16; jj++) {
                 const int64_t j = jb * 16 + jj;
-                float * vr = Vf + ((size_t) kvh * Npad + j) * DV;
+                float * vr = Vf + ((size_t) kvh * Npad + j) * VS;
                 if (j < Nkv) {
                     const ggml_fp16_t * kr = (const ggml_fp16_t *) ((const char *) k->data + j * k->nb[1] + kvh * k->nb[2]);
-                    for (int64_t d = 0; d < DK; d++) kt[(size_t) d * Npad + jj] = GGML_CPU_FP16_TO_FP32(kr[d]);
+                    for (int64_t d = 0; d < DK; d++) kt[(size_t) d * KS + jj] = GGML_CPU_FP16_TO_FP32(kr[d]);
                     ggml_cpu_fp16_to_fp32((const ggml_fp16_t *) ((const char *) v->data + j * v->nb[1] + kvh * v->nb[2]), vr, DV);
                 } else {
-                    for (int64_t d = 0; d < DK; d++) kt[(size_t) d * Npad + jj] = 0.0f;
+                    for (int64_t d = 0; d < DK; d++) kt[(size_t) d * KS + jj] = 0.0f;
                     memset(vr, 0, sizeof(float) * DV);
                 }
             }
@@ -350,8 +358,8 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
             Mr[r] = -INFINITY; Lr[r] = 0.0f;
         }
         memset(O, 0, sizeof(float) * r4 * DV);
-        const float * kt = Kt + (size_t) kvh * DK * Npad;
-        const float * vf = Vf + (size_t) kvh * Npad * DV;
+        const float * kt = Kt + (size_t) kvh * DK * KS;
+        const float * vf = Vf + (size_t) kvh * Npad * VS;
 
         for (int64_t ic = t_lo * KVT; ic < std::min<int64_t>(Nkv, t_hi * KVT); ic += KVT) {
             const int kvn = (int) std::min<int64_t>(KVT, Nkv - ic);
@@ -373,7 +381,7 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
 
             for (int jc = 0; jc < KVT; jc += 32)
                 for (int r0 = 0; r0 < r8; r0 += 8)
-                    gemm_blk<8, 2, false>(S + (size_t) r0 * KVT + jc, KVT, Qs + (size_t) r0 * DK, (int) DK, kt + ic + jc, (int) Npad, (int) DK);
+                    gemm_blk<8, 2, false>(S + (size_t) r0 * KVT + jc, KVT, Qs + (size_t) r0 * DK, (int) DK, kt + ic + jc, (int) KS, (int) DK);
 
             for (int r = 0; r < nrow; r++) {
                 float * sr = S + r * KVT; const float * mr = Mk + r * KVT;
@@ -393,7 +401,7 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
 
             for (int c0 = 0; c0 < DV; c0 += 64)
                 for (int r0 = 0; r0 < r4; r0 += 4)
-                    gemm_blk<4, 4, true>(O + (size_t) r0 * DV + c0, (int) DV, S + (size_t) r0 * KVT, KVT, vf + (size_t) ic * DV + c0, (int) DV, KVT);
+                    gemm_blk<4, 4, true>(O + (size_t) r0 * DV + c0, (int) DV, S + (size_t) r0 * KVT, KVT, vf + (size_t) ic * VS + c0, (int) VS, KVT);
         }
         return nrow;
     };

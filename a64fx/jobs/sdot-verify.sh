@@ -1135,6 +1135,29 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVR)
+  # dsVP: ASM 8 (zero by load) balances the FP pipes (FLA 78 -> 72%) but pp2048 797.6 vs 801.2, pp512 879.4 vs 881.1; ASM 9 worse
+  # (791.8 / 853.0): both rejected, ASM 6 stays. dsVQ timeline (pp2048 -ub 1024, 2nd ubatch, 1.37 s): 94% useful, no real
+  # SET_ROWS wait (an OP_PROF artifact); FA 232 ms (17%: 23 ms per layer, ~1.1 TFLOPS = ~18% of f32 peak). Cause found in fa.cpp:
+  # the f32 K^T copy has rows Npad floats apart (8 KB at Npad 2048), and the QK gemm reads 256 of them per 32-column block: in
+  # A64FX's L1D (64 sets of 256 B lines, 4-way) they all map to 2 sets -> conflict misses on every B load. V rows (1 KB) map to
+  # 16 sets. GGML_SDOT_FA_PAD=1 (default now): both strides padded to an odd number of lines. Same arithmetic: bit-identical.
+  # (1) test-fa; (2) pp2048 -ub 1024, pp512, pp4096 -ub 1024: PAD 1 / 0 / 1; (3) FA op profile pp2048 PAD 1 vs 0;
+  # (4) KLD PAD 1 against PAD 0                                                                                         ~25 min
+  printf "== test-fa: "; timeout -s KILL 900 $B/test-fa 2>&1 | tail -n 1
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 900 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dsvr-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dsvr-$$.err | sed 's/^/      /'; }; }
+  for a in "-p 2048 -b 2048 -ub 1024 -r 3" "-p 512 -b 512 -ub 512 -r 3" "-p 4096 -b 4096 -ub 1024 -r 2"; do echo "== pp $a"
+    for e in 1 0 1; do printf "   GGML_SDOT_FA_PAD=%s  " $e; pp GGML_SDOT_FA_PAD=$e $a; done; done
+  rm -f /tmp/dsvr-$$.err
+  for e in 1 0; do echo "== FA op profile pp2048 -ub 1024, GGML_SDOT_FA_PAD=$e"
+    GGML_SDOT_FA_PAD=$e GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 2 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /FLASH_ATTN|GGML_OP_PROF \(/) print L[j]}' | cut -c1-170; done
+  D=/tmp/dsvr-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 --chunks 8"
+  out=$(mktemp); env GGML_SDOT_FA_PAD=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld > $out 2>&1
+  grep -E "Final estimate" $out | sed 's/.*Final/== base (FA unpadded): Final/'; rm -f $out
+  out=$(mktemp); env GGML_SDOT_FA_PAD=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence > $out 2>&1
+  echo "-- FA_PAD=1"; grep -E "Mean +KLD|Maximum KLD|Same top p" $out | sed 's/  */ /g; s/^/     /'; grep -qE "Mean +KLD" $out || tail -n 6 $out | sed 's/^/     /'; rm -f $out
+  rm -rf $D ;;
 dsVQ)
   # dsVO (pp2048 -ub 1024 op profile, thread 0, 9.59 s): MUL_MAT_ID gate/up 1099 ms, dense 1048, CUSTOM (hc) 958, FA 1119
   # (1.5-2.4 TOPS), GDN 676, MoE down 654, PLE GET_ROWS 510 (direct I/O), and SET_ROWS with 1.3 ms of work but 497 ms of
