@@ -6,7 +6,8 @@
 #     heartbeat (status.txt) every few minutes, so Claude can read the results with git fetch
 # Run once per login (either):
 #   crontab:  */3 * * * * bash $HOME/llama-sdot/a64fx/jobs/autoloop.sh --once >> $HOME/autoloop/cron.log 2>&1
-#   daemon:   nohup bash ~/llama-sdot/a64fx/jobs/autoloop.sh > ~/autoloop/daemon.log 2>&1 &
+#   daemon:   setsid nohup bash ~/llama-sdot/a64fx/jobs/autoloop.sh >> ~/autoloop/daemon.log 2>&1 < /dev/null &
+#             (crontab is not allowed on R-CCS Cloud; setsid keeps it alive after logout unless logind kills user processes)
 # Stop: touch ~/autoloop/stop     (remove the file to allow it again)
 REPO=$HOME/llama-sdot
 RES=$HOME/llama-sdot-results
@@ -31,7 +32,7 @@ push_res() {   # commit whatever changed and push; a failed push is retried next
     git add -A >/dev/null 2>&1
     git diff --cached --quiet || git commit -qm "$1" >/dev/null 2>&1
     git pull -q --rebase origin a64fx-results >/dev/null 2>&1
-    git push -q origin HEAD:a64fx-results >/dev/null 2>&1 || log "push failed (credentials?)"
+    local err; err=$(git push -q origin HEAD:a64fx-results 2>&1) || log "push failed: $(echo "$err" | grep -v '^$' | tail -n 2 | tr '\n' ' ')"
 }
 
 one_round() {
