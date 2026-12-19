@@ -1053,7 +1053,7 @@ static const int g_pk_l2d = [] { const char * e = getenv("GGML_SDOT_PK_L2D"); re
 // unchanged, KLD 0.000000: SCVTF is not the cost. Default 1 (bit-identical, a little faster on 48 threads).
 // GGML_SDOT_PK_FSUB=2: EPI 6, the float step of each block pipelined into the next block's SDOT groups; 0: SCVTF.
 // dsVF: EPI 6 20% of peak (pp2048 472 vs 757), bit-identical: never use. GGML_SDOT_PK_FSUB=3: EPI 10, the float step batched by
-// stage (bit-identical)
+// stage (bit-identical). dsVH: 40% of peak, pp2048 680 vs 758: slower, off
 static int pk_fsub() { static const int v = getenv("GGML_SDOT_PK_FSUB") ? atoi(getenv("GGML_SDOT_PK_FSUB")) : 1; return v; }
 template <int RT, int TK, int MD, int EPI = 0>
 static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t * ws, int rt0, const uint8_t * xg,

@@ -1135,6 +1135,14 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVI)
+  # dsVH: the real float step batched by stage (FSUB=3) is slower (2x12 40% of peak, pp2048 680 vs 758), bit-identical (KLD 0),
+  # while the same batching without the res load ran at 93%, and the res load-add-store alone (no FP op) at 35% packed / 69%
+  # pre-unpacked. Guessing has run out: A64FX cycle accounting (perf raw events: commit-blocked-by-load / -by-FP / -by-integer,
+  # 0- and 1-instruction-commit cycles, FLA / FLB pipe busy, L1-miss load waits, store queue full) on one core for every
+  # kern_p variant, packed and pre-unpacked                                                                                ~5 min
+  printf "== perf_event_paranoid: "; cat /proc/sys/kernel/perf_event_paranoid
+  BK_PMU=1 BK_FROM=19 BK_G64=1 timeout -s KILL 900 $B/bench-kern 48 64 100000 2>&1 | grep -E "==|PK 2x|pmu|BK_PMU" | sed 's/^/   /' ;;
 dsVH)
   # dsVG (2x12 q4_g64, L1): the float step's FP ops alone 38% of peak in clang's per-unit chains, 95% batched by stage; the res
   # round trip alone 35%. So: the float step by stage over all 24 units (all FSUBs; all res + sf * (dw*d), the products dw*d
