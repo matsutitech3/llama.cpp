@@ -1037,6 +1037,10 @@ static int pk_ord(int64_t nb) {
 static const int g_pk_l2d = [] { const char * e = getenv("GGML_SDOT_PK_L2D"); return 256 * (e ? std::max(1, atoi(e)) : 16); }();
 // outs[t]: output row of token t; tile r of it at outs[t] + (rt0 + r) * 16, the last tile (r = RT - 1) stores vlast columns.
 // xg: the group's records at block 0 ([block][TK][64 B]). Blocks [b_lo, b_hi) (even for q4_g64); accum: add to the outputs.
+// dsVI (A64FX PMU on the 1-thread bench): EPI 3 and EPI 9 (results stored, never read back) show FLA / FLB busy 4-6% and IPC
+// 0.9: the compiler dropped most of their SDOT work, so their 86-114% "of peak" are artifacts, not ceilings. The real kern_p
+// 2x12 (EPI 5): 14.0k cycles per call at 1.98 GHz, FLA 67% / FLB 64% busy, commit blocked by FP ops 24% / loads 11% of cycles;
+// SDOTs are 12288 per call = 44% of 2-pipe issue, the other ~6k pipe-cycles are unpack, accumulator init and the float step.
 // EPI (bench only, ggml_sdot_kern_bench 28-30): the per-64-block float step with fewer FP-pipe ops, to price a format change.
 // 0 = real (per (tile, token): dup, scvtf, fmul dw*d, fmla, fmla min = 5 FP ops per 16 SDOTs); 1 = one activation scale per
 // block shared by the group's tokens (fmul per tile, not per (tile, token)); 2 = 1 without the min term; 3 = no float step.
