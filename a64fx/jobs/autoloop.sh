@@ -1,0 +1,103 @@
+#!/bin/bash
+# Automated job loop for the R-CCS Cloud login node (no copy/paste needed):
+#   * waits until none of our jobs is queued or running, then fast-forwards ~/llama-sdot to origin/a64fx-base
+#   * submits every entry of a64fx/jobs/autoqueue.txt not submitted yet ("<tag> <part> [<part> ...]", one build + parts)
+#   * copies the log of every finished part into ~/llama-sdot-results (branch a64fx-results) and pushes it, with a
+#     heartbeat (status.txt) every few minutes, so Claude can read the results with git fetch
+# Run once per login (either):
+#   crontab:  */3 * * * * bash $HOME/llama-sdot/a64fx/jobs/autoloop.sh --once >> $HOME/autoloop/cron.log 2>&1
+#   daemon:   nohup bash ~/llama-sdot/a64fx/jobs/autoloop.sh > ~/autoloop/daemon.log 2>&1 &
+# Stop: touch ~/autoloop/stop     (remove the file to allow it again)
+REPO=$HOME/llama-sdot
+RES=$HOME/llama-sdot-results
+ST=$HOME/autoloop
+mkdir -p "$ST"
+exec 9> "$ST/lock"
+flock -n 9 || exit 0   # one instance
+
+log() { echo "$(date '+%F %T') $*"; }
+
+setup_res() {
+    [ -d "$RES/.git" ] && return 0
+    git clone -q --branch a64fx-results --single-branch "$(git -C "$REPO" remote get-url origin)" "$RES" || return 1
+    git -C "$RES" config user.name "autoloop-$(hostname -s)"
+    git -C "$RES" config user.email "autoloop@localhost"
+}
+
+jobs_active() { squeue -u "$USER" -h -o '%i' 2>/dev/null | grep -c . ; }
+
+push_res() {   # commit whatever changed and push; a failed push is retried next round (the commit stays)
+    cd "$RES" || return
+    git add -A >/dev/null 2>&1
+    git diff --cached --quiet || git commit -qm "$1" >/dev/null 2>&1
+    git pull -q --rebase origin a64fx-results >/dev/null 2>&1
+    git push -q origin HEAD:a64fx-results >/dev/null 2>&1 || log "push failed (credentials?)"
+}
+
+one_round() {
+    [ -f "$ST/stop" ] && { log "stop file present"; return 1; }
+    setup_res || { log "cannot clone the results branch"; return 0; }
+    cd "$REPO" || return 1
+    local act; act=$(jobs_active)
+
+    # 1. collect finished parts
+    local changed=0
+    for f in "$ST"/sub-*; do
+        [ -f "$f" ] || continue
+        local tag=${f##*/sub-}
+        [ -f "$ST/done-$tag" ] && continue
+        local ids; ids=$(cat "$f")
+        local pending=0 commit; commit=$(cat "$ST/commit-$tag" 2>/dev/null)
+        for kv in $ids; do
+            local part=${kv%%=*} id=${kv#*=}
+            [ "$part" = build ] && continue
+            [ -f "$ST/got-$tag-$part" ] && continue
+            if squeue -h -j "$id" 2>/dev/null | grep -q .; then pending=1; continue; fi
+            mkdir -p "$RES/logs"
+            local L=$HOME/sdot-verify-$id.log out=$RES/logs/$tag-$part.log
+            if [ -f "$L" ]; then cp "$L" "$out"; else echo "no log $L (job $id); build log tail:" > "$out"; fi
+            if ! grep -q "== done" "$out" 2>/dev/null; then
+                local bid; bid=$(echo "$ids" | tr ' ' '\n' | sed -n 's/^build=//p')
+                { echo "##### build log tail ($bid)"; tail -n 40 "$HOME/sdot-build-$bid.log" 2>/dev/null; } >> "$out"
+            fi
+            printf "%s\t%s\t%s\t%s\t%s\n" "$tag" "$part" "$id" "$commit" "$(date '+%F %T')" >> "$RES/index.tsv"
+            touch "$ST/got-$tag-$part"; changed=1
+            log "collected $tag $part ($id)"
+        done
+        [ $pending = 0 ] && touch "$ST/done-$tag"
+    done
+    [ $changed = 1 ] && push_res "results $(date '+%F %T')"
+
+    # 2. when idle: update the repo and submit new queue entries
+    act=$(jobs_active)
+    if [ "$act" = 0 ]; then
+        git fetch -q origin a64fx-base && git merge -q --ff-only origin/a64fx-base >/dev/null 2>&1
+        local q=a64fx/jobs/autoqueue.txt
+        if [ -f $q ]; then
+            while read -r tag parts; do
+                [ -z "$tag" ] && continue
+                case "$tag" in \#*) continue ;; esac
+                [ -f "$ST/sub-$tag" ] && continue
+                local out; out=$(PARTS="$parts" bash a64fx/jobs/submit-verify.sh 2>&1 | tail -n 1)
+                case "$out" in build=*) ;; *) log "submit $tag failed: $out"; continue ;; esac
+                echo "$out" > "$ST/sub-$tag"; git rev-parse --short=7 HEAD > "$ST/commit-$tag"
+                log "submitted $tag: $out"
+                break   # one entry at a time: its parts run in parallel; the next waits for idle again
+            done < $q
+        fi
+    fi
+
+    # 3. heartbeat every ~6 minutes
+    local now; now=$(date +%s)
+    local last; last=$(cat "$ST/hb" 2>/dev/null || echo 0)
+    if [ $((now - last)) -ge 360 ]; then
+        { echo "time    $(date '+%F %T')"; echo "host    $(hostname -s)"; echo "head    $(git -C "$REPO" rev-parse --short=7 HEAD)";
+          echo "queue:"; squeue -u "$USER" -o '%.10i %.9P %.20j %.2t %.10M %R' 2>/dev/null; } > "$RES/status.txt"
+        echo "$now" > "$ST/hb"
+        push_res "heartbeat $(date '+%F %T')"
+    fi
+    return 0
+}
+
+if [ "$1" = "--once" ]; then one_round; exit 0; fi
+while one_round; do sleep 120; done
