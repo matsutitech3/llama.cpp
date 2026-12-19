@@ -169,6 +169,11 @@ static inline void cpul_load(GQ const unsigned char * blk, uint rr, uint j, uint
 #ifndef CPUL_ABLATE
 #define CPUL_ABLATE 0
 #endif
+// CPUL_PAIR 1: two 32-K sub-blocks per barrier pair (both weight blocks loaded up front, activation tile
+// filled with uint4 loads); the single-step loop below only handles the tail.
+#ifndef CPUL_PAIR
+#define CPUL_PAIR 0
+#endif
 inline void cpul_load_x(GQ const unsigned char * blk, uint rr, uint sub, uint * qw, float * sc0, float * sc1, float * bias) {
 #if (CPUL_ABLATE & 1)
     for (uint u = 0; u < 8; ++u) qw[u] = (rr + 1u) * 0x9e3779b1u + (sub + 1u) * 0x85ebca6bu + u * 0xc2b2ae35u;
@@ -241,7 +246,52 @@ kernel void kernel_gemm_cpul_kq_q8_1_dp4a(
     #pragma unroll
     for (int t = 0; t < TILESIZE_N; ++t) acc[t] = 0.0f;
 
-    for (uint step = 0; step < (uint)k; step += 32) {
+    uint step = 0;
+#if CPUL_PAIR
+    {
+        __local uint sh_qa2[2][TILESIZE_N][8];
+        __local half sh_d2[2][TILESIZE_N];
+        __local half sh_s2[2][TILESIZE_N];
+        for (; step + 64 <= (uint)k; step += 64) {
+            const uint sub0 = step >> 5;
+
+            uint qwa[8], qwb[8];
+            float sca0, sca1, ba, scb0, scb1, bb;
+            cpul_load_x(rp + (ulong)(sub0 / CPUL_SUBS) * CPUL_BLK, rr, sub0 % CPUL_SUBS, qwa, &sca0, &sca1, &ba);
+            cpul_load_x(rp + (ulong)((sub0 + 1) / CPUL_SUBS) * CPUL_BLK, rr, (sub0 + 1) % CPUL_SUBS, qwb, &scb0, &scb1, &bb);
+
+#if !(CPUL_ABLATE & 4)
+            for (uint idx = lid; idx < TILESIZE_N * 4; idx += 64) {
+                const uint t = idx >> 2;
+                const uint h = idx & 3;
+                const uint c = col_base + t;
+                const uint4 v = (c < (uint)n_no_padding) ? vload4(0, &src1_qa[c * k_u + (step >> 2) + h * 4]) : (uint4)(0u);
+                vstore4(v, 0, &sh_qa2[h >> 1][t][(h & 1) * 4]);
+            }
+            {
+                const uint sb = lid >> 5;
+                const uint t  = lid & 31;
+                const uint c  = col_base + t;
+                sh_d2[sb][t] = (c < (uint)n_no_padding) ? src1_da[c * k_b + sub0 + sb] : (half)0;
+                sh_s2[sb][t] = (c < (uint)n_no_padding) ? src1_sa[c * k_b + sub0 + sb] : (half)0;
+            }
+#endif
+            barrier(CLK_LOCAL_MEM_FENCE);
+
+            #pragma unroll
+            for (int t = 0; t < TILESIZE_N; ++t) {
+                acc[t] += (float)sh_d2[0][t] * CPUL_TOK(qwa, sh_qa2[0][t], sca0, sca1) - ba * (float)sh_s2[0][t];
+            }
+            #pragma unroll
+            for (int t = 0; t < TILESIZE_N; ++t) {
+                acc[t] += (float)sh_d2[1][t] * CPUL_TOK(qwb, sh_qa2[1][t], scb0, scb1) - bb * (float)sh_s2[1][t];
+            }
+            barrier(CLK_LOCAL_MEM_FENCE);
+        }
+    }
+#endif
+
+    for (; step < (uint)k; step += 32) {
         const uint sub = step >> 5;
 
         uint qw[8];
@@ -348,7 +398,62 @@ kernel void kernel_gemm_moe_cpul_kq_q8_1_dp4a(
     #pragma unroll
     for (int t = 0; t < TILESIZE_N; ++t) acc[t] = 0.0f;
 
-    for (uint step = 0; step < ne00; step += 32) {
+    uint step = 0;
+#if CPUL_PAIR
+    {
+        __local uint sh_qa2[2][TILESIZE_N][8];
+        __local half sh_d2[2][TILESIZE_N];
+        __local half sh_s2[2][TILESIZE_N];
+        for (; step + 64 <= ne00; step += 64) {
+            const uint sub0 = step >> 5;
+
+            uint qwa[8], qwb[8];
+            float sca0, sca1, ba, scb0, scb1, bb;
+            cpul_load_x(rp + (ulong)(sub0 / CPUL_SUBS) * CPUL_BLK, rr, sub0 % CPUL_SUBS, qwa, &sca0, &sca1, &ba);
+            cpul_load_x(rp + (ulong)((sub0 + 1) / CPUL_SUBS) * CPUL_BLK, rr, (sub0 + 1) % CPUL_SUBS, qwb, &scb0, &scb1, &bb);
+
+#if !(CPUL_ABLATE & 4)
+            const uint vlim2 = (uint)n_real * 4;
+            for (uint idx = lid; idx < vlim2; idx += 64) {
+                const uint t = idx >> 2;
+                const uint h = idx & 3;
+                const uint4 v = vload4(0, &src1_qa[(col + t) * ne00_u + (step >> 2) + h * 4]);
+                vstore4(v, 0, &sh_qa2[h >> 1][t][(h & 1) * 4]);
+            }
+            if (lid < (uint)n_real) {
+                sh_d2[0][lid] = src1_da[(col + lid) * num_blocks + sub0];
+                sh_d2[1][lid] = src1_da[(col + lid) * num_blocks + sub0 + 1];
+                sh_s2[0][lid] = src1_sa[(col + lid) * num_blocks + sub0];
+                sh_s2[1][lid] = src1_sa[(col + lid) * num_blocks + sub0 + 1];
+            }
+#endif
+            barrier(CLK_LOCAL_MEM_FENCE);
+
+            if (n_real == TILESIZE_N) {
+                #pragma unroll
+                for (int t = 0; t < TILESIZE_N; ++t) {
+                    acc[t] += (float)sh_d2[0][t] * CPUL_TOK(qwa, sh_qa2[0][t], sca0, sca1) - ba * (float)sh_s2[0][t];
+                }
+                #pragma unroll
+                for (int t = 0; t < TILESIZE_N; ++t) {
+                    acc[t] += (float)sh_d2[1][t] * CPUL_TOK(qwb, sh_qa2[1][t], scb0, scb1) - bb * (float)sh_s2[1][t];
+                }
+            } else {
+                #pragma unroll 4
+                for (int t = 0; t < n_real; ++t) {
+                    acc[t] += (float)sh_d2[0][t] * CPUL_TOK(qwa, sh_qa2[0][t], sca0, sca1) - ba * (float)sh_s2[0][t];
+                }
+                #pragma unroll 4
+                for (int t = 0; t < n_real; ++t) {
+                    acc[t] += (float)sh_d2[1][t] * CPUL_TOK(qwb, sh_qa2[1][t], scb0, scb1) - bb * (float)sh_s2[1][t];
+                }
+            }
+            barrier(CLK_LOCAL_MEM_FENCE);
+        }
+    }
+#endif
+
+    for (; step < ne00; step += 32) {
         const uint sub = step >> 5;
 
         uint qw[8];
