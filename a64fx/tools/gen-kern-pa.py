@@ -20,6 +20,11 @@ def gen(tk, mode, batch=3):
     mode_full = mode
     wpf = "p" in mode.split("_")[1:] if "_" in mode else False
     cvf = "f" in mode.split("_")[1:] if "_" in mode else False
+    # z: zero the accumulators with loads from a zero vector (dd + 64) instead of MOV #0 (DUP imm runs on FLA only, LLVM
+    #    A64FX model; dsVN: FLA 79% vs FLB 71%); m: lo nibble = AND with a 0x0f mask register (z31, loaded once) instead
+    #    of MOVPRFX + AND #0xf (MOVPRFX is a separate FL op on A64FX): one x register (z30), d / ds reloaded per unit
+    zl = "z" in mode.split("_")[1:] if "_" in mode else False
+    mk = "m" in mode.split("_")[1:] if "_" in mode else False
     mode = mode.split("_")[0]
     na = 2 * tk
     L = []
@@ -40,6 +45,8 @@ def gen(tk, mode, batch=3):
     if mode.startswith("staged"):
         e("add x17, %[dd], #512")
         e("add x9, %[dd], #1024")
+    if mk:
+        e("ld1rb {z31.b}, p1/z, [%[dd]]")
     e("1:")
     # prefetch the next 64-block's records into L1 (pf bit 1)
     e("tbz %w[pf], #0, 2f")
@@ -69,17 +76,21 @@ def gen(tk, mode, batch=3):
                 b, i = db(u)
                 e("st1w {z%d.s}, p0, [%s, #%d, mul vl]" % (pz, b, i))
     for u in range(na):
-        e("mov z%d.s, #0" % u)
+        e(("ld1w {z%d.s}, p0/z, [%%[dd], #1, mul vl]" if zl else "mov z%d.s, #0") % u)
+    def lo_unpack(dst, src):
+        if mk:
+            e("and z%d.d, z%d.d, z31.d" % (dst, src))
+        else:
+            e("movprfx z%d, z%d" % (dst, src))
+            e("and z%d.b, z%d.b, #0xf" % (dst, dst))
     if mode.endswith("2"):
         # pipelined unpack (dsVK: an unpack feeding the next SDOTs costs ~30% at 24 accumulators; kern_p loads raw and unpacks
         # right before each group, exposing load + AND/LSR latency 8 times per 64-block): raw(j+1) is loaded at the start of
         # group lo(j), hi(j) = raw(j) >> 4 at the start of lo(j), lo(j+1) = raw(j+1) & 15 a few tokens into hi(j)
         e("ld1b {z28.b}, p1/z, [%[w0]]")
         e("ld1b {z29.b}, p1/z, [%[w1]]")
-        e("movprfx z24, z28")
-        e("and z24.b, z24.b, #0xf")
-        e("movprfx z25, z29")
-        e("and z25.b, z25.b, #0xf")
+        lo_unpack(24, 28)
+        lo_unpack(25, 29)
         for idx in range(8):
             h, j = idx // 4, idx % 4
             if j == 0 and h == 1:
@@ -102,11 +113,9 @@ def gen(tk, mode, batch=3):
                         e("ld1b {z29.b}, p1/z, [%%[w1], #%d, mul vl]" % (idx + 1))
                 for t in range(tk):
                     if hn == 1 and idx < 7 and t == min(4, tk - 1):
-                        e("movprfx z24, z28")
-                        e("and z24.b, z24.b, #0xf")
-                        e("movprfx z25, z29")
-                        e("and z25.b, z25.b, #0xf")
-                    xv = 30 + (t & 1)
+                        lo_unpack(24, 28)
+                        lo_unpack(25, 29)
+                    xv = 30 if mk else 30 + (t & 1)
                     e("ld1rw {z%d.s}, p0/z, [%s, #%d]" % (xv, xb(t), (t & 3) * 64 + 4 * g))
                     e("sdot z%d.s, z%d.b, z%d.b" % (2 * t, w0r, xv))
                     e("sdot z%d.s, z%d.b, z%d.b" % (2 * t + 1, w1r, xv))
@@ -159,16 +168,21 @@ def gen(tk, mode, batch=3):
         if cvf:
             for u in range(na): e("scvtf z%d.s, p0/m, z%d.s" % (u, u))
         for t in range(tk):
-            e("ld1rw {z30.s}, p0/z, [%s, #%d]" % (eb(t), (t & 3) * 64 + 36))   # d
-            e("ld1rw {z31.s}, p0/z, [%s, #%d]" % (eb(t), (t & 3) * 64 + 40))   # ds
+            if not mk:
+                e("ld1rw {z30.s}, p0/z, [%s, #%d]" % (eb(t), (t & 3) * 64 + 36))   # d
+                e("ld1rw {z31.s}, p0/z, [%s, #%d]" % (eb(t), (t & 3) * 64 + 40))   # ds
             for r in range(2):
                 u = 2 * t + r
                 b, i = rb(r * tk + t)
                 if not cvf: e("scvtf z%d.s, p0/m, z%d.s" % (u, u))
                 e("ld1w {z28.s}, p0/z, [%s, #%d, mul vl]" % (b, i))
+                if mk:   # z31 holds the mask: d and ds through z30, reloaded per unit
+                    e("ld1rw {z30.s}, p0/z, [%s, #%d]" % (eb(t), (t & 3) * 64 + 36))
                 e("fmul z29.s, z%d.s, z30.s" % (26 + r))
                 e("fmla z28.s, p0/m, z%d.s, z29.s" % u)
-                e("fmla z28.s, p0/m, z%d.s, z31.s" % (24 + r))
+                if mk:
+                    e("ld1rw {z30.s}, p0/z, [%s, #%d]" % (eb(t), (t & 3) * 64 + 40))
+                e("fmla z28.s, p0/m, z%d.s, z%d.s" % (24 + r, 30 if mk else 31))
                 e("st1w {z28.s}, p0, [%s, #%d, mul vl]" % (b, i))
     else:
         units = [(t, r) for t in range(tk) for r in range(2)]
@@ -364,6 +378,7 @@ static __attribute__((noinline)) void %(name)s(const uint8_t * wq, const uint16_
     const svbool_t pl = vlast < 16 ? svwhilelt_b32_s32(0, vlast) : p32;
     alignas(256) float res[2 * TK * 16];
     alignas(256) float dd[%(ddn)d];
+    { uint32_t m = 0x0f0f0f0fu; memcpy(dd, &m, 4); for (int i = 16; i < 32; i++) dd[i] = 0.0f; }   // mask byte, zero vector
     for (int r = 0; r < 2; r++) {
         const svbool_t pr = r == 1 ? pl : p32;
         for (int t = 0; t < TK; t++)
@@ -388,13 +403,13 @@ static __attribute__((noinline)) void %(name)s(const uint8_t * wq, const uint16_
         for (int t = 0; t < TK; t++) svst1_f32(pr, outs[t] + (size_t) (rt0 + r) * 16, svld1_f32(p32, res + 16 * (r * TK + t)));
     }
 }
-""" % dict(name=name, tk=tk, body=body, ddn=(2 * tk * 16 if staged else 16))
+""" % dict(name=name, tk=tk, body=body, ddn=max(32, 2 * tk * 16 if staged else 32))
 
 if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else "ggml/src/ggml-cpu/sdot/kern-pa.inc"
     s = HDR
     for tk in range(1, 13):
-        for m in ("chain", "staged", "chain2", "staged2", "chain2_p", "chain2_p_f"):
+        for m in ("chain", "staged", "chain2", "staged2", "chain2_p", "chain2_p_f", "chain2_p_f_z", "chain2_p_f_z_m"):
             s += func(tk, m)
         if tk <= 10:
             s += func(tk, "ilv_p")
@@ -407,8 +422,11 @@ static const kpa_fn g_kpa_staged2[12] = { %s };
 static const kpa_fn g_kpa_chain2p[12] = { %s };
 static const kpa_fn g_kpa_chain2pf[12] = { %s };
 static const kpa_fn g_kpa_ilv[12] = { %s };   // 2x11 / 2x12: chain2_p_f (registers)
+static const kpa_fn g_kpa_c2z[12] = { %s };
+static const kpa_fn g_kpa_c2zm[12] = { %s };
 """ % (tuple(", ".join("&kern_pa_%s_%d" % (m, t) for t in range(1, 13)) for m in ("chain", "staged", "chain2", "staged2", "chain2_p", "chain2_p_f"))
-         + (", ".join(["&kern_pa_ilv_p_%d" % t for t in range(1, 11)] + ["&kern_pa_chain2_p_f_11", "&kern_pa_chain2_p_f_12"]),))
+         + (", ".join(["&kern_pa_ilv_p_%d" % t for t in range(1, 11)] + ["&kern_pa_chain2_p_f_11", "&kern_pa_chain2_p_f_12"]),)
+         + tuple(", ".join("&kern_pa_%s_%d" % (m, t) for t in range(1, 13)) for m in ("chain2_p_f_z", "chain2_p_f_z_m")))
     open(out, "w").write(s)
     print("wrote", out)
 

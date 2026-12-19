@@ -4,3 +4,4 @@
 # q001 dsVM   (submitted by hand on 2026-12-19; collected with collect-pending.sh)
 q002 dsVN
 q003 dsVO
+q004 dsVP

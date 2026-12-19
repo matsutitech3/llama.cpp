@@ -741,7 +741,7 @@ static __attribute__((noinline)) void kern_m(const uint8_t * wq, const uint16_t 
 // rows x tokens per call for the variant (kern_bench computes TOPS from it)
 extern "C" int ggml_sdot_kern_bench_tokens(int variant) {
     switch (variant) { case 8: return 6; case 9: case 10: case 11: return 2 * 4; case 12: return 2 * 3; case 15: case 17: return 12;
-                       case 19: case 28: case 29: case 30: case 31: case 32: case 33: case 35: case 36: case 37: case 40: case 42: case 43: case 46: case 47: case 50: case 51: return 2 * 12;
+                       case 19: case 28: case 29: case 30: case 31: case 32: case 33: case 35: case 36: case 37: case 40: case 42: case 43: case 46: case 47: case 50: case 51: case 56: case 57: return 2 * 12;
                        case 44: case 45: case 48: case 49: case 54: case 55: return 2 * 10;
                        case 52: case 53: return 2 * 8;
                        case 38: case 39: case 41: return 2 * 8;
@@ -1348,7 +1348,8 @@ extern "C" double ggml_sdot_tp_bench(int i, long reps, int * n, int * ld, int * 
 // KLD 0.000000: default 3. 5 = 3 + L1 prefetch of the next 64-block's weights; 6 = 5 + all SCVTFs before the epilogue chains
 // dsVM: ASM 6 pp2048 800.6 / pp512 878.3 (ASM 3: 787.8 / 857.9; 5: 797.1 / 875.3), 48 threads 12.06 TOPS, KLD 0: default 6.
 // 7 = ilv: the float step of block b inside block b+1's first SDOT group (2 x TK <= 10; 2x11 / 2x12 fall back to 6): needs
-// GGML_SDOT_PK_TG <= 10 to take effect
+// GGML_SDOT_PK_TG <= 10 to take effect. dsVN: 7 no gain (-2%). 8 = 6 with the accumulators zeroed by loads (MOV #0 is FLA-only);
+// 9 = 8 + lo nibble by AND with a mask register (no MOVPRFX: a separate FL op on A64FX), one x register
 static int pk_asm() { static const int v = getenv("GGML_SDOT_PK_ASM") ? atoi(getenv("GGML_SDOT_PK_ASM")) : 6; return v; }
 template <int MD>
 static kp_fn kp_get(int rt, int tk) {
@@ -1363,6 +1364,8 @@ static kp_fn kp_get(int rt, int tk) {
         if (rt == 2 && pk_asm() == 5) return g_kpa_chain2p[tk - 1];
         if (rt == 2 && pk_asm() == 6) return g_kpa_chain2pf[tk - 1];
         if (rt == 2 && pk_asm() == 7) return g_kpa_ilv[tk - 1];
+        if (rt == 2 && pk_asm() == 8) return g_kpa_c2z[tk - 1];
+        if (rt == 2 && pk_asm() == 9) return g_kpa_c2zm[tk - 1];
     }
     if constexpr (MD >= 2) {
         static const kp_fn tabm[2][12] = { KP12(1, 5), KP12(2, 5) };
@@ -1462,6 +1465,8 @@ static kp_fn kp_get_wide(int md, int variant) {
                                   case 53: return MD == 2 ? (kp_fn) g_kpa_ilv[7] : (kp_fn) &kern_p<2, 8, MD>; \
                                   case 54: return MD == 2 ? (kp_fn) g_kpa_chain2pf[9] : (kp_fn) &kern_p<2, 10, MD>; \
                                   case 55: return MD == 2 ? (kp_fn) g_kpa_ilv[9] : (kp_fn) &kern_p<2, 10, MD>; \
+                                  case 56: return MD == 2 ? (kp_fn) g_kpa_c2z[11] : (kp_fn) &kern_p<2, 12, MD>; \
+                                  case 57: return MD == 2 ? (kp_fn) g_kpa_c2zm[11] : (kp_fn) &kern_p<2, 12, MD>; \
                                   case 41: return MD >= 2 ? (kp_fn) &kern_p<2, 8, (MD >= 2 ? MD : 2), 10> : (kp_fn) &kern_p<2, 8, MD>; \
                                   case 39: return MD >= 2 ? (kp_fn) &kern_p<2, 8, (MD >= 2 ? MD : 2), 5> : (kp_fn) &kern_p<2, 8, MD>; \
                                   case 28: return &kern_p<2, 12, MD, 1>; case 29: return &kern_p<2, 12, MD, 2>; case 30: return &kern_p<2, 12, MD, 3>; \

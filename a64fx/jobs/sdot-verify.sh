@@ -1135,6 +1135,27 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVP)
+  # Survey (LLVM A64FX scheduling model; syoyo's A64FX int8 SDOT notes, 90% of peak): DUP/MOV immediate runs on FLA only,
+  # MOVPRFX is a separate FL op (not fused). ASM 6 spends 24 MOV #0 (FLA) + 32 MOVPRFX per 64-block: ~10% of its FL ops, and
+  # dsVN shows FLA 79% vs FLB 71% busy. ASM 8 = 6 with accumulators zeroed by loads from a zero vector; ASM 9 = 8 + lo nibble by
+  # AND with a 0x0f mask register (no MOVPRFX), one x register, d / ds reloaded per unit. Bit-identical (emulator).
+  # (1) bench-kern + PMU 2x12: ASM 6 / 8 / 9; (2) test-sdot K12 + GLUPP ASM 8 / 9; (3) pp2048 -ub 1024 and pp512 r=3:
+  # ASM 6 / 8 / 9 / 6; (4) KLD ASM 8, 9 against SCVTF kern_p                                                         ~20 min
+  echo "== bench-kern + PMU, q4_g64 packed, data in L1"
+  for r in "51 52" "56 58"; do set -- $r; BK_PMU=1 BK_FROM=$1 BK_TO=$2 BK_G64=1 timeout -s KILL 600 $B/bench-kern 48 64 100000 2>&1 | awk '/pre-unpacked/{exit} {print}' | grep -E "ASM|pmu" | sed 's/^/   /'; done
+  printf "== test-sdot K12 + GLUPP, ASM 8 / 9: "; for a in 8 9; do for m in SDOT_TEST_K12 SDOT_TEST_GLUPP; do env GGML_SDOT_PK_ASM=$a GGML_SDOT_Q4=1 $m=1 timeout -s KILL 900 $B/test-sdot 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; done; done; echo
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 600 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dsvp-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dsvp-$$.err | sed 's/^/      /'; }; }
+  for a in "-p 2048 -b 2048 -ub 1024" "-p 512 -b 512 -ub 512"; do echo "== pp $a (r=3)"
+    for e in 6 8 9 6; do printf "   GGML_SDOT_PK_ASM=%s  " $e; pp GGML_SDOT_PK_ASM=$e $a -r 3; done; done
+  rm -f /tmp/dsvp-$$.err
+  D=/tmp/dsvp-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 --chunks 8"
+  out=$(mktemp); env GGML_SDOT_PK_ASM=0 GGML_SDOT_PK_FSUB=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld > $out 2>&1
+  grep -E "Final estimate" $out | sed 's/.*Final/== base (kern_p, SCVTF): Final/'; rm -f $out
+  for a in 8 9; do out=$(mktemp); env GGML_SDOT_PK_ASM=$a GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence > $out 2>&1
+    echo "-- ASM=$a"; grep -E "Mean +KLD|Maximum KLD|Same top p" $out | sed 's/  */ /g; s/^/     /'; grep -qE "Mean +KLD" $out || tail -n 6 $out | sed 's/^/     /'; rm -f $out; done
+  rm -rf $D ;;
 dsVO)
   # dsVN: ASM 7 (ilv epilogue, 2x8 / 2x10) no gain: FLA/FLB busy and FL_COMP_WAIT unchanged (15%), pp2048 785 (TG 10) vs
   # 803 (ASM 6 TG 12), pp512 856 vs 881; TG 12 stays best. The kernel deep dive is at diminishing returns (ASM 3 +4.5%,
