@@ -1,0 +1,20 @@
+== node fx23.cloud.r-ccs.riken.jp part accQ8 commit b371ad0 accuracy study: Q8_0 reference OOM (60 GB file, body > HBM) -> mmap with
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx23-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_23:51:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_23:54:51 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 520554 s ago)
+== stage: untimed load took 29 s
+== disk: 10.129.64.102@o2ib:10.129.64.104@o2ib:10.129.64.103@o2ib:10.129.64.105@o2ib:/WORK0  207T   65T  140T  32% /hs/work0
+== /home/users/satoshi.matsuoka/models/Qwen4-35B-A3B-Q8_0.gguf: 59.99 GB
+/var/spool/slurm/d/job537493/slurm_script: line 252: 64168 Killed                  GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 7000 $B/bin/llama-perplexity -m $OUT $PIN -nr -lzm on -lm none -f $KD/ppl.txt -c 512 -b 512 --chunks 8 --kl-divergence-base $KD/q8-8x512.kld.tmp > $out 2>&1
+0.01.955.211 W model has unused tensor blk.40.nextn.eh_proj.weight (size = 8912896 bytes) -- ignoring
+0.01.955.300 W model has unused tensor blk.40.nextn.enorm.weight (size = 8192 bytes) -- ignoring
+0.01.955.330 W model has unused tensor blk.40.nextn.hnorm.weight (size = 32768 bytes) -- ignoring
+0.01.955.354 W model has unused tensor blk.40.nextn.hc_head_norm.weight (size = 32768 bytes) -- ignoring
+0.01.955.380 W model has unused tensor blk.40.nextn.hc_head_down.weight (size = 2228224 bytes) -- ignoring
+0.01.955.468 W model has unused tensor blk.40.nextn.hc_head_up.weight (size = 2228224 bytes) -- ignoring
+LLAMA_STAGE: staged 20.27 GiB to /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin in 22.4 s (0.97 GB/s); load time only, not part of any token timing
+load_tensors: dropped the model files' page cache; kswapd scanned 13553 pages in 0.41 s after the load
+== reference logits: , took 57 s
+== done
