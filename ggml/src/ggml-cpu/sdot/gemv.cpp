@@ -23,6 +23,8 @@ void ggml_moe_topk_f32(const float * p, int n, int k, int32_t * ids) {
 #include "ggml-cpu.h"
 #include "ggml-impl.h"
 #include <arm_sve.h>
+#include <mutex>
+#include <unordered_map>
 
 typedef svfloat32_t v_f32 __attribute__((arm_sve_vector_bits(512)));
 
@@ -220,7 +222,85 @@ static void gemm_rows(const float * const * w, int R, const float * xb, size_t x
     for (; t < t1; t++) gemm_rx1(w, R, xb + t * xs, K, d + t * ds);
 }
 
+
+// ---- outer-product form (GGML_F32GEMM=2): weights transposed once to [K][M] and cached per tensor (constant weights); a tile is
+// 32 rows (2 vectors, lanes = rows) x 8 tokens: per k, 2 weight-vector loads + 8 broadcast activation loads for 16 FMLAs, ~10
+// bytes per FMLA against ~27 for the 4 x 6 dot-product tiles above, which fetch 80 KB from L2 per tile (dsWA: MoE router
+// K=2048 M=256 T=1024 at 1.68 TFLOPS, 0.35 s of pp8192). Sums in k order (not the dot form's 16 partial sums): KLD check.
+static std::mutex g_wt_mu;
+struct wt_ent { float * wt; int64_t K, M; float s[3]; };
+static std::unordered_map<const void *, wt_ent> g_wt;
+// an entry is valid only for the same shape and the same sampled values (a freed weight buffer can be reused at the same address)
+static float * wt_find(const ggml_tensor * a) {
+    std::lock_guard<std::mutex> l(g_wt_mu);
+    auto it = g_wt.find(a->data);
+    if (it == g_wt.end()) return nullptr;
+    const wt_ent & e = it->second;
+    const float * w = (const float *) a->data;
+    const float * wl = (const float *) ((const char *) a->data + (a->ne[1] - 1) * a->nb[1]);
+    if (e.K != a->ne[0] || e.M != a->ne[1] || e.s[0] != w[0] || e.s[1] != wl[a->ne[0] - 1] || e.s[2] != w[a->ne[0] / 2]) return nullptr;
+    return e.wt;
+}
+template <int JB>
+static inline __attribute__((always_inline)) void gemm_op_tile(const float * wt, int64_t M, int64_t m0, const float * xb, size_t xs,
+                                                              int64_t t0, int K, float * d, size_t ds) {
+    const svbool_t p = svptrue_b32();
+    v_f32 acc[JB][2];
+    for (int j = 0; j < JB; j++) { acc[j][0] = svdup_n_f32(0.0f); acc[j][1] = svdup_n_f32(0.0f); }
+    const float * x0 = xb + t0 * xs;
+    for (int k = 0; k < K; k++) {
+        const v_f32 a0 = svld1_f32(p, wt + (size_t) k * M + m0), a1 = svld1_f32(p, wt + (size_t) k * M + m0 + 16);
+        for (int j = 0; j < JB; j++) {
+            const v_f32 b = svdup_n_f32(x0[(size_t) j * xs + k]);
+            acc[j][0] = svmla_f32_x(p, acc[j][0], a0, b);
+            acc[j][1] = svmla_f32_x(p, acc[j][1], a1, b);
+        }
+    }
+    for (int j = 0; j < JB; j++) {
+        svst1_f32(p, d + (t0 + j) * ds + m0, acc[j][0]); svst1_f32(p, d + (t0 + j) * ds + m0 + 16, acc[j][1]);
+    }
+}
+static void ggml_f32_gemm_op(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
+    const ggml_tensor * a = dst->src[0], * b = dst->src[1];
+    const int K = (int) a->ne[0];
+    const int64_t M = a->ne[1], T = b->ne[1] * b->ne[2] * b->ne[3];
+    const int nth = params->nth, ith = params->ith;
+    // transposed weights: every thread looks first, then one barrier, so all take the same branch (an entry is only inserted
+    // after that barrier)
+    float * wt = wt_find(a);
+    ggml_barrier(params->threadpool);
+    if (!wt) {
+        if (ith == 0) {
+            std::lock_guard<std::mutex> l(g_wt_mu);
+            auto it = g_wt.find(a->data);
+            if (it != g_wt.end()) free(it->second.wt);
+            const float * w0 = (const float *) a->data;
+            const float * wl = (const float *) ((const char *) a->data + (M - 1) * a->nb[1]);
+            g_wt[a->data] = { (float *) aligned_alloc(256, ((size_t) K * M * sizeof(float) + 255) / 256 * 256), K, M,
+                              { w0[0], wl[K - 1], w0[K / 2] } };
+        }
+        ggml_barrier(params->threadpool);
+        { std::lock_guard<std::mutex> l(g_wt_mu); wt = g_wt[a->data].wt; }
+        for (int64_t m = ith; m < M; m += nth) {
+            const float * row = (const float *) ((const char *) a->data + m * a->nb[1]);
+            for (int k = 0; k < K; k++) wt[(size_t) k * M + m] = row[k];
+        }
+        ggml_barrier(params->threadpool);
+    }
+    const float * xb = (const float *) b->data;
+    const size_t xs = b->nb[1] / 4, ds = dst->nb[1] / 4;
+    float * d = (float *) dst->data;
+    const int64_t nmb = M / 32, ntb = (T + 7) / 8, items = nmb * ntb;
+    for (int64_t i = (items * ith) / nth; i < (items * (ith + 1)) / nth; i++) {
+        const int64_t mb = i % nmb, tb = i / nmb, t0 = tb * 8, tn = std::min<int64_t>(8, T - t0);
+        if (tn == 8) gemm_op_tile<8>(wt, M, mb * 32, xb, xs, t0, K, d, ds);
+        else for (int64_t t = t0; t < t0 + tn; t++) gemm_op_tile<1>(wt, M, mb * 32, xb, xs, t, K, d, ds);
+    }
+}
+
 void ggml_f32_gemm_compute(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
+    static const int mode = getenv("GGML_F32GEMM") ? atoi(getenv("GGML_F32GEMM")) : 1;
+    if (mode == 2 && dst->src[0]->ne[1] % 32 == 0 && dst->src[0]->ne[0] <= 65536) { ggml_f32_gemm_op(params, dst); return; }
     const ggml_tensor * a = dst->src[0], * b = dst->src[1];
     const int K = (int) a->ne[0];
     const int64_t M = a->ne[1], T = b->ne[1] * b->ne[2] * b->ne[3];

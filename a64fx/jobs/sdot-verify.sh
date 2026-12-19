@@ -1135,6 +1135,26 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsWC)
+  # GGML_F32GEMM=2: f32 x f32 prefill GEMM (MoE router K=2048 M=256; dsWA: 1.68 TFLOPS, 0.35 s of pp8192) in outer-product form:
+  # weights transposed once into [K][M] (cached per tensor, validated by shape + sampled values), 32 rows x 8 tokens per tile,
+  # ~10 bytes moved per FMLA vs ~27 for the 4x6 dot tiles. Emulator: test-f32gemm OK (rel 8e-7 vs 2e-7: sums in k order).
+  # Not bit-identical (router logits can flip an expert): KLD. (1) test-f32gemm + bench modes 1 / 2; (2) pp8192 / pp2048 -ub 1024,
+  # pp512: mode 1 / 2 / 1; (3) KLD mode 2 vs 1                                                                         ~25 min
+  for m in 1 2; do printf "== test-f32gemm GGML_F32GEMM=%s: " $m; GGML_F32GEMM=$m F32GEMM_BENCH=20 timeout -s KILL 600 $B/test-f32gemm 2>&1 | grep -E "BENCH|ALL OK|FAIL" | tr '\n' ' '; echo; done
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dswc-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dswc-$$.err | sed 's/^/      /'; }; }
+  for a in "-p 8192 -b 8192 -ub 1024 -r 2" "-p 2048 -b 2048 -ub 1024 -r 3" "-p 512 -b 512 -ub 512 -r 3"; do echo "== pp $a"
+    for e in 1 2 1; do printf "   GGML_F32GEMM=%s  " $e; pp GGML_F32GEMM=$e $a; done; done
+  rm -f /tmp/dswc-$$.err
+  echo "== op profile pp2048 -ub 1024 GGML_F32GEMM=2 (f32 MUL_MAT lines)"
+  GGML_F32GEMM=2 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 2 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /MUL_MAT\[f32|GGML_OP_PROF \(/) print L[j]}' | cut -c1-170
+  D=/tmp/dswc-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 --chunks 8"
+  out=$(mktemp); env GGML_F32GEMM=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld > $out 2>&1
+  grep -E "Final estimate" $out | sed 's/.*Final/== base (F32GEMM=1): Final/'; rm -f $out
+  out=$(mktemp); env GGML_F32GEMM=2 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence > $out 2>&1
+  echo "-- F32GEMM=2"; grep -E "Mean +KLD|Maximum KLD|Same top p" $out | sed 's/  */ /g; s/^/     /'; grep -qE "Mean +KLD" $out || tail -n 6 $out | sed 's/^/     /'; rm -f $out
+  rm -rf $D ;;
 dsWB)
   # dsWA (pp8192 -ub 1024, thread 0, 20.0 s): FA 4.0 s (20%), MoE gate/up 2.33 + down 1.37 (18.5%, 11% of gate/up is barrier
   # wait), dense M=12288 2.25, hc node 1.95 (up+gate+mean 52% of it), GDN 1.43, PLE gather 1.11 (I/O), DCONV 0.44, TOP_K 0.41,

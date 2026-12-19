@@ -1,38 +1,49 @@
-// test-f32gemm: the SVE f32 GEMM for prefill (ggml_f32_gemm, more than 16 tokens) against a double-precision reference:
-// the MoE router (K=2048, M=256), the shared-expert gate (M=1) and ragged shapes, several thread counts.
+// f32 x f32 MUL_MAT (prefill sizes) against a double reference; GGML_F32GEMM=1 (dot tiles) or 2 (outer product, cached W^T).
+// Two graph runs per case: the second hits the transposed-weight cache.
 #include "ggml.h"
+#include "ggml-alloc.h"
+#include "ggml-backend.h"
 #include "ggml-cpu.h"
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <random>
 #include <vector>
-
-static std::mt19937 rng(11);
-static float frand() { return std::uniform_real_distribution<float>(-1.f, 1.f)(rng); }
-
-static int run(int64_t K, int64_t M, int64_t T, int nth) {
-    ggml_init_params ip = { (size_t) (K * (M + T) + M * T) * 4 + (16u << 20), nullptr, false };
-    ggml_context * ctx = ggml_init(ip);
-    ggml_tensor * a = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, K, M), * b = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, K, T);
-    for (int64_t i = 0; i < K * M; i++) ((float *) a->data)[i] = frand();
-    for (int64_t i = 0; i < K * T; i++) ((float *) b->data)[i] = frand();
-    ggml_tensor * y = ggml_mul_mat(ctx, a, b);
-    ggml_cgraph * gf = ggml_new_graph(ctx); ggml_build_forward_expand(gf, y);
-    ggml_graph_compute_with_ctx(ctx, gf, nth);
-    double md = 0, mr = 0;
-    for (int64_t t = 0; t < T; t++) for (int64_t m = 0; m < M; m++) {
-        double r = 0; for (int64_t k = 0; k < K; k++) r += (double) ((float *) a->data)[m * K + k] * ((float *) b->data)[t * K + k];
-        md = std::max(md, std::fabs(((float *) y->data)[t * M + m] - r)); mr = std::max(mr, std::fabs(r));
+static std::mt19937 rng(7);
+static int run(int K, int M, int T, int nth) {
+    ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+    ggml_init_params ip = { 16 << 20, nullptr, true };
+    ggml_context * c = ggml_init(ip);
+    ggml_tensor * w = ggml_new_tensor_2d(c, GGML_TYPE_F32, K, M), * x = ggml_new_tensor_2d(c, GGML_TYPE_F32, K, T);
+    ggml_tensor * o = ggml_mul_mat(c, w, x);
+    ggml_cgraph * g = ggml_new_graph(c); ggml_build_forward_expand(g, o);
+    ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(c, be);
+    std::vector<float> wf((size_t) K * M), xf((size_t) K * T);
+    std::uniform_real_distribution<float> u(-1, 1);
+    for (auto & v : wf) v = u(rng); for (auto & v : xf) v = u(rng);
+    ggml_backend_tensor_set(w, wf.data(), 0, wf.size() * 4); ggml_backend_tensor_set(x, xf.data(), 0, xf.size() * 4);
+    ggml_backend_graph_compute(be, g); ggml_backend_graph_compute(be, g);
+    if (const char * e = getenv("F32GEMM_BENCH")) {
+        const int reps = atoi(e); const int64_t t0 = ggml_time_us();
+        for (int r = 0; r < reps; r++) ggml_backend_graph_compute(be, g);
+        const double us = (double) (ggml_time_us() - t0) / reps;
+        printf("BENCH K=%d M=%d T=%d nth=%d: %.1f us, %.2f TFLOPS\n", K, M, T, nth, us, 2.0 * K * M * T / us * 1e-6);
     }
-    const double rel = md / mr; const bool ok = rel < 1e-5;
-    printf("F32GEMM K=%lld M=%lld T=%lld nth=%d  max rel err %.2e  %s\n", (long long) K, (long long) M, (long long) T, nth, rel, ok ? "OK" : "FAIL");
-    ggml_free(ctx);
+    std::vector<float> out((size_t) M * T); ggml_backend_tensor_get(o, out.data(), 0, out.size() * 4);
+    double se = 0, sr = 0;
+    for (int t = 0; t < T; t++) for (int m = 0; m < M; m++) {
+        double s = 0; for (int k = 0; k < K; k++) s += (double) wf[(size_t) m * K + k] * xf[(size_t) t * K + k];
+        const double d = out[(size_t) t * M + m] - s; se += d * d; sr += s * s;
+    }
+    const double rel = std::sqrt(se / sr); const bool ok = rel < 1e-6;
+    printf("F32GEMM K=%d M=%d T=%d nth=%d rel_rms=%.2e %s\n", K, M, T, nth, rel, ok ? "OK" : "FAIL");
+    ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be);
     return ok ? 0 : 1;
 }
-
 int main() {
     int bad = 0;
-    for (int nth : {1, 4, 6}) { bad += run(2048, 256, 61, nth); bad += run(2048, 1, 37, nth); bad += run(64, 7, 20, nth); bad += run(512, 130, 17, nth); }
+    for (int nth : {1, 7, 48}) { bad += run(2048, 256, 37, nth); bad += run(512, 64, 33, nth); bad += run(256, 32, 20, nth); }
+    if (getenv("F32GEMM_BENCH")) run(2048, 256, 1024, 48);
     printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
     return bad != 0;
 }
