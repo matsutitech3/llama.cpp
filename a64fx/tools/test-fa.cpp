@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <random>
 #include <vector>
 
@@ -50,6 +51,7 @@ static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
         for (int r = 0; r < reps; r++) ggml_backend_graph_compute(be, g);
         printf("FA_BENCH D=%d H=%d Hkv=%d N=%d Nkv=%d nth=%d: %.1f us per call\n", D, H, Hkv, N, Nkv, nth, (double) (ggml_time_us() - t0) / reps);
     }
+    if (getenv("FA_NO_CHECK")) { ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be); return 0; }
     std::vector<float> out(ggml_nelements(o)); ggml_backend_tensor_get(o, out.data(), 0, out.size() * 4);
 
     double se = 0, sr = 0, mx = 0;
@@ -208,6 +210,14 @@ static int run_im2col(int KW, int OW, int IC, int N, int nth) {
 
 int main(int argc, char ** argv) {
     int bad = 0;
+    // FA_BENCH_SHAPE="D,H,Hkv,N,Nkv[,nth]": one causal case (the last N of Nkv keys), timed with FA_BENCH_REPS (default 5);
+    // FA_NO_CHECK=1 skips the double-precision reference (slow at long Nkv)
+    if (const char * sh = getenv("FA_BENCH_SHAPE")) {
+        int D = 256, H = 16, Hkv = 2, N = 1024, Nkv = 1024, nth = 48;
+        sscanf(sh, "%d,%d,%d,%d,%d,%d", &D, &H, &Hkv, &N, &Nkv, &nth);
+        if (!getenv("FA_BENCH_REPS")) setenv("FA_BENCH_REPS", "5", 1);
+        return run(D, H, Hkv, N, Nkv, true, nth);
+    }
     if (getenv("FA_ONLY_PREFILL")) goto prefill;
     // decode and short verification passes (N < 16): the SVE kernel with the KV range split over threads
     {

@@ -1135,6 +1135,20 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsVY)
+  # dsVX: LI-T lightning indexer accepted (default on): op 16x faster, pp8192 685.3 vs 660.7 (+3.7%), pp4096 796.0 vs 779.1,
+  # pp2048 868.5 vs 859.9, pp512 900.9 vs 893.6, KLD 0. FA_T_DC=64 rejected (no gain). (One base pp8192 run read 458.3: outlier.)
+  # FA is still 24% at pp8192, ~75k cycles per 64-key tile at Nkv <= 2k and ~99k at 8k against ~40k estimated. FA microbench
+  # (test-fa FA_BENCH_SHAPE, causal last-1024-of-Nkv, no reference check): time and per-op counters (GGML_PMU=1: IPC, stalls,
+  # L1D / L2D refills; =3: TLB walks) at Nkv 1024 / 2048 / 4096 / 8192, 48 threads; Nkv 8192 also at 12 threads (one CMG) and
+  # 24 threads: does per-thread efficiency drop with more threads (shared L2 / HBM / ring) or with Nkv alone?          ~10 min
+  T=a64fx/tools/tl-analyze.py; D=/tmp/dsvy-$$; mkdir -p $D
+  for sh in "256,16,2,1024,1024,48" "256,16,2,1024,2048,48" "256,16,2,1024,4096,48" "256,16,2,1024,8192,48" "256,16,2,1024,8192,24" "256,16,2,1024,8192,12"; do
+    echo "######## FA $sh"
+    FA_NO_CHECK=1 FA_BENCH_SHAPE=$sh FA_BENCH_REPS=5 timeout -s KILL 300 $B/test-fa 2>&1 | grep FA_BENCH
+    for P in 1 3; do GGML_PMU=$P GGML_PMU_FILE=$D/p$P.csv FA_NO_CHECK=1 FA_BENCH_SHAPE=$sh FA_BENCH_REPS=3 timeout -s KILL 300 $B/test-fa > /dev/null 2>&1
+      [ -s $D/p$P.csv ] && python3 $T pmu $D/p$P.csv ${sh##*,} 2>&1 | grep -E "^   op|FLASH" | head -n 3 | cut -c1-200; rm -f $D/p$P.csv; done; done
+  rm -rf $D ;;
 dsVX)
   # dsVW: FA-T CMG superblocks no gain (pp8192 660.6 vs 662.0, per-call FA times identical): FA at long context is not HBM-
   # bound; rejected (GGML_SDOT_FA_SB now default 0). Two independent

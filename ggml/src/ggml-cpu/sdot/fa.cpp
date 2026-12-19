@@ -752,7 +752,9 @@ static void li_t_token(const float * QT, int64_t D, const float * kb, size_t kst
     }
 }
 extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
-    static const bool on = getenv("GGML_LI_T") && atoi(getenv("GGML_LI_T")) != 0;
+    // dsVX: indexer op 16x faster (test-li 26.3 -> 1.65 ms), pp8192 685.3 vs 660.7, pp4096 796.0 vs 779.1, pp2048 868.5 vs 859.9,
+    // KLD 0.000000 (8 x 512): default on; GGML_LI_T=0: stock loop
+    static const bool on = !(getenv("GGML_LI_T") && atoi(getenv("GGML_LI_T")) == 0);
     const ggml_tensor * q = dst->src[0], * k = dst->src[1], * w = dst->src[2], * m = dst->src[3];
     const int64_t D = q->ne[0], H = q->ne[1], T = q->ne[2], S = q->ne[3], NKV = k->ne[2];
     if (!on || k->type != GGML_TYPE_F32 || k->nb[0] != sizeof(float) || H > 64 || H < 1) return false;
