@@ -1,0 +1,31 @@
+== node fx18.cloud.r-ccs.riken.jp part dsVU commit f45d636 FA-T default on (dsVT: pp2048 852.9, pp4096 775.0); FA per-KV-head threa
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:59:46 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-19_14:33:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 14673 s ago)
+== stage: untimed load took 29 s
+== test-fa (defaults): ALL OK
+== pp -p 2048 -b 2048 -ub 1024 -r 3
+   GGML_SDOT_FA_GRP=1  860.2 tok/s
+   GGML_SDOT_FA_GRP=0  854.0 tok/s
+   GGML_SDOT_FA_GRP=1  859.9 tok/s
+== pp -p 4096 -b 4096 -ub 1024 -r 2
+   GGML_SDOT_FA_GRP=1  780.6 tok/s
+   GGML_SDOT_FA_GRP=0  774.0 tok/s
+   GGML_SDOT_FA_GRP=1  780.8 tok/s
+== pp -p 512 -b 512 -ub 512 -r 3
+   GGML_SDOT_FA_GRP=1  898.7 tok/s
+   GGML_SDOT_FA_GRP=0  898.2 tok/s
+   GGML_SDOT_FA_GRP=1  897.9 tok/s
+== FA op profile pp2048 -ub 1024, GGML_SDOT_FA_GRP=1
+=== GGML_OP_PROF (thread 0): compute 5542.2 ms, barrier-wait 358.7 ms ===
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=2048 k=f16,pp]                         289.5       2.8      30    9742.6   3.53       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=1024 k=f16,pp]                          65.3       0.7      20    3302.9   5.20       1
+FLASH_ATTN                   358.3        50      0.17     55.98    15.6
+== FA op profile pp2048 -ub 1024, GGML_SDOT_FA_GRP=0
+=== GGML_OP_PROF (thread 0): compute 5608.5 ms, barrier-wait 363.7 ms ===
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=2048 k=f16,pp]                         351.0       3.3      30   11809.6   2.91       0
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=1024 k=f16,pp]                          67.0       0.6      20    3379.5   5.08       1
+FLASH_ATTN                   421.9        50      0.17     55.98    13.3
+== done
