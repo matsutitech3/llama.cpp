@@ -1147,6 +1147,15 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsXX)
+  # dsXW: GGML_HC_UP_LOCAL up 11.1 -> 8.8 us, M1 22.6 -> 21.3, tg 95.2/95.3 vs 94.9/92.9, test-hcmix hashes equal, but test-ffnhalf
+  # FAILED (T=2 batched vs per-token, rel_rms 0.68): the per-thread copy was keyed by the tensor address only; the test rebuilds
+  # weights at the same addresses. Now checked against a source sample each call. (1) test-ffnhalf defaults / UP_LOCAL=1 (full
+  # output lines); test-hcmix hash; (2) tg64 d0 x2 defaults / UP_LOCAL=1                                                   ~15 min
+  for e in GGML_X=0 GGML_HC_UP_LOCAL=1; do echo "== test-ffnhalf ${e/GGML_X=0/defaults}"; env $e GGML_SDOT_Q4=1 timeout -s KILL 600 $B/test-ffnhalf 2>&1 | grep -E "FAIL|ALL OK|rel_rms" | head -n 8 | cut -c1-170 | sed 's/^/   /'; done
+  printf "== test-hcmix GGML_HC_UP_LOCAL=1: "; GGML_HC_UP_LOCAL=1 GGML_SDOT_Q4=1 timeout -s KILL 600 $B/test-hcmix 2>&1 | grep -E "HASH|FAIL|ALL OK" | tr '\n' ' '; echo
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0"; for r in 1 2; do for e in GGML_X=0 GGML_HC_UP_LOCAL=1; do printf "   %-20s " "${e/GGML_X=0/defaults}"; tg $e; done; done ;;
 dsXW)
   # dsXV accepted GGML_HC_XQ_CMG (now default: rms+prep 15.2 -> 9.8 us, M1 24.3 -> 21.2, tg 94.5/94.1 vs 91.7/92.7, hashes equal).
   # Next: hc up (~11 us): each thread's ~11 W_up tiles of 2 KB at stride TS (short cold streams). GGML_HC_UP_LOCAL=1: a private

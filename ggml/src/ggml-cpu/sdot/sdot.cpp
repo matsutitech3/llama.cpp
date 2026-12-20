@@ -4295,11 +4295,23 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
         static const bool up_local = getenv("GGML_HC_UP_LOCAL") && atoi(getenv("GGML_HC_UP_LOCAL")) != 0;
         const uint8_t * uq = mu.wq; const uint16_t * us = mu.ws; bool uloc = false;
         if (up_local && gb > ga) {
-            struct uc { uint8_t * q; uint16_t * sc; int64_t ga, gb; };
+            struct uc { uint8_t * q; uint16_t * sc; int64_t ga, gb; uint64_t sig; };
             static thread_local std::unordered_map<const void *, uc> tlu;
             constexpr int WBU = MD == 1 ? 512 : 256;
+            // the copy is checked against a sample of its source each call (first and last tile's first 8 bytes, first scales): a
+            // tensor rebuilt at the same address (tests, a reloaded model) must not reuse a stale copy (dsXW: test-ffnhalf failed)
+            auto sig_of = [&]() {
+                const int64_t t0 = ga, t1 = (hc - 1) * TS + (gb - 1);
+                uint64_t a, b, d; memcpy(&a, mu.wq + (size_t) t0 * nbu * WBU, 8); memcpy(&b, mu.wq + (size_t) t1 * nbu * WBU, 8);
+                memcpy(&d, mu.ws + (size_t) t0 * nbu * 16, 8);
+                return a ^ (b * 0x9e3779b97f4a7c15ull) ^ (d * 0xc2b2ae3d27d4eb4full);
+            };
+            const uint64_t sig = sig_of();
             auto it = tlu.find(wu->data);
-            if (it == tlu.end() || it->second.ga != ga || it->second.gb != gb) {
+            if (it != tlu.end() && (it->second.ga != ga || it->second.gb != gb || it->second.sig != sig)) {
+                free(it->second.q); free(it->second.sc); tlu.erase(it); it = tlu.end();
+            }
+            if (it == tlu.end()) {
                 const int64_t nt = (gb - ga) * hc;
                 uint8_t * q = (uint8_t *) aligned_alloc(256, (size_t) ((nt * nbu * WBU + 255) & ~(int64_t) 255));
                 uint16_t * sc = (uint16_t *) aligned_alloc(256, (size_t) ((nt * nbu * 32 + 255) & ~(int64_t) 255));
@@ -4308,7 +4320,7 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
                     memcpy(q + (size_t) lt * nbu * WBU, mu.wq + (size_t) t * nbu * WBU, (size_t) nbu * WBU);
                     memcpy(sc + (size_t) lt * nbu * 16, mu.ws + (size_t) t * nbu * 16, (size_t) nbu * 32);
                 }
-                it = tlu.insert_or_assign(wu->data, uc{ q, sc, ga, gb }).first;
+                it = tlu.insert_or_assign(wu->data, uc{ q, sc, ga, gb, sig }).first;
             }
             uq = it->second.q; us = it->second.sc; uloc = true;
         }
