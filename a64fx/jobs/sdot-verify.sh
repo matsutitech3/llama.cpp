@@ -1147,6 +1147,17 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsXJ)
+  # dsXI: every producer thread spends ~4 us in the post-engine k_proj stream-K, yet thread 0 waits 37 us for their heads.
+  # Suspect: k_proj sits in a decode batch (GGML_BATCH: independent matmuls run without barriers) whose time the timeline and
+  # the op profile charge to the batch's first node; thread 0 waits for threads still in an earlier member. (1) the batch plan
+  # (GGML_FUSE_DEBUG=1) lines with indexer_k_raw; (2) op profile of decode with GGML_BATCH=0 (every matvec on its own) bf16 and
+  # q4_g64 T=1 lines; (3) tg64 d0 GGML_BATCH 1 / 0                                                                        ~10 min
+  echo "== batch plan (decode graph)"; GGML_FUSE_DEBUG=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 300 $BENCH -p 0 -n 4 -r 1 2>&1 >/dev/null | grep -E "batch plan|batch at" | head -n 14 | cut -c1-230 | sed 's/^/   /'
+  for b in 1 0; do echo "== op profile tg64 d0 GGML_BATCH=$b (MUL_MAT T=1 lines)"
+    GGML_BATCH=$b GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 64 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /graph wall:/ || (L[j] ~ /^MUL_MAT/ && L[j] ~ /tg\]/)) print L[j]}' | cut -c1-170; done
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0"; for e in GGML_BATCH=1 GGML_BATCH=0 GGML_BATCH=1 GGML_BATCH=0; do printf "   %-14s " $e; tg $e; done ;;
 dsXI)
   # dsXH: thread 0 of the post-engine k_proj waits 37-42 us for partial sums while the mean thread total is ~9-12 us: a few
   # producer threads are slow. Per-thread quantize / total (8 slowest) of the stream-K T=1 path, defaults vs
