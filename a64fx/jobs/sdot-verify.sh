@@ -1135,6 +1135,18 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsWE)
+  # RMS_NORM on short rows (head norms 128 x 32 x 1024 and 128 x 16 x 1024: 0.33 s of pp8192 at 76 / 191 GB/s): GGML_RMS_SHORT=1
+  # gives each thread a contiguous row range, reads the row into L1 once and keeps vec_dot's summation order (bit-identical:
+  # test-rmsnorm hash equal for 1 / 0 on the emulator). (1) test-rmsnorm hash + bench 1 / 0; (2) pp8192 / pp4096 / pp2048
+  # -ub 1024, pp512: 1 / 0 / 1; (3) RMS_NORM op lines                                                                     ~20 min
+  for m in 1 0; do printf "== test-rmsnorm GGML_RMS_SHORT=%s: " $m; GGML_RMS_SHORT=$m RMSNORM_BENCH=50 timeout -s KILL 600 $B/test-rmsnorm 2>&1 | grep -E "BENCH|HASH|ALL OK|FAIL" | sed 's/BENCH //' | tr '\n' ' '; echo; done
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dswe-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dswe-$$.err | sed 's/^/      /'; }; }
+  for a in "-p 8192 -b 8192 -ub 1024 -r 2" "-p 4096 -b 4096 -ub 1024 -r 2" "-p 2048 -b 2048 -ub 1024 -r 3" "-p 512 -b 512 -ub 512 -r 3"; do echo "== pp $a"
+    for e in 1 0 1; do printf "   GGML_RMS_SHORT=%s  " $e; pp GGML_RMS_SHORT=$e $a; done; done
+  rm -f /tmp/dswe-$$.err
+  for m in 1 0; do echo "== op profile pp2048 -ub 1024 GGML_RMS_SHORT=$m (RMS_NORM lines)"
+  GGML_RMS_SHORT=$m GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 2 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /RMS_NORM|GGML_OP_PROF \(/) print L[j]}' | cut -c1-170; done ;;
 dsWD)
   # dsWB: -ub 1024 stays best (pp8192 718.0 / 714.0 / 710.8 at 1024 / 2048 / 4096; pp4096 810.9 / 784.1 / 802.9). dsWC:
   # GGML_F32GEMM=2 slower everywhere (pp8192 -1.0%, pp512 -2.3%; 1.42 vs 1.52 TFLOPS at T=1024): rejected, default stays 1.

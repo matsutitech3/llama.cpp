@@ -4287,6 +4287,64 @@ static void ggml_compute_forward_rms_norm_f32(
     memcpy(&eps, dst_rms_norm->op_params, sizeof(float));
     GGML_ASSERT(eps >= 0.0f);
 
+#if defined(__ARM_FEATURE_SVE)
+    // short rows (head norms: 128 floats, 32768-65536 rows per call; dsWA 441 / 219 us per call, 76 / 191 GB/s): a contiguous
+    // range of rows per thread (interleaved rows put each thread's rows 24 KiB apart), the row read once into L1, the sum of
+    // squares in the same 8-accumulator order and reduction tree as ggml_vec_dot_f32 (bit-identical), the output from L1.
+    // GGML_RMS_SHORT=0: the loop below.
+    {
+        static const bool short_on = [] { const char * e = getenv("GGML_RMS_SHORT"); return !e || atoi(e) != 0; }();
+        const int64_t vl = (int64_t) svcntw();
+        if (short_on && ne00 % (8 * vl) == 0 && ne00 <= 64 * vl && ggml_cpu_get_sve_cnt() * 8 == (int) (vl * 32)) {
+            const int64_t nrows = ne01*ne02*ne03;
+            const int64_t r0 = nrows * ith / nth, r1 = nrows * (ith + 1) / nth;
+            const svbool_t pt = svptrue_b32();
+            for (int64_t ir = r0; ir < r1; ir++) {
+                const int64_t i03 = ir/(ne01*ne02);
+                const int64_t i02 = (ir - i03*ne01*ne02)/ne01;
+                const int64_t i01 = ir - i03*ne01*ne02 - i02*ne01;
+                const float * x = (float *) ((char *) src0->data + i01*nb01 + i02*nb02 + i03*nb03);
+                float * y = (float *) ((char *) dst->data + i01*nb1 + i02*nb2 + i03*nb3);
+                if (ir + 1 < r1) {   // the next row's lines (rows of a strided view need not be adjacent)
+                    const int64_t j = ir + 1, j3 = j/(ne01*ne02), j2 = (j - j3*ne01*ne02)/ne01, j1 = j - j3*ne01*ne02 - j2*ne01;
+                    const char * xn = (const char *) src0->data + j1*nb01 + j2*nb02 + j3*nb03;
+                    for (int64_t b = 0; b < ne00 * (int64_t) sizeof(float); b += 256) __builtin_prefetch(xn + b, 0, 3);
+                }
+                svfloat32_t s1 = svdup_n_f32(0.0f), s2 = s1, s3 = s1, s4 = s1, s5 = s1, s6 = s1, s7 = s1, s8 = s1;
+                for (int64_t i = 0; i < ne00; i += 8 * vl) {
+                    svfloat32_t v;
+                    v = svld1_f32(pt, x + i);          s1 = svmad_f32_x(pt, v, v, s1);
+                    v = svld1_f32(pt, x + i + vl);     s2 = svmad_f32_x(pt, v, v, s2);
+                    v = svld1_f32(pt, x + i + 2*vl);   s3 = svmad_f32_x(pt, v, v, s3);
+                    v = svld1_f32(pt, x + i + 3*vl);   s4 = svmad_f32_x(pt, v, v, s4);
+                    v = svld1_f32(pt, x + i + 4*vl);   s5 = svmad_f32_x(pt, v, v, s5);
+                    v = svld1_f32(pt, x + i + 5*vl);   s6 = svmad_f32_x(pt, v, v, s6);
+                    v = svld1_f32(pt, x + i + 6*vl);   s7 = svmad_f32_x(pt, v, v, s7);
+                    v = svld1_f32(pt, x + i + 7*vl);   s8 = svmad_f32_x(pt, v, v, s8);
+                }
+                s1 = svadd_f32_m(pt, s1, s2); s3 = svadd_f32_m(pt, s3, s4); s5 = svadd_f32_m(pt, s5, s6); s7 = svadd_f32_m(pt, s7, s8);
+                s1 = svadd_f32_m(pt, s1, s3); s5 = svadd_f32_m(pt, s5, s7); s1 = svadd_f32_m(pt, s1, s5);
+                const float sumf = svaddv_f32(pt, s1);
+                const ggml_float sum = sumf;
+                const float mean  = sum/ne00;
+                const float scale = 1.0f/sqrtf(mean + eps);
+                const svfloat32_t sc = svdup_n_f32(scale);
+                if constexpr (FUSE_OP == GGML_RMS_NORM_FUSE_OP_MUL) {
+                    const int64_t i11 = i01 % ne11, i12 = i02 % ne12, i13 = i03 % ne13;
+                    const float * w = (float *) ((char *) src1->data + i11*nb11 + i12*nb12 + i13*nb13);
+                    for (int64_t i = 0; i < ne00; i += vl) {
+                        svst1_f32(pt, y + i, svmul_f32_x(pt, svmul_f32_x(pt, svld1_f32(pt, x + i), sc), svld1_f32(pt, w + i)));
+                    }
+                } else {
+                    for (int64_t i = 0; i < ne00; i += vl) {
+                        svst1_f32(pt, y + i, svmul_f32_x(pt, svld1_f32(pt, x + i), sc));
+                    }
+                }
+            }
+            return;
+        }
+    }
+#endif
     // rows are flattened over (i01, i02, i03) so single-row-per-slice shapes (ne01 == 1) still use all threads;
     // the sum of squares uses the vectorized f32 dot (the double scalar chain was ~2 ns/element)
     {
