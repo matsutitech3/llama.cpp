@@ -1,0 +1,45 @@
+== node fx05.cloud.r-ccs.riken.jp part dsWD commit c4fb753 progress-long: dsWB, dsWC (both rejected); dedupe build list
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 485400 s ago)
+== stage: untimed load took 27 s
+== test-dconv: ALL OK 
+== bench T=512 GGML_DCONV_TB=1
+   BENCH nth=48  DCONV silu, rows strided 48 KiB (model)     352.4 us per call  ( 95.2 GB/s on 32 MiB)
+== bench T=512 GGML_DCONV_TB=0
+   BENCH nth=48  DCONV silu, rows strided 48 KiB (model)     455.1 us per call  ( 73.7 GB/s on 32 MiB)
+== bench T=1024 GGML_DCONV_TB=1
+   BENCH nth=48  DCONV silu, rows strided 48 KiB (model)    1208.3 us per call  ( 27.8 GB/s on 32 MiB)
+== bench T=1024 GGML_DCONV_TB=0
+   BENCH nth=48  DCONV silu, rows strided 48 KiB (model)     851.1 us per call  ( 39.4 GB/s on 32 MiB)
+== pp -p 8192 -b 8192 -ub 1024 -r 2
+   GGML_DCONV_TB=1  632.6 tok/s
+   GGML_DCONV_TB=0  720.3 tok/s
+   GGML_DCONV_TB=1  723.0 tok/s
+== pp -p 4096 -b 4096 -ub 1024 -r 2
+   GGML_DCONV_TB=1  815.7 tok/s
+   GGML_DCONV_TB=0  812.2 tok/s
+   GGML_DCONV_TB=1  816.3 tok/s
+== pp -p 2048 -b 2048 -ub 1024 -r 3
+   GGML_DCONV_TB=1  874.0 tok/s
+   GGML_DCONV_TB=0  871.2 tok/s
+   GGML_DCONV_TB=1  871.3 tok/s
+== pp -p 512 -b 512 -ub 512 -r 3
+   GGML_DCONV_TB=1  910.6 tok/s
+   GGML_DCONV_TB=0  903.5 tok/s
+   GGML_DCONV_TB=1  908.9 tok/s
+== op profile pp2048 -ub 1024 GGML_DCONV_TB=1 (DCONV line)
+=== GGML_OP_PROF (thread 0): compute 5411.4 ms, barrier-wait 392.5 ms ===
+DCONV_CAUSAL[f32 ne=8192x1024x1x1,pp]                                              124.7       3.8     155     829.1   0.00     101
+== op profile pp2048 -ub 1024 GGML_DCONV_TB=0 (DCONV line)
+=== GGML_OP_PROF (thread 0): compute 6062.6 ms, barrier-wait 397.7 ms ===
+DCONV_CAUSAL[f32 ne=8192x1024x1x1,pp]                                              154.9      14.0     155    1090.0   0.00      77
+== base (DCONV_TB=0): Final estimate: PPL = 6.8047 +/- 0.46502
+-- DCONV_TB=1
+     chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p
+     Mean KLD: -0.000000 ± 0.000000
+     Maximum KLD: 0.000054
+     Same top p: 100.000 ± 0.000 %
+== done
