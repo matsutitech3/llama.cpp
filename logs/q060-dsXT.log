@@ -1,0 +1,26 @@
+== node fx05.cloud.r-ccs.riken.jp part dsXT commit daac51d hc mix: GGML_HC_PREP_PROF split; UPF rejected; q060 dsXT
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 557866 s ago)
+== stage: untimed load took 42 s
+== engine phases tg128 d256 defaults
+     hc: per-stream rms               3.71     3.62     3.87  23 (1)
+     hc: down/inject matmul          15.45    14.19    17.78  2 (0)
+     hc: wait_all                     6.10     3.35     7.51  37 (3)
+     hc: reduce + silu                5.78     5.29     6.33  1 (0)
+     hc: up + gated mean             10.85     7.97    13.13  47 (3)
+     M1: hc mix + wait_all                   24.95    24.86    25.07  27 (2)
+== engine phases tg128 d256 GGML_HC_PREP_PROF=1
+     hc: per-stream rms              14.18    13.11    15.48  33 (2)
+     hc: down/inject matmul           5.10     4.59     5.64  46 (3)
+     hc: wait_all                     5.70     4.26     6.97  17 (1)
+     hc: reduce + silu                5.70     5.14     6.05  44 (3)
+     hc: up + gated mean             10.94     8.10    13.13  47 (3)
+     M1: hc mix + wait_all                   24.76    24.62    24.89  27 (2)
+== test-hcmix T=1 in isolation (48 threads)
+   HCMIX_BENCH T=1 E=2048 hc=4 n_lo=256 nth=48: graph 60.8 us, op 50.6 us per call (both include one graph launch)
+   ALL OK
+== done
