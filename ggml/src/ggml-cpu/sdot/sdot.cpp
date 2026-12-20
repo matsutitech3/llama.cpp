@@ -3974,7 +3974,14 @@ extern "C" void ggml_sdot_moe_prof_print(struct ggml_sdot_moe_ctx * c) {
             sm += v; mn = std::min(mn, v); if (v > mx) { mx = v; am = i; }
         }
         tot += sm / c->nth;
-        printf("  %-28s %8.2f %8.2f %8.2f  %d (%d)\n", nm[k], sm / c->nth, mn, mx, am, am / c->gsz);
+        // GGML_MOE_PROF=2: also the mean of each CMG group (which group is slow, and by how much)
+        static const bool pg = getenv("GGML_MOE_PROF") && atoi(getenv("GGML_MOE_PROF")) >= 2;
+        char gb[96] = ""; int gl = 0;
+        if (pg) for (int g = 0; g < c->G && gl < 80; g++) {
+            double gs = 0; for (int i = g * c->gsz; i < (g + 1) * c->gsz && i < c->nth; i++) gs += (double) c->pt[i].t[k] / f * 1e6 / c->ncalls;
+            gl += snprintf(gb + gl, sizeof gb - gl, " %6.2f", gs / c->gsz);
+        }
+        printf("  %-28s %8.2f %8.2f %8.2f  %d (%d)%s%s\n", nm[k], sm / c->nth, mn, mx, am, am / c->gsz, pg ? "  groups:" : "", gb);
     }
     printf("  %-28s %8.2f\n", "sum of means", tot);
     // per-call distribution (thread 0, entry to exit): a typical call vs rare long ones (a thread preempted or stalled

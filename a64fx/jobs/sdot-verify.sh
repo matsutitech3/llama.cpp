@@ -1147,6 +1147,15 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsXP)
+  # dsXO steady state: FFN half p50 61.7 us; phase B (routed gate/up, ~9.4 MB) mean 22.2 / min 17.5 / max 27.6, B wait_all 10.8;
+  # group 3 (threads 36-47) is the slowest in B, B prefetch, C and hc up. ROUTER_PLACE stays on (off: p50 63.2, tg 92.1/91.4 vs
+  # 92.2/92.0). (1) GGML_MOE_PROF=2 per-group phase means, two runs (is group 3 always slow?); (2) GGML_SDOT_NUMA_CHECK=1 tile
+  # bytes by group and node; (3) numastat / free memory per node (is node 3 full, pages elsewhere?)                       ~10 min
+  numactl -H 2>/dev/null | grep -E "free|size" | sed 's/^/   /'
+  for r in 1 2; do echo "== engine phases per group, run $r (tg128 d256)"
+    GGML_MOE_PROF=2 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 1 2>&1 | grep -E "groups:|per call \(thread 0" | head -n 18 | sed 's/^/   /'; done
+  echo "== SDOT tile placement"; GGML_SDOT_NUMA_CHECK=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 8 -r 1 2>&1 | grep -E "SDOT_NUMA" | head -n 10 | sed 's/^/   /' ;;
 dsXO)
   # dsXN: GGML_MOE_ROUTER_COPY / ROUTER_PLACE=0 cut the phase-A means (A2 13.8 -> 7.1 / 5.4 us) but not the per-call p50 (59.9 ->
   # 62.7 / 62.1) nor tg: the means were inflated by the first token's calls (p99 2.2 ms with the one-time router page moves; 88 us
