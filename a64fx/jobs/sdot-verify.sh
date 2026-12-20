@@ -1135,6 +1135,38 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsWJ)
+  # Pragmatics: llama-bench vs llama-server, single stream (the Snapdragon line saw server decode 38.7 vs bench 44-45 t/s and a
+  # cold first prompt because the server warmup never runs the prefill path; here the server decoded 79 vs bench 93). Same node,
+  # same build. (1) llama-bench pp2048 -ub 1024, tg128 at depth 0 and 2048; (2) llama-server, 8 requests each (first request,
+  # short prompt greedy / default sampler, ~2k prompt fresh twice, cached, cached + suffix, default sampler), arms: -ub 512
+  # (server default) / -ub 1024 / -ub 1024 + backend sampling (-bs)                                                       ~20 min
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); [ -n "$ML" ] || { echo "target missing"; exit 0; }
+  D=/tmp/dswj-$$; mkdir -p $D; head -c 8000 README.md > $D/p.txt
+  echo "== llama-bench (same build)"
+  env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('   pp2048 -ub 1024        %.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+  for dd in 0 2048; do env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 0 -n 128 -d $dd -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('   tg128 at depth %-6s  %.2f tok/s' % ('$dd', json.loads(l)['avg_ts'])) for l in sys.stdin if l.startswith('{')]"; done
+  srv() { local nm=$1; shift; local port=$((18000 + RANDOM % 2000)); local log=$D/$nm.log
+    (unset LLAMA_ARG_LOAD_MODE; exec env GGML_SDOT_NUMA_MOVE=1 $B/bin/llama-server -m $ML $PIN -c 8192 -b 2048 --parallel 1 --host 127.0.0.1 --port $port "$@") > $log 2>&1 &
+    local pid=$!; local t0=$(date +%s)
+    python3 -c "
+import time, urllib.request, sys
+for i in range(900):
+    try:
+        if urllib.request.urlopen('http://127.0.0.1:$port/health', timeout=2).status == 200: sys.exit(0)
+    except Exception: pass
+    time.sleep(1)
+sys.exit(1)" || { echo "== $nm: server did not come up"; tail -n 8 $log | sed 's/^/   /'; kill $pid 2>/dev/null; wait $pid 2>/dev/null; return; }
+    echo "== server $nm ($*), ready after $(( $(date +%s) - t0 )) s"
+    timeout -s KILL 1200 python3 a64fx/tools/server-bench.py http://127.0.0.1:$port $D/p.txt 128 $D/$nm.json
+    grep -E "n_threads|n_ubatch|warming|sampl" $log | head -4 | cut -c1-160 | sed 's/^/   log: /'
+    kill $pid 2>/dev/null; wait $pid 2>/dev/null; }
+  srv ub512 -ub 512
+  srv ub1024 -ub 1024
+  srv ub1024-bs -ub 1024 -bs
+  rm -rf $D ;;
 dsWF)
   # dsWD (DCONV_TB, KLD 0, +0.4..1%) and dsWE (RMS_SHORT, bit-identical, +1.4% pp2048, +2.7% pp8192) accepted. Batch q029 runs
   # dsWF..dsWI in parallel. dsWF: threshold top-k (GGML_CPU_TOPK_FAST=1, from exp-smalln b0315b3bb, off by default here): a
