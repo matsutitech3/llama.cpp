@@ -2093,6 +2093,13 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 default: streamk_t<4>(params, op); return;
             }
         }
+        // GGML_SDOT_XPF=1: one-token matvecs prefetch their whole input row first (all lines in flight at once), for an input just
+        // written by threads of other CMGs (dsXE: the indexer k_proj after the hc mix, 40 us)
+        static const bool xpf = getenv("GGML_SDOT_XPF") && atoi(getenv("GGML_SDOT_XPF")) != 0;
+        if (xpf && T == 1) {
+            const char * px = (const char *) src1->data;
+            for (size_t o = 0; o < (size_t) K * 4; o += 256) __builtin_prefetch(px + o, 0, 3);
+        }
         if (T == 1 && priv && splitk_on() && nth % 4 == 0 && nth <= 64 && nb >= 16) {
             const int G = 4, gsz = nth / G, g = ith / gsz, w = ith % gsz;
             int64_t glo, ghi; group_range(N, G, g, glo, ghi);
@@ -4151,6 +4158,17 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
                 acc = svmla_f32_x(p32, acc, xnv, ggml_v_sigmoid(p32, g));
             }
             svst1_f32(p32, out + j * 16, svmul_n_f32_x(p32, acc, ih));
+        }
+        // GGML_HC_OUT_CLEAN=1 (dc cvac) / 2 (dc civac): clean this thread's output lines to the point of coherence, so that the
+        // first one-token matvec reading the mixed vector from every CMG (the indexer k_proj, dsXE: 40 us vs 9 for the next reader)
+        // does not snoop each line out of the writer CMG's L2
+        static const int oclean = getenv("GGML_HC_OUT_CLEAN") ? atoi(getenv("GGML_HC_OUT_CLEAN")) : 0;
+        if (oclean && gb > ga) {
+            __asm__ volatile("dsb ish" ::: "memory");
+            for (uintptr_t a = ((uintptr_t) (out + ga * 16)) & ~(uintptr_t) 255; a < (uintptr_t) (out + gb * 16); a += 256) {
+                if (oclean == 2) __asm__ volatile("dc civac, %0" :: "r"(a) : "memory");
+                else             __asm__ volatile("dc cvac, %0"  :: "r"(a) : "memory");
+            }
         }
     }
     HP(14);
