@@ -962,6 +962,15 @@ ggml_tensor * llama_model_qwen4exp::graph::build_qsa_sel(
 
     GGML_ASSERT(hparams.dsv4_compress_ratios[il] == kpool);
 
+    // LLAMA_IDX_QFIRST=1: the q projection is scheduled before the k projection (dsXF: the first matvec after the hc mix engine
+    // takes ~40 us, the indexer k_proj; does the cost follow the position?)
+    static const bool qfirst = getenv("LLAMA_IDX_QFIRST") && atoi(getenv("LLAMA_IDX_QFIRST")) != 0;
+    ggml_tensor * q_early = nullptr;
+    if (qfirst) {
+        q_early = build_lora_mm(model.layers[il].index_q_proj, cur);
+        ggml_build_forward_expand(gf, q_early);
+    }
+
     // cache rows store raw key | pooled key: pooling precedes norm and rotation, so the raw key gets neither
     ggml_tensor * k_raw = build_lora_mm(model.layers[il].index_k_proj, cur);
     cb(k_raw, "indexer_k_raw", il);
@@ -998,7 +1007,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_qsa_sel(
     pooled = ggml_reshape_3d(ctx0, pooled, idx_dim, 1, n_pool);
     cb(pooled, "indexer_k", il);
 
-    ggml_tensor * q = build_lora_mm(model.layers[il].index_q_proj, cur);
+    ggml_tensor * q = q_early ? q_early : build_lora_mm(model.layers[il].index_q_proj, cur);
     q = ggml_reshape_3d(ctx0, q, idx_dim, n_idx_h, n_tokens);
     q = build_norm(q, model.layers[il].index_q_norm, nullptr, LLM_NORM_RMS, il);
     q = build_rope(q, inp_pos, il);
