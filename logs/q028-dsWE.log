@@ -1,0 +1,46 @@
+== node fx05.cloud.r-ccs.riken.jp part dsWE commit e509347 RMS_NORM short rows: contiguous row ranges, row once into L1, vec_dot su
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 486540 s ago)
+== stage: untimed load took 27 s
+== test-rmsnorm GGML_RMS_SHORT=1: D=128 H=32 T=1024 mul=0 nth=48: 222.5 us (151 GB/s) D=128 H=16 T=1024 mul=0 nth=48: 85.5 us (196 GB/s) D=128 H=32 T=1024 mul=1 nth=48: 288.0 us (117 GB/s) D=128 H=16 T=1024 mul=1 nth=48: 94.3 us (178 GB/s) HASH 02d0aa2fdfdf0250 ALL OK 
+== test-rmsnorm GGML_RMS_SHORT=0: D=128 H=32 T=1024 mul=0 nth=48: 438.7 us (76 GB/s) D=128 H=16 T=1024 mul=0 nth=48: 135.8 us (124 GB/s) D=128 H=32 T=1024 mul=1 nth=48: 449.9 us (75 GB/s) D=128 H=16 T=1024 mul=1 nth=48: 221.7 us (76 GB/s) HASH 02d0aa2fdfdf0250 ALL OK 
+== pp -p 8192 -b 8192 -ub 1024 -r 2
+   GGML_RMS_SHORT=1  730.6 tok/s
+   GGML_RMS_SHORT=0  711.4 tok/s
+   GGML_RMS_SHORT=1  730.9 tok/s
+== pp -p 4096 -b 4096 -ub 1024 -r 2
+   GGML_RMS_SHORT=1  826.6 tok/s
+   GGML_RMS_SHORT=0  816.7 tok/s
+   GGML_RMS_SHORT=1  824.9 tok/s
+== pp -p 2048 -b 2048 -ub 1024 -r 3
+   GGML_RMS_SHORT=1  887.3 tok/s
+   GGML_RMS_SHORT=0  875.1 tok/s
+   GGML_RMS_SHORT=1  886.4 tok/s
+== pp -p 512 -b 512 -ub 512 -r 3
+   GGML_RMS_SHORT=1  924.0 tok/s
+   GGML_RMS_SHORT=0  912.3 tok/s
+   GGML_RMS_SHORT=1  924.3 tok/s
+== op profile pp2048 -ub 1024 GGML_RMS_SHORT=1 (RMS_NORM lines)
+=== GGML_OP_PROF (thread 0): compute 5344.5 ms, barrier-wait 359.1 ms ===
+RMS_NORM[f32 ne=128x32x1024x1,pp]                                                   32.8       5.2     150     253.4   0.00     132
+RMS_NORM[f32 ne=128x16x1024x1,pp]                                                   29.6       1.6     300     104.3   0.00     402
+RMS_NORM[f32 ne=256x16x1024x1,pp]                                                    7.5       0.2      50     153.7   0.00     327
+RMS_NORM[f32 ne=2048x4x1024x1,pp]                                                    3.5       0.4      15     258.9   0.00     259
+RMS_NORM[f32 ne=128x4x1024x1,pp]                                                     0.8       0.3      50      23.2   0.00     181
+RMS_NORM[f32 ne=256x2x1024x1,pp]                                                     0.8       0.3      50      20.9   0.00     201
+RMS_NORM[f32 ne=128x257x1x1,pp]                                                      0.1       0.1      50       4.0   0.00      66
+RMS_NORM[f32 ne=2048x4x1x1,pp]                                                       0.0       0.0       3       4.0   0.00      16
+== op profile pp2048 -ub 1024 GGML_RMS_SHORT=0 (RMS_NORM lines)
+=== GGML_OP_PROF (thread 0): compute 5397.2 ms, barrier-wait 389.7 ms ===
+RMS_NORM[f32 ne=128x16x1024x1,pp]                                                   61.5       5.0     300     221.6   0.00     189
+RMS_NORM[f32 ne=128x32x1024x1,pp]                                                   53.0      12.8     150     438.2   0.00      77
+RMS_NORM[f32 ne=256x16x1024x1,pp]                                                   11.7       2.3      50     280.7   0.00     179
+RMS_NORM[f32 ne=2048x4x1024x1,pp]                                                    3.4       0.4      15     257.1   0.00     261
+RMS_NORM[f32 ne=128x4x1024x1,pp]                                                     1.8       0.5      50      47.3   0.00      89
+RMS_NORM[f32 ne=256x2x1024x1,pp]                                                     1.3       0.3      50      32.1   0.00     131
+RMS_NORM[f32 ne=128x257x1x1,pp]                                                      0.3       0.1      50       7.7   0.00      34
+RMS_NORM[f32 ne=2048x4x1x1,pp]                                                       0.0       0.0       3       4.0   0.00      16
+== done
