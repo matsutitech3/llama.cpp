@@ -1163,7 +1163,7 @@ dsXZ)
   echo "-- GGML_TOPK_RADIX=1"; grep -E "Mean +KLD|Maximum KLD|Same top p" $out | sed 's/  */ /g; s/^/     /'; grep -qE "Mean +KLD" $out || tail -n 6 $out | sed 's/^/     /'; rm -f $out; rm -rf $D
   for r in 0 1; do echo "== op profile tg64 d4096 GGML_TOPK_RADIX=$r (TOP_K / LI / TOP_K_MASK lines)"
     GGML_TOPK_RADIX=$r GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -d 4096 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /graph wall:|TOP_K|LIGHTNING/) print L[j]}' | cut -c1-170; done
-  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 1500 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  tg() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH -p 0 -n 64 -r 3 "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
   for d in 4096 8192; do echo "== tg64 d$d"; for r in 1 2; do for x in 0 1; do printf "   GGML_TOPK_RADIX=%s   " $x; tg GGML_TOPK_RADIX=$x -d $d; done; done; done
   echo "== pp4096 -ub 1024"; for x in 0 1; do printf "   GGML_TOPK_RADIX=%s   " $x; env GGML_TOPK_RADIX=$x GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 4096 -b 4096 -ub 1024 -n 0 -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"; done ;;
 dsXY)
