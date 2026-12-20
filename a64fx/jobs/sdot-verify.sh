@@ -1147,6 +1147,12 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsXI)
+  # dsXH: thread 0 of the post-engine k_proj waits 37-42 us for partial sums while the mean thread total is ~9-12 us: a few
+  # producer threads are slow. Per-thread quantize / total (8 slowest) of the stream-K T=1 path, defaults vs
+  # GGML_HC_OUT_CLEAN=2 vs GGML_SDOT_XPF=1 (is the slow part reading the engine's freshly written output?)               ~8 min
+  for e in GGML_X=0 GGML_HC_OUT_CLEAN=2 GGML_SDOT_XPF=1 GGML_HC_OUT_CLEAN=1; do echo "== GGML_PK_PROF=1 tg48 d0 ${e/GGML_X=0/defaults}"
+    env $e GGML_PK_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 48 -r 1 2>&1 >/dev/null | grep -E -A1 "M=128 +stream-K|M=512 +stream-K" | sed 's/^/   /'; done ;;
 dsXH)
   # dsXG: the ~40 us follows the position: whichever indexer matvec runs first after the attention hc_mix_engine node pays it
   # (q_proj first: 44-56 us, k_proj then fast). GGML_HC_NEXT_PF is off by default, so not that. (1) GGML_PK_PROF=1 stream-K

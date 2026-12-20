@@ -990,7 +990,7 @@ static int moe_dyn_ch_gu() { static const int v = getenv("GGML_MOE_PP_CH_GU") ? 
 struct alignas(256) moe_ctr { std::atomic<int64_t> v{0}; char pad[248]; };
 static moe_ctr g_moe_next[8];
 namespace pkprof {
-struct slot { int64_t K, M; int kind; std::atomic<uint64_t> calls{0}, q{0}, b{0}, csum{0}, cmax{0}; };   // kind 0 kern_p, 1 kern_p gate+up, 2 one-token stream-K
+struct slot { int64_t K, M; int kind; std::atomic<uint64_t> calls{0}, q{0}, b{0}, csum{0}, cmax{0}; std::atomic<uint64_t> tq[64], tt[64]; };   // kind 0 kern_p, 1 kern_p gate+up, 2 one-token stream-K
 static bool on() { static const bool v = getenv("GGML_PK_PROF") && atoi(getenv("GGML_PK_PROF")) != 0; return v; }
 static inline uint64_t tick() { uint64_t t; __asm__ volatile("mrs %0, cntvct_el0" : "=r"(t)); return t; }
 static std::mutex mu; static slot tab[64]; static int n = 0;
@@ -998,9 +998,16 @@ static void dump() {
     uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f)); const double us = 1e6 / (double) f;
     fprintf(stderr, "GGML_PK_PROF (kern_p dense prefill), per call: thread 0 quantize / barrier wait, mean thread / thread 0 compute (us)\n");
     for (int i = 0; i < n; i++) { slot & s = tab[i]; const double c = (double) s.calls.load(); if (c == 0) continue;
-        if (s.kind == 2)
+        if (s.kind == 2) {
             fprintf(stderr, "   K=%-5lld M=%-6lld stream-K T=1 calls %6.0f  thread 0: quant %7.1f  head wait %7.1f  kernel %8.1f | mean thread total %8.1f\n",
                     (long long) s.K, (long long) s.M, c, s.q.load() * us / c, s.b.load() * us / c, s.cmax.load() * us / c, s.csum.load() * us / c);
+            // per thread: quantize and total (us per call), the 8 slowest by quantize
+            int idx[64]; for (int t = 0; t < 64; t++) idx[t] = t;
+            std::sort(idx, idx + 64, [&](int a, int b) { return s.tq[a].load() > s.tq[b].load(); });
+            fprintf(stderr, "      slowest quantize (thread: quant/total us):");
+            for (int k = 0; k < 8; k++) fprintf(stderr, " %d:%.1f/%.1f", idx[k], s.tq[idx[k]].load() * us / c, s.tt[idx[k]].load() * us / c);
+            fprintf(stderr, "\n");
+        }
         else
             fprintf(stderr, "   K=%-5lld M=%-6lld%s calls %6.0f  quant %7.1f  barrier %7.1f  compute mean %8.1f  thread0 %8.1f\n", (long long) s.K, (long long) s.M,
                 s.kind == 1 ? " gate+up" : "        ", c, s.q.load() * us / c, s.b.load() * us / c, s.csum.load() * us / c, s.cmax.load() * us / c); }
@@ -2131,7 +2138,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 struct sk_done { pkprof::slot * s; uint64_t t0, t1; const uint64_t * wt; int ith, nth;
                     ~sk_done() { if (!s) return; const uint64_t t2 = pkprof::tick();
                         if (ith == 0) { s->calls++; s->q += t1 - t0; s->b += *wt; s->cmax += (t2 - t1) - *wt; }
-                        s->csum += (t2 - t0) / (uint64_t) nth; } } skd { sks, st0, st1, &swait, ith, nth };
+                        s->csum += (t2 - t0) / (uint64_t) nth; if (ith < 64) { s->tq[ith] += t1 - t0; s->tt[ith] += t2 - t0; } } } skd { sks, st0, st1, &swait, ith, nth };
                 const uint8_t * wq = (const uint8_t *) src0->data;
                 const bool q8 = sdot_is_q8(src0);
                 const uint16_t * ws = (const uint16_t *) (wq + (size_t) sdot_wtiles(src0) * nb * (q8 ? 512 : 256));
