@@ -1147,6 +1147,17 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsXV)
+  # dsXU: GGML_HC_GW_COPY rejected (hash equal; M1 24.3 -> 27.0, tg 91.1/90.8 vs 92.4/91.0). Thread 0's prep is xn 1.6 + quantize
+  # 3.7 us, the mean thread's ~11: each of the 256 x blocks is quantized by ~17 threads (one per down/inject tile row).
+  # GGML_HC_XQ_CMG=1: each CMG quantizes the 256 blocks once (shared records) + CMG sync. (1) test-hcmix hash 0 / 1 (must match);
+  # test-ffnhalf XQ_CMG=1; (2) PREP_PROF=1 hc lines + M1 + p50, 0 / 1; (3) tg64 d0 x2 0 / 1                                ~15 min
+  for e in GGML_X=0 GGML_HC_XQ_CMG=1; do printf "== test-hcmix ${e/GGML_X=0/defaults}: "; env $e GGML_SDOT_Q4=1 timeout -s KILL 600 $B/test-hcmix 2>&1 | grep -E "HASH|FAIL|ALL OK" | tr '\n' ' '; echo; done
+  printf "== test-ffnhalf GGML_HC_XQ_CMG=1: "; GGML_HC_XQ_CMG=1 GGML_SDOT_Q4=1 timeout -s KILL 600 $B/test-ffnhalf 2>&1 | grep -E "FAIL|ALL OK" | head -n 3 | tr '\n' ' '; echo
+  for e in GGML_X=0 GGML_HC_XQ_CMG=1; do echo "== engine phases tg128 d256 GGML_HC_PREP_PROF=1 ${e/GGML_X=0/}"
+    env $e GGML_HC_PREP_PROF=1 GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 1 2>&1 | grep -E "hc:|M1:|per call \(thread 0" | sed 's/^/   /'; done
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0"; for r in 1 2; do for e in GGML_X=0 GGML_HC_XQ_CMG=1; do printf "   %-20s " "${e/GGML_X=0/defaults}"; tg $e; done; done ;;
 dsXU)
   # dsXT: of hc down/inject's 15.4 us, prep (xn = x * inv * gw + records) is 10.3 and the weight kernel 5.1. x is hot (the rms pass
   # read it); gw (hc norm weight, f32 host tensor, 32 KB per layer) is cold every token. GGML_HC_GW_COPY=1: per-thread local copy of

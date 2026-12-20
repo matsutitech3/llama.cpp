@@ -4198,6 +4198,7 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
         // GGML_HC_PREP_PROF=2: thread 0's xn time and quantize time per hc mix, printed at exit
         static const bool pp2 = getenv("GGML_HC_PREP_PROF") && atoi(getenv("GGML_HC_PREP_PROF")) == 2;
         static std::atomic<uint64_t> pp_n{0}, pp_x{0}, pp_q{0};
+        uint8_t * xdst = xr;   // where prep writes the records (this thread's, or its CMG's shared copy)
         auto prep = [&](int64_t b0, int64_t b1) {   // xn and its records for blocks [b0, b1)
             const uint64_t ta = pp2 && ith == 0 ? tick() : 0;
             for (int64_t b = b0; b < b1; b++) {
@@ -4207,7 +4208,7 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
                     svst1_f32(p32, xn + i, svmul_f32_x(p32, svmul_n_f32_x(p32, svld1_f32(p32, xf + i), sc), svld1_f32(p32, g + j)));
             }
             const uint64_t tb = pp2 && ith == 0 ? tick() : 0;
-            quant_range(g64, xn, xr, b0, b1);
+            quant_range(g64, xn, xdst, b0, b1);
             if (pp2 && ith == 0) {
                 static const bool reg = [] { atexit([] { uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f)); const double n = (double) pp_n.load();
                     if (n > 0) fprintf(stderr, "HC_PREP_PROF thread 0 per hc mix (%.0f): xn %.2f us, quantize %.2f us\n", n, pp_x.load() * 1e6 / f / n, pp_q.load() * 1e6 / f / n); }); return true; }();
@@ -4215,9 +4216,23 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
             }
         };
         if (pp2 && ith == 0) pp_n++;
-        if (len >= nbd) prep(0, nbd);
-        else if (len > 0 && q0 + len <= nbd) prep(q0, q0 + len);
-        else if (len > 0) { prep(q0, nbd); prep(0, q0 + len - nbd); }
+        // GGML_HC_XQ_CMG=1: the CMG's threads quantize all nbd blocks of xn once (even-aligned shares) into the CMG's shared records,
+        // then a CMG-only sync. The per-thread prep re-quantized each block once per tile row it reads (17 x 256 block records per
+        // mix for 256 distinct ones): dsXU, prep ~11 us mean per thread (thread 0: xn 1.6, quantize 3.7) of down/inject's 15.4
+        static const bool xq_cmg = getenv("GGML_HC_XQ_CMG") && atoi(getenv("GGML_HC_XQ_CMG")) != 0;
+        const uint8_t * xrk = xr;
+        if (xq_cmg && KD <= moe_engine::KMAX && c->G * c->gsz == nth && !gwl) {
+            const int gsz = c->gsz, g = ith / gsz, w = ith % gsz;
+            const int64_t np = nbd / 2, pa = 2 * (np * w / gsz), pb = 2 * (np * (w + 1) / gsz);
+            xdst = c->xq[g];
+            if (pb > pa) prep(pa, pb);
+            wait(c->cbar[g], gsz);
+            xrk = c->xq[g];
+        } else {
+            if (len >= nbd) prep(0, nbd);
+            else if (len > 0 && q0 + len <= nbd) prep(q0, q0 + len);
+            else if (len > 0) { prep(q0, nbd); prep(0, q0 + len - nbd); }
+        }
         // GGML_HC_PREP_PROF=1 (with GGML_MOE_PROF): the prep (xn from the freshly written x, then its records) is charged to the
         // "per-stream rms" slot, so "down/inject" is the weight kernel alone
         static const bool prep_prof = getenv("GGML_HC_PREP_PROF") && atoi(getenv("GGML_HC_PREP_PROF")) != 0;
@@ -4226,7 +4241,7 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
         int k = 0;   // partial tiles (at most the first and the last of the range), whole tiles straight to hfull
         for (int64_t u = u0; u < u1;) {
             const int64_t tl = u / nbd, bs = u % nbd, be = std::min<int64_t>(nbd, bs + (u1 - u));
-            const v_f32 r = kern_k<PFD, MD>(md.wq, md.ws, (int) tl, xr, (int) nbd, (int) bs, (int) be);
+            const v_f32 r = kern_k<PFD, MD>(md.wq, md.ws, (int) tl, xrk, (int) nbd, (int) bs, (int) be);
             if (bs == 0 && be == nbd) svst1_f32(p32, c->hfull[tl], r);
             else { GGML_ASSERT(k < 3); svst1_f32(p32, c->hp[ith].v[k], r); c->hp[ith].t[k] = (int) tl; k++; }
             u += be - bs;
