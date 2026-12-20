@@ -1,0 +1,45 @@
+== node fx06.cloud.r-ccs.riken.jp part dsWJ commit 552a699 dsWJ: llama-bench vs llama-server single-stream pragmatics (cold first r
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:19 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3023dfe8-770a8b080-6b24743a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 460242 s ago)
+== stage: untimed load took 27 s
+== staging
+   using staged Qwen4-35B-A3B-Q4_G64.gguf
+== llama-bench (same build)
+   pp2048 -ub 1024        884.2 tok/s
+   tg128 at depth 0       93.67 tok/s
+   tg128 at depth 2048    75.28 tok/s
+== server ub512 (-ub 512), ready after 20 s
+   1 first request (short, greedy)    prompt    10 tok (cached     0)    49.3 tok/s      203 ms | decode  128 tok  88.56 tok/s | wall   1.65 s
+   2 short, greedy                    prompt    10 tok (cached     0)   103.0 tok/s       97 ms | decode  128 tok  91.52 tok/s | wall   1.50 s
+   3 short, default sampler           prompt    10 tok (cached     0)   100.9 tok/s       99 ms | decode  128 tok  90.64 tok/s | wall   1.50 s
+   4 long fresh, greedy               prompt  2225 tok (cached     0)   556.3 tok/s     4000 ms | decode  128 tok  67.11 tok/s | wall   5.93 s
+   5 long fresh again, greedy         prompt  2225 tok (cached     0)   806.1 tok/s     2760 ms | decode  128 tok  72.38 tok/s | wall   4.53 s
+   6 long cached (reuse), greedy      prompt     4 tok (cached  2221)    70.7 tok/s       57 ms | decode  128 tok  72.68 tok/s | wall   1.81 s
+   7 long + suffix, cache on, greedy  prompt    10 tok (cached  2221)    80.6 tok/s      124 ms | decode  128 tok  72.51 tok/s | wall   1.88 s
+   8 long fresh, default sampler      prompt  2225 tok (cached     0)   805.8 tok/s     2761 ms | decode  128 tok  71.93 tok/s | wall   4.54 s
+   log: 0.19.772.882 I cmn          init: llama threadpool init, n_threads = 48
+== server ub1024 (-ub 1024), ready after 20 s
+   1 first request (short, greedy)    prompt    10 tok (cached     0)    91.0 tok/s      110 ms | decode  128 tok  89.20 tok/s | wall   1.54 s
+   2 short, greedy                    prompt    10 tok (cached     0)   103.6 tok/s       97 ms | decode  128 tok  90.38 tok/s | wall   1.51 s
+   3 short, default sampler           prompt    10 tok (cached     0)   100.9 tok/s       99 ms | decode  128 tok  89.69 tok/s | wall   1.52 s
+   4 long fresh, greedy               prompt  2225 tok (cached     0)   770.9 tok/s     2886 ms | decode  128 tok  71.93 tok/s | wall   4.67 s
+   5 long fresh again, greedy         prompt  2225 tok (cached     0)   831.0 tok/s     2678 ms | decode  128 tok  72.24 tok/s | wall   4.44 s
+   6 long cached (reuse), greedy      prompt     4 tok (cached  2221)    71.0 tok/s       56 ms | decode  128 tok  72.18 tok/s | wall   1.82 s
+   7 long + suffix, cache on, greedy  prompt    10 tok (cached  2221)    81.5 tok/s      123 ms | decode  128 tok  72.32 tok/s | wall   1.89 s
+   8 long fresh, default sampler      prompt  2225 tok (cached     0)   830.2 tok/s     2680 ms | decode  128 tok  72.15 tok/s | wall   4.45 s
+   log: 0.19.713.265 I cmn          init: llama threadpool init, n_threads = 48
+== server ub1024-bs (-ub 1024 -bs), ready after 20 s
+   1 first request (short, greedy)    prompt    10 tok (cached     0)    75.7 tok/s      132 ms | decode  128 tok  92.92 tok/s | wall   1.51 s
+   2 short, greedy                    prompt    10 tok (cached     0)    85.4 tok/s      117 ms | decode  128 tok  95.16 tok/s | wall   1.46 s
+   3 short, default sampler           prompt    10 tok (cached     0)    76.8 tok/s      130 ms | decode  128 tok  94.42 tok/s | wall   1.48 s
+   4 long fresh, greedy               prompt  2225 tok (cached     0)   782.7 tok/s     2843 ms | decode  128 tok  74.24 tok/s | wall   4.57 s
+   5 long fresh again, greedy         prompt  2225 tok (cached     0)   831.4 tok/s     2676 ms | decode  128 tok  73.97 tok/s | wall   4.40 s
+   6 long cached (reuse), greedy      prompt     4 tok (cached  2221)    51.7 tok/s       77 ms | decode  128 tok  74.14 tok/s | wall   1.80 s
+   7 long + suffix, cache on, greedy  prompt    10 tok (cached  2221)    69.8 tok/s      143 ms | decode  128 tok  74.07 tok/s | wall   1.87 s
+   8 long fresh, default sampler      prompt  2225 tok (cached     0)   800.7 tok/s     2779 ms | decode  128 tok  73.39 tok/s | wall   4.52 s
+   log: 0.19.566.571 I cmn          init: llama threadpool init, n_threads = 48
+== done
