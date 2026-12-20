@@ -1,0 +1,35 @@
+== node fx06.cloud.r-ccs.riken.jp part dsWN commit b00f2a1 decode at depth: indexer keys split over threads (GGML_LI_KSPLIT), TOP_K
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:19 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3023dfe8-770a8b080-6b24743a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 464828 s ago)
+== stage: untimed load took 27 s
+== tg64 at depth 4096
+   all off                            63.36 tok/s
+   LI keys split only                 47.22 tok/s
+   TOP_K nth_element only             67.99 tok/s
+   FILL + TOP_K_MASK columns only     64.10 tok/s
+   all on (defaults)                  74.00 tok/s
+== op profile tg64 at depth 4096, defaults (decode lines, top 16)
+=== GGML_OP_PROF (thread 0): compute 5312.3 ms, barrier-wait 636.7 ms ===
+=== per decode graph wall: min 12826  p50 13995  p90 575139  max 753988 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+MUL_MAT[q6_K K=2048 M=248320 T=1,tg]                                                44.7       0.0      65     688.8   1.48     606
+MUL_MAT[bf16 K=2048 M=128 T=1,tg]                                                   24.3       2.0     630      41.7   0.01      13
+TOP_K[f32,tg]                                                                       16.5       0.6     630      27.1   0.00       0
+CUSTOM[f32,tg]                                                                      11.4       2.8     630      22.5   0.00     109
+TOP_K_MASK[f16,tg]                                                                  10.5       2.7     630      20.9   0.00       2
+MUL_MAT[q4_g64 K=4096 M=2048 T=1,tg]                                                11.3       1.8     630      20.7   0.81     228
+LIGHTNING_INDEXER[f32,tg]                                                            0.4      10.1     630      16.6   0.00      34
+CPY[f32,tg]                                                                          3.1       4.6     612      12.6   0.00     240
+ROPE[f32,tg]                                                                         5.9       0.8     710       9.4   0.00       2
+MUL_MAT[bf16 K=2048 M=512 T=1,tg]                                                    5.3       0.6     630       9.4   0.22     224
+CONT[f32,tg]                                                                         3.1       0.9    1388       2.9   0.00       9
+GET_ROWS[f32 ne=524288x1x1x1,tg]                                                     3.3       0.0      30     112.4   0.00      19
+MUL_MAT[q4_g64 K=2048 M=2048 T=1,tg]                                                 2.9       0.1      63      47.6   0.18      50
+MUL[f32 ne=4096x1x1x1,tg]                                                            2.1       0.6     630       4.2   0.00      12
+ADD[f32 ne=128x1x1x1,tg]                                                             2.1       0.4    1890       1.3   0.00       1
+FILL[f32,tg]                                                                         1.6       0.8    1321       1.8   0.00      56
+== done
