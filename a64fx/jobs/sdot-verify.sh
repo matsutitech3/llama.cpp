@@ -1147,6 +1147,15 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsXQ)
+  # dsXP: tiles 100% local, yet phase B per group 23.7 / 20.8 / 18.3 / 23.9 us (both runs), fast groups wait 11-14 us. New
+  # GGML_MOE_BSTEAL=pct: the last pct% of each CMG's B items are a tail any CMG can take once its own work is done (same results).
+  # (1) test-ffnhalf BSTEAL=25; (2) per-group phase B lines + per-call p50, BSTEAL 0 / 15 / 25 / 40; (3) tg64 d0 x2 0 / 25 / 40 ~20 min
+  echo "== test-ffnhalf GGML_MOE_BSTEAL=25"; GGML_MOE_BSTEAL=25 GGML_SDOT_Q4=1 timeout -s KILL 600 $B/test-ffnhalf 2>&1 | grep -E "FAIL|ALL OK" | head -n 4 | sed 's/^/   /'
+  for p in 0 15 25 40; do echo "== engine phases tg128 d256 GGML_MOE_BSTEAL=$p"
+    GGML_MOE_BSTEAL=$p GGML_MOE_PROF=2 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 1 2>&1 | grep -E "B: routed|B: wait|C: down|per call \(thread 0" | sed 's/^/   /'; done
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0"; for r in 1 2; do for p in 0 25 40; do printf "   GGML_MOE_BSTEAL=%-4s " $p; tg GGML_MOE_BSTEAL=$p; done; done ;;
 dsXP)
   # dsXO steady state: FFN half p50 61.7 us; phase B (routed gate/up, ~9.4 MB) mean 22.2 / min 17.5 / max 27.6, B wait_all 10.8;
   # group 3 (threads 36-47) is the slowest in B, B prefetch, C and hc up. ROUTER_PLACE stays on (off: p50 63.2, tg 92.1/91.4 vs

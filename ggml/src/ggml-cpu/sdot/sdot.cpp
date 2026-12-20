@@ -3763,14 +3763,32 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
             // items (expert slot, tile) handed out from the CMG's counter: a thread whose reads come in slowly takes fewer.
             // GGML_MOE_BDYN=1 (off by default: slower in dsSM)
             static const bool bdyn = getenv("GGML_MOE_BDYN") && atoi(getenv("GGML_MOE_BDYN")) != 0;   // off: dsSM B + wait 22.9 us dynamic vs 21.7 static
-            const int64_t qn = ghi - glo, W = (int64_t) nu * qn, a = W * w / gsz, b = W * (w + 1) / gsz;
-            for (int64_t i = bdyn ? c->bctr[g].v.fetch_add(1, std::memory_order_relaxed) : a; i < (bdyn ? W : b);
-                 i = bdyn ? c->bctr[g].v.fetch_add(1, std::memory_order_relaxed) : i + 1) {
-                const int s = (int) (i / qn); const int64_t rt = glo + i % qn;
+            // GGML_MOE_BSTEAL=pct (default 0): the last pct% of each CMG's items are a tail handed out from the CMG's counter, and a
+            // thread done with its own CMG's tail takes items from the other CMGs' tails (their tiles, remote reads). dsXP: B per
+            // group 23.7 / 20.8 / 18.3 / 23.9 us (static, tiles 100% local), the fast groups then waited 11-14 us
+            static const int bsteal = [] { const char * e = getenv("GGML_MOE_BSTEAL"); const int v = e ? atoi(e) : 0; return v < 0 ? 0 : v > 100 ? 100 : v; }();
+            const int64_t qn = ghi - glo, W = (int64_t) nu * qn;
+            auto item = [&](int64_t lo_g, int64_t qn_g, int64_t i) {
+                const int s = (int) (i / qn_g); const int64_t rt = lo_g + i % qn_g;
                 wmat mg, mu; gate_up_of(L, sel[s], mg, mu);
                 v_f32 ag, au;
                 kern_pair<PFD, MD>(mg.wq, mg.ws, mu.wq, mu.ws, (int) rt, xr, nbx, 0, nbx, ag, au);
                 svst1_f32(p32, c->he[s] + rt * 16, swiglu_v(ag, au));
+            };
+            if (bsteal > 0 && !bdyn) {
+                const int64_t S = W - W * bsteal / 100, a = S * w / gsz, b = S * (w + 1) / gsz;
+                for (int64_t i = a; i < b; i++) item(glo, qn, i);
+                for (int d = 0; d < G; d++) {   // own CMG's tail first, then the others'
+                    const int gg = (g + d) % G;
+                    int64_t lo_g, hi_g; group_range(Nf, G, gg, lo_g, hi_g);
+                    const int64_t qn_g = hi_g - lo_g, W_g = (int64_t) nu * qn_g, S_g = W_g - W_g * bsteal / 100;
+                    for (int64_t i = S_g + c->bctr[gg].v.fetch_add(1, std::memory_order_relaxed); i < W_g;
+                         i = S_g + c->bctr[gg].v.fetch_add(1, std::memory_order_relaxed)) item(lo_g, qn_g, i);
+                }
+            } else {
+                const int64_t a = W * w / gsz, b = W * (w + 1) / gsz;
+                for (int64_t i = bdyn ? c->bctr[g].v.fetch_add(1, std::memory_order_relaxed) : a; i < (bdyn ? W : b);
+                     i = bdyn ? c->bctr[g].v.fetch_add(1, std::memory_order_relaxed) : i + 1) item(glo, qn, i);
             }
         }
         P(4);
