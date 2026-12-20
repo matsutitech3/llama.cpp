@@ -1,0 +1,32 @@
+== node fx00.cloud.r-ccs.riken.jp part dsWT commit aebc7d7 hc_mix_core_nt: the hc mixes of a 2..4-token verify pass in one pass (ke
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 354G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_15:42:35 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 607573 s ago)
+== stage: untimed load took 42 s
+== test-ffnhalf: ALL OK 
+== test-hcmix T=2,3,4: ALL OK 
+== test-mixer rp: mixer_rp E=2048 hc=4 Hk=16 Hv=32 beta/alpha q4_g64 nth=1: worst 4.38e-04 FAIL FAILED 1 
+== staging
+   using staged Qwen4-35B-A3B-Q4_G64.gguf
+   using staged ggml-mtp-Qwen4-35B-A3B-Q4_0.gguf
+   MTP d1 NT=1  speed:  132.959 t/s  target decode 16051 us
+   MTP d1 NT=0  speed:  130.878 t/s  target decode 16760 us
+   MTP d1 NT=1  speed:  130.035 t/s  target decode 15989 us
+   d1: greedy text DIFFERS NT 1 vs 0
+   MTP d2 NT=1  speed:  136.952 t/s  target decode 19885 us
+   MTP d2 NT=0  speed:  131.662 t/s  target decode 20980 us
+   MTP d2 NT=1  speed:  129.827 t/s  target decode 19835 us
+   d2: greedy text DIFFERS NT 1 vs 0
+   MTP d3 NT=1  speed:  128.747 t/s  target decode 24806 us
+   MTP d3 NT=0  speed:  129.823 t/s  target decode 26475 us
+   MTP d3 NT=1  speed:  127.588 t/s  target decode 24731 us
+   d3: greedy text DIFFERS NT 1 vs 0
+== tg128 (NT does not apply to 1-token steps)
+   NT=1  92.56 tok/s
+   NT=0  92.52 tok/s
+== done
