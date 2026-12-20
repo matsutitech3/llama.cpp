@@ -1147,6 +1147,41 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsWW)
+  # dsWV: the model-shape test-mixer rp failure is old (identical with GGML_HC_MIX_NT 1 and 0; nth=1 only, one 4-token ubatch;
+  # nth 12 / 48 pass). MTP costs prompt speed (server 2225-token prompt ~490 vs ~830 tok/s): the drafter's catch-up runs its MTP
+  # block (attention + MoE) over every prompt token, and the drafter file is Q4_0 (no Q4_G64 SDOT prefill path?). (1) list the
+  # drafters; make a Q4_G64 drafter (from a Q8_0/BF16 drafter if present, else requantize the Q4_0); (2) llama-server MTP d1
+  # with the Q4_0 vs the Q4_G64 drafter: prompt and decode (server-bench requests 2/4/5), acceptance                      ~20 min
+  ls -la $D/ 2>/dev/null | sed 's/^/   /'
+  SRCD=$(ls $D/*mtp*Qwen4-35B-A3B*{BF16,F16,Q8_0,bf16,f16,q8_0}*.gguf 2>/dev/null | head -n1); RQ=""
+  [ -n "$SRCD" ] || { SRCD=$MT; RQ=--allow-requantize; }
+  MTG=$D/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf
+  if [ ! -s "$MTG" ]; then echo "== quantize $(basename $SRCD) -> Q4_G64 $RQ"; timeout -s KILL 900 $B/bin/llama-quantize $RQ "$SRCD" "$MTG" Q4_G64 48 2>&1 | tail -n 3 | sed 's/^/   /'; fi
+  [ -s "$MTG" ] || { echo "no Q4_G64 drafter"; exit 0; }
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); M1=$(stage_full "$MT"); M2=$(stage_full "$MTG")
+  DD=/tmp/dsww-$$; mkdir -p $DD; head -c 8000 README.md > $DD/p.txt
+  srv() { local nm=$1; shift; local port=$((18000 + RANDOM % 2000)); local log=$DD/$nm.log
+    (unset LLAMA_ARG_LOAD_MODE; exec env GGML_SDOT_NUMA_MOVE=1 $B/bin/llama-server -m $ML $PIN -c 8192 -b 2048 -ub 1024 -bs --parallel 1 --host 127.0.0.1 --port $port "$@") > $log 2>&1 &
+    local pid=$!
+    python3 -c "
+import time, urllib.request, sys
+for i in range(900):
+    try:
+        if urllib.request.urlopen('http://127.0.0.1:$port/health', timeout=2).status == 200: sys.exit(0)
+    except Exception: pass
+    time.sleep(1)
+sys.exit(1)" || { echo "== $nm: server did not come up"; tail -n 8 $log | sed 's/^/   /'; kill $pid 2>/dev/null; wait $pid 2>/dev/null; return; }
+    echo "== server $nm"
+    timeout -s KILL 1200 python3 a64fx/tools/server-bench.py http://127.0.0.1:$port $DD/p.txt 128 $DD/$nm.json | grep -E "^   (2|4|5) "
+    grep -iE "draft acceptance" $log | tail -n 2 | cut -c1-170 | sed 's/^/   log: /'
+    kill $pid 2>/dev/null; wait $pid 2>/dev/null; }
+  srv nospec
+  srv mtp-d1-q4_0 -md $M1 --spec-type draft-mtp --spec-draft-n-max 1
+  srv mtp-d1-q4_g64 -md $M2 --spec-type draft-mtp --spec-draft-n-max 1
+  rm -rf $DD ;;
 dsWV)
   # dsWT: test-mixer rp FAILED at the model shape on A64FX (worst 4.38e-04, nth=1) with GGML_HC_MIX_NT=1; the emulator passes
   # (1.6e-07, identical NT 1 / 0). Is it the NT change or older? test-mixer rp at the model shape NT 1 / 0, all ubatch lines;
