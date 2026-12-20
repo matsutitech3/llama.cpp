@@ -4139,6 +4139,7 @@ extern "C" bool ggml_sdot_hc_mix_op_supported(const struct ggml_tensor * op) {
 
 // out [E + hc]: the gated stream mean, then the raw inject logits (thread 0). No end sync.
 #define HP(k) do { if (pr) { const uint64_t t_ = tick(); c->pt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
+static void hc_mix_prefetch(const ggml_tensor * wd, const ggml_tensor * wu, int64_t E, int64_t hc, int ith, int nth);
 template <int MD, int PFD>
 static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml_tensor * wn, const ggml_tensor * wd, const ggml_tensor * wu,
                         int32_t n_lo, float eps, float * out, int ith, int nth) {
@@ -4149,6 +4150,11 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
     const bool g64 = MD == 2;
     // GGML_MOE_PROF: hc mix phases in timer slots 10..14 (printed with the MoE phases)
     const bool pr = c->prof && moe_prof_live(); uint64_t t_last = pr ? tick() : 0;
+    // GGML_HC_UPF=1: request this thread's down/inject range and up tiles into L2 at entry (the up matmul's ~11 scattered 2 KB tile
+    // streams per thread start cold ~19 us later: dsXR, up 11 us and down/inject 15 us for 2.4 MB per mix, ~1.9 ms per token).
+    // GGML_HC_NEXT_PF issued the same requests at the end of the previous node (up 11 -> 7 us, tg unchanged)
+    static const bool upf = getenv("GGML_HC_UPF") && atoi(getenv("GGML_HC_UPF")) != 0;
+    if (upf) hc_mix_prefetch(wd, wu, E, hc, ith, nth);
 
     // per-stream 1/rms, by every thread (hc*E floats, from L2 after the first readers)
     float inv[8];

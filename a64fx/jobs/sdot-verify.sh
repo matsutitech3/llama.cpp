@@ -1147,6 +1147,15 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsXS)
+  # dsXR: BSTEAL 40/55/70/100 equivalent (p50 57.0-57.9 us; tg 93.2/93.0 at 40): default stays 40. Mixer half balanced across groups
+  # (M3 28.2-28.9). Next: the hc mix, ~24 us in each of 80 engine nodes per token (~1.9 ms): 2.4 MB per mix at ~80-110 GB/s.
+  # GGML_HC_UPF=1: prefetch this thread's down/inject range + up tiles at hc mix entry. (1) phase tables (hc lines + mixer M1 + p50)
+  # defaults / UPF=1 / HC_NEXT_PF=1 / both; (2) tg64 d0 x2 defaults / UPF=1 / HC_NEXT_PF=1                               ~20 min
+  for e in GGML_X=0 GGML_HC_UPF=1 GGML_HC_NEXT_PF=1 "GGML_HC_UPF=1 GGML_HC_NEXT_PF=1"; do echo "== engine phases tg128 d256 ${e/GGML_X=0/defaults}"
+    env $e GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 1 2>&1 | grep -E "hc:|per call \(thread 0|M1:|M3/7: in_proj" | sed 's/^/   /'; done
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0"; for r in 1 2; do for e in GGML_X=0 GGML_HC_UPF=1 GGML_HC_NEXT_PF=1; do printf "   %-20s " "${e/GGML_X=0/defaults}"; tg $e; done; done ;;
 dsXR)
   # dsXQ accepted GGML_MOE_BSTEAL=40 as default (p50 58.1 vs 61.5 us, tg 91.7/92.1 vs 90.0/91.6). (1) BSTEAL 40 / 55 / 70 / 100:
   # B lines + p50; (2) mixer half per-group table (GGML_MOE_PROF=2): is M3 in_proj/ssm_out (29 us) split as unevenly? (3) tg64 d0
