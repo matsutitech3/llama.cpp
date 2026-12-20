@@ -1,0 +1,54 @@
+== node fx08.cloud.r-ccs.riken.jp part dsWI commit 98acdec batch q029 (4 parallel parts): threshold top-k from exp-smalln (GGML_CPU
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx08-root xfs, free 411G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_23:42:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-12_23:42:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 641982 s ago)
+== stage: untimed load took 29 s
+== op profile pp2048 -ub 1024 defaults (dense MUL_MAT lines)
+=== GGML_OP_PROF (thread 0): compute 5350.0 ms, barrier-wait 368.6 ms ===
+MUL_MAT[q4_g64 K=2048 M=12288 T=1024,pp]                                           751.8       7.7     150    5063.1  10.18       3
+MUL_MAT[q4_g64 K=4096 M=2048 T=1024,pp]                                            318.9      12.9     200    1659.4  10.35       3
+MUL_MAT[q4_g64 K=2048 M=8192 T=1024,pp]                                            176.1       9.4      55    3372.8  10.19       3
+MUL_MAT[q4_g64 K=2048 M=512 T=1024,pp]                                             123.5       7.3     295     443.4   4.84       1
+MUL_MAT[q4_g64 K=512 M=2048 T=1024,pp]                                              51.7       3.2     195     281.3   7.63       2
+MUL_MAT[q4_g64 K=2048 M=64 T=1024,pp]                                               15.5       4.5     150     133.8   2.01       1
+MUL_MAT[q4_g64 K=2048 M=2048 T=1024,pp]                                              4.2       0.2       5     875.4   9.81       3
+MUL_MAT[q4_g64 K=8192 M=256 T=1,tg]                                                  0.1       0.1       3      46.0   0.09      26
+== op profile pp2048 -ub 1024 GGML_SDOT_G1=0 (dense MUL_MAT lines)
+=== GGML_OP_PROF (thread 0): compute 5468.9 ms, barrier-wait 358.6 ms ===
+MUL_MAT[q4_g64 K=2048 M=12288 T=1024,pp]                                           763.7       5.4     150    5127.4  10.05       3
+MUL_MAT[q4_g64 K=4096 M=2048 T=1024,pp]                                            318.2      14.2     200    1662.0  10.34       3
+MUL_MAT[q4_g64 K=2048 M=8192 T=1024,pp]                                            177.9      10.1      55    3417.7  10.05       3
+MUL_MAT[q4_g64 K=2048 M=512 T=1024,pp]                                             124.1       7.3     295     445.3   4.82       1
+MUL_MAT[q4_g64 K=512 M=2048 T=1024,pp]                                              51.5       3.1     195     280.0   7.67       2
+MUL_MAT[q4_g64 K=2048 M=64 T=1024,pp]                                               15.6       4.7     150     135.0   1.99       1
+MUL_MAT[q4_g64 K=2048 M=2048 T=1024,pp]                                              4.2       0.3       5     894.0   9.61       3
+MUL_MAT[q4_g64 K=8192 M=256 T=1,tg]                                                  0.1       0.0       3      48.0   0.09      25
+== op profile pp2048 -ub 1024 GGML_SDOT_PK_TG=8 (dense MUL_MAT lines)
+=== GGML_OP_PROF (thread 0): compute 5608.7 ms, barrier-wait 352.7 ms ===
+MUL_MAT[q4_g64 K=2048 M=12288 T=1024,pp]                                           823.0       2.4     150    5503.0   9.37       3
+MUL_MAT[q4_g64 K=4096 M=2048 T=1024,pp]                                            344.0      18.7     200    1813.4   9.47       3
+MUL_MAT[q4_g64 K=2048 M=8192 T=1024,pp]                                            189.2       7.4      55    3575.5   9.61       3
+MUL_MAT[q4_g64 K=2048 M=512 T=1024,pp]                                             131.8       6.7     295     469.5   4.57       1
+MUL_MAT[q4_g64 K=512 M=2048 T=1024,pp]                                              52.6       4.1     195     290.8   7.39       2
+MUL_MAT[q4_g64 K=2048 M=64 T=1024,pp]                                               16.0       4.3     150     135.2   1.99       1
+MUL_MAT[q4_g64 K=2048 M=2048 T=1024,pp]                                              4.5       0.2       5     934.8   9.19       3
+MUL_MAT[q4_g64 K=8192 M=256 T=1,tg]                                                  0.1       0.0       3      49.0   0.09      24
+== op profile pp2048 -ub 1024 GGML_SDOT_PK=0 (dense MUL_MAT lines)
+=== GGML_OP_PROF (thread 0): compute 6903.1 ms, barrier-wait 469.2 ms ===
+MUL_MAT[q4_g64 K=2048 M=12288 T=1024,pp]                                          1213.9       2.1     150    8106.7   6.36       2
+MUL_MAT[q4_g64 K=4096 M=2048 T=1024,pp]                                            569.9       0.8     200    2853.7   6.02       2
+MUL_MAT[q4_g64 K=2048 M=8192 T=1024,pp]                                            245.9      10.9      55    4668.4   7.36       2
+MUL_MAT[q4_g64 K=2048 M=512 T=1024,pp]                                             190.9      13.0     490     416.1   5.16       1
+MUL_MAT[q4_g64 K=512 M=2048 T=1024,pp]                                              74.5       6.0     195     413.2   5.20       1
+MUL_MAT[q4_g64 K=2048 M=64 T=1024,pp]                                               29.6       3.7     150     222.2   1.21       0
+MUL_MAT[q4_g64 K=2048 M=2048 T=1024,pp]                                              6.1       0.2       5    1250.4   6.87       2
+MUL_MAT[q4_g64 K=8192 M=256 T=1,tg]                                                  0.1       0.0       3      44.7   0.09      26
+== pp2048 -ub 1024 r=3
+   defaults             886.0 tok/s
+   GGML_SDOT_G1=0       883.1 tok/s
+   GGML_SDOT_PK_TG=8    850.8 tok/s
+   defaults             885.3 tok/s
+== done
