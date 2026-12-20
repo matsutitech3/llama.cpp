@@ -1,0 +1,41 @@
+== node fx00.cloud.r-ccs.riken.jp part dsWR commit ff52660 server: LLAMA_SPEC_CKPT_PROF (per-step target checkpoint cost, seq_rm ty
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 354G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_15:42:35 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 601424 s ago)
+== stage: untimed load took 27 s
+== staging
+   using staged Qwen4-35B-A3B-Q4_G64.gguf
+   using staged ggml-mtp-Qwen4-35B-A3B-Q4_0.gguf
+== server nospec ()
+   2 short, greedy                    prompt    10 tok (cached     0)    86.0 tok/s      116 ms | decode  128 tok  94.13 tok/s | wall   1.48 s
+   4 long fresh, greedy               prompt  2225 tok (cached     0)   769.8 tok/s     2890 ms | decode  128 tok  82.90 tok/s | wall   4.44 s
+   5 long fresh again, greedy         prompt  2225 tok (cached     0)   814.8 tok/s     2731 ms | decode  128 tok  83.24 tok/s | wall   4.26 s
+   6 long cached (reuse), greedy      prompt     4 tok (cached  2221)    51.4 tok/s       78 ms | decode  128 tok  83.27 tok/s | wall   1.61 s
+   log: 0.19.412.649 I srv    load_model: LLAMA_SPEC_CKPT_PROF: target seq_rm type 2, n_rs_seq 0
+== server mtp-d1 (-md /tmp/satoshi.matsuoka/llama-stage/full/ggml-mtp-Qwen4-35B-A3B-Q4_0.gguf --spec-type draft-mtp --spec-draft-n-max 1)
+   2 short, greedy                    prompt    10 tok (cached     0)    77.6 tok/s      129 ms | decode  128 tok  80.98 tok/s | wall   1.71 s
+   4 long fresh, greedy               prompt  2225 tok (cached     0)   483.3 tok/s     4604 ms | decode  128 tok  78.14 tok/s | wall   6.25 s
+   5 long fresh again, greedy         prompt  2225 tok (cached     0)   499.4 tok/s     4456 ms | decode  128 tok  78.04 tok/s | wall   6.09 s
+   6 long cached (reuse), greedy      prompt     4 tok (cached  2221)    46.2 tok/s       87 ms | decode  128 tok  77.66 tok/s | wall   1.73 s
+   log: 0.42.240.730 I slot print_timing: id  0 | task 318 | draft acceptance = 0.80000 (   56 accepted /    70 generated), mean len =  1.80
+   log: 0.43.970.967 I slot print_timing: id  0 | task 393 | draft acceptance = 0.80000 (   56 accepted /    70 generated), mean len =  1.80
+   log: 0.45.729.652 I slot print_timing: id  0 | task 466 | draft acceptance = 0.84058 (   58 accepted /    69 generated), mean len =  1.84
+   log: 0.51.985.215 I slot print_timing: id  0 | task 538 | draft acceptance = 0.62821 (   49 accepted /    78 generated), mean len =  1.63
+== server mtp-d2 (-md /tmp/satoshi.matsuoka/llama-stage/full/ggml-mtp-Qwen4-35B-A3B-Q4_0.gguf --spec-type draft-mtp --spec-draft-n-max 2)
+   2 short, greedy                    prompt    10 tok (cached     0)    78.0 tok/s      128 ms | decode  128 tok  73.60 tok/s | wall   1.87 s
+   4 long fresh, greedy               prompt  2225 tok (cached     0)   485.4 tok/s     4584 ms | decode  128 tok  62.58 tok/s | wall   6.63 s
+   5 long fresh again, greedy         prompt  2225 tok (cached     0)   499.5 tok/s     4454 ms | decode  128 tok  62.38 tok/s | wall   6.50 s
+   6 long cached (reuse), greedy      prompt     4 tok (cached  2221)    45.7 tok/s       88 ms | decode  128 tok  62.34 tok/s | wall   2.13 s
+   log: 0.43.580.690 I slot print_timing: id  0 | task 281 | draft acceptance = 0.44776 (   60 accepted /   134 generated), mean len =  1.90
+   log: 0.45.714.278 I slot print_timing: id  0 | task 352 | draft acceptance = 0.44776 (   60 accepted /   134 generated), mean len =  1.90
+   log: 0.47.496.415 I slot print_timing: id  0 | task 421 | draft acceptance = 0.70476 (   74 accepted /   105 generated), mean len =  2.40
+   log: 0.53.742.378 I slot print_timing: id  0 | task 477 | draft acceptance = 0.59483 (   69 accepted /   116 generated), mean len =  2.19
+== greedy replies vs no-spec (chars in common, request 2/4)
+   mtp-d1.json: 6/200 58/200
+   mtp-d2.json: 6/200 103/200
+== done
