@@ -1135,6 +1135,44 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsWO)
+  # dsWM accepted (decode tg64: d2048 73.9 -> 83.7, d4096 63.3 -> 77.0, d8192 54.7 -> 66.6; greedy text identical). Decode
+  # acceleration, step 2: MTP speculative decoding in llama-server with backend sampling (-ub 1024 -bs), draft depth 0 (off) /
+  # 1 / 2 / 3; server-bench requests (greedy decode after a short prompt and after ~2.2k tokens)                          ~20 min
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] && [ -n "$MTL" ] || { echo "model or drafter missing"; exit 0; }
+  D=/tmp/dswo-$$; mkdir -p $D; head -c 8000 README.md > $D/p.txt
+  srv() { local nm=$1; shift; local port=$((18000 + RANDOM % 2000)); local log=$D/$nm.log
+    (unset LLAMA_ARG_LOAD_MODE; exec env GGML_SDOT_NUMA_MOVE=1 $B/bin/llama-server -m $ML $PIN -c 8192 -b 2048 -ub 1024 -bs --parallel 1 --host 127.0.0.1 --port $port "$@") > $log 2>&1 &
+    local pid=$!
+    python3 -c "
+import time, urllib.request, sys
+for i in range(900):
+    try:
+        if urllib.request.urlopen('http://127.0.0.1:$port/health', timeout=2).status == 200: sys.exit(0)
+    except Exception: pass
+    time.sleep(1)
+sys.exit(1)" || { echo "== $nm: server did not come up"; tail -n 8 $log | sed 's/^/   /'; kill $pid 2>/dev/null; wait $pid 2>/dev/null; return; }
+    echo "== server $nm ($*)"
+    timeout -s KILL 1200 python3 a64fx/tools/server-bench.py http://127.0.0.1:$port $D/p.txt 128 $D/$nm.json | grep -E "^   (2|4|5|6) "
+    grep -iE "draft acceptance|accept" $log | tail -n 2 | cut -c1-170 | sed 's/^/   log: /'
+    kill $pid 2>/dev/null; wait $pid 2>/dev/null; }
+  srv nospec
+  for n in 1 2 3; do srv mtp-d$n -md $MTL --spec-type draft-mtp --spec-draft-n-max $n; done
+  echo "== greedy replies vs no-spec (chars in common, request 2/4)"
+  python3 - $D <<'PY'
+import json, sys, glob
+d = sys.argv[1]; ref = json.load(open(d + "/nospec.json"))
+for f in sorted(glob.glob(d + "/mtp-*.json")):
+    r = json.load(open(f)); out = []
+    for i in (1, 3):
+        a, b = ref[i]["text"], r[i]["text"]; n = 0
+        while n < min(len(a), len(b)) and a[n] == b[n]: n += 1
+        out.append("%d/%d" % (n, len(a)))
+    print("   %s: %s" % (f.split("/")[-1], " ".join(out)))
+PY
+  rm -rf $D ;;
 dsWM)
   # dsWK: prefill warmup no gain (first long prompt 763 vs 779; default off again). dsWL: decode 93.5 tok/s at depth 0 -> ~60 at
   # 4096; the growth (16.6 vs 11.0 ms per token) is single-threaded decode ops: LIGHTNING_INDEXER 153 us x10 (one thread per
