@@ -1,0 +1,62 @@
+== node fx04.cloud.r-ccs.riken.jp part dsXP commit 14276f9 engine profile: per-group means (GGML_MOE_PROF=2); q056 dsXP (slow CMG g
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 350G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_08:26:05 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_16:24:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 643274 s ago)
+== stage: untimed load took 42 s
+   node 0 size: 7589 MB
+   node 0 free: 6642 MB
+   node 1 size: 8176 MB
+   node 1 free: 7259 MB
+   node 2 size: 8176 MB
+   node 2 free: 6976 MB
+   node 3 size: 8157 MB
+   node 3 free: 6558 MB
+== engine phases per group, run 1 (tg128 d256)
+     quant x                          2.16     2.10     2.24  35 (2)  groups:   2.17   2.14   2.18   2.15
+     A2: router rows (of A)           4.42     0.77     7.15  24 (2)  groups:   0.82   3.65   6.81   6.41
+     A: wait_all                      2.49     1.47     4.23  0 (0)  groups:   2.24   2.90   2.09   2.74
+     routing (top-k, weights)         3.07     2.90     3.31  11 (0)  groups:   3.23   3.16   2.98   2.92
+     B: routed gate/up quarter       21.67    17.09    26.92  40 (3)  groups:  23.72  20.75  18.32  23.90
+     B: down prefetch                 4.34     3.14     7.01  36 (3)  groups:   4.51   4.32   4.16   4.37
+     B: wait_all                     10.21     5.56    14.80  24 (2)  groups:   7.70  11.09  13.93   8.13
+     C: quant h (8 + shexp)           2.56     2.45     2.67  35 (2)  groups:   2.59   2.54   2.61   2.49
+     C: down + shexp down             9.31     6.81    11.34  35 (2)  groups:   9.01   9.19   9.54   9.51
+     C: wait_all (end)                0.07     0.05     0.07  42 (3)  groups:   0.07   0.06   0.06   0.07
+     hc: per-stream rms               3.76     3.59     3.91  25 (2)  groups:   3.75   3.78   3.76   3.75
+     hc: down/inject matmul          15.53    14.45    17.48  2 (0)  groups:  15.82  15.41  15.57  15.31
+     hc: wait_all                     4.85     2.51     6.13  37 (3)  groups:   4.36   5.05   4.76   5.25
+     hc: reduce + silu                5.51     5.05     5.84  18 (1)  groups:   5.48   5.71   5.29   5.56
+     hc: up + gated mean             11.08     8.22    13.36  47 (3)  groups:  10.04  11.11  11.39  11.77
+     A1: shared gate/up (of A)        2.25     0.15     6.62  11 (0)  groups:   6.06   2.58   0.17   0.17
+     per call (thread 0, 5054 calls): min 44.4  p10 51.5  p50 60.1  p90 68.3  p99 76.3  max 272.1  mean 59.9 us
+== engine phases per group, run 2 (tg128 d256)
+     quant x                          2.21     2.11     2.33  35 (2)  groups:   2.22   2.14   2.27   2.21
+     A2: router rows (of A)           4.41     0.77     7.11  24 (2)  groups:   0.82   3.68   6.79   6.35
+     A: wait_all                      2.51     1.50     4.11  0 (0)  groups:   2.22   2.95   2.05   2.81
+     routing (top-k, weights)         3.15     2.94     3.34  11 (0)  groups:   3.26   3.20   2.99   3.14
+     B: routed gate/up quarter       21.82    17.11    27.27  44 (3)  groups:  23.35  21.62  18.05  24.28
+     B: down prefetch                 4.45     3.15     6.85  36 (3)  groups:   4.83   4.32   4.29   4.38
+     B: wait_all                     10.41     5.36    15.44  30 (2)  groups:   8.29  10.73  14.61   8.01
+     C: quant h (8 + shexp)           2.58     2.39     2.76  35 (2)  groups:   2.48   2.48   2.70   2.67
+     C: down + shexp down             9.30     6.76    11.34  35 (2)  groups:   8.97   9.18   9.56   9.50
+     C: wait_all (end)                0.07     0.05     0.08  2 (0)  groups:   0.07   0.06   0.06   0.07
+     hc: per-stream rms               3.74     3.62     3.99  24 (2)  groups:   3.69   3.74   3.82   3.73
+     hc: down/inject matmul          15.50    14.53    17.79  2 (0)  groups:  15.78  15.38  15.47  15.35
+     hc: wait_all                     5.04     2.13     6.26  37 (3)  groups:   4.36   5.36   5.06   5.40
+     hc: reduce + silu                5.85     5.40     6.26  1 (0)  groups:   6.01   5.87   5.63   5.87
+     hc: up + gated mean             11.02     8.25    13.31  47 (3)  groups:  10.03  10.94  11.37  11.74
+     A1: shared gate/up (of A)        2.25     0.15     6.60  11 (0)  groups:   6.09   2.57   0.17   0.17
+     per call (thread 0, 5054 calls): min 48.2  p10 52.8  p50 60.5  p90 67.1  p99 78.8  max 171.0  mean 60.3 us
+== SDOT tile placement
+   SDOT_NUMA tile bytes (GiB) by CMG group (rows) and NUMA node (cols 0..3, 7 = not resident); intended node per group: 0 1 2 3
+   SDOT_NUMA  group 0:   2.184   0.000   0.000   0.000   0.000
+   SDOT_NUMA  group 1:   0.000   2.184   0.000   0.000   0.000
+   SDOT_NUMA  group 2:   0.000   0.000   2.184   0.000   0.000
+   SDOT_NUMA  group 3:   0.000   0.000   0.000   2.189   0.000
+   SDOT_NUMA local fraction 100.0%
+== done
