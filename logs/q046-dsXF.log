@@ -1,0 +1,35 @@
+== node fx05.cloud.r-ccs.riken.jp part dsXF commit cb2494d decode: GGML_SDOT_XPF (one-token matvec input prefetch), GGML_HC_OUT_CLE
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 531263 s ago)
+== stage: untimed load took 44 s
+== tg64 d0
+   defaults                                 92.00 tok/s
+   GGML_SDOT_XPF=1                          91.26 tok/s
+   GGML_HC_OUT_CLEAN=1                      93.10 tok/s
+   GGML_HC_OUT_CLEAN=2                      92.09 tok/s
+   GGML_SDOT_XPF=1 GGML_HC_OUT_CLEAN=1      92.05 tok/s
+   defaults                                 91.76 tok/s
+   GGML_SDOT_XPF=1                          92.62 tok/s
+   GGML_HC_OUT_CLEAN=1                      90.10 tok/s
+   GGML_HC_OUT_CLEAN=2                      92.29 tok/s
+   GGML_SDOT_XPF=1 GGML_HC_OUT_CLEAN=1      91.89 tok/s
+== op profile tg64 d0 defaults (bf16 / CUSTOM lines)
+=== per decode graph wall: min 10697  p50 11207  p90 11593  max 248884 us ===
+MUL_MAT[bf16 K=2048 M=128 T=1,tg]                                                   22.9       2.1     630      39.8   0.01      13
+CUSTOM[f32,tg]                                                                      11.5       2.9     630      22.7   0.00     108
+MUL_MAT[bf16 K=2048 M=512 T=1,tg]                                                    4.9       0.6     630       8.8   0.24     237
+== op profile tg64 d0 GGML_SDOT_XPF=1 (bf16 / CUSTOM lines)
+=== per decode graph wall: min 10570  p50 11127  p90 11454  max 243281 us ===
+MUL_MAT[bf16 K=2048 M=128 T=1,tg]                                                   23.1       2.1     630      40.1   0.01      13
+CUSTOM[f32,tg]                                                                      11.6       2.8     630      22.9   0.00     107
+MUL_MAT[bf16 K=2048 M=512 T=1,tg]                                                    4.9       0.6     630       8.7   0.24     241
+== op profile tg64 d0 GGML_HC_OUT_CLEAN=1 (bf16 / CUSTOM lines)
+=== per decode graph wall: min 10550  p50 11136  p90 11521  max 245870 us ===
+MUL_MAT[bf16 K=2048 M=128 T=1,tg]                                                   22.8       1.9     630      39.3   0.01      13
+CUSTOM[f32,tg]                                                                      10.9       2.8     630      21.7   0.00     113
+MUL_MAT[bf16 K=2048 M=512 T=1,tg]                                                    4.9       0.7     630       8.9   0.24     235
+== done
