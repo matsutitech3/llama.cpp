@@ -1,5 +1,5 @@
-time    2026-12-20 15:37:55
+time    2026-12-20 15:44:01
 host    login2
-head    fe64c51
+head    6689b8f
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
