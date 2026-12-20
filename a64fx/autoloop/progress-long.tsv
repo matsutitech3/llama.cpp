@@ -11,3 +11,6 @@ date	tag	what	pp512	pp2048_ub1024	pp4096_ub1024	pp8192_ub1024	verdict
 2026-12-20	dsWC	f32 router GEMM outer-product form (GGML_F32GEMM=2)	877.6	856.9		711.4	rejected (-1..-2.3%; KLD 0.044)
 2026-12-20	dsWD	DCONV delta-net conv: channel block slides over tokens (GGML_DCONV_TB=1)	910.6	874.0	815.7	723.0	accepted (KLD 0; DCONV 1090 -> 829 us/call)
 2026-12-20	dsWE	RMS_NORM short rows: contiguous rows, vec_dot order (GGML_RMS_SHORT=1)	924.0	887.3	826.6	730.6	accepted (bit-identical)
+2026-12-20	dsWF	threshold top-k for the indexer (GGML_CPU_TOPK_FAST=1)	922.9	886.3	824.9	731.9	accepted (KLD 0; pp4096 +2.1% vs 807.5 same node)
+2026-12-20	dsWG	hc epilogue sigmoids batched (GGML_HC_PP_SIGB=1)	920.3	886.9			rejected (up phase 833 vs 815 us; bit-identical)
+2026-12-20	dsWH	PLE direct reads 512 B (GGML_GETROWS_DIO_BLK=512)	921.0	874.6	824.6	723.6	rejected (GET_ROWS 79 vs 78 ms: read-count bound)

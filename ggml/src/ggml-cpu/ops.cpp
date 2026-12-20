@@ -9267,7 +9267,7 @@ static void ggml_compute_forward_top_k_f32(
 
         int32_t * dst_data = (int32_t *)((char *) dst->data + i*nb1);
 
-        static const bool fast_on = [] { const char * e = getenv("GGML_CPU_TOPK_FAST"); return e && e[0] == '1'; }();   // off until measured on A64FX (dsWF)
+        static const bool fast_on = [] { const char * e = getenv("GGML_CPU_TOPK_FAST"); return !(e && e[0] == '0'); }();   // dsWF: KLD 0, pp4096 +2.1%, TOP_K 397 -> 333 ms of pp8192
         if (fast_on && ne00 >= 2048 && (int64_t) top_k * 4 <= ne00 && nb00 == sizeof(float) &&
                 ggml_top_k_row_fast(src_data, ne00, top_k, dst_data, tmp)) {
             continue;
