@@ -7,3 +7,5 @@ date	tag	what	pp512	pp2048_ub1024	pp4096_ub1024	pp8192_ub1024	verdict
 2026-12-19	dsVW	FA CMG superblocks (no gain)	897.0	859.1	779.6	661.0	rejected
 2026-12-19	dsVX	LI-T lightning indexer (FA DC rejected)	900.9	868.5	796.0	685.3	accepted (KLD 0)
 2026-12-19	dsVZ	FA NU=4 units per K/V tile pass from Nkv 3072 (adaptive)	901.7	870.7	809.0	718.0	accepted (bit-identical)
+2026-12-20	dsWB	ubatch sweep: -ub 2048 / 4096 (vs 1024)		863.9	784.1	714.0	rejected (-ub 1024 stays; 4096: pp4096 802.9, pp8192 710.8)
+2026-12-20	dsWC	f32 router GEMM outer-product form (GGML_F32GEMM=2)	877.6	856.9		711.4	rejected (-1..-2.3%; KLD 0.044)
