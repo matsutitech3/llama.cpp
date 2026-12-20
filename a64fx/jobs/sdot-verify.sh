@@ -1147,6 +1147,16 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsXM)
+  # dsXL: FFN half phase A (router rows f32 + shared gate/up tiles, split by bytes) is the critical path: router threads ~25 us
+  # (dot_f32 ~3-5 GB/s per thread), shared-tile threads ~2 us, A: wait_all mean 21.6. GGML_MOE_A_RW=w weights router bytes w x
+  # in the split (same results: only who computes which row changes). (1) test-ffnhalf A_RW 1 / 4; (2) phase A lines and per-call
+  # p50 for A_RW 1/2/3/4/6 (tg96 d256); (3) tg64 d0 x2 for A_RW 1/3/4/6                                                ~25 min
+  for w in 1 4; do echo "== test-ffnhalf GGML_MOE_A_RW=$w"; GGML_MOE_A_RW=$w GGML_SDOT_Q4=1 timeout -s KILL 600 $B/test-ffnhalf 2>&1 | grep -E "FAIL|ALL OK|max|HASH" | head -n 6 | sed 's/^/   /'; done
+  for w in 1 2 3 4 6; do echo "== engine phases tg96 d256 GGML_MOE_A_RW=$w"
+    GGML_MOE_A_RW=$w GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 | grep -E "quant x|A2:|A: wait|A1:|routing|B: routed|per call \(thread 0" | head -n 8 | sed 's/^/   /'; done
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0"; for r in 1 2; do for w in 1 3 4 6; do printf "   GGML_MOE_A_RW=%-6s " $w; tg GGML_MOE_A_RW=$w; done; done ;;
 dsXL)
   # dsXK decode budget (one graph 10.2 ms): 80 engine nodes 6.39 ms (useful 6.03), LM head 0.69 (912 GB/s floor 0.62), dense
   # matvecs ~0.7, attention ~0.6, tiny chains ~0.5, sync 0.83. Per-token weight bytes ~1.4 GB (~1.5 ms at 900 GB/s): the engines

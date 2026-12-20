@@ -3535,7 +3535,8 @@ static inline void gate_up_of(const ggml_sdot_moe_layer * L, int64_t e, wmat & m
 static void prefetch_phase_a(const ggml_sdot_moe_layer * L, int ith, int nth) {
     const int64_t K = L->router->ne[0], E = L->router->ne[1], Fs = L->sh_gate ? L->sh_gate->ne[1] : 0;
     const int nbx = (int) (K / 32);
-    const int64_t rb = K * 4, sb = (int64_t) nbx * 2 * (256 + 32);
+    static const int64_t a_rw = [] { const char * e = getenv("GGML_MOE_A_RW"); const int v = e ? atoi(e) : 1; return (int64_t) (v < 1 ? 1 : v > 16 ? 16 : v); }();   // same split as phase A
+    const int64_t rb = K * 4 * a_rw, sb = (int64_t) nbx * 2 * (256 + 32);
     const int64_t Ns = Fs / 16, total = Ns * sb + E * rb + (L->sh_gate_inp ? rb : 0);
     const int64_t lo = total * ith / nth, hi = total * (ith + 1) / nth;
     auto pf = [](const void * p, size_t n) {
@@ -3552,7 +3553,7 @@ static void prefetch_phase_a(const ggml_sdot_moe_layer * L, int ith, int nth) {
     for (int64_t e = 0; e < E; e++) {
         const int64_t off = r0 + e * rb;
         if (off < lo || off >= hi) continue;
-        pf((const char *) L->router->data + e * L->router->nb[1], (size_t) rb);
+        pf((const char *) L->router->data + e * L->router->nb[1], (size_t) K * 4);
     }
 }
 
@@ -3642,9 +3643,13 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
     {
         const wmat * rq = router_q8_on() ? router_q8_get(L->router) : nullptr;
         // router row (f32), or 16-row int8 tile (GGML_MOE_ROUTER_Q8); shared gate+up tile pair
-        const int64_t rb = rq ? (int64_t) nbx * (512 + 32) : K * 4, sb = (int64_t) nbx * 2 * (256 + 32);
+        // GGML_MOE_A_RW=w (default 1): an f32 router row counts w times its bytes in the split. The rows stream at ~3-5 GB/s per thread
+        // through dot_f32 against 15+ GB/s for the SDOT tile pairs, so a split by bytes left the ~30 router threads at ~25 us while
+        // the shared-tile threads finished in ~2 us (dsXL: A2 min 0.76 / max 25.9 us, A: wait_all mean 21.6 us per FFN half)
+        static const int64_t a_rw = [] { const char * e = getenv("GGML_MOE_A_RW"); const int v = e ? atoi(e) : 1; return (int64_t) (v < 1 ? 1 : v > 16 ? 16 : v); }();
+        const int64_t rb = rq ? (int64_t) nbx * (512 + 32) : K * 4 * a_rw, sb = (int64_t) nbx * 2 * (256 + 32);
         const int64_t NR = rq ? E / 16 : E;
-        const int64_t Ns = Fs / 16, total = Ns * sb + NR * rb + (L->sh_gate_inp ? K * 4 : 0);
+        const int64_t Ns = Fs / 16, total = Ns * sb + NR * rb + (L->sh_gate_inp ? K * 4 * a_rw : 0);
         const int64_t lo = total * ith / nth, hi = total * (ith + 1) / nth;
         // units in order: shared tile pairs [0, Ns), router rows [0, E), the shared gate row; a unit is ours if it starts in [lo, hi)
         for (int64_t i = 0, off = 0; i < Ns; i++, off += sb) {
@@ -4864,9 +4869,13 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     // 3. phase A: shared expert gate/up tiles (all tokens per tile) and router rows (all tokens per row), split by bytes read
     {
         const wmat * rq = router_q8_on() ? router_q8_get(L->router) : nullptr;
-        const int64_t rb = rq ? (int64_t) nbx * (512 + 32) : K * 4, sb = (int64_t) nbx * 2 * (256 + 32);
+        // GGML_MOE_A_RW=w (default 1): an f32 router row counts w times its bytes in the split. The rows stream at ~3-5 GB/s per thread
+        // through dot_f32 against 15+ GB/s for the SDOT tile pairs, so a split by bytes left the ~30 router threads at ~25 us while
+        // the shared-tile threads finished in ~2 us (dsXL: A2 min 0.76 / max 25.9 us, A: wait_all mean 21.6 us per FFN half)
+        static const int64_t a_rw = [] { const char * e = getenv("GGML_MOE_A_RW"); const int v = e ? atoi(e) : 1; return (int64_t) (v < 1 ? 1 : v > 16 ? 16 : v); }();
+        const int64_t rb = rq ? (int64_t) nbx * (512 + 32) : K * 4 * a_rw, sb = (int64_t) nbx * 2 * (256 + 32);
         const int64_t NR = rq ? E / 16 : E;
-        const int64_t Ns = Fs / 16, total = Ns * sb + NR * rb + (L->sh_gate_inp ? K * 4 : 0);
+        const int64_t Ns = Fs / 16, total = Ns * sb + NR * rb + (L->sh_gate_inp ? K * 4 * a_rw : 0);
         const int64_t lo = total * ith / nth, hi = total * (ith + 1) / nth;
         for (int64_t i = 0, off = 0; i < Ns; i++, off += sb) {
             if (off < lo || off >= hi) continue;
