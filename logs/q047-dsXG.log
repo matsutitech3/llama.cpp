@@ -1,0 +1,110 @@
+== node fx09.cloud.r-ccs.riken.jp part dsXG commit 984e098 LLAMA_IDX_QFIRST (indexer q_proj before k_proj); q047 dsXG: does the fir
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx09-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_08:26:30 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-18_08:10:02 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:11:24 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-300ad108-770a8b080-6b246c0a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 223821 s ago)
+== stage: untimed load took 43 s
+== LLAMA_IDX_QFIRST=0
+   SDOT_STATS q8 tensor output.weight q6_K K=2048 M=248320
+   SDOT_STATS q8 tensor blk.3.indexer.q_proj.weight bf16 K=2048 M=512
+   SDOT_STATS q8 tensor blk.7.indexer.q_proj.weight bf16 K=2048 M=512
+   SDOT_STATS q8 tensor blk.11.indexer.q_proj.weight bf16 K=2048 M=512
+   SDOT_STATS q8 tensor blk.15.indexer.q_proj.weight bf16 K=2048 M=512
+   SDOT_STATS q8 tensor blk.19.indexer.q_proj.weight bf16 K=2048 M=512
+   SDOT_STATS q8 tensor blk.23.indexer.q_proj.weight bf16 K=2048 M=512
+   SDOT_STATS q8 tensor blk.27.indexer.q_proj.weight bf16 K=2048 M=512
+   SDOT_STATS q8 tensor blk.31.indexer.q_proj.weight bf16 K=2048 M=512
+   SDOT_STATS q8 tensor blk.35.indexer.q_proj.weight bf16 K=2048 M=512
+   SDOT_STATS q8 tensor blk.39.indexer.q_proj.weight bf16 K=2048 M=512
+   SDOT_STATS q8 tensor blk.3.indexer.k_proj.weight bf16 K=2048 M=128
+   SDOT_STATS q8 tensor blk.7.indexer.k_proj.weight bf16 K=2048 M=128
+   SDOT_STATS q8 tensor blk.11.indexer.k_proj.weight bf16 K=2048 M=128
+   SDOT_STATS q8 tensor blk.15.indexer.k_proj.weight bf16 K=2048 M=128
+   SDOT_STATS q8 tensor blk.19.indexer.k_proj.weight bf16 K=2048 M=128
+   SDOT_STATS q8 tensor blk.23.indexer.k_proj.weight bf16 K=2048 M=128
+   SDOT_STATS q8 tensor blk.27.indexer.k_proj.weight bf16 K=2048 M=128
+   SDOT_STATS q8 tensor blk.31.indexer.k_proj.weight bf16 K=2048 M=128
+   SDOT_STATS q8 tensor blk.35.indexer.k_proj.weight bf16 K=2048 M=128
+   SDOT_STATS q8 tensor blk.39.indexer.k_proj.weight bf16 K=2048 M=128
+   SDOT_STATS fa_sve calls=490
+   SDOT_STATS mul_mat calls: q4_0=2156 bf16=980 q6_K=49
+   SDOT_STATS converted tensors: q4_0=534 bf16=20 q6_K=1
+   -- MUL_MAT[bf16] indexer_k_raw-3 128x1   span 48.3 us
+        prev-1: CUSTOM hc_mix_engine-3 2052x1                                span 26.0 us
+        arrival skew us: min -1.7 med -0.8 max 0.2 | work us: min 41.1 med 44.0 max 46.6 | thread 0 work 45.2 | threads 48
+   -- MUL_MAT[bf16] node_186 512x1   span 10.9 us
+        prev-1: FILL node_185 256x1                                          span 3.2 us
+        arrival skew us: min -2.1 med -0.9 max 0.1 | work us: min 6.7 med 7.5 max 9.1 | thread 0 work 8.4 | threads 48
+   -- MUL_MAT[bf16] indexer_k_raw-7 128x1   span 45.3 us
+        prev-1: CUSTOM hc_mix_engine-7 2052x1                                span 24.2 us
+        arrival skew us: min -1.9 med -0.7 max 0.2 | work us: min 39.4 med 41.2 max 43.1 | thread 0 work 41.4 | threads 48
+   -- MUL_MAT[bf16] node_330 512x1   span 10.9 us
+        prev-1: FILL node_329 256x1                                          span 3.4 us
+        arrival skew us: min -2.0 med -0.9 max 0.0 | work us: min 7.2 med 7.8 max 9.2 | thread 0 work 7.8 | threads 48
+   -- the node after each hc_mix_engine:
+      MUL_MAT[bf16]  indexer_k_raw-3                128x1  span 48.3 us  work med 44.0 max 46.6
+      MUL_MAT[bf16]  indexer_k_raw-7                128x1  span 45.3 us  work med 41.2 max 43.1
+      MUL_MAT[bf16]  indexer_k_raw-11               128x1  span 40.4 us  work med 36.8 max 38.5
+      MUL_MAT[bf16]  indexer_k_raw-15               128x1  span 39.1 us  work med 35.2 max 37.3
+      MUL_MAT[bf16]  indexer_k_raw-19               128x1  span 34.5 us  work med 30.4 max 32.3
+      MUL_MAT[bf16]  indexer_k_raw-23               128x1  span 40.9 us  work med 36.8 max 39.0
+      MUL_MAT[bf16]  indexer_k_raw-27               128x1  span 39.7 us  work med 36.1 max 37.9
+      MUL_MAT[bf16]  indexer_k_raw-31               128x1  span 40.4 us  work med 36.6 max 38.3
+      MUL_MAT[bf16]  indexer_k_raw-35               128x1  span 46.0 us  work med 41.6 max 43.6
+      MUL_MAT[bf16]  indexer_k_raw-39               128x1  span 45.0 us  work med 40.9 max 43.5
+== LLAMA_IDX_QFIRST=1
+   SDOT_STATS q8 tensor output.weight q6_K K=2048 M=248320
+   SDOT_STATS q8 tensor blk.3.indexer.q_proj.weight bf16 K=2048 M=512
+   SDOT_STATS q8 tensor blk.7.indexer.q_proj.weight bf16 K=2048 M=512
+   SDOT_STATS q8 tensor blk.11.indexer.q_proj.weight bf16 K=2048 M=512
+   SDOT_STATS q8 tensor blk.15.indexer.q_proj.weight bf16 K=2048 M=512
+   SDOT_STATS q8 tensor blk.19.indexer.q_proj.weight bf16 K=2048 M=512
+   SDOT_STATS q8 tensor blk.23.indexer.q_proj.weight bf16 K=2048 M=512
+   SDOT_STATS q8 tensor blk.27.indexer.q_proj.weight bf16 K=2048 M=512
+   SDOT_STATS q8 tensor blk.31.indexer.q_proj.weight bf16 K=2048 M=512
+   SDOT_STATS q8 tensor blk.35.indexer.q_proj.weight bf16 K=2048 M=512
+   SDOT_STATS q8 tensor blk.39.indexer.q_proj.weight bf16 K=2048 M=512
+   SDOT_STATS q8 tensor blk.3.indexer.k_proj.weight bf16 K=2048 M=128
+   SDOT_STATS q8 tensor blk.7.indexer.k_proj.weight bf16 K=2048 M=128
+   SDOT_STATS q8 tensor blk.11.indexer.k_proj.weight bf16 K=2048 M=128
+   SDOT_STATS q8 tensor blk.15.indexer.k_proj.weight bf16 K=2048 M=128
+   SDOT_STATS q8 tensor blk.19.indexer.k_proj.weight bf16 K=2048 M=128
+   SDOT_STATS q8 tensor blk.23.indexer.k_proj.weight bf16 K=2048 M=128
+   SDOT_STATS q8 tensor blk.27.indexer.k_proj.weight bf16 K=2048 M=128
+   SDOT_STATS q8 tensor blk.31.indexer.k_proj.weight bf16 K=2048 M=128
+   SDOT_STATS q8 tensor blk.35.indexer.k_proj.weight bf16 K=2048 M=128
+   SDOT_STATS q8 tensor blk.39.indexer.k_proj.weight bf16 K=2048 M=128
+   SDOT_STATS fa_sve calls=490
+   SDOT_STATS mul_mat calls: q4_0=2156 bf16=980 q6_K=49
+   SDOT_STATS converted tensors: q4_0=534 bf16=20 q6_K=1
+   -- MUL_MAT[bf16] node_137 512x1   span 55.5 us
+        prev-1: CUSTOM hc_mix_engine-3 2052x1                                span 25.7 us
+        arrival skew us: min -1.8 med -0.7 max 0.2 | work us: min 48.4 med 51.7 max 53.6 | thread 0 work 50.7 | threads 48
+   -- MUL_MAT[bf16] node_282 512x1   span 54.2 us
+        prev-1: CUSTOM hc_mix_engine-7 2052x1                                span 25.4 us
+        arrival skew us: min -1.8 med -0.7 max 0.2 | work us: min 46.8 med 49.1 max 52.0 | thread 0 work 48.6 | threads 48
+   -- MUL_MAT[bf16] node_426 512x1   span 48.4 us
+        prev-1: CUSTOM hc_mix_engine-11 2052x1                               span 25.2 us
+        arrival skew us: min -1.9 med -0.9 max 0.2 | work us: min 43.0 med 45.1 max 46.9 | thread 0 work 43.8 | threads 48
+   -- MUL_MAT[bf16] node_570 512x1   span 53.4 us
+        prev-1: CUSTOM hc_mix_engine-15 2052x1                               span 25.0 us
+        arrival skew us: min -2.0 med -0.9 max 0.2 | work us: min 46.2 med 49.2 max 51.8 | thread 0 work 47.0 | threads 48
+   -- the node after each hc_mix_engine:
+      MUL_MAT[bf16]  node_137                       512x1  span 55.5 us  work med 51.7 max 53.6
+      MUL_MAT[bf16]  node_282                       512x1  span 54.2 us  work med 49.1 max 52.0
+      MUL_MAT[bf16]  node_426                       512x1  span 48.4 us  work med 45.1 max 46.9
+      MUL_MAT[bf16]  node_570                       512x1  span 53.4 us  work med 49.2 max 51.8
+      MUL_MAT[bf16]  node_714                       512x1  span 49.1 us  work med 44.8 max 47.7
+      MUL_MAT[bf16]  node_858                       512x1  span 49.6 us  work med 44.6 max 47.6
+      MUL_MAT[bf16]  node_1002                      512x1  span 44.3 us  work med 39.7 max 41.8
+      MUL_MAT[bf16]  node_1146                      512x1  span 50.0 us  work med 44.6 max 48.0
+      MUL_MAT[bf16]  node_1290                      512x1  span 50.8 us  work med 45.8 max 48.5
+      MUL_MAT[bf16]  node_1434                      512x1  span 48.6 us  work med 44.7 max 46.6
+== tg64 d0
+   defaults               92.15 tok/s
+   LLAMA_IDX_QFIRST=1     93.36 tok/s
+   defaults               93.12 tok/s
+   LLAMA_IDX_QFIRST=1     93.43 tok/s
+== done
