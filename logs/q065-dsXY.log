@@ -1,0 +1,33 @@
+== node fx05.cloud.r-ccs.riken.jp part dsXY commit 760189f hc mix: GGML_HC_RED_CMG (down-tile reduce once per CMG); UP_LOCAL reject
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 566344 s ago)
+== stage: untimed load took 43 s
+== test-hcmix defaults: HASH T=1 nth=1 dffe6dd6aea737e3 HASH T=1 nth=12 85463d1ce71a5970 HASH T=1 nth=47 a40f4f978738be2c HASH T=1 nth=48 a0a4927d0aa22e30 HASH T=1 nth=48 2f44c1f438c4a84d ALL OK 
+== test-hcmix GGML_HC_RED_CMG=1: HASH T=1 nth=1 dffe6dd6aea737e3 HASH T=1 nth=12 85463d1ce71a5970 HASH T=1 nth=47 a40f4f978738be2c HASH T=1 nth=48 a0a4927d0aa22e30 HASH T=1 nth=48 2f44c1f438c4a84d ALL OK 
+== test-ffnhalf GGML_HC_RED_CMG=1: 0 FAIL lines, 17 OK lines; ALL OK
+== engine phases tg128 d256 defaults
+     hc: per-stream rms               3.90     3.31     4.29  24 (2)
+     hc: down/inject matmul          11.66    10.91    12.49  8 (0)
+     hc: wait_all                     4.03     3.12     5.10  38 (3)
+     hc: reduce + silu                5.83     5.36     6.19  22 (1)
+     hc: up + gated mean             11.17     8.36    13.29  47 (3)
+     per call (thread 0, 5054 calls): min 49.1  p10 52.8  p50 57.1  p90 66.4  p99 76.4  max 181.0  mean 58.8 us
+     M1: hc mix + wait_all                   22.00    21.92    22.09  27 (2)
+== engine phases tg128 d256 GGML_HC_RED_CMG=1
+     hc: per-stream rms               3.78     3.24     4.13  24 (2)
+     hc: down/inject matmul          11.49    10.65    12.16  34 (2)
+     hc: wait_all                     3.84     2.94     4.75  38 (3)
+     hc: reduce + silu                3.27     3.16     3.39  8 (0)
+     hc: up + gated mean             11.48     8.71    13.47  35 (2)
+     per call (thread 0, 5054 calls): min 47.4  p10 52.1  p50 57.8  p90 63.7  p99 79.7  max 267.5  mean 58.1 us
+     M1: hc mix + wait_all                   20.36    20.22    20.53  0 (0)
+== tg64 d0
+   defaults             94.37 tok/s
+   GGML_HC_RED_CMG=1    93.79 tok/s
+   defaults             93.92 tok/s
+   GGML_HC_RED_CMG=1    95.34 tok/s
+== done
