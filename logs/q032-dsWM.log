@@ -1,0 +1,33 @@
+== node fx05.cloud.r-ccs.riken.jp part dsWM commit b00f2a1 decode at depth: indexer keys split over threads (GGML_LI_KSPLIT), TOP_K
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 494665 s ago)
+== stage: untimed load took 28 s
+== test-li: ALL OK 
+== test-topk: ALL OK 
+== tg64 at depth 0
+   new  93.12 tok/s
+   off  93.48 tok/s
+   new  93.28 tok/s
+== tg64 at depth 2048
+   new  83.56 tok/s
+   off  73.89 tok/s
+   new  83.91 tok/s
+== tg64 at depth 4096
+   new  77.12 tok/s
+   off  63.26 tok/s
+   new  76.98 tok/s
+== tg64 at depth 8192
+   new  66.86 tok/s
+   off  54.66 tok/s
+   new  66.26 tok/s
+== greedy 48 tokens after ~4k prompt: identical new vs off
+== pp -p 2048 -b 2048 -ub 1024 -r 3
+   new  889.6 tok/s
+   off  886.1 tok/s
+== pp -p 512 -b 512 -ub 512 -r 3
+   new  922.7 tok/s
+   off  922.3 tok/s
+== done
