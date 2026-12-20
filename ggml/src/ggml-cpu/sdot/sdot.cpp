@@ -128,6 +128,7 @@ static void item(int ith, int kd, int64_t c, double ticks, double bytes, double 
 #include <cerrno>
 #include <map>
 #include <mutex>
+#include <unordered_map>
 #include <chrono>
 #include <string>
 #include <thread>
@@ -3673,10 +3674,31 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
                 svst1_f32(p32, c->logits + rt * 16, kern_k<PFD, 1>(rq->wq, rq->ws, (int) rt, xr, nbx, 0, nbx));
             }
         }
+        // GGML_MOE_ROUTER_COPY=1 (test): this thread's router rows (contiguous, the same every call) copied once into memory it
+        // first-touches, so they sit on its CMG's node. dsXM: phase A reads 2 MB in ~25 us whatever the split (A2 mean 14.8 us at
+        // every GGML_MOE_A_RW): ~85 GB/s aggregate, the bench-numa rate of a matrix on one node (93.7 GB/s), not of local quarters
+        static const bool rcopy = getenv("GGML_MOE_ROUTER_COPY") && atoi(getenv("GGML_MOE_ROUTER_COPY")) != 0;
+        const float * myrows = nullptr; int64_t e_first = 0;
+        if (rcopy && !rq) {
+            static thread_local std::unordered_map<const void *, std::pair<float *, int64_t>> tlm;
+            auto it = tlm.find(L->router->data);
+            if (it == tlm.end()) {
+                int64_t e0 = -1, e1 = -1;
+                for (int64_t e = 0; e < E; e++) { const int64_t off = r0 + e * rb; if (off >= lo && off < hi) { if (e0 < 0) e0 = e; e1 = e + 1; } }
+                float * buf = nullptr;
+                if (e0 >= 0) {
+                    buf = (float *) aligned_alloc(256, (size_t) (((e1 - e0) * K * 4 + 255) & ~(int64_t) 255));
+                    for (int64_t e = e0; e < e1; e++) memcpy(buf + (e - e0) * K, (const char *) L->router->data + e * L->router->nb[1], (size_t) K * 4);
+                }
+                it = tlm.emplace(L->router->data, std::make_pair(buf, e0)).first;
+            }
+            myrows = it->second.first; e_first = it->second.second;
+            if (myrows) place = false;
+        }
         for (int64_t e = 0; e < (rq ? 0 : E); e++) {
             const int64_t off = r0 + e * rb;
             if (off < lo || off >= hi) continue;
-            const char * row = (const char *) L->router->data + e * L->router->nb[1];
+            const char * row = myrows ? (const char *) (myrows + (e - e_first) * K) : (const char *) L->router->data + e * L->router->nb[1];
             if (place) sdot_move_to_own_node(row, L->router->nb[1], ith, nth);
             // GGML_MOE_LOGIT_LOCAL (default 1): this thread's logits kept in registers and stored together after its rows: 8
             // threads' logits share each 256 B line of c->logits, and one store per row pulled that line across CMGs per row
@@ -4899,10 +4921,31 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
                 for (int t = 0; t < NT; t++) svst1_f32(p32, B->logits[t] + rt * 16, lg[t]);
             }
         }
+        // GGML_MOE_ROUTER_COPY=1 (test): this thread's router rows (contiguous, the same every call) copied once into memory it
+        // first-touches, so they sit on its CMG's node. dsXM: phase A reads 2 MB in ~25 us whatever the split (A2 mean 14.8 us at
+        // every GGML_MOE_A_RW): ~85 GB/s aggregate, the bench-numa rate of a matrix on one node (93.7 GB/s), not of local quarters
+        static const bool rcopy = getenv("GGML_MOE_ROUTER_COPY") && atoi(getenv("GGML_MOE_ROUTER_COPY")) != 0;
+        const float * myrows = nullptr; int64_t e_first = 0;
+        if (rcopy && !rq) {
+            static thread_local std::unordered_map<const void *, std::pair<float *, int64_t>> tlm;
+            auto it = tlm.find(L->router->data);
+            if (it == tlm.end()) {
+                int64_t e0 = -1, e1 = -1;
+                for (int64_t e = 0; e < E; e++) { const int64_t off = r0 + e * rb; if (off >= lo && off < hi) { if (e0 < 0) e0 = e; e1 = e + 1; } }
+                float * buf = nullptr;
+                if (e0 >= 0) {
+                    buf = (float *) aligned_alloc(256, (size_t) (((e1 - e0) * K * 4 + 255) & ~(int64_t) 255));
+                    for (int64_t e = e0; e < e1; e++) memcpy(buf + (e - e0) * K, (const char *) L->router->data + e * L->router->nb[1], (size_t) K * 4);
+                }
+                it = tlm.emplace(L->router->data, std::make_pair(buf, e0)).first;
+            }
+            myrows = it->second.first; e_first = it->second.second;
+            if (myrows) place = false;
+        }
         for (int64_t e = 0; e < (rq ? 0 : E); e++) {
             const int64_t off = r0 + e * rb;
             if (off < lo || off >= hi) continue;
-            const char * row = (const char *) L->router->data + e * L->router->nb[1];
+            const char * row = myrows ? (const char *) (myrows + (e - e_first) * K) : (const char *) L->router->data + e * L->router->nb[1];
             if (place) sdot_move_to_own_node(row, L->router->nb[1], ith, nth);
             for (int t = 0; t < NT; t++) B->logits[t][e] = dot_f32((const float *) row, B->xf[g][t], K);
         }

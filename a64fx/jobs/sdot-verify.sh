@@ -1147,6 +1147,17 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsXN)
+  # dsXM: GGML_MOE_A_RW rejected (A2 mean 14.8 us at every weight; p50 60.8 -> 69.3; tg 91.6/91.9 -> 88.9-90.8): the router rows
+  # do not speed up per thread with fewer rows. 2 MB in ~25 us = ~85 GB/s aggregate, the one-node rate in bench-numa (93.7 GB/s):
+  # the f32 router pages likely sit on one node (move_pages unchecked; file-backed?). GGML_MOE_ROUTER_COPY=1: each thread's rows
+  # copied once into its own first-touched memory (same values). (1) test-ffnhalf COPY 1; (2) phase A lines COPY 0 / 1 and
+  # GGML_MOE_ROUTER_PLACE=0; (3) tg64 d0 x2 COPY 0 / 1                                                                    ~15 min
+  echo "== test-ffnhalf GGML_MOE_ROUTER_COPY=1"; GGML_MOE_ROUTER_COPY=1 GGML_SDOT_Q4=1 timeout -s KILL 600 $B/test-ffnhalf 2>&1 | grep -E "FAIL|ALL OK" | head -n 4 | sed 's/^/   /'
+  for e in GGML_X=0 GGML_MOE_ROUTER_COPY=1 GGML_MOE_ROUTER_PLACE=0; do echo "== engine phases tg96 d256 ${e/GGML_X=0/defaults}"
+    env $e GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 | grep -E "quant x|A2:|A: wait|A1:|routing|B: routed|B: wait|per call \(thread 0" | head -n 8 | sed 's/^/   /'; done
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0"; for r in 1 2; do for e in GGML_X=0 GGML_MOE_ROUTER_COPY=1; do printf "   %-24s " "${e/GGML_X=0/defaults}"; tg $e; done; done ;;
 dsXM)
   # dsXL: FFN half phase A (router rows f32 + shared gate/up tiles, split by bytes) is the critical path: router threads ~25 us
   # (dot_f32 ~3-5 GB/s per thread), shared-tile threads ~2 us, A: wait_all mean 21.6. GGML_MOE_A_RW=w weights router bytes w x
