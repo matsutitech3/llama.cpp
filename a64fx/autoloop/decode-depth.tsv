@@ -5,3 +5,4 @@ date	tag	config	depth0	depth2048	depth4096	depth8192	note
 2026-12-20	dsWO-mtp1	server + MTP draft depth 1	81.86	78.87			rejected (acceptance 0.68-0.84; prompt 487 tok/s)
 2026-12-20	dsWO-mtp2	server + MTP draft depth 2	74.10	62.79			rejected
 2026-12-20	dsWO-mtp3	server + MTP draft depth 3	64.27	55.61			rejected
+2026-12-20	dsWQ	llama-bench -p T -ub T step cost (ms): T=1 16.08, 2 25.82, 3 29.13, 4 34.16, 6 40.74, 8 43.58 (tg T=1: 11.0)					diagnosis: T>=2 leaves the decode engines (80 fused prefill nodes per step, 110-177 us each) + zero-state gather of 30 x 2 MB states (bench artefact: fresh sequence per step)
