@@ -1,0 +1,53 @@
+== node fx05.cloud.r-ccs.riken.jp part dsUO commit 8dab659 q035: re-run dsUO (speculative-simple MTP d1-d3, host phases, -bs) on th
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 504095 s ago)
+== stage: untimed load took 28 s
+== node check (kern_g on L1 data, 48 x 200k calls; ~40% normal):  kern_g (real) 1 thread 2865.5 ns/call 0.183 TOPS/core (40% of 0.4608) | 48 threads 8.75 TOPS
+== tg128 @ d256 (mirrored)
+   LLAMA_PLE_ASYNC=0   91.25 tok/s
+   LLAMA_PLE_ASYNC=1   90.73 tok/s
+   LLAMA_PLE_ASYNC=1   90.56 tok/s
+   LLAMA_PLE_ASYNC=0   91.36 tok/s
+== staging
+   using staged Qwen4-35B-A3B-Q4_G64.gguf
+   using staged ggml-mtp-Qwen4-35B-A3B-Q4_0.gguf
+== defaults
+   MTP d1  87.479 t/s | drafted 69 accepted 60
+      per verify iteration (69): draft 2035 us | target decode 16540 us | speculative process 1651 us | sample+accept 1073 us
+   MTP d2  89.363 t/s | drafted 106 accepted 78
+      per verify iteration (53): draft 3473 us | target decode 20910 us | speculative process 1819 us | sample+accept 1385 us
+   MTP d3  83.114 t/s | drafted 135 accepted 86
+      per verify iteration (45): draft 5120 us | target decode 26208 us | speculative process 1989 us | sample+accept 1626 us
+== -bs
+   MTP d1  91.592 t/s | drafted 69 accepted 60
+      per verify iteration (69): draft 1984 us | target decode 16676 us | speculative process 1674 us | sample+accept 13 us
+   MTP d2  92.466 t/s | drafted 106 accepted 78
+      per verify iteration (53): draft 3545 us | target decode 21241 us | speculative process 1856 us | sample+accept 15 us
+   MTP d3  86.961 t/s | drafted 135 accepted 86
+      per verify iteration (45): draft 5072 us | target decode 26333 us | speculative process 1977 us | sample+accept 16 us
+== PLE_ASYNC
+   MTP d1  87.637 t/s | drafted 69 accepted 60
+      per verify iteration (69): draft 2038 us | target decode 16501 us | speculative process 1654 us | sample+accept 1076 us
+   MTP d2  88.270 t/s | drafted 106 accepted 78
+      per verify iteration (53): draft 3531 us | target decode 21166 us | speculative process 1824 us | sample+accept 1405 us
+   MTP d3  83.606 t/s | drafted 135 accepted 86
+      per verify iteration (45): draft 4987 us | target decode 26136 us | speculative process 1972 us | sample+accept 1651 us
+== -bs + PLE_ASYNC
+   MTP d1  91.825 t/s | drafted 69 accepted 60
+      per verify iteration (69): draft 2039 us | target decode 16596 us | speculative process 1647 us | sample+accept 13 us
+   MTP d2  92.404 t/s | drafted 106 accepted 78
+      per verify iteration (53): draft 3537 us | target decode 21262 us | speculative process 1857 us | sample+accept 16 us
+   MTP d3  86.330 t/s | drafted 135 accepted 86
+      per verify iteration (45): draft 5077 us | target decode 26581 us | speculative process 1974 us | sample+accept 14 us
+== defaults
+   MTP d1  86.948 t/s | drafted 69 accepted 60
+      per verify iteration (69): draft 2040 us | target decode 16625 us | speculative process 1692 us | sample+accept 1073 us
+   MTP d2  88.461 t/s | drafted 106 accepted 78
+      per verify iteration (53): draft 3567 us | target decode 21040 us | speculative process 1850 us | sample+accept 1404 us
+   MTP d3  83.013 t/s | drafted 135 accepted 86
+      per verify iteration (45): draft 5051 us | target decode 26209 us | speculative process 2096 us | sample+accept 1628 us
+== done
