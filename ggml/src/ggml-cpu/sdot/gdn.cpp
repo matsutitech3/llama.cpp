@@ -98,15 +98,39 @@ static void gdn_items(const ggml_compute_params * params, ggml_tensor * dst, int
     // ~300-cycle chain (32 dependent FMAs per accumulator); two independent items fill the FP pipes, and a thread's 5 or 6
     // items become 3 pair steps either way (dsTQ: 5 vs 6 items per thread, max/mean busy 1.20).
     static const bool pair_on = [] { const char * e = getenv("GGML_GDN_PAIR"); return e ? atoi(e) != 0 : true; }();
+    // GGML_GDN_COLS_RP (default 1): the column forms also take a replay op that commits (K == 1, not keep: a prefill ubatch under
+    // rollback, LLAMA_N_RS_SEQ / server MTP): the 0..n_pend kept pending tokens are applied to the transposed rows first. Without
+    // this every such ubatch ran the row form (dsWX: GATED_DELTA_NET 1389 vs 511 ms per pp2048).
+    static const bool cols_rp = [] { const char * e = getenv("GGML_GDN_COLS_RP"); return e ? atoi(e) != 0 : true; }();
+    const bool cols_ok = !src_pk || cols_rp;
+    auto replay_cols = [&](float (*St)[VL], int64_t j0, int64_t iv1, int64_t iv3, int64_t ik1) {
+        if (!src_pk) return;
+        const int64_t n_r = ((const int32_t *) src_n_rep->data)[iv3];
+        const char * pk  = (const char *) src_pk->data  + iv3 * src_pk->nb[3]  + ik1 * src_pk->nb[1];
+        const char * pv  = (const char *) src_pv->data  + iv3 * src_pv->nb[3]  + iv1 * src_pv->nb[1];
+        const char * pgb = (const char *) src_pgb->data + iv3 * src_pgb->nb[3] + iv1 * src_pgb->nb[1];
+        for (int64_t u = 0; u < n_r; ++u) {
+            const float * k = (const float *) (pk + u * src_pk->nb[2]);
+            const float * v = (const float *) (pv + u * src_pv->nb[2]);
+            const float g = expf(*(const float *) (pgb + u * src_pgb->nb[2]));
+            const float beta = *(const float *) (pgb + (n_pend + u) * src_pgb->nb[2]);
+            v_f32 acc = svdup_n_f32(0.0f);
+            for (int64_t c = 0; c < S_v; ++c) acc = svmla_n_f32_x(pg, acc, svld1_f32(pg, St[c]), k[c]);
+            const v_f32 delta = svmul_n_f32_x(pg, svsub_f32_x(pg, svld1_f32(pg, v + j0), svmul_n_f32_x(pg, acc, g)), beta);
+            const v_f32 gv = svdup_n_f32(g);
+            for (int64_t c = 0; c < S_v; ++c) svst1_f32(pg, St[c], svmla_n_f32_x(pg, svmul_f32_x(pg, svld1_f32(pg, St[c]), gv), delta, k[c]));
+        }
+    };
     for (int64_t it = it0; it < it1; ++it) {
         const int64_t ir = it / groups, j0 = (it % groups) * RB;
         const int64_t iv1 = ir % H, iv3 = ir / H;
-        if (pair_on && cols_on && direct && !src_pk && n_tokens >= 16 && RB == VL && it + 1 < it1 && (it + 1) / groups == ir) {
+        if (pair_on && cols_on && direct && cols_ok && n_tokens >= 16 && RB == VL && it + 1 < it1 && (it + 1) / groups == ir) {
             const int64_t iq1 = iv1 % neq1, ik1 = iv1 % nek1, iq3 = iv3 / rq3, ik3 = iv3 / rk3;
             const float * s_in = state_in + iv3 * state_seq_stride + iv1 * S_v * S_v;
             const int64_t jA = j0, jB = j0 + RB;
             alignas(256) float SA[NVMAX * VL][VL], SB[NVMAX * VL][VL];
             for (int r = 0; r < RB; ++r) for (int64_t c = 0; c < S_v; ++c) { SA[c][r] = s_in[(jA + r) * S_v + c]; SB[c][r] = s_in[(jB + r) * S_v + c]; }
+            replay_cols(SA, jA, iv1, iv3, ik1); replay_cols(SB, jB, iv1, iv3, ik1);
             float * attn_head = attn_base + (iv3 * n_tokens * H + iv1) * S_v;
             auto tk = [&](int64_t t) { return (const float *) ((const char *) src_k->data + ik3 * src_k->nb[3] + t * src_k->nb[2] + ik1 * src_k->nb[1]); };
             auto tq = [&](int64_t t) { return (const float *) ((const char *) src_q->data + iq3 * src_q->nb[3] + t * src_q->nb[2] + iq1 * src_q->nb[1]); };
@@ -198,9 +222,10 @@ static void gdn_items(const ggml_compute_params * params, ggml_tensor * dst, int
         // many tokens, plain state update (no replay, no snapshots): column form. The 16 rows of this item are one vector per
         // state column, so k.S and q.S are FMAs into lane accumulators with no horizontal reductions, and the update of token t
         // is fused with the dot products of token t+1. The row form below waits on two reductions per row pair per token.
-        if (cols_on && direct && !src_pk && n_tokens >= 16 && RB == VL) {
+        if (cols_on && direct && cols_ok && n_tokens >= 16 && RB == VL) {
             alignas(256) float St[NVMAX * VL][VL];
             for (int r = 0; r < RB; ++r) for (int64_t c = 0; c < S_v; ++c) St[c][r] = s_in[(j0 + r) * S_v + c];
+            replay_cols(St, j0, iv1, iv3, ik1);
             float * attn_head = attn_base + (iv3 * n_tokens * H + iv1) * S_v;
             auto tk = [&](int64_t t) { return (const float *) ((const char *) src_k->data + ik3 * src_k->nb[3] + t * src_k->nb[2] + ik1 * src_k->nb[1]); };
             auto tq = [&](int64_t t) { return (const float *) ((const char *) src_q->data + iq3 * src_q->nb[3] + t * src_q->nb[2] + iq1 * src_q->nb[1]); };

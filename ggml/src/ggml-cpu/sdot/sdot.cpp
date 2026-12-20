@@ -989,6 +989,31 @@ static int moe_dyn_ch() { static const int v = getenv("GGML_MOE_PP_CH") ? atoi(g
 static int moe_dyn_ch_gu() { static const int v = getenv("GGML_MOE_PP_CH_GU") ? atoi(getenv("GGML_MOE_PP_CH_GU")) : 0; return v; }
 struct alignas(256) moe_ctr { std::atomic<int64_t> v{0}; char pad[248]; };
 static moe_ctr g_moe_next[8];
+namespace pkprof {
+struct slot { int64_t K, M; bool fused; std::atomic<uint64_t> calls{0}, q{0}, b{0}, csum{0}, cmax{0}; };
+static bool on() { static const bool v = getenv("GGML_PK_PROF") && atoi(getenv("GGML_PK_PROF")) != 0; return v; }
+static inline uint64_t tick() { uint64_t t; __asm__ volatile("mrs %0, cntvct_el0" : "=r"(t)); return t; }
+static std::mutex mu; static slot tab[64]; static int n = 0;
+static void dump() {
+    uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f)); const double us = 1e6 / (double) f;
+    fprintf(stderr, "GGML_PK_PROF (kern_p dense prefill), per call: thread 0 quantize / barrier wait, mean thread / thread 0 compute (us)\n");
+    for (int i = 0; i < n; i++) { slot & s = tab[i]; const double c = (double) s.calls.load(); if (c == 0) continue;
+        fprintf(stderr, "   K=%-5lld M=%-6lld%s calls %6.0f  quant %7.1f  barrier %7.1f  compute mean %8.1f  max %8.1f\n", (long long) s.K, (long long) s.M,
+                s.fused ? " gate+up" : "        ", c, s.q.load() * us / c, s.b.load() * us / c, s.csum.load() * us / c, s.cmax.load() * us / c); }
+}
+static slot * get(int64_t K, int64_t M, bool fused) {
+    std::lock_guard<std::mutex> lk(mu);
+    for (int i = 0; i < n; i++) if (tab[i].K == K && tab[i].M == M && tab[i].fused == fused) return &tab[i];
+    if (n == 64) return nullptr;
+    if (n == 0) atexit(dump);
+    tab[n].K = K; tab[n].M = M; tab[n].fused = fused; return &tab[n++];
+}
+// thread 0 counts the call and its quantize / barrier / compute time; every thread adds compute / nth (mean over threads)
+static void add(slot * s, int ith, int nth, uint64_t q, uint64_t b, uint64_t c) {
+    if (ith == 0) { s->calls++; s->q += q; s->b += b; s->cmax += c; }
+    s->csum += c / (uint64_t) nth;
+}
+}  // namespace pkprof
 static bool pk_on() { static const bool v = !(getenv("GGML_SDOT_PK") && atoi(getenv("GGML_SDOT_PK")) == 0); return v; }
 static bool pk_moe_on() { static const bool v = pk_on() && !(getenv("GGML_SDOT_PK_MOE") && atoi(getenv("GGML_SDOT_PK_MOE")) == 0); return v; }
 static int pk_tg() {   // largest token group (tokens per register block), 4..12
@@ -2246,6 +2271,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
 
     // dense prefill on kern_p: records in balanced token groups (one barrier), then (tile pair, token group) blocks. Each CMG owns
     // a quarter of the tiles (where sdot_numa_place put them); its threads split them 2-D (tile pairs x token groups, pick_split).
+    // (pkprof: see GGML_PK_PROF in mul_mat_pk)
     // the pre-unpacked copy of a dense q4 tensor (GGML_SDOT_PK_U8), built on its first prefill call by all threads together
     static const uint8_t * pk_u8_get(struct ggml_compute_params * params, const ggml_tensor * src0, int64_t N, int64_t nb) {
         const void * key = src0->data;
@@ -2314,6 +2340,9 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             const int64_t i13 = t / (ne11 * ne12), i12 = (t / ne11) % ne12, i11 = t % ne11;
             return (const float *) ((const char *) src1->data + i11 * src1->nb[1] + i12 * src1->nb[2] + i13 * src1->nb[3]);
         };
+        // GGML_PK_PROF=1: per (K, M) shape, thread 0's quantize and barrier time and every thread's compute time, printed at exit
+        pkprof::slot * prs = pkprof::on() ? pkprof::get(K, M, up != nullptr) : nullptr;
+        const uint64_t pt0 = prs ? pkprof::tick() : 0;
         // 1. quantize: T x nb blocks split evenly over the threads, token by token (q4_g64: whole 64-blocks where the range allows)
         {
             const int64_t items = T * nb, i0 = items * ith / nth, i1 = items * (ith + 1) / nth;
@@ -2329,7 +2358,11 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 for (; b < bh; b++) quant_rec_m(g64, xt + b * 32, base + b * bst, b);
             }
         }
+        const uint64_t pt1 = prs ? pkprof::tick() : 0;
         ggml_barrier(params->threadpool);
+        const uint64_t pt2 = prs ? pkprof::tick() : 0;
+        struct pk_done { pkprof::slot * s; uint64_t t2; int ith, nth; uint64_t q, b; ~pk_done() { if (s) pkprof::add(s, ith, nth, q, b, pkprof::tick() - t2); } }
+            pkd { prs, pt2, ith, nth, pt1 - pt0, pt2 - pt1 };
 
         // 2. CMG groups over the tiles (one group over all threads when that is >= 15% cheaper in work items per thread, as the old
         // path: few-tile matmuls such as K8192 M260), then pick_split within the group over tile pairs x token groups

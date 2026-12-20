@@ -1147,6 +1147,77 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsWY)
+  # dsWX: rollback (LLAMA_N_RS_SEQ=1, set by server MTP) cut pp2048 890 -> 565 tok/s: the fused DCONV was off under replay
+  # (concat + transpose CONT + SSM_CONV: 2.1 s vs 0.12 s) and the GDN replay op ran the row form (1.39 s vs 0.51 s). New:
+  # LLAMA_DCONV_RP (DCONV_CAUSAL with the window gathered from [window | pending]) and GGML_GDN_COLS_RP (column form after the
+  # pending tokens). (1) test-gdn (replay cases T 16/33/200 added); (2) pp2048 unset / RS1 new / RS1 old / unset; (3) KLD
+  # -ub 512 vs unset: RS1 old, RS1 new; (4) op profile RS1 new (top 12)                                                   ~25 min
+  echo "== test-gdn"; timeout -s KILL 600 $B/test-gdn 2>&1 | grep -E "replay|FAIL|ALL" | grep -vE "^GDN .*keep.* OK$" | tail -n 14 | sed 's/^/   /'
+  pp() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  OLD="LLAMA_N_RS_SEQ=1 LLAMA_DCONV_RP=0 GGML_GDN_COLS_RP=0"
+  echo "== pp2048 -ub 1024"
+  printf "   %-34s " unset; pp GGML_X=0
+  printf "   %-34s " "RS_SEQ=1 new"; pp LLAMA_N_RS_SEQ=1
+  printf "   %-34s " "RS_SEQ=1 DCONV_RP=1 COLS_RP=0"; pp LLAMA_N_RS_SEQ=1 GGML_GDN_COLS_RP=0
+  printf "   %-34s " "RS_SEQ=1 DCONV_RP=0 COLS_RP=1"; pp LLAMA_N_RS_SEQ=1 LLAMA_DCONV_RP=0
+  printf "   %-34s " "RS_SEQ=1 old"; pp $OLD
+  printf "   %-34s " unset; pp GGML_X=0
+  D=/tmp/dswy-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 --chunks 8"
+  out=$(mktemp); env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld > $out 2>&1
+  grep -E "Final estimate" $out | sed 's/.*Final/== base (no rollback): Final/'; rm -f $out
+  for e in "$OLD" "LLAMA_N_RS_SEQ=1"; do
+    out=$(mktemp); env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence > $out 2>&1
+    echo "-- $e"; grep -E "Mean +KLD|Maximum KLD|Same top p" $out | sed 's/  */ /g; s/^/     /'; grep -qE "Mean +KLD" $out || tail -n 6 $out | sed 's/^/     /'; rm -f $out; done
+  rm -rf $D
+  echo "== op profile pp2048 -ub 1024 LLAMA_N_RS_SEQ=1 new (top 12)"
+  env LLAMA_N_RS_SEQ=1 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 2 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|op\[type/ || (L[j] ~ /,pp\]/ && k++ < 12)) print L[j]}' | cut -c1-170 ;;
+dsWZ)
+  # server MTP d1 after the rollback prefill fix (dsWY): no-spec vs MTP d1 new vs MTP d1 old paths (prompt ~490 vs ~830 before),
+  # server-bench requests 2/4/5/6 and greedy reply overlap vs no-spec                                                     ~20 min
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] && [ -n "$MTL" ] || { echo "model or drafter missing"; exit 0; }
+  D=/tmp/dswz-$$; mkdir -p $D; head -c 8000 README.md > $D/p.txt
+  srv() { local nm=$1 ev="$2"; shift 2; local port=$((18000 + RANDOM % 2000)); local log=$D/$nm.log
+    (unset LLAMA_ARG_LOAD_MODE; exec env $ev GGML_SDOT_NUMA_MOVE=1 $B/bin/llama-server -m $ML $PIN -c 8192 -b 2048 -ub 1024 -bs --parallel 1 --host 127.0.0.1 --port $port "$@") > $log 2>&1 &
+    local pid=$!
+    python3 -c "
+import time, urllib.request, sys
+for i in range(900):
+    try:
+        if urllib.request.urlopen('http://127.0.0.1:$port/health', timeout=2).status == 200: sys.exit(0)
+    except Exception: pass
+    time.sleep(1)
+sys.exit(1)" || { echo "== $nm: server did not come up"; tail -n 8 $log | sed 's/^/   /'; kill $pid 2>/dev/null; wait $pid 2>/dev/null; return; }
+    echo "== server $nm ($ev $*)"
+    timeout -s KILL 1200 python3 a64fx/tools/server-bench.py http://127.0.0.1:$port $D/p.txt 128 $D/$nm.json | grep -E "^   (2|4|5|6) "
+    grep -iE "draft acceptance" $log | tail -n 2 | cut -c1-170 | sed 's/^/   log: /'
+    kill $pid 2>/dev/null; wait $pid 2>/dev/null; }
+  srv nospec GGML_X=0
+  srv mtp-d1-new GGML_X=0 -md $MTL --spec-type draft-mtp --spec-draft-n-max 1
+  srv mtp-d1-old "LLAMA_DCONV_RP=0 GGML_GDN_COLS_RP=0" -md $MTL --spec-type draft-mtp --spec-draft-n-max 1
+  srv mtp-d2-new GGML_X=0 -md $MTL --spec-type draft-mtp --spec-draft-n-max 2
+  echo "== greedy replies vs no-spec (chars in common, requests 2/4)"
+  python3 - $D <<'PY'
+import json, sys, glob
+d = sys.argv[1]; ref = json.load(open(d + "/nospec.json"))
+for f in sorted(glob.glob(d + "/mtp-*.json")):
+    r = json.load(open(f)); out = []
+    for i in (1, 3):
+        a, b = ref[i]["text"], r[i]["text"]; n = 0
+        while n < min(len(a), len(b)) and a[n] == b[n]: n += 1
+        out.append("%d/%d" % (n, len(a)))
+    print("   %s: %s" % (f.split("/")[-1], " ".join(out)))
+PY
+  rm -rf $D ;;
+dsXA)
+  # dense q4_g64 prefill matmuls (kern_p, mul_mat_pk): K=2048 M=512 T=1024 runs at ~4.8 TOPS vs ~10 for M=12288 (dsWS/dsWX
+  # profiles: 295 calls, 0.12 s per pp2048). GGML_PK_PROF=1 splits each call into thread 0's activation quantize, the barrier
+  # wait and the tile compute (mean thread / thread 0), per (K, M) shape. pp2048 -ub 1024 and pp512 -ub 512                ~8 min
+  for a in "-p 2048 -b 2048 -ub 1024" "-p 512 -b 512 -ub 512"; do echo "== GGML_PK_PROF=1 $a"
+    env GGML_PK_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH $a -n 0 -r 1 2>&1 >/dev/null | grep -A40 "GGML_PK_PROF" | grep -E "GGML_PK_PROF|K=" | sed 's/^/   /'; done ;;
 dsWX)
   # dsWW: a Q4_G64 drafter changes nothing (server MTP d1 prompt 493 vs 488 tok/s with Q4_0; no-spec 828): the prompt loss is
   # not the drafter's format. MTP also turns on recurrent-state rollback in the target (n_rs_seq > 0, rs_replay: the GDN layers

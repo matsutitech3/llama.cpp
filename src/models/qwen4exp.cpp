@@ -1947,6 +1947,39 @@ ggml_tensor * llama_model_qwen4exp::graph::build_dconv(
         int                  il) {
     const int64_t n_seqs       = ubatch.n_seqs;
     const int64_t n_seq_tokens = ubatch.n_seq_tokens;
+    // rollback by replay (LLAMA_N_RS_SEQ, server MTP): a ubatch that commits (more tokens than the kept pending ones) reads the
+    // conv window after the pending tokens from the [window | pending] history and stores its own last hist tokens as the new
+    // window. LLAMA_DCONV_RP=0 keeps the separate concat / transpose / ssm_conv nodes (dsWX: 1.9 s vs 0.12 s per pp2048).
+    static const bool dconv_rp = !(getenv("LLAMA_DCONV_RP") && atoi(getenv("LLAMA_DCONV_RP")) == 0);
+    if (cparams.fused_dconv && dconv_rp && cparams.rs_replay && inp->has_rep && hist >= 1 && n_seq_tokens >= hist &&
+            n_seq_tokens > (int64_t) cparams.n_rs_seq + 1) {
+        const int64_t n_hist = hist + cparams.n_rs_seq + 1;
+        if (conv_states_all->ne[0] == channels * n_hist) {
+            ggml_tensor * win_cols = hist == inp->rep_cols_r->ne[0] ? inp->rep_cols_r : inp->rep_cols_p;
+            if (win_cols && win_cols->ne[0] == hist) {
+                auto it = rs_rows.find(conv_states_all);
+                if (it == rs_rows.end()) {
+                    it = rs_rows.emplace(conv_states_all, build_rs(inp, conv_states_all, conv_states_all->ne[0], n_seqs)).first;
+                }
+                ggml_tensor * h     = ggml_reshape_3d(ctx0, it->second, channels, n_hist, n_seqs);
+                ggml_tensor * state = ggml_cont(ctx0, ggml_transpose(ctx0, ggml_get_rows(ctx0, h, win_cols)));   // [hist, channels, seqs]
+                cb(state, "conv_state_rp", il);
+                ggml_tensor * x3 = (x->ne[0] == channels && x->ne[1] == n_seq_tokens && x->ne[2] == n_seqs) ? x
+                                 : ggml_reshape_3d(ctx0, x, channels, n_seq_tokens, n_seqs);
+                ggml_tensor * y  = ggml_dconv_causal(ctx0, state, x3, w, dilation, apply_silu);
+                res->add_fused_node({LLM_FUSED_OP_DCONV_CAUSAL, y, il});
+                ggml_build_forward_expand(gf, y);   // before the store into the same cells (see below)
+                // the new window: the last hist tokens, channels first as the replay history stores them
+                ggml_tensor * tail = ggml_view_3d(ctx0, x3, channels, hist, n_seqs, x3->nb[1], x3->nb[2],
+                        (size_t) (n_seq_tokens - hist) * x3->nb[1]);
+                ggml_tensor * hist_all = ggml_reshape_3d(ctx0, conv_states_all, channels, n_hist, conv_states_all->ne[1]);
+                ggml_tensor * hist_dst = ggml_view_3d(ctx0, hist_all, channels, hist, n_seqs, hist_all->nb[1], hist_all->nb[2],
+                        inp->mctx->get_head() * hist_all->nb[2]);
+                ggml_build_forward_expand(gf, ggml_cpy(ctx0, tail, hist_dst));
+                return y;
+            }
+        }
+    }
     if (!cparams.fused_dconv || cparams.rs_replay || cparams.n_rs_seq != 0 || n_seq_tokens < hist || hist < 1) {
         return nullptr;
     }

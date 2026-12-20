@@ -149,6 +149,8 @@ int main() {
         bad += run(128, 32, 16, 17, 2, 1, 0, false, 5);
         for (int T : {64, 130, 200}) for (int nth : {8, 5}) bad += run(128, 32, 16, T, 1, 1, 0, false, nth);   // chunked form
         bad += run(64, 8, 4, 100, 1, 1, 0, false, 3);
+        for (int T : {16, 33, 200}) for (int nth : {8, 5}) bad += run(128, 32, 16, T, 3, 1, 1, false, nth);   // replay, column form
+        bad += run(64, 8, 4, 40, 3, 1, 1, false, 3);
         printf("%s\n", bad ? "SOME FAILED" : "ALL OK");
         return bad;
     }
@@ -162,6 +164,7 @@ int main() {
         bad += run(64, 8, 4, 3, 2, 1, 0, false, nth);
         for (int T : {1, 2, 4, 5}) bad += run(128, 32, 16, T, 2, 3, 0, false, nth);
         for (int T : {1, 3, 5}) for (int keep = 0; keep < 2; keep++) bad += run(128, 32, 16, T, 3, 1, 1, keep, nth);
+        for (int T : {16, 33, 200}) bad += run(128, 32, 16, T, 3, 1, 1, false, nth);   // replay, column form
     }
     printf("%s\n", bad ? "SOME FAILED" : "ALL OK");
     return bad;
