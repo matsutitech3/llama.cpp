@@ -1,0 +1,57 @@
+== node fx06.cloud.r-ccs.riken.jp part dsWG commit 98acdec batch q029 (4 parallel parts): threshold top-k from exp-smalln (GGML_CPU
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:19 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3023dfe8-770a8b080-6b24743a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 459111 s ago)
+== stage: untimed load took 30 s
+== test-hcmix GGML_HC_PP_SIGB=1
+   HASH T=64 nth=1 5717477de23e11f4
+   HASH T=64 nth=12 62be858211166228
+   HASH T=64 nth=48 108b8320ac269b74
+   HCMIX_BENCH T=64 E=2048 hc=4 n_lo=256 nth=48: graph 220.0 us, op 196.7 us per call (both include one graph launch)
+   HASH T=1024 nth=1 1829dd0f3d43208a
+   HASH T=1024 nth=12 506b4207fc23b043
+   HASH T=1024 nth=48 98c8645b9a3bff3d
+   HCMIX_BENCH T=1024 E=2048 hc=4 n_lo=256 nth=48: graph 2854.8 us, op 2066.9 us per call (both include one graph launch)
+   ALL OK
+== test-hcmix GGML_HC_PP_SIGB=0
+   HASH T=64 nth=1 5717477de23e11f4
+   HASH T=64 nth=12 62be858211166228
+   HASH T=64 nth=48 108b8320ac269b74
+   HCMIX_BENCH T=64 E=2048 hc=4 n_lo=256 nth=48: graph 216.2 us, op 195.8 us per call (both include one graph launch)
+   HASH T=1024 nth=1 1829dd0f3d43208a
+   HASH T=1024 nth=12 506b4207fc23b043
+   HASH T=1024 nth=48 98c8645b9a3bff3d
+   HCMIX_BENCH T=1024 E=2048 hc=4 n_lo=256 nth=48: graph 2844.5 us, op 2085.3 us per call (both include one graph launch)
+   ALL OK
+== hc node phases GGML_HC_PP_SIGB=1 (pp2048 -ub 1024)
+   GGML_HC_PP_PROF: 316 calls, 1024 tokens per call; per call, mean / slowest thread busy (us):
+      rms+records        320.8     344.4
+      down/inject        406.0     473.5
+      silu+inject         20.5      23.0
+      up+gate+mean       832.8     869.1
+== hc node phases GGML_HC_PP_SIGB=0 (pp2048 -ub 1024)
+   GGML_HC_PP_PROF: 316 calls, 1024 tokens per call; per call, mean / slowest thread busy (us):
+      rms+records        321.6     346.2
+      down/inject        402.3     468.7
+      silu+inject         19.8      21.4
+      up+gate+mean       814.7     856.8
+== pp -p 8192 -b 8192 -ub 1024 -r 2
+   GGML_HC_PP_SIGB=1  698.0 tok/s
+   GGML_HC_PP_SIGB=0  709.6 tok/s
+   GGML_HC_PP_SIGB=1  626.7 tok/s
+== pp -p 4096 -b 4096 -ub 1024 -r 2
+   GGML_HC_PP_SIGB=1  826.0 tok/s
+   GGML_HC_PP_SIGB=0  825.3 tok/s
+   GGML_HC_PP_SIGB=1  647.7 tok/s
+== pp -p 2048 -b 2048 -ub 1024 -r 3
+   GGML_HC_PP_SIGB=1  887.4 tok/s
+   GGML_HC_PP_SIGB=0  887.5 tok/s
+   GGML_HC_PP_SIGB=1  886.3 tok/s
+== pp -p 512 -b 512 -ub 512 -r 3
+   GGML_HC_PP_SIGB=1  920.0 tok/s
+   GGML_HC_PP_SIGB=0  922.5 tok/s
+   GGML_HC_PP_SIGB=1  920.6 tok/s
+== done

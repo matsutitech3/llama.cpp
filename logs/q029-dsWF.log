@@ -1,0 +1,40 @@
+== node fx05.cloud.r-ccs.riken.jp part dsWF commit 98acdec batch q029 (4 parallel parts): threshold top-k from exp-smalln (GGML_CPU
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 488948 s ago)
+== stage: untimed load took 29 s
+== test-topk GGML_CPU_TOPK_FAST=1: HASH 7541eef165d5d848 n=8192 rows=1024 k=512 nth=48: 1293.9 us per call n=8192 rows=1024 k=2048 nth=48: 4300.8 us per call ALL OK 
+== test-topk GGML_CPU_TOPK_FAST=0: HASH 7541eef165d5d848 n=8192 rows=1024 k=512 nth=48: 4933.5 us per call n=8192 rows=1024 k=2048 nth=48: 12201.8 us per call ALL OK 
+== pp -p 8192 -b 8192 -ub 1024 -r 2
+   GGML_CPU_TOPK_FAST=1  732.0 tok/s
+   GGML_CPU_TOPK_FAST=0  730.0 tok/s
+   GGML_CPU_TOPK_FAST=1  731.7 tok/s
+== pp -p 4096 -b 4096 -ub 1024 -r 2
+   GGML_CPU_TOPK_FAST=1  824.4 tok/s
+   GGML_CPU_TOPK_FAST=0  807.5 tok/s
+   GGML_CPU_TOPK_FAST=1  825.4 tok/s
+== pp -p 2048 -b 2048 -ub 1024 -r 3
+   GGML_CPU_TOPK_FAST=1  885.6 tok/s
+   GGML_CPU_TOPK_FAST=0  885.8 tok/s
+   GGML_CPU_TOPK_FAST=1  887.0 tok/s
+== pp -p 512 -b 512 -ub 512 -r 3
+   GGML_CPU_TOPK_FAST=1  921.1 tok/s
+   GGML_CPU_TOPK_FAST=0  921.3 tok/s
+   GGML_CPU_TOPK_FAST=1  924.6 tok/s
+== op profile pp8192 -ub 1024 GGML_CPU_TOPK_FAST=1 (TOP_K lines)
+=== GGML_OP_PROF (thread 0): compute 20109.0 ms, barrier-wait 1409.4 ms ===
+TOP_K[f32,pp]                                                                      332.8       4.8     150    2251.1   0.00       3
+TOP_K_MASK[f16,pp]                                                                  91.9       4.3     150     641.1   0.00      27
+== op profile pp8192 -ub 1024 GGML_CPU_TOPK_FAST=0 (TOP_K lines)
+=== GGML_OP_PROF (thread 0): compute 19708.8 ms, barrier-wait 1394.7 ms ===
+TOP_K[f32,pp]                                                                      397.4       5.0     150    2682.9   0.00       3
+TOP_K_MASK[f16,pp]                                                                  92.0       4.3     150     641.6   0.00      27
+== base (GGML_CPU_TOPK_FAST=0): Final estimate: PPL = 6.8047 +/- 0.46502
+-- GGML_CPU_TOPK_FAST=1
+     chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p
+     Mean KLD: -0.000000 ± 0.000000
+     Maximum KLD: 0.000054
+     Same top p: 100.000 ± 0.000 %
+== done
