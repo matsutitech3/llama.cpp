@@ -1147,6 +1147,20 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsXE)
+  # dsXD: in isolation (bench-mm, cold, launch included) every small matvec costs 36-41 us; in the model q_proj (2 MB) takes 9 us
+  # but k_proj (0.5 MB, same input, just before it) 40 us: context. (1) timeline of one decode graph (GGML_TL), the nodes around
+  # the bf16 matvecs: previous nodes, thread arrival skew, work spread; (2) tg64 d0 with GGML_SDOT_SK_MIN=0 / 256 (k_proj on
+  # the tile path) and its decode op profile bf16 lines                                                                    ~12 min
+  D=/tmp/dsxe-$$; mkdir -p $D
+  GGML_TL=40 GGML_TL_FILE=$D/tl.csv GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 48 -r 1 > /dev/null 2>$D/err; grep "GGML_TL" $D/err | head -n 1 | sed 's/^/   /'
+  echo "== timeline around MUL_MAT[bf16]"; python3 a64fx/tools/tl-analyze.py around $D/tl.csv "MUL_MAT[bf16]" 2>&1 | head -n 40 | sed 's/^/   /'
+  echo "== timeline around q4_g64 K=2048 M=512 matvecs (attn k/v) for comparison"; python3 a64fx/tools/tl-analyze.py around $D/tl.csv "MUL_MAT[q4_g64] " 2>&1 | tail -n 1 | sed 's/^/   /'
+  rm -rf $D
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0"; for e in GGML_X=0 GGML_SDOT_SK_MIN=256 GGML_X=0 GGML_SDOT_SK_MIN=256; do printf "   %-22s " "${e/GGML_X=0/defaults}"; tg $e; done
+  echo "== op profile tg64 d0 GGML_SDOT_SK_MIN=256 (bf16 lines)"
+  env GGML_SDOT_SK_MIN=256 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 64 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /per decode graph|bf16/ && L[j] ~ /tg\]|graph/) print L[j]}' | cut -c1-170 ;;
 dsXD)
   # decode: the indexer k_proj (bf16 K=2048 M=128, converted to SDOT q8 tiles, 0.5 MB) takes ~41 us per call in the model at
   # T=1 (13 GB/s; 10 per token, ~0.4 ms of ~11 ms) but 9.7 us at T=2, and q_proj (M=512, 2 MB) 8.9 us. Kernel or context?

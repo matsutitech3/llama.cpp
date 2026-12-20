@@ -2097,7 +2097,10 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             const int G = 4, gsz = nth / G, g = ith / gsz, w = ith % gsz;
             int64_t glo, ghi; group_range(N, G, g, glo, ghi);
             const int64_t ng = ghi - glo;
-            if (ng > 0 && ((ng * nb + gsz - 1) / gsz) * 115 < ((ng + gsz - 1) / gsz) * nb * 100) {
+            // GGML_SDOT_SK_MIN=U (default 0): a CMG range of fewer than U (tile, block) units takes the tile path instead (dsXD: the
+            // indexer k_proj, 2 tiles x 64 blocks per CMG, 40 us in the model vs 9 us for q_proj's 8 tiles)
+            static const int64_t sk_min = getenv("GGML_SDOT_SK_MIN") ? atoll(getenv("GGML_SDOT_SK_MIN")) : 0;
+            if (ng > 0 && ng * nb >= sk_min && ((ng * nb + gsz - 1) / gsz) * 115 < ((ng + gsz - 1) / gsz) * nb * 100) {
                 const int64_t U = ng * nb;
                 const bool g64 = sdot_is_g64(src0);   // q4_g64: segments start on even blocks (pairs share one epilogue)
                 auto ustart = [&](int ww) { const int64_t v = U * ww / gsz; return g64 ? v & ~(int64_t) 1 : v; };

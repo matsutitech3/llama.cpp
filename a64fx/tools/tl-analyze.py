@@ -252,9 +252,41 @@ def chk(a_path, b_path, tol=1e-4):
                 print(f"   {k[:34]:34s} {a[1][:16]:16s} {a[5]:16s} {rel(a[2], b[2]):9.2e} {rel(a[3], b[3]):9.2e} {rel(a[4], b[4]):9.2e}")
     print(f"   {bad} of {len(common)} named nodes differ beyond {tol}")
 
+def around(path, pat):
+    """Nodes whose op[src0type] or name contains pat: the 2 nodes before them, the arrival skew of the threads (t0 - previous
+    node's last barrier exit), work min / median / max and thread 0's work, span; then the mean over the matching nodes."""
+    rows = list(csv.DictReader(l for l in open(path) if not l.startswith('#')))
+    nodes = defaultdict(list)
+    for r in rows: nodes[int(r['node'])].append(r)
+    order = sorted(nodes, key=lambda n: max(float(r['t2_us']) for r in nodes[n]))
+    end = {n: max(float(r['t2_us']) for r in nodes[n]) for n in order}
+    def desc(n):
+        r0 = nodes[n][0]
+        return '%s%s %s %sx%s' % (r0['op'], '[' + r0['src0type'] + ']' if r0['op'].startswith('MUL_MAT') else '', r0['name'][:28], r0['ne0'], r0['ne1'])
+    hits = [i for i, n in enumerate(order) if pat in desc(order[i])]
+    acc = defaultdict(list)
+    for i in hits[:12]:
+        n = order[i]; pe = end[order[i - 1]] if i > 0 else 0.0
+        rs = nodes[n]
+        arr = sorted(float(r['t0_us']) - pe for r in rs); w = sorted(float(r['t1_us']) - float(r['t0_us']) for r in rs)
+        w0 = [float(r['t1_us']) - float(r['t0_us']) for r in rs if r['ith'] == '0']
+        span = end[n] - pe
+        print('-- %s   span %.1f us' % (desc(n), span))
+        for j in (2, 1):
+            if i - j >= 0:
+                m = order[i - j]; ps = end[order[i - j - 1]] if i - j > 0 else 0.0
+                print('     prev-%d: %-60s span %.1f us' % (j, desc(m), end[m] - ps))
+        print('     arrival skew us: min %.1f med %.1f max %.1f | work us: min %.1f med %.1f max %.1f | thread 0 work %.1f | threads %d'
+              % (arr[0], arr[len(arr)//2], arr[-1], w[0], w[len(w)//2], w[-1], w0[0] if w0 else -1, len(rs)))
+        for k, v in (('span', span), ('arr_max', arr[-1]), ('w_max', w[-1]), ('w0', w0[0] if w0 else 0)): acc[k].append(v)
+    if acc:
+        print('== mean over %d matching nodes: ' % len(acc['span']) + '  '.join('%s %.1f' % (k, sum(v)/len(v)) for k, v in acc.items()))
+
 if __name__ == '__main__':
     if sys.argv[1] == 'tl':
         tl(sys.argv[2])
+    elif sys.argv[1] == 'around':
+        around(sys.argv[2], sys.argv[3])
     elif sys.argv[1] == 'tldiff':
         tldiff(sys.argv[2], sys.argv[3])
     elif sys.argv[1] == 'chk':
