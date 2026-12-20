@@ -14,3 +14,4 @@ date	tag	what	pp512	pp2048_ub1024	pp4096_ub1024	pp8192_ub1024	verdict
 2026-12-20	dsWF	threshold top-k for the indexer (GGML_CPU_TOPK_FAST=1)	922.9	886.3	824.9	731.9	accepted (KLD 0; pp4096 +2.1% vs 807.5 same node)
 2026-12-20	dsWG	hc epilogue sigmoids batched (GGML_HC_PP_SIGB=1)	920.3	886.9			rejected (up phase 833 vs 815 us; bit-identical)
 2026-12-20	dsWH	PLE direct reads 512 B (GGML_GETROWS_DIO_BLK=512)	921.0	874.6	824.6	723.6	rejected (GET_ROWS 79 vs 78 ms: read-count bound)
+2026-12-20	dsWY/dsXC	rollback prefill (LLAMA_N_RS_SEQ=1): DCONV_RP + GDN COLS_RP, default on	pp2048 876.1/877.1 vs no rollback 888.6/889.7 (old rollback 565.9); KLD 0 at c512 and c4096 (old path 0.048 / 0.021)
