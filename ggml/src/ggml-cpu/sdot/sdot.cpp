@@ -3412,6 +3412,7 @@ struct ggml_sdot_moe_ctx {
     // one 256 B line per thread: partials and their tile numbers (were packed: 21 threads' tile numbers per line, written by all CMGs)
     struct alignas(256) hpl { float v[3][16]; int t[3]; } hp[256];
     alignas(256) float hfull[64][16];   // down tiles computed whole by one thread
+    alignas(256) float hlov[4][1024];   // GGML_HC_RED_CMG: the CMG's reduced, SiLU'd lo vector
     // the same for the hc mix of 2..4 tokens at once (hc_mix_core_nt: verify passes)
     struct alignas(256) hplt { float v[4][3][16]; int t[3]; } hpt[256];
     alignas(256) float hfullt[4][64][16];
@@ -4254,8 +4255,16 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
 
     // every thread reduces the down tiles itself (17 x a few partial vectors) and applies silu(v / hc) to the lo rows: no second sync.
     // Thread 0 writes the raw inject logits.
-    alignas(256) float lov[1024];
-    for (int64_t t = 0; t < ND; t++) {
+    alignas(256) float lov_own[1024];
+    // GGML_HC_RED_CMG=1: the CMG's threads split the ND tiles and reduce each once into the CMG's shared lo vector, then a CMG-only
+    // sync (every thread reduced all 17 tiles, ~51 partial lines from other CMGs per thread: dsXS reduce + silu ~5.7 us per mix)
+    static const bool red_cmg = getenv("GGML_HC_RED_CMG") && atoi(getenv("GGML_HC_RED_CMG")) != 0;
+    const bool rc = red_cmg && c->G * c->gsz == nth && c->G <= 4 && n_lo <= 1024;
+    const int rg = rc ? ith / c->gsz : 0, rw = rc ? ith % c->gsz : 0;
+    float * lov = rc ? c->hlov[rg] : lov_own;
+    const int64_t t_lo = rc ? ND * rw / c->gsz : 0, t_hi = rc ? ND * (rw + 1) / c->gsz : ND;
+    const bool inj_w = rc ? rg == 0 : ith == 0;   // one writer of the raw inject logits
+    for (int64_t t = t_lo; t < t_hi; t++) {
         v_f32 acc = svdup_n_f32(0.0f);
         // start at the first thread whose range can reach tile t (ustart(w) <= t * nbd, with the g64 even rounding): ~3 contributors
         // per tile instead of scanning from thread 0 (dsSL: 8.2 us of remote-line reads per thread per call)
@@ -4275,10 +4284,11 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
             for (int r = 0; r < 16; r++) {
                 const int64_t row = t * 16 + r;
                 if (row < n_lo) { const float z = v[r] / (float) hc; lov[row] = z / (1.0f + expf(-z)); }
-                else if (row < n_lo + hc && ith == 0) out[E + (row - n_lo)] = v[r];
+                else if (row < n_lo + hc && inj_w) out[E + (row - n_lo)] = v[r];
             }
         }
     }
+    if (rc) moe_engine::wait(c->cbar[rg], c->gsz);
 
     HP(13);
     // up matmul + gated mean: element groups of 16, the hc gate tiles of a group computed together, mixed written directly
