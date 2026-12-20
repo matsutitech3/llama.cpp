@@ -1,0 +1,60 @@
+== node fx05.cloud.r-ccs.riken.jp part dsWX commit 97cf1dc dsWW: Q4_G64 drafter no help (prompt 493 vs 488); q041 dsWX: does n_rs_s
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 517733 s ago)
+== stage: untimed load took 43 s
+== pp2048 -ub 1024
+   unset              890.4 tok/s
+   LLAMA_N_RS_SEQ=1   565.1 tok/s
+   LLAMA_N_RS_SEQ=3   566.4 tok/s
+   unset              890.7 tok/s
+== op profile pp2048 -ub 1024 unset (top 20)
+=== GGML_OP_PROF (thread 0): compute 5506.3 ms, barrier-wait 1272.4 ms ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+MUL_MAT_ID[q4_g64 K=2048 M=512 E=256 used=8 tok=1024,pp]                           787.5      82.5     195    4461.1   3.85      34
+GATED_DELTA_NET[f32 ne=4096x1152x1x1,pp]                                           510.7     310.9     150    5476.9   0.00       4
+MUL_MAT[q4_g64 K=2048 M=12288 T=1024,pp]                                           747.6       7.0     150    5030.6  10.25       3
+CUSTOM[f32,pp]                                                                     648.0      29.3     398    1701.9   0.00      27
+SET_ROWS[f32,pp]                                                                     1.0     488.7     200    2448.4   0.00       2
+MUL_MAT_ID[q4_g64 K=512 M=2048 E=256 used=8 tok=1024,pp]                           469.8      12.0     195    2470.9   6.95      61
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=2048 k=f16,pp]                         438.6       2.6      30   14706.9   2.34       0
+GET_ROWS[q4_g64 ne=128x16384x1x1,pp]                                               362.2      16.8       5   75801.4   0.00       0
+MUL_MAT[q4_g64 K=4096 M=2048 T=1024,pp]                                            320.2      11.2     200    1657.2  10.37       3
+MUL_MAT[q4_g64 K=2048 M=8192 T=1024,pp]                                            176.3       9.2      55    3372.4  10.19       3
+GET_ROWS[f16 ne=128x576x1x1,pp]                                                      0.1     155.2      30    5177.7   0.00       0
+DCONV_CAUSAL[f32 ne=8192x1024x1x1,pp]                                              120.6      25.6     155     943.3   0.00      89
+MUL_MAT[q4_g64 K=2048 M=512 T=1024,pp]                                             124.5       6.3     295     443.5   4.84       1
+MUL_MAT[f32 K=2048 M=256 T=1024,pp]                                                116.7       7.6     195     637.5   1.68       3
+DSV4_HC_POST_X[f32 ne=2048x4x1024x1,pp]                                            105.9      16.4     390     313.7   0.00     254
+ADD[f32 ne=2048x1024x1x1,pp]                                                        71.9       2.8    1365      54.7   0.00    1685
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=1024 k=f16,pp]                          65.4       0.7      20    3302.3   5.20       1
+LIGHTNING_INDEXER[f32,pp]                                                           24.8      37.9      50    1255.0   0.00       4
+MUL_MAT[q4_g64 K=512 M=2048 T=1024,pp]                                              52.2       2.9     195     282.7   7.60       2
+MUL[f32 ne=2048x8x1024x1,pp]                                                        42.1       0.7     195     219.7   0.00     611
+== op profile pp2048 -ub 1024 LLAMA_N_RS_SEQ=1 (top 20)
+=== GGML_OP_PROF (thread 0): compute 8284.8 ms, barrier-wait 1253.3 ms ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+GATED_DELTA_NET[f32 ne=4096x1152x1x1,pp]                                          1389.4     283.8     150   11154.8   0.00       2
+CONT[f32,pp]                                                                      1513.4      70.5     260    6092.1   0.00       8
+MUL_MAT_ID[q4_g64 K=2048 M=512 E=256 used=8 tok=1024,pp]                           790.4      85.1     195    4489.6   3.83      34
+MUL_MAT[q4_g64 K=2048 M=12288 T=1024,pp]                                           750.0       6.0     150    5039.9  10.23       3
+CUSTOM[f32,pp]                                                                     661.0      28.0     398    1731.3   0.00      27
+SET_ROWS[f32,pp]                                                                     1.1     543.0     200    2720.3   0.00       2
+MUL_MAT_ID[q4_g64 K=512 M=2048 E=256 used=8 tok=1024,pp]                           469.8      16.5     195    2493.9   6.89      61
+SSM_CONV[f32 ne=8192x1024x1x1,pp]                                                  422.1      40.8     150    3085.8   0.00      22
+GET_ROWS[q4_g64 ne=128x16384x1x1,pp]                                               358.3      20.5       5   75762.4   0.00       0
+MUL_MAT[q4_g64 K=4096 M=2048 T=1024,pp]                                            316.0      16.9     200    1664.5  10.32       3
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=2048 k=f16,pp]                         278.9       3.8      30    9424.4   3.65       0
+MUL_MAT[q4_g64 K=2048 M=8192 T=1024,pp]                                            175.5       9.9      55    3370.5  10.19       3
+MUL_MAT[f16 K=4 M=1 T=8388608,pp]                                                  133.2       0.0       5   26637.6   0.00       0
+MUL_MAT[q4_g64 K=2048 M=512 T=1024,pp]                                             118.5      13.8     295     448.6   4.79       1
+MUL_MAT[f32 K=2048 M=256 T=1024,pp]                                                117.0       6.8     195     634.9   1.69       3
+DSV4_HC_POST_X[f32 ne=2048x4x1024x1,pp]                                            106.7      15.7     390     313.9   0.00     254
+ADD[f32 ne=2048x1024x1x1,pp]                                                        72.2       2.7    1365      54.9   0.00    1680
+IM2COL[f32 ne=4x1024x8192x1,pp]                                                     63.6       3.4       5   13395.4   0.00      13
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=1024 k=f16,pp]                          65.4       0.9      20    3313.2   5.19       1
+LIGHTNING_INDEXER[f32,pp]                                                           24.9      37.9      50    1256.5   0.00       4
+== done
