@@ -25,7 +25,9 @@ setup_res() {
     git -C "$RES" config user.email "autoloop@localhost"
 }
 
-jobs_active() { squeue -u "$USER" -h -o '%i' 2>/dev/null | grep -c . ; }
+# only this loop's own jobs (all named sdot-*): other loops on the account (FP8 Part 3 p3-*, the threadpool effort tp-*) must not
+# hold back the next queue entry
+jobs_active() { squeue -u "$USER" -h -o '%j' 2>/dev/null | grep -c '^sdot-' ; }
 
 push_res() {   # commit whatever changed and push; a failed push is retried next round (the commit stays)
     cd "$RES" || return
@@ -101,4 +103,9 @@ one_round() {
 }
 
 if [ "$1" = "--once" ]; then one_round; exit 0; fi
-while one_round; do sleep 120; done
+SELF=$(readlink -f "$0"); SELF_SUM=$(md5sum < "$SELF")
+while one_round; do
+    sleep 120
+    # the repo was fast-forwarded in one_round: pick up a changed autoloop.sh by re-executing it (state lives in files)
+    if [ -f "$SELF" ] && [ "$(md5sum < "$SELF")" != "$SELF_SUM" ]; then log "autoloop.sh changed: re-exec"; exec bash "$SELF"; fi
+done
