@@ -1147,6 +1147,16 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsXD)
+  # decode: the indexer k_proj (bf16 K=2048 M=128, converted to SDOT q8 tiles, 0.5 MB) takes ~41 us per call in the model at
+  # T=1 (13 GB/s; 10 per token, ~0.4 ms of ~11 ms) but 9.7 us at T=2, and q_proj (M=512, 2 MB) 8.9 us. Kernel or context?
+  # (1) bench-mm (cold, isolated) GGML_SPLITK 1 / 0; (2) tg64 and the bf16 / small dense lines of the decode op profile with
+  # GGML_SPLITK 1 / 0 and GGML_SDOT_SKPFD=16                                                                               ~15 min
+  for k in 1 0; do echo "== bench-mm GGML_SPLITK=$k"; GGML_SPLITK=$k GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $B/bench-mm 48 400 2>&1 | head -n 16 | sed 's/^/   /'; done
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0"; for e in GGML_X=0 GGML_SPLITK=0 GGML_SDOT_SKPFD=16 GGML_X=0; do printf "   %-20s " "${e/GGML_X=0/defaults}"; tg $e; done
+  for e in GGML_X=0 GGML_SPLITK=0; do echo "== op profile tg64 d0 ${e/GGML_X=0/defaults} (dense matvec lines, top 10)"
+    env $e GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 64 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph|op\[type/ || (L[j] ~ /^MUL_MAT\[/ && L[j] ~ /,tg\]/ && k++ < 10)) print L[j]}' | cut -c1-170; done ;;
 dsXB)
   # dsWX/dsWY: FLASH_ATTN_EXT at Nkv 2048 takes 9.4 ms per call with LLAMA_N_RS_SEQ=1 vs 14.7 ms without (Nkv 1024 equal): does
   # rollback change the lightning-indexer mask beyond the first 1024 keys? c=512 KLD (dsWY) cannot see it. KLD at -c 4096
