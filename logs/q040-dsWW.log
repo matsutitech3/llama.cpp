@@ -1,0 +1,39 @@
+== node fx05.cloud.r-ccs.riken.jp part dsWW commit 74ba8b8 dsWV: model-shape mixer_rp failure is old (same with NT 0/1, nth=1 only)
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 515748 s ago)
+== stage: untimed load took 44 s
+   total 1717476
+   drwxrwxr-x 2 satoshi.matsuoka satoshi.matsuoka       4096 Dec 10 15:40 .
+   drwxrwxr-x 7 satoshi.matsuoka satoshi.matsuoka       4096 Dec 19 23:33 ..
+   -rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka 1087188640 Dec 10 15:40 ggml-mtp-Qwen4-35B-A3B-Q4_0.gguf
+   -rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka  240357440 Dec 10 15:41 unsloth-dflash-Qwen4-35B-A3B-Q4_K_M.gguf
+   -rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka  431124544 Dec 10 15:40 unsloth-dflash-Qwen4-35B-A3B-Q8_0.gguf
+== quantize ggml-mtp-Qwen4-35B-A3B-Q4_0.gguf -> Q4_G64 --allow-requantize
+   
+   llama_quantize: quantize time = 12179.60 ms
+   llama_quantize:    total time = 12179.60 ms
+== staging
+   using staged Qwen4-35B-A3B-Q4_G64.gguf
+   using staged ggml-mtp-Qwen4-35B-A3B-Q4_0.gguf
+   staged ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf 1200983712 B in 0.5 s
+== server nospec
+   2 short, greedy                    prompt    10 tok (cached     0)    46.0 tok/s      217 ms | decode  128 tok  94.07 tok/s | wall   1.59 s
+   4 long fresh, greedy               prompt  2225 tok (cached     0)   711.7 tok/s     3126 ms | decode  128 tok  83.24 tok/s | wall   4.68 s
+   5 long fresh again, greedy         prompt  2225 tok (cached     0)   827.8 tok/s     2688 ms | decode  128 tok  83.74 tok/s | wall   4.22 s
+== server mtp-d1-q4_0
+   2 short, greedy                    prompt    10 tok (cached     0)    79.6 tok/s      126 ms | decode  128 tok  85.84 tok/s | wall   1.62 s
+   4 long fresh, greedy               prompt  2225 tok (cached     0)   488.1 tok/s     4559 ms | decode  128 tok  75.25 tok/s | wall   6.27 s
+   5 long fresh again, greedy         prompt  2225 tok (cached     0)   504.2 tok/s     4413 ms | decode  128 tok  75.19 tok/s | wall   6.11 s
+   log: 0.58.537.379 I slot print_timing: id  0 | task 473 | draft acceptance = 0.81429 (   57 accepted /    70 generated), mean len =  1.81
+   log: 1.04.732.237 I slot print_timing: id  0 | task 546 | draft acceptance = 0.59494 (   47 accepted /    79 generated), mean len =  1.59
+== server mtp-d1-q4_g64
+   2 short, greedy                    prompt    10 tok (cached     0)    78.6 tok/s      127 ms | decode  128 tok  85.26 tok/s | wall   1.63 s
+   4 long fresh, greedy               prompt  2225 tok (cached     0)   492.9 tok/s     4514 ms | decode  128 tok  75.73 tok/s | wall   6.21 s
+   5 long fresh again, greedy         prompt  2225 tok (cached     0)   509.3 tok/s     4368 ms | decode  128 tok  75.18 tok/s | wall   6.07 s
+   log: 1.06.531.348 I slot print_timing: id  0 | task 481 | draft acceptance = 0.81429 (   57 accepted /    70 generated), mean len =  1.81
+   log: 1.12.715.801 I slot print_timing: id  0 | task 554 | draft acceptance = 0.54878 (   45 accepted /    82 generated), mean len =  1.55
+== done
