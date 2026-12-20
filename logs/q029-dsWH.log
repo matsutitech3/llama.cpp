@@ -1,0 +1,59 @@
+== node fx07.cloud.r-ccs.riken.jp part dsWH commit 98acdec batch q029 (4 parallel parts): threshold top-k from exp-smalln (GGML_CPU
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx07-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_00:55:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:28 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-e1-770a8b080-6b247445-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 551240 s ago)
+== stage: untimed load took 30 s
+== stage device /dev/mapper/rhel_fx07-root
+   dm-0: logical 512 physical 512 rotational 0 nr_requests 128 scheduler none
+   dm-1: logical 512 physical 512 rotational 0 nr_requests 128 scheduler none
+   nvme0n1: logical 512 physical 512 rotational 0 nr_requests 1023 scheduler [none] mq-deadline kyber bfq 
+== pp -p 8192 -b 8192 -ub 1024 -r 2
+   GGML_GETROWS_DIO_BLK=512   728.1 tok/s
+   GGML_GETROWS_DIO_BLK=4096  729.0 tok/s
+   GGML_GETROWS_DIO_BLK=512   719.0 tok/s
+== pp -p 4096 -b 4096 -ub 1024 -r 2
+   GGML_GETROWS_DIO_BLK=512   825.1 tok/s
+   GGML_GETROWS_DIO_BLK=4096  824.5 tok/s
+   GGML_GETROWS_DIO_BLK=512   824.0 tok/s
+== pp -p 2048 -b 2048 -ub 1024 -r 3
+   GGML_GETROWS_DIO_BLK=512   864.8 tok/s
+   GGML_GETROWS_DIO_BLK=4096  886.3 tok/s
+   GGML_GETROWS_DIO_BLK=512   884.3 tok/s
+== pp -p 512 -b 512 -ub 512 -r 3
+   GGML_GETROWS_DIO_BLK=512   920.9 tok/s
+   GGML_GETROWS_DIO_BLK=4096  922.3 tok/s
+   GGML_GETROWS_DIO_BLK=512   921.0 tok/s
+== op profile pp2048 -ub 1024 GGML_GETROWS_DIO_BLK=512 (GET_ROWS lines)
+=== GGML_OP_PROF (thread 0): compute 5414.1 ms, barrier-wait 334.4 ms ===
+GET_ROWS[q4_g64 ne=128x16384x1x1,pp]                                               387.1       8.2       5   79067.0   0.00       0
+GET_ROWS[f32 ne=524288x1x1x1,tg]                                                     5.7       0.1      60      96.4   0.00      22
+GET_ROWS[f32 ne=1x8x1024x1,pp]                                                       1.0       0.2     195       5.9   0.00       6
+GET_ROWS[f32 ne=24576x1x1x1,tg]                                                      0.4       0.1      60       8.1   0.00      12
+GET_ROWS[q4_g64 ne=2048x1024x1x1,pp]                                                 0.3       0.0       5      59.2   0.00      20
+GET_ROWS[f16 ne=128x1028x1x1,pp]                                                     0.1       0.1      50       4.9   0.00      54
+GET_ROWS[f16 ne=128x576x1x1,pp]                                                      0.1       0.0      30       4.3   0.00      34
+GET_ROWS[f16 ne=128x320x1x1,pp]                                                      0.0       0.0      20       3.4   0.00      24
+GET_ROWS[f32 ne=73728x1x1x1,tg]                                                      0.0       0.0       2      16.5   0.00      18
+GET_ROWS[f32 ne=2048x1x1x1,tg]                                                       0.0       0.0       3       4.7   0.00       2
+GET_ROWS[f32 ne=8192x1x1x1,tg]                                                       0.0       0.0       3       3.7   0.00       9
+GET_ROWS[f32 ne=4x1x1x1,tg]                                                          0.0       0.0       3       3.0   0.00       0
+GET_ROWS                     403.6       436      0.17      0.19     0.0
+== op profile pp2048 -ub 1024 GGML_GETROWS_DIO_BLK=4096 (GET_ROWS lines)
+=== GGML_OP_PROF (thread 0): compute 5337.4 ms, barrier-wait 391.5 ms ===
+GET_ROWS[q4_g64 ne=128x16384x1x1,pp]                                               368.3      21.6       5   77978.8   0.00       0
+GET_ROWS[f32 ne=524288x1x1x1,tg]                                                     5.6       0.0      60      94.6   0.00      22
+GET_ROWS[f32 ne=1x8x1024x1,pp]                                                       1.0       0.1     195       5.9   0.00       6
+GET_ROWS[f32 ne=24576x1x1x1,tg]                                                      0.4       0.0      60       8.1   0.00      12
+GET_ROWS[q4_g64 ne=2048x1024x1x1,pp]                                                 0.3       0.0       5      57.0   0.00      21
+GET_ROWS[f16 ne=128x1028x1x1,pp]                                                     0.1       0.1      50       4.6   0.00      57
+GET_ROWS[f16 ne=128x576x1x1,pp]                                                      0.1       0.0      30       4.3   0.00      34
+GET_ROWS[f16 ne=128x320x1x1,pp]                                                      0.1       0.0      20       3.3   0.00      25
+GET_ROWS[f32 ne=73728x1x1x1,tg]                                                      0.0       0.0       2      16.0   0.00      18
+GET_ROWS[f32 ne=8192x1x1x1,tg]                                                       0.0       0.0       3       4.0   0.00       8
+GET_ROWS[f32 ne=2048x1x1x1,tg]                                                       0.0       0.0       3       4.0   0.00       2
+GET_ROWS[f32 ne=4x1x1x1,tg]                                                          0.0       0.0       3       3.0   0.00       0
+GET_ROWS                     398.0       436      0.17      0.19     0.0
+== done
