@@ -1,5 +1,7 @@
-time    2026-12-20 15:12:55
+time    2026-12-20 15:19:01
 host    login2
-head    ff52660
+head    fe64c51
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
+    538337     fx700          sdot-verify PD       0:00 (Dependency)
+    538336     fx700           sdot-build  R       1:59 fx04
