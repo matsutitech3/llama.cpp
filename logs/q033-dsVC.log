@@ -1,0 +1,33 @@
+== node fx06.cloud.r-ccs.riken.jp part dsVC commit e12a716 decode-depth chart; q033: dsWO (server MTP draft depth 0-3 with -bs) + d
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:19 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3023dfe8-770a8b080-6b24743a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 467240 s ago)
+== stage: untimed load took 45 s
+== staging
+   using staged Qwen4-35B-A3B-Q4_G64.gguf
+   using staged ggml-mtp-Qwen4-35B-A3B-Q4_0.gguf
+== ckpt-off
+   turn 1: prompt  2262 new +     0 reused, prefill   2872.4 ms, gen 128 tok   82.5 tok/s, wall   4.4 s, reply 4369b5b7
+   turn 2: prompt  2287 new +     0 reused, prefill   2703.0 ms, gen 128 tok   83.3 tok/s, wall   4.2 s, reply 844b775e
+   turn 3: prompt  2308 new +     0 reused, prefill   2736.1 ms, gen 128 tok   83.6 tok/s, wall   4.3 s, reply b0d9524f
+   turn 4: prompt  2331 new +     0 reused, prefill   2752.2 ms, gen 128 tok   84.1 tok/s, wall   4.3 s, reply 82c5aa76
+   checkpoints created 0, restored 0, full re-processing 0
+== ckpt-on
+   turn 1: prompt  2262 new +     0 reused, prefill   3009.3 ms, gen 128 tok   82.3 tok/s, wall   4.6 s, reply ab4f1057
+   turn 2: prompt    27 new +  2258 reused, prefill    240.1 ms, gen 128 tok   83.2 tok/s, wall   1.8 s, reply 862a136c
+   turn 3: prompt    40 new +  2281 reused, prefill    270.7 ms, gen 128 tok   83.7 tok/s, wall   1.8 s, reply aaa18d73
+   turn 4: prompt    27 new +  2317 reused, prefill    302.4 ms, gen 128 tok   83.5 tok/s, wall   1.8 s, reply d4919496
+   checkpoints created 0, restored 0, full re-processing 0
+== ckpt-on-spec
+   turn 1: prompt  2262 new +     0 reused, prefill   5007.4 ms, gen 128 tok   69.3 tok/s, wall   6.9 s, reply 88bea6fe
+   turn 2: prompt    27 new +  2258 reused, prefill    260.9 ms, gen 128 tok   74.6 tok/s, wall   2.0 s, reply 932d096b
+   turn 3: prompt    25 new +  2281 reused, prefill    250.7 ms, gen 128 tok   75.5 tok/s, wall   1.9 s, reply c4389d78
+   turn 4: prompt    27 new +  2302 reused, prefill    264.0 ms, gen 128 tok   73.4 tok/s, wall   2.0 s, reply 08b11505
+   checkpoints created 0, restored 0, full re-processing 0
+== replies against the checkpoints-off run
+    ckpt-on.json vs ckpt-off.json: chars in common per turn 270/599 72/552 9/568 19/603
+    ckpt-on-spec.json vs ckpt-off.json: chars in common per turn 71/599 72/552 56/568 19/603
+== done
