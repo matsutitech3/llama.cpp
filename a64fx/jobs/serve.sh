@@ -1,0 +1,69 @@
+#!/bin/bash
+#SBATCH -p fx700 -N 1 --ntasks=1 --cpus-per-task=48 --exclusive -t 00:40:00 -J srv-qwen4
+#SBATCH -o /dev/null
+# Test-production llama-server on one FX700 node for SERVE_MIN minutes (default 30), production settings of the A64FX loop:
+# Qwen4-35B-A3B Q4_G64, 48 threads, -b 2048 -ub 1024 -bs (backend sampling), no MTP, prompt cache + context checkpoints on.
+# Model and PLE table on the node's NVMe. Listens on the node's cluster address with a random API key; reach it from a laptop
+# through the login node with an SSH tunnel (the exact command is written to ~/srv-qwen4.info).
+#   submit:  sbatch ~/llama-sdot/a64fx/jobs/serve.sh          (optional env: SERVE_MIN=60 CTX=65536 PORT=28080)
+#   stop:    scancel -n srv-qwen4
+set -u
+SRC=$HOME/llama-sdot; B=$SRC/build-sdot; M=${MODEL:-$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf}
+MIN=${SERVE_MIN:-30}; CTX=${CTX:-32768}; PORT=${PORT:-$((20000 + RANDOM % 10000))}
+INFO=$HOME/srv-qwen4.info; LOG=$HOME/srv-qwen4-${SLURM_JOB_ID:-x}.log
+exec > "$LOG" 2>&1
+export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores OMP_WAIT_POLICY=active GGML_SDOT_Q4=1 GGML_SDOT_NUMA_MOVE=1
+unset LLAMA_ARG_LOAD_MODE
+echo "starting on $(hostname -f) at $(date '+%F %T'), job ${SLURM_JOB_ID:-?}" > "$INFO"
+
+pick_stage_dir() {   # node-local NVMe (same rule as sdot-verify.sh)
+  local t src fs d
+  for t in $(findmnt -rn -o TARGET 2>/dev/null) /local /scratch /worktmp /tmp; do
+    [ -d "$t" ] || continue
+    src=$(findmnt -rn -o SOURCE -T "$t" 2>/dev/null | head -n1); fs=$(findmnt -rn -o FSTYPE -T "$t" 2>/dev/null | head -n1)
+    case "$fs" in tmpfs|ramfs|lustre|nfs*|overlay|squashfs|proc|sysfs|devtmpfs|cgroup*|autofs|"") continue;; esac
+    case "$src" in /dev/*) ;; *) continue;; esac
+    lsblk -sno NAME "$src" 2>/dev/null | grep -q nvme || continue
+    for d in "$t/$USER/llama-stage" "$t/llama-stage-$USER"; do mkdir -p "$d" 2>/dev/null && [ -w "$d" ] && { echo "$d"; return; }; done
+  done
+}
+SD=$(pick_stage_dir)
+[ -n "$SD" ] || { echo "no node-local NVMe stage dir" | tee -a "$INFO"; exit 1; }
+export LLAMA_STAGE_DIR=$SD
+mkdir -p "$SD/full" "$SD/srvbin"
+ML=$SD/full/$(basename "$M")
+if [ "$(stat -c %s "$M")" != "$(stat -c %s "$ML" 2>/dev/null)" ]; then echo "staging model"; cp "$M" "$ML.tmp" && mv "$ML.tmp" "$ML"; fi
+# private copy of the binaries: a loop build job may rewrite build-sdot while the server runs
+cp -f "$B"/bin/llama-server "$B"/bin/*.so* "$SD/srvbin/" 2>/dev/null; cp -f "$B"/lib/*.so* "$SD/srvbin/" 2>/dev/null
+[ -x "$SD/srvbin/llama-server" ] || { echo "no llama-server in $B/bin" | tee -a "$INFO"; exit 1; }
+export LD_LIBRARY_PATH=$SD/srvbin:${LD_LIBRARY_PATH:-}
+
+KEY=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+NODE=$(hostname -f); ADDR=$(hostname -i | awk '{print $1}')
+"$SD/srvbin/llama-server" -m "$ML" -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto \
+    -c "$CTX" -b 2048 -ub 1024 -bs --parallel 1 --jinja --alias qwen4-35b-a3b \
+    --host "$ADDR" --port "$PORT" --api-key "$KEY" &
+PID=$!
+for i in $(seq 1 600); do
+  curl -s -o /dev/null -w '%{http_code}' "http://$ADDR:$PORT/health" 2>/dev/null | grep -q 200 && break
+  kill -0 $PID 2>/dev/null || { echo "server exited during load; see $LOG" | tee -a "$INFO"; exit 1; }
+  sleep 1
+done
+END=$(date -d "+$MIN min" '+%H:%M')
+cat > "$INFO" <<EOF
+llama-server READY on $NODE ($ADDR:$PORT), job ${SLURM_JOB_ID:-?}, until about $END (scancel -n srv-qwen4 to stop)
+model qwen4-35b-a3b (Q4_G64), ctx $CTX, -ub 1024 -bs, no MTP
+API key: $KEY
+
+Laptop (PowerShell), keep this window open:
+  ssh -i C:\.ssh\rccs_cloud -o IdentitiesOnly=yes -o ServerAliveInterval=30 -N -L 8080:$ADDR:$PORT satoshi.matsuoka@login.cloud.r-ccs.riken.jp
+
+Then, in another window:
+  curl.exe http://127.0.0.1:8080/v1/models -H "Authorization: Bearer $KEY"
+OpenAI-compatible base URL: http://127.0.0.1:8080/v1   (api key: $KEY, model: qwen4-35b-a3b)
+Web UI: http://127.0.0.1:8080   (enter the key when asked)
+log: $LOG
+EOF
+sleep $((MIN * 60))
+kill $PID; wait $PID 2>/dev/null
+echo "stopped at $(date '+%F %T')" >> "$INFO"
