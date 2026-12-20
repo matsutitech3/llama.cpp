@@ -1,0 +1,63 @@
+== node fx02.cloud.r-ccs.riken.jp part dsXE commit 53e7338 GGML_SDOT_SK_MIN (tile path for tiny one-token matvecs); tl-analyze arou
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx02-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-15_20:48:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_09:18:29 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-1ac-770a8b080-6b247bc5-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 433570 s ago)
+== stage: untimed load took 43 s
+   GGML_TL: wrote /tmp/dsxe-2912178/tl.csv (graph 40, 48 threads)
+== timeline around MUL_MAT[bf16]
+   -- MUL_MAT[bf16] indexer_k_raw-3 128x1   span 54.8 us
+        prev-2: CUSTOM l_last-2 2048x4                                       span 92.7 us
+        prev-1: CUSTOM hc_mix_engine-3 2052x1                                span 27.3 us
+        arrival skew us: min -3.6 med -1.5 max 0.2 | work us: min 41.6 med 46.3 max 49.6 | thread 0 work 44.5 | threads 48
+   -- MUL_MAT[bf16] node_186 512x1   span 12.1 us
+        prev-2: SET_ROWS cache_v_l3 (view) 512x256                           span 1.0 us
+        prev-1: FILL node_185 256x1                                          span 4.8 us
+        arrival skew us: min -3.7 med -1.8 max 0.1 | work us: min 6.8 med 7.6 max 9.1 | thread 0 work 7.8 | threads 48
+   -- MUL_MAT[bf16] indexer_k_raw-7 128x1   span 53.4 us
+        prev-2: CUSTOM l_last-6 2048x4                                       span 96.2 us
+        prev-1: CUSTOM hc_mix_engine-7 2052x1                                span 27.8 us
+        arrival skew us: min -3.3 med -1.4 max 0.2 | work us: min 40.3 med 43.8 max 45.2 | thread 0 work 42.4 | threads 48
+   -- MUL_MAT[bf16] node_330 512x1   span 11.4 us
+        prev-2: SET_ROWS cache_v_l7 (view) 512x256                           span 2.4 us
+        prev-1: FILL node_329 256x1                                          span 4.2 us
+        arrival skew us: min -3.2 med -1.5 max 0.1 | work us: min 6.8 med 7.4 max 10.1 | thread 0 work 7.5 | threads 48
+   -- MUL_MAT[bf16] indexer_k_raw-11 128x1   span 43.5 us
+        prev-2: CUSTOM l_last-10 2048x4                                      span 94.4 us
+        prev-1: CUSTOM hc_mix_engine-11 2052x1                               span 25.9 us
+        arrival skew us: min -3.1 med -1.5 max 0.2 | work us: min 36.9 med 39.0 max 41.1 | thread 0 work 37.4 | threads 48
+   -- MUL_MAT[bf16] node_474 512x1   span 12.2 us
+        prev-2: SET_ROWS cache_v_l11 (view) 512x256                          span 2.6 us
+        prev-1: FILL node_473 256x1                                          span 4.3 us
+        arrival skew us: min -3.2 med -1.5 max 0.1 | work us: min 6.7 med 7.6 max 8.7 | thread 0 work 7.9 | threads 48
+   -- MUL_MAT[bf16] indexer_k_raw-15 128x1   span 41.5 us
+        prev-2: CUSTOM l_last-14 2048x4                                      span 86.0 us
+        prev-1: CUSTOM hc_mix_engine-15 2052x1                               span 25.3 us
+        arrival skew us: min -3.1 med -1.5 max 0.2 | work us: min 34.4 med 36.8 max 39.0 | thread 0 work 35.6 | threads 48
+   -- MUL_MAT[bf16] node_618 512x1   span 11.4 us
+        prev-2: SET_ROWS cache_v_l15 (view) 512x256                          span 2.3 us
+        prev-1: FILL node_617 256x1                                          span 4.8 us
+        arrival skew us: min -3.6 med -1.6 max 0.0 | work us: min 6.3 med 7.2 max 10.1 | thread 0 work 9.6 | threads 48
+   -- MUL_MAT[bf16] indexer_k_raw-19 128x1   span 39.7 us
+        prev-2: CUSTOM l_last-18 2048x4                                      span 88.4 us
+        prev-1: CUSTOM hc_mix_engine-19 2052x1                               span 26.1 us
+        arrival skew us: min -3.5 med -1.7 max 0.2 | work us: min 31.7 med 35.0 max 36.7 | thread 0 work 32.7 | threads 48
+   -- MUL_MAT[bf16] node_762 512x1   span 11.7 us
+        prev-2: SET_ROWS cache_v_l19 (view) 512x256                          span 2.6 us
+        prev-1: FILL node_761 256x1                                          span 4.4 us
+        arrival skew us: min -3.3 med -1.6 max 0.1 | work us: min 6.6 med 7.4 max 8.7 | thread 0 work 7.8 | threads 48
+== timeline around q4_g64 K=2048 M=512 matvecs (attn k/v) for comparison
+   == mean over 12 matching nodes: span 20.1  arr_max 0.1  w_max 17.0  w0 14.5
+== tg64 d0
+   defaults               89.96 tok/s
+   GGML_SDOT_SK_MIN=256   91.51 tok/s
+   defaults               92.04 tok/s
+   GGML_SDOT_SK_MIN=256   77.93 tok/s
+== op profile tg64 d0 GGML_SDOT_SK_MIN=256 (bf16 lines)
+=== per decode graph: wall in ggml_graph_compute 15316 us, host gap between graphs 518 us (63 graphs) ===
+=== per decode graph wall: min 10957  p50 11485  p90 11877  max 248598 us ===
+MUL_MAT[bf16 K=2048 M=128 T=1,tg]                                                   24.4       2.9     630      43.2   0.01      12
+MUL_MAT[bf16 K=2048 M=512 T=1,tg]                                                    5.3       0.7     630       9.6   0.22     219
+== done
