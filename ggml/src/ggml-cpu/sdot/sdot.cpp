@@ -990,7 +990,7 @@ static int moe_dyn_ch_gu() { static const int v = getenv("GGML_MOE_PP_CH_GU") ? 
 struct alignas(256) moe_ctr { std::atomic<int64_t> v{0}; char pad[248]; };
 static moe_ctr g_moe_next[8];
 namespace pkprof {
-struct slot { int64_t K, M; bool fused; std::atomic<uint64_t> calls{0}, q{0}, b{0}, csum{0}, cmax{0}; };
+struct slot { int64_t K, M; int kind; std::atomic<uint64_t> calls{0}, q{0}, b{0}, csum{0}, cmax{0}; };   // kind 0 kern_p, 1 kern_p gate+up, 2 one-token stream-K
 static bool on() { static const bool v = getenv("GGML_PK_PROF") && atoi(getenv("GGML_PK_PROF")) != 0; return v; }
 static inline uint64_t tick() { uint64_t t; __asm__ volatile("mrs %0, cntvct_el0" : "=r"(t)); return t; }
 static std::mutex mu; static slot tab[64]; static int n = 0;
@@ -998,15 +998,19 @@ static void dump() {
     uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f)); const double us = 1e6 / (double) f;
     fprintf(stderr, "GGML_PK_PROF (kern_p dense prefill), per call: thread 0 quantize / barrier wait, mean thread / thread 0 compute (us)\n");
     for (int i = 0; i < n; i++) { slot & s = tab[i]; const double c = (double) s.calls.load(); if (c == 0) continue;
-        fprintf(stderr, "   K=%-5lld M=%-6lld%s calls %6.0f  quant %7.1f  barrier %7.1f  compute mean %8.1f  max %8.1f\n", (long long) s.K, (long long) s.M,
-                s.fused ? " gate+up" : "        ", c, s.q.load() * us / c, s.b.load() * us / c, s.csum.load() * us / c, s.cmax.load() * us / c); }
+        if (s.kind == 2)
+            fprintf(stderr, "   K=%-5lld M=%-6lld stream-K T=1 calls %6.0f  thread 0: quant %7.1f  head wait %7.1f  kernel %8.1f | mean thread total %8.1f\n",
+                    (long long) s.K, (long long) s.M, c, s.q.load() * us / c, s.b.load() * us / c, s.cmax.load() * us / c, s.csum.load() * us / c);
+        else
+            fprintf(stderr, "   K=%-5lld M=%-6lld%s calls %6.0f  quant %7.1f  barrier %7.1f  compute mean %8.1f  thread0 %8.1f\n", (long long) s.K, (long long) s.M,
+                s.kind == 1 ? " gate+up" : "        ", c, s.q.load() * us / c, s.b.load() * us / c, s.csum.load() * us / c, s.cmax.load() * us / c); }
 }
-static slot * get(int64_t K, int64_t M, bool fused) {
+static slot * get(int64_t K, int64_t M, int kind) {
     std::lock_guard<std::mutex> lk(mu);
-    for (int i = 0; i < n; i++) if (tab[i].K == K && tab[i].M == M && tab[i].fused == fused) return &tab[i];
+    for (int i = 0; i < n; i++) if (tab[i].K == K && tab[i].M == M && tab[i].kind == kind) return &tab[i];
     if (n == 64) return nullptr;
     if (n == 0) atexit(dump);
-    tab[n].K = K; tab[n].M = M; tab[n].fused = fused; return &tab[n++];
+    tab[n].K = K; tab[n].M = M; tab[n].kind = kind; return &tab[n++];
 }
 // thread 0 counts the call and its quantize / barrier / compute time; every thread adds compute / nth (mean over threads)
 static void add(slot * s, int ith, int nth, uint64_t q, uint64_t b, uint64_t c) {
@@ -2114,12 +2118,20 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 const int64_t u0 = ustart(w), u1 = ustart(w + 1);
                 if (u0 >= u1) return;
                 const int64_t len = u1 - u0, q0 = u0 % nb;
+                // GGML_PK_PROF=1 also times this path per shape: thread 0's quantize, head waits and kernel; every thread's total
+                pkprof::slot * sks = pkprof::on() ? pkprof::get(K, M, 2) : nullptr;
+                const uint64_t st0 = sks ? pkprof::tick() : 0; uint64_t swait = 0;
                 auto quant_blocks = [&](int64_t lo, int64_t hi) {
                     quant_range(g64, (const float *) src1->data, xr, lo, hi);
                 };
                 if (len >= nb) quant_blocks(0, nb);
                 else if (q0 + len <= nb) quant_blocks(q0, q0 + len);
                 else { quant_blocks(q0, nb); quant_blocks(0, q0 + len - nb); }
+                const uint64_t st1 = sks ? pkprof::tick() : 0;
+                struct sk_done { pkprof::slot * s; uint64_t t0, t1; const uint64_t * wt; int ith, nth;
+                    ~sk_done() { if (!s) return; const uint64_t t2 = pkprof::tick();
+                        if (ith == 0) { s->calls++; s->q += t1 - t0; s->b += *wt; s->cmax += (t2 - t1) - *wt; }
+                        s->csum += (t2 - t0) / (uint64_t) nth; } } skd { sks, st0, st1, &swait, ith, nth };
                 const uint8_t * wq = (const uint8_t *) src0->data;
                 const bool q8 = sdot_is_q8(src0);
                 const uint16_t * ws = (const uint16_t *) (wq + (size_t) sdot_wtiles(src0) * nb * (q8 ? 512 : 256));
@@ -2150,10 +2162,12 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                                 if (a0 >= ustart(ww + 1)) continue;
                                 sk_slot & sl = S[g * gsz + ww];
                                 const uint32_t tag = sk_tag(y + (size_t) rt * 16);
+                                const uint64_t sw0 = sks ? pkprof::tick() : 0;
                                 for (int spin = 1; __atomic_load_n(&sl.flag, __ATOMIC_ACQUIRE) != tag; spin++) {
                                     __asm__ volatile("yield");
                                     if ((spin & 1023) == 0) sched_yield();
                                 }
+                                if (sks) swait += pkprof::tick() - sw0;
                                 acc = svadd_f32_x(p32, acc, svld1_f32(p32, sl.v));
                                 __atomic_store_n(&sl.flag, 0u, __ATOMIC_RELEASE);
                             }
@@ -2351,7 +2365,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             return (const float *) ((const char *) src1->data + i11 * src1->nb[1] + i12 * src1->nb[2] + i13 * src1->nb[3]);
         };
         // GGML_PK_PROF=1: per (K, M) shape, thread 0's quantize and barrier time and every thread's compute time, printed at exit
-        pkprof::slot * prs = pkprof::on() ? pkprof::get(K, M, up != nullptr) : nullptr;
+        pkprof::slot * prs = pkprof::on() ? pkprof::get(K, M, up != nullptr ? 1 : 0) : nullptr;
         const uint64_t pt0 = prs ? pkprof::tick() : 0;
         // 1. quantize: T x nb blocks split evenly over the threads, token by token (q4_g64: whole 64-blocks where the range allows)
         {

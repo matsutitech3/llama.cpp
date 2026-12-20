@@ -1147,6 +1147,38 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsXH)
+  # dsXG: the ~40 us follows the position: whichever indexer matvec runs first after the attention hc_mix_engine node pays it
+  # (q_proj first: 44-56 us, k_proj then fast). GGML_HC_NEXT_PF is off by default, so not that. (1) GGML_PK_PROF=1 stream-K
+  # phase split (thread 0 quantize / head waits / kernel, mean thread total) per shape, QFIRST 0 / 1; (2) timeline: every node
+  # right after a CUSTOM (engine) node, its op and span vs the same op elsewhere                                        ~12 min
+  for qf in 0 1; do echo "== GGML_PK_PROF=1 tg48 d0 LLAMA_IDX_QFIRST=$qf (stream-K T=1 lines)"
+    LLAMA_IDX_QFIRST=$qf GGML_PK_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 48 -r 1 2>&1 >/dev/null | grep -E "stream-K" | sed 's/^/   /'; done
+  D=/tmp/dsxh-$$; mkdir -p $D
+  GGML_TL=40 GGML_TL_FILE=$D/tl.csv GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 48 -r 1 > /dev/null 2>&1
+  echo "== timeline: nodes right after a CUSTOM node vs the same op elsewhere (span us, mean)"
+  python3 - $D/tl.csv <<'PY'
+import csv, sys
+from collections import defaultdict
+rows = list(csv.DictReader(l for l in open(sys.argv[1]) if not l.startswith('#')))
+nodes = defaultdict(list)
+for r in rows: nodes[int(r['node'])].append(r)
+order = sorted(nodes, key=lambda n: max(float(r['t2_us']) for r in nodes[n]))
+end = {n: max(float(r['t2_us']) for r in nodes[n]) for n in order}
+def key(n):
+    r0 = nodes[n][0]; return r0['op'] + ('[' + r0['src0type'] + ' M=' + r0['ne0'] + ']' if r0['op'].startswith('MUL_MAT') else '')
+after = defaultdict(list); other = defaultdict(list); prevname = defaultdict(set)
+for i in range(1, len(order)):
+    n, p = order[i], order[i - 1]
+    sp = end[n] - end[p]
+    if nodes[p][0]['op'] == 'CUSTOM': after[key(n)].append(sp); prevname[key(n)].add(nodes[p][0]['name'].rsplit('-', 1)[0])
+    else: other[key(n)].append(sp)
+print('   %-34s %6s %9s   %6s %9s   previous engine nodes' % ('op', 'n_aft', 'span_aft', 'n_oth', 'span_oth'))
+for k in sorted(after, key=lambda k: -sum(after[k])):
+    a = after[k]; o = other.get(k, [])
+    print('   %-34s %6d %9.1f   %6d %9s   %s' % (k, len(a), sum(a) / len(a), len(o), ('%.1f' % (sum(o) / len(o))) if o else '-', ','.join(sorted(prevname[k]))[:60]))
+PY
+  rm -rf $D ;;
 dsXG)
   # dsXF: XPF / HC_OUT_CLEAN do not touch it (k_proj 39-40 us in every arm): not remote dirty input lines. Does the cost follow
   # the position (first matvec after the attention hc mix engine)? LLAMA_IDX_QFIRST=1 runs the indexer q_proj first. Timeline
