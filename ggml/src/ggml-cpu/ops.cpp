@@ -2220,6 +2220,18 @@ static void ggml_compute_forward_fill_f32(const ggml_compute_params * params, gg
     GGML_TENSOR_LOCALS(int64_t, ne, dst, ne);
     GGML_TENSOR_LOCALS(size_t,  nb, dst, nb);
 
+    // fewer rows than threads (decode masks: one row of n_kv): split the columns (GGML_FILL_COLS=0: rows only)
+    static const bool cols_on = !(getenv("GGML_FILL_COLS") && atoi(getenv("GGML_FILL_COLS")) == 0);
+    if (cols_on && ne1*ne2*ne3 < params->nth && ne0 >= 1024) {
+        const int64_t nr = ne1*ne2*ne3, U = (int64_t) params->nth, cu = (ne0 + U - 1) / U;
+        for (int64_t ir = 0; ir < nr; ++ir) {
+            const int64_t i03 = ir/(ne2*ne1), i02 = (ir - i03*ne2*ne1)/ne1, i01 = (ir - i03*ne2*ne1 - i02*ne1);
+            const int64_t c0 = std::min<int64_t>(ne0, cu * params->ith), c1 = std::min<int64_t>(ne0, c0 + cu);
+            if (c1 > c0) ggml_vec_set_f32((int) (c1 - c0), (float *) ((char *) dst->data + i03*nb3 + i02*nb2 + i01*nb1) + c0, c);
+        }
+        return;
+    }
+
     const auto [ir0, ir1] = get_thread_range(params, dst);
 
     for (int64_t ir = ir0; ir < ir1; ++ir) {
@@ -9277,7 +9289,11 @@ static void ggml_compute_forward_top_k_f32(
             tmp[j] = j;
         }
 
-        std::partial_sort(tmp, tmp + top_k, tmp + ne00, cmp_top_k{src_data});
+        // the order of the k results is not important (see below): nth_element selects the same set in O(n) where partial_sort
+        // sorts it (decode: k = 2048 of 4096 indexer scores, 128 us per call; GGML_TOPK_NTH=0: partial_sort)
+        static const bool nth_on = !(getenv("GGML_TOPK_NTH") && atoi(getenv("GGML_TOPK_NTH")) == 0);
+        if (nth_on && top_k < ne00) std::nth_element(tmp, tmp + top_k, tmp + ne00, cmp_top_k{src_data});
+        else std::partial_sort(tmp, tmp + top_k, tmp + ne00, cmp_top_k{src_data});
 
         std::copy(tmp, tmp + top_k, dst_data);
 
@@ -12482,7 +12498,15 @@ void ggml_compute_forward_top_k_mask(
     const int ith = params->ith;
     const int nth = params->nth;
 
-    for (int64_t ir = ith; ir < n_rows; ir += nth) {
+    // fewer rows than threads (decode): every thread takes all rows but only its own column range [cl, ch): it fills that range
+    // and keeps the picks that fall in it (GGML_TOPK_MASK_COLS=0: one thread per row). Same output, no barrier.
+    static const bool mcols = !(getenv("GGML_TOPK_MASK_COLS") && atoi(getenv("GGML_TOPK_MASK_COLS")) == 0);
+    const bool colsplit = mcols && n_rows < nth && n_kv >= 1024;
+    const int64_t cu = colsplit ? (n_kv + nth - 1) / nth : n_kv;
+    const int64_t cl = colsplit ? std::min<int64_t>(n_kv, cu * ith) : 0, ch = colsplit ? std::min<int64_t>(n_kv, cl + cu) : n_kv;
+    if (colsplit && ch <= cl) return;
+
+    for (int64_t ir = colsplit ? 0 : ith; ir < n_rows; ir += colsplit ? 1 : nth) {
         const int64_t i1 = ir % ne1;
         const int64_t i2 = (ir / ne1) % ne2;
         const int64_t i3 = ir / (ne1*ne2);
@@ -12493,17 +12517,17 @@ void ggml_compute_forward_top_k_mask(
 
         if (dst->type == GGML_TYPE_F16) {
             const ggml_fp16_t ninf = GGML_CPU_FP32_TO_FP16(-INFINITY);
-            for (int64_t c = 0; c < n_kv; ++c) {
+            for (int64_t c = cl; c < ch; ++c) {
                 ((ggml_fp16_t *) dst_row)[c] = ninf;
             }
         } else {
-            for (int64_t c = 0; c < n_kv; ++c) {
+            for (int64_t c = cl; c < ch; ++c) {
                 ((float *) dst_row)[c] = -INFINITY;
             }
         }
 
         auto keep = [&](int32_t c) {
-            if (c >= 0 && c < n_kv) {
+            if (c >= cl && c < ch) {
                 memcpy(dst_row + c*ts, mask_row + c*ts, ts);
             }
         };

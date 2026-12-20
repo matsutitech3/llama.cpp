@@ -1135,6 +1135,36 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsWM)
+  # dsWK: prefill warmup no gain (first long prompt 763 vs 779; default off again). dsWL: decode 93.5 tok/s at depth 0 -> ~60 at
+  # 4096; the growth (16.6 vs 11.0 ms per token) is single-threaded decode ops: LIGHTNING_INDEXER 153 us x10 (one thread per
+  # token row), TOP_K 128 us x10 (partial_sort of 4096), FILL 24 us x21, TOP_K_MASK 39 us x10 (one thread per row). Now: LI
+  # keys split over threads (GGML_LI_KSPLIT), TOP_K nth_element (GGML_TOPK_NTH; order unimportant, the mask ignores it),
+  # FILL and TOP_K_MASK column split (GGML_FILL_COLS, GGML_TOPK_MASK_COLS). All default on. (1) test-li, test-topk; (2) tg64 at
+  # depth 0 / 2048 / 4096 / 8192: new vs all off; (3) greedy 48 tokens after a ~4k prompt, new vs off (same text expected);
+  # (4) pp2048 / pp512 regression new vs off                                                                             ~25 min
+  printf "== test-li: "; timeout -s KILL 600 $B/test-li 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; echo
+  printf "== test-topk: "; timeout -s KILL 600 $B/test-topk 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; echo
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -d $dd -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for dd in 0 2048 4096 8192; do echo "== tg64 at depth $dd"
+    printf "   new  "; tg GGML_X=0; printf "   off  "; tg GGML_LI_KSPLIT=0 GGML_TOPK_NTH=0 GGML_FILL_COLS=0 GGML_TOPK_MASK_COLS=0; printf "   new  "; tg GGML_X=0; done
+  D=/tmp/dswm-$$; mkdir -p $D; head -c 16000 README.md > $D/p.txt
+  for e in GGML_X=0 "GGML_LI_KSPLIT=0 GGML_TOPK_NTH=0 GGML_FILL_COLS=0 GGML_TOPK_MASK_COLS=0"; do env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -f $D/p.txt -n 48 --temp 0 --top-k 1 -no-cnv -c 8192 2>/dev/null | tail -c 400 > $D/o-$(echo $e | cut -c1-6).txt; done
+  if cmp -s $D/o-GGML_X.txt $D/o-GGML_L.txt; then echo "== greedy 48 tokens after ~4k prompt: identical new vs off"; else echo "== greedy text DIFFERS new vs off:"; head -c 300 $D/o-GGML_X.txt | sed 's/^/   new: /'; echo; head -c 300 $D/o-GGML_L.txt | sed 's/^/   off: /'; echo; fi
+  rm -rf $D
+  pp() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH $PA -n 0 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for PA in "-p 2048 -b 2048 -ub 1024 -r 3" "-p 512 -b 512 -ub 512 -r 3"; do echo "== pp $PA"; printf "   new  "; pp GGML_X=0; printf "   off  "; pp GGML_LI_KSPLIT=0 GGML_TOPK_NTH=0 GGML_FILL_COLS=0 GGML_TOPK_MASK_COLS=0; done ;;
+dsWN)
+  # each decode change alone at depth 4096 (tg64, r=2), then the decode op profile at depth 4096 with all of them   ~15 min
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -d 4096 -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 at depth 4096"
+  printf "   %-34s " "all off"; tg GGML_LI_KSPLIT=0 GGML_TOPK_NTH=0 GGML_FILL_COLS=0 GGML_TOPK_MASK_COLS=0
+  printf "   %-34s " "LI keys split only"; tg GGML_TOPK_NTH=0 GGML_FILL_COLS=0 GGML_TOPK_MASK_COLS=0
+  printf "   %-34s " "TOP_K nth_element only"; tg GGML_LI_KSPLIT=0 GGML_FILL_COLS=0 GGML_TOPK_MASK_COLS=0
+  printf "   %-34s " "FILL + TOP_K_MASK columns only"; tg GGML_LI_KSPLIT=0 GGML_TOPK_NTH=0
+  printf "   %-34s " "all on (defaults)"; tg GGML_X=0
+  echo "== op profile tg64 at depth 4096, defaults (decode lines, top 16)"
+  env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -d 4096 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 16)) print L[j]}' | cut -c1-170 ;;
 dsWK)
   # dsWJ (bench vs server, same node): decode gap closed with -bs (server 95.2 short / 74.2 after 2.2k vs bench tg128 93.7 at
   # depth 0 / 75.3 at 2048; without -bs ~3.5% lower); prefill -ub 1024 831 vs -ub 512 806 (bench pp2048 884: the 2225-token

@@ -818,7 +818,15 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
     float * QT = (float *) params->wdata + (size_t) ith * (D * 16 * NV + 16 * NV + 64);
     float * wv = QT + D * 16 * NV;
     const int64_t NT = S * T;
-    for (int64_t it = (NT * ith) / nth; it < (NT * (ith + 1)) / nth; it++) {
+    // decode (fewer token rows than threads): split each row's keys too, C chunks of whole 16-key groups per row
+    // (GGML_LI_KSPLIT=0: one thread per row, as before; each key's sum is the same either way: bit-identical)
+    static const bool ksplit = !(getenv("GGML_LI_KSPLIT") && atoi(getenv("GGML_LI_KSPLIT")) == 0);
+    const int64_t C = (ksplit && NT < nth) ? std::max<int64_t>(1, std::min<int64_t>(nth / NT, (NKV + 63) / 64)) : 1;
+    const int64_t NU = NT * C;
+    for (int64_t u = (NU * ith) / nth; u < (NU * (ith + 1)) / nth; u++) {
+        const int64_t it = u / C, cc = u % C;
+        const int64_t k0 = C == 1 ? 0 : ((NKV * cc / C) & ~(int64_t) 15), k1 = (C == 1 || cc == C - 1) ? NKV : ((NKV * (cc + 1) / C) & ~(int64_t) 15);
+        if (k1 <= k0) continue;
         const int64_t s = it / T, t = it % T;
         for (int64_t h = 0; h < 16 * NV; h++) {
             if (h < H) {
@@ -834,11 +842,12 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
         const size_t kstride = k->nb[2] / sizeof(float);
         const ggml_fp16_t * mrow = (const ggml_fp16_t *) ((const char *) m->data + t * m->nb[1] + (s % m->ne[3]) * m->nb[3]);
         float * drow = (float *) ((char *) dst->data + t * dst->nb[1] + s * dst->nb[3]);
+        const float * kbc = kb + (size_t) k0 * kstride;
         switch (NV) {
-            case 1: li_t_token<1>(QT, D, kb, kstride, wv, mrow, drow, NKV); break;
-            case 2: li_t_token<2>(QT, D, kb, kstride, wv, mrow, drow, NKV); break;
-            case 3: li_t_token<3>(QT, D, kb, kstride, wv, mrow, drow, NKV); break;
-            default: li_t_token<4>(QT, D, kb, kstride, wv, mrow, drow, NKV); break;
+            case 1: li_t_token<1>(QT, D, kbc, kstride, wv, mrow + k0, drow + k0, k1 - k0); break;
+            case 2: li_t_token<2>(QT, D, kbc, kstride, wv, mrow + k0, drow + k0, k1 - k0); break;
+            case 3: li_t_token<3>(QT, D, kbc, kstride, wv, mrow + k0, drow + k0, k1 - k0); break;
+            default: li_t_token<4>(QT, D, kbc, kstride, wv, mrow + k0, drow + k0, k1 - k0); break;
         }
     }
     return true;

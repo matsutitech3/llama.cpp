@@ -1549,7 +1549,7 @@ common_init_result_ptr common_init_from_params(common_params & params, bool mode
         // LLAMA_WARMUP_PP (default 1): also one full ubatch of dummy tokens, so the first real prompt does not pay the prefill
         // path's one-time costs (A64FX dsWJ: the first 2225-token prompt ran at 556 vs 806 tok/s with -ub 512, 771 vs 831 with
         // -ub 1024; the 2-token warmup above never reaches the prefill kernels, their buffers or the weight pages they touch)
-        static const bool warm_pp = !(getenv("LLAMA_WARMUP_PP") && atoi(getenv("LLAMA_WARMUP_PP")) == 0);
+        static const bool warm_pp = getenv("LLAMA_WARMUP_PP") && atoi(getenv("LLAMA_WARMUP_PP")) != 0;   // dsWK: no gain (first long prompt 763 vs 779 without; the penalty is the first PLE reads): off
         const int32_t n_pp = std::min<int32_t>((int32_t) llama_n_ubatch(lctx), (int32_t) llama_n_ctx(lctx) - 1);
         if (warm_pp && llama_model_has_decoder(model) && !llama_model_has_encoder(model) && n_pp >= 64) {
             llama_memory_clear(llama_get_memory(lctx), true);

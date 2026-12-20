@@ -50,6 +50,7 @@ int main() {
     uint64_t h = 1469598103934665603ull; int bad = 0;
     for (int nth : {1, 7}) for (int k : {64, 512}) for (int64_t n : {2048, 8192}) bad += run(n, 24, k, nth, 0, h);
     bad += run(8192, 3, 2048, 4, 0, h);
+    for (int nth : {1, 7}) { bad += run(4096, 1, 2048, nth, 0, h); bad += run(4096, 2, 2048, nth, 0, h); bad += run(3000, 1, 2048, nth, 0, h); }   // decode shapes: nth_element path
     printf("HASH %016llx\n", (unsigned long long) h);
     if (const char * e = getenv("TOPK_BENCH")) { uint64_t d = 0; for (int k : {512, 2048}) run(8192, 1024, k, 48, atoi(e), d); }
     printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
