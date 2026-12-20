@@ -71,3 +71,20 @@ Verdict: reject. Prefill drops 15%, server decode does not improve, KLD rises 15
 
 ## Dense kernel weight decode: float-scale epilogue (CPUL_FSC)
 Dense iq4_nl GEMM with the per-token scale table kept as float in LDS and an fma epilogue (bias is a compile-time 0 for iq4_nl): 112.2 tok/s vs 229.9 and 227.3 for the half-scale reference (same exe, pp2048, laptop slow at the time, pairs only). Reject, code reverted, not pushed. Dense GEMM is 38.8% of GPU time at ub 1024; every variant tried on it (LUT forms, prefetch, pre-decode, LDS table, 64-token tile, float epilogue) is slower than the production kernel.
+
+## Context caching and bench-vs-server settings (A64FX notes mapped to the Snapdragon fork, 2026-12-20, no laptop access)
+
+Read from the A64FX OpenMP dialog (branch a64fx-base, FX700) and from tools/server/server-context.cpp of this fork. No new measurements here.
+
+A64FX findings that carry over:
+- Production server there: `-b 2048 -ub 1024 -bs` (backend sampling), no MTP, default context checkpoints. With these flags server decode equals llama-bench decode. Later chat turns reuse about 99% of the prompt (prefill 2.7 s -> 0.25 s).
+- Their server-vs-bench step cost differed by about 2.4 ms per step against llama-speculative-simple, and MTP halved prompt speed. We found no steady decode gap on this laptop (DECODE.md, -3% to +7% across 8 presets), so the open item here is the first decode after server start (5-10% slower).
+
+How reuse works for this model (hybrid gated-delta-net, recurrent state cannot be trimmed):
+- A cached prefix is reused only from a context checkpoint. Checkpoints are made 4 and ub+4 tokens before the end of each prompt, at the last user-message start, and otherwise at least `--checkpoint-min-step` (default 8192) tokens after the previous one; at most `--ctx-checkpoints` (default 32) per slot, oldest evicted. Checkpoint creation logs only at `-lv 4`.
+- Without a usable checkpoint the log says "forcing full prompt re-processing due to lack of cache data": the whole prompt is prefilled again.
+- Consequence for a chat client: the reply tokens are not in the next prompt's checkpoint (checkpoints stop 4 tokens before the end of the previous PROMPT), so every turn re-evaluates at least the previous reply plus the new user text, and a client that edits earlier messages falls back to the last checkpoint before the edit.
+- Prompt end handling splits the last tokens as [.., ub, 4]: one extra 4-token decode graph per request (small, but a prefill difference between bench and server).
+- `--cache-ram` (default 8192 MiB) keeps whole slot states in host RAM for conversations that lose their slot; with -np 4 --kv-unified and 4 or fewer chats it should not engage.
+
+Laptop test prepared: `scripts/srv-cache.ps1` (client only, run against the already started `.\llmx qwen4q4`). Expected runtime about 5 min. Gate: scenario A turns 2 and 3 should show prompt_n near TurnTokens and cache_n near the rest.
