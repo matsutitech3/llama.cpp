@@ -1,0 +1,51 @@
+== node fx17.cloud.r-ccs.riken.jp part dsXJ commit 66935b4 q050 dsXJ: is the post-engine k_proj cost a batch-attribution artefact (
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx17-root xfs, free 372G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:28:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_02:08:45 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_02:09:59 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_10:51:35 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-11a986-770a8b080-6b273499-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 683015 s ago)
+== stage: untimed load took 45 s
+== batch plan (decode graph)
+   batch plan #1: 1530 nodes, 12 batches, 25 members
+   batch at 44 (node_44): 47(node_47)
+   batch at 137 (indexer_k_raw-3): 163(Qcur_full-3) 168(Vcur-3) 170(Kcur-3)
+   batch at 282 (indexer_k_raw-7): 307(Qcur_full-7) 312(Vcur-7) 314(Kcur-7)
+   batch at 426 (indexer_k_raw-11): 451(Qcur_full-11) 458(Kcur-11)
+   batch at 570 (indexer_k_raw-15): 595(Qcur_full-15) 602(Kcur-15)
+   batch at 714 (indexer_k_raw-19): 739(Qcur_full-19)
+   batch at 744 (Vcur-19): 746(Kcur-19)
+   batch at 858 (indexer_k_raw-23): 883(Qcur_full-23) 890(Kcur-23)
+   batch at 1002 (indexer_k_raw-27): 1027(Qcur_full-27) 1034(Kcur-27)
+   batch at 1146 (indexer_k_raw-31): 1171(Qcur_full-31) 1178(Kcur-31)
+   batch at 1290 (indexer_k_raw-35): 1315(Qcur_full-35) 1320(Vcur-35) 1322(Kcur-35)
+   batch at 1434 (indexer_k_raw-39): 1459(Qcur_full-39) 1464(Vcur-39) 1466(Kcur-39)
+   batch plan #2: 1530 nodes, 12 batches, 25 members
+== op profile tg64 d0 GGML_BATCH=1 (MUL_MAT T=1 lines)
+=== per decode graph wall: min 10632  p50 11180  p90 11475  max 246326 us ===
+MUL_MAT[q6_K K=2048 M=248320 T=1,tg]                                                43.3       0.0      63     688.5   1.48     606
+MUL_MAT[bf16 K=2048 M=128 T=1,tg]                                                   23.7       2.1     630      41.0   0.01      13
+MUL_MAT[q4_g64 K=4096 M=2048 T=1,tg]                                                11.0       1.6     630      20.0   0.84     236
+MUL_MAT[bf16 K=2048 M=512 T=1,tg]                                                    5.1       0.8     630       9.4   0.22     223
+MUL_MAT[q4_g64 K=2048 M=512 T=1,tg]                                                  2.4       0.4     378       7.4   0.28      80
+MUL_MAT[q4_g64 K=2048 M=2048 T=1,tg]                                                 2.4       0.1      63      40.3   0.21      58
+MUL_MAT[f16 K=4 M=1 T=8192,tg]                                                       1.7       0.4      63      32.9   0.00       2
+MUL_MAT[q4_g64 K=8192 M=256 T=1,tg]                                                  0.6       0.1      63      10.9   0.38     108
+== op profile tg64 d0 GGML_BATCH=0 (MUL_MAT T=1 lines)
+=== per decode graph wall: min 10636  p50 11239  p90 11516  max 367880 us ===
+MUL_MAT[q6_K K=2048 M=248320 T=1,tg]                                                43.4       0.0      63     689.9   1.47     605
+MUL_MAT[q4_g64 K=2048 M=8192 T=1,tg]                                                16.9       2.4     693      27.9   1.20     339
+MUL_MAT[q4_g64 K=4096 M=2048 T=1,tg]                                                10.8       1.8     630      20.1   0.83     234
+MUL_MAT[q4_g64 K=2048 M=512 T=1,tg]                                                  6.5       1.2    1260       6.1   0.34      97
+MUL_MAT[bf16 K=2048 M=512 T=1,tg]                                                    4.9       0.8     630       9.0   0.23     233
+MUL_MAT[bf16 K=2048 M=128 T=1,tg]                                                    3.7       1.1     630       7.6   0.07      69
+MUL_MAT[f16 K=4 M=1 T=8192,tg]                                                       4.2       0.4      63      72.1   0.00       1
+MUL_MAT[q4_g64 K=2048 M=2048 T=1,tg]                                                 1.1       0.2      63      19.6   0.43     120
+MUL_MAT[q4_g64 K=8192 M=256 T=1,tg]                                                  0.6       0.1      63      11.0   0.38     107
+== tg64 d0
+   GGML_BATCH=1   92.58 tok/s
+   GGML_BATCH=0   93.55 tok/s
+   GGML_BATCH=1   92.14 tok/s
+   GGML_BATCH=0   93.40 tok/s
+== done
