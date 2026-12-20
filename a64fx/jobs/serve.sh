@@ -5,6 +5,7 @@
 # Qwen4-35B-A3B Q4_G64, 48 threads, -b 2048 -ub 1024 -bs (backend sampling), no MTP, prompt cache + context checkpoints on.
 # Model and PLE table on the node's NVMe. Listens on the node's cluster address with a random API key; reach it from a laptop
 # through the login node with an SSH tunnel (the exact command is written to ~/srv-qwen4.info).
+# Fixed API key (optional): put it on the first line of ~/.srv-qwen4.key (chmod 600); otherwise each job makes a random one.
 #   submit:  sbatch ~/llama-sdot/a64fx/jobs/serve.sh          (optional env: SERVE_MIN=60 CTX=65536 PORT=28080)
 #   stop:    scancel -n srv-qwen4
 set -u
@@ -38,7 +39,9 @@ cp -f "$B"/bin/llama-server "$B"/bin/*.so* "$SD/srvbin/" 2>/dev/null; cp -f "$B"
 [ -x "$SD/srvbin/llama-server" ] || { echo "no llama-server in $B/bin" | tee -a "$INFO"; exit 1; }
 export LD_LIBRARY_PATH=$SD/srvbin:${LD_LIBRARY_PATH:-}
 
-KEY=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+# API key: your own from ~/.srv-qwen4.key (first line; keep it chmod 600) so clients keep working across jobs, else a new random key
+KF=$HOME/.srv-qwen4.key
+if [ -s "$KF" ]; then KEY=$(head -n1 "$KF" | tr -d ' \r\n'); else KEY=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'); fi
 NODE=$(hostname -f); ADDR=$(getent hosts "$NODE" | awk '{print $1}' | grep -v "^127\." | head -n1); [ -n "$ADDR" ] || ADDR=$(hostname -I | awk '{print $1}')
 "$SD/srvbin/llama-server" -m "$ML" -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto \
     -c "$CTX" -b 2048 -ub 1024 -bs --parallel 1 --jinja --alias qwen4-35b-a3b \
