@@ -1147,6 +1147,28 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsWT)
+  # dsWS: 80 fused nodes x 131 us = 10.5 of 18.4 ms per MTP verify graph (T=2): ffn_half / mixer_rp / the attention hc node ran
+  # hc_mix_core once per token, each with its own syncs. GGML_HC_MIX_NT=1 (default): one hc_mix_core_nt pass for the 2..4 tokens
+  # (kern_kt reads the down/inject and up weights once, one sync); per token the same arithmetic (emulator: test-ffnhalf worst
+  # errors identical on/off, bit-exact cases stay bit-exact). (1) test-ffnhalf / test-hcmix T=2..4 / test-mixer rp; (2)
+  # speculative-simple MTP d1/d2/d3 (-bs, CODE prompt) NT 1 / 0 with LLAMA_SPEC_PROF; greedy text NT 1 vs 0; (3) tg128   ~20 min
+  printf "== test-ffnhalf: "; GGML_SDOT_Q4=1 timeout -s KILL 900 $B/test-ffnhalf 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; echo
+  printf "== test-hcmix T=2,3,4: "; GGML_SDOT_Q4=1 HCMIX_T=2,3,4 timeout -s KILL 900 $B/test-hcmix 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; echo
+  printf "== test-mixer rp: "; GGML_SDOT_Q4=1 MIXER_RP=1 timeout -s KILL 900 $B/test-mixer 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; echo
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] && [ -n "$MTL" ] || { echo "missing"; exit 0; }
+  D=/tmp/dswt-$$; mkdir -p $D
+  for d in 1 2 3; do for nt in 1 0 1; do out=$D/o-$d-$nt.txt
+    (unset LLAMA_ARG_LOAD_MODE; env GGML_HC_MIX_NT=$nt LLAMA_SPEC_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $ML $PIN -p "$(printf "$CODE")" -n 160 --temp 0 --top-k 1 -c 2048 -md $MTL --spec-type draft-mtp --spec-draft-n-max $d -bs > $out 2>&1)
+    printf "   MTP d%s NT=%s  %s\n" $d $nt "$(grep -oE "speed: +[0-9.]+ t/s" $out | head -1)  $(grep -oE "target decode [0-9]+ us" $out | head -1)"
+  done
+    a=$(sed -n '/^```python/,$p' $D/o-$d-1.txt | head -c 600); b=$(sed -n '/^```python/,$p' $D/o-$d-0.txt | head -c 600)
+    [ "$a" = "$b" ] && echo "   d$d: greedy text NT 1 == NT 0" || echo "   d$d: greedy text DIFFERS NT 1 vs 0"
+  done
+  rm -rf $D
+  echo "== tg128 (NT does not apply to 1-token steps)"
+  for nt in 1 0; do printf "   NT=%s  " $nt; env GGML_HC_MIX_NT=$nt GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"; done ;;
 dsWS)
   # dsWR: the server makes no per-step target checkpoint (MTP arms print none; seq_rm type 2 / n_rs_seq 0 is the no-spec
   # server). Both programs pay a 2-token verify of ~16.6 ms vs ~11 ms per token (1.5x; weight-streaming decode should be
@@ -1159,6 +1181,42 @@ dsWS)
   grep -E "LLAMA_SPEC_PROF|decoded" $out | sed 's/^/   /'
   awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph|op\[type/ || ((L[j] ~ /,(pp|tg)\]/ || L[j] ~ /^[A-Z_]+\[/) && k++ < 30)) print L[j]}' $out | cut -c1-170
   rm -f $out ;;
+dsWU)
+  # llama-server: no-spec and MTP d1 / d2 with GGML_HC_MIX_NT=1 (default) vs 0 (dsWT's change), server-bench requests     ~20 min
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] && [ -n "$MTL" ] || { echo "model or drafter missing"; exit 0; }
+  D=/tmp/dswu-$$; mkdir -p $D; head -c 8000 README.md > $D/p.txt
+  srv() { local nm=$1 nt=$2; shift 2; local port=$((18000 + RANDOM % 2000)); local log=$D/$nm.log
+    (unset LLAMA_ARG_LOAD_MODE; exec env GGML_HC_MIX_NT=$nt GGML_SDOT_NUMA_MOVE=1 $B/bin/llama-server -m $ML $PIN -c 8192 -b 2048 -ub 1024 -bs --parallel 1 --host 127.0.0.1 --port $port "$@") > $log 2>&1 &
+    local pid=$!
+    python3 -c "
+import time, urllib.request, sys
+for i in range(900):
+    try:
+        if urllib.request.urlopen('http://127.0.0.1:$port/health', timeout=2).status == 200: sys.exit(0)
+    except Exception: pass
+    time.sleep(1)
+sys.exit(1)" || { echo "== $nm: server did not come up"; tail -n 8 $log | sed 's/^/   /'; kill $pid 2>/dev/null; wait $pid 2>/dev/null; return; }
+    echo "== server $nm (GGML_HC_MIX_NT=$nt $*)"
+    timeout -s KILL 1200 python3 a64fx/tools/server-bench.py http://127.0.0.1:$port $D/p.txt 128 $D/$nm.json | grep -E "^   (2|4|5|6) "
+    grep -iE "draft acceptance|LLAMA_SPEC_CKPT_PROF" $log | tail -n 4 | cut -c1-170 | sed 's/^/   log: /'
+    kill $pid 2>/dev/null; wait $pid 2>/dev/null; }
+  srv nospec 1
+  for n in 1 2; do for nt in 1 0; do srv mtp-d$n-nt$nt $nt -md $MTL --spec-type draft-mtp --spec-draft-n-max $n; done; done
+  echo "== greedy replies vs no-spec (chars in common, request 2/4)"
+  python3 - $D <<'PY'
+import json, sys, glob
+d = sys.argv[1]; ref = json.load(open(d + "/nospec.json"))
+for f in sorted(glob.glob(d + "/mtp-*.json")):
+    r = json.load(open(f)); out = []
+    for i in (1, 3):
+        a, b = ref[i]["text"], r[i]["text"]; n = 0
+        while n < min(len(a), len(b)) and a[n] == b[n]: n += 1
+        out.append("%d/%d" % (n, len(a)))
+    print("   %s: %s" % (f.split("/")[-1], " ".join(out)))
+PY
+  rm -rf $D ;;
 dsWR)
   # dsUO re-run (q035): llama-speculative-simple with -bs is at parity (MTP d1 91.6, d2 92.5 vs tg128 91.3; acceptance 0.87 d1),
   # the server is not (dsWO: d1 81.9 vs 94.6 no-spec, same acceptance). The server saves a target checkpoint before each verify
