@@ -4398,6 +4398,37 @@ static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, i
                     kp_get_md(md, 2, (int) wk)(mu.wq, mu.ws, rt, lr + (size_t) s0 * nbu * 64, outs, 0, (int) nbu, (int) nbu, 16, false, pf);
                 }
                 if (nogate) continue;
+                // GGML_HC_PP_SIGB=1: the hc gate tiles' sigmoids first, four independent vectors per step over the L1 scratch, then
+                // the mix is loads and FMAs only. Inline in the mix, each sigmoid (exp + reciprocal, ~25 dependent FP ops at 9 cycles)
+                // sat inside the accumulation chain. Same arithmetic per element and the same sum order: bit-identical.
+                static const bool sigb = getenv("GGML_HC_PP_SIGB") && atoi(getenv("GGML_HC_PP_SIGB")) != 0;
+                if (sigb) {
+                    const int64_t nf = (int64_t) wk * 32;
+                    for (int64_t s = 0; s < hc; s++) {
+                        float * g = gu[s];
+                        int64_t i = 0;
+                        for (; i + 64 <= nf; i += 64) {
+                            const v_f32 a0 = ggml_v_sigmoid(p32, svld1_f32(p32, g + i)),      a1 = ggml_v_sigmoid(p32, svld1_f32(p32, g + i + 16));
+                            const v_f32 a2 = ggml_v_sigmoid(p32, svld1_f32(p32, g + i + 32)), a3 = ggml_v_sigmoid(p32, svld1_f32(p32, g + i + 48));
+                            svst1_f32(p32, g + i, a0); svst1_f32(p32, g + i + 16, a1); svst1_f32(p32, g + i + 32, a2); svst1_f32(p32, g + i + 48, a3);
+                        }
+                        for (; i < nf; i += 16) svst1_f32(p32, g + i, ggml_v_sigmoid(p32, svld1_f32(p32, g + i)));
+                    }
+                    for (int i = 0; i < wk; i++) {
+                        const int64_t t = s0 + i;
+                        const float * xf = xrow(t);
+                        for (int r = 0; r < 2; r++) {
+                            const int64_t col = (j0 + r) * 16;
+                            v_f32 acc = svdup_n_f32(0.0f);
+                            for (int64_t s = 0; s < hc; s++) {
+                                const v_f32 xnv = svmul_f32_x(p32, svmul_n_f32_x(p32, svld1_f32(p32, xf + s * E + col), inv[t * hc + s]), svld1_f32(p32, gw + s * E + col));
+                                acc = svmla_f32_x(p32, acc, xnv, svld1_f32(p32, gu[s] + 32 * i + 16 * r));
+                            }
+                            svst1_f32(p32, outm + t * E + col, svmul_n_f32_x(p32, acc, ih));
+                        }
+                    }
+                    continue;
+                }
                 if (xpf1 && p + 1 < pb)
                     for (int i = 0; i < wk; i++) {
                         const char * xf = (const char *) xrow(s0 + i);

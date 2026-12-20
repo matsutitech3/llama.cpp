@@ -8,6 +8,7 @@
 #include "../../ggml/src/ggml-cpu/sdot/sdot.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -72,6 +73,11 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int nth, int reps, int64_t T
     const double rm = std::sqrt(se / sr), ri = std::sqrt(si / (sri + 1e-30));
     // T > 1: the down sums run in another order than the graph's matmul, so an int8 rounding tie of a silu record can flip (one in
     // ~10^5 values; emulator T=25 nth=1: 8.7e-5 against ~1e-7 elsewhere)
+    {   // HASH: FNV-1a of the op's output bytes, to compare two builds or switches bit for bit
+        uint64_t h = 1469598103934665603ull; const uint8_t * b = (const uint8_t *) op->data;
+        for (size_t i = 0; i < (size_t) (E + hc) * T * sizeof(float); i++) { h ^= b[i]; h *= 1099511628211ull; }
+        printf("HASH T=%lld nth=%d %016llx\n", (long long) T, nth, (unsigned long long) h);
+    }
     const double tol = T > 1 ? 5e-4 : 1e-4;
     const bool ok = rm < tol && ri < tol;
     printf("hc mix T=%lld E=%lld hc=%lld n_lo=%lld nth=%d: mixed rel_rms %.2e inject rel_rms %.2e %s\n", (long long) T, (long long) E, (long long) hc, (long long) n_lo, nth, rm, ri, ok ? "OK" : "FAIL"); (void) 0;

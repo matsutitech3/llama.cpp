@@ -5501,6 +5501,9 @@ static bool ggml_get_rows_aio(const ggml_compute_params * params, ggml_tensor * 
         if (syscall(SYS_io_setup, CH, &ctx) == 0 && posix_memalign((void **) &buf, 4096, (size_t) CH * SLOT) == 0) state = 1;
     }
     if (state != 1) return false;
+    // GGML_GETROWS_DIO_BLK: alignment and granule of the direct reads (default 4096; 512 reads 1 KiB or less per 72-byte row where
+    // the NVMe's logical block is 512 B; a refused read falls back to a 4 KiB pread below)
+    static const uint64_t BLK = [] { const char * e = getenv("GGML_GETROWS_DIO_BLK"); const long v = e ? atol(e) : 4096; return (uint64_t) ((v == 512 || v == 1024 || v == 2048) ? v : 4096); }();
     struct iocb cb[CH]; struct iocb * cbp[CH]; struct io_event ev[CH];
     uint64_t rel[CH]; int64_t rowi[CH];
     for (int64_t c0 = ir0; c0 < ir1;) {
@@ -5518,7 +5521,7 @@ static bool ggml_get_rows_aio(const ggml_compute_params * params, ggml_tensor * 
             }
             const int k = n++;
             const uint64_t o = foff0 + (uint64_t) (i01*nb01 + i11*nb02 + i12*nb03);
-            const uint64_t a = o & ~(uint64_t) 4095, e = (o + nb01 + 4095) & ~(uint64_t) 4095;
+            const uint64_t a = o & ~(BLK - 1), e = (o + nb01 + BLK - 1) & ~(BLK - 1);
             memset(&cb[k], 0, sizeof cb[k]);
             cb[k].aio_fildes = (uint32_t) fd; cb[k].aio_lio_opcode = IOCB_CMD_PREAD;
             cb[k].aio_buf = (uint64_t) (uintptr_t) (buf + (size_t) k * SLOT); cb[k].aio_nbytes = e - a; cb[k].aio_offset = (int64_t) a;
@@ -9264,7 +9267,7 @@ static void ggml_compute_forward_top_k_f32(
 
         int32_t * dst_data = (int32_t *)((char *) dst->data + i*nb1);
 
-        static const bool fast_on = [] { const char * e = getenv("GGML_CPU_TOPK_FAST"); return !(e && e[0] == '0'); }();
+        static const bool fast_on = [] { const char * e = getenv("GGML_CPU_TOPK_FAST"); return e && e[0] == '1'; }();   // off until measured on A64FX (dsWF)
         if (fast_on && ne00 >= 2048 && (int64_t) top_k * 4 <= ne00 && nb00 == sizeof(float) &&
                 ggml_top_k_row_fast(src_data, ne00, top_k, dst_data, tmp)) {
             continue;

@@ -1135,6 +1135,61 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsWF)
+  # dsWD (DCONV_TB, KLD 0, +0.4..1%) and dsWE (RMS_SHORT, bit-identical, +1.4% pp2048, +2.7% pp8192) accepted. Batch q029 runs
+  # dsWF..dsWI in parallel. dsWF: threshold top-k (GGML_CPU_TOPK_FAST=1, from exp-smalln b0315b3bb, off by default here): a
+  # sampled threshold, one branch-free gather pass, nth_element on the survivors; same selected set (test-topk hash equal on the
+  # emulator), order differs, so KLD. TOP_K was 0.41 s of pp8192 (2.75 ms per call at Nkv 8192).                     ~30 min
+  for m in 1 0; do printf "== test-topk GGML_CPU_TOPK_FAST=%s: " $m; GGML_CPU_TOPK_FAST=$m TOPK_BENCH=10 timeout -s KILL 600 $B/test-topk 2>&1 | grep -E "BENCH|HASH|ALL OK|FAIL" | sed 's/BENCH //' | tr '\n' ' '; echo; done
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dswf-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dswf-$$.err | sed 's/^/      /'; }; }
+  for a in "-p 8192 -b 8192 -ub 1024 -r 2" "-p 4096 -b 4096 -ub 1024 -r 2" "-p 2048 -b 2048 -ub 1024 -r 3" "-p 512 -b 512 -ub 512 -r 3"; do echo "== pp $a"
+    for e in 1 0 1; do printf "   GGML_CPU_TOPK_FAST=%s  " $e; pp GGML_CPU_TOPK_FAST=$e $a; done; done
+  rm -f /tmp/dswf-$$.err
+  for m in 1 0; do echo "== op profile pp8192 -ub 1024 GGML_CPU_TOPK_FAST=$m (TOP_K lines)"
+  GGML_CPU_TOPK_FAST=$m GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 8192 -b 8192 -ub 1024 -n 0 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /TOP_K|GGML_OP_PROF \(/) print L[j]}' | cut -c1-170; done
+  D=/tmp/dswf-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 --chunks 8"
+  out=$(mktemp); env GGML_CPU_TOPK_FAST=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld > $out 2>&1
+  grep -E "Final estimate" $out | sed 's/.*Final/== base (GGML_CPU_TOPK_FAST=0): Final/'; rm -f $out
+  out=$(mktemp); env GGML_CPU_TOPK_FAST=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence > $out 2>&1
+  echo "-- GGML_CPU_TOPK_FAST=1"; grep -E "Mean +KLD|Maximum KLD|Same top p" $out | sed 's/  */ /g; s/^/     /'; grep -qE "Mean +KLD" $out || tail -n 6 $out | sed 's/^/     /'; rm -f $out
+  rm -rf $D
+  ;;
+dsWG)
+  # hc mix prefill node, up+gate+mean phase (813 of 1561 us per call): GGML_HC_PP_SIGB=1 computes the hc gate tiles' sigmoids in
+  # one 4-wide pass over the L1 scratch before the mix (they sat inside the FMA chain, ~25 dependent ops each). Bit-identical
+  # (test-hcmix hash equal for 0 / 1 on the emulator). (1) test-hcmix T=64,1024 hash + bench; (2) node phases 1 / 0;
+  # (3) pp 1 / 0 / 1                                                                                                     ~25 min
+  for m in 1 0; do echo "== test-hcmix GGML_HC_PP_SIGB=$m"; GGML_HC_PP_SIGB=$m HCMIX_T=64,1024 HCMIX_BENCH=20 GGML_SDOT_Q4=1 timeout -s KILL 900 $B/test-hcmix 2>&1 | grep -E "HASH|HCMIX|FAIL|ALL OK|ASSERT" | sed 's/^/   /'; done
+  for m in 1 0; do echo "== hc node phases GGML_HC_PP_SIGB=$m (pp2048 -ub 1024)"
+    env GGML_HC_PP_PROF=1 GGML_HC_PP_SIGB=$m GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 1 2>&1 >/dev/null | grep -A4 "GGML_HC_PP_PROF" | sed 's/^/   /'; done
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dswg-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dswg-$$.err | sed 's/^/      /'; }; }
+  for a in "-p 8192 -b 8192 -ub 1024 -r 2" "-p 4096 -b 4096 -ub 1024 -r 2" "-p 2048 -b 2048 -ub 1024 -r 3" "-p 512 -b 512 -ub 512 -r 3"; do echo "== pp $a"
+    for e in 1 0 1; do printf "   GGML_HC_PP_SIGB=%s  " $e; pp GGML_HC_PP_SIGB=$e $a; done; done
+  rm -f /tmp/dswg-$$.err
+  ;;
+dsWH)
+  # PLE gather (GET_ROWS of the 10.7 GiB staged table, 76.8 ms per 1024-token ubatch, ~215k direct 4 KiB reads/s): read 512 B
+  # granules (GGML_GETROWS_DIO_BLK=512) where the NVMe's logical block allows it; a refused read falls back to a 4 KiB pread.
+  # (1) the stage device's block sizes; (2) pp BLK 512 / 4096 / 512; (3) GET_ROWS op lines                             ~25 min
+  dev=$(df --output=source /tmp/satoshi.matsuoka/llama-stage 2>/dev/null | tail -1); echo "== stage device $dev"
+  for q in /sys/block/*/queue; do b=$(basename $(dirname $q)); echo "   $b: logical $(cat $q/logical_block_size) physical $(cat $q/physical_block_size) rotational $(cat $q/rotational) nr_requests $(cat $q/nr_requests) scheduler $(cat $q/scheduler 2>/dev/null)"; done 2>/dev/null | grep -vE "loop|ram" | head
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dswh-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dswh-$$.err | sed 's/^/      /'; }; }
+  for a in "-p 8192 -b 8192 -ub 1024 -r 2" "-p 4096 -b 4096 -ub 1024 -r 2" "-p 2048 -b 2048 -ub 1024 -r 3" "-p 512 -b 512 -ub 512 -r 3"; do echo "== pp $a"
+    for e in 512 4096 512; do printf "   GGML_GETROWS_DIO_BLK=%-5s " $e; pp GGML_GETROWS_DIO_BLK=$e $a; done; done
+  rm -f /tmp/dswh-$$.err
+  for m in 512 4096; do echo "== op profile pp2048 -ub 1024 GGML_GETROWS_DIO_BLK=$m (GET_ROWS lines)"
+  GGML_GETROWS_DIO_BLK=$m GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 2 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /GET_ROWS|GGML_OP_PROF \(/) print L[j]}' | cut -c1-170; done ;;
+dsWI)
+  # diagnosis: dense q4_g64 K=2048 M=512 T=1024 runs at 4.85 TOPS (0.37 s of pp8192, 885 calls) against ~10 for M=12288. Is it
+  # the split (16 tile pairs over 4 CMG groups), the token group size, or the per-call activation quantization? Op lines for
+  # defaults / GGML_SDOT_G1=0 / GGML_SDOT_PK_TG=8 / GGML_SDOT_PK=0, then pp2048 for each                                ~20 min
+  for e in GGML_X=0 GGML_SDOT_G1=0 GGML_SDOT_PK_TG=8 GGML_SDOT_PK=0; do echo "== op profile pp2048 -ub 1024 ${e/GGML_X=0/defaults} (dense MUL_MAT lines)"
+    env $e GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 2 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /MUL_MAT\[q4_g64|GGML_OP_PROF \(/) print L[j]}' | cut -c1-170; done
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dswi-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dswi-$$.err | sed 's/^/      /'; }; }
+  echo "== pp2048 -ub 1024 r=3"
+  for e in GGML_X=0 GGML_SDOT_G1=0 GGML_SDOT_PK_TG=8 GGML_X=0; do printf "   %-20s " "${e/GGML_X=0/defaults}"; pp $e -p 2048 -b 2048 -ub 1024 -r 3; done
+  rm -f /tmp/dswi-$$.err ;;
 dsWE)
   # RMS_NORM on short rows (head norms 128 x 32 x 1024 and 128 x 16 x 1024: 0.33 s of pp8192 at 76 / 191 GB/s): GGML_RMS_SHORT=1
   # gives each thread a contiguous row range, reads the row into L1 once and keeps vec_dot's summation order (bit-identical:
