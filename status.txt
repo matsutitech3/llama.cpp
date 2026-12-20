@@ -1,8 +1,6 @@
-time    2026-12-20 09:31:38
+time    2026-12-20 09:37:44
 host    login2
 head    e509347
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
-    537859     fx700               tp-chk  R       5:11 fx07
-    537858     fx700              tp-prof  R       5:12 fx06
-    537856     fx700          sdot-verify  R       9:15 fx05
+    537859     fx700               tp-chk  R      11:17 fx07
