@@ -1147,6 +1147,18 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsWS)
+  # dsWR: the server makes no per-step target checkpoint (MTP arms print none; seq_rm type 2 / n_rs_seq 0 is the no-spec
+  # server). Both programs pay a 2-token verify of ~16.6 ms vs ~11 ms per token (1.5x; weight-streaming decode should be
+  # ~1.1x). Op profile of llama-speculative-simple MTP d1 (-bs, CODE prompt): verify graphs (T=2) vs draft and plain decode
+  # graphs (T=1), per op, top 30                                                                                          ~10 min
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] && [ -n "$MTL" ] || { echo "missing"; exit 0; }
+  out=$(mktemp)
+  (unset LLAMA_ARG_LOAD_MODE; env GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 LLAMA_SPEC_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $S -m $ML $PIN -p "$(printf "$CODE")" -n 160 --temp 0 --top-k 1 -c 2048 -md $MTL --spec-type draft-mtp --spec-draft-n-max 1 -bs > $out 2>&1)
+  grep -E "LLAMA_SPEC_PROF|decoded" $out | sed 's/^/   /'
+  awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph|op\[type/ || ((L[j] ~ /,(pp|tg)\]/ || L[j] ~ /^[A-Z_]+\[/) && k++ < 30)) print L[j]}' $out | cut -c1-170
+  rm -f $out ;;
 dsWR)
   # dsUO re-run (q035): llama-speculative-simple with -bs is at parity (MTP d1 91.6, d2 92.5 vs tg128 91.3; acceptance 0.87 d1),
   # the server is not (dsWO: d1 81.9 vs 94.6 no-spec, same acceptance). The server saves a target checkpoint before each verify
