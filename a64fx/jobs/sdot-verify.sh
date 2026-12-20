@@ -1147,6 +1147,27 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsXB)
+  # dsWX/dsWY: FLASH_ATTN_EXT at Nkv 2048 takes 9.4 ms per call with LLAMA_N_RS_SEQ=1 vs 14.7 ms without (Nkv 1024 equal): does
+  # rollback change the lightning-indexer mask beyond the first 1024 keys? c=512 KLD (dsWY) cannot see it. KLD at -c 4096
+  # -ub 1024 (4 chunks) vs no rollback: RS1 new, RS1 old; then FA/LI lines of the op profile pp4096 unset vs RS1           ~30 min
+  D=/tmp/dsxb-$$; mkdir -p $D; cat README.md docs/*.md docs/*/*.md 2>/dev/null | head -c 600000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 4096 -b 4096 -ub 1024 --chunks 4"
+  out=$(mktemp); env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1500 $PP --kl-divergence-base $D/base.kld > $out 2>&1
+  grep -E "Final estimate" $out | sed 's/.*Final/== base (no rollback, c 4096): Final/'; grep -qE "Final estimate" $out || tail -n 6 $out | sed 's/^/   /'; rm -f $out
+  for e in "LLAMA_N_RS_SEQ=1" "LLAMA_N_RS_SEQ=1 LLAMA_DCONV_RP=0 GGML_GDN_COLS_RP=0"; do
+    out=$(mktemp); env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1500 $PP --kl-divergence-base $D/base.kld --kl-divergence > $out 2>&1
+    echo "-- $e"; grep -E "Mean +KLD|Maximum KLD|Same top p" $out | sed 's/  */ /g; s/^/     /'; grep -qE "Mean +KLD" $out || tail -n 6 $out | sed 's/^/     /'; rm -f $out; done
+  rm -rf $D
+  for e in GGML_X=0 LLAMA_N_RS_SEQ=1; do echo "== op profile pp4096 -ub 1024 ${e/GGML_X=0/unset} (FA / LI / TOP_K lines)"
+    env $e GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 4096 -b 4096 -ub 1024 -n 0 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|FLASH_ATTN|LIGHTNING|TOP_K/) print L[j]}' | cut -c1-170; done ;;
+dsXC)
+  # dsWY: pp2048 with LLAMA_N_RS_SEQ=1 is 748 vs ~877 tok/s, but its op profile is not slower (compute 5272 + wait 479 vs
+  # 5506 + 1272 ms): the loss is outside the graph? LLAMA_DECODE_PROF=2 (every ubatch: memory apply, graph build, sched alloc,
+  # set inputs, compute) for pp2048 -ub 1024 r=3, unset vs RS1, and the pp numbers again                                   ~10 min
+  for e in GGML_X=0 LLAMA_N_RS_SEQ=1 GGML_X=0 LLAMA_N_RS_SEQ=1; do echo "== ${e/GGML_X=0/unset}"
+    env $e LLAMA_DECODE_PROF=2 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 3 -o jsonl 2>/tmp/dsxc-$$.err | python3 -c "import sys,json; [print('   %.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+    grep "LLAMA_DECODE_PROF" /tmp/dsxc-$$.err | cut -c1-240 | sed 's/^/   /'; done; rm -f /tmp/dsxc-$$.err ;;
 dsWY)
   # dsWX: rollback (LLAMA_N_RS_SEQ=1, set by server MTP) cut pp2048 890 -> 565 tok/s: the fused DCONV was off under replay
   # (concat + transpose CONT + SSM_CONV: 2.1 s vs 0.12 s) and the GDN replay op ran the row form (1.39 s vs 0.51 s). New:

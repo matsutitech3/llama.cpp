@@ -1846,10 +1846,12 @@ bool llama_context::set_adapter_cvec(
 struct llama_decode_prof {
     double apply = 0, build = 0, alloc = 0, inputs = 0, compute = 0, total = 0; long n = 0, n_built = 0; int n_splits = 0, n_copies = 0;
     static bool on() { static const bool v = getenv("LLAMA_DECODE_PROF") && atoi(getenv("LLAMA_DECODE_PROF")); return v; }
+    // LLAMA_DECODE_PROF=2: every ubatch, not only one-token decodes (prefill: where a slower llama-bench pp goes outside the graph)
+    static bool all() { static const bool v = getenv("LLAMA_DECODE_PROF") && atoi(getenv("LLAMA_DECODE_PROF")) == 2; return v; }
     ~llama_decode_prof() {
-        if (n > 0) fprintf(stderr, "LLAMA_DECODE_PROF one-token decodes=%ld graphs built=%ld | per decode us: memory apply %.0f, graph build %.0f, "
+        if (n > 0) fprintf(stderr, "LLAMA_DECODE_PROF %s=%ld graphs built=%ld | per decode us: memory apply %.0f, graph build %.0f, "
                 "sched alloc %.0f, set inputs %.0f, graph compute %.0f, rest of llama_decode %.0f, total %.0f\n",
-                n, n_built, apply / n, build / n, alloc / n, inputs / n, compute / n, (total - apply - build - alloc - inputs - compute) / n, total / n);
+                all() ? "ubatches" : "one-token decodes", n, n_built, apply / n, build / n, alloc / n, inputs / n, compute / n, (total - apply - build - alloc - inputs - compute) / n, total / n);
         if (n > 0) fprintf(stderr, "LLAMA_DECODE_PROF scheduler: %d splits, %d copies in the last one-token graph\n", n_splits, n_copies);
     }
 };
@@ -1857,7 +1859,7 @@ static llama_decode_prof g_dprof;
 static thread_local bool g_dprof_tok1 = false;
 
 llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, llm_graph_type gtype, llama_memory_context_i * mctx, ggml_status & ret) {
-    const bool dp = llama_decode_prof::on() && ubatch.n_tokens == 1 && gtype != LLM_GRAPH_TYPE_ENCODER;
+    const bool dp = llama_decode_prof::on() && (ubatch.n_tokens == 1 || llama_decode_prof::all()) && gtype != LLM_GRAPH_TYPE_ENCODER;
     int64_t tp0 = dp ? ggml_time_us() : 0, tp1 = 0;
     if (mctx && !mctx->apply()) {
         LLAMA_LOG_ERROR("%s: failed to apply memory context\n", __func__);
