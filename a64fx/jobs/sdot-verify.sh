@@ -1147,6 +1147,15 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsY0)
+  # dsXZ: GGML_TOPK_RADIX rejected (TOP_K 29.7 vs 27.2 us, KLD 0.002: ties differ). Depth budget: the decode graph p50 is 13.9 ms
+  # at d4096 vs ~10.2 at d0, and LI + TOP_K + TOP_K_MASK explain ~0.6 ms of the 3.7. (1) full op profile (top 30) d0 and d4096;
+  # (2) timeline (tl-analyze tl: by op, useful / imbalance / sync) of one decode graph at d4096                            ~15 min
+  for d in 0 4096; do echo "== op profile tg64 d$d (top 30)"
+    GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -d $d -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|graph wall:|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 30)) print L[j]}' | cut -c1-170; done
+  D=/tmp/dsy0-$$; mkdir -p $D
+  GGML_TL=40 GGML_TL_FILE=$D/tl.csv GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 0 -n 48 -d 4096 -r 1 > /dev/null 2>&1
+  echo "== timeline of one decode graph at d4096"; python3 a64fx/tools/tl-analyze.py tl $D/tl.csv 2>&1 | head -n 40 | sed 's/^/   /'; rm -rf $D ;;
 dsXZ)
   # dsXY accepted GGML_HC_RED_CMG (default on: reduce 5.8 -> 3.3 us, M1 22.0 -> 20.4, hashes equal, test-ffnhalf 0 FAIL).
   # Decode at depth: TOP_K took ~27 us per call (k = 2048 of 4096 pooled scores: the threshold path needs k <= n/4, so
