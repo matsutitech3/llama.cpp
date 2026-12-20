@@ -1,0 +1,33 @@
+== node fx05.cloud.r-ccs.riken.jp part dsXX commit 1261d5e HC_UP_LOCAL: validate the per-thread copy against a source sample (dsXW 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 564355 s ago)
+== stage: untimed load took 46 s
+== test-ffnhalf defaults
+   ffn half E=2048 hc=4 n_lo=256 experts=64 used=8 F=512 Fs=512 gate/up separate nth=1: rel_rms 0.00e+00 OK
+   ffn half T=2 tokens nth=1 vs the one-token node per token (batched): worst block-output rel_rms 7.76e-08 OK
+   ffn half T=3 tokens nth=1 vs the one-token node per token (batched): worst block-output rel_rms 1.37e-07 OK
+   ffn half T=4 tokens nth=1 vs the one-token node per token (batched): worst block-output rel_rms 8.22e-08 OK
+   ffn half E=2048 hc=4 n_lo=256 experts=64 used=8 F=512 Fs=512 gate/up separate nth=12: rel_rms 0.00e+00 OK
+   ffn half T=2 tokens nth=12 vs the one-token node per token (batched): worst block-output rel_rms 6.76e-08 OK
+   ffn half T=3 tokens nth=12 vs the one-token node per token (batched): worst block-output rel_rms 9.00e-08 OK
+   ffn half T=4 tokens nth=12 vs the one-token node per token (batched): worst block-output rel_rms 1.18e-07 OK
+== test-ffnhalf GGML_HC_UP_LOCAL=1
+   ffn half E=2048 hc=4 n_lo=256 experts=64 used=8 F=512 Fs=512 gate/up separate nth=1: rel_rms 0.00e+00 OK
+   ffn half T=2 tokens nth=1 vs the one-token node per token (batched): worst block-output rel_rms 7.76e-08 OK
+   ffn half T=3 tokens nth=1 vs the one-token node per token (batched): worst block-output rel_rms 1.37e-07 OK
+   ffn half T=4 tokens nth=1 vs the one-token node per token (batched): worst block-output rel_rms 8.22e-08 OK
+   ffn half E=2048 hc=4 n_lo=256 experts=64 used=8 F=512 Fs=512 gate/up separate nth=12: rel_rms 0.00e+00 OK
+   ffn half T=2 tokens nth=12 vs the one-token node per token (batched): worst block-output rel_rms 6.76e-08 OK
+   ffn half T=3 tokens nth=12 vs the one-token node per token (batched): worst block-output rel_rms 9.00e-08 OK
+   ffn half T=4 tokens nth=12 vs the one-token node per token (batched): worst block-output rel_rms 1.18e-07 OK
+== test-hcmix GGML_HC_UP_LOCAL=1: HASH T=1 nth=1 dffe6dd6aea737e3 HASH T=1 nth=12 85463d1ce71a5970 HASH T=1 nth=47 a40f4f978738be2c HASH T=1 nth=48 a0a4927d0aa22e30 HASH T=1 nth=48 2f44c1f438c4a84d ALL OK 
+== tg64 d0
+   defaults             93.98 tok/s
+   GGML_HC_UP_LOCAL=1   93.66 tok/s
+   defaults             93.77 tok/s
+   GGML_HC_UP_LOCAL=1   94.33 tok/s
+== done
