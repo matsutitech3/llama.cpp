@@ -1,0 +1,58 @@
+== node fx01.cloud.r-ccs.riken.jp part dsWY commit e57b816 rollback prefill: DCONV_CAUSAL with the replay window (LLAMA_DCONV_RP), 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx01-root xfs, free 371G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_23:27:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-100001e1-770a8b080-6b216009-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 588786 s ago)
+== stage: untimed load took 44 s
+== test-gdn
+   GDN S=128 H=32 Hk=16 T=200 B=3 K=1 replay nth=1 attn_rel=1.34e-07 state_rel=6.90e-08 max_abs=1.2e-07 OK
+   GDN S=128 H=32 Hk=16 T=1 B=3 K=1 replay nth=8 attn_rel=1.02e-07 state_rel=6.24e-08 max_abs=6e-08 OK
+   GDN S=128 H=32 Hk=16 T=3 B=3 K=1 replay nth=8 attn_rel=1.07e-07 state_rel=8.50e-08 max_abs=6e-08 OK
+   GDN S=128 H=32 Hk=16 T=5 B=3 K=1 replay nth=8 attn_rel=1.11e-07 state_rel=9.87e-08 max_abs=8.9e-08 OK
+   GDN S=128 H=32 Hk=16 T=16 B=3 K=1 replay nth=8 attn_rel=1.41e-07 state_rel=7.73e-08 max_abs=1.2e-07 OK
+   GDN S=128 H=32 Hk=16 T=33 B=3 K=1 replay nth=8 attn_rel=1.42e-07 state_rel=6.69e-08 max_abs=8.9e-08 OK
+   GDN S=128 H=32 Hk=16 T=200 B=3 K=1 replay nth=8 attn_rel=1.35e-07 state_rel=6.99e-08 max_abs=8.9e-08 OK
+   GDN S=128 H=32 Hk=16 T=1 B=3 K=1 replay nth=48 attn_rel=1.01e-07 state_rel=6.48e-08 max_abs=8.9e-08 OK
+   GDN S=128 H=32 Hk=16 T=3 B=3 K=1 replay nth=48 attn_rel=1.06e-07 state_rel=8.61e-08 max_abs=6e-08 OK
+   GDN S=128 H=32 Hk=16 T=5 B=3 K=1 replay nth=48 attn_rel=1.11e-07 state_rel=1.04e-07 max_abs=8.9e-08 OK
+   GDN S=128 H=32 Hk=16 T=16 B=3 K=1 replay nth=48 attn_rel=1.43e-07 state_rel=7.73e-08 max_abs=8.9e-08 OK
+   GDN S=128 H=32 Hk=16 T=33 B=3 K=1 replay nth=48 attn_rel=1.41e-07 state_rel=7.03e-08 max_abs=1.2e-07 OK
+   GDN S=128 H=32 Hk=16 T=200 B=3 K=1 replay nth=48 attn_rel=1.34e-07 state_rel=6.97e-08 max_abs=1.2e-07 OK
+   ALL OK
+== pp2048 -ub 1024
+   unset                              864.5 tok/s
+   RS_SEQ=1 new                       748.0 tok/s
+   RS_SEQ=1 DCONV_RP=1 COLS_RP=0      729.9 tok/s
+   RS_SEQ=1 DCONV_RP=0 COLS_RP=1      642.8 tok/s
+   RS_SEQ=1 old                       565.9 tok/s
+   unset                              889.3 tok/s
+== base (no rollback): Final estimate: PPL = 6.8047 +/- 0.46502
+-- LLAMA_N_RS_SEQ=1 LLAMA_DCONV_RP=0 GGML_GDN_COLS_RP=0
+     chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p
+     Mean KLD: 0.047570 ± 0.002635
+     Maximum KLD: 1.941143
+     Same top p: 92.696 ± 0.576 %
+-- LLAMA_N_RS_SEQ=1
+     chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p
+     Mean KLD: -0.000000 ± 0.000000
+     Maximum KLD: 0.000054
+     Same top p: 100.000 ± 0.000 %
+== op profile pp2048 -ub 1024 LLAMA_N_RS_SEQ=1 new (top 12)
+=== GGML_OP_PROF (thread 0): compute 5272.3 ms, barrier-wait 479.2 ms ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+MUL_MAT_ID[q4_g64 K=2048 M=512 E=256 used=8 tok=1024,pp]                           778.4      93.0     195    4468.5   3.84      34
+MUL_MAT[q4_g64 K=2048 M=12288 T=1024,pp]                                           748.3      10.3     150    5057.5  10.19       3
+CUSTOM[f32,pp]                                                                     651.5      31.4     398    1715.9   0.00      27
+GATED_DELTA_NET[f32 ne=4096x1152x1x1,pp]                                           422.4     153.7     150    3840.7   0.00       6
+MUL_MAT_ID[q4_g64 K=512 M=2048 E=256 used=8 tok=1024,pp]                           462.4      16.4     195    2455.5   7.00      61
+GET_ROWS[q4_g64 ne=128x16384x1x1,pp]                                               378.9      10.8       5   77945.8   0.00       0
+MUL_MAT[q4_g64 K=4096 M=2048 T=1024,pp]                                            317.0      14.7     200    1658.6  10.36       3
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1024 Nkv=2048 k=f16,pp]                         285.1       2.5      30    9587.1   3.58       0
+MUL_MAT[q4_g64 K=2048 M=8192 T=1024,pp]                                            177.6       9.6      55    3403.9  10.09       3
+MUL_MAT[q4_g64 K=2048 M=512 T=1024,pp]                                             121.5      12.4     295     454.0   4.73       1
+DCONV_CAUSAL[f32 ne=8192x1024x1x1,pp]                                              119.5      13.6     155     858.9   0.00      97
+MUL_MAT[f32 K=2048 M=256 T=1024,pp]                                                116.4       7.5     195     635.6   1.69       3
+== done
