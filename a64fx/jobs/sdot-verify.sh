@@ -1135,6 +1135,18 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsWQ)
+  # dsWO: MTP in llama-server (-bs) is a net loss: decode after 2.2k tokens 83.4 tok/s off vs 78.9 / 62.8 / 55.6 at draft depth
+  # 1 / 2 / 3 (acceptance 0.39-0.84), prompt 775-838 -> ~490 tok/s; a 2-token verify step costs ~1.86x a 1-token step. dsVC:
+  # context checkpoints reuse 2258-2317 of each turn's tokens (prefill 2.7 s -> 0.24-0.30 s). Decode acceleration, step 3: what
+  # a T-token step costs. (1) llama-bench pp1..pp8 with -ub = T (each a T-token batch, like a verify step), r=5; (2) op
+  # profile of a 2-token and a 4-token step (pp2 / pp4 lines) vs 1-token (tg)                                          ~15 min
+  echo "== small-batch steps (llama-bench -p T -ub T -n 0, r=5): tok/s and ms per step"
+  for T in 1 2 3 4 6 8; do env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 5 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('   T=%-2s %8.2f tok/s  %7.2f ms per step' % ('$T', json.loads(l)['avg_ts'], 1000.0 * $T / json.loads(l)['avg_ts'])) for l in sys.stdin if l.startswith('{')]"; done
+  for T in 2 4; do echo "== op profile, $T-token steps (-p $T -ub $T -r 20; top 18)"
+    env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
+  echo "== op profile, 1-token steps (tg32; top 18)"
+  env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
 dsWO)
   # dsWM accepted (decode tg64: d2048 73.9 -> 83.7, d4096 63.3 -> 77.0, d8192 54.7 -> 66.6; greedy text identical). Decode
   # acceleration, step 2: MTP speculative decoding in llama-server with backend sampling (-ub 1024 -bs), draft depth 0 (off) /

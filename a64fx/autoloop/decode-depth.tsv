@@ -1,3 +1,7 @@
 date	tag	config	depth0	depth2048	depth4096	depth8192	note
 2026-12-20	dsWM-off	before (single-threaded decode LI/TOP_K/FILL/TOP_K_MASK)	93.48	73.89	63.26	54.66	tg64 tok/s, same node
 2026-12-20	dsWM	LI keys split + TOP_K nth_element + FILL/TOP_K_MASK column split	93.20	83.74	77.05	66.56	accepted (greedy text identical; pp2048 889.6 vs 886.1)
+2026-12-20	dsWO-nospec	server -ub 1024 -bs, no MTP (decode after 10 / 2225-token prompt)	94.63	83.37			server
+2026-12-20	dsWO-mtp1	server + MTP draft depth 1	81.86	78.87			rejected (acceptance 0.68-0.84; prompt 487 tok/s)
+2026-12-20	dsWO-mtp2	server + MTP draft depth 2	74.10	62.79			rejected
+2026-12-20	dsWO-mtp3	server + MTP draft depth 3	64.27	55.61			rejected
