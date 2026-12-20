@@ -1,0 +1,69 @@
+== node fx04.cloud.r-ccs.riken.jp part dsXM commit 468d028 MoE engine phase A: GGML_MOE_A_RW (router f32 rows weighted in the threa
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 350G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_08:26:05 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_16:24:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 637431 s ago)
+== stage: untimed load took 42 s
+== test-ffnhalf GGML_MOE_A_RW=1
+   ALL OK
+== test-ffnhalf GGML_MOE_A_RW=4
+   ALL OK
+== engine phases tg96 d256 GGML_MOE_A_RW=1
+     quant x                          2.33     2.26     2.41  4 (0)
+     A2: router rows (of A)          14.84     0.81    27.46  31 (2)
+     A: wait_all                     22.24    11.83    33.98  0 (0)
+     routing (top-k, weights)         3.29     3.06     3.43  11 (0)
+     B: routed gate/up quarter       21.58    17.19    27.04  44 (3)
+     A1: shared gate/up (of A)        2.38     0.20     6.97  11 (0)
+     per call (thread 0, 3881 calls): min 47.7  p10 51.4  p50 60.8  p90 68.2  p99 2643.1  max 3749.8  mean 90.7 us
+     M2/6: quant x, norm+quant o (+CMG)       5.09     4.74     5.62  2 (0)
+== engine phases tg96 d256 GGML_MOE_A_RW=2
+     quant x                          2.68     2.61     2.76  4 (0)
+     A2: router rows (of A)          14.79     0.82    21.64  15 (1)
+     A: wait_all                     24.90    19.94    32.76  1 (0)
+     routing (top-k, weights)         3.30     3.04     3.46  3 (0)
+     B: routed gate/up quarter       21.95    17.30    27.52  44 (3)
+     A1: shared gate/up (of A)        2.07     0.20    10.18  0 (0)
+     per call (thread 0, 3881 calls): min 49.6  p10 55.6  p50 64.3  p90 71.1  p99 1756.6  max 3710.8  mean 94.1 us
+     M2/6: quant x, norm+quant o (+CMG)       5.35     4.83     6.30  11 (0)
+== engine phases tg96 d256 GGML_MOE_A_RW=3
+     quant x                          2.34     2.28     2.43  47 (3)
+     A2: router rows (of A)          15.09     0.82    23.20  36 (3)
+     A: wait_all                     26.23    19.67    33.48  0 (0)
+     routing (top-k, weights)         3.44     3.15     3.86  4 (0)
+     B: routed gate/up quarter       20.69    16.06    26.36  44 (3)
+     A1: shared gate/up (of A)        1.75     0.21    11.30  4 (0)
+     per call (thread 0, 3881 calls): min 53.2  p10 55.8  p50 63.5  p90 68.1  p99 2608.7  max 3836.6  mean 93.2 us
+     M2/6: quant x, norm+quant o (+CMG)       5.15     4.73     5.88  2 (0)
+== engine phases tg96 d256 GGML_MOE_A_RW=4
+     quant x                          2.65     2.59     2.72  34 (2)
+     A2: router rows (of A)          14.66     0.82    20.26  28 (2)
+     A: wait_all                     27.74    23.59    32.72  0 (0)
+     routing (top-k, weights)         3.43     3.02     3.76  4 (0)
+     B: routed gate/up quarter       21.58    16.98    27.00  44 (3)
+     A1: shared gate/up (of A)        1.63     0.21    12.57  4 (0)
+     per call (thread 0, 3881 calls): min 52.1  p10 57.4  p50 66.2  p90 71.5  p99 2158.8  max 4173.9  mean 95.4 us
+     M2/6: quant x, norm+quant o (+CMG)       5.09     4.81     5.50  2 (0)
+== engine phases tg96 d256 GGML_MOE_A_RW=6
+     quant x                          2.43     2.36     2.52  47 (3)
+     A2: router rows (of A)          14.88     0.82    19.31  25 (2)
+     A: wait_all                     31.92    28.81    36.43  13 (1)
+     routing (top-k, weights)         3.27     3.10     3.53  1 (0)
+     B: routed gate/up quarter       21.28    16.06    27.33  46 (3)
+     A1: shared gate/up (of A)        1.55     0.20    16.34  0 (0)
+     per call (thread 0, 3881 calls): min 56.2  p10 60.7  p50 69.3  p90 75.1  p99 1961.5  max 4042.9  mean 99.1 us
+     M2/6: quant x, norm+quant o (+CMG)       5.26     4.93     5.93  2 (0)
+== tg64 d0
+   GGML_MOE_A_RW=1      91.61 tok/s
+   GGML_MOE_A_RW=3      90.78 tok/s
+   GGML_MOE_A_RW=4      75.86 tok/s
+   GGML_MOE_A_RW=6      88.94 tok/s
+   GGML_MOE_A_RW=1      91.88 tok/s
+   GGML_MOE_A_RW=3      90.65 tok/s
+   GGML_MOE_A_RW=4      89.96 tok/s
+   GGML_MOE_A_RW=6      88.96 tok/s
+== done
