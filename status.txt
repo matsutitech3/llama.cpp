@@ -1,6 +1,5 @@
-time    2026-12-20 21:54:53
+time    2026-12-20 22:01:39
 host    login2
 head    cb2494d
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
-    538728     fx700          sdot-verify  R       7:07 fx05
