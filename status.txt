@@ -1,10 +1,9 @@
-time    2026-12-20 10:47:05
+time    2026-12-20 10:53:09
 host    login2
 head    0bdb9d0
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
-537946_[7-      b300       p3-dgemm-gb300 PD       0:00 (JobArrayTaskLimit)
-  537946_6      b300       p3-dgemm-gb300  R       0:01 b300-00
-    538008     fx700          sdot-verify PD       0:00 (Dependency)
-    538007     fx700          sdot-verify PD       0:00 (Dependency)
-    538005     fx700           sdot-build  R       0:01 fx17
+537946_[25      b300       p3-dgemm-gb300 PD       0:00 (JobArrayTaskLimit)
+ 537946_24      b300       p3-dgemm-gb300  R       0:04 b300-00
+    538007     fx700          sdot-verify  R       2:44 fx17
+    538008     fx700          sdot-verify  R       2:44 fx18
