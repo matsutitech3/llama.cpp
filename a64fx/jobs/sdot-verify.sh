@@ -1135,6 +1135,41 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsWK)
+  # dsWJ (bench vs server, same node): decode gap closed with -bs (server 95.2 short / 74.2 after 2.2k vs bench tg128 93.7 at
+  # depth 0 / 75.3 at 2048; without -bs ~3.5% lower); prefill -ub 1024 831 vs -ub 512 806 (bench pp2048 884: the 2225-token
+  # prompt ends in a 177-token ubatch); cold first long prompt 556 (-ub 512) / 771 (-ub 1024) vs 806 / 831 steady; prompt
+  # cache reuse 2221 of 2225 tokens in 57 ms. Now LLAMA_WARMUP_PP (default 1): a full-ubatch prefill warmup at start.
+  # Servers -ub 1024 -bs with LLAMA_WARMUP_PP=1 / 0: ready time, warmup log line, the 8 requests                        ~10 min
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
+  [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
+  mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); [ -n "$ML" ] || { echo "target missing"; exit 0; }
+  D=/tmp/dswk-$$; mkdir -p $D; head -c 8000 README.md > $D/p.txt
+  srv() { local nm=$1 wp=$2; shift 2; local port=$((18000 + RANDOM % 2000)); local log=$D/$nm.log
+    (unset LLAMA_ARG_LOAD_MODE; exec env LLAMA_WARMUP_PP=$wp GGML_SDOT_NUMA_MOVE=1 $B/bin/llama-server -m $ML $PIN -c 8192 -b 2048 --parallel 1 --host 127.0.0.1 --port $port "$@") > $log 2>&1 &
+    local pid=$!; local t0=$(date +%s)
+    python3 -c "
+import time, urllib.request, sys
+for i in range(900):
+    try:
+        if urllib.request.urlopen('http://127.0.0.1:$port/health', timeout=2).status == 200: sys.exit(0)
+    except Exception: pass
+    time.sleep(1)
+sys.exit(1)" || { echo "== $nm: server did not come up"; tail -n 8 $log | sed 's/^/   /'; kill $pid 2>/dev/null; wait $pid 2>/dev/null; return; }
+    echo "== server $nm (LLAMA_WARMUP_PP=$wp $*), ready after $(( $(date +%s) - t0 )) s"
+    grep -E "prefill warmup" $log | cut -c1-160 | sed 's/^/   log: /'
+    timeout -s KILL 1200 python3 a64fx/tools/server-bench.py http://127.0.0.1:$port $D/p.txt 128 $D/$nm.json
+    kill $pid 2>/dev/null; wait $pid 2>/dev/null; }
+  srv warm-pp 1 -ub 1024 -bs
+  srv warm-2tok 0 -ub 1024 -bs
+  rm -rf $D ;;
+dsWL)
+  # Decode acceleration, step 1: where decode time goes as the context grows (dsWJ: tg128 93.7 tok/s at depth 0, 75.3 at 2048,
+  # -20%). (1) tg64 at depth 0 / 1024 / 2048 / 4096 / 8192; (2) op profile of decode at depth 0 and 4096 (tg lines)    ~15 min
+  echo "== tg64 vs depth"
+  for dd in 0 1024 2048 4096 8192; do env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -d $dd -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('   depth %-5s  %.2f tok/s' % ('$dd', json.loads(l)['avg_ts'])) for l in sys.stdin if l.startswith('{')]"; done
+  for dd in 0 4096; do echo "== op profile tg64 at depth $dd (thread 0, decode lines, top 22)"
+    env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -d $dd -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 22)) print L[j]}' | cut -c1-170; done ;;
 dsWJ)
   # Pragmatics: llama-bench vs llama-server, single stream (the Snapdragon line saw server decode 38.7 vs bench 44-45 t/s and a
   # cold first prompt because the server warmup never runs the prefill path; here the server decoded 79 vs bench 93). Same node,

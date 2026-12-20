@@ -1546,6 +1546,24 @@ common_init_result_ptr common_init_from_params(common_params & params, bool mode
             common_batch_set_zero_state(batch, model, zeros);
             llama_process(lctx, LLAMA_PROCESS_TYPE_DECODE, batch.get());
         }
+        // LLAMA_WARMUP_PP (default 1): also one full ubatch of dummy tokens, so the first real prompt does not pay the prefill
+        // path's one-time costs (A64FX dsWJ: the first 2225-token prompt ran at 556 vs 806 tok/s with -ub 512, 771 vs 831 with
+        // -ub 1024; the 2-token warmup above never reaches the prefill kernels, their buffers or the weight pages they touch)
+        static const bool warm_pp = !(getenv("LLAMA_WARMUP_PP") && atoi(getenv("LLAMA_WARMUP_PP")) == 0);
+        const int32_t n_pp = std::min<int32_t>((int32_t) llama_n_ubatch(lctx), (int32_t) llama_n_ctx(lctx) - 1);
+        if (warm_pp && llama_model_has_decoder(model) && !llama_model_has_encoder(model) && n_pp >= 64) {
+            llama_memory_clear(llama_get_memory(lctx), true);
+            const int32_t n_vocab = llama_vocab_n_tokens(vocab);
+            std::vector<llama_token> pp((size_t) n_pp);
+            for (int32_t i = 0; i < n_pp; ++i) pp[i] = (llama_token) ((1000 + 7919 * (int64_t) i) % n_vocab);   // spread-out ids
+            common_batch batch = common_batch_get_one(lctx, pp);
+            std::vector<float> zeros;
+            common_batch_set_zero_state(batch, model, zeros);
+            const int64_t t0 = ggml_time_us();
+            llama_process(lctx, LLAMA_PROCESS_TYPE_DECODE, batch.get());
+            llama_synchronize(lctx);
+            COM_INF("prefill warmup, %d tokens in %.1f ms (LLAMA_WARMUP_PP=0 to skip)\n", n_pp, (ggml_time_us() - t0) / 1000.0);
+        }
         llama_memory_clear(llama_get_memory(lctx), true);
         llama_synchronize(lctx);
         llama_perf_context_reset(lctx);
