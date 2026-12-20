@@ -4258,7 +4258,7 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
     alignas(256) float lov_own[1024];
     // GGML_HC_RED_CMG=1: the CMG's threads split the ND tiles and reduce each once into the CMG's shared lo vector, then a CMG-only
     // sync (every thread reduced all 17 tiles, ~51 partial lines from other CMGs per thread: dsXS reduce + silu ~5.7 us per mix)
-    static const bool red_cmg = getenv("GGML_HC_RED_CMG") && atoi(getenv("GGML_HC_RED_CMG")) != 0;
+    static const bool red_cmg = !(getenv("GGML_HC_RED_CMG") && atoi(getenv("GGML_HC_RED_CMG")) == 0);   // default on (dsXY: reduce 5.8 -> 3.3 us, hashes equal)
     const bool rc = red_cmg && c->G * c->gsz == nth && c->G <= 4 && n_lo <= 1024;
     const int rg = rc ? ith / c->gsz : 0, rw = rc ? ith % c->gsz : 0;
     float * lov = rc ? c->hlov[rg] : lov_own;

@@ -9229,6 +9229,33 @@ static bool ggml_top_k_row_fast(const float * x, int64_t n, int k, int32_t * out
     return false;
 }
 
+// Radix selection of the k largest of n floats (same set as nth_element, ties at the k-th value taken in index order): floats
+// mapped to order-preserving u32 keys (NaN as -inf), the k-th largest key found byte by byte from the top (up to 4 histogram passes
+// over the candidates still tied on the higher bytes), then one pass emits keys above it and one fills the rest with keys equal to
+// it. dsWN: decode at depth 4096 takes k = 2048 of 4096 indexer scores, where the threshold path does not apply (k > n/4) and
+// nth_element took ~27 us per call on one thread (GGML_TOPK_RADIX=0: nth_element)
+static void ggml_top_k_row_radix(const float * x, int64_t n, int k, int32_t * out, uint32_t * key) {
+    for (int64_t i = 0; i < n; ++i) {
+        uint32_t u; memcpy(&u, &x[i], 4);
+        u = (u & 0x80000000u) ? ~u : (u | 0x80000000u);
+        if (x[i] != x[i]) u = 0;   // NaN: below everything
+        key[i] = u;
+    }
+    uint32_t prefix = 0, pmask = 0; int64_t need = k;
+    for (int shift = 24; shift >= 0; shift -= 8) {
+        uint32_t hist[256] = {0};
+        for (int64_t i = 0; i < n; ++i) if ((key[i] & pmask) == prefix) hist[(key[i] >> shift) & 255]++;
+        int b = 255; int64_t acc = 0;
+        for (; b > 0; --b) { if (acc + hist[b] >= need) break; acc += hist[b]; }
+        need -= acc;                         // taken from the bins above b
+        prefix |= (uint32_t) b << shift; pmask |= 255u << shift;
+    }
+    // prefix = the k-th largest key; need = how many of the keys equal to it complete the k
+    int64_t m = 0;
+    for (int64_t i = 0; i < n; ++i) if (key[i] > prefix) out[m++] = (int32_t) i;
+    for (int64_t i = 0; i < n && need > 0; ++i) if (key[i] == prefix) { out[m++] = (int32_t) i; --need; }
+}
+
 static void ggml_compute_forward_top_k_f32(
     const ggml_compute_params * params,
     ggml_tensor * dst) {
@@ -9291,6 +9318,12 @@ static void ggml_compute_forward_top_k_f32(
 
         // the order of the k results is not important (see below): nth_element selects the same set in O(n) where partial_sort
         // sorts it (decode: k = 2048 of 4096 indexer scores, 128 us per call; GGML_TOPK_NTH=0: partial_sort)
+        static const bool radix_on = getenv("GGML_TOPK_RADIX") && atoi(getenv("GGML_TOPK_RADIX")) != 0;
+        if (radix_on && top_k < ne00 && ne00 <= (1 << 24)) {
+            ggml_top_k_row_radix(src_data, ne00, top_k, dst_data, (uint32_t *) tmp);
+            if (top_k > 1) std::swap(dst_data[0], dst_data[1]);
+            continue;
+        }
         static const bool nth_on = !(getenv("GGML_TOPK_NTH") && atoi(getenv("GGML_TOPK_NTH")) == 0);
         if (nth_on && top_k < ne00) std::nth_element(tmp, tmp + top_k, tmp + ne00, cmp_top_k{src_data});
         else std::partial_sort(tmp, tmp + top_k, tmp + ne00, cmp_top_k{src_data});

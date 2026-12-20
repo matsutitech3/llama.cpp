@@ -1147,6 +1147,25 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsXZ)
+  # dsXY accepted GGML_HC_RED_CMG (default on: reduce 5.8 -> 3.3 us, M1 22.0 -> 20.4, hashes equal, test-ffnhalf 0 FAIL).
+  # Decode at depth: TOP_K took ~27 us per call (k = 2048 of 4096 pooled scores: the threshold path needs k <= n/4, so
+  # nth_element on one thread). GGML_TOPK_RADIX=1: byte-wise radix select of the k-th key, then two emitting passes (same set,
+  # ties in index order; test-topk OK on the emulator). (1) test-topk 0 / 1; (2) KLD -c 4096 -ub 1024 RADIX=1 vs 0 (the radix
+  # path also serves prefill rows with Nkv < 8192); (3) TOP_K op-profile lines tg64 d4096 0 / 1; (4) tg64 at d4096 and d8192
+  # x2 0 / 1; (5) pp4096 0 / 1                                                                                            ~35 min
+  for r in 0 1; do printf "== test-topk GGML_TOPK_RADIX=$r: "; GGML_TOPK_RADIX=$r timeout -s KILL 300 $B/test-topk 2>&1 | grep -E "HASH|ALL OK|FAILED|FAIL " | tr '\n' ' '; echo; done
+  D=/tmp/dsxz-$$; mkdir -p $D; cat README.md docs/*.md docs/*/*.md 2>/dev/null | head -c 600000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 4096 -b 4096 -ub 1024 --chunks 4"
+  out=$(mktemp); env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1500 $PP --kl-divergence-base $D/base.kld > $out 2>&1
+  grep -E "Final estimate" $out | sed 's/.*Final/== base (RADIX 0, c 4096): Final/'; rm -f $out
+  out=$(mktemp); env GGML_TOPK_RADIX=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1500 $PP --kl-divergence-base $D/base.kld --kl-divergence > $out 2>&1
+  echo "-- GGML_TOPK_RADIX=1"; grep -E "Mean +KLD|Maximum KLD|Same top p" $out | sed 's/  */ /g; s/^/     /'; grep -qE "Mean +KLD" $out || tail -n 6 $out | sed 's/^/     /'; rm -f $out; rm -rf $D
+  for r in 0 1; do echo "== op profile tg64 d4096 GGML_TOPK_RADIX=$r (TOP_K / LI / TOP_K_MASK lines)"
+    GGML_TOPK_RADIX=$r GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -d 4096 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /graph wall:|TOP_K|LIGHTNING/) print L[j]}' | cut -c1-170; done
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 1500 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for d in 4096 8192; do echo "== tg64 d$d"; for r in 1 2; do for x in 0 1; do printf "   GGML_TOPK_RADIX=%s   " $x; tg GGML_TOPK_RADIX=$x -d $d; done; done; done
+  echo "== pp4096 -ub 1024"; for x in 0 1; do printf "   GGML_TOPK_RADIX=%s   " $x; env GGML_TOPK_RADIX=$x GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 4096 -b 4096 -ub 1024 -n 0 -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"; done ;;
 dsXY)
   # dsXX: UP_LOCAL rejected (tg equal). Next: hc reduce + silu (~5.9 us per mix: every thread reduces all 17 down tiles from ~51
   # partial lines written by other CMGs). GGML_HC_RED_CMG=1: the CMG's threads split the tiles, reduce once into a CMG-shared lo
