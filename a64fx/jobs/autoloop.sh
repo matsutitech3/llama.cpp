@@ -14,7 +14,7 @@ RES=$HOME/llama-sdot-results
 ST=$HOME/autoloop
 mkdir -p "$ST"
 exec 9> "$ST/lock"
-flock -n 9 || exit 0   # one instance
+flock -n 9 || { echo "$(date '+%F %T') another instance holds $ST/lock (or a child of a killed one does): exiting"; exit 0; }   # one instance
 
 log() { echo "$(date '+%F %T') $*"; }
 
@@ -105,7 +105,7 @@ one_round() {
 if [ "$1" = "--once" ]; then one_round; exit 0; fi
 SELF=$(readlink -f "$0"); SELF_SUM=$(md5sum < "$SELF")
 while one_round; do
-    sleep 120
+    sleep 120 9>&-   # the lock's fd must not outlive the daemon in a child: a killed daemon's sleep held it for up to 2 min
     # the repo was fast-forwarded in one_round: pick up a changed autoloop.sh by re-executing it (state lives in files)
     if [ -f "$SELF" ] && [ "$(md5sum < "$SELF")" != "$SELF_SUM" ]; then log "autoloop.sh changed: re-exec"; exec bash "$SELF"; fi
 done
