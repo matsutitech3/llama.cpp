@@ -1,0 +1,31 @@
+== node fx04.cloud.r-ccs.riken.jp part dsXA commit e57b816 rollback prefill: DCONV_CAUSAL with the replay window (LLAMA_DCONV_RP), 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 350G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_08:26:05 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_16:24:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 614107 s ago)
+== stage: untimed load took 42 s
+== GGML_PK_PROF=1 -p 2048 -b 2048 -ub 1024
+   GGML_PK_PROF (kern_p dense prefill), per call: thread 0 quantize / barrier wait, mean thread / thread 0 compute (us)
+      K=2048  M=12288          calls    120  quant    64.3  barrier    39.3  compute mean   5692.0  max   5693.9
+      K=2048  M=64             calls    120  quant    64.1  barrier    37.4  compute mean     50.3  max     30.7
+      K=4096  M=2048           calls    160  quant   121.1  barrier    42.5  compute mean   1492.2  max   1458.0
+      K=2048  M=2048           calls      4  quant    64.7  barrier    43.2  compute mean    780.9  max    763.1
+      K=2048  M=8192           calls     44  quant    60.1  barrier    35.5  compute mean   3234.4  max   3149.0
+      K=2048  M=512    gate+up calls    156  quant    64.0  barrier    38.0  compute mean    437.7  max    438.3
+      K=512   M=2048           calls    156  quant    17.8  barrier    33.3  compute mean    245.8  max    237.4
+      K=2048  M=512            calls     80  quant    60.4  barrier    29.9  compute mean    193.6  max    189.4
+== GGML_PK_PROF=1 -p 512 -b 512 -ub 512
+   GGML_PK_PROF (kern_p dense prefill), per call: thread 0 quantize / barrier wait, mean thread / thread 0 compute (us)
+      K=2048  M=12288          calls     60  quant    34.8  barrier    35.9  compute mean   3255.4  max   3240.2
+      K=2048  M=64             calls     60  quant    34.9  barrier    34.0  compute mean     27.4  max     16.1
+      K=4096  M=2048           calls     80  quant    65.0  barrier    30.5  compute mean    714.9  max    693.6
+      K=2048  M=2048           calls      2  quant    36.1  barrier    84.8  compute mean    382.5  max    366.4
+      K=2048  M=8192           calls     22  quant    31.1  barrier    40.5  compute mean   1675.8  max   1620.0
+      K=2048  M=512    gate+up calls     78  quant    35.1  barrier    40.0  compute mean    220.5  max    219.9
+      K=512   M=2048           calls     78  quant     9.6  barrier    31.0  compute mean    123.3  max    118.8
+      K=2048  M=512            calls     40  quant    31.3  barrier    37.1  compute mean    100.3  max     95.0
+== done
