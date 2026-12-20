@@ -1,0 +1,30 @@
+== node fx17.cloud.r-ccs.riken.jp part dsWK commit 0bdb9d0 server: full-ubatch prefill warmup at start (LLAMA_WARMUP_PP, default 1)
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx17-root xfs, free 412G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:28:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_02:08:45 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_02:09:59 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 636030 s ago)
+== stage: untimed load took 29 s
+== staging
+   staged Qwen4-35B-A3B-Q4_G64.gguf 31954874496 B in 24.0 s
+== server warm-pp (LLAMA_WARMUP_PP=1 -ub 1024 -bs), ready after 45 s
+   log: 0.44.286.801 I cmn  common_init_: prefill warmup, 1024 tokens in 1309.0 ms (LLAMA_WARMUP_PP=0 to skip)
+   1 first request (short, greedy)    prompt    10 tok (cached     0)    60.2 tok/s      166 ms | decode  128 tok  92.12 tok/s | wall   1.55 s
+   2 short, greedy                    prompt    10 tok (cached     0)    84.1 tok/s      119 ms | decode  128 tok  94.58 tok/s | wall   1.47 s
+   3 short, default sampler           prompt    10 tok (cached     0)    71.8 tok/s      139 ms | decode  128 tok  93.75 tok/s | wall   1.50 s
+   4 long fresh, greedy               prompt  2225 tok (cached     0)   763.5 tok/s     2914 ms | decode  128 tok  73.92 tok/s | wall   4.66 s
+   5 long fresh again, greedy         prompt  2225 tok (cached     0)   831.5 tok/s     2676 ms | decode  128 tok  74.01 tok/s | wall   4.40 s
+   6 long cached (reuse), greedy      prompt     4 tok (cached  2221)    51.0 tok/s       78 ms | decode  128 tok  73.42 tok/s | wall   1.82 s
+   7 long + suffix, cache on, greedy  prompt    10 tok (cached  2221)    69.0 tok/s      145 ms | decode  128 tok  73.94 tok/s | wall   1.87 s
+   8 long fresh, default sampler      prompt  2225 tok (cached     0)   796.3 tok/s     2794 ms | decode  128 tok  72.93 tok/s | wall   4.54 s
+== server warm-2tok (LLAMA_WARMUP_PP=0 -ub 1024 -bs), ready after 21 s
+   1 first request (short, greedy)    prompt    10 tok (cached     0)    75.5 tok/s      132 ms | decode  128 tok  93.02 tok/s | wall   1.51 s
+   2 short, greedy                    prompt    10 tok (cached     0)    85.0 tok/s      118 ms | decode  128 tok  94.82 tok/s | wall   1.47 s
+   3 short, default sampler           prompt    10 tok (cached     0)    76.5 tok/s      131 ms | decode  128 tok  94.18 tok/s | wall   1.48 s
+   4 long fresh, greedy               prompt  2225 tok (cached     0)   778.9 tok/s     2857 ms | decode  128 tok  73.65 tok/s | wall   4.60 s
+   5 long fresh again, greedy         prompt  2225 tok (cached     0)   834.2 tok/s     2667 ms | decode  128 tok  74.01 tok/s | wall   4.39 s
+   6 long cached (reuse), greedy      prompt     4 tok (cached  2221)    51.2 tok/s       78 ms | decode  128 tok  73.98 tok/s | wall   1.80 s
+   7 long + suffix, cache on, greedy  prompt    10 tok (cached  2221)    69.7 tok/s      144 ms | decode  128 tok  73.84 tok/s | wall   1.87 s
+   8 long fresh, default sampler      prompt  2225 tok (cached     0)   794.9 tok/s     2799 ms | decode  128 tok  73.64 tok/s | wall   4.53 s
+== done

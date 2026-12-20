@@ -1,0 +1,68 @@
+== node fx18.cloud.r-ccs.riken.jp part dsWL commit 0bdb9d0 server: full-ubatch prefill warmup at start (LLAMA_WARMUP_PP, default 1)
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:59:46 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-19_14:33:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 73023 s ago)
+== stage: untimed load took 29 s
+== tg64 vs depth
+   depth 0      93.53 tok/s
+   depth 1024   83.66 tok/s
+   depth 2048   53.97 tok/s
+   depth 4096   63.13 tok/s
+   depth 8192   55.31 tok/s
+== op profile tg64 at depth 0 (thread 0, decode lines, top 22)
+=== GGML_OP_PROF (thread 0): compute 542.8 ms, barrier-wait 57.0 ms ===
+=== per decode graph: wall in ggml_graph_compute 14598 us, host gap between graphs 531 us (63 graphs) ===
+=== per decode graph wall: min 10450  p50 10974  p90 11287  max 234330 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+MUL_MAT[q6_K K=2048 M=248320 T=1,tg]                                                43.4       0.0      63     688.9   1.48     606
+MUL_MAT[bf16 K=2048 M=128 T=1,tg]                                                   23.7       2.3     630      41.3   0.01      13
+CUSTOM[f32,tg]                                                                      11.1       2.7     630      21.8   0.00     112
+MUL_MAT[q4_g64 K=4096 M=2048 T=1,tg]                                                11.1       1.6     630      20.2   0.83     234
+MUL_MAT[bf16 K=2048 M=512 T=1,tg]                                                    4.9       0.8     630       8.9   0.23     235
+LIGHTNING_INDEXER[f32,tg]                                                            0.4       5.0     630       8.6   0.00       4
+FILL[f32,tg]                                                                         3.8       0.8    1321       3.6   0.00      28
+ROPE[f32,tg]                                                                         3.8       0.5     630       6.9   0.00       0
+TOP_K[f32,tg]                                                                        3.8       0.5     630       6.7   0.00       0
+CONT[f32,tg]                                                                         2.9       0.9    1386       2.7   0.00      10
+GET_ROWS[f32 ne=524288x1x1x1,tg]                                                     3.2       0.0      30     108.5   0.00      19
+MUL_MAT[q4_g64 K=2048 M=512 T=1,tg]                                                  2.4       0.4     378       7.5   0.28      79
+MUL_MAT[q4_g64 K=2048 M=2048 T=1,tg]                                                 2.5       0.2      63      43.2   0.19      55
+MUL[f32 ne=4096x1x1x1,tg]                                                            2.0       0.6     630       4.1   0.00      12
+ADD[f32 ne=128x1x1x1,tg]                                                             2.0       0.4    1890       1.3   0.00       1
+TOP_K_MASK[f16,tg]                                                                   1.6       0.6     630       3.5   0.00       1
+SCALE[f32,tg]                                                                        1.5       0.7     756       2.9   0.00       1
+MUL_MAT[f16 K=4 M=1 T=8192,tg]                                                       1.8       0.2      63      31.8   0.00       2
+UNARY.SIGMOID[ne=4096x1x1x1,tg]                                                      0.7       0.5     630       1.9   0.00      17
+RMS_NORM[f32 ne=128x1x1x1,tg]                                                        0.4       0.7     630       1.8   0.00       1
+CPY[f32,tg]                                                                          0.3       0.8     124       8.9   0.00     232
+CONCAT[f32 ne=256x1x1x1,tg]                                                          0.9       0.1     630       1.7   0.00       1
+== op profile tg64 at depth 4096 (thread 0, decode lines, top 22)
+=== GGML_OP_PROF (thread 0): compute 6687.6 ms, barrier-wait 5259.1 ms ===
+=== per decode graph: wall in ggml_graph_compute 174896 us, host gap between graphs 3399 us (71 graphs) ===
+=== per decode graph wall: min 15579  p50 16604  p90 1144047  max 1480445 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+LIGHTNING_INDEXER[f32,tg]                                                            1.6      94.8     630     153.0   0.00       4
+TOP_K[f32,tg]                                                                       79.8       1.0     630     128.4   0.00       0
+MUL_MAT[q6_K K=2048 M=248320 T=1,tg]                                                44.2       0.0      65     680.1   1.50     613
+CPY[f32,tg]                                                                          3.1      37.1     612      65.7   0.00      46
+FILL[f32,tg]                                                                        31.3       0.8    1321      24.4   0.00       4
+MUL_MAT[bf16 K=2048 M=128 T=1,tg]                                                   23.5       2.7     630      41.6   0.01      13
+TOP_K_MASK[f16,tg]                                                                  23.8       0.6     630      38.8   0.00       1
+CUSTOM[f32,tg]                                                                      12.4       2.2     630      23.1   0.00     106
+MUL_MAT[q4_g64 K=4096 M=2048 T=1,tg]                                                11.3       1.8     630      20.8   0.81     227
+ROPE[f32,tg]                                                                         9.7       0.9     710      15.0   0.00       1
+MUL_MAT[bf16 K=2048 M=512 T=1,tg]                                                    5.1       0.6     630       9.1   0.23     231
+MUL_MAT[q4_g64 K=2048 M=2048 T=1,tg]                                                 3.4       0.9      63      68.1   0.12      35
+CONT[f32,tg]                                                                         3.1       0.9    1388       2.9   0.00       9
+GET_ROWS[f32 ne=524288x1x1x1,tg]                                                     3.1       0.0      30     102.9   0.00      20
+MUL[f32 ne=4096x1x1x1,tg]                                                            1.9       0.6     630       4.1   0.00      12
+ADD[f32 ne=128x1x1x1,tg]                                                             2.1       0.4    1890       1.3   0.00       1
+FILL[f16,tg]                                                                         1.3       1.0     710       3.2   0.00       5
+SCALE[f32,tg]                                                                        1.5       0.7     760       2.9   0.00       1
+MUL_MAT[f16 K=4 M=1 T=8192,tg]                                                       1.6       0.3      63      31.3   0.00       2
+MUL_MAT[q4_g64 K=2048 M=512 T=1,tg]                                                  1.4       0.2     189       8.6   0.24      69
+CONCAT[f32 ne=256x1x1x1,tg]                                                          1.2       0.1     630       2.1   0.00       1
+UNARY.SIGMOID[ne=4096x1x1x1,tg]                                                      0.7       0.5     630       1.9   0.00      17
+== done
