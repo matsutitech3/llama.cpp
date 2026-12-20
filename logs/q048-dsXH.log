@@ -1,0 +1,23 @@
+== node fx05.cloud.r-ccs.riken.jp part dsXH commit 60a4ed6 GGML_PK_PROF: one-token stream-K phase split; q048 dsXH (post-engine-nod
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 535357 s ago)
+== stage: untimed load took 43 s
+== GGML_PK_PROF=1 tg48 d0 LLAMA_IDX_QFIRST=0 (stream-K T=1 lines)
+      K=2048  M=128    stream-K T=1 calls    490  thread 0: quant     2.7  head wait    37.0  kernel      1.5 | mean thread total      8.9
+      K=2048  M=512    stream-K T=1 calls   1470  thread 0: quant     3.0  head wait     9.2  kernel      1.8 | mean thread total     11.8
+      K=8192  M=256    stream-K T=1 calls     49  thread 0: quant     4.5  head wait    17.2  kernel      2.9 | mean thread total     12.3
+== GGML_PK_PROF=1 tg48 d0 LLAMA_IDX_QFIRST=1 (stream-K T=1 lines)
+      K=2048  M=512    stream-K T=1 calls   1470  thread 0: quant     3.4  head wait     9.6  kernel      1.9 | mean thread total     14.1
+      K=2048  M=128    stream-K T=1 calls    490  thread 0: quant     1.3  head wait    41.6  kernel      1.3 | mean thread total     12.1
+      K=8192  M=256    stream-K T=1 calls     49  thread 0: quant     4.6  head wait    17.1  kernel      2.9 | mean thread total     12.1
+== timeline: nodes right after a CUSTOM node vs the same op elsewhere (span us, mean)
+   op                                  n_aft  span_aft    n_oth  span_oth   previous engine nodes
+   CUSTOM                                 67      76.6       13     102.3   l_last,mixer_half
+   MUL_MAT[bf16 M=128]                    10      44.0        0         -   hc_mix_engine
+   MUL_MAT[q4_g64 M=2048]                  1      46.4       10      22.3   mixer_half
+   RMS_NORM                                2       5.5       42       3.6   l_last
+== done
