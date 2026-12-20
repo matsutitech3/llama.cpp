@@ -39,7 +39,7 @@ cp -f "$B"/bin/llama-server "$B"/bin/*.so* "$SD/srvbin/" 2>/dev/null; cp -f "$B"
 export LD_LIBRARY_PATH=$SD/srvbin:${LD_LIBRARY_PATH:-}
 
 KEY=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
-NODE=$(hostname -f); ADDR=$(hostname -i | awk '{print $1}')
+NODE=$(hostname -f); ADDR=$(getent hosts "$NODE" | awk '{print $1}' | grep -v "^127\." | head -n1); [ -n "$ADDR" ] || ADDR=$(hostname -I | awk '{print $1}')
 "$SD/srvbin/llama-server" -m "$ML" -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto \
     -c "$CTX" -b 2048 -ub 1024 -bs --parallel 1 --jinja --alias qwen4-35b-a3b \
     --host "$ADDR" --port "$PORT" --api-key "$KEY" &
