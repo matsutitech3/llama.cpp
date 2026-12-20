@@ -1,0 +1,29 @@
+== node fx05.cloud.r-ccs.riken.jp part dsXI commit e417731 PK_PROF stream-K: per-thread quantize/total (8 slowest); q049 dsXI
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 537347 s ago)
+== stage: untimed load took 43 s
+== GGML_PK_PROF=1 tg48 d0 defaults
+      K=2048  M=128    stream-K T=1 calls    490  thread 0: quant     2.7  head wait    37.1  kernel      1.5 | mean thread total      9.1
+         slowest quantize (thread: quant/total us): 2:3.2/4.5 35:3.1/4.3 32:3.0/4.3 1:3.0/4.2 26:3.0/4.4 5:3.0/4.3 8:3.0/4.2 29:3.0/4.4
+      K=2048  M=512    stream-K T=1 calls   1470  thread 0: quant     3.0  head wait    10.0  kernel      1.8 | mean thread total     11.7
+         slowest quantize (thread: quant/total us): 43:3.3/13.4 7:3.3/15.5 34:3.3/14.5 37:3.3/13.9 47:3.3/8.3 31:3.3/13.7 10:3.3/15.8 4:3.3/15.5
+== GGML_PK_PROF=1 tg48 d0 GGML_HC_OUT_CLEAN=2
+      K=2048  M=128    stream-K T=1 calls    490  thread 0: quant     2.8  head wait    35.9  kernel      1.5 | mean thread total      9.0
+         slowest quantize (thread: quant/total us): 2:3.1/4.6 35:3.1/4.4 1:3.1/4.3 10:3.1/4.3 11:3.1/4.4 8:3.0/4.4 31:3.0/4.3 17:3.0/4.3
+      K=2048  M=512    stream-K T=1 calls   1470  thread 0: quant     3.1  head wait    11.1  kernel      1.8 | mean thread total     11.8
+         slowest quantize (thread: quant/total us): 34:3.4/13.6 10:3.3/16.2 7:3.3/15.7 22:3.3/14.8 28:3.3/13.7 31:3.3/13.8 46:3.3/13.8 40:3.3/13.8
+== GGML_PK_PROF=1 tg48 d0 GGML_SDOT_XPF=1
+      K=2048  M=128    stream-K T=1 calls    490  thread 0: quant     2.7  head wait    35.7  kernel      1.5 | mean thread total      9.1
+         slowest quantize (thread: quant/total us): 35:3.1/4.4 10:3.0/4.3 31:3.0/4.4 11:3.0/4.3 22:3.0/4.3 17:3.0/4.4 23:3.0/4.2 20:2.9/4.3
+      K=2048  M=512    stream-K T=1 calls   1470  thread 0: quant     2.9  head wait     8.7  kernel      1.8 | mean thread total     11.6
+         slowest quantize (thread: quant/total us): 22:3.1/13.9 28:3.1/14.2 46:3.1/14.2 34:3.1/13.8 7:3.1/15.2 19:3.1/13.7 1:3.1/16.9 31:3.1/13.7
+== GGML_PK_PROF=1 tg48 d0 GGML_HC_OUT_CLEAN=1
+      K=2048  M=128    stream-K T=1 calls    490  thread 0: quant     2.9  head wait    37.7  kernel      1.6 | mean thread total      9.3
+         slowest quantize (thread: quant/total us): 2:3.2/4.7 1:3.2/4.4 5:3.2/4.5 17:3.1/4.4 10:3.1/4.3 11:3.0/4.4 16:3.0/4.3 4:3.0/4.3
+      K=2048  M=512    stream-K T=1 calls   1470  thread 0: quant     3.0  head wait     8.2  kernel      1.8 | mean thread total     11.7
+         slowest quantize (thread: quant/total us): 13:3.3/13.9 28:3.3/13.7 46:3.3/14.1 4:3.3/16.4 22:3.3/14.3 19:3.3/14.7 7:3.3/16.5 10:3.3/16.4
+== done
