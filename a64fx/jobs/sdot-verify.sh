@@ -1147,6 +1147,16 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsWX)
+  # dsWW: a Q4_G64 drafter changes nothing (server MTP d1 prompt 493 vs 488 tok/s with Q4_0; no-spec 828): the prompt loss is
+  # not the drafter's format. MTP also turns on recurrent-state rollback in the target (n_rs_seq > 0, rs_replay: the GDN layers
+  # keep the last ubatch's inputs). Does that slow the target's prefill? llama-bench with LLAMA_N_RS_SEQ unset / 1 / 3:
+  # pp2048 -ub 1024 r=3 and the op profile of the 1 run (top 20 pp lines)                                                  ~12 min
+  pp() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== pp2048 -ub 1024"
+  for e in GGML_X=0 LLAMA_N_RS_SEQ=1 LLAMA_N_RS_SEQ=3 GGML_X=0; do printf "   %-18s " "${e/GGML_X=0/unset}"; pp $e; done
+  for e in GGML_X=0 LLAMA_N_RS_SEQ=1; do echo "== op profile pp2048 -ub 1024 ${e/GGML_X=0/unset} (top 20)"
+    env $e GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 2 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|op\[type/ || (L[j] ~ /,pp\]/ && k++ < 20)) print L[j]}' | cut -c1-170; done ;;
 dsWW)
   # dsWV: the model-shape test-mixer rp failure is old (identical with GGML_HC_MIX_NT 1 and 0; nth=1 only, one 4-token ubatch;
   # nth 12 / 48 pass). MTP costs prompt speed (server 2225-token prompt ~490 vs ~830 tok/s): the drafter's catch-up runs its MTP
