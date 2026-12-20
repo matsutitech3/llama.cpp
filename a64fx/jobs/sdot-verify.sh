@@ -1147,6 +1147,20 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsXK)
+  # decode budget after dsXJ (the k_proj "penalty" was batch attribution: alone 7.6 us). (1) the full decode op profile (top 30,
+  # GGML_BATCH=0 so every node has its own line) + opsum; (2) timeline summary of one decode graph (useful / imbalance / sync, by
+  # op, thread 0 split); (3) LM head roofline: bench-numa at 398 / 540 MB (q6_K size vs the int8 tiles read now) vs the model's
+  # 685-690 us; (4) tg64 d0 GGML_BATCH 1 / 0 x3 (dsXJ: 92.6/92.1 vs 93.6/93.4)                                         ~20 min
+  echo "== op profile tg64 d0 GGML_BATCH=0 (top 30)"
+  out=/tmp/dsxk-$$.txt; GGML_BATCH=0 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 64 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j]!="") print L[j]}' > $out
+  head -n 34 $out | cut -c1-170; python3 a64fx/tools/opsum.py 830 < $out 2>/dev/null | head -n 6 | sed 's/^/   /'; rm -f $out
+  D=/tmp/dsxk-$$; mkdir -p $D
+  GGML_TL=40 GGML_TL_FILE=$D/tl.csv GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 48 -r 1 > /dev/null 2>&1
+  echo "== timeline of one decode graph"; python3 a64fx/tools/tl-analyze.py tl $D/tl.csv 2>&1 | head -n 48 | sed 's/^/   /'; rm -rf $D
+  echo "== bench-numa 398 / 540 MB (LM head stream)"; BENCH_NUMA_SIZES=398,540 timeout -s KILL 600 $B/bench-numa 2>&1 | sed 's/^/   /'
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0"; for r in 1 2 3; do for e in GGML_BATCH=1 GGML_BATCH=0; do printf "   %-14s " $e; tg $e; done; done ;;
 dsXJ)
   # dsXI: every producer thread spends ~4 us in the post-engine k_proj stream-K, yet thread 0 waits 37 us for their heads.
   # Suspect: k_proj sits in a decode batch (GGML_BATCH: independent matmuls run without barriers) whose time the timeline and

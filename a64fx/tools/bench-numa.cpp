@@ -16,13 +16,15 @@ int main() {
     const int nth = omp_get_max_threads(), G = 4, gsz = nth / G;
     if (nth % 4) { printf("need a multiple of 4 threads\n"); return 1; }
     if (getenv("BENCH_NUMA_QUICK")) setenv("X", "1", 1);
-    const size_t sizes[] = { (size_t) 1 << 20, (size_t) 2 << 20, (size_t) 4 << 20, (size_t) 9 << 20, (size_t) 14 << 20, (size_t) 64 << 20 };
+    // BENCH_NUMA_SIZES=400,540 (MB): other sizes (the LM head's stream: 398 MB as q6_K, ~540 MB as int8 tiles)
+    std::vector<size_t> sizes = { (size_t) 1 << 20, (size_t) 2 << 20, (size_t) 4 << 20, (size_t) 9 << 20, (size_t) 14 << 20, (size_t) 64 << 20 };
+    if (const char * e = getenv("BENCH_NUMA_SIZES")) { sizes.clear(); for (const char * p = e; *p; ) { sizes.push_back((size_t) atoll(p) << 20); while (*p && *p != ',') p++; if (*p) p++; } }
     const char * pl_name[] = { "local", "node0", "interleave" };
     printf("threads=%d (%d CMGs x %d)\n", nth, G, gsz);
     printf("%10s %-10s %-4s %10s %10s\n", "size_MB", "placement", "pf", "us/call", "GB/s");
     for (size_t S : sizes) {
         const size_t total = getenv("BENCH_NUMA_QUICK") ? ((size_t) 16 << 20) : ((size_t) 512 << 20);   // QUICK: smoke test only
-        const size_t R = std::max<size_t>(getenv("BENCH_NUMA_QUICK") ? 2 : 8, total / S);
+        const size_t R = std::max<size_t>(getenv("BENCH_NUMA_QUICK") || S >= ((size_t) 256 << 20) ? 2 : 8, total / S);
         for (int pl = 0; pl < 3; pl++) {
             std::vector<uint8_t *> mats(R);
             for (auto & m : mats) m = (uint8_t *) aligned_alloc(65536, S);
