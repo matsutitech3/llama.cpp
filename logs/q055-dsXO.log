@@ -1,0 +1,110 @@
+== node fx07.cloud.r-ccs.riken.jp part dsXO commit 6a68cac engine profiler: GGML_MOE_PROF_SKIP (drop warm-up calls, default 400); R
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx07-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_00:55:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:28 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-e1-770a8b080-6b247445-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 610714 s ago)
+== stage: untimed load took 42 s
+== steady-state engine phases tg128 d256 defaults
+   persistent per-phase time, us per call over 5054 calls (48 threads, 4 groups of 12; timer 100 MHz)
+     phase                            mean      min      max  argmax thread (group)
+     quant x                          2.05     1.96     2.21  10 (0)
+     A2: router rows (of A)           4.46     0.79     7.25  28 (2)
+     A: wait_all                      2.60     1.51     4.14  0 (0)
+     routing (top-k, weights)         3.23     2.90     3.49  11 (0)
+     B: routed gate/up quarter       22.18    17.54    27.62  44 (3)
+     B: down prefetch                 4.49     3.19     7.39  36 (3)
+     B: wait_all                     10.80     5.89    15.72  30 (2)
+     C: quant h (8 + shexp)           2.67     2.53     2.79  26 (2)
+     C: down + shexp down             9.51     6.99    11.44  47 (3)
+     C: wait_all (end)                0.06     0.05     0.07  11 (0)
+     hc: per-stream rms               3.64     3.50     3.82  23 (1)
+     hc: down/inject matmul          15.09    14.08    17.33  2 (0)
+     hc: wait_all                     5.12     2.32     6.40  40 (3)
+     hc: reduce + silu                5.65     5.31     5.96  3 (0)
+     hc: up + gated mean             11.02     8.01    13.25  47 (3)
+     A1: shared gate/up (of A)        2.25     0.15     6.64  11 (0)
+     sum of means                   104.81
+     per call (thread 0, 5054 calls): min 49.0  p10 53.4  p50 61.7  p90 67.5  p99 80.6  max 168.4  mean 61.6 us
+   mixer half node, us per call over 3790 calls (48 threads)
+     phase                                    mean      min      max  argmax thread (group)
+     M1: hc mix + wait_all                   23.88    23.70    24.00  25 (2)
+     M2/6: quant x, norm+quant o (+CMG)       5.04     4.74     5.30  2 (0)
+     M3/7: in_proj, ssm_out chunks           29.11    27.71    30.61  0 (0)
+     M3/7: wait (all / CMG)                   5.04     3.46     6.48  42 (3)
+     M4/7: conv+silu+l2, reduce+combine       4.26     3.57     5.47  11 (0)
+     M4: wait_all                             2.03     1.22     2.55  30 (2)
+     M5: delta rule                           8.00     7.32     8.82  35 (2)
+     M5: wait_all                             2.87     1.94     3.58  6 (0)
+     sum of means                            80.23
+== steady-state engine phases tg128 d256 GGML_MOE_ROUTER_PLACE=0
+   persistent per-phase time, us per call over 5054 calls (48 threads, 4 groups of 12; timer 100 MHz)
+     phase                            mean      min      max  argmax thread (group)
+     quant x                          2.10     2.05     2.20  35 (2)
+     A2: router rows (of A)           5.31     0.70     8.40  19 (1)
+     A: wait_all                      3.00     2.30     4.99  13 (1)
+     routing (top-k, weights)         3.26     2.89     3.38  11 (0)
+     B: routed gate/up quarter       22.14    17.64    27.09  44 (3)
+     B: down prefetch                 4.38     3.25     6.89  36 (3)
+     B: wait_all                     10.49     5.68    15.37  33 (2)
+     C: quant h (8 + shexp)           2.67     2.52     2.78  46 (3)
+     C: down + shexp down             9.50     6.99    11.42  47 (3)
+     C: wait_all (end)                0.07     0.05     0.07  39 (3)
+     hc: per-stream rms               3.58     3.47     3.73  23 (1)
+     hc: down/inject matmul          15.07    14.14    16.32  33 (2)
+     hc: wait_all                     4.65     3.06     6.00  40 (3)
+     hc: reduce + silu                5.82     5.36     6.14  44 (3)
+     hc: up + gated mean             10.93     8.07    13.22  47 (3)
+     A1: shared gate/up (of A)        2.65     0.15     7.77  15 (1)
+     sum of means                   105.62
+     per call (thread 0, 5054 calls): min 50.7  p10 54.4  p50 63.2  p90 69.4  p99 83.6  max 258.3  mean 62.9 us
+   mixer half node, us per call over 3790 calls (48 threads)
+     phase                                    mean      min      max  argmax thread (group)
+     M1: hc mix + wait_all                   23.48    23.41    23.54  25 (2)
+     M2/6: quant x, norm+quant o (+CMG)       5.06     4.72     5.68  11 (0)
+     M3/7: in_proj, ssm_out chunks           29.48    28.01    31.86  0 (0)
+     M3/7: wait (all / CMG)                   5.51     3.00     6.98  18 (1)
+     M4/7: conv+silu+l2, reduce+combine       4.29     3.54     5.43  11 (0)
+     M4: wait_all                             2.19     1.33     2.87  0 (0)
+     M5: delta rule                           8.06     7.28     9.09  35 (2)
+     M5: wait_all                             3.05     1.92     3.82  21 (1)
+     sum of means                            81.12
+== steady-state engine phases tg128 d256 GGML_MOE_ROUTER_COPY=1
+   persistent per-phase time, us per call over 5054 calls (48 threads, 4 groups of 12; timer 100 MHz)
+     phase                            mean      min      max  argmax thread (group)
+     quant x                          2.06     2.00     2.16  10 (0)
+     A2: router rows (of A)           5.50     1.63     8.65  47 (3)
+     A: wait_all                      2.98     1.86     4.60  0 (0)
+     routing (top-k, weights)         3.26     2.90     3.56  11 (0)
+     B: routed gate/up quarter       20.91    16.30    26.33  44 (3)
+     B: down prefetch                 4.41     3.30     6.86  36 (3)
+     B: wait_all                      9.97     5.09    14.72  33 (2)
+     C: quant h (8 + shexp)           2.64     2.47     2.77  26 (2)
+     C: down + shexp down             9.38     6.82    11.34  47 (3)
+     C: wait_all (end)                0.06     0.05     0.07  42 (3)
+     hc: per-stream rms               3.66     3.52     3.81  24 (2)
+     hc: down/inject matmul          15.20    14.20    17.50  2 (0)
+     hc: wait_all                     4.97     2.19     6.19  40 (3)
+     hc: reduce + silu                5.68     5.35     5.97  27 (2)
+     hc: up + gated mean             10.97     8.00    13.17  47 (3)
+     A1: shared gate/up (of A)        2.33     0.15     6.89  11 (0)
+     sum of means                   103.97
+     per call (thread 0, 5054 calls): min 49.3  p10 53.0  p50 60.5  p90 67.7  p99 78.0  max 169.8  mean 60.8 us
+   mixer half node, us per call over 3790 calls (48 threads)
+     phase                                    mean      min      max  argmax thread (group)
+     M1: hc mix + wait_all                   23.80    23.66    23.91  15 (1)
+     M2/6: quant x, norm+quant o (+CMG)       5.21     4.88     5.70  2 (0)
+     M3/7: in_proj, ssm_out chunks           29.11    27.79    30.59  0 (0)
+     M3/7: wait (all / CMG)                   5.15     3.60     6.50  42 (3)
+     M4/7: conv+silu+l2, reduce+combine       4.28     3.61     5.53  11 (0)
+     M4: wait_all                             2.06     1.27     2.53  0 (0)
+     M5: delta rule                           7.96     7.23     8.87  35 (2)
+     M5: wait_all                             2.63     1.62     3.37  6 (0)
+     sum of means                            80.19
+== tg64 d0
+   defaults                 92.22 tok/s
+   GGML_MOE_ROUTER_PLACE=0  92.14 tok/s
+   defaults                 92.01 tok/s
+   GGML_MOE_ROUTER_PLACE=0  91.37 tok/s
+== done
