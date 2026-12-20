@@ -1,0 +1,25 @@
+== node fx08.cloud.r-ccs.riken.jp part dsXC commit 8c5d762 LLAMA_DECODE_PROF=2 (every ubatch); q043 dsXB (rollback KLD at c 4096, F
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx08-root xfs, free 411G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_23:42:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-12_23:42:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 677205 s ago)
+== stage: untimed load took 44 s
+== unset
+   888.6 tok/s
+   LLAMA_DECODE_PROF ubatches=4 graphs built=8 | per decode us: memory apply 3216, graph build 8320, sched alloc 9806, set inputs 2347, graph compute 2339267, rest of llama_decode 5307, total 2368262
+   LLAMA_DECODE_PROF scheduler: 0 splits, 0 copies in the last one-token graph
+== LLAMA_N_RS_SEQ=1
+   876.1 tok/s
+   LLAMA_DECODE_PROF ubatches=4 graphs built=8 | per decode us: memory apply 3227, graph build 10362, sched alloc 11968, set inputs 2390, graph compute 2365381, rest of llama_decode 5337, total 2398665
+   LLAMA_DECODE_PROF scheduler: 0 splits, 0 copies in the last one-token graph
+== unset
+   889.7 tok/s
+   LLAMA_DECODE_PROF ubatches=4 graphs built=8 | per decode us: memory apply 3562, graph build 11275, sched alloc 9866, set inputs 2616, graph compute 2607921, rest of llama_decode 6372, total 2641612
+   LLAMA_DECODE_PROF scheduler: 0 splits, 0 copies in the last one-token graph
+== LLAMA_N_RS_SEQ=1
+   877.1 tok/s
+   LLAMA_DECODE_PROF ubatches=4 graphs built=8 | per decode us: memory apply 3098, graph build 10426, sched alloc 11984, set inputs 2401, graph compute 2361998, rest of llama_decode 5295, total 2395202
+   LLAMA_DECODE_PROF scheduler: 0 splits, 0 copies in the last one-token graph
+== done
