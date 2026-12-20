@@ -4177,15 +4177,44 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
     {
         alignas(256) float xn[16384];
         alignas(256) uint8_t xr[16384 / 32 * 64];
+        const int64_t len = u1 - u0, q0 = len > 0 ? u0 % nbd : 0;
+        // GGML_HC_GW_COPY=1 (test): this thread's slice of the hc norm weight (f32, 32 KB per layer, a host tensor read cold every
+        // token) copied once into memory it first-touches; same values. dsXT: prep (xn = x * inv * gw, then its records) 10.3 of the
+        // 15.4 us of down/inject, the weight kernel 5.1
+        static const bool gwcopy = getenv("GGML_HC_GW_COPY") && atoi(getenv("GGML_HC_GW_COPY")) != 0;
+        const float * gwl = nullptr;
+        if (gwcopy && len > 0) {
+            static thread_local std::unordered_map<const void *, float *> tlg;
+            auto it = tlg.find(gw);
+            if (it == tlg.end()) {
+                const int64_t nb = std::min<int64_t>(len, nbd);
+                float * buf = (float *) aligned_alloc(256, (size_t) ((nb * 32 * 4 + 255) & ~(int64_t) 255));
+                for (int64_t k = 0; k < nb; k++) memcpy(buf + k * 32, gw + ((q0 + k) % nbd) * 32, 32 * sizeof(float));
+                it = tlg.emplace(gw, buf).first;
+            }
+            gwl = it->second;
+        }
+        auto gwp = [&](int64_t b) { return gwl ? gwl + ((b - q0 + nbd) % nbd) * 32 : gw + b * 32; };
+        // GGML_HC_PREP_PROF=2: thread 0's xn time and quantize time per hc mix, printed at exit
+        static const bool pp2 = getenv("GGML_HC_PREP_PROF") && atoi(getenv("GGML_HC_PREP_PROF")) == 2;
+        static std::atomic<uint64_t> pp_n{0}, pp_x{0}, pp_q{0};
         auto prep = [&](int64_t b0, int64_t b1) {   // xn and its records for blocks [b0, b1)
+            const uint64_t ta = pp2 && ith == 0 ? tick() : 0;
             for (int64_t b = b0; b < b1; b++) {
                 const int64_t s = b * 32 / E; const float sc = inv[s];
-                for (int64_t i = b * 32; i < b * 32 + 32; i += 16)
-                    svst1_f32(p32, xn + i, svmul_f32_x(p32, svmul_n_f32_x(p32, svld1_f32(p32, xf + i), sc), svld1_f32(p32, gw + i)));
+                const float * g = gwp(b);
+                for (int64_t i = b * 32, j = 0; i < b * 32 + 32; i += 16, j += 16)
+                    svst1_f32(p32, xn + i, svmul_f32_x(p32, svmul_n_f32_x(p32, svld1_f32(p32, xf + i), sc), svld1_f32(p32, g + j)));
             }
+            const uint64_t tb = pp2 && ith == 0 ? tick() : 0;
             quant_range(g64, xn, xr, b0, b1);
+            if (pp2 && ith == 0) {
+                static const bool reg = [] { atexit([] { uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f)); const double n = (double) pp_n.load();
+                    if (n > 0) fprintf(stderr, "HC_PREP_PROF thread 0 per hc mix (%.0f): xn %.2f us, quantize %.2f us\n", n, pp_x.load() * 1e6 / f / n, pp_q.load() * 1e6 / f / n); }); return true; }();
+                (void) reg; pp_x += tb - ta; pp_q += tick() - tb;
+            }
         };
-        const int64_t len = u1 - u0, q0 = len > 0 ? u0 % nbd : 0;
+        if (pp2 && ith == 0) pp_n++;
         if (len >= nbd) prep(0, nbd);
         else if (len > 0 && q0 + len <= nbd) prep(q0, q0 + len);
         else if (len > 0) { prep(q0, nbd); prep(0, q0 + len - nbd); }
