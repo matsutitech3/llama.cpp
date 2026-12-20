@@ -68,3 +68,6 @@ Verdict: reject. Prefill drops 15%, server decode does not improve, KLD rises 15
 - Where the GPU time goes at ub 1024: dense cpul GEMM 38.8% (attn_qkv_gate 12288x2048 alone 2.0 s, 17 ms per call), MoE cpul GEMM 28.8%, gated_delta_net 9.1%, everything else under 2.2% each.
 - Dense token tile 64 (acc[64], decode amortized over 64 tokens): 153 and 178 tok/s vs 250 and 230 for tile 32 on the same exe. Reject (register spill). Code reverted, not pushed.
 - Slow first decode after server start is not lazy-mode page-in: with --lazy-mode off the first decode is still slow (28.6 and 33.5 vs 43.4 and 40.3 afterwards; lazy on 37.4 then 43.5). Runs were noisy; pp numbers in the last three runs are prefix-cache hits and are ignored.
+
+## Dense kernel weight decode: float-scale epilogue (CPUL_FSC)
+Dense iq4_nl GEMM with the per-token scale table kept as float in LDS and an fma epilogue (bias is a compile-time 0 for iq4_nl): 112.2 tok/s vs 229.9 and 227.3 for the half-scale reference (same exe, pp2048, laptop slow at the time, pairs only). Reject, code reverted, not pushed. Dense GEMM is 38.8% of GPU time at ub 1024; every variant tried on it (LUT forms, prefetch, pre-decode, LDS table, 64-token tile, float epilogue) is slower than the production kernel.
