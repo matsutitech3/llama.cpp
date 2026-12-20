@@ -1147,6 +1147,14 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsWV)
+  # dsWT: test-mixer rp FAILED at the model shape on A64FX (worst 4.38e-04, nth=1) with GGML_HC_MIX_NT=1; the emulator passes
+  # (1.6e-07, identical NT 1 / 0). Is it the NT change or older? test-mixer rp at the model shape NT 1 / 0, all ubatch lines;
+  # the same with GGML_FFN_HALF_BATCH=0 and with MIXER_RP_SHAPE nth 1 / 12 / 48                                             ~8 min
+  for nt in 1 0; do echo "== test-mixer rp, model shape, GGML_HC_MIX_NT=$nt"
+    GGML_HC_MIX_NT=$nt GGML_SDOT_Q4=1 MIXER_RP=1 timeout -s KILL 900 $B/test-mixer 2>&1 | grep -E "ubatch|worst|FAIL|ALL OK" | head -40 | sed 's/^/   /'; done
+  for nth in 1 12 48; do printf "== MIXER_RP_SHAPE 2048,16,32,%s NT=1 / NT=0: " $nth
+    for nt in 1 0; do GGML_HC_MIX_NT=$nt GGML_SDOT_Q4=1 MIXER_RP=1 MIXER_RP_SHAPE=2048,16,32,$nth timeout -s KILL 600 $B/test-mixer 2>&1 | grep -oE "worst [0-9.e+-]+ (OK|FAIL)" | tr '\n' ' '; done; echo; done ;;
 dsWT)
   # dsWS: 80 fused nodes x 131 us = 10.5 of 18.4 ms per MTP verify graph (T=2): ffn_half / mixer_rp / the attention hc node ran
   # hc_mix_core once per token, each with its own syncs. GGML_HC_MIX_NT=1 (default): one hc_mix_core_nt pass for the 2..4 tokens
