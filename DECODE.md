@@ -62,3 +62,9 @@ Conclusion: the overlay does not explain a server-vs-bench gap (server decode id
 | greedy 80-token text | identical | identical |
 Verdict: reject. Prefill drops 15%, server decode does not improve, KLD rises 15%.
 (A first copy of the model was corrupt: 32-bit fseek in my copy tool. Its numbers were discarded; the second copy was verified tensor-by-tensor against the original.)
+
+## Prefill: ub cliff, token tile, lazy mode (2026-12-20, laptop busy/slow during these runs: absolute numbers 10-25% below the morning ones, only pairs are comparable)
+- Why -ub 2048 is slower than 1024 (GPU kernel profile, pp2048, current source): total GPU time 12.59 s at ub 1024 vs 14.09 s at ub 2048. The old concat kernel cliff is fixed (concat_b4_t1: 0.9 ms vs 8.9 ms per call, was 57 ms). The rest is spread over every kernel, elementwise ones included (moe_reorder +63%, hc_pre/post +60%, silu +117% for the same total elements), i.e. a cache-capacity effect of the larger activations. GEMM time itself does not shrink with a bigger batch (cpul dense+MoE 8.5 s vs 9.0 s), so bigger ub cannot help. pp4096 end to end: ub1024 283/267, ub2048 214/213, ub4096 does not allocate.
+- Where the GPU time goes at ub 1024: dense cpul GEMM 38.8% (attn_qkv_gate 12288x2048 alone 2.0 s, 17 ms per call), MoE cpul GEMM 28.8%, gated_delta_net 9.1%, everything else under 2.2% each.
+- Dense token tile 64 (acc[64], decode amortized over 64 tokens): 153 and 178 tok/s vs 250 and 230 for tile 32 on the same exe. Reject (register spill). Code reverted, not pushed.
+- Slow first decode after server start is not lazy-mode page-in: with --lazy-mode off the first decode is still slow (28.6 and 33.5 vs 43.4 and 40.3 afterwards; lazy on 37.4 then 43.5). Runs were noisy; pp numbers in the last three runs are prefix-cache hits and are ignored.
