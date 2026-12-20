@@ -1,0 +1,9 @@
+class	ms_per_token	note
+engines (80 CUSTOM: FFN half x40, mixer half x30, attn hc mix x10)	6.393	useful 6.028, imbalance 0.189, sync 0.177
+LM head (q6_K as int8 tiles, 540 MB)	0.693	bench-numa floor 0.620 (912 GB/s local)
+dense matvecs (attn Q/K/V, out, indexer)	0.89	incl. bf16 indexer 0.55 (batched line)
+attention (FA, ROPE, LI, TOP_K, TOP_K_MASK, GET_ROWS f16)	0.97	ROPE 0.39 (imbalance 0.23)
+GET_ROWS (PLE / embeddings)	0.372	imbalance 0.265
+tiny chains (FILL/SET_ROWS/CONT/MUL/ADD/CONCAT, thread 0)	0.55
+other	0.32
+total graph	10.183	useful 8.008 (78.6%), imbalance 1.342, sync 0.833

@@ -1147,6 +1147,15 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsXL)
+  # dsXK decode budget (one graph 10.2 ms): 80 engine nodes 6.39 ms (useful 6.03), LM head 0.69 (912 GB/s floor 0.62), dense
+  # matvecs ~0.7, attention ~0.6, tiny chains ~0.5, sync 0.83. Per-token weight bytes ~1.4 GB (~1.5 ms at 900 GB/s): the engines
+  # are latency/sync bound. GGML_BATCH now default 0. (1) engine phase table (FFN half + mixer half, GGML_MOE_PROF=1, full,
+  # incl. per-call distribution); (2) the same with GGML_HC_NEXT_PF=1; (3) tg64 d0 x2 new defaults vs GGML_HC_NEXT_PF=1     ~15 min
+  for e in GGML_X=0 GGML_HC_NEXT_PF=1; do echo "== engine phases tg96 d256 ${e/GGML_X=0/defaults}"
+    env $e GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 96 -d 256 -r 1 2>&1 | grep -E "^persistent|^  |^mixer half|^M[0-9]" | head -n 60 | sed 's/^/   /'; done
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0"; for r in 1 2; do for e in GGML_X=0 GGML_HC_NEXT_PF=1; do printf "   %-20s " "${e/GGML_X=0/defaults}"; tg $e; done; done ;;
 dsXK)
   # decode budget after dsXJ (the k_proj "penalty" was batch attribution: alone 7.6 us). (1) the full decode op profile (top 30,
   # GGML_BATCH=0 so every node has its own line) + opsum; (2) timeline summary of one decode graph (useful / imbalance / sync, by

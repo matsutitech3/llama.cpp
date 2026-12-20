@@ -3486,7 +3486,8 @@ static bool ggml_cpu_glu_triple(const struct ggml_cgraph * cgraph, int node_n, i
     return false;
 }
 
-// ---- batching of independent decode matmuls (GGML_BATCH=0 disables) ----
+// ---- batching of independent decode matmuls (GGML_BATCH=1 enables; default off since dsXJ/dsXK: tg64 d0 0 vs 1 in 5 pairs
+// 93.55/93.40/93.33/92.95/93.28 vs 92.58/92.14/92.07/86.10/92.83 - the engines now carry most of the decode graph) ----
 // At a barrier-free decode matmul (sdot dense / MoE one-token, f32 GEMV, or a gate/up/SwiGLU triple), later nodes of the same kinds
 // whose inputs are already computed are pulled forward and run in the same phase, back to back with no barrier between them; the
 // threads that finish one start the next, and the small ones fill the idle time of the big ones. A pulled node must not read
@@ -3497,7 +3498,7 @@ static bool ggml_cpu_glu_triple(const struct ggml_cgraph * cgraph, int node_n, i
 #define BATCH_MAX 8
 static int ggml_cpu_batch_enabled(void) {
     static int v = -1;
-    if (v < 0) { const char * e = getenv("GGML_BATCH"); v = e ? atoi(e) : 1; }
+    if (v < 0) { const char * e = getenv("GGML_BATCH"); v = e ? atoi(e) : 0; }
     return v;
 }
 struct brange { const char * p; size_t n; };
