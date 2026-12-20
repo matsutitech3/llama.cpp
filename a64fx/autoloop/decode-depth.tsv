@@ -9,3 +9,4 @@ date	tag	config	depth0	depth2048	depth4096	depth8192	note
 2026-12-20	dsWT	spec-simple MTP verify ms per step, GGML_HC_MIX_NT 1 vs 0: d1 16.0 vs 16.8, d2 19.9 vs 21.0, d3 24.8 vs 26.5					accepted (-4.5..-6.3%; tg128 92.56 vs 92.52); server d1 short 86.6 vs 81.1, still below no-spec 94.2
 2026-12-20	dsWZ-nospec	server -ub 1024 -bs, no MTP (decode short / after 2225-token prompt)	94.37	82.57			server; prompt 733/824 tok/s
 2026-12-20	dsWZ-mtp1-fixed	server MTP d1 with the rollback prefill fix	86.04	76.37			prompt 700/753 tok/s (old path 487/503); MTP still rejected for decode
+2026-12-20	dsXD-dsXJ	decode: indexer k_proj "40 us" = batch attribution (GGML_BATCH folds Qcur/Kcur/Vcur into its line); alone 7.6 us	92.58/92.14 (batch) vs 93.55/93.40 (GGML_BATCH=0)					no anomaly; HC_OUT_CLEAN, SDOT_XPF, SK_MIN, IDX_QFIRST knobs rejected (default off)
