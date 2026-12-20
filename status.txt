@@ -1,4 +1,4 @@
-time    2026-12-20 09:56:03
+time    2026-12-20 10:02:06
 host    login2
 head    98acdec
 queue:
@@ -7,4 +7,4 @@ queue:
     537896     fx700          sdot-verify PD       0:00 (Dependency)
     537895     fx700          sdot-verify PD       0:00 (Dependency)
     537894     fx700          sdot-verify PD       0:00 (Dependency)
-    537893     fx700           sdot-build  R       0:01 fx09
+    537893     fx700           sdot-build  R       6:04 fx09
