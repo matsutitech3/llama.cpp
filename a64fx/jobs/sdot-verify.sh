@@ -1147,6 +1147,14 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsXT)
+  # dsXS: GGML_HC_UPF cuts hc "up" 10.7 -> 6.2 us but issuing the requests costs 9 us (rms 3.7 -> 12.9): net 0; HC_NEXT_PF mixer M1
+  # 24.5 -> 21.8, tg noise. Both stay off. Where do the hc mix's ~24 us go? (1) GGML_HC_PREP_PROF=1: prep (xn from x + records) moved
+  # into the rms slot, so down/inject = the weight kernel alone; (2) test-hcmix T=1 timing in isolation (warm weights, one graph
+  # launch included) for the decode shape                                                                                ~10 min
+  for e in GGML_X=0 GGML_HC_PREP_PROF=1; do echo "== engine phases tg128 d256 ${e/GGML_X=0/defaults}"
+    env $e GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 1 2>&1 | grep -E "hc:|M1:" | sed 's/^/   /'; done
+  echo "== test-hcmix T=1 in isolation (48 threads)"; HCMIX_BENCH=4000 GGML_SDOT_Q4=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $B/test-hcmix 2>&1 | grep -E "HCMIX_BENCH|FAIL|ALL OK" | sed 's/^/   /' ;;
 dsXS)
   # dsXR: BSTEAL 40/55/70/100 equivalent (p50 57.0-57.9 us; tg 93.2/93.0 at 40): default stays 40. Mixer half balanced across groups
   # (M3 28.2-28.9). Next: the hc mix, ~24 us in each of 80 engine nodes per token (~1.9 ms): 2.4 MB per mix at ~80-110 GB/s.

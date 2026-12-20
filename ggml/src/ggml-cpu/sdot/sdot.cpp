@@ -4189,6 +4189,10 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
         if (len >= nbd) prep(0, nbd);
         else if (len > 0 && q0 + len <= nbd) prep(q0, q0 + len);
         else if (len > 0) { prep(q0, nbd); prep(0, q0 + len - nbd); }
+        // GGML_HC_PREP_PROF=1 (with GGML_MOE_PROF): the prep (xn from the freshly written x, then its records) is charged to the
+        // "per-stream rms" slot, so "down/inject" is the weight kernel alone
+        static const bool prep_prof = getenv("GGML_HC_PREP_PROF") && atoi(getenv("GGML_HC_PREP_PROF")) != 0;
+        if (prep_prof) HP(10);
         const wmat md = mat(wd, 0);
         int k = 0;   // partial tiles (at most the first and the last of the range), whole tiles straight to hfull
         for (int64_t u = u0; u < u1;) {
