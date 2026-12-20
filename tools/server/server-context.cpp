@@ -1515,6 +1515,7 @@ private:
         if (ctx_tgt_seq_rm_type == COMMON_CONTEXT_SEQ_RM_TYPE_FULL) {
             SRV_TRC("%s", "speculative decoding will use checkpoints\n");
         }
+        if (getenv("LLAMA_SPEC_CKPT_PROF")) SRV_INF("LLAMA_SPEC_CKPT_PROF: target seq_rm type %d, n_rs_seq %u\n", (int) ctx_tgt_seq_rm_type, llama_n_rs_seq(ctx_tgt));
 
         // setup slots
         SRV_INF("initializing, n_slots = %d, n_ctx_slot = %d, kv_unified = '%s'\n",
@@ -3941,12 +3942,18 @@ private:
                    (ctx_dft_seq_rm_type == COMMON_CONTEXT_SEQ_RM_TYPE_RS && draft.size() > llama_n_rs_seq(ctx_dft));
 
                 if (use_ckpt_tgt) {
-                    //const int64_t t_start = ggml_time_us();
+                    const int64_t t_start = ggml_time_us();
 
                     ckpt.update_tgt(ctx_tgt, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
 
-                    //const int64_t t_total = ggml_time_us() - t_start;
-                    //printf("checkpoint total: %f ms\n", t_total / 1000.0);
+                    // LLAMA_SPEC_CKPT_PROF=1: what the per-step target checkpoint costs (A64FX dsWO: server MTP d1 81.9 tok/s vs
+                    // speculative-simple 91.6, same acceptance)
+                    static const bool ckpt_prof = getenv("LLAMA_SPEC_CKPT_PROF") != nullptr;
+                    if (ckpt_prof) {
+                        static int64_t n_ck = 0, t_ck = 0; n_ck++; t_ck += ggml_time_us() - t_start;
+                        if (n_ck % 32 == 0) SLT_INF(slot, "LLAMA_SPEC_CKPT_PROF: %ld target checkpoints, %.0f us each, %.2f MiB (seq_rm type %d, draft %zu, n_rs_seq %u)\n",
+                            (long) n_ck, (double) t_ck / n_ck, (float) ckpt.size() / 1024 / 1024, (int) ctx_tgt_seq_rm_type, draft.size(), llama_n_rs_seq(ctx_tgt));
+                    }
 
                     SLT_DBG(slot, "created speculative checkpoint (pos_min = %d, pos_max = %d, n_tokens = %d, size = %.3f MiB, draft = %.3f MiB)\n",
                             ckpt.pos_min, ckpt.pos_max, slot.prompt.n_tokens(),
