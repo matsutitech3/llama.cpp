@@ -8,6 +8,7 @@
 #include "ggml-alloc.h"
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <random>
 #include <vector>
@@ -70,7 +71,7 @@ static int run(int64_t C, int64_t T, int64_t S, int64_t K, int dil, bool f16w, b
 // bench: the delta-net conv at model shape (8192 channels x 512 tokens, rows strided as in the fused qkvz output), timed alone
 // on a 48-thread pool: DCONV with and without silu, with strided and contiguous rows, and the old CONCAT -> SSM_CONV -> SILU.
 static void bench(int nth) {
-    const int64_t C = 8192, T = 512, K = 4, hist = 3, XS = 12288;
+    const int64_t C = 8192, T = getenv("DCONV_BENCH_T") ? atoi(getenv("DCONV_BENCH_T")) : 512, K = 4, hist = 3, XS = 12288;
     ggml_init_params ip = { (size_t) 512 << 20, nullptr, false };
     ggml_context * ctx = ggml_init(ip);
     ggml_tensor * st = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, hist, C, 1);
@@ -111,6 +112,8 @@ int main(int argc, char ** argv) {
     for (int nth : {1, 3, 4}) {
         bad += run(8192 / 16, 37, 1, 4, 1, false, true,  nth, true);    // delta-net shape (fewer channels), vs the old graph
         bad += run(520, 5, 2, 4, 1, false, false, nth, true);           // two sequences, no silu, ragged channels
+        bad += run(512, 7, 3, 4, 1, false, true, nth, true);            // three sequences, token ranges across sequence starts
+        bad += run(1024, 2, 2, 4, 1, false, false, nth, true);          // fewer new tokens than history taps
         bad += run(1024, 40, 1, 4, 2, true, true, nth, false);          // PLE: F16 weights, dilation 2
         bad += run(1000, 23, 2, 4, 3, true, true, nth, false);          // dilation 3, two sequences, ragged channels
         bad += run(256, 9, 1, 4, 3, false, true, nth, false);           // exactly hist new tokens

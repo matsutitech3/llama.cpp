@@ -13383,6 +13383,66 @@ void ggml_compute_forward_dconv_causal(const ggml_compute_params * params, ggml_
     const size_t wcs = w->ne[1] == C ? w->nb[1] : w->nb[2];   // byte stride between channels of the weight
 
 #if defined(__ARM_FEATURE_SVE)
+    // Tokens split over threads, channel blocks outer, tokens inner (GGML_DCONV_TB=1, default; 0 = the token-group path below).
+    // The token-group path loads rows t-3..t+3 and stores 4 rows at the same channel offset in every step; x rows (48 KiB
+    // stride) and dst rows (32 KiB) all map to the same set of the 4-way L1, so those 11 lines evict each other every step
+    // (dsWA: 1.04 ms per 8192 x 1024 call, IPC 0.43, 79% backend stall). Here a 64-channel block (one 256 B line per row) slides
+    // over the thread's tokens with the 3 previous rows in registers: each x line is loaded once and each dst line is written once,
+    // silu in registers; the line two blocks ahead in the same row is prefetched to L2.
+    {
+        static const bool tb_on = [] { const char * e = getenv("GGML_DCONV_TB"); return !e || atoi(e) != 0; }();
+        const int64_t vl = (int64_t) svcntw();
+        if (tb_on && K == 4 && dil == 1 && hist == 3 && w->type == GGML_TYPE_F32 && w->nb[0] == sizeof(float) && wcs == 4 * sizeof(float) &&
+            C % (4 * vl) == 0 && 4 * vl <= 256 && S * T >= params->nth && x->nb[1] % sizeof(float) == 0 && dst->nb[1] % sizeof(float) == 0) {
+            const int64_t NT = S * T, ta = NT * params->ith / params->nth, tb = NT * (params->ith + 1) / params->nth;
+            const float * wd = (const float *) w->data;
+            const svbool_t pt = svptrue_b32();
+            const size_t xs = x->nb[1] / sizeof(float), ys = dst->nb[1] / sizeof(float);
+            alignas(256) float wtb[4][256];   // the block's weights, tap-major
+            alignas(256) float hb[3][256];    // history rows of the block (time-major state gathered channel-major)
+            for (int64_t c = 0; c < C; c += 4 * vl) {
+                for (int64_t v = 0; v < 4; v++) {
+                    const svfloat32x4_t wv = svld4_f32(pt, wd + (c + v * vl) * 4);
+                    svst1_f32(pt, wtb[0] + v * vl, svget4_f32(wv, 0)); svst1_f32(pt, wtb[1] + v * vl, svget4_f32(wv, 1));
+                    svst1_f32(pt, wtb[2] + v * vl, svget4_f32(wv, 2)); svst1_f32(pt, wtb[3] + v * vl, svget4_f32(wv, 3));
+                }
+                const float * w0 = wtb[0], * w1 = wtb[1], * w2 = wtb[2], * w3 = wtb[3];
+                for (int64_t i = ta; i < tb;) {
+                    const int64_t s = i / T, t0 = i % T, t1 = std::min<int64_t>(T, t0 + (tb - i));
+                    const float * xr = (const float *) ((const char *) x->data + s * x->nb[2]) + c;
+                    float * yr = (float *) ((char *) dst->data + s * dst->nb[2]) + c;
+                    const float * pr[3];   // rows t0-3, t0-2, t0-1
+                    for (int h = 0; h < 3; h++) {
+                        const int64_t j = t0 - 3 + h;
+                        if (j >= 0) { pr[h] = xr + j * xs; continue; }
+                        const char * sr = (const char *) st->data + (hist + j) * sizeof(float) + s * st->nb[2] + c * st->nb[1];
+                        for (int64_t q = 0; q < 4 * vl; q++) hb[h][q] = *(const float *) (sr + q * st->nb[1]);
+                        pr[h] = hb[h];
+                    }
+                    svfloat32_t a0 = svld1_f32(pt, pr[0]), a1 = svld1_f32(pt, pr[0] + vl), a2 = svld1_f32(pt, pr[0] + 2*vl), a3 = svld1_f32(pt, pr[0] + 3*vl);
+                    svfloat32_t b0 = svld1_f32(pt, pr[1]), b1 = svld1_f32(pt, pr[1] + vl), b2 = svld1_f32(pt, pr[1] + 2*vl), b3 = svld1_f32(pt, pr[1] + 3*vl);
+                    svfloat32_t d0 = svld1_f32(pt, pr[2]), d1 = svld1_f32(pt, pr[2] + vl), d2 = svld1_f32(pt, pr[2] + 2*vl), d3 = svld1_f32(pt, pr[2] + 3*vl);
+                    for (int64_t t = t0; t < t1; t++) {
+                        const float * xt = xr + t * xs;
+                        float * yt = yr + t * ys;
+                        __builtin_prefetch(xt + 8 * vl, 0, 2);
+                        __builtin_prefetch(yt + 8 * vl, 1, 2);
+#define DC_TB(V) { const svfloat32_t e = svld1_f32(pt, xt + V * vl); \
+                        svfloat32_t r = svmul_f32_x(pt, svld1_f32(pt, w0 + V * vl), a##V); \
+                        r = svmla_f32_x(pt, r, svld1_f32(pt, w1 + V * vl), b##V); \
+                        r = svmla_f32_x(pt, r, svld1_f32(pt, w2 + V * vl), d##V); \
+                        r = svmla_f32_x(pt, r, svld1_f32(pt, w3 + V * vl), e); \
+                        if (act) r = ggml_v_silu(pt, r); \
+                        svst1_f32(pt, yt + V * vl, r); a##V = b##V; b##V = d##V; d##V = e; }
+                        DC_TB(0) DC_TB(1) DC_TB(2) DC_TB(3)
+#undef DC_TB
+                    }
+                    i += t1 - t0;
+                }
+            }
+            return;
+        }
+    }
     // Tokens split over threads, whole rows streamed (4 taps, F32 weights [4, C]: the delta-net). Splitting channels made every
     // thread walk its slice token by token: one 256 B line per step from rows 48 KiB apart, which the prefetcher does not follow
     // (dsQ: 116 ns per step, 855 us per 8192 x 512 call at 48 threads). Here a thread reads whole contiguous rows: per group of

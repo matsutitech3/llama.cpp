@@ -1135,6 +1135,28 @@ dsTM)
     env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 512,2048 -n 0 -ub 2048 -b 2048 -r 3 -o jsonl 2>/dev/null | python3 -c "
 import sys, json
 print('  '.join('pp%d %.1f' % (d['n_prompt'], d['avg_ts']) for d in (json.loads(l) for l in sys.stdin if l.startswith('{'))))"; done ;;
+dsWD)
+  # dsWB: -ub 1024 stays best (pp8192 718.0 / 714.0 / 710.8 at 1024 / 2048 / 4096; pp4096 810.9 / 784.1 / 802.9). dsWC:
+  # GGML_F32GEMM=2 slower everywhere (pp8192 -1.0%, pp512 -2.3%; 1.42 vs 1.52 TFLOPS at T=1024): rejected, default stays 1.
+  # Now DCONV (delta-net conv, 8192 ch x 1024 tok, 31 calls per graph, 0.44 s of pp8192, IPC 0.43): GGML_DCONV_TB=1 slides a
+  # 64-channel block over the thread's tokens (x line loaded once, dst line written once) instead of 7 loads + 4 stores per step
+  # at the same L1 set. (1) test-dconv + bench T=512/1024 TB=1/0; (2) pp8192 / pp2048 -ub 1024, pp512: TB 1 / 0 / 1;
+  # (3) DCONV op line; (4) KLD TB=1 vs 0 (same summation order: expect 0)                                               ~22 min
+  printf "== test-dconv: "; timeout -s KILL 600 $B/test-dconv 2>&1 | grep -E "FAIL|ALL OK" | tr '\n' ' '; echo
+  for T in 512 1024; do for m in 1 0; do echo "== bench T=$T GGML_DCONV_TB=$m"; GGML_DCONV_TB=$m DCONV_BENCH_T=$T timeout -s KILL 600 $B/test-dconv bench 2>&1 | grep -E "nth=48 .*DCONV silu, rows strided" | sed 's/^/   /'; done; done
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH "$@" -n 0 -o jsonl 2>/tmp/dswd-$$.err | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "failed:"; tail -n 3 /tmp/dswd-$$.err | sed 's/^/      /'; }; }
+  for a in "-p 8192 -b 8192 -ub 1024 -r 2" "-p 4096 -b 4096 -ub 1024 -r 2" "-p 2048 -b 2048 -ub 1024 -r 3" "-p 512 -b 512 -ub 512 -r 3"; do echo "== pp $a"
+    for e in 1 0 1; do printf "   GGML_DCONV_TB=%s  " $e; pp GGML_DCONV_TB=$e $a; done; done
+  rm -f /tmp/dswd-$$.err
+  for m in 1 0; do echo "== op profile pp2048 -ub 1024 GGML_DCONV_TB=$m (DCONV line)"
+  GGML_DCONV_TB=$m GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 2048 -b 2048 -ub 1024 -n 0 -r 2 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /DCONV|GGML_OP_PROF \(/) print L[j]}' | cut -c1-170; done
+  D=/tmp/dswd-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 400000 > $D/ppl.txt
+  PP="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 512 -b 512 --chunks 8"
+  out=$(mktemp); env GGML_DCONV_TB=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld > $out 2>&1
+  grep -E "Final estimate" $out | sed 's/.*Final/== base (DCONV_TB=0): Final/'; rm -f $out
+  out=$(mktemp); env GGML_DCONV_TB=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $PP --kl-divergence-base $D/base.kld --kl-divergence > $out 2>&1
+  echo "-- DCONV_TB=1"; grep -E "Mean +KLD|Maximum KLD|Same top p" $out | sed 's/  */ /g; s/^/     /'; grep -qE "Mean +KLD" $out || tail -n 6 $out | sed 's/^/     /'; rm -f $out
+  rm -rf $D ;;
 dsWC)
   # GGML_F32GEMM=2: f32 x f32 prefill GEMM (MoE router K=2048 M=256; dsWA: 1.68 TFLOPS, 0.35 s of pp8192) in outer-product form:
   # weights transposed once into [K][M] (cached per tensor, validated by shape + sampled values), 32 rows x 8 tokens per tile,
