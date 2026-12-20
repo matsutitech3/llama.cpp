@@ -88,3 +88,25 @@ How reuse works for this model (hybrid gated-delta-net, recurrent state cannot b
 - `--cache-ram` (default 8192 MiB) keeps whole slot states in host RAM for conversations that lose their slot; with -np 4 --kv-unified and 4 or fewer chats it should not engage.
 
 Laptop test prepared: `scripts/srv-cache.ps1` (client only, run against the already started `.\llmx qwen4q4`). Expected runtime about 5 min. Gate: scenario A turns 2 and 3 should show prompt_n near TurnTokens and cache_n near the rest.
+
+### Prompt-cache test, own server with production flags (2026-12-20 22:27-22:37 JST, AC, loop jobs srv-cache2 and srv-cache3)
+
+Model iq4nl-d4, hybrid GPU prefill + CPU decode, `-np 4 --kv-unified -c 262144 -ub 1024`, prompts from kld-corpus.txt with a per-run unique header so no earlier cached prompt can match. 4000 corpus-token turns (about 5.5k model tokens).
+
+| Request | prompt_n evaluated | cache_n reused | prompt_ms | tok/s |
+|---|---|---|---|---|
+| cold control, random words | 5079 | 0 | 18397 | 276 |
+| A turn 1 (cold) | 5560 | 0 | 21750 | 256 |
+| A turn 2 (prefix extension) | 5640 | 5556 | 23980 | 235 |
+| A turn 3 (prefix extension) | 5822 | 11192 | 26067 | 223 |
+| B chat 1 first request | 6120 | 0 | 23029 | 266 |
+| B chat 2 first request | 5839 | 0 | 21246 | 275 |
+| B chat 1 second request (after chat 2 ran) | 6390 | 6116 | 26928 | 237 |
+| B chat 2 second request | 5869 | 5835 | 26385 | 222 |
+| C: turn 2 of A with the last 200 chars edited | 1002 | 10168 | 4722 | 212 |
+
+- Prefix reuse works, also for two interleaved chats (slot affinity holds with -np 4 --kv-unified) and for an edited tail: the server resumes from the checkpoint 1028 tokens before the end of the previous prompt and evaluates about 1000 tokens (4.7 s) instead of about 45 s.
+- Tokens evaluated per turn exceed the new text by about 80 (previous reply plus the 4-token checkpoint offset). Cost of an edit: always at least about 1000 tokens, about 4-5 s.
+- Cold server prefill at 5k context is 256-276 tok/s, 223-237 tok/s for the evaluated tokens at 5-11k depth (attention cost grows), against 323 tok/s llama-bench at pp2048 depth 0.
+- RAM: server working set 29.4 GB before and 32.4 GB after; free RAM fell from 7.8 to 3.6 GB over the test (checkpoints, KV, page cache).
+- Open: the first run against the already running production server (llmx, port 8082, no unique header) reported 8000-22000 tok/s with cache_n 0 on prompts it should have seen cold. It was most likely serving prompts from earlier traffic whose reuse was not counted in cache_n; unexplained. Rerun scripts/srv-cache.ps1 (now with the unique header) against llmx to compare production with the loop server.

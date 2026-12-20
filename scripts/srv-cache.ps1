@@ -7,6 +7,7 @@
 # Scenario B: two conversations interleaved (A1 B1 A2 B2): checks slot affinity with -np 4 --kv-unified and the host prompt cache (--cache-ram).
 # Scenario C: turn 2 of conversation A repeated after B finished with the SAME prefix but a changed last 50 tokens (edited message): reuse falls back to
 # the newest checkpoint at or before the divergence.
+# Control request: unique random words, evaluated cold. A healthy server shows prompt_ms near prompt_n / 300 s there.
 # Per request: prompt_n (tokens evaluated), cache_n (tokens reused), prompt_ms, pp, tg. Also working set and free RAM before and after.
 # Prints one "CACHE {json}" line, and "<x> tokens per second" (decode of the last request) on stderr for the loop parser.
 # Expected runtime: about 5 min at TurnTokens 4000 (default), about 20 min at 16000. Needs the machine idle.
@@ -23,7 +24,8 @@ try { $h = Invoke-RestMethod "$base/health" -TimeoutSec 5 } catch { Say "ERROR n
 if (-not (Test-Path $Corpus)) { Say "ERROR corpus not found: $Corpus"; exit 2 }
 $text = [IO.File]::ReadAllText($Corpus)
 $cpt = 4   # characters per token, rough; the real counts come back in the response
-function Slice([int]$off, [int]$tokens) { $n = $tokens * $cpt; $o = $off % [Math]::Max(1, $text.Length - $n - 1); return $text.Substring($o, $n) }
+$nonce = [Guid]::NewGuid().ToString('N')   # unique per run: no earlier cached prompt can match, so cache_n=0 on first sight is real
+function Slice([int]$off, [int]$tokens) { $n = $tokens * $cpt; $o = $off % [Math]::Max(1, $text.Length - $cpt * $TurnTokens * [Math]::Max(2, $Turns) - 1); return ('[run ' + $nonce + ' conv ' + $off + ']' + [Environment]::NewLine + $text.Substring($o, $n)) }
 function Req([string]$prompt) {
   $b = @{ prompt = $prompt; n_predict = $N; temperature = 0; top_k = 1; cache_prompt = $true; stream = $false } | ConvertTo-Json -Compress
   $bytes = [Text.Encoding]::UTF8.GetBytes($b)
@@ -38,6 +40,9 @@ try { $res.props = (Invoke-RestMethod "$base/props" -TimeoutSec 5 | Select-Objec
 $sp = Get-Process llama-server -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($sp) { $res.server_ws_gb_before = [Math]::Round($sp.WorkingSet64 / 1GB, 2) }
 $null = Req (Slice 0 64)   # warm-up, discarded
+# Control: a cold prompt of unique random words. Expected prefill is the production rate (about 300 tok/s); if this is fast too, the timings fields are not what they seem.
+$rw = New-Object Random; $words = 1..(1500) | ForEach-Object { -join ((1..6) | ForEach-Object { [char](97 + $rw.Next(26)) }) }
+$res.control_cold = Req ($nonce + ' ' + ($words -join ' '))
 $a = @(); for ($k = 1; $k -le $Turns; $k++) { $a += , (Req (Slice 1000 ($TurnTokens * $k))) }
 $res.scenario_a = $a
 $b = @()
