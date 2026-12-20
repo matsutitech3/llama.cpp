@@ -1,0 +1,34 @@
+== node fx05.cloud.r-ccs.riken.jp part dsXU commit 748843a hc mix: GGML_HC_GW_COPY (local gw slice), PREP_PROF=2 (xn vs quantize); 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 559480 s ago)
+== stage: untimed load took 42 s
+== test-hcmix defaults: HASH T=1 nth=1 dffe6dd6aea737e3 HASH T=1 nth=12 85463d1ce71a5970 HASH T=1 nth=47 a40f4f978738be2c HASH T=1 nth=48 a0a4927d0aa22e30 HASH T=1 nth=48 2f44c1f438c4a84d ALL OK 
+== test-hcmix GGML_HC_GW_COPY=1: HASH T=1 nth=1 dffe6dd6aea737e3 HASH T=1 nth=12 85463d1ce71a5970 HASH T=1 nth=47 a40f4f978738be2c HASH T=1 nth=48 a0a4927d0aa22e30 HASH T=1 nth=48 2f44c1f438c4a84d ALL OK 
+== engine phases tg128 d256 GGML_HC_PREP_PROF=2 
+   HC_PREP_PROF thread 0 per hc mix (10321): xn 1.59 us, quantize 3.74 us
+     hc: per-stream rms              14.73    13.57    16.82  2 (0)
+     hc: down/inject matmul           5.08     4.72     5.65  46 (3)
+     hc: wait_all                     5.59     3.21     6.84  40 (3)
+     hc: reduce + silu                5.59     5.31     5.80  43 (3)
+     hc: up + gated mean             11.22     8.15    13.45  35 (2)
+     per call (thread 0, 5054 calls): min 48.2  p10 52.9  p50 58.6  p90 67.7  p99 77.7  max 194.9  mean 59.4 us
+     M1: hc mix + wait_all                   24.27    24.17    24.39  26 (2)
+== engine phases tg128 d256 GGML_HC_PREP_PROF=2 GGML_HC_GW_COPY=1
+   HC_PREP_PROF thread 0 per hc mix (10321): xn 1.87 us, quantize 3.84 us
+     hc: per-stream rms              17.10    16.10    20.23  0 (0)
+     hc: down/inject matmul           4.95     4.59     5.38  46 (3)
+     hc: wait_all                     6.47     3.40     7.62  21 (1)
+     hc: reduce + silu                5.53     5.07     5.88  18 (1)
+     hc: up + gated mean             13.07     9.73    15.39  35 (2)
+     per call (thread 0, 5054 calls): min 49.8  p10 53.6  p50 59.1  p90 63.8  p99 75.6  max 282.5  mean 59.4 us
+     M1: hc mix + wait_all                   27.04    26.91    27.20  27 (2)
+== tg64 d0
+   defaults             92.44 tok/s
+   GGML_HC_GW_COPY=1    91.14 tok/s
+   defaults             90.98 tok/s
+   GGML_HC_GW_COPY=1    90.77 tok/s
+== done
