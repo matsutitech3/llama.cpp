@@ -11,3 +11,4 @@ date	tag	config	depth0	depth2048	depth4096	depth8192	note
 2026-12-20	dsWZ-mtp1-fixed	server MTP d1 with the rollback prefill fix	86.04	76.37			prompt 700/753 tok/s (old path 487/503); MTP still rejected for decode
 2026-12-20	dsXD-dsXJ	decode: indexer k_proj "40 us" = batch attribution (GGML_BATCH folds Qcur/Kcur/Vcur into its line); alone 7.6 us	92.58/92.14 (batch) vs 93.55/93.40 (GGML_BATCH=0)					no anomaly; HC_OUT_CLEAN, SDOT_XPF, SK_MIN, IDX_QFIRST knobs rejected (default off)
 2026-12-20	dsXQ	FFN-half phase B cross-CMG tail stealing GGML_MOE_BSTEAL=40 (default)	91.66/92.12 (vs 90.00/91.59)				accepted; FFN half p50 58.1 vs 61.5 us
+2026-12-20	dsXV	hc mix x records quantized once per CMG GGML_HC_XQ_CMG (default)	94.54/94.09 (vs 91.71/92.70)				accepted; mixer M1 24.3 -> 21.2 us; hashes equal

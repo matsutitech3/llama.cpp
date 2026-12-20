@@ -4219,7 +4219,7 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
         // GGML_HC_XQ_CMG=1: the CMG's threads quantize all nbd blocks of xn once (even-aligned shares) into the CMG's shared records,
         // then a CMG-only sync. The per-thread prep re-quantized each block once per tile row it reads (17 x 256 block records per
         // mix for 256 distinct ones): dsXU, prep ~11 us mean per thread (thread 0: xn 1.6, quantize 3.7) of down/inject's 15.4
-        static const bool xq_cmg = getenv("GGML_HC_XQ_CMG") && atoi(getenv("GGML_HC_XQ_CMG")) != 0;
+        static const bool xq_cmg = !(getenv("GGML_HC_XQ_CMG") && atoi(getenv("GGML_HC_XQ_CMG")) == 0);   // default on (dsXV: tg +2.5%, hashes equal)
         const uint8_t * xrk = xr;
         if (xq_cmg && KD <= moe_engine::KMAX && c->G * c->gsz == nth && !gwl) {
             const int gsz = c->gsz, g = ith / gsz, w = ith % gsz;
@@ -4289,10 +4289,33 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
         const wmat mu = mat(wu, 0);
         const int64_t NG = E / 16, ga = NG * ith / nth, gb = NG * (ith + 1) / nth, TS = E / 16;
         const float ih = 1.0f / (float) hc;
+        // GGML_HC_UP_LOCAL=1 (test): this thread's up tiles ((gb - ga) groups x hc streams, ~11 tiles of 2 KB at stride TS: short cold
+        // streams, dsXS/dsXV up ~11 us) copied once into one contiguous private region it first-touches (data, then scales), read
+        // as local tiles (j - ga) * hc + s. Same tiles, same kernel: same results
+        static const bool up_local = getenv("GGML_HC_UP_LOCAL") && atoi(getenv("GGML_HC_UP_LOCAL")) != 0;
+        const uint8_t * uq = mu.wq; const uint16_t * us = mu.ws; bool uloc = false;
+        if (up_local && gb > ga) {
+            struct uc { uint8_t * q; uint16_t * sc; int64_t ga, gb; };
+            static thread_local std::unordered_map<const void *, uc> tlu;
+            constexpr int WBU = MD == 1 ? 512 : 256;
+            auto it = tlu.find(wu->data);
+            if (it == tlu.end() || it->second.ga != ga || it->second.gb != gb) {
+                const int64_t nt = (gb - ga) * hc;
+                uint8_t * q = (uint8_t *) aligned_alloc(256, (size_t) ((nt * nbu * WBU + 255) & ~(int64_t) 255));
+                uint16_t * sc = (uint16_t *) aligned_alloc(256, (size_t) ((nt * nbu * 32 + 255) & ~(int64_t) 255));
+                for (int64_t j = ga; j < gb; j++) for (int64_t s = 0; s < hc; s++) {
+                    const int64_t lt = (j - ga) * hc + s, t = s * TS + j;
+                    memcpy(q + (size_t) lt * nbu * WBU, mu.wq + (size_t) t * nbu * WBU, (size_t) nbu * WBU);
+                    memcpy(sc + (size_t) lt * nbu * 16, mu.ws + (size_t) t * nbu * 16, (size_t) nbu * 32);
+                }
+                it = tlu.insert_or_assign(wu->data, uc{ q, sc, ga, gb }).first;
+            }
+            uq = it->second.q; us = it->second.sc; uloc = true;
+        }
         for (int64_t j = ga; j < gb; j++) {
             v_f32 acc = svdup_n_f32(0.0f);
             for (int64_t s = 0; s < hc; s++) {
-                const v_f32 g = kern_k<PFD, MD>(mu.wq, mu.ws, (int) (s * TS + j), lr, nbu, 0, nbu);
+                const v_f32 g = kern_k<PFD, MD>(uq, us, uloc ? (int) ((j - ga) * hc + s) : (int) (s * TS + j), lr, nbu, 0, nbu);
                 const int64_t i = s * E + j * 16;
                 const v_f32 xnv = svmul_f32_x(p32, svmul_n_f32_x(p32, svld1_f32(p32, xf + i), inv[s]), svld1_f32(p32, gw + i));
                 acc = svmla_f32_x(p32, acc, xnv, ggml_v_sigmoid(p32, g));
