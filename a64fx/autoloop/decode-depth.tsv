@@ -1,0 +1,3 @@
+date	tag	config	depth0	depth2048	depth4096	depth8192	note
+2026-12-20	dsWM-off	before (single-threaded decode LI/TOP_K/FILL/TOP_K_MASK)	93.48	73.89	63.26	54.66	tg64 tok/s, same node
+2026-12-20	dsWM	LI keys split + TOP_K nth_element + FILL/TOP_K_MASK column split	93.20	83.74	77.05	66.56	accepted (greedy text identical; pp2048 889.6 vs 886.1)
