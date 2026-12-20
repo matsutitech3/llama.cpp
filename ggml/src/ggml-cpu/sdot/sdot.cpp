@@ -3763,10 +3763,10 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
             // items (expert slot, tile) handed out from the CMG's counter: a thread whose reads come in slowly takes fewer.
             // GGML_MOE_BDYN=1 (off by default: slower in dsSM)
             static const bool bdyn = getenv("GGML_MOE_BDYN") && atoi(getenv("GGML_MOE_BDYN")) != 0;   // off: dsSM B + wait 22.9 us dynamic vs 21.7 static
-            // GGML_MOE_BSTEAL=pct (default 0): the last pct% of each CMG's items are a tail handed out from the CMG's counter, and a
+            // GGML_MOE_BSTEAL=pct (default 40, dsXQ: per-call p50 58.1 vs 61.5 us, tg 91.7/92.1 vs 90.0/91.6): the last pct% of each CMG's items are a tail handed out from the CMG's counter, and a
             // thread done with its own CMG's tail takes items from the other CMGs' tails (their tiles, remote reads). dsXP: B per
             // group 23.7 / 20.8 / 18.3 / 23.9 us (static, tiles 100% local), the fast groups then waited 11-14 us
-            static const int bsteal = [] { const char * e = getenv("GGML_MOE_BSTEAL"); const int v = e ? atoi(e) : 0; return v < 0 ? 0 : v > 100 ? 100 : v; }();
+            static const int bsteal = [] { const char * e = getenv("GGML_MOE_BSTEAL"); const int v = e ? atoi(e) : 40; return v < 0 ? 0 : v > 100 ? 100 : v; }();
             const int64_t qn = ghi - glo, W = (int64_t) nu * qn;
             auto item = [&](int64_t lo_g, int64_t qn_g, int64_t i) {
                 const int s = (int) (i / qn_g); const int64_t rt = lo_g + i % qn_g;
@@ -3967,7 +3967,13 @@ static void ggml_sdot_mixer_prof_print(struct ggml_sdot_moe_ctx * c) {
         double sm = 0, mn = 1e30, mx = -1; int am = 0;
         for (int i = 0; i < c->nth; i++) { const double v = (double) c->mpt[i].t[k] / f * 1e6 / c->mcalls; sm += v; mn = std::min(mn, v); if (v > mx) { mx = v; am = i; } }
         tot += sm / c->nth;
-        printf("  %-36s %8.2f %8.2f %8.2f  %d (%d)\n", nm[k], sm / c->nth, mn, mx, am, am / c->gsz);
+        static const bool pg = getenv("GGML_MOE_PROF") && atoi(getenv("GGML_MOE_PROF")) >= 2;   // per-group means
+        char gb[96] = ""; int gl = 0;
+        if (pg) for (int g = 0; g < c->G && gl < 80; g++) {
+            double gs = 0; for (int i = g * c->gsz; i < (g + 1) * c->gsz && i < c->nth; i++) gs += (double) c->mpt[i].t[k] / f * 1e6 / c->mcalls;
+            gl += snprintf(gb + gl, sizeof gb - gl, " %6.2f", gs / c->gsz);
+        }
+        printf("  %-36s %8.2f %8.2f %8.2f  %d (%d)%s%s\n", nm[k], sm / c->nth, mn, mx, am, am / c->gsz, pg ? "  groups:" : "", gb);
     }
     printf("  %-36s %8.2f\n", "sum of means", tot);
 }

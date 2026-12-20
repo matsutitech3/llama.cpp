@@ -1147,6 +1147,14 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsXR)
+  # dsXQ accepted GGML_MOE_BSTEAL=40 as default (p50 58.1 vs 61.5 us, tg 91.7/92.1 vs 90.0/91.6). (1) BSTEAL 40 / 55 / 70 / 100:
+  # B lines + p50; (2) mixer half per-group table (GGML_MOE_PROF=2): is M3 in_proj/ssm_out (29 us) split as unevenly? (3) tg64 d0
+  # x2 for 40 / 55 / 70                                                                                                   ~20 min
+  for p in 40 55 70 100; do echo "== engine phases tg128 d256 GGML_MOE_BSTEAL=$p"
+    GGML_MOE_BSTEAL=$p GGML_MOE_PROF=2 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 1 2>&1 | grep -E "B: routed|B: wait|per call \(thread 0|^mixer half|M[1-5]" | sed 's/^/   /' | { if [ $p = 40 ]; then cat; else grep -vE "M[1-5]|mixer"; fi; }; done
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0"; for r in 1 2; do for p in 40 55 70; do printf "   GGML_MOE_BSTEAL=%-4s " $p; tg GGML_MOE_BSTEAL=$p; done; done ;;
 dsXQ)
   # dsXP: tiles 100% local, yet phase B per group 23.7 / 20.8 / 18.3 / 23.9 us (both runs), fast groups wait 11-14 us. New
   # GGML_MOE_BSTEAL=pct: the last pct% of each CMG's B items are a tail any CMG can take once its own work is done (same results).
