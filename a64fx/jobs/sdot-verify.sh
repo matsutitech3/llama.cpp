@@ -1147,6 +1147,15 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsXO)
+  # dsXN: GGML_MOE_ROUTER_COPY / ROUTER_PLACE=0 cut the phase-A means (A2 13.8 -> 7.1 / 5.4 us) but not the per-call p50 (59.9 ->
+  # 62.7 / 62.1) nor tg: the means were inflated by the first token's calls (p99 2.2 ms with the one-time router page moves; 88 us
+  # with ROUTER_PLACE=0). GGML_MOE_PROF_SKIP (default 400 calls per thread) now drops warm-up calls. Steady-state engine tables
+  # (FFN half + mixer half) for defaults / ROUTER_PLACE=0 / ROUTER_COPY=1; tg64 d0 x2 defaults vs ROUTER_PLACE=0           ~15 min
+  for e in GGML_X=0 GGML_MOE_ROUTER_PLACE=0 GGML_MOE_ROUTER_COPY=1; do echo "== steady-state engine phases tg128 d256 ${e/GGML_X=0/defaults}"
+    env $e GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 1 2>&1 | grep -E "^persistent|^  |^mixer half" | grep -v "calls over" | head -n 34 | sed 's/^/   /'; done
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0"; for r in 1 2; do for e in GGML_X=0 GGML_MOE_ROUTER_PLACE=0; do printf "   %-24s " "${e/GGML_X=0/defaults}"; tg $e; done; done ;;
 dsXN)
   # dsXM: GGML_MOE_A_RW rejected (A2 mean 14.8 us at every weight; p50 60.8 -> 69.3; tg 91.6/91.9 -> 88.9-90.8): the router rows
   # do not speed up per thread with fewer rows. 2 MB in ~25 us = ~85 GB/s aggregate, the one-node rate in bench-numa (93.7 GB/s):

@@ -3487,6 +3487,13 @@ static inline void wait_all(ggml_sdot_moe_ctx * c, int ith) {
 
 static inline uint64_t tick() { uint64_t v; __asm__ volatile("isb; mrs %0, cntvct_el0" : "=r"(v) :: "memory"); return v; }
 // phase marks: P(k) adds the time since the previous mark to slot k of this thread
+// GGML_MOE_PROF_SKIP=N (default 400): the engine phase tables count only calls after each thread's first N engine calls (dsXN:
+// the first decode token's calls, with the one-time router page moves, took 2-4 ms each and inflated every phase mean ~20 us)
+static inline bool moe_prof_live() {
+    static const long skip = [] { const char * e = getenv("GGML_MOE_PROF_SKIP"); return e ? atol(e) : 400L; }();
+    static thread_local long n = 0;
+    return ++n > skip;
+}
 #define P(k) do { if (pr) { const uint64_t t_ = tick(); c->pt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
 
 static inline float dot_f32(const float * a, const float * b, int64_t n) {
@@ -3604,7 +3611,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
     const int64_t Fs = L->sh_gate ? L->sh_gate->ne[1] : 0;
     const int nbx = (int) (K / 32);
     const svbool_t p32 = svptrue_b32();
-    const bool pr = c->prof; uint64_t t_last = pr ? tick() : 0;
+    const bool pr = c->prof && moe_prof_live(); uint64_t t_last = pr ? tick() : 0;
     const uint64_t t_call = t_last;
     if (pr && ith == 0) c->ncalls++;
 
@@ -4110,7 +4117,7 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
     const svbool_t p32 = svptrue_b32();
     const bool g64 = MD == 2;
     // GGML_MOE_PROF: hc mix phases in timer slots 10..14 (printed with the MoE phases)
-    const bool pr = c->prof; uint64_t t_last = pr ? tick() : 0;
+    const bool pr = c->prof && moe_prof_live(); uint64_t t_last = pr ? tick() : 0;
 
     // per-stream 1/rms, by every thread (hc*E floats, from L2 after the first readers)
     float inv[8];
@@ -4860,7 +4867,7 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     const int64_t E = L->router->ne[1], F = L->up ? L->gate->ne[1] : L->gate->ne[1] / 2, Fs = L->sh_gate ? L->sh_gate->ne[1] : 0;
     const int nbx = (int) (K / 32), nbf = (int) (F / 32), nbs = (int) (Fs / 32);
     const svbool_t p32 = svptrue_b32();
-    const bool pr = c->prof; uint64_t t_last = pr ? tick() : 0;
+    const bool pr = c->prof && moe_prof_live(); uint64_t t_last = pr ? tick() : 0;
     #define FP(k) do { if (pr) { const uint64_t t_ = tick(); c->pt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
     if (pr && ith == 0) c->ncalls++;
 
@@ -5173,7 +5180,7 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     float eps; memcpy(&eps, &dst->op_params[GGML_INTERNAL_OP_PARAMS + 3], sizeof(float));
     const int64_t n_qkv = (2 * Hk + Hv) * S, Kd = Hv * S, dc = ex->conv_w->ne[0];
     const svbool_t p32 = svptrue_b32();
-    const bool pr = c->prof; uint64_t t_last = pr ? tick() : 0;
+    const bool pr = c->prof && moe_prof_live(); uint64_t t_last = pr ? tick() : 0;
     #define MP(k) do { if (pr) { const uint64_t t_ = tick(); c->mpt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
     if (pr && ith == 0) c->mcalls++;
 
@@ -5492,7 +5499,7 @@ static void mixer_rp_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     const int64_t rep = std::min<int64_t>(std::max(0, ((const int32_t *) dst->src[8]->data)[0]), n_pend);
     const bool keep = NT >= 2 && NT <= n_pend;   // rs_replay_keep: the new tokens stay pending behind the state after the replay
     const svbool_t p32 = svptrue_b32();
-    const bool pr = c->prof; uint64_t t_last = pr ? tick() : 0;
+    const bool pr = c->prof && moe_prof_live(); uint64_t t_last = pr ? tick() : 0;
     #define MP(k) do { if (pr) { const uint64_t t_ = tick(); c->mpt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
     if (pr && ith == 0) c->mcalls++;
     const int nbx = (int) (E / 32);
