@@ -1,0 +1,90 @@
+== node fx00.cloud.r-ccs.riken.jp part dsWV commit 3dea302 dsWT/dsWU: batched hc mix -4.5..-6.3% verify time, server MTP d1 short 8
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 354G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_15:42:35 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 609895 s ago)
+== stage: untimed load took 43 s
+== test-mixer rp, model shape, GGML_HC_MIX_NT=1
+     ubatch 0: 1 tokens, 0 accepted (committed): block outputs 0.00e+00, conv window 0.00e+00, committed state 0.00e+00
+     ubatch 1: 3 tokens, 0 accepted (kept): block outputs 0.00e+00, conv window 0.00e+00, committed state 0.00e+00
+     ubatch 2: 3 tokens, 2 accepted (kept): block outputs 1.08e-07, conv window 0.00e+00, committed state 3.36e-08
+     ubatch 3: 2 tokens, 3 accepted (kept): block outputs 1.13e-07, conv window 0.00e+00, committed state 5.33e-08
+     ubatch 4: 4 tokens, 0 accepted (kept): block outputs 1.11e-07, conv window 0.00e+00, committed state 5.33e-08
+     ubatch 5: 1 tokens, 4 accepted (committed): block outputs 1.38e-07, conv window 0.00e+00, committed state 2.91e-08
+     ubatch 6: 2 tokens, 0 accepted (kept): block outputs 1.02e-07, conv window 0.00e+00, committed state 2.91e-08
+     ubatch 7: 1 tokens, 1 accepted (committed): block outputs 1.35e-07, conv window 0.00e+00, committed state 3.62e-08
+     ubatch 8: 4 tokens, 0 accepted (kept): block outputs 9.50e-08, conv window 0.00e+00, committed state 3.62e-08
+     ubatch 9: 4 tokens, 4 accepted (kept): block outputs 4.38e-04, conv window 0.00e+00, committed state 3.71e-08
+     ubatch 10: 3 tokens, 1 accepted (kept): block outputs 1.29e-07, conv window 0.00e+00, committed state 3.87e-08
+   mixer_rp E=2048 hc=4 Hk=16 Hv=32 beta/alpha q4_g64 nth=1: worst 4.38e-04 FAIL
+     ubatch 0: 1 tokens, 0 accepted (committed): block outputs 0.00e+00, conv window 0.00e+00, committed state 0.00e+00
+     ubatch 1: 3 tokens, 0 accepted (kept): block outputs 0.00e+00, conv window 0.00e+00, committed state 0.00e+00
+     ubatch 2: 3 tokens, 2 accepted (kept): block outputs 7.96e-08, conv window 0.00e+00, committed state 3.49e-08
+     ubatch 3: 2 tokens, 3 accepted (kept): block outputs 1.15e-07, conv window 0.00e+00, committed state 2.53e-08
+     ubatch 4: 4 tokens, 0 accepted (kept): block outputs 8.38e-08, conv window 0.00e+00, committed state 2.53e-08
+     ubatch 5: 1 tokens, 4 accepted (committed): block outputs 1.25e-07, conv window 0.00e+00, committed state 3.88e-08
+     ubatch 6: 2 tokens, 0 accepted (kept): block outputs 1.17e-07, conv window 0.00e+00, committed state 3.88e-08
+     ubatch 7: 1 tokens, 1 accepted (committed): block outputs 8.07e-08, conv window 0.00e+00, committed state 3.03e-08
+     ubatch 8: 4 tokens, 0 accepted (kept): block outputs 1.06e-07, conv window 0.00e+00, committed state 3.03e-08
+     ubatch 9: 4 tokens, 4 accepted (kept): block outputs 1.12e-07, conv window 0.00e+00, committed state 2.86e-08
+     ubatch 10: 3 tokens, 1 accepted (kept): block outputs 1.89e-07, conv window 0.00e+00, committed state 5.89e-08
+   mixer_rp E=2048 hc=4 Hk=16 Hv=32 beta/alpha q4_g64 nth=12: worst 1.89e-07 OK
+     ubatch 0: 1 tokens, 0 accepted (committed): block outputs 0.00e+00, conv window 0.00e+00, committed state 0.00e+00
+     ubatch 1: 3 tokens, 0 accepted (kept): block outputs 0.00e+00, conv window 0.00e+00, committed state 0.00e+00
+     ubatch 2: 3 tokens, 2 accepted (kept): block outputs 7.23e-08, conv window 0.00e+00, committed state 3.23e-08
+     ubatch 3: 2 tokens, 3 accepted (kept): block outputs 1.30e-07, conv window 0.00e+00, committed state 5.26e-08
+     ubatch 4: 4 tokens, 0 accepted (kept): block outputs 1.16e-07, conv window 0.00e+00, committed state 5.26e-08
+     ubatch 5: 1 tokens, 4 accepted (committed): block outputs 9.51e-08, conv window 0.00e+00, committed state 2.09e-08
+     ubatch 6: 2 tokens, 0 accepted (kept): block outputs 5.85e-08, conv window 0.00e+00, committed state 2.09e-08
+     ubatch 7: 1 tokens, 1 accepted (committed): block outputs 5.89e-08, conv window 0.00e+00, committed state 1.39e-08
+     ubatch 8: 4 tokens, 0 accepted (kept): block outputs 8.10e-08, conv window 0.00e+00, committed state 1.39e-08
+     ubatch 9: 4 tokens, 4 accepted (kept): block outputs 1.07e-07, conv window 0.00e+00, committed state 3.63e-08
+     ubatch 10: 3 tokens, 1 accepted (kept): block outputs 9.59e-08, conv window 0.00e+00, committed state 3.87e-08
+   mixer_rp E=2048 hc=4 Hk=16 Hv=32 beta/alpha q4_g64 nth=48: worst 1.30e-07 OK
+   FAILED 1
+== test-mixer rp, model shape, GGML_HC_MIX_NT=0
+     ubatch 0: 1 tokens, 0 accepted (committed): block outputs 0.00e+00, conv window 0.00e+00, committed state 0.00e+00
+     ubatch 1: 3 tokens, 0 accepted (kept): block outputs 0.00e+00, conv window 0.00e+00, committed state 0.00e+00
+     ubatch 2: 3 tokens, 2 accepted (kept): block outputs 1.08e-07, conv window 0.00e+00, committed state 3.36e-08
+     ubatch 3: 2 tokens, 3 accepted (kept): block outputs 1.13e-07, conv window 0.00e+00, committed state 5.33e-08
+     ubatch 4: 4 tokens, 0 accepted (kept): block outputs 1.11e-07, conv window 0.00e+00, committed state 5.33e-08
+     ubatch 5: 1 tokens, 4 accepted (committed): block outputs 1.38e-07, conv window 0.00e+00, committed state 2.91e-08
+     ubatch 6: 2 tokens, 0 accepted (kept): block outputs 1.02e-07, conv window 0.00e+00, committed state 2.91e-08
+     ubatch 7: 1 tokens, 1 accepted (committed): block outputs 1.35e-07, conv window 0.00e+00, committed state 3.62e-08
+     ubatch 8: 4 tokens, 0 accepted (kept): block outputs 9.50e-08, conv window 0.00e+00, committed state 3.62e-08
+     ubatch 9: 4 tokens, 4 accepted (kept): block outputs 4.38e-04, conv window 0.00e+00, committed state 3.71e-08
+     ubatch 10: 3 tokens, 1 accepted (kept): block outputs 1.29e-07, conv window 0.00e+00, committed state 3.87e-08
+   mixer_rp E=2048 hc=4 Hk=16 Hv=32 beta/alpha q4_g64 nth=1: worst 4.38e-04 FAIL
+     ubatch 0: 1 tokens, 0 accepted (committed): block outputs 0.00e+00, conv window 0.00e+00, committed state 0.00e+00
+     ubatch 1: 3 tokens, 0 accepted (kept): block outputs 0.00e+00, conv window 0.00e+00, committed state 0.00e+00
+     ubatch 2: 3 tokens, 2 accepted (kept): block outputs 7.96e-08, conv window 0.00e+00, committed state 3.49e-08
+     ubatch 3: 2 tokens, 3 accepted (kept): block outputs 1.15e-07, conv window 0.00e+00, committed state 2.53e-08
+     ubatch 4: 4 tokens, 0 accepted (kept): block outputs 8.38e-08, conv window 0.00e+00, committed state 2.53e-08
+     ubatch 5: 1 tokens, 4 accepted (committed): block outputs 1.25e-07, conv window 0.00e+00, committed state 3.88e-08
+     ubatch 6: 2 tokens, 0 accepted (kept): block outputs 1.17e-07, conv window 0.00e+00, committed state 3.88e-08
+     ubatch 7: 1 tokens, 1 accepted (committed): block outputs 8.07e-08, conv window 0.00e+00, committed state 3.03e-08
+     ubatch 8: 4 tokens, 0 accepted (kept): block outputs 1.06e-07, conv window 0.00e+00, committed state 3.03e-08
+     ubatch 9: 4 tokens, 4 accepted (kept): block outputs 1.12e-07, conv window 0.00e+00, committed state 2.86e-08
+     ubatch 10: 3 tokens, 1 accepted (kept): block outputs 1.89e-07, conv window 0.00e+00, committed state 5.89e-08
+   mixer_rp E=2048 hc=4 Hk=16 Hv=32 beta/alpha q4_g64 nth=12: worst 1.89e-07 OK
+     ubatch 0: 1 tokens, 0 accepted (committed): block outputs 0.00e+00, conv window 0.00e+00, committed state 0.00e+00
+     ubatch 1: 3 tokens, 0 accepted (kept): block outputs 0.00e+00, conv window 0.00e+00, committed state 0.00e+00
+     ubatch 2: 3 tokens, 2 accepted (kept): block outputs 7.23e-08, conv window 0.00e+00, committed state 3.23e-08
+     ubatch 3: 2 tokens, 3 accepted (kept): block outputs 1.30e-07, conv window 0.00e+00, committed state 5.26e-08
+     ubatch 4: 4 tokens, 0 accepted (kept): block outputs 1.16e-07, conv window 0.00e+00, committed state 5.26e-08
+     ubatch 5: 1 tokens, 4 accepted (committed): block outputs 9.51e-08, conv window 0.00e+00, committed state 2.09e-08
+     ubatch 6: 2 tokens, 0 accepted (kept): block outputs 5.85e-08, conv window 0.00e+00, committed state 2.09e-08
+     ubatch 7: 1 tokens, 1 accepted (committed): block outputs 5.89e-08, conv window 0.00e+00, committed state 1.39e-08
+     ubatch 8: 4 tokens, 0 accepted (kept): block outputs 8.10e-08, conv window 0.00e+00, committed state 1.39e-08
+     ubatch 9: 4 tokens, 4 accepted (kept): block outputs 1.07e-07, conv window 0.00e+00, committed state 3.63e-08
+     ubatch 10: 3 tokens, 1 accepted (kept): block outputs 9.59e-08, conv window 0.00e+00, committed state 3.87e-08
+   mixer_rp E=2048 hc=4 Hk=16 Hv=32 beta/alpha q4_g64 nth=48: worst 1.30e-07 OK
+   FAILED 1
+== MIXER_RP_SHAPE 2048,16,32,1 NT=1 / NT=0: worst 4.38e-04 FAIL worst 4.38e-04 FAIL 
+== MIXER_RP_SHAPE 2048,16,32,12 NT=1 / NT=0: worst 1.89e-07 OK worst 1.89e-07 OK 
+== MIXER_RP_SHAPE 2048,16,32,48 NT=1 / NT=0: worst 1.30e-07 OK worst 1.30e-07 OK 
+== done
