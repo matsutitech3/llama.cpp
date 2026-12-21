@@ -1,0 +1,28 @@
+== node fx01.cloud.r-ccs.riken.jp part dsZI commit 8e69170 SSD-PLAN: q099 dsZG / dsZF
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx01-root xfs, free 371G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_23:27:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-100001e1-770a8b080-6b216009-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 700892 s ago)
+== stage: untimed load took 44 s
+   wall 26.0 s, prompt tokens 8454, generated 1015: aggregate 39.0 generated tok/s, 363.5 total tok/s
+     req 0: 4.6 s, prompt 994 @ 623.3 tok/s, decode 256 @ 86.2 tok/s
+     req 1: 10.5 s, prompt 1809 @ 626.9 tok/s, decode 247 @ 81.4 tok/s
+     req 2: 18.4 s, prompt 2458 @ 492.6 tok/s, decode 256 @ 88.3 tok/s
+     req 3: 26.0 s, prompt 3193 @ 678.6 tok/s, decode 256 @ 88.8 tok/s
+   (--parallel 1 above)
+   wall 89.3 s, prompt tokens 8454, generated 1024: aggregate 11.5 generated tok/s, 106.1 total tok/s
+     req 0: 29.5 s, prompt 994 @ 57.5 tok/s, decode 256 @ 21.0 tok/s
+     req 1: 32.0 s, prompt 1809 @ 102.4 tok/s, decode 256 @ 17.8 tok/s
+     req 2: 89.3 s, prompt 2458 @ 54.4 tok/s, decode 256 @ 17.4 tok/s
+     req 3: 89.3 s, prompt 3193 @ 71.2 tok/s, decode 256 @ 20.6 tok/s
+   (--parallel 2 above)
+   wall 84.6 s, prompt tokens 8454, generated 1024: aggregate 12.1 generated tok/s, 112.0 total tok/s
+     req 0: 84.5 s, prompt 994 @ 22.0 tok/s, decode 256 @ 6.5 tok/s
+     req 1: 84.6 s, prompt 1809 @ 54.5 tok/s, decode 256 @ 13.3 tok/s
+     req 2: 84.5 s, prompt 2458 @ 54.4 tok/s, decode 256 @ 6.5 tok/s
+     req 3: 84.6 s, prompt 3193 @ 62.8 tok/s, decode 256 @ 13.2 tok/s
+   (--parallel 4 above)
+== done
