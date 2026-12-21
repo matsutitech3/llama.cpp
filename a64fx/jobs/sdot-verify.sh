@@ -1147,6 +1147,20 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsYB)
+  # dsYA: TOPK_U64 confirmed (TOP_K 40.8 vs 44.0 us per call at d8192). Graph wall p50 d0 10.75 -> d8192 13.59 ms; identified
+  # per token: FA +0.71, TOP_K +0.34, TOP_K_MASK +0.21, LI +0.08, ROPE ~+0.05 ms = 1.4 of 2.8 ms. (1) GGML_TOPK_MASK_PSPLIT
+  # (default 1): fill by columns, barrier, picks split over threads (all 48 threads scanned all 2048 picks): greedy md5 0 / 1,
+  # profile TOP_K_MASK d8192 0 / 1, tg64 d8192 x2 0 / 1; (2) find the other ~1.4 ms: per-op table at d8192 with pp-tagged
+  # lines (decode ops can carry ,pp tags), filtered to calls >= 600                                                     ~25 min
+  D=/tmp/dsyb-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 14000 > $D/prompt.txt
+  for x in 0 1; do
+    env GGML_SDOT_NUMA_MOVE=1 GGML_TOPK_MASK_PSPLIT=$x timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -f $D/prompt.txt -n 48 --temp 0 --top-k 1 -no-cnv 2>/dev/null | tail -c 400 | md5sum | sed "s/^/   greedy md5 GGML_TOPK_MASK_PSPLIT=$x  /"; done
+  rm -rf $D
+  for x in 0 1; do echo "== op profile tg64 d8192 GGML_TOPK_MASK_PSPLIT=$x"
+    GGML_TOPK_MASK_PSPLIT=$x GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -d 8192 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++){ if(L[j] ~ /graph wall:/) print L[j]; split(L[j],F," "); nf=0; for(q in F) nf++; if(L[j] ~ /\[/ && F[nf-3]+0 >= 600) print L[j]}}' | head -n 40 | cut -c1-170; done
+  tg() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH -p 0 -n 64 -r 3 "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d8192"; for r in 1 2; do for x in 0 1; do printf "   GGML_TOPK_MASK_PSPLIT=%s   " $x; tg GGML_TOPK_MASK_PSPLIT=$x -d 8192; done; done ;;
 dsYA)
   # dsY9: GGML_TOPK_U64 hashes / md5 equal, TOPK_BENCH -7% / -10%, tg d8192 83.08/83.21 vs 82.62/82.44, but the U64=1 op
   # profile run was disturbed (FA 1036 us, LI 47 us, max graph 3.0 s): rerun in the other order. Then rank what is left: the

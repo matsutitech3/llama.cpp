@@ -12555,6 +12555,50 @@ void ggml_compute_forward_top_k_mask(
     const int ith = params->ith;
     const int nth = params->nth;
 
+    // GGML_TOPK_MASK_PSPLIT (default 1): fewer rows than threads (decode): fill by column range, one barrier, then every thread
+    // writes its share of the picks over the whole row (dsYA: the column split had all 48 threads scan all 2048 picks, 23.7 us
+    // per call at d8192). Same output
+    static const bool psplit = !(getenv("GGML_TOPK_MASK_PSPLIT") && atoi(getenv("GGML_TOPK_MASK_PSPLIT")) == 0);
+    if (psplit && nth > 1 && n_rows < nth && n_kv >= 1024) {
+        const int64_t cu2 = (n_kv + nth - 1) / nth;
+        const int64_t c0 = std::min<int64_t>(n_kv, cu2 * ith), c1 = std::min<int64_t>(n_kv, c0 + cu2);
+        for (int64_t ir = 0; ir < n_rows; ++ir) {
+            const int64_t i1 = ir % ne1, i2 = (ir / ne1) % ne2, i3 = ir / (ne1*ne2);
+            char * dst_row = (char *) dst->data + i1*dst->nb[1] + i2*dst->nb[2] + i3*dst->nb[3];
+            if (dst->type == GGML_TYPE_F16) {
+                const ggml_fp16_t ninf = GGML_CPU_FP32_TO_FP16(-INFINITY);
+                for (int64_t c = c0; c < c1; ++c) ((ggml_fp16_t *) dst_row)[c] = ninf;
+            } else {
+                for (int64_t c = c0; c < c1; ++c) ((float *) dst_row)[c] = -INFINITY;
+            }
+        }
+        ggml_barrier(params->threadpool);
+        for (int64_t ir = 0; ir < n_rows; ++ir) {
+            const int64_t i1 = ir % ne1, i2 = (ir / ne1) % ne2, i3 = ir / (ne1*ne2);
+            const char * mask_row = (const char *) mask->data
+                + (i1 % mask->ne[1])*mask->nb[1] + (i2 % mask->ne[2])*mask->nb[2] + (i3 % mask->ne[3])*mask->nb[3];
+            char * dst_row = (char *) dst->data + i1*dst->nb[1] + i2*dst->nb[2] + i3*dst->nb[3];
+            auto keep = [&](int32_t c) { if (c >= 0 && c < n_kv) memcpy(dst_row + c*ts, mask_row + c*ts, ts); };
+            const char * top_k_row = (const char *) top_k->data + i1*top_k->nb[1] + i2*top_k->nb[2] + i3*top_k->nb[3];
+            for (int64_t j = n_top * ith / nth; j < n_top * (ith + 1) / nth; ++j) {
+                const int32_t p = *(const int32_t *) (top_k_row + j*top_k->nb[0]);
+                if (p < 0 || p >= n_pick) continue;
+                if (score) {
+                    const float s = *(const float *) ((const char *) score->data
+                        + p*score->nb[0] + i1*score->nb[1] + i2*score->nb[2] + i3*score->nb[3]);
+                    if (!(s > -INFINITY)) continue;
+                }
+                if (!blocks) { keep(p); continue; }
+                for (int64_t k = 0; k < n_blk; ++k) keep(*(const int32_t *) ((const char *) blocks->data + k*blocks->nb[0] + p*blocks->nb[1]));
+            }
+            if (extra) {
+                const char * extra_row = (const char *) extra->data + i1*extra->nb[1] + i2*extra->nb[2] + i3*extra->nb[3];
+                for (int64_t j = n_extra * ith / nth; j < n_extra * (ith + 1) / nth; ++j) keep(*(const int32_t *) (extra_row + j*extra->nb[0]));
+            }
+        }
+        return;
+    }
+
     // fewer rows than threads (decode): every thread takes all rows but only its own column range [cl, ch): it fills that range
     // and keeps the picks that fall in it (GGML_TOPK_MASK_COLS=0: one thread per row). Same output, no barrier.
     static const bool mcols = !(getenv("GGML_TOPK_MASK_COLS") && atoi(getenv("GGML_TOPK_MASK_COLS")) == 0);
