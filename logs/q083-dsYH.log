@@ -1,0 +1,31 @@
+== node fx05.cloud.r-ccs.riken.jp part dsYH commit cf797d4 ROPE: GGML_ROPE_MEMO thread-local sin/cos table memo for short batches (
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 598534 s ago)
+== stage: untimed load took 44 s
+   greedy md5 short GGML_ROPE_MEMO=0  c69683ac9508b47de7fba2b11e63be57  -
+   greedy md5 long  GGML_ROPE_MEMO=0  2fa8644d27509c3241e6dc305804a5a9  -
+   greedy md5 short GGML_ROPE_MEMO=1  c69683ac9508b47de7fba2b11e63be57  -
+   greedy md5 long  GGML_ROPE_MEMO=1  2fa8644d27509c3241e6dc305804a5a9  -
+== op profile tg64 d0 GGML_ROPE_MEMO=0
+=== per decode graph wall: min 10443  p50 10795  p90 11202  max 246486 us ===
+ROPE[f32,pp]                                                                        14.2       1.9    1890       8.5   0.00       2
+ROPE[f32,tg]                                                                         4.3       0.6     630       7.8   0.00       0
+== op profile tg64 d0 GGML_ROPE_MEMO=1
+=== per decode graph wall: min 10088  p50 10626  p90 11038  max 245006 us ===
+ROPE[f32,pp]                                                                         4.9       1.7    1890       3.5   0.00       4
+ROPE[f32,tg]                                                                         1.8       0.5     630       3.7   0.00       0
+== tg64 d0
+   GGML_ROPE_MEMO=0   95.62 tok/s
+   GGML_ROPE_MEMO=1   96.81 tok/s
+   GGML_ROPE_MEMO=0   95.49 tok/s
+   GGML_ROPE_MEMO=1   97.12 tok/s
+== tg64 d8192
+   GGML_ROPE_MEMO=0   85.40 tok/s
+   GGML_ROPE_MEMO=1   83.97 tok/s
+   GGML_ROPE_MEMO=0   85.52 tok/s
+   GGML_ROPE_MEMO=1   68.11 tok/s
+== done
