@@ -5511,7 +5511,7 @@ static bool ggml_get_rows_aio(const ggml_compute_params * params, ggml_tensor * 
     static thread_local uint8_t * buf = nullptr;
     if (state == 0) {
         state = -1;
-        if (syscall(SYS_io_setup, CH, &ctx) == 0 && posix_memalign((void **) &buf, 4096, (size_t) CH * SLOT) == 0) state = 1;
+        if (ggml_io_setup(CH, (unsigned long *) &ctx) == 0 && posix_memalign((void **) &buf, 4096, (size_t) CH * SLOT) == 0) state = 1;
     }
     if (state != 1) return false;
     // GGML_GETROWS_DIO_BLK: alignment and granule of the direct reads (default 4096; 512 reads 1 KiB or less per 72-byte row where

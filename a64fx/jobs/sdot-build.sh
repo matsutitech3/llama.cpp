@@ -18,10 +18,12 @@ if ! cmake --build $B -j 48 --target llama-server > $SL 2>&1; then
   # the reconfigure may have touched common: rebuild the benchmark targets so they match
   cmake --build $B -j 48 --target llama-bench llama-perplexity llama-batched-bench llama-speculative-simple llama-completion llama-quantize ggml >> $HOME/sdot-build6.log 2>&1 || { echo BUILD FAILED after reconfigure; exit 1; }
 fi
+RDMA_LIBS=$( { [ -e /usr/lib64/libibverbs.so ] || [ -e /usr/lib/libibverbs.so ]; } && echo -libverbs )   # ggml-base links verbs when found (GGML_ROWS_REMOTE)
 for t in test-sdot test-fa test-gdn test-sync test-gemv test-moesum test-binop test-misc bench-ops test-aio test-q4g64 bench-g64 test-hcpost test-dconv test-f32gemm bench-moe-persist test-hcmix test-gdnfuse bench-kern test-ffnhalf bench-mm test-mixer test-li test-rmsnorm test-topk; do
-  clang++ -O2 -mcpu=a64fx -pthread -std=c++17 -Iggml/include a64fx/tools/$t.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm -o $B/$t 2>&1 | tail -3
+  clang++ -O2 -mcpu=a64fx -pthread -std=c++17 -Iggml/include a64fx/tools/$t.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $RDMA_LIBS -o $B/$t 2>&1 | tail -3
 done
 clang++ -O2 -mcpu=a64fx -pthread -fopenmp -std=c++17 a64fx/tools/bench-barrier.cpp -o $B/bench-barrier 2>&1 | tail -3
 clang++ -O2 -mcpu=a64fx -fopenmp -std=c++17 a64fx/tools/bench-numa.cpp -o $B/bench-numa 2>&1 | tail -3
-clang++ -O2 -mcpu=a64fx -std=c++17 a64fx/tools/bench-dio.cpp $B/ggml/src/libggml-base.a -lpthread -ldl -lm -fopenmp -o $B/bench-dio 2>&1 | tail -3
+clang++ -O2 -mcpu=a64fx -std=c++17 a64fx/tools/bench-dio.cpp $B/ggml/src/libggml-base.a -lpthread -ldl -lm -fopenmp $RDMA_LIBS -o $B/bench-dio 2>&1 | tail -3
+[ -n "$RDMA_LIBS" ] && clang++ -O2 -mcpu=a64fx -std=c++17 a64fx/tools/ple-server.cpp -libverbs -lpthread -o $B/ple-server 2>&1 | tail -3
 git log --oneline -1; echo "== build done"

@@ -622,6 +622,17 @@ endforeach()
 
 target_link_libraries(ggml-base PRIVATE Threads::Threads)
 
+# GGML_ROWS_REMOTE: PLE rows by one-sided RDMA read from a table server (InfiniBand / RoCE verbs), when libibverbs is present
+find_path(GGML_IBVERBS_INCLUDE infiniband/verbs.h)
+find_library(GGML_IBVERBS_LIB ibverbs)
+if (GGML_IBVERBS_INCLUDE AND GGML_IBVERBS_LIB AND NOT GGML_NO_RDMA)
+    message(STATUS "ggml: RDMA rows backend (libibverbs) enabled")
+    target_sources(ggml-base PRIVATE ggml-rows-remote.c)
+    target_compile_definitions(ggml-base PRIVATE GGML_USE_RDMA)
+    target_include_directories(ggml-base PRIVATE ${GGML_IBVERBS_INCLUDE})
+    target_link_libraries(ggml-base PRIVATE ${GGML_IBVERBS_LIB})
+endif()
+
 if (MATH_LIBRARY)
     target_link_libraries(ggml-base PRIVATE ${MATH_LIBRARY})
 elseif (NOT WIN32 AND NOT DEFINED ENV{ONEAPI_ROOT})

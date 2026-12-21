@@ -6,7 +6,9 @@ J=a64fx/jobs
 bj=$(sb --parsable $J/sdot-build.sh) || exit 1
 ids="build=$bj"
 for p in ${PARTS:-test numa numA numP faA specK ppV1 ppP trace3}; do
-  id=$(sb --parsable --dependency=afterok:$bj --export=ALL,SDOT_NOBUILD=1,PART=$p $J/sdot-verify.sh)
+  nn=1; case "$p" in *@*) nn=${p#*@}; p=${p%@*};; esac   # "part@N": N nodes (e.g. a table server + client)
+  nt=""; [ "$nn" -gt 1 ] && nt="--ntasks=$nn --ntasks-per-node=1"
+  id=$(sb --parsable -N $nn $nt --dependency=afterok:$bj --export=ALL,SDOT_NOBUILD=1,PART=$p $J/sdot-verify.sh)
   ids="$ids $p=$id"
 done
 echo "$ids"

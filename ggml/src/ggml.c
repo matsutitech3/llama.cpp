@@ -698,7 +698,27 @@ static double emu_take(const void * obj) {
     }
     pthread_mutex_unlock(&g_emu_mx); return t;
 }
+#if defined(GGML_USE_RDMA)
+int  ggml_rr_on(void);
+void ggml_rr_ctx_setup(unsigned long ctx, int nr);
+long ggml_rr_submit(unsigned long ctx, long n, void * cbp);
+long ggml_rr_getevents(unsigned long ctx, long mn, long mx, void * ev);
+long ggml_rr_pread(int fd, void * buf, size_t n, long long off);
+#else
+static int  ggml_rr_on(void) { return 0; }
+static void ggml_rr_ctx_setup(unsigned long ctx, int nr) { (void) ctx; (void) nr; }
+static long ggml_rr_submit(unsigned long ctx, long n, void * cbp) { (void) ctx; (void) n; (void) cbp; return -1; }
+static long ggml_rr_getevents(unsigned long ctx, long mn, long mx, void * ev) { (void) ctx; (void) mn; (void) mx; (void) ev; return -1; }
+static long ggml_rr_pread(int fd, void * buf, size_t n, long long off) { (void) fd; (void) buf; (void) n; (void) off; return -2; }
+#endif
+// GGML_ROWS_REMOTE (ggml-rows-remote.c): the same calls served by one-sided RDMA reads from a node that holds the table in DRAM
+long ggml_io_setup(int nr, unsigned long * ctx) {
+    const long r = syscall(SYS_io_setup, nr, ctx);   // a real context either way: its id keys the remote endpoint
+    if (r == 0 && ggml_rr_on()) ggml_rr_ctx_setup(*ctx, nr);
+    return r;
+}
 long ggml_io_submit(unsigned long ctx, long n, void * cbp) {
+    if (ggml_rr_on()) return ggml_rr_submit(ctx, n, cbp);
     if (!emu_on()) return syscall(SYS_io_submit, ctx, n, cbp);
     struct iocb ** cb = (struct iocb **) cbp;
     for (long i = 0; i < n; i++) emu_put(cb[i], emu_slot());   // slots taken in submission order
@@ -707,6 +727,7 @@ long ggml_io_submit(unsigned long ctx, long n, void * cbp) {
     return r;
 }
 long ggml_io_getevents(unsigned long ctx, long mn, long mx, void * ev, void * ts) {
+    if (ggml_rr_on()) return ggml_rr_getevents(ctx, mn, mx, ev);
     const long r = syscall(SYS_io_getevents, ctx, mn, mx, ev, ts);
     if (r > 0 && emu_on()) { struct io_event * e = (struct io_event *) ev; double t = 0;
         for (long i = 0; i < r; i++) { const double ti = emu_take((const void *) (uintptr_t) e[i].obj); if (ti > t) t = ti; }
@@ -714,6 +735,7 @@ long ggml_io_getevents(unsigned long ctx, long mn, long mx, void * ev, void * ts
     return r;
 }
 long ggml_io_pread(int fd, void * buf, size_t n, long long off) {
+    if (ggml_rr_on()) { const long r = ggml_rr_pread(fd, buf, n, off); if (r != -2) return r; }
     if (!emu_on()) return (long) pread(fd, buf, n, (off_t) off);
     const double t = emu_slot(); const long r = (long) pread(fd, buf, n, (off_t) off); emu_wait(t); return r;
 }
@@ -816,7 +838,7 @@ static void * ggml_rg_worker(void * arg) {
     // LLAMA_PLE_ASYNC=1, and the node-local NVMe needs a deep queue to reach the ~200k IOPS the 48-thread gather gets
     enum { CH = 512, SLOT = 8192 };
     aio_context_t ctx = 0;
-    const int aio = syscall(SYS_io_setup, CH, &ctx) == 0;
+    const int aio = ggml_io_setup(CH, (unsigned long *) &ctx) == 0;
     uint8_t * buf = NULL;
     if (posix_memalign((void **) &buf, 4096, (size_t) CH * SLOT) != 0) return NULL;
     for (;;) {
@@ -975,7 +997,7 @@ void ggml_file_rows_submit(const void * base, size_t row_bytes, size_t row_strid
     pthread_mutex_lock(&g_ri.mu);
     if (g_ri.state == 0) {
         g_ri.state = -1;
-        if (syscall(SYS_io_setup, GGML_RI_MAX, &g_ri.ctx) == 0 && posix_memalign((void **) &g_ri.buf, 4096, (size_t) GGML_RI_MAX * GGML_RI_SLOT) == 0) g_ri.state = 1;
+        if (ggml_io_setup(GGML_RI_MAX, (unsigned long *) &g_ri.ctx) == 0 && posix_memalign((void **) &g_ri.buf, 4096, (size_t) GGML_RI_MAX * GGML_RI_SLOT) == 0) g_ri.state = 1;
     }
     if (g_ri.state != 1) { pthread_mutex_unlock(&g_ri.mu); return; }
     // drain the previous batch (normally long complete)
@@ -1098,7 +1120,7 @@ void ggml_file_rows_ahead_set(const void * base, size_t row_bytes, size_t row_st
     uint64_t off0 = 0;
     const int fd = (n > 0 && row_bytes > 0 && row_bytes <= 512) ? ggml_file_range_find(base, &off0) : -1;
     if (fd < 0) { pthread_mutex_unlock(&b->mu); g_ra_cur = bi; return; }
-    if (!b->ctx) { if (syscall(SYS_io_setup, 16384, &b->ctx) != 0) { b->ctx = 0; pthread_mutex_unlock(&b->mu); g_ra_cur = -1; return; } }
+    if (!b->ctx) { if (ggml_io_setup(16384, (unsigned long *) &b->ctx) != 0) { b->ctx = 0; pthread_mutex_unlock(&b->mu); g_ra_cur = -1; return; } }
     int64_t cap = 16; while (cap < 2 * n) cap <<= 1;
     if (n > b->cap) {
         free(b->addr); free(b->data); free(b->rel); free(b->cb); free((void *) b->ready); free(b->keys); free(b->slot);

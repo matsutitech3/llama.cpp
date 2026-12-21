@@ -1147,6 +1147,38 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsZB)
+  # PLE server by RDMA (2 nodes; Fugaku analogue: one node per BoB holds the 10.7 GiB PLE table in DRAM, clients one-sided
+  # RDMA GET over TofuD; here InfiniBand verbs RDMA_READ). Node 2 runs ple-server (table in DRAM, registered, no CPU per
+  # request); node 1 runs llama with GGML_ROWS_REMOTE=node2:18515, every direct PLE read becomes an RDMA read.
+  # (1) bench-dio local NVMe vs remote: QD 1..64 latency and IOPS; (2) greedy md5 short + long local / remote;
+  # (3) tg64 d0 x2, pp2048 / pp4096 / pp8192 -ub 1024, real text 3.5k prompt + 128 tokens: local / remote      ~30 min
+  SRV=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | sed -n 2p); [ -z "$SRV" ] && { echo "dsZB needs 2 nodes"; exit 0; }
+  F=$(ls "$LLAMA_STAGE_DIR"/llama-stage-*.bin 2>/dev/null | head -n 1); [ -z "$F" ] && { echo "no staged copy"; exit 0; }
+  O0=0x$(basename $F .bin | awk -F- '{print $(NF-1)}'); LEN=0x$(basename $F .bin | awk -F- '{print $NF}')
+  echo "== server $SRV: $M range $O0 + $LEN"
+  SL=$HOME/ple-server-$SLURM_JOB_ID.log
+  srun -N1 -n1 -w $SRV --overlap --cpus-per-task=48 $B/ple-server "$M" $O0 $LEN 18515 > $SL 2>&1 &
+  for t in $(seq 1 240); do grep -q "ready" $SL 2>/dev/null && break; grep -q -i "fail\|usage\|cannot\|no RDMA" $SL 2>/dev/null && break; sleep 1; done
+  sed 's/^/   /' $SL
+  grep -q ready $SL || { echo "== server not ready"; exit 0; }
+  export GGML_RDMA_GID=${GGML_RDMA_GID:-}; [ -z "$GGML_RDMA_GID" ] && unset GGML_RDMA_GID
+  R="GGML_ROWS_REMOTE=$SRV:18515"
+  echo "== bench-dio: local NVMe"; timeout -s KILL 300 $B/bench-dio "$F" 2000 2>&1 | sed 's/^/   /'
+  echo "== bench-dio: remote RDMA"; env $R timeout -s KILL 300 $B/bench-dio "$F" 4000 2>&1 | sed 's/^/   /'
+  for x in local remote; do E="X=1"; [ $x = remote ] && E=$R
+    env GGML_SDOT_NUMA_MOVE=1 $E timeout -s KILL 300 $B/bin/llama-completion -m $M $PIN -lm none -p "The capital cities of Japan, France and Brazil are" -n 48 --temp 0 --top-k 1 -no-cnv 2>/dev/null | md5sum | sed "s/^/   greedy md5 short $x  /"; done
+  D=/tmp/dszb-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 14000 > $D/prompt.txt
+  for x in local remote; do E="X=1"; [ $x = remote ] && E=$R
+    env GGML_SDOT_NUMA_MOVE=1 $E timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -ub 1024 -f $D/prompt.txt -n 48 --temp 0 --top-k 1 -no-cnv 2>/dev/null | tail -c 400 | md5sum | sed "s/^/   greedy md5 long  $x  /"; done
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 1500 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  pp() { local n=$1; shift; env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 1500 $BENCH -p $n -n 0 -ub 1024 -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0"; for r in 1 2; do for x in local remote; do E="X=1"; [ $x = remote ] && E=$R; printf "   %-7s " $x; tg $E; done; done
+  for n in 2048 4096 8192; do echo "== pp$n -ub 1024"; for x in local remote; do E="X=1"; [ $x = remote ] && E=$R; printf "   %-7s " $x; pp $n $E; done; done
+  echo "== real text: 3.5k prompt + 128 greedy tokens"
+  for r in 1 2; do for x in local remote; do E="X=1"; [ $x = remote ] && E=$R
+    env GGML_SDOT_NUMA_MOVE=1 $E timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -ub 1024 -f $D/prompt.txt -n 128 --temp 0 --top-k 1 -no-cnv 2>&1 >/dev/null | grep -E "prompt eval time|  eval time|GGML_ROWS_REMOTE" | tail -n 3 | sed "s/^/   [$x] /" | sed 's/[0-9.]* I common_perf_print: *//' | cut -c1-150; done; done
+  rm -rf $D; echo "== server log tail"; tail -n 5 $SL | sed 's/^/   /'; kill %1 2>/dev/null; scancel --signal=TERM "$SLURM_JOB_ID.1" 2>/dev/null; true ;;
 dsZA)
   # PLE server over RDMA (Fugaku design: one node per BoB holds the PLE table in memory, clients RDMA-read rows over TofuD).
   # Probe of what FX700 offers for an RDMA emulation: HCA, link layer, verbs headers and libs, perftest, MPI, 2-node srun ~5 min
