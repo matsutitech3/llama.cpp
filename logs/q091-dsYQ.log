@@ -1,0 +1,38 @@
+== node fx05.cloud.r-ccs.riken.jp part dsYQ commit 2de122d SSD plan
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 614106 s ago)
+== stage: untimed load took 43 s
+   greedy md5 GGML_X=0  c69683ac9508b47de7fba2b11e63be57  -
+   greedy md5 LLAMA_PLE_INLINE=1  c69683ac9508b47de7fba2b11e63be57  -
+   greedy md5 LLAMA_PLE_INLINE=1,LLAMA_PLE_ASYNC=1  c69683ac9508b47de7fba2b11e63be57  -
+   greedy md5 LLAMA_PLE_ASYNC=1  c69683ac9508b47de7fba2b11e63be57  -
+== tg64 d0
+   GGML_X=0                             97.60 tok/s
+   LLAMA_PLE_INLINE=1                   92.92 tok/s
+   LLAMA_PLE_INLINE=1,LLAMA_PLE_ASYNC=1 93.69 tok/s
+   LLAMA_PLE_ASYNC=1                    96.49 tok/s
+   GGML_X=0                             97.14 tok/s
+   LLAMA_PLE_INLINE=1                   95.34 tok/s
+   LLAMA_PLE_INLINE=1,LLAMA_PLE_ASYNC=1 94.65 tok/s
+   LLAMA_PLE_ASYNC=1                    97.36 tok/s
+== PLE gather line GGML_X=0
+=== per decode graph wall: min 10261  p50 10760  p90 11021  max 241489 us ===
+GET_ROWS[q4_g64 ne=128x16x1x1,pp]                                                   20.4       7.4      63     442.3   0.00       0
+GET_ROWS[q4_g64 ne=2048x1x1x1,tg]                                                    0.3       0.0      63       6.1   0.00       0
+== PLE gather line LLAMA_PLE_INLINE=1
+=== per decode graph wall: min 10009  p50 10559  p90 10825  max 245728 us ===
+GET_ROWS[q4_g64 ne=128x16x1x1,pp]                                                   11.1      11.0      63     350.2   0.00       0
+GET_ROWS[q4_g64 ne=2048x1x1x1,tg]                                                    0.3       0.1      63       5.7   0.00       0
+== PLE gather line LLAMA_PLE_INLINE=1,LLAMA_PLE_ASYNC=1
+=== per decode graph wall: min 10058  p50 10565  p90 10751  max 239960 us ===
+GET_ROWS[q4_g64 ne=128x16x1x1,pp]                                                   17.2       7.5      63     392.9   0.00       0
+GET_ROWS[q4_g64 ne=2048x1x1x1,tg]                                                    0.4       0.4      63      11.7   0.00       0
+== PLE gather line LLAMA_PLE_ASYNC=1
+=== per decode graph wall: min 10293  p50 10711  p90 10959  max 917012 us ===
+GET_ROWS[q4_g64 ne=128x16x1x1,pp]                                                   20.7       5.4      63     413.8   0.00       0
+GET_ROWS[q4_g64 ne=2048x1x1x1,tg]                                                    1.1       1.2      63      35.5   0.00       0
+== done
