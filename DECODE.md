@@ -160,3 +160,14 @@ Profile of one decode token on cpu60 (thread 0, depth 0): compute 20.4 ms + barr
 Nothing reaches the +1.5% gate. The op profile explains why: removing a barrier moves time from compute to wait, so the wait is load imbalance between threads and not barrier latency. The ops removed (ADD 0.32 ms, ARGSORT 0.23 ms per token) are about 2% of a token together and below run-to-run noise (sd about 1.5% per run). The diff is kept in patches/c61-c63-no-gain.diff and is not in exp-smalln.
 
 Remaining decode headroom is in memory streaming efficiency (matmuls read 115-136 GB/s against a measured 170 GB/s CPU ceiling) and in the quality-trade-off items (q6_K/q8_0 expert layers 1.4 ms, f32 router 0.4 ms, lm_head q5_K).
+
+### Quality-trade-off items (test copies, production untouched; loop jobs qt-*)
+Test models: `exp4` = all q6_K and q8_0 expert tensors requantized to iq4_nl (no imatrix; q4_0 MTP block left alone); `routbf16` = f32 router `ffn_gate_inp` converted to bf16. Built with `llama-swap-tensor` (patches/swap-tensor.cpp), cpu60 build, hybrid mode.
+
+| Model | KLD (limit 0.007374; production 0.006139) | decode depth 0, tok/s | pp2048, tok/s |
+|---|---|---|---|
+| production iq4nl-d4 | 0.006139 | 38.50, 36.57 (noisy) | 303.5, 313.6 |
+| exp4 (experts to iq4_nl) | 0.009151 | 38.96, 39.83 | 302.6 |
+| routbf16 | 0.011541 | 38.81, 38.64 | 313.3 |
+
+Both fail the KLD rule (+49% and +88% over production), so no further timing was run: the decode gains (about +3-5%, inside the noise of the production pair) cannot be used. The q6_K/q8_0 expert layers are there for a reason (they were chosen per layer), and the f32 router matters more than its size suggests: rounding its logits to bf16 changes expert selection. Both ideas are rejected; production recipe stays iq4nl-d4 with the f32 router and the mixed expert types.
