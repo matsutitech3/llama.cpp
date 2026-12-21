@@ -1,0 +1,14 @@
+== node fx04.cloud.r-ccs.riken.jp part dsYC commit 3cb4f2d TOP_K phase profile GGML_TOPK_PROF; dsYB accepted; q079 dsYC
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 350G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_08:26:05 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_16:24:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 686509 s ago)
+== stage: untimed load took 43 s
+== d8192
+topk prof: 500 rows, sample+threshold 21.4 us, gather 2.8 us, select 15.3 us, candidates 804
+== d4096
+== done
