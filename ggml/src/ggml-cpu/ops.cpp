@@ -5564,13 +5564,15 @@ static bool ggml_get_rows_aio(const ggml_compute_params * params, ggml_tensor * 
             const int64_t i12 = i/(ne11*ne10), i11 = (i - i12*ne11*ne10)/ne10, i10 = i - i12*ne11*ne10 - i11*ne10;
             const int64_t i01 = *(int32_t *) ((char *) src1->data + i10*nb10 + i11*nb11 + i12*nb12);
             const char * row = (const char *) src0->data + i01*nb01 + i11*nb02 + i12*nb03;
+            const char * row_addr = row;
             if (ok[k]) {
                 row = (const char *) buf + (size_t) k * SLOT + rel[k];
+                ggml_file_rows_cache_put(row_addr, row, nb01);
             } else {
                 alignas(4096) static thread_local uint8_t one[8192];
                 const uint64_t o = foff0 + (uint64_t) (row - (const char *) src0->data);
                 const uint64_t a = o & ~(uint64_t) 4095, e = (o + nb01 + 4095) & ~(uint64_t) 4095;
-                if (pread(fd, one, e - a, (off_t) a) == (ssize_t) (e - a)) row = (const char *) one + (o - a);
+                if (pread(fd, one, e - a, (off_t) a) == (ssize_t) (e - a)) { row = (const char *) one + (o - a); ggml_file_rows_cache_put(row_addr, row, nb01); }
             }
             dequantize_row_q((const void *) row, (float *) ((char *) dst->data + i10*nb1 + i11*nb2 + i12*nb3), ne00);
         }
@@ -5640,10 +5642,16 @@ static void ggml_compute_forward_get_rows_q(
         const char * row = (const char *) src0->data + i01*nb01 + i11*nb02 + i12*nb03;
 #if defined(__linux__)
         if (dio_fd >= 0 && nb01 <= 4096) {
-            const uint64_t o = foff0 + (uint64_t) (row - (const char *) src0->data);
-            const uint64_t a = o & ~(uint64_t) 4095, e = (o + nb01 + 4095) & ~(uint64_t) 4095;
-            if (pread(dio_fd, dio_buf, e - a, (off_t) a) == (ssize_t) (e - a)) {
-                row = (const char *) dio_buf + (o - a);
+            // GGML_ROWS_CACHE_MB: a row read before (or by the decode read-ahead) comes from the persistent row cache
+            if (const void * c = ggml_file_rows_cached(row)) {
+                row = (const char *) c;
+            } else {
+                const uint64_t o = foff0 + (uint64_t) (row - (const char *) src0->data);
+                const uint64_t a = o & ~(uint64_t) 4095, e = (o + nb01 + 4095) & ~(uint64_t) 4095;
+                if (pread(dio_fd, dio_buf, e - a, (off_t) a) == (ssize_t) (e - a)) {
+                    ggml_file_rows_cache_put(row, dio_buf + (o - a), nb01);
+                    row = (const char *) dio_buf + (o - a);
+                }
             }
         }
 #endif

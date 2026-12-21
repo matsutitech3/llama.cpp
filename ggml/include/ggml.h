@@ -602,6 +602,8 @@ extern "C" {
     GGML_API void ggml_file_rows_prefetch_now(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n);
     // the cached copy of the row at row_addr (row_bytes long), or NULL if it was not requested or has not landed yet
     GGML_API const void * ggml_file_rows_cached(const void * row_addr);
+    // keep a copy of a row just read from a registered range in the persistent row cache (GGML_ROWS_CACHE_MB, default 256)
+    GGML_API void ggml_file_rows_cache_put(const void * row_addr, const void * data, size_t row_bytes);
 
     // accepts a UTF-8 path, even on Windows
     GGML_API FILE *  ggml_fopen(const char * fname, const char * mode);

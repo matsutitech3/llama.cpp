@@ -1147,6 +1147,22 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsYJ)
+  # persistent PLE row cache (GGML_ROWS_CACHE_MB, default 256; 0 off): rows of the NVMe-staged PLE table kept in RAM after their
+  # first direct read (dsYE: decode node_0 GET_ROWS 355 us per token of read latency). (1) greedy md5 short + long prompt,
+  # 0 / 256; (2) real text: llama-completion on a ~3.5k-token prompt, 128 generated tokens, prompt-eval and eval timings,
+  # 0 / 256 x2 (each run starts with an empty cache); hit / miss counts; (3) tg64 d0 x2 0 / 256 (llama-bench repeats one token:
+  # every row hits after the first step, so this is the upper bound)                                                  ~25 min
+  D=/tmp/dsyj-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 14000 > $D/prompt.txt
+  for x in 0 256; do
+    env GGML_SDOT_NUMA_MOVE=1 GGML_ROWS_CACHE_MB=$x timeout -s KILL 300 $B/bin/llama-completion -m $M $PIN -lm none -p "The capital cities of Japan, France and Brazil are" -n 48 --temp 0 --top-k 1 -no-cnv 2>/dev/null | md5sum | sed "s/^/   greedy md5 short GGML_ROWS_CACHE_MB=$x  /"
+    env GGML_SDOT_NUMA_MOVE=1 GGML_ROWS_CACHE_MB=$x timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -f $D/prompt.txt -n 48 --temp 0 --top-k 1 -no-cnv 2>/dev/null | tail -c 400 | md5sum | sed "s/^/   greedy md5 long  GGML_ROWS_CACHE_MB=$x  /"; done
+  echo "== real text: ~3.5k-token prompt + 128 tokens (llama-completion timings)"
+  for r in 1 2; do for x in 0 256; do
+    env GGML_SDOT_NUMA_MOVE=1 GGML_ROWS_CACHE_MB=$x GGML_ROWS_PREFETCH_DEBUG=1 timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -f $D/prompt.txt -n 128 --temp 0 --top-k 1 -no-cnv 2>&1 >/dev/null | grep -E "prompt eval time|^.*eval time|rows cache" | tail -n 3 | sed "s/^/   [MB=$x] /" | cut -c1-170; done; done
+  rm -rf $D
+  tg() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH -p 0 -n 64 -r 3 "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0 (upper bound: one repeated token)"; for r in 1 2; do for x in 0 256; do printf "   GGML_ROWS_CACHE_MB=%s   " $x; tg GGML_ROWS_CACHE_MB=$x; done; done ;;
 dsYI)
   # dsYH: GGML_ROPE_MEMO md5 equal (short + long), ROPE tg 7.8 -> 3.7 us and pp-tagged decode ropes 8.5 -> 3.5 us, tg d0
   # 96.81/97.12 vs 95.62/95.49, but d8192 83.97/68.11 vs 85.40/85.52 (68 = the usual outlier pattern). Recheck d8192 x3,
