@@ -1147,6 +1147,21 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsY3)
+  # dsY2 accepted GGML_FA_DEC2 (default now): FA at Nkv 8448 = 17.3 MB in 171 us = 101 GB/s, at the one-node rate (bench-numa
+  # ~93 GB/s): test-fa buffers are first-touched by one thread. Is decode FA now placement bound? (1) FA_BENCH at Nkv 4352 / 8448
+  # plain vs numactl --interleave=all (if present); (2) model: FA / LI / TOP_K lines at d8192, LLAMA_KV_INTERLEAVE 0 / 1;
+  # (3) tg64 d8192 x3 and d4096 x2, LLAMA_KV_INTERLEAVE 0 / 1 (dsY2: 72.02 vs 72.92, one pair)                         ~25 min
+  command -v numactl >/dev/null && echo "numactl: $(numactl --hardware | head -n 1)" || echo "numactl: absent"
+  for n in 4352 8448; do
+    printf "   plain       "; FA_BENCH_SHAPE=256,16,2,1,$n,48 FA_BENCH_REPS=400 FA_NO_CHECK=1 timeout -s KILL 300 $B/test-fa 2>&1 | grep FA_BENCH || echo failed
+    if command -v numactl >/dev/null; then printf "   interleave  "; FA_BENCH_SHAPE=256,16,2,1,$n,48 FA_BENCH_REPS=400 FA_NO_CHECK=1 timeout -s KILL 300 numactl --interleave=all $B/test-fa 2>&1 | grep FA_BENCH || echo failed; fi
+  done
+  for x in 0 1; do echo "== op profile tg64 d8192 LLAMA_KV_INTERLEAVE=$x"
+    LLAMA_KV_INTERLEAVE=$x GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -d 8192 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /graph wall:|Nq=1 |LIGHTNING|TOP_K/) print L[j]}' | cut -c1-170; done
+  tg() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH -p 0 -n 64 -r 3 "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d8192"; for r in 1 2 3; do for x in 0 1; do printf "   LLAMA_KV_INTERLEAVE=%s   " $x; tg LLAMA_KV_INTERLEAVE=$x -d 8192; done; done
+  echo "== tg64 d4096"; for r in 1 2; do for x in 0 1; do printf "   LLAMA_KV_INTERLEAVE=%s   " $x; tg LLAMA_KV_INTERLEAVE=$x -d 4096; done; done ;;
 dsY2)
   # dsY1: KV interleave changed nothing (FA 209.8 vs 209.6 us per call at d4096): decode FA is compute bound, ~1 us per key per
   # thread. GGML_FA_DEC2=1: register-blocked 16-key tiles (4x4 QK blocks + uzp tree instead of 8 FADDV per key, vector softmax,

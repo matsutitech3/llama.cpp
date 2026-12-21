@@ -269,7 +269,9 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
         const int64_t nqb = (N + QB - 1) / QB, ns = fa_nsplit(c, nth), ntiles = Npad / KVT, nunits = nqb * Hkv * ns;
         float * part = (float *) (tsd + (size_t) nth * thread_scratch(c));
         const size_t pstride = (size_t) RQ * DV + 2 * RQ;
-        static const bool dec2 = [] { const char * e = getenv("GGML_FA_DEC2"); return e && atoi(e) != 0; }();
+        // dsY2: 148.0 -> 97.0 us per call at Nkv 4352, 247.3 -> 171.2 at 8448, 54.1 -> 48.1 at 256; tg d4096 80.86/81.29 vs
+        // 78.02/77.95; test-fa decode 22 OK. Default on (GGML_FA_DEC2=0: per-key kernel)
+        static const bool dec2 = [] { const char * e = getenv("GGML_FA_DEC2"); return !e || atoi(e) != 0; }();
         const bool dec2_ok = dec2 && svcntw() == 16 && DK % 16 == 0 && DV % 32 == 0 && RQ * 16 * 2 <= RQ * KVT;
         auto cvt_row = [&](const ggml_fp16_t * src, float * dstf, int64_t n) {
             for (int64_t d = 0; d < n; d += 16)
