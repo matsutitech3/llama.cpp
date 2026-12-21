@@ -1,0 +1,20 @@
+== node fx06.cloud.r-ccs.riken.jp part dsZP commit f71bc6a prefill-depth figure; SSD-PLAN q101/q102
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:19 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3023dfe8-770a8b080-6b24743a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 616663 s ago)
+== stage: untimed load took 43 s
+   THP enabled            always madvise [never]
+   THP defrag             always defer defer+madvise [madvise] never
+   THP khugepaged/defrag  1
+   vmstat before: compact_stall 0 compact_fail 0 thp_fault_alloc 0 thp_fault_fallback 0 thp_fault_fallback_charge 0 
+== GGML_SDOT_NUMA_MOVE=1
+   span 2081 ms; thread-0 wait: SET_ROWS 1, GDN 5, CPY 36 ms; SET_ROWS slowest-thread total 1 ms over 40 nodes; FA comp 541 ms
+== GGML_SDOT_NUMA_MOVE=0
+   span 1987 ms; thread-0 wait: SET_ROWS 0, GDN 9, CPY 5 ms; SET_ROWS slowest-thread total 0 ms over 40 nodes; FA comp 545 ms
+== GGML_SDOT_NUMA_MOVE=1 GGML_ROWS_AHEAD=0
+   span 3614 ms; thread-0 wait: SET_ROWS 371, GDN 258, CPY 2 ms; SET_ROWS slowest-thread total 561 ms over 40 nodes; FA comp 878 ms
+   vmstat after: compact_stall 0 compact_fail 0 thp_fault_alloc 0 thp_fault_fallback 0 thp_fault_fallback_charge 0 
+== done
