@@ -1,0 +1,31 @@
+== node fx06.cloud.r-ccs.riken.jp part dsY6 commit de0bdc5 decode-depth chart: dsY2 blocked FA, dsY5 sparse FA
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:19 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3023dfe8-770a8b080-6b24743a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 552951 s ago)
+== stage: untimed load took 43 s
+== op profile tg64 d8192 GGML_FA_SPARSE=0
+
+=== per decode graph wall: min 13813  p50 15299  p90 770998  max 936532 us ===
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1 Nkv=8448 k=f16,pp]                            167.8       0.8     630     267.6   0.52      65
+TOP_K[f32,tg]                                                                       26.6       0.5     630      43.1   0.00       0
+TOP_K_MASK[f16,tg]                                                                  13.2       1.7     630      23.7   0.00       3
+LIGHTNING_INDEXER[f32,tg]                                                            0.3      10.8     630      17.6   0.00      62
+== op profile tg64 d8192 GGML_FA_SPARSE=1
+
+=== per decode graph wall: min 13087  p50 14663  p90 769873  max 927098 us ===
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1 Nkv=8448 k=f16,pp]                            135.9       3.5     630     221.3   0.63      78
+TOP_K[f32,tg]                                                                       26.8       0.5     630      43.3   0.00       0
+TOP_K_MASK[f16,tg]                                                                  12.9       1.8     630      23.3   0.00       3
+LIGHTNING_INDEXER[f32,tg]                                                            0.4      10.9     630      17.8   0.00      62
+== KV placement, LLAMA_KV_INTERLEAVE=0
+0.37.746.521 W kv numa: buffer 'kv cache' 160.0 MB, policy default, sampled pages per node: 1 128 0 127 (other 0), page 65536
+0.37.754.574 W kv numa: buffer 'rs cache' 63.1 MB, policy default, sampled pages per node: 71 53 61 71 (other 0), page 65536
+0.37.759.903 W kv numa: buffer 'kv cache' 40.0 MB, policy default, sampled pages per node: 64 64 64 64 (other 0), page 65536
+== KV placement, LLAMA_KV_INTERLEAVE=1
+0.37.630.043 W kv numa: buffer 'kv cache' 160.0 MB, policy interleave, sampled pages per node: 1 128 0 127 (other 0), page 65536
+0.37.638.018 W kv numa: buffer 'rs cache' 63.1 MB, policy interleave, sampled pages per node: 71 53 61 71 (other 0), page 65536
+0.37.643.358 W kv numa: buffer 'kv cache' 40.0 MB, policy interleave, sampled pages per node: 65 63 64 64 (other 0), page 65536
+== done
