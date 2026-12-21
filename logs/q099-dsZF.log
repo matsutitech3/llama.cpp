@@ -1,0 +1,43 @@
+== node fx04.cloud.r-ccs.riken.jp part dsZF commit 3bb3e5b SSD-PLAN: q098 results
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 350G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_08:26:05 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_16:24:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 723143 s ago)
+== stage: untimed load took 44 s
+   test-fa prefill psparse FA_SPARSE=0  ALL OK
+   test-fa prefill psparse FA_SPARSE=1  ALL OK
+   test-fa prefill psparse FA_SPARSE=2  ALL OK
+   dense      1.19.211.659 I perplexity: 38.87 seconds per pass - ETA 2.15.301.664 I Final estimate: PPL = 2.6723 +/- 0.06096
+   pp1024 @ d4096   PSPARSE=0    failed
+   pp1024 @ d4096   PSPARSE=1    failed
+   pp1024 @ d16384  PSPARSE=0    failed
+   pp1024 @ d16384  PSPARSE=1    failed
+   pp1024 @ d32768  PSPARSE=0    failed
+   pp1024 @ d32768  PSPARSE=1    failed
+   pp16384  -ub 1024 PSPARSE=0    failed
+   pp16384  -ub 1024 PSPARSE=1    failed
+   pp32768  -ub 1024 PSPARSE=0    failed
+   pp32768  -ub 1024 PSPARSE=1    failed
+== op timeline, pp1024 @ d32768, PSPARSE=1 (graph 34 = warmup + 32 depth ubatches + 1; thread 0)
+   graph span 3373.4 ms, nodes (thread 0) 1876
+   FLASH_ATTN_EXT       n=  10 comp    721.5  wait    50.1 ms  (22.9%)
+   SET_ROWS             n=  40 comp      0.2  wait   552.9 ms  (16.4%)
+   MUL_MAT              n= 310 comp    381.2  wait    38.3 ms  (12.4%)
+   MUL_MAT_ID           n=  78 comp    313.7  wait    32.4 ms  (10.3%)
+   GATED_DELTA_NET      n=  30 comp    228.5  wait    67.5 ms  ( 8.8%)
+   LIGHTNING_INDEXER    n=  10 comp    225.6  wait    20.2 ms  ( 7.3%)
+   CUSTOM               n=  80 comp    235.5  wait     7.9 ms  ( 7.2%)
+   CPY                  n=  61 comp     12.3  wait    87.0 ms  ( 2.9%)
+   GET_ROWS             n=  64 comp     82.4  wait     6.0 ms  ( 2.6%)
+   FILL                 n=  30 comp      0.4  wait    75.8 ms  ( 2.3%)
+   TOP_K_MASK           n=  10 comp     13.5  wait    20.0 ms  ( 1.0%)
+   DCONV_CAUSAL         n=  31 comp     27.3  wait     4.5 ms  ( 0.9%)
+   DSV4_HC_POST_X       n=  79 comp     21.5  wait     3.8 ms  ( 0.8%)
+   ADD                  n= 338 comp     19.6  wait     3.5 ms  ( 0.7%)
+   RMS_NORM             n= 134 comp     17.3  wait     4.0 ms  ( 0.6%)
+   MUL                  n= 113 comp     16.5  wait     1.9 ms  ( 0.5%)
+== done
