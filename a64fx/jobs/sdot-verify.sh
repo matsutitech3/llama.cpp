@@ -1158,8 +1158,8 @@ dsYU)
   tg() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH -p 0 -n 64 -r 3 "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
   pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH -p 4096 -n 0 -ub 1024 -r 2 "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
   SDK=$LLAMA_STAGE_DIR
-  echo "== tg64 d0"; for r in 1 2; do printf "   staged   "; tg LLAMA_STAGE_DIR=$SDK; printf "   Lustre   "; env -u LLAMA_STAGE_DIR bash -c "$(declare -f tg); BENCH=$BENCH; tg X=1"; done
-  echo "== pp4096 -ub 1024"; for r in 1 2; do printf "   staged   "; pp LLAMA_STAGE_DIR=$SDK; printf "   Lustre   "; env -u LLAMA_STAGE_DIR bash -c "$(declare -f pp); BENCH=$BENCH; pp X=1"; done
+  echo "== tg64 d0"; for r in 1 2; do printf "   staged   "; tg LLAMA_STAGE_DIR=$SDK; printf "   Lustre   "; tg LLAMA_STAGE_DIR=; done
+  echo "== pp4096 -ub 1024"; for r in 1 2; do printf "   staged   "; pp LLAMA_STAGE_DIR=$SDK; printf "   Lustre   "; pp LLAMA_STAGE_DIR=; done
   D=/tmp/dsyu-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 14000 > $D/prompt.txt
   echo "== real text: 3.5k prompt, 128 greedy tokens"
   for r in 1 2; do for w in staged Lustre; do
