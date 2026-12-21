@@ -1,0 +1,34 @@
+== node fx04.cloud.r-ccs.riken.jp part dsY9 commit dc78779 TOP_K: GGML_TOPK_U64 packed-key select with unique-set check (default on
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 350G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_08:26:05 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_16:24:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 680795 s ago)
+== stage: untimed load took 43 s
+   test-topk GGML_TOPK_U64=0: HASH d03b7c9fa9b5a8d5 ALL OK 
+   test-topk GGML_TOPK_U64=1: HASH d03b7c9fa9b5a8d5 ALL OK 
+== op profile tg64 d8192 GGML_TOPK_U64=0
+=== per decode graph wall: min 12016  p50 13353  p90 1280562  max 1397801 us ===
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1 Nkv=8448 k=f16,pp]                             55.7       0.9     630      89.8   1.54     193
+TOP_K[f32,tg]                                                                       27.0       0.5     630      43.6   0.00       0
+TOP_K_MASK[f16,tg]                                                                  13.4       1.8     630      24.0   0.00       3
+LIGHTNING_INDEXER[f32,tg]                                                            0.4      10.5     630      17.3   0.00      63
+== op profile tg64 d8192 GGML_TOPK_U64=1
+=== per decode graph wall: min 11808  p50 13288  p90 1348934  max 3008461 us ===
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1 Nkv=8448 k=f16,pp]                            631.0      21.7     630    1036.0   0.13      17
+TOP_K[f32,tg]                                                                       37.0       0.5     630      59.6   0.00       0
+LIGHTNING_INDEXER[f32,tg]                                                            3.1      26.8     630      47.4   0.00      23
+TOP_K_MASK[f16,tg]                                                                  14.1       1.9     630      25.5   0.00       3
+   TOPK_BENCH GGML_TOPK_U64=0: BENCH n=8192 rows=1024 k=512 nth=48: 1149.0 us per call BENCH n=8192 rows=1024 k=2048 nth=48: 2070.6 us per call 
+   TOPK_BENCH GGML_TOPK_U64=1: BENCH n=8192 rows=1024 k=512 nth=48: 1066.9 us per call BENCH n=8192 rows=1024 k=2048 nth=48: 1863.2 us per call 
+   greedy md5 GGML_TOPK_U64=0  2fa8644d27509c3241e6dc305804a5a9  -
+   greedy md5 GGML_TOPK_U64=1  2fa8644d27509c3241e6dc305804a5a9  -
+== tg64 d8192
+   GGML_TOPK_U64=0   82.62 tok/s
+   GGML_TOPK_U64=1   83.08 tok/s
+   GGML_TOPK_U64=0   82.44 tok/s
+   GGML_TOPK_U64=1   83.21 tok/s
+== done
