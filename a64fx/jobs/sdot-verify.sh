@@ -1147,6 +1147,16 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsY6)
+  # dsY5 accepted GGML_FA_SPARSE (test FA at Nkv 8448 172.5 -> 74.5 us, greedy md5 equal, tg d8192 74.36/74.38 vs 72.55/67.56)
+  # but tg gained far less than the bench predicts. (1) model op profile d8192 SPARSE 0 / 1 (Nq=1 FA, LI, TOP_K, graph wall);
+  # (2) visible share in the model (GGML_FA_SPARSE_LOG); (3) KV placement log via llama-completion (llama-bench hides logs)  ~15 min
+  for x in 0 1; do echo "== op profile tg64 d8192 GGML_FA_SPARSE=$x"
+    GGML_FA_SPARSE=$x GGML_FA_SPARSE_LOG=$x GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -d 8192 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} /fa sparse/{fs=$0} {b[n]=b[n]"\n"$0} END{print fs; c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /graph wall:|Nq=1 |LIGHTNING|TOP_K/ && L[j] !~ /,pp\]/ || L[j] ~ /Nq=1 /) print L[j]}' | cut -c1-170; done
+  D=/tmp/dsy6-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 14000 > $D/prompt.txt
+  for x in 0 1; do echo "== KV placement, LLAMA_KV_INTERLEAVE=$x"
+    LLAMA_KV_NUMA_LOG=1 LLAMA_KV_INTERLEAVE=$x GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $B/bin/llama-completion -m $M $PIN -c 8192 -f $D/prompt.txt -n 4 --temp 0 -no-cnv 2>&1 >/dev/null | grep -E "kv numa|mbind" | cut -c1-170; done
+  rm -rf $D ;;
 dsY5)
   # sparse decode FA: the indexer's TOP_K_MASK leaves k = 2048 visible keys, but FA read all Nkv rows (dsY3: 262 us per call at
   # d8192). GGML_FA_SPARSE (default 1, DEC2 path): each unit scans its mask rows and runs the 16-key tiles over the visible keys

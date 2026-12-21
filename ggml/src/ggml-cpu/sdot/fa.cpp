@@ -331,6 +331,15 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
                 } else {
                     for (int64_t j = j_lo; j < j_hi; j++) kidx[nk++] = (int32_t) j;
                 }
+                // GGML_FA_SPARSE_LOG=1: thread 0 prints the visible share of its units' keys every 2000 units
+                static const bool slog = getenv("GGML_FA_SPARSE_LOG") && atoi(getenv("GGML_FA_SPARSE_LOG")) != 0;
+                if (slog && ith == 0) {
+                    static int64_t s_vis = 0, s_all = 0, s_n = 0, s_nu = 0;
+                    s_vis += nk; s_all += j_hi - j_lo; s_n++;
+                    if (mask) { const uint16_t * um0 = mrow[0]; int nu = 1; for (int r = 1; r < nrow; r++) nu += mrow[r] != um0; s_nu += nu; }
+                    if (s_n % 2000 == 0) fprintf(stderr, "fa sparse: Nkv %lld, units %lld, visible %.3f of unit keys, rows %lld, mask rows/unit %.2f, mask ne2 %lld\n",
+                        (long long) Nkv, (long long) s_n, (double) s_vis / std::max<int64_t>(1, s_all), (long long) nrow, (double) s_nu / s_n, mask ? (long long) mask->ne[2] : -1LL);
+                }
                 for (int64_t ic = 0; ic < nk; ic += 16) {
                     const int kvn = (int) std::min<int64_t>(16, nk - ic);
                     const svbool_t pk = svwhilelt_b32_s32(0, kvn);
