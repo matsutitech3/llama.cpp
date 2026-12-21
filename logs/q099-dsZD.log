@@ -1,0 +1,19 @@
+== node fx19.cloud.r-ccs.riken.jp part dsZD commit 3bb3e5b SSD-PLAN: q098 results
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx19-root xfs, free 382G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:59:46 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-18_23:36:01 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-19_01:18:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-30032ee6-770a8b080-6b255cb8-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 265322 s ago)
+== stage: untimed load took 45 s
+== build-rpc done in 247 s; --   RDMA transport enabled (auto-detected) -- ggml: RDMA rows backend (libibverbs) enabled 
+== 1 node
+   pp4096     826.94 tok/s
+   pp16384    621.03 tok/s
+slurmstepd: error: *** JOB 541540 ON fx19 CANCELLED AT 2026-12-22T02:03:08 DUE TO TIME LIMIT ***
+##### build log tail (541537)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+2 warnings generated.
+3bb3e5b SSD-PLAN: q098 results
+== build done
