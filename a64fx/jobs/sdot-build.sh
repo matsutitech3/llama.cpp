@@ -23,4 +23,5 @@ for t in test-sdot test-fa test-gdn test-sync test-gemv test-moesum test-binop t
 done
 clang++ -O2 -mcpu=a64fx -pthread -fopenmp -std=c++17 a64fx/tools/bench-barrier.cpp -o $B/bench-barrier 2>&1 | tail -3
 clang++ -O2 -mcpu=a64fx -fopenmp -std=c++17 a64fx/tools/bench-numa.cpp -o $B/bench-numa 2>&1 | tail -3
+clang++ -O2 -mcpu=a64fx -std=c++17 a64fx/tools/bench-dio.cpp -o $B/bench-dio 2>&1 | tail -3
 git log --oneline -1; echo "== build done"

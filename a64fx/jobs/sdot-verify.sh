@@ -1147,6 +1147,15 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsYR)
+  # SSD characterization (Fugaku prep): the floor of the PLE gather on this node's NVMe-staged table. bench-dio: random
+  # O_DIRECT reads with Linux AIO, 512 / 4096 B, QD 1 / 4 / 16 / 64: batch latency (a decode token = 16 rows at once) and
+  # sustained IOPS; plus the device and mount the staged copy sits on                                                ~6 min
+  timeout -s KILL 300 $B/bin/llama-completion -m $M $PIN -lm none -p "Hi" -n 1 -no-cnv > /dev/null 2>&1
+  F=$(find /tmp /local /scratch /worktmp -maxdepth 4 -name 'llama-stage-*.bin' 2>/dev/null | head -n 1)
+  echo "   staged PLE copy: ${F:-none}"; [ -n "$F" ] && df -h "$F" | tail -n 1 | sed 's/^/   /'
+  [ -n "$F" ] && lsblk -o NAME,MODEL,SIZE,ROTA,TYPE 2>/dev/null | sed 's/^/   /' | head -n 8
+  [ -n "$F" ] && timeout -s KILL 300 $B/bench-dio "$F" 4000 | sed 's/^/   /' ;;
 dsYQ)
   # SSD path (user: SSD optimization is key for Fugaku). LLAMA_PLE_INLINE=1: the decode PLE rows are submitted with Linux AIO
   # from the input-setting thread (no read-ahead thread preempting a compute core); the gather reaps them, and the persistent
