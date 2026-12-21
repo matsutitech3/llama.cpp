@@ -1,0 +1,29 @@
+== node fx05.cloud.r-ccs.riken.jp part dsYS commit 21e61ed SSD plan status
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 617236 s ago)
+== stage: untimed load took 42 s
+   greedy md5 long GGML_ROWS_AHEAD=0  2fa8644d27509c3241e6dc305804a5a9  -
+   greedy md5 long GGML_ROWS_AHEAD=1  2fa8644d27509c3241e6dc305804a5a9  -
+== pp (tok/s)
+   GGML_ROWS_AHEAD=0   pp2048 890.8  pp4096 830.0  pp8192 738.4  
+   GGML_ROWS_AHEAD=1   pp2048 909.7  pp4096 847.6  pp8192 751.1  
+   GGML_ROWS_AHEAD=0   pp2048 709.9  pp4096 829.4  pp8192 737.6  
+   GGML_ROWS_AHEAD=1   pp2048 908.7  pp4096 846.5  pp8192 750.6  
+== real text prompt eval (3.5k tokens, -ub 1024)
+   [AHEAD=0] prompt eval =    5488.63 ms /  4152 tokens (    1.32 ms per token,   756.47 tokens per second)
+   [AHEAD=1] prompt eval =    5291.09 ms /  4152 tokens (    1.27 ms per token,   784.71 tokens per second)
+   [AHEAD=0] prompt eval =    8134.45 ms /  4152 tokens (    1.96 ms per token,   510.42 tokens per second)
+   [AHEAD=1] prompt eval =    5298.15 ms /  4152 tokens (    1.28 ms per token,   783.67 tokens per second)
+== prefill PLE gather line pp4096 GGML_ROWS_AHEAD=0
+=== GGML_OP_PROF (thread 0): compute 9652.6 ms, barrier-wait 3039.5 ms ===
+GET_ROWS[q4_g64 ne=128x16384x1x1,pp]                                               557.7      55.2       8   76608.0   0.00       0
+GET_ROWS[q4_g64 ne=2048x1024x1x1,pp]                                                 0.5       0.3       8      96.5   0.00      12
+== prefill PLE gather line pp4096 GGML_ROWS_AHEAD=1
+=== GGML_OP_PROF (thread 0): compute 9347.3 ms, barrier-wait 1949.4 ms ===
+GET_ROWS[q4_g64 ne=128x16384x1x1,pp]                                               386.0      54.6       8   55073.9   0.00       0
+GET_ROWS[q4_g64 ne=2048x1024x1x1,pp]                                                 0.5       0.6       8     140.4   0.00       8
+== done
