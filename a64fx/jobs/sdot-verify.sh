@@ -1209,6 +1209,60 @@ dsZG)
   b $BENCH -p 8192 -n 0 -ub 1024 -r 2 > $D/bb-1.txt; b $BENCH -p 0 -n 64 -r 2 >> $D/bb-1.txt; wait $pids 2>/dev/null
   for f in $D/bb-*.txt; do echo "   $(basename $f .txt): $(cat $f | tr '\n' ' ')"; done
   echo "== server log tail"; tail -n 3 $SL | sed 's/^/   /'; rm -rf $D; kill %1 2>/dev/null; true ;;
+dsZJ)
+  # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
+  # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
+  # dense vs PSPARSE (MIN 0): where to set the threshold; (3) pp1024 at depth 32k / 64k (PSPARSE); (4) pp32768 -ub 1024 one
+  # prompt; (5) op timeline of pp1024 @ d32768 (graph 34)                                                          ~40 min
+  D=/tmp/dszj-$$; mkdir -p $D; cat docs/*.md docs/*/*.md src/*.cpp ggml/src/ggml-cpu/*.c 2>/dev/null | head -c 400000 > $D/long.txt
+  P="$B/bin/llama-perplexity -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto -lm none -f $D/long.txt -c 16384 -b 1024 -ub 1024 --chunks 1"
+  env GGML_SDOT_NUMA_MOVE=1 GGML_FA_PSPARSE=0 timeout -s KILL 1200 $P --kl-divergence-base $D/base.kld > $D/o0 2> $D/e0; grep -h -E "Final estimate" $D/o0 $D/e0 | tail -n 1 | sed 's/^/   dense   /'
+  env GGML_SDOT_NUMA_MOVE=1 GGML_FA_PSPARSE=1 GGML_FA_PSPARSE_MIN=4096 timeout -s KILL 1200 $P --kl-divergence-base $D/base.kld --kl-divergence > $D/o1 2> $D/e1
+  grep -h -E "KLD|Same top|PPL\(Q\)|RMS Δp" $D/o1 $D/e1 | head -12 | sed 's/^/   psparse /' | grep . || tail -n 4 $D/o1 $D/e1 | sed 's/^/   psparse err /'
+  b1() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH "$@" -o jsonl 2>$D/be | python3 -c "import sys,json; [print('%8.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "  failed"; tail -n 3 $D/be | sed 's/^/      /'; }; }
+  for x in 0 1; do printf "   pp1024 @ d8192  PSPARSE=%s MIN 0  " $x; b1 "GGML_FA_PSPARSE=$x GGML_FA_PSPARSE_MIN=0 GGML_FA_PSPARSE_LOG=1" -p 1024 -n 0 -d 8192 -ub 1024 -r 1; grep "FA_PSPARSE" $D/be | tail -n 1 | sed 's/^/      /'; done
+  for d in 32768 65536; do printf "   pp1024 @ d%-6s PSPARSE      " $d; b1 "GGML_FA_PSPARSE_LOG=1" -p 1024 -n 0 -d $d -ub 1024 -r 1; grep "FA_PSPARSE" $D/be | tail -n 1 | sed 's/^/      /'; done
+  printf "   pp32768 -ub 1024 PSPARSE      "; b1 "X=1" -p 32768 -n 0 -ub 1024 -r 1
+  echo "== op timeline, pp1024 @ d32768 (graph 34; thread 0)"
+  rm -f $D/tl.csv; GGML_TL=34 GGML_TL_FILE=$D/tl.csv GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1200 $BENCH -p 1024 -n 0 -d 32768 -ub 1024 -r 1 > /dev/null 2>&1
+  [ -s $D/tl.csv ] && python3 - $D/tl.csv <<'PYEOF'
+import sys, collections
+rows = [l.rstrip('\n').split(',') for l in open(sys.argv[1]) if not l.startswith('#') and not l.startswith('ith')]
+t0 = [r for r in rows if r[0] == '0']
+span = max(float(r[11]) for r in rows) - min(float(r[9]) for r in rows)
+agg = collections.OrderedDict()
+for r in t0:
+    a = agg.setdefault(r[2], [0, 0.0, 0.0]); a[0] += 1; a[1] += float(r[10]) - float(r[9]); a[2] += float(r[11]) - float(r[10])
+print('   graph span %.1f ms, nodes (thread 0) %d' % (span / 1000, len(t0)))
+for k, a in sorted(agg.items(), key=lambda kv: -(kv[1][1] + kv[1][2]))[:12]:
+    print('   %-20s n=%4d comp %8.1f  wait %7.1f ms  (%4.1f%%)' % (k, a[0], a[1] / 1000, a[2] / 1000, 100 * (a[1] + a[2]) / span))
+# the wait after SET_ROWS: which thread is late there (thread with the largest compute in those nodes)
+sr = [r for r in rows if r[2] == 'SET_ROWS']
+late = collections.Counter()
+for r in sr: late[r[0]] += float(r[10]) - float(r[9])
+print('   SET_ROWS compute by thread (top 4, ms):', ', '.join('t%s %.1f' % (k, v / 1000) for k, v in late.most_common(4)))
+PYEOF
+  rm -rf $D ;;
+dsZK)
+  # Multi-sequence decode (dsZI: llama-server --parallel 2 / 4 gave 11.5 / 12.1 generated tok/s aggregate vs 39.0 with one slot):
+  # llama-batched-bench -npp 512 -ntg 64 -npl 1,2,4 (all sequences in one batch), then an op timeline of one 4-sequence decode
+  # graph to find the op that falls back or scales badly                                                          ~15 min
+  env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $B/bin/llama-batched-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto -c 8192 -b 2048 -ub 1024 -npp 512 -ntg 64 -npl 1,2,4 2>&1 | grep -E "^\|" | sed 's/^/   /'
+  D=/tmp/dszk-$$; mkdir -p $D
+  GGML_TL=8 GGML_TL_FILE=$D/tl.csv GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $B/bin/llama-batched-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto -c 8192 -b 2048 -ub 1024 -npp 512 -ntg 16 -npl 4 > /dev/null 2>&1
+  [ -s $D/tl.csv ] && python3 - $D/tl.csv <<'PYEOF'
+import sys, collections
+rows = [l.rstrip('\n').split(',') for l in open(sys.argv[1]) if not l.startswith('#') and not l.startswith('ith')]
+t0 = [r for r in rows if r[0] == '0']
+span = max(float(r[11]) for r in rows) - min(float(r[9]) for r in rows)
+agg = collections.OrderedDict()
+for r in t0:
+    a = agg.setdefault(r[2], [0, 0.0, 0.0, r[4:7]]); a[0] += 1; a[1] += float(r[10]) - float(r[9]); a[2] += float(r[11]) - float(r[10])
+print('   graph 8 span %.2f ms, nodes (thread 0) %d, first node shape %s' % (span / 1000, len(t0), ','.join(t0[0][4:7]) if t0 else '-'))
+for k, a in sorted(agg.items(), key=lambda kv: -(kv[1][1] + kv[1][2]))[:12]:
+    print('   %-20s n=%4d comp %8.2f  wait %7.2f ms  (%4.1f%%)  shape %s' % (k, a[0], a[1] / 1000, a[2] / 1000, 100 * (a[1] + a[2]) / span, ','.join(a[3])))
+PYEOF
+  rm -rf $D ;;
 dsZI)
   # Service readiness on one node: llama-server with continuous batching, --parallel 1 / 2 / 4 slots (8k context per slot),
   # 4 concurrent clients (different 1-2k-token prompts, 256 generated tokens each, temperature 0): aggregate generated tok/s,

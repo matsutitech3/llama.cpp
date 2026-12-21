@@ -100,8 +100,10 @@ static size_t align256(size_t x) { return (x + 255) & ~(size_t) 255; }
 // thread scratch (no whole-KV f32 copy, so no 16k context limit and no O(Nkv) work buffer), mask values gathered for the tile.
 // Cost per unit ~ |union| instead of the causal range. GGML_FA_PSPARSE_MIN: smallest Nkv that takes it (default 4096).
 static bool fa_psparse(const fa_cfg & c, const ggml_tensor * dst) {
-    static const int on = getenv("GGML_FA_PSPARSE") ? atoi(getenv("GGML_FA_PSPARSE")) : 0;
-    static const int64_t mn = getenv("GGML_FA_PSPARSE_MIN") ? atoll(getenv("GGML_FA_PSPARSE_MIN")) : 4096;
+    // default on above 16k context (dsZF: pp1024 at depth 16k 569.7 tok/s vs 4.20 with the stock kernel the dense path fell
+    // back to; at depth 4k the union is 69% of the keys and dense is 2.4% faster, so below 16k the dense path stays)
+    static const int on = getenv("GGML_FA_PSPARSE") ? atoi(getenv("GGML_FA_PSPARSE")) : 1;
+    static const int64_t mn = getenv("GGML_FA_PSPARSE_MIN") ? atoll(getenv("GGML_FA_PSPARSE_MIN")) : 16385;
     const ggml_tensor * mask = dst->src[3];
     return on && c.N >= 16 && mask && mask->ne[2] == 1 && mask->ne[3] == 1 && c.Nkv >= mn && c.DV % 8 == 0 && c.DK % 16 == 0 &&
            (int64_t) KVT * 320 >= 0;

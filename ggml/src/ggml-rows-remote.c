@@ -26,7 +26,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define RR_SLOT 4096   // bounce bytes per request (reads are <= 4 KiB, one O_DIRECT block)
+#define RR_SLOT 8192   // bounce bytes per request (reads are <= 8 KiB: one or two O_DIRECT blocks; the prefetch worker uses 8 KiB slots)
 
 struct rr_wire {        // exchanged over TCP, both directions (server fills addr / rkey / o0 / len)
     uint32_t qpn, psn; uint16_t lid; uint8_t gid[16];
@@ -38,6 +38,8 @@ struct rr_ep {
     int * freel; int nfree;
     struct { struct iocb * cb; } * pend;   // by slot
     struct io_event * done; int ndone;     // reaped, not yet handed back (a getevents asked for fewer)
+    pthread_mutex_t mu;                    // a context can be fed by several threads at once (prefill read-ahead: every
+                                           // gather thread submits its share to one batch context), as kernel AIO allows
 };
 
 static int g_rr_on = -1;
@@ -96,7 +98,7 @@ static const char * g_rr_step = "";
 static struct rr_ep * rr_ep_new(int nr) {
     if (nr < 1) nr = 1; if (nr > 65536) nr = 65536;
     const int cap = nr < RR_QP_MAX ? nr : RR_QP_MAX;
-    struct rr_ep * p = calloc(1, sizeof *p); p->cap = cap; p->dcap = nr;
+    struct rr_ep * p = calloc(1, sizeof *p); p->cap = cap; p->dcap = nr; pthread_mutex_init(&p->mu, NULL);
     g_rr_step = "create_cq"; p->cq = ibv_create_cq(g_rr_ctx, cap + 16, NULL, NULL, 0);
     if (posix_memalign((void **) &p->bounce, 4096, (size_t) cap * RR_SLOT) != 0) p->bounce = NULL;
     if (!p->cq || !p->bounce) goto fail;
@@ -176,6 +178,7 @@ static int rr_reap(struct rr_ep * p, int want);
 long ggml_rr_submit(unsigned long ctx, long n, void * cbpv) {   // -3: this context reads locally (kernel AIO)
     struct rr_ep * p = rr_ep_of(ctx, 1024); if (!p) return -3;
     struct iocb ** cbp = (struct iocb **) cbpv; long i = 0;
+    pthread_mutex_lock(&p->mu);
     for (; i < n; i++) {
         if (p->nfree == 0) {   // all slots in flight: reap at least one (its data is copied out, its event buffered)
             if (p->ndone >= p->dcap || rr_reap(p, p->ndone + 1)) break;
@@ -185,6 +188,7 @@ long ggml_rr_submit(unsigned long ctx, long n, void * cbpv) {   // -3: this cont
         const int s = p->freel[--p->nfree]; p->pend[s].cb = cb;
         if (rr_post(p, ra, (uint32_t) cb->aio_nbytes, s)) { p->freel[p->nfree++] = s; break; }
     }
+    pthread_mutex_unlock(&p->mu);
     return i > 0 ? i : -1;
 }
 
@@ -207,14 +211,20 @@ static int rr_reap(struct rr_ep * p, int want) {   // poll until `want` completi
 
 long ggml_rr_getevents(unsigned long ctx, long mn, long mx, void * evv) {
     struct rr_ep * p = rr_ep_of(ctx, 1024); if (!p) return -3;
+    pthread_mutex_lock(&p->mu);
     const int inflight = (p->cap - p->nfree) + p->ndone;
     if (mn > inflight) mn = inflight;
-    if (mn < 1 && p->ndone == 0) { if (rr_reap(p, 0)) return -1; }   // non-blocking peek
-    else if (rr_reap(p, (int) mn)) return -1;
-    long k = p->ndone < mx ? p->ndone : mx;
-    memcpy(evv, p->done, sizeof(struct io_event) * (size_t) k);
-    memmove(p->done, p->done + k, sizeof(struct io_event) * (size_t) (p->ndone - k)); p->ndone -= (int) k;
-    return k;
+    int bad = 0;
+    if (mn < 1 && p->ndone == 0) { struct ibv_wc wc[1]; (void) wc; bad = rr_reap(p, 0); }   // non-blocking peek
+    else bad = rr_reap(p, (int) mn);
+    long k = 0;
+    if (!bad) {
+        k = p->ndone < mx ? p->ndone : mx;
+        memcpy(evv, p->done, sizeof(struct io_event) * (size_t) k);
+        memmove(p->done, p->done + k, sizeof(struct io_event) * (size_t) (p->ndone - k)); p->ndone -= (int) k;
+    }
+    pthread_mutex_unlock(&p->mu);
+    return bad ? -1 : k;
 }
 
 static __thread struct rr_ep * t_rr_pread; static __thread int t_rr_pread_bad;
