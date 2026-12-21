@@ -145,3 +145,11 @@ FX700 emulation: InfiniBand verbs RDMA_READ on RC QPs (same one-sided pattern as
 - dsZP: THP is "never" (no compaction). Depth-32k pp1024 graph: 2081 ms (NUMA_MOVE 1), 1987 ms (NUMA_MOVE 0): no SET_ROWS stall
   this time; with AHEAD 0: 3614 ms with SET_ROWS 371 / GDN 258 ms waits and FA 878 vs 541 ms. The same graph was 3279 ms with
   stalls in dsZN (default settings): the stall is the run-to-run bimodality, not a setting. dsZQ.
+
+### q104 dsZR / dsZQ
+- dsZR (LLAMA_SPLIT_GROUP): llama-server 4 concurrent requests: --parallel 1 / 2 / 4: 45.8 / 47.0 / 51.2 generated tok/s,
+  426.9 / 435.4 / 473.9 total (was 46.4 / 37.1 / 30.2): scales now. Per-request prompt 243-456, decode 16-28 tok/s at 4 slots.
+  Greedy text differs between slot counts (batch composition changes the arithmetic order): expected, not an error.
+  serve.sh default: 4 slots, 64k context, continuous batching. FUGAKU-SERVICE.md: draft service recipe.
+- dsZQ: 6 identical runs: prompt eval 783.6 / 465.0 / 784.2 / 552.3 / 783.9 / 785.2 tok/s; major page faults 2801 / 14928 /
+  2421 / 11164 / 2851 / 2151: slow runs fault 4-6x more pages from disk. No other process busy. dsZS: -lm none vs mlock.

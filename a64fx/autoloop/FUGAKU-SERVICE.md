@@ -1,0 +1,40 @@
+# Qwen4-35B-A3B service on Fugaku: recipe (draft, 2026-12-22)
+
+Measured on FX700 (A64FX 48 cores, 32 GB HBM, InfiniBand HDR100); Fugaku numbers are projections where marked.
+
+## Layout per BoB (16 nodes)
+
+- 1 node: PLE table server. `ple-server MODEL O0 LEN PORT` loads the 10.73 GiB per-layer-embedding range into its HBM
+  (4.2-5.1 s from Lustre on FX700), registers it once, then serves one-sided RDMA reads; no CPU per request.
+  FX700 verbs version now; on Fugaku a uTofu backend with the same entry points (ggml-rows-remote.c) is needed.
+- 15 nodes: llama-server, `GGML_ROWS_REMOTE=<server>:<port>`; no PLE copy in RAM or on disk on these nodes, so their memory
+  stays for weights (~20 GB) and context (~24 KiB per token).
+
+Why not LLIO: emulated per-node read rates of the SIO NVMe (1.8k-29k 4-KiB reads/s at 4-16 nodes per SIO) cut prefill to
+106-705 tok/s and decode to 54-96 tok/s; row caching and early issue cannot fix a rate limit (dsYU/dsYW/dsYX/dsYY). RDMA reads
+from DRAM: 6 us per row (QD1), 1.16 M reads/s per thread; prefill and decode equal to or above node-local NVMe (dsZB).
+
+## Per node
+
+- `a64fx/jobs/serve.sh` (sbatch): 4 slots (`--parallel 4`), 64k context shared (16k per slot), continuous batching,
+  48 threads, FA on, lazy PLE. With 4 concurrent requests (1k-3k token prompts, 256 generated): 51.2 generated / 473.9 total
+  tok/s per node (1 slot: 45.8 / 426.9); per-request decode 16-28 tok/s while prompts run, 85-88 alone (dsZR).
+- Long contexts: sparse prefill attention above 16k (PSPARSE): 570 / 395 / 327 tok/s for a 1k batch at depth 16k / 32k / 64k;
+  a 32k-token prompt at 584 tok/s (dsZJ). Single-node maximum context ~384k tokens (allocation; real fill pending, dsZC).
+
+## Measured per-node figures (FX700, one user)
+
+| | tok/s |
+|---|---|
+| decode, depth 0 | 98-99 |
+| decode, depth 8k | 88-89 |
+| prefill 4k | 843-854 |
+| prefill 8k | 727-772 (RDMA PLE: 772) |
+| prefill, 1k at depth 32k | 395 |
+
+## Open items
+
+- uTofu backend for the PLE server (one-sided get), and LLIO-hosted model load times.
+- Run-to-run bimodality (prefill ~500 vs ~800 tok/s) tied to major page faults (dsZQ): weight residency (dsZS: mlock).
+- Two-node pipeline (RPC) crashes on the model's GGML_OP_CUSTOM nodes; not needed for the 1-node-per-4-users layout.
+- Fugaku projection: 2.0-2.2 GHz vs FX700 1.8-2.0 GHz, same HBM; compute-bound phases scale with clock (assumption).
