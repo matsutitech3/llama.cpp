@@ -1147,6 +1147,14 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsYA)
+  # dsY9: GGML_TOPK_U64 hashes / md5 equal, TOPK_BENCH -7% / -10%, tg d8192 83.08/83.21 vs 82.62/82.44, but the U64=1 op
+  # profile run was disturbed (FA 1036 us, LI 47 us, max graph 3.0 s): rerun in the other order. Then rank what is left: the
+  # per-op tg profile at d0 and d8192 (top 22 lines each, defaults)                                                      ~10 min
+  for x in 1 0; do echo "== op profile tg64 d8192 GGML_TOPK_U64=$x"
+    GGML_TOPK_U64=$x GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -d 8192 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if((L[j] ~ /graph wall:|LIGHTNING|TOP_K/ && L[j] !~ /,pp\]/) || L[j] ~ /Nq=1 /) print L[j]}' | cut -c1-170; done
+  for d in 0 8192; do echo "== op profile tg64 d$d (defaults), top lines"
+    GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -d $d -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++){ if(L[j]=="" || (L[j] ~ /,pp\]/ && L[j] !~ /Nq=1 /)) continue; print L[j]; if(++k>=24) break}}' | cut -c1-170; done ;;
 dsY9)
   # dsY8 accepted GGML_FA_SPARSE_BAL: model FA d8192 260.8 -> 90.0 us per call, tg d8192 82.72/82.97 vs 74.74/57.98, d4096
   # 85.71/85.91 vs 81.10/81.60, greedy md5 equal. Next at depth: TOP_K 43 us (single thread, k 2048 of ~3.3k candidates by an
