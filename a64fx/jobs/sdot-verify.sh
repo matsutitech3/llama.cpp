@@ -1209,6 +1209,57 @@ dsZG)
   b $BENCH -p 8192 -n 0 -ub 1024 -r 2 > $D/bb-1.txt; b $BENCH -p 0 -n 64 -r 2 >> $D/bb-1.txt; wait $pids 2>/dev/null
   for f in $D/bb-*.txt; do echo "   $(basename $f .txt): $(cat $f | tr '\n' ' ')"; done
   echo "== server log tail"; tail -n 3 $SL | sed 's/^/   /'; rm -rf $D; kill %1 2>/dev/null; true ;;
+dsZL)
+  # Multi-sequence prefill (dsZK: llama-batched-bench prefill 765 tok/s with 1 sequence, 163 with 2, 172 with 4; decode fine:
+  # 80.9 -> 94.6 aggregate): timelines of the first graphs of a 2-sequence run (-npp 512 -npl 2: one 1024-token ubatch holding
+  # two sequences) with the slowest nodes named, and the same for 1 sequence (-npp 1024 -npl 1) as reference         ~10 min
+  D=/tmp/dszl-$$; mkdir -p $D
+  BB="$B/bin/llama-batched-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto -c 8192 -b 2048 -ub 1024 -ntg 4"
+  for spec in "512 2" "1024 1"; do set -- $spec
+    for g in 1 2 3; do rm -f $D/tl.csv
+      GGML_TL=$g GGML_TL_FILE=$D/tl.csv GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BB -npp $1 -npl $2 > /dev/null 2>&1
+      [ -s $D/tl.csv ] || continue
+      span=$(python3 -c "import sys; r=[l.split(',') for l in open('$D/tl.csv') if l[0].isdigit()]; print('%.0f' % ((max(float(x[11]) for x in r)-min(float(x[9]) for x in r))/1000))")
+      echo "== npp $1 npl $2, graph $g: span $span ms"
+      [ "$span" -gt 200 ] && { python3 a64fx/tools/tl-top.py $D/tl.csv 10; break; }
+    done; done
+  rm -rf $D ;;
+dsZM)
+  # RDMA real text vs local (dsZG after the lock: remote real-text prompt eval 486 / 541 tok/s, decode 90.4 / 91.1, while local
+  # real text was 784.7 in dsYS and remote llama-bench pp8192 is 770.6). 2 nodes: local x2, remote x2, remote with read-ahead
+  # off x1, with the row-cache / prefetch counters; then the op timeline of one remote prefill ubatch (graph 3)       ~25 min
+  SRV=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | sed -n 2p); [ -z "$SRV" ] && { echo "dsZM needs 2 nodes"; exit 0; }
+  F=$(ls "$LLAMA_STAGE_DIR"/llama-stage-*.bin 2>/dev/null | head -n 1); O0=0x$(basename $F .bin | awk -F- '{print $(NF-1)}'); LEN=0x$(basename $F .bin | awk -F- '{print $NF}')
+  SL=$HOME/ple-server-$SLURM_JOB_ID.log
+  srun -N1 -n1 -w $SRV --overlap --cpus-per-task=48 $B/ple-server "$M" $O0 $LEN 18515 > $SL 2>&1 &
+  for t in $(seq 1 240); do grep -q -E "ready|fail|cannot" $SL 2>/dev/null && break; sleep 1; done; grep -q ready $SL || { cat $SL; exit 0; }
+  R="GGML_ROWS_REMOTE=$SRV:18515"
+  D=/tmp/dszm-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 14000 > $D/prompt.txt
+  run() { env GGML_SDOT_NUMA_MOVE=1 GGML_ROWS_PREFETCH_DEBUG=1 "$@" timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -ub 1024 -f $D/prompt.txt -n 64 --temp 0 --top-k 1 -no-cnv 2>&1 >/dev/null | grep -E "prompt eval time|  eval time|rows cache" | tail -n 3 | sed 's/[0-9.]* I common_perf_print: *//' | cut -c1-140 | tr '\n' '|'; echo; }
+  for r in 1 2; do printf "   local          "; run X=1; printf "   remote         "; run $R; done
+  printf "   remote, AHEAD 0 "; run $R GGML_ROWS_AHEAD=0
+  printf "   local,  AHEAD 0 "; run GGML_ROWS_AHEAD=0
+  for x in local remote; do E="X=1"; [ $x = remote ] && E=$R; rm -f $D/tl.csv
+    env GGML_SDOT_NUMA_MOVE=1 $E GGML_TL=3 GGML_TL_FILE=$D/tl.csv timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -ub 1024 -f $D/prompt.txt -n 4 --temp 0 --top-k 1 -no-cnv > /dev/null 2>&1
+    echo "== timeline graph 3 ($x)"; [ -s $D/tl.csv ] && python3 a64fx/tools/tl-top.py $D/tl.csv 6; done
+  rm -rf $D; kill %1 2>/dev/null; true ;;
+dsZN)
+  # The SET_ROWS wait at depth 32k (dsZJ: 531 ms of the 3.53 s pp1024 graph; some threads compute 375-441 ms in SET_ROWS):
+  # timeline of that graph with the slowest nodes named (which cache tensor, shape, type)                       ~15 min
+  D=/tmp/dszn-$$; mkdir -p $D
+  GGML_TL=34 GGML_TL_FILE=$D/tl.csv GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1200 $BENCH -p 1024 -n 0 -d 32768 -ub 1024 -r 1 > /dev/null 2>&1
+  [ -s $D/tl.csv ] && python3 a64fx/tools/tl-top.py $D/tl.csv 16
+  python3 - $D/tl.csv <<'PYEOF'
+import sys, collections
+rows = [l.rstrip('\n').split(',') for l in open(sys.argv[1]) if l[0].isdigit()]
+by = collections.defaultdict(list)
+for r in rows:
+    if r[2] == 'SET_ROWS': by[(r[1], r[3], r[4] + ',' + r[5] + ',' + r[6], r[7])].append(float(r[10]) - float(r[9]))
+print('   SET_ROWS nodes: name, shape, src0 type, max / mean thread compute (ms), threads > 5 us')
+for k, v in sorted(by.items(), key=lambda kv: -max(kv[1]))[:12]:
+    print('     #%-5s %-26s %-16s %-5s %8.2f / %6.2f  %2d' % (k[0], k[1][:26], k[2], k[3], max(v) / 1000, sum(v) / len(v) / 1000, sum(1 for x in v if x > 5)))
+PYEOF
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
