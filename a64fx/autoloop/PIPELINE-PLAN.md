@@ -1,0 +1,71 @@
+# Pipeline-parallel Qwen4-35B-A3B for Fugaku: plan (branch a64fx-pipe)
+
+Status: plan only. The branch `a64fx-pipe` starts at a64fx-base 5167b63 and stays unused until the single-node work
+pauses. a64fx-base (production single-node server) is never changed by pipeline work: generic fixes go base -> pipe by
+rebase, pipe-only code never merges back until it beats the single-node service on every metric below.
+
+## Facts that shape the design (from dsZE metadata and the model code)
+
+- 41 blocks: 40 main layers + 1 (MTP). Full attention every 4th layer (layers 3, 7, ..., 39: 10 layers), 30 GDN layers.
+- PLE is used at **layer 1 only** (`ple.layers = [1]`). Every token's PLE vector is 16 heads x head_dim, gathered from
+  16 row ranges (one per head, `ple.head_offsets`, ~10M rows each), then projected by layer 1's ple_key / ple_value.
+  So only the stage holding layer 1 ever needs PLE rows, and each head is one contiguous row range of the table.
+- The residual stream between layers is hc x n_embd FP32 per token (hyper-connections): the only activation a stage
+  boundary has to carry. Token ids, positions and seq ids ride along.
+- All fused/custom ops (hc_mix engine, FA psparse, file_rows, ...) run in-process. Upstream ggml-rpc cannot carry them
+  (dsZD: rpc-server crash on GGML_OP_CUSTOM) and is a star through one master anyway, so it is not the path.
+
+## Architecture
+
+1. **Native stage processes.** One process per node, `--stage s/P` with a layer range [l0, l1). It loads only its
+   layers' tensors; stage 0 also the token embedding, the last stage the output norm, lm_head and MTP layer.
+   Its graph starts from an input residual tensor and ends with the output residual (last stage: logits/sampling).
+2. **Stage balance.** Boundaries chosen from measured per-layer time (GGML_TL timelines at 4k / 32k / 128k depth),
+   not by layer count: full-attention layers grow with context; stage 0 (PLE layer 1) and the last stage (lm_head over
+   248k vocab, MTP, sampling) carry extra work. Even splits that also balance attention: P = 2 (5 FA each),
+   P = 5 (8 layers, 2 FA each), P = 10 (4 layers, 1 FA each). P = 4 needs uneven boundaries.
+3. **Distributed PLE, no master.** The table is sharded **by head** across the P nodes of a group: node k holds the
+   row ranges of heads {k, k+P, ...} in DRAM (10.7 GB / P: 2.7 GB at P = 4, 2.1 GB at P = 5). Each node serves its
+   shard with the existing ple-server code (registered MR, remote read). Stage 0's gather routes each row to its
+   head's owner (local memcpy or one-sided get): the rows-remote client generalised from one endpoint to a
+   range -> endpoint map. FX700: IB verbs RDMA_READ (6 us QD1, 1.16 M IOPS per thread measured). Fugaku: uTofu get.
+   Prefill rows are known for the whole prompt, so the gather runs ahead of the pipeline; decode rows are hidden
+   behind layer 0 (GDN) with the existing ROWS_AHEAD path. Fallbacks kept: local NVMe / LLIO file reads.
+4. **Activation transport.** MPI point-to-point between consecutive stages (Fujitsu MPI over Tofu on Fugaku;
+   check OpenMPI/srun --mpi on FX700 first, else verbs send/recv). Persistent Isend/Irecv, double-buffered, so the
+   transfer of micro-batch m overlaps the compute of m + 1.
+5. **Scheduling.**
+   - Decode: up to P micro-batches in flight (slots split into P rotating groups); the last stage samples and returns
+     the token ids to stage 0. One stream gets no speedup (latency = sum of stages + hops); aggregate tok/s scales ~P.
+   - Prefill: long prompts split into ubatches that flow through the stages back to back. Causality holds because
+     chunk c at stage s only needs that stage's own KV / GDN state from chunks < c. Long-prompt prefill throughput
+     should approach P x the per-stage rate after the fill.
+6. **Context and prompt cache, distributed.** Every stage owns the KV cells of its attention layers and the GDN
+   states and checkpoints of its recurrent layers. Stage 0 keeps the cache index (token prefixes, LCP matching, LRU)
+   and sends cache commands (save seq -> key, restore key -> seq, drop key, checkpoint n) in the control header
+   of the pipeline messages; each stage executes them on its own slice and spills to its own SSD tier
+   (node NVMe on FX700, LLIO localtmp on Fugaku), with the LLAMA_CACHE_DISK code reused per stage.
+   A restore is complete only when all P stages acknowledge; on any failure, stage 0 falls back to re-prefill.
+7. **Server.** Stage 0 runs llama-server (HTTP, OpenAI API, slots, cache index); stages 1..P-1 run a worker loop
+   with no HTTP. Groups of P nodes behind a front router; on Fugaku a group sits inside one 16-node I/O-node set.
+8. **Memory.** Per node: weights / P + PLE / P + KV and GDN state for its layers. At P = 4 roughly 5 GB of weights
+   + 2.7 GB of PLE, leaving ~20 GB for context: the full 1M trained context fits in one group, or many 256K streams.
+
+## Phases (after the single-node push)
+
+| Phase | Work | Test (FX700) | Pass |
+|---|---|---|---|
+| P0 | branch-aware autoloop (`q2NN @pipe ...` builds ~/llama-pipe, own build dir); MPI check; IB ping-pong 32 KiB-32 MiB; per-layer timeline at 4k/32k/128k | dsP0, dsP1@2 | MPI runs under srun; latency/BW table |
+| P1 | layer-range loading + stage graphs; two stages run back to back in one process | dsP2 | logits identical to single node (KLD = 0 on wikitext) |
+| P2 | head-sharded PLE: range -> endpoint routing, every node serves its shard | dsP3@P | rows md5-identical; gather rate >= single-node NVMe |
+| P3 | MPI pipeline in llama-bench / batched-bench: pp, tg, micro-batched tg, chunked long prefill | dsP4@2, dsP5@4/5 | tg1 >= 95 tok/s; tg aggregate ~P x; pp128k ~0.8 P x single node |
+| P4 | server: stage-0 scheduler, P batches in flight, distributed prompt cache with per-stage SSD spill | dsP6@P | 256K multi-turn test (dsZT) passes with cache hits and SSD restore |
+| P5 | Fugaku port: Fujitsu MPI + uTofu PLE gets, pjsub scripts, LLIO stage-in of per-node shards, router | on Fugaku | same metrics on Fugaku |
+
+## Open decisions
+
+- Pipeline depth: P = 4 (fits 16-node I/O sets 4 ways) vs P = 5 (attention-balanced). Plan: build for any P,
+  measure 2 / 4 / 5.
+- PLE placement: head-sharded across the group (plan) vs whole table on stage 0 with fewer layers there.
+- Activation precision at stage boundaries: FP32 (exact) vs BF16 (half the bytes, needs a KLD check).
+- MTP / speculative decoding across stages: draft on the last stage, verify through the whole pipeline. Later.
