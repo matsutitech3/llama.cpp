@@ -8,10 +8,10 @@ read as 4 KiB O_DIRECT blocks. Decode today: node_0 gather 445 us per token (4.2
 | step | part | idea | status |
 |---|---|---|---|
 | 1 | dsYR | device floor: bench-dio random O_DIRECT AIO reads, 512 / 4096 B, QD 1/4/16/64: batch latency + IOPS | queued |
-| 2 | dsYP | duplicate reads: read-ahead thread and gather both read the same rows (GGML_ROWS_PREFETCH_DECODE=0 arm) | queued |
-| 3 | dsYQ | LLAMA_PLE_INLINE: AIO submitted at input time from the main thread, reaped by the gather; no extra thread on a compute core | queued |
-| 4 | dsYQ | + LLAMA_PLE_ASYNC: gather placed in the PLE layer, reads overlap the layers before it | queued |
+| 2 | dsYP | duplicate reads: read-ahead thread and gather both read the same rows | **accepted**: GGML_ROWS_PREFETCH_DECODE=0 default, tg d0 98.13/98.76 vs 97.71/97.39, gather 415 -> 389 us |
+| 3 | dsYQ | LLAMA_PLE_INLINE: AIO submitted at input time from the main thread, reaped by the gather | rejected: gather 350 us but tg 92.9/95.3 vs 97.6/97.1 (16 O_DIRECT submits serialized on the host thread) |
+| 4 | dsYQ | + LLAMA_PLE_ASYNC: gather placed in the PLE layer | rejected: 93.7/94.7 (inline), 96.5/97.4 (thread) |
 | 5 | - | row cache hit rate on real text (22% at 256 MB); size sweep 64 / 256 / 1024 MB vs context memory | next |
-| 6 | - | prefill: next ubatch's rows submitted inline while this one computes (no thread); 512 B granule where the device benefits | next |
+| 6 | dsYS | prefill: GGML_ROWS_AHEAD: next ubatch's rows submitted by this ubatch's gather threads (no thread), 512 B granule | queued |
 | 7 | - | Fugaku: no node-local NVMe (LLIO SSD on the shelf's storage I/O node, over Tofu, shared): emulate a slower, shared device (table on Lustre without staging; QD-limited); read-ahead thread pinned to an assistant core (GGML_ROWS_THREAD_CPU) | next |
 | 8 | - | speculative / MTP drafts: prefetch the draft tokens' rows one step early | later |
