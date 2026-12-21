@@ -34,10 +34,13 @@ static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
     std::vector<ggml_fp16_t> k16(kf.size()), v16(vf.size());
     for (size_t i = 0; i < kf.size(); i++) { k16[i] = ggml_fp32_to_fp16(kf[i]); v16[i] = ggml_fp32_to_fp16(vf[i]); }
     std::vector<ggml_fp16_t> mk;
+    // FA_SPARSE=1: the mask also drops ~3/4 of the keys (pseudo-random, as the indexer's top-k mask does); the last key is kept
+    static const bool sparse = getenv("FA_SPARSE") && atoi(getenv("FA_SPARSE")) != 0;
+    auto drop = [&](int j) { return sparse && j != Nkv - 1 && (((uint32_t) j * 2654435761u) >> 9) % 4 != 0; };
     if (masked) {
         mk.resize((size_t) Nkv * NP);
         for (int i = 0; i < NP; i++) for (int j = 0; j < Nkv; j++)
-            mk[(size_t) i * Nkv + j] = ggml_fp32_to_fp16((i < N && j > Nkv - N + i) ? -INFINITY : 0.0f);
+            mk[(size_t) i * Nkv + j] = ggml_fp32_to_fp16((i < N && (j > Nkv - N + i || drop(j))) ? -INFINITY : 0.0f);
     }
     ggml_backend_tensor_set(q, qf.data(), 0, qf.size() * 4);
     ggml_backend_tensor_set(k, k16.data(), 0, k16.size() * 2);
@@ -61,7 +64,7 @@ static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
         const int kh = h / G; double mxl = -1e300;
         for (int j = 0; j < Nkv; j++) {
             double s = 0; for (int d = 0; d < D; d++) s += (double) qf[((size_t) h * N + n) * D + d] * kf[((size_t) kh * Nkv + j) * D + d];
-            s *= scale; if (masked && j > Nkv - N + n) s = -1e300; lg[j] = s; mxl = std::max(mxl, s);
+            s *= scale; if (masked && (j > Nkv - N + n || drop(j))) s = -1e300; lg[j] = s; mxl = std::max(mxl, s);
         }
         double L = 0; for (int j = 0; j < Nkv; j++) { lg[j] = lg[j] <= -1e299 ? 0 : std::exp(lg[j] - mxl); L += lg[j]; }
         for (int d = 0; d < D; d++) {

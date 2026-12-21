@@ -311,14 +311,35 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
                 for (int i = 0; i < 4; i++) pq[i] = svbic_b_z(p32, svwhilelt_b32_s32(0, 4 * i + 4), svwhilelt_b32_s32(0, 4 * i));
                 const char * kbase = (const char *) k->data + kvh * k->nb[2];
                 const char * vbase = (const char *) v->data + kvh * v->nb[2];
-                for (int64_t ic = j_lo; ic < j_hi; ic += 16) {
-                    const int kvn = (int) std::min<int64_t>(16, j_hi - ic);
+                // GGML_FA_SPARSE (default 1): only the keys some row of the unit can see. Decode under the indexer's top-k mask sees
+                // k = 2048 of Nkv keys (dsY3: FA 262 us per call at d8192 read all 8448 rows). The unit's distinct mask rows are
+                // scanned once; their union of finite entries is the key list (mask values then gathered per tile)
+                static const bool sparse_on = !(getenv("GGML_FA_SPARSE") && atoi(getenv("GGML_FA_SPARSE")) == 0);
+                int32_t * kidx = (int32_t *) (sc + thread_scratch(c) / FA_NU_MAX / sizeof(float));   // second scratch slot
+                const uint16_t * mrow[RQ];
+                for (int r = 0; r < nrow; r++)
+                    mrow[r] = mask ? (const uint16_t *) ((const char *) mask->data + (q0 + r / G) * mask->nb[1] + ((kvh * G + r % G) % mask->ne[2]) * mask->nb[2]) : nullptr;
+                int64_t nk = 0;
+                if (mask && sparse_on) {
+                    const uint16_t * um[RQ]; int nu = 0;
+                    for (int r = 0; r < nrow; r++) { bool seen = false; for (int u2 = 0; u2 < nu; u2++) seen |= um[u2] == mrow[r]; if (!seen) um[nu++] = mrow[r]; }
+                    for (int64_t j = j_lo; j < j_hi; j++) {
+                        bool vis = false;
+                        for (int u2 = 0; u2 < nu && !vis; u2++) vis = um[u2][j] != 0xFC00;   // f16 -inf
+                        kidx[nk] = (int32_t) j; nk += vis;
+                    }
+                } else {
+                    for (int64_t j = j_lo; j < j_hi; j++) kidx[nk++] = (int32_t) j;
+                }
+                for (int64_t ic = 0; ic < nk; ic += 16) {
+                    const int kvn = (int) std::min<int64_t>(16, nk - ic);
                     const svbool_t pk = svwhilelt_b32_s32(0, kvn);
+                    const svuint32_t kiv = svld1_u32(pk, (const uint32_t *) kidx + ic);
                     // S = Qs K^T, 4 x 4 blocks
                     for (int rg = 0; rg < nrow; rg += 4) {
                         for (int kq = 0; kq < 16; kq += 4) {
                             const uint16_t * kr[4];
-                            for (int jj = 0; jj < 4; jj++) kr[jj] = (const uint16_t *) (kbase + std::min<int64_t>(ic + kq + jj, j_hi - 1) * k->nb[1]);
+                            for (int jj = 0; jj < 4; jj++) kr[jj] = (const uint16_t *) (kbase + (int64_t) kidx[std::min<int64_t>(ic + kq + jj, nk - 1)] * k->nb[1]);
                             const float * qp = Qs + (size_t) rg * DK;
                             v_f32 a[16];
                             for (int i = 0; i < 16; i++) a[i] = svdup_n_f32(0.0f);
@@ -339,10 +360,7 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
                     // online softmax per row over the tile's 16 keys
                     for (int r = 0; r < nrow; r++) {
                         v_f32 sv = svld1_f32(p32, St + r * 16);
-                        if (mask) {
-                            const uint16_t * mp = (const uint16_t *) ((const char *) mask->data + (q0 + r / G) * mask->nb[1] + ((kvh * G + r % G) % mask->ne[2]) * mask->nb[2]) + ic;
-                            sv = svadd_f32_x(p32, sv, svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(pk, mp))));
-                        }
+                        if (mask) sv = svadd_f32_x(p32, sv, svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_gather_u32index_u32(pk, mrow[r], kiv))));
                         sv = svsel_f32(pk, sv, svdup_n_f32(-INFINITY));
                         const float tmax = svmaxv_f32(p32, sv);
                         v_f32 pv = svdup_n_f32(0.0f);
@@ -366,7 +384,7 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
                             v_f32 o[8][2];
                             for (int i = 0; i < 8; i++) { o[i][0] = svld1_f32(p32, O + (size_t) (rb + i) * DV + d); o[i][1] = svld1_f32(p32, O + (size_t) (rb + i) * DV + d + 16); }
                             for (int j = 0; j < kvn; j++) {
-                                const uint16_t * vr = (const uint16_t *) (vbase + (ic + j) * v->nb[1]) + d;
+                                const uint16_t * vr = (const uint16_t *) (vbase + (int64_t) kidx[ic + j] * v->nb[1]) + d;
                                 const v_f32 v0 = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, vr)));
                                 const v_f32 v1 = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, vr + 16)));
                                 const v_f32 b0 = svld1rq_f32(p32, PT + j * r8 + rb), b1 = svld1rq_f32(p32, PT + j * r8 + rb + 4);
