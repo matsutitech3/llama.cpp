@@ -1,0 +1,59 @@
+== node fx05.cloud.r-ccs.riken.jp part dsYE commit d7b7fcc dsYD accepted; q081 dsYE named decode timeline d0 vs d8192
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 597099 s ago)
+== stage: untimed load took 42 s
+== decode graph timeline d0 (thread 0, us)
+   # ticks_per_us=100.000 nth=48 n_nodes=1530 graph=60
+   graph span 10442 us, nodes recorded by thread 0: 491
+   GET_ROWS         node_0                             128x16x1           n=  1 comp   351.9  wait    1.4 us
+   ROPE             Qcur                               256x16x1           n= 10 comp    89.0  wait   56.1 us
+   ROPE             Kcur                               256x2x1            n= 10 comp    87.2  wait   10.3 us
+   TOP_K            indexer_top_k                      64x1x1             n= 10 comp    69.9  wait    6.8 us
+   ROPE             indexer_q                          128x4x1            n= 10 comp    53.1  wait   16.7 us
+   CONT             gate_reshaped                      4096x1x1           n= 10 comp    30.6  wait   15.8 us
+   TOP_K_MASK       indexer_sel                        256x1x1            n= 10 comp    27.7  wait   24.9 us
+   FLASH_ATTN_EXT   node_198                           256x16x1           n=  1 comp    27.2  wait    1.1 us
+   FLASH_ATTN_EXT   node_918                           256x16x1           n=  1 comp    25.1  wait    1.3 us
+   FLASH_ATTN_EXT   node_1350                          256x16x1           n=  1 comp    25.0  wait    1.5 us
+   FLASH_ATTN_EXT   node_774                           256x16x1           n=  1 comp    24.9  wait    1.4 us
+   FLASH_ATTN_EXT   node_1494                          256x16x1           n=  1 comp    24.5  wait    1.3 us
+   FLASH_ATTN_EXT   node_342                           256x16x1           n=  1 comp    24.4  wait    0.8 us
+   FLASH_ATTN_EXT   node_630                           256x16x1           n=  1 comp    24.4  wait    1.1 us
+   FLASH_ATTN_EXT   node_1062                          256x16x1           n=  1 comp    24.4  wait    0.8 us
+   FLASH_ATTN_EXT   node_486                           256x16x1           n=  1 comp    24.2  wait    1.4 us
+   FLASH_ATTN_EXT   node_1206                          256x16x1           n=  1 comp    23.9  wait    1.3 us
+   LIGHTNING_INDEXER indexer_score                      64x1x1             n= 10 comp    10.5  wait  100.3 us
+   ROPE             node_159                           128x1x1            n=  1 comp     7.6  wait    0.8 us
+   GET_ROWS         node_767                           128x64x1           n=  1 comp     7.0  wait    0.3 us
+   ROPE             node_1455                          128x1x1            n=  1 comp     6.7  wait    0.8 us
+   CONT              (reshaped) (view) (cont)          128x1x1            n= 10 comp     6.7  wait    2.0 us
+== decode graph timeline d8192 (thread 0, us)
+   # ticks_per_us=100.000 nth=48 n_nodes=1530 graph=60
+   graph span 11682 us, nodes recorded by thread 0: 491
+   GET_ROWS         node_0                             128x16x1           n=  1 comp   355.7  wait    1.4 us
+   TOP_K            indexer_top_k                      512x1x1            n= 10 comp   237.8  wait    7.4 us
+   FLASH_ATTN_EXT   node_1062                          256x16x1           n=  1 comp   116.9  wait    2.2 us
+   ROPE             Qcur                               256x16x1           n= 10 comp   106.9  wait   46.8 us
+   TOP_K_MASK       indexer_sel                        8448x1x1           n= 10 comp   100.1  wait   30.0 us
+   ROPE             Kcur                               256x2x1            n= 10 comp    97.8  wait   11.4 us
+   FLASH_ATTN_EXT   node_630                           256x16x1           n=  1 comp    91.8  wait    2.0 us
+   FLASH_ATTN_EXT   node_198                           256x16x1           n=  1 comp    91.7  wait    2.0 us
+   FLASH_ATTN_EXT   node_918                           256x16x1           n=  1 comp    91.2  wait    1.5 us
+   FLASH_ATTN_EXT   node_342                           256x16x1           n=  1 comp    91.1  wait    2.0 us
+   FLASH_ATTN_EXT   node_486                           256x16x1           n=  1 comp    90.3  wait    2.1 us
+   FLASH_ATTN_EXT   node_774                           256x16x1           n=  1 comp    89.7  wait    2.2 us
+   FLASH_ATTN_EXT   node_1206                          256x16x1           n=  1 comp    88.4  wait    1.7 us
+   FLASH_ATTN_EXT   node_1350                          256x16x1           n=  1 comp    88.4  wait    1.5 us
+   FLASH_ATTN_EXT   node_1494                          256x16x1           n=  1 comp    88.1  wait    2.5 us
+   ROPE             indexer_q                          128x4x1            n= 10 comp    63.0  wait   19.2 us
+   CONT             gate_reshaped                      4096x1x1           n= 10 comp    30.1  wait    9.3 us
+   GET_ROWS         node_1199                          128x2112x1         n=  1 comp    10.3  wait    4.5 us
+   GET_ROWS         node_335                           128x2112x1         n=  1 comp    10.0  wait    4.5 us
+   GET_ROWS         node_911                           128x2112x1         n=  1 comp     9.4  wait    5.0 us
+   GET_ROWS         node_767                           128x2112x1         n=  1 comp     9.3  wait    5.0 us
+   GET_ROWS         node_191                           128x2112x1         n=  1 comp     9.2  wait    5.6 us
+== done
