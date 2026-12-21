@@ -1179,6 +1179,34 @@ dsZB)
   for r in 1 2; do for x in local remote; do E="X=1"; [ $x = remote ] && E=$R
     env GGML_SDOT_NUMA_MOVE=1 $E timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -ub 1024 -f $D/prompt.txt -n 128 --temp 0 --top-k 1 -no-cnv 2>&1 >/dev/null | grep -E "prompt eval time|  eval time|GGML_ROWS_REMOTE" | tail -n 3 | sed "s/^/   [$x] /" | sed 's/[0-9.]* I common_perf_print: *//' | cut -c1-150; done; done
   rm -rf $D; echo "== server log tail"; tail -n 5 $SL | sed 's/^/   /'; kill %1 2>/dev/null; scancel --signal=TERM "$SLURM_JOB_ID.1" 2>/dev/null; true ;;
+dsZC)
+  # Maximum context on one FX700 node (32 GB HBM, PLE table off-RAM on NVMe): (1) allocation only (-n 1, short prompt) at
+  # -c 32k / 64k / 128k / 192k / 256k / 384k / 512k: KV, recurrent-state and compute buffer sizes, peak RSS, pass / OOM;
+  # (2) one real fill at the largest size that allocated up to 256k: prompt of ~c-512 tokens, 16 generated tokens,
+  # prompt eval and eval tok/s, peak RSS                                                            ~25 min (fill ~10-20 min)
+  grep -E "MemTotal|MemAvailable" /proc/meminfo | sed 's/^/   /'; ls -l $M | awk '{print "   model file", $5}'
+  D=/tmp/dszc-$$; mkdir -p $D; best=0
+  for c in 32768 65536 131072 196608 262144 393216 524288; do
+    /usr/bin/time -v env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $B/bin/llama-completion -m $M $PIN -lm none -c $c -ub 1024 -p "Hello" -n 1 --temp 0 -no-cnv > /dev/null 2> $D/e; rc=$?
+    printf "== -c %-7s rc %s  peak RSS %s MB\n" $c $rc $(( $(grep "Maximum resident" $D/e | awk '{print $NF}') / 1024 ))
+    grep -E "n_ctx_train|n_ctx *=|n_ctx_seq|buffer size|KV self|kv_cache|memory_recurrent|RS |cells|failed|error" $D/e | grep -v "^$" | sed 's/^[0-9.]* I //' | cut -c1-160 | sort -u | head -14 | sed 's/^/   /'
+    [ $rc = 0 ] && [ $c -le 262144 ] && best=$c
+  done
+  if [ $best -gt 0 ]; then n=$(( best - 512 ))
+    python3 - $n > $D/p.txt <<'PY'
+import sys, glob
+n = int(sys.argv[1]); txt = ""
+for f in sorted(glob.glob("docs/**/*.md", recursive=True)) + sorted(glob.glob("src/*.cpp")) + sorted(glob.glob("ggml/src/ggml-cpu/*.c*")):
+    txt += open(f, errors="ignore").read()
+    if len(txt) > n * 4.5: break
+print(txt[: int(n * 3.6)])   # ~3.6 chars per token for code + docs (assumption; the run prints the real count)
+PY
+    echo "== real fill at -c $best ($(wc -c < $D/p.txt) chars)"
+    /usr/bin/time -v env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 3600 $B/bin/llama-completion -m $M $PIN -lm none -c $best -ub 1024 -f $D/p.txt -n 16 --temp 0 --top-k 1 -no-cnv > /dev/null 2> $D/e; rc=$?
+    echo "   rc $rc  peak RSS $(( $(grep "Maximum resident" $D/e | awk '{print $NF}') / 1024 )) MB"
+    grep -E "prompt eval time|  eval time|exceeds|too long|failed" $D/e | sed 's/[0-9.]* I common_perf_print: *//' | cut -c1-150 | sed 's/^/   /'
+  fi
+  rm -rf $D ;;
 dsZA)
   # PLE server over RDMA (Fugaku design: one node per BoB holds the PLE table in memory, clients RDMA-read rows over TofuD).
   # Probe of what FX700 offers for an RDMA emulation: HCA, link layer, verbs headers and libs, perftest, MPI, 2-node srun ~5 min
