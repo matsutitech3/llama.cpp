@@ -1,0 +1,27 @@
+== node fx00.cloud.r-ccs.riken.jp part dsYT commit b081954 dsYU: Lustre arm via empty LLAMA_STAGE_DIR
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 354G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_15:42:35 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 715073 s ago)
+== stage: untimed load took 44 s
+   greedy md5 short LLAMA_PLE_SPEC=0  c69683ac9508b47de7fba2b11e63be57  -
+   greedy md5 long  LLAMA_PLE_SPEC=0  2fa8644d27509c3241e6dc305804a5a9  -
+   greedy md5 short LLAMA_PLE_SPEC=1  c69683ac9508b47de7fba2b11e63be57  -
+   greedy md5 long  LLAMA_PLE_SPEC=1  2fa8644d27509c3241e6dc305804a5a9  -
+== greedy generation eval (256 tokens)
+   short prompt LLAMA_PLE_SPEC=0      2713.99 ms /   255 runs   (   10.64 ms per token,    93.96 tokens per second)
+   3.5k prompt  LLAMA_PLE_SPEC=0      2754.92 ms /   255 runs   (   10.80 ms per token,    92.56 tokens per second)
+   short prompt LLAMA_PLE_SPEC=1      2995.41 ms /   255 runs   (   11.75 ms per token,    85.13 tokens per second)
+   3.5k prompt  LLAMA_PLE_SPEC=1      3060.69 ms /   255 runs   (   12.00 ms per token,    83.31 tokens per second)
+   short prompt LLAMA_PLE_SPEC=0      2671.51 ms /   255 runs   (   10.48 ms per token,    95.45 tokens per second)
+   3.5k prompt  LLAMA_PLE_SPEC=0      2829.05 ms /   255 runs   (   11.09 ms per token,    90.14 tokens per second)
+   short prompt LLAMA_PLE_SPEC=1      3009.95 ms /   255 runs   (   11.80 ms per token,    84.72 tokens per second)
+   3.5k prompt  LLAMA_PLE_SPEC=1      3058.38 ms /   255 runs   (   11.99 ms per token,    83.38 tokens per second)
+== tg64 d0 (random tokens: every prediction misses)
+   LLAMA_PLE_SPEC=0   97.56 tok/s
+   LLAMA_PLE_SPEC=1   87.95 tok/s
+== done
