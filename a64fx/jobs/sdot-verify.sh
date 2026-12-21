@@ -1147,6 +1147,22 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsYO)
+  # dsYN decode budget (d0): graph p50 10.70 ms + host gap 0.75 ms. Largest single item outside the engines: the PLE gather
+  # (node_0, GET_ROWS q4_g64 128x16) 445 us per token: direct reads from the NVMe-staged 10.7 GiB PLE table (llama-bench feeds a
+  # random token each step, so the RAM row cache cannot hit there). Does the whole table fit in RAM? -lzm off loads it.
+  # (1) memory before / during a -lzm off run (MemAvailable, RSS); (2) tg64 d0 x2 and pp512 / pp2048 (-ub 1024), -lzm auto /
+  # off; (3) the PLE GET_ROWS profile line, auto / off                                                                  ~25 min
+  BOFF="${BENCH/-lzm auto/-lzm off}"
+  echo "   node memory: $(grep -E 'MemTotal|MemAvailable' /proc/meminfo | tr -s ' ' | tr '\n' ' ')"
+  ( GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BOFF -p 0 -n 512 -r 1 > /dev/null 2>&1 & bp=$!; sleep 75
+    echo "   during -lzm off run: $(grep -E 'MemAvailable|Cached:' /proc/meminfo | tr -s ' ' | tr '\n' ' ') RSS $(ps -o rss= -p $(pgrep -n llama-bench) 2>/dev/null) kB"; kill $bp 2>/dev/null; wait $bp 2>/dev/null )
+  sleep 5
+  tgx() { local b="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1500 $b "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | tr '\n' ' ' ; echo; }
+  echo "== tg64 d0"; for r in 1 2; do printf "   -lzm auto  "; tgx "$BENCH" -p 0 -n 64 -r 3; printf "   -lzm off   "; tgx "$BOFF" -p 0 -n 64 -r 3; done
+  echo "== pp512 / pp2048 (-ub 1024)"; printf "   -lzm auto  "; tgx "$BENCH" -p 512,2048 -n 0 -ub 1024 -r 2; printf "   -lzm off   "; tgx "$BOFF" -p 512,2048 -n 0 -ub 1024 -r 2
+  for b in "$BENCH" "$BOFF"; do echo "== PLE gather line ($(echo $b | grep -o '\-lzm [a-z]*'))"
+    GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $b -p 0 -n 64 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /graph wall:|GET_ROWS\[q4_g64/) print L[j]}' | cut -c1-170; done ;;
 dsYN)
   # decode budget at d0 with today's defaults (target 100 tok/s = 10.0 ms per token incl. host): (1) op profile top 34
   # (GGML_BATCH=0) + opsum; (2) timeline summary of one decode graph; (3) host side per decode (LLAMA_DECODE_PROF=1)   ~12 min
