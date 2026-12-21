@@ -1,0 +1,40 @@
+== node fx05.cloud.r-ccs.riken.jp part dsZO commit f71bc6a prefill-depth figure; SSD-PLAN q101/q102
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 646500 s ago)
+== stage: untimed load took 42 s
+   test-fa streams 2 256,16,2,64,200,48     rel_rms=7.71e-07 max_abs=7.95e-07 OK
+   test-fa streams 2 256,16,2,1,300,48      rel_rms=2.33e-07 max_abs=1.02e-07 OK
+   test-fa streams 2 256,16,2,4,2000,48     rel_rms=2.74e-07 max_abs=7.93e-08 OK
+   test-fa streams 2 256,16,2,256,17000,48  rel_rms=3.14e-06 max_abs=5.08e-07 OK
+== batched-bench 
+   |    PP |     TG |    B |   N_KV |   T_PP s | S_PP t/s |   T_TG s | S_TG t/s |      T s |    S t/s |
+   |-------|--------|------|--------|----------|----------|----------|----------|----------|----------|
+   |   512 |     64 |    1 |    576 |    0.667 |   767.50 |    0.780 |    82.02 |    1.447 |   397.95 |
+   |   512 |     64 |    2 |   1152 |    1.203 |   850.96 |    1.275 |   100.40 |    2.478 |   464.85 |
+   |   512 |     64 |    4 |   2304 |    2.191 |   934.81 |    1.949 |   131.33 |    4.140 |   556.51 |
+== batched-bench -kvu
+   |    PP |     TG |    B |   N_KV |   T_PP s | S_PP t/s |   T_TG s | S_TG t/s |      T s |    S t/s |
+   |-------|--------|------|--------|----------|----------|----------|----------|----------|----------|
+   |   512 |     64 |    1 |    576 |    0.682 |   751.27 |    0.791 |    80.86 |    1.473 |   391.04 |
+   |   512 |     64 |    2 |   1152 |    1.238 |   827.23 |    1.264 |   101.23 |    2.502 |   460.38 |
+   |   512 |     64 |    4 |   2304 |    2.258 |   907.09 |    1.959 |   130.70 |    4.216 |   546.44 |
+   --parallel 1: wall 21.9 s, prompt 8454, generated 1015: 46.4 generated tok/s, 432.7 total tok/s
+     req 0: 4.2 s, prompt 994 @ 756.6 tok/s, decode 256 @ 87.4 tok/s
+     req 1: 9.3 s, prompt 1809 @ 855.7 tok/s, decode 247 @ 85.2 tok/s
+     req 2: 15.1 s, prompt 2458 @ 838.1 tok/s, decode 256 @ 88.5 tok/s
+     req 3: 21.9 s, prompt 3193 @ 825.8 tok/s, decode 256 @ 88.3 tok/s
+   --parallel 2: wall 27.6 s, prompt 8454, generated 1024: 37.1 generated tok/s, 343.5 total tok/s
+     req 0: 11.6 s, prompt 994 @ 452.0 tok/s, decode 256 @ 27.3 tok/s
+     req 1: 16.6 s, prompt 1809 @ 383.6 tok/s, decode 256 @ 24.2 tok/s
+     req 2: 27.6 s, prompt 2458 @ 314.0 tok/s, decode 256 @ 31.4 tok/s
+     req 3: 27.6 s, prompt 3193 @ 590.1 tok/s, decode 256 @ 45.6 tok/s
+   --parallel 4: wall 33.9 s, prompt 8454, generated 1024: 30.2 generated tok/s, 279.7 total tok/s
+     req 0: 33.8 s, prompt 994 @ 90.4 tok/s, decode 256 @ 11.2 tok/s
+     req 1: 33.8 s, prompt 1809 @ 104.7 tok/s, decode 256 @ 15.5 tok/s
+     req 2: 33.8 s, prompt 2458 @ 105.8 tok/s, decode 256 @ 24.1 tok/s
+     req 3: 33.9 s, prompt 3193 @ 249.3 tok/s, decode 256 @ 25.4 tok/s
+== done
