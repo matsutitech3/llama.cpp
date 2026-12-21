@@ -1,0 +1,16 @@
+== node fx05.cloud.r-ccs.riken.jp part dsYI commit 0bfde0f q084 dsYI rope memo d8192 recheck
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 601698 s ago)
+== stage: untimed load took 44 s
+== tg64 d8192
+   GGML_ROPE_MEMO=1   87.11 tok/s
+   GGML_ROPE_MEMO=0   85.44 tok/s
+   GGML_ROPE_MEMO=1   87.18 tok/s
+   GGML_ROPE_MEMO=0   85.31 tok/s
+   GGML_ROPE_MEMO=1   86.72 tok/s
+   GGML_ROPE_MEMO=0   85.34 tok/s
+== done
