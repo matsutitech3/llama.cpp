@@ -50,6 +50,7 @@ static bool fa_enabled() {
     return v;
 }
 
+static bool fa_psparse(const fa_cfg & c, const ggml_tensor * dst);
 static bool fa_get_cfg(const ggml_tensor * dst, fa_cfg & c) {
     const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * mask = dst->src[3];
     if (!q || !k || !v) return false;
@@ -71,7 +72,7 @@ static bool fa_get_cfg(const ggml_tensor * dst, fa_cfg & c) {
     if (c.DV % 64 || c.DK < 16 || c.DK > 512 || c.DV > 512) return false;
     // decode and short verification passes (N < 16) too, with the KV range split over threads (GGML_SDOT_FA_SMALL=0: stock path)
     static const bool small = !(getenv("GGML_SDOT_FA_SMALL") && atoi(getenv("GGML_SDOT_FA_SMALL")) == 0);
-    if ((c.N < 16 && (!small || c.DK % 32)) || c.N < 1 || c.Nkv > 16384) return false;
+    if ((c.N < 16 && (!small || c.DK % 32)) || c.N < 1) return false;
     if (dst->nb[0] != 4 || dst->ne[0] != c.DV) return false;
     c.Npad = (c.Nkv + KVT - 1) / KVT * KVT;
     // dsVQ: FA is 17% of pp2048 at ~18% of f32 peak. K^T rows were Npad floats apart (8 KB at Npad 2048): the QK gemm walks 256 of
@@ -84,10 +85,27 @@ static bool fa_get_cfg(const ggml_tensor * dst, fa_cfg & c) {
     c.VS = pad ? odd_lines(c.DV) : c.DV;
     c.KR = pad ? odd_lines(c.DK) : c.DK;   // row stride of the row-major f32 K copy (FA-T)
     c.scale = scale;
+    // dense paths keep an f32 copy of the whole KV (O(Nkv) work buffer): above 16k context only the sparse prefill path (or the
+    // decode path, which reads f16 rows directly) is taken here, else the stock kernel
+    if (c.Nkv > 16384 && c.N >= 16) {
+        if (!fa_psparse(c, dst)) return false;
+    }
     return true;
 }
 
 static size_t align256(size_t x) { return (x + 255) & ~(size_t) 255; }
+// GGML_FA_PSPARSE (prefill, N >= 16): the top-k selection mask (one row per query, shared by all heads: mask ne2 1) leaves each
+// query ~top_k visible keys however long the context. Per block of QB queries the union of their visible keys is listed once
+// (f16 mask scan, svcompact), and FA-T runs over that list only: K / V rows gathered and converted f16 -> f32 tile by tile into
+// thread scratch (no whole-KV f32 copy, so no 16k context limit and no O(Nkv) work buffer), mask values gathered for the tile.
+// Cost per unit ~ |union| instead of the causal range. GGML_FA_PSPARSE_MIN: smallest Nkv that takes it (default 4096).
+static bool fa_psparse(const fa_cfg & c, const ggml_tensor * dst) {
+    static const int on = getenv("GGML_FA_PSPARSE") ? atoi(getenv("GGML_FA_PSPARSE")) : 0;
+    static const int64_t mn = getenv("GGML_FA_PSPARSE_MIN") ? atoll(getenv("GGML_FA_PSPARSE_MIN")) : 4096;
+    const ggml_tensor * mask = dst->src[3];
+    return on && c.N >= 16 && mask && mask->ne[2] == 1 && mask->ne[3] == 1 && c.Nkv >= mn && c.DV % 8 == 0 && c.DK % 16 == 0 &&
+           (int64_t) KVT * 320 >= 0;
+}
 // f32 K area: K^T [Hkv][DK][KS] (row kernel) or K [Hkv][Npad][KR] (FA-T); sized for either
 static size_t k_area(const fa_cfg & c) { return align256(sizeof(float) * std::max(c.Hkv * c.DK * c.KS, c.Hkv * c.Npad * c.KR)); }
 // FA-T (GGML_SDOT_FA_T=1): a unit's 32 rows (QB queries x G heads) are the vector lanes (2 vectors); Q^T [DK][32] and the
@@ -237,6 +255,7 @@ extern "C" bool ggml_fa_sve_eligible(const struct ggml_tensor * dst) {
 extern "C" size_t ggml_fa_sve_wsize(const struct ggml_tensor * dst, int n_threads) {
     fa_cfg c;
     if (!fa_enabled() || !fa_get_cfg(dst, c)) return 0;
+    if (fa_psparse(c, dst)) return 256 + (size_t) n_threads * (thread_scratch(c) + align256(sizeof(int32_t) * c.Npad));
     return 256 + k_area(c) + align256(sizeof(float) * c.Hkv * c.Npad * c.VS) +
            (size_t) n_threads * thread_scratch(c) + align256(part_size(c, n_threads));
 }
@@ -592,6 +611,116 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
             }
             ggml_vec_scale_f32((int) DV, orow, L == 0.0f ? 0.0f : 1.0f / L);
             memcpy((char *) dst->data + (iq1 * c.H + iq2) * dst->nb[1], orow, sizeof(float) * DV);
+        }
+        return;
+    }
+
+    if (fa_psparse(c, dst)) {
+        // ---- sparse prefill (GGML_FA_PSPARSE): unit = one block of QB queries, both KV heads, over the union of visible keys
+        static std::atomic<int64_t> next{0};
+        uint8_t * wp = (uint8_t *) (((uintptr_t) params->wdata + 255) & ~(uintptr_t) 255);
+        float * sc = (float *) (wp + (size_t) ith * thread_scratch(c));
+        const size_t slot = thread_scratch(c) / sizeof(float) / FA_NU_MAX;
+        float * QT = sc, * ST = QT + (size_t) RQ * DK, * MT = ST + RQ * KVT, * OT = MT + RQ * KVT, * orow = ST;
+        float * Kg = sc + slot, * Vg = sc + 2 * slot;                 // [KVT][KR], [KVT][VS] (64 x 320 floats each fit a slot)
+        float * mq = sc + 3 * slot;                                    // [QB][KVT] mask values of the tile per query
+        int32_t * kidx = (int32_t *) (wp + (size_t) nth * thread_scratch(c) + (size_t) ith * align256(sizeof(int32_t) * Npad));
+        const int64_t KR = c.KR, nqb = (N + QB - 1) / QB;
+        const svbool_t p = svptrue_b32();
+        const v_f32 ninf = svdup_n_f32(-INFINITY), zero = svdup_n_f32(0.0f);
+        static const bool plog = getenv("GGML_FA_PSPARSE_LOG") && atoi(getenv("GGML_FA_PSPARSE_LOG")) != 0;
+        int64_t ulive = 0, uunits = 0;
+        if (ith == 0) next.store(0, std::memory_order_relaxed);
+        ggml_barrier(params->threadpool);
+        for (int64_t i = next.fetch_add(1, std::memory_order_relaxed); i < nqb; i = next.fetch_add(1, std::memory_order_relaxed)) {
+            const int64_t qb = nqb - 1 - i, q0 = qb * QB, qn = std::min<int64_t>(QB, N - q0), nrow = qn * G;
+            // union of the visible keys of the block's queries
+            const uint16_t * mrows[RQ];
+            for (int64_t qi = 0; qi < qn; qi++) mrows[qi] = (const uint16_t *) ((const char *) mask->data + (q0 + qi) * mask->nb[1]);
+            int64_t nk = 0;
+            const svuint32_t ninf16 = svdup_n_u32(0xFC00);
+            for (int64_t j0 = 0; j0 < Nkv; j0 += 16) {
+                const svbool_t pj = svwhilelt_b32(j0, Nkv);
+                svbool_t live = svpfalse();
+                for (int64_t qi = 0; qi < qn; qi++) live = svorr_z(pj, live, svcmpne(pj, svld1uh_u32(pj, mrows[qi] + j0), ninf16));
+                if (!svptest_any(pj, live)) continue;
+                svst1_s32(svwhilelt_b32((int64_t) 0, (int64_t) svcntp_b32(pj, live)), kidx + nk, svcompact_s32(live, svindex_s32((int32_t) j0, 1)));
+                nk += (int64_t) svcntp_b32(pj, live);
+            }
+            ulive += nk; uunits++;
+            for (int64_t kvh = 0; kvh < Hkv; kvh++) {
+                for (int r = 0; r < 32; r++) {
+                    if (r < nrow) {
+                        const float * qr = (const float *) ((const char *) q->data + (q0 + r / G) * q->nb[1] + (kvh * G + r % G) * q->nb[2]);
+                        for (int64_t d = 0; d < DK; d++) QT[d * 32 + r] = qr[d];
+                    } else for (int64_t d = 0; d < DK; d++) QT[d * 32 + r] = 0.0f;
+                }
+                memset(OT, 0, sizeof(float) * DV * 32);
+                v_f32 m0 = ninf, m1 = ninf, l0 = zero, l1 = zero;
+                for (int64_t t0 = 0; t0 < nk; t0 += KVT) {
+                    const int kvn = (int) std::min<int64_t>(KVT, nk - t0);
+                    const int32_t * ix = kidx + t0;
+                    for (int jj = 0; jj < kvn; jj++) {
+                        const int64_t j = ix[jj];
+                        ggml_cpu_fp16_to_fp32((const ggml_fp16_t *) ((const char *) k->data + j * k->nb[1] + kvh * k->nb[2]), Kg + (size_t) jj * KR, DK);
+                        ggml_cpu_fp16_to_fp32((const ggml_fp16_t *) ((const char *) v->data + j * v->nb[1] + kvh * v->nb[2]), Vg + (size_t) jj * VS, DV);
+                    }
+                    for (int jj = kvn; jj < KVT; jj++) { memset(Kg + (size_t) jj * KR, 0, sizeof(float) * DK); memset(Vg + (size_t) jj * VS, 0, sizeof(float) * DV); }
+                    // mask values at the tile's keys, per query (gather), then MT[j][r] (lanes of one query share its value)
+                    for (int64_t qi = 0; qi < qn; qi++)
+                        for (int jj = 0; jj < kvn; jj += 16) {
+                            const svbool_t pg = svwhilelt_b32(jj, kvn);
+                            const svuint32_t h = svld1uh_gather_s32index_u32(pg, mrows[qi], svld1_s32(pg, ix + jj));
+                            svst1_f32(pg, mq + qi * KVT + jj, svcvt_f32_f16_x(pg, svreinterpret_f16_u32(h)));
+                        }
+                    for (int j = 0; j < KVT; j++)
+                        for (int r = 0; r < 32; r++)
+                            MT[j * 32 + r] = j >= kvn ? -INFINITY : (r < nrow ? mq[(r / G) * KVT + j] : 0.0f);
+                    for (int jb = 0; jb < KVT; jb += 8) fa_t_qk<8>(ST + jb * 32, QT, Kg + (size_t) jb * KR, KR, DK, c.scale, MT + jb * 32, true);
+                    v_f32 tm0 = ninf, tm1 = ninf;
+                    for (int j = 0; j < KVT; j++) { tm0 = svmax_f32_x(p, tm0, svld1_f32(p, ST + j * 32)); tm1 = svmax_f32_x(p, tm1, svld1_f32(p, ST + j * 32 + 16)); }
+                    const v_f32 n0 = svmax_f32_x(p, m0, tm0), n1 = svmax_f32_x(p, m1, tm1);
+                    const v_f32 s0 = svsel_f32(svcmpeq_f32(p, n0, ninf), zero, n0), s1 = svsel_f32(svcmpeq_f32(p, n1, ninf), zero, n1);
+                    if (svptest_any(p, svcmpne_f32(p, n0, m0)) || svptest_any(p, svcmpne_f32(p, n1, m1))) {
+                        const v_f32 a0 = ggml_v_expf(p, svsub_f32_x(p, m0, s0)), a1 = ggml_v_expf(p, svsub_f32_x(p, m1, s1));
+                        l0 = svmul_f32_x(p, l0, a0); l1 = svmul_f32_x(p, l1, a1);
+                        for (int64_t d = 0; d < DV; d++) {
+                            svst1_f32(p, OT + d * 32, svmul_f32_x(p, svld1_f32(p, OT + d * 32), a0));
+                            svst1_f32(p, OT + d * 32 + 16, svmul_f32_x(p, svld1_f32(p, OT + d * 32 + 16), a1));
+                        }
+                    }
+                    m0 = n0; m1 = n1;
+                    for (int j = 0; j < KVT; j++) {
+                        const v_f32 e0 = ggml_v_expf(p, svsub_f32_x(p, svld1_f32(p, ST + j * 32), s0));
+                        const v_f32 e1 = ggml_v_expf(p, svsub_f32_x(p, svld1_f32(p, ST + j * 32 + 16), s1));
+                        svst1_f32(p, ST + j * 32, e0); svst1_f32(p, ST + j * 32 + 16, e1);
+                        l0 = svadd_f32_x(p, l0, e0); l1 = svadd_f32_x(p, l1, e1);
+                    }
+                    int64_t cb = 0;
+                    for (; cb + 8 <= DV; cb += 8) fa_t_pv<8>(OT + cb * 32, ST, Vg + cb, VS, kvn);
+                    for (; cb + 4 <= DV; cb += 4) fa_t_pv<4>(OT + cb * 32, ST, Vg + cb, VS, kvn);
+                }
+                float Mx[32], Ls[32];
+                svst1_f32(p, Mx, m0); svst1_f32(p, Mx + 16, m1); svst1_f32(p, Ls, l0); svst1_f32(p, Ls + 16, l1);
+                for (int r = 0; r < nrow; r++) {
+                    for (int64_t d = 0; d < DV; d++) orow[d] = OT[d * 32 + r];
+                    const int64_t iq1 = q0 + r / G, iq2 = kvh * G + r % G;
+                    float L = Ls[r];
+                    if (sinks) {
+                        const float s = ((const float *) sinks->data)[iq2];
+                        float ms = 1.0f, vs = 1.0f;
+                        if (s > Mx[r]) { ms = Mx[r] == -INFINITY ? 0.0f : expf(Mx[r] - s); ggml_vec_scale_f32((int) DV, orow, ms); } else { vs = expf(s - Mx[r]); }
+                        L = L * ms + vs;
+                    }
+                    ggml_vec_scale_f32((int) DV, orow, L == 0.0f ? 0.0f : 1.0f / L);
+                    memcpy((char *) dst->data + (iq1 * c.H + iq2) * dst->nb[1], orow, sizeof(float) * DV);
+                }
+            }
+        }
+        if (plog && ith == 0 && uunits) {
+            static int calls = 0;
+            if (calls++ % 10 == 0) fprintf(stderr, "FA_PSPARSE: Nkv %lld N %lld: thread 0 units %lld, mean union %.0f keys (%.1f%% of Nkv)\n",
+                                             (long long) Nkv, (long long) N, (long long) uunits, (double) ulive / uunits, 100.0 * ulive / uunits / Nkv);
         }
         return;
     }

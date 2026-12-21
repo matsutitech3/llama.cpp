@@ -1179,6 +1179,38 @@ dsZB)
   for r in 1 2; do for x in local remote; do E="X=1"; [ $x = remote ] && E=$R
     env GGML_SDOT_NUMA_MOVE=1 $E timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -ub 1024 -f $D/prompt.txt -n 128 --temp 0 --top-k 1 -no-cnv 2>&1 >/dev/null | grep -E "prompt eval time|  eval time|GGML_ROWS_REMOTE" | tail -n 3 | sed "s/^/   [$x] /" | sed 's/[0-9.]* I common_perf_print: *//' | cut -c1-150; done; done
   rm -rf $D; echo "== server log tail"; tail -n 5 $SL | sed 's/^/   /'; kill %1 2>/dev/null; scancel --signal=TERM "$SLURM_JOB_ID.1" 2>/dev/null; true ;;
+dsZF)
+  # Long-context prefill: GGML_FA_PSPARSE=1 (sparse prefill FA over the union of the top-k-selected keys of each 4-query block;
+  # f16 rows gathered per tile, no whole-KV f32 copy, so it also lifts the 16k context limit of the dense kernel, above which
+  # the stock kernel ran). (1) test-fa prefill with psparse at MIN 0, FA_SPARSE 0 / 1 / 2; (2) KLD of psparse vs dense on a
+  # 16k-token chunk (llama-perplexity, base logits from dense); (3) pp1024 at depth 4k / 16k / 32k, dense vs psparse, with the
+  # union-size log; (4) pp16384 and pp32768 (-ub 1024) dense vs psparse; (5) op timeline of the pp1024 @ d32768 graph (psparse)
+  #                                                                                                              ~45 min
+  for sp in 0 1 2; do printf "   test-fa prefill psparse FA_SPARSE=%s  " $sp; FA_SPARSE=$sp GGML_FA_PSPARSE=1 GGML_FA_PSPARSE_MIN=0 FA_ONLY_PREFILL=1 timeout -s KILL 300 $B/test-fa 2>&1 | tail -n 1; done
+  D=/tmp/dszf-$$; mkdir -p $D; cat docs/*.md docs/*/*.md src/*.cpp ggml/src/ggml-cpu/*.c 2>/dev/null | head -c 400000 > $D/long.txt
+  P="$B/bin/llama-perplexity -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto -lm none -f $D/long.txt -c 16384 -b 1024 -ub 1024 --chunks 1"
+  env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1200 $P --kl-divergence-base $D/base.kld > /dev/null 2> $D/e0; grep -E "Final estimate|PPL" $D/e0 | tail -n 1 | sed 's/^/   dense      /'
+  env GGML_SDOT_NUMA_MOVE=1 GGML_FA_PSPARSE=1 timeout -s KILL 1200 $P --kl-divergence-base $D/base.kld --kl-divergence > /dev/null 2> $D/e1
+  grep -E "Mean    KLD|Mean KLD|Same top|Maximum KLD|99.9%  KLD|Mean    PPL\(Q\)|RMS Δp" $D/e1 | head -8 | sed 's/^/   psparse    /'
+  b1() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 2400 $BENCH -o jsonl 2>$D/be | python3 -c "import sys,json; [print('%8.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo "  failed"; }
+  for d in 4096 16384 32768; do for x in 0 1; do printf "   pp1024 @ d%-6s PSPARSE=%s  " $d $x; b1 GGML_FA_PSPARSE=$x GGML_FA_PSPARSE_LOG=1 -p 1024 -n 0 -d $d -ub 1024 -r 1
+    grep "FA_PSPARSE" $D/be | tail -n 1 | sed 's/^/      /'; done; done
+  for n in 16384 32768; do for x in 0 1; do printf "   pp%-6s -ub 1024 PSPARSE=%s  " $n $x; b1 GGML_FA_PSPARSE=$x -p $n -n 0 -ub 1024 -r 1; done; done
+  echo "== op timeline, pp1024 @ d32768, PSPARSE=1 (graph 34 = warmup + 32 depth ubatches + 1; thread 0)"
+  rm -f $D/tl.csv; GGML_TL=34 GGML_TL_FILE=$D/tl.csv GGML_FA_PSPARSE=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1200 $BENCH -p 1024 -n 0 -d 32768 -ub 1024 -r 1 > /dev/null 2>&1
+  [ -s $D/tl.csv ] && python3 - $D/tl.csv <<'PYEOF'
+import sys, collections
+rows = [l.rstrip('\n').split(',') for l in open(sys.argv[1]) if not l.startswith('#') and not l.startswith('ith')]
+t0 = [r for r in rows if r[0] == '0']
+span = max(float(r[11]) for r in rows) - min(float(r[9]) for r in rows)
+agg = collections.OrderedDict()
+for r in t0:
+    a = agg.setdefault(r[2], [0, 0.0, 0.0]); a[0] += 1; a[1] += float(r[10]) - float(r[9]); a[2] += float(r[11]) - float(r[10])
+print('   graph span %.1f ms, nodes (thread 0) %d' % (span / 1000, len(t0)))
+for k, a in sorted(agg.items(), key=lambda kv: -(kv[1][1] + kv[1][2]))[:16]:
+    print('   %-20s n=%4d comp %8.1f  wait %7.1f ms  (%4.1f%%)' % (k, a[0], a[1] / 1000, a[2] / 1000, 100 * (a[1] + a[2]) / span))
+PYEOF
+  rm -rf $D ;;
 dsZE)
   # Model metadata (PLE head vocab sizes / offsets / heads per n-gram, attention dims, trained context): decides whether a
   # token's PLE rows can share read units (re-layout) and pins the KV-per-token figure for the max-context estimate  ~1 min
