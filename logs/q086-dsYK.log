@@ -1,0 +1,40 @@
+== node fx05.cloud.r-ccs.riken.jp part dsYK commit c732077 row cache: gather consults the persistent cache only; FA sparse next-til
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 606049 s ago)
+== stage: untimed load took 43 s
+   GGML_FA_KPF=0  FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=8448 nth=48: 78.2 us per call
+   GGML_FA_KPF=1  FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=8448 nth=48: 78.5 us per call
+== op profile tg64 d8192 GGML_FA_KPF=0
+=== per decode graph wall: min 11242  p50 12890  p90 779014  max 940110 us ===
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1 Nkv=8448 k=f16,pp]                             58.0       1.2     630      94.0   1.47     184
+== op profile tg64 d8192 GGML_FA_KPF=1
+=== per decode graph wall: min 11346  p50 12752  p90 769187  max 926661 us ===
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1 Nkv=8448 k=f16,pp]                             45.2       1.1     630      73.4   1.89     236
+== tg64 d8192
+   GGML_FA_KPF=0   84.90 tok/s
+   GGML_FA_KPF=1   87.97 tok/s
+   GGML_FA_KPF=0   66.17 tok/s
+   GGML_FA_KPF=1   84.67 tok/s
+== tg64 d0
+   GGML_ROWS_CACHE_MB=0   96.96 tok/s
+   GGML_ROWS_CACHE_MB=256   96.97 tok/s
+   GGML_ROWS_CACHE_MB=0   97.10 tok/s
+   GGML_ROWS_CACHE_MB=256   97.48 tok/s
+== real text: ~3.5k-token prompt + 256 tokens
+   [MB=0] ggml rows cache: 0 hits, 60020 misses, 0 inserts
+   [MB=0] prompt eval time =    9502.68 ms /  4152 tokens (    2.29 ms per token,   436.93 tokens per second)
+   [MB=0] eval time =    3807.12 ms /   255 runs   (   14.93 ms per token,    66.98 tokens per second)
+   [MB=256] ggml rows cache: 12949 hits, 47078 misses, 44738 inserts
+   [MB=256] prompt eval time =    5566.26 ms /  4152 tokens (    1.34 ms per token,   745.92 tokens per second)
+   [MB=256] eval time =    2823.56 ms /   255 runs   (   11.07 ms per token,    90.31 tokens per second)
+   [MB=0] ggml rows cache: 0 hits, 60030 misses, 0 inserts
+   [MB=0] prompt eval time =    9525.31 ms /  4152 tokens (    2.29 ms per token,   435.89 tokens per second)
+   [MB=0] eval time =    2953.37 ms /   255 runs   (   11.58 ms per token,    86.34 tokens per second)
+   [MB=256] ggml rows cache: 12973 hits, 47039 misses, 44707 inserts
+   [MB=256] prompt eval time =    8904.39 ms /  4152 tokens (    2.14 ms per token,   466.29 tokens per second)
+   [MB=256] eval time =    2814.31 ms /   255 runs   (   11.04 ms per token,    90.61 tokens per second)
+== done
