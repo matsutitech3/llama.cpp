@@ -1,0 +1,47 @@
+== node fx05.cloud.r-ccs.riken.jp part dsZS commit ca96c85 FUGAKU-SERVICE.md draft; SSD-PLAN q104
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 653409 s ago)
+== stage: untimed load took 44 s
+                 total        used        free      shared  buff/cache   available
+   Mem:          32099        2386       28045           9        1668       26454
+   Swap:         16359         408       15951
+   swap NAME      TYPE      SIZE   USED PRIO
+   swap /dev/dm-1 partition  16G 408.6M   -2
+   MemAvailable: 27083456 kB
+   Cached: 1548736 kB
+   Mlocked: 6976 kB
+   SwapTotal: 16752576 kB
+   SwapFree: 16334144 kB
+   round 1  -lm none       prompt   458.72  decode   86.03 tok/s | major faults  14057 | peak RSS  20220 MB | swap in/out 3365 / 4761
+load_tensors: private anonymous memory: 18.84 GiB in 60 mappings, 0.04 GiB of it not resident after the load (swapped out or never touched);
+   round 1  -lm mlock      prompt   768.24  decode   88.90 tok/s | major faults   2641 | peak RSS  20256 MB | swap in/out 20 / 579
+load_tensors: private anonymous memory: 18.84 GiB in 60 mappings, 0.04 GiB of it not resident after the load (swapped out or never touched);
+	Command being timed: "env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 /home/users/satoshi.matsuoka/llama-sdot/build-sdot/bin/llama-completion
+   round 1  -lm mmap+mlock prompt           decode         tok/s | major faults 441007 | peak RSS  28197 MB | swap in/out 32432 / 62061
+	Command being timed: "env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 /home/users/satoshi.matsuoka/llama-sdot/build-sdot/bin/llama-completion
+   round 2  -lm none       prompt   779.87  decode   88.64 tok/s | major faults   2381 | peak RSS  20255 MB | swap in/out 334 / 61
+load_tensors: private anonymous memory: 18.84 GiB in 60 mappings, 0.04 GiB of it not resident after the load (swapped out or never touched);
+   round 2  -lm mlock      prompt   770.19  decode   87.92 tok/s | major faults   1239 | peak RSS  20254 MB | swap in/out 7 / 25
+load_tensors: private anonymous memory: 18.84 GiB in 60 mappings, 0.04 GiB of it not resident after the load (swapped out or never touched);
+	Command being timed: "env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 /home/users/satoshi.matsuoka/llama-sdot/build-sdot/bin/llama-completion
+   round 2  -lm mmap+mlock prompt           decode         tok/s | major faults 444220 | peak RSS  28188 MB | swap in/out 30271 / 61871
+	Command being timed: "env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 /home/users/satoshi.matsuoka/llama-sdot/build-sdot/bin/llama-completion
+   round 3  -lm none       prompt    53.64  decode   10.41 tok/s | major faults 283306 | peak RSS  20256 MB | swap in/out 3368 / 3097
+load_tensors: private anonymous memory: 18.84 GiB in 60 mappings, 0.14 GiB of it not resident after the load (swapped out or never touched);
+   round 3  -lm mlock      prompt   771.00  decode   88.47 tok/s | major faults   1305 | peak RSS  20251 MB | swap in/out 192 / 4172
+load_tensors: private anonymous memory: 18.84 GiB in 60 mappings, 0.04 GiB of it not resident after the load (swapped out or never touched);
+	Command being timed: "env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 /home/users/satoshi.matsuoka/llama-sdot/build-sdot/bin/llama-completion
+   round 3  -lm mmap+mlock prompt           decode         tok/s | major faults 446707 | peak RSS  28174 MB | swap in/out 44325 / 70317
+	Command being timed: "env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 /home/users/satoshi.matsuoka/llama-sdot/build-sdot/bin/llama-completion
+   round 4  -lm none       prompt    60.40  decode   12.79 tok/s | major faults 288474 | peak RSS  20257 MB | swap in/out 4434 / 5237
+load_tensors: private anonymous memory: 18.84 GiB in 60 mappings, 0.04 GiB of it not resident after the load (swapped out or never touched);
+   round 4  -lm mlock      prompt   766.68  decode   87.75 tok/s | major faults   3035 | peak RSS  20259 MB | swap in/out 1566 / 1445
+load_tensors: private anonymous memory: 18.84 GiB in 60 mappings, 0.09 GiB of it not resident after the load (swapped out or never touched);
+	Command being timed: "env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 /home/users/satoshi.matsuoka/llama-sdot/build-sdot/bin/llama-completion
+   round 4  -lm mmap+mlock prompt           decode         tok/s | major faults 391721 | peak RSS  28175 MB | swap in/out 34453 / 63341
+	Command being timed: "env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 /home/users/satoshi.matsuoka/llama-sdot/build-sdot/bin/llama-completion
+== done
