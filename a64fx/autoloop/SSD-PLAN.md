@@ -107,3 +107,15 @@ FX700 emulation: InfiniBand verbs RDMA_READ on RC QPs (same one-sided pattern as
 - dsZI: llama-server continuous batching: --parallel 1: 39.0 generated tok/s aggregate (4 requests in sequence; decode 81-89
   per request); --parallel 2 / 4: 11.5 / 12.1 (decode 6.5-21 per request). Multi-sequence batches hit a slow path: dsZK
   (batched-bench + timeline of a 4-sequence decode graph).
+
+### q101 (dsZJ, dsZK, dsZG; dsZD running)
+- dsZJ PSPARSE accuracy (16k context, PSPARSE from 4k vs dense): mean KLD 0.0163 +- 0.0006 (noise floor 0.047-0.051), same
+  PPL (2.6679 vs 2.6723), 99% KLD 0.243. Accepted (default on above 16k). Depth 8k: dense 586.0 vs PSPARSE 469.4 (union 47.8%),
+  so the 16k threshold stays. Depth 32k: 394.5 tok/s (union 5581 = 16.5%); depth 64k: 326.6 (union 5884 = 8.8%); one
+  32768-token prompt: 583.9 tok/s. Timeline at depth 32k: FA 809 ms of 3.53 s; SET_ROWS 531 ms wait with 375-441 ms of
+  compute on a few threads (dsZN names it).
+- dsZK multi-sequence: llama-batched-bench prefill 765.3 (1 seq) vs 163.2 (2) / 171.9 (4) tok/s; decode 80.9 / 75.6 / 94.6
+  aggregate. The service slowdown is multi-sequence PREFILL. 4-sequence decode graph 42.9 ms: FA 13.1, CUSTOM 12.4 ms.
+- dsZG RDMA after the lock: real text 486.0 / 541.2 prefill, 90.4 / 91.1 decode (no failure); llama-bench pp8192 770.6, tg64
+  98.9; 3 clients at once: 771.3 / 98.5 (node 1) vs 770.6 / 98.9 alone; nodes 2-3 581 / 549 vs 558 / 537 alone: one server
+  feeds 3 clients with no loss. Remote real-text prefill is below local (784.7 in dsYS): dsZM compares them directly.
