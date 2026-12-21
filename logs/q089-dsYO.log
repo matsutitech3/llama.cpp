@@ -1,0 +1,25 @@
+== node fx05.cloud.r-ccs.riken.jp part dsYO commit 4d36ac7 q089 dsYO PLE table in RAM (-lzm off): memory, tg, pp
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 611559 s ago)
+== stage: untimed load took 44 s
+   node memory: MemTotal: 32870080 kB MemAvailable: 26914368 kB 
+/var/spool/slurm/d/job540504/slurm_script: line 252: 252261 Killed                  GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BOFF -p 0 -n 512 -r 1 > /dev/null 2>&1
+   during -lzm off run: MemAvailable: 28120128 kB Cached: 30016 kB SwapCached: 17600 kB  RSS  kB
+== tg64 d0
+   -lzm auto  96.32 tok/s 
+   -lzm off   
+   -lzm auto  96.61 tok/s 
+   -lzm off   
+== pp512 / pp2048 (-ub 1024)
+   -lzm auto  922.57 tok/s 889.11 tok/s 
+   -lzm off   
+== PLE gather line (-lzm auto)
+=== per decode graph wall: min 10739  p50 11583  p90 13779  max 561610 us ===
+GET_ROWS[q4_g64 ne=2048x1x1x1,tg]                                                    0.3      17.2      63     277.7   0.00       0
+GET_ROWS[q4_g64 ne=128x16x1x1,pp]                                                    8.4       5.7      63     224.8   0.00       0
+== PLE gather line (-lzm off)
+== done
