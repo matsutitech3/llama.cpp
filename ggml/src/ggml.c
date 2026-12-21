@@ -707,8 +707,8 @@ long ggml_rr_pread(int fd, void * buf, size_t n, long long off);
 #else
 static int  ggml_rr_on(void) { return 0; }
 static void ggml_rr_ctx_setup(unsigned long ctx, int nr) { (void) ctx; (void) nr; }
-static long ggml_rr_submit(unsigned long ctx, long n, void * cbp) { (void) ctx; (void) n; (void) cbp; return -1; }
-static long ggml_rr_getevents(unsigned long ctx, long mn, long mx, void * ev) { (void) ctx; (void) mn; (void) mx; (void) ev; return -1; }
+static long ggml_rr_submit(unsigned long ctx, long n, void * cbp) { (void) ctx; (void) n; (void) cbp; return -3; }
+static long ggml_rr_getevents(unsigned long ctx, long mn, long mx, void * ev) { (void) ctx; (void) mn; (void) mx; (void) ev; return -3; }
 static long ggml_rr_pread(int fd, void * buf, size_t n, long long off) { (void) fd; (void) buf; (void) n; (void) off; return -2; }
 #endif
 // GGML_ROWS_REMOTE (ggml-rows-remote.c): the same calls served by one-sided RDMA reads from a node that holds the table in DRAM
@@ -718,7 +718,7 @@ long ggml_io_setup(int nr, unsigned long * ctx) {
     return r;
 }
 long ggml_io_submit(unsigned long ctx, long n, void * cbp) {
-    if (ggml_rr_on()) return ggml_rr_submit(ctx, n, cbp);
+    if (ggml_rr_on()) { const long r = ggml_rr_submit(ctx, n, cbp); if (r != -3) return r; }
     if (!emu_on()) return syscall(SYS_io_submit, ctx, n, cbp);
     struct iocb ** cb = (struct iocb **) cbp;
     for (long i = 0; i < n; i++) emu_put(cb[i], emu_slot());   // slots taken in submission order
@@ -727,7 +727,7 @@ long ggml_io_submit(unsigned long ctx, long n, void * cbp) {
     return r;
 }
 long ggml_io_getevents(unsigned long ctx, long mn, long mx, void * ev, void * ts) {
-    if (ggml_rr_on()) return ggml_rr_getevents(ctx, mn, mx, ev);
+    if (ggml_rr_on()) { const long r = ggml_rr_getevents(ctx, mn, mx, ev); if (r != -3) return r; }
     const long r = syscall(SYS_io_getevents, ctx, mn, mx, ev, ts);
     if (r > 0 && emu_on()) { struct io_event * e = (struct io_event *) ev; double t = 0;
         for (long i = 0; i < r; i++) { const double ti = emu_take((const void *) (uintptr_t) e[i].obj); if (ti > t) t = ti; }

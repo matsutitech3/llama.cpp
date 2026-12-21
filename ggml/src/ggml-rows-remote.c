@@ -89,24 +89,30 @@ static int rr_xchg(struct rr_wire * mine, struct rr_wire * peer) {
     close(s); return ok ? 0 : -1;
 }
 
+#include <errno.h>
+#include <sys/resource.h>
+static const char * g_rr_step = "";
 static struct rr_ep * rr_ep_new(int cap) {
     if (cap < 1) cap = 1; if (cap > 16384) cap = 16384;
     struct rr_ep * p = calloc(1, sizeof *p); p->cap = cap;
-    p->cq = ibv_create_cq(g_rr_ctx, cap + 16, NULL, NULL, 0);
+    g_rr_step = "create_cq"; p->cq = ibv_create_cq(g_rr_ctx, cap + 16, NULL, NULL, 0);
     if (posix_memalign((void **) &p->bounce, 4096, (size_t) cap * RR_SLOT) != 0) p->bounce = NULL;
     if (!p->cq || !p->bounce) goto fail;
-    p->mr = ibv_reg_mr(g_rr_pd, p->bounce, (size_t) cap * RR_SLOT, IBV_ACCESS_LOCAL_WRITE);
+    g_rr_step = "reg_mr"; p->mr = ibv_reg_mr(g_rr_pd, p->bounce, (size_t) cap * RR_SLOT, IBV_ACCESS_LOCAL_WRITE);
     struct ibv_qp_init_attr qa = { 0 };
     qa.send_cq = p->cq; qa.recv_cq = p->cq; qa.qp_type = IBV_QPT_RC;
     qa.cap.max_send_wr = cap; qa.cap.max_recv_wr = 1; qa.cap.max_send_sge = 1; qa.cap.max_recv_sge = 1;
-    p->qp = ibv_create_qp(g_rr_pd, &qa);
-    if (!p->mr || !p->qp) goto fail;
+    if (!p->mr) goto fail;
+    g_rr_step = "create_qp"; p->qp = ibv_create_qp(g_rr_pd, &qa);
+    if (!p->qp) goto fail;
+    g_rr_step = "modify_qp";
     struct ibv_qp_attr a = { 0 };
     a.qp_state = IBV_QPS_INIT; a.pkey_index = 0; a.port_num = g_rr_port; a.qp_access_flags = 0;
     if (ibv_modify_qp(p->qp, &a, IBV_QP_STATE | IBV_QP_PKEY_INDEX | IBV_QP_PORT | IBV_QP_ACCESS_FLAGS)) goto fail;
     struct rr_wire me = { 0 }, peer = { 0 };
     me.qpn = p->qp->qp_num; me.psn = (uint32_t) (lrand48() & 0xffffff); me.lid = g_rr_lid;
     if (g_rr_gidx >= 0) memcpy(me.gid, g_rr_gid.raw, 16);
+    g_rr_step = "exchange";
     if (rr_xchg(&me, &peer)) { fprintf(stderr, "GGML_ROWS_REMOTE: no answer from %s:%d\n", g_rr_host, g_rr_tcp); goto fail; }
     g_rr_addr = peer.addr; g_rr_rkey = peer.rkey; g_rr_o0 = peer.o0; g_rr_len = peer.len;
     memset(&a, 0, sizeof a);
@@ -125,7 +131,9 @@ static struct rr_ep * rr_ep_new(int cap) {
     p->pend = calloc(cap, sizeof *p->pend); p->done = calloc(cap, sizeof *p->done);
     return p;
 fail:
-    fprintf(stderr, "GGML_ROWS_REMOTE: endpoint setup failed\n");
+    {   struct rlimit rl; getrlimit(RLIMIT_MEMLOCK, &rl);
+        fprintf(stderr, "GGML_ROWS_REMOTE: endpoint setup failed at %s (cap %d, errno %d %s, memlock %lld KiB); this endpoint reads locally\n",
+                g_rr_step, cap, errno, strerror(errno), rl.rlim_cur == RLIM_INFINITY ? -1LL : (long long) (rl.rlim_cur / 1024)); }
     return NULL;   // leaked on failure; the caller falls back to local reads
 }
 
@@ -162,8 +170,8 @@ static int rr_post(struct rr_ep * p, uint64_t ra, uint32_t n, int slot) {
     return ibv_post_send(p->qp, &wr, &bad);
 }
 
-long ggml_rr_submit(unsigned long ctx, long n, void * cbpv) {
-    struct rr_ep * p = rr_ep_of(ctx, 1024); if (!p) return -1;
+long ggml_rr_submit(unsigned long ctx, long n, void * cbpv) {   // -3: this context reads locally (kernel AIO)
+    struct rr_ep * p = rr_ep_of(ctx, 1024); if (!p) return -3;
     struct iocb ** cbp = (struct iocb **) cbpv; long i = 0;
     for (; i < n && p->nfree > 0; i++) {
         struct iocb * cb = cbp[i]; uint64_t ra;
@@ -192,7 +200,7 @@ static int rr_reap(struct rr_ep * p, int want) {   // poll until `want` completi
 }
 
 long ggml_rr_getevents(unsigned long ctx, long mn, long mx, void * evv) {
-    struct rr_ep * p = rr_ep_of(ctx, 1024); if (!p) return -1;
+    struct rr_ep * p = rr_ep_of(ctx, 1024); if (!p) return -3;
     const int inflight = p->cap - p->nfree;   // includes buffered ones
     if (mn > inflight) mn = inflight;
     if (mn < 1 && p->ndone == 0) { if (rr_reap(p, 0)) return -1; }   // non-blocking peek
@@ -203,11 +211,11 @@ long ggml_rr_getevents(unsigned long ctx, long mn, long mx, void * evv) {
     return k;
 }
 
-static __thread struct rr_ep * t_rr_pread;
+static __thread struct rr_ep * t_rr_pread; static __thread int t_rr_pread_bad;
 long ggml_rr_pread(int fd, void * buf, size_t n, long long off) {
     uint64_t ra;
     if (n > RR_SLOT || rr_raddr(fd, (uint64_t) off, n, &ra)) return -2;   // caller reads locally
-    if (!t_rr_pread) t_rr_pread = rr_ep_new(4);
+    if (!t_rr_pread && !t_rr_pread_bad) { t_rr_pread = rr_ep_new(4); t_rr_pread_bad = !t_rr_pread; }
     struct rr_ep * p = t_rr_pread; if (!p) return -2;
     if (rr_post(p, ra, (uint32_t) n, 0)) return -2;
     struct ibv_wc wc; int r;

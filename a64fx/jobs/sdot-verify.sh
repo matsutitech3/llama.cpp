@@ -1179,6 +1179,34 @@ dsZB)
   for r in 1 2; do for x in local remote; do E="X=1"; [ $x = remote ] && E=$R
     env GGML_SDOT_NUMA_MOVE=1 $E timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -ub 1024 -f $D/prompt.txt -n 128 --temp 0 --top-k 1 -no-cnv 2>&1 >/dev/null | grep -E "prompt eval time|  eval time|GGML_ROWS_REMOTE" | tail -n 3 | sed "s/^/   [$x] /" | sed 's/[0-9.]* I common_perf_print: *//' | cut -c1-150; done; done
   rm -rf $D; echo "== server log tail"; tail -n 5 $SL | sed 's/^/   /'; kill %1 2>/dev/null; scancel --signal=TERM "$SLURM_JOB_ID.1" 2>/dev/null; true ;;
+dsZG)
+  # RDMA PLE server, multi-client (4 nodes: server on node 4, clients on nodes 1-3; Fugaku analogue: one table node per BoB
+  # serving 15). dsZB: remote reads 5-6 us (QD1), 1.2-1.5 M IOPS per thread, md5 equal, tg64 99.0 vs 98.8, pp8192 771.9 vs
+  # 727.6, but llama-completion hit "endpoint setup failed" (now reported with step / errno / memlock; failed contexts read
+  # locally instead of retrying). (1) memlock, single-client real text remote x2; (2) 3 clients at once: bench-dio QD16 / QD64;
+  # (3) 3 clients at once: llama-bench pp8192 (-ub 1024) and tg64 d0; per-client numbers vs the single-client run    ~30 min
+  SRV=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | sed -n 4p); C2=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | sed -n 2p); C3=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | sed -n 3p)
+  [ -z "$SRV" ] && { echo "dsZG needs 4 nodes"; exit 0; }
+  F=$(ls "$LLAMA_STAGE_DIR"/llama-stage-*.bin 2>/dev/null | head -n 1); O0=0x$(basename $F .bin | awk -F- '{print $(NF-1)}'); LEN=0x$(basename $F .bin | awk -F- '{print $NF}')
+  SL=$HOME/ple-server-$SLURM_JOB_ID.log
+  srun -N1 -n1 -w $SRV --overlap --cpus-per-task=48 $B/ple-server "$M" $O0 $LEN 18515 > $SL 2>&1 &
+  for t in $(seq 1 240); do grep -q -E "ready|fail|cannot" $SL 2>/dev/null && break; sleep 1; done; sed 's/^/   /' $SL
+  R="GGML_ROWS_REMOTE=$SRV:18515"; echo "== memlock $(ulimit -l) KiB (node 1)"
+  D=/tmp/dszg-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 14000 > $D/prompt.txt
+  echo "== single client, real text 3.5k + 128"
+  for r in 1 2; do env GGML_SDOT_NUMA_MOVE=1 $R timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -ub 1024 -f $D/prompt.txt -n 128 --temp 0 --top-k 1 -no-cnv 2>&1 >/dev/null | grep -E "prompt eval time|  eval time|GGML_ROWS_REMOTE" | sort | uniq -c | sort -rn | head -6 | sed 's/[0-9.]* I common_perf_print: *//' | cut -c1-170 | sed 's/^/   /'; done
+  # staged copies on the client nodes (bench-dio reads the file offsets; remote reads ignore the local data)
+  echo "== 3 clients at once: bench-dio remote (each node)"
+  pids=""; for n in $C2 $C3; do srun -N1 -n1 -w $n --overlap --cpus-per-task=48 env $R $B/bench-dio "$M" 4000 > $D/dio-$n.txt 2>&1 & pids="$pids $!"; done
+  env $R $B/bench-dio "$M" 4000 > $D/dio-1.txt 2>&1; wait $pids 2>/dev/null; sleep 2
+  for f in $D/dio-*.txt; do grep -E "bs 4096 B  QD (1|16|64):" $f | sed "s|^|   $(basename $f .txt) |"; done
+  b() { env GGML_SDOT_NUMA_MOVE=1 $R "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%8.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | tr '\n' ' '; }
+  echo "== single client (node 1): pp8192 and tg64 d0"; printf "   "; b $BENCH -p 8192 -n 0 -ub 1024 -r 2; b $BENCH -p 0 -n 64 -r 2; echo
+  echo "== 3 clients at once: pp8192 and tg64 d0 (each node; BENCH paths are shared)"
+  pids=""; for n in $C2 $C3; do srun -N1 -n1 -w $n --overlap --cpus-per-task=48 bash -c "cd $PWD; export LLAMA_STAGE_DIR=; $(declare -f b); R=$R; b $BENCH -p 8192 -n 0 -ub 1024 -r 2; b $BENCH -p 0 -n 64 -r 2" > $D/bb-$n.txt 2>&1 & pids="$pids $!"; done
+  b $BENCH -p 8192 -n 0 -ub 1024 -r 2 > $D/bb-1.txt; b $BENCH -p 0 -n 64 -r 2 >> $D/bb-1.txt; wait $pids 2>/dev/null
+  for f in $D/bb-*.txt; do echo "   $(basename $f .txt): $(cat $f | tr '\n' ' ')"; done
+  echo "== server log tail"; tail -n 3 $SL | sed 's/^/   /'; rm -rf $D; kill %1 2>/dev/null; true ;;
 dsZF)
   # Long-context prefill: GGML_FA_PSPARSE=1 (sparse prefill FA over the union of the top-k-selected keys of each 4-query block;
   # f16 rows gathered per tile, no whole-KV f32 copy, so it also lifts the 16k context limit of the dense kernel, above which
