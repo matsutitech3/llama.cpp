@@ -18,16 +18,18 @@ static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
     ggml_init_params ip = { 16 << 20, nullptr, true };
     ggml_context * c = ggml_init(ip);
     const int NP = (N + 63) / 64 * 64;
-    ggml_tensor * q = ggml_new_tensor_3d(c, GGML_TYPE_F32, D, N, H);
-    ggml_tensor * k = ggml_new_tensor_3d(c, GGML_TYPE_F16, D, Nkv, Hkv);
-    ggml_tensor * v = ggml_new_tensor_3d(c, GGML_TYPE_F16, D, Nkv, Hkv);
-    ggml_tensor * m = masked ? ggml_new_tensor_2d(c, GGML_TYPE_F16, Nkv, NP) : nullptr;
+    // FA_STREAMS=S: S independent KV streams (non-unified cache, one per sequence): q / k / v / mask ne[3] = S
+    static const int S = getenv("FA_STREAMS") ? std::max(1, atoi(getenv("FA_STREAMS"))) : 1;
+    ggml_tensor * q = ggml_new_tensor_4d(c, GGML_TYPE_F32, D, N, H, S);
+    ggml_tensor * k = ggml_new_tensor_4d(c, GGML_TYPE_F16, D, Nkv, Hkv, S);
+    ggml_tensor * v = ggml_new_tensor_4d(c, GGML_TYPE_F16, D, Nkv, Hkv, S);
+    ggml_tensor * m = masked ? ggml_new_tensor_4d(c, GGML_TYPE_F16, Nkv, NP, 1, S) : nullptr;
     const float scale = 1.0f / std::sqrt((float) D);
     ggml_tensor * o = ggml_flash_attn_ext(c, q, k, v, m, scale, 0.0f, 0.0f);
     ggml_cgraph * g = ggml_new_graph(c); ggml_build_forward_expand(g, o);
     ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(c, be);
 
-    std::vector<float> qf((size_t) D * N * H), kf((size_t) D * Nkv * Hkv), vf(kf.size());
+    std::vector<float> qf((size_t) D * N * H * S), kf((size_t) D * Nkv * Hkv * S), vf(kf.size());
     for (auto & x : qf) x = frand() * 2.f;
     for (auto & x : kf) x = ggml_fp16_to_fp32(ggml_fp32_to_fp16(frand() * 2.f));
     for (auto & x : vf) x = ggml_fp16_to_fp32(ggml_fp32_to_fp16(frand()));
@@ -43,9 +45,9 @@ static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
         return (((uint32_t) j * 2654435761u) >> 9) % 4 != 0;
     };
     if (masked) {
-        mk.resize((size_t) Nkv * NP);
-        for (int i = 0; i < NP; i++) for (int j = 0; j < Nkv; j++)
-            mk[(size_t) i * Nkv + j] = ggml_fp32_to_fp16((i < N && (j > Nkv - N + i || drop(j))) ? -INFINITY : 0.0f);
+        mk.resize((size_t) Nkv * NP * S);
+        for (int st = 0; st < S; st++) for (int i = 0; i < NP; i++) for (int j = 0; j < Nkv; j++)
+            mk[((size_t) st * NP + i) * Nkv + j] = ggml_fp32_to_fp16((i < N && (j > Nkv - N + i || drop(j))) ? -INFINITY : 0.0f);
     }
     ggml_backend_tensor_set(q, qf.data(), 0, qf.size() * 4);
     ggml_backend_tensor_set(k, k16.data(), 0, k16.size() * 2);
@@ -65,22 +67,24 @@ static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
     double se = 0, sr = 0, mx = 0;
     const int G = H / Hkv;
     std::vector<double> lg(Nkv);
+    for (int st = 0; st < S; st++)
     for (int h = 0; h < H; h++) for (int n = 0; n < N; n++) {
         const int kh = h / G; double mxl = -1e300;
+        const size_t qo = (size_t) st * D * N * H, ko = (size_t) st * D * Nkv * Hkv;
         for (int j = 0; j < Nkv; j++) {
-            double s = 0; for (int d = 0; d < D; d++) s += (double) qf[((size_t) h * N + n) * D + d] * kf[((size_t) kh * Nkv + j) * D + d];
+            double s = 0; for (int d = 0; d < D; d++) s += (double) qf[qo + ((size_t) h * N + n) * D + d] * kf[ko + ((size_t) kh * Nkv + j) * D + d];
             s *= scale; if (masked && (j > Nkv - N + n || drop(j))) s = -1e300; lg[j] = s; mxl = std::max(mxl, s);
         }
         double L = 0; for (int j = 0; j < Nkv; j++) { lg[j] = lg[j] <= -1e299 ? 0 : std::exp(lg[j] - mxl); L += lg[j]; }
         for (int d = 0; d < D; d++) {
-            double a = 0; for (int j = 0; j < Nkv; j++) a += lg[j] * vf[((size_t) kh * Nkv + j) * D + d];
+            double a = 0; for (int j = 0; j < Nkv; j++) a += lg[j] * vf[ko + ((size_t) kh * Nkv + j) * D + d];
             a /= L;
-            const double y = out[((size_t) n * H + h) * D + d], df = y - a;
+            const double y = out[(((size_t) st * N + n) * H + h) * D + d], df = y - a;
             se += df * df; sr += a * a; mx = std::max(mx, std::fabs(df));
         }
     }
     const double rel = std::sqrt(se / (sr + 1e-30));
-    printf("FA D=%d H=%d Hkv=%d N=%d Nkv=%d mask=%d nth=%d rel_rms=%.2e max_abs=%.3g %s\n", D, H, Hkv, N, Nkv, (int) masked, nth, rel, mx, rel < 2e-4 ? "OK" : "FAIL");
+    printf("FA S=%d D=%d H=%d Hkv=%d N=%d Nkv=%d mask=%d nth=%d rel_rms=%.2e max_abs=%.3g %s\n", S, D, H, Hkv, N, Nkv, (int) masked, nth, rel, mx, rel < 2e-4 ? "OK" : "FAIL");
     ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be);
     return rel < 2e-4 ? 0 : 1;
 }

@@ -1209,6 +1209,64 @@ dsZG)
   b $BENCH -p 8192 -n 0 -ub 1024 -r 2 > $D/bb-1.txt; b $BENCH -p 0 -n 64 -r 2 >> $D/bb-1.txt; wait $pids 2>/dev/null
   for f in $D/bb-*.txt; do echo "   $(basename $f .txt): $(cat $f | tr '\n' ' ')"; done
   echo "== server log tail"; tail -n 3 $SL | sed 's/^/   /'; rm -rf $D; kill %1 2>/dev/null; true ;;
+dsZO)
+  # Multi-sequence fix (FA over KV streams: a non-unified cache gives q / k / v ne[3] = n_seq, which sent every multi-sequence
+  # prefill to the stock kernel, 509 ms per call in dsZL). (1) test-fa with 2 streams: prefill, decode, sparse (Nkv 17000);
+  # (2) llama-batched-bench -npl 1,2,4 (default and -kvu); (3) llama-server --parallel 1 / 2 / 4, 4 concurrent requests  ~30 min
+  for sh in "256,16,2,64,200,48" "256,16,2,1,300,48" "256,16,2,4,2000,48" "256,16,2,256,17000,48"; do printf "   test-fa streams 2 %-22s " $sh; FA_STREAMS=2 FA_BENCH_SHAPE=$sh FA_BENCH_REPS=1 timeout -s KILL 600 $B/test-fa 2>&1 | grep -E "^FA S" | sed 's/.*rel_rms/rel_rms/'; done
+  BB="$B/bin/llama-batched-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto -c 8192 -b 2048 -ub 1024 -npp 512 -ntg 64 -npl 1,2,4"
+  for kv in "" "-kvu"; do echo "== batched-bench $kv"; env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BB $kv 2>&1 | grep -E "^\|" | sed 's/^/   /'; done
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
+  D=/tmp/dszo-$$; mkdir -p $D
+  for i in 0 1 2 3; do ls docs/*.md docs/*/*.md 2>/dev/null | sed -n "$((i*3+1)),$((i*3+3))p" | xargs cat 2>/dev/null | head -c $((4000 + i * 2000)) > $D/p$i.txt; done
+  for np in 1 2 4; do port=$((18700 + np)); log=$D/srv-$np.log
+    (unset LLAMA_ARG_LOAD_MODE; exec env GGML_SDOT_NUMA_MOVE=1 $B/bin/llama-server -m $M $PIN -c $((8192 * np)) -b 2048 -ub 1024 --parallel $np --cont-batching --host 127.0.0.1 --port $port) > $log 2>&1 &
+    spid=$!
+    for t in $(seq 1 300); do curl -s 127.0.0.1:$port/health 2>/dev/null | grep -q ok && break; sleep 1; done
+    python3 - $port $D <<'PYEOF'
+import sys, json, time, threading, urllib.request
+port, d = sys.argv[1], sys.argv[2]
+res = [None] * 4
+def go(i):
+    txt = open(f"{d}/p{i}.txt", errors="ignore").read()
+    body = json.dumps({"prompt": "Summarize the following text in detail.\n\n" + txt + "\n\nSummary:", "n_predict": 256, "temperature": 0, "cache_prompt": False}).encode()
+    t0 = time.time()
+    r = urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/completion", body, {"Content-Type": "application/json"}), timeout=1800)
+    j = json.loads(r.read()); res[i] = (time.time() - t0, j.get("timings", {}))
+t0 = time.time(); th = [threading.Thread(target=go, args=(i,)) for i in range(4)]
+[t.start() for t in th]; [t.join() for t in th]; wall = time.time() - t0
+gen = sum(r[1].get("predicted_n", 0) for r in res if r); pro = sum(r[1].get("prompt_n", 0) for r in res if r)
+print("   --parallel %s: wall %.1f s, prompt %d, generated %d: %.1f generated tok/s, %.1f total tok/s" % (sys.argv[1][-1], wall, pro, gen, gen / wall, (gen + pro) / wall))
+for i, r in enumerate(res):
+    if r: print("     req %d: %.1f s, prompt %d @ %.1f tok/s, decode %d @ %.1f tok/s" % (i, r[0], r[1].get("prompt_n", 0), r[1].get("prompt_per_second", 0), r[1].get("predicted_n", 0), r[1].get("predicted_per_second", 0)))
+PYEOF
+    kill $spid 2>/dev/null; wait $spid 2>/dev/null; sleep 3
+  done; rm -rf $D ;;
+dsZP)
+  # SET_ROWS / GDN waits at depth 32k (dsZN: every cache_v SET_ROWS has one thread at 20.0 or 30.0 ms while the mean is ~5 ms:
+  # 10 ms quanta = a thread preempted, or first-touch faults on KV pages with THP compaction). THP settings, then the depth-32k
+  # pp1024 timeline under: default, GGML_SDOT_NUMA_MOVE=0, GGML_ROWS_AHEAD=0: graph span, SET_ROWS max / wait, GDN wait  ~35 min
+  for f in enabled defrag khugepaged/defrag; do printf "   THP %-18s %s\n" $f "$(cat /sys/kernel/mm/transparent_hugepage/$f 2>/dev/null)"; done
+  grep -E "thp_fault_alloc|thp_fault_fallback|compact_stall|compact_fail" /proc/vmstat | tr '\n' ' ' | sed 's/^/   vmstat before: /'; echo
+  D=/tmp/dszp-$$; mkdir -p $D
+  for arm in "GGML_SDOT_NUMA_MOVE=1" "GGML_SDOT_NUMA_MOVE=0" "GGML_SDOT_NUMA_MOVE=1 GGML_ROWS_AHEAD=0"; do rm -f $D/tl.csv
+    env $arm GGML_TL=34 GGML_TL_FILE=$D/tl.csv timeout -s KILL 1200 $BENCH -p 1024 -n 0 -d 32768 -ub 1024 -r 1 > /dev/null 2>&1
+    echo "== $arm"; [ -s $D/tl.csv ] && python3 - $D/tl.csv <<'PYEOF'
+import sys, collections
+rows = [l.rstrip('\n').split(',') for l in open(sys.argv[1]) if l[0].isdigit()]
+span = max(float(r[11]) for r in rows) - min(float(r[9]) for r in rows)
+t0 = [r for r in rows if r[0] == '0']
+w = collections.Counter(); c = collections.Counter()
+for r in t0: w[r[2]] += float(r[11]) - float(r[10]); c[r[2]] += float(r[10]) - float(r[9])
+mx = collections.defaultdict(float)
+for r in rows:
+    if r[2] == 'SET_ROWS': mx[r[1]] = max(mx[r[1]], float(r[10]) - float(r[9]))
+print('   span %.0f ms; thread-0 wait: SET_ROWS %.0f, GDN %.0f, CPY %.0f ms; SET_ROWS slowest-thread total %.0f ms over %d nodes; FA comp %.0f ms'
+      % (span / 1000, w['SET_ROWS'] / 1000, w['GATED_DELTA_NET'] / 1000, w['CPY'] / 1000, sum(mx.values()) / 1000, len(mx), c['FLASH_ATTN_EXT'] / 1000))
+PYEOF
+  done
+  grep -E "thp_fault_alloc|thp_fault_fallback|compact_stall|compact_fail" /proc/vmstat | tr '\n' ' ' | sed 's/^/   vmstat after: /'; echo
+  rm -rf $D ;;
 dsZL)
   # Multi-sequence prefill (dsZK: llama-batched-bench prefill 765 tok/s with 1 sequence, 163 with 2, 172 with 4; decode fine:
   # 80.9 -> 94.6 aggregate): timelines of the first graphs of a 2-sequence run (-npp 512 -npl 2: one 1024-token ubatch holding

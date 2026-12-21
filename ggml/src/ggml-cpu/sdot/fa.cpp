@@ -63,7 +63,10 @@ static bool fa_get_cfg(const ggml_tensor * dst, fa_cfg & c) {
     memcpy(&softcap, (const float *) dst->op_params + 2, 4);
     if (max_bias != 0.0f || softcap != 0.0f) return false;
     c.DK = k->ne[0]; c.DV = v->ne[0]; c.N = q->ne[1]; c.Nkv = k->ne[1]; c.H = q->ne[2]; c.Hkv = k->ne[2];
-    if (q->ne[3] != 1 || k->ne[3] != 1 || v->ne[3] != 1 || q->ne[0] != c.DK) return false;
+    // KV streams (non-unified cache, one stream per sequence: q / k / v ne[3] = n_stream; dsZL: a 2-sequence prefill fell to the
+    // stock kernel, 509 ms per call): each stream is an independent problem, run one after another (ggml_fa_sve_compute)
+    if (q->ne[3] < 1 || k->ne[3] != q->ne[3] || v->ne[3] != q->ne[3] || q->ne[0] != c.DK) return false;
+    if (mask && mask->ne[3] != 1 && mask->ne[3] != q->ne[3]) return false;
     if (v->ne[1] != c.Nkv || v->ne[2] != c.Hkv || c.Hkv < 1 || c.H % c.Hkv) return false;
     if (q->nb[0] != 4 || k->nb[0] != 2 || v->nb[0] != 2) return false;
     c.G = c.H / c.Hkv;
@@ -105,7 +108,7 @@ static bool fa_psparse(const fa_cfg & c, const ggml_tensor * dst) {
     static const int on = getenv("GGML_FA_PSPARSE") ? atoi(getenv("GGML_FA_PSPARSE")) : 1;
     static const int64_t mn = getenv("GGML_FA_PSPARSE_MIN") ? atoll(getenv("GGML_FA_PSPARSE_MIN")) : 16385;
     const ggml_tensor * mask = dst->src[3];
-    return on && c.N >= 16 && mask && mask->ne[2] == 1 && mask->ne[3] == 1 && c.Nkv >= mn && c.DV % 8 == 0 && c.DK % 16 == 0 &&
+    return on && c.N >= 16 && mask && mask->ne[2] == 1 && (mask->ne[3] == 1 || mask->ne[3] == dst->src[0]->ne[3]) && c.Nkv >= mn && c.DV % 8 == 0 && c.DK % 16 == 0 &&
            (int64_t) KVT * 320 >= 0;
 }
 // f32 K area: K^T [Hkv][DK][KS] (row kernel) or K [Hkv][Npad][KR] (FA-T); sized for either
@@ -262,7 +265,30 @@ extern "C" size_t ggml_fa_sve_wsize(const struct ggml_tensor * dst, int n_thread
            (size_t) n_threads * thread_scratch(c) + align256(part_size(c, n_threads));
 }
 
+static void fa_compute_one(const struct ggml_compute_params * params, struct ggml_tensor * dst);
 extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
+    const ggml_tensor * q = dst->src[0];
+    if (q->ne[3] == 1) { fa_compute_one(params, dst); return; }
+    // one stream at a time on shallow copies (data offset by the stream's stride, ne[3] = 1); the workspace is reused, so all
+    // threads finish a stream before the next starts
+    for (int64_t is = 0; is < q->ne[3]; is++) {
+        ggml_tensor ds = *dst, qs = *dst->src[0], ks = *dst->src[1], vs = *dst->src[2], ms;
+        qs.data = (char *) qs.data + is * qs.nb[3]; qs.ne[3] = 1;
+        ks.data = (char *) ks.data + is * ks.nb[3]; ks.ne[3] = 1;
+        vs.data = (char *) vs.data + is * vs.nb[3]; vs.ne[3] = 1;
+        ds.data = (char *) ds.data + is * ds.nb[3]; ds.ne[3] = 1;
+        ds.src[0] = &qs; ds.src[1] = &ks; ds.src[2] = &vs;
+        if (dst->src[3]) {
+            ms = *dst->src[3];
+            if (ms.ne[3] > 1) { ms.data = (char *) ms.data + is * ms.nb[3]; ms.ne[3] = 1; }
+            ds.src[3] = &ms;
+        }
+        fa_compute_one(params, &ds);
+        ggml_barrier(params->threadpool);
+    }
+}
+
+static void fa_compute_one(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
     if (params->ith == 0) {
         static long calls = 0;
         static const bool reg = [] { if (getenv("GGML_SDOT_STATS")) atexit([] { fprintf(stderr, "SDOT_STATS fa_sve calls=%ld\n", calls); }); return true; }();
