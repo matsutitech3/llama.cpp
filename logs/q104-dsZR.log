@@ -1,0 +1,29 @@
+== node fx05.cloud.r-ccs.riken.jp part dsZR commit 66ae317 SSD-PLAN: q102/q103
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 650191 s ago)
+== stage: untimed load took 45 s
+   --parallel 1: wall 22.2 s, prompt 8454, generated 1015: 45.8 generated tok/s, 426.9 total tok/s
+     req 0: 4.3 s, prompt 994 @ 729.1 tok/s, decode 256 @ 86.9 tok/s
+     req 1: 9.4 s, prompt 1809 @ 841.3 tok/s, decode 247 @ 84.6 tok/s
+     req 2: 15.3 s, prompt 2458 @ 824.7 tok/s, decode 256 @ 88.0 tok/s
+     req 3: 22.2 s, prompt 3193 @ 806.3 tok/s, decode 256 @ 87.9 tok/s
+   --parallel 2: wall 21.8 s, prompt 8454, generated 1024: 47.0 generated tok/s, 435.4 total tok/s
+     req 0: 9.0 s, prompt 994 @ 446.6 tok/s, decode 256 @ 37.5 tok/s
+     req 1: 12.1 s, prompt 1809 @ 794.2 tok/s, decode 256 @ 30.1 tok/s
+     req 2: 21.7 s, prompt 2458 @ 450.8 tok/s, decode 256 @ 35.4 tok/s
+     req 3: 21.8 s, prompt 3193 @ 784.3 tok/s, decode 256 @ 45.6 tok/s
+   --parallel 4: wall 20.0 s, prompt 8454, generated 1024: 51.2 generated tok/s, 473.9 total tok/s
+     req 0: 19.9 s, prompt 994 @ 264.4 tok/s, decode 256 @ 15.9 tok/s
+     req 1: 19.9 s, prompt 1809 @ 242.9 tok/s, decode 256 @ 22.9 tok/s
+     req 2: 19.9 s, prompt 2458 @ 310.0 tok/s, decode 256 @ 23.8 tok/s
+     req 3: 20.0 s, prompt 3193 @ 455.9 tok/s, decode 256 @ 27.7 tok/s
+== greedy outputs, --parallel 2 / 4 vs 1 (same text = batching changed nothing)
+   req 0: np1 f1328b31  np2 bc1f4a7f  np4 bc1f4a7f  
+   req 1: np1 4963431e  np2 aaeb2c02  np4 a00a7dd1  
+   req 2: np1 ee71771e  np2 9f2195de  np4 e0761716  
+   req 3: np1 4dd22f33  np2 286e12d4  np4 23c5bdfc  
+== done
