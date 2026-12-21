@@ -595,7 +595,23 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
     // make sure hc_init is in the same graph split as the first layer (-sm tensor)
     ggml_build_forward_expand(gf, res_hc);
 
+    // pipeline-boundary precision test (PIPELINE-PLAN.md): LLAMA_PIPE_CUT="10,20,30" rounds the residual stream entering those
+    // layers to LLAMA_PIPE_PREC (f16 or bf16) and back, as a stage boundary that ships it in that format would; off by default
+    static const std::vector<int> pipe_cut = [] {
+        std::vector<int> v; const char * e = getenv("LLAMA_PIPE_CUT");
+        for (const char * p = e; p && *p; ) { v.push_back(atoi(p)); p = strchr(p, ','); if (p) { ++p; } }
+        return v;
+    }();
+    static const ggml_type pipe_prec = [] {
+        const char * e = getenv("LLAMA_PIPE_PREC");
+        return e && !strcmp(e, "bf16") ? GGML_TYPE_BF16 : e && !strcmp(e, "f16") ? GGML_TYPE_F16 : GGML_TYPE_F32;
+    }();
+
     for (int il = 0; il < n_layer; ++il) {
+        if (pipe_prec != GGML_TYPE_F32 && std::find(pipe_cut.begin(), pipe_cut.end(), il) != pipe_cut.end()) {
+            res_hc = ggml_cast(ctx0, ggml_cast(ctx0, res_hc, pipe_prec), GGML_TYPE_F32);
+            cb(res_hc, "pipe_cut", il);
+        }
         if ((size_t) il < cparams.embeddings_layer_inp.size() && cparams.embeddings_layer_inp[il]) {
             res->t_layer_inp[il] = hc_stream_mean(ctx0, res_hc);
             cb(res->t_layer_inp[il], "layer_inp", il);

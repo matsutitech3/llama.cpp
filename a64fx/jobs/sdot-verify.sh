@@ -1433,6 +1433,20 @@ for k, v in sorted(by.items(), key=lambda kv: -max(kv[1]))[:12]:
     print('     #%-5s %-26s %-16s %-5s %8.2f / %6.2f  %2d' % (k[0], k[1][:26], k[2], k[3], max(v) / 1000, sum(v) / len(v) / 1000, sum(1 for x in v if x > 5)))
 PYEOF
   rm -rf $D ;;
+dsZU)
+  # Pipeline stage-boundary precision (PIPELINE-PLAN.md): the residual stream entering the cut layers is rounded to FP16 or BF16
+  # and back (LLAMA_PIPE_CUT / LLAMA_PIPE_PREC), as a stage boundary shipping it in that format would. KLD vs FP32 (no cut) for
+  # P = 2 / 4 / 5 / 10 stage cuts, (1) prefill path: 4 chunks of 4096, -ub 1024; (2) decode path: -ub 1, 2 chunks of 512 ~35 min
+  D=/tmp/dszu-$$; mkdir -p $D; cat README.md docs/*.md docs/*/*.md 2>/dev/null | head -c 300000 > $D/t.txt
+  run() { local tag=$1 args=$2; local P="$B/bin/llama-perplexity -m $M $PIN -lm mlock -f $D/t.txt $args"
+    env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1200 $P --kl-divergence-base $D/b-$tag.kld > $D/o 2>&1; grep -E "Final estimate" $D/o | tail -n 1 | sed "s/^/   $tag FP32 base  /"
+    for prec in f16 bf16; do for cut in 20 10,20,30 8,16,24,32 4,8,12,16,20,24,28,32,36; do
+      printf "   %-7s %-4s cut %-26s" $tag $prec $cut
+      env GGML_SDOT_NUMA_MOVE=1 LLAMA_PIPE_PREC=$prec LLAMA_PIPE_CUT=$cut timeout -s KILL 1200 $P --kl-divergence-base $D/b-$tag.kld --kl-divergence > $D/o 2>&1
+      grep -E "Mean +KLD|Maximum KLD|Same top p|Mean +PPL\(Q\)/PPL" $D/o | sed 's/  */ /g' | tr '\n' '|'; grep -c "nan" $D/o | sed 's/^/ nan-lines /'; done; done; }
+  run prefill "-c 4096 -b 1024 -ub 1024 --chunks 4"
+  run decode "-c 512 -b 512 -ub 1 --chunks 2"
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
