@@ -1,0 +1,44 @@
+== node fx08.cloud.r-ccs.riken.jp part dsYV commit a80af1d LLIO emulation (GGML_IO_EMU) on all PLE direct reads + bench-dio; dsYU/d
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx08-root xfs, free 411G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_23:42:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-12_23:42:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 774690 s ago)
+== stage: untimed load took 45 s
+== p1 (14000 B), 256 greedy tokens, -c 8192
+   [MB=0] prompt eval time =    5460.82 ms /  4152 tokens (    1.32 ms per token,   760.33 tokens per second)
+   [MB=0] eval time =    2811.98 ms /   255 runs   (   11.03 ms per token,    90.68 tokens per second)
+   [MB=64] prompt eval time =    7091.30 ms /  4152 tokens (    1.71 ms per token,   585.51 tokens per second)
+   [MB=64] eval time =    3741.23 ms /   255 runs   (   14.67 ms per token,    68.16 tokens per second)
+   [MB=256] prompt eval time =    5292.63 ms /  4152 tokens (    1.27 ms per token,   784.49 tokens per second)
+   [MB=256] eval time =    2793.04 ms /   255 runs   (   10.95 ms per token,    91.30 tokens per second)
+   [MB=1024] prompt eval time =    9369.41 ms /  4152 tokens (    2.26 ms per token,   443.14 tokens per second)
+   [MB=1024] eval time =    2826.29 ms /   255 runs   (   11.08 ms per token,    90.22 tokens per second)
+   [MB=0] prompt eval time =    5315.67 ms /  4152 tokens (    1.28 ms per token,   781.09 tokens per second)
+   [MB=0] eval time =    2824.20 ms /   255 runs   (   11.08 ms per token,    90.29 tokens per second)
+   [MB=64] prompt eval time =    8200.19 ms /  4152 tokens (    1.97 ms per token,   506.33 tokens per second)
+   [MB=64] eval time =    2797.42 ms /   255 runs   (   10.97 ms per token,    91.16 tokens per second)
+   [MB=256] prompt eval time =    8054.21 ms /  4152 tokens (    1.94 ms per token,   515.51 tokens per second)
+   [MB=256] eval time =    2781.19 ms /   255 runs   (   10.91 ms per token,    91.69 tokens per second)
+   [MB=1024] prompt eval time =    8690.12 ms /  4152 tokens (    2.09 ms per token,   477.78 tokens per second)
+   [MB=1024] eval time =    2798.54 ms /   255 runs   (   10.97 ms per token,    91.12 tokens per second)
+== p2 (48000 B), 128 greedy tokens, -c 16384
+   [MB=0] prompt eval time =   18614.69 ms / 12689 tokens (    1.47 ms per token,   681.67 tokens per second)
+   [MB=0] eval time =    1463.70 ms /   127 runs   (   11.53 ms per token,    86.77 tokens per second)
+   [MB=64] prompt eval time =   79295.59 ms / 12689 tokens (    6.25 ms per token,   160.02 tokens per second)
+   [MB=64] eval time =   58055.14 ms /   127 runs   (  457.13 ms per token,     2.19 tokens per second)
+   [MB=256] prompt eval time =   18586.53 ms / 12689 tokens (    1.46 ms per token,   682.70 tokens per second)
+   [MB=256] eval time =    1443.84 ms /   127 runs   (   11.37 ms per token,    87.96 tokens per second)
+   [MB=1024] prompt eval time =   26046.52 ms / 12689 tokens (    2.05 ms per token,   487.17 tokens per second)
+   [MB=1024] eval time =    2833.49 ms /   127 runs   (   22.31 ms per token,    44.82 tokens per second)
+   [MB=0] prompt eval time =   18937.36 ms / 12689 tokens (    1.49 ms per token,   670.05 tokens per second)
+   [MB=0] eval time =    1461.92 ms /   127 runs   (   11.51 ms per token,    86.87 tokens per second)
+   [MB=64] prompt eval time =   18558.01 ms / 12689 tokens (    1.46 ms per token,   683.75 tokens per second)
+   [MB=64] eval time =    1443.63 ms /   127 runs   (   11.37 ms per token,    87.97 tokens per second)
+   [MB=256] prompt eval time =   18560.12 ms / 12689 tokens (    1.46 ms per token,   683.67 tokens per second)
+   [MB=256] eval time =    1442.42 ms /   127 runs   (   11.36 ms per token,    88.05 tokens per second)
+   [MB=1024] prompt eval time =   27572.46 ms / 12689 tokens (    2.17 ms per token,   460.21 tokens per second)
+   [MB=1024] eval time =    1641.33 ms /   127 runs   (   12.92 ms per token,    77.38 tokens per second)
+   idle MemAvailable:   27618304 kB
+== done
