@@ -1,0 +1,34 @@
+== node fx09.cloud.r-ccs.riken.jp part dsY2 commit a318683 FA decode: GGML_FA_DEC2 register-blocked 16-key tiles (off by default), 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx09-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_08:26:30 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-18_08:10:02 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:11:24 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-300ad108-770a8b080-6b246c0a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 265367 s ago)
+== stage: untimed load took 44 s
+== test-fa decode cases, GGML_FA_DEC2=1: 22 OK, fails: 0
+   DEC2=0  FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=256 nth=48: 54.1 us per call
+   DEC2=1  FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=256 nth=48: 48.1 us per call
+   DEC2=0  FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=1024 nth=48: 69.1 us per call
+   DEC2=1  FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=1024 nth=48: 57.1 us per call
+   DEC2=0  FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=4352 nth=48: 148.0 us per call
+   DEC2=1  FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=4352 nth=48: 97.0 us per call
+   DEC2=0  FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=8448 nth=48: 247.3 us per call
+   DEC2=1  FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=8448 nth=48: 171.2 us per call
+== tg64 d4096
+   GGML_FA_DEC2=0   78.02 tok/s
+   GGML_FA_DEC2=1   80.86 tok/s
+   GGML_FA_DEC2=0   77.95 tok/s
+   GGML_FA_DEC2=1   81.29 tok/s
+== tg64 d8192
+   GGML_FA_DEC2=0   67.30 tok/s
+   GGML_FA_DEC2=1   68.28 tok/s
+   GGML_FA_DEC2=0   67.89 tok/s
+   GGML_FA_DEC2=1   58.26 tok/s
+== tg64 d8192 DEC2=1, KV interleave
+   LLAMA_KV_INTERLEAVE=0   72.02 tok/s
+   LLAMA_KV_INTERLEAVE=1   72.92 tok/s
+== tg64 d0
+   GGML_FA_DEC2=0   79.81 tok/s
+   GGML_FA_DEC2=1   95.09 tok/s
+== done
