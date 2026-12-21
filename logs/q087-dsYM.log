@@ -1,0 +1,17 @@
+== node fx06.cloud.r-ccs.riken.jp part dsYM commit fb0feb0 q088 dsYN decode budget at d0 (path to 100 tok/s)
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:19 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3023dfe8-770a8b080-6b24743a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 578388 s ago)
+== stage: untimed load took 43 s
+   tg64 d0     97.40 tok/s
+   tg64 d0     96.68 tok/s
+   tg64 d2048  71.39 tok/s
+   tg64 d2048  90.35 tok/s
+   tg64 d4096  88.61 tok/s
+   tg64 d4096  88.61 tok/s
+   tg64 d8192  88.90 tok/s
+   tg64 d8192  88.75 tok/s
+== done
