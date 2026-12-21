@@ -131,3 +131,32 @@ Prompt cache behaviour is unchanged (turn 2 reuses 5557 of 5640 tokens, interlea
 Prefill regression found and fixed on the way. The first candidate (cpu59, b0315b3bb) measured 288-294 tok/s pp2048 against 302-311 for production. Bisect: top-k off 291-293 (not the cause); cpu58 dev baseline 286; tiled ssm_conv off 277-278 and register-tiled indexer off 283-285 (both help, keep); the cause was commit 2ff812b2c (12-16), which keeps FILL and REPEAT on the CPU in hybrid mode (a crash fix for LLAMA_HYBRID_MIN_TOKENS < 32). A build without it measured 317.5 and 319.9. Fix in 0e1ee6a72: pin them to the CPU only when LLAMA_HYBRID_MIN_TOKENS < 32 (the default is 32, so the default path is on the GPU again).
 
 Notes: a 4K decode pair in the cpu60 round read 36.4 (cpu40) against 35.1 (cpu60), a single pair within the run-to-run drift seen in the other pairs; the first candidate round gave 37.7 against 37.0. Absolute decode numbers in this session (39-42 tok/s at depth 0) are below the 44-48 of the morning because of laptop conditions; the install check read 39.9 tok/s. The first attempts at the 32K, KLD and greedy-text jobs crashed (OpenCL kernel build / image allocation failed) while the user's llmx server held about 30 GB; they passed after llmx was stopped.
+
+## Resident q8_0 dense weights (prefill) and A64FX-derived decode ideas (2026-12-21 afternoon)
+
+Installed build: cpu60. All A/B runs interleaved in the dev loop on the same laptop state. The laptop ran about 12% slower than in the morning (decode 34-35 tok/s at depth 0 instead of 39), so only ratios are meaningful.
+
+### Prefill: dense iq4_nl weights stored as q8_0 (test copy, production untouched)
+Test model: attn_qkv_gate, attn_q, attn_output, ssm_out and ffn_{gate,up,down}_shexp (200 tensors, 778.6 MB as iq4_nl) requantized to q8_0 with `llama-swap-tensor` (patches/swap-tensor.cpp); model grows by 0.69 GB.
+
+| Test | iq4_nl production model | dense q8_0 copy |
+|---|---|---|
+| pp2048 depth 0 (tok/s, 2 runs interleaved) | 295.2, 295.3 | 307.9, 309.6 (+4.6%) |
+| decode depth 0 (tok/s) | 34.1 | 28.8 (-15%) |
+| KLD vs reference (limit 0.00737) | 0.006139 | 0.007355 |
+
+Result: +4.6% prefill for +0.7 GB. Not worth a prefill-only shadow copy: the gain is below the 8% effort bar, and the KLD is at the limit. The conversion recomputed the block scale (dequantize, then quantize); an exact conversion (same fp16 scale, int8 q = kvalues[idx], which fits in +-127) would be lossless and should remove the KLD increase, but it does not change the speed.
+
+### Decode ideas from the A64FX port (no quality trade-off)
+Profile of one decode token on cpu60 (thread 0, depth 0): compute 20.4 ms + barrier wait 5.6 ms. iq4_nl dense matmul 6.5 + 1.9 wait, iq4_nl MoE 4.2 + 1.0, lm_head q6_K 3.2, q6_K MoE 1.2, gated delta net 1.1, router f32 0.7, everything else (UNARY, HC, RMS_NORM, ADD, MUL, SCALE, ARGSORT, ...) about 3 ms. The CPU backend already runs tiny ops in serial segments, fuses RMS_NORM+MUL and GDN+state copy, and prefetches weights with a fixed chunk schedule.
+
+| Build | Change | depth 0, tok/s, interleaved vs cpu60 |
+|---|---|---|
+| c61 | per-thread quantization of the activation row in the repack matmul (drops the barrier after thread 0 quantized it) | 34.4, 35.2 vs 34.1, 34.3 (+1.7%, noise) |
+| c62 | c61 plus the same for MUL_MAT_ID | 34.5, 34.7 vs 34.7, 35.0 (-0.7%) |
+| c63 | fused 7-ADD expert sum (bit-identical, serial segments) plus partial_sort for the MoE top-8 argsort | 35.3, 34.3, 35.1, 34.6 vs 35.2, 34.9, 34.3, 31.1(outlier) ; mean 34.8 vs 34.8 |
+| c61, c62 depth 32K | | 30.0 vs 30.9, 29.9 vs 29.6 (no change) |
+
+Nothing reaches the +1.5% gate. The op profile explains why: removing a barrier moves time from compute to wait, so the wait is load imbalance between threads and not barrier latency. The ops removed (ADD 0.32 ms, ARGSORT 0.23 ms per token) are about 2% of a token together and below run-to-run noise (sd about 1.5% per run). The diff is kept in patches/c61-c63-no-gain.diff and is not in exp-smalln.
+
+Remaining decode headroom is in memory streaming efficiency (matmuls read 115-136 GB/s against a measured 170 GB/s CPU ceiling) and in the quality-trade-off items (q6_K/q8_0 expert layers 1.4 ms, f32 router 0.4 ms, lm_head q5_K).

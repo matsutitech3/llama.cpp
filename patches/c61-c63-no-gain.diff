@@ -1,0 +1,236 @@
+diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
+index a59443a42..1c5a43da7 100644
+--- a/ggml/src/ggml-cpu/ggml-cpu.c
++++ b/ggml/src/ggml-cpu/ggml-cpu.c
+@@ -3902,6 +3902,45 @@ static bool ggml_cpu_serial_ok(const struct ggml_tensor * n) {
+     return true;
+ }
+ 
++// ---- ADD chain fusion (GGML_CPU_ADD_CHAIN=0 disables): the MoE expert sum is a chain of n_expert_used-1 ADDs over rows of the same
++// tensor. Run in the serial tiny-op segments, as one pass with the same left-to-right order, so the result is bit-identical. ----
++static int ggml_cpu_add_chain_len(const struct ggml_cgraph * cgraph, int i, int end) {
++    static int on = -1;
++    if (on < 0) { const char * e = getenv("GGML_CPU_ADD_CHAIN"); on = !(e && atoi(e) == 0); }
++    if (!on || ggml_cpu_disable_fusion) { return 0; }
++    const int n = 7;
++    if (i + n - 1 > end || i + n > cgraph->n_nodes) { return 0; }
++    const enum ggml_op ops[7] = { GGML_OP_ADD, GGML_OP_ADD, GGML_OP_ADD, GGML_OP_ADD, GGML_OP_ADD, GGML_OP_ADD, GGML_OP_ADD };
++    if (!ggml_can_fuse(cgraph, i, ops, n)) { return 0; }
++    for (int j = 0; j < n; j++) {
++        const struct ggml_tensor * nd = cgraph->nodes[i + j];
++        if ((nd->flags & GGML_TENSOR_FLAG_COMPUTE) == 0 || nd->type != GGML_TYPE_F32) { return 0; }
++        if (j > 0 && nd->src[0] != cgraph->nodes[i + j - 1]) { return 0; }
++        for (int k = (j > 0 ? 1 : 0); k < 2; k++) {
++            const struct ggml_tensor * sj = nd->src[k];
++            if (sj->type != GGML_TYPE_F32 || !ggml_is_contiguous(sj) || !ggml_are_same_shape(sj, nd)) { return 0; }
++        }
++        if (!ggml_is_contiguous(nd)) { return 0; }
++    }
++    return n;
++}
++
++static void ggml_cpu_add_chain_run(const struct ggml_cgraph * cgraph, int i, int n) {
++    const struct ggml_tensor * first = cgraph->nodes[i];
++    const struct ggml_tensor * last  = cgraph->nodes[i + n - 1];
++    const float * src[8];
++    src[0] = (const float *) first->src[0]->data;
++    src[1] = (const float *) first->src[1]->data;
++    for (int j = 1; j < n; j++) { src[j + 1] = (const float *) cgraph->nodes[i + j]->src[1]->data; }
++    float * out = (float *) last->data;
++    const int64_t ne = ggml_nelements(last);
++    for (int64_t x = 0; x < ne; x++) {
++        float acc = src[0][x] + src[1][x];
++        for (int j = 2; j <= n; j++) { acc += src[j][x]; }
++        out[x] = acc;
++    }
++}
++
+ // ---- graph trace (GGML_CPU_TRACE=N): thread 0 prints every node of the N-th large graph it computes, once ----
+ static void ggml_cpu_trace_graph(const struct ggml_cgraph * cgraph) {
+     static int target = -1, seen = 0;
+@@ -3998,6 +4037,15 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
+                     if (ggml_op_is_empty(nd->op) || (nd->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) { continue; }
+                     const int64_t t0 = g_prof_on ? ggml_time_us() : 0;
+                     ggml_crash_cpu_nodes[state->ith & 63] = nd;
++                    if (nd->op == GGML_OP_ADD) {
++                        const int ch = ggml_cpu_add_chain_len(cgraph, i, end);
++                        if (ch > 0) {
++                            ggml_cpu_add_chain_run(cgraph, i, ch);
++                            if (t0) { struct prof_ent * pe = ggml_prof_get(cgraph->nodes[i + ch - 1]); prof_seg_end = ggml_time_us(); pe->comp_us += (double)(prof_seg_end - t0); pe->n++; }
++                            i += ch - 1;
++                            continue;
++                        }
++                    }
+                     ggml_compute_forward(&p1, nd);
+                     if (t0) { struct prof_ent * pe = ggml_prof_get(nd); prof_seg_end = ggml_time_us(); pe->comp_us += (double)(prof_seg_end - t0); pe->n++; }
+                 }
+diff --git a/ggml/src/ggml-cpu/ops.cpp b/ggml/src/ggml-cpu/ops.cpp
+index 9b84f63a7..5e8b141ee 100644
+--- a/ggml/src/ggml-cpu/ops.cpp
++++ b/ggml/src/ggml-cpu/ops.cpp
+@@ -8858,6 +8858,8 @@ static void ggml_compute_forward_argsort_f32(
+     const int64_t nr = ggml_nrows(src0);
+ 
+     ggml_sort_order order = (ggml_sort_order) ggml_get_op_params_i32(dst, 0);
++    static const bool partial_ok = [] { const char * e = getenv("GGML_CPU_ARGSORT_PARTIAL"); return !(e && atoi(e) == 0); }();
++    const int32_t topk = partial_ok ? ggml_get_op_params_i32(dst, 1) : 0;
+ 
+     for (int64_t i = ith; i < nr; i += nth) {
+         const float * src_data = (float *)((char *) src0->data + i*nb01);
+@@ -8874,7 +8876,11 @@ static void ggml_compute_forward_argsort_f32(
+                 break;
+ 
+             case GGML_SORT_ORDER_DESC:
+-                std::sort(dst_data, dst_data + ne0, cmp_argsort<GGML_SORT_ORDER_DESC>{src_data});
++                if (topk > 0 && topk < ne0) {
++                    std::partial_sort(dst_data, dst_data + topk, dst_data + ne0, cmp_argsort<GGML_SORT_ORDER_DESC>{src_data});
++                } else {
++                    std::sort(dst_data, dst_data + ne0, cmp_argsort<GGML_SORT_ORDER_DESC>{src_data});
++                }
+                 break;
+ 
+             default:
+diff --git a/ggml/src/ggml-cpu/repack.cpp b/ggml/src/ggml-cpu/repack.cpp
+index 749f0c89c..cbf1e89ab 100644
+--- a/ggml/src/ggml-cpu/repack.cpp
++++ b/ggml/src/ggml-cpu/repack.cpp
+@@ -4615,6 +4615,17 @@ static inline bool ggml_repack_use_tail_gemm(int64_t ne11, int64_t ne12) {
+     return ne12 == 1 && ne11 < 8 && tail >= ggml_repack_tail_min();
+ }
+ 
++// Single-row decode: every thread quantizes the whole (small) src1 row into a private buffer, which removes the barrier between the
++// quantization (formerly done by thread 0 alone) and the matmul. GGML_REPACK_PRIVATE_SRC1=1 enables it (default off: no measurable gain on Snapdragon).
++static inline bool ggml_repack_private_src1_ok(int64_t ne11, int64_t ne12, int64_t ne10) {
++    static const bool on = [] { const char * e = getenv("GGML_REPACK_PRIVATE_SRC1"); return e && atoi(e) == 1; }();
++    return on && ne11 == 1 && ne12 == 1 && ne10 <= 16384;
++}
++
++static inline bool ggml_repack_private_id_ok(int64_t ne10, int64_t ne11, int64_t ne12) {
++    return ggml_repack_private_src1_ok(1, 1, 1) && ne12 == 1 && ne10 * ne11 <= 8192;
++}
++
+ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PARAM_TYPE> class tensor_traits : public tensor_traits_base {
+   public:
+     int64_t nb_cols() const override { return NB_COLS; }
+@@ -4624,13 +4635,16 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
+     }
+   private:
+ 
+-    bool work_size(int /* n_threads */, const struct ggml_tensor * op, size_t & size) override {
++    bool work_size(int n_threads, const struct ggml_tensor * op, size_t & size) override {
+         // not realy a GGML_TYPE_Q8_0 but same size.
+         switch (op->op) {
+             case GGML_OP_MUL_MAT:
+                 {
+                     size = ggml_row_size(PARAM_TYPE, ggml_nelements(op->src[1]));
+                     size += 3 * ggml_row_size(PARAM_TYPE, op->src[1]->ne[0]); // padding rows of the tail group
++                    if (ggml_repack_private_src1_ok(op->src[1]->ne[1], op->src[1]->ne[2], op->src[1]->ne[0])) {
++                        size = GGML_PAD(size, 64) + (size_t) n_threads * GGML_PAD(ggml_row_size(PARAM_TYPE, op->src[1]->ne[0]), 64);
++                    }
+                     return true;
+                 }
+             case GGML_OP_MUL_MAT_ID:
+@@ -4645,6 +4659,11 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
+ 
+                     size += sizeof_mmid_row_mapping*ne02*(ne12 + 1);
+ 
++                    if (ggml_repack_private_id_ok(op->src[1]->ne[0], op->src[1]->ne[1], ne12)) {
++                        const size_t per = GGML_PAD(GGML_PAD(ggml_row_size(PARAM_TYPE, ggml_nelements(op->src[1])), sizeof(int64_t)) + sizeof_mmid_row_mapping*ne02*(ne12 + 1), 64);
++                        size = GGML_PAD(size, 64) + (size_t) n_threads * per;
++                    }
++
+                     return true;
+                 }
+             default:
+@@ -4774,6 +4793,30 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
+ 
+         const ggml_from_float_t from_float = ggml_get_type_traits_cpu(PARAM_TYPE)->from_float;
+ 
++        // single-row decode with the fixed chunk schedule: private per-thread src1 copy, no barrier before the matmul
++        if (ggml_repack_private_src1_ok(ne11, ne12, ne10) && ggml_cpu_lookahead_on()) {
++            const size_t stride = GGML_PAD(nbw1, 64);
++            const size_t base   = GGML_PAD(nbw2 * ne12 + 3 * nbw1, 64);
++            if (params->wsize >= base + (size_t) nth * stride) {
++                char * mine = wdata + base + (size_t) ith * stride;
++                ggml_get_type_traits_cpu(PARAM_TYPE)->from_float((const float *) src1->data, (void *) mine, ne10);
++
++                ggml_compute_params pp = *params;
++                pp.wdata = mine;
++                pp.wsize = nbw1;
++
++                int64_t nchunk0p, dr0p;
++                ggml_repack_mm_chunks(ggml_nrows(op->src[0]), nth, NB_COLS, ggml_is_numa(), nchunk0p, dr0p);
++                for (int64_t c = ith; c < nchunk0p; c += nth) {
++                    int64_t s0, s1;
++                    ggml_repack_mm_chunk_rows(c, dr0p, ggml_nrows(op->src[0]), ne01, NB_COLS, s0, s1);
++                    if (s0 >= s1) { continue; }
++                    forward_mul_mat_one_chunk(&pp, dst, s0, s1, 0, ne11);
++                }
++                return;
++            }
++        }
++
+         // INFO: Quantization is done in planes to avoid extra complexity in chunking.
+         // Flattening dimensions not multiple of INTER_SIZE would require extra handling depending on how
+         // the planes are broadcast.
+@@ -4914,6 +4957,19 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
+                 );
+ 
+         auto * wdata          = (char *)params->wdata;
++
++        // single-token decode: each thread quantizes src1 and builds the expert mapping privately, no barrier before the matmuls
++        bool priv = false;
++        if (ggml_repack_private_id_ok(ne10, ne11, ne12) && ggml_cpu_lookahead_on()) {
++            const size_t shared = GGML_PAD(GGML_PAD(nbw3, sizeof(int64_t)) + n_as*(ne12 + 1)*sizeof(mmid_row_mapping), 64);
++            const size_t per    = shared;
++            // the shared region sizes used by work_size() above (size before the private part) are padded the same way
++            const size_t base   = GGML_PAD(GGML_PAD(nbw3, sizeof(int64_t)) + n_as*(ne12 + 1)*sizeof(mmid_row_mapping), 64);
++            if (params->wsize >= base + (size_t) nth * per) {
++                wdata = (char *) params->wdata + base + (size_t) ith * per;
++                priv  = true;
++            }
++        }
+         auto * wdata_src1_end = (char *)wdata + GGML_PAD(nbw3, sizeof(int64_t));
+ 
+         // total of [n_as][ne12 + 1] elements of type mmid_row_mapping (2*int32_t = int64_t)
+@@ -4922,7 +4978,7 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
+ 
+         // src1: float32 => param type
+         for (int64_t i12 = 0; i12 < ne12; ++i12) {
+-            for (int64_t i11 = ith; i11 < ne11; i11 += nth) {
++            for (int64_t i11 = priv ? 0 : ith; i11 < ne11; i11 += priv ? 1 : nth) {
+                 from_float((float *)((char *) src1->data + i12 * nb12 + i11 * nb11),
+                            (void *)               (wdata + i12 * nbw2 + i11 * nbw1),
+                            ne10);
+@@ -4931,7 +4987,7 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
+ 
+ #define MMID_MATRIX_ROW(row_id, i1) matrix_rows[(row_id) * ne12 + (i1)]
+ 
+-        if (ith == 0) {
++        if (ith == 0 || priv) {
+             // initialize matrix_row_counts
+             memset(matrix_row_counts, 0, n_as * sizeof(int64_t));
+ 
+@@ -4954,7 +5010,9 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
+             }
+         }
+ 
+-        ggml_barrier(params->threadpool);
++        if (!priv) {
++            ggml_barrier(params->threadpool);
++        }
+ 
+         // compute each matrix multiplication in sequence
+         for (int cur_a = 0; cur_a < n_as; ++cur_a) {
+diff --git a/ggml/src/ggml.c b/ggml/src/ggml.c
+index dff1f3197..14a9b22f6 100644
+--- a/ggml/src/ggml.c
++++ b/ggml/src/ggml.c
+@@ -5471,6 +5471,7 @@ struct ggml_tensor * ggml_argsort_top_k(
+     GGML_ASSERT(a->ne[0] >= k);
+ 
+     struct ggml_tensor * result = ggml_argsort(ctx, a, GGML_SORT_ORDER_DESC);
++    ggml_set_op_params_i32(result, 1, k);   // only the first k entries are read: backends may leave the rest unsorted
+ 
+     result = ggml_view_4d(ctx, result,
+                 k, result->ne[1], result->ne[2], result->ne[3],
