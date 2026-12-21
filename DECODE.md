@@ -171,3 +171,9 @@ Test models: `exp4` = all q6_K and q8_0 expert tensors requantized to iq4_nl (no
 | routbf16 | 0.011541 | 38.81, 38.64 | 313.3 |
 
 Both fail the KLD rule (+49% and +88% over production), so no further timing was run: the decode gains (about +3-5%, inside the noise of the production pair) cannot be used. The q6_K/q8_0 expert layers are there for a reason (they were chosen per layer), and the f32 router matters more than its size suggests: rounding its logits to bf16 changes expert selection. Both ideas are rejected; production recipe stays iq4nl-d4 with the f32 router and the mixed expert types.
+
+### A64FX chunked-GDN prefill: assessed, not built (2026-12-21 evening)
+The A64FX port lists a chunked gated-delta-net prefill as its largest remaining prefill item. Laptop GPU profile (pp2048, ub 1024, current source, prof3/ub1024): total 12.59 s; dense cpul GEMM 38.8%, MoE cpul GEMM 28.8%, gated_delta_net 9.1% (120 calls, 9.58 ms each, about 0.45 TFLOPS effective), every other kernel under 2.3%. Even a 2x faster GDN saves at most 4.5% of GPU time at depth 0 and less at depth (the recurrence cost is depth independent while attention grows), below the 8% effort bar and a high-risk new OpenCL kernel. The small ops that fusion could touch (rms_norm_mul, hc_pre/post, quant_a, moe_reorder) sum to about 9% and a fusion saves a fraction of that (about 1.6% for norm+quantize). Not built. The other A64FX items (PLE row cache, LLIO emulation, NUMA interleave, MoE engine node, CMG barrier) are Fugaku-specific or already measured here.
+
+### Core switch ON, decode depth 0 (cpu60, high performance mode, 22:32 JST, AC 79%)
+llama-core-switch window ON (Office/Chrome/Edge/... pinned to cores 0-5): tg 45.51, 45.04, 45.19 tok/s (sd 0.24-0.37 within run). Earlier the same day in high performance mode with the switch OFF: 43.77, 41.68, 42.77. Cross-time comparison (+5.6%), not interleaved; an interleaved ON/OFF pair needs the window toggled by hand.
