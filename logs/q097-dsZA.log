@@ -1,0 +1,91 @@
+== node fx04.cloud.r-ccs.riken.jp part dsZA commit fc31b61 SSD-PLAN step 9: RDMA PLE server
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 350G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_08:26:05 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_16:24:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 718846 s ago)
+== stage: untimed load took 43 s
+== HCA
+   hca_id:	mlx5_0
+   	transport:			InfiniBand (0)
+   	fw_ver:				16.35.3006
+   	vendor_part_id:			4119
+   		port:	1
+   			state:			PORT_ACTIVE (4)
+   			active_mtu:		4096 (5)
+   			link_layer:		InfiniBand
+   		State: Active
+   		Rate: 100
+   		Base lid: 80
+   		Link layer: InfiniBand
+   	max_mr_size:			0xffffffffffffffff
+   	max_qp:				131072
+   	max_qp_wr:			32768
+   	max_cqe:			4194303
+   	max_qp_rd_atom:			16
+   	general_odp_caps:
+   	rc_odp_caps:
+   	uc_odp_caps:
+   	ud_odp_caps:
+   	xrc_odp_caps:
+== headers / libs
+   -rw-r--r--. 1 root root  96425 Oct 23  2024 /usr/include/infiniband/verbs.h
+   lrwxrwxrwx. 1 root root     15 Jun 30  2025 /usr/lib64/libibverbs.so -> libibverbs.so.1
+   lrwxrwxrwx. 1 root root     23 Jun 30  2025 /usr/lib64/libibverbs.so.1 -> libibverbs.so.1.14.54.0
+   -rwxr-xr-x. 1 root root 139288 Jun 30  2025 /usr/lib64/libibverbs.so.1.14.54.0
+   lrwxrwxrwx. 1 root root     12 Jun 30  2025 /usr/lib64/libmlx5.so -> libmlx5.so.1
+   lrwxrwxrwx. 1 root root     20 Jun 30  2025 /usr/lib64/libmlx5.so.1 -> libmlx5.so.1.25.54.0
+   -rwxr-xr-x. 1 root root 474536 Jun 30  2025 /usr/lib64/libmlx5.so.1.25.54.0
+   rpm ucx-knem-1.18.0-1.2410068.aarch64
+   rpm mpich-devel-4.1.1-1.el8.aarch64
+   rpm ucx-ib-1.18.0-1.2410068.aarch64
+   rpm openmpi-4.1.7rc1-1.2410325.aarch64
+   rpm ucx-devel-1.18.0-1.2410068.aarch64
+   rpm mpich-4.1.1-1.el8.aarch64
+   rpm libibverbs-2410mlnx54-1.2410068.aarch64
+   rpm rdma-core-2410mlnx54-1.2410068.aarch64
+   rpm ucx-rdmacm-1.18.0-1.2410068.aarch64
+   rpm ucx-xpmem-1.18.0-1.2410068.aarch64
+   rpm libibverbs-utils-2410mlnx54-1.2410068.aarch64
+   rpm perftest-24.10.0-0.95.g370212b.2410325.aarch64
+   rpm ucx-cma-1.18.0-1.2410068.aarch64
+   rpm mpitests_openmpi-3.2.24-2ffc2d6.2410068.aarch64
+   rpm ucx-1.18.0-1.2410068.aarch64
+   rpm ucx-ib-mlx5-1.18.0-1.2410068.aarch64
+   rpm rdma-core-devel-2410mlnx54-1.2410068.aarch64
+== tools
+   ib_read_lat  /usr/bin/ib_read_lat
+   ib_read_bw   /usr/bin/ib_read_bw
+   ib_send_lat  /usr/bin/ib_send_lat
+   mpicc        -
+   mpirun       -
+   mpiexec      -
+   ucx_info     /usr/bin/ucx_info
+   fi_info      /usr/bin/fi_info
+   mod ------------------------ /usr/share/Modules/modulefiles ------------------------
+   mod dot  module-git  module-info  modules  null  use.own  
+   mod 
+   mod ---------------------------- /usr/share/modulefiles ----------------------------
+   mod mpi/mpich-aarch64  pmi/pmix-aarch64  
+   mod 
+   mod ------------------------- /cloud_opt/modulefiles/fx700 -------------------------
+   mod FJSVstclanga/1.0.30.01  
+== net
+   lo               UNKNOWN        127.0.0.1/8 ::1/128 
+   eno1             UP             10.129.1.4/18 fe80::2ed4:44ff:fece:8abc/64 
+   ib0              UP             10.129.65.4/18 fe80::e42:a103:10:8aec/64 
+== slurm
+   PARTITION AVAIL NODES STATE NODELIST
+   fx700 up 18 allocated fx[00-17]
+   fx700 up 13 idle fx[18-30]
+   slurm 24.05.8
+== loopback RDMA read latency (same HCA), 64 / 512 / 4096 B
+    64      2000          3.27           10.13        3.31     	       3.32        	0.00   		3.41    		3.68   
+    512     2000          3.42           12.48        3.46     	       3.48        	0.00   		3.64    		3.86   
+    4096    2000          4.28           12.56        4.31     	       4.33        	0.00   		4.49    		4.56   
+== loopback RDMA read bandwidth, 512 B, QD 128
+    512        20000            1190.93            1165.15		     2.386222
+== done
