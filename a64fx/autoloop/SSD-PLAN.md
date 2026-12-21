@@ -119,3 +119,15 @@ FX700 emulation: InfiniBand verbs RDMA_READ on RC QPs (same one-sided pattern as
 - dsZG RDMA after the lock: real text 486.0 / 541.2 prefill, 90.4 / 91.1 decode (no failure); llama-bench pp8192 770.6, tg64
   98.9; 3 clients at once: 771.3 / 98.5 (node 1) vs 770.6 / 98.9 alone; nodes 2-3 581 / 549 vs 558 / 537 alone: one server
   feeds 3 clients with no loss. Remote real-text prefill is below local (784.7 in dsYS): dsZM compares them directly.
+
+### q101 dsZD, q102 dsZL / dsZN (dsZM running)
+- dsZD RPC: 1 node pp4096 843.2, pp16384 620.8, pp65536 527.4 (PSPARSE), tg64 d0 98.7; 2 stages: pp512 16.0 tok/s, then the
+  rpc-server segfaulted on prefill ("Remote RPC server crashed"): likely the GGML_OP_CUSTOM nodes (hc_mix_engine etc.) whose
+  op_params hold a function pointer, meaningless in another process. Decode at depth 8k on 2 stages ran (92.2 / 91.3).
+  Alloc on 2 stages: 512k OK, 1M fails (client 5 GiB CPU buffer). RPC pipeline needs the custom ops as real ggml ops or kept
+  on the client: deferred; the RDMA PLE server + 1 node per user is the Fugaku service path for now.
+- dsZL: 2-sequence prefill graph 6.29 s: FLASH_ATTN_EXT 5.09 s (81%), 509 ms per call: the KV cache is per stream (non-unified),
+  q / k / v ne[3] = 2, and the SVE kernel required ne[3] = 1 -> stock kernel. Fixed (1d992aa): FA runs each stream in turn;
+  test-fa FA_STREAMS=2 OK (prefill, decode) under the emulator. Verification + llama-server in q103 dsZO.
+- dsZN: at depth 32k the cache_v / cache_idx_k SET_ROWS nodes take 20.0 or 30.0 ms on their slowest thread (mean ~5 ms): 10 ms
+  quanta point at preemption or THP first-touch compaction. q103 dsZP: THP settings and vmstat, NUMA_MOVE 0, AHEAD 0 arms.
