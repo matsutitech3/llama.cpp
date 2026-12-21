@@ -36,3 +36,21 @@ Reading: latency alone costs little (200 -> 500 us: -3 tok/s decode); the per-no
 (1800 IOPS: 8.9 ms on top of 10.7 ms). Levers, in order: fewer reads per token (row cache on real text, dsYY; co-located heads
 if the PLE head vocab sizes allow, dsYX metadata); issue decode reads earlier so they overlap compute (INLINE / ASYNC, dsYX);
 reader on an assistant core (Fugaku has them, FX700 not); job placement: fewer PLE-reading nodes per BoB.
+
+## Step 9: PLE table server, one-sided RDMA (user direction 2026-12-21 23:31)
+
+Design (Fugaku): one node per BoB (16 nodes) keeps the 10.7 GiB PLE table in its HBM (32 GB) and registers it; the other
+nodes read rows with one-sided RDMA GET over TofuD (0.49 us one-way put latency, 6 RDMA engines, 40.8 GB/s injection per
+node). No CPU on the server per request, no SSD on the path, no PLE memory on the clients (their memory stays for context).
+Load: 15 clients x ~14k rows/s at prefill rates ~= 220k GETs/s, < 60 MB/s even at 256 B per row: far below link and HBM limits.
+Expected vs local NVMe: decode gather 389-442 us -> a few us (~ +4%: ~102 tok/s at d0, assumption: rest of the step unchanged);
+prefill gather 55 ms per 1024-token ubatch -> < 1 ms (~ +5% at pp4096).
+
+FX700 emulation: InfiniBand verbs RDMA_READ on RC QPs (same one-sided pattern as uTofu get).
+- `ggml/src/ggml-rows-remote.c`: GGML_ROWS_REMOTE=host:port; every direct PLE read (ggml_io_setup / submit / getevents /
+  pread) becomes an RDMA read into a registered bounce slot; one QP per AIO context and per pread thread. Built when
+  libibverbs is found (GGML_NO_RDMA=ON to skip).
+- `a64fx/tools/ple-server.cpp`: loads the PLE range into DRAM, registers it, hands out QPs over TCP, then only sleeps.
+- Parts: `part@N` in autoqueue = N-node job. q097: dsZA probe (HCA, verbs, perftest loopback latency), dsZB@2 local vs remote
+  (bench-dio, md5, tg64, pp2048/4096/8192, real text).
+- Next: multi-client load (several client nodes on one server), then a uTofu backend for Fugaku with the same entry points.
