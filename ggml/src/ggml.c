@@ -867,9 +867,103 @@ static void ggml_file_rows_prefetch_impl(const void * base, size_t row_bytes, si
     pthread_mutex_unlock(&g_rg_mu);
 }
 
+// Inline row reads (decode): the caller submits the token's rows with Linux AIO at input time and returns at once; there is no
+// read-ahead thread (on FX700 every core runs a compute thread, so an extra thread preempts one of them). The gather reaps the
+// completions it needs (io_getevents) when it gets to them; with the gather placed in its layer (LLAMA_PLE_ASYNC=1) the reads
+// overlap the layers before it. Rows in the persistent cache are not read. One outstanding batch of up to 256 rows.
+enum { GGML_RI_MAX = 256, GGML_RI_SLOT = 8192 };
+static struct {
+    aio_context_t     ctx;
+    int               state;                 // 0 untried, 1 ready, -1 unavailable
+    uint8_t         * buf;
+    int               n, pending;
+    size_t            rb;
+    uintptr_t         addr[GGML_RI_MAX];
+    uint32_t          rel[GGML_RI_MAX];
+    _Atomic uint8_t   ready[GGML_RI_MAX];   // 1 landed, 2 failed
+    struct iocb       cb[GGML_RI_MAX];
+    pthread_mutex_t   mu;
+} g_ri = { 0, 0, NULL, 0, 0, 0, {0}, {0}, {0}, {{0}}, PTHREAD_MUTEX_INITIALIZER };
+
+void ggml_file_rows_submit(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n) {
+    if (n <= 0 || row_bytes == 0 || row_bytes > 4096) return;
+    uint64_t off0 = 0;
+    const int fd = ggml_file_range_find(base, &off0);
+    if (fd < 0) return;
+    pthread_mutex_lock(&g_ri.mu);
+    if (g_ri.state == 0) {
+        g_ri.state = -1;
+        if (syscall(SYS_io_setup, GGML_RI_MAX, &g_ri.ctx) == 0 && posix_memalign((void **) &g_ri.buf, 4096, (size_t) GGML_RI_MAX * GGML_RI_SLOT) == 0) g_ri.state = 1;
+    }
+    if (g_ri.state != 1) { pthread_mutex_unlock(&g_ri.mu); return; }
+    // drain the previous batch (normally long complete)
+    while (g_ri.pending > 0) {
+        struct io_event ev[GGML_RI_MAX];
+        const long r = syscall(SYS_io_getevents, g_ri.ctx, (long) g_ri.pending, (long) g_ri.pending, ev, NULL);
+        if (r <= 0) { if (r < 0 && errno == EINTR) continue; g_ri.state = -1; break; }
+        g_ri.pending -= (int) r;
+    }
+    g_ri.n = 0;
+    if (g_ri.state != 1) { pthread_mutex_unlock(&g_ri.mu); return; }
+    ggml_pc_init();
+    struct iocb * cbp[GGML_RI_MAX];
+    int m = 0;
+    for (int64_t i = 0; i < n && m < GGML_RI_MAX; i++) {
+        const uintptr_t a = (uintptr_t) base + (uintptr_t) rows[i] * row_stride;
+        if (ggml_pc_get(a, 0)) continue;
+        int dup = 0; for (int k = 0; k < m; k++) if (g_ri.addr[k] == a) { dup = 1; break; }
+        if (dup) continue;
+        const uint64_t off = off0 + (uint64_t) (a - (uintptr_t) base);
+        const uint64_t lo = off & ~(uint64_t) 4095, hi = (off + row_bytes + 4095) & ~(uint64_t) 4095;
+        if (hi - lo > GGML_RI_SLOT) continue;
+        memset(&g_ri.cb[m], 0, sizeof(g_ri.cb[m]));
+        g_ri.cb[m].aio_fildes = (uint32_t) fd; g_ri.cb[m].aio_lio_opcode = IOCB_CMD_PREAD;
+        g_ri.cb[m].aio_buf = (uint64_t) (uintptr_t) (g_ri.buf + (size_t) m * GGML_RI_SLOT);
+        g_ri.cb[m].aio_nbytes = hi - lo; g_ri.cb[m].aio_offset = (int64_t) lo; g_ri.cb[m].aio_data = (uint64_t) m;
+        g_ri.addr[m] = a; g_ri.rel[m] = (uint32_t) (off - lo);
+        atomic_store_explicit(&g_ri.ready[m], 0, memory_order_relaxed);
+        cbp[m] = &g_ri.cb[m]; m++;
+    }
+    int sub = 0;
+    while (sub < m) { const long r = syscall(SYS_io_submit, g_ri.ctx, (long) (m - sub), cbp + sub); if (r <= 0) break; sub += (int) r; }
+    for (int k = sub; k < m; k++) atomic_store_explicit(&g_ri.ready[k], 2, memory_order_relaxed);   // not submitted: gather reads
+    g_ri.rb = row_bytes; g_ri.pending = sub;
+    atomic_thread_fence(memory_order_release);
+    g_ri.n = m;
+    pthread_mutex_unlock(&g_ri.mu);
+}
+
+// the inline batch's copy of a row: waits for its read (reaping completions for any thread), or NULL if not requested / failed
+static const void * ggml_ri_get(uintptr_t a) {
+    const int n = g_ri.n;
+    if (n <= 0) return NULL;
+    int s = -1;
+    for (int k = 0; k < n; k++) if (g_ri.addr[k] == a) { s = k; break; }
+    if (s < 0) return NULL;
+    uint8_t st = atomic_load_explicit(&g_ri.ready[s], memory_order_acquire);
+    if (st == 0) {
+        pthread_mutex_lock(&g_ri.mu);
+        while ((st = atomic_load_explicit(&g_ri.ready[s], memory_order_acquire)) == 0 && g_ri.pending > 0) {
+            struct io_event ev[GGML_RI_MAX];
+            const long r = syscall(SYS_io_getevents, g_ri.ctx, 1L, (long) g_ri.pending, ev, NULL);
+            if (r <= 0) { if (r < 0 && errno == EINTR) continue; break; }
+            for (long j = 0; j < r; j++) {
+                const int k = (int) ev[j].data;
+                const int ok = ev[j].res == (int64_t) g_ri.cb[k].aio_nbytes;
+                if (ok) ggml_file_rows_cache_put((const void *) g_ri.addr[k], g_ri.buf + (size_t) k * GGML_RI_SLOT + g_ri.rel[k], g_ri.rb);
+                atomic_store_explicit(&g_ri.ready[k], ok ? 1 : 2, memory_order_release);
+            }
+            g_ri.pending -= (int) r;
+        }
+        pthread_mutex_unlock(&g_ri.mu);
+    }
+    return st == 1 ? (const void *) (g_ri.buf + (size_t) s * GGML_RI_SLOT + g_ri.rel[s]) : NULL;
+}
+
 const void * ggml_file_rows_cache_get(const void * row_addr) {
     ggml_pc_init();
-    return ggml_pc_get((uintptr_t) row_addr, 1);
+    const void * c = ggml_pc_get((uintptr_t) row_addr, 1);
+    return c ? c : ggml_ri_get((uintptr_t) row_addr);
 }
 
 const void * ggml_file_rows_cached(const void * row_addr) {
@@ -913,6 +1007,7 @@ void ggml_file_rows_prefetch_now(const void * base, size_t row_bytes, size_t row
 const void * ggml_file_rows_cached(const void * row_addr) { (void) row_addr; return NULL; }
 void ggml_file_rows_cache_put(const void * row_addr, const void * data, size_t row_bytes) { (void) row_addr; (void) data; (void) row_bytes; }
 const void * ggml_file_rows_cache_get(const void * row_addr) { (void) row_addr; return NULL; }
+void ggml_file_rows_submit(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n) { (void) base; (void) row_bytes; (void) row_stride; (void) rows; (void) n; }
 #endif
 
 //

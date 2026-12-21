@@ -606,6 +606,8 @@ extern "C" {
     GGML_API void ggml_file_rows_cache_put(const void * row_addr, const void * data, size_t row_bytes);
     // the persistent row cache's copy of the row, or NULL (no wait for read-ahead in flight)
     GGML_API const void * ggml_file_rows_cache_get(const void * row_addr);
+    // decode: submit this batch's rows with Linux AIO from the calling thread (no read-ahead thread); the gather reaps them
+    GGML_API void ggml_file_rows_submit(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n);
 
     // accepts a UTF-8 path, even on Windows
     GGML_API FILE *  ggml_fopen(const char * fname, const char * mode);

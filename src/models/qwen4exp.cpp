@@ -110,6 +110,7 @@ void llama_model_qwen4exp::load_arch_hparams(llama_model_loader & ml) {
                 throw std::runtime_error(format("PLE layer %u is out of range", il));
             }
             hparams.is_ple_impl.set(il);
+            LLAMA_LOG_INFO("%s: PLE layer %u of %u\n", __func__, il, hparams.n_layer_all);
         }
 
         ml.get_key(LLM_KV_PLE_NGRAM_SIZE,      hparams.ple_ngram_size);
@@ -1866,7 +1867,11 @@ void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
             // decode: start the direct reads of this token's rows now; the gather in the graph waits for them.
             // LLAMA_PLE_ASYNC=1: prefill too, and the gather node sits in the PLE layer (not first in the graph), so the reads
             // overlap the layers before it (FX700: an extra thread beside the 48 compute threads; Fugaku/FX1000: assistant cores)
-            if (n_tokens <= 4 || qwen4exp_ple_async()) {
+            // LLAMA_PLE_INLINE (default 0 until measured): decode rows submitted with AIO from this thread (no read-ahead thread)
+            static const bool inl = getenv("LLAMA_PLE_INLINE") && atoi(getenv("LLAMA_PLE_INLINE")) != 0;
+            if (inl && n_tokens <= 4) {
+                ggml_file_rows_submit(ple->data, ggml_row_size(ple->type, ple->ne[0]), ple->nb[1], idx.data(), (int64_t) idx.size());
+            } else if (n_tokens <= 4 || qwen4exp_ple_async()) {
                 ggml_file_rows_prefetch_now(ple->data, ggml_row_size(ple->type, ple->ne[0]), ple->nb[1], idx.data(), (int64_t) idx.size());
             }
             // LLAMA_PREFETCH_AHEAD=0 restores the old behaviour (prefetch only this ubatch, just before its gather).

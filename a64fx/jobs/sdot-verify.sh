@@ -1147,6 +1147,19 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsYQ)
+  # SSD path (user: SSD optimization is key for Fugaku). LLAMA_PLE_INLINE=1: the decode PLE rows are submitted with Linux AIO
+  # from the input-setting thread (no read-ahead thread preempting a compute core); the gather reaps them, and the persistent
+  # row cache keeps them. With LLAMA_PLE_ASYNC=1 the gather sits in the PLE layer, so the reads overlap the layers before it.
+  # Arms: defaults / INLINE / INLINE + ASYNC / ASYNC. (1) PLE layer index; (2) greedy md5 per arm; (3) tg64 d0 x2 per arm;
+  # (4) PLE GET_ROWS profile line per arm                                                                              ~25 min
+  env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 300 $B/bin/llama-completion -m $M $PIN -lm none -p "Hi" -n 1 -no-cnv 2>&1 >/dev/null | grep -m1 "PLE layer" | sed 's/^/   /'
+  arms="GGML_X=0 LLAMA_PLE_INLINE=1 LLAMA_PLE_INLINE=1,LLAMA_PLE_ASYNC=1 LLAMA_PLE_ASYNC=1"
+  for a in $arms; do e=${a//,/ }; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 300 $B/bin/llama-completion -m $M $PIN -lm none -p "The capital cities of Japan, France and Brazil are" -n 48 --temp 0 --top-k 1 -no-cnv 2>/dev/null | md5sum | sed "s/^/   greedy md5 $a  /"; done
+  tg() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH -p 0 -n 64 -r 3 "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0"; for r in 1 2; do for a in $arms; do printf "   %-36s " $a; tg "${a//,/ }"; done; done
+  for a in $arms; do echo "== PLE gather line $a"
+    env ${a//,/ } GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /graph wall:|GET_ROWS\[q4_g64/) print L[j]}' | cut -c1-170; done ;;
 dsYP)
   # PLE gather without putting the table in RAM (user: RAM is for the context). node_0 waits 445 us per token on NVMe reads.
   # The decode read-ahead (prefetch_now) reads the same rows in a worker thread while the gather now reads them itself (the
