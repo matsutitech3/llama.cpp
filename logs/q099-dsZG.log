@@ -1,0 +1,32 @@
+== node fx15.cloud.r-ccs.riken.jp part dsZG commit 3bb3e5b SSD-PLAN: q098 results
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx15-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_10:52:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_23:59:39 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 695904 s ago)
+== stage: untimed load took 43 s
+   ple-server: loaded 10.73 GiB in 4.7 s
+   ple-server: registered in 1.0 s, mlx5_0 IB lid 108, port 18515
+   ple-server: ready
+== memlock unlimited KiB (node 1)
+== single client, real text 3.5k + 128
+         1 GGML_ROWS_REMOTE: endpoint setup failed at create_qp (cap 16384, errno 22 Invalid argument, memlock -1 KiB); this endpoint reads locally
+         1 GGML_ROWS_REMOTE: PLE rows by RDMA read from fx18:18515 (InfiniBand, lid 64, gid index -1)
+         1 eval time =    1380.83 ms /   127 runs   (   10.87 ms per token,    91.97 tokens per second)
+         1 prompt eval time =    7410.95 ms /  4152 tokens (    1.78 ms per token,   560.25 tokens per second)
+         1 GGML_ROWS_REMOTE: endpoint setup failed at create_qp (cap 16384, errno 22 Invalid argument, memlock -1 KiB); this endpoint reads locally
+         1 GGML_ROWS_REMOTE: PLE rows by RDMA read from fx18:18515 (InfiniBand, lid 64, gid index -1)
+         1 eval time =    1425.96 ms /   127 runs   (   11.23 ms per token,    89.06 tokens per second)
+         1 prompt eval time =    9772.53 ms /  4152 tokens (    2.35 ms per token,   424.86 tokens per second)
+== 3 clients at once: bench-dio remote (each node)
+== single client (node 1): pp8192 and tg64 d0
+     766.17 tok/s    98.73 tok/s 
+== 3 clients at once: pp8192 and tg64 d0 (each node; BENCH paths are shared)
+   bb-1:   756.77 tok/s    98.49 tok/s 
+   bb-fx16:   586.24 tok/s    88.95 tok/s 
+   bb-fx17:   553.87 tok/s    89.18 tok/s 
+== server log tail
+   ple-server: client QP 29075 up (256 total)
+   ple-server: client QP 29144 up (320 total)
+   ple-server: client QP 29218 up (384 total)
+== done
