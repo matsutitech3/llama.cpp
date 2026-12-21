@@ -1,0 +1,21 @@
+== node fx16.cloud.r-ccs.riken.jp part dsZD commit b6c2727 dsYX/dsYY: early issue and row cache do not rescue LLIO (rate bound); gg
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx16-root xfs, free 412G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:28:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_10:47:25 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_10:48:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 740650 s ago)
+== stage: untimed load took 44 s
+== build-rpc FAILED
+   /home/users/satoshi.matsuoka/llama-sdot/ggml/src/../include/ggml-rpc.h:14:15: error: static assertion failed due to requirement 'GGML_OP_COUNT == 101': GGML_OP_COUNT has changed - update RPC_PROTO_PATCH_VERSION
+   1 error generated.
+   gmake[3]: *** [ggml/src/ggml-rpc/CMakeFiles/ggml-rpc.dir/build.make:76: ggml/src/ggml-rpc/CMakeFiles/ggml-rpc.dir/ggml-rpc.cpp.o] Error 1
+   gmake[2]: *** [CMakeFiles/Makefile2:2090: ggml/src/ggml-rpc/CMakeFiles/ggml-rpc.dir/all] Error 2
+   gmake[1]: *** [CMakeFiles/Makefile2:5023: tools/llama-bench/CMakeFiles/llama-bench.dir/rule] Error 2
+   gmake: *** [Makefile:1804: llama-bench] Error 2
+##### build log tail (541387)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+2 warnings generated.
+b6c2727 dsYX/dsYY: early issue and row cache do not rescue LLIO (rate bound); gguf-keys + dsZE metadata in q098
+== build done

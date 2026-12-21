@@ -1,0 +1,28 @@
+== node fx15.cloud.r-ccs.riken.jp part dsZC commit b6c2727 dsYX/dsYY: early issue and row cache do not rescue LLIO (rate bound); gg
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx15-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_10:52:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_23:59:39 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 693187 s ago)
+== stage: untimed load took 45 s
+   MemTotal:       32870080 kB
+   MemAvailable:   27408000 kB
+   model file 31954874496
+== -c 32768   rc 0  peak RSS 20302 MB
+   generate: n_ctx = 32768, n_batch = 2048, n_predict = 1, n_keep = 0
+== -c 65536   rc 0  peak RSS 21106 MB
+   generate: n_ctx = 65536, n_batch = 2048, n_predict = 1, n_keep = 0
+== -c 131072  rc 0  peak RSS 22700 MB
+   generate: n_ctx = 131072, n_batch = 2048, n_predict = 1, n_keep = 0
+== -c 196608  rc 0  peak RSS 24301 MB
+   generate: n_ctx = 196608, n_batch = 2048, n_predict = 1, n_keep = 0
+== -c 262144  rc 0  peak RSS 25915 MB
+   generate: n_ctx = 262144, n_batch = 2048, n_predict = 1, n_keep = 0
+== -c 393216  rc 0  peak RSS 27889 MB
+   generate: n_ctx = 393216, n_batch = 2048, n_predict = 1, n_keep = 0
+== -c 524288  rc 0  peak RSS 28342 MB
+   generate: n_ctx = 524288, n_batch = 2048, n_predict = 1, n_keep = 0
+== real fill at -c 262144 (947319 chars)
+   rc 1  peak RSS 25914 MB
+   0.40.533.352 E llama_completion: prompt is too long (279936 tokens, max 262140)
+== done
