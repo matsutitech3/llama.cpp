@@ -11,8 +11,8 @@ read as 4 KiB O_DIRECT blocks. Decode today: node_0 gather 445 us per token (4.2
 | 2 | dsYP | duplicate reads: read-ahead thread and gather both read the same rows | **accepted**: GGML_ROWS_PREFETCH_DECODE=0 default, tg d0 98.13/98.76 vs 97.71/97.39, gather 415 -> 389 us |
 | 3 | dsYQ | LLAMA_PLE_INLINE: AIO submitted at input time from the main thread, reaped by the gather | rejected: gather 350 us but tg 92.9/95.3 vs 97.6/97.1 (16 O_DIRECT submits serialized on the host thread) |
 | 4 | dsYQ | + LLAMA_PLE_ASYNC: gather placed in the PLE layer | rejected: 93.7/94.7 (inline), 96.5/97.4 (thread) |
-| 5 | - | row cache hit rate on real text (22% at 256 MB); size sweep 64 / 256 / 1024 MB vs context memory | next |
+| 5 | dsYV | row cache hit rate on real text (22% at 256 MB); size sweep 0 / 64 / 256 / 1024 MB, 3.5k and 12k prompts | queued |
 | 6 | dsYS | prefill: GGML_ROWS_AHEAD: next ubatch's rows submitted by this ubatch's gather threads (no thread), 512 B granule | **accepted** (default on): md5 equal; pp2048 909.7/908.7, pp4096 847.6/846.5, pp8192 751.1/750.6 vs 890.8/709.9, 830.0/829.4, 738.4/737.6; real-text eval 784.7/783.7 vs 756.5/510.4; gather per ubatch 76.6 -> 55.1 ms |
-| 7 | - | Fugaku: no node-local NVMe (LLIO SSD on the shelf's storage I/O node, over Tofu, shared): emulate a slower, shared device (table on Lustre without staging; QD-limited); read-ahead thread pinned to an assistant core (GGML_ROWS_THREAD_CPU) | next |
+| 7 | - | Fugaku: no node-local NVMe (LLIO SSD on the shelf's storage I/O node, over Tofu, shared): emulate a slower, shared device (table on Lustre without staging; QD-limited); read-ahead thread pinned to an assistant core (GGML_ROWS_THREAD_CPU) | dsYU queued: bench-dio Lustre vs NVMe, tg64/pp4096/real text with the table read from Lustre |
 | 8a | dsYT | decode: LLAMA_PLE_SPEC: at the end of a one-token decode, read the greedy pick's 16 rows in the host gap; the next gather finds them landed (exact for greedy sampling) | queued |
 | 8b | - | MTP drafts: prefetch the draft tokens' rows one step early | later |
