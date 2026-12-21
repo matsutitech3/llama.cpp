@@ -1,6 +1,8 @@
-time    2026-12-21 14:54:18
+time    2026-12-21 15:00:24
 host    login2
 head    5bce4cb
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
-539629_[0-      b300       p3-cudss-gb300 PD       0:00 (Resources)
+539698_[39   ai-l40s        p3-cudss-l40s PD       0:00 (JobArrayTaskLimit)
+ 539698_38   ai-l40s        p3-cudss-l40s  R       0:13 ai-l40s-01
+ 539698_37   ai-l40s        p3-cudss-l40s  R       0:20 ai-l40s-00
