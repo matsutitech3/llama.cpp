@@ -1,0 +1,36 @@
+== node fx04.cloud.r-ccs.riken.jp part dsZG commit 65f806b SSD-PLAN: q099/q100
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 350G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_08:26:05 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_16:24:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 730504 s ago)
+== stage: untimed load took 45 s
+   ple-server: loaded 10.73 GiB in 4.2 s
+   ple-server: registered in 1.4 s, mlx5_0 IB lid 86, port 18515
+   ple-server: ready
+== memlock unlimited KiB (node 1)
+== single client, real text 3.5k + 128
+         1 GGML_ROWS_REMOTE: PLE rows by RDMA read from fx07:18515 (InfiniBand, lid 80, gid index -1)
+         1 eval time =    1404.39 ms /   127 runs   (   11.06 ms per token,    90.43 tokens per second)
+         1 prompt eval time =    8543.39 ms /  4152 tokens (    2.06 ms per token,   485.99 tokens per second)
+         1 GGML_ROWS_REMOTE: PLE rows by RDMA read from fx07:18515 (InfiniBand, lid 80, gid index -1)
+         1 eval time =    1394.24 ms /   127 runs   (   10.98 ms per token,    91.09 tokens per second)
+         1 prompt eval time =    7672.42 ms /  4152 tokens (    1.85 ms per token,   541.16 tokens per second)
+== 3 clients at once: bench-dio remote (each node)
+== single client (node 1): pp8192 and tg64 d0
+     770.59 tok/s    98.94 tok/s 
+== each client alone (nodes 2, 3; no staged copy there: weights from Lustre page cache after the first run)
+   solo-fx05:   557.86 tok/s    88.67 tok/s 
+   solo-fx06:   537.01 tok/s    88.56 tok/s 
+== 3 clients at once: pp8192 and tg64 d0 (each node; BENCH paths are shared)
+   bb-1:   771.34 tok/s    98.50 tok/s 
+   bb-fx05:   580.96 tok/s    89.01 tok/s 
+   bb-fx06:   548.91 tok/s    88.11 tok/s 
+== server log tail
+   ple-server: client QP 17632 up (64 total)
+   ple-server: client QP 17769 up (128 total)
+   ple-server: client QP 17949 up (192 total)
+== done
