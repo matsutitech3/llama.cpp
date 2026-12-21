@@ -1,0 +1,61 @@
+== node fx12.cloud.r-ccs.riken.jp part dsZD commit 65f806b SSD-PLAN: q099/q100
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx12-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_13:37:24 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-15_09:50:59 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 581385 s ago)
+== stage: untimed load took 46 s
+== build-rpc done in 48 s; --   RDMA transport enabled (auto-detected) -- ggml: RDMA rows backend (libibverbs) enabled 
+== 1 node
+   pp4096     843.16 tok/s
+   pp16384    620.78 tok/s
+   pp65536    527.44 tok/s
+   tg64@d0     98.66 tok/s
+   tg64@d8192    38.71 tok/s
+== servers
+   n1 
+   n1 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+   n1 WARNING: Host ('0.0.0.0') is != '127.0.0.1'
+   n1          Never expose the RPC server to an open network!
+   n1          This is an experimental feature and is not secure!
+   n1 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+   n2 
+   n2 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+   n2 WARNING: Host ('0.0.0.0') is != '127.0.0.1'
+   n2          Never expose the RPC server to an open network!
+   n2          This is an experimental feature and is not secure!
+   n2 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+== 2 stages (first run includes the weight upload)
+   pp512       16.01 tok/s
+   pp512       16.01 tok/s
+/var/spool/slurm/d/job541967/slurm_script: line 1353: 223028 Segmentation fault      (core dumped) env GGML_SDOT_NUMA_MOVE=1 $RB/bin/ggml-rpc-server -H 0.0.0.0 -p 50052 -t 48 -c > $SL1 2>&1
+   failed
+   err load_tensors: private anonymous memory: 0.14 GiB in 14 mappings, 0.03 GiB of it not resident after the load (swapped out or never touched); mlocked 0.14 GiB (0.01 s)
+   err /home/users/satoshi.matsuoka/llama-sdot/ggml/src/ggml-rpc/ggml-rpc.cpp:859: Remote RPC server crashed or returned malformed response
+   err No symbol table is loaded.  Use the "file" command.
+   err No symbol "frame" in current context.
+   err timeout: the monitored command dumped core
+   failed
+   err load_tensors: private anonymous memory: 0.14 GiB in 14 mappings, 0.03 GiB of it not resident after the load (swapped out or never touched); mlocked 0.14 GiB (0.01 s)
+   err /home/users/satoshi.matsuoka/llama-sdot/ggml/src/ggml-rpc/ggml-rpc.cpp:859: Remote RPC server crashed or returned malformed response
+   err No symbol table is loaded.  Use the "file" command.
+   err No symbol "frame" in current context.
+   err timeout: the monitored command dumped core
+   tg64@d8192    92.22 tok/s
+   tg64@d8192    91.32 tok/s
+== 2 stages, allocation only
+   -c 262144   rc 0  client peak RSS 25911 MB
+   -c 524288   rc 0  client peak RSS 27875 MB
+   -c 1048576  rc 1  client peak RSS 28313 MB
+      0.01.251.682 W common_fit_params: failed to fit params to free device memory: was unable to fit model into system memory by reducing context, abort
+      0.49.666.864 E ggml_backend_cpu_buffer_type_alloc_buffer: failed to allocate buffer of size 5368709120
+      0.49.666.867 E ggml_backend_buft_alloc_buffer_n_default: failed to allocate CPU buffer of size 5368709120
+      0.50.261.402 E llama_init_from_model: failed to initialize the context: failed to allocate buffer for kv cache
+      0.50.261.996 E cmn  common_init_: failed to create context with model '/home/users/satoshi.matsuoka/models/Qwen4-35B-A3B-Q4_G64.gguf'
+      0.50.261.999 E cmn  common_init_: failed to create context with model '/home/users/satoshi.matsuoka/models/Qwen4-35B-A3B-Q4_G64.gguf'
+      0.50.264.392 E llama_completion: error: unable to create context
+== server logs (transport, errors)
+   n1   transport      : TCP (RDMA auto-negotiate enabled)
+   n2   transport      : TCP (RDMA auto-negotiate enabled)
+   n2 srun: error: fx13: task 0: Segmentation fault (core dumped)
+== done
