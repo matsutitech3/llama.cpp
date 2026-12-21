@@ -1147,6 +1147,17 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsYN)
+  # decode budget at d0 with today's defaults (target 100 tok/s = 10.0 ms per token incl. host): (1) op profile top 34
+  # (GGML_BATCH=0) + opsum; (2) timeline summary of one decode graph; (3) host side per decode (LLAMA_DECODE_PROF=1)   ~12 min
+  echo "== op profile tg64 d0 GGML_BATCH=0 (top 34)"
+  out=/tmp/dsyn-$$.txt; GGML_BATCH=0 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 64 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{print b[n]}' > $out
+  head -n 38 $out | cut -c1-170; python3 a64fx/tools/opsum.py 830 < $out 2>/dev/null | head -n 6 | sed 's/^/   /'; rm -f $out
+  D=/tmp/dsyn-$$; mkdir -p $D
+  GGML_TL=40 GGML_TL_FILE=$D/tl.csv GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 48 -r 1 > /dev/null 2>&1
+  echo "== timeline of one decode graph"; python3 a64fx/tools/tl-analyze.py tl $D/tl.csv 2>&1 | head -n 48 | sed 's/^/   /'; rm -rf $D
+  echo "== host side per decode (LLAMA_DECODE_PROF=1)"
+  LLAMA_DECODE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 64 -r 1 2>&1 >/dev/null | grep -A3 "LLAMA_DECODE_PROF" | cut -c1-220 ;;
 dsYL)
   # evening status sweep, prefill (defaults incl. ROPE_MEMO, FA_KPF, ROWS_CACHE_MB=256): pp512, pp2048 / 4096 / 8192 -ub 1024 ~8 min
   for p in 512 2048 4096 8192; do printf "   pp%-5s " $p
