@@ -1147,6 +1147,14 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsYL)
+  # evening status sweep, prefill (defaults incl. ROPE_MEMO, FA_KPF, ROWS_CACHE_MB=256): pp512, pp2048 / 4096 / 8192 -ub 1024 ~8 min
+  for p in 512 2048 4096 8192; do printf "   pp%-5s " $p
+    env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p $p -n 0 -ub 1024 -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; done ;;
+dsYM)
+  # evening status sweep, decode: tg64 at depth 0 / 2048 / 4096 / 8192 x2 (separate node from dsYL)                 ~12 min
+  for d in 0 2048 4096 8192; do for r in 1 2; do printf "   tg64 d%-5s " $d
+    env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1500 $BENCH -p 0 -n 64 -d $d -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; done; done ;;
 dsYK)
   # dsYI accepted GGML_ROPE_MEMO (d8192 87.11/87.18/86.72 vs 85.44/85.31/85.34). dsYJ row cache: md5 equal, real-text 22% hit
   # rate, eval noisy (83.6/89.4 vs 86.9/88.1), tg64 d0 slower (95.61/94.47 vs 96.75/96.95: the gather waited for the read-ahead
