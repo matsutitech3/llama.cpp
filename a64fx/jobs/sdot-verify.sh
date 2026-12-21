@@ -1179,6 +1179,35 @@ dsZB)
   for r in 1 2; do for x in local remote; do E="X=1"; [ $x = remote ] && E=$R
     env GGML_SDOT_NUMA_MOVE=1 $E timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -ub 1024 -f $D/prompt.txt -n 128 --temp 0 --top-k 1 -no-cnv 2>&1 >/dev/null | grep -E "prompt eval time|  eval time|GGML_ROWS_REMOTE" | tail -n 3 | sed "s/^/   [$x] /" | sed 's/[0-9.]* I common_perf_print: *//' | cut -c1-150; done; done
   rm -rf $D; echo "== server log tail"; tail -n 5 $SL | sed 's/^/   /'; kill %1 2>/dev/null; scancel --signal=TERM "$SLURM_JOB_ID.1" 2>/dev/null; true ;;
+dsZD)
+  # Pipeline parallelism across 2 nodes (llama.cpp RPC backend, layer split): one ggml-rpc-server per node (node 1 too, on
+  # localhost), the client on node 1 with --rpc n1,n2 -ngl 999 -sm layer (all layers on the two servers; inputs, PLE gather and
+  # sampling stay in the client). Builds build-rpc (GGML_RPC=ON, same cache options as build-sdot) on node 1 first (~12 min).
+  # (1) 1 node: pp4096 / pp16384 / pp65536 (-ub 1024), tg64 at d0 and d8192; (2) the same on 2 stages; (3) allocation-only
+  # max context on 2 stages at -c 256k / 512k / 1M; transport (TCP or RDMA) from the server logs              ~45 min total
+  N2=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | sed -n 2p); N1=$(hostname -s); [ -z "$N2" ] && { echo "dsZD needs 2 nodes"; exit 0; }
+  RB=$PWD/build-rpc; t0=$(date +%s)
+  OPTS=$(grep -E "^(GGML_[A-Z0-9_]+|LLAMA_[A-Z0-9_]+|CMAKE_BUILD_TYPE|CMAKE_C_FLAGS|CMAKE_CXX_FLAGS|CMAKE_C_COMPILER|CMAKE_CXX_COMPILER):[A-Z]+=" $B/CMakeCache.txt | grep -v "GGML_RPC" | sed 's/^/-D/')
+  ( eval cmake -S . -B $RB $OPTS -DGGML_RPC=ON > $HOME/build-rpc-$SLURM_JOB_ID.log 2>&1 && cmake --build $RB -j 48 --target llama-bench llama-completion ggml-rpc-server >> $HOME/build-rpc-$SLURM_JOB_ID.log 2>&1 ) \
+    || { echo "== build-rpc FAILED"; grep -E "error|Error" $HOME/build-rpc-$SLURM_JOB_ID.log | head -8 | sed 's/^/   /'; exit 0; }
+  echo "== build-rpc done in $(( $(date +%s) - t0 )) s; $(grep -i -E "RDMA|rpc" $HOME/build-rpc-$SLURM_JOB_ID.log | grep -i -E "found|enabled|transport|rdma" | head -3 | tr '\n' ' ')"
+  b1() { env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 2400 $BENCH "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('   %-8s %8.2f tok/s' % (('pp%d' % d['n_prompt']) if d['n_prompt'] else ('tg%d@d%d' % (d['n_gen'], d.get('n_depth', 0))), d['avg_ts'])) for d in map(json.loads, [l for l in sys.stdin if l.startswith('{')])]" | grep . || echo "   failed"; }
+  echo "== 1 node"; b1 -p 4096,16384,65536 -n 0 -ub 1024 -r 1; b1 -p 0 -n 64 -d 0 -r 2; b1 -p 0 -n 64 -d 8192 -r 1
+  SL1=$HOME/rpc1-$SLURM_JOB_ID.log; SL2=$HOME/rpc2-$SLURM_JOB_ID.log
+  env GGML_SDOT_NUMA_MOVE=1 $RB/bin/ggml-rpc-server -H 0.0.0.0 -p 50052 -t 48 -c > $SL1 2>&1 &
+  srun -N1 -n1 -w $N2 --overlap --cpus-per-task=48 env GGML_SDOT_NUMA_MOVE=1 $RB/bin/ggml-rpc-server -H 0.0.0.0 -p 50052 -t 48 -c > $SL2 2>&1 &
+  sleep 15; echo "== servers"; head -n 6 $SL1 | sed 's/^/   n1 /'; head -n 6 $SL2 | sed 's/^/   n2 /'
+  RPC="--rpc $N1:50052,$N2:50052 -ngl 999 -sm layer -ts 1,1"
+  b2() { env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 2400 $RB/bin/llama-bench -m $M -t 48 --poll 100 -fa 1 -lzm auto $RPC "$@" -o jsonl 2>$HOME/rpcb-$SLURM_JOB_ID.err | python3 -c "import sys,json; [print('   %-8s %8.2f tok/s' % (('pp%d' % d['n_prompt']) if d['n_prompt'] else ('tg%d@d%d' % (d['n_gen'], d.get('n_depth', 0))), d['avg_ts'])) for d in map(json.loads, [l for l in sys.stdin if l.startswith('{')])]" | grep . || { echo "   failed"; tail -n 5 $HOME/rpcb-$SLURM_JOB_ID.err | sed 's/^/   err /'; }; }
+  echo "== 2 stages (first run includes the weight upload)"; b2 -p 512 -n 0 -r 1
+  b2 -p 4096,16384,65536 -n 0 -ub 1024 -r 1; b2 -p 0 -n 64 -d 0 -r 2; b2 -p 0 -n 64 -d 8192 -r 1
+  echo "== 2 stages, allocation only"
+  for c in 262144 524288 1048576; do
+    /usr/bin/time -v env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $RB/bin/llama-completion -m $M -t 48 -fa on -lzm auto $RPC -c $c -ub 1024 -p "Hello" -n 1 --temp 0 -no-cnv > /dev/null 2> $HOME/rpcc-$SLURM_JOB_ID.err; rc=$?
+    printf "   -c %-8s rc %s  client peak RSS %s MB\n" $c $rc $(( $(grep "Maximum resident" $HOME/rpcc-$SLURM_JOB_ID.err | awk '{print $NF}') / 1024 ))
+    grep -E "buffer size|n_ctx_train|failed|error" $HOME/rpcc-$SLURM_JOB_ID.err | sed 's/^[0-9.]* I //' | cut -c1-150 | sort -u | head -8 | sed 's/^/      /'; done
+  echo "== server logs (transport, errors)"; grep -i -E "rdma|tcp|transport|error|fail" $SL1 | head -5 | sed 's/^/   n1 /'; grep -i -E "rdma|tcp|transport|error|fail" $SL2 | head -5 | sed 's/^/   n2 /'
+  kill %1 2>/dev/null; kill %2 2>/dev/null; true ;;
 dsZC)
   # Maximum context on one FX700 node (32 GB HBM, PLE table off-RAM on NVMe): (1) allocation only (-n 1, short prompt) at
   # -c 32k / 64k / 128k / 192k / 256k / 384k / 512k: KV, recurrent-state and compute buffer sizes, peak RSS, pass / OOM;
