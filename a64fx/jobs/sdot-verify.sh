@@ -1147,6 +1147,17 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsY4)
+  # dsY3: test-fa (malloc'd buffers) FA 110.4 -> 96.9 us at Nkv 4352, 189.8 -> 147.2 at 8448 under numactl --interleave=all,
+  # but the model's FA at d8192 stays 261.8 vs 260.9 us (66 GB/s) with LLAMA_KV_INTERLEAVE 0 / 1, and tg differences are within
+  # noise. Is the mbind applied, and where do the KV pages sit? LLAMA_KV_NUMA_LOG=1 prints sampled page placement of every
+  # memory buffer after its clear. (1) placement, interleave 0 / 1; (2) the whole run under numactl --interleave=all for the
+  # KV only is not possible, so: FA line at d8192 with numactl --preferred / --interleave=all for the process (weights
+  # included: diagnostic only)                                                                                          ~12 min
+  for x in 0 1; do echo "== LLAMA_KV_INTERLEAVE=$x placement"
+    LLAMA_KV_NUMA_LOG=1 LLAMA_KV_INTERLEAVE=$x GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 4 -d 8192 -r 1 2>&1 >/dev/null | grep -E "kv numa|mbind" | sort | uniq -c | cut -c1-170; done
+  for m in "" "numactl --interleave=all"; do echo "== FA line at d8192, process policy: ${m:-default}"
+    GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $m $BENCH -p 0 -n 32 -d 8192 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /graph wall:|Nq=1 /) print L[j]}' | cut -c1-170; done ;;
 dsY3)
   # dsY2 accepted GGML_FA_DEC2 (default now): FA at Nkv 8448 = 17.3 MB in 171 us = 101 GB/s, at the one-node rate (bench-numa
   # ~93 GB/s): test-fa buffers are first-touched by one thread. Is decode FA now placement bound? (1) FA_BENCH at Nkv 4352 / 8448

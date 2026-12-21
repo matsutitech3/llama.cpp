@@ -15,3 +15,4 @@ date	tag	config	depth0	depth2048	depth4096	depth8192	note
 2026-12-21	dsXY	hc reduce once per CMG GGML_HC_RED_CMG (default)	93.79/95.34 (vs 94.37/93.92)				accepted; reduce 5.8 -> 3.3 us, M1 22.0 -> 20.4; hashes equal
 2026-12-21	dsY1	KV cache pages interleaved over NUMA nodes LLAMA_KV_INTERLEAVE=1 (old FA kernel)	94.98 (vs 95.53)		72.65/77.59 (vs 77.27/77.47)	66.50/65.18 (vs 62.93/66.91)	no change: FA 209.6 vs 209.8 us per call at d4096 (compute bound)
 2026-12-21	dsY2	decode FA register-blocked 16-key tiles GGML_FA_DEC2 (default)	95.09		80.86/81.29 (vs 78.02/77.95)	68.28/58.26 (vs 67.30/67.89; noisy)	accepted; FA per call 148.0 -> 97.0 us at Nkv 4352, 247.3 -> 171.2 at 8448; test-fa 22 OK
+2026-12-21	dsY3	LLAMA_KV_INTERLEAVE 0/1 with DEC2 (3 pairs d8192, 2 pairs d4096)			80.00/81.32 vs 81.30/81.64	68.10/72.62/68.38 vs 72.59/72.38/68.68	not proven: model FA 261.8 vs 260.9 us per call at d8192; test-fa interleaved 189.8 -> 147.2 us -> placement diagnostic dsY4

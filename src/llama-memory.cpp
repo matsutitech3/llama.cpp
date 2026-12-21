@@ -16,6 +16,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <algorithm>
 
 llama_memory_status llama_memory_status_combine(llama_memory_status s0, llama_memory_status s1) {
     bool has_update = false;
@@ -123,6 +124,23 @@ ggml_backend_buffer_t llama_memory_bufs::emplace(ggml_context_ptr ctx, ggml_back
 
     // initialize the buffer to avoid NaNs in the padding
     ggml_backend_buffer_clear(buf.get(), 0);
+
+#if defined(__linux__) && defined(SYS_move_pages)
+    // LLAMA_KV_NUMA_LOG=1: where the pages of every memory buffer sit after the clear (256 sampled pages, move_pages query)
+    static const bool kv_log = getenv("LLAMA_KV_NUMA_LOG") && atoi(getenv("LLAMA_KV_NUMA_LOG")) != 0;
+    if (kv_log && !no_alloc && ggml_backend_buffer_is_host(buf.get()) && ggml_backend_buffer_get_size(buf.get()) > 0) {
+        const uintptr_t pg = (uintptr_t) sysconf(_SC_PAGESIZE);
+        const uintptr_t base = (uintptr_t) ggml_backend_buffer_get_base(buf.get()), sz = ggml_backend_buffer_get_size(buf.get());
+        const size_t np = std::max<size_t>(1, std::min<size_t>(256, sz / pg));
+        std::vector<void *> pages(np); std::vector<int> st(np, -100);
+        for (size_t i = 0; i < np; i++) pages[i] = (void *) ((base + (sz * i) / np) & ~(pg - 1));
+        syscall(SYS_move_pages, 0, (unsigned long) np, pages.data(), nullptr, st.data(), 0);
+        int cnt[9] = {0};
+        for (int x : st) cnt[(x >= 0 && x < 8) ? x : 8]++;
+        LLAMA_LOG_WARN("kv numa: buffer '%s' %.1f MB, policy %s, sampled pages per node: %d %d %d %d (other %d), page %zu\n",
+            name ? name : "?", sz / 1048576.0, kv_il ? "interleave" : "default", cnt[0], cnt[1], cnt[2], cnt[3], cnt[8] + cnt[4] + cnt[5] + cnt[6] + cnt[7], (size_t) pg);
+    }
+#endif
 
     bufs.emplace_back(std::move(ctx), std::move(buf));
 
