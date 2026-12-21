@@ -1,5 +1,7 @@
 #include "llama-batch.h"
 
+#include <cstdlib>
+
 #include "llama-impl.h"
 #include "llama-vocab.h"
 #include "llama-memory.h"
@@ -777,6 +779,30 @@ llama_ubatch llama_batch_allocr::split_equal(uint32_t n_ubatch, bool sequential,
     for (uint32_t s = 0; s < n_seqs; ++s) {
         while (used[seq_set_map[cur_seq_set[s]][cur_idx[s]]]) {
             ++cur_idx[s];
+        }
+    }
+
+    // a64fx fork (LLAMA_SPLIT_GROUP, default on): split_equal gives every sequence in the ubatch the same token count, the
+    // smallest remaining one. With continuous batching a long prompt shares the batch with 1-token decode steps of other
+    // slots, so the prompt advanced 1 token per ubatch (dsZO: llama-server --parallel 4: prompts at 90-250 tok/s, 30 generated
+    // tok/s aggregate vs 46 with one slot). When the remaining counts differ by more than 4x and the longest has at least
+    // 16 tokens, this ubatch takes only the sets with >= 1/4 of the longest remaining count; the short ones (decode steps)
+    // form a later ubatch of the same batch.
+    {
+        static const bool grp = !(getenv("LLAMA_SPLIT_GROUP") && atoi(getenv("LLAMA_SPLIT_GROUP")) == 0);
+        if (grp && n_seqs > 1 && !sequential) {
+            std::vector<uint32_t> rem(n_seqs);
+            uint32_t rmax = 0, rmin = UINT32_MAX;
+            for (uint32_t s = 0; s < n_seqs; ++s) {
+                uint32_t r = 0;
+                for (size_t j = cur_idx[s]; j < seq_set_map[cur_seq_set[s]].size(); ++j) r += !used[seq_set_map[cur_seq_set[s]][j]];
+                rem[s] = r; rmax = std::max(rmax, r); rmin = std::min(rmin, r);
+            }
+            if (rmax >= 16 && (uint64_t) rmin * 4 < rmax) {
+                std::vector<seq_set_t> keep_set; std::vector<int32_t> keep_idx;
+                for (uint32_t s = 0; s < n_seqs; ++s) if ((uint64_t) rem[s] * 4 >= rmax) { keep_set.push_back(cur_seq_set[s]); keep_idx.push_back(cur_idx[s]); }
+                cur_seq_set = keep_set; cur_idx = keep_idx; n_seqs = (uint32_t) cur_seq_set.size();
+            }
         }
     }
 

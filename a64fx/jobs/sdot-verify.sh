@@ -1242,6 +1242,54 @@ for i, r in enumerate(res):
 PYEOF
     kill $spid 2>/dev/null; wait $spid 2>/dev/null; sleep 3
   done; rm -rf $D ;;
+dsZR)
+  # llama-server continuous batching after LLAMA_SPLIT_GROUP (split_equal no longer drags a long prompt along at the pace of
+  # the 1-token decode steps it shares a batch with): --parallel 1 / 2 / 4, 4 concurrent requests, greedy outputs compared
+  #                                                                                                               ~20 min
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
+  D=/tmp/dszo-$$; mkdir -p $D
+  for i in 0 1 2 3; do ls docs/*.md docs/*/*.md 2>/dev/null | sed -n "$((i*3+1)),$((i*3+3))p" | xargs cat 2>/dev/null | head -c $((4000 + i * 2000)) > $D/p$i.txt; done
+  for np in 1 2 4; do port=$((18800 + np)); log=$D/srv-$np.log
+    (unset LLAMA_ARG_LOAD_MODE; exec env GGML_SDOT_NUMA_MOVE=1 $B/bin/llama-server -m $M $PIN -c $((8192 * np)) -b 2048 -ub 1024 --parallel $np --cont-batching --host 127.0.0.1 --port $port) > $log 2>&1 &
+    spid=$!
+    for t in $(seq 1 300); do curl -s 127.0.0.1:$port/health 2>/dev/null | grep -q ok && break; sleep 1; done
+    python3 - $port $D <<'PYEOF'
+import sys, json, time, threading, urllib.request
+port, d = sys.argv[1], sys.argv[2]
+res = [None] * 4
+def go(i):
+    txt = open(f"{d}/p{i}.txt", errors="ignore").read()
+    body = json.dumps({"prompt": "Summarize the following text in detail.\n\n" + txt + "\n\nSummary:", "n_predict": 256, "temperature": 0, "cache_prompt": False}).encode()
+    t0 = time.time()
+    r = urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/completion", body, {"Content-Type": "application/json"}), timeout=1800)
+    j = json.loads(r.read()); res[i] = (time.time() - t0, j.get("timings", {})); open(f"{d}/out-{port}-{i}.txt", "w").write(j.get("content", ""))
+t0 = time.time(); th = [threading.Thread(target=go, args=(i,)) for i in range(4)]
+[t.start() for t in th]; [t.join() for t in th]; wall = time.time() - t0
+gen = sum(r[1].get("predicted_n", 0) for r in res if r); pro = sum(r[1].get("prompt_n", 0) for r in res if r)
+print("   --parallel %s: wall %.1f s, prompt %d, generated %d: %.1f generated tok/s, %.1f total tok/s" % (sys.argv[1][-1], wall, pro, gen, gen / wall, (gen + pro) / wall))
+for i, r in enumerate(res):
+    if r: print("     req %d: %.1f s, prompt %d @ %.1f tok/s, decode %d @ %.1f tok/s" % (i, r[0], r[1].get("prompt_n", 0), r[1].get("prompt_per_second", 0), r[1].get("predicted_n", 0), r[1].get("predicted_per_second", 0)))
+PYEOF
+    kill $spid 2>/dev/null; wait $spid 2>/dev/null; sleep 3
+  done
+  echo "== greedy outputs, --parallel 2 / 4 vs 1 (same text = batching changed nothing)"
+  for i in 0 1 2 3; do printf "   req %s: " $i; for np in 1 2 4; do printf "np%s %s  " $np $(md5sum < $D/out-$((18800 + np))-$i.txt | cut -c1-8); done; echo; done
+  rm -rf $D ;;
+dsZQ)
+  # Run-to-run bimodality (dsZM: real-text prompt eval 571 / 784 local, 800 / 501 remote; dsZN vs dsZP: the depth-32k graph
+  # 3.28 s with SET_ROWS / GDN stalls vs 2.08 s without): 6 identical real-text runs with /usr/bin/time -v (major faults,
+  # context switches), /proc/vmstat deltas and the top CPU consumers sampled mid-run                           ~15 min
+  D=/tmp/dszq-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 14000 > $D/prompt.txt
+  for r in 1 2 3 4 5 6; do
+    v0=$(grep -E "^(pgmajfault|pgfault|numa_hint_faults|numa_pages_migrated) " /proc/vmstat | awk '{print $2}' | tr '\n' ' ')
+    ( sleep 6; ps -eo pcpu,psr,comm --sort=-pcpu | sed -n 2,5p | tr -s ' ' | tr '\n' ';' > $D/ps.txt ) &
+    /usr/bin/time -v env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -ub 1024 -f $D/prompt.txt -n 32 --temp 0 --top-k 1 -no-cnv > /dev/null 2> $D/e; wait
+    v1=$(grep -E "^(pgmajfault|pgfault|numa_hint_faults|numa_pages_migrated) " /proc/vmstat | awk '{print $2}' | tr '\n' ' ')
+    pe=$(grep "prompt eval time" $D/e | sed 's/.*tokens (.*, *\([0-9.]*\) tokens per second)/\1/')
+    mf=$(grep "Major (requiring" $D/e | awk '{print $NF}'); ic=$(grep "Involuntary context" $D/e | awk '{print $NF}'); vc=$(grep "Voluntary context" $D/e | awk '{print $NF}')
+    python3 -c "a='$v0'.split(); b='$v1'.split(); print('   run $r: prompt eval %8s tok/s | major faults %s | ctx sw vol %s invol %s | vmstat d(pgmajfault pgfault numa_hint numa_migr) %s' % ('$pe', '$mf', '$vc', '$ic', ' '.join(str(int(y)-int(x)) for x,y in zip(a,b))))"
+    echo "      top: $(cat $D/ps.txt)"
+  done; rm -rf $D ;;
 dsZP)
   # SET_ROWS / GDN waits at depth 32k (dsZN: every cache_v SET_ROWS has one thread at 20.0 or 30.0 ms while the mean is ~5 ms:
   # 10 ms quanta = a thread preempted, or first-touch faults on KV pages with THP compaction). THP settings, then the depth-32k
