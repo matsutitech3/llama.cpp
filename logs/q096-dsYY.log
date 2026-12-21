@@ -1,0 +1,35 @@
+== node fx16.cloud.r-ccs.riken.jp part dsYY commit f676465 LLIO emulation figure
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx16-root xfs, free 412G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:28:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_10:47:25 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_10:48:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 736794 s ago)
+== stage: untimed load took 44 s
+== p1, -c 8192, 64 greedy tokens, GGML_IO_EMU=200,7300
+   [MB=0] prompt eval time =   10675.91 ms /  4152 tokens (    2.57 ms per token,   388.91 tokens per second)
+   [MB=0] eval time =     840.68 ms /    63 runs   (   13.34 ms per token,    74.94 tokens per second)
+   [MB=256] prompt eval time =   10301.56 ms /  4152 tokens (    2.48 ms per token,   403.05 tokens per second)
+   [MB=256] eval time =     827.31 ms /    63 runs   (   13.13 ms per token,    76.15 tokens per second)
+   [MB=1024] prompt eval time =   12452.83 ms /  4152 tokens (    3.00 ms per token,   333.42 tokens per second)
+   [MB=1024] eval time =     899.97 ms /    63 runs   (   14.29 ms per token,    70.00 tokens per second)
+   [MB=0] prompt eval time =   11513.43 ms /  4152 tokens (    2.77 ms per token,   360.62 tokens per second)
+   [MB=0] eval time =     852.29 ms /    63 runs   (   13.53 ms per token,    73.92 tokens per second)
+   [MB=256] prompt eval time =   12883.56 ms /  4152 tokens (    3.10 ms per token,   322.27 tokens per second)
+   [MB=256] eval time =     814.78 ms /    63 runs   (   12.93 ms per token,    77.32 tokens per second)
+   [MB=1024] prompt eval time =   13328.68 ms /  4152 tokens (    3.21 ms per token,   311.51 tokens per second)
+   [MB=1024] eval time =     877.19 ms /    63 runs   (   13.92 ms per token,    71.82 tokens per second)
+== p2, -c 16384, 64 greedy tokens, GGML_IO_EMU=200,7300
+   [MB=0] prompt eval time =   33998.43 ms / 12689 tokens (    2.68 ms per token,   373.22 tokens per second)
+   [MB=0] eval time =     851.62 ms /    63 runs   (   13.52 ms per token,    73.98 tokens per second)
+   [MB=256] prompt eval time =   33292.25 ms / 12689 tokens (    2.62 ms per token,   381.14 tokens per second)
+   [MB=256] eval time =     840.45 ms /    63 runs   (   13.34 ms per token,    74.96 tokens per second)
+   [MB=1024] prompt eval time =   39854.76 ms / 12689 tokens (    3.14 ms per token,   318.38 tokens per second)
+   [MB=1024] eval time =    3208.27 ms /    63 runs   (   50.92 ms per token,    19.64 tokens per second)
+   [MB=0] prompt eval time =   33997.42 ms / 12689 tokens (    2.68 ms per token,   373.23 tokens per second)
+   [MB=0] eval time =     853.62 ms /    63 runs   (   13.55 ms per token,    73.80 tokens per second)
+   [MB=256] prompt eval time =   33449.54 ms / 12689 tokens (    2.64 ms per token,   379.35 tokens per second)
+   [MB=256] eval time =     840.56 ms /    63 runs   (   13.34 ms per token,    74.95 tokens per second)
+   [MB=1024] prompt eval time =   39837.77 ms / 12689 tokens (    3.14 ms per token,   318.52 tokens per second)
+   [MB=1024] eval time =     987.42 ms /    63 runs   (   15.67 ms per token,    63.80 tokens per second)
+== done
