@@ -1,0 +1,57 @@
+== node fx06.cloud.r-ccs.riken.jp part dsZM commit df36a37 q102: dsZL (multi-sequence prefill timeline), dsZM@2 (RDMA real text vs 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:19 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3023dfe8-770a8b080-6b24743a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 612703 s ago)
+== stage: untimed load took 43 s
+   local          prompt eval time =    7272.17 ms /  4152 tokens (    1.75 ms per token,   570.94 tokens per second)|eval time =     720.28 ms /    63 runs   (   11.43 ms per token,    87.47 tokens per second)|
+   remote         prompt eval time =    5189.32 ms /  4152 tokens (    1.25 ms per token,   800.10 tokens per second)|eval time =     701.37 ms /    63 runs   (   11.13 ms per token,    89.82 tokens per second)|
+   local          prompt eval time =    5293.39 ms /  4152 tokens (    1.27 ms per token,   784.37 tokens per second)|eval time =     711.24 ms /    63 runs   (   11.29 ms per token,    88.58 tokens per second)|
+   remote         prompt eval time =    8286.53 ms /  4152 tokens (    2.00 ms per token,   501.05 tokens per second)|eval time =     704.52 ms /    63 runs   (   11.18 ms per token,    89.42 tokens per second)|
+   remote, AHEAD 0 prompt eval time =    5181.50 ms /  4152 tokens (    1.25 ms per token,   801.31 tokens per second)|eval time =     707.02 ms /    63 runs   (   11.22 ms per token,    89.11 tokens per second)|
+   local,  AHEAD 0 prompt eval time =    5350.63 ms /  4152 tokens (    1.29 ms per token,   775.98 tokens per second)|eval time =     706.67 ms /    63 runs   (   11.22 ms per token,    89.15 tokens per second)|
+== timeline graph 3 (local)
+   graph span 1158.94 ms, nodes (thread 0) 1876
+   MUL_MAT              n= 310 comp    327.10  wait    12.70 ms  (29.3%)
+   MUL_MAT_ID           n=  78 comp    258.73  wait    26.28 ms  (24.6%)
+   CUSTOM               n=  80 comp    131.58  wait     5.69 ms  (11.8%)
+   GATED_DELTA_NET      n=  30 comp    103.95  wait    17.52 ms  (10.5%)
+   FLASH_ATTN_EXT       n=  10 comp     95.29  wait     1.59 ms  ( 8.4%)
+   DCONV_CAUSAL         n=  31 comp     25.28  wait     5.28 ms  ( 2.6%)
+   DSV4_HC_POST_X       n=  79 comp     23.06  wait     3.97 ms  ( 2.3%)
+   ADD                  n= 338 comp     21.96  wait     2.04 ms  ( 2.1%)
+   RMS_NORM             n= 134 comp     13.95  wait     4.60 ms  ( 1.6%)
+   MUL                  n= 113 comp     14.51  wait     1.17 ms  ( 1.4%)
+   LIGHTNING_INDEXER    n=  10 comp      8.13  wait     7.35 ms  ( 1.3%)
+   UNARY.SIGMOID        n=  72 comp      8.31  wait     0.90 ms  ( 0.8%)
+   slowest nodes (by slowest thread):
+     #57    GATED_DELTA_NET    node_57                      4096,1152,1      f32    max    14.94 ms (t36), 48 threads > 5 us
+     #206   GATED_DELTA_NET    node_206                     4096,1152,1      f32    max    11.24 ms (t24), 48 threads > 5 us
+     #1701  FLASH_ATTN_EXT     node_1701                    256,16,1024      f32    max     9.77 ms (t19), 48 threads > 5 us
+     #3397  FLASH_ATTN_EXT     node_3397                    256,16,1024      f32    max     9.74 ms (t2), 48 threads > 5 us
+     #2549  FLASH_ATTN_EXT     node_2549                    256,16,1024      f32    max     9.71 ms (t11), 48 threads > 5 us
+     #2973  FLASH_ATTN_EXT     node_2973                    256,16,1024      f32    max     9.71 ms (t14), 48 threads > 5 us
+== timeline graph 3 (remote)
+   graph span 1129.75 ms, nodes (thread 0) 1876
+   MUL_MAT              n= 310 comp    319.02  wait    12.03 ms  (29.3%)
+   MUL_MAT_ID           n=  78 comp    260.62  wait    24.18 ms  (25.2%)
+   CUSTOM               n=  80 comp    129.41  wait     5.49 ms  (11.9%)
+   GATED_DELTA_NET      n=  30 comp    108.10  wait     9.29 ms  (10.4%)
+   FLASH_ATTN_EXT       n=  10 comp     99.90  wait     1.13 ms  ( 8.9%)
+   DSV4_HC_POST_X       n=  79 comp     20.98  wait     4.18 ms  ( 2.2%)
+   DCONV_CAUSAL         n=  31 comp     23.09  wait     1.83 ms  ( 2.2%)
+   RMS_NORM             n= 134 comp     13.32  wait     3.91 ms  ( 1.5%)
+   ADD                  n= 338 comp     15.20  wait     2.00 ms  ( 1.5%)
+   LIGHTNING_INDEXER    n=  10 comp      8.11  wait     7.36 ms  ( 1.4%)
+   MUL                  n= 113 comp     11.50  wait     1.20 ms  ( 1.1%)
+   ROPE                 n=  40 comp      6.72  wait     2.24 ms  ( 0.8%)
+   slowest nodes (by slowest thread):
+     #206   GATED_DELTA_NET    node_206                     4096,1152,1      f32    max    11.20 ms (t24), 48 threads > 5 us
+     #57    GATED_DELTA_NET    node_57                      4096,1152,1      f32    max    11.18 ms (t24), 48 threads > 5 us
+     #1701  FLASH_ATTN_EXT     node_1701                    256,16,1024      f32    max    10.19 ms (t18), 48 threads > 5 us
+     #2125  FLASH_ATTN_EXT     node_2125                    256,16,1024      f32    max    10.18 ms (t19), 48 threads > 5 us
+     #2549  FLASH_ATTN_EXT     node_2549                    256,16,1024      f32    max    10.13 ms (t21), 48 threads > 5 us
+     #853   FLASH_ATTN_EXT     node_853                     256,16,1024      f32    max    10.12 ms (t20), 48 threads > 5 us
+== done
