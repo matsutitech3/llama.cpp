@@ -66,7 +66,13 @@ struct server_prompt_cache_state {
     server_prompt prompt;
     server_prompt_data data;
 
-    size_t size() const {
+    // a64fx fork, SSD tier (LLAMA_CACHE_DISK): an entry evicted from RAM is written to a file and kept here by its tokens;
+    // its data vectors are empty while it is on disk and the file is mapped and restored when the entry is used
+    std::string disk_path;
+    size_t      disk_main = 0;   // bytes of the main state in the file
+    size_t      disk_drft = 0;   // bytes of the draft state that follow it
+
+    size_t size() const {   // bytes held in RAM
         size_t res = data.size();
 
         for (const auto & ckpt : prompt.checkpoints) {
@@ -75,13 +81,22 @@ struct server_prompt_cache_state {
 
         return res;
     }
+
+    bool on_disk() const { return !disk_path.empty(); }
 };
 
 struct server_prompt_cache {
-    server_prompt_cache(int32_t limit_size_mib, size_t limit_tokens) {
-        this->limit_size   = 1024ull*1024ull*(limit_size_mib < 0 ? 0 : limit_size_mib);
-        this->limit_tokens = limit_tokens;
-    }
+    server_prompt_cache(int32_t limit_size_mib, size_t limit_tokens);
+    ~server_prompt_cache();
+
+    // SSD tier: directory (empty = off) and its byte limit
+    std::string disk_dir;
+    size_t      disk_limit = 0;
+    size_t      disk_used  = 0;
+    uint64_t    disk_seq   = 0;
+
+    // move the oldest RAM-resident entry to disk (or drop it when there is no disk tier); false if none is resident
+    bool evict_oldest();
 
     std::list<server_prompt_cache_state> states;
 

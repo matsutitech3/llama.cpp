@@ -7,13 +7,17 @@
 # through the login node with an SSH tunnel (the exact command is written to ~/srv-qwen4.info).
 # Fixed API key (optional): put it on the first line of ~/.srv-qwen4.key (chmod 600); otherwise each job makes a random one.
 #   submit:  sbatch ~/llama-sdot/a64fx/jobs/serve.sh          (optional env: SERVE_MIN=60 CTX=65536 PARALLEL=4 PORT=28080)
-# Default 4 slots sharing CTX (16k each at the default 65536): dsZR, 4 concurrent requests: 51.2 generated / 473.9 total tok/s
+# Defaults: 256k context in one KV pool shared by 4 slots (--kv-unified: any one user can reach 256k; all together <= 256k),
+# prompt cache 1 GiB in RAM (--cache-ram; the 8 GiB default does not fit next to 20 GB of weights + a 256k cache on 32 GB),
+# 4 delta-net checkpoints per slot, and an SSD tier for the prompt cache on node-local NVMe (LLAMA_CACHE_DISK, 128 GiB):
+# conversations that leave RAM come back from the SSD instead of re-processing their prompt.
+# Earlier default 4 slots sharing CTX (16k each at 65536): dsZR, 4 concurrent requests: 51.2 generated / 473.9 total tok/s
 # with 4 slots vs 45.8 / 426.9 with 1 (per-request decode drops to 16-28 tok/s while prompts are processed); PARALLEL=1 for
 # the lowest single-user latency.
 #   stop:    scancel -n srv-qwen4
 set -u
 SRC=$HOME/llama-sdot; B=$SRC/build-sdot; M=${MODEL:-$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf}
-MIN=${SERVE_MIN:-30}; CTX=${CTX:-65536}; NPAR=${PARALLEL:-4}; PORT=${PORT:-$((20000 + RANDOM % 10000))}
+MIN=${SERVE_MIN:-30}; CTX=${CTX:-262144}; NPAR=${PARALLEL:-4}; CRAM=${CACHE_RAM:-1024}; CKPT=${CTX_CKPT:-4}; CDISK=${CACHE_DISK_MIB:-131072}; PORT=${PORT:-$((20000 + RANDOM % 10000))}
 INFO=$HOME/srv-qwen4.info; LOG=$HOME/srv-qwen4-${SLURM_JOB_ID:-x}.log
 exec > "$LOG" 2>&1
 export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores OMP_WAIT_POLICY=active GGML_SDOT_Q4=1 GGML_SDOT_NUMA_MOVE=1
@@ -34,7 +38,9 @@ pick_stage_dir() {   # node-local NVMe (same rule as sdot-verify.sh)
 SD=$(pick_stage_dir)
 [ -n "$SD" ] || { echo "no node-local NVMe stage dir" | tee -a "$INFO"; exit 1; }
 export LLAMA_STAGE_DIR=$SD
-mkdir -p "$SD/full" "$SD/srvbin"
+mkdir -p "$SD/full" "$SD/srvbin" "$SD/pcache"
+rm -f "$SD"/pcache/llama-pc-*.bin 2>/dev/null   # files of an earlier job are not indexed by this server
+export LLAMA_CACHE_DISK=$SD/pcache LLAMA_CACHE_DISK_MIB=$CDISK
 ML=$SD/full/$(basename "$M")
 if [ "$(stat -c %s "$M")" != "$(stat -c %s "$ML" 2>/dev/null)" ]; then echo "staging model"; cp "$M" "$ML.tmp" && mv "$ML.tmp" "$ML"; fi
 # private copy of the binaries: a loop build job may rewrite build-sdot while the server runs
@@ -47,7 +53,7 @@ KF=$HOME/.srv-qwen4.key
 if [ -s "$KF" ]; then KEY=$(head -n1 "$KF" | tr -d ' \r\n'); else KEY=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'); fi
 NODE=$(hostname -f); ADDR=$(getent hosts "$NODE" | awk '{print $1}' | grep -v "^127\." | head -n1); [ -n "$ADDR" ] || ADDR=$(hostname -I | awk '{print $1}')
 "$SD/srvbin/llama-server" -m "$ML" -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto \
-    -c "$CTX" -b 2048 -ub 1024 -bs --parallel "$NPAR" --cont-batching --jinja --alias qwen4-35b-a3b \
+    -c "$CTX" -b 2048 -ub 1024 -bs --parallel "$NPAR" --cont-batching --kv-unified --cache-ram "$CRAM" --ctx-checkpoints "$CKPT" --jinja --alias qwen4-35b-a3b \
     --host "$ADDR" --port "$PORT" --api-key "$KEY" &
 PID=$!
 for i in $(seq 1 600); do

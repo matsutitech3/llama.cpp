@@ -1242,6 +1242,54 @@ for i, r in enumerate(res):
 PYEOF
     kill $spid 2>/dev/null; wait $spid 2>/dev/null; sleep 3
   done; rm -rf $D ;;
+dsZT)
+  # 256k service config (serve.sh defaults): llama-server -c 262144 --parallel 4, one KV pool (kv-unified now the server
+  # default), --cache-ram 1024, --ctx-checkpoints 4, prompt-cache SSD tier on node NVMe (LLAMA_CACHE_DISK). Multi-turn test:
+  # conversation A (16k-token start, 3 turns of +1k), then B / C / D (16k each, pushes A out of the 1 GiB RAM cache to the
+  # SSD), then A turn 4 (should restore A from the SSD: few prompt tokens processed); finally one 120k-token prompt. Reports
+  # tokens processed and prompt time (time to first token) per request, decode tok/s, server RSS, SSD log lines   ~45 min
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
+  D=/tmp/dszt-$$; mkdir -p $D $LLAMA_STAGE_DIR/pcache; rm -f $LLAMA_STAGE_DIR/pcache/llama-pc-*.bin
+  cat docs/*.md docs/*/*.md src/*.cpp src/*.h common/*.cpp ggml/src/*.c ggml/src/ggml-cpu/*.c ggml/src/ggml-cpu/*.cpp tools/server/*.cpp 2>/dev/null > $D/corpus.txt
+  port=18910; log=$D/srv.log
+  (unset LLAMA_ARG_LOAD_MODE; exec env GGML_SDOT_NUMA_MOVE=1 LLAMA_CACHE_DISK=$LLAMA_STAGE_DIR/pcache LLAMA_CACHE_DISK_MIB=65536 $B/bin/llama-server -m $M $PIN -c 262144 -b 2048 -ub 1024 --parallel 4 --cont-batching --cache-ram 1024 --ctx-checkpoints 4 --host 127.0.0.1 --port $port) > $log 2>&1 &
+  spid=$!
+  for t in $(seq 1 600); do curl -s 127.0.0.1:$port/health 2>/dev/null | grep -q ok && break; sleep 1; done
+  echo "   server up; RSS $(( $(ps -o rss= -p $(pgrep -f "llama-server.*$port" | head -n1)) / 1024 )) MB; $(grep -o "kv_unified = true[^)]*" $log | head -n1)"
+  python3 - $port $D $spid <<'PYEOF'
+import sys, json, time, urllib.request, subprocess
+port, d, spid = sys.argv[1], sys.argv[2], sys.argv[3]
+corpus = open(f"{d}/corpus.txt", errors="ignore").read()
+CPT = 3.4   # chars per token (measured on this corpus mix, dsZC)
+def rss():
+    try: return int(subprocess.check_output(["ps", "-o", "rss=", "-p", spid]).decode().strip()) // 1024
+    except Exception: return -1
+def ask(tag, prompt, n=64):
+    body = json.dumps({"prompt": prompt, "n_predict": n, "temperature": 0, "cache_prompt": True}).encode()
+    t0 = time.time()
+    r = urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/completion", body, {"Content-Type": "application/json"}), timeout=3600)
+    j = json.loads(r.read()); tm = j.get("timings", {})
+    print("   %-10s prompt tokens %7d (cached %7s) processed %6d in %8.2f s (%6.1f tok/s) | decode %3d @ %5.1f tok/s | wall %7.1f s | RSS %d MB"
+          % (tag, j.get("tokens_evaluated", 0), tm.get("cache_n", "-"), tm.get("prompt_n", 0), tm.get("prompt_ms", 0) / 1000, tm.get("prompt_per_second", 0),
+             tm.get("predicted_n", 0), tm.get("predicted_per_second", 0), time.time() - t0, rss()), flush=True)
+    return j.get("content", "")
+def chunk(i, ntok): return corpus[int(i * CPT): int((i + ntok) * CPT)]
+A = "Read the following material and answer the questions after it.\n\n" + chunk(0, 16000)
+A += "\n\nQuestion 1: summarize the main design ideas.\nAnswer:"
+A += ask("A turn 1", A)
+for t in (2, 3):
+    A += "\n\nAdditional material:\n" + chunk(16000 + (t - 2) * 1000, 1000) + f"\n\nQuestion {t}: what changes?\nAnswer:"
+    A += ask(f"A turn {t}", A)
+for k, name in enumerate("BCD"):
+    ask(f"{name} 16k", f"Conversation {name}.\n\n" + chunk(20000 + k * 16500, 16000) + "\n\nSummarize.\nAnswer:")
+A += "\n\nAdditional material:\n" + chunk(18000, 1000) + "\n\nQuestion 4: anything else?\nAnswer:"
+ask("A turn 4", A)
+ask("L 120k", "Long document.\n\n" + chunk(70000, 120000) + "\n\nSummarize in one paragraph.\nAnswer:", n=32)
+PYEOF
+  echo "== server log: prompt cache / SSD / memory lines"
+  grep -E "SSD|prompt cache|cache size limit|failed|error|out of memory" $log | sed 's/^[0-9.]* [IWE] //' | cut -c1-170 | tail -n 14 | sed 's/^/   /'
+  ls -la $LLAMA_STAGE_DIR/pcache 2>/dev/null | tail -n +2 | awk '{s+=$5} END {print "   SSD tier files: " NR " (" int(s/1048576) " MiB)"}'
+  kill $spid 2>/dev/null; wait $spid 2>/dev/null; rm -rf $D $LLAMA_STAGE_DIR/pcache ;;
 dsZS)
   # Bimodality cause (dsZQ: slow runs 465 / 552 tok/s had 14928 / 11164 major page faults, fast runs 784-785 had 2151-2851):
   # weight pages leave RAM and come back from disk/swap mid-prefill. Memory and swap state, then 4 interleaved rounds of

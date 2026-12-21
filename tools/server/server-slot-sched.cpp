@@ -61,6 +61,98 @@ server_prompt_reuse server_prompt::get_reuse(int32_t n_prefix, bool has_new_toke
 // server_prompt_cache
 //
 
+// ---- SSD tier of the prompt cache (a64fx fork) ----
+// LLAMA_CACHE_DISK=DIR turns it on; LLAMA_CACHE_DISK_MIB caps the files (default 65536 MiB). Entries leave RAM oldest first
+// into DIR/llama-pc-<pid>-<n>.bin (main state, then draft state) and come back through a read-only mapping when a new prompt
+// shares their prefix, so a long conversation that left RAM resumes without re-processing its prompt. Checkpoints stay in
+// RAM only (they are dropped when the entry goes to disk): a restored entry gives full-prefix reuse.
+#include <sys/mman.h>
+#include <fcntl.h>
+#include <unistd.h>
+
+server_prompt_cache::server_prompt_cache(int32_t limit_size_mib, size_t limit_tokens) {
+    this->limit_size   = 1024ull*1024ull*(limit_size_mib < 0 ? 0 : limit_size_mib);
+    this->limit_tokens = limit_tokens;
+    if (const char * d = getenv("LLAMA_CACHE_DISK")) {
+        if (*d) {
+            disk_dir = d;
+            const char * m = getenv("LLAMA_CACHE_DISK_MIB");
+            disk_limit = 1024ull*1024ull*(m ? (size_t) atoll(m) : 65536ull);
+            SRV_INF("prompt cache SSD tier: %s, limit %.0f MiB\n", disk_dir.c_str(), disk_limit / (1024.0 * 1024.0));
+        }
+    }
+}
+
+server_prompt_cache::~server_prompt_cache() {
+    for (const auto & st : states) {
+        if (st.on_disk()) {
+            unlink(st.disk_path.c_str());
+        }
+    }
+}
+
+static bool pc_write_all(int fd, const uint8_t * p, size_t n) {
+    while (n > 0) {
+        const ssize_t w = write(fd, p, n > (64u << 20) ? (64u << 20) : n);
+        if (w <= 0) {
+            return false;
+        }
+        p += w; n -= (size_t) w;
+    }
+    return true;
+}
+
+bool server_prompt_cache::evict_oldest() {
+    auto it = states.begin();
+    while (it != states.end() && it->on_disk()) {
+        ++it;
+    }
+    if (it == states.end()) {
+        return false;
+    }
+    const size_t need = it->data.main.size() + it->data.drft.size();
+    if (disk_dir.empty() || need == 0 || need > disk_limit) {
+        states.erase(it);
+        return true;
+    }
+    // room on disk: drop the oldest files first
+    while (disk_used + need > disk_limit) {
+        auto jt = states.begin();
+        while (jt != states.end() && !jt->on_disk()) {
+            ++jt;
+        }
+        if (jt == states.end()) {
+            break;
+        }
+        unlink(jt->disk_path.c_str());
+        disk_used -= jt->disk_main + jt->disk_drft;
+        states.erase(jt);
+    }
+    const std::string path = disk_dir + "/llama-pc-" + std::to_string((long) getpid()) + "-" + std::to_string(disk_seq++) + ".bin";
+    const int64_t t0 = ggml_time_us();
+    const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    bool ok = fd >= 0 && pc_write_all(fd, it->data.main.data(), it->data.main.size()) && pc_write_all(fd, it->data.drft.data(), it->data.drft.size());
+    if (fd >= 0) {
+        ok = close(fd) == 0 && ok;
+    }
+    if (!ok) {
+        SRV_WRN(" - prompt cache: writing %s failed, dropping the entry\n", path.c_str());
+        unlink(path.c_str());
+        states.erase(it);
+        return true;
+    }
+    it->disk_path = path;
+    it->disk_main = it->data.main.size();
+    it->disk_drft = it->data.drft.size();
+    disk_used += need;
+    common_state_data().swap(it->data.main);
+    common_state_data().swap(it->data.drft);
+    it->prompt.checkpoints.clear();
+    SRV_INF(" - prompt cache: %d tokens (%.1f MiB) moved to SSD in %.2f s (%.0f MiB on SSD)\n", it->prompt.n_tokens(),
+            need / (1024.0 * 1024.0), (ggml_time_us() - t0) / 1e6, disk_used / (1024.0 * 1024.0));
+    return true;
+}
+
 size_t server_prompt_cache::size() const {
     size_t res = 0;
 
@@ -75,7 +167,9 @@ size_t server_prompt_cache::n_tokens() const {
     size_t res = 0;
 
     for (const auto & state : states) {
-        res += state.prompt.n_tokens();
+        if (!state.on_disk()) {
+            res += state.prompt.n_tokens();
+        }
     }
 
     return res;
@@ -114,6 +208,10 @@ server_prompt_cache_state * server_prompt_cache::alloc(const server_prompt & pro
         if (len == (int) it->prompt.tokens.size() && are_lora_equal(it->prompt.lora, prompt.lora)) {
             SRV_TRC(" - removing obsolete cached prompt with length %d\n", len);
 
+            if (it->on_disk()) {
+                unlink(it->disk_path.c_str());
+                disk_used -= it->disk_main + it->disk_drft;
+            }
             it = states.erase(it);
         } else {
             ++it;
@@ -122,11 +220,12 @@ server_prompt_cache_state * server_prompt_cache::alloc(const server_prompt & pro
 
     if (limit_size > 0) {
         // make room before allocating the new vectors to avoid breaching the limit
-        while (!states.empty() && size() + state_size_new > limit_size) {
-            SRV_WRN(" - making room for prompt cache entry, removing oldest entry (size = %.3f MiB)\n",
-                    states.front().size() / (1024.0 * 1024.0));
+        while (size() + state_size_new > limit_size) {
+            SRV_TRC("%s", " - making room for prompt cache entry: evicting the oldest RAM entry\n");
 
-            states.pop_front();
+            if (!evict_oldest()) {
+                break;
+            }
         }
     }
 
@@ -229,7 +328,35 @@ bool server_prompt_cache::load(server_prompt & prompt, const server_tokens & tok
     if (it_best != states.end()) {
         const int64_t t_start = ggml_time_us();
 
-        {
+        if (it_best->on_disk()) {
+            // map the file read-only and restore from the mapping (no second copy in RAM; the page cache can drop it after)
+            const int fd = open(it_best->disk_path.c_str(), O_RDONLY);
+            const size_t len = it_best->disk_main + it_best->disk_drft;
+            void * m = fd >= 0 ? mmap(nullptr, len, PROT_READ, MAP_PRIVATE, fd, 0) : MAP_FAILED;
+            if (fd >= 0) {
+                close(fd);
+            }
+            if (m == MAP_FAILED) {
+                SRV_ERR("prompt cache: cannot map %s\n", it_best->disk_path.c_str());
+                return false;
+            }
+            madvise(m, len, MADV_SEQUENTIAL | MADV_WILLNEED);
+            size_t n = llama_state_seq_set_data_ext(ctx_tgt, (const uint8_t *) m, it_best->disk_main, id_slot, 0);
+            bool ok = n == it_best->disk_main;
+            if (ok && it_best->disk_drft > 0 && ctx_dft) {
+                n = llama_state_seq_set_data_ext(ctx_dft, (const uint8_t *) m + it_best->disk_main, it_best->disk_drft, id_slot, 0);
+                ok = n == it_best->disk_drft;
+            }
+            munmap(m, len);
+            unlink(it_best->disk_path.c_str());
+            disk_used -= len;
+            if (!ok) {
+                SRV_ERR("failed to restore state from %s\n", it_best->disk_path.c_str());
+                return false;
+            }
+            SRV_INF("slot %d: prompt cache restored %d tokens (%.1f MiB) from SSD in %.2f s\n", id_slot, it_best->prompt.n_tokens(),
+                    len / (1024.0 * 1024.0), (ggml_time_us() - t_start) / 1e6);
+        } else {
             const auto & data = it_best->data.main;
 
             const size_t size = data.size();
@@ -276,10 +403,12 @@ bool server_prompt_cache::load(server_prompt & prompt, const server_tokens & tok
 
 void server_prompt_cache::update() {
     if (limit_size > 0) {
-        while (!states.empty() && size() > limit_size) {
-            SRV_WRN(" - cache size limit reached, removing oldest entry (size = %.3f MiB)\n", states.front().size() / (1024.0 * 1024.0));
+        while (size() > limit_size) {
+            SRV_TRC("%s", " - cache size limit reached, evicting the oldest RAM entry\n");
 
-            states.pop_front();
+            if (!evict_oldest()) {
+                break;
+            }
         }
     }
 
@@ -290,11 +419,12 @@ void server_prompt_cache::update() {
     const size_t limit_tokens_cur = limit_size > 0 ? std::max<size_t>(limit_tokens, limit_size/size_per_token) : limit_tokens;
 
     if (limit_tokens > 0) {
-        while (!states.empty() && n_tokens() > limit_tokens_cur) {
-            SRV_WRN(" - cache token limit (%zu, est: %zu) reached, removing oldest entry (size = %.3f MiB)\n",
-                    limit_tokens, limit_tokens_cur, states.front().size() / (1024.0 * 1024.0));
+        while (n_tokens() > limit_tokens_cur) {
+            SRV_TRC(" - cache token limit (%zu, est: %zu) reached, evicting the oldest RAM entry\n", limit_tokens, limit_tokens_cur);
 
-            states.pop_front();
+            if (!evict_oldest()) {
+                break;
+            }
         }
     }
 

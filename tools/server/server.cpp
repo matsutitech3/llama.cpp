@@ -144,6 +144,13 @@ static bool server_prepare_params(common_params & params, server_role_type role_
             params.n_parallel = 4;
             params.kv_unified = true;
         }
+
+        // a64fx fork: one KV pool shared by all slots unless -no-kvu is given, so any one slot can use the whole -c
+        // (with separate streams each slot gets c / n_parallel: 64k of a 256k context with 4 slots)
+        if (!params.kv_unified_explicit && !params.kv_unified) {
+            SRV_INF("%s", "kv_unified = true (a64fx fork default; -no-kvu for one KV stream per slot)\n");
+            params.kv_unified = true;
+        }
     }
 
     // size the KV pool from --kv-unified-per-slot, unless the user pinned it with -c
