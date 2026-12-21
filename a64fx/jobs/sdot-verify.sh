@@ -1199,9 +1199,11 @@ dsZG)
   echo "== 3 clients at once: bench-dio remote (each node)"
   pids=""; for n in $C2 $C3; do srun -N1 -n1 -w $n --overlap --cpus-per-task=48 env $R $B/bench-dio "$M" 4000 > $D/dio-$n.txt 2>&1 & pids="$pids $!"; done
   env $R $B/bench-dio "$M" 4000 > $D/dio-1.txt 2>&1; wait $pids 2>/dev/null; sleep 2
-  for f in $D/dio-*.txt; do grep -E "bs 4096 B  QD (1|16|64):" $f | sed "s|^|   $(basename $f .txt) |"; done
+  for f in $D/dio-*.txt; do grep -E "bs 4096 B  QD +(1|16|64):" $f | sed "s|^|   $(basename $f .txt) |"; done
   b() { env GGML_SDOT_NUMA_MOVE=1 $R "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%8.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | tr '\n' ' '; }
   echo "== single client (node 1): pp8192 and tg64 d0"; printf "   "; b $BENCH -p 8192 -n 0 -ub 1024 -r 2; b $BENCH -p 0 -n 64 -r 2; echo
+  echo "== each client alone (nodes 2, 3; no staged copy there: weights from Lustre page cache after the first run)"
+  for n in $C2 $C3; do srun -N1 -n1 -w $n --overlap --cpus-per-task=48 bash -c "cd $PWD; export LLAMA_STAGE_DIR=; $(declare -f b); R=$R; b $BENCH -p 8192 -n 0 -ub 1024 -r 2; b $BENCH -p 0 -n 64 -r 2" > $D/solo-$n.txt 2>&1; echo "   solo-$n: $(cat $D/solo-$n.txt | tr '\n' ' ')"; done
   echo "== 3 clients at once: pp8192 and tg64 d0 (each node; BENCH paths are shared)"
   pids=""; for n in $C2 $C3; do srun -N1 -n1 -w $n --overlap --cpus-per-task=48 bash -c "cd $PWD; export LLAMA_STAGE_DIR=; $(declare -f b); R=$R; b $BENCH -p 8192 -n 0 -ub 1024 -r 2; b $BENCH -p 0 -n 64 -r 2" > $D/bb-$n.txt 2>&1 & pids="$pids $!"; done
   b $BENCH -p 8192 -n 0 -ub 1024 -r 2 > $D/bb-1.txt; b $BENCH -p 0 -n 64 -r 2 >> $D/bb-1.txt; wait $pids 2>/dev/null
@@ -1219,11 +1221,11 @@ dsZF)
   P="$B/bin/llama-perplexity -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto -lm none -f $D/long.txt -c 16384 -b 1024 -ub 1024 --chunks 1"
   env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1200 $P --kl-divergence-base $D/base.kld > /dev/null 2> $D/e0; grep -E "Final estimate|PPL" $D/e0 | tail -n 1 | sed 's/^/   dense      /'
   env GGML_SDOT_NUMA_MOVE=1 GGML_FA_PSPARSE=1 timeout -s KILL 1200 $P --kl-divergence-base $D/base.kld --kl-divergence > /dev/null 2> $D/e1
-  grep -E "Mean    KLD|Mean KLD|Same top|Maximum KLD|99.9%  KLD|Mean    PPL\(Q\)|RMS Δp" $D/e1 | head -8 | sed 's/^/   psparse    /'
-  b1() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 2400 $BENCH -o jsonl 2>$D/be | python3 -c "import sys,json; [print('%8.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo "  failed"; }
-  for d in 4096 16384 32768; do for x in 0 1; do printf "   pp1024 @ d%-6s PSPARSE=%s  " $d $x; b1 GGML_FA_PSPARSE=$x GGML_FA_PSPARSE_LOG=1 -p 1024 -n 0 -d $d -ub 1024 -r 1
+  grep -E "KLD|Same top|PPL\(Q\)|RMS Δp" $D/e1 | head -10 | sed 's/^/   psparse    /' | grep . || tail -n 6 $D/e1 | sed 's/^/   psparse err /'
+  b1() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 2400 $BENCH "$@" -o jsonl 2>$D/be | python3 -c "import sys,json; [print('%8.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "  failed"; tail -n 3 $D/be | sed 's/^/      /'; }; }
+  for d in 4096 16384 32768; do for x in 0 1; do printf "   pp1024 @ d%-6s PSPARSE=%s  " $d $x; b1 "GGML_FA_PSPARSE=$x GGML_FA_PSPARSE_LOG=1" -p 1024 -n 0 -d $d -ub 1024 -r 1
     grep "FA_PSPARSE" $D/be | tail -n 1 | sed 's/^/      /'; done; done
-  for n in 16384 32768; do for x in 0 1; do printf "   pp%-6s -ub 1024 PSPARSE=%s  " $n $x; b1 GGML_FA_PSPARSE=$x -p $n -n 0 -ub 1024 -r 1; done; done
+  for n in 16384 32768; do for x in 0 1; do printf "   pp%-6s -ub 1024 PSPARSE=%s  " $n $x; b1 "GGML_FA_PSPARSE=$x" -p $n -n 0 -ub 1024 -r 1; done; done
   echo "== op timeline, pp1024 @ d32768, PSPARSE=1 (graph 34 = warmup + 32 depth ubatches + 1; thread 0)"
   rm -f $D/tl.csv; GGML_TL=34 GGML_TL_FILE=$D/tl.csv GGML_FA_PSPARSE=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1200 $BENCH -p 1024 -n 0 -d 32768 -ub 1024 -r 1 > /dev/null 2>&1
   [ -s $D/tl.csv ] && python3 - $D/tl.csv <<'PYEOF'

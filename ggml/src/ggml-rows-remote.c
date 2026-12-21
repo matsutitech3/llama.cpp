@@ -34,7 +34,7 @@ struct rr_wire {        // exchanged over TCP, both directions (server fills add
 };
 
 struct rr_ep {
-    struct ibv_cq * cq; struct ibv_qp * qp; struct ibv_mr * mr; char * bounce; int cap;
+    struct ibv_cq * cq; struct ibv_qp * qp; struct ibv_mr * mr; char * bounce; int cap; int dcap;
     int * freel; int nfree;
     struct { struct iocb * cb; } * pend;   // by slot
     struct io_event * done; int ndone;     // reaped, not yet handed back (a getevents asked for fewer)
@@ -92,9 +92,11 @@ static int rr_xchg(struct rr_wire * mine, struct rr_wire * peer) {
 #include <errno.h>
 #include <sys/resource.h>
 static const char * g_rr_step = "";
-static struct rr_ep * rr_ep_new(int cap) {
-    if (cap < 1) cap = 1; if (cap > 16384) cap = 16384;
-    struct rr_ep * p = calloc(1, sizeof *p); p->cap = cap;
+#define RR_QP_MAX 4096   // dsZG: max_send_wr 16384 -> ibv_create_qp EINVAL on ConnectX-5; more requests queue behind reaps
+static struct rr_ep * rr_ep_new(int nr) {
+    if (nr < 1) nr = 1; if (nr > 65536) nr = 65536;
+    const int cap = nr < RR_QP_MAX ? nr : RR_QP_MAX;
+    struct rr_ep * p = calloc(1, sizeof *p); p->cap = cap; p->dcap = nr;
     g_rr_step = "create_cq"; p->cq = ibv_create_cq(g_rr_ctx, cap + 16, NULL, NULL, 0);
     if (posix_memalign((void **) &p->bounce, 4096, (size_t) cap * RR_SLOT) != 0) p->bounce = NULL;
     if (!p->cq || !p->bounce) goto fail;
@@ -128,7 +130,7 @@ static struct rr_ep * rr_ep_new(int cap) {
     if (ibv_modify_qp(p->qp, &a, IBV_QP_STATE | IBV_QP_TIMEOUT | IBV_QP_RETRY_CNT | IBV_QP_RNR_RETRY | IBV_QP_SQ_PSN |
                       IBV_QP_MAX_QP_RD_ATOMIC)) goto fail;
     p->freel = malloc(sizeof(int) * cap); for (int i = 0; i < cap; i++) p->freel[i] = cap - 1 - i; p->nfree = cap;
-    p->pend = calloc(cap, sizeof *p->pend); p->done = calloc(cap, sizeof *p->done);
+    p->pend = calloc(cap, sizeof *p->pend); p->done = calloc(nr, sizeof *p->done);
     return p;
 fail:
     {   struct rlimit rl; getrlimit(RLIMIT_MEMLOCK, &rl);
@@ -170,10 +172,14 @@ static int rr_post(struct rr_ep * p, uint64_t ra, uint32_t n, int slot) {
     return ibv_post_send(p->qp, &wr, &bad);
 }
 
+static int rr_reap(struct rr_ep * p, int want);
 long ggml_rr_submit(unsigned long ctx, long n, void * cbpv) {   // -3: this context reads locally (kernel AIO)
     struct rr_ep * p = rr_ep_of(ctx, 1024); if (!p) return -3;
     struct iocb ** cbp = (struct iocb **) cbpv; long i = 0;
-    for (; i < n && p->nfree > 0; i++) {
+    for (; i < n; i++) {
+        if (p->nfree == 0) {   // all slots in flight: reap at least one (its data is copied out, its event buffered)
+            if (p->ndone >= p->dcap || rr_reap(p, p->ndone + 1)) break;
+        }
         struct iocb * cb = cbp[i]; uint64_t ra;
         if (cb->aio_nbytes > RR_SLOT || rr_raddr((int) cb->aio_fildes, (uint64_t) cb->aio_offset, cb->aio_nbytes, &ra)) break;
         const int s = p->freel[--p->nfree]; p->pend[s].cb = cb;
@@ -201,7 +207,7 @@ static int rr_reap(struct rr_ep * p, int want) {   // poll until `want` completi
 
 long ggml_rr_getevents(unsigned long ctx, long mn, long mx, void * evv) {
     struct rr_ep * p = rr_ep_of(ctx, 1024); if (!p) return -3;
-    const int inflight = p->cap - p->nfree;   // includes buffered ones
+    const int inflight = (p->cap - p->nfree) + p->ndone;
     if (mn > inflight) mn = inflight;
     if (mn < 1 && p->ndone == 0) { if (rr_reap(p, 0)) return -1; }   // non-blocking peek
     else if (rr_reap(p, (int) mn)) return -1;
