@@ -63,3 +63,13 @@ FX700 emulation: InfiniBand verbs RDMA_READ on RC QPs (same one-sided pattern as
 - Parts: `part@N` in autoqueue = N-node job. q097: dsZA probe (HCA, verbs, perftest loopback latency), dsZB@2 local vs remote
   (bench-dio, md5, tg64, pp2048/4096/8192, real text).
 - Next: multi-client load (several client nodes on one server), then a uTofu backend for Fugaku with the same entry points.
+
+### dsZB (q097): RDMA PLE server works (FX700, InfiniBand HDR100, ConnectX-5; server fx17, client fx16)
+- ple-server: 10.73 GiB loaded in 5.1 s (from Lustre), registered in 1.8 s.
+- bench-dio, remote vs local NVMe, 4 KiB reads: QD1 6.0 vs 133.5 us p50; QD16 19.9 vs 451.9 us; 1.16 M vs 40 k IOPS (one thread).
+  512 B: QD1 5.0 us, QD64 1.46 M IOPS.
+- greedy md5 short and long identical local / remote.
+- tg64 d0: remote 98.85 / 99.00 vs local 97.91 / 98.79. pp2048 913.7 vs 908.4; pp4096 854.1 vs 843.5; pp8192 771.9 vs 727.6 (+6.1%).
+- llama-completion: "endpoint setup failed" (step unknown) -> every later read retried a TCP connect: prefill 67.9 tok/s once.
+  Fixed (ccb1039): per-step diagnostics with errno / memlock, a failed context falls back to kernel AIO, no retries. dsZG@4
+  re-runs it and adds 3 concurrent clients on one server.
