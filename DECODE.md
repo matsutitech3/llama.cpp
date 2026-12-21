@@ -111,3 +111,23 @@ Model iq4nl-d4, hybrid GPU prefill + CPU decode, `-np 4 --kv-unified -c 262144 -
 - RAM: server working set 29.4 GB before and 32.4 GB after; free RAM fell from 7.8 to 3.6 GB over the test (checkpoints, KV, page cache).
 - Production server (llmx, port 8082, 2026-12-21 09:44 JST, same script with unique header, 4.5 min) agrees with the loop server within about 3% on every row: cold control 282 tok/s (5121 tokens), A turn 2 reused 5555 and evaluated 5640 (249 tok/s), A turn 3 reused 11191, B second requests reused 6115 and 5834, edited tail reused 10167 and evaluated 1002 in 4.6 s. Server working set 29.2 -> 32.5 GB, free RAM 5.6 -> 3.6 GB. So caching and prefill behave the same in production as in the loop's own server.
 - Unexplained: the first run against llmx without the unique header reported 8000-22000 tok/s with cache_n 0 on prompts that should have been cold. It did not reproduce once every prompt carried a unique header; most likely those corpus slices had been served before and were restored without being counted in cache_n.
+
+## Production update cpu40 -> cpu60 (2026-12-21)
+
+Candidate cpu60 = fork exp-smalln 0e1ee6a72 (18 builds after production cpu40, d66e05a; includes fast top-k selection for long rows, GGML_CPU_TOPK_FAST=0 disables). Installed into C:\llama-hybrid on 2026-12-21 11:38 JST (previous build kept in C:\llama-hybrid-prev, install-hybrid.ps1 -Rollback restores it). Loop jobs c59-*, c60-*; model iq4nl-d4, gather 0 (as production), A/B interleaved, laptop on AC.
+
+| Test | cpu40 (production) | cpu60 (installed) |
+|---|---|---|
+| pp2048 depth 0, llama-bench (tok/s, 13 / 2 runs) | 301.8-311.4 | 313.7, 314.1 |
+| decode depth 0 (tok/s, 2 + 2 runs) | 39.2, 39.4 | 39.1, 38.6 |
+| decode depth 32768 (tok/s, 2 runs each, drift between runs) | 32.9, 38.2 | 33.8, 39.3 |
+| server, prod flags, 2047-token prompt: pp / tg (tok/s) | 289.1 / 43.8 | 293.7 / 44.1 |
+| KLD vs reference (rule: <= 0.00718 + 5e-4) | 0.006295 | 0.006139 |
+| greedy text, 80 tokens | identical to cpu58 | identical |
+| cold prefill in the cache test (5k tokens, server) | 276-282 (llmx) | 308.8 |
+
+Prompt cache behaviour is unchanged (turn 2 reuses 5557 of 5640 tokens, interleaved chats 6117 and 5836, edited tail 10169 reused / 1002 evaluated).
+
+Prefill regression found and fixed on the way. The first candidate (cpu59, b0315b3bb) measured 288-294 tok/s pp2048 against 302-311 for production. Bisect: top-k off 291-293 (not the cause); cpu58 dev baseline 286; tiled ssm_conv off 277-278 and register-tiled indexer off 283-285 (both help, keep); the cause was commit 2ff812b2c (12-16), which keeps FILL and REPEAT on the CPU in hybrid mode (a crash fix for LLAMA_HYBRID_MIN_TOKENS < 32). A build without it measured 317.5 and 319.9. Fix in 0e1ee6a72: pin them to the CPU only when LLAMA_HYBRID_MIN_TOKENS < 32 (the default is 32, so the default path is on the GPU again).
+
+Notes: a 4K decode pair in the cpu60 round read 36.4 (cpu40) against 35.1 (cpu60), a single pair within the run-to-run drift seen in the other pairs; the first candidate round gave 37.7 against 37.0. Absolute decode numbers in this session (39-42 tok/s at depth 0) are below the 44-48 of the morning because of laptop conditions; the install check read 39.9 tok/s. The first attempts at the 32K, KLD and greedy-text jobs crashed (OpenCL kernel build / image allocation failed) while the user's llmx server held about 30 GB; they passed after llmx was stopped.
