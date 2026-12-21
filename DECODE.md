@@ -177,3 +177,6 @@ The A64FX port lists a chunked gated-delta-net prefill as its largest remaining 
 
 ### Core switch ON, decode depth 0 (cpu60, high performance mode, 22:32 JST, AC 79%)
 llama-core-switch window ON (Office/Chrome/Edge/... pinned to cores 0-5): tg 45.51, 45.04, 45.19 tok/s (sd 0.24-0.37 within run). Earlier the same day in high performance mode with the switch OFF: 43.77, 41.68, 42.77. Cross-time comparison (+5.6%), not interleaved; an interleaved ON/OFF pair needs the window toggled by hand.
+
+### Core switch ON as administrator (system services pinned too), decode depth 0, cpu60, high performance mode (23:13-23:26 JST)
+Clean runs (sd under 1.1): 44.02, 44.39, 44.11, 45.14, 44.64, 43.55, 44.68 (mean 44.4, with a per-process CPU sampler pinned to cores 0-5 running alongside), plus 45.19, 44.64, 44.49 and 42.19 without the sampler. Two further runs were disturbed (34.94 sd 5.5, 36.21 sd 4.2); the cause was not found: a later sampler (busiest non-llama process per second) showed only chrome, claude, msedgewebview2 and Task Manager bursts, all on the slow cores, and none of the seven sampler runs repeated it. Reference points the same day: switch OFF 42.8 (3 runs), switch ON as a normal user 45.2 (3 runs). So pinning the system services adds nothing measurable beyond the app pinning; the gain over OFF is about +4 to +5% and is not an interleaved result.
