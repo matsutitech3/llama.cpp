@@ -1,0 +1,27 @@
+== node fx05.cloud.r-ccs.riken.jp part dsYR commit dd83157 decode PLE read-ahead thread off by default (dsYP)
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 616092 s ago)
+== stage: untimed load took 42 s
+   staged PLE copy: /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+   /dev/mapper/rhel_fx05-root  460G   80G  380G  18% /
+   NAME               MODEL                                      SIZE ROTA TYPE
+   nvme0n1            WDC CL SN720 SDAQNTW-512G-1116             477G    0 disk
+   ├─nvme0n1p1                                                   600M    0 part
+   ├─nvme0n1p2                                                     1G    0 part
+   └─nvme0n1p3                                                 475.4G    0 part
+     ├─rhel_fx05-root                                          459.4G    0 lvm
+     └─rhel_fx05-swap                                             16G    0 lvm
+   file 10.73 GiB, 4000 ops per point
+   bs  512 B  QD  1: batch latency mean   147.6  p50   133.3  p99   267.7 us | sustained     7201 IOPS (   3.7 MB/s)
+   bs  512 B  QD  4: batch latency mean   209.4  p50   191.0  p99   306.9 us | sustained    25333 IOPS (  13.0 MB/s)
+   bs  512 B  QD 16: batch latency mean   474.9  p50   467.5  p99   623.2 us | sustained    39317 IOPS (  20.1 MB/s)
+   bs  512 B  QD 64: batch latency mean  1428.6  p50  1395.4  p99  3104.3 us | sustained    39448 IOPS (  20.2 MB/s)
+   bs 4096 B  QD  1: batch latency mean   139.0  p50   134.3  p99   150.4 us | sustained     7174 IOPS (  29.4 MB/s)
+   bs 4096 B  QD  4: batch latency mean   210.0  p50   193.2  p99   276.9 us | sustained    25226 IOPS ( 103.3 MB/s)
+   bs 4096 B  QD 16: batch latency mean   478.5  p50   470.1  p99   614.2 us | sustained    39414 IOPS ( 161.4 MB/s)
+   bs 4096 B  QD 64: batch latency mean  1401.0  p50  1395.5  p99  1545.3 us | sustained    39490 IOPS ( 161.8 MB/s)
+== done
