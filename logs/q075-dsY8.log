@@ -1,0 +1,35 @@
+== node fx04.cloud.r-ccs.riken.jp part dsY8 commit b4de8ab FA decode: GGML_FA_SPARSE_BAL global visible-key list, equal shares per 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 350G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_08:26:05 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_16:24:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 678168 s ago)
+== stage: untimed load took 42 s
+== test-fa decode cases FA_SPARSE=1: 22 OK, fails: 0
+== test-fa decode cases FA_SPARSE=2: 22 OK, fails: 0
+   mask FA_SPARSE=1  GGML_FA_SPARSE_BAL=0  FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=8448 nth=48: 74.4 us per call
+   mask FA_SPARSE=1  GGML_FA_SPARSE_BAL=1  FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=8448 nth=48: 78.3 us per call
+   mask FA_SPARSE=2  GGML_FA_SPARSE_BAL=0  FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=8448 nth=48: 150.8 us per call
+   mask FA_SPARSE=2  GGML_FA_SPARSE_BAL=1  FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=8448 nth=48: 78.3 us per call
+== op profile tg64 d8192 GGML_FA_SPARSE_BAL=0
+=== per decode graph wall: min 13260  p50 14599  p90 1329166  max 1910330 us ===
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1 Nkv=8448 k=f16,pp]                            135.4      29.0     630     260.8   0.53      66
+== op profile tg64 d8192 GGML_FA_SPARSE_BAL=1
+=== per decode graph wall: min 12251  p50 13328  p90 768954  max 927649 us ===
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1 Nkv=8448 k=f16,pp]                             55.7       1.0     630      90.0   1.54     192
+   greedy md5 GGML_FA_SPARSE_BAL=0  2fa8644d27509c3241e6dc305804a5a9  -
+   greedy md5 GGML_FA_SPARSE_BAL=1  2fa8644d27509c3241e6dc305804a5a9  -
+== tg64 d4096
+   GGML_FA_SPARSE_BAL=0   81.10 tok/s
+   GGML_FA_SPARSE_BAL=1   85.71 tok/s
+   GGML_FA_SPARSE_BAL=0   81.60 tok/s
+   GGML_FA_SPARSE_BAL=1   85.91 tok/s
+== tg64 d8192
+   GGML_FA_SPARSE_BAL=0   74.74 tok/s
+   GGML_FA_SPARSE_BAL=1   82.72 tok/s
+   GGML_FA_SPARSE_BAL=0   57.98 tok/s
+   GGML_FA_SPARSE_BAL=1   82.97 tok/s
+== done
