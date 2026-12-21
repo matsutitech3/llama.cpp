@@ -37,6 +37,15 @@ Reading: latency alone costs little (200 -> 500 us: -3 tok/s decode); the per-no
 if the PLE head vocab sizes allow, dsYX metadata); issue decode reads earlier so they overlap compute (INLINE / ASYNC, dsYX);
 reader on an assistant core (Fugaku has them, FX700 not); job placement: fewer PLE-reading nodes per BoB.
 
+dsYX (early issue under LLIO): no gain. 7300 IOPS: tg64 83.0-83.6 for base / INLINE / INLINE+ASYNC / ASYNC (base 71.5 once);
+real-text decode 78.1 base vs 81.7 / 81.5 / 81.0; 1800 IOPS: 54.4-54.8 all arms, text decode 59.7-60.5. Under a rate cap the
+16 reads per token are serialized by the remote device's rate, not by when they are issued: issuing earlier cannot help.
+Rejected (stay opt-in). PLE metadata dump failed (no numpy for gguf_dump.py on the node): gguf-keys tool, dsZE.
+dsYY (row cache under LLIO 200 us, 7300 IOPS, real text): +2% at most (3.5k: 403/322 vs 389/361; 12k: 381/379 vs 373/373 tok/s
+prefill at 256 MB vs 0), 1024 MB worse (318-333 prefill, one 19.6 tok/s decode stall). Hashed n-gram rows rarely repeat
+within a document, so caching cannot rescue a rate-limited remote SSD. Conclusion: the per-node read rate of LLIO is the wall;
+the PLE table belongs in a server node's DRAM, read by one-sided RDMA (step 9).
+
 ## Step 9: PLE table server, one-sided RDMA (user direction 2026-12-21 23:31)
 
 Design (Fugaku): one node per BoB (16 nodes) keeps the 10.7 GiB PLE table in its HBM (32 GB) and registers it; the other

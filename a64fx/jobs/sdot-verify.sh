@@ -1179,6 +1179,11 @@ dsZB)
   for r in 1 2; do for x in local remote; do E="X=1"; [ $x = remote ] && E=$R
     env GGML_SDOT_NUMA_MOVE=1 $E timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -ub 1024 -f $D/prompt.txt -n 128 --temp 0 --top-k 1 -no-cnv 2>&1 >/dev/null | grep -E "prompt eval time|  eval time|GGML_ROWS_REMOTE" | tail -n 3 | sed "s/^/   [$x] /" | sed 's/[0-9.]* I common_perf_print: *//' | cut -c1-150; done; done
   rm -rf $D; echo "== server log tail"; tail -n 5 $SL | sed 's/^/   /'; kill %1 2>/dev/null; scancel --signal=TERM "$SLURM_JOB_ID.1" 2>/dev/null; true ;;
+dsZE)
+  # Model metadata (PLE head vocab sizes / offsets / heads per n-gram, attention dims, trained context): decides whether a
+  # token's PLE rows can share read units (re-layout) and pins the KV-per-token figure for the max-context estimate  ~1 min
+  $B/gguf-keys "$M" ple | cut -c1-600 | sed 's/^/   /'
+  $B/gguf-keys "$M" indexer | cut -c1-300 | sed 's/^/   /' ;;
 dsZD)
   # Pipeline parallelism across 2 nodes (llama.cpp RPC backend, layer split): one ggml-rpc-server per node (node 1 too, on
   # localhost), the client on node 1 with --rpc n1,n2 -ngl 999 -sm layer (all layers on the two servers; inputs, PLE gather and
