@@ -1,9 +1,8 @@
-time    2026-12-22 03:28:10
+time    2026-12-22 03:34:17
 host    login2
 head    65f806b
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
 539755_[0- ai-h200-b        p3-cudss-h200 PD       0:00 (Nodes required for job are DOWN, DRAINED or reserved for jobs in higher priority partitions)
-    541964     fx700          sdot-verify  R       7:29 fx00
-    541965     fx700          sdot-verify  R       7:29 fx[04-07]
-    541967     fx700          sdot-verify  R       7:29 fx[12-13]
+    541964     fx700          sdot-verify  R      13:36 fx00
+    541967     fx700          sdot-verify  R      13:36 fx[12-13]
