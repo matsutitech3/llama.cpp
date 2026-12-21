@@ -1147,6 +1147,12 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsYI)
+  # dsYH: GGML_ROPE_MEMO md5 equal (short + long), ROPE tg 7.8 -> 3.7 us and pp-tagged decode ropes 8.5 -> 3.5 us, tg d0
+  # 96.81/97.12 vs 95.62/95.49, but d8192 83.97/68.11 vs 85.40/85.52 (68 = the usual outlier pattern). Recheck d8192 x3,
+  # order 1 first                                                                                                       ~12 min
+  tg() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH -p 0 -n 64 -r 3 "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d8192"; for r in 1 2 3; do for x in 1 0; do printf "   GGML_ROPE_MEMO=%s   " $x; tg GGML_ROPE_MEMO=$x -d 8192; done; done ;;
 dsYH)
   # dsYE (named decode timeline): graph span d0 10.44 ms, d8192 11.68 ms. Depth cost now FA (+0.66 ms), TOP_K (+0.17), TOP_K_MASK
   # (+0.07), indexer GET_ROWS 128x2112 (~0.1). Constant costs: PLE GET_ROWS node_0 355 us (NVMe direct reads), ROPE Qcur / Kcur /
