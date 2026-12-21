@@ -1,0 +1,17 @@
+== node fx06.cloud.r-ccs.riken.jp part dsYG commit aa36ecf progress-context chart: prefill vs prompt length, decode vs depth
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:19 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3023dfe8-770a8b080-6b24743a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 567789 s ago)
+== stage: untimed load took 43 s
+   tg64 d0     95.56 tok/s
+   tg64 d0     95.70 tok/s
+   tg64 d2048  87.94 tok/s
+   tg64 d2048  88.32 tok/s
+   tg64 d4096  85.69 tok/s
+   tg64 d4096  86.21 tok/s
+   tg64 d8192  85.52 tok/s
+   tg64 d8192  85.57 tok/s
+== done
