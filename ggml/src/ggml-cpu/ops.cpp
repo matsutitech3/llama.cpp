@@ -9204,15 +9204,57 @@ struct topk_prof {
     }
 };
 static thread_local topk_prof g_topk_prof;
+static thread_local bool g_topk_prof_row = false;   // set by the caller: only single-row (decode) calls are profiled
 
 static bool ggml_top_k_row_fast(const float * x, int64_t n, int k, int32_t * out, int32_t * tmp) {
-    const bool prof = topk_prof::on();
+    const bool prof = topk_prof::on() && g_topk_prof_row;
     const double tp0 = prof ? topk_prof::now() : 0.0;
     double tp1 = 0, tp2 = 0;
     constexpr int S = 1024;
     const int64_t step = n / S;
     if (step < 2) {
         return false;
+    }
+    // GGML_TOPK_QUICK (default 1): first try a 256-key sample with a tighter margin (1.25 k candidates) and the packed select.
+    // Its result is kept only when at least k candidates passed and the k-th value has no boundary tie: then the top-k set is
+    // unique and equals what the path below returns. Otherwise the path below runs unchanged. dsYC (decode rows, d8192):
+    // sample + threshold 21.4 us, gather 2.8, select 15.3 of the 41 us per call
+    static const bool quick_on = !(getenv("GGML_TOPK_QUICK") && atoi(getenv("GGML_TOPK_QUICK")) == 0);
+    if (quick_on) {
+        constexpr int S2 = 256;
+        const int64_t step2 = n / S2;
+        float smp2[S2];
+        for (int j = 0; j < S2; ++j) { const float v = x[j * step2 + (j & 1)]; smp2[j] = v == v ? v : -INFINITY; }
+        int r2 = (int) std::ceil((double) k * S2 / (double) n * 1.25);
+        r2 = std::min(std::max(r2, 1), S2 - 1);
+        std::nth_element(smp2, smp2 + r2, smp2 + S2, std::greater<float>());
+        const float t2 = smp2[r2];
+        if (t2 > -INFINITY) {
+            const double tq1 = prof ? topk_prof::now() : 0.0;
+            int m = 0;
+            for (int64_t i = 0; i < n; ++i) { tmp[m] = (int32_t) i; m += x[i] >= t2; }
+            const double tq2 = prof ? topk_prof::now() : 0.0;
+            if (m >= k) {
+                thread_local std::vector<uint64_t> pq;
+                pq.resize(m);
+                for (int i = 0; i < m; ++i) {
+                    float v = x[tmp[i]];
+                    if (v == 0.0f) v = 0.0f;
+                    uint32_t u; memcpy(&u, &v, 4);
+                    u = (u & 0x80000000u) ? ~u : (u | 0x80000000u);
+                    pq[i] = ((uint64_t) u << 32) | (uint32_t) ~(uint32_t) tmp[i];
+                }
+                if (m > k) std::nth_element(pq.begin(), pq.begin() + (k - 1), pq.end(), std::greater<uint64_t>());
+                const uint32_t vk = m > k ? (uint32_t) (pq[k - 1] >> 32) : 0;
+                int ge = 0;
+                if (m > k) for (int i = 0; i < m; ++i) ge += (uint32_t) (pq[i] >> 32) >= vk;
+                if (m == k || ge == k) {
+                    for (int i = 0; i < k; ++i) out[i] = (int32_t) ~(uint32_t) pq[i];
+                    if (prof) g_topk_prof.add(tq1 - tp0, tq2 - tq1, topk_prof::now() - tq2, m);
+                    return true;
+                }
+            }
+        }
     }
     float smp[S];
     for (int j = 0; j < S; ++j) {
@@ -9350,7 +9392,8 @@ static void ggml_compute_forward_top_k_f32(
 
         int32_t * dst_data = (int32_t *)((char *) dst->data + i*nb1);
 
-        static const bool fast_on = [] { const char * e = getenv("GGML_CPU_TOPK_FAST"); return !(e && e[0] == '0'); }();   // dsWF: KLD 0, pp4096 +2.1%, TOP_K 397 -> 333 ms of pp8192
+        static const bool fast_on = [] { const char * e = getenv("GGML_CPU_TOPK_FAST"); return !(e && e[0] == '0'); }();
+        g_topk_prof_row = nr == 1;   // dsWF: KLD 0, pp4096 +2.1%, TOP_K 397 -> 333 ms of pp8192
         if (fast_on && ne00 >= 2048 && (int64_t) top_k * 4 <= ne00 && nb00 == sizeof(float) &&
                 ggml_top_k_row_fast(src_data, ne00, top_k, dst_data, tmp)) {
             continue;
