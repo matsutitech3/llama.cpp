@@ -2,8 +2,17 @@
 
 #include "llama-ext.h"
 #include "llama-io.h"
+#include "llama-impl.h"
+#include <cerrno>
 
 #include <set>
+#include <cstdlib>
+#include <cstring>
+#if defined(__linux__)
+#include <dirent.h>
+#include <unistd.h>
+#include <sys/syscall.h>
+#endif
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -88,6 +97,29 @@ ggml_backend_buffer_ptr llama_memory_bufs::alloc_buf(ggml_context * ctx, ggml_ba
 
 ggml_backend_buffer_t llama_memory_bufs::emplace(ggml_context_ptr ctx, ggml_backend_buffer_type_t buft, const char * name) {
     ggml_backend_buffer_ptr buf = alloc_buf(ctx.get(), buft, no_alloc, name);
+
+#if defined(__linux__) && defined(SYS_mbind)
+    // LLAMA_KV_INTERLEAVE=1: the KV (and indexer) caches' pages interleaved over all NUMA nodes before the clear. On A64FX the
+    // cache was first-touched by one thread (the clear, then thread 0's tiny SET_ROWS), so every decode FLASH_ATTN read 4-8 MB
+    // from one node at ~93 GB/s for 48 threads (dsY0: FA 201 us per call at d4096, 2.0 ms of a 12.5 ms graph)
+    static const bool kv_il = getenv("LLAMA_KV_INTERLEAVE") && atoi(getenv("LLAMA_KV_INTERLEAVE")) != 0;
+    if (kv_il && !no_alloc && name && strcmp(name, "kv cache") == 0 && ggml_backend_buffer_is_host(buf.get())) {
+        int nn = 0;
+        if (DIR * d = opendir("/sys/devices/system/node")) {
+            while (struct dirent * e = readdir(d)) if (strncmp(e->d_name, "node", 4) == 0 && e->d_name[4] >= '0' && e->d_name[4] <= '9') nn++;
+            closedir(d);
+        }
+        if (nn > 1 && nn <= 64) {
+            const uintptr_t pg = (uintptr_t) sysconf(_SC_PAGESIZE);
+            const uintptr_t a = ((uintptr_t) ggml_backend_buffer_get_base(buf.get()) + pg - 1) & ~(pg - 1);
+            const uintptr_t b = ((uintptr_t) ggml_backend_buffer_get_base(buf.get()) + ggml_backend_buffer_get_size(buf.get())) & ~(pg - 1);
+            unsigned long mask = nn == 64 ? ~0ul : ((1ul << nn) - 1);
+            if (b > a && syscall(SYS_mbind, (void *) a, (unsigned long) (b - a), 3 /* MPOL_INTERLEAVE */, &mask, 8 * sizeof(mask) + 1, 2 /* MPOL_MF_MOVE */) != 0) {
+                LLAMA_LOG_WARN("%s: mbind interleave of %s failed: %s\n", __func__, name, strerror(errno));
+            }
+        }
+    }
+#endif
 
     // initialize the buffer to avoid NaNs in the padding
     ggml_backend_buffer_clear(buf.get(), 0);

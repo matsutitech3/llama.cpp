@@ -1147,6 +1147,17 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsY1)
+  # dsY0 depth budget (d4096 graph 12.5 ms vs ~10.2 at d0): FLASH_ATTN_EXT 2.0 ms (10 x 201 us; ~27 us at d0) is most of the
+  # delta; then GET_ROWS +0.3, ROPE +0.3, TOP_K +0.2, TOP_K_MASK +0.2, LI +0.1. Hypothesis: the KV cache sits on one node
+  # (cleared by one thread; rows written by thread 0's tiny SET_ROWS) and 48 threads read it at ~93 GB/s. LLAMA_KV_INTERLEAVE=1:
+  # mbind(MPOL_INTERLEAVE) of the "kv cache" buffers before the clear. (1) FA / GET_ROWS / LI lines of the op profile at d4096,
+  # 0 / 1; (2) tg64 at d4096 and d8192 x2, 0 / 1; (3) tg64 d0 0 / 1 (no regression)                                         ~30 min
+  for x in 0 1; do echo "== op profile tg64 d4096 LLAMA_KV_INTERLEAVE=$x"
+    LLAMA_KV_INTERLEAVE=$x GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -d 4096 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /graph wall:|FLASH_ATTN|LIGHTNING|GET_ROWS\[f16|TOP_K/ && L[j] !~ /,pp\]/ || L[j] ~ /FLASH_ATTN/) print L[j]}' | cut -c1-170; done
+  tg() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH -p 0 -n 64 -r 3 "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for d in 4096 8192; do echo "== tg64 d$d"; for r in 1 2; do for x in 0 1; do printf "   LLAMA_KV_INTERLEAVE=%s   " $x; tg LLAMA_KV_INTERLEAVE=$x -d $d; done; done; done
+  echo "== tg64 d0"; for x in 0 1; do printf "   LLAMA_KV_INTERLEAVE=%s   " $x; tg LLAMA_KV_INTERLEAVE=$x; done ;;
 dsY0)
   # dsXZ: GGML_TOPK_RADIX rejected (TOP_K 29.7 vs 27.2 us, KLD 0.002: ties differ). Depth budget: the decode graph p50 is 13.9 ms
   # at d4096 vs ~10.2 at d0, and LI + TOP_K + TOP_K_MASK explain ~0.6 ms of the 3.7. (1) full op profile (top 30) d0 and d4096;
