@@ -1,0 +1,29 @@
+== node fx05.cloud.r-ccs.riken.jp part dsYD commit cf447b8 TOP_K: GGML_TOPK_QUICK 256-sample tight-margin packed select with exact 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 594911 s ago)
+== stage: untimed load took 44 s
+   test-topk GGML_TOPK_QUICK=0: HASH d03b7c9fa9b5a8d5 ALL OK 
+   test-topk GGML_TOPK_QUICK=1: HASH d03b7c9fa9b5a8d5 ALL OK 
+== d8192 GGML_TOPK_QUICK=0
+topk prof: 500 rows, sample+threshold 21.5 us, gather 2.8 us, select 16.0 us, candidates 807
+=== per decode graph wall: min 12335  p50 13224  p90 777663  max 933141 us ===
+TOP_K[f32,tg]                                                                       26.8       0.5     630      43.3   0.00       0
+== d8192 GGML_TOPK_QUICK=1
+topk prof: 500 rows, sample+threshold 6.4 us, gather 2.8 us, select 12.9 us, candidates 642
+=== per decode graph wall: min 11910  p50 13046  p90 779152  max 933790 us ===
+TOP_K[f32,tg]                                                                       15.0       0.5     630      24.7   0.00       0
+   greedy md5 GGML_TOPK_QUICK=0  2fa8644d27509c3241e6dc305804a5a9  -
+   greedy md5 GGML_TOPK_QUICK=1  2fa8644d27509c3241e6dc305804a5a9  -
+== tg64 d8192
+   GGML_TOPK_QUICK=0   82.24 tok/s
+   GGML_TOPK_QUICK=1   85.23 tok/s
+   GGML_TOPK_QUICK=0   84.12 tok/s
+   GGML_TOPK_QUICK=1   86.15 tok/s
+== pp4096 -ub 1024
+   GGML_TOPK_QUICK=0   811.2 tok/s
+   GGML_TOPK_QUICK=1   831.0 tok/s
+== done
