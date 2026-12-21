@@ -1555,7 +1555,10 @@ static int ggml_cl_hy_supports_op_impl(ggml_backend_opencl_context * backend_ctx
         // An intermediate that feeds an in-place CPU op (SET_ROWS into the top-k mask) must live in a host-visible
         // buffer, so keep the mask builders off the GPU. GGML_OPENCL_HYBRID_CPU_INTERMEDIATE=1 does that for all.
         static const bool all_cpu = [] { const char * e = getenv("GGML_OPENCL_HYBRID_CPU_INTERMEDIATE"); return e && e[0] == '1'; }();
-        if (all_cpu || op->op == GGML_OP_FILL || op->op == GGML_OP_REPEAT) {
+        // Only needed when hybrid is active below the default 32 tokens (LLAMA_HYBRID_MIN_TOKENS < 32); on the GPU the
+        // mask builders are much cheaper (about 8% of pp2048 otherwise).
+        static const bool low_min = [] { const char * e = getenv("LLAMA_HYBRID_MIN_TOKENS"); return e && atoi(e) < 32; }();
+        if (all_cpu || (low_min && (op->op == GGML_OP_FILL || op->op == GGML_OP_REPEAT))) {
             return 0;
         }
         return -1;
