@@ -1447,6 +1447,19 @@ dsZU)
   run prefill "-c 4096 -b 1024 -ub 1024 --chunks 4"
   run decode "-c 512 -b 512 -ub 1 --chunks 2"
   rm -rf $D ;;
+dsZV)
+  # Real long-context fill on one node: ~380k tokens of real text (sources + docs) in one prompt, -c 409600, -ub 1024, mlock,
+  # then 32 greedy tokens. Prompt-eval and decode rates at that depth, peak RSS, faults and swap (/usr/bin/time -v), free
+  # memory before; prompt length check first (llama-tokenize)                                                    ~60 min
+  D=/tmp/dszv-$$; mkdir -p $D; cat docs/*.md docs/*/*.md src/*.cpp src/*.h ggml/src/*.c ggml/src/ggml-cpu/*.c ggml/src/ggml-cpu/*.cpp tools/server/*.cpp 2>/dev/null | head -c 1250000 > $D/p.txt
+  wc -c $D/p.txt | sed 's/^/   prompt bytes /'; free -m | sed 's/^/   /'; ulimit -l | sed 's/^/   memlock /'
+  [ -x $B/bin/llama-tokenize ] && $B/bin/llama-tokenize -m $M -f $D/p.txt --ids --log-disable 2>/dev/null | tr ',' '\n' | wc -l | sed 's/^/   prompt tokens ~/'
+  /usr/bin/time -v -o $D/tv env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 4000 $B/bin/llama-completion -m $M $PIN -lm mlock -c 409600 -b 2048 -ub 1024 \
+      -f $D/p.txt -n 32 --temp 0 --top-k 1 -no-cnv > $D/out 2> $D/err; echo "   exit $?"
+  grep -E "prompt eval time|eval time|total time|failed|error|out of memory|n_ctx|KV self size|kv.*MiB" $D/err | tail -n 12 | sed 's/^/   /'
+  grep -E "Maximum resident|Major|Minor|Elapsed|Swaps|Exit status" $D/tv | sed 's/^/   /'
+  tail -c 300 $D/out | tr '\n' ' ' | sed 's/^/   tail of output: /'; echo
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

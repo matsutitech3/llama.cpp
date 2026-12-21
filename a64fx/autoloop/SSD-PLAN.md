@@ -153,3 +153,7 @@ FX700 emulation: InfiniBand verbs RDMA_READ on RC QPs (same one-sided pattern as
   serve.sh default: 4 slots, 64k context, continuous batching. FUGAKU-SERVICE.md: draft service recipe.
 - dsZQ: 6 identical runs: prompt eval 783.6 / 465.0 / 784.2 / 552.3 / 783.9 / 785.2 tok/s; major page faults 2801 / 14928 /
   2421 / 11164 / 2851 / 2151: slow runs fault 4-6x more pages from disk. No other process busy. dsZS: -lm none vs mlock.
+- q105 dsZS (4 rounds each): -lm none pp 459 / 780 / 54 / 60, tg 86 / 89 / 10 / 13, major faults 2.4k-288k, swap in/out up to
+  4.4k / 5.2k pages: the private anonymous weights (18.8 GiB) get swapped out to the 16 GB swap partition. -lm mlock pp 766-771,
+  tg 87.8-88.9, faults 1.2k-3.0k in every round. -lm mmap+mlock thrashes (peak RSS 28.2 GB, 390k-447k faults, no result).
+  Fix: mlock is the default (bench parts and serve.sh, commit 9266de0).

@@ -35,6 +35,7 @@ from DRAM: 6 us per row (QD1), 1.16 M reads/s per thread; prefill and decode equ
 ## Open items
 
 - uTofu backend for the PLE server (one-sided get), and LLIO-hosted model load times.
-- Run-to-run bimodality (prefill ~500 vs ~800 tok/s) tied to major page faults (dsZQ): weight residency (dsZS: mlock).
+- Run-to-run bimodality (prefill ~500 vs ~800 tok/s) was swap-out of the anonymous weights (dsZS); fixed by -lm mlock (default).
+  On Fugaku: memlock must be unlimited for the job (check ulimit -l in the job script) or mlock fails.
 - Two-node pipeline (RPC) crashes on the model's GGML_OP_CUSTOM nodes; not needed for the 1-node-per-4-users layout.
 - Fugaku projection: 2.0-2.2 GHz vs FX700 1.8-2.0 GHz, same HBM; compute-bound phases scale with clock (assumption).
