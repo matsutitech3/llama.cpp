@@ -1,0 +1,69 @@
+== node fx16.cloud.r-ccs.riken.jp part dsZB commit fc31b61 SSD-PLAN step 9: RDMA PLE server
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx16-root xfs, free 412G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:28:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_10:47:25 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_10:48:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 739070 s ago)
+== stage: untimed load took 43 s
+== server fx17: /home/users/satoshi.matsuoka/models/Qwen4-35B-A3B-Q4_G64.gguf range 0x19aa0000 + 0x2aeaa0000
+   ple-server: loaded 10.73 GiB in 5.1 s
+   ple-server: registered in 1.8 s, mlx5_0 IB lid 105, port 18515
+   ple-server: ready
+== bench-dio: local NVMe
+   file 10.73 GiB, 2000 ops per point
+   bs  512 B  QD  1: batch latency mean   158.3  p50   133.4  p99   270.2 us | sustained     7296 IOPS (   3.7 MB/s)
+   bs  512 B  QD  4: batch latency mean   208.6  p50   189.7  p99   312.6 us | sustained    25479 IOPS (  13.0 MB/s)
+   bs  512 B  QD 16: batch latency mean   462.6  p50   455.5  p99   612.9 us | sustained    39846 IOPS (  20.4 MB/s)
+   bs  512 B  QD 64: batch latency mean  1373.2  p50  1371.4  p99  1509.8 us | sustained    40157 IOPS (  20.6 MB/s)
+   bs 4096 B  QD  1: batch latency mean   139.0  p50   133.5  p99   149.9 us | sustained     7268 IOPS (  29.8 MB/s)
+   bs 4096 B  QD  4: batch latency mean   207.9  p50   190.7  p99   315.9 us | sustained    25433 IOPS ( 104.2 MB/s)
+   bs 4096 B  QD 16: batch latency mean   456.5  p50   451.9  p99   621.6 us | sustained    39931 IOPS ( 163.6 MB/s)
+   bs 4096 B  QD 64: batch latency mean  1374.2  p50  1365.6  p99  1519.2 us | sustained    40299 IOPS ( 165.1 MB/s)
+== bench-dio: remote RDMA
+   GGML_ROWS_REMOTE: PLE rows by RDMA read from fx17:18515 (InfiniBand, lid 54, gid index -1)
+   file 10.73 GiB, 4000 ops per point
+   bs  512 B  QD  1: batch latency mean     9.2  p50     5.0  p99     6.3 us | sustained   191842 IOPS (  98.2 MB/s)
+   bs  512 B  QD  4: batch latency mean     8.2  p50     8.2  p99    10.0 us | sustained   650321 IOPS ( 333.0 MB/s)
+   bs  512 B  QD 16: batch latency mean    15.7  p50    15.7  p99    17.5 us | sustained  1266489 IOPS ( 648.4 MB/s)
+   bs  512 B  QD 64: batch latency mean    40.6  p50    39.9  p99    71.6 us | sustained  1464143 IOPS ( 749.6 MB/s)
+   bs 4096 B  QD  1: batch latency mean     6.2  p50     6.0  p99     7.6 us | sustained   164171 IOPS ( 672.4 MB/s)
+   bs 4096 B  QD  4: batch latency mean    10.1  p50     9.9  p99    11.7 us | sustained   562077 IOPS (2302.3 MB/s)
+   bs 4096 B  QD 16: batch latency mean    20.0  p50    19.9  p99    22.0 us | sustained   987777 IOPS (4045.9 MB/s)
+   bs 4096 B  QD 64: batch latency mean    53.7  p50    53.6  p99    57.0 us | sustained  1163048 IOPS (4763.8 MB/s)
+   greedy md5 short local  c69683ac9508b47de7fba2b11e63be57  -
+   greedy md5 short remote  c69683ac9508b47de7fba2b11e63be57  -
+   greedy md5 long  local  2fa8644d27509c3241e6dc305804a5a9  -
+   greedy md5 long  remote  2fa8644d27509c3241e6dc305804a5a9  -
+== tg64 d0
+   local   97.91 tok/s
+   remote  98.85 tok/s
+   local   98.79 tok/s
+   remote  99.00 tok/s
+== pp2048 -ub 1024
+   local   908.39 tok/s
+   remote  913.66 tok/s
+== pp4096 -ub 1024
+   local   843.47 tok/s
+   remote  854.07 tok/s
+== pp8192 -ub 1024
+   local   727.61 tok/s
+   remote  771.89 tok/s
+== real text: 3.5k prompt + 128 greedy tokens
+   [local] prompt eval time =    5294.38 ms /  4152 tokens (    1.28 ms per token,   784.23 tokens per second)
+   [local] eval time =    1409.19 ms /   127 runs   (   11.10 ms per token,    90.12 tokens per second)
+   [remote] GGML_ROWS_REMOTE: endpoint setup failed
+   [remote] prompt eval time =   61119.58 ms /  4152 tokens (   14.72 ms per token,    67.93 tokens per second)
+   [remote] eval time =    5471.87 ms /   127 runs   (   43.09 ms per token,    23.21 tokens per second)
+   [local] prompt eval time =    5401.13 ms /  4152 tokens (    1.30 ms per token,   768.73 tokens per second)
+   [local] eval time =    1391.97 ms /   127 runs   (   10.96 ms per token,    91.24 tokens per second)
+   [remote] GGML_ROWS_REMOTE: endpoint setup failed
+   [remote] prompt eval time =    8151.22 ms /  4152 tokens (    1.96 ms per token,   509.37 tokens per second)
+   [remote] eval time =    1371.29 ms /   127 runs   (   10.80 ms per token,    92.61 tokens per second)
+== server log tail
+   ple-server: client QP 30835 up (320 total)
+   ple-server: client QP 30892 up (384 total)
+   ple-server: client QP 30960 up (448 total)
+   ple-server: client QP 31017 up (512 total)
+   ple-server: client QP 31098 up (576 total)
+== done
