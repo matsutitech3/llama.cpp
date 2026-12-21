@@ -17,6 +17,7 @@
 #include "vec.h"
 
 #include <algorithm>
+#include <chrono>
 #include <vector>
 #include <cfloat>
 #include <cmath>
@@ -9192,7 +9193,22 @@ struct cmp_top_k {
 // gives a threshold expected to keep about 1.6 k elements, one branch-free pass gathers the elements >= threshold, and
 // nth_element picks the k best of those. A second, lower threshold covers a sample that was too optimistic; if that
 // also fails the caller falls back to partial_sort. Much faster than partial_sort for k << n (one cheap pass over n).
+// GGML_TOPK_PROF=1: thread-local breakdown of the fast path (sample + threshold, gather, select), printed every 500 rows
+struct topk_prof {
+    double ts = 0, tg = 0, tsel = 0; long n = 0, m = 0;
+    static bool on() { static const bool v = getenv("GGML_TOPK_PROF") && atoi(getenv("GGML_TOPK_PROF")) != 0; return v; }
+    static double now() { return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+    void add(double a, double b, double c, long mm) {
+        ts += a; tg += b; tsel += c; m += mm;
+        if (++n % 500 == 0) fprintf(stderr, "topk prof: %ld rows, sample+threshold %.1f us, gather %.1f us, select %.1f us, candidates %.0f\n", n, ts / n, tg / n, tsel / n, (double) m / n);
+    }
+};
+static thread_local topk_prof g_topk_prof;
+
 static bool ggml_top_k_row_fast(const float * x, int64_t n, int k, int32_t * out, int32_t * tmp) {
+    const bool prof = topk_prof::on();
+    const double tp0 = prof ? topk_prof::now() : 0.0;
+    double tp1 = 0, tp2 = 0;
     constexpr int S = 1024;
     const int64_t step = n / S;
     if (step < 2) {
@@ -9212,11 +9228,13 @@ static bool ggml_top_k_row_fast(const float * x, int64_t n, int k, int32_t * out
         if (!(t > -INFINITY)) {
             return false;
         }
+        if (prof) tp1 = topk_prof::now();
         int m = 0;
         for (int64_t i = 0; i < n; ++i) {
             tmp[m] = (int32_t) i;
             m += x[i] >= t;
         }
+        if (prof) tp2 = topk_prof::now();
         if (m < k) {
             continue;
         }
@@ -9242,12 +9260,14 @@ static bool ggml_top_k_row_fast(const float * x, int64_t n, int k, int32_t * out
                 for (int i = 0; i < m; ++i) ge += (uint32_t) (pk[i] >> 32) >= vk;
                 if (ge == k) {
                     for (int i = 0; i < k; ++i) out[i] = (int32_t) ~(uint32_t) pk[i];
+                    if (prof) g_topk_prof.add(tp1 - tp0, tp2 - tp1, topk_prof::now() - tp2, m);
                     return true;
                 }
             }
             std::nth_element(tmp, tmp + k, tmp + m, cmp_top_k{x});
         }
         std::copy(tmp, tmp + k, out);
+        if (prof) g_topk_prof.add(tp1 - tp0, tp2 - tp1, topk_prof::now() - tp2, m);
         return true;
     }
     return false;

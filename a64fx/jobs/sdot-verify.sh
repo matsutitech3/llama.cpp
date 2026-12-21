@@ -1147,6 +1147,11 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsYC)
+  # dsYB accepted GGML_TOPK_MASK_PSPLIT (22.4 -> 9.6 us per call, md5 equal, tg d8192 84.27/84.23 vs 83.30/83.57). Next: TOP_K
+  # 41 us single-thread. Where does it go? GGML_TOPK_PROF=1 phase breakdown (sample + threshold, gather, select, candidates)
+  # at d8192 and d4096                                                                                                  ~6 min
+  for d in 8192 4096; do echo "== d$d"; GGML_TOPK_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -d $d -r 1 2>&1 >/dev/null | grep "topk prof" | tail -n 2 | cut -c1-170; done ;;
 dsYB)
   # dsYA: TOPK_U64 confirmed (TOP_K 40.8 vs 44.0 us per call at d8192). Graph wall p50 d0 10.75 -> d8192 13.59 ms; identified
   # per token: FA +0.71, TOP_K +0.34, TOP_K_MASK +0.21, LI +0.08, ROPE ~+0.05 ms = 1.4 of 2.8 ms. (1) GGML_TOPK_MASK_PSPLIT
