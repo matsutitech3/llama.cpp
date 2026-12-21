@@ -73,3 +73,14 @@ FX700 emulation: InfiniBand verbs RDMA_READ on RC QPs (same one-sided pattern as
 - llama-completion: "endpoint setup failed" (step unknown) -> every later read retried a TCP connect: prefill 67.9 tok/s once.
   Fixed (ccb1039): per-step diagnostics with errno / memlock, a failed context falls back to kernel AIO, no retries. dsZG@4
   re-runs it and adds 3 concurrent clients on one server.
+
+### q098 (dsZC, dsZD, dsZE)
+- dsZE metadata: PLE n-gram size 3, 8 heads per n-gram, 16 heads with distinct prime vocab sizes (10000019 ... 10000339) and
+  offsets 10M apart: rows of one token never share a read unit (no re-layout possible); with the RDMA server it no longer
+  matters. Attention: 16 heads, 2 KV heads, head dim 256 (KV 20 KiB/token over 10 full-attention layers), indexer 4 heads x
+  128, top_k 2048. Trained context 1,048,576.
+- dsZC: allocation passes up to -c 524288; peak RSS 20.3 GB (32k), 22.7 (128k), 25.9 (256k), 27.9 (384k), 28.3 GB (512k, not
+  all touched) on 32.9 GB total: ~24 KiB per token resident. Real fill at 256k not run (prompt 279,936 tokens > 262,140:
+  3.4 chars/token, not 3.6). Practical single-node maximum ~384k tokens; to be confirmed by a real fill once PSPARSE makes
+  >16k prefill fast (dense kernel falls back to stock above 16k).
+- dsZD: build-rpc failed: ggml-rpc.h asserts GGML_OP_COUNT == 101, fork has 103. Fixed (proto patch 1); rerun in q099.
