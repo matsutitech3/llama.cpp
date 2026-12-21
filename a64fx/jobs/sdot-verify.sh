@@ -1187,7 +1187,7 @@ dsZD)
   # max context on 2 stages at -c 256k / 512k / 1M; transport (TCP or RDMA) from the server logs              ~45 min total
   N2=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | sed -n 2p); N1=$(hostname -s); [ -z "$N2" ] && { echo "dsZD needs 2 nodes"; exit 0; }
   RB=$PWD/build-rpc; t0=$(date +%s)
-  OPTS=$(grep -E "^(GGML_[A-Z0-9_]+|LLAMA_[A-Z0-9_]+|CMAKE_BUILD_TYPE|CMAKE_C_FLAGS|CMAKE_CXX_FLAGS|CMAKE_C_COMPILER|CMAKE_CXX_COMPILER):[A-Z]+=" $B/CMakeCache.txt | grep -v "GGML_RPC" | sed 's/^/-D/')
+  OPTS=$(grep -E "^(GGML_[A-Z0-9_]+|LLAMA_[A-Z0-9_]+|CMAKE_BUILD_TYPE|CMAKE_C_FLAGS|CMAKE_CXX_FLAGS|CMAKE_C_COMPILER|CMAKE_CXX_COMPILER):[A-Z]+=" $B/CMakeCache.txt | grep -v "GGML_RPC" | sed 's/^\([^:]*\):[A-Z]*=\(.*\)$/-D\1="\2"/')
   ( eval cmake -S . -B $RB $OPTS -DGGML_RPC=ON > $HOME/build-rpc-$SLURM_JOB_ID.log 2>&1 && cmake --build $RB -j 48 --target llama-bench llama-completion ggml-rpc-server >> $HOME/build-rpc-$SLURM_JOB_ID.log 2>&1 ) \
     || { echo "== build-rpc FAILED"; grep -E "error|Error" $HOME/build-rpc-$SLURM_JOB_ID.log | head -8 | sed 's/^/   /'; exit 0; }
   echo "== build-rpc done in $(( $(date +%s) - t0 )) s; $(grep -i -E "RDMA|rpc" $HOME/build-rpc-$SLURM_JOB_ID.log | grep -i -E "found|enabled|transport|rdma" | head -3 | tr '\n' ' ')"
