@@ -1,0 +1,54 @@
+== node fx07.cloud.r-ccs.riken.jp part dsYW commit a80af1d LLIO emulation (GGML_IO_EMU) on all PLE direct reads + bench-dio; dsYU/d
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx07-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_00:55:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:28 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-e1-770a8b080-6b247445-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 683948 s ago)
+== stage: untimed load took 43 s
+======== GGML_IO_EMU=200,7300
+   dio file 10.73 GiB, 1000 ops per point
+   dio bs  512 B  QD  1: batch latency mean   200.8  p50   200.5  p99   200.6 us | sustained     4992 IOPS (   2.6 MB/s)
+   dio bs  512 B  QD  4: batch latency mean   611.5  p50   611.5  p99   611.5 us | sustained     7297 IOPS (   3.7 MB/s)
+   dio bs  512 B  QD 16: batch latency mean  2255.3  p50  2255.3  p99  2255.4 us | sustained     7296 IOPS (   3.7 MB/s)
+   dio bs  512 B  QD 64: batch latency mean  8830.7  p50  8830.7  p99  8830.7 us | sustained     7296 IOPS (   3.7 MB/s)
+   dio bs 4096 B  QD  1: batch latency mean   200.5  p50   200.5  p99   200.6 us | sustained     4992 IOPS (  20.4 MB/s)
+   dio bs 4096 B  QD  4: batch latency mean   611.5  p50   611.5  p99   611.6 us | sustained     7297 IOPS (  29.9 MB/s)
+   dio bs 4096 B  QD 16: batch latency mean  2271.4  p50  2255.3  p99  3248.1 us | sustained     7297 IOPS (  29.9 MB/s)
+   dio bs 4096 B  QD 64: batch latency mean  8830.7  p50  8830.7  p99  8830.7 us | sustained     7296 IOPS (  29.9 MB/s)
+   tg64 d0   83.31 tok/s
+   tg64 d0   83.58 tok/s
+   pp4096    359.95 tok/s
+   text prompt eval time =   10271.03 ms /  4152 tokens (    2.47 ms per token,   404.24 tokens per second)
+   text eval time =    1565.24 ms /   127 runs   (   12.32 ms per token,    81.14 tokens per second)
+======== GGML_IO_EMU=200,1800
+   dio file 10.73 GiB, 1000 ops per point
+   dio bs  512 B  QD  1: batch latency mean   555.0  p50   555.4  p99   555.5 us | sustained     1795 IOPS (   0.9 MB/s)
+   dio bs  512 B  QD  4: batch latency mean  2221.8  p50  2222.0  p99  2222.1 us | sustained     1800 IOPS (   0.9 MB/s)
+   dio bs  512 B  QD 16: batch latency mean  8887.8  p50  8888.3  p99  8888.4 us | sustained     1800 IOPS (   0.9 MB/s)
+   dio bs  512 B  QD 64: batch latency mean 35551.9  p50 35553.3  p99 35553.8 us | sustained     1800 IOPS (   0.9 MB/s)
+   dio bs 4096 B  QD  1: batch latency mean   555.4  p50   555.4  p99   560.7 us | sustained     1794 IOPS (   7.3 MB/s)
+   dio bs 4096 B  QD  4: batch latency mean  2221.8  p50  2222.0  p99  2222.1 us | sustained     1800 IOPS (   7.4 MB/s)
+   dio bs 4096 B  QD 16: batch latency mean  8887.8  p50  8888.3  p99  8888.4 us | sustained     1800 IOPS (   7.4 MB/s)
+   dio bs 4096 B  QD 64: batch latency mean 35551.8  p50 35552.0  p99 35553.8 us | sustained     1800 IOPS (   7.4 MB/s)
+   tg64 d0   54.72 tok/s
+   tg64 d0   54.73 tok/s
+   pp4096    105.56 tok/s
+   text prompt eval time =   30883.66 ms /  4152 tokens (    7.44 ms per token,   134.44 tokens per second)
+   text eval time =    2102.03 ms /   127 runs   (   16.55 ms per token,    60.42 tokens per second)
+======== GGML_IO_EMU=500,1800
+   dio file 10.73 GiB, 1000 ops per point
+   dio bs  512 B  QD  1: batch latency mean   555.3  p50   555.4  p99   555.5 us | sustained     1794 IOPS (   0.9 MB/s)
+   dio bs  512 B  QD  4: batch latency mean  2221.8  p50  2221.9  p99  2222.0 us | sustained     1800 IOPS (   0.9 MB/s)
+   dio bs  512 B  QD 16: batch latency mean  8887.8  p50  8888.3  p99  8888.4 us | sustained     1800 IOPS (   0.9 MB/s)
+   dio bs  512 B  QD 64: batch latency mean 35551.8  p50 35553.2  p99 35553.7 us | sustained     1800 IOPS (   0.9 MB/s)
+   dio bs 4096 B  QD  1: batch latency mean   555.3  p50   555.4  p99   555.5 us | sustained     1794 IOPS (   7.3 MB/s)
+   dio bs 4096 B  QD  4: batch latency mean  2221.8  p50  2221.9  p99  2222.0 us | sustained     1800 IOPS (   7.4 MB/s)
+   dio bs 4096 B  QD 16: batch latency mean  8887.8  p50  8888.3  p99  8888.4 us | sustained     1800 IOPS (   7.4 MB/s)
+   dio bs 4096 B  QD 64: batch latency mean 35551.8  p50 35552.0  p99 35553.8 us | sustained     1800 IOPS (   7.4 MB/s)
+   tg64 d0   53.79 tok/s
+   tg64 d0   53.97 tok/s
+   pp4096    105.56 tok/s
+   text prompt eval time =   31062.26 ms /  4152 tokens (    7.48 ms per token,   133.67 tokens per second)
+   text eval time =    2135.30 ms /   127 runs   (   16.81 ms per token,    59.48 tokens per second)
+== done
