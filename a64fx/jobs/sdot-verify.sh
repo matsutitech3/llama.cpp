@@ -1152,6 +1152,13 @@ dsYR)
   # O_DIRECT reads with Linux AIO, 512 / 4096 B, QD 1 / 4 / 16 / 64: batch latency (a decode token = 16 rows at once) and
   # sustained IOPS; plus the device and mount the staged copy sits on                                                ~6 min
   timeout -s KILL 300 $B/bin/llama-completion -m $M $PIN -lm none -p "Hi" -n 1 -no-cnv > /dev/null 2>&1
+  python3 -c "
+import sys; sys.path.insert(0, 'gguf-py')
+from gguf import GGUFReader
+r = GGUFReader(sys.argv[1])
+for k, f in r.fields.items():
+    if k.endswith('.ple.layers') or k.endswith('.block_count') or k.endswith('.ple.n_heads') or '.ple.' in k and 'layer' in k:
+        print('   %s = %s' % (k, [int(f.parts[i][0]) for i in f.data][:8]))" $M 2>&1 | head -n 6
   F=$(find /tmp /local /scratch /worktmp -maxdepth 4 -name 'llama-stage-*.bin' 2>/dev/null | head -n 1)
   echo "   staged PLE copy: ${F:-none}"; [ -n "$F" ] && df -h "$F" | tail -n 1 | sed 's/^/   /'
   [ -n "$F" ] && lsblk -o NAME,MODEL,SIZE,ROTA,TYPE 2>/dev/null | sed 's/^/   /' | head -n 8
