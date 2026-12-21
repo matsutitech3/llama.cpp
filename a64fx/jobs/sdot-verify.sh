@@ -1147,6 +1147,13 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsY7)
+  # dsY6: model FA at d8192 267.6 -> 221.3 us with SPARSE (bench: 172.5 -> 74.5); KV cache 160 MB sits on nodes 1 + 3 only and
+  # LLAMA_KV_INTERLEAVE does not move it (same sampled placement). The sparse log printed nothing (2000-unit period > 630 calls).
+  # Now every 100 units: visible share, mask rows per unit, row-0 visible keys, max / mean visible keys over the ns slices
+  # (imbalance if the top-k picks cluster)                                                                               ~4 min
+  GGML_FA_SPARSE_LOG=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -d 8192 -r 1 2>&1 >/dev/null | grep "fa sparse" | tail -n 4 | cut -c1-220
+  GGML_FA_SPARSE_LOG=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -d 4096 -r 1 2>&1 >/dev/null | grep "fa sparse" | tail -n 2 | cut -c1-220 ;;
 dsY6)
   # dsY5 accepted GGML_FA_SPARSE (test FA at Nkv 8448 172.5 -> 74.5 us, greedy md5 equal, tg d8192 74.36/74.38 vs 72.55/67.56)
   # but tg gained far less than the bench predicts. (1) model op profile d8192 SPARSE 0 / 1 (Nq=1 FA, LI, TOP_K, graph wall);

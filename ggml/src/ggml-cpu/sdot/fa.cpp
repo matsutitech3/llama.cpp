@@ -337,8 +337,19 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
                     static int64_t s_vis = 0, s_all = 0, s_n = 0, s_nu = 0;
                     s_vis += nk; s_all += j_hi - j_lo; s_n++;
                     if (mask) { const uint16_t * um0 = mrow[0]; int nu = 1; for (int r = 1; r < nrow; r++) nu += mrow[r] != um0; s_nu += nu; }
-                    if (s_n % 2000 == 0) fprintf(stderr, "fa sparse: Nkv %lld, units %lld, visible %.3f of unit keys, rows %lld, mask rows/unit %.2f, mask ne2 %lld\n",
-                        (long long) Nkv, (long long) s_n, (double) s_vis / std::max<int64_t>(1, s_all), (long long) nrow, (double) s_nu / s_n, mask ? (long long) mask->ne[2] : -1LL);
+                    if (s_n % 100 == 0) {
+                        // balance: visible keys of row 0's mask in each of the ns slices (max / mean)
+                        double vmax = 0, vsum = 0, vall = 0;
+                        if (mask) for (int64_t q = 0; q < ns; q++) {
+                            int64_t a = Nkv * q / ns, b = Nkv * (q + 1) / ns, cnt = 0;
+                            for (int64_t j = a; j < b; j++) cnt += mrow[0][j] != 0xFC00;
+                            vmax = std::max(vmax, (double) cnt); vsum += cnt;
+                        }
+                        vall = vsum;
+                        fprintf(stderr, "fa sparse: Nkv %lld, units %lld, visible %.3f of unit keys, rows %lld, mask rows/unit %.2f, mask ne2 %lld, row-0 visible %.0f, slice max/mean %.2f\n",
+                            (long long) Nkv, (long long) s_n, (double) s_vis / std::max<int64_t>(1, s_all), (long long) nrow, (double) s_nu / s_n, mask ? (long long) mask->ne[2] : -1LL,
+                            vall, vsum > 0 ? vmax * ns / vsum : 0.0);
+                    }
                 }
                 for (int64_t ic = 0; ic < nk; ic += 16) {
                     const int kvn = (int) std::min<int64_t>(16, nk - ic);
