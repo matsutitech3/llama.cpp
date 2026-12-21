@@ -1,0 +1,61 @@
+== node fx01.cloud.r-ccs.riken.jp part dsZL commit df36a37 q102: dsZL (multi-sequence prefill timeline), dsZM@2 (RDMA real text vs 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx01-root xfs, free 371G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_23:27:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-100001e1-770a8b080-6b216009-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 710085 s ago)
+== stage: untimed load took 44 s
+== npp 512 npl 2, graph 1: span 179 ms
+== npp 512 npl 2, graph 2: span 6293 ms
+   graph span 6293.41 ms, nodes (thread 0) 2061
+   FLASH_ATTN_EXT       n=  10 comp   3828.38  wait  1264.25 ms  (80.9%)
+   MUL_MAT              n= 311 comp    410.44  wait    11.27 ms  ( 6.7%)
+   MUL_MAT_ID           n=  78 comp    258.08  wait    26.29 ms  ( 4.5%)
+   CUSTOM               n=  80 comp    139.43  wait     7.04 ms  ( 2.3%)
+   GATED_DELTA_NET      n=  30 comp     96.51  wait    17.75 ms  ( 1.8%)
+   GET_ROWS             n= 125 comp     70.31  wait    11.45 ms  ( 1.3%)
+   DCONV_CAUSAL         n=  31 comp     24.45  wait     2.25 ms  ( 0.4%)
+   DSV4_HC_POST_X       n=  79 comp     20.86  wait     3.76 ms  ( 0.4%)
+   RMS_NORM             n= 134 comp     14.71  wait     3.29 ms  ( 0.3%)
+   ADD                  n= 338 comp     14.88  wait     2.35 ms  ( 0.3%)
+   MUL                  n= 113 comp     11.48  wait     1.51 ms  ( 0.2%)
+   UNARY.SIGMOID        n=  72 comp      8.15  wait     0.87 ms  ( 0.1%)
+   slowest nodes (by slowest thread):
+     #3422  FLASH_ATTN_EXT     node_3422                    256,16,512       f32    max   509.38 ms (t20), 48 threads > 5 us
+     #4276  FLASH_ATTN_EXT     node_4276                    256,16,512       f32    max   509.37 ms (t20), 48 threads > 5 us
+     #3849  FLASH_ATTN_EXT     node_3849                    256,16,512       f32    max   509.28 ms (t8), 48 threads > 5 us
+     #2568  FLASH_ATTN_EXT     node_2568                    256,16,512       f32    max   509.28 ms (t21), 48 threads > 5 us
+     #1714  FLASH_ATTN_EXT     node_1714                    256,16,512       f32    max   509.26 ms (t8), 48 threads > 5 us
+     #1287  FLASH_ATTN_EXT     node_1287                    256,16,512       f32    max   509.23 ms (t8), 48 threads > 5 us
+     #433   FLASH_ATTN_EXT     node_433                     256,16,512       f32    max   509.20 ms (t8), 48 threads > 5 us
+     #2141  FLASH_ATTN_EXT     node_2141                    256,16,512       f32    max   509.19 ms (t8), 48 threads > 5 us
+     #2995  FLASH_ATTN_EXT     node_2995                    256,16,512       f32    max   509.19 ms (t8), 48 threads > 5 us
+     #860   FLASH_ATTN_EXT     node_860                     256,16,512       f32    max   509.18 ms (t8), 48 threads > 5 us
+== npp 1024 npl 1, graph 1: span 312 ms
+   graph span 311.74 ms, nodes (thread 0) 2043
+   GET_ROWS             n= 122 comp     10.33  wait   120.04 ms  (41.8%)
+   FLASH_ATTN_EXT       n=  10 comp     90.56  wait     0.10 ms  (29.1%)
+   MUL_MAT_ID           n=  78 comp     18.16  wait     1.66 ms  ( 6.4%)
+   GATED_DELTA_NET      n=  30 comp     19.13  wait     0.21 ms  ( 6.2%)
+   MUL_MAT              n= 308 comp     13.48  wait     3.82 ms  ( 5.5%)
+   CUSTOM               n=  79 comp     13.33  wait     0.99 ms  ( 4.6%)
+   CPY                  n= 122 comp      0.39  wait     3.00 ms  ( 1.1%)
+   ADD                  n= 335 comp      1.21  wait     1.27 ms  ( 0.8%)
+   ROPE                 n=  40 comp      1.33  wait     0.78 ms  ( 0.7%)
+   UNARY.SOFTPLUS       n=  30 comp      1.70  wait     0.15 ms  ( 0.6%)
+   DCONV_CAUSAL         n=  31 comp      1.25  wait     0.27 ms  ( 0.5%)
+   LIGHTNING_INDEXER    n=  10 comp      0.85  wait     0.40 ms  ( 0.4%)
+   slowest nodes (by slowest thread):
+     #0     GET_ROWS           node_0                       128,256,1        q4_g64 max   122.50 ms (t9), 48 threads > 5 us
+     #2973  FLASH_ATTN_EXT     node_2973                    256,16,16        f32    max    13.02 ms (t41), 48 threads > 5 us
+     #1701  FLASH_ATTN_EXT     node_1701                    256,16,16        f32    max    12.97 ms (t37), 48 threads > 5 us
+     #1277  FLASH_ATTN_EXT     node_1277                    256,16,16        f32    max    12.91 ms (t36), 48 threads > 5 us
+     #2125  FLASH_ATTN_EXT     node_2125                    256,16,16        f32    max    12.91 ms (t27), 48 threads > 5 us
+     #2549  FLASH_ATTN_EXT     node_2549                    256,16,16        f32    max    12.80 ms (t15), 48 threads > 5 us
+     #429   FLASH_ATTN_EXT     node_429                     256,16,16        f32    max    12.47 ms (t36), 48 threads > 5 us
+     #853   FLASH_ATTN_EXT     node_853                     256,16,16        f32    max    12.42 ms (t6), 48 threads > 5 us
+     #8     CUSTOM             hc_mix_engine-0              2052,16,1        f32    max     7.33 ms (t38), 48 threads > 5 us
+     #23    MUL_MAT            linear_attn_qkvz-0           12288,16,1       q4_g64 max     3.26 ms (t40), 48 threads > 5 us
+== done

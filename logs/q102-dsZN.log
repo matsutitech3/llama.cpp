@@ -1,0 +1,52 @@
+== node fx08.cloud.r-ccs.riken.jp part dsZN commit df36a37 q102: dsZL (multi-sequence prefill timeline), dsZM@2 (RDMA real text vs 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx08-root xfs, free 411G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_23:42:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-12_23:42:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 795574 s ago)
+== stage: untimed load took 44 s
+   graph span 3279.26 ms, nodes (thread 0) 1876
+   FLASH_ATTN_EXT       n=  10 comp    693.27  wait    61.41 ms  (23.0%)
+   GATED_DELTA_NET      n=  30 comp    162.59  wait   455.10 ms  (18.8%)
+   SET_ROWS             n=  40 comp      0.18  wait   513.71 ms  (15.7%)
+   MUL_MAT              n= 310 comp    338.28  wait    11.70 ms  (10.7%)
+   MUL_MAT_ID           n=  78 comp    253.19  wait    22.45 ms  ( 8.4%)
+   LIGHTNING_INDEXER    n=  10 comp    228.20  wait    17.53 ms  ( 7.5%)
+   CUSTOM               n=  80 comp    137.25  wait    33.89 ms  ( 5.2%)
+   CPY                  n=  61 comp      4.97  wait    97.96 ms  ( 3.1%)
+   GET_ROWS             n=  64 comp     75.32  wait     7.38 ms  ( 2.5%)
+   DSV4_HC_POST_X       n=  79 comp     21.29  wait     3.66 ms  ( 0.8%)
+   DCONV_CAUSAL         n=  31 comp     23.92  wait     0.24 ms  ( 0.7%)
+   ADD                  n= 338 comp     15.34  wait     3.61 ms  ( 0.6%)
+   slowest nodes (by slowest thread):
+     #57    GATED_DELTA_NET    node_57                      4096,1152,1      f32    max   138.50 ms (t12), 48 threads > 5 us
+     #429   FLASH_ATTN_EXT     node_429                     256,16,1024      f32    max    94.10 ms (t41), 48 threads > 5 us
+     #853   FLASH_ATTN_EXT     node_853                     256,16,1024      f32    max    91.72 ms (t24), 48 threads > 5 us
+     #1701  FLASH_ATTN_EXT     node_1701                    256,16,1024      f32    max    89.21 ms (t20), 48 threads > 5 us
+     #2973  FLASH_ATTN_EXT     node_2973                    256,16,1024      f32    max    87.05 ms (t15), 48 threads > 5 us
+     #1277  FLASH_ATTN_EXT     node_1277                    256,16,1024      f32    max    82.18 ms (t20), 48 threads > 5 us
+     #0     GET_ROWS           node_0                       128,16384,1      q4_g64 max    77.37 ms (t32), 48 threads > 5 us
+     #2125  FLASH_ATTN_EXT     node_2125                    256,16,1024      f32    max    76.31 ms (t12), 48 threads > 5 us
+     #3397  FLASH_ATTN_EXT     node_3397                    256,16,1024      f32    max    62.86 ms (t24), 48 threads > 5 us
+     #2549  FLASH_ATTN_EXT     node_2549                    256,16,1024      f32    max    59.56 ms (t20), 48 threads > 5 us
+     #3821  FLASH_ATTN_EXT     node_3821                    256,16,1024      f32    max    56.44 ms (t32), 48 threads > 5 us
+     #4245  FLASH_ATTN_EXT     node_4245                    256,16,1024      f32    max    55.21 ms (t43), 48 threads > 5 us
+     #72    CUSTOM             hc_mix_engine-0              2052,1024,1      f32    max    33.28 ms (t12), 48 threads > 5 us
+     #4225  SET_ROWS           cache_v_l39 (view)           512,33792,1      f32    max    29.98 ms (t29), 46 threads > 5 us
+     #2529  SET_ROWS           cache_v_l23 (view)           512,33792,1      f32    max    29.98 ms (t16), 47 threads > 5 us
+     #2969  LIGHTNING_INDEXER  indexer_score-27             8512,1024,1      f32    max    24.62 ms (t35), 48 threads > 5 us
+   SET_ROWS nodes: name, shape, src0 type, max / mean thread compute (ms), threads > 5 us
+     #4225  cache_v_l39 (view)         512,33792,1      f32      29.98 /   4.83  46
+     #2529  cache_v_l23 (view)         512,33792,1      f32      29.98 /   5.24  47
+     #4190  cache_idx_k_l39 (view)     256,33792,1      f32      20.06 /   3.58  26
+     #2105  cache_v_l19 (view)         512,33792,1      f32      20.01 /   5.03  47
+     #833   cache_v_l7 (view)          512,33792,1      f32      20.00 /   4.62  47
+     #1681  cache_v_l15 (view)         512,33792,1      f32      20.00 /   5.03  47
+     #3377  cache_v_l31 (view)         512,33792,1      f32      20.00 /   5.03  47
+     #3801  cache_v_l35 (view)         512,33792,1      f32      20.00 /   5.03  46
+     #2953  cache_v_l27 (view)         512,33792,1      f32      19.99 /   5.03  46
+     #1257  cache_v_l11 (view)         512,33792,1      f32      19.99 /   3.80  47
+     #409   cache_v_l3 (view)          512,33792,1      f32      19.97 /   4.21  47
+     #1646  cache_idx_k_l15 (view)     256,33792,1      f32      19.78 /   4.55  26
+== done
