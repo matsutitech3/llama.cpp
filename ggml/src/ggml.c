@@ -968,10 +968,152 @@ const void * ggml_file_rows_cache_get(const void * row_addr) {
     return c ? c : ggml_ri_get((uintptr_t) row_addr);
 }
 
+// Prefill read-ahead without a thread (GGML_ROWS_AHEAD, default 0 until measured): set-input of ubatch k stores ubatch k+1's
+// rows (ggml_file_rows_ahead_set); the threads of ubatch k's gather, once their own rows are done, submit equal shares of them
+// with Linux AIO (ggml_file_rows_ahead_submit); the reads land while ubatch k computes and ubatch k+1's gather takes them from
+// here, reaping completions as needed. Two batches alternate (a batch is drained before reuse). 512 B granule (1 KiB slots);
+// a read the device refuses at 512 B is redone by the gather itself. On Fugaku the same scheme needs no assistant core.
+typedef struct {
+    aio_context_t       ctx;
+    int                 ok;
+    int64_t             n, cap, pending;
+    size_t              rb;
+    uint64_t            off0; int fd;
+    uintptr_t         * addr;          // slot -> row address
+    uintptr_t         * keys; int32_t * slot;   // hash table (cap) -> slot
+    uint8_t           * data;          // n * 1024
+    uint32_t          * rel;
+    struct iocb       * cb;
+    _Atomic uint8_t   * ready;         // 0 not submitted / in flight, 1 landed, 2 failed
+    _Atomic int64_t     next_sub;      // next slot to submit
+    pthread_mutex_t     mu;
+} ggml_rows_ahead;
+static ggml_rows_ahead g_ra[2] = { { .mu = PTHREAD_MUTEX_INITIALIZER }, { .mu = PTHREAD_MUTEX_INITIALIZER } };
+static int64_t g_ra_hash_cap[2] = { 0, 0 };
+static uintptr_t g_ra_base[2] = { 0, 0 };
+static int g_ra_cur = -1;        // batch to be submitted by the current gather (set at set-input), consumed by the next
+static int g_ra_prev = -1;       // batch the current gather consumes
+enum { GGML_RA_SLOT = 1024 };
+
+static int ggml_ra_on(void) { static int v = -1; if (v < 0) { const char * e = getenv("GGML_ROWS_AHEAD"); v = e && atoi(e) != 0; } return v; }
+
+static void ggml_ra_drain(ggml_rows_ahead * b) {
+    while (b->pending > 0) {
+        struct io_event ev[64];
+        const long r = syscall(SYS_io_getevents, b->ctx, 1L, (long) (b->pending < 64 ? b->pending : 64), ev, NULL);
+        if (r <= 0) { if (r < 0 && errno == EINTR) continue; b->ok = 0; break; }
+        b->pending -= r;
+    }
+}
+
+void ggml_file_rows_ahead_set(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n) {
+    if (!ggml_ra_on()) return;
+    g_ra_prev = g_ra_cur;                       // the batch set last time is what this ubatch's gather consumes
+    if (n <= 0) { g_ra_cur = -1; return; }      // last ubatch: nothing to read ahead
+    const int bi = g_ra_prev == 0 ? 1 : 0;
+    ggml_rows_ahead * b = &g_ra[bi];
+    pthread_mutex_lock(&b->mu);
+    ggml_ra_drain(b);
+    b->n = 0; atomic_store(&b->next_sub, 0);
+    uint64_t off0 = 0;
+    const int fd = (n > 0 && row_bytes > 0 && row_bytes <= 512) ? ggml_file_range_find(base, &off0) : -1;
+    if (fd < 0) { pthread_mutex_unlock(&b->mu); g_ra_cur = bi; return; }
+    if (!b->ctx) { if (syscall(SYS_io_setup, 16384, &b->ctx) != 0) { b->ctx = 0; pthread_mutex_unlock(&b->mu); g_ra_cur = -1; return; } }
+    int64_t cap = 16; while (cap < 2 * n) cap <<= 1;
+    if (n > b->cap) {
+        free(b->addr); free(b->data); free(b->rel); free(b->cb); free((void *) b->ready); free(b->keys); free(b->slot);
+        b->addr = (uintptr_t *) malloc((size_t) n * sizeof(uintptr_t));
+        b->rel  = (uint32_t *) malloc((size_t) n * sizeof(uint32_t));
+        b->cb   = (struct iocb *) calloc((size_t) n, sizeof(struct iocb));
+        b->ready = (_Atomic uint8_t *) calloc((size_t) n, 1);
+        b->keys = (uintptr_t *) malloc((size_t) 2 * cap * sizeof(uintptr_t));
+        b->slot = (int32_t *) malloc((size_t) 2 * cap * sizeof(int32_t));
+        b->data = NULL; if (posix_memalign((void **) &b->data, 4096, (size_t) n * GGML_RA_SLOT) != 0) b->data = NULL;
+        b->cap = n;
+        if (!b->addr || !b->rel || !b->cb || !b->ready || !b->keys || !b->slot || !b->data) { b->cap = 0; pthread_mutex_unlock(&b->mu); g_ra_cur = -1; return; }
+    }
+    b->rb = row_bytes; b->off0 = off0; b->fd = fd; b->ok = 1; g_ra_base[bi] = (uintptr_t) base;
+    memset(b->keys, 0, (size_t) cap * sizeof(uintptr_t));
+    int64_t m = 0;
+    for (int64_t i = 0; i < n; i++) {
+        const uintptr_t a = (uintptr_t) base + (uintptr_t) rows[i] * row_stride;
+        int64_t h = (int64_t) (ggml_rg_hash(a) & (uint64_t) (cap - 1));
+        while (b->keys[h] != 0 && b->keys[h] != a) h = (h + 1) & (cap - 1);
+        if (b->keys[h] == a) continue;
+        b->keys[h] = a; b->slot[h] = (int32_t) m; b->addr[m] = a;
+        atomic_store_explicit(&b->ready[m], 0, memory_order_relaxed);
+        m++;
+    }
+    b->pending = 0;
+    b->n = m;
+    pthread_mutex_unlock(&b->mu);
+    g_ra_hash_cap[bi] = cap;
+    g_ra_cur = bi;
+}
+
+// called by each gather thread after its own rows: submit its share of the batch set for the next ubatch
+void ggml_file_rows_ahead_submit(int ith, int nth) {
+    if (!ggml_ra_on() || g_ra_cur < 0) return;
+    ggml_rows_ahead * b = &g_ra[g_ra_cur];
+    if (!b->ok || b->n <= 0) return;
+    const int64_t i0 = b->n * ith / nth, i1 = b->n * (ith + 1) / nth;
+    struct iocb * cbp[64];
+    for (int64_t c0 = i0; c0 < i1; ) {
+        int k = 0;
+        for (; c0 < i1 && k < 64; c0++) {
+            const uint64_t o = b->off0 + (uint64_t) (b->addr[c0] - g_ra_base[g_ra_cur]);
+            const uint64_t lo = o & ~(uint64_t) 511, hi = (o + b->rb + 511) & ~(uint64_t) 511;
+            if (hi - lo > GGML_RA_SLOT) { atomic_store_explicit(&b->ready[c0], 2, memory_order_release); continue; }
+            struct iocb * q = &b->cb[c0];
+            memset(q, 0, sizeof(*q));
+            q->aio_fildes = (uint32_t) b->fd; q->aio_lio_opcode = IOCB_CMD_PREAD;
+            q->aio_buf = (uint64_t) (uintptr_t) (b->data + (size_t) c0 * GGML_RA_SLOT); q->aio_nbytes = hi - lo;
+            q->aio_offset = (int64_t) lo; q->aio_data = (uint64_t) c0; b->rel[c0] = (uint32_t) (o - lo);
+            cbp[k++] = q;
+        }
+        int sub = 0;
+        while (sub < k) { const long r = syscall(SYS_io_submit, b->ctx, (long) (k - sub), cbp + sub); if (r <= 0) break; sub += (int) r; }
+        for (int j = sub; j < k; j++) atomic_store_explicit(&b->ready[(int64_t) cbp[j]->aio_data], 2, memory_order_release);
+        if (sub > 0) { pthread_mutex_lock(&b->mu); b->pending += sub; pthread_mutex_unlock(&b->mu); }
+    }
+}
+
+// the read-ahead batch's copy of a row (waits for its read), or NULL
+static const void * ggml_ra_get(uintptr_t a) {
+    if (g_ra_prev < 0) return NULL;
+    ggml_rows_ahead * b = &g_ra[g_ra_prev];
+    if (!b->ok || b->n <= 0) return NULL;
+    const int64_t cap = g_ra_hash_cap[g_ra_prev];
+    int64_t h = (int64_t) (ggml_rg_hash(a) & (uint64_t) (cap - 1));
+    while (b->keys[h] != 0 && b->keys[h] != a) h = (h + 1) & (cap - 1);
+    if (b->keys[h] != a) return NULL;
+    const int32_t s = b->slot[h];
+    uint8_t st = atomic_load_explicit(&b->ready[s], memory_order_acquire);
+    if (st == 0) {
+        pthread_mutex_lock(&b->mu);
+        while ((st = atomic_load_explicit(&b->ready[s], memory_order_acquire)) == 0 && b->pending > 0) {
+            struct io_event ev[64];
+            const long r = syscall(SYS_io_getevents, b->ctx, 1L, (long) (b->pending < 64 ? b->pending : 64), ev, NULL);
+            if (r <= 0) { if (r < 0 && errno == EINTR) continue; break; }
+            for (long j = 0; j < r; j++) {
+                const int64_t k = (int64_t) ev[j].data;
+                atomic_store_explicit(&b->ready[k], ev[j].res == (int64_t) b->cb[k].aio_nbytes ? 1 : 2, memory_order_release);
+            }
+            b->pending -= r;
+        }
+        pthread_mutex_unlock(&b->mu);
+    }
+    if (st != 1) return NULL;
+    const void * row = b->data + (size_t) s * GGML_RA_SLOT + b->rel[s];
+    ggml_file_rows_cache_put((const void *) a, row, b->rb);
+    return row;
+}
+
 const void * ggml_file_rows_cached(const void * row_addr) {
     const uintptr_t a = (uintptr_t) row_addr;
     ggml_pc_init();
     { const void * pc = ggml_pc_get(a, 1); if (pc) { atomic_fetch_add_explicit(&g_pc_hits, 1, memory_order_relaxed); return pc; } }
+    if (ggml_ra_on()) { const void * ra = ggml_ra_get(a); if (ra) return ra; }
     atomic_fetch_add_explicit(&g_pc_miss, 1, memory_order_relaxed);
     if (g_rg_debug > 0) {
         const uint64_t t = atomic_load(&g_pc_hits) + atomic_load(&g_pc_miss);
@@ -1010,6 +1152,8 @@ const void * ggml_file_rows_cached(const void * row_addr) { (void) row_addr; ret
 void ggml_file_rows_cache_put(const void * row_addr, const void * data, size_t row_bytes) { (void) row_addr; (void) data; (void) row_bytes; }
 const void * ggml_file_rows_cache_get(const void * row_addr) { (void) row_addr; return NULL; }
 void ggml_file_rows_submit(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n) { (void) base; (void) row_bytes; (void) row_stride; (void) rows; (void) n; }
+void ggml_file_rows_ahead_set(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n) { (void) base; (void) row_bytes; (void) row_stride; (void) rows; (void) n; }
+void ggml_file_rows_ahead_submit(int ith, int nth) { (void) ith; (void) nth; }
 #endif
 
 //

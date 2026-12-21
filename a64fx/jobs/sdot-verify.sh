@@ -1147,6 +1147,21 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsYS)
+  # SSD, prefill: GGML_ROWS_AHEAD=1: set-input of ubatch k stores ubatch k+1's PLE rows, the threads of ubatch k's gather submit
+  # them with AIO after their own rows (no read-ahead thread), the reads land while ubatch k computes, ubatch k+1's gather takes
+  # them. (1) greedy md5 long prompt 0 / 1; (2) pp2048 / pp4096 / pp8192 -ub 1024 x2, 0 / 1; (3) real text prompt eval (3.5k
+  # tokens) x2, 0 / 1; (4) prefill PLE GET_ROWS profile line pp4096, 0 / 1                                            ~30 min
+  D=/tmp/dsys-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 14000 > $D/prompt.txt
+  for x in 0 1; do env GGML_SDOT_NUMA_MOVE=1 GGML_ROWS_AHEAD=$x timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -ub 1024 -f $D/prompt.txt -n 48 --temp 0 --top-k 1 -no-cnv 2>/dev/null | tail -c 400 | md5sum | sed "s/^/   greedy md5 long GGML_ROWS_AHEAD=$x  /"; done
+  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH -n 0 -ub 1024 -r 2 "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('pp%d %.1f' % (json.loads(l)['n_prompt'], json.loads(l)['avg_ts']), end='  ') for l in sys.stdin if l.startswith('{')]"; echo; }
+  echo "== pp (tok/s)"; for r in 1 2; do for x in 0 1; do printf "   GGML_ROWS_AHEAD=%s   " $x; pp GGML_ROWS_AHEAD=$x -p 2048,4096,8192; done; done
+  echo "== real text prompt eval (3.5k tokens, -ub 1024)"
+  for r in 1 2; do for x in 0 1; do
+    env GGML_SDOT_NUMA_MOVE=1 GGML_ROWS_AHEAD=$x timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -ub 1024 -f $D/prompt.txt -n 8 --temp 0 --top-k 1 -no-cnv 2>&1 >/dev/null | grep -E "prompt eval time" | sed 's/.*prompt eval time/prompt eval/' | sed "s/^/   [AHEAD=$x] /" | cut -c1-140; done; done
+  rm -rf $D
+  for x in 0 1; do echo "== prefill PLE gather line pp4096 GGML_ROWS_AHEAD=$x"
+    GGML_ROWS_AHEAD=$x GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 timeout -s KILL 900 $BENCH -p 4096 -n 0 -ub 1024 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(thread|GET_ROWS\[q4_g64/) print L[j]}' | cut -c1-170; done ;;
 dsYR)
   # SSD characterization (Fugaku prep): the floor of the PLE gather on this node's NVMe-staged table. bench-dio: random
   # O_DIRECT reads with Linux AIO, 512 / 4096 B, QD 1 / 4 / 16 / 64: batch latency (a decode token = 16 rows at once) and

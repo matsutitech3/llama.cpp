@@ -608,6 +608,10 @@ extern "C" {
     GGML_API const void * ggml_file_rows_cache_get(const void * row_addr);
     // decode: submit this batch's rows with Linux AIO from the calling thread (no read-ahead thread); the gather reaps them
     GGML_API void ggml_file_rows_submit(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n);
+    // prefill read-ahead without a thread (GGML_ROWS_AHEAD=1): set-input stores the next ubatch's rows; the gather threads submit
+    // them (ith of nth share) after their own rows; the next gather takes them through ggml_file_rows_cached
+    GGML_API void ggml_file_rows_ahead_set(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n);
+    GGML_API void ggml_file_rows_ahead_submit(int ith, int nth);
 
     // accepts a UTF-8 path, even on Windows
     GGML_API FILE *  ggml_fopen(const char * fname, const char * mode);

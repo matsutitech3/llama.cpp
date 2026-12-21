@@ -5627,6 +5627,7 @@ static void ggml_compute_forward_get_rows_q(
     // GGML_GETROWS_AIO=0: one pread per row (previous path).
     static const bool aio_on = [] { const char * e = getenv("GGML_GETROWS_AIO"); return !e || atoi(e) != 0; }();
     if (aio_on && dio_fd >= 0 && nb01 <= 4096 && ir1 - ir0 >= 4 && ggml_get_rows_aio(params, dst, dio_fd, foff0, ir0, ir1, dequantize_row_q)) {
+        if (nr >= 4 * nth) ggml_file_rows_ahead_submit(ith, nth);   // prefill: the next ubatch's rows (GGML_ROWS_AHEAD=1)
         return;
     }
 #endif

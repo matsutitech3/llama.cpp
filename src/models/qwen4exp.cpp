@@ -1882,8 +1882,11 @@ void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
                 llama_prefetch_rows(ple, idx.data(), idx.size());
             }
             const llama_ubatch * nxt = ahead ? mctx->peek_next_ubatch() : nullptr;
-            if (nxt && nxt->token && ubatch->token && !ubatch->is_mixed() && !nxt->is_mixed() &&
-                ubatch->n_seqs == 1 && nxt->n_seqs == 1 && nxt->n_tokens > 0) {
+            const bool ahead_ok = nxt && nxt->token && ubatch->token && !ubatch->is_mixed() && !nxt->is_mixed() &&
+                ubatch->n_seqs == 1 && nxt->n_seqs == 1 && nxt->n_tokens > 0;
+            // GGML_ROWS_AHEAD: every prefill ubatch moves the read-ahead batches on (an empty set when there is no next ubatch)
+            if (!ahead_ok && n_tokens > 4) ggml_file_rows_ahead_set(ple->data, ggml_row_size(ple->type, ple->ne[0]), ple->nb[1], nullptr, 0);
+            if (ahead_ok) {
                 // advisory only: predecessors are taken from the tail of this ubatch (same single sequence assumed),
                 // a wrong guess just prefetches a page that is not needed
                 const int64_t tail = std::min<int64_t>(n_prev, n_tokens);
@@ -1904,6 +1907,8 @@ void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
                     emit_rows(c.data(), &nidx[i * n_heads]);
                 }
                 llama_prefetch_rows(ple, nidx.data(), nidx.size(), /*async=*/true);
+                // GGML_ROWS_AHEAD=1: this ubatch's gather threads submit the next ubatch's rows (no read-ahead thread)
+                ggml_file_rows_ahead_set(ple->data, ggml_row_size(ple->type, ple->ne[0]), ple->nb[1], nidx.data(), (int64_t) nidx.size());
                 // the gather reads the table with direct I/O, past the page cache: read the next ubatch's rows into ggml's row
                 // cache while this one computes (GGML_ROWS_PREFETCH=1; off by default, it cost 7% on pp4096)
                 ggml_file_rows_prefetch(ple->data, ggml_row_size(ple->type, ple->ne[0]), ple->nb[1], nidx.data(), (int64_t) nidx.size());
