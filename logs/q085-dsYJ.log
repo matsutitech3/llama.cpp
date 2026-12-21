@@ -1,0 +1,31 @@
+== node fx05.cloud.r-ccs.riken.jp part dsYJ commit 36c548d persistent file-row cache GGML_ROWS_CACHE_MB (default 256) for the NVMe 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 603127 s ago)
+== stage: untimed load took 43 s
+   greedy md5 short GGML_ROWS_CACHE_MB=0  c69683ac9508b47de7fba2b11e63be57  -
+   greedy md5 long  GGML_ROWS_CACHE_MB=0  2fa8644d27509c3241e6dc305804a5a9  -
+   greedy md5 short GGML_ROWS_CACHE_MB=256  c69683ac9508b47de7fba2b11e63be57  -
+   greedy md5 long  GGML_ROWS_CACHE_MB=256  2fa8644d27509c3241e6dc305804a5a9  -
+== real text: ~3.5k-token prompt + 128 tokens (llama-completion timings)
+   [MB=0] ggml rows cache: 0 hits, 60016 misses, 0 inserts
+   [MB=0] 0.46.078.406 I common_perf_print: prompt eval time =    5634.30 ms /  4152 tokens (    1.36 ms per token,   736.91 tokens per second)
+   [MB=0] 0.46.078.412 I common_perf_print:        eval time =    1518.52 ms /   127 runs   (   11.96 ms per token,    83.63 tokens per second)
+   [MB=256] ggml rows cache: 13059 hits, 46954 misses, 44648 inserts
+   [MB=256] 0.44.926.675 I common_perf_print: prompt eval time =    5566.39 ms /  4152 tokens (    1.34 ms per token,   745.90 tokens per second)
+   [MB=256] 0.44.926.681 I common_perf_print:        eval time =    1461.87 ms /   127 runs   (   11.51 ms per token,    86.88 tokens per second)
+   [MB=0] ggml rows cache: 0 hits, 60020 misses, 0 inserts
+   [MB=0] 0.44.711.579 I common_perf_print: prompt eval time =    5634.09 ms /  4152 tokens (    1.36 ms per token,   736.94 tokens per second)
+   [MB=0] 0.44.711.585 I common_perf_print:        eval time =    1420.47 ms /   127 runs   (   11.18 ms per token,    89.41 tokens per second)
+   [MB=256] ggml rows cache: 13063 hits, 46974 misses, 44647 inserts
+   [MB=256] 0.49.973.934 I common_perf_print: prompt eval time =   10701.22 ms /  4152 tokens (    2.58 ms per token,   387.99 tokens per second)
+   [MB=256] 0.49.973.940 I common_perf_print:        eval time =    1442.07 ms /   127 runs   (   11.35 ms per token,    88.07 tokens per second)
+== tg64 d0 (upper bound: one repeated token)
+   GGML_ROWS_CACHE_MB=0   96.75 tok/s
+   GGML_ROWS_CACHE_MB=256   95.61 tok/s
+   GGML_ROWS_CACHE_MB=0   96.95 tok/s
+   GGML_ROWS_CACHE_MB=256   94.47 tok/s
+== done
