@@ -1451,7 +1451,7 @@ dsZV)
   # Real long-context fill on one node: ~380k tokens of real text (sources + docs) in one prompt, -c 409600, -ub 1024, mlock,
   # then 32 greedy tokens. Prompt-eval and decode rates at that depth, peak RSS, faults and swap (/usr/bin/time -v), free
   # memory before; prompt length check first (llama-tokenize)                                                    ~60 min
-  D=/tmp/dszv-$$; mkdir -p $D; cat docs/*.md docs/*/*.md src/*.cpp src/*.h ggml/src/*.c ggml/src/ggml-cpu/*.c ggml/src/ggml-cpu/*.cpp tools/server/*.cpp 2>/dev/null | head -c 1250000 > $D/p.txt
+  D=/tmp/dszv-$$; mkdir -p $D; cat docs/*.md docs/*/*.md src/*.cpp src/*.h ggml/src/*.c ggml/src/ggml-cpu/*.c ggml/src/ggml-cpu/*.cpp tools/server/*.cpp 2>/dev/null | head -c 1150000 > $D/p.txt
   wc -c $D/p.txt | sed 's/^/   prompt bytes /'; free -m | sed 's/^/   /'; ulimit -l | sed 's/^/   memlock /'
   [ -x $B/bin/llama-tokenize ] && $B/bin/llama-tokenize -m $M -f $D/p.txt --ids --log-disable 2>/dev/null | tr ',' '\n' | wc -l | sed 's/^/   prompt tokens ~/'
   /usr/bin/time -v -o $D/tv env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 4000 $B/bin/llama-completion -m $M $PIN -lm mlock -c 409600 -b 2048 -ub 1024 \
