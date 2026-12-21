@@ -1,0 +1,21 @@
+== node fx06.cloud.r-ccs.riken.jp part dsZQ commit 66ae317 SSD-PLAN: q102/q103
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:19 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3023dfe8-770a8b080-6b24743a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 620354 s ago)
+== stage: untimed load took 69 s
+   run 1: prompt eval   783.64 tok/s | major faults 2801 | ctx sw vol 55788 invol 30588 | vmstat d(pgmajfault pgfault numa_hint numa_migr) 1929471 1417 0 0
+      top:  346 45 llama-completio; 0.2 33 slurm_script; 0.1 18 tuned; 0.1 0 kworker/0:0-events;
+   run 2: prompt eval   464.93 tok/s | major faults 14928 | ctx sw vol 70264 invol 32963 | vmstat d(pgmajfault pgfault numa_hint numa_migr) 1951141 5646 0 0
+      top:  335 13 llama-completio; 0.1 13 tuned; 0.1 0 kworker/0:0-events; 0.1 35 slurm_script;
+   run 3: prompt eval   784.24 tok/s | major faults 2421 | ctx sw vol 55181 invol 30520 | vmstat d(pgmajfault pgfault numa_hint numa_migr) 1923113 1297 0 0
+      top:  382 15 llama-completio; 0.1 12 tuned; 0.1 0 kworker/0:0-events; 0.0 23 systemd;
+   run 4: prompt eval   552.26 tok/s | major faults 11164 | ctx sw vol 65903 invol 32274 | vmstat d(pgmajfault pgfault numa_hint numa_migr) 1944833 3988 0 0
+      top:  384 21 llama-completio; 0.1 15 tuned; 0.1 0 kworker/0:0-mm_percpu_wq; 0.0 23 systemd;
+   run 5: prompt eval   783.88 tok/s | major faults 2851 | ctx sw vol 56080 invol 30578 | vmstat d(pgmajfault pgfault numa_hint numa_migr) 1926648 1366 0 0
+      top:  298 12 llama-completio; 5.0 46 ps; 0.1 15 tuned; 0.0 23 systemd;
+   run 6: prompt eval   785.17 tok/s | major faults 2151 | ctx sw vol 54654 invol 30510 | vmstat d(pgmajfault pgfault numa_hint numa_migr) 1930818 1046 0 0
+      top:  326 39 llama-completio; 0.1 21 tuned; 0.1 0 kworker/0:0-events; 0.0 23 systemd;
+== done
