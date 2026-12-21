@@ -1,0 +1,44 @@
+== node fx07.cloud.r-ccs.riken.jp part dsY3 commit 880af62 FA decode: GGML_FA_DEC2 on by default (dsY2); q070 dsY3 placement check
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx07-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_00:55:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:28 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-e1-770a8b080-6b247445-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 639406 s ago)
+== stage: untimed load took 43 s
+numactl: available: 4 nodes (0-3)
+   plain       FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=4352 nth=48: 110.4 us per call
+   interleave  FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=4352 nth=48: 96.9 us per call
+   plain       FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=8448 nth=48: 189.8 us per call
+   interleave  FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=8448 nth=48: 147.2 us per call
+== op profile tg64 d8192 LLAMA_KV_INTERLEAVE=0
+=== per decode graph wall: min 13930  p50 14942  p90 1209699  max 1308096 us ===
+LIGHTNING_INDEXER[f32,pp]                                                          195.0      66.1     160    1631.8   0.00       3
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1 Nkv=8448 k=f16,pp]                            164.3       0.7     630     261.8   0.53      66
+TOP_K[f32,pp]                                                                       50.3       4.4     160     341.9   0.00      10
+TOP_K_MASK[f16,pp]                                                                  43.9       3.0     160     293.0   0.00      27
+TOP_K[f32,tg]                                                                       26.9       0.4     630      43.4   0.00       0
+TOP_K_MASK[f16,tg]                                                                  11.7       2.1     630      21.9   0.00       4
+LIGHTNING_INDEXER[f32,tg]                                                            0.4      10.3     630      17.1   0.00      64
+== op profile tg64 d8192 LLAMA_KV_INTERLEAVE=1
+=== per decode graph wall: min 14005  p50 15031  p90 1279496  max 1427897 us ===
+LIGHTNING_INDEXER[f32,pp]                                                          209.4      51.6     160    1631.5   0.00       3
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1 Nkv=8448 k=f16,pp]                            163.6       0.8     630     260.9   0.53      66
+TOP_K[f32,pp]                                                                       50.3       4.7     160     343.6   0.00      10
+TOP_K_MASK[f16,pp]                                                                  43.8       3.2     160     293.9   0.00      27
+TOP_K[f32,tg]                                                                       27.2       0.5     630      44.0   0.00       0
+TOP_K_MASK[f16,tg]                                                                  13.1       1.8     630      23.8   0.00       3
+LIGHTNING_INDEXER[f32,tg]                                                            0.4      10.7     630      17.5   0.00      63
+== tg64 d8192
+   LLAMA_KV_INTERLEAVE=0   68.10 tok/s
+   LLAMA_KV_INTERLEAVE=1   72.59 tok/s
+   LLAMA_KV_INTERLEAVE=0   72.62 tok/s
+   LLAMA_KV_INTERLEAVE=1   72.38 tok/s
+   LLAMA_KV_INTERLEAVE=0   68.38 tok/s
+   LLAMA_KV_INTERLEAVE=1   68.68 tok/s
+== tg64 d4096
+   LLAMA_KV_INTERLEAVE=0   80.00 tok/s
+   LLAMA_KV_INTERLEAVE=1   81.30 tok/s
+   LLAMA_KV_INTERLEAVE=0   81.32 tok/s
+   LLAMA_KV_INTERLEAVE=1   81.64 tok/s
+== done
