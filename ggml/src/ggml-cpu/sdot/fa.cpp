@@ -277,6 +277,29 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
             for (int64_t d = 0; d < n; d += 16)
                 svst1_f32(p32, dstf + d, svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, (const uint16_t *) src + d))));
         };
+        // GGML_FA_SPARSE_BAL (default 1): one decode token under a mask shared by all heads (N 1, mask ne2 1): the visible keys are
+        // listed once for the whole op (each thread scans Nkv / nth keys, counts, barrier, prefix offsets, copies, barrier), and the
+        // ns KV-split units of a head take equal shares of that list instead of equal key ranges (top-k picks cluster, e.g. near
+        // the newest tokens: a range split leaves one unit with most of the visible keys)
+        static const bool fa_sparse_g = !(getenv("GGML_FA_SPARSE") && atoi(getenv("GGML_FA_SPARSE")) == 0);
+        static const bool bal_on = !(getenv("GGML_FA_SPARSE_BAL") && atoi(getenv("GGML_FA_SPARSE_BAL")) == 0);
+        const int32_t * bl = nullptr; int64_t bT = 0;
+        if (bal_on && fa_sparse_g && dec2_ok && mask && N == 1 && mask->ne[2] == 1 && G % 4 == 0 && ns > 1 && nth > 1) {
+            int64_t * cnt = (int64_t *) wd;
+            int32_t * L = (int32_t *) (wd + align256(sizeof(int64_t) * (size_t) (nth + 1)));
+            const uint16_t * m0 = (const uint16_t *) mask->data;
+            int32_t * loc = (int32_t *) (sc + thread_scratch(c) / FA_NU_MAX / sizeof(float));
+            const int64_t a = Nkv * ith / nth, b = Nkv * (ith + 1) / nth;
+            int64_t n = 0;
+            for (int64_t j = a; j < b; j++) { loc[n] = (int32_t) j; n += m0[j] != 0xFC00; }
+            cnt[ith] = n;
+            ggml_barrier(params->threadpool);
+            int64_t off = 0, T = 0;
+            for (int t = 0; t < nth; t++) { if (t < ith) off += cnt[t]; T += cnt[t]; }
+            if (n) memcpy(L + off, loc, sizeof(int32_t) * (size_t) n);
+            ggml_barrier(params->threadpool);
+            bl = L; bT = T;
+        }
         for (int64_t u = ith; u < nunits; u += nth) {
             const int64_t sp = u % ns, hb = u / ns, qb = hb / Hkv, kvh = hb % Hkv;
             const int64_t q0 = qb * QB, qn = std::min<int64_t>(QB, N - q0), nrow = qn * G;
@@ -320,7 +343,10 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
                 for (int r = 0; r < nrow; r++)
                     mrow[r] = mask ? (const uint16_t *) ((const char *) mask->data + (q0 + r / G) * mask->nb[1] + ((kvh * G + r % G) % mask->ne[2]) * mask->nb[2]) : nullptr;
                 int64_t nk = 0;
-                if (mask && sparse_on) {
+                if (bl) {
+                    const int64_t b0 = bT * sp / ns, b1 = bT * (sp + 1) / ns;
+                    kidx = const_cast<int32_t *>(bl) + b0; nk = b1 - b0;
+                } else if (mask && sparse_on) {
                     const uint16_t * um[RQ]; int nu = 0;
                     for (int r = 0; r < nrow; r++) { bool seen = false; for (int u2 = 0; u2 < nu; u2++) seen |= um[u2] == mrow[r]; if (!seen) um[nu++] = mrow[r]; }
                     for (int64_t j = j_lo; j < j_hi; j++) {

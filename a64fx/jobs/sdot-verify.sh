@@ -1147,6 +1147,24 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsY8)
+  # dsY7: the model's top-k picks cluster: 2049 visible of 8448 keys, but the 24 key-range slices hold max / mean 3.0-3.7x
+  # their share (1.98x at d4096), so the slowest unit sets FA time (model 221 us vs bench 74.5 at uniform sparsity).
+  # GGML_FA_SPARSE_BAL (default 1): one global visible-key list (2 barriers), units take equal shares of it.
+  # (1) test-fa decode cases, uniform and clustered sparse masks; (2) FA_BENCH Nkv 8448 clustered mask, BAL 0 / 1; (3) model
+  # FA line + sparse log at d8192, BAL 0 / 1; (4) greedy md5 after the long prompt, BAL 0 / 1; (5) tg64 d4096 / d8192 x2,
+  # BAL 0 / 1                                                                                                          ~30 min
+  for sp in 1 2; do echo "== test-fa decode cases FA_SPARSE=$sp: $(FA_SPARSE=$sp FA_ONLY_SMALL=1 timeout -s KILL 600 $B/test-fa 2>&1 | grep -cE ' OK$') OK, fails: $(FA_SPARSE=$sp FA_ONLY_SMALL=1 timeout -s KILL 600 $B/test-fa 2>&1 | grep -cE 'FAIL')"; done
+  for sp in 1 2; do for x in 0 1; do printf "   mask FA_SPARSE=%s  GGML_FA_SPARSE_BAL=%s  " $sp $x
+    GGML_FA_SPARSE_BAL=$x FA_SPARSE=$sp FA_BENCH_SHAPE=256,16,2,1,8448,48 FA_BENCH_REPS=400 FA_NO_CHECK=1 timeout -s KILL 300 $B/test-fa 2>&1 | grep FA_BENCH || echo failed; done; done
+  for x in 0 1; do echo "== op profile tg64 d8192 GGML_FA_SPARSE_BAL=$x"
+    GGML_FA_SPARSE_BAL=$x GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -d 8192 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /graph wall:|Nq=1 /) print L[j]}' | cut -c1-170; done
+  D=/tmp/dsy8-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 14000 > $D/prompt.txt
+  for x in 0 1; do
+    env GGML_SDOT_NUMA_MOVE=1 GGML_FA_SPARSE_BAL=$x timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -f $D/prompt.txt -n 48 --temp 0 --top-k 1 -no-cnv 2>/dev/null | tail -c 400 | md5sum | sed "s/^/   greedy md5 GGML_FA_SPARSE_BAL=$x  /"; done
+  tg() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH -p 0 -n 64 -r 3 "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for d in 4096 8192; do echo "== tg64 d$d"; for r in 1 2; do for x in 0 1; do printf "   GGML_FA_SPARSE_BAL=%s   " $x; tg GGML_FA_SPARSE_BAL=$x -d $d; done; done; done
+  rm -rf $D ;;
 dsY7)
   # dsY6: model FA at d8192 267.6 -> 221.3 us with SPARSE (bench: 172.5 -> 74.5); KV cache 160 MB sits on nodes 1 + 3 only and
   # LLAMA_KV_INTERLEAVE does not move it (same sampled placement). The sparse log printed nothing (2000-unit period > 630 calls).

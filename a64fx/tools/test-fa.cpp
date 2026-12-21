@@ -35,8 +35,13 @@ static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
     for (size_t i = 0; i < kf.size(); i++) { k16[i] = ggml_fp32_to_fp16(kf[i]); v16[i] = ggml_fp32_to_fp16(vf[i]); }
     std::vector<ggml_fp16_t> mk;
     // FA_SPARSE=1: the mask also drops ~3/4 of the keys (pseudo-random, as the indexer's top-k mask does); the last key is kept
-    static const bool sparse = getenv("FA_SPARSE") && atoi(getenv("FA_SPARSE")) != 0;
-    auto drop = [&](int j) { return sparse && j != Nkv - 1 && (((uint32_t) j * 2654435761u) >> 9) % 4 != 0; };
+    // FA_SPARSE=2: clustered instead (half of the kept quarter in the newest eighth of the keys), as top-k picks tend to be
+    static const int sparse = getenv("FA_SPARSE") ? atoi(getenv("FA_SPARSE")) : 0;
+    auto drop = [&](int j) {
+        if (!sparse || j == Nkv - 1) return false;
+        if (sparse == 2) return !(j >= Nkv - Nkv / 8 || (((uint32_t) j * 2654435761u) >> 9) % 7 == 0);
+        return (((uint32_t) j * 2654435761u) >> 9) % 4 != 0;
+    };
     if (masked) {
         mk.resize((size_t) Nkv * NP);
         for (int i = 0; i < NP; i++) for (int j = 0; j < Nkv; j++)
