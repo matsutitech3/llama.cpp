@@ -377,10 +377,22 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
                             vall, vsum > 0 ? vmax * ns / vsum : 0.0);
                     }
                 }
+                // GGML_FA_KPF (default 1): the visible keys are scattered rows (the top-k picks), which the hardware prefetcher
+                // does not follow: prefetch the next tile's K and V rows while this tile computes
+                static const bool kpf = !(getenv("GGML_FA_KPF") && atoi(getenv("GGML_FA_KPF")) == 0);
                 for (int64_t ic = 0; ic < nk; ic += 16) {
                     const int kvn = (int) std::min<int64_t>(16, nk - ic);
                     const svbool_t pk = svwhilelt_b32_s32(0, kvn);
                     const svuint32_t kiv = svld1_u32(pk, (const uint32_t *) kidx + ic);
+                    if (kpf && ic + 16 < nk) {
+                        const int64_t nn = std::min<int64_t>(16, nk - ic - 16);
+                        for (int64_t j = 0; j < nn; j++) {
+                            const char * kr = kbase + (int64_t) kidx[ic + 16 + j] * k->nb[1];
+                            const char * vr = vbase + (int64_t) kidx[ic + 16 + j] * v->nb[1];
+                            for (int64_t o = 0; o < DK * 2; o += 256) __builtin_prefetch(kr + o, 0, 3);
+                            for (int64_t o = 0; o < DV * 2; o += 256) __builtin_prefetch(vr + o, 0, 3);
+                        }
+                    }
                     // S = Qs K^T, 4 x 4 blocks
                     for (int rg = 0; rg < nrow; rg += 4) {
                         for (int kq = 0; kq < 16; kq += 4) {

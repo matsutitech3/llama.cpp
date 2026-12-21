@@ -867,6 +867,11 @@ static void ggml_file_rows_prefetch_impl(const void * base, size_t row_bytes, si
     pthread_mutex_unlock(&g_rg_mu);
 }
 
+const void * ggml_file_rows_cache_get(const void * row_addr) {
+    ggml_pc_init();
+    return ggml_pc_get((uintptr_t) row_addr, 1);
+}
+
 const void * ggml_file_rows_cached(const void * row_addr) {
     const uintptr_t a = (uintptr_t) row_addr;
     ggml_pc_init();
@@ -907,6 +912,7 @@ void ggml_file_rows_prefetch_now(const void * base, size_t row_bytes, size_t row
 }
 const void * ggml_file_rows_cached(const void * row_addr) { (void) row_addr; return NULL; }
 void ggml_file_rows_cache_put(const void * row_addr, const void * data, size_t row_bytes) { (void) row_addr; (void) data; (void) row_bytes; }
+const void * ggml_file_rows_cache_get(const void * row_addr) { (void) row_addr; return NULL; }
 #endif
 
 //

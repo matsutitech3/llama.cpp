@@ -1147,6 +1147,23 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsYK)
+  # dsYI accepted GGML_ROPE_MEMO (d8192 87.11/87.18/86.72 vs 85.44/85.31/85.34). dsYJ row cache: md5 equal, real-text 22% hit
+  # rate, eval noisy (83.6/89.4 vs 86.9/88.1), tg64 d0 slower (95.61/94.47 vs 96.75/96.95: the gather waited for the read-ahead
+  # thread). Now the gather consults only the persistent cache. Also GGML_FA_KPF (default 1): prefetch the next sparse tile's
+  # scattered K / V rows. (1) FA_BENCH clustered mask 8448 KPF 0 / 1; (2) model FA line d8192 KPF 0 / 1; (3) tg64 d8192 x2
+  # KPF 0 / 1; (4) tg64 d0 x2 ROWS_CACHE 0 / 256; (5) real text 256 generated tokens x2, ROWS_CACHE 0 / 256        ~35 min
+  for x in 0 1; do printf "   GGML_FA_KPF=%s  " $x; GGML_FA_KPF=$x FA_SPARSE=2 FA_BENCH_SHAPE=256,16,2,1,8448,48 FA_BENCH_REPS=400 FA_NO_CHECK=1 timeout -s KILL 300 $B/test-fa 2>&1 | grep FA_BENCH || echo failed; done
+  for x in 0 1; do echo "== op profile tg64 d8192 GGML_FA_KPF=$x"
+    GGML_FA_KPF=$x GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -d 8192 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /graph wall:|Nq=1 /) print L[j]}' | cut -c1-170; done
+  tg() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH -p 0 -n 64 -r 3 "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d8192"; for r in 1 2; do for x in 0 1; do printf "   GGML_FA_KPF=%s   " $x; tg GGML_FA_KPF=$x -d 8192; done; done
+  echo "== tg64 d0"; for r in 1 2; do for x in 0 256; do printf "   GGML_ROWS_CACHE_MB=%s   " $x; tg GGML_ROWS_CACHE_MB=$x; done; done
+  D=/tmp/dsyk-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 14000 > $D/prompt.txt
+  echo "== real text: ~3.5k-token prompt + 256 tokens"
+  for r in 1 2; do for x in 0 256; do
+    env GGML_SDOT_NUMA_MOVE=1 GGML_ROWS_CACHE_MB=$x GGML_ROWS_PREFETCH_DEBUG=1 timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -f $D/prompt.txt -n 256 --temp 0 --top-k 1 -no-cnv 2>&1 >/dev/null | grep -E "prompt eval time|^.*eval time|rows cache" | tail -n 3 | sed "s/^/   [MB=$x] /" | sed 's/[0-9.]* I common_perf_print: *//' | cut -c1-150; done; done
+  rm -rf $D ;;
 dsYJ)
   # persistent PLE row cache (GGML_ROWS_CACHE_MB, default 256; 0 off): rows of the NVMe-staged PLE table kept in RAM after their
   # first direct read (dsYE: decode node_0 GET_ROWS 355 us per token of read latency). (1) greedy md5 short + long prompt,

@@ -23,3 +23,4 @@ date	tag	config	depth0	depth2048	depth4096	depth8192	note
 2026-12-21	dsYB	TOP_K_MASK picks split over threads after a column fill GGML_TOPK_MASK_PSPLIT (default)				84.27/84.23 (vs 83.30/83.57)	accepted; TOP_K_MASK 22.4 -> 9.6 us per call; greedy md5 equal
 2026-12-21	dsYD	TOP_K 256-key sample, 1.25k candidates, packed select with exact fallback GGML_TOPK_QUICK (default)				85.23/86.15 (vs 82.24/84.12)	accepted; TOP_K 43.3 -> 24.7 us per call; pp4096 831.0 vs 811.2; test-topk hash + md5 equal
 2026-12-21	dsYG	status sweep, current defaults (DEC2, SPARSE, SPARSE_BAL, TOPK_U64/QUICK, MASK_PSPLIT)	95.56/95.70	87.94/88.32	85.69/86.21	85.52/85.57	reference
+2026-12-21	dsYH/dsYI	ROPE sin/cos table memo for short batches GGML_ROPE_MEMO (default)	96.81/97.12 (vs 95.62/95.49)			87.11/87.18/86.72 (vs 85.44/85.31/85.34)	accepted; ROPE 7.8 -> 3.7 us per call; greedy md5 equal (short + long)

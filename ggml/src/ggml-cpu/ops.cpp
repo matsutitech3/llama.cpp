@@ -5642,8 +5642,9 @@ static void ggml_compute_forward_get_rows_q(
         const char * row = (const char *) src0->data + i01*nb01 + i11*nb02 + i12*nb03;
 #if defined(__linux__)
         if (dio_fd >= 0 && nb01 <= 4096) {
-            // GGML_ROWS_CACHE_MB: a row read before (or by the decode read-ahead) comes from the persistent row cache
-            if (const void * c = ggml_file_rows_cached(row)) {
+            // GGML_ROWS_CACHE_MB: a row read before comes from the persistent row cache. Persistent cache only: dsYJ had this
+            // path wait for the decode read-ahead's single thread instead of reading itself (tg64 d0 95.61/94.47 vs 96.75/96.95)
+            if (const void * c = ggml_file_rows_cache_get(row)) {
                 row = (const char *) c;
             } else {
                 const uint64_t o = foff0 + (uint64_t) (row - (const char *) src0->data);
