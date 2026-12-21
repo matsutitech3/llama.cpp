@@ -1,0 +1,26 @@
+== node fx05.cloud.r-ccs.riken.jp part dsZT commit 5167b63 Server: kv-unified by default (-no-kvu to opt out); prompt-cache SSD tie
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 655426 s ago)
+== stage: untimed load took 46 s
+   server up; RSS 25236 MB; kv_unified = true (a64fx fork default; -no-kvu for one KV stream per slot
+   A turn 1   prompt tokens   15232 (cached       0) processed  15232 in    30.16 s ( 505.1 tok/s) | decode  64 @  71.5 tok/s | wall    31.1 s | RSS 25583 MB
+   A turn 2   prompt tokens   16321 (cached   15295) processed   1026 in     2.22 s ( 462.2 tok/s) | decode  64 @  81.4 tok/s | wall     3.1 s | RSS 25624 MB
+   A turn 3   prompt tokens   17325 (cached   16384) processed    941 in     1.68 s ( 559.3 tok/s) | decode  64 @  82.6 tok/s | wall     2.5 s | RSS 25628 MB
+   B 16k      prompt tokens   15121 (cached       0) processed  15121 in    23.68 s ( 638.5 tok/s) | decode  64 @  84.5 tok/s | wall    24.6 s | RSS 25546 MB
+   C 16k      prompt tokens   18717 (cached       0) processed  18717 in    29.17 s ( 641.7 tok/s) | decode  64 @  80.5 tok/s | wall    30.3 s | RSS 25390 MB
+   D 16k      prompt tokens   16583 (cached       0) processed  16583 in    25.42 s ( 652.5 tok/s) | decode  64 @  81.2 tok/s | wall    26.6 s | RSS 25455 MB
+   A turn 4   prompt tokens   18554 (cached   17388) processed   1166 in     3.95 s ( 295.3 tok/s) | decode  64 @  78.1 tok/s | wall     5.7 s | RSS 25332 MB
+   L 120k     prompt tokens  121520 (cached       0) processed 121520 in   287.72 s ( 422.4 tok/s) | decode  32 @  62.4 tok/s | wall   288.8 s | RSS 25988 MB
+== server log: prompt cache / SSD / memory lines
+   srv  server_promp: prompt cache SSD tier: /tmp/satoshi.matsuoka/llama-stage/pcache, limit 65536 MiB
+   srv  evict_oldest:  - prompt cache: 17388 tokens (488.4 MiB) moved to SSD in 0.23 s (488 MiB on SSD)
+   srv  evict_oldest:  - prompt cache: 15184 tokens (434.5 MiB) moved to SSD in 0.21 s (923 MiB on SSD)
+   srv          load: slot 0: prompt cache restored 17388 tokens (488.4 MiB) from SSD in 0.58 s
+   srv  evict_oldest:  - prompt cache: 18780 tokens (522.5 MiB) moved to SSD in 0.17 s (957 MiB on SSD)
+   srv  evict_oldest:  - prompt cache: 16646 tokens (470.3 MiB) moved to SSD in 0.21 s (1427 MiB on SSD)
+   SSD tier files: 5 (1427 MiB)
+== done
