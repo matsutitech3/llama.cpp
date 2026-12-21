@@ -642,6 +642,81 @@ int ggml_file_range_find(const void * p, uint64_t * file_off) {
 #include <linux/aio_abi.h>
 #include <sys/syscall.h>
 #include <pthread.h>
+
+// ---- LLIO emulation for the PLE direct reads (GGML_IO_EMU="LAT_US,IOPS"; unset = off, plain syscalls) ----
+// Fugaku has no node-local SSD: $PJM_LOCALTMP (LLIO node temporary area) lives on the NVMe of the storage I/O (SIO) node of
+// the 16-node BoB, reached over TofuD and served by an SIO assistant core; first-layer direct I/O moves 64 KiB units. Every
+// direct read of the PLE table (pread and AIO, all call sites) goes through these wrappers: a request is serviced no earlier
+// than the node's rate-limit slot (IOPS: this node's share of the SIO's 64 KiB-unit read rate, one shared token bucket for
+// all threads) and completes LAT_US after that; a completion is not handed back before then (nor before the real read).
+// Completions returned by one io_getevents are released together at the latest of their times (conservative).
+#include <time.h>
+static int    g_emu_on = -1;
+static double g_emu_lat = 0, g_emu_gap = 0;          // us
+static double g_emu_next;                            // next free service slot (us, CLOCK_MONOTONIC)
+static pthread_mutex_t g_emu_mx = PTHREAD_MUTEX_INITIALIZER;
+#define EMU_MAP 65536   // >= requests in flight (prefill read-ahead keeps up to 16384)
+static struct { const void * obj; double t; } g_emu_map[EMU_MAP];
+static double emu_now(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec * 1e6 + ts.tv_nsec * 1e-3; }
+static int emu_on(void) {
+    if (g_emu_on < 0) {
+        const char * e = getenv("GGML_IO_EMU"); double l = 0, r = 0;
+        if (e && sscanf(e, "%lf,%lf", &l, &r) == 2 && r > 0) {
+            g_emu_lat = l; g_emu_gap = 1e6 / r; g_emu_next = 0;
+            fprintf(stderr, "GGML_IO_EMU: direct reads complete %.0f us after a rate-limited slot, %.0f IOPS (gap %.1f us)\n", l, r, g_emu_gap);
+            g_emu_on = 1;
+        } else g_emu_on = 0;
+    }
+    return g_emu_on;
+}
+static double emu_slot(void) {   // completion time of a request issued now
+    const double now = emu_now();
+    double cur, slot, nx; __atomic_load(&g_emu_next, &cur, __ATOMIC_ACQUIRE);
+    do { slot = cur > now ? cur : now; nx = slot + g_emu_gap; } while (!__atomic_compare_exchange(&g_emu_next, &cur, &nx, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE));
+    return slot + g_emu_lat;
+}
+static void emu_wait(double t) {
+    for (;;) { const double d = t - emu_now(); if (d <= 0) return;
+        if (d > 200) { struct timespec ts = { 0, (long) ((d - 120) * 1000) }; nanosleep(&ts, NULL); } }   // timer slack ~50 us: sleep short, spin the rest
+}
+static void emu_put(const void * obj, double t) {
+    pthread_mutex_lock(&g_emu_mx);
+    size_t h = ((uintptr_t) obj >> 4) * 0x9E3779B97F4A7C15ull >> 48;   // 16 bits
+    for (int i = 0; i < EMU_MAP; i++, h = (h + 1) & (EMU_MAP - 1)) if (!g_emu_map[h].obj || g_emu_map[h].obj == obj) { g_emu_map[h].obj = obj; g_emu_map[h].t = t; break; }
+    pthread_mutex_unlock(&g_emu_mx);
+}
+static double emu_take(const void * obj) {
+    double t = 0; pthread_mutex_lock(&g_emu_mx);
+    size_t h = ((uintptr_t) obj >> 4) * 0x9E3779B97F4A7C15ull >> 48;
+    for (int i = 0; i < EMU_MAP; i++, h = (h + 1) & (EMU_MAP - 1)) {
+        if (!g_emu_map[h].obj) break;
+        if (g_emu_map[h].obj == obj) { t = g_emu_map[h].t; // delete with backward shift
+            size_t j = h; for (;;) { size_t k = (j + 1) & (EMU_MAP - 1); if (!g_emu_map[k].obj) break;
+                size_t hk = ((uintptr_t) g_emu_map[k].obj >> 4) * 0x9E3779B97F4A7C15ull >> 48;
+                if (((k - hk) & (EMU_MAP - 1)) >= ((k - h) & (EMU_MAP - 1))) { g_emu_map[h] = g_emu_map[k]; h = k; } j = k; }
+            g_emu_map[h].obj = NULL; break; }
+    }
+    pthread_mutex_unlock(&g_emu_mx); return t;
+}
+long ggml_io_submit(unsigned long ctx, long n, void * cbp) {
+    if (!emu_on()) return syscall(SYS_io_submit, ctx, n, cbp);
+    struct iocb ** cb = (struct iocb **) cbp;
+    for (long i = 0; i < n; i++) emu_put(cb[i], emu_slot());   // slots taken in submission order
+    const long r = syscall(SYS_io_submit, ctx, n, cbp);
+    for (long i = r < 0 ? 0 : r; i < n; i++) emu_take(cb[i]);
+    return r;
+}
+long ggml_io_getevents(unsigned long ctx, long mn, long mx, void * ev, void * ts) {
+    const long r = syscall(SYS_io_getevents, ctx, mn, mx, ev, ts);
+    if (r > 0 && emu_on()) { struct io_event * e = (struct io_event *) ev; double t = 0;
+        for (long i = 0; i < r; i++) { const double ti = emu_take((const void *) (uintptr_t) e[i].obj); if (ti > t) t = ti; }
+        emu_wait(t); }
+    return r;
+}
+long ggml_io_pread(int fd, void * buf, size_t n, long long off) {
+    if (!emu_on()) return (long) pread(fd, buf, n, (off_t) off);
+    const double t = emu_slot(); const long r = (long) pread(fd, buf, n, (off_t) off); emu_wait(t); return r;
+}
 #include <sched.h>
 #include <stdatomic.h>
 
@@ -776,10 +851,10 @@ static void * ggml_rg_worker(void * arg) {
             }
             bool ok[CH]; for (int k = 0; k < n; k++) ok[k] = false;
             int sub = 0;
-            while (aio && sub < m) { const long r = syscall(SYS_io_submit, ctx, (long) (m - sub), cbp + sub); if (r <= 0) break; sub += (int) r; }
+            while (aio && sub < m) { const long r = ggml_io_submit(ctx, (long) (m - sub), cbp + sub); if (r <= 0) break; sub += (int) r; }
             int done = 0;
             while (done < sub) {
-                const long r = syscall(SYS_io_getevents, ctx, (long) (sub - done), (long) (sub - done), ev, NULL);
+                const long r = ggml_io_getevents(ctx, (long) (sub - done), (long) (sub - done), ev, NULL);
                 if (r <= 0) { if (r < 0 && errno == EINTR) continue; break; }
                 for (long j = 0; j < r; j++) { const int k = (int) ev[j].data; ok[k] = ev[j].res == (int64_t) lens[k]; }
                 done += (int) r;
@@ -787,7 +862,7 @@ static void * ggml_rg_worker(void * arg) {
             if (done < sub) break;   // completions lost: leave the rest to GET_ROWS
             for (int k = 0; k < n; k++) {
                 if (fds[k] < 0) continue;
-                if (!ok[k] && pread(fds[k], buf + (size_t) k * SLOT, lens[k], (off_t) offs[k]) != (ssize_t) lens[k]) continue;
+                if (!ok[k] && ggml_io_pread(fds[k], buf + (size_t) k * SLOT, lens[k], (long long) offs[k]) != (ssize_t) lens[k]) continue;
                 memcpy(g->data + (size_t) (c0 + k) * g->rb, buf + (size_t) k * SLOT + rel[k], g->rb);
                 atomic_store_explicit(&g->ready[c0 + k], 1, memory_order_release);
                 ggml_file_rows_cache_put((const void *) g->addr[c0 + k], buf + (size_t) k * SLOT + rel[k], g->rb);
@@ -906,7 +981,7 @@ void ggml_file_rows_submit(const void * base, size_t row_bytes, size_t row_strid
     // drain the previous batch (normally long complete)
     while (g_ri.pending > 0) {
         struct io_event ev[GGML_RI_MAX];
-        const long r = syscall(SYS_io_getevents, g_ri.ctx, (long) g_ri.pending, (long) g_ri.pending, ev, NULL);
+        const long r = ggml_io_getevents(g_ri.ctx, (long) g_ri.pending, (long) g_ri.pending, ev, NULL);
         if (r <= 0) { if (r < 0 && errno == EINTR) continue; g_ri.state = -1; break; }
         g_ri.pending -= (int) r;
     }
@@ -932,7 +1007,7 @@ void ggml_file_rows_submit(const void * base, size_t row_bytes, size_t row_strid
         cbp[m] = &g_ri.cb[m]; m++;
     }
     int sub = 0;
-    while (sub < m) { const long r = syscall(SYS_io_submit, g_ri.ctx, (long) (m - sub), cbp + sub); if (r <= 0) break; sub += (int) r; }
+    while (sub < m) { const long r = ggml_io_submit(g_ri.ctx, (long) (m - sub), cbp + sub); if (r <= 0) break; sub += (int) r; }
     for (int k = sub; k < m; k++) atomic_store_explicit(&g_ri.ready[k], 2, memory_order_relaxed);   // not submitted: gather reads
     g_ri.rb = row_bytes; g_ri.pending = sub;
     atomic_thread_fence(memory_order_release);
@@ -952,7 +1027,7 @@ static const void * ggml_ri_get(uintptr_t a) {
         pthread_mutex_lock(&g_ri.mu);
         while ((st = atomic_load_explicit(&g_ri.ready[s], memory_order_acquire)) == 0 && g_ri.pending > 0) {
             struct io_event ev[GGML_RI_MAX];
-            const long r = syscall(SYS_io_getevents, g_ri.ctx, 1L, (long) g_ri.pending, ev, NULL);
+            const long r = ggml_io_getevents(g_ri.ctx, 1L, (long) g_ri.pending, ev, NULL);
             if (r <= 0) { if (r < 0 && errno == EINTR) continue; break; }
             for (long j = 0; j < r; j++) {
                 const int k = (int) ev[j].data;
@@ -1005,7 +1080,7 @@ static int ggml_ra_on(void) { static int v = -1; if (v < 0) { const char * e = g
 static void ggml_ra_drain(ggml_rows_ahead * b) {
     while (b->pending > 0) {
         struct io_event ev[64];
-        const long r = syscall(SYS_io_getevents, b->ctx, 1L, (long) (b->pending < 64 ? b->pending : 64), ev, NULL);
+        const long r = ggml_io_getevents(b->ctx, 1L, (long) (b->pending < 64 ? b->pending : 64), ev, NULL);
         if (r <= 0) { if (r < 0 && errno == EINTR) continue; b->ok = 0; break; }
         b->pending -= r;
     }
@@ -1077,7 +1152,7 @@ void ggml_file_rows_ahead_submit(int ith, int nth) {
             cbp[k++] = q;
         }
         int sub = 0;
-        while (sub < k) { const long r = syscall(SYS_io_submit, b->ctx, (long) (k - sub), cbp + sub); if (r <= 0) break; sub += (int) r; }
+        while (sub < k) { const long r = ggml_io_submit(b->ctx, (long) (k - sub), cbp + sub); if (r <= 0) break; sub += (int) r; }
         for (int j = sub; j < k; j++) atomic_store_explicit(&b->ready[(int64_t) cbp[j]->aio_data], 2, memory_order_release);
         if (sub > 0) { pthread_mutex_lock(&b->mu); b->pending += sub; pthread_mutex_unlock(&b->mu); }
     }
@@ -1098,7 +1173,7 @@ static const void * ggml_ra_get(uintptr_t a) {
         pthread_mutex_lock(&b->mu);
         while ((st = atomic_load_explicit(&b->ready[s], memory_order_acquire)) == 0 && b->pending > 0) {
             struct io_event ev[64];
-            const long r = syscall(SYS_io_getevents, b->ctx, 1L, (long) (b->pending < 64 ? b->pending : 64), ev, NULL);
+            const long r = ggml_io_getevents(b->ctx, 1L, (long) (b->pending < 64 ? b->pending : 64), ev, NULL);
             if (r <= 0) { if (r < 0 && errno == EINTR) continue; break; }
             for (long j = 0; j < r; j++) {
                 const int64_t k = (int64_t) ev[j].data;

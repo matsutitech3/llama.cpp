@@ -18,6 +18,9 @@
 
 static double now_us() { return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
+// all reads go through ggml_io_* so GGML_IO_EMU (LLIO emulation) applies here too
+extern "C" { long ggml_io_submit(unsigned long, long, void *); long ggml_io_getevents(unsigned long, long, long, void *, void *); }
+
 int main(int argc, char ** argv) {
     if (argc < 2) { fprintf(stderr, "usage: %s FILE [OPS]\n", argv[0]); return 1; }
     const int ops = argc > 2 ? atoi(argv[2]) : 4000;
@@ -45,8 +48,8 @@ int main(int argc, char ** argv) {
                     cb[k].aio_offset = (int64_t) ((rng() % (size / bs)) * (uint64_t) bs); cbp[k] = &cb[k];
                 }
                 const double t0 = now_us();
-                int sub = 0; while (sub < qd) { long r = syscall(SYS_io_submit, ctx, (long) (qd - sub), cbp.data() + sub); if (r <= 0) break; sub += (int) r; }
-                int got = 0; while (got < sub) { long r = syscall(SYS_io_getevents, ctx, (long) (sub - got), (long) (sub - got), ev.data(), nullptr); if (r <= 0) { if (errno == EINTR) continue; break; } got += (int) r; }
+                int sub = 0; while (sub < qd) { long r = ggml_io_submit(ctx, (long) (qd - sub), cbp.data() + sub); if (r <= 0) break; sub += (int) r; }
+                int got = 0; while (got < sub) { long r = ggml_io_getevents(ctx, (long) (sub - got), (long) (sub - got), ev.data(), nullptr); if (r <= 0) { if (errno == EINTR) continue; break; } got += (int) r; }
                 lat.push_back(now_us() - t0);
             }
             std::sort(lat.begin(), lat.end());
@@ -61,10 +64,10 @@ int main(int argc, char ** argv) {
                     cb[k].aio_fildes = (uint32_t) fd; cb[k].aio_lio_opcode = IOCB_CMD_PREAD; cb[k].aio_data = (uint64_t) k;
                     cb[k].aio_buf = (uint64_t) (uintptr_t) (buf + (size_t) k * 8192); cb[k].aio_nbytes = (uint64_t) bs;
                     cb[k].aio_offset = (int64_t) ((rng() % (size / bs)) * (uint64_t) bs);
-                    iocb * p = &cb[k]; if (syscall(SYS_io_submit, ctx, 1L, &p) != 1) { perror("io_submit"); return 1; }
+                    iocb * p = &cb[k]; if (ggml_io_submit(ctx, 1L, &p) != 1) { perror("io_submit"); return 1; }
                     inflight++; issued++;
                 }
-                long r = syscall(SYS_io_getevents, ctx, 1L, (long) inflight, ev.data(), nullptr);
+                long r = ggml_io_getevents(ctx, 1L, (long) inflight, ev.data(), nullptr);
                 if (r <= 0) { if (errno == EINTR) continue; break; }
                 for (long j = 0; j < r; j++) freeslot.push_back((int) ev[j].data);
                 inflight -= (int) r; done += (int) r;

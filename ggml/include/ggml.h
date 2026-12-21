@@ -612,6 +612,10 @@ extern "C" {
     // them (ith of nth share) after their own rows; the next gather takes them through ggml_file_rows_cached
     GGML_API void ggml_file_rows_ahead_set(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n);
     GGML_API void ggml_file_rows_ahead_submit(int ith, int nth);
+    // direct-read syscalls of the PLE table, with optional LLIO (Fugaku SIO) emulation: GGML_IO_EMU="LAT_US,IOPS" (Linux only)
+    GGML_API long ggml_io_submit(unsigned long ctx, long n, void * cbp);
+    GGML_API long ggml_io_getevents(unsigned long ctx, long mn, long mx, void * ev, void * ts);
+    GGML_API long ggml_io_pread(int fd, void * buf, size_t n, long long off);
     // speculative read of a predicted next token's rows on the read-ahead thread (LLAMA_PLE_SPEC)
     GGML_API void ggml_file_rows_prefetch_spec(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n);
 

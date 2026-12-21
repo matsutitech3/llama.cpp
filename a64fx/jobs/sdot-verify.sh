@@ -1147,24 +1147,29 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
-dsYU)
-  # SSD, Fugaku emulation (SSD-PLAN step 7): Fugaku nodes have no node-local NVMe; the PLE table would sit on shared storage
-  # (LLIO cache on the storage I/O node over Tofu, or Lustre/FEFS). Emulate with the table read straight from Lustre here
-  # (LLAMA_STAGE_DIR unset, no staging): (1) bench-dio on the model file on Lustre (O_DIRECT, QD 1..64) vs the NVMe copy;
-  # (2) tg64 d0 x2, staged vs Lustre; (3) pp4096 -ub 1024 x2, staged vs Lustre; (4) real-text greedy eval (3.5k prompt,
-  # 128 tokens) staged vs Lustre, with the row-cache hit line                                                         ~35 min
-  echo "== bench-dio: Lustre (model file)"; timeout -s KILL 300 $B/bench-dio "$M" 2000 | sed 's/^/   /'
-  F=$(ls "$LLAMA_STAGE_DIR"/llama-stage-*.bin 2>/dev/null | head -n 1); [ -n "$F" ] && { echo "== bench-dio: NVMe copy"; timeout -s KILL 300 $B/bench-dio "$F" 2000 | sed 's/^/   /'; }
-  tg() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH -p 0 -n 64 -r 3 "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
-  pp() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH -p 4096 -n 0 -ub 1024 -r 2 "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
-  SDK=$LLAMA_STAGE_DIR
-  echo "== tg64 d0"; for r in 1 2; do printf "   staged   "; tg LLAMA_STAGE_DIR=$SDK; printf "   Lustre   "; tg LLAMA_STAGE_DIR=; done
-  echo "== pp4096 -ub 1024"; for r in 1 2; do printf "   staged   "; pp LLAMA_STAGE_DIR=$SDK; printf "   Lustre   "; pp LLAMA_STAGE_DIR=; done
+dsYU|dsYW)
+  # SSD, Fugaku LLIO emulation (SSD-PLAN step 7). On Fugaku the PLE table sits in the LLIO node temporary area ($PJM_LOCALTMP):
+  # the NVMe of the BoB's storage I/O (SIO) node, shared by 16 compute nodes, reached over TofuD, served by an SIO assistant
+  # core; first-layer direct I/O moves 64 KiB units. GGML_IO_EMU="LAT_US,IOPS" makes every direct PLE read complete LAT_US after
+  # a slot of a node-wide token bucket at IOPS (ggml.c). Assumptions: an SIO reads ~1.8-2.0 GB/s (R-CCS IOR, 16 MiB transfers),
+  # so ~29k 64 KiB units/s if it is bandwidth bound; per node 29000 (this node alone on its SIO), 7300 (4 nodes), 1800 (all 16);
+  # small-read latency is not published: 200 us (assumed) and 500 us (pessimistic).
+  # dsYU: off / 200,29000 / 500,29000. dsYW: 200,7300 / 200,1800 / 500,1800.
+  # Each arm: bench-dio calibration on the staged copy, tg64 d0 x2 (random tokens), pp4096 -ub 1024, real-text greedy eval
+  # (3.5k prompt, 128 tokens) with the row-cache line                                                     ~30 min per part
+  if [ "$PART" = dsYU ]; then ARMS="off 200,29000 500,29000"; else ARMS="200,7300 200,1800 500,1800"; fi
+  F=$(ls "$LLAMA_STAGE_DIR"/llama-stage-*.bin 2>/dev/null | head -n 1)
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 1500 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  pp() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 1500 $BENCH -p 4096 -n 0 -ub 1024 -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
   D=/tmp/dsyu-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 14000 > $D/prompt.txt
-  echo "== real text: 3.5k prompt, 128 greedy tokens"
-  for r in 1 2; do for w in staged Lustre; do
-    if [ $w = staged ]; then E="LLAMA_STAGE_DIR=$SDK"; else E="LLAMA_STAGE_DIR="; fi
-    env GGML_SDOT_NUMA_MOVE=1 $E GGML_ROWS_PREFETCH_DEBUG=1 timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -ub 1024 -f $D/prompt.txt -n 128 --temp 0 --top-k 1 -no-cnv 2>&1 >/dev/null | grep -E "prompt eval time|  eval time|rows cache|LLAMA_STAGE" | tail -n 4 | sed "s/^/   [$w] /" | sed 's/[0-9.]* I common_perf_print: *//' | cut -c1-150; done; done
+  for a in $ARMS; do
+    if [ $a = off ]; then E="GGML_IO_EMU="; else E="GGML_IO_EMU=$a"; fi
+    echo "======== $E"
+    [ -n "$F" ] && env $E timeout -s KILL 300 $B/bench-dio "$F" 1000 2>&1 | grep -v "^GGML_IO_EMU" | sed 's/^/   dio /'
+    for r in 1 2; do printf "   tg64 d0   "; tg $E; done
+    printf "   pp4096    "; pp $E
+    env GGML_SDOT_NUMA_MOVE=1 $E GGML_ROWS_PREFETCH_DEBUG=1 timeout -s KILL 1200 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -ub 1024 -f $D/prompt.txt -n 128 --temp 0 --top-k 1 -no-cnv 2>&1 >/dev/null | grep -E "prompt eval time|  eval time|rows cache" | tail -n 3 | sed "s/^/   text /" | sed 's/[0-9.]* I common_perf_print: *//' | cut -c1-150
+  done
   rm -rf $D ;;
 dsYV)
   # SSD-PLAN step 5: PLE row-cache size on real text vs memory left for the context (GGML_ROWS_CACHE_MB 0 / 64 / 256 / 1024).
