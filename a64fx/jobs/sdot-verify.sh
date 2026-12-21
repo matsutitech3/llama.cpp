@@ -1242,6 +1242,23 @@ for i, r in enumerate(res):
 PYEOF
     kill $spid 2>/dev/null; wait $spid 2>/dev/null; sleep 3
   done; rm -rf $D ;;
+dsZS)
+  # Bimodality cause (dsZQ: slow runs 465 / 552 tok/s had 14928 / 11164 major page faults, fast runs 784-785 had 2151-2851):
+  # weight pages leave RAM and come back from disk/swap mid-prefill. Memory and swap state, then 4 interleaved rounds of
+  # -lm none (current) vs -lm mlock (weights locked) vs -lm mmap+mlock: prompt eval, decode, major faults, swap in/out  ~25 min
+  free -m | sed 's/^/   /'; swapon --show 2>/dev/null | sed 's/^/   swap /'; grep -E "^(MemAvailable|Cached|SwapTotal|SwapFree|Mlocked)" /proc/meminfo | tr -s ' ' | sed 's/^/   /'
+  D=/tmp/dszs-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 14000 > $D/prompt.txt
+  PN=$(echo "$PIN" | sed 's/-lm [a-z+]*//')
+  for r in 1 2 3 4; do for lm in none mlock mmap+mlock; do
+    s0=$(grep -E "^(pswpin|pswpout) " /proc/vmstat | awk '{print $2}' | tr '\n' ' ')
+    /usr/bin/time -v env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $B/bin/llama-completion -m $M $PN -lm $lm -c 8192 -ub 1024 -f $D/prompt.txt -n 64 --temp 0 --top-k 1 -no-cnv > /dev/null 2> $D/e
+    s1=$(grep -E "^(pswpin|pswpout) " /proc/vmstat | awk '{print $2}' | tr '\n' ' ')
+    pe=$(grep "prompt eval time" $D/e | sed 's/.*tokens (.*, *\([0-9.]*\) tokens per second)/\1/'); ev=$(grep "  eval time" $D/e | sed 's/.*runs *(.*, *\([0-9.]*\) tokens per second)/\1/')
+    mf=$(grep "Major (requiring" $D/e | awk '{print $NF}'); rss=$(grep "Maximum resident" $D/e | awk '{print $NF}')
+    python3 -c "a='$s0'.split(); b='$s1'.split(); print('   round $r  -lm %-10s prompt %8s  decode %7s tok/s | major faults %6s | peak RSS %6d MB | swap in/out %s' % ('$lm', '$pe', '$ev', '$mf', int('${rss:-0}') // 1024, ' / '.join(str(int(y) - int(x)) for x, y in zip(a, b))))"
+    grep -i -E "mlock|failed to|warning: failed" $D/e | head -2 | sed 's/^[0-9.]* [IWE] /      /' | cut -c1-140
+  done; done
+  rm -rf $D ;;
 dsZR)
   # llama-server continuous batching after LLAMA_SPLIT_GROUP (split_equal no longer drags a long prompt along at the pace of
   # the 1-token decode steps it shares a batch with): --parallel 1 / 2 / 4, 4 concurrent requests, greedy outputs compared
