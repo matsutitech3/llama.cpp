@@ -84,3 +84,13 @@ FX700 emulation: InfiniBand verbs RDMA_READ on RC QPs (same one-sided pattern as
   3.4 chars/token, not 3.6). Practical single-node maximum ~384k tokens; to be confirmed by a real fill once PSPARSE makes
   >16k prefill fast (dense kernel falls back to stock above 16k).
 - dsZD: build-rpc failed: ggml-rpc.h asserts GGML_OP_COUNT == 101, fork has 103. Fixed (proto patch 1); rerun in q099.
+
+### q099 dsZG (RDMA, 1 server + 3 clients) and dsZF (first pass)
+- Endpoint failure cause: ibv_create_qp EINVAL with max_send_wr 16384 (memlock unlimited). Fixed (762ffee): QP depth <= 4096,
+  submit reaps completions to make room; completion buffer sized for the context (16384).
+- With the 16384-deep prefill read-ahead context reading locally: real text eval 560 / 425 tok/s prefill, 92.0 / 89.1 decode.
+- 3 clients at once: node 1 pp8192 756.8 vs 766.2 alone, tg64 98.5 vs 98.7: one server feeds 3 clients with no visible loss
+  on node 1; nodes 2-3 (no staged copy, weights from Lustre) 586 / 554 and 89 / 89: solo runs on those nodes added (q100).
+- dsZF: test-fa prefill with PSPARSE OK on all three mask kinds. Benchmarks failed (env quoting bug, fixed); op timeline at
+  d32768 with PSPARSE: pp1024 graph 3.37 s: FA 772 ms (10 layers), SET_ROWS wait 553 ms, MUL_MAT 420, MUL_MAT_ID 346,
+  GDN 296, indexer 246, CUSTOM 243 ms. Rerun with dense baseline and union sizes in q100.
