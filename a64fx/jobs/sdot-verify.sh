@@ -1147,6 +1147,21 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsYH)
+  # dsYE (named decode timeline): graph span d0 10.44 ms, d8192 11.68 ms. Depth cost now FA (+0.66 ms), TOP_K (+0.17), TOP_K_MASK
+  # (+0.07), indexer GET_ROWS 128x2112 (~0.1). Constant costs: PLE GET_ROWS node_0 355 us (NVMe direct reads), ROPE Qcur / Kcur /
+  # indexer_q 107 / 98 / 63 us per token (30 calls): each thread rebuilds the sin / cos table per call. GGML_ROPE_MEMO (default 1):
+  # thread-local memo of the last 4 tables for ne2 <= 4. (1) greedy md5 short + long prompt 0 / 1; (2) ROPE profile lines d0
+  # 0 / 1; (3) tg64 d0 / d8192 x2 0 / 1                                                                               ~25 min
+  D=/tmp/dsyh-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 14000 > $D/prompt.txt
+  for x in 0 1; do
+    env GGML_SDOT_NUMA_MOVE=1 GGML_ROPE_MEMO=$x timeout -s KILL 300 $B/bin/llama-completion -m $M $PIN -lm none -p "The capital cities of Japan, France and Brazil are" -n 48 --temp 0 --top-k 1 -no-cnv 2>/dev/null | md5sum | sed "s/^/   greedy md5 short GGML_ROPE_MEMO=$x  /"
+    env GGML_SDOT_NUMA_MOVE=1 GGML_ROPE_MEMO=$x timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -f $D/prompt.txt -n 48 --temp 0 --top-k 1 -no-cnv 2>/dev/null | tail -c 400 | md5sum | sed "s/^/   greedy md5 long  GGML_ROPE_MEMO=$x  /"; done
+  rm -rf $D
+  for x in 0 1; do echo "== op profile tg64 d0 GGML_ROPE_MEMO=$x"
+    GGML_ROPE_MEMO=$x GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if(L[j] ~ /graph wall:|ROPE/) print L[j]}' | cut -c1-170; done
+  tg() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH -p 0 -n 64 -r 3 "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for d in 0 8192; do echo "== tg64 d$d"; for r in 1 2; do for x in 0 1; do printf "   GGML_ROPE_MEMO=%s   " $x; tg GGML_ROPE_MEMO=$x -d $d; done; done; done ;;
 dsYF)
   # status sweep, prefill (current defaults): pp512 and pp2048 / pp4096 / pp8192 at -ub 1024, -r 2               ~8 min
   for p in 512 2048 4096 8192; do printf "   pp%-5s " $p

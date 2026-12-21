@@ -6773,7 +6773,29 @@ static void ggml_compute_forward_rope_flt(
 
                 float * cache = (float *) params->wdata + (ne0 + CACHE_LINE_SIZE_F32)*ith;
                 if (last_i2 != i2) {
-                    if (!mrope_used) {
+                    // GGML_ROPE_MEMO (default 1): decode / short batches (ne2 <= 4): the sin / cos table of a position is the same
+                    // for every layer's Q, K and indexer rope of a token, and each thread rebuilt it per call (dsYE: ROPE Qcur /
+                    // Kcur / indexer_q 107 + 98 + 63 us per token in 30 calls of 16 / 2 / 4 rows). Thread-local memo of the last
+                    // 4 tables, keyed by every input of the cache init: identical values
+                    static const bool memo_on = !(getenv("GGML_ROPE_MEMO") && atoi(getenv("GGML_ROPE_MEMO")) == 0);
+                    struct rope_memo { bool ok = false; int64_t p[4]; float k[7]; const float * ff; int64_t ne0; int mode; int sec[4]; std::vector<float> c; };
+                    static thread_local rope_memo memo[4];
+                    static thread_local int memo_nx = 0;
+                    rope_memo * hit = nullptr;
+                    int64_t pk[4] = { pos[i2], 0, 0, 0 };
+                    if (mrope_used) { pk[1] = pos[i2 + ne2]; pk[2] = pos[i2 + ne2 * 2]; pk[3] = pos[i2 + ne2 * 3]; }
+                    const float kk[7] = { freq_scale, ext_factor, attn_factor, sin_sign, theta_scale, corr_dims[0], corr_dims[1] };
+                    const bool use_memo = memo_on && ne2 <= 4;
+                    if (use_memo) {
+                        for (auto & e : memo) {
+                            if (e.ok && e.ne0 == ne0 && e.mode == mode && e.ff == freq_factors && !memcmp(e.p, pk, sizeof pk) &&
+                                !memcmp(e.k, kk, sizeof kk) && !memcmp(e.sec, sections, sizeof e.sec)) { hit = &e; break; }
+                        }
+                    }
+                    if (hit) {
+                        memcpy(cache, hit->c.data(), sizeof(float) * (size_t) ne0);
+                        last_i2 = i2;
+                    } else if (!mrope_used) {
                         const int64_t p = pos[i2];
                         ggml_rope_cache_init(p, freq_scale, freq_factors, corr_dims, ne0, ext_factor, attn_factor, cache, sin_sign, theta_scale);
                     }
@@ -6785,6 +6807,11 @@ static void ggml_compute_forward_rope_flt(
                         ggml_mrope_cache_init(
                             p_t, p_h, p_w, p_e, sections, is_imrope, is_vision,
                             freq_scale, freq_factors, corr_dims, ne0, ext_factor, attn_factor, cache, sin_sign, theta_scale);
+                    }
+                    if (!hit && use_memo) {
+                        rope_memo & e = memo[memo_nx]; memo_nx = (memo_nx + 1) % 4;
+                        e.c.assign(cache, cache + ne0); memcpy(e.p, pk, sizeof pk); memcpy(e.k, kk, sizeof kk);
+                        memcpy(e.sec, sections, sizeof e.sec); e.ff = freq_factors; e.ne0 = ne0; e.mode = mode; e.ok = true;
                     }
 
                     last_i2 = i2;
