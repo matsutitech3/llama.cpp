@@ -1147,6 +1147,19 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsY2)
+  # dsY1: KV interleave changed nothing (FA 209.8 vs 209.6 us per call at d4096): decode FA is compute bound, ~1 us per key per
+  # thread. GGML_FA_DEC2=1: register-blocked 16-key tiles (4x4 QK blocks + uzp tree instead of 8 FADDV per key, vector softmax,
+  # P^T by scatter, 8x32 of O in registers, FMLA by lane). (1) test-fa decode cases, DEC2=1; (2) time per call N=1 at Nkv
+  # 256/1024/4352/8448, 0 / 1; (3) tg64 d4096 / d8192 x2, 0 / 1; d8192 DEC2=1 with LLAMA_KV_INTERLEAVE 0 / 1 (bandwidth may
+  # matter once compute is fixed); d0                                                                                    ~20 min
+  echo "== test-fa decode cases, GGML_FA_DEC2=1: $(GGML_FA_DEC2=1 FA_ONLY_SMALL=1 timeout -s KILL 600 $B/test-fa 2>&1 | grep -cE ' OK$') OK, fails: $(GGML_FA_DEC2=1 FA_ONLY_SMALL=1 timeout -s KILL 600 $B/test-fa 2>&1 | grep -cE 'FAIL')"
+  for n in 256 1024 4352 8448; do for x in 0 1; do printf "   DEC2=%s  " $x
+    GGML_FA_DEC2=$x FA_BENCH_SHAPE=256,16,2,1,$n,48 FA_BENCH_REPS=400 FA_NO_CHECK=1 timeout -s KILL 300 $B/test-fa 2>&1 | grep FA_BENCH || echo "Nkv=$n failed"; done; done
+  tg() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH -p 0 -n 64 -r 3 "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for d in 4096 8192; do echo "== tg64 d$d"; for r in 1 2; do for x in 0 1; do printf "   GGML_FA_DEC2=%s   " $x; tg GGML_FA_DEC2=$x -d $d; done; done; done
+  echo "== tg64 d8192 DEC2=1, KV interleave"; for x in 0 1; do printf "   LLAMA_KV_INTERLEAVE=%s   " $x; tg "GGML_FA_DEC2=1 LLAMA_KV_INTERLEAVE=$x" -d 8192; done
+  echo "== tg64 d0"; for x in 0 1; do printf "   GGML_FA_DEC2=%s   " $x; tg GGML_FA_DEC2=$x; done ;;
 dsY1)
   # dsY0 depth budget (d4096 graph 12.5 ms vs ~10.2 at d0): FLASH_ATTN_EXT 2.0 ms (10 x 201 us; ~27 us at d0) is most of the
   # delta; then GET_ROWS +0.3, ROPE +0.3, TOP_K +0.2, TOP_K_MASK +0.2, LI +0.1. Hypothesis: the KV cache sits on one node

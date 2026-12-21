@@ -269,6 +269,8 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
         const int64_t nqb = (N + QB - 1) / QB, ns = fa_nsplit(c, nth), ntiles = Npad / KVT, nunits = nqb * Hkv * ns;
         float * part = (float *) (tsd + (size_t) nth * thread_scratch(c));
         const size_t pstride = (size_t) RQ * DV + 2 * RQ;
+        static const bool dec2 = [] { const char * e = getenv("GGML_FA_DEC2"); return e && atoi(e) != 0; }();
+        const bool dec2_ok = dec2 && svcntw() == 16 && DK % 16 == 0 && DV % 32 == 0 && RQ * 16 * 2 <= RQ * KVT;
         auto cvt_row = [&](const ggml_fp16_t * src, float * dstf, int64_t n) {
             for (int64_t d = 0; d < n; d += 16)
                 svst1_f32(p32, dstf + d, svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, (const uint16_t *) src + d))));
@@ -283,6 +285,100 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
             memset(O, 0, sizeof(float) * (size_t) nrow * DV);
             const int64_t j_lo = Nkv * sp / ns, j_hi = Nkv * (sp + 1) / ns;   // row-granular split (fa_nsplit)
             (void) ntiles;
+            // GGML_FA_DEC2=1: register-blocked decode tiles of 16 keys (dsY1: the per-key kernel runs ~1 us per key per thread at
+            // d4096, 210 us per call = 42 GB/s, compute bound: 8 FADDV per key, Q rows reloaded per key, O loaded + stored per key
+            // and row). QK: 4 rows x 4 keys in 16 accumulators, one 4-level uzp tree for the 16 dot products (no FADDV), Q scaled
+            // once; softmax vectorized over the tile's 16 keys (row sums kept as vectors); PV: P transposed by a scatter, 8 rows x
+            // 32 columns of O in registers over the tile's keys, FMLA by lane from a replicated quadword of P. Not bit-identical
+            // (scale folded into Q, other summation order): test-fa + KLD
+            const bool use2 = dec2_ok && nrow % 4 == 0;
+            if (use2) {
+                const int r8 = (int) ((nrow + 7) & ~7);
+                float * Qs = sc;                          // [nrow][DK] scaled query rows
+                float * St = S;                           // [r8][16] tile scores
+                float * Lv = S + RQ * 16;                 // [RQ][16] row sums (vector)
+                float * PT = Mk;                          // [16][r8] probabilities, key-major
+                for (int r = 0; r < nrow; r++)
+                    for (int64_t d = 0; d < DK; d += 16) svst1_f32(p32, Qs + r * DK + d, svmul_n_f32_x(p32, svld1_f32(p32, qr[r] + d), c.scale));
+                memset(O + (size_t) nrow * DV, 0, sizeof(float) * (size_t) (r8 - nrow) * DV);
+                memset(Lv, 0, sizeof(float) * (size_t) r8 * 16);
+                memset(PT, 0, sizeof(float) * (size_t) 16 * r8);
+                const svint32_t pidx = svmul_n_s32_x(p32, svindex_s32(0, 1), r8);
+                typedef svbool_t v_b __attribute__((arm_sve_vector_bits(512)));
+                v_b pq[4];
+                for (int i = 0; i < 4; i++) pq[i] = svbic_b_z(p32, svwhilelt_b32_s32(0, 4 * i + 4), svwhilelt_b32_s32(0, 4 * i));
+                const char * kbase = (const char *) k->data + kvh * k->nb[2];
+                const char * vbase = (const char *) v->data + kvh * v->nb[2];
+                for (int64_t ic = j_lo; ic < j_hi; ic += 16) {
+                    const int kvn = (int) std::min<int64_t>(16, j_hi - ic);
+                    const svbool_t pk = svwhilelt_b32_s32(0, kvn);
+                    // S = Qs K^T, 4 x 4 blocks
+                    for (int rg = 0; rg < nrow; rg += 4) {
+                        for (int kq = 0; kq < 16; kq += 4) {
+                            const uint16_t * kr[4];
+                            for (int jj = 0; jj < 4; jj++) kr[jj] = (const uint16_t *) (kbase + std::min<int64_t>(ic + kq + jj, j_hi - 1) * k->nb[1]);
+                            const float * qp = Qs + (size_t) rg * DK;
+                            v_f32 a[16];
+                            for (int i = 0; i < 16; i++) a[i] = svdup_n_f32(0.0f);
+                            for (int64_t d = 0; d < DK; d += 16) {
+                                v_f32 kv[4];
+                                for (int jj = 0; jj < 4; jj++) kv[jj] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, kr[jj] + d)));
+                                for (int i = 0; i < 4; i++) {
+                                    const v_f32 qv = svld1_f32(p32, qp + (size_t) i * DK + d);
+                                    for (int jj = 0; jj < 4; jj++) a[i * 4 + jj] = svmla_f32_x(p32, a[i * 4 + jj], qv, kv[jj]);
+                                }
+                            }
+                            // lane l of the result = horizontal sum of a[l]
+                            for (int w = 16; w > 1; w /= 2)
+                                for (int m = 0; m < w / 2; m++) a[m] = svadd_f32_x(p32, svuzp1_f32(a[2 * m], a[2 * m + 1]), svuzp2_f32(a[2 * m], a[2 * m + 1]));
+                            for (int i = 0; i < 4; i++) svst1_f32(pq[i], St + (rg + i) * 16 + kq - 4 * i, a[0]);
+                        }
+                    }
+                    // online softmax per row over the tile's 16 keys
+                    for (int r = 0; r < nrow; r++) {
+                        v_f32 sv = svld1_f32(p32, St + r * 16);
+                        if (mask) {
+                            const uint16_t * mp = (const uint16_t *) ((const char *) mask->data + (q0 + r / G) * mask->nb[1] + ((kvh * G + r % G) % mask->ne[2]) * mask->nb[2]) + ic;
+                            sv = svadd_f32_x(p32, sv, svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(pk, mp))));
+                        }
+                        sv = svsel_f32(pk, sv, svdup_n_f32(-INFINITY));
+                        const float tmax = svmaxv_f32(p32, sv);
+                        v_f32 pv = svdup_n_f32(0.0f);
+                        if (tmax != -INFINITY) {
+                            const float Mold = Mr[r], Mnew = std::max(Mold, tmax);
+                            if (Mnew > Mold) {
+                                const float ms = Mold == -INFINITY ? 0.0f : expf(Mold - Mnew);
+                                ggml_vec_scale_f32((int) DV, O + (size_t) r * DV, ms);
+                                svst1_f32(p32, Lv + r * 16, svmul_n_f32_x(p32, svld1_f32(p32, Lv + r * 16), ms));
+                                Mr[r] = Mnew;
+                            }
+                            const svbool_t live = svcmpgt_n_f32(p32, sv, -INFINITY);
+                            pv = svsel_f32(live, ggml_v_expf(p32, svsub_n_f32_x(p32, svsel_f32(live, sv, svdup_n_f32(Mnew)), Mnew)), svdup_n_f32(0.0f));
+                            svst1_f32(p32, Lv + r * 16, svadd_f32_x(p32, svld1_f32(p32, Lv + r * 16), pv));
+                        }
+                        svst1_scatter_s32index_f32(p32, PT + r, pidx, pv);
+                    }
+                    // O += P V: 8 rows x 32 columns in registers over the tile's keys
+                    for (int rb = 0; rb < r8; rb += 8) {
+                        for (int64_t d = 0; d < DV; d += 32) {
+                            v_f32 o[8][2];
+                            for (int i = 0; i < 8; i++) { o[i][0] = svld1_f32(p32, O + (size_t) (rb + i) * DV + d); o[i][1] = svld1_f32(p32, O + (size_t) (rb + i) * DV + d + 16); }
+                            for (int j = 0; j < kvn; j++) {
+                                const uint16_t * vr = (const uint16_t *) (vbase + (ic + j) * v->nb[1]) + d;
+                                const v_f32 v0 = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, vr)));
+                                const v_f32 v1 = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, vr + 16)));
+                                const v_f32 b0 = svld1rq_f32(p32, PT + j * r8 + rb), b1 = svld1rq_f32(p32, PT + j * r8 + rb + 4);
+#define FA_ML(I, B, L) o[I][0] = svmla_lane_f32(o[I][0], v0, B, L); o[I][1] = svmla_lane_f32(o[I][1], v1, B, L);
+                                FA_ML(0, b0, 0) FA_ML(1, b0, 1) FA_ML(2, b0, 2) FA_ML(3, b0, 3)
+                                FA_ML(4, b1, 0) FA_ML(5, b1, 1) FA_ML(6, b1, 2) FA_ML(7, b1, 3)
+#undef FA_ML
+                            }
+                            for (int i = 0; i < 8; i++) { svst1_f32(p32, O + (size_t) (rb + i) * DV + d, o[i][0]); svst1_f32(p32, O + (size_t) (rb + i) * DV + d + 16, o[i][1]); }
+                        }
+                    }
+                }
+                for (int r = 0; r < nrow; r++) Lr[r] = svaddv_f32(p32, svld1_f32(p32, Lv + r * 16));
+            } else
             for (int64_t ic = j_lo; ic < j_hi; ic += KVT) {
                 const int kvn = (int) std::min<int64_t>(KVT, j_hi - ic);
                 // mask / scale rows; skip the tile if every entry is masked
@@ -300,7 +396,25 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
                 }
                 if (!any) continue;
                 // S = Q K^T: one f16 K row converted once, dotted with every query row of the unit
+                // GGML_FA_DPF=n (default 0): prefetch the K / V rows n keys ahead (dsY1: decode FA ~1 us per key per thread at d4096,
+                // 210 us per call, 42 GB/s; placement made no difference)
+                static const int dpf = [] { const char * e = getenv("GGML_FA_DPF"); return e ? atoi(e) : 0; }();
+                if (dpf > 0) {
+                    for (int j = 0; j < dpf && j < kvn; j++) {
+                        const char * kr = (const char *) k->data + (ic + j) * k->nb[1] + kvh * k->nb[2];
+                        for (int64_t o = 0; o < DK * 2; o += 256) __builtin_prefetch(kr + o, 0, 3);
+                    }
+                }
                 for (int j = 0; j < kvn; j++) {
+                    if (dpf > 0) {
+                        const int64_t jn = ic + j + dpf;
+                        if (jn < j_hi) {
+                            const char * kr = (const char *) k->data + jn * k->nb[1] + kvh * k->nb[2];
+                            const char * vr = (const char *) v->data + jn * v->nb[1] + kvh * v->nb[2];
+                            for (int64_t o = 0; o < DK * 2; o += 256) __builtin_prefetch(kr + o, 0, 3);
+                            for (int64_t o = 0; o < DV * 2; o += 256) __builtin_prefetch(vr + o, 0, 3);
+                        }
+                    }
                     cvt_row((const ggml_fp16_t *) ((const char *) k->data + (ic + j) * k->nb[1] + kvh * k->nb[2]), kb, DK);
                     int r = 0;
                     for (; r + 4 <= nrow; r += 4) {   // 4 query rows at once: 8 independent FMA chains hide the 9-cycle latency
