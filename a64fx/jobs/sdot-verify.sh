@@ -1147,6 +1147,30 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsYE)
+  # dsYD accepted GGML_TOPK_QUICK (TOP_K 43.3 -> 24.7 us at d8192, tg 85.23/86.15 vs 82.24/84.12, pp4096 831.0 vs 811.2, hash +
+  # md5 equal). Name the remaining depth-dependent decode nodes: timeline of one decode graph (GGML_TL=60) at d0 and d8192,
+  # thread 0, per node name for CPY / CONT / ROPE / GET_ROWS / SET_ROWS / TOP_K* / LIGHTNING / FLASH (compute us, t1 - t0) ~8 min
+  for d in 0 8192; do echo "== decode graph timeline d$d (thread 0, us)"
+    rm -f /tmp/tl-$$.csv; GGML_TL=60 GGML_TL_FILE=/tmp/tl-$$.csv GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -d $d -r 1 >/dev/null 2>&1
+    python3 - /tmp/tl-$$.csv <<'PYEOF'
+import sys, collections
+rows = [l.rstrip('\n').split(',') for l in open(sys.argv[1]) if not l.startswith('#') and not l.startswith('ith')]
+hdr = open(sys.argv[1]).readline().strip(); print('  ', hdr)
+t0 = [r for r in rows if r[0] == '0']
+span = max(float(r[11]) for r in rows) - min(float(r[9]) for r in rows)
+print('   graph span %.0f us, nodes recorded by thread 0: %d' % (span, len(t0)))
+agg = collections.OrderedDict()
+for r in t0:
+    op, name = r[2], r[3]
+    if op not in ('CPY', 'CONT', 'ROPE', 'GET_ROWS', 'SET_ROWS', 'TOP_K', 'TOP_K_MASK', 'LIGHTNING_INDEXER', 'FLASH_ATTN_EXT', 'FILL'): continue
+    base = name.split('-')[0] if name[-1:].isdigit() else name
+    k = (op, base, r[4] + 'x' + r[5] + 'x' + r[6])
+    a = agg.setdefault(k, [0, 0.0, 0.0]); a[0] += 1; a[1] += float(r[10]) - float(r[9]); a[2] += float(r[11]) - float(r[10])
+for k, a in sorted(agg.items(), key=lambda kv: -kv[1][1])[:22]:
+    print('   %-16s %-34s %-18s n=%3d comp %7.1f  wait %6.1f us' % (k[0], k[1][:34], k[2][:18], a[0], a[1], a[2]))
+PYEOF
+  done; rm -f /tmp/tl-$$.csv ;;
 dsYD)
   # dsYC's breakdown was from prefill rows (per-thread counters): sample + threshold 21.4 us, gather 2.8, select 15.3 (804
   # candidates). GGML_TOPK_QUICK (default 1): 256-key sample, 1.25 k candidates, packed select; kept only with >= k candidates
