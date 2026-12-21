@@ -1,0 +1,26 @@
+== node fx11.cloud.r-ccs.riken.jp part dsZK commit 65f806b SSD-PLAN: q099/q100
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx11-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:20:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_22:23:49 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 622615 s ago)
+== stage: untimed load took 44 s
+   |    PP |     TG |    B |   N_KV |   T_PP s | S_PP t/s |   T_TG s | S_TG t/s |      T s |    S t/s |
+   |-------|--------|------|--------|----------|----------|----------|----------|----------|----------|
+   |   512 |     64 |    1 |    576 |    0.669 |   765.26 |    0.792 |    80.85 |    1.461 |   394.35 |
+   |   512 |     64 |    2 |   1152 |    6.275 |   163.18 |    1.693 |    75.60 |    7.968 |   144.57 |
+   |   512 |     64 |    4 |   2304 |   11.917 |   171.85 |    2.707 |    94.56 |   14.625 |   157.54 |
+   graph 8 span 42.89 ms, nodes (thread 0) 1123, first node shape 128,64,1
+   FLASH_ATTN_EXT       n=  10 comp    10.52  wait    2.61 ms  (30.6%)  shape 256,16,1
+   CUSTOM               n=  80 comp    11.18  wait    1.17 ms  (28.8%)  shape 2052,4,1
+   MUL_MAT              n= 156 comp     5.85  wait    0.77 ms  (15.4%)  shape 12288,4,1
+   GATED_DELTA_NET      n=  30 comp     2.54  wait    0.51 ms  ( 7.1%)  shape 4096,516,1
+   GET_ROWS             n=  25 comp     0.62  wait    0.51 ms  ( 2.6%)  shape 128,64,1
+   RMS_NORM             n= 134 comp     0.15  wait    0.73 ms  ( 2.0%)  shape 128,16,1
+   CPY                  n=  61 comp     0.48  wait    0.30 ms  ( 1.8%)  shape 24576,4,1
+   UNARY.SIGMOID        n=  72 comp     0.46  wait    0.21 ms  ( 1.6%)  shape 1,32,1
+   CONCAT               n=  41 comp     0.30  wait    0.26 ms  ( 1.3%)  shape 4,8192,4
+   SSM_CONV             n=  30 comp     0.26  wait    0.17 ms  ( 1.0%)  shape 8192,1,4
+   UNARY.SOFTPLUS       n=  30 comp     0.37  wait    0.01 ms  ( 0.9%)  shape 32,1,4
+   SCALE                n=  73 comp     0.27  wait    0.08 ms  ( 0.8%)  shape 128,16,1
+== done
