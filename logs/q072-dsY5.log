@@ -1,0 +1,30 @@
+== node fx00.cloud.r-ccs.riken.jp part dsY5 commit 5481990 FA decode: GGML_FA_SPARSE (visible keys only under the top-k mask, defau
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 354G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_15:42:35 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 675516 s ago)
+== stage: untimed load took 44 s
+== test-fa decode cases, sparse masks: 22 OK, fails: 0
+   GGML_FA_SPARSE=0  FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=4352 nth=48: 99.2 us per call
+   GGML_FA_SPARSE=1  FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=4352 nth=48: 59.9 us per call
+   GGML_FA_SPARSE=0  FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=8448 nth=48: 172.5 us per call
+   GGML_FA_SPARSE=1  FA_BENCH D=256 H=16 Hkv=2 N=1 Nkv=8448 nth=48: 74.5 us per call
+   greedy md5 (last 400 bytes) GGML_FA_SPARSE=0  2fa8644d27509c3241e6dc305804a5a9  -
+   greedy md5 (last 400 bytes) GGML_FA_SPARSE=1  2fa8644d27509c3241e6dc305804a5a9  -
+   greedy md5 (last 400 bytes) GGML_FA_SPARSE=0  2fa8644d27509c3241e6dc305804a5a9  -
+   greedy md5 (last 400 bytes) GGML_FA_SPARSE=1  2fa8644d27509c3241e6dc305804a5a9  -
+== tg64 d4096
+   GGML_FA_SPARSE=0   76.48 tok/s
+   GGML_FA_SPARSE=1   81.24 tok/s
+   GGML_FA_SPARSE=0   81.00 tok/s
+   GGML_FA_SPARSE=1   81.33 tok/s
+== tg64 d8192
+   GGML_FA_SPARSE=0   72.55 tok/s
+   GGML_FA_SPARSE=1   74.36 tok/s
+   GGML_FA_SPARSE=0   67.56 tok/s
+   GGML_FA_SPARSE=1   74.38 tok/s
+== done
