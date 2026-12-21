@@ -131,3 +131,17 @@ FX700 emulation: InfiniBand verbs RDMA_READ on RC QPs (same one-sided pattern as
   test-fa FA_STREAMS=2 OK (prefill, decode) under the emulator. Verification + llama-server in q103 dsZO.
 - dsZN: at depth 32k the cache_v / cache_idx_k SET_ROWS nodes take 20.0 or 30.0 ms on their slowest thread (mean ~5 ms): 10 ms
   quanta point at preemption or THP first-touch compaction. q103 dsZP: THP settings and vmstat, NUMA_MOVE 0, AHEAD 0 arms.
+
+### q102 dsZM, q103 dsZO / dsZP
+- dsZM: real text, same job: local 570.9 / 784.4, remote 800.1 / 501.1, remote AHEAD 0 801.3, local AHEAD 0 776.0 tok/s prompt
+  eval; decode 87.5-89.8 everywhere. Remote = local; both are bimodal (~780-800 or ~500-570) run to run: the earlier "remote
+  gap" was this noise. Timelines of one ubatch identical (1.16 vs 1.13 s). dsZQ chases the bimodality.
+- dsZO: FA over KV streams verified (test-fa 2 streams: prefill, decode, 4-token, sparse at 17000 keys, rel_rms <= 3.1e-6).
+  llama-batched-bench prefill 767.5 / 851.0 / 934.8 tok/s at 1 / 2 / 4 sequences (was 765 / 163 / 172); decode 82.0 / 100.4 /
+  131.3 aggregate; -kvu the same within 3%. llama-server --parallel 1 / 2 / 4: 46.4 / 37.1 / 30.2 generated tok/s (prompts
+  90-590 tok/s with 2-4 slots): split_equal (hybrid model) gave every sequence in a ubatch the smallest remaining count, so a
+  prompt sharing the batch with decode steps advanced 1 token per ubatch. LLAMA_SPLIT_GROUP (3be167b) groups by remaining
+  length; dsZR verifies.
+- dsZP: THP is "never" (no compaction). Depth-32k pp1024 graph: 2081 ms (NUMA_MOVE 1), 1987 ms (NUMA_MOVE 0): no SET_ROWS stall
+  this time; with AHEAD 0: 3614 ms with SET_ROWS 371 / GDN 258 ms waits and FA 878 vs 541 ms. The same graph was 3279 ms with
+  stalls in dsZN (default settings): the stall is the run-to-run bimodality, not a setting. dsZQ.
