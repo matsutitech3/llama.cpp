@@ -17,3 +17,4 @@ date	tag	what	pp512	pp2048_ub1024	pp4096_ub1024	pp8192_ub1024	verdict
 2026-12-20	dsWY/dsXC	rollback prefill (LLAMA_N_RS_SEQ=1): DCONV_RP + GDN COLS_RP, default on	pp2048 876.1/877.1 vs no rollback 888.6/889.7 (old rollback 565.9); KLD 0 at c512 and c4096 (old path 0.048 / 0.021)
 2026-12-21	dsYF	status sweep, current defaults (TOPK_QUICK, rollback prefill on)	919.5	892.3	830.2	738.7	reference
 2026-12-21	dsYL	evening sweep (ROPE_MEMO, FA_KPF, ROWS_CACHE_MB=256)	921.3	866.1	829.8	735.8	reference (pp2048 -2.9% vs afternoon: check ROWS_CACHE inserts in the AIO gather)
+2026-12-21	dsYS	GGML_ROWS_AHEAD prefill read-ahead (accepted, default on)		909.7	847.6	751.1	accepted: OFF 890.8 / 830.0 / 738.4; real text 784.7 vs 756.5

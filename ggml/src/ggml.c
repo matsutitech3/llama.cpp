@@ -973,7 +973,7 @@ const void * ggml_file_rows_cache_get(const void * row_addr) {
     return c ? c : ggml_ri_get((uintptr_t) row_addr);
 }
 
-// Prefill read-ahead without a thread (GGML_ROWS_AHEAD, default 0 until measured): set-input of ubatch k stores ubatch k+1's
+// Prefill read-ahead without a thread (GGML_ROWS_AHEAD, default on since dsYS: pp4096 847 vs 830, pp8192 751 vs 738, gather 76.6->55.1 ms per ubatch): set-input of ubatch k stores ubatch k+1's
 // rows (ggml_file_rows_ahead_set); the threads of ubatch k's gather, once their own rows are done, submit equal shares of them
 // with Linux AIO (ggml_file_rows_ahead_submit); the reads land while ubatch k computes and ubatch k+1's gather takes them from
 // here, reaping completions as needed. Two batches alternate (a batch is drained before reuse). 512 B granule (1 KiB slots);
@@ -1000,7 +1000,7 @@ static int g_ra_cur = -1;        // batch to be submitted by the current gather 
 static int g_ra_prev = -1;       // batch the current gather consumes
 enum { GGML_RA_SLOT = 1024 };
 
-static int ggml_ra_on(void) { static int v = -1; if (v < 0) { const char * e = getenv("GGML_ROWS_AHEAD"); v = e && atoi(e) != 0; } return v; }
+static int ggml_ra_on(void) { static int v = -1; if (v < 0) { const char * e = getenv("GGML_ROWS_AHEAD"); v = !(e && atoi(e) == 0); } return v; }
 
 static void ggml_ra_drain(ggml_rows_ahead * b) {
     while (b->pending > 0) {
