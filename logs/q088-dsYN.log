@@ -1,0 +1,106 @@
+== node fx05.cloud.r-ccs.riken.jp part dsYN commit fb0feb0 q088 dsYN decode budget at d0 (path to 100 tok/s)
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 608967 s ago)
+== stage: untimed load took 42 s
+== op profile tg64 d0 GGML_BATCH=0 (top 34)
+
+=== GGML_OP_PROF (thread 0): compute 521.7 ms, barrier-wait 60.0 ms ===
+=== per decode graph: wall in ggml_graph_compute 24291 us, host gap between graphs 754 us (63 graphs) ===
+=== per decode graph wall: min 10189  p50 10704  p90 10986  max 865134 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+CUSTOM[f32,pp]                                                                     340.2      22.0    4410      82.1   0.00    2268
+MUL_MAT[q6_K K=2048 M=248320 T=1,tg]                                                43.0       0.0      63     683.6   1.49     610
+GET_ROWS[q4_g64 ne=128x16x1x1,pp]                                                   21.5       6.5      63     445.3   0.00       0
+MUL_MAT[q4_g64 K=2048 M=8192 T=1,tg]                                                16.6       2.4     693      27.4   1.23     345
+FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1 Nkv=256 k=f16,pp]                              14.0       0.7     630      23.4   0.18      22
+MUL_MAT[q4_g64 K=4096 M=2048 T=1,tg]                                                10.8       2.2     630      20.6   0.81     229
+CUSTOM[f32,tg]                                                                       9.5       2.7     630      19.3   0.00     127
+MUL_MAT[q4_g64 K=2048 M=512 T=1,tg]                                                  6.7       1.4    1260       6.4   0.33      92
+ROPE[f32,pp]                                                                         5.0       1.7    1890       3.5   0.00       4
+MUL_MAT[bf16 K=2048 M=512 T=1,tg]                                                    4.9       0.7     630       8.9   0.24     237
+SET_ROWS[f32,pp]                                                                     4.3       1.3    2520       2.2   0.00     179
+LIGHTNING_INDEXER[f32,tg]                                                            0.4       5.1     630       8.8   0.00       4
+MUL_MAT[bf16 K=2048 M=128 T=1,tg]                                                    4.4       1.1     630       8.7   0.06      60
+TOP_K[f32,tg]                                                                        3.9       0.6     630       7.3   0.00       0
+CONT[f32,tg]                                                                         3.1       0.8    1386       2.8   0.00       9
+GET_ROWS[f16 ne=128x64x1x1,pp]                                                       3.7       0.2     630       6.2   0.00       3
+GET_ROWS[f32 ne=524288x1x1x1,tg]                                                     3.6       0.0      30     121.6   0.00      17
+MUL[f32 ne=4096x1x1x1,tg]                                                            2.0       0.6     630       4.0   0.00      12
+SUM_ROWS[f32,pp]                                                                     2.4       0.0      63      38.7   0.00       1
+ROPE[f32,tg]                                                                         1.8       0.5     630       3.7   0.00       0
+SCALE[f32,tg]                                                                        1.6       0.7     756       3.0   0.00       1
+FILL[f32,tg]                                                                         1.4       0.8    1321       1.6   0.00      61
+MUL_MAT[f16 K=4 M=1 T=8192,tg]                                                       1.7       0.3      63      31.9   0.00       2
+ADD[f32 ne=128x1x1x1,tg]                                                             1.7       0.3    1890       1.1   0.00       1
+TOP_K_MASK[f16,tg]                                                                   1.5       0.5     630       3.1   0.00       1
+GET_ROWS[f16 ne=128x4x1x1,pp]                                                        1.4       0.2     630       2.6   0.00       0
+RMS_NORM[f32 ne=128x1x1x1,tg]                                                        0.3       1.0     630       2.0   0.00       1
+DSV4_HC_POST_X[f32 ne=2048x4x1x1,pp]                                                 0.8       0.5     630       2.0   0.00      37
+MUL_MAT[q4_g64 K=2048 M=2048 T=1,tg]                                                 1.0       0.2      63      18.6   0.45     127
+UNARY.SIGMOID[ne=4096x1x1x1,tg]                                                      0.6       0.5     630       1.7   0.00      19
+CPY[f32,tg]                                                                          0.2       0.8     124       8.6   0.00     240
+CONCAT[f32 ne=256x1x1x1,tg]                                                          0.9       0.2     630       1.6   0.00       1
+FILL[f16,tg]                                                                         0.4       0.6     630       1.5   0.00       1
+      per token (63 graphs): wall 24.29 ms + host gap 0.75 ms; thread 0 compute 8.28 ms, barrier wait 0.95 ms, residual 15.06 ms
+     per decode graph wall: min 10189  p50 10704  p90 10986  max 865134 us
+      listed rows cover 8.28 ms compute + 0.95 ms wait, 493 calls per token
+        engines (CUSTOM)       compute   5.55 ms  wait  0.39 ms  calls     80  (74.3 us/call)
+        dense matmul           compute   1.42 ms  wait  0.13 ms  calls     65  (23.9 us/call)
+        gathers (PLE, embd)    compute   0.49 ms  wait  0.11 ms  calls     26  (23.3 us/call)
+== timeline of one decode graph
+   == timeline: 491 nodes executed, 48 threads, graph wall 10.600 ms
+      useful (perfectly balanced work)    7.731 ms   72.9%
+      imbalance (slowest - mean work)     1.426 ms   13.5%
+      sync (barrier, skew, dispatch)      1.442 ms   13.6%
+   
+   == by op (sorted by span)
+      op                                   nodes   span_ms  useful_ms  imbal_ms   sync_ms  us/node  avg_active
+      CUSTOM                                   80     6.224      5.810     0.215     0.200    77.81      48.0
+      MUL_MAT[q4_g64]                          43     0.816      0.581     0.114     0.122    18.97      48.0
+      MUL_MAT[q6_K]                             1     0.690      0.678     0.013    -0.001   690.35      48.0
+      GET_ROWS                                  2     0.469      0.094     0.344     0.031   234.74      48.0
+      ROPE                                     40     0.333      0.052     0.082     0.199     8.32      48.0
+      FLASH_ATTN_EXT                           10     0.275      0.208     0.052     0.015    27.54      48.0
+      MUL_MAT[bf16]                            20     0.263      0.152     0.035     0.076    13.16      48.0
+      RMS_NORM|fused                           44     0.237      0.023     0.041     0.172     5.38      48.0
+      FILL|tiny                                30     0.154      0.005     0.019     0.130     5.13       7.7
+      SET_ROWS|tiny                            40     0.148      0.005     0.061     0.082     3.71       1.0
+      CONT|tiny                                22     0.123      0.004     0.043     0.075     5.57       1.2
+      LIGHTNING_INDEXER                        10     0.111      0.007     0.072     0.032    11.14      48.0
+      TOP_K                                    10     0.098      0.006     0.063     0.029     9.79      48.0
+      GET_ROWS|tiny                            23     0.084      0.005     0.088    -0.009     3.67       1.2
+      MUL|tiny                                 14     0.083      0.003     0.039     0.041     5.93       3.2
+      ADD|tiny                                 35     0.075      0.004     0.032     0.039     2.13       1.0
+      UNARY.SIGMOID                            11     0.062      0.012     0.007     0.043     5.67      48.0
+      DSV4_HC_POST_X                           10     0.059      0.013     0.005     0.041     5.91      48.0
+      SCALE|tiny                               12     0.055      0.003     0.012     0.040     4.60      29.7
+      TOP_K_MASK                               10     0.049      0.004     0.023     0.022     4.86      48.0
+      CONCAT|tiny                              10     0.046      0.001     0.012     0.033     4.60       1.0
+      MUL_MAT[f16]                              1     0.035      0.030     0.004     0.002    35.19      48.0
+      SUM_ROWS|tiny                             1     0.034      0.001     0.037    -0.004    33.90       1.0
+      IM2COL                                    1     0.018      0.012     0.000     0.005    17.65      48.0
+      SCALE|fused                               1     0.015      0.009     0.002     0.004    15.04      48.0
+      REPEAT                                    2     0.012      0.001     0.003     0.007     5.90      48.0
+      CONCAT                                    1     0.010      0.004     0.002     0.003     9.60      48.0
+      CPY                                       1     0.007      0.002     0.000     0.004     7.00      48.0
+      UNARY.SILU                                1     0.006      0.001     0.001     0.005     6.49      48.0
+      UNARY.SGN|tiny                            1     0.002      0.000     0.002     0.000     1.95       1.0
+   
+   == node span histogram (how much time goes to nodes of each size)
+          0-    2 us:    34 nodes     0.044 ms  sync   0.005 ms  useful   0.004 ms
+          2-    5 us:   117 nodes     0.459 ms  sync   0.262 ms  useful   0.022 ms
+          5-   10 us:   172 nodes     1.120 ms  sync   0.662 ms  useful   0.161 ms
+         10-   20 us:    51 nodes     0.618 ms  sync   0.168 ms  useful   0.256 ms
+         20-   50 us:    45 nodes     1.203 ms  sync   0.137 ms  useful   0.883 ms
+         50-  200 us:    69 nodes     5.730 ms  sync   0.179 ms  useful   5.366 ms
+        200-  inf us:     3 nodes     1.426 ms  sync   0.030 ms  useful   1.039 ms
+   
+   == sync per barriered node: median 3.30 us, p10 1.85, p90 4.70, n=299
+== host side per decode (LLAMA_DECODE_PROF=1)
+LLAMA_DECODE_PROF one-token decodes=65 graphs built=2 | per decode us: memory apply 24, graph build 66, sched alloc 47, set inputs 39, graph compute 13748, rest of llama_decode 174, total 14098
+LLAMA_DECODE_PROF scheduler: 1 splits, 1 copies in the last one-token graph
+== done
