@@ -27,3 +27,4 @@ date	tag	config	depth0	depth2048	depth4096	depth8192	note
 2026-12-21	dsYK	FA sparse next-tile K/V prefetch GGML_FA_KPF (default)				87.97/84.67 (vs 84.90/66.17 outlier)	accepted; model FA d8192 94.0 -> 73.4 us per call (bench unchanged 78.2/78.5)
 2026-12-21	dsYK	persistent PLE row cache GGML_ROWS_CACHE_MB=256 (default), gather reads persistent cache only	96.97/97.48 (vs 96.96/97.10)				accepted; real text (3.5k prompt + 255 tokens) eval 90.31/90.61 vs 66.98/86.34 tok/s; hit rate 22%; greedy md5 equal
 2026-12-21	dsYM	evening sweep, all of today's defaults	97.40/96.68	90.35 (71.39 outlier)	88.61/88.61	88.90/88.75	reference
+2026-12-21	dsYP	decode PLE read-ahead thread off GGML_ROWS_PREFETCH_DECODE=0 (default now)	98.13/98.76 (vs 97.71/97.39)				accepted; gather 415 -> 389 us; md5 equal; LLAMA_PLE_ASYNC=1 slower (96.39/96.79); -lzm off (PLE in RAM) OOM-killed on FX700 (32 GB)

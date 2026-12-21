@@ -819,7 +819,9 @@ void ggml_file_rows_prefetch(const void * base, size_t row_bytes, size_t row_str
 // (dsAE: the PLE gather was 357 us per token of direct-I/O latency). GGML_ROWS_PREFETCH_DECODE=0 off.
 void ggml_file_rows_prefetch_now(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n) {
     static int on = -1;
-    if (on < 0) { const char * e = getenv("GGML_ROWS_PREFETCH_DECODE"); on = !(e && atoi(e) == 0); }
+    // dsYP: off by default now. Since the gather reads its own rows (persistent cache only), the read-ahead thread read the same
+    // rows a second time and preempted a compute core: tg64 d0 98.13/98.76 off vs 97.71/97.39 on, gather 389 vs 415 us
+    if (on < 0) { const char * e = getenv("GGML_ROWS_PREFETCH_DECODE"); on = e && atoi(e) != 0; }
     if (on) ggml_file_rows_prefetch_impl(base, row_bytes, row_stride, rows, n);
 }
 
