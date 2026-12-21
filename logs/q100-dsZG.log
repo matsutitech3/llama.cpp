@@ -1,0 +1,33 @@
+== node fx04.cloud.r-ccs.riken.jp part dsZG commit 8e69170 SSD-PLAN: q099 dsZG / dsZF
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 350G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_08:26:05 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_16:24:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 726213 s ago)
+== stage: untimed load took 43 s
+   ple-server: loaded 10.73 GiB in 4.2 s
+   ple-server: registered in 1.0 s, mlx5_0 IB lid 86, port 18515
+   ple-server: ready
+== memlock unlimited KiB (node 1)
+== single client, real text 3.5k + 128
+         1 GGML_ROWS_REMOTE: PLE rows by RDMA read from fx07:18515 (InfiniBand, lid 80, gid index -1)
+         1 eval time =    5206.13 ms /   127 runs   (   40.99 ms per token,    24.39 tokens per second)
+         1 prompt eval time =   56266.46 ms /  4152 tokens (   13.55 ms per token,    73.79 tokens per second)
+         1 GGML_ROWS_REMOTE: PLE rows by RDMA read from fx07:18515 (InfiniBand, lid 80, gid index -1)
+== 3 clients at once: bench-dio remote (each node)
+== single client (node 1): pp8192 and tg64 d0
+     884.39 tok/s    98.50 tok/s 
+== each client alone (nodes 2, 3; no staged copy there: weights from Lustre page cache after the first run)
+   solo-fx05:   551.27 tok/s    86.12 tok/s 
+   solo-fx06:   568.87 tok/s    89.73 tok/s 
+== 3 clients at once: pp8192 and tg64 d0 (each node; BENCH paths are shared)
+slurmstepd: error: *** JOB 541725 ON fx04 CANCELLED AT 2026-12-22T02:54:39 DUE TO TIME LIMIT ***
+##### build log tail (541723)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+2 warnings generated.
+8e69170 SSD-PLAN: q099 dsZG / dsZF
+== build done

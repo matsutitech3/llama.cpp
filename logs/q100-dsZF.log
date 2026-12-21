@@ -1,0 +1,33 @@
+== node fx00.cloud.r-ccs.riken.jp part dsZF commit 8e69170 SSD-PLAN: q099 dsZG / dsZF
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 354G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_15:42:35 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 728752 s ago)
+== stage: untimed load took 45 s
+   test-fa prefill psparse FA_SPARSE=0  ALL OK
+   test-fa prefill psparse FA_SPARSE=1  ALL OK
+   test-fa prefill psparse FA_SPARSE=2  ALL OK
+   dense      1.29.935.689 I perplexity: 50.10 seconds per pass - ETA 2.26.700.600 I Final estimate: PPL = 2.6723 +/- 0.06096
+   psparse err 0.38.389.131 I 
+   psparse err 0.38.389.277 I system_info: n_threads = 48 (n_threads_batch = 48) / 48 | CPU : NEON = 1 | ARM_FMA = 1 | FP16_VA = 1 | SVE = 1 | SVE_CNT = 64 | OPENMP = 1 | REPACK = 1 | 
+   psparse err 0.38.855.402 I kl_divergence: computing over 1 chunks, n_ctx=16384, batch_size=1024, n_seq=1
+   psparse err 1.28.509.943 I kl_divergence: 49.64 seconds per pass - ETA GDN_NUMA state pages (before placement) by node 0..3, 7=unknown; local = on the owning CMG's node
+   psparse err GDN_NUMA  in (cache):   2252   3529   3755   3490   1254   local 83.6%
+   psparse err GDN_NUMA  out slot:   3409   3607   3627   3605     32   local 94.1%
+   pp1024 @ d4096   PSPARSE=0    687.21 tok/s
+   pp1024 @ d4096   PSPARSE=1    670.80 tok/s
+      FA_PSPARSE: Nkv 5120 N 1024: thread 0 units 6, mean union 3514 keys (68.6% of Nkv)
+   pp1024 @ d16384  PSPARSE=0      4.20 tok/s
+   pp1024 @ d16384  PSPARSE=1    569.70 tok/s
+      FA_PSPARSE: Nkv 17408 N 1024: thread 0 units 5, mean union 4987 keys (28.6% of Nkv)
+   pp1024 @ d32768  PSPARSE=0  slurmstepd: error: *** JOB 541724 ON fx00 CANCELLED AT 2026-12-22T02:54:39 DUE TO TIME LIMIT ***
+##### build log tail (541723)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+2 warnings generated.
+8e69170 SSD-PLAN: q099 dsZG / dsZF
+== build done
