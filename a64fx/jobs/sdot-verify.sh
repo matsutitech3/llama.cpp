@@ -1147,6 +1147,22 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsZA)
+  # PLE server over RDMA (Fugaku design: one node per BoB holds the PLE table in memory, clients RDMA-read rows over TofuD).
+  # Probe of what FX700 offers for an RDMA emulation: HCA, link layer, verbs headers and libs, perftest, MPI, 2-node srun ~5 min
+  echo "== HCA"; ibv_devinfo 2>&1 | grep -E "hca_id|transport|fw_ver|vendor_part|state|active_mtu|link_layer|port:" | sed 's/^/   /'
+  ibstat 2>/dev/null | grep -E "Rate|Link layer|State|Base lid" | sed 's/^/   /'
+  ibv_devinfo -v 2>/dev/null | grep -E "max_qp_wr|max_cqe|max_mr_size|max_qp:|max_qp_rd_atom|odp" | head -12 | sed 's/^/   /'
+  echo "== headers / libs"; ls -l /usr/include/infiniband/verbs.h /usr/lib64/libibverbs.so* /usr/lib64/libmlx5.so* 2>&1 | sed 's/^/   /'
+  rpm -qa 2>/dev/null | grep -i -E "rdma-core|libibverbs|perftest|ucx|openmpi|mpich|fjmpi" | sed 's/^/   rpm /'
+  echo "== tools"; for t in ib_read_lat ib_read_bw ib_send_lat mpicc mpirun mpiexec ucx_info fi_info; do printf "   %-12s %s\n" $t "$(command -v $t || echo -)"; done
+  (module avail 2>&1 | head -40 | sed 's/^/   mod /') || true
+  echo "== net"; ip -br addr 2>/dev/null | sed 's/^/   /'
+  echo "== slurm"; sinfo -p fx700 -o "%P %a %D %T %N" 2>/dev/null | sed 's/^/   /'; srun --version 2>&1 | sed 's/^/   /'
+  if command -v ib_read_lat >/dev/null; then echo "== loopback RDMA read latency (same HCA), 64 / 512 / 4096 B"
+    for sz in 64 512 4096; do (timeout 60 ib_read_lat -s $sz -n 2000 >/dev/null 2>&1 &) ; sleep 1; timeout 60 ib_read_lat -s $sz -n 2000 localhost 2>&1 | grep -E "^ *[0-9]+ +[0-9]+" | sed "s/^/   /"; sleep 1; done
+    echo "== loopback RDMA read bandwidth, 512 B, QD 128"; (timeout 60 ib_read_bw -s 512 -n 20000 -t 128 >/dev/null 2>&1 &); sleep 1; timeout 60 ib_read_bw -s 512 -n 20000 -t 128 localhost 2>&1 | grep -E "^ *[0-9]+ +[0-9]+" | sed 's/^/   /'
+  fi ;;
 dsYX)
   # (1) PLE layout metadata (head vocab sizes / offsets / heads per n-gram): can a token's 16 rows share read units?
   # (2) LLIO decode (emulated, GGML_IO_EMU): under a rate-limited remote SSD the 16 decode reads serialize (1800 IOPS: ~8.9 ms
