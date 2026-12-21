@@ -1147,6 +1147,23 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsY9)
+  # dsY8 accepted GGML_FA_SPARSE_BAL: model FA d8192 260.8 -> 90.0 us per call, tg d8192 82.72/82.97 vs 74.74/57.98, d4096
+  # 85.71/85.91 vs 81.10/81.60, greedy md5 equal. Next at depth: TOP_K 43 us (single thread, k 2048 of ~3.3k candidates by an
+  # indirect-compare nth_element). GGML_TOPK_U64=1 (default): nth_element on packed (value key, ~index) words, used only when
+  # the k-th value has no boundary tie (unique set = identical result), else the old path. (1) test-topk output hash 0 / 1;
+  # (2) model op profile d8192 TOP_K / TOP_K_MASK / LI lines + graph wall, 0 / 1; (3) TOPK_BENCH (1024 rows, prefill) 0 / 1;
+  # (4) greedy md5 long prompt 0 / 1; (5) tg64 d8192 x2 0 / 1                                                           ~25 min
+  for x in 0 1; do echo "   test-topk GGML_TOPK_U64=$x: $(GGML_TOPK_U64=$x timeout -s KILL 300 $B/test-topk 2>&1 | grep -E 'HASH|ALL OK|FAIL' | tr '\n' ' ')"; done
+  for x in 0 1; do echo "== op profile tg64 d8192 GGML_TOPK_U64=$x"
+    GGML_TOPK_U64=$x GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 900 $BENCH -p 0 -n 64 -d 8192 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c;j++) if((L[j] ~ /graph wall:|LIGHTNING|TOP_K/ && L[j] !~ /,pp\]/) || L[j] ~ /Nq=1 /) print L[j]}' | cut -c1-170; done
+  for x in 0 1; do echo "   TOPK_BENCH GGML_TOPK_U64=$x: $(GGML_TOPK_U64=$x TOPK_BENCH=20 timeout -s KILL 300 $B/test-topk 2>&1 | grep -iE 'bench|us' | tail -n 2 | tr '\n' ' ')"; done
+  D=/tmp/dsy9-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 14000 > $D/prompt.txt
+  for x in 0 1; do
+    env GGML_SDOT_NUMA_MOVE=1 GGML_TOPK_U64=$x timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -f $D/prompt.txt -n 48 --temp 0 --top-k 1 -no-cnv 2>/dev/null | tail -c 400 | md5sum | sed "s/^/   greedy md5 GGML_TOPK_U64=$x  /"; done
+  tg() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH -p 0 -n 64 -r 3 "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d8192"; for r in 1 2; do for x in 0 1; do printf "   GGML_TOPK_U64=%s   " $x; tg GGML_TOPK_U64=$x -d 8192; done; done
+  rm -rf $D ;;
 dsY8)
   # dsY7: the model's top-k picks cluster: 2049 visible of 8448 keys, but the 24 key-range slices hold max / mean 3.0-3.7x
   # their share (1.98x at d4096), so the slowest unit sets FA time (model 221 us vs bench 74.5 at uniform sparsity).

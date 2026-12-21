@@ -9221,6 +9221,30 @@ static bool ggml_top_k_row_fast(const float * x, int64_t n, int k, int32_t * out
             continue;
         }
         if (m > k) {
+            // GGML_TOPK_U64 (default 1): select on packed (order-preserving value key << 32 | ~index) words instead of indices
+            // with an indirect compare (dsY6: TOP_K 43 us per call at d8192, k 2048 of ~3.3k candidates). The result is used only
+            // when the k-th value is not tied across the boundary (then the top-k set is unique, so it equals what the index
+            // nth_element below picks); with a boundary tie the index path runs as before
+            static const bool u64_on = !(getenv("GGML_TOPK_U64") && atoi(getenv("GGML_TOPK_U64")) == 0);
+            if (u64_on) {
+                thread_local std::vector<uint64_t> pk;
+                pk.resize(m);
+                for (int i = 0; i < m; ++i) {
+                    float v = x[tmp[i]];
+                    if (v == 0.0f) v = 0.0f;                  // -0 and +0 are equal for the index compare
+                    uint32_t u; memcpy(&u, &v, 4);
+                    u = (u & 0x80000000u) ? ~u : (u | 0x80000000u);
+                    pk[i] = ((uint64_t) u << 32) | (uint32_t) ~(uint32_t) tmp[i];
+                }
+                std::nth_element(pk.begin(), pk.begin() + (k - 1), pk.end(), std::greater<uint64_t>());
+                const uint32_t vk = (uint32_t) (pk[k - 1] >> 32);
+                int ge = 0;
+                for (int i = 0; i < m; ++i) ge += (uint32_t) (pk[i] >> 32) >= vk;
+                if (ge == k) {
+                    for (int i = 0; i < k; ++i) out[i] = (int32_t) ~(uint32_t) pk[i];
+                    return true;
+                }
+            }
             std::nth_element(tmp, tmp + k, tmp + m, cmp_top_k{x});
         }
         std::copy(tmp, tmp + k, out);
