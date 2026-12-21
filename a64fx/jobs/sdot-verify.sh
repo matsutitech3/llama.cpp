@@ -1209,6 +1209,37 @@ dsZG)
   b $BENCH -p 8192 -n 0 -ub 1024 -r 2 > $D/bb-1.txt; b $BENCH -p 0 -n 64 -r 2 >> $D/bb-1.txt; wait $pids 2>/dev/null
   for f in $D/bb-*.txt; do echo "   $(basename $f .txt): $(cat $f | tr '\n' ' ')"; done
   echo "== server log tail"; tail -n 3 $SL | sed 's/^/   /'; rm -rf $D; kill %1 2>/dev/null; true ;;
+dsZI)
+  # Service readiness on one node: llama-server with continuous batching, --parallel 1 / 2 / 4 slots (8k context per slot),
+  # 4 concurrent clients (different 1-2k-token prompts, 256 generated tokens each, temperature 0): aggregate generated tok/s,
+  # per-request prompt / decode tok/s from the server timings, wall time for all 4                                ~20 min
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
+  D=/tmp/dszi-$$; mkdir -p $D
+  for i in 0 1 2 3; do ls docs/*.md docs/*/*.md 2>/dev/null | sed -n "$((i*3+1)),$((i*3+3))p" | xargs cat 2>/dev/null | head -c $((4000 + i * 2000)) > $D/p$i.txt; done
+  for np in 1 2 4; do port=$((18600 + np)); log=$D/srv-$np.log
+    (unset LLAMA_ARG_LOAD_MODE; exec env GGML_SDOT_NUMA_MOVE=1 $B/bin/llama-server -m $M $PIN -c $((8192 * np)) -b 2048 -ub 1024 --parallel $np --cont-batching --host 127.0.0.1 --port $port) > $log 2>&1 &
+    spid=$!
+    for t in $(seq 1 300); do curl -s 127.0.0.1:$port/health 2>/dev/null | grep -q ok && break; sleep 1; done
+    python3 - $port $D <<'PYEOF'
+import sys, json, time, threading, urllib.request
+port, d = sys.argv[1], sys.argv[2]
+res = [None] * 4
+def go(i):
+    txt = open(f"{d}/p{i}.txt", errors="ignore").read()
+    body = json.dumps({"prompt": "Summarize the following text in detail.\n\n" + txt + "\n\nSummary:", "n_predict": 256, "temperature": 0, "cache_prompt": False}).encode()
+    t0 = time.time()
+    r = urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/completion", body, {"Content-Type": "application/json"}), timeout=1800)
+    j = json.loads(r.read()); res[i] = (time.time() - t0, j.get("timings", {}))
+t0 = time.time(); th = [threading.Thread(target=go, args=(i,)) for i in range(4)]
+[t.start() for t in th]; [t.join() for t in th]; wall = time.time() - t0
+gen = sum(r[1].get("predicted_n", 0) for r in res if r); pro = sum(r[1].get("prompt_n", 0) for r in res if r)
+print("   wall %.1f s, prompt tokens %d, generated %d: aggregate %.1f generated tok/s, %.1f total tok/s" % (wall, pro, gen, gen / wall, (gen + pro) / wall))
+for i, r in enumerate(res):
+    if r: print("     req %d: %.1f s, prompt %d @ %.1f tok/s, decode %d @ %.1f tok/s" % (i, r[0], r[1].get("prompt_n", 0), r[1].get("prompt_per_second", 0), r[1].get("predicted_n", 0), r[1].get("predicted_per_second", 0)))
+PYEOF
+    kill $spid 2>/dev/null; wait $spid 2>/dev/null; sleep 3
+    echo "   (--parallel $np above)"; grep -i -E "error|failed" $log | head -3 | sed 's/^/   srv /'
+  done; rm -rf $D ;;
 dsZF)
   # Long-context prefill: GGML_FA_PSPARSE=1 (sparse prefill FA over the union of the top-k-selected keys of each 4-query block;
   # f16 rows gathered per tile, no whole-KV f32 copy, so it also lifts the 16k context limit of the dense kernel, above which
