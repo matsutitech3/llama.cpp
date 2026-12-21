@@ -5645,7 +5645,9 @@ static void ggml_compute_forward_get_rows_q(
         if (dio_fd >= 0 && nb01 <= 4096) {
             // GGML_ROWS_CACHE_MB: a row read before comes from the persistent row cache. Persistent cache only: dsYJ had this
             // path wait for the decode read-ahead's single thread instead of reading itself (tg64 d0 95.61/94.47 vs 96.75/96.95)
-            if (const void * c = ggml_file_rows_cache_get(row)) {
+            // LLAMA_PLE_SPEC: rows read speculatively at the end of the previous step are taken from the read-ahead table
+            static const bool spec = getenv("LLAMA_PLE_SPEC") && atoi(getenv("LLAMA_PLE_SPEC")) != 0;
+            if (const void * c = spec ? ggml_file_rows_cached(row) : ggml_file_rows_cache_get(row)) {
                 row = (const char *) c;
             } else {
                 const uint64_t o = foff0 + (uint64_t) (row - (const char *) src0->data);

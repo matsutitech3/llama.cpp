@@ -4,6 +4,8 @@
 #include "llama-arch.h"
 #include "llama-graph.h"
 #include "llama-impl.h"
+#include <functional>
+extern std::function<void(int32_t)> g_qwen4exp_ple_spec;   // models/qwen4exp.cpp (LLAMA_PLE_SPEC)
 #include "llama-batch.h"
 #include "llama-io.h"
 #include "llama-memory.h"
@@ -2507,6 +2509,13 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
                 GGML_ASSERT( n_outputs_prev + n_outputs <= n_outputs_all);
                 GGML_ASSERT((n_outputs_prev + n_outputs)*n_vocab <= (int64_t) logits.size);
                 ggml_backend_tensor_get_async(backend_res, t_logits, logits_out, 0, n_outputs*n_vocab*sizeof(float));
+                // LLAMA_PLE_SPEC (qwen4exp): one-token decode: start the PLE reads of the greedy pick's rows for the next step
+                if (ubatch.n_tokens == 1 && n_outputs == 1 && g_qwen4exp_ple_spec) {
+                    ggml_backend_synchronize(backend_res);
+                    const float * lg = logits_out; int32_t best = 0; float bv = lg[0];
+                    for (int64_t v = 1; v < n_vocab; ++v) if (lg[v] > bv) { bv = lg[v]; best = (int32_t) v; }
+                    g_qwen4exp_ple_spec(best);
+                }
             }
         }
 

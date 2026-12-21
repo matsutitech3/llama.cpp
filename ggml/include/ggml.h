@@ -612,6 +612,8 @@ extern "C" {
     // them (ith of nth share) after their own rows; the next gather takes them through ggml_file_rows_cached
     GGML_API void ggml_file_rows_ahead_set(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n);
     GGML_API void ggml_file_rows_ahead_submit(int ith, int nth);
+    // speculative read of a predicted next token's rows on the read-ahead thread (LLAMA_PLE_SPEC)
+    GGML_API void ggml_file_rows_prefetch_spec(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n);
 
     // accepts a UTF-8 path, even on Windows
     GGML_API FILE *  ggml_fopen(const char * fname, const char * mode);

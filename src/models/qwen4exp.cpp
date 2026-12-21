@@ -10,6 +10,17 @@
 #include <mutex>
 
 // LLAMA_PLE_ASYNC=1: read a prefill ubatch's PLE rows in the background from set_input on, gather where the PLE layer uses them
+// LLAMA_PLE_SPEC=1: speculative PLE read for the next token. At the end of a one-token decode, llama_context takes the argmax of
+// its logits (the greedy pick) and calls this hook, which hashes that candidate's n-gram rows (the same emit_rows as set_input,
+// with the decoded token and its predecessors as context) and starts their direct reads on the read-ahead thread while the host
+// samples and builds the next step; the next gather finds them in flight or landed. A different sampled token reads as before.
+#include <functional>
+std::function<void(int32_t)> g_qwen4exp_ple_spec;   // set by set_input (decode), called from llama_context
+static bool qwen4exp_ple_spec_on() {
+    static const bool v = getenv("LLAMA_PLE_SPEC") && atoi(getenv("LLAMA_PLE_SPEC")) != 0;
+    return v;
+}
+
 static bool qwen4exp_ple_async() {
     static const bool v = getenv("LLAMA_PLE_ASYNC") && atoi(getenv("LLAMA_PLE_ASYNC")) != 0;
     return v;
@@ -1857,6 +1868,34 @@ void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
         }
 
         emit_rows(ctx.data(), &idx[i * n_heads]);
+
+        // LLAMA_PLE_SPEC: after the last token of a one-token decode, remember its context for the next token's candidate
+        if (qwen4exp_ple_spec_on() && n_tokens == 1 && i == n_tokens - 1 && model.can_prefetch.count(model.per_layer_tok_embd)) {
+            const llama_hparams * hp = &hparams;
+            ggml_tensor * ple_t = model.per_layer_tok_embd;
+            std::vector<int64_t> hist(ctx.begin(), ctx.end());
+            g_qwen4exp_ple_spec = [hp, ple_t, hist, n_gram, n_heads, per_gram, eos](int32_t cand) {
+                std::vector<int64_t> c(n_gram);
+                c[0] = cand;
+                bool cut2 = false;
+                for (int64_t s2 = 1; s2 < n_gram; ++s2) {
+                    const int64_t t = cut2 ? (int64_t) LLAMA_TOKEN_NULL : hist[s2 - 1];
+                    cut2 = cut2 || t < 0 || t == eos;
+                    c[s2] = cut2 ? eos : t;
+                }
+                std::vector<int32_t> r(n_heads);
+                for (int64_t n = 2; n <= n_gram; ++n) {
+                    uint64_t mixed = (uint64_t) c[0] * hp->ple_layer_multipliers[0];
+                    for (int64_t j = 1; j < n; ++j) mixed ^= (uint64_t) c[j] * hp->ple_layer_multipliers[j];
+                    const int64_t base = (n - 2) * per_gram;
+                    for (int64_t g = 0; g < per_gram; ++g) {
+                        const int64_t h_i = base + g;
+                        r[h_i] = (int32_t) (mixed % hp->ple_head_vocab_sizes[h_i] + hp->ple_head_offsets[h_i]);
+                    }
+                }
+                ggml_file_rows_prefetch_spec(ple_t->data, ggml_row_size(ple_t->type, ple_t->ne[0]), ple_t->nb[1], r.data(), (int64_t) r.size());
+            };
+        }
     }
 
     {

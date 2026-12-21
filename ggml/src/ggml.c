@@ -825,6 +825,11 @@ void ggml_file_rows_prefetch_now(const void * base, size_t row_bytes, size_t row
     if (on) ggml_file_rows_prefetch_impl(base, row_bytes, row_stride, rows, n);
 }
 
+// speculative rows (LLAMA_PLE_SPEC): always on when called
+void ggml_file_rows_prefetch_spec(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n) {
+    ggml_file_rows_prefetch_impl(base, row_bytes, row_stride, rows, n);
+}
+
 static void ggml_file_rows_prefetch_impl(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n) {
     if (g_rg_debug < 0) { const char * e = getenv("GGML_ROWS_PREFETCH_DEBUG"); g_rg_debug = e && atoi(e) != 0; }
     uint64_t off0 = 0;
@@ -1154,6 +1159,7 @@ const void * ggml_file_rows_cache_get(const void * row_addr) { (void) row_addr; 
 void ggml_file_rows_submit(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n) { (void) base; (void) row_bytes; (void) row_stride; (void) rows; (void) n; }
 void ggml_file_rows_ahead_set(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n) { (void) base; (void) row_bytes; (void) row_stride; (void) rows; (void) n; }
 void ggml_file_rows_ahead_submit(int ith, int nth) { (void) ith; (void) nth; }
+void ggml_file_rows_prefetch_spec(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n) { (void) base; (void) row_bytes; (void) row_stride; (void) rows; (void) n; }
 #endif
 
 //

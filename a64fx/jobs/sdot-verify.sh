@@ -1147,6 +1147,25 @@ dsWQ)
     env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p $T -b $T -ub $T -n 0 -r 20 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,(pp|tg)\]/ && k++ < 18)) print L[j]}' | cut -c1-170; done
   echo "== op profile, 1-token steps (tg32; top 18)"
   env GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_SKIP=1 timeout -s KILL 600 $BENCH -p 0 -n 32 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c;j++) if(L[j] ~ /GGML_OP_PROF \(|per decode graph wall|op\[type/ || (L[j] ~ /,tg\]/ && k++ < 18)) print L[j]}' | cut -c1-170 ;;
+dsYT)
+  # SSD, decode: bench-dio (dsYR) puts this NVMe (WDC SN720) at 134 us for one 4 KiB read and 470 us for 16 issued together:
+  # the decode gather (389-442 us, 16 rows) is at the device floor, so the wait can only be hidden or avoided. LLAMA_PLE_SPEC=1:
+  # at the end of a one-token decode, the argmax of the logits (the greedy pick) gets its 16 PLE rows read on the read-ahead
+  # thread during the host gap; the next gather finds them in flight or landed (exact for greedy; another sampled token reads
+  # as before). llama-bench feeds random tokens (always a miss), so real greedy generation is the measure.
+  # (1) greedy md5 short + long 0 / 1; (2) llama-completion greedy eval tok/s, 256 tokens, short prompt and 3.5k prompt, x2,
+  # 0 / 1; (3) tg64 d0 0 / 1 (worst case: every prediction misses)                                                     ~30 min
+  D=/tmp/dsyt-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 14000 > $D/prompt.txt
+  for x in 0 1; do
+    env GGML_SDOT_NUMA_MOVE=1 LLAMA_PLE_SPEC=$x timeout -s KILL 300 $B/bin/llama-completion -m $M $PIN -lm none -p "The capital cities of Japan, France and Brazil are" -n 48 --temp 0 --top-k 1 -no-cnv 2>/dev/null | md5sum | sed "s/^/   greedy md5 short LLAMA_PLE_SPEC=$x  /"
+    env GGML_SDOT_NUMA_MOVE=1 LLAMA_PLE_SPEC=$x timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -ub 1024 -f $D/prompt.txt -n 48 --temp 0 --top-k 1 -no-cnv 2>/dev/null | tail -c 400 | md5sum | sed "s/^/   greedy md5 long  LLAMA_PLE_SPEC=$x  /"; done
+  echo "== greedy generation eval (256 tokens)"
+  for r in 1 2; do for x in 0 1; do
+    printf "   short prompt LLAMA_PLE_SPEC=%s  " $x; env GGML_SDOT_NUMA_MOVE=1 LLAMA_PLE_SPEC=$x timeout -s KILL 600 $B/bin/llama-completion -m $M $PIN -lm none -p "Write a detailed essay about the history of supercomputing in Japan." -n 256 --temp 0 --top-k 1 -no-cnv 2>&1 >/dev/null | grep -E "  eval time" | sed 's/.*eval time *=//' | cut -c1-90
+    printf "   3.5k prompt  LLAMA_PLE_SPEC=%s  " $x; env GGML_SDOT_NUMA_MOVE=1 LLAMA_PLE_SPEC=$x timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm none -c 8192 -ub 1024 -f $D/prompt.txt -n 256 --temp 0 --top-k 1 -no-cnv 2>&1 >/dev/null | grep -E "  eval time" | sed 's/.*eval time *=//' | cut -c1-90; done; done
+  rm -rf $D
+  tg() { local e="$1"; shift; env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH -p 0 -n 64 -r 3 "$@" -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0 (random tokens: every prediction misses)"; for x in 0 1; do printf "   LLAMA_PLE_SPEC=%s   " $x; tg LLAMA_PLE_SPEC=$x; done ;;
 dsYS)
   # SSD, prefill: GGML_ROWS_AHEAD=1: set-input of ubatch k stores ubatch k+1's PLE rows, the threads of ubatch k's gather submit
   # them with AIO after their own rows (no read-ahead thread), the reads land while ubatch k computes, ubatch k+1's gather takes
