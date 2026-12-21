@@ -94,3 +94,16 @@ FX700 emulation: InfiniBand verbs RDMA_READ on RC QPs (same one-sided pattern as
 - dsZF: test-fa prefill with PSPARSE OK on all three mask kinds. Benchmarks failed (env quoting bug, fixed); op timeline at
   d32768 with PSPARSE: pp1024 graph 3.37 s: FA 772 ms (10 layers), SET_ROWS wait 553 ms, MUL_MAT 420, MUL_MAT_ID 346,
   GDN 296, indexer 246, CUSTOM 243 ms. Rerun with dense baseline and union sizes in q100.
+
+### q099 dsZD / q100 (dsZF, dsZG, dsZI): partial (45-min limit hit; parts now take "+M" minutes)
+- dsZF: PSPARSE test-fa OK; pp1024 at depth 4k: dense 687.2 vs PSPARSE 670.8 (union 3514 keys = 68.6%); at depth 16k: dense
+  4.20 (Nkv 17408 > 16384 -> stock kernel) vs PSPARSE 569.7 tok/s (union 4987 = 28.6%). PSPARSE default on above 16k
+  (4bd89c4). KLD output went to stdout (discarded): rerun in dsZJ.
+- dsZD: build-rpc OK (RDMA transport auto-detected); 1 node pp4096 826.9, pp16384 621.0; pp65536 ran into the stock kernel and
+  the limit. Rerun in q101 with PSPARSE default.
+- dsZG: remote real text still slow (73.8 prefill / 24.4 decode tok/s) with no endpoint failure: concurrent submits from all
+  gather threads to one read-ahead context raced on the endpoint's slot lists (kernel AIO allows it). Fixed with a lock per
+  endpoint. llama-bench remote pp8192 884.4 tok/s, tg64 98.5. Solo nodes 2-3 (no staged copy): 551 / 569, 86 / 90.
+- dsZI: llama-server continuous batching: --parallel 1: 39.0 generated tok/s aggregate (4 requests in sequence; decode 81-89
+  per request); --parallel 2 / 4: 11.5 / 12.1 (decode 6.5-21 per request). Multi-sequence batches hit a slow path: dsZK
+  (batched-bench + timeline of a 4-sequence decode graph).
