@@ -1,0 +1,47 @@
+== node fx00.cloud.r-ccs.riken.jp part dsZJ commit 65f806b SSD-PLAN: q099/q100
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 350G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_15:42:35 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 733043 s ago)
+== stage: untimed load took 44 s
+   dense   1.31.154.689 I perplexity: 50.78 seconds per pass - ETA 2.28.033.399 I Final estimate: PPL = 2.6723 +/- 0.06096
+   psparse chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+   psparse Mean PPL(Q)                   :   2.667918 ±   0.060776
+   psparse Cor(ln(PPL(Q)), ln(PPL(base))):  99.30%
+   psparse Mean ln(PPL(Q)/PPL(base))     :  -0.000836 ±   0.002691
+   psparse Mean PPL(Q)/PPL(base)         :   0.999164 ±   0.002689
+   psparse Mean PPL(Q)-PPL(base)         :  -0.002232 ±   0.007182
+   psparse Mean    KLD:   0.016296 ±   0.000600
+   psparse Maximum KLD:   1.134457
+   psparse 99.9%   KLD:   0.656972
+   psparse 99.0%   KLD:   0.243060
+   psparse 95.0%   KLD:   0.077793
+   psparse 90.0%   KLD:   0.038693
+   pp1024 @ d8192  PSPARSE=0 MIN 0    585.97 tok/s
+   pp1024 @ d8192  PSPARSE=1 MIN 0    469.39 tok/s
+      FA_PSPARSE: Nkv 9216 N 1024: thread 0 units 5, mean union 4407 keys (47.8% of Nkv)
+   pp1024 @ d32768  PSPARSE        394.52 tok/s
+      FA_PSPARSE: Nkv 33792 N 1024: thread 0 units 6, mean union 5581 keys (16.5% of Nkv)
+   pp1024 @ d65536  PSPARSE        326.58 tok/s
+      FA_PSPARSE: Nkv 66560 N 1024: thread 0 units 5, mean union 5884 keys (8.8% of Nkv)
+   pp32768 -ub 1024 PSPARSE        583.86 tok/s
+== op timeline, pp1024 @ d32768 (graph 34; thread 0)
+   graph span 3530.5 ms, nodes (thread 0) 1876
+   FLASH_ATTN_EXT       n=  10 comp    735.4  wait    73.3 ms  (22.9%)
+   SET_ROWS             n=  40 comp      0.4  wait   531.5 ms  (15.1%)
+   MUL_MAT              n= 310 comp    390.6  wait    55.6 ms  (12.6%)
+   MUL_MAT_ID           n=  78 comp    344.4  wait    51.4 ms  (11.2%)
+   GATED_DELTA_NET      n=  30 comp    187.6  wait   192.7 ms  (10.8%)
+   LIGHTNING_INDEXER    n=  10 comp    226.7  wait    20.3 ms  ( 7.0%)
+   CUSTOM               n=  80 comp    202.2  wait     7.5 ms  ( 5.9%)
+   GET_ROWS             n=  64 comp    122.6  wait    31.3 ms  ( 4.4%)
+   DCONV_CAUSAL         n=  31 comp     31.6  wait    69.9 ms  ( 2.9%)
+   FILL                 n=  30 comp      0.1  wait    38.9 ms  ( 1.1%)
+   ADD                  n= 338 comp     20.2  wait    17.9 ms  ( 1.1%)
+   DSV4_HC_POST_X       n=  79 comp     21.2  wait     4.3 ms  ( 0.7%)
+   SET_ROWS compute by thread (top 4, ms): t26 441.2, t40 436.8, t28 429.1, t17 375.3
+== done
