@@ -1,0 +1,40 @@
+== node fx18.cloud.r-ccs.riken.jp part dsZa commit f7fec0a PIPELINE-PLAN: FP32 at stage boundaries (dsZU/dsZU2/dsZW)
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:59:46 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-19_14:33:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 253363 s ago)
+== stage: untimed load took 44 s
+== X=0
+   before Mem:          32099        2643       28770          15         686       26684
+   before Swap:         16359         400       15959
+   tg32: 9.57 tok/s (includes first-call overhead)
+   	Maximum resident set size (kbytes): 27390528
+   	Major (requiring I/O) page faults: 588094
+   	Swaps: 0
+   after  Swap:         16359         424       15935
+   graph span 138.13 ms, nodes (thread 0) 491
+   FLASH_ATTN_EXT       n=  10 comp    123.08  wait     0.06 ms  (89.1%)
+   CUSTOM               n=  80 comp      5.83  wait     0.54 ms  ( 4.6%)
+   GET_ROWS             n=  25 comp      2.10  wait     0.22 ms  ( 1.7%)
+   MUL_MAT              n=  65 comp      1.52  wait     0.37 ms  ( 1.4%)
+   LIGHTNING_INDEXER    n=  10 comp      1.04  wait     0.12 ms  ( 0.8%)
+   TOP_K                n=  10 comp      0.89  wait     0.01 ms  ( 0.7%)
+   TOP_K_MASK           n=  10 comp      0.69  wait     0.07 ms  ( 0.6%)
+== GGML_MLOCK_BUFFERS=64
+   before Mem:          32099        2582       29187          12         329       26925
+   before Swap:         16359         424       15935
+   tg32: 26.87 tok/s (includes first-call overhead)
+   	Maximum resident set size (kbytes): 28132800
+   	Major (requiring I/O) page faults: 4755
+   	Swaps: 0
+   after  Swap:         16359         436       15923
+   graph span 15.22 ms, nodes (thread 0) 491
+   CUSTOM               n=  80 comp      5.61  wait     0.54 ms  (40.4%)
+   GET_ROWS             n=  25 comp      1.80  wait     0.68 ms  (16.3%)
+   MUL_MAT              n=  65 comp      1.51  wait     0.32 ms  (12.0%)
+   LIGHTNING_INDEXER    n=  10 comp      1.04  wait     0.10 ms  ( 7.5%)
+   FLASH_ATTN_EXT       n=  10 comp      0.86  wait     0.05 ms  ( 5.9%)
+   TOP_K                n=  10 comp      0.89  wait     0.01 ms  ( 5.9%)
+   TOP_K_MASK           n=  10 comp      0.21  wait     0.06 ms  ( 1.8%)
+== done
