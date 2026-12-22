@@ -1,0 +1,25 @@
+== node fx26.cloud.r-ccs.riken.jp part dsZV commit df92596 dsZV: 1.15 MB prompt (330k-380k tokens at 3.0-3.5 chars/token) so it fit
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx26-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-16_09:26:45 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-16_11:17:44 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3014734a-770a8b080-6b21f4b8-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 517178 s ago)
+== stage: untimed load took 44 s
+   prompt bytes 1150000 /tmp/dszv-26354/p.txt
+                 total        used        free      shared  buff/cache   available
+   Mem:          32099        2207       27900          17        1992       26466
+   Swap:         16359           4       16355
+   memlock unlimited
+   exit 0
+   0.56.794.843 I generate: n_ctx = 409600, n_batch = 2048, n_predict = 32, n_keep = 0
+   21.05.785.628 I common_perf_print: prompt eval time = 1207407.59 ms / 336970 tokens (    3.58 ms per token,   279.09 tokens per second)
+   21.05.785.634 I common_perf_print:        eval time =    1541.55 ms /    31 runs   (   49.73 ms per token,    20.11 tokens per second)
+   21.05.785.637 I common_perf_print:       total time = 1209500.43 ms / 337001 tokens
+   	Elapsed (wall clock) time (h:mm:ss or m:ss): 21:07.99
+   	Maximum resident set size (kbytes): 28758976
+   	Major (requiring I/O) page faults: 915944
+   	Minor (reclaiming a frame) page faults: 5675657
+   	Swaps: 0
+   	Exit status: 0
+   tail of output:       ggml_tensor * q = q_cur;     ggml_tensor * k = mctx_cur->get_k(ctx0, il);     ggml_tensor * v = ggml_view_4d(ctx0, k, v_cur->ne[0], k->ne[1], k->ne[2], k->ne[3], k->nb[1], k->nb[2], k->nb[3], 0);      ggml_tensor * cur = buiLd_attn_mha(q, k, v, kq_mask, kv_rows, kq_b, nullptr, sinks, v_mla,   
+== done
