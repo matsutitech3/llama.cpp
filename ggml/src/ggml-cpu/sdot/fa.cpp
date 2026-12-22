@@ -347,6 +347,22 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
             ggml_barrier(params->threadpool);
             bl = L; bT = T;
         }
+        // GGML_FA_DEC_LOG=1 (diagnosis, dsZX: decode FA 18.5 ms per layer at Nkv 131k under llama-bench vs ~1.6 ms in the server at
+        // 120k): every 64th decode call with Nkv >= 16384, thread 0 prints the path taken and how many keys the mask leaves visible
+        static const bool dec_log = getenv("GGML_FA_DEC_LOG") && atoi(getenv("GGML_FA_DEC_LOG")) != 0;
+        if (dec_log && ith == 0 && Nkv >= 16384) {
+            static int64_t ncall = 0;
+            if (ncall++ % 64 == 0) {
+                int64_t vis = -1;
+                if (mask && mask->type == GGML_TYPE_F16) { vis = 0; const uint16_t * m0 = (const uint16_t *) mask->data;
+                    for (int64_t j = 0; j < Nkv; j++) vis += m0[j] != 0xFC00; }
+                fprintf(stderr, "FA_DEC: call %lld N %lld Nkv %lld G %lld Hkv %lld ns %lld nth %d dec2_ok %d bal %d list %lld visible %lld "
+                        "mask %s [%lld,%lld,%lld,%lld]\n", (long long) ncall - 1, (long long) N, (long long) Nkv, (long long) G,
+                        (long long) Hkv, (long long) ns, nth, (int) dec2_ok, bl != nullptr, (long long) bT, (long long) vis,
+                        mask ? ggml_type_name(mask->type) : "none", mask ? (long long) mask->ne[0] : 0LL, mask ? (long long) mask->ne[1] : 0LL,
+                        mask ? (long long) mask->ne[2] : 0LL, mask ? (long long) mask->ne[3] : 0LL);
+            }
+        }
         for (int64_t u = ith; u < nunits; u += nth) {
             const int64_t sp = u % ns, hb = u / ns, qb = hb / Hkv, kvh = hb % Hkv;
             const int64_t q0 = qb * QB, qn = std::min<int64_t>(QB, N - q0), nrow = qn * G;

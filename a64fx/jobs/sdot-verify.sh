@@ -1485,6 +1485,22 @@ dsZX|dsZY)
     [ -s $D/tl.csv ] && python3 a64fx/tools/tl-top.py $D/tl.csv 14 || echo "   no timeline"
   done
   rm -rf $D ;;
+dsZZ)
+  # Why decode FA is dense-cost under llama-bench at depth (dsZX: 18.5 ms per FA layer at d131072, graph 195 ms) but not in the
+  # server (dsZT: 62.4 tok/s at 120k) or llama-completion (dsZV: 49.7 ms/token at 337k): GGML_FA_DEC_LOG=1 prints the decode
+  # path taken and the visible-key count, (1) llama-bench -d 131072 -n 16, (2) llama-completion, ~125k-token real prompt, -n 16  ~20 min
+  D=/tmp/dszz-$$; mkdir -p $D
+  echo "== llama-bench -d 131072 -n 16"
+  env GGML_SDOT_NUMA_MOVE=1 GGML_FA_DEC_LOG=1 timeout -s KILL 1500 $BENCH -p 0 -n 16 -d 131072 -ub 1024 -r 1 -o jsonl > $D/bo 2> $D/be
+  python3 -c "import json; [print('   tg16: %.2f tok/s' % json.loads(l)['avg_ts']) for l in open('$D/bo') if l.startswith('{')]"
+  grep FA_DEC $D/be | tail -n 6 | sed 's/^/   /'
+  cat src/*.cpp src/models/*.cpp ggml/src/ggml-cpu/*.c 2>/dev/null | head -c 420000 > $D/p.txt
+  echo "== llama-completion, $(wc -c < $D/p.txt) bytes prompt"
+  env GGML_SDOT_NUMA_MOVE=1 GGML_FA_DEC_LOG=1 timeout -s KILL 1500 $B/bin/llama-completion -m $M $PIN -lm mlock -c 135168 -b 2048 -ub 1024 \
+      -f $D/p.txt -n 16 --temp 0 --top-k 1 -no-cnv > /dev/null 2> $D/ce
+  grep -E "prompt eval time|  eval time" $D/ce | sed 's/^/   /'
+  grep FA_DEC $D/ce | tail -n 6 | sed 's/^/   /'
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
