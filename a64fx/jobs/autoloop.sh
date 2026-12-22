@@ -71,22 +71,20 @@ one_round() {
     done
     [ $changed = 1 ] && push_res "results $(date '+%F %T')"
 
-    # 2. two lanes, each submitting its next entry when its own jobs are done: entries "<tag> <part> ..." build ~/llama-sdot
-    #    (branch a64fx-base, jobs sdot-*); entries "<tag> @pipe <part> ..." build ~/llama-pipe (branch a64fx-pipe, jobs pipe-*).
-    #    The queue file is read from a64fx-base in both cases
+    # 2. two lanes, each submitting its next entry when its own jobs are done: a64fx/jobs/autoqueue.txt entries build ~/llama-sdot
+    #    (branch a64fx-base, jobs sdot-*); a64fx/jobs/pipequeue.txt entries build ~/llama-pipe (branch a64fx-pipe, jobs pipe-*).
+    #    Both queue files are read from a64fx-base; entries are "<tag> <part> ..." with tags unique across both
     git fetch -q origin a64fx-base
     if [ "$(jobs_active sdot)" = 0 ]; then git merge -q --ff-only origin/a64fx-base >/dev/null 2>&1; fi
-    local q=a64fx/jobs/autoqueue.txt
-    [ -f $q ] || q=/dev/null
-    git show origin/a64fx-base:a64fx/jobs/autoqueue.txt > "$ST/queue.txt" 2>/dev/null || cp $q "$ST/queue.txt"
     local lane
     for lane in sdot pipe; do
         [ "$(jobs_active $lane)" = 0 ] || continue
+        local qf=autoqueue.txt; [ $lane = pipe ] && qf=pipequeue.txt
+        git show origin/a64fx-base:a64fx/jobs/$qf > "$ST/queue-$lane.txt" 2>/dev/null || continue
         while read -r tag parts; do
             [ -z "$tag" ] && continue
             case "$tag" in \#*) continue ;; esac
             [ -f "$ST/sub-$tag" ] && continue
-            case "$parts" in @pipe\ *) [ $lane = pipe ] || continue; parts=${parts#@pipe } ;; *) [ $lane = sdot ] || continue ;; esac
             local src=$REPO
             if [ $lane = pipe ]; then
                 src=$HOME/llama-pipe
@@ -98,7 +96,7 @@ one_round() {
             echo "$out" > "$ST/sub-$tag"; git -C "$src" rev-parse --short=7 HEAD > "$ST/commit-$tag"
             log "submitted $tag ($lane): $out"
             break   # one entry per lane at a time: its parts run in parallel; the lane's next entry waits for it
-        done < "$ST/queue.txt"
+        done < "$ST/queue-$lane.txt"
     done
 
     # 3. heartbeat every ~6 minutes
