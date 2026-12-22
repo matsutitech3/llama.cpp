@@ -1472,6 +1472,19 @@ dsZW)
   run prefill "-c 4096 -b 1024 -ub 1024 --chunks 4"
   run decode "-c 512 -b 512 -ub 1 --chunks 2"
   rm -rf $D ;;
+dsZX|dsZY)
+  # Decode at long depth (dsZV: 337k-token real fill, decode 20.1 tok/s = 49.7 ms/token vs ~11 ms at short depth; dsZT: 62.4
+  # tok/s at 120k): op timeline of one decode graph after a depth fill (llama-bench --no-warmup: graphs = depth/1024 fill
+  # ubatches, then the tg graphs; GGML_TL = depth/1024 + 3), with tg16 rate. dsZX: d4096 + d131072 (~10 min); dsZY: d262144 (~20 min)
+  D=/tmp/dszx-$$; mkdir -p $D
+  case $PART in dsZX) DEPTHS="4096 131072" ;; *) DEPTHS="262144" ;; esac
+  for d in $DEPTHS; do k=$((d / 1024 + 3)); rm -f $D/tl.csv
+    echo "== depth $d: tg16, timeline of graph $k"
+    env GGML_SDOT_NUMA_MOVE=1 GGML_TL=$k GGML_TL_FILE=$D/tl.csv timeout -s KILL 2400 $BENCH -p 0 -n 16 -d $d -ub 1024 -r 1 --no-warmup -o jsonl 2> $D/be \
+      | python3 -c "import sys,json; [print('   tg16 @ d%d: %.2f tok/s' % ($d, json.loads(l)['avg_ts'])) for l in sys.stdin if l.startswith('{')]" | grep . || { echo "   failed"; tail -n 3 $D/be | sed 's/^/      /'; }
+    [ -s $D/tl.csv ] && python3 a64fx/tools/tl-top.py $D/tl.csv 14 || echo "   no timeline"
+  done
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
