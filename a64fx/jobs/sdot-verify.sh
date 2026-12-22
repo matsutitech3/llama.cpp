@@ -1585,6 +1585,15 @@ dsZi|dsZj)
     echo "   LI_TB=1 vs 0: $(grep -E 'Mean +KLD|Maximum KLD|Same top p' $D/o | sed 's/  */ /g' | tr '\n' '|')"
   fi
   rm -rf $D ;;
+dsZl)
+  # Prefill at d131072 after LI-TB: full op table + top nodes of one ubatch (where do FA 657 ms and CUSTOM l_last-39 114 ms go),
+  # and the sparse-prefill union sizes (GGML_FA_PSPARSE_LOG=1: visible keys per 4-query block vs the 2048 each query needs) ~12 min
+  D=/tmp/dszl-$$; mkdir -p $D; d=131072; k=$((d / 1024 + 2))
+  env GGML_SDOT_NUMA_MOVE=1 GGML_FA_PSPARSE_LOG=1 GGML_TL=$k GGML_TL_FILE=$D/tl.csv timeout -s KILL 2400 $BENCH -p 4096 -n 0 -d $d -ub 1024 -r 1 --no-warmup -o jsonl > $D/bo 2> $D/be
+  python3 -c "import json; [print('   pp4096 @ d$d: %.1f tok/s' % json.loads(l)['avg_ts']) for l in open('$D/bo') if l.startswith('{')]"
+  grep -i "psparse" $D/be | tail -n 12 | sed 's/^/   /'
+  [ -s $D/tl.csv ] && python3 a64fx/tools/tl-top.py $D/tl.csv 24 || echo "   no timeline"
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
