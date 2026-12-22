@@ -1622,6 +1622,16 @@ dsZo|dsZp)
     echo "   QB2=1 vs 0: $(grep -E 'Mean +KLD|Maximum KLD|Same top p' $D/o | sed 's/  */ /g' | tr '\n' '|')"
   fi
   rm -rf $D ;;
+dsZq)
+  # Short-context regression check vs q095 dsYU (commit a80af1d, 2026-12-21: tg64 d0 98.63 / 99.01, pp4096 -ub 1024 847.08 tok/s),
+  # same llama-bench commands, three load configs: A -lm none (yesterday), B -lm mlock, C -lm mlock + GGML_MLOCK_BUFFERS=64 (today's
+  # bench default). tg64 d0 -r 3, pp512 -r 3, pp4096 -ub 1024 -r 2                                                    ~20 min
+  for cfg in "A none -1" "B mlock -1" "C mlock 64"; do set -- $cfg
+    for t in "-p 0 -n 64 -r 3" "-p 512 -n 0 -r 3" "-p 4096 -n 0 -ub 1024 -r 2"; do
+      r=$(env GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=$3 timeout -s KILL 1500 $BENCH0 -lm $2 $t -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]")
+      echo "   $1 -lm $2 buffers $3 | $t: ${r:-failed} tok/s"
+    done
+  done ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
