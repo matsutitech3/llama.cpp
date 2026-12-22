@@ -1448,14 +1448,15 @@ dsZU)
   run prefill "-c 4096 -b 1024 -ub 1024 --chunks 4"
   run decode "-c 512 -b 512 -ub 1 --chunks 2"
   rm -rf $D ;;
-dsZV)
+dsZV|dsZe)
+  # dsZe: the same fill with the KV cache locked (now default) and -c 344064 (336,970-token prompt; 409600 locked may not fit)
   # Real long-context fill on one node: ~380k tokens of real text (sources + docs) in one prompt, -c 409600, -ub 1024, mlock,
   # then 32 greedy tokens. Prompt-eval and decode rates at that depth, peak RSS, faults and swap (/usr/bin/time -v), free
   # memory before; prompt length check first (llama-tokenize)                                                    ~60 min
   D=/tmp/dszv-$$; mkdir -p $D; cat docs/*.md docs/*/*.md src/*.cpp src/*.h ggml/src/*.c ggml/src/ggml-cpu/*.c ggml/src/ggml-cpu/*.cpp tools/server/*.cpp 2>/dev/null | head -c 1150000 > $D/p.txt
   wc -c $D/p.txt | sed 's/^/   prompt bytes /'; free -m | sed 's/^/   /'; ulimit -l | sed 's/^/   memlock /'
   [ -x $B/bin/llama-tokenize ] && $B/bin/llama-tokenize -m $M -f $D/p.txt --ids --log-disable 2>/dev/null | tr ',' '\n' | wc -l | sed 's/^/   prompt tokens ~/'
-  /usr/bin/time -v -o $D/tv env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 4000 $B/bin/llama-completion -m $M $PIN -lm mlock -c 409600 -b 2048 -ub 1024 \
+  /usr/bin/time -v -o $D/tv env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 4000 $B/bin/llama-completion -m $M $PIN -lm mlock -c $([ $PART = dsZe ] && echo 344064 || echo 409600) -b 2048 -ub 1024 \
       -f $D/p.txt -n 32 --temp 0 --top-k 1 -no-cnv > $D/out 2> $D/err; echo "   exit $?"
   grep -E "prompt eval time|eval time|total time|failed|error|out of memory|n_ctx|KV self size|kv.*MiB" $D/err | tail -n 12 | sed 's/^/   /'
   grep -E "Maximum resident|Major|Minor|Elapsed|Swaps|Exit status" $D/tv | sed 's/^/   /'
@@ -1530,18 +1531,19 @@ dsZa)
     [ -s $D/tl.csv ] && python3 a64fx/tools/tl-top.py $D/tl.csv 4 | head -8
   done
   rm -rf $D ;;
-dsZb|dsZc|dsZd)
+dsZb|dsZc|dsZd|dsZf)
   # Decode vs depth with the KV cache locked (GGML_MLOCK_BUFFERS=64, now default; dsZa: d131k 138 -> 15.2 ms per token):
   # decode graph span from the timeline of graph depth/1024 + 3 (llama-bench --no-warmup), peak RSS and major faults.
   # dsZb: d4096, d32768, d131072 (~15 min); dsZc: d262144 (~25 min); dsZd: d393216 (does a 384k KV fit locked? ~40 min)
   D=/tmp/dszb-$$; mkdir -p $D
-  case $PART in dsZb) DEPTHS="4096 32768 131072" ;; dsZc) DEPTHS="262144" ;; *) DEPTHS="393216" ;; esac
+  case $PART in dsZb) DEPTHS="4096 32768 131072" ;; dsZc) DEPTHS="262144" ;; dsZf) DEPTHS="327680" ;; *) DEPTHS="393216" ;; esac
   for d in $DEPTHS; do k=$((d / 1024 + 3)); rm -f $D/tl.csv
     /usr/bin/time -v -o $D/tv env GGML_SDOT_NUMA_MOVE=1 GGML_TL=$k GGML_TL_FILE=$D/tl.csv timeout -s KILL 3600 $BENCH -p 0 -n 32 -d $d -ub 1024 -r 1 --no-warmup -o jsonl > $D/bo 2> $D/be
     sp=$( [ -s $D/tl.csv ] && python3 -c "r=[l.split(',') for l in open('$D/tl.csv') if l[0].isdigit()]; print('%.2f' % ((max(float(x[11]) for x in r)-min(float(x[9]) for x in r))/1000))" || echo NA)
     fa=$( [ -s $D/tl.csv ] && python3 -c "r=[l.split(',') for l in open('$D/tl.csv') if l[0]=='0' and l.split(',')[2]=='FLASH_ATTN_EXT']; print('%.2f' % (sum(float(x[11])-float(x[9]) for x in r)/1000))" || echo NA)
     echo "   depth $d: decode graph $sp ms (FA $fa ms) | $(grep -E 'Maximum resident' $D/tv | sed 's/.*: //') kB peak | $(grep -E 'Major' $D/tv | sed 's/.*: //') major faults | $(grep -c 'locked a' $D/be) buffers locked"
     grep -E "mlock of|failed|out of memory" $D/be | head -3 | sed 's/^/      /'
+    [ "$sp" = NA ] && { echo "      stderr tail:"; tail -n 12 $D/be | sed 's/^/        /'; }
   done
   rm -rf $D ;;
 dsZJ)
