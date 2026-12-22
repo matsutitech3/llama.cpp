@@ -93,8 +93,25 @@ struct server_prompt_cache_state {
     }
 };
 
+// writes a cache file and hashes everything that goes through it
+struct server_cache_writer {
+    std::ofstream out;
+
+    void write(const void * data, size_t size);
+    bool good() const { return out.good(); }
+
+    uint64_t digest() const;
+
+private:
+    uint64_t hash   = 0;
+    uint64_t n_hash = 0;
+
+    // bytes that do not fill a word yet, so that the result does not depend on how the data is split
+    unsigned char tail[8] = {};
+};
+
 // prompt cache on disk, one file per prompt in a flat directory: {compat}-{prompt hash}.cache
-// file: header | tokens | state | draft state | checkpoints
+// file: header | tokens | state | draft state | checkpoints | checksum
 // the directory can be shared by many servers, every operation holds a lock on it
 
 struct server_prompt_cache_disk_entry {
@@ -102,6 +119,9 @@ struct server_prompt_cache_disk_entry {
 
     size_t size = 0; // in bytes
     std::filesystem::file_time_type t_used;
+
+    // the checksum was checked, or the file was written, by this process
+    bool is_verified = false;
 
     // empty for unreadable files and other compat ids, these still count towards the size limit
     server_tokens tokens;
@@ -129,7 +149,7 @@ struct server_prompt_cache_disk {
     bool save(const server_prompt_cache_state & state);
 
     // writes exactly size_main + size_drft bytes of state data
-    using write_fn = std::function<bool(std::ofstream & out)>;
+    using write_fn = std::function<bool(server_cache_writer & out)>;
 
     // reads exactly size_main + size_drft bytes of state data into a context
     using read_fn = std::function<bool(std::ifstream & in, size_t size_main, size_t size_drft)>;
@@ -157,6 +177,9 @@ private:
     entry_list::iterator find(const server_tokens & tokens, size_t n_prefix_min, size_t n_tokens_max, float f_keep_min);
 
     bool read(entry_list::iterator it, server_prompt_cache_state & state, const read_fn & read_state);
+
+    // false if the file is damaged, reads the whole file the first time
+    bool verify(server_prompt_cache_disk_entry & entry) const;
 
     entry_list::iterator remove(entry_list::iterator it);
 
@@ -190,6 +213,9 @@ struct server_prompt_cache {
 
     // optional, the states that are dropped from the RAM, or that are too large for it, are saved there
     std::unique_ptr<server_prompt_cache_disk> disk;
+
+    // save to the disk at the same time as to the RAM, not only when a state is dropped or at shutdown
+    bool disk_write_through = false;
 
     // in bytes, 0 = no limit
     size_t limit_size = 0;

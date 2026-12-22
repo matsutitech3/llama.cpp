@@ -301,3 +301,40 @@ def test_cache_disk_oversized_same_output():
         for f in cache_files():
             os.remove(f)
     assert outputs[0] == outputs[1]
+
+
+def test_cache_disk_flipped_byte():
+    # a damaged file is a cache miss and is removed, it never reaches the context
+    server.start()
+    process_prompt(PROMPT_A)
+    server.stop()
+
+    path = cache_files()[0]
+    with open(path, "r+b") as f:
+        f.seek(os.path.getsize(path) // 2)
+        byte = f.read(1)[0]
+        f.seek(-1, os.SEEK_CUR)
+        f.write(bytes([byte ^ 1]))
+
+    server.start()
+    timings = process_prompt(PROMPT_A)
+    assert timings["cache_n"] == 0
+    assert path not in cache_files()
+    server.stop()
+    assert "wrong checksum" in read_log()
+
+
+def test_cache_disk_survives_kill():
+    # with write-through, a prompt that left its slot is on disk before the server is killed
+    server.cache_disk_write_through = True
+    server.start()
+    process_prompt(PROMPT_A)
+    process_prompt(PROMPT_B)
+    assert len(cache_files()) == 1
+    assert server.process is not None
+    server.process.kill()
+    server.process.wait()
+
+    server.start()
+    timings = process_prompt(PROMPT_A + [7, 8, 9])
+    assert timings["cache_n"] == len(PROMPT_A)

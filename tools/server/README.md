@@ -369,6 +369,8 @@ llama-server -m model.gguf --cache-disk /path/to/cache --cache-disk-max-size 327
 - **Context checkpoints:** with a hybrid or SWA model, a prompt that differs before the end can only be reused from a checkpoint. A file keeps the checkpoints of the last request and the nearest checkpoint at or before the start of the first and last user messages, if available. This lets other conversations reuse the system prompt and lets you edit the last user message after tool calls.
 - **Size:** a file is about as large as the same prompt in the RAM cache. With `--cache-disk-max-size N`, the least recently used files are removed to stay under `N` MiB. There is no limit by default.
 - **Compatibility:** a file is only used with the same model, mmproj, draft model, LoRA adapters, control vectors, KV cache types, `--swa-full` and RoPE/YaRN options. Other files are ignored, but they count in the size limit.
+- **After a crash:** by default the prompts that are only in the RAM cache are lost when the server is killed. With `--cache-disk-write-through` a prompt is also written to the directory when it goes to the RAM cache. The prompt that is still in a slot is saved at a clean exit only.
+- **Damaged files:** each file has a checksum, checked before the context is changed. A damaged file is removed and the prompt is processed again.
 - **Not saved:** prompts shorter than `--cache-disk-min-tokens` tokens, and prompts processed with a LoRA configuration other than the one given at startup.
 
 Notes:

@@ -404,7 +404,18 @@ struct server_signal_handlers {
         sigaction(SIGTERM, &sigint_action, NULL);
 #elif defined (_WIN32)
         auto console_ctrl_handler = +[](DWORD ctrl_type) -> BOOL {
-            return (ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT) ? (signal_handler(SIGINT), true) : false;
+            if (ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT) {
+                signal_handler(SIGINT);
+                return true;
+            }
+            if (ctrl_type == CTRL_CLOSE_EVENT) {
+                // the window was closed: Windows ends the process when this returns, or after about 5 seconds
+                // use that time for a clean exit, which saves the prompt cache
+                signal_handler(SIGINT);
+                Sleep(10000);
+                return true;
+            }
+            return false;
         };
         SetConsoleCtrlHandler(reinterpret_cast<PHANDLER_ROUTINE>(console_ctrl_handler), true);
 #endif

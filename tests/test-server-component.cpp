@@ -390,7 +390,7 @@ static void test_server_prompt_cache_disk(testing & t) {
             std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
             const uint64_t size_tgt = 0;
             const std::streamoff payload = state.prompt.checkpoints.front()->size();
-            file.seekp(-payload - 3 * (std::streamoff) sizeof(uint64_t), std::ios::end);
+            file.seekp(-payload - 4 * (std::streamoff) sizeof(uint64_t), std::ios::end); // 3 sizes and the checksum
             file.write((const char *) &size_tgt, sizeof(size_tgt));
         }
         server_prompt_cache_state loaded;

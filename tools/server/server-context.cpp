@@ -396,10 +396,10 @@ struct server_slot {
 
         if (prompt_cache.disk && prompt_cache.is_oversized(prompt, cur_size)) {
             // too large for the RAM cache: stream the state from the context to the disk
-            const auto write_state = [&](std::ofstream & out) {
+            const auto write_state = [&](server_cache_writer & out) {
                 const auto write_cb = [](const void * src, size_t size, void * user_data) {
-                    auto & out = *(std::ofstream *) user_data;
-                    out.write((const char *) src, size);
+                    auto & out = *(server_cache_writer *) user_data;
+                    out.write(src, size);
                     return out.good();
                 };
 
@@ -425,6 +425,11 @@ struct server_slot {
             SLT_ERR(*this, "%s", "failed to save complete prompt state\n");
             prompt_cache.states.pop_back();
             return false;
+        }
+
+        if (prompt_cache.disk && prompt_cache.disk_write_through) {
+            // the RAM copy is lost when the server is killed
+            prompt_cache.disk->save(*cur);
         }
 
         SLT_TRC(*this, "prompt cache save took %.2f ms\n", (ggml_time_us() - t_start) / 1000.0);
@@ -1815,6 +1820,7 @@ private:
                 prompt_cache->disk = std::make_unique<server_prompt_cache_disk>(
                         params_base.cache_disk_path, server_prompt_cache_disk_compat(params_base, id_tgt, id_dft), limit_size, mctx != nullptr);
                 prompt_cache->disk->min_tokens = params_base.cache_disk_min_tokens;
+                prompt_cache->disk_write_through = params_base.cache_disk_write_through;
                 prompt_cache->disk->lora       = params_base.lora_adapters;
             }
         } else {

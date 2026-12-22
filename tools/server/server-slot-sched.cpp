@@ -6,6 +6,17 @@
 #include "llama.h"
 #include "log.h"
 
+#ifdef _WIN32
+#   define WIN32_LEAN_AND_MEAN
+#   ifndef NOMINMAX
+#       define NOMINMAX
+#   endif
+#   include <windows.h>
+#else
+#   include <fcntl.h>
+#   include <unistd.h>
+#endif
+
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -79,7 +90,7 @@ static const std::regex re_file_name_tmp("[0-9a-f]{16}-[0-9a-f]{32}\\.cache\\.tm
 
 struct server_cache_disk_header {
     uint32_t magic   = 0x48434143; // "CACH"
-    uint32_t version = 2; // to be increased when the file format changes
+    uint32_t version = 3; // to be increased when the file format changes
 
     uint64_t n_tokens      = 0;
     uint64_t n_checkpoints = 0;
@@ -133,8 +144,70 @@ static void consume_bytes(uint64_t & remaining, uint64_t size) {
     remaining -= size;
 }
 
-static void write_bytes(std::ofstream & out, const void * data, size_t size) {
-    out.write((const char *) data, size);
+static void write_bytes(server_cache_writer & out, const void * data, size_t size) {
+    out.write(data, size);
+}
+
+static uint64_t hash_word(uint64_t hash, const unsigned char * data) {
+    uint64_t v;
+    memcpy(&v, data, sizeof(v));
+    hash = (hash ^ v) * 0x9E3779B97F4A7C15ull;
+    return hash ^ (hash >> 32);
+}
+
+void server_cache_writer::write(const void * data, size_t size) {
+    if (out.is_open()) {
+        out.write((const char *) data, size);
+    }
+
+    const auto * p = (const unsigned char *) data;
+    size_t n_tail = n_hash % sizeof(tail);
+    n_hash += size;
+
+    if (n_tail > 0) {
+        const size_t n = std::min(size, sizeof(tail) - n_tail);
+        memcpy(tail + n_tail, p, n);
+        p += n; size -= n; n_tail += n;
+        if (n_tail < sizeof(tail)) {
+            return;
+        }
+        hash = hash_word(hash, tail);
+    }
+    for (; size >= sizeof(tail); p += sizeof(tail), size -= sizeof(tail)) {
+        hash = hash_word(hash, p);
+    }
+    if (size > 0) {
+        memcpy(tail, p, size);
+    }
+}
+
+uint64_t server_cache_writer::digest() const {
+    unsigned char last[8] = {};
+    memcpy(last, tail, n_hash % sizeof(tail));
+    uint64_t res = hash_word(hash, last);
+    memcpy(last, &n_hash, sizeof(n_hash));
+    return hash_word(res, last);
+}
+
+// the data must be on the device before the rename, or a power loss can leave a complete name with missing data
+static bool sync_file(const fs::path & path) {
+#ifdef _WIN32
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    const bool res = FlushFileBuffers(h);
+    CloseHandle(h);
+    return res;
+#else
+    const int fd = open(path.c_str(), O_RDONLY);
+    if (fd < 0) {
+        return false;
+    }
+    const bool res = fsync(fd) == 0;
+    close(fd);
+    return res;
+#endif
 }
 
 // reads the header and the tokens, the stream is left at the start of the state
@@ -148,6 +221,7 @@ static server_cache_disk_header read_header(std::ifstream & in, const std::strin
 
     uint64_t remaining = entry.size;
     consume_bytes(remaining, sizeof(header));
+    consume_bytes(remaining, sizeof(uint64_t)); // checksum
     consume_bytes(remaining, header.size_tokens);
     consume_bytes(remaining, header.size_main);
     consume_bytes(remaining, header.size_drft);
@@ -224,6 +298,7 @@ void server_prompt_cache_disk::refresh() {
             if (it != known.end() && !it->tokens.empty()) {
                 // the header of a known file is not read again
                 entry.tokens = std::move(it->tokens);
+                entry.is_verified = it->is_verified;
                 known.erase(it);
             } else {
                 try {
@@ -317,7 +392,7 @@ static std::vector<std::shared_ptr<const common_prompt_checkpoint>> select_check
 }
 
 bool server_prompt_cache_disk::save(const server_prompt_cache_state & state) {
-    return save(state.prompt, state.data.main.size(), state.data.drft.size(), [&state](std::ofstream & out) {
+    return save(state.prompt, state.data.main.size(), state.data.drft.size(), [&state](server_cache_writer & out) {
         write_bytes(out, state.data.main.data(), state.data.main.size());
         write_bytes(out, state.data.drft.data(), state.data.drft.size());
         return out.good();
@@ -361,7 +436,7 @@ bool server_prompt_cache_disk::save(const server_prompt & prompt, size_t size_ma
         header.size_checkpoints += sizeof(server_cache_disk_checkpoint) + ckpt->data_tgt.size() + ckpt->data_dft.size() + ckpt->data_spec.size();
     }
 
-    const size_t size_file = sizeof(header) + header.size_tokens + header.size_main + header.size_drft + header.size_checkpoints;
+    const size_t size_file = sizeof(header) + header.size_tokens + header.size_main + header.size_drft + header.size_checkpoints + sizeof(uint64_t);
 
     if (limit_size > 0 && size_file > limit_size) {
         stats.n_skips_quota++;
@@ -391,12 +466,14 @@ bool server_prompt_cache_disk::save(const server_prompt & prompt, size_t size_ma
 
     std::error_code ec;
     {
-        std::ofstream out(path_tmp, std::ios::binary | std::ios::trunc);
+        server_cache_writer writer;
+        auto & out = writer.out;
+        out.open(path_tmp, std::ios::binary | std::ios::trunc);
 
-        write_bytes(out, &header, sizeof(header));
-        write_bytes(out, tokens_data.data(), tokens_data.size());
+        write_bytes(writer, &header, sizeof(header));
+        write_bytes(writer, tokens_data.data(), tokens_data.size());
 
-        if (!write_state(out) || !out.good()) {
+        if (!write_state(writer) || !out.good()) {
             SRV_ERR("failed to write the state to '%s'\n", path_tmp.string().c_str());
             out.close();
             fs::remove(path_tmp, ec);
@@ -412,14 +489,17 @@ bool server_prompt_cache_disk::save(const server_prompt & prompt, size_t size_ma
             ckpt_header.size_dft  = ckpt->data_dft.size();
             ckpt_header.size_spec = ckpt->data_spec.size();
 
-            write_bytes(out, &ckpt_header, sizeof(ckpt_header));
-            write_bytes(out, ckpt->data_tgt.data(), ckpt->data_tgt.size());
-            write_bytes(out, ckpt->data_dft.data(), ckpt->data_dft.size());
-            write_bytes(out, ckpt->data_spec.data(), ckpt->data_spec.size());
+            write_bytes(writer, &ckpt_header, sizeof(ckpt_header));
+            write_bytes(writer, ckpt->data_tgt.data(), ckpt->data_tgt.size());
+            write_bytes(writer, ckpt->data_dft.data(), ckpt->data_dft.size());
+            write_bytes(writer, ckpt->data_spec.data(), ckpt->data_spec.size());
         }
 
+        const uint64_t checksum = writer.digest();
+        write_bytes(writer, &checksum, sizeof(checksum));
+
         out.close();
-        if (!out.good()) {
+        if (!out.good() || !sync_file(path_tmp)) {
             SRV_ERR("failed to write '%s'\n", path_tmp.string().c_str());
             fs::remove(path_tmp, ec);
             return false;
@@ -438,6 +518,7 @@ bool server_prompt_cache_disk::save(const server_prompt & prompt, size_t size_ma
     entry.name   = name;
     entry.size   = size_file;
     entry.t_used = fs::last_write_time(path, ec);
+    entry.is_verified = true;
 
     // same as what refresh() reads from the file, a clone would also copy the media data
     llama_tokens packed(tokens_data.size() / sizeof(llama_token));
@@ -528,12 +609,41 @@ bool server_prompt_cache_disk::load(const server_tokens & tokens, size_t n_prefi
     return read(it, state, read_state);
 }
 
+bool server_prompt_cache_disk::verify(server_prompt_cache_disk_entry & entry) const {
+    if (entry.is_verified) {
+        return true;
+    }
+
+    std::ifstream in(dir / entry.name, std::ios::binary);
+    std::vector<char> buf(4*1024*1024);
+    server_cache_writer hash; // no file is open, only the hash is computed
+
+    uint64_t remaining = entry.size - sizeof(uint64_t);
+    while (remaining > 0) {
+        const size_t n = std::min<uint64_t>(remaining, buf.size());
+        read_bytes(in, buf.data(), n);
+        hash.write(buf.data(), n);
+        remaining -= n;
+    }
+
+    uint64_t checksum = 0;
+    read_bytes(in, &checksum, sizeof(checksum));
+    entry.is_verified = checksum == hash.digest();
+
+    return entry.is_verified;
+}
+
 bool server_prompt_cache_disk::read(entry_list::iterator it, server_prompt_cache_state & state, const read_fn & read_state) {
     server_prompt_cache_state res;
 
     const int64_t t_start = ggml_time_us();
 
     try {
+        // before anything is changed in the context: a damaged file must be a cache miss, not a damaged chat
+        if (!verify(*it)) {
+            throw std::runtime_error("wrong checksum");
+        }
+
         std::ifstream in(dir / it->name, std::ios::binary);
 
         server_prompt_cache_disk_entry cur;
