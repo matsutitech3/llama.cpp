@@ -490,10 +490,15 @@ llama_model_qwen4exp::graph::build_hc_mix(
 // rows after it. q125 (d131k): cropped first, the last layer's one-row tail went through the one-token engines and cost 80-114 ms
 // per ubatch (l_last-39; with LLAMA_FFN_HALF=0, 53 + 50 ms in hc_mix_engine-39 / ffn_out-39), vs ~10 ms for the layer's
 // FFN half on all 1024 rows
-static bool qwen4exp_crop_late(int64_t n_tokens) {
+// q126: d131k pp4096 408.3 -> 435.3 tok/s, greedy output identical; at d0 pp512 925.7 -> 894.6 (the cropped tail is cheap there), so
+// only from LLAMA_CROP_LATE_MIN cached + new cells (default 16384). Set per graph in the constructor (graph building is serial)
+static thread_local bool g_qwen4exp_crop_late = false;
+static bool qwen4exp_crop_late_decide(int64_t n_tokens, int64_t n_kv) {
     static const bool on = !(getenv("LLAMA_CROP_LATE") && atoi(getenv("LLAMA_CROP_LATE")) == 0);
-    return on && n_tokens > 4;
+    static const int64_t mn = getenv("LLAMA_CROP_LATE_MIN") ? atoll(getenv("LLAMA_CROP_LATE_MIN")) : 16384;
+    return on && n_tokens > 4 && n_kv >= mn;
 }
+static bool qwen4exp_crop_late(int64_t) { return g_qwen4exp_crop_late; }
 
 ggml_tensor * llama_model_qwen4exp::graph::build_hc_combine(
         ggml_tensor * residual,
@@ -563,6 +568,7 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
     GGML_ASSERT(hparams.n_embd_head_v() == hparams.n_embd_head_k());
 
     auto * inp = build_inp_mem_hybrid();
+    g_qwen4exp_crop_late = qwen4exp_crop_late_decide(n_tokens, (int64_t) inp->mctx->get_attn()->get_n_kv());
 
     // qwen4exp always builds llama_memory_hybrid_idx, so this downcast is safe
     // the indexer cache inside it is absent when the GGUF has no indexer tensors
