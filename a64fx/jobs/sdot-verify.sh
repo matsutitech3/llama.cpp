@@ -1748,6 +1748,49 @@ dsZx3)
       echo "   $e | $t: ${r:-failed} tok/s"
     done
   done ;;
+dsP0)
+  # Pipeline P0 (PIPELINE-PLAN.md), one node: (1) what MPI / IB tools the FX700 nodes have; (2) per-layer cost of one graph for
+  # stage balancing (a64fx/tools/tl-layers.py): pp ubatch (1024) at d4096 / d32768 / d131072 and decode at d4096 / d131072 ~30 min
+  echo "== MPI and IB tools"
+  for c in mpicc mpifcc mpirun mpiexec srun ib_write_bw ib_send_lat ibv_devinfo ibstat; do printf "   %-12s %s\n" $c "$(command -v $c || echo -)"; done
+  (module avail 2>&1 | tr -s ' ' '\n' | grep -iE 'mpi|ucx|fj' | sort -u | head -20 | tr '\n' ' ') 2>/dev/null | sed 's/^/   modules: /'; echo
+  srun --mpi=list 2>&1 | tr '\n' ' ' | sed 's/^/   srun --mpi=list: /'; echo
+  ls -d /opt/FJSV* /usr/mpi/* /opt/openmpi* /opt/hpcx* 2>/dev/null | head -8 | sed 's/^/   /'
+  ibv_devinfo 2>/dev/null | grep -E "hca_id|state|active_mtu|link_layer" | head -6 | sed 's/^/   /'
+  D=/tmp/dsp0-$$; mkdir -p $D
+  for spec in "pp 4096" "pp 32768" "pp 131072" "tg 4096" "tg 131072"; do set -- $spec; d=$2; rm -f $D/tl.csv
+    if [ $1 = pp ]; then k=$((d / 1024 + 1)); t="-p 2048 -n 0"; else k=$((d / 1024 + 3)); t="-p 0 -n 8"; fi
+    env GGML_SDOT_NUMA_MOVE=1 GGML_TL=$k GGML_TL_FILE=$D/tl.csv timeout -s KILL 2400 $BENCH $t -d $d -ub 1024 -r 1 --no-warmup -o jsonl > /dev/null 2> $D/be
+    echo "== $1 at depth $d (graph $k)"
+    [ -s $D/tl.csv ] && python3 a64fx/tools/tl-layers.py $D/tl.csv || { echo "   no timeline"; tail -n 3 $D/be | sed 's/^/      /'; }
+  done
+  rm -rf $D ;;
+dsP1)
+  # Pipeline P0, two nodes: point-to-point latency / bandwidth 8 B .. 64 MiB between two FX700 nodes (stage boundary: a 1024-token
+  # ubatch of the hc residual is tens of MiB, a decode token tens of KiB). MPI ping-pong if mpicc and srun --mpi work, else
+  # perftest (ib_send_lat / ib_write_bw) between the two nodes                                                       ~10 min
+  D=$HOME/dsp1-$$; mkdir -p $D
+  scontrol show hostnames "$SLURM_JOB_NODELIST" | tr '\n' ' ' | sed 's/^/   nodes: /'; echo
+  if command -v mpicc > /dev/null; then
+    mpicc -O2 -o $D/pp a64fx/tools/mpi-pingpong.c > $D/cc 2>&1 && echo "   mpicc OK" || { echo "   mpicc failed:"; tail -n 5 $D/cc | sed 's/^/      /'; }
+    for m in pmix pmi2 none; do
+      [ -x $D/pp ] || break
+      echo "== srun --mpi=$m"
+      timeout 300 srun --mpi=$m -N 2 --ntasks-per-node=1 $D/pp > $D/o 2>&1; tail -n 16 $D/o | sed 's/^/   /'
+      grep -q "GB/s" $D/o && break
+    done
+  else echo "   no mpicc"; fi
+  if command -v ib_write_bw > /dev/null; then
+    H1=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | sed -n 1p)
+    for t in ib_send_lat ib_write_bw; do
+      echo "== $t (server ${H1}, client on the second node)"
+      srun -N 1 -n 1 -w $H1 timeout 120 $t -a -F > $D/s 2>&1 &
+      sleep 3
+      srun -N 1 -n 1 -x $H1 timeout 120 $t -a -F $H1 > $D/c 2>&1; wait
+      grep -E "^ +[0-9]+ " $D/c | awk '{print "   " $0}' | head -24
+    done
+  else echo "   no perftest"; fi
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
@@ -3656,7 +3699,7 @@ dsVC)
   # prompt leaves the slot's tokens at the previous assistant turn). Per turn: prompt tokens computed vs reused, prefill ms,
   # decode tok/s. Arms: checkpoints off / on / on + n-gram then MTP d3. Replies compared with the checkpoints-off run (greedy:
   # equal up to the model's rounding sensitivity)                                                                          ~9 min
-  [ -x $B/bin/llama-server ] || { echo "llama-server not built; build log:"; grep -E "error|Error|No rule|reconfigure|built" $HOME/sdot-build-server.log 2>/dev/null | head -12 | sed 's/^/   /'; exit 0; }
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built; build log:"; grep -E "error|Error|No rule|reconfigure|built" $(ls -t $HOME/sdot-build-server*.log 2>/dev/null | head -n 1) 2>/dev/null | head -12 | sed 's/^/   /'; exit 0; }
   [ -n "$SD" ] || { echo "no node-local stage dir"; exit 0; }
   mkdir -p "$SD/full"; echo "== staging"; ML=$(stage_full "$M"); MTL=$(stage_full "$MT"); [ -n "$ML" ] || { echo "target missing"; exit 0; }
   D=/tmp/dsvc-$$; mkdir -p $D; head -c 7000 README.md > $D/sys.txt

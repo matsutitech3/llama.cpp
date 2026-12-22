@@ -1,6 +1,7 @@
 # Pipeline-parallel Qwen4-35B-A3B for Fugaku: plan (branch a64fx-pipe)
 
-Status: plan only. The branch `a64fx-pipe` starts at a64fx-base 5167b63 and stays unused until the single-node work
+Status: P0 started 2026-12-23 in parallel with single-node work (two autoloop lanes: "q2NN @pipe <parts>" builds ~/llama-pipe
+from branch a64fx-pipe as pipe-* jobs, independent of the sdot-* lane). Earlier status: plan only. The branch `a64fx-pipe` starts at a64fx-base 5167b63 and stays unused until the single-node work
 pauses. a64fx-base (production single-node server) is never changed by pipeline work: generic fixes go base -> pipe by
 rebase, pipe-only code never merges back until it beats the single-node service on every metric below.
 

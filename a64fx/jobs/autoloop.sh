@@ -27,7 +27,7 @@ setup_res() {
 
 # only this loop's own jobs (all named sdot-*): other loops on the account (FP8 Part 3 p3-*, the threadpool effort tp-*) must not
 # hold back the next queue entry
-jobs_active() { squeue -u "$USER" -h -o '%j' 2>/dev/null | grep -c '^sdot-' ; }
+jobs_active() { squeue -u "$USER" -h -o '%j' 2>/dev/null | grep -c "^${1:-sdot}-" ; }   # per lane: sdot-* (base), pipe-* (pipe)
 
 push_res() {   # commit whatever changed and push; a failed push is retried next round (the commit stays)
     cd "$RES" || return
@@ -71,30 +71,41 @@ one_round() {
     done
     [ $changed = 1 ] && push_res "results $(date '+%F %T')"
 
-    # 2. when idle: update the repo and submit new queue entries
-    act=$(jobs_active)
-    if [ "$act" = 0 ]; then
-        git fetch -q origin a64fx-base && git merge -q --ff-only origin/a64fx-base >/dev/null 2>&1
-        local q=a64fx/jobs/autoqueue.txt
-        if [ -f $q ]; then
-            while read -r tag parts; do
-                [ -z "$tag" ] && continue
-                case "$tag" in \#*) continue ;; esac
-                [ -f "$ST/sub-$tag" ] && continue
-                local out; out=$(PARTS="$parts" bash a64fx/jobs/submit-verify.sh 2>&1 | tail -n 1)
-                case "$out" in build=*) ;; *) log "submit $tag failed: $out"; continue ;; esac
-                echo "$out" > "$ST/sub-$tag"; git rev-parse --short=7 HEAD > "$ST/commit-$tag"
-                log "submitted $tag: $out"
-                break   # one entry at a time: its parts run in parallel; the next waits for idle again
-            done < $q
-        fi
-    fi
+    # 2. two lanes, each submitting its next entry when its own jobs are done: entries "<tag> <part> ..." build ~/llama-sdot
+    #    (branch a64fx-base, jobs sdot-*); entries "<tag> @pipe <part> ..." build ~/llama-pipe (branch a64fx-pipe, jobs pipe-*).
+    #    The queue file is read from a64fx-base in both cases
+    git fetch -q origin a64fx-base
+    if [ "$(jobs_active sdot)" = 0 ]; then git merge -q --ff-only origin/a64fx-base >/dev/null 2>&1; fi
+    local q=a64fx/jobs/autoqueue.txt
+    [ -f $q ] || q=/dev/null
+    git show origin/a64fx-base:a64fx/jobs/autoqueue.txt > "$ST/queue.txt" 2>/dev/null || cp $q "$ST/queue.txt"
+    local lane
+    for lane in sdot pipe; do
+        [ "$(jobs_active $lane)" = 0 ] || continue
+        while read -r tag parts; do
+            [ -z "$tag" ] && continue
+            case "$tag" in \#*) continue ;; esac
+            [ -f "$ST/sub-$tag" ] && continue
+            case "$parts" in @pipe\ *) [ $lane = pipe ] || continue; parts=${parts#@pipe } ;; *) [ $lane = sdot ] || continue ;; esac
+            local src=$REPO
+            if [ $lane = pipe ]; then
+                src=$HOME/llama-pipe
+                [ -d "$src/.git" ] || git clone -q --branch a64fx-pipe "$(git -C "$REPO" remote get-url origin)" "$src" || { log "clone of a64fx-pipe failed"; break; }
+                git -C "$src" fetch -q origin a64fx-pipe && git -C "$src" reset -q --hard origin/a64fx-pipe
+            fi
+            local out; out=$(cd "$src" && SRC="$src" JOBPFX=$lane PARTS="$parts" bash a64fx/jobs/submit-verify.sh 2>&1 | tail -n 1)
+            case "$out" in build=*) ;; *) log "submit $tag failed: $out"; continue ;; esac
+            echo "$out" > "$ST/sub-$tag"; git -C "$src" rev-parse --short=7 HEAD > "$ST/commit-$tag"
+            log "submitted $tag ($lane): $out"
+            break   # one entry per lane at a time: its parts run in parallel; the lane's next entry waits for it
+        done < "$ST/queue.txt"
+    done
 
     # 3. heartbeat every ~6 minutes
     local now; now=$(date +%s)
     local last; last=$(cat "$ST/hb" 2>/dev/null || echo 0)
     if [ $((now - last)) -ge 360 ]; then
-        { echo "time    $(date '+%F %T')"; echo "host    $(hostname -s)"; echo "head    $(git -C "$REPO" rev-parse --short=7 HEAD)";
+        { echo "time    $(date '+%F %T')"; echo "host    $(hostname -s)"; echo "head    $(git -C "$REPO" rev-parse --short=7 HEAD)"; echo "pipe    $(git -C $HOME/llama-pipe rev-parse --short=7 HEAD 2>/dev/null || echo none)";
           echo "queue:"; squeue -u "$USER" -o '%.10i %.9P %.20j %.2t %.10M %R' 2>/dev/null; } > "$RES/status.txt"
         echo "$now" > "$ST/hb"
         push_res "heartbeat $(date '+%F %T')"
