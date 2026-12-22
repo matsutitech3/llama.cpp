@@ -1647,6 +1647,19 @@ dsZr)
   sp=$( [ -s $D/tl.csv ] && python3 -c "r=[l.split(',') for l in open('$D/tl.csv') if l[0].isdigit()]; print('%.2f' % ((max(float(x[11]) for x in r)-min(float(x[9]) for x in r))/1000))" || echo NA)
   echo "   C decode @ d$d: graph $sp ms | $(grep -E 'Major' $D/tv | sed 's/.*: //') major faults | $(grep -E 'Maximum resident' $D/tv | sed 's/.*: //') kB peak"
   rm -rf $D ;;
+dsZs)
+  # Compute buffers locked too (LLAMA_MLOCK_COMPUTE=1), repack buffer not: does decode at d131k return to ~15 ms (q122 memory
+  # modules only: 20.9 ms, 33k major faults) without the short-context loss (q121 all buffers: tg64 93.8; q122 scoped: 98.9)?
+  # tg64 d0 -r 3, pp4096 -r 2, then decode @ d131072 timeline                                                         ~20 min
+  for t in "-p 0 -n 64 -r 3" "-p 4096 -n 0 -ub 1024 -r 2"; do
+    r=$(env GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 LLAMA_MLOCK_COMPUTE=1 timeout -s KILL 1500 $BENCH0 -lm mlock $t -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]")
+    echo "   memory + compute locked | $t: ${r:-failed} tok/s"
+  done
+  D=/tmp/dszs2-$$; mkdir -p $D; d=131072; k=$((d / 1024 + 3))
+  /usr/bin/time -v -o $D/tv env GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 LLAMA_MLOCK_COMPUTE=1 GGML_TL=$k GGML_TL_FILE=$D/tl.csv timeout -s KILL 2400 $BENCH0 -lm mlock -p 0 -n 32 -d $d -ub 1024 -r 1 --no-warmup -o jsonl > /dev/null 2> $D/be
+  sp=$( [ -s $D/tl.csv ] && python3 -c "r=[l.split(',') for l in open('$D/tl.csv') if l[0].isdigit()]; print('%.2f' % ((max(float(x[11]) for x in r)-min(float(x[9]) for x in r))/1000))" || echo NA)
+  echo "   decode @ d$d: graph $sp ms | $(grep -E 'Major' $D/tv | sed 's/.*: //') major faults | $(grep -E 'Maximum resident' $D/tv | sed 's/.*: //') kB peak"
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
