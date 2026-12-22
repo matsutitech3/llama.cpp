@@ -1,0 +1,39 @@
+== node fx20.cloud.r-ccs.riken.jp part dsZy commit 8d23146 pipequeue: p002 dsP2 (pipeline P1 stage equality on a64fx-pipe 21f5be205
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx20-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:20:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_20:50:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 906189 s ago)
+== stage: untimed load took 46 s
+== launch 1
+   A turn 1     prompt  15228 (cached      0) processed  15228 in   24.01 s | wall   24.6 s
+   A turn 2     prompt  16301 (cached  15275) processed   1026 in    2.15 s | wall    2.7 s
+   B 16k        prompt  15121 (cached      0) processed  15121 in   23.91 s | wall   24.6 s
+   C 16k        prompt  18717 (cached      0) processed  18717 in   29.78 s | wall   31.1 s
+   D 16k        prompt  16583 (cached      0) processed  16583 in   26.38 s | wall   27.7 s
+   SIGTERM -> exit in 2.7 s
+   srv  server_promp: prompt cache SSD tier: /tmp/satoshi.matsuoka/llama-stage/pcache-persist, limit 65536 MiB, persistent (kept across launches after di
+   srv     disk_open: prompt cache: SSD tier opened 0 entries (0 tokens, 0 MiB) from earlier launches; removed 0 interrupted writes, 0 damaged files; 0 f
+   srv  evict_oldest:  - prompt cache: 16348 tokens (463.0 MiB) moved to SSD in 0.55 s (463 MiB on SSD)
+   srv  evict_oldest:  - prompt cache: 15168 tokens (434.1 MiB) moved to SSD in 0.52 s (897 MiB on SSD)
+   srv  evict_oldest:  - prompt cache: 18764 tokens (522.1 MiB) moved to SSD in 0.62 s (1419 MiB on SSD)
+   srv  ~server_prom: prompt cache: 1 RAM entries written to SSD at shutdown
+   112  08:36:48  .
+   4096  08:34:11  ..
+   0  08:34:54  .lock
+   547496652  08:36:47  pc-009eed23f3e5310d.bin
+   485518796  08:35:47  pc-c680b873a0b06b23.bin
+   455250060  08:36:18  pc-cc340475f0953705.bin
+== between launches: stale tmp + one byte flipped in the newest .bin
+   flipped byte 364997768 of pc-009eed23f3e5310d.bin (547496652 bytes)
+== launch 2
+   srv     disk_open: prompt cache: SSD tier opened 3 entries (50280 tokens, 1419 MiB) from earlier launches; removed 1 interrupted writes, 0 damaged files; 0 files of another model or config left alone
+   A turn 3     prompt  17290 (cached  16348) processed    942 in    2.72 s | wall    4.3 s
+   D turn 2     prompt  16642 (cached      0) processed  16642 in   30.05 s | wall   30.8 s
+   B turn 2     prompt  15180 (cached  15168) processed     12 in    0.37 s | wall    3.1 s
+   E 16k (new)  prompt  16141 (cached      0) processed  16141 in   28.76 s | wall   30.2 s
+   warning: failed to mlock 377094144-byte buffer (after previously locking 0 bytes): Cannot allocate memory
+   load_tensors: dropped the model files' page cache; kswapd scanned 0 pages in 0.30 s after the load
+   srv          load: slot 0: prompt cache restored 16348 tokens (463.0 MiB) from SSD in 0.82 s
+   srv          load: slot 2: prompt cache restored 15168 tokens (434.1 MiB) from SSD in 0.80 s
+== done
