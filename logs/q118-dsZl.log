@@ -1,0 +1,59 @@
+== node fx20.cloud.r-ccs.riken.jp part dsZl commit a53f550 q118 dsZl: prefill profile at d131k after LI-TB (op table, top nodes, ps
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx20-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:20:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_20:50:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 855173 s ago)
+== stage: untimed load took 44 s
+   pp4096 @ d131072: 382.6 tok/s
+   FA_PSPARSE: Nkv 123904 N 1024: thread 0 units 5, mean union 5569 keys (4.5% of Nkv)
+   FA_PSPARSE: Nkv 124928 N 1024: thread 0 units 5, mean union 5550 keys (4.4% of Nkv)
+   FA_PSPARSE: Nkv 125952 N 1024: thread 0 units 6, mean union 5409 keys (4.3% of Nkv)
+   FA_PSPARSE: Nkv 126976 N 1024: thread 0 units 5, mean union 5469 keys (4.3% of Nkv)
+   FA_PSPARSE: Nkv 128000 N 1024: thread 0 units 5, mean union 5774 keys (4.5% of Nkv)
+   FA_PSPARSE: Nkv 129024 N 1024: thread 0 units 5, mean union 5341 keys (4.1% of Nkv)
+   FA_PSPARSE: Nkv 130048 N 1024: thread 0 units 6, mean union 5490 keys (4.2% of Nkv)
+   FA_PSPARSE: Nkv 131072 N 1024: thread 0 units 5, mean union 5586 keys (4.3% of Nkv)
+   FA_PSPARSE: Nkv 132096 N 1024: thread 0 units 5, mean union 5706 keys (4.3% of Nkv)
+   FA_PSPARSE: Nkv 133120 N 1024: thread 0 units 6, mean union 5606 keys (4.2% of Nkv)
+   FA_PSPARSE: Nkv 134144 N 1024: thread 0 units 6, mean union 5343 keys (4.0% of Nkv)
+   FA_PSPARSE: Nkv 135168 N 1024: thread 0 units 5, mean union 5518 keys (4.1% of Nkv)
+   graph span 2232.49 ms, nodes (thread 0) 1876
+   FLASH_ATTN_EXT       n=  10 comp    641.86  wait    67.28 ms  (31.8%)
+   LIGHTNING_INDEXER    n=  10 comp    308.16  wait    32.70 ms  (15.3%)
+   MUL_MAT              n= 310 comp    322.72  wait    12.37 ms  (15.0%)
+   MUL_MAT_ID           n=  78 comp    252.41  wait    19.06 ms  (12.2%)
+   CUSTOM               n=  80 comp    209.00  wait     5.01 ms  ( 9.6%)
+   GATED_DELTA_NET      n=  30 comp    124.06  wait     7.14 ms  ( 5.9%)
+   DCONV_CAUSAL         n=  31 comp     23.05  wait    18.84 ms  ( 1.9%)
+   ADD                  n= 338 comp     15.53  wait    16.68 ms  ( 1.4%)
+   MUL                  n= 113 comp     10.20  wait    16.50 ms  ( 1.2%)
+   DSV4_HC_POST_X       n=  79 comp     21.13  wait     3.67 ms  ( 1.1%)
+   TOP_K                n=  10 comp     17.89  wait     2.17 ms  ( 0.9%)
+   TOP_K_MASK           n=  10 comp     18.19  wait     1.12 ms  ( 0.9%)
+   slowest nodes (by slowest thread):
+     #1701  FLASH_ATTN_EXT     node_1701                    256,16,1024      f32    max    87.20 ms (t11), 48 threads > 5 us
+     #2973  FLASH_ATTN_EXT     node_2973                    256,16,1024      f32    max    85.27 ms (t31), 48 threads > 5 us
+     #1277  FLASH_ATTN_EXT     node_1277                    256,16,1024      f32    max    85.05 ms (t23), 48 threads > 5 us
+     #853   FLASH_ATTN_EXT     node_853                     256,16,1024      f32    max    82.17 ms (t44), 48 threads > 5 us
+     #4259  CUSTOM             l_last-39                    2048,4,1         f32    max    79.78 ms (t47), 48 threads > 5 us
+     #429   FLASH_ATTN_EXT     node_429                     256,16,1024      f32    max    75.88 ms (t18), 48 threads > 5 us
+     #2125  FLASH_ATTN_EXT     node_2125                    256,16,1024      f32    max    75.72 ms (t33), 48 threads > 5 us
+     #2549  FLASH_ATTN_EXT     node_2549                    256,16,1024      f32    max    67.13 ms (t36), 48 threads > 5 us
+     #3397  FLASH_ATTN_EXT     node_3397                    256,16,1024      f32    max    57.31 ms (t34), 48 threads > 5 us
+     #4245  FLASH_ATTN_EXT     node_4245                    256,16,1024      f32    max    50.15 ms (t40), 48 threads > 5 us
+     #3821  FLASH_ATTN_EXT     node_3821                    256,16,1024      f32    max    43.21 ms (t31), 48 threads > 5 us
+     #3817  LIGHTNING_INDEXER  indexer_score-35             33344,1024,1     f32    max    34.16 ms (t47), 48 threads > 5 us
+     #2545  LIGHTNING_INDEXER  indexer_score-23             33344,1024,1     f32    max    34.16 ms (t47), 48 threads > 5 us
+     #849   LIGHTNING_INDEXER  indexer_score-7              33344,1024,1     f32    max    34.13 ms (t47), 48 threads > 5 us
+     #425   LIGHTNING_INDEXER  indexer_score-3              33344,1024,1     f32    max    34.11 ms (t47), 48 threads > 5 us
+     #3393  LIGHTNING_INDEXER  indexer_score-31             33344,1024,1     f32    max    34.11 ms (t47), 48 threads > 5 us
+     #2969  LIGHTNING_INDEXER  indexer_score-27             33344,1024,1     f32    max    34.10 ms (t47), 48 threads > 5 us
+     #1273  LIGHTNING_INDEXER  indexer_score-11             33344,1024,1     f32    max    34.06 ms (t47), 48 threads > 5 us
+     #2121  LIGHTNING_INDEXER  indexer_score-19             33344,1024,1     f32    max    34.02 ms (t47), 48 threads > 5 us
+     #4241  LIGHTNING_INDEXER  indexer_score-39             33344,1024,1     f32    max    34.00 ms (t47), 48 threads > 5 us
+     #1697  LIGHTNING_INDEXER  indexer_score-15             33344,1024,1     f32    max    33.97 ms (t47), 48 threads > 5 us
+     #57    GATED_DELTA_NET    node_57                      4096,1152,1      f32    max    11.49 ms (t24), 48 threads > 5 us
+     #206   GATED_DELTA_NET    node_206                     4096,1152,1      f32    max     8.03 ms (t24), 48 threads > 5 us
+     #527   GATED_DELTA_NET    node_527                     4096,1152,1      f32    max     7.25 ms (t24), 48 threads > 5 us
+== done
