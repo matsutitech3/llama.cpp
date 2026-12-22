@@ -673,7 +673,7 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
         const svbool_t p = svptrue_b32();
         const v_f32 ninf = svdup_n_f32(-INFINITY), zero = svdup_n_f32(0.0f);
         static const bool plog = getenv("GGML_FA_PSPARSE_LOG") && atoi(getenv("GGML_FA_PSPARSE_LOG")) != 0;
-        int64_t ulive = 0, uunits = 0;
+        int64_t ulive = 0, uunits = 0, u1 = 0, u2 = 0;
         if (ith == 0) next.store(0, std::memory_order_relaxed);
         ggml_barrier(params->threadpool);
         for (int64_t i = next.fetch_add(1, std::memory_order_relaxed); i < nqb; i = next.fetch_add(1, std::memory_order_relaxed)) {
@@ -692,6 +692,13 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
                 nk += (int64_t) svcntp_b32(pj, live);
             }
             ulive += nk; uunits++;
+            if (plog && ith == 0 && qn == QB) {
+                // diagnosis: visible keys of one query and union of a query pair, vs the QB-block union nk
+                for (int64_t j = 0; j < Nkv; j++) {
+                    const bool a = mrows[0][j] != 0xFC00, b = QB > 1 && mrows[1][j] != 0xFC00;
+                    u1 += a; u2 += a || b;
+                }
+            }
             for (int64_t kvh = 0; kvh < Hkv; kvh++) {
                 for (int r = 0; r < 32; r++) {
                     if (r < nrow) {
@@ -763,8 +770,10 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
         }
         if (plog && ith == 0 && uunits) {
             static int calls = 0;
-            if (calls++ % 10 == 0) fprintf(stderr, "FA_PSPARSE: Nkv %lld N %lld: thread 0 units %lld, mean union %.0f keys (%.1f%% of Nkv)\n",
-                                             (long long) Nkv, (long long) N, (long long) uunits, (double) ulive / uunits, 100.0 * ulive / uunits / Nkv);
+            if (calls++ % 10 == 0) fprintf(stderr, "FA_PSPARSE: Nkv %lld N %lld: thread 0 units %lld, mean union %.0f keys (%.1f%% of Nkv); "
+                                             "per query %.0f, per query pair %.0f\n",
+                                             (long long) Nkv, (long long) N, (long long) uunits, (double) ulive / uunits, 100.0 * ulive / uunits / Nkv,
+                                             (double) u1 / uunits, (double) u2 / uunits);
         }
         return;
     }

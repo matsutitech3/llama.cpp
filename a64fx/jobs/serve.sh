@@ -17,14 +17,15 @@
 #   stop:    scancel -n srv-qwen4
 set -u
 SRC=$HOME/llama-sdot; B=$SRC/build-sdot; M=${MODEL:-$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf}
-MIN=${SERVE_MIN:-30}; CTX=${CTX:-262144}; NPAR=${PARALLEL:-4}; CRAM=${CACHE_RAM:-1024}; CKPT=${CTX_CKPT:-4}; CDISK=${CACHE_DISK_MIB:-131072}; PORT=${PORT:-$((20000 + RANDOM % 10000))}
+MIN=${SERVE_MIN:-30}; CTX=${CTX:-196608}; NPAR=${PARALLEL:-4}; CRAM=${CACHE_RAM:-1024}; CKPT=${CTX_CKPT:-4}; CDISK=${CACHE_DISK_MIB:-131072}; PORT=${PORT:-$((20000 + RANDOM % 10000))}
 INFO=$HOME/srv-qwen4.info; LOG=$HOME/srv-qwen4-${SLURM_JOB_ID:-x}.log
 exec > "$LOG" 2>&1
 export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores OMP_WAIT_POLICY=active GGML_SDOT_Q4=1 GGML_SDOT_NUMA_MOVE=1
 unset LLAMA_ARG_LOAD_MODE
-# q116 dsZT: weights + KV locked at -c 262144 is OOM-killed on the first request (28.7 GB idle). Lock the weights only (-lm mlock)
-# until a smaller locked footprint is verified (dsZk: everything locked at 196608). GGML_MLOCK_BUFFERS=64 to lock KV/compute too.
-export GGML_MLOCK_BUFFERS=${GGML_MLOCK_BUFFERS:--1}
+# Lock the KV cache and compute buffers too, at -c 196608 (q117): dsZk (all locked, 196608) 120k prompt 588 tok/s, decode at 120k
+# 66.4 tok/s, RSS 27.7 GB; dsZT (weights only, 262144) 531 tok/s, 15.8 tok/s; q116: all locked at 262144 is OOM-killed.
+# CTX=262144 needs GGML_MLOCK_BUFFERS=-1 (KV unlocked: decode at depth degrades).
+export GGML_MLOCK_BUFFERS=${GGML_MLOCK_BUFFERS:-64}
 echo "starting on $(hostname -f) at $(date '+%F %T'), job ${SLURM_JOB_ID:-?}" > "$INFO"
 
 pick_stage_dir() {   # node-local NVMe (same rule as sdot-verify.sh)
