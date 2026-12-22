@@ -1,0 +1,10 @@
+== node fx20.cloud.r-ccs.riken.jp part dsZi commit ded360b dsZT: weights locked too (-lm mlock, as serve.sh); q115's dsZT had mmap 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx20-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:20:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_20:50:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 850163 s ago)
+== stage: untimed load took 46 s
+   pp4096 @ d131072 GGML_LI_TB=0: 327.4 tok/s | ubatch 2707.5 ms, indexer 819.0 ms
+   pp4096 @ d131072 GGML_LI_TB=1: 391.4 tok/s | ubatch 2260.4 ms, indexer 340.8 ms
+== done
