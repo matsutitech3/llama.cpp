@@ -9424,6 +9424,80 @@ static void ggml_compute_forward_top_k_f32(
         return;
     }
 
+    // decode rows (fewer rows than threads, long): the quick path's full scan split over the threads. Every thread derives the
+    // same sample threshold, collects its slice's candidates in index order, and thread 0 runs the quick path's select on their
+    // concatenation, the same input in the same order: the same result. If the quick path would fall through (fewer than k
+    // candidates or a tie at the k-th value), thread 0 runs the single-thread path. GGML_TOPK_PSCAN=0: off. dsZX: TOP_K about
+    // 2.2 ms of a 15 ms decode token at d131k on one thread
+    static const bool pscan_on = !(getenv("GGML_TOPK_PSCAN") && atoi(getenv("GGML_TOPK_PSCAN")) == 0);
+    static const bool fast_on0 = [] { const char * e = getenv("GGML_CPU_TOPK_FAST"); return !(e && e[0] == '0'); }();
+    static const bool quick_on0 = !(getenv("GGML_TOPK_QUICK") && atoi(getenv("GGML_TOPK_QUICK")) == 0);
+    if (pscan_on && fast_on0 && quick_on0 && nth > 1 && nr < nth && ne00 >= 16384 && (int64_t) top_k * 4 <= ne00 && nb00 == sizeof(float)) {
+        const int64_t csz = (ne00 + nth - 1) / nth;
+        int32_t * base = (int32_t *) params->wdata;
+        int32_t * cnt  = base;                                   // [nth] candidate counts (padded to a cache line each)
+        int32_t * area = base + 16 * nth;                        // [nth][csz] candidates
+        for (int64_t i = 0; i < nr; i++) {
+            const float * x = (float *)((char *) src0->data + i*nb01);
+            constexpr int S2 = 256;
+            const int64_t step2 = ne00 / S2;
+            float smp2[S2];
+            for (int j = 0; j < S2; ++j) { const float v = x[j * step2 + (j & 1)]; smp2[j] = v == v ? v : -INFINITY; }
+            int r2 = (int) std::ceil((double) top_k * S2 / (double) ne00 * 1.25);
+            r2 = std::min(std::max(r2, 1), S2 - 1);
+            std::nth_element(smp2, smp2 + r2, smp2 + S2, std::greater<float>());
+            const float t2 = smp2[r2];
+            const int64_t c0 = std::min<int64_t>(ne00, csz * ith), c1 = std::min<int64_t>(ne00, csz * (ith + 1));
+            int32_t * my = area + csz * ith;
+            int m = 0;
+            if (t2 > -INFINITY) for (int64_t j = c0; j < c1; ++j) { my[m] = (int32_t) j; m += x[j] >= t2; }
+            cnt[16 * ith] = m;
+            ggml_barrier(params->threadpool);
+            if (ith == 0) {
+                int32_t * dst_data = (int32_t *)((char *) dst->data + i*nb1);
+                bool done = false;
+                if (t2 > -INFINITY) {
+                    int mt = 0;
+                    for (int t = 0; t < nth; t++) mt += cnt[16 * t];
+                    if (mt >= top_k) {
+                        thread_local std::vector<uint64_t> pq;
+                        pq.resize(mt);
+                        int o = 0;
+                        for (int t = 0; t < nth; t++) {
+                            const int32_t * a = area + csz * t;
+                            for (int q = 0; q < cnt[16 * t]; q++) {
+                                float v = x[a[q]];
+                                if (v == 0.0f) v = 0.0f;
+                                uint32_t u; memcpy(&u, &v, 4);
+                                u = (u & 0x80000000u) ? ~u : (u | 0x80000000u);
+                                pq[o++] = ((uint64_t) u << 32) | (uint32_t) ~(uint32_t) a[q];
+                            }
+                        }
+                        if (mt > top_k) std::nth_element(pq.begin(), pq.begin() + (top_k - 1), pq.end(), std::greater<uint64_t>());
+                        const uint32_t vk = mt > top_k ? (uint32_t) (pq[top_k - 1] >> 32) : 0;
+                        int ge = 0;
+                        if (mt > top_k) for (int q = 0; q < mt; ++q) ge += (uint32_t) (pq[q] >> 32) >= vk;
+                        if (mt == top_k || ge == top_k) {
+                            for (int q = 0; q < top_k; ++q) dst_data[q] = (int32_t) ~(uint32_t) pq[q];
+                            done = true;
+                        }
+                    }
+                }
+                if (!done) {
+                    int32_t * tmp0 = area;   // the slices are no longer needed
+                    if (!ggml_top_k_row_fast(x, ne00, top_k, dst_data, tmp0)) {
+                        for (int64_t j = 0; j < ne00; j++) tmp0[j] = j;
+                        std::nth_element(tmp0, tmp0 + top_k, tmp0 + ne00, cmp_top_k{x});
+                        std::copy(tmp0, tmp0 + top_k, dst_data);
+                        if (top_k > 1) std::swap(dst_data[0], dst_data[1]);
+                    }
+                }
+            }
+            ggml_barrier(params->threadpool);
+        }
+        return;
+    }
+
     int32_t * tmp = (int32_t *) params->wdata + (ne00 + CACHE_LINE_SIZE_F32) * ith;
 
     for (int64_t i = ith; i < nr; i += nth) {

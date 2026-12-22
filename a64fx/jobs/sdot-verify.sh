@@ -1856,6 +1856,38 @@ PYEOF
   grep -E "restored|hash mismatch|dropped|failed" $D/srv2.log | sed 's/^[0-9.]* [IWE] //' | cut -c1-150 | sed 's/^/   /'
   kill -TERM $spid; wait $spid 2>/dev/null
   rm -rf $D $PC ;;
+dsZz)
+  # Decode at depth: LI-D4 (decode indexer, head dim in the lanes, GGML_LI_DEC4) + parallel decode top-k scan (GGML_TOPK_PSCAN),
+  # both default on, vs both off. test-topk / test-li correctness + bench, then decode graph span and indexer / TOP_K ms from the
+  # timeline at d4096 and d131072, and a greedy 64-token continuation compared between on and off                   ~35 min
+  echo "   test-topk: $(timeout -s KILL 600 $B/test-topk 2>&1 | grep -cE ': OK') OK, $(timeout -s KILL 600 $B/test-topk 2>&1 | grep -cE 'FAIL') FAIL"
+  TOPK_BENCH=200 timeout -s KILL 600 $B/test-topk 2>&1 | grep -E "BENCH n=(131072|33344)" | sed 's/^/   PSCAN=1 /'
+  GGML_TOPK_PSCAN=0 TOPK_BENCH=200 timeout -s KILL 600 $B/test-topk 2>&1 | grep -E "BENCH n=(131072|33344)" | sed 's/^/   PSCAN=0 /'
+  echo "   test-li: $(timeout -s KILL 600 $B/test-li 2>&1 | grep -E 'ALL OK|FAIL' | head -n 3 | tr '\n' ' ')"
+  D=/tmp/dszz-$$; mkdir -p $D
+  for d in 4096 131072; do k=$((d / 1024 + 3))
+    for x in 1 0; do rm -f $D/tl.csv
+      env GGML_SDOT_NUMA_MOVE=1 GGML_LI_DEC4=$x GGML_TOPK_PSCAN=$x GGML_TL=$k GGML_TL_FILE=$D/tl.csv timeout -s KILL 2400 $BENCH -p 0 -n 32 -d $d -ub 1024 -r 1 --no-warmup -o jsonl > /dev/null 2> $D/be
+      [ -s $D/tl.csv ] && python3 - $D/tl.csv $d $x <<'PYEOF' || echo "   no timeline d$d"
+import sys
+r=[l.split(',') for l in open(sys.argv[1]) if l[0].isdigit()]
+sp=(max(float(x[11]) for x in r)-min(float(x[9]) for x in r))/1000
+def op(n): return sum(float(x[11])-float(x[9]) for x in r if x[0]=='0' and x[2]==n)/1000
+print("   decode @ d%s DEC4+PSCAN=%s: %.2f ms per token | LIGHTNING_INDEXER %.2f ms, TOP_K %.2f ms, FA %.2f ms" % (sys.argv[2], sys.argv[3], sp, op('LIGHTNING_INDEXER'), op('TOP_K'), op('FLASH_ATTN_EXT')))
+PYEOF
+    done
+  done
+  cat README.md docs/*.md 2>/dev/null | head -c 10000 > $D/p.txt
+  for x in 1 0; do env GGML_SDOT_NUMA_MOVE=1 GGML_LI_DEC4=$x GGML_TOPK_PSCAN=$x timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm mlock -c 8192 -b 2048 -ub 1024 -f $D/p.txt -n 64 --temp 0 --top-k 1 -no-cnv 2>/dev/null | tail -c 400 > $D/out$x; done
+  cmp -s $D/out0 $D/out1 && echo "   greedy continuation (d~3k): identical" || echo "   greedy continuation differs (summation order of LI-D4)"
+  rm -rf $D ;;
+dsZz2)
+  # Long-prefill ubatch size at depth: pp4096 @ d131072 with -ub 512 / 1024 / 2048 (larger ubatches amortize weight reads in the
+  # expert matmuls; the indexer and sparse FA work per query is unchanged)                                            ~30 min
+  for ub in 512 1024 2048; do
+    r=$(env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 2400 $BENCH -p 4096 -n 0 -d 131072 -b 4096 -ub $ub -r 1 --no-warmup -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.1f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]")
+    echo "   pp4096 @ d131072 -ub $ub: ${r:-failed} tok/s"
+  done ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

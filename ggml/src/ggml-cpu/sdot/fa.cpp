@@ -1421,6 +1421,37 @@ static void li_tb8g_tokens(const int8_t * Q8, const float * qsg, int64_t D, cons
         }
     }
 }
+// LI-D4 (GGML_LI_DEC4, default on): decode-path indexer for H = 4 heads. LI-T puts the heads in the lanes, so a decode row
+// uses 4 of 16 lanes. Here the head dimension is in the lanes: per key and head 8 FMAs over D = 128, then one lane sum; 4 keys
+// x 4 heads = 16 accumulators per step. dsZX/dsZb: decode at d131k 15.3 ms per token vs 11.2 at d4k, the indexer ~2.1 ms of it
+template <int HH>
+static void li_dec_keys(const float * Q, int64_t D, const float * kb, size_t kstride, const float * wv,
+                        const ggml_fp16_t * mrow, float * drow, int64_t nkv) {
+    constexpr int JB = 4;
+    const svbool_t p = svptrue_b32();
+    for (int64_t j0 = 0; j0 < nkv; j0 += JB) {
+        const int jn = (int) std::min<int64_t>(JB, nkv - j0);
+        float mv[JB]; bool any = false;
+        for (int jj = 0; jj < jn; jj++) { mv[jj] = GGML_CPU_FP16_TO_FP32(mrow[j0 + jj]); any |= mv[jj] != -INFINITY; }
+        if (!any) { for (int jj = 0; jj < jn; jj++) drow[j0 + jj] = -INFINITY; continue; }
+        v_f32 acc[JB][HH];
+        for (int jj = 0; jj < JB; jj++) for (int h = 0; h < HH; h++) acc[jj][h] = svdup_n_f32(0.0f);
+        for (int64_t d = 0; d < D; d += 16) {
+            v_f32 qv[HH];
+            for (int h = 0; h < HH; h++) qv[h] = svld1_f32(p, Q + h * D + d);
+            for (int jj = 0; jj < jn; jj++) {
+                const v_f32 kv = svld1_f32(p, kb + (size_t) (j0 + jj) * kstride + d);
+                for (int h = 0; h < HH; h++) acc[jj][h] = svmla_f32_x(p, acc[jj][h], kv, qv[h]);
+            }
+        }
+        for (int jj = 0; jj < jn; jj++) {
+            if (mv[jj] == -INFINITY) { drow[j0 + jj] = -INFINITY; continue; }
+            float sc = 0.0f;
+            for (int h = 0; h < HH; h++) sc += wv[h] * std::max(0.0f, svaddv_f32(p, acc[jj][h]));
+            drow[j0 + jj] = sc + mv[jj];
+        }
+    }
+}
 static inline float li_q8_row(const float * x, int64_t n, int8_t * out, int64_t stride) {
     float amax = 0.0f;
     for (int64_t i = 0; i < n; i++) amax = std::max(amax, fabsf(x[i]));
@@ -1581,6 +1612,20 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
         const int64_t k0 = C == 1 ? 0 : ((NKV * cc / C) & ~(int64_t) 15), k1 = (C == 1 || cc == C - 1) ? NKV : ((NKV * (cc + 1) / C) & ~(int64_t) 15);
         if (k1 <= k0) continue;
         const int64_t s = it / T, t = it % T;
+        static const bool dec4 = !(getenv("GGML_LI_DEC4") && atoi(getenv("GGML_LI_DEC4")) == 0);
+        if (dec4 && H == 4 && D % 16 == 0 && D <= 256) {
+            for (int64_t h = 0; h < H; h++) {
+                const float * qr = (const float *) ((const char *) q->data + h * q->nb[1] + t * q->nb[2] + s * q->nb[3]);
+                memcpy(QT + h * D, qr, sizeof(float) * D);
+                wv[h] = ((const float *) ((const char *) w->data + t * w->nb[1] + s * w->nb[3]))[h];
+            }
+            const float * kb = (const float *) ((const char *) k->data + s * k->nb[3]);
+            const size_t kstride = k->nb[2] / sizeof(float);
+            const ggml_fp16_t * mrow = (const ggml_fp16_t *) ((const char *) m->data + t * m->nb[1] + (s % m->ne[3]) * m->nb[3]);
+            float * drow = (float *) ((char *) dst->data + t * dst->nb[1] + s * dst->nb[3]);
+            li_dec_keys<4>(QT, D, kb + (size_t) k0 * kstride, kstride, wv, mrow + k0, drow + k0, k1 - k0);
+            continue;
+        }
         for (int64_t h = 0; h < 16 * NV; h++) {
             if (h < H) {
                 const float * qr = (const float *) ((const char *) q->data + h * q->nb[1] + t * q->nb[2] + s * q->nb[3]);
