@@ -1,0 +1,15 @@
+== node fx20.cloud.r-ccs.riken.jp part dsZv commit d60154a LLAMA_CROP_LATE (default on): prefill ubatches run the last layer on all
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx20-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:20:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_20:50:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 880372 s ago)
+== stage: untimed load took 43 s
+   pp4096 @ d131072 CROP_LATE=0: 408.3 tok/s | ubatch 2162.6 ms, layer-39 nodes 53.2 ms (thread 0, incl. wait)
+      d0 -p 4096 -n 0 -ub 1024 -r 2: 854.52 tok/s
+      d0 -p 512 -n 0 -r 3: 925.66 tok/s
+   pp4096 @ d131072 CROP_LATE=1: 435.3 tok/s | ubatch 2056.3 ms, layer-39 nodes 60.6 ms (thread 0, incl. wait)
+      d0 -p 4096 -n 0 -ub 1024 -r 2: 847.41 tok/s
+      d0 -p 512 -n 0 -r 3: 894.62 tok/s
+   greedy continuation: identical
+== done
