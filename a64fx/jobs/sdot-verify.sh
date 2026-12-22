@@ -1710,14 +1710,16 @@ dsZv)
   for x in 0 1; do env GGML_SDOT_NUMA_MOVE=1 LLAMA_CROP_LATE=$x timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm mlock -c 8192 -b 2048 -ub 1024 -f $D/p.txt -n 64 --temp 0 --top-k 1 -no-cnv 2>/dev/null | tail -c 400 > $D/out$x; done
   cmp -s $D/out0 $D/out1 && echo "   greedy continuation: identical" || { echo "   greedy continuation differs:"; tail -c 200 $D/out0 | tr '\n' ' ' | sed 's/^/      0: /'; echo; tail -c 200 $D/out1 | tr '\n' ' ' | sed 's/^/      1: /'; echo; }
   rm -rf $D ;;
-dsZw)
+dsZw|dsZw2)
+  # dsZw2: the same with GGML_LI_I8=2 (one int8 scale per 32-element group of queries and keys) in place of 1
   # LI-TB8 (GGML_LI_I8=1): int8 SDOT indexer (keys quantized once per node, queries per token-head; 4x the f32 MAC rate per lane).
   # qemu test-li: rel_rms 3-5e-3 vs the double reference (int8 rounding). test-li bench H=4 T=1024 NKV=8768, pp4096 @ d131072
   # I8 0 vs 1 with the indexer time, KLD I8=1 vs 0 at -c 16384 (2 chunks; the indexer's top-k decides there)          ~35 min
   D=/tmp/dszw2-$$; mkdir -p $D
-  for x in 0 1; do echo "   test-li GGML_LI_I8=$x: $(GGML_LI_I8=$x LI_BENCH_REPS=5 timeout -s KILL 600 $B/test-li 2>&1 | grep -E 'H=4 T=1024' | tail -n 1)"; done
+  I8ON=$([ $PART = dsZw2 ] && echo 2 || echo 1)
+  for x in 0 $I8ON; do echo "   test-li GGML_LI_I8=$x: $(GGML_LI_I8=$x LI_BENCH_REPS=5 timeout -s KILL 600 $B/test-li 2>&1 | grep -E 'H=4 T=1024' | tail -n 1)"; done
   d=131072; k=$((d / 1024 + 2))
-  for x in 0 1; do rm -f $D/tl.csv
+  for x in 0 $I8ON; do rm -f $D/tl.csv
     env GGML_SDOT_NUMA_MOVE=1 GGML_LI_I8=$x GGML_TL=$k GGML_TL_FILE=$D/tl.csv timeout -s KILL 2400 $BENCH -p 4096 -n 0 -d $d -ub 1024 -r 1 --no-warmup -o jsonl > $D/bo 2> $D/be
     r=$(python3 -c "import json; [print('%.1f' % json.loads(l)['avg_ts']) for l in open('$D/bo') if l.startswith('{')]")
     li=$( [ -s $D/tl.csv ] && python3 -c "r=[l.split(',') for l in open('$D/tl.csv') if l[0]=='0' and l.split(',')[2]=='LIGHTNING_INDEXER']; print('%.1f' % (sum(float(x[11])-float(x[9]) for x in r)/1000))" || echo NA)
@@ -1727,8 +1729,8 @@ dsZw)
   cat README.md docs/*.md docs/*/*.md src/*.cpp 2>/dev/null | head -c 400000 > $D/t.txt
   P="$B/bin/llama-perplexity -m $M $PIN -lm mlock -f $D/t.txt -c 16384 -b 2048 -ub 1024 --chunks 2"
   env GGML_SDOT_NUMA_MOVE=1 GGML_LI_I8=0 timeout -s KILL 1500 $P --kl-divergence-base $D/b.kld > $D/o 2>&1; grep -E "Final estimate" $D/o | tail -n 1 | sed 's/^/   I8=0 base /'
-  env GGML_SDOT_NUMA_MOVE=1 GGML_LI_I8=1 timeout -s KILL 1500 $P --kl-divergence-base $D/b.kld --kl-divergence > $D/o 2>&1
-  echo "   I8=1 vs 0: $(grep -E 'Mean +KLD|Maximum KLD|Same top p|Mean +PPL\(Q\)/PPL' $D/o | sed 's/  */ /g' | tr '\n' '|')"
+  env GGML_SDOT_NUMA_MOVE=1 GGML_LI_I8=$I8ON timeout -s KILL 1500 $P --kl-divergence-base $D/b.kld --kl-divergence > $D/o 2>&1
+  echo "   I8=$I8ON vs 0: $(grep -E 'Mean +KLD|Maximum KLD|Same top p|Mean +PPL\(Q\)/PPL' $D/o | sed 's/  */ /g' | tr '\n' '|')"
   rm -rf $D ;;
 dsZx2)
   # Defaults at head (KV + compute locked, LI-TB, PSPARSE_QB2, CROP_LATE gated at 16384 cells): d0 tg64 / pp512 / pp4096 and
