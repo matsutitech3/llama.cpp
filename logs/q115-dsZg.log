@@ -1,0 +1,38 @@
+== node fx23.cloud.r-ccs.riken.jp part dsZg commit 8ad2a4f q115: dsZg/dsZh long-context prefill profile (pp4096 at d32k/d131k, KV l
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx23-root xfs, free 403G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_23:51:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_23:54:51 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_00:31:29 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 748226 s ago)
+== stage: untimed load took 46 s
+   pp4096 @ d32768: 485.4 tok/s
+   	Maximum resident set size (kbytes): 23270208
+   	Major (requiring I/O) page faults: 2392
+   graph span 1902.97 ms, nodes (thread 0) 1876
+   FLASH_ATTN_EXT       n=  10 comp    551.28  wait    71.19 ms  (32.7%)
+   MUL_MAT              n= 310 comp    319.73  wait    11.21 ms  (17.4%)
+   MUL_MAT_ID           n=  78 comp    250.40  wait    20.07 ms  (14.2%)
+   LIGHTNING_INDEXER    n=  10 comp    232.76  wait    20.87 ms  (13.3%)
+   CUSTOM               n=  80 comp    129.15  wait     5.61 ms  ( 7.1%)
+   GATED_DELTA_NET      n=  30 comp     98.57  wait    19.68 ms  ( 6.2%)
+   DSV4_HC_POST_X       n=  79 comp     20.89  wait     3.99 ms  ( 1.3%)
+   DCONV_CAUSAL         n=  31 comp     21.57  wait     2.87 ms  ( 1.3%)
+   ADD                  n= 338 comp     15.84  wait     7.20 ms  ( 1.2%)
+   RMS_NORM             n= 134 comp     12.48  wait     4.53 ms  ( 0.9%)
+   MUL                  n= 113 comp     12.20  wait     3.74 ms  ( 0.8%)
+   TOP_K_MASK           n=  10 comp     12.12  wait     1.00 ms  ( 0.7%)
+   slowest nodes (by slowest thread):
+     #1701  FLASH_ATTN_EXT     node_1701                    256,16,1024      f32    max    75.17 ms (t35), 48 threads > 5 us
+     #2973  FLASH_ATTN_EXT     node_2973                    256,16,1024      f32    max    71.76 ms (t27), 48 threads > 5 us
+     #853   FLASH_ATTN_EXT     node_853                     256,16,1024      f32    max    70.58 ms (t44), 48 threads > 5 us
+     #429   FLASH_ATTN_EXT     node_429                     256,16,1024      f32    max    68.83 ms (t26), 48 threads > 5 us
+     #1277  FLASH_ATTN_EXT     node_1277                    256,16,1024      f32    max    68.43 ms (t46), 48 threads > 5 us
+     #2125  FLASH_ATTN_EXT     node_2125                    256,16,1024      f32    max    63.28 ms (t18), 48 threads > 5 us
+     #2549  FLASH_ATTN_EXT     node_2549                    256,16,1024      f32    max    56.21 ms (t34), 48 threads > 5 us
+     #4245  FLASH_ATTN_EXT     node_4245                    256,16,1024      f32    max    52.17 ms (t4), 48 threads > 5 us
+     #3397  FLASH_ATTN_EXT     node_3397                    256,16,1024      f32    max    51.88 ms (t34), 48 threads > 5 us
+     #3821  FLASH_ATTN_EXT     node_3821                    256,16,1024      f32    max    44.11 ms (t20), 48 threads > 5 us
+     #425   LIGHTNING_INDEXER  indexer_score-3              8768,1024,1      f32    max    25.41 ms (t47), 48 threads > 5 us
+     #1697  LIGHTNING_INDEXER  indexer_score-15             8768,1024,1      f32    max    25.40 ms (t47), 48 threads > 5 us
+== done
