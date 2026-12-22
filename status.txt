@@ -1,10 +1,10 @@
-time    2026-12-22 10:40:28
+time    2026-12-22 10:46:33
 host    login2
 head    247fa6b
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
 543479_[65   ai-l40s        p3-mumps-l40s PD       0:00 (JobArrayTaskLimit)
- 543479_64   ai-l40s        p3-mumps-l40s  R       0:33 ai-l40s-01
- 543479_63   ai-l40s        p3-mumps-l40s  R       2:35 ai-l40s-00
+ 543479_64   ai-l40s        p3-mumps-l40s  R       6:38 ai-l40s-01
+ 543479_63   ai-l40s        p3-mumps-l40s  R       8:40 ai-l40s-00
     543374     fx700           sdot-build PD       0:00 (Resources)
     543375     fx700          sdot-verify PD       0:00 (Dependency)
