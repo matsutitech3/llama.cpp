@@ -1,0 +1,13 @@
+== node fx20.cloud.r-ccs.riken.jp part dsZx2 commit b9791dd q128 dsZx2: defaults at head, short and long context
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx20-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:20:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_20:50:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 893623 s ago)
+== stage: untimed load took 45 s
+   -p 0 -n 64 -r 3: 99.44 tok/s
+   -p 512 -n 0 -r 3: 840.76 tok/s
+   -p 4096 -n 0 -ub 1024 -r 2: 854.20 tok/s
+   -p 4096 -n 0 -ub 1024 -d 32768 -r 1 --no-warmup: 556.79 tok/s
+   -p 4096 -n 0 -ub 1024 -d 131072 -r 1 --no-warmup: 451.44 tok/s
+== done
