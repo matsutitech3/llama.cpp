@@ -1,0 +1,13 @@
+== node fx23.cloud.r-ccs.riken.jp part dsZp commit 83500d4 PSPARSE_QB2: sparse prefill in 2-query blocks (16-row FA-T kernels; dsZm
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx23-root xfs, free 403G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_23:51:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_23:54:51 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_00:31:29 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 767674 s ago)
+== stage: untimed load took 46 s
+   pp4096 @ d32768 QB2=0: 524.5 tok/s | ubatch 1727.4 ms, FA 620.5 ms
+   pp4096 @ d32768 QB2=1: 544.3 tok/s | ubatch 1663.9 ms, FA 556.5 ms
+   QB2=0 base 1.48.584.234 I Final estimate: PPL = 3.5875 +/- 0.08907
+   QB2=1 vs 0: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean KLD: 0.017022 ± 0.000569|Maximum KLD: 1.256557|Same top p: 95.506 ± 0.229 %|
+== done
