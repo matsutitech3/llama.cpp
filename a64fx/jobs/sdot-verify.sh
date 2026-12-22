@@ -1546,6 +1546,16 @@ dsZb|dsZc|dsZd|dsZf)
     [ "$sp" = NA ] && { echo "      stderr tail:"; tail -n 12 $D/be | sed 's/^/        /'; }
   done
   rm -rf $D ;;
+dsZg|dsZh)
+  # Long-context prefill profile with the KV cache locked: pp4096 after a depth fill (llama-bench --no-warmup -r 1), rate and the op
+  # timeline of one prefill ubatch (graph depth/1024 + 2), peak RSS, major faults. dsZg: d32768 (~8 min); dsZh: d131072 (~15 min)
+  D=/tmp/dszg-$$; mkdir -p $D
+  case $PART in dsZg) d=32768 ;; *) d=131072 ;; esac; k=$((d / 1024 + 2))
+  /usr/bin/time -v -o $D/tv env GGML_SDOT_NUMA_MOVE=1 GGML_TL=$k GGML_TL_FILE=$D/tl.csv timeout -s KILL 2400 $BENCH -p 4096 -n 0 -d $d -ub 1024 -r 1 --no-warmup -o jsonl > $D/bo 2> $D/be
+  python3 -c "import json; [print('   pp4096 @ d$d: %.1f tok/s' % json.loads(l)['avg_ts']) for l in open('$D/bo') if l.startswith('{')]" | grep . || { echo "   failed"; tail -n 8 $D/be | sed 's/^/      /'; }
+  grep -E "Maximum resident|Major" $D/tv | sed 's/^/   /'
+  [ -s $D/tl.csv ] && python3 a64fx/tools/tl-top.py $D/tl.csv 12 || echo "   no timeline"
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

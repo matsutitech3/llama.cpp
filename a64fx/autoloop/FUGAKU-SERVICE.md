@@ -41,7 +41,10 @@ from DRAM: 6 us per row (QD1), 1.16 M reads/s per thread; prefill and decode equ
 
 - uTofu backend for the PLE server (one-sided get), and LLIO-hosted model load times.
 - Lock the KV cache too (-lm mlock now sets GGML_MLOCK_BUFFERS=64): unlocked, decode at 131k-262k fell to 138-197 ms per token
-  (KV pages evicted, re-faulted on the scattered top-k reads). 393k does not run locked yet (dsZd, q114).
+  (KV pages evicted, re-faulted on the scattered top-k reads). Capacity with everything locked on 32 GB (q114): 262k runs (29.4 GB peak);
+  344k (real fill, dsZe) and 393k (dsZd) are OOM-killed within a minute of locking the KV cache; 327k (dsZf) thrashes (5.2M major
+  faults, code pages evicted). Weights 18.83 GB + KV ~24 KiB/token + compute buffers (~2-3 GB at -ub 1024 and n_kv > 300k).
+  Raising it: q8_0 K/V (~14 KiB/token, needs the FA kernels to read q8_0) or a smaller -ub at depth.
 - Run-to-run bimodality (prefill ~500 vs ~800 tok/s) was swap-out of the anonymous weights (dsZS); fixed by -lm mlock (default).
   On Fugaku: memlock must be unlimited for the job (check ulimit -l in the job script) or mlock fails.
 - Two-node pipeline (RPC) crashes on the model's GGML_OP_CUSTOM nodes; not needed for the 1-node-per-4-users layout.
