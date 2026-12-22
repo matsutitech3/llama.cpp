@@ -1501,6 +1501,18 @@ dsZZ)
   grep -E "prompt eval time|  eval time" $D/ce | sed 's/^/   /'
   grep FA_DEC $D/ce | tail -n 6 | sed 's/^/   /'
   rm -rf $D ;;
+dsZU2)
+  # dsZU follow-up: FP16 and BF16 gave the same KLD per cut (0.008 for one cut, prefill) and FP32 reruns give 0 (dsZW), so is it
+  # the rounding or the graph change at the cut? LLAMA_PIPE_PREC=copy: an f32 copy at the same cuts, no rounding         ~25 min
+  D=/tmp/dszu2-$$; mkdir -p $D; cat README.md docs/*.md docs/*/*.md 2>/dev/null | head -c 300000 > $D/t.txt
+  run() { local tag=$1 args=$2; local P="$B/bin/llama-perplexity -m $M $PIN -lm mlock -f $D/t.txt $args"
+    env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1200 $P --kl-divergence-base $D/b-$tag.kld > $D/o 2>&1; grep -E "Final estimate" $D/o | tail -n 1 | sed "s/^/   $tag FP32 base  /"
+    for cut in 20 10,20,30 4,8,12,16,20,24,28,32,36; do printf "   %-7s copy cut %-26s" $tag $cut
+      env GGML_SDOT_NUMA_MOVE=1 LLAMA_PIPE_PREC=copy LLAMA_PIPE_CUT=$cut timeout -s KILL 1200 $P --kl-divergence-base $D/b-$tag.kld --kl-divergence > $D/o 2>&1
+      grep -E "Mean +KLD|Maximum KLD|Same top p" $D/o | sed 's/  */ /g' | tr '\n' '|'; echo; done; }
+  run prefill "-c 4096 -b 1024 -ub 1024 --chunks 4"
+  run decode "-c 512 -b 512 -ub 1 --chunks 2"
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

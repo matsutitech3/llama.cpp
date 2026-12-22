@@ -606,10 +606,13 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
         const char * e = getenv("LLAMA_PIPE_PREC");
         return e && !strcmp(e, "bf16") ? GGML_TYPE_BF16 : e && !strcmp(e, "f16") ? GGML_TYPE_F16 : GGML_TYPE_F32;
     }();
+    // LLAMA_PIPE_PREC=copy: an f32 -> f32 copy at the cuts, no rounding: separates the cost of the rounding from that of the graph
+    // change at the cut (fusions across the boundary broken), which a real stage boundary has too
+    static const bool pipe_copy = getenv("LLAMA_PIPE_PREC") && !strcmp(getenv("LLAMA_PIPE_PREC"), "copy");
 
     for (int il = 0; il < n_layer; ++il) {
-        if (pipe_prec != GGML_TYPE_F32 && std::find(pipe_cut.begin(), pipe_cut.end(), il) != pipe_cut.end()) {
-            res_hc = ggml_cast(ctx0, ggml_cast(ctx0, res_hc, pipe_prec), GGML_TYPE_F32);
+        if ((pipe_prec != GGML_TYPE_F32 || pipe_copy) && std::find(pipe_cut.begin(), pipe_cut.end(), il) != pipe_cut.end()) {
+            res_hc = pipe_copy ? ggml_cont(ctx0, ggml_scale(ctx0, res_hc, 1.0f)) : ggml_cast(ctx0, ggml_cast(ctx0, res_hc, pipe_prec), GGML_TYPE_F32);
             cb(res_hc, "pipe_cut", il);
         }
         if ((size_t) il < cparams.embeddings_layer_inp.size() && cparams.embeddings_layer_inp[il]) {
