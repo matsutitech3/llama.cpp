@@ -1,0 +1,14 @@
+== node fx20.cloud.r-ccs.riken.jp part dsZw commit 57f356c LI-TB8 (GGML_LI_I8=1, off by default): int8 SDOT lightning indexer, keys
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx20-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:20:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_20:50:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 891866 s ago)
+== stage: untimed load took 43 s
+   test-li GGML_LI_I8=0: LI D=128 H=4 T=1024 NKV=8768 nth=48 rel_rms=1.51e-07 max_abs=9.11e-07 bad_inf=0 OK
+   test-li GGML_LI_I8=1: LI D=128 H=4 T=1024 NKV=8768 nth=48 rel_rms=3.98e-03 max_abs=1.42e-02 bad_inf=0 FAIL
+   pp4096 @ d131072 GGML_LI_I8=0: 430.4 tok/s | ubatch 2054.9 ms, indexer 359.9 ms
+   pp4096 @ d131072 GGML_LI_I8=1: 448.2 tok/s | ubatch 1952.8 ms, indexer 246.4 ms
+   I8=0 base 3.52.279.678 I Final estimate: PPL = 2.9531 +/- 0.04965
+   I8=1 vs 0: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean PPL(Q)/PPL(base) : 0.998067 ± 0.002404|Mean KLD: 0.024462 ± 0.000628|Maximum KLD: 1.667272|Same top p: 95.666 ± 0.159 %|
+== done
