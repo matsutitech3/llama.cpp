@@ -1737,6 +1737,15 @@ dsZx2)
     r=$(env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 2400 $BENCH $t -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]")
     echo "   $t: ${r:-failed} tok/s"
   done ;;
+dsZx3)
+  # q128 pp512 d0 840.8 tok/s vs 922-926 in q121/q122/q126 on the same node: repeat pp512 / pp1024 / pp2048 -r 5 at head with
+  # LLAMA_CROP_LATE 1 (gated at 16384) and 0, and GGML_LI_TB 1 / 0                                                    ~15 min
+  for e in "X=0" "LLAMA_CROP_LATE=0" "GGML_LI_TB=0" "X=0"; do
+    for t in "-p 512 -n 0 -r 5" "-p 1024 -n 0 -r 3" "-p 2048 -n 0 -ub 1024 -r 3"; do
+      r=$(env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 1500 $BENCH $t -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f +- %.2f' % (json.loads(l)['avg_ts'], json.loads(l)['stddev_ts'])) for l in sys.stdin if l.startswith('{')]")
+      echo "   $e | $t: ${r:-failed} tok/s"
+    done
+  done ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
