@@ -1,0 +1,19 @@
+== node fx17.cloud.r-ccs.riken.jp part dsZq commit 5284a65 q121 dsZq: short-context regression check vs q095 dsYU (tg64 d0, pp512, 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx17-root xfs, free 372G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:28:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_02:08:45 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_02:09:59 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_10:51:35 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-11a986-770a8b080-6b273499-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 846959 s ago)
+== stage: untimed load took 46 s
+   A -lm none buffers -1 | -p 0 -n 64 -r 3: 99.11 tok/s
+   A -lm none buffers -1 | -p 512 -n 0 -r 3: 923.14 tok/s
+   A -lm none buffers -1 | -p 4096 -n 0 -ub 1024 -r 2: 855.24 tok/s
+   B -lm mlock buffers -1 | -p 0 -n 64 -r 3: 99.66 tok/s
+   B -lm mlock buffers -1 | -p 512 -n 0 -r 3: 923.29 tok/s
+   B -lm mlock buffers -1 | -p 4096 -n 0 -ub 1024 -r 2: 819.72 tok/s
+   C -lm mlock buffers 64 | -p 0 -n 64 -r 3: 93.77 tok/s
+   C -lm mlock buffers 64 | -p 512 -n 0 -r 3: 916.21 tok/s
+   C -lm mlock buffers 64 | -p 4096 -n 0 -ub 1024 -r 2: 855.00 tok/s
+== done
