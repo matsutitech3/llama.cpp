@@ -1,0 +1,14 @@
+== node fx25.cloud.r-ccs.riken.jp part dsZr commit 54c119e GGML_MLOCK_BUFFERS locks only buffers allocated inside ggml_backend_cpu_
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx25-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_12:12:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 467797 s ago)
+== stage: untimed load took 44 s
+   A -lm none buffers -1 | -p 0 -n 64 -r 3: 96.60 tok/s
+   A -lm none buffers -1 | -p 512 -n 0 -r 3: 922.01 tok/s
+   A -lm none buffers -1 | -p 4096 -n 0 -ub 1024 -r 2: 854.31 tok/s
+   C -lm mlock buffers 64 | -p 0 -n 64 -r 3: 98.91 tok/s
+   C -lm mlock buffers 64 | -p 512 -n 0 -r 3: 921.86 tok/s
+   C -lm mlock buffers 64 | -p 4096 -n 0 -ub 1024 -r 2: 855.45 tok/s
+   C decode @ d131072: graph 20.89 ms | 33269 major faults | 26410112 kB peak
+== done
