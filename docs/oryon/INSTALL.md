@@ -72,7 +72,7 @@ On the tested chip it prints `pp2048` about 305-320 tok/s and `tg128` about 42-4
 powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1
 ```
 
-An OpenAI-compatible server and web UI start on `http://127.0.0.1:8082` (4 parallel slots, 256K context, prompt cache 2 GiB).
+An OpenAI-compatible server and web UI start on `http://127.0.0.1:8082` (4 parallel slots, 256K context, prompt cache 4 GiB).
 The window must stay open; Ctrl+C ends it. The script restarts the server if it aborts or stops answering (see TROUBLESHOOTING).
 Stop a background copy with `oryon-serve.ps1 -Stop`. `-Port`, `-Ctx`, `-Slots`, `-CacheRamMiB`, `-NoThink` and `-Effort low|medium|high` change the defaults.
 

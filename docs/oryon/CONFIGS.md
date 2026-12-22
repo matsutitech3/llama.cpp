@@ -37,7 +37,7 @@ Tier meaning: **tested** = measured by the authors. **expected** = same silicon 
 
 * `threads` = number of prime cores; `decode_mask` = affinity mask of the prime cores; `other_mask` = everything else (used by the core switch).
 * On a chip where Windows reports a single class (all first-generation parts), there is no prime/performance split: `threads` = logical cores - 2 and no affinity mask is applied to decode (the other cores stay for Windows).
-* `cache_ram_mib` = 2048 (see TROUBLESHOOTING: the default 8192 MiB prompt cache pushed the 48 GB tested machine into memory exhaustion).
+* `cache_ram_mib` = 4096 (see TROUBLESHOOTING: the default 8192 MiB prompt cache pushed the 48 GB tested machine into memory exhaustion before the allocation fallback; 4096 is a middle setting chosen by the maintainer and was not soak-tested).
 
 You can override every value: `oryon-setup.ps1 -Threads N -Mask 0x... -Ctx N -Slots N -CacheRamMiB N`.
 

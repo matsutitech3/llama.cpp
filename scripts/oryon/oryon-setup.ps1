@@ -15,7 +15,7 @@ param(
   [int]$Port = 8082,
   [int]$Ctx = 262144,
   [int]$Slots = 4,
-  [int]$CacheRamMiB = 2048,     # prompt-cache RAM; 2048 (not llama.cpp's 8192) keeps free RAM up on a 48 GB machine
+  [int]$CacheRamMiB = 4096,     # prompt-cache RAM; 4096 (llama.cpp default 8192) leaves more free RAM on a 48 GB machine; not measured, 8192 crashed the unpatched build
   [switch]$Force                # install even when the chip is rated not-recommended
 )
 $ErrorActionPreference = 'Stop'

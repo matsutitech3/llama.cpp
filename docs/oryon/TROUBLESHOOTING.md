@@ -7,7 +7,7 @@ Earlier builds aborted the whole server when a small OpenCL allocation failed. W
 What the package does about it:
 
 * The build now falls back to the generic GEMM when that allocation fails (commit `32234dea0`). The patched build served 160 of 160 requests in the same test.
-* `oryon-serve.ps1` uses `--cache-ram 2048` and restarts the server after an abort (5 s delay) or after 3 minutes without `/health` answers.
+* `oryon-serve.ps1` uses `--cache-ram 4096` (a middle setting between 2048 and the 8192 default; not soak-tested, lower it with `-CacheRamMiB` if free RAM stays under 2 GB) and restarts the server after an abort (5 s delay) or after 3 minutes without `/health` answers.
 * If it still aborts repeatedly: close other large programs, lower `-Ctx`, `-Slots` or `-CacheRamMiB`, and use 64 GB if you can.
 * If an old console window still looks hung after an abort, press Ctrl+C in it. A dead `llama-server.exe` leaves nothing running.
 
