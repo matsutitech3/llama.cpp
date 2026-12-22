@@ -1,0 +1,20 @@
+== node fx20.cloud.r-ccs.riken.jp part dsZx3 commit 3340347 LI-TB8 stays off (q127: indexer 360 -> 246 ms, pp4096 d131k 430 -> 448, 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx20-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:20:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_20:50:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 899127 s ago)
+== stage: untimed load took 51 s
+   X=0 | -p 512 -n 0 -r 5: 916.55 +- 5.99 tok/s
+   X=0 | -p 1024 -n 0 -r 3: 914.70 +- 0.57 tok/s
+   X=0 | -p 2048 -n 0 -ub 1024 -r 3: 916.63 +- 0.31 tok/s
+   LLAMA_CROP_LATE=0 | -p 512 -n 0 -r 5: 920.90 +- 2.33 tok/s
+   LLAMA_CROP_LATE=0 | -p 1024 -n 0 -r 3: 912.21 +- 3.98 tok/s
+   LLAMA_CROP_LATE=0 | -p 2048 -n 0 -ub 1024 -r 3: 913.27 +- 1.67 tok/s
+   GGML_LI_TB=0 | -p 512 -n 0 -r 5: 923.49 +- 1.34 tok/s
+   GGML_LI_TB=0 | -p 1024 -n 0 -r 3: 911.56 +- 2.39 tok/s
+   GGML_LI_TB=0 | -p 2048 -n 0 -ub 1024 -r 3: 910.15 +- 0.90 tok/s
+   X=0 | -p 512 -n 0 -r 5: 920.79 +- 7.25 tok/s
+   X=0 | -p 1024 -n 0 -r 3: 914.32 +- 0.85 tok/s
+   X=0 | -p 2048 -n 0 -ub 1024 -r 3: 912.87 +- 1.77 tok/s
+== done
