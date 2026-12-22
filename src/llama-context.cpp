@@ -794,10 +794,11 @@ void llama_context::sched_new(const sched_params & params) {
 }
 
 void llama_context::sched_reserve() {
-    // LLAMA_MLOCK_COMPUTE=1 (with GGML_MLOCK_BUFFERS): also lock the compute buffers reserved here. q122: locking only the memory
+    // With GGML_MLOCK_BUFFERS, also lock the compute buffers reserved here (default; LLAMA_MLOCK_COMPUTE=0: do not). q123: tg64 d0
+    // 98.70, pp4096 855.99, decode d131k 15.28 ms per token. q122: locking only the memory
     // modules gives decode at d131k 20.9 ms per token (33k major faults) vs 14.7-15.2 with everything locked; q121's 5% short-context
     // decode loss with everything locked came from prefaulting the SDOT repack buffer (first-touch placed) at allocation
-    struct mlock_scope { bool on; mlock_scope() : on(getenv("LLAMA_MLOCK_COMPUTE") && atoi(getenv("LLAMA_MLOCK_COMPUTE")) != 0) { if (on) ggml_backend_cpu_mlock_scope(true); }
+    struct mlock_scope { bool on; mlock_scope() : on(!(getenv("LLAMA_MLOCK_COMPUTE") && atoi(getenv("LLAMA_MLOCK_COMPUTE")) == 0)) { if (on) ggml_backend_cpu_mlock_scope(true); }
                          ~mlock_scope() { if (on) ggml_backend_cpu_mlock_scope(false); } } mlock_compute;
     if (!sched_need_reserve) {
         return;

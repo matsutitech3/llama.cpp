@@ -1660,6 +1660,17 @@ dsZs)
   sp=$( [ -s $D/tl.csv ] && python3 -c "r=[l.split(',') for l in open('$D/tl.csv') if l[0].isdigit()]; print('%.2f' % ((max(float(x[11]) for x in r)-min(float(x[9]) for x in r))/1000))" || echo NA)
   echo "   decode @ d$d: graph $sp ms | $(grep -E 'Major' $D/tv | sed 's/.*: //') major faults | $(grep -E 'Maximum resident' $D/tv | sed 's/.*: //') kB peak"
   rm -rf $D ;;
+dsZt)
+  # Prefill at d131072 with the new lock default (KV + compute locked, repack not) and the indexer's dynamic unit queue
+  # (GGML_LI_TB_DYN 0 vs 1): pp4096 rate, ubatch span, indexer and CUSTOM ms, the l_last-39 node (80-114 ms in dsZh/dsZl)  ~25 min
+  D=/tmp/dszt2-$$; mkdir -p $D; d=131072; k=$((d / 1024 + 2))
+  for x in 0 1; do rm -f $D/tl.csv
+    env GGML_SDOT_NUMA_MOVE=1 GGML_LI_TB_DYN=$x GGML_TL=$k GGML_TL_FILE=$D/tl.csv timeout -s KILL 2400 $BENCH -p 4096 -n 0 -d $d -ub 1024 -r 1 --no-warmup -o jsonl > $D/bo 2> $D/be
+    r=$(python3 -c "import json; [print('%.1f' % json.loads(l)['avg_ts']) for l in open('$D/bo') if l.startswith('{')]")
+    echo "   pp4096 @ d$d LI_TB_DYN=$x: ${r:-failed} tok/s"
+    [ -s $D/tl.csv ] && python3 a64fx/tools/tl-top.py $D/tl.csv 6 | grep -E "span|LIGHTNING|CUSTOM|FLASH|MUL_MAT|l_last|#" | head -12
+  done
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

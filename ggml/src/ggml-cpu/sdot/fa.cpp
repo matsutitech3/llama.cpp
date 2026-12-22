@@ -1356,7 +1356,17 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
         const int64_t NGs = T / TBn, NG = S * NGs;            // full groups; the tail tokens go through LI-T below
         const int64_t C = std::max<int64_t>(1, std::min<int64_t>((8 * nth + NG - 1) / NG, (NKV + 255) / 256));
         const int64_t NU = NG * C;
-        for (int64_t u = (NU * ith) / nth; u < (NU * (ith + 1)) / nth; u++) {
+        // dynamic unit queue (GGML_LI_TB_DYN, default on): dsZl had one thread 10% behind the mean on every indexer node (34.1 vs
+        // 30.8 ms) with the static split
+        static const bool dyn = !(getenv("GGML_LI_TB_DYN") && atoi(getenv("GGML_LI_TB_DYN")) == 0);
+        static std::atomic<int64_t> li_next{0};
+        if (dyn) {
+            if (ith == 0) li_next.store(0, std::memory_order_relaxed);
+            ggml_barrier(params->threadpool);
+        }
+        for (int64_t u = dyn ? li_next.fetch_add(1, std::memory_order_relaxed) : (NU * ith) / nth;
+             dyn ? u < NU : u < (NU * (ith + 1)) / nth;
+             u = dyn ? li_next.fetch_add(1, std::memory_order_relaxed) : u + 1) {
             const int64_t g = u / C, cc = u % C, s = g / NGs, t0 = (g % NGs) * TBn;
             const int64_t k0 = C == 1 ? 0 : ((NKV * cc / C) & ~(int64_t) 15), k1 = (C == 1 || cc == C - 1) ? NKV : ((NKV * (cc + 1) / C) & ~(int64_t) 15);
             if (k1 <= k0) continue;
