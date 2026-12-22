@@ -1513,6 +1513,22 @@ dsZU2)
   run prefill "-c 4096 -b 1024 -ub 1024 --chunks 4"
   run decode "-c 512 -b 512 -ub 1 --chunks 2"
   rm -rf $D ;;
+dsZa)
+  # Decode FA at depth is 18 ms per layer with only ~2049 visible keys (dsZZ: bal list 2049, dsZX/dsZY: flat from 131k to 262k)
+  # while the same op is 0.07 ms at d4096: hypothesis, the KV cache (anonymous, not locked) is swapped out and the scattered
+  # top-k rows come back by swap-in. llama-bench -d 131072 -n 32, without / with GGML_MLOCK_BUFFERS=64 (lock CPU buffers
+  # >= 64 MiB): decode graph span and FA time (timeline graph 131), major faults and swap use                      ~15 min
+  D=/tmp/dsza-$$; mkdir -p $D
+  for cfg in "X=0" "GGML_MLOCK_BUFFERS=64"; do rm -f $D/tl.csv
+    echo "== $cfg"; free -m | grep -E "Mem|Swap" | sed 's/^/   before /'
+    /usr/bin/time -v -o $D/tv env GGML_SDOT_NUMA_MOVE=1 $cfg GGML_TL=131 GGML_TL_FILE=$D/tl.csv timeout -s KILL 1500 $BENCH -p 0 -n 32 -d 131072 -ub 1024 -r 1 --no-warmup -o jsonl > $D/bo 2> $D/be
+    python3 -c "import json; [print('   tg32: %.2f tok/s (includes first-call overhead)' % json.loads(l)['avg_ts']) for l in open('$D/bo') if l.startswith('{')]"
+    grep -E "locked a|mlock of" $D/be | sort | uniq -c | head -5 | sed 's/^/   /'
+    grep -E "Maximum resident|Major|Swaps" $D/tv | sed 's/^/   /'
+    free -m | grep -E "Swap" | sed 's/^/   after  /'
+    [ -s $D/tl.csv ] && python3 a64fx/tools/tl-top.py $D/tl.csv 4 | head -8
+  done
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

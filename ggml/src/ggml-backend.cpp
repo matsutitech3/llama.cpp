@@ -18,6 +18,10 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <errno.h>
+#if !defined(_WIN32)
+#include <sys/mman.h>
+#endif
 #include <string.h>
 #include <algorithm>
 #include <unordered_map>
@@ -3047,6 +3051,23 @@ static ggml_backend_buffer_t ggml_backend_cpu_buffer_type_alloc_buffer(ggml_back
         return NULL;
     }
     ggml_cpu_buffer_numa_interleave(data, size);
+#if !defined(_WIN32)
+    // GGML_MLOCK_BUFFERS=MiB (dsZX/dsZZ: decode FA 18 ms per layer at d131k-262k with only ~2049 visible keys, flat in depth: the
+    // KV cache is plain anonymous memory, swapped out under memory pressure while the weights are mlocked, so the scattered
+    // top-k rows come back by swap-in): lock CPU buffers of at least that size (KV cache, recurrent state, compute buffers).
+    // mlock also faults every page in. A failure is logged once and the buffer is used unlocked
+    {
+        static const long long mlock_min = [] { const char * e = getenv("GGML_MLOCK_BUFFERS"); return e ? atoll(e) : -1LL; }();
+        if (mlock_min >= 0 && size >= (size_t) mlock_min * 1024 * 1024 && size > 0) {
+            if (mlock(data, size) != 0) {
+                static bool warned = false;
+                if (!warned) { warned = true; GGML_LOG_WARN("%s: mlock of a %zu MiB buffer failed (errno %d): left unlocked\n", __func__, size >> 20, errno); }
+            } else {
+                GGML_LOG_INFO("%s: locked a %zu MiB CPU buffer (GGML_MLOCK_BUFFERS)\n", __func__, size >> 20);
+            }
+        }
+    }
+#endif
 
     return ggml_backend_buffer_init(buft, ggml_backend_cpu_buffer_i, data, size);
 }
