@@ -31,6 +31,10 @@ from DRAM: 6 us per row (QD1), 1.16 M reads/s per thread; prefill and decode equ
 | prefill 4k | 843-854 |
 | prefill 8k | 727-772 (RDMA PLE: 772) |
 | prefill, 1k at depth 32k | 395 |
+| prefill, 120k-token prompt (server, dsZT) | 422 |
+| prefill, 337k-token real prompt, one shot (dsZV) | 279 (20.1 min; peak RSS 28.8 GB at -c 409600) |
+| decode at depth 120k (dsZT) / 337k (dsZV) | 62.4 / 20.1 (being profiled: dsZX, dsZY) |
+| prompt-cache restore from SSD, 17k tokens (dsZT) | 0.58 s (vs ~30 s re-prefill) |
 
 ## Open items
 
