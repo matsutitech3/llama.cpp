@@ -157,3 +157,7 @@ FX700 emulation: InfiniBand verbs RDMA_READ on RC QPs (same one-sided pattern as
   4.4k / 5.2k pages: the private anonymous weights (18.8 GiB) get swapped out to the 16 GB swap partition. -lm mlock pp 766-771,
   tg 87.8-88.9, faults 1.2k-3.0k in every round. -lm mmap+mlock thrashes (peak RSS 28.2 GB, 390k-447k faults, no result).
   Fix: mlock is the default (bench parts and serve.sh, commit 9266de0).
+- q106 dsZT (256K unified KV, --parallel 4, cache-ram 1 GiB, SSD tier): A turn 1 (15.2k) 30.2 s cold; turns 2-3 reuse 15.3k / 16.4k
+  cached tokens, 2.2 s / 1.7 s; B, C, D (15-19k each) push A out of RAM: 17,388 tokens (488 MiB, 28 KiB/token) written to SSD in
+  0.23 s; A turn 4 restored from SSD in 0.58 s, processed only 1,166 new tokens, 3.95 s to first token (vs ~30 s cold).
+  120k prompt: 288 s (422 tok/s), decode at 120k 62.4 tok/s. RSS 25.2-26.0 GB throughout (no mlock in this run).
