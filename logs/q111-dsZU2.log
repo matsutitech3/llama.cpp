@@ -1,0 +1,16 @@
+== node fx18.cloud.r-ccs.riken.jp part dsZU2 commit 5996632 LLAMA_PIPE_PREC=copy (f32 copy at the cuts: graph change without roundin
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:59:46 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-19_14:33:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 249267 s ago)
+== stage: untimed load took 44 s
+   prefill FP32 base  1.53.295.794 I Final estimate: PPL = 3.5858 +/- 0.08919
+   prefill copy cut 20                        chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean KLD: -0.000000 ± 0.000000|Maximum KLD: 0.000053|Same top p: 99.988 ± 0.012 %|
+   prefill copy cut 10,20,30                  chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean KLD: -0.000000 ± 0.000000|Maximum KLD: 0.000053|Same top p: 99.988 ± 0.012 %|
+   prefill copy cut 4,8,12,16,20,24,28,32,36  chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean KLD: -0.000000 ± 0.000000|Maximum KLD: 0.000053|Same top p: 99.988 ± 0.012 %|
+   decode FP32 base  0.51.777.694 I Final estimate: PPL = 4.3350 +/- 0.63096
+   decode  copy cut 20                        chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean KLD: -0.000000 ± 0.000000|Maximum KLD: 0.000035|Same top p: 100.000 ± 0.000 %|
+   decode  copy cut 10,20,30                  chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean KLD: -0.000000 ± 0.000000|Maximum KLD: 0.000035|Same top p: 100.000 ± 0.000 %|
+   decode  copy cut 4,8,12,16,20,24,28,32,36  chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean KLD: -0.000000 ± 0.000000|Maximum KLD: 0.000035|Same top p: 100.000 ± 0.000 %|
+== done
