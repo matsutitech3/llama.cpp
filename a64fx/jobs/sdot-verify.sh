@@ -1730,6 +1730,13 @@ dsZw)
   env GGML_SDOT_NUMA_MOVE=1 GGML_LI_I8=1 timeout -s KILL 1500 $P --kl-divergence-base $D/b.kld --kl-divergence > $D/o 2>&1
   echo "   I8=1 vs 0: $(grep -E 'Mean +KLD|Maximum KLD|Same top p|Mean +PPL\(Q\)/PPL' $D/o | sed 's/  */ /g' | tr '\n' '|')"
   rm -rf $D ;;
+dsZx2)
+  # Defaults at head (KV + compute locked, LI-TB, PSPARSE_QB2, CROP_LATE gated at 16384 cells): d0 tg64 / pp512 / pp4096 and
+  # pp4096 @ d32768 / d131072, one node                                                                               ~30 min
+  for t in "-p 0 -n 64 -r 3" "-p 512 -n 0 -r 3" "-p 4096 -n 0 -ub 1024 -r 2" "-p 4096 -n 0 -ub 1024 -d 32768 -r 1 --no-warmup" "-p 4096 -n 0 -ub 1024 -d 131072 -r 1 --no-warmup"; do
+    r=$(env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 2400 $BENCH $t -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]")
+    echo "   $t: ${r:-failed} tok/s"
+  done ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
