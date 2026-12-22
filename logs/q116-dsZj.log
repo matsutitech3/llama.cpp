@@ -1,0 +1,16 @@
+== node fx21.cloud.r-ccs.riken.jp part dsZj commit ded360b dsZT: weights locked too (-lm mlock, as serve.sh); q115's dsZT had mmap 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx21-root xfs, free 371G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_10:10:01 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_22:59:47 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-12_23:04:08 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_13:09:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-2007e745-770a8b080-6b24b1dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 842132 s ago)
+== stage: untimed load took 47 s
+   test-li GGML_LI_TB=0: LI_BENCH D=128 H=4 T=1024 NKV=8768 nth=48: 17919.4 us per call LI D=128 H=4 T=1024 NKV=8768 nth=48 rel_rms=1.51e-07 max_abs=9.11e-07 bad_inf=0 OK ALL OK 
+   test-li GGML_LI_TB=1: LI_BENCH D=128 H=4 T=1024 NKV=8768 nth=48: 8285.8 us per call LI D=128 H=4 T=1024 NKV=8768 nth=48 rel_rms=1.51e-07 max_abs=9.11e-07 bad_inf=0 OK ALL OK 
+   pp4096 @ d32768 GGML_LI_TB=0: 503.5 tok/s | ubatch 1821.0 ms, indexer 180.5 ms
+   pp4096 @ d32768 GGML_LI_TB=1: 528.5 tok/s | ubatch 1725.9 ms, indexer 84.5 ms
+   LI_TB=0 base 1.46.582.411 I Final estimate: PPL = 3.5858 +/- 0.08919
+   LI_TB=1 vs 0: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean KLD: -0.000000 ± 0.000000|Maximum KLD: 0.000053|Same top p: 99.988 ± 0.012 %|
+== done
