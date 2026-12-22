@@ -1246,6 +1246,8 @@ PYEOF
     kill $spid 2>/dev/null; wait $spid 2>/dev/null; sleep 3
   done; rm -rf $D ;;
 dsZT)
+  # q115 ran this with mmap weights (load mode unset) + locked KV: the weights got evicted (prefill 284 vs 504 tok/s); now -lm mlock
+  # as serve.sh: weights and KV both locked.
   # 256k service config (serve.sh defaults): llama-server -c 262144 --parallel 4, one KV pool (kv-unified now the server
   # default), --cache-ram 1024, --ctx-checkpoints 4, prompt-cache SSD tier on node NVMe (LLAMA_CACHE_DISK). Multi-turn test:
   # conversation A (16k-token start, 3 turns of +1k), then B / C / D (16k each, pushes A out of the 1 GiB RAM cache to the
@@ -1255,7 +1257,7 @@ dsZT)
   D=/tmp/dszt-$$; mkdir -p $D $LLAMA_STAGE_DIR/pcache; rm -f $LLAMA_STAGE_DIR/pcache/llama-pc-*.bin
   cat docs/*.md docs/*/*.md src/*.cpp src/*.h common/*.cpp ggml/src/*.c ggml/src/ggml-cpu/*.c ggml/src/ggml-cpu/*.cpp tools/server/*.cpp 2>/dev/null > $D/corpus.txt
   port=18910; log=$D/srv.log
-  (unset LLAMA_ARG_LOAD_MODE; exec env GGML_SDOT_NUMA_MOVE=1 LLAMA_CACHE_DISK=$LLAMA_STAGE_DIR/pcache LLAMA_CACHE_DISK_MIB=65536 $B/bin/llama-server -m $M $PIN -c 262144 -b 2048 -ub 1024 --parallel 4 --cont-batching --cache-ram 1024 --ctx-checkpoints 4 --host 127.0.0.1 --port $port) > $log 2>&1 &
+  (exec env GGML_SDOT_NUMA_MOVE=1 LLAMA_CACHE_DISK=$LLAMA_STAGE_DIR/pcache LLAMA_CACHE_DISK_MIB=65536 $B/bin/llama-server -m $M $PIN -lm mlock -c 262144 -b 2048 -ub 1024 --parallel 4 --cont-batching --cache-ram 1024 --ctx-checkpoints 4 --host 127.0.0.1 --port $port) > $log 2>&1 &
   spid=$!
   for t in $(seq 1 600); do curl -s 127.0.0.1:$port/health 2>/dev/null | grep -q ok && break; sleep 1; done
   echo "   server up; RSS $(( $(ps -o rss= -p $(pgrep -f "llama-server.*$port" | head -n1)) / 1024 )) MB; $(grep -o "kv_unified = true[^)]*" $log | head -n1)"
