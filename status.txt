@@ -1,6 +1,5 @@
-time    2026-12-22 17:11:06
+time    2026-12-22 17:17:51
 host    login2
 head    ded360b
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
-    545186     fx700          sdot-verify  R      11:29 fx21
