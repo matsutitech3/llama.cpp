@@ -58,3 +58,5 @@ from DRAM: 6 us per row (QD1), 1.16 M reads/s per thread; prefill and decode equ
 | weights + KV + compute locked, -c 262144 (q116) | OOM-killed on the first request (28.7 GB idle) | | | |
 serve.sh now defaults to -c 196608 with GGML_MLOCK_BUFFERS=64. SSD prompt-cache restore 17k tokens: 0.45-0.64 s.
 LI-TB indexer (q116): pp4096 at d131k 327 -> 391 tok/s, at d32k 504 -> 529 tok/s, KLD 0.
+- q119 dsZn: everything locked at -c 229376 also fits (RSS 28.0-28.1 GB): 120k prompt 580.6 tok/s, decode at 120k 62.0 tok/s,
+  short-context decode 61-81 tok/s (vs 75-87 at 196608). Default stays 196608 (headroom); CTX=229376 is the measured maximum.

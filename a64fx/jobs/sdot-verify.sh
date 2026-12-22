@@ -1601,6 +1601,27 @@ dsZm)
   for d in 32768 131072; do
     env GGML_SDOT_NUMA_MOVE=1 GGML_FA_PSPARSE_LOG=1 timeout -s KILL 2400 $BENCH -p 1024 -n 0 -d $d -ub 1024 -r 1 --no-warmup -o jsonl 2>&1 >/dev/null | grep FA_PSPARSE | tail -n 3 | sed "s/^/   d$d /"
   done ;;
+dsZo|dsZp)
+  # PSPARSE_QB2: sparse prefill in 2-query blocks (16 rows, one lane vector) instead of 4 (dsZm: pair union ~3300 vs 4-block
+  # ~5500 keys, per query 2049). pp4096 after a depth fill, GGML_FA_PSPARSE_QB2 0 vs 1, FA time from the ubatch timeline.
+  # dsZo: d131072 (~20 min); dsZp: d32768 + KLD QB2=1 vs 0 with psparse forced at -c 4096 (GGML_FA_PSPARSE_MIN=1025) (~20 min)
+  D=/tmp/dszo-$$; mkdir -p $D
+  case $PART in dsZo) d=131072 ;; *) d=32768 ;; esac; k=$((d / 1024 + 2))
+  for x in 0 1; do rm -f $D/tl.csv
+    env GGML_SDOT_NUMA_MOVE=1 GGML_FA_PSPARSE_QB2=$x GGML_TL=$k GGML_TL_FILE=$D/tl.csv timeout -s KILL 2400 $BENCH -p 4096 -n 0 -d $d -ub 1024 -r 1 --no-warmup -o jsonl > $D/bo 2> $D/be
+    r=$(python3 -c "import json; [print('%.1f' % json.loads(l)['avg_ts']) for l in open('$D/bo') if l.startswith('{')]")
+    fa=$( [ -s $D/tl.csv ] && python3 -c "r=[l.split(',') for l in open('$D/tl.csv') if l[0]=='0' and l.split(',')[2]=='FLASH_ATTN_EXT']; print('%.1f' % (sum(float(x[11])-float(x[9]) for x in r)/1000))" || echo NA)
+    sp=$( [ -s $D/tl.csv ] && python3 -c "r=[l.split(',') for l in open('$D/tl.csv') if l[0].isdigit()]; print('%.1f' % ((max(float(x[11]) for x in r)-min(float(x[9]) for x in r))/1000))" || echo NA)
+    echo "   pp4096 @ d$d QB2=$x: ${r:-failed} tok/s | ubatch $sp ms, FA $fa ms"
+  done
+  if [ $PART = dsZp ]; then
+    cat README.md docs/*.md docs/*/*.md 2>/dev/null | head -c 300000 > $D/t.txt
+    P="$B/bin/llama-perplexity -m $M $PIN -lm mlock -f $D/t.txt -c 4096 -b 1024 -ub 1024 --chunks 4"
+    env GGML_SDOT_NUMA_MOVE=1 GGML_FA_PSPARSE_MIN=1025 GGML_FA_PSPARSE_QB2=0 timeout -s KILL 1200 $P --kl-divergence-base $D/b.kld > $D/o 2>&1; grep -E "Final estimate" $D/o | tail -n 1 | sed 's/^/   QB2=0 base /'
+    env GGML_SDOT_NUMA_MOVE=1 GGML_FA_PSPARSE_MIN=1025 GGML_FA_PSPARSE_QB2=1 timeout -s KILL 1200 $P --kl-divergence-base $D/b.kld --kl-divergence > $D/o 2>&1
+    echo "   QB2=1 vs 0: $(grep -E 'Mean +KLD|Maximum KLD|Same top p' $D/o | sed 's/  */ /g' | tr '\n' '|')"
+  fi
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
