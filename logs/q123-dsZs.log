@@ -1,0 +1,10 @@
+== node fx25.cloud.r-ccs.riken.jp part dsZs commit 2d120b5 LLAMA_MLOCK_COMPUTE=1: lock compute buffers too (scope around sched_rese
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx25-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_12:12:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 468782 s ago)
+== stage: untimed load took 44 s
+   memory + compute locked | -p 0 -n 64 -r 3: 98.70 tok/s
+   memory + compute locked | -p 4096 -n 0 -ub 1024 -r 2: 855.99 tok/s
+   decode @ d131072: graph 15.28 ms | 19393 major faults | 27837568 kB peak
+== done
