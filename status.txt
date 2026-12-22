@@ -1,7 +1,7 @@
-time    2026-12-22 21:10:37
+time    2026-12-22 21:16:41
 host    login2
 head    83500d4
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
-    545675     fx700          sdot-verify  R       1:15 fx17
-    545676     fx700          sdot-verify  R       1:15 fx23
+    545675     fx700          sdot-verify  R       7:19 fx17
+    545676     fx700          sdot-verify  R       7:19 fx23
