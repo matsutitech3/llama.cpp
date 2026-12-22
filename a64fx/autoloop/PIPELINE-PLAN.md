@@ -67,5 +67,7 @@ rebase, pipe-only code never merges back until it beats the single-node service 
 - Pipeline depth: P = 4 (fits 16-node I/O sets 4 ways) vs P = 5 (attention-balanced). Plan: build for any P,
   measure 2 / 4 / 5.
 - PLE placement: head-sharded across the group (plan) vs whole table on stage 0 with fewer layers there.
-- Activation precision at stage boundaries: FP32 (exact) vs BF16 (half the bytes, needs a KLD check).
+- Activation precision at stage boundaries: **FP32** (measured). dsZU: rounding the residual stream to FP16 or BF16 at the cuts
+  costs mean KLD 0.008 (2 stages) to 0.019 (10 stages) on prefill, 0.011-0.039 on decode, FP16 = BF16; dsZU2: an f32 copy at
+  the same cuts gives KLD 0 (as FP32 reruns, dsZW), so the cost is the rounding itself. FP32 boundaries are exact.
 - MTP / speculative decoding across stages: draft on the last stage, verify through the whole pipeline. Later.
