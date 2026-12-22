@@ -183,3 +183,19 @@ Clean runs (sd under 1.1): 44.02, 44.39, 44.11, 45.14, 44.64, 43.55, 44.68 (mean
 
 ### Server bench, production preset, cpu60, admin core switch ON, high performance mode (23:38-23:42 JST, loop jobs sw-srv-a/b)
 2047-token prompt, 3 reps each: run a pp 322.3 / tg 43.6 (pp reps 315.3, 322.5, 322.3; tg reps 43.0, 44.1, 43.6); run b pp 320.0 / tg 44.6 (pp reps 317.6, 320.0, 320.4; tg reps 43.4, 44.6, 44.7). Same preset earlier today: 11:35 pp 293.7 / tg 44.1; 16:25 (Balanced mode, switch off, apps running) pp 285.9 / tg 35.2. Prefill is +9 to +12% over both earlier runs; decode matches the morning figure.
+
+## Production crash, soak test and allocation fallback (2026-12-22)
+
+Production `llama-server` aborted after 7 h 54 min with `GGML_ASSERT(0)` in `ggml_cl_mul_mat_f16_f32_adreno_xmem` (a failed small OpenCL allocation; the error code was lost in the truncated log). Reproduced with `scripts/soak.ps1` (160 unique 2K-token prompts, 4 slots, prompt cache on):
+
+| build | result |
+|---|---|
+| cpu60 (before) | died at request 82, same assert; private memory 30.6 -> 38.6 GB then flat; free RAM 1-3 GB throughout; handles, GPU shared memory and commit flat |
+| cpu60p (allocation fallback, fork commit 32234dea0) | 160/160 requests, server alive |
+
+Conclusion: memory pressure, not a leak. Whether the fallback fired in the patched run was not checked. Speed gate (interleaved): control pp 307.1 / 308.1, tg 41.4 / 42.2; patched pp 307.8 / 308.3 / 310.0, tg 42.6 / 41.9 / 38.7 (one outlier): equal within noise.
+Mitigations shipped: `--cache-ram 2048` in the new launcher (default is 8192 MiB), and an auto-restart supervisor (abort, or no `/health` for 3 minutes).
+
+![soak memory](img/soak_memory.png)
+
+Charts for the whole project are in `img/`; the packaged copy with explanations is `docs/oryon/RESULTS.md` on branch `exp-smalln` of the code fork.
