@@ -1460,6 +1460,18 @@ dsZV)
   grep -E "Maximum resident|Major|Minor|Elapsed|Swaps|Exit status" $D/tv | sed 's/^/   /'
   tail -c 300 $D/out | tr '\n' ' ' | sed 's/^/   tail of output: /'; echo
   rm -rf $D ;;
+dsZW)
+  # Noise floor for dsZU: the same KLD runs with no rounding (FP32 rerun vs the FP32 base), 3 reruns per path: how much of
+  # dsZU's KLD (0.008-0.020 prefill, 0.011-0.039 decode) is run-to-run nondeterminism rather than FP16/BF16 rounding  ~15 min
+  D=/tmp/dszw-$$; mkdir -p $D; cat README.md docs/*.md docs/*/*.md 2>/dev/null | head -c 300000 > $D/t.txt
+  run() { local tag=$1 args=$2; local P="$B/bin/llama-perplexity -m $M $PIN -lm mlock -f $D/t.txt $args"
+    env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1200 $P --kl-divergence-base $D/b-$tag.kld > $D/o 2>&1; grep -E "Final estimate" $D/o | tail -n 1 | sed "s/^/   $tag FP32 base  /"
+    for r in 1 2 3; do printf "   %-7s FP32 rerun %s  " $tag $r
+      env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1200 $P --kl-divergence-base $D/b-$tag.kld --kl-divergence > $D/o 2>&1
+      grep -E "Mean +KLD|Maximum KLD|Same top p" $D/o | sed 's/  */ /g' | tr '\n' '|'; echo; done; }
+  run prefill "-c 4096 -b 1024 -ub 1024 --chunks 4"
+  run decode "-c 512 -b 512 -ub 1 --chunks 2"
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
