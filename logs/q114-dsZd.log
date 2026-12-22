@@ -1,0 +1,15 @@
+== node fx21.cloud.r-ccs.riken.jp part dsZd commit 90db051 FUGAKU-SERVICE: decode vs depth with the KV cache locked; decode-kvlock-
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx21-root xfs, free 371G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_10:10:01 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_22:59:47 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-12_23:04:08 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_13:09:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-2007e745-770a8b080-6b24b1dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 833469 s ago)
+== stage: untimed load took 48 s
+   depth 393216: decode graph NA ms (FA NA ms) | 29467264 kB peak | 1403 major faults | 0 buffers locked
+      stderr tail:
+        LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 833517 s ago)
+        load_tensors: dropped the model files' page cache; kswapd scanned 0 pages in 0.30 s after the load
+        load_tensors: private anonymous memory: 18.83 GiB in 61 mappings, 0.04 GiB of it not resident after the load (swapped out or never touched); mlocked 18.83 GiB (0.12 s)
+== done

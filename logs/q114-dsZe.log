@@ -1,0 +1,22 @@
+== node fx23.cloud.r-ccs.riken.jp part dsZe commit 90db051 FUGAKU-SERVICE: decode vs depth with the KV cache locked; decode-kvlock-
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx23-root xfs, free 403G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_23:51:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_23:54:51 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_00:31:29 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 744026 s ago)
+== stage: untimed load took 47 s
+   prompt bytes 1150000 /tmp/dszv-9478/p.txt
+                 total        used        free      shared  buff/cache   available
+   Mem:          32099        1941       28574          17        1584       26936
+   Swap:         16359           0       16359
+   memlock unlimited
+   exit 137
+   	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:44.01
+   	Maximum resident set size (kbytes): 29581504
+   	Major (requiring I/O) page faults: 1742
+   	Minor (reclaiming a frame) page faults: 1429658
+   	Swaps: 0
+   	Exit status: 0
+
+== done
