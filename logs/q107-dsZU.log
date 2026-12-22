@@ -1,0 +1,27 @@
+== node fx05.cloud.r-ccs.riken.jp part dsZU commit df92596 dsZV: 1.15 MB prompt (330k-380k tokens at 3.0-3.5 chars/token) so it fit
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 380G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 656311 s ago)
+== stage: untimed load took 42 s
+   prefill FP32 base  1.51.494.917 I Final estimate: PPL = 3.5858 +/- 0.08919
+   prefill f16  cut 20                        chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean PPL(Q)/PPL(base) : 0.997873 ± 0.001825|Mean KLD: 0.008199 ± 0.000393|Maximum KLD: 1.929352|Same top p: 96.849 ± 0.193 %| nan-lines 0
+   prefill f16  cut 10,20,30                  chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean PPL(Q)/PPL(base) : 0.997056 ± 0.002497|Mean KLD: 0.016032 ± 0.000643|Maximum KLD: 3.221514|Same top p: 95.261 ± 0.235 %| nan-lines 0
+   prefill f16  cut 8,16,24,32                chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean PPL(Q)/PPL(base) : 0.997306 ± 0.002549|Mean KLD: 0.017238 ± 0.000581|Maximum KLD: 1.974809|Same top p: 95.457 ± 0.230 %| nan-lines 0
+   prefill f16  cut 4,8,12,16,20,24,28,32,36  chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean PPL(Q)/PPL(base) : 0.996826 ± 0.002653|Mean KLD: 0.018650 ± 0.000622|Maximum KLD: 2.192033|Same top p: 95.335 ± 0.233 %| nan-lines 0
+   prefill bf16 cut 20                        chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean PPL(Q)/PPL(base) : 1.002477 ± 0.001897|Mean KLD: 0.008212 ± 0.000407|Maximum KLD: 1.960637|Same top p: 97.069 ± 0.186 %| nan-lines 0
+   prefill bf16 cut 10,20,30                  chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean PPL(Q)/PPL(base) : 0.995650 ± 0.002400|Mean KLD: 0.016251 ± 0.000587|Maximum KLD: 1.998880|Same top p: 95.396 ± 0.232 %| nan-lines 0
+   prefill bf16 cut 8,16,24,32                chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean PPL(Q)/PPL(base) : 0.997936 ± 0.002621|Mean KLD: 0.017604 ± 0.000574|Maximum KLD: 1.660314|Same top p: 95.310 ± 0.234 %| nan-lines 0
+   prefill bf16 cut 4,8,12,16,20,24,28,32,36  chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean PPL(Q)/PPL(base) : 0.995434 ± 0.002825|Mean KLD: 0.019626 ± 0.000655|Maximum KLD: 1.660061|Same top p: 95.017 ± 0.240 %| nan-lines 0
+   decode FP32 base  0.52.933.756 I Final estimate: PPL = 4.3350 +/- 0.63096
+   decode  f16  cut 20                        chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean PPL(Q)/PPL(base) : 0.995906 ± 0.007360|Mean KLD: 0.010549 ± 0.001317|Maximum KLD: 0.227501|Same top p: 97.451 ± 0.699 %| nan-lines 0
+   decode  f16  cut 10,20,30                  chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean PPL(Q)/PPL(base) : 0.992532 ± 0.015589|Mean KLD: 0.027822 ± 0.003766|Maximum KLD: 0.882136|Same top p: 96.667 ± 0.796 %| nan-lines 0
+   decode  f16  cut 8,16,24,32                chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean PPL(Q)/PPL(base) : 1.002230 ± 0.018574|Mean KLD: 0.030816 ± 0.004631|Maximum KLD: 1.203300|Same top p: 96.078 ± 0.860 %| nan-lines 0
+   decode  f16  cut 4,8,12,16,20,24,28,32,36  chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean PPL(Q)/PPL(base) : 1.009545 ± 0.019369|Mean KLD: 0.038056 ± 0.005193|Maximum KLD: 1.070881|Same top p: 95.294 ± 0.939 %| nan-lines 0
+   decode  bf16 cut 20                        chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean PPL(Q)/PPL(base) : 0.991236 ± 0.008721|Mean KLD: 0.012708 ± 0.001895|Maximum KLD: 0.583713|Same top p: 97.451 ± 0.699 %| nan-lines 0
+   decode  bf16 cut 10,20,30                  chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean PPL(Q)/PPL(base) : 1.000945 ± 0.018235|Mean KLD: 0.039195 ± 0.005559|Maximum KLD: 1.399917|Same top p: 95.882 ± 0.881 %| nan-lines 0
+   decode  bf16 cut 8,16,24,32                chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean PPL(Q)/PPL(base) : 0.997832 ± 0.015455|Mean KLD: 0.024581 ± 0.003502|Maximum KLD: 1.124012|Same top p: 96.078 ± 0.860 %| nan-lines 0
+   decode  bf16 cut 4,8,12,16,20,24,28,32,36  chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean PPL(Q)/PPL(base) : 1.009061 ± 0.017664|Mean KLD: 0.036761 ± 0.004884|Maximum KLD: 0.969014|Same top p: 95.490 ± 0.920 %| nan-lines 0
+== done
