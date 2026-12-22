@@ -1690,6 +1690,26 @@ for x in r:
 for k,v in sorted(nm.items(), key=lambda t:-t[1])[:8]: print('      layer39 %-40s max %.2f ms' % (k,v))"
   done
   rm -rf $D ;;
+dsZv)
+  # LLAMA_CROP_LATE: in prefill ubatches the last layer runs on all rows and the non-output rows are dropped after it (q125: the
+  # one-row tail through the one-token engines cost 80-114 ms per ubatch at d131k). pp4096 @ d131072 and pp4096 / pp512 @ d0,
+  # CROP_LATE 0 vs 1, layer-39 node times; greedy 64-token continuation of a 3k prompt compared between the two           ~30 min
+  D=/tmp/dszv2-$$; mkdir -p $D; d=131072; k=$((d / 1024 + 2))
+  for x in 0 1; do rm -f $D/tl.csv
+    env GGML_SDOT_NUMA_MOVE=1 LLAMA_CROP_LATE=$x GGML_TL=$k GGML_TL_FILE=$D/tl.csv timeout -s KILL 2400 $BENCH -p 4096 -n 0 -d $d -ub 1024 -r 1 --no-warmup -o jsonl > $D/bo 2> $D/be
+    r=$(python3 -c "import json; [print('%.1f' % json.loads(l)['avg_ts']) for l in open('$D/bo') if l.startswith('{')]")
+    sp=$( [ -s $D/tl.csv ] && python3 -c "r=[l.split(',') for l in open('$D/tl.csv') if l[0].isdigit()]; print('%.1f' % ((max(float(x[11]) for x in r)-min(float(x[9]) for x in r))/1000))" || echo NA)
+    l39=$( [ -s $D/tl.csv ] && python3 -c "r=[l.split(',') for l in open('$D/tl.csv') if l[0]=='0' and l.split(',')[3].endswith('-39')]; print('%.1f' % (sum(float(x[11])-float(x[9]) for x in r)/1000))" || echo NA)
+    echo "   pp4096 @ d$d CROP_LATE=$x: ${r:-failed} tok/s | ubatch $sp ms, layer-39 nodes $l39 ms (thread 0, incl. wait)"
+    for t in "-p 4096 -n 0 -ub 1024 -r 2" "-p 512 -n 0 -r 3"; do
+      r=$(env GGML_SDOT_NUMA_MOVE=1 LLAMA_CROP_LATE=$x timeout -s KILL 1500 $BENCH $t -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]")
+      echo "      d0 $t: ${r:-failed} tok/s"
+    done
+  done
+  cat README.md docs/*.md 2>/dev/null | head -c 10000 > $D/p.txt
+  for x in 0 1; do env GGML_SDOT_NUMA_MOVE=1 LLAMA_CROP_LATE=$x timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm mlock -c 8192 -b 2048 -ub 1024 -f $D/p.txt -n 64 --temp 0 --top-k 1 -no-cnv 2>/dev/null | tail -c 400 > $D/out$x; done
+  cmp -s $D/out0 $D/out1 && echo "   greedy continuation: identical" || { echo "   greedy continuation differs:"; tail -c 200 $D/out0 | tr '\n' ' ' | sed 's/^/      0: /'; echo; tail -c 200 $D/out1 | tr '\n' ' ' | sed 's/^/      1: /'; echo; }
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

@@ -486,6 +486,15 @@ llama_model_qwen4exp::graph::build_hc_mix(
     return { mixed, inject };
 }
 
+// LLAMA_CROP_LATE (default on): in a prefill ubatch (more than 4 tokens) run the last layer on every row and drop the non-output
+// rows after it. q125 (d131k): cropped first, the last layer's one-row tail went through the one-token engines and cost 80-114 ms
+// per ubatch (l_last-39; with LLAMA_FFN_HALF=0, 53 + 50 ms in hc_mix_engine-39 / ffn_out-39), vs ~10 ms for the layer's
+// FFN half on all 1024 rows
+static bool qwen4exp_crop_late(int64_t n_tokens) {
+    static const bool on = !(getenv("LLAMA_CROP_LATE") && atoi(getenv("LLAMA_CROP_LATE")) == 0);
+    return on && n_tokens > 4;
+}
+
 ggml_tensor * llama_model_qwen4exp::graph::build_hc_combine(
         ggml_tensor * residual,
         ggml_tensor * block_out,
@@ -654,7 +663,7 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
                 cur = build_layer_attn(inp->get_attn(), mctx_hyb, inp_kpool, cur, inp_pos, il);
             }
 
-            if (il == n_layer - 1 && crop_before_nextn(inp_out_ids)) {
+            if (il == n_layer - 1 && crop_before_nextn(inp_out_ids) && !qwen4exp_crop_late(n_tokens)) {
                 // everything below is per token, so drop the rows that produce no output
                 cur = ggml_get_rows(ctx0, cur, inp_out_ids);
                 attn_mix.inject = ggml_get_rows(ctx0, attn_mix.inject, inp_out_ids);
@@ -698,6 +707,13 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
         cb(res_hc, "l_last", il);
     }
 
+    if (qwen4exp_crop_late(n_tokens) && crop_before_nextn(inp_out_ids)) {
+        // prefill ubatch: the last layer ran on all rows (its one-row tail went through the one-token engines at ~50-100 ms,
+        // q125); drop the rows that produce no output here
+        res_hc = ggml_reshape_2d(ctx0, res_hc, n_embd*hc, res_hc->ne[2]);
+        res_hc = ggml_get_rows(ctx0, res_hc, inp_out_ids);
+        res_hc = ggml_reshape_3d(ctx0, res_hc, n_embd, hc, res_hc->ne[1]);
+    }
     // the MTP head reads the hc-wide residual, before the final mixer
     res->t_h_nextn = ggml_reshape_2d(ctx0, res_hc, n_embd*hc, res_hc->ne[2]);
     cb(res->t_h_nextn, "h_nextn", -1);
@@ -1543,7 +1559,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half(llm_graph_input_rs *
     const int64_t T = rp ? (int64_t) ubatch.n_tokens : 1;
     if (rp ? (T < 1 || T > std::min<int64_t>(rp_max, 4)) : ubatch.n_tokens != 1) return nullptr;   // decode (and verify passes) only
     if (res_hc->ne[2] != T || ubatch.n_seqs != 1 || (int64_t) ubatch.n_seq_tokens != T) return nullptr;
-    if (il == n_layer - 1 && crop_before_nextn(inp_out_ids)) return no("output rows cropped in this layer");
+    if (il == n_layer - 1 && crop_before_nextn(inp_out_ids) && !qwen4exp_crop_late(n_tokens)) return no("output rows cropped in this layer");
     if (!cparams.hc_engine || !cparams.fused_dsv4_hc_post_x || !cparams.fused_dsv4_hc_pre) return no("an engine or fusion is off");
     if (inp->mctx->get_rs_snapshots()) return no("state snapshots");
     if (rp ? (cparams.n_rs_seq == 0 || !inp->has_rep || !inp->rep_n) : cparams.n_rs_seq != 0) return no("rollback without replay inputs");
