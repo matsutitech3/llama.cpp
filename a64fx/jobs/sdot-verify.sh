@@ -1671,6 +1671,25 @@ dsZt)
     [ -s $D/tl.csv ] && python3 a64fx/tools/tl-top.py $D/tl.csv 6 | grep -E "span|LIGHTNING|CUSTOM|FLASH|MUL_MAT|l_last|#" | head -12
   done
   rm -rf $D ;;
+dsZu3)
+  # The last layer's CUSTOM l_last-39 (ffn_half engine at 1 output token in a 1024-token ubatch) costs 80-114 ms at d131k (dsZh,
+  # dsZl, dsZt) and little at d32k: LLAMA_FFN_HALF=0 (separate nodes) vs 1 at d131072, with LLAMA_MOE_ENGINE_DEBUG; timeline
+  # top nodes and the l_last / ffn_moe_out nodes of layer 39                                                          ~25 min
+  D=/tmp/dszu3-$$; mkdir -p $D; d=131072; k=$((d / 1024 + 2))
+  for x in 1 0; do rm -f $D/tl.csv
+    env GGML_SDOT_NUMA_MOVE=1 LLAMA_FFN_HALF=$x GGML_TL=$k GGML_TL_FILE=$D/tl.csv timeout -s KILL 2400 $BENCH -p 4096 -n 0 -d $d -ub 1024 -r 1 --no-warmup -o jsonl > $D/bo 2> $D/be
+    r=$(python3 -c "import json; [print('%.1f' % json.loads(l)['avg_ts']) for l in open('$D/bo') if l.startswith('{')]")
+    echo "   pp4096 @ d$d LLAMA_FFN_HALF=$x: ${r:-failed} tok/s"
+    [ -s $D/tl.csv ] && python3 a64fx/tools/tl-top.py $D/tl.csv 8 | grep -E "span|CUSTOM|MUL_MAT_ID|#" | head -10
+    [ -s $D/tl.csv ] && python3 -c "
+import collections
+r=[l.rstrip('\n').split(',') for l in open('$D/tl.csv') if l[0].isdigit()]
+nm=collections.defaultdict(float)
+for x in r:
+    if x[3].endswith('-39'): nm[x[3]+' '+x[2]]=max(nm[x[3]+' '+x[2]], (float(x[10])-float(x[9]))/1000)
+for k,v in sorted(nm.items(), key=lambda t:-t[1])[:8]: print('      layer39 %-40s max %.2f ms' % (k,v))"
+  done
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

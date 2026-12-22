@@ -1356,9 +1356,9 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
         const int64_t NGs = T / TBn, NG = S * NGs;            // full groups; the tail tokens go through LI-T below
         const int64_t C = std::max<int64_t>(1, std::min<int64_t>((8 * nth + NG - 1) / NG, (NKV + 255) / 256));
         const int64_t NU = NG * C;
-        // dynamic unit queue (GGML_LI_TB_DYN, default on): dsZl had one thread 10% behind the mean on every indexer node (34.1 vs
+        // dynamic unit queue (GGML_LI_TB_DYN=1; default off, q124): dsZl had one thread 10% behind the mean on every indexer node (34.1 vs
         // 30.8 ms) with the static split
-        static const bool dyn = !(getenv("GGML_LI_TB_DYN") && atoi(getenv("GGML_LI_TB_DYN")) == 0);
+        static const bool dyn = getenv("GGML_LI_TB_DYN") && atoi(getenv("GGML_LI_TB_DYN")) != 0;   // q124: indexer 319 -> 349 ms with it: off
         static std::atomic<int64_t> li_next{0};
         if (dyn) {
             if (ith == 0) li_next.store(0, std::memory_order_relaxed);
