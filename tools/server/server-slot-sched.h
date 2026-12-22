@@ -71,6 +71,8 @@ struct server_prompt_cache_state {
     std::string disk_path;
     size_t      disk_main = 0;   // bytes of the main state in the file
     size_t      disk_drft = 0;   // bytes of the draft state that follow it
+    size_t      disk_off  = 0;   // offset of the main state in the file (0: legacy file without a header)
+    uint64_t    disk_hash = 0;   // hash of the main + draft bytes (persistent files)
 
     size_t size() const {   // bytes held in RAM
         size_t res = data.size();
@@ -97,6 +99,14 @@ struct server_prompt_cache {
 
     // move the oldest RAM-resident entry to disk (or drop it when there is no disk tier); false if none is resident
     bool evict_oldest();
+
+    // persistent SSD tier (LLAMA_CACHE_DISK_PERSIST, default on with LLAMA_CACHE_DISK): files are written atomically
+    // (tmp + fsync + rename + directory fsync) with a header (model/config fingerprint, tokens, sizes, data hash), found again
+    // at the next launch by disk_open, checked against the hash before they are restored, and kept after a restore
+    bool        disk_persist = false;
+    uint64_t    disk_fp      = 0;
+    int         disk_lock_fd = -1;
+    void disk_open(const llama_model * model, ggml_type type_k, ggml_type type_v, bool kv_unified, bool has_draft);
 
     std::list<server_prompt_cache_state> states;
 

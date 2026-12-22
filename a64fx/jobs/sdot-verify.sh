@@ -1791,6 +1791,71 @@ dsP1)
     done
   else echo "   no perftest"; fi
   rm -rf $D ;;
+dsZy)
+  # Persistent SSD prompt cache across server launches (LLAMA_CACHE_DISK_PERSIST, default on). Launch 1: conversation A (16k, 2
+  # turns), B / C / D 16k (A goes to the SSD), then SIGTERM (RAM entries written at shutdown). Between launches: a stale .tmp (an
+  # interrupted write) and one byte flipped in the newest file. Launch 2: the scan log, A turn 3 (should restore from the SSD,
+  # hash checked), D turn 2 (the damaged file: hash mismatch, full prefill), new E. All at -c 196608, everything locked   ~40 min
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
+  D=/tmp/dszy-$$; PC=$LLAMA_STAGE_DIR/pcache-persist; mkdir -p $D; rm -rf $PC; mkdir -p $PC
+  cat docs/*.md docs/*/*.md src/*.cpp src/*.h common/*.cpp ggml/src/*.c ggml/src/ggml-cpu/*.c ggml/src/ggml-cpu/*.cpp tools/server/*.cpp 2>/dev/null > $D/corpus.txt
+  port=18911
+  start() { (exec env GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 LLAMA_CACHE_DISK=$PC LLAMA_CACHE_DISK_MIB=65536 $B/bin/llama-server -m $M $PIN -lm mlock -c 196608 -b 2048 -ub 1024 --parallel 4 --cont-batching --cache-ram 1024 --ctx-checkpoints 4 --host 127.0.0.1 --port $port) > $1 2>&1 &
+    spid=$!; for t in $(seq 1 600); do curl -s 127.0.0.1:$port/health 2>/dev/null | grep -q ok && break; sleep 1; done; }
+  cat > $D/drv.py <<'PYEOF'
+import sys, json, time, urllib.request
+port, d, phase = sys.argv[1], sys.argv[2], sys.argv[3]
+corpus = open(f"{d}/corpus.txt", errors="ignore").read()
+CPT = 3.4
+def ask(tag, prompt, n=48):
+    body = json.dumps({"prompt": prompt, "n_predict": n, "temperature": 0, "cache_prompt": True}).encode()
+    t0 = time.time()
+    r = urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/completion", body, {"Content-Type": "application/json"}), timeout=3600)
+    j = json.loads(r.read()); tm = j.get("timings", {})
+    print("   %-12s prompt %6d (cached %6s) processed %6d in %7.2f s | wall %6.1f s" % (tag, j.get("tokens_evaluated", 0), tm.get("cache_n", "-"),
+          tm.get("prompt_n", 0), tm.get("prompt_ms", 0) / 1000, time.time() - t0), flush=True)
+    return j.get("content", "")
+def chunk(i, ntok): return corpus[int(i * CPT): int((i + ntok) * CPT)]
+st = f"{d}/convs.json"
+if phase == "1":
+    A = "Read the following material and answer the questions after it.\n\n" + chunk(0, 16000) + "\n\nQuestion 1: summarize.\nAnswer:"
+    A += ask("A turn 1", A)
+    A += "\n\nAdditional material:\n" + chunk(16000, 1000) + "\n\nQuestion 2: what changes?\nAnswer:"
+    A += ask("A turn 2", A)
+    conv = {"A": A}
+    for k, name in enumerate("BCD"):
+        p = f"Conversation {name}.\n\n" + chunk(20000 + k * 16500, 16000) + "\n\nSummarize.\nAnswer:"
+        conv[name] = p + ask(f"{name} 16k", p)
+    json.dump(conv, open(st, "w"))
+else:
+    conv = json.load(open(st))
+    ask("A turn 3", conv["A"] + "\n\nAdditional material:\n" + chunk(17000, 1000) + "\n\nQuestion 3: anything else?\nAnswer:")
+    ask("D turn 2", conv["D"] + "\n\nFollow-up: list three details.\nAnswer:")
+    ask("B turn 2", conv["B"] + "\n\nFollow-up: list three details.\nAnswer:")
+    ask("E 16k (new)", "Conversation E.\n\n" + chunk(90000, 16000) + "\n\nSummarize.\nAnswer:")
+PYEOF
+  echo "== launch 1"
+  start $D/srv1.log; python3 $D/drv.py $port $D 1
+  t0=$(date +%s.%N); kill -TERM $spid; wait $spid 2>/dev/null; echo "   SIGTERM -> exit in $(python3 -c "import time; print('%.1f' % (time.time() - $t0))") s"
+  grep -E "SSD|prompt cache" $D/srv1.log | sed 's/^[0-9.]* [IWE] //' | cut -c1-150 | tail -n 8 | sed 's/^/   /'
+  ls -la --time-style=+%T $PC | tail -n +2 | awk '{print "   " $5 "  " $6 "  " $7}'
+  echo "== between launches: stale tmp + one byte flipped in the newest .bin"
+  echo partial > $PC/pc-00000000deadbeef.12345.tmp
+  NEW=$(ls -t $PC/pc-*.bin | head -n 1)
+  python3 - "$NEW" <<'PYEOF'
+import sys, os
+p = sys.argv[1]; n = os.path.getsize(p); off = n - n // 3
+with open(p, "r+b") as f:
+    f.seek(off); b = f.read(1); f.seek(off); f.write(bytes([b[0] ^ 0x5A]))
+print("   flipped byte %d of %s (%d bytes)" % (off, os.path.basename(p), n))
+PYEOF
+  echo "== launch 2"
+  start $D/srv2.log
+  grep -E "SSD tier opened|another server" $D/srv2.log | sed 's/^[0-9.]* [IWE] //' | cut -c1-220 | sed 's/^/   /'
+  python3 $D/drv.py $port $D 2
+  grep -E "restored|hash mismatch|dropped|failed" $D/srv2.log | sed 's/^[0-9.]* [IWE] //' | cut -c1-150 | sed 's/^/   /'
+  kill -TERM $spid; wait $spid 2>/dev/null
+  rm -rf $D $PC ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

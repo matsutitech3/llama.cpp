@@ -1643,6 +1643,8 @@ private:
             SRV_TRC("%s", "use `--cache-ram 0` to disable the prompt cache\n");
 
             prompt_cache = std::make_unique<server_prompt_cache>(params_base.cache_ram_mib, n_ctx);
+            // a64fx fork: the persistent SSD tier needs the model / KV layout to tell which files it can use
+            prompt_cache->disk_open(model_tgt, params_base.cache_type_k, params_base.cache_type_v, params_base.kv_unified, ctx_dft != nullptr);
         } else {
             SRV_TRC("%s", "prompt cache is disabled - use `--cache-ram N` to enable it\n");
         }

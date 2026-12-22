@@ -43,7 +43,7 @@ SD=$(pick_stage_dir)
 [ -n "$SD" ] || { echo "no node-local NVMe stage dir" | tee -a "$INFO"; exit 1; }
 export LLAMA_STAGE_DIR=$SD
 mkdir -p "$SD/full" "$SD/srvbin" "$SD/pcache"
-rm -f "$SD"/pcache/llama-pc-*.bin 2>/dev/null   # files of an earlier job are not indexed by this server
+rm -f "$SD"/pcache/llama-pc-*.bin 2>/dev/null   # per-process files of an earlier run; persistent pc-*.bin files stay (LLAMA_CACHE_DISK_PERSIST)
 export LLAMA_CACHE_DISK=$SD/pcache LLAMA_CACHE_DISK_MIB=$CDISK
 ML=$SD/full/$(basename "$M")
 if [ "$(stat -c %s "$M")" != "$(stat -c %s "$ML" 2>/dev/null)" ]; then echo "staging model"; cp "$M" "$ML.tmp" && mv "$ML.tmp" "$ML"; fi

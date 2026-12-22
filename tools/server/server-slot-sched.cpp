@@ -67,8 +67,63 @@ server_prompt_reuse server_prompt::get_reuse(int32_t n_prefix, bool has_new_toke
 // shares their prefix, so a long conversation that left RAM resumes without re-processing its prompt. Checkpoints stay in
 // RAM only (they are dropped when the entry goes to disk): a restored entry gives full-prefix reuse.
 #include <sys/mman.h>
+#include <sys/file.h>
+#include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <dirent.h>
+#include <cstring>
+#include <array>
+#include <thread>
+#include <vector>
+
+// persistent file format (a64fx fork): header, n_tokens int32 tokens, padding to 4096, main state, draft state
+struct pc_file_header {
+    char     magic[8];      // "LLPCACHE"
+    uint32_t version;       // 1
+    uint32_t n_tokens;
+    uint64_t fingerprint;   // model + KV layout, see disk_open
+    uint64_t main_bytes;
+    uint64_t drft_bytes;
+    uint64_t data_hash;     // pc_hash of main + draft
+    uint64_t data_off;      // offset of the main state
+    uint64_t header_hash;   // pc_hash of this struct with header_hash = 0, then of the tokens, combined
+};
+
+// 64-bit hash, 8 threads over 64 MiB blocks (a 1.5 GB state in well under a second)
+static uint64_t pc_hash_seq(const uint8_t * p, size_t n, uint64_t h) {
+    uint64_t a = h ^ 0x9e3779b97f4a7c15ull, b = h + 0x7f4a7c159e3779b9ull;
+    size_t i = 0;
+    for (; i + 16 <= n; i += 16) {
+        uint64_t w0, w1; memcpy(&w0, p + i, 8); memcpy(&w1, p + i + 8, 8);
+        a = (a ^ w0) * 0x100000001b3ull; a ^= a >> 29;
+        b = (b ^ w1) * 0xc2b2ae3d27d4eb4full; b ^= b >> 31;
+    }
+    for (; i < n; i++) a = (a ^ p[i]) * 0x100000001b3ull;
+    return (a ^ (b * 0x165667b19e3779f9ull)) ^ (n * 0x27d4eb2f165667c5ull);
+}
+static uint64_t pc_hash(const uint8_t * p, size_t n) {
+    const size_t blk = 64u << 20;
+    const size_t nb = (n + blk - 1) / blk;
+    if (nb <= 1) return pc_hash_seq(p, n, 1);
+    std::vector<uint64_t> hs(nb);
+    std::vector<std::thread> th;
+    const size_t nt = std::min<size_t>(8, nb);
+    for (size_t t = 0; t < nt; t++) th.emplace_back([&, t] { for (size_t b = t; b < nb; b += nt) hs[b] = pc_hash_seq(p + b * blk, std::min(blk, n - b * blk), b + 1); });
+    for (auto & x : th) x.join();
+    return pc_hash_seq((const uint8_t *) hs.data(), hs.size() * 8, n);
+}
+static uint64_t pc_hash2(const uint8_t * a, size_t na, const uint8_t * b, size_t nb) {
+    return pc_hash_seq((const uint8_t *) std::array<uint64_t, 2>{ pc_hash(a, na), pc_hash(b, nb) }.data(), 16, 7);
+}
+static uint64_t pc_header_hash(pc_file_header h, const llama_token * toks) {
+    h.header_hash = 0;
+    return pc_hash_seq((const uint8_t *) &h, sizeof(h), pc_hash_seq((const uint8_t *) toks, sizeof(llama_token) * h.n_tokens, 3));
+}
+static void pc_fsync_dir(const std::string & dir) {
+    const int d = open(dir.c_str(), O_RDONLY | O_DIRECTORY);
+    if (d >= 0) { fsync(d); close(d); }
+}
 
 server_prompt_cache::server_prompt_cache(int32_t limit_size_mib, size_t limit_tokens) {
     this->limit_size   = 1024ull*1024ull*(limit_size_mib < 0 ? 0 : limit_size_mib);
@@ -78,17 +133,100 @@ server_prompt_cache::server_prompt_cache(int32_t limit_size_mib, size_t limit_to
             disk_dir = d;
             const char * m = getenv("LLAMA_CACHE_DISK_MIB");
             disk_limit = 1024ull*1024ull*(m ? (size_t) atoll(m) : 65536ull);
-            SRV_INF("prompt cache SSD tier: %s, limit %.0f MiB\n", disk_dir.c_str(), disk_limit / (1024.0 * 1024.0));
+            const char * pe = getenv("LLAMA_CACHE_DISK_PERSIST");
+            disk_persist = !(pe && atoi(pe) == 0);
+            SRV_INF("prompt cache SSD tier: %s, limit %.0f MiB, %s\n", disk_dir.c_str(), disk_limit / (1024.0 * 1024.0),
+                    disk_persist ? "persistent (kept across launches after disk_open)" : "this process only");
         }
     }
 }
 
 server_prompt_cache::~server_prompt_cache() {
+    if (disk_persist && disk_fp != 0) {
+        // keep the files; write what is still in RAM so the next launch finds it (best effort: a kill skips this, and the
+        // files written before stay valid)
+        int n = 0;
+        while (evict_oldest()) { n++; }
+        if (n) SRV_INF("prompt cache: %d RAM entries written to SSD at shutdown\n", n);
+        if (disk_lock_fd >= 0) close(disk_lock_fd);
+        return;
+    }
     for (const auto & st : states) {
         if (st.on_disk()) {
             unlink(st.disk_path.c_str());
         }
     }
+}
+
+void server_prompt_cache::disk_open(const llama_model * model, ggml_type type_k, ggml_type type_v, bool kv_unified, bool has_draft) {
+    if (disk_dir.empty() || !disk_persist) return;
+    // one server per directory: the lock is held for the life of the process (released by the kernel if it dies)
+    const std::string lock_path = disk_dir + "/.lock";
+    disk_lock_fd = open(lock_path.c_str(), O_RDWR | O_CREAT, 0600);
+    if (disk_lock_fd < 0 || flock(disk_lock_fd, LOCK_EX | LOCK_NB) != 0) {
+        SRV_WRN("prompt cache: %s is used by another server: SSD tier for this process only\n", disk_dir.c_str());
+        if (disk_lock_fd >= 0) { close(disk_lock_fd); disk_lock_fd = -1; }
+        disk_persist = false;
+        return;
+    }
+    char desc[256] = {0};
+    llama_model_desc(model, desc, sizeof(desc));
+    const char * epoch = getenv("LLAMA_CACHE_DISK_EPOCH");   // bump to invalidate every file (e.g. after a state format change)
+    std::string fp = std::string("a64fx-pc-v1|") + desc + "|" + std::to_string(llama_model_size(model)) + "|" +
+                     std::to_string(llama_model_n_params(model)) + "|" + std::to_string(llama_model_n_layer(model)) + "|" +
+                     std::to_string((int) type_k) + "|" + std::to_string((int) type_v) + "|" + std::to_string((int) kv_unified) + "|" +
+                     std::to_string((int) has_draft) + "|" + (epoch ? epoch : "");
+    disk_fp = pc_hash_seq((const uint8_t *) fp.data(), fp.size(), 11) | 1;
+    // scan: drop leftovers of interrupted writes, index the valid files of this fingerprint (oldest first), leave other
+    // fingerprints alone (another model may share the directory) but count nothing for them
+    struct found { std::string path; time_t mtime; server_prompt_cache_state st; };
+    std::vector<found> fs;
+    size_t n_bad = 0, n_tmp = 0, n_other = 0;
+    if (DIR * d = opendir(disk_dir.c_str())) {
+        while (dirent * e = readdir(d)) {
+            const std::string name = e->d_name;
+            const std::string path = disk_dir + "/" + name;
+            if (name.rfind("pc-", 0) == 0 && name.size() > 4 && name.compare(name.size() - 4, 4, ".tmp") == 0) { unlink(path.c_str()); n_tmp++; continue; }
+            if (name.rfind("pc-", 0) != 0 || name.size() < 5 || name.compare(name.size() - 4, 4, ".bin") != 0) continue;
+            struct stat sb; if (stat(path.c_str(), &sb) != 0) continue;
+            const int fd = open(path.c_str(), O_RDONLY);
+            if (fd < 0) continue;
+            pc_file_header h;
+            bool ok = read(fd, &h, sizeof(h)) == (ssize_t) sizeof(h) && memcmp(h.magic, "LLPCACHE", 8) == 0 && h.version == 1;
+            std::vector<llama_token> toks;
+            if (ok && h.fingerprint != disk_fp) { close(fd); n_other++; continue; }
+            if (ok) {
+                toks.resize(h.n_tokens);
+                ok = h.n_tokens > 0 && read(fd, toks.data(), sizeof(llama_token) * h.n_tokens) == (ssize_t) (sizeof(llama_token) * h.n_tokens)
+                     && pc_header_hash(h, toks.data()) == h.header_hash
+                     && (uint64_t) sb.st_size == h.data_off + h.main_bytes + h.drft_bytes;
+            }
+            close(fd);
+            if (!ok) { unlink(path.c_str()); n_bad++; continue; }
+            found f; f.path = path; f.mtime = sb.st_mtime;
+            f.st.prompt.tokens = server_tokens(toks, false);
+            f.st.disk_path = path; f.st.disk_main = h.main_bytes; f.st.disk_drft = h.drft_bytes;
+            f.st.disk_off = h.data_off; f.st.disk_hash = h.data_hash;
+            fs.push_back(std::move(f));
+        }
+        closedir(d);
+    }
+    std::sort(fs.begin(), fs.end(), [](const found & a, const found & b) { return a.mtime < b.mtime; });
+    size_t n_tok = 0;
+    for (auto & f : fs) {
+        n_tok += f.st.prompt.tokens.size();
+        disk_used += f.st.disk_main + f.st.disk_drft;
+        states.push_back(std::move(f.st));
+    }
+    // over the limit (a smaller LLAMA_CACHE_DISK_MIB than last time): drop the oldest
+    while (disk_used > disk_limit && !states.empty() && states.front().on_disk()) {
+        unlink(states.front().disk_path.c_str());
+        disk_used -= states.front().disk_main + states.front().disk_drft;
+        states.pop_front();
+    }
+    SRV_INF("prompt cache: SSD tier opened %zu entries (%zu tokens, %.0f MiB) from earlier launches; removed %zu interrupted writes, "
+            "%zu damaged files; %zu files of another model or config left alone\n", fs.size(), n_tok, disk_used / (1024.0 * 1024.0),
+            n_tmp, n_bad, n_other);
 }
 
 static bool pc_write_all(int fd, const uint8_t * p, size_t n) {
@@ -128,18 +266,58 @@ bool server_prompt_cache::evict_oldest() {
         disk_used -= jt->disk_main + jt->disk_drft;
         states.erase(jt);
     }
-    const std::string path = disk_dir + "/llama-pc-" + std::to_string((long) getpid()) + "-" + std::to_string(disk_seq++) + ".bin";
     const int64_t t0 = ggml_time_us();
-    const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
-    bool ok = fd >= 0 && pc_write_all(fd, it->data.main.data(), it->data.main.size()) && pc_write_all(fd, it->data.drft.data(), it->data.drft.size());
-    if (fd >= 0) {
-        ok = close(fd) == 0 && ok;
-    }
-    if (!ok) {
-        SRV_WRN(" - prompt cache: writing %s failed, dropping the entry\n", path.c_str());
-        unlink(path.c_str());
-        states.erase(it);
-        return true;
+    // persistent files only for text-only prompts without a LoRA (the tokens are the key; media and adapters are not stored)
+    bool text_only = it->prompt.lora.empty();
+    if (text_only) for (const llama_token t : it->prompt.tokens.get_tokens()) if (t == LLAMA_TOKEN_NULL) { text_only = false; break; }
+    std::string path;
+    if (disk_persist && disk_fp != 0 && text_only) {
+        const llama_tokens & toks = it->prompt.tokens.get_tokens();
+        // the same tokens already on disk (e.g. restored from there and put back unchanged): keep that file
+        for (auto jt = states.begin(); jt != states.end(); ++jt) {
+            if (jt != it && jt->on_disk() && jt->prompt.tokens.size() == toks.size() && jt->prompt.tokens.get_tokens() == toks) {
+                states.erase(it);
+                return true;
+            }
+        }
+        pc_file_header h; memset(&h, 0, sizeof(h));
+        memcpy(h.magic, "LLPCACHE", 8); h.version = 1; h.n_tokens = (uint32_t) toks.size(); h.fingerprint = disk_fp;
+        h.main_bytes = it->data.main.size(); h.drft_bytes = it->data.drft.size();
+        h.data_hash = pc_hash2(it->data.main.data(), it->data.main.size(), it->data.drft.data(), it->data.drft.size());
+        h.data_off = (sizeof(h) + sizeof(llama_token) * toks.size() + 4095) & ~(uint64_t) 4095;
+        h.header_hash = pc_header_hash(h, toks.data());
+        char nm[64]; snprintf(nm, sizeof(nm), "pc-%016llx", (unsigned long long) (h.data_hash ^ h.header_hash));
+        path = disk_dir + "/" + nm + ".bin";
+        const std::string tmp = disk_dir + "/" + nm + "." + std::to_string((long) getpid()) + ".tmp";
+        const int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        std::vector<uint8_t> pad(h.data_off - sizeof(h) - sizeof(llama_token) * toks.size(), 0);
+        bool ok = fd >= 0 && pc_write_all(fd, (const uint8_t *) &h, sizeof(h)) && pc_write_all(fd, (const uint8_t *) toks.data(), sizeof(llama_token) * toks.size())
+                  && pc_write_all(fd, pad.data(), pad.size())
+                  && pc_write_all(fd, it->data.main.data(), it->data.main.size()) && pc_write_all(fd, it->data.drft.data(), it->data.drft.size());
+        ok = ok && fsync(fd) == 0;   // the data is on the device before the name points at it
+        if (fd >= 0) ok = close(fd) == 0 && ok;
+        ok = ok && rename(tmp.c_str(), path.c_str()) == 0;
+        if (!ok) {
+            SRV_WRN(" - prompt cache: writing %s failed, dropping the entry\n", path.c_str());
+            unlink(tmp.c_str());
+            states.erase(it);
+            return true;
+        }
+        pc_fsync_dir(disk_dir);   // the rename itself survives a crash
+        it->disk_off = h.data_off; it->disk_hash = h.data_hash;
+    } else {
+        path = disk_dir + "/llama-pc-" + std::to_string((long) getpid()) + "-" + std::to_string(disk_seq++) + ".bin";
+        const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        bool ok = fd >= 0 && pc_write_all(fd, it->data.main.data(), it->data.main.size()) && pc_write_all(fd, it->data.drft.data(), it->data.drft.size());
+        if (fd >= 0) {
+            ok = close(fd) == 0 && ok;
+        }
+        if (!ok) {
+            SRV_WRN(" - prompt cache: writing %s failed, dropping the entry\n", path.c_str());
+            unlink(path.c_str());
+            states.erase(it);
+            return true;
+        }
     }
     it->disk_path = path;
     it->disk_main = it->data.main.size();
@@ -332,27 +510,60 @@ bool server_prompt_cache::load(server_prompt & prompt, const server_tokens & tok
             // map the file read-only and restore from the mapping (no second copy in RAM; the page cache can drop it after)
             const int fd = open(it_best->disk_path.c_str(), O_RDONLY);
             const size_t len = it_best->disk_main + it_best->disk_drft;
-            void * m = fd >= 0 ? mmap(nullptr, len, PROT_READ, MAP_PRIVATE, fd, 0) : MAP_FAILED;
+            const size_t flen = it_best->disk_off + len;
+            void * m = fd >= 0 ? mmap(nullptr, flen, PROT_READ, MAP_PRIVATE, fd, 0) : MAP_FAILED;
             if (fd >= 0) {
                 close(fd);
             }
+            const bool persistent = it_best->disk_off > 0;
+            auto drop = [&](const char * why) {
+                // a missing, damaged or unusable file is a cache miss: remove it and let the prompt be processed in full
+                SRV_WRN("prompt cache: %s %s, entry dropped\n", why, it_best->disk_path.c_str());
+                unlink(it_best->disk_path.c_str());
+                disk_used -= len;
+                states.erase(it_best);
+            };
             if (m == MAP_FAILED) {
-                SRV_ERR("prompt cache: cannot map %s\n", it_best->disk_path.c_str());
-                return false;
+                drop("cannot map");
+                return true;
             }
-            madvise(m, len, MADV_SEQUENTIAL | MADV_WILLNEED);
-            size_t n = llama_state_seq_set_data_ext(ctx_tgt, (const uint8_t *) m, it_best->disk_main, id_slot, 0);
+            madvise(m, flen, MADV_SEQUENTIAL | MADV_WILLNEED);
+            const uint8_t * base = (const uint8_t *) m + it_best->disk_off;
+            if (persistent) {
+                // check before anything reaches the KV cache, so a bad file never leaves a half-written sequence
+                const uint64_t hv = pc_hash2(base, it_best->disk_main, base + it_best->disk_main, it_best->disk_drft);
+                if (hv != it_best->disk_hash) {
+                    munmap(m, flen);
+                    drop("hash mismatch in");
+                    return true;
+                }
+            }
+            size_t n = llama_state_seq_set_data_ext(ctx_tgt, base, it_best->disk_main, id_slot, 0);
             bool ok = n == it_best->disk_main;
             if (ok && it_best->disk_drft > 0 && ctx_dft) {
-                n = llama_state_seq_set_data_ext(ctx_dft, (const uint8_t *) m + it_best->disk_main, it_best->disk_drft, id_slot, 0);
+                n = llama_state_seq_set_data_ext(ctx_dft, base + it_best->disk_main, it_best->disk_drft, id_slot, 0);
                 ok = n == it_best->disk_drft;
             }
-            munmap(m, len);
-            unlink(it_best->disk_path.c_str());
-            disk_used -= len;
+            munmap(m, flen);
             if (!ok) {
-                SRV_ERR("failed to restore state from %s\n", it_best->disk_path.c_str());
-                return false;
+                // the sequence may be partly written: clear it, then treat as a miss
+                llama_memory_seq_rm(llama_get_memory(ctx_tgt), id_slot, -1, -1);
+                if (ctx_dft) llama_memory_seq_rm(llama_get_memory(ctx_dft), id_slot, -1, -1);
+                drop("failed to restore state from");
+                return true;
+            }
+            if (persistent) {
+                // keep the file for later launches and other conversations with this prefix: a disk-only index entry
+                // (this one's prompt moves to the slot below), most recent position, file mtime refreshed for the next scan
+                server_prompt_cache_state keep;
+                keep.prompt.tokens = server_tokens(it_best->prompt.tokens.get_tokens(), false);
+                keep.disk_path = it_best->disk_path; keep.disk_main = it_best->disk_main; keep.disk_drft = it_best->disk_drft;
+                keep.disk_off = it_best->disk_off; keep.disk_hash = it_best->disk_hash;
+                utimensat(AT_FDCWD, keep.disk_path.c_str(), nullptr, 0);
+                states.push_back(std::move(keep));
+            } else {
+                unlink(it_best->disk_path.c_str());
+                disk_used -= len;
             }
             SRV_INF("slot %d: prompt cache restored %d tokens (%.1f MiB) from SSD in %.2f s\n", id_slot, it_best->prompt.n_tokens(),
                     len / (1024.0 * 1024.0), (ggml_time_us() - t_start) / 1e6);
