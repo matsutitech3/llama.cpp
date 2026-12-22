@@ -1188,6 +1188,14 @@ extern "C" {
     // If masked == false, output the embeddings for all tokens in the batch regardless of batch.logits
     LLAMA_API void llama_set_embeddings_nextn(struct llama_context * ctx, bool value, bool masked);
 
+    // Pipeline stage: ctx runs the main layers [l0, l1) only (l1 = -1: to the end). l0 > 0: each batch entry carries the
+    // residual stream of the previous stage as its state embedding (llama_batch_ext_set_embd_state, llama_n_embd_out values;
+    // a batch made with llama_batch_ext_init after this call takes it). l1 short of the end: the stream after layer l1 - 1
+    // of every batch entry comes out as its nextn embedding (llama_get_embeddings_nextn_ith; this call turns the unmasked
+    // extraction on) and the context makes no logits. Returns false (and changes nothing) for a model without stage support
+    // or a range that is out of bounds. Call before the first decode, or after clearing the memory
+    LLAMA_API bool llama_set_pipe_stage(struct llama_context * ctx, int32_t l0, int32_t l1);
+
     // Select which appended NextN block the DECODER_MTP graph runs (offset past
     // the trunk: il = n_layer() + offset). Used by the speculative NextN driver to
     // chain multiple trained NextN heads. Default 0 (first head).

@@ -580,17 +580,49 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
                 "the indexer cache must track the attention cache cell for cell");
     }
 
+    // pipeline stage (llama_set_pipe_stage): main layers [pl0, pl1) only
+    const int pl0 = cparams.pipe_l0;
+    const int pl1 = cparams.pipe_l1 < 0 ? n_layer : cparams.pipe_l1;
+    const bool pipe_in  = pl0 > 0;       // the residual stream comes in as the state embedding
+    const bool pipe_out = pl1 < n_layer; // and goes out as the unmasked nextn embedding, no head
+    bool stage_ple = false, stage_attn = false, stage_recr = false;
+    for (int il = pl0; il < pl1; ++il) {
+        stage_ple  |= hparams.is_ple(il);
+        stage_recr |= hparams.is_recr(il);
+        stage_attn |= !hparams.is_recr(il);
+    }
+    GGML_ASSERT(pl0 >= 0 && pl0 < pl1 && pl1 <= n_layer && (pl0 == 0 || stage_attn) &&
+            "a pipeline stage holds at least one attention layer (its mask and k-pool inputs are used there)");
+
     ggml_tensor * ple_emb = nullptr;
-    if (hparams.ple_n_heads > 0) {
+    if (hparams.ple_n_heads > 0 && stage_ple) {
         ple_emb = build_inp_ple(mctx_hyb);
         // make sure ple_emb and build_inp_embd are in the same graph split (LLAMA_PLE_ASYNC=1, CPU only: leave the gather where
         // the PLE layer consumes it, after the layers before it, while its rows are read in the background)
         if (!qwen4exp_ple_async()) ggml_build_forward_expand(gf, ple_emb);
     }
 
-    ggml_tensor * inpL = build_inp_embd(model.tok_embd);
-    cb(inpL, "model.input_embed", -1);
-    ggml_build_forward_expand(gf, inpL);
+    ggml_tensor * inpL = nullptr;
+    ggml_tensor * hin  = nullptr;
+    if (!pipe_in) {
+        inpL = build_inp_embd(model.tok_embd);
+        cb(inpL, "model.input_embed", -1);
+        ggml_build_forward_expand(gf, inpL);
+    } else {
+        // later stage: the hc-wide residual of the previous stage, one n_embd_out row per token
+        GGML_ASSERT(hparams.n_embd_out() == (uint32_t) (n_embd*hc) && "qwen4exp pipeline stream width mismatch");
+        auto inp_h = std::make_unique<llm_graph_input_embd_h>(hparams.n_embd_inp(), hparams.n_embd_out());
+        inp_h->tokens = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_tokens);
+        ggml_set_input(inp_h->tokens);
+        inp_h->embd = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, hparams.n_embd_inp(), n_tokens);
+        ggml_set_input(inp_h->embd);
+        inp_h->h = build_inp_embd_state(inp_h.get(), hparams.n_embd_out());
+        // set_input writes the tokens (or the input embeddings): keep that tensor allocated though no layer here reads it
+        ggml_build_forward_expand(gf, ubatch.token ? inp_h->tokens : inp_h->embd);
+        hin = inp_h->h;
+        cb(hin, "pipe_in", -1);
+        res->add_input(std::move(inp_h));
+    }
 
     // the QSA layers share one set of k-pool inputs
     // the CUDA lightning indexer takes 32 or 64 heads, QSA has a few, so it scores with plain ops
@@ -602,11 +634,14 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
     ggml_tensor * inp_pos     = build_inp_pos();
     ggml_tensor * inp_out_ids = build_inp_out_ids();
 
-    // the wide residual starts as hc identical copies of the embedding
-    ggml_tensor * res_hc = ggml_repeat_4d(ctx0,
+    // the wide residual starts as hc identical copies of the embedding (a later pipeline stage: as the previous stage left it)
+    ggml_tensor * res_hc = pipe_in ? ggml_reshape_3d(ctx0, hin, n_embd, hc, n_tokens) : ggml_repeat_4d(ctx0,
             ggml_reshape_3d(ctx0, inpL, n_embd, 1, n_tokens),
             n_embd, hc, n_tokens, 1);
     cb(res_hc, "hc_init", -1);
+    if (!stage_recr) {
+        ggml_build_forward_expand(gf, inp->get_recr()->s_copy);   // no linear layer here, but the input is still set
+    }
     // make sure hc_init is in the same graph split as the first layer (-sm tensor)
     ggml_build_forward_expand(gf, res_hc);
 
@@ -625,7 +660,7 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
     // change at the cut (fusions across the boundary broken), which a real stage boundary has too
     static const bool pipe_copy = getenv("LLAMA_PIPE_PREC") && !strcmp(getenv("LLAMA_PIPE_PREC"), "copy");
 
-    for (int il = 0; il < n_layer; ++il) {
+    for (int il = pl0; il < pl1; ++il) {
         if ((pipe_prec != GGML_TYPE_F32 || pipe_copy) && std::find(pipe_cut.begin(), pipe_cut.end(), il) != pipe_cut.end()) {
             res_hc = pipe_copy ? ggml_cont(ctx0, ggml_scale(ctx0, res_hc, 1.0f)) : ggml_cast(ctx0, ggml_cast(ctx0, res_hc, pipe_prec), GGML_TYPE_F32);
             cb(res_hc, "pipe_cut", il);
@@ -711,6 +746,16 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
 
         res_hc = build_cvec(res_hc, il);
         cb(res_hc, "l_last", il);
+    }
+
+    if (pipe_out) {
+        // stage boundary: every token's residual goes to the next stage (unmasked nextn extraction), nothing else here
+        res->t_h_nextn = ggml_reshape_2d(ctx0, res_hc, n_embd*hc, n_tokens);
+        cb(res->t_h_nextn, "pipe_out", -1);
+        ggml_build_forward_expand(gf, res->t_h_nextn);
+        ggml_build_forward_expand(gf, inp_out_ids);
+        ggml_build_forward_expand(gf, inp_pos);
+        return;
     }
 
     if (qwen4exp_crop_late(n_tokens) && crop_before_nextn(inp_out_ids)) {

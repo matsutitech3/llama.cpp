@@ -69,6 +69,12 @@ struct llama_cparams {
     bool embeddings_nextn_dev;     // write the unmasked h_nextn rows to a device buffer instead of host, see llama_set_embeddings_nextn_dev()
 
     enum llama_context_type ctx_type;
+
+    // pipeline stage (a64fx-pipe, PIPELINE-PLAN.md): this context runs layers [pipe_l0, pipe_l1) only. pipe_l0 > 0: the
+    // residual stream comes in as the batch's state embedding (n_embd_out per token); pipe_l1 < n_layer: it goes out as the
+    // unmasked nextn embedding and there is no head. Default 0 / -1: the whole model
+    int32_t pipe_l0 = 0;
+    int32_t pipe_l1 = -1;
     enum llama_rope_scaling_type rope_scaling_type;
     enum llama_pooling_type pooling_type;
 

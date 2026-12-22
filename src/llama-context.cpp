@@ -1452,6 +1452,28 @@ void llama_context::set_embeddings(bool value) {
     cparams.embeddings = value;
 }
 
+bool llama_context::set_pipe_stage(int32_t l0, int32_t l1) {
+    const int32_t n_layer = (int32_t) model.hparams.n_layer();
+    if (l1 < 0) {
+        l1 = n_layer;
+    }
+    if (model.arch != LLM_ARCH_QWEN4EXP || cparams.ctx_type != LLAMA_CONTEXT_TYPE_DEFAULT || l0 < 0 || l0 >= l1 || l1 > n_layer) {
+        LLAMA_LOG_ERROR("%s: stage [%d, %d) not supported (arch %s, %d layers)\n", __func__, l0, l1, llm_arch_name(model.arch), n_layer);
+        return false;
+    }
+    LLAMA_LOG_INFO("%s: layers [%d, %d) of %d%s%s\n", __func__, l0, l1, n_layer,
+            l0 > 0 ? ", stream in as state embedding" : "", l1 < n_layer ? ", stream out as nextn embedding, no head" : "");
+    if (cparams.pipe_l0 != l0 || cparams.pipe_l1 != (l1 == n_layer ? -1 : l1)) {
+        sched_need_reserve = true;
+    }
+    cparams.pipe_l0 = l0;
+    cparams.pipe_l1 = l1 == n_layer ? -1 : l1;
+    if (l1 < n_layer) {
+        set_embeddings_nextn(true, false);
+    }
+    return true;
+}
+
 void llama_context::set_embeddings_nextn(bool value, bool masked) {
     LLAMA_LOG_DEBUG("%s: value = %d, masked = %d\n", __func__, value, masked);
 
@@ -4836,6 +4858,10 @@ float * llama_get_embeddings_pool_span(llama_context * ctx, int32_t span) {
 
 void llama_set_embeddings_nextn(llama_context * ctx, bool value, bool masked) {
     ctx->set_embeddings_nextn(value, masked);
+}
+
+bool llama_set_pipe_stage(llama_context * ctx, int32_t l0, int32_t l1) {
+    return ctx->set_pipe_stage(l0, l1);
 }
 
 bool llama_set_embeddings_nextn_dev(llama_context * ctx, bool value) {

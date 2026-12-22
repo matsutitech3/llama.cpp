@@ -1888,6 +1888,18 @@ dsZz2)
     r=$(env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 2400 $BENCH -p 4096 -n 0 -d 131072 -b 4096 -ub $ub -r 1 --no-warmup -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.1f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]")
     echo "   pp4096 @ d131072 -ub $ub: ${r:-failed} tok/s"
   done ;;
+dsP2)
+  # Pipeline P1 (PIPELINE-PLAN.md): stages in one process (llama_set_pipe_stage; the residual crosses each cut in f32 as the
+  # next stage's state embedding). pipe-eval runs a whole-model reference, then the stages, on the same prompt and the same 32
+  # greedy steps: worst logit difference, argmax agreement, and each stage's share of the time. Two stages (cut 20) at n_batch
+  # 1024, four stages (10,20,30) at 512 (each stage is a context with its own buffers)                               ~25 min
+  [ -x $B/pipe-eval ] || echo "   no pipe-eval in this build"
+  [ -x $B/pipe-eval ] && cat README.md docs/*.md 2>/dev/null | head -c 20000 > /tmp/dsp2-$$.txt
+  env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1200 $B/pipe-eval $M 20 2048 32 48 1024 /tmp/dsp2-$$.txt 2>/tmp/dsp2-$$.err | sed 's/^/   /' || tail -5 /tmp/dsp2-$$.err
+  grep -E "set_pipe_stage|error|failed|GGML_ASSERT" /tmp/dsp2-$$.err | head -6 | sed 's/^/   err: /'
+  env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1200 $B/pipe-eval $M 10,20,30 2048 32 48 512 /tmp/dsp2-$$.txt 2>/tmp/dsp2-$$.err | sed 's/^/   /' || tail -5 /tmp/dsp2-$$.err
+  grep -E "error|failed|GGML_ASSERT" /tmp/dsp2-$$.err | head -6 | sed 's/^/   err: /'
+  rm -f /tmp/dsp2-$$.* ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

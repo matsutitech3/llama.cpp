@@ -33,4 +33,9 @@ clang++ -O2 -mcpu=a64fx -pthread -fopenmp -std=c++17 a64fx/tools/bench-barrier.c
 clang++ -O2 -mcpu=a64fx -fopenmp -std=c++17 a64fx/tools/bench-numa.cpp -o $B/bench-numa 2>&1 | tail -3
 clang++ -O2 -mcpu=a64fx -std=c++17 a64fx/tools/bench-dio.cpp $B/ggml/src/libggml-base.a -lpthread -ldl -lm -fopenmp $RDMA_LIBS -o $B/bench-dio 2>&1 | tail -3
 [ -n "$RDMA_LIBS" ] && clang++ -O2 -mcpu=a64fx -std=c++17 a64fx/tools/ple-server.cpp -libverbs -lpthread -o $B/ple-server 2>&1 | tail -3
+# pipeline stages in one process (a64fx-pipe): links libllama; target llama first so the archive is current
+if [ -f a64fx/tools/pipe-eval.cpp ]; then
+  cmake --build $B -j 48 --target llama >> $BL 2>&1
+  clang++ -O2 -mcpu=a64fx -pthread -std=c++17 -Iinclude -Iggml/include a64fx/tools/pipe-eval.cpp $B/src/libllama.a $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $RDMA_LIBS -o $B/pipe-eval 2>&1 | tail -3
+fi
 git log --oneline -1; echo "== build done"
