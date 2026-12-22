@@ -1,0 +1,17 @@
+== node fx16.cloud.r-ccs.riken.jp part dsZW commit 247fa6b SSD-PLAN: q106 dsZT results (SSD prompt-cache tier: spill 0.2 s, restore
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx16-root xfs, free 412G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:28:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_10:47:25 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_10:48:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 777913 s ago)
+== stage: untimed load took 43 s
+   prefill FP32 base  1.57.143.423 I Final estimate: PPL = 3.5858 +/- 0.08919
+   prefill FP32 rerun 1  chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean KLD: -0.000000 ± 0.000000|Maximum KLD: 0.000053|Same top p: 99.988 ± 0.012 %|
+   prefill FP32 rerun 2  chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean KLD: -0.000000 ± 0.000000|Maximum KLD: 0.000053|Same top p: 99.988 ± 0.012 %|
+   prefill FP32 rerun 3  chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean KLD: -0.000000 ± 0.000000|Maximum KLD: 0.000053|Same top p: 99.988 ± 0.012 %|
+   decode FP32 base  0.52.616.616 I Final estimate: PPL = 4.3350 +/- 0.63096
+   decode  FP32 rerun 1  chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean KLD: -0.000000 ± 0.000000|Maximum KLD: 0.000035|Same top p: 100.000 ± 0.000 %|
+   decode  FP32 rerun 2  chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean KLD: -0.000000 ± 0.000000|Maximum KLD: 0.000035|Same top p: 100.000 ± 0.000 %|
+   decode  FP32 rerun 3  chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p|Mean KLD: -0.000000 ± 0.000000|Maximum KLD: 0.000035|Same top p: 100.000 ± 0.000 %|
+== done
