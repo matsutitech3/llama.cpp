@@ -1,0 +1,33 @@
+== node fx25.cloud.r-ccs.riken.jp part dsZt commit c5ae016 Compute buffers locked by default with GGML_MLOCK_BUFFERS (q123: tg64 d0
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx25-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_12:12:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 471650 s ago)
+== stage: untimed load took 45 s
+   pp4096 @ d131072 LI_TB_DYN=0: 409.0 tok/s
+   graph span 2169.04 ms, nodes (thread 0) 1876
+   FLASH_ATTN_EXT       n=  10 comp    587.71  wait    31.24 ms  (28.5%)
+   LIGHTNING_INDEXER    n=  10 comp    319.43  wait    32.89 ms  (16.2%)
+   MUL_MAT              n= 310 comp    330.29  wait    12.18 ms  (15.8%)
+   MUL_MAT_ID           n=  78 comp    251.15  wait    20.43 ms  (12.5%)
+   CUSTOM               n=  80 comp    214.42  wait     6.93 ms  (10.2%)
+     #4259  CUSTOM             l_last-39                    2048,4,1         f32    max    81.31 ms (t17), 48 threads > 5 us
+     #1701  FLASH_ATTN_EXT     node_1701                    256,16,1024      f32    max    74.03 ms (t16), 48 threads > 5 us
+     #1277  FLASH_ATTN_EXT     node_1277                    256,16,1024      f32    max    70.94 ms (t47), 48 threads > 5 us
+     #2973  FLASH_ATTN_EXT     node_2973                    256,16,1024      f32    max    69.91 ms (t31), 48 threads > 5 us
+     #853   FLASH_ATTN_EXT     node_853                     256,16,1024      f32    max    69.15 ms (t22), 48 threads > 5 us
+     #429   FLASH_ATTN_EXT     node_429                     256,16,1024      f32    max    65.62 ms (t20), 48 threads > 5 us
+   pp4096 @ d131072 LI_TB_DYN=1: 310.1 tok/s
+   graph span 3219.90 ms, nodes (thread 0) 1876
+   FLASH_ATTN_EXT       n=  10 comp    593.99  wait    27.82 ms  (19.3%)
+   MUL_MAT_ID           n=  78 comp    446.64  wait    19.67 ms  (14.5%)
+   MUL_MAT              n= 310 comp    394.58  wait    22.15 ms  (12.9%)
+   LIGHTNING_INDEXER    n=  10 comp    349.29  wait    10.13 ms  (11.2%)
+   CUSTOM               n=  80 comp    249.39  wait     5.58 ms  ( 7.9%)
+     #4259  CUSTOM             l_last-39                    2048,4,1         f32    max    85.11 ms (t7), 48 threads > 5 us
+     #1701  FLASH_ATTN_EXT     node_1701                    256,16,1024      f32    max    72.88 ms (t11), 48 threads > 5 us
+     #1277  FLASH_ATTN_EXT     node_1277                    256,16,1024      f32    max    72.79 ms (t6), 48 threads > 5 us
+     #853   FLASH_ATTN_EXT     node_853                     256,16,1024      f32    max    70.84 ms (t31), 48 threads > 5 us
+     #2973  FLASH_ATTN_EXT     node_2973                    256,16,1024      f32    max    70.61 ms (t9), 48 threads > 5 us
+     #2125  FLASH_ATTN_EXT     node_2125                    256,16,1024      f32    max    66.49 ms (t6), 48 threads > 5 us
+== done
