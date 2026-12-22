@@ -2692,6 +2692,14 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
             else if (value == "mmap+mlock") { params.load_mode = LLAMA_LOAD_MODE_MMAP_MLOCK; }
             else if (value == "dio")        { params.load_mode = LLAMA_LOAD_MODE_DIRECT_IO;  }
             else { throw std::invalid_argument("invalid value"); }
+#if !defined(_WIN32)
+            // a64fx (dsZa): with the weights locked, the KV cache is what gets paged out under pressure, and decode at depth reads
+            // scattered top-k rows of it (d131k: 138 -> 15.2 ms per token, 588k -> 4.8k major faults when locked). Locking the
+            // model also locks CPU buffers >= 64 MiB (KV cache, states, compute) unless GGML_MLOCK_BUFFERS is set already
+            if (params.load_mode == LLAMA_LOAD_MODE_MLOCK || params.load_mode == LLAMA_LOAD_MODE_MMAP_MLOCK) {
+                setenv("GGML_MLOCK_BUFFERS", "64", 0);
+            }
+#endif
         }
     ).set_env("LLAMA_ARG_LOAD_MODE"));
     add_opt(common_arg(

@@ -192,7 +192,8 @@ BENCH0="$B/bin/llama-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 1
 # non-repacked tensors (token embeddings, f32 router, norms) in RAM instead of Lustre-backed mmap; the PLE table stays lazy (staged)
 # dsZS: -lm none is bimodal (458-780 pp, 10-89 tg: the anonymous weights get swapped out, 14k-288k major faults);
 # -lm mlock is stable (767-771 pp, 88-89 tg, 1.2k-3k faults); mmap+mlock thrashes (28 GB RSS). mlock is the default.
-BENCH="$BENCH0 -lm mlock"; export LLAMA_ARG_LOAD_MODE=mlock
+# dsZa: lock the KV cache too (decode d131k 138 -> 15.2 ms per token): CPU buffers >= 64 MiB (-lm mlock in common tools does this)
+BENCH="$BENCH0 -lm mlock"; export LLAMA_ARG_LOAD_MODE=mlock GGML_MLOCK_BUFFERS=${GGML_MLOCK_BUFFERS:-64}
 # median of llama-bench's per-rep samples: medrun "<ENV=..>" <llama-bench args>
 medrun() { local cfg=$1; shift; echo "-- $cfg"; env $cfg timeout -s KILL 500 $BENCH "$@" -o jsonl 2>/dev/null | python3 -c "
 import sys, json, statistics as st
@@ -1527,6 +1528,20 @@ dsZa)
     grep -E "Maximum resident|Major|Swaps" $D/tv | sed 's/^/   /'
     free -m | grep -E "Swap" | sed 's/^/   after  /'
     [ -s $D/tl.csv ] && python3 a64fx/tools/tl-top.py $D/tl.csv 4 | head -8
+  done
+  rm -rf $D ;;
+dsZb|dsZc|dsZd)
+  # Decode vs depth with the KV cache locked (GGML_MLOCK_BUFFERS=64, now default; dsZa: d131k 138 -> 15.2 ms per token):
+  # decode graph span from the timeline of graph depth/1024 + 3 (llama-bench --no-warmup), peak RSS and major faults.
+  # dsZb: d4096, d32768, d131072 (~15 min); dsZc: d262144 (~25 min); dsZd: d393216 (does a 384k KV fit locked? ~40 min)
+  D=/tmp/dszb-$$; mkdir -p $D
+  case $PART in dsZb) DEPTHS="4096 32768 131072" ;; dsZc) DEPTHS="262144" ;; *) DEPTHS="393216" ;; esac
+  for d in $DEPTHS; do k=$((d / 1024 + 3)); rm -f $D/tl.csv
+    /usr/bin/time -v -o $D/tv env GGML_SDOT_NUMA_MOVE=1 GGML_TL=$k GGML_TL_FILE=$D/tl.csv timeout -s KILL 3600 $BENCH -p 0 -n 32 -d $d -ub 1024 -r 1 --no-warmup -o jsonl > $D/bo 2> $D/be
+    sp=$( [ -s $D/tl.csv ] && python3 -c "r=[l.split(',') for l in open('$D/tl.csv') if l[0].isdigit()]; print('%.2f' % ((max(float(x[11]) for x in r)-min(float(x[9]) for x in r))/1000))" || echo NA)
+    fa=$( [ -s $D/tl.csv ] && python3 -c "r=[l.split(',') for l in open('$D/tl.csv') if l[0]=='0' and l.split(',')[2]=='FLASH_ATTN_EXT']; print('%.2f' % (sum(float(x[11])-float(x[9]) for x in r)/1000))" || echo NA)
+    echo "   depth $d: decode graph $sp ms (FA $fa ms) | $(grep -E 'Maximum resident' $D/tv | sed 's/.*: //') kB peak | $(grep -E 'Major' $D/tv | sed 's/.*: //') major faults | $(grep -c 'locked a' $D/be) buffers locked"
+    grep -E "mlock of|failed|out of memory" $D/be | head -3 | sed 's/^/      /'
   done
   rm -rf $D ;;
 dsZJ)
