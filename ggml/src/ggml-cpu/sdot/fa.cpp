@@ -33,6 +33,7 @@ bool   ggml_li_sve_try(const struct ggml_compute_params *, struct ggml_tensor *)
 #endif
 
 typedef svfloat32_t v_f32 __attribute__((arm_sve_vector_bits(512)));
+typedef svint32_t v_s32 __attribute__((arm_sve_vector_bits(512)));
 
 namespace {
 
@@ -1337,6 +1338,52 @@ static void li_tb_tokens(const float * QT, int64_t D, const float * kb, size_t k
         }
     }
 }
+// LI-TB8 (GGML_LI_I8=1): LI-TB with int8 SDOT. Keys quantized once per node (per key row, symmetric, scale amax/127) into a shared
+// scratch; per token group the 16 (token, head) query rows are quantized the same way and laid out [D/4][16 lanes][4 bytes], so one
+// SDOT does 4 MACs per lane (4x the f32 FMLA rate). score = sum_h w_h relu(qs_h ks_j <q8_h, k8_j>)
+template <int TB, int HH>
+static void li_tb8_tokens(const int8_t * Q8, const float * qsv, int64_t D, const int8_t * k8, const float * ks, const float * wv,
+                          const ggml_fp16_t * const * mrow, float * const * drow, int64_t nkv) {
+    static_assert(TB * HH == 16, "one vector");
+    constexpr int JB = 16;
+    const svbool_t p = svptrue_b32(), p8 = svptrue_b8();
+    const svfloat32_t w = svld1_f32(p, wv), qs = svld1_f32(p, qsv);
+    const svuint32_t ix = svindex_u32(0, 1);
+    const int64_t D4 = D / 4;
+    for (int64_t i0 = 0; i0 < nkv; i0 += JB) {
+        const int jn = (int) std::min<int64_t>(JB, nkv - i0);
+        bool any = false;
+        for (int tb = 0; tb < TB && !any; tb++)
+            for (int jj = 0; jj < jn; jj++) if (GGML_CPU_FP16_TO_FP32(mrow[tb][i0 + jj]) != -INFINITY) { any = true; break; }
+        if (!any) { for (int tb = 0; tb < TB; tb++) for (int jj = 0; jj < jn; jj++) drow[tb][i0 + jj] = -INFINITY; continue; }
+        v_s32 acc[JB];
+        for (int jj = 0; jj < JB; jj++) acc[jj] = svdup_n_s32(0);
+        const int8_t * k0 = k8 + (size_t) i0 * D;
+        for (int64_t d4 = 0; d4 < D4; d4++) {
+            const svint8_t qv = svld1_s8(p8, Q8 + d4 * 64);
+            for (int jj = 0; jj < jn; jj++) {
+                int32_t kk; memcpy(&kk, k0 + (size_t) jj * D + d4 * 4, 4);
+                acc[jj] = svdot_s32(acc[jj], qv, svreinterpret_s8_s32(svdup_n_s32(kk)));
+            }
+        }
+        for (int jj = 0; jj < jn; jj++) {
+            const svfloat32_t f = svmul_f32_x(p, svcvt_f32_s32_x(p, acc[jj]), svmul_n_f32_x(p, qs, ks[i0 + jj]));
+            const svfloat32_t sv = svmul_f32_x(p, svmax_n_f32_x(p, f, 0.0f), w);
+            for (int tb = 0; tb < TB; tb++) {
+                const float mv = GGML_CPU_FP16_TO_FP32(mrow[tb][i0 + jj]);
+                const svbool_t pt = svand_b_z(p, svcmpge_n_u32(p, ix, (uint32_t) (tb * HH)), svcmplt_n_u32(p, ix, (uint32_t) ((tb + 1) * HH)));
+                drow[tb][i0 + jj] = mv == -INFINITY ? -INFINITY : svaddv_f32(pt, sv) + mv;
+            }
+        }
+    }
+}
+static inline float li_q8_row(const float * x, int64_t n, int8_t * out, int64_t stride) {
+    float amax = 0.0f;
+    for (int64_t i = 0; i < n; i++) amax = std::max(amax, fabsf(x[i]));
+    const float sc = amax / 127.0f, inv = amax > 0.0f ? 127.0f / amax : 0.0f;
+    for (int64_t i = 0; i < n; i++) out[i * stride] = (int8_t) lrintf(x[i] * inv);
+    return sc;
+}
 extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
     // dsVX: indexer op 16x faster (test-li 26.3 -> 1.65 ms), pp8192 685.3 vs 660.7, pp4096 796.0 vs 779.1, pp2048 868.5 vs 859.9,
     // KLD 0.000000 (8 x 512): default on; GGML_LI_T=0: stock loop
@@ -1356,6 +1403,65 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
         const int64_t NGs = T / TBn, NG = S * NGs;            // full groups; the tail tokens go through LI-T below
         const int64_t C = std::max<int64_t>(1, std::min<int64_t>((8 * nth + NG - 1) / NG, (NKV + 255) / 256));
         const int64_t NU = NG * C;
+        static const bool i8 = getenv("GGML_LI_I8") && atoi(getenv("GGML_LI_I8")) != 0;
+        if (i8 && D % 4 == 0 && D <= 256) {
+            // keys -> int8 once per node, all threads; scratch after the per-thread areas (ggml-cpu.c plan)
+            int8_t * k8all = (int8_t *) (((uintptr_t) ((float *) params->wdata + (size_t) nth * (D * 64 + 128 + D)) + 255) & ~(uintptr_t) 255);
+            float * ksall = (float *) (k8all + (size_t) D * NKV * S);
+            for (int64_t r = ith; r < NKV * S; r += nth) {
+                const int64_t s = r / NKV, j = r % NKV;
+                const float * kr = (const float *) ((const char *) k->data + j * k->nb[2] + s * k->nb[3]);
+                ksall[r] = li_q8_row(kr, D, k8all + (size_t) r * D, 1);
+            }
+            ggml_barrier(params->threadpool);
+            int8_t * Q8 = (int8_t *) QT;                       // [D/4][16][4] bytes = D*16 <= D*16*NV floats
+            float * qsv = wv + 16;                             // 16 scales (inside the thread's slack)
+            for (int64_t u = (NU * ith) / nth; u < (NU * (ith + 1)) / nth; u++) {
+                const int64_t g = u / C, cc = u % C, s = g / NGs, t0 = (g % NGs) * TBn;
+                const int64_t k0 = C == 1 ? 0 : ((NKV * cc / C) & ~(int64_t) 15), k1 = (C == 1 || cc == C - 1) ? NKV : ((NKV * (cc + 1) / C) & ~(int64_t) 15);
+                if (k1 <= k0) continue;
+                const ggml_fp16_t * mr[16]; float * dr[16];
+                for (int tb = 0; tb < TBn; tb++) {
+                    const int64_t t = t0 + tb;
+                    for (int64_t h = 0; h < H; h++) {
+                        const int lane = (int) (tb * H + h);
+                        const float * qr = (const float *) ((const char *) q->data + h * q->nb[1] + t * q->nb[2] + s * q->nb[3]);
+                        // lane's bytes: Q8[d4*64 + lane*4 + (d % 4)]
+                        float amax = 0.0f; for (int64_t d = 0; d < D; d++) amax = std::max(amax, fabsf(qr[d]));
+                        const float inv = amax > 0.0f ? 127.0f / amax : 0.0f;
+                        qsv[lane] = amax / 127.0f;
+                        for (int64_t d = 0; d < D; d++) Q8[(d / 4) * 64 + lane * 4 + (d % 4)] = (int8_t) lrintf(qr[d] * inv);
+                        wv[lane] = ((const float *) ((const char *) w->data + t * w->nb[1] + s * w->nb[3]))[h];
+                    }
+                    mr[tb] = (const ggml_fp16_t *) ((const char *) m->data + t * m->nb[1] + (s % m->ne[3]) * m->nb[3]) + k0;
+                    dr[tb] = (float *) ((char *) dst->data + t * dst->nb[1] + s * dst->nb[3]) + k0;
+                }
+                const int8_t * k8 = k8all + ((size_t) s * NKV + k0) * D;
+                const float * ks = ksall + (size_t) s * NKV + k0;
+                switch (TBn) {
+                    case 4: li_tb8_tokens<4, 4>(Q8, qsv, D, k8, ks, wv, mr, dr, k1 - k0); break;
+                    case 2: li_tb8_tokens<2, 8>(Q8, qsv, D, k8, ks, wv, mr, dr, k1 - k0); break;
+                    default: li_tb8_tokens<8, 2>(Q8, qsv, D, k8, ks, wv, mr, dr, k1 - k0); break;
+                }
+            }
+            if (NGs * TBn == T) return true;
+            // tail tokens: f32 LI-T below (QT is reused)
+            for (int64_t u = ith; u < S * (T - NGs * TBn); u += nth) {
+                const int64_t s = u / (T - NGs * TBn), t = NGs * TBn + u % (T - NGs * TBn);
+                for (int64_t h = 0; h < 16 * NV; h++) {
+                    if (h < H) {
+                        const float * qr = (const float *) ((const char *) q->data + h * q->nb[1] + t * q->nb[2] + s * q->nb[3]);
+                        for (int64_t d = 0; d < D; d++) QT[d * 16 * NV + h] = qr[d];
+                        wv[h] = ((const float *) ((const char *) w->data + t * w->nb[1] + s * w->nb[3]))[h];
+                    } else { for (int64_t d = 0; d < D; d++) QT[d * 16 * NV + h] = 0.0f; wv[h] = 0.0f; }
+                }
+                const float * kb = (const float *) ((const char *) k->data + s * k->nb[3]);
+                const ggml_fp16_t * mrow = (const ggml_fp16_t *) ((const char *) m->data + t * m->nb[1] + (s % m->ne[3]) * m->nb[3]);
+                float * drow = (float *) ((char *) dst->data + t * dst->nb[1] + s * dst->nb[3]);
+                li_t_token<1>(QT, D, kb, k->nb[2] / sizeof(float), wv, mrow, drow, NKV);
+            }
+            return true;
+        }
         // dynamic unit queue (GGML_LI_TB_DYN=1; default off, q124): dsZl had one thread 10% behind the mean on every indexer node (34.1 vs
         // 30.8 ms) with the static split
         static const bool dyn = getenv("GGML_LI_TB_DYN") && atoi(getenv("GGML_LI_TB_DYN")) != 0;   // q124: indexer 319 -> 349 ms with it: off
