@@ -1,0 +1,36 @@
+== node fx22.cloud.r-ccs.riken.jp part dsZT commit ded360b dsZT: weights locked too (-lm mlock, as serve.sh); q115's dsZT had mmap 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx22-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_19:31:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-17_07:53:20 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-17_08:35:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-301537c7-770a8b080-6b23202d-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 464780 s ago)
+== stage: untimed load took 46 s
+   server up; RSS 28664 MB; kv_unified = true (a64fx fork default; -no-kvu for one KV stream per slot
+Traceback (most recent call last):
+  File "<stdin>", line 20, in <module>
+  File "<stdin>", line 11, in ask
+  File "/usr/lib64/python3.6/urllib/request.py", line 223, in urlopen
+    return opener.open(url, data, timeout)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1352, in do_open
+    r = h.getresponse()
+  File "/usr/lib64/python3.6/http/client.py", line 1371, in getresponse
+    response.begin()
+  File "/usr/lib64/python3.6/http/client.py", line 325, in begin
+    version, status, reason = self._read_status()
+  File "/usr/lib64/python3.6/http/client.py", line 294, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+http.client.RemoteDisconnected: Remote end closed connection without response
+/var/spool/slurm/d/job545187/slurm_script: line 255: 144741 Killed                  ( exec env GGML_SDOT_NUMA_MOVE=1 LLAMA_CACHE_DISK=$LLAMA_STAGE_DIR/pcache LLAMA_CACHE_DISK_MIB=65536 $B/bin/llama-server -m $M $PIN -lm mlock -c 262144 -b 2048 -ub 1024 --parallel 4 --cont-batching --cache-ram 1024 --ctx-checkpoints 4 --host 127.0.0.1 --port $port ) > $log 2>&1
+== server log: prompt cache / SSD / memory lines
+   srv  server_promp: prompt cache SSD tier: /tmp/satoshi.matsuoka/llama-stage/pcache, limit 65536 MiB
+   SSD tier files: 2 (0 MiB)
+== done
