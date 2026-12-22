@@ -50,7 +50,7 @@ Optional: the core switch (`scripts/oryon/core-switch`) pins Office, browsers an
 
 ### X2 Elite Extreme X2E-96-100 and X2 Elite 18-core X2E-90-100 / X2E-88-100 (expected)
 
-Same 12 + 6 layout and the same GPU (X2-90). The X2E-88/90 have a 128-bit memory bus (152 GB/s instead of 228). Decode of this model is bandwidth-bound (we measured 115-136 GB/s used by the matmuls against a 170 GB/s ceiling of the tested chip's CPU side), so **expect lower decode than the tested chip, roughly in proportion to the bandwidth; prefill should be close**. Neither is measured. Same steps as above. RAM: 48 GB minimum, 64 GB is comfortable.
+Same 12 + 6 layout and the same GPU (X2-90). The X2E-88/90 have a 128-bit memory bus (152 GB/s instead of 228). Decode of this model is largely memory-bound (in Part I of the development paper, GPU decode kernels of the Q4_0 model reached 102-124 GB/s against a measured 135-146 GB/s streaming ceiling; we have not measured the CPU decode path's bandwidth), so **expect lower decode than the tested chip, roughly in proportion to the bandwidth; prefill should be close**. Neither is measured. Same steps as above. RAM: 48 GB minimum, 64 GB is comfortable.
 
 ### X2 Elite 12-core, X2E-84-100 / X2E-80-100 / X2E-78-100 (untested)
 
