@@ -3609,7 +3609,7 @@ bool ggml_cl_can_use_adreno_xmem_gemm_f16_f32(
     return true;
 }
 
-void ggml_cl_mul_mat_f16_f32_adreno_xmem(
+bool ggml_cl_mul_mat_f16_f32_adreno_xmem(
         ggml_backend_t backend,
         const ggml_tensor * src0,
         const ggml_tensor * src1,
@@ -3647,18 +3647,31 @@ void ggml_cl_mul_mat_f16_f32_adreno_xmem(
     desc_src.image_type = CL_MEM_OBJECT_IMAGE2D;
     desc_src.image_width = static_cast<size_t>(N);
     desc_src.image_height = static_cast<size_t>(kpack);
+    // Temp allocations can fail under memory pressure (unified memory): fall back to the generic GEMM instead of aborting.
     cl_mem src_img = clCreateImage(backend_ctx->context, CL_MEM_READ_WRITE, &fmt, &desc_src, nullptr, &err);
-    CL_CHECK(err);
+    if (err != CL_SUCCESS) {
+        GGML_LOG_WARN("ggml_opencl: xmem src image alloc failed (%d), using generic GEMM\n", err);
+        return false;
+    }
 
     cl_image_desc desc_dst = {};
     desc_dst.image_type = CL_MEM_OBJECT_IMAGE2D;
     desc_dst.image_width = static_cast<size_t>(N);
     desc_dst.image_height = static_cast<size_t>(npack);
     cl_mem dst_img = clCreateImage(backend_ctx->context, CL_MEM_READ_WRITE, &fmt, &desc_dst, nullptr, &err);
-    CL_CHECK(err);
+    if (err != CL_SUCCESS) {
+        GGML_LOG_WARN("ggml_opencl: xmem dst image alloc failed (%d), using generic GEMM\n", err);
+        clReleaseMemObject(src_img);
+        return false;
+    }
 
     cl_mem weights = clCreateBuffer(backend_ctx->context, CL_MEM_READ_WRITE, weight_bytes, nullptr, &err);
-    CL_CHECK(err);
+    if (err != CL_SUCCESS) {
+        GGML_LOG_WARN("ggml_opencl: xmem weights alloc failed (%d, %zu bytes), using generic GEMM\n", err, weight_bytes);
+        clReleaseMemObject(dst_img);
+        clReleaseMemObject(src_img);
+        return false;
+    }
 
     cl_kernel prepack = backend_ctx->mul_mat.kernel_adreno_xmem_prepack_weight_f16;
     CL_CHECK(clSetKernelArg(prepack, 0, sizeof(cl_mem),   &weights));
@@ -3723,6 +3736,7 @@ void ggml_cl_mul_mat_f16_f32_adreno_xmem(
     CL_CHECK(clReleaseMemObject(weights));
     CL_CHECK(clReleaseMemObject(dst_img));
     CL_CHECK(clReleaseMemObject(src_img));
+    return true;
 }
 #endif // GGML_OPENCL_USE_ADRENO_KERNELS
 

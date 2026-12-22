@@ -1913,8 +1913,9 @@ static bool ggml_cl_mm_f16_f32(ggml_backend_t backend, const ggml_tensor * src0,
 
 #ifdef GGML_OPENCL_USE_ADRENO_KERNELS
     if (ggml_cl_can_use_adreno_xmem_gemm_f16_f32(backend_ctx, src0, src1, dst)) {
-        ggml_cl_mul_mat_f16_f32_adreno_xmem(backend, src0, src1, dst);
-        return true;
+        if (ggml_cl_mul_mat_f16_f32_adreno_xmem(backend, src0, src1, dst)) {
+            return true;
+        }
     }
 #endif
 
