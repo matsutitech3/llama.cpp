@@ -22,7 +22,9 @@ INFO=$HOME/srv-qwen4.info; LOG=$HOME/srv-qwen4-${SLURM_JOB_ID:-x}.log
 exec > "$LOG" 2>&1
 export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores OMP_WAIT_POLICY=active GGML_SDOT_Q4=1 GGML_SDOT_NUMA_MOVE=1
 unset LLAMA_ARG_LOAD_MODE
-export GGML_MLOCK_BUFFERS=${GGML_MLOCK_BUFFERS:-64}   # dsZa: lock the KV cache too (decode at depth)
+# q116 dsZT: weights + KV locked at -c 262144 is OOM-killed on the first request (28.7 GB idle). Lock the weights only (-lm mlock)
+# until a smaller locked footprint is verified (dsZk: everything locked at 196608). GGML_MLOCK_BUFFERS=64 to lock KV/compute too.
+export GGML_MLOCK_BUFFERS=${GGML_MLOCK_BUFFERS:--1}
 echo "starting on $(hostname -f) at $(date '+%F %T'), job ${SLURM_JOB_ID:-?}" > "$INFO"
 
 pick_stage_dir() {   # node-local NVMe (same rule as sdot-verify.sh)
