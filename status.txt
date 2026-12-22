@@ -1,9 +1,7 @@
-time    2026-12-22 15:44:52
+time    2026-12-22 15:51:02
 host    login2
 head    8ad2a4f
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
-    544929     fx700          sdot-verify PD       0:00 (Dependency)
-    544928     fx700          sdot-verify PD       0:00 (Dependency)
-    544927     fx700          sdot-verify PD       0:00 (Dependency)
-    544926     fx700           sdot-build  R       2:02 fx23
+    544929     fx700          sdot-verify  R       3:14 fx23
+    544928     fx700          sdot-verify  R       5:16 fx20
