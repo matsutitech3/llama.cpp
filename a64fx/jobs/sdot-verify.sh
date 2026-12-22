@@ -1632,6 +1632,21 @@ dsZq)
       echo "   $1 -lm $2 buffers $3 | $t: ${r:-failed} tok/s"
     done
   done ;;
+dsZr)
+  # Buffer locking scoped to the memory modules (KV cache, recurrent and indexer state; compute buffers no longer locked). q121:
+  # locking all buffers >= 64 MiB cost tg64 d0 99.1 -> 93.8 tok/s. Same node: A (-lm none) vs C (-lm mlock + GGML_MLOCK_BUFFERS=64,
+  # scoped) short-context tg64 d0 / pp512 / pp4096, then C decode at d131072 (must stay ~15 ms per token, dsZa)          ~25 min
+  for cfg in "A none -1" "C mlock 64"; do set -- $cfg
+    for t in "-p 0 -n 64 -r 3" "-p 512 -n 0 -r 3" "-p 4096 -n 0 -ub 1024 -r 2"; do
+      r=$(env GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=$3 timeout -s KILL 1500 $BENCH0 -lm $2 $t -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]")
+      echo "   $1 -lm $2 buffers $3 | $t: ${r:-failed} tok/s"
+    done
+  done
+  D=/tmp/dszr-$$; mkdir -p $D; d=131072; k=$((d / 1024 + 3))
+  /usr/bin/time -v -o $D/tv env GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 GGML_TL=$k GGML_TL_FILE=$D/tl.csv timeout -s KILL 2400 $BENCH0 -lm mlock -p 0 -n 32 -d $d -ub 1024 -r 1 --no-warmup -o jsonl > /dev/null 2> $D/be
+  sp=$( [ -s $D/tl.csv ] && python3 -c "r=[l.split(',') for l in open('$D/tl.csv') if l[0].isdigit()]; print('%.2f' % ((max(float(x[11]) for x in r)-min(float(x[9]) for x in r))/1000))" || echo NA)
+  echo "   C decode @ d$d: graph $sp ms | $(grep -E 'Major' $D/tv | sed 's/.*: //') major faults | $(grep -E 'Maximum resident' $D/tv | sed 's/.*: //') kB peak"
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

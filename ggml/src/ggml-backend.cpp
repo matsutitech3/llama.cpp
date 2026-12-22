@@ -3005,6 +3005,9 @@ static const char * ggml_backend_cpu_buffer_type_get_name(ggml_backend_buffer_ty
     GGML_UNUSED(buft);
 }
 
+static int g_ggml_cpu_mlock_scope = 0;
+void ggml_backend_cpu_mlock_scope(bool enter) { g_ggml_cpu_mlock_scope += enter ? 1 : -1; }
+static bool ggml_backend_cpu_mlock_scope_get(void) { return g_ggml_cpu_mlock_scope > 0; }
 #if defined(__linux__)
 #include <sys/syscall.h>
 #include <dirent.h>
@@ -3058,7 +3061,10 @@ static ggml_backend_buffer_t ggml_backend_cpu_buffer_type_alloc_buffer(ggml_back
     // mlock also faults every page in. A failure is logged once and the buffer is used unlocked
     {
         static const long long mlock_min = [] { const char * e = getenv("GGML_MLOCK_BUFFERS"); return e ? atoll(e) : -1LL; }();
-        if (mlock_min >= 0 && size >= (size_t) mlock_min * 1024 * 1024 && size > 0) {
+        // q121: locking every large buffer (compute buffers too) cost 5% of short-context decode (tg64 99.1 -> 93.8 tok/s): mlock
+        // faults the pages in at allocation instead of the workers' first touch. Lock only inside a scope the caller opens
+        // (llama opens it around the memory modules: KV cache, recurrent state, indexer cache)
+        if (mlock_min >= 0 && ggml_backend_cpu_mlock_scope_get() && size >= (size_t) mlock_min * 1024 * 1024 && size > 0) {
             if (mlock(data, size) != 0) {
                 static bool warned = false;
                 if (!warned) { warned = true; GGML_LOG_WARN("%s: mlock of a %zu MiB buffer failed (errno %d): left unlocked\n", __func__, size >> 20, errno); }

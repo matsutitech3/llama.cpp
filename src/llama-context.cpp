@@ -549,7 +549,9 @@ llama_context::llama_context(
             /*.no_alloc  =*/ model.no_alloc(),
         };
 
+        ggml_backend_cpu_mlock_scope(true);    // GGML_MLOCK_BUFFERS: lock the KV cache / states, not the compute buffers (q121)
         memory.reset(model.create_memory(params_mem, cparams));
+        ggml_backend_cpu_mlock_scope(false);
     }
 
     // init backends

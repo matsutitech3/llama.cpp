@@ -481,6 +481,8 @@ extern "C" {
     // CPU buffer types are always available
     GGML_API ggml_backend_buffer_t      ggml_backend_cpu_buffer_from_ptr(void * ptr, size_t size);
     GGML_API ggml_backend_buffer_type_t ggml_backend_cpu_buffer_type(void);
+    // a64fx: GGML_MLOCK_BUFFERS=MiB locks CPU buffers >= MiB allocated while a scope is open (llama: around the memory modules)
+    GGML_API void ggml_backend_cpu_mlock_scope(bool enter);
 
 #ifdef  __cplusplus
 }
