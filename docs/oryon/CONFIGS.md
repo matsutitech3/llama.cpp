@@ -1,0 +1,80 @@
+# Snapdragon configurations: what to expect and how to set each one up
+
+The code was developed and measured on **one** machine: Snapdragon X2 Elite Extreme (Windows reports the part as **X2E-94-100**), 48 GB, Windows 11 ARM64.
+Everything else below is derived from Qualcomm's published specifications and is marked **expected** or **untested**.
+`oryon-setup.ps1 -ReportOnly` detects your chip and prints the tier below.
+
+## Why the chip matters
+
+The model (Qwen4-35B-A3B, iq4nl-d4) is 33.7 GB. The hybrid mode uses two engines on the same memory:
+
+* **Prefill** (reading the prompt) runs on the **Adreno GPU** through OpenCL, reading the weights that the CPU already repacked, in place (`GGML_OPENCL_HYBRID=1`). One copy of the weights, no copy in GPU memory.
+* **Decode** (writing the answer) runs on the **prime CPU cores**, pinned to them with an affinity mask, because decode is limited by memory bandwidth and by scheduling noise.
+
+So four things matter: how many prime cores, how fast the memory is, which Adreno GPU, and how much RAM.
+
+## Qualcomm's published specifications
+
+Sources: Qualcomm product pages and launch coverage (Tom's Hardware, Notebookcheck, heise, PCWorld), December 2026.
+
+| Chip | Part numbers | CPU cores | GPU | Memory bandwidth | Tier here |
+|---|---|---|---|---|---|
+| X2 Elite Extreme | X2E-94-100 | 18 (12 prime + 6 performance) | Adreno X2-90, up to 1.85 GHz | up to 228 GB/s (192-bit LPDDR5X-9523; laptops up to 48 GB) | **tested** (as reported by Windows on the authors' laptop) |
+| X2 Elite Extreme | X2E-96-100 | 18 | X2-90 | 228 GB/s | expected |
+| X2 Elite | X2E-90-100, X2E-88-100 | 18 (12 + 6) | X2-90, 1.70 GHz | 152 GB/s (128-bit) | expected, lower decode |
+| X2 Elite | X2E-84-100, X2E-80-100, X2E-78-100 | 12 (6 prime + 6 performance) | Adreno X2-85 | 152 GB/s | untested |
+| X2 Plus | X2P-64-100 | 10 (6 prime + 4 performance) | Adreno X2-45, 1.7 GHz | 152 GB/s | untested, RAM usually 16-32 GB |
+| X2 Plus | X2P-42-100 | 6 prime | X2-45, 0.91 GHz | 152 GB/s | not recommended |
+| X Elite (first generation) | X1E-00-1DE, X1E-84-100, X1E-80-100, X1E-78-100 | 12 identical cores | Adreno X1-85 | 135 GB/s (up to 64 GB) | untested |
+| X Plus | X1P-66-100, X1P-64-100 | 10 identical | X1-85 | 135 GB/s | untested |
+| X Plus / X | X1P-46-100, X1P-42-100, X1-26-100 | 8 identical | X1-45 (or X1-85 at 0.63 GHz) | 135 GB/s | not recommended |
+
+Tier meaning: **tested** = measured by the authors. **expected** = same silicon generation and core layout, no measurement. **untested** = different core layout or GPU: the scripts run, the numbers are unknown. **not recommended** = RAM below about 44 GB or a chip far below the tested one.
+
+## What the scripts decide for you
+
+`oryon-setup.ps1` reads Windows' own CPU-set table, takes the cores of the highest efficiency class as the prime cores, and writes into `oryon.json`:
+
+* `threads` = number of prime cores; `decode_mask` = affinity mask of the prime cores; `other_mask` = everything else (used by the core switch).
+* On a chip where Windows reports a single class (all first-generation parts), there is no prime/performance split: `threads` = logical cores - 2 and no affinity mask is applied to decode (the other cores stay for Windows).
+* `cache_ram_mib` = 2048 (see TROUBLESHOOTING: the default 8192 MiB prompt cache pushed the 48 GB tested machine into memory exhaustion).
+
+You can override every value: `oryon-setup.ps1 -Threads N -Mask 0x... -Ctx N -Slots N -CacheRamMiB N`.
+
+## Per-configuration instructions
+
+### X2 Elite Extreme X2E-94-100, 48 GB (tested)
+
+Reported layout on the tested laptop: performance cores = logical processors 0-5 (mask `0x3f`), prime cores = 6-17 (mask `0x3ffc0`), 12 decode threads. Run `oryon-setup.ps1`, `oryon-check.ps1`, `oryon-serve.ps1`. Windows power mode: **Best performance** and AC power. Measured numbers: [RESULTS.md](RESULTS.md).
+Optional: the core switch (`scripts/oryon/core-switch`) pins Office, browsers and the Windows services to the six performance cores while the server decodes (+4-5% decode, +9-12% server prefill in our runs; run it as administrator to include services).
+
+### X2 Elite Extreme X2E-96-100 and X2 Elite 18-core X2E-90-100 / X2E-88-100 (expected)
+
+Same 12 + 6 layout and the same GPU (X2-90). The X2E-88/90 have a 128-bit memory bus (152 GB/s instead of 228). Decode of this model is bandwidth-bound (we measured 115-136 GB/s used by the matmuls against a 170 GB/s ceiling of the tested chip's CPU side), so **expect lower decode than the tested chip, roughly in proportion to the bandwidth; prefill should be close**. Neither is measured. Same steps as above. RAM: 48 GB minimum, 64 GB is comfortable.
+
+### X2 Elite 12-core, X2E-84-100 / X2E-80-100 / X2E-78-100 (untested)
+
+6 prime + 6 performance cores, Adreno X2-85, 152 GB/s. The setup script picks 6 decode threads on the prime cores. Whether adding the performance cores helps is unknown: after setup, compare `oryon-check.ps1` with `-Threads 6` (default), `-Threads 12 -Mask <all cores>` and `-Threads 8`. Keep the best. Prefill speed depends on the X2-85 GPU, which has fewer resources than the X2-90 (check the real figure with `oryon-check.ps1`). Report your numbers (see "Reporting results" below).
+
+### X2 Plus, X2P-64-100 / X2P-42-100 (untested; usually too little RAM)
+
+X2-45 GPU and 6 prime cores (+4 performance on the 64). Most laptops with these chips ship with 16-32 GB, which cannot hold the 33.7 GB model. With 48 GB or more the setup works as for the 12-core Elite; the small GPU makes prefill the likely weak point. For 16-32 GB machines this package is the wrong tool: use a smaller model with upstream llama.cpp.
+
+### First-generation Snapdragon X Elite / X Plus (X1E-*, X1P-*; untested)
+
+12 (or 10) identical Oryon cores, Adreno X1-85, 135 GB/s, up to 64 GB. Windows reports one efficiency class, so there is no prime/performance split: the scripts use cores - 2 decode threads, no affinity mask, and the core switch has nothing to pin to (skip it). The GPU path needs the Adreno OpenCL driver (the X1 generation works with upstream llama.cpp's OpenCL backend). Two things are unverified here: whether the CPU repack paths the hybrid mode relies on (i8mm for q8_0/q4_K/q5_K/q6_K, dotprod for iq4_nl) are available on your cores (the `llama-bench` system-info line shows `MATMUL_INT8 = 1` and `DOTPROD = 1` when they are), and the prefill speed of the X1-85. Run `oryon-check.ps1` and read the warnings. 64 GB machines have enough RAM; 32 GB machines do not.
+
+### X1P-46/42, X1-26 (8 cores, X1-45; not recommended)
+
+The GPU is much smaller than the one the prefill path was tuned for and 16-32 GB RAM cannot hold the model.
+
+## Checklist for any chip
+
+1. Windows 11 ARM64, the current Qualcomm Adreno GPU driver (it provides `OpenCL.dll`), AC power, power mode **Best performance**.
+2. At least 44 GB RAM (48 GB tested); close other large programs. Check with `oryon-setup.ps1 -ReportOnly`.
+3. `oryon-check.ps1` should print `pp2048` in the 300s and `tg128` in the 40s on the tested chip; the script warns when it sees something far below that.
+4. Do not run two copies of the model at once (two servers, or a server and a benchmark): they do not fit.
+
+## Reporting results
+
+Open an issue with: the `oryon-setup.ps1 -ReportOnly` output, the `RESULT` line of `oryon-check.ps1`, Windows build, GPU driver version and the power mode. Numbers from chips other than the tested one are the most valuable thing you can contribute.

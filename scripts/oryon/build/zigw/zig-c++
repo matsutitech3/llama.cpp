@@ -1,0 +1,13 @@
+#!/bin/bash
+args=()
+for a in "$@"; do
+  case "$a" in
+    -march=armv*)
+      s="${a#-march=armv}"; ver="${s%%-a*}"; feat="${s#*-a}"
+      feat="${feat//+fp16+/+fullfp16+}"; feat="${feat//+fp16/+fullfp16}"
+      vv="v${ver/./_}a"; [ "$ver" = "8" ] && vv="v8a"
+      args+=("-mcpu=generic+${vv}${feat}");;
+    *) args+=("$a");;
+  esac
+done
+exec python3 -m ziglang c++ -target aarch64-windows-gnu "${args[@]}"

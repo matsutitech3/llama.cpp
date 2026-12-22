@@ -8,6 +8,7 @@
 \usepackage{array}
 \usepackage{enumitem}
 \usepackage{xcolor}
+\usepackage{graphicx}
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.17}
 \usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
@@ -15,16 +16,45 @@
 \newcommand{\us}{\ensuremath{\,\mu\mathrm{s}}}
 \setlist{itemsep=2pt,topsep=4pt}
 
-\title{Decode Optimization of Qwen4-35B-A3B on the Snapdragon X2 Elite\\via the llama.cpp OpenCL Backend}
+\title{Qwen4-35B-A3B on the Snapdragon X2 Elite:\\Development History of a Hybrid GPU-Prefill, CPU-Decode Build\\in the llama.cpp OpenCL Backend}
 \author{Satoshi Matsuoka\thanks{RIKEN Center for Computational Science (R-CCS).} \and Claude\thanks{Anthropic; Claude Sonnet 5.5 (\texttt{claude-sonnet-5-5}), working in Claude Code.}}
-\date{December 7, 2026}
+\date{December 22, 2026\\(Part~I is the report of December 7, 2026, kept as written)}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-\noindent Before this work, flash attention was not available on the Adreno GPU for this model, and decode speed at long context fell below 10 tokens per second (S.\,Matsuoka's measurement on the initial state). We report a sequence of changes to the llama.cpp OpenCL backend that remove that limit and then raise decode speed at every depth. At 9.3K context the final build decodes at 28.5 to 28.8 t/s against 22.4 to 23.0 t/s for the initial state (official build, flash attention off), about $+25\%$. At 37K context the decode attention of each full-attention layer fell from 462 to about $200\us$ per call. A last change, a wider K-split in the q4\_0 matrix-vector kernel, raised depth-0 decode by 8\% (29.4 to 31.8 t/s tg128, same-binary A/B). Output is unchanged: the build reproduces the official flash-attention output on all 615 generated characters of our check. Four further experiments (launch fusions, K-split of a small kernel, load batching in the MoE kernel, 4-key attention batching) were correct but gave no gain; we report them because they show decode is limited by memory behaviour and not by kernel launch count. The paper ends with the open question of a 4.7\,ms gap between wall time and GPU time per token and with a plan for upstream submission.
+\noindent We describe how a 35-billion-parameter mixture-of-experts model, Qwen4-35B-A3B, was made usable on a Snapdragon X2 Elite laptop with 48\,GB of memory and no discrete GPU, and how the result was hardened and packaged for other people. The work has two parts. Part~I (the report of December 7) tuned GPU decode of a Q4\_0 build of the model: flash attention became available on the Adreno GPU, long-context attention got a live-key split, and a wider K-split raised depth-0 decode by 8\%. Part~II records the change of direction that followed. A quality rule rejected the Q4\_0 file, the production model became a mixed-precision \texttt{iq4nl-d4} file, and the build became hybrid: the Adreno GPU prefills through OpenCL on the same single copy of the weights that the CPU repacked, and the 12 prime CPU cores decode. On the one machine we measured, prefill runs at 305 to 322 tokens per second, decode at 42 to 47 tokens per second at short context and 32.5 at 64K, and a gather-based sparse attention lifts prefill at 64K depth by 58\%. We report what was kept, what was measured and rejected, a production crash caused by memory pressure that a soak test reproduced and a fallback fixed, a core-pinning utility worth 4 to 5\% of decode, and a package with a per-chip support rating. Everything was measured on one laptop; other Snapdragon chips are rated from published specifications only.
 \end{abstract}
+
+\section{Overview and timeline}\label{sec:overview}
+The project goal never changed: run Qwen4-35B-A3B locally, fast enough to be a working tool, with a quality the project could defend. What changed was the method. Table~\ref{tab:timeline} lists the phases; the sections that follow give the evidence.
+
+\begin{table}[h]
+\centering
+\caption{Phases of the work. Dates are those of the reports and logs; phases overlap.}
+\label{tab:timeline}
+\small
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.3cm}@{}}
+\toprule
+Phase & What was done & Where \\
+\midrule
+1. Dec 7 and before & GPU decode of the Q4\_0 model: flash attention, live-key split, wider K-split & Part~I \\
+2. After Dec 7 & Quality rule; \texttt{iq4nl-d4} production model; hybrid GPU-prefill/CPU-decode mode & Sections~\ref{sec:direction}--\ref{sec:quality} \\
+3. Around Dec 20 & Optimization campaign (gather attention, indexer, GEMM variants) with KLD and speed gates & Sections~\ref{sec:prefill}--\ref{sec:longctx} \\
+4. Dec 20--21 & Server against bench, prompt cache, power mode, core switch, production update cpu40 to cpu60 & Sections~\ref{sec:server}--\ref{sec:coreswitch} \\
+5. Dec 22 & Production crash, soak test, allocation fallback, auto-restart & Section~\ref{sec:crash} \\
+6. Dec 22 & Package, per-chip documentation, benchmark charts & Section~\ref{sec:package} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\part{GPU decode of the Q4\_0 model (report of December 7, 2026)}
+
+\noindent\textbf{Original abstract of the December 7 report.}\par\smallskip
+\begin{quote}\small
+\noindent Before this work, flash attention was not available on the Adreno GPU for this model, and decode speed at long context fell below 10 tokens per second (S.\,Matsuoka's measurement on the initial state). We report a sequence of changes to the llama.cpp OpenCL backend that remove that limit and then raise decode speed at every depth. At 9.3K context the final build decodes at 28.5 to 28.8 t/s against 22.4 to 23.0 t/s for the initial state (official build, flash attention off), about $+25\%$. At 37K context the decode attention of each full-attention layer fell from 462 to about $200\us$ per call. A last change, a wider K-split in the q4\_0 matrix-vector kernel, raised depth-0 decode by 8\% (29.4 to 31.8 t/s tg128, same-binary A/B). Output is unchanged: the build reproduces the official flash-attention output on all 615 generated characters of our check. Four further experiments (launch fusions, K-split of a small kernel, load batching in the MoE kernel, 4-key attention batching) were correct but gave no gain; we report them because they show decode is limited by memory behaviour and not by kernel launch count. The paper ends with the open question of a 4.7\,ms gap between wall time and GPU time per token and with a plan for upstream submission.
+\end{quote}
 
 \section{Initial state and summary}
 The target is local inference of Qwen4-35B-A3B (Q4\_0, 29.3\,GiB) on a laptop with a Snapdragon X2 Elite Extreme SoC, an Adreno X2-90 GPU and 48\,GB of memory, through the OpenCL backend of llama.cpp. In the initial state flash attention was not available on the GPU. Decode speed therefore fell with context length and reached less than 10 t/s at long context (S.\,Matsuoka's measurement; Section~\ref{sec:baseline} re-measures it). The official build with flash attention on, when it runs, is slower than the build with it off at 9.3K context (Table~\ref{tab:fa}).
@@ -226,9 +256,219 @@ Proposed order: (1) the matvec K-split, the smallest and most self-contained cha
 
 Limits to state in the first pull request: the K-split was measured only on the Adreno X2-90 and in a build that also contains the other fork changes (the A/B is same-binary, switched by \texttt{GGML\_OPENCL\_Q40\_GEMV\_NSG=4}); the dispatch change applies to every Adreno GPU that uses this kernel, and other generations are untested. The AI-usage disclosure must say that the code was written with Claude and reviewed by the submitter, who is responsible for every line.
 
-\section{Contributions and reproduction}
-\paragraph{Contributions.} S.\,Matsuoka set the goals and constraints (identical output, no requantization, no pushes to upstream), ran every measurement on the target machine and made the decisions at each step. Claude wrote the kernel and dispatch changes, the profiling and sweep scripts, and the analysis. All numbers in this paper come from output that S.\,Matsuoka ran and returned, except where marked as estimates.
+\part{Hybrid build, production and release (December 2026)}
 
-\paragraph{Reproduction.} Scripts (in \texttt{C:\textbackslash llama}): \texttt{dev-fa-check.ps1} (correctness), \texttt{dev-gemv-sweep.ps1} and \texttt{dev-gemv-sweep2.ps1} (matvec K-split), \texttt{dev-gemv-prof.ps1} and \texttt{dev-decode-seq.ps1} (profiles), \texttt{dev-ks-sweep.ps1} and \texttt{dev-moe-sweep.ps1} (negative results), \texttt{dev-baseline.ps1} (initial-state depth sweep). Source: \texttt{matsutitech3/llama.cpp}, branch \texttt{oryon-dev}, commit \texttt{644fad0}; the upstream-bound matvec patch is \texttt{pr-q40-gemv-ksplit}.
+\section{Why the direction changed}\label{sec:direction}
+Part~I made the Q4\_0 model decode faster on the GPU, but the Q4\_0 file itself was the wrong target. The project's quality rule, set by S.\,Matsuoka after measurement, is that the production model must not be Q4\_0: its KL divergence from the reference was 0.208 against 0.125 for the \texttt{iq4nl-d4} recipe in the measurement we have (a different base from the 0.006 values below, so the two scales are not comparable). The standing instruction was that a faster \texttt{iq4\_nl} kernel, not a cheaper quantization, is the way to recover speed. That made the Q4\_0 matvec work of Part~I a research result and not the production path.
+
+The production file is \texttt{iq4nl-d4} (33.7\,GB): expert tensors in a mix of q6\_K and iq4\_nl, \texttt{lm\_head} in q6\_K, token embeddings in q8\_0, dense and router tensors as listed in a per-tensor type map that ships with the package (522 rules). It is produced from a Q8\_0 source and an importance matrix with \texttt{llama-quantize}.
+
+\section{The hybrid architecture}\label{sec:hybrid}
+Prefill and decode have different bottlenecks. Prefill is a stream of large matrix products with many tokens per weight read; decode reads the weights of the active experts once per token and is limited by memory bandwidth and by thread scheduling. The build therefore splits the two:
+\begin{itemize}
+\item \textbf{Prefill on the Adreno GPU.} With \texttt{GGML\_OPENCL\_HYBRID=1} and \texttt{-ngl 0} the weights stay in host memory in the layout the CPU kernels use (repacked at load: q8\_0 as 4x8, q4\_K, q5\_K and q6\_K as 8x8, iq4\_nl as 4x4), and the OpenCL kernels read them in place. There is one copy of the 33.7\,GB, not one for each engine.
+\item \textbf{Decode on the 12 prime CPU cores} (\texttt{-t 12 -C 0x3ffc0 --cpu-strict 1}). The six performance cores are left to the rest of the system.
+\end{itemize}
+The repack paths need the CPU's \texttt{i8mm} instructions (q8\_0, q4\_K, q5\_K, q6\_K) or \texttt{dotprod} (iq4\_nl); a first-generation chip has to be checked for them. The server runs four slots with a unified KV cache, 262{,}144 tokens of context, a micro-batch of 1024 (2048 was slower, Section~\ref{sec:prefill}) and lazy weight loading.
+
+\section{The quality rule and what it rejected}\label{sec:quality}
+A change is accepted only if its KL divergence stays within $\mathrm{KLD}\le \mathrm{base}\times1.15+5\times10^{-4}$ (limit 0.007374 for the production base 0.005978) and it gains at least 1.5\% end to end. The rule exists because speed can always be bought with precision; it makes the price visible. Table~\ref{tab:kld} lists what it caught.
+
+\begin{table}[h]
+\centering
+\caption{Quantization trade-offs measured against the rule. ``Pass'' refers to the KLD limit only; every row except the first was rejected.}
+\label{tab:kld}
+\small
+\begin{tabular}{lrll}
+\toprule
+Change & KLD & Speed effect & Reason rejected \\
+\midrule
+Production \texttt{iq4nl-d4} (cpu60 build) & 0.006139 & -- & -- \\
+\texttt{lm\_head} q6\_K to q5\_K & 0.006868 & prefill $-15\%$, bench decode $+4\%$ & pass; speed gate fails \\
+Dense layers iq4\_nl to q8\_0 & 0.007355 & prefill $+4.6\%$, decode $-15\%$ & pass; speed gate fails \\
+Experts all iq4\_nl & 0.009151 & -- & KLD over the limit \\
+Router in bf16 & 0.011541 & -- & KLD over the limit \\
+\bottomrule
+\end{tabular}
+\end{table}
+Two caveats. The \texttt{lm\_head} row was measured against the earlier base 0.005978 (+14.9\%), the others against 0.006139. And the corpus behind these numbers is a private file; the package ships a public corpus for its own tests, whose KLD values are not comparable. A first copy of the q5\_K test model was corrupt (a 32-bit seek in our copy tool), its numbers were discarded, and the second copy was verified tensor by tensor against the original.
+
+\section{Prefill}\label{sec:prefill}
+At 2048 tokens and a micro-batch of 1024, a kernel profile of one prefill (12.59\,s of GPU time) puts 38.8\% in the dense GEMM, 28.8\% in the MoE GEMM, 9.1\% in the gated delta net and each remaining kernel below 2.3\% (Figure~\ref{fig:gpuprof}). Prefill therefore depends on two kernels, and most of the effort went into them. A micro-batch of 2048 costs 14.09\,s, which is why the default stays 1024. An old concat-kernel cliff was fixed (0.9\,ms against 8.9\,ms per call), and a tiled \texttt{ssm\_conv} kernel was added for prompt processing.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.62\linewidth]{img/gpu_profile.png}
+\caption{GPU time by kernel group for a 2048-token prefill, \texttt{-ub 1024}.}
+\label{fig:gpuprof}
+\end{figure}
+
+Every GEMM variant we tried was slower than the production kernel (Table~\ref{tab:neg2}); the production kernel is the result of earlier tuning and these were measured as same-binary pairs on one laptop state.
+
+\section{Long context: gather attention and the indexer}\label{sec:longctx}
+Ten of the 40 layers use sparse attention: a lightning indexer selects a subset of keys for each query. The fork gathers the selected K and V rows and runs ordinary attention on them (\texttt{GGML\_OPENCL\_QSA\_GATHER}, default on), and a register-tiled indexer (\texttt{GGML\_OCL\_INDEXER\_REG}, default on) runs 6.07 times faster in a micro-benchmark. Table~\ref{tab:gather} and Figure~\ref{fig:gather} show the prefill effect: small at 8K, +58\% at 64K.
+
+\begin{table}[h]
+\centering
+\caption{Prefill, \texttt{llama-bench} pp2048 at a given depth (tok/s), gather attention off and on, same binary.}
+\label{tab:gather}
+\begin{tabular}{rrrr}
+\toprule
+Depth & Off & On & Change \\
+\midrule
+8192 & 287.7 & 293.0 & $+1.9\%$ \\
+16384 & 257.1 & 282.9 & $+10.0\%$ \\
+32768 & 213.1 & 261.3 & $+22.6\%$ \\
+65536 & 141.4 & 223.6 & $+58.2\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.8\linewidth, height=6cm, xlabel={context depth (K tokens)}, ylabel={pp2048 (tok/s)}, xmin=0, xmax=70, ymin=100, ymax=320,
+  legend pos=south west, grid=both, grid style={gray!20}, xtick={8,16,32,64}]
+\addplot[mark=*, red!70!black] coordinates {(8,287.7) (16,257.1) (32,213.1) (64,141.4)};
+\addplot[mark=square*, blue!70!black] coordinates {(8,293.0) (16,282.9) (32,261.3) (64,223.6)};
+\legend{gather off, gather on}
+\end{axis}
+\end{tikzpicture}
+\caption{Prefill speed against context depth with and without the gather attention.}
+\label{fig:gather}
+\end{figure}
+
+Three further attention experiments went through the same gates. The indexer rewrite (\texttt{ix1}) added +10.7\% at 32K and +23.8\% at 64K end to end and was kept. A fused qk, softmax and PV gather kernel gained at most 0.2\% and was reverted. Half-precision P$\times$V was 61\% slower at 16K and was reverted. Skipping fully masked flash-attention tiles was reverted.
+
+\section{Decode, the server and the first token}\label{sec:server}
+Decode falls with depth because attention reads more keys (Figure~\ref{fig:decdepth}); an op profile at 32K shows flash attention 114\,ms, top-k 48\,ms, pooled gather 36\,ms, top-k mask 14\,ms and the indexer 12\,ms per 64 tokens. A faster threshold-based top-k for long rows cut the top-k from 48 to 9\,ms per 64 tokens, an op-level gain too small to see end to end (about 0.6\,ms per token); it is kept for the op saving only.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.8\linewidth, height=5.6cm, xlabel={context depth (K tokens)}, ylabel={decode (tok/s)}, xmin=0, xmax=68, ymin=25, ymax=50, grid=both, grid style={gray!20}, xtick={0,4,16,32,64}, nodes near coords, nodes near coords style={font=\footnotesize, above}]
+\addplot[mark=*, blue!70!black] coordinates {(0,47.1) (4,42.3) (16,40.1) (32,37.9) (64,32.5)};
+\end{axis}
+\end{tikzpicture}
+\caption{Decode speed against depth, \texttt{llama-bench tg128}. Noise of this benchmark is about $\pm5\%$.}
+\label{fig:decdepth}
+\end{figure}
+
+\paragraph{Server against bench.} We suspected the server was slower than the bench because of sampling, slots or its prompt cache. Eight presets (production, one slot, 32K context, no sampling, high priority, polling, backend sampling) gave server prefill 304 to 307\,tok/s and server decode within $-3\%$ to $+7\%$ of the bench decode, inside the noise (Table~\ref{tab:srv}). The only reproducible effect is the first decode after a server start: 36 to 41 tok/s against 44 to 45 afterwards. It is not lazy loading (it persisted with \texttt{--lazy-mode off}) and not heat after a prefill (decode right after a GPU prefill was normal), so we call it a cold-start effect and have no mechanism for it.
+
+\begin{table}[h]
+\centering
+\caption{Server presets, 2047-token prompt, three repetitions (tok/s).}
+\label{tab:srv}
+\small
+\begin{tabular}{lrrr}
+\toprule
+Preset & Server prefill & Bench decode & Server decode \\
+\midrule
+prod (4 slots, unified KV, sampling) & 305.3 & 41.7 & 42.5 \\
+one slot & 304.7 & 45.1 & 40.5 \\
+no sampling & 304.0 & 46.2 & 45.0 \\
+high priority & 307.0 & 44.6 & 44.8 \\
+polling & 304.3 & 44.1 & 44.4 \\
+32K context & 304.4 & 46.0 & 44.7 \\
+backend sampling & 307.0 & 42.3 & 45.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Power mode.} Switching the Windows overlay from Balanced to Best performance left server decode unchanged (44.62 against 44.58) and raised bench decode by about 3\% at depth 0 and 8\% at 32K (noisy). We recommend Best performance, but it is not what explains the server's variability.
+
+\paragraph{Production update.} The build cpu60 replaced cpu40 on December 21 after 18 builds: bench pp2048 313.7 and 314.1 against 301.8 to 311.4, server prefill and decode 293.7 and 44.1 against 289.1 and 43.8, KLD 0.006139 against 0.006295, cold 5K server prefill 308.8 against 276 to 282. A first candidate (cpu59) measured 288 to 294 tok/s pp2048 and was bisected to the pinning of two cheap op types (FILL and REPEAT) to the CPU on the default path, which cost 8\% of pp2048; pinning them only for very small batches restored the speed.
+
+\section{The prompt cache}\label{sec:cache}
+The model's gated-delta-net layers carry a recurrent state that cannot be trimmed, so a cached prefix is reused only from a context checkpoint. Table~\ref{tab:cache} shows the behaviour of the production server on prompts of about 5.5K tokens, each with a unique header so that no earlier prompt can match. Prefix extension reuses almost the whole previous prompt, two interleaved chats keep their slots, and an edit of the last 200 characters costs about 1000 tokens (4.7\,s) because the server resumes from the checkpoint before the edit. Each turn re-evaluates the previous reply plus the new text, about 80 tokens more than the new text.
+
+\begin{table}[h]
+\centering
+\caption{Prompt-cache test (tokens evaluated and reused, prefill speed).}
+\label{tab:cache}
+\small
+\begin{tabular}{lrrr}
+\toprule
+Request & Evaluated & Reused & tok/s \\
+\midrule
+cold control & 5079 & 0 & 276 \\
+chat A, turn 1 & 5560 & 0 & 256 \\
+chat A, turn 2 (extension) & 5640 & 5556 & 235 \\
+chat A, turn 3 & 5822 & 11192 & 223 \\
+chat B1, then B2, then B1 again & 6390 & 6116 & 237 \\
+chat B2 second request & 5869 & 5835 & 222 \\
+chat A turn 2, last 200 chars edited & 1002 & 10168 & 212 \\
+\bottomrule
+\end{tabular}
+\end{table}
+An unexplained early result is left in the record: a first run without unique headers reported 8000 to 22000 tok/s with nothing reused, on prompts that should have been cold. It did not reproduce once every prompt carried a unique header, and we believe those slices had been served before, but we did not establish how.
+
+\section{The core switch}\label{sec:coreswitch}
+Decode on 12 threads waits for its slowest thread, so any other program that lands on a prime core slows every token. The core switch is a small utility that sets the CPU affinity of listed programs (browsers, Office, chat, indexers) to the six performance cores and lowers their priority while it is ON, and restores everything when it is OFF. Table~\ref{tab:cs} gives the measurement. Started as an ordinary user it handles the user's programs; started as administrator it can also pin system services. The measurement is small (three and seven runs) and was not interleaved enough to separate the switch from drift, so we quote the size, about $+4$ to $5\%$ at depth 0, as approximate. The app list is a text file, and the window has a picker that lists the programs running now and lets the user add or remove names; saved changes apply within three seconds. The utility changes only affinity and priority, never touches \texttt{llama-*.exe}, and does nothing on chips without a prime and performance split.
+
+\begin{table}[h]
+\centering
+\caption{Decode at depth 0 with the core switch (tok/s).}
+\label{tab:cs}
+\small
+\begin{tabular}{lrr}
+\toprule
+State & Runs & Mean \\
+\midrule
+OFF & 43.77, 41.68, 42.77 & 42.8 \\
+ON, normal user & 45.51, 45.04, 45.19 & 45.2 \\
+ON, administrator & 7 clean runs & 44.4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{The production crash, the soak test and the fix}\label{sec:crash}
+After 7\,h 54\,min of use the production server aborted with \texttt{GGML\_ASSERT(0)} in the Adreno f16 GEMM (\texttt{ggml\_cl\_mul\_mat\_f16\_f32\_adreno\_xmem}), which creates two images and a weights buffer on every call and aborts the process if the OpenCL runtime refuses any of them. The log was truncated at the abort, so the OpenCL error code was never seen.
+
+\paragraph{Hypothesis and test.} A leak or memory exhaustion were the candidates. A soak script sent 160 unique 2K-token prompts round-robin over four slots with the prompt cache on and sampled process memory, handles, GPU shared memory and free RAM every few requests. The unpatched build died at request 82 with the same assertion. Private memory rose from 30.6 to 38.6\,GB while the 8\,GiB default prompt cache filled and was flat from about request 30; handles, GPU shared memory and commit were flat; free RAM stayed at 1 to 3\,GB throughout (Figure~\ref{fig:soak}). The signature is memory pressure, not a leak.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\linewidth]{img/soak_memory.png}
+\caption{Soak test. Left: server private memory; the unpatched run (thick, red) stops at request 82, the patched run (green) completes 160 requests. Right: free physical RAM.}
+\label{fig:soak}
+\end{figure}
+
+\paragraph{Fix.} The xmem GEMM now returns a boolean, releases its partial allocations and lets the caller fall through to the generic GEMM when an allocation fails (commit \texttt{32234dea0}). The patched build completed 160 of 160 requests. We did not check whether the fallback actually fired in that run, so the soak test shows survival under the same load, not proof of the mechanism. An interleaved speed gate showed no change (prefill 307.8 to 310.0 against 307.1 and 308.1, decode within noise). The package also lowers the prompt cache to 2\,GiB, and the launcher restarts the server after an abort or after three minutes without a health reply, and gives up after three quick failures.
+
+\section{Packaging and the limits of what we know}\label{sec:package}
+The package contains a setup script that reads Windows' CPU-set table to find the prime cores and rates the detected chip, a launcher with the restart watchdog, a four-minute self-test, a model builder that follows the quantization recipe, the core switch, the benchmark and soak tools, a cross-build script and the documentation with every graph in this paper. While testing the setup script on the authors' own laptop we found that Windows reports the part as \texttt{X2E94100}, without dashes, so the first version of the detection did not recognize the machine; it also showed that our notes had called the part X2E-96-100 while Windows says X2E-94-100. Detection now normalizes the name and the documentation uses the Windows name.
+
+The support ratings are the honest summary of what is known. \emph{Tested}: this one laptop (18 cores, Adreno X2-90, 48\,GB). \emph{Expected}: other 18-core X2 Elite parts, from published specifications; two of them have a narrower memory bus, so decode should be lower. \emph{Untested}: 12-core X2 Elite, X2 Plus and first-generation parts, which have a different core layout or GPU. \emph{Not recommended}: below about 44\,GB of RAM, where the 33.7\,GB model does not fit comfortably.
+
+\section{Negative results and limitations}\label{sec:negall}
+\begin{table}[h]
+\centering
+\caption{Part~II experiments that were built, measured and reverted or rejected.}
+\label{tab:neg2}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Experiment & Measured result \\
+\midrule
+Fused qk, softmax, PV gather attention & $+0.0$ to $+0.2\%$ at 16K and 32K \\
+Half-precision P$\times$V in the gather & $-61\%$ at 16K \\
+Dense GEMM token tile of 64 & 153 to 178 tok/s against 230 to 250 (register spills) \\
+Two K sub-blocks per barrier pair, pair-loop variants & $-22\%$ and $-29\%$ \\
+Float-scale epilogue in the dense iq4\_nl GEMM & 112 against 230 tok/s \\
+iq4\_nl lookup-table decode variants (the exact one) & 210.6 against 323.7 tok/s \\
+Micro-batch 2048 & 14.09\,s GPU time against 12.59\,s \\
+\texttt{lm\_head} q5\_K, dense q8\_0, experts iq4\_nl, router bf16 & see Table~\ref{tab:kld} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Limitations.} All numbers come from one laptop, with run-to-run noise of about $\pm5\%$ for the bench decode, so differences of a few percent are not claimed. Several results are pairs from a laptop that was running 10 to 25\% slower than in the morning; only ratios are used there. The KLD values use a private corpus. The core-switch gain was not measured with enough interleaved runs. The real OpenCL error behind the crash is unknown, and the fallback's activation was not observed. Nothing was measured on another Snapdragon chip. The cross-built binaries and a native Windows build of the same source were not compared, and in our experience builds from different toolchains differ by up to about 0.8\,tok/s in absolute speed.
+
+\section{Contributions and reproduction}
+\paragraph{Contributions.} S.\,Matsuoka set the goals and constraints (identical output in Part~I, the quality rule and the iq4nl-d4 production model in Part~II, no pushes to upstream, no model replacement without approval), ran or approved every measurement on the target machine and made the decisions at each step. Claude wrote the kernel and dispatch changes, the benchmark loop and server tools, the soak test, the crash fix, the package and the analysis. Numbers come from the loop's logs and the recorded run outputs; estimates are marked.
+
+\paragraph{Reproduction.} Source: \texttt{matsutitech3/llama.cpp}, branch \texttt{exp-smalln} (Part~II) and \texttt{oryon-dev} (Part~I). Results, raw logs and charts: branch \texttt{bench-results} of the same repository and \texttt{docs/oryon/} in the source branch. Tools: \texttt{scripts/oryon/} (\texttt{oryon-check.ps1} for the speed check, \texttt{dev/soak.ps1} for the stability test, \texttt{dev/srv-bench.ps1} and \texttt{dev/srv-cache.ps1} for the server tests).
 
 \end{document}

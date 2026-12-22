@@ -1,0 +1,58 @@
+<#
+  oryon-serve.ps1 -- run the Qwen4-35B-A3B iq4nl-d4 server in hybrid mode (GPU prefill on the Adreno, CPU decode on the prime cores).
+    powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1            # OpenAI-compatible server on http://127.0.0.1:8082
+    powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1 -Stop
+    powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1 -DryRun   # print the command line, start nothing
+  Supervised: if the server aborts it is restarted after 5 s; if /health stays unanswered for 3 minutes it is killed and restarted.
+  Gives up after 3 failures within 2 minutes. Ctrl+C ends it. -NoRestart runs it once, unsupervised.
+  Run it on AC power. Settings come from oryon.json (written by oryon-setup.ps1); flags below override them.
+#>
+param(
+  [switch]$Stop, [switch]$NoRestart, [switch]$NoThink, [switch]$DryRun,
+  [int]$Port = 0, [int]$Ctx = 0, [int]$Slots = 0, [int]$CacheRamMiB = -1, [string]$Effort = 'low',
+  [string]$Model = '', [string[]]$Extra = @()
+)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'oryon-lib.ps1')
+if ($Stop) { Get-Process llama-server -ErrorAction SilentlyContinue | Stop-Process -Force; Write-Host 'Stopped llama-server.'; return }
+$cfg = Read-OryonConfig
+if (-not $cfg) { throw 'No oryon.json: run oryon-setup.ps1 first.' }
+$exe = Join-Path $cfg.bin 'llama-server.exe'; if (-not (Test-Path $exe)) { throw "Missing $exe" }
+$mf = $(if ($Model) { $Model } else { $cfg.model }); if (-not $mf -or -not (Test-Path $mf)) { throw "Model file not found ($mf). Run oryon-make-model.ps1 or oryon-setup.ps1 -Model <path>." }
+if ($Port -le 0) { $Port = [int]$cfg.port }; if ($Ctx -le 0) { $Ctx = [int]$cfg.ctx }; if ($Slots -le 0) { $Slots = [int]$cfg.slots }; if ($CacheRamMiB -lt 0) { $CacheRamMiB = [int]$cfg.cache_ram_mib }
+if (-not $DryRun -and @(Get-Process llama-server -ErrorAction SilentlyContinue).Count -gt 0) { throw 'A llama-server is already running (oryon-serve.ps1 -Stop).' }
+try { $b = Get-CimInstance Win32_Battery -ErrorAction Stop | Select-Object -First 1; if ($b -and $b.BatteryStatus -eq 1) { Write-Warning 'On battery: decode and prefill are much slower. Plug in AC.' } } catch { }
+
+$env:GGML_OPENCL_HYBRID = '1'
+$a = @('-m', $mf, '--alias', 'qwen4', '-c', "$Ctx", '-np', "$Slots", '--kv-unified', '--jinja', '--port', "$Port",
+       '-ngl', '0', '-t', "$($cfg.threads)", '-tb', "$($cfg.threads)", '-fa', 'on', '-ub', "$($cfg.ub)", '--lazy-mode', 'on', '--cache-ram', "$CacheRamMiB")
+if ($cfg.decode_mask) { $a += @('-C', $cfg.decode_mask, '--cpu-strict', '1', '-Cb', $cfg.decode_mask, '--cpu-strict-batch', '1') }
+$a += @('--temp', '1.0', '--top-p', '0.95', '--top-k', '20', '--min-p', '0.01', '--presence-penalty', '1.5')
+$a += @('--chat-template-kwargs', $(if ($NoThink) { Get-JsonArg '{"reasoning_effort":"off"}' } else { Get-JsonArg ('{"reasoning_effort":"' + $Effort + '"}') }))
+$a += $Extra
+Write-Host ("Qwen4-35B-A3B iq4nl-d4 hybrid | ctx {0} | {1} slots | decode {2} threads mask {3} | prompt cache {4} MiB | http://127.0.0.1:{5}" -f $Ctx, $Slots, $cfg.threads, $cfg.decode_mask, $CacheRamMiB, $Port)
+
+$argl = ($a | ForEach-Object { if ($_ -match '[\s"]') { '"' + ((($_ -replace '\\"', '"') -replace '"', '\"')) + '"' } else { $_ } }) -join ' '
+if ($DryRun) { Write-Host "DRY RUN (GGML_OPENCL_HYBRID=1): $exe $argl"; return }
+$quick = 0
+while ($true) {
+  $t0 = Get-Date
+  $p = Start-Process -FilePath $exe -ArgumentList $argl -NoNewWindow -PassThru
+  $null = $p.Handle
+  $up = $false; $bad = 0
+  try {
+    while (-not $p.HasExited) {
+      Start-Sleep 10
+      if ($p.HasExited) { break }
+      try { $null = Invoke-RestMethod "http://127.0.0.1:$Port/health" -TimeoutSec 15; $up = $true; $bad = 0 } catch { if ($up) { $bad++ } }
+      if ($up -and $bad -ge 12) { Write-Warning 'llama-server has not answered /health for 3 minutes: killing it'; Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; break }
+    }
+    $p.WaitForExit()
+  } finally { if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
+  $code = $p.ExitCode
+  if ($NoRestart -or $code -eq 0 -or $code -eq -1073741510) { return }
+  if (((Get-Date) - $t0).TotalSeconds -lt 120) { $quick++ } else { $quick = 0 }
+  if ($quick -ge 3) { Write-Warning "llama-server failed 3 times in a row within 2 minutes (exit $code); giving up. Check free RAM and the Adreno driver."; return }
+  Write-Warning ("llama-server exited with code {0} after {1:N0} min; restarting in 5 s (Ctrl+C to cancel)" -f $code, (((Get-Date) - $t0).TotalMinutes))
+  Start-Sleep 5
+}

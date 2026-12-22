@@ -1,0 +1,91 @@
+# Install: Qwen4-35B-A3B on a Snapdragon laptop (hybrid GPU prefill + CPU decode)
+
+Everything runs from PowerShell on the laptop. No admin rights are needed, except for the optional core switch (see below).
+Before you start, read [CONFIGS.md](CONFIGS.md) and find your chip: only the Snapdragon X2 Elite Extreme with 48 GB has been measured.
+
+## 0. Requirements
+
+* Windows 11 ARM64 on a Snapdragon X or X2 laptop with **48 GB RAM or more** (the model file is 33.7 GB).
+* The Qualcomm Adreno GPU driver installed (it provides `OpenCL.dll` in `C:\Windows\System32`).
+* AC power. In Settings > System > Power set the mode to **Best performance**.
+* About 40 GB free disk for the model, or about 100 GB if you build the model yourself (the Q8_0 source is 60 GB).
+* PowerShell 5.1 (built in) or PowerShell 7.
+
+## 1. Get the files
+
+```powershell
+git clone https://github.com/matsutitech3/llama.cpp
+cd llama.cpp
+git checkout exp-smalln
+cd scripts\oryon
+```
+
+Download the build zip `oryon-win-arm64-<commit>.zip` from the release page of the repo. To build it yourself instead, see [BUILD.md](BUILD.md).
+You will unzip nothing by hand: the setup script does it.
+
+## 2. Look at your machine (changes nothing, 1 second)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -ReportOnly
+```
+
+It prints the CPU, GPU, RAM, which logical processors are prime cores, and one of: TESTED, EXPECTED, UNTESTED, NOT-RECOMMENDED.
+If it says NOT-RECOMMENDED, stop here (the model does not fit comfortably).
+
+## 3. Install the build and write the config
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -BuildZip C:\path\to\oryon-win-arm64-<commit>.zip
+```
+
+This extracts the binaries into `%USERPROFILE%\oryon\bin` (set `ORYON_HOME` to use another folder) and writes `oryon.json`.
+Nothing is downloaded and nothing outside that folder is changed.
+
+## 4. The model
+
+Either copy a finished `Qwen4-35B-A3B-iq4nl-d4.gguf` (33.7 GB) and tell the setup script:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -Model D:\models\Qwen4-35B-A3B-iq4nl-d4.gguf
+```
+
+or make it from bartowski's Q8_0 (needs huggingface.co and about 100 GB free; about 10-55 minutes of download plus about 15 minutes of quantizing):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\oryon-make-model.ps1 -DeleteSource
+```
+
+**Do not substitute a Q4_0 file.** The quality is much worse (KLD 0.208 against 0.125 in our measurement). The recipe keeps some expert layers at q6_K on purpose; every cheaper variant we tried failed the quality rule ([RESULTS.md](RESULTS.md#quality-rule)).
+
+## 5. Self-test (about 4 minutes)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\oryon-check.ps1
+```
+
+On the tested chip it prints `pp2048` about 305-320 tok/s and `tg128` about 42-47 tok/s. It warns when a number is far lower
+(typical causes: battery power, a power mode other than Best performance, no OpenCL driver, too little free RAM).
+
+## 6. Run the server
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1
+```
+
+An OpenAI-compatible server and web UI start on `http://127.0.0.1:8082` (4 parallel slots, 256K context, prompt cache 2 GiB).
+The window must stay open; Ctrl+C ends it. The script restarts the server if it aborts or stops answering (see TROUBLESHOOTING).
+Stop a background copy with `oryon-serve.ps1 -Stop`. `-Port`, `-Ctx`, `-Slots`, `-CacheRamMiB`, `-NoThink` and `-Effort low|medium|high` change the defaults.
+
+## 7. Optional: the core switch (+4-5% decode)
+
+```powershell
+.\core-switch\llama-core-switch.cmd
+```
+
+A small window with one ON/OFF button. ON pins Word, Excel, Teams, browsers, Slack, Zoom, Spotify, Dropbox and others to the non-prime cores so the prime cores are left to the decode engine; OFF (or closing it) restores everything.
+The **Apps...** button opens a picker: choose from the programs that are running now, or type a name, and save; the list is a text file you can also edit by hand. Started with **Run as administrator** it can also pin system services. It never touches `llama-*.exe`. Full explanation: [CORE-SWITCH.md](CORE-SWITCH.md).
+Not useful on first-generation chips (no performance cores).
+
+## Uninstall
+
+Delete `%USERPROFILE%\oryon`. The scripts write nowhere else (the core switch log is next to its script).

@@ -1,0 +1,64 @@
+<#
+  oryon-setup.ps1 -- detect the laptop, say whether this setup suits it, and write the config the other oryon-* scripts use.
+    powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -ReportOnly                 # detect and report, change nothing (1 second)
+    powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -BuildZip C:\dl\oryon-win-arm64.zip -Model D:\models\Qwen4-35B-A3B-iq4nl-d4.gguf
+  Writes <Home>\oryon.json and extracts the build into <Home>\bin. <Home> is $env:ORYON_HOME, default %USERPROFILE%\oryon.
+  Nothing is downloaded. Get the build zip from the release page of the repo (or build it, see docs/oryon/BUILD.md) and the model
+  with oryon-make-model.ps1 (or copy a finished Qwen4-35B-A3B-iq4nl-d4.gguf).
+#>
+param(
+  [switch]$ReportOnly,
+  [string]$BuildZip = '',
+  [string]$Model = '',
+  [int]$Threads = 0,            # decode threads; default = number of prime cores
+  [string]$Mask = '',           # decode affinity mask; default = prime cores
+  [int]$Port = 8082,
+  [int]$Ctx = 262144,
+  [int]$Slots = 4,
+  [int]$CacheRamMiB = 2048,     # prompt-cache RAM; 2048 (not llama.cpp's 8192) keeps free RAM up on a 48 GB machine
+  [switch]$Force                # install even when the chip is rated not-recommended
+)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'oryon-lib.ps1')
+$hw = Get-OryonHardware
+$t = Get-OryonTier $hw
+Write-Host ''
+Write-Host "CPU    : $($hw.CpuName)  [part $($hw.Part), family $($hw.Family), $($hw.Logical) logical processors]"
+Write-Host "GPU    : $($hw.GpuName)  [$($hw.GpuPart)]"
+Write-Host "RAM    : $($hw.RamGB) GB"
+if ($hw.SameClass) { Write-Host "Cores  : all $($hw.Logical) processors report one efficiency class (no prime/performance split)" }
+else {
+  Write-Host ("Prime  : {0} cores  cpus {1}  mask {2}" -f $hw.PrimeCpus.Count, ($hw.PrimeCpus -join ','), $hw.PrimeMask)
+  Write-Host ("Other  : {0} cores  cpus {1}  mask {2}" -f $hw.OtherCpus.Count, ($hw.OtherCpus -join ','), $hw.OtherMask)
+}
+Write-Host ''
+Write-Host "Support: $($t.Tier.ToUpper())"
+foreach ($n in $t.Notes) { Write-Host "  - $n" }
+Write-Host ''
+if (-not (Test-Path "$env:SystemRoot\System32\OpenCL.dll")) { Write-Warning 'OpenCL.dll is not in System32: install the Qualcomm Adreno GPU driver (or the OpenCL and Vulkan Compatibility Pack from the Microsoft Store) before running.' }
+$pm = $(if ($Mask) { $Mask } else { $hw.PrimeMask })
+$th = $(if ($Threads -gt 0) { $Threads } elseif ($hw.SameClass) { [math]::Max(1, $hw.Logical - 2) } else { $hw.PrimeCpus.Count })
+Write-Host "Decode : -t $th -C $pm --cpu-strict 1  (change with -Threads / -Mask)"
+if ($ReportOnly) { return }
+if ($t.Tier -eq 'not-recommended' -and -not $Force) { Write-Host 'Stopping: this machine is rated not-recommended for the 33.7 GB model. Re-run with -Force to install anyway.'; exit 2 }
+
+$home_ = Get-OryonHome
+New-Item -ItemType Directory -Force -Path $home_, (Join-Path $home_ 'bin'), (Join-Path $home_ 'models') | Out-Null
+if ($BuildZip) {
+  if (-not (Test-Path $BuildZip)) { throw "Build zip not found: $BuildZip" }
+  Expand-Archive -Path $BuildZip -DestinationPath (Join-Path $home_ 'bin') -Force
+  Write-Host ('SHA256 llama-server.exe: ' + (Get-FileHash (Join-Path $home_ 'bin\llama-server.exe')).Hash)
+}
+if ($Model -and -not (Test-Path $Model)) { throw "Model not found: $Model" }
+if (-not $Model) { $cand = Join-Path $home_ 'models\Qwen4-35B-A3B-iq4nl-d4.gguf'; if (Test-Path $cand) { $Model = $cand } }
+$cfg = [ordered]@{
+  tier = $t.Tier; cpu = $hw.CpuName; part = $hw.Part; gpu = $hw.GpuName; ram_gb = $hw.RamGB
+  prime_cpus = $hw.PrimeCpus; prime_mask = $hw.PrimeMask; other_cpus = $hw.OtherCpus; other_mask = $hw.OtherMask
+  decode_mask = $pm; threads = $th
+  bin = (Join-Path $home_ 'bin'); model = $Model; port = $Port; ctx = $Ctx; slots = $Slots; ub = 1024; cache_ram_mib = $CacheRamMiB
+}
+Save-OryonConfig $cfg
+Write-Host "Config written: $(Join-Path $home_ 'oryon.json')"
+if (-not (Test-Path (Join-Path $home_ 'bin\llama-server.exe'))) { Write-Host 'Next: re-run with -BuildZip <the release zip>.' }
+if (-not $Model) { Write-Host 'Next: build the model with oryon-make-model.ps1, or re-run with -Model <path to Qwen4-35B-A3B-iq4nl-d4.gguf>.' }
+Write-Host 'Then: oryon-check.ps1 (about 4 minutes) and oryon-serve.ps1.'

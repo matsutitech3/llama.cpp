@@ -1,0 +1,184 @@
+# Measured results
+
+Machine: Snapdragon X2 Elite Extreme, reported by Windows as X2E-94-100 (12 prime + 6 performance cores, Adreno X2-90), 48 GB, Windows 11 ARM64, AC power, December 2026.
+Model: Qwen4-35B-A3B, `iq4nl-d4` (33.7 GB). Mode: GPU prefill + CPU decode on the 12 prime cores (`GGML_OPENCL_HYBRID=1`, `-t 12 -C 0x3ffc0`).
+Every number below was measured on this one laptop by the authors, with interleaved A/B runs where a difference of a few percent matters. Run-to-run noise of `llama-bench` decode is about +-5%; treat smaller differences as noise.
+The raw logs are in the `bench-results` branch of the fork (`state.jsonl`, `DECODE.md`, `CAMPAIGN.md`). Charts are generated from those logs only.
+Nothing here has been measured on another chip (see [CONFIGS.md](CONFIGS.md)).
+
+## Summary
+
+| What | Value | Where measured |
+|---|---|---|
+| Prefill, 2048 tokens at depth 0 | 305-322 tok/s | llama-bench / server |
+| Prefill, 2048 tokens at 64K depth | 224 tok/s (gather attention; 141 without) | llama-bench |
+| Decode, depth 0 | 42-47 tok/s | server / llama-bench |
+| Decode, 32K depth | 37.9 tok/s (server 38.7 at 31K) | llama-bench |
+| Decode, 64K depth | 32.5 tok/s (server 35.5 at 60K) | llama-bench |
+| Context | 262144 tokens, 4 slots, unified KV | production flags |
+| Prompt-cache hit on a chat turn | about 99% of the previous prompt reused | server log |
+| Quality (KLD vs the reference logits of our loop) | 0.0061 on our corpus; rule limit 0.0074 | llama-perplexity |
+
+![decode vs depth](img/decode_vs_depth.png)
+
+## Decode against context depth
+
+`llama-bench tg128` at the given depth (tok/s):
+
+| depth | 0 | 4K | 16K | 32K | 64K |
+|---|---|---|---|---|---|
+| tok/s | 47.1 | 42.3 | 40.1 | 37.9 | 32.5 |
+
+Op profile at 32K (per 64 tokens, thread 0): flash attention 114 ms, top-k 48 ms, pooled gather 36 ms, top-k mask 14 ms, lightning indexer 12 ms. A faster top-k selection for long rows (default on, `GGML_CPU_TOPK_FAST=0` disables) cut the top-k from 48 ms to 9 ms per 64 tokens at 32K (about 0.6 ms per token); the end-to-end change is inside the bench noise, so we keep it for the op saving and do not claim a decode gain.
+
+## Prefill against context depth: the gather attention
+
+The model's sparse attention layers select a subset of keys per query. The fork gathers the selected K/V rows and runs ordinary attention on them (`GGML_OPENCL_QSA_GATHER`, default on), and a register-tiled indexer (`GGML_OCL_INDEXER_REG`, default on, 6.07x faster in the micro-benchmark).
+
+`llama-bench pp2048`, tok/s, gather off -> on (campaign rounds, same exe, interleaved):
+
+| depth | gather off | gather on | change |
+|---|---|---|---|
+| 8192 | 287.7 | 293.0 | +1.9% |
+| 16384 | 257.1 | 282.9 | +10.0% |
+| 32768 | 213.1 | 261.3 | +22.6% |
+| 65536 | 141.4 | 223.6 | +58.2% |
+
+The indexer on top of that: 32K +10.7%, 64K +23.8% (campaign `ix1`, kept). Two further attention ideas were built, tested and reverted (see Negative results).
+
+![campaign](img/campaign.png)
+
+![prefill speed](img/speed.png)
+
+## Server against llama-bench
+
+The server adds sampling, slot handling and a prompt cache. We measured eight server presets against the bench (3 repetitions each, 2047-token prompt):
+
+| preset | server prefill | bench decode | server decode |
+|---|---|---|---|
+| prod (4 slots, unified KV, sampling) | 305.3 | 41.7 | 42.5 |
+| np1 | 304.7 | 45.1 | 40.5 |
+| no sampling | 304.0 | 46.2 | 45.0 |
+| high priority | 307.0 | 44.6 | 44.8 |
+| polling | 304.3 | 44.1 | 44.4 |
+| 32K context | 304.4 | 46.0 | 44.7 |
+| backend sampling | 307.0 | 42.3 | 45.3 |
+
+![server vs bench](img/server_vs_bench.png)
+
+There is no steady-state slowdown in the server (it is within -3% to +7% of the bench, inside noise). The first decode after a server start is 5-10% slower than later ones; it is a cold-start effect, not lazy loading (reproduced with `--lazy-mode off`) and not heat after a prefill.
+
+## Windows power mode
+
+A/B, Balanced against Best performance (same laptop state, overlay restored afterwards), tok/s:
+
+| test | Balanced | Best performance |
+|---|---|---|
+| server decode, production flags (steady) | 44.62 | 44.58 |
+| llama-bench decode, depth 0 | 45.07 | 46.55 |
+| llama-bench decode, depth 32K | 35.23 (sd 2.2) | 38.15 (sd 0.9) |
+
+The overlay does not change server decode; it helps the bench by about 3% at depth 0 and about 8% at 32K (noisy). Best performance is recommended anyway.
+
+## The core switch
+
+Keeping other programs off the prime cores: `llama-core-switch` pins Office, browsers and other apps (and, as administrator, services) to the six performance cores.
+
+| Decode at depth 0 (tok/s) | runs | mean |
+|---|---|---|
+| switch OFF | 43.77, 41.68, 42.77 | 42.8 |
+| switch ON, normal user | 45.51, 45.04, 45.19 | 45.2 |
+| switch ON, administrator | 7 clean runs | 44.4 |
+
+Server with the administrator switch: prefill 322.3 / 320.0, decode 43.6 / 44.6. On the same day without the switch the server read 293.7 / 44.1 in the morning and 285.9 / 35.2 in the afternoon (Balanced mode, many apps open). The ON/OFF comparison was not interleaved with enough runs to separate the switch from drift; the direction is consistent, the size (+4-5% decode) is approximate.
+
+![core switch](img/core_switch.png)
+
+## Where the GPU time goes (prefill)
+
+Kernel profile of a 2048-token prefill at `-ub 1024`, total GPU time 12.59 s:
+
+| kernel group | share |
+|---|---|
+| dense GEMM (iq4_nl, CPU-repacked weights read by the GPU) | 38.8% |
+| MoE GEMM | 28.8% |
+| gated delta net | 9.1% |
+| everything else | each below 2.3% |
+
+With `-ub 2048` the total is 14.09 s, which is why 1024 is the default. The dense and MoE GEMMs dominate: further prefill gains must come from those two kernels. Many variants of them were tried (see Negative results).
+
+![GPU profile](img/gpu_profile.png)
+
+## Prompt cache
+
+Prompts of about 5.5K tokens, each with a unique header so that no earlier prompt can match; own server with the production flags:
+
+| request | tokens evaluated | tokens reused | prefill tok/s |
+|---|---|---|---|
+| cold control, random words | 5079 | 0 | 276 |
+| chat A, turn 1 | 5560 | 0 | 256 |
+| chat A, turn 2 (prefix extension) | 5640 | 5556 | 235 |
+| chat A, turn 3 | 5822 | 11192 | 223 |
+| chat B1, first request | 6120 | 0 | 266 |
+| chat B2, first request | 5839 | 0 | 275 |
+| chat B1, second request (after B2 ran) | 6390 | 6116 | 237 |
+| chat B2, second request | 5869 | 5835 | 222 |
+| chat A turn 2 with the last 200 characters edited | 1002 | 10168 | 212 |
+
+Reuse works for chat prefixes, for two interleaved chats and for an edited tail; an edit costs at least about 1000 tokens (4-5 s). The recurrent layers cannot be trimmed, so reuse starts from a context checkpoint; each turn re-evaluates the previous reply plus the new text (about 80 tokens more than the new text).
+
+![prompt cache](img/prompt_cache.png)
+
+## Quality and the acceptance rule
+
+Candidates are accepted only if **KLD <= base x 1.15 + 5e-4** against fixed reference logits on a fixed corpus (limit 0.007374 for the production base 0.005978) **and** the end-to-end gain is at least +1.5%.
+
+| change tried | KLD | speed effect | verdict |
+|---|---|---|---|
+| production `iq4nl-d4` | 0.006139 (cpu60 build) | - | production |
+| lm_head Q6_K -> Q5_K | 0.006868 (vs base 0.005978: +14.9%) | prefill -15%, decode +4% bench only | rejected |
+| dense layers iq4_nl -> q8_0 | 0.007355 | prefill +4.6%, decode -15% | rejected |
+| experts iq4_nl everywhere | 0.009151 | - | rejected (limit 0.0074) |
+| router bf16 | 0.011541 | - | rejected |
+| old production **Q4_0** | KLD 0.208 against 0.125 for iq4nl-d4 (older measurement, different base: not comparable with the 0.006 values above) | - | rejected: quality loss |
+
+lm_head Q5_K and dense q8_0 are under the KLD limit and were rejected on speed (the 1.5% end-to-end gain test fails); experts-to-iq4_nl and router-bf16 fail the KLD limit itself.
+
+Note on bases: the lm_head row was measured against the earlier production base 0.005978; the others against the cpu60 base 0.006139. The corpus used for these numbers is a private file; the package ships a public corpus (`scripts/oryon/dev/prompts/corpus-public.txt`) and its KLD values are **not** directly comparable.
+
+![quality](img/quality_kld.png)
+
+## Stability: the soak test
+
+160 unique 2K-token prompts over 4 slots with the prompt cache on (`scripts/oryon/dev/soak.ps1`, about 20 minutes), sampling process memory every request:
+
+| build | result |
+|---|---|
+| before the fix | died at request 82 with `GGML_ASSERT` in the Adreno xmem GEMM (same abort as the production crash after 7 h 54 min) |
+| with the fallback (`32234dea0`) | 160 of 160 requests, server alive |
+
+Private memory rose from 30.6 to 38.6 GB while the 8 GiB prompt cache filled and then stayed flat: no leak. Free RAM sat at 1-3 GB the whole time: memory pressure, not a leak. The real OpenCL error code was never captured (the log was cut at the abort). Whether the fallback path actually fired during the patched run was not checked; the run shows only that the server survived the same load.
+
+![soak memory](img/soak_memory.png)
+
+Speed gate for the patch (interleaved A/B, same laptop state): control pp 307.1 / 308.1, tg 41.4 / 42.2; patched pp 307.8 / 308.3 / 310.0, tg 42.6 / 41.9 / 38.7 (one outlier). Equal within noise.
+
+## Build upgrade history (production)
+
+| step | pp2048 | server pp / tg | KLD |
+|---|---|---|---|
+| cpu40 | 301.8-311.4 | 289.1 / 43.8 | 0.006295 |
+| cpu60 | 313.7, 314.1 | 293.7 / 44.1 | 0.006139 |
+| cold 5K prefill in the server | 276-282 -> 308.8 | | |
+
+## Negative results (tried, measured, reverted)
+
+* Fused qk+softmax+pv gather attention (`QSA_FUSED`): +0.0% to +0.2% at 16K/32K. Reverted.
+* Half-precision P*V in the gather (`QSA_PV16`): -61% at 16K. Reverted.
+* Skipping fully masked flash-attention tiles: reverted.
+* Dense GEMM token tile of 64: 153-178 tok/s against 230-250 for tile 32 (register spills).
+* Two K sub-blocks per barrier pair in the GEMMs, pair loop variants: -22% and -29%.
+* Float-scale epilogue (`CPUL_FSC`): 112 against 230 tok/s.
+* iq4_nl lookup-table variants (LUT0, 2, 3, 4): all reverted; the exact one (LUT4) measured 210.6 against 323.7 tok/s for the default.
+* `-ub 2048`: slower than 1024 (14.09 s against 12.59 s GPU time for a 2048-token prefill).
+* Q4_0 production model: quality loss (see above), rejected by the project's own rule.

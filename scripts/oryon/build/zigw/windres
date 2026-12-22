@@ -1,0 +1,10 @@
+#!/bin/bash
+out=""; in=""; defs=()
+while [ $# -gt 0 ]; do case "$1" in
+  -O) shift;;
+  -D*) defs+=(/d "${1#-D}");;
+  -I) shift; defs+=(/i "$1");;
+  -I*) defs+=(/i "${1#-I}");;
+  *) if [ -z "$in" ]; then in="$1"; else out="$1"; fi;;
+esac; shift; done
+exec python3 -m ziglang rc /:target aarch64 "${defs[@]}" /fo "$out" -- "$in"
