@@ -1,0 +1,14 @@
+== node fx20.cloud.r-ccs.riken.jp part dsZm commit f2cd459 FUGAKU-SERVICE: serving default after q117
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx20-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:20:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_20:50:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 859872 s ago)
+== stage: untimed load took 45 s
+   d32768 FA_PSPARSE: Nkv 31744 N 1024: thread 0 units 6, mean union 5431 keys (17.1% of Nkv); per query 2049, per query pair 3296
+   d32768 FA_PSPARSE: Nkv 32768 N 1024: thread 0 units 6, mean union 5553 keys (16.9% of Nkv); per query 2049, per query pair 3320
+   d32768 FA_PSPARSE: Nkv 33792 N 1024: thread 0 units 6, mean union 5628 keys (16.7% of Nkv); per query 2049, per query pair 3489
+   d131072 FA_PSPARSE: Nkv 130048 N 1024: thread 0 units 5, mean union 5314 keys (4.1% of Nkv); per query 2049, per query pair 3335
+   d131072 FA_PSPARSE: Nkv 131072 N 1024: thread 0 units 5, mean union 5466 keys (4.2% of Nkv); per query 2049, per query pair 3331
+   d131072 FA_PSPARSE: Nkv 132096 N 1024: thread 0 units 5, mean union 5334 keys (4.0% of Nkv); per query 2049, per query pair 3306
+== done
