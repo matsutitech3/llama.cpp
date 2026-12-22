@@ -1,0 +1,10 @@
+== node fx22.cloud.r-ccs.riken.jp part dsZd commit 9b9ce8d Lock the KV cache with the weights: -lm mlock sets GGML_MLOCK_BUFFERS=64
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx22-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_19:31:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-17_07:53:20 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-17_08:35:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-301537c7-770a8b080-6b23202d-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 453150 s ago)
+== stage: untimed load took 49 s
+   depth 393216: decode graph NA ms (FA NA ms) | 29632320 kB peak | 5510 major faults | 0 buffers locked
+== done
