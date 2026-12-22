@@ -24,6 +24,8 @@ if (-not $DryRun -and @(Get-Process llama-server -ErrorAction SilentlyContinue).
 try { $b = Get-CimInstance Win32_Battery -ErrorAction Stop | Select-Object -First 1; if ($b -and $b.BatteryStatus -eq 1) { Write-Warning 'On battery: decode and prefill are much slower. Plug in AC.' } } catch { }
 
 $env:GGML_OPENCL_HYBRID = '1'
+# sparse attention gather: the build defaults to off, and without it long-context prefill scans the whole KV cache
+if (-not $env:GGML_OPENCL_QSA_GATHER) { $env:GGML_OPENCL_QSA_GATHER = '1' }
 $a = @('-m', $mf, '--alias', 'qwen4', '-c', "$Ctx", '-np', "$Slots", '--kv-unified', '--jinja', '--port', "$Port",
        '-ngl', '0', '-t', "$($cfg.threads)", '-tb', "$($cfg.threads)", '-fa', 'on', '-ub', "$($cfg.ub)", '--lazy-mode', 'on', '--cache-ram', "$CacheRamMiB")
 if ($cfg.decode_mask) { $a += @('-C', $cfg.decode_mask, '--cpu-strict', '1', '-Cb', $cfg.decode_mask, '--cpu-strict-batch', '1') }
@@ -33,7 +35,7 @@ $a += $Extra
 Write-Host ("Qwen4-35B-A3B iq4nl-d4 hybrid | ctx {0} | {1} slots | decode {2} threads mask {3} | prompt cache {4} MiB | http://127.0.0.1:{5}" -f $Ctx, $Slots, $cfg.threads, $cfg.decode_mask, $CacheRamMiB, $Port)
 
 $argl = ($a | ForEach-Object { if ($_ -match '[\s"]') { '"' + ((($_ -replace '\\"', '"') -replace '"', '\"')) + '"' } else { $_ } }) -join ' '
-if ($DryRun) { Write-Host "DRY RUN (GGML_OPENCL_HYBRID=1): $exe $argl"; return }
+if ($DryRun) { Write-Host "DRY RUN (GGML_OPENCL_HYBRID=1 GGML_OPENCL_QSA_GATHER=$env:GGML_OPENCL_QSA_GATHER): $exe $argl"; return }
 $quick = 0
 while ($true) {
   $t0 = Get-Date

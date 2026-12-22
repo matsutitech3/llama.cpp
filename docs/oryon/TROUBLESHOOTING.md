@@ -19,6 +19,10 @@ Check, in this order: AC power (not measured on battery, but both engines are th
 
 The GPU path is not active: check that `OpenCL.dll` exists, that the Adreno driver is current, and that `oryon-check.ps1` prints an `ggml_opencl: ... Adreno` device line. `oryon-serve.ps1` sets `GGML_OPENCL_HYBRID=1` for you; if you start `llama-server.exe` by hand you must set it.
 
+## Prefill gets much slower as the context grows
+
+Check that `GGML_OPENCL_QSA_GATHER=1` is set. `oryon-serve.ps1` sets it; a hand-started `llama-server.exe` does not, and then attention scans the whole KV cache (141 against 224 tok/s at 64K). Nothing beyond 64K has been measured yet. The KV cache takes about 24 KiB per token (about 3 GB at 120K), so keep free RAM available for it: if Windows pages it out, decode slows down sharply.
+
 ## OpenCL kernel build or image allocation failures at start
 
 Happens when another copy of the model (a server, a benchmark) holds 30 GB. Stop it first.

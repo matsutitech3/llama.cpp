@@ -306,7 +306,7 @@ At 2048 tokens and a micro-batch of 1024, a kernel profile of one prefill (12.59
 Every GEMM variant we tried was slower than the production kernel (Table~\ref{tab:neg2}); the production kernel is the result of earlier tuning and these were measured as same-binary pairs on one laptop state.
 
 \section{Long context: gather attention and the indexer}\label{sec:longctx}
-Ten of the 40 layers use sparse attention: a lightning indexer selects a subset of keys for each query. The fork gathers the selected K and V rows and runs ordinary attention on them (\texttt{GGML\_OPENCL\_QSA\_GATHER}, default on), and a register-tiled indexer (\texttt{GGML\_OCL\_INDEXER\_REG}, default on) runs 6.07 times faster in a micro-benchmark. Table~\ref{tab:gather} and Figure~\ref{fig:gather} show the prefill effect: small at 8K, +58\% at 64K.
+Ten of the 40 layers use sparse attention: a lightning indexer selects a subset of keys for each query. The fork gathers the selected K and V rows and runs ordinary attention on them (\texttt{GGML\_OPENCL\_QSA\_GATHER=1}; off in the build, turned on by the packaged launcher), and a register-tiled indexer (\texttt{GGML\_OCL\_INDEXER\_REG}, default on) runs 6.07 times faster in a micro-benchmark. Table~\ref{tab:gather} and Figure~\ref{fig:gather} show the prefill effect: small at 8K, +58\% at 64K.
 
 \begin{table}[h]
 \centering

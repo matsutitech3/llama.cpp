@@ -33,7 +33,7 @@ Op profile at 32K (per 64 tokens, thread 0): flash attention 114 ms, top-k 48 ms
 
 ## Prefill against context depth: the gather attention
 
-The model's sparse attention layers select a subset of keys per query. The fork gathers the selected K/V rows and runs ordinary attention on them (`GGML_OPENCL_QSA_GATHER`, default on), and a register-tiled indexer (`GGML_OCL_INDEXER_REG`, default on, 6.07x faster in the micro-benchmark).
+The model's sparse attention layers select a subset of keys per query. The fork gathers the selected K/V rows and runs ordinary attention on them (`GGML_OPENCL_QSA_GATHER=1`; the build defaults to **off**, `oryon-serve.ps1` and `oryon-check.ps1` turn it on), and a register-tiled indexer (`GGML_OCL_INDEXER_REG`, default on, 6.07x faster in the micro-benchmark).
 
 `llama-bench pp2048`, tok/s, gather off -> on (campaign rounds, same exe, interleaved):
 
