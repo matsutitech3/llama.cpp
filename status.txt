@@ -1,5 +1,7 @@
-time    2026-12-22 23:45:40
+time    2026-12-22 23:51:47
 host    login2
-head    c5ae016
+head    cadac98
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
+    545790     fx700          sdot-verify PD       0:00 (Resources)
+    545789     fx700           sdot-build  R       0:00 fx25
