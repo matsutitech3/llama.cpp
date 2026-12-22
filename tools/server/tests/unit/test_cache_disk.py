@@ -254,3 +254,50 @@ def test_cache_disk_lora():
     process_prompt(PROMPT_A)
     server.stop()
     assert len(cache_files()) == 1
+
+
+def test_cache_disk_oversized():
+    # a prompt that is larger than the whole RAM cache goes straight to the disk and back
+    server.cache_ram = 1
+    server.n_ctx = 2048
+    server.start()
+    process_prompt(PROMPT_A * 9)
+    assert len(cache_files()) == 0
+    process_prompt(PROMPT_B * 9)
+    assert len(cache_files()) == 1
+    assert os.path.getsize(cache_files()[0]) > 1024 * 1024
+
+    timings = process_prompt(PROMPT_A * 9 + [7, 8, 9])
+    assert timings["cache_n"] == len(PROMPT_A) * 9
+    assert timings["prompt_n"] == 3
+    assert get_metric("loads_total") == 1
+    assert get_metric("saves_total") == 2
+
+
+def test_cache_disk_oversized_same_output():
+    # the state that is streamed to the disk and back gives the same tokens as a state that never left the context
+    def generate(prompt):
+        res = server.make_request("POST", "/completion", data={
+            "prompt": prompt, "n_predict": 32, "cache_prompt": True, "ignore_eos": True, "return_tokens": True,
+        })
+        assert res.status_code == 200
+        return res.body["tokens"], res.body["timings"]["cache_n"]
+
+    server.cache_ram = 1
+    server.n_ctx = 2048
+    prompt = PROMPT_A * 9
+    outputs = []
+    for other in [None, PROMPT_B * 9]:
+        server.start()
+        process_prompt(prompt)
+        if other is not None:
+            process_prompt(other)
+        tokens, cache_n = generate(prompt + [7, 8, 9])
+        assert cache_n == len(prompt)
+        outputs.append(tokens)
+        if other is not None:
+            assert get_metric("loads_total") == 1
+        server.stop()
+        for f in cache_files():
+            os.remove(f)
+    assert outputs[0] == outputs[1]

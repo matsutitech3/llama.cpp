@@ -967,6 +967,27 @@ extern "C" {
                     llama_seq_id   dest_seq_id,
            llama_state_seq_flags   flags);
 
+    // Same bytes as llama_state_seq_get_data_ext / set_data_ext, but passed through a callback in small pieces,
+    // so the state never has to be in memory as a whole. The callback returns false to abort.
+    // Returns the number of bytes passed, 0 on failure (a failed read can leave the sequence partially restored).
+    // LLAMA_STATE_SEQ_FLAGS_ON_DEVICE is not supported.
+    typedef bool (*llama_state_seq_write_callback)(const void * src, size_t size, void * user_data);
+    typedef bool (*llama_state_seq_read_callback) (      void * dst, size_t size, void * user_data);
+
+    LLAMA_API size_t llama_state_seq_write_cb(
+            struct llama_context * ctx,
+                    llama_seq_id   seq_id,
+           llama_state_seq_flags   flags,
+  llama_state_seq_write_callback   callback,
+                            void * user_data);
+
+    LLAMA_API size_t llama_state_seq_read_cb(
+            struct llama_context * ctx,
+                    llama_seq_id   dest_seq_id,
+           llama_state_seq_flags   flags,
+   llama_state_seq_read_callback   callback,
+                            void * user_data);
+
     //
     // Decoding
     //

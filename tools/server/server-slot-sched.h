@@ -4,6 +4,8 @@
 #include "server-task.h"
 
 #include <filesystem>
+#include <fstream>
+#include <functional>
 #include <list>
 #include <memory>
 #include <optional>
@@ -126,11 +128,21 @@ struct server_prompt_cache_disk {
     // removes the saved prompts that are a prefix of this one, then the oldest files if over the limit
     bool save(const server_prompt_cache_state & state);
 
+    // writes exactly size_main + size_drft bytes of state data
+    using write_fn = std::function<bool(std::ofstream & out)>;
+
+    // reads exactly size_main + size_drft bytes of state data into a context
+    using read_fn = std::function<bool(std::ifstream & in, size_t size_main, size_t size_drft)>;
+
+    // same, but the state data comes from `write_state`, so it is never in the RAM as a whole
+    bool save(const server_prompt & prompt, size_t size_main, size_t size_drft, const write_fn & write_state);
+
     // loads the saved prompt that shares the longest prefix with the tokens
     // n_prefix_min: the saved prompt must share over min_tokens more tokens than this
     // n_tokens_max: longer saved prompts are skipped
     // f_keep_min: fraction of the slot or RAM prompt kept by the best match so far
-    bool load(const server_tokens & tokens, size_t n_prefix_min, size_t n_tokens_max, server_prompt_cache_state & state, float f_keep_min = -1.0f);
+    // read_state: if set, gets the state data straight from the file, and state.data stays empty; the file is kept if it fails
+    bool load(const server_tokens & tokens, size_t n_prefix_min, size_t n_tokens_max, server_prompt_cache_state & state, float f_keep_min = -1.0f, const read_fn & read_state = nullptr);
 
     // same match as load(), but only among the files that are already known: the directory is not accessed
     bool has_better(const server_tokens & tokens, size_t n_prefix_min, size_t n_tokens_max, float f_keep_min);
@@ -144,7 +156,7 @@ private:
     // the prompts are compared by their tokens in RAM, no file is read
     entry_list::iterator find(const server_tokens & tokens, size_t n_prefix_min, size_t n_tokens_max, float f_keep_min);
 
-    bool read(entry_list::iterator it, server_prompt_cache_state & state);
+    bool read(entry_list::iterator it, server_prompt_cache_state & state, const read_fn & read_state);
 
     entry_list::iterator remove(entry_list::iterator it);
 
@@ -176,7 +188,7 @@ struct server_prompt_cache {
 
     std::list<server_prompt_cache_state> states;
 
-    // optional, the states that are dropped from the RAM are saved there
+    // optional, the states that are dropped from the RAM, or that are too large for it, are saved there
     std::unique_ptr<server_prompt_cache_disk> disk;
 
     // in bytes, 0 = no limit
@@ -188,6 +200,9 @@ struct server_prompt_cache {
     size_t size() const;
 
     size_t n_tokens() const;
+
+    // the prompt does not fit in the RAM cache even when that is empty: it can only go straight to the disk
+    bool is_oversized(const server_prompt & prompt, size_t state_size) const;
 
     server_prompt_cache_state * alloc(const server_prompt & prompt, size_t state_size_main, size_t state_size_drft);
 

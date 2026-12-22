@@ -394,6 +394,26 @@ struct server_slot {
         SRV_TRC(" - saving prompt with length %d, total state size = %.3f MiB (draft: %.3f MiB)\n",
                 (int) prompt.tokens.size(), cur_size / (1024.0 * 1024.0), cur_size_dft / (1024.0 * 1024.0));
 
+        if (prompt_cache.disk && prompt_cache.is_oversized(prompt, cur_size)) {
+            // too large for the RAM cache: stream the state from the context to the disk
+            const auto write_state = [&](std::ofstream & out) {
+                const auto write_cb = [](const void * src, size_t size, void * user_data) {
+                    auto & out = *(std::ofstream *) user_data;
+                    out.write((const char *) src, size);
+                    return out.good();
+                };
+
+                return llama_state_seq_write_cb(ctx_tgt, id, LLAMA_STATE_SEQ_FLAGS_NONE, write_cb, &out) == cur_size_tgt &&
+                    (ctx_dft == nullptr || llama_state_seq_write_cb(ctx_dft, id, LLAMA_STATE_SEQ_FLAGS_NONE, write_cb, &out) == cur_size_dft);
+            };
+
+            const bool res = prompt_cache.disk->save(prompt, cur_size_tgt, cur_size_dft, write_state);
+
+            SLT_TRC(*this, "prompt cache save to disk took %.2f ms\n", (ggml_time_us() - t_start) / 1000.0);
+
+            return res;
+        }
+
         auto * cur = prompt_cache.alloc(prompt, cur_size_tgt, cur_size_dft);
         if (cur == nullptr) {
             return false;
