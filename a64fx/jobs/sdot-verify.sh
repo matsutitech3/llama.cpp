@@ -1556,6 +1556,31 @@ dsZg|dsZh)
   grep -E "Maximum resident|Major" $D/tv | sed 's/^/   /'
   [ -s $D/tl.csv ] && python3 a64fx/tools/tl-top.py $D/tl.csv 12 || echo "   no timeline"
   rm -rf $D ;;
+dsZi|dsZj)
+  # LI-TB (GGML_LI_TB=1): the lightning indexer packs 16/H tokens into the 16 lanes (H = 4 heads used 4 of 16 lanes). dsZh: indexer
+  # 1072 ms of a 3050 ms pp ubatch at d131072. dsZi: pp4096 @ d131072, LI_TB 0 vs 1, indexer time from the timeline (~20 min).
+  # dsZj: test-li (correctness + LI_BENCH H=4 T=1024 NKV=8768), pp4096 @ d32768 0 vs 1, KLD LI_TB=1 vs 0 (4 x 4096)  (~15 min)
+  D=/tmp/dszi-$$; mkdir -p $D
+  if [ $PART = dsZj ]; then
+    for x in 0 1; do echo "   test-li GGML_LI_TB=$x: $(GGML_LI_TB=$x LI_BENCH_REPS=5 timeout -s KILL 600 $B/test-li 2>&1 | grep -E 'H=4 T=1024|ALL OK|FAIL' | tr '\n' ' ')"; done
+    d=32768
+  else d=131072; fi
+  k=$((d / 1024 + 2))
+  for x in 0 1; do rm -f $D/tl.csv
+    env GGML_SDOT_NUMA_MOVE=1 GGML_LI_TB=$x GGML_TL=$k GGML_TL_FILE=$D/tl.csv timeout -s KILL 2400 $BENCH -p 4096 -n 0 -d $d -ub 1024 -r 1 --no-warmup -o jsonl > $D/bo 2> $D/be
+    r=$(python3 -c "import json; [print('%.1f' % json.loads(l)['avg_ts']) for l in open('$D/bo') if l.startswith('{')]")
+    li=$( [ -s $D/tl.csv ] && python3 -c "r=[l.split(',') for l in open('$D/tl.csv') if l[0]=='0' and l.split(',')[2]=='LIGHTNING_INDEXER']; print('%.1f' % (sum(float(x[11])-float(x[9]) for x in r)/1000))" || echo NA)
+    sp=$( [ -s $D/tl.csv ] && python3 -c "r=[l.split(',') for l in open('$D/tl.csv') if l[0].isdigit()]; print('%.1f' % ((max(float(x[11]) for x in r)-min(float(x[9]) for x in r))/1000))" || echo NA)
+    echo "   pp4096 @ d$d GGML_LI_TB=$x: ${r:-failed} tok/s | ubatch $sp ms, indexer $li ms"
+  done
+  if [ $PART = dsZj ]; then
+    cat README.md docs/*.md docs/*/*.md 2>/dev/null | head -c 300000 > $D/t.txt
+    P="$B/bin/llama-perplexity -m $M $PIN -lm mlock -f $D/t.txt -c 4096 -b 1024 -ub 1024 --chunks 4"
+    env GGML_SDOT_NUMA_MOVE=1 GGML_LI_TB=0 timeout -s KILL 1200 $P --kl-divergence-base $D/b.kld > $D/o 2>&1; grep -E "Final estimate" $D/o | tail -n 1 | sed 's/^/   LI_TB=0 base /'
+    env GGML_SDOT_NUMA_MOVE=1 GGML_LI_TB=1 timeout -s KILL 1200 $P --kl-divergence-base $D/b.kld --kl-divergence > $D/o 2>&1
+    echo "   LI_TB=1 vs 0: $(grep -E 'Mean +KLD|Maximum KLD|Same top p' $D/o | sed 's/  */ /g' | tr '\n' '|')"
+  fi
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

@@ -1171,6 +1171,47 @@ static void li_t_token(const float * QT, int64_t D, const float * kb, size_t kst
         }
     }
 }
+// LI-TB (GGML_LI_TB=1): with few heads (H = 4 here) LI-T fills only H of the 16 lanes. Put TB = 16/H tokens side by side in the
+// lanes (lane = token * H + head): each broadcast key element feeds all 16 lanes, 16/H times the useful MACs per FMA. dsZh
+// (pp4096 at d131072): LIGHTNING_INDEXER 1072 ms of a 3050 ms ubatch, 112 ms per layer for 1024 x 33344 pooled keys.
+template <int TB, int HH>
+static void li_tb_tokens(const float * QT, int64_t D, const float * kb, size_t kstride, const float * wv,
+                         const ggml_fp16_t * const * mrow, float * const * drow, int64_t nkv) {
+    static_assert(TB * HH == 16, "one vector");
+    constexpr int JB = 16;
+    const svbool_t p = svptrue_b32();
+    const li_f32 w = svld1_f32(p, wv);
+    const svuint32_t ix = svindex_u32(0, 1);
+    for (int64_t i0 = 0; i0 < nkv; i0 += JB) {
+        const int jn = (int) std::min<int64_t>(JB, nkv - i0);
+        bool any = false;
+        for (int tb = 0; tb < TB && !any; tb++)
+            for (int jj = 0; jj < jn; jj++) if (GGML_CPU_FP16_TO_FP32(mrow[tb][i0 + jj]) != -INFINITY) { any = true; break; }
+        if (!any) { for (int tb = 0; tb < TB; tb++) for (int jj = 0; jj < jn; jj++) drow[tb][i0 + jj] = -INFINITY; continue; }
+        li_f32 acc[JB];
+        for (int jj = 0; jj < JB; jj++) acc[jj] = svdup_n_f32(0.0f);
+        const float * k0 = kb + (size_t) i0 * kstride;
+        if (jn == JB) {
+            for (int64_t d = 0; d < D; d++) {
+                const li_f32 q = svld1_f32(p, QT + d * 16);
+                for (int jj = 0; jj < JB; jj++) acc[jj] = svmla_f32_x(p, acc[jj], q, svdup_n_f32(k0[(size_t) jj * kstride + d]));
+            }
+        } else {
+            for (int64_t d = 0; d < D; d++) {
+                const li_f32 q = svld1_f32(p, QT + d * 16);
+                for (int jj = 0; jj < jn; jj++) acc[jj] = svmla_f32_x(p, acc[jj], q, svdup_n_f32(k0[(size_t) jj * kstride + d]));
+            }
+        }
+        for (int jj = 0; jj < jn; jj++) {
+            const li_f32 sv = svmul_f32_x(p, svmax_n_f32_x(p, acc[jj], 0.0f), w);
+            for (int tb = 0; tb < TB; tb++) {
+                const float mv = GGML_CPU_FP16_TO_FP32(mrow[tb][i0 + jj]);
+                const svbool_t pt = svand_b_z(p, svcmpge_n_u32(p, ix, (uint32_t) (tb * HH)), svcmplt_n_u32(p, ix, (uint32_t) ((tb + 1) * HH)));
+                drow[tb][i0 + jj] = mv == -INFINITY ? -INFINITY : svaddv_f32(pt, sv) + mv;
+            }
+        }
+    }
+}
 extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
     // dsVX: indexer op 16x faster (test-li 26.3 -> 1.65 ms), pp8192 685.3 vs 660.7, pp4096 796.0 vs 779.1, pp2048 868.5 vs 859.9,
     // KLD 0.000000 (8 x 512): default on; GGML_LI_T=0: stock loop
@@ -1183,6 +1224,54 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
     float * QT = (float *) params->wdata + (size_t) ith * (D * 16 * NV + 16 * NV + 64);
     float * wv = QT + D * 16 * NV;
     const int64_t NT = S * T;
+    static const bool tb_on = !(getenv("GGML_LI_TB") && atoi(getenv("GGML_LI_TB")) == 0);
+    if (tb_on && (H == 4 || H == 8 || H == 2) && T >= 16) {
+        // token groups of TB = 16/H (per stream), each group's keys in C chunks of whole 16-key groups for balance
+        const int TBn = (int) (16 / H);
+        const int64_t NGs = T / TBn, NG = S * NGs;            // full groups; the tail tokens go through LI-T below
+        const int64_t C = std::max<int64_t>(1, std::min<int64_t>((8 * nth + NG - 1) / NG, (NKV + 255) / 256));
+        const int64_t NU = NG * C;
+        for (int64_t u = (NU * ith) / nth; u < (NU * (ith + 1)) / nth; u++) {
+            const int64_t g = u / C, cc = u % C, s = g / NGs, t0 = (g % NGs) * TBn;
+            const int64_t k0 = C == 1 ? 0 : ((NKV * cc / C) & ~(int64_t) 15), k1 = (C == 1 || cc == C - 1) ? NKV : ((NKV * (cc + 1) / C) & ~(int64_t) 15);
+            if (k1 <= k0) continue;
+            const ggml_fp16_t * mr[16]; float * dr[16];
+            for (int tb = 0; tb < TBn; tb++) {
+                const int64_t t = t0 + tb;
+                for (int64_t h = 0; h < H; h++) {
+                    const float * qr = (const float *) ((const char *) q->data + h * q->nb[1] + t * q->nb[2] + s * q->nb[3]);
+                    for (int64_t d = 0; d < D; d++) QT[d * 16 + tb * H + h] = qr[d];
+                    wv[tb * H + h] = ((const float *) ((const char *) w->data + t * w->nb[1] + s * w->nb[3]))[h];
+                }
+                mr[tb] = (const ggml_fp16_t *) ((const char *) m->data + t * m->nb[1] + (s % m->ne[3]) * m->nb[3]) + k0;
+                dr[tb] = (float *) ((char *) dst->data + t * dst->nb[1] + s * dst->nb[3]) + k0;
+            }
+            const float * kb = (const float *) ((const char *) k->data + s * k->nb[3]) + (size_t) k0 * (k->nb[2] / sizeof(float));
+            const size_t kstride = k->nb[2] / sizeof(float);
+            switch (TBn) {
+                case 4: li_tb_tokens<4, 4>(QT, D, kb, kstride, wv, mr, dr, k1 - k0); break;
+                case 2: li_tb_tokens<2, 8>(QT, D, kb, kstride, wv, mr, dr, k1 - k0); break;
+                default: li_tb_tokens<8, 2>(QT, D, kb, kstride, wv, mr, dr, k1 - k0); break;
+            }
+        }
+        if (NGs * TBn == T) return true;
+        // tail tokens: LI-T, one token per unit
+        for (int64_t u = ith; u < S * (T - NGs * TBn); u += nth) {
+            const int64_t s = u / (T - NGs * TBn), t = NGs * TBn + u % (T - NGs * TBn);
+            for (int64_t h = 0; h < 16 * NV; h++) {
+                if (h < H) {
+                    const float * qr = (const float *) ((const char *) q->data + h * q->nb[1] + t * q->nb[2] + s * q->nb[3]);
+                    for (int64_t d = 0; d < D; d++) QT[d * 16 * NV + h] = qr[d];
+                    wv[h] = ((const float *) ((const char *) w->data + t * w->nb[1] + s * w->nb[3]))[h];
+                } else { for (int64_t d = 0; d < D; d++) QT[d * 16 * NV + h] = 0.0f; wv[h] = 0.0f; }
+            }
+            const float * kb = (const float *) ((const char *) k->data + s * k->nb[3]);
+            const ggml_fp16_t * mrow = (const ggml_fp16_t *) ((const char *) m->data + t * m->nb[1] + (s % m->ne[3]) * m->nb[3]);
+            float * drow = (float *) ((char *) dst->data + t * dst->nb[1] + s * dst->nb[3]);
+            li_t_token<1>(QT, D, kb, k->nb[2] / sizeof(float), wv, mrow, drow, NKV);
+        }
+        return true;
+    }
     // decode (fewer token rows than threads): split each row's keys too, C chunks of whole 16-key groups per row
     // (GGML_LI_KSPLIT=0: one thread per row, as before; each key's sum is the same either way: bit-identical)
     static const bool ksplit = !(getenv("GGML_LI_KSPLIT") && atoi(getenv("GGML_LI_KSPLIT")) == 0);

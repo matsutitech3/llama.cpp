@@ -70,9 +70,10 @@ int main() {
     for (int nth : {1, 7, 48}) {
         bad += run(128, 32, 37, 300, nth); bad += run(128, 64, 20, 129, nth); bad += run(64, 16, 9, 70, nth);
         bad += run(128, 8, 33, 33, nth); bad += run(128, 40, 5, 517, nth);
+        bad += run(128, 4, 37, 300, nth); bad += run(128, 4, 64, 1000, nth); bad += run(128, 8, 20, 129, nth); bad += run(128, 2, 17, 70, nth);   // LI-TB
         bad += run(128, 32, 1, 4100, nth); bad += run(128, 64, 2, 1000, nth); bad += run(128, 32, 1, 70, nth);   // decode: keys split
     }
-    if (getenv("LI_BENCH_REPS")) { run(128, 32, 1024, 2048, 48); run(128, 64, 1024, 2048, 48); }
+    if (getenv("LI_BENCH_REPS")) { run(128, 32, 1024, 2048, 48); run(128, 64, 1024, 2048, 48); run(128, 4, 1024, 8768, 48); }
     printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
     return bad != 0;
 }
