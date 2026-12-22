@@ -49,3 +49,12 @@ from DRAM: 6 us per row (QD1), 1.16 M reads/s per thread; prefill and decode equ
   On Fugaku: memlock must be unlimited for the job (check ulimit -l in the job script) or mlock fails.
 - Two-node pipeline (RPC) crashes on the model's GGML_OP_CUSTOM nodes; not needed for the 1-node-per-4-users layout.
 - Fugaku projection: 2.0-2.2 GHz vs FX700 1.8-2.0 GHz, same HBM; compute-bound phases scale with clock (assumption).
+
+## Serving default after q117 (2026-12-22)
+| config | 15k cold prefill | 120k prompt | decode at 120k | RSS |
+|---|---|---|---|---|
+| weights locked only, -c 262144 (dsZT) | 604 tok/s | 531 tok/s | 15.8 tok/s | 26.3 GB |
+| weights + KV + compute locked, -c 196608 (dsZk) | 674 tok/s | 588 tok/s | 66.4 tok/s | 27.7 GB |
+| weights + KV + compute locked, -c 262144 (q116) | OOM-killed on the first request (28.7 GB idle) | | | |
+serve.sh now defaults to -c 196608 with GGML_MLOCK_BUFFERS=64. SSD prompt-cache restore 17k tokens: 0.45-0.64 s.
+LI-TB indexer (q116): pp4096 at d131k 327 -> 391 tok/s, at d32k 504 -> 529 tok/s, KLD 0.
