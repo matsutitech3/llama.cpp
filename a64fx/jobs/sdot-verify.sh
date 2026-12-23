@@ -2347,6 +2347,26 @@ PYEOF
     done
     rm -rf $D
   fi ;;
+dsP4h)
+  # One user: one sequence, long prompt. p011 (P=1, 2048 tokens = 2 chunks of 1024) gave no prefill gain on 4 stages (571 vs 582
+  # tok/s), since 2 chunks cannot fill 4 stages; decode 47.9 vs 56.0 tok/s (one token goes through all stages in turn). Now 16k
+  # and 32k prompts (16-64 chunks), n_batch 1024 and 512, one node vs 4 stages, 64 decode steps                     ~45 min
+  if [ -x $B/pipe-node ]; then
+    D=$HOME/dsp4h-$$; mkdir -p $D
+    cat README.md docs/*.md 2>/dev/null | head -c 40000 > $D/p.txt
+    H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}
+    for NB in 16384:1024 32768:1024 32768:512; do
+      N=${NB%%:*}; NBT=${NB##*:}
+      srun -N 1 -n 1 -w $H1 env GGML_SDOT_NUMA_MOVE=1 PIPE_SEQS=1 timeout -s KILL 1500 $B/pipe-node $M - $N 64 48 $NBT $D/p.txt > $D/ref 2> $D/ref.err
+      grep -q RESULT $D/ref && grep RESULT $D/ref | sed "s/^/   prompt $N chunk $NBT one node: /" || tail -n 3 $D/ref.err | sed 's/^/      err: /'
+      grep TOK $D/ref | sort -k2,2n -k3,3n > $D/b
+      srun -N 4 --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_SEQS=1 PIPE_LINK=verbs PIPE_HOSTS=$H timeout -s KILL 1500 $B/pipe-node $M 10,20,31 $N 64 48 $NBT $D/p.txt > $D/pipe 2> $D/pipe.err
+      grep -q RESULT $D/pipe && grep RESULT $D/pipe | sed "s/^/   prompt $N chunk $NBT 4 stages: /" || { grep -v DSTEP $D/pipe.err | tail -n 6 | cut -c1-200 | sed 's/^/      err: /'; }
+      grep TOK $D/pipe | sort -k2,2n -k3,3n > $D/a
+      cmp -s $D/a $D/b && echo "      tokens and hashes IDENTICAL ($(wc -l < $D/a) lines)" || echo "      tokens/hashes differ ($(wc -l < $D/a) vs $(wc -l < $D/b) lines)"
+    done
+    rm -rf $D
+  fi ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
