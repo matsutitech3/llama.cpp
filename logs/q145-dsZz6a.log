@@ -1,0 +1,20 @@
+== node fx01.cloud.r-ccs.riken.jp part dsZz6a commit d4cf1c1 Root cause of the decode-at-depth 'stall': llama-bench copies the whole 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx01-root xfs, free 371G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_23:27:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-100001e1-770a8b080-6b216009-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 864436 s ago)
+== stage: untimed load took 44 s
+   CTXPERF depth       0 pp4096   842.52 tok/s     1.19 ms/token
+   CTXPERF depth       0 tg64      98.84 tok/s    10.12 ms/token
+   CTXPERF depth    4096 pp4096   676.93 tok/s     1.48 ms/token
+   CTXPERF depth    4096 tg64      90.44 tok/s    11.06 ms/token
+   CTXPERF depth   16384 pp4096   623.69 tok/s     1.60 ms/token
+   CTXPERF depth   16384 tg64      87.85 tok/s    11.38 ms/token
+   CTXPERF depth   32768 pp4096   586.85 tok/s     1.70 ms/token
+   CTXPERF depth   32768 tg64      80.97 tok/s    12.35 ms/token
+   CTXPERF depth   65536 pp4096   535.22 tok/s     1.87 ms/token
+   CTXPERF depth   65536 tg64      75.32 tok/s    13.28 ms/token
+== done

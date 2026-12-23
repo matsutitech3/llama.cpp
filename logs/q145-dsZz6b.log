@@ -1,0 +1,10 @@
+== node fx02.cloud.r-ccs.riken.jp part dsZz6b commit d4cf1c1 Root cause of the decode-at-depth 'stall': llama-bench copies the whole 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx02-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_20:48:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_09:18:29 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-1ac-770a8b080-6b247bc5-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 701176 s ago)
+== stage: untimed load took 44 s
+   CTXPERF depth  131072 pp4096   471.56 tok/s     2.12 ms/token
+   CTXPERF depth  131072 tg64      62.51 tok/s    16.00 ms/token
+== done
