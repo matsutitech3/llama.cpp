@@ -1,0 +1,22 @@
+== node fx08.cloud.r-ccs.riken.jp part dsP4e commit b23cc0552 pipe-node: word-wise logits hash (p012: byte-wise FNV was 4.6 ms/token
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx08-root xfs, free 422G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_23:42:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 964621 s ago)
+== stage: untimed load took 42 s
+   P=4 one node:        RESULT stages 1, sequences 4: prefill 8192 tokens 9900.2 ms (827.5 tok/s, end to end), decode 64.93 ms per step, 61.6 tok/s over the 4 sequences (64 steps)
+   P=4 cuts 10,20,30: RESULT stages 4, sequences 4: prefill 8192 tokens 4604.0 ms (1779.3 tok/s, end to end), decode 26.83 ms per step, 149.1 tok/s over the 4 sequences (64 steps)
+      s0 compute 3.91 out 0.03 busy 66% | s1 compute 3.66 out 0.03 busy 62% | s2 compute 3.21 out 0.03 busy 55% | s3 compute 4.42 out 1.48 busy 99%
+      tokens and hashes IDENTICAL (260 lines)
+   P=4 cuts 10,20,31: RESULT stages 4, sequences 4: prefill 8192 tokens 4741.0 ms (1727.9 tok/s, end to end), decode 25.79 ms per step, 155.1 tok/s over the 4 sequences (64 steps)
+      s0 compute 4.12 out 0.03 busy 73% | s1 compute 3.54 out 0.03 busy 63% | s2 compute 3.44 out 0.03 busy 61% | s3 compute 4.16 out 1.48 busy 99%
+      tokens and hashes IDENTICAL (260 lines)
+   P=8 one node:        RESULT stages 1, sequences 8: prefill 16384 tokens 20283.0 ms (807.8 tok/s, end to end), decode 130.42 ms per step, 61.3 tok/s over the 8 sequences (64 steps)
+   P=8 cuts 10,20,30: RESULT stages 4, sequences 8: prefill 16384 tokens 9037.3 ms (1812.9 tok/s, end to end), decode 53.23 ms per step, 150.3 tok/s over the 8 sequences (64 steps)
+      s0 compute 4.20 out 0.03 busy 68% | s1 compute 3.75 out 2.45 busy 99% | s2 compute 3.38 out 2.81 busy 99% | s3 compute 4.71 out 1.47 busy 99%
+      tokens and hashes IDENTICAL (520 lines)
+   P=8 cuts 10,20,31: RESULT stages 4, sequences 8: prefill 16384 tokens 9256.9 ms (1769.9 tok/s, end to end), decode 50.42 ms per step, 158.7 tok/s over the 8 sequences (64 steps)
+      s0 compute 4.15 out 0.03 busy 71% | s1 compute 3.69 out 2.16 busy 99% | s2 compute 3.56 out 2.29 busy 99% | s3 compute 4.37 out 1.47 busy 99%
+      tokens and hashes IDENTICAL (520 lines)
+== done
