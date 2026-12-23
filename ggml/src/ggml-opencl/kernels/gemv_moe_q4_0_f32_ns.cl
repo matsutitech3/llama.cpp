@@ -61,7 +61,7 @@ __kernel void KERNEL_GEMV_MOE(
 
     uint expert_id = src2[(i20 / ne20) * ids_stride + i20 % ne20];
     if ((int)expert_id == -1) { // skipped slot: write the zero row here, the whole group takes this branch
-        if (sgid == 0) {
+        if (sgid == 0 && row_valid) {
             dst = dst + (offsetd >> 2);
             dst[i01 + i20 * ne01] = 0.0f;
         }
