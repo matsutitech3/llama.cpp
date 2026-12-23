@@ -107,3 +107,6 @@ single-user decode. Cost: ~2 exchanges per MoE layer (~80 per token) at ~2.3 us 
 compute. Combines with the pipeline: stages across groups (capacity, many users), experts within a group (latency).
 First steps: (a) measure per-layer expert time split and routing skew on one node; (b) in-process emulation of a 4-way expert
 split (bitwise check vs whole model, like pipe-eval); (c) two-node verbs all-to-all microbenchmark at decode row sizes.
+
+Decision (user, 2026-12-24 08:14): order stays: pipeline optimization first, then expert parallelism. Context-parallel attention
+(splitting each user's KV/attention across a group, projected to matter for 50 tok/s/user at 256k) is noted, not scheduled.
