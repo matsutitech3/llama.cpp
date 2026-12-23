@@ -289,6 +289,7 @@ int main(int argc, char ** argv) {
     }
 
     double t_comp = 0, t_wait = 0, t_send = 0; size_t bytes_out = 0;
+    const double T00 = now_ms();
     // one message from the previous stage: the header, then its payload (kind 1: tokens, then rows for a stage > 0; kind 2: a token)
     std::vector<char> msg;
     auto read_msg = [&](hdr & h) -> const char * {
@@ -313,6 +314,8 @@ int main(int argc, char ** argv) {
         double t0 = now_ms();
         if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, b) != 0) { fprintf(stderr, "stage %d decode failed\n", s); exit(1); }
         t_comp += now_ms() - t0;
+        static const bool plog = getenv("PIPE_LOG") && atoi(getenv("PIPE_LOG")) != 0;
+        if (plog && h.n > 1) fprintf(stderr, "STEP stage %d seq %d pos %d n %d: compute %.1f ms (at %.1f ms)\n", s, h.seq, h.pos0, h.n, now_ms() - t0, now_ms() - T00);
         if (!last) {
             rows.resize((size_t) h.n * n_embd_out);
             for (int i = 0; i < h.n; i++) memcpy(rows.data() + (size_t) i * n_embd_out, llama_get_embeddings_nextn_ith(ctx, i), sizeof(float) * n_embd_out);

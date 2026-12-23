@@ -2140,6 +2140,22 @@ dsP4)
     done
     rm -rf $D
   fi ;;
+dsP4b)
+  # PIPE_SEQS=2 prefill on two nodes (p008: 9515 ms vs 5391 on one node; stage 1 compute 9135 ms vs 1608 for one sequence, the
+  # link at 0.03 GB/s): per-chunk compute times on both stages (PIPE_LOG=1), verbs; then the same with PIPE_LINK=tcp     ~20 min
+  if [ -x $B/pipe-node ]; then
+    D=$HOME/dsp4b-$$; mkdir -p $D
+    cat README.md docs/*.md 2>/dev/null | head -c 40000 > $D/p.txt
+    H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -)
+    for lk in verbs tcp; do
+      srun -N 2 --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_SEQS=2 PIPE_LOG=1 PIPE_LINK=$lk PIPE_HOSTS=$H timeout -s KILL 1200 $B/pipe-node $M 20 2048 8 48 1024 $D/p.txt > $D/pipe 2> $D/pipe.err
+      echo "== PIPE_SEQS=2, link $lk"
+      grep RESULT $D/pipe | sed 's/^/   /'
+      grep -hE "^STEP|^STAGE" $D/pipe.err | sort -t' ' -k3,3n -s | sed 's/^/   /'
+      grep -hE "GGML_ASSERT|failed|error" $D/pipe.err | head -n 4 | sed 's/^/   err: /'
+    done
+    rm -rf $D
+  fi ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
