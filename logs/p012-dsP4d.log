@@ -1,0 +1,19 @@
+== node fx04.cloud.r-ccs.riken.jp part dsP4d commit e1265350e PIPE_LOG=2 per decode step phases; dsP4d@4: decode-step timeline per s
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 350G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_08:26:05 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_16:24:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 899051 s ago)
+== stage: untimed load took 42 s
+   one node:   RESULT stages 1, sequences 4: prefill 8192 tokens 10191.3 ms (803.8 tok/s, end to end), decode 76.51 ms per step, 52.3 tok/s over the 4 sequences (64 steps)
+   four nodes: RESULT stages 4, sequences 4: prefill 8192 tokens 4547.1 ms (1801.6 tok/s, end to end), decode 39.86 ms per step, 100.4 tok/s over the 4 sequences (64 steps)
+   one node   stage 0: 224 steps | prep 0.011  compute 13.713  out 4.556 ms | one step every 18.326 ms -> busy 100%, idle 0.046 ms per step
+   four nodes stage 0: 224 steps | prep 0.008  compute 3.872  out 0.032 ms | one step every 9.249 ms -> busy 42%, idle 5.338 ms per step
+   four nodes stage 1: 224 steps | prep 0.012  compute 3.826  out 0.036 ms | one step every 9.247 ms -> busy 42%, idle 5.373 ms per step
+   four nodes stage 2: 224 steps | prep 0.011  compute 3.265  out 0.034 ms | one step every 9.249 ms -> busy 36%, idle 5.940 ms per step
+   four nodes stage 3: 224 steps | prep 0.010  compute 4.590  out 4.581 ms | one step every 9.247 ms -> busy 99%, idle 0.066 ms per step
+   tokens and logits hashes: IDENTICAL (260 lines)
+== done
