@@ -2040,7 +2040,7 @@ dsZz8|dsZz8x)
     sleep 1
   done
   wait $bp
-  echo "   LLAMA_MLOCK_TEXT=$MTX: $(grep -m1 'code/rodata mappings' $D/e | sed 's/^.*locked/locked/')"
+  echo "   LLAMA_MLOCK_TEXT=$MTX: $(grep -m1 'code/rodata mappings' $D/e | sed 's/^.*locked/locked/')  VmLck at exit-time sample: see Mlocked"
   python3 - $D/s "$(python3 -c "import json; [print('%.2f' % json.loads(l)['avg_ts']) for l in open('$D/j') if l.startswith('{')]")" <<'PYEOF'
 import sys, collections
 snaps = []; cur = None
