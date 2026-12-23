@@ -1,0 +1,25 @@
+== node fx20.cloud.r-ccs.riken.jp part dsZz8x commit c023184 q139: decode-start stall = llama binary text (shared FS) + libomp refaul
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx20-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:20:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_20:50:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 934237 s ago)
+== stage: untimed load took 44 s
+   LLAMA_MLOCK_TEXT=0: 
+   tg128 @ d131072: 59.19 tok/s, 271 snapshots
+   largest fault second: 2006 major faults; file mappings by Rss gain over +-3 s around it (KiB):
+          -256  now      4928  /hs/work0/home/users/satoshi.matsuoka/llama-sdot/build-sdot/bin/llama-bench
+          -128  now       192  /usr/lib64/libnl-route-3.so.200.26.0
+          -128  now        64  /usr/lib64/librt-2.28.so
+          -128  now        64  /usr/lib64/libnl-3.so.200.26.0
+          -128  now        64  /usr/lib64/libarcher.so
+           -64  now       512  /usr/lib64/libm-2.28.so
+           -64  now       128  /usr/lib64/libgcc_s-8-20210514.so.1
+           -64  now       128  /usr/lib64/libibverbs.so.1.14.54.0
+   file mappings with the largest Rss drop from the first snapshot to the one before the stall (evicted during the fill):
+         -4096  /hs/work0/home/users/satoshi.matsuoka/llama-sdot/build-sdot/bin/llama-bench
+          -320  /usr/lib64/libnl-route-3.so.200.26.0
+          -192  /usr/lib64/libnl-3.so.200.26.0
+          -128  /usr/lib64/libdl-2.28.so
+          -128  /usr/lib64/libibverbs.so.1.14.54.0
+== done
