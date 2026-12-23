@@ -87,3 +87,23 @@ rebase, pipe-only code never merges back until it beats the single-node service 
 - **Next (P2):** stage memory holds only its own layers (memory layer filter), then two processes on two nodes over ibverbs
   (send the stream row block after each ubatch, receive before the next stage's decode), then the PLE layer placement and the
   per-stage prompt cache.
+
+## Order of work (user, 2026-12-24): finish pipeline optimization first, then expert parallelism
+
+Pipeline (current): p014 decode groups (8 seqs, 4 stages, G=4: 232.4 tok/s, 0.78 of 4 separate nodes, derived); p015 measured
+data-parallel baselines and P=16/32; p016 one user with 16k/32k prompts. Remaining pipeline items, in order:
+1. Last stage lighter (lm_head + logits): cut search around 10,20,31 / 10,21,31; multithreaded argmax; no full-vocab hash in
+   production mode (hash only under a test flag).
+2. Per-stage prompt cache and persistent context (as on the single node, SSD tier per stage).
+3. Prefill chunk size for one long prompt (512 vs 1024) from p016; stage balance for prefill (attention layers at 3,7,...).
+4. Serving integration: llama-server front end on stage 0, groups formed from active slots.
+Pipeline is "optimized" when: decode per-node efficiency >= 0.85 of data-parallel at the same total sequences, single-user long
+prefill >= 3x one node, and outputs identical to one node.
+
+Expert parallelism (next): split each MoE layer's experts across the nodes of a group (each node 1/E of the experts, attention and
+shared parts replicated or tensor-split); per layer: router on every node, all-to-all of routed token rows over verbs, local
+experts, reduce back. Decode is HBM-bandwidth bound, so one user's token uses all nodes' bandwidth: target 2-3x one-node
+single-user decode. Cost: ~2 exchanges per MoE layer (~80 per token) at ~2.3 us IB latency, ~0.2-0.4 ms per token vs ~14 ms
+compute. Combines with the pipeline: stages across groups (capacity, many users), experts within a group (latency).
+First steps: (a) measure per-layer expert time split and routing skew on one node; (b) in-process emulation of a 4-way expert
+split (bitwise check vs whole model, like pipe-eval); (c) two-node verbs all-to-all microbenchmark at decode row sizes.
