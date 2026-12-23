@@ -74,7 +74,7 @@ static int connect_to(const std::string & host, int port) {
     fprintf(stderr, "connect to %s:%d failed\n", host.c_str(), port); exit(1);
 }
 
-struct hdr { int32_t kind, n, pos0, step; };
+struct hdr { int32_t kind, n, pos0, step, seq, pad; };   // seq: the sequence (PIPE_SEQS concurrent ones)
 
 // sends in a thread of its own, in order: the stage goes on to its next chunk while the last one is on the wire
 // (PIPE_ASYNC=0: send inline). dsP3 over the nodes' Ethernet names: 135 MB at 0.07 GB/s, 2 s of 5.6 s, inline
@@ -251,8 +251,12 @@ int main(int argc, char ** argv) {
     if ((int) prompt.size() < n_prompt) { srand(1234); while ((int) prompt.size() < n_prompt) prompt.push_back(1000 + rand() % (n_vocab - 2000)); }
 
     llama_context_params cp = llama_context_default_params();
-    cp.n_ctx = n_prompt + n_gen + 16; cp.n_batch = n_batch; cp.n_ubatch = n_batch;
-    cp.n_threads = threads; cp.n_threads_batch = threads; cp.n_seq_max = 1;
+    // PIPE_SEQS=P: P sequences, each with its own prompt (the file's tokens shifted by 977 per sequence), decoded with P tokens in
+    // flight on the ring, so the stages work on different sequences at once in decode too. A sequence's tokens and hashes do
+    // not depend on P (each its own KV stream)
+    const int P = std::max(1, getenv("PIPE_SEQS") ? atoi(getenv("PIPE_SEQS")) : 1);
+    cp.n_ctx = (uint32_t) P * (n_prompt + n_gen + 16); cp.n_batch = n_batch; cp.n_ubatch = n_batch;
+    cp.n_threads = threads; cp.n_threads_batch = threads; cp.n_seq_max = P;
     if (S > 1) { cp.pipe_layer_begin = s == 0 ? 0 : cuts[s - 1]; cp.pipe_layer_end = last ? -1 : cuts[s]; }
     llama_context * ctx = llama_init_from_model(model, cp);
     if (!ctx) { fprintf(stderr, "context failed\n"); return 1; }
@@ -301,7 +305,7 @@ int main(int argc, char ** argv) {
     auto step = [&](const hdr & h, const llama_token * toks, const float * in_rows) -> llama_token {
         llama_batch_ext_clear(b);
         for (int i = 0; i < h.n; i++) {
-            const int idx = llama_batch_ext_add_token(b, 0, toks[i]);
+            const int idx = llama_batch_ext_add_token(b, h.seq, toks[i]);
             const llama_pos p = h.pos0 + i; llama_batch_ext_set_pos(b, idx, &p);
             if (in_rows) { llama_embd e = { in_rows + (size_t) i * n_embd_out, 1, (size_t) n_embd_out }; llama_batch_ext_set_embd_state(b, idx, e); }
             if (i == h.n - 1) llama_batch_ext_set_output_logits(b, idx, true);
@@ -321,33 +325,49 @@ int main(int argc, char ** argv) {
         const float * lg = llama_get_logits_ith(ctx, h.n - 1);
         const llama_token t = (llama_token) (std::max_element(lg, lg + n_vocab) - lg);
         if (h.step < -1) return t;   // a prompt chunk before the last: nothing to report or send back
-        printf("TOK %d %d %016llx\n", h.step, t, (unsigned long long) fnv(lg, n_vocab));
-        if (S > 1) { hdr r = { 2, 1, 0, h.step }; tx.put(pack(std::make_pair((const void *) &r, sizeof r), std::make_pair((const void *) &t, sizeof t))); }
+        printf("TOK %d %d %d %016llx\n", h.seq, h.step, t, (unsigned long long) fnv(lg, n_vocab));
+        if (S > 1) { hdr r = { 2, 1, 0, h.step, h.seq, 0 }; tx.put(pack(std::make_pair((const void *) &r, sizeof r), std::make_pair((const void *) &t, sizeof t))); }
         return t;
     };
 
     const double T0 = now_ms(); double t_pp = 0, t_tg = 0;
     if (first) {
         // prompt chunks go out back to back; the stages overlap. The prompt's last chunk is step -1 (its token: the first)
-        llama_token t = -1;
-        for (int p = 0; p < n_prompt; p += n_batch) {
-            const int n = std::min(n_batch, n_prompt - p);
-            hdr h = { 1, n, p, p + n >= n_prompt ? -1 : -2 };
-            t = step(h, prompt.data() + p, nullptr);
+        std::vector<std::vector<llama_token>> pr(P);
+        for (int q = 0; q < P; q++) {
+            pr[q].resize(n_prompt);
+            for (int i = 0; i < n_prompt; i++) pr[q][i] = prompt[(i + 977 * q) % n_prompt];
         }
-        auto wait_tok = [&]() { hdr r; double t0 = now_ms(); const char * pl = read_msg(r); llama_token x; memcpy(&x, pl, sizeof x); t_wait += now_ms() - t0; return x; };
-        if (S > 1) t = wait_tok();
+        std::vector<llama_token> t(P, -1);
+        for (int q = 0; q < P; q++) {
+            for (int p = 0; p < n_prompt; p += n_batch) {
+                const int n = std::min(n_batch, n_prompt - p);
+                hdr h = { 1, n, p, p + n >= n_prompt ? -1 : -2, q, 0 };
+                const llama_token x = step(h, pr[q].data() + p, nullptr);
+                if (S == 1) t[q] = x;
+            }
+        }
+        auto wait_tok = [&](int & q, int & g) {
+            hdr r; double t0 = now_ms(); const char * pl = read_msg(r); llama_token x; memcpy(&x, pl, sizeof x); t_wait += now_ms() - t0;
+            q = r.seq; g = r.step; return x;
+        };
+        if (S > 1) for (int k = 0; k < P; k++) { int q, g; const llama_token x = wait_tok(q, g); t[q] = x; }
         t_pp = now_ms() - T0;
         const double T1 = now_ms();
-        for (int g = 0; g < n_gen; g++) {
-            hdr h = { 1, 1, n_prompt + g, g };
-            llama_token nt = step(h, &t, nullptr);
-            t = S > 1 ? wait_tok() : nt;
+        if (S == 1) {
+            for (int g = 0; g < n_gen; g++) for (int q = 0; q < P; q++) { hdr h = { 1, 1, n_prompt + g, g, q, 0 }; t[q] = step(h, &t[q], nullptr); }
+        } else {
+            // P steps in flight: each returning token goes straight back in as that sequence's next step
+            for (int q = 0; q < P; q++) { hdr h = { 1, 1, n_prompt, 0, q, 0 }; step(h, &t[q], nullptr); }
+            for (int done = 0; done < P * n_gen; done++) {
+                int q, g; const llama_token x = wait_tok(q, g); t[q] = x;
+                if (g + 1 < n_gen) { hdr h = { 1, 1, n_prompt + g + 1, g + 1, q, 0 }; step(h, &t[q], nullptr); }
+            }
         }
         t_tg = now_ms() - T1;
-        if (S > 1) { hdr e = { 3, 0, 0, 0 }; tx.put(pack(std::make_pair((const void *) &e, sizeof e))); }
-        printf("RESULT stages %d: prefill %d tokens %.1f ms (%.1f tok/s, end to end), decode %.2f ms/token (end to end, %d tokens)\n",
-               S, n_prompt, t_pp, n_prompt * 1000.0 / t_pp, t_tg / std::max(1, n_gen), n_gen);
+        if (S > 1) { hdr e = { 3, 0, 0, 0, 0, 0 }; tx.put(pack(std::make_pair((const void *) &e, sizeof e))); }
+        printf("RESULT stages %d, sequences %d: prefill %d tokens %.1f ms (%.1f tok/s, end to end), decode %.2f ms per step, %.1f tok/s over the %d sequences (%d steps)\n",
+               S, P, P * n_prompt, t_pp, P * n_prompt * 1000.0 / t_pp, t_tg / std::max(1, n_gen), P * n_gen * 1000.0 / std::max(1e-9, t_tg), P, n_gen);
     } else {
         for (;;) {
             hdr h; double t0 = now_ms(); const char * pl = read_msg(h);

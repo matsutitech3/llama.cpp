@@ -2116,6 +2116,30 @@ for k, v in sorted(((k, pre.get(k, 0) - first.get(k, 0)) for k in first), key=la
     print("     %+9d  %s" % (v, k[-90:]))
 PYEOF
   rm -rf $D ;;
+dsP4)
+  # Pipeline decode with sequences in flight (run with @2): PIPE_SEQS=1 and 2, two nodes over verbs, cut 20, 2048-token prompts,
+  # 32 steps each. With 2 sequences the two stages work on different sequences at once, so decode throughput (tok/s over the
+  # sequences) should approach twice the one-sequence rate. Each against a one-node reference with the same PIPE_SEQS (tokens
+  # and logits hashes per sequence and step)                                                                             ~30 min
+  [ -x $B/pipe-node ] || echo "   no pipe-node in this build"
+  if [ -x $B/pipe-node ]; then
+    D=$HOME/dsp4-$$; mkdir -p $D
+    cat README.md docs/*.md 2>/dev/null | head -c 40000 > $D/p.txt
+    H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}
+    for P in 1 2; do
+      srun -N 1 -n 1 -w $H1 env GGML_SDOT_NUMA_MOVE=1 PIPE_SEQS=$P timeout -s KILL 1200 $B/pipe-node $M - 2048 32 48 1024 $D/p.txt > $D/ref 2> $D/ref.err
+      srun -N 2 --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_SEQS=$P PIPE_HOSTS=$H timeout -s KILL 1200 $B/pipe-node $M 20 2048 32 48 1024 $D/p.txt > $D/pipe 2> $D/pipe.err
+      echo "== PIPE_SEQS=$P"
+      grep RESULT $D/ref | sed 's/^/   one node:  /'
+      grep RESULT $D/pipe | sed 's/^/   two nodes: /'
+      grep -hE "^STAGE" $D/pipe.err | sort | sed 's/^/   /'
+      grep -hE "GGML_ASSERT|failed|error" $D/pipe.err $D/ref.err | head -n 4 | sed 's/^/   err: /'
+      grep TOK $D/pipe | sort -k2,2n -k3,3n > $D/a; grep TOK $D/ref | sort -k2,2n -k3,3n > $D/b
+      if [ -s $D/a ] && cmp -s $D/a $D/b; then echo "   tokens and logits hashes: IDENTICAL to the one-node run ($(wc -l < $D/a) lines)"
+      else echo "   differ from the one-node run: $(diff $D/a $D/b | grep -c '^<') lines"; diff $D/a $D/b | head -n 4 | sed 's/^/      /'; fi
+    done
+    rm -rf $D
+  fi ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
