@@ -1,0 +1,17 @@
+== node fx08.cloud.r-ccs.riken.jp part dsP4h commit e7de78ad9 dsP4h@4: one user (one sequence), 16k/32k prompts, chunks 1024/512, on
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx08-root xfs, free 422G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_23:42:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 979794 s ago)
+== stage: untimed load took 48 s
+   prompt 16384 chunk 1024 one node: RESULT stages 1, sequences 1 in 1 groups: prefill 16384 tokens 25081.6 ms (653.2 tok/s, end to end), decode 13.57 ms per step, 73.7 tok/s over the 1 sequences (64 steps)
+   prompt 16384 chunk 1024 4 stages: RESULT stages 4, sequences 1 in 1 groups: prefill 16384 tokens 8684.6 ms (1886.5 tok/s, end to end), decode 15.17 ms per step, 65.9 tok/s over the 1 sequences (64 steps)
+      tokens and hashes IDENTICAL (65 lines)
+   prompt 32768 chunk 1024 one node: RESULT stages 1, sequences 1 in 1 groups: prefill 32768 tokens 51612.7 ms (634.9 tok/s, end to end), decode 14.81 ms per step, 67.5 tok/s over the 1 sequences (64 steps)
+   prompt 32768 chunk 1024 4 stages: RESULT stages 4, sequences 1 in 1 groups: prefill 32768 tokens 16530.7 ms (1982.2 tok/s, end to end), decode 19.49 ms per step, 51.3 tok/s over the 1 sequences (64 steps)
+      tokens and hashes IDENTICAL (65 lines)
+   prompt 32768 chunk 512 one node: RESULT stages 1, sequences 1 in 1 groups: prefill 32768 tokens 55208.8 ms (593.5 tok/s, end to end), decode 14.03 ms per step, 71.3 tok/s over the 1 sequences (64 steps)
+   prompt 32768 chunk 512 4 stages: RESULT stages 4, sequences 1 in 1 groups: prefill 32768 tokens 16466.0 ms (1990.0 tok/s, end to end), decode 15.61 ms per step, 64.1 tok/s over the 1 sequences (64 steps)
+      tokens and hashes IDENTICAL (65 lines)
+== done
