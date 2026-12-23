@@ -1,12 +1,9 @@
-time    2026-12-23 23:40:07
+time    2026-12-23 23:47:00
 host    login2
 head    d4cf1c1
 pipe    4dc5fca
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
 546094_[0-      b300 p3-dgemm+mumps+cudss PD       0:00 (Resources)
-    547814     fx700          sdot-verify PD       0:00 (Priority)
-    547813     fx700          sdot-verify PD       0:00 (Resources)
-    547810     fx700          sdot-verify  R       5:13 fx00
-    547811     fx700          sdot-verify  R       5:13 fx01
-    547812     fx700          sdot-verify  R       5:13 fx02
+    547814     fx700          sdot-verify  R       3:03 fx01
+    547813     fx700          sdot-verify  R       6:26 fx00
