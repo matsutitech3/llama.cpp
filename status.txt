@@ -1,4 +1,4 @@
-time    2026-12-23 12:26:35
+time    2026-12-23 12:32:40
 host    login2
 head    f7ada3d
 pipe    69d9155
@@ -8,4 +8,4 @@ queue:
     546528     fx700           pipe-build PD       0:00 (Resources)
     546529     fx700          pipe-verify PD       0:00 (Dependency)
     546526     fx700          sdot-verify PD       0:00 (Dependency)
-    546525     fx700           sdot-build  R       4:04 fx01
+    546525     fx700           sdot-build  R      10:09 fx01
