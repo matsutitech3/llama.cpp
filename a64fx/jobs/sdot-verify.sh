@@ -2312,6 +2312,41 @@ PYEOF
     done
     rm -rf $D
   fi ;;
+dsP4g)
+  # Decode groups, second pass. p014 (P=8, 4 stages): G=4 232 tok/s, G=8 190, G=2 184; one node G=1 144; the pipe run P=16 G=4
+  # left no output. Now default G (one group per stage) and: P=16 / P=32 with G=4 vs one node with the same grouping
+  # (equality); data-parallel baseline = one node with P/4 sequences in one call (what each of 4 independent nodes would
+  # do with the same total); stderr tail kept when a run fails                                                    ~80 min
+  if [ -x $B/pipe-node ]; then
+    D=$HOME/dsp4g-$$; mkdir -p $D
+    cat README.md docs/*.md 2>/dev/null | head -c 40000 > $D/p.txt
+    H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}
+    for P in 2 4 8; do
+      srun -N 1 -n 1 -w $H1 env GGML_SDOT_NUMA_MOVE=1 PIPE_SEQS=$P PIPE_GROUPS=1 timeout -s KILL 1500 $B/pipe-node $M - 2048 64 48 1024 $D/p.txt > $D/ref 2> $D/ref.err
+      grep RESULT $D/ref | sed "s/^/   data-parallel node P=$P G=1: /" || tail -n 3 $D/ref.err | sed 's/^/      err: /'
+    done
+    for P in 8 16 32; do
+      srun -N 1 -n 1 -w $H1 env GGML_SDOT_NUMA_MOVE=1 PIPE_SEQS=$P PIPE_GROUPS=4 timeout -s KILL 1500 $B/pipe-node $M - 2048 64 48 1024 $D/p.txt > $D/ref 2> $D/ref.err
+      grep RESULT $D/ref | sed "s/^/   P=$P G=4 one node:  /" || tail -n 3 $D/ref.err | sed 's/^/      err: /'
+      grep TOK $D/ref | sort -k2,2n -k3,3n > $D/b
+      srun -N 4 --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_SEQS=$P PIPE_LOG=2 PIPE_LINK=verbs PIPE_HOSTS=$H timeout -s KILL 1500 $B/pipe-node $M 10,20,31 2048 64 48 1024 $D/p.txt > $D/pipe 2> $D/pipe.err
+      echo "   srun exit $?"
+      grep RESULT $D/pipe | sed "s/^/   P=$P default G 4 stages: /" || { grep -v DSTEP $D/pipe.err | tail -n 8 | cut -c1-200 | sed 's/^/      err: /'; }
+      python3 - $D/pipe.err <<'PYEOF'
+import sys, re, collections
+st = collections.defaultdict(list)
+for l in open(sys.argv[1]):
+    m = re.match(r"DSTEP stage (\d+) seq (\d+) step (\d+): prep ([\d.]+) compute ([\d.]+) out ([\d.]+) at ([\d.]+)", l)
+    if m and int(m.group(3)) >= 8: st[int(m.group(1))].append(tuple(float(x) for x in m.groups()[3:]))
+if st: print("      " + " | ".join("s%d compute %.2f out %.2f busy %.0f%%" % (s, sum(x[1] for x in v) / len(v), sum(x[2] for x in v) / len(v),
+      100 * sum(x[0] + x[1] + x[2] for x in v) / len(v) / (((sorted(v, key=lambda x: x[3])[-1][3] - sorted(v, key=lambda x: x[3])[0][3]) / max(1, len(v) - 1)) or 1))
+      for s, v in sorted(st.items())))
+PYEOF
+      grep TOK $D/pipe | sort -k2,2n -k3,3n > $D/a
+      cmp -s $D/a $D/b && echo "      tokens and hashes IDENTICAL ($(wc -l < $D/a) lines)" || echo "      tokens/hashes differ ($(wc -l < $D/a) vs $(wc -l < $D/b) lines)"
+    done
+    rm -rf $D
+  fi ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

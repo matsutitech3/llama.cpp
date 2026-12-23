@@ -407,7 +407,10 @@ int main(int argc, char ** argv) {
         const double T1 = now_ms();
         // PIPE_GROUPS=G (default P): the P sequences go in G groups of P/G; a group's tokens go through each stage in one
         // llama_process call (kind 4), and the G groups are the steps in flight on the ring
-        const int G = getenv("PIPE_GROUPS") ? std::max(1, std::min(P, atoi(getenv("PIPE_GROUPS")))) : P;
+        // default (p014): one node G=1 (all sequences in one call: 144 tok/s at P=8 vs 66 one call per token); stages G = the
+        // largest divisor of P up to S (one group per stage in flight: P=8 on 4 stages, G=4 232 tok/s vs G=8 190, G=2 184)
+        int Gd = 1; if (S > 1) for (int g = 1; g <= std::min(P, S); g++) if (P % g == 0) Gd = g;
+        const int G = getenv("PIPE_GROUPS") ? std::max(1, std::min(P, atoi(getenv("PIPE_GROUPS")))) : Gd;
         if (P % G != 0) { fprintf(stderr, "PIPE_GROUPS %d does not divide PIPE_SEQS %d\n", G, P); exit(1); }
         const int m = P / G;
         auto group = [&](int k, int g) {   // group k's step g
