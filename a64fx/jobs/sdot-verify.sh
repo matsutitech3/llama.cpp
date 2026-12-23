@@ -1901,6 +1901,46 @@ dsZz3)
     [ -s $D/tl.csv ] && python3 a64fx/tools/tl-layers.py $D/tl.csv | grep -E "^ +(3|7|39)  " 
   done
   rm -rf $D ;;
+dsZz4)
+  # Decode at depth, GET_ROWS (dsZz3: 0.46 ms at d4096 -> 2.10 ms at d131072, the largest growth). Hypothesis: the PLE table is
+  # mmap'd (lazy read, not locked), the locked 131k KV pushes its pages out of the page cache, so each decode token's PLE rows
+  # come from the SSD. Per GET_ROWS node (shape, source type) at d4096 / d131072 on two graphs each, major faults per decode
+  # token (-n 72 minus -n 8), and decode with the PLE row prefetch on (LLAMA_PREFETCH=1) at d131072                 ~45 min
+  D=/tmp/dszz4-$$; mkdir -p $D
+  for d in 4096 131072; do
+    for k in $((d / 1024 + 3)) $((d / 1024 + 7)); do rm -f $D/tl.csv
+      env GGML_SDOT_NUMA_MOVE=1 GGML_TL=$k GGML_TL_FILE=$D/tl.csv timeout -s KILL 2400 $BENCH -p 0 -n 8 -d $d -ub 1024 -r 1 --no-warmup -o jsonl > /dev/null 2> $D/be
+      [ -s $D/tl.csv ] && python3 - $D/tl.csv $d $k <<'PYEOF' || echo "   no timeline d$d graph $k"
+import sys, collections
+r = [l.rstrip('\n').split(',') for l in open(sys.argv[1]) if l[:1].isdigit()]
+sp = (max(float(x[11]) for x in r) - min(float(x[9]) for x in r)) / 1000
+per = collections.defaultdict(lambda: [0.0, 0.0, None])   # node -> [thread-0 compute+wait, max over threads of compute, row]
+for x in r:
+    if x[2] != 'GET_ROWS': continue
+    e = per[int(x[1])]; e[2] = x
+    if x[0] == '0': e[0] += float(x[11]) - float(x[9])
+    e[1] = max(e[1], float(x[10]) - float(x[9]))
+tot = sum(v[0] for v in per.values()) / 1000
+print("   d%s graph %s: span %.2f ms, GET_ROWS %.2f ms over %d nodes; the largest:" % (sys.argv[2], sys.argv[3], sp, tot, len(per)))
+for n, v in sorted(per.items(), key=lambda kv: -kv[1][0])[:5]:
+    x = v[2]; print("     node %4d %-28s ne %s x %s x %s src %-6s t0 %.3f ms (slowest thread compute %.3f ms)" % (n, x[3][:28], x[4], x[5], x[6], x[7], v[0] / 1000, v[1] / 1000))
+PYEOF
+    done
+  done
+  for n in 8 72; do
+    /usr/bin/time -f "%F %R %e" -o $D/t$n env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 2400 $BENCH -p 0 -n $n -d 131072 -ub 1024 -r 1 --no-warmup -o jsonl > $D/j$n 2>/dev/null
+  done
+  python3 - $D <<'PYEOF'
+import sys, json
+d = sys.argv[1]
+f = {n: [float(v) for v in open(f"{d}/t{n}").read().split()[-3:]] for n in (8, 72)}
+ts = {n: [json.loads(l)['avg_ts'] for l in open(f"{d}/j{n}") if l.startswith('{')] for n in (8, 72)}
+print("   d131072: major faults -n 8 %d, -n 72 %d -> %.1f major faults per decode token (minor %.1f); tg8 %s tg72 %s tok/s"
+      % (f[8][0], f[72][0], (f[72][0] - f[8][0]) / 64, (f[72][1] - f[8][1]) / 64, ts[8], ts[72]))
+PYEOF
+  r=$(env LLAMA_PREFETCH=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 2400 $BENCH -p 0 -n 64 -d 131072 -ub 1024 -r 1 --no-warmup -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]")
+  echo "   tg64 @ d131072 with LLAMA_PREFETCH=1: ${r:-failed} tok/s"
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
