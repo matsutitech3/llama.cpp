@@ -1169,6 +1169,22 @@ private:
     int64_t t_last_load_progress_ms = 0;
 
     void destroy() {
+        // persistent SSD prompt cache: the idle slots' contexts go into the cache before the contexts are freed, so they
+        // are on disk at the next launch (the cache writes its RAM entries to disk when it is destroyed). A slot still
+        // generating is left out: its token list can run ahead of its memory
+        if (prompt_cache && prompt_cache->disk_persist && ctx_tgt) {
+            int n_saved = 0;
+            for (auto & slot : slots) {
+                if (!slot.is_processing() && slot.prompt_save(*prompt_cache)) {
+                    n_saved++;
+                }
+            }
+            if (n_saved > 0) {
+                prompt_cache->update();
+                SRV_INF("prompt cache: %d idle slot context(s) saved for the next launch\n", n_saved);
+            }
+        }
+
         spec.reset();
         spec_init.reset();
 
