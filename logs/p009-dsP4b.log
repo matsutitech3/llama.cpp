@@ -1,0 +1,35 @@
+== node fx00.cloud.r-ccs.riken.jp part dsP4b commit a9648f0f8 pipe-node PIPE_LOG per-chunk compute; dsP4b: PIPE_SEQS=2 prefill slowd
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 350G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_15:42:35 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 872046 s ago)
+== stage: untimed load took 43 s
+== PIPE_SEQS=2, link verbs
+   RESULT stages 2, sequences 2: prefill 4096 tokens 3861.2 ms (1060.8 tok/s, end to end), decode 44.37 ms per step, 45.1 tok/s over the 2 sequences (8 steps)
+   STEP stage 0 seq 0 pos 0 n 1024: compute 827.4 ms (at 828.5 ms)
+   STEP stage 0 seq 0 pos 1024 n 1024: compute 650.0 ms (at 1491.1 ms)
+   STEP stage 0 seq 1 pos 0 n 1024: compute 572.7 ms (at 2072.5 ms)
+   STEP stage 0 seq 1 pos 1024 n 1024: compute 592.7 ms (at 2674.0 ms)
+   STAGE 1: compute 3147.8 ms, wait 950.9 ms, held up by send 0.0 ms; link busy 0.2 ms for 0.0 MB (0.00 GB/s)
+   STAGE 0: compute 2834.9 ms, wait 1341.4 ms, held up by send 23.4 ms; link busy 19.6 ms for 134.8 MB (6.89 GB/s)
+   STEP stage 1 seq 0 pos 0 n 1024: compute 762.2 ms (at 1632.4 ms)
+   STEP stage 1 seq 0 pos 1024 n 1024: compute 1034.6 ms (at 2679.4 ms)
+   STEP stage 1 seq 1 pos 0 n 1024: compute 566.7 ms (at 3263.5 ms)
+   STEP stage 1 seq 1 pos 1024 n 1024: compute 580.6 ms (at 3856.5 ms)
+== PIPE_SEQS=2, link tcp
+   RESULT stages 2, sequences 2: prefill 4096 tokens 5017.3 ms (816.4 tok/s, end to end), decode 44.06 ms per step, 45.4 tok/s over the 2 sequences (8 steps)
+   STEP stage 0 seq 0 pos 0 n 1024: compute 828.5 ms (at 829.6 ms)
+   STEP stage 0 seq 0 pos 1024 n 1024: compute 689.8 ms (at 1531.9 ms)
+   STEP stage 0 seq 1 pos 0 n 1024: compute 574.1 ms (at 2114.4 ms)
+   STEP stage 0 seq 1 pos 1024 n 1024: compute 637.1 ms (at 2760.1 ms)
+   STAGE 0: compute 2913.4 ms, wait 2416.0 ms, held up by send 23.5 ms; link busy 3270.4 ms for 134.8 MB (0.04 GB/s)
+   STAGE 1: compute 2777.0 ms, wait 2474.0 ms, held up by send 0.0 ms; link busy 1.3 ms for 0.0 MB (0.00 GB/s)
+   STEP stage 1 seq 0 pos 0 n 1024: compute 815.2 ms (at 2080.0 ms)
+   STEP stage 1 seq 0 pos 1024 n 1024: compute 601.1 ms (at 3263.5 ms)
+   STEP stage 1 seq 1 pos 0 n 1024: compute 571.2 ms (at 4132.3 ms)
+   STEP stage 1 seq 1 pos 1024 n 1024: compute 586.3 ms (at 5012.4 ms)
+== done
