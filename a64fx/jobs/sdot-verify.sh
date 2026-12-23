@@ -2220,6 +2220,35 @@ dsP4c)
     done
     rm -rf $D
   fi ;;
+dsP4d)
+  # Why decode on 4 stages reaches only half the ideal rate (p011, 4 sequences: 9.77 ms per token against ~5.6 ideal). Per decode
+  # step on each stage (PIPE_LOG=2): batch prep, llama_process, rows out, and the idle gap before the next step; the one-node
+  # reference the same way. 4 nodes, cuts 10/20/30, 4 sequences, 64 steps                                                ~25 min
+  if [ -x $B/pipe-node ]; then
+    D=$HOME/dsp4d-$$; mkdir -p $D
+    cat README.md docs/*.md 2>/dev/null | head -c 40000 > $D/p.txt
+    H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}
+    srun -N 1 -n 1 -w $H1 env GGML_SDOT_NUMA_MOVE=1 PIPE_SEQS=4 PIPE_LOG=2 timeout -s KILL 1500 $B/pipe-node $M - 2048 64 48 1024 $D/p.txt > $D/ref 2> $D/ref.err
+    srun -N 4 --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_SEQS=4 PIPE_LOG=2 PIPE_LINK=verbs PIPE_HOSTS=$H timeout -s KILL 1500 $B/pipe-node $M 10,20,30 2048 64 48 1024 $D/p.txt > $D/pipe 2> $D/pipe.err
+    grep RESULT $D/ref | sed 's/^/   one node:   /'; grep RESULT $D/pipe | sed 's/^/   four nodes: /'
+    python3 - $D/ref.err $D/pipe.err <<'PYEOF'
+import sys, re, collections
+for f, lab in ((sys.argv[1], "one node"), (sys.argv[2], "four nodes")):
+    st = collections.defaultdict(list)
+    for l in open(f):
+        m = re.match(r"DSTEP stage (\d+) seq (\d+) step (\d+): prep ([\d.]+) compute ([\d.]+) out ([\d.]+) at ([\d.]+)", l)
+        if m and int(m.group(3)) >= 8: st[int(m.group(1))].append(tuple(float(x) for x in m.groups()[3:]))
+    for s in sorted(st):
+        v = sorted(st[s], key=lambda x: x[3])
+        n = len(v); pr = sum(x[0] for x in v) / n; co = sum(x[1] for x in v) / n; ou = sum(x[2] for x in v) / n
+        span = (v[-1][3] - v[0][3]) / max(1, n - 1)   # time between consecutive decode steps on this stage
+        print("   %-10s stage %d: %3d steps | prep %.3f  compute %.3f  out %.3f ms | one step every %.3f ms -> busy %.0f%%, idle %.3f ms per step"
+              % (lab, s, n, pr, co, ou, span, 100 * (pr + co + ou) / span if span else 0, span - pr - co - ou))
+PYEOF
+    grep TOK $D/pipe | sort -k2,2n -k3,3n > $D/a; grep TOK $D/ref | sort -k2,2n -k3,3n > $D/b
+    cmp -s $D/a $D/b && echo "   tokens and logits hashes: IDENTICAL ($(wc -l < $D/a) lines)" || echo "   tokens/hashes differ"
+    rm -rf $D
+  fi ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

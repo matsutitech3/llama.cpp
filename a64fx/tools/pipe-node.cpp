@@ -304,6 +304,7 @@ int main(int argc, char ** argv) {
     std::vector<float> rows; std::vector<llama_token> tok;
     // one batch through this stage: decode, then pass it on (rows to the next stage, or the greedy token back to stage 0)
     auto step = [&](const hdr & h, const llama_token * toks, const float * in_rows) -> llama_token {
+        const double t_prep0 = now_ms();   // batch building (and the state rows) before llama_process
         llama_batch_ext_clear(b);
         for (int i = 0; i < h.n; i++) {
             const int idx = llama_batch_ext_add_token(b, h.seq, toks[i]);
@@ -314,7 +315,9 @@ int main(int argc, char ** argv) {
         double t0 = now_ms();
         if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, b) != 0) { fprintf(stderr, "stage %d decode failed\n", s); exit(1); }
         t_comp += now_ms() - t0;
-        static const bool plog = getenv("PIPE_LOG") && atoi(getenv("PIPE_LOG")) != 0;
+        static const int plog_lv = getenv("PIPE_LOG") ? atoi(getenv("PIPE_LOG")) : 0;
+        const bool plog = plog_lv > 0;
+        const double t_c1 = now_ms(), t_c0 = t0;
         if (plog && h.n > 1) fprintf(stderr, "STEP stage %d seq %d pos %d n %d: compute %.1f ms (at %.1f ms)\n", s, h.seq, h.pos0, h.n, now_ms() - t0, now_ms() - T00);
         if (!last) {
             rows.resize((size_t) h.n * n_embd_out);
@@ -323,12 +326,15 @@ int main(int argc, char ** argv) {
             tx.put(pack(std::make_pair((const void *) &h, sizeof h), std::make_pair((const void *) toks, sizeof(int32_t) * h.n),
                         std::make_pair((const void *) rows.data(), sizeof(float) * rows.size())));
             t_send += now_ms() - t0; bytes_out += sizeof(float) * rows.size();   // t_send: time the stage was held up by sending
+            // PIPE_LOG=2: one line per decode step: compute, then the stream rows out (extract + hand to the link), ms
+            if (plog_lv >= 2 && h.n == 1) fprintf(stderr, "DSTEP stage %d seq %d step %d: prep %.3f compute %.3f out %.3f at %.3f\n", s, h.seq, h.step, t_c0 - t_prep0, t_c1 - t_c0, now_ms() - t_c1, t_c0 - T00);
             return -1;
         }
         const float * lg = llama_get_logits_ith(ctx, h.n - 1);
         const llama_token t = (llama_token) (std::max_element(lg, lg + n_vocab) - lg);
         if (h.step < -1) return t;   // a prompt chunk before the last: nothing to report or send back
         printf("TOK %d %d %d %016llx\n", h.seq, h.step, t, (unsigned long long) fnv(lg, n_vocab));
+        if (plog_lv >= 2 && h.n == 1) fprintf(stderr, "DSTEP stage %d seq %d step %d: prep %.3f compute %.3f out %.3f at %.3f\n", s, h.seq, h.step, t_c0 - t_prep0, t_c1 - t_c0, now_ms() - t_c1, t_c0 - T00);
         if (S > 1) { hdr r = { 2, 1, 0, h.step, h.seq, 0 }; tx.put(pack(std::make_pair((const void *) &r, sizeof r), std::make_pair((const void *) &t, sizeof t))); }
         return t;
     };
