@@ -1,0 +1,36 @@
+== node fx02.cloud.r-ccs.riken.jp part dsP3 commit 69d91558c pipe-node: async sender thread (at most two messages in flight); dsP3 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx02-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_20:48:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_09:18:29 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-1ac-770a8b080-6b247bc5-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 662389 s ago)
+== stage: untimed load took 43 s
+   if: lo 127.0.0.1/8
+   if: eno1 10.129.1.2/18
+   if: ib0 10.129.65.2/18
+   nodes: fx02,fx20   IPoIB: 10.129.65.2,10.129.65.20
+   reference (one node): RESULT stages 1: prefill 4096 tokens 5988.1 ms (684.0 tok/s, end to end), decode 20.33 ms/token (end to end, 32 tokens)
+== two nodes, cut 20, link ib, n_batch 1024
+   err: connect to 10.129.65.2:29400 failed
+   err: connect to 10.129.65.20:29401 failed
+   err: srun: error: fx20: task 1: Exited with exit code 1
+   err: srun: error: fx02: task 0: Exited with exit code 1
+   tokens/hashes differ from the reference: 0 lines
+      0a1,33
+      > TOK -1 523 a82058f6ea6c8061
+      > TOK 0 8 831ac07a73f4d8f1
+      > TOK 1 271 2d19d6ae5288da9a
+      > TOK 2 71093 a0e3babee27462f4
+      > TOK 3 10504 f094e78f8d200974
+== two nodes, cut 20, link ib, n_batch 512
+   err: connect to 10.129.65.20:29401 failed
+   err: srun: error: fx02: task 0: Exited with exit code 1
+   err: connect to 10.129.65.2:29400 failed
+   err: srun: error: fx20: task 1: Exited with exit code 1
+   greedy tokens vs reference: 0/33 same (n_batch 512: other prefill sums)
+== two nodes, cut 20, link eth, n_batch 1024
+   RESULT stages 2: prefill 4096 tokens 6361.8 ms (643.8 tok/s, end to end), decode 21.59 ms/token (end to end, 32 tokens)
+   STAGE 0: compute 3137.6 ms, wait 3879.7 ms, held up by send 19.9 ms; link busy 4245.5 ms for 135.3 MB (0.03 GB/s)
+   STAGE 1: compute 4404.4 ms, wait 2439.5 ms, held up by send 0.0 ms; link busy 4.4 ms for 0.0 MB (0.00 GB/s)
+   tokens and logits hashes: IDENTICAL to the reference (33 steps)
+== done
