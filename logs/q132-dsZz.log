@@ -1,0 +1,14 @@
+== node fx10.cloud.r-ccs.riken.jp part dsZz commit 8d23146 pipequeue: p002 dsP2 (pipeline P1 stage equality on a64fx-pipe 21f5be205
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx10-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:47:12 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 687575 s ago)
+== stage: untimed load took 44 s
+   test-topk: 27 OK, 0 FAIL
+   test-li: ALL OK 
+   decode @ d4096 DEC4+PSCAN=1: 11.44 ms per token | LIGHTNING_INDEXER 0.18 ms, TOP_K 0.26 ms, FA 0.77 ms
+   decode @ d4096 DEC4+PSCAN=0: 11.38 ms per token | LIGHTNING_INDEXER 0.16 ms, TOP_K 0.26 ms, FA 0.77 ms
+   decode @ d131072 DEC4+PSCAN=1: 15.15 ms per token | LIGHTNING_INDEXER 1.41 ms, TOP_K 0.68 ms, FA 0.87 ms
+   decode @ d131072 DEC4+PSCAN=0: 15.10 ms per token | LIGHTNING_INDEXER 0.87 ms, TOP_K 0.81 ms, FA 0.88 ms
+   greedy continuation (d~3k): identical
+== done
