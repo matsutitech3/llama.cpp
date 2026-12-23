@@ -1,0 +1,22 @@
+== node fx02.cloud.r-ccs.riken.jp part dsZz9w commit a770dcd pipequeue: p011 dsP4c@4 (four-stage pipeline)
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx02-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_20:48:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_09:18:29 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-1ac-770a8b080-6b247bc5-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 695845 s ago)
+== stage: untimed load took 42 s
+   swap devices: /dev/dm-1 16752576 KiB;   swappiness 10
+   tg128 @ d131072: 49.13 tok/s, 284 samples (columns: t, majflt, VmSwap, RssAnon, RssFile KiB, pswpin, pswpout, pgmajfault, SwapFree)
+     t -6 s: majflt     0/s | VmSwap     9856 RssAnon 25746688 RssFile   13952 MB*1024 | pswpin      0/s pswpout      0/s | SwapFree 16383936 KiB
+     t -5 s: majflt     0/s | VmSwap     9856 RssAnon 25746688 RssFile   13952 MB*1024 | pswpin      0/s pswpout      0/s | SwapFree 16383936 KiB
+     t -4 s: majflt     0/s | VmSwap     9856 RssAnon 25746688 RssFile   13952 MB*1024 | pswpin      0/s pswpout      0/s | SwapFree 16383936 KiB
+     t -3 s: majflt     0/s | VmSwap   154624 RssAnon 28346944 RssFile    9472 MB*1024 | pswpin      0/s pswpout   2923/s | SwapFree 16162752 KiB
+     t -2 s: majflt   969/s | VmSwap  1892352 RssAnon 27212800 RssFile    8896 MB*1024 | pswpin   6673/s pswpout  33732/s | SwapFree 14450624 KiB
+     t -1 s: majflt  1997/s | VmSwap   838976 RssAnon 28266176 RssFile    9216 MB*1024 | pswpin  13374/s pswpout    821/s | SwapFree 15425472 KiB
+     t +0 s: majflt  2672/s | VmSwap   992832 RssAnon 28113088 RssFile   12160 MB*1024 | pswpin   1562/s pswpout   3370/s | SwapFree 15368128 KiB
+     t +1 s: majflt   879/s | VmSwap   938432 RssAnon 28167488 RssFile   12224 MB*1024 | pswpin    937/s pswpout      0/s | SwapFree 15429568 KiB
+     t +2 s: majflt   478/s | VmSwap   976640 RssAnon 22246208 RssFile    9600 MB*1024 | pswpin    505/s pswpout    964/s | SwapFree 15396800 KiB
+     t +3 s: majflt     2/s | VmSwap   976640 RssAnon  3010560 RssFile    9728 MB*1024 | pswpin      0/s pswpout      0/s | SwapFree 15396800 KiB
+   whole run: pswpout 44120 pages, pswpin 25046 pages, peak VmSwap 1892352 KiB
+   GGML_CPU_WORK_MB=1024: work buffer allocations: 1, last: ggml-cpu: work buffer allocated 1024.0 MiB (locked)
+== done
