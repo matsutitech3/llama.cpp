@@ -1,0 +1,25 @@
+== node fx02.cloud.r-ccs.riken.jp part dsZz8x commit 7d0dd83 q140: text lock never ran in llama-bench (gated on use_mlock; Rss of the
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx02-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_20:48:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_09:18:29 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-1ac-770a8b080-6b247bc5-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 680577 s ago)
+== stage: untimed load took 44 s
+   LLAMA_MLOCK_TEXT=0:   VmLck at exit-time sample: see Mlocked
+   tg128 @ d131072: 60.19 tok/s, 267 snapshots
+   largest fault second: 2015 major faults; file mappings by Rss gain over +-3 s around it (KiB):
+         -4864  now         0  /hs/work0/home/users/satoshi.matsuoka/llama-sdot/build-sdot/bin/llama-bench
+         -3136  now         0  /[aio]
+         -1472  now         0  /usr/lib64/libstdc++.so.6.0.25
+         -1344  now         0  /usr/lib64/libc-2.28.so
+         -1152  now         0  /usr/lib64/libomp.so
+          -576  now         0  /usr/lib64/libm-2.28.so
+          -512  now         0  /usr/lib64/libnl-route-3.so.200.26.0
+          -320  now         0  /usr/lib64/ld-2.28.so
+   file mappings with the largest Rss drop from the first snapshot to the one before the stall (evicted during the fill):
+         -4160  /hs/work0/home/users/satoshi.matsuoka/llama-sdot/build-sdot/bin/llama-bench
+           -64  /hs/work0/home/users/satoshi.matsuoka/models/Qwen4-35B-A3B-Q4_G64.gguf
+            +0  /usr/lib64/libstdc++.so.6.0.25
+            +0  /usr/lib64/libdl-2.28.so
+            +0  /usr/lib64/libnl-3.so.200.26.0
+== done

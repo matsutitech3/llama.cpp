@@ -1,0 +1,28 @@
+== node fx00.cloud.r-ccs.riken.jp part dsZz8 commit 7d0dd83 q140: text lock never ran in llama-bench (gated on use_mlock; Rss of the
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 350G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_15:42:35 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 871697 s ago)
+== stage: untimed load took 43 s
+   LLAMA_MLOCK_TEXT=1: locked 26 code/rodata mappings of the program and its libraries (19.2 MiB)  VmLck at exit-time sample: see Mlocked
+   tg128 @ d131072: 57.83 tok/s, 267 snapshots
+   largest fault second: 2449 major faults; file mappings by Rss gain over +-3 s around it (KiB):
+          -128  now        64  /usr/lib64/libarcher.so
+           -64  now       768  /usr/lib64/libm-2.28.so
+           -64  now       128  /usr/lib64/librt-2.28.so
+           -64  now       128  /usr/lib64/libdl-2.28.so
+           -64  now       640  /usr/lib64/libnl-route-3.so.200.26.0
+           -64  now       192  /usr/lib64/libibverbs.so.1.14.54.0
+           -64  now       192  /usr/lib64/libgcc_s-8-20210514.so.1
+           -64  now       192  /usr/lib64/libnl-3.so.200.26.0
+   file mappings with the largest Rss drop from the first snapshot to the one before the stall (evicted during the fill):
+         -4032  /hs/work0/home/users/satoshi.matsuoka/llama-sdot/build-sdot/bin/llama-bench
+           -64  /usr/lib64/libdl-2.28.so
+           -64  /usr/lib64/libnl-3.so.200.26.0
+           -64  /usr/lib64/ld-2.28.so
+           -64  /hs/work0/home/users/satoshi.matsuoka/models/Qwen4-35B-A3B-Q4_G64.gguf
+== done
