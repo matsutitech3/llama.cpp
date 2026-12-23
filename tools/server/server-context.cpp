@@ -367,6 +367,11 @@ struct server_slot {
         SRV_TRC(" - saving prompt with length %d, total state size = %.3f MiB (draft: %.3f MiB)\n",
                 (int) prompt.tokens.size(), cur_size / (1024.0 * 1024.0), cur_size_dft / (1024.0 * 1024.0));
 
+        if (prompt_cache.direct_wanted(cur_size)) {
+            // over the RAM limit: straight to the persistent SSD tier, no heap copy (a64fx fork)
+            return prompt_cache.save_direct(prompt, ctx_tgt, ctx_dft, id, cur_size_tgt, cur_size_dft);
+        }
+
         auto * cur = prompt_cache.alloc(prompt, cur_size_tgt, cur_size_dft);
         if (cur == nullptr) {
             return false;

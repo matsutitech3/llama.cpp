@@ -2105,6 +2105,46 @@ dsZz10)
   grep -E "ggml-alloc|ggml-cpu: work|failed to mlock|mlock" $D/e | head -n 30 | sed 's/^/   /'
   echo "   tg16: $(python3 -c "import json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in open('$D/j') if l.startswith('{')]")"
   rm -rf $D ;;
+dsZy2)
+  # Long prompts in the persistent SSD prompt cache: a state over the RAM limit (1 GiB, ~30k tokens) is written straight to an SSD
+  # file through a shared mapping (no heap copy) instead of being skipped. Launch 1: conversation L of ~100k tokens, then
+  # SIGTERM (the idle slot is saved at shutdown: should take the direct path). Launch 2: L + a follow-up (should restore
+  # ~100k tokens from the SSD instead of a full prefill), and the swap counters over both launches                      ~35 min
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
+  D=/tmp/dszy2-$$; PC=$LLAMA_STAGE_DIR/pcache-direct; mkdir -p $D; rm -rf $PC; mkdir -p $PC
+  cat docs/*.md docs/*/*.md src/*.cpp src/*.h common/*.cpp ggml/src/*.c ggml/src/ggml-cpu/*.c ggml/src/ggml-cpu/*.cpp tools/server/*.cpp 2>/dev/null > $D/corpus.txt
+  port=18913
+  start() { (exec env GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 LLAMA_CACHE_DISK=$PC LLAMA_CACHE_DISK_MIB=65536 $B/bin/llama-server -m $M $PIN -lm mlock -c 196608 -b 2048 -ub 1024 --parallel 4 --cont-batching --kv-unified --cache-ram 1024 --ctx-checkpoints 4 --host 127.0.0.1 --port $port) > $1 2>&1 &
+    spid=$!; for t in $(seq 1 600); do curl -s 127.0.0.1:$port/health 2>/dev/null | grep -q ok && break; sleep 1; done; }
+  cat > $D/drv.py <<'PYEOF'
+import sys, json, time, urllib.request
+port, d, phase = sys.argv[1], sys.argv[2], sys.argv[3]
+corpus = open(f"{d}/corpus.txt", errors="ignore").read()
+def ask(tag, prompt, n=32):
+    body = json.dumps({"prompt": prompt, "n_predict": n, "temperature": 0, "cache_prompt": True}).encode()
+    t0 = time.time()
+    r = urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/completion", body, {"Content-Type": "application/json"}), timeout=3600)
+    j = json.loads(r.read()); tm = j.get("timings", {})
+    print("   %-10s prompt %6d (cached %6s) processed %6d in %7.2f s | wall %6.1f s" % (tag, j.get("tokens_evaluated", 0), tm.get("cache_n", "-"),
+          tm.get("prompt_n", 0), tm.get("prompt_ms", 0) / 1000, time.time() - t0), flush=True)
+    return j.get("content", "")
+L = "Read the following material and answer the question after it.\n\n" + corpus[:340000] + "\n\nQuestion 1: summarize.\nAnswer:"
+if phase == "1":
+    L += ask("L turn 1", L); open(f"{d}/L.txt", "w").write(L)
+else:
+    L = open(f"{d}/L.txt").read()
+    ask("L turn 2", L + "\n\nQuestion 2: what is missing?\nAnswer:")
+PYEOF
+  sw0=$(awk '/^pswpout /{print $2}' /proc/vmstat)
+  start $D/srv1.log; python3 $D/drv.py $port $D 1
+  kill -TERM $spid; wait $spid 2>/dev/null
+  grep -E "straight to SSD|direct write|idle slot|exceeds cache size" $D/srv1.log | sed 's/^.*prompt cache/   srv1: prompt cache/' | head -n 4
+  ls -la $PC | grep -c "pc-.*\.bin" | sed 's/^/   files on SSD: /'
+  start $D/srv2.log; python3 $D/drv.py $port $D 2
+  kill -TERM $spid; wait $spid 2>/dev/null
+  grep -E "SSD tier opened|restored|hash" $D/srv2.log | head -n 4 | cut -c1-160 | sed 's/^/   srv2: /'
+  echo "   pages swapped out over both launches: $(( $(awk '/^pswpout /{print $2}' /proc/vmstat) - sw0 ))"
+  rm -rf $D $PC ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

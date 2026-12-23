@@ -353,6 +353,79 @@ size_t server_prompt_cache::n_tokens() const {
     return res;
 }
 
+bool server_prompt_cache::save_direct(const server_prompt & prompt, llama_context * ctx_tgt, llama_context * ctx_dft, int32_t id_slot,
+                                      size_t size_main, size_t size_drft) {
+    // long prompts: q145 found that a heap copy of a whole state (4.6 GB at 131k, llama-bench) beside the locked KV swaps; the RAM
+    // tier skipped such states, so prompts beyond ~30k tokens (1 GiB at ~35 KB/token) were never cached. Here the state is
+    // written into a shared mapping of its file: page-cache pages that writeback cleans, not anonymous memory
+    const llama_tokens & toks = prompt.tokens.get_tokens();
+    if (!prompt.lora.empty() || toks.empty()) return false;
+    for (const llama_token t : toks) if (t == LLAMA_TOKEN_NULL) return false;
+    const size_t need = size_main + size_drft;
+    if (need == 0 || need > disk_limit) return false;
+    // already cached (same tokens), or cached prompts this one contains: as alloc()
+    for (auto it = states.begin(); it != states.end();) {
+        const int len = it->prompt.tokens.get_common_prefix(prompt.tokens);
+        if (len == (int) prompt.tokens.size() && len == (int) it->prompt.tokens.size()) return true;   // the same prompt is there
+        if (len == (int) it->prompt.tokens.size() && it->prompt.lora.empty()) {
+            if (it->on_disk()) { unlink(it->disk_path.c_str()); disk_used -= it->disk_main + it->disk_drft; }
+            it = states.erase(it);
+        } else ++it;
+    }
+    while (disk_used + need > disk_limit) {   // room on disk: the oldest files go first
+        auto jt = states.begin();
+        while (jt != states.end() && !jt->on_disk()) ++jt;
+        if (jt == states.end()) return false;
+        unlink(jt->disk_path.c_str()); disk_used -= jt->disk_main + jt->disk_drft; states.erase(jt);
+    }
+    const int64_t t0 = ggml_time_us();
+    pc_file_header h; memset(&h, 0, sizeof(h));
+    memcpy(h.magic, "LLPCACHE", 8); h.version = 1; h.n_tokens = (uint32_t) toks.size(); h.fingerprint = disk_fp;
+    h.main_bytes = size_main; h.drft_bytes = size_drft;
+    h.data_off = (sizeof(h) + sizeof(llama_token) * toks.size() + 4095) & ~(uint64_t) 4095;
+    char tnm[96]; snprintf(tnm, sizeof(tnm), "pc-direct-%ld-%lld.tmp", (long) getpid(), (long long) t0);
+    const std::string tmp = disk_dir + "/" + tnm;
+    const int fd = open(tmp.c_str(), O_RDWR | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) return false;
+    const size_t flen = h.data_off + need;
+    bool ok = ftruncate(fd, (off_t) flen) == 0;
+    uint8_t * m = nullptr;
+    if (ok) { void * p = mmap(nullptr, flen, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); ok = p != MAP_FAILED; if (ok) m = (uint8_t *) p; }
+    if (ok) {
+        const size_t n1 = llama_state_seq_get_data_ext(ctx_tgt, m + h.data_off, size_main, id_slot, LLAMA_STATE_SEQ_FLAGS_NONE);
+        const size_t n2 = ctx_dft && size_drft ? llama_state_seq_get_data_ext(ctx_dft, m + h.data_off + size_main, size_drft, id_slot, LLAMA_STATE_SEQ_FLAGS_NONE) : 0;
+        ok = n1 == size_main && n2 == size_drft;
+    }
+    if (ok) {
+        h.data_hash = pc_hash2(m + h.data_off, size_main, m + h.data_off + size_main, size_drft);
+        h.header_hash = pc_header_hash(h, toks.data());
+        memcpy(m, &h, sizeof(h));
+        memcpy(m + sizeof(h), toks.data(), sizeof(llama_token) * toks.size());
+        ok = msync(m, flen, MS_SYNC) == 0;   // the data is on the device before the name points at it
+    }
+    if (m) munmap(m, flen);
+    ok = ok && fsync(fd) == 0;
+    ok = close(fd) == 0 && ok;
+    char nm[64]; snprintf(nm, sizeof(nm), "pc-%016llx.bin", (unsigned long long) (h.data_hash ^ h.header_hash));
+    const std::string path = disk_dir + "/" + nm;
+    ok = ok && rename(tmp.c_str(), path.c_str()) == 0;
+    if (!ok) {
+        SRV_WRN(" - prompt cache: direct write of %d tokens (%.1f MiB) failed\n", (int) toks.size(), need / 1048576.0);
+        unlink(tmp.c_str());
+        return false;
+    }
+    pc_fsync_dir(disk_dir);
+    states.emplace_back();
+    server_prompt_cache_state & e = states.back();
+    e.prompt.tokens = prompt.tokens.clone();
+    e.prompt.lora   = prompt.lora;
+    e.disk_path = path; e.disk_main = size_main; e.disk_drft = size_drft; e.disk_off = h.data_off; e.disk_hash = h.data_hash;
+    disk_used += need;
+    SRV_INF(" - prompt cache: %d tokens (%.1f MiB, over the RAM limit) written straight to SSD in %.2f s (%.0f MiB on SSD)\n",
+            (int) toks.size(), need / 1048576.0, (ggml_time_us() - t0) / 1e6, disk_used / 1048576.0);
+    return true;
+}
+
 server_prompt_cache_state * server_prompt_cache::alloc(const server_prompt & prompt, size_t state_size_tgt, size_t state_size_dft) {
     // first check if the current state is contained fully in the cache
     for (auto it = states.begin(); it != states.end(); ++it) {
