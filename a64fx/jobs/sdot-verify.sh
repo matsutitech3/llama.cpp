@@ -2198,6 +2198,28 @@ dsZz10)
   grep -E "ggml-alloc|ggml-cpu: work|failed to mlock|mlock" $D/e | head -n 30 | sed 's/^/   /'
   echo "   tg16: $(python3 -c "import json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in open('$D/j') if l.startswith('{')]")"
   rm -rf $D ;;
+dsP4c)
+  # Four stages on four nodes (run with @4): cuts 10,20,30, verbs ring, PIPE_SEQS 1, 2 and 4, 2048-token prompts, 64 steps, each
+  # against a one-node reference with the same PIPE_SEQS (tokens and logits hashes)                                       ~45 min
+  if [ -x $B/pipe-node ]; then
+    D=$HOME/dsp4c-$$; mkdir -p $D
+    cat README.md docs/*.md 2>/dev/null | head -c 40000 > $D/p.txt
+    H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}
+    echo "   nodes: $H"
+    for P in 1 2 4; do
+      srun -N 1 -n 1 -w $H1 env GGML_SDOT_NUMA_MOVE=1 PIPE_SEQS=$P timeout -s KILL 1500 $B/pipe-node $M - 2048 64 48 1024 $D/p.txt > $D/ref 2> $D/ref.err
+      srun -N 4 --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_SEQS=$P PIPE_LINK=verbs PIPE_HOSTS=$H timeout -s KILL 1500 $B/pipe-node $M 10,20,30 2048 64 48 1024 $D/p.txt > $D/pipe 2> $D/pipe.err
+      echo "== PIPE_SEQS=$P"
+      grep RESULT $D/ref | sed 's/^/   one node:   /'
+      grep RESULT $D/pipe | sed 's/^/   four nodes: /'
+      grep -hE "^STAGE" $D/pipe.err | sort | sed 's/^/   /'
+      grep -hE "GGML_ASSERT|failed|error" $D/pipe.err $D/ref.err | head -n 4 | sed 's/^/   err: /'
+      grep TOK $D/pipe | sort -k2,2n -k3,3n > $D/a; grep TOK $D/ref | sort -k2,2n -k3,3n > $D/b
+      if [ -s $D/a ] && cmp -s $D/a $D/b; then echo "   tokens and logits hashes: IDENTICAL to the one-node run ($(wc -l < $D/a) lines)"
+      else echo "   differ from the one-node run: $(diff $D/a $D/b | grep -c '^<') lines"; fi
+    done
+    rm -rf $D
+  fi ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
