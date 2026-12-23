@@ -1,0 +1,38 @@
+== node fx01.cloud.r-ccs.riken.jp part dsZz5 commit f7ada3d pipequeue: p005 dsP3@2 (IPoIB + async sends, a64fx-pipe 69d91558c)
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx01-root xfs, free 371G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_23:27:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-100001e1-770a8b080-6b216009-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 824881 s ago)
+== stage: untimed load took 42 s
+   test-li: 9 in-place cases identical, ALL OK 
+   LI_BENCH in-place D=128 H=4 T=1 sel=1000 nth=1: 126.7 us per call
+   LI_BENCH gather+indexer D=128 H=4 T=1 sel=1000 nth=1: 152.1 us per call
+   LI_BENCH in-place D=128 H=4 T=3 sel=517 nth=1: 198.3 us per call
+   LI_BENCH gather+indexer D=128 H=4 T=3 sel=517 nth=1: 187.9 us per call
+   LI_BENCH in-place D=128 H=8 T=2 sel=700 nth=1: 177.2 us per call
+   LI_BENCH gather+indexer D=128 H=8 T=2 sel=700 nth=1: 177.7 us per call
+   LI_BENCH in-place D=128 H=4 T=1 sel=1000 nth=7: 43.4 us per call
+   LI_BENCH gather+indexer D=128 H=4 T=1 sel=1000 nth=7: 50.6 us per call
+   LI_BENCH in-place D=128 H=4 T=3 sel=517 nth=7: 59.5 us per call
+   LI_BENCH gather+indexer D=128 H=4 T=3 sel=517 nth=7: 61.3 us per call
+   LI_BENCH in-place D=128 H=8 T=2 sel=700 nth=7: 56.0 us per call
+   LI_BENCH gather+indexer D=128 H=8 T=2 sel=700 nth=7: 60.3 us per call
+   LI_BENCH in-place D=128 H=4 T=1 sel=1000 nth=48: 46.9 us per call
+   LI_BENCH gather+indexer D=128 H=4 T=1 sel=1000 nth=48: 50.1 us per call
+   LI_BENCH in-place D=128 H=4 T=3 sel=517 nth=48: 47.0 us per call
+   LI_BENCH gather+indexer D=128 H=4 T=3 sel=517 nth=48: 53.2 us per call
+   LI_BENCH in-place D=128 H=8 T=2 sel=700 nth=48: 48.2 us per call
+   LI_BENCH gather+indexer D=128 H=8 T=2 sel=700 nth=48: 55.4 us per call
+   LI_BENCH in-place D=128 H=4 T=1 sel=32832 nth=48: 190.1 us per call
+   LI_BENCH gather+indexer D=128 H=4 T=1 sel=32832 nth=48: 260.0 us per call
+   tg64 @ d4096 LLAMA_LI_IND_MAX=8: 41.88 tok/s
+   tg64 @ d4096 LLAMA_LI_IND_MAX=0: 91.06 tok/s
+   tg64 @ d131072 LLAMA_LI_IND_MAX=8: 56.22 tok/s
+   tg64 @ d131072 LLAMA_LI_IND_MAX=0: 65.17 tok/s
+   d131072 graph +7 LLAMA_LI_IND_MAX=8: span 13.63 ms | GET_ROWS 0.64, LIGHTNING_INDEXER 1.68, TOP_K 0.87, FA 0.90 ms
+   d131072 graph +7 LLAMA_LI_IND_MAX=0: span 14.95 ms | GET_ROWS 2.30, LIGHTNING_INDEXER 0.86, TOP_K 0.91, FA 0.88 ms
+   greedy continuation: identical on vs off
+== done
