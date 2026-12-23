@@ -1,0 +1,26 @@
+== node fx01.cloud.r-ccs.riken.jp part dsP3 commit 529004b1e Merge a64fx-base d3cce8013 into a64fx-pipe
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx01-root xfs, free 371G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_23:27:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-100001e1-770a8b080-6b216009-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 818018 s ago)
+== stage: untimed load took 44 s
+   nodes: fx01,fx30
+   reference (one node): RESULT stages 1: prefill 4096 tokens 5652.9 ms (724.6 tok/s, end to end), decode 20.53 ms/token (end to end, 32 tokens)
+== two nodes, cut 20, n_batch 1024
+   RESULT stages 2: prefill 4096 tokens 5630.1 ms (727.5 tok/s, end to end), decode 21.31 ms/token (end to end, 32 tokens)
+   stage 0/2 on fx01: layers [0, 20), ring up
+   stage 1/2 on fx30: layers [20, -1), ring up
+   STAGE 1: compute 3800.1 ms, wait 2303.5 ms, send 0.0 ms (0.0 MB out, 0.00 GB/s while sending)
+   STAGE 0: compute 3121.3 ms, wait 1127.0 ms, send 2048.2 ms (135.3 MB out, 0.07 GB/s while sending)
+   tokens and logits hashes: IDENTICAL to the reference (33 steps)
+== two nodes, cut 20, n_batch 512
+   RESULT stages 2: prefill 4096 tokens 6443.0 ms (635.7 tok/s, end to end), decode 21.68 ms/token (end to end, 32 tokens)
+   stage 0/2 on fx01: layers [0, 20), ring up
+   stage 1/2 on fx30: layers [20, -1), ring up
+   STAGE 0: compute 5193.5 ms, wait 803.9 ms, send 1123.8 ms (135.3 MB out, 0.12 GB/s while sending)
+   STAGE 1: compute 3139.1 ms, wait 3805.6 ms, send 0.0 ms (0.0 MB out, 0.00 GB/s while sending)
+   tokens vs reference: 33 steps listed (n_batch 512 changes the prefill sums, hashes may differ)
+== done
