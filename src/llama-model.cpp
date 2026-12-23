@@ -2180,6 +2180,34 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
         }
     }
 
+    // with locked weights, also lock the program's own code and read-only data (the executable and its shared libraries:
+    // file-backed r-xp / r--p mappings below 256 MiB, never the model or the PLE table). q139: after a 131k fill the KV leaves
+    // little page cache, the kernel drops the llama binary's text (on the shared file system) and the first decode tokens wait
+    // ~2 s on ~4000 major faults to read it back. LLAMA_MLOCK_TEXT=0: off
+    if (use_mlock && !(getenv("LLAMA_MLOCK_TEXT") && atoi(getenv("LLAMA_MLOCK_TEXT")) == 0)) {
+        static bool done = false;
+        if (!done) {
+            done = true;
+            size_t n_ok = 0, n_fail = 0, b_ok = 0;
+            if (FILE * f = fopen("/proc/self/maps", "r")) {
+                char line[4096];
+                while (fgets(line, sizeof line, f)) {
+                    unsigned long a = 0, e = 0; char perm[8] = {0}; unsigned long off = 0; char dev[16]; unsigned long ino = 0; char path[3072] = {0};
+                    if (sscanf(line, "%lx-%lx %7s %lx %15s %lu %3071[^\n]", &a, &e, perm, &off, dev, &ino, path) < 6 || ino == 0) continue;
+                    const char * pth = path; while (*pth == ' ') pth++;
+                    if (pth[0] != '/' || perm[0] != 'r' || perm[1] == 'w') continue;          // file-backed, read-only (code, rodata)
+                    if (e - a > (256ul << 20)) continue;                                      // not a model or table mapping
+                    const size_t len = strlen(pth);
+                    if ((len > 5 && strcmp(pth + len - 5, ".gguf") == 0) || strstr(pth, "llama-stage")) continue;
+                    if (mlock((void *) a, e - a) == 0) { n_ok++; b_ok += e - a; } else n_fail++;
+                }
+                fclose(f);
+            }
+            LLAMA_LOG_INFO("%s: locked %zu code/rodata mappings of the program and its libraries (%.1f MiB)%s\n", __func__, n_ok,
+                    b_ok / 1048576.0, n_fail ? ", some failed (RLIMIT_MEMLOCK?)" : "");
+        }
+    }
+
     if (use_mmap_buffer) {
         for (auto & mapping : ml.mappings) {
             pimpl->mappings.emplace_back(std::move(mapping));

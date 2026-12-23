@@ -2025,12 +2025,14 @@ if len(r) > 3:
 PYEOF
   done
   rm -rf $D ;;
-dsZz8)
+dsZz8|dsZz8x)
+  # dsZz8: code locked with the weights (LLAMA_MLOCK_TEXT default); dsZz8x: LLAMA_MLOCK_TEXT=0, as q139
+  MTX=1; [ "$PART" = dsZz8x ] && MTX=0
   # Decode at depth, the stall at the start of decode after a long fill (q138 d131072: ~4000 major faults in 2 s with the CPU
   # idle, Cached 169 -> 91 MB; steady decode then 15.0 ms/token with no faults). Which file mappings fault: per-mapping Rss of
   # every file-backed mapping (/proc/PID/smaps) each second during tg128 at d131072; the mappings that gain most in the stall ~30 min
   D=/tmp/dszz8-$$; mkdir -p $D
-  env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 2400 $BENCH -p 0 -n 128 -d 131072 -ub 1024 -r 1 -o jsonl > $D/j 2>/dev/null &
+  env GGML_SDOT_NUMA_MOVE=1 LLAMA_MLOCK_TEXT=$MTX timeout -s KILL 2400 $BENCH -p 0 -n 128 -d 131072 -ub 1024 -r 1 -o jsonl > $D/j 2> $D/e &
   bp=$!; sleep 2; pid=$(pgrep -P $bp -f llama-bench | head -n 1); [ -z "$pid" ] && pid=$(pgrep -n -f "llama-bench.*-d 131072")
   n=0
   while kill -0 $bp 2>/dev/null; do
@@ -2038,6 +2040,7 @@ dsZz8)
     sleep 1
   done
   wait $bp
+  echo "   LLAMA_MLOCK_TEXT=$MTX: $(grep -m1 'code/rodata mappings' $D/e | sed 's/^.*locked/locked/')"
   python3 - $D/s "$(python3 -c "import json; [print('%.2f' % json.loads(l)['avg_ts']) for l in open('$D/j') if l.startswith('{')]")" <<'PYEOF'
 import sys, collections
 snaps = []; cur = None
