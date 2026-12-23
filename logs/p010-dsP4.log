@@ -1,0 +1,29 @@
+== node fx00.cloud.r-ccs.riken.jp part dsP4 commit 380daa3a9 dsP4: PIPE_LINK=verbs explicit, 64 steps, PIPE_SEQS 1/2/3
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 350G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_15:42:35 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 877322 s ago)
+== stage: untimed load took 42 s
+== PIPE_SEQS=1
+   one node:  RESULT stages 1, sequences 1: prefill 2048 tokens 3449.3 ms (593.7 tok/s, end to end), decode 17.75 ms per step, 56.3 tok/s over the 1 sequences (64 steps)
+   two nodes: RESULT stages 2, sequences 1: prefill 2048 tokens 2257.8 ms (907.1 tok/s, end to end), decode 18.33 ms per step, 54.6 tok/s over the 1 sequences (64 steps)
+   STAGE 0: compute 1893.7 ms, wait 1515.3 ms, held up by send 11.3 ms; link busy 17.1 ms for 69.2 MB (4.05 GB/s)
+   STAGE 1: compute 1806.5 ms, wait 1301.8 ms, held up by send 0.0 ms; link busy 0.7 ms for 0.0 MB (0.00 GB/s)
+   tokens and logits hashes: IDENTICAL to the one-node run (65 lines)
+== PIPE_SEQS=2
+   one node:  RESULT stages 1, sequences 2: prefill 4096 tokens 6100.1 ms (671.5 tok/s, end to end), decode 39.17 ms per step, 51.1 tok/s over the 2 sequences (64 steps)
+   two nodes: RESULT stages 2, sequences 2: prefill 4096 tokens 3399.1 ms (1205.0 tok/s, end to end), decode 25.97 ms per step, 77.0 tok/s over the 2 sequences (64 steps)
+   STAGE 0: compute 3580.2 ms, wait 1441.9 ms, held up by send 22.6 ms; link busy 32.4 ms for 138.4 MB (4.28 GB/s)
+   STAGE 1: compute 3484.7 ms, wait 948.0 ms, held up by send 0.0 ms; link busy 1.3 ms for 0.0 MB (0.00 GB/s)
+   tokens and logits hashes: IDENTICAL to the one-node run (130 lines)
+== PIPE_SEQS=3
+   one node:  RESULT stages 1, sequences 3: prefill 6144 tokens 8613.1 ms (713.3 tok/s, end to end), decode 57.80 ms per step, 51.9 tok/s over the 3 sequences (64 steps)
+   two nodes: RESULT stages 2, sequences 3: prefill 6144 tokens 4566.1 ms (1345.6 tok/s, end to end), decode 38.04 ms per step, 78.9 tok/s over the 3 sequences (64 steps)
+   STAGE 0: compute 5243.1 ms, wait 1698.8 ms, held up by send 35.0 ms; link busy 48.7 ms for 207.6 MB (4.26 GB/s)
+   STAGE 1: compute 5070.7 ms, wait 991.9 ms, held up by send 0.0 ms; link busy 2.3 ms for 0.0 MB (0.00 GB/s)
+   tokens and logits hashes: IDENTICAL to the one-node run (195 lines)
+== done
