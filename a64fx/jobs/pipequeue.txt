@@ -1,3 +1,4 @@
 # pipeline lane (branch a64fx-pipe, jobs pipe-*): "<tag> <part> ..."; tags unique across autoqueue.txt and this file
 p001 dsP0+40 dsP1@2+15
 p002 dsP2+35
+p003 dsP2+45
