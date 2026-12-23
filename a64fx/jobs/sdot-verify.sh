@@ -1934,14 +1934,15 @@ dsP3)
     srun -N 1 -n 1 -w $H1 env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1200 $B/pipe-node $M - 4096 32 48 1024 $D/p.txt > $D/ref 2> $D/ref.err
     grep RESULT $D/ref | sed 's/^/   reference (one node): /'
     grep TOK $D/ref | sort -n -k2 > $D/b
-    CFG="eth:$H:1024"
-    case "$IBH" in *,*) CFG="ib:$IBH:1024 ib:$IBH:512 $CFG" ;; esac
+    # verbs: the data over InfiniBand RC SENDs, set up over a TCP connection between the node names (p005: TCP to the IPoIB
+    # addresses was refused); tcp: everything over TCP between the node names, for comparison
+    CFG="verbs:$H:1024 verbs:$H:512 tcp:$H:1024"
     for c in $CFG; do
       lk=${c%%:*}; rest=${c#*:}; hl=${rest%:*}; nb=${rest##*:}
-      srun -N 2 --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_HOSTS=$hl timeout -s KILL 1200 $B/pipe-node $M 20 4096 32 48 $nb $D/p.txt > $D/pipe 2> $D/pipe.err
+      srun -N 2 --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_HOSTS=$hl PIPE_LINK=$lk timeout -s KILL 1200 $B/pipe-node $M 20 4096 32 48 $nb $D/p.txt > $D/pipe 2> $D/pipe.err
       echo "== two nodes, cut 20, link $lk, n_batch $nb"
       grep RESULT $D/pipe | sed 's/^/   /'
-      grep -hE "^STAGE" $D/pipe.err | sort | sed 's/^/   /'
+      grep -hE "^STAGE|verbs" $D/pipe.err | sort | sed 's/^/   /'
       grep -hE "GGML_ASSERT|failed|error|refused" $D/pipe.err | head -n 4 | sed 's/^/   err: /'
       grep TOK $D/pipe | sort -n -k2 > $D/a
       if [ "$nb" = 1024 ]; then

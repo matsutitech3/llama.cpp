@@ -31,6 +31,9 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#ifdef PIPE_RDMA
+#include <infiniband/verbs.h>
+#endif
 
 static double now_ms() {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -75,6 +78,11 @@ struct hdr { int32_t kind, n, pos0, step; };
 
 // sends in a thread of its own, in order: the stage goes on to its next chunk while the last one is on the wire
 // (PIPE_ASYNC=0: send inline). dsP3 over the nodes' Ethernet names: 135 MB at 0.07 GB/s, 2 s of 5.6 s, inline
+#ifdef PIPE_RDMA
+struct vlink;
+static vlink * g_vdown = nullptr;
+static void vsend(const std::vector<char> & m);
+#endif
 struct sender {
     int fd = -1; bool async = true;
     std::mutex mu; std::condition_variable cv; std::deque<std::vector<char>> q; bool stop = false; std::thread th;
@@ -87,12 +95,18 @@ struct sender {
         for (;;) {
             std::vector<char> m;
             { std::unique_lock<std::mutex> l(mu); cv.wait(l, [&] { return stop || !q.empty(); }); if (q.empty()) return; m = std::move(q.front()); q.pop_front(); }
-            const double t0 = now_ms(); send_all(fd, m.data(), m.size()); t_busy += now_ms() - t0; bytes += m.size();
+            const double t0 = now_ms(); out(m); t_busy += now_ms() - t0; bytes += m.size();
             { std::lock_guard<std::mutex> l(mu); cv.notify_all(); }
         }
     }
+    void out(const std::vector<char> & m) {
+#ifdef PIPE_RDMA
+        if (g_vdown) { vsend(m); return; }
+#endif
+        send_all(fd, m.data(), m.size());
+    }
     void put(std::vector<char> && m) {
-        if (!async) { const double t0 = now_ms(); send_all(fd, m.data(), m.size()); t_busy += now_ms() - t0; bytes += m.size(); return; }
+        if (!async) { const double t0 = now_ms(); out(m); t_busy += now_ms() - t0; bytes += m.size(); return; }
         std::unique_lock<std::mutex> l(mu);
         cv.wait(l, [&] { return q.size() < 2; });   // at most two messages in flight: bounded memory, still overlapped
         q.push_back(std::move(m)); cv.notify_all();
@@ -103,6 +117,83 @@ struct sender {
         th.join();
     }
 };
+#ifdef PIPE_RDMA
+// One ring edge over InfiniBand verbs (PIPE_LINK=verbs, the default where libibverbs is linked): an RC queue pair, the
+// messages as RDMA SENDs into two pre-posted receive buffers on the far side (rnr_retry 7: a send waits for a posted buffer
+// instead of failing). The queue pair numbers are swapped over the TCP connection of the same edge. p005: the nodes' IPoIB
+// addresses accept no TCP connection, and TCP over their Ethernet names ran at 0.03-0.07 GB/s; perftest gives 11.8 GB/s
+struct vlink {
+    ibv_context * ctx = nullptr; ibv_pd * pd = nullptr; ibv_cq * cq = nullptr; ibv_qp * qp = nullptr;
+    ibv_mr * mr = nullptr; char * buf = nullptr; size_t slot = 0; int nslot = 2; bool recv_side = false;
+    struct wire { uint32_t qpn, psn; uint16_t lid; uint8_t pad[6]; };
+    bool init(int tcp_fd, bool is_recv, size_t max_msg) {
+        recv_side = is_recv; slot = (max_msg + 4095) & ~(size_t) 4095;
+        int n = 0; ibv_device ** dl = ibv_get_device_list(&n);
+        if (!dl || n == 0) return false;
+        int k = 0; if (const char * dn = getenv("GGML_RDMA_DEV")) for (int i = 0; i < n; i++) if (!strcmp(ibv_get_device_name(dl[i]), dn)) k = i;
+        ctx = ibv_open_device(dl[k]); ibv_free_device_list(dl);
+        if (!ctx || !(pd = ibv_alloc_pd(ctx))) return false;
+        const int port = getenv("GGML_RDMA_PORT") ? atoi(getenv("GGML_RDMA_PORT")) : 1;
+        ibv_port_attr pa; if (ibv_query_port(ctx, port, &pa)) return false;
+        if (posix_memalign((void **) &buf, 4096, slot * nslot) != 0) return false;
+        mr = ibv_reg_mr(pd, buf, slot * nslot, IBV_ACCESS_LOCAL_WRITE);
+        cq = ibv_create_cq(ctx, 64, nullptr, nullptr, 0);
+        if (!mr || !cq) { fprintf(stderr, "verbs: reg_mr/create_cq failed (%s)\n", strerror(errno)); return false; }
+        ibv_qp_init_attr qa{}; qa.send_cq = cq; qa.recv_cq = cq; qa.qp_type = IBV_QPT_RC;
+        qa.cap.max_send_wr = 16; qa.cap.max_recv_wr = 16; qa.cap.max_send_sge = 1; qa.cap.max_recv_sge = 1;
+        if (!(qp = ibv_create_qp(pd, &qa))) return false;
+        ibv_qp_attr a{}; a.qp_state = IBV_QPS_INIT; a.pkey_index = 0; a.port_num = port; a.qp_access_flags = 0;
+        if (ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_PKEY_INDEX | IBV_QP_PORT | IBV_QP_ACCESS_FLAGS)) return false;
+        if (recv_side) for (int i = 0; i < nslot; i++) if (!post_recv(i)) return false;
+        wire me{}, peer{}; me.qpn = qp->qp_num; me.psn = (uint32_t) (lrand48() & 0xffffff); me.lid = pa.lid;
+        send_all(tcp_fd, &me, sizeof me); recv_all(tcp_fd, &peer, sizeof peer);
+        a = {}; a.qp_state = IBV_QPS_RTR; a.path_mtu = pa.active_mtu; a.dest_qp_num = peer.qpn; a.rq_psn = peer.psn;
+        a.max_dest_rd_atomic = 1; a.min_rnr_timer = 1; a.ah_attr.dlid = peer.lid; a.ah_attr.port_num = port;
+        if (ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_AV | IBV_QP_PATH_MTU | IBV_QP_DEST_QPN | IBV_QP_RQ_PSN |
+                          IBV_QP_MAX_DEST_RD_ATOMIC | IBV_QP_MIN_RNR_TIMER)) return false;
+        a = {}; a.qp_state = IBV_QPS_RTS; a.timeout = 14; a.retry_cnt = 7; a.rnr_retry = 7; a.sq_psn = me.psn; a.max_rd_atomic = 1;
+        if (ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_TIMEOUT | IBV_QP_RETRY_CNT | IBV_QP_RNR_RETRY | IBV_QP_SQ_PSN |
+                          IBV_QP_MAX_QP_RD_ATOMIC)) return false;
+        char b = 1; send_all(tcp_fd, &b, 1); recv_all(tcp_fd, &b, 1);   // both ends at RTS before the first send
+        return true;
+    }
+    bool post_recv(int i) {
+        ibv_sge sg = { (uintptr_t) (buf + (size_t) i * slot), (uint32_t) slot, mr->lkey };
+        ibv_recv_wr wr{}, * bad = nullptr; wr.wr_id = (uint64_t) i; wr.sg_list = &sg; wr.num_sge = 1;
+        return ibv_post_recv(qp, &wr, &bad) == 0;
+    }
+    ibv_wc poll1() {
+        ibv_wc wc{};
+        for (;;) {
+            const int r = ibv_poll_cq(cq, 1, &wc);
+            if (r < 0) { fprintf(stderr, "verbs: poll_cq failed\n"); exit(1); }
+            if (r == 1) {
+                if (wc.status != IBV_WC_SUCCESS) { fprintf(stderr, "verbs: completion error %s\n", ibv_wc_status_str(wc.status)); exit(1); }
+                return wc;
+            }
+        }
+    }
+    int sidx = 0;
+    void send(const std::vector<char> & m) {   // one message, from one of two registered slots (the sender thread's)
+        if (m.size() > slot) { fprintf(stderr, "verbs: message of %zu bytes > slot %zu\n", m.size(), slot); exit(1); }
+        char * d = buf + (size_t) sidx * slot; memcpy(d, m.data(), m.size());
+        ibv_sge sg = { (uintptr_t) d, (uint32_t) m.size(), mr->lkey };
+        ibv_send_wr wr{}, * bad = nullptr; wr.wr_id = (uint64_t) sidx; wr.sg_list = &sg; wr.num_sge = 1;
+        wr.opcode = IBV_WR_SEND; wr.send_flags = IBV_SEND_SIGNALED;
+        if (ibv_post_send(qp, &wr, &bad)) { fprintf(stderr, "verbs: post_send failed\n"); exit(1); }
+        poll1();   // completed: the slot can be reused (two slots would allow one more in flight; the sender thread overlaps already)
+    }
+    void recv(std::vector<char> & m) {
+        const ibv_wc wc = poll1();
+        const int i = (int) wc.wr_id;
+        m.assign(buf + (size_t) i * slot, buf + (size_t) i * slot + wc.byte_len);
+        if (!post_recv(i)) { fprintf(stderr, "verbs: post_recv failed\n"); exit(1); }
+    }
+};
+static vlink * g_vup = nullptr;
+static void vsend(const std::vector<char> & m) { g_vdown->send(m); }
+#endif
+
 template <typename... A> static std::vector<char> pack(const A &... parts) {
     std::vector<char> m;
     auto add = [&](const void * p, size_t n) { m.insert(m.end(), (const char *) p, (const char *) p + n); };
@@ -165,11 +256,38 @@ int main(int argc, char ** argv) {
         int lfd = listen_on(port + s);
         down = connect_to(hosts[(s + 1) % S], port + (s + 1) % S);
         up = accept(lfd, nullptr, nullptr); if (up < 0) die("accept"); tune(up); close(lfd);
+#ifdef PIPE_RDMA
+        const char * lk = getenv("PIPE_LINK");
+        if (!lk || strcmp(lk, "tcp") != 0) {
+            // the largest message: a batch of n_batch tokens with their rows
+            const size_t max_msg = sizeof(hdr) + sizeof(int32_t) * n_batch + sizeof(float) * (size_t) n_batch * n_embd_out + 64;
+            // order: every stage sets up its down edge (it connected to the next stage) and then its up edge; the peer of a
+            // down edge sets up the same edge as its up edge, so stage 0 starts with down and the others with up
+            static vlink vd, vu;
+            bool ok = true;
+            if (s == 0) { ok = vd.init(down, false, max_msg) && vu.init(up, true, max_msg); }
+            else        { ok = vu.init(up, true, max_msg) && vd.init(down, false, max_msg); }
+            if (!ok) { fprintf(stderr, "stage %d: verbs setup failed (%s); PIPE_LINK=tcp to run over TCP\n", s, strerror(errno)); exit(1); }
+            g_vdown = &vd; g_vup = &vu;
+            fprintf(stderr, "stage %d: verbs ring (RC SEND, %.1f MB slots)\n", s, vd.slot / 1e6);
+        }
+#endif
         tx.start(down);
         fprintf(stderr, "stage %d/%d on %s: layers [%d, %d), ring up\n", s, S, hosts[s].c_str(), cp.pipe_layer_begin, cp.pipe_layer_end);
     }
 
     double t_comp = 0, t_wait = 0, t_send = 0; size_t bytes_out = 0;
+    // one message from the previous stage: the header, then its payload (kind 1: tokens, then rows for a stage > 0; kind 2: a token)
+    std::vector<char> msg;
+    auto read_msg = [&](hdr & h) -> const char * {
+#ifdef PIPE_RDMA
+        if (g_vup) { g_vup->recv(msg); memcpy(&h, msg.data(), sizeof h); return msg.data() + sizeof h; }
+#endif
+        recv_all(up, &h, sizeof h);
+        const size_t n = h.kind == 1 ? sizeof(int32_t) * h.n + (s > 0 ? sizeof(float) * (size_t) h.n * n_embd_out : 0) : h.kind == 2 ? sizeof(llama_token) : 0;
+        msg.resize(n); if (n) recv_all(up, msg.data(), n);
+        return msg.data();
+    };
     std::vector<float> rows; std::vector<llama_token> tok;
     // one batch through this stage: decode, then pass it on (rows to the next stage, or the greedy token back to stage 0)
     auto step = [&](const hdr & h, const llama_token * toks, const float * in_rows) -> llama_token {
@@ -209,7 +327,7 @@ int main(int argc, char ** argv) {
             hdr h = { 1, n, p, p + n >= n_prompt ? -1 : -2 };
             t = step(h, prompt.data() + p, nullptr);
         }
-        auto wait_tok = [&]() { hdr r; double t0 = now_ms(); recv_all(up, &r, sizeof r); llama_token x; recv_all(up, &x, sizeof x); t_wait += now_ms() - t0; return x; };
+        auto wait_tok = [&]() { hdr r; double t0 = now_ms(); const char * pl = read_msg(r); llama_token x; memcpy(&x, pl, sizeof x); t_wait += now_ms() - t0; return x; };
         if (S > 1) t = wait_tok();
         t_pp = now_ms() - T0;
         const double T1 = now_ms();
@@ -224,12 +342,12 @@ int main(int argc, char ** argv) {
                S, n_prompt, t_pp, n_prompt * 1000.0 / t_pp, t_tg / std::max(1, n_gen), n_gen);
     } else {
         for (;;) {
-            hdr h; double t0 = now_ms(); recv_all(up, &h, sizeof h);
+            hdr h; double t0 = now_ms(); const char * pl = read_msg(h);
             if (h.kind == 3) { if (!last) tx.put(pack(std::make_pair((const void *) &h, sizeof h))); break; }
-            tok.resize(h.n); recv_all(up, tok.data(), sizeof(int32_t) * h.n);
-            rows.resize((size_t) h.n * n_embd_out); recv_all(up, rows.data(), sizeof(float) * rows.size());
+            tok.resize(h.n); memcpy(tok.data(), pl, sizeof(int32_t) * h.n);
+            std::vector<float> in((size_t) h.n * n_embd_out);   // step() reuses rows for the output
+            memcpy(in.data(), pl + sizeof(int32_t) * h.n, sizeof(float) * in.size());
             t_wait += now_ms() - t0;
-            std::vector<float> in(rows);   // step() reuses rows for the output
             step(h, tok.data(), in.data());
         }
     }

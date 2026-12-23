@@ -37,6 +37,6 @@ clang++ -O2 -mcpu=a64fx -std=c++17 a64fx/tools/bench-dio.cpp $B/ggml/src/libggml
 if [ -f a64fx/tools/pipe-eval.cpp ]; then
   cmake --build $B -j 48 --target llama >> $BL 2>&1
   clang++ -O2 -mcpu=a64fx -pthread -std=c++17 -Iinclude -Iggml/include a64fx/tools/pipe-eval.cpp $B/src/libllama.a $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $RDMA_LIBS -o $B/pipe-eval 2>&1 | tail -3
-  clang++ -O2 -mcpu=a64fx -pthread -std=c++17 -Iinclude -Iggml/include a64fx/tools/pipe-node.cpp $B/src/libllama.a $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $RDMA_LIBS -o $B/pipe-node 2>&1 | tail -3
+  clang++ -O2 -mcpu=a64fx -pthread -std=c++17 ${RDMA_LIBS:+-DPIPE_RDMA} -Iinclude -Iggml/include a64fx/tools/pipe-node.cpp $B/src/libllama.a $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $RDMA_LIBS -o $B/pipe-node 2>&1 | tail -3
 fi
 git log --oneline -1; echo "== build done"
