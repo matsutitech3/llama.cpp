@@ -2073,7 +2073,7 @@ dsZz9)
   bp=$!; sleep 2; pid=$(pgrep -P $bp -f llama-bench | head -n 1); [ -z "$pid" ] && pid=$(pgrep -n -f "llama-bench.*-d 131072")
   while kill -0 $bp 2>/dev/null; do
     if [ -r /proc/$pid/status ]; then
-      echo "$(date +%s) $(awk '{print $12}' /proc/$pid/stat) $(awk '/^VmSwap:|^RssAnon:|^RssFile:/ {printf "%s ", $2}' /proc/$pid/status) $(awk '/^pswpin |^pswpout |^pgmajfault / {printf "%s ", $2}' /proc/vmstat) $(awk '/^SwapFree:/ {print $2}' /proc/meminfo)" >> $D/s
+      echo "$(date +%s) $(awk '{print $12}' /proc/$pid/stat) $(awk '/^VmSwap:/ {w=$2} /^RssAnon:/ {a=$2} /^RssFile:/ {f=$2} END {printf "%s %s %s ", w, a, f}' /proc/$pid/status) $(awk '/^pswpin |^pswpout |^pgmajfault / {printf "%s ", $2}' /proc/vmstat) $(awk '/^SwapFree:/ {print $2}' /proc/meminfo)" >> $D/s
     fi
     sleep 1
   done
@@ -2091,6 +2091,16 @@ if len(r) > 2:
               % (i - best, b[1] - a[1], b[2], b[3], b[4], b[5] - a[5], b[6] - a[6], b[8]))
     print("   whole run: pswpout %d pages, pswpin %d pages, peak VmSwap %d KiB" % (r[-1][6] - r[0][6], r[-1][5] - r[0][5], max(x[2] for x in r)))
 PYEOF
+  rm -rf $D ;;
+dsZz10)
+  # q142: at the start of decode after a 131k fill the process's anonymous memory grows by ~4.6 GB in a second, the kernel swaps
+  # ~160 MB of unlocked heap out (pswpout 2609/s), drops the binary's pages, and the first decode seconds swap and fault back in
+  # (pswpin 2338/s, 6154 major faults/s). Which allocation: every compute-buffer growth (GGML_ALLOC_LOG=1) with the second
+  # it happens, against the decode start, tg16 at d131072                                                              ~15 min
+  D=/tmp/dszz10-$$; mkdir -p $D
+  env GGML_SDOT_NUMA_MOVE=1 GGML_ALLOC_LOG=1 timeout -s KILL 2400 $BENCH -p 0 -n 16 -d 131072 -ub 1024 -r 1 -o jsonl 2>&1 >$D/j | while IFS= read -r l; do echo "$(date +%s) $l"; done > $D/e
+  grep -E "ggml-alloc|ggml-cpu: work|failed to mlock|mlock" $D/e | head -n 30 | sed 's/^/   /'
+  echo "   tg16: $(python3 -c "import json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in open('$D/j') if l.startswith('{')]")"
   rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).

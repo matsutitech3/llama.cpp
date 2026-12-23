@@ -246,6 +246,10 @@ static enum ggml_status ggml_backend_cpu_graph_compute(ggml_backend_t backend, s
     const int64_t t1 = pp ? ggml_time_us() : 0;
 
     if (cpu_ctx->work_size < cplan.work_size) {
+        // GGML_ALLOC_LOG=1: every growth of a compute buffer, on stderr (dsZz10: a ~4.6 GB anonymous allocation at the start
+        // of decode after a 131k fill swaps the unlocked heap out)
+        if (getenv("GGML_ALLOC_LOG")) fprintf(stderr, "ggml-cpu: work buffer %.1f -> %.1f MiB (graph of %d nodes)\n",
+                cpu_ctx->work_size / 1048576.0, cplan.work_size / 1048576.0, cgraph->n_nodes);
         delete[] cpu_ctx->work_data;
         cpu_ctx->work_data = new uint8_t[cplan.work_size];
         if (cpu_ctx->work_data == NULL) {
