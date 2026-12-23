@@ -1,0 +1,18 @@
+== node fx02.cloud.r-ccs.riken.jp part dsZy3 commit a6453b9 pipequeue: p015 dsP4g@4 (P=16/32 groups, data-parallel baselines)
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx02-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_20:48:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_09:18:29 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-1ac-770a8b080-6b247bc5-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 726414 s ago)
+== stage: untimed load took 53 s
+   L turn 1   prompt 172872 (cached      0) processed 172872 in  337.39 s | wall  338.7 s
+   before save: MemFree: 2482624 kB SwapFree: 15830976 kB Dirty: 64 kB
+   pages swapped out during the shutdown save: 965
+   srv1: prompt cache: 172903 tokens (4292.3 MiB, over the RAM limit) written straight to SSD in 4.83 s (4292 MiB on SSD)
+   srv1: prompt cache: 1 idle slot context(s) saved for the next launch
+   files on SSD: 1
+   L turn 2   prompt 172916 (cached 172903) processed     13 in    1.64 s | wall   10.6 s
+   srv2: 0.44.455.680 I srv     disk_open: prompt cache: SSD tier opened 1 entries (172903 tokens, 4292 MiB) from earlier launches; removed 0 interrupted writes, 0 damag
+   srv2: 0.53.767.878 I srv          load: slot 0: prompt cache restored 172903 tokens (4292.3 MiB) from SSD in 8.02 s
+   pages swapped out over both launches: 24744
+== done
