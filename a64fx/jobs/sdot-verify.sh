@@ -2025,6 +2025,41 @@ if len(r) > 3:
 PYEOF
   done
   rm -rf $D ;;
+dsZz8)
+  # Decode at depth, the stall at the start of decode after a long fill (q138 d131072: ~4000 major faults in 2 s with the CPU
+  # idle, Cached 169 -> 91 MB; steady decode then 15.0 ms/token with no faults). Which file mappings fault: per-mapping Rss of
+  # every file-backed mapping (/proc/PID/smaps) each second during tg128 at d131072; the mappings that gain most in the stall ~30 min
+  D=/tmp/dszz8-$$; mkdir -p $D
+  env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 2400 $BENCH -p 0 -n 128 -d 131072 -ub 1024 -r 1 -o jsonl > $D/j 2>/dev/null &
+  bp=$!; sleep 2; pid=$(pgrep -P $bp -f llama-bench | head -n 1); [ -z "$pid" ] && pid=$(pgrep -n -f "llama-bench.*-d 131072")
+  n=0
+  while kill -0 $bp 2>/dev/null; do
+    [ -r /proc/$pid/smaps ] && { echo "T $(date +%s) $(awk '{print $12}' /proc/$pid/stat)"; awk '/^[0-9a-f]+-[0-9a-f]+ / {name=$6; if (name=="") name="[anon]"} /^Rss:/ {rss[name]+=$2} END {for (k in rss) if (k !~ /^\[/) print "M", rss[k], k}' /proc/$pid/smaps; } >> $D/s 2>/dev/null
+    sleep 1
+  done
+  wait $bp
+  python3 - $D/s "$(python3 -c "import json; [print('%.2f' % json.loads(l)['avg_ts']) for l in open('$D/j') if l.startswith('{')]")" <<'PYEOF'
+import sys, collections
+snaps = []; cur = None
+for l in open(sys.argv[1]):
+    f = l.split()
+    if f[0] == 'T': cur = (int(f[1]), int(f[2]), {}); snaps.append(cur)
+    elif f[0] == 'M' and cur: cur[2][f[2]] = int(f[1])
+print("   tg128 @ d131072: %s tok/s, %d snapshots" % (sys.argv[2], len(snaps)))
+# the stall: the second with the most new major faults
+best = max(range(1, len(snaps)), key=lambda i: snaps[i][1] - snaps[i - 1][1]) if len(snaps) > 1 else 0
+lo, hi = max(0, best - 3), min(len(snaps) - 1, best + 3)
+print("   largest fault second: %d major faults; file mappings by Rss gain over +-3 s around it (KiB):" % (snaps[best][1] - snaps[best - 1][1] if best else 0))
+gain = {k: snaps[hi][2].get(k, 0) - snaps[lo][2].get(k, 0) for k in set(snaps[hi][2]) | set(snaps[lo][2])}
+for k, v in sorted(gain.items(), key=lambda kv: -abs(kv[1]))[:8]:
+    print("     %+9d  now %9d  %s" % (v, snaps[hi][2].get(k, 0), k[-90:]))
+first = snaps[0][2] if snaps else {}
+print("   file mappings with the largest Rss drop from the first snapshot to the one before the stall (evicted during the fill):")
+pre = snaps[best - 1][2] if best else {}
+for k, v in sorted(((k, pre.get(k, 0) - first.get(k, 0)) for k in first), key=lambda kv: kv[1])[:5]:
+    print("     %+9d  %s" % (v, k[-90:]))
+PYEOF
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
