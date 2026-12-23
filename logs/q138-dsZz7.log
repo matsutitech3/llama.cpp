@@ -1,0 +1,36 @@
+== node fx01.cloud.r-ccs.riken.jp part dsZz7 commit ec603cd dsZz7: majflt/minflt field order
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx01-root xfs, free 371G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_23:27:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-100001e1-770a8b080-6b216009-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 829509 s ago)
+== stage: untimed load took 43 s
+   d65536 tg128 78.54 tok/s; 149 samples
+     t- 12 s: majflt      0/s minflt      31/s user 49.68 sys  0.08 CPU-s/s | MemFree   7235 MB Cached    284 MB Mlocked  21940 MB
+     t- 11 s: majflt      0/s minflt      99/s user 47.50 sys  0.98 CPU-s/s | MemFree   7232 MB Cached    284 MB Mlocked  21940 MB
+     t- 10 s: majflt      0/s minflt      17/s user 49.38 sys  0.12 CPU-s/s | MemFree   7231 MB Cached    284 MB Mlocked  21940 MB
+     t-  9 s: majflt      0/s minflt     102/s user 50.60 sys  0.40 CPU-s/s | MemFree   7233 MB Cached    284 MB Mlocked  21940 MB
+     t-  8 s: majflt      0/s minflt      74/s user 44.58 sys  1.80 CPU-s/s | MemFree   7235 MB Cached    284 MB Mlocked  21940 MB
+     t-  7 s: majflt      0/s minflt      50/s user 49.88 sys  0.06 CPU-s/s | MemFree   7232 MB Cached    284 MB Mlocked  21940 MB
+     t-  6 s: majflt      0/s minflt     102/s user 50.80 sys  0.24 CPU-s/s | MemFree   7234 MB Cached    284 MB Mlocked  21940 MB
+     t-  5 s: majflt      0/s minflt       8/s user 50.49 sys  0.16 CPU-s/s | MemFree   7233 MB Cached    284 MB Mlocked  21940 MB
+     t-  4 s: majflt      0/s minflt   26864/s user 38.97 sys  2.52 CPU-s/s | MemFree   5657 MB Cached    284 MB Mlocked  21940 MB
+     t-  2 s: majflt      0/s minflt       0/s user 24.53 sys  0.56 CPU-s/s | MemFree   5655 MB Cached    284 MB Mlocked  21940 MB
+     t-  1 s: majflt     22/s minflt     116/s user 26.72 sys  3.08 CPU-s/s | MemFree   8752 MB Cached    266 MB Mlocked   5580 MB
+     t-  0 s: majflt     29/s minflt      68/s user  0.22 sys  0.73 CPU-s/s | MemFree  29343 MB Cached    267 MB Mlocked    102 MB
+   d131072 tg128 66.83 tok/s; 279 samples
+     t- 12 s: majflt      0/s minflt      80/s user 49.23 sys  0.36 CPU-s/s | MemFree   5740 MB Cached    169 MB Mlocked  23574 MB
+     t- 11 s: majflt      0/s minflt       0/s user 51.17 sys  0.10 CPU-s/s | MemFree   5733 MB Cached    169 MB Mlocked  23574 MB
+     t- 10 s: majflt      0/s minflt      91/s user 45.64 sys  0.84 CPU-s/s | MemFree   5732 MB Cached    169 MB Mlocked  23574 MB
+     t-  9 s: majflt      0/s minflt      18/s user 48.79 sys  0.16 CPU-s/s | MemFree   5736 MB Cached    169 MB Mlocked  23574 MB
+     t-  8 s: majflt      0/s minflt     104/s user 49.69 sys  0.33 CPU-s/s | MemFree   5739 MB Cached    169 MB Mlocked  23574 MB
+     t-  7 s: majflt      0/s minflt       0/s user 50.27 sys  0.18 CPU-s/s | MemFree   5736 MB Cached    169 MB Mlocked  23574 MB
+     t-  6 s: majflt      8/s minflt   20257/s user 46.69 sys  2.17 CPU-s/s | MemFree   4483 MB Cached    126 MB Mlocked  23574 MB
+     t-  5 s: majflt   1211/s minflt   40481/s user  0.14 sys  0.43 CPU-s/s | MemFree   2798 MB Cached     91 MB Mlocked  23574 MB
+     t-  4 s: majflt   2144/s minflt   14017/s user  8.15 sys  0.96 CPU-s/s | MemFree   2899 MB Cached     98 MB Mlocked  23574 MB
+     t-  3 s: majflt    495/s minflt       2/s user 48.09 sys  1.67 CPU-s/s | MemFree   2862 MB Cached     98 MB Mlocked  23574 MB
+     t-  2 s: majflt    303/s minflt     125/s user 36.65 sys  2.66 CPU-s/s | MemFree   7572 MB Cached     98 MB Mlocked  17991 MB
+     t-  0 s: majflt      0/s minflt       0/s user  0.06 sys  0.46 CPU-s/s | MemFree  26351 MB Cached     98 MB Mlocked    141 MB
+== done
