@@ -1,0 +1,32 @@
+== node fx08.cloud.r-ccs.riken.jp part dsP3 commit d26659f40 pipe-node: decode-sized messages (< 256 KiB) are sent inline once the 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx08-root xfs, free 422G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_23:42:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 918489 s ago)
+== stage: untimed load took 42 s
+   if: lo 127.0.0.1/8
+   if: eno1 10.129.1.8/18
+   if: ib0 10.129.65.8/18
+   nodes: fx08,fx09   IPoIB: 10.129.65.8,10.129.65.9
+   reference (one node): RESULT stages 1: prefill 4096 tokens 6283.4 ms (651.9 tok/s, end to end), decode 20.26 ms/token (end to end, 32 tokens)
+== two nodes, cut 20, link verbs, n_batch 1024
+   RESULT stages 2: prefill 4096 tokens 3839.7 ms (1066.7 tok/s, end to end), decode 20.66 ms/token (end to end, 32 tokens)
+   STAGE 0: compute 3109.5 ms, wait 1356.2 ms, held up by send 19.6 ms; link busy 18.3 ms for 135.3 MB (7.38 GB/s)
+   STAGE 1: compute 3193.2 ms, wait 1121.3 ms, held up by send 0.0 ms; link busy 0.3 ms for 0.0 MB (0.00 GB/s)
+   stage 0: verbs ring (RC SEND, 33.6 MB slots)
+   stage 1: verbs ring (RC SEND, 33.6 MB slots)
+   tokens and logits hashes: IDENTICAL to the reference (33 steps)
+== two nodes, cut 20, link verbs, n_batch 512
+   RESULT stages 2: prefill 4096 tokens 3381.6 ms (1211.3 tok/s, end to end), decode 20.97 ms/token (end to end, 32 tokens)
+   STAGE 0: compute 3230.9 ms, wait 795.8 ms, held up by send 12.1 ms; link busy 19.2 ms for 135.3 MB (7.04 GB/s)
+   STAGE 1: compute 3081.0 ms, wait 793.9 ms, held up by send 0.0 ms; link busy 0.3 ms for 0.0 MB (0.00 GB/s)
+   stage 0: verbs ring (RC SEND, 16.8 MB slots)
+   stage 1: verbs ring (RC SEND, 16.8 MB slots)
+   greedy tokens vs reference: 33/33 same (n_batch 512: other prefill sums)
+== two nodes, cut 20, link tcp, n_batch 1024
+   RESULT stages 2: prefill 4096 tokens 5311.0 ms (771.2 tok/s, end to end), decode 21.26 ms/token (end to end, 32 tokens)
+   STAGE 0: compute 3158.8 ms, wait 2795.9 ms, held up by send 21.4 ms; link busy 3800.2 ms for 135.3 MB (0.04 GB/s)
+   STAGE 1: compute 2961.8 ms, wait 2842.0 ms, held up by send 0.0 ms; link busy 2.5 ms for 0.0 MB (0.00 GB/s)
+   tokens and logits hashes: IDENTICAL to the reference (33 steps)
+== done
