@@ -2323,15 +2323,15 @@ dsP4g)
     H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}
     for P in 2 4 8; do
       srun -N 1 -n 1 -w $H1 env GGML_SDOT_NUMA_MOVE=1 PIPE_SEQS=$P PIPE_GROUPS=1 timeout -s KILL 1500 $B/pipe-node $M - 2048 64 48 1024 $D/p.txt > $D/ref 2> $D/ref.err
-      grep RESULT $D/ref | sed "s/^/   data-parallel node P=$P G=1: /" || tail -n 3 $D/ref.err | sed 's/^/      err: /'
+      grep -q RESULT $D/ref && grep RESULT $D/ref | sed "s/^/   data-parallel node P=$P G=1: /" || tail -n 3 $D/ref.err | sed 's/^/      err: /'
     done
     for P in 8 16 32; do
       srun -N 1 -n 1 -w $H1 env GGML_SDOT_NUMA_MOVE=1 PIPE_SEQS=$P PIPE_GROUPS=4 timeout -s KILL 1500 $B/pipe-node $M - 2048 64 48 1024 $D/p.txt > $D/ref 2> $D/ref.err
-      grep RESULT $D/ref | sed "s/^/   P=$P G=4 one node:  /" || tail -n 3 $D/ref.err | sed 's/^/      err: /'
+      grep -q RESULT $D/ref && grep RESULT $D/ref | sed "s/^/   P=$P G=4 one node:  /" || tail -n 3 $D/ref.err | sed 's/^/      err: /'
       grep TOK $D/ref | sort -k2,2n -k3,3n > $D/b
       srun -N 4 --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_SEQS=$P PIPE_LOG=2 PIPE_LINK=verbs PIPE_HOSTS=$H timeout -s KILL 1500 $B/pipe-node $M 10,20,31 2048 64 48 1024 $D/p.txt > $D/pipe 2> $D/pipe.err
       echo "   srun exit $?"
-      grep RESULT $D/pipe | sed "s/^/   P=$P default G 4 stages: /" || { grep -v DSTEP $D/pipe.err | tail -n 8 | cut -c1-200 | sed 's/^/      err: /'; }
+      grep -q RESULT $D/pipe && grep RESULT $D/pipe | sed "s/^/   P=$P default G 4 stages: /" || { grep -v DSTEP $D/pipe.err | tail -n 8 | cut -c1-200 | sed 's/^/      err: /'; }
       python3 - $D/pipe.err <<'PYEOF'
 import sys, re, collections
 st = collections.defaultdict(list)
