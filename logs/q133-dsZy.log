@@ -1,0 +1,43 @@
+== node fx13.cloud.r-ccs.riken.jp part dsZy commit 7b50881 q131: persistent cache across launches works (3 entries restored, stale 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx13-root xfs, free 445G
+== stage: no copy present (first use on this node, or cleared between jobs)
+   LLAMA_STAGE: staged 10.73 GiB to /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin in 11.3 s (1.02 GB/s); load time only, not part of any token timing
+== stage: untimed load took 54 s
+== launch 1
+   A turn 1     prompt  15228 (cached      0) processed  15228 in   22.63 s | wall   23.3 s
+   A turn 2     prompt  16301 (cached  15275) processed   1026 in    2.09 s | wall    2.7 s
+   B 16k        prompt  15121 (cached      0) processed  15121 in   22.63 s | wall   23.4 s
+   C 16k        prompt  18717 (cached      0) processed  18717 in   27.75 s | wall   29.1 s
+   D 16k        prompt  16583 (cached      0) processed  16583 in   24.89 s | wall   26.1 s
+   SIGTERM -> exit in 3.4 s
+   srv  server_promp: prompt cache SSD tier: /tmp/satoshi.matsuoka/llama-stage/pcache-persist, limit 65536 MiB, persistent (kept across launches after di
+   srv     disk_open: prompt cache: SSD tier opened 0 entries (0 tokens, 0 MiB) from earlier launches; removed 0 interrupted writes, 0 damaged files; 0 f
+   srv  evict_oldest:  - prompt cache: 16348 tokens (463.0 MiB) moved to SSD in 0.52 s (463 MiB on SSD)
+   srv  evict_oldest:  - prompt cache: 15168 tokens (434.1 MiB) moved to SSD in 0.48 s (897 MiB on SSD)
+   srv  evict_oldest:  - prompt cache: 18764 tokens (522.1 MiB) moved to SSD in 0.60 s (1419 MiB on SSD)
+   srv       destroy: prompt cache: 1 idle slot context(s) saved for the next launch
+   srv  evict_oldest:  - prompt cache: 16630 tokens (469.9 MiB) moved to SSD in 0.58 s (1889 MiB on SSD)
+   srv  ~server_prom: prompt cache: 1 RAM entries written to SSD at shutdown
+   143  09:30:57  .
+   114  09:28:29  ..
+   0  09:29:09  .lock
+   547496652  09:30:55  pc-009eed23f3e5310d.bin
+   492755628  09:30:57  pc-c1f8a417e13f99d0.bin
+   485518796  09:29:59  pc-c680b873a0b06b23.bin
+   455250060  09:30:29  pc-cc340475f0953705.bin
+== between launches: stale tmp + one byte flipped in the largest .bin (C)
+   flipped byte 364997768 of pc-009eed23f3e5310d.bin (547496652 bytes)
+== launch 2
+   srv     disk_open: prompt cache: SSD tier opened 4 entries (66910 tokens, 1889 MiB) from earlier launches; removed 1 interrupted writes, 0 damaged files; 0 files of another model or config left alone
+   A turn 3     prompt  17290 (cached  16348) processed    942 in    1.73 s | wall    3.0 s
+   C turn 2     prompt  18776 (cached      0) processed  18776 in   28.75 s | wall   29.9 s
+   D turn 2     prompt  16642 (cached  16630) processed     12 in    0.32 s | wall    2.2 s
+   B turn 2     prompt  15180 (cached  15168) processed     12 in    0.25 s | wall    1.9 s
+   E 16k (new)  prompt  16141 (cached      0) processed  16141 in   25.86 s | wall   27.1 s
+   warning: failed to mlock 377094144-byte buffer (after previously locking 0 bytes): Cannot allocate memory
+   load_tensors: dropped the model files' page cache; kswapd scanned 0 pages in 0.30 s after the load
+   srv          load: slot 0: prompt cache restored 16348 tokens (463.0 MiB) from SSD in 0.55 s
+   srv    operator(): prompt cache: hash mismatch in /tmp/satoshi.matsuoka/llama-stage/pcache-persist/pc-009eed23f3e5310d.bin, entry dropped
+   srv          load: slot 2: prompt cache restored 16630 tokens (469.9 MiB) from SSD in 0.60 s
+   srv          load: slot 3: prompt cache restored 15168 tokens (434.1 MiB) from SSD in 0.41 s
+== done
