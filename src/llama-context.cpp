@@ -419,7 +419,16 @@ llama_context::llama_context(
         cparams.fused_kv_rows = false;
 
         const char * LLAMA_KV_ROWS_DISABLE = getenv("LLAMA_KV_ROWS_DISABLE");
-        if (!LLAMA_KV_ROWS_DISABLE) {
+
+        // OpenCL hybrid mode: the layers are on the CPU, which supports the row lists, but the GPU that runs the prompt
+        // does not, so its attention would fall back to the CPU (prefill at 120K: 71 instead of 159 t/s)
+        const char * env_hybrid = getenv("GGML_OPENCL_HYBRID");
+        const bool   is_hybrid  = env_hybrid && atoi(env_hybrid) != 0;
+
+        if (is_hybrid) {
+            LLAMA_LOG_INFO("%s: OpenCL hybrid mode, disabling kv_rows\n", __func__);
+            cparams.auto_fkvr = false;
+        } else if (!LLAMA_KV_ROWS_DISABLE) {
             // a unified cache attends to the cells of each sequence only
             // the k-pool (QSA) selection attends through row lists whenever the cache has a single stream
             cparams.auto_fkvr = (cparams.kv_unified && model.arch != LLM_ARCH_NEMOCHONK) ||
