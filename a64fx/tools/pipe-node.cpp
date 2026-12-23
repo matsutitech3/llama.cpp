@@ -207,15 +207,33 @@ template <typename... A> static std::vector<char> pack(const A &... parts) {
     auto add = [&](const void * p, size_t n) { m.insert(m.end(), (const char *) p, (const char *) p + n); };
     (add(parts.first, parts.second), ...);
     return m;
-}   // kind 1: batch (tokens, then rows if the receiver is not stage 0); 2: token; 3: end
+}   // kind 1: batch (tokens, then rows if the receiver is not stage 0); 2: token; 3: end; 4: decode group (seq[n], pos[n], tok[n],
+    // then rows): one token of each of n sequences in one llama_process call; 5: the group's tokens back to stage 0 (seq[n], tok[n])
 
 // logits hash for the equality check: FNV-1a over 64-bit words. p012: the byte-wise version cost 4.6 ms per token over the 248k
 // logits, on the last stage, which made that stage the decode bottleneck (busy 99% vs 36-42% for the others)
+// p013: still 1.48 ms per token with the hash and std::max_element (one serial multiply chain). Now 8 independent lanes, folded
+// at the end, and a 16-lane argmax (first index of the maximum, as max_element)
 static uint64_t fnv(const float * x, size_t n) {
-    uint64_t h = 1469598103934665603ull; const uint64_t * w = (const uint64_t *) x; const size_t nw = n / 2;
-    for (size_t i = 0; i < nw; i++) { h ^= w[i]; h *= 1099511628211ull; }
-    if (n & 1) { uint32_t t; memcpy(&t, x + n - 1, 4); h ^= t; h *= 1099511628211ull; }
-    return h;
+    const uint64_t B = 1469598103934665603ull, Pm = 1099511628211ull;
+    const uint64_t * w = (const uint64_t *) x; const size_t nw = n / 2;
+    uint64_t h[8]; for (int l = 0; l < 8; l++) h[l] = B ^ (uint64_t) l;
+    size_t i = 0;
+    for (; i + 8 <= nw; i += 8) for (int l = 0; l < 8; l++) { h[l] ^= w[i + l]; h[l] *= Pm; }
+    for (; i < nw; i++) { h[0] ^= w[i]; h[0] *= Pm; }
+    if (n & 1) { uint32_t t; memcpy(&t, x + n - 1, 4); h[1] ^= t; h[1] *= Pm; }
+    uint64_t r = B; for (int l = 0; l < 8; l++) { r ^= h[l]; r *= Pm; }
+    return r;
+}
+static llama_token argmax(const float * x, int n) {
+    if (n < 16) return (llama_token) (std::max_element(x, x + n) - x);
+    float m[16]; for (int l = 0; l < 16; l++) m[l] = x[l];
+    int i = 16;
+    for (; i + 16 <= n; i += 16) for (int l = 0; l < 16; l++) m[l] = x[i + l] > m[l] ? x[i + l] : m[l];
+    float mx = m[0]; for (int l = 1; l < 16; l++) mx = m[l] > mx ? m[l] : mx;
+    for (; i < n; i++) mx = x[i] > mx ? x[i] : mx;
+    for (int j = 0; j < n; j++) if (x[j] == mx) return j;
+    return 0;
 }
 
 int main(int argc, char ** argv) {
@@ -300,20 +318,25 @@ int main(int argc, char ** argv) {
         if (g_vup) { g_vup->recv(msg); memcpy(&h, msg.data(), sizeof h); return msg.data() + sizeof h; }
 #endif
         recv_all(up, &h, sizeof h);
-        const size_t n = h.kind == 1 ? sizeof(int32_t) * h.n + (s > 0 ? sizeof(float) * (size_t) h.n * n_embd_out : 0) : h.kind == 2 ? sizeof(llama_token) : 0;
+        const size_t rw = s > 0 ? sizeof(float) * (size_t) h.n * n_embd_out : 0;
+        const size_t n = h.kind == 1 ? sizeof(int32_t) * h.n + rw : h.kind == 4 ? 3 * sizeof(int32_t) * h.n + rw :
+                         h.kind == 5 ? 2 * sizeof(int32_t) * h.n : h.kind == 2 ? sizeof(llama_token) : 0;
         msg.resize(n); if (n) recv_all(up, msg.data(), n);
         return msg.data();
     };
-    std::vector<float> rows; std::vector<llama_token> tok;
-    // one batch through this stage: decode, then pass it on (rows to the next stage, or the greedy token back to stage 0)
-    auto step = [&](const hdr & h, const llama_token * toks, const float * in_rows) -> llama_token {
+    std::vector<float> rows; std::vector<llama_token> tok; std::vector<int32_t> gseq, gpos; std::vector<llama_token> gout;
+    // one batch through this stage: decode, then pass it on (rows to the next stage, or the greedy token back to stage 0).
+    // kind 4 (a decode group): token i belongs to sequence seqs[i] at position poss[i]; every token has an output, and the last
+    // stage leaves the group's tokens in gout and sends them back as one kind 5 message
+    auto step = [&](const hdr & h, const llama_token * toks, const float * in_rows, const int32_t * seqs = nullptr, const int32_t * poss = nullptr) -> llama_token {
         const double t_prep0 = now_ms();   // batch building (and the state rows) before llama_process
+        const bool multi = h.kind == 4;
         llama_batch_ext_clear(b);
         for (int i = 0; i < h.n; i++) {
-            const int idx = llama_batch_ext_add_token(b, h.seq, toks[i]);
-            const llama_pos p = h.pos0 + i; llama_batch_ext_set_pos(b, idx, &p);
+            const int idx = llama_batch_ext_add_token(b, multi ? seqs[i] : h.seq, toks[i]);
+            const llama_pos p = multi ? poss[i] : h.pos0 + i; llama_batch_ext_set_pos(b, idx, &p);
             if (in_rows) { llama_embd e = { in_rows + (size_t) i * n_embd_out, 1, (size_t) n_embd_out }; llama_batch_ext_set_embd_state(b, idx, e); }
-            if (i == h.n - 1) llama_batch_ext_set_output_logits(b, idx, true);
+            if (multi || i == h.n - 1) llama_batch_ext_set_output_logits(b, idx, true);
         }
         double t0 = now_ms();
         if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, b) != 0) { fprintf(stderr, "stage %d decode failed\n", s); exit(1); }
@@ -321,23 +344,39 @@ int main(int argc, char ** argv) {
         static const int plog_lv = getenv("PIPE_LOG") ? atoi(getenv("PIPE_LOG")) : 0;
         const bool plog = plog_lv > 0;
         const double t_c1 = now_ms(), t_c0 = t0;
-        if (plog && h.n > 1) fprintf(stderr, "STEP stage %d seq %d pos %d n %d: compute %.1f ms (at %.1f ms)\n", s, h.seq, h.pos0, h.n, now_ms() - t0, now_ms() - T00);
+        const bool dlog = h.n == 1 || multi;   // a decode step (one token, or one per sequence of a group)
+        if (plog && !dlog) fprintf(stderr, "STEP stage %d seq %d pos %d n %d: compute %.1f ms (at %.1f ms)\n", s, h.seq, h.pos0, h.n, now_ms() - t0, now_ms() - T00);
         if (!last) {
             rows.resize((size_t) h.n * n_embd_out);
             for (int i = 0; i < h.n; i++) memcpy(rows.data() + (size_t) i * n_embd_out, llama_get_embeddings_nextn_ith(ctx, i), sizeof(float) * n_embd_out);
             t0 = now_ms();
-            tx.put(pack(std::make_pair((const void *) &h, sizeof h), std::make_pair((const void *) toks, sizeof(int32_t) * h.n),
+            if (multi) tx.put(pack(std::make_pair((const void *) &h, sizeof h), std::make_pair((const void *) seqs, sizeof(int32_t) * h.n),
+                                   std::make_pair((const void *) poss, sizeof(int32_t) * h.n), std::make_pair((const void *) toks, sizeof(int32_t) * h.n),
+                                   std::make_pair((const void *) rows.data(), sizeof(float) * rows.size())));
+            else tx.put(pack(std::make_pair((const void *) &h, sizeof h), std::make_pair((const void *) toks, sizeof(int32_t) * h.n),
                         std::make_pair((const void *) rows.data(), sizeof(float) * rows.size())));
             t_send += now_ms() - t0; bytes_out += sizeof(float) * rows.size();   // t_send: time the stage was held up by sending
             // PIPE_LOG=2: one line per decode step: compute, then the stream rows out (extract + hand to the link), ms
-            if (plog_lv >= 2 && h.n == 1) fprintf(stderr, "DSTEP stage %d seq %d step %d: prep %.3f compute %.3f out %.3f at %.3f\n", s, h.seq, h.step, t_c0 - t_prep0, t_c1 - t_c0, now_ms() - t_c1, t_c0 - T00);
+            if (plog_lv >= 2 && dlog) fprintf(stderr, "DSTEP stage %d seq %d step %d: prep %.3f compute %.3f out %.3f at %.3f\n", s, h.seq, h.step, t_c0 - t_prep0, t_c1 - t_c0, now_ms() - t_c1, t_c0 - T00);
             return -1;
         }
+        if (multi) {
+            gout.resize(h.n);
+            for (int i = 0; i < h.n; i++) {
+                const float * lg = llama_get_logits_ith(ctx, i);
+                gout[i] = argmax(lg, n_vocab);
+                printf("TOK %d %d %d %016llx\n", seqs[i], h.step, gout[i], (unsigned long long) fnv(lg, n_vocab));
+            }
+            if (plog_lv >= 2) fprintf(stderr, "DSTEP stage %d seq %d step %d: prep %.3f compute %.3f out %.3f at %.3f\n", s, h.seq, h.step, t_c0 - t_prep0, t_c1 - t_c0, now_ms() - t_c1, t_c0 - T00);
+            if (S > 1) { hdr r = { 5, h.n, 0, h.step, h.seq, 0 };
+                tx.put(pack(std::make_pair((const void *) &r, sizeof r), std::make_pair((const void *) seqs, sizeof(int32_t) * h.n), std::make_pair((const void *) gout.data(), sizeof(llama_token) * h.n))); }
+            return gout[0];
+        }
         const float * lg = llama_get_logits_ith(ctx, h.n - 1);
-        const llama_token t = (llama_token) (std::max_element(lg, lg + n_vocab) - lg);
+        const llama_token t = argmax(lg, n_vocab);
         if (h.step < -1) return t;   // a prompt chunk before the last: nothing to report or send back
         printf("TOK %d %d %d %016llx\n", h.seq, h.step, t, (unsigned long long) fnv(lg, n_vocab));
-        if (plog_lv >= 2 && h.n == 1) fprintf(stderr, "DSTEP stage %d seq %d step %d: prep %.3f compute %.3f out %.3f at %.3f\n", s, h.seq, h.step, t_c0 - t_prep0, t_c1 - t_c0, now_ms() - t_c1, t_c0 - T00);
+        if (plog_lv >= 2 && dlog) fprintf(stderr, "DSTEP stage %d seq %d step %d: prep %.3f compute %.3f out %.3f at %.3f\n", s, h.seq, h.step, t_c0 - t_prep0, t_c1 - t_c0, now_ms() - t_c1, t_c0 - T00);
         if (S > 1) { hdr r = { 2, 1, 0, h.step, h.seq, 0 }; tx.put(pack(std::make_pair((const void *) &r, sizeof r), std::make_pair((const void *) &t, sizeof t))); }
         return t;
     };
@@ -366,7 +405,31 @@ int main(int argc, char ** argv) {
         if (S > 1) for (int k = 0; k < P; k++) { int q, g; const llama_token x = wait_tok(q, g); t[q] = x; }
         t_pp = now_ms() - T0;
         const double T1 = now_ms();
-        if (S == 1) {
+        // PIPE_GROUPS=G (default P): the P sequences go in G groups of P/G; a group's tokens go through each stage in one
+        // llama_process call (kind 4), and the G groups are the steps in flight on the ring
+        const int G = getenv("PIPE_GROUPS") ? std::max(1, std::min(P, atoi(getenv("PIPE_GROUPS")))) : P;
+        if (P % G != 0) { fprintf(stderr, "PIPE_GROUPS %d does not divide PIPE_SEQS %d\n", G, P); exit(1); }
+        const int m = P / G;
+        auto group = [&](int k, int g) {   // group k's step g
+            gseq.resize(m); gpos.resize(m); tok.resize(m);
+            for (int j = 0; j < m; j++) { gseq[j] = k * m + j; gpos[j] = n_prompt + g; tok[j] = t[k * m + j]; }
+            hdr h = { 4, m, 0, g, k, 0 };
+            step(h, tok.data(), nullptr, gseq.data(), gpos.data());
+            if (S == 1) for (int j = 0; j < m; j++) t[k * m + j] = gout[j];
+        };
+        if (m > 1) {
+            if (S == 1) { for (int g = 0; g < n_gen; g++) for (int k = 0; k < G; k++) group(k, g); }
+            else {
+                for (int k = 0; k < G; k++) group(k, 0);
+                for (int done = 0; done < G * n_gen; done++) {
+                    hdr r; double t0 = now_ms(); const char * pl = read_msg(r); t_wait += now_ms() - t0;
+                    if (r.kind != 5) { fprintf(stderr, "stage 0: expected a group's tokens, got kind %d\n", r.kind); exit(1); }
+                    const int32_t * sq = (const int32_t *) pl; const llama_token * tk = (const llama_token *) (pl + sizeof(int32_t) * r.n);
+                    for (int j = 0; j < r.n; j++) t[sq[j]] = tk[j];
+                    if (r.step + 1 < n_gen) group(r.seq, r.step + 1);
+                }
+            }
+        } else if (S == 1) {
             for (int g = 0; g < n_gen; g++) for (int q = 0; q < P; q++) { hdr h = { 1, 1, n_prompt + g, g, q, 0 }; t[q] = step(h, &t[q], nullptr); }
         } else {
             // P steps in flight: each returning token goes straight back in as that sequence's next step
@@ -378,17 +441,19 @@ int main(int argc, char ** argv) {
         }
         t_tg = now_ms() - T1;
         if (S > 1) { hdr e = { 3, 0, 0, 0, 0, 0 }; tx.put(pack(std::make_pair((const void *) &e, sizeof e))); }
-        printf("RESULT stages %d, sequences %d: prefill %d tokens %.1f ms (%.1f tok/s, end to end), decode %.2f ms per step, %.1f tok/s over the %d sequences (%d steps)\n",
-               S, P, P * n_prompt, t_pp, P * n_prompt * 1000.0 / t_pp, t_tg / std::max(1, n_gen), P * n_gen * 1000.0 / std::max(1e-9, t_tg), P, n_gen);
+        printf("RESULT stages %d, sequences %d in %d groups: prefill %d tokens %.1f ms (%.1f tok/s, end to end), decode %.2f ms per step, %.1f tok/s over the %d sequences (%d steps)\n",
+               S, P, G, P * n_prompt, t_pp, P * n_prompt * 1000.0 / t_pp, t_tg / std::max(1, n_gen), P * n_gen * 1000.0 / std::max(1e-9, t_tg), P, n_gen);
     } else {
         for (;;) {
             hdr h; double t0 = now_ms(); const char * pl = read_msg(h);
             if (h.kind == 3) { if (!last) tx.put(pack(std::make_pair((const void *) &h, sizeof h))); break; }
-            tok.resize(h.n); memcpy(tok.data(), pl, sizeof(int32_t) * h.n);
+            const int nh = h.kind == 4 ? 3 : 1;   // int32 arrays before the rows: tok, or seq, pos, tok
+            if (h.kind == 4) { gseq.assign((const int32_t *) pl, (const int32_t *) pl + h.n); gpos.assign((const int32_t *) pl + h.n, (const int32_t *) pl + 2 * h.n); }
+            tok.resize(h.n); memcpy(tok.data(), pl + sizeof(int32_t) * h.n * (nh - 1), sizeof(int32_t) * h.n);
             std::vector<float> in((size_t) h.n * n_embd_out);   // step() reuses rows for the output
-            memcpy(in.data(), pl + sizeof(int32_t) * h.n, sizeof(float) * in.size());
+            memcpy(in.data(), pl + sizeof(int32_t) * h.n * nh, sizeof(float) * in.size());
             t_wait += now_ms() - t0;
-            step(h, tok.data(), in.data());
+            if (h.kind == 4) step(h, tok.data(), in.data(), gseq.data(), gpos.data()); else step(h, tok.data(), in.data());
         }
     }
     tx.finish();
