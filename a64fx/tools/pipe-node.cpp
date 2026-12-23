@@ -85,7 +85,7 @@ static void vsend(const std::vector<char> & m);
 #endif
 struct sender {
     int fd = -1; bool async = true;
-    std::mutex mu; std::condition_variable cv; std::deque<std::vector<char>> q; bool stop = false; std::thread th;
+    std::mutex mu; std::condition_variable cv; std::deque<std::vector<char>> q; bool stop = false, busy = false; std::thread th;
     double t_busy = 0; size_t bytes = 0;
     void start(int f) {
         fd = f; async = !(getenv("PIPE_ASYNC") && atoi(getenv("PIPE_ASYNC")) == 0);
@@ -94,9 +94,9 @@ struct sender {
     void loop() {
         for (;;) {
             std::vector<char> m;
-            { std::unique_lock<std::mutex> l(mu); cv.wait(l, [&] { return stop || !q.empty(); }); if (q.empty()) return; m = std::move(q.front()); q.pop_front(); }
+            { std::unique_lock<std::mutex> l(mu); cv.wait(l, [&] { return stop || !q.empty(); }); if (q.empty()) return; m = std::move(q.front()); q.pop_front(); busy = true; }
             const double t0 = now_ms(); out(m); t_busy += now_ms() - t0; bytes += m.size();
-            { std::lock_guard<std::mutex> l(mu); cv.notify_all(); }
+            { std::lock_guard<std::mutex> l(mu); busy = false; cv.notify_all(); }
         }
     }
     void out(const std::vector<char> & m) {
@@ -108,6 +108,14 @@ struct sender {
     void put(std::vector<char> && m) {
         if (!async) { const double t0 = now_ms(); out(m); t_busy += now_ms() - t0; bytes += m.size(); return; }
         std::unique_lock<std::mutex> l(mu);
+        if (m.size() < (256u << 10)) {
+            // a decode step's message (one row, or a token): sent from this thread once the queue is drained. p006: through the
+            // thread, decode was 33.6 ms/token against 20.1 on one node; the thread competes for a core with the 48 compute
+            // threads at every hop, and a hop then waits for a scheduler tick
+            cv.wait(l, [&] { return q.empty() && !busy; });
+            const double t0 = now_ms(); out(m); t_busy += now_ms() - t0; bytes += m.size();
+            return;
+        }
         cv.wait(l, [&] { return q.size() < 2; });   // at most two messages in flight: bounded memory, still overlapped
         q.push_back(std::move(m)); cv.notify_all();
     }
