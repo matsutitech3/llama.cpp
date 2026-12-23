@@ -1,0 +1,29 @@
+== node fx20.cloud.r-ccs.riken.jp part dsZz10 commit ce93781 q142: swap is on (16 GB, swappiness 10): at decode start after a 131k fi
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx20-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:20:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_20:50:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 950386 s ago)
+== stage: untimed load took 45 s
+   1798026686 load_tensors: private anonymous memory: 18.83 GiB in 61 mappings, 0.04 GiB of it not resident after the load (swapped out or never touched); mlocked 18.83 GiB (0.15 s)
+   1798026686 ggml-alloc: CPU buffer 0.0 -> 1091.9 MiB
+   1798026686 ggml-cpu: work buffer 0.0 -> 17.8 MiB (graph of 1510 nodes)
+   1798026687 ggml-cpu: work buffer 17.8 -> 36.2 MiB (graph of 4330 nodes)
+   1798026689 ggml-cpu: work buffer 36.2 -> 41.2 MiB (graph of 4281 nodes)
+   1798026690 ggml-cpu: work buffer 41.2 -> 46.2 MiB (graph of 4330 nodes)
+   1798026691 ggml-cpu: work buffer 46.2 -> 51.2 MiB (graph of 4281 nodes)
+   1798026693 ggml-cpu: work buffer 51.2 -> 56.2 MiB (graph of 4330 nodes)
+   1798026694 ggml-cpu: work buffer 56.2 -> 61.2 MiB (graph of 4281 nodes)
+   1798026696 ggml-cpu: work buffer 61.2 -> 66.2 MiB (graph of 4330 nodes)
+   1798026697 ggml-cpu: work buffer 66.2 -> 71.2 MiB (graph of 4281 nodes)
+   1798026699 ggml-cpu: work buffer 71.2 -> 76.2 MiB (graph of 4330 nodes)
+   1798026701 ggml-cpu: work buffer 76.2 -> 81.2 MiB (graph of 4281 nodes)
+   1798026702 ggml-cpu: work buffer 81.2 -> 86.2 MiB (graph of 4330 nodes)
+   1798026704 ggml-cpu: work buffer 86.2 -> 91.2 MiB (graph of 4281 nodes)
+   1798026706 ggml-cpu: work buffer 91.2 -> 96.2 MiB (graph of 4330 nodes)
+   1798026708 ggml-cpu: work buffer 96.2 -> 101.2 MiB (graph of 4281 nodes)
+   1798026710 ggml-cpu: work buffer 101.2 -> 106.2 MiB (graph of 4330 nodes)
+   1798026712 ggml-cpu: work buffer 106.2 -> 111.2 MiB (graph of 4319 nodes)
+   1798026931 ggml-cpu: work buffer 111.2 -> 657.8 MiB (graph of 1510 nodes)
+   tg16: 11.70 tok/s
+== done
