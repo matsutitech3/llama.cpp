@@ -1,0 +1,18 @@
+== node fx01.cloud.r-ccs.riken.jp part dsZy2 commit 86fc155 Server prompt cache: states over the RAM limit (prompts beyond ~30k toke
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx01-root xfs, free 371G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_23:27:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-100001e1-770a8b080-6b216009-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 877164 s ago)
+== stage: untimed load took 43 s
+   L turn 1   prompt 103158 (cached      0) processed 103158 in  177.19 s | wall  178.8 s
+   srv1: prompt cache: 103189 tokens (2587.1 MiB, over the RAM limit) written straight to SSD in 2.92 s (2587 MiB on SSD)
+   srv1: prompt cache: 1 idle slot context(s) saved for the next launch
+   files on SSD: 1
+   L turn 2   prompt 103202 (cached 103189) processed     13 in    4.30 s | wall    8.5 s
+   srv2: 0.40.069.505 I srv     disk_open: prompt cache: SSD tier opened 1 entries (103189 tokens, 2587 MiB) from earlier launches; removed 0 interrupted writes, 0 damag
+   srv2: 0.44.624.583 I srv          load: slot 0: prompt cache restored 103189 tokens (2587.1 MiB) from SSD in 3.36 s
+   pages swapped out over both launches: 21241
+== done
