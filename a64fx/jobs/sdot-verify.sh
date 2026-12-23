@@ -2126,9 +2126,9 @@ dsP4)
     D=$HOME/dsp4-$$; mkdir -p $D
     cat README.md docs/*.md 2>/dev/null | head -c 40000 > $D/p.txt
     H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}
-    for P in 1 2; do
-      srun -N 1 -n 1 -w $H1 env GGML_SDOT_NUMA_MOVE=1 PIPE_SEQS=$P timeout -s KILL 1200 $B/pipe-node $M - 2048 32 48 1024 $D/p.txt > $D/ref 2> $D/ref.err
-      srun -N 2 --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_SEQS=$P PIPE_HOSTS=$H timeout -s KILL 1200 $B/pipe-node $M 20 2048 32 48 1024 $D/p.txt > $D/pipe 2> $D/pipe.err
+    for P in 1 2 3; do
+      srun -N 1 -n 1 -w $H1 env GGML_SDOT_NUMA_MOVE=1 PIPE_SEQS=$P timeout -s KILL 1200 $B/pipe-node $M - 2048 64 48 1024 $D/p.txt > $D/ref 2> $D/ref.err
+      srun -N 2 --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_SEQS=$P PIPE_LINK=verbs PIPE_HOSTS=$H timeout -s KILL 1200 $B/pipe-node $M 20 2048 64 48 1024 $D/p.txt > $D/pipe 2> $D/pipe.err
       echo "== PIPE_SEQS=$P"
       grep RESULT $D/ref | sed 's/^/   one node:  /'
       grep RESULT $D/pipe | sed 's/^/   two nodes: /'
