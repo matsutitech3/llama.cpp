@@ -1,0 +1,27 @@
+== node fx00.cloud.r-ccs.riken.jp part dsZz8 commit 5f654de q137: LI-IND alternating A/B: d4096 91.4/88.5 vs 90.8/91.1, d131072 47.8
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 350G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_15:42:35 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 860786 s ago)
+== stage: untimed load took 43 s
+   tg128 @ d131072: 63.91 tok/s, 268 snapshots
+   largest fault second: 2030 major faults; file mappings by Rss gain over +-3 s around it (KiB):
+         +3776  now      4992  /hs/work0/home/users/satoshi.matsuoka/llama-sdot/build-sdot/bin/llama-bench
+         +3136  now      3136  /[aio]
+          +960  now      1152  /usr/lib64/libomp.so
+          +256  now       576  /usr/lib64/libm-2.28.so
+          +192  now       192  /usr/lib64/libarcher.so
+          -192  now      1088  /usr/lib64/libstdc++.so.6.0.25
+          +128  now       256  /usr/lib64/libnl-route-3.so.200.26.0
+           +64  now       192  /usr/lib64/libdl-2.28.so
+   file mappings with the largest Rss drop from the first snapshot to the one before the stall (evicted during the fill):
+         -4224  /hs/work0/home/users/satoshi.matsuoka/llama-sdot/build-sdot/bin/llama-bench
+          -384  /usr/lib64/libstdc++.so.6.0.25
+          -256  /usr/lib64/libnl-route-3.so.200.26.0
+          -128  /usr/lib64/libm-2.28.so
+           -64  /usr/lib64/libnl-3.so.200.26.0
+== done
