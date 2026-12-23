@@ -1,11 +1,9 @@
-time    2026-12-24 03:03:38
+time    2026-12-24 03:09:44
 host    login2
 head    86fc155
 pipe    b23cc05
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
 546094_[0-      b300 p3-dgemm+mumps+cudss PD       0:00 (Resources)
-    548243     fx700           pipe-build PD       0:00 (Resources)
-    548246     fx700          sdot-verify PD       0:00 (Resources)
-    548245     fx700           sdot-build PD       0:00 (Priority)
-    548244     fx700          pipe-verify PD       0:00 (Dependency)
+    548244     fx700          pipe-verify PD       0:00 (Resources)
+    548246     fx700          sdot-verify  R       2:42 fx01
