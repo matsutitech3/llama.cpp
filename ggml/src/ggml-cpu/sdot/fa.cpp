@@ -1421,7 +1421,7 @@ static void li_tb8g_tokens(const int8_t * Q8, const float * qsg, int64_t D, cons
         }
     }
 }
-// LI-D4 (GGML_LI_DEC4, default on): decode-path indexer for H = 4 heads. LI-T puts the heads in the lanes, so a decode row
+// LI-D4 (GGML_LI_DEC4=1, default off: slower, q132): decode-path indexer for H = 4 heads. LI-T puts the heads in the lanes, so a decode row
 // uses 4 of 16 lanes. Here the head dimension is in the lanes: per key and head 8 FMAs over D = 128, then one lane sum; 4 keys
 // x 4 heads = 16 accumulators per step. dsZX/dsZb: decode at d131k 15.3 ms per token vs 11.2 at d4k, the indexer ~2.1 ms of it
 template <int HH>
@@ -1612,7 +1612,7 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
         const int64_t k0 = C == 1 ? 0 : ((NKV * cc / C) & ~(int64_t) 15), k1 = (C == 1 || cc == C - 1) ? NKV : ((NKV * (cc + 1) / C) & ~(int64_t) 15);
         if (k1 <= k0) continue;
         const int64_t s = it / T, t = it % T;
-        static const bool dec4 = !(getenv("GGML_LI_DEC4") && atoi(getenv("GGML_LI_DEC4")) == 0);
+        static const bool dec4 = getenv("GGML_LI_DEC4") && atoi(getenv("GGML_LI_DEC4")) != 0;   // off: q132, indexer 0.87 -> 1.41 ms at d131k (16 lane sums per 4 keys)
         if (dec4 && H == 4 && D % 16 == 0 && D <= 256) {
             for (int64_t h = 0; h < H; h++) {
                 const float * qr = (const float *) ((const char *) q->data + h * q->nb[1] + t * q->nb[2] + s * q->nb[3]);

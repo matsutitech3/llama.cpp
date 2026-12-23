@@ -72,3 +72,18 @@ rebase, pipe-only code never merges back until it beats the single-node service 
   costs mean KLD 0.008 (2 stages) to 0.019 (10 stages) on prefill, 0.011-0.039 on decode, FP16 = BF16; dsZU2: an f32 copy at
   the same cuts gives KLD 0 (as FP32 reruns, dsZW), so the cost is the rounding itself. FP32 boundaries are exact.
 - MTP / speculative decoding across stages: draft on the last stage, verify through the whole pipeline. Later.
+
+## Results 2026-12-23 (p001, p002)
+
+- **IB between FX700 nodes (dsP1, fx04-fx05, mlx5 HDR100):** ib_send_lat 2.33 us at 8 B, 15.9 us at 128 KiB, 90 us at 1 MiB;
+  ib_write_bw 11.8 GB/s from 8 KiB up. No MPI compiler on the FX700s (modules: FJSVstclanga, mpi/mpich-aarch64; srun pmi2/pmix),
+  so the cloud transport is ibverbs (already linked for GGML_ROWS_REMOTE); Fugaku gets the same interface over Fujitsu MPI / uTofu.
+- **What crosses a cut:** one f32 row of n_embd_out per token. Decode: one row (tens of KB) per step, ~10 us on IB. Prefill
+  ubatch of 1024: tens of MB, ~3 ms against ~600 ms of stage compute. The link is not the limit.
+- **P1, stages in one process (dsP2, pipe-eval on a64fx-pipe 21f5be205):** bitwise identical logits to the whole model
+  (max |dlogit| 0) on a 2048-token prompt and 32 greedy steps, for 2 stages (cut 20) and 4 stages (10/20/30). Balance:
+  2 stages: prefill 1187 / 1329 ms, decode 5.9 / 6.3 ms; 4 stages: prefill 660 / 618 / 618 / 632 ms, decode 3.4 / 3.1 / 2.8 / 3.9 ms
+  (the last stage holds the head).
+- **Next (P2):** stage memory holds only its own layers (memory layer filter), then two processes on two nodes over ibverbs
+  (send the stream row block after each ubatch, receive before the next stage's decode), then the PLE layer placement and the
+  per-stage prompt cache.

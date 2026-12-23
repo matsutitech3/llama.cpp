@@ -1795,7 +1795,8 @@ dsZy)
   # Persistent SSD prompt cache across server launches (LLAMA_CACHE_DISK_PERSIST, default on). Launch 1: conversation A (16k, 2
   # turns), B / C / D 16k (A goes to the SSD), then SIGTERM (RAM entries written at shutdown). Between launches: a stale .tmp (an
   # interrupted write) and one byte flipped in the newest file. Launch 2: the scan log, A turn 3 (should restore from the SSD,
-  # hash checked), D turn 2 (the damaged file: hash mismatch, full prefill), new E. All at -c 196608, everything locked   ~40 min
+  # hash checked), C turn 2 (the damaged file: hash mismatch, full prefill), D turn 2 (in a slot at SIGTERM: idle slots are
+  # saved at shutdown), new E. All at -c 196608, everything locked   ~40 min
   [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
   D=/tmp/dszy-$$; PC=$LLAMA_STAGE_DIR/pcache-persist; mkdir -p $D; rm -rf $PC; mkdir -p $PC
   cat docs/*.md docs/*/*.md src/*.cpp src/*.h common/*.cpp ggml/src/*.c ggml/src/ggml-cpu/*.c ggml/src/ggml-cpu/*.cpp tools/server/*.cpp 2>/dev/null > $D/corpus.txt
@@ -1830,18 +1831,19 @@ if phase == "1":
 else:
     conv = json.load(open(st))
     ask("A turn 3", conv["A"] + "\n\nAdditional material:\n" + chunk(17000, 1000) + "\n\nQuestion 3: anything else?\nAnswer:")
-    ask("D turn 2", conv["D"] + "\n\nFollow-up: list three details.\nAnswer:")
+    ask("C turn 2", conv["C"] + "\n\nFollow-up: list three details.\nAnswer:")   # damaged file: hash mismatch, full prefill
+    ask("D turn 2", conv["D"] + "\n\nFollow-up: list three details.\nAnswer:")   # D sat in a slot at SIGTERM: saved at shutdown
     ask("B turn 2", conv["B"] + "\n\nFollow-up: list three details.\nAnswer:")
     ask("E 16k (new)", "Conversation E.\n\n" + chunk(90000, 16000) + "\n\nSummarize.\nAnswer:")
 PYEOF
   echo "== launch 1"
   start $D/srv1.log; python3 $D/drv.py $port $D 1
   t0=$(date +%s.%N); kill -TERM $spid; wait $spid 2>/dev/null; echo "   SIGTERM -> exit in $(python3 -c "import time; print('%.1f' % (time.time() - $t0))") s"
-  grep -E "SSD|prompt cache" $D/srv1.log | sed 's/^[0-9.]* [IWE] //' | cut -c1-150 | tail -n 8 | sed 's/^/   /'
+  grep -E "SSD|prompt cache|next launch" $D/srv1.log | sed 's/^[0-9.]* [IWE] //' | cut -c1-150 | tail -n 9 | sed 's/^/   /'
   ls -la --time-style=+%T $PC | tail -n +2 | awk '{print "   " $5 "  " $6 "  " $7}'
-  echo "== between launches: stale tmp + one byte flipped in the newest .bin"
+  echo "== between launches: stale tmp + one byte flipped in the largest .bin (C)"
   echo partial > $PC/pc-00000000deadbeef.12345.tmp
-  NEW=$(ls -t $PC/pc-*.bin | head -n 1)
+  NEW=$(ls -S $PC/pc-*.bin | head -n 1)   # the largest file: conversation C, which launch 2 asks for
   python3 - "$NEW" <<'PYEOF'
 import sys, os
 p = sys.argv[1]; n = os.path.getsize(p); off = n - n // 3
@@ -1888,6 +1890,17 @@ dsZz2)
     r=$(env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 2400 $BENCH -p 4096 -n 0 -d 131072 -b 4096 -ub $ub -r 1 --no-warmup -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.1f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]")
     echo "   pp4096 @ d131072 -ub $ub: ${r:-failed} tok/s"
   done ;;
+dsZz3)
+  # Decode at depth: where the 3.7 ms between d4096 (11.4 ms) and d131072 (15.1 ms) goes. Per-layer table plus the unattributed
+  # ("other") nodes by op and name pattern (tl-layers.py), decode at d4096 and d131072, defaults                    ~25 min
+  D=/tmp/dszz3-$$; mkdir -p $D
+  for d in 4096 131072; do k=$((d / 1024 + 3)); rm -f $D/tl.csv
+    env GGML_SDOT_NUMA_MOVE=1 GGML_TL=$k GGML_TL_FILE=$D/tl.csv timeout -s KILL 2400 $BENCH -p 0 -n 8 -d $d -ub 1024 -r 1 --no-warmup -o jsonl > /dev/null 2> $D/be
+    echo "== tg at depth $d (graph $k)"
+    [ -s $D/tl.csv ] && python3 a64fx/tools/tl-layers.py $D/tl.csv | grep -vE "^ +[0-9]+  (gdn|attn) " | sed 's/^//' || echo "   no timeline"
+    [ -s $D/tl.csv ] && python3 a64fx/tools/tl-layers.py $D/tl.csv | grep -E "^ +(3|7|39)  " 
+  done
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
