@@ -2105,12 +2105,15 @@ dsZz10)
   grep -E "ggml-alloc|ggml-cpu: work|failed to mlock|mlock" $D/e | head -n 30 | sed 's/^/   /'
   echo "   tg16: $(python3 -c "import json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in open('$D/j') if l.startswith('{')]")"
   rm -rf $D ;;
-dsZy2)
+dsZy2|dsZy3)
+  # dsZy3: the same at ~170k tokens (a ~4.3 GB state, 196k context nearly full): the direct save writes through the page cache
+  # while the model and context are locked; swap and dirty-page counters around the save
   # Long prompts in the persistent SSD prompt cache: a state over the RAM limit (1 GiB, ~30k tokens) is written straight to an SSD
   # file through a shared mapping (no heap copy) instead of being skipped. Launch 1: conversation L of ~100k tokens, then
   # SIGTERM (the idle slot is saved at shutdown: should take the direct path). Launch 2: L + a follow-up (should restore
   # ~100k tokens from the SSD instead of a full prefill), and the swap counters over both launches                      ~35 min
   [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
+  CH=340000; [ $PART = dsZy3 ] && CH=580000
   D=/tmp/dszy2-$$; PC=$LLAMA_STAGE_DIR/pcache-direct; mkdir -p $D; rm -rf $PC; mkdir -p $PC
   cat docs/*.md docs/*/*.md src/*.cpp src/*.h common/*.cpp ggml/src/*.c ggml/src/ggml-cpu/*.c ggml/src/ggml-cpu/*.cpp tools/server/*.cpp 2>/dev/null > $D/corpus.txt
   port=18913
@@ -2128,7 +2131,7 @@ def ask(tag, prompt, n=32):
     print("   %-10s prompt %6d (cached %6s) processed %6d in %7.2f s | wall %6.1f s" % (tag, j.get("tokens_evaluated", 0), tm.get("cache_n", "-"),
           tm.get("prompt_n", 0), tm.get("prompt_ms", 0) / 1000, time.time() - t0), flush=True)
     return j.get("content", "")
-L = "Read the following material and answer the question after it.\n\n" + corpus[:340000] + "\n\nQuestion 1: summarize.\nAnswer:"
+L = "Read the following material and answer the question after it.\n\n" + corpus[:int(sys.argv[4])] + "\n\nQuestion 1: summarize.\nAnswer:"
 if phase == "1":
     L += ask("L turn 1", L); open(f"{d}/L.txt", "w").write(L)
 else:
@@ -2136,11 +2139,13 @@ else:
     ask("L turn 2", L + "\n\nQuestion 2: what is missing?\nAnswer:")
 PYEOF
   sw0=$(awk '/^pswpout /{print $2}' /proc/vmstat)
-  start $D/srv1.log; python3 $D/drv.py $port $D 1
+  start $D/srv1.log; python3 $D/drv.py $port $D 1 $CH
+  sw1=$(awk '/^pswpout /{print $2}' /proc/vmstat); grep -E "^(MemFree|Dirty|SwapFree):" /proc/meminfo | tr -s ' ' | paste -sd' ' | sed 's/^/   before save: /'
   kill -TERM $spid; wait $spid 2>/dev/null
+  echo "   pages swapped out during the shutdown save: $(( $(awk '/^pswpout /{print $2}' /proc/vmstat) - sw1 ))"
   grep -E "straight to SSD|direct write|idle slot|exceeds cache size" $D/srv1.log | sed 's/^.*prompt cache/   srv1: prompt cache/' | head -n 4
   ls -la $PC | grep -c "pc-.*\.bin" | sed 's/^/   files on SSD: /'
-  start $D/srv2.log; python3 $D/drv.py $port $D 2
+  start $D/srv2.log; python3 $D/drv.py $port $D 2 $CH
   kill -TERM $spid; wait $spid 2>/dev/null
   grep -E "SSD tier opened|restored|hash" $D/srv2.log | head -n 4 | cut -c1-160 | sed 's/^/   srv2: /'
   echo "   pages swapped out over both launches: $(( $(awk '/^pswpout /{print $2}' /proc/vmstat) - sw0 ))"
