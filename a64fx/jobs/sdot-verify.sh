@@ -193,7 +193,7 @@ BENCH0="$B/bin/llama-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 1
 # dsZS: -lm none is bimodal (458-780 pp, 10-89 tg: the anonymous weights get swapped out, 14k-288k major faults);
 # -lm mlock is stable (767-771 pp, 88-89 tg, 1.2k-3k faults); mmap+mlock thrashes (28 GB RSS). mlock is the default.
 # dsZa: lock the KV cache too (decode d131k 138 -> 15.2 ms per token): CPU buffers >= 64 MiB (-lm mlock in common tools does this)
-BENCH="$BENCH0 -lm mlock"; export LLAMA_ARG_LOAD_MODE=mlock GGML_MLOCK_BUFFERS=${GGML_MLOCK_BUFFERS:-64}
+BENCH="$BENCH0 -lm mlock"; export LLAMA_ARG_LOAD_MODE=mlock GGML_MLOCK_BUFFERS=${GGML_MLOCK_BUFFERS:-64} LLAMA_BENCH_DEPTH_CACHE=${LLAMA_BENCH_DEPTH_CACHE:-0}
 # median of llama-bench's per-rep samples: medrun "<ENV=..>" <llama-bench args>
 medrun() { local cfg=$1; shift; echo "-- $cfg"; env $cfg timeout -s KILL 500 $BENCH "$@" -o jsonl 2>/dev/null | python3 -c "
 import sys, json, statistics as st

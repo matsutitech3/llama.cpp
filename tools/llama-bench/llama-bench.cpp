@@ -2456,10 +2456,16 @@ int llama_bench(int argc, char ** argv) {
                         exit(1);
                     }
 
-                    // store the context state for reuse in later runs
-                    cstate.depth = t.n_depth;
-                    cstate.buf.resize(llama_state_seq_get_size(ctx, 0));
-                    llama_state_seq_get_data(ctx, cstate.buf.data(), cstate.buf.size(), 0);
+                    // store the context state for reuse in later runs. LLAMA_BENCH_DEPTH_CACHE=0: don't. The copy is an
+                    // unlocked heap buffer the size of the whole state (4.6 GB at a 131k depth of Qwen4-35B-A3B); with the KV locked
+                    // it does not fit beside it, so the kernel swaps the heap and drops the binary's pages, and the decode test after
+                    // the fill measured the swap-in (q142/q144: tg64 31.6 ms/token at d131072 vs 15.0 steady)
+                    static const bool depth_cache = !(getenv("LLAMA_BENCH_DEPTH_CACHE") && atoi(getenv("LLAMA_BENCH_DEPTH_CACHE")) == 0);
+                    if (depth_cache) {
+                        cstate.depth = t.n_depth;
+                        cstate.buf.resize(llama_state_seq_get_size(ctx, 0));
+                        llama_state_seq_get_data(ctx, cstate.buf.data(), cstate.buf.size(), 0);
+                    }
                 } else {
                     if (params.progress) {
                         fprintf(stderr, "llama-bench: benchmark %d/%zu: depth run %d/%d (cached)\n", params_idx, params_count,
