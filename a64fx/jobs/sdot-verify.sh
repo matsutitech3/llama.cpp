@@ -1983,6 +1983,15 @@ for l in sys.stdin:
     kind = 'pp%d' % j['n_prompt'] if j['n_prompt'] else 'tg%d' % j['n_gen']
     print('   CTXPERF depth %7d %-6s %8.2f tok/s %8.2f ms/token' % (j.get('n_depth', 0), kind, j['avg_ts'], 1000.0 / j['avg_ts']))
 " ;;
+dsZz5b)
+  # LI-IND A/B again, alternating (q135 ran on first; the first decode run after a fill pays for cold PLE pages, 42 vs 91 tok/s
+  # at d4096 there): tg64 at d4096 and d131072, LLAMA_LI_IND_MAX 0 8 8 0, -r 2 each                                    ~50 min
+  for d in 4096 131072; do
+    for x in 0 8 8 0; do
+      r=$(env GGML_SDOT_NUMA_MOVE=1 LLAMA_LI_IND_MAX=$x timeout -s KILL 2400 $BENCH -p 0 -n 64 -d $d -ub 1024 -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f +- %.2f' % (json.loads(l)['avg_ts'], json.loads(l)['stddev_ts'])) for l in sys.stdin if l.startswith('{')]")
+      echo "   tg64 @ d$d LLAMA_LI_IND_MAX=$x: ${r:-failed} tok/s"
+    done
+  done ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
