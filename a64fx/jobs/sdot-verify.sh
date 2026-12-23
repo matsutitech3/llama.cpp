@@ -2003,7 +2003,7 @@ dsZz7)
     : > $D/s
     while kill -0 $bp 2>/dev/null; do
       if [ -n "$pid" ] && [ -r /proc/$pid/stat ]; then
-        st=$(awk '{print $10, $12, $14, $15}' /proc/$pid/stat 2>/dev/null)
+        st=$(awk '{print $12, $10, $14, $15}' /proc/$pid/stat 2>/dev/null)   # majflt minflt utime stime
         mi=$(awk '/^MemFree:|^Cached:|^Mlocked:/ {printf "%s ", $2}' /proc/meminfo)
         echo "$(date +%s) $st $mi" >> $D/s
       fi
