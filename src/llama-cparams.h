@@ -75,6 +75,9 @@ struct llama_cparams {
     // unmasked nextn embedding and there is no head. Default 0 / -1: the whole model
     int32_t pipe_l0 = 0;
     int32_t pipe_l1 = -1;
+    // the layers the memory holds (llama_context_params.pipe_layer_begin / _end); a later llama_set_pipe_stage stays inside them
+    int32_t pipe_mem_l0 = 0;
+    int32_t pipe_mem_l1 = -1;
     enum llama_rope_scaling_type rope_scaling_type;
     enum llama_pooling_type pooling_type;
 

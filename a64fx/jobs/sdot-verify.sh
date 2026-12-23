@@ -1898,9 +1898,14 @@ dsP2)
   [ -x $B/pipe-eval ] || echo "   no pipe-eval in this build"
   [ -x $B/pipe-eval ] && cat README.md docs/*.md 2>/dev/null | head -c 20000 > /tmp/dsp2-$$.txt
   env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1200 $B/pipe-eval $M 20 2048 32 48 1024 /tmp/dsp2-$$.txt 2>/tmp/dsp2-$$.err | sed 's/^/   /' || tail -5 /tmp/dsp2-$$.err
-  grep -E "set_pipe_stage|error|failed|GGML_ASSERT" /tmp/dsp2-$$.err | head -6 | sed 's/^/   err: /'
+  grep -E "pipeline stage|set_pipe_stage|error|failed|GGML_ASSERT" /tmp/dsp2-$$.err | head -6 | sed 's/^/   err: /'
   env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1200 $B/pipe-eval $M 10,20,30 2048 32 48 512 /tmp/dsp2-$$.txt 2>/tmp/dsp2-$$.err | sed 's/^/   /' || tail -5 /tmp/dsp2-$$.err
   grep -E "error|failed|GGML_ASSERT" /tmp/dsp2-$$.err | head -6 | sed 's/^/   err: /'
+  # memory per context: the whole-model reference first, then the stages (P2: each stage's memory holds its layers only)
+  grep -E "(KV|RS) buffer size|kv_cache: size|memory_recurrent: size|size = .*MiB" /tmp/dsp2-$$.err | sed 's/^[^:]*: *//' | cut -c1-120 | head -12 | sed 's/^/   mem: /'
+  echo "== P1 path for comparison (whole-model memory per stage, PIPE_EVAL_SET=1), 4 stages"
+  env PIPE_EVAL_SET=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1200 $B/pipe-eval $M 10,20,30 2048 32 48 512 /tmp/dsp2-$$.txt 2>/tmp/dsp2-$$.err | grep -E "stages|PIPE_EVAL" | sed 's/^/   /'
+  grep -E "(KV|RS) buffer size|kv_cache: size|memory_recurrent: size|size = .*MiB" /tmp/dsp2-$$.err | sed 's/^[^:]*: *//' | cut -c1-120 | head -12 | sed 's/^/   mem: /'
   rm -f /tmp/dsp2-$$.* ;;
 dsZz3)
   # Decode at depth: where the 3.7 ms between d4096 (11.4 ms) and d131072 (15.1 ms) goes. Per-layer table plus the unattributed

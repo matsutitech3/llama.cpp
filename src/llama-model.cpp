@@ -3551,6 +3551,16 @@ llama_memory_i * llama_model::create_memory(const llama_memory_params & params, 
                         }
 
                         // the MTP draft context holds the MTP block alone: its attention and indexer, no recurrent layer
+                        // pipeline stage: the memory holds the stage's layers only (llama_context_params.pipe_layer_*)
+                        if (arch == LLM_ARCH_QWEN4EXP && (cparams.pipe_mem_l0 > 0 || cparams.pipe_mem_l1 >= 0)) {
+                            const uint32_t s0 = (uint32_t) cparams.pipe_mem_l0;
+                            const uint32_t s1 = cparams.pipe_mem_l1 < 0 ? hparams.n_layer() : (uint32_t) cparams.pipe_mem_l1;
+                            filter_attn = [&, s0, s1](uint32_t il) { return il >= s0 && il < s1 && !hparams.is_recr(il); };
+                            filter_recr = [&, s0, s1](uint32_t il) { return il >= s0 && il < s1 &&  hparams.is_recr(il); };
+                            if (filter_idx) {
+                                filter_idx = [&, s0, s1](uint32_t il) { return il >= s0 && il < s1 && !hparams.is_recr(il); };
+                            }
+                        }
                         if (arch == LLM_ARCH_QWEN4EXP && params.ctx_type == LLAMA_CONTEXT_TYPE_MTP) {
                             filter_attn = [&](uint32_t il) { return il >= hparams.n_layer(); };
                             filter_recr = [&](uint32_t)    { return false; };

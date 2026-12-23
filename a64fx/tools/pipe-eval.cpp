@@ -31,9 +31,13 @@ static llama_context * make_ctx(llama_model * model, int n_ctx, int n_batch, int
     cp.n_threads = threads;
     cp.n_threads_batch = threads;
     cp.n_seq_max = 1;
+    // P2: the stage is a context parameter, so its memory holds its own layers only; PIPE_EVAL_SET=1: the P1 path
+    // (whole-model memory, llama_set_pipe_stage after creation)
+    static const bool set_after = getenv("PIPE_EVAL_SET") && atoi(getenv("PIPE_EVAL_SET")) != 0;
+    if (!set_after) { cp.pipe_layer_begin = l0; cp.pipe_layer_end = l1; }
     llama_context * ctx = llama_init_from_model(model, cp);
     if (!ctx) { fprintf(stderr, "context failed\n"); exit(1); }
-    if ((l0 > 0 || l1 >= 0) && !llama_set_pipe_stage(ctx, l0, l1)) { fprintf(stderr, "stage [%d,%d) refused\n", l0, l1); exit(1); }
+    if (set_after && (l0 > 0 || l1 >= 0) && !llama_set_pipe_stage(ctx, l0, l1)) { fprintf(stderr, "stage [%d,%d) refused\n", l0, l1); exit(1); }
     return ctx;
 }
 

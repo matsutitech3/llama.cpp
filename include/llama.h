@@ -437,6 +437,11 @@ extern "C" {
         // a source/target/parent context
         // can be utilized in various ways, for example by sharing results or llama_memory between 2 contexts
         struct llama_context * ctx_other;
+
+        // pipeline stage (see llama_set_pipe_stage): the context runs the main layers [pipe_layer_begin, pipe_layer_end) and its
+        // memory holds those layers only. 0 / -1 (the default): the whole model
+        int32_t pipe_layer_begin;
+        int32_t pipe_layer_end;
     };
 
     struct llama_model_tensor_override {

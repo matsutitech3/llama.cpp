@@ -236,6 +236,23 @@ llama_context::llama_context(
     embd_layer_inp.resize(hparams.n_layer() + 1);
 
     cparams.ctx_type          = params.ctx_type;
+    {
+        // pipeline stage from the parameters: the memory below is made for these layers only
+        const int32_t nl = (int32_t) model.hparams.n_layer();
+        const int32_t l0 = params.pipe_layer_begin;
+        const int32_t l1 = params.pipe_layer_end < 0 ? nl : params.pipe_layer_end;
+        if (l0 != 0 || l1 != nl) {
+            if (model.arch != LLM_ARCH_QWEN4EXP || params.ctx_type != LLAMA_CONTEXT_TYPE_DEFAULT || l0 < 0 || l0 >= l1 || l1 > nl) {
+                throw std::runtime_error(format("pipeline stage [%d, %d) not supported for this model or context", l0, l1));
+            }
+            cparams.pipe_l0     = l0;
+            cparams.pipe_l1     = l1 == nl ? -1 : l1;
+            cparams.pipe_mem_l0 = l0;
+            cparams.pipe_mem_l1 = l1;
+            cparams.embeddings_nextn        = l1 < nl;   // the stream leaves as the unmasked nextn embedding (masked stays false)
+            LLAMA_LOG_INFO("%s: pipeline stage: layers [%d, %d) of %d, memory for these layers only\n", __func__, l0, l1, nl);
+        }
+    }
     cparams.rope_scaling_type = params.rope_scaling_type;
     cparams.pooling_type      = params.pooling_type;
 
@@ -1457,7 +1474,9 @@ bool llama_context::set_pipe_stage(int32_t l0, int32_t l1) {
     if (l1 < 0) {
         l1 = n_layer;
     }
-    if (model.arch != LLM_ARCH_QWEN4EXP || cparams.ctx_type != LLAMA_CONTEXT_TYPE_DEFAULT || l0 < 0 || l0 >= l1 || l1 > n_layer) {
+    const int32_t m1 = cparams.pipe_mem_l1 < 0 ? n_layer : cparams.pipe_mem_l1;
+    if (model.arch != LLM_ARCH_QWEN4EXP || cparams.ctx_type != LLAMA_CONTEXT_TYPE_DEFAULT || l0 < 0 || l0 >= l1 || l1 > n_layer ||
+            l0 < cparams.pipe_mem_l0 || l1 > m1) {
         LLAMA_LOG_ERROR("%s: stage [%d, %d) not supported (arch %s, %d layers)\n", __func__, l0, l1, llm_arch_name(model.arch), n_layer);
         return false;
     }
@@ -4582,6 +4601,8 @@ llama_context_params llama_context_default_params() {
         /*.sampler                     =*/ nullptr,
         /*.n_sampler                   =*/ 0,
         /*.ctx_other                   =*/ nullptr,
+        /*.pipe_layer_begin            =*/ 0,
+        /*.pipe_layer_end              =*/ -1,
     };
 
     return result;
