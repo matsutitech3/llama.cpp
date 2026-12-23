@@ -1970,6 +1970,19 @@ PYEOF
   for x in 8 0; do env GGML_SDOT_NUMA_MOVE=1 LLAMA_LI_IND_MAX=$x timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm mlock -c 8192 -b 2048 -ub 1024 -f $D/p.txt -n 64 --temp 0 --top-k 1 -no-cnv 2>/dev/null | tail -c 400 > $D/out$x; done
   cmp -s $D/out0 $D/out8 && echo "   greedy continuation: identical on vs off" || echo "   greedy continuation DIFFERS on vs off"
   rm -rf $D ;;
+dsZz6a|dsZz6b|dsZz6c|dsZz6d)
+  # Performance vs context length, current defaults (LI-IND, PSCAN, LI-TB, QB2, CROP_LATE, locked KV): pp4096 (prefill of 4096
+  # new tokens) and tg64 (decode) after a context of D tokens. Depths split over four nodes: a 0/4k/16k/32k/64k, b 131k,
+  # c 196k, d 262k (the locked bench limit)                                                         a ~30, b ~20, c ~30, d ~45 min
+  case "$PART" in dsZz6a) DL="0,4096,16384,32768,65536" ;; dsZz6b) DL="131072" ;; dsZz6c) DL="196608" ;; *) DL="262144" ;; esac
+  env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 4800 $BENCH -p 4096 -n 64 -d $DL -ub 1024 -r 1 -o jsonl 2>/dev/null | python3 -c "
+import sys, json
+for l in sys.stdin:
+    if not l.startswith('{'): continue
+    j = json.loads(l)
+    kind = 'pp%d' % j['n_prompt'] if j['n_prompt'] else 'tg%d' % j['n_gen']
+    print('   CTXPERF depth %7d %-6s %8.2f tok/s %8.2f ms/token' % (j.get('n_depth', 0), kind, j['avg_ts'], 1000.0 / j['avg_ts']))
+" ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
