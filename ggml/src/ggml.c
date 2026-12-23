@@ -7364,6 +7364,41 @@ struct ggml_tensor * ggml_lightning_indexer(
     return result;
 }
 
+struct ggml_tensor * ggml_lightning_indexer_ind(
+        struct ggml_context * ctx,
+        struct ggml_tensor  * q,
+        struct ggml_tensor  * k_rows,
+        struct ggml_tensor  * idxs,
+        struct ggml_tensor  * weights,
+        struct ggml_tensor  * mask) {
+
+    GGML_ASSERT(       q->type == GGML_TYPE_F32);
+    GGML_ASSERT( weights->type == GGML_TYPE_F32);
+    GGML_ASSERT(    mask->type == GGML_TYPE_F16);
+    GGML_ASSERT(    idxs->type == GGML_TYPE_I32);
+    GGML_ASSERT(k_rows->type == GGML_TYPE_F32 || k_rows->type == GGML_TYPE_F16);
+    GGML_ASSERT(      q->ne[0] == k_rows->ne[0]);
+    GGML_ASSERT(k_rows->nb[0] == ggml_type_size(k_rows->type) && k_rows->ne[2] == 1 && k_rows->ne[3] == 1);
+    GGML_ASSERT(   idxs->ne[1] == 1 && idxs->ne[2] == 1 && idxs->ne[3] == 1);
+    GGML_ASSERT(   mask->ne[0] == idxs->ne[0]);
+    GGML_ASSERT(      q->ne[1] == weights->ne[0]);
+    GGML_ASSERT(   mask->ne[1] == q->ne[2]);
+    GGML_ASSERT(      q->ne[2] == weights->ne[1]);
+    GGML_ASSERT(      q->ne[3] == 1 && weights->ne[3] == 1 && mask->ne[3] == 1);
+
+    int64_t ne[4] = { idxs->ne[0], q->ne[2], 1, 1 };
+    struct ggml_tensor * result = ggml_new_tensor(ctx, GGML_TYPE_F32, 4, ne);
+
+    result->op   = GGML_OP_LIGHTNING_INDEXER;
+    result->src[0] = q;
+    result->src[1] = k_rows;
+    result->src[2] = weights;
+    result->src[3] = mask;
+    result->src[4] = idxs;
+
+    return result;
+}
+
 // ggml_dsv4_hc_comb
 
 struct ggml_tensor * ggml_dsv4_hc_comb(

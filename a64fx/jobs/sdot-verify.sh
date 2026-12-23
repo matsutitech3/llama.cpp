@@ -1987,6 +1987,35 @@ PYEOF
   r=$(env LLAMA_PREFETCH=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 2400 $BENCH -p 0 -n 64 -d 131072 -ub 1024 -r 1 --no-warmup -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]")
   echo "   tg64 @ d131072 with LLAMA_PREFETCH=1: ${r:-failed} tok/s"
   rm -rf $D ;;
+dsZz5)
+  # LI-IND (default on, LLAMA_LI_IND_MAX=8): decode reads the pooled indexer keys in place instead of gathering all n_pool of them
+  # (dsZz4: 10 x 0.17 ms per token at d131072). test-li (in-place == gathered, bit for bit) and its bench at n_pool 32832; tg64
+  # at d4096 / d131072 on vs off (LLAMA_LI_IND_MAX=0); GET_ROWS and indexer ms from the timeline at d131072; greedy continuation
+  # on vs off                                                                                                         ~45 min
+  echo "   test-li: $(timeout -s KILL 900 $B/test-li 2>&1 | grep -cE 'identical to the gathered') in-place cases identical, $(timeout -s KILL 900 $B/test-li 2>&1 | grep -E 'ALL OK|FAIL' | head -n 2 | tr '\n' ' ')"
+  LI_BENCH_REPS=50 timeout -s KILL 900 $B/test-li 2>&1 | grep -E "LI_BENCH (in-place|gather)" | sed 's/^/   /'
+  D=/tmp/dszz5-$$; mkdir -p $D
+  for d in 4096 131072; do
+    for x in 8 0; do
+      r=$(env GGML_SDOT_NUMA_MOVE=1 LLAMA_LI_IND_MAX=$x timeout -s KILL 2400 $BENCH -p 0 -n 64 -d $d -ub 1024 -r 1 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]")
+      echo "   tg64 @ d$d LLAMA_LI_IND_MAX=$x: ${r:-failed} tok/s"
+    done
+  done
+  k=$((131072 / 1024 + 7))
+  for x in 8 0; do rm -f $D/tl.csv
+    env GGML_SDOT_NUMA_MOVE=1 LLAMA_LI_IND_MAX=$x GGML_TL=$k GGML_TL_FILE=$D/tl.csv timeout -s KILL 2400 $BENCH -p 0 -n 8 -d 131072 -ub 1024 -r 1 --no-warmup -o jsonl > /dev/null 2> $D/be
+    [ -s $D/tl.csv ] && python3 - $D/tl.csv $x <<'PYEOF' || echo "   no timeline"
+import sys
+r = [l.split(',') for l in open(sys.argv[1]) if l[:1].isdigit()]
+sp = (max(float(x[11]) for x in r) - min(float(x[9]) for x in r)) / 1000
+op = lambda n: sum(float(x[11]) - float(x[9]) for x in r if x[0] == '0' and x[2] == n) / 1000
+print("   d131072 graph %s LLAMA_LI_IND_MAX=%s: span %.2f ms | GET_ROWS %.2f, LIGHTNING_INDEXER %.2f, TOP_K %.2f, FA %.2f ms" % ("+7", sys.argv[2], sp, op('GET_ROWS'), op('LIGHTNING_INDEXER'), op('TOP_K'), op('FLASH_ATTN_EXT')))
+PYEOF
+  done
+  cat README.md docs/*.md 2>/dev/null | head -c 10000 > $D/p.txt
+  for x in 8 0; do env GGML_SDOT_NUMA_MOVE=1 LLAMA_LI_IND_MAX=$x timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm mlock -c 8192 -b 2048 -ub 1024 -f $D/p.txt -n 64 --temp 0 --top-k 1 -no-cnv 2>/dev/null | tail -c 400 > $D/out$x; done
+  cmp -s $D/out0 $D/out8 && echo "   greedy continuation: identical on vs off" || echo "   greedy continuation DIFFERS on vs off"
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

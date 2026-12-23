@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <random>
 #include <vector>
+#include <cstring>
 
 static std::mt19937 rng(91);
 static float frand() { return std::uniform_real_distribution<float>(-1.f, 1.f)(rng); }
@@ -65,15 +66,66 @@ static int run(int D, int H, int T, int NKV, int nth) {
     return ok ? 0 : 1;
 }
 
+// LI-IND: keys read in place (f16 cache rows raw | pooled, the pooled half, rows picked by an index) vs the gathered form
+// (get_rows to f32, then the indexer): the scores must be identical bit for bit; with LI_BENCH_REPS, the time of each
+static int run_ind(int D, int H, int T, int NROWS, int NSEL, int nth) {
+    ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+    ggml_init_params ip = { 16 << 20, nullptr, true };
+    ggml_context * c = ggml_init(ip);
+    ggml_tensor * q  = ggml_new_tensor_3d(c, GGML_TYPE_F32, D, H, T);
+    ggml_tensor * ks = ggml_new_tensor_2d(c, GGML_TYPE_F16, 2 * D, NROWS);
+    ggml_tensor * kr = ggml_view_2d(c, ks, D, NROWS, ks->nb[1], ggml_row_size(GGML_TYPE_F16, D));
+    ggml_tensor * ix = ggml_new_tensor_1d(c, GGML_TYPE_I32, NSEL);
+    ggml_tensor * w  = ggml_new_tensor_2d(c, GGML_TYPE_F32, H, T);
+    ggml_tensor * m  = ggml_new_tensor_2d(c, GGML_TYPE_F16, NSEL, T);
+    ggml_tensor * kg = ggml_reshape_3d(c, ggml_get_rows(c, kr, ix), D, 1, NSEL);
+    ggml_tensor * o1 = ggml_lightning_indexer_ind(c, q, kr, ix, w, m);
+    ggml_tensor * o2 = ggml_lightning_indexer(c, q, kg, w, m);
+    ggml_cgraph * g1 = ggml_new_graph(c); ggml_build_forward_expand(g1, o1);
+    ggml_cgraph * g2 = ggml_new_graph(c); ggml_build_forward_expand(g2, o2);
+    ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(c, be);
+    std::vector<float> qf((size_t) D * H * T), wf((size_t) H * T);
+    for (auto & x : qf) x = frand();
+    for (auto & x : wf) x = 1.0f / std::sqrt((float) D) * (0.5f + 0.5f * std::fabs(frand()));
+    std::vector<ggml_fp16_t> kh((size_t) 2 * D * NROWS);
+    for (auto & x : kh) x = ggml_fp32_to_fp16(frand());
+    std::vector<int32_t> idx(NSEL);
+    for (int j = 0; j < NSEL; j++) idx[j] = (int32_t) ((j * 4 + 3 + (j % 7 == 0 ? 1 : 0)) % NROWS);
+    std::vector<ggml_fp16_t> mk((size_t) NSEL * T);
+    for (int t = 0; t < T; t++) for (int j = 0; j < NSEL; j++)
+        mk[(size_t) t * NSEL + j] = ggml_fp32_to_fp16(j > NSEL - T + t || j % 53 == 5 ? -INFINITY : 0.0f);
+    ggml_backend_tensor_set(q, qf.data(), 0, qf.size() * 4);
+    ggml_backend_tensor_set(ks, kh.data(), 0, kh.size() * 2);
+    ggml_backend_tensor_set(ix, idx.data(), 0, idx.size() * 4);
+    ggml_backend_tensor_set(w, wf.data(), 0, wf.size() * 4);
+    ggml_backend_tensor_set(m, mk.data(), 0, mk.size() * 2);
+    ggml_backend_graph_compute(be, g1); ggml_backend_graph_compute(be, g2);
+    std::vector<float> a((size_t) NSEL * T), b((size_t) NSEL * T);
+    ggml_backend_tensor_get(o1, a.data(), 0, a.size() * 4); ggml_backend_tensor_get(o2, b.data(), 0, b.size() * 4);
+    const bool same = memcmp(a.data(), b.data(), a.size() * 4) == 0;
+    printf("LI-IND D=%d H=%d T=%d rows=%d sel=%d nth=%d: %s\n", D, H, T, NROWS, NSEL, nth, same ? "identical to the gathered form" : "FAIL (differs)");
+    if (const char * e = getenv("LI_BENCH_REPS")) {
+        const int reps = atoi(e);
+        for (ggml_cgraph * g : { g1, g2 }) {
+            for (int r = 0; r < 3; r++) ggml_backend_graph_compute(be, g);
+            const int64_t t0 = ggml_time_us();
+            for (int r = 0; r < reps; r++) ggml_backend_graph_compute(be, g);
+            printf("LI_BENCH %s D=%d H=%d T=%d sel=%d nth=%d: %.1f us per call\n", g == g1 ? "in-place" : "gather+indexer", D, H, T, NSEL, nth, (double) (ggml_time_us() - t0) / reps);
+        }
+    }
+    ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be);
+    return same ? 0 : 1;
+}
+
 int main() {
     int bad = 0;
     for (int nth : {1, 7, 48}) {
         bad += run(128, 32, 37, 300, nth); bad += run(128, 64, 20, 129, nth); bad += run(64, 16, 9, 70, nth);
         bad += run(128, 8, 33, 33, nth); bad += run(128, 40, 5, 517, nth);
-        bad += run(128, 4, 1, 1000, nth); bad += run(128, 4, 3, 517, nth); bad += run(128, 4, 37, 300, nth); bad += run(128, 4, 64, 1000, nth); bad += run(128, 8, 20, 129, nth); bad += run(128, 2, 17, 70, nth);   // LI-TB
+        bad += run_ind(128, 4, 1, 4000, 1000, nth); bad += run_ind(128, 4, 3, 4000, 517, nth); bad += run_ind(128, 8, 2, 3000, 700, nth); bad += run(128, 4, 1, 1000, nth); bad += run(128, 4, 3, 517, nth); bad += run(128, 4, 37, 300, nth); bad += run(128, 4, 64, 1000, nth); bad += run(128, 8, 20, 129, nth); bad += run(128, 2, 17, 70, nth);   // LI-TB
         bad += run(128, 32, 1, 4100, nth); bad += run(128, 64, 2, 1000, nth); bad += run(128, 32, 1, 70, nth);   // decode: keys split
     }
-    if (getenv("LI_BENCH_REPS")) { run(128, 32, 1024, 2048, 48); run(128, 64, 1024, 2048, 48); run(128, 4, 1024, 8768, 48); }
+    if (getenv("LI_BENCH_REPS")) { run(128, 32, 1024, 2048, 48); run(128, 64, 1024, 2048, 48); run(128, 4, 1024, 8768, 48); run_ind(128, 4, 1, 131328, 32832, 48); }
     printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
     return bad != 0;
 }

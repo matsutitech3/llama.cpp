@@ -1464,8 +1464,12 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
     // KLD 0.000000 (8 x 512): default on; GGML_LI_T=0: stock loop
     static const bool on = !(getenv("GGML_LI_T") && atoi(getenv("GGML_LI_T")) == 0);
     const ggml_tensor * q = dst->src[0], * k = dst->src[1], * w = dst->src[2], * m = dst->src[3];
-    const int64_t D = q->ne[0], H = q->ne[1], T = q->ne[2], S = q->ne[3], NKV = k->ne[2];
-    if (!on || k->type != GGML_TYPE_F32 || k->nb[0] != sizeof(float) || H > 64 || H < 1) return false;
+    const ggml_tensor * kidx = dst->src[4];   // ggml_lightning_indexer_ind: key j is row kidx[j] of k ([D, rows], F32 or F16)
+    const int64_t D = q->ne[0], H = q->ne[1], T = q->ne[2], S = q->ne[3], NKV = kidx ? kidx->ne[0] : k->ne[2];
+    if (kidx) {
+        // keys read in place: the decode path below (few tokens); a prompt keeps the gathered form (the graph's choice)
+        if (!on || (k->type != GGML_TYPE_F32 && k->type != GGML_TYPE_F16) || T >= 16 || S != 1 || H > 64 || H < 1 || D > 256) return false;
+    } else if (!on || k->type != GGML_TYPE_F32 || k->nb[0] != sizeof(float) || H > 64 || H < 1) return false;
     const int NV = (int) ((H + 15) / 16);
     const int ith = params->ith, nth = params->nth;
     float * QT = (float *) params->wdata + (size_t) ith * (D * 16 * NV + 16 * NV + 64);
@@ -1613,7 +1617,7 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
         if (k1 <= k0) continue;
         const int64_t s = it / T, t = it % T;
         static const bool dec4 = getenv("GGML_LI_DEC4") && atoi(getenv("GGML_LI_DEC4")) != 0;   // off: q132, indexer 0.87 -> 1.41 ms at d131k (16 lane sums per 4 keys)
-        if (dec4 && H == 4 && D % 16 == 0 && D <= 256) {
+        if (dec4 && !kidx && H == 4 && D % 16 == 0 && D <= 256) {
             for (int64_t h = 0; h < H; h++) {
                 const float * qr = (const float *) ((const char *) q->data + h * q->nb[1] + t * q->nb[2] + s * q->nb[3]);
                 memcpy(QT + h * D, qr, sizeof(float) * D);
@@ -1636,10 +1640,43 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
                 wv[h] = 0.0f;
             }
         }
-        const float * kb = (const float *) ((const char *) k->data + s * k->nb[3]);
-        const size_t kstride = k->nb[2] / sizeof(float);
         const ggml_fp16_t * mrow = (const ggml_fp16_t *) ((const char *) m->data + t * m->nb[1] + (s % m->ne[3]) * m->nb[3]);
         float * drow = (float *) ((char *) dst->data + t * dst->nb[1] + s * dst->nb[3]);
+        if (kidx) {
+            // LI-IND: the keys of this chunk come in place from the cache rows kidx[j], 32 at a time into an f32 tile (masked
+            // keys are not converted), the same kernel on the tile: the scores equal the gathered form's bit for bit
+            constexpr int KB = 32;
+            float tile[KB * 256];
+            const int32_t * ix = (const int32_t *) kidx->data;
+            for (int64_t j0 = k0; j0 < k1; j0 += KB) {
+                const int64_t jn = std::min<int64_t>(KB, k1 - j0);
+                for (int64_t jj = 0; jj < jn; jj++) {
+                    float * tr = tile + jj * D;
+                    if (GGML_CPU_FP16_TO_FP32(mrow[j0 + jj]) == -INFINITY) { memset(tr, 0, sizeof(float) * D); continue; }
+                    const char * kr = (const char *) k->data + (size_t) ix[j0 + jj] * k->nb[1];
+                    if (k->type == GGML_TYPE_F16) {
+                        const svbool_t p = svptrue_b32();
+                        const ggml_fp16_t * hr = (const ggml_fp16_t *) kr;
+                        for (int64_t d = 0; d < D; d += 16) {
+                            const svbool_t pd = svwhilelt_b32(d, D);
+                            svuint32_t u = svld1uh_u32(pd, (const uint16_t *) (hr + d));
+                            svst1_f32(pd, tr + d, svcvt_f32_f16_x(p, svreinterpret_f16_u32(u)));
+                        }
+                    } else {
+                        memcpy(tr, kr, sizeof(float) * D);
+                    }
+                }
+                switch (NV) {
+                    case 1: li_t_token<1>(QT, D, tile, D, wv, mrow + j0, drow + j0, jn); break;
+                    case 2: li_t_token<2>(QT, D, tile, D, wv, mrow + j0, drow + j0, jn); break;
+                    case 3: li_t_token<3>(QT, D, tile, D, wv, mrow + j0, drow + j0, jn); break;
+                    default: li_t_token<4>(QT, D, tile, D, wv, mrow + j0, drow + j0, jn); break;
+                }
+            }
+            continue;
+        }
+        const float * kb = (const float *) ((const char *) k->data + s * k->nb[3]);
+        const size_t kstride = k->nb[2] / sizeof(float);
         const float * kbc = kb + (size_t) k0 * kstride;
         switch (NV) {
             case 1: li_t_token<1>(QT, D, kbc, kstride, wv, mrow + k0, drow + k0, k1 - k0); break;
