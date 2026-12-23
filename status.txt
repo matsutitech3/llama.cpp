@@ -1,9 +1,13 @@
-time    2026-12-23 12:02:04
+time    2026-12-23 12:08:17
 host    login2
-head    00d13d5
-pipe    529004b
+head    f7ada3d
+pipe    69d9155
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
-546283_[21 ai-h200-b        p3-dgemm-h200 PD       0:00 (JobArrayTaskLimit)
-546283_217 ai-h200-b        p3-dgemm-h200  R       0:11 ai-h200-brc-00
+546283_[28 ai-h200-b        p3-dgemm-h200 PD       0:00 (JobArrayTaskLimit)
+546283_285 ai-h200-b        p3-dgemm-h200  R       0:09 ai-h200-brc-00
 546094_[0-      b300 p3-dgemm+mumps+cudss PD       0:00 (Resources)
+    546525     fx700           sdot-build PD       0:00 (Resources)
+    546528     fx700           pipe-build PD       0:00 (Priority)
+    546529     fx700          pipe-verify PD       0:00 (Dependency)
+    546526     fx700          sdot-verify PD       0:00 (Dependency)
