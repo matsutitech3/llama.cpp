@@ -209,9 +209,12 @@ template <typename... A> static std::vector<char> pack(const A &... parts) {
     return m;
 }   // kind 1: batch (tokens, then rows if the receiver is not stage 0); 2: token; 3: end
 
+// logits hash for the equality check: FNV-1a over 64-bit words. p012: the byte-wise version cost 4.6 ms per token over the 248k
+// logits, on the last stage, which made that stage the decode bottleneck (busy 99% vs 36-42% for the others)
 static uint64_t fnv(const float * x, size_t n) {
-    uint64_t h = 1469598103934665603ull; const unsigned char * b = (const unsigned char *) x;
-    for (size_t i = 0; i < n * sizeof(float); i++) { h ^= b[i]; h *= 1099511628211ull; }
+    uint64_t h = 1469598103934665603ull; const uint64_t * w = (const uint64_t *) x; const size_t nw = n / 2;
+    for (size_t i = 0; i < nw; i++) { h ^= w[i]; h *= 1099511628211ull; }
+    if (n & 1) { uint32_t t; memcpy(&t, x + n - 1, 4); h ^= t; h *= 1099511628211ull; }
     return h;
 }
 
