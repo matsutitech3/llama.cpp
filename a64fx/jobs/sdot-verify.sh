@@ -1919,30 +1919,36 @@ dsZz3)
   done
   rm -rf $D ;;
 dsP3)
-  # Pipeline P2 on two nodes (run with @2): pipe-node, one stage per node (cut 20), the stream over TCP, the greedy token back to
-  # stage 0. The whole model on one node first (the reference), the same 4096-token prompt and 32 greedy steps; the token and
-  # logits-hash lines must match. Then the end-to-end prefill rate (chunks overlap across the stages) and decode ms/token,
-  # and each stage's compute / wait / send time                                                                         ~30 min
+  # Pipeline P2 on two nodes (run with @2): pipe-node, one stage per node (cut 20), the stream over TCP (async sender thread), the
+  # greedy token back to stage 0. The whole model on one node first (the reference), the same 4096-token prompt and 32 greedy
+  # steps; the token and logits-hash lines must match. Links: IPoIB addresses (ib*) if the nodes have them, else the node names
+  # (Ethernet; p004: 0.07 GB/s). End-to-end prefill and decode, each stage's compute / wait / send                     ~35 min
   [ -x $B/pipe-node ] || echo "   no pipe-node in this build"
   if [ -x $B/pipe-node ]; then
     D=$HOME/dsp3-$$; mkdir -p $D
     cat README.md docs/*.md 2>/dev/null | head -c 40000 > $D/p.txt
     H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}
-    echo "   nodes: $H"
+    IBH=$(srun -N 2 --ntasks-per-node=1 -l sh -c 'ip -4 -o addr show 2>/dev/null | awk "\$2 ~ /^ib/ {print \$4}" | cut -d/ -f1 | head -n 1' 2>/dev/null | sort -n | awk '{print $2}' | paste -sd, -)
+    srun -N 1 -n 1 -w $H1 sh -c 'ip -4 -o addr show | awk "{print \$2, \$4}"' 2>/dev/null | sed 's/^/   if: /' | head -n 6
+    echo "   nodes: $H   IPoIB: ${IBH:-none}"
     srun -N 1 -n 1 -w $H1 env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1200 $B/pipe-node $M - 4096 32 48 1024 $D/p.txt > $D/ref 2> $D/ref.err
     grep RESULT $D/ref | sed 's/^/   reference (one node): /'
-    for nb in 1024 512; do
-      srun -N 2 --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_HOSTS=$H timeout -s KILL 1200 $B/pipe-node $M 20 4096 32 48 $nb $D/p.txt > $D/pipe$nb 2> $D/pipe$nb.err
-      echo "== two nodes, cut 20, n_batch $nb"
-      grep RESULT $D/pipe$nb | sed 's/^/   /'
-      grep -hE "^STAGE|ring up" $D/pipe$nb.err | sed 's/^/   /'
-      grep -hE "GGML_ASSERT|failed|error" $D/pipe$nb.err | head -n 4 | sed 's/^/   err: /'
-      grep TOK $D/pipe$nb | sort -n -k2 > $D/a; grep TOK $D/ref | sort -n -k2 > $D/b
+    grep TOK $D/ref | sort -n -k2 > $D/b
+    CFG="eth:$H:1024"
+    case "$IBH" in *,*) CFG="ib:$IBH:1024 ib:$IBH:512 $CFG" ;; esac
+    for c in $CFG; do
+      lk=${c%%:*}; rest=${c#*:}; hl=${rest%:*}; nb=${rest##*:}
+      srun -N 2 --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_HOSTS=$hl timeout -s KILL 1200 $B/pipe-node $M 20 4096 32 48 $nb $D/p.txt > $D/pipe 2> $D/pipe.err
+      echo "== two nodes, cut 20, link $lk, n_batch $nb"
+      grep RESULT $D/pipe | sed 's/^/   /'
+      grep -hE "^STAGE" $D/pipe.err | sort | sed 's/^/   /'
+      grep -hE "GGML_ASSERT|failed|error|refused" $D/pipe.err | head -n 4 | sed 's/^/   err: /'
+      grep TOK $D/pipe | sort -n -k2 > $D/a
       if [ "$nb" = 1024 ]; then
         if [ -s $D/a ] && cmp -s $D/a $D/b; then echo "   tokens and logits hashes: IDENTICAL to the reference ($(wc -l < $D/a) steps)"
         else echo "   tokens/hashes differ from the reference: $(diff $D/a $D/b | grep -c '^<') lines"; diff $D/a $D/b | head -n 6 | sed 's/^/      /'; fi
       else
-        echo "   tokens vs reference: $(join -j 2 <(awk '{print $2, $3}' $D/a | sort -k1,1) <(awk '{print $2, $3}' $D/b | sort -k1,1) 2>/dev/null | wc -l) steps listed (n_batch 512 changes the prefill sums, hashes may differ)"
+        echo "   greedy tokens vs reference: $(paste -d' ' <(awk '{print $3}' $D/a) <(awk '{print $3}' $D/b) | awk '$1==$2' | wc -l)/$(wc -l < $D/b) same (n_batch 512: other prefill sums)"
       fi
     done
     rm -rf $D

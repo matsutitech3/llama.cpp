@@ -18,6 +18,10 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -67,7 +71,44 @@ static int connect_to(const std::string & host, int port) {
     fprintf(stderr, "connect to %s:%d failed\n", host.c_str(), port); exit(1);
 }
 
-struct hdr { int32_t kind, n, pos0, step; };   // kind 1: batch (tokens, then rows if the receiver is not stage 0); 2: token; 3: end
+struct hdr { int32_t kind, n, pos0, step; };
+
+// sends in a thread of its own, in order: the stage goes on to its next chunk while the last one is on the wire
+// (PIPE_ASYNC=0: send inline). dsP3 over the nodes' Ethernet names: 135 MB at 0.07 GB/s, 2 s of 5.6 s, inline
+struct sender {
+    int fd = -1; bool async = true;
+    std::mutex mu; std::condition_variable cv; std::deque<std::vector<char>> q; bool stop = false; std::thread th;
+    double t_busy = 0; size_t bytes = 0;
+    void start(int f) {
+        fd = f; async = !(getenv("PIPE_ASYNC") && atoi(getenv("PIPE_ASYNC")) == 0);
+        if (async) th = std::thread([this] { loop(); });
+    }
+    void loop() {
+        for (;;) {
+            std::vector<char> m;
+            { std::unique_lock<std::mutex> l(mu); cv.wait(l, [&] { return stop || !q.empty(); }); if (q.empty()) return; m = std::move(q.front()); q.pop_front(); }
+            const double t0 = now_ms(); send_all(fd, m.data(), m.size()); t_busy += now_ms() - t0; bytes += m.size();
+            { std::lock_guard<std::mutex> l(mu); cv.notify_all(); }
+        }
+    }
+    void put(std::vector<char> && m) {
+        if (!async) { const double t0 = now_ms(); send_all(fd, m.data(), m.size()); t_busy += now_ms() - t0; bytes += m.size(); return; }
+        std::unique_lock<std::mutex> l(mu);
+        cv.wait(l, [&] { return q.size() < 2; });   // at most two messages in flight: bounded memory, still overlapped
+        q.push_back(std::move(m)); cv.notify_all();
+    }
+    void finish() {
+        if (!async || !th.joinable()) return;
+        { std::lock_guard<std::mutex> l(mu); stop = true; cv.notify_all(); }
+        th.join();
+    }
+};
+template <typename... A> static std::vector<char> pack(const A &... parts) {
+    std::vector<char> m;
+    auto add = [&](const void * p, size_t n) { m.insert(m.end(), (const char *) p, (const char *) p + n); };
+    (add(parts.first, parts.second), ...);
+    return m;
+}   // kind 1: batch (tokens, then rows if the receiver is not stage 0); 2: token; 3: end
 
 static uint64_t fnv(const float * x, size_t n) {
     uint64_t h = 1469598103934665603ull; const unsigned char * b = (const unsigned char *) x;
@@ -119,11 +160,12 @@ int main(int argc, char ** argv) {
     llama_batch_ext * b = llama_batch_ext_init(ctx);
 
     // ring: listen on port+s, connect to the next stage, accept the previous one
-    int up = -1, down = -1;
+    int up = -1, down = -1; sender tx;
     if (S > 1) {
         int lfd = listen_on(port + s);
         down = connect_to(hosts[(s + 1) % S], port + (s + 1) % S);
         up = accept(lfd, nullptr, nullptr); if (up < 0) die("accept"); tune(up); close(lfd);
+        tx.start(down);
         fprintf(stderr, "stage %d/%d on %s: layers [%d, %d), ring up\n", s, S, hosts[s].c_str(), cp.pipe_layer_begin, cp.pipe_layer_end);
     }
 
@@ -145,15 +187,16 @@ int main(int argc, char ** argv) {
             rows.resize((size_t) h.n * n_embd_out);
             for (int i = 0; i < h.n; i++) memcpy(rows.data() + (size_t) i * n_embd_out, llama_get_embeddings_nextn_ith(ctx, i), sizeof(float) * n_embd_out);
             t0 = now_ms();
-            send_all(down, &h, sizeof h); send_all(down, toks, sizeof(int32_t) * h.n); send_all(down, rows.data(), sizeof(float) * rows.size());
-            t_send += now_ms() - t0; bytes_out += sizeof(float) * rows.size();
+            tx.put(pack(std::make_pair((const void *) &h, sizeof h), std::make_pair((const void *) toks, sizeof(int32_t) * h.n),
+                        std::make_pair((const void *) rows.data(), sizeof(float) * rows.size())));
+            t_send += now_ms() - t0; bytes_out += sizeof(float) * rows.size();   // t_send: time the stage was held up by sending
             return -1;
         }
         const float * lg = llama_get_logits_ith(ctx, h.n - 1);
         const llama_token t = (llama_token) (std::max_element(lg, lg + n_vocab) - lg);
         if (h.step < -1) return t;   // a prompt chunk before the last: nothing to report or send back
         printf("TOK %d %d %016llx\n", h.step, t, (unsigned long long) fnv(lg, n_vocab));
-        if (S > 1) { hdr r = { 2, 1, 0, h.step }; send_all(down, &r, sizeof r); send_all(down, &t, sizeof t); }
+        if (S > 1) { hdr r = { 2, 1, 0, h.step }; tx.put(pack(std::make_pair((const void *) &r, sizeof r), std::make_pair((const void *) &t, sizeof t))); }
         return t;
     };
 
@@ -176,13 +219,13 @@ int main(int argc, char ** argv) {
             t = S > 1 ? wait_tok() : nt;
         }
         t_tg = now_ms() - T1;
-        if (S > 1) { hdr e = { 3, 0, 0, 0 }; send_all(down, &e, sizeof e); }
+        if (S > 1) { hdr e = { 3, 0, 0, 0 }; tx.put(pack(std::make_pair((const void *) &e, sizeof e))); }
         printf("RESULT stages %d: prefill %d tokens %.1f ms (%.1f tok/s, end to end), decode %.2f ms/token (end to end, %d tokens)\n",
                S, n_prompt, t_pp, n_prompt * 1000.0 / t_pp, t_tg / std::max(1, n_gen), n_gen);
     } else {
         for (;;) {
             hdr h; double t0 = now_ms(); recv_all(up, &h, sizeof h);
-            if (h.kind == 3) { if (!last) send_all(down, &h, sizeof h); break; }
+            if (h.kind == 3) { if (!last) tx.put(pack(std::make_pair((const void *) &h, sizeof h))); break; }
             tok.resize(h.n); recv_all(up, tok.data(), sizeof(int32_t) * h.n);
             rows.resize((size_t) h.n * n_embd_out); recv_all(up, rows.data(), sizeof(float) * rows.size());
             t_wait += now_ms() - t0;
@@ -190,8 +233,9 @@ int main(int argc, char ** argv) {
             step(h, tok.data(), in.data());
         }
     }
-    fprintf(stderr, "STAGE %d: compute %.1f ms, wait %.1f ms, send %.1f ms (%.1f MB out, %.2f GB/s while sending)\n",
-            s, t_comp, t_wait, t_send, bytes_out / 1e6, t_send > 0 ? bytes_out / 1e6 / t_send : 0.0);
+    tx.finish();
+    fprintf(stderr, "STAGE %d: compute %.1f ms, wait %.1f ms, held up by send %.1f ms; link busy %.1f ms for %.1f MB (%.2f GB/s)%s\n",
+            s, t_comp, t_wait, t_send, tx.t_busy, tx.bytes / 1e6, tx.t_busy > 0 ? tx.bytes / 1e6 / tx.t_busy : 0.0, tx.async ? "" : ", inline sends");
     fflush(stdout);
     llama_batch_ext_free(b); llama_free(ctx); llama_model_free(model);
     if (up >= 0) close(up);
