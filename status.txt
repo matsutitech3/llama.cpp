@@ -1,9 +1,9 @@
-time    2026-12-23 11:13:18
+time    2026-12-23 11:19:24
 host    login2
 head    00d13d5
 pipe    529004b
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
-546222_[8- ai-h200-b        p3-mumps-h200 PD       0:00 (JobArrayTaskLimit)
-  546222_7 ai-h200-b        p3-mumps-h200  R       0:38 ai-h200-brc-00
+546222_[26 ai-h200-b        p3-mumps-h200 PD       0:00 (JobArrayTaskLimit)
+ 546222_25 ai-h200-b        p3-mumps-h200  R       0:47 ai-h200-brc-00
 546094_[0-      b300 p3-dgemm+mumps+cudss PD       0:00 (Resources)
