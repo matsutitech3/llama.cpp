@@ -1992,6 +1992,39 @@ dsZz5b)
       echo "   tg64 @ d$d LLAMA_LI_IND_MAX=$x: ${r:-failed} tok/s"
     done
   done ;;
+dsZz7)
+  # Decode at depth, the jump from 14.9 ms/token (d65536) to 31.6 (d131072) in q136, flat to 262144: graph span is 13.6-15 ms at
+  # d131k (timelines), so the rest is outside the graph or in faults. While tg128 runs after the fill, sample the process every
+  # second: major / minor faults, user / system CPU time, and the node's MemFree / Cached / Mlocked; at d65536 and d131072  ~35 min
+  D=/tmp/dszz7-$$; mkdir -p $D
+  for d in 65536 131072; do
+    env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 2400 $BENCH -p 0 -n 128 -d $d -ub 1024 -r 1 -o jsonl > $D/j 2>/dev/null &
+    bp=$!; sleep 2; pid=$(pgrep -P $bp -f llama-bench | head -n 1); [ -z "$pid" ] && pid=$(pgrep -n -f "llama-bench.*-d $d")
+    : > $D/s
+    while kill -0 $bp 2>/dev/null; do
+      if [ -n "$pid" ] && [ -r /proc/$pid/stat ]; then
+        st=$(awk '{print $10, $12, $14, $15}' /proc/$pid/stat 2>/dev/null)
+        mi=$(awk '/^MemFree:|^Cached:|^Mlocked:/ {printf "%s ", $2}' /proc/meminfo)
+        echo "$(date +%s) $st $mi" >> $D/s
+      fi
+      sleep 1
+    done
+    wait $bp
+    ts=$(python3 -c "import sys,json; [print('%.2f' % json.loads(l)['avg_ts']) for l in open('$D/j') if l.startswith('{')]")
+    python3 - $D/s $d "$ts" <<'PYEOF'
+import sys
+r = [list(map(int, l.split())) for l in open(sys.argv[1]) if len(l.split()) == 8]
+tk = 100.0
+print("   d%s tg128 %s tok/s; %d samples" % (sys.argv[2], sys.argv[3], len(r)))
+if len(r) > 3:
+    # the last 30 s are the decode phase (tg128 at ~30 ms/token: ~4 s; at 15: ~2 s) plus exit; show the last 12 one-second steps
+    for a, b in zip(r[-13:-1], r[-12:]):
+        dt = b[0] - a[0] or 1
+        print("     t-%3d s: majflt %6d/s minflt %7d/s user %5.2f sys %5.2f CPU-s/s | MemFree %6d MB Cached %6d MB Mlocked %6d MB"
+              % (r[-1][0] - b[0], (b[1] - a[1]) / dt, (b[2] - a[2]) / dt, (b[3] - a[3]) / tk / dt, (b[4] - a[4]) / tk / dt, b[5] // 1024, b[6] // 1024, b[7] // 1024))
+PYEOF
+  done
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
