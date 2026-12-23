@@ -1,0 +1,38 @@
+== node fx08.cloud.r-ccs.riken.jp part dsP4g commit 6715134f6 dsP4g: print the error tail when a run has no RESULT
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx08-root xfs, free 422G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_23:42:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 975245 s ago)
+== stage: untimed load took 57 s
+   data-parallel node P=2 G=1: RESULT stages 1, sequences 2 in 1 groups: prefill 4096 tokens 5413.3 ms (756.7 tok/s, end to end), decode 23.38 ms per step, 85.5 tok/s over the 2 sequences (64 steps)
+   data-parallel node P=4 G=1: RESULT stages 1, sequences 4 in 1 groups: prefill 8192 tokens 10026.9 ms (817.0 tok/s, end to end), decode 36.26 ms per step, 110.3 tok/s over the 4 sequences (64 steps)
+   data-parallel node P=8 G=1: RESULT stages 1, sequences 8 in 1 groups: prefill 16384 tokens 20480.0 ms (800.0 tok/s, end to end), decode 56.27 ms per step, 142.2 tok/s over the 8 sequences (64 steps)
+   P=8 G=4 one node:  RESULT stages 1, sequences 8 in 4 groups: prefill 16384 tokens 20135.5 ms (813.7 tok/s, end to end), decode 106.96 ms per step, 74.8 tok/s over the 8 sequences (64 steps)
+   srun exit 0
+   P=8 default G 4 stages: RESULT stages 4, sequences 8 in 4 groups: prefill 16384 tokens 8850.8 ms (1851.1 tok/s, end to end), decode 33.06 ms per step, 242.0 tok/s over the 8 sequences (64 steps)
+      s0 compute 7.24 out 0.04 busy 95% | s1 compute 6.60 out 0.04 busy 87% | s2 compute 6.88 out 0.04 busy 91% | s3 compute 7.14 out 0.43 busy 99%
+      tokens and hashes IDENTICAL (520 lines)
+   P=16 G=4 one node:  RESULT stages 1, sequences 16 in 4 groups: prefill 32768 tokens 37600.9 ms (871.5 tok/s, end to end), decode 158.46 ms per step, 101.0 tok/s over the 16 sequences (64 steps)
+   srun exit 137
+      err: STEP stage 0 seq 10 pos 1024 n 1024: compute 694.6 ms (at 8983.4 ms)
+      err: STEP stage 0 seq 11 pos 0 n 1024: compute 2324.6 ms (at 11316.6 ms)
+      err: STEP stage 0 seq 11 pos 1024 n 1024: compute 898.7 ms (at 12223.9 ms)
+      err: srun: error: fx10: task 2: Killed
+      err: srun: error: fx09: task 1: Killed
+      err: srun: error: fx11: task 3: Killed
+      err: srun: error: fx08: task 0: Killed
+      err: srun: Force Terminated StepId=548427.6
+      tokens/hashes differ (0 vs 1040 lines)
+   P=32 G=4 one node:  RESULT stages 1, sequences 32 in 4 groups: prefill 65536 tokens 489302.6 ms (133.9 tok/s, end to end), decode 266.03 ms per step, 120.3 tok/s over the 32 sequences (64 steps)
+   srun exit 137
+      err: STEP stage 0 seq 10 pos 1024 n 1024: compute 672.6 ms (at 7919.8 ms)
+      err: STEP stage 0 seq 11 pos 0 n 1024: compute 768.4 ms (at 8697.2 ms)
+      err: STEP stage 0 seq 11 pos 1024 n 1024: compute 644.1 ms (at 9350.1 ms)
+      err: srun: error: fx10: task 2: Killed
+      err: srun: error: fx09: task 1: Killed
+      err: srun: error: fx11: task 3: Killed
+      err: srun: error: fx08: task 0: Killed
+      err: srun: Force Terminated StepId=548427.8
+      tokens/hashes differ (0 vs 2080 lines)
+== done
