@@ -10,6 +10,11 @@
 #include <cctype>
 #include <string>
 #include <vector>
+#include <new>
+#include <algorithm>
+#if defined(__linux__) || defined(__APPLE__)
+#include <sys/mman.h>
+#endif
 #include <atomic>
 
 #ifdef GGML_USE_CPU_HBM
@@ -250,13 +255,27 @@ static enum ggml_status ggml_backend_cpu_graph_compute(ggml_backend_t backend, s
         // of decode after a 131k fill swaps the unlocked heap out)
         if (getenv("GGML_ALLOC_LOG")) fprintf(stderr, "ggml-cpu: work buffer %.1f -> %.1f MiB (graph of %d nodes)\n",
                 cpu_ctx->work_size / 1048576.0, cplan.work_size / 1048576.0, cgraph->n_nodes);
+        // q143: the work buffer grew ~20 times by 5 MiB during a 131k fill (one reallocation per ubatch), then to 658 MiB at the
+        // first decode graph, all of it unlocked heap allocated while the locked KV leaves little memory. Now: at least
+        // GGML_CPU_WORK_MB (MiB, first allocation, while memory is free) and at least twice the old size, so it settles after
+        // a few steps, and locked when GGML_MLOCK_BUFFERS is set (as the other CPU buffers)
+        static const size_t min_b = getenv("GGML_CPU_WORK_MB") ? (size_t) atoll(getenv("GGML_CPU_WORK_MB")) << 20 : 0;
+        static const bool lock_w = getenv("GGML_MLOCK_BUFFERS") && atoi(getenv("GGML_MLOCK_BUFFERS")) >= 0;
+        size_t want = std::max<size_t>(cplan.work_size, std::max<size_t>(min_b, cpu_ctx->work_size * 2));
+        if (lock_w && cpu_ctx->work_data && cpu_ctx->work_size) munlock(cpu_ctx->work_data, cpu_ctx->work_size);
         delete[] cpu_ctx->work_data;
-        cpu_ctx->work_data = new uint8_t[cplan.work_size];
+        cpu_ctx->work_data = new (std::nothrow) uint8_t[want];
+        if (cpu_ctx->work_data == NULL) {
+            want = cplan.work_size;
+            cpu_ctx->work_data = new (std::nothrow) uint8_t[want];
+        }
         if (cpu_ctx->work_data == NULL) {
             cpu_ctx->work_size = 0;
             return GGML_STATUS_ALLOC_FAILED;
         }
-        cpu_ctx->work_size = cplan.work_size;
+        if (lock_w && mlock(cpu_ctx->work_data, want) != 0 && getenv("GGML_ALLOC_LOG")) fprintf(stderr, "ggml-cpu: work buffer mlock failed\n");
+        if (getenv("GGML_ALLOC_LOG")) fprintf(stderr, "ggml-cpu: work buffer allocated %.1f MiB%s\n", want / 1048576.0, lock_w ? " (locked)" : "");
+        cpu_ctx->work_size = want;
     }
     cplan.work_data = (uint8_t *)cpu_ctx->work_data;
 
