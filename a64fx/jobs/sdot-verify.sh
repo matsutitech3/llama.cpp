@@ -2093,7 +2093,7 @@ dsZz8|dsZz8x)
     sleep 1
   done
   wait $bp
-  echo "   LLAMA_MLOCK_TEXT=$MTX: $(grep -m1 'code/rodata mappings' $D/e | sed 's/^.*locked/locked/')"
+  echo "   LLAMA_MLOCK_TEXT=$MTX: $(grep -m1 'code/rodata mappings' $D/e | sed 's/^.*locked/locked/')  VmLck at exit-time sample: see Mlocked"
   python3 - $D/s "$(python3 -c "import json; [print('%.2f' % json.loads(l)['avg_ts']) for l in open('$D/j') if l.startswith('{')]")" <<'PYEOF'
 import sys, collections
 snaps = []; cur = None
@@ -2156,6 +2156,48 @@ dsP4b)
     done
     rm -rf $D
   fi ;;
+dsZz9|dsZz9w)
+  # dsZz9w: GGML_CPU_WORK_MB=1024 (the work buffer allocated at its decode size before the fill)
+  WMB=""; [ "$PART" = dsZz9w ] && WMB=1024
+  # The decode-start stall after a 131k fill is still there with the code locked (q141: 19.2 MiB locked, 2449 major faults/s,
+  # no file mapping gains Rss in the stall). Swap? Each second during tg128 at d131072: the process's major faults, VmSwap,
+  # RssAnon, RssFile, and the node's pswpin / pswpout / pgmajfault and SwapFree                                        ~25 min
+  echo "   swap devices: $(cat /proc/swaps | tail -n +2 | awk '{printf "%s %s KiB; ", $1, $3}')  swappiness $(cat /proc/sys/vm/swappiness)"
+  D=/tmp/dszz9-$$; mkdir -p $D
+  env GGML_SDOT_NUMA_MOVE=1 GGML_ALLOC_LOG=1 ${WMB:+GGML_CPU_WORK_MB=$WMB} timeout -s KILL 2400 $BENCH -p 0 -n 128 -d 131072 -ub 1024 -r 1 -o jsonl > $D/j 2> $D/e &
+  bp=$!; sleep 2; pid=$(pgrep -P $bp -f llama-bench | head -n 1); [ -z "$pid" ] && pid=$(pgrep -n -f "llama-bench.*-d 131072")
+  while kill -0 $bp 2>/dev/null; do
+    if [ -r /proc/$pid/status ]; then
+      echo "$(date +%s) $(awk '{print $12}' /proc/$pid/stat) $(awk '/^VmSwap:/ {w=$2} /^RssAnon:/ {a=$2} /^RssFile:/ {f=$2} END {printf "%s %s %s ", w, a, f}' /proc/$pid/status) $(awk '/^pswpin |^pswpout |^pgmajfault / {printf "%s ", $2}' /proc/vmstat) $(awk '/^SwapFree:/ {print $2}' /proc/meminfo)" >> $D/s
+    fi
+    sleep 1
+  done
+  wait $bp
+  python3 - $D/s "$(python3 -c "import json; [print('%.2f' % json.loads(l)['avg_ts']) for l in open('$D/j') if l.startswith('{')]")" <<'PYEOF'
+import sys
+r = [list(map(int, l.split())) for l in open(sys.argv[1]) if len(l.split()) == 9]
+print("   tg128 @ d131072: %s tok/s, %d samples (columns: t, majflt, VmSwap, RssAnon, RssFile KiB, pswpin, pswpout, pgmajfault, SwapFree)" % (sys.argv[2], len(r)))
+if len(r) > 2:
+    best = max(range(1, len(r)), key=lambda i: r[i][1] - r[i - 1][1])
+    lo, hi = max(1, best - 6), min(len(r), best + 5)
+    for i in range(lo, hi):
+        a, b = r[i - 1], r[i]
+        print("     t%+3d s: majflt %5d/s | VmSwap %8d RssAnon %8d RssFile %7d MB*1024 | pswpin %6d/s pswpout %6d/s | SwapFree %8d KiB"
+              % (i - best, b[1] - a[1], b[2], b[3], b[4], b[5] - a[5], b[6] - a[6], b[8]))
+    print("   whole run: pswpout %d pages, pswpin %d pages, peak VmSwap %d KiB" % (r[-1][6] - r[0][6], r[-1][5] - r[0][5], max(x[2] for x in r)))
+PYEOF
+  echo "   GGML_CPU_WORK_MB=${WMB:-unset}: work buffer allocations: $(grep -c 'work buffer allocated' $D/e), last: $(grep 'work buffer allocated' $D/e | tail -n 1)"
+  rm -rf $D ;;
+dsZz10)
+  # q142: at the start of decode after a 131k fill the process's anonymous memory grows by ~4.6 GB in a second, the kernel swaps
+  # ~160 MB of unlocked heap out (pswpout 2609/s), drops the binary's pages, and the first decode seconds swap and fault back in
+  # (pswpin 2338/s, 6154 major faults/s). Which allocation: every compute-buffer growth (GGML_ALLOC_LOG=1) with the second
+  # it happens, against the decode start, tg16 at d131072                                                              ~15 min
+  D=/tmp/dszz10-$$; mkdir -p $D
+  env GGML_SDOT_NUMA_MOVE=1 GGML_ALLOC_LOG=1 timeout -s KILL 2400 $BENCH -p 0 -n 16 -d 131072 -ub 1024 -r 1 -o jsonl 2>&1 >$D/j | while IFS= read -r l; do echo "$(date +%s) $l"; done > $D/e
+  grep -E "ggml-alloc|ggml-cpu: work|failed to mlock|mlock" $D/e | head -n 30 | sed 's/^/   /'
+  echo "   tg16: $(python3 -c "import json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in open('$D/j') if l.startswith('{')]")"
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

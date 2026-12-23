@@ -921,6 +921,10 @@ static bool ggml_gallocr_reserve_n_impl(
             }
         }
         if (realloc) {
+            if (getenv("GGML_ALLOC_LOG")) {
+                size_t cur = galloc->buffers[i] ? ggml_vbuffer_size(galloc->buffers[i]) : 0;
+                fprintf(stderr, "ggml-alloc: %s buffer %.1f -> %.1f MiB\n", ggml_backend_buft_name(galloc->bufts[i]), cur / 1048576.0, new_size / 1048576.0);
+            }
 #ifndef NDEBUG
             {
                 size_t cur_size = galloc->buffers[i] ? ggml_vbuffer_size(galloc->buffers[i]) : 0;

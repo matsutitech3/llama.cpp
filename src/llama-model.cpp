@@ -2184,7 +2184,10 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
     // file-backed r-xp / r--p mappings below 256 MiB, never the model or the PLE table). q139: after a 131k fill the KV leaves
     // little page cache, the kernel drops the llama binary's text (on the shared file system) and the first decode tokens wait
     // ~2 s on ~4000 major faults to read it back. LLAMA_MLOCK_TEXT=0: off
-    if (use_mlock && !(getenv("LLAMA_MLOCK_TEXT") && atoi(getenv("LLAMA_MLOCK_TEXT")) == 0)) {
+    // q140: gating this on use_mlock left it off in llama-bench (its -lm mlock locks through the buffer path), so it runs at
+    // every model load now; the code is tens of MiB
+    (void) use_mlock;
+    if (!(getenv("LLAMA_MLOCK_TEXT") && atoi(getenv("LLAMA_MLOCK_TEXT")) == 0)) {
         static bool done = false;
         if (!done) {
             done = true;
@@ -2203,7 +2206,8 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
                 }
                 fclose(f);
             }
-            LLAMA_LOG_INFO("%s: locked %zu code/rodata mappings of the program and its libraries (%.1f MiB)%s\n", __func__, n_ok,
+            // stderr directly: llama-bench drops library log lines
+            fprintf(stderr, "llama: locked %zu code/rodata mappings of the program and its libraries (%.1f MiB)%s\n", n_ok,
                     b_ok / 1048576.0, n_fail ? ", some failed (RLIMIT_MEMLOCK?)" : "");
         }
     }
