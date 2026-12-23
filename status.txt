@@ -1,8 +1,7 @@
-time    2026-12-23 22:57:15
+time    2026-12-23 23:03:25
 host    login2
 head    a770dcd
 pipe    4dc5fca
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
 546094_[0-      b300 p3-dgemm+mumps+cudss PD       0:00 (Resources)
-    547660     fx700          pipe-verify  R       5:29 fx[26-29]
