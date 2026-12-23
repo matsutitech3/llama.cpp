@@ -1,0 +1,51 @@
+== node fx13.cloud.r-ccs.riken.jp part dsZz3 commit 7b50881 q131: persistent cache across launches works (3 entries restored, stale 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx13-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-23_09:27:42 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 308 s ago)
+== stage: untimed load took 42 s
+== tg at depth 4096 (graph 7)
+   graph span 11.4 ms; thread 0 compute+wait 11.3 ms
+   layer  type   compute_ms  wait_ms  total_ms  cum_%
+   other               2.27     0.67      2.94  100.0
+   "other" by op and name pattern (thread 0, compute + wait):
+     FLASH_ATTN_EXT         node_#                                     10 nodes     0.76 ms
+     MUL_MAT                result_output                               1 nodes     0.73 ms
+     GET_ROWS               node_#                                     24 nodes     0.46 ms
+     MUL_MAT                node_#                                     14 nodes     0.21 ms
+     FILL                   node_#                                     30 nodes     0.12 ms
+     ADD                    node_#                                     35 nodes     0.10 ms
+     SCALE                  node_#                                     12 nodes     0.07 ms
+     IM2COL                 node_#                                      1 nodes     0.05 ms
+     SET_ROWS               cache_idx_k_l# (view) (view)               10 nodes     0.05 ms
+     ROPE                   node_#                                     10 nodes     0.05 ms
+     CONCAT                 node_#                                     11 nodes     0.05 ms
+     SET_ROWS               cache_idx_k_l# (view)                      10 nodes     0.04 ms
+     SUM_ROWS               node_#                                      1 nodes     0.04 ms
+     CONT                    (reshaped) (view) (cont)                  11 nodes     0.04 ms
+       3  gdn          0.23     0.10      0.34    7.6
+       7  gdn          0.21     0.10      0.31   14.9
+      39  gdn          0.22     0.11      0.33   73.9
+== tg at depth 131072 (graph 131)
+   graph span 31.6 ms; thread 0 compute+wait 31.5 ms
+   layer  type   compute_ms  wait_ms  total_ms  cum_%
+   other               4.11     0.73      4.84  100.0
+   "other" by op and name pattern (thread 0, compute + wait):
+     GET_ROWS               node_#                                     24 nodes     2.10 ms
+     FLASH_ATTN_EXT         node_#                                     10 nodes     0.89 ms
+     MUL_MAT                result_output                               1 nodes     0.70 ms
+     MUL_MAT                node_#                                     14 nodes     0.25 ms
+     FILL                   node_#                                     30 nodes     0.24 ms
+     ADD                    node_#                                     35 nodes     0.10 ms
+     SCALE                  node_#                                     12 nodes     0.07 ms
+     ROPE                   node_#                                     10 nodes     0.06 ms
+     SET_ROWS               cache_v_l# (view)                          10 nodes     0.06 ms
+     SET_ROWS               cache_idx_k_l# (view) (view)               10 nodes     0.05 ms
+     SET_ROWS               cache_idx_k_l# (view)                      10 nodes     0.05 ms
+     CONCAT                 node_#                                     11 nodes     0.05 ms
+     SUM_ROWS               node_#                                      1 nodes     0.04 ms
+     CONT                    (reshaped) (view) (cont)                  11 nodes     0.04 ms
+       3  gdn          0.39     0.09      0.48   54.9
+       7  gdn          0.37     0.10      0.47   58.1
+      39  gdn          0.47     0.10      0.57   84.6
+== done
