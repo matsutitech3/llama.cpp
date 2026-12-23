@@ -1,0 +1,25 @@
+== node fx08.cloud.r-ccs.riken.jp part dsP4f commit c56413e90 pipe-node: decode groups (PIPE_GROUPS=G: P/G sequences per llama_proce
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx08-root xfs, free 422G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_23:42:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 968094 s ago)
+== stage: untimed load took 43 s
+   P=8 G=1 one node:  RESULT stages 1, sequences 8 in 1 groups: prefill 16384 tokens 19673.1 ms (832.8 tok/s, end to end), decode 55.41 ms per step, 144.4 tok/s over the 8 sequences (64 steps)
+   P=8 G=8 one node:  RESULT stages 1, sequences 8 in 8 groups: prefill 16384 tokens 18902.8 ms (866.8 tok/s, end to end), decode 120.29 ms per step, 66.5 tok/s over the 8 sequences (64 steps)
+   P=8 G=8 4 stages: RESULT stages 4, sequences 8 in 8 groups: prefill 16384 tokens 8586.7 ms (1908.1 tok/s, end to end), decode 42.09 ms per step, 190.1 tok/s over the 8 sequences (64 steps)
+      s0 compute 4.17 out 0.03 busy 90% | s1 compute 3.81 out 0.83 busy 99% | s2 compute 3.52 out 1.11 busy 99% | s3 compute 4.40 out 0.22 busy 98%
+      tokens and hashes IDENTICAL (520 lines)
+   P=8 G=4 one node:  RESULT stages 1, sequences 8 in 4 groups: prefill 16384 tokens 18507.2 ms (885.3 tok/s, end to end), decode 107.04 ms per step, 74.7 tok/s over the 8 sequences (64 steps)
+   P=8 G=4 4 stages: RESULT stages 4, sequences 8 in 4 groups: prefill 16384 tokens 8114.3 ms (2019.2 tok/s, end to end), decode 34.42 ms per step, 232.4 tok/s over the 8 sequences (64 steps)
+      s0 compute 7.00 out 0.04 busy 88% | s1 compute 6.76 out 0.04 busy 86% | s2 compute 6.96 out 0.04 busy 88% | s3 compute 7.44 out 0.43 busy 99%
+      tokens and hashes IDENTICAL (520 lines)
+   P=8 G=2 one node:  RESULT stages 1, sequences 8 in 2 groups: prefill 16384 tokens 18509.9 ms (885.2 tok/s, end to end), decode 79.33 ms per step, 100.8 tok/s over the 8 sequences (64 steps)
+   P=8 G=2 4 stages: RESULT stages 4, sequences 8 in 2 groups: prefill 16384 tokens 8620.6 ms (1900.6 tok/s, end to end), decode 43.53 ms per step, 183.8 tok/s over the 8 sequences (64 steps)
+      s0 compute 10.29 out 0.06 busy 51% | s1 compute 9.43 out 0.06 busy 47% | s2 compute 9.81 out 0.06 busy 48% | s3 compute 10.25 out 0.87 busy 54%
+      tokens and hashes IDENTICAL (520 lines)
+   P=16 G=1 one node:  RESULT stages 1, sequences 16 in 1 groups: prefill 32768 tokens 37873.2 ms (865.2 tok/s, end to end), decode 92.10 ms per step, 173.7 tok/s over the 16 sequences (64 steps)
+   P=16 G=4 one node:  RESULT stages 1, sequences 16 in 4 groups: prefill 32768 tokens 37221.4 ms (880.4 tok/s, end to end), decode 156.23 ms per step, 102.4 tok/s over the 16 sequences (64 steps)
+      
+      tokens/hashes differ (0 lines)
+== done
