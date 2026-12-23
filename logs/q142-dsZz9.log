@@ -1,0 +1,22 @@
+== node fx20.cloud.r-ccs.riken.jp part dsZz9 commit 9b95e3d pipequeue: p010 dsP4@2 (verbs explicit, 64 steps, 1/2/3 sequences)
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx20-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:20:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_20:50:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 944964 s ago)
+== stage: untimed load took 42 s
+   swap devices: /dev/dm-1 16752576 KiB;   swappiness 10
+   tg128 @ d131072: 64.37 tok/s, 282 samples (columns: t, majflt, VmSwap, RssAnon, RssFile KiB, pswpin, pswpout, pgmajfault, SwapFree)
+     t -6 s: majflt     0/s | VmSwap 19706944 RssAnon     5248 RssFile       0 MB*1024 | pswpin      0/s pswpout      0/s | SwapFree 16284672 KiB
+     t -5 s: majflt     0/s | VmSwap 19728256 RssAnon     5248 RssFile       0 MB*1024 | pswpin      0/s pswpout      0/s | SwapFree 16284672 KiB
+     t -4 s: majflt     2/s | VmSwap 19745216 RssAnon    18944 RssFile       0 MB*1024 | pswpin      0/s pswpout      0/s | SwapFree 16284672 KiB
+     t -3 s: majflt  1314/s | VmSwap 24334144 RssAnon     8128 RssFile       0 MB*1024 | pswpin     53/s pswpout    127/s | SwapFree 16280576 KiB
+     t -2 s: majflt  1781/s | VmSwap 24533056 RssAnon    11072 RssFile  163264 MB*1024 | pswpin     74/s pswpout   2609/s | SwapFree 16116736 KiB
+     t -1 s: majflt   133/s | VmSwap 24543232 RssAnon    11136 RssFile  157376 MB*1024 | pswpin    116/s pswpout      0/s | SwapFree 16133120 KiB
+     t +0 s: majflt  6154/s | VmSwap 24638656 RssAnon    10688 RssFile   73280 MB*1024 | pswpin   2338/s pswpout   1174/s | SwapFree 16219136 KiB
+     t +1 s: majflt  1903/s | VmSwap 24636800 RssAnon    10176 RssFile   75136 MB*1024 | pswpin    153/s pswpout    238/s | SwapFree 16210944 KiB
+     t +2 s: majflt  1728/s | VmSwap 24637568 RssAnon     8896 RssFile   41984 MB*1024 | pswpin   1298/s pswpout    586/s | SwapFree 16256000 KiB
+     t +3 s: majflt  2352/s | VmSwap 24667456 RssAnon    10240 RssFile   42880 MB*1024 | pswpin    103/s pswpout    344/s | SwapFree 16251904 KiB
+     t +4 s: majflt  3850/s | VmSwap 24692416 RssAnon     9280 RssFile   22272 MB*1024 | pswpin    774/s pswpout    628/s | SwapFree 16276480 KiB
+   whole run: pswpout 20511 pages, pswpin 11433 pages, peak VmSwap 27563648 KiB
+== done
