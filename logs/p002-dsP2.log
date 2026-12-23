@@ -1,0 +1,30 @@
+== node fx20.cloud.r-ccs.riken.jp part dsP2 commit 21f5be205 Pipeline P1: llama_set_pipe_stage (main layers [l0,l1) per context; st
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx20-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:20:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_20:50:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 908480 s ago)
+== stage: untimed load took 44 s
+   whole model: pp2048 2739.2 ms (747.7 tok/s), 32 decode steps 16.73 ms/token
+     step  -1: max|dlogit| 0.000e+00, argmax same
+     step   0: max|dlogit| 0.000e+00, argmax same
+     step   1: max|dlogit| 0.000e+00, argmax same
+     step   2: max|dlogit| 0.000e+00, argmax same
+   stages 2 (cuts 20): worst max|dlogit| 0.000e+00 over 33 steps, greedy argmax agreement 33/33
+     stage 0 layers [0,20): prefill 1187.2 ms (43.3%), decode 5.92 ms/token (35.4%)
+     stage 1 layers [20,-1): prefill 1329.0 ms (48.5%), decode 6.25 ms/token (37.4%)
+   PIPE_EVAL EXACT
+   err: set_pipe_stage: layers [0, 20) of 40, stream out as nextn embedding, no head
+   err: set_pipe_stage: layers [20, 40) of 40, stream in as state embedding
+   whole model: pp2048 2755.2 ms (743.3 tok/s), 32 decode steps 16.87 ms/token
+     step  -1: max|dlogit| 0.000e+00, argmax same
+     step   0: max|dlogit| 0.000e+00, argmax same
+     step   1: max|dlogit| 0.000e+00, argmax same
+     step   2: max|dlogit| 0.000e+00, argmax same
+   stages 4 (cuts 10,20,30): worst max|dlogit| 0.000e+00 over 33 steps, greedy argmax agreement 33/33
+     stage 0 layers [0,10): prefill 660.2 ms (24.0%), decode 3.37 ms/token (20.0%)
+     stage 1 layers [10,20): prefill 617.6 ms (22.4%), decode 3.08 ms/token (18.3%)
+     stage 2 layers [20,30): prefill 618.2 ms (22.4%), decode 2.84 ms/token (16.8%)
+     stage 3 layers [30,-1): prefill 632.1 ms (22.9%), decode 3.88 ms/token (23.0%)
+   PIPE_EVAL EXACT
+== done
