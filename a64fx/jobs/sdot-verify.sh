@@ -2023,6 +2023,99 @@ PYEOF
   for x in 8 0; do env GGML_SDOT_NUMA_MOVE=1 LLAMA_LI_IND_MAX=$x timeout -s KILL 900 $B/bin/llama-completion -m $M $PIN -lm mlock -c 8192 -b 2048 -ub 1024 -f $D/p.txt -n 64 --temp 0 --top-k 1 -no-cnv 2>/dev/null | tail -c 400 > $D/out$x; done
   cmp -s $D/out0 $D/out8 && echo "   greedy continuation: identical on vs off" || echo "   greedy continuation DIFFERS on vs off"
   rm -rf $D ;;
+dsZz6a|dsZz6b|dsZz6c|dsZz6d)
+  # Performance vs context length, current defaults (LI-IND, PSCAN, LI-TB, QB2, CROP_LATE, locked KV): pp4096 (prefill of 4096
+  # new tokens) and tg64 (decode) after a context of D tokens. Depths split over four nodes: a 0/4k/16k/32k/64k, b 131k,
+  # c 196k, d 262k (the locked bench limit)                                                         a ~30, b ~20, c ~30, d ~45 min
+  case "$PART" in dsZz6a) DL="0,4096,16384,32768,65536" ;; dsZz6b) DL="131072" ;; dsZz6c) DL="196608" ;; *) DL="262144" ;; esac
+  env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 4800 $BENCH -p 4096 -n 64 -d $DL -ub 1024 -r 1 -o jsonl 2>/dev/null | python3 -c "
+import sys, json
+for l in sys.stdin:
+    if not l.startswith('{'): continue
+    j = json.loads(l)
+    kind = 'pp%d' % j['n_prompt'] if j['n_prompt'] else 'tg%d' % j['n_gen']
+    print('   CTXPERF depth %7d %-6s %8.2f tok/s %8.2f ms/token' % (j.get('n_depth', 0), kind, j['avg_ts'], 1000.0 / j['avg_ts']))
+" ;;
+dsZz5b)
+  # LI-IND A/B again, alternating (q135 ran on first; the first decode run after a fill pays for cold PLE pages, 42 vs 91 tok/s
+  # at d4096 there): tg64 at d4096 and d131072, LLAMA_LI_IND_MAX 0 8 8 0, -r 2 each                                    ~50 min
+  for d in 4096 131072; do
+    for x in 0 8 8 0; do
+      r=$(env GGML_SDOT_NUMA_MOVE=1 LLAMA_LI_IND_MAX=$x timeout -s KILL 2400 $BENCH -p 0 -n 64 -d $d -ub 1024 -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f +- %.2f' % (json.loads(l)['avg_ts'], json.loads(l)['stddev_ts'])) for l in sys.stdin if l.startswith('{')]")
+      echo "   tg64 @ d$d LLAMA_LI_IND_MAX=$x: ${r:-failed} tok/s"
+    done
+  done ;;
+dsZz7)
+  # Decode at depth, the jump from 14.9 ms/token (d65536) to 31.6 (d131072) in q136, flat to 262144: graph span is 13.6-15 ms at
+  # d131k (timelines), so the rest is outside the graph or in faults. While tg128 runs after the fill, sample the process every
+  # second: major / minor faults, user / system CPU time, and the node's MemFree / Cached / Mlocked; at d65536 and d131072  ~35 min
+  D=/tmp/dszz7-$$; mkdir -p $D
+  for d in 65536 131072; do
+    env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 2400 $BENCH -p 0 -n 128 -d $d -ub 1024 -r 1 -o jsonl > $D/j 2>/dev/null &
+    bp=$!; sleep 2; pid=$(pgrep -P $bp -f llama-bench | head -n 1); [ -z "$pid" ] && pid=$(pgrep -n -f "llama-bench.*-d $d")
+    : > $D/s
+    while kill -0 $bp 2>/dev/null; do
+      if [ -n "$pid" ] && [ -r /proc/$pid/stat ]; then
+        st=$(awk '{print $12, $10, $14, $15}' /proc/$pid/stat 2>/dev/null)   # majflt minflt utime stime
+        mi=$(awk '/^MemFree:|^Cached:|^Mlocked:/ {printf "%s ", $2}' /proc/meminfo)
+        echo "$(date +%s) $st $mi" >> $D/s
+      fi
+      sleep 1
+    done
+    wait $bp
+    ts=$(python3 -c "import sys,json; [print('%.2f' % json.loads(l)['avg_ts']) for l in open('$D/j') if l.startswith('{')]")
+    python3 - $D/s $d "$ts" <<'PYEOF'
+import sys
+r = [list(map(int, l.split())) for l in open(sys.argv[1]) if len(l.split()) == 8]
+tk = 100.0
+print("   d%s tg128 %s tok/s; %d samples" % (sys.argv[2], sys.argv[3], len(r)))
+if len(r) > 3:
+    # the last 30 s are the decode phase (tg128 at ~30 ms/token: ~4 s; at 15: ~2 s) plus exit; show the last 12 one-second steps
+    for a, b in zip(r[-13:-1], r[-12:]):
+        dt = b[0] - a[0] or 1
+        print("     t-%3d s: majflt %6d/s minflt %7d/s user %5.2f sys %5.2f CPU-s/s | MemFree %6d MB Cached %6d MB Mlocked %6d MB"
+              % (r[-1][0] - b[0], (b[1] - a[1]) / dt, (b[2] - a[2]) / dt, (b[3] - a[3]) / tk / dt, (b[4] - a[4]) / tk / dt, b[5] // 1024, b[6] // 1024, b[7] // 1024))
+PYEOF
+  done
+  rm -rf $D ;;
+dsZz8|dsZz8x)
+  # dsZz8: code locked with the weights (LLAMA_MLOCK_TEXT default); dsZz8x: LLAMA_MLOCK_TEXT=0, as q139
+  MTX=1; [ "$PART" = dsZz8x ] && MTX=0
+  # Decode at depth, the stall at the start of decode after a long fill (q138 d131072: ~4000 major faults in 2 s with the CPU
+  # idle, Cached 169 -> 91 MB; steady decode then 15.0 ms/token with no faults). Which file mappings fault: per-mapping Rss of
+  # every file-backed mapping (/proc/PID/smaps) each second during tg128 at d131072; the mappings that gain most in the stall ~30 min
+  D=/tmp/dszz8-$$; mkdir -p $D
+  env GGML_SDOT_NUMA_MOVE=1 LLAMA_MLOCK_TEXT=$MTX timeout -s KILL 2400 $BENCH -p 0 -n 128 -d 131072 -ub 1024 -r 1 -o jsonl > $D/j 2> $D/e &
+  bp=$!; sleep 2; pid=$(pgrep -P $bp -f llama-bench | head -n 1); [ -z "$pid" ] && pid=$(pgrep -n -f "llama-bench.*-d 131072")
+  n=0
+  while kill -0 $bp 2>/dev/null; do
+    [ -r /proc/$pid/smaps ] && { echo "T $(date +%s) $(awk '{print $12}' /proc/$pid/stat)"; awk '/^[0-9a-f]+-[0-9a-f]+ / {name=$6; if (name=="") name="[anon]"} /^Rss:/ {rss[name]+=$2} END {for (k in rss) if (k !~ /^\[/) print "M", rss[k], k}' /proc/$pid/smaps; } >> $D/s 2>/dev/null
+    sleep 1
+  done
+  wait $bp
+  echo "   LLAMA_MLOCK_TEXT=$MTX: $(grep -m1 'code/rodata mappings' $D/e | sed 's/^.*locked/locked/')"
+  python3 - $D/s "$(python3 -c "import json; [print('%.2f' % json.loads(l)['avg_ts']) for l in open('$D/j') if l.startswith('{')]")" <<'PYEOF'
+import sys, collections
+snaps = []; cur = None
+for l in open(sys.argv[1]):
+    f = l.split()
+    if f[0] == 'T': cur = (int(f[1]), int(f[2]), {}); snaps.append(cur)
+    elif f[0] == 'M' and cur: cur[2][f[2]] = int(f[1])
+print("   tg128 @ d131072: %s tok/s, %d snapshots" % (sys.argv[2], len(snaps)))
+# the stall: the second with the most new major faults
+best = max(range(1, len(snaps)), key=lambda i: snaps[i][1] - snaps[i - 1][1]) if len(snaps) > 1 else 0
+lo, hi = max(0, best - 3), min(len(snaps) - 1, best + 3)
+print("   largest fault second: %d major faults; file mappings by Rss gain over +-3 s around it (KiB):" % (snaps[best][1] - snaps[best - 1][1] if best else 0))
+gain = {k: snaps[hi][2].get(k, 0) - snaps[lo][2].get(k, 0) for k in set(snaps[hi][2]) | set(snaps[lo][2])}
+for k, v in sorted(gain.items(), key=lambda kv: -abs(kv[1]))[:8]:
+    print("     %+9d  now %9d  %s" % (v, snaps[hi][2].get(k, 0), k[-90:]))
+first = snaps[0][2] if snaps else {}
+print("   file mappings with the largest Rss drop from the first snapshot to the one before the stall (evicted during the fill):")
+pre = snaps[best - 1][2] if best else {}
+for k, v in sorted(((k, pre.get(k, 0) - first.get(k, 0)) for k in first), key=lambda kv: kv[1])[:5]:
+    print("     %+9d  %s" % (v, k[-90:]))
+PYEOF
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
