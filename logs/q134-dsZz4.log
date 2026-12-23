@@ -1,0 +1,34 @@
+== node fx20.cloud.r-ccs.riken.jp part dsZz4 commit d3cce80 q133: persistent cache verified (idle slot saved at shutdown, D/A/B rest
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx20-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:20:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-12_20:50:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 913563 s ago)
+== stage: untimed load took 45 s
+   d4096 graph 7: span 11.48 ms, GET_ROWS 0.61 ms over 25 nodes; the largest:
+     node    0 node_0                       ne 128 x 16 x 1 src q4_g64 t0 0.451 ms (slowest thread compute 0.449 ms)
+     node  911 node_911                     ne 128 x 1088 x 1 src f16    t0 0.013 ms (slowest thread compute 0.006 ms)
+     node 1487 node_1487                    ne 128 x 1088 x 1 src f16    t0 0.013 ms (slowest thread compute 0.006 ms)
+     node  479 node_479                     ne 128 x 1088 x 1 src f16    t0 0.013 ms (slowest thread compute 0.006 ms)
+     node 1343 node_1343                    ne 128 x 1088 x 1 src f16    t0 0.012 ms (slowest thread compute 0.006 ms)
+   d4096 graph 11: span 11.40 ms, GET_ROWS 0.52 ms over 25 nodes; the largest:
+     node    0 node_0                       ne 128 x 16 x 1 src q4_g64 t0 0.365 ms (slowest thread compute 0.355 ms)
+     node  191 node_191                     ne 128 x 1088 x 1 src f16    t0 0.014 ms (slowest thread compute 0.007 ms)
+     node  335 node_335                     ne 128 x 1088 x 1 src f16    t0 0.013 ms (slowest thread compute 0.007 ms)
+     node  767 node_767                     ne 128 x 1088 x 1 src f16    t0 0.012 ms (slowest thread compute 0.006 ms)
+     node 1487 node_1487                    ne 128 x 1088 x 1 src f16    t0 0.012 ms (slowest thread compute 0.006 ms)
+   d131072 graph 131: span 30.56 ms, GET_ROWS 17.28 ms over 25 nodes; the largest:
+     node    0 node_0                       ne 128 x 16 x 1 src q4_g64 t0 15.475 ms (slowest thread compute 15.467 ms)
+     node 1055 node_1055                    ne 128 x 32832 x 1 src f16    t0 0.173 ms (slowest thread compute 0.170 ms)
+     node 1487 node_1487                    ne 128 x 32832 x 1 src f16    t0 0.173 ms (slowest thread compute 0.171 ms)
+     node  911 node_911                     ne 128 x 32832 x 1 src f16    t0 0.173 ms (slowest thread compute 0.172 ms)
+     node 1343 node_1343                    ne 128 x 32832 x 1 src f16    t0 0.172 ms (slowest thread compute 0.169 ms)
+   d131072 graph 135: span 14.83 ms, GET_ROWS 2.09 ms over 25 nodes; the largest:
+     node    0 node_0                       ne 128 x 16 x 1 src q4_g64 t0 0.456 ms (slowest thread compute 0.448 ms)
+     node 1343 node_1343                    ne 128 x 32832 x 1 src f16    t0 0.174 ms (slowest thread compute 0.170 ms)
+     node 1487 node_1487                    ne 128 x 32832 x 1 src f16    t0 0.169 ms (slowest thread compute 0.166 ms)
+     node 1199 node_1199                    ne 128 x 32832 x 1 src f16    t0 0.168 ms (slowest thread compute 0.166 ms)
+     node 1055 node_1055                    ne 128 x 32832 x 1 src f16    t0 0.167 ms (slowest thread compute 0.164 ms)
+   d131072: major faults -n 8 14954, -n 72 5061 -> -154.6 major faults per decode token (minor 798.5); tg8 [6.26148] tg72 [54.073009] tok/s
+   tg64 @ d131072 with LLAMA_PREFETCH=1: 40.62 tok/s
+== done
