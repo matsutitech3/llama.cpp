@@ -18,7 +18,7 @@
 set -u
 SRC=$HOME/llama-sdot; B=$SRC/build-sdot; M=${MODEL:-$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf}
 MIN=${SERVE_MIN:-30}; CTX=${CTX:-196608}; NPAR=${PARALLEL:-4}; CRAM=${CACHE_RAM:-1024}; CKPT=${CTX_CKPT:-4}; CDISK=${CACHE_DISK_MIB:-131072}; PORT=${PORT:-$((20000 + RANDOM % 10000))}
-INFO=$HOME/srv-qwen4.info; LOG=$HOME/srv-qwen4-${SLURM_JOB_ID:-x}.log
+INFO=${SRV_INFO:-$HOME/srv-qwen4.info}; LOG=${SRV_LOG:-$HOME/srv-qwen4-${SLURM_JOB_ID:-x}.log}
 exec > "$LOG" 2>&1
 export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores OMP_WAIT_POLICY=active GGML_SDOT_Q4=1 GGML_SDOT_NUMA_MOVE=1
 unset LLAMA_ARG_LOAD_MODE
@@ -56,10 +56,13 @@ export LD_LIBRARY_PATH=$SD/srvbin:${LD_LIBRARY_PATH:-}
 KF=$HOME/.srv-qwen4.key
 if [ -s "$KF" ]; then KEY=$(head -n1 "$KF" | tr -d ' \r\n'); else KEY=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'); fi
 NODE=$(hostname -f); ADDR=$(getent hosts "$NODE" | awk '{print $1}' | grep -v "^127\." | head -n1); [ -n "$ADDR" ] || ADDR=$(hostname -I | awk '{print $1}')
+launch() {
 "$SD/srvbin/llama-server" -m "$ML" -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto -lm "${LOAD_MODE:-mlock}" \
     -c "$CTX" -b 2048 -ub 1024 -bs --parallel "$NPAR" --cont-batching --kv-unified --cache-ram "$CRAM" --ctx-checkpoints "$CKPT" --jinja --alias qwen4-35b-a3b \
     --host "$ADDR" --port "$PORT" --api-key "$KEY" &
 PID=$!
+}
+launch
 for i in $(seq 1 600); do
   curl -s -o /dev/null -w '%{http_code}' "http://$ADDR:$PORT/health" 2>/dev/null | grep -q 200 && break
   kill -0 $PID 2>/dev/null || { echo "server exited during load; see $LOG" | tee -a "$INFO"; exit 1; }
@@ -80,6 +83,14 @@ OpenAI-compatible base URL: http://127.0.0.1:8080/v1   (api key: $KEY, model: qw
 Web UI: http://127.0.0.1:8080   (enter the key when asked)
 log: $LOG
 EOF
-sleep $((MIN * 60))
+# until the end time; a server that dies is started again on the same address and port, with the same key (at most 20 times)
+T1=$((SECONDS + MIN * 60)); n=0
+while [ $SECONDS -lt $T1 ]; do
+  sleep 2
+  kill -0 $PID 2>/dev/null && continue
+  wait $PID; n=$((n + 1)); echo "server exited with $? at $(date '+%F %T'), restart $n" | tee -a "$INFO"
+  [ $n -le 20 ] || break
+  launch
+done
 kill $PID; wait $PID 2>/dev/null
 echo "stopped at $(date '+%F %T')" >> "$INFO"

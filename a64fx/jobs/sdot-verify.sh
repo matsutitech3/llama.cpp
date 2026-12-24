@@ -2183,6 +2183,21 @@ PYEOF
     kill -TERM $spid; wait $spid 2>/dev/null
   done
   rm -rf $D ;;
+dsZz13)
+  # serve.sh as the demo uses it (demo.sh / demo.ps1): ready time, a chat request with the key, then llama-server killed: does it come
+  # back on the same port with the same key?                                                                              ~10 min
+  D=$HOME/dszz13-$$; mkdir -p $D; T=$SECONDS
+  SRV_INFO=$D/info SRV_LOG=$D/log SERVE_MIN=20 PORT=28081 bash a64fx/jobs/serve.sh & sp=$!
+  for i in $(seq 1 300); do grep -q READY $D/info 2>/dev/null && break; sleep 2; done
+  echo "   ready after $((SECONDS - T)) s: $(grep -c READY $D/info)"
+  AP=$(sed -n 's/^llama-server READY on [^ ]* (\([^)]*\)).*/\1/p' $D/info); KEY=$(sed -n 's/^API key: //p' $D/info)
+  req() { curl -s -m 120 http://$AP/v1/chat/completions -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{"model":"qwen4-35b-a3b","max_tokens":200,"messages":[{"role":"user","content":"Explain what an A64FX processor is."}]}' |
+    python3 -c 'import sys,json; j=json.load(sys.stdin); t=j["timings"]; print("   answer: %d tokens, %.1f tok/s" % (t["predicted_n"], t["predicted_per_second"]))'; }
+  req; req; echo "   without the key: HTTP $(curl -s -o /dev/null -w '%{http_code}' http://$AP/v1/chat/completions -d '{}')"
+  T=$SECONDS; pkill -9 -u $USER -f srvbin/llama-server; sleep 3
+  for i in $(seq 1 300); do [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://$AP/health)" = 200 ] && break; sleep 1; done
+  echo "   killed: back after $((SECONDS - T)) s"; req; grep "restart" $D/info | sed 's/^/   /'
+  kill $sp; pkill -u $USER -f srvbin/llama-server; sleep 5; rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
