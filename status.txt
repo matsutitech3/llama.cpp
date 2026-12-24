@@ -1,10 +1,8 @@
-time    2026-12-24 15:19:35
+time    2026-12-24 15:26:22
 host    login2
 head    c67e08f
 pipe    d95cbe5
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
-    550495     fx700          pipe-verify PD       0:00 (Dependency)
-    550493     fx700          sdot-verify PD       0:00 (Dependency)
-    550494     fx700           pipe-build  R       2:01 fx01
-    550492     fx700           sdot-build  R       2:06 fx11
+    550495     fx700          pipe-verify  R       2:35 fx[04-07]
+    550501  ng-dgx-l             oz25-dev  R       4:40 ng-dgx-l-00
