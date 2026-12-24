@@ -1,0 +1,58 @@
+== node fx02.cloud.r-ccs.riken.jp part dsP4n commit ecafc4ce5 pipe-node: per-stage prompt cache on the node SSD (PIPE_CACHE): save /
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx02-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_20:48:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_09:18:29 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-1ac-770a8b080-6b247bc5-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 769271 s ago)
+== stage: untimed load took 43 s
+   hosts fx02,fx09,fx10,fx29, cache /tmp/satoshi.matsuoka/llama-stage/pipe-cache
+/dev/mapper/rhel_fx02-root  460G   68G  392G  15% /
+/dev/mapper/rhel_fx09-root  460G   68G  392G  15% /
+/dev/mapper/rhel_fx10-root  460G   26G  434G   6% /
+/dev/mapper/rhel_fx29-root  460G   26G  434G   6% /
+   == cold (exit 0)
+      CACHE 0 of 4 prompts restored on all stages (probe 0 ms, load 0 ms), 0 failed to load
+      CACHE saved 4 of 4 prompts on all stages in 953 ms
+      RESULT stages 4, sequences 4 in 4 groups: prefill 65536 tokens 30854.2 ms (2124.1 tok/s, end to end), decode 19.04 ms per step, 210.0 tok/s over the 4 sequences (64 steps)
+      CACHE stage 0: 410.1 MB of state written or read
+      CACHE stage 1: 567.9 MB of state written or read
+      CACHE stage 2: 417.7 MB of state written or read
+      CACHE stage 3: 559.2 MB of state written or read
+   == all restored (exit 0)
+      CACHE 4 of 4 prompts restored on all stages (probe 296 ms, load 623 ms), 0 failed to load
+      CACHE saved 0 of 0 prompts on all stages in 0 ms
+      RESULT stages 4, sequences 4 in 4 groups: prefill 65536 tokens 919.7 ms (71255.2 tok/s, end to end), decode 23.62 ms per step, 169.4 tok/s over the 4 sequences (64 steps)
+      CACHE stage 0: 410.1 MB of state written or read
+      CACHE stage 1: 567.9 MB of state written or read
+      CACHE stage 2: 417.7 MB of state written or read
+      CACHE stage 3: 559.2 MB of state written or read
+      tokens and hashes IDENTICAL to cold (256 lines)
+   == stage 2 files deleted (exit 0)
+      CACHE 0 of 4 prompts restored on all stages (probe 203 ms, load 0 ms), 0 failed to load
+      CACHE saved 4 of 4 prompts on all stages in 975 ms
+      RESULT stages 4, sequences 4 in 4 groups: prefill 65536 tokens 30995.7 ms (2114.4 tok/s, end to end), decode 18.99 ms per step, 210.7 tok/s over the 4 sequences (64 steps)
+      CACHE stage 0: 410.1 MB of state written or read
+      CACHE stage 1: 567.9 MB of state written or read
+      CACHE stage 2: 417.7 MB of state written or read
+      CACHE stage 3: 559.2 MB of state written or read
+      tokens and hashes IDENTICAL to cold (256 lines)
+   == one file damaged, one cut short (exit 0)
+      CACHE 2 of 4 prompts restored on all stages (probe 251 ms, load 443 ms), 0 failed to load
+      CACHE saved 2 of 2 prompts on all stages in 671 ms
+      RESULT stages 4, sequences 4 in 4 groups: prefill 65536 tokens 16799.7 ms (3901.0 tok/s, end to end), decode 20.20 ms per step, 198.0 tok/s over the 4 sequences (64 steps)
+      CACHE stage 0: 410.1 MB of state written or read
+      CACHE stage 1: 567.9 MB of state written or read
+      CACHE stage 2: 417.7 MB of state written or read
+      CACHE stage 3: 559.2 MB of state written or read
+      tokens and hashes IDENTICAL to cold (256 lines)
+   == all restored again (exit 0)
+      CACHE 4 of 4 prompts restored on all stages (probe 291 ms, load 624 ms), 0 failed to load
+      CACHE saved 0 of 0 prompts on all stages in 0 ms
+      RESULT stages 4, sequences 4 in 4 groups: prefill 65536 tokens 915.5 ms (71587.4 tok/s, end to end), decode 23.95 ms per step, 167.0 tok/s over the 4 sequences (64 steps)
+      CACHE stage 0: 410.1 MB of state written or read
+      CACHE stage 1: 567.9 MB of state written or read
+      CACHE stage 2: 417.7 MB of state written or read
+      CACHE stage 3: 559.2 MB of state written or read
+      tokens and hashes IDENTICAL to cold (256 lines)
+   leftover tmp files per node (count, value):       4 0
+== done
