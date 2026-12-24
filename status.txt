@@ -1,9 +1,9 @@
-time    2026-12-24 12:20:28
+time    2026-12-24 12:26:34
 host    login2
 head    da298a7
 pipe    98a6511
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
     549851   ai-l40s           oz25-probe PD       0:00 (Resources)
-    549615     fx700          pipe-verify  R       3:03 fx[00,28-30]
+    549615     fx700          pipe-verify  R       9:09 fx[00,28-30]
     549852 qc-pro600           oz25-probe PD       0:00 (Resources)
