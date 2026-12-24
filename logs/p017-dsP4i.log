@@ -1,0 +1,49 @@
+== node fx00.cloud.r-ccs.riken.jp part dsP4i commit 478ba6c99 pipe-node: a stage repacks only its own layers (others stay file-mappe
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 350G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_15:42:35 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 929162 s ago)
+== stage: untimed load took 44 s
+   P=8 G=4 one node:  RESULT stages 1, sequences 8 in 4 groups: prefill 16384 tokens 18507.1 ms (885.3 tok/s, end to end), decode 106.23 ms per step, 75.3 tok/s over the 8 sequences (64 steps)
+      MEM stage 0: RssAnon 20976 MB RssFile 294 MB
+   srun exit 0
+   P=8 G=4 4 stages: RESULT stages 4, sequences 8 in 4 groups: prefill 16384 tokens 8347.4 ms (1962.8 tok/s, end to end), decode 34.40 ms per step, 232.6 tok/s over the 8 sequences (64 steps)
+      MEM stage 0: RssAnon 19393 MB RssFile 279 MB
+      MEM stage 1: RssAnon 19408 MB RssFile 263 MB
+      MEM stage 2: RssAnon 19388 MB RssFile 308 MB
+      MEM stage 3: RssAnon 20213 MB RssFile 324 MB
+      s0 compute 7.17 out 0.05 busy 91% | s1 compute 6.75 out 0.04 busy 86% | s2 compute 6.92 out 0.04 busy 88% | s3 compute 7.43 out 0.43 busy 99%
+      tokens and hashes IDENTICAL (520 lines)
+   P=16 G=4 one node:  RESULT stages 1, sequences 16 in 4 groups: prefill 32768 tokens 37650.4 ms (870.3 tok/s, end to end), decode 157.94 ms per step, 101.3 tok/s over the 16 sequences (64 steps)
+      MEM stage 0: RssAnon 21884 MB RssFile 329 MB
+   srun exit 137
+      err: stage 3/4 on fx30: layers [31, -1), ring up
+      err: srun: error: fx29: task 2: Killed
+      err: srun: error: fx30: task 3: Killed
+      err: srun: error: fx28: task 1: Killed
+      err: srun: error: fx00: task 0: Killed
+      err: srun: Force Terminated StepId=548728.3
+      MEM stage 0: RssAnon 19652 MB RssFile 305 MB
+      MEM stage 1: RssAnon 19681 MB RssFile 329 MB
+      MEM stage 2: RssAnon 19665 MB RssFile 329 MB
+      MEM stage 3: RssAnon 20469 MB RssFile 13 MB
+      tokens/hashes differ (0 vs 1040 lines)
+   P=32 G=4 one node:  RESULT stages 1, sequences 32 in 4 groups: prefill 65536 tokens 75553.9 ms (867.4 tok/s, end to end), decode 252.38 ms per step, 126.8 tok/s over the 32 sequences (64 steps)
+      MEM stage 0: RssAnon 23827 MB RssFile 329 MB
+   srun exit 137
+      err: stage 3/4 on fx30: layers [31, -1), ring up
+      err: srun: error: fx29: task 2: Killed
+      err: srun: error: fx30: task 3: Killed
+      err: srun: error: fx28: task 1: Killed
+      err: srun: error: fx00: task 0: Killed
+      err: srun: Force Terminated StepId=548728.5
+      MEM stage 0: RssAnon 20168 MB RssFile 329 MB
+      MEM stage 1: RssAnon 20250 MB RssFile 329 MB
+      MEM stage 2: RssAnon 20211 MB RssFile 283 MB
+      MEM stage 3: RssAnon 20952 MB RssFile 111 MB
+      tokens/hashes differ (0 vs 2080 lines)
+== done
