@@ -2556,6 +2556,30 @@ PYEOF
     for P in 2 4 8; do tag=d$P; run "separate node P=$P one call, no hash" 1 - 2048 1024 PIPE_SEQS=$P PIPE_GROUPS=1 PIPE_HASH=0; done
     rm -rf $D
   fi ;;
+dsP4n)
+  # Prompt cache per stage on each node's SSD (PIPE_CACHE), 4 sequences of 16k tokens, separate launches: cold (saves), all restored,
+  # one node's files deleted (all prompts must be prefilled again), one file damaged and one cut short (only those two again).
+  # Tokens and logits hashes of every launch against the cold one                                                       ~12 min
+  if [ -x $B/pipe-node ]; then
+    D=$HOME/dsp4n-$$; mkdir -p $D; PC=$LLAMA_STAGE_DIR/pipe-cache
+    cat README.md docs/*.md 2>/dev/null | head -c 40000 > $D/p.txt
+    H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); set -- ${H//,/ }; N2=$2; N3=$3; N4=$4; echo "   hosts $H, cache $PC"
+    srun -N 4 --ntasks-per-node=1 bash -c "rm -rf $PC; mkdir -p $PC; df -h $PC | tail -1"
+    run() {
+      srun -N 4 --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_SEQS=4 PIPE_CACHE=$PC timeout -s KILL 400 $B/pipe-node $M 10,20,31 16384 64 48 1024 $D/p.txt > $D/o 2> $D/e
+      local rc=$?; echo "   == $1 (exit $rc)"; grep -E "RESULT|CACHE" $D/o | sed 's/^/      /'; grep "^CACHE" $D/e | sort | sed 's/^/      /'
+      [ $rc = 0 ] || grep -v STEP $D/e | tail -n 5 | cut -c1-200 | sed 's/^/      err: /'
+      grep TOK $D/o | awk '$3>=0{print $2,$3,$4,$5}' | sort -k1,1n -k2,2n > $D/t
+      if [ "$1" = cold ]; then cp $D/t $D/t0; else cmp -s $D/t $D/t0 && echo "      tokens and hashes IDENTICAL to cold ($(wc -l < $D/t) lines)" || echo "      TOKENS/HASHES DIFFER ($(diff $D/t $D/t0 | grep -c '^<') lines)"; fi
+    }
+    run cold; run "all restored"
+    srun -N 1 -n 1 -w $N3 bash -c "rm -f $PC/*.bin"; run "stage 2 files deleted"
+    srun -N 1 -n 1 -w $N2 bash -c "f=\$(ls $PC/*.bin | sed -n 1p); printf 'XXXX' | dd of=\$f bs=1 seek=1000000 conv=notrunc 2>/dev/null"
+    srun -N 1 -n 1 -w $N4 bash -c "f=\$(ls $PC/*.bin | sed -n 2p); truncate -s 1000000 \$f"
+    run "one file damaged, one cut short"; run "all restored again"
+    srun -N 4 --ntasks-per-node=1 bash -c "ls $PC | grep -c tmp; rm -rf $PC" | sort | uniq -c | sed 's/^/   leftover tmp files per node (count, value): /'
+    rm -rf $D
+  fi ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

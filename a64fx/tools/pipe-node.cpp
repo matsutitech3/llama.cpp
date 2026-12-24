@@ -14,7 +14,10 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <fcntl.h>
+#include <sys/mman.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -240,6 +243,60 @@ static llama_token argmax(const float * x, int n) {
     return 0;
 }
 
+// Per-stage prompt cache (PIPE_CACHE=<directory on the node's SSD>): each stage keeps its own layers' state of a prompt in one file.
+// A prompt counts as cached only if every stage has a valid file: stage 0 sends a probe round the ring and each stage ANDs in its
+// result, so a file lost, cut short or damaged on one node means a normal prefill. Files appear by rename after fsync
+struct cache_head { char magic[8]; uint64_t key, model; int32_t l0, l1, n_tok, next; uint64_t size, data_hash, head_hash; };
+static uint64_t hash_bytes(const void * p, size_t n) {
+    uint64_t h = fnv((const float *) p, n / 4); uint32_t t = 0; memcpy(&t, (const char *) p + n / 4 * 4, n % 4);
+    return (h ^ t ^ n) * 1099511628211ull;
+}
+struct stage_cache {
+    std::string dir; uint64_t model = 0; int l0 = 0, l1 = 0, n_tok = 0; size_t bytes = 0;
+    bool on() const { return !dir.empty(); }
+    std::string path(uint64_t key) const { char b[96]; snprintf(b, sizeof b, "/pipe-%016llx-%d-%d.bin", (unsigned long long) key, l0, l1); return dir + b; }
+    static uint64_t hh(cache_head h) { h.head_hash = 0; return hash_bytes(&h, sizeof h); }
+    // maps the file and checks everything; nullptr if anything is off. The caller unmaps len bytes
+    const char * open_valid(uint64_t key, size_t & len) const {
+        const int fd = open(path(key).c_str(), O_RDONLY); if (fd < 0) return nullptr;
+        struct stat st; cache_head h; const char * m = nullptr;
+        if (fstat(fd, &st) == 0 && (size_t) st.st_size > sizeof h) {
+            len = st.st_size; void * v = mmap(nullptr, len, PROT_READ, MAP_PRIVATE | MAP_POPULATE, fd, 0); if (v != MAP_FAILED) m = (const char *) v;
+        }
+        close(fd); if (!m) return nullptr;
+        memcpy(&h, m, sizeof h);
+        if (memcmp(h.magic, "PIPEC01", 8) != 0 || h.head_hash != hh(h) || h.key != key || h.model != model || h.l0 != l0 || h.l1 != l1 || h.n_tok != n_tok ||
+            h.size + sizeof h != len || h.data_hash != hash_bytes(m + sizeof h, h.size)) { munmap((void *) m, len); return nullptr; }
+        return m;
+    }
+    bool probe(uint64_t key) const { size_t len = 0; const char * m = open_valid(key, len); if (m) munmap((void *) m, len); return m != nullptr; }
+    bool load(llama_context * ctx, uint64_t key, int q, int32_t & next) {
+        size_t len = 0; const char * m = open_valid(key, len); if (!m) return false;
+        cache_head h; memcpy(&h, m, sizeof h); next = h.next;
+        const bool ok = llama_state_seq_set_data(ctx, (const uint8_t *) m + sizeof h, h.size, q) == h.size;
+        munmap((void *) m, len); if (ok) bytes += h.size; return ok;
+    }
+    bool save(llama_context * ctx, uint64_t key, int q, int32_t next) {
+        const size_t size = llama_state_seq_get_size(ctx, q), len = size + sizeof(cache_head); if (size == 0) return false;
+        const std::string fin = path(key), tmp = fin + ".tmp";
+        const int fd = open(tmp.c_str(), O_RDWR | O_CREAT | O_TRUNC, 0600); if (fd < 0) return false;
+        // posix_fallocate: a full disk is an error here, not a SIGBUS in the mapping
+        void * v = posix_fallocate(fd, 0, len) == 0 ? mmap(nullptr, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0) : MAP_FAILED;
+        bool ok = v != MAP_FAILED;
+        if (ok) {
+            char * m = (char *) v; ok = llama_state_seq_get_data(ctx, (uint8_t *) m + sizeof(cache_head), size, q) == size;
+            cache_head h{}; memcpy(h.magic, "PIPEC01", 8); h.key = key; h.model = model; h.l0 = l0; h.l1 = l1; h.n_tok = n_tok; h.next = next; h.size = size;
+            h.data_hash = hash_bytes(m + sizeof h, size); h.head_hash = hh(h); memcpy(m, &h, sizeof h);
+            ok = msync(v, len, MS_SYNC) == 0 && ok; munmap(v, len);
+        }
+        ok = fsync(fd) == 0 && ok; close(fd);
+        ok = ok && rename(tmp.c_str(), fin.c_str()) == 0;
+        if (!ok) unlink(tmp.c_str());
+        else { const int d = open(dir.c_str(), O_RDONLY | O_DIRECTORY); if (d >= 0) { fsync(d); close(d); } bytes += size; }
+        return ok;
+    }
+};
+
 int main(int argc, char ** argv) {
     if (argc < 3) { fprintf(stderr, "usage: %s MODEL CUTS [n_prompt] [n_gen] [threads] [n_batch] [prompt.txt]\n", argv[0]); return 1; }
     std::vector<int> cuts;
@@ -345,6 +402,23 @@ int main(int argc, char ** argv) {
         fprintf(stderr, "stage %d/%d on %s: layers [%d, %d), ring up, row %zu bytes\n", s, S, hosts[s].c_str(), cp.pipe_layer_begin, cp.pipe_layer_end, sizeof(float) * (size_t) n_embd_out);
     }
 
+    stage_cache pc;
+    if (const char * d = getenv("PIPE_CACHE")) {
+        pc.dir = d; mkdir(d, 0700); pc.l0 = s == 0 ? 0 : cuts[s - 1]; pc.l1 = last ? -1 : cuts[s]; pc.n_tok = n_prompt;
+        // the model: size and first MB (tensor table and metadata)
+        std::ifstream f(argv[1], std::ios::binary | std::ios::ate); std::vector<char> mb(1 << 20); const uint64_t sz = f.tellg();
+        f.seekg(0); f.read(mb.data(), mb.size()); pc.model = hash_bytes(mb.data(), mb.size()) ^ sz;
+    }
+    // cache messages, header only: kind 6 save, 7 probe, 8 load, 9 clear; key in pos0 and step, pad = every stage so far succeeded
+    auto cache_op = [&](hdr & h, int32_t & next) {
+        const uint64_t key = ((uint64_t) (uint32_t) h.pos0 << 32) | (uint32_t) h.step;
+        bool ok = true;
+        if      (h.kind == 6) ok = pc.save(ctx, key, h.seq, next);
+        else if (h.kind == 7) ok = h.pad && pc.probe(key);
+        else if (h.kind == 8) ok = h.pad && pc.load(ctx, key, h.seq, next);
+        else if (h.kind == 9) llama_memory_seq_rm(llama_get_memory(ctx), h.seq, -1, -1);
+        h.pad = h.pad && ok;
+    };
     double t_comp = 0, t_wait = 0, t_send = 0; size_t bytes_out = 0;
     const double T00 = now_ms();
     // one message from the previous stage: the header, then its payload (kind 1: tokens, then rows for a stage > 0; kind 2: a token)
@@ -429,7 +503,31 @@ int main(int argc, char ** argv) {
             for (int i = 0; i < n_prompt; i++) pr[q][i] = prompt[(i + 977 * q) % n_prompt];
         }
         std::vector<llama_token> t(P, -1);
+        // one cache operation for the sequences in qs, all in flight on the ring at once; ok[q] = it succeeded on every stage
+        std::vector<char> hit(P, 0);
+        auto ring_op = [&](int kind, const std::vector<int> & qs, std::vector<char> & okv) {
+            for (int q : qs) {
+                const uint64_t key = hash_bytes(pr[q].data(), sizeof(llama_token) * n_prompt);
+                hdr h = { kind, 0, (int) (uint32_t) (key >> 32), (int) (uint32_t) key, q, 1 };
+                cache_op(h, t[q]);
+                if (S == 1) okv[q] = h.pad != 0; else tx.put(pack(std::make_pair((const void *) &h, sizeof h)));
+            }
+            if (S > 1) for (size_t i = 0; i < qs.size(); i++) {
+                hdr r; read_msg(r); if (r.kind != kind) { fprintf(stderr, "stage 0: expected cache reply %d, got kind %d\n", kind, r.kind); exit(1); }
+                okv[r.seq] = r.pad != 0;
+            }
+        };
+        if (pc.on()) {
+            std::vector<int> all(P), have, bad; for (int q = 0; q < P; q++) all[q] = q;
+            const double tc0 = now_ms(); ring_op(7, all, hit); const double tc1 = now_ms();
+            for (int q : all) if (hit[q]) have.push_back(q);
+            ring_op(8, have, hit);
+            for (int q : have) if (!hit[q]) bad.push_back(q);
+            std::vector<char> dummy(P, 0); ring_op(9, bad, dummy);
+            printf("CACHE %d of %d prompts restored on all stages (probe %.0f ms, load %.0f ms), %zu failed to load\n", (int) (have.size() - bad.size()), P, tc1 - tc0, now_ms() - tc1, bad.size());
+        }
         for (int q = 0; q < P; q++) {
+            if (hit[q]) continue;
             for (int p = 0; p < n_prompt; p += n_batch) {
                 const int n = std::min(n_batch, n_prompt - p);
                 hdr h = { 1, n, p, p + n >= n_prompt ? -1 : -2, q, 0 };
@@ -441,8 +539,14 @@ int main(int argc, char ** argv) {
             hdr r; double t0 = now_ms(); const char * pl = read_msg(r); llama_token x; memcpy(&x, pl, sizeof x); t_wait += now_ms() - t0;
             q = r.seq; g = r.step; return x;
         };
-        if (S > 1) for (int k = 0; k < P; k++) { int q, g; const llama_token x = wait_tok(q, g); t[q] = x; }
+        if (S > 1) for (int k = 0; k < P; k++) if (!hit[k]) { int q, g; const llama_token x = wait_tok(q, g); t[q] = x; }
         t_pp = now_ms() - T0;
+        if (pc.on()) {
+            std::vector<int> miss; std::vector<char> ok(P, 0); for (int q = 0; q < P; q++) if (!hit[q]) miss.push_back(q);
+            const double tc = now_ms(); if (!miss.empty()) ring_op(6, miss, ok);
+            int n = 0; for (int q : miss) n += ok[q];
+            printf("CACHE saved %d of %zu prompts on all stages in %.0f ms\n", n, miss.size(), now_ms() - tc);
+        }
         const double T1 = now_ms();
         // PIPE_GROUPS=G (default P): the P sequences go in G groups of P/G; a group's tokens go through each stage in one
         // llama_process call (kind 4), and the G groups are the steps in flight on the ring
@@ -489,6 +593,7 @@ int main(int argc, char ** argv) {
         for (;;) {
             hdr h; double t0 = now_ms(); const char * pl = read_msg(h);
             if (h.kind == 3) { if (!last) tx.put(pack(std::make_pair((const void *) &h, sizeof h))); break; }
+            if (h.kind >= 6) { int32_t next = -1; cache_op(h, next); tx.put(pack(std::make_pair((const void *) &h, sizeof h))); continue; }
             const int nh = h.kind == 4 ? 3 : 1;   // int32 arrays before the rows: tok, or seq, pos, tok
             if (h.kind == 4) { gseq.assign((const int32_t *) pl, (const int32_t *) pl + h.n); gpos.assign((const int32_t *) pl + h.n, (const int32_t *) pl + 2 * h.n); }
             tok.resize(h.n); memcpy(tok.data(), pl + sizeof(int32_t) * h.n * (nh - 1), sizeof(int32_t) * h.n);
@@ -501,6 +606,7 @@ int main(int argc, char ** argv) {
     tx.finish();
     if (ru_set) { rusage r1; getrusage(RUSAGE_SELF, &r1);
         fprintf(stderr, "FAULTS stage %d decode: minor %ld major %ld, preempted %ld\n", s, r1.ru_minflt - ru0.ru_minflt, r1.ru_majflt - ru0.ru_majflt, r1.ru_nivcsw - ru0.ru_nivcsw); }
+    if (pc.on()) fprintf(stderr, "CACHE stage %d: %.1f MB of state written or read\n", s, pc.bytes / 1e6);
     { const auto pd = llama_perf_context(ctx); fprintf(stderr, "REUSE stage %d: graphs reused %d\n", s, pd.n_reused); }
     fprintf(stderr, "STAGE %d: compute %.1f ms, wait %.1f ms, held up by send %.1f ms; link busy %.1f ms for %.1f MB (%.2f GB/s)%s\n",
             s, t_comp, t_wait, t_send, tx.t_busy, tx.bytes / 1e6, tx.t_busy > 0 ? tx.bytes / 1e6 / tx.t_busy : 0.0, tx.async ? "" : ", inline sends");
