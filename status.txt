@@ -1,10 +1,9 @@
-time    2026-12-24 18:06:13
+time    2026-12-24 18:12:20
 host    login2
 head    d00bb12
 pipe    ecafc4c
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
-    550933 ai-h100l-             oz25-dev  R      13:28 ai-h100l-00
-    550992     fx700          pipe-verify PD       0:00 (Dependency)
-    550991     fx700           pipe-build  R       1:31 fx02
-    550501  ng-dgx-l             oz25-dev  R    2:44:31 ng-dgx-l-00
+    550933 ai-h100l-             oz25-dev  R      19:35 ai-h100l-00
+    550992     fx700          pipe-verify PD       0:00 (Priority)
+    550501  ng-dgx-l             oz25-dev  R    2:50:38 ng-dgx-l-00
