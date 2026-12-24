@@ -1,10 +1,10 @@
-time    2026-12-25 02:17:05
+time    2026-12-25 02:23:14
 host    login2
 head    2d4f401
 pipe    1e9e701
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
-    551872      b300            oz25-node  R       3:52  2026-12-25T02:13:13 b300-00
+    551872      b300            oz25-node  R      10:01  2026-12-25T02:13:13 b300-00
     551914     fx700             srv-demo PD       0:00  2026-12-25T08:30:00 (BeginTime)
 booked job 551660
 booked job 551811
