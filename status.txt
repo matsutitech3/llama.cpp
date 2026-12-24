@@ -1,6 +1,8 @@
-time    2026-12-24 23:08:47
+time    2026-12-24 23:14:55
 host    login2
-head    4e2fa6c
+head    ff5fe46
 pipe    1e9e701
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
+    551563     fx700          sdot-verify PD       0:00 (Dependency)
+    551562     fx700           sdot-build PD       0:00 (Priority)
