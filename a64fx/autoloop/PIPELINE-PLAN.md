@@ -114,3 +114,20 @@ Decision (user, 2026-12-24 08:14): order stays: pipeline optimization first, the
 Status 2026-12-24 18:00: item 1 done (p021: 288.9 / 384.1 / 502.5 tok/s at 8 / 16 / 32 sequences, 0.83 / 0.86 / 0.86 of 4 separate
 nodes, no hash on either side; one graph per group LLAMA_GRAPH_CACHE, decode sends inline, stage-only weights ~6 GB per stage).
 Item 3 met at 32k (p016: 3.1x one node). Item 2 in test (p022, PIPE_CACHE). Then item 4 (llama-server on stage 0), then expert parallelism.
+
+Item 2 done (p022): 4 prompts of 16k tokens restored on 4 stages in 0.92 s against 30.9 s prefill, tokens and logits hashes identical;
+files lost on one node -> all prefilled, one damaged and one cut short -> only those two. Whole prompts only (no prefix match) and
+probably read from the page cache, not cold SSD.
+
+Item 4 design: llama-server on stage 0, the other stages run a worker (pipe-node's loop).
+- The server keeps its slots, HTTP, chat templates, tools, grammar and samplers. Its slots are divided into G groups (G = stages).
+- update_slots() per turn: take the oldest group on the ring, wait for its logits, post_decode() for its slots (sample, stream), then
+  pre_decode() builds that group's next batch and submits it. Each group has its own batch, so G batches are in flight. An idle group
+  is skipped; one active user means one batch in flight, as now.
+- Last stage returns the full logits of the output rows; stage 0 writes them into the context's output buffer, so
+  llama_get_logits_ith and the samplers work unchanged. p023 measures this and the sampling time on stage 0, which also computes.
+- Ring messages besides decode: seq_rm / seq_cp / checkpoint / cache save, probe, load (kinds 6-9 exist), in ring order, so a stage
+  sees them in the same order as stage 0.
+- KV: one stream per slot (-no-kvu; q148: unified is 44% slower at 16). Context shift, MTP and embeddings are off in the first version.
+Steps: (a) ring + worker out of pipe-node into a small library; (b) server with one group (correct, no overlap) against the
+single-node server's answers; (c) G groups; (d) per-stage cache with prefix match in place of the single-node SSD tier.
