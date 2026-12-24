@@ -2150,6 +2150,11 @@ PYEOF
   grep -E "SSD tier opened|restored|hash" $D/srv2.log | head -n 4 | cut -c1-160 | sed 's/^/   srv2: /'
   echo "   pages swapped out over both launches: $(( $(awk '/^pswpout /{print $2}' /proc/vmstat) - sw0 ))"
   rm -rf $D $PC ;;
+dsZz11)
+  # Unified KV is the server default here, but p019 (pipe-node, P=16/32) had decode 1.4x / 1.9x slower with it. llama-batched-bench,
+  # split vs unified, 1 / 4 / 8 / 16 sequences of 2048 tokens                                                             ~20 min
+  BB="$B/bin/llama-batched-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto -c 36864 -b 2048 -ub 1024 -npp 2048 -ntg 64 -npl 1,4,8,16"
+  for kv in "-no-kvu" "-kvu"; do echo "== batched-bench $kv"; env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1200 $BB $kv 2>&1 | grep -E "^\|" | sed 's/^/   /'; done ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
