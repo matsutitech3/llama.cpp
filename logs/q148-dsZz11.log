@@ -1,0 +1,22 @@
+== node fx02.cloud.r-ccs.riken.jp part dsZz11 commit c67e08f dsZz11: split vs unified KV, 1-16 sequences (q148); pipequeue: p020 dsP4
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx02-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_20:48:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_09:18:29 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-1ac-770a8b080-6b247bc5-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 757875 s ago)
+== stage: untimed load took 42 s
+== batched-bench -no-kvu
+   |    PP |     TG |    B |   N_KV |   T_PP s | S_PP t/s |   T_TG s | S_TG t/s |      T s |    S t/s |
+   |-------|--------|------|--------|----------|----------|----------|----------|----------|----------|
+   |  2048 |     64 |    1 |   2112 |    2.425 |   844.62 |    0.828 |    77.29 |    3.253 |   649.29 |
+   |  2048 |     64 |    4 |   8448 |    9.309 |   879.97 |    2.090 |   122.50 |   11.399 |   741.11 |
+   |  2048 |     64 |    8 |  16896 |   18.244 |   898.04 |    3.478 |   147.21 |   21.722 |   777.82 |
+   |  2048 |     64 |   16 |  33792 |   36.463 |   898.66 |    5.374 |   190.56 |   41.837 |   807.71 |
+== batched-bench -kvu
+   |    PP |     TG |    B |   N_KV |   T_PP s | S_PP t/s |   T_TG s | S_TG t/s |      T s |    S t/s |
+   |-------|--------|------|--------|----------|----------|----------|----------|----------|----------|
+   |  2048 |     64 |    1 |   2112 |    2.536 |   807.52 |    0.901 |    71.07 |    3.437 |   614.53 |
+   |  2048 |     64 |    4 |   8448 |    9.514 |   861.09 |    2.208 |   115.93 |   11.722 |   720.71 |
+   |  2048 |     64 |    8 |  16896 |   19.102 |   857.70 |    4.157 |   123.18 |   23.259 |   726.43 |
+   |  2048 |     64 |   16 |  33792 |   38.880 |   842.79 |    9.655 |   106.05 |   48.536 |   696.23 |
+== done
