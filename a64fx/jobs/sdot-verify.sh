@@ -2155,6 +2155,34 @@ dsZz11)
   # split vs unified, 1 / 4 / 8 / 16 sequences of 2048 tokens                                                             ~20 min
   BB="$B/bin/llama-batched-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto -c 36864 -b 2048 -ub 1024 -npp 2048 -ntg 64 -npl 1,4,8,16"
   for kv in "-no-kvu" "-kvu"; do echo "== batched-bench $kv"; env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1200 $BB $kv 2>&1 | grep -E "^\|" | sed 's/^/   /'; done ;;
+dsZz12)
+  # Exact top-k prefilter in the common sampler (p023: a sampler chain over the 248k vocabulary takes 0.75 ms per token, serial).
+  # llama-server, off / on: one user (same seed: same text) and 8 users at once (-no-kvu), 256 tokens each, top-k 40, temp 0.8  ~15 min
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
+  D=/tmp/dszz12-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 60000 > $D/c.txt; port=18914
+  cat > $D/drv.py <<'PYEOF'
+import sys, json, time, threading, hashlib, urllib.request
+port, d, lab = sys.argv[1:4]; c = open(f"{d}/c.txt", errors="ignore").read(); out = {}
+def ask(i, n=256):
+    b = json.dumps({"prompt": c[i * 5000:i * 5000 + 2000] + "\n\nSummary:", "n_predict": n, "temperature": 0.8, "top_k": 40, "seed": 7 + i, "ignore_eos": True, "cache_prompt": False}).encode()
+    j = json.loads(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/completion", b, {"Content-Type": "application/json"}), timeout=1200).read())
+    out[i] = (j["timings"]["predicted_n"], j["timings"]["predicted_ms"], j["content"])
+ask(9, 16)
+for r in range(2):
+    ask(0); n, ms, t = out[0]
+    print("   %s one user: %.2f ms per token, %.1f tok/s, text %s" % (lab, ms / n, n * 1000 / ms, hashlib.md5(t.encode()).hexdigest()[:12]), flush=True)
+th = [threading.Thread(target=ask, args=(i,)) for i in range(8)]
+[x.start() for x in th]; [x.join() for x in th]
+ms = sum(out[i][1] / out[i][0] for i in range(8)) / 8
+print("   %s 8 users: %.2f ms per token each, %.1f tok/s in total" % (lab, ms, 8000 / ms), flush=True)
+PYEOF
+  for f in 0 1; do
+    (exec env LLAMA_TOPK_PREFILTER=$f GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 $B/bin/llama-server -m $M $PIN -lm mlock -c 16384 -b 2048 -ub 1024 --parallel 8 --cont-batching -no-kvu --cache-ram 0 --host 127.0.0.1 --port $port) > $D/srv$f.log 2>&1 &
+    spid=$!; for t in $(seq 1 600); do curl -s 127.0.0.1:$port/health 2>/dev/null | grep -q ok && break; sleep 1; done
+    timeout 900 python3 $D/drv.py $port $D "prefilter=$f" || tail -n 5 $D/srv$f.log | cut -c1-200
+    kill -TERM $spid; wait $spid 2>/dev/null
+  done
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
