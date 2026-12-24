@@ -256,6 +256,23 @@ int main(int argc, char ** argv) {
 
     llama_backend_init();
     llama_model_params mp = llama_model_default_params();
+    // a stage holds only its own layers' weights (p015: every stage loaded and repacked all 40 layers, so P=16 and P=32 ran
+    // out of memory on 4 stages). The other layers go to the plain CPU buffer type, which under mmap is a view of the file:
+    // never repacked or copied, and not touched, so only page cache (reclaimable). PIPE_WEIGHTS=0: load everything, as before
+    std::string skip_pat; std::vector<llama_model_tensor_buft_override> ov;
+    if (S > 1 && !(getenv("PIPE_WEIGHTS") && atoi(getenv("PIPE_WEIGHTS")) == 0)) {
+        const int l0 = s == 0 ? 0 : cuts[s - 1], l1 = last ? 1 << 30 : cuts[s];
+        std::string alt;
+        for (int il = 0; il < 64; il++) if (il < l0 || il >= l1) { if (!alt.empty()) alt += "|"; alt += std::to_string(il); }
+        ggml_backend_dev_t cpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
+        if (!alt.empty() && cpu) {
+            skip_pat = "^blk\\.(" + alt + ")\\.";
+            ov.push_back({ skip_pat.c_str(), ggml_backend_dev_buffer_type(cpu) });
+            ov.push_back({ nullptr, nullptr });
+            mp.tensor_buft_overrides = ov.data();
+            mp.load_mode = LLAMA_LOAD_MODE_MMAP;
+        }
+    }
     llama_model * model = llama_model_load_from_file(argv[1], mp);
     if (!model) { fprintf(stderr, "model load failed\n"); return 1; }
     const llama_vocab * vocab = llama_model_get_vocab(model);
@@ -282,6 +299,12 @@ int main(int argc, char ** argv) {
     llama_context * ctx = llama_init_from_model(model, cp);
     if (!ctx) { fprintf(stderr, "context failed\n"); return 1; }
     llama_batch_ext * b = llama_batch_ext_init(ctx);
+    {   // resident memory of this stage after load and context creation (anonymous = repacked weights, KV, buffers)
+        FILE * f = fopen("/proc/self/status", "r"); char ln[256]; long an = -1, fl = -1;
+        while (f && fgets(ln, sizeof ln, f)) { sscanf(ln, "RssAnon: %ld", &an); sscanf(ln, "RssFile: %ld", &fl); }
+        if (f) fclose(f);
+        fprintf(stderr, "MEM stage %d: RssAnon %.0f MB RssFile %.0f MB\n", s, an / 1024.0, fl / 1024.0);
+    }
 
     // ring: listen on port+s, connect to the next stage, accept the previous one
     int up = -1, down = -1; sender tx;
