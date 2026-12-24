@@ -1,0 +1,42 @@
+== node fx00.cloud.r-ccs.riken.jp part dsP4j commit 98a651142 pipe-node: return edge gets a receive buffer per sequence (P>=16 deadl
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 371G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 938047 s ago)
+== stage: untimed load took 44 s
+   P=8 G=4 one node:  RESULT stages 1, sequences 8 in 4 groups: prefill 16384 tokens 18901.3 ms (866.8 tok/s, end to end), decode 106.69 ms per step, 75.0 tok/s over the 8 sequences (64 steps)
+      MEM stage 0: RssAnon 20976 MB RssFile 329 MB
+   srun exit 0 after 24 s (timeout is 400 s)
+   P=8 G=4 4 stages: RESULT stages 4, sequences 8 in 4 groups: prefill 16384 tokens 6768.7 ms (2420.5 tok/s, end to end), decode 33.63 ms per step, 237.9 tok/s over the 8 sequences (64 steps)
+      MEM stage 0: RssAnon 5708 MB RssFile 298 MB
+      MEM stage 1: RssAnon 5712 MB RssFile 298 MB
+      MEM stage 2: RssAnon 6149 MB RssFile 299 MB
+      MEM stage 3: RssAnon 6060 MB RssFile 297 MB
+      s0 compute 7.10 out 0.05 busy 92% | s1 compute 6.60 out 0.04 busy 86% | s2 compute 6.87 out 0.04 busy 89% | s3 compute 7.22 out 0.43 busy 99%
+      tokens and hashes IDENTICAL (520 lines)
+   P=16 G=4 one node:  RESULT stages 1, sequences 16 in 4 groups: prefill 32768 tokens 37898.5 ms (864.6 tok/s, end to end), decode 159.52 ms per step, 100.3 tok/s over the 16 sequences (64 steps)
+      MEM stage 0: RssAnon 21884 MB RssFile 329 MB
+   srun exit 0 after 30 s (timeout is 400 s)
+   P=16 G=4 4 stages: RESULT stages 4, sequences 16 in 4 groups: prefill 32768 tokens 12209.5 ms (2683.8 tok/s, end to end), decode 48.34 ms per step, 331.0 tok/s over the 16 sequences (64 steps)
+      MEM stage 0: RssAnon 5968 MB RssFile 298 MB
+      MEM stage 1: RssAnon 5985 MB RssFile 298 MB
+      MEM stage 2: RssAnon 6425 MB RssFile 299 MB
+      MEM stage 3: RssAnon 6316 MB RssFile 297 MB
+      s0 compute 10.40 out 0.07 busy 92% | s1 compute 9.69 out 0.06 busy 86% | s2 compute 10.04 out 0.06 busy 89% | s3 compute 10.42 out 0.87 busy 99%
+      tokens and hashes IDENTICAL (1040 lines)
+   P=32 G=4 one node:  RESULT stages 1, sequences 32 in 4 groups: prefill 65536 tokens 201845.3 ms (324.7 tok/s, end to end), decode 261.50 ms per step, 122.4 tok/s over the 32 sequences (64 steps)
+      MEM stage 0: RssAnon 23827 MB RssFile 329 MB
+   srun exit 0 after 44 s (timeout is 400 s)
+   P=32 G=4 4 stages: RESULT stages 4, sequences 32 in 4 groups: prefill 65536 tokens 22690.9 ms (2888.2 tok/s, end to end), decode 81.60 ms per step, 392.2 tok/s over the 32 sequences (64 steps)
+      MEM stage 0: RssAnon 6483 MB RssFile 298 MB
+      MEM stage 1: RssAnon 6554 MB RssFile 298 MB
+      MEM stage 2: RssAnon 6974 MB RssFile 299 MB
+      MEM stage 3: RssAnon 6799 MB RssFile 297 MB
+      s0 compute 16.41 out 0.06 busy 82% | s1 compute 15.67 out 0.06 busy 78% | s2 compute 15.97 out 0.06 busy 80% | s3 compute 15.92 out 1.74 busy 88%
+      tokens and hashes IDENTICAL (2080 lines)
+   one user 32k chunk 1024 run 1: RESULT stages 4, sequences 1 in 1 groups: prefill 32768 tokens 16196.2 ms (2023.2 tok/s, end to end), decode 18.89 ms per step, 52.9 tok/s over the 1 sequences (64 steps)
+   one user 32k chunk 1024 run 2: RESULT stages 4, sequences 1 in 1 groups: prefill 32768 tokens 32993.2 ms (993.2 tok/s, end to end), decode 19.14 ms per step, 52.2 tok/s over the 1 sequences (64 steps)
+   one user 32k chunk 1024 run 3: RESULT stages 4, sequences 1 in 1 groups: prefill 32768 tokens 16093.0 ms (2036.2 tok/s, end to end), decode 19.20 ms per step, 52.1 tok/s over the 1 sequences (64 steps)
+== done
