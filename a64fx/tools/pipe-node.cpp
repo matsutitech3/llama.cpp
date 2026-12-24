@@ -14,6 +14,7 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -105,10 +106,13 @@ struct sender {
 #endif
         send_all(fd, m.data(), m.size());
     }
-    void put(std::vector<char> && m) {
+    void put(std::vector<char> && m, bool decode = false) {
         if (!async) { const double t0 = now_ms(); out(m); t_busy += now_ms() - t0; bytes += m.size(); return; }
         std::unique_lock<std::mutex> l(mu);
-        if (m.size() < (256u << 10)) {
+        // decode: a group of 8 sequences passes 256 KB of rows and went through the thread (p019: P=32 waited 2.4 ms per step with
+        // no stage busy); now inline whatever its size. PIPE_INLINE=0: by size only, as before
+        static const bool inl = !(getenv("PIPE_INLINE") && atoi(getenv("PIPE_INLINE")) == 0);
+        if (m.size() < (256u << 10) || (decode && inl)) {
             // a decode step's message (one row, or a token): sent from this thread once the queue is drained. p006: through the
             // thread, decode was 33.6 ms/token against 20.1 on one node; the thread competes for a core with the 48 compute
             // threads at every hop, and a hop then waits for a scheduler tick
@@ -336,7 +340,7 @@ int main(int argc, char ** argv) {
         }
 #endif
         tx.start(down);
-        fprintf(stderr, "stage %d/%d on %s: layers [%d, %d), ring up\n", s, S, hosts[s].c_str(), cp.pipe_layer_begin, cp.pipe_layer_end);
+        fprintf(stderr, "stage %d/%d on %s: layers [%d, %d), ring up, row %zu bytes\n", s, S, hosts[s].c_str(), cp.pipe_layer_begin, cp.pipe_layer_end, sizeof(float) * (size_t) n_embd_out);
     }
 
     double t_comp = 0, t_wait = 0, t_send = 0; size_t bytes_out = 0;
@@ -354,6 +358,7 @@ int main(int argc, char ** argv) {
         msg.resize(n); if (n) recv_all(up, msg.data(), n);
         return msg.data();
     };
+    rusage ru0{}; bool ru_set = false;
     std::vector<float> rows; std::vector<llama_token> tok; std::vector<int32_t> gseq, gpos; std::vector<llama_token> gout;
     // one batch through this stage: decode, then pass it on (rows to the next stage, or the greedy token back to stage 0).
     // kind 4 (a decode group): token i belongs to sequence seqs[i] at position poss[i]; every token has an output, and the last
@@ -374,6 +379,8 @@ int main(int argc, char ** argv) {
         static const int plog_lv = getenv("PIPE_LOG") ? atoi(getenv("PIPE_LOG")) : 0;
         const bool plog = plog_lv > 0;
         const double t_c1 = now_ms(), t_c0 = t0;
+        // page faults and preemptions over the decode phase (from the first decode step to the end)
+        if (!ru_set && (h.n == 1 || multi) && h.step >= 0) { getrusage(RUSAGE_SELF, &ru0); ru_set = true; }
         const bool dlog = h.n == 1 || multi;   // a decode step (one token, or one per sequence of a group)
         if (plog && !dlog) fprintf(stderr, "STEP stage %d seq %d pos %d n %d: compute %.1f ms (at %.1f ms)\n", s, h.seq, h.pos0, h.n, now_ms() - t0, now_ms() - T00);
         if (!last) {
@@ -382,7 +389,7 @@ int main(int argc, char ** argv) {
             t0 = now_ms();
             if (multi) tx.put(pack(std::make_pair((const void *) &h, sizeof h), std::make_pair((const void *) seqs, sizeof(int32_t) * h.n),
                                    std::make_pair((const void *) poss, sizeof(int32_t) * h.n), std::make_pair((const void *) toks, sizeof(int32_t) * h.n),
-                                   std::make_pair((const void *) rows.data(), sizeof(float) * rows.size())));
+                                   std::make_pair((const void *) rows.data(), sizeof(float) * rows.size())), true);
             else tx.put(pack(std::make_pair((const void *) &h, sizeof h), std::make_pair((const void *) toks, sizeof(int32_t) * h.n),
                         std::make_pair((const void *) rows.data(), sizeof(float) * rows.size())));
             t_send += now_ms() - t0; bytes_out += sizeof(float) * rows.size();   // t_send: time the stage was held up by sending
@@ -490,6 +497,8 @@ int main(int argc, char ** argv) {
         }
     }
     tx.finish();
+    if (ru_set) { rusage r1; getrusage(RUSAGE_SELF, &r1);
+        fprintf(stderr, "FAULTS stage %d decode: minor %ld major %ld, preempted %ld\n", s, r1.ru_minflt - ru0.ru_minflt, r1.ru_majflt - ru0.ru_majflt, r1.ru_nivcsw - ru0.ru_nivcsw); }
     { const auto pd = llama_perf_context(ctx); fprintf(stderr, "REUSE stage %d: graphs reused %d\n", s, pd.n_reused); }
     fprintf(stderr, "STAGE %d: compute %.1f ms, wait %.1f ms, held up by send %.1f ms; link busy %.1f ms for %.1f MB (%.2f GB/s)%s\n",
             s, t_comp, t_wait, t_send, tx.t_busy, tx.bytes / 1e6, tx.t_busy > 0 ? tx.bytes / 1e6 / tx.t_busy : 0.0, tx.async ? "" : ", inline sends");
