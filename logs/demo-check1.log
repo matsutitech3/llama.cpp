@@ -1,0 +1,17 @@
+== demo check on login2 2026-12-25 00:40:26
+a build is under way (job 551912); the server starts after it
+submitted job 551920 for 60 minutes
+00:40:27 job 551920: PENDING (Dependency)
+00:40:48 job 551920: RUNNING fx20
+00:42:13 ready after 107 s: 10.129.1.20:28080, job 551920, until 01:42
+00:42:17 answer 1: 300 tokens, 91.7 tok/s: The user asks for a one-paragraph explanation of what an A64FX processor is.  Th
+00:42:20 answer 2: 300 tokens, 93.3 tok/s: The user asks for a one-paragraph explanation of the A64FX processor.  A64FX is 
+00:42:23 answer 3: 300 tokens, 93.9 tok/s: The user asks for a one-paragraph explanation of the A64FX processor. Let me rec
+00:42:23 without the key: HTTP 401
+       551914   srv-demo    PENDING       0:00    3:55:00  2026-12-25T08:30:00 (BeginTime)
+       551920  srv-qwen4    RUNNING       1:37    1:15:00  2026-12-25T00:40:46 fx20
+   llama-server READY on fx20.cloud.r-ccs.riken.jp (10.129.1.20:28080), job 551920, until about 01:42 (scancel -n srv-qwen4 to stop)
+server stopped
+   after stop:     551914   srv-demo    PENDING       0:00    3:55:00  2026-12-25T08:30:00 (BeginTime)
+   after stop: llama-server READY on fx20.cloud.r-ccs.riken.jp (10.129.1.20:28080), job 551920, until about 01:42 (scancel -n srv-qwen4 to stop)
+00:42:29 == done

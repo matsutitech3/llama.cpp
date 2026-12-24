@@ -1,0 +1,120 @@
+== node fx19.cloud.r-ccs.riken.jp part dsZz13 commit 2d4f401 serve.sh: listen on all interfaces, IPv4 addresses (getent gave an IPv6 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx19-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-18_23:36:01 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-19_01:18:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-30032ee6-770a8b080-6b255cb8-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 522288 s ago)
+== stage: untimed load took 44 s
+   proxy variables: 0; earlier server logs:
+      3411 2026-12-25 00:41 /home/users/satoshi.matsuoka/srv-qwen4-551920.log
+   after 40 s: ready 1
+   answer: 200 tokens, 90.9 tok/s
+   answer: 200 tokens, 94.4 tok/s
+   without the key: HTTP 401
+   killed: back after 42 s
+   answer: 200 tokens, 91.8 tok/s
+   server exited with 0 at 2026-12-25 00:42:20, restart 1
+   == log of serve.sh
+   | 00:41:33 server started, waiting for it on port 28081 (addresses 10.129.1.19 10.129.65.19 )
+   | 0.00.003.158 I srv  llama_server: initializing ...
+   | 0.00.010.627 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+   | 0.00.030.774 I srv    load_model: loading model '/tmp/satoshi.matsuoka/llama-stage/full/Qwen4-35B-A3B-Q4_G64.gguf'
+   | 0.01.969.478 W model has unused tensor blk.40.hc_attn_norm.weight (size = 32768 bytes) -- ignoring
+   | 0.01.969.511 W model has unused tensor blk.40.hc_attn_up.weight (size = 1179648 bytes) -- ignoring
+   | 0.01.969.592 W model has unused tensor blk.40.hc_attn_down_inject.weight (size = 1198080 bytes) -- ignoring
+   | 0.01.969.825 W model has unused tensor blk.40.hc_ffn_norm.weight (size = 32768 bytes) -- ignoring
+   | 0.01.969.853 W model has unused tensor blk.40.hc_ffn_up.weight (size = 1179648 bytes) -- ignoring
+   | 0.01.969.933 W model has unused tensor blk.40.hc_ffn_down_inject.weight (size = 1198080 bytes) -- ignoring
+   | 0.01.970.254 W model has unused tensor blk.40.attn_q.weight (size = 9437184 bytes) -- ignoring
+   | 0.01.970.334 W model has unused tensor blk.40.attn_k.weight (size = 589824 bytes) -- ignoring
+   | 0.01.970.415 W model has unused tensor blk.40.attn_v.weight (size = 589824 bytes) -- ignoring
+   | 0.01.970.541 W model has unused tensor blk.40.attn_output.weight (size = 4718592 bytes) -- ignoring
+   | 0.01.970.623 W model has unused tensor blk.40.attn_q_norm.weight (size = 1024 bytes) -- ignoring
+   | 0.01.970.649 W model has unused tensor blk.40.attn_k_norm.weight (size = 1024 bytes) -- ignoring
+   | 0.01.970.672 W model has unused tensor blk.40.indexer.q_proj.weight (size = 2097152 bytes) -- ignoring
+   | 0.01.970.758 W model has unused tensor blk.40.indexer.k_proj.weight (size = 524288 bytes) -- ignoring
+   | 0.01.970.846 W model has unused tensor blk.40.indexer.q_norm.weight (size = 512 bytes) -- ignoring
+   | 0.01.970.873 W model has unused tensor blk.40.indexer.k_norm.weight (size = 512 bytes) -- ignoring
+   | 0.01.970.894 W model has unused tensor blk.40.ffn_gate_inp.weight (size = 2097152 bytes) -- ignoring
+   | 0.01.970.974 W model has unused tensor blk.40.ffn_down_exps.weight (size = 150994944 bytes) -- ignoring
+   | 0.01.971.132 W model has unused tensor blk.40.ffn_gate_exps.weight (size = 150994944 bytes) -- ignoring
+   | 0.01.971.218 W model has unused tensor blk.40.ffn_up_exps.weight (size = 150994944 bytes) -- ignoring
+   | 0.01.971.302 W model has unused tensor blk.40.ffn_gate_inp_shexp.weight (size = 8192 bytes) -- ignoring
+   | 0.01.971.386 W model has unused tensor blk.40.ffn_gate_shexp.weight (size = 589824 bytes) -- ignoring
+   | 0.01.971.470 W model has unused tensor blk.40.ffn_up_shexp.weight (size = 589824 bytes) -- ignoring
+   | 0.01.971.554 W model has unused tensor blk.40.ffn_down_shexp.weight (size = 589824 bytes) -- ignoring
+   | 0.01.971.640 W model has unused tensor blk.40.nextn.eh_proj.weight (size = 4718592 bytes) -- ignoring
+   | 0.01.971.730 W model has unused tensor blk.40.nextn.enorm.weight (size = 8192 bytes) -- ignoring
+   | 0.01.971.760 W model has unused tensor blk.40.nextn.hnorm.weight (size = 32768 bytes) -- ignoring
+   | 0.01.971.783 W model has unused tensor blk.40.nextn.hc_head_norm.weight (size = 32768 bytes) -- ignoring
+   | 0.01.971.805 W model has unused tensor blk.40.nextn.hc_head_down.weight (size = 1179648 bytes) -- ignoring
+   | 0.01.971.895 W model has unused tensor blk.40.nextn.hc_head_up.weight (size = 1179648 bytes) -- ignoring
+   | LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-30032ee6-770a8b080-6b255cb8-19aa0000-2aeaa0000.bin (10.73 GiB, created 516198 s ago)
+   | llama: locked 24 code/rodata mappings of the program and its libraries (6.8 MiB)
+   | load_tensors: dropped the model files' page cache; kswapd scanned 0 pages in 0.30 s after the load
+   | load_tensors: private anonymous memory: 19.22 GiB in 113 mappings, 0.31 GiB of it not resident after the load (swapped out or never touched); mlocked 19.22 GiB (0.17 s)
+   | 0.37.278.952 I cmn          init: llama threadpool init, n_threads = 48
+   | 0.38.582.227 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 196608, kv_unified = 'true'
+   |    ...
+   | 0.42.246.055 I slot launch_slot_: id  0 | task 203 | processing task, is_child = 0
+   | 0.44.431.277 I slot print_timing: id  0 | task 203 | prompt eval time =      77.74 ms /     4 tokens (   19.43 ms per token,    51.46 tokens per second)
+   | 0.44.431.300 I slot print_timing: id  0 | task 203 |        eval time =    2107.41 ms /   200 tokens (   10.59 ms per token,    94.43 tokens per second)
+   | 0.44.431.304 I slot print_timing: id  0 | task 203 |       total time =    2185.15 ms /   204 tokens
+   | 0.44.431.306 I slot print_timing: id  0 | task 203 |    graphs reused =        397
+   | 0.44.431.309 I slot print_timing: id  0 | task 203 |   graph reallocs =          0    /     0        (same size) / (changed size)
+   | 0.44.431.357 I slot      release: id  0 | task 203 | stop processing: n_tokens = 232, truncated = 0
+   | server exited with 0 at 2026-12-25 00:42:20, restart 1
+   | 0.00.002.889 I srv  llama_server: initializing ...
+   | 0.00.010.284 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+   | 0.00.030.424 I srv    load_model: loading model '/tmp/satoshi.matsuoka/llama-stage/full/Qwen4-35B-A3B-Q4_G64.gguf'
+   | 0.01.969.833 W model has unused tensor blk.40.hc_attn_norm.weight (size = 32768 bytes) -- ignoring
+   | 0.01.969.867 W model has unused tensor blk.40.hc_attn_up.weight (size = 1179648 bytes) -- ignoring
+   | 0.01.969.946 W model has unused tensor blk.40.hc_attn_down_inject.weight (size = 1198080 bytes) -- ignoring
+   | 0.01.970.179 W model has unused tensor blk.40.hc_ffn_norm.weight (size = 32768 bytes) -- ignoring
+   | 0.01.970.207 W model has unused tensor blk.40.hc_ffn_up.weight (size = 1179648 bytes) -- ignoring
+   | 0.01.970.287 W model has unused tensor blk.40.hc_ffn_down_inject.weight (size = 1198080 bytes) -- ignoring
+   | 0.01.970.605 W model has unused tensor blk.40.attn_q.weight (size = 9437184 bytes) -- ignoring
+   | 0.01.970.686 W model has unused tensor blk.40.attn_k.weight (size = 589824 bytes) -- ignoring
+   | 0.01.970.766 W model has unused tensor blk.40.attn_v.weight (size = 589824 bytes) -- ignoring
+   | 0.01.970.892 W model has unused tensor blk.40.attn_output.weight (size = 4718592 bytes) -- ignoring
+   | 0.01.970.975 W model has unused tensor blk.40.attn_q_norm.weight (size = 1024 bytes) -- ignoring
+   | 0.01.971.001 W model has unused tensor blk.40.attn_k_norm.weight (size = 1024 bytes) -- ignoring
+   | 0.01.971.024 W model has unused tensor blk.40.indexer.q_proj.weight (size = 2097152 bytes) -- ignoring
+   | 0.01.971.107 W model has unused tensor blk.40.indexer.k_proj.weight (size = 524288 bytes) -- ignoring
+   | 0.01.971.194 W model has unused tensor blk.40.indexer.q_norm.weight (size = 512 bytes) -- ignoring
+   | 0.01.971.221 W model has unused tensor blk.40.indexer.k_norm.weight (size = 512 bytes) -- ignoring
+   | 0.01.971.243 W model has unused tensor blk.40.ffn_gate_inp.weight (size = 2097152 bytes) -- ignoring
+   | 0.01.971.321 W model has unused tensor blk.40.ffn_down_exps.weight (size = 150994944 bytes) -- ignoring
+   | 0.01.971.480 W model has unused tensor blk.40.ffn_gate_exps.weight (size = 150994944 bytes) -- ignoring
+   | 0.01.971.565 W model has unused tensor blk.40.ffn_up_exps.weight (size = 150994944 bytes) -- ignoring
+   | 0.01.971.649 W model has unused tensor blk.40.ffn_gate_inp_shexp.weight (size = 8192 bytes) -- ignoring
+   | 0.01.971.733 W model has unused tensor blk.40.ffn_gate_shexp.weight (size = 589824 bytes) -- ignoring
+   | 0.01.971.818 W model has unused tensor blk.40.ffn_up_shexp.weight (size = 589824 bytes) -- ignoring
+   | 0.01.971.904 W model has unused tensor blk.40.ffn_down_shexp.weight (size = 589824 bytes) -- ignoring
+   | 0.01.971.991 W model has unused tensor blk.40.nextn.eh_proj.weight (size = 4718592 bytes) -- ignoring
+   | 0.01.972.082 W model has unused tensor blk.40.nextn.enorm.weight (size = 8192 bytes) -- ignoring
+   | 0.01.972.111 W model has unused tensor blk.40.nextn.hnorm.weight (size = 32768 bytes) -- ignoring
+   | 0.01.972.134 W model has unused tensor blk.40.nextn.hc_head_norm.weight (size = 32768 bytes) -- ignoring
+   | 0.01.972.156 W model has unused tensor blk.40.nextn.hc_head_down.weight (size = 1179648 bytes) -- ignoring
+   | 0.01.972.241 W model has unused tensor blk.40.nextn.hc_head_up.weight (size = 1179648 bytes) -- ignoring
+   | LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-30032ee6-770a8b080-6b255cb8-19aa0000-2aeaa0000.bin (10.73 GiB, created 516245 s ago)
+   | llama: locked 24 code/rodata mappings of the program and its libraries (6.8 MiB)
+   | load_tensors: dropped the model files' page cache; kswapd scanned 0 pages in 0.30 s after the load
+   | load_tensors: private anonymous memory: 19.22 GiB in 112 mappings, 0.31 GiB of it not resident after the load (swapped out or never touched); mlocked 19.22 GiB (0.17 s)
+   | 0.37.057.006 I cmn          init: llama threadpool init, n_threads = 48
+   | 0.38.491.479 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 196608, kv_unified = 'true'
+   | 0.38.491.585 I srv  server_promp: prompt cache SSD tier: /tmp/satoshi.matsuoka/llama-stage/pcache, limit 131072 MiB, persistent (kept across launches after disk_open)
+   | 0.38.491.778 I srv     disk_open: prompt cache: SSD tier opened 0 entries (0 tokens, 0 MiB) from earlier launches; removed 0 interrupted writes, 0 damaged files; 0 files of another model or config lef
+   | 0.38.512.795 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+   | 0.38.512.859 I srv  server_run_i: model loaded
+   | 0.38.513.407 I srv  server_on_li: listening on http://0.0.0.0:28081
+   | 0.39.380.599 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+   | 0.39.380.826 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+   | 0.41.780.545 I slot print_timing: id  0 | task 0 | prompt eval time =     231.31 ms /    33 tokens (    7.01 ms per token,   142.66 tokens per second)
+   | 0.41.780.566 I slot print_timing: id  0 | task 0 |        eval time =    2168.35 ms /   200 tokens (   10.90 ms per token,    91.78 tokens per second)
+   | 0.41.780.570 I slot print_timing: id  0 | task 0 |       total time =    2399.66 ms /   233 tokens
+   | 0.41.780.572 I slot print_timing: id  0 | task 0 |    graphs reused =        199
+   | 0.41.780.575 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+   | 0.41.780.628 I slot      release: id  0 | task 0 | stop processing: n_tokens = 232, truncated = 0
+/var/spool/slurm/d/job551913/slurm_script: line 255: 47298 Terminated              SRV_INFO=$D/info SRV_LOG=$D/log SERVE_MIN=25 PORT=28081 bash a64fx/jobs/serve.sh
+== done
