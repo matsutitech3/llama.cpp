@@ -1,0 +1,107 @@
+== node fx04.cloud.r-ccs.riken.jp part dsP4l commit d95cbe585 pipe-node: decode messages always sent inline, fault/preemption counte
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 372G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 946690 s ago)
+== stage: untimed load took 43 s
+   hosts fx04,fx05,fx06,fx07
+   P=16 inline=0: RESULT stages 4, sequences 16 in 4 groups: prefill 32768 tokens 11904.1 ms (2752.7 tok/s, end to end), decode 46.31 ms per step, 345.5 tok/s over the 16 sequences (64 steps)
+      s0 prep 0.02 compute mean 10.42 p90 10.69 out 0.06 | period 10.89 | reused 0
+      s1 prep 0.02 compute mean 9.55 p90 9.74 out 0.06 | period 10.89 | reused 0
+      s2 prep 0.02 compute mean 10.03 p90 10.20 out 0.06 | period 10.89 | reused 0
+      s3 prep 0.02 compute mean 10.40 p90 10.56 out 0.38 | period 10.89 | reused 0
+      FAULTS stage 0 decode: minor 118 major 0, preempted 1181
+      FAULTS stage 1 decode: minor 81 major 0, preempted 535
+      FAULTS stage 2 decode: minor 93 major 0, preempted 533
+      FAULTS stage 3 decode: minor 75 major 0, preempted 506
+   P=16 inline=1: RESULT stages 4, sequences 16 in 4 groups: prefill 32768 tokens 11926.1 ms (2747.6 tok/s, end to end), decode 46.76 ms per step, 342.2 tok/s over the 16 sequences (64 steps)
+      s0 prep 0.02 compute mean 10.43 p90 10.67 out 0.06 | period 11.00 | reused 0
+      s1 prep 0.02 compute mean 9.63 p90 9.81 out 0.06 | period 11.00 | reused 0
+      s2 prep 0.02 compute mean 9.98 p90 10.15 out 0.05 | period 11.01 | reused 0
+      s3 prep 0.02 compute mean 10.50 p90 10.65 out 0.39 | period 11.00 | reused 0
+      FAULTS stage 0 decode: minor 146 major 0, preempted 1191
+      FAULTS stage 1 decode: minor 83 major 0, preempted 530
+      FAULTS stage 2 decode: minor 92 major 0, preempted 511
+      FAULTS stage 3 decode: minor 70 major 0, preempted 470
+      tokens equal
+   P=32 inline=0: RESULT stages 4, sequences 32 in 4 groups: prefill 65536 tokens 22657.8 ms (2892.4 tok/s, end to end), decode 73.55 ms per step, 435.1 tok/s over the 32 sequences (64 steps)
+      s0 prep 0.02 compute mean 16.64 p90 16.99 out 0.06 | period 18.16 | reused 0
+      s1 prep 0.04 compute mean 15.39 p90 15.57 out 0.06 | period 18.16 | reused 0
+      s2 prep 0.04 compute mean 16.12 p90 16.43 out 0.07 | period 18.17 | reused 0
+      s3 prep 0.04 compute mean 16.10 p90 16.31 out 0.77 | period 18.14 | reused 0
+      FAULTS stage 0 decode: minor 73 major 0, preempted 1743
+      FAULTS stage 1 decode: minor 17 major 0, preempted 1062
+      FAULTS stage 2 decode: minor 33 major 0, preempted 994
+      FAULTS stage 3 decode: minor 22 major 0, preempted 713
+   P=32 inline=1: RESULT stages 4, sequences 32 in 4 groups: prefill 65536 tokens 22566.3 ms (2904.2 tok/s, end to end), decode 69.31 ms per step, 461.7 tok/s over the 32 sequences (64 steps)
+      s0 prep 0.02 compute mean 16.64 p90 17.00 out 0.09 | period 17.05 | reused 0
+      s1 prep 0.04 compute mean 15.51 p90 15.72 out 0.09 | period 17.05 | reused 0
+      s2 prep 0.04 compute mean 16.06 p90 16.31 out 0.08 | period 17.05 | reused 0
+      s3 prep 0.04 compute mean 16.10 p90 16.28 out 0.78 | period 17.05 | reused 0
+      FAULTS stage 0 decode: minor 46 major 0, preempted 1554
+      FAULTS stage 1 decode: minor 21 major 0, preempted 722
+      FAULTS stage 2 decode: minor 19 major 0, preempted 712
+      FAULTS stage 3 decode: minor 26 major 0, preempted 692
+      tokens equal
+      stage 1/4 on fx05: layers [10, 20), ring up, row 32768 bytes
+   one node P=4 one call, reuse off=0: RESULT stages 1, sequences 4 in 1 groups: prefill 8192 tokens 10383.8 ms (788.9 tok/s, end to end), decode 36.01 ms per step, 111.1 tok/s over the 4 sequences (64 steps)
+      s0 prep 0.03 compute mean 33.29 p90 34.08 out 0.38 | period 33.64 | reused 62
+      FAULTS stage 0 decode: minor 30 major 23, preempted 645
+   one node P=4 one call, reuse off=1: RESULT stages 1, sequences 4 in 1 groups: prefill 8192 tokens 10366.3 ms (790.3 tok/s, end to end), decode 40.53 ms per step, 98.7 tok/s over the 4 sequences (64 steps)
+      s0 prep 0.02 compute mean 37.85 p90 38.77 out 0.36 | period 38.27 | reused 0
+      FAULTS stage 0 decode: minor 41 major 23, preempted 712
+   one node P=1 unified=0: RESULT stages 1, sequences 1 in 1 groups: prefill 2048 tokens 4098.9 ms (499.6 tok/s, end to end), decode 16.26 ms per step, 61.5 tok/s over the 1 sequences (64 steps)
+      s0 prep 0.01 compute mean 11.31 p90 11.92 out 0.10 | period 11.47 | reused 63
+      FAULTS stage 0 decode: minor 23 major 31, preempted 471
+      sequence 0 vs alone, split KV: 0 tokens differ, first at step -
+   one node P=1 unified=1: RESULT stages 1, sequences 1 in 1 groups: prefill 2048 tokens 3925.3 ms (521.7 tok/s, end to end), decode 14.24 ms per step, 70.2 tok/s over the 1 sequences (64 steps)
+      s0 prep 0.01 compute mean 11.48 p90 12.12 out 0.10 | period 11.55 | reused 63
+      FAULTS stage 0 decode: minor 219 major 45, preempted 517
+      sequence 0 vs alone, split KV: 0 tokens differ, first at step -
+   one node P=4 unified=0: RESULT stages 1, sequences 4 in 1 groups: prefill 8192 tokens 12981.5 ms (631.1 tok/s, end to end), decode 36.18 ms per step, 110.6 tok/s over the 4 sequences (64 steps)
+      s0 prep 0.02 compute mean 33.19 p90 33.90 out 0.36 | period 33.50 | reused 62
+      FAULTS stage 0 decode: minor 54 major 23, preempted 661
+      sequence 0 vs alone, split KV: 62 tokens differ, first at step 1
+   one node P=4 unified=1: RESULT stages 1, sequences 4 in 1 groups: prefill 8192 tokens 12453.3 ms (657.8 tok/s, end to end), decode 37.81 ms per step, 105.8 tok/s over the 4 sequences (64 steps)
+      s0 prep 0.02 compute mean 35.22 p90 36.04 out 0.38 | period 35.56 | reused 62
+      FAULTS stage 0 decode: minor 25 major 34, preempted 683
+      sequence 0 vs alone, split KV: 62 tokens differ, first at step 1
+   one user 32k chunk 1024 run 1: RESULT stages 4, sequences 1 in 1 groups: prefill 32768 tokens 16030.4 ms (2044.1 tok/s, end to end), decode 19.26 ms per step, 51.9 tok/s over the 1 sequences (64 steps)
+      s0 prep 0.01 compute mean 3.05 p90 3.30 out 0.03 | period 13.66 | reused 63
+      s1 prep 0.01 compute mean 3.28 p90 3.39 out 0.03 | period 13.66 | reused 63
+      s2 prep 0.01 compute mean 3.16 p90 3.29 out 0.03 | period 13.66 | reused 63
+      s3 prep 0.01 compute mean 3.72 p90 3.96 out 0.21 | period 13.66 | reused 63
+      FAULTS stage 0 decode: minor 8 major 0, preempted 429
+      FAULTS stage 1 decode: minor 6 major 0, preempted 165
+      FAULTS stage 2 decode: minor 5 major 0, preempted 187
+      FAULTS stage 3 decode: minor 4 major 0, preempted 179
+   one user 32k chunk 512 run 1: RESULT stages 4, sequences 1 in 1 groups: prefill 32768 tokens 16141.5 ms (2030.0 tok/s, end to end), decode 16.30 ms per step, 61.3 tok/s over the 1 sequences (64 steps)
+      s0 prep 0.01 compute mean 3.24 p90 3.49 out 0.04 | period 14.01 | reused 63
+      s1 prep 0.01 compute mean 3.28 p90 3.40 out 0.03 | period 14.01 | reused 63
+      s2 prep 0.01 compute mean 3.13 p90 3.24 out 0.03 | period 14.02 | reused 63
+      s3 prep 0.01 compute mean 3.91 p90 4.06 out 0.21 | period 14.02 | reused 63
+      FAULTS stage 0 decode: minor 6 major 0, preempted 365
+      FAULTS stage 1 decode: minor 0 major 0, preempted 189
+      FAULTS stage 2 decode: minor 0 major 0, preempted 201
+      FAULTS stage 3 decode: minor 0 major 0, preempted 181
+   one user 32k chunk 1024 run 2: RESULT stages 4, sequences 1 in 1 groups: prefill 32768 tokens 16058.7 ms (2040.5 tok/s, end to end), decode 19.29 ms per step, 51.8 tok/s over the 1 sequences (64 steps)
+      s0 prep 0.01 compute mean 3.13 p90 3.45 out 0.03 | period 13.74 | reused 63
+      s1 prep 0.01 compute mean 3.29 p90 3.40 out 0.03 | period 13.73 | reused 63
+      s2 prep 0.01 compute mean 3.15 p90 3.27 out 0.03 | period 13.73 | reused 63
+      s3 prep 0.01 compute mean 3.72 p90 3.93 out 0.21 | period 13.73 | reused 63
+      FAULTS stage 0 decode: minor 13 major 0, preempted 382
+      FAULTS stage 1 decode: minor 1 major 0, preempted 210
+      FAULTS stage 2 decode: minor 2 major 0, preempted 230
+      FAULTS stage 3 decode: minor 4 major 0, preempted 201
+   one user 32k chunk 512 run 2: RESULT stages 4, sequences 1 in 1 groups: prefill 32768 tokens 16652.8 ms (1967.7 tok/s, end to end), decode 16.32 ms per step, 61.3 tok/s over the 1 sequences (64 steps)
+      s0 prep 0.01 compute mean 3.30 p90 3.56 out 0.03 | period 14.07 | reused 63
+      s1 prep 0.01 compute mean 3.25 p90 3.36 out 0.03 | period 14.07 | reused 63
+      s2 prep 0.01 compute mean 3.16 p90 3.28 out 0.03 | period 14.07 | reused 63
+      s3 prep 0.01 compute mean 3.90 p90 3.98 out 0.21 | period 14.07 | reused 63
+      FAULTS stage 0 decode: minor 3 major 0, preempted 381
+      FAULTS stage 1 decode: minor 1 major 0, preempted 190
+      FAULTS stage 2 decode: minor 0 major 0, preempted 205
+      FAULTS stage 3 decode: minor 0 major 0, preempted 208
+== done
