@@ -134,8 +134,8 @@ struct vlink {
     ibv_context * ctx = nullptr; ibv_pd * pd = nullptr; ibv_cq * cq = nullptr; ibv_qp * qp = nullptr;
     ibv_mr * mr = nullptr; char * buf = nullptr; size_t slot = 0; int nslot = 2; bool recv_side = false;
     struct wire { uint32_t qpn, psn; uint16_t lid; uint8_t pad[6]; };
-    bool init(int tcp_fd, bool is_recv, size_t max_msg) {
-        recv_side = is_recv; slot = (max_msg + 4095) & ~(size_t) 4095;
+    bool init(int tcp_fd, bool is_recv, size_t max_msg, int slots = 2) {
+        nslot = slots; recv_side = is_recv; slot = (max_msg + 4095) & ~(size_t) 4095;
         int n = 0; ibv_device ** dl = ibv_get_device_list(&n);
         if (!dl || n == 0) return false;
         int k = 0; if (const char * dn = getenv("GGML_RDMA_DEV")) for (int i = 0; i < n; i++) if (!strcmp(ibv_get_device_name(dl[i]), dn)) k = i;
@@ -145,10 +145,10 @@ struct vlink {
         ibv_port_attr pa; if (ibv_query_port(ctx, port, &pa)) return false;
         if (posix_memalign((void **) &buf, 4096, slot * nslot) != 0) return false;
         mr = ibv_reg_mr(pd, buf, slot * nslot, IBV_ACCESS_LOCAL_WRITE);
-        cq = ibv_create_cq(ctx, 64, nullptr, nullptr, 0);
+        cq = ibv_create_cq(ctx, std::max(64, nslot + 16), nullptr, nullptr, 0);
         if (!mr || !cq) { fprintf(stderr, "verbs: reg_mr/create_cq failed (%s)\n", strerror(errno)); return false; }
         ibv_qp_init_attr qa{}; qa.send_cq = cq; qa.recv_cq = cq; qa.qp_type = IBV_QPT_RC;
-        qa.cap.max_send_wr = 16; qa.cap.max_recv_wr = 16; qa.cap.max_send_sge = 1; qa.cap.max_recv_sge = 1;
+        qa.cap.max_send_wr = 16; qa.cap.max_recv_wr = std::max(16, nslot + 2); qa.cap.max_send_sge = 1; qa.cap.max_recv_sge = 1;
         if (!(qp = ibv_create_qp(pd, &qa))) return false;
         ibv_qp_attr a{}; a.qp_state = IBV_QPS_INIT; a.pkey_index = 0; a.port_num = port; a.qp_access_flags = 0;
         if (ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_PKEY_INDEX | IBV_QP_PORT | IBV_QP_ACCESS_FLAGS)) return false;
@@ -266,7 +266,7 @@ int main(int argc, char ** argv) {
         for (int il = 0; il < 64; il++) if (il < l0 || il >= l1) { if (!alt.empty()) alt += "|"; alt += std::to_string(il); }
         ggml_backend_dev_t cpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
         if (!alt.empty() && cpu) {
-            skip_pat = "^blk\\.(" + alt + ")\\.";
+            skip_pat = "!^blk\\.(" + alt + ")\\.";
             ov.push_back({ skip_pat.c_str(), ggml_backend_dev_buffer_type(cpu) });
             ov.push_back({ nullptr, nullptr });
             mp.tensor_buft_overrides = ov.data();
@@ -321,8 +321,12 @@ int main(int argc, char ** argv) {
             // down edge sets up the same edge as its up edge, so stage 0 starts with down and the others with up
             static vlink vd, vu;
             bool ok = true;
-            if (s == 0) { ok = vd.init(down, false, max_msg) && vu.init(up, true, max_msg); }
-            else        { ok = vu.init(up, true, max_msg) && vd.init(down, false, max_msg); }
+            // the return edge (last stage -> stage 0) carries only tokens, at most one per sequence outstanding. Stage 0 reads none
+            // until all prompt chunks are out, so that edge needs a buffer per sequence: with 2, the third finished prompt blocked
+            // the last stage, the ring filled up and stage 0 never got to its reads (p014, p015, p017: P >= 16 hung until the timeout)
+            const size_t ret_msg = sizeof(hdr) + 2 * sizeof(int32_t) * (size_t) P + 64;
+            if (s == 0) { ok = vd.init(down, false, max_msg) && vu.init(up, true, ret_msg, P + 4); }
+            else        { ok = vu.init(up, true, max_msg) && vd.init(down, false, last ? ret_msg : max_msg); }
             if (!ok) { fprintf(stderr, "stage %d: verbs setup failed (%s); PIPE_LINK=tcp to run over TCP\n", s, strerror(errno)); exit(1); }
             g_vdown = &vd; g_vup = &vu;
             fprintf(stderr, "stage %d: verbs ring (RC SEND, %.1f MB slots)\n", s, vd.slot / 1e6);

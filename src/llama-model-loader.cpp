@@ -1396,9 +1396,12 @@ struct ggml_tensor * llama_model_loader::create_tensor(
         if (tensor_buft_overrides) {
             std::string tensor_name = tn.str();
             for (const auto * overrides = tensor_buft_overrides; overrides->pattern != nullptr; ++overrides) {
-                std::regex pattern(overrides->pattern);
+                // a leading '!' takes the buffer type literally: no extra (repacked) CPU types, so under mmap the tensor stays a
+                // view of the file (pipeline stages: the layers of other stages)
+                const bool literal = overrides->pattern[0] == '!';
+                std::regex pattern(overrides->pattern + (literal ? 1 : 0));
                 if (std::regex_search(tensor_name, pattern)) {
-                    if (overrides->buft == ggml_backend_cpu_buffer_type()) {
+                    if (!literal && overrides->buft == ggml_backend_cpu_buffer_type()) {
                         // when overriding to a CPU buffer, consider the extra buffer types
                         buft = select_weight_buft(hparams, t_meta, scale_meta, op, buft_list_cpu);
                         if (use_mmap) {
