@@ -35,9 +35,19 @@ The list is a plain text file, `core-switch\llama-core-switch-apps.txt`: one pro
 
 You do not have to edit the file by hand. Press **Apps...** in the window (or tray menu > Edit app list...):
 
-1. **Left side, "Running now"**: every program that is running, programs with a window first, then by memory. Type in the box to filter by process or window title; tick *include background processes* to see the rest. Select one or several and press **Add >** (or double-click one).
+1. **Left side, "Running now"**: the programs that are running: those on the list first, then programs with a window, then by memory. Type in the box to filter by process or window title; tick *include background processes* to see the other background programs. Select one or several and press **Add >** (or double-click one).
 2. **Right side, "Pinned list"**: the current list. Select entries and press **< Remove**. Type a name or a wildcard in the box below and press **Add name** for programs that are not running now.
 3. **Save**. The change applies within 3 seconds, even while the switch is ON; a program you removed goes back to all cores at once. **Open file** opens the text file in Notepad for hand editing; **Cancel** discards the changes.
+
+Every program is tagged with its real state, read back from Windows and refreshed every 3 seconds. Programs on the list come first.
+
+| Color | Status | Meaning |
+|---|---|---|
+| Green | ON SLOW CORES | On the slow cores now. `3/5` means 3 of its 5 processes are |
+| Blue | listed | On the list but not moved now, for example because the switch is OFF |
+| Orange | needs admin | On the list, but Windows only lets an administrator move it. Start the switch as administrator |
+| Yellow, red | press Save | Added or removed here, not saved yet |
+| White | (empty) | Not on the list |
 
 How to find what to add: open the picker while the model is decoding, look at the programs near the top of the left list (the ones with windows and the largest memory), or open Task Manager > Details and sort by CPU. Anything busy that is not the model is a candidate. Do not add the programs you need at full speed during the work (for example the editor you are typing in).
 
