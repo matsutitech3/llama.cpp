@@ -294,6 +294,9 @@ int main(int argc, char ** argv) {
     // not depend on P (each its own KV stream)
     const int P = std::max(1, getenv("PIPE_SEQS") ? atoi(getenv("PIPE_SEQS")) : 1);
     cp.n_ctx = (uint32_t) P * (n_prompt + n_gen + 16); cp.n_batch = n_batch; cp.n_ubatch = n_batch;
+    // PIPE_HASH=0: no logits hash (tokens only), as in production; PIPE_UNIFIED=1: one KV buffer for all sequences
+    const bool hash_on = !(getenv("PIPE_HASH") && atoi(getenv("PIPE_HASH")) == 0);
+    cp.kv_unified = getenv("PIPE_UNIFIED") && atoi(getenv("PIPE_UNIFIED")) != 0;
     cp.n_threads = threads; cp.n_threads_batch = threads; cp.n_seq_max = P;
     if (S > 1) { cp.pipe_layer_begin = s == 0 ? 0 : cuts[s - 1]; cp.pipe_layer_end = last ? -1 : cuts[s]; }
     llama_context * ctx = llama_init_from_model(model, cp);
@@ -392,7 +395,7 @@ int main(int argc, char ** argv) {
             for (int i = 0; i < h.n; i++) {
                 const float * lg = llama_get_logits_ith(ctx, i);
                 gout[i] = argmax(lg, n_vocab);
-                printf("TOK %d %d %d %016llx\n", seqs[i], h.step, gout[i], (unsigned long long) fnv(lg, n_vocab));
+                printf("TOK %d %d %d %016llx\n", seqs[i], h.step, gout[i], (unsigned long long) (hash_on ? fnv(lg, n_vocab) : 0));
             }
             if (plog_lv >= 2) fprintf(stderr, "DSTEP stage %d seq %d step %d: prep %.3f compute %.3f out %.3f at %.3f\n", s, h.seq, h.step, t_c0 - t_prep0, t_c1 - t_c0, now_ms() - t_c1, t_c0 - T00);
             if (S > 1) { hdr r = { 5, h.n, 0, h.step, h.seq, 0 };
@@ -402,7 +405,7 @@ int main(int argc, char ** argv) {
         const float * lg = llama_get_logits_ith(ctx, h.n - 1);
         const llama_token t = argmax(lg, n_vocab);
         if (h.step < -1) return t;   // a prompt chunk before the last: nothing to report or send back
-        printf("TOK %d %d %d %016llx\n", h.seq, h.step, t, (unsigned long long) fnv(lg, n_vocab));
+        printf("TOK %d %d %d %016llx\n", h.seq, h.step, t, (unsigned long long) (hash_on ? fnv(lg, n_vocab) : 0));
         if (plog_lv >= 2 && dlog) fprintf(stderr, "DSTEP stage %d seq %d step %d: prep %.3f compute %.3f out %.3f at %.3f\n", s, h.seq, h.step, t_c0 - t_prep0, t_c1 - t_c0, now_ms() - t_c1, t_c0 - T00);
         if (S > 1) { hdr r = { 2, 1, 0, h.step, h.seq, 0 }; tx.put(pack(std::make_pair((const void *) &r, sizeof r), std::make_pair((const void *) &t, sizeof t))); }
         return t;
@@ -487,6 +490,7 @@ int main(int argc, char ** argv) {
         }
     }
     tx.finish();
+    { const auto pd = llama_perf_context(ctx); fprintf(stderr, "REUSE stage %d: graphs reused %d\n", s, pd.n_reused); }
     fprintf(stderr, "STAGE %d: compute %.1f ms, wait %.1f ms, held up by send %.1f ms; link busy %.1f ms for %.1f MB (%.2f GB/s)%s\n",
             s, t_comp, t_wait, t_send, tx.t_busy, tx.bytes / 1e6, tx.t_busy > 0 ? tx.bytes / 1e6 / tx.t_busy : 0.0, tx.async ? "" : ", inline sends");
     fflush(stdout);

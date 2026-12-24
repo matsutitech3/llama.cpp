@@ -2435,6 +2435,47 @@ PYEOF
     done
     rm -rf $D
   fi ;;
+dsP4k)
+  # Where the pipeline loses against 4 separate nodes (p018: 0.70 / 0.75 / 0.69 at 8 / 16 / 32 sequences). P=16 and 32: base, no
+  # logits hash, unified KV, both, and 8 groups; graphs reused, per-stage compute mean and p90. One node: P=16 in 4 groups, split
+  # vs unified KV (4 groups cost 10% more per call than one group). One user, 32k: decode per stage after chunks of 1024 vs 512
+  # (p016/p018: 19 ms vs 15.6 ms per token)                                                                          ~25 min
+  if [ -x $B/pipe-node ]; then
+    D=$HOME/dsp4k-$$; mkdir -p $D
+    cat README.md docs/*.md 2>/dev/null | head -c 40000 > $D/p.txt
+    H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}
+    cat > $D/st.py <<'PYEOF'
+import sys, re, collections
+st = collections.defaultdict(list); ru = {}
+for l in open(sys.argv[1]):
+    m = re.match(r"DSTEP stage (\d+) seq (\d+) step (\d+): prep ([\d.]+) compute ([\d.]+) out ([\d.]+) at ([\d.]+)", l)
+    if m and int(m.group(3)) >= 8: st[int(m.group(1))].append(tuple(float(x) for x in m.groups()[3:]))
+    m = re.match(r"REUSE stage (\d+): graphs reused (\d+)", l)
+    if m: ru[int(m.group(1))] = int(m.group(2))
+for s, v in sorted(st.items()):
+    c = sorted(x[1] for x in v); at = sorted(x[3] for x in v); per = (at[-1] - at[0]) / max(1, len(at) - 1)
+    print("      s%d prep %.2f compute mean %.2f p90 %.2f out %.2f | period %.2f | reused %s" % (s, sum(x[0] for x in v) / len(v),
+          sum(c) / len(c), c[int(0.9 * (len(c) - 1))], sum(x[2] for x in v) / len(v), per, ru.get(s)))
+PYEOF
+    run() {  # label, nodes, cuts, n_prompt, chunk, env...
+      local lab=$1 nn=$2 cu=$3 np=$4 ch=$5; shift 5; local w="-N $nn"; [ $nn = 1 ] && w="-N 1 -w $H1"
+      srun $w --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_LOG=2 PIPE_LINK=verbs PIPE_HOSTS=$H "$@" timeout -s KILL 400 $B/pipe-node $M $cu $np 64 48 $ch $D/p.txt > $D/o 2> $D/e
+      local rc=$?; grep RESULT $D/o | sed "s/^/   $lab: /"
+      grep -q RESULT $D/o || { echo "   $lab: no result, exit $rc"; grep -v "STEP" $D/e | tail -n 4 | cut -c1-200 | sed 's/^/      err: /'; }
+      python3 $D/st.py $D/e; grep TOK $D/o | awk '{print $2,$3,$4}' | sort -k1,1n -k2,2n > $D/t.$tag
+    }
+    for P in 16 32; do
+      tag=base; run "P=$P base" 4 10,20,31 2048 1024 PIPE_SEQS=$P PIPE_GROUPS=4
+      for v in "nohash PIPE_HASH=0" "unified PIPE_UNIFIED=1" "both PIPE_HASH=0 PIPE_UNIFIED=1"; do
+        set -- $v; tag=$1; shift; run "P=$P $tag" 4 10,20,31 2048 1024 PIPE_SEQS=$P PIPE_GROUPS=4 "$@"
+        cmp -s $D/t.base $D/t.$tag && echo "      tokens as base" || echo "      TOKENS DIFFER from base"
+      done
+      tag=g8; run "P=$P 8 groups, no hash" 4 10,20,31 2048 1024 PIPE_SEQS=$P PIPE_GROUPS=8 PIPE_HASH=0
+    done
+    for u in 0 1; do tag=o$u; run "one node P=16 G=4 unified=$u" 1 - 2048 1024 PIPE_SEQS=16 PIPE_GROUPS=4 PIPE_HASH=0 PIPE_UNIFIED=$u; done
+    for ch in 1024 512; do tag=u$ch; run "one user 32k chunk $ch" 4 10,20,31 32768 $ch PIPE_SEQS=1; done
+    rm -rf $D
+  fi ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
