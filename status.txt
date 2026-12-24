@@ -1,8 +1,7 @@
-time    2026-12-24 14:30:36
+time    2026-12-24 14:36:42
 host    login2
 head    b45dbfc
 pipe    fcea687
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
-    550118   ai-l40s          oz25-solver  R      47:41 ai-l40s-01
-    550277  ng-dgx-l             oz25-dev  R      21:31 ng-dgx-l-01
+    550277  ng-dgx-l             oz25-dev  R      27:37 ng-dgx-l-01
