@@ -1,11 +1,11 @@
-time    2026-12-24 09:16:08
+time    2026-12-24 09:22:16
 host    login2
 head    6b238e5
 pipe    478ba6c
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
- 546094_64      b300 p3-dgemm+mumps+cudss CG       0:13 b300-00
-546094_[66      b300 p3-dgemm+mumps+cudss PD       0:00 (JobArrayTaskLimit)
- 546094_65      b300 p3-dgemm+mumps+cudss  R       0:06 b300-00
+546094_[14      b300 p3-dgemm+mumps+cudss PD       0:00 (JobArrayTaskLimit)
+546094_142      b300 p3-dgemm+mumps+cudss  R       0:03 b300-00
+546094_141      b300 p3-dgemm+mumps+cudss  R       0:06 b300-00
     548727     fx700           pipe-build PD       0:00 (Resources)
     548728     fx700          pipe-verify PD       0:00 (Dependency)
