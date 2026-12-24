@@ -3,12 +3,21 @@
 #   demo.sh start [hours=8]   submit serve.sh, or reuse a running one; wait until it answers; last line on stdout:
 #                             DEMO <address> <port> <key> <job> <end time>
 #   demo.sh status | stop
+#   demo.sh book <begin> <end>   e.g. 2026-12-25T08:30 2026-12-25T12:15: a server job for later (job name srv-demo), prints its id.
+#                             "start" uses it once its time has come; before that, "start" and "stop" leave it alone
 # Progress goes to stderr. The key is only on that one line.
 INFO=$HOME/srv-qwen4.info; NAME=srv-qwen4
-job() { squeue -h -u "$USER" -n $NAME -t PD,CF,R -o '%i' | head -n1; }
+BOOK=srv-demo
+# a booked job that runs (or waits for a node after its begin time), else one submitted by "start"
+job() {
+  { squeue -h -u "$USER" -n $BOOK -t PD,CF,R -o '%i %r' | grep -v BeginTime; squeue -h -u "$USER" -n $NAME -t PD,CF,R -o '%i %r'; } | awk 'NR == 1 { print $1 }'
+}
 case "${1:-start}" in
-stop)   scancel -u "$USER" -n $NAME; echo "server stopped" >&2 ;;
-status) squeue -u "$USER" -n $NAME -o '%.10i %.10T %.10M %.10l %R'; grep -v -i "key\|Bearer" "$INFO" 2>/dev/null | head -n 3 ;;
+stop)   scancel -u "$USER" -n $NAME; scancel -u "$USER" -n $BOOK -t R; scancel -u "$USER" -n $BOOK -t CF; echo "server stopped" >&2 ;;
+status) squeue -u "$USER" -n $NAME,$BOOK -o '%.10i %.10j %.10T %.10M %.10l %.20S %R'; grep -v -i "key\|Bearer" "$INFO" 2>/dev/null | head -n 3 ;;
+book)
+  T0=$(date -d "$2" +%s) && T1=$(date -d "$3" +%s) && [ $T1 -gt $T0 ] && [ $T1 -gt "$(date +%s)" ] || { echo "book: bad times" >&2; exit 1; }
+  SERVE_UNTIL=$T1 PORT=28080 sbatch --parsable -J $BOOK --begin="$2" -t $(((T1 - T0) / 60 + 10)) "$HOME/llama-sdot/a64fx/jobs/serve.sh" ;;
 start)
   H=${2:-8}; J=$(job)
   if [ -n "$J" ]; then echo "using the server job that is already there: $J" >&2
@@ -35,5 +44,5 @@ start)
   done
   AP=$(sed -n 's/^llama-server READY on [^ ]* (\([^)]*\)).*/\1/p' "$INFO"); KEY=$(sed -n 's/^API key: //p' "$INFO"); END=$(sed -n 's/^llama-server READY.*until about \([0-9:]*\).*/\1/p' "$INFO")
   echo "DEMO ${AP%:*} ${AP##*:} $KEY $J $END" ;;
-*) echo "usage: demo.sh start [hours] | status | stop" >&2; exit 1 ;;
+*) echo "usage: demo.sh start [hours] | book <begin> <end> | status | stop" >&2; exit 1 ;;
 esac

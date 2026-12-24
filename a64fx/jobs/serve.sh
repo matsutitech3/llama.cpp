@@ -18,6 +18,8 @@
 set -u
 SRC=$HOME/llama-sdot; B=$SRC/build-sdot; M=${MODEL:-$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf}
 MIN=${SERVE_MIN:-30}; CTX=${CTX:-196608}; NPAR=${PARALLEL:-4}; CRAM=${CACHE_RAM:-1024}; CKPT=${CTX_CKPT:-4}; CDISK=${CACHE_DISK_MIB:-131072}; PORT=${PORT:-$((20000 + RANDOM % 10000))}
+# SERVE_UNTIL (epoch seconds, set by demo.sh book): serve until that time, whenever the job got its node
+if [ -n "${SERVE_UNTIL:-}" ]; then MIN=$(( (SERVE_UNTIL - $(date +%s)) / 60 )); [ $MIN -ge 1 ] || exit 0; fi
 INFO=${SRV_INFO:-$HOME/srv-qwen4.info}; LOG=${SRV_LOG:-$HOME/srv-qwen4-${SLURM_JOB_ID:-x}.log}
 exec > "$LOG" 2>&1
 export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores OMP_WAIT_POLICY=active GGML_SDOT_Q4=1 GGML_SDOT_NUMA_MOVE=1
@@ -68,7 +70,7 @@ for i in $(seq 1 600); do
   kill -0 $PID 2>/dev/null || { echo "server exited during load; see $LOG" | tee -a "$INFO"; exit 1; }
   sleep 1
 done
-END=$(date -d "+$MIN min" '+%H:%M')
+END=$(date -d "+$MIN min" '+%H:%M'); [ -z "${SERVE_UNTIL:-}" ] || END=$(date -d "@$SERVE_UNTIL" '+%H:%M')
 cat > "$INFO" <<EOF
 llama-server READY on $NODE ($ADDR:$PORT), job ${SLURM_JOB_ID:-?}, until about $END (scancel -n srv-qwen4 to stop)
 model qwen4-35b-a3b (Q4_G64), ctx $CTX, -ub 1024 -bs, no MTP
@@ -84,6 +86,7 @@ Web UI: http://127.0.0.1:8080   (enter the key when asked)
 log: $LOG
 EOF
 # until the end time; a server that dies is started again on the same address and port, with the same key (at most 20 times)
+[ -z "${SERVE_UNTIL:-}" ] || MIN=$(( (SERVE_UNTIL - $(date +%s)) / 60 ))
 T1=$((SECONDS + MIN * 60)); n=0
 while [ $SECONDS -lt $T1 ]; do
   sleep 2
