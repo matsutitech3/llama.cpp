@@ -43,7 +43,14 @@ start)
     [ "$st" = "$last" ] || { echo "$(date +%H:%M:%S) job $J: $st" >&2; last=$st; }
     sleep 3
   done
-  AP=$(sed -n 's/^llama-server READY on [^ ]* (\([^)]*\)).*/\1/p' "$INFO"); KEY=$(sed -n 's/^API key: //p' "$INFO"); END=$(sed -n 's/^llama-server READY.*until about \([0-9:]*\).*/\1/p' "$INFO")
-  echo "DEMO ${AP%:*} ${AP##*:} $KEY $J $END" ;;
+  # the address that answers from here: the tunnel goes through a login node
+  NODE=$(sed -n 's/^llama-server READY on \([^ ]*\) .*/\1/p' "$INFO"); PT=$(sed -n 's/^llama-server READY on [^ ]* ([^)]*:\([0-9]*\)).*/\1/p' "$INFO"); A=""
+  for a in $(sed -n 's/^addresses: //p' "$INFO") "$NODE"; do
+    [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' "http://$a:$PT/health")" = 200 ] && { A=$a; break; }
+    echo "no answer from $a:$PT" >&2
+  done
+  [ -n "$A" ] || { echo "the server runs on $NODE but this login node cannot reach it" >&2; exit 1; }
+  KEY=$(sed -n 's/^API key: //p' "$INFO"); END=$(sed -n 's/^llama-server READY.*until about \([0-9:]*\).*/\1/p' "$INFO")
+  echo "DEMO $A $PT $KEY $J $END" ;;
 *) echo "usage: demo.sh start [hours] | book <begin> <end> | status | stop" >&2; exit 1 ;;
 esac

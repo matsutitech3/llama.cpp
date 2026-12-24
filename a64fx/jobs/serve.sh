@@ -57,17 +57,20 @@ export LD_LIBRARY_PATH=$SD/srvbin:${LD_LIBRARY_PATH:-}
 # API key: your own from ~/.srv-qwen4.key (first line; keep it chmod 600) so clients keep working across jobs, else a new random key
 KF=$HOME/.srv-qwen4.key
 if [ -s "$KF" ]; then KEY=$(head -n1 "$KF" | tr -d ' \r\n'); else KEY=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'); fi
-NODE=$(hostname -f); ADDR=$(getent hosts "$NODE" | awk '{print $1}' | grep -v "^127\." | head -n1); [ -n "$ADDR" ] || ADDR=$(hostname -I | awk '{print $1}')
+# all IPv4 addresses of the node: "getent hosts" gives an IPv6 link-local address here, which cannot be bound (q150, q151). The server
+# listens on every interface (API key required); demo.sh picks the address that the login node reaches
+NODE=$(hostname -f); ADDRS=$(hostname -I | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | grep -v '^127\.' | tr '\n' ' '); ADDR=${ADDRS%% *}
+[ -n "$ADDR" ] || { echo "no IPv4 address on $NODE" | tee -a "$INFO"; exit 1; }
 launch() {
 "$SD/srvbin/llama-server" -m "$ML" -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto -lm "${LOAD_MODE:-mlock}" \
     -c "$CTX" -b 2048 -ub 1024 -bs --parallel "$NPAR" --cont-batching --kv-unified --cache-ram "$CRAM" --ctx-checkpoints "$CKPT" --jinja --alias qwen4-35b-a3b \
-    --host "$ADDR" --port "$PORT" --api-key "$KEY" &
+    --host 0.0.0.0 --port "$PORT" --api-key "$KEY" &
 PID=$!
 }
 launch
-echo "$(date +%T) server started, waiting for it on $ADDR:$PORT"; HC=""
+echo "$(date +%T) server started, waiting for it on port $PORT (addresses $ADDRS)"; HC=""
 for i in $(seq 1 1500); do
-  HC=$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' "http://$ADDR:$PORT/health" 2>/dev/null); [ "$HC" = 200 ] && break
+  HC=$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/health" 2>/dev/null); [ "$HC" = 200 ] && break
   kill -0 $PID 2>/dev/null || { echo "server exited during load; see $LOG" | tee -a "$INFO"; exit 1; }
   sleep 1
 done
@@ -76,6 +79,7 @@ echo "$(date +%T) ready"
 END=$(date -d "+$MIN min" '+%H:%M'); [ -z "${SERVE_UNTIL:-}" ] || END=$(date -d "@$SERVE_UNTIL" '+%H:%M')
 cat > "$INFO" <<EOF
 llama-server READY on $NODE ($ADDR:$PORT), job ${SLURM_JOB_ID:-?}, until about $END (scancel -n srv-qwen4 to stop)
+addresses: $ADDRS
 model qwen4-35b-a3b (Q4_G64), ctx $CTX, -ub 1024 -bs, no MTP
 API key: $KEY
 

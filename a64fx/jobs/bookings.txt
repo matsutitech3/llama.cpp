@@ -1,2 +1,3 @@
-# <tag> <begin> <end>   server jobs for autoloop.sh to book (local time of the cluster)
-demo1225b 2026-12-25T08:30 2026-12-25T12:15
+# <tag> <begin> <end>   server jobs for autoloop.sh to book (local time of the cluster); <tag> check: rehearsal, log in logs/<tag>.log
+demo1225c 2026-12-25T08:30 2026-12-25T12:15
+demo-check1 check

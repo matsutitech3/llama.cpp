@@ -103,6 +103,11 @@ one_round() {
     git show origin/a64fx-base:a64fx/jobs/bookings.txt > "$ST/bookings.txt" 2>/dev/null && while read -r tag b e; do
         case "$tag" in ""|\#*) continue ;; esac
         [ -f "$ST/book-$tag" ] && continue
+        if [ "$b" = check ]; then   # rehearsal of demo.ps1's login-node side, in the background; log in the results branch
+            touch "$ST/book-$tag"; mkdir -p "$RES/logs"
+            setsid nohup bash "$REPO/a64fx/jobs/demo-check.sh" "$RES/logs/$tag.log" > /dev/null 2>&1 < /dev/null 9>&- &
+            log "started $tag"; continue
+        fi
         local id; id=$(bash "$REPO/a64fx/jobs/demo.sh" book "$b" "$e" 2>&1 < /dev/null | tail -n 1)
         case "$id" in [0-9]*) echo "$id" > "$ST/book-$tag"; log "booked $tag: job $id, $b to $e"; rm -f "$ST/hb" ;; *) log "booking $tag failed: $id" ;; esac
     done < "$ST/bookings.txt"
