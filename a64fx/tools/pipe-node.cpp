@@ -372,6 +372,7 @@ int main(int argc, char ** argv) {
         fprintf(stderr, "MEM stage %d: RssAnon %.0f MB RssFile %.0f MB\n", s, an / 1024.0, fl / 1024.0);
     }
 
+    const int ret_logits = getenv("PIPE_LOGITS") && S > 1 ? atoi(getenv("PIPE_LOGITS")) : 0;
     // ring: listen on port+s, connect to the next stage, accept the previous one
     int up = -1, down = -1; sender tx;
     if (S > 1) {
@@ -390,7 +391,7 @@ int main(int argc, char ** argv) {
             // the return edge (last stage -> stage 0) carries only tokens, at most one per sequence outstanding. Stage 0 reads none
             // until all prompt chunks are out, so that edge needs a buffer per sequence: with 2, the third finished prompt blocked
             // the last stage, the ring filled up and stage 0 never got to its reads (p014, p015, p017: P >= 16 hung until the timeout)
-            const size_t ret_msg = sizeof(hdr) + 2 * sizeof(int32_t) * (size_t) P + 64;
+            const size_t ret_msg = sizeof(hdr) + 2 * sizeof(int32_t) * (size_t) P + 64 + (ret_logits ? sizeof(float) * (size_t) n_vocab : 0);
             if (s == 0) { ok = vd.init(down, false, max_msg) && vu.init(up, true, ret_msg, P + 4); }
             else        { ok = vu.init(up, true, max_msg) && vd.init(down, false, last ? ret_msg : max_msg); }
             if (!ok) { fprintf(stderr, "stage %d: verbs setup failed (%s); PIPE_LINK=tcp to run over TCP\n", s, strerror(errno)); exit(1); }
@@ -419,6 +420,8 @@ int main(int argc, char ** argv) {
         else if (h.kind == 9) llama_memory_seq_rm(llama_get_memory(ctx), h.seq, -1, -1);
         h.pad = h.pad && ok;
     };
+    // PIPE_LOGITS=1: the last stage returns each token's full logits (one message per sequence, kind 5 with n = 1), as a server on
+    // stage 0 with its own samplers needs; stage 0 takes the greedy token and, PIPE_LOGITS=2, also times a usual sampler chain
     double t_comp = 0, t_wait = 0, t_send = 0; size_t bytes_out = 0;
     const double T00 = now_ms();
     // one message from the previous stage: the header, then its payload (kind 1: tokens, then rows for a stage > 0; kind 2: a token)
@@ -430,7 +433,7 @@ int main(int argc, char ** argv) {
         recv_all(up, &h, sizeof h);
         const size_t rw = s > 0 ? sizeof(float) * (size_t) h.n * n_embd_out : 0;
         const size_t n = h.kind == 1 ? sizeof(int32_t) * h.n + rw : h.kind == 4 ? 3 * sizeof(int32_t) * h.n + rw :
-                         h.kind == 5 ? 2 * sizeof(int32_t) * h.n : h.kind == 2 ? sizeof(llama_token) : 0;
+                         h.kind == 5 ? 2 * sizeof(int32_t) * h.n + (ret_logits ? sizeof(float) * (size_t) n_vocab : 0) : h.kind == 2 ? sizeof(llama_token) : 0;
         msg.resize(n); if (n) recv_all(up, msg.data(), n);
         return msg.data();
     };
@@ -477,11 +480,17 @@ int main(int argc, char ** argv) {
             gout.resize(h.n);
             for (int i = 0; i < h.n; i++) {
                 const float * lg = llama_get_logits_ith(ctx, i);
+                if (ret_logits) {   // no hash or argmax here: stage 0 does them
+                    hdr r = { 5, 1, 0, h.step, h.seq, 0 }; const llama_token none = -1;
+                    tx.put(pack(std::make_pair((const void *) &r, sizeof r), std::make_pair((const void *) &seqs[i], sizeof(int32_t)),
+                                std::make_pair((const void *) &none, sizeof none), std::make_pair((const void *) lg, sizeof(float) * n_vocab)), true);
+                    continue;
+                }
                 gout[i] = argmax(lg, n_vocab);
                 printf("TOK %d %d %d %016llx\n", seqs[i], h.step, gout[i], (unsigned long long) (hash_on ? fnv(lg, n_vocab) : 0));
             }
             if (plog_lv >= 2) fprintf(stderr, "DSTEP stage %d seq %d step %d: prep %.3f compute %.3f out %.3f at %.3f\n", s, h.seq, h.step, t_c0 - t_prep0, t_c1 - t_c0, now_ms() - t_c1, t_c0 - T00);
-            if (S > 1) { hdr r = { 5, h.n, 0, h.step, h.seq, 0 };
+            if (S > 1 && !ret_logits) { hdr r = { 5, h.n, 0, h.step, h.seq, 0 };
                 tx.put(pack(std::make_pair((const void *) &r, sizeof r), std::make_pair((const void *) seqs, sizeof(int32_t) * h.n), std::make_pair((const void *) gout.data(), sizeof(llama_token) * h.n))); }
             return gout[0];
         }
@@ -567,7 +576,32 @@ int main(int argc, char ** argv) {
             if (S == 1) { for (int g = 0; g < n_gen; g++) for (int k = 0; k < G; k++) group(k, g); }
             else {
                 for (int k = 0; k < G; k++) group(k, 0);
-                for (int done = 0; done < G * n_gen; done++) {
+                std::vector<int> got(G, 0); double t_smp = 0, t_arg = 0; long n_smp = 0;
+                llama_sampler * chain = nullptr; std::vector<llama_token_data> cand;
+                if (ret_logits == 2) {
+                    chain = llama_sampler_chain_init(llama_sampler_chain_default_params());
+                    llama_sampler_chain_add(chain, llama_sampler_init_top_k(40)); llama_sampler_chain_add(chain, llama_sampler_init_top_p(0.95f, 1));
+                    llama_sampler_chain_add(chain, llama_sampler_init_min_p(0.05f, 1)); llama_sampler_chain_add(chain, llama_sampler_init_temp(0.8f));
+                    llama_sampler_chain_add(chain, llama_sampler_init_dist(1)); cand.resize(n_vocab);
+                }
+                for (int done = 0; ret_logits && done < P * n_gen; done++) {
+                    hdr r; double t0 = now_ms(); const char * pl = read_msg(r); t_wait += now_ms() - t0;
+                    if (r.kind != 5) { fprintf(stderr, "stage 0: expected logits, got kind %d\n", r.kind); exit(1); }
+                    int32_t q; memcpy(&q, pl, sizeof q); const float * lg = (const float *) (pl + 2 * sizeof(int32_t));
+                    const double t2 = now_ms(); t[q] = argmax(lg, n_vocab); const double t3 = now_ms(); t_arg += t3 - t2;
+                    printf("TOK %d %d %d %016llx\n", q, r.step, t[q], (unsigned long long) (hash_on ? fnv(lg, n_vocab) : 0));
+                    if (chain) {
+                        const double t4 = now_ms();
+                        for (int i = 0; i < n_vocab; i++) cand[i] = { i, lg[i], 0.0f };
+                        llama_token_data_array ca = { cand.data(), cand.size(), -1, false }; llama_sampler_apply(chain, &ca);
+                        t_smp += now_ms() - t4;
+                    }
+                    n_smp++;
+                    if (++got[r.seq] == m) { got[r.seq] = 0; if (r.step + 1 < n_gen) group(r.seq, r.step + 1); }
+                }
+                if (ret_logits) fprintf(stderr, "SAMPLE stage 0: per token argmax %.3f ms, sampler chain %.3f ms\n", t_arg / std::max(1L, n_smp), t_smp / std::max(1L, n_smp));
+                if (chain) llama_sampler_free(chain);
+                for (int done = 0; !ret_logits && done < G * n_gen; done++) {
                     hdr r; double t0 = now_ms(); const char * pl = read_msg(r); t_wait += now_ms() - t0;
                     if (r.kind != 5) { fprintf(stderr, "stage 0: expected a group's tokens, got kind %d\n", r.kind); exit(1); }
                     const int32_t * sq = (const int32_t *) pl; const llama_token * tk = (const llama_token *) (pl + sizeof(int32_t) * r.n);

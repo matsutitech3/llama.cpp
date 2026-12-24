@@ -2580,6 +2580,43 @@ dsP4n)
     srun -N 4 --ntasks-per-node=1 bash -c "ls $PC | grep -c tmp; rm -rf $PC" | sort | uniq -c | sed 's/^/   leftover tmp files per node (count, value): /'
     rm -rf $D
   fi ;;
+dsP4o)
+  # What a server on stage 0 needs: the full logits of every token returned to it (PIPE_LOGITS=1, 1 MB per token) and sampling there
+  # (PIPE_LOGITS=2: also a top-k/top-p/min-p/temp chain, timed). P=8/16/32 against argmax on the last stage; tokens must match; cuts
+  # that give stage 0 fewer layers for the sampling time                                                                    ~12 min
+  if [ -x $B/pipe-node ]; then
+    D=$HOME/dsp4o-$$; mkdir -p $D
+    cat README.md docs/*.md 2>/dev/null | head -c 40000 > $D/p.txt
+    H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}; echo "   hosts $H"
+    cat > $D/st.py <<'PYEOF'
+import sys, re, collections
+st = collections.defaultdict(list); ru = {}
+for l in open(sys.argv[1]):
+    m = re.match(r"DSTEP stage (\d+) seq (\d+) step (\d+): prep ([\d.]+) compute ([\d.]+) out ([\d.]+) at ([\d.]+)", l)
+    if m and int(m.group(3)) >= 8: st[int(m.group(1))].append(tuple(float(x) for x in m.groups()[3:]))
+    m = re.match(r"REUSE stage (\d+): graphs reused (\d+)", l)
+    if m: ru[int(m.group(1))] = int(m.group(2))
+for s, v in sorted(st.items()):
+    c = sorted(x[1] for x in v); at = sorted(x[3] for x in v); per = (at[-1] - at[0]) / max(1, len(at) - 1)
+    m2 = c[len(c) // 2]; slow = [(round(x[1]), i) for i, x in enumerate(v) if x[1] > 2 * m2]
+    if slow: print("      s%d median %.2f, %d of %d steps over twice that: (ms, step) %s" % (s, m2, len(slow), len(v), slow[:6]))
+    print("      s%d prep %.2f compute mean %.2f p90 %.2f out %.2f | period %.2f | reused %s" % (s, sum(x[0] for x in v) / len(v),
+          sum(c) / len(c), c[int(0.9 * (len(c) - 1))], sum(x[2] for x in v) / len(v), per, ru.get(s)))
+PYEOF
+    run() {  # label, nodes, cuts, n_prompt, chunk, env...
+      local lab=$1 nn=$2 cu=$3 np=$4 ch=$5; shift 5; local w="-N $nn"; [ $nn = 1 ] && w="-N 1 -w $H1"
+      srun $w --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_LOG=2 PIPE_LINK=verbs PIPE_HOSTS=$H "$@" timeout -s KILL 400 $B/pipe-node $M $cu $np 64 48 $ch $D/p.txt > $D/o 2> $D/e
+      local rc=$?; grep RESULT $D/o | sed "s/^/   $lab: /"
+      grep -q RESULT $D/o || { echo "   $lab: no result, exit $rc"; grep -v "STEP" $D/e | tail -n 4 | cut -c1-200 | sed 's/^/      err: /'; }
+      python3 $D/st.py $D/e; grep -E "^(FAULTS|SAMPLE)" $D/e | sort | sed "s/^/      /"; grep TOK $D/o | awk '{print $2,$3,$4,$5}' | sort -k1,1n -k2,2n > $D/t.$tag
+    }
+    for P in 8 16 32; do
+      for l in 0 1 2; do tag=l$l; run "P=$P logits=$l" 4 10,20,31 2048 1024 PIPE_SEQS=$P PIPE_GROUPS=4 PIPE_HASH=0 PIPE_LOGITS=$l
+        [ $l = 0 ] || { cmp -s $D/t.l0 $D/t.l$l && echo "      tokens IDENTICAL" || echo "      TOKENS DIFFER"; }; done
+    done
+    tag=c1; run "P=32 logits=2 cuts 8,19,30" 4 8,19,30 2048 1024 PIPE_SEQS=32 PIPE_GROUPS=4 PIPE_HASH=0 PIPE_LOGITS=2
+    rm -rf $D
+  fi ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,
