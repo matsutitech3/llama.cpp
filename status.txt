@@ -1,7 +1,7 @@
-time    2026-12-24 15:38:39
+time    2026-12-24 15:44:46
 host    login2
 head    c67e08f
 pipe    d95cbe5
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
-    550501  ng-dgx-l             oz25-dev  R      16:57 ng-dgx-l-00
+    550501  ng-dgx-l             oz25-dev  R      23:04 ng-dgx-l-00
