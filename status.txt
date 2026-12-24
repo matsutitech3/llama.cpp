@@ -1,9 +1,8 @@
-time    2026-12-24 13:34:30
+time    2026-12-24 13:40:49
 host    login2
 head    da298a7
 pipe    98a6511
 queue:
      JOBID PARTITION                 NAME ST       TIME NODELIST(REASON)
-    550104 ai-h200-b             oz25-dev  R      13:06 ai-h200-brc-00
     550118   ai-l40s          oz25-solver PD       0:00 (Resources)
-    550103  ng-dgx-l             oz25-dev  R      14:33 ng-dgx-l-00
+    550103  ng-dgx-l             oz25-dev  R      20:52 ng-dgx-l-00
