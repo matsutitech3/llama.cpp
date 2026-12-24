@@ -1,0 +1,15 @@
+== node fx01.cloud.r-ccs.riken.jp part dsZz12 commit 36c3af0 queue: q149 dsZz12 (top-k prefilter in the server), p024 dsP4o@4 again w
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx01-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-20_02:55:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_23:27:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-100001e1-770a8b080-6b216009-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 940156 s ago)
+== stage: untimed load took 43 s
+   prefilter=0 one user: 11.68 ms per token, 85.6 tok/s, text c8166978585e
+   prefilter=0 one user: 11.44 ms per token, 87.4 tok/s, text c8166978585e
+   prefilter=0 8 users: 56.89 ms per token each, 140.6 tok/s in total
+   prefilter=1 one user: 11.42 ms per token, 87.6 tok/s, text c8166978585e
+   prefilter=1 one user: 11.20 ms per token, 89.3 tok/s, text c8166978585e
+   prefilter=1 8 users: 55.32 ms per token each, 144.6 tok/s in total
+== done
