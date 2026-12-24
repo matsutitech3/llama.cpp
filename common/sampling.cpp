@@ -1,4 +1,5 @@
 #include "sampling.h"
+#include "topk-prefilter.h"
 
 #include "common.h"
 #include "fit.h"
@@ -125,13 +126,46 @@ struct common_sampler {
     // for rejection sampling; independent of the draft, or the target distribution is not preserved
     std::mt19937 rng;
 
+    // top-k prefilter (common/topk-prefilter.h): k of a top-k sampler that sees the raw logits, apart from biased tokens, which are
+    // always candidates; 0: off. LLAMA_TOPK_PREFILTER=0 turns it off everywhere
+    int                      prefilter_k = 0;
+    std::vector<llama_token> prefilter_extra = {};
+    std::vector<int>         prefilter_ids = {};
+    std::vector<float>       prefilter_tmp = {};
+
+    // whatever runs before top-k must leave the logits alone: penalties, dry and top-n-sigma do when disabled
+    void init_prefilter(const std::vector<llama_logit_bias> & bias) {
+        const char * env = getenv("LLAMA_TOPK_PREFILTER");
+        if ((env && atoi(env) == 0) || params.mirostat != 0 || rbudget || bias.size() > 256) {
+            return;
+        }
+        for (const auto & t : params.samplers) {
+            if (t == COMMON_SAMPLER_TYPE_TOP_K) {
+                if (params.top_k > 0) {
+                    prefilter_k = params.top_k;
+                    for (const auto & b : bias) { prefilter_extra.push_back(b.token); }
+                }
+                return;
+            }
+            const bool off =
+                (t == COMMON_SAMPLER_TYPE_PENALTIES   && (params.penalty_last_n == 0 ||
+                    (params.penalty_repeat == 1.0f && params.penalty_freq == 0.0f && params.penalty_present == 0.0f))) ||
+                (t == COMMON_SAMPLER_TYPE_DRY         && params.dry_multiplier == 0.0f) ||
+                (t == COMMON_SAMPLER_TYPE_TOP_N_SIGMA && params.top_n_sigma <= 0.0f);
+            if (!off) {
+                return;
+            }
+        }
+    }
+
     void reset() {
         prev.clear();
 
         llama_sampler_reset(chain);
     }
 
-    void set_logits(struct llama_context * ctx, int idx) {
+    // full: every token is a candidate (a grammar is applied before the chain)
+    void set_logits(struct llama_context * ctx, int idx, bool full = false) {
         const float *       sampled_probs  = llama_get_sampled_probs_ith     (ctx, idx);
         const float *       sampled_logits = llama_get_sampled_logits_ith    (ctx, idx);
         const llama_token * sampled_ids    = llama_get_sampled_candidates_ith(ctx, idx);
@@ -156,6 +190,22 @@ struct common_sampler {
         } else {
             const auto * logits = llama_get_logits_ith(ctx, idx);
             GGML_ASSERT(logits != nullptr);
+            prefilter_ids.clear();
+            // k plus the biased tokens: at most that many of the top ones can be pushed down by a bias
+            if (!full && prefilter_k > 0 &&
+                    topk_prefilter(logits, n_vocab, prefilter_k + (int) prefilter_extra.size(), prefilter_ids, prefilter_tmp)) {
+                if (!prefilter_extra.empty()) {
+                    for (llama_token t : prefilter_extra) { if (t >= 0 && t < n_vocab) { prefilter_ids.push_back(t); } }
+                    std::sort(prefilter_ids.begin(), prefilter_ids.end());
+                    prefilter_ids.erase(std::unique(prefilter_ids.begin(), prefilter_ids.end()), prefilter_ids.end());
+                }
+                cur.resize(prefilter_ids.size());
+                for (size_t i = 0; i < prefilter_ids.size(); i++) {
+                    cur[i] = llama_token_data{prefilter_ids[i], logits[prefilter_ids[i]], 0.0f};
+                }
+                cur_p = { cur.data(), cur.size(), -1, false };
+                return;
+            }
             cur.resize(n_vocab);
             for (llama_token token_id = 0; token_id < n_vocab; token_id++) {
                 cur[token_id] = llama_token_data{token_id, logits[token_id], 0.0f};
@@ -335,8 +385,8 @@ struct common_sampler * common_sampler_init(
     }
 
     // logit bias: user biases + model suppress tokens (-INFINITY)
+    std::vector<llama_logit_bias> merged = params.logit_bias;
     {
-        std::vector<llama_logit_bias> merged = params.logit_bias;
 
         int32_t n_suppress = 0;
         const llama_token * suppress = llama_vocab_get_suppress_tokens(vocab, &n_suppress);
@@ -451,6 +501,8 @@ struct common_sampler * common_sampler_init(
         /* .rng     = */ std::mt19937(llama_sampler_get_seed(chain) ^ 0x9e3779b9u),
     };
 
+    result->init_prefilter(merged);
+
     return result;
 }
 
@@ -524,7 +576,7 @@ void common_sampler_reset(struct common_sampler * gsmpl) {
 }
 
 struct common_sampler * common_sampler_clone(common_sampler * gsmpl) {
-    return new common_sampler {
+    auto * result = new common_sampler {
         /* .params  = */ gsmpl->params,
         /* .grmr    = */ llama_sampler_clone(gsmpl->grmr),
         /* .rbudget = */ llama_sampler_clone(gsmpl->rbudget),
@@ -534,6 +586,9 @@ struct common_sampler * common_sampler_clone(common_sampler * gsmpl) {
         /* .cur_p   = */ gsmpl->cur_p,
         /* .rng     = */ gsmpl->rng,
     };
+    result->prefilter_k     = gsmpl->prefilter_k;
+    result->prefilter_extra = gsmpl->prefilter_extra;
+    return result;
 }
 
 void common_sampler_copy(const common_sampler * src, common_sampler * dst) {
@@ -550,6 +605,8 @@ void common_sampler_copy(const common_sampler * src, common_sampler * dst) {
 
     dst->params     = src->params;
     dst->prev       = src->prev;
+    dst->prefilter_k     = src->prefilter_k;
+    dst->prefilter_extra = src->prefilter_extra;
     dst->cur        = src->cur;
     dst->cur_p      = src->cur_p;
     dst->cur_p.data = src->cur_p.data ? dst->cur.data() : nullptr; // re-point to dst's buffer
@@ -624,7 +681,7 @@ llama_token common_sampler_sample(struct common_sampler * gsmpl, struct llama_co
     auto & chain = gsmpl->chain;
     auto & cur_p = gsmpl->cur_p; // initialized by set_logits
 
-    gsmpl->set_logits(ctx, idx);
+    gsmpl->set_logits(ctx, idx, grammar_first && grmr);
 
     // Check if a backend sampler has already sampled a token in which case we
     // return that token id directly.
@@ -678,7 +735,7 @@ llama_token common_sampler_sample(struct common_sampler * gsmpl, struct llama_co
 
     // resampling:
     // if the token is not valid, sample again, but first apply the grammar sampler and then the sampling chain
-    gsmpl->set_logits(ctx, idx);
+    gsmpl->set_logits(ctx, idx, true);
 
     llama_sampler_apply(rbudget,  &cur_p);
 

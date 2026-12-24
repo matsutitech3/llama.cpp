@@ -8,6 +8,7 @@
 //   CUTS "-" (or no PIPE_HOSTS): the whole model in one process, the reference
 // Output (last stage, or the single process): one line per generated token "TOK step id hash" (hash: FNV-1a of the logits'
 // bits), so a pipelined run and the reference can be compared line by line, then timings.
+#include "../../common/topk-prefilter.h"
 #include "llama.h"
 
 #include <arpa/inet.h>
@@ -592,8 +593,12 @@ int main(int argc, char ** argv) {
                     printf("TOK %d %d %d %016llx\n", q, r.step, t[q], (unsigned long long) (hash_on ? fnv(lg, n_vocab) : 0));
                     if (chain) {
                         const double t4 = now_ms();
-                        for (int i = 0; i < n_vocab; i++) cand[i] = { i, lg[i], 0.0f };
-                        llama_token_data_array ca = { cand.data(), cand.size(), -1, false }; llama_sampler_apply(chain, &ca);
+                        // PIPE_PREFILTER=0: the whole vocabulary as candidates (p023: 0.75 ms per token)
+                        static const bool pre = !(getenv("PIPE_PREFILTER") && atoi(getenv("PIPE_PREFILTER")) == 0);
+                        static std::vector<int> ids; static std::vector<float> tmp; ids.clear(); size_t nc = n_vocab;
+                        if (pre && topk_prefilter(lg, n_vocab, 40, ids, tmp)) { nc = ids.size(); for (size_t i = 0; i < nc; i++) cand[i] = { ids[i], lg[ids[i]], 0.0f }; }
+                        else for (int i = 0; i < n_vocab; i++) cand[i] = { i, lg[i], 0.0f };
+                        llama_token_data_array ca = { cand.data(), nc, -1, false }; llama_sampler_apply(chain, &ca);
                         t_smp += now_ms() - t4;
                     }
                     n_smp++;

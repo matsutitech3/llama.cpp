@@ -87,3 +87,47 @@ rebase, pipe-only code never merges back until it beats the single-node service 
 - **Next (P2):** stage memory holds only its own layers (memory layer filter), then two processes on two nodes over ibverbs
   (send the stream row block after each ubatch, receive before the next stage's decode), then the PLE layer placement and the
   per-stage prompt cache.
+
+## Order of work (user, 2026-12-24): finish pipeline optimization first, then expert parallelism
+
+Pipeline (current): p014 decode groups (8 seqs, 4 stages, G=4: 232.4 tok/s, 0.78 of 4 separate nodes, derived); p015 measured
+data-parallel baselines and P=16/32; p016 one user with 16k/32k prompts. Remaining pipeline items, in order:
+1. Last stage lighter (lm_head + logits): cut search around 10,20,31 / 10,21,31; multithreaded argmax; no full-vocab hash in
+   production mode (hash only under a test flag).
+2. Per-stage prompt cache and persistent context (as on the single node, SSD tier per stage).
+3. Prefill chunk size for one long prompt (512 vs 1024) from p016; stage balance for prefill (attention layers at 3,7,...).
+4. Serving integration: llama-server front end on stage 0, groups formed from active slots.
+Pipeline is "optimized" when: decode per-node efficiency >= 0.85 of data-parallel at the same total sequences, single-user long
+prefill >= 3x one node, and outputs identical to one node.
+
+Expert parallelism (next): split each MoE layer's experts across the nodes of a group (each node 1/E of the experts, attention and
+shared parts replicated or tensor-split); per layer: router on every node, all-to-all of routed token rows over verbs, local
+experts, reduce back. Decode is HBM-bandwidth bound, so one user's token uses all nodes' bandwidth: target 2-3x one-node
+single-user decode. Cost: ~2 exchanges per MoE layer (~80 per token) at ~2.3 us IB latency, ~0.2-0.4 ms per token vs ~14 ms
+compute. Combines with the pipeline: stages across groups (capacity, many users), experts within a group (latency).
+First steps: (a) measure per-layer expert time split and routing skew on one node; (b) in-process emulation of a 4-way expert
+split (bitwise check vs whole model, like pipe-eval); (c) two-node verbs all-to-all microbenchmark at decode row sizes.
+
+Decision (user, 2026-12-24 08:14): order stays: pipeline optimization first, then expert parallelism. Context-parallel attention
+(splitting each user's KV/attention across a group, projected to matter for 50 tok/s/user at 256k) is noted, not scheduled.
+
+Status 2026-12-24 18:00: item 1 done (p021: 288.9 / 384.1 / 502.5 tok/s at 8 / 16 / 32 sequences, 0.83 / 0.86 / 0.86 of 4 separate
+nodes, no hash on either side; one graph per group LLAMA_GRAPH_CACHE, decode sends inline, stage-only weights ~6 GB per stage).
+Item 3 met at 32k (p016: 3.1x one node). Item 2 in test (p022, PIPE_CACHE). Then item 4 (llama-server on stage 0), then expert parallelism.
+
+Item 2 done (p022): 4 prompts of 16k tokens restored on 4 stages in 0.92 s against 30.9 s prefill, tokens and logits hashes identical;
+files lost on one node -> all prefilled, one damaged and one cut short -> only those two. Whole prompts only (no prefix match) and
+probably read from the page cache, not cold SSD.
+
+Item 4 design: llama-server on stage 0, the other stages run a worker (pipe-node's loop).
+- The server keeps its slots, HTTP, chat templates, tools, grammar and samplers. Its slots are divided into G groups (G = stages).
+- update_slots() per turn: take the oldest group on the ring, wait for its logits, post_decode() for its slots (sample, stream), then
+  pre_decode() builds that group's next batch and submits it. Each group has its own batch, so G batches are in flight. An idle group
+  is skipped; one active user means one batch in flight, as now.
+- Last stage returns the full logits of the output rows; stage 0 writes them into the context's output buffer, so
+  llama_get_logits_ith and the samplers work unchanged. p023 measures this and the sampling time on stage 0, which also computes.
+- Ring messages besides decode: seq_rm / seq_cp / checkpoint / cache save, probe, load (kinds 6-9 exist), in ring order, so a stage
+  sees them in the same order as stage 0.
+- KV: one stream per slot (-no-kvu; q148: unified is 44% slower at 16). Context shift, MTP and embeddings are off in the first version.
+Steps: (a) ring + worker out of pipe-node into a small library; (b) server with one group (correct, no overlap) against the
+single-node server's answers; (c) G groups; (d) per-stage cache with prefix match in place of the single-node SSD tier.

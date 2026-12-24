@@ -193,7 +193,7 @@ BENCH0="$B/bin/llama-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 1
 # dsZS: -lm none is bimodal (458-780 pp, 10-89 tg: the anonymous weights get swapped out, 14k-288k major faults);
 # -lm mlock is stable (767-771 pp, 88-89 tg, 1.2k-3k faults); mmap+mlock thrashes (28 GB RSS). mlock is the default.
 # dsZa: lock the KV cache too (decode d131k 138 -> 15.2 ms per token): CPU buffers >= 64 MiB (-lm mlock in common tools does this)
-BENCH="$BENCH0 -lm mlock"; export LLAMA_ARG_LOAD_MODE=mlock GGML_MLOCK_BUFFERS=${GGML_MLOCK_BUFFERS:-64}
+BENCH="$BENCH0 -lm mlock"; export LLAMA_ARG_LOAD_MODE=mlock GGML_MLOCK_BUFFERS=${GGML_MLOCK_BUFFERS:-64} LLAMA_BENCH_DEPTH_CACHE=${LLAMA_BENCH_DEPTH_CACHE:-0}
 # median of llama-bench's per-rep samples: medrun "<ENV=..>" <llama-bench args>
 medrun() { local cfg=$1; shift; echo "-- $cfg"; env $cfg timeout -s KILL 500 $BENCH "$@" -o jsonl 2>/dev/null | python3 -c "
 import sys, json, statistics as st
@@ -2617,6 +2617,84 @@ PYEOF
     tag=c1; run "P=32 logits=2 cuts 8,19,30" 4 8,19,30 2048 1024 PIPE_SEQS=32 PIPE_GROUPS=4 PIPE_HASH=0 PIPE_LOGITS=2
     rm -rf $D
   fi ;;
+dsZy2|dsZy3)
+  # dsZy3: the same at ~170k tokens (a ~4.3 GB state, 196k context nearly full): the direct save writes through the page cache
+  # while the model and context are locked; swap and dirty-page counters around the save
+  # Long prompts in the persistent SSD prompt cache: a state over the RAM limit (1 GiB, ~30k tokens) is written straight to an SSD
+  # file through a shared mapping (no heap copy) instead of being skipped. Launch 1: conversation L of ~100k tokens, then
+  # SIGTERM (the idle slot is saved at shutdown: should take the direct path). Launch 2: L + a follow-up (should restore
+  # ~100k tokens from the SSD instead of a full prefill), and the swap counters over both launches                      ~35 min
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
+  CH=340000; [ $PART = dsZy3 ] && CH=580000
+  D=/tmp/dszy2-$$; PC=$LLAMA_STAGE_DIR/pcache-direct; mkdir -p $D; rm -rf $PC; mkdir -p $PC
+  cat docs/*.md docs/*/*.md src/*.cpp src/*.h common/*.cpp ggml/src/*.c ggml/src/ggml-cpu/*.c ggml/src/ggml-cpu/*.cpp tools/server/*.cpp 2>/dev/null > $D/corpus.txt
+  port=18913
+  start() { (exec env GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 LLAMA_CACHE_DISK=$PC LLAMA_CACHE_DISK_MIB=65536 $B/bin/llama-server -m $M $PIN -lm mlock -c 196608 -b 2048 -ub 1024 --parallel 4 --cont-batching --kv-unified --cache-ram 1024 --ctx-checkpoints 4 --host 127.0.0.1 --port $port) > $1 2>&1 &
+    spid=$!; for t in $(seq 1 600); do curl -s 127.0.0.1:$port/health 2>/dev/null | grep -q ok && break; sleep 1; done; }
+  cat > $D/drv.py <<'PYEOF'
+import sys, json, time, urllib.request
+port, d, phase = sys.argv[1], sys.argv[2], sys.argv[3]
+corpus = open(f"{d}/corpus.txt", errors="ignore").read()
+def ask(tag, prompt, n=32):
+    body = json.dumps({"prompt": prompt, "n_predict": n, "temperature": 0, "cache_prompt": True}).encode()
+    t0 = time.time()
+    r = urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/completion", body, {"Content-Type": "application/json"}), timeout=3600)
+    j = json.loads(r.read()); tm = j.get("timings", {})
+    print("   %-10s prompt %6d (cached %6s) processed %6d in %7.2f s | wall %6.1f s" % (tag, j.get("tokens_evaluated", 0), tm.get("cache_n", "-"),
+          tm.get("prompt_n", 0), tm.get("prompt_ms", 0) / 1000, time.time() - t0), flush=True)
+    return j.get("content", "")
+L = "Read the following material and answer the question after it.\n\n" + corpus[:int(sys.argv[4])] + "\n\nQuestion 1: summarize.\nAnswer:"
+if phase == "1":
+    L += ask("L turn 1", L); open(f"{d}/L.txt", "w").write(L)
+else:
+    L = open(f"{d}/L.txt").read()
+    ask("L turn 2", L + "\n\nQuestion 2: what is missing?\nAnswer:")
+PYEOF
+  sw0=$(awk '/^pswpout /{print $2}' /proc/vmstat)
+  start $D/srv1.log; python3 $D/drv.py $port $D 1 $CH
+  sw1=$(awk '/^pswpout /{print $2}' /proc/vmstat); grep -E "^(MemFree|Dirty|SwapFree):" /proc/meminfo | tr -s ' ' | paste -sd' ' | sed 's/^/   before save: /'
+  kill -TERM $spid; wait $spid 2>/dev/null
+  echo "   pages swapped out during the shutdown save: $(( $(awk '/^pswpout /{print $2}' /proc/vmstat) - sw1 ))"
+  grep -E "straight to SSD|direct write|idle slot|exceeds cache size" $D/srv1.log | sed 's/^.*prompt cache/   srv1: prompt cache/' | head -n 4
+  ls -la $PC | grep -c "pc-.*\.bin" | sed 's/^/   files on SSD: /'
+  start $D/srv2.log; python3 $D/drv.py $port $D 2 $CH
+  kill -TERM $spid; wait $spid 2>/dev/null
+  grep -E "SSD tier opened|restored|hash" $D/srv2.log | head -n 4 | cut -c1-160 | sed 's/^/   srv2: /'
+  echo "   pages swapped out over both launches: $(( $(awk '/^pswpout /{print $2}' /proc/vmstat) - sw0 ))"
+  rm -rf $D $PC ;;
+dsZz11)
+  # Unified KV is the server default here, but p019 (pipe-node, P=16/32) had decode 1.4x / 1.9x slower with it. llama-batched-bench,
+  # split vs unified, 1 / 4 / 8 / 16 sequences of 2048 tokens                                                             ~20 min
+  BB="$B/bin/llama-batched-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto -c 36864 -b 2048 -ub 1024 -npp 2048 -ntg 64 -npl 1,4,8,16"
+  for kv in "-no-kvu" "-kvu"; do echo "== batched-bench $kv"; env GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1200 $BB $kv 2>&1 | grep -E "^\|" | sed 's/^/   /'; done ;;
+dsZz12)
+  # Exact top-k prefilter in the common sampler (p023: a sampler chain over the 248k vocabulary takes 0.75 ms per token, serial).
+  # llama-server, off / on: one user (same seed: same text) and 8 users at once (-no-kvu), 256 tokens each, top-k 40, temp 0.8  ~15 min
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
+  D=/tmp/dszz12-$$; mkdir -p $D; cat README.md docs/*.md 2>/dev/null | head -c 60000 > $D/c.txt; port=18914
+  cat > $D/drv.py <<'PYEOF'
+import sys, json, time, threading, hashlib, urllib.request
+port, d, lab = sys.argv[1:4]; c = open(f"{d}/c.txt", errors="ignore").read(); out = {}
+def ask(i, n=256):
+    b = json.dumps({"prompt": c[i * 5000:i * 5000 + 2000] + "\n\nSummary:", "n_predict": n, "temperature": 0.8, "top_k": 40, "seed": 7 + i, "ignore_eos": True, "cache_prompt": False}).encode()
+    j = json.loads(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/completion", b, {"Content-Type": "application/json"}), timeout=1200).read())
+    out[i] = (j["timings"]["predicted_n"], j["timings"]["predicted_ms"], j["content"])
+ask(9, 16)
+for r in range(2):
+    ask(0); n, ms, t = out[0]
+    print("   %s one user: %.2f ms per token, %.1f tok/s, text %s" % (lab, ms / n, n * 1000 / ms, hashlib.md5(t.encode()).hexdigest()[:12]), flush=True)
+th = [threading.Thread(target=ask, args=(i,)) for i in range(8)]
+[x.start() for x in th]; [x.join() for x in th]
+ms = sum(out[i][1] / out[i][0] for i in range(8)) / 8
+print("   %s 8 users: %.2f ms per token each, %.1f tok/s in total" % (lab, ms, 8000 / ms), flush=True)
+PYEOF
+  for f in 0 1; do
+    (exec env LLAMA_TOPK_PREFILTER=$f GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 $B/bin/llama-server -m $M $PIN -lm mlock -c 16384 -b 2048 -ub 1024 --parallel 8 --cont-batching -no-kvu --cache-ram 0 --host 127.0.0.1 --port $port) > $D/srv$f.log 2>&1 &
+    spid=$!; for t in $(seq 1 600); do curl -s 127.0.0.1:$port/health 2>/dev/null | grep -q ok && break; sleep 1; done
+    timeout 900 python3 $D/drv.py $port $D "prefilter=$f" || tail -n 5 $D/srv$f.log | cut -c1-200
+    kill -TERM $spid; wait $spid 2>/dev/null
+  done
+  rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

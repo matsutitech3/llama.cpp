@@ -122,6 +122,13 @@ struct server_prompt_cache {
 
     server_prompt_cache_state * alloc(const server_prompt & prompt, size_t state_size_main, size_t state_size_drft);
 
+    // a64fx fork: a state larger than the RAM limit goes straight to a persistent SSD file (written through a shared mapping of
+    // the file, so no heap copy of it exists), instead of being skipped. Returns false where that is not possible (no
+    // persistent SSD tier, media or LoRA prompt, too big for the SSD limit, I/O error); the caller then skips it as before
+    bool save_direct(const server_prompt & prompt, llama_context * ctx_tgt, llama_context * ctx_dft, int32_t id_slot,
+                     size_t state_size_main, size_t state_size_drft);
+    bool direct_wanted(size_t state_size) const { return limit_size > 0 && state_size > limit_size && disk_persist && disk_fp != 0 && !disk_dir.empty(); }
+
     // the cached state that is a better starting point than `prompt` for `tokens_new`, states.end() if none
     // lcp: the common prefix of that state with `tokens_new`
     // lora_new: the lora config of the new prompt, the states made with another config are skipped

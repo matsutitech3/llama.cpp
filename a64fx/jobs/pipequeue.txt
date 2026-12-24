@@ -9,3 +9,16 @@ p007 dsP3@2+50
 p008 dsP4@2+40
 p009 dsP4b@2+30
 p010 dsP4@2+50
+p011 dsP4c@4+60
+p012 dsP4d@4+40
+p013 dsP4e@4+75
+p014 dsP4f@4+80
+p015 dsP4g@4+80
+p016 dsP4h@4+45
+p017 dsP4i@4+60
+p018 dsP4j@4+45
+p019 dsP4k@4+40
+p020 dsP4l@4+45
+p021 dsP4m@4+35
+p022 dsP4n@4+25
+p023 dsP4o@4+25
