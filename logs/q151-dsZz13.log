@@ -1,0 +1,26 @@
+== node fx22.cloud.r-ccs.riken.jp part dsZz13 commit 1b33928 serve.sh: READY only when the server answers; a new booking replaces the
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx22-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_07:53:20 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-17_08:35:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-301537c7-770a8b080-6b23202d-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 662854 s ago)
+== stage: untimed load took 42 s
+   proxy variables: 0; earlier server logs:
+   after 2 s: ready 0
+   == log of serve.sh
+   | 00:01:36 server started, waiting for it on fe80::2ed4:44ff:fece:8b33:28081
+   | 0.00.003.246 I srv  llama_server: initializing ...
+   | 0.00.010.664 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+   | 0.00.015.814 E srv         start: couldn't bind HTTP server socket, hostname: fe80::2ed4:44ff:fece:8b33, port: 28081
+   | 0.00.015.823 I srv    operator(): operator(): cleaning up before exit...
+   | 0.00.015.914 E srv  server_run_i: exiting due to HTTP server error
+   | server exited during load; see /home/users/satoshi.matsuoka/dszz13-188575/log
+   |    ...
+   | 00:01:36 server started, waiting for it on fe80::2ed4:44ff:fece:8b33:28081
+   | 0.00.003.246 I srv  llama_server: initializing ...
+   | 0.00.010.664 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+   | 0.00.015.814 E srv         start: couldn't bind HTTP server socket, hostname: fe80::2ed4:44ff:fece:8b33, port: 28081
+   | 0.00.015.823 I srv    operator(): operator(): cleaning up before exit...
+   | 0.00.015.914 E srv  server_run_i: exiting due to HTTP server error
+   | server exited during load; see /home/users/satoshi.matsuoka/dszz13-188575/log
+== done
