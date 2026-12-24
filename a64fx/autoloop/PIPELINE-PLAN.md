@@ -110,3 +110,7 @@ split (bitwise check vs whole model, like pipe-eval); (c) two-node verbs all-to-
 
 Decision (user, 2026-12-24 08:14): order stays: pipeline optimization first, then expert parallelism. Context-parallel attention
 (splitting each user's KV/attention across a group, projected to matter for 50 tok/s/user at 256k) is noted, not scheduled.
+
+Status 2026-12-24 18:00: item 1 done (p021: 288.9 / 384.1 / 502.5 tok/s at 8 / 16 / 32 sequences, 0.83 / 0.86 / 0.86 of 4 separate
+nodes, no hash on either side; one graph per group LLAMA_GRAPH_CACHE, decode sends inline, stage-only weights ~6 GB per stage).
+Item 3 met at 32k (p016: 3.1x one node). Item 2 in test (p022, PIPE_CACHE). Then item 4 (llama-server on stage 0), then expert parallelism.
