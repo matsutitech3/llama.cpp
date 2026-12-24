@@ -258,6 +258,8 @@ int main(int argc, char ** argv) {
     const int port = getenv("PIPE_PORT") ? atoi(getenv("PIPE_PORT")) : 29400;
     const bool first = s == 0, last = s == S - 1;
 
+    // groups of sequences alternate on a stage: keep a graph for each (p020: a rebuild costs 4.5 ms per 4-token call on 40 layers)
+    setenv("LLAMA_GRAPH_CACHE", "8", 0);
     llama_backend_init();
     llama_model_params mp = llama_model_default_params();
     // a stage holds only its own layers' weights (p015: every stage loaded and repacked all 40 layers, so P=16 and P=32 ran

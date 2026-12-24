@@ -2516,6 +2516,46 @@ PYEOF
     for r in 1 2; do for ch in 1024 512; do tag=u$ch; run "one user 32k chunk $ch run $r" 4 10,20,31 32768 $ch PIPE_SEQS=1; done; done
     rm -rf $D
   fi ;;
+dsP4m)
+  # One allocated graph per group of sequences (LLAMA_GRAPH_CACHE, 8 in pipe-node). p020: a rebuild costs 4.5 ms per 4-token call on
+  # one node, and with 4 groups every call rebuilt. Cache off / on: tokens and logits hashes must match; then without the hash
+  # for speed, against separate nodes also without the hash                                                        ~20 min
+  if [ -x $B/pipe-node ]; then
+    D=$HOME/dsp4m-$$; mkdir -p $D
+    cat README.md docs/*.md 2>/dev/null | head -c 40000 > $D/p.txt
+    H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}; echo "   hosts $H"
+    cat > $D/st.py <<'PYEOF'
+import sys, re, collections
+st = collections.defaultdict(list); ru = {}
+for l in open(sys.argv[1]):
+    m = re.match(r"DSTEP stage (\d+) seq (\d+) step (\d+): prep ([\d.]+) compute ([\d.]+) out ([\d.]+) at ([\d.]+)", l)
+    if m and int(m.group(3)) >= 8: st[int(m.group(1))].append(tuple(float(x) for x in m.groups()[3:]))
+    m = re.match(r"REUSE stage (\d+): graphs reused (\d+)", l)
+    if m: ru[int(m.group(1))] = int(m.group(2))
+for s, v in sorted(st.items()):
+    c = sorted(x[1] for x in v); at = sorted(x[3] for x in v); per = (at[-1] - at[0]) / max(1, len(at) - 1)
+    m2 = c[len(c) // 2]; slow = [(round(x[1]), i) for i, x in enumerate(v) if x[1] > 2 * m2]
+    if slow: print("      s%d median %.2f, %d of %d steps over twice that: (ms, step) %s" % (s, m2, len(slow), len(v), slow[:6]))
+    print("      s%d prep %.2f compute mean %.2f p90 %.2f out %.2f | period %.2f | reused %s" % (s, sum(x[0] for x in v) / len(v),
+          sum(c) / len(c), c[int(0.9 * (len(c) - 1))], sum(x[2] for x in v) / len(v), per, ru.get(s)))
+PYEOF
+    run() {  # label, nodes, cuts, n_prompt, chunk, env...
+      local lab=$1 nn=$2 cu=$3 np=$4 ch=$5; shift 5; local w="-N $nn"; [ $nn = 1 ] && w="-N 1 -w $H1"
+      srun $w --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_LOG=2 PIPE_LINK=verbs PIPE_HOSTS=$H "$@" timeout -s KILL 400 $B/pipe-node $M $cu $np 64 48 $ch $D/p.txt > $D/o 2> $D/e
+      local rc=$?; grep RESULT $D/o | sed "s/^/   $lab: /"
+      grep -q RESULT $D/o || { echo "   $lab: no result, exit $rc"; grep -v "STEP" $D/e | tail -n 4 | cut -c1-200 | sed 's/^/      err: /'; }
+      python3 $D/st.py $D/e; grep "^FAULTS" $D/e | sort | sed "s/^/      /"; grep TOK $D/o | awk '{print $2,$3,$4,$5}' | sort -k1,1n -k2,2n > $D/t.$tag
+    }
+    for c in 0 8; do tag=o$c; run "one node P=16 G=4 cache=$c" 1 - 2048 1024 PIPE_SEQS=16 PIPE_GROUPS=4 LLAMA_GRAPH_CACHE=$c; done
+    cmp -s $D/t.o0 $D/t.o8 && echo "      tokens and hashes IDENTICAL ($(wc -l < $D/t.o8) lines)" || echo "      TOKENS/HASHES DIFFER"
+    for P in 8 16 32; do
+      for c in 0 8; do tag=c$P$c; run "P=$P cache=$c" 4 10,20,31 2048 1024 PIPE_SEQS=$P PIPE_GROUPS=4 LLAMA_GRAPH_CACHE=$c; done
+      cmp -s $D/t.c${P}0 $D/t.c${P}8 && echo "      tokens and hashes IDENTICAL ($(wc -l < $D/t.c${P}8) lines)" || echo "      TOKENS/HASHES DIFFER"
+      tag=n$P; run "P=$P cache=8 no hash" 4 10,20,31 2048 1024 PIPE_SEQS=$P PIPE_GROUPS=4 PIPE_HASH=0
+    done
+    for P in 2 4 8; do tag=d$P; run "separate node P=$P one call, no hash" 1 - 2048 1024 PIPE_SEQS=$P PIPE_GROUPS=1 PIPE_HASH=0; done
+    rm -rf $D
+  fi ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

@@ -411,6 +411,26 @@ private:
 
     ggml_backend_sched_ptr sched;
 
+    // LLAMA_GRAPH_CACHE=N: N small decode graphs (up to 64 tokens) kept allocated, each with its own scheduler, so that batches
+    // alternating between groups of sequences reuse their graphs. A slot in use is swapped into sched / gf_res_prev, so the rest
+    // of the context sees one current scheduler as before; graph_cache_restore() puts the main one back
+    struct graph_cache_slot {
+        ggml_backend_sched_ptr sched;
+        std::unique_ptr<llm_graph_result> res;
+        bool     active = false;   // res holds a graph allocated on sched
+        int64_t  key    = -1;      // first sequence and token count of the graph
+        uint64_t used   = 0;
+    };
+    std::vector<graph_cache_slot> graph_cache;
+    int      graph_cache_cur = -1;     // slot swapped in, -1: none
+    int      graph_cache_out = 0;      // which gf_res_prev it replaced
+    uint64_t graph_cache_clock = 0;
+    llm_graph_result * graph_cache_main_active = nullptr;
+
+    void graph_cache_restore();
+    void graph_cache_clear();
+    void graph_cache_select(const llama_ubatch & ubatch, llm_graph_type gtype, llama_memory_context_i * mctx);
+
     sched_params sched_params_cur;
 
     bool sched_need_reserve = true;
