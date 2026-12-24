@@ -17,6 +17,7 @@ stop)   scancel -u "$USER" -n $NAME; scancel -u "$USER" -n $BOOK -t R; scancel -
 status) squeue -u "$USER" -n $NAME,$BOOK -o '%.10i %.10j %.10T %.10M %.10l %.20S %R'; grep -v -i "key\|Bearer" "$INFO" 2>/dev/null | head -n 3 ;;
 book)
   T0=$(date -d "$2" +%s) && T1=$(date -d "$3" +%s) && [ $T1 -gt $T0 ] && [ $T1 -gt "$(date +%s)" ] || { echo "book: bad times" >&2; exit 1; }
+  scancel -u "$USER" -n $BOOK -t PD   # a new booking replaces one that has not started
   SERVE_UNTIL=$T1 PORT=28080 sbatch --parsable -J $BOOK --begin="$2" -t $(((T1 - T0) / 60 + 10)) "$HOME/llama-sdot/a64fx/jobs/serve.sh" ;;
 start)
   H=${2:-8}; J=$(job)

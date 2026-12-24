@@ -48,7 +48,7 @@ mkdir -p "$SD/full" "$SD/srvbin" "$SD/pcache"
 rm -f "$SD"/pcache/llama-pc-*.bin 2>/dev/null   # per-process files of an earlier run; persistent pc-*.bin files stay (LLAMA_CACHE_DISK_PERSIST)
 export LLAMA_CACHE_DISK=$SD/pcache LLAMA_CACHE_DISK_MIB=$CDISK
 ML=$SD/full/$(basename "$M")
-if [ "$(stat -c %s "$M")" != "$(stat -c %s "$ML" 2>/dev/null)" ]; then echo "staging model"; cp "$M" "$ML.tmp" && mv "$ML.tmp" "$ML"; fi
+if [ "$(stat -c %s "$M")" != "$(stat -c %s "$ML" 2>/dev/null)" ]; then echo "$(date +%T) staging model"; cp "$M" "$ML.tmp" && mv "$ML.tmp" "$ML"; fi
 # private copy of the binaries: a loop build job may rewrite build-sdot while the server runs
 cp -f "$B"/bin/llama-server "$B"/bin/*.so* "$SD/srvbin/" 2>/dev/null; cp -f "$B"/lib/*.so* "$SD/srvbin/" 2>/dev/null
 [ -x "$SD/srvbin/llama-server" ] || { echo "no llama-server in $B/bin" | tee -a "$INFO"; exit 1; }
@@ -65,11 +65,14 @@ launch() {
 PID=$!
 }
 launch
-for i in $(seq 1 600); do
-  curl -s -o /dev/null -w '%{http_code}' "http://$ADDR:$PORT/health" 2>/dev/null | grep -q 200 && break
+echo "$(date +%T) server started, waiting for it on $ADDR:$PORT"; HC=""
+for i in $(seq 1 1500); do
+  HC=$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' "http://$ADDR:$PORT/health" 2>/dev/null); [ "$HC" = 200 ] && break
   kill -0 $PID 2>/dev/null || { echo "server exited during load; see $LOG" | tee -a "$INFO"; exit 1; }
   sleep 1
 done
+[ "$HC" = 200 ] || { echo "server does not answer (HTTP $HC); see $LOG" | tee -a "$INFO"; kill $PID; exit 1; }
+echo "$(date +%T) ready"
 END=$(date -d "+$MIN min" '+%H:%M'); [ -z "${SERVE_UNTIL:-}" ] || END=$(date -d "@$SERVE_UNTIL" '+%H:%M')
 cat > "$INFO" <<EOF
 llama-server READY on $NODE ($ADDR:$PORT), job ${SLURM_JOB_ID:-?}, until about $END (scancel -n srv-qwen4 to stop)
