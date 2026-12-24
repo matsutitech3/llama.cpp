@@ -19,7 +19,10 @@ start)
     LM=$(echo "$L" | awk '{ if ($0 !~ /[0-9]/) { print 0; exit } d = 0; t = $0; if (split($0, a, "-") == 2) { d = a[1]; t = a[2] } n = split(t, b, ":")
          if (n == 3) m = b[1] * 60 + b[2]; else if (n == 2) m = b[1]; else m = b[1]; print d * 1440 + m }')
     if [ "${LM:-0}" -gt 0 ] && [ $((MIN + 15)) -gt "$LM" ]; then MIN=$((LM - 15)); echo "partition limit $L: serving $MIN minutes" >&2; fi
-    J=$(SERVE_MIN=$MIN PORT=28080 sbatch --parsable -t $((MIN + 15)) "$HOME/llama-sdot/a64fx/jobs/serve.sh") || { echo "sbatch failed" >&2; exit 1; }
+    # a build job of the loop may be rewriting the binaries that serve.sh copies: start after it
+    BLD=$(squeue -h -u "$USER" -n sdot-build -t PD,CF,R -o '%i' | paste -sd:); DEP=""
+    [ -z "$BLD" ] || { DEP="--dependency=afterany:$BLD"; echo "a build is under way (job $BLD); the server starts after it" >&2; }
+    J=$(SERVE_MIN=$MIN PORT=28080 sbatch --parsable $DEP -t $((MIN + 15)) "$HOME/llama-sdot/a64fx/jobs/serve.sh") || { echo "sbatch failed" >&2; exit 1; }
     J=${J%%;*}; echo "submitted job $J for $MIN minutes" >&2
   fi
   last=""
