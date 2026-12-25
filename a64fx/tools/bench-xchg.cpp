@@ -26,7 +26,7 @@ int main(int argc, char ** argv) {
     for (int q = 0; q < me; q++) { fds[q] = connect_to(hosts[q], port + q); send_all(fds[q], &me, 4); }
     for (int k = me + 1; k < E; k++) { const int f = accept(lfd, nullptr, nullptr); tune(f); int q; recv_all(f, &q, 4); fds[q] = f; }
     for (int q = 0; q < E; q++) if (q != me) {
-        ibv_qp_init_attr qa{}; qa.send_cq = cq; qa.recv_cq = cq; qa.qp_type = IBV_QPT_RC; qa.cap.max_send_wr = 128; qa.cap.max_recv_wr = 1; qa.cap.max_send_sge = 1; qa.cap.max_recv_sge = 1; qa.cap.max_inline_data = 16;
+        ibv_qp_init_attr qa{}; qa.send_cq = cq; qa.recv_cq = cq; qa.qp_type = IBV_QPT_RC; qa.cap.max_send_wr = 256; qa.cap.max_recv_wr = 1; qa.cap.max_send_sge = 1; qa.cap.max_recv_sge = 1; qa.cap.max_inline_data = 16;
         ibv_qp * qp = ibv_create_qp(pd, &qa); if (!qp) { fprintf(stderr, "create_qp failed\n"); return 1; }
         ibv_qp_attr a{}; a.qp_state = IBV_QPS_INIT; a.port_num = 1; a.qp_access_flags = IBV_ACCESS_REMOTE_WRITE;
         if (ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_PKEY_INDEX | IBV_QP_PORT | IBV_QP_ACCESS_FLAGS)) return 1;
@@ -47,12 +47,13 @@ int main(int argc, char ** argv) {
             w1.sg_list = &s1; w1.num_sge = 1; w1.opcode = IBV_WR_RDMA_WRITE; w1.wr.rdma.remote_addr = pr[q].addr; w1.wr.rdma.rkey = pr[q].rkey; w1.next = &w2;
             w2.sg_list = &s2; w2.num_sge = 1; w2.opcode = IBV_WR_RDMA_WRITE; w2.wr.rdma.remote_addr = pr[q].addr + SLOT - 64; w2.wr.rdma.rkey = pr[q].rkey; w2.send_flags = IBV_SEND_INLINE;
             if (seq % 16 == 0) { w2.send_flags |= IBV_SEND_SIGNALED; out++; }
-            if (ibv_post_send(pr[q].qp, &w1, &bad)) { fprintf(stderr, "post_send failed\n"); exit(1); }
+            if (const int rc = ibv_post_send(pr[q].qp, &w1, &bad)) { fprintf(stderr, "post_send failed: %s\n", strerror(rc)); exit(1); }
         }
         for (int q = 0; q < E; q++) if (q != me) while (*flag(q) < seq) { }
         __atomic_thread_fence(__ATOMIC_ACQUIRE);
         if (add) { const size_t n = B / 4; float * d = sum.data(); memcpy(d, mine, B); for (int q = 0; q < E; q++) if (q != me) { const float * x = (const float *) (buf + SLOT * q); for (size_t i = 0; i < n; i++) d[i] += x[i]; } }
-        ibv_wc wc[16]; while (out > 4 * E) { const int r = ibv_poll_cq(cq, 16, wc); for (int i = 0; i < r; i++) if (wc[i].status != IBV_WC_SUCCESS) { fprintf(stderr, "completion: %s\n", ibv_wc_status_str(wc[i].status)); exit(1); } out -= r; }
+        ibv_wc wc[16]; while (out > E - 1) {   // at most two rounds of signals open: 3 x 32 requests of the 256 a queue holds
+            const int r = ibv_poll_cq(cq, 16, wc); for (int i = 0; i < r; i++) if (wc[i].status != IBV_WC_SUCCESS) { fprintf(stderr, "completion: %s\n", ibv_wc_status_str(wc[i].status)); exit(1); } out -= r; }
     };
     for (size_t B : { 64, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 262144 }) for (int add = 0; add < 2; add++) {
         for (size_t i = 0; i < B / 4; i++) mine[i] = (float) (me + 1);

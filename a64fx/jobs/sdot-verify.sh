@@ -2612,6 +2612,13 @@ dsP4p|dsP4q)
     up g1 && timeout -s KILL 500 python3 $PT bench http://$H1:18080 $D/text 2048 $US | sed "s/^/   g1: /"; down g1
   fi
   rm -rf $D ;;
+dsP5e)
+  # p039: the batch sizes differ from the first forced step on, whichever engine is off. Is it one path that is less exact, or do 8-bit
+  # activations turn any change of the input into the same noise? One token per batch, the rotary base times 1 + 1e-6 and 1 + 1e-4  ~8 min
+  if [ -x $B/batch-nll ]; then
+    D=$HOME/dsp5e-$$; mkdir -p $D; cat docs/*.md README.md 2>/dev/null | head -c 60000 > $D/p.txt
+    GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $B/batch-nll $M $D/p.txt 512 256 48 2>&1 | grep -E "^(NLL|PAIR|rotary)|fail|short" | sed 's/^/   /'; rm -rf $D
+  fi ;;
 dsP5c)
   # Expert parallelism, step (c): the cost of one exchange between 2 and 4 nodes (RDMA write + flag, one thread spinning)     ~3 min
   if [ -x $B/bench-xchg ]; then

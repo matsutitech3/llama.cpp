@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -27,6 +28,11 @@ int main(int argc, char ** argv) {
     llama_context_params cp = llama_context_default_params();
     cp.n_ctx = P * (np + ns + 16); cp.n_batch = cp.n_ubatch = 512; cp.n_threads = cp.n_threads_batch = th; cp.n_seq_max = P; cp.kv_unified = false;
     llama_context * ctx = llama_init_from_model(model, cp); if (!ctx) return 1;
+    // how far does a change of the input by 1e-6 or 1e-4 go, always one token per batch? The rotary base times 1 + eps
+    double base = 0; char key[128], val[128];
+    for (int i = 0; i < llama_model_meta_count(model); i++) if (llama_model_meta_key_by_index(model, i, key, sizeof key) > 0 && strstr(key, ".rope.freq_base") && !strstr(key, "swa") && llama_model_meta_val_str_by_index(model, i, val, sizeof val) > 0) base = atof(val);
+    printf("rotary base %g\n", base);
+    llama_context * const ctx0 = ctx;
     llama_batch_ext * b = llama_batch_ext_init(ctx);
     auto add = [&](int q, int i, bool out) {
         const int idx = llama_batch_ext_add_token(b, q, t[q * (np + ns + 1) + i]); const llama_pos p = i;
@@ -36,7 +42,15 @@ int main(int argc, char ** argv) {
     std::vector<double> ref; std::vector<int> top_ref; std::vector<std::pair<int, std::vector<double>>> all;
     std::vector<std::vector<float>> first_l;   // all logits of the first forced step, per run
    
-    for (int m : { 1, 1, 2, 4, 8 }) {   // 1 twice: the run to run difference
+    for (int mm : { 1, 1, 2, 4, 8, -6, -4 }) {   // 1 twice: the run to run difference; -6, -4: one per batch, the base times 1 + 1e-6, 1 + 1e-4
+        const int m = std::max(1, mm);
+        if (mm < 0) {
+            if (base == 0) break;
+            if (ctx != ctx0) llama_free(ctx);
+            llama_context_params c2 = cp; c2.rope_freq_base = (float) (base * (1 + std::pow(10.0, mm)));
+            if (!(ctx = llama_init_from_model(model, c2))) return 1;
+            llama_batch_ext_free(b); b = llama_batch_ext_init(ctx);
+        }
         llama_memory_clear(llama_get_memory(ctx), true);
         for (int q = 0; q < P; q++) for (int i = 0; i < np; i += 512) { llama_batch_ext_clear(b); for (int j = i; j < std::min(np, i + 512); j++) add(q, j, j == np - 1); run(); }
         std::vector<double> lp((size_t) P * ns); std::vector<int> top((size_t) P * ns);
@@ -56,9 +70,9 @@ int main(int argc, char ** argv) {
         for (size_t i = 0; i < lp.size(); i++) { nll -= lp[i]; const double x = lp[i] - ref[i]; d += x; d2 += x * x; same += top[i] == top_ref[i]; }
         const double n = (double) lp.size(), md = d / n, se = std::sqrt(std::max(0.0, d2 / n - md * md) / n);
         printf("NLL %d per batch%s: %.5f per token, difference to 1 per batch %+.5f +- %.5f (standard error), rms %.4f, same first choice %.2f%%\n",
-               m, first ? "" : m == 1 ? " again" : "", nll / n, -md, se, std::sqrt(d2 / n), 100.0 * same / n);
+               m, first ? "" : mm == -6 ? ", input changed by 1e-6" : mm == -4 ? ", input changed by 1e-4" : m == 1 ? " again" : "", nll / n, -md, se, std::sqrt(d2 / n), 100.0 * same / n);
         fflush(stdout);
-        all.push_back({ m, lp });
+        all.push_back({ mm, lp });
     }
     // where the difference comes from: between which batch sizes, from the first step on (same memory, one decode) or growing
     for (size_t x = 1; x < all.size(); x++) for (size_t y = x + 1; y < all.size(); y++) {
@@ -68,6 +82,6 @@ int main(int argc, char ** argv) {
         printf("PAIR %d and %d per batch: rms log p difference at step 0 / 1-15 / 16-127 / 128+: %.4f %.4f %.4f %.4f; logits of step 0: relative rms %.2e\n", all[x].first, all[y].first,
                std::sqrt(r[0] / std::max(1, c[0])), std::sqrt(r[1] / std::max(1, c[1])), std::sqrt(r[2] / std::max(1, c[2])), std::sqrt(r[3] / std::max(1, c[3])), std::sqrt(e / w));
     }
-    llama_batch_ext_free(b); llama_free(ctx); llama_model_free(model);
+    llama_batch_ext_free(b); if (ctx != ctx0) llama_free(ctx); llama_free(ctx0); llama_model_free(model);
     return 0;
 }
