@@ -1,0 +1,83 @@
+== node fx11.cloud.r-ccs.riken.jp part dsP4z commit e7d51328f Pipeline: cached prompts on every stage's SSD across launches, checkpo
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx11-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-14_22:23:49 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 965726 s ago)
+== stage: untimed load took 43 s
+   hosts fx11,fx12,fx13,fx14
+   first: ready after 16 s
+   chat 0 turn 1:       0 tokens reused, 153448 read in   83.80 s, decode  63.8 tok/s,   85.61 s in all
+   chat 1 turn 1:       0 tokens reused,  31521 read in   17.12 s, decode  74.3 tok/s,   19.02 s in all
+   chat 2 turn 1:       0 tokens reused,   4517 read in    3.00 s, decode  77.1 tok/s,    4.48 s in all
+   first: ended after 4 s
+      0: pipeline: 0 of 0 cached prompts of earlier launches are whole on all stages
+      0: srv     disk_open: prompt cache: SSD tier opened 0 entries (0 tokens, 0 MiB) from earlier launches; removed 0 interrupted writes, 0 damaged files; 0 files of another model or config left alone
+      0: srv   save_direct:  - prompt cache: 153543 tokens (824.9 MiB) written straight to SSD, 0.44 s before the device is done (825 MiB on SSD)
+      0: srv   save_direct:  - prompt cache: 31616 tokens (223.9 MiB) written straight to SSD, 0.12 s before the device is done (1049 MiB on SSD)
+      0: srv   save_direct:  - prompt cache: 4612 tokens (90.9 MiB) written straight to SSD, 0.04 s before the device is done (1140 MiB on SSD)
+      0: srv  server_promp: prompt cache SSD tier: /tmp/satoshi.matsuoka/llama-stage/pcache-dsp4z, limit 65536 MiB, persistent (kept across launches after disk_open)
+      1: pipeline: stage 1 SSD: 3 cached prompts saved (1.68 GB, 0.85 s of the stage), 0 restored (0.00 GB, 0.00 s), 0 over the limit, 3 files left
+      1: pipeline: stage 1: SSD tier /tmp/satoshi.matsuoka/llama-stage/pcache-dsp4z, 0 cached prompts (0 MiB) of earlier launches, limit 65536 MiB
+      2: pipeline: stage 2 SSD: 3 cached prompts saved (1.68 GB, 0.87 s of the stage), 0 restored (0.00 GB, 0.00 s), 0 over the limit, 3 files left
+      2: pipeline: stage 2: SSD tier /tmp/satoshi.matsuoka/llama-stage/pcache-dsp4z, 0 cached prompts (0 MiB) of earlier launches, limit 65536 MiB
+      3: pipeline: stage 3 SSD: 3 cached prompts saved (1.14 GB, 0.64 s of the stage), 0 restored (0.00 GB, 0.00 s), 0 over the limit, 3 files left
+      3: pipeline: stage 3: SSD tier /tmp/satoshi.matsuoka/llama-stage/pcache-dsp4z, 0 cached prompts (0 MiB) of earlier launches, limit 65536 MiB
+      fx11: 3 files, 1141 MiB
+      fx14: 3 files, 1087 MiB
+      fx12: 3 files, 1600 MiB
+      fx13: 3 files, 1600 MiB
+   again: ready after 15 s
+   again: chat 0 turn 2:  153444 tokens reused,     30 read in    0.56 s, decode  64.7 tok/s,    4.21 s in all
+   again: chat 1 turn 2:   31517 tokens reused,     73 read in    1.81 s, decode  75.0 tok/s,    4.23 s in all
+   again: chat 2 turn 2:    4513 tokens reused,     61 read in    0.77 s, decode  77.9 tok/s,    2.43 s in all
+   again: ended after 3 s
+      0: pipeline: 3 of 3 cached prompts of earlier launches are whole on all stages
+      0: srv          load: slot 0: prompt cache restored 153543 tokens (824.9 MiB) from SSD in 1.86 s
+      0: srv          load: slot 1: prompt cache restored 31616 tokens (223.9 MiB) from SSD in 0.51 s
+      0: srv          load: slot 2: prompt cache restored 4612 tokens (90.9 MiB) from SSD in 0.16 s
+      0: srv     disk_open: prompt cache: SSD tier opened 3 entries (189771 tokens, 1140 MiB) from earlier launches; removed 0 interrupted writes, 0 damaged files; 0 files of another model or config left alone
+      0: srv   save_direct:  - prompt cache: 153569 tokens (842.0 MiB) written straight to SSD, 0.45 s before the device is done (1982 MiB on SSD)
+      0: srv   save_direct:  - prompt cache: 31685 tokens (241.3 MiB) written straight to SSD, 0.14 s before the device is done (2223 MiB on SSD)
+      0: srv   save_direct:  - prompt cache: 4669 tokens (108.2 MiB) written straight to SSD, 0.05 s before the device is done (2331 MiB on SSD)
+      0: srv  server_promp: prompt cache SSD tier: /tmp/satoshi.matsuoka/llama-stage/pcache-dsp4z, limit 65536 MiB, persistent (kept across launches after disk_open)
+      1: pipeline: stage 1 SSD: 3 cached prompts saved (1.73 GB, 0.86 s of the stage), 3 restored (1.68 GB, 1.71 s), 0 over the limit, 6 files left
+      1: pipeline: stage 1: SSD tier /tmp/satoshi.matsuoka/llama-stage/pcache-dsp4z, 3 cached prompts (1600 MiB) of earlier launches, limit 65536 MiB
+      2: pipeline: stage 2 SSD: 3 cached prompts saved (1.73 GB, 0.95 s of the stage), 3 restored (1.68 GB, 1.72 s), 0 over the limit, 6 files left
+      2: pipeline: stage 2: SSD tier /tmp/satoshi.matsuoka/llama-stage/pcache-dsp4z, 3 cached prompts (1600 MiB) of earlier launches, limit 65536 MiB
+      3: pipeline: stage 3 SSD: 3 cached prompts saved (1.18 GB, 0.66 s of the stage), 3 restored (1.14 GB, 1.40 s), 0 over the limit, 6 files left
+      3: pipeline: stage 3: SSD tier /tmp/satoshi.matsuoka/llama-stage/pcache-dsp4z, 3 cached prompts (1086 MiB) of earlier launches, limit 65536 MiB
+   nocache: ready after 16 s
+   no cache: chat 0 turn 2:       0 tokens reused, 153474 read in   84.18 s, decode  64.3 tok/s,   85.97 s in all
+   no cache: chat 1 turn 2:       0 tokens reused,  31590 read in   16.87 s, decode  74.5 tok/s,   18.47 s in all
+   no cache: chat 2 turn 2:       0 tokens reused,   4574 read in    2.93 s, decode  77.5 tok/s,    4.31 s in all
+   nocache: ended after 3 s
+   chat 0: second answer the same for 201 of 405 characters
+   chat 1: second answer the same
+   chat 2: second answer the same for 106 of 354 characters
+   oneslot: ready after 15 s
+   one slot: chat 0 turn 1:       0 tokens reused, 153448 read in   83.78 s, decode  63.3 tok/s,   85.59 s in all
+   one slot: chat 1 turn 1:      13 tokens reused,  31508 read in   18.17 s, decode  75.8 tok/s,   20.01 s in all
+   one slot: chat 2 turn 1:      13 tokens reused,   4504 read in    3.28 s, decode  78.5 tok/s,    4.68 s in all
+   one slot: chat 0 turn 2:  153444 tokens reused,     30 read in    0.31 s, decode  65.5 tok/s,    3.15 s in all
+   one slot: chat 1 turn 2:   31517 tokens reused,     73 read in    0.28 s, decode  76.1 tok/s,    4.02 s in all
+   one slot: chat 2 turn 2:    4513 tokens reused,     61 read in    0.28 s, decode  78.7 tok/s,    2.30 s in all
+   oneslot: ended after 2 s
+      0: pipeline: 0 of 0 cached prompts of earlier launches are whole on all stages
+      0: srv          load: slot 0: prompt cache restored 153543 tokens (824.9 MiB) from SSD in 1.01 s
+      0: srv          load: slot 0: prompt cache restored 31616 tokens (223.9 MiB) from SSD in 1.92 s
+      0: srv          load: slot 0: prompt cache restored 4612 tokens (90.9 MiB) from SSD in 0.61 s
+      0: srv     disk_open: prompt cache: SSD tier opened 0 entries (0 tokens, 0 MiB) from earlier launches; removed 0 interrupted writes, 0 damaged files; 0 files of another model or config left alone
+      0: srv   save_direct:  - prompt cache: 153543 tokens (824.9 MiB) written straight to SSD, 0.41 s before the device is done (825 MiB on SSD)
+      0: srv   save_direct:  - prompt cache: 153569 tokens (842.0 MiB) written straight to SSD, 0.39 s before the device is done (1982 MiB on SSD)
+      0: srv   save_direct:  - prompt cache: 31616 tokens (223.9 MiB) written straight to SSD, 0.14 s before the device is done (1049 MiB on SSD)
+      0: srv   save_direct:  - prompt cache: 31685 tokens (241.3 MiB) written straight to SSD, 0.14 s before the device is done (2223 MiB on SSD)
+      0: srv   save_direct:  - prompt cache: 4612 tokens (90.9 MiB) written straight to SSD, 0.04 s before the device is done (1140 MiB on SSD)
+      0: srv   save_direct:  - prompt cache: 4669 tokens (108.2 MiB) written straight to SSD, 0.05 s before the device is done (2331 MiB on SSD)
+      0: srv  server_promp: prompt cache SSD tier: /tmp/satoshi.matsuoka/llama-stage/pcache-dsp4z, limit 65536 MiB, persistent (kept across launches after disk_open)
+      1: pipeline: stage 1 SSD: 6 cached prompts saved (3.41 GB, 1.64 s of the stage), 3 restored (1.68 GB, 1.42 s), 0 over the limit, 6 files left
+      1: pipeline: stage 1: SSD tier /tmp/satoshi.matsuoka/llama-stage/pcache-dsp4z, 0 cached prompts (0 MiB) of earlier launches, limit 65536 MiB
+      2: pipeline: stage 2 SSD: 6 cached prompts saved (3.41 GB, 1.63 s of the stage), 3 restored (1.68 GB, 1.42 s), 0 over the limit, 6 files left
+      2: pipeline: stage 2: SSD tier /tmp/satoshi.matsuoka/llama-stage/pcache-dsp4z, 0 cached prompts (0 MiB) of earlier launches, limit 65536 MiB
+      3: pipeline: stage 3 SSD: 6 cached prompts saved (2.32 GB, 1.35 s of the stage), 3 restored (1.14 GB, 1.15 s), 0 over the limit, 6 files left
+      3: pipeline: stage 3: SSD tier /tmp/satoshi.matsuoka/llama-stage/pcache-dsp4z, 0 cached prompts (0 MiB) of earlier launches, limit 65536 MiB
+== done
