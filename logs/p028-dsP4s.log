@@ -1,0 +1,27 @@
+== node fx00.cloud.r-ccs.riken.jp part dsP4s commit 537e729b3 dsP4r@4: stage cuts; dsP4s@4: 128k / 256k contexts on 4 stages
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 371G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1046173 s ago)
+== stage: untimed load took 43 s
+   hosts fx00,fx25,fx27,fx28
+   1 user 128k, 4 stages: RESULT stages 4, sequences 1 in 1 groups: prefill 131072 tokens 64866.1 ms (2020.7 tok/s, end to end), decode 24.98 ms per step, 40.0 tok/s over the 1 sequences (64 steps)
+      MEM stage 0: RssAnon 6544 MB RssFile 298 MB
+      MEM stage 1: RssAnon 6820 MB RssFile 298 MB
+      MEM stage 2: RssAnon 6968 MB RssFile 299 MB
+      MEM stage 3: RssAnon 6772 MB RssFile 297 MB
+   1 user 256k, 4 stages: RESULT stages 4, sequences 1 in 1 groups: prefill 260000 tokens 145901.1 ms (1782.0 tok/s, end to end), decode 32.44 ms per step, 30.8 tok/s over the 1 sequences (64 steps)
+      MEM stage 0: RssAnon 7645 MB RssFile 298 MB
+      MEM stage 1: RssAnon 8247 MB RssFile 298 MB
+      MEM stage 2: RssAnon 8065 MB RssFile 299 MB
+      MEM stage 3: RssAnon 7737 MB RssFile 297 MB
+   4 users 128k, 4 stages: RESULT stages 4, sequences 4 in 4 groups: prefill 524288 tokens 255466.1 ms (2052.3 tok/s, end to end), decode 31.23 ms per step, 128.1 tok/s over the 4 sequences (64 steps)
+      MEM stage 0: RssAnon 9192 MB RssFile 298 MB
+      MEM stage 1: RssAnon 10438 MB RssFile 298 MB
+      MEM stage 2: RssAnon 9620 MB RssFile 299 MB
+      MEM stage 3: RssAnon 9919 MB RssFile 297 MB
+   1 user 128k, one node: RESULT stages 1, sequences 1 in 1 groups: prefill 131072 tokens 236306.6 ms (554.7 tok/s, end to end), decode 51.05 ms per step, 19.6 tok/s over the 1 sequences (64 steps)
+      MEM stage 0: RssAnon 23301 MB RssFile 329 MB
+== done

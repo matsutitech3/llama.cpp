@@ -1,0 +1,83 @@
+== node fx20.cloud.r-ccs.riken.jp part dsZz15 commit a7c0282 GGML_ORACLE=16: fold row tiles so that shared weights fit L2 (dsZz14 did
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx20-root xfs, free 391G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_20:50:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-25_00:41:24 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-21bc0-770a8b080-6b2d3d16-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1114051 s ago)
+== stage: untimed load took 46 s
+== engine phases tg128 d256 defaults
+     quant x                          1.96     1.87     2.10  0 (0)
+     A2: router rows (of A)           4.49     0.80     7.35  24 (2)
+     A: wait_all                      2.56     1.62     4.31  0 (0)
+     routing (top-k, weights)         3.01     2.84     3.20  11 (0)
+     B: routed gate/up quarter       23.47    21.65    25.49  43 (3)
+     B: down prefetch                 5.44     3.99     7.52  46 (3)
+     B: wait_all                      6.01     2.86     8.15  18 (1)
+     C: quant h (8 + shexp)           2.80     2.74     2.88  46 (3)
+     C: down + shexp down             9.40     6.87    11.40  35 (2)
+     C: wait_all (end)                0.07     0.06     0.08  11 (0)
+     hc: per-stream rms               3.72     3.55     3.94  24 (2)
+     hc: down/inject matmul          16.47    15.49    17.11  2 (0)
+     hc: wait_all                     4.91     4.23     6.12  15 (1)
+     hc: reduce + silu                3.25     3.16     3.35  19 (1)
+     hc: up + gated mean             11.53     8.84    13.77  47 (3)
+     A1: shared gate/up (of A)        2.22     0.19     6.53  10 (0)
+     sum of means                   101.33
+     per call (thread 0, 5054 calls): min 48.1  p10 52.1  p50 58.5  p90 64.7  p99 84.9  max 176.3  mean 59.0 us
+     M1: hc mix + wait_all                   23.49    23.35    23.59  15 (1)
+     M2/6: quant x, norm+quant o (+CMG)       5.14     4.88     5.36  11 (0)
+     M3/7: in_proj, ssm_out chunks           29.14    27.92    30.62  12 (1)
+     M3/7: wait (all / CMG)                   4.84     3.19     6.05  30 (2)
+     M4/7: conv+silu+l2, reduce+combine       4.23     3.58     5.08  35 (2)
+     M4: wait_all                             1.93     1.20     2.43  0 (0)
+     M5: delta rule                           7.77     7.06     8.67  35 (2)
+     M5: wait_all                             2.18     1.21     2.92  39 (3)
+     sum of means                            78.73
+== engine phases tg128 d256 GGML_ORACLE=27
+     quant x                          1.76     1.64     1.91  8 (0)
+     A2: router rows (of A)           3.37     0.72     5.75  47 (3)
+     A: wait_all                      3.02     1.45     4.08  17 (1)
+     routing (top-k, weights)         3.08     2.80     3.34  8 (0)
+     B: routed gate/up quarter       20.01    18.01    21.43  43 (3)
+     B: down prefetch                 2.31     1.77     2.97  20 (1)
+     B: wait_all                      3.97     2.80     5.96  0 (0)
+     C: quant h (8 + shexp)           2.59     2.42     2.71  31 (2)
+     C: down + shexp down             9.82     8.16    10.94  20 (1)
+     C: wait_all (end)                0.07     0.04     0.08  22 (1)
+     hc: per-stream rms               3.24     3.01     3.57  25 (2)
+     hc: down/inject matmul          17.01    15.81    18.07  34 (2)
+     hc: wait_all                     5.33     4.04     6.91  17 (1)
+     hc: reduce + silu                3.16     3.06     3.28  22 (1)
+     hc: up + gated mean              9.53     7.71    10.99  32 (2)
+     A1: shared gate/up (of A)        2.09     0.18     6.15  12 (1)
+     sum of means                    90.34
+     per call (thread 0, 5054 calls): min 39.7  p10 41.7  p50 46.1  p90 66.5  p99 83.7  max 238.0  mean 50.6 us
+     M1: hc mix + wait_all                   22.74    22.62    22.89  15 (1)
+     M2/6: quant x, norm+quant o (+CMG)       4.82     4.57     5.01  2 (0)
+     M3/7: in_proj, ssm_out chunks           25.35    24.46    26.14  36 (3)
+     M3/7: wait (all / CMG)                   3.72     2.69     4.49  3 (0)
+     M4/7: conv+silu+l2, reduce+combine       3.68     3.07     4.75  11 (0)
+     M4: wait_all                             2.02     1.23     2.50  18 (1)
+     M5: delta rule                           7.51     6.77     8.43  35 (2)
+     M5: wait_all                             2.26     1.26     3.06  42 (3)
+     sum of means                            72.10
+== tg64 d0
+   GGML_ORACLE=0   98.29 tok/s
+   GGML_ORACLE=32  95.50 tok/s
+   GGML_ORACLE=17  91.80 tok/s
+   GGML_ORACLE=18  89.19 tok/s
+   GGML_ORACLE=24  95.58 tok/s
+   GGML_ORACLE=27  16.60 tok/s
+   GGML_ORACLE=0   98.04 tok/s
+   GGML_ORACLE=32  82.77 tok/s
+   GGML_ORACLE=17  91.97 tok/s
+   GGML_ORACLE=18  89.36 tok/s
+   GGML_ORACLE=24  95.69 tok/s
+   GGML_ORACLE=27  103.74 tok/s
+   GGML_ORACLE=0   98.28 tok/s
+   GGML_ORACLE=32  95.43 tok/s
+   GGML_ORACLE=17  91.35 tok/s
+   GGML_ORACLE=18  88.75 tok/s
+   GGML_ORACLE=24  93.85 tok/s
+   GGML_ORACLE=27  104.58 tok/s
+== done
