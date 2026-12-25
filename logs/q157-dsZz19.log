@@ -1,0 +1,26 @@
+== node fx28.cloud.r-ccs.riken.jp part dsZz19 commit 47f7940 q157 dsZz18 (time per work item) dsZz19 (k-pool lists kept, A/B by depth
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx28-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_20:17:12 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-16_09:27:46 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-201c6484-770a8b080-6b21daf2-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 866875 s ago)
+== stage: untimed load took 45 s
+== depth 0 LLAMA_KPOOL_CACHE=0
+   98.38 tok/s
+   decodes=129 graphs built=2 | per decode us: memory apply 33, graph build 37, sched alloc 24, set inputs 17, graph compute 11643, rest of llama_decode 170, total 11923
+== depth 0 LLAMA_KPOOL_CACHE=1
+   98.40 tok/s
+   decodes=129 graphs built=2 | per decode us: memory apply 31, graph build 35, sched alloc 24, set inputs 15, graph compute 11648, rest of llama_decode 168, total 11921
+== depth 32768 LLAMA_KPOOL_CACHE=0
+   77.88 tok/s
+   decodes=129 graphs built=2 | per decode us: memory apply 272, graph build 57, sched alloc 29, set inputs 31, graph compute 13831, rest of llama_decode 291, total 14510
+== depth 32768 LLAMA_KPOOL_CACHE=1
+   85.44 tok/s
+   decodes=129 graphs built=2 | per decode us: memory apply 39, graph build 44, sched alloc 29, set inputs 29, graph compute 13192, rest of llama_decode 168, total 13500
+== depth 131072 LLAMA_KPOOL_CACHE=0
+   67.51 tok/s
+   decodes=129 graphs built=2 | per decode us: memory apply 943, graph build 49, sched alloc 29, set inputs 50, graph compute 22831, rest of llama_decode 220, total 24123
+== depth 131072 LLAMA_KPOOL_CACHE=1
+   72.03 tok/s
+   decodes=129 graphs built=2 | per decode us: memory apply 52, graph build 38, sched alloc 28, set inputs 58, graph compute 16112, rest of llama_decode 225, total 16513
+== done
