@@ -145,3 +145,11 @@ sequence states go round the ring, logits land in the context's own output buffe
 cache are unchanged. A batch without outputs returns after stage 0, so prefill overlaps. A dropped remote state means a new prefill.
 Checked on a tiny 6-layer model, 3 stages over TCP on one machine, unified and separate KV: 31 requests, all tokens as one server.
 Real model on 4 nodes: p026 (dsP4p).
+
+Step (c) written (2026-12-25): up to PIPE_GROUPS batches (default: the number of stages) in flight. No fixed groups: a slot whose token is
+under way sits out, each batch takes at most its share of the generating slots plus a prompt chunk, and the oldest batch is waited for only
+when the ring is full or nobody is free. Every batch is acknowledged by the last stage, so a long prompt cannot fill the ring in front of
+other users' tokens. Found on the tiny model and fixed: the graph allocator did not check the inputs' sizes when a cached graph was
+followed by another shape (an assert here, silent memory overlap in a release build; pipe-node had one shape per group); a cancelled
+request's batch index was taken over by the slot's next request. 34 requests incl. bursts of cancelled ones: all tokens as one server.
+Real model: p026 (one batch at a time, up to 32k prompts), p027 (dsP4q: 4 in flight, 8 slots, 1-8 users).
