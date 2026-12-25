@@ -1,0 +1,53 @@
+== node fx17.cloud.r-ccs.riken.jp part dsP5h commit 6fb39e64e dsP5h: why the rollback mode aborts on the real model (p044); a dead s
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx17-root xfs, free 393G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_02:09:59 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_10:51:35 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-11a986-770a8b080-6b273499-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1146337 s ago)
+== stage: untimed load took 45 s
+== /home/users/satoshi.matsuoka/dsp5g-31333/e
+8251:set_abort_callback: call
+8862:set_abort_callback: call
+9519:set_abort_callback: call
+10246:set_abort_callback: call
+10972:/home/users/satoshi.matsuoka/llama-pipe/ggml/src/ggml-backend.cpp:350: GGML_ASSERT(buffer) failed
+10976:srun: error: fx25: task 1: Aborted
+10977:slurmstepd: error: *** STEP 555815.2 ON fx24 CANCELLED AT 2026-12-26T08:23:54 DUE TO TIME LIMIT ***
+10978:srun: Job step aborted: Waiting up to 122 seconds for job step to finish.
+== 1 node(s) LLAMA_N_RS_SEQ=1 LLAMA_RS_KEEP1=1: exit 0 0: RESULT stages 1, sequences 1 in 1 groups: prefill 2048 tokens 2812.0 ms (728.3 tok/s, end to end), decode 14.63 ms per step, 68.3 tok/s over the 1 sequences (48 steps)
+== 4 node(s) LLAMA_N_RS_SEQ=1 LLAMA_RS_KEEP1=1: exit 143 
+      3: set_abort_callback: call
+      0: set_abort_callback: call
+      2: set_abort_callback: call
+      1: set_abort_callback: call
+      1: /home/users/satoshi.matsuoka/llama-pipe/ggml/src/ggml-backend.cpp:350: GGML_ASSERT(buffer) failed
+      srun: error: fx25: task 1: Aborted
+      0: slurmstepd: error: *** STEP 555878.1 ON fx17 CANCELLED AT 2026-12-26T08:37:30 ***
+      srun: error: fx27: task 3: Terminated
+      srun: error: fx26: task 2: Terminated
+      srun: error: fx17: task 0: Terminated
+== 4 node(s) LLAMA_N_RS_SEQ=1: exit 143 
+      3: set_abort_callback: call
+      0: set_abort_callback: call
+      2: set_abort_callback: call
+      1: set_abort_callback: call
+      1: /home/users/satoshi.matsuoka/llama-pipe/ggml/src/ggml-backend.cpp:350: GGML_ASSERT(buffer) failed
+      srun: error: fx25: task 1: Aborted
+      0: slurmstepd: error: *** STEP 555878.2 ON fx17 CANCELLED AT 2026-12-26T08:37:50 ***
+      srun: error: fx27: task 3: Terminated
+      srun: error: fx26: task 2: Terminated
+      srun: error: fx17: task 0: Terminated
+== 4 node(s) LLAMA_N_RS_SEQ=1 LLAMA_RS_KEEP1=1 LLAMA_MIXER_HALF=0: exit 0 0: RESULT stages 4, sequences 1 in 1 groups: prefill 2048 tokens 2083.9 ms (982.8 tok/s, end to end), decode 18.42 ms per step, 54.3 tok/s over the 1 sequences (48 steps)
+== 4 node(s) LLAMA_N_RS_SEQ=1 LLAMA_RS_KEEP1=1 LLAMA_MIXER_HALF=0 LLAMA_FFN_HALF=0: exit 0 0: RESULT stages 4, sequences 1 in 1 groups: prefill 2048 tokens 2056.6 ms (995.8 tok/s, end to end), decode 18.54 ms per step, 53.9 tok/s over the 1 sequences (48 steps)
+== 4 node(s) LLAMA_N_RS_SEQ=1 LLAMA_RS_KEEP1=1 GGML_CPU_DISABLE_FUSION=1: exit 143 
+      3: set_abort_callback: call
+      0: set_abort_callback: call
+      1: set_abort_callback: call
+      2: set_abort_callback: call
+      1: /home/users/satoshi.matsuoka/llama-pipe/ggml/src/ggml-backend.cpp:350: GGML_ASSERT(buffer) failed
+      srun: error: fx25: task 1: Aborted
+      0: slurmstepd: error: *** STEP 555878.5 ON fx17 CANCELLED AT 2026-12-26T08:38:48 ***
+      srun: error: fx27: task 3: Terminated
+      srun: error: fx26: task 2: Terminated
+      srun: error: fx17: task 0: Terminated
+== done
