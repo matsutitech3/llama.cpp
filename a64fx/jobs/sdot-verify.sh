@@ -2612,6 +2612,17 @@ dsP4p|dsP4q)
     up g1 && timeout -s KILL 500 python3 $PT bench http://$H1:18080 $D/text 2048 $US | sed "s/^/   g1: /"; down g1
   fi
   rm -rf $D ;;
+dsP5h)
+  # p044: with the rollback mode (LLAMA_N_RS_SEQ=1 LLAMA_RS_KEEP1=1) stage 1 aborted after the prompt on the real model. Its message (the
+  # files of p044 are still there), then the shortest runs that can show it: one node alone, 4 stages, each with the engines off   ~10 min
+  for f in $HOME/dsp5g-*/e; do [ -s $f ] && { echo "== $f"; grep -vE "^DSTEP|DECODE_PROF" $f | grep -nE "assert|ASSERT|abort|Abort|error|fail|terminate|what\(\)|#[0-9]+ |\(\+0x|libggml" | cut -c1-220 | head -30; }; done
+  D=$HOME/dsp5h-$$; mkdir -p $D; cat docs/*.md docs/*/*.md 2>/dev/null | head -c 200000 > $D/p.txt; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}
+  one() { local n=$1 cu=$2; shift 2; local w="-N $n"; [ $n = 1 ] && w="-N 1 -w $H1"
+    srun -K1 $w --ntasks-per-node=1 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_SEQS=1 "$@" timeout -s KILL 200 $B/pipe-node $M $cu 2048 48 48 1024 $D/p.txt > $D/o 2> $D/e; local rc=$?
+    echo "== $n node(s) $*: exit $rc $(grep -m1 RESULT $D/o | cut -c1-230)"; [ $rc = 0 ] || grep -vE "DSTEP|DECODE_PROF" $D/e | grep -E "assert|ASSERT|bort|error|fail|terminate|what\(\)|#[0-9]+ |\(\+0x" | cut -c1-220 | head -14 | sed 's/^/      /'; }
+  R="LLAMA_N_RS_SEQ=1 LLAMA_RS_KEEP1=1"
+  one 1 - $R; one 4 10,21,32 $R; one 4 10,21,32 LLAMA_N_RS_SEQ=1; one 4 10,21,32 $R LLAMA_MIXER_HALF=0; one 4 10,21,32 $R LLAMA_MIXER_HALF=0 LLAMA_FFN_HALF=0; one 4 10,21,32 $R GGML_CPU_DISABLE_FUSION=1
+  rm -rf $D ;;
 dsP5g)
   # Speculative decoding in the idle stages, one user, 4 nodes (PIPE_SPEC): a draft token goes in as a batch of its own right behind the
   # token it follows and is taken back when wrong. Oracle drafts (0 / 70 / 100% right) for the speed of the pipeline alone, then the MTP
@@ -2635,7 +2646,7 @@ p = [b - a for a, b in zip(at, at[1:])]
 if len(p) > 20: print("      step period ms: first 6: %s | steps 16+: p50 %.2f = %.1f tok/s, mean %.2f = %.1f tok/s" % (" ".join("%.1f" % x for x in p[:6]), med(p[16:]), 1000 / med(p[16:]), sum(p[16:]) / len(p[16:]), 1000 * len(p[16:]) / sum(p[16:])))
 PY
     run() { local lab=$1 nn=$2 cu=$3 np=$4; shift 4; local w="-N $nn"; [ $nn = 1 ] && w="-N 1 -w $H1"
-      srun $w --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_LOG=2 "$@" bash -c 'export GGML_TL_FILE='$D'/tl$SLURM_PROCID.csv; exec timeout -s KILL 1500 '"$B/pipe-node $M $cu $np ${GEN:-160} 48 1024 $D/p.txt" > $D/o 2> $D/e
+      srun -K1 $w --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_LOG=2 "$@" bash -c 'export GGML_TL_FILE='$D'/tl$SLURM_PROCID.csv; exec timeout -s KILL 1500 '"$B/pipe-node $M $cu $np ${GEN:-160} 48 1024 $D/p.txt" > $D/o 2> $D/e
       local rc=$?; grep RESULT $D/o | sed "s/^/   $lab: /"; grep -q RESULT $D/o || { echo "   $lab: no result, exit $rc"; grep -v STEP $D/e | tail -n 5 | cut -c1-200 | sed 's/^/      err: /'; }
       python3 $D/st.py $D/e; }
     pr() { grep -h "DECODE_PROF one" $D/e | sed 's/.*one-token decodes/      host profile: decodes/' | cut -c1-230; }
