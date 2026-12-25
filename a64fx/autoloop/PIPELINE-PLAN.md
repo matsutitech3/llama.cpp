@@ -229,3 +229,9 @@ a change in the last place only (1 + 1e-6 was lost in rounding).
 One user, options: experts over 4 nodes saves ~1.15 ms per token (77 -> 84 tok/s at 2k, 58 -> 63 at 256k) for 4x the nodes; one draft token per result in the idle
 stages, 70% right (MTP d1 on one node: 55-83%), 1.5 ms per draft: ~118 and ~91 tok/s (simulation, rollback of the recurrent states not counted), same nodes.
 Expert parallelism, first version: ggml-xgroup.cpp, sdot.cpp decode_t (GGML_XG_HOSTS); p042 dsP5f measures it on 1 / 2 / 4 nodes in lockstep.
+
+p043: the last place of the rotary factor changed, one token per batch: 4.5% other first choices, like batching (4.4%). Closed: 8-bit activations amplify any change.
+p042 (experts over a group of nodes): right (same log probability on every node, 1.690 / 1.693 / 1.690 on 1 / 2 / 4 nodes) but no faster. The engine's call: p50 58.0 / 53.9 / 47.0 us,
+mean 59.0 / 58.4 / 56.8: a layer now waits for the slowest of the nodes (their parts arrive 11 / 20 us after the own is done, the wire takes 5 / 7), and
+rare slow calls hit every node. 32k: 86 tok/s on one node, 83-86 on 4. Stopped here; the code stays, off by default.
+Speculation in the idle stages (PIPE_SPEC): tiny model, 3 stages: tokens identical with 0 / 76 / 100% right drafts, 75 / 124 / 163 tok/s against 89. p044 dsP5g: real model.
