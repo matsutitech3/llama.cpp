@@ -220,3 +220,12 @@ router and shared parts 12, hyper-connection part of the FFN half 36, delta-net 
 group can hold all experts (a stage's weights are ~3 GB), so the split can balance the active experts exactly; inputs need no exchange,
 only the summed output (8 KB per token). p038 dsP5c measures the exchange. For throughput and capacity, independent pipelines win: 16 nodes as
 4 x (4 stages) are 16 users with 256k each at ~52 tok/s (4 users per pipeline measured, p032).
+
+p040 (bench-xchg): one exchange between 4 nodes: 4.8 us for 2 KB from each, 6.7 us for 8 KB (8.8 with a one-thread sum); between 2 nodes 3.8 and 4.8 us.
+q161 (one-node server, cold SSD, relaunch): a 66k-token chat goes on in 2.5 s (109 s without the cache), 8.7k in 0.8 s (12.2 s).
+p039 / p041: the other first choices in a batch (4.4%) show from the first step on, whichever engine is off; the rotary base times 1 + 1e-4, always one token
+per batch, gives the same (4.8%, rms 0.245 against 0.227): the 8-bit activations answer a small change of the input like this. p043 repeats it with
+a change in the last place only (1 + 1e-6 was lost in rounding).
+One user, options: experts over 4 nodes saves ~1.15 ms per token (77 -> 84 tok/s at 2k, 58 -> 63 at 256k) for 4x the nodes; one draft token per result in the idle
+stages, 70% right (MTP d1 on one node: 55-83%), 1.5 ms per draft: ~118 and ~91 tok/s (simulation, rollback of the recurrent states not counted), same nodes.
+Expert parallelism, first version: ggml-xgroup.cpp, sdot.cpp decode_t (GGML_XG_HOSTS); p042 dsP5f measures it on 1 / 2 / 4 nodes in lockstep.
