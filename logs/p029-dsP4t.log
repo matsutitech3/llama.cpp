@@ -1,0 +1,84 @@
+== node fx28.cloud.r-ccs.riken.jp part dsP4t commit e89c62b97 dsP4t: one node against itself for simultaneous requests
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx28-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_20:17:12 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-16_09:27:46 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-201c6484-770a8b080-6b21daf2-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 858573 s ago)
+== stage: untimed load took 46 s
+   np 4 run a: 34 requests, 0 errors
+   np 4 run b: 34 requests, 0 errors
+== one node against itself, 4 slots
+     short        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     long         same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     turn1        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     turn2        same      tokens  48  log p differ by at most 0  from the cache   1500 /   1500
+     edit         same      tokens  48  log p differ by at most 0  from the cache   1500 /   1500
+     conv0        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     conv1        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     conv2        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     conv3        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     conv4        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     conv5        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     back0        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     back1        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     back2        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     json         same      tokens  24  log p differ by at most 0  from the cache      0 /      0
+     sampled      same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     after-abort  same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     together-aborts0 same      tokens  48  log p differ by at most 0.13  from the cache      0 /      0
+     together-aborts1 DIFFERENT tokens  48  log p differ by at most 0.056  from the cache      0 /      0  (first at token 14, batches differ with users)
+     after-aborts same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     together0    DIFFERENT tokens  48  log p differ by at most 0.0033  from the cache      0 /      0  (first at token 7, batches differ with users)
+     together1    DIFFERENT tokens  48  log p differ by at most 0.18  from the cache      0 /      0  (first at token 14, batches differ with users)
+     together2    DIFFERENT tokens  48  log p differ by at most 0.24  from the cache      0 /      0  (first at token 26, batches differ with users)
+     together3    DIFFERENT tokens  48  log p differ by at most 0.21  from the cache      0 /      0  (first at token 6, batches differ with users)
+     queued0      same      tokens  24  log p differ by at most 0.19  from the cache      0 /      0
+     queued1      DIFFERENT tokens  24  log p differ by at most 0.19  from the cache      0 /      0  (first at token 1, batches differ with users)
+     queued2      DIFFERENT tokens  24  log p differ by at most 0.14  from the cache      0 /      0  (first at token 16, batches differ with users)
+     queued3      same      tokens  24  log p differ by at most 0  from the cache      0 /      0
+     queued4      DIFFERENT tokens  24  log p differ by at most 0  from the cache      0 /      0  (first at token 0, batches differ with users)
+     queued5      same      tokens  24  log p differ by at most 0.22  from the cache      0 /      0
+     queued6      same      tokens  24  log p differ by at most 0.17  from the cache      0 /      0
+     queued7      DIFFERENT tokens  24  log p differ by at most 0.35  from the cache      0 /      0  (first at token 17, batches differ with users)
+     queued8      same      tokens  24  log p differ by at most 0.94  from the cache      0 /      0
+     queued9      DIFFERENT tokens  24  log p differ by at most 0.28  from the cache      0 /      0  (first at token 3, batches differ with users)
+   COMPARE OK: 34 requests, 0 of the one-at-a-time ones differ
+   np 8 run a: 34 requests, 0 errors
+   np 8 run b: 34 requests, 0 errors
+== one node against itself, 8 slots
+     short        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     long         same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     turn1        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     turn2        same      tokens  48  log p differ by at most 0  from the cache   1500 /   1500
+     edit         same      tokens  48  log p differ by at most 0  from the cache   1500 /   1500
+     conv0        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     conv1        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     conv2        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     conv3        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     conv4        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     conv5        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     back0        same      tokens  48  log p differ by at most 0  from the cache   1767 /   1767
+     back1        same      tokens  48  log p differ by at most 0  from the cache   1447 /   1447
+     back2        same      tokens  48  log p differ by at most 0  from the cache   1297 /   1297
+     json         same      tokens  24  log p differ by at most 0  from the cache      0 /      0
+     sampled      same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     after-abort  same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     together-aborts0 same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     together-aborts1 same      tokens  48  log p differ by at most 0.77  from the cache      0 /      0
+     after-aborts same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     together0    DIFFERENT tokens  48  log p differ by at most 0  from the cache      0 /      0  (first at token 0, batches differ with users)
+     together1    DIFFERENT tokens  48  log p differ by at most 0.19  from the cache      0 /      0  (first at token 29, batches differ with users)
+     together2    DIFFERENT tokens  48  log p differ by at most 0.3  from the cache      0 /      0  (first at token 19, batches differ with users)
+     together3    DIFFERENT tokens  48  log p differ by at most 0.4  from the cache      0 /      0  (first at token 14, batches differ with users)
+     queued0      same      tokens  24  log p differ by at most 0.25  from the cache      0 /      0
+     queued1      DIFFERENT tokens  24  log p differ by at most 0.16  from the cache      0 /      0  (first at token 18, batches differ with users)
+     queued2      DIFFERENT tokens  24  log p differ by at most 0.18  from the cache      0 /      0  (first at token 13, batches differ with users)
+     queued3      DIFFERENT tokens  24  log p differ by at most 0.19  from the cache      0 /      0  (first at token 5, batches differ with users)
+     queued4      DIFFERENT tokens  24  log p differ by at most 0  from the cache      0 /      0  (first at token 0, batches differ with users)
+     queued5      DIFFERENT tokens  24  log p differ by at most 0.0053  from the cache      0 /      0  (first at token 5, batches differ with users)
+     queued6      same      tokens  24  log p differ by at most 0.22  from the cache      0 /      0
+     queued7      DIFFERENT tokens  24  log p differ by at most 0.16  from the cache      0 /      0  (first at token 18, batches differ with users)
+     queued8      same      tokens  24  log p differ by at most 0.4  from the cache      0 /      0
+     queued9      same      tokens  24  log p differ by at most 0  from the cache      0 /      0
+   COMPARE OK: 34 requests, 0 of the one-at-a-time ones differ
+== done
