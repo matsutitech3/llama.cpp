@@ -1,0 +1,205 @@
+== node fx07.cloud.r-ccs.riken.jp part dsP4x commit 93b960396 dsP4x@4: op timeline of decode batches of 1, 2, 4 sequences
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx07-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_00:55:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:28 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-e1-770a8b080-6b247445-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1032230 s ago)
+== stage: untimed load took 44 s
+   hosts fx07,fx08,fx09,fx10
+   2048 tokens, 1 per batch: RESULT stages 4, sequences 4 in 4 groups: prefill 8192 tokens 4166.7 ms (1966.1 tok/s, end to end), decode 16.15 ms per step, 247.7 tok/s over the 4 sequences (160 steps)
+      stage 0 compute ms: first 6: 41.2 12.1 11.3 11.6 3.5 3.5 | steps 16+: p50 3.42 p90 3.58 max 34.8 | sum of all 2295
+      stage 1 compute ms: first 6: 43.2 11.6 11.2 10.4 3.0 2.8 | steps 16+: p50 3.17 p90 3.26 max 36.9 | sum of all 2126
+      stage 2 compute ms: first 6: 43.9 10.0 10.7 10.5 2.9 3.0 | steps 16+: p50 3.20 p90 3.29 max 37.3 | sum of all 2139
+      stage 3 compute ms: first 6: 31.9 10.3 10.1 9.7 3.3 3.4 | steps 16+: p50 3.31 p90 3.42 max 30.1 | sum of all 2204
+      step period ms: first 6: 161.2 34.1 14.3 14.0 13.8 13.9 | steps 16+: p50 14.11 = 70.9 tok/s, mean 14.28 = 70.0 tok/s
+== timeline stage 1, 2048 tokens, 1 per batch
+   == timeline: 130 nodes executed, 48 threads, graph wall 2.975 ms
+      useful (perfectly balanced work)    2.224 ms   74.8%
+      imbalance (slowest - mean work)     0.349 ms   11.7%
+      sync (barrier, skew, dispatch)      0.402 ms   13.5%
+   
+   == by op (sorted by span)
+      op                                   nodes   span_ms  useful_ms  imbal_ms   sync_ms  us/node  avg_active
+      CUSTOM                                   22     1.709      1.598     0.058     0.053    77.66      48.0
+      FLASH_ATTN_EXT                            3     0.246      0.226     0.015     0.005    82.10      48.0
+      MUL_MAT[bf16]                             6     0.243      0.166     0.055     0.023    40.52      48.0
+      MUL_MAT[q4_g64]                          12     0.220      0.158     0.025     0.037    18.30      48.0
+      ROPE                                     12     0.079      0.013     0.020     0.046     6.58      48.0
+      LIGHTNING_INDEXER                         3     0.073      0.013     0.051     0.010    24.42      48.0
+      RMS_NORM|fused                           12     0.063      0.006     0.013     0.044     5.25      48.0
+      CONT|tiny                                 6     0.060      0.001     0.032     0.027    10.06       1.0
+      SET_ROWS|tiny                            12     0.051      0.001     0.016     0.034     4.26       1.0
+      FILL|tiny                                 9     0.043      0.002     0.007     0.034     4.74       7.6
+      TOP_K_MASK                                3     0.041      0.026     0.011     0.004    13.75      48.0
+      TOP_K                                     3     0.028      0.002     0.017     0.009     9.18      48.0
+      ADD|tiny                                  9     0.027      0.001     0.008     0.019     3.04       1.0
+      GET_ROWS                                  3     0.020      0.002     0.002     0.015     6.53      48.0
+      DSV4_HC_POST_X                            3     0.018      0.004     0.002     0.012     5.90      48.0
+      MUL|tiny                                  3     0.018      0.001     0.008     0.009     5.89       1.0
+      UNARY.SIGMOID                             3     0.016      0.004     0.002     0.010     5.49      48.0
+      SCALE|tiny                                3     0.015      0.001     0.003     0.011     5.13      48.0
+      CONCAT|tiny                               3     0.006      0.000     0.005     0.000     1.84       1.0
+   
+   == node span histogram (how much time goes to nodes of each size)
+          0-    2 us:     6 nodes     0.008 ms  sync   0.002 ms  useful   0.001 ms
+          2-    5 us:    30 nodes     0.125 ms  sync   0.087 ms  useful   0.005 ms
+          5-   10 us:    46 nodes     0.295 ms  sync   0.179 ms  useful   0.045 ms
+         10-   20 us:    12 nodes     0.146 ms  sync   0.034 ms  useful   0.081 ms
+   2048 tokens, 2 per batch: RESULT stages 4, sequences 8 in 4 groups: prefill 16384 tokens 6902.5 ms (2373.6 tok/s, end to end), decode 26.81 ms per step, 298.4 tok/s over the 8 sequences (160 steps)
+      stage 0 compute ms: first 6: 40.2 8.2 8.4 8.2 6.1 5.9 | steps 16+: p50 5.79 p90 5.97 max 79.3 | sum of all 3842
+      stage 1 compute ms: first 6: 45.9 8.5 8.6 8.3 5.6 5.8 | steps 16+: p50 5.74 p90 5.85 max 81.1 | sum of all 3806
+      stage 2 compute ms: first 6: 45.0 8.7 8.6 8.5 5.7 5.8 | steps 16+: p50 5.82 p90 5.95 max 81.8 | sum of all 3856
+      stage 3 compute ms: first 6: 32.4 7.8 7.7 7.4 5.5 5.5 | steps 16+: p50 5.40 p90 5.51 max 64.1 | sum of all 3550
+      step period ms: first 6: 164.7 29.6 23.2 23.5 23.6 23.8 | steps 16+: p50 23.80 = 42.0 tok/s, mean 24.04 = 41.6 tok/s
+== timeline stage 1, 2048 tokens, 2 per batch
+   == timeline: 298 nodes executed, 48 threads, graph wall 5.797 ms
+      useful (perfectly balanced work)    4.113 ms   71.0%
+      imbalance (slowest - mean work)     0.786 ms   13.6%
+      sync (barrier, skew, dispatch)      0.898 ms   15.5%
+   
+   == by op (sorted by span)
+      op                                   nodes   span_ms  useful_ms  imbal_ms   sync_ms  us/node  avg_active
+      CUSTOM                                   22     2.269      2.125     0.098     0.046   103.15      48.0
+      MUL_MAT[q4_g64]                          36     1.116      0.851     0.118     0.147    31.00      48.0
+      FLASH_ATTN_EXT                            3     0.473      0.463     0.005     0.005   157.78      48.0
+      GATED_DELTA_NET                           8     0.350      0.264     0.068     0.018    43.70      48.0
+      CPY                                      16     0.144      0.068     0.015     0.060     9.01      48.0
+      RMS_NORM|fused                           20     0.107      0.016     0.019     0.072     5.35      48.0
+      SCALE|tiny                               19     0.097      0.007     0.039     0.052     5.13      47.5
+      MUL|tiny                                 19     0.097      0.004     0.064     0.029     5.09       1.0
+      UNARY.SIGMOID|tiny                        8     0.093      0.002     0.056     0.035    11.63       1.0
+      MUL_MAT[bf16]                             6     0.092      0.058     0.011     0.023    15.30      48.0
+      SSM_CONV                                  8     0.089      0.047     0.011     0.031    11.08      48.0
+      CONCAT                                    8     0.085      0.046     0.012     0.026    10.64      48.0
+      RMS_NORM                                 16     0.083      0.012     0.010     0.061     5.16      48.0
+      LIGHTNING_INDEXER                         3     0.082      0.033     0.039     0.009    27.24      48.0
+      ROPE                                     12     0.081      0.017     0.019     0.045     6.72      48.0
+      DSV4_HC_POST_X                           11     0.073      0.020     0.008     0.045     6.61      48.0
+      UNARY.SIGMOID                            11     0.069      0.013     0.008     0.048     6.29      48.0
+      TOP_K_MASK                                3     0.062      0.040     0.016     0.006    20.55      48.0
+      ADD|tiny                                 17     0.060      0.003     0.027     0.030     3.54       1.0
+      TOP_K                                     3     0.049      0.003     0.041     0.005    16.33      48.0
+      UNARY.SILU                                8     0.049      0.014     0.006     0.028     6.07      48.0
+      SET_ROWS|tiny                            12     0.044      0.002     0.019     0.024     3.67       1.0
+      FILL|tiny                                 9     0.039      0.001     0.006     0.032     4.36       2.0
+      CONT|tiny                                 6     0.035      0.001     0.016     0.018     5.90       1.0
+      UNARY.SOFTPLUS|tiny                       8     0.035      0.002     0.048    -0.015     4.41       1.0
+   2048 tokens, 4 per batch: RESULT stages 4, sequences 16 in 4 groups: prefill 32768 tokens 12144.4 ms (2698.2 tok/s, end to end), decode 40.47 ms per step, 395.3 tok/s over the 16 sequences (160 steps)
+      stage 0 compute ms: first 6: 46.1 12.1 12.5 12.1 9.1 9.0 | steps 16+: p50 9.12 p90 9.39 max 82.9 | sum of all 6003
+      stage 1 compute ms: first 6: 48.0 12.3 12.3 12.4 9.0 8.9 | steps 16+: p50 9.07 p90 9.22 max 85.4 | sum of all 5949
+      stage 2 compute ms: first 6: 43.1 12.3 12.2 12.2 9.1 9.0 | steps 16+: p50 9.06 p90 9.24 max 85.3 | sum of all 5944
+      stage 3 compute ms: first 6: 37.9 11.1 11.0 11.0 8.4 8.2 | steps 16+: p50 8.21 p90 8.39 max 67.0 | sum of all 5377
+      step period ms: first 6: 176.6 43.7 36.4 37.3 36.6 37.3 | steps 16+: p50 37.23 = 26.9 tok/s, mean 37.66 = 26.6 tok/s
+== timeline stage 1, 2048 tokens, 4 per batch
+   == timeline: 298 nodes executed, 48 threads, graph wall 8.782 ms
+      useful (perfectly balanced work)    6.838 ms   77.9%
+      imbalance (slowest - mean work)     1.084 ms   12.3%
+      sync (barrier, skew, dispatch)      0.861 ms    9.8%
+   
+   == by op (sorted by span)
+      op                                   nodes   span_ms  useful_ms  imbal_ms   sync_ms  us/node  avg_active
+      CUSTOM                                   22     3.672      3.497     0.124     0.051   166.90      48.0
+      MUL_MAT[q4_g64]                          36     1.459      1.225     0.115     0.119    40.52      48.0
+      FLASH_ATTN_EXT                            3     0.904      0.891     0.006     0.006   301.23      48.0
+      GATED_DELTA_NET                           8     0.702      0.562     0.114     0.026    87.76      48.0
+      CPY                                      16     0.214      0.132     0.024     0.058    13.36      48.0
+      LIGHTNING_INDEXER                         3     0.166      0.066     0.092     0.008    55.26      48.0
+      UNARY.SIGMOID|tiny                        8     0.143      0.003     0.106     0.034    17.93       1.0
+      MUL_MAT[bf16]                             6     0.127      0.095     0.013     0.019    21.15      48.0
+      SCALE|tiny                               19     0.123      0.007     0.066     0.049     6.47      47.9
+      SSM_CONV                                  8     0.123      0.080     0.012     0.031    15.35      48.0
+      CONCAT                                    8     0.120      0.071     0.021     0.029    15.05      48.0
+      RMS_NORM|fused                           20     0.110      0.019     0.017     0.074     5.48      48.0
+      ROPE                                     12     0.096      0.024     0.030     0.042     7.98      48.0
+      RMS_NORM                                 16     0.092      0.015     0.009     0.068     5.73      48.0
+      TOP_K                                     3     0.090      0.007     0.075     0.008    30.04      48.0
+      DSV4_HC_POST_X                           11     0.082      0.029     0.014     0.039     7.44      48.0
+      MUL                                      11     0.070      0.012     0.020     0.039     6.39      48.0
+      UNARY.SIGMOID                            11     0.070      0.019     0.010     0.041     6.38      48.0
+      TOP_K_MASK                                3     0.070      0.046     0.018     0.005    23.22      48.0
+      ADD|tiny                                 17     0.064      0.003     0.031     0.031     3.77       1.0
+      UNARY.SOFTPLUS|tiny                       8     0.064      0.003     0.086    -0.025     8.00       1.0
+      UNARY.SILU                                8     0.059      0.019     0.011     0.030     7.41      48.0
+      SET_ROWS|tiny                            12     0.050      0.002     0.034     0.014     4.14       1.0
+      FILL|tiny                                 9     0.041      0.001     0.008     0.031     4.51       5.4
+      GET_ROWS                                  3     0.021      0.003     0.002     0.016     6.85      48.0
+   65536 tokens, 1 per batch: RESULT stages 4, sequences 4 in 4 groups: prefill 262144 tokens 124477.4 ms (2106.0 tok/s, end to end), decode 17.39 ms per step, 230.1 tok/s over the 4 sequences (160 steps)
+      stage 0 compute ms: first 6: 43.5 12.2 11.8 11.8 3.6 4.0 | steps 16+: p50 3.75 p90 3.91 max 34.9 | sum of all 2490
+      stage 1 compute ms: first 6: 46.8 12.5 12.5 12.4 3.4 3.4 | steps 16+: p50 3.58 p90 3.69 max 37.6 | sum of all 2398
+      stage 2 compute ms: first 6: 42.1 12.2 11.1 12.3 3.6 3.4 | steps 16+: p50 3.59 p90 3.71 max 37.1 | sum of all 2393
+      stage 3 compute ms: first 6: 31.7 10.3 11.1 10.9 3.7 3.7 | steps 16+: p50 3.61 p90 3.74 max 30.9 | sum of all 2396
+      step period ms: first 6: 165.2 36.8 15.5 16.3 15.9 15.3 | steps 16+: p50 15.41 = 64.9 tok/s, mean 15.46 = 64.7 tok/s
+== timeline stage 1, 65536 tokens, 1 per batch
+   == timeline: 130 nodes executed, 48 threads, graph wall 3.267 ms
+      useful (perfectly balanced work)    2.590 ms   79.3%
+      imbalance (slowest - mean work)     0.306 ms    9.4%
+      sync (barrier, skew, dispatch)      0.371 ms   11.3%
+   
+   == by op (sorted by span)
+      op                                   nodes   span_ms  useful_ms  imbal_ms   sync_ms  us/node  avg_active
+      CUSTOM                                   22     1.727      1.616     0.056     0.055    78.50      48.0
+      LIGHTNING_INDEXER                         3     0.287      0.257     0.017     0.013    95.79      48.0
+      FLASH_ATTN_EXT                            3     0.256      0.235     0.014     0.007    85.42      48.0
+      MUL_MAT[bf16]                             6     0.250      0.168     0.062     0.020    41.65      48.0
+      MUL_MAT[q4_g64]                          12     0.222      0.164     0.026     0.032    18.53      48.0
+      TOP_K                                     3     0.097      0.086     0.006     0.004    32.26      48.0
+      ROPE                                     12     0.076      0.014     0.022     0.041     6.34      48.0
+      RMS_NORM|fused                           12     0.060      0.006     0.014     0.040     5.02      48.0
+      SET_ROWS|tiny                            12     0.050      0.001     0.017     0.032     4.15       1.0
+      TOP_K_MASK                                3     0.040      0.025     0.010     0.005    13.36      48.0
+      CONT|tiny                                 6     0.027      0.001     0.011     0.016     4.57       5.3
+      FILL                                      3     0.026      0.002     0.016     0.009     8.82      48.0
+      GET_ROWS                                  3     0.026      0.003     0.002     0.022     8.80      48.0
+      FILL|tiny                                 6     0.025      0.001     0.006     0.018     4.21      12.7
+      ADD|tiny                                  9     0.024      0.001     0.007     0.015     2.63       1.0
+      DSV4_HC_POST_X                            3     0.017      0.004     0.002     0.011     5.79      48.0
+      UNARY.SIGMOID                             3     0.016      0.003     0.002     0.011     5.47      48.0
+      MUL|tiny                                  3     0.016      0.001     0.009     0.007     5.40       1.0
+      SCALE|tiny                                3     0.014      0.001     0.003     0.010     4.75      48.0
+      CONCAT|tiny                               3     0.008      0.000     0.004     0.003     2.51       1.0
+   
+   == node span histogram (how much time goes to nodes of each size)
+          0-    2 us:     6 nodes     0.010 ms  sync   0.005 ms  useful   0.001 ms
+          2-    5 us:    36 nodes     0.145 ms  sync   0.094 ms  useful   0.008 ms
+          5-   10 us:    40 nodes     0.270 ms  sync   0.144 ms  useful   0.054 ms
+   65536 tokens, 2 per batch: RESULT stages 4, sequences 8 in 4 groups: prefill 524288 tokens 248257.9 ms (2111.9 tok/s, end to end), decode 31.65 ms per step, 252.8 tok/s over the 8 sequences (160 steps)
+      stage 0 compute ms: first 6: 40.3 9.5 9.4 9.5 6.7 6.6 | steps 16+: p50 6.86 p90 7.14 max 80.3 | sum of all 4511
+      stage 1 compute ms: first 6: 44.1 10.0 9.9 10.1 6.7 6.9 | steps 16+: p50 6.98 p90 7.23 max 82.2 | sum of all 4595
+      stage 2 compute ms: first 6: 46.6 9.9 9.9 10.0 6.8 6.9 | steps 16+: p50 7.04 p90 7.29 max 82.8 | sum of all 4641
+      stage 3 compute ms: first 6: 33.2 8.9 8.9 9.1 6.2 6.3 | steps 16+: p50 6.33 p90 6.56 max 65.5 | sum of all 4168
+      step period ms: first 6: 165.7 34.4 27.4 28.7 28.9 27.5 | steps 16+: p50 28.77 = 34.8 tok/s, mean 28.93 = 34.6 tok/s
+== timeline stage 1, 65536 tokens, 2 per batch
+   == timeline: 298 nodes executed, 48 threads, graph wall 6.690 ms
+      useful (perfectly balanced work)    4.658 ms   69.6%
+      imbalance (slowest - mean work)     1.116 ms   16.7%
+      sync (barrier, skew, dispatch)      0.917 ms   13.7%
+   
+   == by op (sorted by span)
+      op                                   nodes   span_ms  useful_ms  imbal_ms   sync_ms  us/node  avg_active
+      CUSTOM                                   22     2.277      2.134     0.101     0.042   103.52      48.0
+      LIGHTNING_INDEXER                         3     0.938      0.507     0.422     0.009   312.81      48.0
+      MUL_MAT[q4_g64]                          36     0.918      0.716     0.074     0.129    25.50      48.0
+      FLASH_ATTN_EXT                            3     0.480      0.469     0.006     0.005   160.06      48.0
+      GATED_DELTA_NET                           8     0.344      0.269     0.052     0.023    42.99      48.0
+      TOP_K                                     3     0.179      0.167     0.005     0.007    59.57      48.0
+      RMS_NORM|fused                           20     0.152      0.016     0.019     0.117     7.61      48.0
+      CPY                                      16     0.150      0.070     0.018     0.062     9.40      48.0
+      SCALE|tiny                               19     0.107      0.007     0.037     0.062     5.61      47.2
+      MUL|tiny                                 19     0.099      0.004     0.062     0.033     5.22       1.0
+      CONCAT                                    8     0.092      0.049     0.012     0.032    11.54      48.0
+      MUL_MAT[bf16]                             6     0.092      0.060     0.011     0.022    15.36      48.0
+      SSM_CONV                                  8     0.091      0.048     0.011     0.033    11.37      48.0
+      UNARY.SIGMOID|tiny                        8     0.089      0.002     0.056     0.032    11.16       1.0
+      RMS_NORM                                 16     0.086      0.013     0.010     0.063     5.36      48.0
+      ROPE                                     12     0.078      0.033     0.038     0.008     6.50      48.0
+      DSV4_HC_POST_X                           11     0.074      0.020     0.007     0.048     6.77      48.0
+      ADD|tiny                                 17     0.067      0.003     0.032     0.032     3.95       1.0
+      UNARY.SIGMOID                            11     0.067      0.014     0.008     0.045     6.05      48.0
+      SET_ROWS|tiny                            12     0.062      0.002     0.023     0.037     5.14       1.0
+      TOP_K_MASK                                3     0.054      0.037     0.012     0.005    17.96      48.0
+      UNARY.SILU                                8     0.051      0.013     0.006     0.032     6.41      48.0
+      CONT|tiny                                 6     0.035      0.001     0.017     0.017     5.81       1.8
+      UNARY.SOFTPLUS|tiny                       8     0.033      0.002     0.050    -0.019     4.13       1.0
+      FILL|tiny                                 6     0.027      0.001     0.004     0.022     4.44       7.2
+== done
