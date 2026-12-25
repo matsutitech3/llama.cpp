@@ -1,0 +1,38 @@
+== node fx25.cloud.r-ccs.riken.jp part syC commit 1b03c703c Merge upstream llama.cpp (26d4e0308, 691 commits) into the A64FX fork
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx25-root xfs, free 393G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_12:12:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_01:01:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-2008c090-770a8b080-6b2e9354-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 765708 s ago)
+== stage: untimed load took 47 s
+== /home/users/satoshi.matsuoka/llama-sdot/build-sdot: 47e5b7d p046: dsP5g again (rollback input fixed)
+-rwxrwxr-x 1 satoshi.matsuoka satoshi.matsuoka 16076464 Dec 26 04:05 /home/users/satoshi.matsuoka/llama-sdot/build-sdot/bin/llama-bench
+== /home/users/satoshi.matsuoka/llama-sync/build-sdot: 1b03c703c Merge upstream llama.cpp (26d4e0308, 691 commits) into the A64FX fork
+-rwxrwxr-x 1 satoshi.matsuoka satoshi.matsuoka 16290784 Dec 26 08:44 /home/users/satoshi.matsuoka/llama-sync/build-sdot/bin/llama-bench
+== old
+    `-DCMAKE_CUDA_ARCHITECTURES=all` -OR- `-DCMAKE_CUDA_ARCHITECTURES=native`
+   2. `-DCMAKE_CUDA_ARCHITECTURES=50` (Fermi)
+   3. `-DCMAKE_CUDA_ARCHITECTURES=61 70 75 86 89 90;PTX`
+   4. `-DCMAKE_CUDA_ARCHITECTURES=all-major`
+   5. `-DCMAKE_CUDA_ARCHITECTURES=all;PTX`
+   
+   Where:
+   1. This is a shorthand to enable all CUDA architectures that CUDA can target with the compilers known to CMake.
+   This is very long, and will take a *very* long time to compile (several hours).
+   2. `-DCMAKE_CUDA_ARCHITECTURES=50` this is an example of how to specify CUDA architecture.
+   In this case, we are specifying CUDA compute capability 5.0 (Maxwell
+   
+   0.48.535.110 I common_perf_print: prompt eval time =    5071.69 ms /  3266 tokens (    1.55 ms per token,   643.97 tokens per second)
+   0.48.535.116 I common_perf_print:        eval time =    2190.07 ms /   199 runs   (   11.01 ms per token,    90.86 tokens per second)
+== new
+    `-DCMAKE_CUDA_ARCHITECTURES=all` -OR- `-DCMAKE_CUDA_ARCHITECTURES=all-major` is recommended if you have the [CUDA Toolkit 13.0 or newer](https://developer.nvidia.com/cuda-toolkit-13-0-update-1-announced) installed, otherwise a more conservative list such as `-DCMAKE_CUDA_ARCHITECTURES=60;61;70;75;80;86;89;90` may be faster to compile.
+   1. `-DCMAKE_CUDA_ARCHITECTURES=native` is a shortcut to auto-detect the current architecture.
+   1. `-DCMAKE_CUDA_ARCHITECTURES=all` is a shortcut to compile everything, which may be useful for compatibility with CUDA forward compatibility.
+   
+   The full list of valid targets can be found in the [CUDA Documentation:](https://docs.nvidia.com/cuda/cuda-compiler-driver-nvcc
+   
+   0.46.093.730 I common_perf_print: prompt eval time =    4018.01 ms /  3266 tokens (    1.23 ms per token,   812.84 tokens per second)
+   0.46.093.736 I common_perf_print:        eval time =    2208.87 ms /   199 runs   (   11.10 ms per token,    90.09 tokens per second)
+/tmp/syc-1425891/old /tmp/syc-1425891/new differ: byte 68, line 1
+greedy text differs from byte 68 of 615
+== done
