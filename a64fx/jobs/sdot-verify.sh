@@ -2183,6 +2183,35 @@ PYEOF
     kill -TERM $spid; wait $spid 2>/dev/null
   done
   rm -rf $D ;;
+syA|syB|syC)
+  # upstream merged (branch a64fx-sync, ~/llama-sync) against the base branch's build (~/llama-sdot/build-sdot) on one node, A B B A
+  # syA: kernel tests, perplexity (same text), tg at 0 / 4096 / 32768, pp4096                                                    ~30 min
+  # syB: tg at 131072 (its prefill rate too), the sparse attention's K/V row lists (upstream's way, LLAMA_KV_ROWS=1) at 32768    ~40 min
+  # syC: the bandwidth-free part: Qwen4 loads, greedy text of both builds side by side, llama-server answers                      ~10 min
+  BASEB=${BASEB:-$HOME/llama-sdot/build-sdot}
+  sybench() { local b=$1; shift; local o; o=$(GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1500 ${BENCH/$B/$b} "$@" -b 4096 -ub 1024 -r ${SYR:-2} -o jsonl 2>/tmp/sy.$$); echo "$o" | python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    try: j = json.loads(l)
+    except Exception: continue
+    print('      d%-7d p%-5d n%-4d  median %8.2f tok/s   %s' % (j['n_depth'], j['n_prompt'], j['n_gen'], st.median(j['samples_ts']), ' '.join('%.1f' % x for x in j['samples_ts'])))"
+    grep -m3 -iE "error|failed|abort" /tmp/sy.$$ | cut -c1-200; rm -f /tmp/sy.$$; }
+  for b in $BASEB $B; do echo "== $b: $(git -C ${b%/build-sdot} log -1 --format='%h %s' | cut -c1-100)"; ls -la $b/bin/llama-bench | cut -c1-150; done
+  if [ $PART = syA ]; then
+    for t in test-sdot test-fa test-gdn test-mixer test-li; do r=$(timeout -s KILL 600 $B/$t 2>&1); echo "== $t: $(echo "$r" | grep -cE '\bOK\b') OK lines, $(echo "$r" | grep -c FAIL) FAIL; $(echo "$r" | tail -n 1 | cut -c1-140)"; done
+    cat docs/*.md README.md | head -c 400000 > /tmp/sy-$$.txt
+    for b in $BASEB $B; do echo "== perplexity $b: $(timeout -s KILL 1200 $b/bin/llama-perplexity -m $M $PIN -lm mlock -f /tmp/sy-$$.txt -c 512 --chunks 32 2>&1 | grep -E 'Final estimate')"; done; rm -f /tmp/sy-$$.txt
+    for b in $BASEB $B $B $BASEB; do echo "== $b"; sybench $b -p 4096 -n 0; sybench $b -p 0 -n 128 -d 0,4096,32768; done
+  elif [ $PART = syB ]; then
+    SYR=1; for b in $BASEB $B; do echo "== $b"; T=$SECONDS; sybench $b -p 0 -n 128 -d 131072; echo "      wall $((SECONDS - T)) s (prefill of 131072 tokens + load + decode)"; sybench $b -p 4096 -n 0 -d 65536; done
+    for e in LLAMA_KV_ROWS=0 LLAMA_KV_ROWS=1; do echo "== merged, $e"; export $e; sybench $B -p 0 -n 128 -d 32768; sybench $B -p 4096 -n 0 -d 32768; unset ${e%%=*}; done
+  else
+    D=/tmp/syc-$$; mkdir -p $D; cat docs/build.md | head -c 12000 > $D/p; printf '\n\nThe three most important points of the text above are:\n1.' >> $D/p
+    for b in $BASEB $B; do n=$([ $b = $B ] && echo new || echo old); GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $b/bin/llama-completion -m $M $PIN -lm mlock -c 8192 -b 1024 -ub 1024 -f $D/p -n 200 --temp 0 --no-display-prompt -no-cnv > $D/$n 2> $D/$n.e
+      echo "== $n"; tail -c 900 $D/$n | sed 's/^/   /'; grep -E "eval time|error" $D/$n.e | sed 's/^/   /' | cut -c1-160; done
+    cmp $D/old $D/new && echo "greedy text identical" || echo "greedy text differs from byte $(cmp $D/old $D/new | sed 's/.*byte \([0-9]*\).*/\1/') of $(wc -c < $D/old)"
+    rm -rf $D
+  fi ;;
 dsZz23)
   # The single-node server with the SSD tier's new files (the last checkpoints go along, the device write in the background), as p035 on the
   # pipeline: chats of 64k and 8k tokens, the server ends, the files leave the page cache, a new launch goes on; without a cache ~20 min
