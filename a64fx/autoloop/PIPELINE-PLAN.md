@@ -138,3 +138,10 @@ prefilter (p023, p024): 271.7 / 343.6 / 436.2 tok/s at 8 / 16 / 32 sequences, 45
 
 Step (a) passed (p025): 4 stages identical to one node at 8 / 16 / 32 sequences, ~6-7 GB per stage, all cache cases as in p022.
 Step (b) next. No new base-lane or fx700 queue entries on 2026-12-25 until the user's demo (jobs/demo.sh) is over.
+
+Step (b) written (2026-12-25): one llama-server command line on every node with PIPE_HOSTS / PIPE_CUTS; stage 0 serves HTTP and samples,
+the others follow (tools/server/server-pipe.cpp). The link sits in llama_context (llama_set_pipe_link): decode, memory operations and
+sequence states go round the ring, logits land in the context's own output buffer, so slots, samplers, grammar, checkpoints and the prompt
+cache are unchanged. A batch without outputs returns after stage 0, so prefill overlaps. A dropped remote state means a new prefill.
+Checked on a tiny 6-layer model, 3 stages over TCP on one machine, unified and separate KV: 31 requests, all tokens as one server.
+Real model on 4 nodes: p026 (dsP4p).
