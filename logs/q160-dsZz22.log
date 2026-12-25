@@ -1,0 +1,70 @@
+== node fx11.cloud.r-ccs.riken.jp part dsZz22 commit 8dc225b Delta-net engine for several sequences per decode batch (LLAMA_MIXER_MS)
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx11-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-14_22:23:49 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 959833 s ago)
+== stage: untimed load took 43 s
+   mixer NS=2 sequences in one node, nth=1: identical to one at a time OK
+   mixer NS=3 sequences in one node, nth=1: identical to one at a time OK
+   mixer NS=4 sequences in one node, nth=1: identical to one at a time OK
+   mixer NS=6 sequences in one node, nth=1: identical to one at a time OK
+   mixer NS=2 sequences in one node, nth=12: identical to one at a time OK
+   mixer NS=3 sequences in one node, nth=12: identical to one at a time OK
+   mixer NS=4 sequences in one node, nth=12: identical to one at a time OK
+   mixer NS=6 sequences in one node, nth=12: identical to one at a time OK
+   mixer NS=2 sequences in one node, nth=48: identical to one at a time OK
+   MIXER_BENCH NS=2 nth=48: 167.8 us per call
+   mixer NS=3 sequences in one node, nth=48: identical to one at a time OK
+   MIXER_BENCH NS=3 nth=48: 207.4 us per call
+   mixer NS=4 sequences in one node, nth=48: identical to one at a time OK
+   MIXER_BENCH NS=4 nth=48: 270.0 us per call
+   mixer NS=6 sequences in one node, nth=48: identical to one at a time OK
+   MIXER_BENCH NS=6 nth=48: 423.7 us per call
+   MIXER_BENCH nth=48: 109.6 us per call (one graph launch; weights hot in L2 where they fit)
+   mixer NS=2 sequences in one node, nth=48: identical to one at a time OK
+   mixer NS=3 sequences in one node, nth=48: identical to one at a time OK
+   mixer NS=4 sequences in one node, nth=48: identical to one at a time OK
+   mixer NS=6 sequences in one node, nth=48: identical to one at a time OK
+   ALL OK
+   LI_BENCH in-place D=128 H=4 T=1 sel=1000 nth=1: 131.5 us per call
+   LI_BENCH in-place D=128 H=4 T=3 sel=517 nth=1: 207.1 us per call
+   LI_BENCH in-place D=128 H=8 T=2 sel=700 nth=1: 186.7 us per call
+   LI_BENCH in-place D=128 H=4 T=2 sel=4000 nth=1: 561.2 us per call
+   LI_BENCH in-place D=128 H=4 T=3 sel=2101 nth=1: 343.2 us per call
+   LI_BENCH in-place D=128 H=4 T=8 sel=700 nth=1: 201.7 us per call
+   LI_BENCH in-place D=128 H=4 T=1 sel=1000 nth=7: 45.3 us per call
+   LI_BENCH in-place D=128 H=4 T=3 sel=517 nth=7: 61.6 us per call
+   LI_BENCH in-place D=128 H=8 T=2 sel=700 nth=7: 58.1 us per call
+   LI_BENCH in-place D=128 H=4 T=2 sel=4000 nth=7: 108.5 us per call
+   LI_BENCH in-place D=128 H=4 T=3 sel=2101 nth=7: 74.7 us per call
+   LI_BENCH in-place D=128 H=4 T=8 sel=700 nth=7: 70.9 us per call
+   LI_BENCH in-place D=128 H=4 T=1 sel=1000 nth=48: 47.5 us per call
+   LI_BENCH in-place D=128 H=4 T=3 sel=517 nth=48: 47.4 us per call
+   LI_BENCH in-place D=128 H=8 T=2 sel=700 nth=48: 47.4 us per call
+   LI_BENCH in-place D=128 H=4 T=2 sel=4000 nth=48: 50.4 us per call
+   LI_BENCH in-place D=128 H=4 T=3 sel=2101 nth=48: 47.5 us per call
+   LI_BENCH in-place D=128 H=4 T=8 sel=700 nth=48: 43.8 us per call
+   LI_BENCH in-place D=128 H=4 T=1 sel=32832 nth=48: 197.0 us per call
+   LI_BENCH in-place D=128 H=4 T=2 sel=65600 nth=48: 359.6 us per call
+   ALL OK
+== batched decode, one node, LLAMA_MIXER_MS=1 GGML_LI_VIS=0
+    1 users: decode   84.55 tok/s in all,  84.55 each; prompt    859.30  tok/s
+    2 users: decode   99.66 tok/s in all,  49.83 each; prompt    911.54  tok/s
+    4 users: decode  131.63 tok/s in all,  32.91 each; prompt    705.15  tok/s
+    8 users: decode  160.68 tok/s in all,  20.09 each; prompt    913.84  tok/s
+== batched decode, one node, LLAMA_MIXER_MS=16 GGML_LI_VIS=1
+    1 users: decode   85.35 tok/s in all,  85.35 each; prompt    667.42  tok/s
+    2 users: decode  121.12 tok/s in all,  60.56 each; prompt    822.15  tok/s
+    4 users: decode  158.29 tok/s in all,  39.57 each; prompt    859.90  tok/s
+    8 users: decode  176.99 tok/s in all,  22.12 each; prompt    864.88  tok/s
+== batched decode, one node, LLAMA_MIXER_MS=1 GGML_LI_VIS=0
+    1 users: decode   84.36 tok/s in all,  84.36 each; prompt    637.35  tok/s
+    2 users: decode  100.27 tok/s in all,  50.13 each; prompt    806.92  tok/s
+    4 users: decode  131.30 tok/s in all,  32.83 each; prompt    849.17  tok/s
+    8 users: decode  161.37 tok/s in all,  20.17 each; prompt    850.08  tok/s
+== batched decode, one node, LLAMA_MIXER_MS=16 GGML_LI_VIS=1
+    1 users: decode   86.30 tok/s in all,  86.30 each; prompt    661.33  tok/s
+    2 users: decode  122.61 tok/s in all,  61.30 each; prompt    794.62  tok/s
+    4 users: decode  159.95 tok/s in all,  39.99 each; prompt    846.82  tok/s
+    8 users: decode  177.20 tok/s in all,  22.15 each; prompt    850.29  tok/s
+== done
