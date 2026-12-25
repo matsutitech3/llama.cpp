@@ -1,0 +1,64 @@
+== node fx20.cloud.r-ccs.riken.jp part dsP4p commit 115c91180 llama-server as a pipeline: stage 0 serves, the other nodes run the sa
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx20-root xfs, free 391G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_20:50:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-25_00:41:24 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-21bc0-770a8b080-6b2d3d16-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1105182 s ago)
+== stage: untimed load took 44 s
+   hosts fx20,fx23,fx25,fx28, client on fx20
+   one: ready after 42 s
+   one: 31 requests, 0 errors
+   one: BENCH 1 user, prompt   2048: prefill    763.6 tok/s, decode   87.7 tok/s
+   one: BENCH 1 user, prompt  16384: prefill    646.4 tok/s, decode   84.3 tok/s
+   one: BENCH 1 user, prompt  32768: prefill    636.4 tok/s, decode   80.6 tok/s
+   one: BENCH  1 users, 512 + 256 tokens each: 61.5 generated tok/s over the run, decode per user 88.8 tok/s
+   one: BENCH  2 users, 512 + 256 tokens each: 66.2 generated tok/s over the run, decode per user 46.5 tok/s
+   one: BENCH  4 users, 512 + 256 tokens each: 86.4 generated tok/s over the run, decode per user 29.4 tok/s
+   pipe: ready after 15 s
+   pipe: 31 requests, 0 errors
+   pipe: BENCH 1 user, prompt   2048: prefill   1219.1 tok/s, decode   79.0 tok/s
+   pipe: BENCH 1 user, prompt  16384: prefill   1910.5 tok/s, decode   75.2 tok/s
+   pipe: BENCH 1 user, prompt  32768: prefill   2097.2 tok/s, decode   70.8 tok/s
+   pipe: BENCH  1 users, 512 + 256 tokens each: 65.1 generated tok/s over the run, decode per user 79.1 tok/s
+   pipe: BENCH  2 users, 512 + 256 tokens each: 71.9 generated tok/s over the run, decode per user 43.9 tok/s
+   pipe: BENCH  4 users, 512 + 256 tokens each: 89.8 generated tok/s over the run, decode per user 28.5 tok/s
+     short        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     long         same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     turn1        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     turn2        same      tokens  48  log p differ by at most 0  from the cache   1500 /   1500
+     edit         same      tokens  48  log p differ by at most 0  from the cache   1500 /   1500
+     conv0        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     conv1        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     conv2        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     conv3        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     conv4        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     conv5        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     back0        same      tokens  48  log p differ by at most 0  from the cache      0 /   1767
+     back1        same      tokens  48  log p differ by at most 0  from the cache      0 /   1447
+     back2        same      tokens  48  log p differ by at most 0  from the cache      0 /   1297
+     json         same      tokens  24  log p differ by at most 0  from the cache      0 /      0
+     sampled      same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     after-abort  same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     together0    same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     together1    DIFFERENT tokens  48  log p differ by at most 0.19  from the cache      0 /      0  (first at token 14, batches differ with users)
+     together2    DIFFERENT tokens  48  log p differ by at most 0.23  from the cache      0 /      0  (first at token 19, batches differ with users)
+     together3    DIFFERENT tokens  48  log p differ by at most 0.66  from the cache      0 /      0  (first at token 35, batches differ with users)
+     queued0      same      tokens  24  log p differ by at most 0.12  from the cache      0 /      0
+     queued1      DIFFERENT tokens  24  log p differ by at most 0.27  from the cache      0 /      0  (first at token 18, batches differ with users)
+     queued2      DIFFERENT tokens  24  log p differ by at most 0.17  from the cache      0 /      0  (first at token 13, batches differ with users)
+     queued3      DIFFERENT tokens  24  log p differ by at most 0.078  from the cache      0 /      0  (first at token 5, batches differ with users)
+     queued4      same      tokens  24  log p differ by at most 0  from the cache      0 /      0
+     queued5      same      tokens  24  log p differ by at most 0  from the cache      0 /      0
+     queued6      same      tokens  24  log p differ by at most 0  from the cache      0 /      0
+     queued7      DIFFERENT tokens  24  log p differ by at most 0.17  from the cache      0 /      0  (first at token 17, batches differ with users)
+     queued8      DIFFERENT tokens  24  log p differ by at most 0.83  from the cache      0 /      0  (first at token 18, batches differ with users)
+     queued9      DIFFERENT tokens  24  log p differ by at most 0.19  from the cache      0 /      0  (first at token 14, batches differ with users)
+   COMPARE OK: 31 requests, 0 of the one-at-a-time ones differ
+      1: 0.15.041.241 I pipeline: stage 1 of 4, layers [10, 20)
+      2: 0.15.051.730 I pipeline: stage 2 of 4, layers [20, 31)
+      3: 0.15.056.457 I pipeline: stage 3 of 4, layers [31, -1)
+      0: 0.15.083.508 I pipeline: 4 stages connected, this one runs layers [0, 10)
+      2: 2.09.197.565 I pipeline: stage 2 ends: 1965 batches, 89122 tokens, compute 39.7 s, 104 states kept (2404.0 MiB), 0 dropped
+      1: 2.09.197.513 I pipeline: stage 1 ends: 1965 batches, 89122 tokens, compute 38.6 s, 104 states kept (2188.5 MiB), 0 dropped
+      3: 2.09.197.189 I pipeline: stage 3 ends: 1965 batches, 89122 tokens, compute 36.7 s, 104 states kept (1970.7 MiB), 0 dropped
+== done
