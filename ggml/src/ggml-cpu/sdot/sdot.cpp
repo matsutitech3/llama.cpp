@@ -21,6 +21,7 @@ bool ggml_sdot_moe_op_supported(const struct ggml_tensor *) { return false; }
 void ggml_sdot_moe_op_compute(struct ggml_tensor *, int, int) {}
 bool ggml_sdot_hc_mix_op_supported(const struct ggml_tensor *) { return false; }
 double ggml_sdot_kern_bench(int, int, int, int) { return 0.0; }
+void ggml_sdot_pair_bench(int, const uint8_t * const *, const uint16_t * const *, int, const uint8_t *, int, float *) {}
 int ggml_sdot_kern_bench_tokens(int) { return 8; }
 void ggml_sdot_hc_mix_op_compute(struct ggml_tensor *, int, int) {}
 bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor *) { return false; }
@@ -3142,6 +3143,87 @@ static inline __attribute__((always_inline)) void kern_pair(const uint8_t * wg, 
         xp += 64 * BS;
     }
     og = res[0]; ou = res[1];
+}
+
+// kern_pair with the prefetch policy open (bench-tok1): PF = distance of the L2 prefetch in 256 B lines (0 = none), P1 = distance of an
+// L1 prefetch, NX: the last PF lines of a tile request the first lines of the next tile pair (ng, nu) instead of leaving its start cold
+#define PF1K(p) __asm__ volatile("prfm pldl1keep, [%0]" :: "r"(p))
+template <int PF, int P1, bool NX, bool KEEP = false>
+static inline __attribute__((always_inline)) void kern_pair_x(const uint8_t * wg, const uint16_t * sg, const uint8_t * wu, const uint16_t * su,
+        const uint8_t * ng, const uint16_t * nsg, const uint8_t * nu, const uint16_t * nsu, bool cold, const uint8_t * xr, int nb, v_f32 & og, v_f32 & ou) {
+    constexpr int WB = 256, NACC = 4;
+    const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
+    const uint8_t * wp[2] = { wg, wu }; const uint16_t * sp[2] = { sg, su };
+    const uint8_t * np[2] = { ng, nu }; const uint16_t * nsp[2] = { nsg, nsu };
+    const uint8_t * xp = xr;
+    v_f32 res[2] = { svdup_n_f32(0.0f), svdup_n_f32(0.0f) };
+    auto p2 = [](const void * p) { if (KEEP) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(p)); else PF2(p); };
+    if (PF && (cold || !NX)) {
+        UNR for (int r = 0; r < 2; r++) for (int j = 0; j < PF && j < nb; j++) { p2(wp[r] + (size_t) WB * j); if (!(j & 7)) p2(sp[r] + 16 * j); }
+    }
+    if (P1 && (cold || !NX)) { UNR for (int r = 0; r < 2; r++) { for (int j = 0; j < P1; j++) PF1K(wp[r] + (size_t) WB * j); PF1K(sp[r]); } }
+    for (int b = 0; b < nb; b += 2) {
+        v_f32 dw[2], mw[2]; v_s32 acc[2][NACC];
+        UNR for (int r = 0; r < 2; r++) UNR for (int a = 0; a < NACC; a++) acc[r][a] = svdup_n_s32(0);
+        UNR for (int h = 0; h < 2; h++) {
+            v_u8 lo[2][4], hi[2][4];
+            UNR for (int r = 0; r < 2; r++) {
+                const int c = b + h;
+                if (PF) {
+                    if (c + PF < nb) { p2(wp[r] + (size_t) WB * PF); if (!(c & 7)) p2(sp[r] + 16 * PF); }
+                    else if (NX && np[r]) { const int q = c + PF - nb; p2(np[r] + (size_t) WB * q); if (!(q & 7)) p2(nsp[r] + 16 * q); }
+                }
+                if (P1) {
+                    if (c + P1 < nb) { PF1K(wp[r] + (size_t) WB * P1); if (!(c & 7)) PF1K(sp[r] + 16 * 8); }
+                    else if (NX && np[r]) { const int q = c + P1 - nb; PF1K(np[r] + (size_t) WB * q); if (!q) PF1K(nsp[r]); }
+                }
+                UNR for (int j = 0; j < 4; j++) {
+                    v_u8 v = svld1_u8(p8, wp[r] + 64 * j);
+                    lo[r][j] = svand_n_u8_x(p8, v, 0x0F); hi[r][j] = svlsr_n_u8_x(p8, v, 4);
+                }
+                if (h == 0) dw[r] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r])));
+                else        mw[r] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r])));
+                wp[r] += WB; sp[r] += 16;
+            }
+            const uint8_t * xh = xp + 64 * h;
+            UNR for (int g = 0; g < 8; g++) {
+                const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xh + 4 * g)));
+                UNR for (int r = 0; r < 2; r++) {
+                    const v_s8 w = svreinterpret_s8_u8(g < 4 ? lo[r][g & 3] : hi[r][g & 3]);
+                    acc[r][g % NACC] = svdot_s32(acc[r][g % NACC], w, xv);
+                }
+            }
+        }
+        const v_f32 dxv = svdup_n_f32(*(const float *) (xp + 36));
+        UNR for (int r = 0; r < 2; r++) {
+            v_s32 q = acc[r][0];
+            UNR for (int a = 1; a < NACC; a++) q = svadd_s32_x(p32, q, acc[r][a]);
+            res[r] = svmla_f32_x(p32, res[r], svcvt_f32_s32_x(p32, q), svmul_f32_x(p32, dw[r], dxv));
+            res[r] = svmla_f32_x(p32, res[r], mw[r], svdup_n_f32(*(const float *) (xp + 40)));
+        }
+        xp += 128;
+    }
+    og = res[0]; ou = res[1];
+}
+// n tile pairs (wq[2i], wq[2i + 1] with scales ws[..]; nb blocks each) x one record vector; out[16] = sum of the results
+extern "C" void ggml_sdot_pair_bench(int mode, const uint8_t * const * wq, const uint16_t * const * ws, int n, const uint8_t * xr, int nb, float * out) {
+    const svbool_t p32 = svptrue_b32();
+    v_f32 sum = svdup_n_f32(0.0f);
+    auto old = [&](auto fn) { for (int i = 0; i < n; i++) { v_f32 a, b; fn(i, a, b); sum = svadd_f32_x(p32, sum, svadd_f32_x(p32, a, b)); } };
+#define PB_OLD(k, PFD_) case k: old([&](int i, v_f32 & a, v_f32 & b) { kern_pair<PFD_, 2>(wq[2 * i], ws[2 * i], wq[2 * i + 1], ws[2 * i + 1], 0, xr, nb, 0, nb, a, b); }); break;
+#define PB_X(k, ...) case k: old([&](int i, v_f32 & a, v_f32 & b) { const bool l = i + 1 == n; \
+        kern_pair_x<__VA_ARGS__>(wq[2 * i], ws[2 * i], wq[2 * i + 1], ws[2 * i + 1], l ? nullptr : wq[2 * i + 2], l ? nullptr : ws[2 * i + 2], \
+                                 l ? nullptr : wq[2 * i + 3], l ? nullptr : ws[2 * i + 3], i == 0, xr, nb, a, b); }); break;
+    switch (mode) {
+        PB_OLD(0, 16) PB_OLD(1, 0) PB_OLD(2, 8) PB_OLD(3, 32)
+        case 4: old([&](int i, v_f32 & a, v_f32 & b) { a = kern_k<16, 2>(wq[2 * i], ws[2 * i], 0, xr, nb, 0, nb); b = kern_k<16, 2>(wq[2 * i + 1], ws[2 * i + 1], 0, xr, nb, 0, nb); }); break;
+        PB_X(5, 16, 2, false) PB_X(6, 16, 4, false) PB_X(7, 16, 8, false) PB_X(8, 16, 0, true) PB_X(9, 16, 4, true) PB_X(10, 32, 4, true)
+        PB_X(11, 0, 4, true) PB_X(12, 0, 8, true) PB_X(13, 16, 4, true, true)
+        default: break;
+    }
+#undef PB_OLD
+#undef PB_X
+    svst1_f32(p32, out, sum);
 }
 
 static inline v_f32 swiglu_v(v_f32 g, v_f32 u) {

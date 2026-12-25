@@ -2183,6 +2183,12 @@ PYEOF
     kill -TERM $spid; wait $spid 2>/dev/null
   done
   rm -rf $D ;;
+dsZz17)
+  # dsZz15 (folded oracle): with all engine weights in L2, FFN half 101 -> 90 us, mixer 79 -> 72 us, tg 98.2 -> 104.2 tok/s: a perfect
+  # prefetch into L2 gains only ~6%. Phase B (gate/up of 8 experts, ~175 KB weights + 22 KB scales per thread = 770 lines) still takes
+  # 20 of 23 us from L2 = ~50 cycles per line, against ~13 of instructions. Where do they go: L2 -> L1 latency, the start of each
+  # 16 KB tile, or the instructions? bench-tok1: L1 / L2 / HBM x 14 prefetch policies, 1 and 48 threads, PMU of thread 0          ~6 min
+  timeout -s KILL 900 $B/bench-tok1 48 48 2>&1 | sed 's/^/   /' ;;
 dsZz16)
   # Fresh decode budget: the last one (dsXK, q051) predates the ROPE memo (q083), the PLE read work (q091..q134) and the indexer changes.
   # (1) op profile thread 0, GGML_BATCH=0, by op and node name; (2) timeline of one decode graph at depth 0 and 8192: useful / imbalance /
