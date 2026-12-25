@@ -169,3 +169,9 @@ One node against itself differs in the simultaneous requests just as the pipelin
 batch mix, not the pipeline. Contexts, 4 stages, RssAnon after context creation: 1 x 256k 7.6-8.2 GB, 4 x 128k 9.2-10.4 GB per node; prompt
 2021 tok/s at 128k, 1782 at 256k (one node 555 at 128k). Decode, mean of 64 steps incl. the first ones: 40.0 tok/s at 128k, 30.8 at 256k,
 4 users 128k 32 each; one node 19.6, but llama-bench's steady speed there is ~60-68: p030 dsP4u separates the first steps.
+
+p030 (steps 16+ of 160, one user, cuts 10,21,32): 13.0 ms per token at 2k (76.7 tok/s), 18.0 at 128k (55.5), 22.1 at 256k (45.2); one node
+14.5 at 128k (69.0). The first step after a prompt takes 0.16 / 0.47 / 0.69 s (all four stages): it made the means of p028 look like 40 and
+31 tok/s. At 256k a stage takes 5.5 ms, its graph 4.0: the k-pool input lists (65k pools, ~1.4 MB + 1.3 MB of marks) were rebuilt for the
+whole context on every token AND in every stage. Now kept across batches (0c34f4d92; tiny model: 34 requests identical to the old code, and
+pipeline = one server, with LLAMA_KPOOL_CHECK=1); p031 dsP4v and q157 dsZz19 measure it.

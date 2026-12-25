@@ -2183,6 +2183,12 @@ PYEOF
     kill -TERM $spid; wait $spid 2>/dev/null
   done
   rm -rf $D ;;
+dsZz19)
+  # k-pool input lists kept across batches (LLAMA_KPOOL_CACHE=0: rebuilt per token, as before). Host profile and tg at depth 0 / 32768 /
+  # 131072, each with the two settings                                                                                          ~25 min
+  for d in 0 32768 131072; do for e in 0 1; do echo "== depth $d LLAMA_KPOOL_CACHE=$e"
+    env LLAMA_KPOOL_CACHE=$e LLAMA_DECODE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 0 -n 128 -d $d -r 1 -o jsonl 2>/tmp/dszz19.$$ | python3 -c "import sys,json; [print('   %.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+    grep "DECODE_PROF one" /tmp/dszz19.$$ | sed 's/.*one-token decodes/   decodes/' | cut -c1-230; done; done; rm -f /tmp/dszz19.$$ ;;
 dsZz18)
   # dsZz17: the expert kernel is not the problem: 21 / 23 / 31 cycles per line from L1 / L2 / HBM at 48 threads, no prefetch policy better by
   # more than 6%; phase B takes ~60 (HBM) / ~51 (oracle, L2). Time per item inside the phases, by order: the first item (cold start), the
