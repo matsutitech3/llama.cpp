@@ -1,0 +1,102 @@
+== node fx25.cloud.r-ccs.riken.jp part dsP5f commit 84e8c2a92 Expert parallelism, first version: a group of nodes (GGML_XG_HOSTS, gg
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx25-root xfs, free 393G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_12:12:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_01:01:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-2008c090-770a8b080-6b2e9354-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 755545 s ago)
+== stage: untimed load took 44 s
+   hosts fx25,fx26,fx27,fx28
+   1 node(s),     0 context, tok/s on each node: 96.52 tok/s
+   1 node(s), 32768 context, tok/s on each node: 86.36 tok/s
+   2 node(s),     0 context, tok/s on each node: Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "<string>", line 1, in <listcomp>
+  File "/usr/lib64/python3.6/json/__init__.py", line 354, in loads
+    return _default_decoder.decode(s)
+  File "/usr/lib64/python3.6/json/decoder.py", line 339, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+  File "/usr/lib64/python3.6/json/decoder.py", line 357, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1025)
+   2 node(s), 32768 context, tok/s on each node: 85.94 60.52 tok/s
+   4 node(s),     0 context, tok/s on each node: Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "<string>", line 1, in <listcomp>
+  File "/usr/lib64/python3.6/json/__init__.py", line 354, in loads
+    return _default_decoder.decode(s)
+  File "/usr/lib64/python3.6/json/decoder.py", line 339, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+  File "/usr/lib64/python3.6/json/decoder.py", line 355, in raw_decode
+    obj, end = self.scan_once(s, idx)
+json.decoder.JSONDecodeError: Expecting ',' delimiter: line 2 column 1 (char 1025)
+   4 node(s), 32768 context, tok/s on each node: 83.07 47.68 47.09 51.12 tok/s
+   1 node(s),     0 context, tok/s on each node: 96.95 tok/s
+   1 node(s), 32768 context, tok/s on each node: 85.56 tok/s
+   2 node(s),     0 context, tok/s on each node: Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "<string>", line 1, in <listcomp>
+  File "/usr/lib64/python3.6/json/__init__.py", line 354, in loads
+    return _default_decoder.decode(s)
+  File "/usr/lib64/python3.6/json/decoder.py", line 339, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+  File "/usr/lib64/python3.6/json/decoder.py", line 355, in raw_decode
+    obj, end = self.scan_once(s, idx)
+json.decoder.JSONDecodeError: Expecting ',' delimiter: line 2 column 1 (char 1025)
+   2 node(s), 32768 context, tok/s on each node: 79.15 85.20 tok/s
+   4 node(s),     0 context, tok/s on each node: Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "<string>", line 1, in <listcomp>
+  File "/usr/lib64/python3.6/json/__init__.py", line 354, in loads
+    return _default_decoder.decode(s)
+  File "/usr/lib64/python3.6/json/decoder.py", line 339, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+  File "/usr/lib64/python3.6/json/decoder.py", line 355, in raw_decode
+    obj, end = self.scan_once(s, idx)
+json.decoder.JSONDecodeError: Expecting ',' delimiter: line 2 column 1 (char 1025)
+   4 node(s), 32768 context, tok/s on each node: 47.96 46.70 47.27 85.96 tok/s
+== engine phases, 1 node(s)
+     A2: router rows (of A)           4.60     0.85     7.30  31 (2)
+     A: wait_all                      2.47     1.48     4.37  0 (0)
+     B: routed gate/up quarter       23.64    21.95    25.42  43 (3)
+     B: down prefetch                 5.53     4.03     7.64  47 (3)
+     B: wait_all                      5.94     3.10     8.32  18 (1)
+     C: quant h (8 + shexp)           2.49     2.29     2.58  23 (1)
+     C: down + shexp down             9.50     7.03    11.77  35 (2)
+     C: wait_all (end)                0.07     0.06     0.08  42 (3)
+     A1: shared gate/up (of A)        2.27     0.16     6.71  11 (0)
+     per call (thread 0, 5054 calls): min 47.8  p10 51.9  p50 58.0  p90 67.7  p99 77.5  max 158.8  mean 59.0 us
+== engine phases, 2 node(s)
+   ggml-xgroup: node 0 of 2
+     A2: router rows (of A)           4.84     0.87     7.96  24 (2)
+     A: wait_all                      3.26     1.36     5.14  13 (1)
+     B: routed gate/up quarter       12.20     9.74    13.15  47 (3)
+     B: down prefetch                 1.70     1.40     2.37  46 (3)
+     B: wait_all                      3.68     2.24     4.48  28 (2)
+     C: quant h (8 + shexp)           1.97     1.86     2.02  47 (3)
+     C: down + shexp down             5.80     4.46     6.76  47 (3)
+     C: wait_all (end)                1.90     1.62     2.40  35 (2)
+     A1: shared gate/up (of A)        2.68     0.17     8.20  9 (0)
+     group: wait_all, send            2.85     1.66     8.05  0 (0)
+     group: other nodes' parts       11.27     8.65    11.85  45 (3)
+     per call (thread 0, 5054 calls): min 44.9  p10 47.5  p50 53.9  p90 66.8  p99 132.7  max 671.5  mean 58.4 us
+== engine phases, 4 node(s)
+   ggml-xgroup: node 0 of 4
+     A2: router rows (of A)           4.64     0.89     7.41  24 (2)
+     A: wait_all                      2.59     1.51     4.16  0 (0)
+     B: routed gate/up quarter        8.12     6.59     8.86  32 (2)
+     B: down prefetch                 0.80     0.67     1.10  47 (3)
+     B: wait_all                      2.90     2.41     3.29  16 (1)
+     C: quant h (8 + shexp)           1.86     1.78     1.90  11 (0)
+     C: down + shexp down             3.86     3.12     4.45  47 (3)
+     C: wait_all (end)                2.50     1.88     3.05  11 (0)
+     A1: shared gate/up (of A)        2.32     0.16     6.87  11 (0)
+     group: wait_all, send            2.65     1.86     9.13  0 (0)
+     group: other nodes' parts       20.43    14.30    20.99  30 (2)
+     per call (thread 0, 5054 calls): min 38.6  p10 42.4  p50 47.0  p90 81.4  p99 158.3  max 4988.6  mean 56.8 us
+== log probability, 1 node(s)
+   NLL 1 per batch: 1.69011 per token, difference to 1 per batc
+== log probability, 2 node(s)
+   1: NLL 1 per batch: 1.69268 per token, difference to 1 per b
+== log probability, 4 node(s)
+   2: NLL 1 per batch: 1.68998 per token, difference to 1 per b
+== done
