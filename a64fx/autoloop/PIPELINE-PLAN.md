@@ -193,3 +193,45 @@ sequence the delta-net layers left their engine for ~21 separate nodes each; and
 one), half of it threads idle on the other sequence's masked keys. Now: the engine takes NS sequences (groups of 4, weight passes shared,
 states in place; bit-identical to one at a time in the emulator) and each token's visible keys are split evenly. q160 dsZz22, p034 dsP4y.
 q159: GGML_MOE_XPF1 97.93 against 97.77 tok/s: noise, stays off.
+
+q160 / p034 (several sequences per batch): the engine is identical to one sequence at a time at the model's shapes (2, 3, 4, 6 sequences; 1, 12,
+48 threads). One node, 512-token prompts: 1 / 2 / 4 / 8 users 85.8 / 60.9 / 39.8 / 22.1 tok/s each (before 84.5 / 50.0 / 32.9 / 20.1).
+4 nodes, cuts 10,21,32, steps 16+: 2k context 8 users 49.6 each (41.4), 16 users 32.1 each (26.6); 128k 8 users 37.7 each (29.5);
+**192k, 8 users: 33.4 each, 267 in all, 15-21 GB resident per node** (1.57M tokens of context). Greedy tokens of a batch part from one at a time
+at near ties (before and after); p037 dsP5b measures the log probability instead.
+
+Step (d), written: every stage keeps its part of a cached prompt on its own SSD (LLAMA_CACHE_DISK, server-pipe.cpp stage_files), named by the id
+that stage 0's file carries. Prefix matching stays on stage 0. All stages restore at once (messages 19, 15); a dropped entry is dropped
+everywhere (17); at launch the stages agree on the entries that are whole (18), the rest is removed; a missing or damaged part means a
+new prefill. Device writes run in the background. New for one node too: the last 4 checkpoints go into the file, so a chat whose template drops earlier
+reasoning goes on from the SSD (before: a new prefill). Checked on the tiny model (a64fx/tools/pipe-cache-test.py): relaunch, a file deleted,
+one damaged, all stages killed, chat continuation. p035 dsP4z on the real model; p036 dsP5a: timeline of a batch of 2 and 4.
+
+p035 (step (d) on the real model; the files out of the page cache before the relaunch): a 153k-token chat goes on after a relaunch in 2.4 s
+(restore 1.86 s, 30 new tokens 0.56 s) against 84.2 s without the cache; 32k: 2.3 against 16.9 s, 4.6k: 0.9 against 2.9 s. All three reused all but the
+last answer's reasoning (checkpoints in the files). A save holds each stage 0.45 s at 153k. 5.1 GB for the three chats on 4 nodes.
+p037: batches of 1 / 2 / 4 / 8: log probability of a real text 1.6455 / 1.6485 / 1.6491 / 1.6476 per token (standard error of the difference 0.005):
+no measurable loss, but 4.4% other first choices, as before the new engine. p039 dsP5d looks for the source.
+p036: what is left in a 2-user batch at 2k (4.57 ms on stage 1): engines 2.80, matrix products outside 0.73, attention 0.48, small nodes 0.56.
+
+Expert share (from the engine's phase tables, q154 / q157, one user, per layer): experts 48 us (gate/up 24, their prefetch 5.5, wait 6, down 9.4, quantize 3),
+router and shared parts 12, hyper-connection part of the FFN half 36, delta-net half 79. Per token (~10.2 ms): experts ~1.9 ms, 19%. Split over
+4 nodes with perfect balance and a 6 us exchange per layer this saves ~1.2 ms per token at the very most: 12%, not the 2-3x hoped for above. All nodes of a
+group can hold all experts (a stage's weights are ~3 GB), so the split can balance the active experts exactly; inputs need no exchange,
+only the summed output (8 KB per token). p038 dsP5c measures the exchange. For throughput and capacity, independent pipelines win: 16 nodes as
+4 x (4 stages) are 16 users with 256k each at ~52 tok/s (4 users per pipeline measured, p032).
+
+p040 (bench-xchg): one exchange between 4 nodes: 4.8 us for 2 KB from each, 6.7 us for 8 KB (8.8 with a one-thread sum); between 2 nodes 3.8 and 4.8 us.
+q161 (one-node server, cold SSD, relaunch): a 66k-token chat goes on in 2.5 s (109 s without the cache), 8.7k in 0.8 s (12.2 s).
+p039 / p041: the other first choices in a batch (4.4%) show from the first step on, whichever engine is off; the rotary base times 1 + 1e-4, always one token
+per batch, gives the same (4.8%, rms 0.245 against 0.227): the 8-bit activations answer a small change of the input like this. p043 repeats it with
+a change in the last place only (1 + 1e-6 was lost in rounding).
+One user, options: experts over 4 nodes saves ~1.15 ms per token (77 -> 84 tok/s at 2k, 58 -> 63 at 256k) for 4x the nodes; one draft token per result in the idle
+stages, 70% right (MTP d1 on one node: 55-83%), 1.5 ms per draft: ~118 and ~91 tok/s (simulation, rollback of the recurrent states not counted), same nodes.
+Expert parallelism, first version: ggml-xgroup.cpp, sdot.cpp decode_t (GGML_XG_HOSTS); p042 dsP5f measures it on 1 / 2 / 4 nodes in lockstep.
+
+p043: the last place of the rotary factor changed, one token per batch: 4.5% other first choices, like batching (4.4%). Closed: 8-bit activations amplify any change.
+p042 (experts over a group of nodes): right (same log probability on every node, 1.690 / 1.693 / 1.690 on 1 / 2 / 4 nodes) but no faster. The engine's call: p50 58.0 / 53.9 / 47.0 us,
+mean 59.0 / 58.4 / 56.8: a layer now waits for the slowest of the nodes (their parts arrive 11 / 20 us after the own is done, the wire takes 5 / 7), and
+rare slow calls hit every node. 32k: 86 tok/s on one node, 83-86 on 4. Stopped here; the code stays, off by default.
+Speculation in the idle stages (PIPE_SPEC): tiny model, 3 stages: tokens identical with 0 / 76 / 100% right drafts, 75 / 124 / 163 tok/s against 89. p044 dsP5g: real model.

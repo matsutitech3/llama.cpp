@@ -77,19 +77,19 @@ one_round() {
     git fetch -q origin a64fx-base
     if [ "$(jobs_active sdot)" = 0 ]; then git merge -q --ff-only origin/a64fx-base >/dev/null 2>&1; fi
     local lane
-    for lane in sdot pipe; do
+    for lane in sdot pipe sync; do   # sync: branch a64fx-sync (upstream merged in, tested before it goes into a64fx-base), ~/llama-sync, syncqueue.txt
         [ "$(jobs_active $lane)" = 0 ] || continue
-        local qf=autoqueue.txt; [ $lane = pipe ] && qf=pipequeue.txt
+        local qf=autoqueue.txt; [ $lane != sdot ] && qf=${lane}queue.txt
         git show origin/a64fx-base:a64fx/jobs/$qf > "$ST/queue-$lane.txt" 2>/dev/null || continue
         while read -r tag parts; do
             [ -z "$tag" ] && continue
             case "$tag" in \#*) continue ;; esac
             [ -f "$ST/sub-$tag" ] && continue
             local src=$REPO
-            if [ $lane = pipe ]; then
-                src=$HOME/llama-pipe
-                [ -d "$src/.git" ] || git clone -q --branch a64fx-pipe "$(git -C "$REPO" remote get-url origin)" "$src" || { log "clone of a64fx-pipe failed"; break; }
-                git -C "$src" fetch -q origin a64fx-pipe && git -C "$src" reset -q --hard origin/a64fx-pipe
+            if [ $lane != sdot ]; then
+                src=$HOME/llama-$lane
+                [ -d "$src/.git" ] || git clone -q --branch a64fx-$lane "$(git -C "$REPO" remote get-url origin)" "$src" || { log "clone of a64fx-$lane failed"; break; }
+                git -C "$src" fetch -q origin a64fx-$lane && git -C "$src" reset -q --hard origin/a64fx-$lane
             fi
             local out; out=$(cd "$src" && SRC="$src" JOBPFX=$lane PARTS="$parts" bash a64fx/jobs/submit-verify.sh 2>&1 | tail -n 1)
             case "$out" in build=*) ;; *) log "submit $tag failed: $out"; continue ;; esac
