@@ -3523,7 +3523,37 @@ static inline float dot_f32(const float * a, const float * b, int64_t n) {
 }
 
 struct wmat { const uint8_t * wq; const uint16_t * ws; int nb; int N; };   // one SDOT matrix (one expert): tiles of 16 rows
+// GGML_ORACLE=<bits> (experiment, the output is garbage): what would decode cost if every weight were in L2 when it is read, as with a
+// perfect prefetch running ahead of the compute? Every layer reads the first layer's tensor of the same name, so the weights are
+// reused from token step to token step and stay in L2. 1: hc mix weights, 2: delta-net projections, shared expert and router,
+// 8: experts (expert index mod 8). Same instructions, loads and sharing between threads
+static const int g_oracle = getenv("GGML_ORACLE") ? atoi(getenv("GGML_ORACLE")) : 0;
+static const ggml_tensor * oracle_find(const ggml_tensor * t) {
+    static thread_local std::unordered_map<const void *, const ggml_tensor *> tl;   // by data: engines may pass copies of the header
+    const auto it = tl.find(t->data);
+    if (it != tl.end()) return it->second;
+    static std::mutex mu; static std::map<std::string, ggml_tensor> first;
+    std::lock_guard<std::mutex> lock(mu);
+    const char * n = t->name;
+    const int cls = strstr(n, "hc_") ? 1 : strstr(n, "_exps") ? 8 : 2;
+    const ggml_tensor * r = t;
+    if (g_oracle & cls) {
+        const char * p = strncmp(n, "blk.", 4) == 0 ? strchr(n + 4, '.') : nullptr;
+        const std::string key = (p ? std::string(p) : std::string("?")) + "/" + std::to_string(t->type) + "/" + std::to_string(t->ne[0]) + "/" + std::to_string(t->ne[1]) + "/" + std::to_string(t->ne[2]);
+        const auto ins = first.emplace(key, *t);
+        if (ins.second) fprintf(stderr, "GGML_ORACLE class %d: %s stands for all %s (%.2f MiB)\n", cls, n, key.c_str(), ggml_nbytes(t) / 1048576.0);
+        r = &ins.first->second;
+    }
+    tl.emplace(t->data, r);
+    return r;
+}
+static inline const ggml_tensor * oracle(const ggml_tensor * t) { return __builtin_expect(g_oracle != 0, 0) && t ? oracle_find(t) : t; }
+
 static inline wmat mat(const ggml_tensor * t, int64_t e) {
+    if (__builtin_expect(g_oracle != 0, 0)) {
+        t = oracle_find(t);
+        if ((g_oracle & 8) && t->ne[2] > 1) e &= 7;
+    }
     const int nb = (int) (t->ne[0] / 32), N = (int) ((t->ne[1] + 15) / 16);
     const uint8_t * wq = (const uint8_t *) t->data + (size_t) e * (t->ne[2] > 1 ? t->nb[2] : 0);
     return { wq, (const uint16_t *) (wq + (size_t) N * nb * 256), nb, N };
@@ -4146,7 +4176,7 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
                         int32_t n_lo, float eps, float * out, int ith, int nth) {
     using namespace moe_engine;
     const int64_t E = x->ne[0], hc = x->ne[1], KD = hc * E, nbd = KD / 32;
-    const float * xf = (const float *) x->data, * gw = (const float *) wn->data;
+    const float * xf = (const float *) x->data, * gw = (const float *) moe_engine::oracle(wn)->data;
     const svbool_t p32 = svptrue_b32();
     const bool g64 = MD == 2;
     // GGML_MOE_PROF: hc mix phases in timer slots 10..14 (printed with the MoE phases)
@@ -5230,7 +5260,7 @@ static void ffn_half_one(ggml_sdot_moe_ctx * c, struct ggml_tensor * dst, const 
     const int32_t n_lo = (int32_t) (wd->ne[1] - hc);
     float * mix = c->fmix;
     ggml_sdot_moe_layer L = {};
-    L.router = dst->src[3]; L.gate = dst->src[4]; L.down = dst->src[5];
+    L.router = moe_engine::oracle(dst->src[3]); L.gate = dst->src[4]; L.down = dst->src[5];
     L.sh_gate = dst->src[6]; L.sh_up = dst->src[7]; L.sh_down = dst->src[8]; L.sh_gate_inp = ex->sh_gate_inp; L.up = ex->up;
     static const bool apf = getenv("GGML_MOE_APF") && atoi(getenv("GGML_MOE_APF")) != 0;   // phase A prefetch during the mix: off, dsSS A 13.4 -> 11.8 us only
     if (apf) moe_engine::prefetch_phase_a(&L, ith, nth);

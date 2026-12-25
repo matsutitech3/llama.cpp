@@ -2183,6 +2183,15 @@ PYEOF
     kill -TERM $spid; wait $spid 2>/dev/null
   done
   rm -rf $D ;;
+dsZz14)
+  # Is a prefetch stream that runs ahead of the compute through the whole token worth building? Upper bound: GGML_ORACLE lets every layer
+  # read the first layer's weights, which then stay in L2 (garbage output, same instructions): 1 hc mix, 2 projections + shared expert +
+  # router, 8 experts (8 of them), 11 all. (1) which tensors; (2) phase tables defaults / 1 / 11; (3) tg64 d0 x3 each           ~25 min
+  echo "== aliases"; env GGML_ORACLE=11 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 16 -r 1 2>&1 | grep GGML_ORACLE | sort | uniq -c | sed 's/^/   /'
+  for e in GGML_X=0 GGML_ORACLE=1 GGML_ORACLE=11; do echo "== engine phases tg128 d256 ${e/GGML_X=0/defaults}"
+    env $e GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 1 2>&1 | grep -E "^ +(hc|[ABCM][0-9/]*|quant|routing)[: ]|per call \(thread 0|sum of" | cut -c1-110 | sed 's/^/   /'; done
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0"; for r in 1 2 3; do for o in 0 1 2 8 11; do printf "   GGML_ORACLE=%-3s " $o; tg GGML_ORACLE=$o; done; done ;;
 dsZz13)
   # serve.sh as the demo uses it (demo.sh / demo.ps1): ready time, chat requests with the key, then llama-server killed: does it come
   # back on the same port with the same key? q150: never ready, log lost; now the log is shown (without the key)        ~10 min
