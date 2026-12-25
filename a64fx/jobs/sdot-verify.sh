@@ -2695,6 +2695,26 @@ PYEOF
     kill -TERM $spid; wait $spid 2>/dev/null
   done
   rm -rf $D ;;
+dsZz13)
+  # serve.sh as the demo uses it (demo.sh / demo.ps1): ready time, chat requests with the key, then llama-server killed: does it come
+  # back on the same port with the same key? q150: never ready, log lost; now the log is shown (without the key)        ~10 min
+  D=$HOME/dszz13-$$; mkdir -p $D; T=$SECONDS; KEY=nokey
+  echo "   proxy variables: $(env | grep -i -c proxy); earlier server logs:"; ls -l --time-style=long-iso $HOME/srv-qwen4-*.log 2>/dev/null | tail -n 4 | awk '{print "     ", $5, $6, $7, $8}'
+  SRV_INFO=$D/info SRV_LOG=$D/log SERVE_MIN=25 PORT=28081 bash a64fx/jobs/serve.sh & sp=$!
+  while kill -0 $sp 2>/dev/null && ! grep -q READY $D/info 2>/dev/null && [ $((SECONDS - T)) -lt 1500 ]; do sleep 2; done
+  echo "   after $((SECONDS - T)) s: ready $(grep -c READY $D/info)"
+  AP=$(sed -n 's/^llama-server READY on [^ ]* (\([^)]*\)).*/\1/p' $D/info); KEY=$(sed -n 's/^API key: //p' $D/info); KEY=${KEY:-nokey}
+  if [ -n "$AP" ]; then
+    C="curl --noproxy * -s"; set -f
+    req() { $C -m 120 http://$AP/v1/chat/completions -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{"model":"qwen4-35b-a3b","max_tokens":200,"messages":[{"role":"user","content":"Explain what an A64FX processor is."}]}' > $D/a
+      python3 -c 'import sys,json; j=json.load(open(sys.argv[1])); t=j["timings"]; print("   answer: %d tokens, %.1f tok/s" % (t["predicted_n"], t["predicted_per_second"]))' $D/a 2>/dev/null || head -c 300 $D/a; }
+    req; req; echo "   without the key: HTTP $($C -m 10 -o /dev/null -w '%{http_code}' http://$AP/v1/chat/completions -d '{}')"
+    T=$SECONDS; pkill -9 -u $USER -f srvbin/llama-server; sleep 3
+    for i in $(seq 1 600); do [ "$($C -m 3 -o /dev/null -w '%{http_code}' http://$AP/health)" = 200 ] && break; sleep 1; done
+    echo "   killed: back after $((SECONDS - T)) s"; req; grep "restart" $D/info | sed 's/^/   /'; set +f
+  fi
+  echo "   == log of serve.sh"; sed "s/$KEY/<key>/g" $D/log | grep -v -i "api.key" | cut -c1-200 > $D/l; { head -n 40 $D/l; echo "   ..."; tail -n 60 $D/l; } | sed 's/^/   | /'
+  kill $sp 2>/dev/null; pkill -u $USER -f srvbin/llama-server; sleep 5; rm -rf $D ;;
 dsZJ)
   # Long-context prefill, second pass (GGML_FA_PSPARSE now default on above 16k; dsZF: depth 16k 569.7 vs 4.20 tok/s stock).
   # (1) KLD vs dense at 16k context with PSPARSE forced from 4k (MIN 4096), stdout and stderr kept; (2) pp1024 at depth 8k,

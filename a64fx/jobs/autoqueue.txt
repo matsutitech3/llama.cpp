@@ -149,3 +149,7 @@ q145 dsZz9+35 dsZz6a+60 dsZz6b+50 dsZz6c+75 dsZz6d+100
 q146 dsZy2+45
 q147 dsZy3+60
 q148 dsZz11+30
+q149 dsZz12+25
+q150 dsZz13+20
+q151 dsZz13+30
+q152 dsZz13+30

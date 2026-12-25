@@ -99,12 +99,25 @@ one_round() {
         done < "$ST/queue-$lane.txt"
     done
 
+    # server jobs booked for a time: a64fx/jobs/bookings.txt, "<tag> <begin> <end>" (demo.sh book), each submitted once
+    git show origin/a64fx-base:a64fx/jobs/bookings.txt > "$ST/bookings.txt" 2>/dev/null && while read -r tag b e; do
+        case "$tag" in ""|\#*) continue ;; esac
+        [ -f "$ST/book-$tag" ] && continue
+        if [ "$b" = check ]; then   # rehearsal of demo.ps1's login-node side, in the background; log in the results branch
+            touch "$ST/book-$tag"; mkdir -p "$RES/logs"
+            setsid nohup bash "$REPO/a64fx/jobs/demo-check.sh" "$RES/logs/$tag.log" > /dev/null 2>&1 < /dev/null 9>&- &
+            log "started $tag"; continue
+        fi
+        local id; id=$(bash "$REPO/a64fx/jobs/demo.sh" book "$b" "$e" 2>&1 < /dev/null | tail -n 1)
+        case "$id" in [0-9]*) echo "$id" > "$ST/book-$tag"; log "booked $tag: job $id, $b to $e"; rm -f "$ST/hb" ;; *) log "booking $tag failed: $id" ;; esac
+    done < "$ST/bookings.txt"
+
     # 3. heartbeat every ~6 minutes
     local now; now=$(date +%s)
     local last; last=$(cat "$ST/hb" 2>/dev/null || echo 0)
     if [ $((now - last)) -ge 360 ]; then
         { echo "time    $(date '+%F %T')"; echo "host    $(hostname -s)"; echo "head    $(git -C "$REPO" rev-parse --short=7 HEAD)"; echo "pipe    $(git -C $HOME/llama-pipe rev-parse --short=7 HEAD 2>/dev/null || echo none)";
-          echo "queue:"; squeue -u "$USER" -o '%.10i %.9P %.20j %.2t %.10M %R' 2>/dev/null; } > "$RES/status.txt"
+          echo "queue:"; squeue -u "$USER" -o '%.10i %.9P %.20j %.2t %.10M %.20S %R' 2>/dev/null; cat "$ST"/book-* 2>/dev/null | sed 's/^/booked job /'; } > "$RES/status.txt"
         echo "$now" > "$ST/hb"
         push_res "heartbeat $(date '+%F %T')"
     fi

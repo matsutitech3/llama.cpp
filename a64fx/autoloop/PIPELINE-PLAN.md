@@ -131,3 +131,10 @@ Item 4 design: llama-server on stage 0, the other stages run a worker (pipe-node
 - KV: one stream per slot (-no-kvu; q148: unified is 44% slower at 16). Context shift, MTP and embeddings are off in the first version.
 Steps: (a) ring + worker out of pipe-node into a small library; (b) server with one group (correct, no overlap) against the
 single-node server's answers; (c) G groups; (d) per-stage cache with prefix match in place of the single-node SSD tier.
+
+Item 4 step (a) (2026-12-24 21:45): a64fx/tools/pipe-ring.h holds the ring, stage-only weights and stage cache; pipe-node is built on it;
+regression p025. Sampling on stage 0: full logits back cost 2-5%, a sampler chain 0.75 -> 0.19 ms per token with the top-k
+prefilter (p023, p024): 271.7 / 343.6 / 436.2 tok/s at 8 / 16 / 32 sequences, 455.1 at 32 with cuts 8,19,30.
+
+Step (a) passed (p025): 4 stages identical to one node at 8 / 16 / 32 sequences, ~6-7 GB per stage, all cache cases as in p022.
+Step (b) next. No new base-lane or fx700 queue entries on 2026-12-25 until the user's demo (jobs/demo.sh) is over.
