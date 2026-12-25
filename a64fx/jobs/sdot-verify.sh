@@ -2612,6 +2612,44 @@ dsP4p|dsP4q)
     up g1 && timeout -s KILL 500 python3 $PT bench http://$H1:18080 $D/text 2048 $US | sed "s/^/   g1: /"; down g1
   fi
   rm -rf $D ;;
+dsP4y)
+  # Several sequences per batch: the delta-net engine for NS sequences and the balanced indexer, off (as before) and on. 2k with 1 / 2 / 4 per
+  # batch, 128k with 2 per batch, then 8 users with 192k each (1.5M tokens of context). Tokens of the first 4 sequences: 2 per batch
+  # against 1 per batch                                                                                                        ~50 min
+  if [ -x $B/pipe-node ]; then
+    D=$HOME/dsp4y-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md src/*.cpp ggml/src/ggml-cpu/*.cpp common/*.cpp 2>/dev/null | head -c 1600000 > $D/p.txt
+    H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}; echo "   hosts $H"
+    cat > $D/st.py <<'PY'
+import re, sys
+from collections import defaultdict
+c = defaultdict(list); at = []
+for l in open(sys.argv[1], errors="replace"):
+    m = re.search(r"DSTEP stage (\d+) seq \d+ step (-?\d+): prep [\d.]+ compute ([\d.]+) out [\d.]+ at ([\d.]+)", l)
+    if m:
+        c[int(m[1])].append(float(m[3]))
+        if m[1] == "0" and " seq 0 " in l: at.append(float(m[4]))
+med = lambda v: sorted(v)[len(v) // 2] if v else 0
+for s in sorted(c):
+    v = c[s]; print("      stage %d compute ms: first 6: %s | steps 16+: p50 %.2f p90 %.2f max %.1f | sum of all %.0f" % (s, " ".join("%.1f" % x for x in v[:6]), med(v[16:]), sorted(v[16:])[int(.9 * len(v[16:]))] if len(v) > 17 else 0, max(v[16:] or [0]), sum(v)))
+p = [b - a for a, b in zip(at, at[1:])]
+if len(p) > 20: print("      step period ms: first 6: %s | steps 16+: p50 %.2f = %.1f tok/s, mean %.2f = %.1f tok/s" % (" ".join("%.1f" % x for x in p[:6]), med(p[16:]), 1000 / med(p[16:]), sum(p[16:]) / len(p[16:]), 1000 * len(p[16:]) / sum(p[16:])))
+PY
+    run() { local lab=$1 nn=$2 cu=$3 np=$4; shift 4; local w="-N $nn"; [ $nn = 1 ] && w="-N 1 -w $H1"
+      srun $w --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_LOG=2 "$@" bash -c 'export GGML_TL_FILE='$D'/tl$SLURM_PROCID.csv; exec timeout -s KILL 1500 '"$B/pipe-node $M $cu $np ${GEN:-160} 48 1024 $D/p.txt" > $D/o 2> $D/e
+      local rc=$?; grep RESULT $D/o | sed "s/^/   $lab: /"; grep -q RESULT $D/o || { echo "   $lab: no result, exit $rc"; grep -v STEP $D/e | tail -n 5 | cut -c1-200 | sed 's/^/      err: /'; }
+      python3 $D/st.py $D/e; }
+    pr() { grep -h "DECODE_PROF one" $D/e | sed 's/.*one-token decodes/      host profile: decodes/' | cut -c1-230; }
+    OFF="LLAMA_MIXER_MS=1 GGML_LI_VIS=0"
+    run "2k, 4 users" 4 10,21,32 2048 PIPE_SEQS=4 PIPE_GROUPS=4; grep "^TOK" $D/o | cut -d' ' -f2-4 | sort > $D/t1
+    run "2k, 8 users, before" 4 10,21,32 2048 PIPE_SEQS=8 PIPE_GROUPS=4 $OFF; grep "^TOK" $D/o | cut -d' ' -f2-4 | sort > $D/t0
+    run "2k, 8 users, now" 4 10,21,32 2048 PIPE_SEQS=8 PIPE_GROUPS=4; grep "^TOK" $D/o | cut -d' ' -f2-4 | sort > $D/t2
+    echo "   tokens of 4 sequences the same as with 1 per batch: before $(comm -12 $D/t1 $D/t0 | wc -l), now $(comm -12 $D/t1 $D/t2 | wc -l) of $(wc -l < $D/t1)"
+    run "2k, 16 users, before" 4 10,21,32 2048 PIPE_SEQS=16 PIPE_GROUPS=4 $OFF
+    run "2k, 16 users, now" 4 10,21,32 2048 PIPE_SEQS=16 PIPE_GROUPS=4
+    run "128k, 8 users, now" 4 10,21,32 131072 PIPE_SEQS=8 PIPE_GROUPS=4
+    run "192k, 8 users, now" 4 10,21,32 196608 PIPE_SEQS=8 PIPE_GROUPS=4; grep "^MEM" $D/e | sort | sed 's/^/      /'
+    rm -rf $D
+  fi ;;
 dsP4x)
   # p032: a stage takes 4.0-4.5 ms for a batch of one token, 7.2-8.3 ms for two (two sequences). Timeline by op of a decode batch of 1, 2 and
   # 4 sequences on stage 1, at 2k and at 64k (graph number: prompt chunks of all sequences, then +60)                             ~20 min
