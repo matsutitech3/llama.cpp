@@ -2790,6 +2790,47 @@ PYEOF
     kill -TERM $spid; wait $spid 2>/dev/null
   done
   rm -rf $D ;;
+dsZz18)
+  # dsZz17: the expert kernel is not the problem: 21 / 23 / 31 cycles per line from L1 / L2 / HBM at 48 threads, no prefetch policy better by
+  # more than 6%; phase B takes ~60 (HBM) / ~51 (oracle, L2). Time per item inside the phases, by order: the first item (cold start), the
+  # shared counters, short tiles? defaults / oracle 27 (weights in L2) / static split; then bench-tok1 with a pool past the TLB reach (HBM
+  # 256 MB per CMG thread share is not possible for all: 4 threads x 1.5 GB)                                                  ~12 min
+  for e in GGML_X=0 GGML_ORACLE=27 GGML_MOE_BSTEAL=0; do echo "== items ${e/GGML_X=0/defaults}"
+    env $e GGML_ITEM_PROF=1 GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 1 2>&1 | grep -E "^ITEM|^ +(B|C|hc)[: ]|per call \(thread 0" | cut -c1-220 | sed 's/^/   /'; done
+  echo "== tile pairs from a large pool"; BT1_HBM_ONLY=1 timeout -s KILL 600 $B/bench-tok1 48 400 2>&1 | grep -E "==|engine now|no software|next pair" | cut -c1-240 | sed 's/^/   /' ;;
+dsZz17)
+  # dsZz15 (folded oracle): with all engine weights in L2, FFN half 101 -> 90 us, mixer 79 -> 72 us, tg 98.2 -> 104.2 tok/s: a perfect
+  # prefetch into L2 gains only ~6%. Phase B (gate/up of 8 experts, ~175 KB weights + 22 KB scales per thread = 770 lines) still takes
+  # 20 of 23 us from L2 = ~50 cycles per line, against ~13 of instructions. Where do they go: L2 -> L1 latency, the start of each
+  # 16 KB tile, or the instructions? bench-tok1: L1 / L2 / HBM x 14 prefetch policies, 1 and 48 threads, PMU of thread 0          ~6 min
+  timeout -s KILL 900 $B/bench-tok1 48 48 2>&1 | sed 's/^/   /' ;;
+dsZz16)
+  # Fresh decode budget: the last one (dsXK, q051) predates the ROPE memo (q083), the PLE read work (q091..q134) and the indexer changes.
+  # (1) op profile thread 0, GGML_BATCH=0, by op and node name; (2) timeline of one decode graph at depth 0 and 8192: useful / imbalance /
+  # sync by op; (3) engine phases                                                                                            ~20 min
+  for nm in 0 1; do echo "== op profile tg64 d0 GGML_BATCH=0 names=$nm"
+    GGML_BATCH=0 GGML_SDOT_NUMA_MOVE=1 GGML_OP_PROF=2 GGML_OP_PROF_NAMES=$nm GGML_OP_PROF_SKIP=2 timeout -s KILL 600 $BENCH -p 0 -n 64 -r 1 2>&1 >/dev/null | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{print b[n]}' | head -n 42 | cut -c1-170; done
+  D=/tmp/dszz16-$$; mkdir -p $D
+  for d in 0 8192; do GGML_TL=40 GGML_TL_FILE=$D/tl.csv GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 0 -n 48 -d $d -r 1 > /dev/null 2>&1
+    echo "== timeline of one decode graph, depth $d"; python3 a64fx/tools/tl-analyze.py tl $D/tl.csv 2>&1 | head -n 52 | sed 's/^/   /'; done; rm -rf $D
+  echo "== engine phases tg128 d256"; GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 1 2>&1 | grep -E "^ +(hc|[ABCM][0-9/]*|quant|routing)[: ]|per call \(thread 0|sum of" | cut -c1-110 | sed 's/^/   /' ;;
+dsZz15)
+  # dsZz14 was no upper bound: sharing layer 0's weights leaves ~40 MB per layer, more than L2 (tg 97.2 -> 99.8 for all classes).
+  # GGML_ORACLE=16 also folds the row tiles to 1/4: ~10-13 MB in all. 0 / 32 (lookup cost only) / 17 hc / 18 projections + shared
+  # expert + router / 24 experts / 27 all; phase tables for 0 and 27; tg64 d0 x3                                               ~25 min
+  for e in GGML_X=0 GGML_ORACLE=27; do echo "== engine phases tg128 d256 ${e/GGML_X=0/defaults}"
+    env $e GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 1 2>&1 | grep -E "^ +(hc|[ABCM][0-9/]*|quant|routing)[: ]|per call \(thread 0|sum of" | cut -c1-110 | sed 's/^/   /'; done
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0"; for r in 1 2 3; do for o in 0 32 17 18 24 27; do printf "   GGML_ORACLE=%-3s " $o; tg GGML_ORACLE=$o; done; done ;;
+dsZz14)
+  # Is a prefetch stream that runs ahead of the compute through the whole token worth building? Upper bound: GGML_ORACLE lets every layer
+  # read the first layer's weights, which then stay in L2 (garbage output, same instructions): 1 hc mix, 2 projections + shared expert +
+  # router, 8 experts (8 of them), 11 all. (1) which tensors; (2) phase tables defaults / 1 / 11; (3) tg64 d0 x3 each           ~25 min
+  echo "== aliases"; env GGML_ORACLE=11 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 16 -r 1 2>&1 | grep GGML_ORACLE | sort | uniq -c | sed 's/^/   /'
+  for e in GGML_X=0 GGML_ORACLE=1 GGML_ORACLE=11; do echo "== engine phases tg128 d256 ${e/GGML_X=0/defaults}"
+    env $e GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 1 2>&1 | grep -E "^ +(hc|[ABCM][0-9/]*|quant|routing)[: ]|per call \(thread 0|sum of" | cut -c1-110 | sed 's/^/   /'; done
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0"; for r in 1 2 3; do for o in 0 1 2 8 11; do printf "   GGML_ORACLE=%-3s " $o; tg GGML_ORACLE=$o; done; done ;;
 dsZz13)
   # serve.sh as the demo uses it (demo.sh / demo.ps1): ready time, chat requests with the key, then llama-server killed: does it come
   # back on the same port with the same key? q150: never ready, log lost; now the log is shown (without the key)        ~10 min

@@ -102,7 +102,8 @@ prefill >= 3x one node, and outputs identical to one node.
 
 Expert parallelism (next): split each MoE layer's experts across the nodes of a group (each node 1/E of the experts, attention and
 shared parts replicated or tensor-split); per layer: router on every node, all-to-all of routed token rows over verbs, local
-experts, reduce back. Decode is HBM-bandwidth bound, so one user's token uses all nodes' bandwidth: target 2-3x one-node
+experts, reduce back. For ONE user decode is latency bound, not HBM-bandwidth bound (corrected 2026-12-25: of ~10.2 ms per
+token only ~2.2 ms is the time to stream the ~2 GB read at 912 GB/s); it is bandwidth bound with several users in a batch: target 2-3x one-node
 single-user decode. Cost: ~2 exchanges per MoE layer (~80 per token) at ~2.3 us IB latency, ~0.2-0.4 ms per token vs ~14 ms
 compute. Combines with the pipeline: stages across groups (capacity, many users), experts within a group (latency).
 First steps: (a) measure per-layer expert time split and routing skew on one node; (b) in-process emulation of a 4-way expert
@@ -138,3 +139,33 @@ prefilter (p023, p024): 271.7 / 343.6 / 436.2 tok/s at 8 / 16 / 32 sequences, 45
 
 Step (a) passed (p025): 4 stages identical to one node at 8 / 16 / 32 sequences, ~6-7 GB per stage, all cache cases as in p022.
 Step (b) next. No new base-lane or fx700 queue entries on 2026-12-25 until the user's demo (jobs/demo.sh) is over.
+
+Step (b) written (2026-12-25): one llama-server command line on every node with PIPE_HOSTS / PIPE_CUTS; stage 0 serves HTTP and samples,
+the others follow (tools/server/server-pipe.cpp). The link sits in llama_context (llama_set_pipe_link): decode, memory operations and
+sequence states go round the ring, logits land in the context's own output buffer, so slots, samplers, grammar, checkpoints and the prompt
+cache are unchanged. A batch without outputs returns after stage 0, so prefill overlaps. A dropped remote state means a new prefill.
+Checked on a tiny 6-layer model, 3 stages over TCP on one machine, unified and separate KV: 31 requests, all tokens as one server.
+Real model on 4 nodes: p026 (dsP4p).
+
+Step (c) written (2026-12-25): up to PIPE_GROUPS batches (default: the number of stages) in flight. No fixed groups: a slot whose token is
+under way sits out, each batch takes at most its share of the generating slots plus a prompt chunk, and the oldest batch is waited for only
+when the ring is full or nobody is free. Every batch is acknowledged by the last stage, so a long prompt cannot fill the ring in front of
+other users' tokens. Found on the tiny model and fixed: the graph allocator did not check the inputs' sizes when a cached graph was
+followed by another shape (an assert here, silent memory overlap in a release build; pipe-node had one shape per group); a cancelled
+request's batch index was taken over by the slot's next request. 34 requests incl. bursts of cancelled ones: all tokens as one server.
+Real model: p026 (one batch at a time, up to 32k prompts), p027 (dsP4q: 4 in flight, 8 slots, 1-8 users).
+
+Steps (b) and (c) on the real model (p026, p027; 2026-12-25): llama-server on 4 nodes gives the tokens of one node for every one-at-a-time
+request; simultaneous ones can differ (batch mix; one node against itself still to be compared). Decode per user, 512-token prompts, 8 slots:
+79.0 / 78.9 / 67.8 / 36.1 tok/s at 1 / 2 / 4 / 8 users with 4 batches in flight (one node 89.2 / 47.4 / 20.5 / 17.2; one batch in flight
+79.2 / 43.6 / 27.9 / 16.4). Prompt reading 1219 / 1911 / 2097 tok/s at 2k / 16k / 32k (one node 764 / 646 / 636). Decode loss against
+4 ideal nodes at 8 users, per batch and stage: +0.50 ms extra compute, +0.38 ms imbalance, +0.30 ms hand-over on 5.14 ms (p021).
+Requirement for expert parallelism (capacity): 25 KiB of context per token, 1.9 GiB per 256k user on a stage with 3 attention layers, so
+~10 such users per 4 nodes; a user's context must live on ONE node of an expert group, copies on all 4 would hold ~11 users on 16 nodes.
+Next: p028 cuts and 128k / 256k contexts; then step (d), SSD cache with prefix match.
+
+p028 / p029 (2026-12-25): cuts 10,21,32 give 303.7 tok/s at 8 users and 396.3 at 16 (10,20,31: 288.0 / 381.3; +5.5% / +3.9%): use them.
+One node against itself differs in the simultaneous requests just as the pipeline does (10 of 34 with 4 and with 8 slots, never in one-at-a-time ones): it is the
+batch mix, not the pipeline. Contexts, 4 stages, RssAnon after context creation: 1 x 256k 7.6-8.2 GB, 4 x 128k 9.2-10.4 GB per node; prompt
+2021 tok/s at 128k, 1782 at 256k (one node 555 at 128k). Decode, mean of 64 steps incl. the first ones: 40.0 tok/s at 128k, 30.8 at 256k,
+4 users 128k 32 each; one node 19.6, but llama-bench's steady speed there is ~60-68: p030 dsP4u separates the first steps.

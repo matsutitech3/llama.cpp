@@ -21,6 +21,7 @@ bool ggml_sdot_moe_op_supported(const struct ggml_tensor *) { return false; }
 void ggml_sdot_moe_op_compute(struct ggml_tensor *, int, int) {}
 bool ggml_sdot_hc_mix_op_supported(const struct ggml_tensor *) { return false; }
 double ggml_sdot_kern_bench(int, int, int, int) { return 0.0; }
+void ggml_sdot_pair_bench(int, const uint8_t * const *, const uint16_t * const *, int, const uint8_t *, int, float *) {}
 int ggml_sdot_kern_bench_tokens(int) { return 8; }
 void ggml_sdot_hc_mix_op_compute(struct ggml_tensor *, int, int) {}
 bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor *) { return false; }
@@ -218,6 +219,11 @@ static __attribute__((noinline)) void kern_rt(const uint8_t * wq, const uint16_t
 }
 
 
+// GGML_ORACLE bit 16 (experiment, see oracle_find()): one-token kernels read 8 of every 32 row tiles, so that a layer's weights
+// (~40 MB) take ~1/4 of it and fit L2 when all layers share them; 8 tiles in turn, so they still do not stay in L1
+static const bool g_oracle_fold = getenv("GGML_ORACLE") && (atoi(getenv("GGML_ORACLE")) & 16);
+static inline int oracle_rt(int rt) { return __builtin_expect(g_oracle_fold, 0) ? (rt & ~31) | (rt & 7) : rt; }
+
 // one row-tile x one token over the blocks [b0, b1) of the K dimension (stream-K segments); returns the partial result
 // (MD = 2: b0, b1 even)
 template <int PFD, int MD>
@@ -225,6 +231,7 @@ static inline __attribute__((always_inline)) v_f32 kern_k(const uint8_t * wq, co
     constexpr bool Q8 = MD == 1, G = MD == 2;
     constexpr int WB = Q8 ? 512 : 256, NACC = 4, BS = G ? 2 : 1;
     const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
+    rt = oracle_rt(rt);
     const uint8_t * wp = wq + ((size_t) rt * nb + b0) * WB; const uint16_t * sp = ws + ((size_t) rt * nb + b0) * 16;
     const uint8_t * xp = xr + (size_t) b0 * 64;
     v_f32 res = svdup_n_f32(0.0f);
@@ -3088,6 +3095,7 @@ static inline __attribute__((always_inline)) void kern_pair(const uint8_t * wg, 
     constexpr bool G = MD == 2;
     constexpr int WB = 256, NACC = 4, BS = G ? 2 : 1;
     const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
+    rt = oracle_rt(rt);
     const uint8_t * wp[2] = { wg + ((size_t) rt * nb + b0) * WB, wu + ((size_t) rt * nb + b0) * WB };
     const uint16_t * sp[2] = { sg + ((size_t) rt * nb + b0) * 16, su + ((size_t) rt * nb + b0) * 16 };
     const uint8_t * xp = xr + (size_t) b0 * 64;
@@ -3135,6 +3143,87 @@ static inline __attribute__((always_inline)) void kern_pair(const uint8_t * wg, 
         xp += 64 * BS;
     }
     og = res[0]; ou = res[1];
+}
+
+// kern_pair with the prefetch policy open (bench-tok1): PF = distance of the L2 prefetch in 256 B lines (0 = none), P1 = distance of an
+// L1 prefetch, NX: the last PF lines of a tile request the first lines of the next tile pair (ng, nu) instead of leaving its start cold
+#define PF1K(p) __asm__ volatile("prfm pldl1keep, [%0]" :: "r"(p))
+template <int PF, int P1, bool NX, bool KEEP = false>
+static inline __attribute__((always_inline)) void kern_pair_x(const uint8_t * wg, const uint16_t * sg, const uint8_t * wu, const uint16_t * su,
+        const uint8_t * ng, const uint16_t * nsg, const uint8_t * nu, const uint16_t * nsu, bool cold, const uint8_t * xr, int nb, v_f32 & og, v_f32 & ou) {
+    constexpr int WB = 256, NACC = 4;
+    const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
+    const uint8_t * wp[2] = { wg, wu }; const uint16_t * sp[2] = { sg, su };
+    const uint8_t * np[2] = { ng, nu }; const uint16_t * nsp[2] = { nsg, nsu };
+    const uint8_t * xp = xr;
+    v_f32 res[2] = { svdup_n_f32(0.0f), svdup_n_f32(0.0f) };
+    auto p2 = [](const void * p) { if (KEEP) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(p)); else PF2(p); };
+    if (PF && (cold || !NX)) {
+        UNR for (int r = 0; r < 2; r++) for (int j = 0; j < PF && j < nb; j++) { p2(wp[r] + (size_t) WB * j); if (!(j & 7)) p2(sp[r] + 16 * j); }
+    }
+    if (P1 && (cold || !NX)) { UNR for (int r = 0; r < 2; r++) { for (int j = 0; j < P1; j++) PF1K(wp[r] + (size_t) WB * j); PF1K(sp[r]); } }
+    for (int b = 0; b < nb; b += 2) {
+        v_f32 dw[2], mw[2]; v_s32 acc[2][NACC];
+        UNR for (int r = 0; r < 2; r++) UNR for (int a = 0; a < NACC; a++) acc[r][a] = svdup_n_s32(0);
+        UNR for (int h = 0; h < 2; h++) {
+            v_u8 lo[2][4], hi[2][4];
+            UNR for (int r = 0; r < 2; r++) {
+                const int c = b + h;
+                if (PF) {
+                    if (c + PF < nb) { p2(wp[r] + (size_t) WB * PF); if (!(c & 7)) p2(sp[r] + 16 * PF); }
+                    else if (NX && np[r]) { const int q = c + PF - nb; p2(np[r] + (size_t) WB * q); if (!(q & 7)) p2(nsp[r] + 16 * q); }
+                }
+                if (P1) {
+                    if (c + P1 < nb) { PF1K(wp[r] + (size_t) WB * P1); if (!(c & 7)) PF1K(sp[r] + 16 * 8); }
+                    else if (NX && np[r]) { const int q = c + P1 - nb; PF1K(np[r] + (size_t) WB * q); if (!q) PF1K(nsp[r]); }
+                }
+                UNR for (int j = 0; j < 4; j++) {
+                    v_u8 v = svld1_u8(p8, wp[r] + 64 * j);
+                    lo[r][j] = svand_n_u8_x(p8, v, 0x0F); hi[r][j] = svlsr_n_u8_x(p8, v, 4);
+                }
+                if (h == 0) dw[r] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r])));
+                else        mw[r] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r])));
+                wp[r] += WB; sp[r] += 16;
+            }
+            const uint8_t * xh = xp + 64 * h;
+            UNR for (int g = 0; g < 8; g++) {
+                const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xh + 4 * g)));
+                UNR for (int r = 0; r < 2; r++) {
+                    const v_s8 w = svreinterpret_s8_u8(g < 4 ? lo[r][g & 3] : hi[r][g & 3]);
+                    acc[r][g % NACC] = svdot_s32(acc[r][g % NACC], w, xv);
+                }
+            }
+        }
+        const v_f32 dxv = svdup_n_f32(*(const float *) (xp + 36));
+        UNR for (int r = 0; r < 2; r++) {
+            v_s32 q = acc[r][0];
+            UNR for (int a = 1; a < NACC; a++) q = svadd_s32_x(p32, q, acc[r][a]);
+            res[r] = svmla_f32_x(p32, res[r], svcvt_f32_s32_x(p32, q), svmul_f32_x(p32, dw[r], dxv));
+            res[r] = svmla_f32_x(p32, res[r], mw[r], svdup_n_f32(*(const float *) (xp + 40)));
+        }
+        xp += 128;
+    }
+    og = res[0]; ou = res[1];
+}
+// n tile pairs (wq[2i], wq[2i + 1] with scales ws[..]; nb blocks each) x one record vector; out[16] = sum of the results
+extern "C" void ggml_sdot_pair_bench(int mode, const uint8_t * const * wq, const uint16_t * const * ws, int n, const uint8_t * xr, int nb, float * out) {
+    const svbool_t p32 = svptrue_b32();
+    v_f32 sum = svdup_n_f32(0.0f);
+    auto old = [&](auto fn) { for (int i = 0; i < n; i++) { v_f32 a, b; fn(i, a, b); sum = svadd_f32_x(p32, sum, svadd_f32_x(p32, a, b)); } };
+#define PB_OLD(k, PFD_) case k: old([&](int i, v_f32 & a, v_f32 & b) { kern_pair<PFD_, 2>(wq[2 * i], ws[2 * i], wq[2 * i + 1], ws[2 * i + 1], 0, xr, nb, 0, nb, a, b); }); break;
+#define PB_X(k, ...) case k: old([&](int i, v_f32 & a, v_f32 & b) { const bool l = i + 1 == n; \
+        kern_pair_x<__VA_ARGS__>(wq[2 * i], ws[2 * i], wq[2 * i + 1], ws[2 * i + 1], l ? nullptr : wq[2 * i + 2], l ? nullptr : ws[2 * i + 2], \
+                                 l ? nullptr : wq[2 * i + 3], l ? nullptr : ws[2 * i + 3], i == 0, xr, nb, a, b); }); break;
+    switch (mode) {
+        PB_OLD(0, 16) PB_OLD(1, 0) PB_OLD(2, 8) PB_OLD(3, 32)
+        case 4: old([&](int i, v_f32 & a, v_f32 & b) { a = kern_k<16, 2>(wq[2 * i], ws[2 * i], 0, xr, nb, 0, nb); b = kern_k<16, 2>(wq[2 * i + 1], ws[2 * i + 1], 0, xr, nb, 0, nb); }); break;
+        PB_X(5, 16, 2, false) PB_X(6, 16, 4, false) PB_X(7, 16, 8, false) PB_X(8, 16, 0, true) PB_X(9, 16, 4, true) PB_X(10, 32, 4, true)
+        PB_X(11, 0, 4, true) PB_X(12, 0, 8, true) PB_X(13, 16, 4, true, true)
+        default: break;
+    }
+#undef PB_OLD
+#undef PB_X
+    svst1_f32(p32, out, sum);
 }
 
 static inline v_f32 swiglu_v(v_f32 g, v_f32 u) {
@@ -3495,6 +3584,32 @@ static inline bool moe_prof_live() {
     static thread_local long n = 0;
     return ++n > skip;
 }
+// GGML_ITEM_PROF=1 (with GGML_MOE_PROF=1): time per work item inside the phases, by kind and by order within the call, all threads.
+// dsZz17: the expert kernel alone runs a 256 B line in 21 / 23 / 31 cycles (L1 / L2 / HBM, 48 threads); phase B takes ~60
+struct alignas(256) itprof { uint64_t t[10][16], n[10][16]; };
+static itprof g_itp[256];
+static bool item_prof() {
+    static const bool v = [] {
+        const char * e = getenv("GGML_ITEM_PROF"); if (!e || !atoi(e)) return false;
+        atexit([] {
+            static const char * nm[10] = { "B: tile pair (kernel + swiglu + store)", "B: counter, own CMG", "B: counter, other CMGs", "C: down tiles of an expert", "C: shared expert's down tiles",
+                                           "hc: x norm + quantize (CMG share)", "hc: wait after quantize", "hc: down segment kernel", "hc: up kernel", "hc: up combine (x, gw, sigmoid)" };
+            uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
+            fprintf(stderr, "ITEM_PROF: mean us per item by order in the call (all threads; count relative to the first), then the sum per call\n");
+            for (int k = 0; k < 10; k++) {
+                uint64_t t[16] = {}, n[16] = {}; for (auto & p : g_itp) for (int i = 0; i < 16; i++) { t[i] += p.t[k][i]; n[i] += p.n[k][i]; }
+                if (!n[0]) continue;
+                double sum = 0; fprintf(stderr, "ITEM %-40s", nm[k]);
+                for (int i = 0; i < 16; i++) if (n[i]) { const double u = t[i] * 1e6 / f / n[i], w = (double) n[i] / n[0]; sum += u * w; if (w > 0.995) fprintf(stderr, " %.2f", u); else fprintf(stderr, " %.2f(%.0f%%)", u, 100 * w); }
+                fprintf(stderr, " | %.2f\n", sum);
+            }
+        });
+        return true;
+    }();
+    return v;
+}
+#define ITB uint64_t it_ = ip ? tick() : 0
+#define ITE(k, i) do { if (ip) { const uint64_t e_ = tick(); const int i_ = (int) (i) < 15 ? (int) (i) : 15; g_itp[ith].t[k][i_] += e_ - it_; g_itp[ith].n[k][i_]++; it_ = e_; } } while (0)
 #define P(k) do { if (pr) { const uint64_t t_ = tick(); c->pt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
 
 static inline float dot_f32(const float * a, const float * b, int64_t n) {
@@ -3523,7 +3638,38 @@ static inline float dot_f32(const float * a, const float * b, int64_t n) {
 }
 
 struct wmat { const uint8_t * wq; const uint16_t * ws; int nb; int N; };   // one SDOT matrix (one expert): tiles of 16 rows
+// GGML_ORACLE=<bits> (experiment, the output is garbage): what would decode cost if every weight were in L2 when it is read, as with a
+// perfect prefetch running ahead of the compute? Every layer reads the first layer's tensor of the same name, so the weights are
+// reused from token step to token step and stay in L2. 1: hc mix weights, 2: delta-net projections, shared expert and router,
+// 8: experts (expert index mod 8), 16: fold the row tiles (oracle_rt()): without it a layer reads ~40 MB, more than the 32 MB of L2
+// (dsZz14: the shared weights were evicted within a layer, no bound). 32: no change of data, the cost of the lookup alone. Same instructions, loads and sharing between threads
+static const int g_oracle = getenv("GGML_ORACLE") ? atoi(getenv("GGML_ORACLE")) : 0;
+static const ggml_tensor * oracle_find(const ggml_tensor * t) {
+    static thread_local std::unordered_map<const void *, const ggml_tensor *> tl;   // by data: engines may pass copies of the header
+    const auto it = tl.find(t->data);
+    if (it != tl.end()) return it->second;
+    static std::mutex mu; static std::map<std::string, ggml_tensor> first;
+    std::lock_guard<std::mutex> lock(mu);
+    const char * n = t->name;
+    const int cls = strstr(n, "hc_") ? 1 : strstr(n, "_exps") ? 8 : 2;
+    const ggml_tensor * r = t;
+    if (g_oracle & cls) {
+        const char * p = strncmp(n, "blk.", 4) == 0 ? strchr(n + 4, '.') : nullptr;
+        const std::string key = (p ? std::string(p) : std::string("?")) + "/" + std::to_string(t->type) + "/" + std::to_string(t->ne[0]) + "/" + std::to_string(t->ne[1]) + "/" + std::to_string(t->ne[2]);
+        const auto ins = first.emplace(key, *t);
+        if (ins.second) fprintf(stderr, "GGML_ORACLE class %d: %s stands for all %s (%.2f MiB)\n", cls, n, key.c_str(), ggml_nbytes(t) / 1048576.0);
+        r = &ins.first->second;
+    }
+    tl.emplace(t->data, r);
+    return r;
+}
+static inline const ggml_tensor * oracle(const ggml_tensor * t) { return __builtin_expect(g_oracle != 0, 0) && t ? oracle_find(t) : t; }
+
 static inline wmat mat(const ggml_tensor * t, int64_t e) {
+    if (__builtin_expect(g_oracle != 0, 0)) {
+        t = oracle_find(t);
+        if ((g_oracle & 8) && t->ne[2] > 1) e &= 7;
+    }
     const int nb = (int) (t->ne[0] / 32), N = (int) ((t->ne[1] + 15) / 16);
     const uint8_t * wq = (const uint8_t *) t->data + (size_t) e * (t->ne[2] > 1 ? t->nb[2] : 0);
     return { wq, (const uint16_t *) (wq + (size_t) N * nb * 256), nb, N };
@@ -3769,12 +3915,14 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
             // group 23.7 / 20.8 / 18.3 / 23.9 us (static, tiles 100% local), the fast groups then waited 11-14 us
             static const int bsteal = [] { const char * e = getenv("GGML_MOE_BSTEAL"); const int v = e ? atoi(e) : 40; return v < 0 ? 0 : v > 100 ? 100 : v; }();
             const int64_t qn = ghi - glo, W = (int64_t) nu * qn;
+            const bool ip = pr && item_prof(); int nit = 0; ITB;
             auto item = [&](int64_t lo_g, int64_t qn_g, int64_t i) {
                 const int s = (int) (i / qn_g); const int64_t rt = lo_g + i % qn_g;
                 wmat mg, mu; gate_up_of(L, sel[s], mg, mu);
                 v_f32 ag, au;
                 kern_pair<PFD, MD>(mg.wq, mg.ws, mu.wq, mu.ws, (int) rt, xr, nbx, 0, nbx, ag, au);
                 svst1_f32(p32, c->he[s] + rt * 16, swiglu_v(ag, au));
+                ITE(0, nit++);
             };
             if (bsteal > 0 && !bdyn) {
                 const int64_t S = W - W * bsteal / 100, a = S * w / gsz, b = S * (w + 1) / gsz;
@@ -3783,8 +3931,12 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
                     const int gg = (g + d) % G;
                     int64_t lo_g, hi_g; group_range(Nf, G, gg, lo_g, hi_g);
                     const int64_t qn_g = hi_g - lo_g, W_g = (int64_t) nu * qn_g, S_g = W_g - W_g * bsteal / 100;
-                    for (int64_t i = S_g + c->bctr[gg].v.fetch_add(1, std::memory_order_relaxed); i < W_g;
-                         i = S_g + c->bctr[gg].v.fetch_add(1, std::memory_order_relaxed)) item(lo_g, qn_g, i);
+                    for (int nf = 0;; nf++) {
+                        const int64_t i = S_g + c->bctr[gg].v.fetch_add(1, std::memory_order_relaxed);
+                        ITE(d ? 2 : 1, d ? d - 1 : nf);
+                        if (i >= W_g) break;
+                        item(lo_g, qn_g, i);
+                    }
                 }
             } else {
                 const int64_t a = W * w / gsz, b = W * (w + 1) / gsz;
@@ -3798,9 +3950,9 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
         for (int s = 0; s < nu; s++) {   // prefetch this thread's down tiles while the other CMGs finish B
             const wmat md = mat(L->down, sel[s]);
             for (int64_t rt = ta; rt < tb; rt++) {
-                const uint8_t * a = md.wq + (size_t) rt * nbf * 256;
+                const uint8_t * a = md.wq + (size_t) oracle_rt((int) rt) * nbf * 256;
                 for (int j = 0; j < nbf * 256; j += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(a + j));
-                __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(md.ws + (size_t) rt * nbf * 16));
+                __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(md.ws + (size_t) oracle_rt((int) rt) * nbf * 16));
             }
         }
         P(5);
@@ -3843,17 +3995,20 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
                 // expert-outer: this thread's tiles of one expert are adjacent in memory, so each expert is one stream of
                 // (tb - ta) x nbf x 256 B instead of (tb - ta) separate short ones
                 v_f32 accs[8];
+                const bool ip = pr && item_prof(); ITB;
                 for (int64_t i = 0; i < tb - ta; i++) accs[i] = svdup_n_f32(0.0f);
                 for (int s = 0; s < nu; s++) {
                     const wmat md = mat(L->down, sel[s]);
                     const v_f32 wsv = svdup_n_f32(sw[s]);
                     for (int64_t rt = ta; rt < tb; rt++)
                         accs[rt - ta] = svmla_f32_x(p32, accs[rt - ta], kern_k<PFD, MD>(md.wq, md.ws, (int) rt, hr + (size_t) s * nbf * 64, nbf, 0, nbf), wsv);
+                    ITE(3, s);
                 }
                 if (Fs) {
                     const wmat md = mat(L->sh_down, 0);
                     for (int64_t rt = ta; rt < tb; rt++)
                         accs[rt - ta] = svmla_f32_x(p32, accs[rt - ta], kern_k<PFD, MD>(md.wq, md.ws, (int) rt, sr, nbs, 0, nbs), svdup_n_f32(shw));
+                    ITE(4, 0);
                 }
                 for (int64_t rt = ta; rt < tb; rt++) put(rt, accs[rt - ta]);
             } else
@@ -3897,9 +4052,9 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
     for (int q = 0; q < nms; q++) {
         const wmat md = mat(L->down, sel[my_slots[q]]);
         for (int64_t rt = ta; rt < tb; rt++) {
-            const uint8_t * a = md.wq + (size_t) rt * nbf * 256;
+            const uint8_t * a = md.wq + (size_t) oracle_rt((int) rt) * nbf * 256;
             for (int j = 0; j < nbf * 256; j += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(a + j));
-            __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(md.ws + (size_t) rt * nbf * 16));
+            __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(md.ws + (size_t) oracle_rt((int) rt) * nbf * 16));
         }
     }
     wait(c->cbar[g], gsz);
@@ -4146,7 +4301,7 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
                         int32_t n_lo, float eps, float * out, int ith, int nth) {
     using namespace moe_engine;
     const int64_t E = x->ne[0], hc = x->ne[1], KD = hc * E, nbd = KD / 32;
-    const float * xf = (const float *) x->data, * gw = (const float *) wn->data;
+    const float * xf = (const float *) x->data, * gw = (const float *) moe_engine::oracle(wn)->data;
     const svbool_t p32 = svptrue_b32();
     const bool g64 = MD == 2;
     // GGML_MOE_PROF: hc mix phases in timer slots 10..14 (printed with the MoE phases)
@@ -4222,12 +4377,15 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
         // mix for 256 distinct ones): dsXU, prep ~11 us mean per thread (thread 0: xn 1.6, quantize 3.7) of down/inject's 15.4
         static const bool xq_cmg = !(getenv("GGML_HC_XQ_CMG") && atoi(getenv("GGML_HC_XQ_CMG")) == 0);   // default on (dsXV: tg +2.5%, hashes equal)
         const uint8_t * xrk = xr;
+        const bool ip = pr && item_prof(); ITB;
         if (xq_cmg && KD <= moe_engine::KMAX && c->G * c->gsz == nth && !gwl) {
             const int gsz = c->gsz, g = ith / gsz, w = ith % gsz;
             const int64_t np = nbd / 2, pa = 2 * (np * w / gsz), pb = 2 * (np * (w + 1) / gsz);
             xdst = c->xq[g];
             if (pb > pa) prep(pa, pb);
+            ITE(5, 0);
             wait(c->cbar[g], gsz);
+            ITE(6, 0);
             xrk = c->xq[g];
         } else {
             if (len >= nbd) prep(0, nbd);
@@ -4243,6 +4401,7 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
         for (int64_t u = u0; u < u1;) {
             const int64_t tl = u / nbd, bs = u % nbd, be = std::min<int64_t>(nbd, bs + (u1 - u));
             const v_f32 r = kern_k<PFD, MD>(md.wq, md.ws, (int) tl, xrk, (int) nbd, (int) bs, (int) be);
+            ITE(7, u != u0);
             if (bs == 0 && be == nbd) svst1_f32(p32, c->hfull[tl], r);
             else { GGML_ASSERT(k < 3); svst1_f32(p32, c->hp[ith].v[k], r); c->hp[ith].t[k] = (int) tl; k++; }
             u += be - bs;
@@ -4334,13 +4493,16 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
             }
             uq = it->second.q; us = it->second.sc; uloc = true;
         }
+        const bool ip = pr && item_prof(); ITB;
         for (int64_t j = ga; j < gb; j++) {
             v_f32 acc = svdup_n_f32(0.0f);
             for (int64_t s = 0; s < hc; s++) {
                 const v_f32 g = kern_k<PFD, MD>(uq, us, uloc ? (int) ((j - ga) * hc + s) : (int) (s * TS + j), lr, nbu, 0, nbu);
+                ITE(8, (j - ga) * hc + s);
                 const int64_t i = s * E + j * 16;
                 const v_f32 xnv = svmul_f32_x(p32, svmul_n_f32_x(p32, svld1_f32(p32, xf + i), inv[s]), svld1_f32(p32, gw + i));
                 acc = svmla_f32_x(p32, acc, xnv, ggml_v_sigmoid(p32, g));
+                ITE(9, (j - ga) * hc + s);
             }
             svst1_f32(p32, out + j * 16, svmul_n_f32_x(p32, acc, ih));
         }
@@ -5230,7 +5392,7 @@ static void ffn_half_one(ggml_sdot_moe_ctx * c, struct ggml_tensor * dst, const 
     const int32_t n_lo = (int32_t) (wd->ne[1] - hc);
     float * mix = c->fmix;
     ggml_sdot_moe_layer L = {};
-    L.router = dst->src[3]; L.gate = dst->src[4]; L.down = dst->src[5];
+    L.router = moe_engine::oracle(dst->src[3]); L.gate = dst->src[4]; L.down = dst->src[5];
     L.sh_gate = dst->src[6]; L.sh_up = dst->src[7]; L.sh_down = dst->src[8]; L.sh_gate_inp = ex->sh_gate_inp; L.up = ex->up;
     static const bool apf = getenv("GGML_MOE_APF") && atoi(getenv("GGML_MOE_APF")) != 0;   // phase A prefetch during the mix: off, dsSS A 13.4 -> 11.8 us only
     if (apf) moe_engine::prefetch_phase_a(&L, ith, nth);
