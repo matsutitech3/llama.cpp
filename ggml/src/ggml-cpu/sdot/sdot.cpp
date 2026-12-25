@@ -3869,6 +3869,10 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
         }
     }
     P(1);
+    // GGML_MOE_XPF1=1 (test): the CMG's x records (4 KB, written by all its threads) into this thread's L1 while others finish phase A.
+    // dsZz20: phase B's first tile pair takes 5.4 us, the later ones 3.0-3.5
+    static const bool xpf1 = getenv("GGML_MOE_XPF1") && atoi(getenv("GGML_MOE_XPF1")) != 0;
+    if (xpf1) for (int64_t o = 0; o < (int64_t) nbx * 64; o += 256) __asm__ volatile("prfm pldl1keep, [%0]" :: "r"(xr + o));
     wait_all(c, ith);
     if (ith == 0 && sdot_numa_move_on() && !(getenv("GGML_MOE_ROUTER_PLACE") && atoi(getenv("GGML_MOE_ROUTER_PLACE")) == 0)) {   // record the router as placed (between this sync and the next call's phase A)
         bool seen = false;

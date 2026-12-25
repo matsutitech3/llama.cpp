@@ -2857,6 +2857,12 @@ PYEOF
     kill -TERM $spid; wait $spid 2>/dev/null
   done
   rm -rf $D ;;
+dsZz21)
+  # GGML_MOE_XPF1: the x records into L1 before phase B: items of B by order, then tg64 d0 x4 off / on                              ~15 min
+  for e in GGML_MOE_XPF1=0 GGML_MOE_XPF1=1; do echo "== items $e"
+    env $e GGML_ITEM_PROF=1 GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 1 2>&1 | grep -E "^ITEM B: tile|^ +(A|B)[: ]|per call \(thread 0" | cut -c1-200 | sed 's/^/   /'; done
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0"; for r in 1 2 3 4; do for e in GGML_MOE_XPF1=0 GGML_MOE_XPF1=1; do printf "   %-18s " $e; tg $e; done; done ;;
 dsZz20)
   # (1) FA decode work area: 1.3 GiB at 256k -> ~1 MB (dec_area): test-fa dense / sparse, then the work buffer log and the first decode
   # steps at depth 131072 (q143: 657.8 MiB). (2) items again (dsZz18's first row was lost: the index macro counted twice), also with
