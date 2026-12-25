@@ -1,3 +1,4 @@
+#include "server-pipe.h"
 #include "server-connect.h"
 #include "server-context.h"
 #include "server-http.h"
@@ -942,7 +943,8 @@ int llama_server(int argc, char ** argv) {
     llama_backend_init();
     llama_numa_init(params.numa);
 
-    const int result = server_run(params, argc, argv, role, server_run_opts{});
+    // a pipeline stage behind the front end: the same command line, no HTTP
+    const int result = server_stages::is_worker() ? server_stages::worker(params) : server_run(params, argc, argv, role, server_run_opts{});
     common_log_flush(common_log_main());
     return result;
 }

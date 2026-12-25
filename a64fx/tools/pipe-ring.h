@@ -300,6 +300,9 @@ struct stage_cache {
 // Messages (hdr::kind): 1 tokens of one sequence (then rows of hidden state, unless the receiver is stage 0); 2 a token back to stage 0;
 // 3 end; 4 a decode group (seq[n], pos[n], tok[n], rows); 5 its tokens back (seq[n], tok[n]), or with logits returned one message
 // per sequence (seq, tok, n_vocab floats); 6-9 prompt cache save, probe, load, clear (header only)
+// Server front end (tools/server/server-pipe.cpp): 10 a batch of any sequences (seq[n], pos[n], tok[n], output[n], rows); 11 the logits
+// of one of its outputs back (index in the batch, n_vocab floats); 12 settings check, 13 memory operation, 14 / 15 save / load a
+// sequence state in the stages' memory (header only)
 struct pipe_ring {
     int S = 1, s = 0, n_embd_out = 0, n_logits = 0, up = -1, down = -1;
     sender tx;
@@ -316,7 +319,7 @@ struct pipe_ring {
         const char * lk = getenv("PIPE_LINK");
         if (!lk || strcmp(lk, "tcp") != 0) {
             // the largest message: a batch of n_batch tokens with their rows
-            const size_t max_msg = sizeof(hdr) + sizeof(int32_t) * n_batch + sizeof(float) * (size_t) n_batch * n_embd_out + 64;
+            const size_t max_msg = sizeof(hdr) + 4 * sizeof(int32_t) * n_batch + sizeof(float) * (size_t) n_batch * n_embd_out + 64;
             // order: every stage sets up its down edge (it connected to the next stage) and then its up edge; the peer of a
             // down edge sets up the same edge as its up edge, so stage 0 starts with down and the others with up
             static vlink vd, vu;
@@ -343,6 +346,7 @@ struct pipe_ring {
         recv_all(up, &h, sizeof h);
         const size_t rw = s > 0 ? sizeof(float) * (size_t) h.n * n_embd_out : 0;
         const size_t n = h.kind == 1 ? sizeof(int32_t) * h.n + rw : h.kind == 4 ? 3 * sizeof(int32_t) * h.n + rw :
+                         h.kind == 10 ? 4 * sizeof(int32_t) * h.n + rw : h.kind == 11 ? sizeof(int32_t) + sizeof(float) * (size_t) n_logits :
                          h.kind == 5 ? 2 * sizeof(int32_t) * h.n + sizeof(float) * (size_t) n_logits : h.kind == 2 ? sizeof(llama_token) : 0;
         msg.resize(n); if (n) recv_all(up, msg.data(), n);
         return msg.data();

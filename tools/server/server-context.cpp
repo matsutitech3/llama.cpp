@@ -10,6 +10,7 @@
 #include "server-queue.h"
 #include "server-realtime.h"
 #include "server-schema.h"
+#include "server-pipe.h"
 #include "server-slot-sched.h"
 #include "server-stream.h"
 
@@ -1360,6 +1361,8 @@ private:
             params_base.load_progress_callback_user_data = &load_progress_text;
         }
 
+        server_stages::configure(params_base);   // pipeline stage 0 (PIPE_HOSTS / PIPE_CUTS): no change otherwise
+
         llama_init = common_init_from_params(params_base);
 
         model_tgt = llama_init->model();
@@ -1537,6 +1540,10 @@ private:
             SRV_TRC("%s", "speculative decoding will use checkpoints\n");
         }
         if (getenv("LLAMA_SPEC_CKPT_PROF")) SRV_INF("LLAMA_SPEC_CKPT_PROF: target seq_rm type %d, n_rs_seq %u\n", (int) ctx_tgt_seq_rm_type, llama_n_rs_seq(ctx_tgt));
+
+        if (server_stages::enabled() && !server_stages::attach(ctx_tgt)) {
+            return false;
+        }
 
         // setup slots
         SRV_INF("initializing, n_slots = %d, n_ctx_slot = %d, kv_unified = '%s'\n",
@@ -4278,7 +4285,8 @@ private:
                                     // restore the context checkpoint
                                     if (!cur.load_tgt(ctx_tgt, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY) ||
                                         !cur.load_dft(ctx_dft, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY)) {
-                                        if (cur.id_task != -1) {
+                                        // a stage of a pipeline may have dropped its part: the sequence is empty then
+                                        if (cur.id_task != -1 && !llama_has_pipe_link(ctx_tgt)) {
                                             GGML_ABORT("failed to restore context checkpoint\n");
                                         }
                                         // restored from a slot file, not guaranteed to load - fall back to full prompt re-processing

@@ -21,6 +21,7 @@ extern std::function<void(int32_t)> g_qwen4exp_ple_spec;   // models/qwen4exp.cp
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -1018,6 +1019,10 @@ void llama_context::synchronize() {
 
     n_queued_tokens = 0;
     t_compute_start_us = 0;
+
+    if (pipe_pending > 0) {
+        pipe_collect();
+    }
 }
 
 const llama_model & llama_context::get_model() const {
@@ -1496,6 +1501,115 @@ bool llama_context::set_pipe_stage(int32_t l0, int32_t l1) {
         set_embeddings_nextn(true, false);
     }
     return true;
+}
+
+// pipeline front end: this context is the first stage, the application sees the whole model (see llama_set_pipe_link)
+static llama_context * g_pipe_ctx = nullptr;   // the memory functions of the C API get no context
+
+void llama_context::set_pipe_link(const llama_pipe_link * link) {
+    if (!link) {
+        synchronize();
+        pipe_on = false;
+        if (g_pipe_ctx == this) { g_pipe_ctx = nullptr; }
+        return;
+    }
+    GGML_ASSERT(cparams.pipe_l1 > 0 && cparams.pipe_l0 == 0 && "the front end runs the first stage of several");
+    GGML_ASSERT((!g_pipe_ctx || g_pipe_ctx == this) && "one pipeline link per process");
+    pipe_link  = *link;
+    pipe_on    = true;
+    g_pipe_ctx = this;
+    // ids of states from another process (a prompt cache file) must not match
+    std::random_device rd;
+    pipe_id = ((uint64_t) rd() << 32) & ~0xffffffffull;
+}
+
+int llama_context::decode_pipe(const llama_batch_ext & batch_inp) {
+    const int32_t n = (int32_t) batch_inp.tokens.size();
+    std::vector<llama_token>  tok(n);
+    std::vector<llama_seq_id> seq(n);
+    std::vector<llama_pos>    pos(n);
+    std::vector<int8_t>       out(n);
+    int32_t n_out = 0;
+    for (int32_t i = 0; i < n; ++i) {
+        const auto & t = batch_inp.tokens[i];
+        if (t.id == LLAMA_TOKEN_NULL || t.has_embd || t.seq_ids.size() != 1) {
+            LLAMA_LOG_ERROR("%s: a pipeline takes text tokens of one sequence each\n", __func__);
+            return -1;
+        }
+        tok[i] = t.id;
+        seq[i] = *t.seq_ids.begin();
+        pos[i] = t.pos[0];
+        out[i] = t.output;
+        n_out += t.output;
+    }
+    if (n_out > (int32_t) n_seq_max()) {
+        LLAMA_LOG_ERROR("%s: %d outputs in a batch, at most one per sequence (%u) in a pipeline\n", __func__, n_out, n_seq_max());
+        return -1;
+    }
+
+    synchronize();   // logits still out belong to the output buffer that the next batch reuses
+
+    const int ret = decode(batch_inp);
+    if (ret != 0) {
+        return ret;
+    }
+
+    synchronize();
+    output_reorder();   // rows and output_ids in batch order; the logits rows are written after this
+
+    if (!pipe_link.submit(pipe_link.ud, n, tok.data(), seq.data(), pos.data(), out.data(), embd_nextn.data)) {
+        return -3;
+    }
+    pipe_pending = n_out;
+    return 0;
+}
+
+void llama_context::pipe_collect() {
+    const int32_t n = pipe_pending;
+    pipe_pending = 0;
+    const bool ok = pipe_link.collect(pipe_link.ud, n, [](void * ud, int32_t idx) {
+        llama_context * c = (llama_context *) ud;
+        return c->logits.data + c->output_resolve_row(idx)*c->model.vocab.n_tokens();
+    }, this);
+    GGML_ASSERT(ok && "pipeline: no logits from the last stage");
+}
+
+bool llama_context::pipe_memory(llama_pipe_mem_op op, llama_seq_id seq, llama_seq_id seq2, llama_pos p0, llama_pos p1) {
+    pipe_link.memory(pipe_link.ud, op, seq, seq2, p0, p1);
+    return true;
+}
+
+static constexpr uint64_t pipe_state_magic = 0x31305453455049ull;   // "IPEST01"
+
+size_t llama_context::pipe_state_save(llama_seq_id seq_id, uint8_t * dst, size_t size, llama_state_seq_flags flags) {
+    if (size < pipe_trailer || (flags & LLAMA_STATE_SEQ_FLAGS_ON_DEVICE)) {
+        return 0;
+    }
+    const size_t n = state_seq_get_data(seq_id, dst, size - pipe_trailer, flags);
+    if (n == 0) {
+        return 0;
+    }
+    const uint64_t tr[2] = { pipe_state_magic, ++pipe_id };
+    memcpy(dst + n, tr, sizeof(tr));
+    pipe_link.state(pipe_link.ud, false, tr[1], seq_id, flags);
+    return n + pipe_trailer;
+}
+
+size_t llama_context::pipe_state_load(llama_seq_id seq_id, const uint8_t * src, size_t size, llama_state_seq_flags flags) {
+    uint64_t tr[2] = {};
+    if (size <= pipe_trailer || (flags & LLAMA_STATE_SEQ_FLAGS_ON_DEVICE)) {
+        return 0;
+    }
+    memcpy(tr, src + size - pipe_trailer, sizeof(tr));
+    // the other stages first: they check before they write, and a state they no longer have leaves this stage untouched
+    const size_t n = size - pipe_trailer;
+    if (tr[0] == pipe_state_magic && pipe_link.state(pipe_link.ud, true, tr[1], seq_id, flags) && state_seq_set_data(seq_id, src, n, flags) == n) {
+        return size;
+    }
+    LLAMA_LOG_WARN("%s: seq %d: a stage no longer has state %016" PRIx64 ", the sequence is cleared\n", __func__, seq_id, tr[1]);
+    memory->seq_rm(seq_id, -1, -1);
+    pipe_memory(LLAMA_PIPE_MEM_RM, seq_id, 0, -1, -1);
+    return 0;
 }
 
 void llama_context::set_embeddings_nextn(bool value, bool masked) {
@@ -4956,6 +5070,18 @@ bool llama_set_pipe_stage(llama_context * ctx, int32_t l0, int32_t l1) {
     return ctx->set_pipe_stage(l0, l1);
 }
 
+void llama_set_pipe_link(llama_context * ctx, const llama_pipe_link * link) {
+    ctx->set_pipe_link(link);
+}
+
+bool llama_has_pipe_link(const llama_context * ctx) {
+    return ctx->has_pipe_link();
+}
+
+static llama_context * pipe_ctx_of(llama_memory_t mem) {
+    return g_pipe_ctx && g_pipe_ctx->get_memory() == mem ? g_pipe_ctx : nullptr;
+}
+
 bool llama_set_embeddings_nextn_dev(llama_context * ctx, bool value) {
     return ctx->set_embeddings_nextn_dev(value);
 }
@@ -5111,6 +5237,7 @@ void llama_memory_clear(llama_memory_t mem, bool data) {
     }
 
     mem->clear(data);
+    if (auto * ctx = pipe_ctx_of(mem)) { ctx->pipe_memory(LLAMA_PIPE_MEM_CLEAR, 0, 0, data, 0); }
 }
 
 bool llama_memory_seq_rm(
@@ -5122,7 +5249,9 @@ bool llama_memory_seq_rm(
         return true;
     }
 
-    return mem->seq_rm(seq_id, p0, p1);
+    const bool ok = mem->seq_rm(seq_id, p0, p1);
+    if (auto * ctx = pipe_ctx_of(mem)) { if (ok) { ctx->pipe_memory(LLAMA_PIPE_MEM_RM, seq_id, 0, p0, p1); } }
+    return ok;
 }
 
 void llama_memory_seq_cp(
@@ -5136,6 +5265,7 @@ void llama_memory_seq_cp(
     }
 
     mem->seq_cp(seq_id_src, seq_id_dst, p0, p1);
+    if (auto * ctx = pipe_ctx_of(mem)) { ctx->pipe_memory(LLAMA_PIPE_MEM_CP, seq_id_src, seq_id_dst, p0, p1); }
 }
 
 void llama_memory_seq_keep(
@@ -5146,6 +5276,7 @@ void llama_memory_seq_keep(
     }
 
     mem->seq_keep(seq_id);
+    if (auto * ctx = pipe_ctx_of(mem)) { ctx->pipe_memory(LLAMA_PIPE_MEM_KEEP, seq_id, 0, 0, 0); }
 }
 
 void llama_memory_seq_add(
@@ -5158,6 +5289,7 @@ void llama_memory_seq_add(
         return;
     }
 
+    GGML_ASSERT(!pipe_ctx_of(mem) && "no context shift in a pipeline");
     mem->seq_add(seq_id, p0, p1, delta);
 }
 
@@ -5171,6 +5303,7 @@ void llama_memory_seq_div(
         return;
     }
 
+    GGML_ASSERT(!pipe_ctx_of(mem) && "no context shift in a pipeline");
     mem->seq_div(seq_id, p0, p1, d);
 }
 
@@ -5199,7 +5332,7 @@ bool llama_memory_can_shift(llama_memory_t mem) {
         return false;
     }
 
-    return mem->get_can_shift();
+    return !pipe_ctx_of(mem) && mem->get_can_shift();
 }
 
 // llama state API
@@ -5258,21 +5391,31 @@ size_t llama_state_seq_set_data(llama_context * ctx, const uint8_t * src, size_t
 }
 
 size_t llama_state_seq_get_size_ext(llama_context * ctx, llama_seq_id seq_id, llama_state_seq_flags flags) {
-    return ctx->state_seq_get_size(seq_id, flags);
+    return ctx->pipe_state_size(ctx->state_seq_get_size(seq_id, flags));
 }
 
 size_t llama_state_seq_get_data_ext(llama_context * ctx, uint8_t * dst, size_t size, llama_seq_id seq_id, llama_state_seq_flags flags) {
     ctx->synchronize();
 
+    if (ctx->has_pipe_link()) {
+        return ctx->pipe_state_save(seq_id, dst, size, flags);
+    }
     return ctx->state_seq_get_data(seq_id, dst, size, flags);
 }
 size_t llama_state_seq_set_data_ext(llama_context * ctx, const uint8_t * src, size_t size, llama_seq_id seq_id, llama_state_seq_flags flags) {
     ctx->synchronize();
 
+    if (ctx->has_pipe_link()) {
+        return ctx->pipe_state_load(seq_id, src, size, flags);
+    }
     return ctx->state_seq_set_data(seq_id, src, size, flags);
 }
 
 size_t llama_state_seq_save_file(llama_context * ctx, const char * filepath, llama_seq_id seq_id, const llama_token * tokens, size_t n_token_count) {
+    if (ctx->has_pipe_link()) {
+        LLAMA_LOG_ERROR("%s: slot files are not supported in a pipeline\n", __func__);
+        return 0;
+    }
     ctx->synchronize();
 
     try {
@@ -5284,6 +5427,10 @@ size_t llama_state_seq_save_file(llama_context * ctx, const char * filepath, lla
 }
 
 size_t llama_state_seq_load_file(llama_context * ctx, const char * filepath, llama_seq_id dest_seq_id, llama_token * tokens_out, size_t n_token_capacity, size_t * n_token_count_out) {
+    if (ctx->has_pipe_link()) {
+        LLAMA_LOG_ERROR("%s: slot files are not supported in a pipeline\n", __func__);
+        return 0;
+    }
     ctx->synchronize();
 
     try {
@@ -5322,6 +5469,7 @@ int32_t llama_encode(
 int32_t llama_decode(
         llama_context * ctx,
           llama_batch   batch) {
+    GGML_ASSERT(!ctx->has_pipe_link() && "a pipeline front end decodes with llama_process()");
     const int ret = ctx->decode(batch);
     if (ret != 0 && ret != 1) {
         LLAMA_LOG_ERROR("%s: failed to decode, ret = %d\n", __func__, ret);
@@ -5399,7 +5547,7 @@ void llama_opt_epoch(
 int32_t llama_process(llama_context * ctx, llama_process_type type, llama_batch_ext * batch) {
     switch (type) {
         case LLAMA_PROCESS_TYPE_ENCODE: return ctx->encode(*batch);
-        case LLAMA_PROCESS_TYPE_DECODE: return ctx->decode(*batch);
+        case LLAMA_PROCESS_TYPE_DECODE: return ctx->has_pipe_link() ? ctx->decode_pipe(*batch) : ctx->decode(*batch);
     }
     return -1;
 }

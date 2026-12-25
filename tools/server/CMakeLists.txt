@@ -29,7 +29,16 @@ add_library(${TARGET} STATIC
     server-schema.h
     server-slot-sched.cpp
     server-slot-sched.h
+    server-pipe.cpp
+    server-pipe.h
 )
+
+# pipeline ring over InfiniBand verbs where ggml found them (ggml/src/CMakeLists.txt); TCP otherwise
+if (GGML_IBVERBS_INCLUDE AND GGML_IBVERBS_LIB AND NOT GGML_NO_RDMA)
+    target_compile_definitions(server-context PRIVATE PIPE_RDMA)
+    target_include_directories(server-context PRIVATE ${GGML_IBVERBS_INCLUDE})
+    target_link_libraries(server-context PRIVATE ${GGML_IBVERBS_LIB})
+endif()
 
 if (BUILD_SHARED_LIBS)
     set_target_properties(${TARGET} PROPERTIES POSITION_INDEPENDENT_CODE ON)

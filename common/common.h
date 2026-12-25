@@ -600,6 +600,8 @@ struct common_params {
     bool ctx_shift         = false; // context shift on infinite text generation
     bool swa_full          = false; // use full-size SWA cache (https://github.com/ggml-org/llama.cpp/pull/13194#issuecomment-2868343055)
     bool kv_unified        = false; // enable unified KV cache
+    int32_t pipe_layer_begin = 0;   // pipeline stage (llama_context_params::pipe_layer_begin / _end)
+    int32_t pipe_layer_end   = -1;
     bool kv_unified_explicit = false; // -kvu / -no-kvu given (the server then keeps it; otherwise the a64fx fork unifies)
 
     bool input_prefix_bos  = false; // prefix BOS to user inputs, preceding input_prefix

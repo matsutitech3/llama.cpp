@@ -1201,6 +1201,24 @@ extern "C" {
     // or a range that is out of bounds. Call before the first decode, or after clearing the memory
     LLAMA_API bool llama_set_pipe_stage(struct llama_context * ctx, int32_t l0, int32_t l1);
 
+    // Pipeline front end: ctx is the first stage and an application (llama-server) uses it as if it were the whole model. The
+    // link takes every decoded batch, memory operation and sequence state to the other stages; they return the logits, which
+    // llama_synchronize() waits for and puts where llama_get_logits_ith() reads them. A batch without outputs returns as soon as
+    // the first stage has computed it, so the stages overlap in prefill. One link per process; text tokens with one sequence each
+    enum llama_pipe_mem_op { LLAMA_PIPE_MEM_CLEAR, LLAMA_PIPE_MEM_RM, LLAMA_PIPE_MEM_CP, LLAMA_PIPE_MEM_KEEP };
+    struct llama_pipe_link {
+        void * ud;
+        // a batch of n tokens the first stage has computed; rows: its output stream, n rows in batch order
+        bool (*submit) (void * ud, int32_t n, const llama_token * tok, const llama_seq_id * seq, const llama_pos * pos, const int8_t * output, const float * rows);
+        // wait for the logits of one output of the submitted batches: its index in the batch; the floats go to dst(dst_ud, index)
+        bool (*collect)(void * ud, int32_t n_out, float * (*dst)(void * dst_ud, int32_t idx), void * dst_ud);
+        void (*memory) (void * ud, enum llama_pipe_mem_op op, llama_seq_id seq, llama_seq_id seq2, llama_pos p0, llama_pos p1);
+        // the other stages keep (save) or restore (load, true if every stage could) their part of a sequence state under id
+        bool (*state)  (void * ud, bool load, uint64_t id, llama_seq_id seq, uint32_t flags);
+    };
+    LLAMA_API void llama_set_pipe_link(struct llama_context * ctx, const struct llama_pipe_link * link); // NULL: detach
+    LLAMA_API bool llama_has_pipe_link(const struct llama_context * ctx);
+
     // Select which appended NextN block the DECODER_MTP graph runs (offset past
     // the trunk: il = n_layer() + offset). Used by the speculative NextN driver to
     // chain multiple trained NextN heads. Default 0 (first head).

@@ -124,6 +124,15 @@ struct llama_context {
     void set_embeddings (bool value);
     void set_embeddings_nextn(bool value, bool masked);
     bool set_pipe_stage(int32_t l0, int32_t l1);
+
+    // pipeline front end, see llama_set_pipe_link()
+    void set_pipe_link(const llama_pipe_link * link);
+    bool has_pipe_link() const { return pipe_on; }
+    int  decode_pipe(const llama_batch_ext & batch_inp);
+    bool pipe_memory(llama_pipe_mem_op op, llama_seq_id seq, llama_seq_id seq2, llama_pos p0, llama_pos p1);
+    size_t pipe_state_size(size_t n) const { return n > 0 && pipe_on ? n + pipe_trailer : n; }
+    size_t pipe_state_save(llama_seq_id seq_id, uint8_t * dst, size_t size, llama_state_seq_flags flags);
+    size_t pipe_state_load(llama_seq_id seq_id, const uint8_t * src, size_t size, llama_state_seq_flags flags);
     void set_embeddings_layer_inp(uint32_t lid, bool enable);
     void set_embeddings_layer_inp_dev(bool value);
 
@@ -408,6 +417,15 @@ private:
     };
 
     std::vector<swap_info> output_swaps;
+
+    // pipeline front end: outputs submitted to the other stages whose logits have not come back yet
+    static constexpr size_t pipe_trailer = 2*sizeof(uint64_t);   // magic, id: a sequence state names the other stages' parts
+    bool            pipe_on      = false;
+    llama_pipe_link pipe_link    = {};
+    int32_t         pipe_pending = 0;
+    uint64_t        pipe_id      = 0;
+
+    void pipe_collect();
 
     ggml_backend_sched_ptr sched;
 

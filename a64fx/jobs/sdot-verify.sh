@@ -2580,6 +2580,27 @@ dsP4n)
     srun -N 4 --ntasks-per-node=1 bash -c "ls $PC | grep -c tmp; rm -rf $PC" | sort | uniq -c | sed 's/^/   leftover tmp files per node (count, value): /'
     rm -rf $D
   fi ;;
+dsP4p)
+  # llama-server as a pipeline (run with @4; PIPELINE-PLAN.md item 4 step b): the same command line on 4 nodes, stage 0 serves HTTP, one
+  # batch in flight. Same requests as to a server on one node: tokens and log probabilities compared (prefix reuse, checkpoints, prompt
+  # cache, JSON grammar, client abort, 4 and 10 at once); then speeds of both                                              ~35 min
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
+  D=$HOME/dsp4p-$$; mkdir -p $D; PT=a64fx/tools/pipe-server-test.py
+  cat docs/*.md docs/*/*.md README.md src/*.cpp 2>/dev/null | head -c 400000 > $D/text
+  H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}; echo "   hosts $H, client on $(hostname -s)"
+  A="-m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto -c 196608 -b 1024 -ub 1024 -np 4 -no-kvu --ctx-checkpoints 4 --cache-ram 1024 --jinja --host 0.0.0.0 --port 18080"
+  up() { local T=$SECONDS; for i in $(seq 900); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' http://$H1:18080/health)" = 200 ] && { echo "   $1: ready after $((SECONDS - T)) s"; return 0; }
+      kill -0 $P 2>/dev/null || break; sleep 1; done; echo "   $1: NOT READY"; tail -n 15 $D/$1.log | cut -c1-220 | sed 's/^/      | /'; return 1; }
+  down() { srun --overlap -N 1 -n 1 -w $H1 pkill -INT -u $USER -x llama-server; for i in $(seq 60); do kill -0 $P 2>/dev/null || break; sleep 1; done
+      kill -0 $P 2>/dev/null && { echo "   $1: did not end by itself"; kill $P; }; wait $P 2>/dev/null; }
+  use() { timeout -s KILL 900 python3 $PT run http://$H1:18080 $D/$1.json $D/text 1 | sed "s/^/   $1: /"; timeout -s KILL 700 python3 $PT bench http://$H1:18080 $D/text 2048,16384,32768 1,2,4 | sed "s/^/   $1: /"; }
+  srun --overlap -N 1 -n 1 -c 48 -w $H1 env GGML_SDOT_NUMA_MOVE=1 $B/bin/llama-server $A -lm mlock > $D/one.log 2>&1 & P=$!
+  up one && use one; down one
+  srun --overlap -K -N 4 --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=10,20,31 $B/bin/llama-server $A > $D/pipe.log 2>&1 & P=$!
+  up pipe && use pipe; down pipe
+  python3 $PT compare $D/one.json $D/pipe.json | sed 's/^/   /'
+  grep -h -E "pipeline: |no longer has state|error|abort" $D/pipe.log | cut -c1-200 | tail -n 15 | sed 's/^/      /'
+  rm -rf $D ;;
 dsP4o)
   # What a server on stage 0 needs: the full logits of every token returned to it (PIPE_LOGITS=1, 1 MB per token) and sampling there
   # (PIPE_LOGITS=2: also a top-k/top-p/min-p/temp chain, timed). P=8/16/32 against argmax on the last stage; tokens must match; cuts
