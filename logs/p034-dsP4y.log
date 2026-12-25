@@ -1,0 +1,55 @@
+== node fx12.cloud.r-ccs.riken.jp part dsP4y commit 26cc6ed3b dsP4y@4: several sequences per batch, engine off / on
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx12-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:50:59 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 918687 s ago)
+== stage: untimed load took 42 s
+   hosts fx12,fx26,fx27,fx28
+   2k, 4 users: RESULT stages 4, sequences 4 in 4 groups: prefill 8192 tokens 4130.3 ms (1983.4 tok/s, end to end), decode 15.06 ms per step, 265.7 tok/s over the 4 sequences (160 steps)
+      stage 0 compute ms: first 6: 40.0 12.1 11.1 11.7 3.2 3.5 | steps 16+: p50 3.38 p90 3.54 max 4.9 | sum of all 2226
+      stage 1 compute ms: first 6: 44.3 10.5 10.9 10.6 3.0 3.1 | steps 16+: p50 3.11 p90 3.19 max 3.5 | sum of all 2057
+      stage 2 compute ms: first 6: 44.1 10.5 11.0 10.7 3.1 3.0 | steps 16+: p50 3.15 p90 3.23 max 3.9 | sum of all 2078
+      stage 3 compute ms: first 6: 28.7 9.8 9.8 9.9 3.3 3.3 | steps 16+: p50 3.26 p90 3.35 max 3.9 | sum of all 2136
+      step period ms: first 6: 158.1 33.4 14.3 13.7 13.8 14.0 | steps 16+: p50 13.97 = 71.6 tok/s, mean 13.98 = 71.5 tok/s
+   2k, 8 users, before: RESULT stages 4, sequences 8 in 4 groups: prefill 16384 tokens 6801.7 ms (2408.8 tok/s, end to end), decode 25.11 ms per step, 318.6 tok/s over the 8 sequences (160 steps)
+      stage 0 compute ms: first 6: 39.7 8.3 8.1 8.3 5.8 5.9 | steps 16+: p50 5.74 p90 5.93 max 8.2 | sum of all 3739
+      stage 1 compute ms: first 6: 42.4 8.5 8.4 8.5 5.7 5.7 | steps 16+: p50 5.79 p90 5.89 max 10.2 | sum of all 3758
+      stage 2 compute ms: first 6: 41.2 8.4 8.6 8.3 5.8 5.7 | steps 16+: p50 5.86 p90 5.95 max 10.3 | sum of all 3801
+      stage 3 compute ms: first 6: 31.2 7.7 7.7 7.8 5.4 5.5 | steps 16+: p50 5.39 p90 5.55 max 7.7 | sum of all 3499
+      step period ms: first 6: 155.9 30.0 23.5 23.5 23.9 23.6 | steps 16+: p50 23.97 = 41.7 tok/s, mean 24.14 = 41.4 tok/s
+   2k, 8 users, now: RESULT stages 4, sequences 8 in 4 groups: prefill 16384 tokens 6947.6 ms (2358.2 tok/s, end to end), decode 21.42 ms per step, 373.5 tok/s over the 8 sequences (160 steps)
+      stage 0 compute ms: first 6: 45.2 15.1 15.2 15.7 4.8 4.6 | steps 16+: p50 4.81 p90 5.01 max 9.2 | sum of all 3169
+      stage 1 compute ms: first 6: 49.1 14.7 14.7 15.0 4.6 4.8 | steps 16+: p50 4.70 p90 4.79 max 6.2 | sum of all 3089
+      stage 2 compute ms: first 6: 47.2 14.6 14.5 14.4 4.6 4.7 | steps 16+: p50 4.70 p90 4.87 max 6.4 | sum of all 3099
+      stage 3 compute ms: first 6: 40.9 12.5 12.5 13.2 4.8 4.5 | steps 16+: p50 4.62 p90 4.81 max 8.7 | sum of all 3043
+      step period ms: first 6: 183.7 44.1 20.1 19.9 19.9 20.2 | steps 16+: p50 20.05 = 49.9 tok/s, mean 20.17 = 49.6 tok/s
+   tokens of 4 sequences the same as with 1 per batch: before 261, now 179 of 644
+   2k, 16 users, before: RESULT stages 4, sequences 16 in 4 groups: prefill 32768 tokens 12102.5 ms (2707.5 tok/s, end to end), decode 38.58 ms per step, 414.7 tok/s over the 16 sequences (160 steps)
+      stage 0 compute ms: first 6: 46.5 12.1 12.3 12.0 9.0 9.1 | steps 16+: p50 8.95 p90 9.22 max 13.4 | sum of all 5812
+      stage 1 compute ms: first 6: 46.9 12.0 12.1 12.2 8.9 9.0 | steps 16+: p50 9.09 p90 9.28 max 13.5 | sum of all 5891
+      stage 2 compute ms: first 6: 46.0 12.2 12.1 12.2 9.0 9.1 | steps 16+: p50 9.05 p90 9.23 max 14.1 | sum of all 5865
+      stage 3 compute ms: first 6: 34.9 11.2 11.0 11.1 8.4 8.2 | steps 16+: p50 8.31 p90 8.49 max 10.9 | sum of all 5383
+      step period ms: first 6: 175.8 43.7 36.1 36.7 36.9 41.4 | steps 16+: p50 37.12 = 26.9 tok/s, mean 37.55 = 26.6 tok/s
+   2k, 16 users, now: RESULT stages 4, sequences 16 in 4 groups: prefill 32768 tokens 12136.1 ms (2700.0 tok/s, end to end), decode 32.53 ms per step, 491.8 tok/s over the 16 sequences (160 steps)
+      stage 0 compute ms: first 6: 54.1 19.5 20.1 20.8 7.7 7.4 | steps 16+: p50 7.41 p90 7.84 max 9.4 | sum of all 4859
+      stage 1 compute ms: first 6: 53.7 19.7 20.2 20.6 7.4 7.3 | steps 16+: p50 7.42 p90 7.70 max 9.6 | sum of all 4864
+      stage 2 compute ms: first 6: 52.9 20.1 20.1 21.2 7.5 7.5 | steps 16+: p50 7.42 p90 7.78 max 12.4 | sum of all 4876
+      stage 3 compute ms: first 6: 43.2 17.9 18.0 17.9 7.3 7.0 | steps 16+: p50 6.94 p90 7.35 max 9.0 | sum of all 4562
+      step period ms: first 6: 205.4 63.1 30.1 30.8 31.0 30.3 | steps 16+: p50 30.87 = 32.4 tok/s, mean 31.17 = 32.1 tok/s
+   128k, 8 users, now: RESULT stages 4, sequences 8 in 4 groups: prefill 1048576 tokens 537219.7 ms (1951.9 tok/s, end to end), decode 27.95 ms per step, 286.2 tok/s over the 8 sequences (160 steps)
+      stage 0 compute ms: first 6: 48.7 15.9 33.8 40.5 6.0 6.0 | steps 16+: p50 6.10 p90 6.37 max 8.4 | sum of all 4014
+      stage 1 compute ms: first 6: 50.2 17.3 18.7 17.9 6.1 6.0 | steps 16+: p50 6.32 p90 6.67 max 11.0 | sum of all 4157
+      stage 2 compute ms: first 6: 50.8 17.9 18.3 18.1 6.3 6.4 | steps 16+: p50 6.37 p90 6.78 max 10.8 | sum of all 4199
+      stage 3 compute ms: first 6: 37.4 15.0 15.1 32.1 5.7 6.0 | steps 16+: p50 5.82 p90 6.22 max 8.1 | sum of all 3835
+      step period ms: first 6: 188.8 69.1 24.7 27.3 27.2 26.5 | steps 16+: p50 26.39 = 37.9 tok/s, mean 26.53 = 37.7 tok/s
+   192k, 8 users, now: RESULT stages 4, sequences 8 in 4 groups: prefill 1572864 tokens 865078.7 ms (1818.2 tok/s, end to end), decode 31.48 ms per step, 254.1 tok/s over the 8 sequences (160 steps)
+      stage 0 compute ms: first 6: 50.7 34.4 41.2 41.6 6.2 6.3 | steps 16+: p50 6.54 p90 6.93 max 9.4 | sum of all 4347
+      stage 1 compute ms: first 6: 52.7 18.5 18.3 18.3 6.8 7.1 | steps 16+: p50 7.26 p90 7.62 max 12.2 | sum of all 4726
+      stage 2 compute ms: first 6: 53.5 18.2 18.6 17.7 6.9 7.1 | steps 16+: p50 7.28 p90 7.64 max 11.7 | sum of all 4733
+      stage 3 compute ms: first 6: 40.0 15.0 32.2 32.9 6.4 6.5 | steps 16+: p50 6.44 p90 6.92 max 9.2 | sum of all 4246
+      step period ms: first 6: 199.0 87.7 28.4 30.6 30.5 28.7 | steps 16+: p50 29.82 = 33.5 tok/s, mean 29.92 = 33.4 tok/s
+      MEM stage 0: RssAnon 16304 MB RssFile 298 MB
+      MEM stage 1: RssAnon 20576 MB RssFile 299 MB
+      MEM stage 2: RssAnon 20568 MB RssFile 299 MB
+      MEM stage 3: RssAnon 15289 MB RssFile 296 MB
+== done
