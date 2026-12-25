@@ -70,7 +70,7 @@ bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor * op);
 void ggml_sdot_ffn_half_op_compute(struct ggml_tensor * dst, int ith, int nth);
 // stage 3 (token engine), the mixer half of a gated delta-net layer as one node, the internal op "ggml_internal_sdot_mixer": hc mix ->
 // in_proj (qkv rows, then z) and beta/alpha -> causal conv over the conv state + SiLU (q, k L2-normalized) -> gated delta rule over the
-// recurrent state -> gated RMS norm -> ssm_out -> hc combine. One token, one sequence. The two states (src 6, 7: views of the cache
+// recurrent state -> gated RMS norm -> ssm_out -> hc combine. One token of each of NS sequences (x, dst [E, hc, NS], states [.., NS]). The two states (src 6, 7: views of the cache
 // cell the token's states live in) are updated in place, as the separate nodes' stores into the same cell do.
 // src: x F32 [E, hc] (residual streams), hc W_di, hc W_up, W_qkvz SDOT [E, n_qkv + Hv*S], beta/alpha SDOT or F32 [E, 2*Hv] (beta rows,
 // then alpha rows), ssm_out SDOT [Hv*S, E], conv state F32 [(d_conv-1)*n_qkv] (channel-major, d_conv-1 values per channel), recurrent

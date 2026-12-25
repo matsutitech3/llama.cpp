@@ -1619,9 +1619,30 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
     static const bool ksplit = !(getenv("GGML_LI_KSPLIT") && atoi(getenv("GGML_LI_KSPLIT")) == 0);
     const int64_t C = (ksplit && NT < nth) ? std::max<int64_t>(1, std::min<int64_t>(nth / NT, (NKV + 63) / 64)) : 1;
     const int64_t NU = NT * C;
+    // GGML_LI_VIS (default 1): with keys in place and several tokens, the pool list is the union of the batch's sequences and a token sees
+    // its own sequence's part only. Equal key ranges then left the threads of a masked part idle (p033, 2 sequences at 64k: 0.94 ms of
+    // span for 0.51 of work). Each token's visible range is split into the C chunks, the rest is set to -inf in equal shares
+    static const bool vis_on = !(getenv("GGML_LI_VIS") && atoi(getenv("GGML_LI_VIS")) == 0);
+    const bool vis = vis_on && kidx && C > 1 && NT > 1 && NT < 16;
+    int64_t va[16], vb[16];
+    if (vis) {
+        const svbool_t p16 = svptrue_b16();
+        const int64_t vl = (int64_t) svcnth();
+        for (int64_t it = 0; it < NT; it++) {
+            const uint16_t * mr = (const uint16_t *) ((const char *) m->data + (it % T) * m->nb[1] + ((it / T) % m->ne[3]) * m->nb[3]);
+            int64_t a = 0, b = NKV;
+            while (a + vl <= b && !svptest_any(p16, svcmpne_n_u16(p16, svld1_u16(p16, mr + a), 0xFC00))) a += vl;
+            while (b - vl >= a && !svptest_any(p16, svcmpne_n_u16(p16, svld1_u16(p16, mr + b - vl), 0xFC00))) b -= vl;
+            va[it] = a & ~(int64_t) 15; vb[it] = b;
+            float * drow = (float *) ((char *) dst->data + (it % T) * dst->nb[1] + (it / T) * dst->nb[3]);
+            const int64_t out = va[it] + (NKV - vb[it]), o0 = out * ith / nth, o1 = out * (ith + 1) / nth;
+            for (int64_t o = o0; o < o1; o++) drow[o < va[it] ? o : vb[it] + (o - va[it])] = -INFINITY;
+        }
+    }
     for (int64_t u = (NU * ith) / nth; u < (NU * (ith + 1)) / nth; u++) {
         const int64_t it = u / C, cc = u % C;
-        const int64_t k0 = C == 1 ? 0 : ((NKV * cc / C) & ~(int64_t) 15), k1 = (C == 1 || cc == C - 1) ? NKV : ((NKV * (cc + 1) / C) & ~(int64_t) 15);
+        const int64_t kb0 = vis ? va[it] : 0, KN = vis ? vb[it] - va[it] : NKV;
+        const int64_t k0 = kb0 + (C == 1 ? 0 : ((KN * cc / C) & ~(int64_t) 15)), k1 = kb0 + ((C == 1 || cc == C - 1) ? KN : ((KN * (cc + 1) / C) & ~(int64_t) 15));
         if (k1 <= k0) continue;
         const int64_t s = it / T, t = it % T;
         static const bool dec4 = getenv("GGML_LI_DEC4") && atoi(getenv("GGML_LI_DEC4")) != 0;   // off: q132, indexer 0.87 -> 1.41 ms at d131k (16 lane sums per 4 keys)

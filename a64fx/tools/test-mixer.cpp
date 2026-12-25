@@ -216,6 +216,42 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t Hk, int64_t Hv, int6
                (long long) Hk, (long long) Hv, (long long) S, ba_q ? "q4_g64" : "F32", nth, worst, ok ? "OK" : "FAIL");
         fflush(stdout);
         bad += !ok;
+        // NS sequences with one token each in one node, against the one-token node run on each sequence: 2 steps, streams and both states
+        // must be identical bit for bit
+        for (int NS : { 2, 3, 4, 6 }) {
+            ggml_tensor * xm = ggml_new_tensor_3d(c, GGML_TYPE_F32, E, hc, NS);
+            ggml_tensor * csm = ggml_new_tensor_2d(c, GGML_TYPE_F32, (dc - 1) * n_qkv, NS), * ssm = ggml_new_tensor_2d(c, GGML_TYPE_F32, S * S * Hv, NS);
+            for (int64_t i = 0; i < ggml_nelements(csm); i++) ((float *) csm->data)[i] = frand(0.5f);
+            for (int64_t i = 0; i < ggml_nelements(ssm); i++) ((float *) ssm->data)[i] = frand(0.05f);
+            std::vector<float> c1((const float *) csm->data, (const float *) csm->data + ggml_nelements(csm)), s1((const float *) ssm->data, (const float *) ssm->data + ggml_nelements(ssm));
+            ggml_tensor * am[8] = { xm, wd, wu, wq, wba, wo, csm, ssm };
+            ggml_tensor * nm = ggml_custom_4d(c, GGML_TYPE_F32, E, hc, NS, 1, am, 8, nullptr, GGML_N_TASKS_MAX, (void *) GGML_SDOT_MIXER_OP_ID);
+            for (int k = GGML_INTERNAL_OP_PARAMS; k < GGML_INTERNAL_OP_PARAMS + 6; k++) nm->op_params[k] = mn->op_params[k];
+            if (!ggml_backend_dev_supports_op(cpu, nm)) { printf("mixer NS=%d: supports_op NO  FAIL\n", NS); bad++; continue; }
+            ggml_cgraph * gm = ggml_new_graph(c); ggml_build_forward_expand(gm, nm);
+            bool same = true;
+            for (int step = 0; step < 2; step++) {
+                for (int64_t i = 0; i < ggml_nelements(xm); i++) ((float *) xm->data)[i] = frand(1.0f);
+                ggml_backend_graph_compute(be, gm);
+                for (int q = 0; q < NS; q++) {
+                    memcpy(x->data, (const char *) xm->data + q * xm->nb[2], E * hc * 4);
+                    memcpy(cs->data, c1.data() + q * cs0.size(), cs0.size() * 4); memcpy(ss->data, s1.data() + q * ss0.size(), ss0.size() * 4);
+                    ggml_backend_graph_compute(be, go);
+                    same = same && !memcmp(mn->data, (const char *) nm->data + q * nm->nb[2], E * hc * 4) && !memcmp(cs->data, (const char *) csm->data + q * csm->nb[1], cs0.size() * 4) &&
+                           !memcmp(ss->data, (const char *) ssm->data + q * ssm->nb[1], ss0.size() * 4);
+                    memcpy(c1.data() + q * cs0.size(), cs->data, cs0.size() * 4); memcpy(s1.data() + q * ss0.size(), ss->data, ss0.size() * 4);
+                }
+            }
+            printf("mixer NS=%d sequences in one node, nth=%d: %s\n", NS, nth, same ? "identical to one at a time OK" : "FAIL (differs)");
+            fflush(stdout);
+            bad += !same;
+            if (reps > 0 && nth == nths.back()) {
+                for (int i = 0; i < 10; i++) ggml_backend_graph_compute(be, gm);
+                const int64_t t0 = ggml_time_us();
+                for (int i = 0; i < reps; i++) ggml_backend_graph_compute(be, gm);
+                printf("MIXER_BENCH NS=%d nth=%d: %.1f us per call\n", NS, nth, (double) (ggml_time_us() - t0) / reps); fflush(stdout);
+            }
+        }
         if (reps > 0 && nth == nths.back()) {
             for (int i = 0; i < 20; i++) ggml_backend_graph_compute(be, go);
             ggml_sdot_engine_prof(nth, 1);
