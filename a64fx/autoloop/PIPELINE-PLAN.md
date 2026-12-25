@@ -206,3 +206,17 @@ everywhere (17); at launch the stages agree on the entries that are whole (18), 
 new prefill. Device writes run in the background. New for one node too: the last 4 checkpoints go into the file, so a chat whose template drops earlier
 reasoning goes on from the SSD (before: a new prefill). Checked on the tiny model (a64fx/tools/pipe-cache-test.py): relaunch, a file deleted,
 one damaged, all stages killed, chat continuation. p035 dsP4z on the real model; p036 dsP5a: timeline of a batch of 2 and 4.
+
+p035 (step (d) on the real model; the files out of the page cache before the relaunch): a 153k-token chat goes on after a relaunch in 2.4 s
+(restore 1.86 s, 30 new tokens 0.56 s) against 84.2 s without the cache; 32k: 2.3 against 16.9 s, 4.6k: 0.9 against 2.9 s. All three reused all but the
+last answer's reasoning (checkpoints in the files). A save holds each stage 0.45 s at 153k. 5.1 GB for the three chats on 4 nodes.
+p037: batches of 1 / 2 / 4 / 8: log probability of a real text 1.6455 / 1.6485 / 1.6491 / 1.6476 per token (standard error of the difference 0.005):
+no measurable loss, but 4.4% other first choices, as before the new engine. p039 dsP5d looks for the source.
+p036: what is left in a 2-user batch at 2k (4.57 ms on stage 1): engines 2.80, matrix products outside 0.73, attention 0.48, small nodes 0.56.
+
+Expert share (from the engine's phase tables, q154 / q157, one user, per layer): experts 48 us (gate/up 24, their prefetch 5.5, wait 6, down 9.4, quantize 3),
+router and shared parts 12, hyper-connection part of the FFN half 36, delta-net half 79. Per token (~10.2 ms): experts ~1.9 ms, 19%. Split over
+4 nodes with perfect balance and a 6 us exchange per layer this saves ~1.2 ms per token at the very most: 12%, not the 2-3x hoped for above. All nodes of a
+group can hold all experts (a stage's weights are ~3 GB), so the split can balance the active experts exactly; inputs need no exchange,
+only the summed output (8 KB per token). p038 dsP5c measures the exchange. For throughput and capacity, independent pipelines win: 16 nodes as
+4 x (4 stages) are 16 users with 256k each at ~52 tok/s (4 users per pipeline measured, p032).

@@ -3,6 +3,8 @@
 #include "server-common.h"
 #include "server-task.h"
 
+#include <functional>
+#include <thread>
 #include <list>
 #include <memory>
 #include <vector>
@@ -73,6 +75,13 @@ struct server_prompt_cache_state {
     size_t      disk_drft = 0;   // bytes of the draft state that follow it
     size_t      disk_off  = 0;   // offset of the main state in the file (0: legacy file without a header)
     uint64_t    disk_hash = 0;   // hash of the main + draft bytes (persistent files)
+    size_t      disk_ckpt = 0;   // bytes of the checkpoints that follow the draft state
+    uint64_t    disk_ckpt_hash = 0;
+    uint64_t    stage_id  = 0;   // pipeline: the id of the other stages' part of a file
+    std::shared_ptr<std::thread> writer;   // the file is still on its way to the device: settle() before it is used or removed
+
+    size_t disk_bytes() const { return disk_main + disk_drft + disk_ckpt; }
+    void settle() { if (writer && writer->joinable()) writer->join(); writer.reset(); }
 
     size_t size() const {   // bytes held in RAM
         size_t res = data.size();
@@ -106,9 +115,19 @@ struct server_prompt_cache {
     bool        disk_persist = false;
     uint64_t    disk_fp      = 0;
     int         disk_lock_fd = -1;
-    void disk_open(const llama_model * model, ggml_type type_k, ggml_type type_v, bool kv_unified, bool has_draft);
+    void disk_open(const llama_model * model, ggml_type type_k, ggml_type type_v, bool kv_unified, bool has_draft, const std::string & tag = "");
 
     std::list<server_prompt_cache_state> states;
+
+    // pipeline: called with the id of an entry that is dropped, so that the other stages drop their part
+    std::function<void(uint64_t)> on_drop;
+    void forget(const server_prompt_cache_state & st);
+    void remove_file(server_prompt_cache_state & st);   // the entry's file, if it has one, and its bytes
+    static uint64_t (*id_of)(const uint8_t * data, size_t size);   // reads that id from the end of a state; null: no pipeline
+    static uint64_t state_id(const uint8_t * data, size_t size);
+    static uint64_t pipe_id(const server_prompt_cache_state & st);
+    std::vector<uint64_t> pipe_ids() const;
+    void keep_ids(const std::vector<uint64_t> & ids);
 
     // in bytes, 0 = no limit
     size_t limit_size = 0;
@@ -127,7 +146,8 @@ struct server_prompt_cache {
     // persistent SSD tier, media or LoRA prompt, too big for the SSD limit, I/O error); the caller then skips it as before
     bool save_direct(const server_prompt & prompt, llama_context * ctx_tgt, llama_context * ctx_dft, int32_t id_slot,
                      size_t state_size_main, size_t state_size_drft);
-    bool direct_wanted(size_t state_size) const { return limit_size > 0 && state_size > limit_size && disk_persist && disk_fp != 0 && !disk_dir.empty(); }
+    bool direct_always = false;   // pipeline: every entry goes to its file at once, as on the other stages, so it survives a kill
+    bool direct_wanted(size_t state_size) const { return limit_size > 0 && (direct_always || state_size > limit_size) && disk_persist && disk_fp != 0 && !disk_dir.empty(); }
 
     // the cached state that is a better starting point than `prompt` for `tokens_new`, states.end() if none
     // lcp: the common prefix of that state with `tokens_new`

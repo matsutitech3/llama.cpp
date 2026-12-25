@@ -2183,6 +2183,24 @@ PYEOF
     kill -TERM $spid; wait $spid 2>/dev/null
   done
   rm -rf $D ;;
+dsZz23)
+  # The single-node server with the SSD tier's new files (the last checkpoints go along, the device write in the background), as p035 on the
+  # pipeline: chats of 64k and 8k tokens, the server ends, the files leave the page cache, a new launch goes on; without a cache ~20 min
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
+  D=$HOME/dszz23-$$; mkdir -p $D; CC=a64fx/tools/pipe-chat-cache.py; SD=$LLAMA_STAGE_DIR/pcache-dszz23; rm -rf $SD; mkdir -p $SD; U=http://127.0.0.1:18090
+  cat docs/*.md docs/*/*.md README.md src/*.cpp ggml/src/ggml-cpu/*.cpp common/*.cpp 2>/dev/null | head -c 1600000 > $D/text
+  up() { local lab=$1; shift; (exec env GGML_SDOT_NUMA_MOVE=1 "$@" $B/bin/llama-server -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto -lm mlock -c 98304 -b 1024 -ub 1024 -np 2 \
+      --ctx-checkpoints 4 --cache-ram 1024 --jinja --host 127.0.0.1 --port 18090 > $D/$lab.log 2>&1) & P=$!
+    for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && return 0; kill -0 $P 2>/dev/null || break; sleep 1; done; echo "   $lab: NOT READY"; tail -n 12 $D/$lab.log | cut -c1-200; return 1; }
+  down() { local T=$SECONDS; kill -INT $P; for i in $(seq 120); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill -9 $P 2>/dev/null; wait $P 2>/dev/null; echo "   $1: ended after $((SECONDS - T)) s"
+      grep -h -E "SSD|damaged|failed|abort" $D/$1.log | sed 's/^[0-9.]* [IWE] //' | cut -c1-190 | tail -n 8 | sed 's/^/      /'; }
+  C="LLAMA_CACHE_DISK=$SD LLAMA_CACHE_DISK_MIB=65536"
+  up first $C && timeout -s KILL 900 python3 $CC first $U $D/text $D/st.json 64000,8000 | sed 's/^/   /'; down first
+  for f in $SD/*.bin; do dd if=$f of=/dev/null iflag=nocache count=0 2>/dev/null; done; du -sm $SD | sed 's/^/      MiB on SSD: /'
+  up again $C && timeout -s KILL 900 python3 $CC go $U $D/st.json $D/a.json | sed 's/^/   again: /'; down again
+  up nocache X=1 && timeout -s KILL 900 python3 $CC go $U $D/st.json $D/n.json | sed 's/^/   no cache: /'; down nocache
+  python3 $CC compare $D/n.json $D/a.json | sed 's/^/   /'
+  rm -rf $SD $D ;;
 dsZz22)
   # Several sequences per decode batch (p033): the delta-net engine for NS sequences (LLAMA_MIXER_MS, default 16; 1 = one sequence only, as
   # before) and the indexer's visible key range split evenly (GGML_LI_VIS). (1) test-mixer / test-li at the model's shapes with timings;
