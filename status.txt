@@ -1,13 +1,12 @@
-time    2026-12-25 14:39:37
+time    2026-12-25 14:45:45
 host    login2
 head    c8acd9d
 pipe    115c911
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
-    553692     fx700          pipe-verify PD       0:00                  N/A (Dependency)
-    553691     fx700           pipe-build  R       8:10  2026-12-25T14:31:27 fx25
-    553629     fx700            srv-qwen4  R      18:37  2026-12-25T14:21:00 fx00
-    553706  ng-dgx-l             oz25-dev  R       1:56  2026-12-25T14:37:41 ng-dgx-l-00
+    553692     fx700          pipe-verify PD       0:00  2026-12-25T23:38:45 (Resources)
+    553629     fx700            srv-qwen4  R      24:45  2026-12-25T14:21:00 fx00
+    553706  ng-dgx-l             oz25-dev  R       8:04  2026-12-25T14:37:41 ng-dgx-l-00
 booked job 551660
 booked job 551811
 booked job 551914
