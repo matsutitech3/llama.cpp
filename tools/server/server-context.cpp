@@ -327,6 +327,7 @@ struct server_slot {
     int32_t n_ctx   = 0;  // context size per slot
     int32_t n_keep  = 0;
     int32_t i_batch = -1;
+    int64_t pipe_batch = -1; // pipeline: the batch in flight that carries this slot's token, -1: none (the slot is free for the next batch)
 
     // effective generation limit for the current task, -1 means unlimited
     int32_t n_predict_max = -1;
@@ -465,6 +466,8 @@ struct server_slot {
         generated_tokens.clear();
         generated_token_probs.clear();
         json_schema = json();
+        pipe_batch = -1; // logits still under way are nobody's now
+        i_batch    = -1; // else the next task's prompt batches look as if they carried its token
 
         task_prev = std::move(task);
         task.reset();
@@ -1151,6 +1154,44 @@ private:
     int slots_n_diff = 0; // env: LLAMA_SERVER_SLOTS_N_DIFF
 
     int n_empty_consecutive = 0;
+
+    // pipeline (server-pipe.h): batches in flight, oldest first. A slot whose token is in one of them sits out until its logits are back;
+    // the others form the next batch, so the users spread over the stages
+    struct pipe_flight { int64_t id; int32_t n_tokens; int32_t off; };
+    std::deque<pipe_flight> pipe_flights;
+    int64_t pipe_next = 0;
+    int64_t pipe_cur  = -1; // the batch that post_decode() works on
+
+    bool pipe_async() const {
+        return server_stages::in_flight() > 1;
+    }
+
+    // generating slots per batch: an equal share for each batch in flight
+    size_t pipe_share() const {
+        size_t n = 0;
+        for (const auto & slot : slots) {
+            n += slot.state == SLOT_STATE_GENERATING || slot.state == SLOT_STATE_DONE_PROMPT;
+        }
+        const size_t g = server_stages::in_flight();
+        return std::max<size_t>(1, (n + g - 1) / g);
+    }
+
+    // wait for the oldest batch and sample its slots' tokens
+    void pipe_finish_oldest() {
+        const pipe_flight f = pipe_flights.front();
+        pipe_flights.pop_front();
+        queue_tasks.yield_to_queue([&]() {
+            llama_pipe_collect(ctx_tgt);
+        });
+        pipe_cur = f.id;
+        post_decode(f.n_tokens, f.off);
+        pipe_cur = -1;
+        for (auto & slot : slots) {
+            if (slot.pipe_batch == f.id) {
+                slot.pipe_batch = -1;
+            }
+        }
+    }
 
     std::unique_ptr<server_prompt_cache> prompt_cache;
 
@@ -3592,6 +3633,10 @@ private:
             }
 
             if (all_idle) {
+                while (!pipe_flights.empty()) { // batches of cancelled requests
+                    pipe_finish_oldest();
+                }
+
                 SRV_TRC("%s", "all slots are idle\n");
 
                 metrics_flush_idle();
@@ -3604,6 +3649,16 @@ private:
                 server_task task(SERVER_TASK_TYPE_NEXT_RESPONSE);
                 task.id = queue_tasks.get_new_id();
                 queue_tasks.post(std::move(task));
+            }
+        }
+
+        if (pipe_async() && (int) pipe_flights.size() >= server_stages::in_flight()) {
+            try {
+                pipe_finish_oldest();
+            } catch (const std::exception & e) {
+                SRV_ERR("post_decode() failed: %s\n", e.what());
+                abort_all_slots("post_decode() failed: " + std::string(e.what()));
+                return;
             }
         }
 
@@ -3635,6 +3690,17 @@ private:
         }
 
         GGML_ASSERT(batch.slot_batched || batch.size() == 0);
+
+        if (batch.size() == 0 && !pipe_flights.empty()) {
+            // every slot waits for its logits
+            try {
+                pipe_finish_oldest();
+            } catch (const std::exception & e) {
+                SRV_ERR("post_decode() failed: %s\n", e.what());
+                abort_all_slots("post_decode() failed: " + std::string(e.what()));
+            }
+            return;
+        }
 
         if (batch.slot_batched) {
             auto & slot_batched      = batch.slot_batched;
@@ -3683,6 +3749,17 @@ private:
                 SRV_ERR("decode() failed: %s\n", e.what());
                 abort_all_slots("decode() failed: " + std::string(e.what()));
                 break; // stop any further processing
+            }
+
+            if (pipe_async()) {
+                const int64_t id = pipe_next++;
+                for (auto & slot : slots) {
+                    if (slot.is_processing() && slot.pipe_batch < 0 && slot.i_batch >= off && slot.i_batch < off + n_tokens) {
+                        slot.pipe_batch = id;
+                    }
+                }
+                pipe_flights.push_back({ id, n_tokens, off });
+                continue; // sampled when the logits are back, see pipe_finish_oldest()
             }
 
             try {
@@ -3794,6 +3871,9 @@ private:
                 // TTS and realtime conversation slots drive their own decode loop, never enter the shared batch
                 return;
             }
+            if (slot.pipe_batch >= 0) {
+                return; // its next token is still under way, process_token() ends it at the limit
+            }
             if (slot.state == SLOT_STATE_GENERATING && slot.prompt.n_tokens() + 1 >= slot.n_ctx) {
                 if (!params_base.ctx_shift) {
                     // this check is redundant (for good)
@@ -3864,6 +3944,8 @@ private:
         std::vector<server_slot *> generating;
         std::vector<server_slot *> drafting;
 
+        const size_t n_generating_max = pipe_async() ? pipe_share() : slots.size();
+
         // determine which slots are generating and drafting
         iterate(slots, [&](server_slot & slot) {
             if (slot.state != SLOT_STATE_GENERATING || slot.task->type == SERVER_TASK_TYPE_TTS || slot.task->type == SERVER_TASK_TYPE_REALTIME) {
@@ -3872,6 +3954,10 @@ private:
 
             if (slot.audio_stream && !slot_audio_step(slot)) {
                 return; // waiting for audio, or the stream ended
+            }
+
+            if (slot.pipe_batch >= 0 || (pipe_async() && generating.size() >= n_generating_max)) {
+                return; // in flight, or left for the next batch
             }
 
             // check if we can batch this slot with the previous one
@@ -4837,7 +4923,7 @@ private:
                 }
             }
 
-            if (!is_inside_view(slot.i_batch)) {
+            if (!is_inside_view(slot.i_batch) || slot.pipe_batch != pipe_cur) {
                 // the required token not in this sub-batch, skip
                 return;
             }

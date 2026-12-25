@@ -70,6 +70,17 @@ def run(url, out, path=None, scale=1.0):
     except Exception:
         pass
     one("after-abort", L(160000, 2000))
+    # several clients that leave at once, twice, with others staying
+    for k in range(2):
+        def leave(i, k=k):
+            try:
+                post(url, "/completion", dict(prompt=L(170000 + 3000 * i + 500 * k, 1500 + 400 * i), n_predict=4000, ignore_eos=True), timeout=0.5 + 0.3 * i)
+            except Exception:
+                pass
+            return dict(tokens=[], probs=[])
+        r = para([lambda i=i: leave(i) for i in range(5)] + [lambda: gen(url, L(190000 + 700 * k, 2000))])
+        res["together-aborts%d" % k] = r[-1]
+    one("after-aborts", L(195000, 2000))
     r = para([lambda i=i: gen(url, L(200000 + 7000 * i, 2500 + 700 * i)) for i in range(4)])
     for i in range(4):
         res["together%d" % i] = r[i]

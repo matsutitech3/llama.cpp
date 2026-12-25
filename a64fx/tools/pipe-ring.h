@@ -301,7 +301,7 @@ struct stage_cache {
 // 3 end; 4 a decode group (seq[n], pos[n], tok[n], rows); 5 its tokens back (seq[n], tok[n]), or with logits returned one message
 // per sequence (seq, tok, n_vocab floats); 6-9 prompt cache save, probe, load, clear (header only)
 // Server front end (tools/server/server-pipe.cpp): 10 a batch of any sequences (seq[n], pos[n], tok[n], output[n], rows); 11 the logits
-// of one of its outputs back (index in the batch, n_vocab floats); 12 settings check, 13 memory operation, 14 / 15 save / load a
+// of one of its outputs back (index in the batch, n_vocab floats); 16 a batch without outputs is through (if its pad asked for it); 12 settings check, 13 memory operation, 14 / 15 save / load a
 // sequence state in the stages' memory (header only)
 struct pipe_ring {
     int S = 1, s = 0, n_embd_out = 0, n_logits = 0, up = -1, down = -1;
@@ -328,7 +328,7 @@ struct pipe_ring {
             // until all prompt chunks are out, so that edge needs a buffer per sequence: with 2, the third finished prompt blocked
             // the last stage, the ring filled up and stage 0 never got to its reads (p014, p015, p017: P >= 16 hung until the timeout)
             const size_t ret_msg = sizeof(hdr) + 2 * sizeof(int32_t) * (size_t) n_seq + 64 + sizeof(float) * (size_t) n_logits;
-            if (s == 0) { ok = vd.init(down, false, max_msg) && vu.init(up, true, ret_msg, n_seq + 4); }
+            if (s == 0) { ok = vd.init(down, false, max_msg) && vu.init(up, true, ret_msg, 2 * n_seq + 16); }
             else        { ok = vu.init(up, true, max_msg) && vd.init(down, false, s == S - 1 ? ret_msg : max_msg); }
             if (!ok) { fprintf(stderr, "stage %d: verbs setup failed (%s); PIPE_LINK=tcp to run over TCP\n", s, strerror(errno)); exit(1); }
             g_vdown = &vd; g_vup = &vu;

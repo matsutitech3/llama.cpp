@@ -52,26 +52,46 @@ void put(const hdr & h) { ring.tx.put(pack(std::make_pair((const void *) &h, siz
 
 template <typename T> std::pair<const void *, size_t> arr(const T * p, size_t n) { return { (const void *) p, sizeof(T) * n }; }
 
-void put_batch(int32_t n, const int32_t * seq, const int32_t * pos, const int32_t * tok, const int32_t * out, const float * rows) {
-    const hdr h = { 10, n, 0, 0, 0, 0 };
+void put_batch(int32_t n, const int32_t * seq, const int32_t * pos, const int32_t * tok, const int32_t * out, const float * rows, bool ack) {
+    const hdr h = { 10, n, 0, 0, 0, ack };
     ring.tx.put(pack(arr(&h, 1), arr(seq, n), arr(pos, n), arr(tok, n), arr(out, n), arr(rows, (size_t) n * n_embd_out)), n <= 64);
 }
 
-// an answer that comes round the ring; nothing else can be under way (llama_context waits for all logits before it asks)
+// logits that arrived while stage 0 waited for the answer to something else
+struct reply { hdr h; std::vector<char> data; };
+std::deque<reply> early;
+
+const char * next_logits(hdr & r, reply & hold) {
+    if (early.empty()) return ring.read(r);
+    hold = std::move(early.front()); early.pop_front(); r = hold.h; return hold.data.data();
+}
+
+// an answer that comes round the ring, behind whatever batches are in flight
 hdr round_trip(const hdr & h) {
-    put(h); hdr r; ring.read(r);
+    put(h); hdr r;
+    for (;;) {
+        const char * p = ring.read(r);
+        if (r.kind == 11)      early.push_back({ r, std::vector<char>(p, p + sizeof(int32_t) + sizeof(float) * (size_t) n_vocab) });
+        else if (r.kind == 16) early.push_back({ r, {} });
+        else break;
+    }
     if (r.kind != h.kind) PIPE_DIE("expected the answer to message %d, got %d\n", h.kind, r.kind);
     return r;
 }
 
-bool link_submit(void *, int32_t n, const llama_token * tok, const llama_seq_id * seq, const llama_pos * pos, const int8_t * output, const float * rows) {
+bool link_submit(void *, int32_t n, const llama_token * tok, const llama_seq_id * seq, const llama_pos * pos, const int8_t * output, const float * rows, bool ack) {
     std::vector<int32_t> out(output, output + n);
-    put_batch(n, seq, pos, tok, out.data(), rows);
+    put_batch(n, seq, pos, tok, out.data(), rows, ack);
     return true;
 }
 bool link_collect(void *, int32_t n_out, float * (*dst)(void *, int32_t), void * ud) {
+    hdr r; reply hold;
+    if (n_out == 0) {
+        next_logits(r, hold);
+        if (r.kind != 16) PIPE_DIE("expected the end of a batch, got message %d\n", r.kind);
+    }
     for (int32_t i = 0; i < n_out; i++) {
-        hdr r; const char * p = ring.read(r);
+        const char * p = next_logits(r, hold);
         if (r.kind != 11) PIPE_DIE("expected logits, got message %d\n", r.kind);
         int32_t idx; memcpy(&idx, p, sizeof idx);
         memcpy(dst(ud, idx), p + sizeof idx, sizeof(float) * n_vocab);
@@ -89,6 +109,10 @@ bool link_state(void *, bool load, uint64_t id, llama_seq_id seq, uint32_t flags
 
 }
 
+int server_stages::in_flight() {
+    static const int G = !enabled() ? 1 : getenv("PIPE_GROUPS") ? std::max(1, atoi(getenv("PIPE_GROUPS"))) : cfg().S;
+    return G;
+}
 bool server_stages::enabled()   { return cfg().S > 1; }
 bool server_stages::is_worker() { return cfg().s > 0; }
 
@@ -104,6 +128,7 @@ void server_stages::configure(common_params & params) {
     params.sleep_idle_seconds = -1;
     if (params.speculative.has_dft() || params.embedding) PIPE_DIE("no speculative decoding and no embeddings in a pipeline\n");
     params.speculative.types = { COMMON_SPECULATIVE_TYPE_NONE };
+    if (in_flight() > 1) setenv("LLAMA_GRAPH_CACHE", "8", 0);    // groups of users alternate on a stage: a graph for each
     if (is_worker()) params.warmup = false;                      // takes the previous stage's rows as input
     if (params.tensor_buft_overrides.empty() || params.tensor_buft_overrides.front().pattern == nullptr) {
         llama_model_params mp = llama_model_default_params();
@@ -117,6 +142,7 @@ bool server_stages::attach(llama_context * ctx) {
     if (round_trip(settings(ctx)).pad == 0) { LOG_ERR("pipeline: the stages run with different settings (context, batch, slots)\n"); return false; }
     const llama_pipe_link link = { nullptr, link_submit, link_collect, link_memory, link_state };
     llama_set_pipe_link(ctx, &link);
+    llama_pipe_set_async(ctx, in_flight() > 1);
     atexit([] { put({ 3, 0, 0, 0, 0, 0 }); ring.tx.finish(); });   // end the other stages
     LOG_INF("pipeline: %d stages connected, this one runs layers [0, %d)\n", cfg().S, cfg().l1());
     return true;
@@ -163,8 +189,9 @@ int server_stages::worker(common_params & params) {
             if (!last) {
                 rows.resize((size_t) n * n_embd_out);
                 for (int32_t i = 0; i < n; i++) memcpy(rows.data() + (size_t) i * n_embd_out, llama_get_embeddings_nextn_ith(ctx, i), sizeof(float) * n_embd_out);
-                put_batch(n, seq, pos, tok, out, rows.data());
+                put_batch(n, seq, pos, tok, out, rows.data(), h.pad != 0);
             } else {
+                if (h.pad && std::none_of(out, out + n, [](int32_t o) { return o != 0; })) put({ 16, 0, 0, 0, 0, 0 });
                 for (int32_t i = 0; i < n; i++) if (out[i]) {
                     const hdr r = { 11, 1, 0, 0, seq[i], 0 };
                     ring.tx.put(pack(arr(&r, 1), arr(&i, 1), arr(llama_get_logits_ith(ctx, i), n_vocab)), true);

@@ -11,6 +11,7 @@ struct llama_context;
 
 namespace server_stages {
     bool enabled();                                   // PIPE_HOSTS names more than one stage
+    int  in_flight();                                 // batches on the ring at once (PIPE_GROUPS, default the number of stages); 1: wait for each
     bool is_worker();                                 // enabled, and not stage 0
     void configure(common_params & params);           // this stage's layers; turns off what a pipeline cannot do. No-op if not enabled
     bool attach(llama_context * ctx);                 // stage 0: connect the ring, check that all stages agree, take over ctx's decode

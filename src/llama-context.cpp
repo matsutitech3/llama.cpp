@@ -1020,7 +1020,7 @@ void llama_context::synchronize() {
     n_queued_tokens = 0;
     t_compute_start_us = 0;
 
-    if (pipe_pending > 0) {
+    while (!pipe_async && !pipe_fly.empty()) {
         pipe_collect();
     }
 }
@@ -1529,7 +1529,7 @@ int llama_context::decode_pipe(const llama_batch_ext & batch_inp) {
     std::vector<llama_seq_id> seq(n);
     std::vector<llama_pos>    pos(n);
     std::vector<int8_t>       out(n);
-    int32_t n_out = 0;
+    std::vector<int32_t> idx_out;
     for (int32_t i = 0; i < n; ++i) {
         const auto & t = batch_inp.tokens[i];
         if (t.id == LLAMA_TOKEN_NULL || t.has_embd || t.seq_ids.size() != 1) {
@@ -1540,8 +1540,11 @@ int llama_context::decode_pipe(const llama_batch_ext & batch_inp) {
         seq[i] = *t.seq_ids.begin();
         pos[i] = t.pos[0];
         out[i] = t.output;
-        n_out += t.output;
+        if (t.output) {
+            idx_out.push_back(i);
+        }
     }
+    const int32_t n_out = (int32_t) idx_out.size();
     if (n_out > (int32_t) n_seq_max()) {
         LLAMA_LOG_ERROR("%s: %d outputs in a batch, at most one per sequence (%u) in a pipeline\n", __func__, n_out, n_seq_max());
         return -1;
@@ -1557,21 +1560,37 @@ int llama_context::decode_pipe(const llama_batch_ext & batch_inp) {
     synchronize();
     output_reorder();   // rows and output_ids in batch order; the logits rows are written after this
 
-    if (!pipe_link.submit(pipe_link.ud, n, tok.data(), seq.data(), pos.data(), out.data(), embd_nextn.data)) {
+    if (!pipe_link.submit(pipe_link.ud, n, tok.data(), seq.data(), pos.data(), out.data(), embd_nextn.data, pipe_async)) {
         return -3;
     }
-    pipe_pending = n_out;
+    if (pipe_async || n_out > 0) {
+        pipe_fly.push_back(std::move(idx_out));
+    }
     return 0;
 }
 
-void llama_context::pipe_collect() {
-    const int32_t n = pipe_pending;
-    pipe_pending = 0;
-    const bool ok = pipe_link.collect(pipe_link.ud, n, [](void * ud, int32_t idx) {
+// the oldest batch in flight: its logits fill the output buffer, as if it had just been decoded here
+bool llama_context::pipe_collect() {
+    if (pipe_fly.empty()) {
+        return false;
+    }
+    const std::vector<int32_t> idx = std::move(pipe_fly.front());
+    pipe_fly.pop_front();
+
+    output_reorder();   // nothing of the last local batch may be swapped after this
+    std::fill(output_ids.begin(), output_ids.end(), -1);
+    n_outputs = (int32_t) idx.size();
+    for (int32_t j = 0; j < n_outputs; ++j) {
+        output_ids[idx[j]] = j;
+    }
+    GGML_ASSERT((size_t) n_outputs*model.vocab.n_tokens() <= logits.size);
+
+    const bool ok = pipe_link.collect(pipe_link.ud, n_outputs, [](void * ud, int32_t i) {
         llama_context * c = (llama_context *) ud;
-        return c->logits.data + c->output_resolve_row(idx)*c->model.vocab.n_tokens();
+        return c->logits.data + c->output_resolve_row(i)*c->model.vocab.n_tokens();
     }, this);
     GGML_ASSERT(ok && "pipeline: no logits from the last stage");
+    return true;
 }
 
 bool llama_context::pipe_memory(llama_pipe_mem_op op, llama_seq_id seq, llama_seq_id seq2, llama_pos p0, llama_pos p1) {
@@ -5076,6 +5095,14 @@ void llama_set_pipe_link(llama_context * ctx, const llama_pipe_link * link) {
 
 bool llama_has_pipe_link(const llama_context * ctx) {
     return ctx->has_pipe_link();
+}
+
+void llama_pipe_set_async(llama_context * ctx, bool async) {
+    ctx->pipe_set_async(async);
+}
+
+bool llama_pipe_collect(llama_context * ctx) {
+    return ctx->pipe_collect();
 }
 
 static llama_context * pipe_ctx_of(llama_memory_t mem) {

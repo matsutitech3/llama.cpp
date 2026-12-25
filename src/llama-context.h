@@ -14,6 +14,7 @@
 
 #include <array>
 #include <map>
+#include <deque>
 #include <vector>
 
 struct llama_model;
@@ -128,6 +129,8 @@ struct llama_context {
     // pipeline front end, see llama_set_pipe_link()
     void set_pipe_link(const llama_pipe_link * link);
     bool has_pipe_link() const { return pipe_on; }
+    void pipe_set_async(bool value) { synchronize(); pipe_async = value; }
+    bool pipe_collect();
     int  decode_pipe(const llama_batch_ext & batch_inp);
     bool pipe_memory(llama_pipe_mem_op op, llama_seq_id seq, llama_seq_id seq2, llama_pos p0, llama_pos p1);
     size_t pipe_state_size(size_t n) const { return n > 0 && pipe_on ? n + pipe_trailer : n; }
@@ -422,10 +425,9 @@ private:
     static constexpr size_t pipe_trailer = 2*sizeof(uint64_t);   // magic, id: a sequence state names the other stages' parts
     bool            pipe_on      = false;
     llama_pipe_link pipe_link    = {};
-    int32_t         pipe_pending = 0;
+    bool            pipe_async   = false;
+    std::deque<std::vector<int32_t>> pipe_fly;   // per batch in flight: the batch indices of its outputs
     uint64_t        pipe_id      = 0;
-
-    void pipe_collect();
 
     ggml_backend_sched_ptr sched;
 

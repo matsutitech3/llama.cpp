@@ -1205,12 +1205,15 @@ extern "C" {
     // link takes every decoded batch, memory operation and sequence state to the other stages; they return the logits, which
     // llama_synchronize() waits for and puts where llama_get_logits_ith() reads them. A batch without outputs returns as soon as
     // the first stage has computed it, so the stages overlap in prefill. One link per process; text tokens with one sequence each
+    // Several batches in flight: llama_pipe_set_async(true); llama_process() then never waits for logits and llama_pipe_collect()
+    // brings back the oldest batch, whose outputs llama_get_logits_ith() reads by their index in that batch until the next call
     enum llama_pipe_mem_op { LLAMA_PIPE_MEM_CLEAR, LLAMA_PIPE_MEM_RM, LLAMA_PIPE_MEM_CP, LLAMA_PIPE_MEM_KEEP };
     struct llama_pipe_link {
         void * ud;
         // a batch of n tokens the first stage has computed; rows: its output stream, n rows in batch order
-        bool (*submit) (void * ud, int32_t n, const llama_token * tok, const llama_seq_id * seq, const llama_pos * pos, const int8_t * output, const float * rows);
-        // wait for the logits of one output of the submitted batches: its index in the batch; the floats go to dst(dst_ud, index)
+        bool (*submit) (void * ud, int32_t n, const llama_token * tok, const llama_seq_id * seq, const llama_pos * pos, const int8_t * output, const float * rows, bool ack);
+        // wait for the oldest batch: the logits of its n_out outputs go to dst(dst_ud, index in the batch). n_out = 0: a batch that was
+        // submitted with ack, which has come through the last stage
         bool (*collect)(void * ud, int32_t n_out, float * (*dst)(void * dst_ud, int32_t idx), void * dst_ud);
         void (*memory) (void * ud, enum llama_pipe_mem_op op, llama_seq_id seq, llama_seq_id seq2, llama_pos p0, llama_pos p1);
         // the other stages keep (save) or restore (load, true if every stage could) their part of a sequence state under id
@@ -1218,6 +1221,8 @@ extern "C" {
     };
     LLAMA_API void llama_set_pipe_link(struct llama_context * ctx, const struct llama_pipe_link * link); // NULL: detach
     LLAMA_API bool llama_has_pipe_link(const struct llama_context * ctx);
+    LLAMA_API void llama_pipe_set_async(struct llama_context * ctx, bool async);
+    LLAMA_API bool llama_pipe_collect(struct llama_context * ctx);   // false: no batch in flight
 
     // Select which appended NextN block the DECODER_MTP graph runs (offset past
     // the trunk: il = n_layer() + offset). Used by the speculative NextN driver to
