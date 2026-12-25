@@ -153,3 +153,12 @@ other users' tokens. Found on the tiny model and fixed: the graph allocator did 
 followed by another shape (an assert here, silent memory overlap in a release build; pipe-node had one shape per group); a cancelled
 request's batch index was taken over by the slot's next request. 34 requests incl. bursts of cancelled ones: all tokens as one server.
 Real model: p026 (one batch at a time, up to 32k prompts), p027 (dsP4q: 4 in flight, 8 slots, 1-8 users).
+
+Steps (b) and (c) on the real model (p026, p027; 2026-12-25): llama-server on 4 nodes gives the tokens of one node for every one-at-a-time
+request; simultaneous ones can differ (batch mix; one node against itself still to be compared). Decode per user, 512-token prompts, 8 slots:
+79.0 / 78.9 / 67.8 / 36.1 tok/s at 1 / 2 / 4 / 8 users with 4 batches in flight (one node 89.2 / 47.4 / 20.5 / 17.2; one batch in flight
+79.2 / 43.6 / 27.9 / 16.4). Prompt reading 1219 / 1911 / 2097 tok/s at 2k / 16k / 32k (one node 764 / 646 / 636). Decode loss against
+4 ideal nodes at 8 users, per batch and stage: +0.50 ms extra compute, +0.38 ms imbalance, +0.30 ms hand-over on 5.14 ms (p021).
+Requirement for expert parallelism (capacity): 25 KiB of context per token, 1.9 GiB per 256k user on a stage with 3 attention layers, so
+~10 such users per 4 nodes; a user's context must live on ONE node of an expert group, copies on all 4 would hold ~11 users on 16 nodes.
+Next: p028 cuts and 128k / 256k contexts; then step (d), SSD cache with prefix match.

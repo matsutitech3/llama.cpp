@@ -218,6 +218,11 @@ static __attribute__((noinline)) void kern_rt(const uint8_t * wq, const uint16_t
 }
 
 
+// GGML_ORACLE bit 16 (experiment, see oracle_find()): one-token kernels read 8 of every 32 row tiles, so that a layer's weights
+// (~40 MB) take ~1/4 of it and fit L2 when all layers share them; 8 tiles in turn, so they still do not stay in L1
+static const bool g_oracle_fold = getenv("GGML_ORACLE") && (atoi(getenv("GGML_ORACLE")) & 16);
+static inline int oracle_rt(int rt) { return __builtin_expect(g_oracle_fold, 0) ? (rt & ~31) | (rt & 7) : rt; }
+
 // one row-tile x one token over the blocks [b0, b1) of the K dimension (stream-K segments); returns the partial result
 // (MD = 2: b0, b1 even)
 template <int PFD, int MD>
@@ -225,6 +230,7 @@ static inline __attribute__((always_inline)) v_f32 kern_k(const uint8_t * wq, co
     constexpr bool Q8 = MD == 1, G = MD == 2;
     constexpr int WB = Q8 ? 512 : 256, NACC = 4, BS = G ? 2 : 1;
     const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
+    rt = oracle_rt(rt);
     const uint8_t * wp = wq + ((size_t) rt * nb + b0) * WB; const uint16_t * sp = ws + ((size_t) rt * nb + b0) * 16;
     const uint8_t * xp = xr + (size_t) b0 * 64;
     v_f32 res = svdup_n_f32(0.0f);
@@ -3088,6 +3094,7 @@ static inline __attribute__((always_inline)) void kern_pair(const uint8_t * wg, 
     constexpr bool G = MD == 2;
     constexpr int WB = 256, NACC = 4, BS = G ? 2 : 1;
     const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
+    rt = oracle_rt(rt);
     const uint8_t * wp[2] = { wg + ((size_t) rt * nb + b0) * WB, wu + ((size_t) rt * nb + b0) * WB };
     const uint16_t * sp[2] = { sg + ((size_t) rt * nb + b0) * 16, su + ((size_t) rt * nb + b0) * 16 };
     const uint8_t * xp = xr + (size_t) b0 * 64;
@@ -3526,7 +3533,8 @@ struct wmat { const uint8_t * wq; const uint16_t * ws; int nb; int N; };   // on
 // GGML_ORACLE=<bits> (experiment, the output is garbage): what would decode cost if every weight were in L2 when it is read, as with a
 // perfect prefetch running ahead of the compute? Every layer reads the first layer's tensor of the same name, so the weights are
 // reused from token step to token step and stay in L2. 1: hc mix weights, 2: delta-net projections, shared expert and router,
-// 8: experts (expert index mod 8). Same instructions, loads and sharing between threads
+// 8: experts (expert index mod 8), 16: fold the row tiles (oracle_rt()): without it a layer reads ~40 MB, more than the 32 MB of L2
+// (dsZz14: the shared weights were evicted within a layer, no bound). 32: no change of data, the cost of the lookup alone. Same instructions, loads and sharing between threads
 static const int g_oracle = getenv("GGML_ORACLE") ? atoi(getenv("GGML_ORACLE")) : 0;
 static const ggml_tensor * oracle_find(const ggml_tensor * t) {
     static thread_local std::unordered_map<const void *, const ggml_tensor *> tl;   // by data: engines may pass copies of the header
@@ -3828,9 +3836,9 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
         for (int s = 0; s < nu; s++) {   // prefetch this thread's down tiles while the other CMGs finish B
             const wmat md = mat(L->down, sel[s]);
             for (int64_t rt = ta; rt < tb; rt++) {
-                const uint8_t * a = md.wq + (size_t) rt * nbf * 256;
+                const uint8_t * a = md.wq + (size_t) oracle_rt((int) rt) * nbf * 256;
                 for (int j = 0; j < nbf * 256; j += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(a + j));
-                __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(md.ws + (size_t) rt * nbf * 16));
+                __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(md.ws + (size_t) oracle_rt((int) rt) * nbf * 16));
             }
         }
         P(5);
@@ -3927,9 +3935,9 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
     for (int q = 0; q < nms; q++) {
         const wmat md = mat(L->down, sel[my_slots[q]]);
         for (int64_t rt = ta; rt < tb; rt++) {
-            const uint8_t * a = md.wq + (size_t) rt * nbf * 256;
+            const uint8_t * a = md.wq + (size_t) oracle_rt((int) rt) * nbf * 256;
             for (int j = 0; j < nbf * 256; j += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(a + j));
-            __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(md.ws + (size_t) rt * nbf * 16));
+            __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(md.ws + (size_t) oracle_rt((int) rt) * nbf * 16));
         }
     }
     wait(c->cbar[g], gsz);

@@ -2183,6 +2183,14 @@ PYEOF
     kill -TERM $spid; wait $spid 2>/dev/null
   done
   rm -rf $D ;;
+dsZz15)
+  # dsZz14 was no upper bound: sharing layer 0's weights leaves ~40 MB per layer, more than L2 (tg 97.2 -> 99.8 for all classes).
+  # GGML_ORACLE=16 also folds the row tiles to 1/4: ~10-13 MB in all. 0 / 32 (lookup cost only) / 17 hc / 18 projections + shared
+  # expert + router / 24 experts / 27 all; phase tables for 0 and 27; tg64 d0 x3                                               ~25 min
+  for e in GGML_X=0 GGML_ORACLE=27; do echo "== engine phases tg128 d256 ${e/GGML_X=0/defaults}"
+    env $e GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 1 2>&1 | grep -E "^ +(hc|[ABCM][0-9/]*|quant|routing)[: ]|per call \(thread 0|sum of" | cut -c1-110 | sed 's/^/   /'; done
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  echo "== tg64 d0"; for r in 1 2 3; do for o in 0 32 17 18 24 27; do printf "   GGML_ORACLE=%-3s " $o; tg GGML_ORACLE=$o; done; done ;;
 dsZz14)
   # Is a prefetch stream that runs ahead of the compute through the whole token worth building? Upper bound: GGML_ORACLE lets every layer
   # read the first layer's weights, which then stay in L2 (garbage output, same instructions): 1 hc mix, 2 projections + shared expert +
