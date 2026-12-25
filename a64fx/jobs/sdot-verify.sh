@@ -2516,7 +2516,7 @@ PYEOF
     for r in 1 2; do for ch in 1024 512; do tag=u$ch; run "one user 32k chunk $ch run $r" 4 10,20,31 32768 $ch PIPE_SEQS=1; done; done
     rm -rf $D
   fi ;;
-dsP4m)
+dsP4m|dsP4r)
   # One allocated graph per group of sequences (LLAMA_GRAPH_CACHE, 8 in pipe-node). p020: a rebuild costs 4.5 ms per 4-token call on
   # one node, and with 4 groups every call rebuilt. Cache off / on: tokens and logits hashes must match; then without the hash
   # for speed, against separate nodes also without the hash                                                        ~20 min
@@ -2546,6 +2546,11 @@ PYEOF
       grep -q RESULT $D/o || { echo "   $lab: no result, exit $rc"; grep -v "STEP" $D/e | tail -n 4 | cut -c1-200 | sed 's/^/      err: /'; }
       python3 $D/st.py $D/e; grep "^FAULTS" $D/e | sort | sed "s/^/      /"; grep TOK $D/o | awk '{print $2,$3,$4,$5}' | sort -k1,1n -k2,2n > $D/t.$tag
     }
+    if [ $PART = dsP4r ]; then
+      # stage balance: the last stage (9 layers + output) is the slowest, 6.01 ms against a mean of 5.64 (p021); one layer is ~0.55 ms
+      for r in 1 2; do for cu in 10,20,31 10,21,32 10,21,31; do for P in 8 16; do tag=x; run "cuts $cu P=$P no hash" 4 $cu 2048 1024 PIPE_SEQS=$P PIPE_GROUPS=4 PIPE_HASH=0; done; done; done
+      rm -rf $D; exit 0
+    fi
     for c in 0 8; do tag=o$c; run "one node P=16 G=4 cache=$c" 1 - 2048 1024 PIPE_SEQS=16 PIPE_GROUPS=4 LLAMA_GRAPH_CACHE=$c; done
     cmp -s $D/t.o0 $D/t.o8 && echo "      tokens and hashes IDENTICAL ($(wc -l < $D/t.o8) lines)" || echo "      TOKENS/HASHES DIFFER"
     for P in 8 16 32; do
@@ -2607,6 +2612,23 @@ dsP4p|dsP4q)
     up g1 && timeout -s KILL 500 python3 $PT bench http://$H1:18080 $D/text 2048 $US | sed "s/^/   g1: /"; down g1
   fi
   rm -rf $D ;;
+dsP4s)
+  # Production target 256k context: one user's prompt of 128k and 256k tokens on 4 stages, 64 decode steps: prefill, decode at that
+  # depth, memory per stage (RssAnon); then 4 users of 128k each. One node for 128k only (a 256k context does not fit beside the
+  # weights)                                                                                                                 ~25 min
+  if [ -x $B/pipe-node ]; then
+    D=$HOME/dsp4s-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md src/*.cpp ggml/src/ggml-cpu/*.cpp common/*.cpp 2>/dev/null | head -c 1600000 > $D/p.txt
+    H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}; echo "   hosts $H"
+    run() { local lab=$1 nn=$2 cu=$3 np=$4; shift 4; local w="-N $nn"; [ $nn = 1 ] && w="-N 1 -w $H1"
+      srun $w --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 "$@" timeout -s KILL 900 $B/pipe-node $M $cu $np 64 48 1024 $D/p.txt > $D/o 2> $D/e
+      local rc=$?; grep RESULT $D/o | sed "s/^/   $lab: /"; grep -q RESULT $D/o || { echo "   $lab: no result, exit $rc"; grep -v STEP $D/e | tail -n 5 | cut -c1-200 | sed 's/^/      err: /'; }
+      grep "^MEM" $D/e | sort | sed 's/^/      /'; }
+    run "1 user 128k, 4 stages" 4 10,20,31 131072 PIPE_SEQS=1
+    run "1 user 256k, 4 stages" 4 10,20,31 260000 PIPE_SEQS=1
+    run "4 users 128k, 4 stages" 4 10,20,31 131072 PIPE_SEQS=4 PIPE_GROUPS=4
+    run "1 user 128k, one node" 1 - 131072 PIPE_SEQS=1
+    rm -rf $D
+  fi ;;
 dsP4o)
   # What a server on stage 0 needs: the full logits of every token returned to it (PIPE_LOGITS=1, 1 MB per token) and sampling there
   # (PIPE_LOGITS=2: also a top-k/top-p/min-p/temp chain, timed). P=8/16/32 against argmax on the last stage; tokens must match; cuts
