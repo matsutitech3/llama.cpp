@@ -5,7 +5,15 @@
 #undef die   // common.h has a macro of that name
 #include "../../a64fx/tools/pipe-ring.h"
 
+#include "server-pc-file.h"
+
+#include <dirent.h>
+#include <sys/file.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+
 #include <list>
+#include <unordered_map>
 
 // what the ring has no answer to is fatal: the stages' memories would differ from here on, and with srun -K every stage then ends
 #define PIPE_DIE(...) do { fprintf(stderr, "pipeline: " __VA_ARGS__); fflush(stderr); _exit(1); } while (0)
@@ -101,11 +109,120 @@ bool link_collect(void *, int32_t n_out, float * (*dst)(void *, int32_t), void *
 void link_memory(void *, llama_pipe_mem_op op, llama_seq_id seq, llama_seq_id seq2, llama_pos p0, llama_pos p1) {
     put({ 13, seq2, p0, p1, seq, (int32_t) op });
 }
-bool link_state(void *, bool load, uint64_t id, llama_seq_id seq, uint32_t flags) {
-    const hdr h = { load ? 15 : 14, (int32_t) flags, (int32_t) (uint32_t) (id >> 32), (int32_t) (uint32_t) id, seq, 1 };
-    if (!load) { put(h); return true; }
+bool link_state(void *, llama_pipe_state_op op, uint64_t id, llama_seq_id seq, uint32_t flags) {
+    const int kind = op == LLAMA_PIPE_STATE_SAVE ? 14 : op == LLAMA_PIPE_STATE_LOAD ? 19 : 15;
+    const hdr h = { kind, (int32_t) flags, (int32_t) (uint32_t) (id >> 32), (int32_t) (uint32_t) id, seq, 1 };
+    if (kind != 15) { put(h); return true; }
     return round_trip(h).pad != 0;
 }
+bool ring_up = false;   // stage 0: attached and not at its end yet
+
+// one stage's cached prompts on its own SSD, a file per state: DIR/ps-<stage>-<id>.bin. Written like the front end's (temporary name,
+// data on the device, then the rename), so what an interrupted launch leaves behind is either whole or ignored
+// The state, then its checkpoints: id, bytes, data for each (bytes counts all of it)
+struct file_head { char magic[8]; uint64_t fingerprint, id, bytes, data_hash, head_hash, state_bytes; };
+struct kept { uint64_t id; std::vector<uint8_t> data; };   // a state in memory
+
+struct stage_files {
+    static constexpr size_t off = 4096;
+    struct entry { size_t bytes; uint64_t hash, used; std::shared_ptr<std::thread> writer; };
+    std::string dir, pre; size_t limit = 0, total = 0; uint64_t fp = 0, clock = 0; int lock = -1;
+    std::unordered_map<uint64_t, entry> m;
+    size_t n_saved = 0, n_loaded = 0, n_evicted = 0; double t_save = 0, t_load = 0, gb_save = 0, gb_load = 0;
+
+    bool on() const { return fp != 0; }
+    std::string path(uint64_t id) const { char b[32]; snprintf(b, sizeof b, "%016llx", (unsigned long long) id); return dir + "/" + pre + b + ".bin"; }
+    static uint64_t head_hash(file_head h) { h.head_hash = 0; return pc_hash_seq((const uint8_t *) &h, sizeof h, 5); }
+
+    void open(const llama_model * model, const common_params & params) {
+        const char * d = getenv("LLAMA_CACHE_DISK"), * pe = getenv("LLAMA_CACHE_DISK_PERSIST");
+        if (!d || !*d || (pe && atoi(pe) == 0) || params.cache_ram_mib == 0) return;
+        dir = d; mkdir(d, 0700); pre = "ps-" + std::to_string(cfg().s) + "-";
+        lock = ::open((dir + "/.lock-stage" + std::to_string(cfg().s)).c_str(), O_RDWR | O_CREAT, 0600);
+        if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB) != 0) { LOG_WRN("pipeline: stage %d: %s cannot be used or belongs to another server, cached prompts stay in memory\n", cfg().s, d); return; }
+        limit = (size_t) (getenv("LLAMA_CACHE_DISK_MIB") ? atoll(getenv("LLAMA_CACHE_DISK_MIB")) : 65536) << 20;
+        char desc[256] = {0}; llama_model_desc(model, desc, sizeof desc);
+        const char * epoch = getenv("LLAMA_CACHE_DISK_EPOCH");
+        const std::string t = std::string("a64fx-ps-v2|") + desc + "|" + std::to_string(llama_model_size(model)) + "|" + std::to_string(llama_model_n_params(model)) + "|" +
+            std::to_string((int) params.cache_type_k) + "|" + std::to_string((int) params.cache_type_v) + "|" + std::to_string((int) params.kv_unified) + "|" + (epoch ? epoch : "") +
+            server_stages::tag() + "|" + std::to_string(cfg().s);
+        fp = pc_hash_seq((const uint8_t *) t.data(), t.size(), 13) | 1;
+        struct found { uint64_t id, hash; size_t bytes; time_t t; }; std::vector<found> fs;
+        if (DIR * dd = opendir(d)) {
+            while (dirent * e = readdir(dd)) {
+                const std::string nm = e->d_name, p = dir + "/" + nm;
+                if (nm.rfind(pre, 0) != 0) continue;
+                if (nm.size() > 4 && nm.compare(nm.size() - 4, 4, ".tmp") == 0) { unlink(p.c_str()); continue; }
+                file_head h; struct stat st; const int fd = ::open(p.c_str(), O_RDONLY); if (fd < 0) continue;
+                const bool ok = pread(fd, &h, sizeof h, 0) == (ssize_t) sizeof h && fstat(fd, &st) == 0; close(fd);
+                if (ok && memcmp(h.magic, "LLPSTAGE", 8) == 0 && h.head_hash == head_hash(h)) {
+                    if (h.fingerprint != fp) continue;   // another model or split
+                    if ((size_t) st.st_size == off + h.bytes && p == path(h.id)) { fs.push_back({ h.id, h.data_hash, (size_t) h.bytes, st.st_mtime }); continue; }
+                }
+                unlink(p.c_str());
+            }
+            closedir(dd);
+        }
+        std::sort(fs.begin(), fs.end(), [](const found & a, const found & b) { return a.t < b.t; });
+        for (const auto & f : fs) { m[f.id] = { f.bytes, f.hash, ++clock, nullptr }; total += f.bytes; }
+        LOG_INF("pipeline: stage %d: SSD tier %s, %zu cached prompts (%.0f MiB) of earlier launches, limit %.0f MiB\n", cfg().s, d, m.size(), total / 1048576.0, limit / 1048576.0);
+    }
+    static void settle(entry & e) { if (e.writer && e.writer->joinable()) e.writer->join(); e.writer.reset(); }
+    void drop(uint64_t id) {
+        auto it = m.find(id); if (it == m.end()) return;
+        settle(it->second); unlink(path(id).c_str()); total -= it->second.bytes; m.erase(it);
+    }
+    bool save(llama_context * ctx, uint64_t id, llama_seq_id seq, const std::vector<const kept *> & ck) {
+        const double t0 = now_ms(); const size_t n0 = llama_state_seq_get_size_ext(ctx, seq, 0); size_t n = n0;
+        for (const kept * k : ck) n += 2 * sizeof(uint64_t) + k->data.size();
+        if (n0 == 0 || n > limit) return false;
+        while (total + n > limit && !m.empty()) {   // the least recently used goes; stage 0 finds out when it asks for it
+            auto o = std::min_element(m.begin(), m.end(), [](const auto & a, const auto & b) { return a.second.used < b.second.used; });
+            drop(uint64_t(o->first)); n_evicted++;
+        }
+        const std::string p = path(id), tmp = p + ".tmp"; const int fd = ::open(tmp.c_str(), O_RDWR | O_CREAT | O_TRUNC, 0600); if (fd < 0) return false;
+        const size_t len = off + n; void * v = posix_fallocate(fd, 0, (off_t) len) == 0 ? mmap(nullptr, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0) : MAP_FAILED;
+        file_head h; memset(&h, 0, sizeof h); memcpy(h.magic, "LLPSTAGE", 8); h.fingerprint = fp; h.id = id; h.bytes = n; h.state_bytes = n0;
+        if (v == MAP_FAILED || llama_state_seq_get_data_ext(ctx, (uint8_t *) v + off, n0, seq, 0) != n0) {
+            LOG_WRN("pipeline: stage %d: writing %s failed\n", cfg().s, tmp.c_str());
+            if (v != MAP_FAILED) munmap(v, len);
+            close(fd); unlink(tmp.c_str()); return false;
+        }
+        uint8_t * q = (uint8_t *) v + off + n0;
+        for (const kept * k : ck) { const uint64_t r[2] = { k->id, k->data.size() }; memcpy(q, r, sizeof r); memcpy(q + sizeof r, k->data.data(), k->data.size()); q += sizeof r + k->data.size(); }
+        h.data_hash = pc_hash((const uint8_t *) v + off, n); h.head_hash = head_hash(h); memcpy(v, &h, sizeof h);
+        // to the device in the background: this waits for I/O, the stage goes on
+        entry e = { n, h.data_hash, ++clock, nullptr }; const std::string dd = dir;
+        e.writer = std::make_shared<std::thread>([v, len, fd, p, tmp, dd] {
+            pc_unpin(); bool ok = msync(v, len, MS_SYNC) == 0; munmap(v, len); ok = fsync(fd) == 0 && ok; close(fd);
+            if (ok && rename(tmp.c_str(), p.c_str()) == 0) pc_fsync_dir(dd); else unlink(tmp.c_str());
+        });
+        m[id] = std::move(e); total += n; n_saved++; t_save += now_ms() - t0; gb_save += n / 1e9; return true;
+    }
+    // ck: the checkpoints that came along
+    bool load(llama_context * ctx, uint64_t id, llama_seq_id seq, std::vector<kept> & ck) {
+        auto it = m.find(id); if (it == m.end()) return false;
+        const double t0 = now_ms(); entry & e = it->second; settle(e); e.used = ++clock;
+        const std::string p = path(id); const size_t len = off + e.bytes; struct stat st;
+        const int fd = ::open(p.c_str(), O_RDONLY); void * v = MAP_FAILED;
+        if (fd >= 0) { if (fstat(fd, &st) == 0 && (size_t) st.st_size == len) v = mmap(nullptr, len, PROT_READ, MAP_PRIVATE, fd, 0); close(fd); }
+        bool ok = v != MAP_FAILED;
+        if (ok) {
+            madvise(v, len, MADV_WILLNEED);
+            const uint8_t * d = (const uint8_t *) v + off;
+            file_head h; memcpy(&h, v, sizeof h); const size_t n0 = h.state_bytes;
+            ok = h.id == id && h.head_hash == head_hash(h) && n0 <= e.bytes && pc_hash(d, e.bytes) == e.hash && llama_state_seq_set_data_ext(ctx, d, n0, seq, 0) == n0;   // checked before it goes in
+            for (size_t at = n0; ok && at + 2 * sizeof(uint64_t) <= e.bytes;) {
+                uint64_t r[2]; memcpy(r, d + at, sizeof r); at += sizeof r; if (r[1] > e.bytes - at) break;
+                ck.push_back({ r[0], std::vector<uint8_t>(d + at, d + at + r[1]) }); at += r[1];
+            }
+            munmap(v, len);
+        }
+        if (!ok) { LOG_WRN("pipeline: stage %d: %s is missing or damaged, dropped\n", cfg().s, p.c_str()); drop(id); return false; }
+        utimensat(AT_FDCWD, p.c_str(), nullptr, 0); n_loaded++; t_load += now_ms() - t0; gb_load += e.bytes / 1e9; return true;
+    }
+    void finish() { for (auto & kv : m) settle(kv.second); if (lock >= 0) close(lock); }
+};
 
 }
 
@@ -143,9 +260,35 @@ bool server_stages::attach(llama_context * ctx) {
     const llama_pipe_link link = { nullptr, link_submit, link_collect, link_memory, link_state };
     llama_set_pipe_link(ctx, &link);
     llama_pipe_set_async(ctx, in_flight() > 1);
-    atexit([] { put({ 3, 0, 0, 0, 0, 0 }); ring.tx.finish(); });   // end the other stages
+    ring_up = true;
+    atexit([] { ring_up = false; put({ 3, 0, 0, 0, 0, 0 }); ring.tx.finish(); });   // end the other stages
     LOG_INF("pipeline: %d stages connected, this one runs layers [0, %d)\n", cfg().S, cfg().l1());
     return true;
+}
+
+std::string server_stages::tag() {
+    if (!enabled()) return "";
+    std::string t = "|pipe"; for (int c : cfg().cuts) t += ":" + std::to_string(c);
+    return t;
+}
+void server_stages::with_checkpoints(const std::vector<uint64_t> & ids) {
+    if (!ring_up) return;
+    const hdr h = { 20, (int32_t) ids.size(), 0, 0, 0, 0 };
+    ring.tx.put(pack(arr(&h, 1), arr(ids.data(), ids.size())));
+}
+void server_stages::drop_state(uint64_t id) {
+    if (ring_up) put({ 17, 0, (int32_t) (uint32_t) (id >> 32), (int32_t) (uint32_t) id, 0, 0 });
+}
+std::vector<uint64_t> server_stages::sync_states(const std::vector<uint64_t> & ids) {
+    std::vector<uint64_t> r = ids;
+    for (int final_ = 0; final_ < 2; final_++) {   // at launch, before the first batch: the answer is the next message
+        hdr h = { 18, (int32_t) r.size(), 0, 0, 0, final_ };
+        ring.tx.put(pack(arr(&h, 1), arr(r.data(), r.size())));
+        const char * p = ring.read(h); if (h.kind != 18) PIPE_DIE("expected the stages' cached prompts, got message %d\n", h.kind);
+        r.resize(h.n); if (h.n) memcpy(r.data(), p, sizeof(uint64_t) * (size_t) h.n);
+    }
+    LOG_INF("pipeline: %zu of %zu cached prompts of earlier launches are whole on all stages\n", r.size(), ids.size());
+    return r;
 }
 
 int server_stages::worker(common_params & params) {
@@ -155,16 +298,23 @@ int server_stages::worker(common_params & params) {
     if (!ctx) PIPE_DIE("stage %d: model or context failed\n", cfg().s);
     llama_memory_t mem = llama_get_memory(ctx);
     const bool last = cfg().s == cfg().S - 1;
+    stage_files files; files.open(llama_get_model(ctx), params);
     open_ring(ctx);
     LOG_INF("pipeline: stage %d of %d, layers [%d, %d)\n", cfg().s, cfg().S, cfg().l0(), cfg().l1());
 
     // this stage's part of checkpoints and cached prompts, by id; stage 0 does not say when it drops one, so the oldest go first
-    struct kept { uint64_t id; std::vector<uint8_t> data; };
-    std::list<kept> states; size_t states_size = 0;
+    std::list<kept> states; size_t states_size = 0; bool loaded = false; std::vector<uint64_t> next_ck;
     const size_t states_max = (size_t) (getenv("PIPE_STATE_MIB") ? atoll(getenv("PIPE_STATE_MIB")) : 4096) << 20;
 
+    size_t n_lost = 0;
+    auto keep = [&](kept && k) {
+        states_size += k.data.size(); states.push_back(std::move(k));
+        while (states_size > states_max && !states.empty()) { states_size -= states.front().data.size(); states.pop_front(); n_lost++; }
+    };
+    auto find = [&](uint64_t id) { return std::find_if(states.begin(), states.end(), [&](const kept & k) { return k.id == id; }); };
+
     llama_batch_ext * b = llama_batch_ext_init(ctx);
-    std::vector<int32_t> ints; std::vector<float> rows; size_t n_batches = 0, n_tokens = 0, n_lost = 0; double t_comp = 0;
+    std::vector<int32_t> ints; std::vector<float> rows; size_t n_batches = 0, n_tokens = 0; double t_comp = 0;
     for (;;) {
         hdr h; const char * p = ring.read(h);
         if (h.kind == 3) { if (!last) put(h); break; }
@@ -216,25 +366,59 @@ int server_stages::worker(common_params & params) {
                 break;
             }
             case 14: {
+                if (h.n == 0 && files.on()) {   // a cached prompt, with its last checkpoints; the checkpoints of live slots stay in memory
+                    static const size_t n_max = getenv("LLAMA_CACHE_DISK_CKPT") ? (size_t) std::max(0, atoi(getenv("LLAMA_CACHE_DISK_CKPT"))) : 4;
+                    std::vector<const kept *> ck;
+                    for (size_t i = next_ck.size() > n_max ? next_ck.size() - n_max : 0; i < next_ck.size(); i++) { auto it = find(next_ck[i]); if (it != states.end()) ck.push_back(&*it); }
+                    next_ck.clear();
+                    if (files.save(ctx, id, h.seq, ck)) { if (!last) put(h); break; }
+                }
                 kept k; k.id = id; k.data.resize(llama_state_seq_get_size_ext(ctx, h.seq, h.n));
                 if (!k.data.empty() && llama_state_seq_get_data_ext(ctx, k.data.data(), k.data.size(), h.seq, h.n) == k.data.size()) {
-                    states_size += k.data.size(); states.push_back(std::move(k));
-                    while (states_size > states_max && !states.empty()) { states_size -= states.front().data.size(); states.pop_front(); n_lost++; }
+                    keep(std::move(k));
                 }
                 if (!last) put(h);
                 break;
             }
-            case 15: {
-                auto it = std::find_if(states.begin(), states.end(), [&](const kept & k) { return k.id == id; });
-                bool ok = h.pad && it != states.end();
-                if (ok) { ok = llama_state_seq_set_data_ext(ctx, it->data.data(), it->data.size(), h.seq, h.n) == it->data.size(); states.splice(states.end(), states, it); }
-                h.pad = ok; put(h);
+            case 19: {   // the next stage starts too, while this one restores
+                if (!last) put(h);
+                auto it = find(id);
+                if (it != states.end()) { loaded = llama_state_seq_set_data_ext(ctx, it->data.data(), it->data.size(), h.seq, h.n) == it->data.size(); states.splice(states.end(), states, it); }
+                else if (h.n == 0) {
+                    std::vector<kept> ck; loaded = files.load(ctx, id, h.seq, ck);
+                    for (auto & k : ck) if (find(k.id) == states.end()) keep(std::move(k));
+                }
+                break;
+            }
+            case 15: h.pad = h.pad && loaded; loaded = false; put(h); break;
+            case 17: {
+                auto it = find(id);
+                if (it != states.end()) { states_size -= it->data.size(); states.erase(it); }
+                files.drop(id);
+                if (!last) put(h);
+                break;
+            }
+            case 20: {
+                next_ck.resize(h.n); if (h.n) memcpy(next_ck.data(), p, sizeof(uint64_t) * (size_t) h.n);
+                if (!last) ring.tx.put(pack(arr(&h, 1), arr(next_ck.data(), next_ck.size())));
+                break;
+            }
+            case 18: {
+                std::vector<uint64_t> ids(h.n), mine; if (h.n) memcpy(ids.data(), p, sizeof(uint64_t) * (size_t) h.n);
+                if (h.pad == 0) ids.erase(std::remove_if(ids.begin(), ids.end(), [&](uint64_t i) { return files.m.count(i) == 0; }), ids.end());
+                else {
+                    for (const auto & kv : files.m) if (std::find(ids.begin(), ids.end(), kv.first) == ids.end()) mine.push_back(kv.first);
+                    for (uint64_t i : mine) files.drop(i);
+                }
+                h.n = (int32_t) ids.size(); ring.tx.put(pack(arr(&h, 1), arr(ids.data(), ids.size())));
                 break;
             }
             default: PIPE_DIE("stage %d: unknown message %d\n", cfg().s, h.kind);
         }
     }
-    ring.tx.finish();
+    ring.tx.finish(); files.finish();
+    if (files.on()) LOG_INF("pipeline: stage %d SSD: %zu cached prompts saved (%.2f GB, %.2f s of the stage), %zu restored (%.2f GB, %.2f s), %zu over the limit, %zu files left\n",
+        cfg().s, files.n_saved, files.gb_save, files.t_save / 1e3, files.n_loaded, files.gb_load, files.t_load / 1e3, files.n_evicted, files.m.size());
     LOG_INF("pipeline: stage %d ends: %zu batches, %zu tokens, compute %.1f s, %zu states kept (%.1f MiB), %zu dropped\n",
             cfg().s, n_batches, n_tokens, t_comp / 1e3, states.size(), states_size / 1048576.0, n_lost);
     llama_batch_ext_free(b);

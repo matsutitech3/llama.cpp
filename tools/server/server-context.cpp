@@ -369,6 +369,12 @@ struct server_slot {
         SRV_TRC(" - saving prompt with length %d, total state size = %.3f MiB (draft: %.3f MiB)\n",
                 (int) prompt.tokens.size(), cur_size / (1024.0 * 1024.0), cur_size_dft / (1024.0 * 1024.0));
 
+        if (prompt_cache.on_drop) {   // pipeline: the other stages have their part of the checkpoints by id
+            std::vector<uint64_t> ids;
+            for (const auto & c : prompt.checkpoints) ids.push_back(llama_pipe_state_id(c->data_tgt.data(), c->data_tgt.size()));
+            server_stages::with_checkpoints(ids);
+        }
+
         if (prompt_cache.direct_wanted(cur_size)) {
             // over the RAM limit: straight to the persistent SSD tier, no heap copy (a64fx fork)
             return prompt_cache.save_direct(prompt, ctx_tgt, ctx_dft, id, cur_size_tgt, cur_size_dft);
@@ -1713,7 +1719,14 @@ private:
 
             prompt_cache = std::make_unique<server_prompt_cache>(params_base.cache_ram_mib, n_ctx);
             // a64fx fork: the persistent SSD tier needs the model / KV layout to tell which files it can use
-            prompt_cache->disk_open(model_tgt, params_base.cache_type_k, params_base.cache_type_v, params_base.kv_unified, ctx_dft != nullptr);
+            prompt_cache->disk_open(model_tgt, params_base.cache_type_k, params_base.cache_type_v, params_base.kv_unified, ctx_dft != nullptr, server_stages::tag());
+            if (server_stages::enabled()) {
+                prompt_cache->on_drop = [](uint64_t id) { server_stages::drop_state(id); };
+                prompt_cache->direct_always = true;
+                if (prompt_cache->disk_persist && prompt_cache->disk_fp != 0) {   // entries of earlier launches: only those that every stage has
+                    prompt_cache->keep_ids(server_stages::sync_states(prompt_cache->pipe_ids()));
+                }
+            }
         } else {
             SRV_TRC("%s", "prompt cache is disabled - use `--cache-ram N` to enable it\n");
         }

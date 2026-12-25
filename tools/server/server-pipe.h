@@ -5,7 +5,13 @@
 //   PIPE_HOSTS=h0,h1,...  one host per stage    PIPE_CUTS=10,20,31  first layer of stages 1, 2, ...
 //   PIPE_STAGE (default SLURM_PROCID)           PIPE_PORT (default 29400)
 //   PIPE_STATE_MIB (default 4096): memory for checkpoints and prompt cache states per stage behind the first, oldest dropped
+//   LLAMA_CACHE_DISK=DIR, LLAMA_CACHE_DISK_MIB: cached prompts go to DIR on every stage's own node and survive a relaunch with the
+//   same cuts on the same nodes; a part that is missing or damaged on one stage means that the prompt is read again
 // Stage 0 serves HTTP and samples; the other stages run worker() and follow its batches, memory operations and states
+#include <cstdint>
+#include <string>
+#include <vector>
+
 struct common_params;
 struct llama_context;
 
@@ -15,5 +21,9 @@ namespace server_stages {
     bool is_worker();                                 // enabled, and not stage 0
     void configure(common_params & params);           // this stage's layers; turns off what a pipeline cannot do. No-op if not enabled
     bool attach(llama_context * ctx);                 // stage 0: connect the ring, check that all stages agree, take over ctx's decode
+    std::string tag();                                // the split, for the fingerprint of cache files; "" if not enabled
+    void with_checkpoints(const std::vector<uint64_t> & ids);   // stage 0: the next cached prompt takes these checkpoints along
+    void drop_state(uint64_t id);                     // stage 0: the cached prompt with this id is gone
+    std::vector<uint64_t> sync_states(const std::vector<uint64_t> & ids);   // stage 0: which of these every stage has; the others are dropped
     int  worker(common_params & params);              // stages 1..: load, connect, follow until stage 0 ends
 }

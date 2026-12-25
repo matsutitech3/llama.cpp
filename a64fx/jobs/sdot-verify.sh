@@ -2612,6 +2612,72 @@ dsP4p|dsP4q)
     up g1 && timeout -s KILL 500 python3 $PT bench http://$H1:18080 $D/text 2048 $US | sed "s/^/   g1: /"; down g1
   fi
   rm -rf $D ;;
+dsP5a)
+  # Timeline of a decode batch of 2 and 4 sequences on stage 1 with the multi-sequence delta-net engine, at 2k and 64k: what is left ~15 min
+  if [ -x $B/pipe-node ]; then
+    D=$HOME/dsp5a-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md src/*.cpp ggml/src/ggml-cpu/*.cpp common/*.cpp 2>/dev/null | head -c 1600000 > $D/p.txt
+    H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}; echo "   hosts $H"
+    cat > $D/st.py <<'PY'
+import re, sys
+from collections import defaultdict
+c = defaultdict(list); at = []
+for l in open(sys.argv[1], errors="replace"):
+    m = re.search(r"DSTEP stage (\d+) seq \d+ step (-?\d+): prep [\d.]+ compute ([\d.]+) out [\d.]+ at ([\d.]+)", l)
+    if m:
+        c[int(m[1])].append(float(m[3]))
+        if m[1] == "0" and " seq 0 " in l: at.append(float(m[4]))
+med = lambda v: sorted(v)[len(v) // 2] if v else 0
+for s in sorted(c):
+    v = c[s]; print("      stage %d compute ms: first 6: %s | steps 16+: p50 %.2f p90 %.2f max %.1f | sum of all %.0f" % (s, " ".join("%.1f" % x for x in v[:6]), med(v[16:]), sorted(v[16:])[int(.9 * len(v[16:]))] if len(v) > 17 else 0, max(v[16:] or [0]), sum(v)))
+p = [b - a for a, b in zip(at, at[1:])]
+if len(p) > 20: print("      step period ms: first 6: %s | steps 16+: p50 %.2f = %.1f tok/s, mean %.2f = %.1f tok/s" % (" ".join("%.1f" % x for x in p[:6]), med(p[16:]), 1000 / med(p[16:]), sum(p[16:]) / len(p[16:]), 1000 * len(p[16:]) / sum(p[16:])))
+PY
+    run() { local lab=$1 nn=$2 cu=$3 np=$4; shift 4; local w="-N $nn"; [ $nn = 1 ] && w="-N 1 -w $H1"
+      srun $w --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_LOG=2 "$@" bash -c 'export GGML_TL_FILE='$D'/tl$SLURM_PROCID.csv; exec timeout -s KILL 900 '"$B/pipe-node $M $cu $np ${GEN:-160} 48 1024 $D/p.txt" > $D/o 2> $D/e
+      local rc=$?; grep RESULT $D/o | sed "s/^/   $lab: /"; grep -q RESULT $D/o || { echo "   $lab: no result, exit $rc"; grep -v STEP $D/e | tail -n 5 | cut -c1-200 | sed 's/^/      err: /'; }
+      python3 $D/st.py $D/e; }
+    pr() { grep -h "DECODE_PROF one" $D/e | sed 's/.*one-token decodes/      host profile: decodes/' | cut -c1-230; }
+    for np in 2048 65536; do for P in 8 16; do [ $np = 65536 ] && [ $P = 16 ] && continue
+      run "$np tokens, $((P / 4)) per batch" 4 10,21,32 $np PIPE_SEQS=$P PIPE_GROUPS=4 GGML_TL=$((P * np / 1024 + 60))
+      echo "== timeline stage 1, $np tokens, $((P / 4)) per batch"; python3 a64fx/tools/tl-analyze.py tl $D/tl1.csv 2>&1 | head -n 32 | sed 's/^/   /'; rm -f $D/tl*
+    done; done
+    rm -rf $D
+  fi ;;
+dsP5b)
+  # Quality of batched decoding: the text's own next tokens, 8 sequences, 1 / 2 / 4 / 8 per batch: log probability against one per batch.
+  # One node, defaults, then the delta-net engine for one sequence only                                                    ~10 min
+  if [ -x $B/batch-nll ]; then
+    D=$HOME/dsp5b-$$; mkdir -p $D; cat docs/*.md README.md 2>/dev/null | head -c 60000 > $D/p.txt
+    for e in "LLAMA_MIXER_MS=16" "LLAMA_MIXER_MS=1 GGML_LI_VIS=0"; do echo "== $e"
+      env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $B/batch-nll $M $D/p.txt 512 256 48 2>&1 | grep -E "^NLL|fail|short" | sed 's/^/   /'; done
+    rm -rf $D
+  fi ;;
+dsP4z)
+  # Cached prompts on every stage's SSD across launches (LLAMA_CACHE_DISK). Three chats of 150k / 32k / 4k tokens, the server ends, the
+  # files leave the page cache, a new launch goes on with the second turns; the same second turns without a cache for the time and
+  # the answers; then the three chats while the server runs with one slot, so that each pushes the last one out              ~25 min
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
+  D=$HOME/dsp4z-$$; mkdir -p $D; CC=a64fx/tools/pipe-chat-cache.py; SD=$LLAMA_STAGE_DIR/pcache-dsp4z
+  cat docs/*.md docs/*/*.md README.md src/*.cpp ggml/src/ggml-cpu/*.cpp common/*.cpp 2>/dev/null | head -c 1600000 > $D/text
+  H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}; echo "   hosts $H"; U=http://$H1:18080
+  each() { srun --overlap -N 4 --ntasks-per-node=1 bash -c "$1"; }
+  each "rm -rf $SD; mkdir -p $SD"
+  up() { local lab=$1 np=$2; shift 2; srun --overlap -K -N 4 --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=10,21,32 "$@" $B/bin/llama-server -m $M -t 48 -C 0xFFFFFFFFFFFF \
+      --cpu-strict 1 --poll 100 -fa on -lzm auto -c $((np * 196608)) -b 1024 -ub 1024 -np $np -no-kvu --ctx-checkpoints 4 --cache-ram 1024 --jinja --host 0.0.0.0 --port 18080 > $D/$lab.log 2>&1 & P=$!
+    local T=$SECONDS; for i in $(seq 900); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && { echo "   $lab: ready after $((SECONDS - T)) s"; return 0; }
+      kill -0 $P 2>/dev/null || break; sleep 1; done; echo "   $lab: NOT READY"; tail -n 15 $D/$lab.log | cut -c1-220 | sed 's/^/      | /'; return 1; }
+  down() { local T=$SECONDS; srun --overlap -N 1 -n 1 -w $H1 pkill -INT -u $USER -x llama-server; for i in $(seq 120); do kill -0 $P 2>/dev/null || break; sleep 1; done
+      kill -0 $P 2>/dev/null && { echo "   $1: did not end by itself"; kill $P; }; wait $P 2>/dev/null; echo "   $1: ended after $((SECONDS - T)) s"
+      grep -h -E "SSD|whole on all|no longer has|damaged|straight to|from SSD|abort|failed" $D/$1.log | sed 's/^ *\([0-9]*\): [0-9.]* [IWE] /\1: /' | cut -c1-210 | sort | tail -n 22 | sed 's/^/      /'; }
+  C="LLAMA_CACHE_DISK=$SD LLAMA_CACHE_DISK_MIB=65536"
+  up first 4 $C && timeout -s KILL 900 python3 $CC first $U $D/text $D/st.json 150000,32000,4000 | sed 's/^/   /'; down first
+  each "for f in $SD/*.bin; do dd if=\$f of=/dev/null iflag=nocache count=0 2>/dev/null; done; echo \"      \$(hostname -s): \$(ls $SD/*.bin | wc -l) files, \$(du -sm $SD | cut -f1) MiB\""
+  up again 4 $C && timeout -s KILL 900 python3 $CC go $U $D/st.json $D/a.json | sed 's/^/   again: /'; down again
+  up nocache 4 X=1 && timeout -s KILL 900 python3 $CC go $U $D/st.json $D/n.json | sed 's/^/   no cache: /'; down nocache
+  python3 $CC compare $D/n.json $D/a.json | sed 's/^/   /'
+  each "rm -rf $SD; mkdir -p $SD"
+  up oneslot 1 $C && { timeout -s KILL 900 python3 $CC first $U $D/text $D/s1.json 150000,32000,4000 | sed 's/^/   one slot: /'; timeout -s KILL 900 python3 $CC go $U $D/s1.json | sed 's/^/   one slot: /'; }; down oneslot
+  each "rm -rf $SD"; rm -rf $D ;;
 dsP4y)
   # Several sequences per batch: the delta-net engine for NS sequences and the balanced indexer, off (as before) and on. 2k with 1 / 2 / 4 per
   # batch, 128k with 2 per batch, then 8 users with 192k each (1.5M tokens of context). Tokens of the first 4 sequences: 2 per batch

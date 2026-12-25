@@ -1208,6 +1208,7 @@ extern "C" {
     // Several batches in flight: llama_pipe_set_async(true); llama_process() then never waits for logits and llama_pipe_collect()
     // brings back the oldest batch, whose outputs llama_get_logits_ith() reads by their index in that batch until the next call
     enum llama_pipe_mem_op { LLAMA_PIPE_MEM_CLEAR, LLAMA_PIPE_MEM_RM, LLAMA_PIPE_MEM_CP, LLAMA_PIPE_MEM_KEEP };
+    enum llama_pipe_state_op { LLAMA_PIPE_STATE_SAVE, LLAMA_PIPE_STATE_LOAD, LLAMA_PIPE_STATE_LOADED };
     struct llama_pipe_link {
         void * ud;
         // a batch of n tokens the first stage has computed; rows: its output stream, n rows in batch order
@@ -1216,10 +1217,13 @@ extern "C" {
         // submitted with ack, which has come through the last stage
         bool (*collect)(void * ud, int32_t n_out, float * (*dst)(void * dst_ud, int32_t idx), void * dst_ud);
         void (*memory) (void * ud, enum llama_pipe_mem_op op, llama_seq_id seq, llama_seq_id seq2, llama_pos p0, llama_pos p1);
-        // the other stages keep (save) or restore (load, true if every stage could) their part of a sequence state under id
-        bool (*state)  (void * ud, bool load, uint64_t id, llama_seq_id seq, uint32_t flags);
+        // the other stages' part of a sequence state, known by its id: SAVE; LOAD starts a restore on every stage at once (this one
+        // restores its own part meanwhile), LOADED waits for them: true if every stage could
+        bool (*state)  (void * ud, enum llama_pipe_state_op op, uint64_t id, llama_seq_id seq, uint32_t flags);
     };
     LLAMA_API void llama_set_pipe_link(struct llama_context * ctx, const struct llama_pipe_link * link); // NULL: detach
+    // the id in a sequence state that a pipeline front end saved (its last 16 bytes are enough); 0: none
+    LLAMA_API uint64_t llama_pipe_state_id(const uint8_t * data, size_t size);
     LLAMA_API bool llama_has_pipe_link(const struct llama_context * ctx);
     LLAMA_API void llama_pipe_set_async(struct llama_context * ctx, bool async);
     LLAMA_API bool llama_pipe_collect(struct llama_context * ctx);   // false: no batch in flight

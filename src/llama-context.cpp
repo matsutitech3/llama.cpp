@@ -1610,7 +1610,7 @@ size_t llama_context::pipe_state_save(llama_seq_id seq_id, uint8_t * dst, size_t
     }
     const uint64_t tr[2] = { pipe_state_magic, ++pipe_id };
     memcpy(dst + n, tr, sizeof(tr));
-    pipe_link.state(pipe_link.ud, false, tr[1], seq_id, flags);
+    pipe_link.state(pipe_link.ud, LLAMA_PIPE_STATE_SAVE, tr[1], seq_id, flags);
     return n + pipe_trailer;
 }
 
@@ -1620,10 +1620,14 @@ size_t llama_context::pipe_state_load(llama_seq_id seq_id, const uint8_t * src, 
         return 0;
     }
     memcpy(tr, src + size - pipe_trailer, sizeof(tr));
-    // the other stages first: they check before they write, and a state they no longer have leaves this stage untouched
+    // all stages at once; if one of them cannot, the sequence is cleared on all
     const size_t n = size - pipe_trailer;
-    if (tr[0] == pipe_state_magic && pipe_link.state(pipe_link.ud, true, tr[1], seq_id, flags) && state_seq_set_data(seq_id, src, n, flags) == n) {
-        return size;
+    if (tr[0] == pipe_state_magic) {
+        pipe_link.state(pipe_link.ud, LLAMA_PIPE_STATE_LOAD, tr[1], seq_id, flags);
+        const bool here = state_seq_set_data(seq_id, src, n, flags) == n;
+        if (pipe_link.state(pipe_link.ud, LLAMA_PIPE_STATE_LOADED, tr[1], seq_id, flags) && here) {
+            return size;
+        }
     }
     LLAMA_LOG_WARN("%s: seq %d: a stage no longer has state %016" PRIx64 ", the sequence is cleared\n", __func__, seq_id, tr[1]);
     memory->seq_rm(seq_id, -1, -1);
@@ -5091,6 +5095,14 @@ bool llama_set_pipe_stage(llama_context * ctx, int32_t l0, int32_t l1) {
 
 void llama_set_pipe_link(llama_context * ctx, const llama_pipe_link * link) {
     ctx->set_pipe_link(link);
+}
+
+uint64_t llama_pipe_state_id(const uint8_t * data, size_t size) {
+    uint64_t tr[2] = {};
+    if (size >= sizeof(tr)) {
+        memcpy(tr, data + size - sizeof(tr), sizeof(tr));
+    }
+    return tr[0] == pipe_state_magic ? tr[1] : 0;
 }
 
 bool llama_has_pipe_link(const llama_context * ctx) {

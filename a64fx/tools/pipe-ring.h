@@ -302,7 +302,9 @@ struct stage_cache {
 // per sequence (seq, tok, n_vocab floats); 6-9 prompt cache save, probe, load, clear (header only)
 // Server front end (tools/server/server-pipe.cpp): 10 a batch of any sequences (seq[n], pos[n], tok[n], output[n], rows); 11 the logits
 // of one of its outputs back (index in the batch, n_vocab floats); 16 a batch without outputs is through (if its pad asked for it); 12 settings check, 13 memory operation, 14 / 15 save / load a
-// sequence state in the stages' memory (header only)
+// sequence state in the stages' memory or SSD (header only; 19 starts a load on all stages, 15 brings its result), 17 drop one, 18 ids of states:
+// pad 0: each stage leaves the ones it has, pad 1: drop all others; 20 ids of the checkpoints that the next saved
+// state takes along
 struct pipe_ring {
     int S = 1, s = 0, n_embd_out = 0, n_logits = 0, up = -1, down = -1;
     sender tx;
@@ -347,7 +349,8 @@ struct pipe_ring {
         const size_t rw = s > 0 ? sizeof(float) * (size_t) h.n * n_embd_out : 0;
         const size_t n = h.kind == 1 ? sizeof(int32_t) * h.n + rw : h.kind == 4 ? 3 * sizeof(int32_t) * h.n + rw :
                          h.kind == 10 ? 4 * sizeof(int32_t) * h.n + rw : h.kind == 11 ? sizeof(int32_t) + sizeof(float) * (size_t) n_logits :
-                         h.kind == 5 ? 2 * sizeof(int32_t) * h.n + sizeof(float) * (size_t) n_logits : h.kind == 2 ? sizeof(llama_token) : 0;
+                         h.kind == 5 ? 2 * sizeof(int32_t) * h.n + sizeof(float) * (size_t) n_logits : h.kind == 2 ? sizeof(llama_token) :
+                         h.kind == 18 || h.kind == 20 ? sizeof(uint64_t) * (size_t) h.n : 0;
         msg.resize(n); if (n) recv_all(up, msg.data(), n);
         return msg.data();
     }

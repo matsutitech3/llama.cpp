@@ -64,8 +64,9 @@ server_prompt_reuse server_prompt::get_reuse(int32_t n_prefix, bool has_new_toke
 // ---- SSD tier of the prompt cache (a64fx fork) ----
 // LLAMA_CACHE_DISK=DIR turns it on; LLAMA_CACHE_DISK_MIB caps the files (default 65536 MiB). Entries leave RAM oldest first
 // into DIR/llama-pc-<pid>-<n>.bin (main state, then draft state) and come back through a read-only mapping when a new prompt
-// shares their prefix, so a long conversation that left RAM resumes without re-processing its prompt. Checkpoints stay in
-// RAM only (they are dropped when the entry goes to disk): a restored entry gives full-prefix reuse.
+// shares their prefix, so a long conversation that left RAM resumes without re-processing its prompt. The last
+// LLAMA_CACHE_DISK_CKPT (default 4) checkpoints go along in persistent files: a chat template that drops the reasoning of earlier turns
+// makes the next prompt leave the cached one before its end, where a recurrent model can only go on from a checkpoint
 #include <sys/mman.h>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -77,10 +78,12 @@ server_prompt_reuse server_prompt::get_reuse(int32_t n_prefix, bool has_new_toke
 #include <thread>
 #include <vector>
 
+#include "server-pc-file.h"
+
 // persistent file format (a64fx fork): header, n_tokens int32 tokens, padding to 4096, main state, draft state
 struct pc_file_header {
     char     magic[8];      // "LLPCACHE"
-    uint32_t version;       // 1
+    uint32_t version;       // 2
     uint32_t n_tokens;
     uint64_t fingerprint;   // model + KV layout, see disk_open
     uint64_t main_bytes;
@@ -88,41 +91,59 @@ struct pc_file_header {
     uint64_t data_hash;     // pc_hash of main + draft
     uint64_t data_off;      // offset of the main state
     uint64_t header_hash;   // pc_hash of this struct with header_hash = 0, then of the tokens, combined
+    uint64_t ckpt_bytes;    // checkpoints behind the draft state: pc_ckpts
+    uint64_t ckpt_hash;
 };
 
-// 64-bit hash, 8 threads over 64 MiB blocks (a 1.5 GB state in well under a second)
-static uint64_t pc_hash_seq(const uint8_t * p, size_t n, uint64_t h) {
-    uint64_t a = h ^ 0x9e3779b97f4a7c15ull, b = h + 0x7f4a7c159e3779b9ull;
-    size_t i = 0;
-    for (; i + 16 <= n; i += 16) {
-        uint64_t w0, w1; memcpy(&w0, p + i, 8); memcpy(&w1, p + i + 8, 8);
-        a = (a ^ w0) * 0x100000001b3ull; a ^= a >> 29;
-        b = (b ^ w1) * 0xc2b2ae3d27d4eb4full; b ^= b >> 31;
+// checkpoints in a file: count, a row for each, then their data in the same order
+struct pc_ckpt_row { int64_t n_tokens; int32_t pos_min, pos_max; uint64_t tgt, dft, spec; };
+using pc_ckpt_list = std::list<std::shared_ptr<const common_prompt_checkpoint>>;
+struct pc_ckpts {
+    std::vector<uint8_t> head;
+    std::vector<std::pair<const uint8_t *, size_t>> parts;   // the head and the data, none of it copied
+    size_t bytes = 0; uint64_t hash = 0;
+    explicit pc_ckpts(const pc_ckpt_list & all) {
+        static const size_t n_max = getenv("LLAMA_CACHE_DISK_CKPT") ? (size_t) std::max(0, atoi(getenv("LLAMA_CACHE_DISK_CKPT"))) : 4;
+        const uint64_t n = std::min(n_max, all.size());
+        if (n == 0) return;
+        head.resize(sizeof(n) + n * sizeof(pc_ckpt_row)); memcpy(head.data(), &n, sizeof(n));
+        parts.push_back({ nullptr, head.size() });
+        size_t i = 0; auto it = all.begin(); std::advance(it, all.size() - n);
+        for (; it != all.end(); ++it, ++i) {
+            const auto & c = **it;
+            const pc_ckpt_row r = { c.n_tokens, c.pos_min, c.pos_max, c.data_tgt.size(), c.data_dft.size(), c.data_spec.size() };
+            memcpy(head.data() + sizeof(n) + i * sizeof(r), &r, sizeof(r));
+            parts.push_back({ c.data_tgt.data(), c.data_tgt.size() }); parts.push_back({ c.data_dft.data(), c.data_dft.size() }); parts.push_back({ c.data_spec.data(), c.data_spec.size() });
+        }
+        parts[0].first = head.data();
+        for (const auto & p : parts) { bytes += p.second; hash = fold(hash, p.first, p.second); }
     }
-    for (; i < n; i++) a = (a ^ p[i]) * 0x100000001b3ull;
-    return (a ^ (b * 0x165667b19e3779f9ull)) ^ (n * 0x27d4eb2f165667c5ull);
-}
-static uint64_t pc_hash(const uint8_t * p, size_t n) {
-    const size_t blk = 64u << 20;
-    const size_t nb = (n + blk - 1) / blk;
-    if (nb <= 1) return pc_hash_seq(p, n, 1);
-    std::vector<uint64_t> hs(nb);
-    std::vector<std::thread> th;
-    const size_t nt = std::min<size_t>(8, nb);
-    for (size_t t = 0; t < nt; t++) th.emplace_back([&, t] { for (size_t b = t; b < nb; b += nt) hs[b] = pc_hash_seq(p + b * blk, std::min(blk, n - b * blk), b + 1); });
-    for (auto & x : th) x.join();
-    return pc_hash_seq((const uint8_t *) hs.data(), hs.size() * 8, n);
-}
-static uint64_t pc_hash2(const uint8_t * a, size_t na, const uint8_t * b, size_t nb) {
-    return pc_hash_seq((const uint8_t *) std::array<uint64_t, 2>{ pc_hash(a, na), pc_hash(b, nb) }.data(), 16, 7);
-}
+    static uint64_t fold(uint64_t h, const uint8_t * p, size_t n) { const uint64_t v[2] = { h, n ? pc_hash(p, n) : 0 }; return pc_hash_seq((const uint8_t *) v, sizeof(v), 9); }
+    // false: damaged, out is left empty
+    static bool read(const uint8_t * p, size_t n, uint64_t want, pc_ckpt_list & out) {
+        out.clear(); if (n == 0) return true;
+        uint64_t cnt = 0; if (n < sizeof(cnt)) return false;
+        memcpy(&cnt, p, sizeof(cnt)); if (cnt > 4096 || n < sizeof(cnt) + cnt * sizeof(pc_ckpt_row)) return false;
+        size_t at = sizeof(cnt) + cnt * sizeof(pc_ckpt_row); uint64_t h = fold(0, p, at);
+        pc_ckpt_list l;
+        for (uint64_t i = 0; i < cnt; i++) {
+            pc_ckpt_row r; memcpy(&r, p + sizeof(cnt) + i * sizeof(r), sizeof(r));
+            if (r.tgt > n - at || r.dft > n - at - r.tgt || r.spec > n - at - r.tgt - r.dft || r.tgt == 0) return false;
+            auto c = std::make_shared<common_prompt_checkpoint>();
+            c->id_task = -1; c->n_tokens = r.n_tokens; c->pos_min = r.pos_min; c->pos_max = r.pos_max;   // -1: from a file, a failed load means a new prefill
+            h = fold(h, p + at, r.tgt); c->data_tgt.resize(r.tgt); memcpy(c->data_tgt.data(), p + at, r.tgt); at += r.tgt;
+            h = fold(h, p + at, r.dft); c->data_dft.resize(r.dft); if (r.dft) memcpy(c->data_dft.data(), p + at, r.dft); at += r.dft;
+            h = fold(h, p + at, r.spec); c->data_spec.assign(p + at, p + at + r.spec); at += r.spec;
+            l.push_back(std::move(c));
+        }
+        if (at != n || h != want) return false;
+        out = std::move(l); return true;
+    }
+};
+
 static uint64_t pc_header_hash(pc_file_header h, const llama_token * toks) {
     h.header_hash = 0;
     return pc_hash_seq((const uint8_t *) &h, sizeof(h), pc_hash_seq((const uint8_t *) toks, sizeof(llama_token) * h.n_tokens, 3));
-}
-static void pc_fsync_dir(const std::string & dir) {
-    const int d = open(dir.c_str(), O_RDONLY | O_DIRECTORY);
-    if (d >= 0) { fsync(d); close(d); }
 }
 
 server_prompt_cache::server_prompt_cache(int32_t limit_size_mib, size_t limit_tokens) {
@@ -141,6 +162,41 @@ server_prompt_cache::server_prompt_cache(int32_t limit_size_mib, size_t limit_to
     }
 }
 
+// pipeline: the other stages hold their part of an entry under the id at the end of its main state; tell them that it is gone
+void server_prompt_cache::forget(const server_prompt_cache_state & st) {
+    if (!on_drop) return;
+    const uint64_t id = pipe_id(st);
+    if (id != 0) on_drop(id);
+}
+
+uint64_t server_prompt_cache::pipe_id(const server_prompt_cache_state & st) {
+    return st.on_disk() ? st.stage_id : llama_pipe_state_id(st.data.main.data(), st.data.main.size());
+}
+
+void server_prompt_cache::remove_file(server_prompt_cache_state & st) {
+    if (!st.on_disk()) return;
+    st.settle();
+    unlink(st.disk_path.c_str());
+    disk_used -= st.disk_bytes();
+}
+
+std::vector<uint64_t> server_prompt_cache::pipe_ids() const {
+    std::vector<uint64_t> r;
+    for (const auto & st : states) r.push_back(pipe_id(st));
+    return r;
+}
+
+void server_prompt_cache::keep_ids(const std::vector<uint64_t> & ids) {
+    size_t n = 0;
+    for (auto it = states.begin(); it != states.end();) {
+        const uint64_t id = pipe_id(*it);
+        if (id != 0 && std::find(ids.begin(), ids.end(), id) != ids.end()) { ++it; continue; }
+        remove_file(*it);
+        it = states.erase(it); n++;
+    }
+    if (n) SRV_WRN("prompt cache: %zu entries dropped, a stage of the pipeline does not have its part\n", n);
+}
+
 server_prompt_cache::~server_prompt_cache() {
     if (disk_persist && disk_fp != 0) {
         // keep the files; write what is still in RAM so the next launch finds it (best effort: a kill skips this, and the
@@ -148,6 +204,7 @@ server_prompt_cache::~server_prompt_cache() {
         int n = 0;
         while (evict_oldest()) { n++; }
         if (n) SRV_INF("prompt cache: %d RAM entries written to SSD at shutdown\n", n);
+        for (auto & st : states) st.settle();
         if (disk_lock_fd >= 0) close(disk_lock_fd);
         return;
     }
@@ -158,7 +215,7 @@ server_prompt_cache::~server_prompt_cache() {
     }
 }
 
-void server_prompt_cache::disk_open(const llama_model * model, ggml_type type_k, ggml_type type_v, bool kv_unified, bool has_draft) {
+void server_prompt_cache::disk_open(const llama_model * model, ggml_type type_k, ggml_type type_v, bool kv_unified, bool has_draft, const std::string & tag) {
     if (disk_dir.empty() || !disk_persist) return;
     // one server per directory: the lock is held for the life of the process (released by the kernel if it dies)
     const std::string lock_path = disk_dir + "/.lock";
@@ -175,7 +232,7 @@ void server_prompt_cache::disk_open(const llama_model * model, ggml_type type_k,
     std::string fp = std::string("a64fx-pc-v1|") + desc + "|" + std::to_string(llama_model_size(model)) + "|" +
                      std::to_string(llama_model_n_params(model)) + "|" + std::to_string(llama_model_n_layer(model)) + "|" +
                      std::to_string((int) type_k) + "|" + std::to_string((int) type_v) + "|" + std::to_string((int) kv_unified) + "|" +
-                     std::to_string((int) has_draft) + "|" + (epoch ? epoch : "");
+                     std::to_string((int) has_draft) + "|" + (epoch ? epoch : "") + tag;
     disk_fp = pc_hash_seq((const uint8_t *) fp.data(), fp.size(), 11) | 1;
     // scan: drop leftovers of interrupted writes, index the valid files of this fingerprint (oldest first), leave other
     // fingerprints alone (another model may share the directory) but count nothing for them
@@ -192,21 +249,24 @@ void server_prompt_cache::disk_open(const llama_model * model, ggml_type type_k,
             const int fd = open(path.c_str(), O_RDONLY);
             if (fd < 0) continue;
             pc_file_header h;
-            bool ok = read(fd, &h, sizeof(h)) == (ssize_t) sizeof(h) && memcmp(h.magic, "LLPCACHE", 8) == 0 && h.version == 1;
+            bool ok = read(fd, &h, sizeof(h)) == (ssize_t) sizeof(h) && memcmp(h.magic, "LLPCACHE", 8) == 0 && h.version == 2;
             std::vector<llama_token> toks;
             if (ok && h.fingerprint != disk_fp) { close(fd); n_other++; continue; }
             if (ok) {
                 toks.resize(h.n_tokens);
                 ok = h.n_tokens > 0 && read(fd, toks.data(), sizeof(llama_token) * h.n_tokens) == (ssize_t) (sizeof(llama_token) * h.n_tokens)
                      && pc_header_hash(h, toks.data()) == h.header_hash
-                     && (uint64_t) sb.st_size == h.data_off + h.main_bytes + h.drft_bytes;
+                     && (uint64_t) sb.st_size == h.data_off + h.main_bytes + h.drft_bytes + h.ckpt_bytes;
             }
+            uint8_t tail[16] = {0};
+            if (ok && h.main_bytes >= sizeof(tail)) ok = pread(fd, tail, sizeof(tail), (off_t) (h.data_off + h.main_bytes - sizeof(tail))) == (ssize_t) sizeof(tail);
             close(fd);
             if (!ok) { unlink(path.c_str()); n_bad++; continue; }
             found f; f.path = path; f.mtime = sb.st_mtime;
             f.st.prompt.tokens = server_tokens(toks, false);
             f.st.disk_path = path; f.st.disk_main = h.main_bytes; f.st.disk_drft = h.drft_bytes;
-            f.st.disk_off = h.data_off; f.st.disk_hash = h.data_hash;
+            f.st.disk_off = h.data_off; f.st.disk_hash = h.data_hash; f.st.disk_ckpt = h.ckpt_bytes; f.st.disk_ckpt_hash = h.ckpt_hash;
+            f.st.stage_id = llama_pipe_state_id(tail, sizeof(tail));
             fs.push_back(std::move(f));
         }
         closedir(d);
@@ -215,13 +275,12 @@ void server_prompt_cache::disk_open(const llama_model * model, ggml_type type_k,
     size_t n_tok = 0;
     for (auto & f : fs) {
         n_tok += f.st.prompt.tokens.size();
-        disk_used += f.st.disk_main + f.st.disk_drft;
+        disk_used += f.st.disk_bytes();
         states.push_back(std::move(f.st));
     }
     // over the limit (a smaller LLAMA_CACHE_DISK_MIB than last time): drop the oldest
     while (disk_used > disk_limit && !states.empty() && states.front().on_disk()) {
-        unlink(states.front().disk_path.c_str());
-        disk_used -= states.front().disk_main + states.front().disk_drft;
+        remove_file(states.front());
         states.pop_front();
     }
     SRV_INF("prompt cache: SSD tier opened %zu entries (%zu tokens, %.0f MiB) from earlier launches; removed %zu interrupted writes, "
@@ -248,8 +307,11 @@ bool server_prompt_cache::evict_oldest() {
     if (it == states.end()) {
         return false;
     }
-    const size_t need = it->data.main.size() + it->data.drft.size();
+    const bool with_ckpt = disk_persist && disk_fp != 0;
+    const pc_ckpts ck(with_ckpt ? it->prompt.checkpoints : pc_ckpt_list());
+    const size_t need = it->data.main.size() + it->data.drft.size() + ck.bytes;
     if (disk_dir.empty() || need == 0 || need > disk_limit) {
+        forget(*it);
         states.erase(it);
         return true;
     }
@@ -262,8 +324,8 @@ bool server_prompt_cache::evict_oldest() {
         if (jt == states.end()) {
             break;
         }
-        unlink(jt->disk_path.c_str());
-        disk_used -= jt->disk_main + jt->disk_drft;
+        forget(*jt);
+        remove_file(*jt);
         states.erase(jt);
     }
     const int64_t t0 = ggml_time_us();
@@ -276,15 +338,17 @@ bool server_prompt_cache::evict_oldest() {
         // the same tokens already on disk (e.g. restored from there and put back unchanged): keep that file
         for (auto jt = states.begin(); jt != states.end(); ++jt) {
             if (jt != it && jt->on_disk() && jt->prompt.tokens.size() == toks.size() && jt->prompt.tokens.get_tokens() == toks) {
+                forget(*it);
                 states.erase(it);
                 return true;
             }
         }
         pc_file_header h; memset(&h, 0, sizeof(h));
-        memcpy(h.magic, "LLPCACHE", 8); h.version = 1; h.n_tokens = (uint32_t) toks.size(); h.fingerprint = disk_fp;
+        memcpy(h.magic, "LLPCACHE", 8); h.version = 2; h.n_tokens = (uint32_t) toks.size(); h.fingerprint = disk_fp;
         h.main_bytes = it->data.main.size(); h.drft_bytes = it->data.drft.size();
         h.data_hash = pc_hash2(it->data.main.data(), it->data.main.size(), it->data.drft.data(), it->data.drft.size());
         h.data_off = (sizeof(h) + sizeof(llama_token) * toks.size() + 4095) & ~(uint64_t) 4095;
+        h.ckpt_bytes = ck.bytes; h.ckpt_hash = ck.hash;
         h.header_hash = pc_header_hash(h, toks.data());
         char nm[64]; snprintf(nm, sizeof(nm), "pc-%016llx", (unsigned long long) (h.data_hash ^ h.header_hash));
         path = disk_dir + "/" + nm + ".bin";
@@ -294,17 +358,20 @@ bool server_prompt_cache::evict_oldest() {
         bool ok = fd >= 0 && pc_write_all(fd, (const uint8_t *) &h, sizeof(h)) && pc_write_all(fd, (const uint8_t *) toks.data(), sizeof(llama_token) * toks.size())
                   && pc_write_all(fd, pad.data(), pad.size())
                   && pc_write_all(fd, it->data.main.data(), it->data.main.size()) && pc_write_all(fd, it->data.drft.data(), it->data.drft.size());
+        for (const auto & p : ck.parts) ok = ok && pc_write_all(fd, p.first, p.second);
         ok = ok && fsync(fd) == 0;   // the data is on the device before the name points at it
         if (fd >= 0) ok = close(fd) == 0 && ok;
         ok = ok && rename(tmp.c_str(), path.c_str()) == 0;
         if (!ok) {
             SRV_WRN(" - prompt cache: writing %s failed, dropping the entry\n", path.c_str());
             unlink(tmp.c_str());
+            forget(*it);
             states.erase(it);
             return true;
         }
         pc_fsync_dir(disk_dir);   // the rename itself survives a crash
-        it->disk_off = h.data_off; it->disk_hash = h.data_hash;
+        it->disk_off = h.data_off; it->disk_hash = h.data_hash; it->disk_ckpt = ck.bytes; it->disk_ckpt_hash = ck.hash;
+        it->stage_id = llama_pipe_state_id(it->data.main.data(), it->data.main.size());
     } else {
         path = disk_dir + "/llama-pc-" + std::to_string((long) getpid()) + "-" + std::to_string(disk_seq++) + ".bin";
         const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
@@ -315,6 +382,7 @@ bool server_prompt_cache::evict_oldest() {
         if (!ok) {
             SRV_WRN(" - prompt cache: writing %s failed, dropping the entry\n", path.c_str());
             unlink(path.c_str());
+            forget(*it);
             states.erase(it);
             return true;
         }
@@ -322,7 +390,7 @@ bool server_prompt_cache::evict_oldest() {
     it->disk_path = path;
     it->disk_main = it->data.main.size();
     it->disk_drft = it->data.drft.size();
-    disk_used += need;
+    disk_used += it->disk_bytes();
     common_state_data().swap(it->data.main);
     common_state_data().swap(it->data.drft);
     it->prompt.checkpoints.clear();
@@ -361,14 +429,16 @@ bool server_prompt_cache::save_direct(const server_prompt & prompt, llama_contex
     const llama_tokens & toks = prompt.tokens.get_tokens();
     if (!prompt.lora.empty() || toks.empty()) return false;
     for (const llama_token t : toks) if (t == LLAMA_TOKEN_NULL) return false;
-    const size_t need = size_main + size_drft;
-    if (need == 0 || need > disk_limit) return false;
+    const pc_ckpts ck(prompt.checkpoints);
+    const size_t need = size_main + size_drft + ck.bytes;
+    if (size_main == 0 || need > disk_limit) return false;
     // already cached (same tokens), or cached prompts this one contains: as alloc()
     for (auto it = states.begin(); it != states.end();) {
         const int len = it->prompt.tokens.get_common_prefix(prompt.tokens);
         if (len == (int) prompt.tokens.size() && len == (int) it->prompt.tokens.size()) return true;   // the same prompt is there
         if (len == (int) it->prompt.tokens.size() && it->prompt.lora.empty()) {
-            if (it->on_disk()) { unlink(it->disk_path.c_str()); disk_used -= it->disk_main + it->disk_drft; }
+            forget(*it);
+            remove_file(*it);
             it = states.erase(it);
         } else ++it;
     }
@@ -376,11 +446,11 @@ bool server_prompt_cache::save_direct(const server_prompt & prompt, llama_contex
         auto jt = states.begin();
         while (jt != states.end() && !jt->on_disk()) ++jt;
         if (jt == states.end()) return false;
-        unlink(jt->disk_path.c_str()); disk_used -= jt->disk_main + jt->disk_drft; states.erase(jt);
+        forget(*jt); remove_file(*jt); states.erase(jt);
     }
     const int64_t t0 = ggml_time_us();
     pc_file_header h; memset(&h, 0, sizeof(h));
-    memcpy(h.magic, "LLPCACHE", 8); h.version = 1; h.n_tokens = (uint32_t) toks.size(); h.fingerprint = disk_fp;
+    memcpy(h.magic, "LLPCACHE", 8); h.version = 2; h.n_tokens = (uint32_t) toks.size(); h.fingerprint = disk_fp;
     h.main_bytes = size_main; h.drft_bytes = size_drft;
     h.data_off = (sizeof(h) + sizeof(llama_token) * toks.size() + 4095) & ~(uint64_t) 4095;
     char tnm[96]; snprintf(tnm, sizeof(tnm), "pc-direct-%ld-%lld.tmp", (long) getpid(), (long long) t0);
@@ -388,7 +458,7 @@ bool server_prompt_cache::save_direct(const server_prompt & prompt, llama_contex
     const int fd = open(tmp.c_str(), O_RDWR | O_CREAT | O_TRUNC, 0600);
     if (fd < 0) return false;
     const size_t flen = h.data_off + need;
-    bool ok = ftruncate(fd, (off_t) flen) == 0;
+    bool ok = posix_fallocate(fd, 0, (off_t) flen) == 0;   // a full disk is an error here, not a SIGBUS in the copy
     uint8_t * m = nullptr;
     if (ok) { void * p = mmap(nullptr, flen, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); ok = p != MAP_FAILED; if (ok) m = (uint8_t *) p; }
     if (ok) {
@@ -396,32 +466,43 @@ bool server_prompt_cache::save_direct(const server_prompt & prompt, llama_contex
         const size_t n2 = ctx_dft && size_drft ? llama_state_seq_get_data_ext(ctx_dft, m + h.data_off + size_main, size_drft, id_slot, LLAMA_STATE_SEQ_FLAGS_NONE) : 0;
         ok = n1 == size_main && n2 == size_drft;
     }
+    const uint64_t stage_id = ok ? llama_pipe_state_id(m + h.data_off, size_main) : 0;
     if (ok) {
+        uint8_t * q = m + h.data_off + size_main + size_drft;
+        for (const auto & p : ck.parts) if (p.second) { memcpy(q, p.first, p.second); q += p.second; }
+        h.ckpt_bytes = ck.bytes; h.ckpt_hash = ck.hash;
         h.data_hash = pc_hash2(m + h.data_off, size_main, m + h.data_off + size_main, size_drft);
         h.header_hash = pc_header_hash(h, toks.data());
         memcpy(m, &h, sizeof(h));
         memcpy(m + sizeof(h), toks.data(), sizeof(llama_token) * toks.size());
-        ok = msync(m, flen, MS_SYNC) == 0;   // the data is on the device before the name points at it
     }
-    if (m) munmap(m, flen);
-    ok = ok && fsync(fd) == 0;
-    ok = close(fd) == 0 && ok;
-    char nm[64]; snprintf(nm, sizeof(nm), "pc-%016llx.bin", (unsigned long long) (h.data_hash ^ h.header_hash));
-    const std::string path = disk_dir + "/" + nm;
-    ok = ok && rename(tmp.c_str(), path.c_str()) == 0;
     if (!ok) {
         SRV_WRN(" - prompt cache: direct write of %d tokens (%.1f MiB) failed\n", (int) toks.size(), need / 1048576.0);
+        if (m) munmap(m, flen);
+        close(fd);
         unlink(tmp.c_str());
         return false;
     }
-    pc_fsync_dir(disk_dir);
+    char nm[64]; snprintf(nm, sizeof(nm), "pc-%016llx.bin", (unsigned long long) (h.data_hash ^ h.header_hash));
+    const std::string path = disk_dir + "/" + nm;
+    // to the device in the background (this waits for I/O), then the name: a file that never gets there is a cache miss
+    const std::string dir = disk_dir;
+    auto writer = std::make_shared<std::thread>([m, flen, fd, tmp, path, dir] {
+        pc_unpin();
+        bool done = msync(m, flen, MS_SYNC) == 0;   // the data is on the device before the name points at it
+        munmap(m, flen);
+        done = fsync(fd) == 0 && done;
+        done = close(fd) == 0 && done;
+        if (done && rename(tmp.c_str(), path.c_str()) == 0) pc_fsync_dir(dir); else unlink(tmp.c_str());
+    });
     states.emplace_back();
     server_prompt_cache_state & e = states.back();
     e.prompt.tokens = prompt.tokens.clone();
     e.prompt.lora   = prompt.lora;
-    e.disk_path = path; e.disk_main = size_main; e.disk_drft = size_drft; e.disk_off = h.data_off; e.disk_hash = h.data_hash;
+    e.disk_path = path; e.disk_main = size_main; e.disk_drft = size_drft; e.disk_off = h.data_off; e.disk_hash = h.data_hash; e.disk_ckpt = ck.bytes; e.disk_ckpt_hash = ck.hash;
+    e.stage_id = stage_id; e.writer = std::move(writer);
     disk_used += need;
-    SRV_INF(" - prompt cache: %d tokens (%.1f MiB, over the RAM limit) written straight to SSD in %.2f s (%.0f MiB on SSD)\n",
+    SRV_INF(" - prompt cache: %d tokens (%.1f MiB) written straight to SSD, %.2f s before the device is done (%.0f MiB on SSD)\n",
             (int) toks.size(), need / 1048576.0, (ggml_time_us() - t0) / 1e6, disk_used / 1048576.0);
     return true;
 }
@@ -459,10 +540,8 @@ server_prompt_cache_state * server_prompt_cache::alloc(const server_prompt & pro
         if (len == (int) it->prompt.tokens.size() && are_lora_equal(it->prompt.lora, prompt.lora)) {
             SRV_TRC(" - removing obsolete cached prompt with length %d\n", len);
 
-            if (it->on_disk()) {
-                unlink(it->disk_path.c_str());
-                disk_used -= it->disk_main + it->disk_drft;
-            }
+            forget(*it);
+            remove_file(*it);
             it = states.erase(it);
         } else {
             ++it;
@@ -580,9 +659,10 @@ bool server_prompt_cache::load(server_prompt & prompt, const server_tokens & tok
         const int64_t t_start = ggml_time_us();
 
         if (it_best->on_disk()) {
+            it_best->settle();
             // map the file read-only and restore from the mapping (no second copy in RAM; the page cache can drop it after)
             const int fd = open(it_best->disk_path.c_str(), O_RDONLY);
-            const size_t len = it_best->disk_main + it_best->disk_drft;
+            const size_t len = it_best->disk_bytes();
             const size_t flen = it_best->disk_off + len;
             void * m = fd >= 0 ? mmap(nullptr, flen, PROT_READ, MAP_PRIVATE, fd, 0) : MAP_FAILED;
             if (fd >= 0) {
@@ -592,6 +672,7 @@ bool server_prompt_cache::load(server_prompt & prompt, const server_tokens & tok
             auto drop = [&](const char * why) {
                 // a missing, damaged or unusable file is a cache miss: remove it and let the prompt be processed in full
                 SRV_WRN("prompt cache: %s %s, entry dropped\n", why, it_best->disk_path.c_str());
+                forget(*it_best);
                 unlink(it_best->disk_path.c_str());
                 disk_used -= len;
                 states.erase(it_best);
@@ -617,6 +698,9 @@ bool server_prompt_cache::load(server_prompt & prompt, const server_tokens & tok
                 n = llama_state_seq_set_data_ext(ctx_dft, base + it_best->disk_main, it_best->disk_drft, id_slot, 0);
                 ok = n == it_best->disk_drft;
             }
+            if (ok && !pc_ckpts::read(base + it_best->disk_main + it_best->disk_drft, it_best->disk_ckpt, it_best->disk_ckpt_hash, it_best->prompt.checkpoints)) {
+                SRV_WRN("prompt cache: the checkpoints in %s are damaged, going on without them\n", it_best->disk_path.c_str());
+            }
             munmap(m, flen);
             if (!ok) {
                 // the sequence may be partly written: clear it, then treat as a miss
@@ -632,9 +716,11 @@ bool server_prompt_cache::load(server_prompt & prompt, const server_tokens & tok
                 keep.prompt.tokens = server_tokens(it_best->prompt.tokens.get_tokens(), false);
                 keep.disk_path = it_best->disk_path; keep.disk_main = it_best->disk_main; keep.disk_drft = it_best->disk_drft;
                 keep.disk_off = it_best->disk_off; keep.disk_hash = it_best->disk_hash;
+                keep.disk_ckpt = it_best->disk_ckpt; keep.disk_ckpt_hash = it_best->disk_ckpt_hash; keep.stage_id = it_best->stage_id;
                 utimensat(AT_FDCWD, keep.disk_path.c_str(), nullptr, 0);
                 states.push_back(std::move(keep));
             } else {
+                forget(*it_best);
                 unlink(it_best->disk_path.c_str());
                 disk_used -= len;
             }
@@ -650,6 +736,7 @@ bool server_prompt_cache::load(server_prompt & prompt, const server_tokens & tok
 
                 return false;
             }
+            forget(*it_best);   // the entry goes, its content is in the slot now
         }
 
         {
