@@ -349,7 +349,7 @@ struct pipe_ring {
         const size_t rw = s > 0 ? sizeof(float) * (size_t) h.n * n_embd_out : 0;
         const size_t n = h.kind == 1 ? sizeof(int32_t) * h.n + rw : h.kind == 4 ? 3 * sizeof(int32_t) * h.n + rw :
                          h.kind == 10 ? 4 * sizeof(int32_t) * h.n + rw : h.kind == 11 ? sizeof(int32_t) + sizeof(float) * (size_t) n_logits :
-                         h.kind == 5 ? 2 * sizeof(int32_t) * h.n + sizeof(float) * (size_t) n_logits : h.kind == 2 ? sizeof(llama_token) :
+                         h.kind == 5 ? 2 * sizeof(int32_t) * h.n + sizeof(float) * (size_t) n_logits : h.kind == 2 || h.kind == 22 ? sizeof(llama_token) :
                          h.kind == 18 || h.kind == 20 ? sizeof(uint64_t) * (size_t) h.n : 0;
         msg.resize(n); if (n) recv_all(up, msg.data(), n);
         return msg.data();

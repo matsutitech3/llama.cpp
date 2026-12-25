@@ -101,6 +101,7 @@ struct ggml_sdot_mixer_rp_extra {   // same layout as the copy in src/models/qwe
     const struct ggml_tensor * spv;    // pending v cache F32 [S*Hv*n_pend, cells]
     const struct ggml_tensor * spgb;   // pending gates, then betas F32 [Hv*2*n_pend, cells]
     int64_t no_pend_store;             // 1: leave the pending inputs alone (LLAMA_MIXER_HALF=2 shadow node)
+    int64_t keep_min;                  // tokens from which a node keeps its new tokens pending: 2, or 1 (LLAMA_RS_KEEP1); 0 = 2
 };
 #define GGML_SDOT_MIXER_RP_OP_ID "ggml_internal_sdot_mixer_rp"
 bool ggml_sdot_mixer_rp_op_supported(const struct ggml_tensor * op);

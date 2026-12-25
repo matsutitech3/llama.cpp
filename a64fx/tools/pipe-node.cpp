@@ -5,6 +5,10 @@
 //
 //   pipe-node MODEL CUTS [n_prompt=2048] [n_gen=32] [threads=48] [n_batch=1024] [prompt.txt]
 //   env: PIPE_STAGE (default SLURM_PROCID), PIPE_HOSTS=h0,h1,... (one per stage), PIPE_PORT (default 29400)
+//   PIPE_SPEC=1 (one sequence): draft tokens in the stages that would be idle, each a batch of its own behind the token it follows. The
+//     result of token k gives the true token k + 1 and a draft of k + 2; a wrong draft is taken back on every stage (kind 21, seq_rm;
+//     LLAMA_RS_KEEP1). Drafts: PIPE_MTP=file, the MTP head on the last stage; or PIPE_ORACLE=file (the TOK lines of a run without
+//     drafts) with PIPE_ORACLE_P=0.7 of them right, for the speed of the pipeline alone
 //   CUTS "-" (or no PIPE_HOSTS): the whole model in one process, the reference
 // Output (last stage, or the single process): one line per generated token "TOK step id hash" (hash: FNV-1a of the logits'
 // bits), so a pipelined run and the reference can be compared line by line, then timings.
@@ -60,9 +64,33 @@ int main(int argc, char ** argv) {
     cp.kv_unified = getenv("PIPE_UNIFIED") && atoi(getenv("PIPE_UNIFIED")) != 0;
     cp.n_threads = threads; cp.n_threads_batch = threads; cp.n_seq_max = P;
     if (S > 1) { cp.pipe_layer_begin = s == 0 ? 0 : cuts[s - 1]; cp.pipe_layer_end = last ? -1 : cuts[s]; }
+    const bool spec = S > 1 && P == 1 && getenv("PIPE_SPEC") && atoi(getenv("PIPE_SPEC")) != 0;
+    const char * mtp_path = getenv("PIPE_MTP");
+    if (spec) { setenv("LLAMA_RS_KEEP1", "1", 1); cp.n_rs_seq = 1; }
     llama_context * ctx = llama_init_from_model(model, cp);
     if (!ctx) { fprintf(stderr, "context failed\n"); return 1; }
     llama_batch_ext * b = llama_batch_ext_init(ctx);
+    // the draft head: position p of its memory holds (token p, hidden state of p - 1); its output there drafts token p + 1
+    llama_model * mm = nullptr; llama_context * mctx = nullptr; llama_batch_ext * mb = nullptr; std::vector<float> h_prev; double t_mtp = 0, t_mtp_pp = 0; int n_mtp = 0;
+    if (spec && last && mtp_path) {
+        llama_model_params p2 = llama_model_default_params(); mm = llama_model_load_from_file(mtp_path, p2); if (!mm) { fprintf(stderr, "PIPE_MTP: load failed\n"); return 1; }
+        llama_context_params c2 = cp; c2.pipe_layer_begin = llama_context_default_params().pipe_layer_begin; c2.pipe_layer_end = llama_context_default_params().pipe_layer_end;
+        c2.n_rs_seq = 0; c2.ctx_type = LLAMA_CONTEXT_TYPE_MTP; c2.ctx_other = ctx;
+        mctx = llama_init_from_model(mm, c2); if (!mctx) { fprintf(stderr, "PIPE_MTP: context failed\n"); return 1; }
+        mb = llama_batch_ext_init(mctx); llama_set_embeddings_nextn(ctx, true, false); h_prev.assign(n_embd_out, 0.0f);
+    }
+    auto mtp_run = [&](const llama_token * tk, const float * h, int n, int pos0, bool out) -> llama_token {
+        const double t0 = now_ms(); llama_batch_ext_clear(mb);
+        for (int i = 0; i < n; i++) {
+            const int idx = llama_batch_ext_add_token(mb, 0, tk[i]); const llama_pos p = pos0 + i; llama_batch_ext_set_pos(mb, idx, &p);
+            llama_embd e = { h + (size_t) i * n_embd_out, 1, (size_t) n_embd_out }; llama_batch_ext_set_embd_state(mb, idx, e);
+            if (out && i == n - 1) llama_batch_ext_set_output_logits(mb, idx, true);
+        }
+        if (llama_process(mctx, LLAMA_PROCESS_TYPE_DECODE, mb) != 0) { fprintf(stderr, "draft head: decode failed\n"); exit(1); }
+        const llama_token z = out ? argmax(llama_get_logits_ith(mctx, n - 1), n_vocab) : -1;
+        if (out) { t_mtp += now_ms() - t0; n_mtp++; } else t_mtp_pp += now_ms() - t0;
+        return z;
+    };
     {   // resident memory of this stage after load and context creation (anonymous = repacked weights, KV, buffers)
         FILE * f = fopen("/proc/self/status", "r"); char ln[256]; long an = -1, fl = -1;
         while (f && fgets(ln, sizeof ln, f)) { sscanf(ln, "RssAnon: %ld", &an); sscanf(ln, "RssFile: %ld", &fl); }
@@ -158,10 +186,21 @@ int main(int argc, char ** argv) {
         }
         const float * lg = llama_get_logits_ith(ctx, h.n - 1);
         const llama_token t = argmax(lg, n_vocab);
+        if (mctx && h.step < 0) {   // prompt chunk: the draft head reads it too, each token with the hidden state before it
+            static std::vector<float> hh; hh.resize((size_t) h.n * n_embd_out); memcpy(hh.data(), h_prev.data(), sizeof(float) * n_embd_out);
+            for (int i = 1; i < h.n; i++) memcpy(hh.data() + (size_t) i * n_embd_out, llama_get_embeddings_nextn_ith(ctx, i - 1), sizeof(float) * n_embd_out);
+            memcpy(h_prev.data(), llama_get_embeddings_nextn_ith(ctx, h.n - 1), sizeof(float) * n_embd_out);
+            mtp_run(toks, hh.data(), h.n, h.pos0, false);
+        }
         if (h.step < -1) return t;   // a prompt chunk before the last: nothing to report or send back
         printf("TOK %d %d %d %016llx\n", h.seq, h.step, t, (unsigned long long) (hash_on ? fnv(lg, n_vocab) : 0));
         if (plog_lv >= 2 && dlog) fprintf(stderr, "DSTEP stage %d seq %d step %d: prep %.3f compute %.3f out %.3f at %.3f\n", s, h.seq, h.step, t_c0 - t_prep0, t_c1 - t_c0, now_ms() - t_c1, t_c0 - T00);
-        if (S > 1) { hdr r = { 2, 1, 0, h.step, h.seq, 0 }; tx.put(pack(std::make_pair((const void *) &r, sizeof r), std::make_pair((const void *) &t, sizeof t))); }
+        if (S > 1) { hdr r = { 2, 1, 0, h.step, h.seq, h.pad }; tx.put(pack(std::make_pair((const void *) &r, sizeof r), std::make_pair((const void *) &t, sizeof t))); }
+        if (mctx) {   // the token is on its way; now the draft of the one after it (kind 22), from this token's hidden state
+            const int p = h.pos0 + h.n - 1;
+            const llama_token z = mtp_run(&t, h.step < 0 ? h_prev.data() : llama_get_embeddings_nextn_ith(ctx, h.n - 1), 1, p + 1, true);
+            hdr r = { 22, 1, 0, h.step, h.seq, h.pad }; tx.put(pack(std::make_pair((const void *) &r, sizeof r), std::make_pair((const void *) &z, sizeof z)));
+        }
         return t;
     };
 
@@ -234,7 +273,44 @@ int main(int argc, char ** argv) {
             step(h, tok.data(), nullptr, gseq.data(), gpos.data());
             if (S == 1) for (int j = 0; j < m; j++) t[k * m + j] = gout[j];
         };
-        if (m > 1) {
+        if (spec) {
+            // position n_prompt + g holds step g's token. In flight: at most the newest confirmed token and one draft behind it
+            std::vector<llama_token> ref; std::vector<char> good;
+            if (const char * f = getenv("PIPE_ORACLE")) {
+                std::ifstream in(f); std::string w, hx; int q, g; long id; const double pr_ok = getenv("PIPE_ORACLE_P") ? atof(getenv("PIPE_ORACLE_P")) : 0.7; srand48(7);
+                while (in >> w >> q >> g >> id >> hx) if (w == "TOK" && q == 0 && g >= -1) { if ((int) ref.size() < g + 2) { ref.resize(g + 2, -1); good.resize(g + 2, 0); } ref[g + 1] = (llama_token) id; good[g + 1] = drand48() < pr_ok; }
+            }   // ref[g]: the token of step g (the output of step g - 1)
+            std::vector<llama_token> tk(n_gen + 3, -1); std::vector<int> ep(n_gen + 3, -1);   // the token entered at step g, and in which epoch
+            int epoch = 0, known = 0, n_draft = 0, n_hit = 0, n_rm = 0;   // known: steps 0 .. known have their true token
+            auto enter = [&](int g, llama_token x) { tk[g] = x; ep[g] = epoch; hdr h = { 1, 1, n_prompt + g, g, 0, epoch }; step(h, &tk[g], nullptr); };
+            auto draft = [&](int g, llama_token z) { if (z < 0 || g >= n_gen || ep[g] >= 0) return; n_draft++; enter(g, z); };
+            auto oracle = [&](int g) -> llama_token { return g < (int) ref.size() && ref[g] >= 0 ? (good[g] ? ref[g] : (ref[g] + 17) % n_vocab) : -1; };
+            tk[0] = t[0]; enter(0, t[0]); std::vector<llama_token> out(1, t[0]);
+            if (!mtp_path) draft(1, oracle(1));
+            while (known < n_gen) {
+                hdr r; double t0 = now_ms(); const char * pl = read_msg(r); llama_token x; memcpy(&x, pl, sizeof x); t_wait += now_ms() - t0;
+                if (r.kind == 22) {   // draft of step r.step + 2, made on the result of r.step: useful if that step still stands
+                    if (r.step < 0) { draft(1, x); continue; }
+                    if (r.pad == epoch || (r.step <= known - 1 && ep[r.step] == r.pad)) draft(r.step + 2, x);
+                    continue;
+                }
+                if (r.kind != 2 || ep[r.step] != r.pad || r.step != known) continue;   // the result of a token that was taken back
+                known = r.step + 1; out.push_back(x);   // x: the true token of step `known`
+                if (known >= n_gen) break;
+                if (ep[known] >= 0) {
+                    if (tk[known] == x) n_hit++;
+                    else {   // wrong: every stage forgets it, then the right one goes in
+                        hdr h = { 21, 0, n_prompt + known, 0, 0, 0 }; if (!llama_memory_seq_rm(llama_get_memory(ctx), 0, h.pos0, -1)) { fprintf(stderr, "stage 0: cannot take back position %d\n", h.pos0); exit(1); }
+                        tx.put(pack(std::make_pair((const void *) &h, sizeof h))); n_rm++; epoch++;
+                        for (int g = known; g < (int) ep.size(); g++) ep[g] = -1;
+                        enter(known, x);
+                    }
+                } else enter(known, x);
+                if (!mtp_path) draft(known + 1, oracle(known + 1));
+            }
+            for (size_t i = 0; i < out.size(); i++) printf("SPEC_TOK 0 %d %d\n", (int) i - 1, out[i]);
+            printf("SPEC drafts %d, right %d (%.1f%%), taken back %d; %d tokens\n", n_draft, n_hit, 100.0 * n_hit / std::max(1, n_hit + n_rm), n_rm, n_gen);
+        } else if (m > 1) {
             if (S == 1) { for (int g = 0; g < n_gen; g++) for (int k = 0; k < G; k++) group(k, g); }
             else {
                 for (int k = 0; k < G; k++) group(k, 0);
@@ -293,6 +369,12 @@ int main(int argc, char ** argv) {
         for (;;) {
             hdr h; double t0 = now_ms(); const char * pl = read_msg(h);
             if (h.kind == 3) { if (!last) tx.put(pack(std::make_pair((const void *) &h, sizeof h))); break; }
+            if (h.kind == 21) {
+                if (!llama_memory_seq_rm(llama_get_memory(ctx), h.seq, h.pos0, -1)) { fprintf(stderr, "stage %d: cannot take back position %d\n", s, h.pos0); exit(1); }
+                if (mctx) llama_memory_seq_rm(llama_get_memory(mctx), h.seq, h.pos0 + 1, -1);   // its entry for that position holds the true token
+                if (!last) tx.put(pack(std::make_pair((const void *) &h, sizeof h)));
+                continue;
+            }
             if (h.kind >= 6) { int32_t next = -1; cache_op(h, next); tx.put(pack(std::make_pair((const void *) &h, sizeof h))); continue; }
             const int nh = h.kind == 4 ? 3 : 1;   // int32 arrays before the rows: tok, or seq, pos, tok
             if (h.kind == 4) { gseq.assign((const int32_t *) pl, (const int32_t *) pl + h.n); gpos.assign((const int32_t *) pl + h.n, (const int32_t *) pl + 2 * h.n); }
@@ -310,6 +392,7 @@ int main(int argc, char ** argv) {
     { const auto pd = llama_perf_context(ctx); fprintf(stderr, "REUSE stage %d: graphs reused %d\n", s, pd.n_reused); }
     fprintf(stderr, "STAGE %d: compute %.1f ms, wait %.1f ms, held up by send %.1f ms; link busy %.1f ms for %.1f MB (%.2f GB/s)%s\n",
             s, t_comp, t_wait, t_send, tx.t_busy, tx.bytes / 1e6, tx.t_busy > 0 ? tx.bytes / 1e6 / tx.t_busy : 0.0, tx.async ? "" : ", inline sends");
+    if (mctx) { fprintf(stderr, "MTP: %d drafts, %.3f ms each, prompt %.1f ms\n", n_mtp, t_mtp / std::max(1, n_mtp), t_mtp_pp); llama_batch_ext_free(mb); llama_free(mctx); llama_model_free(mm); }
     fflush(stdout);
     llama_batch_ext_free(b); llama_free(ctx); llama_model_free(model);
     ring.close_fds();

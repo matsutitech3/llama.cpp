@@ -126,12 +126,12 @@ ggml_tensor * llm_build_delta_net_base::build_kda_conv1d(
 
 // [TAG_RECURRENT_REPLAY]
 // rs_replay keeps one committed state per seq plus the inputs of the last ubatch when it is short enough to be rolled
-// back (2 <= n_seq_tokens <= n_rs_seq + 1). The next ubatch first replays the pending tokens that seq_rm kept, commits
+// back (2, or 1 with LLAMA_RS_KEEP1, <= n_seq_tokens <= n_rs_seq + 1). The next ubatch first replays the pending tokens that seq_rm kept, commits
 // the result and then runs its own tokens. Must match the rule in llama_memory_recurrent::find_slot.
 // Every ubatch builds the same nodes, with or without pending tokens, so the allocation planned at reserve time
 // stays valid and the scheduler never re-plans.
 static bool rs_replay_keep(const llama_cparams & cparams, int64_t n_seq_tokens) {
-    return n_seq_tokens >= 2 && n_seq_tokens <= (int64_t) cparams.n_rs_seq + 1;
+    return n_seq_tokens >= llama_rs_keep_min() && n_seq_tokens <= (int64_t) cparams.n_rs_seq + 1;
 }
 
 ggml_tensor * llm_build_delta_net_base::build_conv_state_replay(

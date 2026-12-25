@@ -5821,7 +5821,7 @@ static void mixer_rp_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     const int64_t n_pend = dst->op_params[GGML_INTERNAL_OP_PARAMS + 6], head = dst->op_params[GGML_INTERNAL_OP_PARAMS + 7];
     const int64_t n_qkv = (2 * Hk + Hv) * S, Kd = Hv * S, dc = ex->conv_w->ne[0], ncv = dc - 1;
     const int64_t rep = MS ? 0 : std::min<int64_t>(std::max(0, ((const int32_t *) dst->src[8]->data)[0]), n_pend);
-    const bool keep = !MS && NT >= 2 && NT <= n_pend;   // rs_replay_keep: the new tokens stay pending behind the state after the replay
+    const bool keep = !MS && NT >= (!MS && ex->keep_min == 1 ? 1 : 2) && NT <= n_pend;   // rs_replay_keep: the new tokens stay pending behind the state after the replay
     const svbool_t p32 = svptrue_b32();
     const bool pr = c->prof && moe_prof_live(); uint64_t t_last = pr ? tick() : 0;
     #define MP(k) do { if (pr) { const uint64_t t_ = tick(); c->mpt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)

@@ -2612,6 +2612,48 @@ dsP4p|dsP4q)
     up g1 && timeout -s KILL 500 python3 $PT bench http://$H1:18080 $D/text 2048 $US | sed "s/^/   g1: /"; down g1
   fi
   rm -rf $D ;;
+dsP5g)
+  # Speculative decoding in the idle stages, one user, 4 nodes (PIPE_SPEC): a draft token goes in as a batch of its own right behind the
+  # token it follows and is taken back when wrong. Oracle drafts (0 / 70 / 100% right) for the speed of the pipeline alone, then the MTP
+  # head on the last stage, at 2k and 64k; tokens against the run without drafts (same rollback mode)                             ~35 min
+  if [ -x $B/pipe-node ]; then
+    D=$HOME/dsp5g-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md src/*.cpp ggml/src/ggml-cpu/*.cpp common/*.cpp 2>/dev/null | head -c 1600000 > $D/p.txt
+    H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}; echo "   hosts $H"
+    cat > $D/st.py <<'PY'
+import re, sys
+from collections import defaultdict
+c = defaultdict(list); at = []
+for l in open(sys.argv[1], errors="replace"):
+    m = re.search(r"DSTEP stage (\d+) seq \d+ step (-?\d+): prep [\d.]+ compute ([\d.]+) out [\d.]+ at ([\d.]+)", l)
+    if m:
+        c[int(m[1])].append(float(m[3]))
+        if m[1] == "0" and " seq 0 " in l: at.append(float(m[4]))
+med = lambda v: sorted(v)[len(v) // 2] if v else 0
+for s in sorted(c):
+    v = c[s]; print("      stage %d compute ms: first 6: %s | steps 16+: p50 %.2f p90 %.2f max %.1f | sum of all %.0f" % (s, " ".join("%.1f" % x for x in v[:6]), med(v[16:]), sorted(v[16:])[int(.9 * len(v[16:]))] if len(v) > 17 else 0, max(v[16:] or [0]), sum(v)))
+p = [b - a for a, b in zip(at, at[1:])]
+if len(p) > 20: print("      step period ms: first 6: %s | steps 16+: p50 %.2f = %.1f tok/s, mean %.2f = %.1f tok/s" % (" ".join("%.1f" % x for x in p[:6]), med(p[16:]), 1000 / med(p[16:]), sum(p[16:]) / len(p[16:]), 1000 * len(p[16:]) / sum(p[16:])))
+PY
+    run() { local lab=$1 nn=$2 cu=$3 np=$4; shift 4; local w="-N $nn"; [ $nn = 1 ] && w="-N 1 -w $H1"
+      srun $w --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_LOG=2 "$@" bash -c 'export GGML_TL_FILE='$D'/tl$SLURM_PROCID.csv; exec timeout -s KILL 1500 '"$B/pipe-node $M $cu $np ${GEN:-160} 48 1024 $D/p.txt" > $D/o 2> $D/e
+      local rc=$?; grep RESULT $D/o | sed "s/^/   $lab: /"; grep -q RESULT $D/o || { echo "   $lab: no result, exit $rc"; grep -v STEP $D/e | tail -n 5 | cut -c1-200 | sed 's/^/      err: /'; }
+      python3 $D/st.py $D/e; }
+    pr() { grep -h "DECODE_PROF one" $D/e | sed 's/.*one-token decodes/      host profile: decodes/' | cut -c1-230; }
+    MTG=$HOME/models/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf; [ -s $MTG ] || { $B/bin/llama-quantize --allow-requantize $MT $MTG Q4_G64 48 > $D/q 2>&1 || { tail -3 $D/q; MTG=$MT; }; }; ls -la $MTG | awk '{print "   draft head", $5, $9}'
+    same() { grep "^SPEC_TOK" $D/o | awk '{print $3, $4}' > $D/a; awk '{print $3, $4}' $D/ref > $D/b; grep "^SPEC " $D/o | sed 's/^/      /'; grep -h "^MTP" $D/e | sed 's/^/      /'
+      echo "      tokens as without drafts: $(paste -d' ' $D/a $D/b | awk '$2==$4' | wc -l) of $(wc -l < $D/b)"; }
+    export GEN=256
+    for np in 2048 65536; do
+      run "$np, no rollback mode" 4 10,21,32 $np PIPE_SEQS=1
+      run "$np, no drafts" 4 10,21,32 $np PIPE_SEQS=1 LLAMA_N_RS_SEQ=1 LLAMA_RS_KEEP1=1; grep "^TOK 0" $D/o | sed 's/^[0-9]*: //' > $D/ref
+      for p in 0 0.7 1; do [ $np = 65536 ] && [ $p != 0.7 ] && continue; run "$np, oracle $p" 4 10,21,32 $np PIPE_SEQS=1 PIPE_SPEC=1 PIPE_ORACLE=$D/ref PIPE_ORACLE_P=$p; same; done
+      run "$np, MTP head" 4 10,21,32 $np PIPE_SEQS=1 PIPE_SPEC=1 PIPE_MTP=$MTG; same
+    done
+    # the expert split once more without context: the table of p042 lost these lines (two nodes' output in one line)
+    for r in 1 2; do for n in 1 4; do hs=$(echo $H | cut -d, -f1-$n); echo "   experts over $n node(s), no context: $(srun --overlap -K -N $n --ntasks-per-node=1 -c 48 -w $hs env GGML_SDOT_NUMA_MOVE=1 $([ $n -gt 1 ] && echo GGML_XG_HOSTS=$hs GGML_XG_PORT=$((29900 + r * 8))) \
+      bash -c "timeout -s KILL 400 $BENCH -p 0 -n 64 -r 5 -o jsonl 2>/dev/null | python3 -c 'import sys,re; print(*re.findall(r\"avg_ts.: ([0-9.]+)\", sys.stdin.read()))'" | tr '\n' ' ') tok/s"; done; done
+    rm -rf $D
+  fi ;;
 dsP5f)
   # Expert parallelism, first version: the same model in lockstep on 1 / 2 / 4 nodes (GGML_XG_HOSTS), each computes every 2nd / 4th of the 8
   # selected experts of a decode token, the parts (8 KB) by RDMA write. Speed with 0 and 32k of context, engine phases, and the log

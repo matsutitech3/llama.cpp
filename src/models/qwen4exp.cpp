@@ -1682,6 +1682,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half(llm_graph_input_rs *
 struct qwen4exp_mixer_rp_extra {   // = ggml_sdot_mixer_rp_extra
     const ggml_tensor * hc_norm, * dt, * a, * conv_w, * norm_w, * spk, * spv, * spgb;
     int64_t no_pend_store;
+    int64_t keep_min;
 };
 
 // the mixer half for T = 1..4 tokens with rollback by replay (see GGML_SDOT_MIXER_RP_OP_ID in ggml-cpu/sdot/sdot.h): the cell's conv
@@ -1714,7 +1715,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half_rp(llm_graph_input_r
     qwen4exp_mixer_rp_extra want;
     memset(&want, 0, sizeof(want));
     want.hc_norm = L.hc_attn_norm; want.dt = L.ssm_dt; want.a = L.ssm_a; want.conv_w = L.ssm_conv1d; want.norm_w = L.ssm_norm;
-    want.spk = spk; want.spv = spv; want.spgb = spgb; want.no_pend_store = shadow ? 1 : 0;
+    want.spk = spk; want.spv = spv; want.spgb = spgb; want.no_pend_store = shadow ? 1 : 0; want.keep_min = llama_rs_keep_min();
     const qwen4exp_mixer_rp_extra * ex = nullptr;
     {
         std::lock_guard<std::mutex> lk(mx);

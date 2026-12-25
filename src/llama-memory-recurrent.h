@@ -4,6 +4,7 @@
 #include "llama-graph.h"
 #include "llama-memory.h"
 
+#include <cstdlib>
 #include <map>
 #include <set>
 #include <vector>
@@ -11,6 +12,15 @@
 //
 // llama_memory_recurrent
 //
+
+// LLAMA_RS_KEEP1=1 (with n_rs_seq > 0 and replay): a ubatch of one token stays pending too, so that all of the last ubatch can be
+// dropped. A pipeline that speculates sends a draft token as a batch of its own behind the token it follows, and takes it back
+// with seq_rm when it was wrong. Without: only 2 .. n_rs_seq + 1 tokens stay pending and the first of them cannot be dropped
+inline uint32_t llama_rs_keep_min() {
+    static const uint32_t v = getenv("LLAMA_RS_KEEP1") && atoi(getenv("LLAMA_RS_KEEP1")) != 0 ? 1 : 2;
+    return v;
+}
+
 
 // TODO: extract the cache state used for graph computation into llama_memory_recurrent_context_i
 //       see the implementation of llama_kv_cache_context_i for an example how to do it
