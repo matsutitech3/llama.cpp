@@ -175,3 +175,9 @@ p030 (steps 16+ of 160, one user, cuts 10,21,32): 13.0 ms per token at 2k (76.7 
 31 tok/s. At 256k a stage takes 5.5 ms, its graph 4.0: the k-pool input lists (65k pools, ~1.4 MB + 1.3 MB of marks) were rebuilt for the
 whole context on every token AND in every stage. Now kept across batches (0c34f4d92; tiny model: 34 requests identical to the old code, and
 pipeline = one server, with LLAMA_KPOOL_CHECK=1); p031 dsP4v and q157 dsZz19 measure it.
+
+p031 (k-pool lists kept; median step, one user): 77.2 / 65.4 / 57.7 tok/s at 2k / 128k / 256k (rebuilt lists: 41.6 at 256k); 4 users with 256k
+each: 53.2 each, 12-16 GB per node. One node (q157): 85.4 against 77.9 tok/s at 32k, 72.0 against 67.5 at 128k. Means are lower (39.9 at 256k):
+a pause of ~0.29 s per stage each time the pool list crosses a multiple of 64 (every 256 tokens). Cause: the decode graph's work buffer
+reserved the prefill path's f32 K / V area (1.3 GiB at 256k, never used in decode), and a slightly larger graph doubled it. dec_area() needs
+~1 MB. p032 dsP4w, q158 dsZz20.

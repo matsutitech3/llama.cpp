@@ -2183,6 +2183,15 @@ PYEOF
     kill -TERM $spid; wait $spid 2>/dev/null
   done
   rm -rf $D ;;
+dsZz20)
+  # (1) FA decode work area: 1.3 GiB at 256k -> ~1 MB (dec_area): test-fa dense / sparse, then the work buffer log and the first decode
+  # steps at depth 131072 (q143: 657.8 MiB). (2) items again (dsZz18's first row was lost: the index macro counted twice), also with
+  # subnormals kept (GGML_FZ=0): the engine's kernel runs at ~55 cycles per line, alone at 31                                    ~20 min
+  for e in FA_SPARSE=0 FA_SPARSE=64; do echo "== test-fa $e: $(env $e timeout -s KILL 400 $B/test-fa 1 2>&1 | grep -c ' OK') OK, $(env $e timeout -s KILL 400 $B/test-fa 1 2>&1 | tail -1)"; done
+  echo "== depth 131072"; GGML_ALLOC_LOG=1 LLAMA_DECODE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $BENCH -p 0 -n 128 -d 131072 -r 1 -o jsonl 2>/tmp/dszz20.$$ | python3 -c "import sys,json; [print('   %.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]"
+  grep -E "work buffer|DECODE_PROF one" /tmp/dszz20.$$ | tail -n 5 | sed 's/.*one-token decodes/decodes/; s/^/   /' | cut -c1-230; rm -f /tmp/dszz20.$$
+  for e in GGML_X=0 GGML_FZ=0 GGML_ORACLE=27; do echo "== items ${e/GGML_X=0/defaults}"
+    env $e GGML_ITEM_PROF=1 GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 1 2>&1 | grep -E "^ITEM B|^ +B[: ]|per call \(thread 0" | cut -c1-220 | sed 's/^/   /'; done ;;
 dsZz19)
   # k-pool input lists kept across batches (LLAMA_KPOOL_CACHE=0: rebuilt per token, as before). Host profile and tg at depth 0 / 32768 /
   # 131072, each with the two settings                                                                                          ~25 min

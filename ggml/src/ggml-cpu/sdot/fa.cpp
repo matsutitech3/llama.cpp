@@ -282,9 +282,17 @@ extern "C" bool ggml_fa_sve_eligible(const struct ggml_tensor * dst) {
     return fa_enabled() && fa_get_cfg(dst, c);
 }
 
+// decode (N < 16) reads K / V in place and only needs the list of visible keys here: per-thread counts, then up to Npad indices.
+// It used to reserve the f32 K / V areas of the prefill path without touching them: 658 MiB at 131k cells, 1.3 GiB at 256k (first
+// decode step +0.12 / +0.17 s per stage; twice that size and ~0.29 s more when the next graph, 256 cells later, needed slightly more)
+static size_t dec_area(const fa_cfg & c, int nth) {
+    return align256(sizeof(int64_t) * (size_t) (nth + 1)) + align256(sizeof(int32_t) * (size_t) std::max(c.Npad, c.Nkv));
+}
+
 extern "C" size_t ggml_fa_sve_wsize(const struct ggml_tensor * dst, int n_threads) {
     fa_cfg c;
     if (!fa_enabled() || !fa_get_cfg(dst, c)) return 0;
+    if (c.N < 16) return 256 + dec_area(c, n_threads) + (size_t) n_threads * thread_scratch(c) + align256(part_size(c, n_threads));
     if (fa_psparse(c, dst)) return 256 + (size_t) n_threads * (thread_scratch(c) + align256(sizeof(int32_t) * c.Npad));
     return 256 + k_area(c) + align256(sizeof(float) * c.Hkv * c.Npad * c.VS) +
            (size_t) n_threads * thread_scratch(c) + align256(part_size(c, n_threads));
@@ -328,7 +336,7 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
         // decode / short verification passes: no f32 conversion of the whole KV (that pass and its barrier cost ~250 us per call,
         // whatever N): each unit reads its slice of f16 K / V rows directly (SVE fp16 -> f32 per row), KV split over threads
         uint8_t * wd = (uint8_t *) (((uintptr_t) params->wdata + 255) & ~(uintptr_t) 255);
-        uint8_t * tsd = wd + k_area(c) + align256(sizeof(float) * Hkv * Npad * VS);
+        uint8_t * tsd = wd + dec_area(c, nth);
         float * sc = (float *) (tsd + (size_t) ith * thread_scratch(c));
         float * kb = sc;                        // [DK] one K row in f32, then [DV] one V row (Qs area: RQ*DK >= DK + DV)
         float * vb = sc + DK;
