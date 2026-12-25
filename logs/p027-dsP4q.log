@@ -1,0 +1,74 @@
+== node fx00.cloud.r-ccs.riken.jp part dsP4q commit c1b8c17fb Pipeline server, step c: several batches in flight (PIPE_GROUPS, defau
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 371G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1040696 s ago)
+== stage: untimed load took 45 s
+   hosts fx00,fx20,fx27,fx28, client on fx00
+   one: ready after 42 s
+   one: 34 requests, 0 errors
+   one: BENCH 1 user, prompt   2048: prefill    757.2 tok/s, decode   86.2 tok/s
+   one: BENCH 1 user, prompt  16384: prefill    655.8 tok/s, decode   83.5 tok/s
+   one: BENCH  1 users, 512 + 256 tokens each: 62.7 generated tok/s over the run, decode per user 89.2 tok/s
+   one: BENCH  2 users, 512 + 256 tokens each: 69.6 generated tok/s over the run, decode per user 47.4 tok/s
+   one: BENCH  4 users, 512 + 256 tokens each: 61.8 generated tok/s over the run, decode per user 20.5 tok/s
+   one: BENCH  8 users, 512 + 256 tokens each: 100.8 generated tok/s over the run, decode per user 17.2 tok/s
+   pipe: ready after 15 s
+   pipe: 34 requests, 0 errors
+   pipe: BENCH 1 user, prompt   2048: prefill   1221.8 tok/s, decode   77.4 tok/s
+   pipe: BENCH 1 user, prompt  16384: prefill   1908.3 tok/s, decode   73.7 tok/s
+   pipe: BENCH  1 users, 512 + 256 tokens each: 65.6 generated tok/s over the run, decode per user 79.0 tok/s
+   pipe: BENCH  2 users, 512 + 256 tokens each: 114.0 generated tok/s over the run, decode per user 78.9 tok/s
+   pipe: BENCH  4 users, 512 + 256 tokens each: 166.7 generated tok/s over the run, decode per user 67.8 tok/s
+   pipe: BENCH  8 users, 512 + 256 tokens each: 178.8 generated tok/s over the run, decode per user 36.1 tok/s
+     short        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     long         same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     turn1        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     turn2        same      tokens  48  log p differ by at most 0  from the cache   1500 /   1500
+     edit         same      tokens  48  log p differ by at most 0  from the cache   1500 /   1500
+     conv0        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     conv1        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     conv2        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     conv3        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     conv4        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     conv5        same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     back0        same      tokens  48  log p differ by at most 0  from the cache   1767 /   1767
+     back1        same      tokens  48  log p differ by at most 0  from the cache   1447 /   1447
+     back2        same      tokens  48  log p differ by at most 0  from the cache   1297 /   1297
+     json         same      tokens  24  log p differ by at most 0  from the cache      0 /      0
+     sampled      same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     after-abort  same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     together-aborts0 same      tokens  48  log p differ by at most 0.12  from the cache      0 /      0
+     together-aborts1 same      tokens  48  log p differ by at most 0.28  from the cache      0 /      0
+     after-aborts same      tokens  48  log p differ by at most 0  from the cache      0 /      0
+     together0    DIFFERENT tokens  48  log p differ by at most 0  from the cache      0 /      0  (first at token 0, batches differ with users)
+     together1    DIFFERENT tokens  48  log p differ by at most 0.16  from the cache      0 /      0  (first at token 29, batches differ with users)
+     together2    DIFFERENT tokens  48  log p differ by at most 0.25  from the cache      0 /      0  (first at token 28, batches differ with users)
+     together3    DIFFERENT tokens  48  log p differ by at most 0.27  from the cache      0 /      0  (first at token 6, batches differ with users)
+     queued0      same      tokens  24  log p differ by at most 0.24  from the cache      0 /      0
+     queued1      DIFFERENT tokens  24  log p differ by at most 0  from the cache      0 /      0  (first at token 1, batches differ with users)
+     queued2      DIFFERENT tokens  24  log p differ by at most 0.28  from the cache      0 /      0  (first at token 16, batches differ with users)
+     queued3      DIFFERENT tokens  24  log p differ by at most 0.24  from the cache      0 /      0  (first at token 8, batches differ with users)
+     queued4      DIFFERENT tokens  24  log p differ by at most 0  from the cache      0 /      0  (first at token 0, batches differ with users)
+     queued5      same      tokens  24  log p differ by at most 0.068  from the cache      0 /      0
+     queued6      same      tokens  24  log p differ by at most 0.029  from the cache      0 /      0
+     queued7      DIFFERENT tokens  24  log p differ by at most 0.2  from the cache      0 /      0  (first at token 19, batches differ with users)
+     queued8      same      tokens  24  log p differ by at most 0.29  from the cache      0 /      0
+     queued9      DIFFERENT tokens  24  log p differ by at most 0.14  from the cache      0 /      0  (first at token 3, batches differ with users)
+   COMPARE OK: 34 requests, 0 of the one-at-a-time ones differ
+      1: 0.14.447.689 I pipeline: stage 1 of 4, layers [10, 20)
+      2: 0.14.455.835 I pipeline: stage 2 of 4, layers [20, 31)
+      3: 0.14.461.884 I pipeline: stage 3 of 4, layers [31, -1)
+      0: 0.14.483.438 I pipeline: 4 stages connected, this one runs layers [0, 10)
+      1: 1.58.930.821 I pipeline: stage 1 ends: 4278 batches, 70214 tokens, compute 34.9 s, 143 states kept (2598.6 MiB), 0 dropped
+      2: 1.58.928.899 I pipeline: stage 2 ends: 4278 batches, 70214 tokens, compute 36.3 s, 143 states kept (3030.9 MiB), 0 dropped
+      3: 1.58.930.000 I pipeline: stage 3 ends: 4278 batches, 70214 tokens, compute 35.7 s, 143 states kept (2299.1 MiB), 0 dropped
+   g1: ready after 16 s
+   g1: BENCH 1 user, prompt   2048: prefill   1024.0 tok/s, decode   75.4 tok/s
+   g1: BENCH  1 users, 512 + 256 tokens each: 65.8 generated tok/s over the run, decode per user 79.2 tok/s
+   g1: BENCH  2 users, 512 + 256 tokens each: 72.2 generated tok/s over the run, decode per user 43.6 tok/s
+   g1: BENCH  4 users, 512 + 256 tokens each: 88.5 generated tok/s over the run, decode per user 27.9 tok/s
+   g1: BENCH  8 users, 512 + 256 tokens each: 102.7 generated tok/s over the run, decode per user 16.4 tok/s
+== done
