@@ -102,7 +102,8 @@ prefill >= 3x one node, and outputs identical to one node.
 
 Expert parallelism (next): split each MoE layer's experts across the nodes of a group (each node 1/E of the experts, attention and
 shared parts replicated or tensor-split); per layer: router on every node, all-to-all of routed token rows over verbs, local
-experts, reduce back. Decode is HBM-bandwidth bound, so one user's token uses all nodes' bandwidth: target 2-3x one-node
+experts, reduce back. For ONE user decode is latency bound, not HBM-bandwidth bound (corrected 2026-12-25: of ~10.2 ms per
+token only ~2.2 ms is the time to stream the ~2 GB read at 912 GB/s); it is bandwidth bound with several users in a batch: target 2-3x one-node
 single-user decode. Cost: ~2 exchanges per MoE layer (~80 per token) at ~2.3 us IB latency, ~0.2-0.4 ms per token vs ~14 ms
 compute. Combines with the pipeline: stages across groups (capacity, many users), experts within a group (latency).
 First steps: (a) measure per-layer expert time split and routing skew on one node; (b) in-process emulation of a 4-way expert
