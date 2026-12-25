@@ -2612,6 +2612,19 @@ dsP4p|dsP4q)
     up g1 && timeout -s KILL 500 python3 $PT bench http://$H1:18080 $D/text 2048 $US | sed "s/^/   g1: /"; down g1
   fi
   rm -rf $D ;;
+dsP4t)
+  # p026 / p027: requests sent at once differ between one node and the pipeline in some cases. Is that the pipeline or the batch mix?
+  # One node (@1) runs the same request list twice on fresh servers: the same kind of difference must then show between its own runs  ~15 min
+  [ -x $B/bin/llama-server ] || { echo "llama-server not built"; exit 0; }
+  D=$HOME/dsp4t-$$; mkdir -p $D; PT=a64fx/tools/pipe-server-test.py
+  cat docs/*.md docs/*/*.md README.md src/*.cpp 2>/dev/null | head -c 400000 > $D/text
+  for np in 4 8; do for r in a b; do
+    env GGML_SDOT_NUMA_MOVE=1 $B/bin/llama-server -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto -c 196608 -b 1024 -ub 1024 -np $np -no-kvu --ctx-checkpoints 4 --cache-ram 1024 --jinja --port 18080 -lm mlock > $D/log 2>&1 & P=$!
+    for i in $(seq 900); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/health)" = 200 ] && break; kill -0 $P 2>/dev/null || break; sleep 1; done
+    timeout -s KILL 900 python3 $PT run http://127.0.0.1:18080 $D/$np$r.json $D/text 1 | tail -n 2 | sed "s/^/   np $np run $r: /"
+    kill -INT $P; for i in $(seq 60); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill -9 $P 2>/dev/null; wait $P 2>/dev/null
+  done; echo "== one node against itself, $np slots"; python3 $PT compare $D/${np}a.json $D/${np}b.json | sed 's/^/   /'; done
+  rm -rf $D ;;
 dsP4s)
   # Production target 256k context: one user's prompt of 128k and 256k tokens on 4 stages, 64 decode steps: prefill, decode at that
   # depth, memory per stage (RssAnon); then 4 users of 128k each. One node for 128k only (a 256k context does not fit beside the
