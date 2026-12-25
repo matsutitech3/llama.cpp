@@ -1,0 +1,20 @@
+== node fx11.cloud.r-ccs.riken.jp part dsP5c commit 5cfed8e8e bench-xchg (exchange between nodes, RDMA write), batch-nll: pairs and 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx11-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-14_22:23:49 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 971123 s ago)
+== stage: untimed load took 41 s
+   hosts fx11,fx12,fx13,fx14
+   post_send failed
+   post_send failed
+   srun: error: fx12: task 1: Exited with exit code 1
+   srun: error: fx11: task 0: Exited with exit code 1
+   post_send failed
+   post_send failed
+   post_send failed
+   post_send failed
+   srun: error: fx11: task 0: Exited with exit code 1
+   srun: error: fx14: task 3: Exited with exit code 1
+   srun: error: fx12: task 1: Exited with exit code 1
+   srun: error: fx13: task 2: Exited with exit code 1
+== done
