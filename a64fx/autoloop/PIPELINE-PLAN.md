@@ -165,7 +165,7 @@ Requirement for expert parallelism (capacity): 25 KiB of context per token, 1.9 
 Next: p028 cuts and 128k / 256k contexts; then step (d), SSD cache with prefix match.
 
 p028 / p029 (2026-12-25): cuts 10,21,32 give 303.7 tok/s at 8 users and 396.3 at 16 (10,20,31: 288.0 / 381.3; +5.5% / +3.9%): use them.
-One node against itself differs in the simultaneous requests just as the pipeline does (7-10 of 34, never in one-at-a-time ones): it is the
+One node against itself differs in the simultaneous requests just as the pipeline does (10 of 34 with 4 and with 8 slots, never in one-at-a-time ones): it is the
 batch mix, not the pipeline. Contexts, 4 stages, RssAnon after context creation: 1 x 256k 7.6-8.2 GB, 4 x 128k 9.2-10.4 GB per node; prompt
 2021 tok/s at 128k, 1782 at 256k (one node 555 at 128k). Decode, mean of 64 steps incl. the first ones: 40.0 tok/s at 128k, 30.8 at 256k,
 4 users 128k 32 each; one node 19.6, but llama-bench's steady speed there is ~60-68: p030 dsP4u separates the first steps.
