@@ -1,0 +1,20 @@
+== node fx02.cloud.r-ccs.riken.jp part dsP5b commit e7d51328f Pipeline: cached prompts on every stage's SSD across launches, checkpo
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx02-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_20:48:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_09:18:29 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-1ac-770a8b080-6b247bc5-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 886554 s ago)
+== stage: untimed load took 42 s
+== LLAMA_MIXER_MS=16
+   NLL 1 per batch: 1.64554 per token, difference to 1 per batch -0.00000 +- 0.00000 (standard error), rms 0.0000, same first choice 100.00%
+   NLL 1 per batch again: 1.64554 per token, difference to 1 per batch -0.00000 +- 0.00000 (standard error), rms 0.0000, same first choice 100.00%
+   NLL 2 per batch: 1.64846 per token, difference to 1 per batch +0.00292 +- 0.00502 (standard error), rms 0.2271, same first choice 95.61%
+   NLL 4 per batch: 1.64910 per token, difference to 1 per batch +0.00356 +- 0.00506 (standard error), rms 0.2292, same first choice 95.75%
+   NLL 8 per batch: 1.64763 per token, difference to 1 per batch +0.00209 +- 0.00499 (standard error), rms 0.2259, same first choice 95.61%
+== LLAMA_MIXER_MS=1 GGML_LI_VIS=0
+   NLL 1 per batch: 1.64554 per token, difference to 1 per batch -0.00000 +- 0.00000 (standard error), rms 0.0000, same first choice 100.00%
+   NLL 1 per batch again: 1.64554 per token, difference to 1 per batch -0.00000 +- 0.00000 (standard error), rms 0.0000, same first choice 100.00%
+   NLL 2 per batch: 1.64459 per token, difference to 1 per batch -0.00095 +- 0.00482 (standard error), rms 0.2183, same first choice 95.46%
+   NLL 4 per batch: 1.64158 per token, difference to 1 per batch -0.00396 +- 0.00469 (standard error), rms 0.2122, same first choice 95.46%
+   NLL 8 per batch: 1.65004 per token, difference to 1 per batch +0.00450 +- 0.00495 (standard error), rms 0.2242, same first choice 95.75%
+== done
