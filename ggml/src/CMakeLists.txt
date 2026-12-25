@@ -623,6 +623,7 @@ endforeach()
 target_link_libraries(ggml-base PRIVATE Threads::Threads)
 
 # GGML_ROWS_REMOTE: PLE rows by one-sided RDMA read from a table server (InfiniBand / RoCE verbs), when libibverbs is present
+target_sources(ggml-base PRIVATE ggml-xgroup.cpp ggml-xgroup.h)   # node groups; without verbs always a group of one
 find_path(GGML_IBVERBS_INCLUDE infiniband/verbs.h)
 find_library(GGML_IBVERBS_LIB ibverbs)
 if (GGML_IBVERBS_INCLUDE AND GGML_IBVERBS_LIB AND NOT GGML_NO_RDMA)

@@ -2612,6 +2612,19 @@ dsP4p|dsP4q)
     up g1 && timeout -s KILL 500 python3 $PT bench http://$H1:18080 $D/text 2048 $US | sed "s/^/   g1: /"; down g1
   fi
   rm -rf $D ;;
+dsP5f)
+  # Expert parallelism, first version: the same model in lockstep on 1 / 2 / 4 nodes (GGML_XG_HOSTS), each computes every 2nd / 4th of the 8
+  # selected experts of a decode token, the parts (8 KB) by RDMA write. Speed with 0 and 32k of context, engine phases, and the log
+  # probability of a real text: the same on every node of a group, and as good as on one node                                  ~30 min
+  H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"; D=$HOME/dsp5f-$$; mkdir -p $D; cat docs/*.md README.md 2>/dev/null | head -c 60000 > $D/p.txt
+  grp() { local n=$1 hs; shift; hs=$(echo $H | cut -d, -f1-$n); PORT=$(( ${PORT:-29800} + 8 )); [ $n = 1 ] && { srun --overlap -N 1 -n 1 -c 48 -w $hs env GGML_SDOT_NUMA_MOVE=1 "$@"; return; }
+    srun --overlap -K -N $n --ntasks-per-node=1 -c 48 -w $hs -l env GGML_SDOT_NUMA_MOVE=1 GGML_XG_HOSTS=$hs GGML_XG_PORT=$PORT "$@"; }
+  tg() { python3 -c "import sys,json; [print('%.2f' % json.loads(l[l.index('{'):])['avg_ts'], end=' ') for l in sys.stdin if '{' in l and 'avg_ts' in l]; print('tok/s')"; }
+  for r in 1 2; do for n in 1 2 4; do for d in 0 32768; do printf "   %d node(s), %5d context, tok/s on each node: " $n $d
+    grp $n timeout -s KILL 600 $BENCH -p 0 -n 64 -d $d -ub 1024 -r $([ $d = 0 ] && echo 3 || echo 1) -o jsonl 2>$D/e | tg; grep -E "xgroup|srun: error" $D/e | grep -v "node . of" | head -3 | sed 's/^/      /'; done; done; done
+  for n in 1 2 4; do echo "== engine phases, $n node(s)"; grp $n env GGML_MOE_PROF=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 1 2>&1 | sed 's/^0: //' | grep -vE "^[1-3]: " | grep -E "^ +(B|C|A)[: 1-9]|group:|per call \(thread 0" | cut -c1-130 | head -n 16 | sed 's/^/   /'; done
+  for n in 1 2 4; do echo "== log probability, $n node(s)"; grp $n timeout -s KILL 900 $B/batch-nll $M $D/p.txt 512 128 48 2>/dev/null | grep "NLL 1 per batch:" | sort -u -k2 | cut -c1-60 | sed 's/^/   /'; done
+  rm -rf $D ;;
 dsP5e)
   # p039: the batch sizes differ from the first forced step on, whichever engine is off. Is it one path that is less exact, or do 8-bit
   # activations turn any change of the input into the same noise? One token per batch, the rotary base times 1 + 1e-6 and 1 + 1e-4  ~8 min

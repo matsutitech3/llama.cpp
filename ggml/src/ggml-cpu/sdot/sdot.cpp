@@ -1,3 +1,4 @@
+#include "ggml-xgroup.h"
 #include "sdot.h"
 
 #if defined(__aarch64__) && defined(__ARM_FEATURE_SVE) && defined(__ARM_FEATURE_SVE_BITS) && __ARM_FEATURE_SVE_BITS == 512
@@ -3521,8 +3522,10 @@ struct ggml_sdot_moe_ctx {
     const void * placed[512]; int nplaced;   // FFN half node: the hc mix output (mixed vector, then the inject logits)
     // GGML_MOE_PROF=1: per-thread time per phase (timer ticks), each thread on its own 256 B line
     bool prof; int64_t ncalls;
+    // expert parallelism (ggml-xgroup.h): nodes in the group, this node's rank
+    int xg_n, xg_r;
     static constexpr int NH = 16384; uint32_t hist[NH];   // thread 0's per-call duration (ticks), first NH calls
-    struct alignas(256) pl { uint64_t t[16]; } pt[256];
+    struct alignas(256) pl { uint64_t t[18]; } pt[256];
     // mixer half node (delta-net layer): in_proj output (qkv rows, then z), beta/alpha, conv + silu output (q, k L2-normalized, then
     // v), GDN output, its gated norm quantized once per CMG, ssm_out K-chunk partials; recurrent states already moved to the CMGs
     alignas(256) float mqkvz[moe_engine::MX_QKVZ];
@@ -3883,7 +3886,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
 
     // routing, by every thread (same inputs, same result): top n_used of the logits (softmax is monotonic), weights softmax-
     // normalized over the selected only (the full softmax sum cancels): 8 expf instead of 256 and one pass instead of n_used
-    const int nu = L->n_used;
+    int nu = L->n_used;
     int32_t sel[NUSED]; float sw[NUSED];
     {
         float tv[NUSED]; int n = 0;
@@ -3899,11 +3902,17 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
         for (int q = 0; q < nu; q++) sw[q] = sw[q] / ws * L->w_scale;
     }
     const float shw = L->sh_gate_inp ? 1.0f / (1.0f + expf(-c->shg)) : 1.0f;
+    // a group of nodes (GGML_XG_HOSTS): every node has made the same selection; it computes every xg_n-th of the selected experts (the first
+    // node also the shared expert's down projection), and the parts are summed in rank order on every node: identical everywhere
+    const int xn = c->xg_n, xr_ = c->xg_r; const uint64_t xround = xn > 1 ? ggml_xg_next() : 0;   // read before the sync that this call's post follows
+    if (xn > 1) { int n = 0; for (int s = xr_; s < nu; s += xn) { sel[n] = sel[s]; sw[n] = sw[s]; n++; } nu = n; }
+    const bool sh_here = Fs && xr_ == 0;
     P(3);
 
     const int64_t Nf = F / 16, NK = K / 16;
     const int nbf = (int) (F / 32);
     static const bool by_tile = !(getenv("GGML_MOE_OWN") && !strcmp(getenv("GGML_MOE_OWN"), "expert"));
+    GGML_ASSERT(by_tile || xn == 1);
     if (by_tile) {
         // Tile ownership (default): CMG g computes its quarter of the row tiles of every selected expert, the quarter that
         // GGML_SDOT_NUMA_MOVE places in its own HBM stack (the graph's split). B: gate/up quarter of all experts; global sync
@@ -3989,6 +3998,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
             float pv[8]; const int hcn = L->comb_dst ? L->comb_hc : 0;
             for (int q = 0; q < hcn; q++) pv[q] = 2.0f / (1.0f + expf(-L->comb_inj[q] / (float) hcn));
             auto put = [&](int64_t rt, v_f32 v) {
+                if (xn > 1) { svst1_f32(p32, (float *) ggml_xg_send_buf(xround) + rt * 16, v); return; }
                 if (!hcn) { svst1_f32(p32, y + rt * 16, v); return; }
                 for (int q = 0; q < hcn; q++)
                     svst1_f32(p32, L->comb_dst + q * K + rt * 16, svmla_n_f32_x(p32, svld1_f32(p32, L->comb_res + q * K + rt * 16), v, pv[q]));
@@ -4008,7 +4018,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
                         accs[rt - ta] = svmla_f32_x(p32, accs[rt - ta], kern_k<PFD, MD>(md.wq, md.ws, (int) rt, hr + (size_t) s * nbf * 64, nbf, 0, nbf), wsv);
                     ITE(3, s);
                 }
-                if (Fs) {
+                if (sh_here) {
                     const wmat md = mat(L->sh_down, 0);
                     for (int64_t rt = ta; rt < tb; rt++)
                         accs[rt - ta] = svmla_f32_x(p32, accs[rt - ta], kern_k<PFD, MD>(md.wq, md.ws, (int) rt, sr, nbs, 0, nbs), svdup_n_f32(shw));
@@ -4022,7 +4032,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
                     const wmat md = mat(L->down, sel[s]);
                     acc = svmla_f32_x(p32, acc, kern_k<PFD, MD>(md.wq, md.ws, (int) rt, hr + (size_t) s * nbf * 64, nbf, 0, nbf), svdup_n_f32(sw[s]));
                 }
-                if (Fs) {
+                if (sh_here) {
                     const wmat md = mat(L->sh_down, 0);
                     acc = svmla_f32_x(p32, acc, kern_k<PFD, MD>(md.wq, md.ws, (int) rt, sr, nbs, 0, nbs), svdup_n_f32(shw));
                 }
@@ -4030,6 +4040,22 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
             }
         }
         P(8);
+        if (xn > 1) {   // this node's part is complete: thread 0 sends it, every thread waits for the others' and sums its own tiles
+            wait_all(c, ith);
+            if (ith == 0) ggml_xg_post((size_t) K * sizeof(float));
+            P(16);
+            const float * part[16]; for (int q = 0; q < xn; q++) part[q] = (const float *) ggml_xg_wait(q, xround);
+            P(17);
+            float pv[8]; const int hcn = L->comb_dst ? L->comb_hc : 0;
+            for (int q = 0; q < hcn; q++) pv[q] = 2.0f / (1.0f + expf(-L->comb_inj[q] / (float) hcn));
+            for (int64_t rt = ta; rt < tb; rt++) {
+                v_f32 v = svld1_f32(p32, part[0] + rt * 16);
+                for (int q = 1; q < xn; q++) v = svadd_f32_x(p32, v, svld1_f32(p32, part[q] + rt * 16));
+                if (!hcn) { svst1_f32(p32, y + rt * 16, v); continue; }
+                for (int q = 0; q < hcn; q++)
+                    svst1_f32(p32, L->comb_dst + q * K + rt * 16, svmla_n_f32_x(p32, svld1_f32(p32, L->comb_res + q * K + rt * 16), v, pv[q]));
+            }
+        }
         if (!L->comb_dst) wait_all(c, ith);   // y complete for every thread (the FFN half node's own barrier follows instead)
         P(9);
         if (pr && ith == 0 && c->ncalls <= ggml_sdot_moe_ctx::NH) c->hist[c->ncalls - 1] = (uint32_t) (t_last - t_call);
@@ -4112,6 +4138,7 @@ extern "C" struct ggml_sdot_moe_ctx * ggml_sdot_moe_ctx_new(int nth) {
     auto * c = new ggml_sdot_moe_ctx();
     c->nth = nth; c->G = sdot_groups(nth); c->gsz = nth / c->G;
     c->prof = getenv("GGML_MOE_PROF") && atoi(getenv("GGML_MOE_PROF")); c->ncalls = 0;
+    c->xg_n = ggml_xg_size(); c->xg_r = ggml_xg_rank();
     return c;
 }
 // per-phase time per call (tile-ownership path): mean, min, max over threads, and the thread with the max
@@ -4141,16 +4168,16 @@ extern "C" void ggml_sdot_moe_prof_print(struct ggml_sdot_moe_ctx * c) {
     if (!c->prof) return;
     if (c->ncalls == 0) { ggml_sdot_mixer_prof_print(c); return; }
     uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
-    static const char * nm[16] = { "quant x", "A2: router rows (of A)", "A: wait_all", "routing (top-k, weights)",
+    static const char * nm[18] = { "quant x", "A2: router rows (of A)", "A: wait_all", "routing (top-k, weights)",
                                    "B: routed gate/up quarter", "B: down prefetch", "B: wait_all", "C: quant h (8 + shexp)",
                                    "C: down + shexp down", "C: wait_all (end)",
                                    "hc: per-stream rms", "hc: down/inject matmul", "hc: wait_all", "hc: reduce + silu", "hc: up + gated mean",
-                                   "A1: shared gate/up (of A)" };
+                                   "A1: shared gate/up (of A)", "group: wait_all, send", "group: other nodes' parts" };
     printf("persistent per-phase time, us per call over %lld calls (%d threads, %d groups of %d; timer %.0f MHz)\n",
            (long long) c->ncalls, c->nth, c->G, c->gsz, f / 1e6);
     printf("  %-28s %8s %8s %8s  %s\n", "phase", "mean", "min", "max", "argmax thread (group)");
     double tot = 0;
-    for (int k = 0; k < 16; k++) {
+    for (int k = 0; k < 18; k++) {
         if (k >= 10 && c->pt[0].t[k] == 0) continue;   // no hc mix in these calls
         double sm = 0, mn = 1e30, mx = -1; int am = 0;
         for (int i = 0; i < c->nth; i++) {
