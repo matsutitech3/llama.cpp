@@ -181,3 +181,9 @@ each: 53.2 each, 12-16 GB per node. One node (q157): 85.4 against 77.9 tok/s at 
 a pause of ~0.29 s per stage each time the pool list crosses a multiple of 64 (every 256 tokens). Cause: the decode graph's work buffer
 reserved the prefill path's f32 K / V area (1.3 GiB at 256k, never used in decode), and a slightly larger graph doubled it. dec_area() needs
 ~1 MB. p032 dsP4w, q158 dsZz20.
+
+p032 (both fixes; averages of steps 16+): one user 65.6 tok/s at 128k, 58.4 at 256k (320 steps, slowest step per stage 6 ms: the pause is
+gone); first step 0.17 s instead of 0.48 / 0.67 s. **4 users with 256k each: 52.7 tok/s each, 211 in all: the target of ~50 tok/s per user
+at 256k holds with 4 users on 4 nodes.** 8 users with 128k each: 29.5 each, 236 in all. Per node 12-16 GB resident after context creation
+with 1M tokens of context in all. One node at 128k: 74.8 tok/s (q158; 67.5 at the start of the evening). A stage takes 4.0-4.5 ms per
+batch of one token and 7.2-8.3 ms for two: batching two sequences saves only ~10%. p033 dsP4x: where the second token's time goes.
