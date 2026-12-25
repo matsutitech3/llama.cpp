@@ -1,0 +1,46 @@
+== node fx07.cloud.r-ccs.riken.jp part dsP5c commit b8fc50e17 bench-xchg: send queue overflow; batch-nll: input changed by 1e-6 / 1e
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx07-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_00:55:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:28 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-e1-770a8b080-6b247445-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1053609 s ago)
+== stage: untimed load took 42 s
+   hosts fx07,fx08,fx09,fx10
+   XCHG 2 nodes,     64 bytes each      : p50   3.32  p90   4.24  p99   4.72 us
+   XCHG 2 nodes,     64 bytes each + sum: p50   3.53  p90   4.77  p99   5.27 us
+   XCHG 2 nodes,   1024 bytes each      : p50   3.59  p90   5.07  p99   5.42 us
+   XCHG 2 nodes,   1024 bytes each + sum: p50   3.97  p90   5.80  p99   6.36 us
+   XCHG 2 nodes,   2048 bytes each      : p50   3.76  p90   5.45  p99   5.83 us
+   XCHG 2 nodes,   2048 bytes each + sum: p50   4.31  p90   6.86  p99   7.25 us
+   XCHG 2 nodes,   4096 bytes each      : p50   4.25  p90   6.43  p99   6.81 us
+   XCHG 2 nodes,   4096 bytes each + sum: p50   4.86  p90   7.91  p99   8.26 us
+   XCHG 2 nodes,   8192 bytes each      : p50   4.84  p90   7.70  p99   8.00 us
+   XCHG 2 nodes,   8192 bytes each + sum: p50   7.60  p90   9.41  p99   9.76 us
+   XCHG 2 nodes,  16384 bytes each      : p50   5.98  p90   7.87  p99   8.21 us
+   XCHG 2 nodes,  16384 bytes each + sum: p50   7.55  p90  12.52  p99  12.98 us
+   XCHG 2 nodes,  32768 bytes each      : p50   7.94  p90  10.47  p99  13.37 us
+   XCHG 2 nodes,  32768 bytes each + sum: p50  11.11  p90  19.16  p99  20.87 us
+   XCHG 2 nodes,  65536 bytes each      : p50  10.59  p90  11.28  p99  12.24 us
+   XCHG 2 nodes,  65536 bytes each + sum: p50  16.47  p90  28.55  p99  28.94 us
+   XCHG 2 nodes, 262144 bytes each      : p50  28.74  p90  37.09  p99  40.25 us
+   XCHG 2 nodes, 262144 bytes each + sum: p50  64.36  p90  76.09  p99  77.02 us
+   XCHG 4 nodes,     64 bytes each      : p50   4.21  p90   4.49  p99   5.16 us
+   XCHG 4 nodes,     64 bytes each + sum: p50   4.50  p90   4.79  p99   5.52 us
+   XCHG 4 nodes,   1024 bytes each      : p50   4.51  p90   4.81  p99   5.47 us
+   XCHG 4 nodes,   1024 bytes each + sum: p50   5.23  p90   5.56  p99   6.25 us
+   XCHG 4 nodes,   2048 bytes each      : p50   4.83  p90   5.15  p99   5.81 us
+   XCHG 4 nodes,   2048 bytes each + sum: p50   5.97  p90   6.45  p99   7.17 us
+   XCHG 4 nodes,   4096 bytes each      : p50   5.40  p90   5.71  p99   6.38 us
+   XCHG 4 nodes,   4096 bytes each + sum: p50   7.02  p90   7.38  p99   8.18 us
+   XCHG 4 nodes,   8192 bytes each      : p50   6.69  p90   7.12  p99   7.84 us
+   XCHG 4 nodes,   8192 bytes each + sum: p50   8.84  p90   9.49  p99  10.25 us
+   XCHG 4 nodes,  16384 bytes each      : p50   9.44  p90  10.14  p99  10.84 us
+   XCHG 4 nodes,  16384 bytes each + sum: p50  12.70  p90  13.49  p99  14.47 us
+   XCHG 4 nodes,  32768 bytes each      : p50  14.50  p90  15.04  p99  15.89 us
+   XCHG 4 nodes,  32768 bytes each + sum: p50  23.45  p90  24.49  p99  25.74 us
+   XCHG 4 nodes,  65536 bytes each      : p50  22.89  p90  23.33  p99  24.30 us
+   XCHG 4 nodes,  65536 bytes each + sum: p50  35.04  p90  35.82  p99  37.80 us
+   XCHG 4 nodes, 262144 bytes each      : p50  72.51  p90  74.62  p99  76.09 us
+   XCHG 4 nodes, 262144 bytes each + sum: p50 119.06  p90 121.28  p99 124.12 us
+== done
