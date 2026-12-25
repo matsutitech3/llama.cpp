@@ -586,20 +586,24 @@ void llm_graph_input_rs::set_input_rep(const llama_memory_recurrent_context * mc
 
     const int64_t n_seqs = ubatch->n_seqs;
 
-    int32_t * reps = (int32_t *) rep_n->data;
-    int32_t * cols = (int32_t *) rep_cols->data;
+    // a graph whose nodes all read the pending tokens themselves has no reader for one of them: then it is not allocated
+    // (qwen4exp's merged mixer node takes rep_n only; the columns are read by the PLE conv, which a later pipeline stage has not)
+    int32_t * reps = rep_n->buffer    ? (int32_t *) rep_n->data    : nullptr;
+    int32_t * cols = rep_cols->buffer ? (int32_t *) rep_cols->data : nullptr;
 
-    GGML_ASSERT(ggml_backend_buffer_is_host(rep_n->buffer));
-    GGML_ASSERT(ggml_backend_buffer_is_host(rep_cols->buffer));
+    GGML_ASSERT(!reps || ggml_backend_buffer_is_host(rep_n->buffer));
+    GGML_ASSERT(!cols || ggml_backend_buffer_is_host(rep_cols->buffer));
 
     for (int64_t s = 0; s < n_seqs; ++s) {
         const int64_t n_rep = mctx->get_rs_rep(s);
         GGML_ASSERT(n_rep <= n_pend);
 
-        reps[s] = n_rep;
+        if (reps) {
+            reps[s] = n_rep;
+        }
 
         // the conv history is [window | pending]: the window after the kept tokens
-        for (int64_t c = 0; c < n_conv; ++c) {
+        for (int64_t c = 0; cols && c < n_conv; ++c) {
             cols[s*n_conv + c] = n_rep + c;
         }
     }
