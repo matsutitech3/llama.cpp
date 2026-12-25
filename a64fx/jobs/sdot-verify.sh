@@ -2612,6 +2612,39 @@ dsP4p|dsP4q)
     up g1 && timeout -s KILL 500 python3 $PT bench http://$H1:18080 $D/text 2048 $US | sed "s/^/   g1: /"; down g1
   fi
   rm -rf $D ;;
+dsP4w)
+  # dsP4v with the decode work area fixed (no 1.3 GiB buffer, no reallocation when the graph grows): 256k over 320 steps (crosses a graph
+  # change), first steps, then the production loads: 4 users with 256k each, 8 users with 128k each (2 per batch); memory per stage ~40 min
+  if [ -x $B/pipe-node ]; then
+    D=$HOME/dsp4w-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md src/*.cpp ggml/src/ggml-cpu/*.cpp common/*.cpp 2>/dev/null | head -c 1600000 > $D/p.txt
+    H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}; echo "   hosts $H"
+    cat > $D/st.py <<'PY'
+import re, sys
+from collections import defaultdict
+c = defaultdict(list); at = []
+for l in open(sys.argv[1], errors="replace"):
+    m = re.search(r"DSTEP stage (\d+) seq \d+ step (-?\d+): prep [\d.]+ compute ([\d.]+) out [\d.]+ at ([\d.]+)", l)
+    if m:
+        c[int(m[1])].append(float(m[3]))
+        if m[1] == "0" and " seq 0 " in l: at.append(float(m[4]))
+med = lambda v: sorted(v)[len(v) // 2] if v else 0
+for s in sorted(c):
+    v = c[s]; print("      stage %d compute ms: first 6: %s | steps 16+: p50 %.2f p90 %.2f max %.1f | sum of all %.0f" % (s, " ".join("%.1f" % x for x in v[:6]), med(v[16:]), sorted(v[16:])[int(.9 * len(v[16:]))] if len(v) > 17 else 0, max(v[16:] or [0]), sum(v)))
+p = [b - a for a, b in zip(at, at[1:])]
+if len(p) > 20: print("      step period ms: first 6: %s | steps 16+: p50 %.2f = %.1f tok/s, mean %.2f = %.1f tok/s" % (" ".join("%.1f" % x for x in p[:6]), med(p[16:]), 1000 / med(p[16:]), sum(p[16:]) / len(p[16:]), 1000 * len(p[16:]) / sum(p[16:])))
+PY
+    run() { local lab=$1 nn=$2 cu=$3 np=$4; shift 4; local w="-N $nn"; [ $nn = 1 ] && w="-N 1 -w $H1"
+      srun $w --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_LOG=2 "$@" bash -c 'export GGML_TL_FILE='$D'/tl$SLURM_PROCID.csv; exec timeout -s KILL 900 '"$B/pipe-node $M $cu $np ${GEN:-160} 48 1024 $D/p.txt" > $D/o 2> $D/e
+      local rc=$?; grep RESULT $D/o | sed "s/^/   $lab: /"; grep -q RESULT $D/o || { echo "   $lab: no result, exit $rc"; grep -v STEP $D/e | tail -n 5 | cut -c1-200 | sed 's/^/      err: /'; }
+      python3 $D/st.py $D/e; }
+    pr() { grep -h "DECODE_PROF one" $D/e | sed 's/.*one-token decodes/      host profile: decodes/' | cut -c1-230; }
+    mem() { grep "^MEM" $D/e | sort | sed 's/^/      /'; grep -h "work buffer allocated" $D/e | sort | uniq -c | tail -n 3 | cut -c1-120; }
+    run "128k, 4 stages" 4 10,21,32 131072 PIPE_SEQS=1
+    GEN=320 run "256k, 4 stages, 320 steps" 4 10,21,32 260000 PIPE_SEQS=1 GGML_ALLOC_LOG=1; mem
+    run "4 users 256k, 4 stages" 4 10,21,32 260000 PIPE_SEQS=4 PIPE_GROUPS=4; mem
+    run "8 users 128k, 4 stages" 4 10,21,32 131072 PIPE_SEQS=8 PIPE_GROUPS=4; mem
+    rm -rf $D
+  fi ;;
 dsP4v)
   # After dsP4u: steady decode 55 tok/s at 128k, 45 at 256k on 4 stages; at 256k a stage took 5.5 ms, its graph 4.0: the k-pool input lists
   # were rebuilt for the whole context per token and stage. Now kept across batches (LLAMA_KPOOL_CACHE=0: as before). 2k / 128k / 256k,
