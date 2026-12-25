@@ -1,0 +1,32 @@
+== node fx02.cloud.r-ccs.riken.jp part dsZz23 commit 9a95065 Server prompt cache: the last checkpoints go into the SSD files, device 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx02-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_20:48:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_09:18:29 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-1ac-770a8b080-6b247bc5-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 890393 s ago)
+== stage: untimed load took 43 s
+   chat 0 turn 1:       0 tokens reused,  65892 read in  128.51 s, decode  70.6 tok/s,  130.01 s in all
+   chat 1 turn 1:       0 tokens reused,   8703 read in   14.70 s, decode  83.7 tok/s,   17.31 s in all
+   first: ended after 3 s
+      srv  server_promp: prompt cache SSD tier: /tmp/satoshi.matsuoka/llama-stage/pcache-dszz23, limit 65536 MiB, persistent (kept across launches after disk_open)
+      srv     disk_open: prompt cache: SSD tier opened 0 entries (0 tokens, 0 MiB) from earlier launches; removed 0 interrupted writes, 0 damaged files; 0 files of another model or config left alo
+      srv   save_direct:  - prompt cache: 65987 tokens (1866.4 MiB) written straight to SSD, 1.20 s before the device is done (1866 MiB on SSD)
+      srv  evict_oldest:  - prompt cache: 8798 tokens (467.6 MiB) moved to SSD in 0.44 s (2334 MiB on SSD)
+      srv  ~server_prom: prompt cache: 1 RAM entries written to SSD at shutdown
+      MiB on SSD: 2335	/tmp/satoshi.matsuoka/llama-stage/pcache-dszz23
+   again: chat 0 turn 2:   65888 tokens reused,     30 read in    0.50 s, decode  76.5 tok/s,    3.96 s in all
+   again: chat 1 turn 2:    8699 tokens reused,     50 read in    0.34 s, decode  85.8 tok/s,    3.14 s in all
+   again: ended after 3 s
+      srv  server_promp: prompt cache SSD tier: /tmp/satoshi.matsuoka/llama-stage/pcache-dszz23, limit 65536 MiB, persistent (kept across launches after disk_open)
+      srv     disk_open: prompt cache: SSD tier opened 2 entries (74785 tokens, 2334 MiB) from earlier launches; removed 0 interrupted writes, 0 damaged files; 0 files of another model or config l
+      srv          load: slot 0: prompt cache restored 65987 tokens (1866.4 MiB) from SSD in 2.01 s
+      srv          load: slot 1: prompt cache restored 8798 tokens (467.6 MiB) from SSD in 0.45 s
+      srv   save_direct:  - prompt cache: 66013 tokens (1930.1 MiB) written straight to SSD, 0.88 s before the device is done (4264 MiB on SSD)
+      srv  evict_oldest:  - prompt cache: 8844 tokens (531.8 MiB) moved to SSD in 0.48 s (4796 MiB on SSD)
+      srv  ~server_prom: prompt cache: 1 RAM entries written to SSD at shutdown
+   no cache: chat 0 turn 2:       0 tokens reused,  65918 read in  109.29 s, decode  77.8 tok/s,  110.67 s in all
+   no cache: chat 1 turn 2:       0 tokens reused,   8749 read in   12.15 s, decode  87.9 tok/s,   13.39 s in all
+   nocache: ended after 2 s
+   chat 0: second answer the same for 78 of 434 characters
+   chat 1: second answer the same for 192 of 319 characters
+== done
