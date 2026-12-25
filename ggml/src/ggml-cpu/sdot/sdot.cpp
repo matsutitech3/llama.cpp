@@ -3609,7 +3609,7 @@ static bool item_prof() {
     return v;
 }
 #define ITB uint64_t it_ = ip ? tick() : 0
-#define ITE(k, i) do { if (ip) { const uint64_t e_ = tick(); const int i_ = (int) (i) < 15 ? (int) (i) : 15; g_itp[ith].t[k][i_] += e_ - it_; g_itp[ith].n[k][i_]++; it_ = e_; } } while (0)
+#define ITE(k, i) do { if (ip) { const uint64_t e_ = tick(); int i_ = (int) (i); if (i_ > 15) i_ = 15; g_itp[ith].t[k][i_] += e_ - it_; g_itp[ith].n[k][i_]++; it_ = e_; } } while (0)
 #define P(k) do { if (pr) { const uint64_t t_ = tick(); c->pt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
 
 static inline float dot_f32(const float * a, const float * b, int64_t n) {
