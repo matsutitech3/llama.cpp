@@ -68,7 +68,8 @@ static int run(int D, int H, int T, int NKV, int nth) {
 
 // LI-IND: keys read in place (f16 cache rows raw | pooled, the pooled half, rows picked by an index) vs the gathered form
 // (get_rows to f32, then the indexer): the scores must be identical bit for bit; with LI_BENCH_REPS, the time of each
-static int run_ind(int D, int H, int T, int NROWS, int NSEL, int nth) {
+// parts: the tokens are of different sequences, token t sees the t-th part of the keys only (a batch of users in the pipeline)
+static int run_ind(int D, int H, int T, int NROWS, int NSEL, int nth, bool parts = false) {
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
     ggml_init_params ip = { 16 << 20, nullptr, true };
     ggml_context * c = ggml_init(ip);
@@ -93,7 +94,7 @@ static int run_ind(int D, int H, int T, int NROWS, int NSEL, int nth) {
     for (int j = 0; j < NSEL; j++) idx[j] = (int32_t) ((j * 4 + 3 + (j % 7 == 0 ? 1 : 0)) % NROWS);
     std::vector<ggml_fp16_t> mk((size_t) NSEL * T);
     for (int t = 0; t < T; t++) for (int j = 0; j < NSEL; j++)
-        mk[(size_t) t * NSEL + j] = ggml_fp32_to_fp16(j > NSEL - T + t || j % 53 == 5 ? -INFINITY : 0.0f);
+        mk[(size_t) t * NSEL + j] = ggml_fp32_to_fp16((parts ? j < NSEL * t / T || j >= NSEL * (t + 1) / T - t : j > NSEL - T + t) || j % 53 == 5 ? -INFINITY : 0.0f);
     ggml_backend_tensor_set(q, qf.data(), 0, qf.size() * 4);
     ggml_backend_tensor_set(ks, kh.data(), 0, kh.size() * 2);
     ggml_backend_tensor_set(ix, idx.data(), 0, idx.size() * 4);
@@ -103,7 +104,7 @@ static int run_ind(int D, int H, int T, int NROWS, int NSEL, int nth) {
     std::vector<float> a((size_t) NSEL * T), b((size_t) NSEL * T);
     ggml_backend_tensor_get(o1, a.data(), 0, a.size() * 4); ggml_backend_tensor_get(o2, b.data(), 0, b.size() * 4);
     const bool same = memcmp(a.data(), b.data(), a.size() * 4) == 0;
-    printf("LI-IND D=%d H=%d T=%d rows=%d sel=%d nth=%d: %s\n", D, H, T, NROWS, NSEL, nth, same ? "identical to the gathered form" : "FAIL (differs)");
+    printf("LI-IND%s D=%d H=%d T=%d rows=%d sel=%d nth=%d: %s\n", parts ? " (sequences)" : "", D, H, T, NROWS, NSEL, nth, same ? "identical to the gathered form" : "FAIL (differs)");
     if (const char * e = getenv("LI_BENCH_REPS")) {
         const int reps = atoi(e);
         for (ggml_cgraph * g : { g1, g2 }) {
@@ -122,10 +123,10 @@ int main() {
     for (int nth : {1, 7, 48}) {
         bad += run(128, 32, 37, 300, nth); bad += run(128, 64, 20, 129, nth); bad += run(64, 16, 9, 70, nth);
         bad += run(128, 8, 33, 33, nth); bad += run(128, 40, 5, 517, nth);
-        bad += run_ind(128, 4, 1, 4000, 1000, nth); bad += run_ind(128, 4, 3, 4000, 517, nth); bad += run_ind(128, 8, 2, 3000, 700, nth); bad += run(128, 4, 1, 1000, nth); bad += run(128, 4, 3, 517, nth); bad += run(128, 4, 37, 300, nth); bad += run(128, 4, 64, 1000, nth); bad += run(128, 8, 20, 129, nth); bad += run(128, 2, 17, 70, nth);   // LI-TB
+        bad += run_ind(128, 4, 1, 4000, 1000, nth); bad += run_ind(128, 4, 3, 4000, 517, nth); bad += run_ind(128, 8, 2, 3000, 700, nth); bad += run_ind(128, 4, 2, 9000, 4000, nth, true); bad += run_ind(128, 4, 3, 9000, 2101, nth, true); bad += run_ind(128, 4, 8, 9000, 700, nth, true); bad += run(128, 4, 1, 1000, nth); bad += run(128, 4, 3, 517, nth); bad += run(128, 4, 37, 300, nth); bad += run(128, 4, 64, 1000, nth); bad += run(128, 8, 20, 129, nth); bad += run(128, 2, 17, 70, nth);   // LI-TB
         bad += run(128, 32, 1, 4100, nth); bad += run(128, 64, 2, 1000, nth); bad += run(128, 32, 1, 70, nth);   // decode: keys split
     }
-    if (getenv("LI_BENCH_REPS")) { run(128, 32, 1024, 2048, 48); run(128, 64, 1024, 2048, 48); run(128, 4, 1024, 8768, 48); run_ind(128, 4, 1, 131328, 32832, 48); }
+    if (getenv("LI_BENCH_REPS")) { run(128, 32, 1024, 2048, 48); run(128, 64, 1024, 2048, 48); run(128, 4, 1024, 8768, 48); run_ind(128, 4, 1, 131328, 32832, 48); run_ind(128, 4, 2, 262400, 65600, 48, true); }
     printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
     return bad != 0;
 }

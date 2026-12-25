@@ -2183,6 +2183,14 @@ PYEOF
     kill -TERM $spid; wait $spid 2>/dev/null
   done
   rm -rf $D ;;
+dsZz22)
+  # Several sequences per decode batch (p033): the delta-net engine for NS sequences (LLAMA_MIXER_MS, default 16; 1 = one sequence only, as
+  # before) and the indexer's visible key range split evenly (GGML_LI_VIS). (1) test-mixer / test-li at the model's shapes with timings;
+  # (2) one node, 1 / 2 / 4 / 8 users decoding together (llama-batched-bench, 512-token prompts), old and new                    ~25 min
+  GGML_SDOT_Q4=1 MIXER_BENCH=300 timeout -s KILL 600 $B/test-mixer 2>&1 | grep -E "NS=|MIXER_BENCH|ALL|FAIL" | cut -c1-150 | sed 's/^/   /'
+  LI_BENCH_REPS=200 timeout -s KILL 600 $B/test-li 2>&1 | grep -E "FAIL|ALL|LI_BENCH in-place" | cut -c1-150 | sed 's/^/   /'
+  for r in 1 2; do for e in "LLAMA_MIXER_MS=1 GGML_LI_VIS=0" "LLAMA_MIXER_MS=16 GGML_LI_VIS=1"; do echo "== batched decode, one node, $e"
+    env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $B/bin/llama-batched-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto -lm mlock -c 8192 -b 1024 -ub 1024 -npp 512 -ntg 128 -npl 1,2,4,8 2>&1 | grep -E "^\| *[0-9]" | awk -F'|' '{printf "   %2d users: decode %7.2f tok/s in all, %6.2f each; prompt %s tok/s\n", $4, $9, $9/$4, $7}'; done; done ;;
 dsZz21)
   # GGML_MOE_XPF1: the x records into L1 before phase B: items of B by order, then tg64 d0 x4 off / on                              ~15 min
   for e in GGML_MOE_XPF1=0 GGML_MOE_XPF1=1; do echo "== items $e"

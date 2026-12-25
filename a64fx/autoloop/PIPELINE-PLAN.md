@@ -187,3 +187,9 @@ gone); first step 0.17 s instead of 0.48 / 0.67 s. **4 users with 256k each: 52.
 at 256k holds with 4 users on 4 nodes.** 8 users with 128k each: 29.5 each, 236 in all. Per node 12-16 GB resident after context creation
 with 1M tokens of context in all. One node at 128k: 74.8 tok/s (q158; 67.5 at the start of the evening). A stage takes 4.0-4.5 ms per
 batch of one token and 7.2-8.3 ms for two: batching two sequences saves only ~10%. p033 dsP4x: where the second token's time goes.
+
+p033: a decode batch of 1 / 2 / 4 sequences takes 2.98 / 5.80 / 8.78 ms on stage 1 at 2k (graph of 130 / 298 / 298 nodes): with more than one
+sequence the delta-net layers left their engine for ~21 separate nodes each; and at 64k the indexer took 0.94 ms for two sequences (0.29 for
+one), half of it threads idle on the other sequence's masked keys. Now: the engine takes NS sequences (groups of 4, weight passes shared,
+states in place; bit-identical to one at a time in the emulator) and each token's visible keys are split evenly. q160 dsZz22, p034 dsP4y.
+q159: GGML_MOE_XPF1 97.93 against 97.77 tok/s: noise, stays off.
