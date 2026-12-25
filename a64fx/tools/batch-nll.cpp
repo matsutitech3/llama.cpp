@@ -28,7 +28,7 @@ int main(int argc, char ** argv) {
     llama_context_params cp = llama_context_default_params();
     cp.n_ctx = P * (np + ns + 16); cp.n_batch = cp.n_ubatch = 512; cp.n_threads = cp.n_threads_batch = th; cp.n_seq_max = P; cp.kv_unified = false;
     llama_context * ctx = llama_init_from_model(model, cp); if (!ctx) return 1;
-    // how far does a change of the input by 1e-6 or 1e-4 go, always one token per batch? The rotary base times 1 + eps
+    // how far does a change of the input in the last place go, always one token per batch? The rotary base times 1 + eps
     double base = 0; char key[128], val[128];
     for (int i = 0; i < llama_model_meta_count(model); i++) if (llama_model_meta_key_by_index(model, i, key, sizeof key) > 0 && strstr(key, ".rope.freq_base") && !strstr(key, "swa") && llama_model_meta_val_str_by_index(model, i, val, sizeof val) > 0) base = atof(val);
     printf("rotary base %g\n", base);
@@ -42,7 +42,8 @@ int main(int argc, char ** argv) {
     std::vector<double> ref; std::vector<int> top_ref; std::vector<std::pair<int, std::vector<double>>> all;
     std::vector<std::vector<float>> first_l;   // all logits of the first forced step, per run
    
-    for (int mm : { 1, 1, 2, 4, 8, -6, -4 }) {   // 1 twice: the run to run difference; -6, -4: one per batch, the base times 1 + 1e-6, 1 + 1e-4
+    for (int mm : { 1, 1, 2, 4, 8, -5, -4 }) {   // 1 twice: the run to run difference; -5, -4: one per batch, the base times 1 + 1e-5, 1 + 1e-4
+                                               // (1e-5 moves the float factor between the rotary frequencies by about one unit in the last place, 1e-6 not at all)
         const int m = std::max(1, mm);
         if (mm < 0) {
             if (base == 0) break;
@@ -70,7 +71,7 @@ int main(int argc, char ** argv) {
         for (size_t i = 0; i < lp.size(); i++) { nll -= lp[i]; const double x = lp[i] - ref[i]; d += x; d2 += x * x; same += top[i] == top_ref[i]; }
         const double n = (double) lp.size(), md = d / n, se = std::sqrt(std::max(0.0, d2 / n - md * md) / n);
         printf("NLL %d per batch%s: %.5f per token, difference to 1 per batch %+.5f +- %.5f (standard error), rms %.4f, same first choice %.2f%%\n",
-               m, first ? "" : mm == -6 ? ", input changed by 1e-6" : mm == -4 ? ", input changed by 1e-4" : m == 1 ? " again" : "", nll / n, -md, se, std::sqrt(d2 / n), 100.0 * same / n);
+               m, first ? "" : mm == -5 ? ", rotary base times 1 + 1e-5" : mm == -4 ? ", rotary base times 1 + 1e-4" : m == 1 ? " again" : "", nll / n, -md, se, std::sqrt(d2 / n), 100.0 * same / n);
         fflush(stdout);
         all.push_back({ mm, lp });
     }
