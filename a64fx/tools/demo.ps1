@@ -64,7 +64,7 @@ try {
   $env:OPENAI_API_KEY = $Key      # passed by name, so the key is not on a command line
   $run = @('run', '-d', '--name', $Name, '-p', "127.0.0.1:${WebPort}:8080", '--add-host=host.docker.internal:host-gateway',
     '-v', "${Name}:/app/backend/data", '-e', 'OPENAI_API_KEY', '-e', "OPENAI_API_BASE_URL=http://host.docker.internal:$LocalPort/v1",
-    '-e', 'WEBUI_AUTH=False', '-e', 'ENABLE_PERSISTENT_CONFIG=False', '-e', 'ENABLE_OLLAMA_API=False', '-e', 'DEFAULT_MODELS=qwen4-35b-a3b',
+    '-e', 'OFFLINE_MODE=True', '-e', 'RAG_EMBEDDING_ENGINE=openai', '-e', 'BYPASS_EMBEDDING_AND_RETRIEVAL=True', '-e', 'WEBUI_AUTH=False', '-e', 'ENABLE_PERSISTENT_CONFIG=False', '-e', 'ENABLE_OLLAMA_API=False', '-e', 'DEFAULT_MODELS=qwen4-35b-a3b',
     '-e', 'ENABLE_TITLE_GENERATION=False', '-e', 'ENABLE_TAGS_GENERATION=False', '-e', 'ENABLE_FOLLOW_UP_GENERATION=False',
     '-e', 'ENABLE_AUTOCOMPLETE_GENERATION=False', $Image)
   & docker @run | Out-Null
