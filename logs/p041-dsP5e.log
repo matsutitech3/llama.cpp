@@ -1,0 +1,32 @@
+== node fx00.cloud.r-ccs.riken.jp part dsP5e commit b8fc50e17 bench-xchg: send queue overflow; batch-nll: input changed by 1e-6 / 1e
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 371G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1087166 s ago)
+== stage: untimed load took 42 s
+   rotary base 1e+07
+   NLL 1 per batch: 1.64554 per token, difference to 1 per batch -0.00000 +- 0.00000 (standard error), rms 0.0000, same first choice 100.00%
+   NLL 1 per batch again: 1.64554 per token, difference to 1 per batch -0.00000 +- 0.00000 (standard error), rms 0.0000, same first choice 100.00%
+   NLL 2 per batch: 1.64846 per token, difference to 1 per batch +0.00292 +- 0.00502 (standard error), rms 0.2271, same first choice 95.61%
+   NLL 4 per batch: 1.64910 per token, difference to 1 per batch +0.00356 +- 0.00506 (standard error), rms 0.2292, same first choice 95.75%
+   NLL 8 per batch: 1.64763 per token, difference to 1 per batch +0.00209 +- 0.00499 (standard error), rms 0.2259, same first choice 95.61%
+   NLL 1 per batch, input changed by 1e-6: 1.64554 per token, difference to 1 per batch -0.00000 +- 0.00000 (standard error), rms 0.0000, same first choice 100.00%
+   NLL 1 per batch, input changed by 1e-4: 1.64920 per token, difference to 1 per batch +0.00366 +- 0.00541 (standard error), rms 0.2447, same first choice 95.17%
+   PAIR 1 and 2 per batch: rms log p difference at step 0 / 1-15 / 16-127 / 128+: 0.0733 0.1784 0.2205 0.2385; logits of step 0: relative rms 5.64e-02
+   PAIR 1 and 4 per batch: rms log p difference at step 0 / 1-15 / 16-127 / 128+: 0.0682 0.1806 0.2259 0.2378; logits of step 0: relative rms 5.48e-02
+   PAIR 1 and 8 per batch: rms log p difference at step 0 / 1-15 / 16-127 / 128+: 0.1217 0.1433 0.2334 0.2278; logits of step 0: relative rms 7.51e-02
+   PAIR 1 and -6 per batch: rms log p difference at step 0 / 1-15 / 16-127 / 128+: 0.0000 0.0000 0.0000 0.0000; logits of step 0: relative rms 0.00e+00
+   PAIR 1 and -4 per batch: rms log p difference at step 0 / 1-15 / 16-127 / 128+: 0.0880 0.2077 0.2751 0.2201; logits of step 0: relative rms 1.83e-01
+   PAIR 2 and 4 per batch: rms log p difference at step 0 / 1-15 / 16-127 / 128+: 0.0361 0.0877 0.1163 0.1248; logits of step 0: relative rms 5.68e-02
+   PAIR 2 and 8 per batch: rms log p difference at step 0 / 1-15 / 16-127 / 128+: 0.1805 0.2075 0.2180 0.2571; logits of step 0: relative rms 6.83e-02
+   PAIR 2 and -6 per batch: rms log p difference at step 0 / 1-15 / 16-127 / 128+: 0.0733 0.1784 0.2205 0.2385; logits of step 0: relative rms 5.65e-02
+   PAIR 2 and -4 per batch: rms log p difference at step 0 / 1-15 / 16-127 / 128+: 0.1216 0.2119 0.2392 0.2406; logits of step 0: relative rms 1.83e-01
+   PAIR 4 and 8 per batch: rms log p difference at step 0 / 1-15 / 16-127 / 128+: 0.1800 0.2055 0.2179 0.2453; logits of step 0: relative rms 7.94e-02
+   PAIR 4 and -6 per batch: rms log p difference at step 0 / 1-15 / 16-127 / 128+: 0.0682 0.1806 0.2259 0.2378; logits of step 0: relative rms 5.49e-02
+   PAIR 4 and -4 per batch: rms log p difference at step 0 / 1-15 / 16-127 / 128+: 0.1192 0.2088 0.2359 0.2299; logits of step 0: relative rms 1.87e-01
+   PAIR 8 and -6 per batch: rms log p difference at step 0 / 1-15 / 16-127 / 128+: 0.1217 0.1433 0.2334 0.2278; logits of step 0: relative rms 7.47e-02
+   PAIR 8 and -4 per batch: rms log p difference at step 0 / 1-15 / 16-127 / 128+: 0.0870 0.2600 0.2414 0.2397; logits of step 0: relative rms 1.81e-01
+   PAIR -6 and -4 per batch: rms log p difference at step 0 / 1-15 / 16-127 / 128+: 0.0880 0.2077 0.2751 0.2201; logits of step 0: relative rms 1.83e-01
+== done
