@@ -1,10 +1,9 @@
-time    2026-12-25 12:18:12
+time    2026-12-25 12:24:20
 host    login2
 head    2d4f401
 pipe    1e9e701
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
-    552935 qc-pro600             oz25-dev  R      14:25  2026-12-25T12:03:47 qc-pro6000-00
 booked job 551660
 booked job 551811
 booked job 551914
