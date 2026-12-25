@@ -2612,6 +2612,39 @@ dsP4p|dsP4q)
     up g1 && timeout -s KILL 500 python3 $PT bench http://$H1:18080 $D/text 2048 $US | sed "s/^/   g1: /"; down g1
   fi
   rm -rf $D ;;
+dsP4u)
+  # dsP4s: decode after a 128k / 256k prompt averaged 25 / 32 ms per step over 64 steps, one node 51 ms at 128k where llama-bench has ~16.
+  # Per step: the first steps against the steady rate, per stage, and the timeline of a steady step; cuts 10,21,32                ~25 min
+  if [ -x $B/pipe-node ]; then
+    D=$HOME/dsp4u-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md src/*.cpp ggml/src/ggml-cpu/*.cpp common/*.cpp 2>/dev/null | head -c 1600000 > $D/p.txt
+    H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}; echo "   hosts $H"
+    cat > $D/st.py <<'PY'
+import re, sys
+from collections import defaultdict
+c = defaultdict(list); at = []
+for l in open(sys.argv[1], errors="replace"):
+    m = re.search(r"DSTEP stage (\d+) seq \d+ step (-?\d+): prep [\d.]+ compute ([\d.]+) out [\d.]+ at ([\d.]+)", l)
+    if m:
+        c[int(m[1])].append(float(m[3]))
+        if m[1] == "0": at.append(float(m[4]))
+med = lambda v: sorted(v)[len(v) // 2] if v else 0
+for s in sorted(c):
+    v = c[s]; print("      stage %d compute ms: first 6: %s | steps 16+: p50 %.2f p90 %.2f max %.1f | sum of all %.0f" % (s, " ".join("%.1f" % x for x in v[:6]), med(v[16:]), sorted(v[16:])[int(.9 * len(v[16:]))] if len(v) > 17 else 0, max(v[16:] or [0]), sum(v)))
+p = [b - a for a, b in zip(at, at[1:])]
+if len(p) > 20: print("      step period ms: first 6: %s | steps 16+: p50 %.2f = %.1f tok/s, mean %.2f = %.1f tok/s" % (" ".join("%.1f" % x for x in p[:6]), med(p[16:]), 1000 / med(p[16:]), sum(p[16:]) / len(p[16:]), 1000 * len(p[16:]) / sum(p[16:])))
+PY
+    run() { local lab=$1 nn=$2 cu=$3 np=$4; shift 4; local w="-N $nn"; [ $nn = 1 ] && w="-N 1 -w $H1"
+      srun $w --ntasks-per-node=1 env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_LOG=2 "$@" bash -c 'export GGML_TL_FILE='$D'/tl$SLURM_PROCID.csv; exec timeout -s KILL 900 '"$B/pipe-node $M $cu $np 160 48 1024 $D/p.txt" > $D/o 2> $D/e
+      local rc=$?; grep RESULT $D/o | sed "s/^/   $lab: /"; grep -q RESULT $D/o || { echo "   $lab: no result, exit $rc"; grep -v STEP $D/e | tail -n 5 | cut -c1-200 | sed 's/^/      err: /'; }
+      python3 $D/st.py $D/e; }
+    run "2k, 4 stages" 4 10,21,32 2048 PIPE_SEQS=1
+    run "128k, 4 stages" 4 10,21,32 131072 PIPE_SEQS=1 GGML_TL=220
+    echo "== timeline of a steady step at 128k, stage 1"; python3 a64fx/tools/tl-analyze.py tl $D/tl1.csv 2>&1 | head -n 20 | sed 's/^/   /'; rm -f $D/tl*
+    run "256k, 4 stages" 4 10,21,32 260000 PIPE_SEQS=1 GGML_TL=340
+    for s in 1 3; do echo "== timeline of a steady step at 256k, stage $s"; python3 a64fx/tools/tl-analyze.py tl $D/tl$s.csv 2>&1 | head -n 20 | sed 's/^/   /'; done
+    run "128k, one node" 1 - 131072 PIPE_SEQS=1
+    rm -rf $D
+  fi ;;
 dsP4t)
   # p026 / p027: requests sent at once differ between one node and the pipeline in some cases. Is that the pipeline or the batch mix?
   # One node (@1) runs the same request list twice on fresh servers: the same kind of difference must then show between its own runs  ~15 min
