@@ -1,0 +1,94 @@
+== node fx00.cloud.r-ccs.riken.jp part dsP4u commit 96a1d7cf8 dsP4u@4: decode steps after 128k / 256k prompts, first steps apart
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 371G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1052559 s ago)
+== stage: untimed load took 42 s
+   hosts fx00,fx23,fx25,fx28
+   2k, 4 stages: RESULT stages 4, sequences 1 in 1 groups: prefill 2048 tokens 2087.0 ms (981.3 tok/s, end to end), decode 13.96 ms per step, 71.7 tok/s over the 1 sequences (160 steps)
+      stage 0 compute ms: first 6: 39.8 3.1 3.2 3.2 3.6 3.1 | steps 16+: p50 3.20 p90 3.44 max 3.6 | sum of all 547
+      stage 1 compute ms: first 6: 42.8 3.1 3.2 2.9 3.0 3.2 | steps 16+: p50 3.17 p90 3.29 max 7.0 | sum of all 545
+      stage 2 compute ms: first 6: 42.4 3.1 3.2 3.0 3.1 2.9 | steps 16+: p50 3.15 p90 3.25 max 3.3 | sum of all 537
+      stage 3 compute ms: first 6: 31.8 3.2 3.1 3.4 3.1 3.4 | steps 16+: p50 3.26 p90 3.38 max 3.5 | sum of all 546
+      step period ms: first 6: 157.9 12.8 13.0 12.8 13.2 13.0 | steps 16+: p50 13.04 = 76.7 tok/s, mean 13.05 = 76.6 tok/s
+   128k, 4 stages: RESULT stages 4, sequences 1 in 1 groups: prefill 131072 tokens 68739.0 ms (1906.8 tok/s, end to end), decode 21.67 ms per step, 46.2 tok/s over the 1 sequences (160 steps)
+      stage 0 compute ms: first 6: 117.6 4.5 4.5 4.4 4.5 4.7 | steps 16+: p50 4.33 p90 4.65 max 36.2 | sum of all 842
+      stage 1 compute ms: first 6: 122.1 4.5 4.5 4.4 4.6 4.5 | steps 16+: p50 4.51 p90 4.75 max 39.1 | sum of all 876
+      stage 2 compute ms: first 6: 121.8 4.4 4.3 4.3 4.4 4.4 | steps 16+: p50 4.37 p90 4.60 max 39.2 | sum of all 857
+      stage 3 compute ms: first 6: 111.6 4.3 4.3 4.4 4.4 4.3 | steps 16+: p50 4.34 p90 4.58 max 31.4 | sum of all 835
+      step period ms: first 6: 474.2 18.0 17.9 17.8 18.3 18.3 | steps 16+: p50 18.03 = 55.5 tok/s, mean 18.92 = 52.9 tok/s
+== timeline of a steady step at 128k, stage 1
+   == timeline: 130 nodes executed, 48 threads, graph wall 3.758 ms
+      useful (perfectly balanced work)    3.024 ms   80.5%
+      imbalance (slowest - mean work)     0.351 ms    9.3%
+      sync (barrier, skew, dispatch)      0.383 ms   10.2%
+   
+   == by op (sorted by span)
+      op                                   nodes   span_ms  useful_ms  imbal_ms   sync_ms  us/node  avg_active
+      CUSTOM                                   22     1.793      1.671     0.070     0.052    81.49      48.0
+      LIGHTNING_INDEXER                         3     0.514      0.482     0.021     0.011   171.49      48.0
+      FLASH_ATTN_EXT                            3     0.268      0.247     0.015     0.006    89.28      48.0
+      MUL_MAT[bf16]                             6     0.244      0.166     0.054     0.024    40.72      48.0
+      TOP_K                                     3     0.233      0.222     0.005     0.005    77.54      48.0
+      MUL_MAT[q4_g64]                          12     0.226      0.165     0.028     0.032    18.82      48.0
+      ROPE                                     12     0.112      0.019     0.043     0.050     9.30      48.0
+      RMS_NORM|fused                           12     0.060      0.006     0.013     0.041     4.97      47.2
+      SET_ROWS|tiny                            12     0.052      0.001     0.016     0.035     4.32       1.0
+      TOP_K_MASK                                3     0.041      0.026     0.010     0.005    13.71      48.0
+      FILL                                      3     0.037      0.002     0.030     0.005    12.43      48.0
+      CONT|tiny                                 6     0.031      0.001     0.011     0.020     5.22       1.5
+      ADD|tiny                                  9     0.027      0.001     0.008     0.018     3.04       1.0
+   256k, 4 stages: RESULT stages 4, sequences 1 in 1 groups: prefill 260000 tokens 153466.9 ms (1694.2 tok/s, end to end), decode 34.69 ms per step, 28.8 tok/s over the 1 sequences (160 steps)
+      stage 0 compute ms: first 6: 171.8 6.0 5.4 5.6 5.5 5.7 | steps 16+: p50 5.40 p90 5.79 max 262.0 | sum of all 1320
+      stage 1 compute ms: first 6: 173.4 5.6 5.5 5.4 5.5 5.5 | steps 16+: p50 5.53 p90 5.97 max 358.4 | sum of all 1456
+      stage 2 compute ms: first 6: 176.0 5.9 5.5 5.4 5.5 5.5 | steps 16+: p50 5.54 p90 5.71 max 298.4 | sum of all 1392
+      stage 3 compute ms: first 6: 162.6 5.3 5.2 5.2 5.4 5.4 | steps 16+: p50 5.28 p90 5.73 max 291.4 | sum of all 1326
+      step period ms: first 6: 685.0 23.3 22.0 21.9 22.4 22.5 | steps 16+: p50 22.13 = 45.2 tok/s, mean 31.53 = 31.7 tok/s
+== timeline of a steady step at 256k, stage 1
+   == timeline: 130 nodes executed, 48 threads, graph wall 4.039 ms
+      useful (perfectly balanced work)    3.315 ms   82.1%
+      imbalance (slowest - mean work)     0.368 ms    9.1%
+      sync (barrier, skew, dispatch)      0.356 ms    8.8%
+   
+   == by op (sorted by span)
+      op                                   nodes   span_ms  useful_ms  imbal_ms   sync_ms  us/node  avg_active
+      CUSTOM                                   22     1.728      1.617     0.061     0.050    78.57      48.0
+      LIGHTNING_INDEXER                         3     0.963      0.923     0.034     0.006   321.02      48.0
+      FLASH_ATTN_EXT                            3     0.274      0.253     0.014     0.007    91.50      48.0
+      MUL_MAT[bf16]                             6     0.229      0.165     0.040     0.024    38.24      48.0
+      MUL_MAT[q4_g64]                          12     0.222      0.164     0.028     0.029    18.46      48.0
+      TOP_K                                     3     0.134      0.122     0.005     0.006    44.52      48.0
+      ROPE                                     12     0.095      0.018     0.039     0.038     7.90      48.0
+      FILL                                      3     0.068      0.002     0.060     0.006    22.80      48.0
+      RMS_NORM|fused                           12     0.060      0.006     0.016     0.038     4.97      46.9
+      SET_ROWS|tiny                            12     0.049      0.001     0.016     0.031     4.09       1.0
+      TOP_K_MASK                                3     0.039      0.026     0.008     0.005    12.87      48.0
+      CONT|tiny                                 6     0.033      0.001     0.010     0.022     5.51       3.3
+      FILL|tiny                                 6     0.027      0.001     0.005     0.021     4.52       8.7
+== timeline of a steady step at 256k, stage 3
+   == timeline: 102 nodes executed, 48 threads, graph wall 3.742 ms
+      useful (perfectly balanced work)    3.100 ms   82.9%
+      imbalance (slowest - mean work)     0.355 ms    9.5%
+      sync (barrier, skew, dispatch)      0.287 ms    7.7%
+   
+   == by op (sorted by span)
+      op                                   nodes   span_ms  useful_ms  imbal_ms   sync_ms  us/node  avg_active
+      CUSTOM                                   16     1.274      1.191     0.042     0.041    79.65      48.0
+      MUL_MAT[q6_K]                             1     0.728      0.692     0.038    -0.002   727.86      48.0
+      LIGHTNING_INDEXER                         2     0.652      0.616     0.029     0.007   326.21      48.0
+      MUL_MAT[bf16]                             4     0.235      0.161     0.060     0.015    58.69      48.0
+      FLASH_ATTN_EXT                            2     0.185      0.171     0.010     0.004    92.62      48.0
+      MUL_MAT[q4_g64]                           9     0.168      0.121     0.018     0.030    18.63      48.0
+      TOP_K                                     2     0.092      0.085     0.003     0.004    46.21      48.0
+      ROPE                                      8     0.071      0.013     0.032     0.026     8.93      48.0
+      FILL                                      2     0.051      0.002     0.042     0.008    25.66      48.0
+      RMS_NORM|fused                            9     0.047      0.005     0.012     0.030     5.17      47.9
+      SET_ROWS|tiny                             8     0.037      0.001     0.013     0.023     4.58       1.0
+      CONT|tiny                                 5     0.030      0.001     0.008     0.020     5.93       3.6
+      TOP_K_MASK                                2     0.027      0.018     0.006     0.003    13.28      48.0
+   128k, one node: RESULT stages 1, sequences 1 in 1 groups: prefill 131072 tokens 229394.7 ms (571.4 tok/s, end to end), decode 15.89 ms per step, 62.9 tok/s over the 1 sequences (160 steps)
+      stage 0 compute ms: first 6: 239.0 14.7 14.2 14.6 14.2 14.5 | steps 16+: p50 14.32 p90 14.58 max 14.9 | sum of all 2516
+      step period ms: first 6: 239.2 14.8 14.4 14.8 14.4 14.6 | steps 16+: p50 14.49 = 69.0 tok/s, mean 14.48 = 69.1 tok/s
+== done
