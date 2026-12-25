@@ -193,3 +193,16 @@ sequence the delta-net layers left their engine for ~21 separate nodes each; and
 one), half of it threads idle on the other sequence's masked keys. Now: the engine takes NS sequences (groups of 4, weight passes shared,
 states in place; bit-identical to one at a time in the emulator) and each token's visible keys are split evenly. q160 dsZz22, p034 dsP4y.
 q159: GGML_MOE_XPF1 97.93 against 97.77 tok/s: noise, stays off.
+
+q160 / p034 (several sequences per batch): the engine is identical to one sequence at a time at the model's shapes (2, 3, 4, 6 sequences; 1, 12,
+48 threads). One node, 512-token prompts: 1 / 2 / 4 / 8 users 85.8 / 60.9 / 39.8 / 22.1 tok/s each (before 84.5 / 50.0 / 32.9 / 20.1).
+4 nodes, cuts 10,21,32, steps 16+: 2k context 8 users 49.6 each (41.4), 16 users 32.1 each (26.6); 128k 8 users 37.7 each (29.5);
+**192k, 8 users: 33.4 each, 267 in all, 15-21 GB resident per node** (1.57M tokens of context). Greedy tokens of a batch part from one at a time
+at near ties (before and after); p037 dsP5b measures the log probability instead.
+
+Step (d), written: every stage keeps its part of a cached prompt on its own SSD (LLAMA_CACHE_DISK, server-pipe.cpp stage_files), named by the id
+that stage 0's file carries. Prefix matching stays on stage 0. All stages restore at once (messages 19, 15); a dropped entry is dropped
+everywhere (17); at launch the stages agree on the entries that are whole (18), the rest is removed; a missing or damaged part means a
+new prefill. Device writes run in the background. New for one node too: the last 4 checkpoints go into the file, so a chat whose template drops earlier
+reasoning goes on from the SSD (before: a new prefill). Checked on the tiny model (a64fx/tools/pipe-cache-test.py): relaunch, a file deleted,
+one damaged, all stages killed, chat continuation. p035 dsP4z on the real model; p036 dsP5a: timeline of a batch of 2 and 4.
