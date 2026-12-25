@@ -2183,6 +2183,14 @@ PYEOF
     kill -TERM $spid; wait $spid 2>/dev/null
   done
   rm -rf $D ;;
+dsZz18)
+  # dsZz17: the expert kernel is not the problem: 21 / 23 / 31 cycles per line from L1 / L2 / HBM at 48 threads, no prefetch policy better by
+  # more than 6%; phase B takes ~60 (HBM) / ~51 (oracle, L2). Time per item inside the phases, by order: the first item (cold start), the
+  # shared counters, short tiles? defaults / oracle 27 (weights in L2) / static split; then bench-tok1 with a pool past the TLB reach (HBM
+  # 256 MB per CMG thread share is not possible for all: 4 threads x 1.5 GB)                                                  ~12 min
+  for e in GGML_X=0 GGML_ORACLE=27 GGML_MOE_BSTEAL=0; do echo "== items ${e/GGML_X=0/defaults}"
+    env $e GGML_ITEM_PROF=1 GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 1 2>&1 | grep -E "^ITEM|^ +(B|C|hc)[: ]|per call \(thread 0" | cut -c1-220 | sed 's/^/   /'; done
+  echo "== tile pairs from a large pool"; BT1_HBM_ONLY=1 timeout -s KILL 600 $B/bench-tok1 48 400 2>&1 | grep -E "==|engine now|no software|next pair" | cut -c1-240 | sed 's/^/   /' ;;
 dsZz17)
   # dsZz15 (folded oracle): with all engine weights in L2, FFN half 101 -> 90 us, mixer 79 -> 72 us, tg 98.2 -> 104.2 tok/s: a perfect
   # prefetch into L2 gains only ~6%. Phase B (gate/up of 8 experts, ~175 KB weights + 22 KB scales per thread = 770 lines) still takes

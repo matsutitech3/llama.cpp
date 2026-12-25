@@ -54,7 +54,7 @@ int main(int argc, char ** argv) {
                             "L2 16 + L1 8", "L2 16 into next pair", "L2 16 + L1 4, next pair", "L2 32 + L1 4, next pair", "L1 4, next pair", "L1 8, next pair", "as 9, L2 keep" };
     const size_t PW = (size_t) nb * 256, PS = (size_t) nb * 32, PAIR = 2 * (PW + PS);   // 2 x (16 KB weights + 2 KB scales)
     const double lines = 2.0 * (nb + nb / 8);
-    for (int nth : { 1, nmax }) for (int lv = 0; lv < 3; lv++) {
+    for (int nth : { 1, nmax }) for (int lv = getenv("BT1_HBM_ONLY") ? 2 : 0; lv < 3; lv++) {
         const int np = lv == 0 ? 1 : lv == 1 ? 12 : (int) ((size_t) mb * 1024 * 1024 / PAIR);   // L2: 12 pairs = 432 KB per thread, 5.2 MB per CMG
         const int reps = lv == 0 ? 20000 : lv == 1 ? 1000 : 3;
         printf("== %s: %d tile pairs per thread (%.1f MB), %d thread(s)\n", lv == 0 ? "L1" : lv == 1 ? "L2" : "HBM", np, np * PAIR / 1048576.0, nth); fflush(stdout);
@@ -87,7 +87,7 @@ int main(int argc, char ** argv) {
         for (auto & t : th) t.join();
         for (int m = 0; m < 14; m++) {
             double mean = 0, mx = 0; for (int i = 0; i < nth; i++) { const double v = ns[(size_t) i * 14 + m]; mean += v / nth; mx = std::max(mx, v); }
-            printf("   %-26s %6.1f cycles/line mean, %6.1f slowest | %6.0f GB/s", mn[m], mean * 1.8 / lines, mx * 1.8 / lines, nth * lines * 256 / mean);
+            printf("   %-26s %6.1f cycles/line mean, %6.1f slowest | %6.0f GB/s", mn[m], mean * 2.0 / lines, mx * 2.0 / lines, nth * lines * 256 / mean);
             if (ok[m]) { const double n = (double) reps * np * lines; printf(" | thread 0: cyc/line %5.1f inst/line %5.1f", pm[m][0][0] / n, pm[m][0][1] / n);
                 for (int gi = 0; gi < 2; gi++) for (int e = gi ? 1 : 2; e < 6; e++) if (pm[m][gi][e] >= 0) printf(" %s %.0f%%", g_ev[gi][e].name, 100 * pm[m][gi][e] / pm[m][gi][0]); }
             printf("\n");

@@ -3584,6 +3584,32 @@ static inline bool moe_prof_live() {
     static thread_local long n = 0;
     return ++n > skip;
 }
+// GGML_ITEM_PROF=1 (with GGML_MOE_PROF=1): time per work item inside the phases, by kind and by order within the call, all threads.
+// dsZz17: the expert kernel alone runs a 256 B line in 21 / 23 / 31 cycles (L1 / L2 / HBM, 48 threads); phase B takes ~60
+struct alignas(256) itprof { uint64_t t[10][16], n[10][16]; };
+static itprof g_itp[256];
+static bool item_prof() {
+    static const bool v = [] {
+        const char * e = getenv("GGML_ITEM_PROF"); if (!e || !atoi(e)) return false;
+        atexit([] {
+            static const char * nm[10] = { "B: tile pair (kernel + swiglu + store)", "B: counter, own CMG", "B: counter, other CMGs", "C: down tiles of an expert", "C: shared expert's down tiles",
+                                           "hc: x norm + quantize (CMG share)", "hc: wait after quantize", "hc: down segment kernel", "hc: up kernel", "hc: up combine (x, gw, sigmoid)" };
+            uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
+            fprintf(stderr, "ITEM_PROF: mean us per item by order in the call (all threads; count relative to the first), then the sum per call\n");
+            for (int k = 0; k < 10; k++) {
+                uint64_t t[16] = {}, n[16] = {}; for (auto & p : g_itp) for (int i = 0; i < 16; i++) { t[i] += p.t[k][i]; n[i] += p.n[k][i]; }
+                if (!n[0]) continue;
+                double sum = 0; fprintf(stderr, "ITEM %-40s", nm[k]);
+                for (int i = 0; i < 16; i++) if (n[i]) { const double u = t[i] * 1e6 / f / n[i], w = (double) n[i] / n[0]; sum += u * w; if (w > 0.995) fprintf(stderr, " %.2f", u); else fprintf(stderr, " %.2f(%.0f%%)", u, 100 * w); }
+                fprintf(stderr, " | %.2f\n", sum);
+            }
+        });
+        return true;
+    }();
+    return v;
+}
+#define ITB uint64_t it_ = ip ? tick() : 0
+#define ITE(k, i) do { if (ip) { const uint64_t e_ = tick(); const int i_ = (int) (i) < 15 ? (int) (i) : 15; g_itp[ith].t[k][i_] += e_ - it_; g_itp[ith].n[k][i_]++; it_ = e_; } } while (0)
 #define P(k) do { if (pr) { const uint64_t t_ = tick(); c->pt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
 
 static inline float dot_f32(const float * a, const float * b, int64_t n) {
@@ -3889,12 +3915,14 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
             // group 23.7 / 20.8 / 18.3 / 23.9 us (static, tiles 100% local), the fast groups then waited 11-14 us
             static const int bsteal = [] { const char * e = getenv("GGML_MOE_BSTEAL"); const int v = e ? atoi(e) : 40; return v < 0 ? 0 : v > 100 ? 100 : v; }();
             const int64_t qn = ghi - glo, W = (int64_t) nu * qn;
+            const bool ip = pr && item_prof(); int nit = 0; ITB;
             auto item = [&](int64_t lo_g, int64_t qn_g, int64_t i) {
                 const int s = (int) (i / qn_g); const int64_t rt = lo_g + i % qn_g;
                 wmat mg, mu; gate_up_of(L, sel[s], mg, mu);
                 v_f32 ag, au;
                 kern_pair<PFD, MD>(mg.wq, mg.ws, mu.wq, mu.ws, (int) rt, xr, nbx, 0, nbx, ag, au);
                 svst1_f32(p32, c->he[s] + rt * 16, swiglu_v(ag, au));
+                ITE(0, nit++);
             };
             if (bsteal > 0 && !bdyn) {
                 const int64_t S = W - W * bsteal / 100, a = S * w / gsz, b = S * (w + 1) / gsz;
@@ -3903,8 +3931,12 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
                     const int gg = (g + d) % G;
                     int64_t lo_g, hi_g; group_range(Nf, G, gg, lo_g, hi_g);
                     const int64_t qn_g = hi_g - lo_g, W_g = (int64_t) nu * qn_g, S_g = W_g - W_g * bsteal / 100;
-                    for (int64_t i = S_g + c->bctr[gg].v.fetch_add(1, std::memory_order_relaxed); i < W_g;
-                         i = S_g + c->bctr[gg].v.fetch_add(1, std::memory_order_relaxed)) item(lo_g, qn_g, i);
+                    for (int nf = 0;; nf++) {
+                        const int64_t i = S_g + c->bctr[gg].v.fetch_add(1, std::memory_order_relaxed);
+                        ITE(d ? 2 : 1, d ? d - 1 : nf);
+                        if (i >= W_g) break;
+                        item(lo_g, qn_g, i);
+                    }
                 }
             } else {
                 const int64_t a = W * w / gsz, b = W * (w + 1) / gsz;
@@ -3963,17 +3995,20 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
                 // expert-outer: this thread's tiles of one expert are adjacent in memory, so each expert is one stream of
                 // (tb - ta) x nbf x 256 B instead of (tb - ta) separate short ones
                 v_f32 accs[8];
+                const bool ip = pr && item_prof(); ITB;
                 for (int64_t i = 0; i < tb - ta; i++) accs[i] = svdup_n_f32(0.0f);
                 for (int s = 0; s < nu; s++) {
                     const wmat md = mat(L->down, sel[s]);
                     const v_f32 wsv = svdup_n_f32(sw[s]);
                     for (int64_t rt = ta; rt < tb; rt++)
                         accs[rt - ta] = svmla_f32_x(p32, accs[rt - ta], kern_k<PFD, MD>(md.wq, md.ws, (int) rt, hr + (size_t) s * nbf * 64, nbf, 0, nbf), wsv);
+                    ITE(3, s);
                 }
                 if (Fs) {
                     const wmat md = mat(L->sh_down, 0);
                     for (int64_t rt = ta; rt < tb; rt++)
                         accs[rt - ta] = svmla_f32_x(p32, accs[rt - ta], kern_k<PFD, MD>(md.wq, md.ws, (int) rt, sr, nbs, 0, nbs), svdup_n_f32(shw));
+                    ITE(4, 0);
                 }
                 for (int64_t rt = ta; rt < tb; rt++) put(rt, accs[rt - ta]);
             } else
@@ -4342,12 +4377,15 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
         // mix for 256 distinct ones): dsXU, prep ~11 us mean per thread (thread 0: xn 1.6, quantize 3.7) of down/inject's 15.4
         static const bool xq_cmg = !(getenv("GGML_HC_XQ_CMG") && atoi(getenv("GGML_HC_XQ_CMG")) == 0);   // default on (dsXV: tg +2.5%, hashes equal)
         const uint8_t * xrk = xr;
+        const bool ip = pr && item_prof(); ITB;
         if (xq_cmg && KD <= moe_engine::KMAX && c->G * c->gsz == nth && !gwl) {
             const int gsz = c->gsz, g = ith / gsz, w = ith % gsz;
             const int64_t np = nbd / 2, pa = 2 * (np * w / gsz), pb = 2 * (np * (w + 1) / gsz);
             xdst = c->xq[g];
             if (pb > pa) prep(pa, pb);
+            ITE(5, 0);
             wait(c->cbar[g], gsz);
+            ITE(6, 0);
             xrk = c->xq[g];
         } else {
             if (len >= nbd) prep(0, nbd);
@@ -4363,6 +4401,7 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
         for (int64_t u = u0; u < u1;) {
             const int64_t tl = u / nbd, bs = u % nbd, be = std::min<int64_t>(nbd, bs + (u1 - u));
             const v_f32 r = kern_k<PFD, MD>(md.wq, md.ws, (int) tl, xrk, (int) nbd, (int) bs, (int) be);
+            ITE(7, u != u0);
             if (bs == 0 && be == nbd) svst1_f32(p32, c->hfull[tl], r);
             else { GGML_ASSERT(k < 3); svst1_f32(p32, c->hp[ith].v[k], r); c->hp[ith].t[k] = (int) tl; k++; }
             u += be - bs;
@@ -4454,13 +4493,16 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
             }
             uq = it->second.q; us = it->second.sc; uloc = true;
         }
+        const bool ip = pr && item_prof(); ITB;
         for (int64_t j = ga; j < gb; j++) {
             v_f32 acc = svdup_n_f32(0.0f);
             for (int64_t s = 0; s < hc; s++) {
                 const v_f32 g = kern_k<PFD, MD>(uq, us, uloc ? (int) ((j - ga) * hc + s) : (int) (s * TS + j), lr, nbu, 0, nbu);
+                ITE(8, (j - ga) * hc + s);
                 const int64_t i = s * E + j * 16;
                 const v_f32 xnv = svmul_f32_x(p32, svmul_n_f32_x(p32, svld1_f32(p32, xf + i), inv[s]), svld1_f32(p32, gw + i));
                 acc = svmla_f32_x(p32, acc, xnv, ggml_v_sigmoid(p32, g));
+                ITE(9, (j - ga) * hc + s);
             }
             svst1_f32(p32, out + j * 16, svmul_n_f32_x(p32, acc, ih));
         }
