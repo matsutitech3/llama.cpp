@@ -1,6 +1,7 @@
 #pragma once
 
-// files of the prompt cache's SSD tier: what the server (server-slot-sched.cpp) and the stages of a pipeline (server-pipe.cpp) share
+// files of the prompt cache's SSD tier: what the server (server-slot-sched.cpp) and, in the pipeline branch, the other
+// stages (server-pipe.cpp) share
 
 #include <fcntl.h>
 #include <sched.h>

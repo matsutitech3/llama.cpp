@@ -33,7 +33,9 @@ int main(int argc, char ** argv) {
         llama_batch_ext_set_pos(b, idx, &p); if (out) llama_batch_ext_set_output_logits(b, idx, true);
     };
     auto run = [&] { if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, b) != 0) { fprintf(stderr, "decode failed\n"); exit(1); } llama_synchronize(ctx); };
-    std::vector<double> ref; std::vector<int> top_ref;
+    std::vector<double> ref; std::vector<int> top_ref; std::vector<std::pair<int, std::vector<double>>> all;
+    std::vector<std::vector<float>> first_l;   // all logits of the first forced step, per run
+   
     for (int m : { 1, 1, 2, 4, 8 }) {   // 1 twice: the run to run difference
         llama_memory_clear(llama_get_memory(ctx), true);
         for (int q = 0; q < P; q++) for (int i = 0; i < np; i += 512) { llama_batch_ext_clear(b); for (int j = i; j < std::min(np, i + 512); j++) add(q, j, j == np - 1); run(); }
@@ -41,6 +43,7 @@ int main(int argc, char ** argv) {
         for (int s = 0; s < ns; s++) for (int q0 = 0; q0 < P; q0 += m) {
             llama_batch_ext_clear(b); for (int j = 0; j < m; j++) add(q0 + j, np + s, true);
             run();
+            if (s == 0) { if (q0 == 0) first_l.emplace_back(); for (int j = 0; j < m; j++) { const float * l = llama_get_logits_ith(ctx, j); first_l.back().insert(first_l.back().end(), l, l + nv); } }
             for (int j = 0; j < m; j++) {
                 const float * l = llama_get_logits_ith(ctx, j); const float mx = *std::max_element(l, l + nv); double z = 0;
                 for (int v = 0; v < nv; v++) z += std::exp((double) l[v] - mx);
@@ -55,6 +58,15 @@ int main(int argc, char ** argv) {
         printf("NLL %d per batch%s: %.5f per token, difference to 1 per batch %+.5f +- %.5f (standard error), rms %.4f, same first choice %.2f%%\n",
                m, first ? "" : m == 1 ? " again" : "", nll / n, -md, se, std::sqrt(d2 / n), 100.0 * same / n);
         fflush(stdout);
+        all.push_back({ m, lp });
+    }
+    // where the difference comes from: between which batch sizes, from the first step on (same memory, one decode) or growing
+    for (size_t x = 1; x < all.size(); x++) for (size_t y = x + 1; y < all.size(); y++) {
+        double r[4] = {0}; int c[4] = {0}; double e = 0, w = 0;
+        for (int q = 0; q < P; q++) for (int s = 0; s < ns; s++) { const double d = all[x].second[(size_t) q * ns + s] - all[y].second[(size_t) q * ns + s]; const int k = s < 1 ? 0 : s < 16 ? 1 : s < 128 ? 2 : 3; r[k] += d * d; c[k]++; }
+        for (size_t i = 0; i < first_l[x].size(); i++) { const double d = first_l[x][i] - first_l[y][i]; e += d * d; w += (double) first_l[x][i] * first_l[x][i]; }
+        printf("PAIR %d and %d per batch: rms log p difference at step 0 / 1-15 / 16-127 / 128+: %.4f %.4f %.4f %.4f; logits of step 0: relative rms %.2e\n", all[x].first, all[y].first,
+               std::sqrt(r[0] / std::max(1, c[0])), std::sqrt(r[1] / std::max(1, c[1])), std::sqrt(r[2] / std::max(1, c[2])), std::sqrt(r[3] / std::max(1, c[3])), std::sqrt(e / w));
     }
     llama_batch_ext_free(b); llama_free(ctx); llama_model_free(model);
     return 0;

@@ -119,10 +119,12 @@ struct server_prompt_cache {
 
     std::list<server_prompt_cache_state> states;
 
-    // pipeline: called with the id of an entry that is dropped, so that the other stages drop their part (server-pipe.h)
+    // pipeline: called with the id of an entry that is dropped, so that the other stages drop their part
     std::function<void(uint64_t)> on_drop;
     void forget(const server_prompt_cache_state & st);
     void remove_file(server_prompt_cache_state & st);   // the entry's file, if it has one, and its bytes
+    static uint64_t (*id_of)(const uint8_t * data, size_t size);   // reads that id from the end of a state; null: no pipeline
+    static uint64_t state_id(const uint8_t * data, size_t size);
     static uint64_t pipe_id(const server_prompt_cache_state & st);
     std::vector<uint64_t> pipe_ids() const;
     void keep_ids(const std::vector<uint64_t> & ids);

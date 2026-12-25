@@ -2612,6 +2612,21 @@ dsP4p|dsP4q)
     up g1 && timeout -s KILL 500 python3 $PT bench http://$H1:18080 $D/text 2048 $US | sed "s/^/   g1: /"; down g1
   fi
   rm -rf $D ;;
+dsP5c)
+  # Expert parallelism, step (c): the cost of one exchange between 2 and 4 nodes (RDMA write + flag, one thread spinning)     ~3 min
+  if [ -x $B/bench-xchg ]; then
+    H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"
+    for n in 2 4; do srun -N 4 --ntasks-per-node=1 env PIPE_HOSTS=$H XCHG_NODES=$n PIPE_PORT=$((29700 + n * 10)) timeout -s KILL 200 taskset -c 12 $B/bench-xchg 20000 2>&1 | sed 's/^/   /'; done
+  fi ;;
+dsP5d)
+  # p037: batches of 2 / 4 / 8 give other first choices in 4.4% of the positions (rms 0.23 in log p), far more than rounding, though the
+  # mean log probability is the same. Between which batch sizes, from the first step on? Then with engines switched off, one at a time ~25 min
+  if [ -x $B/batch-nll ]; then
+    D=$HOME/dsp5d-$$; mkdir -p $D; cat docs/*.md README.md 2>/dev/null | head -c 60000 > $D/p.txt
+    for e in "X=0" "LLAMA_FFN_HALF=0" "LLAMA_MIXER_HALF=0" "LLAMA_FFN_HALF=0 LLAMA_MIXER_HALF=0" "LLAMA_FFN_HALF=0 LLAMA_MIXER_HALF=0 GGML_SDOT_MOE_OP=0" "GGML_SDOT_FA=0" "GGML_CPU_DISABLE_FUSION=1"; do echo "== $e"
+      env $e GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $B/batch-nll $M $D/p.txt 512 48 48 2>&1 | grep -E "^(NLL|PAIR)|fail|short" | sed 's/^/   /'; done
+    rm -rf $D
+  fi ;;
 dsP5a)
   # Timeline of a decode batch of 2 and 4 sequences on stage 1 with the multi-sequence delta-net engine, at 2k and 64k: what is left ~15 min
   if [ -x $B/pipe-node ]; then

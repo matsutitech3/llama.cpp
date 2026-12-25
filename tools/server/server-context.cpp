@@ -1719,6 +1719,7 @@ private:
 
             prompt_cache = std::make_unique<server_prompt_cache>(params_base.cache_ram_mib, n_ctx);
             // a64fx fork: the persistent SSD tier needs the model / KV layout to tell which files it can use
+            if (server_stages::enabled()) server_prompt_cache::id_of = llama_pipe_state_id;   // before the files are read
             prompt_cache->disk_open(model_tgt, params_base.cache_type_k, params_base.cache_type_v, params_base.kv_unified, ctx_dft != nullptr, server_stages::tag());
             if (server_stages::enabled()) {
                 prompt_cache->on_drop = [](uint64_t id) { server_stages::drop_state(id); };

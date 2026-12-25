@@ -169,8 +169,11 @@ void server_prompt_cache::forget(const server_prompt_cache_state & st) {
     if (id != 0) on_drop(id);
 }
 
+uint64_t (*server_prompt_cache::id_of)(const uint8_t *, size_t) = nullptr;
+uint64_t server_prompt_cache::state_id(const uint8_t * data, size_t size) { return id_of ? id_of(data, size) : 0; }
+
 uint64_t server_prompt_cache::pipe_id(const server_prompt_cache_state & st) {
-    return st.on_disk() ? st.stage_id : llama_pipe_state_id(st.data.main.data(), st.data.main.size());
+    return st.on_disk() ? st.stage_id : state_id(st.data.main.data(), st.data.main.size());
 }
 
 void server_prompt_cache::remove_file(server_prompt_cache_state & st) {
@@ -266,7 +269,7 @@ void server_prompt_cache::disk_open(const llama_model * model, ggml_type type_k,
             f.st.prompt.tokens = server_tokens(toks, false);
             f.st.disk_path = path; f.st.disk_main = h.main_bytes; f.st.disk_drft = h.drft_bytes;
             f.st.disk_off = h.data_off; f.st.disk_hash = h.data_hash; f.st.disk_ckpt = h.ckpt_bytes; f.st.disk_ckpt_hash = h.ckpt_hash;
-            f.st.stage_id = llama_pipe_state_id(tail, sizeof(tail));
+            f.st.stage_id = state_id(tail, sizeof(tail));
             fs.push_back(std::move(f));
         }
         closedir(d);
@@ -371,7 +374,7 @@ bool server_prompt_cache::evict_oldest() {
         }
         pc_fsync_dir(disk_dir);   // the rename itself survives a crash
         it->disk_off = h.data_off; it->disk_hash = h.data_hash; it->disk_ckpt = ck.bytes; it->disk_ckpt_hash = ck.hash;
-        it->stage_id = llama_pipe_state_id(it->data.main.data(), it->data.main.size());
+        it->stage_id = state_id(it->data.main.data(), it->data.main.size());
     } else {
         path = disk_dir + "/llama-pc-" + std::to_string((long) getpid()) + "-" + std::to_string(disk_seq++) + ".bin";
         const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
@@ -466,7 +469,7 @@ bool server_prompt_cache::save_direct(const server_prompt & prompt, llama_contex
         const size_t n2 = ctx_dft && size_drft ? llama_state_seq_get_data_ext(ctx_dft, m + h.data_off + size_main, size_drft, id_slot, LLAMA_STATE_SEQ_FLAGS_NONE) : 0;
         ok = n1 == size_main && n2 == size_drft;
     }
-    const uint64_t stage_id = ok ? llama_pipe_state_id(m + h.data_off, size_main) : 0;
+    const uint64_t stage_id = ok ? state_id(m + h.data_off, size_main) : 0;
     if (ok) {
         uint8_t * q = m + h.data_off + size_main + size_drft;
         for (const auto & p : ck.parts) if (p.second) { memcpy(q, p.first, p.second); q += p.second; }
