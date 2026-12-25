@@ -1,10 +1,10 @@
-time    2026-12-26 00:40:16
+time    2026-12-26 00:46:21
 host    login2
 head    adf44a4
 pipe    93b9603
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
-    554937      b300             oz25-b26  R      39:08  2026-12-26T00:01:08 b300-00
+    554937      b300             oz25-b26  R      45:13  2026-12-26T00:01:08 b300-00
 booked job 551660
 booked job 551811
 booked job 551914
