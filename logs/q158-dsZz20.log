@@ -1,0 +1,41 @@
+== node fx28.cloud.r-ccs.riken.jp part dsZz20 commit c71e344 FA decode: work area only for the visible-key list (was 1.3 GiB at 256k,
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx28-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_20:17:12 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-16_09:27:46 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-201c6484-770a8b080-6b21daf2-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 872272 s ago)
+== stage: untimed load took 45 s
+== test-fa FA_SPARSE=0: 107 OK, ALL OK
+== test-fa FA_SPARSE=64: 107 OK, ALL OK
+== depth 131072
+   74.78 tok/s
+   ggml-cpu: work buffer 33.1 -> 35.6 MiB (graph of 4330 nodes)
+   ggml-cpu: work buffer allocated 66.3 MiB (locked)
+   ggml-cpu: work buffer 66.3 -> 68.1 MiB (graph of 4330 nodes)
+   ggml-cpu: work buffer allocated 132.6 MiB (locked)
+   decodes=129 graphs built=2 | per decode us: memory apply 50, graph build 47, sched alloc 29, set inputs 60, graph compute 21205, rest of llama_decode 231, total 21621
+== items defaults
+   ITEM B: tile pair (kernel + swiglu + store)   5.38 3.52 3.04 3.53(97%) 3.63(87%) 3.89(44%) 5.54(5%) 4.27(0%) | 20.53
+   ITEM B: counter, own CMG                      0.22 0.20(94%) 0.28(76%) 0.35(9%) 0.24(0%) 0.21(0%) | 0.65
+   ITEM B: counter, other CMGs                   0.39 0.56(89%) 0.38(86%) | 1.22
+     B: routed gate/up quarter       22.76    21.27    23.64  7 (0)
+     B: down prefetch                 5.34     3.78     7.53  47 (3)
+     B: wait_all                      5.46     3.24     7.45  18 (1)
+     per call (thread 0, 5054 calls): min 51.2  p10 54.5  p50 60.0  p90 66.1  p99 87.9  max 185.0  mean 60.8 us
+== items GGML_FZ=0
+   ITEM B: tile pair (kernel + swiglu + store)   5.37 3.49 3.02 3.52(98%) 3.67(88%) 3.77(44%) 5.47(4%) 5.75(0%) 15.01(0%) | 20.41
+   ITEM B: counter, own CMG                      0.22 0.20(95%) 0.29(78%) 0.38(10%) 0.25(0%) 0.20(0%) 0.22(0%) | 0.68
+   ITEM B: counter, other CMGs                   0.43 0.62(89%) 0.41(87%) | 1.33
+     B: routed gate/up quarter       22.78    21.27    23.94  39 (3)
+     B: down prefetch                 5.27     3.84     7.38  47 (3)
+     B: wait_all                      5.54     2.73     7.64  18 (1)
+     per call (thread 0, 5054 calls): min 50.4  p10 53.8  p50 58.2  p90 63.2  p99 80.3  max 271.2  mean 59.3 us
+== items GGML_ORACLE=27
+   ITEM B: tile pair (kernel + swiglu + store)   5.49 3.07 2.71 2.85(92%) 3.12(79%) 2.66(33%) 2.24(10%) 2.17(7%) 2.17(6%) 2.18(4%) 2.23(2%) 2.17(0%) | 17.87
+   ITEM B: counter, own CMG                      0.25 0.20(85%) 0.32(66%) 0.41(13%) 0.40(0%) 0.47(0%) | 0.69
+   ITEM B: counter, other CMGs                   0.39 0.42(94%) 0.37(89%) | 1.12
+     B: routed gate/up quarter       20.04    18.26    21.23  27 (2)
+     B: down prefetch                 2.07     1.69     2.55  13 (1)
+     B: wait_all                      3.70     2.54     5.36  0 (0)
+     per call (thread 0, 5054 calls): min 40.1  p10 42.2  p50 46.6  p90 66.3  p99 83.6  max 116.7  mean 51.0 us
+== done
