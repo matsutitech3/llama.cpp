@@ -1,0 +1,31 @@
+== node fx11.cloud.r-ccs.riken.jp part mgB commit e1c97c72e mgB: Muse Glimmer 1.5 with its DFlash-2 drafter; q163
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx11-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-14_22:23:49 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1009541 s ago)
+== stage: untimed load took 43 s
+== drafter q4_K -> Q4_G64
+type f32         0.001 GB
+type q4_K        1.438 GB
+type bf16        0.432 GB
+36 tensors, 39936000 blocks of 64: codes copied 100.0000%, quantized again 0; one scale per 256: 100.0000%
+relative rms difference of the weights 0.000e+00, largest 0.000e+00
+   no drafts              code   prompt   174 at  192.3 tok/s,  400 tokens at  31.03 tok/s
+   no drafts              prose  prompt   177 at  193.4 tok/s,  400 tokens at  31.03 tok/s
+   | ystems today are **heterogeneous**: CPU + 4-8 GPUs per node, connected by high-bandwidth interconnects like NVLink / Infinity Fabric. The CPU orchestrates, the GPUs crunch.
+   | 
+   | **c) Memory Hierarchy**
+   | This is critical for performance. Data moves slower and costs more energy the farther it travels:
+   | 
+   | 1. 
+   no drafts              edit   prompt   902 at  211.4 tok/s,  400 tokens at  30.19 tok/s
+   drafts of up to 3      code   prompt   174 at  185.5 tok/s,  400 tokens at  33.91 tok/s; drafts 426, accepted 60%; text differs from char 302 of 1730
+   drafts of up to 3      prose  prompt   177 at  190.0 tok/s,  400 tokens at  26.64 tok/s; drafts 543, accepted 40%; text differs from char 430 of 1738
+   drafts of up to 3      edit   prompt   902 at  208.3 tok/s,  400 tokens at  41.06 tok/s; drafts 338, accepted 85%; text differs from char 80 of 1538
+   drafts of up to 7      code   prompt   174 at  185.2 tok/s,  400 tokens at  42.38 tok/s; drafts 797, accepted 36%; text differs from char 367 of 1730
+   drafts of up to 7      prose  prompt   177 at  189.5 tok/s,  400 tokens at  27.65 tok/s; drafts 1215, accepted 18%; text differs from char 209 of 1738
+   drafts of up to 7      edit   prompt   902 at  208.6 tok/s,  400 tokens at  68.98 tok/s; drafts 451, accepted 74%; text differs from char 80 of 1538
+   drafts of up to 15     code   prompt   174 at  186.1 tok/s,  400 tokens at  22.60 tok/s; drafts 1773, accepted 16%; text differs from char 807 of 1730
+   drafts of up to 15     prose  prompt   177 at  190.4 tok/s,  400 tokens at  18.37 tok/s; drafts 2162, accepted 12%; text differs from char 704 of 1738
+   drafts of up to 15     edit   prompt   902 at  208.1 tok/s,  400 tokens at  48.09 tok/s; drafts 729, accepted 48%; text as without drafts
+== done
