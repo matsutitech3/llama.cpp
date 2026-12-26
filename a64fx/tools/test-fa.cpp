@@ -13,19 +13,22 @@
 static std::mt19937 rng(77);
 static float frand() { return std::uniform_real_distribution<float>(-1.f, 1.f)(rng); }
 
+static bool g_sink = false; static int g_streams = 0; static bool g_kv_same = false;   // attention sinks; streams (0: FA_STREAMS); K and V one tensor (DeepSeek V4.x)
 static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
     ggml_init_params ip = { 16 << 20, nullptr, true };
     ggml_context * c = ggml_init(ip);
     const int NP = (N + 63) / 64 * 64;
     // FA_STREAMS=S: S independent KV streams (non-unified cache, one per sequence): q / k / v / mask ne[3] = S
-    static const int S = getenv("FA_STREAMS") ? std::max(1, atoi(getenv("FA_STREAMS"))) : 1;
+    static const int S0 = getenv("FA_STREAMS") ? std::max(1, atoi(getenv("FA_STREAMS"))) : 1; const int S = g_streams ? g_streams : S0;
     ggml_tensor * q = ggml_new_tensor_4d(c, GGML_TYPE_F32, D, N, H, S);
     ggml_tensor * k = ggml_new_tensor_4d(c, GGML_TYPE_F16, D, Nkv, Hkv, S);
-    ggml_tensor * v = ggml_new_tensor_4d(c, GGML_TYPE_F16, D, Nkv, Hkv, S);
+    ggml_tensor * v = g_kv_same ? k : ggml_new_tensor_4d(c, GGML_TYPE_F16, D, Nkv, Hkv, S);
     ggml_tensor * m = masked ? ggml_new_tensor_4d(c, GGML_TYPE_F16, Nkv, NP, 1, S) : nullptr;
     const float scale = 1.0f / std::sqrt((float) D);
     ggml_tensor * o = ggml_flash_attn_ext(c, q, k, v, m, scale, 0.0f, 0.0f);
+    ggml_tensor * sk = g_sink ? ggml_new_tensor_1d(c, GGML_TYPE_F32, H) : nullptr; if (sk) ggml_flash_attn_ext_set_sinks(o, sk);
+    std::vector<float> skf(H); for (auto & x : skf) x = frand() * 6.f;
     ggml_cgraph * g = ggml_new_graph(c); ggml_build_forward_expand(g, o);
     ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(c, be);
 
@@ -33,12 +36,13 @@ static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
     for (auto & x : qf) x = frand() * 2.f;
     for (auto & x : kf) x = ggml_fp16_to_fp32(ggml_fp32_to_fp16(frand() * 2.f));
     for (auto & x : vf) x = ggml_fp16_to_fp32(ggml_fp32_to_fp16(frand()));
+    if (g_kv_same) vf = kf;
     std::vector<ggml_fp16_t> k16(kf.size()), v16(vf.size());
     for (size_t i = 0; i < kf.size(); i++) { k16[i] = ggml_fp32_to_fp16(kf[i]); v16[i] = ggml_fp32_to_fp16(vf[i]); }
     std::vector<ggml_fp16_t> mk;
     // FA_SPARSE=1: the mask also drops ~3/4 of the keys (pseudo-random, as the indexer's top-k mask does); the last key is kept
     // FA_SPARSE=2: clustered instead (half of the kept quarter in the newest eighth of the keys), as top-k picks tend to be
-    static const int sparse = getenv("FA_SPARSE") ? atoi(getenv("FA_SPARSE")) : 0;
+    const int sparse = getenv("FA_SPARSE") ? atoi(getenv("FA_SPARSE")) : 0;
     auto drop = [&](int j) {
         if (!sparse || j == Nkv - 1) return false;
         if (sparse == 2) return !(j >= Nkv - Nkv / 8 || (((uint32_t) j * 2654435761u) >> 9) % 7 == 0);
@@ -51,7 +55,7 @@ static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
     }
     ggml_backend_tensor_set(q, qf.data(), 0, qf.size() * 4);
     ggml_backend_tensor_set(k, k16.data(), 0, k16.size() * 2);
-    ggml_backend_tensor_set(v, v16.data(), 0, v16.size() * 2);
+    ggml_backend_tensor_set(v, v16.data(), 0, v16.size() * 2); if (sk) ggml_backend_tensor_set(sk, skf.data(), 0, skf.size() * 4);
     if (m) ggml_backend_tensor_set(m, mk.data(), 0, mk.size() * 2);
     ggml_backend_graph_compute(be, g);
     if (const char * e = getenv("FA_BENCH_REPS")) {   // time the node (one-node graph: includes the graph launch)
@@ -75,7 +79,8 @@ static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
             double s = 0; for (int d = 0; d < D; d++) s += (double) qf[qo + ((size_t) h * N + n) * D + d] * kf[ko + ((size_t) kh * Nkv + j) * D + d];
             s *= scale; if (masked && (j > Nkv - N + n || drop(j))) s = -1e300; lg[j] = s; mxl = std::max(mxl, s);
         }
-        double L = 0; for (int j = 0; j < Nkv; j++) { lg[j] = lg[j] <= -1e299 ? 0 : std::exp(lg[j] - mxl); L += lg[j]; }
+        double L = 0; if (g_sink) { mxl = std::max(mxl, (double) skf[h]); L = std::exp(skf[h] - mxl); }
+        for (int j = 0; j < Nkv; j++) { lg[j] = lg[j] <= -1e299 ? 0 : std::exp(lg[j] - mxl); L += lg[j]; }
         for (int d = 0; d < D; d++) {
             double a = 0; for (int j = 0; j < Nkv; j++) a += lg[j] * vf[ko + ((size_t) kh * Nkv + j) * D + d];
             a /= L;
@@ -84,7 +89,7 @@ static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
         }
     }
     const double rel = std::sqrt(se / (sr + 1e-30));
-    printf("FA S=%d D=%d H=%d Hkv=%d N=%d Nkv=%d mask=%d nth=%d rel_rms=%.2e max_abs=%.3g %s\n", S, D, H, Hkv, N, Nkv, (int) masked, nth, rel, mx, rel < 2e-4 ? "OK" : "FAIL");
+    printf("FA %s%sS=%d D=%d H=%d Hkv=%d N=%d Nkv=%d mask=%d nth=%d rel_rms=%.2e max_abs=%.3g %s\n", g_sink ? "sinks " : "", g_kv_same ? "K=V " : "", S, D, H, Hkv, N, Nkv, (int) masked, nth, rel, mx, rel < 2e-4 ? "OK" : "FAIL");
     ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be);
     return rel < 2e-4 ? 0 : 1;
 }
@@ -221,6 +226,7 @@ static int run_im2col(int KW, int OW, int IC, int N, int nth) {
 }
 
 int main(int argc, char ** argv) {
+    setvbuf(stdout, nullptr, _IOLBF, 0);
     int bad = 0;
     // FA_BENCH_SHAPE="D,H,Hkv,N,Nkv[,nth]": one causal case (the last N of Nkv keys), timed with FA_BENCH_REPS (default 5);
     // FA_NO_CHECK=1 skips the double-precision reference (slow at long Nkv)
@@ -229,6 +235,17 @@ int main(int argc, char ** argv) {
         sscanf(sh, "%d,%d,%d,%d,%d,%d", &D, &H, &Hkv, &N, &Nkv, &nth);
         if (!getenv("FA_BENCH_REPS")) setenv("FA_BENCH_REPS", "5", 1);
         return run(D, H, Hkv, N, Nkv, true, nth);
+    }
+    if (getenv("FA_MQA")) {   // one shared key head, 64 query heads (DeepSeek V4.1), every path of namespace mqa
+        for (int nth : getenv("FA_ONLY_SMALL") ? std::vector<int>{1, 2} : std::vector<int>{1, 4, 12, 48}) for (const char * sp : {"0", "1", "2"}) {
+            setenv("FA_SPARSE", sp, 1);
+            g_sink = false; bad += run(64, 64, 1, 1, 200, true, nth); bad += run(128, 64, 1, 7, 700, true, nth);
+            g_sink = true;  bad += run(64, 64, 1, 3, 70, true, nth); bad += getenv("FA_ONLY_SMALL") ? run(64, 64, 1, 4, 611, true, nth) : run(64, 64, 1, 60, 611, true, nth);
+            g_kv_same = true; g_streams = 5; bad += run(96, 64, 1, 1, 130, true, nth); bad += run(64, 64, 1, 13, 90, true, nth);
+            if (!getenv("FA_ONLY_SMALL")) { g_streams = 1; bad += run(512, 64, 1, 1, 640, true, nth); bad += run(512, 64, 1, 2, 3000, true, nth); bad += run(512, 64, 1, 100, 900, true, nth); }
+            g_kv_same = false; g_streams = 0;
+        }
+        printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0;
     }
     if (getenv("FA_ONLY_PREFILL")) goto prefill;
     // decode and short verification passes (N < 16): the SVE kernel with the KV range split over threads

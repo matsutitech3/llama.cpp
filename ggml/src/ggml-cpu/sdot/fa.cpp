@@ -277,8 +277,199 @@ static int fa_t_dc() { static const int v = getenv("GGML_SDOT_FA_T_DC") ? atoi(g
 static int fa_t_blk() { static const int v = getenv("GGML_SDOT_FA_T_BLK") ? atoi(getenv("GGML_SDOT_FA_T_BLK")) : 8; return v == 12 ? 12 : 8; }
 }  // namespace
 
+// ---------------------------------------------------------------- one shared key head, many query heads (DeepSeek V4.x: D 512, 64 heads)
+// Every query lists the keys its mask row leaves visible (window + top-k: ~640 of any number) and packs only those, f16 -> f32, in panels
+// of 32 columns. Scores: 64 heads as 4 vectors x 6 keys (24 chains); values: 12 (8) heads x 2 vectors over the keys. Softmax per
+// head in chunks of KC keys (online: the running maximum rescales what is summed so far). s002: the generic loop took 2-9 s per
+// 1024 tokens and layer and 3.9-4.8 ms per decoded token and layer. GGML_FA_MQA=0: off
+namespace mqa {
+constexpr int64_t KC = 256, KD = 2048;   // keys per chunk (one thread per query) / most keys of a query that all threads share
+static bool ok(const ggml_tensor * dst) {
+    static const bool on = !(getenv("GGML_FA_MQA") && atoi(getenv("GGML_FA_MQA")) == 0);
+    const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * m = dst->src[3];
+    if (!on || svcntw() != 16 || !m || dst->src[5] || dst->src[6] || dst->src[7]) return false;
+    float p[3]; memcpy(p, dst->op_params, sizeof(p));
+    if (p[1] != 0.0f || p[2] != 0.0f) return false;
+    const int64_t D = q->ne[0];
+    if (q->type != GGML_TYPE_F32 || k->type != GGML_TYPE_F16 || v->type != GGML_TYPE_F16 || m->type != GGML_TYPE_F16) return false;
+    if (k->ne[2] != 1 || v->ne[2] != 1 || q->ne[2] != 64 || D % 32 || D < 64 || k->ne[0] != D || v->ne[0] != D || m->ne[2] != 1) return false;
+    if (k->ne[1] != v->ne[1] || k->ne[3] != q->ne[3] || v->ne[3] != q->ne[3] || m->ne[1] < q->ne[1]) return false;
+    return q->nb[0] == 4 && k->nb[0] == 2 && v->nb[0] == 2 && dst->nb[0] == 4 && dst->nb[1] == (size_t) D * 4;
+}
+static bool same_kv(const ggml_tensor * dst) { const ggml_tensor * k = dst->src[1], * v = dst->src[2]; return k->data == v->data && k->nb[1] == v->nb[1] && k->nb[3] == v->nb[3]; }
+static size_t wsize(const ggml_tensor * dst, int nth) {
+    const size_t D = dst->src[0]->ne[0], Nkv = dst->src[1]->ne[1];
+    const size_t one = align256(D * 64 * 4) + 2 * align256(KC * D * 4) + align256(KC * 64 * 4) + align256(Nkv * 4) + 1024;
+    const size_t all = align256(D * 64 * 4) + 2 * align256(KD * D * 4) + align256(KD * 64 * 4) + (size_t) nth * 1024;
+    return 256 + (size_t) nth * (one + align256(Nkv * 4)) + all;
+}
+// Qt[d][64] = q of head h, column d, times scale
+static void q_t(const char * q, size_t nbh, int64_t d0, int64_t d1, float scale, float * Qt) {
+    const svbool_t p = svptrue_b32();
+    const svint32_t ix = svindex_s32(0, (int32_t) (nbh / 4));
+    for (int64_t d = d0; d < d1; d++) UNR for (int g = 0; g < 4; g++)
+        svst1_f32(p, Qt + d * 64 + 16 * g, svmul_n_f32_x(p, svld1_gather_s32index_f32(p, (const float *) (q + (size_t) (16 * g) * nbh) + d, ix), scale));
+}
+// rows L[j0, j1) of k -> panels P[c * stride * 32 + j * 32 + (0..31)]
+static void pack(const char * k, size_t nb1, const int32_t * L, int64_t j0, int64_t j1, int64_t D, int64_t stride, float * P) {
+    const svbool_t p = svptrue_b32();
+    for (int64_t j = j0; j < j1; j++) {
+        const uint16_t * r = (const uint16_t *) (k + (size_t) L[j] * nb1);
+        if (j + 4 < j1) for (int64_t b = 0; b < D * 2; b += 256) __builtin_prefetch(k + (size_t) L[j + 4] * nb1 + b);
+        for (int64_t c = 0; c < D / 32; c++) {
+            float * o = P + (size_t) (c * stride + j) * 32;
+            svst1_f32(p, o,      svcvt_f32_f16_x(p, svreinterpret_f16_u32(svld1uh_u32(p, r + c * 32))));
+            svst1_f32(p, o + 16, svcvt_f32_f16_x(p, svreinterpret_f16_u32(svld1uh_u32(p, r + c * 32 + 16))));
+        }
+    }
+}
+template <int JB> static __attribute__((noinline)) void ka(const float * Qt, const float * P, float * S, bool first) {   // one panel: S[j][64] += sum_d Qt[d][64] * P[j][d]
+    const svbool_t p = svptrue_b32();
+    v_f32 a[JB][4];
+    UNR for (int j = 0; j < JB; j++) UNR for (int g = 0; g < 4; g++) a[j][g] = first ? svdup_n_f32(0.0f) : svld1_f32(p, S + j * 64 + g * 16);
+    for (int d = 0; d < 32; d++) {
+        v_f32 q[4]; UNR for (int g = 0; g < 4; g++) q[g] = svld1_f32(p, Qt + d * 64 + g * 16);
+        UNR for (int j = 0; j < JB; j++) { const v_f32 b = svdup_n_f32(P[j * 32 + d]); UNR for (int g = 0; g < 4; g++) a[j][g] = svmla_f32_x(p, a[j][g], q[g], b); }
+    }
+    UNR for (int j = 0; j < JB; j++) UNR for (int g = 0; g < 4; g++) svst1_f32(p, S + j * 64 + g * 16, a[j][g]);
+}
+static void scores(const float * Qt, const float * P, int64_t j0, int64_t j1, int64_t D, int64_t stride, float * S) {
+    for (int64_t c = 0; c < D / 32; c++) {
+        const float * q = Qt + (size_t) c * 32 * 64;
+        int64_t j = j0;
+        const auto at = [&](int64_t i) { return P + (size_t) (c * stride + i) * 32; };
+        for (; j + 6 <= j1; j += 6) ka<6>(q, at(j), S + j * 64, c == 0);
+        switch (j1 - j) { case 5: ka<5>(q, at(j), S + j * 64, c == 0); break; case 4: ka<4>(q, at(j), S + j * 64, c == 0); break; case 3: ka<3>(q, at(j), S + j * 64, c == 0); break;
+                          case 2: ka<2>(q, at(j), S + j * 64, c == 0); break; case 1: ka<1>(q, at(j), S + j * 64, c == 0); break; default: break; }
+    }
+}
+template <int HB> static __attribute__((noinline)) void kb(const float * P, const float * S, int64_t n, float * o, size_t od, bool first) {   // o[h][32] += sum_j S[j][h] * P[j][32]
+    const svbool_t p = svptrue_b32();
+    v_f32 a[HB][2];
+    UNR for (int h = 0; h < HB; h++) UNR for (int g = 0; g < 2; g++) a[h][g] = first ? svdup_n_f32(0.0f) : svld1_f32(p, o + (size_t) h * od + g * 16);
+    for (int64_t j = 0; j < n; j++) {
+        const v_f32 v0 = svld1_f32(p, P + j * 32), v1 = svld1_f32(p, P + j * 32 + 16);
+        UNR for (int h = 0; h < HB; h++) { const v_f32 b = svdup_n_f32(S[j * 64 + h]); a[h][0] = svmla_f32_x(p, a[h][0], v0, b); a[h][1] = svmla_f32_x(p, a[h][1], v1, b); }
+    }
+    UNR for (int h = 0; h < HB; h++) UNR for (int g = 0; g < 2; g++) svst1_f32(p, o + (size_t) h * od + g * 16, a[h][g]);
+}
+static const int H0[6] = { 0, 12, 24, 36, 48, 56 };   // head tiles: 4 x 12, 2 x 8
+static inline void values(int t, const float * P, const float * S, int64_t n, float * o, size_t od, bool first) {
+    if (t < 4) kb<12>(P, S + H0[t], n, o + (size_t) H0[t] * od, od, first); else kb<8>(P, S + H0[t], n, o + (size_t) H0[t] * od, od, first);
+}
+static inline int64_t visible(const uint16_t * m, int64_t n, int32_t * L) {
+    int64_t c = 0; int64_t j = 0;
+    for (; j + 32 <= n; j += 32) {   // most blocks are masked out as a whole
+        if (!svptest_any(svptrue_b16(), svcmpne_n_u16(svptrue_b16(), svld1_u16(svptrue_b16(), m + j), 0xFC00))) continue;
+        for (int i = 0; i < 32; i++) { L[c] = (int32_t) (j + i); c += m[j + i] != 0xFC00; }
+    }
+    for (; j < n; j++) { L[c] = (int32_t) j; c += m[j] != 0xFC00; }
+    return c;
+}
+static inline void add_mask(const uint16_t * m, const int32_t * L, int64_t j0, int64_t j1, float * S) {   // 0 for every visible key as a rule
+    const svbool_t p = svptrue_b32();
+    for (int64_t j = j0; j < j1; j++) if (m[L[j]] & 0x7FFF) { const float a = ggml_fp16_to_fp32(m[L[j]]); for (int g = 0; g < 4; g++) svst1_f32(p, S + j * 64 + g * 16, svadd_n_f32_x(p, svld1_f32(p, S + j * 64 + g * 16), a)); }
+}
+static void compute(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
+    const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * m = dst->src[3];
+    const float * sink = dst->src[4] ? (const float *) dst->src[4]->data : nullptr;
+    const int64_t D = q->ne[0], N = q->ne[1], NS = q->ne[3], Nkv = k->ne[1], NQ = N * NS;
+    const int ith = params->ith, nth = params->nth;
+    const bool same = same_kv(dst);
+    float scale; memcpy(&scale, dst->op_params, 4);
+    const svbool_t p = svptrue_b32();
+    uint8_t * wd = (uint8_t *) (((uintptr_t) params->wdata + 255) & ~(uintptr_t) 255);
+    const size_t zq = align256((size_t) D * 64 * 4), zk = align256((size_t) KC * D * 4), zs = align256((size_t) KC * 64 * 4), zl = align256((size_t) Nkv * 4);
+    const size_t one = zq + 2 * zk + zs + zl + 1024;
+    int32_t * L0 = (int32_t *) (wd + (size_t) nth * one + (size_t) ith * zl);
+    struct qry { const char * q, * k, * v; const uint16_t * m; float * o; };
+    const auto get = [&](int64_t i) {
+        const int64_t s = i / N, t = i % N;
+        return qry{ (const char *) q->data + t * q->nb[1] + s * q->nb[3], (const char *) k->data + s * k->nb[3], (const char *) v->data + s * v->nb[3],
+                    (const uint16_t *) ((const char *) m->data + t * m->nb[1] + (s % m->ne[3]) * m->nb[3]), (float *) ((char *) dst->data + t * dst->nb[2] + s * dst->nb[3]) };
+    };
+    // one query on this thread
+    const auto solo = [&](const qry & x, const int32_t * L, int64_t n) {
+        uint8_t * w = wd + (size_t) ith * one;
+        float * Qt = (float *) w, * KP = (float *) (w + zq), * VP = same ? KP : (float *) (w + zq + zk), * S = (float *) (w + zq + 2 * zk);
+        alignas(256) float M[64], Z[64];
+        for (int h = 0; h < 64; h++) { M[h] = -INFINITY; Z[h] = 0.0f; }
+        if (n == 0) memset(x.o, 0, (size_t) D * 64 * 4);
+        q_t(x.q, q->nb[2], 0, D, scale, Qt);
+        for (int64_t a = 0; a < n; a += KC) {
+            const int64_t nc = std::min<int64_t>(KC, n - a);
+            pack(x.k, k->nb[1], L + a, 0, nc, D, KC, KP); if (!same) pack(x.v, v->nb[1], L + a, 0, nc, D, KC, VP);
+            scores(Qt, KP, 0, nc, D, KC, S);
+            add_mask(x.m, L + a, 0, nc, S);
+            alignas(256) float f[64];
+            for (int g = 0; g < 4; g++) {
+                const v_f32 m0 = svld1_f32(p, M + 16 * g); v_f32 mx = m0;
+                for (int64_t j = 0; j < nc; j++) mx = svmax_f32_x(p, mx, svld1_f32(p, S + j * 64 + 16 * g));
+                const v_f32 r = a ? ggml_v_expf(p, svsub_f32_x(p, m0, mx)) : svdup_n_f32(0.0f);
+                v_f32 z = svmul_f32_x(p, svld1_f32(p, Z + 16 * g), r);
+                for (int64_t j = 0; j < nc; j++) { const v_f32 e = ggml_v_expf(p, svsub_f32_x(p, svld1_f32(p, S + j * 64 + 16 * g), mx)); svst1_f32(p, S + j * 64 + 16 * g, e); z = svadd_f32_x(p, z, e); }
+                svst1_f32(p, M + 16 * g, mx); svst1_f32(p, Z + 16 * g, z); svst1_f32(p, f + 16 * g, r);
+            }
+            if (a) for (int h = 0; h < 64; h++) if (f[h] != 1.0f) for (int64_t d = 0; d < D; d += 16) svst1_f32(p, x.o + h * D + d, svmul_n_f32_x(p, svld1_f32(p, x.o + h * D + d), f[h]));
+            for (int64_t c = 0; c < D / 32; c++) for (int t = 0; t < 6; t++) values(t, VP + (size_t) c * KC * 32, S, nc, x.o + c * 32, (size_t) D, a == 0);
+        }
+        for (int h = 0; h < 64; h++) {
+            float r = 1.0f, z = Z[h];
+            if (sink) { const float s = sink[h]; if (s > M[h]) { r = expf(M[h] - s); z = z * r + 1.0f; } else z += expf(s - M[h]); }
+            r = z > 0.0f ? r / z : 0.0f;
+            for (int64_t d = 0; d < D; d += 16) svst1_f32(p, x.o + h * D + d, svmul_n_f32_x(p, svld1_f32(p, x.o + h * D + d), r));
+        }
+    };
+    if (nth == 1 || NQ >= nth) {
+        for (int64_t i = NQ * ith / nth; i < NQ * (ith + 1) / nth; i++) { const qry x = get(i); const int64_t n = visible(x.m, Nkv, L0); solo(x, L0, n); }
+        return;
+    }
+    // fewer queries than threads: one after the other, each on all threads. Split: columns (transposed query) and keys (pack, scores,
+    // softmax), then column panel x head tile (values)
+    uint8_t * w = wd + (size_t) nth * (one + zl);
+    const size_t yk = align256((size_t) KD * D * 4);
+    float * Qt = (float *) w, * KP = (float *) (w + zq), * VP = same ? KP : (float *) (w + zq + yk), * S = (float *) (w + zq + 2 * yk);
+    float * MZ = (float *) (w + zq + 2 * yk + align256((size_t) KD * 64 * 4));   // per thread: 64 maxima, 64 sums (1 KB apart)
+    for (int64_t i = 0; i < NQ; i++) {
+        const qry x = get(i);
+        const int64_t n = visible(x.m, Nkv, L0);
+        if (n > KD || n == 0) { if (i % nth == ith) solo(x, L0, n); ggml_barrier(params->threadpool); continue; }
+        const int64_t j0 = n * ith / nth, j1 = n * (ith + 1) / nth;
+        q_t(x.q, q->nb[2], D * ith / nth, D * (ith + 1) / nth, scale, Qt);
+        pack(x.k, k->nb[1], L0, j0, j1, D, KD, KP); if (!same) pack(x.v, v->nb[1], L0, j0, j1, D, KD, VP);
+        ggml_barrier(params->threadpool);
+        float * mz = MZ + (size_t) ith * 256;
+        scores(Qt, KP, j0, j1, D, KD, S); add_mask(x.m, L0, j0, j1, S);
+        for (int g = 0; g < 4; g++) { v_f32 mx = svdup_n_f32(-INFINITY); for (int64_t j = j0; j < j1; j++) mx = svmax_f32_x(p, mx, svld1_f32(p, S + j * 64 + 16 * g)); svst1_f32(p, mz + 16 * g, mx); }
+        ggml_barrier(params->threadpool);
+        alignas(256) float M[64], Z[64];
+        for (int g = 0; g < 4; g++) {
+            v_f32 mx = sink ? svld1_f32(p, sink + 16 * g) : svdup_n_f32(-INFINITY);
+            for (int t = 0; t < nth; t++) mx = svmax_f32_x(p, mx, svld1_f32(p, MZ + (size_t) t * 256 + 16 * g));
+            svst1_f32(p, M + 16 * g, mx); v_f32 z = svdup_n_f32(0.0f);
+            for (int64_t j = j0; j < j1; j++) { const v_f32 e = ggml_v_expf(p, svsub_f32_x(p, svld1_f32(p, S + j * 64 + 16 * g), mx)); svst1_f32(p, S + j * 64 + 16 * g, e); z = svadd_f32_x(p, z, e); }
+            svst1_f32(p, mz + 64 + 16 * g, z);
+        }
+        ggml_barrier(params->threadpool);
+        for (int g = 0; g < 4; g++) {
+            v_f32 z = sink ? ggml_v_expf(p, svsub_f32_x(p, svld1_f32(p, sink + 16 * g), svld1_f32(p, M + 16 * g))) : svdup_n_f32(0.0f);
+            for (int t = 0; t < nth; t++) z = svadd_f32_x(p, z, svld1_f32(p, MZ + (size_t) t * 256 + 64 + 16 * g));
+            svst1_f32(p, Z + 16 * g, svdiv_f32_x(p, svdup_n_f32(1.0f), z));
+        }
+        const int64_t C = D / 32;
+        for (int64_t u = ith; u < 6 * C; u += nth) {   // the 12-head tiles first, so that the short ones fill up the threads
+            const int t = (int) (u < 4 * C ? u % 4 : 4 + (u - 4 * C) % 2); const int64_t c = u < 4 * C ? u / 4 : (u - 4 * C) / 2;
+            for (int64_t a = 0; a < n; a += KC) values(t, VP + (size_t) (c * KD + a) * 32, S + a * 64, std::min<int64_t>(KC, n - a), x.o + c * 32, (size_t) D, a == 0);
+            for (int h = H0[t]; h < (t == 5 ? 64 : H0[t + 1]); h++) for (int g = 0; g < 2; g++) { float * o = x.o + h * D + c * 32 + 16 * g; svst1_f32(p, o, svmul_n_f32_x(p, svld1_f32(p, o), Z[h])); }
+        }
+        ggml_barrier(params->threadpool);
+    }
+}
+}  // namespace mqa
+
 extern "C" bool ggml_fa_sve_eligible(const struct ggml_tensor * dst) {
     fa_cfg c;
+    if (fa_enabled() && mqa::ok(dst)) return true;
     return fa_enabled() && fa_get_cfg(dst, c);
 }
 
@@ -291,6 +482,7 @@ static size_t dec_area(const fa_cfg & c, int nth) {
 
 extern "C" size_t ggml_fa_sve_wsize(const struct ggml_tensor * dst, int n_threads) {
     fa_cfg c;
+    if (fa_enabled() && mqa::ok(dst)) return mqa::wsize(dst, n_threads);
     if (!fa_enabled() || !fa_get_cfg(dst, c)) return 0;
     if (c.N < 16) return 256 + dec_area(c, n_threads) + (size_t) n_threads * thread_scratch(c) + align256(part_size(c, n_threads));
     if (fa_psparse(c, dst)) return 256 + (size_t) n_threads * (thread_scratch(c) + align256(sizeof(int32_t) * c.Npad));
@@ -300,6 +492,7 @@ extern "C" size_t ggml_fa_sve_wsize(const struct ggml_tensor * dst, int n_thread
 
 static void fa_compute_one(const struct ggml_compute_params * params, struct ggml_tensor * dst);
 extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
+    if (mqa::ok(dst)) { mqa::compute(params, dst); return; }
     const ggml_tensor * q = dst->src[0];
     if (q->ne[3] == 1) { fa_compute_one(params, dst); return; }
     // one stream at a time on shallow copies (data offset by the stream's stride, ne[3] = 1); the workspace is reused, so all
