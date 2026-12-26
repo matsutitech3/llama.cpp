@@ -261,3 +261,11 @@ p044 / p045: the rollback input `rep_cols` has no reader on a later stage with t
 head was loaded without weights (`load_mtp` off): p047. **Expert split, no context:** 98.0 tok/s on one node, 98.0 on four: closed.
 
 **Prompt cache.** The SSD copy of a conversation stays until its longer successor is on the SSD too; before, a crash lost both.
+
+**syB, p047, merge done (2026-12-26).** 131k context: 74.5 tok/s before and after the upstream merge, prefill at 65k 533 / 536 tok/s; the sparse
+attention's row lists (LLAMA_KV_ROWS=1) are 3.4x slower at 32k (26 against 87 tok/s), so they stay off. a64fx-base and a64fx-pipe have the merge.
+MTP head in the idle stages, 4 nodes, one user, tokens equal: 2k documentation 75.2 -> 107.9 tok/s (74% right), 2k source 74.4 -> 116.0 (87%), 64k
+47.3 -> 106.1 (87%; without drafts p046 gave 66: p049 repeats it, on the merged branch). A draft takes 1.9-2.0 ms.
+
+**Mistral 5 Nano.** 28 MoE layers, 512 experts of 2 x 768 x 4096, top 10, mxfp4 (1.71 GB per layer). mxfp4 experts on the SDOT tiles without loss (MD 4:
+FP4 codes by table lookup, byte exponents); emulation: rel. error 2e-4 against the generic path. p048 dsM1: first runs, starts when the file is there.
