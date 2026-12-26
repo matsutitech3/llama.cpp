@@ -74,7 +74,7 @@ int main(int argc, char ** argv) {
     // the draft head: position p of its memory holds (token p, hidden state of p - 1); its output there drafts token p + 1
     llama_model * mm = nullptr; llama_context * mctx = nullptr; llama_batch_ext * mb = nullptr; std::vector<float> h_prev; double t_mtp = 0, t_mtp_pp = 0; int n_mtp = 0;
     if (spec && last && mtp_path) {
-        llama_model_params p2 = llama_model_default_params(); mm = llama_model_load_from_file(mtp_path, p2); if (!mm) { fprintf(stderr, "PIPE_MTP: load failed\n"); return 1; }
+        llama_model_params p2 = llama_model_default_params(); p2.load_mtp = true; mm = llama_model_load_from_file(mtp_path, p2); if (!mm) { fprintf(stderr, "PIPE_MTP: load failed\n"); return 1; }
         llama_context_params c2 = cp; c2.pipe_layer_begin = llama_context_default_params().pipe_layer_begin; c2.pipe_layer_end = llama_context_default_params().pipe_layer_end;
         c2.n_rs_seq = 0; c2.ctx_type = LLAMA_CONTEXT_TYPE_MTP; c2.ctx_other = ctx;
         mctx = llama_init_from_model(mm, c2); if (!mctx) { fprintf(stderr, "PIPE_MTP: context failed\n"); return 1; }

@@ -2612,6 +2612,21 @@ dsP4p|dsP4q)
     up g1 && timeout -s KILL 500 python3 $PT bench http://$H1:18080 $D/text 2048 $US | sed "s/^/   g1: /"; down g1
   fi
   rm -rf $D ;;
+dsP5i)
+  # The MTP head as the drafter of the idle pipeline stages (p046: it was loaded without its weights, load_mtp is off by default): hit rate,
+  # ms per draft, tok/s at 2k and 64k, tokens against the run without drafts; two kinds of text (documentation, source code)     ~15 min
+  D=$HOME/dsp5i-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"
+  cat docs/*.md docs/*/*.md README.md src/*.cpp ggml/src/ggml-cpu/*.cpp common/*.cpp 2>/dev/null | head -c 1600000 > $D/p0.txt; cat src/*.cpp common/*.cpp | head -c 400000 > $D/p1.txt
+  MTG=$HOME/models/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf
+  one() { local lab=$1 np=$2 tx=$3; shift 3
+    srun -K1 -N 4 --ntasks-per-node=1 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_SEQS=1 "$@" timeout -s KILL 400 $B/pipe-node $M 10,21,32 $np 256 48 1024 $D/p$tx.txt > $D/o 2> $D/e; local rc=$?
+    echo "   $lab: exit $rc $(grep -m1 RESULT $D/o | sed 's/^.*end to end), //' | cut -c1-120)"; grep -hE "SPEC drafts|^[0-9]: MTP" $D/o $D/e | sed 's/^[0-9]: /      /' | cut -c1-200
+    [ $rc = 0 ] || grep -E "assert|ASSERT|bort|rror|fail|missing|PIPE_MTP|terminate|what\(\)" $D/e | grep -v "srun\|slurmstepd" | cut -c1-220 | tail -n 14 | sed 's/^/      /'; }
+  toks() { sed 's/^[0-9]: //' $D/o | grep -E "^$1 " | awk '{print $3, $4}' | sort -n; }
+  for c in "2048 0" "2048 1" "65536 0"; do set -- $c
+    one "$1 tokens, text $2, no drafts" $1 $2 LLAMA_N_RS_SEQ=1 LLAMA_RS_KEEP1=1; toks TOK > $D/b
+    one "$1 tokens, text $2, MTP head" $1 $2 PIPE_SPEC=1 PIPE_MTP=$MTG; toks SPEC_TOK > $D/a; echo "      tokens as without drafts: $(paste -d' ' $D/a $D/b | awk '$2==$4' | wc -l) of $(wc -l < $D/b)"; done
+  rm -rf $D ;;
 dsP5h)
   # p044: with the rollback mode (LLAMA_N_RS_SEQ=1 LLAMA_RS_KEEP1=1) stage 1 aborted after the prompt on the real model. Its message (the
   # files of p044 are still there), then the shortest runs that can show it: one node alone, 4 stages, each with the engines off   ~10 min
