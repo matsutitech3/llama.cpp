@@ -3538,7 +3538,7 @@ static bool ggml_cpu_glu_triple(const struct ggml_cgraph * cgraph, int node_n, i
         ggml_sdot_glu_eligible(node, up, glu, nth)) { *iu = idx[0]; *ig = idx[1]; return true; }
     // build_moe_ffn emits up, gate, SwiGLU(gate, up): node is the up matmul, the next one the gate (compute takes both from glu)
     struct ggml_tensor * gate = up;
-    const bool pre = node->src[0]->type == GGML_TYPE_MXFP4 ||   // mxfp4 experts have no other fused form in decode
+    const bool pre = node->src[0]->type == GGML_TYPE_MXFP4 || node->src[0]->type == GGML_TYPE_Q8_0 || node->src[0]->type == GGML_TYPE_BF16 ||   // no other fused form in decode
                      (node->op == GGML_OP_MUL_MAT_ID && node->src[2] && node->src[2]->ne[1] > 1) ||
                      (node->op == GGML_OP_MUL_MAT && node->src[1] && node->src[1]->ne[1] * node->src[1]->ne[2] * node->src[1]->ne[3] > 1);
     if (pre && gate->op == node->op && ggml_cpu_is_swiglu(glu) &&

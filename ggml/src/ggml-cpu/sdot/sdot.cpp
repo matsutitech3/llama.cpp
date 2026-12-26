@@ -128,6 +128,7 @@ static void item(int ith, int kd, int64_t c, double ticks, double bytes, double 
 #include <cstdlib>
 #include <cstring>
 #include <cerrno>
+#include <array>
 #include <map>
 #include <mutex>
 #include <unordered_map>
@@ -366,6 +367,30 @@ static sk_slot * sk_get(const void * pool) {
     }
     return tl_slots;
 }
+// One quantized input row per CMG, written by its threads together (decode matvecs with a long input: every thread quantized all
+// of 5120 values, 14 us of a 31 us matrix). Each thread writes its share, counts itself in and waits for the others of its CMG.
+// Two buffers in turn: a thread that starts the next node waits there until all of its CMG have left this one, so nodes without a barrier
+// between them are safe. GGML_SDOT_CMGQ=0: off
+static const int64_t CMGQ_MAX = 1024;   // blocks of 32
+struct alignas(256) cmgq { uint32_t cnt; uint32_t pad[63]; struct alignas(256) { uint32_t n; } mine[16]; alignas(256) uint8_t rec[2][CMGQ_MAX * 64]; };
+static cmgq * cmgq_get(const void * pool, int nth, int g) {
+    static thread_local const void * tl_pool = nullptr; static thread_local int tl_nth = 0; static thread_local cmgq * tl_q[4];
+    if (tl_pool != pool || tl_nth != nth) {
+        static std::mutex mu; static std::map<std::pair<const void *, int>, std::array<cmgq *, 4>> m;
+        std::lock_guard<std::mutex> lk(mu);
+        auto it = m.find({ pool, nth });
+        if (it == m.end()) {
+            std::array<cmgq *, 4> a;
+            for (auto & q : a) { q = (cmgq *) aligned_alloc(65536, (sizeof(cmgq) + 65535) & ~(size_t) 65535); q->cnt = 0; for (auto & e : q->mine) e.n = 0; }   // the records: touched first by their CMG
+            it = m.emplace(std::make_pair(pool, nth), a).first;
+        }
+        for (int i = 0; i < 4; i++) tl_q[i] = it->second[i];
+        tl_pool = pool; tl_nth = nth;
+    }
+    return tl_q[g];
+}
+static bool cmgq_on() { static const bool v = !(getenv("GGML_SDOT_CMGQ") && atoi(getenv("GGML_SDOT_CMGQ")) == 0); return v; }
+
 // Per-thread activation records of the barrier-free decode paths. Thread-private (not the plan's shared work buffer), so that
 // batched nodes can run back to back without a barrier: a fast thread may start the next node while a slow one still reads its
 // records of the previous node.
@@ -1638,6 +1663,23 @@ static inline void quant_range(bool g64, const float * x, uint8_t * rec, int64_t
     }
 }
 
+// all threads of the CMG call this for the same nr rows (nth % 4 == 0, at most 16 threads per CMG): the records of all of them
+static const uint8_t * cmg_quant(const void * pool, int ith, int nth, bool g64, const float * x, int64_t nb, int64_t nr = 1, size_t stride = 0) {
+    const int gsz = nth / 4, g = ith / gsz, w = ith % gsz;
+    cmgq * q = cmgq_get(pool, nth, g);
+    const uint32_t me = q->mine[w].n++;
+    uint8_t * rec = q->rec[me & 1];
+    const int64_t all = nb * nr;
+    int64_t lo = all * w / gsz, hi = all * (w + 1) / gsz;
+    if (g64) { lo &= ~(int64_t) 1; if (w + 1 < gsz) hi &= ~(int64_t) 1; }
+    if (nr == 1) { if (lo < hi) quant_range(g64, x, rec, lo, hi); }
+    else for (int64_t u = lo; u < hi; ) { const int64_t k = u / nb, b = u % nb, e = std::min<int64_t>(nb, b + hi - u); quant_range(g64, (const float *) ((const char *) x + k * stride), rec + (size_t) k * nb * 64, b, e); u += e - b; }
+    const uint32_t want = (me + 1) * (uint32_t) gsz;
+    __atomic_fetch_add(&q->cnt, 1u, __ATOMIC_ACQ_REL);
+    for (int spin = 1; (int32_t) (__atomic_load_n(&q->cnt, __ATOMIC_ACQUIRE) - want) < 0; spin++) { __asm__ volatile("yield"); if ((spin & 4095) == 0) sched_yield(); }
+    return rec;
+}
+
 // run tiles [tlo, thi) of one weight matrix over token blocks [b0, b1) of 8 (and the T%8 remainder if do_rem);
 // xr = records of all T tokens
 template <bool GATHER, int PFD, int MD = 0>
@@ -2166,11 +2208,14 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const int gsz = nth / 4, g = ith / gsz, t = ith % gsz;
         int64_t glo, ghi; group_range(N, 4, g, glo, ghi);
         const int64_t ng = ghi - glo, a = ng * E * t / gsz, b = ng * E * (t + 1) / gsz;
-        uint8_t * xr = rec_scratch(GGML_PAD((size_t) nb * 64, 256) + 256);
+        const bool cq = nb >= 64 && nb * E <= CMGQ_MAX && nth >= 16 && cmgq_on();
+        const uint8_t * shared = cq ? cmg_quant(params->threadpool, ith, nth, false, (const float *) x->data, nb, E, x->nb[2]) : nullptr;
+        uint8_t * xr = cq ? nullptr : rec_scratch(GGML_PAD((size_t) nb * 64, 256) + 256);
         int64_t have = -1;
         for (int64_t i = a; i < b; i++) {
             const int64_t e = i / ng; const int rt = (int) (glo + i % ng);
-            if (e != have) { quant_range(false, (const float *) ((const char *) x->data + e * x->nb[2]), xr, 0, nb); have = e; }
+            if (cq) xr = (uint8_t *) shared + (size_t) e * nb * 64;
+            else if (e != have) { quant_range(false, (const float *) ((const char *) x->data + e * x->nb[2]), xr, 0, nb); have = e; }
             const uint8_t * wq = (const uint8_t *) w->data + e * (N * nb * 544);   // the converted size, q8_0's nb[2] (bf16 has its own)
             const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * 512);
             svst1_f32(svptrue_b32(), (float *) ((char *) op->data + e * op->nb[2]) + (size_t) rt * 16, kern_k<SDOT_PFD, 1>(wq, ws, rt, xr, (int) nb, 0, (int) nb));
@@ -2187,6 +2232,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         GGML_ASSERT(op->type == GGML_TYPE_F32 && ggml_is_contiguous(op));
         const bool priv = dense_priv(op);
         uint8_t * xr = priv ? rec_scratch(priv_stride(op)) : (uint8_t *) GGML_PAD((uintptr_t) params->wdata, 256);
+        bool have_xr = false;   // the CMG's shared records already hold the input row
 
         // stream-K (decode, one token): the (tile, block) space of a CMG's tiles is cut into gsz equal ranges, so that a CMG with
         // fewer tiles than threads (or a ragged tile count) keeps all its threads busy. A tile that spans threads is finished by
@@ -2214,6 +2260,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             const int G = 4, gsz = nth / G, g = ith / gsz, w = ith % gsz;
             int64_t glo, ghi; group_range(N, G, g, glo, ghi);
             const int64_t ng = ghi - glo;
+            if (nb >= 64 && nb <= CMGQ_MAX && nth >= 16 && ne11 == 1 && cmgq_on()) { xr = (uint8_t *) cmg_quant(params->threadpool, ith, nth, sdot_is_g64(src0), (const float *) src1->data, nb); have_xr = true; }
             // GGML_SDOT_SK_MIN=U (default 0): a CMG range of fewer than U (tile, block) units takes the tile path instead (dsXD: the
             // indexer k_proj, 2 tiles x 64 blocks per CMG, 40 us in the model vs 9 us for q_proj's 8 tiles)
             static const int64_t sk_min = getenv("GGML_SDOT_SK_MIN") ? atoll(getenv("GGML_SDOT_SK_MIN")) : 0;
@@ -2222,7 +2269,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             // short (p057, last stage: 5120 x 512 took 347 us there against 20 elsewhere, all of it waiting). GGML_SDOT_Q8_WT=0: off, 1: only
             // with a tile per thread
             static const int wt_on = getenv("GGML_SDOT_Q8_WT") ? atoi(getenv("GGML_SDOT_Q8_WT")) : 2;
-            const bool whole = wt_on && sdot_is_q8(src0) && ng * nb < 4000 && (ng >= gsz || (wt_on >= 2 && 2 * ng >= gsz && nb <= 256));
+            const bool whole = wt_on && sdot_is_q8(src0) && ng * nb < 4000 && (ng >= gsz || (wt_on >= 2 && ((2 * ng >= gsz && nb <= 256) || ng * nb <= 512)));   // s006: 512 x 128, two tiles per CMG: 177 us, waiting too
             if (ng > 0 && !whole && ng * nb >= sk_min && ((ng * nb + gsz - 1) / gsz) * 115 < ((ng + gsz - 1) / gsz) * nb * 100) {
                 const int64_t U = ng * nb;
                 const bool g64 = sdot_is_g64(src0);   // q4_g64: segments start on even blocks (pairs share one epilogue)
@@ -2236,7 +2283,8 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 auto quant_blocks = [&](int64_t lo, int64_t hi) {
                     quant_range(g64, (const float *) src1->data, xr, lo, hi);
                 };
-                if (len >= nb) quant_blocks(0, nb);
+                if (have_xr) {}
+                else if (len >= nb) quant_blocks(0, nb);
                 else if (q0 + len <= nb) quant_blocks(q0, q0 + len);
                 else { quant_blocks(q0, nb); quant_blocks(0, q0 + len - nb); }
                 const uint64_t st1 = sks ? pkprof::tick() : 0;
@@ -2349,7 +2397,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         // 1. quantize activations (private copy per thread for decode, shared + barrier otherwise)
         const int64_t items = T * nb, i0 = priv ? 0 : items * ith / nth, i1 = priv ? items : items * (ith + 1) / nth;
         const bool g64 = sdot_is_g64(src0);
-        for (int64_t t = i0 / nb; t * nb < i1; t++) {   // divisions once per token, not per 32-float block
+        for (int64_t t = i0 / nb; t * nb < i1 && !have_xr; t++) {   // divisions once per token, not per 32-float block
             const int64_t i13 = t / (ne11 * ne12), i12 = (t / ne11) % ne12, i11 = t % ne11;
             const float * xt = (const float *) ((const char *) src1->data + i11 * src1->nb[1] + i12 * src1->nb[2] + i13 * src1->nb[3]);
             const int64_t bl = std::max<int64_t>(0, i0 - t * nb), bh = std::min<int64_t>(nb, i1 - t * nb);
@@ -3427,10 +3475,12 @@ static void glu_moe_t(const struct ggml_compute_params * params, const struct gg
     int64_t glo, ghi; group_range(N, G, g, glo, ghi);
     const int64_t qn = ghi - glo, W = n_used * qn;
     const bool ov = glu_overlaps(glu, x) || glu_overlaps(glu, ids);
+    const bool cq = ne11 == 1 && G == 4 && nth % 4 == 0 && nth >= 16 && nth <= 64 && nb >= 64 && nb <= CMGQ_MAX && cmgq_on();
+    const uint8_t * shared = cq ? cmg_quant(params->threadpool, ith, nth, MD == 2, (const float *) x->data, nb) : nullptr;
     if (qn == 0 && !ov) return;
     int64_t a = 0, b = 0; if (qn > 0) thread_range(0, W, w, gsz, a, b);
-    uint8_t * rec = rec_scratch((size_t) ne11 * nb * 64);
-    uint32_t done = 0;
+    uint8_t * rec = cq ? (uint8_t *) shared : rec_scratch((size_t) ne11 * nb * 64);
+    uint32_t done = cq ? 1 : 0;
     const svbool_t p32 = svptrue_b32();
     if (ov) {   // quantize every row this thread needs first, then wait for all threads before the first output store
         for (int64_t i = a; i < b; i += std::max<int64_t>(1, std::min<int64_t>(qn - i % qn, b - i))) {
@@ -3463,13 +3513,39 @@ static void glu_moe_t(const struct ggml_compute_params * params, const struct gg
     }
 }
 
+// one token, int8 gate and up (DeepSeek's shared expert, 5120 x 2304): one shared input row, whole tiles of both matrices side by side
+static void glu_dense_q8(const struct ggml_compute_params * params, const struct ggml_tensor * gate, const struct ggml_tensor * up, struct ggml_tensor * glu) {
+    const ggml_tensor * wg = gate->src[0]; const ggml_tensor * wu = up->src[0]; const ggml_tensor * x = gate->src[1];
+    const int64_t K = wg->ne[0], M = wg->ne[1], nb = K / 32, N = M / 16;
+    const int ith = params->ith, nth = params->nth, gsz = nth / 4, g = ith / gsz, w = ith % gsz;
+    const uint8_t * xr = cmg_quant(params->threadpool, ith, nth, false, (const float *) x->data, nb);
+    if (glu_overlaps(glu, x)) ggml_barrier(params->threadpool);
+    int64_t glo, ghi; group_range(N, 4, g, glo, ghi);
+    const int64_t ng = ghi - glo, a = glo + ng * w / gsz, b = glo + ng * (w + 1) / gsz;
+    const uint8_t * wqg = (const uint8_t *) wg->data; const uint16_t * wsg = (const uint16_t *) (wqg + (size_t) N * nb * 512);
+    const uint8_t * wqu = (const uint8_t *) wu->data; const uint16_t * wsu = (const uint16_t *) (wqu + (size_t) N * nb * 512);
+    const float glim = glu_lim(glu);
+    for (int64_t rt = a; rt < b; rt++) {
+        const v_f32 ag = kern_k<SDOT_PFD, 1>(wqg, wsg, (int) rt, xr, (int) nb, 0, (int) nb), au = kern_k<SDOT_PFD, 1>(wqu, wsu, (int) rt, xr, (int) nb, 0, (int) nb);
+        svst1_f32(svptrue_b32(), (float *) glu->data + (size_t) rt * 16, swiglu_v(ag, au, glim));
+    }
+}
+static bool glu_q8_ok(const struct ggml_tensor * gate, const struct ggml_tensor * up, const struct ggml_tensor * glu, int nth) {
+    static const bool on = !(getenv("GGML_FUSE_GLU_Q8") && atoi(getenv("GGML_FUSE_GLU_Q8")) == 0);
+    const ggml_tensor * wg = gate->src[0]; const ggml_tensor * x = gate->src[1];
+    const int64_t nb = wg->ne[0] / 32;
+    return on && cmgq_on() && gate->op == GGML_OP_MUL_MAT && wg->type == up->src[0]->type && sdot_is_q8(wg) && sdot_is_q8(up->src[0]) && nth >= 16 &&
+        nb >= 64 && nb <= CMGQ_MAX && wg->ne[1] / 16 >= nth && ggml_nelements(x) == x->ne[0] && ggml_nelements(glu) == glu->ne[0] && wg->ne[2] == 1;
+}
+
 extern "C" bool ggml_sdot_glu_eligible(const struct ggml_tensor * gate, const struct ggml_tensor * up, const struct ggml_tensor * glu, int nth) {
     static const ggml_backend_buffer_type_t bt = ggml_backend_cpu_sdot_buffer_type();
     if (!bt || nth % 4 != 0 || nth > 64) return false;
     if (gate->op != up->op || (gate->op != GGML_OP_MUL_MAT && gate->op != GGML_OP_MUL_MAT_ID)) return false;
     const ggml_tensor * wg = gate->src[0]; const ggml_tensor * wu = up->src[0]; const ggml_tensor * x = gate->src[1];
     if (!wg || !wu || !x || up->src[1] != x) return false;
-    for (const ggml_tensor * t : {wg, wu}) if (!t->extra || !t->buffer || t->buffer->buft != bt || (t->type != GGML_TYPE_Q4_0 && t->type != GGML_TYPE_Q4_G64 && t->type != GGML_TYPE_MXFP4)) return false;
+    const bool q8 = wg->type == GGML_TYPE_Q8_0 || wg->type == GGML_TYPE_BF16;
+    for (const ggml_tensor * t : {wg, wu}) if (!t->extra || !t->buffer || t->buffer->buft != bt || (!q8 && t->type != GGML_TYPE_Q4_0 && t->type != GGML_TYPE_Q4_G64 && t->type != GGML_TYPE_MXFP4)) return false;
     if (wg->type == GGML_TYPE_MXFP4 && gate->op != GGML_OP_MUL_MAT_ID) return false;
     if (wg->type != wu->type || (wg->type == GGML_TYPE_Q4_G64 && wg->ne[0] % 64)) return false;
     for (int d = 0; d < 4; d++) if (wg->ne[d] != wu->ne[d]) return false;
@@ -3477,6 +3553,7 @@ extern "C" bool ggml_sdot_glu_eligible(const struct ggml_tensor * gate, const st
     if (K % 32 || M % 16 || K / 32 > 512) return false;
     if (x->type != GGML_TYPE_F32 || x->nb[0] != 4 || gate->type != GGML_TYPE_F32 || up->type != GGML_TYPE_F32) return false;
     if (glu->type != GGML_TYPE_F32 || glu->nb[0] != 4 || glu->ne[0] != M) return false;
+    if (q8) return glu_q8_ok(gate, up, glu, nth);
     if (gate->op == GGML_OP_MUL_MAT) {
         if (wg->ne[2] != 1) return false;
         const int64_t T = x->ne[1] * x->ne[2] * x->ne[3];
@@ -3519,6 +3596,7 @@ extern "C" void ggml_sdot_glu_compute(const struct ggml_compute_params * params,
         bool & once = once_k[kg][gate->op == GGML_OP_MUL_MAT ? 0 : 1];
         if (dbg && !once) { once = true; fprintf(stderr, "glu fused (%s%s)\n", gate->op == GGML_OP_MUL_MAT ? "dense" : "moe", kg ? ", q4_g64" : ""); }
     }
+    if (sdot_is_q8(gate->src[0])) { glu_dense_q8(params, gate, up, glu); return; }
     const bool g64 = gate->src[0]->type == GGML_TYPE_Q4_G64;
     if (gate->op == GGML_OP_MUL_MAT && gate->src[1]->ne[1] > 1) {
         ggml::cpu::sdot::tensor_traits_sdot::mul_mat_pk(const_cast<struct ggml_compute_params *>(params), gate, up, glu);
