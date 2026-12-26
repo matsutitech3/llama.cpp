@@ -3788,6 +3788,19 @@ static void ggml_compute_forward_swiglu_clamp_f32(const ggml_compute_params * pa
     const int32_t swapped = ggml_get_op_params_i32(dst, 1);
     const float   limit   = ggml_get_op_params_f32(dst, 3);
 
+#if defined(__ARM_FEATURE_SVE)
+    if (nr == 1 && src1 && nth > 1) {   // one row (decode): cut it by cache lines, the values lie with the threads that made them
+        const int nl = (nc + 63) / 64, c0 = MIN(nl * ith / nth * 64, nc), c1 = MIN(nl * (ith + 1) / nth * 64, nc);
+        const float * g = (const float *) src0_d, * u = (const float *) src1_d; float * d = (float *) dst->data;
+        for (int k = c0; k < c1; k += (int) svcntw()) {
+            const svbool_t pg = svwhilelt_b32_s32(k, c1);
+            const svfloat32_t gate = svmin_n_f32_x(pg, svld1_f32(pg, g + k), limit);
+            const svfloat32_t up   = svmin_n_f32_x(pg, svmax_n_f32_x(pg, svld1_f32(pg, u + k), -limit), limit);
+            svst1_f32(pg, d + k, svmul_f32_x(pg, ggml_v_silu(pg, gate), up));
+        }
+        return;
+    }
+#endif
     const int dr  = (nr + nth - 1) / nth;
     const int ir0 = dr * ith;
     const int ir1 = MIN(ir0 + dr, nr);

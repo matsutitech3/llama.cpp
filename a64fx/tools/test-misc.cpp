@@ -29,21 +29,22 @@ int main() {
     double cks = 0;
     // exp-based unary + GLU: sizes around the 4-vector (64-float) block, decode and prefill shapes
     const int ns[] = {1, 15, 16, 17, 63, 64, 65, 129, 256, 260, 2048, 4097, 512 * 128 + 5};
-    for (int n : ns) for (int nth : {1, 4}) for (int k = 0; k < 3; k++) {
+    for (int n : ns) for (int nth : {1, 4}) for (int k = 0; k < 6; k++) {
         ggml_init_params ip = { 64 << 20, nullptr, false };
         ggml_context * c = ggml_init(ip);
         ggml_tensor * x = ggml_new_tensor_1d(c, GGML_TYPE_F32, n); fill(x, rng, -30.f, 30.f);
         ggml_tensor * g = ggml_new_tensor_1d(c, GGML_TYPE_F32, n); fill(g, rng, -2.f, 2.f);
-        ggml_tensor * r = k == 0 ? ggml_silu(c, x) : k == 1 ? ggml_sigmoid(c, x) : ggml_swiglu_split(c, x, g);
+        ggml_tensor * r = k == 0 ? ggml_silu(c, x) : k == 1 ? ggml_sigmoid(c, x) : k == 2 ? ggml_swiglu_split(c, x, g) : k == 3 ? ggml_softplus(c, x) : k == 4 ? ggml_swiglu_clamp(c, x, g, 1.5f) : ggml_sqrt(c, ggml_abs(c, x));
         ggml_cgraph * gr = ggml_new_graph(c); ggml_build_forward_expand(gr, r);
         ggml_graph_compute_with_ctx(c, gr, nth);
         double mx = 0;
         for (int i = 0; i < n; i++) {
             const double xv = ((float *) x->data)[i], sg = 1.0 / (1.0 + std::exp(-xv));
-            const double ref = k == 0 ? xv * sg : k == 1 ? sg : xv * sg * ((float *) g->data)[i];
+            const double ref = k == 0 ? xv * sg : k == 1 ? sg : k == 2 ? xv * sg * ((float *) g->data)[i] : k == 3 ? std::log1p(std::exp(xv)) :
+                k == 5 ? std::sqrt(std::fabs(xv)) : std::min(xv, 1.5) / (1.0 + std::exp(-std::min(xv, 1.5))) * std::min(1.5, std::max(-1.5, (double) ((float *) g->data)[i]));
             mx = std::max(mx, std::fabs(((float *) r->data)[i] - ref) / std::max(1e-30, std::fabs(ref)));
         }
-        char w[64]; snprintf(w, sizeof w, "%s n=%d nth=%d", k == 0 ? "silu" : k == 1 ? "sigmoid" : "swiglu", n, nth);
+        char w[64]; snprintf(w, sizeof w, "%s n=%d nth=%d", k == 0 ? "silu" : k == 1 ? "sigmoid" : k == 2 ? "swiglu" : k == 3 ? "softplus" : k == 4 ? "swiglu_clamp" : "sqrt", n, nth);
         check(w, mx, 2e-6);
         cks += sum_bits(r);
         ggml_free(c);

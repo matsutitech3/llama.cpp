@@ -2136,6 +2136,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             (void) reg;
             if (op->op == GGML_OP_MUL_MAT) mm[op->src[0]->type == GGML_TYPE_BF16 ? 1 : op->src[0]->type == GGML_TYPE_Q6_K ? 2 : 0]++;
         }
+        if (op->op == GGML_OP_MUL_MAT && op->src[0]->ne[2] > 1 && mul_mat_groups1(params, op)) return true;
         if (op->op == GGML_OP_MUL_MAT && op->src[0]->ne[2] > 1) {   // one matrix per group: a plain matmul after the other, on views
             for (int64_t g = 0; g < op->src[0]->ne[2]; g++) {
                 struct ggml_tensor o = *op, w = *op->src[0], x = *op->src[1];
@@ -2152,6 +2153,29 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
     }
 
   private:
+    // one token, a q8_0 matrix per group: whole tiles of all groups in one pass (one group after the other, each cut over 48 threads
+    // with its partial sums, ran at 240 GB/s: 150 us per DeepSeek layer). A thread quantizes the inputs of its 1-2 groups itself.
+    // GGML_SDOT_GRP1=0: off
+    static bool mul_mat_groups1(struct ggml_compute_params * params, struct ggml_tensor * op) {
+        static const bool on = !(getenv("GGML_SDOT_GRP1") && atoi(getenv("GGML_SDOT_GRP1")) == 0);
+        const ggml_tensor * w = op->src[0]; const ggml_tensor * x = op->src[1];
+        const int64_t nb = w->ne[0] / 32, N = w->ne[1] / 16, E = w->ne[2];
+        const int ith = params->ith, nth = params->nth;
+        if (!on || x->ne[1] != 1 || w->ne[1] % 16 || w->type != GGML_TYPE_Q8_0 || nth % 4 || nth > 64) return false;
+        const int gsz = nth / 4, g = ith / gsz, t = ith % gsz;
+        int64_t glo, ghi; group_range(N, 4, g, glo, ghi);
+        const int64_t ng = ghi - glo, a = ng * E * t / gsz, b = ng * E * (t + 1) / gsz;
+        uint8_t * xr = rec_scratch(GGML_PAD((size_t) nb * 64, 256) + 256);
+        int64_t have = -1;
+        for (int64_t i = a; i < b; i++) {
+            const int64_t e = i / ng; const int rt = (int) (glo + i % ng);
+            if (e != have) { quant_range(false, (const float *) ((const char *) x->data + e * x->nb[2]), xr, 0, nb); have = e; }
+            const uint8_t * wq = (const uint8_t *) w->data + e * w->nb[2];
+            const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * 512);
+            svst1_f32(svptrue_b32(), (float *) ((char *) op->data + e * op->nb[2]) + (size_t) rt * 16, kern_k<SDOT_PFD, 1>(wq, ws, rt, xr, (int) nb, 0, (int) nb));
+        }
+        return true;
+    }
     static void mul_mat(struct ggml_compute_params * params, struct ggml_tensor * op) {
         const ggml_tensor * src0 = op->src[0]; const ggml_tensor * src1 = op->src[1];
         const int64_t K = src0->ne[0], M = src0->ne[1], nb = K / 32, N = (M + 15) / 16;
