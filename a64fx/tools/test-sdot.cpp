@@ -452,7 +452,7 @@ int main() {
     }
     if (getenv("SDOT_TEST_Q8")) {   // q8_0 weights on SDOT int8 tiles (MTP head), dense, decode and verify sizes
         g_q8 = true;
-        for (int nth : {4, 8}) for (int T : {1, 2, 3, 4, 9}) { bad += run(false, 256, 64, 0, 0, T, nth); bad += run(false, 512, 260, 0, 0, T, nth); bad += run(false, 1024, 64, 0, 0, T, nth); }
+        for (int nth : {4, 8}) for (int T : {1, 2, 3, 4, 5, 9}) { bad += run(false, 256, 64, 0, 0, T, nth); bad += run(false, 512, 260, 0, 0, T, nth); bad += run(false, 1024, 64, 0, 0, T, nth); }
         g_q8 = false;
         printf(bad ? "FAILURES: %d\n" : "ALL OK\n", bad); return bad ? 1 : 0;
     }

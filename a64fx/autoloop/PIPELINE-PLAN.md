@@ -427,3 +427,27 @@ DSpark drafter (8.5 GB) approved 12-27: f008.
   drafts, and the drafts are the same whether the layers are on one node or spread out. BF16 matrices per group (drafter's attn_output_a) use the
   int8 kernel: the first test showed garbage (stride of the converted groups), fixed, 24 of 24 right.
 - **p057 dsD7** queued: eight settings in one load (drafts, confidence cut, block spacing, prompt chunk 256/512), 32k, op profile of the last stage.
+
+### p057 dsD7: DSpark drafter on 14 nodes (12-27 01:29)
+| 2k prompt, one user, 256 tokens | decode tok/s | drafts right |
+|---|---|---|
+| no drafts | 17.6 | |
+| 5 drafts, a block after every token | 40.7 | 79.6 % |
+| confidence cut 0.3 / 0.6 | 41.9 / 41.6 | 80.3 / 93.1 % |
+| new block only when 3 or fewer are left | **47.7** | 79.7 % |
+| ... 1 or fewer | 46.4 | 81.1 % |
+| 3 drafts | 43.6 | 79.2 % |
+
+Same 257 tokens in all nine rounds. 32k: 32.0 tok/s (block after every token; p055 without: 13.6), 73 % right.
+Prompt chunks at 2k: 1024 -> 10.8 s, 512 -> 6.2 s, 256 -> 4.05 s (506 tok/s). One stage takes about 0.02 s + 0.69 ms per token of a chunk.
+Round 7 decoded without drafts at 8.5 instead of 17.6 tok/s: stage 2 computed 42 s instead of 24 over the job. One node, cause unknown.
+Drafter: 11.2 ms per block, 17.2 GB on the last stage in all. ARGMAX 2.1 ms (scalar), output head for 5 tokens 2.1, experts 1.9, GET_ROWS 0.75 (embedding pages
+pushed out by loading the drafter), a 5120 x 512 int8 matvec 0.35 against 0.02 on other stages (waiting for partial sums).
+Done for p058: SVE argmax, embedding locked in memory, whole tiles for short int8 matvecs, block spacing 3 by default.
+
+### Drafts in llama-server (pipe branch)
+`PIPE_DSPARK=FILE` on every stage. The front end context decodes drafts while the server waits for logits; when the server then decodes the same token at the same
+position it only claims them, otherwise all stages take them back. The server code does not know about it, so sampling with temperature works too. Only while one user is
+alone. Tiny model: greedy, sampled, cached, three users at once: all answers the same with and without drafts.
+Found on the way: a DeepSeek stage whose shared key rows come from another node could not save its part of a cached prompt (crash at the second conversation). Fixed.
+**p058 dsD8** queued: chunks 128 / 256 / 512 at 2k and 32k, decode time per stage, chat with drafts.
