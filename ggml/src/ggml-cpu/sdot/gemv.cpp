@@ -82,6 +82,19 @@ static inline void dotT(const float * w, const float * const * x, int K, float *
     for (int t = 0; t < TT; t++) o[t] = svaddv_f32(pg, svadd_f32_x(pg, a0[t], a1[t]));
 }
 
+struct alignas(256) gemv_parts { struct alignas(256) { uint32_t v; } n[256]; alignas(256) float o[2][256 * 32][2]; };   // one 256-byte line per thread
+static gemv_parts * gemv_parts_get(const void * pool) {
+    static thread_local const void * tl_pool = nullptr; static thread_local gemv_parts * tl_q = nullptr;
+    if (tl_pool != pool) {
+        static std::mutex mu; static std::unordered_map<const void *, gemv_parts *> m;
+        std::lock_guard<std::mutex> l(mu);
+        gemv_parts * & q = m[pool];
+        if (!q) { q = (gemv_parts *) aligned_alloc(256, sizeof(gemv_parts)); for (auto & e : q->n) e.v = 0; }
+        tl_pool = pool; tl_q = q;
+    }
+    return tl_q;
+}
+
 void ggml_f32_gemv_compute(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
     const ggml_tensor * a = dst->src[0], * b = dst->src[1];
     const int K = (int) a->ne[0], M = (int) a->ne[1];
@@ -110,6 +123,27 @@ void ggml_f32_gemv_compute(const struct ggml_compute_params * params, struct ggm
     }
     const int items = (M + 1) / 2;
     const int ith = params->ith, nth = params->nth;
+    // few long rows (DeepSeek V4.1 hc mixes, 24 x 20480: 12 of 48 threads worked, 13 us): every pair of rows cut into P pieces of K, partial sums
+    // added by thread 0 after a barrier. GGML_F32GEMV_SPLITK=0: off
+    static const bool split_on = !(getenv("GGML_F32GEMV_SPLITK") && atoi(getenv("GGML_F32GEMV_SPLITK")) == 0);
+    const int P = K >= 4096 && items <= 32 ? std::min(std::min(nth / items, 8), K / 1024) : 1;
+    if (split_on && P >= 2 && nth <= 256) {
+        gemv_parts * q = gemv_parts_get(params->threadpool);
+        float (* o)[2] = q->o[q->n[ith].v++ & 1];   // two in turn: without a barrier after this node, others may write the next one's while thread 0 adds
+        const int KB = K / 64;
+        if (ith < items * P) {
+            const int it = ith / P, p = ith % P, k0 = KB * p / P * 64, k1 = KB * (p + 1) / P * 64, r0 = 2 * it, r1 = r0 + 1 < M ? r0 + 1 : r0;
+            dot2((const float *) ((const char *) a->data + (size_t) r0 * a->nb[1]) + k0, (const float *) ((const char *) a->data + (size_t) r1 * a->nb[1]) + k0,
+                 (const float *) b->data + k0, k1 - k0, &o[ith * 32][0], &o[ith * 32][1]);
+        }
+        ggml_barrier(params->threadpool);
+        if (ith == 0) for (int it = 0; it < items; it++) {
+            float s0 = 0, s1 = 0;
+            for (int p = 0; p < P; p++) { s0 += o[(it * P + p) * 32][0]; s1 += o[(it * P + p) * 32][1]; }
+            ((float *) dst->data)[2 * it] = s0; if (2 * it + 1 < M) ((float *) dst->data)[2 * it + 1] = s1;
+        }
+        return;
+    }
     const int lo = (int) ((int64_t) items * ith / nth), hi = (int) ((int64_t) items * (ith + 1) / nth);
     const char * wb = (const char *) a->data;
     const float * x = (const float *) b->data;

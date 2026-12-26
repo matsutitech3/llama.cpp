@@ -3589,7 +3589,7 @@ static int ggml_cpu_batch_kind(const struct ggml_cgraph * cgraph, int i, int nth
 static bool ggml_cpu_node_tiny(const struct ggml_tensor * node);
 static int ggml_cpu_tiny_enabled(void);
 struct bplan {
-    uint64_t hash; int n, nth, cap, mcap, nmem; long n_built;
+    uint64_t hash, uid; int n, nth, cap, mcap, nmem; long n_built;
     int32_t * first; uint8_t * cnt, * skip, * k0; int32_t * iu0, * ig0;
     int32_t * mem, * mkind, * miu, * mig;
 };
@@ -3672,10 +3672,13 @@ static int ggml_cpu_batch_analyze(const struct ggml_cgraph * cgraph, int node_n,
 // called on one thread before the workers start; returns whether the plan applies to this graph
 static bool ggml_cpu_batch_plan(const struct ggml_cgraph * g, int nth) {
     if (nth <= 1 || !ggml_cpu_batch_enabled() || ggml_cpu_disable_fusion || g->n_nodes < 2) return false;
-    const uint64_t h = ggml_cpu_graph_hash(g, nth);
     g_bp_tick++;
+    // a graph that the scheduler split once keeps its uid while llama.cpp reuses it: same nodes at the same addresses, no hash over them
+    if (g->uid != 0) for (int k = 0; k < BPLAN_N; k++)
+        if (g_bps[k].first && g_bps[k].uid == g->uid && g_bps[k].n == g->n_nodes && g_bps[k].nth == nth) { g_bpp = &g_bps[k]; g_bp_used[k] = g_bp_tick; return true; }
+    const uint64_t h = ggml_cpu_graph_hash(g, nth);
     for (int k = 0; k < BPLAN_N; k++)
-        if (g_bps[k].first && g_bps[k].hash == h && g_bps[k].n == g->n_nodes && g_bps[k].nth == nth) { g_bpp = &g_bps[k]; g_bp_used[k] = g_bp_tick; return true; }
+        if (g_bps[k].first && g_bps[k].hash == h && g_bps[k].n == g->n_nodes && g_bps[k].nth == nth) { g_bpp = &g_bps[k]; g_bpp->uid = g->uid; g_bp_used[k] = g_bp_tick; return true; }
     { int lru = 0; for (int k = 1; k < BPLAN_N; k++) if (g_bp_used[k] < g_bp_used[lru]) lru = k; g_bpp = &g_bps[lru]; g_bp_used[lru] = g_bp_tick; }
     static long n_built_all = 0; n_built_all++;
     const int n = g->n_nodes;
@@ -3707,7 +3710,7 @@ static bool ggml_cpu_batch_plan(const struct ggml_cgraph * g, int nth) {
         }
         if (k0 == 2) i = ig0;   // the triple's own nodes
     }
-    g_bp.hash = h; g_bp.n = n; g_bp.nth = nth; g_bp.n_built = n_built_all;
+    g_bp.hash = h; g_bp.uid = g->uid; g_bp.n = n; g_bp.nth = nth; g_bp.n_built = n_built_all;
     static int dbg = -1; if (dbg < 0) { const char * e = getenv("GGML_FUSE_DEBUG"); dbg = e ? atoi(e) : 0; }
     if (dbg && g_bp.n_built <= 3) {
         int nb = 0; for (int i = 0; i < n; i++) nb += g_bp.first[i] >= 0;
