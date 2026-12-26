@@ -1,3 +1,4 @@
 # sync lane (branch a64fx-sync = a64fx-base + upstream llama.cpp, ~/llama-sync, jobs sync-*): "<tag> <part> ..."
 s001 syA+45 syB+60 syC+20 dsZz23+45
 s002 dsD2@2+40
+s003 dsD3@2+45 dsBP+45
