@@ -93,7 +93,7 @@ int main(int argc, char ** argv) {
     llama_model * dm = nullptr; llama_context * dc = nullptr; llama_batch_ext * db = nullptr; std::vector<int32_t> dl; std::vector<float> dfeat;
     const int n_embd_t = llama_model_n_embd(model); int d_rows = 0, d_epoch = 0; bool d_alive = true; llama_token d_expect = -1, d_mask = 0;
     double t_dinj = 0, t_dsp = 0; int n_dsp = 0, n_dead = 0; float d_pmin = getenv("PIPE_DSPARK_PMIN") ? (float) atof(getenv("PIPE_DSPARK_PMIN")) : 0.0f;
-    int d_keep = getenv("PIPE_DSPARK_KEEP") ? atoi(getenv("PIPE_DSPARK_KEEP")) : 99, d_until = -1; std::vector<llama_token> d_last;   // the newest block sent: its tokens stand at steps d_until - size + 1 .. d_until
+    int d_keep = getenv("PIPE_DSPARK_KEEP") ? atoi(getenv("PIPE_DSPARK_KEEP")) : 3, d_until = -1; std::vector<llama_token> d_last;   // the newest block sent: its tokens stand at steps d_until - size + 1 .. d_until
     if (spec && last && dsp_path) {
         dm = llama_model_load_from_file(dsp_path, llama_model_default_params()); if (!dm) { fprintf(stderr, "PIPE_DSPARK: load failed\n"); return 1; }
         const int32_t * ids = llama_model_target_layer_ids(dm); dl.assign(ids, ids + llama_model_target_layer_ids_n(dm));
@@ -187,7 +187,7 @@ int main(int argc, char ** argv) {
         const double t_prep0 = now_ms();   // batch building (and the state rows) before llama_process
         const bool multi = h.kind == 4;
         if (spec && last && spec_wmax > 0 && h.step >= 0) {   // a draft that this stage already knows to be wrong: stage 0 is about to take it back
-            if (h.pad != d_epoch) { d_epoch = h.pad; d_alive = true; d_expect = toks[0]; }
+            if (h.pad != d_epoch) { d_epoch = h.pad; d_alive = true; d_expect = toks[0]; d_last.clear(); }
             d_alive = d_alive && toks[0] == d_expect;
             if (!d_alive) { n_dead++; return -1; }
         }

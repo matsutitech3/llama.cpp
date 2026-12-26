@@ -2279,6 +2279,13 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
         for (size_t o = 0; o < ggml_nbytes(tok_embd); o += 4096) {
             (void) p[o];
         }
+#ifdef __linux__
+        // and keep them: loading a drafter afterwards pushed them out again (p057: 0.75 ms per block of 5 tokens). Best effort
+        const uintptr_t a = (uintptr_t) tok_embd->data & ~(uintptr_t) 65535;
+        if (mlock((const void *) a, (uintptr_t) tok_embd->data + ggml_nbytes(tok_embd) - a) != 0) {
+            LLAMA_LOG_WARN("%s: the token embedding cannot be locked in memory: %s\n", __func__, strerror(errno));
+        }
+#endif
     }
     // Drop the files' clean pages now (mapped pages stay), then wait until kswapd stops scanning. LLAMA_DROP_FILE_CACHE=0: off;
     // LLAMA_RECLAIM_SETTLE_MS: longest wait (default 5000, 0 = no wait)

@@ -2642,6 +2642,34 @@ dsD5)
   one "6 layers, two nodes, 1k" 2 3 6 1024 400
   one "6 layers, two nodes, 1k, op profile" 2 3 6 1024 400 GGML_OP_PROF=2; dprof 1
   rm -rf $D ;;
+dsD8)
+  # DeepSeek V4.1 Flash on 14 nodes with DSpark, second round (p057: 47.7 tok/s at 2k, 32.0 at 32k; prefill 126 -> 506 with chunks of 256):
+  # faster drafter steps, prompt chunks 128 / 256 / 512 at 2k and 32k, then chat through llama-server with drafts                    ~30 min
+  MM=$(ls $HOME/models/deepseek41/*-00001-of-00008.gguf 2>/dev/null | head -n 1); [ -s "$MM" ] || { echo "no DeepSeek file"; exit 0; }
+  D=$HOME/dsd8-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}; echo "   hosts $H"; CUTS=3,6,9,12,15,18,21,24,27,30,33,36,39
+  cat docs/*.md docs/*/*.md README.md src/*.cpp 2>/dev/null | head -c 1600000 > $D/p.txt
+  printf '#!/bin/bash\ncase $SLURM_PROCID in 0|4) mkdir -p "$DS_STAGE" 2>/dev/null; export LLAMA_STAGE_DIR=$DS_STAGE;; *) unset LLAMA_STAGE_DIR;; esac\nexec "$@"\n' > $D/w.sh; chmod +x $D/w.sh; export DS_STAGE=$SD
+  one() { local lab=$1 np=$2 g=$3; shift 3; local t=$SECONDS
+    srun -K1 -N 14 --ntasks-per-node=1 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_SEQS=1 "$@" timeout -s KILL 1200 $D/w.sh $B/pipe-node $MM $CUTS $np $g 48 1024 $D/p.txt > $D/o 2> $D/e; local rc=$?
+    echo "== $lab: exit $rc, $((SECONDS - t)) s in all; $(grep -m1 RESULT $D/o | sed 's/^.*groups: //' | cut -c1-200)"
+    grep -hE "STAGE [0-9]" $D/e | sed 's/^ *[0-9]*: /      /' | cut -c1-110 | sort -V
+    [ $rc = 0 ] || grep -E "assert|ASSERT|bort|rror|fail|missing|what\(\)|illed" $D/e | grep -v "slurmstepd" | cut -c1-220 | head -n 14 | sed 's/^/      /'; }
+  prof() { for g in "$@"; do echo "   -- stage $g"; grep "^ *$g: " $D/e | sed 's/^ *[0-9]*: //' | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{for(k=1;k<=n;k++) if (k==1||k==n){c=split(b[k],L,"\n"); for(j=1;j<=c&&j<=44;j++) if(L[j]!="") print "   " substr(L[j],1,150)}}'; done; }
+  DR=$HOME/models/deepseek41/dspark-DeepSeek-V4.1-Flash-1214-BF16.gguf; [ -s "$DR" ] || { echo "no drafter"; exit 0; }
+  spec() { local lab=$1 np=$2 g=$3 rd=$4; shift 4; one "$lab" $np $g PIPE_SPEC=1 PIPE_DSPARK=$DR LLAMA_PIPE_FEATS=37,38 PIPE_ROUNDS=$rd "$@"
+    grep -hE "^ *0: (ROUND|DECODE|SPEC )" $D/o | sed 's/^ *0: /   /'; grep -hE "DSPARK|MEM stage 13" $D/e | sed 's/^ *[0-9]*: /   /' | cut -c1-160
+    grep -hoE "SPEC_TOK[0-9]* 0 .*" $D/o | awk '{r=$1; sub("SPEC_TOK","",r); if (r=="") r=0; t[r","$3]=$4; if (r+0>m) m=r+0; if ($3+0>n) n=$3+0} END{for(k=1;k<=m;k++){d=0; f=-1; for(i=-1;i<=n;i++) if (t[k","i]!=t["0,"i]) {d++; if (f<0) f=i} printf "   round %d against round 0: %d tokens differ, first at %d\n", k, d, f}}'; }
+  spec "2k, DSpark" 2048 256 0,5:3:0:256,5:3:0:128,5:2:0:256,5:3:0.3:256 PIPE_LOG=2
+  for g in $(seq 0 13); do grep "DSTEP stage $g seq" $D/e | sed 's/^.*step //' | awk -v g=$g '{gsub(":","",$1); if ($1+0>=8) {n++; p+=$3; c+=$5; o+=$7}} END{if(n) printf "   stage %2d: %d steps, prepare %.3f compute %.3f out %.3f ms\n", g, n, p/n, c/n, o/n}'; done
+  spec "32k, DSpark" 32768 200 5:3:0:256,5:3:0:512
+  A="-m $MM -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mmap -c 16384 -b 256 -ub 256 -np 1 --jinja --host 127.0.0.1 --port 18090"
+  srun --overlap -K -N 14 --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=$CUTS PIPE_DSPARK=$DR $D/w.sh $B/bin/llama-server $A > $D/s.log 2>&1 & P=$!
+  ok=0; for i in $(seq 700); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:18090/health)" = 200 ] && { ok=1; break; }; kill -0 $P 2>/dev/null || break; sleep 1; done
+  if [ $ok = 1 ]; then for q in "What is the capital of Japan, and what is it known for? Answer in two sentences." "Write a Python function that returns the n-th Fibonacci number." "Explain in one paragraph why the sky is blue." "Summarize the following text in three sentences. $(head -c 24000 $D/p.txt)"; do
+    curl --noproxy '*' -s -m 400 http://127.0.0.1:18090/v1/chat/completions -H 'Content-Type: application/json' -d "$(python3 -c 'import json,sys; print(json.dumps(dict(messages=[dict(role="user",content=sys.argv[1])],max_tokens=300,temperature=0)))' "$q")" | python3 -c "
+import json,sys; j=json.load(sys.stdin); m=j['choices'][0]['message']; t=j.get('timings',{}); print('== chat: %.0f prompt tok/s, %.1f tok/s, %d tokens' % (t.get('prompt_per_second',0), t.get('predicted_per_second',0), t.get('predicted_n',0))); print('   thinks:', (m.get('reasoning_content') or '')[:300].replace('\n',' ')); print('   answers:', (m.get('content') or '')[:500].replace('\n',' '))"; done
+  else echo "== server not ready"; grep -vE "print_info|kv " $D/s.log | tail -n 15 | cut -c1-200 | sed 's/^/   /'; fi
+  kill -INT $P; wait $P 2>/dev/null; rm -rf $D ;;
 dsD7)
   # DeepSeek V4.1 Flash on 14 nodes with its DSpark block drafter on the last stage (p056 without: 18.7 tok/s, prefill 148 at 2k): several
   # settings in one load (PIPE_ROUNDS drafts:keep:pmin:chunk), one user, 2k of text; the tokens must be the same in every round     ~25 min

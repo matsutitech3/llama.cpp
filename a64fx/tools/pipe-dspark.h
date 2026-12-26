@@ -8,6 +8,7 @@
 struct pipe_dspark {
     llama_model * model = nullptr; llama_context * ctx = nullptr; llama_batch_ext * b = nullptr;
     std::vector<int32_t> layers; std::vector<float> feat; int n_embd = 0, n_vocab = 0, n_rows = 0, width = 5; llama_token mask = 0;
+    int keep = 3, until = -1, of = -1; std::vector<llama_token> last;   // the newest block: tokens at positions until - size + 1 .. until of sequence of
     float pmin = 0; double t_ctx = 0, t_draft = 0; size_t n_draft = 0;
 
     static const char * path() { const char * p = getenv("PIPE_DSPARK"); return p && *p ? p : nullptr; }
@@ -31,6 +32,7 @@ struct pipe_dspark {
         for (int32_t id : layers) llama_set_embeddings_layer_inp(tgt, (uint32_t) id, true);
         const llama_vocab * v = llama_model_get_vocab(llama_get_model(tgt)); n_vocab = llama_vocab_n_tokens(v); n_embd = llama_model_n_embd(llama_get_model(tgt));
         n_rows = std::max(1, llama_model_n_swa(model)); mask = std::max(0, llama_vocab_mask(llama_model_get_vocab(model))); width = block();
+        if (getenv("PIPE_DSPARK_KEEP")) keep = atoi(getenv("PIPE_DSPARK_KEEP"));
         pmin = getenv("PIPE_DSPARK_PMIN") ? (float) atof(getenv("PIPE_DSPARK_PMIN")) : 0.0f;
         llama_context_params c = llama_context_default_params(); c.n_ctx = llama_n_ctx(tgt); c.n_seq_max = llama_n_seq_max(tgt); c.n_batch = c.n_ubatch = std::max(n_rows, 64);
         c.n_threads = c.n_threads_batch = n_threads; c.ctx_other = tgt; c.kv_unified = true;
@@ -38,7 +40,11 @@ struct pipe_dspark {
         llama_set_embeddings_nextn(ctx, true, true); llama_set_causal_attn(ctx, false); b = llama_batch_ext_init(ctx); return true;
     }
     llama_memory_t mem() { return llama_get_memory(ctx); }
+    // no new block while more than PIPE_DSPARK_KEEP (3) drafts of the newest one are unchecked and the token at pos agrees with it: a block is
+    // 11 ms of the last stage (p057: 47.7 tok/s with 3, 40.7 after every token, 46.4 with 1)
+    bool wanted(int seq, llama_token x, int pos) const { const int at = pos - (until - (int) last.size() + 1); return !(seq == of && at >= 0 && at < (int) last.size() && last[at] == x && until - pos > keep); }
     void forget(int seq) { llama_memory_seq_rm(mem(), seq, -1, -1); }
+    void taken_back(int seq, int p0) { if (seq == of && p0 <= until) of = -1; }   // stage 0 has no drafts from there on any more
     void remove(int seq, int p0, int p1) { if (!llama_memory_seq_rm(mem(), seq, p0, p1)) forget(seq); }
 
     // rows of the batch that tgt has just decoded; of a long run of one sequence only what its window holds
@@ -69,6 +75,7 @@ struct pipe_dspark {
         // for tests: PIPE_DSPARK_TEST=FILE of "position token" lines, drafts from there with every 5th one wrong
         static const std::vector<std::pair<int, int>> told = [] { std::vector<std::pair<int, int>> v; if (const char * t = getenv("PIPE_DSPARK_TEST")) if (FILE * h = fopen(t, "r")) { int p, k; while (fscanf(h, "%d %d", &p, &k) == 2) v.push_back({ p, k }); fclose(h); } return v; }();
         if (!told.empty()) { z.clear(); for (int i = 1; i <= width; i++) for (const auto & k : told) if (k.first == pos + i) z.push_back(k.first % 5 ? k.second : (k.second + 1) % n_vocab); }
+        last = z; of = seq; until = pos + (int) z.size();
         remove(seq, pos, -1); t_draft += now_ms() - t0; n_draft++; return z;
     }
     void close() { if (b) llama_batch_ext_free(b); if (ctx) llama_free(ctx); if (model) llama_model_free(model); b = nullptr; ctx = nullptr; model = nullptr; }
