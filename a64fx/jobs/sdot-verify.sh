@@ -2225,6 +2225,41 @@ for l in sys.stdin:
   bn long -p 16384 -n 0 -r 1; bn long -p 0 -n 64 -d 16384 -r 1; bn long -p 0 -n 64 -d 32768 -r 1
   for v in 1 0; do echo "== test-li, GGML_LI_GEMM=$v"; GGML_LI_GEMM=$v LI_TEST_F16=1 LI_BENCH_F16=1 LI_BENCH_REPS=20 timeout -s KILL 300 $B/test-li 2>&1 | grep -E "LI_BENCH|FAIL|ALL" | cut -c1-150 | sed 's/^/   /'; done
   echo "== test-rmsnorm"; for v in 1 0; do GGML_RMS_SPLIT=$v RMSNORM_BENCH=100 timeout -s KILL 300 $B/test-rmsnorm 2>&1 | grep -E "D=6656 H=1 .*nth=48:|FAIL|ALL" | cut -c1-120 | sed "s/^/   split=$v /"; done ;;
+mgD)
+  # Muse Glimmer 1.5 + DFlash-2: a round with 3 or 7 drafts takes about 82 ms against 32 for one token (q163), where checking 8 tokens should take
+  # about 40: where the rest goes (time per draft pass, op profile of target and drafter together). Then: do batches of 8 give the logits of
+  # single tokens (perplexity and KL divergence, 2 x 512 tokens)                                                                ~12 min
+  MD=$HOME/models/muse-glimmer15; MG=$MD/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; DG=$MD/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf
+  [ -s $MG ] && [ -s $DG ] && [ -x $B/bin/llama-server ] || { echo "model, drafter or llama-server missing"; exit 0; }
+  D=$HOME/mgd-$$; mkdir -p $D; U=http://127.0.0.1:18090
+  cat > $D/ask.py <<'PY'
+import json, sys, urllib.request
+url, out, lab = sys.argv[1:4]; ref = json.load(open(sys.argv[4])) if len(sys.argv) > 4 else None
+qs = { "code": "Write a complete C implementation of a red-black tree with insert, delete and in-order traversal, with comments.",
+       "prose": "Explain to a new graduate student how a modern supercomputer is built, from the processor to the network and the file system.",
+       "edit": "Rewrite this Python function with type hints and a docstring, keep everything else as it is, and print the whole result:\n" + open("a64fx/tools/server-bench.py").read()[:3500] }
+res = {}; op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+for k, q in qs.items():
+    b = { "messages": [{ "role": "user", "content": q }], "temperature": 0, "max_tokens": 400, "cache_prompt": False, "chat_template_kwargs": { "reasoning_effort": "low" } }
+    r = json.load(op.open(urllib.request.Request(url + "/v1/chat/completions", json.dumps(b).encode(), { "Content-Type": "application/json" }), timeout=600))
+    m = r["choices"][0]["message"]; t = r.get("timings", {}); txt = (m.get("reasoning_content") or "") + "\n--\n" + (m.get("content") or ""); res[k] = txt
+    same = "" if ref is None else "; text as without drafts" if ref[k] == txt else "; text differs from char %d of %d" % (next((i for i, (a, c) in enumerate(zip(ref[k], txt)) if a != c), min(len(ref[k]), len(txt))), len(ref[k]))
+    dn = t.get("draft_n", 0)
+    print("   %-22s %-6s prompt %5d at %6.1f tok/s, %4d tokens at %6.2f tok/s%s%s" % (lab, k, t.get("prompt_n", 0), t.get("prompt_per_second", 0), t.get("predicted_n", 0), t.get("predicted_per_second", 0), "; drafts %d, accepted %.0f%%" % (dn, 100.0 * t.get("draft_n_accepted", 0) / dn) if dn else "", same), flush=True)
+    if ref is None and k == "prose": print("   | " + txt[-300:].replace("\n", "\n   | "))
+json.dump(res, open(out, "w"))
+PY
+  up() { local lab=$1; shift; (exec env GGML_SDOT_NUMA_MOVE=1 $B/bin/llama-server -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 16384 -b 1024 -ub 1024 -np 1 --jinja --host 127.0.0.1 --port 18090 "$@" > $D/$lab.log 2>&1) & P=$!
+    for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && return 0; kill -0 $P 2>/dev/null || break; sleep 1; done; echo "   $lab: NOT READY"; grep -iE "error|fail|assert|unknown|invalid" $D/$lab.log | tail -8 | cut -c1-220; return 1; }
+  down() { kill -INT $P 2>/dev/null; for i in $(seq 60); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill -9 $P 2>/dev/null; wait $P 2>/dev/null; }
+  for pr in 0 2; do echo "== drafts of up to 7, GGML_OP_PROF=$pr"; [ $pr = 0 ] && unset GGML_OP_PROF || export GGML_OP_PROF=$pr
+    up p$pr -md $DG --spec-type draft-dflash2 --spec-draft-n-max 7 && timeout -s KILL 900 python3 $D/ask.py $U $D/p$pr.json "drafts of up to 7" $([ $pr = 2 ] && echo $D/p0.json); down
+    grep -hE "statistics|draft acceptance|eval time" $D/p$pr.log | sed 's/^[0-9.]* [IWE] //' | cut -c1-260 | tail -n 12 | sed 's/^/   /'; done; unset GGML_OP_PROF
+  awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{for(k=1;k<=n;k++){c=split(b[k],L,"\n"); for(j=1;j<=c&&j<=70;j++) if(L[j]!="") print "   " substr(L[j],1,150)}}' $D/p2.log | head -n 150
+  echo "== tokens one by one and in batches of 8"; cat docs/*.md README.md 2>/dev/null | head -c 20000 > $D/t.txt; export GGML_SDOT_NUMA_MOVE=1; R="-t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -c 512 --chunks 2 -f $D/t.txt"
+  timeout -s KILL 600 $B/bin/llama-perplexity -m $MG $R -b 512 -ub 1 --kl-divergence-base $D/kl.bin 2>&1 | grep -E "Final estimate|error" | cut -c1-120 | sed 's/^/   ub 1: /'
+  for u in 8 512; do timeout -s KILL 600 $B/bin/llama-perplexity -m $MG $R -b 512 -ub $u --kl-divergence-base $D/kl.bin --kl-divergence 2>&1 | grep -E "Mean *KLD|Maximum KLD|Same top|same|error" | cut -c1-120 | sed "s/^/   ub $u against ub 1: /"; done
+  rm -rf $D ;;
 mgB)
   # Muse Glimmer 1.5 30B with its DFlash-2 drafter on one node, through llama-server: greedy answers (code, prose) without drafts and with
   # drafts of at most 3 / 7 / 15 tokens; tok/s, share of drafts accepted, text against the run without drafts                   ~25 min

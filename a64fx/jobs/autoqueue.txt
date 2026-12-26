@@ -165,3 +165,4 @@ q161 dsZz23+30
 q162 need=models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf mgA+50
 q163 need=models/muse-glimmer15/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf mgB+45
 q164 mgC+45
+q165 mgD+30
