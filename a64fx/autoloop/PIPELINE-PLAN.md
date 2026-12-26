@@ -338,3 +338,18 @@ Profile, decode: FFN and attention matrices 49% of the bandwidth roofline, RMS_N
 With drafts 8 of 9 greedy texts leave the one without drafts after 80-807 characters. Batches of several tokens take other kernels than single tokens, so rounding
 is the likely cause, but this is NOT shown yet: compare the logits of T = 1 and T = 8 on the same text. Next: draft length that follows the acceptance rate
 (prose loses speed today), cost of one draft pass.
+
+### p054 dsM5: Mistral 5 Nano, indexer (4 nodes, one user, fx24-27)
+| | p053 | p054 |
+|---|---|---|
+| prefill 32k / 64k | 819.6 / 645.6 | 1187.9 (1185.3, 1190.5) / 1219.2 |
+| decode 32k / 64k | 34.2 / 32.3 | 34.9 / 33.1 |
+| decode 32k with the MTP head | 56.4 | 57.7 (94.5% right, 129 of 129 tokens equal) |
+Indexer 187.8 -> 13.2 ms per call. CORRECTION to p053: the run with GGML_LI_GEMM=0 is just as fast (1185.7), so LI-GEMM is not what helped. At H = 64 the new time
+would mean 23 TFLOPS (peak 6.1): this model has 8 indexer heads or fewer, p053's f16 path excluded those for prompts (they stayed on the generic loop), and the
+few-heads f16 path added with LI-GEMM is the gain. The 64 heads came from the tiny test model, not from the real file. LI-GEMM itself: 9% at H = 64
+(26.7 against 29.5 ms, 6144 keys). GGML_RMS_SPLIT: decode 34.1 -> 34.9.
+Stage 1 at 32k now: experts 6.6 s of 25 s, q8 matrices about 7.8, delta-net 0.93, CONCAT 0.90, indexer 0.79, router 0.65.
+
+### q164 mgC: Muse Glimmer 1.5, one node
+RMS_NORM split: decode 31.56 -> 32.74 / 33.18 tok/s. Prompt of 16k: 172.4 tok/s; decode 26.9 at 16k and 23.8 at 32k. Next: q165 mgD (cost of a draft round).
