@@ -1,3 +1,4 @@
 # downloads for the login node, "<tag> <script in a64fx/jobs>", each started once in the background by the autoloop
 f001 fetch-mistral.sh
 f002 fetch-deepseek41.sh
+f003 fetch-storage-report.sh

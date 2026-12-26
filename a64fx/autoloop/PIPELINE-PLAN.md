@@ -275,3 +275,8 @@ tok/s end to end, decode 11.2 / 18.6 tok/s; 32k: 287.8 and 16.7. 13-15 GB of wei
 (MUL_MAT 3 x 3, 1 x 3, 3 x 1) 3.2 s, tanh (clamp of the experts' activation) 0.94 s, experts 0.40, SSM_CONV 0.18, GATED_DELTA_NET 0.18, 3072 x 24 matrices 0.13,
 router 0.12. Decode 14.4 ms per stage and token: tanh 4.0, stream mixes ~1.7. Fixed: SVE tanh, a kernel for tiny weight matrices, 24-row q8_0 matrices on the
 int8 tiles. p050 dsM2 measures it, and the MTP head.
+
+### p049 (merged branch, MTP head, 4 nodes, one user)
+2k documentation 75.3 -> 112.9 tok/s (83% of drafts right), 2k source 75.1 -> 115.7 (87%); 64k without drafts 68.6 (p047: 47.3, p046: 66).
+64k with the MTP head 13.2 tok/s at 76 ms per step, against 106.1 in p047, with 90% of the drafts right and the same tokens. Slow 64k runs come
+and go, with and without drafts, so it is not the draft code alone. Not explained: p051 dsP5j logs every step on every stage.
