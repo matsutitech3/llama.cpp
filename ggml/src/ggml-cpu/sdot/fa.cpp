@@ -459,9 +459,9 @@ static void compute(const struct ggml_compute_params * params, struct ggml_tenso
             for (int t = 0; t < nth; t++) z = svadd_f32_x(p, z, svld1_f32(p, MZ + (size_t) t * 256 + 64 + 16 * g));
             svst1_f32(p, Z + 16 * g, svdiv_f32_x(p, svdup_n_f32(1.0f), z));
         }
-        const int64_t C = D / 32;
-        for (int64_t u = ith; u < 6 * C; u += nth) {   // the 12-head tiles first, so that the short ones fill up the threads
-            const int t = (int) (u < 4 * C ? u % 4 : 4 + (u - 4 * C) % 2); const int64_t c = u < 4 * C ? u / 4 : (u - 4 * C) / 2;
+        const int64_t P2 = D % 64 ? 1 : 2, C = D / 32 / P2;   // two panels at a time: 64 values are one cache line of the output
+        for (int64_t u = ith; u < 6 * C; u += nth) for (int64_t c2 = 0; c2 < P2; c2++) {   // the 12-head tiles first, so that the short ones fill up the threads
+            const int t = (int) (u < 4 * C ? u % 4 : 4 + (u - 4 * C) % 2); const int64_t c = (u < 4 * C ? u / 4 : (u - 4 * C) / 2) * P2 + c2;
             for (int64_t a = 0; a < n; a += KB) values(t, VP + (size_t) (c * KD + a) * 32, S + a * 64, std::min<int64_t>(KB, n - a), x.o + c * 32, (size_t) D, a == 0);
             for (int h = H0[t]; h < (t == 5 ? 64 : H0[t + 1]); h++) for (int g = 0; g < 2; g++) { float * o = x.o + h * D + c * 32 + 16 * g; svst1_f32(p, o, svmul_n_f32_x(p, svld1_f32(p, o), Z[h])); }
         }

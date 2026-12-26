@@ -4190,7 +4190,11 @@ static bool ggml_cpu_node_tiny(const struct ggml_tensor * node) {
         case GGML_OP_SQR: case GGML_OP_SQRT: case GGML_OP_CONCAT:
         case GGML_OP_SUM_ROWS: case GGML_OP_L2_NORM:
             return ggml_nelements(node) <= LIM && (!node->src[0] || ggml_nelements(node->src[0]) <= LIM);
-        case GGML_OP_UNARY: case GGML_OP_GLU: case GGML_OP_SOFT_MAX:   // exp/log inside: about 8 ns per element on one thread, so a much lower limit
+        case GGML_OP_UNARY: case GGML_OP_GLU: case GGML_OP_SOFT_MAX:
+#if defined(__ARM_FEATURE_SVE)
+            if (node->op == GGML_OP_UNARY && ggml_get_unary_op(node) == GGML_UNARY_OP_SOFTPLUS && node->src[0]->type == GGML_TYPE_F32) return ggml_nelements(node) <= 512;   // vectorized
+#endif
+            // exp/log inside: about 8 ns per element on one thread, so a much lower limit
             return ggml_nelements(node) <= 256 && (!node->src[0] || ggml_nelements(node->src[0]) <= 512);
         case GGML_OP_SET_ROWS:
             return node->src[0] && ggml_nelements(node->src[0]) <= LIM;
