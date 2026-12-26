@@ -481,4 +481,9 @@ Outside the graph 240-257 us per stage: memory apply 14-16, graph check 27-34, a
 update 15-17, init_batch 54-61, after the graph 13-32. Suspect: sched_yield every 1024 spins in the shared-row wait (hands the core away at the
 start of a step). Changed: yields only after 2^20 spins with >= 48 cores (GGML_SDOT_YIELD), plan cache by graph uid.
 
-**s008 dsD11** queued: new, GGML_SDOT_YIELD=1024 and GGML_SDOT_CMGQ=0, two rounds each; time into and out of the graph; node by node.
+**s008 dsD11** (6 layers, two nodes, two rounds), ms per step: new waits 9.09 / 9.33, GGML_SDOT_YIELD=1024 9.05 / 9.04, GGML_SDOT_CMGQ=0
+8.60 / 8.52. So sched_yield was not the reason. pipe-node attaches no thread pool, so ggml made and freed one per graph: ~104-109 us before the first
+node, and the shared rows, kept per pool, were allocated and touched anew each step (167 us in the first matrix, never freed). llama-server attaches a
+pool, so chat did not pay this. Fixed: pools are kept between graphs (GGML_POOL_KEEP=0: as before). 7 of 7 token checks exact.
+
+**s009 dsD12** queued: pool kept, GGML_POOL_KEEP=0, GGML_SDOT_CMGQ=0, two rounds. **p059 dsD13** queued: 14 nodes, drafts at 2k and chat.
