@@ -2669,7 +2669,7 @@ dsD8)
     curl --noproxy '*' -s -m 400 http://127.0.0.1:18090/v1/chat/completions -H 'Content-Type: application/json' -d "$(python3 -c 'import json,sys; print(json.dumps(dict(messages=[dict(role="user",content=sys.argv[1])],max_tokens=300,temperature=0)))' "$q")" | python3 -c "
 import json,sys; j=json.load(sys.stdin); m=j['choices'][0]['message']; t=j.get('timings',{}); print('== chat: %.0f prompt tok/s, %.1f tok/s, %d tokens' % (t.get('prompt_per_second',0), t.get('predicted_per_second',0), t.get('predicted_n',0))); print('   thinks:', (m.get('reasoning_content') or '')[:300].replace('\n',' ')); print('   answers:', (m.get('content') or '')[:500].replace('\n',' '))"; done
   else echo "== server not ready"; grep -vE "print_info|kv " $D/s.log | tail -n 15 | cut -c1-200 | sed 's/^/   /'; fi
-  kill -INT $P; wait $P 2>/dev/null; rm -rf $D ;;
+  kill -INT $P; wait $P 2>/dev/null; grep -h "drafter:" $D/s.log | sed 's/^.*pipeline: /   /'; rm -rf $D ;;
 dsD7)
   # DeepSeek V4.1 Flash on 14 nodes with its DSpark block drafter on the last stage (p056 without: 18.7 tok/s, prefill 148 at 2k): several
   # settings in one load (PIPE_ROUNDS drafts:keep:pmin:chunk), one user, 2k of text; the tokens must be the same in every round     ~25 min
