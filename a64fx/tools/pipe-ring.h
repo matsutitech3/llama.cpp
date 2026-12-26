@@ -367,7 +367,7 @@ struct pipe_weights {
     void apply(llama_model_params & mp, int l0, int l1) {
         if (getenv("PIPE_WEIGHTS") && atoi(getenv("PIPE_WEIGHTS")) == 0) return;
         const bool last = l1 < 0;   // the output matrix is read by the last stage only
-        if (last) l1 = 1 << 30;
+        if (last) l1 = getenv("LLAMA_PIPE_TRUNC") && atoi(getenv("LLAMA_PIPE_TRUNC")) > 0 ? atoi(getenv("LLAMA_PIPE_TRUNC")) : 1 << 30;
         std::string alt;
         for (int il = 0; il < 64; il++) if (il < l0 || il >= l1) { if (!alt.empty()) alt += "|"; alt += std::to_string(il); }
         ggml_backend_dev_t cpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);

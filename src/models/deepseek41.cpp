@@ -965,7 +965,10 @@ llama_model_deepseek41::graph::graph(const llm_graph_params & params) :
     // pipeline stage (llama_set_pipe_stage): layers [l0, l1) only; what the next layers need comes in as the state embedding and goes out
     // as t_h_nextn, one row of n_embd_pipe floats per token (see dsv41_n_pipe)
     const int  l0    = cparams.pipe_l0;
-    const int  l1    = cparams.pipe_l1 < 0 ? n_layer : cparams.pipe_l1;
+    // LLAMA_PIPE_TRUNC=n (timing only, the text is garbage): the model ends after n layers, so that a few nodes can run and tune them
+    static const int trunc = getenv("LLAMA_PIPE_TRUNC") ? atoi(getenv("LLAMA_PIPE_TRUNC")) : 0;
+    const bool cut   = trunc > 0 && trunc < n_layer && cparams.pipe_l1 < 0;
+    const int  l1    = cut ? trunc : cparams.pipe_l1 < 0 ? n_layer : cparams.pipe_l1;
     const bool staged = l0 > 0 || l1 < n_layer;
     GGML_ASSERT(l0 >= 0 && l0 < l1 && l1 <= n_layer);
 
@@ -1320,7 +1323,7 @@ llama_model_deepseek41::graph::graph(const llm_graph_params & params) :
         cb(inpL, "l_out", il);
     }
 
-    if (l1 < n_layer) {
+    if (l1 < n_layer && !cut) {
         // the row for the next stage; parts that do not exist yet (short contexts) are zero
         ggml_tensor * row = ggml_concat(ctx0, ggml_reshape_2d(ctx0, inpL, hc*n_embd, n_tokens), ggml_reshape_2d(ctx0, pre_prev, hc, n_tokens), 0);
         const auto add_part = [&](ggml_tensor * t, int64_t width) {

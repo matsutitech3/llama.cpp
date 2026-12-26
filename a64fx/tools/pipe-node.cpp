@@ -37,7 +37,7 @@ int main(int argc, char ** argv) {
     llama_backend_init();
     llama_model_params mp = llama_model_default_params();
     pipe_weights pw;   // only this stage's layers (PIPE_WEIGHTS=0: load everything)
-    if (S > 1) pw.apply(mp, s == 0 ? 0 : cuts[s - 1], last ? -1 : cuts[s]);
+    if (S > 1 || getenv("LLAMA_PIPE_TRUNC")) pw.apply(mp, s == 0 ? 0 : cuts[s - 1], last ? -1 : cuts[s]);
     llama_model * model = llama_model_load_from_file(argv[1], mp);
     if (!model) { fprintf(stderr, "model load failed\n"); return 1; }
     const llama_vocab * vocab = llama_model_get_vocab(model);

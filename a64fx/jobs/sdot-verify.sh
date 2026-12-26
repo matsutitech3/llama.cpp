@@ -2612,6 +2612,26 @@ dsP4p|dsP4q)
     up g1 && timeout -s KILL 500 python3 $PT bench http://$H1:18080 $D/text 2048 $US | sed "s/^/   g1: /"; down g1
   fi
   rm -rf $D ;;
+dsD2)
+  # DeepSeek V4.1 Flash, the first layers only (LLAMA_PIPE_TRUNC: the text is garbage, the time per layer is real): 3 layers on one node, 6 on
+  # two; op profiles; the fused mxfp4 step on / off                                                                        ~30 min
+  MM=$(ls $HOME/models/deepseek41/*-00001-of-00008.gguf 2>/dev/null | head -n 1); [ -s "$MM" ] || { echo "no DeepSeek file"; exit 0; }
+  D=$HOME/dsd2-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"
+  cat docs/*.md docs/*/*.md README.md src/*.cpp 2>/dev/null | head -c 1600000 > $D/p.txt
+  printf '#!/bin/bash\ncase $SLURM_PROCID in 0) mkdir -p "$DS_STAGE" 2>/dev/null; export LLAMA_STAGE_DIR=$DS_STAGE;; *) unset LLAMA_STAGE_DIR;; esac\nexec "$@"\n' > $D/w.sh; chmod +x $D/w.sh; export DS_STAGE=$SD
+  one() { local lab=$1 n=$2 cuts=$3 tr=$4 np=$5 g=$6; shift 6; local t=$SECONDS
+    srun -K1 -N $n --ntasks-per-node=1 -l env LLAMA_PIPE_TRUNC=$tr GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_SEQS=1 "$@" timeout -s KILL 900 $D/w.sh $B/pipe-node $MM "$cuts" $np $g 48 1024 $D/p.txt > $D/o 2> $D/e; local rc=$?
+    echo "== $lab: exit $rc, $((SECONDS - t)) s in all; $(grep -m1 RESULT $D/o | sed 's/^.*groups: //' | cut -c1-200)"
+    grep -hE "STAGE [0-9]" $D/e | sed 's/^ *[0-9]*: /      /' | cut -c1-110 | sort -V
+    [ $rc = 0 ] || grep -E "assert|ASSERT|bort|rror|fail|missing|what\(\)|illed" $D/e | grep -v "slurmstepd" | cut -c1-220 | head -n 14 | sed 's/^/      /'; }
+  prof() { for g in "$@"; do echo "   -- stage $g"; grep "^ *$g: " $D/e | sed 's/^ *[0-9]*: //' | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{for(k=1;k<=n;k++) if (k==1||k==n){c=split(b[k],L,"\n"); for(j=1;j<=c&&j<=48;j++) if(L[j]!="") print "   " substr(L[j],1,150)}}'; done; }
+  one "3 layers, one node, 2k" 1 "" 3 2048 64; grep -hE "MEM stage|LLAMA_STAGE" $D/e | cut -c1-170 | sort -V | sed 's/^/   /'
+  one "3 layers, one node, 2k, op profile" 1 "" 3 2048 32 GGML_OP_PROF=2; prof 0
+  one "3 layers, one node, 2k, gate and up apart" 1 "" 3 2048 64 GGML_FUSE_GLU=0
+  one "6 layers, two nodes, 2k" 2 3 6 2048 64
+  one "6 layers, two nodes, 16k" 2 3 6 16384 64
+  one "6 layers, two nodes, 16k, op profile" 2 3 6 16384 32 GGML_OP_PROF=2; prof 1
+  rm -rf $D ;;
 dsD1)
   # DeepSeek V4.1 Flash (292B, native mxfp4 experts), first runs: 14 nodes, 3 layers each (the last stage 1); one user at 2k, op profiles
   # of three kinds of stage, 32k, then a chat through llama-server. The n-gram table (110 GB) goes to the NVMe of the two stages
