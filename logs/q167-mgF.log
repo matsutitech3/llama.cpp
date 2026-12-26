@@ -1,0 +1,18 @@
+== node fx11.cloud.r-ccs.riken.jp part mgF commit d32564911 mgF: small batches, kernel switches; q167; plan: q165, q166
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx11-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-14_22:23:49 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1016145 s ago)
+== stage: untimed load took 43 s
+   default                                       2:   42.0 ms  4:   63.2 ms  5:   72.3 ms  8:   60.7 ms 16:  109.4 ms
+   GGML_SDOT_PK_MINT=2                           2:   45.9 ms  4:   56.3 ms  5:   54.3 ms  8:   60.9 ms 16:  109.3 ms
+   GGML_SDOT_PK_MINT=4                           2:   42.3 ms  4:   55.7 ms  5:   54.1 ms  8:   60.7 ms 16:  109.2 ms
+   GGML_SDOT_PK_PF=3                             2:   43.6 ms  4:   62.9 ms  5:   72.1 ms  8:   60.9 ms 16:  108.7 ms
+   GGML_SDOT_PK_PF=5                             2:   42.5 ms  4:   61.6 ms  5:   72.1 ms  8:   57.6 ms 16:  105.0 ms
+   GGML_SDOT_PK_PF=5 GGML_SDOT_PK_L2D=32         2:   42.3 ms  4:   62.0 ms  5:   72.2 ms  8:   60.1 ms 16:  104.8 ms
+   GGML_SDOT_PK_PF=5 GGML_SDOT_PK_L2D=64         2:   42.3 ms  4:   63.7 ms  5:   72.3 ms  8:   59.1 ms 16:  105.4 ms
+   GGML_SDOT_PK_PF=7                             2:   42.4 ms  4:   61.6 ms  5:   72.2 ms  8:   57.6 ms 16:  104.4 ms
+   GGML_SDOT_PK_KC=128                           2:   42.2 ms  4:   63.2 ms  5:   72.3 ms  8:   61.4 ms 16:  110.9 ms
+   GGML_SDOT_PK_TG=8                             2:   42.1 ms  4:   63.5 ms  5:   71.9 ms  8:   60.8 ms 16:  109.3 ms
+   default                                       2:   42.1 ms  4:   62.7 ms  5:   72.0 ms  8:   60.9 ms 16:  109.3 ms
+== done
