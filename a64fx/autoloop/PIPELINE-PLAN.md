@@ -235,3 +235,29 @@ p042 (experts over a group of nodes): right (same log probability on every node,
 mean 59.0 / 58.4 / 56.8: a layer now waits for the slowest of the nodes (their parts arrive 11 / 20 us after the own is done, the wire takes 5 / 7), and
 rare slow calls hit every node. 32k: 86 tok/s on one node, 83-86 on 4. Stopped here; the code stays, off by default.
 Speculation in the idle stages (PIPE_SPEC): tiny model, 3 stages: tokens identical with 0 / 76 / 100% right drafts, 75 / 124 / 163 tok/s against 89. p044 dsP5g: real model.
+
+## 2026-12-26: upstream sync, Mistral 5 (NemoChonk) stages, speculation on the real model
+
+**Sync.** Upstream 26d4e0308 (691 commits since 7258196bf) merged on `a64fx-sync` (31 conflicts in 12 files), then into the pipeline on
+`a64fx-pipe-sync` (8 more in 6 files). Lane `sync` of the autoloop (~/llama-sync, syncqueue.txt) tests it next to the base build; it goes
+into a64fx-base / a64fx-pipe when syA / syB show no loss. Tiny model on x86: tokens equal to the base, log p within 5e-7; one node, three
+stages, cache over restarts, speculation all pass. The tiny model had to change: pooling type -1 is refused now, attention biases are
+applied now (the old code ignored them; the real Qwen4 has none). Row lists for the sparse attention (LLAMA_KV_ROWS=1) are off by default
+on CPU-only systems, since the A64FX attention engine does not take them.
+
+**Mistral 5 Nano / Flash.** A stage's memory is made in one place for every architecture; NemoChonk's graph runs a range of layers; the
+stream is `n_embd_pipe` wide (3 x n_embd there, 4 x n_embd for Qwen4). Tiny random NemoChonk, 6 layers: 34 requests on 3 stages = one node.
+Missing: the model file on the cluster, and A64FX engines for its gated DeltaProduct mixer (3 Householder steps per token) and its MoE
+(512 experts, 10 used, squared ReLU, latent width); until then it runs on the generic kernels.
+
+**Speculation (p046, 4 nodes, one user, oracle drafts).** Every token equal to the run without drafts.
+
+| context | no drafts | 0% right | 73% right | 100% right |
+|---|---|---|---|---|
+| 2k  | 72.5 tok/s | 72.6 | 114.6 | 136.0 |
+| 64k | 66.0 tok/s | -    | 104.7 | -     |
+
+p044 / p045: the rollback input `rep_cols` has no reader on a later stage with the merged mixer node, so it had no buffer (fixed). The MTP
+head was loaded without weights (`load_mtp` off): p047. **Expert split, no context:** 98.0 tok/s on one node, 98.0 on four: closed.
+
+**Prompt cache.** The SSD copy of a conversation stays until its longer successor is on the SSD too; before, a crash lost both.
