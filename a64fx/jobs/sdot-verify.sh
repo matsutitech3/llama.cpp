@@ -2612,6 +2612,10 @@ dsP4p|dsP4q)
     up g1 && timeout -s KILL 500 python3 $PT bench http://$H1:18080 $D/text 2048 $US | sed "s/^/   g1: /"; down g1
   fi
   rm -rf $D ;;
+dsBP)
+  # bring ~/llama-pipe up to its branch and rebuild it while its own job (p055, 14 nodes) waits in the queue; not while one runs   ~25 min
+  if squeue -h -u "$USER" -t RUNNING -o %j | grep -qE '^pipe-'; then echo "== a pipe job runs: nothing done"; exit 0; fi
+  ( cd $HOME/llama-pipe && git fetch -q origin a64fx-pipe && git reset -q --hard origin/a64fx-pipe && SRC=$HOME/llama-pipe bash a64fx/jobs/sdot-build.sh 2>&1 | tail -n 4; git log --oneline -1; ls -la --time-style=+%F_%T build-sdot/pipe-node build-sdot/bin/llama-server | awk '{print "  ", $6, $7}' ) ;;
 dsD3)
   # DeepSeek V4.1 Flash, the first layers only (LLAMA_PIPE_TRUNC: the text is garbage, the time per layer is real): 3 layers on one node, 6 on
   # two, with the shared-key-head attention and the grouped q8 matrices (s002: 85.9 / 53.0 tok/s for 3 layers)               ~30 min
