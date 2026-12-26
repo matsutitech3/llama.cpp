@@ -280,3 +280,8 @@ int8 tiles. p050 dsM2 measures it, and the MTP head.
 2k documentation 75.3 -> 112.9 tok/s (83% of drafts right), 2k source 75.1 -> 115.7 (87%); 64k without drafts 68.6 (p047: 47.3, p046: 66).
 64k with the MTP head 13.2 tok/s at 76 ms per step, against 106.1 in p047, with 90% of the drafts right and the same tokens. Slow 64k runs come
 and go, with and without drafts, so it is not the draft code alone. Not explained: p051 dsP5j logs every step on every stage.
+
+### Fork housekeeping (12-26)
+- `build-cann.yml` has no active job upstream, so GitHub reported a failed run (and an e-mail) for every push to any branch. Disabled in the fork's Actions
+  settings; the file is unchanged, so upstream merges stay clean. Back on: `gh workflow enable build-cann.yml`.
+- Old Qwen4 copies (HF original, UD-Q4_K_S, both Q4_0 files) were deleted from ~/models: parts that name the Q4_0 baseline (`$Q40`) no longer run.
