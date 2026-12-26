@@ -2612,6 +2612,26 @@ dsP4p|dsP4q)
     up g1 && timeout -s KILL 500 python3 $PT bench http://$H1:18080 $D/text 2048 $US | sed "s/^/   g1: /"; down g1
   fi
   rm -rf $D ;;
+dsM4)
+  # Mistral 5 Nano: indexer with f16 keys on the SVE kernel, new / old / new at 32k (p052: 822 / 30.2 tok/s), 64k, MTP head at 32k    ~20 min
+  MM=$HOME/models/nemochonk/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; MH=$HOME/models/nemochonk/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf
+  D=$HOME/dsm4-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"
+  cat docs/*.md docs/*/*.md README.md src/*.cpp 2>/dev/null | head -c 1600000 > $D/p.txt
+  one() { local lab=$1 np=$2 g=$3; shift 3; local t=$SECONDS
+    srun -K1 -N 4 --ntasks-per-node=1 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_SEQS=1 "$@" timeout -s KILL 600 $B/pipe-node $MM 10,20,30 $np $g 48 1024 $D/p.txt > $D/o 2> $D/e; local rc=$?
+    echo "== $lab: exit $rc, $((SECONDS - t)) s in all; $(grep -m1 RESULT $D/o | sed 's/^.*groups: //' | cut -c1-200)"; grep -hE "SPEC drafts|^[0-9]: MTP" $D/o $D/e | sed 's/^[0-9]: /      /' | cut -c1-200
+    grep -hE "STAGE [0-9]" $D/e | sed 's/^[0-9]: /      /' | cut -c1-90 | sort
+    [ $rc = 0 ] || grep -E "assert|ASSERT|bort|rror|fail|missing|PIPE_MTP|what\(\)" $D/e | grep -v "slurmstepd" | cut -c1-220 | tail -n 14 | sed 's/^/      /'; }
+  toks() { sed 's/^[0-9]: //' $D/o | grep -E "^$1 " | awk '{print $3, $4}' | sort -n; }
+  one "32k, new" 32768 128; toks TOK > $D/n
+  one "32k, old" 32768 128 GGML_LI_F16=0; toks TOK > $D/b; echo "      tokens new = old: $(paste -d' ' $D/n $D/b | awk '$2==$4' | wc -l) of $(wc -l < $D/b)"
+  one "32k, new again" 32768 128
+  one "64k, new" 65536 128
+  one "2k, new" 2048 128
+  one "32k, MTP head" 32768 128 PIPE_SPEC=1 PIPE_MTP=$MH; toks SPEC_TOK > $D/a; echo "      tokens as without drafts: $(paste -d' ' $D/a $D/n | awk '$2==$4' | wc -l) of $(wc -l < $D/n)"
+  one "32k, op profile" 32768 64 GGML_OP_PROF=2
+  for g in 1; do echo "   -- stage $g"; grep "^$g: " $D/e | sed 's/^[0-9]: //' | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c&&j<=60;j++) if(L[j]!="") print "   " substr(L[j],1,140)}'; done
+  rm -rf $D ;;
 dsM3)
   # Mistral 5 Nano, second round: delta-net without the zero-padded rows, SVE SSM_CONV, router in K blocks; new, old, new on the same nodes at
   # 32k (p050: 766 / 29.8 tok/s), compute per stage (which one limits prefill), op profile of all stages, MTP head at 32k          ~20 min
