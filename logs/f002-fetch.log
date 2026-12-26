@@ -1,0 +1,7 @@
+10.129.64.102@o2ib:10.129.64.104@o2ib:10.129.64.103@o2ib:10.129.64.105@o2ib:/WORK0  207T   66T  139T  33% /hs/work0
+Disk quotas for usr satoshi.matsuoka (uid 1110):
+      Filesystem    used   bquota  blimit  bgrace   files   iquota  ilimit  igrace
+/home/users/satoshi.matsuoka/models/deepseek41  545.6G       1T      1T       -  183419        0       0       -
+2026-12-26 10:47:20 DeepSeek-V4.1-Flash-1214-MXFP4-T4-00001-of-00008.gguf: 9171702752 bytes
+2026-12-26 10:50:50 DeepSeek-V4.1-Flash-1214-MXFP4-T4-00001-of-00008.gguf ready, SHA-256 94367925e079f2ae1c5ea7fc51f6daea83e0173e5cd9f57f9eec89276f096f3c
+2026-12-26 10:50:50 DeepSeek-V4.1-Flash-1214-MXFP4-T4-00002-of-00008.gguf: 48129640032 bytes
