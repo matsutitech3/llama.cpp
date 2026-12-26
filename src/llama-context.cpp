@@ -192,7 +192,7 @@ static const llm_fused_op_probe llm_fused_op_out_prod_probe = {
 
 // architectures whose graph can run a range of its layers (llama_set_pipe_stage)
 static bool pipe_arch(llm_arch arch) {
-    return arch == LLM_ARCH_QWEN4EXP || arch == LLM_ARCH_NEMOCHONK;
+    return arch == LLM_ARCH_QWEN4EXP || arch == LLM_ARCH_NEMOCHONK || arch == LLM_ARCH_DEEPSEEK41;
 }
 
 llama_context::llama_context(

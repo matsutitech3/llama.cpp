@@ -201,6 +201,14 @@ llama_memory_i * llama_model_deepseek4::create_memory(const llama_memory_params 
                 nullptr);
     }
 
+    // pipeline stage: the memory holds the stage's layers only (llama_context_params.pipe_layer_*)
+    llama_memory_i::layer_filter_cb filter_stage = nullptr;
+    if (cparams.pipe_mem_l0 > 0 || cparams.pipe_mem_l1 >= 0) {
+        const int32_t s0 = cparams.pipe_mem_l0;
+        const int32_t s1 = cparams.pipe_mem_l1 < 0 ? (int32_t) hparams.n_layer() : cparams.pipe_mem_l1;
+        filter_stage = [s0, s1](int32_t il) { return il >= s0 && il < s1; };
+    }
+
     return new llama_kv_cache_dsv4(
             *this,
             params.no_alloc,
@@ -214,7 +222,7 @@ llama_memory_i * llama_model_deepseek4::create_memory(const llama_memory_params 
             cparams.n_seq_max,
             cparams.n_ubatch,
             cparams.n_rs_seq,
-            nullptr,
+            filter_stage,
             nullptr);
 }
 

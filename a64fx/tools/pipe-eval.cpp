@@ -71,7 +71,7 @@ int main(int argc, char ** argv) {
     }
     if ((int) prompt.size() < n_prompt) {
         srand(1234);
-        while ((int) prompt.size() < n_prompt) prompt.push_back(1000 + rand() % (n_vocab - 2000));
+        while ((int) prompt.size() < n_prompt) prompt.push_back(n_vocab > 4000 ? 1000 + rand() % (n_vocab - 2000) : rand() % n_vocab);
     }
 
     // whole model: prompt, then n_gen greedy steps; keep the logits of the last prompt token and of every step

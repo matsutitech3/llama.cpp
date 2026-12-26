@@ -1316,13 +1316,15 @@ llama_kv_cache_dsv4::llama_kv_cache_dsv4(
             continue;
         }
         comp_read[il] = src;
-        if (src == (int32_t) il || !offload || model.dev_layer(src) == model.dev_layer(il)) {
+        // pipeline stage: the source may run on another node, then its new rows arrive with the stream
+        const bool other_stage = is_v41 && filter && filter(il) && !filter(src);
+        if (src == (int32_t) il || (!other_stage && (!offload || model.dev_layer(src) == model.dev_layer(il)))) {
             continue;
         }
         // the first layer of this source on this device holds the mirror
         comp_read[il] = il;
         for (int32_t j = src + 1; j < (int32_t) il; ++j) {
-            if (comp_read[j] == j && comp_il_src[j] == src && model.dev_layer(j) == model.dev_layer(il)) {
+            if (comp_read[j] == j && comp_il_src[j] == src && (other_stage ? filter(j) : model.dev_layer(j) == model.dev_layer(il))) {
                 comp_read[il] = j;
                 break;
             }

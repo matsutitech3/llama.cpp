@@ -394,6 +394,10 @@ struct llama_hparams {
     uint32_t dsv41_cand_topk_blocks = 0;
     uint32_t dsv41_cand_block_size  = 0;
 
+    // DeepSeek-V4.1 pipeline stages: floats per token between two stages (0: another architecture). One row holds the hc copies of the
+    // stream, the last FFN's pre-mix (hc), the row ids of the latest top-k source, the candidate blocks and one new compressed row
+    uint32_t dsv41_n_pipe = 0;
+
     // 0 = full rank (DeepSeek-V4)
     uint32_t hc_low_rank = 0;
 

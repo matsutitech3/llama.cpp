@@ -142,6 +142,9 @@ uint32_t llama_hparams::n_embd_nextn() const {
 }
 
 uint32_t llama_hparams::n_embd_pipe() const {
+    if (dsv41_n_pipe > 0) {
+        return dsv41_n_pipe;
+    }
     return dsv4_hc_mult > 1 ? dsv4_hc_mult*n_embd : n_embd;
 }
 
