@@ -1,0 +1,655 @@
+== node fx00.cloud.r-ccs.riken.jp part dsD10 commit 45db87b73 Merge branch 'a64fx-base' into a64fx-pipe
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 269G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1171882 s ago)
+== stage: untimed load took 42 s
+   hosts fx00,fx01
+== 6 layers, 1k: exit 0, 101 s in all; prefill 1024 tokens 1768.1 ms (579.2 tok/s, end to end), decode 9.07 ms per step, 110.2 tok/s over the 1 sequences (300 steps)
+      STAGE 0: compute 2182.7 ms, wait 2259.7 ms, held up by send 26.6 ms; link busy 20.8 ms for 125.4 MB (6.0
+      STAGE 1: compute 2108.2 ms, wait 2276.4 ms, held up by send 0.0 ms; link busy 2.3 ms for 0.0 MB (0.00 GB
+   stage 0: LLAMA_DECODE_PROF one-token decodes=300 graphs built=4 | per decode us: memory apply 16, graph build 34, sched alloc 8, set inputs 40, graph compute 4237, rest of llama_decode 142, total 4477
+   stage 0: LLAMA_DECODE_PROF rest, us: batch check 20, reserve + memory update 15, memory init_batch 54, output buffer 3, after the graph 13
+   stage 0: LLAMA_DECODE_PROF scheduler: 1 splits, 1 copies in the last one-token graph
+   stage 1: LLAMA_DECODE_PROF one-token decodes=300 graphs built=4 | per decode us: memory apply 14, graph build 27, sched alloc 6, set inputs 33, graph compute 4087, rest of llama_decode 176, total 4344
+   stage 1: LLAMA_DECODE_PROF rest, us: batch check 26, reserve + memory update 17, memory init_batch 61, output buffer 2, after the graph 32
+   stage 1: LLAMA_DECODE_PROF scheduler: 1 splits, 1 copies in the last one-token graph
+== 6 layers, 1k, GGML_SDOT_CMGQ=0: exit 0, 100 s in all; prefill 1024 tokens 1685.1 ms (607.7 tok/s, end to end), decode 8.71 ms per step, 114.8 tok/s over the 1 sequences (300 steps)
+      STAGE 0: compute 2093.0 ms, wait 2154.1 ms, held up by send 28.9 ms; link busy 20.6 ms for 125.4 MB (6.0
+      STAGE 1: compute 2010.7 ms, wait 2187.1 ms, held up by send 0.0 ms; link busy 2.6 ms for 0.0 MB (0.00 GB
+   stage 0: LLAMA_DECODE_PROF one-token decodes=300 graphs built=4 | per decode us: memory apply 16, graph build 36, sched alloc 8, set inputs 40, graph compute 4023, rest of llama_decode 131, total 4254
+   stage 0: LLAMA_DECODE_PROF rest, us: batch check 20, reserve + memory update 14, memory init_batch 50, output buffer 3, after the graph 13
+   stage 0: LLAMA_DECODE_PROF scheduler: 1 splits, 1 copies in the last one-token graph
+   stage 1: LLAMA_DECODE_PROF one-token decodes=300 graphs built=4 | per decode us: memory apply 16, graph build 30, sched alloc 6, set inputs 37, graph compute 3926, rest of llama_decode 186, total 4202
+   stage 1: LLAMA_DECODE_PROF rest, us: batch check 28, reserve + memory update 18, memory init_batch 63, output buffer 3, after the graph 35
+   stage 1: LLAMA_DECODE_PROF scheduler: 1 splits, 1 copies in the last one-token graph
+== 6 layers, 1k, again: exit 0, 199 s in all; prefill 1024 tokens 1644.1 ms (622.8 tok/s, end to end), decode 9.17 ms per step, 109.0 tok/s over the 1 sequences (300 steps)
+      STAGE 0: compute 2145.3 ms, wait 2202.1 ms, held up by send 27.5 ms; link busy 21.1 ms for 125.4 MB (5.9
+      STAGE 1: compute 2054.1 ms, wait 2239.0 ms, held up by send 0.0 ms; link busy 2.7 ms for 0.0 MB (0.00 GB
+== 6 layers, 1k, decode profile: exit 0, 98 s in all; prefill 1024 tokens 1697.8 ms (603.1 tok/s, end to end), decode 9.66 ms per step, 103.5 tok/s over the 1 sequences (200 steps)
+      STAGE 0: compute 1763.7 ms, wait 1825.0 ms, held up by send 21.3 ms; link busy 18.4 ms for 116.0 MB (6.3
+      STAGE 1: compute 1701.3 ms, wait 1844.7 ms, held up by send 0.0 ms; link busy 1.7 ms for 0.0 MB (0.00 GB
+   -- stage 0
+   
+   === GGML_OP_PROF (thread 0): compute 546.7 ms, barrier-wait 145.3 ms ===
+   op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+   GET_ROWS[q4_K ne=256x24x1x1,pp]                                                     39.7      31.7     180     397.0   0.00       0
+   MUL_MAT[q8_0 K=5120 M=1280 T=1,tg]                                                  56.6      11.8     540     126.6   0.10      55
+   MUL_MAT_ID[mxfp4 K=5120 M=2304 E=384 used=6 tok=1,tg]                               56.7       5.0     540     114.2   1.24     329
+   MUL_MAT_ID[mxfp4 K=2304 M=5120 E=384 used=6 tok=1,tg]                               43.7       2.8     540      86.2   1.64     436
+   MUL_MAT[q8_0 K=8192 M=5120 T=1,tg]                                                  36.3       6.9     540      80.0   1.05     557
+   MUL_MAT[q8_0 K=6144 M=25600 T=1,tg]                                                 40.0       2.0     180     233.3   1.35     716
+   MUL_MAT[q8_0 K=4096 M=1024 T=8,tg]                                                  35.2       3.9     540      72.3   0.93     493
+   MUL_MAT[q8_0 K=1280 M=32768 T=1,tg]                                                 35.4       2.2     540      69.6   1.20     640
+   MUL_MAT[q8_0 K=5120 M=2304 T=1,tg]                                                  22.0       1.3     540      43.1   0.55     291
+   MUL_MAT[q8_0 K=5120 M=512 T=1,tg]                                                    8.1       9.0     900      19.0   0.28     147
+   CPY[f32,tg]                                                                         16.9       0.2     360      47.4   0.00      22
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1 Nkv=1280 k=f16,pp]                             15.6       0.6     360      45.2   3.71      58
+   MUL_MAT[f32 K=20480 M=24 T=1,tg]                                                     1.6      14.6    1080      15.0   0.07     131
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1 Nkv=1792 k=f16,pp]                             14.5       0.3     180      82.3   2.85      45
+   MUL_MAT[q8_0 K=2304 M=5120 T=1,tg]                                                  12.2       2.4     540      27.1   0.87     463
+   MUL_MAT[f32 K=5120 M=384 T=1,tg]                                                     8.9       4.6     540      25.0   0.16     315
+   ROPE[f32,pp]                                                                         8.3       1.7     720      13.9   0.00      15
+   ARGSORT[f32,tg]                                                                      5.8       2.2     720      11.1   0.00       0
+   ROPE_BACK[f32,pp]                                                                    6.9       0.4     540      13.6   0.00      19
+   ROPE[f32,tg]                                                                         6.7       0.6     900       8.1   0.00       0
+   SOFT_MAX[f32,pp]                                                                     4.9       2.1     180      38.5   0.00       0
+   RMS_NORM[f32 ne=20480x1x1x1,tg]                                                      2.8       2.7    1080       5.1   0.00      32
+   LIGHTNING_INDEXER[f32,tg]                                                            0.2       5.1     180      29.8   0.00      34
+   CONT[f32,tg]                                                                         4.1       1.2    1440       3.6   0.00      10
+   RMS_NORM[f32 ne=5120x1x1x1,tg]                                                       3.1       2.1    1080       4.8   0.00       9
+   SET_ROWS[f32,pp]                                                                     3.8       1.4    1800       2.9   0.00     360
+   CONCAT[f16 ne=512x1x1792x1,tg]                                                       0.7       4.4     180      28.3   0.00     130
+   DSV4_HC_COMB[f32,pp]                                                                 4.4       0.7    1080       4.7   0.00       0
+   SUM_ROWS[f32,pp]                                                                     0.2       4.5     360      13.0   0.00       3
+   DSV4_HC_POST[f32,pp]                                                                 3.2       1.3    1080       4.2   0.00      44
+   SCALE[f32,tg]                                                                        2.3       1.6    2880       1.4   0.00       0
+   RMS_NORM[f32 ne=1280x1x1x1,tg]                                                       3.1       0.3     540       6.3   0.00       2
+   RMS_NORM[f32 ne=5120x4x1x1,pp]                                                       2.8       0.4     360       8.9   0.00      18
+   MUL[f32 ne=4x1x1x1,tg]                                                               2.6       0.5    2160       1.4   0.00       0
+   UNARY.SOFTPLUS[ne=384x1x1x1,tg]                                                      2.7       0.1     540       5.1   0.00       1
+   MUL_MAT[q8_0 K=1280 M=4096 T=1,tg]                                                   2.2       0.4     180      14.7   0.71     379
+   DSV4_HC_PRE[f32,tg]                                                                  0.8       1.7     900       2.8   0.00      37
+   UNARY.SIGMOID[ne=4x1x1x1,tg]                                                         2.1       0.4    2160       1.1   0.00       0
+   TOP_K[f32,tg]                                                                        2.4       0.1     180      13.7   0.00       0
+   ADD[f32 ne=5120x1x1x1,tg]                                                            2.0       0.4     540       4.5   0.00      14
+   ADD[f32 ne=4x1x1x1,tg]                                                               1.8       0.5    2160       1.1   0.00       0
+   MUL_MAT[q8_0 K=5120 M=32 T=1,tg]                                                     0.8       1.5     180      12.6   0.03      14
+   MUL[f32 ne=5120x6x1x1,pp]                                                            1.7       0.4     540       3.8   0.00      64
+   GET_ROWS[f32 ne=512x2x1x1,pp]                                                        1.4       0.4     720       2.4   0.00       2
+   GET_ROWS[q8_0 ne=5120x1x1x1,tg]                                                      1.4       0.2     180       8.7   0.00       1
+   CONT[f32,pp]                                                                         0.5       1.0     540       2.8   0.00      21
+   CONCAT[f32 ne=20484x1x1x1,tg]                                                        1.3       0.2     180       8.3   0.00      20
+   -- stage 1
+   
+   === GGML_OP_PROF (thread 0): compute 605.7 ms, barrier-wait 86.6 ms ===
+   op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+   MUL_MAT[q8_0 K=5120 M=129280 T=1,tg]                                               154.8       0.0     180     860.2   1.54     818
+   MUL_MAT[q8_0 K=5120 M=1280 T=1,tg]                                                  60.0      10.7     540     131.0   0.10      53
+   MUL_MAT_ID[mxfp4 K=5120 M=2304 E=384 used=6 tok=1,tg]                               56.7       3.4     540     111.2   1.27     338
+   MUL_MAT_ID[mxfp4 K=2304 M=5120 E=384 used=6 tok=1,tg]                               43.4       4.2     540      88.1   1.61     427
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1 Nkv=1792 k=f16,pp]                             43.9       1.0     540      83.1   2.83      44
+   MUL_MAT[q8_0 K=8192 M=5120 T=1,tg]                                                  35.4       7.1     540      78.8   1.06     565
+   MUL_MAT[q8_0 K=4096 M=1024 T=8,tg]                                                  35.6       5.0     540      75.3   0.89     474
+   MUL_MAT[q8_0 K=1280 M=32768 T=1,tg]                                                 34.6       2.2     540      68.2   1.23     654
+   MUL_MAT[q8_0 K=5120 M=2304 T=1,tg]                                                  21.8       1.1     540      42.3   0.56     296
+   CPY[f32,tg]                                                                         17.7       0.2     540      33.2   0.00      21
+   MUL_MAT[q8_0 K=2304 M=5120 T=1,tg]                                                  11.8       2.5     540      26.4   0.89     475
+   MUL_MAT[f32 K=5120 M=384 T=1,tg]                                                     8.7       5.3     540      26.0   0.15     303
+   MUL_MAT[f32 K=20480 M=24 T=1,tg]                                                     1.4      12.3    1080      12.8   0.08     154
+   MUL_MAT[q8_0 K=5120 M=512 T=1,tg]                                                    6.5       6.0     540      23.1   0.23     120
+   ARGSORT[f32,tg]                                                                      5.9       2.2     720      11.3   0.00       0
+   CONCAT[f16 ne=512x1x1792x1,tg]                                                       5.8       1.5     540      13.5   0.00     271
+   ROPE[f32,pp]                                                                         5.4       1.4     540      12.6   0.00      21
+   ROPE_BACK[f32,pp]                                                                    5.7       0.5     540      11.5   0.00      23
+   RMS_NORM[f32 ne=5120x1x1x1,tg]                                                       3.6       2.3    1260       4.7   0.00       9
+   RMS_NORM[f32 ne=20480x1x1x1,tg]                                                      2.5       2.8    1080       4.9   0.00      34
+   DSV4_HC_COMB[f32,pp]                                                                 4.3       0.9    1080       4.8   0.00       0
+   RMS_NORM[f32 ne=1280x1x1x1,tg]                                                       3.8       0.4     540       7.8   0.00       1
+   CONT[f32,tg]                                                                         3.3       0.8     900       4.6   0.00       9
+   ADD[f32 ne=5120x1x1x1,tg]                                                            3.3       0.8    1080       3.8   0.00      16
+   SCALE[f32,tg]                                                                        2.2       1.8    2700       1.5   0.00       0
+   DSV4_HC_POST[f32,pp]                                                                 2.5       1.4    1080       3.6   0.00      51
+   MUL[f32 ne=4x1x1x1,tg]                                                               3.1       0.5    2160       1.7   0.00       0
+   UNARY.SOFTPLUS[ne=384x1x1x1,tg]                                                      2.7       0.1     540       5.2   0.00       1
+   UNARY.SIGMOID[ne=4x1x1x1,tg]                                                         2.3       0.5    2160       1.3   0.00       0
+   DSV4_HC_PRE[f32,tg]                                                                  1.1       1.3    1080       2.3   0.00      45
+   ADD[f32 ne=4x1x1x1,tg]                                                               1.8       0.6    2160       1.1   0.00       0
+   ROPE[f32,tg]                                                                         1.9       0.5     540       4.4   0.00       1
+   SET_ROWS[f32,pp]                                                                     1.7       0.6     720       3.2   0.00     758
+   MUL[f32 ne=5120x6x1x1,pp]                                                            1.6       0.4     540       3.7   0.00      66
+   MUL[f32 ne=5120x1x1x1,tg]                                                            1.7       0.2     720       2.6   0.00      16
+   GET_ROWS[f32 ne=20480x1x1x1,tg]                                                      1.2       0.2     180       7.7   0.00      11
+   SQRT[f32,tg]                                                                         1.1       0.1     540       2.3   0.00       1
+   GET_ROWS[f16 ne=512x512x1x1,pp]                                                      0.9       0.3     180       6.6   0.00      80
+   CONT[f32,pp]                                                                         0.2       0.9     180       5.7   0.00      29
+   ADD[f32 ne=384x1x1x1,tg]                                                             0.4       0.5     540       1.7   0.00       3
+   SCALE[f32,pp]                                                                        0.4       0.5     540       1.6   0.00       0
+   GET_ROWS[f32 ne=1x6x1x1,pp]                                                          0.7       0.1     540       1.5   0.00       0
+   DIV[f32,tg]                                                                          0.7       0.1     540       1.5   0.00       0
+   RMS_NORM[f32 ne=512x1x1x1,tg]                                                        0.2       0.6     540       1.4   0.00       3
+   SUM_ROWS[f32,tg]                                                                     0.4       0.1     540       1.0   0.00       0
+   GET_ROWS[i32 ne=1x512x1x1,pp]                                                        0.2       0.3     180       2.9   0.00       1
+   CPY[i32,tg]                                                                          0.2       0.2     180       2.2   0.00       3
+== 6 layers, 1k, one step node by node: exit 0, 98 s in all; prefill 1024 tokens 1696.0 ms (603.8 tok/s, end to end), decode 9.28 ms per step, 107.8 tok/s over the 1 sequences (100 steps)
+      STAGE 0: compute 1267.5 ms, wait 1320.5 ms, held up by send 17.7 ms; link busy 15.9 ms for 106.5 MB (6.7
+      STAGE 1: compute 1216.5 ms, wait 1341.2 ms, held up by send 0.0 ms; link busy 0.9 ms for 0.0 MB (0.00 GB
+   -- stage 0
+   === GGML_NODE_TRACE (thread 0, one graph, 250 nodes executed) ===
+    idx  op                       name                       ne0 x ne1 x ne2        tiny fused   comp_us  wait_us
+      0  GET_ROWS                 embd                         5120 x     1 x 1        0     0       9.0      1.0
+      1  GET_ROWS                 node_1                        256 x    24 x 1        0     0     303.0    197.0
+      4  REPEAT                   hc_init                      5120 x     4 x 1        0     0       3.0      1.0
+      6  CONT                     hc_attn_pre-0                5120 x     1 x 1        1     0       2.0      1.0
+      8  RMS_NORM                 norm-0                       5120 x     1 x 1        0     1       4.0      2.0
+      9  MUL_MAT                  node_9                       1280 x     1 x 1        0     0     193.0     10.0
+     11  RMS_NORM                 norm-0                       1280 x     1 x 1        0     1       6.0      1.0
+     12  MUL_MAT                  node_12                     32768 x     1 x 1        0     0      71.0      2.0
+     14  ROPE                     q-0                           512 x    64 x 1        0     0      17.0      3.0
+     15  MUL_MAT                  node_15                       512 x     1 x 1        0     0       7.0     10.0
+     17  RMS_NORM                 norm-0                        512 x     1 x 1        0     1       0.0      3.0
+     19  ROPE                     kv-0                          512 x     1 x 1        0     0       4.0      1.0
+     21  SET_ROWS                 cache_k_l0 (view)             512 x  1280 x 1        1     0       2.0      1.0
+     27  FLASH_ATTN_EXT           node_27                       512 x    64 x 1        0     0      45.0      2.0
+     30  ROPE_BACK                attn_derope-0                 512 x    64 x 1        0     0      14.0      0.0
+     33  MUL_MAT                  attn_wo_a-0                  1024 x     1 x 8        0     0      67.0      6.0
+     35  CONT                     attn_wo_a-0 (permuted) (con   8192 x     1 x 1        1     0       5.0      1.0
+     36  MUL_MAT                  attn_out-0                   5120 x     1 x 1        0     0      67.0     12.0
+     38  RMS_NORM                 node_38                     20480 x     1 x 1        0     0       5.0      2.0
+     39  MUL_MAT                  hc_mixes-0                     24 x     1 x 1        0     0       3.0      8.0
+     42  MUL                      node_42                         4 x     1 x 1        1     0       2.0      1.0
+     44  ADD                      node_44                         4 x     1 x 1        1     0       2.0      0.0
+     45  UNARY.SIGMOID            node_45                         4 x     1 x 1        1     0       2.0      0.0
+     46  SCALE                    hc_post-0                       4 x     1 x 1        1     0       1.0      1.0
+     47  DSV4_HC_COMB             hc_comb-0                       4 x     4 x 1        0     0       4.0      1.0
+     48  DSV4_HC_POST             hc_attn_post-0               5120 x     4 x 1        0     0       4.0      2.0
+     50  RMS_NORM                 node_50                     20480 x     1 x 1        0     0       2.0      4.0
+     51  MUL_MAT                  hc_mixes-0                     24 x     1 x 1        0     0       1.0     14.0
+     54  MUL                      node_54                         4 x     1 x 1        1     0       0.0      1.0
+     56  ADD                      node_56                         4 x     1 x 1        1     0       0.0      0.0
+     57  UNARY.SIGMOID            node_57                         4 x     1 x 1        1     0       1.0      0.0
+     58  SCALE                    hc_post-0                       4 x     1 x 1        1     0       1.0      0.0
+     59  DSV4_HC_COMB             hc_comb-0                       4 x     4 x 1        0     0       4.0      0.0
+     62  MUL                      node_62                         4 x     1 x 1        1     0       0.0      0.0
+     64  ADD                      node_64                         4 x     1 x 1        1     0       0.0      0.0
+     65  UNARY.SIGMOID            node_65                         4 x     1 x 1        1     0       1.0      0.0
+     66  SCALE                    hc_pre-0                        4 x     1 x 1        1     0       1.0      0.0
+     67  DSV4_HC_PRE              hc_ffn_pre-0                 5120 x     1 x 1        0     0       1.0      2.0
+     69  RMS_NORM                 norm-0                       5120 x     1 x 1        0     1       3.0      2.0
+     70  MUL_MAT                  ffn_moe_logits-0              384 x     1 x 1        0     0      13.0      7.0
+     71  UNARY.SOFTPLUS           node_71                       384 x     1 x 1        1     0       5.0      0.0
+     72  SQRT                     ffn_moe_probs-0               384 x     1 x 1        1     0       3.0      0.0
+     74  ADD                      ffn_moe_probs_biased-0        384 x     1 x 1        1     0       1.0      0.0
+     76  ARGSORT                  ffn_moe_argsort-0             384 x     1 x 1        0     1       1.0      5.0
+     77  GET_ROWS                 ffn_moe_weights-0               1 x     6 x 1        1     0       2.0      0.0
+     79  SUM_ROWS                 ffn_moe_weights_sum-0           1 x     1 x 1        1     0       0.0      1.0
+     80  SCALE                    ffn_moe_weights_sum_clamped      1 x     1 x 1        1     0       1.0      0.0
+     81  DIV                      ffn_moe_weights_norm-0          6 x     1 x 1        1     0       2.0      0.0
+     83  SCALE                    ffn_moe_weights_scaled-0        1 x     6 x 1        1     0       0.0      1.0
+     87  MUL_MAT_ID               ffn_moe_gate-0               2304 x     6 x 1        0     2     104.0      5.0
+     88  MUL_MAT_ID               ffn_moe_down-0               5120 x     6 x 1        0     0      83.0      8.0
+    100  MUL                      ffn_moe_weighted-0           5120 x     6 x 1        0    11       5.0      0.0
+    103  MUL_MAT                  ffn_gate-0                   2304 x     1 x 1        0     2      41.0      2.0
+    104  MUL_MAT                  ffn_shexp-0                  5120 x     1 x 1        0     0      23.0      5.0
+    105  ADD                      ffn_out-0                    5120 x     1 x 1        1     0       4.0      0.0
+    106  DSV4_HC_POST             l_out-0                      5120 x     4 x 1        0     0       3.0      3.0
+    107  MUL_MAT                  engram_kv-1                 25600 x     1 x 1        0     0     227.0     10.0
+    109  CONT                     engram_kv-1 (view) (cont)    5120 x     1 x 1        1     0       3.0      1.0
+    110  REPEAT                   node_110                     5120 x     4 x 1        0     0       2.0      0.0
+    111  RMS_NORM                 node_111                     5120 x     4 x 1        0     0       4.0      1.0
+    113  CONT                     engram_kv-1 (view) (cont)    5120 x     4 x 1        0     0       1.0      2.0
+    115  RMS_NORM                 node_114                     5120 x     4 x 1        0     1      12.0      0.0
+    116  MUL                      node_116                     5120 x     4 x 1        0     0       3.0      2.0
+    117  SUM_ROWS                 node_117                        1 x     4 x 1        0     0       1.0     25.0
+    118  SCALE                    engram_dot-1                    1 x     4 x 1        1     0       1.0      1.0
+    119  UNARY.ABS                node_119                        1 x     4 x 1        1     0       1.0      0.0
+    120  CLAMP                    node_120                        1 x     4 x 1        1     0       1.0      0.0
+    121  SQRT                     node_121                        1 x     4 x 1        1     0       1.0      0.0
+    122  UNARY.NEG                node_122                        1 x     4 x 1        1     0       1.0      0.0
+    123  UNARY.STEP               node_123                        1 x     4 x 1        1     0       1.0      0.0
+    124  SCALE                    node_124                        1 x     4 x 1        1     0       1.0      0.0
+    125  MUL                      node_125                        1 x     4 x 1        1     0       2.0      0.0
+    126  UNARY.SIGMOID            engram_gate-1                   1 x     4 x 1        1     0       2.0      0.0
+    127  MUL                      node_127                     5120 x     4 x 1        0     0       2.0      1.0
+    128  ADD                      engram_out-1                 5120 x     4 x 1        0     0       2.0      0.0
+    131  MUL                      node_131                        4 x     1 x 1        1     0       0.0      1.0
+    133  ADD                      node_133                        4 x     1 x 1        1     0       0.0      1.0
+    134  UNARY.SIGMOID            node_134                        4 x     1 x 1        1     0       1.0      0.0
+    135  SCALE                    hc_pre-0                        4 x     1 x 1        1     0       1.0      0.0
+    136  DSV4_HC_PRE              hc_attn_pre-1                5120 x     1 x 1        0     0       1.0      3.0
+    138  RMS_NORM                 norm-1                       5120 x     1 x 1        0     1       2.0      2.0
+    139  MUL_MAT                  node_139                     1280 x     1 x 1        0     0      14.0      9.0
+    141  RMS_NORM                 norm-1                       1280 x     1 x 1        0     1       6.0      1.0
+    142  MUL_MAT                  node_142                    32768 x     1 x 1        0     0      63.0      3.0
+    144  ROPE                     q-1                           512 x    64 x 1        0     0       4.0      4.0
+    145  MUL_MAT                  node_145                      512 x     1 x 1        0     0       6.0     10.0
+    147  RMS_NORM                 norm-1                        512 x     1 x 1        0     1       0.0      2.0
+    149  ROPE                     kv-1                          512 x     1 x 1        0     0       4.0      0.0
+    151  SET_ROWS                 cache_k_l1 (view)             512 x  1280 x 1        1     0       3.0      0.0
+    157  FLASH_ATTN_EXT           node_157                      512 x    64 x 1        0     0      42.0      2.0
+    160  ROPE_BACK                attn_derope-1                 512 x    64 x 1        0     0       5.0      2.0
+    163  MUL_MAT                  attn_wo_a-1                  1024 x     1 x 8        0     0      58.0      8.0
+    165  CONT                     attn_wo_a-1 (permuted) (con   8192 x     1 x 1        1     0       5.0      1.0
+    166  MUL_MAT                  attn_out-1                   5120 x     1 x 1        0     0     105.0     24.0
+    168  RMS_NORM                 node_168                    20480 x     1 x 1        0     0       3.0      2.0
+    169  MUL_MAT                  hc_mixes-1                     24 x     1 x 1        0     0       2.0     12.0
+    172  MUL                      node_172                        4 x     1 x 1        1     0       2.0      1.0
+    174  ADD                      node_174                        4 x     1 x 1        1     0       1.0      0.0
+    175  UNARY.SIGMOID            node_175                        4 x     1 x 1        1     0       2.0      0.0
+    176  SCALE                    hc_post-1                       4 x     1 x 1        1     0       1.0      0.0
+    177  DSV4_HC_COMB             hc_comb-1                       4 x     4 x 1        0     0       4.0      1.0
+    178  DSV4_HC_POST             hc_attn_post-1               5120 x     4 x 1        0     0       4.0      1.0
+    180  RMS_NORM                 node_180                    20480 x     1 x 1        0     0       2.0      2.0
+    181  MUL_MAT                  hc_mixes-1                     24 x     1 x 1        0     0       1.0     14.0
+    184  MUL                      node_184                        4 x     1 x 1        1     0       1.0      0.0
+    186  ADD                      node_186                        4 x     1 x 1        1     0       1.0      0.0
+    187  UNARY.SIGMOID            node_187                        4 x     1 x 1        1     0       0.0      1.0
+    188  SCALE                    hc_post-1                       4 x     1 x 1        1     0       0.0      1.0
+    189  DSV4_HC_COMB             hc_comb-1                       4 x     4 x 1        0     0       3.0      1.0
+    192  MUL                      node_192                        4 x     1 x 1        1     0       1.0      0.0
+    194  ADD                      node_194                        4 x     1 x 1        1     0       0.0      1.0
+    195  UNARY.SIGMOID            node_195                        4 x     1 x 1        1     0       1.0      0.0
+    196  SCALE                    hc_pre-1                        4 x     1 x 1        1     0       1.0      0.0
+    197  DSV4_HC_PRE              hc_ffn_pre-1                 5120 x     1 x 1        0     0       1.0      2.0
+    199  RMS_NORM                 norm-1                       5120 x     1 x 1        0     1       3.0      2.0
+    200  MUL_MAT                  ffn_moe_logits-1              384 x     1 x 1        0     0      11.0      6.0
+    201  UNARY.SOFTPLUS           node_201                      384 x     1 x 1        1     0       5.0      0.0
+    202  SQRT                     ffn_moe_probs-1               384 x     1 x 1        1     0       3.0      0.0
+    204  ADD                      ffn_moe_probs_biased-1        384 x     1 x 1        1     0       1.0      0.0
+    206  ARGSORT                  ffn_moe_argsort-1             384 x     1 x 1        0     1       1.0      4.0
+    207  GET_ROWS                 ffn_moe_weights-1               1 x     6 x 1        1     0       2.0      0.0
+    209  SUM_ROWS                 ffn_moe_weights_sum-1           1 x     1 x 1        1     0       1.0      0.0
+    210  SCALE                    ffn_moe_weights_sum_clamped      1 x     1 x 1        1     0       0.0      0.0
+    211  DIV                      ffn_moe_weights_norm-1          6 x     1 x 1        1     0       2.0      0.0
+    213  SCALE                    ffn_moe_weights_scaled-1        1 x     6 x 1        1     0       0.0      1.0
+    217  MUL_MAT_ID               ffn_moe_gate-1               2304 x     6 x 1        0     2     108.0      3.0
+    218  MUL_MAT_ID               ffn_moe_down-1               5120 x     6 x 1        0     0      84.0      7.0
+    230  MUL                      ffn_moe_weighted-1           5120 x     6 x 1        0    11       2.0      1.0
+    232  GET_ROWS                 node_232                      512 x     2 x 1        1     0       4.0      0.0
+    234  SET_ROWS                 dsv4_csa_state_kv_l2 (view)    512 x    16 x 1        1     0       2.0      1.0
+    238  MUL_MAT                  ffn_gate-1                   2304 x     1 x 1        0     2      42.0      0.0
+    239  MUL_MAT                  ffn_shexp-1                  5120 x     1 x 1        0     0      24.0      5.0
+    240  ADD                      ffn_out-1                    5120 x     1 x 1        1     0       4.0      0.0
+    241  DSV4_HC_POST             l_out-1                      5120 x     4 x 1        0     0       2.0      4.0
+    244  MUL                      node_244                        4 x     1 x 1        1     0       2.0      0.0
+    246  ADD                      node_246                        4 x     1 x 1        1     0       1.0      0.0
+    247  UNARY.SIGMOID            node_247                        4 x     1 x 1        1     0       1.0      0.0
+    248  SCALE                    hc_pre-1                        4 x     1 x 1        1     0       1.0      0.0
+    249  DSV4_HC_PRE              hc_attn_pre-2                5120 x     1 x 1        0     0       1.0      2.0
+    251  RMS_NORM                 norm-2                       5120 x     1 x 1        0     1       3.0      2.0
+    252  MUL_MAT                  node_252                      512 x     1 x 1        0     0       4.0      9.0
+    253  CONCAT                   node_253                      512 x     3 x 1        1     0       2.0      0.0
+    254  GET_ROWS                 node_254                      512 x     2 x 1        1     0       1.0      1.0
+    257  CONT                      (reshaped) (permuted) (con      2 x   512 x 1        0     0       3.0      2.0
+    259  GET_ROWS                 node_259                      512 x     2 x 1        1     0       2.0      1.0
+    261  SET_ROWS                 dsv4_csa_state_score_l2 (vi    512 x    16 x 1        1     0       1.0      1.0
+    263  MUL_MAT                  node_263                      512 x     1 x 1        0     0       3.0      9.0
+    264  CONCAT                   node_264                      512 x     3 x 1        1     0       1.0      1.0
+    265  GET_ROWS                 node_265                      512 x     2 x 1        1     0       1.0      1.0
+    268  CONT                      (reshaped) (permuted) (con      2 x   512 x 1        0     0       2.0      2.0
+    269  SOFT_MAX                 node_269                        2 x   512 x 1        0     0      30.0     13.0
+    270  MUL                      node_270                        2 x   512 x 1        0     0       1.0      1.0
+    271  SUM_ROWS                 node_271                        1 x   512 x 1        0     0       1.0      1.0
+    273  CONT                      (permuted) (cont)            512 x     1 x 1        1     0       1.0      1.0
+    275  RMS_NORM                 norm-2                        512 x     1 x 1        0     1       0.0      3.0
+    276  ROPE                     node_276                      512 x     1 x 1        0     0      17.0      1.0
+    277  MUL_MAT                  node_277                      128 x     1 x 1        0     0       4.0      1.0
+    279  RMS_NORM                 norm-2                        128 x     1 x 1        0     1       0.0      1.0
+    280  ROPE                     node_280                      128 x     1 x 1        0     0       5.0      1.0
+    281  CONCAT                   node_281                      640 x     1 x 1        1     0       1.0      0.0
+    283  SET_ROWS                 cache_k_l2 (view)             640 x   768 x 1        1     0       2.0      1.0
+    284  CONCAT                   node_284                      512 x    17 x 1        0     0       0.0      2.0
+    285  GET_ROWS                 node_285                      512 x    14 x 1        1     0       4.0      0.0
+    287  SET_ROWS                 dsv4_csa_state_kv_l2 (view)    512 x    16 x 1        1     0       3.0      1.0
+    288  CONCAT                   node_288                      512 x    17 x 1        0     0       1.0      0.0
+    289  GET_ROWS                 node_289                      512 x    14 x 1        1     0       3.0      1.0
+    291  SET_ROWS                 dsv4_csa_state_score_l2 (vi    512 x    16 x 1        1     0       3.0      1.0
+    292  GET_ROWS                 node_292                      512 x     1 x 1        1     0       1.0      0.0
+    294  SET_ROWS                 dsv4_csa_state_kv_l2 (view)    512 x    16 x 1        1     0       1.0      0.0
+    295  GET_ROWS                 node_295                      512 x     1 x 1        1     0       1.0      0.0
+    297  SET_ROWS                 dsv4_csa_state_score_l2 (vi    512 x    16 x 1        1     0       1.0      1.0
+    298  MUL_MAT                  node_298                     1280 x     1 x 1        0     0       8.0     11.0
+    300  RMS_NORM                 norm-2                       1280 x     1 x 1        0     1       7.0      0.0
+    301  MUL_MAT                  node_301                    32768 x     1 x 1        0     0      62.0      4.0
+    303  ROPE                     q-2                           512 x    64 x 1        0     0      21.0      2.0
+    304  MUL_MAT                  node_304                      512 x     1 x 1        0     0       8.0      8.0
+    306  RMS_NORM                 norm-2                        512 x     1 x 1        0     1       1.0      1.0
+    308  ROPE                     kv-2                          512 x     1 x 1        0     0       3.0      1.0
+    310  SET_ROWS                 cache_k_l2 (view)             512 x  1280 x 1        1     0       2.0      1.0
+    316  MUL_MAT                  node_316                     4096 x     1 x 1        0     0      12.0      3.0
+    318  ROPE                     node_318                      128 x    32 x 1        0     0       8.0      0.0
+    321  MUL_MAT                  node_321                       32 x     1 x 1        0     0       4.0      8.0
+    322  SCALE                    node_322                       32 x     1 x 1        1     0       1.0      1.0
+    324  LIGHTNING_INDEXER        idx_score-2                   768 x     1 x 1        0     0       2.0     29.0
+    325  TOP_K                    node_325                      512 x     1 x 1        0     0      12.0      1.0
+    326  CONT                     idx_top_k-2                   512 x     1 x 1        1     0       1.0      0.0
+    329  CPY                      idx_top_k-2 (reshaped) (cop    512 x     1 x 1        1     0       2.0      0.0
+    330  ARGSORT                  node_330                      512 x     1 x 1        0     0      32.0      0.0
+    331  GET_ROWS                 node_331                        1 x   512 x 1        0     0       1.0      2.0
+    334  GET_ROWS                 node_334                      512 x   512 x 1        0     0       3.0      3.0
+    336  CPY                      comp_k_sel-2                  512 x     1 x 512      0     0      92.0      1.0
+    337  CONCAT                   node_337                      512 x     1 x 1792     0     0       4.0     14.0
+    342  GET_ROWS                 node_342                        1 x   512 x 1        0     0       1.0      1.0
+    344  CPY                       (reshaped) (copy)            512 x     1 x 1        1     0       1.0      0.0
+    345  CONCAT                   comp_kq_mask_sel-2           1792 x     1 x 1        1     0       1.0      0.0
+    346  FLASH_ATTN_EXT           node_346                      512 x    64 x 1        0     0      83.0      2.0
+    349  ROPE_BACK                attn_derope-2                 512 x    64 x 1        0     0      20.0      3.0
+    352  MUL_MAT                  attn_wo_a-2                  1024 x     1 x 8        0     0      62.0     11.0
+    354  CONT                     attn_wo_a-2 (permuted) (con   8192 x     1 x 1        1     0       5.0      1.0
+    355  MUL_MAT                  attn_out-2                   5120 x     1 x 1        0     0      71.0      9.0
+    357  RMS_NORM                 node_357                    20480 x     1 x 1        0     0       4.0      2.0
+    358  MUL_MAT                  hc_mixes-2                     24 x     1 x 1        0     0       2.0     13.0
+    361  MUL                      node_361                        4 x     1 x 1        1     0       2.0      1.0
+    363  ADD                      node_363                        4 x     1 x 1        1     0       2.0      0.0
+    364  UNARY.SIGMOID            node_364                        4 x     1 x 1        1     0       1.0      1.0
+    365  SCALE                    hc_post-2                       4 x     1 x 1        1     0       1.0      1.0
+    366  DSV4_HC_COMB             hc_comb-2                       4 x     4 x 1        0     0       4.0      1.0
+    367  DSV4_HC_POST             hc_attn_post-2               5120 x     4 x 1        0     0       2.0      3.0
+    369  RMS_NORM                 node_369                    20480 x     1 x 1        0     0       3.0      2.0
+    370  MUL_MAT                  hc_mixes-2                     24 x     1 x 1        0     0       2.0     13.0
+    373  MUL                      node_373                        4 x     1 x 1        1     0       1.0      1.0
+    375  ADD                      node_375                        4 x     1 x 1        1     0       0.0      1.0
+    376  UNARY.SIGMOID            node_376                        4 x     1 x 1        1     0       0.0      0.0
+    377  SCALE                    hc_post-2                       4 x     1 x 1        1     0       1.0      1.0
+    378  DSV4_HC_COMB             hc_comb-2                       4 x     4 x 1        0     0       3.0      1.0
+    381  MUL                      node_381                        4 x     1 x 1        1     0       1.0      0.0
+    383  ADD                      node_383                        4 x     1 x 1        1     0       1.0      0.0
+    384  UNARY.SIGMOID            node_384                        4 x     1 x 1        1     0       0.0      0.0
+    385  SCALE                    hc_pre-2                        4 x     1 x 1        1     0       1.0      1.0
+    386  DSV4_HC_PRE              hc_ffn_pre-2                 5120 x     1 x 1        0     0       1.0      3.0
+    388  RMS_NORM                 norm-2                       5120 x     1 x 1        0     1       3.0      2.0
+    389  MUL_MAT                  ffn_moe_logits-2              384 x     1 x 1        0     0      15.0      6.0
+    390  UNARY.SOFTPLUS           node_390                      384 x     1 x 1        1     0       5.0      0.0
+    391  SQRT                     ffn_moe_probs-2               384 x     1 x 1        1     0       2.0      1.0
+    393  ADD                      ffn_moe_probs_biased-2        384 x     1 x 1        1     0       0.0      1.0
+    395  ARGSORT                  ffn_moe_argsort-2             384 x     1 x 1        0     1       1.0      6.0
+    396  GET_ROWS                 ffn_moe_weights-2               1 x     6 x 1        1     0       1.0      0.0
+    398  SUM_ROWS                 ffn_moe_weights_sum-2           1 x     1 x 1        1     0       0.0      0.0
+    399  SCALE                    ffn_moe_weights_sum_clamped      1 x     1 x 1        1     0       1.0      0.0
+    400  DIV                      ffn_moe_weights_norm-2          6 x     1 x 1        1     0       1.0      0.0
+    402  SCALE                    ffn_moe_weights_scaled-2        1 x     6 x 1        1     0       1.0      0.0
+    406  MUL_MAT_ID               ffn_moe_gate-2               2304 x     6 x 1        0     2     103.0      5.0
+    407  MUL_MAT_ID               ffn_moe_down-2               5120 x     6 x 1        0     0      81.0      6.0
+    419  MUL                      ffn_moe_weighted-2           5120 x     6 x 1        0    11       3.0      2.0
+    422  MUL_MAT                  ffn_gate-2                   2304 x     1 x 1        0     2      40.0      4.0
+    423  MUL_MAT                  ffn_shexp-2                  5120 x     1 x 1        0     0      23.0      4.0
+    424  ADD                      ffn_out-2                    5120 x     1 x 1        1     0       4.0      1.0
+    425  DSV4_HC_POST             l_out-2                      5120 x     4 x 1        0     0       3.0      4.0
+    429  MUL                      node_429                        4 x     1 x 1        1     0       2.0      0.0
+    431  ADD                      node_431                        4 x     1 x 1        1     0       1.0      0.0
+    432  UNARY.SIGMOID            node_432                        4 x     1 x 1        1     0       1.0      1.0
+    433  SCALE                    hc_pre-2                        4 x     1 x 1        1     0       1.0      0.0
+    435  CONCAT                   node_435                    20484 x     1 x 1        0     0       7.0      1.0
+    436  CPY                      idx_top_k-2 (copy)            512 x     1 x 1        1     0       2.0      0.0
+    437  CONT                     idx_top_k-2 (copy) (cont)     512 x     1 x 1        1     0       1.0      0.0
+    438  CONCAT                   node_438                    20996 x     1 x 1        0     0       6.0      0.0
+    439  FILL                     node_439                     2048 x     1 x 1        1     0       1.0      1.0
+    440  CONCAT                   node_440                    23044 x     1 x 1        0     0       5.0      1.0
+    441  CONT                     node_281 (cont)               640 x     1 x 1        1     0       1.0      1.0
+    442  CONCAT                   pipe_out                    23684 x     1 x 1        0     0       4.0      0.0
+   --- total: comp 3058.0 us, wait 788.0 us over 250 nodes ---
+   --- by op (this graph): op nodes comp_us wait_us avg_us ---
+   MUL_MAT                       36    1359.0     290.0   45.81
+   MUL_MAT_ID                     6     563.0      34.0   99.50
+   GET_ROWS                      16     339.0     208.0   34.19
+   FLASH_ATTN_EXT                 3     170.0       6.0   58.67
+   RMS_NORM                      22      73.0      39.0    5.09
+   CPY                            4      97.0       1.0   24.50
+   ROPE                           9      83.0      13.0   10.67
+   CONCAT                        11      32.0      19.0    4.64
+   ARGSORT                        4      35.0      15.0   12.50
+   MUL                           19      32.0      13.0    2.37
+   ROPE_BACK                      3      39.0       5.0   14.67
+   SOFT_MAX                       1      30.0      13.0   43.00
+   CONT                          12      30.0      13.0    3.58
+   DSV4_HC_POST                   6      18.0      17.0    5.83
+   LIGHTNING_INDEXER              1       2.0      29.0   31.00
+   SUM_ROWS                       5       3.0      27.0    6.00
+   ADD                           19      25.0       5.0    1.58
+   SET_ROWS                      10      20.0       8.0    2.80
+   DSV4_HC_COMB                   6      22.0       5.0    4.50
+   SCALE                         21      17.0       9.0    1.24
+   DSV4_HC_PRE                    5       5.0      12.0    3.40
+   UNARY.SIGMOID                 13      13.0       3.0    1.23
+   UNARY.SOFTPLUS                 3      15.0       0.0    5.00
+   TOP_K                          1      12.0       1.0   13.00
+   FAULTS stage 0 decode: minor 1705 major 0, preempted 98
+   REUSE stage 0: graphs reused 97
+   STAGE 0: compute 1267.5 ms, wait 1320.5 ms, held up by send 17.7 ms; link busy 15.9 ms for 106.5 MB (6.70 GB/s)
+   ~llama_context:        CPU compute buffer size is 556.2015 MiB, matches expectation of 556.2015 MiB
+   Binary file /home/users/satoshi.matsuoka/dsd10-2523034/e matches
+   -- stage 1
+   === GGML_NODE_TRACE (thread 0, one graph, 198 nodes executed) ===
+    idx  op                       name                       ne0 x ne1 x ne2        tiny fused   comp_us  wait_us
+      1  CONT                     mtp_h_input (view) (cont)     640 x     1 x 1        1     0       4.0      1.0
+      3  SET_ROWS                 cache_k_l3 (view)             640 x   768 x 1        1     0       3.0      1.0
+      5  CONT                     mtp_h_input (view) (cont)    5120 x     4 x 1        0     0       1.0      5.0
+      7  CONT                     mtp_h_input (view) (cont)       4 x     1 x 1        1     0       1.0      1.0
+      8  DSV4_HC_PRE              hc_attn_pre-3                5120 x     1 x 1        0     0       1.0      2.0
+     10  RMS_NORM                 norm-3                       5120 x     1 x 1        0     1       3.0      2.0
+     11  MUL_MAT                  node_11                      1280 x     1 x 1        0     0     177.0     29.0
+     13  RMS_NORM                 norm-3                       1280 x     1 x 1        0     1       7.0      1.0
+     14  MUL_MAT                  node_14                     32768 x     1 x 1        0     0      69.0      4.0
+     16  ROPE                     q-3                           512 x    64 x 1        0     0      23.0      4.0
+     17  MUL_MAT                  node_17                       512 x     1 x 1        0     0       6.0      9.0
+     19  RMS_NORM                 norm-3                        512 x     1 x 1        0     1       1.0      2.0
+     21  ROPE                     kv-3                          512 x     1 x 1        0     0       3.0      1.0
+     23  SET_ROWS                 cache_k_l3 (view)             512 x  1280 x 1        1     0       3.0      0.0
+     30  CPY                      mtp_h_input (view) (copy)     512 x     1 x 1        1     0       2.0      1.0
+     34  CPY                      mtp_h_input (view) (copy) (    512 x     1 x 1        1     0       1.0      1.0
+     35  ARGSORT                  node_35                       512 x     1 x 1        0     0      33.0      1.0
+     36  GET_ROWS                 node_36                         1 x   512 x 1        0     0       1.0      2.0
+     39  GET_ROWS                 node_39                       512 x   512 x 1        0     0       5.0      2.0
+     41  CPY                      comp_k_sel-3                  512 x     1 x 512      0     0      93.0      1.0
+     42  CONCAT                   node_42                       512 x     1 x 1792     0     0       4.0     10.0
+     47  GET_ROWS                 node_47                         1 x   512 x 1        0     0       1.0      1.0
+     49  CPY                       (reshaped) (copy)            512 x     1 x 1        1     0       0.0      1.0
+     50  CONCAT                   comp_kq_mask_sel-3           1792 x     1 x 1        1     0       1.0      1.0
+     51  FLASH_ATTN_EXT           node_51                       512 x    64 x 1        0     0      79.0      2.0
+     54  ROPE_BACK                attn_derope-3                 512 x    64 x 1        0     0      22.0      1.0
+     57  MUL_MAT                  attn_wo_a-3                  1024 x     1 x 8        0     0      72.0      7.0
+     59  CONT                     attn_wo_a-3 (permuted) (con   8192 x     1 x 1        1     0       4.0      1.0
+     60  MUL_MAT                  attn_out-3                   5120 x     1 x 1        0     0      72.0     10.0
+     62  RMS_NORM                 node_62                     20480 x     1 x 1        0     0       4.0      2.0
+     63  MUL_MAT                  hc_mixes-3                     24 x     1 x 1        0     0       3.0     13.0
+     66  MUL                      node_66                         4 x     1 x 1        1     0       3.0      0.0
+     68  ADD                      node_68                         4 x     1 x 1        1     0       2.0      0.0
+     69  UNARY.SIGMOID            node_69                         4 x     1 x 1        1     0       2.0      1.0
+     70  SCALE                    hc_post-3                       4 x     1 x 1        1     0       2.0      1.0
+     71  DSV4_HC_COMB             hc_comb-3                       4 x     4 x 1        0     0       4.0      1.0
+     72  DSV4_HC_POST             hc_attn_post-3               5120 x     4 x 1        0     0       3.0      1.0
+     74  RMS_NORM                 node_74                     20480 x     1 x 1        0     0       3.0      2.0
+     75  MUL_MAT                  hc_mixes-3                     24 x     1 x 1        0     0       2.0     13.0
+     78  MUL                      node_78                         4 x     1 x 1        1     0       0.0      1.0
+     80  ADD                      node_80                         4 x     1 x 1        1     0       0.0      1.0
+     81  UNARY.SIGMOID            node_81                         4 x     1 x 1        1     0       1.0      0.0
+     82  SCALE                    hc_post-3                       4 x     1 x 1        1     0       1.0      0.0
+     83  DSV4_HC_COMB             hc_comb-3                       4 x     4 x 1        0     0       4.0      0.0
+     86  MUL                      node_86                         4 x     1 x 1        1     0       0.0      0.0
+     88  ADD                      node_88                         4 x     1 x 1        1     0       0.0      0.0
+     89  UNARY.SIGMOID            node_89                         4 x     1 x 1        1     0       1.0      0.0
+     90  SCALE                    hc_pre-3                        4 x     1 x 1        1     0       1.0      0.0
+     91  DSV4_HC_PRE              hc_ffn_pre-3                 5120 x     1 x 1        0     0       2.0      1.0
+     93  RMS_NORM                 norm-3                       5120 x     1 x 1        0     1       3.0      2.0
+     94  MUL_MAT                  ffn_moe_logits-3              384 x     1 x 1        0     0      19.0      8.0
+     95  UNARY.SOFTPLUS           node_95                       384 x     1 x 1        1     0       5.0      1.0
+     96  SQRT                     ffn_moe_probs-3               384 x     1 x 1        1     0       2.0      0.0
+     98  ADD                      ffn_moe_probs_biased-3        384 x     1 x 1        1     0       1.0      1.0
+    100  ARGSORT                  ffn_moe_argsort-3             384 x     1 x 1        0     1       1.0      4.0
+    101  GET_ROWS                 ffn_moe_weights-3               1 x     6 x 1        1     0       2.0      0.0
+    103  SUM_ROWS                 ffn_moe_weights_sum-3           1 x     1 x 1        1     0       0.0      1.0
+    104  SCALE                    ffn_moe_weights_sum_clamped      1 x     1 x 1        1     0       1.0      0.0
+    105  DIV                      ffn_moe_weights_norm-3          6 x     1 x 1        1     0       2.0      0.0
+    107  SCALE                    ffn_moe_weights_scaled-3        1 x     6 x 1        1     0       0.0      1.0
+    111  MUL_MAT_ID               ffn_moe_gate-3               2304 x     6 x 1        0     2     108.0      5.0
+    112  MUL_MAT_ID               ffn_moe_down-3               5120 x     6 x 1        0     0      84.0      7.0
+    124  MUL                      ffn_moe_weighted-3           5120 x     6 x 1        0    11       3.0      1.0
+    127  MUL_MAT                  ffn_gate-3                   2304 x     1 x 1        0     2      40.0      2.0
+    128  MUL_MAT                  ffn_shexp-3                  5120 x     1 x 1        0     0      22.0      5.0
+    129  ADD                      ffn_out-3                    5120 x     1 x 1        1     0       4.0      1.0
+    130  DSV4_HC_POST             l_out-3                      5120 x     4 x 1        0     0       3.0      2.0
+    133  MUL                      node_133                        4 x     1 x 1        1     0       2.0      0.0
+    135  ADD                      node_135                        4 x     1 x 1        1     0       1.0      0.0
+    136  UNARY.SIGMOID            node_136                        4 x     1 x 1        1     0       2.0      0.0
+    137  SCALE                    hc_pre-3                        4 x     1 x 1        1     0       1.0      1.0
+    138  DSV4_HC_PRE              hc_attn_pre-4                5120 x     1 x 1        0     0       1.0      2.0
+    140  RMS_NORM                 norm-4                       5120 x     1 x 1        0     1       3.0      2.0
+    141  MUL_MAT                  node_141                     1280 x     1 x 1        0     0      12.0     10.0
+    143  RMS_NORM                 norm-4                       1280 x     1 x 1        0     1       6.0      0.0
+    144  MUL_MAT                  node_144                    32768 x     1 x 1        0     0      61.0      4.0
+    146  ROPE                     q-4                           512 x    64 x 1        0     0       5.0      3.0
+    147  MUL_MAT                  node_147                      512 x     1 x 1        0     0       6.0     10.0
+    149  RMS_NORM                 norm-4                        512 x     1 x 1        0     1       0.0      1.0
+    151  ROPE                     kv-4                          512 x     1 x 1        0     0       3.0      0.0
+    153  SET_ROWS                 cache_k_l4 (view)             512 x  1280 x 1        1     0       3.0      1.0
+    157  CONCAT                   node_157                      512 x     1 x 1792     0     0       5.0      4.0
+    160  FLASH_ATTN_EXT           node_160                      512 x    64 x 1        0     0      78.0      1.0
+    163  ROPE_BACK                attn_derope-4                 512 x    64 x 1        0     0       4.0      3.0
+    166  MUL_MAT                  attn_wo_a-4                  1024 x     1 x 8        0     0      61.0      9.0
+    168  CONT                     attn_wo_a-4 (permuted) (con   8192 x     1 x 1        1     0       5.0      1.0
+    169  MUL_MAT                  attn_out-4                   5120 x     1 x 1        0     0      68.0     12.0
+    171  RMS_NORM                 node_171                    20480 x     1 x 1        0     0       4.0      2.0
+    172  MUL_MAT                  hc_mixes-4                     24 x     1 x 1        0     0       3.0     14.0
+    175  MUL                      node_175                        4 x     1 x 1        1     0       2.0      0.0
+    177  ADD                      node_177                        4 x     1 x 1        1     0       2.0      0.0
+    178  UNARY.SIGMOID            node_178                        4 x     1 x 1        1     0       2.0      0.0
+    179  SCALE                    hc_post-4                       4 x     1 x 1        1     0       1.0      1.0
+    180  DSV4_HC_COMB             hc_comb-4                       4 x     4 x 1        0     0       4.0      1.0
+    181  DSV4_HC_POST             hc_attn_post-4               5120 x     4 x 1        0     0       3.0      2.0
+    183  RMS_NORM                 node_183                    20480 x     1 x 1        0     0       3.0      2.0
+    184  MUL_MAT                  hc_mixes-4                     24 x     1 x 1        0     0       1.0     15.0
+    187  MUL                      node_187                        4 x     1 x 1        1     0       1.0      0.0
+    189  ADD                      node_189                        4 x     1 x 1        1     0       1.0      0.0
+    190  UNARY.SIGMOID            node_190                        4 x     1 x 1        1     0       0.0      0.0
+    191  SCALE                    hc_post-4                       4 x     1 x 1        1     0       1.0      1.0
+    192  DSV4_HC_COMB             hc_comb-4                       4 x     4 x 1        0     0       3.0      1.0
+    195  MUL                      node_195                        4 x     1 x 1        1     0       0.0      1.0
+    197  ADD                      node_197                        4 x     1 x 1        1     0       0.0      1.0
+    198  UNARY.SIGMOID            node_198                        4 x     1 x 1        1     0       1.0      0.0
+    199  SCALE                    hc_pre-4                        4 x     1 x 1        1     0       0.0      1.0
+    200  DSV4_HC_PRE              hc_ffn_pre-4                 5120 x     1 x 1        0     0       1.0      2.0
+    202  RMS_NORM                 norm-4                       5120 x     1 x 1        0     1       3.0      1.0
+    203  MUL_MAT                  ffn_moe_logits-4              384 x     1 x 1        0     0      18.0      7.0
+    204  UNARY.SOFTPLUS           node_204                      384 x     1 x 1        1     0       5.0      0.0
+    205  SQRT                     ffn_moe_probs-4               384 x     1 x 1        1     0       2.0      0.0
+    207  ADD                      ffn_moe_probs_biased-4        384 x     1 x 1        1     0       1.0      1.0
+    209  ARGSORT                  ffn_moe_argsort-4             384 x     1 x 1        0     1       1.0      5.0
+    210  GET_ROWS                 ffn_moe_weights-4               1 x     6 x 1        1     0       2.0      0.0
+    212  SUM_ROWS                 ffn_moe_weights_sum-4           1 x     1 x 1        1     0       1.0      0.0
+    213  SCALE                    ffn_moe_weights_sum_clamped      1 x     1 x 1        1     0       1.0      0.0
+    214  DIV                      ffn_moe_weights_norm-4          6 x     1 x 1        1     0       1.0      0.0
+    216  SCALE                    ffn_moe_weights_scaled-4        1 x     6 x 1        1     0       1.0      1.0
+    220  MUL_MAT_ID               ffn_moe_gate-4               2304 x     6 x 1        0     2     105.0      5.0
+    221  MUL_MAT_ID               ffn_moe_down-4               5120 x     6 x 1        0     0      83.0      7.0
+    233  MUL                      ffn_moe_weighted-4           5120 x     6 x 1        0    11       3.0      1.0
+    236  MUL_MAT                  ffn_gate-4                   2304 x     1 x 1        0     2      40.0      3.0
+    237  MUL_MAT                  ffn_shexp-4                  5120 x     1 x 1        0     0      23.0      4.0
+    238  ADD                      ffn_out-4                    5120 x     1 x 1        1     0       4.0      1.0
+    239  DSV4_HC_POST             l_out-4                      5120 x     4 x 1        0     0       3.0      2.0
+    242  MUL                      node_242                        4 x     1 x 1        1     0       2.0      0.0
+    244  ADD                      node_244                        4 x     1 x 1        1     0       1.0      0.0
+    245  UNARY.SIGMOID            node_245                        4 x     1 x 1        1     0       2.0      0.0
+    246  SCALE                    hc_pre-4                        4 x     1 x 1        1     0       1.0      1.0
+    247  DSV4_HC_PRE              hc_attn_pre-5                5120 x     1 x 1        0     0       1.0      2.0
+    249  RMS_NORM                 norm-5                       5120 x     1 x 1        0     1       2.0      2.0
+    250  MUL_MAT                  node_250                     1280 x     1 x 1        0     0      10.0     11.0
+    252  RMS_NORM                 norm-5                       1280 x     1 x 1        0     1       5.0      1.0
+    253  MUL_MAT                  node_253                    32768 x     1 x 1        0     0      61.0      4.0
+    255  ROPE                     q-5                           512 x    64 x 1        0     0       6.0      3.0
+    256  MUL_MAT                  node_256                      512 x     1 x 1        0     0       7.0      9.0
+    258  RMS_NORM                 norm-5                        512 x     1 x 1        0     1       0.0      2.0
+    260  ROPE                     kv-5                          512 x     1 x 1        0     0       3.0      1.0
+    262  SET_ROWS                 cache_k_l5 (view)             512 x  1280 x 1        1     0       3.0      1.0
+    266  CONCAT                   node_266                      512 x     1 x 1792     0     0       5.0      5.0
+    269  FLASH_ATTN_EXT           node_269                      512 x    64 x 1        0     0      80.0      2.0
+    272  ROPE_BACK                attn_derope-5                 512 x    64 x 1        0     0       4.0      3.0
+    275  MUL_MAT                  attn_wo_a-5                  1024 x     1 x 8        0     0      64.0      8.0
+    277  CONT                     attn_wo_a-5 (permuted) (con   8192 x     1 x 1        1     0       5.0      1.0
+    278  MUL_MAT                  attn_out-5                   5120 x     1 x 1        0     0      67.0     12.0
+    280  RMS_NORM                 node_280                    20480 x     1 x 1        0     0       3.0      2.0
+    281  MUL_MAT                  hc_mixes-5                     24 x     1 x 1        0     0       2.0     11.0
+    284  MUL                      node_284                        4 x     1 x 1        1     0       2.0      0.0
+    286  ADD                      node_286                        4 x     1 x 1        1     0       2.0      0.0
+    287  UNARY.SIGMOID            node_287                        4 x     1 x 1        1     0       1.0      0.0
+    288  SCALE                    hc_post-5                       4 x     1 x 1        1     0       1.0      1.0
+    289  DSV4_HC_COMB             hc_comb-5                       4 x     4 x 1        0     0       4.0      1.0
+    290  DSV4_HC_POST             hc_attn_post-5               5120 x     4 x 1        0     0       3.0      2.0
+    292  RMS_NORM                 node_292                    20480 x     1 x 1        0     0       3.0      2.0
+    293  MUL_MAT                  hc_mixes-5                     24 x     1 x 1        0     0       2.0     14.0
+    296  MUL                      node_296                        4 x     1 x 1        1     0       0.0      1.0
+    298  ADD                      node_298                        4 x     1 x 1        1     0       0.0      1.0
+    299  UNARY.SIGMOID            node_299                        4 x     1 x 1        1     0       1.0      0.0
+    300  SCALE                    hc_post-5                       4 x     1 x 1        1     0       1.0      0.0
+    301  DSV4_HC_COMB             hc_comb-5                       4 x     4 x 1        0     0       4.0      0.0
+    304  MUL                      node_304                        4 x     1 x 1        1     0       1.0      0.0
+    306  ADD                      node_306                        4 x     1 x 1        1     0       1.0      0.0
+    307  UNARY.SIGMOID            node_307                        4 x     1 x 1        1     0       0.0      1.0
+    308  SCALE                    hc_pre-5                        4 x     1 x 1        1     0       0.0      1.0
+    309  DSV4_HC_PRE              hc_ffn_pre-5                 5120 x     1 x 1        0     0       1.0      2.0
+    311  RMS_NORM                 norm-5                       5120 x     1 x 1        0     1       2.0      2.0
+    312  MUL_MAT                  ffn_moe_logits-5              384 x     1 x 1        0     0      18.0      4.0
+    313  UNARY.SOFTPLUS           node_313                      384 x     1 x 1        1     0       5.0      0.0
+    314  SQRT                     ffn_moe_probs-5               384 x     1 x 1        1     0       2.0      0.0
+    316  ADD                      ffn_moe_probs_biased-5        384 x     1 x 1        1     0       1.0      1.0
+    318  ARGSORT                  ffn_moe_argsort-5             384 x     1 x 1        0     1       0.0      5.0
+    319  GET_ROWS                 ffn_moe_weights-5               1 x     6 x 1        1     0       1.0      0.0
+    321  SUM_ROWS                 ffn_moe_weights_sum-5           1 x     1 x 1        1     0       0.0      1.0
+    322  SCALE                    ffn_moe_weights_sum_clamped      1 x     1 x 1        1     0       1.0      0.0
+    323  DIV                      ffn_moe_weights_norm-5          6 x     1 x 1        1     0       1.0      1.0
+    325  SCALE                    ffn_moe_weights_scaled-5        1 x     6 x 1        1     0       1.0      1.0
+    329  MUL_MAT_ID               ffn_moe_gate-5               2304 x     6 x 1        0     2     105.0      3.0
+    330  MUL_MAT_ID               ffn_moe_down-5               5120 x     6 x 1        0     0      84.0      7.0
+    342  MUL                      ffn_moe_weighted-5           5120 x     6 x 1        0    11       2.0      2.0
+    345  MUL_MAT                  ffn_gate-5                   2304 x     1 x 1        0     2      43.0      1.0
+    346  MUL_MAT                  ffn_shexp-5                  5120 x     1 x 1        0     0      23.0      5.0
+    347  ADD                      ffn_out-5                    5120 x     1 x 1        1     0       4.0      1.0
+    348  DSV4_HC_POST             l_out-5                      5120 x     4 x 1        0     0       4.0      1.0
+    350  GET_ROWS                 node_350                    20480 x     1 x 1        0     0       7.0      1.0
+    355  MUL                      node_355                        4 x     1 x 1        1     0       2.0      0.0
+    357  ADD                      node_357                        4 x     1 x 1        1     0       1.0      0.0
+    358  UNARY.SIGMOID            node_358                        4 x     1 x 1        1     0       2.0      0.0
+    359  SCALE                    hc_pre-5                        4 x     1 x 1        1     0       0.0      1.0
+    360  GET_ROWS                 node_360                        4 x     1 x 1        1     0       1.0      0.0
+    362  MUL                      node_362                     5120 x     1 x 1        1     0       4.0      0.0
+    365  MUL                      node_365                     5120 x     1 x 1        1     0       3.0      1.0
+    366  ADD                      node_366                     5120 x     1 x 1        1     0       2.0      0.0
+    369  MUL                      node_369                     5120 x     1 x 1        1     0       2.0      0.0
+    370  ADD                      node_370                     5120 x     1 x 1        1     0       2.0      0.0
+    373  MUL                      node_373                     5120 x     1 x 1        1     0       2.0      0.0
+    374  ADD                      hc_out                       5120 x     1 x 1        1     0       2.0      0.0
+    376  RMS_NORM                 norm                         5120 x     1 x 1        0     1       3.0      2.0
+    377  MUL_MAT                  result_output              129280 x     1 x 1        0     0     872.0      0.0
+   --- total: comp 3250.0 us, wait 475.0 us over 198 nodes ---
+   --- by op (this graph): op nodes comp_us wait_us avg_us ---
+   MUL_MAT                       31    1944.0     267.0   71.32
+   MUL_MAT_ID                     6     569.0      34.0  100.50
+   FLASH_ATTN_EXT                 3     237.0       5.0   80.67
+   CPY                            4      96.0       4.0   25.00
+   RMS_NORM                      19      58.0      32.0    4.74
+   ROPE                           6      43.0      12.0    9.17
+   ARGSORT                        4      35.0      15.0   12.50
+   MUL                           19      34.0       8.0    2.21
+   ADD                           21      32.0       9.0    1.95
+   ROPE_BACK                      3      30.0       7.0   12.33
+   CONCAT                         4      15.0      20.0    8.75
+   CONT                           6      20.0      10.0    5.00
+   DSV4_HC_POST                   6      19.0      10.0    4.83
+   SCALE                         18      15.0      12.0    1.50
+   DSV4_HC_COMB                   6      23.0       4.0    4.50
+   GET_ROWS                       8      20.0       6.0    3.25
+   DSV4_HC_PRE                    6       7.0      11.0    3.00
+   UNARY.SIGMOID                 12      15.0       2.0    1.42
+   UNARY.SOFTPLUS                 3      15.0       1.0    5.33
+   SET_ROWS                       4      12.0       3.0    3.75
+   SQRT                           3       6.0       0.0    2.00
+   DIV                            3       4.0       1.0    1.67
+   SUM_ROWS                       3       1.0       2.0    1.00
+   FAULTS stage 1 decode: minor 1909 major 0, preempted 105
+   REUSE stage 1: graphs reused 97
+   STAGE 1: compute 1216.5 ms, wait 1341.2 ms, held up by send 0.0 ms; link busy 0.9 ms for 0.0 MB (0.00 GB/s)
+   ~llama_context:        CPU compute buffer size is 525.0195 MiB, matches expectation of 525.0195 MiB
+   Binary file /home/users/satoshi.matsuoka/dsd10-2523034/e matches
+== done
