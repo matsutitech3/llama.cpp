@@ -1,2 +1,12 @@
 10.129.64.102@o2ib:10.129.64.104@o2ib:10.129.64.103@o2ib:10.129.64.105@o2ib:/WORK0  207T   66T  139T  33% /hs/work0
 2026-12-26 09:39:09 NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf: 53382640032 bytes
+2026-12-26 09:59:51 NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf ready, SHA-256 ddd9c24d20d8d7b0d7c0a0f20a57f547eb09296ad45817645e0c3a2baa1d6347
+2026-12-26 09:59:51 mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf: 3530462432 bytes
+2026-12-26 10:01:12 mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf ready, SHA-256 36ce093d088dd22895b633231b15a126de621ebe18b4b9d68d5d222734b51b19
+total 55571712
+drwxrwxr-x 2 satoshi.matsuoka satoshi.matsuoka        4096 Dec 26 10:01 .
+drwxrwxr-x 8 satoshi.matsuoka satoshi.matsuoka        4096 Dec 26 09:39 ..
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka        3010 Dec 26 09:39 LICENSE.md
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka 53382640032 Dec 26 09:57 NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka  3530462432 Dec 26 10:01 mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf
+== done
