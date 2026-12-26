@@ -1,2 +1,9 @@
 10.129.64.102@o2ib:10.129.64.104@o2ib:10.129.64.103@o2ib:10.129.64.105@o2ib:/WORK0  207T   67T  139T  33% /hs/work0
 2026-12-26 13:53:42 Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf: 15686273440 bytes
+2026-12-26 13:59:44 Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf ready, SHA-256 ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91
+total 15318652
+drwxrwxr-x 2 satoshi.matsuoka satoshi.matsuoka        4096 Dec 26 13:59 .
+drwxrwxr-x 8 satoshi.matsuoka satoshi.matsuoka        4096 Dec 26 13:53 ..
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka       11358 Dec 26 13:53 LICENSE
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka 15686273440 Dec 26 13:59 Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
+== done
