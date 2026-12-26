@@ -1,0 +1,215 @@
+== node fx08.cloud.r-ccs.riken.jp part dsD3 commit 05e708953 pipe: dsBP rebuilds the pipe tree under its waiting job
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx08-root xfs, free 433G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_23:42:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1198881 s ago)
+== stage: untimed load took 43 s
+   hosts fx08,fx09
+== test-fa, one shared key head: ALL OK, 109 OK
+== test-sdot, q8 per group: ALL OK, 61 OK
+== 3 layers, one node, 2k: exit 0, 214 s in all; prefill 2048 tokens 1628.8 ms (1257.4 tok/s, end to end), decode 6.70 ms per step, 149.3 tok/s over the 1 sequences (64 steps)
+      STAGE 0: compute 2043.4 ms, wait 0.0 ms, held up by send 0.0 ms; link busy 0.0 ms for 0.0 MB (0.00 GB/s)
+== 3 layers, one node, 2k, op profile: exit 0, 96 s in all; prefill 2048 tokens 1560.8 ms (1312.2 tok/s, end to end), decode 8.48 ms per step, 117.9 tok/s over the 1 sequences (64 steps)
+      STAGE 0: compute 2091.7 ms, wait 0.0 ms, held up by send 0.0 ms; link busy 0.0 ms for 0.0 MB (0.00 GB/s)
+   -- stage 0
+   === GGML_OP_PROF (thread 0): compute 1280.6 ms, barrier-wait 186.1 ms ===
+   op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+   MUL_MAT_ID[mxfp4 K=5120 M=2304 E=384 used=6 tok=1024,pp]                           256.0      54.1       6   51686.5   2.80      47
+   GET_ROWS[q4_K ne=256x24576x1x1,pp]                                                 192.1      16.6       2  104366.0   0.00       0
+   MUL_MAT_ID[mxfp4 K=2304 M=5120 E=384 used=6 tok=1024,pp]                           143.1       1.0       6   24009.5   6.04     100
+   MUL_MAT[q8_0 K=1280 M=32768 T=1024,pp]                                              89.2       7.3       6   16084.7   5.34       3
+   MUL_MAT[q8_0 K=6144 M=25600 T=1024,pp]                                              84.5       1.4       2   42935.5   7.50       4
+   MUL_MAT[q8_0 K=8192 M=5120 T=1024,pp]                                               68.8       1.6       6   11728.8   7.32       4
+   MUL_MAT[q8_0 K=4096 M=1024 T=8192,pp]                                               67.4       0.0       6   11238.3   6.11       3
+   MUL_MAT[f32 K=5120 M=384 T=1024,pp]                                                 53.7      11.6       6   10888.8   0.37       1
+   MUL_MAT[f32 K=20480 M=24 T=1024,pp]                                                 52.4       5.0      12    4783.7   0.21       0
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=3072 k=f16,pp]                          32.6      14.2       1   46792.0   8.81       0
+   MUL_MAT[q8_0 K=5120 M=2304 T=1024,pp]                                               41.8       0.1      12    3484.5   6.93       4
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=1536 k=f16,pp]                           4.3      30.2       1   34462.0   5.98       0
+   GET_ROWS[q8_0 ne=5120x1024x1x1,pp]                                                  25.1       5.3       2   15200.5   0.00       0
+   MUL_MAT[q8_0 K=2304 M=5120 T=1024,pp]                                               20.5       1.2       6    3618.3   6.68       3
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=2048 k=f16,pp]                          17.4       4.2       2   10798.5  25.46       0
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=1024 k=f16,pp]                           7.4      14.1       2   10758.0  12.78       0
+   ROPE[f32,pp]                                                                         8.5       4.7       8    1652.8   0.00     127
+   MUL_MAT[q8_0 K=5120 M=1280 T=1024,pp]                                               12.3       0.3       6    2096.8   6.40       3
+   ROPE_BACK[f32,pp]                                                                    7.9       3.9       6    1977.2   0.00     136
+   DSV4_HC_POST[f32,pp]                                                                 9.8       0.6      12     874.1   0.00     216
+   MUL_MAT[q8_0 K=5120 M=512 T=1024,pp]                                                 9.9       0.2      10    1009.0   5.32       3
+   CONT[f32,pp]                                                                         8.9       0.7      14     685.8   0.00     105
+   RMS_NORM[f32 ne=5120x1024x1x1,pp]                                                    7.2       1.5      12     722.4   0.00      58
+   RMS_NORM[f32 ne=20480x1024x1x1,pp]                                                   6.2       0.3      12     540.2   0.00     311
+   SOFT_MAX[f32,pp]                                                                     5.2       0.4       2    2805.5   0.00       1
+   ADD[f32 ne=5120x1024x1x1,pp]                                                         5.3       0.2      36     153.0   0.00    1096
+   SUM_ROWS[f32,pp]                                                                     4.2       0.1      10     424.5   0.00      41
+   LIGHTNING_INDEXER[f32,pp]                                                            1.9       2.0       2    1950.5   0.00      12
+   RMS_NORM[f32 ne=5120x4x1024x1,pp]                                                    3.7       0.2       4     973.5   0.00     172
+   MUL_MAT[q8_0 K=1280 M=4096 T=1024,pp]                                                3.2       0.3       2    1746.0   6.15       3
+   UNARY.SOFTPLUS[ne=384x1024x1x1,pp]                                                   3.2       0.1       6     546.8   0.00       6
+   CONT[f32,tg]                                                                         3.2       0.0       4     814.5   0.00      78
+   RMS_NORM[f32 ne=1280x1024x1x1,pp]                                                    2.4       0.6       6     509.3   0.00      21
+   DSV4_HC_PRE[f32,pp]                                                                  2.5       0.2      10     272.2   0.00     385
+   MUL[f32 ne=5120x6x1024x1,pp]                                                         2.6       0.1       6     451.2   0.00     558
+   MUL[f32 ne=5120x4x1024x1,pp]                                                         2.5       0.1       4     635.5   0.00     264
+   ROPE[f32,tg]                                                                         2.0       0.3      10     221.3   0.00      14
+   MUL_MAT[q8_0 K=5120 M=129280 T=1,tg]                                                 1.8       0.0       2     920.5   1.44     764
+   TOP_K[f32,pp]                                                                        1.5       0.1       2     802.0   0.00       7
+   GLU[f32 ne=2304x1024x1x1,pp]                                                         1.5       0.0       6     252.5   0.00     112
+   REPEAT[f32,pp]                                                                       1.3       0.2       4     356.2   0.00     294
+   RMS_NORM[f32 ne=128x1x512x1,tg]                                                      0.4       0.7       2     549.5   0.00       1
+   ADD[f32 ne=5120x4x1024x1,pp]                                                         1.0       0.0       2     520.5   0.00     483
+   DSV4_HC_COMB[f32,pp]                                                                 0.8       0.0      12      69.4   0.00       2
+   SQRT[f32,pp]                                                                         0.8       0.0       8      97.6   0.00      24
+   === GGML_OP_PROF (thread 0): compute 1644.8 ms, barrier-wait 242.4 ms ===
+   op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+   MUL_MAT_ID[mxfp4 K=5120 M=2304 E=384 used=6 tok=1024,pp]                           256.0      54.1       6   51686.5   2.80      47
+   GET_ROWS[q4_K ne=256x24576x1x1,pp]                                                 192.1      16.6       2  104366.0   0.00       0
+   MUL_MAT_ID[mxfp4 K=2304 M=5120 E=384 used=6 tok=1024,pp]                           143.1       1.0       6   24009.5   6.04     100
+   MUL_MAT[q8_0 K=1280 M=32768 T=1024,pp]                                              89.2       7.3       6   16084.7   5.34       3
+   MUL_MAT[q8_0 K=6144 M=25600 T=1024,pp]                                              84.5       1.4       2   42935.5   7.50       4
+   GET_ROWS[q8_0 ne=5120x1x1x1,tg]                                                     77.0       0.1      64    1204.9   0.00       0
+   MUL_MAT[q8_0 K=8192 M=5120 T=1024,pp]                                               68.8       1.6       6   11728.8   7.32       4
+   MUL_MAT[q8_0 K=4096 M=1024 T=8192,pp]                                               67.4       0.0       6   11238.3   6.11       3
+   MUL_MAT[f32 K=5120 M=384 T=1024,pp]                                                 53.7      11.6       6   10888.8   0.37       1
+   MUL_MAT[q8_0 K=5120 M=129280 T=1,tg]                                                58.6       0.0      66     887.8   1.49     792
+   MUL_MAT[f32 K=20480 M=24 T=1024,pp]                                                 52.4       5.0      12    4783.7   0.21       0
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=3072 k=f16,pp]                          32.6      14.2       1   46792.0   8.81       0
+   MUL_MAT[q8_0 K=5120 M=2304 T=1024,pp]                                               41.8       0.1      12    3484.5   6.93       4
+   GET_ROWS[q4_K ne=256x24x1x1,pp]                                                     23.3      14.6      64     592.0   0.00       0
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=1536 k=f16,pp]                           4.3      30.2       1   34462.0   5.98       0
+   GET_ROWS[q8_0 ne=5120x1024x1x1,pp]                                                  25.1       5.3       2   15200.5   0.00       0
+   MUL_MAT[q8_0 K=4096 M=1024 T=8,tg]                                                  27.0       1.1     192     146.1   0.46     244
+   MUL_MAT_ID[mxfp4 K=5120 M=2304 E=384 used=6 tok=1,tg]                               21.8       0.9     192     118.7   1.19     317
+   MUL_MAT[q8_0 K=2304 M=5120 T=1024,pp]                                               20.5       1.2       6    3618.3   6.68       3
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=2048 k=f16,pp]                          17.4       4.2       2   10798.5  25.46       0
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=1024 k=f16,pp]                           7.4      14.1       2   10758.0  12.78       0
+   MUL_MAT[q8_0 K=8192 M=5120 T=1,tg]                                                  15.5       2.2     192      92.1   0.91     484
+   MUL_MAT_ID[mxfp4 K=2304 M=5120 E=384 used=6 tok=1,tg]                               15.1       2.0     192      88.7   1.60     424
+   ROPE[f32,pp]                                                                        11.6       5.0     264      62.7   0.00     104
+   MUL_MAT[q8_0 K=6144 M=25600 T=1,tg]                                                 15.0       0.8      64     246.3   1.28     679
+   MUL_MAT[q8_0 K=5120 M=1280 T=1,tg]                                                  12.6       2.8     192      80.0   0.16      87
+   ROPE_BACK[f32,pp]                                                                   10.6       4.1     198      74.1   0.00     113
+   MUL_MAT[q8_0 K=1280 M=32768 T=1,tg]                                                 12.4       1.1     192      70.2   1.19     635
+   MUL_MAT[q8_0 K=5120 M=1280 T=1024,pp]                                               12.3       0.3       6    2096.8   6.40       3
+   DSV4_HC_POST[f32,pp]                                                                11.1       1.2     396      31.0   0.00     190
+   MUL_MAT[q8_0 K=5120 M=2304 T=1,tg]                                                  11.7       0.6     384      31.9   0.74     393
+   CONT[f32,pp]                                                                         9.1       1.2     206      50.1   0.00      99
+   MUL_MAT[q8_0 K=5120 M=512 T=1024,pp]                                                 9.9       0.2      10    1009.0   5.32       3
+   RMS_NORM[f32 ne=5120x1024x1x1,pp]                                                    7.2       1.5      12     722.4   0.00      58
+   SOFT_MAX[f32,pp]                                                                     7.1       1.1      66     123.5   0.00       1
+   CONT[f32,tg]                                                                         4.7       2.1     388      17.3   0.00      41
+   RMS_NORM[f32 ne=20480x1024x1x1,pp]                                                   6.2       0.3      12     540.2   0.00     311
+   CPY[f32,tg]                                                                          6.2       0.1     128      49.1   0.00      21
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1 Nkv=2304 k=f16,pp]                              5.8       0.2     128      47.4   6.37     100
+   SUM_ROWS[f32,pp]                                                                     4.3       1.6     138      42.8   0.00      30
+   MUL_MAT[q8_0 K=5120 M=512 T=1,tg]                                                    5.2       0.5     320      17.9   0.29     156
+   REPEAT[f32,pp]                                                                       1.6       4.0     132      42.8   0.00      77
+   ADD[f32 ne=5120x1024x1x1,pp]                                                         5.3       0.2      36     153.0   0.00    1096
+   MUL_MAT[f32 K=20480 M=24 T=1,tg]                                                     0.5       4.8     384      14.0   0.07     141
+   MUL_MAT[q8_0 K=2304 M=5120 T=1,tg]                                                   4.4       0.8     192      27.3   0.86     458
+== 3 layers, one node, 2k, gate and up apart: exit 0, 96 s in all; prefill 2048 tokens 1542.8 ms (1327.4 tok/s, end to end), decode 6.79 ms per step, 147.4 tok/s over the 1 sequences (64 steps)
+      STAGE 0: compute 1965.2 ms, wait 0.0 ms, held up by send 0.0 ms; link busy 0.0 ms for 0.0 MB (0.00 GB/s)
+== 6 layers, two nodes, 2k: exit 0, 99 s in all; prefill 2048 tokens 2397.1 ms (854.4 tok/s, end to end), decode 10.41 ms per step, 96.1 tok/s over the 1 sequences (64 steps)
+      STAGE 0: compute 1919.7 ms, wait 1091.0 ms, held up by send 29.6 ms; link busy 28.4 ms for 200.1 MB (7.0
+      STAGE 1: compute 1714.9 ms, wait 1277.3 ms, held up by send 0.0 ms; link busy 0.5 ms for 0.0 MB (0.00 GB
+== 6 layers, two nodes, 32k: exit 0, 126 s in all; prefill 32768 tokens 25114.0 ms (1304.8 tok/s, end to end), decode 11.91 ms per step, 83.9 tok/s over the 1 sequences (64 steps)
+      STAGE 0: compute 24100.8 ms, wait 1101.4 ms, held up by send 425.3 ms; link busy 409.0 ms for 3110.5 MB 
+      STAGE 1: compute 21675.4 ms, wait 3818.0 ms, held up by send 0.0 ms; link busy 0.6 ms for 0.0 MB (0.00 G
+== 6 layers, two nodes, 32k, op profile: exit 0, 126 s in all; prefill 32768 tokens 24993.5 ms (1311.1 tok/s, end to end), decode 16.33 ms per step, 61.2 tok/s over the 1 sequences (64 steps)
+      STAGE 0: compute 24163.3 ms, wait 1169.7 ms, held up by send 425.9 ms; link busy 409.1 ms for 3110.5 MB 
+      STAGE 1: compute 20647.6 ms, wait 4998.1 ms, held up by send 0.0 ms; link busy 0.6 ms for 0.0 MB (0.00 G
+   -- stage 1
+   === GGML_OP_PROF (thread 0): compute 1005.2 ms, barrier-wait 234.7 ms ===
+   op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+   MUL_MAT_ID[mxfp4 K=5120 M=2304 E=384 used=6 tok=1024,pp]                           265.4      78.7       6   57356.7   2.53      42
+   MUL_MAT_ID[mxfp4 K=2304 M=5120 E=384 used=6 tok=1024,pp]                           142.0       0.7       6   23777.7   6.10     101
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=3072 k=f16,pp]                          92.1      15.4       3   35834.3  11.51       0
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=1536 k=f16,pp]                          14.4      90.3       3   34901.3   5.91       0
+   MUL_MAT[q8_0 K=1280 M=32768 T=1024,pp]                                              89.4       8.2       6   16263.2   5.28       3
+   MUL_MAT[f32 K=5120 M=384 T=1024,pp]                                                 67.1      20.8       6   14644.0   0.27       1
+   MUL_MAT[q8_0 K=8192 M=5120 T=1024,pp]                                               68.8       1.7       6   11742.8   7.32       4
+   MUL_MAT[q8_0 K=4096 M=1024 T=8192,pp]                                               66.4       0.0       6   11065.2   6.21       3
+   MUL_MAT[f32 K=20480 M=24 T=1024,pp]                                                 46.4       5.8      12    4348.1   0.23       0
+   MUL_MAT[q8_0 K=5120 M=2304 T=1024,pp]                                               41.1       0.0      12    3432.7   7.04       4
+   MUL_MAT[q8_0 K=2304 M=5120 T=1024,pp]                                               20.5       0.9       6    3577.3   6.75       4
+   ROPE[f32,pp]                                                                         8.9       4.1       6    2162.8   0.00     124
+   ROPE_BACK[f32,pp]                                                                    8.8       4.1       6    2145.5   0.00     125
+   MUL_MAT[q8_0 K=5120 M=1280 T=1024,pp]                                               12.2       0.4       6    2092.7   6.41       3
+   DSV4_HC_POST[f32,pp]                                                                 9.6       0.6      12     847.5   0.00     223
+   RMS_NORM[f32 ne=20480x1024x1x1,pp]                                                   6.2       0.3      12     542.7   0.00     309
+   MUL_MAT[q8_0 K=5120 M=512 T=1024,pp]                                                 5.8       0.1       6     989.0   5.43       3
+   ADD[f32 ne=5120x1024x1x1,pp]                                                         5.3       0.3      36     155.2   0.00    1080
+   RMS_NORM[f32 ne=5120x1024x1x1,pp]                                                    4.5       0.5      12     422.8   0.00      99
+   CONT[f32,pp]                                                                         4.4       0.1      10     446.1   0.00     215
+   UNARY.SOFTPLUS[ne=384x1024x1x1,pp]                                                   3.8       0.3       6     691.0   0.00       5
+   DSV4_HC_PRE[f32,pp]                                                                  3.1       0.2      12     273.6   0.00     383
+   MUL[f32 ne=5120x6x1024x1,pp]                                                         2.8       0.1       6     473.2   0.00     532
+   GLU[f32 ne=2304x1024x1x1,pp]                                                         2.8       0.0       6     466.8   0.00      61
+   RMS_NORM[f32 ne=1280x1024x1x1,pp]                                                    2.1       0.3       6     393.2   0.00      27
+   ROPE[f32,tg]                                                                         2.1       0.1       6     368.8   0.00      11
+   MUL_MAT[q8_0 K=5120 M=129280 T=1,tg]                                                 2.0       0.0       2     986.5   1.34     713
+   ADD[f32 ne=384x1024x1x1,pp]                                                          1.8       0.1       6     308.5   0.00      10
+   GET_ROWS[f32 ne=1x6x1024x1,pp]                                                       1.2       0.2       6     228.5   0.00       0
+   TOP_K_MASK[f16,pp]                                                                   1.2       0.1       6     214.5   0.00      24
+   DSV4_HC_COMB[f32,pp]                                                                 0.8       0.0      12      67.4   0.00       2
+   SQRT[f32,pp]                                                                         0.8       0.0       6     129.0   0.00      24
+   CONT[f16,tg]                                                                         0.4       0.0       6      66.5   0.00      27
+   ARGSORT[f32,pp]                                                                      0.3       0.0       6      56.5   0.00      56
+   CONCAT[f16 ne=3072x1024x1x1,pp]                                                      0.1       0.1       3      56.0   0.00     225
+   MUL[f32 ne=4x1024x1x1,pp]                                                            0.1       0.0      24       5.7   0.00      20
+   SCALE[f32,pp]                                                                        0.1       0.0      36       2.6   0.00      12
+   CONCAT[f16 ne=1536x1024x1x1,pp]                                                      0.1       0.0       3      31.0   0.00     203
+   UNARY.SIGMOID[ne=4x1024x1x1,pp]                                                      0.1       0.0      24       3.8   0.00       9
+   CONCAT[f16 ne=512x1x3072x1,tg]                                                       0.0       0.1       3      29.0   0.00     217
+   ADD[f32 ne=4x1024x1x1,pp]                                                            0.0       0.0      24       3.4   0.00      10
+   CONCAT[f16 ne=512x1x1536x1,tg]                                                       0.0       0.0       3      24.7   0.00     128
+   RMS_NORM[f32 ne=512x1024x1x1,pp]                                                     0.1       0.0       6      12.2   0.00     345
+   DIV[f32,pp]                                                                          0.1       0.0       6      10.7   0.00       5
+   CPY[f32,pp]                                                                          0.0       0.0       2      28.5   0.00    3548
+   === GGML_OP_PROF (thread 0): compute 16107.2 ms, barrier-wait 2444.9 ms ===
+   op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+   MUL_MAT_ID[mxfp4 K=5120 M=2304 E=384 used=6 tok=1024,pp]                          4118.4    1431.9      96   57815.6   2.51      42
+   MUL_MAT_ID[mxfp4 K=2304 M=5120 E=384 used=6 tok=1024,pp]                          2262.1      11.7      96   23685.9   6.12     102
+   MUL_MAT[q8_0 K=1280 M=32768 T=1024,pp]                                            1489.9      75.4      96   16305.8   5.27       3
+   MUL_MAT[q8_0 K=8192 M=5120 T=1024,pp]                                             1095.6      30.0      96   11724.6   7.33       4
+   MUL_MAT[q8_0 K=4096 M=1024 T=8192,pp]                                             1061.9       0.2      96   11062.8   6.21       3
+   MUL_MAT[q8_0 K=5120 M=2304 T=1024,pp]                                              659.3       1.6     192    3442.2   7.02       4
+   MUL_MAT[q8_0 K=2304 M=5120 T=1024,pp]                                              328.4      15.4      96    3581.2   6.75       3
+   MUL_MAT[f32 K=5120 M=384 T=1024,pp]                                                279.8      37.6      96    3305.5   1.22       2
+   MUL_MAT[f32 K=20480 M=24 T=1024,pp]                                                193.2      57.3     192    1305.1   0.77       2
+   ROPE_BACK[f32,pp]                                                                  144.8      70.1     288     746.4   0.00     120
+   ROPE[f32,pp]                                                                       145.5      64.5     288     729.1   0.00     123
+   MUL_MAT[q8_0 K=5120 M=1280 T=1024,pp]                                              193.3       6.8      96    2084.0   6.44       3
+   DSV4_HC_POST[f32,pp]                                                               154.3       9.5     576     284.5   0.00     222
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=49152 k=f16,pp]                         93.1      17.1       3   36721.0 179.65       3
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=46080 k=f16,pp]                         93.1      17.0       3   36689.0 168.57       3
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=39936 k=f16,pp]                         93.4      16.1       3   36469.7 146.97       2
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=29184 k=f16,pp]                         93.1      16.0       3   36389.3 107.64       2
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=15360 k=f16,pp]                         92.6      16.6       3   36375.0  56.68       1
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=44544 k=f16,pp]                         93.2      15.9       3   36358.3 164.44       3
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=36864 k=f16,pp]                         93.0      16.0       3   36349.3 136.12       2
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=9216 k=f16,pp]                          92.5      16.5       3   36319.3  34.06       1
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=30720 k=f16,pp]                         93.1      15.7       3   36275.0 113.66       2
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=41472 k=f16,pp]                         93.2      15.6       3   36256.0 153.53       2
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=18432 k=f16,pp]                         92.7      16.0       3   36235.3  68.27       1
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=24576 k=f16,pp]                         92.8      15.7       3   36179.3  91.17       1
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=33792 k=f16,pp]                         93.1      15.4       3   36174.0 125.38       2
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=43008 k=f16,pp]                         93.4      15.1       3   36153.3 159.67       2
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=32256 k=f16,pp]                         93.2      15.2       3   36109.7 119.89       2
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=27648 k=f16,pp]                         93.0      15.3       3   36088.7 102.83       2
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=21504 k=f16,pp]                         92.7      15.5       3   36086.0  79.98       1
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=12288 k=f16,pp]                         92.2      15.9       3   36043.0  45.76       1
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=47616 k=f16,pp]                         93.3      14.6       3   35976.0 177.64       3
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=23040 k=f16,pp]                         92.7      15.2       3   35972.0  85.97       1
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=38400 k=f16,pp]                         93.6      14.3       3   35971.0 143.28       2
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=7680 k=f16,pp]                          92.4      15.1       3   35843.0  28.76       0
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=3072 k=f16,pp]                          92.1      15.4       3   35834.3  11.51       0
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=6144 k=f16,pp]                          92.1      15.3       3   35825.0  23.02       0
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=26112 k=f16,pp]                         93.0      14.2       3   35723.0  98.11       1
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=10752 k=f16,pp]                         92.4      14.7       3   35682.0  40.44       1
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=19968 k=f16,pp]                         92.8      14.2       3   35668.7  75.14       1
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=13824 k=f16,pp]                         92.3      14.2       3   35501.3  52.26       1
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=35328 k=f16,pp]                         93.1      13.4       3   35495.7 133.58       2
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=16896 k=f16,pp]                         92.6      13.8       3   35459.3  63.95       1
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=4608 k=f16,pp]                          92.0      14.3       3   35436.3  17.45       0
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=1536 k=f16,pp]                          14.4      90.3       3   34901.3   5.91       0
+== done
