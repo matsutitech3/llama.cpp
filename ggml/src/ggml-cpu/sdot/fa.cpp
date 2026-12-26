@@ -283,7 +283,10 @@ static int fa_t_blk() { static const int v = getenv("GGML_SDOT_FA_T_BLK") ? atoi
 // head in chunks of KC keys (online: the running maximum rescales what is summed so far). s002: the generic loop took 2-9 s per
 // 1024 tokens and layer and 3.9-4.8 ms per decoded token and layer. GGML_FA_MQA=0: off
 namespace mqa {
-constexpr int64_t KC = 256, KD = 2048;   // keys per chunk (one thread per query) / most keys of a query that all threads share
+// keys per chunk (one thread per query): the buffers of 12 threads must fit the 8 MB L2 of a CMG beside q, k and dst (256 keys: ~1 MB per
+// thread; 96: ~0.45 MB, and a panel of 12 KB stays in L1). GGML_FA_MQA_KC=n
+static const int64_t KC = [] { const char * e = getenv("GGML_FA_MQA_KC"); const int64_t v = e ? atoll(e) : 96; return std::min<int64_t>(std::max<int64_t>(v, 6), 1024); }();
+constexpr int64_t KD = 2048, KB = 256;   // most keys of a query that all threads share; keys per pass of the shared values step
 static bool ok(const ggml_tensor * dst) {
     static const bool on = !(getenv("GGML_FA_MQA") && atoi(getenv("GGML_FA_MQA")) == 0);
     const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * m = dst->src[3];
@@ -459,7 +462,7 @@ static void compute(const struct ggml_compute_params * params, struct ggml_tenso
         const int64_t C = D / 32;
         for (int64_t u = ith; u < 6 * C; u += nth) {   // the 12-head tiles first, so that the short ones fill up the threads
             const int t = (int) (u < 4 * C ? u % 4 : 4 + (u - 4 * C) % 2); const int64_t c = u < 4 * C ? u / 4 : (u - 4 * C) / 2;
-            for (int64_t a = 0; a < n; a += KC) values(t, VP + (size_t) (c * KD + a) * 32, S + a * 64, std::min<int64_t>(KC, n - a), x.o + c * 32, (size_t) D, a == 0);
+            for (int64_t a = 0; a < n; a += KB) values(t, VP + (size_t) (c * KD + a) * 32, S + a * 64, std::min<int64_t>(KB, n - a), x.o + c * 32, (size_t) D, a == 0);
             for (int h = H0[t]; h < (t == 5 ? 64 : H0[t + 1]); h++) for (int g = 0; g < 2; g++) { float * o = x.o + h * D + c * 32 + 16 * g; svst1_f32(p, o, svmul_n_f32_x(p, svld1_f32(p, o), Z[h])); }
         }
         ggml_barrier(params->threadpool);
