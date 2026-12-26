@@ -353,7 +353,7 @@ static inline __attribute__((always_inline)) void kern_kt(const uint8_t * wq, co
 }
 
 // stream-K hand-over slots: a thread that computes the head of a tile another thread owns leaves its partial result here
-struct alignas(256) sk_slot { uint32_t flag; uint32_t pad[15]; float v[64]; };   // v: up to four 16-float partial results (stream-K over 1..4 tokens)
+struct alignas(256) sk_slot { uint32_t flag; uint32_t pad[15]; float v[80]; };   // v: up to five 16-float partial results (stream-K over 1..5 tokens)
 static sk_slot * sk_get(const void * pool) {
     static thread_local const void * tl_pool = nullptr; static thread_local sk_slot * tl_slots = nullptr;
     if (tl_pool != pool) {
@@ -2193,10 +2193,12 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         // stream-K over 2..4 tokens (MTP / speculative verification). The tile path quantized all T x nb blocks on every thread and
         // split whole tiles (dsSF, 3 tokens: K=4096 M=2048 45.9 us / 103 GB/s, K=2048 M=512 14.2 us / 42 GB/s). Here each thread
         // quantizes T tokens of its own block range and reads its weight segment once for all T. GGML_SDOT_SKT=1: off (max T)
-        if (T >= 2 && T <= skt_max() && T * nb <= 1024 && splitk_on() && nth % 4 == 0 && nth <= 64 && nb >= 16 && ne12 == 1 && ne13 == 1) {
+        // T = 5, int8: the output head for a block of the DSpark drafter (p057: 2.07 ms on the tile path, 339 GB/s; one token 0.93 ms)
+        if (T >= 2 && (T <= skt_max() || (T == 5 && skt_max() >= 4 && sdot_is_q8(src0))) && T * nb <= 1024 && splitk_on() && nth % 4 == 0 && nth <= 64 && nb >= 16 && ne12 == 1 && ne13 == 1) {
             switch (T) {
                 case 2: streamk_t<2>(params, op); return;
                 case 3: streamk_t<3>(params, op); return;
+                case 5: streamk_t<5>(params, op); return;
                 default: streamk_t<4>(params, op); return;
             }
         }
