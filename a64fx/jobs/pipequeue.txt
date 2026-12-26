@@ -49,3 +49,4 @@ p047 dsP5i@4+25
 p048 need=models/nemochonk/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf dsM1@4+60
 p049 dsP5i@4+25
 p050 dsM2@4+30
+p051 dsP5j@4+30
