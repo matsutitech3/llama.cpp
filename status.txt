@@ -1,6 +1,6 @@
-time    2026-12-26 11:59:36
+time    2026-12-26 12:05:42
 host    login2
-head    a2d9bb4
+head    22f5673
 pipe    c95adaf
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
