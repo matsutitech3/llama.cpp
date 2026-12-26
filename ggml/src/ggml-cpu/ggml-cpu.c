@@ -3459,6 +3459,7 @@ struct ggml_cplan ggml_graph_plan(
                         cur += sizeof(float)*(node->src[0]->ne[0]*64 + 64 + 64)*n_tasks;
                         // LI-TB8 (sdot/fa.cpp): the keys quantized to int8 once per node, [S][NKV][D] + one f32 scale per key row
                         cur += (size_t) (ne10 + sizeof(float) * (ne10 / 32 + 1)) * node->src[1]->ne[2] * node->src[1]->ne[3] + 512;   // + group scales (LI-TB8G)
+                        if (node->src[1]->type == GGML_TYPE_F16) cur += sizeof(float)*(ne10*64 + 128)*(8 + 1)*n_tasks + 512;   // f16 keys: 8 tokens per thread (LI_TG)
                     } break;
                 default:
                     break;

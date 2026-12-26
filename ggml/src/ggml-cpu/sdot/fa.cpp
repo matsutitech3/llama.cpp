@@ -1467,6 +1467,15 @@ static inline float li_q8_row(const float * x, int64_t n, int8_t * out, int64_t 
     for (int64_t i = 0; i < n; i++) out[i * stride] = (int8_t) lrintf(x[i] * inv);
     return sc;
 }
+constexpr int64_t LI_TG = 8;   // ggml-cpu.c reserves LI_TG more per-thread areas when the keys are f16
+static bool li_f16_on() { static const bool v = !(getenv("GGML_LI_F16") && atoi(getenv("GGML_LI_F16")) == 0); return v; }
+static inline void li_f16_row(const ggml_fp16_t * x, int64_t D, float * out) {
+    const svbool_t p = svptrue_b32();
+    for (int64_t d = 0; d < D; d += 16) {
+        const svbool_t pd = svwhilelt_b32(d, D);
+        svst1_f32(pd, out + d, svcvt_f32_f16_x(p, svreinterpret_f16_u32(svld1uh_u32(pd, (const uint16_t *) (x + d)))));
+    }
+}
 extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
     // dsVX: indexer op 16x faster (test-li 26.3 -> 1.65 ms), pp8192 685.3 vs 660.7, pp4096 796.0 vs 779.1, pp2048 868.5 vs 859.9,
     // KLD 0.000000 (8 x 512): default on; GGML_LI_T=0: stock loop
@@ -1477,7 +1486,11 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
     if (kidx) {
         // keys read in place: the decode path below (few tokens); a prompt keeps the gathered form (the graph's choice)
         if (!on || (k->type != GGML_TYPE_F32 && k->type != GGML_TYPE_F16) || T >= 16 || S != 1 || H > 64 || H < 1 || D > 256) return false;
-    } else if (!on || k->type != GGML_TYPE_F32 || k->nb[0] != sizeof(float) || H > 64 || H < 1) return false;
+    } else if (!on || H > 64 || H < 1) return false;
+    else if (k->type == GGML_TYPE_F16) {   // NemoChonk's key cache follows the type of the KV cache (p052: the generic loop, 57 ms per call at 5k keys)
+        if (!li_f16_on() || k->nb[0] != sizeof(ggml_fp16_t) || D > 256 || (T >= 16 && H <= 8)) return false;
+    } else if (k->type != GGML_TYPE_F32 || k->nb[0] != sizeof(float)) return false;
+    const bool kf16 = !kidx && k->type == GGML_TYPE_F16;
     const int NV = (int) ((H + 15) / 16);
     const int ith = params->ith, nth = params->nth;
     float * QT = (float *) params->wdata + (size_t) ith * (D * 16 * NV + 16 * NV + 64);
@@ -1614,6 +1627,47 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
         }
         return true;
     }
+    if (kf16 && T >= 16) {
+        // prompts, f16 keys, more than 8 heads: LI_TG tokens share 32 keys at a time, converted into an f32 tile in L1; units of
+        // (token group, key chunk of whole tiles). The tokens' heads take the area behind the per-thread one (ggml-cpu.c plan)
+        float * QG = (float *) (((uintptr_t) ((float *) params->wdata + (size_t) nth * (D * 64 + 128) + (size_t) ith * LI_TG * (D * 64 + 128)) + 255) & ~(uintptr_t) 255);
+        const size_t qs = (size_t) D * 16 * NV, ws = 16 * NV;
+        const int64_t NGs = (T + LI_TG - 1) / LI_TG, NG = S * NGs, C = std::max<int64_t>(1, std::min<int64_t>((8 * nth + NG - 1) / NG, (NKV + 255) / 256)), NU = NG * C;
+        int64_t have = -1;
+        for (int64_t u = (NU * ith) / nth; u < (NU * (ith + 1)) / nth; u++) {
+            const int64_t g = u / C, cc = u % C, s = g / NGs, t0 = (g % NGs) * LI_TG, tn = std::min<int64_t>(LI_TG, T - t0);
+            const int64_t k0 = (NKV * cc / C) & ~(int64_t) 31, k1 = cc == C - 1 ? NKV : ((NKV * (cc + 1) / C) & ~(int64_t) 31);
+            if (k1 <= k0) continue;
+            if (have != g) {
+                have = g;
+                for (int64_t tb = 0; tb < tn; tb++) for (int64_t h = 0; h < 16 * NV; h++) {
+                    float * qd = QG + tb * qs, * wd = QG + LI_TG * qs + tb * ws;
+                    if (h < H) {
+                        const float * qr = (const float *) ((const char *) q->data + h * q->nb[1] + (t0 + tb) * q->nb[2] + s * q->nb[3]);
+                        for (int64_t d = 0; d < D; d++) qd[d * 16 * NV + h] = qr[d];
+                        wd[h] = ((const float *) ((const char *) w->data + (t0 + tb) * w->nb[1] + s * w->nb[3]))[h];
+                    } else { for (int64_t d = 0; d < D; d++) qd[d * 16 * NV + h] = 0.0f; wd[h] = 0.0f; }
+                }
+            }
+            alignas(256) float tile[32 * 256];
+            for (int64_t j0 = k0; j0 < k1; j0 += 32) {
+                const int64_t jn = std::min<int64_t>(32, k1 - j0);
+                for (int64_t jj = 0; jj < jn; jj++) li_f16_row((const ggml_fp16_t *) ((const char *) k->data + (j0 + jj) * k->nb[2] + s * k->nb[3]), D, tile + jj * D);
+                for (int64_t tb = 0; tb < tn; tb++) {
+                    const ggml_fp16_t * mr = (const ggml_fp16_t *) ((const char *) m->data + (t0 + tb) * m->nb[1] + (s % m->ne[3]) * m->nb[3]) + j0;
+                    float * dr = (float *) ((char *) dst->data + (t0 + tb) * dst->nb[1] + s * dst->nb[3]) + j0;
+                    const float * qd = QG + tb * qs, * wd = QG + LI_TG * qs + tb * ws;
+                    switch (NV) {
+                        case 1: li_t_token<1>(qd, D, tile, D, wd, mr, dr, jn); break;
+                        case 2: li_t_token<2>(qd, D, tile, D, wd, mr, dr, jn); break;
+                        case 3: li_t_token<3>(qd, D, tile, D, wd, mr, dr, jn); break;
+                        default: li_t_token<4>(qd, D, tile, D, wd, mr, dr, jn); break;
+                    }
+                }
+            }
+        }
+        return true;
+    }
     // decode (fewer token rows than threads): split each row's keys too, C chunks of whole 16-key groups per row
     // (GGML_LI_KSPLIT=0: one thread per row, as before; each key's sum is the same either way: bit-identical)
     static const bool ksplit = !(getenv("GGML_LI_KSPLIT") && atoi(getenv("GGML_LI_KSPLIT")) == 0);
@@ -1646,7 +1700,7 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
         if (k1 <= k0) continue;
         const int64_t s = it / T, t = it % T;
         static const bool dec4 = getenv("GGML_LI_DEC4") && atoi(getenv("GGML_LI_DEC4")) != 0;   // off: q132, indexer 0.87 -> 1.41 ms at d131k (16 lane sums per 4 keys)
-        if (dec4 && !kidx && H == 4 && D % 16 == 0 && D <= 256) {
+        if (dec4 && !kidx && !kf16 && H == 4 && D % 16 == 0 && D <= 256) {
             for (int64_t h = 0; h < H; h++) {
                 const float * qr = (const float *) ((const char *) q->data + h * q->nb[1] + t * q->nb[2] + s * q->nb[3]);
                 memcpy(QT + h * D, qr, sizeof(float) * D);
@@ -1671,18 +1725,18 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
         }
         const ggml_fp16_t * mrow = (const ggml_fp16_t *) ((const char *) m->data + t * m->nb[1] + (s % m->ne[3]) * m->nb[3]);
         float * drow = (float *) ((char *) dst->data + t * dst->nb[1] + s * dst->nb[3]);
-        if (kidx) {
+        if (kidx || kf16) {
             // LI-IND: the keys of this chunk come in place from the cache rows kidx[j], 32 at a time into an f32 tile (masked
             // keys are not converted), the same kernel on the tile: the scores equal the gathered form's bit for bit
             constexpr int KB = 32;
             float tile[KB * 256];
-            const int32_t * ix = (const int32_t *) kidx->data;
+            const int32_t * ix = kidx ? (const int32_t *) kidx->data : nullptr;   // f16 keys without a list: in order
             for (int64_t j0 = k0; j0 < k1; j0 += KB) {
                 const int64_t jn = std::min<int64_t>(KB, k1 - j0);
                 for (int64_t jj = 0; jj < jn; jj++) {
                     float * tr = tile + jj * D;
                     if (GGML_CPU_FP16_TO_FP32(mrow[j0 + jj]) == -INFINITY) { memset(tr, 0, sizeof(float) * D); continue; }
-                    const char * kr = (const char *) k->data + (size_t) ix[j0 + jj] * k->nb[1];
+                    const char * kr = ix ? (const char *) k->data + (size_t) ix[j0 + jj] * k->nb[1] : (const char *) k->data + (j0 + jj) * k->nb[2] + s * k->nb[3];
                     if (k->type == GGML_TYPE_F16) {
                         const svbool_t p = svptrue_b32();
                         const ggml_fp16_t * hr = (const ggml_fp16_t *) kr;
