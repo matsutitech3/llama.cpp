@@ -9,6 +9,7 @@ extern "C" {
 ggml_backend_buffer_type_t ggml_backend_cpu_sdot_buffer_type(void);
 // prefetch the weights of a MUL_MAT / MUL_MAT_ID node into this thread's CMG L2 (thread 0 excluded); returns lines issued
 long ggml_sdot_prefetch(const struct ggml_tensor * op, int ith, int nth);
+void ggml_sdot_prefetch_start(const struct ggml_tensor * op, int ith, int nth, int lines);   // the first lines this thread reads of a one-token matvec
 // Decode (one token) gate + up + SwiGLU as ONE node, for a pair of sdot-converted q4_0 weights (dense MUL_MAT or MUL_MAT_ID) that share
 // their input: the two matmuls and the GLU become one pass, one barrier; only the SwiGLU result is written (into glu's buffer).
 struct ggml_compute_params;

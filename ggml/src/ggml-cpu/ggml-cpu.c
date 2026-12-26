@@ -4144,6 +4144,14 @@ static int ggml_cpu_tiny_enabled(void) {
     return v;
 }
 
+// GGML_NEXT_PF=N: at the end of a node, before its barrier, every thread requests the first N lines (256 B) that it will read of the next one-token
+// matrix (and of the one after it on the same input: gate, up), so the wait covers the first misses
+static int ggml_cpu_next_pf(void) {
+    static int v = -1;
+    if (v < 0) { const char * e = getenv("GGML_NEXT_PF"); v = e ? atoi(e) : 0; }
+    return v;
+}
+
 static int ggml_cpu_wpf_enabled(void) {
     static int v = -1;
     if (v < 0) { const char * e = getenv("GGML_WPF"); v = e ? atoi(e) : 0; }
@@ -4549,6 +4557,22 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
             atomic_store_explicit(&tp->abort, node_n + 1, memory_order_relaxed);
             tp->ec    = GGML_STATUS_ABORTED;
         }
+
+#ifdef GGML_USE_CPU_SDOT
+        if (!tiny && ggml_cpu_next_pf() > 0 && params.nth >= 16) {
+            const struct ggml_tensor * m = NULL;
+            for (int i = node_n + 1, k = 0; i < cgraph->n_nodes && k < 12; i++) {
+                const struct ggml_tensor * t = cgraph->nodes[i];
+                if (ggml_op_is_empty(t->op)) continue;
+                k++;
+                if (t->op != GGML_OP_MUL_MAT) { if (m) break; continue; }
+                if (m && t->src[1] != m->src[1]) break;
+                ggml_sdot_prefetch_start(t, state->ith, params.nth, ggml_cpu_next_pf());
+                if (m) break;
+                m = t;
+            }
+        }
+#endif
 
         bool synced = false;
         if (node_n + 1 < cgraph->n_nodes) {
