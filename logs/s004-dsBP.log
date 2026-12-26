@@ -1,0 +1,13 @@
+== node fx11.cloud.r-ccs.riken.jp part dsBP commit afc221153 Merge a64fx-base (attention chunks)
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx11-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-14_22:23:49 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1035145 s ago)
+== stage: untimed load took 45 s
+== a pipe job runs: nothing done
+##### build log tail (557694)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+afc221153 Merge a64fx-base (attention chunks)
+== build done
