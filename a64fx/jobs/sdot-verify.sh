@@ -2212,6 +2212,22 @@ for l in sys.stdin:
     cmp $D/old $D/new && echo "greedy text identical" || echo "greedy text differs from byte $(cmp $D/old $D/new | sed 's/.*byte \([0-9]*\).*/\1/') of $(wc -c < $D/old)"
     rm -rf $D
   fi ;;
+mgA)
+  # Muse Glimmer 1.5 30B (dense, 52 layers, Meta's INT4 weights as q4_K), first runs on one node: the weights as Q4_G64 with the 4-bit codes
+  # copied (q4k-to-g64, once; statistics), perplexity of both files, prefill and decode of both, op profile, an answer            ~35 min
+  MD=$HOME/models/muse-glimmer15; MQ=$MD/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf; MG=$MD/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf
+  if [ ! -s $MG ]; then echo "== q4_K -> Q4_G64"; $B/q4k-to-g64 $MQ $MG.part && mv $MG.part $MG || { echo "conversion failed"; rm -f $MG.part; exit 0; }; else echo "== statistics"; $B/q4k-to-g64 $MQ; fi
+  D=$HOME/mga-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md 2>/dev/null | head -c 60000 > $D/t.txt; R="-t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100"; export GGML_SDOT_NUMA_MOVE=1
+  echo "== an answer"; timeout -s KILL 400 $B/bin/llama-completion -m $MG $R -fa on -c 4096 -n 160 --temp 0 --jinja -p "Explain in three sentences why memory bandwidth limits token generation on CPUs." -st 2> $D/e | tail -c 1500 | sed 's/^/   | /'; grep -E "eval time|error|failed" $D/e | cut -c1-160
+  for x in "$MG" "$MQ"; do echo "== perplexity, 8 x 512 tokens, $(basename $x)"; t0=$SECONDS; timeout -s KILL 900 $B/bin/llama-perplexity -m $x $R -fa on -f $D/t.txt -c 512 --chunks 8 2>&1 | grep -E "Final estimate|error" | cut -c1-120; echo "   $((SECONDS - t0)) s"; done
+  bn() { local lab=$1 x=$2; shift 2; timeout -s KILL 900 $B/bin/llama-bench -m $x -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -b 1024 -ub 1024 "$@" -o jsonl 2> $D/e | python3 -c "
+import sys, json
+for l in sys.stdin:
+    if l.startswith('{'):
+        j = json.loads(l); print('   $lab: prompt %d, generated %d, depth %d: %.2f tok/s (+- %.2f)' % (j['n_prompt'], j['n_gen'], j['n_depth'], j['avg_ts'], j['stddev_ts']))" | grep . || { echo "   $lab: failed"; tail -4 $D/e | cut -c1-200; }; }
+  echo "== speed"; bn Q4_G64 $MG -p 512,4096 -n 0 -r 2; bn Q4_G64 $MG -p 0 -n 64 -r 3; bn Q4_G64 $MG -p 0 -n 64 -d 4096 -r 2; bn Q4_K $MQ -p 512 -n 32 -r 2
+  echo "== op profile, Q4_G64"; for a in "-p 2048 -n 0" "-p 0 -n 64"; do GGML_OP_PROF=2 timeout -s KILL 600 $B/bin/llama-bench -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -b 1024 -ub 1024 $a -r 1 2>&1 | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c&&j<=32;j++) if(L[j]!="") print "   " substr(L[j],1,150)}'; done
+  rm -rf $D ;;
 dsZz23)
   # The single-node server with the SSD tier's new files (the last checkpoints go along, the device write in the background), as p035 on the
   # pipeline: chats of 64k and 8k tokens, the server ends, the files leave the page cache, a new launch goes on; without a cache ~20 min
