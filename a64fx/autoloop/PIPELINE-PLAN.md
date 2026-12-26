@@ -467,4 +467,18 @@ about 0.5 ms per node, is outside the graph. The 95 us per SET_ROWS seen before 
 On node 1 also: n-gram rows from the SSD 400 us, a 512 x 128 matrix 177 us (waiting for partial sums), one token embedding row 201 us (unexplained), engram matrix 245 us.
 Changes: every thread quantized the whole input row itself (14-22 us per matrix): now once per CMG, shared by its 12 threads (GGML_SDOT_CMGQ); int8 gate + up + SwiGLU
 of the shared expert in one step; whole tiles for very small matrices; memory preparation without a cell copy. Tests: 30 of 30 at 16 threads, tiny model exact.
-**s007 dsD10** queued: with and without, time outside the graph by part, node by node.
+**s007 dsD10** (6 layers, two nodes): a loss as it stands. 9.07 / 9.17 ms per step with the shared rows and the fused step, 8.71 ms with GGML_SDOT_CMGQ=0.
+
+| us per call | before | s007 |
+|---|---|---|
+| q_a 5120x1280 | 29 | 126-131 (177 in the first layer of a stage, 10-12 in the others) |
+| 8192x5120 | 92 | 79-80 |
+| shared expert gate + up | 63 | 42-43 |
+| experts gate / up | 121 | 111-114 |
+| 6144x25600 | 245 | 233 |
+
+Outside the graph 240-257 us per stage: memory apply 14-16, graph check 27-34, alloc 6-8, inputs 33-40, batch check 20-26, reserve and
+update 15-17, init_batch 54-61, after the graph 13-32. Suspect: sched_yield every 1024 spins in the shared-row wait (hands the core away at the
+start of a step). Changed: yields only after 2^20 spins with >= 48 cores (GGML_SDOT_YIELD), plan cache by graph uid.
+
+**s008 dsD11** queued: new, GGML_SDOT_YIELD=1024 and GGML_SDOT_CMGQ=0, two rounds each; time into and out of the graph; node by node.
