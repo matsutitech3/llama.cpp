@@ -4144,6 +4144,14 @@ static int ggml_cpu_tiny_enabled(void) {
     return v;
 }
 
+// GGML_NEXT_PF=N: at the end of a node, before its barrier, every thread requests the first N lines (256 B) that it will read of the next one-token
+// matrix (and of the one after it on the same input: gate, up), so the wait covers the first misses
+static int ggml_cpu_next_pf(void) {
+    static int v = -1;
+    if (v < 0) { const char * e = getenv("GGML_NEXT_PF"); v = e ? atoi(e) : 0; }
+    return v;
+}
+
 static int ggml_cpu_wpf_enabled(void) {
     static int v = -1;
     if (v < 0) { const char * e = getenv("GGML_WPF"); v = e ? atoi(e) : 0; }
@@ -4398,8 +4406,10 @@ static void ggml_cpu_apply_fz(void) {
 static int g_trace_min = 1000;
 
 // GGML_CPU_PLAN_PROF=1 also: thread 0's way into the parallel region, the graph itself, and the way out (us per graph)
-static int g_rg_on = -1; static double g_rg[3] = {0, 0, 0}; static long g_rg_n = 0; static int64_t g_rg_t[2];
-static void rg_dump(void) { if (g_rg_n) fprintf(stderr, "GGML_CPU_PLAN_PROF region: %ld graphs, before %.1f us, first node to last barrier %.1f us, after %.1f us\n", g_rg_n, g_rg[0] / g_rg_n, g_rg[1] / g_rg_n, g_rg[2] / g_rg_n); }
+static int g_rg_on = -1; static double g_rg[3] = {0, 0, 0}; static long g_rg_n = 0; static int64_t g_rg_t[2]; static float g_rg_b[4096];
+static int rg_cmp(const void * a, const void * b) { const float x = *(const float *) a, y = *(const float *) b; return (x > y) - (x < y); }
+static void rg_dump(void) { if (g_rg_n) qsort(g_rg_b, g_rg_n < 4096 ? g_rg_n : 4096, sizeof(float), rg_cmp); if (g_rg_n) fprintf(stderr, "GGML_CPU_PLAN_PROF region: %ld graphs, before %.1f us, first node to last barrier %.1f us, after %.1f us; before: p50 %.0f, p90 %.0f, max %.0f us\n", g_rg_n, g_rg[0] / g_rg_n, g_rg[1] / g_rg_n, g_rg[2] / g_rg_n,
+    (double) g_rg_b[(g_rg_n < 4096 ? g_rg_n : 4096) / 2], (double) g_rg_b[(g_rg_n < 4096 ? g_rg_n : 4096) * 9 / 10], (double) g_rg_b[(g_rg_n < 4096 ? g_rg_n : 4096) - 1]); }
 
 static thread_ret_t ggml_graph_compute_thread(void * data) {
     struct ggml_compute_state * state = (struct ggml_compute_state *) data;
@@ -4549,6 +4559,22 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
             atomic_store_explicit(&tp->abort, node_n + 1, memory_order_relaxed);
             tp->ec    = GGML_STATUS_ABORTED;
         }
+
+#ifdef GGML_USE_CPU_SDOT
+        if (!tiny && ggml_cpu_next_pf() > 0 && params.nth >= 16) {
+            const struct ggml_tensor * m = NULL;
+            for (int i = node_n + 1, k = 0; i < cgraph->n_nodes && k < 12; i++) {
+                const struct ggml_tensor * t = cgraph->nodes[i];
+                if (ggml_op_is_empty(t->op)) continue;
+                k++;
+                if (t->op != GGML_OP_MUL_MAT) { if (m) break; continue; }
+                if (m && t->src[1] != m->src[1]) break;
+                ggml_sdot_prefetch_start(t, state->ith, params.nth, ggml_cpu_next_pf());
+                if (m) break;
+                m = t;
+            }
+        }
+#endif
 
         bool synced = false;
         if (node_n + 1 < cgraph->n_nodes) {
@@ -4972,7 +4998,7 @@ enum ggml_status ggml_graph_compute(struct ggml_cgraph * cgraph, struct ggml_cpl
     // don't leave affinity set on the main thread
     clear_numa_thread_affinity();
 
-    if (rg_t0) { const int64_t t = ggml_time_us(); g_rg[0] += (double) (g_rg_t[0] - rg_t0); g_rg[1] += (double) (g_rg_t[1] - g_rg_t[0]); g_rg[2] += (double) (t - g_rg_t[1]); g_rg_n++; }
+    if (rg_t0) { const int64_t t = ggml_time_us(); g_rg[0] += (double) (g_rg_t[0] - rg_t0); if (g_rg_n < 4096) g_rg_b[g_rg_n] = (float) (g_rg_t[0] - rg_t0); g_rg[1] += (double) (g_rg_t[1] - g_rg_t[0]); g_rg[2] += (double) (t - g_rg_t[1]); g_rg_n++; }
 
     enum ggml_status ret = threadpool->ec;
 

@@ -3604,6 +3604,32 @@ for l in sys.stdin:
   bn long -p 16384 -n 0 -r 1; bn long -p 0 -n 64 -d 16384 -r 1; bn long -p 0 -n 64 -d 32768 -r 1
   for v in 1 0; do echo "== test-li, GGML_LI_GEMM=$v"; GGML_LI_GEMM=$v LI_TEST_F16=1 LI_BENCH_F16=1 LI_BENCH_REPS=20 timeout -s KILL 300 $B/test-li 2>&1 | grep -E "LI_BENCH|FAIL|ALL" | cut -c1-150 | sed 's/^/   /'; done
   echo "== test-rmsnorm"; for v in 1 0; do GGML_RMS_SPLIT=$v RMSNORM_BENCH=100 timeout -s KILL 300 $B/test-rmsnorm 2>&1 | grep -E "D=6656 H=1 .*nth=48:|FAIL|ALL" | cut -c1-120 | sed "s/^/   split=$v /"; done ;;
+qwA)
+  # Prefetch into the next tile / expert (GGML_SDOT_PFX), hc up tiles during the wait (GGML_HC_UPW), the next matrix at a node's end (GGML_NEXT_PF): kernel
+  # tests at 48 threads, everything off and everything on; then the raw kernels from HBM                                               ~12 min
+  for e in "GGML_SDOT_PFX=0" "GGML_SDOT_PFX=1 GGML_HC_UPW=1 GGML_NEXT_PF=32" "GGML_SDOT_PFX=2 GGML_HC_UPW=1 GGML_NEXT_PF=32"; do echo "== $e"
+    for t in test-hcmix test-ffnhalf test-mixer; do env $e GGML_SDOT_Q4=1 timeout -s KILL 300 $B/$t > /tmp/qwa-$$ 2>&1; echo "   $t: exit $?, $(grep -c ' OK' /tmp/qwa-$$) OK, $(grep -c FAIL /tmp/qwa-$$) failed; $(tail -n 1 /tmp/qwa-$$ | cut -c1-120)"; grep FAIL /tmp/qwa-$$ | head -n 4; done
+    env $e GGML_SDOT_Q4=1 SDOT_TEST_CMGQ_ONLY=1 timeout -s KILL 300 $B/test-sdot > /tmp/qwa-$$ 2>&1; echo "   test-sdot: exit $?, $(grep -c ' OK' /tmp/qwa-$$) OK, $(grep -c FAIL /tmp/qwa-$$) failed"; done; rm -f /tmp/qwa-$$ ;;
+qwB)
+  # Qwen4 decode, one node, 64 tokens at depth 0, three rounds: the prefetch switches one by one and together, then the engine's phases     ~35 min
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  A="GGML_SDOT_PFX=2 GGML_MOE_PFD=32 GGML_HC_UPW=1 GGML_NEXT_PF=32"
+  for r in 1 2 3; do for e in "GGML_SDOT_PFX=0" "GGML_SDOT_PFX=1" "GGML_SDOT_PFX=2" "GGML_SDOT_PFX=2 GGML_MOE_PFD=32" "GGML_HC_UPW=1" "GGML_NEXT_PF=32" "$A"; do printf "   %-75s " "$e"; tg $e; done; done
+  for e in "GGML_SDOT_PFX=0" "$A"; do echo "== engine phases $e"
+    env $e GGML_MOE_PROF=1 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 600 $BENCH -p 0 -n 128 -d 256 -r 1 2>&1 | grep -E "^ +(hc|[ABCM][0-9/]*|quant|routing)[: ]|per call \(thread 0|sum of" | cut -c1-110 | sed 's/^/   /'; done ;;
+qwC)
+  # Qwen4 decode at depth 8k and 32k, all prefetch switches off / on, two rounds                                                          ~30 min
+  tg() { local d=$1; shift; env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -d $d -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for r in 1 2; do for d in 8192 32768; do for e in "GGML_SDOT_PFX=0" "GGML_SDOT_PFX=2 GGML_MOE_PFD=32 GGML_HC_UPW=1 GGML_NEXT_PF=32"; do printf "   depth %-6s %-75s " $d "$e"; tg $d $e; done; done; done ;;
+mgH)
+  # Muse Glimmer 1.5 30B (dense), one node: shared input rows (now also in the fused gate + up step), prefetch into the next tile and the next matrix;
+  # 64 tokens at depth 0, three rounds, then the decode profile old / new (q164: 32.7-33.2 tok/s)                                          ~30 min
+  MG=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] || { echo "no $MG"; exit 0; }; export GGML_SDOT_NUMA_MOVE=1
+  mb="$B/bin/llama-bench -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto -b 1024 -ub 1024"
+  tg() { env "$@" timeout -s KILL 900 $mb -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for r in 1 2 3; do for e in "GGML_SDOT_CMGQ=0" "GGML_SDOT_CMGQ=1" "GGML_SDOT_PFX=1" "GGML_SDOT_PFX=2" "GGML_NEXT_PF=32" "GGML_SDOT_PFX=2 GGML_NEXT_PF=32"; do printf "   %-40s " "$e"; tg $e; done; done
+  for e in "GGML_SDOT_CMGQ=0" "GGML_SDOT_PFX=2 GGML_NEXT_PF=32"; do echo "== decode profile $e"
+    env $e GGML_OP_PROF=60 GGML_OP_PROF_SKIP=3 timeout -s KILL 600 $mb -p 0 -n 64 -r 1 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 40 | cut -c1-135 | sed 's/^/   /'; done ;;
 dsFP)
   # mxfp4 experts: fused gate + up + SwiGLU, plain and clamped, 4 to 48 threads, beside the single matmuls                     ~5 min
   SDOT_TEST_FP4_ONLY=1 timeout -s KILL 900 $B/test-sdot > /tmp/dsfp-$$ 2>&1; echo "== test-sdot mxfp4: exit $?, $(grep -c ' OK' /tmp/dsfp-$$) lines OK, $(grep -c FAIL /tmp/dsfp-$$) failed, $(grep -c GLU /tmp/dsfp-$$) of them the fused step; $(tail -n 1 /tmp/dsfp-$$)"

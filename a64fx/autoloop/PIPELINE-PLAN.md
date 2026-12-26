@@ -486,4 +486,22 @@ start of a step). Changed: yields only after 2^20 spins with >= 48 cores (GGML_S
 node, and the shared rows, kept per pool, were allocated and touched anew each step (167 us in the first matrix, never freed). llama-server attaches a
 pool, so chat did not pay this. Fixed: pools are kept between graphs (GGML_POOL_KEEP=0: as before). 7 of 7 token checks exact.
 
-**s009 dsD12** queued: pool kept, GGML_POOL_KEEP=0, GGML_SDOT_CMGQ=0, two rounds. **p059 dsD13** queued: 14 nodes, drafts at 2k and chat.
+**s009 dsD12** (6 layers, two nodes, two rounds), ms per step: pool kept 8.17 / 8.32, GGML_POOL_KEEP=0 9.02 / 8.99, GGML_SDOT_CMGQ=0 (pool kept)
+8.64 / 8.62. The first matrix takes 21 us (130 before). Kept.
+
+Then, from the node trace: 512 gathered keys converted to f16 by one thread (92 us per stage), hc mixes 24x20480 on 12 of 48 threads (13-15 us, twice per
+layer), rope table computed again for the way back (~18 us per stage), 94-131 us before the first node (graph hash). All four changed.
+
+**p059 dsD13** (14 nodes, pool kept, shared rows, fused step): 2k with drafts 50.0 / 50.1 tok/s after a first round of 47.1 (p058 46), without drafts 20.3 / 20.9
+(18.9), tokens identical in all rounds. Chat 48.2 / 57.5 / 41.7 / 42.3 (46.0 / 52.9 / 39.9 / 40.0), 6k text read at 799 tok/s.
+
+**s010 dsD14** (6 layers, two nodes): 8.17 / 7.99 ms with the four changes, 8.57 / 7.92 without the split of the f32 rows, so that split is not shown to help (hc mixes
+13-18 us either way). Gathered keys 92 -> 4 us, rope back 22 -> 7 us per stage. Still ~95 us before the first node: not the graph hash.
+
+## 2026-12-27: Qwen4 and Muse beside the DeepSeek jobs (asked for by the user)
+What earlier runs said about prefetching on Qwen4: with every weight already in L2 (GGML_ORACLE=27) an FFN half takes 47 us instead of 58 (p50, q157). Requests at the start of a node
+(GGML_MIXER_PF, GGML_HC_UPF) lost, they get in the way of what runs then. Raw kernels, 48 threads from HBM: 762 GB/s with the engine's prefetch (16 lines, inside a
+tile), 827 GB/s with 32 lines that go on into the next tile plus 4 lines into L1. This had not been put into the engine. Now:
+GGML_SDOT_PFX=1 / 2 (into the next tile or the next expert's tile / and 4 lines into L1; int8 tiles: both lines of a block, before only the first),
+GGML_HC_UPW=1 (tiles of the up matmul requested before the wait), GGML_NEXT_PF=N (the next matrix' first N lines requested at a node's end), and shared input rows in the fused
+gate + up step. **q170 qwA** (tests) **qwB** (Qwen4 d0) **qwC** (8k, 32k) **mgH** (Muse) queued.
