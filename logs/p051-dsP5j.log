@@ -1,0 +1,139 @@
+== node fx04.cloud.r-ccs.riken.jp part dsP5j commit 9bd29631d dsP5j: per-step trace of the 64k decode
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 372G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1109309 s ago)
+== stage: untimed load took 43 s
+   hosts fx04,fx05,fx06,fx07
+== run 1, no drafts: exit 0  prefill 65536 tokens 32348.2 ms (2026.0 tok/s, end to end), decode 15.01 ms per step, 66.6 tok/s over the 1 sequences (256 steps)
+      stage 0: 256 steps, compute p50 3.49 p90 3.77 p99 4.6 sum 936 ms | slowest (ms@step) 44@0 5@255 5@234 4@179 | prep+out p50 0.05 max 0.4 | longest gaps between starts 179 after 0 16 after 249 16 after 245
+      stage 1: 256 steps, compute p50 3.33 p90 3.63 p99 3.8 sum 915 ms | slowest (ms@step) 49@0 5@255 4@213 4@215 | prep+out p50 0.04 max 0.3 | longest gaps between starts 138 after 0 16 after 254 16 after 233
+      stage 2: 256 steps, compute p50 3.57 p90 3.68 p99 4.8 sum 958 ms | slowest (ms@step) 49@0 5@255 5@249 4@7 | prep+out p50 0.04 max 0.3 | longest gaps between starts 92 after 0 18 after 254 16 after 233
+      stage 3: 256 steps, compute p50 3.58 p90 3.73 p99 4.5 sum 946 ms | slowest (ms@step) 35@0 5@255 5@245 4@177 | prep+out p50 0.10 max 0.5 | longest gaps between starts 46 after 0 20 after 254 16 after 248
+      MEM stage 3: RssAnon 5726 MB RssFile 297 MB
+      MEM stage 2: RssAnon 6582 MB RssFile 300 MB
+      MEM stage 0: RssAnon 6002 MB RssFile 299 MB
+      MEM stage 1: RssAnon 6590 MB RssFile 300 MB
+      FAULTS stage 2 decode: minor 56 major 0, preempted 650
+      STAGE 2: compute 30681.0 ms, wait 4749.9 ms, held up by send 303.5 ms; link busy 311.4 ms for 2156.1 MB (6.92 GB/s)
+      FAULTS stage 1 decode: minor 126 major 0, preempted 661
+      STAGE 1: compute 30405.0 ms, wait 5033.1 ms, held up by send 308.4 ms; link busy 305.8 ms for 2156.1 MB (7.05 GB/s)
+      FAULTS stage 0 decode: minor 101 major 0, preempted 1579
+      STAGE 0: compute 29925.3 ms, wait 5723.0 ms, held up by send 311.3 ms; link busy 3754.4 ms for 2156.1 MB (0.57 GB/s)
+      FAULTS stage 3 decode: minor 12 major 0, preempted 670
+      STAGE 3: compute 22861.6 ms, wait 12954.8 ms, held up by send 0.0 ms; link busy 2.2 ms for 0.0 MB (0.00 GB/s)
+      0: MemFree: 28037 MB  Cached: 1781 MB  SwapTotal: 16359 MB  SwapFree: 15935 MB  AnonPages: 98 MB  
+      2: MemFree: 25226 MB  Cached: 4623 MB  SwapTotal: 16359 MB  SwapFree: 16327 MB  AnonPages: 277 MB  
+      1: MemFree: 24802 MB  Cached: 5024 MB  SwapTotal: 16359 MB  SwapFree: 15991 MB  AnonPages: 112 MB  
+      3: MemFree: 27993 MB  Cached: 1741 MB  SwapTotal: 16359 MB  SwapFree: 16187 MB  AnonPages: 212 MB  
+== run 1, MTP head: exit 0  prefill 65536 tokens 32409.8 ms (2022.1 tok/s, end to end), decode 9.61 ms per step, 104.0 tok/s over the 1 sequences (256 steps)
+      stage 0: 281 steps, compute p50 3.56 p90 3.75 p99 4.1 sum 1037 ms | slowest (ms@step) 43@0 5@255 4@99 4@198 | prep+out p50 0.05 max 0.5 | longest gaps between starts 142 after 1 43 after 0 15 after 55
+      stage 1: 281 steps, compute p50 3.54 p90 3.70 p99 4.2 sum 1028 ms | slowest (ms@step) 51@0 5@255 4@34 4@240 | prep+out p50 0.04 max 0.4 | longest gaps between starts 95 after 1 51 after 0 15 after 55
+      stage 2: 281 steps, compute p50 3.63 p90 3.73 p99 5.2 sum 1064 ms | slowest (ms@step) 48@0 6@181 5@255 4@3 | prep+out p50 0.04 max 0.4 | longest gaps between starts 50 after 1 48 after 0 15 after 55
+      stage 3: 281 steps, compute p50 3.46 p90 3.65 p99 4.3 sum 1020 ms | slowest (ms@step) 40@0 5@255 4@183 4@170 | prep+out p50 0.10 max 0.5 | longest gaps between starts 43 after 0 15 after 279 11 after 24
+      MEM stage 0: RssAnon 6002 MB RssFile 299 MB
+      MEM stage 3: RssAnon 7519 MB RssFile 573 MB
+      MEM stage 2: RssAnon 6582 MB RssFile 300 MB
+      MEM stage 1: RssAnon 6590 MB RssFile 300 MB
+      FAULTS stage 2 decode: minor 54 major 0, preempted 473
+      STAGE 2: compute 30750.8 ms, wait 3327.1 ms, held up by send 309.5 ms; link busy 305.8 ms for 2157.0 MB (7.05 GB/s)
+      FAULTS stage 1 decode: minor 66 major 0, preempted 424
+      STAGE 1: compute 30369.5 ms, wait 3681.0 ms, held up by send 307.2 ms; link busy 310.6 ms for 2157.0 MB (6.94 GB/s)
+      FAULTS stage 3 decode: minor 210 major 0, preempted 478
+      STAGE 3: compute 22573.6 ms, wait 4230.3 ms, held up by send 0.0 ms; link busy 4.6 ms for 0.0 MB (0.00 GB/s)
+      MTP: 282 drafts, 2.169 ms each, prompt 6960.6 ms
+      FAULTS stage 0 decode: minor 22 major 0, preempted 1270
+      STAGE 0: compute 29935.2 ms, wait 4385.1 ms, held up by send 312.1 ms; link busy 2180.5 ms for 2157.0 MB (0.99 GB/s)
+      1: MemFree: 24783 MB  Cached: 5037 MB  SwapTotal: 16359 MB  SwapFree: 15991 MB  AnonPages: 112 MB  
+      0: MemFree: 27995 MB  Cached: 1784 MB  SwapTotal: 16359 MB  SwapFree: 15935 MB  AnonPages: 117 MB  
+      3: MemFree: 27714 MB  Cached: 2017 MB  SwapTotal: 16359 MB  SwapFree: 16187 MB  AnonPages: 211 MB  
+      2: MemFree: 25207 MB  Cached: 4636 MB  SwapTotal: 16359 MB  SwapFree: 16327 MB  AnonPages: 281 MB  
+== run 2, no drafts: exit 0  prefill 65536 tokens 32407.9 ms (2022.2 tok/s, end to end), decode 15.01 ms per step, 66.6 tok/s over the 1 sequences (256 steps)
+      stage 0: 256 steps, compute p50 3.44 p90 3.67 p99 5.3 sum 934 ms | slowest (ms@step) 47@0 9@125 5@255 4@197 | prep+out p50 0.04 max 0.3 | longest gaps between starts 184 after 0 19 after 125 15 after 215
+      stage 1: 256 steps, compute p50 3.35 p90 3.62 p99 4.1 sum 921 ms | slowest (ms@step) 50@0 6@255 4@232 4@171 | prep+out p50 0.04 max 0.3 | longest gaps between starts 139 after 0 20 after 124 16 after 254
+      stage 2: 256 steps, compute p50 3.55 p90 3.72 p99 5.0 sum 958 ms | slowest (ms@step) 49@0 6@255 5@61 4@20 | prep+out p50 0.04 max 0.4 | longest gaps between starts 93 after 0 19 after 124 18 after 254
+      stage 3: 256 steps, compute p50 3.57 p90 3.69 p99 4.1 sum 943 ms | slowest (ms@step) 36@0 5@255 4@148 4@215 | prep+out p50 0.10 max 0.5 | longest gaps between starts 47 after 0 21 after 254 19 after 124
+      MEM stage 3: RssAnon 5726 MB RssFile 297 MB
+      MEM stage 0: RssAnon 6002 MB RssFile 299 MB
+      MEM stage 1: RssAnon 6590 MB RssFile 300 MB
+      MEM stage 2: RssAnon 6582 MB RssFile 180 MB
+      FAULTS stage 2 decode: minor 136 major 0, preempted 631
+      STAGE 2: compute 30711.2 ms, wait 4749.1 ms, held up by send 309.2 ms; link busy 298.4 ms for 2156.1 MB (7.23 GB/s)
+      FAULTS stage 1 decode: minor 137 major 0, preempted 669
+      STAGE 1: compute 30395.2 ms, wait 5100.0 ms, held up by send 307.7 ms; link busy 312.9 ms for 2156.1 MB (6.89 GB/s)
+      FAULTS stage 0 decode: minor 143 major 0, preempted 1508
+      STAGE 0: compute 29945.9 ms, wait 5763.6 ms, held up by send 313.0 ms; link busy 3721.2 ms for 2156.1 MB (0.58 GB/s)
+      FAULTS stage 3 decode: minor 13 major 0, preempted 706
+      STAGE 3: compute 22868.6 ms, wait 13013.3 ms, held up by send 0.0 ms; link busy 2.2 ms for 0.0 MB (0.00 GB/s)
+      1: MemFree: 24798 MB  Cached: 5022 MB  SwapTotal: 16359 MB  SwapFree: 15991 MB  AnonPages: 112 MB  
+      2: MemFree: 27556 MB  Cached: 2310 MB  SwapTotal: 16359 MB  SwapFree: 16327 MB  AnonPages: 275 MB  
+      0: MemFree: 27979 MB  Cached: 1821 MB  SwapTotal: 16359 MB  SwapFree: 15935 MB  AnonPages: 113 MB  
+      3: MemFree: 27724 MB  Cached: 2018 MB  SwapTotal: 16359 MB  SwapFree: 16187 MB  AnonPages: 211 MB  
+== run 2, MTP head: exit 0  prefill 65536 tokens 32503.3 ms (2016.3 tok/s, end to end), decode 9.68 ms per step, 103.3 tok/s over the 1 sequences (256 steps)
+      stage 0: 281 steps, compute p50 3.56 p90 3.81 p99 4.1 sum 1038 ms | slowest (ms@step) 45@0 6@255 4@161 4@148 | prep+out p50 0.04 max 0.4 | longest gaps between starts 141 after 1 45 after 0 15 after 55
+      stage 1: 281 steps, compute p50 3.63 p90 3.73 p99 3.9 sum 1062 ms | slowest (ms@step) 49@0 5@255 4@30 4@3 | prep+out p50 0.04 max 0.4 | longest gaps between starts 95 after 1 49 after 0 15 after 55
+      stage 2: 281 steps, compute p50 3.64 p90 3.74 p99 3.9 sum 1067 ms | slowest (ms@step) 50@0 6@255 4@95 4@11 | prep+out p50 0.04 max 0.4 | longest gaps between starts 50 after 0 48 after 1 15 after 55
+      stage 3: 281 steps, compute p50 3.46 p90 3.61 p99 4.3 sum 1019 ms | slowest (ms@step) 39@0 5@255 4@5 4@245 | prep+out p50 0.10 max 0.5 | longest gaps between starts 41 after 0 17 after 279 11 after 32
+      MEM stage 0: RssAnon 6002 MB RssFile 299 MB
+      MEM stage 3: RssAnon 7519 MB RssFile 573 MB
+      MEM stage 2: RssAnon 6582 MB RssFile 300 MB
+      MEM stage 1: RssAnon 6590 MB RssFile 300 MB
+      FAULTS stage 3 decode: minor 106 major 0, preempted 416
+      STAGE 3: compute 22567.8 ms, wait 4322.3 ms, held up by send 0.0 ms; link busy 4.2 ms for 0.0 MB (0.00 GB/s)
+      MTP: 282 drafts, 2.205 ms each, prompt 6975.0 ms
+      FAULTS stage 2 decode: minor 125 major 0, preempted 401
+      STAGE 2: compute 30825.0 ms, wait 3370.7 ms, held up by send 308.2 ms; link busy 310.2 ms for 2157.0 MB (6.95 GB/s)
+      FAULTS stage 1 decode: minor 60 major 0, preempted 451
+      STAGE 1: compute 30454.8 ms, wait 3727.7 ms, held up by send 309.4 ms; link busy 318.7 ms for 2157.0 MB (6.77 GB/s)
+      FAULTS stage 0 decode: minor 130 major 0, preempted 1299
+      STAGE 0: compute 29959.4 ms, wait 4474.1 ms, held up by send 315.9 ms; link busy 3329.5 ms for 2157.0 MB (0.65 GB/s)
+      0: MemFree: 28030 MB  Cached: 1786 MB  SwapTotal: 16359 MB  SwapFree: 15935 MB  AnonPages: 97 MB  
+      1: MemFree: 24743 MB  Cached: 5068 MB  SwapTotal: 16359 MB  SwapFree: 15991 MB  AnonPages: 116 MB  
+      2: MemFree: 27434 MB  Cached: 2429 MB  SwapTotal: 16359 MB  SwapFree: 16327 MB  AnonPages: 276 MB  
+      3: MemFree: 27680 MB  Cached: 2034 MB  SwapTotal: 16359 MB  SwapFree: 16187 MB  AnonPages: 211 MB  
+== run 3, no drafts: exit 0  prefill 65536 tokens 32336.4 ms (2026.7 tok/s, end to end), decode 14.94 ms per step, 66.9 tok/s over the 1 sequences (256 steps)
+      stage 0: 256 steps, compute p50 3.52 p90 3.91 p99 4.2 sum 949 ms | slowest (ms@step) 47@0 6@255 4@19 4@12 | prep+out p50 0.04 max 0.3 | longest gaps between starts 184 after 0 15 after 222 15 after 162
+      stage 1: 256 steps, compute p50 3.61 p90 3.75 p99 4.3 sum 968 ms | slowest (ms@step) 49@0 6@255 4@124 4@162 | prep+out p50 0.04 max 0.4 | longest gaps between starts 140 after 0 17 after 254 16 after 222
+      stage 2: 256 steps, compute p50 3.39 p90 3.61 p99 3.8 sum 916 ms | slowest (ms@step) 48@0 5@255 4@238 4@197 | prep+out p50 0.04 max 0.3 | longest gaps between starts 94 after 0 19 after 254 15 after 222
+      stage 3: 256 steps, compute p50 3.39 p90 3.64 p99 4.1 sum 906 ms | slowest (ms@step) 38@0 5@255 4@222 4@14 | prep+out p50 0.10 max 0.4 | longest gaps between starts 49 after 0 20 after 254 15 after 222
+      MEM stage 3: RssAnon 5726 MB RssFile 297 MB
+      MEM stage 0: RssAnon 6002 MB RssFile 299 MB
+      MEM stage 1: RssAnon 6590 MB RssFile 300 MB
+      MEM stage 2: RssAnon 6582 MB RssFile 300 MB
+      FAULTS stage 0 decode: minor 133 major 0, preempted 1484
+      STAGE 0: compute 29993.7 ms, wait 5633.1 ms, held up by send 311.9 ms; link busy 3900.3 ms for 2156.1 MB (0.55 GB/s)
+      FAULTS stage 2 decode: minor 135 major 0, preempted 701
+      STAGE 2: compute 30641.9 ms, wait 4763.3 ms, held up by send 303.8 ms; link busy 304.8 ms for 2156.1 MB (7.07 GB/s)
+      FAULTS stage 1 decode: minor 126 major 0, preempted 698
+      STAGE 1: compute 30487.8 ms, wait 4906.2 ms, held up by send 308.0 ms; link busy 306.9 ms for 2156.1 MB (7.03 GB/s)
+      FAULTS stage 3 decode: minor 17 major 0, preempted 659
+      STAGE 3: compute 22904.0 ms, wait 12889.1 ms, held up by send 0.0 ms; link busy 2.1 ms for 0.0 MB (0.00 GB/s)
+      1: MemFree: 24802 MB  Cached: 5022 MB  SwapTotal: 16359 MB  SwapFree: 15991 MB  AnonPages: 111 MB  
+      0: MemFree: 28026 MB  Cached: 1785 MB  SwapTotal: 16359 MB  SwapFree: 15935 MB  AnonPages: 103 MB  
+      2: MemFree: 27439 MB  Cached: 2440 MB  SwapTotal: 16359 MB  SwapFree: 16327 MB  AnonPages: 275 MB  
+      3: MemFree: 27738 MB  Cached: 2018 MB  SwapTotal: 16359 MB  SwapFree: 16187 MB  AnonPages: 210 MB  
+== run 3, MTP head: exit 0  prefill 65536 tokens 32527.5 ms (2014.8 tok/s, end to end), decode 9.67 ms per step, 103.4 tok/s over the 1 sequences (256 steps)
+      stage 0: 281 steps, compute p50 3.54 p90 3.76 p99 4.3 sum 1040 ms | slowest (ms@step) 47@0 5@255 4@82 4@179 | prep+out p50 0.05 max 0.4 | longest gaps between starts 144 after 1 47 after 0 15 after 159
+      stage 1: 281 steps, compute p50 3.61 p90 3.71 p99 3.9 sum 1059 ms | slowest (ms@step) 49@0 5@255 4@51 4@111 | prep+out p50 0.04 max 0.3 | longest gaps between starts 98 after 1 49 after 0 15 after 245
+      stage 2: 281 steps, compute p50 3.62 p90 3.71 p99 3.9 sum 1060 ms | slowest (ms@step) 50@0 6@255 4@240 4@60 | prep+out p50 0.04 max 0.4 | longest gaps between starts 51 after 1 50 after 0 15 after 55
+      stage 3: 281 steps, compute p50 3.45 p90 3.60 p99 3.8 sum 1017 ms | slowest (ms@step) 41@0 5@255 4@27 4@243 | prep+out p50 0.10 max 0.4 | longest gaps between starts 44 after 0 17 after 279 12 after 87
+      MEM stage 1: RssAnon 6590 MB RssFile 300 MB
+      MEM stage 0: RssAnon 6002 MB RssFile 299 MB
+      MEM stage 3: RssAnon 7519 MB RssFile 573 MB
+      MEM stage 2: RssAnon 6582 MB RssFile 300 MB
+      FAULTS stage 0 decode: minor 107 major 0, preempted 1359
+      STAGE 0: compute 29957.2 ms, wait 4502.6 ms, held up by send 312.4 ms; link busy 3591.4 ms for 2157.0 MB (0.60 GB/s)
+      FAULTS stage 2 decode: minor 132 major 0, preempted 477
+      STAGE 2: compute 30852.1 ms, wait 3373.6 ms, held up by send 308.0 ms; link busy 302.1 ms for 2157.0 MB (7.14 GB/s)
+      FAULTS stage 1 decode: minor 68 major 0, preempted 496
+      STAGE 1: compute 30451.5 ms, wait 3736.0 ms, held up by send 308.6 ms; link busy 311.6 ms for 2157.0 MB (6.92 GB/s)
+      FAULTS stage 3 decode: minor 290 major 0, preempted 524
+      STAGE 3: compute 22564.1 ms, wait 4366.2 ms, held up by send 0.0 ms; link busy 4.5 ms for 0.0 MB (0.00 GB/s)
+      MTP: 282 drafts, 2.170 ms each, prompt 6967.2 ms
+      1: MemFree: 24800 MB  Cached: 5022 MB  SwapTotal: 16359 MB  SwapFree: 15991 MB  AnonPages: 112 MB  
+      0: MemFree: 28021 MB  Cached: 1785 MB  SwapTotal: 16359 MB  SwapFree: 15935 MB  AnonPages: 113 MB  
+      3: MemFree: 27726 MB  Cached: 2019 MB  SwapTotal: 16359 MB  SwapFree: 16187 MB  AnonPages: 215 MB  
+      2: MemFree: 27418 MB  Cached: 2429 MB  SwapTotal: 16359 MB  SwapFree: 16327 MB  AnonPages: 274 MB  
+== done
