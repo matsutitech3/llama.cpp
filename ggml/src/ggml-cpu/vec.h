@@ -1822,6 +1822,34 @@ inline static void ggml_vec_norm_inv_f32(const int n, float * s, const float * x
 }
 
 inline static void ggml_vec_argmax_f32(const int n, int * s, const float * x) {
+#if defined(__ARM_FEATURE_SVE)
+    // the last index of the maximum, as below (p057: 0.54 ms per 129280 logits, four times per block of the DSpark drafter)
+    const int vl = (int) svcntw();
+    svfloat32_t m0 = svdup_n_f32(-INFINITY), m1 = m0, m2 = m0, m3 = m0;
+    int j = 0;
+    for (; j + 4*vl <= n; j += 4*vl) {
+        m0 = svmaxnm_f32_x(svptrue_b32(), m0, svld1_f32(svptrue_b32(), x + j));
+        m1 = svmaxnm_f32_x(svptrue_b32(), m1, svld1_f32(svptrue_b32(), x + j + vl));
+        m2 = svmaxnm_f32_x(svptrue_b32(), m2, svld1_f32(svptrue_b32(), x + j + 2*vl));
+        m3 = svmaxnm_f32_x(svptrue_b32(), m3, svld1_f32(svptrue_b32(), x + j + 3*vl));
+    }
+    for (; j < n; j += vl) {
+        const svbool_t p = svwhilelt_b32(j, n);
+        m0 = svmaxnm_f32_m(p, m0, svld1_f32(p, x + j));
+    }
+    m0 = svmaxnm_f32_x(svptrue_b32(), svmaxnm_f32_x(svptrue_b32(), m0, m1), svmaxnm_f32_x(svptrue_b32(), m2, m3));
+    const float mx = svmaxnmv_f32(svptrue_b32(), m0);
+    for (int e = n; e > 0; e -= vl) {
+        const int b = e > vl ? e - vl : 0;
+        const svbool_t p = svcmpeq_n_f32(svwhilelt_b32(b, e), svld1_f32(svwhilelt_b32(b, e), x + b), mx);
+        if (svptest_any(svptrue_b32(), p)) {
+            *s = (int) svlastb_s32(p, svindex_s32(b, 1));
+            return;
+        }
+    }
+    *s = 0;
+    return;
+#endif
     float max = -INFINITY;
     int idx = 0;
     for (int i = 0; i < n; ++i) {

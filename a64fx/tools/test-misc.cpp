@@ -27,6 +27,16 @@ static double sum_bits(const ggml_tensor * t) {   // order-independent checksum 
 int main() {
     std::mt19937 rng(5);
     double cks = 0;
+    // ARGMAX: the last of equal maxima, in rows
+    for (int n : {1, 5, 16, 63, 64, 100, 1000, 129280}) for (int rep = 0; rep < 4; rep++) {
+        ggml_init_params ip = { 64 << 20, nullptr, false }; ggml_context * c = ggml_init(ip); std::uniform_real_distribution<float> u(-30, rep == 1 ? -1 : 30);
+        ggml_tensor * x = ggml_new_tensor_2d(c, GGML_TYPE_F32, n, 3); float * d = (float *) x->data;
+        for (int i = 0; i < 3 * n; i++) d[i] = rep == 2 ? (float) (rng() % 7) : u(rng);
+        ggml_tensor * o = ggml_argmax(c, x); ggml_cgraph * gr = ggml_new_graph(c); ggml_build_forward_expand(gr, o); ggml_graph_compute_with_ctx(c, gr, 1);
+        double bad = 0; for (int q = 0; q < 3; q++) { int b = 0; for (int i = 0; i < n; i++) if (d[q * n + i] >= d[q * n + b]) b = i; bad += b != ((int32_t *) o->data)[q]; }
+        char w[64]; snprintf(w, sizeof w, "argmax n=%d rep=%d", n, rep); check(w, bad, 0.5); ggml_free(c);
+    }
+    if (getenv("MISC_ARGMAX_ONLY")) return bad != 0;
     // exp-based unary + GLU: sizes around the 4-vector (64-float) block, decode and prefill shapes
     const int ns[] = {1, 15, 16, 17, 63, 64, 65, 129, 256, 260, 2048, 4097, 512 * 128 + 5};
     for (int n : ns) for (int nth : {1, 4}) for (int k = 0; k < 6; k++) {

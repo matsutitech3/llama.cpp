@@ -2215,9 +2215,11 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             // indexer k_proj, 2 tiles x 64 blocks per CMG, 40 us in the model vs 9 us for q_proj's 8 tiles)
             static const int64_t sk_min = getenv("GGML_SDOT_SK_MIN") ? atoll(getenv("GGML_SDOT_SK_MIN")) : 0;
             // int8 matrices with at least a tile per thread but little work: whole tiles, though uneven, beat waiting for the partial sums of
-            // the neighbours (s005, DeepSeek q_a 5120 x 1280: 14 us quantize, 12 us wait, 16 us kernel). GGML_SDOT_Q8_WT=0: off
-            static const bool wt_on = !(getenv("GGML_SDOT_Q8_WT") && atoi(getenv("GGML_SDOT_Q8_WT")) == 0);
-            const bool whole = wt_on && sdot_is_q8(src0) && ng >= gsz && ng * nb < 4000;
+            // the neighbours (s005, DeepSeek q_a 5120 x 1280: 14 us quantize, 12 us wait, 16 us kernel). With fewer tiles than threads too while a tile is
+            // short (p057, last stage: 5120 x 512 took 347 us there against 20 elsewhere, all of it waiting). GGML_SDOT_Q8_WT=0: off, 1: only
+            // with a tile per thread
+            static const int wt_on = getenv("GGML_SDOT_Q8_WT") ? atoi(getenv("GGML_SDOT_Q8_WT")) : 2;
+            const bool whole = wt_on && sdot_is_q8(src0) && ng * nb < 4000 && (ng >= gsz || (wt_on >= 2 && 2 * ng >= gsz && nb <= 256));
             if (ng > 0 && !whole && ng * nb >= sk_min && ((ng * nb + gsz - 1) / gsz) * 115 < ((ng + gsz - 1) / gsz) * nb * 100) {
                 const int64_t U = ng * nb;
                 const bool g64 = sdot_is_g64(src0);   // q4_g64: segments start on even blocks (pairs share one epilogue)
