@@ -1338,6 +1338,13 @@ llama_kv_cache_dsv4::llama_kv_cache_dsv4(
         }
     }
 
+    // pipeline stage: rows whose source layer runs on another node are this stage's own, saved with its part of a state and never refilled
+    for (uint32_t il = 0; is_v41 && filter && il < n_layer; ++il) {
+        if (comp_read[il] == (int32_t) il && filter(il) && !filter(comp_il_src[il])) {
+            comp_il_src[il] = il;
+        }
+    }
+
     // compressed-KV storage: kv sources and mirrors; compressor state: kv sources only
     const auto is_comp_owner = [&](int32_t il, uint32_t ratio) {
         return model.hparams.dsv4_compress_ratios[il] == ratio && comp_read[il] == (int32_t) il;

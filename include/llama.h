@@ -1229,7 +1229,8 @@ extern "C" {
     struct llama_pipe_link {
         void * ud;
         // a batch of n tokens the first stage has computed; rows: its output stream, n rows in batch order
-        bool (*submit) (void * ud, int32_t n, const llama_token * tok, const llama_seq_id * seq, const llama_pos * pos, const int8_t * output, const float * rows, bool ack);
+        bool (*submit) (void * ud, int32_t n, const llama_token * tok, const llama_seq_id * seq, const llama_pos * pos, const int8_t * output, const float * rows, bool ack, int flags);
+        // flags: 1 the batch is a draft (llama_pipe_drafts), 2 nothing else is in flight, so that drafts would find idle stages
         // wait for the oldest batch: the logits of its n_out outputs go to dst(dst_ud, index in the batch). n_out = 0: a batch that was
         // submitted with ack, which has come through the last stage
         bool (*collect)(void * ud, int32_t n_out, float * (*dst)(void * dst_ud, int32_t idx), void * dst_ud);
@@ -1244,6 +1245,11 @@ extern "C" {
     LLAMA_API bool llama_has_pipe_link(const struct llama_context * ctx);
     LLAMA_API void llama_pipe_set_async(struct llama_context * ctx, bool async);
     LLAMA_API bool llama_pipe_collect(struct llama_context * ctx);   // false: no batch in flight
+    // Drafts of the next tokens, while the application waits in llama_pipe_collect(): the link calls this from collect() before it asks for a
+    // logits row. tok[0] is the token that the drafter saw at position pos of the sequence, tok[1 ..] its drafts of those after it. They
+    // enter the pipeline one per batch, up to n_max behind the application's newest token; the application does not see them. When it
+    // decodes the token that is already on its way, its logits come back that much earlier; otherwise every stage takes them back
+    LLAMA_API void llama_pipe_drafts(struct llama_context * ctx, llama_seq_id seq, llama_pos pos, const llama_token * tok, int32_t n, int32_t n_max);
 
     // Select which appended NextN block the DECODER_MTP graph runs (offset past
     // the trunk: il = n_layer() + offset). Used by the speculative NextN driver to

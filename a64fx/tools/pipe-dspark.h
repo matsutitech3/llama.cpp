@@ -1,0 +1,75 @@
+#pragma once
+// A DSpark / DFlash block drafter on the last stage of a pipeline (server-pipe.cpp). Its context is made of the inputs of the target's
+// layers named in the file (dflash.target_layers), row by row; from the newest token it drafts a block of the tokens after it.
+// PIPE_DSPARK=file. Include after pipe-ring.h
+#include "gguf.h"
+#include "llama.h"
+
+struct pipe_dspark {
+    llama_model * model = nullptr; llama_context * ctx = nullptr; llama_batch_ext * b = nullptr;
+    std::vector<int32_t> layers; std::vector<float> feat; int n_embd = 0, n_vocab = 0, n_rows = 0, width = 5; llama_token mask = 0;
+    float pmin = 0; double t_ctx = 0, t_draft = 0; size_t n_draft = 0;
+
+    static const char * path() { const char * p = getenv("PIPE_DSPARK"); return p && *p ? p : nullptr; }
+    static int  block() { return getenv("PIPE_SPEC_W") ? std::max(1, atoi(getenv("PIPE_SPEC_W"))) : 5; }
+
+    // every stage, before the model is loaded: the target layers in front of the last stage travel there in the pipe rows, and the
+    // memories can take back a block. false: the file cannot be read
+    static bool prepare(int l0_last, bool last) {
+        gguf_init_params ip = { true, nullptr }; gguf_context * g = gguf_init_from_file(path(), ip); if (!g) return false;
+        const int64_t k = gguf_find_key(g, "dflash.target_layers"); std::string s;
+        if (k >= 0) { const int32_t * d = (const int32_t *) gguf_get_arr_data(g, k); for (size_t i = 0; i < gguf_get_arr_n(g, k); i++) if (d[i] < l0_last) s += (s.empty() ? "" : ",") + std::to_string(d[i]); }
+        gguf_free(g); if (k < 0) return false;
+        if (!s.empty()) setenv("LLAMA_PIPE_FEATS", s.c_str(), 1);
+        setenv("LLAMA_N_RS_SEQ", std::to_string(block() + 2).c_str(), 1);
+        if (last) setenv("LLAMA_WARM_TOKEN_EMBD", "1", 0);   // the drafter reads the target's token embeddings
+        return true;
+    }
+    bool open(llama_context * tgt, int n_threads) {
+        model = llama_model_load_from_file(path(), llama_model_default_params()); if (!model) return false;
+        const int32_t * ids = llama_model_target_layer_ids(model); layers.assign(ids, ids + llama_model_target_layer_ids_n(model));
+        for (int32_t id : layers) llama_set_embeddings_layer_inp(tgt, (uint32_t) id, true);
+        const llama_vocab * v = llama_model_get_vocab(llama_get_model(tgt)); n_vocab = llama_vocab_n_tokens(v); n_embd = llama_model_n_embd(llama_get_model(tgt));
+        n_rows = std::max(1, llama_model_n_swa(model)); mask = std::max(0, llama_vocab_mask(llama_model_get_vocab(model))); width = block();
+        pmin = getenv("PIPE_DSPARK_PMIN") ? (float) atof(getenv("PIPE_DSPARK_PMIN")) : 0.0f;
+        llama_context_params c = llama_context_default_params(); c.n_ctx = llama_n_ctx(tgt); c.n_seq_max = llama_n_seq_max(tgt); c.n_batch = c.n_ubatch = std::max(n_rows, 64);
+        c.n_threads = c.n_threads_batch = n_threads; c.ctx_other = tgt; c.kv_unified = true;
+        ctx = llama_init_from_model(model, c); if (!ctx) return false;
+        llama_set_embeddings_nextn(ctx, true, true); llama_set_causal_attn(ctx, false); b = llama_batch_ext_init(ctx); return true;
+    }
+    llama_memory_t mem() { return llama_get_memory(ctx); }
+    void forget(int seq) { llama_memory_seq_rm(mem(), seq, -1, -1); }
+    void remove(int seq, int p0, int p1) { if (!llama_memory_seq_rm(mem(), seq, p0, p1)) forget(seq); }
+
+    // rows of the batch that tgt has just decoded; of a long run of one sequence only what its window holds
+    void add(llama_context * tgt, int n, const int32_t * seq, const int32_t * pos) {
+        const double t0 = now_ms(); const size_t w = layers.size() * n_embd;
+        std::vector<const float *> f; for (int32_t id : layers) f.push_back(llama_get_embeddings_layer_inp(tgt, (uint32_t) id));
+        for (int i0 = 0, i1; i0 < n; i0 = i1) {
+            for (i1 = i0 + 1; i1 < n && seq[i1] == seq[i0] && pos[i1] == pos[i1 - 1] + 1; i1++) {}
+            const int a = std::max(i0, i1 - n_rows);
+            if (llama_memory_seq_pos_max(mem(), seq[a]) != pos[a] - 1) forget(seq[a]);   // rows left out: start again
+            feat.resize((size_t) (i1 - a) * w); llama_batch_ext_clear(b);
+            for (int i = a; i < i1; i++) {
+                float * r = feat.data() + (size_t) (i - a) * w;
+                for (size_t k = 0; k < f.size(); k++) memcpy(r + k * n_embd, f[k] + (size_t) i * n_embd, sizeof(float) * n_embd);
+                const int idx = llama_batch_ext_add_embd(b, seq[i], { r, 1, w }); const llama_pos p = pos[i]; llama_batch_ext_set_pos(b, idx, &p);
+            }
+            if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, b) != 0) forget(seq[a]);   // no drafts from this, nothing worse
+        }
+        t_ctx += now_ms() - t0;
+    }
+    // x stands at pos, right behind the rows of its sequence
+    std::vector<llama_token> draft(int seq, llama_token x, int pos) {
+        const double t0 = now_ms(); std::vector<llama_token> z; if (llama_memory_seq_pos_max(mem(), seq) != pos - 1) return z;
+        llama_batch_ext_clear(b);
+        for (int i = 0; i < width; i++) { const int idx = llama_batch_ext_add_token(b, seq, i ? mask : x); const llama_pos p = pos + i; llama_batch_ext_set_pos(b, idx, &p); llama_batch_ext_set_output_logits(b, idx, true); }
+        if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, b) == 0)
+            for (int i = 0; i < width; i++) { if (pmin > 0 && llama_get_embeddings_nextn_ith(ctx, i)[0] < pmin) break; z.push_back(argmax(llama_get_logits_ith(ctx, i), n_vocab)); }
+        // for tests: PIPE_DSPARK_TEST=FILE of "position token" lines, drafts from there with every 5th one wrong
+        static const std::vector<std::pair<int, int>> told = [] { std::vector<std::pair<int, int>> v; if (const char * t = getenv("PIPE_DSPARK_TEST")) if (FILE * h = fopen(t, "r")) { int p, k; while (fscanf(h, "%d %d", &p, &k) == 2) v.push_back({ p, k }); fclose(h); } return v; }();
+        if (!told.empty()) { z.clear(); for (int i = 1; i <= width; i++) for (const auto & k : told) if (k.first == pos + i) z.push_back(k.first % 5 ? k.second : (k.second + 1) % n_vocab); }
+        remove(seq, pos, -1); t_draft += now_ms() - t0; n_draft++; return z;
+    }
+    void close() { if (b) llama_batch_ext_free(b); if (ctx) llama_free(ctx); if (model) llama_model_free(model); b = nullptr; ctx = nullptr; model = nullptr; }
+};

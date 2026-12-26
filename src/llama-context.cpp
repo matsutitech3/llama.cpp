@@ -757,6 +757,7 @@ llama_context::~llama_context() {
     // wait for any pending asynchronous copies into the output buffers before they are freed
     synchronize();
     graph_cache_restore();
+    if (spec_batch) { llama_batch_ext_free(spec_batch); }
 
     // the MoE cache reads its counters from the devices
     moe_cache.reset();
@@ -1333,8 +1334,7 @@ void llama_context::synchronize() {
     n_queued_tokens = 0;
     t_compute_start_us = 0;
 
-    while (!pipe_async && !pipe_fly.empty()) {
-        pipe_collect();
+    while (!pipe_async && !pipe_fly.empty() && pipe_collect()) {
     }
 }
 
@@ -1887,7 +1887,50 @@ int llama_context::decode_pipe(const llama_batch_ext & batch_inp) {
         return -1;
     }
 
-    synchronize();   // logits still out belong to the output buffer that the next batch reuses
+    // the application's next token of a sequence, one token at a time: it may be on its way already, as a draft
+    const bool one = n == 1 && n_out == 1;
+    if (one && !spec_q.empty() && spec_seq == seq[0] && spec_q.front().first == pos[0] && spec_q.front().second == tok[0]) {
+        for (auto & f : pipe_fly) {
+            if (f.state == 1) { f.state = 0; f.idx = { 0 }; break; }
+        }
+        spec_q.pop_front();
+        spec_hit++;
+    } else {
+        pipe_drafts_drop();
+        synchronize();   // logits still out belong to the output buffer that the next batch reuses
+        const int ret = pipe_submit(batch_inp, 0);
+        if (ret != 0) {
+            return ret;
+        }
+    }
+    if (!one || spec_seq != seq[0]) {
+        spec_hist.clear();
+    }
+    if (one) {
+        spec_seq = seq[0];
+        spec_hist.emplace_back(pos[0], tok[0]);
+        if (spec_hist.size() > 32) { spec_hist.pop_front(); }
+    }
+    return 0;
+}
+
+int llama_context::pipe_submit(const llama_batch_ext & batch_inp, int state) {
+    const int32_t n = (int32_t) batch_inp.tokens.size();
+    std::vector<llama_token>  tok(n);
+    std::vector<llama_seq_id> seq(n);
+    std::vector<llama_pos>    pos(n);
+    std::vector<int8_t>       out(n);
+    std::vector<int32_t> idx_out;
+    for (int32_t i = 0; i < n; ++i) {
+        const auto & t = batch_inp.tokens[i];
+        tok[i] = t.id;
+        seq[i] = *t.seq_ids.begin();
+        pos[i] = t.pos[0];
+        out[i] = t.output;
+        if (t.output) {
+            idx_out.push_back(i);
+        }
+    }
 
     const int ret = decode(batch_inp);
     if (ret != 0) {
@@ -1897,37 +1940,118 @@ int llama_context::decode_pipe(const llama_batch_ext & batch_inp) {
     synchronize();
     output_reorder();   // rows and output_ids in batch order; the logits rows are written after this
 
-    if (!pipe_link.submit(pipe_link.ud, n, tok.data(), seq.data(), pos.data(), out.data(), embd_nextn.data, pipe_async)) {
+    bool alone = pipe_async;
+    for (const auto & f : pipe_fly) {
+        alone = alone && f.state != 0;
+    }
+    const int flags = (state == 1 ? 1 : 0) | (state == 1 || alone ? 2 : 0);
+    const bool has_out = !idx_out.empty();
+    if (!pipe_link.submit(pipe_link.ud, n, tok.data(), seq.data(), pos.data(), out.data(), embd_nextn.data, pipe_async, flags)) {
         return -3;
     }
-    if (pipe_async || n_out > 0) {
-        pipe_fly.push_back(std::move(idx_out));
+    if (pipe_async || has_out) {
+        pipe_fly.push_back({ std::move(idx_out), state });
     }
     return 0;
 }
 
+void llama_context::pipe_drafts(llama_seq_id seq, llama_pos pos, const llama_token * tok, int32_t n, int32_t n_max) {
+    if (!pipe_on || !pipe_async || seq != spec_seq || spec_hist.empty()) {
+        return;
+    }
+    const llama_pos last = spec_hist.back().first;
+    const auto at = [&](llama_pos p) -> llama_token {   // the token at p, confirmed or in flight
+        for (const auto & h : spec_hist) { if (h.first == p) { return h.second; } }
+        for (const auto & q : spec_q)    { if (q.first == p) { return q.second; } }
+        return LLAMA_TOKEN_NULL;
+    };
+    for (int32_t i = 0; i < n; ++i) {
+        const llama_pos p     = pos + i;
+        const llama_pos front = spec_q.empty() ? last : spec_q.back().first;
+        if (p <= front) {
+            if (at(p) != tok[i]) {
+                return;
+            }
+            continue;
+        }
+        if (i == 0 || p != front + 1 || p > last + n_max) {
+            return;
+        }
+        if (!spec_batch) {
+            spec_batch = llama_batch_ext_init(this);
+        }
+        llama_batch_ext_clear(spec_batch);
+        const int32_t idx = llama_batch_ext_add_token(spec_batch, seq, tok[i]);
+        llama_batch_ext_set_pos(spec_batch, idx, &p);
+        llama_batch_ext_set_output_logits(spec_batch, idx, true);
+        if (pipe_submit(*spec_batch, 1) != 0) {
+            return;   // no room, for one
+        }
+        spec_q.emplace_back(p, tok[i]);
+        spec_n++;
+    }
+}
+
+void llama_context::pipe_drafts_drop() {
+    if (spec_q.empty()) {
+        return;
+    }
+    const llama_pos p0 = spec_q.front().first;
+    const bool ok = memory->seq_rm(spec_seq, p0, -1);
+    GGML_ASSERT(ok && "pipeline: drafts cannot be taken back");
+    pipe_memory(LLAMA_PIPE_MEM_RM, spec_seq, 0, p0, -1);
+    for (auto & f : pipe_fly) {
+        if (f.state == 1) { f.state = 2; }
+    }
+    spec_drop += spec_q.size();
+    spec_q.clear();
+}
+
 // the oldest batch in flight: its logits fill the output buffer, as if it had just been decoded here
 bool llama_context::pipe_collect() {
-    if (pipe_fly.empty()) {
+    bool any = false;
+    for (const auto & f : pipe_fly) {
+        any = any || f.state == 0;
+    }
+    if (!any) {
         return false;
     }
-    const std::vector<int32_t> idx = std::move(pipe_fly.front());
-    pipe_fly.pop_front();
-
-    output_reorder();   // nothing of the last local batch may be swapped after this
-    std::fill(output_ids.begin(), output_ids.end(), -1);
-    n_outputs = (int32_t) idx.size();
-    for (int32_t j = 0; j < n_outputs; ++j) {
-        output_ids[idx[j]] = j;
+    for (;;) {
+        // while collect() waits, the link may hand over drafts: they are decoded here, so the output buffer is set up for the
+        // logits only when they are there
+        struct wait { llama_context * c; std::vector<int32_t> idx; bool skip; bool ready; std::vector<float> sink; } w = { this, std::move(pipe_fly.front().idx), pipe_fly.front().state == 2, false, {} };
+        GGML_ASSERT(pipe_fly.front().state != 1);
+        pipe_fly.pop_front();
+        static const auto prepare = [](wait & w) {
+            llama_context * c = w.c;
+            w.ready = true;
+            if (w.skip) {
+                w.sink.resize(c->model.vocab.n_tokens());
+                return;
+            }
+            c->output_reorder();   // nothing of the last local batch may be swapped after this
+            std::fill(c->output_ids.begin(), c->output_ids.end(), -1);
+            c->n_outputs = (int32_t) w.idx.size();
+            for (int32_t j = 0; j < c->n_outputs; ++j) {
+                c->output_ids[w.idx[j]] = j;
+            }
+            GGML_ASSERT((size_t) c->n_outputs*c->model.vocab.n_tokens() <= c->logits.size);
+        };
+        const bool ok = pipe_link.collect(pipe_link.ud, (int32_t) w.idx.size(), [](void * ud, int32_t i) {
+            wait & w = *(wait *) ud;
+            if (!w.ready) {
+                prepare(w);
+            }
+            return w.skip ? w.sink.data() : w.c->logits.data + w.c->output_resolve_row(i)*w.c->model.vocab.n_tokens();
+        }, &w);
+        GGML_ASSERT(ok && "pipeline: no logits from the last stage");
+        if (!w.ready) {
+            prepare(w);
+        }
+        if (!w.skip) {
+            return true;
+        }
     }
-    GGML_ASSERT((size_t) n_outputs*model.vocab.n_tokens() <= logits.size);
-
-    const bool ok = pipe_link.collect(pipe_link.ud, n_outputs, [](void * ud, int32_t i) {
-        llama_context * c = (llama_context *) ud;
-        return c->logits.data + c->output_resolve_row(i)*c->model.vocab.n_tokens();
-    }, this);
-    GGML_ASSERT(ok && "pipeline: no logits from the last stage");
-    return true;
 }
 
 bool llama_context::pipe_memory(llama_pipe_mem_op op, llama_seq_id seq, llama_seq_id seq2, llama_pos p0, llama_pos p1) {
@@ -1941,6 +2065,7 @@ size_t llama_context::pipe_state_save(llama_seq_id seq_id, uint8_t * dst, size_t
     if (size < pipe_trailer || (flags & LLAMA_STATE_SEQ_FLAGS_ON_DEVICE)) {
         return 0;
     }
+    pipe_drafts_drop();
     const size_t n = state_seq_get_data(seq_id, dst, size - pipe_trailer, flags);
     if (n == 0) {
         return 0;
@@ -1956,6 +2081,7 @@ size_t llama_context::pipe_state_load(llama_seq_id seq_id, const uint8_t * src, 
     if (size <= pipe_trailer || (flags & LLAMA_STATE_SEQ_FLAGS_ON_DEVICE)) {
         return 0;
     }
+    pipe_drafts_drop();
     memcpy(tr, src + size - pipe_trailer, sizeof(tr));
     // all stages at once; if one of them cannot, the sequence is cleared on all
     const size_t n = size - pipe_trailer;
@@ -5604,6 +5730,10 @@ bool llama_pipe_collect(llama_context * ctx) {
     return ctx->pipe_collect();
 }
 
+void llama_pipe_drafts(llama_context * ctx, llama_seq_id seq, llama_pos pos, const llama_token * tok, int32_t n, int32_t n_max) {
+    ctx->pipe_drafts(seq, pos, tok, n, n_max);
+}
+
 static llama_context * pipe_ctx_of(llama_memory_t mem) {
     return g_pipe_ctx && g_pipe_ctx->get_memory() == mem ? g_pipe_ctx : nullptr;
 }
@@ -5766,6 +5896,7 @@ void llama_memory_clear(llama_memory_t mem, bool data) {
         return;
     }
 
+    if (auto * ctx = pipe_ctx_of(mem)) { ctx->pipe_drafts_drop(); }
     mem->clear(data);
     if (auto * ctx = pipe_ctx_of(mem)) { ctx->pipe_memory(LLAMA_PIPE_MEM_CLEAR, 0, 0, data, 0); }
 }
@@ -5779,6 +5910,7 @@ bool llama_memory_seq_rm(
         return true;
     }
 
+    if (auto * ctx = pipe_ctx_of(mem)) { ctx->pipe_drafts_drop(); }
     const bool ok = mem->seq_rm(seq_id, p0, p1);
     if (auto * ctx = pipe_ctx_of(mem)) { if (ok) { ctx->pipe_memory(LLAMA_PIPE_MEM_RM, seq_id, 0, p0, p1); } }
     return ok;
@@ -5794,6 +5926,7 @@ void llama_memory_seq_cp(
         return;
     }
 
+    if (auto * ctx = pipe_ctx_of(mem)) { ctx->pipe_drafts_drop(); }
     mem->seq_cp(seq_id_src, seq_id_dst, p0, p1);
     if (auto * ctx = pipe_ctx_of(mem)) { ctx->pipe_memory(LLAMA_PIPE_MEM_CP, seq_id_src, seq_id_dst, p0, p1); }
 }
@@ -5805,6 +5938,7 @@ void llama_memory_seq_keep(
         return;
     }
 
+    if (auto * ctx = pipe_ctx_of(mem)) { ctx->pipe_drafts_drop(); }
     mem->seq_keep(seq_id);
     if (auto * ctx = pipe_ctx_of(mem)) { ctx->pipe_memory(LLAMA_PIPE_MEM_KEEP, seq_id, 0, 0, 0); }
 }
@@ -5854,7 +5988,9 @@ llama_pos llama_memory_seq_pos_max(
         return -1;
     }
 
-    return mem->seq_pos_max(seq_id);
+    const llama_pos p = mem->seq_pos_max(seq_id);
+    const auto * ctx = pipe_ctx_of(mem);
+    return ctx ? ctx->pipe_pos_max(seq_id, p) : p;
 }
 
 bool llama_memory_can_shift(llama_memory_t mem) {
@@ -5921,6 +6057,7 @@ size_t llama_state_seq_set_data(llama_context * ctx, const uint8_t * src, size_t
 }
 
 size_t llama_state_seq_get_size_ext(llama_context * ctx, llama_seq_id seq_id, llama_state_seq_flags flags) {
+    if (ctx->has_pipe_link()) { ctx->pipe_drafts_drop(); }
     return ctx->pipe_state_size(ctx->state_seq_get_size(seq_id, flags));
 }
 

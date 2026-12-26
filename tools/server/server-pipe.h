@@ -5,6 +5,8 @@
 //   PIPE_HOSTS=h0,h1,...  one host per stage    PIPE_CUTS=10,20,31  first layer of stages 1, 2, ...
 //   PIPE_STAGE (default SLURM_PROCID)           PIPE_PORT (default 29400)
 //   PIPE_STATE_MIB (default 4096): memory for checkpoints and prompt cache states per stage behind the first, oldest dropped
+//   PIPE_DSPARK=FILE: a DSpark block drafter on the last stage; while one user is alone, its drafts fill the idle stages (pipe-dspark.h).
+//   PIPE_SPEC_W (5) drafts behind the newest token, PIPE_DSPARK_PMIN: cut a block below this confidence
 //   LLAMA_CACHE_DISK=DIR, LLAMA_CACHE_DISK_MIB: cached prompts go to DIR on every stage's own node and survive a relaunch with the
 //   same cuts on the same nodes; a part that is missing or damaged on one stage means that the prompt is read again
 // Stage 0 serves HTTP and samples; the other stages run worker() and follow its batches, memory operations and states
