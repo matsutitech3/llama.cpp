@@ -1,0 +1,109 @@
+== node fx24.cloud.r-ccs.riken.jp part dsM4 commit 35ab9f4d0 dsM4: f16 indexer keys, 32k and 64k
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx24-root xfs, free 403G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_01:57:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:24 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-19_23:26:06 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1167170 s ago)
+== stage: untimed load took 45 s
+   hosts fx24,fx25,fx26,fx27
+== 32k, new: exit 0, 101 s in all; prefill 32768 tokens 40129.8 ms (816.6 tok/s, end to end), decode 29.16 ms per step, 34.3 tok/s over the 1 sequences (128 steps)
+      STAGE 0: compute 36245.6 ms, wait 7329.3 ms, held up by send 169.7 ms; link busy 161
+      STAGE 1: compute 36165.1 ms, wait 7265.1 ms, held up by send 167.6 ms; link busy 168
+      STAGE 2: compute 35711.3 ms, wait 7705.0 ms, held up by send 169.2 ms; link busy 161
+      STAGE 3: compute 35019.8 ms, wait 8645.4 ms, held up by send 0.0 ms; link busy 1.1 m
+== 32k, old: exit 0, 99 s in all; prefill 32768 tokens 39701.1 ms (825.4 tok/s, end to end), decode 32.80 ms per step, 30.5 tok/s over the 1 sequences (128 steps)
+      STAGE 0: compute 36091.8 ms, wait 7511.1 ms, held up by send 174.9 ms; link busy 163
+      STAGE 1: compute 35843.6 ms, wait 7644.4 ms, held up by send 167.5 ms; link busy 179
+      STAGE 2: compute 36294.6 ms, wait 7177.4 ms, held up by send 170.1 ms; link busy 164
+      STAGE 3: compute 34762.1 ms, wait 8941.3 ms, held up by send 0.0 ms; link busy 1.1 m
+      tokens new = old: 129 of 129
+== 32k, new again: exit 0, 100 s in all; prefill 32768 tokens 39837.0 ms (822.6 tok/s, end to end), decode 29.31 ms per step, 34.1 tok/s over the 1 sequences (128 steps)
+      STAGE 0: compute 35531.3 ms, wait 7767.7 ms, held up by send 172.9 ms; link busy 166
+      STAGE 1: compute 36227.5 ms, wait 6914.2 ms, held up by send 167.7 ms; link busy 166
+      STAGE 2: compute 35729.7 ms, wait 7414.4 ms, held up by send 168.9 ms; link busy 160
+      STAGE 3: compute 35022.0 ms, wait 8370.4 ms, held up by send 0.0 ms; link busy 1.1 m
+== 64k, new: exit 0, 161 s in all; prefill 65536 tokens 101506.6 ms (645.6 tok/s, end to end), decode 30.96 ms per step, 32.3 tok/s over the 1 sequences (128 steps)
+      STAGE 0: compute 93330.7 ms, wait 11547.9 ms, held up by send 337.6 ms; link busy 32
+      STAGE 1: compute 95685.2 ms, wait 8968.2 ms, held up by send 332.4 ms; link busy 339
+      STAGE 2: compute 95333.7 ms, wait 9294.3 ms, held up by send 333.4 ms; link busy 332
+      STAGE 3: compute 92584.2 ms, wait 12531.4 ms, held up by send 0.0 ms; link busy 1.1 
+== 2k, new: exit 0, 68 s in all; prefill 2048 tokens 3893.2 ms (526.0 tok/s, end to end), decode 27.41 ms per step, 36.5 tok/s over the 1 sequences (128 steps)
+      STAGE 0: compute 2201.2 ms, wait 5174.3 ms, held up by send 14.5 ms; link busy 12.3 
+      STAGE 1: compute 2335.6 ms, wait 5019.8 ms, held up by send 13.8 ms; link busy 12.6 
+      STAGE 2: compute 2334.4 ms, wait 5017.6 ms, held up by send 14.0 ms; link busy 12.6 
+      STAGE 3: compute 2292.9 ms, wait 5064.9 ms, held up by send 0.0 ms; link busy 1.1 ms
+== 32k, MTP head: exit 0, 112 s in all; prefill 32768 tokens 50911.1 ms (643.6 tok/s, end to end), decode 17.74 ms per step, 56.4 tok/s over the 1 sequences (128 steps)
+      SPEC drafts 127, right 120 (94.5%), taken back 7; 128 tokens
+      MTP: 136 drafts, 2.875 ms each, prompt 10062.1 ms
+      STAGE 0: compute 38394.7 ms, wait 14482.0 ms, held up by send 174.9 ms; link busy 16
+      STAGE 1: compute 41398.5 ms, wait 11308.7 ms, held up by send 168.7 ms; link busy 16
+      STAGE 2: compute 42247.8 ms, wait 10456.4 ms, held up by send 168.0 ms; link busy 19
+      STAGE 3: compute 38745.6 ms, wait 3768.8 ms, held up by send 0.0 ms; link busy 2.3 m
+      tokens as without drafts: 129 of 129
+== 32k, op profile: exit 0, 98 s in all; prefill 32768 tokens 39668.3 ms (826.1 tok/s, end to end), decode 38.51 ms per step, 26.0 tok/s over the 1 sequences (64 steps)
+      STAGE 0: compute 35444.2 ms, wait 6389.5 ms, held up by send 178.9 ms; link busy 158
+      STAGE 1: compute 35485.2 ms, wait 6213.0 ms, held up by send 171.4 ms; link busy 168
+      STAGE 2: compute 35940.8 ms, wait 5751.6 ms, held up by send 172.5 ms; link busy 160
+      STAGE 3: compute 34656.2 ms, wait 7291.0 ms, held up by send 0.0 ms; link busy 0.6 m
+   -- stage 1
+   === GGML_OP_PROF (thread 0): compute 33230.7 ms, barrier-wait 900.6 ms ===
+   === per decode graph: wall in ggml_graph_compute 362219 us, host gap between graphs 72152 us (95 graphs) ===
+   === per decode graph wall: min 7747  p50 9170  p90 1177187  max 1388014 us ===
+   op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+   LIGHTNING_INDEXER[f32,pp]                                                        11237.3      30.9      60  187804.4   0.00       1
+   MUL_MAT_ID[mxfp4 K=4096 M=768 E=512 used=10 tok=1024,pp]                          3225.4     102.4     256   12999.3   4.96      66
+   MUL_MAT_ID[mxfp4 K=768 M=4096 E=512 used=10 tok=1024,pp]                          3256.5      27.7     256   12829.1   5.02      67
+   MUL_MAT[q8_0 K=3072 M=9216 T=1024,pp]                                             2027.6       9.1     256    7955.7   7.29       4
+   MUL_MAT[q8_0 K=3072 M=4096 T=1024,pp]                                             1148.1      37.4     320    3704.7   6.96       4
+   MUL_MAT[q8_0 K=4096 M=3072 T=1024,pp]                                             1169.3       3.4     320    3664.9   7.03       4
+   MUL_MAT[q8_0 K=3072 M=4608 T=1024,pp]                                             1037.2       3.8     256    4066.4   7.13       4
+   GATED_DELTA_NET[f32 ne=3072x3200x1x1,pp]                                           871.3      49.6     256    3597.0   0.00      12
+   CONCAT[f32 ne=1027x16896x1x1,pp]                                                   852.7      46.6     256    3513.0   0.00      40
+   MUL_MAT[q8_0 K=3072 M=3072 T=1024,pp]                                              704.3       3.2     256    2763.6   6.99       4
+   MUL_MAT[f32 K=3072 M=512 T=1024,pp]                                                591.6      70.8     256    2587.5   1.24       2
+   SCALE[f32,pp]                                                                      376.7      22.1    4412      90.4   0.00     540
+   MUL_MAT[q8_0 K=3072 M=1536 T=1024,pp]                                              375.7       3.2     256    1479.9   6.53       3
+   MUL_MAT[q8_0 K=1536 M=3072 T=1024,pp]                                              347.1      13.3     256    1407.8   6.86       4
+   SSM_CONV[f32 ne=16896x1024x1x1,pp]                                                 265.0      33.4     256    1165.4   0.00     119
+   SQR[f32,pp]                                                                        275.0       3.0    1024     271.5   0.00     340
+   PAD[f32,pp]                                                                        198.0      69.1    2304     115.9   0.00     151
+   UNARY.RELU[ne=4096x10x1024x1,pp]                                                   241.9       2.7     256     955.3   0.00     351
+   MUL_MAT[q8_0 K=3072 M=768 T=1024,pp]                                               207.2       2.3     256     818.5   5.90       3
+   ADD[f32 ne=3x3145728x1x1,pp]                                                       177.7       9.1     576     324.3   0.00     349
+   MUL_MAT[q8_0 K=768 M=3072 T=1024,pp]                                               169.1      10.3     256     700.9   6.89       4
+   MUL_MAT[bf16 K=3 M=3 T=3145728,pp]                                                 157.7      21.5     576     311.0   0.18       0
+   UNARY.TANH[ne=4096x10x1024x1,pp]                                                   164.4       3.2     256     654.6   0.00     513
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=16384 k=f16,pp]                        162.0       2.5       2   82225.5   3.34       0
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=15360 k=f16,pp]                        146.8      13.8       2   80279.5   3.21       0
+   RMS_NORM[f32 ne=3072x1024x1x1,pp]                                                  155.4       4.1     832     191.8   0.00     131
+   MUL_MAT[f32 K=3 M=1 T=3145728,pp]                                                  141.2      14.6     832     187.2   0.10       0
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=13312 k=f16,pp]                        141.4       5.4       2   73399.5   3.04       0
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=14336 k=f16,pp]                        129.6       7.8       2   68693.0   3.50       0
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=12288 k=f16,pp]                        122.3       5.1       2   63667.5   3.24       0
+   RMS_NORM[f32 ne=128x24x3x1024,pp]                                                  114.7       6.4     256     473.1   0.00     226
+   CONCAT[f32 ne=16896x1024x1x1,pp]                                                   107.0      12.3     256     466.1   0.00     297
+   TOP_K[f32,pp]                                                                      109.8       8.0      60    1962.1   0.00      42
+   MUL_MAT[f32 K=1 M=3 T=3145728,pp]                                                   92.1      18.7     576     192.2   0.10       0
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=11264 k=f16,pp]                        105.7       2.9       2   54296.0   3.48       0
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=9216 k=f16,pp]                         104.0       0.2       2   52083.5   2.97       0
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=10240 k=f16,pp]                         95.0       8.4       2   51720.0   3.32       0
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=8192 k=f16,pp]                          97.4       5.0       2   51195.5   2.68       0
+   UNARY.SILU[ne=16896x1024x1x1,pp]                                                    96.5       3.1     256     388.9   0.00     356
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=7168 k=f16,pp]                          84.0       3.9       2   43936.5   2.74       0
+   MUL_MAT[bf16 K=3072 M=4 T=1024,pp]                                                  87.4       0.3      60    1462.2   0.02       0
+   CONCAT[f32 ne=12288x1024x1x1,pp]                                                    78.2       9.0     256     340.7   0.00     295
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=6144 k=f16,pp]                          74.0       0.0       2   37012.0   2.79       0
+   MUL_MAT[q8_0 K=3072 M=24 T=1024,pp]                                                 49.6      15.7     256     255.1   0.59       0
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=5120 k=f16,pp]                          62.0       3.0       2   32497.0   2.64       0
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=30720 k=f16,pp]                         62.2       2.7       2   32445.0  15.89       1
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=32768 k=f16,pp]                         60.9       3.1       2   32007.5  17.18       1
+   RMS_NORM[f32 ne=64x24x1024x1,pp]                                                    46.5      13.1     256     233.1   0.00      54
+   CONT[f32,pp]                                                                        58.3       0.6     256     229.8   0.00     192
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=31744 k=f16,pp]                         55.1       1.4       2   28236.5  18.86       1
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=29696 k=f16,pp]                         53.0       2.9       2   27957.5  17.82       1
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=26624 k=f16,pp]                         53.5       2.1       2   27774.5  16.08       1
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=4096 k=f16,pp]                          55.2       0.0       2   27605.0   2.49       0
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=28672 k=f16,pp]                         52.4       2.4       2   27408.5  17.55       1
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=27648 k=f16,pp]                         51.3       3.4       2   27362.5  16.95       1
+== done
