@@ -4406,8 +4406,10 @@ static void ggml_cpu_apply_fz(void) {
 static int g_trace_min = 1000;
 
 // GGML_CPU_PLAN_PROF=1 also: thread 0's way into the parallel region, the graph itself, and the way out (us per graph)
-static int g_rg_on = -1; static double g_rg[3] = {0, 0, 0}; static long g_rg_n = 0; static int64_t g_rg_t[2];
-static void rg_dump(void) { if (g_rg_n) fprintf(stderr, "GGML_CPU_PLAN_PROF region: %ld graphs, before %.1f us, first node to last barrier %.1f us, after %.1f us\n", g_rg_n, g_rg[0] / g_rg_n, g_rg[1] / g_rg_n, g_rg[2] / g_rg_n); }
+static int g_rg_on = -1; static double g_rg[3] = {0, 0, 0}; static long g_rg_n = 0; static int64_t g_rg_t[2]; static float g_rg_b[4096];
+static int rg_cmp(const void * a, const void * b) { const float x = *(const float *) a, y = *(const float *) b; return (x > y) - (x < y); }
+static void rg_dump(void) { if (g_rg_n) qsort(g_rg_b, g_rg_n < 4096 ? g_rg_n : 4096, sizeof(float), rg_cmp); if (g_rg_n) fprintf(stderr, "GGML_CPU_PLAN_PROF region: %ld graphs, before %.1f us, first node to last barrier %.1f us, after %.1f us; before: p50 %.0f, p90 %.0f, max %.0f us\n", g_rg_n, g_rg[0] / g_rg_n, g_rg[1] / g_rg_n, g_rg[2] / g_rg_n,
+    (double) g_rg_b[(g_rg_n < 4096 ? g_rg_n : 4096) / 2], (double) g_rg_b[(g_rg_n < 4096 ? g_rg_n : 4096) * 9 / 10], (double) g_rg_b[(g_rg_n < 4096 ? g_rg_n : 4096) - 1]); }
 
 static thread_ret_t ggml_graph_compute_thread(void * data) {
     struct ggml_compute_state * state = (struct ggml_compute_state *) data;
@@ -4996,7 +4998,7 @@ enum ggml_status ggml_graph_compute(struct ggml_cgraph * cgraph, struct ggml_cpl
     // don't leave affinity set on the main thread
     clear_numa_thread_affinity();
 
-    if (rg_t0) { const int64_t t = ggml_time_us(); g_rg[0] += (double) (g_rg_t[0] - rg_t0); g_rg[1] += (double) (g_rg_t[1] - g_rg_t[0]); g_rg[2] += (double) (t - g_rg_t[1]); g_rg_n++; }
+    if (rg_t0) { const int64_t t = ggml_time_us(); g_rg[0] += (double) (g_rg_t[0] - rg_t0); if (g_rg_n < 4096) g_rg_b[g_rg_n] = (float) (g_rg_t[0] - rg_t0); g_rg[1] += (double) (g_rg_t[1] - g_rg_t[0]); g_rg[2] += (double) (t - g_rg_t[1]); g_rg_n++; }
 
     enum ggml_status ret = threadpool->ec;
 
