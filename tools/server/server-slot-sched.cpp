@@ -977,6 +977,17 @@ bool server_prompt_cache::evict_oldest() {
     common_state_data().swap(it->data.main);
     common_state_data().swap(it->data.drft);
     it->prompt.checkpoints.clear();
+    // the shorter files of the same conversation, kept until now
+    for (auto jt = states.begin(); jt != states.end();) {
+        if (jt != it && jt->on_disk() && jt->prompt.lora.empty() && it->prompt.lora.empty() &&
+                jt->prompt.tokens.get_common_prefix(it->prompt.tokens) == jt->prompt.tokens.size()) {
+            forget(*jt);
+            remove_file(*jt);
+            jt = states.erase(jt);
+        } else {
+            ++jt;
+        }
+    }
     SRV_INF(" - prompt cache: %d tokens (%.1f MiB) moved to SSD in %.2f s (%.0f MiB on SSD)\n", it->prompt.n_tokens(),
             need / (1024.0 * 1024.0), (ggml_time_us() - t0) / 1e6, disk_used / (1024.0 * 1024.0));
     return true;
@@ -1120,7 +1131,11 @@ server_prompt_cache_state * server_prompt_cache::alloc(const server_prompt & pro
     for (auto it = states.begin(); it != states.end();) {
         const int len = it->prompt.tokens.get_common_prefix(prompt.tokens);
 
-        if (len == (int) it->prompt.tokens.size() && are_lora_equal(it->prompt.lora, prompt.lora)) {
+        if (it->on_disk() && disk_persist && disk_fp != 0) {
+            // the new entry lives in RAM only: the shorter one on the SSD is what a crash leaves of this conversation. It goes when
+            // the new entry is written there (evict_oldest)
+            ++it;
+        } else if (len == (int) it->prompt.tokens.size() && are_lora_equal(it->prompt.lora, prompt.lora)) {
             SRV_TRC(" - removing obsolete cached prompt with length %d\n", len);
 
             forget(*it);
