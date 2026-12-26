@@ -486,4 +486,10 @@ start of a step). Changed: yields only after 2^20 spins with >= 48 cores (GGML_S
 node, and the shared rows, kept per pool, were allocated and touched anew each step (167 us in the first matrix, never freed). llama-server attaches a
 pool, so chat did not pay this. Fixed: pools are kept between graphs (GGML_POOL_KEEP=0: as before). 7 of 7 token checks exact.
 
-**s009 dsD12** queued: pool kept, GGML_POOL_KEEP=0, GGML_SDOT_CMGQ=0, two rounds. **p059 dsD13** queued: 14 nodes, drafts at 2k and chat.
+**s009 dsD12** (6 layers, two nodes, two rounds), ms per step: pool kept 8.17 / 8.32, GGML_POOL_KEEP=0 9.02 / 8.99, GGML_SDOT_CMGQ=0 (pool kept)
+8.64 / 8.62. The first matrix takes 21 us (130 before). Kept.
+
+Then, from the node trace: 512 gathered keys converted to f16 by one thread (92 us per stage), hc mixes 24x20480 on 12 of 48 threads (13-15 us, twice per
+layer), rope table computed again for the way back (~18 us per stage), 94-131 us before the first node (graph hash). All four changed.
+
+**s010 dsD14** queued: these four, with and without the split of the f32 rows. **p059 dsD13** running: 14 nodes, drafts at 2k and chat (without the four).
