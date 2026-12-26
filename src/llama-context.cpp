@@ -2533,7 +2533,7 @@ bool llama_context::set_adapter_cvec(
 
 // LLAMA_DECODE_PROF=1: where the time of a one-token decode goes outside the graph (printed at exit, per decode call, us)
 struct llama_decode_prof {
-    double apply = 0, build = 0, alloc = 0, inputs = 0, compute = 0, total = 0; long n = 0, n_built = 0; int n_splits = 0, n_copies = 0;
+    double apply = 0, build = 0, alloc = 0, inputs = 0, compute = 0, total = 0, batch = 0, upd = 0, mem = 0, outr = 0, post = 0; long n = 0, n_built = 0; int n_splits = 0, n_copies = 0;
     static bool on() { static const bool v = getenv("LLAMA_DECODE_PROF") && atoi(getenv("LLAMA_DECODE_PROF")); return v; }
     // LLAMA_DECODE_PROF=2: every ubatch, not only one-token decodes (prefill: where a slower llama-bench pp goes outside the graph)
     static bool all() { static const bool v = getenv("LLAMA_DECODE_PROF") && atoi(getenv("LLAMA_DECODE_PROF")) == 2; return v; }
@@ -2541,6 +2541,7 @@ struct llama_decode_prof {
         if (n > 0) fprintf(stderr, "LLAMA_DECODE_PROF %s=%ld graphs built=%ld | per decode us: memory apply %.0f, graph build %.0f, "
                 "sched alloc %.0f, set inputs %.0f, graph compute %.0f, rest of llama_decode %.0f, total %.0f\n",
                 all() ? "ubatches" : "one-token decodes", n, n_built, apply / n, build / n, alloc / n, inputs / n, compute / n, (total - apply - build - alloc - inputs - compute) / n, total / n);
+        if (n > 0) fprintf(stderr, "LLAMA_DECODE_PROF rest, us: batch check %.0f, reserve + memory update %.0f, memory init_batch %.0f, output buffer %.0f, after the graph %.0f\n", batch / n, upd / n, mem / n, outr / n, post / n);
         if (n > 0) fprintf(stderr, "LLAMA_DECODE_PROF scheduler: %d splits, %d copies in the last one-token graph\n", n_splits, n_copies);
     }
 };
@@ -3048,6 +3049,9 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
         sched_need_reserve = true;
     }
 
+    const bool dpr = dpg.t0 && (batch_inp.tokens.size() == 1 || llama_decode_prof::all());
+    int64_t td = dpr ? ggml_time_us() : 0;
+    const auto lap = [&](double & x) { if (dpr) { const int64_t n = ggml_time_us(); x += n - td; td = n; } };
     if (!balloc->init(batch_inp, vocab, output_all)) {
         LLAMA_LOG_ERROR("%s: failed to initialize batch\n", __func__);
         return -1;
@@ -3103,6 +3107,7 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
     }
     n_queued_tokens += n_tokens_all;
 
+    lap(g_dprof.batch);
     output_swaps.clear();
     embd_batch_idxs.clear();
 
@@ -3113,6 +3118,7 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
     // handle any pending shifts/copies
     memory_update(false);
 
+    lap(g_dprof.upd);
     llama_memory_context_ptr mctx;
 
     while (true) {
@@ -3158,12 +3164,14 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
         break;
     }
 
+    lap(g_dprof.mem);
     // reserve output buffer
     if (output_reserve(n_outputs_all) < n_outputs_all) {
         LLAMA_LOG_ERROR("%s: could not reserve space for batch with %d outputs\n", __func__, n_outputs_all);
         return -2;
     };
 
+    lap(g_dprof.outr);
     // start a new sampling transaction for this logical batch
     for (const auto & entry : sampling.samplers) {
         llama_sampler_backend_begin(entry.second);
@@ -3229,6 +3237,7 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
 
         const auto * res = process_ubatch(ubatch, ctx_type_to_graph_type(cparams.ctx_type), mctx.get(), status);
 
+        if (dpr) { td = ggml_time_us(); }
         if (!res) {
             // the last ubatch failed or was aborted -> remove all positions of that ubatch from the memory module
             llama_pos pos_min[LLAMA_MAX_SEQ];
@@ -3428,6 +3437,7 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
         }
     }
 
+    lap(g_dprof.post);
     // set to total number of outputs in the batch, for use in llama_get_logits_ith
     n_outputs = n_outputs_all;
 
