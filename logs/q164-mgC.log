@@ -1,0 +1,122 @@
+== node fx11.cloud.r-ccs.riken.jp part mgC commit 51c13ee22 plan: q163
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx11-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-14_22:23:49 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1010670 s ago)
+== stage: untimed load took 44 s
+   RMS_SPLIT=1: prompt 0, generated 64, depth 0: 32.74 tok/s (+- 0.07)
+   RMS_SPLIT=0: prompt 0, generated 64, depth 0: 31.56 tok/s (+- 0.02)
+   RMS_SPLIT=1: prompt 0, generated 64, depth 0: 33.18 tok/s (+- 0.04)
+   long: prompt 16384, generated 0, depth 0: 172.41 tok/s (+- 0.00)
+   long: prompt 0, generated 64, depth 16384: 26.87 tok/s (+- 0.00)
+   long: prompt 0, generated 64, depth 32768: 23.82 tok/s (+- 0.00)
+== test-li, GGML_LI_GEMM=1
+   LI_BENCH D=128 H=32 T=37 NKV=300 nth=1: 1234.2 us per call
+   LI_BENCH D=128 H=16 T=16 NKV=33 nth=1: 95.0 us per call
+   LI_BENCH D=128 H=40 T=21 NKV=517 nth=1: 2824.2 us per call
+   LI_BENCH D=48 H=64 T=24 NKV=130 nth=1: 343.9 us per call
+   LI_BENCH D=128 H=64 T=37 NKV=300 nth=1: 2285.9 us per call
+   LI_BENCH D=128 H=64 T=24 NKV=400 nth=1: 1983.7 us per call
+   LI_BENCH D=48 H=32 T=18 NKV=25 nth=1: 47.5 us per call
+   LI_BENCH D=256 H=64 T=16 NKV=40 nth=1: 394.6 us per call
+   LI_BENCH D=256 H=8 T=39 NKV=517 nth=1: 1863.7 us per call
+   LI_BENCH D=256 H=8 T=32 NKV=300 nth=1: 904.8 us per call
+   LI_BENCH D=128 H=4 T=37 NKV=300 nth=1: 428.1 us per call
+   LI_BENCH D=128 H=2 T=131 NKV=70 nth=1: 165.6 us per call
+   LI_BENCH D=128 H=5 T=20 NKV=100 nth=1: 228.1 us per call
+   LI_BENCH D=128 H=32 T=1 NKV=1000 nth=1: 150.1 us per call
+   LI_BENCH D=128 H=32 T=3 NKV=517 nth=1: 242.4 us per call
+   LI_BENCH D=128 H=4 T=1 NKV=300 nth=1: 44.0 us per call
+   LI_BENCH D=128 H=32 T=37 NKV=300 nth=5: 296.0 us per call
+   LI_BENCH D=128 H=16 T=16 NKV=33 nth=5: 66.2 us per call
+   LI_BENCH D=128 H=40 T=21 NKV=517 nth=5: 753.6 us per call
+   LI_BENCH D=48 H=64 T=24 NKV=130 nth=5: 112.5 us per call
+   LI_BENCH D=128 H=64 T=37 NKV=300 nth=5: 529.9 us per call
+   LI_BENCH D=128 H=64 T=24 NKV=400 nth=5: 480.6 us per call
+   LI_BENCH D=48 H=32 T=18 NKV=25 nth=5: 39.6 us per call
+   LI_BENCH D=256 H=64 T=16 NKV=40 nth=5: 180.5 us per call
+   LI_BENCH D=256 H=8 T=39 NKV=517 nth=5: 512.4 us per call
+   LI_BENCH D=256 H=8 T=32 NKV=300 nth=5: 318.2 us per call
+   LI_BENCH D=128 H=4 T=37 NKV=300 nth=5: 215.1 us per call
+   LI_BENCH D=128 H=2 T=131 NKV=70 nth=5: 116.0 us per call
+   LI_BENCH D=128 H=5 T=20 NKV=100 nth=5: 105.1 us per call
+   LI_BENCH D=128 H=32 T=1 NKV=1000 nth=5: 54.3 us per call
+   LI_BENCH D=128 H=32 T=3 NKV=517 nth=5: 100.5 us per call
+   LI_BENCH D=128 H=4 T=1 NKV=300 nth=5: 31.3 us per call
+   LI_BENCH D=128 H=32 T=37 NKV=300 nth=8: 210.3 us per call
+   LI_BENCH D=128 H=16 T=16 NKV=33 nth=8: 65.2 us per call
+   LI_BENCH D=128 H=40 T=21 NKV=517 nth=8: 508.6 us per call
+   LI_BENCH D=48 H=64 T=24 NKV=130 nth=8: 84.5 us per call
+   LI_BENCH D=128 H=64 T=37 NKV=300 nth=8: 368.9 us per call
+   LI_BENCH D=128 H=64 T=24 NKV=400 nth=8: 325.6 us per call
+   LI_BENCH D=48 H=32 T=18 NKV=25 nth=8: 34.5 us per call
+   LI_BENCH D=256 H=64 T=16 NKV=40 nth=8: 150.6 us per call
+   LI_BENCH D=256 H=8 T=39 NKV=517 nth=8: 323.5 us per call
+   LI_BENCH D=256 H=8 T=32 NKV=300 nth=8: 316.9 us per call
+   LI_BENCH D=128 H=4 T=37 NKV=300 nth=8: 213.2 us per call
+   LI_BENCH D=128 H=2 T=131 NKV=70 nth=8: 113.5 us per call
+   LI_BENCH D=128 H=5 T=20 NKV=100 nth=8: 103.0 us per call
+   LI_BENCH D=128 H=32 T=1 NKV=1000 nth=8: 45.1 us per call
+   LI_BENCH D=128 H=32 T=3 NKV=517 nth=8: 64.9 us per call
+   LI_BENCH D=128 H=4 T=1 NKV=300 nth=8: 32.2 us per call
+   LI_BENCH D=128 H=64 T=1024 NKV=6144 nth=48: 26689.0 us per call
+   LI_BENCH D=128 H=64 T=1024 NKV=16384 nth=48: 71250.1 us per call
+== test-li, GGML_LI_GEMM=0
+   LI_BENCH D=128 H=32 T=37 NKV=300 nth=1: 1466.0 us per call
+   LI_BENCH D=128 H=16 T=16 NKV=33 nth=1: 94.7 us per call
+   LI_BENCH D=128 H=40 T=21 NKV=517 nth=1: 2813.4 us per call
+   LI_BENCH D=48 H=64 T=24 NKV=130 nth=1: 418.5 us per call
+   LI_BENCH D=128 H=64 T=37 NKV=300 nth=1: 2638.1 us per call
+   LI_BENCH D=128 H=64 T=24 NKV=400 nth=1: 2255.8 us per call
+   LI_BENCH D=48 H=32 T=18 NKV=25 nth=1: 70.2 us per call
+   LI_BENCH D=256 H=64 T=16 NKV=40 nth=1: 1080.2 us per call
+   LI_BENCH D=256 H=8 T=39 NKV=517 nth=1: 1840.7 us per call
+   LI_BENCH D=256 H=8 T=32 NKV=300 nth=1: 899.0 us per call
+   LI_BENCH D=128 H=4 T=37 NKV=300 nth=1: 425.2 us per call
+   LI_BENCH D=128 H=2 T=131 NKV=70 nth=1: 165.1 us per call
+   LI_BENCH D=128 H=5 T=20 NKV=100 nth=1: 228.4 us per call
+   LI_BENCH D=128 H=32 T=1 NKV=1000 nth=1: 150.7 us per call
+   LI_BENCH D=128 H=32 T=3 NKV=517 nth=1: 242.7 us per call
+   LI_BENCH D=128 H=4 T=1 NKV=300 nth=1: 44.1 us per call
+   LI_BENCH D=128 H=32 T=37 NKV=300 nth=5: 339.4 us per call
+   LI_BENCH D=128 H=16 T=16 NKV=33 nth=5: 66.0 us per call
+   LI_BENCH D=128 H=40 T=21 NKV=517 nth=5: 753.5 us per call
+   LI_BENCH D=48 H=64 T=24 NKV=130 nth=5: 164.2 us per call
+   LI_BENCH D=128 H=64 T=37 NKV=300 nth=5: 618.9 us per call
+   LI_BENCH D=128 H=64 T=24 NKV=400 nth=5: 792.6 us per call
+   LI_BENCH D=48 H=32 T=18 NKV=25 nth=5: 49.7 us per call
+   LI_BENCH D=256 H=64 T=16 NKV=40 nth=5: 607.5 us per call
+   LI_BENCH D=256 H=8 T=39 NKV=517 nth=5: 512.0 us per call
+   LI_BENCH D=256 H=8 T=32 NKV=300 nth=5: 318.8 us per call
+   LI_BENCH D=128 H=4 T=37 NKV=300 nth=5: 214.0 us per call
+   LI_BENCH D=128 H=2 T=131 NKV=70 nth=5: 115.4 us per call
+   LI_BENCH D=128 H=5 T=20 NKV=100 nth=5: 105.5 us per call
+   LI_BENCH D=128 H=32 T=1 NKV=1000 nth=5: 54.3 us per call
+   LI_BENCH D=128 H=32 T=3 NKV=517 nth=5: 101.2 us per call
+   LI_BENCH D=128 H=4 T=1 NKV=300 nth=5: 31.9 us per call
+   LI_BENCH D=128 H=32 T=37 NKV=300 nth=8: 369.1 us per call
+   LI_BENCH D=128 H=16 T=16 NKV=33 nth=8: 65.1 us per call
+   LI_BENCH D=128 H=40 T=21 NKV=517 nth=8: 508.0 us per call
+   LI_BENCH D=48 H=64 T=24 NKV=130 nth=8: 165.4 us per call
+   LI_BENCH D=128 H=64 T=37 NKV=300 nth=8: 667.2 us per call
+   LI_BENCH D=128 H=64 T=24 NKV=400 nth=8: 463.7 us per call
+   LI_BENCH D=48 H=32 T=18 NKV=25 nth=8: 48.4 us per call
+   LI_BENCH D=256 H=64 T=16 NKV=40 nth=8: 596.1 us per call
+   LI_BENCH D=256 H=8 T=39 NKV=517 nth=8: 323.2 us per call
+   LI_BENCH D=256 H=8 T=32 NKV=300 nth=8: 316.2 us per call
+   LI_BENCH D=128 H=4 T=37 NKV=300 nth=8: 212.4 us per call
+   LI_BENCH D=128 H=2 T=131 NKV=70 nth=8: 113.4 us per call
+   LI_BENCH D=128 H=5 T=20 NKV=100 nth=8: 103.0 us per call
+   LI_BENCH D=128 H=32 T=1 NKV=1000 nth=8: 45.1 us per call
+   LI_BENCH D=128 H=32 T=3 NKV=517 nth=8: 65.0 us per call
+   LI_BENCH D=128 H=4 T=1 NKV=300 nth=8: 32.3 us per call
+   LI_BENCH D=128 H=64 T=1024 NKV=6144 nth=48: 29460.4 us per call
+   LI_BENCH D=128 H=64 T=1024 NKV=16384 nth=48: 77757.2 us per call
+== test-rmsnorm
+   split=1 BENCH D=6656 H=1 T=1 mul=0 nth=48: 33.6 us (2 GB/s)
+   split=1 BENCH D=6656 H=1 T=1 mul=1 nth=48: 33.6 us (2 GB/s)
+   split=1 ALL OK
+   split=0 BENCH D=6656 H=1 T=1 mul=0 nth=48: 33.1 us (2 GB/s)
+   split=0 BENCH D=6656 H=1 T=1 mul=1 nth=48: 33.2 us (2 GB/s)
+   split=0 ALL OK
+== done
