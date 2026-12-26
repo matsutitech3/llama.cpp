@@ -398,3 +398,14 @@ Projection, 14 stages, one user: 6.70 + 12 x 3.71 + 1.2 = 52.5 ms, 19 tok/s with
 A stage's 1024 tokens take ~680 ms at 32k: experts gate + up 58 + 15 wait per layer, down 24, attention 37 + 5-15 wait, q 16, output 12 + 11, shared expert 10.
 p055 waits (estimate 12-27 11:52); ~/llama-pipe was rebuilt at 20:55 with these kernels.
 s004 dsD4: key chunk 48-256 (12 threads' buffers overflowed the L2), token embedding mapped at load, decode-only profile.
+
+### p055 dsD1: DeepSeek V4.1 Flash complete on 14 nodes (12-26 21:53-22:51)
+The answers make sense (capital of Japan; a correct Fibonacci function): the stage split and the kernels hold on the real model.
+2k: prefill 138.5 tok/s end to end (2 chunks through 14 stages), decode 60.6 ms (16.5 tok/s). 32k: 794 tok/s, decode 73.4 ms. Chat: 19.0 and 18.9 tok/s.
+Stages compute 21.6-28.8 s of the 41.3 s at 32k; slowest stage 4 (second n-gram layer), then 3 (its link was busy 16.9 s for 3.1 GB: 0.18 GB/s, others 7).
+Loading takes ~380 s (22 GB per node from the home file system). RssAnon 22 GB per full stage.
+### s004 dsD4
+Keys per chunk 48 / 96 / 144 / 192 / 256: 90 / 91 / 90 / 106 / 102 ms (means of 2): 96 stays the default. 3 layers 2k: 1355 / 168.1 tok/s; 6 layers 32k: 1356 / 87.8.
+Decode per layer (stage 1): grouped output matrix 150 us (240 GB/s), q_a 5120 x 1280 101 + 16 (70 GB/s: why?), attention 85, softplus + sqrt 34, clamped GLU 14.
+New (s005): groups in one pass, attention output cut by cache lines, SVE softplus / sqrt, one-row GLU on all threads; timers and variants for q_a.
+Next: p056 dsD6 (14 nodes: one user, 14 users, chat).
