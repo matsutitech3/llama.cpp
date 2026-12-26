@@ -327,3 +327,48 @@ before and after for D = 128, H = 64: the number format was not the limit, the k
 Every one of 414 M blocks of 64 weights copied exactly (one scale per 256 throughout); perplexity 5.0121 as Q4_G64, 5.0129 as Meta's q4_K (8 x 512 tokens).
 Prefill 218.2 (512) / 196.4 (4096) tok/s, decode 31.5 / 28.6 tok/s at depth 4096. Meta's file as it is, on the generic kernels: 6.3 / 5.1 tok/s.
 Profile, decode: FFN and attention matrices 49% of the bandwidth roofline, RMS_NORM of the hidden state 9% on one thread (14 us per call): split, q164.
+
+### q163 mgB: Muse Glimmer 1.5 with the DFlash-2 drafter (one node, llama-server, greedy, 400 tokens each)
+| decode, tok/s (drafts accepted) | code | prose | text edit |
+|---|---|---|---|
+| no drafts | 31.0 | 31.0 | 30.2 |
+| at most 3 | 33.9 (60%) | 26.6 (40%) | 41.1 (85%) |
+| at most 7 | 42.4 (36%) | 27.7 (18%) | 69.0 (74%) |
+| at most 15 | 22.6 (16%) | 18.4 (12%) | 48.1 (48%) |
+With drafts 8 of 9 greedy texts leave the one without drafts after 80-807 characters. Batches of several tokens take other kernels than single tokens, so rounding
+is the likely cause, but this is NOT shown yet: compare the logits of T = 1 and T = 8 on the same text. Next: draft length that follows the acceptance rate
+(prose loses speed today), cost of one draft pass.
+
+### p054 dsM5: Mistral 5 Nano, indexer (4 nodes, one user, fx24-27)
+| | p053 | p054 |
+|---|---|---|
+| prefill 32k / 64k | 819.6 / 645.6 | 1187.9 (1185.3, 1190.5) / 1219.2 |
+| decode 32k / 64k | 34.2 / 32.3 | 34.9 / 33.1 |
+| decode 32k with the MTP head | 56.4 | 57.7 (94.5% right, 129 of 129 tokens equal) |
+Indexer 187.8 -> 13.2 ms per call. CORRECTION to p053: the run with GGML_LI_GEMM=0 is just as fast (1185.7), so LI-GEMM is not what helped. At H = 64 the new time
+would mean 23 TFLOPS (peak 6.1): this model has 8 indexer heads or fewer, p053's f16 path excluded those for prompts (they stayed on the generic loop), and the
+few-heads f16 path added with LI-GEMM is the gain. The 64 heads came from the tiny test model, not from the real file. LI-GEMM itself: 9% at H = 64
+(26.7 against 29.5 ms, 6144 keys). GGML_RMS_SPLIT: decode 34.1 -> 34.9.
+Stage 1 at 32k now: experts 6.6 s of 25 s, q8 matrices about 7.8, delta-net 0.93, CONCAT 0.90, indexer 0.79, router 0.65.
+
+### q164 mgC: Muse Glimmer 1.5, one node
+RMS_NORM split: decode 31.56 -> 32.74 / 33.18 tok/s. Prompt of 16k: 172.4 tok/s; decode 26.9 at 16k and 23.8 at 32k. Next: q165 mgD (cost of a draft round).
+
+### q165 mgD, q166 mgE: a round of drafts (Muse Glimmer 1.5, one node)
+- Rounding explains the different greedy texts: ub 8 against ub 1 on the same text, mean KLD 0.0005, the same top token at 98.8% of positions (ub 512: 98.2%).
+- A round takes about 82 ms; the target's pass over 8 tokens is 61 of them, the drafter (T = 8, head included) and the rest about 20. The earlier guess that the drafter
+  takes half was wrong. ms per batch: 1: 30.0, 2: 42.4, 3: 48.8, 4: 63.2, 5: 72.2, 8: 60.8, 9: 63.7, 12: 73.2, 16: 110.0, 24: 133.9, 32: 159.8.
+  At the rate of long prompts 8 tokens would take 39. FFN gate + up run at 8.9 TOPS at T = 8 (fused), ffn_down 8.0, attention 5.7-6.6; prefill 11.5.
+- Next: q167 mgF (switches of the dense kernel at small T), then a draft length that follows acceptance and these costs.
+
+### q167 mgF: small batches (Muse Glimmer 1.5, ms per pass)
+Default 2 / 4 / 5 / 8 / 16 tokens: 42 / 63 / 72 / 61 / 109. PK_MINT=4: 4 tokens 56, 5 tokens 54 (2 tokens on it: 46, worse). PK_PF=5 (weights also into L2): 8 tokens
+57.6, 16 tokens 105. KC, TG = 8, L2D 32 / 64: nothing. New defaults: MINT 4, L2 prefetch up to 24 tokens (sdot.cpp pk_pf_t). The bound for 8 tokens is about
+39 ms of compute at the prompt rate plus 17 ms to stream 15.7 GB once: 39 alone is not reachable. From 5 to 12 tokens the cost is nearly flat, so longer drafts are cheap.
+common/speculative.cpp: drafts pause when a round costs more per token than plain decoding (one sequence; LLAMA_SPEC_ADAPT=0 off). q168 mgG measures both.
+
+### q168 mgG: small-batch defaults and pausing drafts
+Muse, ms per pass of 4 / 5 / 8 / 12 tokens: 62 / 73 / 62 / 73 -> 52 / 50 / 58 / 72. Qwen4: unchanged or a little faster (5 tokens 37-38 -> 34; 512 tokens 558-573 both).
+Muse decode, tok/s (prose / code / text edit): no drafts 31.8 / 31.8 / 30.9; up to 7, always 29.4 / 45.0 / 72.8; up to 7, pausing 32.9 / 43.7 / 72.7;
+up to 11, always 24.5 / 36.0 / 67.1; up to 11, pausing 30.8 / 30.7 / 67.0. Recommended for this model: --spec-draft-n-max 7, pausing (default).
+Longer drafts do not pay: 11 is slower on every task (acceptance falls, and target and drafter both run 12 tokens).

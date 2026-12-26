@@ -2943,6 +2943,44 @@ struct common_speculative_impl_ngram_cache : public common_speculative_impl {
     }
 };
 
+// Drafts only while they pay (one sequence at a time): the time of a round with a draft against the tokens it yields, measured on the
+// running text, compared with rounds without one. When drafts are slower they pause, and a few are tried again after a while.
+// LLAMA_SPEC_ADAPT=0: always draft. Which tokens are generated does not depend on it beyond the rounding of batched passes.
+struct common_speculative_adapt {
+    static constexpr int N_PLAIN = 3;    // rounds without a draft that are timed (the first one is not counted)
+    static constexpr int N_TRY   = 8;    // rounds with a draft before the first comparison
+    static constexpr int N_PAUSE = 32;   // tokens without drafts after a failed comparison, doubled up to 128
+
+    int     state = 0;        // 0: timing plain rounds, 1: drafting, 2: paused
+    int     n = 0;            // rounds in this state
+    int     pause = N_PAUSE;
+    int64_t t_last = 0;       // start of the last round
+    bool    drafted = false;  // the last round had a draft
+    int     n_acc = 0;        // its accepted tokens
+    double  plain_us = 0.0;   // per token without drafts
+    double  sum_us = 0.0, sum_tok = 0.0;   // rounds with a draft, decaying
+
+    void begin() { t_last = 0; state = plain_us > 0.0 ? 1 : 0; n = 0; pause = N_PAUSE; sum_us = sum_tok = 0.0; }
+
+    // a new round starts; returns whether it may draft
+    bool round(int64_t now) {
+        if (t_last > 0) {
+            const double us = (double) (now - t_last);
+            if (drafted) {
+                sum_us = 0.9 * sum_us + us; sum_tok = 0.9 * sum_tok + 1.0 + n_acc;
+            } else if (n > 1 || plain_us > 0.0) {
+                plain_us = plain_us > 0.0 ? 0.9 * plain_us + 0.1 * std::min(us, 3.0 * plain_us) : us;
+            }
+        }
+        if (state == 0 && n >= N_PLAIN) { state = 1; n = 0; }
+        else if (state == 1 && n >= N_TRY && plain_us > 0.0 && sum_us > plain_us * sum_tok) { state = 2; n = 0; }
+        else if (state == 2 && n >= pause) { state = 1; n = 0; pause = std::min(2 * pause, 128); sum_us = sum_tok = 0.0; }
+        else if (state == 1 && n >= 4 * N_TRY) { pause = N_PAUSE; }
+        n++; t_last = now; n_acc = 0; drafted = state == 1;
+        return drafted;
+    }
+};
+
 struct common_speculative {
     common_speculative_draft_params_vec dparams;
 
@@ -2953,6 +2991,8 @@ struct common_speculative {
     std::vector<common_speculative_impl *> impl_last;
 
     std::vector<double> synth_probs;
+
+    std::vector<common_speculative_adapt> adapt = {};   // per sequence
 };
 
 static common_ngram_map get_common_ngram_map(
@@ -3609,6 +3649,10 @@ void common_speculative_begin(common_speculative * spec, llama_seq_id seq_id, co
         return;
     }
 
+    if (seq_id >= 0 && seq_id < (llama_seq_id) spec->adapt.size()) {
+        spec->adapt[seq_id].begin();
+    }
+
     for (auto & impl : spec->impls) {
         common_time_meas tm(impl->t_begin_us, !impl->gen_perf);
         impl->begin(seq_id, prompt);
@@ -3650,6 +3694,18 @@ void common_speculative_draft(common_speculative * spec) {
 
         if (n_drafting == 0) {
             return;
+        }
+
+        // several sequences share the target's passes: their rounds cannot be timed one by one, they always draft
+        static const bool adapt_on = [] { const char * e = getenv("LLAMA_SPEC_ADAPT"); return !e || atoi(e) != 0; }();
+        if (adapt_on && n_drafting == 1 && spec->synth_probs.empty()) {
+            spec->adapt.resize(dparams.size());
+            for (size_t i = 0; i < dparams.size(); ++i) {
+                if (dparams[i].drafting && !spec->adapt[i].round(ggml_time_us())) {
+                    dparams[i].drafting = false;
+                    return;
+                }
+            }
         }
     }
 
@@ -3721,6 +3777,10 @@ void common_speculative_draft(common_speculative * spec) {
 }
 
 void common_speculative_accept(common_speculative * spec, llama_seq_id seq_id, uint16_t n_accepted) {
+    if (seq_id >= 0 && seq_id < (llama_seq_id) spec->adapt.size()) {
+        spec->adapt[seq_id].n_acc = n_accepted;
+    }
+
     common_speculative_impl * impl = spec->impl_last[seq_id];
 
     if (impl == nullptr) {
