@@ -1,0 +1,24 @@
+== node fx25.cloud.r-ccs.riken.jp part dsP5i commit b583cdb34 pipe-node: the MTP head is loaded with its weights; dsP5i
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx25-root xfs, free 393G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_12:12:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_01:01:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-2008c090-770a8b080-6b2e9354-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 766680 s ago)
+== stage: untimed load took 48 s
+   hosts fx25,fx26,fx27,fx28
+   2048 tokens, text 0, no drafts: exit 0 decode 13.30 ms per step, 75.2 tok/s over the 1 sequences (256 steps)
+   2048 tokens, text 0, MTP head: exit 0 decode 9.27 ms per step, 107.9 tok/s over the 1 sequences (256 steps)
+      SPEC drafts 255, right 188 (73.7%), taken back 67; 256 tokens
+      MTP: 324 drafts, 1.898 ms each, prompt 131.0 ms
+      tokens as without drafts: 257 of 257
+   2048 tokens, text 1, no drafts: exit 0 decode 13.44 ms per step, 74.4 tok/s over the 1 sequences (256 steps)
+   2048 tokens, text 1, MTP head: exit 0 decode 8.62 ms per step, 116.0 tok/s over the 1 sequences (256 steps)
+      SPEC drafts 255, right 223 (87.5%), taken back 32; 256 tokens
+      MTP: 289 drafts, 1.900 ms each, prompt 131.2 ms
+      tokens as without drafts: 257 of 257
+   65536 tokens, text 0, no drafts: exit 0 decode 21.12 ms per step, 47.3 tok/s over the 1 sequences (256 steps)
+   65536 tokens, text 0, MTP head: exit 0 decode 9.43 ms per step, 106.1 tok/s over the 1 sequences (256 steps)
+      SPEC drafts 255, right 221 (86.7%), taken back 34; 256 tokens
+      MTP: 291 drafts, 2.020 ms each, prompt 6973.3 ms
+      tokens as without drafts: 257 of 257
+== done
