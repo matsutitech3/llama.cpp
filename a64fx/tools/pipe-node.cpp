@@ -43,6 +43,7 @@ int main(int argc, char ** argv) {
     const llama_vocab * vocab = llama_model_get_vocab(model);
     const int n_vocab = llama_vocab_n_tokens(vocab);
     const int n_embd_nextn = llama_model_n_embd_nextn(model);
+    const int n_embd_pipe = llama_model_n_embd_pipe(model);   // the stream between stages; n_embd_nextn: what the MTP head reads
 
     std::vector<llama_token> prompt;
     if (ppath) {
@@ -101,8 +102,8 @@ int main(int argc, char ** argv) {
     const int ret_logits = getenv("PIPE_LOGITS") && S > 1 ? atoi(getenv("PIPE_LOGITS")) : 0;
     pipe_ring ring; sender & tx = ring.tx;
     if (S > 1) {
-        ring.open(hosts, port, s, n_batch, P, n_embd_nextn, ret_logits ? n_vocab : 0);
-        fprintf(stderr, "stage %d/%d on %s: layers [%d, %d), ring up, row %zu bytes\n", s, S, hosts[s].c_str(), cp.pipe_layer_begin, cp.pipe_layer_end, sizeof(float) * (size_t) n_embd_nextn);
+        ring.open(hosts, port, s, n_batch, P, n_embd_pipe, ret_logits ? n_vocab : 0);
+        fprintf(stderr, "stage %d/%d on %s: layers [%d, %d), ring up, row %zu bytes\n", s, S, hosts[s].c_str(), cp.pipe_layer_begin, cp.pipe_layer_end, sizeof(float) * (size_t) n_embd_pipe);
     }
 
     stage_cache pc;
@@ -139,7 +140,7 @@ int main(int argc, char ** argv) {
         for (int i = 0; i < h.n; i++) {
             const int idx = llama_batch_ext_add_token(b, multi ? seqs[i] : h.seq, toks[i]);
             const llama_pos p = multi ? poss[i] : h.pos0 + i; llama_batch_ext_set_pos(b, idx, &p);
-            if (in_rows) { llama_embd e = { in_rows + (size_t) i * n_embd_nextn, 1, (size_t) n_embd_nextn }; llama_batch_ext_set_embd_state(b, idx, e); }
+            if (in_rows) { llama_embd e = { in_rows + (size_t) i * n_embd_pipe, 1, (size_t) n_embd_pipe }; llama_batch_ext_set_embd_state(b, idx, e); }
             if (multi || i == h.n - 1) llama_batch_ext_set_output_logits(b, idx, true);
         }
         double t0 = now_ms();
@@ -153,8 +154,8 @@ int main(int argc, char ** argv) {
         const bool dlog = h.n == 1 || multi;   // a decode step (one token, or one per sequence of a group)
         if (plog && !dlog) fprintf(stderr, "STEP stage %d seq %d pos %d n %d: compute %.1f ms (at %.1f ms)\n", s, h.seq, h.pos0, h.n, now_ms() - t0, now_ms() - T00);
         if (!last) {
-            rows.resize((size_t) h.n * n_embd_nextn);
-            for (int i = 0; i < h.n; i++) memcpy(rows.data() + (size_t) i * n_embd_nextn, llama_get_embeddings_nextn_ith(ctx, i), sizeof(float) * n_embd_nextn);
+            rows.resize((size_t) h.n * n_embd_pipe);
+            for (int i = 0; i < h.n; i++) memcpy(rows.data() + (size_t) i * n_embd_pipe, llama_get_embeddings_nextn_ith(ctx, i), sizeof(float) * n_embd_pipe);
             t0 = now_ms();
             if (multi) tx.put(pack(std::make_pair((const void *) &h, sizeof h), std::make_pair((const void *) seqs, sizeof(int32_t) * h.n),
                                    std::make_pair((const void *) poss, sizeof(int32_t) * h.n), std::make_pair((const void *) toks, sizeof(int32_t) * h.n),
@@ -379,7 +380,7 @@ int main(int argc, char ** argv) {
             const int nh = h.kind == 4 ? 3 : 1;   // int32 arrays before the rows: tok, or seq, pos, tok
             if (h.kind == 4) { gseq.assign((const int32_t *) pl, (const int32_t *) pl + h.n); gpos.assign((const int32_t *) pl + h.n, (const int32_t *) pl + 2 * h.n); }
             tok.resize(h.n); memcpy(tok.data(), pl + sizeof(int32_t) * h.n * (nh - 1), sizeof(int32_t) * h.n);
-            std::vector<float> in((size_t) h.n * n_embd_nextn);   // step() reuses rows for the output
+            std::vector<float> in((size_t) h.n * n_embd_pipe);   // step() reuses rows for the output
             memcpy(in.data(), pl + sizeof(int32_t) * h.n * nh, sizeof(float) * in.size());
             t_wait += now_ms() - t0;
             if (h.kind == 4) step(h, tok.data(), in.data(), gseq.data(), gpos.data()); else step(h, tok.data(), in.data());

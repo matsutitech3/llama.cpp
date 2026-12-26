@@ -42,13 +42,13 @@ const setup & cfg() { static const setup c; return c; }
 
 pipe_ring    ring;
 pipe_weights weights;
-int          n_vocab = 0, n_embd_nextn = 0;
+int          n_vocab = 0, n_embd_pipe = 0;
 
 void open_ring(llama_context * ctx) {
     const llama_model * model = llama_get_model(ctx);
     n_vocab    = llama_vocab_n_tokens(llama_model_get_vocab(model));
-    n_embd_nextn = llama_model_n_embd_nextn(model);
-    ring.open(cfg().hosts, cfg().port, cfg().s, (int) llama_n_batch(ctx), (int) llama_n_seq_max(ctx), n_embd_nextn, n_vocab);
+    n_embd_pipe = llama_model_n_embd_pipe(model);
+    ring.open(cfg().hosts, cfg().port, cfg().s, (int) llama_n_batch(ctx), (int) llama_n_seq_max(ctx), n_embd_pipe, n_vocab);
 }
 
 // settings that must be the same on every stage
@@ -62,7 +62,7 @@ template <typename T> std::pair<const void *, size_t> arr(const T * p, size_t n)
 
 void put_batch(int32_t n, const int32_t * seq, const int32_t * pos, const int32_t * tok, const int32_t * out, const float * rows, bool ack) {
     const hdr h = { 10, n, 0, 0, 0, ack };
-    ring.tx.put(pack(arr(&h, 1), arr(seq, n), arr(pos, n), arr(tok, n), arr(out, n), arr(rows, (size_t) n * n_embd_nextn)), n <= 64);
+    ring.tx.put(pack(arr(&h, 1), arr(seq, n), arr(pos, n), arr(tok, n), arr(out, n), arr(rows, (size_t) n * n_embd_pipe)), n <= 64);
 }
 
 // logits that arrived while stage 0 waited for the answer to something else
@@ -327,7 +327,7 @@ int server_stages::worker(common_params & params) {
             for (int32_t i = 0; i < n; i++) {
                 const int idx = llama_batch_ext_add_token(b, seq[i], tok[i]);
                 const llama_pos q = pos[i]; llama_batch_ext_set_pos(b, idx, &q);
-                const llama_embd e = { in + (size_t) i * n_embd_nextn, 1, (size_t) n_embd_nextn }; llama_batch_ext_set_embd_state(b, idx, e);
+                const llama_embd e = { in + (size_t) i * n_embd_pipe, 1, (size_t) n_embd_pipe }; llama_batch_ext_set_embd_state(b, idx, e);
                 // outputs are the last stage's; the stages between pass every row on
                 if (last && out[i]) llama_batch_ext_set_output_logits(b, idx, true);
             }
@@ -337,8 +337,8 @@ int server_stages::worker(common_params & params) {
             llama_synchronize(ctx);
             t_comp += now_ms() - t0; n_batches++; n_tokens += n;
             if (!last) {
-                rows.resize((size_t) n * n_embd_nextn);
-                for (int32_t i = 0; i < n; i++) memcpy(rows.data() + (size_t) i * n_embd_nextn, llama_get_embeddings_nextn_ith(ctx, i), sizeof(float) * n_embd_nextn);
+                rows.resize((size_t) n * n_embd_pipe);
+                for (int32_t i = 0; i < n; i++) memcpy(rows.data() + (size_t) i * n_embd_pipe, llama_get_embeddings_nextn_ith(ctx, i), sizeof(float) * n_embd_pipe);
                 put_batch(n, seq, pos, tok, out, rows.data(), h.pad != 0);
             } else {
                 if (h.pad && std::none_of(out, out + n, [](int32_t o) { return o != 0; })) put({ 16, 0, 0, 0, 0, 0 });

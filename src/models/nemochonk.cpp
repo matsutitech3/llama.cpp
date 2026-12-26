@@ -221,6 +221,12 @@ llama_model_nemochonk::graph::graph(const llm_graph_params & params) :
     auto * inp = build_inp_mem_hybrid();
     auto * ids = build_inp_out_ids();
     auto * x = draft ? build_mtp(inp) : build_trunk(inp);
+    if (!x) {
+        // pipeline stage that is not the last one: every token's streams go to the next stage as the unmasked nextn embedding
+        ggml_build_forward_expand(gf, res->t_h_nextn);
+        ggml_build_forward_expand(gf, ids);
+        return;
+    }
     if (crop_before_nextn(ids)) {
         x = ggml_get_rows(ctx0, x, ids);
     }
@@ -235,10 +241,35 @@ llama_model_nemochonk::graph::graph(const llm_graph_params & params) :
 }
 
 ggml_tensor * llama_model_nemochonk::graph::build_trunk(llm_graph_input_mem_hybrid * inp) {
-    auto * x = build_inp_embd(model.tok_embd);
-
     const int64_t n_stream = hparams.dsv4_hc_mult;
-    auto * streams = ggml_repeat_4d(ctx0, ggml_reshape_2d(ctx0, x, 1, n_embd*n_tokens), n_stream, n_embd*n_tokens, 1, 1);
+
+    // pipeline stage (llama_set_pipe_stage): layers [l0, l1) only, the streams come in as the state embedding / go out as t_h_nextn
+    const int l0 = cparams.pipe_l0;
+    const int l1 = cparams.pipe_l1 < 0 ? n_layer : cparams.pipe_l1;
+    bool has_attn = false, has_recr = false;
+    for (int il = l0; il < l1; ++il) {
+        (hparams.is_recr(il) ? has_recr : has_attn) = true;
+    }
+    GGML_ASSERT(l0 >= 0 && l0 < l1 && l1 <= n_layer && has_attn && "a pipeline stage holds at least one attention layer (its mask is used there)");
+    if (!has_recr) {
+        ggml_build_forward_expand(gf, inp->get_recr()->s_copy);   // no linear layer here, but the input is still set
+    }
+
+    ggml_tensor * streams = nullptr;
+    if (l0 == 0) {
+        auto * x = build_inp_embd(model.tok_embd);
+        streams = ggml_repeat_4d(ctx0, ggml_reshape_2d(ctx0, x, 1, n_embd*n_tokens), n_stream, n_embd*n_tokens, 1, 1);
+    } else {
+        auto input = std::make_unique<llm_graph_input_embd_h>(n_embd, n_embd*n_stream);
+        input->tokens = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_tokens);
+        input->embd   = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_embd, n_tokens);
+        ggml_set_input(input->tokens);
+        ggml_set_input(input->embd);
+        input->h = build_inp_embd_state(input.get(), n_embd*n_stream);
+        ggml_build_forward_expand(gf, ubatch.token ? input->tokens : input->embd);   // set_input writes it though no layer reads it
+        streams = ggml_reshape_2d(ctx0, input->h, n_stream, n_embd*n_tokens);
+        res->add_input(std::move(input));
+    }
     auto read = [&](ggml_tensor * weights, ggml_tensor * norm, int il) {
         auto * sum = build_lora_mm(weights, streams);
         return build_norm(ggml_reshape_2d(ctx0, sum, n_embd, n_tokens), norm, nullptr, LLM_NORM_RMS, il);
@@ -249,7 +280,7 @@ ggml_tensor * llama_model_nemochonk::graph::build_trunk(llm_graph_input_mem_hybr
         streams = ggml_add(ctx0, build_lora_mm(mix, streams), build_lora_mm(w, u));
     };
 
-    for (int il = 0; il < n_layer; ++il) {
+    for (int il = l0; il < l1; ++il) {
         const auto & l = model.layers[il];
         auto * cur      = read(l.hc_attn_read, l.attn_norm, il);
         auto * shortcut = l.hc_moe_read ? read(l.hc_moe_read, l.ffn_pre_exp_norm, il) : nullptr;
@@ -276,6 +307,11 @@ ggml_tensor * llama_model_nemochonk::graph::build_trunk(llm_graph_input_mem_hybr
             write(l.hc_ffn_mix, l.hc_ffn_write, cur);
         }
         cb(streams, "l_out", il);
+    }
+    if (l1 < n_layer) {
+        res->t_h_nextn = ggml_reshape_2d(ctx0, streams, n_stream*n_embd, n_tokens);
+        cb(res->t_h_nextn, "pipe_out", -1);
+        return nullptr;
     }
     return read(model.hc_head_read, model.output_norm, -1);
 }

@@ -531,6 +531,9 @@ struct llama_hparams {
     // dimension of the hidden state read by the NextN/MTP head
     uint32_t n_embd_nextn() const;
 
+    // dimension of the residual stream between two layers (all hyper-connection streams): what a pipeline stage hands to the next one
+    uint32_t n_embd_pipe() const;
+
     // dimension of key/value embeddings for each head (per layer)
     uint32_t n_embd_head_k(uint32_t il = 0) const;
     uint32_t n_embd_head_v(uint32_t il = 0) const;

@@ -58,7 +58,7 @@ int main(int argc, char ** argv) {
     if (!model) { fprintf(stderr, "model load failed\n"); return 1; }
     const llama_vocab * vocab = llama_model_get_vocab(model);
     const int n_vocab = llama_vocab_n_tokens(vocab);
-    const int n_embd_nextn = llama_model_n_embd_nextn(model);
+    const int n_embd_pipe = llama_model_n_embd_pipe(model);
     const int n_ctx = n_prompt + n_gen + 16;
 
     // prompt: the file's tokens (first n_prompt) or a fixed pseudo-random sequence
@@ -123,7 +123,7 @@ int main(int argc, char ** argv) {
         bat[s] = llama_batch_ext_init(ctx[s]);
     }
     std::vector<double> t_pp(S, 0), t_tg(S, 0);
-    std::vector<float> stream;   // [n, n_embd_nextn] the residual between two stages
+    std::vector<float> stream;   // [n, n_embd_pipe] the residual between two stages
     auto run_stages = [&](const llama_token * tok, int n, int pos0, std::vector<double> & tacc) {
         for (int s = 0; s < S; s++) {
             llama_batch_ext * b = bat[s];
@@ -132,7 +132,7 @@ int main(int argc, char ** argv) {
                 const int idx = llama_batch_ext_add_token(b, 0, tok[i]);
                 const llama_pos p = pos0 + i; llama_batch_ext_set_pos(b, idx, &p);
                 if (s > 0) {
-                    llama_embd e = { stream.data() + (size_t) i * n_embd_nextn, 1, (size_t) n_embd_nextn };
+                    llama_embd e = { stream.data() + (size_t) i * n_embd_pipe, 1, (size_t) n_embd_pipe };
                     if (!llama_batch_ext_set_embd_state(b, idx, e)) { fprintf(stderr, "stage %d: state refused\n", s); exit(1); }
                 }
                 if (i == n - 1) llama_batch_ext_set_output_logits(b, idx, true);
@@ -140,11 +140,11 @@ int main(int argc, char ** argv) {
             const double t0 = now_ms();
             if (llama_process(ctx[s], LLAMA_PROCESS_TYPE_DECODE, b) != 0) { fprintf(stderr, "stage %d decode failed\n", s); exit(1); }
             if (s < S - 1) {
-                stream.resize((size_t) n * n_embd_nextn);
+                stream.resize((size_t) n * n_embd_pipe);
                 for (int i = 0; i < n; i++) {
                     const float * r = llama_get_embeddings_nextn_ith(ctx[s], i);
                     if (!r) { fprintf(stderr, "stage %d: no stream row %d\n", s, i); exit(1); }
-                    memcpy(stream.data() + (size_t) i * n_embd_nextn, r, sizeof(float) * n_embd_nextn);
+                    memcpy(stream.data() + (size_t) i * n_embd_pipe, r, sizeof(float) * n_embd_pipe);
                 }
             } else {
                 (void) llama_get_logits_ith(ctx[s], n - 1);

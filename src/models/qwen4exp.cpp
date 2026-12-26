@@ -652,14 +652,14 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
         cb(inpL, "model.input_embed", -1);
         ggml_build_forward_expand(gf, inpL);
     } else {
-        // later stage: the hc-wide residual of the previous stage, one n_embd_nextn row per token
-        GGML_ASSERT(hparams.n_embd_nextn() == (uint32_t) (n_embd*hc) && "qwen4exp pipeline stream width mismatch");
-        auto inp_h = std::make_unique<llm_graph_input_embd_h>(hparams.n_embd_inp(), hparams.n_embd_nextn());
+        // later stage: the hc-wide residual of the previous stage, one n_embd_pipe row per token
+        GGML_ASSERT(hparams.n_embd_pipe() == (uint32_t) (n_embd*hc) && "qwen4exp pipeline stream width mismatch");
+        auto inp_h = std::make_unique<llm_graph_input_embd_h>(hparams.n_embd_inp(), hparams.n_embd_pipe());
         inp_h->tokens = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_tokens);
         ggml_set_input(inp_h->tokens);
         inp_h->embd = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, hparams.n_embd_inp(), n_tokens);
         ggml_set_input(inp_h->embd);
-        inp_h->h = build_inp_embd_state(inp_h.get(), hparams.n_embd_nextn());
+        inp_h->h = build_inp_embd_state(inp_h.get(), hparams.n_embd_pipe());
         // set_input writes the tokens (or the input embeddings): keep that tensor allocated though no layer here reads it
         ggml_build_forward_expand(gf, ubatch.token ? inp_h->tokens : inp_h->embd);
         hin = inp_h->h;

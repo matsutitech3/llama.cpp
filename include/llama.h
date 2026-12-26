@@ -620,6 +620,8 @@ extern "C" {
     LLAMA_API int32_t llama_model_n_embd_out   (const struct llama_model * model);
     // row width of the NextN/MTP hidden state, see llama_get_embeddings_nextn()
     LLAMA_API int32_t llama_model_n_embd_nextn (const struct llama_model * model);
+    // width of the residual stream that a pipeline stage hands to the next one (llama_set_pipe_stage)
+    LLAMA_API int32_t llama_model_n_embd_pipe  (const struct llama_model * model);
     LLAMA_API int32_t llama_model_n_layer      (const struct llama_model * model);
     LLAMA_API int32_t llama_model_n_layer_nextn(const struct llama_model * model);
     LLAMA_API int32_t llama_model_n_layer_swa  (const struct llama_model * model);
@@ -1209,7 +1211,7 @@ extern "C" {
     LLAMA_API void llama_set_embeddings_nextn(struct llama_context * ctx, bool value, bool masked);
 
     // Pipeline stage: ctx runs the main layers [l0, l1) only (l1 = -1: to the end). l0 > 0: each batch entry carries the
-    // residual stream of the previous stage as its state embedding (llama_batch_ext_set_embd_state, llama_model_n_embd_nextn values;
+    // residual stream of the previous stage as its state embedding (llama_batch_ext_set_embd_state, llama_model_n_embd_pipe values;
     // a batch made with llama_batch_ext_init after this call takes it). l1 short of the end: the stream after layer l1 - 1
     // of every batch entry comes out as its nextn embedding (llama_get_embeddings_nextn_ith; this call turns the unmasked
     // extraction on) and the context makes no logits. Returns false (and changes nothing) for a model without stage support

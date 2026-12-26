@@ -127,6 +127,8 @@ struct llama_context {
     void set_embeddings (bool value);
     void set_embeddings_nextn(bool value, bool masked);
     bool set_pipe_stage(int32_t l0, int32_t l1);
+    // values per row of the nextn output: a pipeline stage that is not the last one hands its residual stream over there
+    uint32_t n_embd_nextn_rows() const;
 
     // pipeline front end, see llama_set_pipe_link()
     void set_pipe_link(const llama_pipe_link * link);

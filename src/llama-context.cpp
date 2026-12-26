@@ -190,6 +190,11 @@ static const llm_fused_op_probe llm_fused_op_out_prod_probe = {
     /*.n_tokens_per_seq =*/ 1,
 };
 
+// architectures whose graph can run a range of its layers (llama_set_pipe_stage)
+static bool pipe_arch(llm_arch arch) {
+    return arch == LLM_ARCH_QWEN4EXP || arch == LLM_ARCH_NEMOCHONK;
+}
+
 llama_context::llama_context(
         const llama_model & model,
               llama_context_params params) :
@@ -260,7 +265,7 @@ llama_context::llama_context(
         const int32_t l0 = params.pipe_layer_begin;
         const int32_t l1 = params.pipe_layer_end < 0 ? nl : params.pipe_layer_end;
         if (l0 != 0 || l1 != nl) {
-            if (model.arch != LLM_ARCH_QWEN4EXP || params.ctx_type != LLAMA_CONTEXT_TYPE_DEFAULT || l0 < 0 || l0 >= l1 || l1 > nl) {
+            if (!pipe_arch(model.arch) || params.ctx_type != LLAMA_CONTEXT_TYPE_DEFAULT || l0 < 0 || l0 >= l1 || l1 > nl) {
                 throw std::runtime_error(format("pipeline stage [%d, %d) not supported for this model or context", l0, l1));
             }
             cparams.pipe_l0     = l0;
@@ -1594,7 +1599,7 @@ float * llama_context::get_embeddings_nextn_ith(int32_t i) {
             throw std::runtime_error("no nextn embeddings");
         }
 
-        const uint32_t n_embd = model.hparams.n_embd_nextn();
+        const uint32_t n_embd = n_embd_nextn_rows();
 
         if (!cparams.embeddings_nextn_masked) {
             // unmasked: nextn rows are stored densely, indexed by raw token position.
@@ -1807,13 +1812,17 @@ void llama_context::set_embeddings(bool value) {
     cparams.embeddings = value;
 }
 
+uint32_t llama_context::n_embd_nextn_rows() const {
+    return cparams.pipe_l1 >= 0 ? model.hparams.n_embd_pipe() : model.hparams.n_embd_nextn();
+}
+
 bool llama_context::set_pipe_stage(int32_t l0, int32_t l1) {
     const int32_t n_layer = (int32_t) model.hparams.n_layer();
     if (l1 < 0) {
         l1 = n_layer;
     }
     const int32_t m1 = cparams.pipe_mem_l1 < 0 ? n_layer : cparams.pipe_mem_l1;
-    if (model.arch != LLM_ARCH_QWEN4EXP || cparams.ctx_type != LLAMA_CONTEXT_TYPE_DEFAULT || l0 < 0 || l0 >= l1 || l1 > n_layer ||
+    if (!pipe_arch(model.arch) || cparams.ctx_type != LLAMA_CONTEXT_TYPE_DEFAULT || l0 < 0 || l0 >= l1 || l1 > n_layer ||
             l0 < cparams.pipe_mem_l0 || l1 > m1) {
         LLAMA_LOG_ERROR("%s: stage [%d, %d) not supported (arch %s, %d layers)\n", __func__, l0, l1, llm_arch_name(model.arch), n_layer);
         return false;
@@ -2169,7 +2178,7 @@ bool llama_context::h_nextn_dev_alloc() {
     };
     ctx_h_nextn_dev.reset(ggml_init(params));
 
-    h_nextn_dev = ggml_new_tensor_2d(ctx_h_nextn_dev.get(), GGML_TYPE_F32, model.hparams.n_embd_nextn(), cparams.n_batch + cparams.n_seq_max);
+    h_nextn_dev = ggml_new_tensor_2d(ctx_h_nextn_dev.get(), GGML_TYPE_F32, n_embd_nextn_rows(), cparams.n_batch + cparams.n_seq_max);
     ggml_set_name(h_nextn_dev, "h_nextn_dev");
 
     buf_h_nextn_dev.reset(ggml_backend_alloc_ctx_tensors_from_buft(ctx_h_nextn_dev.get(), ggml_backend_dev_buffer_type(h_nextn_dev_dev)));
@@ -2750,7 +2759,7 @@ int llama_context::encode(const llama_batch_ext & batch_inp) {
         ggml_backend_t backend_h = ggml_backend_sched_get_tensor_backend(sched.get(), t_h_nextn);
         GGML_ASSERT(backend_h != nullptr);
 
-        const uint32_t n_embd = hparams.n_embd_nextn();
+        const uint32_t n_embd = n_embd_nextn_rows();
         GGML_ASSERT(n_outputs*n_embd <= (int64_t) embd_nextn.size);
         ggml_backend_tensor_get_async(backend_h, t_h_nextn, embd_nextn.data, 0, n_outputs*n_embd*sizeof(float));
     }
@@ -3239,7 +3248,7 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
                 ggml_backend_t backend_h = ggml_backend_sched_get_tensor_backend(sched.get(), t_h_nextn);
                 GGML_ASSERT(backend_h != nullptr);
 
-                const uint32_t n_embd  = hparams.n_embd_nextn();
+                const uint32_t n_embd  = n_embd_nextn_rows();
                 float * embd_nextn_out = embd_nextn.data + offset*n_embd;
 
                 GGML_ASSERT((offset + n_rows)*n_embd <= (int64_t) embd_nextn.size);
@@ -3363,7 +3372,7 @@ uint32_t llama_context::output_reserve(int32_t n_outputs) {
     const auto n_vocab    = vocab.n_tokens();
     const auto n_embd     = hparams.n_embd;
     const auto n_embd_out   = hparams.n_embd_out();
-    const auto n_embd_nextn = hparams.n_embd_nextn();
+    const auto n_embd_nextn = n_embd_nextn_rows();
 
     bool has_logits     = !cparams.embeddings || graph_has_logits;
     bool has_embd       = cparams.embeddings;
@@ -3556,7 +3565,7 @@ void llama_context::output_reorder() {
     const uint64_t n_vocab     = model.vocab.n_tokens();
     const uint64_t n_embd      = model.hparams.n_embd;
     const uint64_t n_embd_out  = model.hparams.n_embd_out();
-    const uint64_t n_embd_nextn = model.hparams.n_embd_nextn();
+    const uint64_t n_embd_nextn = n_embd_nextn_rows();
 
     for (size_t s = 0; s < output_swaps.size(); ++s) {
         const uint64_t i0 = output_swaps[s].i0;

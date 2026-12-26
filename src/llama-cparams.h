@@ -80,7 +80,7 @@ struct llama_cparams {
     enum llama_context_type ctx_type;
 
     // pipeline stage (a64fx-pipe, PIPELINE-PLAN.md): this context runs layers [pipe_l0, pipe_l1) only. pipe_l0 > 0: the
-    // residual stream comes in as the batch's state embedding (n_embd_out per token); pipe_l1 < n_layer: it goes out as the
+    // residual stream comes in as the batch's state embedding (n_embd_pipe per token); pipe_l1 < n_layer: it goes out as the
     // unmasked nextn embedding and there is no head. Default 0 / -1: the whole model
     int32_t pipe_l0 = 0;
     int32_t pipe_l1 = -1;
