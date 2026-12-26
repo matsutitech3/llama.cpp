@@ -1777,8 +1777,11 @@ static bool sdot_eligible(const struct ggml_tensor * t) {
     } else if (t->type == GGML_TYPE_Q8_0) {
         // q8_0 is the int8-tile format already (fp16 scale per 32, int8 values): converted exactly (dsUI: the MTP head's q8_0
         // attention / hc weights ran on CPU_REPACK at 0.11-0.14 TOPS, ~2.3 ms per d2 step). GGML_SDOT_Q8=0: off
+        // ne[2] > 1: a matrix per output group (DeepSeek V4.x attn_output_a: 8 x [4096, 1024], s002: 105 ms per 1024 tokens on the
+        // generic code, 0.66 TOPS). GGML_SDOT_Q8_GRP=0: off
         static const bool on = !(getenv("GGML_SDOT_Q8") && atoi(getenv("GGML_SDOT_Q8")) == 0);
-        if (!on || t->ne[2] != 1) return false;
+        static const bool grp = !(getenv("GGML_SDOT_Q8_GRP") && atoi(getenv("GGML_SDOT_Q8_GRP")) == 0);
+        if (!on || (t->ne[2] != 1 && (!grp || t->ne[2] > 16))) return false;
     } else if (t->type == GGML_TYPE_Q4_G64) {
         static const bool on = !(getenv("GGML_SDOT_G64") && atoi(getenv("GGML_SDOT_G64")) == 0);
         if (!on || t->ne[0] % 64) return false;
@@ -1899,7 +1902,7 @@ static void sdot_convert(struct ggml_tensor * t, const void * data) {
                             continue;
                         }
                         if (t->type == GGML_TYPE_Q8_0) {   // exact: same scale, same int8 values
-                            const block_q8_0 * qb = (const block_q8_0 *) data + (size_t) row * nb;
+                            const block_q8_0 * qb = (const block_q8_0 *) data + (size_t) (e * M + row) * nb;
                             for (int64_t bk = 0; bk < nb; bk++) {
                                 uint16_t dbits; memcpy(&dbits, &qb[bk].d, 2);
                                 ws[(size_t) (rt * nb + bk) * 16 + r] = dbits;
@@ -2131,6 +2134,16 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             static const bool reg = [] { if (getenv("GGML_SDOT_STATS")) atexit([] { fprintf(stderr, "SDOT_STATS mul_mat calls: q4_0=%ld bf16=%ld q6_K=%ld\n", mm[0], mm[1], mm[2]); }); return true; }();
             (void) reg;
             if (op->op == GGML_OP_MUL_MAT) mm[op->src[0]->type == GGML_TYPE_BF16 ? 1 : op->src[0]->type == GGML_TYPE_Q6_K ? 2 : 0]++;
+        }
+        if (op->op == GGML_OP_MUL_MAT && op->src[0]->ne[2] > 1) {   // one matrix per group: a plain matmul after the other, on views
+            for (int64_t g = 0; g < op->src[0]->ne[2]; g++) {
+                struct ggml_tensor o = *op, w = *op->src[0], x = *op->src[1];
+                w.data = (char *) w.data + g * w.nb[2]; w.ne[2] = 1; x.data = (char *) x.data + g * x.nb[2]; x.ne[2] = 1;
+                o.data = (char *) o.data + g * o.nb[2]; o.ne[2] = 1; o.src[0] = &w; o.src[1] = &x;
+                mul_mat(params, &o);
+                if (x.ne[1] > 1) ggml_barrier(params->threadpool);   // the shared activation records are used again
+            }
+            return true;
         }
         if (op->op == GGML_OP_MUL_MAT) { mul_mat(params, op); return true; }
         if (op->op == GGML_OP_MUL_MAT_ID) { mul_mat_id(params, op); return true; }
@@ -2900,7 +2913,8 @@ class extra_buffer_type : ggml::cpu::extra_buffer_type {
         if (!w->buffer || w->buffer->buft != ggml_backend_cpu_sdot_buffer_type() || !sdot_eligible(w)) return false;
         if (op->src[1]->buffer && !ggml_backend_buft_is_host(op->src[1]->buffer->buft)) return false;
         if (op->src[1]->type != GGML_TYPE_F32 || op->src[1]->nb[0] != 4) return false;
-        if (op->op == GGML_OP_MUL_MAT) return ggml_n_dims(w) == 2 && ggml_is_contiguous(op);
+        if (op->op == GGML_OP_MUL_MAT) return ggml_is_contiguous(op) && (ggml_n_dims(w) == 2 ||
+            (ggml_n_dims(w) == 3 && w->type == GGML_TYPE_Q8_0 && op->src[1]->ne[2] == w->ne[2] && op->src[1]->ne[3] == 1));
         return ggml_n_dims(w) == 3 && op->src[2]->type == GGML_TYPE_I32;
     }
     ggml::cpu::tensor_traits * get_tensor_traits(const struct ggml_tensor * op) override {

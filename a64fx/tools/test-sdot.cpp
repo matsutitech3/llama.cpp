@@ -17,17 +17,18 @@ static float frand() { return std::uniform_real_distribution<float>(-1.f, 1.f)(r
 
 static bool g_bf16 = false, g_q6 = false, g_q8 = false, g_g64 = false, g_fp4 = false, g_bcast = false;   // g_bcast: MUL_MAT_ID input has one row per token (ne11 = 1), as gate/up do
 static int run(bool moe, int K, int M, int E, int n_used, int T, int nth) {
+    const bool grp = !moe && E > 1; const int NE = moe || grp ? E : 1;   // grp: MUL_MAT with a matrix per group, input rows interleaved (permuted view)
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
     ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
     if (!bs) { printf("sdot buffer type unavailable\n"); return 1; }
     const size_t mem = 1 << 20;
-    std::vector<float> wf((size_t) K * M * (moe ? E : 1)); for (auto & v : wf) v = frand();
+    std::vector<float> wf((size_t) K * M * NE); for (auto & v : wf) v = frand();
     const ggml_type WT = g_bf16 ? GGML_TYPE_BF16 : g_q6 ? GGML_TYPE_Q6_K : g_q8 ? GGML_TYPE_Q8_0 : g_fp4 ? GGML_TYPE_MXFP4 : g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
-    std::vector<uint8_t> wq(ggml_row_size(WT, K) * M * (moe ? E : 1));
+    std::vector<uint8_t> wq(ggml_row_size(WT, K) * M * NE);
     if (g_bf16) ggml_fp32_to_bf16_row(wf.data(), (ggml_bf16_t *) wq.data(), (int64_t) wf.size());
-    else ggml_quantize_chunk(WT, wf.data(), wq.data(), 0, (int64_t) M * (moe ? E : 1), K, nullptr);
+    else ggml_quantize_chunk(WT, wf.data(), wq.data(), 0, (int64_t) M * NE, K, nullptr);
     const int ne11 = moe ? (g_bcast ? 1 : n_used) : 1;
-    std::vector<float> xf((size_t) K * ne11 * T); for (auto & v : xf) v = frand() * 3.f;
+    std::vector<float> xf((size_t) K * ne11 * T * (grp ? E : 1)); for (auto & v : xf) v = frand() * 3.f;
     std::vector<int32_t> ids((size_t) n_used * T);
     for (int t = 0; t < T; t++) { // distinct experts per token
         std::vector<int> p(E); for (int i = 0; i < E; i++) p[i] = i; std::shuffle(p.begin(), p.end(), rng);
@@ -37,13 +38,13 @@ static int run(bool moe, int K, int M, int E, int n_used, int T, int nth) {
     for (int variant = 0; variant < 2; variant++) {
         ggml_init_params ip = { mem, nullptr, true };
         ggml_context * cw = ggml_init(ip), * ca = ggml_init(ip);
-        ggml_tensor * w = moe ? ggml_new_tensor_3d(cw, WT, K, M, E) : ggml_new_tensor_2d(cw, WT, K, M);
+        ggml_tensor * w = moe || grp ? ggml_new_tensor_3d(cw, WT, K, M, E) : ggml_new_tensor_2d(cw, WT, K, M);
         ggml_backend_buffer_t bw = variant ? ggml_backend_alloc_ctx_tensors_from_buft(cw, bs)
                                            : ggml_backend_alloc_ctx_tensors_from_buft(cw, ggml_backend_cpu_buffer_type());
         ggml_backend_tensor_set(w, wq.data(), 0, wq.size());
-        ggml_tensor * x = moe ? ggml_new_tensor_3d(ca, GGML_TYPE_F32, K, ne11, T) : ggml_new_tensor_2d(ca, GGML_TYPE_F32, K, T);
+        ggml_tensor * x = grp ? ggml_new_tensor_3d(ca, GGML_TYPE_F32, K, E, T) : moe ? ggml_new_tensor_3d(ca, GGML_TYPE_F32, K, ne11, T) : ggml_new_tensor_2d(ca, GGML_TYPE_F32, K, T);
         ggml_tensor * id = moe ? ggml_new_tensor_2d(ca, GGML_TYPE_I32, n_used, T) : nullptr;
-        ggml_tensor * o = moe ? ggml_mul_mat_id(ca, w, x, id) : ggml_mul_mat(ca, w, x);
+        ggml_tensor * o = moe ? ggml_mul_mat_id(ca, w, x, id) : ggml_mul_mat(ca, w, grp ? ggml_permute(ca, x, 0, 2, 1, 3) : x);
         ggml_cgraph * g = ggml_new_graph(ca); ggml_build_forward_expand(g, o);
         ggml_backend_buffer_t ba = ggml_backend_alloc_ctx_tensors(ca, be);
         ggml_backend_tensor_set(x, xf.data(), 0, xf.size() * 4);
@@ -509,6 +510,11 @@ int main() {
         g_g64 = false;
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
         return bad != 0;
+    }
+    if (getenv("SDOT_TEST_GRP_ONLY")) {   // q8_0, one matrix per group (DeepSeek V4.x attn_output_a)
+        g_q8 = true;
+        for (int nth : getenv("SDOT_TEST_QUICK") ? std::vector<int>{1, 4} : std::vector<int>{1, 4, 12, 48}) for (int T : {1, 2, 3, 5, 9, 40}) { bad += run(false, 256, 64, 4, 0, T, nth); bad += run(false, 512, 128, 8, 0, T, nth); if (nth > 4) bad += run(false, 4096, 1024, 8, 0, T, nth); }
+        g_q8 = false; printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0;
     }
     if (getenv("SDOT_TEST_FP4_ONLY")) {   // mxfp4 experts (table lookup, byte exponents): decode, few tokens, prefill
         g_q8 = true;   // few rows (24: NemoChonk decay / step matrices)
