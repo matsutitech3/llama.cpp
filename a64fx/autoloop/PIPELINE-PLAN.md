@@ -366,3 +366,9 @@ Default 2 / 4 / 5 / 8 / 16 tokens: 42 / 63 / 72 / 61 / 109. PK_MINT=4: 4 tokens 
 57.6, 16 tokens 105. KC, TG = 8, L2D 32 / 64: nothing. New defaults: MINT 4, L2 prefetch up to 24 tokens (sdot.cpp pk_pf_t). The bound for 8 tokens is about
 39 ms of compute at the prompt rate plus 17 ms to stream 15.7 GB once: 39 alone is not reachable. From 5 to 12 tokens the cost is nearly flat, so longer drafts are cheap.
 common/speculative.cpp: drafts pause when a round costs more per token than plain decoding (one sequence; LLAMA_SPEC_ADAPT=0 off). q168 mgG measures both.
+
+### q168 mgG: small-batch defaults and pausing drafts
+Muse, ms per pass of 4 / 5 / 8 / 12 tokens: 62 / 73 / 62 / 73 -> 52 / 50 / 58 / 72. Qwen4: unchanged or a little faster (5 tokens 37-38 -> 34; 512 tokens 558-573 both).
+Muse decode, tok/s (prose / code / text edit): no drafts 31.8 / 31.8 / 30.9; up to 7, always 29.4 / 45.0 / 72.8; up to 7, pausing 32.9 / 43.7 / 72.7;
+up to 11, always 24.5 / 36.0 / 67.1; up to 11, pausing 30.8 / 30.7 / 67.0. Recommended for this model: --spec-draft-n-max 7, pausing (default).
+Longer drafts do not pay: 11 is slower on every task (acceptance falls, and target and drafter both run 12 tokens).
