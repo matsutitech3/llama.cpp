@@ -389,3 +389,12 @@ Per 1024 tokens (3 layers): attention 10889 ms (92%), grouped q8 matrix 314, exp
 Cause: one shared key head of width 512 with 64 query heads is outside fa.cpp's shapes: generic loop, one query x key at a time.
 New: namespace mqa in fa.cpp (visible keys only, GEMM-like kernels; decode split over all threads), q8_0 with a matrix per group. In s003.
 dsBP rebuilds ~/llama-pipe so that p055 (14 nodes, waiting) runs with both.
+
+### s003 dsD3: the new attention and grouped q8 matrices (12-26 21:00)
+test-fa 109 OK, test-sdot groups 61 OK at 1-48 threads.
+3 layers, one node, 2k: prefill 85.9 -> 1257.4 tok/s, decode 53.0 -> 149.3 (6.70 ms). 6 layers, two nodes: 38.2 -> 854.4 (2k, too short to fill the pipeline),
+1304.8 at 32k; decode 27.0 -> 96.1 (10.41 ms), 83.9 at 32k. Attention per 1024 tokens (3 layers): 10889 -> 62 ms.
+Projection, 14 stages, one user: 6.70 + 12 x 3.71 + 1.2 = 52.5 ms, 19 tok/s without drafts; prefill about 1300 tok/s once the pipeline is full.
+A stage's 1024 tokens take ~680 ms at 32k: experts gate + up 58 + 15 wait per layer, down 24, attention 37 + 5-15 wait, q 16, output 12 + 11, shared expert 10.
+p055 waits (estimate 12-27 11:52); ~/llama-pipe was rebuilt at 20:55 with these kernels.
+s004 dsD4: key chunk 48-256 (12 threads' buffers overflowed the L2), token embedding mapped at load, decode-only profile.
