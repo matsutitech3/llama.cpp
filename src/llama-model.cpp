@@ -2271,6 +2271,15 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
     // the load read every model file through the page cache; on a node whose memory the weights nearly fill (FX700: 32 GB HBM),
     // kswapd then reclaims that cache for seconds into decode, on the cores of the node it reclaims, while the 48 pinned compute
     // threads spin at their syncs (dsSV: stalled decode runs were the ones with most kswapd scanning, 139-187 K pages vs 85-91 K).
+    // LLAMA_WARM_TOKEN_EMBD=1 (first pipeline stage): map every page of the token embedding now. Otherwise a token that was not used before
+    // costs a page fault to the file system in the middle of a step (s003: 1.2 ms per decoded token, 15 ms per 1024 of a prompt)
+    if (getenv("LLAMA_WARM_TOKEN_EMBD") && atoi(getenv("LLAMA_WARM_TOKEN_EMBD")) != 0 && tok_embd && tok_embd->data && tok_embd->buffer &&
+            ggml_backend_buffer_is_host(tok_embd->buffer)) {
+        const volatile char * p = (const volatile char *) tok_embd->data;
+        for (size_t o = 0; o < ggml_nbytes(tok_embd); o += 4096) {
+            (void) p[o];
+        }
+    }
     // Drop the files' clean pages now (mapped pages stay), then wait until kswapd stops scanning. LLAMA_DROP_FILE_CACHE=0: off;
     // LLAMA_RECLAIM_SETTLE_MS: longest wait (default 5000, 0 = no wait)
     if (!(getenv("LLAMA_DROP_FILE_CACHE") && atoi(getenv("LLAMA_DROP_FILE_CACHE")) == 0)) {

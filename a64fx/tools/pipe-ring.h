@@ -366,6 +366,7 @@ struct pipe_weights {
     // never repacked or copied, and not touched, so only page cache (reclaimable). PIPE_WEIGHTS=0: load everything, as before
     void apply(llama_model_params & mp, int l0, int l1) {
         if (getenv("PIPE_WEIGHTS") && atoi(getenv("PIPE_WEIGHTS")) == 0) return;
+        setenv("LLAMA_WARM_TOKEN_EMBD", l0 == 0 ? "1" : "0", 0);
         const bool last = l1 < 0;   // the output matrix is read by the last stage only
         if (last) l1 = getenv("LLAMA_PIPE_TRUNC") && atoi(getenv("LLAMA_PIPE_TRUNC")) > 0 ? atoi(getenv("LLAMA_PIPE_TRUNC")) : 1 << 30;
         std::string alt;
