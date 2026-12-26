@@ -381,3 +381,11 @@ The compressed KV of the source layers (2, 8, 14, 20) is not sent whole: every l
 Tiny random model (test-llama-archs -a deepseek41 -o): 2 to 6 stages, every cut, one and two sequences: logits / tokens identical to the whole model.
 Kernels: gate + up + SwiGLU as one node for mxfp4 (before: q4_0, q4_G64 only) and for the clamped SwiGLU; emulated tests OK.
 Queued: q169 (kernel test, 48 threads), p055 (first runs on 14 nodes: 2k, op profile, 32k, chat).
+
+### s002 dsD2: first DeepSeek layers on nodes (12-26 20:00)
+3 layers on one node: prefill 85.9 tok/s, decode 18.85 ms (53.0 tok/s); 6 layers on two nodes: 38.2 / 27.0. RssAnon 22.7 GB for 3 layers. The n-gram table
+was staged to the NVMe in 121 s (103 GiB). 16k did not finish in 900 s. Gate + up as one node: 53.0 vs 52.1 tok/s decode, prefill equal within noise.
+Per 1024 tokens (3 layers): attention 10889 ms (92%), grouped q8 matrix 314, experts 228, reads 102, all else 303. Per decoded token: attention 12.5 of 21 ms.
+Cause: one shared key head of width 512 with 64 query heads is outside fa.cpp's shapes: generic loop, one query x key at a time.
+New: namespace mqa in fa.cpp (visible keys only, GEMM-like kernels; decode split over all threads), q8_0 with a matrix per group. In s003.
+dsBP rebuilds ~/llama-pipe so that p055 (14 nodes, waiting) runs with both.
