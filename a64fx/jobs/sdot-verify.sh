@@ -2715,6 +2715,28 @@ dsD6)
 import json,sys; j=json.load(sys.stdin); m=j['choices'][0]['message']; t=j.get('timings',{}); print('== chat: %.0f prompt tok/s, %.1f tok/s, %d tokens' % (t.get('prompt_per_second',0), t.get('predicted_per_second',0), t.get('predicted_n',0))); print('   thinks:', (m.get('reasoning_content') or '')[:300].replace('\n',' ')); print('   answers:', (m.get('content') or '')[:500].replace('\n',' '))"; done
   else echo "== server not ready"; grep -vE "print_info|kv " $D/s.log | tail -n 15 | cut -c1-200 | sed 's/^/   /'; fi
   kill -INT $P; wait $P 2>/dev/null; rm -rf $D ;;
+dsD10)
+  # DeepSeek V4.1 Flash, 6 layers on two nodes: input rows quantized once per CMG, fused int8 gate + up (GGML_SDOT_CMGQ=0: as before), the time
+  # outside the graph (LLAMA_DECODE_PROF), profile and one step node by node                                                       ~25 min
+  MM=$(ls $HOME/models/deepseek41/*-00001-of-00008.gguf 2>/dev/null | head -n 1); [ -s "$MM" ] || { echo "no DeepSeek file"; exit 0; }
+  D=$HOME/dsd10-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"
+  cat docs/*.md docs/*/*.md README.md src/*.cpp 2>/dev/null | head -c 1600000 > $D/p.txt
+  printf '#!/bin/bash\ncase $SLURM_PROCID in 0) mkdir -p "$DS_STAGE" 2>/dev/null; export LLAMA_STAGE_DIR=$DS_STAGE;; *) unset LLAMA_STAGE_DIR;; esac\nexec "$@"\n' > $D/w.sh; chmod +x $D/w.sh; export DS_STAGE=$SD
+  one() { local lab=$1 n=$2 cuts=$3 tr=$4 np=$5 g=$6; shift 6; local t=$SECONDS
+    srun -K1 -N $n --ntasks-per-node=1 -l env LLAMA_PIPE_TRUNC=$tr GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_SEQS=1 "$@" timeout -s KILL 900 $D/w.sh $B/pipe-node $MM "$cuts" $np $g 48 1024 $D/p.txt > $D/o 2> $D/e; local rc=$?
+    echo "== $lab: exit $rc, $((SECONDS - t)) s in all; $(grep -m1 RESULT $D/o | sed 's/^.*groups: //' | cut -c1-200)"
+    grep -hE "STAGE [0-9]" $D/e | sed 's/^ *[0-9]*: /      /' | cut -c1-110 | sort -V
+    [ $rc = 0 ] || grep -E "assert|ASSERT|bort|rror|fail|missing|what\(\)|illed" $D/e | grep -v "slurmstepd" | cut -c1-220 | head -n 14 | sed 's/^/      /'; }
+  prof() { for g in "$@"; do echo "   -- stage $g"; grep "^ *$g: " $D/e | sed 's/^ *[0-9]*: //' | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{for(k=1;k<=n;k++) if (k==1||k==n){c=split(b[k],L,"\n"); for(j=1;j<=c&&j<=48;j++) if(L[j]!="") print "   " substr(L[j],1,150)}}'; done; }
+  hostp() { grep -h "LLAMA_DECODE_PROF" $D/e | sed 's/^ *\([0-9]*\): /   stage \1: /' | cut -c1-330 | sort; }
+  one "6 layers, 1k" 2 3 6 1024 300 LLAMA_N_RS_SEQ=7 LLAMA_DECODE_PROF=1; hostp
+  one "6 layers, 1k, GGML_SDOT_CMGQ=0" 2 3 6 1024 300 LLAMA_N_RS_SEQ=7 LLAMA_DECODE_PROF=1 GGML_SDOT_CMGQ=0; hostp
+  one "6 layers, 1k, again" 2 3 6 1024 300 LLAMA_N_RS_SEQ=7
+  one "6 layers, 1k, decode profile" 2 3 6 1024 200 LLAMA_N_RS_SEQ=7 GGML_OP_PROF=200 GGML_OP_PROF_SKIP=20
+  for g in 0 1; do echo "   -- stage $g"; grep "^ *$g: " $D/e | sed 's/^ *[0-9]*: //' | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 50 | cut -c1-135 | sed 's/^/   /'; done
+  one "6 layers, 1k, one step node by node" 2 3 6 1024 100 LLAMA_N_RS_SEQ=7 GGML_NODE_TRACE=40 GGML_NODE_TRACE_MIN=100
+  for g in 0 1; do echo "   -- stage $g"; grep "^ *$g: " $D/e | sed 's/^ *[0-9]*: //' | awk '/=== GGML_NODE_TRACE/{f=1} f' | head -n 640 | cut -c1-120 | sed 's/^/   /'; done
+  rm -rf $D ;;
 dsD9)
   # DeepSeek V4.1 Flash, 6 layers on two nodes: where a decode step goes, decode graphs only (OP_PROF_SKIP), one graph node by node, and what the
   # snapshots for taking drafts back cost (LLAMA_N_RS_SEQ=7)                                                                       ~25 min
