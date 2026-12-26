@@ -10783,6 +10783,10 @@ static void ggml_compute_forward_ssm_conv_t(
 void ggml_compute_forward_ssm_conv(
         const ggml_compute_params * params,
         ggml_tensor * dst) {
+    if (!params->use_ref && ggml_ssm_conv_sve_eligible(dst)) {
+        ggml_ssm_conv_sve_compute(params, dst);
+        return;
+    }
     switch (dst->src[0]->type) {
         case GGML_TYPE_F32:
             {

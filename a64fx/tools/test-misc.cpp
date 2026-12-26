@@ -48,6 +48,19 @@ int main() {
         cks += sum_bits(r);
         ggml_free(c);
     }
+    // SSM_CONV, many tokens (channels and tokens that are not multiples of 16 too), two sequences
+    for (int nth : {1, 7, 8}) for (int C : {16, 100, 16 * 40 + 5}) for (int T : {16, 40, 131}) for (int nc : {2, 4}) {
+        ggml_init_params ip = { 64 << 20, nullptr, false }; ggml_context * c = ggml_init(ip); std::mt19937 r(C + T);
+        std::uniform_real_distribution<float> u(-1, 1); const int S = 2;
+        ggml_tensor * x = ggml_new_tensor_3d(c, GGML_TYPE_F32, nc - 1 + T, C, S), * h = ggml_new_tensor_2d(c, GGML_TYPE_F32, nc, C);
+        for (int64_t i = 0; i < ggml_nelements(x); i++) ((float *) x->data)[i] = u(r);
+        for (int64_t i = 0; i < ggml_nelements(h); i++) ((float *) h->data)[i] = u(r);
+        ggml_tensor * o = ggml_ssm_conv(c, x, h); ggml_cgraph * gr = ggml_new_graph(c); ggml_build_forward_expand(gr, o); ggml_graph_compute_with_ctx(c, gr, nth);
+        double mx = 0; for (int q = 0; q < S; q++) for (int t = 0; t < T; t++) for (int j = 0; j < C; j++) {
+            double s = 0; for (int k = 0; k < nc; k++) s += (double) ((float *) x->data)[((size_t) q * C + j) * (nc - 1 + T) + t + k] * ((float *) h->data)[j * nc + k];
+            mx = std::max(mx, std::fabs(((float *) o->data)[((size_t) q * T + t) * C + j] - s)); }
+        char w[64]; snprintf(w, sizeof w, "ssm_conv C=%d T=%d nc=%d nth=%d", C, T, nc, nth); check(w, mx, 1e-6); ggml_free(c);
+    }
     // tanh (small and large arguments) and MUL_MAT with a tiny weight matrix (residual-stream mixes)
     for (int n : ns) for (int nth : {1, 4}) for (float hi : {0.7f, 30.f}) {
         ggml_init_params ip = { 64 << 20, nullptr, false }; ggml_context * c = ggml_init(ip);

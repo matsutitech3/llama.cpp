@@ -285,3 +285,17 @@ and go, with and without drafts, so it is not the draft code alone. Not explaine
 - `build-cann.yml` has no active job upstream, so GitHub reported a failed run (and an e-mail) for every push to any branch. Disabled in the fork's Actions
   settings; the file is unchanged, so upstream merges stay clean. Back on: `gh workflow enable build-cann.yml`.
 - Old Qwen4 copies (HF original, UD-Q4_K_S, both Q4_0 files) were deleted from ~/models: parts that name the Q4_0 baseline (`$Q40`) no longer run.
+
+### p050 dsM2: Mistral 5 Nano after SVE tanh, stream mixes and 24-row matrices (4 nodes, one user; p048 before)
+| | p048 | p050 |
+|---|---|---|
+| prefill 2k / 32k, tok/s | 138.3 / 287.8 | 465.8 / 766.2 |
+| decode 2k / 32k, tok/s | 18.6 / 16.7 | 36.2 / 29.8 |
+| decode 2k, rollback mode without drafts | - | 33.5 |
+| decode 2k with the MTP head | - | 53.0 (77% of 127 drafts right, 2.6 ms per draft, all 129 tokens equal) |
+Stage 1 profile, prefill of 2 ubatches (thread 0, with waits): experts 415 ms, delta-net 175, SSM_CONV 158, router 136, CONCAT 56, q8 matrices about 450.
+Next (p052 dsM3): delta-net skips the 64 of 128 state rows whose values are padding, SVE SSM_CONV, router in K blocks.
+
+### p051 dsP5j: 64k decode traced, fx04-07
+Three runs each: 66.6 / 66.6 / 66.9 tok/s without drafts, 104.0 / 103.3 / 103.4 with the MTP head; no slow step on any stage. The slow runs of p047 (no drafts,
+47) and p049 (MTP, 13) were both on nodes among fx24-28, where other runs of the same jobs were fast: it comes and goes, cause not found.

@@ -42,6 +42,8 @@ static int run(int K, int M, int T, int nth) {
 }
 int main() {
     int bad = 0;
+    for (int nth : {1, 7, 8}) { bad += run(3072, 512, 38, nth); bad += run(2560, 37, 20, nth); }   // K in blocks
+    if (getenv("F32GEMM_QUICK")) { printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0; }
     for (int nth : {1, 7, 48}) { bad += run(2048, 256, 37, nth); bad += run(512, 64, 33, nth); bad += run(256, 32, 20, nth); }
     if (getenv("F32GEMM_BENCH")) run(2048, 256, 1024, 48);
     printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);

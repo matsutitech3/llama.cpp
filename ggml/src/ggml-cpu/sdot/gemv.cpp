@@ -12,6 +12,8 @@ bool ggml_f32_gemv_eligible(const struct ggml_tensor *) { return false; }
 void ggml_f32_gemv_compute(const struct ggml_compute_params *, struct ggml_tensor *) {}
 bool ggml_f32_gemm_eligible(const struct ggml_tensor *) { return false; }
 void ggml_f32_gemm_compute(const struct ggml_compute_params *, struct ggml_tensor *) {}
+bool ggml_ssm_conv_sve_eligible(const struct ggml_tensor *) { return false; }
+void ggml_ssm_conv_sve_compute(const struct ggml_compute_params *, struct ggml_tensor *) {}
 void ggml_moe_sum_compute(const struct ggml_compute_params *, const struct ggml_tensor *, struct ggml_tensor *) {}
 void ggml_moe_topk_f32(const float * p, int n, int k, int32_t * ids) {
     float t[1024]; for (int i = 0; i < n; i++) t[i] = p[i];
@@ -162,7 +164,7 @@ bool ggml_f32_gemm_eligible(const struct ggml_tensor * dst) {
 
 // 4 rows x 6 tokens of dot products over K (multiple of 16): 24 vector accumulators (named: arrays of SVE vectors end up in
 // memory), 4 weight + 1 activation vector live, reduced once at the end
-static inline void gemm_4x6(const float * const * w, const float * const * x, int K, float * out, size_t os) {
+static inline void gemm_4x6(const float * const * w, const float * const * x, int K, float * out, size_t os, bool add) {
     const svbool_t pg = svptrue_b32();
     const float * w0 = w[0], * w1 = w[1], * w2 = w[2], * w3 = w[3];
     v_f32 a00 = svdup_n_f32(0), a01 = a00, a02 = a00, a03 = a00, a04 = a00, a05 = a00;
@@ -177,14 +179,14 @@ static inline void gemm_4x6(const float * const * w, const float * const * x, in
         G4(0) G4(1) G4(2) G4(3) G4(4) G4(5)
 #undef G4
     }
-#define S4(U) { float * o = out + U * os; o[0] = svaddv_f32(pg, a0##U); o[1] = svaddv_f32(pg, a1##U); \
-        o[2] = svaddv_f32(pg, a2##U); o[3] = svaddv_f32(pg, a3##U); }
+#define S4(U) { float * o = out + U * os; if (!add) o[0] = o[1] = o[2] = o[3] = 0.0f; o[0] += svaddv_f32(pg, a0##U); o[1] += svaddv_f32(pg, a1##U); \
+        o[2] += svaddv_f32(pg, a2##U); o[3] += svaddv_f32(pg, a3##U); }
     S4(0) S4(1) S4(2) S4(3) S4(4) S4(5)
 #undef S4
 }
 
 // edges: up to 4 rows x 1 token, or 1 row x 6 tokens
-static inline void gemm_rx1(const float * const * w, int R, const float * x, int K, float * out) {
+static inline void gemm_rx1(const float * const * w, int R, const float * x, int K, float * out, bool add) {
     const svbool_t pg = svptrue_b32();
     v_f32 a0 = svdup_n_f32(0), a1 = a0, a2 = a0, a3 = a0;
     for (int k = 0; k < K; k += 16) {
@@ -194,12 +196,13 @@ static inline void gemm_rx1(const float * const * w, int R, const float * x, int
         if (R > 2) a2 = svmla_f32_x(pg, a2, svld1_f32(pg, w[2] + k), xv);
         if (R > 3) a3 = svmla_f32_x(pg, a3, svld1_f32(pg, w[3] + k), xv);
     }
-    out[0] = svaddv_f32(pg, a0);
-    if (R > 1) out[1] = svaddv_f32(pg, a1);
-    if (R > 2) out[2] = svaddv_f32(pg, a2);
-    if (R > 3) out[3] = svaddv_f32(pg, a3);
+    if (!add) for (int r = 0; r < R; r++) out[r] = 0.0f;
+    out[0] += svaddv_f32(pg, a0);
+    if (R > 1) out[1] += svaddv_f32(pg, a1);
+    if (R > 2) out[2] += svaddv_f32(pg, a2);
+    if (R > 3) out[3] += svaddv_f32(pg, a3);
 }
-static inline void gemm_1x6(const float * w0, const float * const * x, int K, float * out, size_t os) {
+static inline void gemm_1x6(const float * w0, const float * const * x, int K, float * out, size_t os, bool add) {
     const svbool_t pg = svptrue_b32();
     v_f32 a0 = svdup_n_f32(0), a1 = a0, a2 = a0, a3 = a0, a4 = a0, a5 = a0;
     for (int k = 0; k < K; k += 16) {
@@ -208,18 +211,19 @@ static inline void gemm_1x6(const float * w0, const float * const * x, int K, fl
         a2 = svmla_f32_x(pg, a2, v, svld1_f32(pg, x[2] + k)); a3 = svmla_f32_x(pg, a3, v, svld1_f32(pg, x[3] + k));
         a4 = svmla_f32_x(pg, a4, v, svld1_f32(pg, x[4] + k)); a5 = svmla_f32_x(pg, a5, v, svld1_f32(pg, x[5] + k));
     }
-    out[0] = svaddv_f32(pg, a0); out[os] = svaddv_f32(pg, a1); out[2 * os] = svaddv_f32(pg, a2);
-    out[3 * os] = svaddv_f32(pg, a3); out[4 * os] = svaddv_f32(pg, a4); out[5 * os] = svaddv_f32(pg, a5);
+    if (!add) for (int u = 0; u < 6; u++) out[u * os] = 0.0f;
+    out[0] += svaddv_f32(pg, a0); out[os] += svaddv_f32(pg, a1); out[2 * os] += svaddv_f32(pg, a2);
+    out[3 * os] += svaddv_f32(pg, a3); out[4 * os] += svaddv_f32(pg, a4); out[5 * os] += svaddv_f32(pg, a5);
 }
 
-static void gemm_rows(const float * const * w, int R, const float * xb, size_t xs, int64_t t0, int64_t t1, int K, float * d, size_t ds) {
+static void gemm_rows(const float * const * w, int R, const float * xb, size_t xs, int64_t t0, int64_t t1, int K, float * d, size_t ds, bool add = false) {
     int64_t t = t0;
     for (; t + 6 <= t1; t += 6) {
         const float * x[6]; for (int u = 0; u < 6; u++) x[u] = xb + (t + u) * xs;
-        if (R == 4) gemm_4x6(w, x, K, d + t * ds, ds);
-        else for (int r = 0; r < R; r++) gemm_1x6(w[r], x, K, d + t * ds + r, ds);
+        if (R == 4) gemm_4x6(w, x, K, d + t * ds, ds, add);
+        else for (int r = 0; r < R; r++) gemm_1x6(w[r], x, K, d + t * ds + r, ds, add);
     }
-    for (; t < t1; t++) gemm_rx1(w, R, xb + t * xs, K, d + t * ds);
+    for (; t < t1; t++) gemm_rx1(w, R, xb + t * xs, K, d + t * ds, add);
 }
 
 
@@ -319,6 +323,20 @@ void ggml_f32_gemm_compute(const struct ggml_compute_params * params, struct ggm
     const float * xb = (const float *) b->data;
     const size_t xs = b->nb[1] / 4, ds = dst->nb[1] / 4;
     float * d = (float *) dst->data;
+    // K > 2048: a 4 x 6 tile no longer fits L1 (NemoChonk's router, K = 3072: 120 KB, 0.4 TFLOPS): K in blocks of 1024, 6 tokens (24 KB)
+    // kept in L1 over all rows of the thread. GGML_F32GEMM_KB=0: off
+    static const int kb_max = getenv("GGML_F32GEMM_KB") ? atoi(getenv("GGML_F32GEMM_KB")) / 16 * 16 : 1024;
+    if (kb_max > 0 && K > 2048) {
+        for (int k0 = 0; k0 < K; k0 += kb_max) {
+            const int kn = std::min(kb_max, K - k0);
+            for (int64_t t = t0; t < t1; t += 6) for (int64_t q = r0; q < r1; q += 4) {
+                const int R = (int) std::min<int64_t>(4, r1 - q);
+                const float * w[4]; for (int i = 0; i < R; i++) w[i] = (const float *) ((const char *) a->data + (q + i) * a->nb[1]) + k0;
+                gemm_rows(w, R, xb + k0, xs, t, std::min(t + 6, t1), kn, d + q, ds, k0 > 0);
+            }
+        }
+        return;
+    }
     int64_t r = r0;
     for (; r + 4 <= r1; r += 4) {
         const float * w[4]; for (int i = 0; i < 4; i++) w[i] = (const float *) ((const char *) a->data + (r + i) * a->nb[1]);
@@ -327,6 +345,66 @@ void ggml_f32_gemm_compute(const struct ggml_compute_params * params, struct ggm
     for (; r < r1; r++) {
         const float * w[1] = { (const float *) ((const char *) a->data + r * a->nb[1]) };
         gemm_rows(w, 1, xb, xs, t0, t1, K, d + r, ds);
+    }
+}
+
+// ---------------------------------------------------------------- SSM_CONV, many tokens: src {nc - 1 + T, channels, seqs}, dst {channels, T, seqs}
+// The generic loop walks the channels for each token, one 4 KB row of src apart per value (NemoChonk, 16896 channels: 9.9 ms per 1024
+// tokens). Here 16 channels x 16 tokens at a time: windows as vectors along the tokens, then a 16 x 16 transpose; four such blocks
+// side by side fill whole 256-byte lines of dst.   GGML_SSM_CONV_SVE=0: off
+bool ggml_ssm_conv_sve_eligible(const struct ggml_tensor * dst) {
+    static const bool on = getenv("GGML_SSM_CONV_SVE") ? atoi(getenv("GGML_SSM_CONV_SVE")) != 0 : true;
+    const ggml_tensor * s = dst->src[0], * w = dst->src[1];
+    return on && dst->ne[1] >= 16 && s->type == GGML_TYPE_F32 && w->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 &&
+           s->nb[0] == 4 && w->nb[0] == 4 && dst->nb[0] == 4 && s->ne[0] == w->ne[0] - 1 + dst->ne[1] && s->ne[1] == dst->ne[0];
+}
+static inline void transpose16(const float * in, float * out, size_t os) {   // in[16][16] -> out[t * os + c]
+    const svbool_t pg = svptrue_b32();
+    v_f32 a0 = svld1_f32(pg, in), a1 = svld1_f32(pg, in + 16), a2 = svld1_f32(pg, in + 32), a3 = svld1_f32(pg, in + 48);
+    v_f32 a4 = svld1_f32(pg, in + 64), a5 = svld1_f32(pg, in + 80), a6 = svld1_f32(pg, in + 96), a7 = svld1_f32(pg, in + 112);
+    v_f32 a8 = svld1_f32(pg, in + 128), a9 = svld1_f32(pg, in + 144), aa = svld1_f32(pg, in + 160), ab = svld1_f32(pg, in + 176);
+    v_f32 ac = svld1_f32(pg, in + 192), ad = svld1_f32(pg, in + 208), ae = svld1_f32(pg, in + 224), af = svld1_f32(pg, in + 240);
+#define ZP(x, y) { const v_f32 l = svzip1_f32(x, y), h = svzip2_f32(x, y); x = l; y = h; }
+    // four rounds of a perfect shuffle of row i with row i + 8 transpose 16 x 16
+#define ROUND ZP(a0, a8) ZP(a1, a9) ZP(a2, aa) ZP(a3, ab) ZP(a4, ac) ZP(a5, ad) ZP(a6, ae) ZP(a7, af) \
+    { const v_f32 b0 = a0, b1 = a8, b2 = a1, b3 = a9, b4 = a2, b5 = aa, b6 = a3, b7 = ab, b8 = a4, b9 = ac, ba = a5, bb = ad, bc = a6, bd = ae, be = a7, bf = af; \
+      a0 = b0; a1 = b1; a2 = b2; a3 = b3; a4 = b4; a5 = b5; a6 = b6; a7 = b7; a8 = b8; a9 = b9; aa = ba; ab = bb; ac = bc; ad = bd; ae = be; af = bf; }
+    ROUND ROUND ROUND ROUND
+#undef ROUND
+#undef ZP
+    svst1_f32(pg, out, a0); svst1_f32(pg, out + os, a1); svst1_f32(pg, out + 2 * os, a2); svst1_f32(pg, out + 3 * os, a3);
+    svst1_f32(pg, out + 4 * os, a4); svst1_f32(pg, out + 5 * os, a5); svst1_f32(pg, out + 6 * os, a6); svst1_f32(pg, out + 7 * os, a7);
+    svst1_f32(pg, out + 8 * os, a8); svst1_f32(pg, out + 9 * os, a9); svst1_f32(pg, out + 10 * os, aa); svst1_f32(pg, out + 11 * os, ab);
+    svst1_f32(pg, out + 12 * os, ac); svst1_f32(pg, out + 13 * os, ad); svst1_f32(pg, out + 14 * os, ae); svst1_f32(pg, out + 15 * os, af);
+}
+void ggml_ssm_conv_sve_compute(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
+    const ggml_tensor * s = dst->src[0], * w = dst->src[1];
+    const int nc = (int) w->ne[0];
+    const int64_t C = dst->ne[0], T = dst->ne[1];
+    const int nth = params->nth, ith = params->ith;
+    const int64_t nb = (C + 15) / 16, c0 = std::min(C, nb * ith / nth * 16), c1 = std::min(C, nb * (ith + 1) / nth * 16);
+    const size_t os = dst->nb[1] / 4;
+    alignas(256) float tmp[16 * 16];
+    for (int64_t q = 0; q < dst->ne[2]; q++) {
+        const char * sq = (const char *) s->data + q * s->nb[2];
+        float * dq = (float *) ((char *) dst->data + q * dst->nb[2]);
+        for (int64_t cc = c0; cc < c1; cc += 64) for (int64_t t = 0; t < T; t += 16) {
+            const int tn = (int) std::min<int64_t>(16, T - t);
+            const svbool_t pg = svwhilelt_b32_s32(0, tn);
+            for (int64_t cb = cc; cb < std::min(cc + 64, c1); cb += 16) {
+                const int cn = (int) std::min<int64_t>(16, c1 - cb);
+                for (int j = 0; j < cn; j++) {
+                    const float * x = (const float *) (sq + (cb + j) * s->nb[1]) + t;
+                    const float * h = (const float *) ((const char *) w->data + (cb + j) * w->nb[1]);
+                    if (t % 64 == 0) __builtin_prefetch(x + 128);
+                    v_f32 a = svmul_n_f32_z(pg, svld1_f32(pg, x), h[0]);
+                    for (int k = 1; k < nc; k++) a = svmla_n_f32_m(pg, a, svld1_f32(pg, x + k), h[k]);
+                    svst1_f32(svptrue_b32(), tmp + j * 16, a);
+                }
+                if (cn == 16 && tn == 16) transpose16(tmp, dq + t * os + cb, os);
+                else for (int u = 0; u < tn; u++) for (int j = 0; j < cn; j++) dq[(t + u) * os + cb + j] = tmp[j * 16 + u];
+            }
+        }
     }
 }
 
