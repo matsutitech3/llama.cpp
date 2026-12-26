@@ -1,0 +1,13 @@
+== node fx19.cloud.r-ccs.riken.jp part dsFP commit 458a051ac loop: q169 mxfp4 fused step on a node, p055 DeepSeek V4.1 Flash on 14 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx19-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-18_23:36:01 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-19_01:18:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-30032ee6-770a8b080-6b255cb8-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 674740 s ago)
+== stage: untimed load took 44 s
+== test-sdot mxfp4: exit 0, 225 lines OK, 0 failed, 56 of them the fused step; ALL OK
+clamp 10 [mxfp4] MUL_MAT_ID GLU K=1024 M=256 E=16 used=8 nth=48  rel_rms_err=4.56e-04  OK
+clamp 10 [mxfp4] MUL_MAT_ID GLU K=512 M=64 E=8 used=4 nth=48  rel_rms_err=3.62e-04  OK
+clamp 10 [mxfp4] [ne11=1] MUL_MAT_ID GLU K=1024 M=256 E=16 used=8 nth=48  rel_rms_err=3.76e-04  OK
+clamp 10 [mxfp4] [ne11=1] MUL_MAT_ID GLU K=512 M=64 E=8 used=4 nth=48  rel_rms_err=3.51e-04  OK
+== done
