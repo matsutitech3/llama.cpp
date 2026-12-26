@@ -96,6 +96,20 @@ static void ggml_compute_forward_dup_flt(
         return;
     }
 
+    // case: conversion of [n, 1, m] into a contiguous tensor: one row per i02, so the split over i01 left everything to thread 0 (s009: 512 gathered
+    // keys of DeepSeek V4.1, 92 us per stage and step)
+    if constexpr (!std::is_same_v<dst_t, src_t>) {
+        if (ne01 == 1 && ne02 > 1 && nb00 == sizeof(src_t) && ggml_is_contiguous(dst)) {
+            const int64_t rows = ne02 * ne03, r0 = rows * ith / nth, r1 = rows * (ith + 1) / nth;
+            for (int64_t r = r0; r < r1; r++) {
+                const src_t * sp = (const src_t *) ((const char *) src0->data + (r % ne02)*nb02 + (r / ne02)*nb03);
+                dst_t * dp = (dst_t *) dst->data + r*ne00;
+                for (int64_t i = 0; i < ne00; i++) dp[i] = type_conversion_table<dst_t>::from_f32(type_conversion_table<src_t>::to_f32(sp[i]));
+            }
+            return;
+        }
+    }
+
     // case: dst tensor is contiguous
     if (ggml_is_contiguous(dst)) {
         if (nb00 == sizeof(src_t)) {
@@ -6913,7 +6927,7 @@ static void ggml_compute_forward_rope_flt(
                     struct rope_memo { bool ok = false; int64_t p[4]; float k[7]; const float * ff; int64_t ne0; int mode; int sec[4]; std::vector<float> c; };
                     static thread_local rope_memo memo[4];
                     static thread_local int memo_nx = 0;
-                    rope_memo * hit = nullptr;
+                    rope_memo * hit = nullptr; bool flip = false;
                     int64_t pk[4] = { pos[i2], 0, 0, 0 };
                     if (mrope_used) { pk[1] = pos[i2 + ne2]; pk[2] = pos[i2 + ne2 * 2]; pk[3] = pos[i2 + ne2 * 3]; }
                     const float kk[7] = { freq_scale, ext_factor, attn_factor, sin_sign, theta_scale, corr_dims[0], corr_dims[1] };
@@ -6921,11 +6935,13 @@ static void ggml_compute_forward_rope_flt(
                     if (use_memo) {
                         for (auto & e : memo) {
                             if (e.ok && e.ne0 == ne0 && e.mode == mode && e.ff == freq_factors && !memcmp(e.p, pk, sizeof pk) &&
-                                !memcmp(e.k, kk, sizeof kk) && !memcmp(e.sec, sections, sizeof e.sec)) { hit = &e; break; }
+                                !memcmp(e.k, kk, 3 * sizeof(float)) && !memcmp(e.k + 4, kk + 4, 3 * sizeof(float)) &&
+                                !memcmp(e.sec, sections, sizeof e.sec) && (e.k[3] == sin_sign || !mrope_used)) { hit = &e; flip = e.k[3] != sin_sign; if (!flip) break; }
                         }
                     }
                     if (hit) {
                         memcpy(cache, hit->c.data(), sizeof(float) * (size_t) ne0);
+                        if (flip) for (int64_t i = 1; i < ne0; i += 2) cache[i] = -cache[i];   // the way back is the same table with the sines negated
                         last_i2 = i2;
                     } else if (!mrope_used) {
                         const int64_t p = pos[i2];
