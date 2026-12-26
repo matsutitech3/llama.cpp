@@ -2612,6 +2612,31 @@ dsP4p|dsP4q)
     up g1 && timeout -s KILL 500 python3 $PT bench http://$H1:18080 $D/text 2048 $US | sed "s/^/   g1: /"; down g1
   fi
   rm -rf $D ;;
+dsD1)
+  # DeepSeek V4.1 Flash (292B, native mxfp4 experts), first runs: 14 nodes, 3 layers each (the last stage 1); one user at 2k, op profiles
+  # of three kinds of stage, 32k, then a chat through llama-server. The n-gram table (110 GB) goes to the NVMe of the two stages
+  # whose layers read it (layers 1 and 14: stages 0 and 4)                                                                ~45 min
+  MM=$(ls $HOME/models/deepseek41/*-00001-of-00008.gguf 2>/dev/null | head -n 1); [ -s "$MM" ] || { echo "no DeepSeek file"; exit 0; }
+  D=$HOME/dsd1-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}; echo "   hosts $H"; CUTS=3,6,9,12,15,18,21,24,27,30,33,36,39
+  cat docs/*.md docs/*/*.md README.md src/*.cpp 2>/dev/null | head -c 1600000 > $D/p.txt
+  printf '#!/bin/bash\ncase $SLURM_PROCID in 0|4) mkdir -p "$DS_STAGE" 2>/dev/null; export LLAMA_STAGE_DIR=$DS_STAGE;; *) unset LLAMA_STAGE_DIR;; esac\nexec "$@"\n' > $D/w.sh; chmod +x $D/w.sh; export DS_STAGE=$SD
+  one() { local lab=$1 np=$2 g=$3; shift 3; local t=$SECONDS
+    srun -K1 -N 14 --ntasks-per-node=1 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_SEQS=1 "$@" timeout -s KILL 1200 $D/w.sh $B/pipe-node $MM $CUTS $np $g 48 1024 $D/p.txt > $D/o 2> $D/e; local rc=$?
+    echo "== $lab: exit $rc, $((SECONDS - t)) s in all; $(grep -m1 RESULT $D/o | sed 's/^.*groups: //' | cut -c1-200)"
+    grep -hE "STAGE [0-9]" $D/e | sed 's/^ *[0-9]*: /      /' | cut -c1-110 | sort -V
+    [ $rc = 0 ] || grep -E "assert|ASSERT|bort|rror|fail|missing|what\(\)|illed" $D/e | grep -v "slurmstepd" | cut -c1-220 | head -n 14 | sed 's/^/      /'; }
+  prof() { for g in "$@"; do echo "   -- stage $g"; grep "^ *$g: " $D/e | sed 's/^ *[0-9]*: //' | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{for(k=1;k<=n;k++) if (k==1||k==n){c=split(b[k],L,"\n"); for(j=1;j<=c&&j<=44;j++) if(L[j]!="") print "   " substr(L[j],1,150)}}'; done; }
+  one "2k" 2048 64; grep -hE "MEM stage|LLAMA_STAGE" $D/e | cut -c1-170 | sort -V | sed 's/^/   /'
+  one "2k, op profile" 2048 32 GGML_OP_PROF=2; prof 0 1 9
+  one "32k" 32768 64
+  A="-m $MM -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mmap -c 16384 -b 1024 -ub 1024 -np 1 --jinja --host 127.0.0.1 --port 18090"
+  srun --overlap -K -N 14 --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=$CUTS $D/w.sh $B/bin/llama-server $A > $D/s.log 2>&1 & P=$!
+  ok=0; for i in $(seq 700); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:18090/health)" = 200 ] && { ok=1; break; }; kill -0 $P 2>/dev/null || break; sleep 1; done
+  if [ $ok = 1 ]; then for q in "What is the capital of Japan, and what is it known for? Answer in two sentences." "Write a Python function that returns the n-th Fibonacci number."; do
+    curl --noproxy '*' -s -m 400 http://127.0.0.1:18090/v1/chat/completions -H 'Content-Type: application/json' -d "$(python3 -c 'import json,sys; print(json.dumps(dict(messages=[dict(role="user",content=sys.argv[1])],max_tokens=300,temperature=0)))' "$q")" | python3 -c "
+import json,sys; j=json.load(sys.stdin); m=j['choices'][0]['message']; t=j.get('timings',{}); print('== chat: %.0f prompt tok/s, %.1f tok/s, %d tokens' % (t.get('prompt_per_second',0), t.get('predicted_per_second',0), t.get('predicted_n',0))); print('   thinks:', (m.get('reasoning_content') or '')[:300].replace('\n',' ')); print('   answers:', (m.get('content') or '')[:500].replace('\n',' '))"; done
+  else echo "== server not ready"; grep -vE "print_info|kv " $D/s.log | tail -n 15 | cut -c1-200 | sed 's/^/   /'; fi
+  kill -INT $P; wait $P 2>/dev/null; rm -rf $D ;;
 dsM5)
   # Mistral 5 Nano: LI-GEMM indexer and split RMS_NORM, new / old / new at 32k (p053: 820 / 34.2 tok/s), 64k, MTP head at 32k    ~20 min
   MM=$HOME/models/nemochonk/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; MH=$HOME/models/nemochonk/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf

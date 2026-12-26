@@ -366,12 +366,13 @@ struct pipe_weights {
     // never repacked or copied, and not touched, so only page cache (reclaimable). PIPE_WEIGHTS=0: load everything, as before
     void apply(llama_model_params & mp, int l0, int l1) {
         if (getenv("PIPE_WEIGHTS") && atoi(getenv("PIPE_WEIGHTS")) == 0) return;
-        if (l1 < 0) l1 = 1 << 30;
+        const bool last = l1 < 0;   // the output matrix is read by the last stage only
+        if (last) l1 = 1 << 30;
         std::string alt;
         for (int il = 0; il < 64; il++) if (il < l0 || il >= l1) { if (!alt.empty()) alt += "|"; alt += std::to_string(il); }
         ggml_backend_dev_t cpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
         if (!alt.empty() && cpu) {
-            skip_pat = "!^blk\\.(" + alt + ")\\.";
+            skip_pat = "!^(blk\\.(" + alt + ")\\." + (last ? ")" : "|output\\.weight$)");
             ov.push_back({ skip_pat.c_str(), ggml_backend_dev_buffer_type(cpu) });
             ov.push_back({ nullptr, nullptr });
             mp.tensor_buft_overrides = ov.data();

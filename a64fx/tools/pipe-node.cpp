@@ -52,7 +52,7 @@ int main(int argc, char ** argv) {
         int n = llama_tokenize(vocab, text.c_str(), (int) text.size(), prompt.data(), (int) prompt.size(), true, false);
         prompt.resize(std::max(0, std::min(n, n_prompt)));
     }
-    if ((int) prompt.size() < n_prompt) { srand(1234); while ((int) prompt.size() < n_prompt) prompt.push_back(1000 + rand() % (n_vocab - 2000)); }
+    if ((int) prompt.size() < n_prompt) { srand(1234); while ((int) prompt.size() < n_prompt) prompt.push_back(n_vocab > 4000 ? 1000 + rand() % (n_vocab - 2000) : rand() % n_vocab); }
 
     llama_context_params cp = llama_context_default_params();
     // PIPE_SEQS=P: P sequences, each with its own prompt (the file's tokens shifted by 977 per sequence), decoded with P tokens in
