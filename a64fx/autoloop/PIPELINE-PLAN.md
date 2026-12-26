@@ -415,3 +415,15 @@ Next: p056 dsD6 (14 nodes: one user, 14 users, chat).
 6 layers: 9.94 (s004, 2k) -> 9.08 ms, 110.2 tok/s. Per layer: grouped matrix 150 -> 63+13 us, softplus 26 -> 5, sqrt 7 -> 2, clamped GLU 13 -> 1; attention unchanged (87).
 q_a 5120 x 1280: 14 us quantize + 12 us waiting for partial sums + 16 us kernel: whole tiles there now (q8, a tile per thread or more, < 4000 blocks).
 DSpark drafter (8.5 GB) approved 12-27: f008.
+
+- **p056 (dsD6, 14 nodes, DeepSeek V4.1 Flash complete):** one user, 2k: prefill 148 tok/s end to end (two chunks walking through 14 stages), decode
+  18.7 tok/s (53.5 ms per token); 14 users: prefill 877, decode 170.9 tok/s in all (12.2 each); chat 15.2 and 20.7 tok/s, both answers right.
+  The job ran into its time limit after the last chat. The slow link sat behind stages 2 and 3 again (11.2 s for 2.8 GB behind stage 3).
+- **f008:** the DSpark drafter is on the cluster (8.5 GB, checksum right): 3 layers, blocks of 5, reads the inputs of layers 37, 38 and 39.
+- **DSpark in pipe-node (pipe branch):** the last stage (layer 39, output head) also holds the drafter. The inputs of layers 37 and 38 travel there in the
+  pipe row (`LLAMA_PIPE_FEATS=37,38`, +10,240 floats). After every result the last stage sends a block of 5 drafts to stage 0, which lets them
+  in one per batch behind the newest true token; a wrong one is taken back on every stage. New for that: the compressed KV state can now be
+  taken back over several earlier batches (snapshots shift from batch to batch). Tiny model: every setting gives the same tokens as without
+  drafts, and the drafts are the same whether the layers are on one node or spread out. BF16 matrices per group (drafter's attn_output_a) use the
+  int8 kernel: the first test showed garbage (stride of the converted groups), fixed, 24 of 24 right.
+- **p057 dsD7** queued: eight settings in one load (drafts, confidence cut, block spacing, prompt chunk 256/512), 32k, op profile of the last stage.
