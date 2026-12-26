@@ -1,0 +1,108 @@
+== node fx19.cloud.r-ccs.riken.jp part mgA commit f8d7188c5 Muse Glimmer 1.5: q4k-to-g64 (codes copied), mgA first runs on one nod
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx19-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-18_23:36:01 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-19_01:18:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-30032ee6-770a8b080-6b255cb8-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 657742 s ago)
+== stage: untimed load took 47 s
+== q4_K -> Q4_G64
+type f32         0.006 GB
+type q4_K       15.668 GB
+417 tensors, 414196224 blocks of 64: codes copied 100.0000%, quantized again 0; one scale per 256: 100.0000%
+relative rms difference of the weights 6.150e-04, largest 8.240e-04
+== an answer
+   |  strength: 512.
+   | 
+   | Use the appropriate recipient for each message:
+   | 
+   | - "self": private reasoning and tool planning.
+   | - "commentary": user-visible intermediate updates while the assistant will continue working, including messages sent to the user before or between tool calls.
+   | - "user": messages that end the assistant turn, such as a completed response or clarification question that waits for the user's reply; do not use for pre-tool updates or partial responses.
+   | 
+   | # Valid recipients: "self", "commentary", "user".<|start|>user<|message|>Explain in three sentences why memory bandwidth limits token generation on CPUs.<|start|>assistant to=self<|message|>We need to explain in three sentences why memory bandwidth limits token generation on CPUs.
+   | 
+   | We need to produce exactly three sentences? Probably three sentences. Must be careful: three sentences. Probably need to count sentences. Sentence ends with period. Avoid abbreviations that might be counted as sentence? Safer to avoid "e.g." etc. Use three clear sentences.
+   | 
+   | Explain why memory bandwidth limits token generation on CPUs.
+   | 
+   | We need to think: Token generation is autoregressive, one token at a time. Each token requires loading entire model weights from memory (RAM) into CPU cache / registers to compute. Compute is relatively low per token compared to memory access; arithmetic intensity low. CPU has limited memory bandwidth vs GPU, and cannot batch many tokens efficiently? Actually CPU generation is sequential, batch size 1 typically
+   | 
+0.38.152.106 I common_perf_print: prompt eval time =     756.06 ms /   165 tokens (    4.58 ms per token,   218.24 tokens per second)
+0.38.152.112 I common_perf_print:        eval time =    5095.42 ms /   159 runs   (   32.05 ms per token,    31.20 tokens per second)
+== perplexity, 8 x 512 tokens, Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf
+1.05.074.444 I Final estimate: PPL = 5.0121 +/- 0.27806
+   66 s
+== perplexity, 8 x 512 tokens, Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
+11.42.431.235 I Final estimate: PPL = 5.0129 +/- 0.27835
+   704 s
+== speed
+   Q4_G64: prompt 512, generated 0, depth 0: 218.20 tok/s (+- 0.01)
+   Q4_G64: prompt 4096, generated 0, depth 0: 196.35 tok/s (+- 0.03)
+   Q4_G64: prompt 0, generated 64, depth 0: 31.50 tok/s (+- 0.03)
+   Q4_G64: prompt 0, generated 64, depth 4096: 28.60 tok/s (+- 0.04)
+   Q4_K: prompt 512, generated 0, depth 0: 6.26 tok/s (+- 0.01)
+   Q4_K: prompt 0, generated 32, depth 0: 5.09 tok/s (+- 0.01)
+== op profile, Q4_G64
+   === GGML_OP_PROF (thread 0): compute 19214.3 ms, barrier-wait 447.1 ms ===
+   === per decode graph: wall in ggml_graph_compute 4879908 us, host gap between graphs 37672 us (3 graphs) ===
+   === per decode graph wall: min 4754780  p50 4819598  p90 5065345  max 5065345 us ===
+   op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+   MUL_MAT[q4_g64 K=6656 M=19968 T=1024,pp]                                          9638.1       1.7     204   47254.2   5.76       2
+   MUL_MAT[q4_g64 K=19968 M=6656 T=1024,pp]                                          4545.9     173.5     204   23134.3  11.77       3
+   MUL_MAT[q4_g64 K=6656 M=4096 T=1024,pp]                                           2030.1      58.2     412    5068.7  11.02       3
+   MUL_MAT[q4_g64 K=4096 M=6656 T=1024,pp]                                            968.7      30.0     204    4895.9  11.40       3
+   FLASH_ATTN_EXT[D=128 H=32 Hkv=2 Nq=1024 Nkv=2048 k=f16,pp]                         968.8       4.9     104    9362.9   3.67       0
+   FLASH_ATTN_EXT[D=128 H=32 Hkv=2 Nq=1024 Nkv=1024 k=f16,pp]                         367.5       2.2     104    3554.8   4.83       0
+   MUL_MAT[q4_g64 K=6656 M=256 T=1024,pp]                                             228.8      58.5     416     690.7   5.05       1
+   RMS_NORM[f32 ne=6656x1024x1x1,pp]                                                  247.4      25.4     824     331.1   0.00     165
+   ROPE[f32,pp]                                                                        54.5      57.6     312     359.2   0.00      50
+   ADD[f32 ne=6656x1024x1x1,pp]                                                        80.4       7.6     408     215.7   0.00     379
+   RMS_NORM[f32 ne=128x32x1024x1,pp]                                                   48.4       8.5     208     273.4   0.00     123
+   UNARY.SIGMOID[ne=4096x1024x1x1,pp]                                                  16.9       6.2     204     113.0   0.00     297
+   MUL[f32 ne=4096x1024x1x1,pp]                                                         7.8       8.3     204      78.7   0.00     640
+   SET_ROWS[f32,pp]                                                                     2.1       1.5     416       8.7   0.00     361
+   MUL_MAT[q4_g64 K=6656 M=202048 T=1,tg]                                               3.5       0.1       4     895.8   3.00     845
+   RMS_NORM[f32 ne=128x2x1024x1,pp]                                                     1.8       1.3     208      15.1   0.00     139
+   GET_ROWS[q4_K ne=6656x1024x1x1,pp]                                                   1.0       1.2       4     555.2   0.00       7
+   MUL_MAT[q4_g64 K=6656 M=19968 T=1,tg]                                                0.9       0.1       4     241.0   1.10     310
+   SCALE[f32,tg]                                                                        0.5       0.0      12      39.3   0.00      41
+   MUL_MAT[q4_g64 K=19968 M=6656 T=1,tg]                                                0.4       0.1       4     106.2   2.50     704
+   MUL_MAT[q4_g64 K=4096 M=6656 T=1,tg]                                                 0.2       0.1       4      69.2   0.79     221
+   RMS_NORM[f32 ne=6656x1x1x1,tg]                                                       0.3       0.0      16      16.7   0.00       3
+   MUL_MAT[q4_g64 K=6656 M=4096 T=1,tg]                                                 0.2       0.0       4      65.5   0.83     234
+   UNARY.TANH[ne=202048x1x1x1,tg]                                                       0.0       0.0       4      11.5   0.00     141
+   ADD[f32 ne=6656x1x1x1,tg]                                                            0.0       0.0       8       5.6   0.00      14
+   GET_ROWS[f32 ne=6656x1x1x1,tg]                                                       0.0       0.0       8       4.8   0.00       6
+   MUL[f32 ne=4096x1x1x1,tg]                                                            0.0       0.0       4       4.8   0.00      10
+   === GGML_OP_PROF (thread 0): compute 1758.2 ms, barrier-wait 208.6 ms ===
+   === per decode graph: wall in ggml_graph_compute 33485 us, host gap between graphs 509 us (63 graphs) ===
+   === per decode graph wall: min 32213  p50 32605  p90 32869  max 86595 us ===
+   op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+   MUL_MAT[q4_g64 K=6656 M=19968 T=1,tg]                                              617.6      27.1    3328     193.7   1.37     386
+   MUL_MAT[q4_g64 K=19968 M=6656 T=1,tg]                                              302.0      61.4    3328     109.2   2.43     685
+   MUL_MAT[q4_g64 K=6656 M=4096 T=1,tg]                                               253.5      32.5    6656      43.0   1.27     357
+   RMS_NORM[f32 ne=6656x1x1x1,tg]                                                     179.8      12.0   13440      14.3   0.00       4
+   MUL_MAT[q4_g64 K=4096 M=6656 T=1,tg]                                               128.0      24.2    3328      45.7   1.19     335
+   FLASH_ATTN_EXT[D=128 H=32 Hkv=2 Nq=1 Nkv=256 k=f16,pp]                             103.6       5.8    3328      32.8   0.13       8
+   MUL_MAT[q4_g64 K=6656 M=202048 T=1,tg]                                              56.0       3.0      64     922.6   2.92     820
+   MUL_MAT[q4_g64 K=6656 M=256 T=1,tg]                                                 43.9       9.0    6656       8.0   0.43     120
+   ADD[f32 ne=6656x1x1x1,tg]                                                           27.9       6.8    6656       5.2   0.00      15
+   ROPE[f32,pp]                                                                         9.8       5.9    4992       3.2   0.00       6
+   SET_ROWS[f32,pp]                                                                    10.2       4.0    6656       2.1   0.00     123
+   MUL[f32 ne=4096x1x1x1,tg]                                                            9.9       3.2    3328       3.9   0.00      13
+   RMS_NORM[f32 ne=128x32x1x1,pp]                                                       1.4       7.9    3328       2.8   0.00      12
+   SCALE[f32,tg]                                                                        7.7       0.1     192      40.7   0.00      40
+   UNARY.SIGMOID[ne=4096x1x1x1,tg]                                                      3.5       2.6    3328       1.8   0.00      18
+   RMS_NORM[f32 ne=128x2x1x1,pp]                                                        1.3       2.6    3328       1.1   0.00       2
+   GET_ROWS[q4_K ne=6656x1x1x1,tg]                                                      0.9       0.1      64      15.9   0.00       0
+   UNARY.TANH[ne=202048x1x1x1,tg]                                                       0.6       0.2      64      12.3   0.00     132
+   GET_ROWS[f32 ne=6656x1x1x1,tg]                                                       0.4       0.1     128       3.8   0.00       7
+   GET_ROWS[f32 ne=4096x1x1x1,tg]                                                       0.3       0.0      64       4.6   0.00       4
+   --- roofline (all calls in this dump; ideal = max(bytes/917 GB/s, ops/24.55 TOPS)) ---
+   category                        ms     calls        GB  ideal_ms    eff%
+   MUL_MAT dense               1558.3     23360    705.51    769.36    49.4
+   MUL_MAT_ID moe                 0.0         0      0.00      0.00     0.0
+   FLASH_ATTN                   109.3      3328      0.87      0.95     0.9
+   GATED_DELTA_NET                0.0         0      0.00      0.00     0.0
+   GET_ROWS                       1.8       256      0.00      0.01     0.3
+== done
