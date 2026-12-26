@@ -1,0 +1,26 @@
+== node fx17.cloud.r-ccs.riken.jp part syB commit 1b03c703c Merge upstream llama.cpp (26d4e0308, 691 commits) into the A64FX fork
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx17-root xfs, free 393G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_02:09:59 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_10:51:35 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-11a986-770a8b080-6b273499-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1147465 s ago)
+== stage: untimed load took 48 s
+== /home/users/satoshi.matsuoka/llama-sdot/build-sdot: 47e5b7d p046: dsP5g again (rollback input fixed)
+-rwxrwxr-x 1 satoshi.matsuoka satoshi.matsuoka 16076464 Dec 26 04:05 /home/users/satoshi.matsuoka/llama-sdot/build-sdot/bin/llama-bench
+== /home/users/satoshi.matsuoka/llama-sync/build-sdot: 1b03c703c Merge upstream llama.cpp (26d4e0308, 691 commits) into the A64FX fork
+-rwxrwxr-x 1 satoshi.matsuoka satoshi.matsuoka 16290784 Dec 26 08:44 /home/users/satoshi.matsuoka/llama-sync/build-sdot/bin/llama-bench
+== /home/users/satoshi.matsuoka/llama-sdot/build-sdot
+      d131072  p0     n128   median    74.46 tok/s   74.5
+      wall 288 s (prefill of 131072 tokens + load + decode)
+      d65536   p4096  n0     median   532.94 tok/s   532.9
+== /home/users/satoshi.matsuoka/llama-sync/build-sdot
+      d131072  p0     n128   median    74.50 tok/s   74.5
+      wall 285 s (prefill of 131072 tokens + load + decode)
+      d65536   p4096  n0     median   536.33 tok/s   536.3
+== merged, LLAMA_KV_ROWS=0
+      d32768   p0     n128   median    87.33 tok/s   87.3
+      d32768   p4096  n0     median   591.67 tok/s   591.7
+== merged, LLAMA_KV_ROWS=1
+      d32768   p0     n128   median    25.96 tok/s   26.0
+      d32768   p4096  n0     median   115.07 tok/s   115.1
+== done
