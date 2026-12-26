@@ -4394,6 +4394,10 @@ static void ggml_cpu_apply_fz(void) {
 // GGML_NODE_TRACE counts graphs with more nodes than this (GGML_NODE_TRACE_MIN, 1000: a whole model; a pipeline stage has fewer)
 static int g_trace_min = 1000;
 
+// GGML_CPU_PLAN_PROF=1 also: thread 0's way into the parallel region, the graph itself, and the way out (us per graph)
+static int g_rg_on = -1; static double g_rg[3] = {0, 0, 0}; static long g_rg_n = 0; static int64_t g_rg_t[2];
+static void rg_dump(void) { if (g_rg_n) fprintf(stderr, "GGML_CPU_PLAN_PROF region: %ld graphs, before %.1f us, first node to last barrier %.1f us, after %.1f us\n", g_rg_n, g_rg[0] / g_rg_n, g_rg[1] / g_rg_n, g_rg[2] / g_rg_n); }
+
 static thread_ret_t ggml_graph_compute_thread(void * data) {
     struct ggml_compute_state * state = (struct ggml_compute_state *) data;
     struct ggml_threadpool    * tp    = state->threadpool;
@@ -4424,6 +4428,7 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
     GGML_PRINT_DEBUG("thread #%d compute-start cplan %p last-graph %d\n", state->ith, (const void *)cplan, state->last_graph);
 #endif
 
+    if (g_rg_on > 0 && state->ith == 0) g_rg_t[0] = ggml_time_us();
     bool wpf_done = false; int chain_start = 0;
     int trace_on = 0;
     if (state->ith == 0) {
@@ -4607,6 +4612,7 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
 
     ggml_barrier(state->threadpool);
 
+    if (g_rg_on > 0 && state->ith == 0) g_rg_t[1] = ggml_time_us();
     if (g_prof_on > 0 && state->ith == 0) {
         // GGML_OP_PROF_SKIP=N: forget everything measured in the first N graphs (cold weights, page faults, prefill)
         static long skip = -1; if (skip < 0) { const char * e = getenv("GGML_OP_PROF_SKIP"); skip = e ? atol(e) : 0; }
@@ -4862,6 +4868,8 @@ struct ggml_threadpool * ggml_threadpool_new(struct ggml_threadpool_params * tpp
 
 enum ggml_status ggml_graph_compute(struct ggml_cgraph * cgraph, struct ggml_cplan * cplan) {
     ggml_cpu_init();
+    if (g_rg_on < 0) { const char * e = getenv("GGML_CPU_PLAN_PROF"); g_rg_on = e && atoi(e) > 0; if (g_rg_on) atexit(rg_dump); }
+    const int64_t rg_t0 = g_rg_on > 0 ? ggml_time_us() : 0;
     const int64_t gc_t_in = (g_prof_on != 0 && cgraph->n_nodes > 1000) ? ggml_time_us() : 0;
 #ifdef GGML_USE_CPU_SDOT
     g_bp_on = !cplan->use_ref && ggml_cpu_batch_plan(cgraph, cplan->n_threads);
@@ -4932,6 +4940,8 @@ enum ggml_status ggml_graph_compute(struct ggml_cgraph * cgraph, struct ggml_cpl
 
     // don't leave affinity set on the main thread
     clear_numa_thread_affinity();
+
+    if (rg_t0) { const int64_t t = ggml_time_us(); g_rg[0] += (double) (g_rg_t[0] - rg_t0); g_rg[1] += (double) (g_rg_t[1] - g_rg_t[0]); g_rg[2] += (double) (t - g_rg_t[1]); g_rg_n++; }
 
     enum ggml_status ret = threadpool->ec;
 

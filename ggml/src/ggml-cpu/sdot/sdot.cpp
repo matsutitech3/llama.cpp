@@ -366,6 +366,15 @@ static sk_slot * sk_get(const void * pool) {
     }
     return tl_slots;
 }
+// Waits between threads of a CMG: a few microseconds when every thread has its own core. sched_yield there hands the core to whatever else can
+// run on it (the sender of a pipeline stage, a kernel thread) for up to a time slice: 100-300 us in the first matrix of a step
+// (s005, p057, s007). So only after a long wait, unless there are more threads than cores. GGML_SDOT_YIELD=N: every N spins
+static bool sdot_nopriv() { static const bool v = getenv("GGML_SDOT_NOPRIV") && atoi(getenv("GGML_SDOT_NOPRIV")); return v; }   // asked per matrix by every thread
+static inline void sk_yield(int spin) {
+    static const int mask = [] { const char * e = getenv("GGML_SDOT_YIELD"); int v = e ? atoi(e) : sysconf(_SC_NPROCESSORS_ONLN) >= 48 ? 1 << 20 : 1024; int p = 1; while (p < v) p <<= 1; return p - 1; }();
+    if ((spin & mask) == 0) sched_yield();
+}
+
 // One quantized input row per CMG, written by its threads together (decode matvecs with a long input: every thread quantized all
 // of 5120 values, 14 us of a 31 us matrix). Each thread writes its share, counts itself in and waits for the others of its CMG.
 // Two buffers in turn: a thread that starts the next node waits there until all of its CMG have left this one, so nodes without a barrier
@@ -1675,7 +1684,7 @@ static const uint8_t * cmg_quant(const void * pool, int ith, int nth, bool g64, 
     else for (int64_t u = lo; u < hi; ) { const int64_t k = u / nb, b = u % nb, e = std::min<int64_t>(nb, b + hi - u); quant_range(g64, (const float *) ((const char *) x + k * stride), rec + (size_t) k * nb * 64, b, e); u += e - b; }
     const uint32_t want = (me + 1) * (uint32_t) gsz;
     __atomic_fetch_add(&q->cnt, 1u, __ATOMIC_ACQ_REL);
-    for (int spin = 1; (int32_t) (__atomic_load_n(&q->cnt, __ATOMIC_ACQUIRE) - want) < 0; spin++) { __asm__ volatile("yield"); if ((spin & 4095) == 0) sched_yield(); }
+    for (int spin = 1; (int32_t) (__atomic_load_n(&q->cnt, __ATOMIC_ACQUIRE) - want) < 0; spin++) { __asm__ volatile("yield"); sk_yield(spin); }
     return rec;
 }
 
@@ -2103,7 +2112,7 @@ static void streamk_t(const struct ggml_compute_params * params, struct ggml_ten
         else          kern_kt<SDOT_PFD, 0, NT>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be, acc);
         const uint32_t tag = sk_tag(y + (size_t) rt * 16);
         if (bs != 0) {   // head of a tile owned by an earlier thread
-            for (int spin = 1; __atomic_load_n(&S[ith].flag, __ATOMIC_ACQUIRE) != 0; spin++) { __asm__ volatile("yield"); if ((spin & 1023) == 0) sched_yield(); }
+            for (int spin = 1; __atomic_load_n(&S[ith].flag, __ATOMIC_ACQUIRE) != 0; spin++) { __asm__ volatile("yield"); sk_yield(spin); }
             for (int t = 0; t < NT; t++) svst1_f32(p32, S[ith].v + 16 * t, acc[t]);
             __atomic_store_n(&S[ith].flag, tag, __ATOMIC_RELEASE);
         } else {
@@ -2116,7 +2125,7 @@ static void streamk_t(const struct ggml_compute_params * params, struct ggml_ten
                     sk_slot & sl = S[g * gsz + ww];
                     for (int spin = 1; __atomic_load_n(&sl.flag, __ATOMIC_ACQUIRE) != tag; spin++) {
                         __asm__ volatile("yield");
-                        if ((spin & 1023) == 0) sched_yield();
+                        sk_yield(spin);
                     }
                     for (int t = 0; t < NT; t++) acc[t] = svadd_f32_x(p32, acc[t], svld1_f32(p32, sl.v + 16 * t));
                     __atomic_store_n(&sl.flag, 0u, __ATOMIC_RELEASE);
@@ -2139,13 +2148,13 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const int64_t T = op->src[1]->ne[1] * op->src[1]->ne[2] * op->src[1]->ne[3], nb = op->src[0]->ne[0] / 32;
         // decode and speculative-verification passes (up to 8 tokens): each thread quantizes all T x nb blocks itself,
         // which costs less than the barrier that the shared-record path needs
-        return T <= priv_max_t() && nb <= (splitk_on() ? 256 : 128) && T * nb <= 512 && !(getenv("GGML_SDOT_NOPRIV") && atoi(getenv("GGML_SDOT_NOPRIV")));
+        return T <= priv_max_t() && nb <= (splitk_on() ? 256 : 128) && T * nb <= 512 && !sdot_nopriv();
     }
     static bool moe_priv(const struct ggml_tensor * op) {
         // n_tok tokens x n_used slots; activation rows (one per token x source row) are tracked in a 64-bit mask
         const int64_t n_tok = op->src[2]->ne[1], P = op->src[2]->ne[0] * n_tok, rows = op->src[1]->ne[1] * op->src[1]->ne[2];
         return n_tok <= (priv_max_t() > 2 ? priv_max_t() : 1) && P <= 64 && rows <= 64 && op->src[1]->ne[2] == n_tok && op->src[2]->ne[0] <= 16 &&
-               !(getenv("GGML_SDOT_NOPRIV") && atoi(getenv("GGML_SDOT_NOPRIV")));
+               !sdot_nopriv();
     }
     static size_t priv_stride(const struct ggml_tensor * op) {
         const int64_t nb = op->src[0]->ne[0] / 32;
@@ -2309,7 +2318,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                                       : g64 ? kern_k<SDOT_PFD, 2>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be)
                                             : kern_k<SDOT_PFD, 0>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be));
                     if (bs != 0) {   // head of a tile owned by an earlier thread
-                        for (int spin = 1; __atomic_load_n(&S[ith].flag, __ATOMIC_ACQUIRE) != 0; spin++) { __asm__ volatile("yield"); if ((spin & 1023) == 0) sched_yield(); }   // previous node's head not consumed yet (batched nodes)
+                        for (int spin = 1; __atomic_load_n(&S[ith].flag, __ATOMIC_ACQUIRE) != 0; spin++) { __asm__ volatile("yield"); sk_yield(spin); }   // previous node's head not consumed yet (batched nodes)
                         svst1_f32(p32, S[ith].v, acc);
                         __atomic_store_n(&S[ith].flag, sk_tag(y + (size_t) rt * 16), __ATOMIC_RELEASE);
                     } else {
@@ -2324,7 +2333,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                                 const uint64_t sw0 = sks ? pkprof::tick() : 0;
                                 for (int spin = 1; __atomic_load_n(&sl.flag, __ATOMIC_ACQUIRE) != tag; spin++) {
                                     __asm__ volatile("yield");
-                                    if ((spin & 1023) == 0) sched_yield();
+                                    sk_yield(spin);
                                 }
                                 if (sks) swait += pkprof::tick() - sw0;
                                 acc = svadd_f32_x(p32, acc, svld1_f32(p32, sl.v));
@@ -3432,7 +3441,7 @@ static void glu_dense_t(const struct ggml_compute_params * params, const struct 
         v_f32 ag, au;
         kern_pair<PFD, MD>(wqg, wsg, wqu, wsu, rt, xr, (int) nb, (int) bs, (int) be, ag, au);
         if (bs != 0) {
-            for (int spin = 1; __atomic_load_n(&S[ith].flag, __ATOMIC_ACQUIRE) != 0; spin++) { __asm__ volatile("yield"); if ((spin & 1023) == 0) sched_yield(); }
+            for (int spin = 1; __atomic_load_n(&S[ith].flag, __ATOMIC_ACQUIRE) != 0; spin++) { __asm__ volatile("yield"); sk_yield(spin); }
             svst1_f32(p32, S[ith].v, ag); svst1_f32(p32, S[ith].v + 16, au);
             __atomic_store_n(&S[ith].flag, sk_tag(out + (size_t) rt * 16), __ATOMIC_RELEASE);
         } else {
@@ -3446,7 +3455,7 @@ static void glu_dense_t(const struct ggml_compute_params * params, const struct 
                     const uint32_t tag = sk_tag(out + (size_t) rt * 16);
                     for (int spin = 1; __atomic_load_n(&sl.flag, __ATOMIC_ACQUIRE) != tag; spin++) {
                         __asm__ volatile("yield");
-                        if ((spin & 1023) == 0) sched_yield();
+                        sk_yield(spin);
                     }
                     ag = svadd_f32_x(p32, ag, svld1_f32(p32, sl.v)); au = svadd_f32_x(p32, au, svld1_f32(p32, sl.v + 16));
                     __atomic_store_n(&sl.flag, 0u, __ATOMIC_RELEASE);
