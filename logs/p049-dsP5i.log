@@ -1,0 +1,25 @@
+== node fx24.cloud.r-ccs.riken.jp part dsP5i commit 80677e6b8 dsM1: Mistral 5 Nano, first runs on 4 nodes
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx24-root xfs, free 403G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_01:57:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:24 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-19_23:26:06 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1158395 s ago)
+== stage: untimed load took 42 s
+   hosts fx24,fx25,fx26,fx27
+   2048 tokens, text 0, no drafts: exit 0 decode 13.29 ms per step, 75.3 tok/s over the 1 sequences (256 steps)
+   2048 tokens, text 0, MTP head: exit 0 decode 8.86 ms per step, 112.9 tok/s over the 1 sequences (256 steps)
+      SPEC drafts 255, right 212 (83.1%), taken back 43; 256 tokens
+      MTP: 300 drafts, 1.922 ms each, prompt 130.7 ms
+      tokens as without drafts: 257 of 257
+   2048 tokens, text 1, no drafts: exit 0 decode 13.31 ms per step, 75.1 tok/s over the 1 sequences (256 steps)
+   2048 tokens, text 1, MTP head: exit 0 decode 8.64 ms per step, 115.7 tok/s over the 1 sequences (256 steps)
+      SPEC drafts 255, right 221 (86.7%), taken back 34; 256 tokens
+      MTP: 291 drafts, 1.912 ms each, prompt 132.1 ms
+      tokens as without drafts: 257 of 257
+   65536 tokens, text 0, no drafts: exit 0 decode 14.58 ms per step, 68.6 tok/s over the 1 sequences (256 steps)
+   65536 tokens, text 0, MTP head: exit 0 decode 75.99 ms per step, 13.2 tok/s over the 1 sequences (256 steps)
+      SPEC drafts 255, right 230 (90.2%), taken back 25; 256 tokens
+      MTP: 282 drafts, 2.057 ms each, prompt 6982.7 ms
+      tokens as without drafts: 257 of 257
+== done
