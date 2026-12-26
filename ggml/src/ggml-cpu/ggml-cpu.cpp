@@ -227,23 +227,31 @@ static enum ggml_status ggml_backend_cpu_graph_compute(ggml_backend_t backend, s
     struct ggml_backend_cpu_context * cpu_ctx = (struct ggml_backend_cpu_context *)backend->context;
 
     static const bool cache_on = !(getenv("GGML_CPLAN_CACHE") && atoi(getenv("GGML_CPLAN_CACHE")) == 0);
-    struct centry { uint64_t ctx; std::vector<uint64_t> snap; struct ggml_cplan plan; bool valid = false; };
+    struct centry { uint64_t ctx; uint64_t uid = 0; int nth = 0; std::vector<uint64_t> snap; struct ggml_cplan plan; bool valid = false; };
     static thread_local centry last[4];
     static thread_local std::vector<uint64_t> cur;
     const bool pp = cpu_plan_prof::on();
     const int64_t t0 = pp ? ggml_time_us() : 0;
     struct ggml_cplan cplan;
     bool hit = false;
-    if (cache_on) {
+    // a graph that the scheduler split once and llama.cpp reuses keeps its uid: the same nodes, so no comparison (380 nodes of a
+    // pipeline stage)
+    if (cache_on && cgraph->uid != 0) {
+        for (auto & e : last) {
+            if (e.valid && e.uid == cgraph->uid && e.nth == cpu_ctx->n_threads && e.ctx == cpu_ctx->uid && e.plan.threadpool == cpu_ctx->threadpool) { cplan = e.plan; hit = true; break; }
+        }
+    }
+    if (hit) {
+    } else if (cache_on) {
         cpu_graph_snap(cgraph, cpu_ctx->n_threads, cur);
         for (auto & e : last) {
             if (e.valid && e.ctx == cpu_ctx->uid && e.plan.threadpool == cpu_ctx->threadpool && e.snap.size() == cur.size() &&
-                memcmp(e.snap.data(), cur.data(), cur.size() * sizeof(uint64_t)) == 0) { cplan = e.plan; hit = true; break; }
+                memcmp(e.snap.data(), cur.data(), cur.size() * sizeof(uint64_t)) == 0) { cplan = e.plan; e.uid = cgraph->uid; e.nth = cpu_ctx->n_threads; hit = true; break; }
         }
         if (!hit) {
             cplan = ggml_graph_plan(cgraph, cpu_ctx->n_threads, cpu_ctx->threadpool);
             static thread_local int rr = 0;
-            last[rr].ctx = cpu_ctx->uid; last[rr].snap = cur; last[rr].plan = cplan; last[rr].valid = true; rr = (rr + 1) % 4;
+            last[rr].ctx = cpu_ctx->uid; last[rr].uid = cgraph->uid; last[rr].nth = cpu_ctx->n_threads; last[rr].snap = cur; last[rr].plan = cplan; last[rr].valid = true; rr = (rr + 1) % 4;
         }
     } else {
         cplan = ggml_graph_plan(cgraph, cpu_ctx->n_threads, cpu_ctx->threadpool);
