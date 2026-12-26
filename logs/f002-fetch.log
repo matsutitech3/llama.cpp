@@ -17,3 +17,17 @@ Disk quotas for usr satoshi.matsuoka (uid 1110):
 2026-12-26 12:20:36 DeepSeek-V4.1-Flash-1214-MXFP4-T4-00007-of-00008.gguf: 48129640064 bytes
 2026-12-26 12:38:54 DeepSeek-V4.1-Flash-1214-MXFP4-T4-00007-of-00008.gguf ready, SHA-256 dd217bb6d2a0fd25db411396e0d3c4b34ca7e0b1abf2b9adecc5e2004b85ff80
 2026-12-26 12:38:54 DeepSeek-V4.1-Flash-1214-MXFP4-T4-00008-of-00008.gguf: 110595290624 bytes
+2026-12-26 13:23:00 DeepSeek-V4.1-Flash-1214-MXFP4-T4-00008-of-00008.gguf ready, SHA-256 fdf8330ecd7735bf9149019301cd2624c95fd05636d1a5051ddbeb07f838588e
+total 398969716
+drwxrwxr-x 2 satoshi.matsuoka satoshi.matsuoka         4096 Dec 26 13:23 .
+drwxrwxr-x 7 satoshi.matsuoka satoshi.matsuoka         4096 Dec 26 12:12 ..
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka   9171702752 Dec 26 10:50 DeepSeek-V4.1-Flash-1214-MXFP4-T4-00001-of-00008.gguf
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka  48129640032 Dec 26 11:07 DeepSeek-V4.1-Flash-1214-MXFP4-T4-00002-of-00008.gguf
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka  48129640032 Dec 26 11:25 DeepSeek-V4.1-Flash-1214-MXFP4-T4-00003-of-00008.gguf
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka  48129640064 Dec 26 11:42 DeepSeek-V4.1-Flash-1214-MXFP4-T4-00004-of-00008.gguf
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka  48129640064 Dec 26 12:00 DeepSeek-V4.1-Flash-1214-MXFP4-T4-00005-of-00008.gguf
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka  48129640064 Dec 26 12:18 DeepSeek-V4.1-Flash-1214-MXFP4-T4-00006-of-00008.gguf
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka  48129640064 Dec 26 12:36 DeepSeek-V4.1-Flash-1214-MXFP4-T4-00007-of-00008.gguf
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka 110595290624 Dec 26 13:17 DeepSeek-V4.1-Flash-1214-MXFP4-T4-00008-of-00008.gguf
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka         1084 Dec 26 10:47 LICENSE
+== done
