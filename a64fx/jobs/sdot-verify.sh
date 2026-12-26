@@ -2612,6 +2612,28 @@ dsP4p|dsP4q)
     up g1 && timeout -s KILL 500 python3 $PT bench http://$H1:18080 $D/text 2048 $US | sed "s/^/   g1: /"; down g1
   fi
   rm -rf $D ;;
+dsM3)
+  # Mistral 5 Nano, second round: delta-net without the zero-padded rows, SVE SSM_CONV, router in K blocks; new, old, new on the same nodes at
+  # 32k (p050: 766 / 29.8 tok/s), compute per stage (which one limits prefill), op profile of all stages, MTP head at 32k          ~20 min
+  MM=$HOME/models/nemochonk/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; MH=$HOME/models/nemochonk/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf
+  D=$HOME/dsm3-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"
+  cat docs/*.md docs/*/*.md README.md src/*.cpp 2>/dev/null | head -c 1600000 > $D/p.txt
+  one() { local lab=$1 np=$2 g=$3; shift 3; local t=$SECONDS
+    srun -K1 -N 4 --ntasks-per-node=1 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_SEQS=1 "$@" timeout -s KILL 600 $B/pipe-node $MM 10,20,30 $np $g 48 1024 $D/p.txt > $D/o 2> $D/e; local rc=$?
+    echo "== $lab: exit $rc, $((SECONDS - t)) s in all; $(grep -m1 RESULT $D/o | sed 's/^.*groups: //' | cut -c1-200)"; grep -hE "SPEC drafts|^[0-9]: MTP" $D/o $D/e | sed 's/^[0-9]: /      /' | cut -c1-200
+    grep -hE "STAGE [0-9]" $D/e | sed 's/^[0-9]: /      /' | cut -c1-90 | sort
+    [ $rc = 0 ] || grep -E "assert|ASSERT|bort|rror|fail|missing|PIPE_MTP|what\(\)" $D/e | grep -v "slurmstepd" | cut -c1-220 | tail -n 14 | sed 's/^/      /'; }
+  toks() { sed 's/^[0-9]: //' $D/o | grep -E "^$1 " | awk '{print $3, $4}' | sort -n; }
+  OLD="GGML_GDN_DEAD=0 GGML_SSM_CONV_SVE=0 GGML_F32GEMM_KB=0"
+  one "32k, new" 32768 128; toks TOK > $D/n
+  one "32k, old" 32768 128 $OLD; toks TOK > $D/b; echo "      tokens new = old: $(paste -d' ' $D/n $D/b | awk '$2==$4' | wc -l) of $(wc -l < $D/b)"
+  one "32k, new again" 32768 128
+  one "2k, new" 2048 128
+  one "8k, op profile" 8192 32 GGML_OP_PROF=2
+  for g in 0 1 2 3; do echo "   -- stage $g"; grep "^$g: " $D/e | sed 's/^[0-9]: //' | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c&&j<=34;j++) if(L[j]!="") print "   " substr(L[j],1,140)}'; done
+  one "32k, rollback mode, no drafts" 32768 128 LLAMA_N_RS_SEQ=1 LLAMA_RS_KEEP1=1; toks TOK > $D/b
+  one "32k, MTP head" 32768 128 PIPE_SPEC=1 PIPE_MTP=$MH; toks SPEC_TOK > $D/a; echo "      tokens as without drafts: $(paste -d' ' $D/a $D/b | awk '$2==$4' | wc -l) of $(wc -l < $D/b)"
+  rm -rf $D ;;
 dsM2)
   # Mistral 5 Nano after the first fixes (SVE tanh, stream mixes, 24-row matrices): 2k (p048: 138 / 18.6 tok/s), 32k (288 / 16.7), op profile of
   # stage 1 (decode and prefill lines), and its MTP head as drafter in the idle stages, tokens against the run without drafts       ~15 min
