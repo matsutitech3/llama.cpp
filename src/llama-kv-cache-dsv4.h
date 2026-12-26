@@ -173,8 +173,8 @@ private:
 
     std::vector<uint32_t> rs_idx;
 
-    // [n_seq_max] largest rollback whose snapshot the last ubatch of the seq wrote: snapshot d is
-    // exact for d <= n tokens of the seq in that ubatch (d == n is the state before the ubatch)
+    // [n_seq_max] largest rollback with an exact snapshot: the n tokens of the seq in its last ubatch plus what the ubatch
+    // before it could reach back, up to n_rs_seq
     std::vector<uint32_t> rs_max;
 
     // [n_layer] storage layer -> layer whose rows it holds (itself, or the source of a mirror)

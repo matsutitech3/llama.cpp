@@ -9,6 +9,10 @@
 //     result of token k gives the true token k + 1 and a draft of k + 2; a wrong draft is taken back on every stage (kind 21, seq_rm;
 //     LLAMA_RS_KEEP1). Drafts: PIPE_MTP=file, the MTP head on the last stage; or PIPE_ORACLE=file (the TOK lines of a run without
 //     drafts) with PIPE_ORACLE_P=0.7 of them right, for the speed of the pipeline alone
+//     PIPE_DSPARK=file: a DSpark block drafter on the last stage. Every result there drafts the next PIPE_SPEC_W (5) tokens (kind 23);
+//     stage 0 lets them in one per batch, so up to W drafts are in flight behind the newest true token. The drafter's target layers
+//     in front of the last stage go into LLAMA_PIPE_FEATS on every stage. PIPE_DSPARK_PMIN=0.x: cut a block below that confidence.
+//     PIPE_SPEC_W=n with PIPE_ORACLE: the same protocol with drafts from the file. PIPE_ROUNDS, PIPE_DSPARK_KEEP: see below
 //   CUTS "-" (or no PIPE_HOSTS): the whole model in one process, the reference
 // Output (last stage, or the single process): one line per generated token "TOK step id hash" (hash: FNV-1a of the logits'
 // bits), so a pipelined run and the reference can be compared line by line, then timings.
@@ -36,6 +40,7 @@ int main(int argc, char ** argv) {
     setenv("LLAMA_GRAPH_CACHE", "8", 0);
     llama_backend_init();
     llama_model_params mp = llama_model_default_params();
+    if (last && getenv("PIPE_SPEC") && getenv("PIPE_DSPARK")) setenv("LLAMA_WARM_TOKEN_EMBD", "1", 0);   // the drafter reads the target's token embeddings
     pipe_weights pw;   // only this stage's layers (PIPE_WEIGHTS=0: load everything)
     if (S > 1 || getenv("LLAMA_PIPE_TRUNC")) pw.apply(mp, s == 0 ? 0 : cuts[s - 1], last ? -1 : cuts[s]);
     llama_model * model = llama_model_load_from_file(argv[1], mp);
@@ -67,7 +72,11 @@ int main(int argc, char ** argv) {
     if (S > 1) { cp.pipe_layer_begin = s == 0 ? 0 : cuts[s - 1]; cp.pipe_layer_end = last ? -1 : cuts[s]; }
     const bool spec = S > 1 && P == 1 && getenv("PIPE_SPEC") && atoi(getenv("PIPE_SPEC")) != 0;
     const char * mtp_path = getenv("PIPE_MTP");
-    if (spec) { setenv("LLAMA_RS_KEEP1", "1", 1); cp.n_rs_seq = 1; }
+    const char * dsp_path = getenv("PIPE_DSPARK");
+    const int spec_wmax = getenv("PIPE_SPEC_W") ? std::max(1, atoi(getenv("PIPE_SPEC_W"))) : dsp_path ? 5 : 0;   // > 0: the block protocol
+    int spec_w = spec_wmax;   // drafts allowed behind the newest true token in this round (PIPE_ROUNDS)
+    if (spec && spec_wmax > 0) cp.n_rs_seq = spec_wmax + 2;
+    else if (spec) { setenv("LLAMA_RS_KEEP1", "1", 1); cp.n_rs_seq = 1; }
     llama_context * ctx = llama_init_from_model(model, cp);
     if (!ctx) { fprintf(stderr, "context failed\n"); return 1; }
     llama_batch_ext * b = llama_batch_ext_init(ctx);
@@ -80,6 +89,47 @@ int main(int argc, char ** argv) {
         mctx = llama_init_from_model(mm, c2); if (!mctx) { fprintf(stderr, "PIPE_MTP: context failed\n"); return 1; }
         mb = llama_batch_ext_init(mctx); llama_set_embeddings_nextn(ctx, true, false); h_prev.assign(n_embd_nextn, 0.0f);
     }
+    // the block drafter: context row p of its memory is made of the target layers' inputs at position p
+    llama_model * dm = nullptr; llama_context * dc = nullptr; llama_batch_ext * db = nullptr; std::vector<int32_t> dl; std::vector<float> dfeat;
+    const int n_embd_t = llama_model_n_embd(model); int d_rows = 0, d_epoch = 0; bool d_alive = true; llama_token d_expect = -1, d_mask = 0;
+    double t_dinj = 0, t_dsp = 0; int n_dsp = 0, n_dead = 0; float d_pmin = getenv("PIPE_DSPARK_PMIN") ? (float) atof(getenv("PIPE_DSPARK_PMIN")) : 0.0f;
+    int d_keep = getenv("PIPE_DSPARK_KEEP") ? atoi(getenv("PIPE_DSPARK_KEEP")) : 99, d_until = -1; std::vector<llama_token> d_last;   // the newest block sent: its tokens stand at steps d_until - size + 1 .. d_until
+    if (spec && last && dsp_path) {
+        dm = llama_model_load_from_file(dsp_path, llama_model_default_params()); if (!dm) { fprintf(stderr, "PIPE_DSPARK: load failed\n"); return 1; }
+        const int32_t * ids = llama_model_target_layer_ids(dm); dl.assign(ids, ids + llama_model_target_layer_ids_n(dm));
+        for (int32_t id : dl) llama_set_embeddings_layer_inp(ctx, (uint32_t) id, true);
+        d_rows = std::max(1, llama_model_n_swa(dm)); d_mask = std::max(0, llama_vocab_mask(llama_model_get_vocab(dm)));
+        llama_context_params c2 = llama_context_default_params(); c2.n_ctx = cp.n_ctx + spec_wmax; c2.n_batch = c2.n_ubatch = std::max(d_rows, 64); c2.n_seq_max = 1;
+        c2.n_threads = c2.n_threads_batch = threads; c2.flash_attn_type = cp.flash_attn_type; c2.ctx_other = ctx;
+        dc = llama_init_from_model(dm, c2); if (!dc) { fprintf(stderr, "PIPE_DSPARK: context failed\n"); return 1; }
+        llama_set_embeddings_nextn(dc, true, true); llama_set_causal_attn(dc, false); db = llama_batch_ext_init(dc);
+    }
+    auto dsp_inject = [&](int i0, int n, int pos0) {   // rows i0 .. n - 1 of the batch just decoded
+        if (i0 > 0) llama_memory_seq_rm(llama_get_memory(dc), 0, -1, -1);   // rows left out: start again, all in the window are here
+        const double t0 = now_ms(); const size_t w = dl.size() * n_embd_t; dfeat.resize((size_t) (n - i0) * w); llama_batch_ext_clear(db);
+        for (size_t k = 0; k < dl.size(); k++) {
+            const float * f = llama_get_embeddings_layer_inp(ctx, (uint32_t) dl[k]);
+            for (int i = i0; i < n; i++) memcpy(dfeat.data() + (size_t) (i - i0) * w + k * n_embd_t, f + (size_t) i * n_embd_t, sizeof(float) * n_embd_t);
+        }
+        for (int i = i0; i < n; i++) {
+            const int idx = llama_batch_ext_add_embd(db, 0, { dfeat.data() + (size_t) (i - i0) * w, 1, w }); const llama_pos p = pos0 + i; llama_batch_ext_set_pos(db, idx, &p);
+        }
+        if (llama_process(dc, LLAMA_PROCESS_TYPE_DECODE, db) != 0) { fprintf(stderr, "drafter: context rows failed\n"); exit(1); }
+        t_dinj += now_ms() - t0;
+    };
+    auto dsp_draft = [&](llama_token x, int pos) {   // the tokens after x, which stands at position pos
+        const double t0 = now_ms(); std::vector<llama_token> z; llama_batch_ext_clear(db);
+        for (int i = 0; i < spec_w; i++) {
+            const int idx = llama_batch_ext_add_token(db, 0, i ? d_mask : x); const llama_pos p = pos + i; llama_batch_ext_set_pos(db, idx, &p); llama_batch_ext_set_output_logits(db, idx, true);
+        }
+        if (llama_process(dc, LLAMA_PROCESS_TYPE_DECODE, db) != 0) { fprintf(stderr, "drafter: decode failed\n"); exit(1); }
+        for (int i = 0; i < spec_w; i++) {
+            if (d_pmin > 0.0f && llama_get_embeddings_nextn_ith(dc, i)[0] < d_pmin) break;
+            z.push_back(argmax(llama_get_logits_ith(dc, i), n_vocab));
+        }
+        llama_memory_seq_rm(llama_get_memory(dc), 0, pos, -1); t_dsp += now_ms() - t0; n_dsp++;
+        return z;
+    };
     auto mtp_run = [&](const llama_token * tk, const float * h, int n, int pos0, bool out) -> llama_token {
         const double t0 = now_ms(); llama_batch_ext_clear(mb);
         for (int i = 0; i < n; i++) {
@@ -136,6 +186,11 @@ int main(int argc, char ** argv) {
     auto step = [&](const hdr & h, const llama_token * toks, const float * in_rows, const int32_t * seqs = nullptr, const int32_t * poss = nullptr) -> llama_token {
         const double t_prep0 = now_ms();   // batch building (and the state rows) before llama_process
         const bool multi = h.kind == 4;
+        if (spec && last && spec_wmax > 0 && h.step >= 0) {   // a draft that this stage already knows to be wrong: stage 0 is about to take it back
+            if (h.pad != d_epoch) { d_epoch = h.pad; d_alive = true; d_expect = toks[0]; }
+            d_alive = d_alive && toks[0] == d_expect;
+            if (!d_alive) { n_dead++; return -1; }
+        }
         llama_batch_ext_clear(b);
         for (int i = 0; i < h.n; i++) {
             const int idx = llama_batch_ext_add_token(b, multi ? seqs[i] : h.seq, toks[i]);
@@ -193,10 +248,23 @@ int main(int argc, char ** argv) {
             memcpy(h_prev.data(), llama_get_embeddings_nextn_ith(ctx, h.n - 1), sizeof(float) * n_embd_nextn);
             mtp_run(toks, hh.data(), h.n, h.pos0, false);
         }
+        if (dc && h.step < 0) dsp_inject(std::max(0, h.n - d_rows), h.n, h.pos0);
         if (h.step < -1) return t;   // a prompt chunk before the last: nothing to report or send back
         printf("TOK %d %d %d %016llx\n", h.seq, h.step, t, (unsigned long long) (hash_on ? fnv(lg, n_vocab) : 0));
         if (plog_lv >= 2 && dlog) fprintf(stderr, "DSTEP stage %d seq %d step %d: prep %.3f compute %.3f out %.3f at %.3f\n", s, h.seq, h.step, t_c0 - t_prep0, t_c1 - t_c0, now_ms() - t_c1, t_c0 - T00);
         if (S > 1) { hdr r = { 2, 1, 0, h.step, h.seq, h.pad }; tx.put(pack(std::make_pair((const void *) &r, sizeof r), std::make_pair((const void *) &t, sizeof t))); }
+        if (spec && spec_wmax > 0) d_expect = t;
+        if (dc) {   // the token is on its way; now the block after it
+            const int p = h.pos0 + h.n - 1, g = h.step + 1; if (h.step >= 0) dsp_inject(0, 1, p);   // t stands at step g
+            // PIPE_DSPARK_KEEP=k: no new block while more than k drafts of the newest one are still to be checked and t agrees with it
+            const int at = g - (d_until - (int) d_last.size() + 1); const bool agrees = at >= 0 && at < (int) d_last.size() && d_last[at] == t;
+            if (spec_w == 0 || (agrees && d_until - g > d_keep)) return t;
+            if (!agrees) d_last.clear();
+            const std::vector<llama_token> z = dsp_draft(t, p + 1);
+            if (plog_lv >= 1) { fprintf(stderr, "BLOCK after step %d:", h.step); for (llama_token x : z) fprintf(stderr, " %d", x); fprintf(stderr, "\n"); }
+            d_last = z; d_until = g + (int) z.size();
+            if (!z.empty()) { hdr r = { 23, (int) z.size(), 0, h.step, h.seq, h.pad }; tx.put(pack(std::make_pair((const void *) &r, sizeof r), std::make_pair((const void *) z.data(), sizeof(llama_token) * z.size()))); }
+        }
         if (mctx) {   // the token is on its way; now the draft of the one after it (kind 22), from this token's hidden state
             const int p = h.pos0 + h.n - 1;
             const llama_token z = mtp_run(&t, h.step < 0 ? h_prev.data() : llama_get_embeddings_nextn_ith(ctx, h.n - 1), 1, p + 1, true);
@@ -274,21 +342,69 @@ int main(int argc, char ** argv) {
             step(h, tok.data(), nullptr, gseq.data(), gpos.data());
             if (S == 1) for (int j = 0; j < m; j++) t[k * m + j] = gout[j];
         };
-        if (spec) {
+        // PIPE_ROUNDS=w:k:pmin:chunk,...: after the first generation (the PIPE_SPEC_W, PIPE_DSPARK_KEEP and PMIN settings), forget all and do prompt and
+        // generation again with w drafts in flight (0: none), KEEP k, that confidence and prompt chunks of that size, without loading the model again
+        std::vector<std::array<float, 4>> rounds(1, { (float) spec_w, 99.0f, 0.0f, (float) n_batch });
+        if (const char * e = spec && spec_wmax > 0 ? getenv("PIPE_ROUNDS") : nullptr) { std::string a = e; char * p = &a[0]; for (char * q = strtok(p, ","); q; q = strtok(nullptr, ",")) { std::array<float, 4> v = { 0, 99, 0, (float) n_batch }; sscanf(q, "%f:%f:%f:%f", &v[0], &v[1], &v[2], &v[3]); rounds.push_back(v); } }
+        for (size_t rd = 0; spec && rd < rounds.size(); rd++) {
+            if (rd > 0) {
+                hdr h = { 24, 0, (int) rounds[rd][0], (int) rounds[rd][1], 0, (int) (rounds[rd][2] * 1000.0f) }; tx.put(pack(std::make_pair((const void *) &h, sizeof h)));
+                hdr r; do read_msg(r); while (r.kind != 24);   // what the last round left on the ring goes first
+                llama_memory_seq_rm(llama_get_memory(ctx), 0, -1, -1); spec_w = std::min(spec_wmax, h.pos0);
+                const double tp = now_ms();
+                const int nb = std::max(1, std::min(n_batch, (int) rounds[rd][3]));
+                for (int p = 0; p < n_prompt; p += nb) { const int n = std::min(nb, n_prompt - p); hdr c = { 1, n, p, p + n >= n_prompt ? -1 : -2, 0, 0 }; step(c, pr[0].data() + p, nullptr); }
+                int q, g; do t[0] = wait_tok(q, g); while (g != -1);
+                printf("ROUND %d: %d drafts, keep %d, pmin %.2f, chunk %d: prefill %.1f ms\n", (int) rd, spec_w, h.step, h.pad / 1000.0, nb, now_ms() - tp);
+            }
+            const double T1r = now_ms();
             // position n_prompt + g holds step g's token. In flight: at most the newest confirmed token and one draft behind it
             std::vector<llama_token> ref; std::vector<char> good;
             if (const char * f = getenv("PIPE_ORACLE")) {
                 std::ifstream in(f); std::string w, hx; int q, g; long id; const double pr_ok = getenv("PIPE_ORACLE_P") ? atof(getenv("PIPE_ORACLE_P")) : 0.7; srand48(7);
                 while (in >> w >> q >> g >> id >> hx) if (w == "TOK" && q == 0 && g >= -1) { if ((int) ref.size() < g + 2) { ref.resize(g + 2, -1); good.resize(g + 2, 0); } ref[g + 1] = (llama_token) id; good[g + 1] = drand48() < pr_ok; }
             }   // ref[g]: the token of step g (the output of step g - 1)
-            std::vector<llama_token> tk(n_gen + 3, -1); std::vector<int> ep(n_gen + 3, -1);   // the token entered at step g, and in which epoch
+            std::vector<llama_token> tk(n_gen + 3 + spec_wmax, -1); std::vector<int> ep(n_gen + 3 + spec_wmax, -1);   // the token entered at step g, and in which epoch
             int epoch = 0, known = 0, n_draft = 0, n_hit = 0, n_rm = 0;   // known: steps 0 .. known have their true token
             auto enter = [&](int g, llama_token x) { tk[g] = x; ep[g] = epoch; hdr h = { 1, 1, n_prompt + g, g, 0, epoch }; step(h, &tk[g], nullptr); };
             auto draft = [&](int g, llama_token z) { if (z < 0 || g >= n_gen || ep[g] >= 0) return; n_draft++; enter(g, z); };
             auto oracle = [&](int g) -> llama_token { return g < (int) ref.size() && ref[g] >= 0 ? (good[g] ? ref[g] : (ref[g] + 17) % n_vocab) : -1; };
             tk[0] = t[0]; enter(0, t[0]); std::vector<llama_token> out(1, t[0]);
-            if (!mtp_path) draft(1, oracle(1));
-            while (known < n_gen) {
+            if (spec_wmax > 0) {
+                // drafts z for steps s0, s0 + 1, ...: what is in flight stays, new ones go in behind it while they agree with it
+                int front = 0, n_in = 0, n_res = 0;   // front: the newest step in flight
+                auto extend = [&](int s0, const std::vector<llama_token> & z) {
+                    for (size_t i = 0; i < z.size(); i++) {
+                        const int g = s0 + (int) i; if (g >= n_gen || g > known + spec_w) break;
+                        if (g <= front) { if (tk[g] != z[i]) break; continue; }
+                        if (g != front + 1) break;
+                        enter(g, z[i]); front = g; n_in++;
+                    }
+                };
+                auto fill = [&] { if (dsp_path) return; std::vector<llama_token> z; for (int g = known + 1; g <= known + spec_w && oracle(g) >= 0; g++) z.push_back(oracle(g)); extend(known + 1, z); };
+                fill();
+                while (known < n_gen) {
+                    hdr r; double t0 = now_ms(); const char * pl = read_msg(r); std::vector<llama_token> z((const llama_token *) pl, (const llama_token *) pl + r.n); t_wait += now_ms() - t0;
+                    const bool valid = r.step < 0 || ep[r.step] == r.pad;
+                    if (r.kind == 23) { if (valid) extend(r.step + 2, z); continue; }
+                    if (r.kind != 2 || !valid || r.step != known) continue;
+                    if (r.step < 0) continue;
+                    known = r.step + 1; out.push_back(z[0]); n_res++;
+                    if (known >= n_gen) break;
+                    if (known <= front && tk[known] == z[0]) n_hit++;
+                    else {
+                        if (known <= front) {
+                            hdr h = { 21, 0, n_prompt + known, 0, 0, 0 }; if (!llama_memory_seq_rm(llama_get_memory(ctx), 0, h.pos0, -1)) { fprintf(stderr, "stage 0: cannot take back position %d\n", h.pos0); exit(1); }
+                            tx.put(pack(std::make_pair((const void *) &h, sizeof h))); n_rm++; epoch++;
+                            for (int g = known; g <= front; g++) ep[g] = -1;
+                        }
+                        enter(known, z[0]); front = known;
+                    }
+                    fill();
+                }
+                n_draft = n_in;
+            } else if (!mtp_path) draft(1, oracle(1));
+            while (known < n_gen) {   // one draft in flight (the block protocol above has already reached the end)
                 hdr r; double t0 = now_ms(); const char * pl = read_msg(r); llama_token x; memcpy(&x, pl, sizeof x); t_wait += now_ms() - t0;
                 if (r.kind == 22) {   // draft of step r.step + 2, made on the result of r.step: useful if that step still stands
                     if (r.step < 0) { draft(1, x); continue; }
@@ -309,8 +425,12 @@ int main(int argc, char ** argv) {
                 } else enter(known, x);
                 if (!mtp_path) draft(known + 1, oracle(known + 1));
             }
-            for (size_t i = 0; i < out.size(); i++) printf("SPEC_TOK 0 %d %d\n", (int) i - 1, out[i]);
+            const double dt = now_ms() - T1r;
+            for (size_t i = 0; i < out.size(); i++) printf(rd == 0 ? "SPEC_TOK 0 %d %d\n" : "SPEC_TOK%d 0 %d %d\n", rd == 0 ? (int) i - 1 : (int) rd, rd == 0 ? out[i] : (int) i - 1, out[i]);
+            printf("DECODE round %d: %d tokens in %.1f ms, %.1f tok/s\n", (int) rd, n_gen, dt, n_gen * 1000.0 / dt);
             printf("SPEC drafts %d, right %d (%.1f%%), taken back %d; %d tokens\n", n_draft, n_hit, 100.0 * n_hit / std::max(1, n_hit + n_rm), n_rm, n_gen);
+        }
+        if (spec) {
         } else if (m > 1) {
             if (S == 1) { for (int g = 0; g < n_gen; g++) for (int k = 0; k < G; k++) group(k, g); }
             else {
@@ -370,6 +490,12 @@ int main(int argc, char ** argv) {
         for (;;) {
             hdr h; double t0 = now_ms(); const char * pl = read_msg(h);
             if (h.kind == 3) { if (!last) tx.put(pack(std::make_pair((const void *) &h, sizeof h))); break; }
+            if (h.kind == 24) {   // a new round
+                llama_memory_seq_rm(llama_get_memory(ctx), 0, -1, -1); if (dc) llama_memory_seq_rm(llama_get_memory(dc), 0, -1, -1);
+                if (last) fprintf(stderr, "DSPARK round: %d blocks, %.3f ms each; context rows %.1f ms; %d dead drafts skipped\n", n_dsp, t_dsp / std::max(1, n_dsp), t_dinj, n_dead);
+                spec_w = std::min(spec_wmax, h.pos0); d_keep = h.step; d_pmin = h.pad / 1000.0f; d_epoch = 0; d_alive = true; d_expect = -1; d_until = -1; d_last.clear(); t_dsp = t_dinj = 0; n_dsp = n_dead = 0;
+                tx.put(pack(std::make_pair((const void *) &h, sizeof h))); continue;
+            }
             if (h.kind == 21) {
                 if (!llama_memory_seq_rm(llama_get_memory(ctx), h.seq, h.pos0, -1)) { fprintf(stderr, "stage %d: cannot take back position %d\n", s, h.pos0); exit(1); }
                 if (mctx) llama_memory_seq_rm(llama_get_memory(mctx), h.seq, h.pos0 + 1, -1);   // its entry for that position holds the true token
@@ -393,6 +519,8 @@ int main(int argc, char ** argv) {
     { const auto pd = llama_perf_context(ctx); fprintf(stderr, "REUSE stage %d: graphs reused %d\n", s, pd.n_reused); }
     fprintf(stderr, "STAGE %d: compute %.1f ms, wait %.1f ms, held up by send %.1f ms; link busy %.1f ms for %.1f MB (%.2f GB/s)%s\n",
             s, t_comp, t_wait, t_send, tx.t_busy, tx.bytes / 1e6, tx.t_busy > 0 ? tx.bytes / 1e6 / tx.t_busy : 0.0, tx.async ? "" : ", inline sends");
+    if (spec && last && spec_wmax > 0) fprintf(stderr, "DSPARK: %d blocks, %.3f ms each; context rows %.1f ms in all; %d dead drafts skipped by the last stage\n", n_dsp, t_dsp / std::max(1, n_dsp), t_dinj, n_dead);
+    if (dc) { llama_batch_ext_free(db); llama_free(dc); llama_model_free(dm); }
     if (mctx) { fprintf(stderr, "MTP: %d drafts, %.3f ms each, prompt %.1f ms\n", n_mtp, t_mtp / std::max(1, n_mtp), t_mtp_pp); llama_batch_ext_free(mb); llama_free(mctx); llama_model_free(mm); }
     fflush(stdout);
     llama_batch_ext_free(b); llama_free(ctx); llama_model_free(model);

@@ -2642,6 +2642,27 @@ dsD5)
   one "6 layers, two nodes, 1k" 2 3 6 1024 400
   one "6 layers, two nodes, 1k, op profile" 2 3 6 1024 400 GGML_OP_PROF=2; dprof 1
   rm -rf $D ;;
+dsD7)
+  # DeepSeek V4.1 Flash on 14 nodes with its DSpark block drafter on the last stage (p056 without: 18.7 tok/s, prefill 148 at 2k): several
+  # settings in one load (PIPE_ROUNDS drafts:keep:pmin:chunk), one user, 2k of text; the tokens must be the same in every round     ~25 min
+  MM=$(ls $HOME/models/deepseek41/*-00001-of-00008.gguf 2>/dev/null | head -n 1); [ -s "$MM" ] || { echo "no DeepSeek file"; exit 0; }
+  D=$HOME/dsd7-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}; echo "   hosts $H"; CUTS=3,6,9,12,15,18,21,24,27,30,33,36,39
+  cat docs/*.md docs/*/*.md README.md src/*.cpp 2>/dev/null | head -c 1600000 > $D/p.txt
+  printf '#!/bin/bash\ncase $SLURM_PROCID in 0|4) mkdir -p "$DS_STAGE" 2>/dev/null; export LLAMA_STAGE_DIR=$DS_STAGE;; *) unset LLAMA_STAGE_DIR;; esac\nexec "$@"\n' > $D/w.sh; chmod +x $D/w.sh; export DS_STAGE=$SD
+  one() { local lab=$1 np=$2 g=$3; shift 3; local t=$SECONDS
+    srun -K1 -N 14 --ntasks-per-node=1 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_SEQS=1 "$@" timeout -s KILL 1200 $D/w.sh $B/pipe-node $MM $CUTS $np $g 48 1024 $D/p.txt > $D/o 2> $D/e; local rc=$?
+    echo "== $lab: exit $rc, $((SECONDS - t)) s in all; $(grep -m1 RESULT $D/o | sed 's/^.*groups: //' | cut -c1-200)"
+    grep -hE "STAGE [0-9]" $D/e | sed 's/^ *[0-9]*: /      /' | cut -c1-110 | sort -V
+    [ $rc = 0 ] || grep -E "assert|ASSERT|bort|rror|fail|missing|what\(\)|illed" $D/e | grep -v "slurmstepd" | cut -c1-220 | head -n 14 | sed 's/^/      /'; }
+  prof() { for g in "$@"; do echo "   -- stage $g"; grep "^ *$g: " $D/e | sed 's/^ *[0-9]*: //' | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{for(k=1;k<=n;k++) if (k==1||k==n){c=split(b[k],L,"\n"); for(j=1;j<=c&&j<=44;j++) if(L[j]!="") print "   " substr(L[j],1,150)}}'; done; }
+  DR=$HOME/models/deepseek41/dspark-DeepSeek-V4.1-Flash-1214-BF16.gguf; [ -s "$DR" ] || { echo "no drafter"; exit 0; }
+  spec() { local lab=$1 np=$2 g=$3 rd=$4; shift 4; one "$lab" $np $g PIPE_SPEC=1 PIPE_DSPARK=$DR LLAMA_PIPE_FEATS=37,38 PIPE_ROUNDS=$rd "$@"
+    grep -hE "^ *0: (ROUND|DECODE|SPEC )" $D/o | sed 's/^ *0: /   /'; grep -hE "DSPARK|MEM stage 13" $D/e | sed 's/^ *[0-9]*: /   /' | cut -c1-160
+    grep -hoE "SPEC_TOK[0-9]* 0 .*" $D/o | awk '{r=$1; sub("SPEC_TOK","",r); if (r=="") r=0; t[r","$3]=$4; if (r+0>m) m=r+0; if ($3+0>n) n=$3+0} END{for(k=1;k<=m;k++){d=0; f=-1; for(i=-1;i<=n;i++) if (t[k","i]!=t["0,"i]) {d++; if (f<0) f=i} printf "   round %d against round 0: %d tokens differ, first at %d\n", k, d, f}}'; }
+  spec "2k, DSpark" 2048 256 0,5:99:0.3,5:99:0.6,5:3,5:1,3,0:99:0:512,5:99:0:256
+  one "32k, one user, DSpark" 32768 200 PIPE_SPEC=1 PIPE_DSPARK=$DR LLAMA_PIPE_FEATS=37,38; grep -hE "^ *0: (DECODE|SPEC )" $D/o | sed 's/^ *0: /   /'; grep -hE "DSPARK" $D/e | cut -c1-160
+  one "2k, DSpark, op profile" 1024 100 PIPE_SPEC=1 PIPE_DSPARK=$DR LLAMA_PIPE_FEATS=37,38 GGML_OP_PROF=2; grep -hE "^ *0: (DECODE|SPEC )" $D/o | sed 's/^ *0: /   /'; prof 13 | tail -n 70
+  rm -rf $D ;;
 dsD6)
   # DeepSeek V4.1 Flash (292B, native mxfp4 experts), first runs: 14 nodes, 3 layers each (the last stage 1); one user at 2k, op profiles
   # of three kinds of stage, 32k, then a chat through llama-server. The n-gram table (110 GB) goes to the NVMe of the two stages

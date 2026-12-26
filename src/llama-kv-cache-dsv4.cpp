@@ -714,6 +714,9 @@ static llama_kv_cache_dsv4_context::comp_plan dsv4_build_comp_plan(
             for (uint32_t d = 1; d <= n_rs_seq; ++d) {
                 const int64_t dst_plane = (int64_t) d*state_rows;
                 const uint32_t prefix = d <= n_seq_tokens ? n_seq_tokens - d : 0;
+                // further back than this ubatch: the state d - n tokens before the one it started from, i.e. an older snapshot
+                // (the rows are gathered before any plane is written, so the planes can shift in place)
+                const int64_t older = d > n_seq_tokens ? (int64_t) rollback + d - n_seq_tokens : 0;
 
                 for (uint32_t r = 0; r < state_size; ++r) {
                     int32_t src = (int32_t) (stream_off + r);
@@ -723,6 +726,10 @@ static llama_kv_cache_dsv4_context::comp_plan dsv4_build_comp_plan(
                         if (ubatch.pos[i_tok] >= 0 && (uint32_t) (ubatch.pos[i_tok]%state_size) == r) {
                             src = (int32_t) (scratch_off + i_tok);
                         }
+                    }
+
+                    if (older > 0 && older <= (int64_t) n_rs_seq) {
+                        src = (int32_t) (older*state_rows + stream_off + r);
                     }
 
                     if (n_seq_tokens == 0) {
@@ -1605,13 +1612,9 @@ bool llama_kv_cache_dsv4::seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos p1
             return res;
         }
 
-        const llama_pos rollback = pos_max - (p0 - 1);
-        if (rollback < 1 || rollback > (llama_pos) rs_max[seq_id]) {
-            return false;
-        }
-
-        // pending rollback is single-use: stacked partial removals don't compose
-        if (rs_idx[seq_id] != 0) {
+        // counted from the end of the last ubatch: a rollback still pending adds up with this one
+        const llama_pos rollback = pos_max - (p0 - 1) + (llama_pos) rs_idx[seq_id];
+        if (p0 > pos_max || rollback > (llama_pos) rs_max[seq_id]) {
             return false;
         }
 
@@ -1864,11 +1867,13 @@ void llama_kv_cache_dsv4::update_rs_for_ubatches(const std::vector<llama_ubatch>
             }
         }
 
-        // the ubatch consumes any pending rollback and leaves snapshots for its own tokens only
+        // the ubatch consumes any pending rollback; its snapshots reach back over its own tokens and, through the older
+        // snapshots, over those of the ubatches before it
         for (uint32_t seq_id = 0; seq_id < n_seq_max; ++seq_id) {
             if (n_seq_tokens[seq_id] > 0) {
+                const uint32_t left = rs_max[seq_id] > rs_idx[seq_id] ? rs_max[seq_id] - rs_idx[seq_id] : 0;
                 rs_idx[seq_id] = 0;
-                rs_max[seq_id] = std::min(n_seq_tokens[seq_id], n_rs_seq);
+                rs_max[seq_id] = std::min(n_seq_tokens[seq_id] + left, n_rs_seq);
             }
         }
     }

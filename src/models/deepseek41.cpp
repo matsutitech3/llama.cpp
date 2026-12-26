@@ -83,6 +83,18 @@ void llama_model_deepseek41::load_arch_hparams(llama_model_loader & ml) {
 
     hparams.dsv41_n_pipe = hparams.dsv4_hc_mult*(hparams.n_embd + 1) + hparams.indexer_top_k + hparams.dsv41_cand_topk_blocks +
             hparams.n_embd_head_k() + hparams.indexer_head_size;
+    if (const char * e = getenv("LLAMA_PIPE_FEATS")) {
+        while (*e && hparams.dsv41_n_feat < 4) {
+            char * end = nullptr;
+            const long il = strtol(e, &end, 10);
+            if (end == e) {
+                break;
+            }
+            hparams.dsv41_feat[hparams.dsv41_n_feat++] = (int32_t) il;
+            e = *end == ',' ? end + 1 : end;
+        }
+        hparams.dsv41_n_pipe += hparams.dsv41_n_feat*hparams.n_embd;
+    }
 
     // Engram: the PLE n-gram hash of qwen4exp with one set of hash constants per Engram layer, stored back to back
     std::vector<uint32_t> e_layers;
@@ -1097,6 +1109,8 @@ llama_model_deepseek41::graph::graph(const llm_graph_params & params) :
     const int64_t pipe_off_cand = pipe_off_topk + hparams.indexer_top_k;
     const int64_t pipe_off_comp = pipe_off_cand + hparams.dsv41_cand_topk_blocks;
     const int64_t n_comp_embd   = hparams.n_embd_head_k() + hparams.indexer_head_size;
+    const int64_t pipe_off_feat = pipe_off_comp + n_comp_embd;
+    ggml_tensor * pipe_feat[4]  = { nullptr, nullptr, nullptr, nullptr };   // layer inputs on their way to the drafter
 
     if (l0 == 0) {
         inpL = ggml_repeat_4d(ctx0, ggml_reshape_3d(ctx0, inp, n_embd, 1, n_tokens), n_embd, hc, n_tokens, 1);
@@ -1107,6 +1121,17 @@ llama_model_deepseek41::graph::graph(const llm_graph_params & params) :
         };
         inpL     = ggml_cont_3d(ctx0, part(0, hc*n_embd, n_tokens), n_embd, hc, n_tokens);
         pre_prev = ggml_cont(ctx0, part(pipe_off_pre, hc, n_tokens));
+
+        for (uint32_t k = 0; k < hparams.dsv41_n_feat; ++k) {
+            const int32_t f = hparams.dsv41_feat[k];
+            if (f < l0) {
+                pipe_feat[k] = ggml_cont(ctx0, part(pipe_off_feat + k*n_embd, n_embd, n_tokens));
+                if ((size_t) f < cparams.embeddings_layer_inp.size() && cparams.embeddings_layer_inp[f]) {
+                    res->t_layer_inp[f] = pipe_feat[k];
+                    ggml_build_forward_expand(gf, pipe_feat[k]);
+                }
+            }
+        }
 
         const int idx = src_before(hparams.dsv41_topk_src, l0);
         if (idx >= 0) {
@@ -1242,6 +1267,11 @@ llama_model_deepseek41::graph::graph(const llm_graph_params & params) :
             cb(inpL, "engram_out", il);
         }
 
+        for (uint32_t k = 0; k < hparams.dsv41_n_feat && l1 < n_layer; ++k) {
+            if (hparams.dsv41_feat[k] == il) {
+                pipe_feat[k] = build_hc_mean(inpL);
+            }
+        }
         // DSpark target features: mean over the hc copies of the layer input
         if ((size_t) il < cparams.embeddings_layer_inp.size() && cparams.embeddings_layer_inp[il]) {
             ggml_tensor * li = build_hc_mean(inpL);
@@ -1353,6 +1383,9 @@ llama_model_deepseek41::graph::graph(const llm_graph_params & params) :
         add_part(idx >= 0 ? topk_of[idx] : nullptr, hparams.indexer_top_k);
         add_part(cand_sel, hparams.dsv41_cand_topk_blocks);
         add_part(kvs >= 0 ? comp_row_of[kvs] : nullptr, n_comp_embd);
+        for (uint32_t k = 0; k < hparams.dsv41_n_feat; ++k) {
+            add_part(pipe_feat[k], n_embd);
+        }
         GGML_ASSERT(row->ne[0] == (int64_t) hparams.dsv41_n_pipe);
         res->t_h_nextn = row;
         cb(row, "pipe_out", -1);
