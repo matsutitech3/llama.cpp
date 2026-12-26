@@ -505,3 +505,5 @@ tile), 827 GB/s with 32 lines that go on into the next tile plus 4 lines into L1
 GGML_SDOT_PFX=1 / 2 (into the next tile or the next expert's tile / and 4 lines into L1; int8 tiles: both lines of a block, before only the first),
 GGML_HC_UPW=1 (tiles of the up matmul requested before the wait), GGML_NEXT_PF=N (the next matrix' first N lines requested at a node's end), and shared input rows in the fused
 gate + up step. **q170 qwA** (tests) **qwB** (Qwen4 d0) **qwC** (8k, 32k) **mgH** (Muse) queued.
+
+**s011 dsD15** queued: the same prefetch switches on DeepSeek, two nodes.
