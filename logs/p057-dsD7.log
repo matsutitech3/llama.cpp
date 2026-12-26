@@ -1,0 +1,175 @@
+== node fx00.cloud.r-ccs.riken.jp part dsD7 commit a4af68d83 Merge branch 'a64fx-base' into a64fx-pipe
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 269G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1158375 s ago)
+== stage: untimed load took 44 s
+   hosts fx00,fx01,fx02,fx04,fx05,fx06,fx07,fx08,fx09,fx10,fx11,fx12,fx13,fx26
+== 2k, DSpark: exit 0, 559 s in all; prefill 2048 tokens 16286.3 ms (125.8 tok/s, end to end), decode 634.60 ms per step, 1.6 tok/s over the 1 sequences (256 steps)
+      STAGE 0: compute 28282.3 ms, wait 149420.9 ms, held up by send 508.8 ms; link busy 439.4 ms for 2957.4 M
+      STAGE 1: compute 23385.2 ms, wait 145390.7 ms, held up by send 580.0 ms; link busy 530.5 ms for 2957.4 M
+      STAGE 2: compute 41842.8 ms, wait 127955.5 ms, held up by send 595.9 ms; link busy 534.6 ms for 2957.4 M
+      STAGE 3: compute 23818.3 ms, wait 146972.7 ms, held up by send 596.2 ms; link busy 514.4 ms for 2957.4 M
+      STAGE 4: compute 29884.1 ms, wait 142314.0 ms, held up by send 548.3 ms; link busy 479.0 ms for 2957.4 M
+      STAGE 5: compute 23569.6 ms, wait 149652.8 ms, held up by send 510.0 ms; link busy 439.3 ms for 2957.4 M
+      STAGE 6: compute 25560.2 ms, wait 148354.6 ms, held up by send 503.7 ms; link busy 470.7 ms for 2957.4 M
+      STAGE 7: compute 24120.3 ms, wait 150593.4 ms, held up by send 560.6 ms; link busy 517.2 ms for 2957.4 M
+      STAGE 8: compute 24553.9 ms, wait 150789.9 ms, held up by send 533.9 ms; link busy 473.2 ms for 2957.4 M
+      STAGE 9: compute 26369.3 ms, wait 149420.0 ms, held up by send 491.0 ms; link busy 443.3 ms for 2957.4 M
+      STAGE 10: compute 25293.1 ms, wait 150813.3 ms, held up by send 569.9 ms; link busy 542.3 ms for 2957.4 
+      STAGE 11: compute 24493.0 ms, wait 151801.7 ms, held up by send 535.0 ms; link busy 480.2 ms for 2957.4 
+      STAGE 12: compute 24280.8 ms, wait 150753.6 ms, held up by send 2057.3 ms; link busy 2512.8 ms for 2957.
+      STAGE 13: compute 10836.7 ms, wait 149215.2 ms, held up by send 0.0 ms; link busy 30.0 ms for 0.1 MB (0.
+   DECODE round 0: 256 tokens in 6289.1 ms, 40.7 tok/s
+   SPEC drafts 385, right 203 (79.6%), taken back 52; 256 tokens
+   ROUND 1: 0 drafts, keep 99, pmin 0.00, chunk 1024: prefill 10856.2 ms
+   DECODE round 1: 256 tokens in 14542.1 ms, 17.6 tok/s
+   SPEC drafts 0, right 0 (0.0%), taken back 0; 256 tokens
+   ROUND 2: 5 drafts, keep 99, pmin 0.30, chunk 1024: prefill 10802.4 ms
+   DECODE round 2: 256 tokens in 6106.4 ms, 41.9 tok/s
+   SPEC drafts 374, right 204 (80.3%), taken back 50; 256 tokens
+   ROUND 3: 5 drafts, keep 99, pmin 0.60, chunk 1024: prefill 11907.6 ms
+   DECODE round 3: 256 tokens in 6160.7 ms, 41.6 tok/s
+   SPEC drafts 242, right 203 (93.1%), taken back 15; 256 tokens
+   ROUND 4: 5 drafts, keep 3, pmin 0.00, chunk 1024: prefill 10805.7 ms
+   DECODE round 4: 256 tokens in 5369.2 ms, 47.7 tok/s
+   SPEC drafts 390, right 200 (79.7%), taken back 51; 256 tokens
+   ROUND 5: 5 drafts, keep 1, pmin 0.00, chunk 1024: prefill 10810.7 ms
+   DECODE round 5: 256 tokens in 5522.5 ms, 46.4 tok/s
+   SPEC drafts 383, right 206 (81.1%), taken back 48; 256 tokens
+   ROUND 6: 3 drafts, keep 99, pmin 0.00, chunk 1024: prefill 10813.7 ms
+   DECODE round 6: 256 tokens in 5874.9 ms, 43.6 tok/s
+   SPEC drafts 319, right 202 (79.2%), taken back 53; 256 tokens
+   ROUND 7: 0 drafts, keep 99, pmin 0.00, chunk 512: prefill 6199.8 ms
+   DECODE round 7: 256 tokens in 30243.1 ms, 8.5 tok/s
+   SPEC drafts 0, right 0 (0.0%), taken back 0; 256 tokens
+   ROUND 8: 5 drafts, keep 99, pmin 0.00, chunk 256: prefill 4050.4 ms
+   DECODE round 8: 256 tokens in 5835.2 ms, 43.9 tok/s
+   SPEC drafts 385, right 203 (79.6%), taken back 52; 256 tokens
+   MEM stage 13: RssAnon 17231 MB RssFile 1508 MB
+   DSPARK round: 257 blocks, 11.477 ms each; context rows 190.6 ms; 182 dead drafts skipped
+   DSPARK round: 0 blocks, 0.000 ms each; context rows 180.4 ms; 0 dead drafts skipped
+   DSPARK round: 257 blocks, 11.152 ms each; context rows 183.6 ms; 170 dead drafts skipped
+   DSPARK round: 257 blocks, 11.040 ms each; context rows 182.5 ms; 39 dead drafts skipped
+   DSPARK round: 140 blocks, 11.179 ms each; context rows 181.5 ms; 190 dead drafts skipped
+   DSPARK round: 88 blocks, 11.206 ms each; context rows 180.6 ms; 177 dead drafts skipped
+   DSPARK round: 257 blocks, 8.394 ms each; context rows 180.7 ms; 117 dead drafts skipped
+   DSPARK round: 0 blocks, 0.000 ms each; context rows 195.2 ms; 0 dead drafts skipped
+   DSPARK: 257 blocks, 11.208 ms each; context rows 229.0 ms in all; 182 dead drafts skipped by the last stage
+   round 1 against round 0: 0 tokens differ, first at -1
+   round 2 against round 0: 0 tokens differ, first at -1
+   round 3 against round 0: 0 tokens differ, first at -1
+   round 4 against round 0: 0 tokens differ, first at -1
+   round 5 against round 0: 0 tokens differ, first at -1
+   round 6 against round 0: 0 tokens differ, first at -1
+   round 7 against round 0: 0 tokens differ, first at -1
+   round 8 against round 0: 0 tokens differ, first at -1
+== 32k, one user, DSpark: exit 0, 429 s in all; prefill 32768 tokens 42273.9 ms (775.1 tok/s, end to end), decode 31.30 ms per step, 32.0 tok/s over the 1 sequences (200 steps)
+      STAGE 0: compute 25501.6 ms, wait 22039.3 ms, held up by send 676.1 ms; link busy 1987.9 ms for 4503.8 M
+      STAGE 1: compute 25519.1 ms, wait 20287.9 ms, held up by send 656.3 ms; link busy 8191.9 ms for 4503.8 M
+      STAGE 2: compute 25947.6 ms, wait 19399.9 ms, held up by send 723.3 ms; link busy 754.5 ms for 4503.8 MB
+      STAGE 3: compute 23911.0 ms, wait 22187.8 ms, held up by send 741.9 ms; link busy 4748.2 ms for 4503.8 M
+      STAGE 4: compute 29698.1 ms, wait 16794.7 ms, held up by send 693.3 ms; link busy 695.4 ms for 4503.8 MB
+      STAGE 5: compute 23013.4 ms, wait 23688.2 ms, held up by send 622.6 ms; link busy 636.1 ms for 4503.8 MB
+      STAGE 6: compute 27968.7 ms, wait 18809.3 ms, held up by send 702.7 ms; link busy 609.2 ms for 4503.8 MB
+      STAGE 7: compute 23314.3 ms, wait 23260.1 ms, held up by send 616.7 ms; link busy 627.5 ms for 4503.8 MB
+      STAGE 8: compute 25191.0 ms, wait 21516.3 ms, held up by send 634.6 ms; link busy 614.4 ms for 4503.8 MB
+      STAGE 9: compute 26010.7 ms, wait 20692.9 ms, held up by send 727.3 ms; link busy 680.2 ms for 4503.8 MB
+      STAGE 10: compute 26272.2 ms, wait 20498.9 ms, held up by send 742.0 ms; link busy 678.6 ms for 4503.8 M
+      STAGE 11: compute 23609.5 ms, wait 23093.5 ms, held up by send 699.4 ms; link busy 714.3 ms for 4503.8 M
+      STAGE 12: compute 24795.2 ms, wait 21775.3 ms, held up by send 974.9 ms; link busy 1416.2 ms for 4503.8 
+      STAGE 13: compute 9668.3 ms, wait 35569.5 ms, held up by send 0.0 ms; link busy 3.3 ms for 0.0 MB (0.00 
+   DECODE round 0: 200 tokens in 6259.0 ms, 32.0 tok/s
+   SPEC drafts 367, right 146 (73.4%), taken back 53; 200 tokens
+13: DSPARK: 201 blocks, 11.910 ms each; context rows 383.3 ms in all; 221 dead drafts skipped by the last stage
+== 2k, DSpark, op profile: exit 0, 398 s in all; prefill 1024 tokens 14382.7 ms (71.2 tok/s, end to end), decode 32.75 ms per step, 30.5 tok/s over the 1 sequences (100 steps)
+      STAGE 0: compute 2886.9 ms, wait 14717.8 ms, held up by send 26.9 ms; link busy 23.9 ms for 160.4 MB (6.
+      STAGE 1: compute 1474.5 ms, wait 15732.5 ms, held up by send 27.9 ms; link busy 25.8 ms for 160.4 MB (6.
+      STAGE 2: compute 1585.6 ms, wait 15672.0 ms, held up by send 26.7 ms; link busy 24.3 ms for 160.4 MB (6.
+      STAGE 3: compute 1502.1 ms, wait 15761.2 ms, held up by send 59.8 ms; link busy 58.0 ms for 160.4 MB (2.
+      STAGE 4: compute 2081.7 ms, wait 15230.4 ms, held up by send 47.5 ms; link busy 64.0 ms for 160.4 MB (2.
+      STAGE 5: compute 1576.5 ms, wait 15771.7 ms, held up by send 35.6 ms; link busy 32.5 ms for 160.4 MB (4.
+      STAGE 6: compute 1787.6 ms, wait 15613.4 ms, held up by send 31.9 ms; link busy 31.1 ms for 160.4 MB (5.
+      STAGE 7: compute 2056.4 ms, wait 15360.5 ms, held up by send 28.6 ms; link busy 25.2 ms for 160.4 MB (6.
+      STAGE 8: compute 1529.9 ms, wait 15909.2 ms, held up by send 26.5 ms; link busy 24.9 ms for 160.4 MB (6.
+      STAGE 9: compute 1661.3 ms, wait 15776.8 ms, held up by send 26.5 ms; link busy 23.0 ms for 160.4 MB (6.
+      STAGE 10: compute 1661.8 ms, wait 15782.7 ms, held up by send 52.7 ms; link busy 51.0 ms for 160.4 MB (3
+      STAGE 11: compute 1635.8 ms, wait 15830.7 ms, held up by send 35.6 ms; link busy 26.0 ms for 160.4 MB (6
+      STAGE 12: compute 1511.4 ms, wait 15920.0 ms, held up by send 75.3 ms; link busy 92.8 ms for 160.4 MB (1
+      STAGE 13: compute 818.7 ms, wait 15231.6 ms, held up by send 0.0 ms; link busy 2.0 ms for 0.0 MB (0.00 G
+   DECODE round 0: 100 tokens in 3275.0 ms, 30.5 tok/s
+   SPEC drafts 138, right 80 (80.8%), taken back 19; 100 tokens
+   CONT[f32,pp]                                                                         2.3       0.7       5     584.0   0.00     256
+   ADD[f32 ne=5120x1024x1x1,pp]                                                         2.4       0.2       9     284.7   0.00     564
+   ROPE[f32,pp]                                                                         1.4       0.7       1    2136.0   0.00     126
+   ROPE_BACK[f32,pp]                                                                    1.4       0.7       1    2121.0   0.00     127
+   RMS_NORM[f32 ne=1280x1024x1x1,pp]                                                    1.9       0.0       1    1902.0   0.00       6
+   DSV4_HC_POST[f32,pp]                                                                 1.6       0.1       2     847.5   0.00     223
+   DSV4_HC_PRE[f32,pp]                                                                  1.4       0.2       2     821.0   0.00     128
+   RMS_NORM[f32 ne=5120x1x1x1,tg]                                                       1.2       0.3       1    1488.0   0.00       0
+   RMS_NORM[f32 ne=20480x1024x1x1,pp]                                                   1.1       0.1       2     570.5   0.00     294
+   MUL_MAT[q8_0 K=5120 M=512 T=1024,pp]                                                 1.0       0.0       1    1042.0   5.15       3
+   MUL[f32 ne=5120x6x1024x1,pp]                                                         0.5       0.0       1     478.0   0.00     527
+   ROPE[f32,tg]                                                                         0.4       0.0       4     116.8   0.00      12
+   MUL_MAT[bf16 K=5120 M=512 T=129,pp]                                                  0.4       0.1       3     151.0   4.48      35
+   GLU[f32 ne=2304x1024x1x1,pp]                                                         0.2       0.0       1     250.0   0.00     113
+   TOP_K_MASK[f16,pp]                                                                   0.2       0.0       1     231.0   0.00      27
+   DSV4_HC_COMB[f32,pp]                                                                 0.1       0.0       2      67.5   0.00       2
+   RMS_NORM[f32 ne=5120x129x1x1,pp]                                                     0.0       0.1       1     102.0   0.00      52
+   CONT[f16,tg]                                                                         0.1       0.0       1      77.0   0.00      31
+   UNARY.SOFTPLUS[ne=384x1024x1x1,pp]                                                   0.1       0.0       1      76.0   0.00      41
+   MUL[f32 ne=4x1024x1x1,pp]                                                            0.0       0.0       4      15.5   0.00       7
+   CONCAT[f16 ne=512x1x2048x1,tg]                                                       0.0       0.0       1      61.0   0.00      69
+   GET_ROWS[f32 ne=1x6x1024x1,pp]                                                       0.0       0.0       1      54.0   0.00       0
+   ARGSORT[f32,pp]                                                                      0.0       0.0       1      52.0   0.00      60
+   SCALE[f32,pp]                                                                        0.0       0.0       7       7.3   0.00     826
+   UNARY.SIGMOID[ne=4x1024x1x1,pp]                                                      0.0       0.0       4      11.5   0.00       3
+   DIV[f32,pp]                                                                          0.0       0.0       1      44.0   0.00       1
+   CONCAT[f16 ne=2048x1024x1x1,pp]                                                      0.0       0.0       1      33.0   0.00     254
+   === GGML_OP_PROF (thread 0): compute 1458.3 ms, barrier-wait 224.1 ms ===
+   op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+   ARGMAX[f32,tg]                                                                     214.3       0.3     400     536.6   0.00       1
+   MUL_MAT[q8_0 K=5120 M=129280 T=5,pp]                                               183.3      24.0     100    2072.9   3.19     339
+   MUL_MAT_ID[mxfp4 K=5120 M=2304 E=128 used=3 tok=5,pp]                               93.1      39.8     600     221.6   1.60     424
+   MUL_MAT[q8_0 K=5120 M=129280 T=1,tg]                                                93.7       0.0     101     928.1   1.43     758
+   GET_ROWS[q8_0 ne=5120x5x1x1,pp]                                                     74.7       0.1     100     747.7   0.00       0
+   MUL_MAT[bf16 K=5120 M=512 T=1,tg]                                                   55.0       8.4     300     211.5   0.02      25
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=5 Nkv=256 k=f16,pp]                              60.4       0.5     300     203.2   0.83       3
+   MUL_MAT_ID[mxfp4 K=2304 M=5120 E=128 used=3 tok=5,pp]                               42.0      17.0     300     196.6   1.80     478
+   MUL_MAT[bf16 K=4096 M=1024 T=40,pp]                                                 57.1       0.5     300     192.2   1.75     349
+   MUL_MAT_ID[mxfp4 K=5120 M=2304 E=384 used=6 tok=1024,pp]                            47.8       2.7       1   50492.0   2.87      48
+   MUL_MAT[bf16 K=8192 M=5120 T=5,pp]                                                  36.5       7.9     300     147.9   2.84     567
+   MUL_MAT[bf16 K=1280 M=32768 T=5,pp]                                                 40.1       2.4     300     141.9   2.96     591
+   MUL_MAT[q8_0 K=5120 M=512 T=1,tg]                                                   26.7       8.0     100     347.1   0.02       8
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1024 Nkv=2048 k=f16,pp]                           5.7      28.7       1   34362.0   8.00       0
+   MUL_MAT[bf16 K=256 M=129280 T=1,tg]                                                 26.4       3.5     500      59.7   1.11    1109
+   MUL_MAT[bf16 K=5120 M=2304 T=5,pp]                                                  25.3       1.1     600      44.1   2.67     534
+   MUL_MAT_ID[mxfp4 K=2304 M=5120 E=384 used=6 tok=1024,pp]                            23.5       0.3       1   23795.0   6.09     101
+   ADD[f32 ne=129280x1x1x1,tg]                                                         22.8       0.3     500      46.2   0.00      34
+   MUL_MAT[bf16 K=2304 M=5120 T=5,pp]                                                  16.4       2.1     300      61.6   1.92     383
+   MUL_MAT[q8_0 K=1280 M=32768 T=1024,pp]                                              15.0       1.1       1   16109.0   5.33       3
+   MUL_MAT[f32 K=5120 M=384 T=1024,pp]                                                 13.1       1.8       1   14890.0   0.27       1
+   ROPE[f32,pp]                                                                        10.2       4.5     401      36.7   0.00      47
+   MUL_MAT[bf16 K=15360 M=5120 T=1,tg]                                                 11.9       1.7     100     136.7   1.15    1150
+   MUL_MAT[f32 K=20480 M=24 T=1024,pp]                                                 12.6       0.8       2    6675.0   0.15       0
+   MUL_MAT[f32 K=20480 M=24 T=5,pp]                                                     1.1      11.9     600      21.6   0.23      91
+   ROPE_BACK[f32,pp]                                                                    9.2       3.6     401      31.9   0.00      54
+   MUL_MAT_ID[mxfp4 K=5120 M=2304 E=384 used=6 tok=1,tg]                               11.5       0.6     100     120.9   1.17     311
+   MUL_MAT[q8_0 K=8192 M=5120 T=1024,pp]                                               11.3       0.4       1   11679.0   7.36       4
+   RMS_NORM[f32 ne=5120x5x1x1,pp]                                                       7.5       4.2     700      16.6   0.00      12
+   MUL_MAT[q8_0 K=4096 M=1024 T=8192,pp]                                               11.1       0.0       1   11079.0   6.20       3
+   MUL_MAT[q8_0 K=1280 M=32768 T=1,tg]                                                 10.0       0.5     100     104.9   0.80     425
+   CPY[f32,tg]                                                                          9.9       0.1     300      33.6   0.00      21
+   MUL_MAT[q8_0 K=8192 M=5120 T=1,tg]                                                   8.3       1.2     100      94.8   0.88     470
+   MUL_MAT[bf16 K=5120 M=1280 T=5,pp]                                                   5.7       3.5     300      30.6   2.14     428
+   MUL_MAT_ID[mxfp4 K=2304 M=5120 E=384 used=6 tok=1,tg]                                7.9       0.9     100      88.7   1.60     424
+   MUL_MAT[bf16 K=5120 M=512 T=5,pp]                                                    6.6       2.3     300      29.4   0.89     178
+   FLASH_ATTN_EXT[D=512 H=64 Hkv=1 Nq=1 Nkv=1792 k=f16,pp]                              8.2       0.2     100      84.0   2.80      44
+   DSV4_HC_POST[f32,pp]                                                                 5.3       3.0     802      10.4   0.00     116
+   MUL_MAT[q8_0 K=4096 M=1024 T=8,tg]                                                   6.5       1.4     100      78.7   0.85     453
+   ROPE[f32,tg]                                                                         6.6       0.8     704      10.6   0.00       2
+   RMS_NORM[f32 ne=20480x5x1x1,pp]                                                      6.7       0.5     600      12.0   0.00      68
+== done
