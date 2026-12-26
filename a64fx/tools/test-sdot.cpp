@@ -60,6 +60,10 @@ static int run(bool moe, int K, int M, int E, int n_used, int T, int nth) {
     return rel < ((g_bf16 || g_q6 || g_q8) ? 3e-2 : 1e-2) ? 0 : 1;
 }
 
+// ggml_swiglu_clamp (DeepSeek V4.x) with a limit that many values pass
+static float g_clamp = 0;
+static ggml_tensor * mk_glu(ggml_context * c, ggml_tensor * g, ggml_tensor * u) { return g_clamp > 0 ? ggml_swiglu_clamp(c, g, u, g_clamp) : ggml_swiglu_split(c, g, u); }
+
 // gate + up + SwiGLU graph (decode): stock path on plain weights vs sdot weights with GGML_FUSE_GLU=1 (one fused node)
 static int run_glu(bool moe, int K, int M, int E, int n_used, int nth) {
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
@@ -68,7 +72,7 @@ static int run_glu(bool moe, int K, int M, int E, int n_used, int nth) {
     const size_t rows = (size_t) M * (moe ? E : 1);
     std::vector<float> wf((size_t) K * rows);
     std::vector<uint8_t> wq[2];
-    const ggml_type WTG = g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
+    const ggml_type WTG = g_fp4 ? GGML_TYPE_MXFP4 : g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
     for (int v = 0; v < 2; v++) { for (auto & x : wf) x = frand(); wq[v].resize(ggml_row_size(WTG, K) * rows); ggml_quantize_chunk(WTG, wf.data(), wq[v].data(), 0, rows, K, nullptr); }
     std::vector<float> xf((size_t) K * ne11); for (auto & v : xf) v = frand() * 3.f;
     std::vector<int32_t> ids(n_used); { std::vector<int> p(E ? E : 1); for (int i = 0; i < E; i++) p[i] = i; std::shuffle(p.begin(), p.end(), rng); for (int s = 0; s < n_used; s++) ids[s] = p[s]; }
@@ -84,7 +88,7 @@ static int run_glu(bool moe, int K, int M, int E, int n_used, int nth) {
         ggml_tensor * id = moe ? ggml_new_tensor_2d(ca, GGML_TYPE_I32, n_used, 1) : nullptr;
         ggml_tensor * gt = moe ? ggml_mul_mat_id(ca, wg, x, id) : ggml_mul_mat(ca, wg, x);
         ggml_tensor * up = moe ? ggml_mul_mat_id(ca, wu, x, id) : ggml_mul_mat(ca, wu, x);
-        ggml_tensor * o = ggml_swiglu_split(ca, gt, up);
+        ggml_tensor * o = mk_glu(ca, gt, up);
         ggml_cgraph * g = ggml_new_graph(ca); ggml_build_forward_expand(g, o);
         ggml_backend_buffer_t ba = ggml_backend_alloc_ctx_tensors(ca, be);
         ggml_backend_tensor_set(x, xf.data(), 0, xf.size() * 4);
@@ -96,7 +100,7 @@ static int run_glu(bool moe, int K, int M, int E, int n_used, int nth) {
     double se = 0, sr = 0;
     for (size_t i = 0; i < out[0].size(); i++) { double d = out[0][i] - out[1][i]; se += d * d; sr += (double) out[0][i] * out[0][i]; }
     const double rel = std::sqrt(se / (sr + 1e-30));
-    printf("%s%s%s GLU K=%d M=%d E=%d used=%d nth=%d  rel_rms_err=%.2e  %s\n", g_g64 ? "[q4_g64] " : "", g_bcast ? "[ne11=1] " : "", moe ? "MUL_MAT_ID" : "MUL_MAT   ", K, M, E, n_used, nth, rel, rel < 1e-2 ? "OK" : "FAIL");
+    printf("clamp %g %s%s%s GLU K=%d M=%d E=%d used=%d nth=%d  rel_rms_err=%.2e  %s\n", g_clamp, g_fp4 ? "[mxfp4] " : g_g64 ? "[q4_g64] " : "", g_bcast ? "[ne11=1] " : "", moe ? "MUL_MAT_ID" : "MUL_MAT   ", K, M, E, n_used, nth, rel, rel < 1e-2 ? "OK" : "FAIL");
     ggml_backend_free(be);
     return rel < 1e-2 ? 0 : 1;
 }
@@ -153,7 +157,7 @@ static int run_glu_pp(int K, int M, int E, int n_used, int T, int nth) {
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
     ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
     const size_t rows = (size_t) M * E;
-    const ggml_type WTG = g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
+    const ggml_type WTG = g_fp4 ? GGML_TYPE_MXFP4 : g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
     std::vector<float> wf((size_t) K * rows); std::vector<uint8_t> wq[2];
     for (int v = 0; v < 2; v++) { for (auto & x : wf) x = frand(); wq[v].resize(ggml_row_size(WTG, K) * rows); ggml_quantize_chunk(WTG, wf.data(), wq[v].data(), 0, rows, K, nullptr); }
     std::vector<float> xf((size_t) K * T); for (auto & v : xf) v = frand() * 3.f;
@@ -177,7 +181,7 @@ static int run_glu_pp(int K, int M, int E, int n_used, int T, int nth) {
         ggml_tensor * id = ggml_new_tensor_2d(ca, GGML_TYPE_I32, n_used, T);
         ggml_tensor * up = ggml_mul_mat_id(ca, wu, x, id);
         ggml_tensor * gt = ggml_mul_mat_id(ca, wg, x, id);
-        ggml_tensor * o = ggml_swiglu_split(ca, gt, up);
+        ggml_tensor * o = mk_glu(ca, gt, up);
         ggml_cgraph * g = ggml_new_graph(ca); ggml_build_forward_expand(g, o);
         ggml_backend_buffer_t ba = ggml_backend_alloc_ctx_tensors(ca, be);
         ggml_backend_tensor_set(x, xf.data(), 0, xf.size() * 4);
@@ -189,7 +193,7 @@ static int run_glu_pp(int K, int M, int E, int n_used, int T, int nth) {
     double se = 0, sr = 0;
     for (size_t i = 0; i < out[0].size(); i++) { double d = out[0][i] - out[1][i]; se += d * d; sr += (double) out[0][i] * out[0][i]; }
     const double rel = std::sqrt(se / (sr + 1e-30));
-    printf("%sGLU prefill K=%d M=%d E=%d used=%d T=%d nth=%d  rel_rms_err=%.2e  %s\n", g_g64 ? "[q4_g64] " : "", K, M, E, n_used, T, nth, rel, rel < 1e-2 ? "OK" : "FAIL");
+    printf("clamp %g %sGLU prefill K=%d M=%d E=%d used=%d T=%d nth=%d  rel_rms_err=%.2e  %s\n", g_clamp, g_fp4 ? "[mxfp4] " : g_g64 ? "[q4_g64] " : "", K, M, E, n_used, T, nth, rel, rel < 1e-2 ? "OK" : "FAIL");
     ggml_backend_free(be);
     return rel < 1e-2 ? 0 : 1;
 }
@@ -198,7 +202,7 @@ static int run_glu_pp(int K, int M, int E, int n_used, int T, int nth) {
 static int run_glu_dense_pp(int K, int M, int T, int nth) {
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
     ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
-    const ggml_type WTG = g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
+    const ggml_type WTG = g_fp4 ? GGML_TYPE_MXFP4 : g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
     std::vector<float> wf((size_t) K * M); std::vector<uint8_t> wq[2];
     for (int v = 0; v < 2; v++) { for (auto & x : wf) x = frand(); wq[v].resize(ggml_row_size(WTG, K) * M); ggml_quantize_chunk(WTG, wf.data(), wq[v].data(), 0, M, K, nullptr); }
     std::vector<float> xf((size_t) K * T); for (auto & v : xf) v = frand() * 3.f;
@@ -212,7 +216,7 @@ static int run_glu_dense_pp(int K, int M, int T, int nth) {
         ggml_tensor * x = ggml_new_tensor_2d(ca, GGML_TYPE_F32, K, T);
         ggml_tensor * up = ggml_mul_mat(ca, wu, x);
         ggml_tensor * gt = ggml_mul_mat(ca, wg, x);
-        ggml_tensor * o = ggml_swiglu_split(ca, gt, up);
+        ggml_tensor * o = mk_glu(ca, gt, up);
         ggml_cgraph * g = ggml_new_graph(ca); ggml_build_forward_expand(g, o);
         ggml_backend_buffer_t ba = ggml_backend_alloc_ctx_tensors(ca, be);
         ggml_backend_tensor_set(x, xf.data(), 0, xf.size() * 4);
@@ -508,18 +512,26 @@ int main() {
     }
     if (getenv("SDOT_TEST_FP4_ONLY")) {   // mxfp4 experts (table lookup, byte exponents): decode, few tokens, prefill
         g_q8 = true;   // few rows (24: NemoChonk decay / step matrices)
+        if (!getenv("SDOT_TEST_GLU_ONLY"))
         for (int nth : {1, 4, 12, 48}) for (int T : {1, 2, 4, 9, 40}) { if (getenv("SDOT_TEST_QUICK") && nth > 4) continue; bad += run(false, 1024, 24, 0, 0, T, nth); bad += run(false, 1024, 72, 0, 0, T, nth); }
         g_q8 = false;
         g_fp4 = true;
         const bool quick = getenv("SDOT_TEST_QUICK") != nullptr;
         for (int nth : {1, 4, 12, 48}) {
             if (quick && nth > 4) continue;
-            for (int bc = 0; bc < 2; bc++) {
+            const bool glu_only = getenv("SDOT_TEST_GLU_ONLY") != nullptr;   // the fused gate + up step alone (4+ threads)
+            if (glu_only && nth < 4) continue;
+            for (int bc = 0; bc < 2 && !glu_only; bc++) {
                 g_bcast = bc;
                 for (int T : {1, 2, 3, 5, 8}) { bad += run(true, 512, 256, 16, 8, T, nth); bad += run(true, 256, 128, 12, 10, T, nth); }
                 for (int T : {9, 37, 64}) { bad += run(true, 256, 64, 8, 2, T, nth); bad += run(true, 1024, 256, 16, 10, T, nth); }
             }
-            g_bcast = false;
+            for (float lim : {0.0f, 10.0f}) {
+                g_clamp = lim;
+                if (nth % 4 == 0 || nth == 1) for (int T : {4, 9, 37}) bad += run_glu_pp(256, 64, 16, 4, T, nth);
+                for (int bc = 0; bc < 2; bc++) { g_bcast = bc; bad += run_glu(true, 1024, 256, 16, 8, nth); bad += run_glu(true, 512, 64, 8, 4, nth); }
+            }
+            g_clamp = 0; g_bcast = false;
         }
         g_fp4 = false;
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);

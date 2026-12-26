@@ -3802,7 +3802,16 @@ static void ggml_compute_forward_swiglu_clamp_f32(const ggml_compute_params * pa
             src1_p += swapped ? 0 : nc;
         }
 
-        for (int k = 0; k < nc; k++) {
+        int k0 = 0;
+#if defined(__ARM_FEATURE_SVE)
+        for (; k0 < nc; k0 += (int) svcntw()) {
+            const svbool_t    pg   = svwhilelt_b32_s32(k0, nc);
+            const svfloat32_t gate = svmin_n_f32_x(pg, svld1_f32(pg, src0_p + k0), limit);
+            const svfloat32_t up   = svmin_n_f32_x(pg, svmax_n_f32_x(pg, svld1_f32(pg, src1_p + k0), -limit), limit);
+            svst1_f32(pg, dst_p + k0, svmul_f32_x(pg, ggml_v_silu(pg, gate), up));
+        }
+#endif
+        for (int k = k0; k < nc; k++) {
             const float gate = std::min(src0_p[k], limit);
             const float up   = std::clamp(src1_p[k], -limit, limit);
             dst_p[k]         = gate / (1.f + expf(-gate)) * up;
