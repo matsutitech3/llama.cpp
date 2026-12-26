@@ -507,6 +507,9 @@ int main() {
         return bad != 0;
     }
     if (getenv("SDOT_TEST_FP4_ONLY")) {   // mxfp4 experts (table lookup, byte exponents): decode, few tokens, prefill
+        g_q8 = true;   // few rows (24: NemoChonk decay / step matrices)
+        for (int nth : {1, 4, 12, 48}) for (int T : {1, 2, 4, 9, 40}) { if (getenv("SDOT_TEST_QUICK") && nth > 4) continue; bad += run(false, 1024, 24, 0, 0, T, nth); bad += run(false, 1024, 72, 0, 0, T, nth); }
+        g_q8 = false;
         g_fp4 = true;
         const bool quick = getenv("SDOT_TEST_QUICK") != nullptr;
         for (int nth : {1, 4, 12, 48}) {

@@ -269,3 +269,9 @@ MTP head in the idle stages, 4 nodes, one user, tokens equal: 2k documentation 7
 
 **Mistral 5 Nano.** 28 MoE layers, 512 experts of 2 x 768 x 4096, top 10, mxfp4 (1.71 GB per layer). mxfp4 experts on the SDOT tiles without loss (MD 4:
 FP4 codes by table lookup, byte exponents); emulation: rel. error 2e-4 against the generic path. p048 dsM1: first runs, starts when the file is there.
+
+**p048 dsM1: Mistral 5 Nano on 4 nodes, first runs.** Works, chat answers make sense. Experts on the generic kernels / on the SDOT tiles: prefill 2k 25.9 / 138.3
+tok/s end to end, decode 11.2 / 18.6 tok/s; 32k: 287.8 and 16.7. 13-15 GB of weights per node. Stage profile (prefill, 2 ubatches, 5.65 s): stream mixes
+(MUL_MAT 3 x 3, 1 x 3, 3 x 1) 3.2 s, tanh (clamp of the experts' activation) 0.94 s, experts 0.40, SSM_CONV 0.18, GATED_DELTA_NET 0.18, 3072 x 24 matrices 0.13,
+router 0.12. Decode 14.4 ms per stage and token: tanh 4.0, stream mixes ~1.7. Fixed: SVE tanh, a kernel for tiny weight matrices, 24-row q8_0 matrices on the
+int8 tiles. p050 dsM2 measures it, and the MTP head.

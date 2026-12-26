@@ -1,4 +1,5 @@
 #include "unary-ops.h"
+#include "vec.h"
 
 static inline float op_abs(float x) {
     return fabsf(x);
@@ -250,7 +251,41 @@ void ggml_compute_forward_step(const ggml_compute_params * params, ggml_tensor *
     unary_op<op_step>(params, dst);
 }
 
+#if defined(__ARM_FEATURE_SVE)
+// tanh: x * P(x^2) (Cephes tanhf) below 0.625, 1 - 2 / (exp(2 |x|) + 1) above. NemoChonk clamps every expert activation with it: p048, scalar
+// tanhf was 15% of the prefill and 28% of the decode of a pipeline stage
+static void vec_tanh_f32_sve(int64_t n, float * y, const float * x) {
+    for (int64_t i = 0; i < n; i += svcntw()) {
+        const svbool_t pg = svwhilelt_b32_s64(i, n);
+        const svfloat32_t v = svld1_f32(pg, x + i), a = svabs_f32_x(pg, v), z = svmul_f32_x(pg, v, v);
+        svfloat32_t p = svdup_n_f32(-5.70498872745E-3f);
+        p = svmad_n_f32_x(pg, p, z,  2.06390887954E-2f);
+        p = svmad_n_f32_x(pg, p, z, -5.37397155531E-2f);
+        p = svmad_n_f32_x(pg, p, z,  1.33314422036E-1f);
+        p = svmad_n_f32_x(pg, p, z, -3.33332819422E-1f);
+        svfloat32_t r = svmla_f32_x(pg, v, svmul_f32_x(pg, p, z), v);
+        const svbool_t big = svcmpge_n_f32(pg, a, 0.625f);
+        if (svptest_any(pg, big)) {
+            const svfloat32_t e = ggml_v_expf(pg, svmul_n_f32_x(pg, svmin_n_f32_x(pg, a, 20.0f), 2.0f));
+            svfloat32_t q = svsub_f32_x(pg, svdup_n_f32(1.0f), svdivr_n_f32_x(pg, svadd_n_f32_x(pg, e, 1.0f), 2.0f));
+            q = svreinterpret_f32_u32(svorr_u32_x(pg, svreinterpret_u32_f32(q), svand_n_u32_x(pg, svreinterpret_u32_f32(v), 0x80000000u)));
+            r = svsel_f32(big, q, r);
+        }
+        svst1_f32(pg, y + i, r);
+    }
+}
+#endif
+
 void ggml_compute_forward_tanh(const ggml_compute_params * params, ggml_tensor * dst) {
+#if defined(__ARM_FEATURE_SVE)
+    const ggml_tensor * src = dst->src[0];
+    if (!params->use_ref && src->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 && ggml_is_contiguous(src) && ggml_is_contiguous(dst)) {
+        const int64_t n = ggml_nelements(dst), c = (n + 63) / 64;
+        const int64_t a = 64 * (c * params->ith / params->nth), b = std::min(n, 64 * (c * (params->ith + 1) / params->nth));
+        if (a < b) vec_tanh_f32_sve(b - a, (float *) dst->data + a, (const float *) src->data + a);
+        return;
+    }
+#endif
     unary_op<op_tanh>(params, dst);
 }
 

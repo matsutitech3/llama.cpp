@@ -48,6 +48,21 @@ int main() {
         cks += sum_bits(r);
         ggml_free(c);
     }
+    // tanh (small and large arguments) and MUL_MAT with a tiny weight matrix (residual-stream mixes)
+    for (int n : ns) for (int nth : {1, 4}) for (float hi : {0.7f, 30.f}) {
+        ggml_init_params ip = { 64 << 20, nullptr, false }; ggml_context * c = ggml_init(ip);
+        ggml_tensor * x = ggml_new_tensor_1d(c, GGML_TYPE_F32, n); fill(x, rng, -hi, hi);
+        ggml_tensor * r = ggml_tanh(c, x); ggml_cgraph * gr = ggml_new_graph(c); ggml_build_forward_expand(gr, r); ggml_graph_compute_with_ctx(c, gr, nth);
+        double mx = 0; for (int i = 0; i < n; i++) { const double ref = std::tanh((double) ((float *) x->data)[i]); mx = std::max(mx, std::fabs(((float *) r->data)[i] - ref) / std::max(1e-30, std::fabs(ref))); }
+        char w[64]; snprintf(w, sizeof w, "tanh n=%d nth=%d hi=%g", n, nth, hi); check(w, mx, 1e-6); ggml_free(c);
+    }
+    for (int K = 1; K <= 4; K++) for (int M = 1; M <= 4; M++) for (int n : {1, 17, 64, 1000, 3072 * 5}) for (int nth : {1, 4}) {
+        ggml_init_params ip = { 64 << 20, nullptr, false }; ggml_context * c = ggml_init(ip);
+        ggml_tensor * wt = ggml_new_tensor_2d(c, GGML_TYPE_F32, K, M), * x = ggml_new_tensor_2d(c, GGML_TYPE_F32, K, n); fill(wt, rng, -1.f, 1.f); fill(x, rng, -3.f, 3.f);
+        ggml_tensor * r = ggml_mul_mat(c, wt, x); ggml_cgraph * gr = ggml_new_graph(c); ggml_build_forward_expand(gr, r); ggml_graph_compute_with_ctx(c, gr, nth);
+        double mx = 0; for (int i = 0; i < n; i++) for (int m = 0; m < M; m++) { double s = 0; for (int k = 0; k < K; k++) s += (double) ((float *) wt->data)[m * K + k] * ((float *) x->data)[i * K + k]; mx = std::max(mx, std::fabs(s - ((float *) r->data)[i * M + m])); }
+        char w[64]; snprintf(w, sizeof w, "small mul_mat K=%d M=%d n=%d nth=%d", K, M, n, nth); check(w, mx, 3e-6); ggml_free(c);
+    }
     // REPEAT f32: rows split over threads; exact
     const int rs[][8] = {{2048, 1, 512, 1, 2048, 4, 512, 1}, {3, 2, 1, 1, 12, 6, 4, 2}, {7, 1, 1, 1, 7, 9, 1, 1}, {5, 3, 2, 1, 5, 3, 2, 3}};
     for (auto & s : rs) for (int nth : {1, 4}) {
