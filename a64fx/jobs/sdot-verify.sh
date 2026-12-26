@@ -2225,6 +2225,15 @@ for l in sys.stdin:
   bn long -p 16384 -n 0 -r 1; bn long -p 0 -n 64 -d 16384 -r 1; bn long -p 0 -n 64 -d 32768 -r 1
   for v in 1 0; do echo "== test-li, GGML_LI_GEMM=$v"; GGML_LI_GEMM=$v LI_TEST_F16=1 LI_BENCH_F16=1 LI_BENCH_REPS=20 timeout -s KILL 300 $B/test-li 2>&1 | grep -E "LI_BENCH|FAIL|ALL" | cut -c1-150 | sed 's/^/   /'; done
   echo "== test-rmsnorm"; for v in 1 0; do GGML_RMS_SPLIT=$v RMSNORM_BENCH=100 timeout -s KILL 300 $B/test-rmsnorm 2>&1 | grep -E "D=6656 H=1 .*nth=48:|FAIL|ALL" | cut -c1-120 | sed "s/^/   split=$v /"; done ;;
+mgF)
+  # Muse Glimmer 1.5: passes of 2 .. 16 tokens (checking drafts) are slow (q166, ms: 1: 30, 2: 42, 4: 63, 5: 72, 8: 61, 12: 73, 16: 110; prefill rate
+  # would be 39 for 8). Sweep of the dense kernel's switches at 4, 5, 8 and 16 tokens, 15 repetitions each                       ~20 min
+  MG=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] || { echo "no $MG"; exit 0; }; export GGML_SDOT_NUMA_MOVE=1
+  bt() { printf '   %-44s' "${1:-default}"; for T in 2 4 5 8 16; do env $1 timeout -s KILL 200 $B/bin/llama-bench -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -b 1024 -ub 1024 -p $T -n 0 -r 15 -o jsonl 2>/dev/null | python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    if l.startswith('{'): j = json.loads(l); print(' %2d: %6.1f ms' % (j['n_prompt'], st.median(j['samples_ns']) / 1e6), end='')"; done; echo; }
+  bt ""; bt GGML_SDOT_PK_MINT=2; bt GGML_SDOT_PK_MINT=4; bt "GGML_SDOT_PK_PF=3"; bt "GGML_SDOT_PK_PF=5"; bt "GGML_SDOT_PK_PF=5 GGML_SDOT_PK_L2D=32"; bt "GGML_SDOT_PK_PF=5 GGML_SDOT_PK_L2D=64"; bt "GGML_SDOT_PK_PF=7"; bt "GGML_SDOT_PK_KC=128"; bt "GGML_SDOT_PK_TG=8"; bt "" ;;
 mgE)
   # Muse Glimmer 1.5 + DFlash-2, the profile mgD cut off: last op table of a run with drafts of up to 7 (target T = 8, drafter T = 16), and the
   # target alone on small batches, ms per batch of 1 .. 32 tokens                                                               ~10 min

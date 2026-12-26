@@ -353,3 +353,10 @@ Stage 1 at 32k now: experts 6.6 s of 25 s, q8 matrices about 7.8, delta-net 0.93
 
 ### q164 mgC: Muse Glimmer 1.5, one node
 RMS_NORM split: decode 31.56 -> 32.74 / 33.18 tok/s. Prompt of 16k: 172.4 tok/s; decode 26.9 at 16k and 23.8 at 32k. Next: q165 mgD (cost of a draft round).
+
+### q165 mgD, q166 mgE: a round of drafts (Muse Glimmer 1.5, one node)
+- Rounding explains the different greedy texts: ub 8 against ub 1 on the same text, mean KLD 0.0005, the same top token at 98.8% of positions (ub 512: 98.2%).
+- A round takes about 82 ms; the target's pass over 8 tokens is 61 of them, the drafter (T = 8, head included) and the rest about 20. The earlier guess that the drafter
+  takes half was wrong. ms per batch: 1: 30.0, 2: 42.4, 3: 48.8, 4: 63.2, 5: 72.2, 8: 60.8, 9: 63.7, 12: 73.2, 16: 110.0, 24: 133.9, 32: 159.8.
+  At the rate of long prompts 8 tokens would take 39. FFN gate + up run at 8.9 TOPS at T = 8 (fused), ffn_down 8.0, attention 5.7-6.6; prefill 11.5.
+- Next: q167 mgF (switches of the dense kernel at small T), then a draft length that follows acceptance and these costs.
