@@ -409,3 +409,9 @@ Keys per chunk 48 / 96 / 144 / 192 / 256: 90 / 91 / 90 / 106 / 102 ms (means of 
 Decode per layer (stage 1): grouped output matrix 150 us (240 GB/s), q_a 5120 x 1280 101 + 16 (70 GB/s: why?), attention 85, softplus + sqrt 34, clamped GLU 14.
 New (s005): groups in one pass, attention output cut by cache lines, SVE softplus / sqrt, one-row GLU on all threads; timers and variants for q_a.
 Next: p056 dsD6 (14 nodes: one user, 14 users, chat).
+
+### s005 dsD5: DeepSeek decode fixes (12-26 23:40)
+1k prompt, 400 tokens. 3 layers: 183.5 tok/s (5.45 ms); groups one by one 175.7; input prefetch 177.3; whole tiles below 4000 blocks per CMG 188.2.
+6 layers: 9.94 (s004, 2k) -> 9.08 ms, 110.2 tok/s. Per layer: grouped matrix 150 -> 63+13 us, softplus 26 -> 5, sqrt 7 -> 2, clamped GLU 13 -> 1; attention unchanged (87).
+q_a 5120 x 1280: 14 us quantize + 12 us waiting for partial sums + 16 us kernel: whole tiles there now (q8, a tile per thread or more, < 4000 blocks).
+DSpark drafter (8.5 GB) approved 12-27: f008.
