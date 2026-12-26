@@ -4391,6 +4391,9 @@ static void ggml_cpu_apply_fz(void) {
 #endif
 }
 
+// GGML_NODE_TRACE counts graphs with more nodes than this (GGML_NODE_TRACE_MIN, 1000: a whole model; a pipeline stage has fewer)
+static int g_trace_min = 1000;
+
 static thread_ret_t ggml_graph_compute_thread(void * data) {
     struct ggml_compute_state * state = (struct ggml_compute_state *) data;
     struct ggml_threadpool    * tp    = state->threadpool;
@@ -4425,8 +4428,8 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
     int trace_on = 0;
     if (state->ith == 0) {
         static int trace_k = -1;
-        if (trace_k < 0) { const char * e = getenv("GGML_NODE_TRACE"); trace_k = e ? atoi(e) : 0; }
-        if (trace_k > 0 && cgraph->n_nodes > 1000 && g_trace_seen + 1 == trace_k) { trace_on = 1; g_trace_n = 0; }
+        if (trace_k < 0) { const char * e = getenv("GGML_NODE_TRACE"); trace_k = e ? atoi(e) : 0; if (getenv("GGML_NODE_TRACE_MIN")) g_trace_min = atoi(getenv("GGML_NODE_TRACE_MIN")); }
+        if (trace_k > 0 && cgraph->n_nodes > g_trace_min && g_trace_seen + 1 == trace_k) { trace_on = 1; g_trace_n = 0; }
     }
 #ifdef GGML_USE_CPU_SDOT
     const bool bp_on = g_bp_on && g_bp.nth == params.nth;   // the plan was built for this thread count
@@ -4612,7 +4615,7 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         if (ru_graph) ru_threads_collect(params.nth, g_gc_n);
         if ((g_prof_graphs % g_prof_every) == 0) { ggml_prof_dump(); }
     }
-    if (state->ith == 0 && cgraph->n_nodes > 1000) { if (trace_on) ggml_trace_dump(); g_trace_seen++; }
+    if (state->ith == 0 && cgraph->n_nodes > g_trace_min) { if (trace_on) ggml_trace_dump(); g_trace_seen++; }
     if (state->ith == 0) {
         if (tl_on) tl_dump(cgraph, params.nth);
         if (chk_on && g_chk_f) { fflush(g_chk_f); fprintf(stderr, "GGML_CHK: graph %d written\n", g_chk_k); }
