@@ -327,3 +327,14 @@ before and after for D = 128, H = 64: the number format was not the limit, the k
 Every one of 414 M blocks of 64 weights copied exactly (one scale per 256 throughout); perplexity 5.0121 as Q4_G64, 5.0129 as Meta's q4_K (8 x 512 tokens).
 Prefill 218.2 (512) / 196.4 (4096) tok/s, decode 31.5 / 28.6 tok/s at depth 4096. Meta's file as it is, on the generic kernels: 6.3 / 5.1 tok/s.
 Profile, decode: FFN and attention matrices 49% of the bandwidth roofline, RMS_NORM of the hidden state 9% on one thread (14 us per call): split, q164.
+
+### q163 mgB: Muse Glimmer 1.5 with the DFlash-2 drafter (one node, llama-server, greedy, 400 tokens each)
+| decode, tok/s (drafts accepted) | code | prose | text edit |
+|---|---|---|---|
+| no drafts | 31.0 | 31.0 | 30.2 |
+| at most 3 | 33.9 (60%) | 26.6 (40%) | 41.1 (85%) |
+| at most 7 | 42.4 (36%) | 27.7 (18%) | 69.0 (74%) |
+| at most 15 | 22.6 (16%) | 18.4 (12%) | 48.1 (48%) |
+With drafts 8 of 9 greedy texts leave the one without drafts after 80-807 characters. Batches of several tokens take other kernels than single tokens, so rounding
+is the likely cause, but this is NOT shown yet: compare the logits of T = 1 and T = 8 on the same text. Next: draft length that follows the acceptance rate
+(prose loses speed today), cost of one draft pass.
