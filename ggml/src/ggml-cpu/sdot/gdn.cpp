@@ -57,7 +57,7 @@ struct tok_t {
 };
 
 template <int NV>
-static void gdn_items(const ggml_compute_params * params, ggml_tensor * dst, int64_t it0, int64_t it1) {
+static void gdn_items(const ggml_compute_params * params, ggml_tensor * dst, int64_t it0, int64_t it1, int64_t gb, int64_t groups) {   // items: groups gb .. gb + groups of every head
     const ggml_tensor * src_q = dst->src[0], * src_k = dst->src[1], * src_v = dst->src[2];
     const ggml_tensor * src_g = dst->src[3], * src_beta = dst->src[4], * src_state = dst->src[5];
     const ggml_tensor * src_pk = dst->src[6], * src_pv = dst->src[7], * src_pgb = dst->src[8], * src_n_rep = dst->src[9];
@@ -82,7 +82,6 @@ static void gdn_items(const ggml_compute_params * params, ggml_tensor * dst, int
     float * scratch = direct ? nullptr : (float *) params->wdata + params->ith * (S_v + S_v * S_v) + CACHE_LINE_SIZE_F32 + S_v;
 
     const svbool_t pg = svptrue_b32();
-    const int64_t groups = S_v / RB;
     tok_t toks[TB];
     static const bool cols_on = [] { const char * e = getenv("GGML_GDN_COLS"); return e ? atoi(e) != 0 : true; }();   // 0 = row form only
     // GGML_GDN_PFW (default 8, 0 off): prefetch-for-store of the output line PFW tokens ahead. Each token's output is a fresh
@@ -122,7 +121,7 @@ static void gdn_items(const ggml_compute_params * params, ggml_tensor * dst, int
         }
     };
     for (int64_t it = it0; it < it1; ++it) {
-        const int64_t ir = it / groups, j0 = (it % groups) * RB;
+        const int64_t ir = it / groups, j0 = (gb + it % groups) * RB;
         const int64_t iv1 = ir % H, iv3 = ir / H;
         if (pair_on && cols_on && direct && cols_ok && n_tokens >= 16 && RB == VL && it + 1 < it1 && (it + 1) / groups == ir) {
             const int64_t iq1 = iv1 % neq1, ik1 = iv1 % nek1, iq3 = iv3 / rq3, ik3 = iv3 / rk3;
@@ -377,6 +376,40 @@ static void gdn_items(const ggml_compute_params * params, ggml_tensor * dst, int
             memcpy(s_cur + j0 * S_v, s_in + j0 * S_v, RB * S_v * sizeof(float));
         }
     }
+}
+
+// Rows of the state that belong to values padded with zeros (NemoChonk: v has 64 entries, k and q 128, and the op wants a square state):
+// with v = 0 and zero rows at the start they stay zero and so does their output. Returns the 16-row groups that can be non-zero
+// (GGML_GDN_DEAD=0: all of them).
+static int64_t gdn_live_groups(const ggml_tensor * dst) {
+    static const bool on = [] { const char * e = getenv("GGML_GDN_DEAD"); return e ? atoi(e) != 0 : true; }();
+    const ggml_tensor * v = dst->src[2];
+    const int64_t groups = v->ne[0] / RB;
+    if (!on || ggml_get_op_params_i32(dst, 0) != 1) return groups;
+    for (int i = 0; i < 4 && v && (v->op == GGML_OP_RESHAPE || v->op == GGML_OP_CONT); i++) { if (v->src[0] && v->src[0]->ne[0] != dst->src[2]->ne[0]) return groups; v = v->src[0]; }
+    if (!v || v->op != GGML_OP_PAD || !v->src[0] || v->ne[0] != dst->src[2]->ne[0]) return groups;
+    for (int i = 0; i < 9; i++) if (i != 1 && ggml_get_op_params_i32(v, i) != 0) return groups;   // zeros behind dimension 0 and nothing else
+    const int64_t live = (v->src[0]->ne[0] + 2 * RB - 1) / (2 * RB) * 2;                          // whole pairs of groups
+    return live < groups ? live : groups;
+}
+// one dead 16-row group of a head: false if its state (or a pending value of a replay) is not zero after all
+static bool gdn_dead_item(ggml_tensor * dst, int64_t ir, int64_t j0) {
+    const ggml_tensor * src_v = dst->src[2], * src_state = dst->src[5], * src_pk = dst->src[6], * src_pv = dst->src[7], * src_n_rep = dst->src[9];
+    const int64_t S_v = src_v->ne[0], H = src_v->ne[1], n_tokens = src_v->ne[2], iv1 = ir % H, iv3 = ir / H;
+    const svbool_t pg = svptrue_b32();
+    const float * s_in = (const float *) src_state->data + iv3 * (src_state->nb[3] / sizeof(float)) + (iv1 * S_v + j0) * S_v;
+    svuint32_t any = svdup_n_u32(0);
+    for (int64_t i = 0; i < RB * S_v; i += VL) any = svorr_u32_x(pg, any, svld1_u32(pg, (const uint32_t *) s_in + i));
+    if (src_pk) {
+        const int64_t n_r = ((const int32_t *) src_n_rep->data)[iv3];
+        const char * pv = (const char *) src_pv->data + iv3 * src_pv->nb[3] + iv1 * src_pv->nb[1];
+        for (int64_t u = 0; u < n_r; u++) any = svorr_u32_x(pg, any, svld1_u32(pg, (const uint32_t *) (pv + u * src_pv->nb[2]) + j0));
+    }
+    if (svptest_any(pg, svcmpne_n_u32(pg, svlsl_n_u32_x(pg, any, 1), 0))) return false;   // -0.0 counts as zero
+    float * o = (float *) dst->data + (iv3 * n_tokens * H + iv1) * S_v + j0;
+    for (int64_t t = 0; t < n_tokens; t++) svst1_f32(pg, o + t * S_v * H, svdup_n_f32(0.0f));
+    memset((float *) dst->data + S_v * H * n_tokens * src_v->ne[3] + ((iv3 * H + iv1) * S_v + j0) * S_v, 0, RB * S_v * sizeof(float));
+    return true;
 }
 
 // ---------------------------------------------------------------- NUMA placement of the recurrent state
@@ -694,11 +727,18 @@ void ggml_gdn_sve_compute(const struct ggml_compute_params * params, struct ggml
         return;
     }
     gdn_place(dst, items, nth, ith);
-    switch (S_v / VL) {
-        case 4: gdn_items<4>(params, dst, it0, it1); break;
-        case 6: gdn_items<6>(params, dst, it0, it1); break;
-        case 8: gdn_items<8>(params, dst, it0, it1); break;
-        default: GGML_ABORT("gdn: unsupported S_v");
+    auto run = [&](int64_t i0, int64_t i1, int64_t gb, int64_t gn) {
+        switch (S_v / VL) {
+            case 4: gdn_items<4>(params, dst, i0, i1, gb, gn); break;
+            case 6: gdn_items<6>(params, dst, i0, i1, gb, gn); break;
+            case 8: gdn_items<8>(params, dst, i0, i1, gb, gn); break;
+            default: GGML_ABORT("gdn: unsupported S_v");
+        }
+    };
+    const int64_t groups = S_v / RB, live = gdn_live_groups(dst), dead = groups - live;
+    run(nr * live * ith / nth, nr * live * (ith + 1) / nth, 0, live);
+    for (int64_t i = nr * dead * ith / nth; i < nr * dead * (ith + 1) / nth; i++) {
+        if (!gdn_dead_item(dst, i / dead, (live + i % dead) * RB)) run(i, i + 1, live, dead);
     }
     if (st) gstat::add((int) ith, (int) nth, (double) (gstat::now() - t0), it1 - it0, ntok);
 }

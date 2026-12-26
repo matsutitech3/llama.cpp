@@ -135,6 +135,40 @@ static void bench(int H, int Hk, int T, int nth, int reps) {
     ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be);
 }
 
+// v padded with zeros from dv to S entries (NemoChonk): the PAD node against a plain tensor with the same zeros, bit for bit
+static int run_pad(int S, int dv, int H, int T, int mode, bool keep, bool dirty, int nth) {
+    std::vector<float> res[2];
+    for (int way = 0; way < 2; way++) {
+        std::mt19937 r2(11); auto fr = [&] { return std::uniform_real_distribution<float>(-1.f, 1.f)(r2); };
+        ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+        ggml_init_params ip = { 16 << 20, nullptr, true }; ggml_context * c = ggml_init(ip);
+        const int B = 1, NP = 4;
+        ggml_tensor * q = ggml_new_tensor_4d(c, GGML_TYPE_F32, S, H, T, B), * k = ggml_new_tensor_4d(c, GGML_TYPE_F32, S, H, T, B);
+        ggml_tensor * vs = ggml_new_tensor_4d(c, GGML_TYPE_F32, way ? S : dv, H, T, B);
+        ggml_tensor * v = way ? vs : ggml_reshape_4d(c, ggml_pad(c, ggml_reshape_3d(c, vs, dv, H, T), S - dv, 0, 0, 0), S, H, T, B);
+        ggml_tensor * g = ggml_new_tensor_4d(c, GGML_TYPE_F32, 1, H, T, B), * bt = ggml_new_tensor_4d(c, GGML_TYPE_F32, 1, H, T, B);
+        ggml_tensor * st = ggml_new_tensor_4d(c, GGML_TYPE_F32, S, S, H, B), * pk = nullptr, * pv = nullptr, * pgb = nullptr, * nr = nullptr, * o;
+        if (mode) {
+            pk = ggml_new_tensor_4d(c, GGML_TYPE_F32, S, H, NP, B); pv = ggml_new_tensor_4d(c, GGML_TYPE_F32, S, H, NP, B);
+            pgb = ggml_new_tensor_4d(c, GGML_TYPE_F32, 1, H, 2 * NP, B); nr = ggml_new_tensor_1d(c, GGML_TYPE_I32, B);
+            o = ggml_gated_delta_net_ext(c, q, k, v, g, bt, st, pk, pv, pgb, nr, keep);
+        } else o = ggml_gated_delta_net(c, q, k, v, g, bt, st, 1);
+        ggml_cgraph * gr = ggml_new_graph(c); ggml_build_forward_expand(gr, o);
+        ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(c, be);
+        auto put = [&](ggml_tensor * t, float a, float b0) { std::vector<float> d(ggml_nelements(t)); for (auto & x : d) x = b0 + a * fr(); ggml_backend_tensor_set(t, d.data(), 0, d.size() * 4); };
+        auto putv = [&](ggml_tensor * t, int w) { std::vector<float> d(ggml_nelements(t), 0.0f); const size_t n = ggml_nelements(t) / t->ne[0]; for (size_t i = 0; i < n; i++) for (int j = 0; j < w; j++) d[i * t->ne[0] + j] = fr(); ggml_backend_tensor_set(t, d.data(), 0, d.size() * 4); };
+        put(q, 1.f, 0); put(k, 0.09f, 0); putv(vs, dv); put(g, 0.02f, -0.02f); put(bt, 0.4f, 0.5f);
+        { std::vector<float> d((size_t) S * S * H, 0.0f); for (int h = 0; h < H; h++) for (int j = 0; j < S; j++) for (int i = 0; i < S; i++) if (j < dv || (dirty && h == 1)) d[((size_t) h * S + j) * S + i] = fr(); ggml_backend_tensor_set(st, d.data(), 0, d.size() * 4); }
+        if (mode) { put(pk, 0.09f, 0); putv(pv, dv); std::vector<float> d(ggml_nelements(pgb)); for (size_t i = 0; i < d.size(); i++) d[i] = i < d.size() / 2 ? -0.02f : 0.6f; ggml_backend_tensor_set(pgb, d.data(), 0, d.size() * 4); const int32_t n = 2; ggml_backend_tensor_set(nr, &n, 0, 4); }
+        ggml_backend_graph_compute(be, gr);
+        res[way].resize(ggml_nelements(o)); ggml_backend_tensor_get(o, res[way].data(), 0, res[way].size() * 4);
+        ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be);
+    }
+    size_t bad = 0, nz = 0; for (size_t i = 0; i < res[0].size(); i++) { bad += !(res[0][i] == res[1][i]); nz += res[0][i] != 0.0f; }
+    printf("PAD S=%d v=%d H=%d T=%d replay=%d keep=%d dirty=%d nth=%d: %zu of %zu differ (%zu non-zero) %s\n", S, dv, H, T, mode, keep, dirty, nth, bad, res[0].size(), nz, bad || !nz ? "FAIL" : "OK");
+    return bad || !nz;
+}
+
 int main() {
     setvbuf(stdout, nullptr, _IOLBF, 0);
     if (getenv("GDN_BENCH")) {
@@ -142,6 +176,11 @@ int main() {
         return 0;
     }
     int bad = 0;
+    for (int nth : {1, 5, 8}) for (int T : {3, 48}) for (int dirty = 0; dirty < 2; dirty++) {
+        bad += run_pad(128, 64, 24, T, 0, false, dirty, nth); bad += run_pad(128, 64, 24, T, 1, false, dirty, nth); bad += run_pad(128, 64, 24, T, 1, true, dirty, nth);
+    }
+    bad += run_pad(128, 40, 6, 20, 0, false, false, 4);
+    if (getenv("GDN_TEST_PAD")) { printf("%s\n", bad ? "SOME FAILED" : "ALL OK"); return bad; }
     const char * q = getenv("GDN_TEST_QUICK");   // emulator: only the column-form cases at 8 threads
     if (q) {
         for (int T : {16, 33}) bad += run(128, 32, 16, T, 1, 1, 0, false, 8);
