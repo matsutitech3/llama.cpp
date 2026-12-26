@@ -372,3 +372,12 @@ Muse, ms per pass of 4 / 5 / 8 / 12 tokens: 62 / 73 / 62 / 73 -> 52 / 50 / 58 / 
 Muse decode, tok/s (prose / code / text edit): no drafts 31.8 / 31.8 / 30.9; up to 7, always 29.4 / 45.0 / 72.8; up to 7, pausing 32.9 / 43.7 / 72.7;
 up to 11, always 24.5 / 36.0 / 67.1; up to 11, pausing 30.8 / 30.7 / 67.0. Recommended for this model: --spec-draft-n-max 7, pausing (default).
 Longer drafts do not pay: 11 is slower on every task (acceptance falls, and target and drafter both run 12 tokens).
+
+### DeepSeek V4.1 Flash: stages (12-26 evening)
+File: 40 layers, n_embd 5120, 384 experts (6 used) of 5120 x 2304 in mxfp4: 7.2 GB of experts per layer, dense matrices Q8_0; 3 layers per node = 14 stages.
+N-gram (Engram) table: 768 M rows of 256 values, Q4_K, 110 GB, read by layers 1 and 14 only (stages 0 and 4: LLAMA_STAGE_DIR on their NVMe).
+Row between stages: 4 streams + pre-mix (20484), top-k ids (512), candidate blocks (2048), one new compressed row (640) = 23684 floats, 95 KB per token.
+The compressed KV of the source layers (2, 8, 14, 20) is not sent whole: every later stage keeps a mirror and gets the new rows with the stream.
+Tiny random model (test-llama-archs -a deepseek41 -o): 2 to 6 stages, every cut, one and two sequences: logits / tokens identical to the whole model.
+Kernels: gate + up + SwiGLU as one node for mxfp4 (before: q4_0, q4_G64 only) and for the clamped SwiGLU; emulated tests OK.
+Queued: q169 (kernel test, 48 threads), p055 (first runs on 14 nodes: 2k, op profile, 32k, chat).
