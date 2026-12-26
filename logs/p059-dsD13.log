@@ -1,0 +1,82 @@
+== node fx00.cloud.r-ccs.riken.jp part dsD13 commit a7ad130cb dsD12, dsD13: thread pool kept between steps
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 269G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1180057 s ago)
+== stage: untimed load took 48 s
+   hosts fx00,fx01,fx02,fx04,fx05,fx06,fx07,fx08,fx09,fx10,fx11,fx12,fx13,fx26
+== 2k, DSpark: exit 0, 517 s in all; prefill 2048 tokens 17449.7 ms (117.4 tok/s, end to end), decode 276.39 ms per step, 3.6 tok/s over the 1 sequences (256 steps)
+      STAGE 0: compute 15517.5 ms, wait 71964.0 ms, held up by send 292.7 ms; link busy 246.4 ms for 1641.5 MB
+      STAGE 1: compute 12465.7 ms, wait 108019.5 ms, held up by send 276.3 ms; link busy 254.4 ms for 1641.5 M
+      STAGE 2: compute 13393.6 ms, wait 107535.7 ms, held up by send 280.3 ms; link busy 259.6 ms for 1641.5 M
+      STAGE 3: compute 12593.9 ms, wait 73084.3 ms, held up by send 380.5 ms; link busy 323.5 ms for 1641.5 MB
+      STAGE 4: compute 16302.2 ms, wait 69786.3 ms, held up by send 305.1 ms; link busy 310.1 ms for 1641.5 MB
+      STAGE 5: compute 13041.9 ms, wait 73469.6 ms, held up by send 275.4 ms; link busy 264.1 ms for 1641.5 MB
+      STAGE 6: compute 13767.7 ms, wait 72995.8 ms, held up by send 275.7 ms; link busy 257.9 ms for 1641.5 MB
+      STAGE 7: compute 12947.5 ms, wait 73934.0 ms, held up by send 274.5 ms; link busy 240.5 ms for 1641.5 MB
+      STAGE 8: compute 12943.1 ms, wait 74126.6 ms, held up by send 276.7 ms; link busy 258.6 ms for 1641.5 MB
+      STAGE 9: compute 13429.8 ms, wait 73716.9 ms, held up by send 273.2 ms; link busy 257.9 ms for 1641.5 MB
+      STAGE 10: compute 13406.9 ms, wait 73713.1 ms, held up by send 362.1 ms; link busy 315.3 ms for 1641.5 M
+      STAGE 11: compute 13929.3 ms, wait 73244.7 ms, held up by send 294.1 ms; link busy 293.6 ms for 1641.5 M
+      STAGE 12: compute 12812.0 ms, wait 74176.1 ms, held up by send 467.6 ms; link busy 577.4 ms for 1641.5 M
+      STAGE 13: compute 5745.4 ms, wait 76381.7 ms, held up by send 0.0 ms; link busy 15.1 ms for 0.1 MB (0.00
+   DECODE round 0: 256 tokens in 5431.3 ms, 47.1 tok/s
+   SPEC drafts 384, right 192 (79.0%), taken back 51; 256 tokens
+   ROUND 1: 0 drafts, keep 99, pmin 0.00, chunk 1024: prefill 10865.4 ms
+   DECODE round 1: 256 tokens in 12637.3 ms, 20.3 tok/s
+   SPEC drafts 0, right 0 (0.0%), taken back 0; 256 tokens
+   ROUND 2: 5 drafts, keep 3, pmin 0.00, chunk 256: prefill 4540.1 ms
+   DECODE round 2: 256 tokens in 5114.7 ms, 50.1 tok/s
+   SPEC drafts 384, right 192 (79.0%), taken back 51; 256 tokens
+   ROUND 3: 0 drafts, keep 99, pmin 0.00, chunk 1024: prefill 10619.8 ms
+   DECODE round 3: 256 tokens in 12227.0 ms, 20.9 tok/s
+   SPEC drafts 0, right 0 (0.0%), taken back 0; 256 tokens
+   ROUND 4: 5 drafts, keep 3, pmin 0.00, chunk 256: prefill 4070.8 ms
+   DECODE round 4: 256 tokens in 5116.3 ms, 50.0 tok/s
+   SPEC drafts 384, right 192 (79.0%), taken back 51; 256 tokens
+   MEM stage 13: RssAnon 17230 MB RssFile 99 MB
+   DSPARK round: 154 blocks, 11.150 ms each; context rows 133.3 ms; 192 dead drafts skipped
+   DSPARK round: 0 blocks, 0.000 ms each; context rows 122.4 ms; 0 dead drafts skipped
+   DSPARK round: 154 blocks, 10.180 ms each; context rows 163.6 ms; 192 dead drafts skipped
+   DSPARK round: 0 blocks, 0.000 ms each; context rows 122.7 ms; 0 dead drafts skipped
+   DSPARK: 154 blocks, 10.164 ms each; context rows 163.6 ms in all; 192 dead drafts skipped by the last stage
+   round 1 against round 0: 0 tokens differ, first at -1
+   round 2 against round 0: 0 tokens differ, first at -1
+   round 3 against round 0: 0 tokens differ, first at -1
+   round 4 against round 0: 0 tokens differ, first at -1
+   stage  0: 1813 steps, prepare 0.009 compute 4.323 out 0.057 ms
+   stage  1: 1813 steps, prepare 0.015 compute 3.118 out 0.054 ms
+   stage  2: 1813 steps, prepare 0.016 compute 3.608 out 0.055 ms
+   stage  3: 1813 steps, prepare 0.015 compute 3.134 out 0.053 ms
+   stage  4: 1813 steps, prepare 0.014 compute 4.118 out 0.051 ms
+   stage  5: 1813 steps, prepare 0.016 compute 3.170 out 0.051 ms
+   stage  6: 1813 steps, prepare 0.016 compute 3.617 out 0.052 ms
+   stage  7: 1813 steps, prepare 0.015 compute 3.172 out 0.052 ms
+   stage  8: 1813 steps, prepare 0.015 compute 3.270 out 0.053 ms
+   stage  9: 1813 steps, prepare 0.015 compute 3.431 out 0.052 ms
+   stage 10: 1813 steps, prepare 0.015 compute 3.383 out 0.051 ms
+   stage 11: 1813 steps, prepare 0.015 compute 3.247 out 0.049 ms
+   stage 12: 1813 steps, prepare 0.015 compute 3.197 out 0.135 ms
+   stage 13: 1240 steps, prepare 0.015 compute 2.360 out 0.075 ms
+== chat: 14 prompt tok/s, 48.2 tok/s, 116 tokens
+   thinks: We need answer two sentences. Capital Japan Tokyo. Known for? Need concise. Two sentences. Ensure exactly two sentences. Mention capital and known for. Could say "The capital of Japan is Tokyo. It is known for its blend of traditional culture and cutting-edge technology, bustling neighborhoods, and 
+   answers: The capital of Japan is Tokyo. It is known for its blend of traditional culture and cutting-edge technology, bustling neighborhoods, and landmarks such as the Imperial Palace and Shibuya Crossing.
+== chat: 42 prompt tok/s, 57.5 tok/s, 300 tokens
+   thinks: The user asks for a Python function that returns the n-th Fibonacci number. Simple task. I should provide a clean implementation. Let me think about conventions: F(0)=0, F(1)=1, F(2)=1, etc. I'll provide an iterative version (efficient, O(n) time, O(1) space) and maybe mention fast doubling for larg
+   answers: # Nth Fibonacci Number  Here's a clean, efficient implementation using iteration (O(n) time, O(1) space):  ```python def fibonacci(n: int) -> int:     """Return the n-th Fibonacci number (F(0)=0, F(1)=1)."""     if n < 0:         raise ValueError("n must be a non-negative integer")     a, b = 0, 1     for _ in range(n):         a, b = b, a + b     return a ```  **Examples:** ```python >>> [fibonacci(i) for i in range(10)] [0, 1, 1, 2, 3, 5, 8, 13, 21, 34] ```  ## Why not recursion?  The naive re
+== chat: 40 prompt tok/s, 41.7 tok/s, 300 tokens
+   thinks: We need answer one paragraph. Need explain Rayleigh scattering, wavelength dependence, sunlight, atmosphere, blue scattered more, human perception, sunsets maybe not necessary. One paragraph concise. Need mention violet? Sky blue not violet because sunlight less violet and eye sensitivity, plus ozon
+   answers: The sky is blue because sunlight contains all visible wavelengths, and as it passes through Earth’s atmosphere it is scattered by air molecules much smaller than the wavelengths of visible light—a process called Rayleigh scattering, whose intensity is proportional to \(1/\lambda^4\). This means shorter wavelengths like blue and violet are scattered far more strongly than longer red wavelengths, so blue light is redirected toward your eyes from all parts of the sky. Violet is scattered even more,
+== chat: 799 prompt tok/s, 42.3 tok/s, 273 tokens
+   thinks: The user wants a three-sentence summary of the text. The text covers Android build options (Android Studio GUI binding, Termux CLI, NDK cross-compile) and the auto-parser architecture for chat templates. Need to condense into three sentences.
+   answers: The text first explains three ways to build and run llama.cpp on Android: importing the `examples/llama.android` project into Android Studio for a GUI binding with hardware acceleration (SME2/AMX) and a minimal demo app, building the CLI directly on-device via Termux, or cross-compiling with the Android NDK for a portable `arm64-v8a` build. It then describes the auto-parser architecture, a compositional, differential-comparison approach (inspired by `git diff`) that analyzes chat templates in ph
+slurmstepd: error: *** JOB 558329 ON fx00 CANCELLED AT 2026-12-27T08:16:05 DUE TO TIME LIMIT ***
+##### build log tail (558328)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+a7ad130cb dsD12, dsD13: thread pool kept between steps
+== build done
