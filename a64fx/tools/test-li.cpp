@@ -15,12 +15,12 @@
 static std::mt19937 rng(91);
 static float frand() { return std::uniform_real_distribution<float>(-1.f, 1.f)(rng); }
 
-static int run(int D, int H, int T, int NKV, int nth) {
+static int run(int D, int H, int T, int NKV, int nth, bool kf16 = false) {
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
     ggml_init_params ip = { 16 << 20, nullptr, true };
     ggml_context * c = ggml_init(ip);
     ggml_tensor * q = ggml_new_tensor_3d(c, GGML_TYPE_F32, D, H, T);
-    ggml_tensor * k = ggml_new_tensor_3d(c, GGML_TYPE_F32, D, 1, NKV);
+    ggml_tensor * k = ggml_new_tensor_3d(c, kf16 ? GGML_TYPE_F16 : GGML_TYPE_F32, D, 1, NKV);
     ggml_tensor * w = ggml_new_tensor_2d(c, GGML_TYPE_F32, H, T);
     ggml_tensor * m = ggml_new_tensor_2d(c, GGML_TYPE_F16, NKV, T);
     ggml_tensor * o = ggml_lightning_indexer(c, q, k, w, m);
@@ -34,7 +34,10 @@ static int run(int D, int H, int T, int NKV, int nth) {
     for (int t = 0; t < T; t++) for (int j = 0; j < NKV; j++)
         mk[(size_t) t * NKV + j] = ggml_fp32_to_fp16(j > NKV - T + t ? -INFINITY : 0.0f);
     ggml_backend_tensor_set(q, qf.data(), 0, qf.size() * 4);
-    ggml_backend_tensor_set(k, kf.data(), 0, kf.size() * 4);
+    if (kf16) {
+        std::vector<ggml_fp16_t> kh(kf.size()); ggml_fp32_to_fp16_row(kf.data(), kh.data(), kf.size()); ggml_fp16_to_fp32_row(kh.data(), kf.data(), kf.size());
+        ggml_backend_tensor_set(k, kh.data(), 0, kh.size() * 2);
+    } else ggml_backend_tensor_set(k, kf.data(), 0, kf.size() * 4);
     ggml_backend_tensor_set(w, wf.data(), 0, wf.size() * 4);
     ggml_backend_tensor_set(m, mk.data(), 0, mk.size() * 2);
     ggml_backend_graph_compute(be, g);
@@ -120,6 +123,12 @@ static int run_ind(int D, int H, int T, int NROWS, int NSEL, int nth, bool parts
 
 int main() {
     int bad = 0;
+    for (int nth : {1, 5, 8}) {   // f16 keys (NemoChonk): prompts in groups of 8 tokens, decode
+        bad += run(128, 32, 37, 300, nth, true); bad += run(128, 16, 16, 33, nth, true); bad += run(128, 40, 21, 517, nth, true); bad += run(48, 64, 24, 130, nth, true);
+        bad += run(128, 32, 1, 1000, nth, true); bad += run(128, 32, 3, 517, nth, true); bad += run(128, 4, 1, 300, nth, true);
+    }
+    if (getenv("LI_BENCH_F16")) { run(128, 32, 1024, 6144, 48); run(128, 32, 1024, 6144, 48, true); run(128, 32, 1, 32768, 48, true); }
+    if (getenv("LI_TEST_F16")) { printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0; }
     for (int nth : {1, 7, 48}) {
         bad += run(128, 32, 37, 300, nth); bad += run(128, 64, 20, 129, nth); bad += run(64, 16, 9, 70, nth);
         bad += run(128, 8, 33, 33, nth); bad += run(128, 40, 5, 517, nth);

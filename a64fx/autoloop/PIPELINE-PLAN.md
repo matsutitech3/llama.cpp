@@ -299,3 +299,21 @@ Next (p052 dsM3): delta-net skips the 64 of 128 state rows whose values are padd
 ### p051 dsP5j: 64k decode traced, fx04-07
 Three runs each: 66.6 / 66.6 / 66.9 tok/s without drafts, 104.0 / 103.3 / 103.4 with the MTP head; no slow step on any stage. The slow runs of p047 (no drafts,
 47) and p049 (MTP, 13) were both on nodes among fx24-28, where other runs of the same jobs were fast: it comes and goes, cause not found.
+
+### p052 dsM3: Mistral 5 Nano, second round (4 nodes, one user, fx08-11)
+| | old kernels | new |
+|---|---|---|
+| prefill 32k | 770.4 | 824.1 / 820.7 |
+| decode 32k | 29.8 | 30.4 / 30.1 (all 129 tokens equal) |
+| prefill / decode 2k | 465.8 / 36.2 (p050) | 522.5 / 36.3 |
+| decode 32k, rollback mode, without drafts / with the MTP head | - | 29.0 / 50.1 (94.5% right, 129 of 129 tokens equal) |
+Per call, prefill: SSM_CONV 9.9 -> 1.4 ms, delta-net 11.0 -> 4.1, router 8.5 -> 3.3. The four stages are balanced (35-36 s of compute each).
+Found: LIGHTNING_INDEXER 56 ms per call at 5k keys (two per ubatch and stage, grows with the context) ran the generic loop, because this model's indexer
+cache is f16 and the SVE kernel took f32 keys only. f16 path written (8 tokens share tiles of 32 converted keys); p053 dsM4.
+
+### Muse Glimmer 1.5 30B (dense; asked for 12-26)
+Architecture in the fork since the sync. Meta's INT4 weights (scale + zero point per 256, stored as q4_K, 15.7 GB) become Q4_G64 with the 4-bit codes copied
+(a64fx/tools/q4k-to-g64.cpp; the scales are rounded to fp16). q162 mgA: conversion, perplexity of both files, speed on one node. Drafter (DFlash-2, 1.9 GB) not fetched.
+
+### DeepSeek V4.1 Flash
+All 8 parts in ~/models/deepseek41, SHA-256 checked (12-26 13:23).
