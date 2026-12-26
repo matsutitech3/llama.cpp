@@ -73,7 +73,7 @@ static int run_glu(bool moe, int K, int M, int E, int n_used, int nth) {
     const size_t rows = (size_t) M * (moe ? E : 1);
     std::vector<float> wf((size_t) K * rows);
     std::vector<uint8_t> wq[2];
-    const ggml_type WTG = g_fp4 ? GGML_TYPE_MXFP4 : g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
+    const ggml_type WTG = g_q8 ? GGML_TYPE_Q8_0 : g_fp4 ? GGML_TYPE_MXFP4 : g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
     for (int v = 0; v < 2; v++) { for (auto & x : wf) x = frand(); wq[v].resize(ggml_row_size(WTG, K) * rows); ggml_quantize_chunk(WTG, wf.data(), wq[v].data(), 0, rows, K, nullptr); }
     std::vector<float> xf((size_t) K * ne11); for (auto & v : xf) v = frand() * 3.f;
     std::vector<int32_t> ids(n_used); { std::vector<int> p(E ? E : 1); for (int i = 0; i < E; i++) p[i] = i; std::shuffle(p.begin(), p.end(), rng); for (int s = 0; s < n_used; s++) ids[s] = p[s]; }
@@ -510,6 +510,21 @@ int main() {
         g_g64 = false;
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
         return bad != 0;
+    }
+    if (getenv("SDOT_TEST_CMGQ_ONLY")) {   // one token, long inputs: the row that the threads of a CMG quantize together (16+ threads)
+        for (int nth : {16, 48}) {
+            if (nth > 16 && getenv("SDOT_TEST_QUICK")) continue;
+            for (int rep = 0; rep < 2; rep++) {
+                g_q8 = true;
+                for (auto km : {std::pair<int, int>{2048, 512}, {2048, 260}, {4096, 64}, {5120, 1280}, {2304, 1024}, {8192, 256}}) bad += run(false, km.first, km.second, 0, 0, 1, nth);
+                bad += run(false, 2048, 256, 8, 0, 1, nth); bad += run(false, 4096, 128, 8, 0, 1, nth);   // a matrix per group
+                for (float lim : {0.0f, 10.0f}) { g_clamp = lim; bad += run_glu(false, 2048, 256, 0, 0, nth); bad += run_glu(false, 5120, 2304, 0, 0, nth); }
+                g_clamp = 0; g_q8 = false;
+                g_g64 = true; bad += run(false, 2048, 512, 0, 0, 1, nth); bad += run(false, 4160, 96, 0, 0, 1, nth); g_g64 = false;
+                g_fp4 = true; g_bcast = true; g_clamp = 10; bad += run_glu(true, 2048, 256, 8, 6, nth); g_clamp = 0; g_bcast = false; g_fp4 = false;
+            }
+        }
+        printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0;
     }
     if (getenv("SDOT_TEST_GRP_ONLY")) {   // q8_0, one matrix per group (DeepSeek V4.x attn_output_a); SDOT_TEST_GRP_BF16=1: bf16 (its DSpark drafter)
         if (getenv("SDOT_TEST_GRP_BF16")) g_bf16 = true; else g_q8 = true;
