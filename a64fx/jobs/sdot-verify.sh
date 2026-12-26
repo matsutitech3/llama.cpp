@@ -2652,6 +2652,32 @@ dsM1)
 import json,sys; j=json.load(sys.stdin); m=j['choices'][0]['message']; t=j.get('timings',{}); print('== chat: %.0f prompt tok/s, %.1f tok/s, %d tokens' % (t.get('prompt_per_second',0), t.get('predicted_per_second',0), t.get('predicted_n',0))); print('   thinks:', (m.get('reasoning_content') or '')[:400]); print('   says:', (m.get('content') or '')[:700])"; done
   else echo "== server not ready"; grep -vE "print_info|kv " $D/s.log | tail -n 15 | cut -c1-200 | sed 's/^/   /'; fi
   kill -INT $P; wait $P 2>/dev/null; rm -rf $D ;;
+dsP5j)
+  # 64k decode is slow in some runs only: without drafts 47 (p047) against 66-69 tok/s, with the MTP head 13 (p049) against 106. Every step of
+  # every stage is logged, three runs each: one long stall or slow throughout, on which node; page faults, memory                      ~25 min
+  D=$HOME/dsp5j-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"
+  cat docs/*.md docs/*/*.md README.md src/*.cpp ggml/src/ggml-cpu/*.cpp common/*.cpp 2>/dev/null | head -c 1600000 > $D/p0.txt
+  MTG=$HOME/models/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf
+  cat > $D/st.py <<'PY'
+import re, sys
+from collections import defaultdict
+c = defaultdict(list); o = defaultdict(list)
+for l in open(sys.argv[1], errors="replace"):
+    m = re.search(r"DSTEP stage (\d+) seq \d+ step (-?\d+): prep ([\d.]+) compute ([\d.]+) out ([\d.]+) at ([\d.]+)", l)
+    if m: c[int(m[1])].append((float(m[4]), int(m[2]), float(m[6]))); o[int(m[1])].append(float(m[3]) + float(m[5]))
+q = lambda v, p: sorted(v)[min(len(v) - 1, int(p * len(v)))]
+for s in sorted(c):
+    v = [x[0] for x in c[s]]; at = [x[2] for x in c[s]]; gap = sorted(((b - a, i) for i, (a, b) in enumerate(zip(at, at[1:]))), reverse=True)[:3]
+    print("      stage %d: %d steps, compute p50 %.2f p90 %.2f p99 %.1f sum %.0f ms | slowest (ms@step) %s | prep+out p50 %.2f max %.1f | longest gaps between starts %s" % (s, len(v), q(v, .5), q(v, .9), q(v, .99), sum(v),
+        " ".join("%.0f@%d" % (a, b) for a, b, _ in sorted(c[s], reverse=True)[:4]), q(o[s], .5), max(o[s]), " ".join("%.0f after %d" % g for g in gap)))
+PY
+  one() { local lab=$1; shift
+    srun -K1 -N 4 --ntasks-per-node=1 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_SEQS=1 PIPE_LOG=2 "$@" timeout -s KILL 400 $B/pipe-node $M 10,21,32 65536 256 48 1024 $D/p0.txt > $D/o 2> $D/e; local rc=$?
+    echo "== $lab: exit $rc $(grep -m1 RESULT $D/o | cut -d: -f3- | cut -c1-200)"; python3 $D/st.py $D/e
+    grep -hE "FAULTS|MEM stage|: MTP:|STAGE [0-9]" $D/e | sed 's/^[0-9]: /      /' | cut -c1-200
+    srun -N 4 --ntasks-per-node=1 -l bash -c 'awk "/^(MemFree|Cached|SwapFree|SwapTotal|AnonPages):/{printf \"%s %d MB  \", \$1, \$2/1024} END{print \"\"}" /proc/meminfo' | sed 's/^/      /'; }
+  for i in 1 2 3; do one "run $i, no drafts" LLAMA_N_RS_SEQ=1 LLAMA_RS_KEEP1=1; one "run $i, MTP head" PIPE_SPEC=1 PIPE_MTP=$MTG; done
+  rm -rf $D ;;
 dsP5i)
   # The MTP head as the drafter of the idle pipeline stages (p046: it was loaded without its weights, load_mtp is off by default): hit rate,
   # ms per draft, tok/s at 2k and 64k, tokens against the run without drafts; two kinds of text (documentation, source code)     ~15 min
