@@ -1,0 +1,11 @@
+10.129.64.102@o2ib:10.129.64.104@o2ib:10.129.64.103@o2ib:10.129.64.105@o2ib:/WORK0  207T   67T  139T  33% /hs/work0
+2026-12-26 14:44:21 dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf: 1883980192 bytes
+2026-12-26 14:45:06 dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf ready, SHA-256 f60ab6dee1087d830cea161e8b9aa0190fe4e1dd857a78caa892aa2664f461d2
+total 32469544
+drwxrwxr-x 2 satoshi.matsuoka satoshi.matsuoka        4096 Dec 26 14:45 .
+drwxrwxr-x 8 satoshi.matsuoka satoshi.matsuoka        4096 Dec 26 13:53 ..
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka       11358 Dec 26 14:44 LICENSE
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka 15686287648 Dec 26 14:19 Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka 15686273440 Dec 26 13:59 Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka  1883980192 Dec 26 14:45 dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
+== done
