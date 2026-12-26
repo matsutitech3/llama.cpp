@@ -28,6 +28,8 @@ static const size_t CACHE_LINE_SIZE_F32 = CACHE_LINE_SIZE/sizeof(float);
 extern "C" {
 #endif
 
+bool ggml_small_mul_mat_eligible(const struct ggml_tensor * dst);
+void ggml_small_mul_mat_compute(const struct ggml_compute_params * params, struct ggml_tensor * dst);
 void ggml_compute_forward_dup(const struct ggml_compute_params * params, struct ggml_tensor * dst);
 void ggml_compute_forward_add(const struct ggml_compute_params * params, struct ggml_tensor * dst);
 void ggml_compute_forward_add_id(const struct ggml_compute_params * params, struct ggml_tensor * dst);

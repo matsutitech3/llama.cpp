@@ -1479,6 +1479,11 @@ void ggml_compute_forward_mul_mat(
         return;
     }
 
+    if (!params->use_ref && ggml_small_mul_mat_eligible(dst)) {
+        ggml_small_mul_mat_compute(params, dst);
+        ggml_compute_forward_mul_mat_scale(params, dst);
+        return;
+    }
     if (!params->use_ref && ggml_f32_gemv_eligible(dst)) {
         ggml_f32_gemv_compute(params, dst);
         return;

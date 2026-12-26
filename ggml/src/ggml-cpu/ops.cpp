@@ -14327,3 +14327,61 @@ void ggml_compute_forward_dconv_causal(const ggml_compute_params * params, ggml_
         }
     }
 }
+
+// ---- MUL_MAT with a tiny weight matrix (1..4 x 1..4) over millions of rows: the residual-stream mixes of NemoChonk (3 streams, read [3 -> 1],
+// write [1 -> 3], mix [3 -> 3]). The general path makes one dot product call per value: p048, 63% of the prefill of a pipeline stage
+bool ggml_small_mul_mat_eligible(const struct ggml_tensor * dst) {
+    const ggml_tensor * w = dst->src[0], * x = dst->src[1];
+    return w->ne[0] <= 4 && w->ne[1] <= 4 && w->ne[2] == 1 && w->ne[3] == 1 && ggml_is_contiguous(w) &&
+        (w->type == GGML_TYPE_F32 || w->type == GGML_TYPE_BF16 || w->type == GGML_TYPE_F16) &&
+        x->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 && ggml_is_contiguous(x) && ggml_is_contiguous(dst);
+}
+
+template <int K, int M>
+static void small_mul_mat(const float * w, const float * GGML_RESTRICT x, float * GGML_RESTRICT y, int64_t n) {
+#if defined(__ARM_FEATURE_SVE)
+    if constexpr ((K == 1 || K == 3) && (M == 1 || M == 3)) {
+        for (int64_t i = 0; i < n; i += svcntw()) {
+            const svbool_t pg = svwhilelt_b32_s64(i, n);
+            svfloat32_t a, b = svdup_n_f32(0.0f), c = b;
+            if constexpr (K == 3) { const svfloat32x3_t t = svld3_f32(pg, x + 3*i); a = svget3_f32(t, 0); b = svget3_f32(t, 1); c = svget3_f32(t, 2); }
+            else a = svld1_f32(pg, x + i);
+            const auto row = [&](int m) {
+                svfloat32_t r = svmul_n_f32_x(pg, a, w[m*K]);
+                if constexpr (K == 3) { r = svmla_n_f32_x(pg, r, b, w[m*K + 1]); r = svmla_n_f32_x(pg, r, c, w[m*K + 2]); }
+                return r;
+            };
+            if constexpr (M == 3) svst3_f32(pg, y + 3*i, svcreate3_f32(row(0), row(1), row(2)));
+            else svst1_f32(pg, y + i, row(0));
+        }
+        return;
+    }
+#endif
+    for (int64_t i = 0; i < n; i++) {
+        for (int m = 0; m < M; m++) {
+            float s = 0.0f;
+            for (int k = 0; k < K; k++) s += w[m*K + k]*x[i*K + k];
+            y[i*M + m] = s;
+        }
+    }
+}
+
+void ggml_small_mul_mat_compute(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
+    const ggml_tensor * w = dst->src[0], * x = dst->src[1];
+    const int K = (int) w->ne[0], M = (int) w->ne[1];
+    float wf[16];
+    for (int i = 0; i < K*M; i++) {
+        wf[i] = w->type == GGML_TYPE_F32 ? ((const float *) w->data)[i] : w->type == GGML_TYPE_BF16 ? GGML_BF16_TO_FP32(((const ggml_bf16_t *) w->data)[i])
+                                                                                                    : GGML_FP16_TO_FP32(((const ggml_fp16_t *) w->data)[i]);
+    }
+    const int64_t n = ggml_nelements(x)/K, c = (n + 63)/64;
+    const int64_t a = 64*(c*params->ith/params->nth), b = std::min(n, 64*(c*(params->ith + 1)/params->nth));
+    if (a >= b) {
+        return;
+    }
+    typedef void (*fn)(const float *, const float *, float *, int64_t);
+#define SMM(k) { small_mul_mat<k, 1>, small_mul_mat<k, 2>, small_mul_mat<k, 3>, small_mul_mat<k, 4> }
+    static const fn tab[4][4] = { SMM(1), SMM(2), SMM(3), SMM(4) };
+#undef SMM
+    tab[K - 1][M - 1](wf, (const float *) x->data + a*K, (float *) dst->data + a*M, b - a);
+}

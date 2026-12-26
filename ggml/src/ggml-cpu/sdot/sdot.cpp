@@ -1763,6 +1763,7 @@ static inline void thread_range(int64_t lo, int64_t hi, int w, int gsz, int64_t 
 }
 
 // ---------------------------------------------------------------- tensor eligibility / conversion
+static inline bool sdot_is_q8_type(ggml_type t) { return t == GGML_TYPE_BF16 || t == GGML_TYPE_Q6_K || t == GGML_TYPE_Q8_0; }
 static bool sdot_eligible(const struct ggml_tensor * t) {
     if (t->type == GGML_TYPE_BF16) {
         static const bool on = !(getenv("GGML_SDOT_BF16") && atoi(getenv("GGML_SDOT_BF16")) == 0);
@@ -1784,7 +1785,7 @@ static bool sdot_eligible(const struct ggml_tensor * t) {
     } else if (t->type != GGML_TYPE_Q4_0) return false;
     const int64_t K = t->ne[0], M = t->ne[1];
     if (t->ne[3] != 1 || K % 32) return false;
-    if (M % 16 && (t->ne[2] != 1 || M < 64)) return false;  // ragged M: dense only (expert stride is the q4_0 one), last tile zero-padded
+    if (M % 16 && (t->ne[2] != 1 || M < (sdot_is_q8_type(t->type) ? 17 : 64))) return false;  // ragged M: dense only (expert stride is the q4_0 one), last tile zero-padded
     if ((((M + 15) / 16) * (K / 32)) % 8) return false;  // keeps every expert's tile stream 256 B aligned
     return true;
 }
