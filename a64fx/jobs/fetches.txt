@@ -4,3 +4,4 @@ f002 fetch-deepseek41.sh
 f003 fetch-storage-report.sh
 f004 fetch-storage-report.sh
 f005 fetch-muse15.sh
+f006 fetch-muse15-dflash.sh
