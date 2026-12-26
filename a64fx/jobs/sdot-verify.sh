@@ -2212,6 +2212,19 @@ for l in sys.stdin:
     cmp $D/old $D/new && echo "greedy text identical" || echo "greedy text differs from byte $(cmp $D/old $D/new | sed 's/.*byte \([0-9]*\).*/\1/') of $(wc -c < $D/old)"
     rm -rf $D
   fi ;;
+mgC)
+  # Muse Glimmer 1.5 30B on one node: RMS_NORM of one long row split over the threads (new / old / new, tg64), long contexts (prompt 16k,
+  # decode at 16k and 32k), the indexer kernels alone (test-li, f16 keys, H = 64)                                             ~25 min
+  MG=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] || { echo "no $MG"; exit 0; }; export GGML_SDOT_NUMA_MOVE=1
+  bn() { local lab=$1; shift; timeout -s KILL 1200 $B/bin/llama-bench -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -b 1024 -ub 1024 "$@" -o jsonl 2> /tmp/mgc-$$ | python3 -c "
+import sys, json
+for l in sys.stdin:
+    if l.startswith('{'):
+        j = json.loads(l); print('   $lab: prompt %d, generated %d, depth %d: %.2f tok/s (+- %.2f)' % (j['n_prompt'], j['n_gen'], j['n_depth'], j['avg_ts'], j['stddev_ts']))" | grep . || { echo "   $lab: failed"; tail -4 /tmp/mgc-$$ | cut -c1-200; }; }
+  for v in 1 0 1; do GGML_RMS_SPLIT=$v bn "RMS_SPLIT=$v" -p 0 -n 64 -r 3; done
+  bn long -p 16384 -n 0 -r 1; bn long -p 0 -n 64 -d 16384 -r 1; bn long -p 0 -n 64 -d 32768 -r 1
+  for v in 1 0; do echo "== test-li, GGML_LI_GEMM=$v"; GGML_LI_GEMM=$v LI_TEST_F16=1 LI_BENCH_F16=1 LI_BENCH_REPS=20 timeout -s KILL 300 $B/test-li 2>&1 | grep -E "LI_BENCH|FAIL|ALL" | cut -c1-150 | sed 's/^/   /'; done
+  echo "== test-rmsnorm"; for v in 1 0; do GGML_RMS_SPLIT=$v RMSNORM_BENCH=100 timeout -s KILL 300 $B/test-rmsnorm 2>&1 | grep -E "D=6656 H=1 .*nth=48:|FAIL|ALL" | cut -c1-120 | sed "s/^/   split=$v /"; done ;;
 mgB)
   # Muse Glimmer 1.5 30B with its DFlash-2 drafter on one node, through llama-server: greedy answers (code, prose) without drafts and with
   # drafts of at most 3 / 7 / 15 tokens; tok/s, share of drafts accepted, text against the run without drafts                   ~25 min
