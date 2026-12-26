@@ -112,6 +112,16 @@ one_round() {
         case "$id" in [0-9]*) echo "$id" > "$ST/book-$tag"; log "booked $tag: job $id, $b to $e"; rm -f "$ST/hb" ;; *) log "booking $tag failed: $id" ;; esac
     done < "$ST/bookings.txt"
 
+    # downloads (fetches.txt), each started once in the background on this node; the log goes to the results branch
+    while read -r tag sc; do
+        case "$tag" in ""|\#*) continue ;; esac
+        [[ "$sc" =~ ^fetch-[a-z0-9-]+\.sh$ ]] && [ -f "$REPO/a64fx/jobs/$sc" ] || continue
+        [ -f "$ST/fetch-$tag" ] && continue
+        touch "$ST/fetch-$tag"; mkdir -p "$RES/logs"
+        setsid nohup bash "$REPO/a64fx/jobs/$sc" > "$RES/logs/$tag-fetch.log" 2>&1 < /dev/null 9>&- &
+        log "started $tag $sc"
+    done < <(cat "$REPO/a64fx/jobs/fetches.txt" 2>/dev/null)
+
     # 3. heartbeat every ~6 minutes
     local now; now=$(date +%s)
     local last; last=$(cat "$ST/hb" 2>/dev/null || echo 0)
