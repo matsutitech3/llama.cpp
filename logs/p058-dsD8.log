@@ -1,0 +1,116 @@
+== node fx00.cloud.r-ccs.riken.jp part dsD8 commit 79024268a dsD8: drafter summary of the server
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 269G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1161395 s ago)
+== stage: untimed load took 43 s
+   hosts fx00,fx01,fx02,fx04,fx05,fx06,fx07,fx08,fx09,fx10,fx11,fx12,fx13,fx24
+== 2k, DSpark: exit 0, 464 s in all; prefill 2048 tokens 15280.1 ms (134.0 tok/s, end to end), decode 265.14 ms per step, 3.8 tok/s over the 1 sequences (256 steps)
+      STAGE 0: compute 20602.1 ms, wait 61620.4 ms, held up by send 435.2 ms; link busy 389.9 ms for 2001.6 MB
+      STAGE 1: compute 16817.7 ms, wait 60320.9 ms, held up by send 355.3 ms; link busy 325.9 ms for 2001.6 MB
+      STAGE 2: compute 18246.5 ms, wait 59820.9 ms, held up by send 343.7 ms; link busy 306.3 ms for 2001.6 MB
+      STAGE 3: compute 16499.9 ms, wait 62259.5 ms, held up by send 379.6 ms; link busy 317.0 ms for 2001.6 MB
+      STAGE 4: compute 21142.7 ms, wait 58606.2 ms, held up by send 342.4 ms; link busy 310.9 ms for 2001.6 MB
+      STAGE 5: compute 16378.4 ms, wait 63914.4 ms, held up by send 341.1 ms; link busy 303.0 ms for 2001.6 MB
+      STAGE 6: compute 18488.6 ms, wait 62274.4 ms, held up by send 365.6 ms; link busy 343.0 ms for 2001.6 MB
+      STAGE 7: compute 17419.0 ms, wait 63612.6 ms, held up by send 425.6 ms; link busy 404.5 ms for 2001.6 MB
+      STAGE 8: compute 17662.3 ms, wait 63768.0 ms, held up by send 348.9 ms; link busy 352.2 ms for 2001.6 MB
+      STAGE 9: compute 17981.0 ms, wait 63698.4 ms, held up by send 336.3 ms; link busy 307.2 ms for 2001.6 MB
+      STAGE 10: compute 18105.9 ms, wait 63734.0 ms, held up by send 338.7 ms; link busy 308.8 ms for 2001.6 M
+      STAGE 11: compute 16581.1 ms, wait 65357.2 ms, held up by send 342.0 ms; link busy 298.4 ms for 2001.6 M
+      STAGE 12: compute 17236.9 ms, wait 64638.9 ms, held up by send 454.3 ms; link busy 604.3 ms for 2001.6 M
+      STAGE 13: compute 7157.8 ms, wait 66737.9 ms, held up by send 0.0 ms; link busy 20.5 ms for 0.1 MB (0.00
+   DECODE round 0: 256 tokens in 5892.8 ms, 43.4 tok/s
+   SPEC drafts 384, right 192 (79.0%), taken back 51; 256 tokens
+   ROUND 1: 0 drafts, keep 99, pmin 0.00, chunk 1024: prefill 10963.0 ms
+   DECODE round 1: 256 tokens in 13524.6 ms, 18.9 tok/s
+   SPEC drafts 0, right 0 (0.0%), taken back 0; 256 tokens
+   ROUND 2: 5 drafts, keep 3, pmin 0.00, chunk 256: prefill 4076.0 ms
+   DECODE round 2: 256 tokens in 5536.3 ms, 46.2 tok/s
+   SPEC drafts 384, right 192 (79.0%), taken back 51; 256 tokens
+   ROUND 3: 5 drafts, keep 3, pmin 0.00, chunk 128: prefill 2910.4 ms
+   DECODE round 3: 256 tokens in 5543.6 ms, 46.2 tok/s
+   SPEC drafts 384, right 192 (79.0%), taken back 51; 256 tokens
+   ROUND 4: 5 drafts, keep 2, pmin 0.00, chunk 256: prefill 4064.4 ms
+   DECODE round 4: 256 tokens in 5492.1 ms, 46.6 tok/s
+   SPEC drafts 382, right 193 (79.1%), taken back 51; 256 tokens
+   ROUND 5: 5 drafts, keep 3, pmin 0.30, chunk 256: prefill 4091.2 ms
+   DECODE round 5: 256 tokens in 5600.1 ms, 45.7 tok/s
+   SPEC drafts 355, right 194 (79.5%), taken back 50; 256 tokens
+   MEM stage 13: RssAnon 17232 MB RssFile 4156 MB
+   DSPARK round: 154 blocks, 10.441 ms each; context rows 152.6 ms; 192 dead drafts skipped
+   DSPARK round: 0 blocks, 0.000 ms each; context rows 143.4 ms; 0 dead drafts skipped
+   DSPARK round: 154 blocks, 9.741 ms each; context rows 188.9 ms; 192 dead drafts skipped
+   DSPARK round: 154 blocks, 9.894 ms each; context rows 246.0 ms; 192 dead drafts skipped
+   DSPARK round: 123 blocks, 9.833 ms each; context rows 190.9 ms; 189 dead drafts skipped
+   DSPARK: 168 blocks, 9.749 ms each; context rows 190.4 ms in all; 161 dead drafts skipped by the last stage
+   round 1 against round 0: 0 tokens differ, first at -1
+   round 2 against round 0: 0 tokens differ, first at -1
+   round 3 against round 0: 0 tokens differ, first at -1
+   round 4 against round 0: 0 tokens differ, first at -1
+   round 5 against round 0: 0 tokens differ, first at -1
+   stage  0: 2410 steps, prepare 0.011 compute 4.908 out 0.058 ms
+   stage  1: 2410 steps, prepare 0.016 compute 3.313 out 0.055 ms
+   stage  2: 2410 steps, prepare 0.015 compute 4.125 out 0.054 ms
+   stage  3: 2410 steps, prepare 0.018 compute 3.457 out 0.057 ms
+   stage  4: 2410 steps, prepare 0.015 compute 4.666 out 0.056 ms
+   stage  5: 2410 steps, prepare 0.016 compute 3.387 out 0.054 ms
+   stage  6: 2410 steps, prepare 0.018 compute 4.157 out 0.056 ms
+   stage  7: 2410 steps, prepare 0.016 compute 3.441 out 0.055 ms
+   stage  8: 2410 steps, prepare 0.013 compute 3.628 out 0.051 ms
+   stage  9: 2410 steps, prepare 0.017 compute 3.882 out 0.055 ms
+   stage 10: 2410 steps, prepare 0.016 compute 3.941 out 0.056 ms
+   stage 11: 2410 steps, prepare 0.016 compute 3.374 out 0.054 ms
+   stage 12: 2410 steps, prepare 0.015 compute 3.719 out 0.097 ms
+   stage 13: 1488 steps, prepare 0.016 compute 2.533 out 0.076 ms
+== 32k, DSpark: exit 0, 508 s in all; prefill 32768 tokens 40696.4 ms (805.2 tok/s, end to end), decode 434.37 ms per step, 2.3 tok/s over the 1 sequences (200 steps)
+      STAGE 0: compute 80558.4 ms, wait 42819.9 ms, held up by send 1990.6 ms; link busy 5843.6 ms for 13518.2
+      STAGE 1: compute 71441.7 ms, wait 46851.8 ms, held up by send 1921.0 ms; link busy 9909.7 ms for 13518.2
+      STAGE 2: compute 77577.7 ms, wait 41572.1 ms, held up by send 1961.5 ms; link busy 14992.5 ms for 13518.
+      STAGE 3: compute 79506.3 ms, wait 39931.2 ms, held up by send 2294.2 ms; link busy 34912.7 ms for 13518.
+      STAGE 4: compute 87389.3 ms, wait 33897.0 ms, held up by send 1914.7 ms; link busy 1954.8 ms for 13518.2
+      STAGE 5: compute 70796.3 ms, wait 50556.7 ms, held up by send 1903.9 ms; link busy 1827.0 ms for 13518.2
+      STAGE 6: compute 83496.7 ms, wait 37927.3 ms, held up by send 2188.9 ms; link busy 1913.7 ms for 13518.2
+      STAGE 7: compute 70396.4 ms, wait 51189.6 ms, held up by send 2239.8 ms; link busy 1887.3 ms for 13518.2
+      STAGE 8: compute 77384.3 ms, wait 44552.4 ms, held up by send 2095.7 ms; link busy 1860.1 ms for 13518.2
+      STAGE 9: compute 77078.3 ms, wait 44982.1 ms, held up by send 2106.3 ms; link busy 1890.1 ms for 13518.2
+      STAGE 10: compute 76846.7 ms, wait 45250.6 ms, held up by send 2052.1 ms; link busy 1858.7 ms for 13518.
+      STAGE 11: compute 70382.4 ms, wait 51905.2 ms, held up by send 1917.2 ms; link busy 1838.5 ms for 13518.
+      STAGE 12: compute 74752.8 ms, wait 47414.9 ms, held up by send 1973.6 ms; link busy 2986.7 ms for 13518.
+      STAGE 13: compute 28201.9 ms, wait 90782.1 ms, held up by send 0.0 ms; link busy 8.8 ms for 0.0 MB (0.00
+   DECODE round 0: 200 tokens in 6129.0 ms, 32.6 tok/s
+   SPEC drafts 359, right 139 (72.4%), taken back 53; 200 tokens
+   ROUND 1: 5 drafts, keep 3, pmin 0.00, chunk 256: prefill 33098.0 ms
+   DECODE round 1: 200 tokens in 6189.1 ms, 32.3 tok/s
+   SPEC drafts 381, right 135 (70.3%), taken back 57; 200 tokens
+   ROUND 2: 5 drafts, keep 3, pmin 0.00, chunk 512: prefill 34104.7 ms
+   DECODE round 2: 200 tokens in 6139.7 ms, 32.6 tok/s
+   SPEC drafts 384, right 136 (70.5%), taken back 57; 200 tokens
+   MEM stage 13: RssAnon 17601 MB RssFile 92 MB
+   DSPARK round: 131 blocks, 10.591 ms each; context rows 342.2 ms; 220 dead drafts skipped
+   DSPARK round: 132 blocks, 9.713 ms each; context rows 1055.7 ms; 246 dead drafts skipped
+   DSPARK: 133 blocks, 9.721 ms each; context rows 570.4 ms in all; 248 dead drafts skipped by the last stage
+   round 1 against round 0: 0 tokens differ, first at -1
+   round 2 against round 0: 0 tokens differ, first at -1
+== chat: 20 prompt tok/s, 46.0 tok/s, 116 tokens
+   thinks: We need answer two sentences. Capital Japan Tokyo. Known for? Need concise. Two sentences. Ensure exactly two sentences. Mention capital and known for. Could say "The capital of Japan is Tokyo. It is known for its blend of traditional culture and cutting-edge technology, bustling neighborhoods, and 
+   answers: The capital of Japan is Tokyo. It is known for its blend of traditional culture and cutting-edge technology, bustling neighborhoods, and landmarks such as the Imperial Palace and Shibuya Crossing.
+== chat: 43 prompt tok/s, 52.9 tok/s, 300 tokens
+   thinks: The user asks for a Python function that returns the n-th Fibonacci number. Simple task. I should provide a clean implementation. Let me think about conventions: F(0)=0, F(1)=1, F(2)=1, etc. I'll provide an iterative version (efficient, O(n) time, O(1) space) and maybe mention fast doubling for larg
+   answers: # Nth Fibonacci Number  Here's a clean, efficient implementation using iteration (O(n) time, O(1) space):  ```python def fibonacci(n: int) -> int:     """Return the n-th Fibonacci number (F(0)=0, F(1)=1)."""     if n < 0:         raise ValueError("n must be a non-negative integer")     a, b = 0, 1     for _ in range(n):         a, b = b, a + b     return a ```  **Examples:** ```python >>> [fibonacci(i) for i in range(10)] [0, 1, 1, 2, 3, 5, 8, 13, 21, 34] ```  ## Why not recursion?  The naive re
+== chat: 42 prompt tok/s, 39.9 tok/s, 300 tokens
+   thinks: We need answer one paragraph. Need explain Rayleigh scattering, wavelength dependence, sunlight, atmosphere, blue scattered more, human perception, sunsets maybe not necessary. One paragraph concise. Need mention violet? Sky blue not violet because sunlight less violet and eye sensitivity, plus ozon
+   answers: The sky is blue because sunlight contains all visible wavelengths, and as it passes through Earth’s atmosphere it is scattered by air molecules much smaller than the wavelengths of visible light—a process called Rayleigh scattering, whose intensity is proportional to \(1/\lambda^4\). This means shorter wavelengths like blue and violet are scattered far more strongly than longer red wavelengths, so blue light is redirected toward your eyes from all parts of the sky. Violet is scattered even more,
+== chat: 788 prompt tok/s, 40.0 tok/s, 273 tokens
+   thinks: The user wants a three-sentence summary of the text. The text covers Android build options (Android Studio GUI binding, Termux CLI, NDK cross-compile) and the auto-parser architecture for chat templates. Need to condense into three sentences.
+   answers: The text first explains three ways to build and run llama.cpp on Android: importing the `examples/llama.android` project into Android Studio for a GUI binding with hardware acceleration (SME2/AMX) and a minimal demo app, building the CLI directly on-device via Termux, or cross-compiling with the Android NDK for a portable `arm64-v8a` build. It then describes the auto-parser architecture, a compositional, differential-comparison approach (inspired by `git diff`) that analyzes chat templates in ph
+slurmstepd: error: *** JOB 558109 ON fx00 CANCELLED AT 2026-12-27T03:10:05 DUE TO TIME LIMIT ***
+##### build log tail (558108)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+79024268a dsD8: drafter summary of the server
+== build done
