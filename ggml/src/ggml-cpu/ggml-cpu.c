@@ -4866,6 +4866,31 @@ struct ggml_threadpool * ggml_threadpool_new(struct ggml_threadpool_params * tpp
     return ggml_threadpool_new_impl(tpp, NULL, NULL);
 }
 
+#ifdef GGML_USE_OPENMP
+// Graphs without a thread pool of the caller's (llama_decode with none attached): keep the ones made here for the next graph. s008: a new one per
+// graph cost ~100 us, and everything that sdot keeps per pool (slots, shared input rows) was allocated and touched again in every step, 170 us in the
+// first matrix, and never freed. GGML_POOL_KEEP=0: a new one each time
+#define GGML_KEPT_POOLS 8
+static struct ggml_threadpool * g_kept_pools[GGML_KEPT_POOLS];   // changed only under ggml_critical_section
+static bool kept_pools_on(void) { static int v = -1; if (v < 0) { const char * e = getenv("GGML_POOL_KEEP"); v = !(e && atoi(e) == 0); } return v; }
+static struct ggml_threadpool * kept_pool_take(int n_threads) {
+    if (!kept_pools_on()) return NULL;
+    struct ggml_threadpool * p = NULL;
+    ggml_critical_section_start();
+    for (int i = 0; i < GGML_KEPT_POOLS; i++) if (g_kept_pools[i] && g_kept_pools[i]->n_threads == n_threads) { p = g_kept_pools[i]; g_kept_pools[i] = NULL; break; }
+    ggml_critical_section_end();
+    return p;
+}
+static bool kept_pool_give(struct ggml_threadpool * p) {
+    if (!kept_pools_on()) return false;
+    bool ok = false;
+    ggml_critical_section_start();
+    for (int i = 0; i < GGML_KEPT_POOLS; i++) if (!g_kept_pools[i]) { g_kept_pools[i] = p; ok = true; break; }
+    ggml_critical_section_end();
+    return ok;
+}
+#endif
+
 enum ggml_status ggml_graph_compute(struct ggml_cgraph * cgraph, struct ggml_cplan * cplan) {
     ggml_cpu_init();
     if (g_rg_on < 0) { const char * e = getenv("GGML_CPU_PLAN_PROF"); g_rg_on = e && atoi(e) > 0; if (g_rg_on) atexit(rg_dump); }
@@ -4885,6 +4910,9 @@ enum ggml_status ggml_graph_compute(struct ggml_cgraph * cgraph, struct ggml_cpl
 
     bool disposable_threadpool = false;
 
+#ifdef GGML_USE_OPENMP
+    if (threadpool == NULL && (threadpool = kept_pool_take(n_threads)) != NULL) disposable_threadpool = true;
+#endif
     if (threadpool == NULL) {
         //GGML_PRINT_DEBUG("Threadpool is not specified. Will create a disposable threadpool : n_threads %d\n", n_threads);
         disposable_threadpool = true;
@@ -4945,6 +4973,9 @@ enum ggml_status ggml_graph_compute(struct ggml_cgraph * cgraph, struct ggml_cpl
 
     enum ggml_status ret = threadpool->ec;
 
+#ifdef GGML_USE_OPENMP
+    if (disposable_threadpool && kept_pool_give(threadpool)) disposable_threadpool = false;
+#endif
     if (disposable_threadpool) {
         ggml_threadpool_free(threadpool);
     }
