@@ -459,3 +459,12 @@ Prompt chunks, 2k: 1024 -> 11.0 s, 256 -> 4.07 s, 128 -> 2.91 s (704 tok/s). 32k
 Drafter block 11.2 -> 9.8 ms. Decode compute per stage 3.3-4.9 ms (3 layers), 52.5 ms for all 14: stages 0 and 4 (n-gram reads from the SSD) about 1.3 ms above the fastest.
 The job hit its time limit after the last answer (loading three times takes 20 min).
 **s006 dsD9** queued: decode-only profile and one step node by node.
+
+### s006 dsD9: one decode step, decode graphs only (two nodes, layers 0-5)
+8.9 ms per token for 6 layers and the output head; keeping snapshots of 7 tokens costs nothing (8.91 / 8.94 ms). Inside the graph a layer takes 0.945 ms (layers 3-5):
+experts 209 us, attention's int8 matrices 284, shared expert 91, attention 88, small f32 matrices 56, all other steps 217. Output head 877. The rest of a step,
+about 0.5 ms per node, is outside the graph. The 95 us per SET_ROWS seen before came from the prompt pass (now 2.9 us).
+On node 1 also: n-gram rows from the SSD 400 us, a 512 x 128 matrix 177 us (waiting for partial sums), one token embedding row 201 us (unexplained), engram matrix 245 us.
+Changes: every thread quantized the whole input row itself (14-22 us per matrix): now once per CMG, shared by its 12 threads (GGML_SDOT_CMGQ); int8 gate + up + SwiGLU
+of the shared expert in one step; whole tiles for very small matrices; memory preparation without a cell copy. Tests: 30 of 30 at 16 threads, tiny model exact.
+**s007 dsD10** queued: with and without, time outside the graph by part, node by node.
