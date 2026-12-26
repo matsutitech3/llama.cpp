@@ -3520,6 +3520,9 @@ static void ggml_moe_route_compute(const struct ggml_compute_params * params, st
 #endif
 
 #ifdef GGML_USE_CPU_SDOT
+static bool ggml_cpu_is_swiglu(const struct ggml_tensor * t) {   // gate first; plain or clamped (ggml_swiglu_clamp)
+    return t->op == GGML_OP_GLU && (ggml_get_glu_op(t) == GGML_GLU_OP_SWIGLU || ggml_get_glu_op(t) == GGML_GLU_OP_SWIGLU_CLAMP) && ggml_get_op_params_i32(t, 1) == 0;
+}
 // gate matmul, up matmul and SwiGLU of one FFN / MoE block (decode) -> one node (GGML_FUSE_GLU=0 disables)
 static bool ggml_cpu_glu_triple(const struct ggml_cgraph * cgraph, int node_n, int nth, int * iu, int * ig) {
     static int glu_en = -1;
@@ -3530,14 +3533,15 @@ static bool ggml_cpu_glu_triple(const struct ggml_cgraph * cgraph, int node_n, i
     for (int i = node_n + 1; i < cgraph->n_nodes && c < 2; i++) if (!ggml_op_is_empty(cgraph->nodes[i]->op)) idx[c++] = i;
     if (c < 2) return false;
     struct ggml_tensor * up = cgraph->nodes[idx[0]], * glu = cgraph->nodes[idx[1]];
-    if (up->op == node->op && glu->op == GGML_OP_GLU && ggml_get_glu_op(glu) == GGML_GLU_OP_SWIGLU && ggml_get_op_params_i32(glu, 1) == 0 &&
+    if (up->op == node->op && ggml_cpu_is_swiglu(glu) &&
         glu->src[0] == node && glu->src[1] == up && ggml_cpu_use_count(cgraph, node) == 1 && ggml_cpu_use_count(cgraph, up) == 1 &&
         ggml_sdot_glu_eligible(node, up, glu, nth)) { *iu = idx[0]; *ig = idx[1]; return true; }
     // build_moe_ffn emits up, gate, SwiGLU(gate, up): node is the up matmul, the next one the gate (compute takes both from glu)
     struct ggml_tensor * gate = up;
-    const bool pre = (node->op == GGML_OP_MUL_MAT_ID && node->src[2] && node->src[2]->ne[1] > 1) ||
+    const bool pre = node->src[0]->type == GGML_TYPE_MXFP4 ||   // mxfp4 experts have no other fused form in decode
+                     (node->op == GGML_OP_MUL_MAT_ID && node->src[2] && node->src[2]->ne[1] > 1) ||
                      (node->op == GGML_OP_MUL_MAT && node->src[1] && node->src[1]->ne[1] * node->src[1]->ne[2] * node->src[1]->ne[3] > 1);
-    if (pre && gate->op == node->op && glu->op == GGML_OP_GLU && ggml_get_glu_op(glu) == GGML_GLU_OP_SWIGLU && ggml_get_op_params_i32(glu, 1) == 0 &&
+    if (pre && gate->op == node->op && ggml_cpu_is_swiglu(glu) &&
         glu->src[0] == gate && glu->src[1] == node && ggml_cpu_use_count(cgraph, node) == 1 && ggml_cpu_use_count(cgraph, gate) == 1 &&
         ggml_sdot_glu_eligible(gate, node, glu, nth)) { *iu = idx[0]; *ig = idx[1]; return true; }
     return false;
