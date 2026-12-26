@@ -1,0 +1,40 @@
+== node fx24.cloud.r-ccs.riken.jp part syA commit 1b03c703c Merge upstream llama.cpp (26d4e0308, 691 commits) into the A64FX fork
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx24-root xfs, free 403G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_01:57:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:24 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-19_23:26:06 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1147995 s ago)
+== stage: untimed load took 46 s
+== /home/users/satoshi.matsuoka/llama-sdot/build-sdot: 47e5b7d p046: dsP5g again (rollback input fixed)
+-rwxrwxr-x 1 satoshi.matsuoka satoshi.matsuoka 16076464 Dec 26 04:05 /home/users/satoshi.matsuoka/llama-sdot/build-sdot/bin/llama-bench
+== /home/users/satoshi.matsuoka/llama-sync/build-sdot: 1b03c703c Merge upstream llama.cpp (26d4e0308, 691 commits) into the A64FX fork
+-rwxrwxr-x 1 satoshi.matsuoka satoshi.matsuoka 16290784 Dec 26 08:44 /home/users/satoshi.matsuoka/llama-sync/build-sdot/bin/llama-bench
+== test-sdot: 348 OK lines, 0 FAIL; ALL OK
+== test-fa: 128 OK lines, 0 FAIL; ALL OK
+== test-gdn: 91 OK lines, 0 FAIL; GDN_NUMA  out slot:    383     24     84     38    473   local 26.2%
+== test-mixer: 21 OK lines, 0 FAIL; ALL OK
+== test-li: 43 OK lines, 0 FAIL; ALL OK
+== perplexity /home/users/satoshi.matsuoka/llama-sdot/build-sdot: 1.43.433.523 I Final estimate: PPL = 4.7034 +/- 0.13054
+== perplexity /home/users/satoshi.matsuoka/llama-sync/build-sdot: 1.43.996.323 I Final estimate: PPL = 4.7034 +/- 0.13054
+== /home/users/satoshi.matsuoka/llama-sdot/build-sdot
+      d0       p4096  n0     median   829.75 tok/s   822.3 837.2
+      d0       p0     n128   median    95.55 tok/s   93.2 97.9
+      d4096    p0     n128   median    90.10 tok/s   90.2 90.0
+      d32768   p0     n128   median    85.32 tok/s   85.4 85.2
+== /home/users/satoshi.matsuoka/llama-sync/build-sdot
+      d0       p4096  n0     median   853.69 tok/s   857.1 850.3
+      d0       p0     n128   median    97.32 tok/s   97.1 97.6
+      d4096    p0     n128   median    90.28 tok/s   90.1 90.5
+      d32768   p0     n128   median    86.76 tok/s   86.7 86.8
+== /home/users/satoshi.matsuoka/llama-sync/build-sdot
+      d0       p4096  n0     median   853.00 tok/s   854.2 851.8
+      d0       p0     n128   median    97.97 tok/s   97.9 98.0
+      d4096    p0     n128   median    90.18 tok/s   90.1 90.2
+      d32768   p0     n128   median    86.29 tok/s   86.1 86.5
+== /home/users/satoshi.matsuoka/llama-sdot/build-sdot
+      d0       p4096  n0     median   856.53 tok/s   855.9 857.2
+      d0       p0     n128   median    97.62 tok/s   97.3 98.0
+      d4096    p0     n128   median    88.88 tok/s   87.1 90.6
+      d32768   p0     n128   median    86.01 tok/s   85.5 86.5
+== done
