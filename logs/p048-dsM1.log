@@ -1,0 +1,177 @@
+== node fx17.cloud.r-ccs.riken.jp part dsM1 commit 80677e6b8 dsM1: Mistral 5 Nano, first runs on 4 nodes
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx17-root xfs, free 393G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_02:09:59 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_10:51:35 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-11a986-770a8b080-6b273499-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1153628 s ago)
+== stage: untimed load took 43 s
+== test-sdot mxfp4: ALL OK
+   hosts fx17,fx24,fx25,fx26
+== 2k, experts generic: exit 0, 129 s in all; prefill 2048 tokens 78955.0 ms (25.9 tok/s, end to end), decode 89.26 ms per step, 11.2 tok/s over the 1 sequences (64 steps)
+   0: MEM stage 0: RssAnon 2294 MB RssFile 6754 MB
+   1: MEM stage 1: RssAnon 2178 MB RssFile 7047 MB
+   2: MEM stage 2: RssAnon 2178 MB RssFile 7246 MB
+   3: MEM stage 3: RssAnon 2971 MB RssFile 7923 MB
+== 2k, experts SDOT: exit 0, 79 s in all; prefill 2048 tokens 14809.9 ms (138.3 tok/s, end to end), decode 53.68 ms per step, 18.6 tok/s over the 1 sequences (128 steps)
+   0: MEM stage 0: RssAnon 12087 MB RssFile 3702 MB
+   1: MEM stage 1: RssAnon 15234 MB RssFile 3442 MB
+   2: MEM stage 2: RssAnon 15234 MB RssFile 3902 MB
+   3: MEM stage 3: RssAnon 12763 MB RssFile 859 MB
+== 2k, op profile: exit 0, 77 s in all; prefill 2048 tokens 14783.2 ms (138.5 tok/s, end to end), decode 61.51 ms per step, 16.3 tok/s over the 1 sequences (64 steps)
+   0: MEM stage 0: RssAnon 12087 MB RssFile 4203 MB
+   1: MEM stage 1: RssAnon 15234 MB RssFile 4024 MB
+   2: MEM stage 2: RssAnon 15234 MB RssFile 5529 MB
+   3: MEM stage 3: RssAnon 12763 MB RssFile 861 MB
+   === GGML_OP_PROF (thread 0): compute 5653.1 ms, barrier-wait 198.8 ms ===
+   === per decode graph: wall in ggml_graph_compute 3052465 us, host gap between graphs 56648 us (1 graphs) ===
+   === per decode graph wall: min 3052465  p50 3052465  p90 3052465  max 3052465 us ===
+   op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+   MUL_MAT[bf16 K=3 M=3 T=3145728,pp]                                                2234.2       0.1      36   62065.4   0.00       0
+   UNARY.TANH[ne=4096x10x1024x1,pp]                                                   847.9      17.4      16   54079.7   0.00       6
+   MUL_MAT[f32 K=1 M=3 T=3145728,pp]                                                  543.4       0.1      36   15097.8   0.00       0
+   MUL_MAT[f32 K=3 M=1 T=3145728,pp]                                                  405.3       0.3      52    7799.7   0.00       0
+   MUL_MAT_ID[mxfp4 K=768 M=4096 E=512 used=10 tok=1024,pp]                           204.7       2.9      16   12974.5   4.97      66
+   MUL_MAT_ID[mxfp4 K=4096 M=768 E=512 used=10 tok=1024,pp]                           198.7       4.6      16   12705.1   5.07      67
+   SSM_CONV[f32 ne=16896x1024x1x1,pp]                                                 105.5      78.0      16   11467.1   0.00      12
+   GATED_DELTA_NET[f32 ne=3072x3200x1x1,pp]                                           164.1      16.4      16   11281.6   0.00       4
+   MUL_MAT[q8_0 K=3072 M=24 T=1024,pp]                                                131.5       0.0      16    8223.1   0.02       0
+   MUL_MAT[q8_0 K=3072 M=9216 T=1024,pp]                                              126.8       0.4      16    7952.2   7.29       4
+   MUL_MAT[f32 K=3072 M=512 T=1024,pp]                                                 62.2      55.5      16    7354.3   0.44       1
+   UNARY.TANH[ne=4096x1024x1x1,pp]                                                     90.0       1.5      16    5715.8   0.00       6
+   MUL_MAT[q8_0 K=3072 M=4096 T=1024,pp]                                               72.1       2.1      20    3712.0   6.94       4
+   MUL_MAT[q8_0 K=4096 M=3072 T=1024,pp]                                               72.8       0.1      20    3642.4   7.07       4
+   MUL_MAT[q8_0 K=3072 M=4608 T=1024,pp]                                               64.8       0.2      16    4064.7   7.13       4
+   CONCAT[f32 ne=1027x16896x1x1,pp]                                                    53.1       2.9      16    3502.9   0.00      40
+   MUL_MAT[q8_0 K=3072 M=3072 T=1024,pp]                                               44.3       0.1      16    2776.4   6.96       4
+   SCALE[f32,pp]                                                                       23.1       2.7     112     230.6   0.00     520
+   MUL_MAT[q8_0 K=3072 M=1536 T=1024,pp]                                               23.7       0.2      16    1490.2   6.48       3
+   MUL_MAT[q8_0 K=1536 M=3072 T=1024,pp]                                               21.5       0.9      16    1403.1   6.89       4
+   SQR[f32,pp]                                                                         17.0       0.1      32     534.4   0.00     345
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=2048 k=f16,pp]                          16.4       0.6       2    8503.5   4.04       0
+   PAD[f32,pp]                                                                         13.2       3.1      48     340.2   0.00     154
+   UNARY.RELU[ne=4096x10x1024x1,pp]                                                    15.1       0.1      16     952.6   0.00     352
+   MUL_MAT[q8_0 K=3072 M=768 T=1024,pp]                                                13.0       0.1      16     817.6   5.91       3
+   MUL_MAT[q8_0 K=768 M=3072 T=1024,pp]                                                10.6       0.7      16     705.1   6.85       4
+   ADD[f32 ne=3x3145728x1x1,pp]                                                         9.2       1.6      36     298.3   0.00     380
+   RMS_NORM[f32 ne=3072x1024x1x1,pp]                                                    9.6       0.2      52     189.8   0.00     133
+   RMS_NORM[f32 ne=128x24x3x1024,pp]                                                    7.3       0.1      16     463.9   0.00     230
+   === GGML_OP_PROF (thread 0): compute 6331.4 ms, barrier-wait 274.3 ms ===
+   === per decode graph: wall in ggml_graph_compute 104075 us, host gap between graphs 90008 us (65 graphs) ===
+   === per decode graph wall: min 13423  p50 14421  p90 14771  max 3052465 us ===
+   op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+   MUL_MAT[bf16 K=3 M=3 T=3145728,pp]                                                2234.2       0.1      36   62065.4   0.00       0
+   UNARY.TANH[ne=4096x10x1024x1,pp]                                                   847.9      17.4      16   54079.7   0.00       6
+   MUL_MAT[f32 K=1 M=3 T=3145728,pp]                                                  543.4       0.1      36   15097.8   0.00       0
+   MUL_MAT[f32 K=3 M=1 T=3145728,pp]                                                  405.3       0.3      52    7799.7   0.00       0
+   MUL_MAT_ID[mxfp4 K=768 M=4096 E=512 used=10 tok=1024,pp]                           204.7       2.9      16   12974.5   4.97      66
+   MUL_MAT_ID[mxfp4 K=4096 M=768 E=512 used=10 tok=1024,pp]                           198.7       4.6      16   12705.1   5.07      67
+   SSM_CONV[f32 ne=16896x1024x1x1,pp]                                                 105.5      78.0      16   11467.1   0.00      12
+   GATED_DELTA_NET[f32 ne=3072x3200x1x1,pp]                                           164.1      16.4      16   11281.6   0.00       4
+   MUL_MAT[q8_0 K=3072 M=24 T=1024,pp]                                                131.5       0.0      16    8223.1   0.02       0
+   UNARY.TANH[ne=4096x1x1x1,tg]                                                       131.1       0.4     512     256.9   0.00       0
+   UNARY.TANH[ne=4096x10x1x1,pp]                                                      125.4       2.5     512     249.8   0.00       1
+   MUL_MAT[q8_0 K=3072 M=9216 T=1024,pp]                                              126.8       0.4      16    7952.2   7.29       4
+   MUL_MAT[f32 K=3072 M=512 T=1024,pp]                                                 62.2      55.5      16    7354.3   0.44       1
+   UNARY.TANH[ne=4096x1024x1x1,pp]                                                     90.0       1.5      16    5715.8   0.00       6
+   MUL_MAT[bf16 K=3 M=3 T=3072,pp]                                                     80.7       3.2    1152      72.8   0.00       0
+   MUL_MAT[q8_0 K=3072 M=4096 T=1024,pp]                                               72.1       2.1      20    3712.0   6.94       4
+   MUL_MAT[q8_0 K=4096 M=3072 T=1024,pp]                                               72.8       0.1      20    3642.4   7.07       4
+   MUL_MAT[q8_0 K=3072 M=4608 T=1024,pp]                                               64.8       0.2      16    4064.7   7.13       4
+   CONCAT[f32 ne=1027x16896x1x1,pp]                                                    53.1       2.9      16    3502.9   0.00      40
+   MUL_MAT[q8_0 K=3072 M=3072 T=1024,pp]                                               44.3       0.1      16    2776.4   6.96       4
+   SCALE[f32,pp]                                                                       26.7       5.5    2672      12.0   0.00     430
+   MUL_MAT_ID[mxfp4 K=4096 M=768 E=512 used=10 tok=1,tg]                               22.1       9.6     512      62.0   1.01     269
+   MUL_MAT[q8_0 K=3072 M=9216 T=1,tg]                                                  26.6       0.9     512      53.7   1.06     561
+   MUL_MAT[q8_0 K=4096 M=3072 T=1,tg]                                                  22.5       1.6     640      37.6   0.67     356
+   MUL_MAT[f32 K=1 M=3 T=3072,pp]                                                      20.9       3.0    1152      20.8   0.00       0
+   MUL_MAT[q8_0 K=3072 M=1536 T=1024,pp]                                               23.7       0.2      16    1490.2   6.48       3
+   MUL_MAT_ID[mxfp4 K=768 M=4096 E=512 used=10 tok=1,tg]                               21.4       1.9     512      45.5   1.38     367
+   MUL_MAT[q8_0 K=1536 M=3072 T=1024,pp]                                               21.5       0.9      16    1403.1   6.89       4
+   MUL_MAT[q8_0 K=3072 M=4096 T=1,tg]                                                  19.1       2.3     640      33.5   0.75     399
+   === GGML_OP_PROF (thread 0): compute 5603.4 ms, barrier-wait 181.6 ms ===
+   === per decode graph: wall in ggml_graph_compute 3016890 us, host gap between graphs 56287 us (1 graphs) ===
+   === per decode graph wall: min 3016890  p50 3016890  p90 3016890  max 3016890 us ===
+   op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+   MUL_MAT[bf16 K=3 M=3 T=3145728,pp]                                                2210.2       0.2      36   61399.8   0.00       0
+   UNARY.TANH[ne=4096x10x1024x1,pp]                                                   827.9       5.7      16   52097.5   0.00       6
+   MUL_MAT[f32 K=1 M=3 T=3145728,pp]                                                  543.0       0.2      36   15088.2   0.00       0
+   MUL_MAT[f32 K=3 M=1 T=3145728,pp]                                                  405.3       0.3      52    7800.0   0.00       0
+   MUL_MAT_ID[mxfp4 K=768 M=4096 E=512 used=10 tok=1024,pp]                           206.7       2.5      16   13075.4   4.93      65
+   MUL_MAT_ID[mxfp4 K=4096 M=768 E=512 used=10 tok=1024,pp]                           201.6       3.4      16   12812.0   5.03      67
+   GATED_DELTA_NET[f32 ne=3072x3200x1x1,pp]                                           156.3      21.9      16   11137.1   0.00       4
+   SSM_CONV[f32 ne=16896x1024x1x1,pp]                                                 104.2      56.2      16   10028.7   0.00      14
+   MUL_MAT[f32 K=3072 M=512 T=1024,pp]                                                 65.0      68.2      16    8323.1   0.39       1
+   MUL_MAT[q8_0 K=3072 M=24 T=1024,pp]                                                131.5       0.0      16    8223.9   0.02       0
+   MUL_MAT[q8_0 K=3072 M=9216 T=1024,pp]                                              126.8       0.4      16    7949.9   7.29       4
+   UNARY.TANH[ne=4096x1024x1x1,pp]                                                     86.6       0.3      16    5429.2   0.00       6
+   MUL_MAT[q8_0 K=3072 M=4096 T=1024,pp]                                               72.0       2.0      20    3703.1   6.96       4
+   MUL_MAT[q8_0 K=4096 M=3072 T=1024,pp]                                               72.9       0.1      20    3649.4   7.06       4
+   MUL_MAT[q8_0 K=3072 M=4608 T=1024,pp]                                               64.7       0.2      16    4054.6   7.15       4
+   CONCAT[f32 ne=1027x16896x1x1,pp]                                                    53.0       3.2      16    3513.7   0.00      40
+   MUL_MAT[q8_0 K=3072 M=3072 T=1024,pp]                                               44.3       0.1      16    2774.2   6.97       4
+   SCALE[f32,pp]                                                                       23.2       1.0     112     215.6   0.00     556
+   MUL_MAT[q8_0 K=3072 M=1536 T=1024,pp]                                               23.6       0.1      16    1483.6   6.51       3
+   MUL_MAT[q8_0 K=1536 M=3072 T=1024,pp]                                               21.7       1.0      16    1419.1   6.81       4
+   SQR[f32,pp]                                                                         17.0       0.1      32     533.9   0.00     346
+   FLASH_ATTN_EXT[D=256 H=16 Hkv=1 Nq=1024 Nkv=2048 k=f16,pp]                          17.0       0.1       2    8540.0   4.02       0
+   PAD[f32,pp]                                                                         12.8       4.2      48     354.4   0.00     148
+   UNARY.RELU[ne=4096x10x1024x1,pp]                                                    15.2       0.2      16     961.2   0.00     349
+   MUL_MAT[q8_0 K=3072 M=768 T=1024,pp]                                                13.0       0.1      16     819.9   5.89       3
+   MUL_MAT[q8_0 K=768 M=3072 T=1024,pp]                                                10.6       0.7      16     707.9   6.83       4
+   ADD[f32 ne=3x3145728x1x1,pp]                                                         9.0       1.6      36     292.6   0.00     387
+   RMS_NORM[f32 ne=3072x1024x1x1,pp]                                                    9.8       0.3      52     192.8   0.00     131
+   RMS_NORM[f32 ne=128x24x3x1024,pp]                                                    7.3       0.1      16     464.1   0.00     230
+   === GGML_OP_PROF (thread 0): compute 6264.8 ms, barrier-wait 253.8 ms ===
+   === per decode graph: wall in ggml_graph_compute 102714 us, host gap between graphs 138805 us (65 graphs) ===
+   === per decode graph wall: min 13031  p50 14042  p90 14475  max 3016890 us ===
+   op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+   MUL_MAT[bf16 K=3 M=3 T=3145728,pp]                                                2210.2       0.2      36   61399.8   0.00       0
+   UNARY.TANH[ne=4096x10x1024x1,pp]                                                   827.9       5.7      16   52097.5   0.00       6
+   MUL_MAT[f32 K=1 M=3 T=3145728,pp]                                                  543.0       0.2      36   15088.2   0.00       0
+   MUL_MAT[f32 K=3 M=1 T=3145728,pp]                                                  405.3       0.3      52    7800.0   0.00       0
+   MUL_MAT_ID[mxfp4 K=768 M=4096 E=512 used=10 tok=1024,pp]                           206.7       2.5      16   13075.4   4.93      65
+   MUL_MAT_ID[mxfp4 K=4096 M=768 E=512 used=10 tok=1024,pp]                           201.6       3.4      16   12812.0   5.03      67
+   GATED_DELTA_NET[f32 ne=3072x3200x1x1,pp]                                           156.3      21.9      16   11137.1   0.00       4
+   SSM_CONV[f32 ne=16896x1024x1x1,pp]                                                 104.2      56.2      16   10028.7   0.00      14
+   MUL_MAT[f32 K=3072 M=512 T=1024,pp]                                                 65.0      68.2      16    8323.1   0.39       1
+   MUL_MAT[q8_0 K=3072 M=24 T=1024,pp]                                                131.5       0.0      16    8223.9   0.02       0
+   MUL_MAT[q8_0 K=3072 M=9216 T=1024,pp]                                              126.8       0.4      16    7949.9   7.29       4
+   UNARY.TANH[ne=4096x1x1x1,tg]                                                       126.3       0.3     512     247.4   0.00       0
+   UNARY.TANH[ne=4096x10x1x1,pp]                                                      123.5       2.7     512     246.6   0.00       1
+   UNARY.TANH[ne=4096x1024x1x1,pp]                                                     86.6       0.3      16    5429.2   0.00       6
+   MUL_MAT[bf16 K=3 M=3 T=3072,pp]                                                     79.3       3.2    1152      71.6   0.00       0
+   MUL_MAT[q8_0 K=3072 M=4096 T=1024,pp]                                               72.0       2.0      20    3703.1   6.96       4
+   MUL_MAT[q8_0 K=4096 M=3072 T=1024,pp]                                               72.9       0.1      20    3649.4   7.06       4
+   MUL_MAT[q8_0 K=3072 M=4608 T=1024,pp]                                               64.7       0.2      16    4054.6   7.15       4
+   CONCAT[f32 ne=1027x16896x1x1,pp]                                                    53.0       3.2      16    3513.7   0.00      40
+   MUL_MAT[q8_0 K=3072 M=3072 T=1024,pp]                                               44.3       0.1      16    2774.2   6.97       4
+   MUL_MAT_ID[mxfp4 K=4096 M=768 E=512 used=10 tok=1,tg]                               22.4       9.6     512      62.6   1.01     267
+   SCALE[f32,pp]                                                                       26.7       3.2    2672      11.2   0.00     462
+   MUL_MAT[q8_0 K=3072 M=9216 T=1,tg]                                                  26.5       1.0     512      53.7   1.05     560
+   MUL_MAT[f32 K=1 M=3 T=3072,pp]                                                      19.6       4.4    1152      20.8   0.00       0
+   MUL_MAT[q8_0 K=4096 M=3072 T=1,tg]                                                  21.9       2.0     640      37.3   0.67     358
+   MUL_MAT[q8_0 K=3072 M=1536 T=1024,pp]                                               23.6       0.1      16    1483.6   6.51       3
+   MUL_MAT_ID[mxfp4 K=768 M=4096 E=512 used=10 tok=1,tg]                               21.3       1.8     512      45.0   1.40     371
+   MUL_MAT[q8_0 K=1536 M=3072 T=1024,pp]                                               21.7       1.0      16    1419.1   6.81       4
+   MUL_MAT[q8_0 K=3072 M=4096 T=1,tg]                                                  19.0       2.5     640      33.6   0.75     397
+== 32k, experts SDOT: exit 0, 180 s in all; prefill 32768 tokens 113844.3 ms (287.8 tok/s, end to end), decode 59.84 ms per step, 16.7 tok/s over the 1 sequences (128 steps)
+   0: MEM stage 0: RssAnon 12223 MB RssFile 3990 MB
+   1: MEM stage 1: RssAnon 15370 MB RssFile 3729 MB
+   2: MEM stage 2: RssAnon 15370 MB RssFile 3336 MB
+   3: MEM stage 3: RssAnon 12825 MB RssFile 858 MB
+== chat: 43 prompt tok/s, 19.1 tok/s, 171 tokens
+   thinks: I need respond to user: "What is the capital of Japan, and what is it known for? Answer in two sentences." Should have exactly two sentences. Capital Tokyo. Known for blend of tradition and modernity, skyline, technology, pop culture, cuisine, historic sites. Should have concise two sentences. Could say: "The capital of Japan is Tokyo. It is known for its blend of ancient traditions and cutting-ed
+   says: The capital of Japan is Tokyo. It is known for blending ancient traditions with cutting-edge technology, vibrant pop culture, diverse cuisine, and iconic landmarks such as Shibuya Crossing and Senso-ji Temple.
+== chat: 66 prompt tok/s, 19.2 tok/s, 300 tokens
+   thinks: I need respond to user: "Write a Python function that returns the n-th Fibonacci number." Should decide conventions, provide function likely iterative efficient, handle n. Should be concise but enough. Should think about indexing: Fibonacci sequence often F(0)=0, F(1)=1. I should state that. Could include validation n nonnegative integer. Function:
+
+def fibonacci(n: int) -> int:
+    """Return the 
+   says: 
+slurmstepd: error: *** JOB 556030 ON fx17 CANCELLED AT 2026-12-26T11:37:25 DUE TO TIME LIMIT ***
+##### build log tail (556028)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+2 warnings generated.
+80677e6b8 dsM1: Mistral 5 Nano, first runs on 4 nodes
+== build done
