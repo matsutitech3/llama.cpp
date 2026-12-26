@@ -2612,6 +2612,23 @@ dsP4p|dsP4q)
     up g1 && timeout -s KILL 500 python3 $PT bench http://$H1:18080 $D/text 2048 $US | sed "s/^/   g1: /"; down g1
   fi
   rm -rf $D ;;
+dsM2)
+  # Mistral 5 Nano after the first fixes (SVE tanh, stream mixes, 24-row matrices): 2k (p048: 138 / 18.6 tok/s), 32k (288 / 16.7), op profile of
+  # stage 1 (decode and prefill lines), and its MTP head as drafter in the idle stages, tokens against the run without drafts       ~15 min
+  MM=$HOME/models/nemochonk/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; MH=$HOME/models/nemochonk/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf
+  D=$HOME/dsm2-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"
+  cat docs/*.md docs/*/*.md README.md src/*.cpp 2>/dev/null | head -c 1600000 > $D/p.txt
+  one() { local lab=$1 np=$2 g=$3; shift 3; local t=$SECONDS
+    srun -K1 -N 4 --ntasks-per-node=1 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_SEQS=1 "$@" timeout -s KILL 600 $B/pipe-node $MM 10,20,30 $np $g 48 1024 $D/p.txt > $D/o 2> $D/e; local rc=$?
+    echo "== $lab: exit $rc, $((SECONDS - t)) s in all; $(grep -m1 RESULT $D/o | sed 's/^.*groups: //' | cut -c1-200)"; grep -hE "SPEC drafts|^[0-9]: MTP" $D/o $D/e | sed 's/^[0-9]: /      /' | cut -c1-200
+    [ $rc = 0 ] || grep -E "assert|ASSERT|bort|rror|fail|missing|PIPE_MTP|what\(\)" $D/e | grep -v "slurmstepd" | cut -c1-220 | tail -n 14 | sed 's/^/      /'; }
+  toks() { sed 's/^[0-9]: //' $D/o | grep -E "^$1 " | awk '{print $3, $4}' | sort -n; }
+  one "2k" 2048 128
+  one "32k" 32768 128
+  one "2k, op profile" 2048 64 GGML_OP_PROF=2; grep "^1: " $D/e | sed 's/^[0-9]: //' | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c&&j<=75;j++) if(L[j]!="") print "   " substr(L[j],1,160)}'
+  one "2k, rollback mode, no drafts" 2048 128 LLAMA_N_RS_SEQ=1 LLAMA_RS_KEEP1=1; toks TOK > $D/b
+  one "2k, MTP head" 2048 128 PIPE_SPEC=1 PIPE_MTP=$MH; toks SPEC_TOK > $D/a; echo "      tokens as without drafts: $(paste -d' ' $D/a $D/b | awk '$2==$4' | wc -l) of $(wc -l < $D/b)"
+  rm -rf $D ;;
 dsM1)
   # Mistral 5 Nano (NemoChonk 95B-A7B, native mxfp4 experts), first runs, 4 nodes as a pipeline: kernel test; one user at 2k, experts on the
   # generic kernels and on the SDOT ones, where the time goes (op profile of stage 1); 32k; then a chat through llama-server       ~30 min
