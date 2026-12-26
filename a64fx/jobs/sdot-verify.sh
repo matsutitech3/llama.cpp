@@ -2225,6 +2225,10 @@ for l in sys.stdin:
   bn long -p 16384 -n 0 -r 1; bn long -p 0 -n 64 -d 16384 -r 1; bn long -p 0 -n 64 -d 32768 -r 1
   for v in 1 0; do echo "== test-li, GGML_LI_GEMM=$v"; GGML_LI_GEMM=$v LI_TEST_F16=1 LI_BENCH_F16=1 LI_BENCH_REPS=20 timeout -s KILL 300 $B/test-li 2>&1 | grep -E "LI_BENCH|FAIL|ALL" | cut -c1-150 | sed 's/^/   /'; done
   echo "== test-rmsnorm"; for v in 1 0; do GGML_RMS_SPLIT=$v RMSNORM_BENCH=100 timeout -s KILL 300 $B/test-rmsnorm 2>&1 | grep -E "D=6656 H=1 .*nth=48:|FAIL|ALL" | cut -c1-120 | sed "s/^/   split=$v /"; done ;;
+dsFP)
+  # mxfp4 experts: fused gate + up + SwiGLU, plain and clamped, 4 to 48 threads, beside the single matmuls                     ~5 min
+  SDOT_TEST_FP4_ONLY=1 timeout -s KILL 900 $B/test-sdot > /tmp/dsfp-$$ 2>&1; echo "== test-sdot mxfp4: exit $?, $(grep -c ' OK' /tmp/dsfp-$$) lines OK, $(grep -c FAIL /tmp/dsfp-$$) failed, $(grep -c GLU /tmp/dsfp-$$) of them the fused step; $(tail -n 1 /tmp/dsfp-$$)"
+  grep FAIL /tmp/dsfp-$$ | head -n 8; grep GLU /tmp/dsfp-$$ | tail -n 4; rm -f /tmp/dsfp-$$ ;;
 mgG)
   # Small batches: 4-7 tokens on the prompt kernel and L2 weight prefetch up to 24 tokens (new defaults) against the old ones, Muse Glimmer 1.5 and
   # Qwen4 (shared kernels); then drafts that pause when they do not pay (LLAMA_SPEC_ADAPT), Muse with drafts of up to 7 and 11      ~25 min
