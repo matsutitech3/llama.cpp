@@ -2612,6 +2612,29 @@ dsP4p|dsP4q)
     up g1 && timeout -s KILL 500 python3 $PT bench http://$H1:18080 $D/text 2048 $US | sed "s/^/   g1: /"; down g1
   fi
   rm -rf $D ;;
+dsM1)
+  # Mistral 5 Nano (NemoChonk 95B-A7B, native mxfp4 experts), first runs, 4 nodes as a pipeline: kernel test; one user at 2k, experts on the
+  # generic kernels and on the SDOT ones, where the time goes (op profile of stage 1); 32k; then a chat through llama-server       ~30 min
+  echo "== test-sdot mxfp4: $(SDOT_TEST_FP4_ONLY=1 timeout -s KILL 600 $B/test-sdot 2>&1 | tail -n 1)"
+  MM=$HOME/models/nemochonk/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; [ -s $MM ] || { echo "no $MM"; exit 0; }
+  D=$HOME/dsm1-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); H1=${H%%,*}; echo "   hosts $H"
+  cat docs/*.md docs/*/*.md README.md src/*.cpp 2>/dev/null | head -c 1600000 > $D/p.txt
+  one() { local lab=$1 np=$2 g=$3; shift 3; local t=$SECONDS
+    srun -K1 -N 4 --ntasks-per-node=1 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_SEQS=1 "$@" timeout -s KILL 900 $B/pipe-node $MM 10,20,30 $np $g 48 1024 $D/p.txt > $D/o 2> $D/e; local rc=$?
+    echo "== $lab: exit $rc, $((SECONDS - t)) s in all; $(grep -m1 RESULT $D/o | sed 's/^.*groups: //' | cut -c1-200)"; grep -h "MEM stage" $D/e | cut -c1-100 | sort | sed 's/^/   /'
+    [ $rc = 0 ] || grep -E "assert|ASSERT|bort|rror|fail|missing|what\(\)" $D/e | grep -v "slurmstepd" | cut -c1-220 | tail -n 14 | sed 's/^/      /'; }
+  one "2k, experts generic" 2048 64 GGML_SDOT_FP4=0
+  one "2k, experts SDOT" 2048 128
+  one "2k, op profile" 2048 64 GGML_OP_PROF=2; for g in 2 1; do grep "^$g: " $D/e | sed 's/^[0-9]: //' | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{for(k=1;k<=n;k++) if (k==1||k==n){c=split(b[k],L,"\n"); for(j=1;j<=c&&j<=34;j++) if(L[j]!="") print "   " substr(L[j],1,190)}}'; done
+  one "32k, experts SDOT" 32768 128
+  A="-m $MM -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 16384 -b 1024 -ub 1024 -np 1 --jinja --host 127.0.0.1 --port 18090"
+  srun --overlap -K -N 4 --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=10,20,30 $B/bin/llama-server $A > $D/s.log 2>&1 & P=$!
+  ok=0; for i in $(seq 500); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:18090/health)" = 200 ] && { ok=1; break; }; kill -0 $P 2>/dev/null || break; sleep 1; done
+  if [ $ok = 1 ]; then for q in "What is the capital of Japan, and what is it known for? Answer in two sentences." "Write a Python function that returns the n-th Fibonacci number."; do
+    curl --noproxy '*' -s -m 400 http://127.0.0.1:18090/v1/chat/completions -H 'Content-Type: application/json' -d "$(python3 -c 'import json,sys; print(json.dumps(dict(messages=[dict(role="user",content=sys.argv[1])],max_tokens=300,temperature=0)))' "$q")" | python3 -c "
+import json,sys; j=json.load(sys.stdin); m=j['choices'][0]['message']; t=j.get('timings',{}); print('== chat: %.0f prompt tok/s, %.1f tok/s, %d tokens' % (t.get('prompt_per_second',0), t.get('predicted_per_second',0), t.get('predicted_n',0))); print('   thinks:', (m.get('reasoning_content') or '')[:400]); print('   says:', (m.get('content') or '')[:700])"; done
+  else echo "== server not ready"; grep -vE "print_info|kv " $D/s.log | tail -n 15 | cut -c1-200 | sed 's/^/   /'; fi
+  kill -INT $P; wait $P 2>/dev/null; rm -rf $D ;;
 dsP5i)
   # The MTP head as the drafter of the idle pipeline stages (p046: it was loaded without its weights, load_mtp is off by default): hit rate,
   # ms per draft, tok/s at 2k and 64k, tokens against the run without drafts; two kinds of text (documentation, source code)     ~15 min
