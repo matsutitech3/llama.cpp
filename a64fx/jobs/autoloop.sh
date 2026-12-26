@@ -85,6 +85,7 @@ one_round() {
             [ -z "$tag" ] && continue
             case "$tag" in \#*) continue ;; esac
             [ -f "$ST/sub-$tag" ] && continue
+            case "$parts" in need=*) local nf=${parts%% *}; [ -s "$HOME/${nf#need=}" ] || continue; parts=${parts#* } ;; esac   # "<tag> need=<file under ~> <part> ...": waits for the file (a download)
             local src=$REPO
             if [ $lane != sdot ]; then
                 src=$HOME/llama-$lane
