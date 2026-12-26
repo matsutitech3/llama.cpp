@@ -1065,7 +1065,7 @@ static int pk_tg() {   // largest token group (tokens per register block), 4..12
     return v;
 }
 static int pk_mint() {  // smallest dense pass (tokens) that takes kern_p (below: stream-K / blocked / token-split paths)
-    static const int v = getenv("GGML_SDOT_PK_MINT") ? std::max(2, atoi(getenv("GGML_SDOT_PK_MINT"))) : 8;
+    static const int v = getenv("GGML_SDOT_PK_MINT") ? std::max(2, atoi(getenv("GGML_SDOT_PK_MINT"))) : 4;   // q167 (30B dense): 4 tokens 63 -> 56 ms, 5: 72 -> 54; 2 and 3 are better off below
     return v;
 }
 static int pk_kc() {    // K chunk (32-blocks) of the dense passes, so a tile pair's weights stay in L1 across token groups; 0 = whole K
@@ -1448,6 +1448,9 @@ static kp_fn kp_get(int rt, int tk) {
 #undef KP12
     return tab[rt - 1][tk - 1];
 }
+// up to 24 tokens the weights are streamed for one or two token groups only: also prefetch them into L2 (q167: 8 tokens 60.8 -> 57.6 ms,
+// 16: 109 -> 105; long prompts are better off without, dsTN)
+static inline int pk_pf_t(int64_t T) { static const bool set = getenv("GGML_SDOT_PK_PF") != nullptr; return !set && T <= 24 ? pk_pf(false) | 4 : pk_pf(false); }
 static inline kp_fn kp_get_md(int md, int rt, int tk) {
     switch (md) { case 1: return kp_get<1>(rt, tk); case 2: return kp_get<2>(rt, tk); case 3: return kp_get<3>(rt, tk); case 4: return kp_get<4>(rt, tk); default: return kp_get<0>(rt, tk); }
 }
@@ -2473,7 +2476,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const int64_t k0 = ng * ti / sp, k1 = ng * (ti + 1) / sp;
         const uint16_t * ws = (const uint16_t *) ((const uint8_t *) src0->data + (size_t) sdot_wtiles(src0) * nb * 256);
         const uint8_t * wq = wq8 ? wq8 : (const uint8_t *) src0->data;
-        const int md = (g64 ? 2 : 0) + (wq8 ? 1 : 0), pf = pk_pf(false), tail = (int) (M & 15);
+        const int md = (g64 ? 2 : 0) + (wq8 ? 1 : 0), pf = pk_pf_t(T), tail = (int) (M & 15);
         // up (fused): its own weights, packed or pre-unpacked (md may differ from the gate's if only one copy was built)
         const uint16_t * wsu = up ? (const uint16_t *) ((const uint8_t *) up->src[0]->data + (size_t) N * nb * 256) : nullptr;
         const uint8_t * wqu = up ? (wq8u ? wq8u : (const uint8_t *) up->src[0]->data) : nullptr;

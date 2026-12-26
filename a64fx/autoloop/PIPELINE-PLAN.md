@@ -360,3 +360,9 @@ RMS_NORM split: decode 31.56 -> 32.74 / 33.18 tok/s. Prompt of 16k: 172.4 tok/s;
   takes half was wrong. ms per batch: 1: 30.0, 2: 42.4, 3: 48.8, 4: 63.2, 5: 72.2, 8: 60.8, 9: 63.7, 12: 73.2, 16: 110.0, 24: 133.9, 32: 159.8.
   At the rate of long prompts 8 tokens would take 39. FFN gate + up run at 8.9 TOPS at T = 8 (fused), ffn_down 8.0, attention 5.7-6.6; prefill 11.5.
 - Next: q167 mgF (switches of the dense kernel at small T), then a draft length that follows acceptance and these costs.
+
+### q167 mgF: small batches (Muse Glimmer 1.5, ms per pass)
+Default 2 / 4 / 5 / 8 / 16 tokens: 42 / 63 / 72 / 61 / 109. PK_MINT=4: 4 tokens 56, 5 tokens 54 (2 tokens on it: 46, worse). PK_PF=5 (weights also into L2): 8 tokens
+57.6, 16 tokens 105. KC, TG = 8, L2D 32 / 64: nothing. New defaults: MINT 4, L2 prefetch up to 24 tokens (sdot.cpp pk_pf_t). The bound for 8 tokens is about
+39 ms of compute at the prompt rate plus 17 ms to stream 15.7 GB once: 39 alone is not reachable. From 5 to 12 tokens the cost is nearly flat, so longer drafts are cheap.
+common/speculative.cpp: drafts pause when a round costs more per token than plain decoding (one sequence; LLAMA_SPEC_ADAPT=0 off). q168 mgG measures both.
