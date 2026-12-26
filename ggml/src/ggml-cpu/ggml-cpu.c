@@ -3450,6 +3450,10 @@ struct ggml_cplan ggml_graph_plan(
                     {
                         GGML_ABORT("fatal error");
                     }
+                case GGML_OP_RMS_NORM:
+                    {
+                        cur = 256 * (n_tasks / 12 + 2);   // partial sums of one long row (ops.cpp)
+                    } break;
                 case GGML_OP_LIGHTNING_INDEXER:
                     {
                         // temp buffer for dequantizing lightning indexer keys

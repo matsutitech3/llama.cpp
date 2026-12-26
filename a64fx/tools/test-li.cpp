@@ -122,12 +122,15 @@ static int run_ind(int D, int H, int T, int NROWS, int NSEL, int nth, bool parts
 }
 
 int main() {
+    setvbuf(stdout, nullptr, _IOLBF, 0);
     int bad = 0;
     for (int nth : {1, 5, 8}) {   // f16 keys (NemoChonk): prompts in groups of 8 tokens, decode
         bad += run(128, 32, 37, 300, nth, true); bad += run(128, 16, 16, 33, nth, true); bad += run(128, 40, 21, 517, nth, true); bad += run(48, 64, 24, 130, nth, true);
+        bad += run(128, 64, 37, 300, nth, true); bad += run(128, 64, 24, 400, nth, true); bad += run(48, 32, 18, 25, nth, true); bad += run(256, 64, 16, 40, nth, true);   // LI-GEMM
+        bad += run(256, 8, 39, 517, nth, true); bad += run(256, 8, 32, 300, nth, true); bad += run(128, 4, 37, 300, nth, true); bad += run(128, 2, 131, 70, nth, true); bad += run(128, 5, 20, 100, nth, true);
         bad += run(128, 32, 1, 1000, nth, true); bad += run(128, 32, 3, 517, nth, true); bad += run(128, 4, 1, 300, nth, true);
     }
-    if (getenv("LI_BENCH_F16")) { run(128, 32, 1024, 6144, 48); run(128, 32, 1024, 6144, 48, true); run(128, 32, 1, 32768, 48, true); }
+    if (getenv("LI_BENCH_F16")) { run(128, 64, 1024, 6144, 48, true); run(128, 64, 1024, 16384, 48, true); run(256, 8, 1024, 6144, 48, true); run(128, 64, 1, 32768, 48, true); }
     if (getenv("LI_TEST_F16")) { printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0; }
     for (int nth : {1, 7, 48}) {
         bad += run(128, 32, 37, 300, nth); bad += run(128, 64, 20, 129, nth); bad += run(64, 16, 9, 70, nth);

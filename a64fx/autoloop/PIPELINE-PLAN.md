@@ -317,3 +317,13 @@ Architecture in the fork since the sync. Meta's INT4 weights (scale + zero point
 
 ### DeepSeek V4.1 Flash
 All 8 parts in ~/models/deepseek41, SHA-256 checked (12-26 13:23).
+
+### p053 dsM4: Mistral 5 Nano, f16 indexer keys (4 nodes, one user, fx24-27)
+32k: new 816.6 / 822.6, old 825.4 tok/s of prefill (no gain); decode 34.3 / 34.1 against 30.5 (129 of 129 tokens equal); with the MTP head 56.4 (94.5% right,
+tokens equal). 64k: 645.6 and 32.3. 2k: 526.0 and 36.5. At 32k the indexer is 11.2 s of stage 1's 35.5 s (188 ms per call, two per ubatch), at 1.6 TFLOPS
+before and after for D = 128, H = 64: the number format was not the limit, the kernel was. LI-GEMM (2 vectors of heads x 12 keys, 24 accumulators, tests OK): p054.
+
+### q162 mgA: Muse Glimmer 1.5 30B on one node
+Every one of 414 M blocks of 64 weights copied exactly (one scale per 256 throughout); perplexity 5.0121 as Q4_G64, 5.0129 as Meta's q4_K (8 x 512 tokens).
+Prefill 218.2 (512) / 196.4 (4096) tok/s, decode 31.5 / 28.6 tok/s at depth 4096. Meta's file as it is, on the generic kernels: 6.3 / 5.1 tok/s.
+Profile, decode: FFN and attention matrices 49% of the bandwidth roofline, RMS_NORM of the hidden state 9% on one thread (14 us per call): split, q164.

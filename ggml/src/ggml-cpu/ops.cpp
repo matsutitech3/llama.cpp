@@ -4385,6 +4385,44 @@ static void ggml_compute_forward_rms_norm_f32(
         }
     }
 #endif
+#if defined(__ARM_FEATURE_SVE)
+    // one long row (decode: the hidden state): the values lie in the caches of the threads that wrote them, and one thread fetching all of
+    // them took 14 us for 6656 floats (Muse Glimmer 1.5, 9% of a token). Every thread takes its part; the partial sums meet in one
+    // 256-byte line per 12 threads (ggml-cpu.c reserves them).   GGML_RMS_SPLIT=0: off
+    {
+        static const bool split_on = [] { const char * e = getenv("GGML_RMS_SPLIT"); return !e || atoi(e) != 0; }();
+        const int64_t vl = (int64_t) svcntw();
+        if (split_on && nth >= 4 && nth <= 64 && ne01*ne02*ne03 == 1 && ne00 >= 2048 && nb0 == sizeof(float)) {
+            const int64_t nb = (ne00 + 63) / 64, i0 = MIN(ne00, nb * ith / nth * 64), i1 = MIN(ne00, nb * (ith + 1) / nth * 64);
+            const float * x = (const float *) src0->data;
+            float * y = (float *) dst->data;
+            float * part = (float *) (((uintptr_t) params->wdata + 255) & ~(uintptr_t) 255);
+            svfloat32_t s0 = svdup_n_f32(0.0f), s1 = s0, s2 = s0, s3 = s0;
+            int64_t i = i0;
+            for (; i + 4 * vl <= i1; i += 4 * vl) {
+                const svbool_t pt = svptrue_b32();
+                const svfloat32_t v0 = svld1_f32(pt, x + i), v1 = svld1_f32(pt, x + i + vl), v2 = svld1_f32(pt, x + i + 2*vl), v3 = svld1_f32(pt, x + i + 3*vl);
+                s0 = svmla_f32_x(pt, s0, v0, v0); s1 = svmla_f32_x(pt, s1, v1, v1); s2 = svmla_f32_x(pt, s2, v2, v2); s3 = svmla_f32_x(pt, s3, v3, v3);
+            }
+            for (; i < i1; i += vl) { const svbool_t pg = svwhilelt_b32_s64(i, i1); const svfloat32_t v = svld1_f32(pg, x + i); s0 = svmla_f32_m(pg, s0, v, v); }
+            part[ith / 12 * 64 + ith % 12] = svaddv_f32(svptrue_b32(), svadd_f32_x(svptrue_b32(), svadd_f32_x(svptrue_b32(), s0, s1), svadd_f32_x(svptrue_b32(), s2, s3)));
+            ggml_barrier(params->threadpool);
+            ggml_float sum = 0.0;
+            for (int t = 0; t < nth; t++) sum += (ggml_float) part[t / 12 * 64 + t % 12];
+            const float mean = sum/ne00;
+            const float scale = 1.0f/sqrtf(mean + eps);
+            const float * w = nullptr;
+            if constexpr (FUSE_OP == GGML_RMS_NORM_FUSE_OP_MUL) { GGML_ASSERT(ne10 == ne00 && nb10 == sizeof(float)); w = (const float *) src1->data; }
+            for (i = i0; i < i1; i += vl) {
+                const svbool_t pg = svwhilelt_b32_s64(i, i1);
+                svfloat32_t v = svmul_n_f32_x(pg, svld1_f32(pg, x + i), scale);
+                if (w) v = svmul_f32_x(pg, v, svld1_f32(pg, w + i));
+                svst1_f32(pg, y + i, v);
+            }
+            return;   // a thread reads part[] of the next such node only after the barrier that ends this one
+        }
+    }
+#endif
     // rows are flattened over (i01, i02, i03) so single-row-per-slice shapes (ne01 == 1) still use all threads;
     // the sum of squares uses the vectorized f32 dot (the double scalar chain was ~2 ns/element)
     {

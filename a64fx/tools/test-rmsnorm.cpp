@@ -63,9 +63,10 @@ int main() {
         bad += run(96, 8, 7, 0, mul, nth, 0);       // not a multiple of 8 vectors: the old loop
         bad += run(2048, 1, 11, 0, mul, nth, 0);    // long rows: the old loop
     }
+    for (int nth : {4, 5, 13, 24, 48}) for (int mul : {0, 1}) for (int64_t D : {2048, 2050, 3072, 6656, 6661}) bad += run(D, 1, 1, 0, mul, nth, 0);   // one long row, split
     if (const char * e = getenv("RMSNORM_BENCH")) {
         const int n = atoi(e);
-        for (int mul : {0, 1}) { run(128, 32, 1024, 0, mul, 48, n); run(128, 16, 1024, 0, mul, 48, n); }
+        for (int mul : {0, 1}) { run(128, 32, 1024, 0, mul, 48, n); run(128, 16, 1024, 0, mul, 48, n); run(6656, 1, 1, 0, mul, 48, n * 20); }
     }
     printf("HASH %016llx\n", (unsigned long long) hsh);
     printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
