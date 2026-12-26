@@ -6,6 +6,7 @@
 #include <functional>
 #include "sdot/fa.h"
 #include "sdot/gdn.h"
+#include "sdot/gemv.h"
 #include "sdot/sdot.h"
 
 #include "ggml-cpu.h"
