@@ -2225,6 +2225,39 @@ for l in sys.stdin:
   bn long -p 16384 -n 0 -r 1; bn long -p 0 -n 64 -d 16384 -r 1; bn long -p 0 -n 64 -d 32768 -r 1
   for v in 1 0; do echo "== test-li, GGML_LI_GEMM=$v"; GGML_LI_GEMM=$v LI_TEST_F16=1 LI_BENCH_F16=1 LI_BENCH_REPS=20 timeout -s KILL 300 $B/test-li 2>&1 | grep -E "LI_BENCH|FAIL|ALL" | cut -c1-150 | sed 's/^/   /'; done
   echo "== test-rmsnorm"; for v in 1 0; do GGML_RMS_SPLIT=$v RMSNORM_BENCH=100 timeout -s KILL 300 $B/test-rmsnorm 2>&1 | grep -E "D=6656 H=1 .*nth=48:|FAIL|ALL" | cut -c1-120 | sed "s/^/   split=$v /"; done ;;
+mgE)
+  # Muse Glimmer 1.5 + DFlash-2, the profile mgD cut off: last op table of a run with drafts of up to 7 (target T = 8, drafter T = 16), and the
+  # target alone on small batches, ms per batch of 1 .. 32 tokens                                                               ~10 min
+  MD=$HOME/models/muse-glimmer15; MG=$MD/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; DG=$MD/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf
+  [ -s $MG ] && [ -s $DG ] && [ -x $B/bin/llama-server ] || { echo "model, drafter or llama-server missing"; exit 0; }
+  D=$HOME/mge-$$; mkdir -p $D; U=http://127.0.0.1:18090
+  for T in 1 2 3 4 5 8 9 12 16 24 32; do GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 300 $B/bin/llama-bench -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -b 1024 -ub 1024 -p $T -n 0 -r 20 -o jsonl 2>/dev/null | python3 -c "
+import sys, json, statistics as st
+for l in sys.stdin:
+    if l.startswith('{'): j = json.loads(l); print('   batch of %2d: median %.1f ms' % (j['n_prompt'], st.median(j['samples_ns']) / 1e6))"; done
+  cat > $D/ask.py <<'PY'
+import json, sys, urllib.request
+url, out, lab = sys.argv[1:4]; ref = json.load(open(sys.argv[4])) if len(sys.argv) > 4 else None
+qs = { "code": "Write a complete C implementation of a red-black tree with insert, delete and in-order traversal, with comments.",
+       "prose": "Explain to a new graduate student how a modern supercomputer is built, from the processor to the network and the file system.",
+       "edit": "Rewrite this Python function with type hints and a docstring, keep everything else as it is, and print the whole result:\n" + open("a64fx/tools/server-bench.py").read()[:3500] }
+res = {}; op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+for k, q in qs.items():
+    b = { "messages": [{ "role": "user", "content": q }], "temperature": 0, "max_tokens": 400, "cache_prompt": False, "chat_template_kwargs": { "reasoning_effort": "low" } }
+    r = json.load(op.open(urllib.request.Request(url + "/v1/chat/completions", json.dumps(b).encode(), { "Content-Type": "application/json" }), timeout=600))
+    m = r["choices"][0]["message"]; t = r.get("timings", {}); txt = (m.get("reasoning_content") or "") + "\n--\n" + (m.get("content") or ""); res[k] = txt
+    same = "" if ref is None else "; text as without drafts" if ref[k] == txt else "; text differs from char %d of %d" % (next((i for i, (a, c) in enumerate(zip(ref[k], txt)) if a != c), min(len(ref[k]), len(txt))), len(ref[k]))
+    dn = t.get("draft_n", 0)
+    print("   %-22s %-6s prompt %5d at %6.1f tok/s, %4d tokens at %6.2f tok/s%s%s" % (lab, k, t.get("prompt_n", 0), t.get("prompt_per_second", 0), t.get("predicted_n", 0), t.get("predicted_per_second", 0), "; drafts %d, accepted %.0f%%" % (dn, 100.0 * t.get("draft_n_accepted", 0) / dn) if dn else "", same), flush=True)
+    if ref is None and k == "prose": print("   | " + txt[-300:].replace("\n", "\n   | "))
+json.dump(res, open(out, "w"))
+PY
+  up() { local lab=$1; shift; (exec env GGML_SDOT_NUMA_MOVE=1 $B/bin/llama-server -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 16384 -b 1024 -ub 1024 -np 1 --jinja --host 127.0.0.1 --port 18090 "$@" > $D/$lab.log 2>&1) & P=$!
+    for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && return 0; kill -0 $P 2>/dev/null || break; sleep 1; done; echo "   $lab: NOT READY"; grep -iE "error|fail|assert|unknown|invalid" $D/$lab.log | tail -8 | cut -c1-220; return 1; }
+  down() { kill -INT $P 2>/dev/null; for i in $(seq 60); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill -9 $P 2>/dev/null; wait $P 2>/dev/null; }
+  export GGML_OP_PROF=2; up p2 -md $DG --spec-type draft-dflash2 --spec-draft-n-max 7 && timeout -s KILL 900 python3 $D/ask.py $U $D/p2.json "drafts of up to 7" | grep -v "   |"; down; unset GGML_OP_PROF
+  tac $D/p2.log | awk '{print} /=== GGML_OP_PROF/{exit}' | tac | cut -c1-150 | head -n 95 | sed 's/^/   /'
+  rm -rf $D ;;
 mgD)
   # Muse Glimmer 1.5 + DFlash-2: a round with 3 or 7 drafts takes about 82 ms against 32 for one token (q163), where checking 8 tokens should take
   # about 40: where the rest goes (time per draft pass, op profile of target and drafter together). Then: do batches of 8 give the logits of
