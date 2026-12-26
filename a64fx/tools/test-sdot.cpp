@@ -15,14 +15,14 @@ extern "C" ggml_backend_buffer_type_t ggml_backend_cpu_sdot_buffer_type(void);
 static std::mt19937 rng(1234);
 static float frand() { return std::uniform_real_distribution<float>(-1.f, 1.f)(rng); }
 
-static bool g_bf16 = false, g_q6 = false, g_q8 = false, g_g64 = false, g_bcast = false;   // g_bcast: MUL_MAT_ID input has one row per token (ne11 = 1), as gate/up do
+static bool g_bf16 = false, g_q6 = false, g_q8 = false, g_g64 = false, g_fp4 = false, g_bcast = false;   // g_bcast: MUL_MAT_ID input has one row per token (ne11 = 1), as gate/up do
 static int run(bool moe, int K, int M, int E, int n_used, int T, int nth) {
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
     ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
     if (!bs) { printf("sdot buffer type unavailable\n"); return 1; }
     const size_t mem = 1 << 20;
     std::vector<float> wf((size_t) K * M * (moe ? E : 1)); for (auto & v : wf) v = frand();
-    const ggml_type WT = g_bf16 ? GGML_TYPE_BF16 : g_q6 ? GGML_TYPE_Q6_K : g_q8 ? GGML_TYPE_Q8_0 : g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
+    const ggml_type WT = g_bf16 ? GGML_TYPE_BF16 : g_q6 ? GGML_TYPE_Q6_K : g_q8 ? GGML_TYPE_Q8_0 : g_fp4 ? GGML_TYPE_MXFP4 : g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
     std::vector<uint8_t> wq(ggml_row_size(WT, K) * M * (moe ? E : 1));
     if (g_bf16) ggml_fp32_to_bf16_row(wf.data(), (ggml_bf16_t *) wq.data(), (int64_t) wf.size());
     else ggml_quantize_chunk(WT, wf.data(), wq.data(), 0, (int64_t) M * (moe ? E : 1), K, nullptr);
@@ -55,7 +55,7 @@ static int run(bool moe, int K, int M, int E, int n_used, int T, int nth) {
     double se = 0, sr = 0, mx = 0;
     for (size_t i = 0; i < out[0].size(); i++) { double d = out[0][i] - out[1][i]; se += d * d; sr += (double) out[0][i] * out[0][i]; mx = std::max(mx, std::fabs(d)); }
     const double rel = std::sqrt(se / (sr + 1e-30));
-    printf("%s%s%s%s K=%d M=%d E=%d used=%d T=%d nth=%d  rel_rms_err=%.2e max_abs=%.3g  %s\n", g_bf16 ? "[bf16] " : g_q6 ? "[q6_K] " : g_q8 ? "[q8_0] " : "", g_g64 ? "[q4_g64] " : "", g_bcast ? "[ne11=1] " : "", moe ? "MUL_MAT_ID" : "MUL_MAT   ", K, M, E, n_used, T, nth, rel, mx, rel < ((g_bf16 || g_q6 || g_q8) ? 3e-2 : 1e-2) ? "OK" : "FAIL");
+    printf("%s%s%s%s K=%d M=%d E=%d used=%d T=%d nth=%d  rel_rms_err=%.2e max_abs=%.3g  %s\n", g_bf16 ? "[bf16] " : g_q6 ? "[q6_K] " : g_q8 ? "[q8_0] " : "", g_fp4 ? "[mxfp4] " : g_g64 ? "[q4_g64] " : "", g_bcast ? "[ne11=1] " : "", moe ? "MUL_MAT_ID" : "MUL_MAT   ", K, M, E, n_used, T, nth, rel, mx, rel < ((g_bf16 || g_q6 || g_q8) ? 3e-2 : 1e-2) ? "OK" : "FAIL");
     ggml_backend_free(be);
     return rel < ((g_bf16 || g_q6 || g_q8) ? 3e-2 : 1e-2) ? 0 : 1;
 }
@@ -503,6 +503,22 @@ int main() {
             bad += run_xsilu(512, 128, 64, 2);
         }
         g_g64 = false;
+        printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
+        return bad != 0;
+    }
+    if (getenv("SDOT_TEST_FP4_ONLY")) {   // mxfp4 experts (table lookup, byte exponents): decode, few tokens, prefill
+        g_fp4 = true;
+        const bool quick = getenv("SDOT_TEST_QUICK") != nullptr;
+        for (int nth : {1, 4, 12, 48}) {
+            if (quick && nth > 4) continue;
+            for (int bc = 0; bc < 2; bc++) {
+                g_bcast = bc;
+                for (int T : {1, 2, 3, 5, 8}) { bad += run(true, 512, 256, 16, 8, T, nth); bad += run(true, 256, 128, 12, 10, T, nth); }
+                for (int T : {9, 37, 64}) { bad += run(true, 256, 64, 8, 2, T, nth); bad += run(true, 1024, 256, 16, 10, T, nth); }
+            }
+            g_bcast = false;
+        }
+        g_fp4 = false;
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad);
         return bad != 0;
     }
