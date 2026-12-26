@@ -1467,6 +1467,45 @@ static inline float li_q8_row(const float * x, int64_t n, int8_t * out, int64_t 
     for (int64_t i = 0; i < n; i++) out[i * stride] = (int8_t) lrintf(x[i] * inv);
     return sc;
 }
+// LI-GEMM: 32 heads (2 vectors, panel Q[d][32]) x 12 keys (K[d][16], 12 used) at a time: 24 accumulators, 14 loads for 24 FMLAs per d.
+// The per-token kernel above keeps 4 x 4 or 8 x 2 in arrays and ran at a quarter of the peak at H = 64 (NemoChonk, p053: 1.6 TFLOPS).
+// out[j] += sum_h w_h relu(acc)
+static __attribute__((noinline)) void li_gemm_2x12(const float * Q, const float * K, int64_t D, const float * wv, float * out) {
+    const svbool_t p = svptrue_b32();
+    const v_f32 z = svdup_n_f32(0.0f);
+    v_f32 a0 = z, a1 = z, a2 = z, a3 = z, a4 = z, a5 = z, a6 = z, a7 = z, a8 = z, a9 = z, a10 = z, a11 = z;
+    v_f32 b0 = z, b1 = z, b2 = z, b3 = z, b4 = z, b5 = z, b6 = z, b7 = z, b8 = z, b9 = z, b10 = z, b11 = z;
+#define LI_ALL(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11)
+    for (int64_t d = 0; d < D; d++, Q += 32, K += 16) {
+        const v_f32 q0 = svld1_f32(p, Q), q1 = svld1_f32(p, Q + 16);
+#define LI_S(j) { const v_f32 k = svdup_n_f32(K[j]); a##j = svmla_f32_x(p, a##j, q0, k); b##j = svmla_f32_x(p, b##j, q1, k); }
+        LI_ALL(LI_S)
+#undef LI_S
+    }
+    const v_f32 w0 = svld1_f32(p, wv), w1 = svld1_f32(p, wv + 16);
+#define LI_E(j) out[j] += svaddv_f32(p, svmla_f32_x(p, svmul_f32_x(p, svmax_n_f32_x(p, a##j, 0.0f), w0), svmax_n_f32_x(p, b##j, 0.0f), w1));
+    LI_ALL(LI_E)
+#undef LI_E
+#undef LI_ALL
+}
+static inline void li_transpose16(const float * in, size_t is, float * out) {   // 16 rows, stride is -> out[16][16]
+    const svbool_t pg = svptrue_b32();
+    v_f32 r0 = svld1_f32(pg, in), r1 = svld1_f32(pg, in + is), r2 = svld1_f32(pg, in + 2 * is), r3 = svld1_f32(pg, in + 3 * is);
+    v_f32 r4 = svld1_f32(pg, in + 4 * is), r5 = svld1_f32(pg, in + 5 * is), r6 = svld1_f32(pg, in + 6 * is), r7 = svld1_f32(pg, in + 7 * is);
+    v_f32 r8 = svld1_f32(pg, in + 8 * is), r9 = svld1_f32(pg, in + 9 * is), ra = svld1_f32(pg, in + 10 * is), rb = svld1_f32(pg, in + 11 * is);
+    v_f32 rc = svld1_f32(pg, in + 12 * is), rd = svld1_f32(pg, in + 13 * is), re = svld1_f32(pg, in + 14 * is), rf = svld1_f32(pg, in + 15 * is);
+    for (int i = 0; i < 4; i++) {   // perfect shuffle of row i with row i + 8, four times
+        const v_f32 t0 = svzip1_f32(r0, r8), t1 = svzip2_f32(r0, r8), t2 = svzip1_f32(r1, r9), t3 = svzip2_f32(r1, r9);
+        const v_f32 t4 = svzip1_f32(r2, ra), t5 = svzip2_f32(r2, ra), t6 = svzip1_f32(r3, rb), t7 = svzip2_f32(r3, rb);
+        const v_f32 t8 = svzip1_f32(r4, rc), t9 = svzip2_f32(r4, rc), ta = svzip1_f32(r5, rd), tb = svzip2_f32(r5, rd);
+        const v_f32 tc = svzip1_f32(r6, re), td = svzip2_f32(r6, re), te = svzip1_f32(r7, rf), tf = svzip2_f32(r7, rf);
+        r0 = t0; r1 = t1; r2 = t2; r3 = t3; r4 = t4; r5 = t5; r6 = t6; r7 = t7; r8 = t8; r9 = t9; ra = ta; rb = tb; rc = tc; rd = td; re = te; rf = tf;
+    }
+    svst1_f32(pg, out, r0); svst1_f32(pg, out + 16, r1); svst1_f32(pg, out + 32, r2); svst1_f32(pg, out + 48, r3);
+    svst1_f32(pg, out + 64, r4); svst1_f32(pg, out + 80, r5); svst1_f32(pg, out + 96, r6); svst1_f32(pg, out + 112, r7);
+    svst1_f32(pg, out + 128, r8); svst1_f32(pg, out + 144, r9); svst1_f32(pg, out + 160, ra); svst1_f32(pg, out + 176, rb);
+    svst1_f32(pg, out + 192, rc); svst1_f32(pg, out + 208, rd); svst1_f32(pg, out + 224, re); svst1_f32(pg, out + 240, rf);
+}
 constexpr int64_t LI_TG = 8;   // ggml-cpu.c reserves LI_TG more per-thread areas when the keys are f16
 static bool li_f16_on() { static const bool v = !(getenv("GGML_LI_F16") && atoi(getenv("GGML_LI_F16")) == 0); return v; }
 static inline void li_f16_row(const ggml_fp16_t * x, int64_t D, float * out) {
@@ -1488,7 +1527,7 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
         if (!on || (k->type != GGML_TYPE_F32 && k->type != GGML_TYPE_F16) || T >= 16 || S != 1 || H > 64 || H < 1 || D > 256) return false;
     } else if (!on || H > 64 || H < 1) return false;
     else if (k->type == GGML_TYPE_F16) {   // NemoChonk's key cache follows the type of the KV cache (p052: the generic loop, 57 ms per call at 5k keys)
-        if (!li_f16_on() || k->nb[0] != sizeof(ggml_fp16_t) || D > 256 || (T >= 16 && H <= 8)) return false;
+        if (!li_f16_on() || k->nb[0] != sizeof(ggml_fp16_t) || D > 256) return false;
     } else if (k->type != GGML_TYPE_F32 || k->nb[0] != sizeof(float)) return false;
     const bool kf16 = !kidx && k->type == GGML_TYPE_F16;
     const int NV = (int) ((H + 15) / 16);
@@ -1497,7 +1536,7 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
     float * wv = QT + D * 16 * NV;
     const int64_t NT = S * T;
     static const bool tb_on = !(getenv("GGML_LI_TB") && atoi(getenv("GGML_LI_TB")) == 0);
-    if (tb_on && (H == 4 || H == 8 || H == 2) && T >= 16) {
+    if (tb_on && !kf16 && (H == 4 || H == 8 || H == 2) && T >= 16) {
         // token groups of TB = 16/H (per stream), each group's keys in C chunks of whole 16-key groups for balance
         const int TBn = (int) (16 / H);
         const int64_t NGs = T / TBn, NG = S * NGs;            // full groups; the tail tokens go through LI-T below
@@ -1627,41 +1666,98 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
         }
         return true;
     }
-    if (kf16 && T >= 16) {
-        // prompts, f16 keys, more than 8 heads: LI_TG tokens share 32 keys at a time, converted into an f32 tile in L1; units of
-        // (token group, key chunk of whole tiles). The tokens' heads take the area behind the per-thread one (ggml-cpu.c plan)
+    // GGML_LI_GEMM (default 1): f16 keys, prompts, 32 or 64 heads
+    static const bool gemm_on = !(getenv("GGML_LI_GEMM") && atoi(getenv("GGML_LI_GEMM")) == 0);
+    if (kf16 && gemm_on && T >= 16 && (H == 32 || H == 64) && D % 16 == 0) {
         float * QG = (float *) (((uintptr_t) ((float *) params->wdata + (size_t) nth * (D * 64 + 128) + (size_t) ith * LI_TG * (D * 64 + 128)) + 255) & ~(uintptr_t) 255);
-        const size_t qs = (size_t) D * 16 * NV, ws = 16 * NV;
-        const int64_t NGs = (T + LI_TG - 1) / LI_TG, NG = S * NGs, C = std::max<int64_t>(1, std::min<int64_t>((8 * nth + NG - 1) / NG, (NKV + 255) / 256)), NU = NG * C;
+        const int64_t NP = H / 32, NGs = (T + LI_TG - 1) / LI_TG, NG = S * NGs, NKT = (NKV + 11) / 12;   // panels per token, token groups, key tiles
+        const int64_t C = std::max<int64_t>(1, std::min<int64_t>((8 * nth + NG - 1) / NG, NKT)), NU = NG * C;
+        const size_t ps = (size_t) D * 32;
         int64_t have = -1;
+        alignas(256) float rows[16 * 256], tile[16 * 256];
+        memset(rows, 0, sizeof(rows));
         for (int64_t u = (NU * ith) / nth; u < (NU * (ith + 1)) / nth; u++) {
             const int64_t g = u / C, cc = u % C, s = g / NGs, t0 = (g % NGs) * LI_TG, tn = std::min<int64_t>(LI_TG, T - t0);
+            if (have != g) {
+                have = g;
+                for (int64_t tb = 0; tb < tn; tb++) for (int64_t pn = 0; pn < NP; pn++) for (int64_t hb = 0; hb < 32; hb += 16)
+                    for (int64_t d = 0; d < D; d += 16) {
+                        li_transpose16((const float *) ((const char *) q->data + (pn * 32 + hb) * q->nb[1] + (t0 + tb) * q->nb[2] + s * q->nb[3]) + d, q->nb[1] / sizeof(float), rows);
+                        for (int64_t i = 0; i < 16; i++) memcpy(QG + (tb * NP + pn) * ps + (d + i) * 32 + hb, rows + i * 16, 64);
+                    }
+                memset(rows, 0, sizeof(rows));
+            }
+            for (int64_t kt = NKT * cc / C; kt < NKT * (cc + 1) / C; kt++) {
+                const int64_t j0 = kt * 12, jn = std::min<int64_t>(12, NKV - j0);
+                for (int64_t jj = 0; jj < 12; jj++) {
+                    if (jj < jn) li_f16_row((const ggml_fp16_t *) ((const char *) k->data + (j0 + jj) * k->nb[2] + s * k->nb[3]), D, rows + jj * D);
+                    else memset(rows + jj * D, 0, sizeof(float) * D);
+                }
+                for (int64_t d = 0; d < D; d += 16) li_transpose16(rows + d, D, tile + d * 16);   // rows 12 .. 15 are zero
+                for (int64_t tb = 0; tb < tn; tb++) {
+                    const ggml_fp16_t * mr = (const ggml_fp16_t *) ((const char *) m->data + (t0 + tb) * m->nb[1] + (s % m->ne[3]) * m->nb[3]) + j0;
+                    float * dr = (float *) ((char *) dst->data + (t0 + tb) * dst->nb[1] + s * dst->nb[3]) + j0;
+                    float mv[12]; bool any = false;
+                    for (int64_t jj = 0; jj < jn; jj++) { mv[jj] = GGML_CPU_FP16_TO_FP32(mr[jj]); any |= mv[jj] != -INFINITY; }
+                    if (!any) { for (int64_t jj = 0; jj < jn; jj++) dr[jj] = -INFINITY; continue; }
+                    const float * wt = (const float *) ((const char *) w->data + (t0 + tb) * w->nb[1] + s * w->nb[3]);
+                    float o[12] = {};
+                    for (int64_t pn = 0; pn < NP; pn++) li_gemm_2x12(QG + (tb * NP + pn) * ps, tile, D, wt + pn * 32, o);
+                    for (int64_t jj = 0; jj < jn; jj++) dr[jj] = mv[jj] == -INFINITY ? -INFINITY : o[jj] + mv[jj];
+                }
+            }
+        }
+        return true;
+    }
+    if (kf16 && T >= 16) {
+        // prompts, f16 keys: a group of tokens shares 32 keys at a time, converted into an f32 tile in L1; units of (token group, key
+        // chunk of whole tiles). H = 2 / 4 / 8: 16 / H tokens side by side in one vector (li_tb_tokens), LI_TG such vectors per group;
+        // otherwise LI_TG tokens of NV vectors. The heads take the area behind the per-thread one (ggml-cpu.c plan)
+        float * QG = (float *) (((uintptr_t) ((float *) params->wdata + (size_t) nth * (D * 64 + 128) + (size_t) ith * LI_TG * (D * 64 + 128)) + 255) & ~(uintptr_t) 255);
+        const int64_t L = (H == 2 || H == 4 || H == 8) ? 16 / H : 1;   // tokens per vector
+        const size_t qs = (size_t) D * 16 * NV, ws = 16 * NV;
+        const int64_t TG = LI_TG * L, NGs = (T + TG - 1) / TG, NG = S * NGs, C = std::max<int64_t>(1, std::min<int64_t>((8 * nth + NG - 1) / NG, (NKV + 255) / 256)), NU = NG * C;
+        int64_t have = -1;
+        for (int64_t u = (NU * ith) / nth; u < (NU * (ith + 1)) / nth; u++) {
+            const int64_t g = u / C, cc = u % C, s = g / NGs, t0 = (g % NGs) * TG, tn = std::min<int64_t>(TG, T - t0), nq = (tn + L - 1) / L;
             const int64_t k0 = (NKV * cc / C) & ~(int64_t) 31, k1 = cc == C - 1 ? NKV : ((NKV * (cc + 1) / C) & ~(int64_t) 31);
             if (k1 <= k0) continue;
             if (have != g) {
                 have = g;
-                for (int64_t tb = 0; tb < tn; tb++) for (int64_t h = 0; h < 16 * NV; h++) {
-                    float * qd = QG + tb * qs, * wd = QG + LI_TG * qs + tb * ws;
-                    if (h < H) {
+                for (int64_t b = 0; b < nq; b++) for (int64_t l = 0; l < 16 * NV; l++) {   // lane l of vector set b: token b L + l / H, head l % H
+                    float * qd = QG + b * qs, * wd = QG + LI_TG * qs + b * ws;
+                    const int64_t tb = b * L + (L > 1 ? l / H : 0), h = L > 1 ? l % H : l;
+                    if (h < H && tb < tn) {
                         const float * qr = (const float *) ((const char *) q->data + h * q->nb[1] + (t0 + tb) * q->nb[2] + s * q->nb[3]);
-                        for (int64_t d = 0; d < D; d++) qd[d * 16 * NV + h] = qr[d];
-                        wd[h] = ((const float *) ((const char *) w->data + (t0 + tb) * w->nb[1] + s * w->nb[3]))[h];
-                    } else { for (int64_t d = 0; d < D; d++) qd[d * 16 * NV + h] = 0.0f; wd[h] = 0.0f; }
+                        for (int64_t d = 0; d < D; d++) qd[d * 16 * NV + l] = qr[d];
+                        wd[l] = ((const float *) ((const char *) w->data + (t0 + tb) * w->nb[1] + s * w->nb[3]))[h];
+                    } else { for (int64_t d = 0; d < D; d++) qd[d * 16 * NV + l] = 0.0f; wd[l] = 0.0f; }
                 }
             }
             alignas(256) float tile[32 * 256];
+            float none[32];   // output of the lanes without a token in the last vector
             for (int64_t j0 = k0; j0 < k1; j0 += 32) {
                 const int64_t jn = std::min<int64_t>(32, k1 - j0);
                 for (int64_t jj = 0; jj < jn; jj++) li_f16_row((const ggml_fp16_t *) ((const char *) k->data + (j0 + jj) * k->nb[2] + s * k->nb[3]), D, tile + jj * D);
-                for (int64_t tb = 0; tb < tn; tb++) {
-                    const ggml_fp16_t * mr = (const ggml_fp16_t *) ((const char *) m->data + (t0 + tb) * m->nb[1] + (s % m->ne[3]) * m->nb[3]) + j0;
-                    float * dr = (float *) ((char *) dst->data + (t0 + tb) * dst->nb[1] + s * dst->nb[3]) + j0;
-                    const float * qd = QG + tb * qs, * wd = QG + LI_TG * qs + tb * ws;
+                auto mrow = [&](int64_t tb) { return (const ggml_fp16_t *) ((const char *) m->data + (t0 + tb) * m->nb[1] + (s % m->ne[3]) * m->nb[3]) + j0; };
+                auto drow = [&](int64_t tb) { return (float *) ((char *) dst->data + (t0 + tb) * dst->nb[1] + s * dst->nb[3]) + j0; };
+                for (int64_t b = 0; b < nq; b++) {
+                    const float * qd = QG + b * qs, * wd = QG + LI_TG * qs + b * ws;
+                    if (L > 1) {
+                        const ggml_fp16_t * mr[16]; float * dr[16];
+                        for (int64_t l = 0; l < L; l++) { const bool in = b * L + l < tn; mr[l] = mrow(in ? b * L + l : tn - 1); dr[l] = in ? drow(b * L + l) : none; }
+                        switch (L) {
+                            case 4: li_tb_tokens<4, 4>(qd, D, tile, D, wd, mr, dr, jn); break;
+                            case 2: li_tb_tokens<2, 8>(qd, D, tile, D, wd, mr, dr, jn); break;
+                            default: li_tb_tokens<8, 2>(qd, D, tile, D, wd, mr, dr, jn); break;
+                        }
+                        continue;
+                    }
                     switch (NV) {
-                        case 1: li_t_token<1>(qd, D, tile, D, wd, mr, dr, jn); break;
-                        case 2: li_t_token<2>(qd, D, tile, D, wd, mr, dr, jn); break;
-                        case 3: li_t_token<3>(qd, D, tile, D, wd, mr, dr, jn); break;
-                        default: li_t_token<4>(qd, D, tile, D, wd, mr, dr, jn); break;
+                        case 1: li_t_token<1>(qd, D, tile, D, wd, mrow(b), drow(b), jn); break;
+                        case 2: li_t_token<2>(qd, D, tile, D, wd, mrow(b), drow(b), jn); break;
+                        case 3: li_t_token<3>(qd, D, tile, D, wd, mrow(b), drow(b), jn); break;
+                        default: li_t_token<4>(qd, D, tile, D, wd, mrow(b), drow(b), jn); break;
                     }
                 }
             }
