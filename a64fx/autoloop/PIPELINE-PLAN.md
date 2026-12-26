@@ -451,3 +451,11 @@ position it only claims them, otherwise all stages take them back. The server co
 alone. Tiny model: greedy, sampled, cached, three users at once: all answers the same with and without drafts.
 Found on the way: a DeepSeek stage whose shared key rows come from another node could not save its part of a cached prompt (crash at the second conversation). Fixed.
 **p058 dsD8** queued: chunks 128 / 256 / 512 at 2k and 32k, decode time per stage, chat with drafts.
+
+### p058 dsD8 (12-27 02:19)
+**Chat through llama-server with drafts, one user:** 46.0, 52.9, 39.9, 40.0 tok/s for four questions (p056 without: 15.2, 20.7); a 6k-token text is read at 788 tok/s.
+2k: no drafts 18.9; drafts 43.4 (first round), then 46.2, 46.2, 46.6, 45.7 tok/s: spacing 2 or 3 and the confidence cut make no difference. 32k: 32.6, 32.3, 32.6. Tokens the same in all rounds.
+Prompt chunks, 2k: 1024 -> 11.0 s, 256 -> 4.07 s, 128 -> 2.91 s (704 tok/s). 32k: 1024 -> 40.7 s, 512 -> 34.1 s, 256 -> 33.1 s (990 tok/s). 256 is the default for this pipeline.
+Drafter block 11.2 -> 9.8 ms. Decode compute per stage 3.3-4.9 ms (3 layers), 52.5 ms for all 14: stages 0 and 4 (n-gram reads from the SSD) about 1.3 ms above the fastest.
+The job hit its time limit after the last answer (loading three times takes 20 min).
+**s006 dsD9** queued: decode-only profile and one step node by node.
