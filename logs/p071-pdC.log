@@ -1,0 +1,50 @@
+== node fx05.cloud.r-ccs.riken.jp part pdC commit 7be4e48ca pdC: the router on two nodes
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 277G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1160911 s ago)
+== stage: untimed load took 42 s
+   prefill on fx05, decode on fx06
+   PD   8192 tokens, network      : prefill   11.28 s, save  0.13, move  0.15, load  0.19 s for   408.6 MB; then 1 token(s) read, first after 0.064 s, decode  92.87 tok/s, first token that differs from one node with the same split: none, with the prompt in one go: 43 | one node:   11.32 s,  89.73 tok/s
+   PD  32768 tokens, network      : prefill   52.22 s, save  0.49, move  0.35, load  0.46 s for  1039.0 MB; then 1 token(s) read, first after 0.057 s, decode  88.97 tok/s, first token that differs from one node with the same split: none, with the prompt in one go: 29 | one node:   51.82 s,  88.54 tok/s
+   PD  65536 tokens, network      : prefill  106.07 s, save  0.93, move  0.91, load  0.83 s for  1879.6 MB; then 1 token(s) read, first after 0.093 s, decode  84.61 tok/s, first token that differs from one node with the same split: none, with the prompt in one go: 104 | one node:  105.61 s,  83.72 tok/s
+   router    long prompt              first token    4.74 s, D read     1 tokens, decode   90.0 tok/s, answer 331a3218
+   router    second turn              first token    0.48 s, D read    18 tokens, decode   86.2 tok/s, answer d042786e
+   router    short prompt             first token    0.39 s, D read    62 tokens, decode   93.9 tok/s, answer 262045a4
+   router    long prompt, 2 users     first token    3.68 s, D read     1 tokens, decode    0.0 tok/s, answer 05ab88fb
+   router    the other user meanwhile: 88.9 tok/s, longest pause 0.08 s
+   one node  long prompt              first token    4.05 s, D read  3098 tokens, decode   86.1 tok/s, answer 4ba6cc68
+   one node  second turn              first token    0.47 s, D read    18 tokens, decode   88.6 tok/s, answer b1eb1825
+   one node  short prompt             first token    0.29 s, D read    49 tokens, decode   95.1 tok/s, answer e6544c19
+   one node  long prompt, 2 users     first token    3.16 s, D read  2482 tokens, decode    0.0 tok/s, answer 05ab88fb
+   one node  the other user meanwhile: 2.2 tok/s, longest pause 1.25 s
+   router    long prompt              first token   15.95 s, D read     1 tokens, decode   88.7 tok/s, answer f17b56da
+   router    second turn              first token    0.44 s, D read    18 tokens, decode   86.0 tok/s, answer 6b121649
+   router    short prompt             first token    0.39 s, D read    49 tokens, decode   96.2 tok/s, answer 44fb0084
+   router    long prompt, 2 users     first token   14.16 s, D read     1 tokens, decode    0.0 tok/s, answer 05ab88fb
+   router    the other user meanwhile: 88.1 tok/s, longest pause 0.19 s
+   one node  long prompt              first token   15.32 s, D read 10404 tokens, decode   78.5 tok/s, answer b98e5574
+   one node  second turn              first token    0.36 s, D read    18 tokens, decode   88.9 tok/s, answer 66522d85
+   one node  short prompt             first token    0.33 s, D read    49 tokens, decode   96.4 tok/s, answer 6b55343d
+   one node  long prompt, 2 users     first token   12.54 s, D read  8990 tokens, decode    0.0 tok/s, answer 05ab88fb
+   one node  the other user meanwhile: 1.0 tok/s, longest pause 1.65 s
+   04:52:04 ready: 2 slots, prompts with 1024 new tokens or more through http://fx05:18091
+   04:52:11 prompt of 3098 tokens through P: waited 0.00 s, read 4.19, saved 0.14, moved 0.13, loaded 0.21 s, 278 MB, slot 0
+   04:52:11 3098 tokens, 3098 of them new, slot 0
+   04:52:13 3243 tokens, 17 of them new, slot 0
+   04:52:15 62 tokens, 62 of them new, slot 1
+   04:52:16 42 tokens, 42 of them new, slot 0
+   04:52:21 prompt of 2495 tokens through P: waited 0.00 s, read 3.15, saved 0.08, moved 0.23, loaded 0.11 s, 262 MB, slot 1
+   04:52:21 2495 tokens, 2495 of them new, slot 1
+   04:54:45 prompt of 10404 tokens through P: waited 0.00 s, read 14.93, saved 0.33, moved 0.37, loaded 0.19 s, 465 MB, slot 1
+   04:54:45 10404 tokens, 10404 of them new, slot 1
+   04:54:46 10549 tokens, 17 of them new, slot 1
+   04:54:48 62 tokens, 62 of them new, slot 0
+   04:54:50 42 tokens, 42 of them new, slot 1
+   04:55:05 prompt of 9003 tokens through P: waited 0.00 s, read 12.91, saved 0.14, moved 0.77, loaded 0.18 s, 429 MB, slot 0
+   04:55:05 9003 tokens, 9003 of them new, slot 0
+/var/spool/slurm/d/job560678/slurm_script: line 258: 2847989 Terminated              PD_KEY=$PD_KEY python3 a64fx/tools/pd-router.py 18092 $UA $UB $TO 18095 $L 2> $D/router.log
+== done
