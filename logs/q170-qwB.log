@@ -1,0 +1,85 @@
+== node fx27.cloud.r-ccs.riken.jp part qwB commit 593689cbf one-token kernels prefetch into the next tile and expert (GGML_SDOT_PF
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx27-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_09:20:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-17_09:23:12 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-fe209-770a8b080-6b232b61-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 862178 s ago)
+== stage: untimed load took 47 s
+   GGML_SDOT_PFX=0                                                             100.36 tok/s
+   GGML_SDOT_PFX=1                                                             100.08 tok/s
+   GGML_SDOT_PFX=2                                                             101.21 tok/s
+   GGML_SDOT_PFX=2 GGML_MOE_PFD=32                                             101.02 tok/s
+   GGML_HC_UPW=1                                                               100.87 tok/s
+   GGML_NEXT_PF=32                                                             100.18 tok/s
+   GGML_SDOT_PFX=2 GGML_MOE_PFD=32 GGML_HC_UPW=1 GGML_NEXT_PF=32               99.71 tok/s
+   GGML_SDOT_PFX=0                                                             100.25 tok/s
+   GGML_SDOT_PFX=1                                                             99.85 tok/s
+   GGML_SDOT_PFX=2                                                             100.57 tok/s
+   GGML_SDOT_PFX=2 GGML_MOE_PFD=32                                             101.36 tok/s
+   GGML_HC_UPW=1                                                               101.68 tok/s
+   GGML_NEXT_PF=32                                                             99.85 tok/s
+   GGML_SDOT_PFX=2 GGML_MOE_PFD=32 GGML_HC_UPW=1 GGML_NEXT_PF=32               99.51 tok/s
+   GGML_SDOT_PFX=0                                                             100.22 tok/s
+   GGML_SDOT_PFX=1                                                             99.99 tok/s
+   GGML_SDOT_PFX=2                                                             100.98 tok/s
+   GGML_SDOT_PFX=2 GGML_MOE_PFD=32                                             101.37 tok/s
+   GGML_HC_UPW=1                                                               100.50 tok/s
+   GGML_NEXT_PF=32                                                             99.74 tok/s
+   GGML_SDOT_PFX=2 GGML_MOE_PFD=32 GGML_HC_UPW=1 GGML_NEXT_PF=32               100.44 tok/s
+== engine phases GGML_SDOT_PFX=0
+     quant x                          1.84     1.79     1.90  5 (0)
+     A2: router rows (of A)           4.37     0.77     7.05  28 (2)
+     A: wait_all                      2.62     1.48     4.22  0 (0)
+     routing (top-k, weights)         3.23     2.96     3.48  11 (0)
+     B: routed gate/up quarter       22.94    21.24    24.36  43 (3)
+     B: down prefetch                 5.36     3.92     7.38  46 (3)
+     B: wait_all                      5.94     3.09     7.88  18 (1)
+     C: quant h (8 + shexp)           2.65     2.50     2.74  25 (2)
+     C: down + shexp down            10.14     7.44    12.57  35 (2)
+     C: wait_all (end)                0.07     0.06     0.09  46 (3)
+     hc: per-stream rms               3.81     3.61     3.99  24 (2)
+     hc: down/inject matmul          11.40    10.63    12.18  8 (0)
+     hc: wait_all                     4.95     3.90     5.81  40 (3)
+     hc: reduce + silu                3.24     3.15     3.33  22 (1)
+     hc: up + gated mean             11.42     8.46    13.59  47 (3)
+     A1: shared gate/up (of A)        2.25     0.15     6.69  11 (0)
+     sum of means                    96.25
+     per call (thread 0, 5054 calls): min 48.8  p10 52.4  p50 57.4  p90 65.8  p99 80.4  max 169.2  mean 58.6 us
+     M1: hc mix + wait_all                   20.94    20.84    21.09  24 (2)
+     M2/6: quant x, norm+quant o (+CMG)       4.93     4.68     5.14  23 (1)
+     M3/7: in_proj, ssm_out chunks           28.81    27.83    30.04  0 (0)
+     M3/7: wait (all / CMG)                   4.52     3.24     5.53  39 (3)
+     M4/7: conv+silu+l2, reduce+combine       4.54     3.88     5.58  35 (2)
+     M4: wait_all                             1.89     1.15     2.45  0 (0)
+     M5: delta rule                           7.97     7.32     8.79  35 (2)
+     M5: wait_all                             2.14     1.32     2.79  6 (0)
+     sum of means                            75.74
+== engine phases GGML_SDOT_PFX=2 GGML_MOE_PFD=32 GGML_HC_UPW=1 GGML_NEXT_PF=32
+     quant x                          1.99     1.82     2.23  10 (0)
+     A2: router rows (of A)           4.63     0.80     7.68  24 (2)
+     A: wait_all                      2.76     1.43     4.87  13 (1)
+     routing (top-k, weights)         3.42     3.09     3.57  19 (1)
+     B: routed gate/up quarter       22.74    20.98    23.49  43 (3)
+     B: down prefetch                 5.39     3.72     7.62  47 (3)
+     B: wait_all                      5.63     2.80     7.51  30 (2)
+     C: quant h (8 + shexp)           2.69     2.60     2.81  34 (2)
+     C: down + shexp down            10.31     7.91    11.65  47 (3)
+     C: wait_all (end)                0.08     0.06     0.13  9 (0)
+     hc: per-stream rms               3.60     3.25     3.91  24 (2)
+     hc: down/inject matmul          11.94    11.34    13.58  34 (2)
+     hc: wait_all                     8.84     6.99     9.52  4 (0)
+     hc: reduce + silu                3.36     3.29     3.53  47 (3)
+     hc: up + gated mean              6.70     5.21     7.68  20 (1)
+     A1: shared gate/up (of A)        2.06     0.19     5.97  11 (0)
+     sum of means                    96.11
+     per call (thread 0, 5054 calls): min 49.1  p10 53.9  p50 58.7  p90 64.7  p99 72.6  max 258.7  mean 59.3 us
+     M1: hc mix + wait_all                   20.13    19.97    20.24  0 (0)
+     M2/6: quant x, norm+quant o (+CMG)       4.72     4.54     4.89  26 (2)
+     M3/7: in_proj, ssm_out chunks           29.59    28.41    31.14  0 (0)
+     M3/7: wait (all / CMG)                   4.92     3.40     6.02  27 (2)
+     M4/7: conv+silu+l2, reduce+combine       4.45     3.64     5.50  35 (2)
+     M4: wait_all                             1.93     1.26     2.59  0 (0)
+     M5: delta rule                           8.02     7.32     8.88  35 (2)
+     M5: wait_all                             2.16     1.28     2.90  45 (3)
+     sum of means                            75.93
+== done
