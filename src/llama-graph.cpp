@@ -592,13 +592,13 @@ void llm_graph_input_rs::set_input_rep(const llama_memory_recurrent_context * mc
 
     const int64_t n_seqs = ubatch->n_seqs;
 
-    // the gdn ops of a graph without pending tokens do not read rep_n, it has no buffer then
+    // a graph without pending tokens does not read these, they have no buffer then
     int32_t * reps = rep_n->buffer ? (int32_t *) rep_n->data : nullptr;
-    GGML_ASSERT(reps || no_rep);
-    int32_t * cols = (int32_t *) rep_cols->data;
+    int32_t * cols = rep_cols->buffer ? (int32_t *) rep_cols->data : nullptr;
+    GGML_ASSERT((reps && cols) || no_rep);
 
     GGML_ASSERT(!reps || ggml_backend_buffer_is_host(rep_n->buffer));
-    GGML_ASSERT(ggml_backend_buffer_is_host(rep_cols->buffer));
+    GGML_ASSERT(!cols || ggml_backend_buffer_is_host(rep_cols->buffer));
 
     for (int64_t s = 0; s < n_seqs; ++s) {
         const int64_t n_rep = mctx->get_rs_rep(s);
@@ -609,7 +609,7 @@ void llm_graph_input_rs::set_input_rep(const llama_memory_recurrent_context * mc
         }
 
         // the conv history is [window | pending]: the window after the kept tokens
-        for (int64_t c = 0; c < n_conv; ++c) {
+        for (int64_t c = 0; cols && c < n_conv; ++c) {
             cols[s*n_conv + c] = n_rep + c;
         }
     }

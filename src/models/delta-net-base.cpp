@@ -128,8 +128,8 @@ ggml_tensor * llm_build_delta_net_base::build_kda_conv1d(
 // rs_replay keeps one committed state per seq plus the inputs of the last ubatch when it is short enough to be rolled
 // back (2 <= n_seq_tokens <= n_rs_seq + 1). The next ubatch first replays the pending tokens that seq_rm kept, commits
 // the result and then runs its own tokens. Must match the rule in llama_memory_recurrent::find_slot.
-// Every ubatch builds the same nodes, with or without pending tokens, so the allocation planned at reserve time
-// stays valid and the scheduler never re-plans.
+// A ubatch with nothing pending before and after it builds the plain nodes: plain tokens and prompts then cost the same as
+// without rollback, and the graph changes only when drafts start or stop.
 static bool rs_replay_keep(const llama_cparams & cparams, int64_t n_seq_tokens) {
     return n_seq_tokens >= 2 && n_seq_tokens <= (int64_t) cparams.n_rs_seq + 1;
 }
@@ -172,6 +172,21 @@ ggml_tensor * llm_build_delta_net_base::build_conv_state_replay(
         hist = ggml_view_3d(ctx0, hist, channels, n_hist, n_seqs, hist->nb[1], hist->nb[3], blk*hist->nb[2]);
     }
     cb(hist, "conv_hist", il);
+
+    if (inp->no_rep && !rs_replay_keep(cparams, n_seq_tokens)) {
+        // nothing pending before or after: as without rollback, only the stored window is channels first
+        ggml_tensor * win = ggml_view_3d(ctx0, hist, channels, n_conv, n_seqs, hist->nb[1], hist->nb[2], 0);
+        ggml_tensor * conv_input = ggml_concat(ctx0, ggml_cont(ctx0, ggml_transpose(ctx0, win)), ggml_transpose(ctx0, x), 0);
+        cb(conv_input, "conv_input", il);
+
+        ggml_tensor * last = ggml_view_3d(ctx0, conv_input, n_conv, channels, n_seqs, conv_input->nb[1], conv_input->nb[2],
+                n_seq_tokens*ggml_element_size(conv_input));
+        ggml_tensor * cells = ggml_reshape_3d(ctx0, conv_states_all, channels, n_blk*n_hist, conv_states_all->ne[1]);
+        ggml_build_forward_expand(gf, ggml_cpy(ctx0, ggml_transpose(ctx0, last),
+                ggml_view_3d(ctx0, cells, channels, n_conv, n_seqs, cells->nb[1], cells->nb[2],
+                        kv_head*cells->nb[2] + blk*n_hist*cells->nb[1])));
+        return conv_input;
+    }
 
     ggml_tensor * win_cols = n_conv == inp->rep_cols_r->ne[0] ? inp->rep_cols_r : inp->rep_cols_p;
     GGML_ASSERT(win_cols && win_cols->ne[0] == n_conv);
@@ -241,8 +256,8 @@ ggml_tensor * llm_build_delta_net_base::build_recurrent_attn_replay(
 
     const bool keep = rs_replay_keep(cparams, n_seq_tokens);
 
-    // a long ubatch with nothing pending runs like one without rollback
-    if (inp->no_rep && n_seq_tokens > (int64_t) cparams.n_rs_seq + 1) {
+    // nothing pending before or after: as without rollback
+    if (inp->no_rep && !keep) {
         auto attn_out = build_delta_net(q, k, v, g, b, s);
         cb(attn_out.first, "attn_output", il);
         ggml_build_forward_expand(gf, ggml_cpy(ctx0, attn_out.second,
