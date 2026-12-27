@@ -3696,9 +3696,10 @@ void common_speculative_draft(common_speculative * spec) {
         }
 
         // several sequences share the target's passes: their rounds cannot be timed one by one, they always draft
-        // LLAMA_SPEC_ADAPT=0 (default): always a full draft, 1: drafts stop while they do not pay, 2: and are cut where they stop paying, 3: always a full draft, and
-        // every round is written to the log (length, accepted, times, the drafter's confidence). Measured (q175, q177: Muse, code): 0 49.9 tok/s, 1 45.0, 2 46.3
-        static const int adapt_on = [] { const char * e = getenv("LLAMA_SPEC_ADAPT"); return e ? atoi(e) : 0; }();
+        // LLAMA_SPEC_ADAPT=0: always a full draft, 1: drafts stop while they do not pay, 2 (default): and are checked only as far as they pay, 3: always a full draft, and
+        // every round is written to the log (length, accepted, times, the drafter's confidence). Measured (q179: Muse, nine prompts with code / prose, two rounds): 0 with 7 tokens 46.5, 46.5 / 30.7,
+        // 30.7 tok/s; 2 with 11 47.6, 46.7 / 34.3, 34.1; no drafts 36.4 / 36.5
+        static const int adapt_on = [] { const char * e = getenv("LLAMA_SPEC_ADAPT"); return e ? atoi(e) : 2; }();
         if (adapt_on && n_drafting == 1 && spec->synth_probs.empty()) {
             spec->adapt.resize(dparams.size());
             for (size_t i = 0; i < dparams.size(); ++i) {

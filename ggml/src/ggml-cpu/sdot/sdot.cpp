@@ -1564,6 +1564,13 @@ static kp_fn kp_get(int rt, int tk) {
 // 16: 109 -> 105; long prompts are better off without, dsTN)
 static inline bool pk_pf_set() { static const bool v = getenv("GGML_SDOT_PK_PF") != nullptr; return v; }
 static inline int pk_pf_t(int64_t T) { static const bool set = getenv("GGML_SDOT_PK_PF") != nullptr; return !set && T <= 24 ? pk_pf(false) | 4 : pk_pf(false); }
+// GGML_SDOT_PK_HEAD=1 (default 0): passes of up to 24 tokens request the first g_pk_l2d bytes of the tiles that come next while the present ones are computed. The kernel
+// asks g_pk_l2d bytes ahead inside a tile only, so each tile pair began with a round trip to the HBM (q179: 4 tokens 53 ms, 8 tokens 56 ms, one token 27)
+static inline bool pk_head() { static const bool v = getenv("GGML_SDOT_PK_HEAD") && atoi(getenv("GGML_SDOT_PK_HEAD")) != 0; return v; }
+static inline void pk_ask_head(const uint8_t * wq, int64_t rt, int rc, int64_t nb) {
+    const int64_t n = std::min<int64_t>(g_pk_l2d, nb * 256);
+    for (int r = 0; r < rc; r++) for (int64_t o = 0; o < n; o += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(wq + (size_t) (rt + r) * nb * 256 + o));
+}
 static inline kp_fn kp_get_md(int md, int rt, int tk) {
     switch (md) { case 1: return kp_get<1>(rt, tk); case 2: return kp_get<2>(rt, tk); case 3: return kp_get<3>(rt, tk); case 4: return kp_get<4>(rt, tk); default: return kp_get<0>(rt, tk); }
 }
@@ -2726,7 +2733,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         int kc = pk_kc(); if (kc <= 0 || kc >= nb || pk_ord(nb) == 2) kc = (int) nb; if (g64) kc = (kc + 1) & ~1;
         if (g256) kc = (kc + 7) & ~7;
         auto kp = [&](int m, int r, int tk) { return g256 && r == 2 ? (kp_fn) g_kpa_q256[tk - 1] : kp_get_md(m, r, tk); };
-        const bool opf = pk_opf();
+        const bool opf = pk_opf(), head = pk_head() && T <= 24 && !wq8 && !wq8u;
         float * outs[12];
         // fused and cut along K: the up results of this thread's tokens wait here (32 floats each) until the last chunk
         static thread_local std::vector<float> upw;
@@ -2739,11 +2746,14 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             const int64_t s0 = pk_s(T, ng, k), wk = pk_s(T, ng, k + 1) - s0;
             for (int i = 0; i < wk; i++) outs[i] = (float *) ((char *) dsto->data + (size_t) (s0 + i) * dsto->nb[1]);
             if (opf && c0 == 0 && rt + RT < ghi) pk_prefetch_out(outs, (int) wk, (size_t) (rt + RT) * 16);
+            const bool more = head && c0 == 0 && p + 1 < pb;
+            if (head && c0 == 0 && up) pk_ask_head(wqu, rt, rc, nb); else if (more) pk_ask_head(wq, rt + RT, (int) std::min<int64_t>(RT, ghi - rt - RT), nb);
             kp(md, rc, (int) wk)(wq, ws, rt, xr + (size_t) s0 * nb * 64, outs, c0, c1, (int) nb, vlast, c0 > 0, pf);
             if (up) {
                 alignas(256) static thread_local float usl[12 * 32];
                 float * const us = ub ? ub + (s0 - us0) * 32 : usl;
                 float * uo[12]; for (int j = 0; j < (int) wk; j++) uo[j] = us + 32 * j - (ptrdiff_t) rt * 16;
+                if (more) pk_ask_head(wq, rt + RT, (int) std::min<int64_t>(RT, ghi - rt - RT), nb);
                 kp(mdu, rc, (int) wk)(wqu, wsu, rt, xr + (size_t) s0 * nb * 64, uo, c0, c1, (int) nb, 16, c0 > 0, pf);
                 if (c1 < nb) return;
                 const svbool_t p32 = svptrue_b32();

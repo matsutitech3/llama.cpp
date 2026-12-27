@@ -583,3 +583,11 @@ prefetch distance 0 - 128 alike. **Decode in the model loses**: depth 0 38.0, 37
 The same setting gave 49.9 in q177: another attention kernel, other rounding, other texts, so a few tok/s on six prompts are luck. The drafter is far too sure of itself (0.80 predicted, 0.51 real). Third version,
 fitted on the recorded rounds: a draft is checked only where confidence^2.2 says that it pays, never fewer than 4. Replay with the controller itself: code 47.9 / 49.5 against 44.9 / 43.3 (always; the
 replay gives always-7 within 3 tok/s of the measurement), prose 36.6 / 34.8 against 31.3 / 26.3. With passes 40% cheaper over a plain round always-7 would give 55. **q179 mgR + mgS**.
+
+**q179 mgS** (Muse, ten prompts; total of nine with code / prose, two rounds, tok/s): no drafts 36.4, 36.4 / 36.5, 36.6; always 7 46.5, 46.5 / 30.7, 30.7; rule up to 7 46.3, 46.6 / 34.2, 34.6; **rule up to 11
+47.6, 46.7 / 34.3, 34.1**; switch only 46.9, 47.2 / 32.0, 31.5. The rule with 11 is ahead of always 7 in both rounds on both: LLAMA_SPEC_ADAPT=2 is the default, use --spec-draft-n-max 11. On code the
+gain is 1-2%, on prose 11%; prose stays 6% below no drafts. Fixed text effects: one prompt moves by up to 20% between settings.
+**q179 mgR**: attention over 52 layers with K and V of their own, old / lane kernel: one token 256 keys 22.8 / 24.7 us, 3072 69.0 / 54.1, 8448 150.4 / 104.7; 8 tokens 58.1 / 47.6, 382.6 / 215.7, 997.3 / 538.5. In
+the model at depth 0 it takes 43.8 us instead of 33.3 and the products around it slow down too (K=4096 29.4 -> 36.4 us, gate + up 187.6 -> 197.4); cold caches are not the reason. Passes (ms): 2 tokens
+41.9, 3 48.6, 4 53.2, 5 50.4, 8 56.3, 12 64.6. From 5 to 12 tokens a token costs 2 ms, less than its arithmetic at the prompt rate: these passes wait for weights (20 ms at the one-token rate).
+**q180 mgT**: distance of the weight requests, start of the next tiles.

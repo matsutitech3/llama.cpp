@@ -2236,6 +2236,18 @@ mgO)
   for r in 1 2; do for e in GGML_SDOT_PK_PF=1 GGML_SDOT_PK_PF=0; do printf "   Qwen4 %-6s %-18s " 4096 $e; env $e timeout -s KILL 900 $BENCH -p 4096 -n 0 -r 2 -o jsonl 2>/dev/null | js; done; done
   for d in 0 8192; do echo "== decode profile at depth $d"
     GGML_OP_PROF=60 GGML_OP_PROF_SKIP=3 timeout -s KILL 900 $mb -p 0 -n 64 -d $d -r 1 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 45 | cut -c1-135 | sed 's/^/   /'; done ;;
+mgT)
+  # Muse, the pass that checks a draft (4 tokens 53 ms, 8 56, 12 65; one token 27): how far ahead the weights are requested (GGML_SDOT_PK_L2D, in 256 B, 16 now) and the
+  # start of the next tiles (GGML_SDOT_PK_HEAD); then op profiles of the best cases and passes of 8 tokens at depth 8192 with the lane attention kernel                ~35 min
+  MG=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] || { echo "no $MG"; exit 0; }; export GGML_SDOT_NUMA_MOVE=1
+  mb="$B/bin/llama-bench -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto -b 1024 -ub 1024"
+  ms() { python3 -c "import sys,json; print('  '.join('%6.1f' % (json.loads(l)['avg_ns']/1e6) for l in sys.stdin if l.startswith('{')))" | grep . || echo failed; }
+  echo "== ms per pass of 4, 5, 6, 8, 12, 16 tokens"
+  for r in 1 2; do for h in 0 1; do for d in 8 16 32 48 64 96 128 192; do printf "   distance %-4s head %s   " $d $h; GGML_SDOT_PK_L2D=$d GGML_SDOT_PK_HEAD=$h timeout -s KILL 300 $mb -p 4,5,6,8,12,16 -n 0 -r 40 -o jsonl 2>/dev/null | ms; done; done; done
+  for e in "GGML_SDOT_PK_HEAD=0" "GGML_SDOT_PK_HEAD=1 GGML_SDOT_PK_L2D=64"; do for t in 4 8; do echo "== $t tokens, $e"
+    env $e GGML_OP_PROF=20 GGML_OP_PROF_SKIP=5 timeout -s KILL 300 $mb -p $t -n 0 -r 40 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 18 | cut -c1-135 | sed 's/^/   /'; done; done
+  for r in 1 2; do for t in 4 8; do for e in GGML_FA_DEC3=0 GGML_FA_DEC3=2; do printf "   depth 8192, %s tokens, %-16s " $t $e; env $e timeout -s KILL 900 $mb -p $t -n 0 -d 8192 -r 20 -o jsonl 2>/dev/null | ms; done; done; done
+  for r in 1 2; do for e in GGML_SDOT_PK_HEAD=0 GGML_SDOT_PK_HEAD=1 "GGML_SDOT_PK_HEAD=1 GGML_SDOT_PK_L2D=64"; do printf "   Qwen4, 4 / 8 / 12 tokens, %-42s " "$e"; env $e timeout -s KILL 600 $BENCH -p 4,8,12 -n 0 -r 40 -o jsonl 2>/dev/null | ms; done; done ;;
 mgR)
   # Muse: why GGML_FA_DEC3 loses in the model (q178: alone 164 -> 124 us at 8448 keys, decode 32.4 -> 31.2 tok/s): the op over 52 layers with cold caches, op profiles
   # with and without; then where a pass of 4, 8 and 12 tokens (a draft being checked: 57 - 75 ms against 27 for one token) spends its time                          ~25 min
