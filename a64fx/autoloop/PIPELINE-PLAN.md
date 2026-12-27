@@ -624,3 +624,8 @@ GGML_SDOT_PK_HEAD: nothing on Qwen4, 1% on Muse: stays off. **p063 dsM9** (Mistr
 **p064** (Muse): prefill at 512 / 2k / 8k / 32k on 2 nodes 232 / 323 / 385 / 290, 3 nodes 224 / 357 / 515 / 411, 4 nodes 218 / 373 / 606 / 524 tok/s (one node 238 / 251 / 224 / 158). Decode 2k without drafts 34.0 / 33.7 / 33.3.
 Simulated drafts (right with 0.5 / 0.7 / 0.9, best depth) after 2k: 2 nodes 46.0 / 52.6 / 61.4 (1 ahead), 3 nodes 47.7 / 58.3 / 81.4 (0.5: 1, else 3 ahead), 4 nodes 54.5 / 69.7 / 102.4 (3 ahead); after 32k on 4 nodes 39.6 / 50.6 / 74.0.
 More drafts than idle stages lose. Tokens as without drafts everywhere. Next: the DFlash-2 drafter on the last stage, at most stages - 1 drafts in flight.
+**q183 qwI** (Qwen4, ten prompts, two rounds): code none 99.2 / 95.9; up to 3 drafts, stop below confidence 0.7 / 0.8: 87.5 / 90.2, with the switch 89.1, fixed rule-3 93.0, rule-3 + 0.8 82.1, up to 5 + 0.8 72; prose none 99,
+all MTP 59 - 77; edit none 95.2 / 90.5, rule-3 104.5 / 105.5. The replay (103) was wrong again. **MTP stays off for Qwen4**; only edits gain (13%).
+**p065** (longest context, cache locked, not filled; memory left on the fullest node): one node Qwen4 196608 (1.4 GB), 229376 (0.7), 262144 answers with 0.0 left; Muse 524288 (3.6), 655360 (1.7), 786432 0.0, 1048576 killed.
+3 nodes Qwen4 and Muse 1048576, Mistral 786432 (1.1), 917504 0.0, 1048576 killed. 4 nodes: all three 1048576 (8.8 / 13.5 / 3.2 GB left); Mistral slows to 30.9 tok/s with a cache that long.
+**p066** muD, muE, muF: Muse with its real DFlash-2 drafter in the pipeline on 4, 3, 2 nodes.
