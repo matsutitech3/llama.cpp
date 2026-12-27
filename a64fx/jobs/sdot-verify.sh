@@ -2666,6 +2666,18 @@ ctxA|ctxB|ctxC|ctxD)
     ctxC) up Qwen4 $Q 3 13,27 1048576; up Muse $U_ 3 17,34 1048576; up Mistral $Z 3 15,28 524288 786432 917504 1048576 ;;
     ctxD) up Qwen4 $Q 4 10,21,32 1048576; up Muse $U_ 4 13,26,39 1048576; up Mistral $Z 4 10,20,30 1048576 ;;
   esac; rm -rf $D ;;
+pdA)
+  # Prefill on one node, decode on another, with two ordinary servers (asked for by the user): Qwen4, prompts of 2k .. 64k: time to read, save, move (network, shared folder) and load the state,
+  # tokens as on one node; then what a 32k prompt does to another user's running answer, with one server and with two                                             ~30 min
+  D=$HOME/pd-$$; L=/tmp/$USER/pd-$$; mkdir -p $D/s; HL=($(scontrol show hostnames "$SLURM_JOB_NODELIST")); echo "   prefill on ${HL[0]}, decode on ${HL[1]}"; export PD_KEY=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  srun --overlap -N 2 --ntasks-per-node=1 mkdir -p $L; T=a64fx/tools/pd-test.py
+  sv() { srun --overlap -K -N 1 -w $1 --ntasks-per-node=1 -c 48 env GGML_SDOT_NUMA_MOVE=1 LLAMA_API_KEY=$PD_KEY $B/bin/llama-server -m $M $PIN -c 81920 -b 1024 -ub 1024 -np 2 --kv-unified --cache-ram 0 --slot-save-path $L/ --host 0.0.0.0 --port 18091 > $D/$1.log 2>&1 & }
+  sv ${HL[0]}; PA=$!; sv ${HL[1]}; PB=$!; srun --overlap -N 1 -w ${HL[1]} --ntasks-per-node=1 python3 $T recv 18095 $L ${HL[0]} > $D/recv.log 2>&1 & PR=$!
+  for h in ${HL[0]} ${HL[1]}; do for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' http://$h:18091/health)" = 200 ] && break; sleep 1; done; done
+  UA=http://${HL[0]}:18091; UB=http://${HL[1]}:18091; A="${HL[1]} 18095 $L $D/s"
+  timeout -s KILL 1500 python3 $T run $UA $UB $A 2048,8192,32768,65536 128 2>&1 | tail -n 14 | cut -c1-330
+  timeout -s KILL 400 python3 $T stall $UA $UB $A 32768 7000 2>&1 | tail -n 3 | cut -c1-300; timeout -s KILL 400 python3 $T stall $UB $UB - - - - 32768 7000 2>&1 | tail -n 3 | cut -c1-300
+  grep -hiE "error|fail" $D/*.log | tail -n 5 | cut -c1-200 | sed 's/^/   log: /'; stop_srun $PA; stop_srun $PB; kill -TERM $PR 2>/dev/null; sleep 1; kill -KILL $PR 2>/dev/null; srun --overlap -N 2 --ntasks-per-node=1 rm -rf $L; rm -rf $D ;;
 muD|muE|muF)
   # Muse with its DFlash-2 drafter on the last stage of a pipeline (tiny model: tokens and drafts as with the layers cut elsewhere), llama-server, greedy, the ten prompts: muD 4 nodes, muE 3, muF 2.
   # W drafts in flight, blocks of B, new block at K left. One node: none 36.5, drafts 47 - 48 on code, 34 prose, 80 edit; simulated drafts, 70% right, no drafter's time: 70 / 58 / 53
