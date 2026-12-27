@@ -1,3 +1,4 @@
+#include <sys/resource.h>
 #include "server-pipe.h"
 
 #include "common.h"
@@ -44,6 +45,25 @@ const setup & cfg() { static const setup c; return c; }
 pipe_ring    ring;
 pipe_weights weights;
 int          n_vocab = 0, n_embd_pipe = 0;
+
+// PIPE_TRACE=1: a line about every second of work: this stage's time per pass, drafts, waits, sends, page faults and preemptions, to find what a slow request waited for
+struct tracer {
+    const bool on = getenv("PIPE_TRACE") && atoi(getenv("PIPE_TRACE")) > 0;
+    double t0 = 0, comp = 0, cmax = 0, wait = 0, wmax = 0, draft = 0, sent = 0, left = 0, wait_0 = 0; long n = 0, tok = 0; rusage ru{};
+    void pass(int n_tok, double c, double w, double d) {
+        if (!on) return;
+        const double t = now_ms(); if (n && (t - t0 > 1000 || (n_tok > 8) != (tok > 8 * n))) flush(t);
+        if (!n) t0 = t;
+        n++; tok += n_tok; comp += c; cmax = std::max(cmax, c); wait += w; wmax = std::max(wmax, w); draft += d;
+    }
+    void flush(double t) {
+        rusage r; getrusage(RUSAGE_SELF, &r); const double b = ring.tx.t_busy; timespec ts; clock_gettime(CLOCK_REALTIME, &ts); char h[16]; tm lt; strftime(h, sizeof h, "%H:%M:%S", localtime_r(&ts.tv_sec, &lt));
+        fprintf(stderr, "TRACE %s %s stage %d passes %ld tokens %ld comp %.2f max %.2f draft %.2f wait %.2f max %.2f send %.2f major %ld minor %ld preempted %ld ms %.0f\n", h, tok > 8 * n ? "prompt" : "decode", cfg().s, n, tok, comp / n, cmax, draft / n, wait / n, wmax, (b - sent) / n,
+                r.ru_majflt - ru.ru_majflt, r.ru_minflt - ru.ru_minflt, r.ru_nivcsw - ru.ru_nivcsw, t - t0);
+        ru = r; sent = b; n = tok = 0; comp = cmax = wait = wmax = draft = 0;
+    }
+};
+tracer trace;
 
 void open_ring(llama_context * ctx) {
     const llama_model * model = llama_get_model(ctx);
@@ -98,11 +118,14 @@ hdr round_trip(const hdr & h) {
 
 bool link_submit(void *, int32_t n, const llama_token * tok, const llama_seq_id * seq, const llama_pos * pos, const int8_t * output, const float * rows, bool ack, int flags) {
     std::vector<int32_t> out(output, output + n);
-    put_batch(n, seq, pos, tok, out.data(), rows, ack, flags);
+    if (trace.left > 0) trace.pass(n, now_ms() - trace.left, trace.wait_0, 0);   // stage 0: from its last hand-over or answer to this one
+    trace.wait_0 = 0;
+    put_batch(n, seq, pos, tok, out.data(), rows, ack, flags); trace.left = now_ms();
     return true;
 }
 bool link_collect(void *, int32_t n_out, float * (*dst)(void *, int32_t), void * ud) {
-    hdr r; reply hold;
+    hdr r; reply hold; const double t_in = now_ms();
+    struct done { double t; ~done() { trace.left = now_ms(); trace.wait_0 += trace.left - t; } } at_end{ t_in };
     if (n_out == 0) {
         next_logits(r, hold);
         if (r.kind != 16) PIPE_DIE("expected the end of a batch, got message %d\n", r.kind);
@@ -333,7 +356,7 @@ int server_stages::worker(common_params & params) {
     llama_batch_ext * b = llama_batch_ext_init(ctx);
     std::vector<int32_t> ints; std::vector<float> rows; size_t n_batches = 0, n_tokens = 0; double t_comp = 0;
     for (;;) {
-        hdr h; const char * p = ring.read(h);
+        const double t_read = now_ms(); hdr h; const char * p = ring.read(h);
         if (h.kind == 3) { if (!last) put(h); break; }
         if (h.kind == 10) {
             const int32_t n = h.n;
@@ -348,11 +371,11 @@ int server_stages::worker(common_params & params) {
                 // outputs are the last stage's; the stages between pass every row on
                 if (last && out[i]) llama_batch_ext_set_output_logits(b, idx, true);
             }
-            const double t0 = now_ms();
+            const double t0 = now_ms(), t_got = t0 - t_read;
             const int ret = llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, b);
             if (ret != 0) PIPE_DIE("stage %d: decode of %d tokens failed (%d)\n", cfg().s, n, ret);
             llama_synchronize(ctx);
-            t_comp += now_ms() - t0; n_batches++; n_tokens += n;
+            const double t1 = now_ms(); t_comp += t1 - t0; n_batches++; n_tokens += n;
             if (!last) {
                 rows.resize((size_t) n * n_embd_pipe);
                 for (int32_t i = 0; i < n; i++) memcpy(rows.data() + (size_t) i * n_embd_pipe, llama_get_embeddings_nextn_ith(ctx, i), sizeof(float) * n_embd_pipe);
@@ -378,6 +401,7 @@ int server_stages::worker(common_params & params) {
                     }
                 }
             }
+            trace.pass(n, t1 - t0, t_got, now_ms() - t1);
             continue;
         }
         const uint64_t id = ((uint64_t) (uint32_t) h.pos0 << 32) | (uint32_t) h.step;

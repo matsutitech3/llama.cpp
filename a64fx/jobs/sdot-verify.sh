@@ -2698,6 +2698,29 @@ muG|muH|muI|muJ|muK|muL|muM)
     if [ $ok = 1 ]; then timeout -s KILL 600 python3 a64fx/tools/draft-chat.py speed $U "$L" x | sed 's/, no drafts//'; grep -h "DRAFTER:" $D/s.log | tail -n 1 | sed 's/^ *[0-9]*: DRAFTER: /      /' | cut -c1-330
       case $PART in muJ|muK|muL|muM) timeout -s KILL 900 python3 a64fx/tools/length-chat.py $U "$L" 8192,32768 256 | grep -v " edit " ;; *) [ $first = 1 ] && timeout -s KILL 900 python3 a64fx/tools/length-chat.py $U "$L" 2048,8192 256; first=0 ;; esac
     else echo "== server not ready"; grep -E "PIPE|rror|fail|assert|DSPARK" $D/s.log | tail -n 10 | cut -c1-220 | sed 's/^/   /'; fi; stop_srun $P; done; rm -rf $D ;;
+muN|muO)
+  # Single requests of Muse on several nodes come out 2 - 4 times slower (p068 - p070: 6 in ~3 h), cause unknown: ten prompts and one of 32k over and over for 35 min, every stage's times and every node's
+  # state second by second (PIPE_TRACE, node-watch.py), then only the slow requests and the slow seconds. muN 4 nodes, muO 3                                                    ~40 min
+  MM=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; DR=$HOME/models/muse-glimmer15/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MM ] && [ -s $DR ] || { echo "model missing"; exit 0; }
+  if [ $PART = muO ]; then N=3; CT=18,36; else N=4; CT=14,28,42; fi
+  D=$HOME/mu-$PART-$$; mkdir -p $D/w; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"; U=http://127.0.0.1:18090; export CHAT_KW='{ "reasoning_effort": "low" }'
+  srun --overlap -N $N --ntasks-per-node=1 bash -c "exec python3 a64fx/tools/node-watch.py watch 3000 > $D/w/\$SLURM_PROCID" & W=$!
+  srun --overlap -K -N $N --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=$CT PIPE_DSPARK=$DR PIPE_TRACE=1 $B/bin/llama-server -m $MM -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 40960 -b 1024 -ub 1024 -np 1 --cache-ram 0 --jinja --host 127.0.0.1 --port 18090 > $D/s.log 2>&1 & P=$!
+  for i in $(seq 500); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && break; kill -0 $P 2>/dev/null || break; sleep 1; done
+  t0=$SECONDS; k=0; while [ $((SECONDS - t0)) -lt 2100 ]; do k=$((k + 1)); timeout -s KILL 600 python3 a64fx/tools/draft-chat.py speed $U r$k x | while IFS= read -r l; do echo "$(date +%T) $l"; done
+    timeout -s KILL 900 python3 a64fx/tools/length-chat.py $U r$k 32768 256 | grep " code " | while IFS= read -r l; do echo "$(date +%T) $l"; done; done > $D/r
+  echo "   $k rounds; requests under 75% of the same prompt's median:"; python3 - $D/r <<'PY'
+import re, statistics, sys
+v = {}
+for l in open(sys.argv[1]):
+    m = re.match(r"(\S+)\s+(?:LEN )?r\d+\s+(.*?)\s\s+.*?([\d.]+) tok/s(?:, first.*decode\s+\d+ tokens\s+([\d.]+) tok/s)?", l)
+    if m and "all code" not in l:
+        for k, x in (("", m.group(3)), (" after 32k", m.group(4))):
+            if x: v.setdefault(m.group(2)[:24] + k, []).append((float(x), m.group(1)))
+for k, a in v.items():
+    md = statistics.median(x for x, _ in a); print("   %-36s median %7.1f of %2d  %s" % (k, md, len(a), "  ".join("%.1f at %s" % x for x in a if x[0] < 0.75 * md)))
+PY
+  python3 a64fx/tools/node-watch.py slow $D/s.log $D/w | cut -c1-520; stop_srun $P; kill $W 2>/dev/null; rm -rf $D ;;
 muD|muE|muF)
   # Muse with its DFlash-2 drafter on the last stage of a pipeline (tiny model: tokens and drafts as with the layers cut elsewhere), llama-server, greedy, the ten prompts: muD 4 nodes, muE 3, muF 2.
   # W drafts in flight, blocks of B, new block at K left. One node: none 36.5, drafts 47 - 48 on code, 34 prose, 80 edit; simulated drafts, 70% right, no drafter's time: 70 / 58 / 53
