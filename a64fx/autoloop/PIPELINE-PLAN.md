@@ -640,3 +640,16 @@ Muse with its real DFlash-2 drafter in the pipeline (W in flight, B block, K lef
 context rows, on the last stage. Those rows now wait for the next draft (tiny model: same tokens, 132 of 132 blocks the same). p068: with that, and fewer layers on the last stage.
 Qwen4 passes (qwJ, cut off by the time limit): 1 token 10.0 ms, 2 / 3 / 4 tokens 22.0 / 25.5 / 30 ms; at 8k 10.8 and 27.3 / 31.7 / 36.5. The step from 1 to 2 tokens is what makes MTP lose: q184 qwK profiles it.
 p067 pdA failed (the nodes' Python 3.6 has no socket.create_server), fixed; one server only: while a 32k prompt is read (52 s) another user's answer runs at 0.7 tok/s.
+
+## p068, q184 (2026-12-28, 02:25)
+
+Muse, drafter's context rows waiting for the next draft and fewer layers on the last stage (B7), all code / edit / prose, tok/s:
+4 nodes 13,26,39 52.4 / 73.1 / 42.2 (p066 49.5 / 68.6 / 39.6); 14,28,41 56.2 / 78.9 / 45.4; 14,28,42 58.1 / 80.2 / 47.2; 15,30,44 60.9 / 81.2 / 50.5; K 1 and 0 with 14,28,42 56.6 and 57.4 -> K = W - 1 stays.
+3 nodes 17,34 48.2 / 64.0 / 39.5; 18,36 51.4 / 68.7 / 42.1; 19,38 53.6 / 69.5 / 44.5; 18,36 K0 51.5. 2 nodes 26 44.6; 28 45.7 / 53.6 / 39.3; 30 45.4; 28 with B4 one prompt at 14 tok/s, rest as B7.
+Drafter: 9.0 ms a block, 1.2 ms its context rows, 13 layers 8.2 ms; each place of a block right in 77 - 84% if those before were. The best cut is not reached on 3 and 4 nodes (p069), its price is prefill.
+Qwen4, separate prefill and decode (two ordinary servers, the slot's file between them): 32k prompt: prefill 51.8 s, save 0.4, move 8.9 (TCP over the nodes' Ethernet, 117 MB/s) or 1.7 (shared folder), load 0.4 s, 1.04 GB;
+decode as on one node. While a 32k prompt is read another user's answer runs at 81.9 tok/s with two servers, 0.8 with one; longest pause 0.42 and 1.84 s. Answers differ from one node with the prompt in one
+go; the last token then has another split: p069 compares with the same split.
+Qwen4 passes of 2 .. 4 tokens: the 22 ms of llama-bench are not what MTP pays. It clears the memory between passes (a pass of ONE token takes 14.7 ms there, 10.0 as decode) and runs without the rollback state,
+so without the fused mixer node for 1 .. 4 tokens (GGML_SDOT_MIXER_RP). In the server the ratio is 1.6 / 2.0 / 2.4 of a plain token: no jump to remove, ~4 ms for each further token, over half of it its own experts.
+MTP on Qwen4 stays off; closed.
