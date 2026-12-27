@@ -2645,6 +2645,27 @@ dsD5)
   one "6 layers, two nodes, 1k" 2 3 6 1024 400
   one "6 layers, two nodes, 1k, op profile" 2 3 6 1024 400 GGML_OP_PROF=2; dprof 1
   rm -rf $D ;;
+ctxA|ctxB|ctxC|ctxD)
+  # The longest context that fits, one user, llama-server with weights, cache and buffers locked, batches of 1024 (asked for by the user for 1 .. 4 nodes): ctxA 1 node, ctxB 2, ctxC 3, ctxD 4.
+  # For each length: does the server come up and answer (speed of a 300-token answer shows paging), memory still available on every node. The cache is allocated and locked, not filled      ~30 min
+  Q=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf; U_=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; Z=$HOME/models/nemochonk/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf
+  D=$HOME/ctx-$PART-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"; U=http://127.0.0.1:18090
+  try() { local lab=$1 m=$2 n=$3 cut=$4 c=$5; local pe="PIPE_X=1"; [ $n -gt 1 ] && pe="PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=$cut"
+    srun --overlap -K -N $n --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 $pe $B/bin/llama-server -m $m -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c $c -b 1024 -ub 1024 -np 1 --cache-ram 0 --jinja --host 127.0.0.1 --port 18090 > $D/s.log 2>&1 & local P=$!
+    local ok=0; for i in $(seq 420); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && { ok=1; break; }; kill -0 $P 2>/dev/null || break; sleep 1; done
+    printf "   %-10s %d node(s), context %8d: " "$lab" $n $c
+    if [ $ok = 1 ]; then curl --noproxy '*' -s -m 240 $U/v1/chat/completions -H 'Content-Type: application/json' -d '{"messages":[{"role":"user","content":"Explain in detail how a supercomputer network is built."}],"max_tokens":300,"temperature":0}' > $D/r
+      python3 -c "import json,sys; t=json.load(open(sys.argv[1]))['timings']; print('answers at %.1f tok/s' % t['predicted_per_second'], end='')" $D/r 2>/dev/null || printf "no answer"
+      echo "; memory available: $(srun --overlap -N $n --ntasks-per-node=1 awk '/MemAvailable/{printf "%.1f GB\n", $2/1048576}' /proc/meminfo 2>/dev/null | paste -sd' ' -)"
+    else echo "does not start: $(grep -hiE "killed|failed to|cannot|oom|assert" $D/s.log | tail -n 1 | cut -c1-120)"; fi
+    stop_srun $P; [ $ok = 1 ] && [ -s $D/r ] && grep -q predicted_per_second $D/r; local rc=$?; rm -f $D/r; return $rc; }
+  up() { local lab=$1 m=$2 n=$3 cut=$4; shift 4; for c in "$@"; do try $lab $m $n $cut $c || break; done; }   # lengths rising, stop at the first that fails
+  case $PART in
+    ctxA) up Qwen4 $Q 1 - 196608 229376 262144; up Muse $U_ 1 - 393216 524288 655360 786432 1048576 ;;
+    ctxB) up Qwen4 $Q 2 20 786432 917504 1048576; up Muse $U_ 2 26 1048576; up Mistral $Z 2 21 65536 98304 131072 196608 ;;
+    ctxC) up Qwen4 $Q 3 13,27 1048576; up Muse $U_ 3 17,34 1048576; up Mistral $Z 3 15,28 524288 786432 917504 1048576 ;;
+    ctxD) up Qwen4 $Q 4 10,21,32 1048576; up Muse $U_ 4 13,26,39 1048576; up Mistral $Z 4 10,20,30 1048576 ;;
+  esac; rm -rf $D ;;
 muA|muB|muC)
   # Muse Glimmer 1.5 30B as a pipeline on 2, 3 and 4 nodes (asked for by the user; one node: prefill 238 .. 158 tok/s at 0.5k .. 32k, decode 36 .. 26, with drafts 47 on code): prompt and decode by length
   # without drafts; then what deep drafts would give: drafts from the run without them, right with probability 0.5 / 0.7 / 0.9 (DFlash-2 on Muse: 0.7 on the ten prompts), 1, 3, 6 or 12
