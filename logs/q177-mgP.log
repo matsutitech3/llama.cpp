@@ -1,0 +1,107 @@
+== node fx30.cloud.r-ccs.riken.jp part mgP commit 0cff9d951 Adaptive drafts, second version from measured costs; prompt cache: the
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx30-root xfs, free 433G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:41:02 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1212484 s ago)
+== stage: untimed load took 44 s
+   adaptive-7               C code          45.76 tok/s,  504 drafted,  50% accepted
+   adaptive-7               Python code     42.67 tok/s,  497 drafted,  49% accepted
+   adaptive-7               Python, t=0.7   41.13 tok/s,  452 drafted,  50% accepted
+   adaptive-7               edit            57.98 tok/s,  381 drafted,  76% accepted
+   adaptive-7               code + text     45.02 tok/s,  415 drafted,  56% accepted
+   adaptive-7               prose           32.91 tok/s,  351 drafted,  42% accepted
+   adaptive-7               all code        45.85 tok/s
+      143 rounds with a draft (3.5 tokens each), 4 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 29.9 ms, drafter 10.4 ms, verify 29.9 ms + 2.19 per token
+      154 rounds with a draft (3.2 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.7 ms, drafter 10.4 ms, verify 31.7 ms + 1.98 per token
+      172 rounds with a draft (2.6 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.4 ms, drafter 10.3 ms, verify 31.4 ms + 2.17 per token
+      108 rounds with a draft (3.5 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.1 ms, drafter 10.9 ms, verify 31.1 ms + 2.57 per token
+      164 rounds with a draft (2.5 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 29.6 ms, drafter 10.4 ms, verify 29.6 ms + 1.92 per token
+   adaptive-11              C code          46.28 tok/s,  510 drafted,  50% accepted
+   adaptive-11              Python code     40.12 tok/s,  358 drafted,  53% accepted
+   adaptive-11              Python, t=0.7   43.80 tok/s,  490 drafted,  50% accepted
+   adaptive-11              edit            72.34 tok/s,  396 drafted,  82% accepted
+   adaptive-11              code + text     44.12 tok/s,  489 drafted,  49% accepted
+   adaptive-11              prose           33.59 tok/s,   49 drafted,  92% accepted
+   adaptive-11              all code        47.23 tok/s
+      137 rounds with a draft (3.7 tokens each), 4 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 29.9 ms, drafter 12.9 ms, verify 29.9 ms + 2.57 per token
+      149 rounds with a draft (2.4 tokens each), 50 without, 8 silent guesses, stopped 1 times, started again 1 times; plain round 30.3 ms, drafter 12.9 ms, verify 30.3 ms + 2.69 per token
+      151 rounds with a draft (3.2 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 30.8 ms, drafter 12.9 ms, verify 30.8 ms + 2.60 per token
+      75 rounds with a draft (5.3 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.4 ms, drafter 14.0 ms, verify 31.4 ms + 2.97 per token
+      155 rounds with a draft (3.2 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 30.8 ms, drafter 12.9 ms, verify 30.8 ms + 2.73 per token
+   adaptive-15              C code          35.51 tok/s,  247 drafted,  44% accepted
+   adaptive-15              Python code     35.30 tok/s,  163 drafted,  66% accepted
+   adaptive-15              Python, t=0.7   40.32 tok/s,  536 drafted,  51% accepted
+   adaptive-15              edit            64.26 tok/s,  421 drafted,  81% accepted
+   adaptive-15              code + text     42.93 tok/s,  503 drafted,  55% accepted
+   adaptive-15              prose           31.97 tok/s,  293 drafted,  50% accepted
+   adaptive-15              all code        41.62 tok/s
+      60 rounds with a draft (4.1 tokens each), 220 without, 10 silent guesses, stopped 1 times, started again 1 times; plain round 29.4 ms, drafter 19.6 ms, verify 29.4 ms + 4.88 per token
+      89 rounds with a draft (1.8 tokens each), 197 without, 6 silent guesses, stopped 1 times, started again 1 times; plain round 30.2 ms, drafter 19.5 ms, verify 30.2 ms + 4.88 per token
+      126 rounds with a draft (4.3 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 32.0 ms, drafter 19.7 ms, verify 32.0 ms + 4.72 per token
+      59 rounds with a draft (7.1 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 33.2 ms, drafter 21.9 ms, verify 33.2 ms + 6.04 per token
+      122 rounds with a draft (4.1 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 30.3 ms, drafter 19.6 ms, verify 30.3 ms + 5.05 per token
+   always-7                 C code          45.90 tok/s,  811 drafted,  35% accepted
+   always-7                 Python code     41.39 tok/s,  898 drafted,  30% accepted
+   always-7                 Python, t=0.7   45.62 tok/s,  808 drafted,  35% accepted
+   always-7                 edit            76.54 tok/s,  448 drafted,  75% accepted
+   always-7                 code + text     51.62 tok/s,  712 drafted,  41% accepted
+   always-7                 prose           30.68 tok/s, 1199 drafted,  19% accepted
+   always-7                 all code        49.85 tok/s
+   adaptive-7               C code          45.89 tok/s,  536 drafted,  48% accepted
+   adaptive-7               Python code     43.45 tok/s,  516 drafted,  48% accepted
+   adaptive-7               Python, t=0.7   41.79 tok/s,  475 drafted,  49% accepted
+   adaptive-7               edit            58.56 tok/s,  362 drafted,  80% accepted
+   adaptive-7               code + text     44.88 tok/s,  415 drafted,  56% accepted
+   adaptive-7               prose           32.78 tok/s,  352 drafted,  42% accepted
+   adaptive-7               all code        46.26 tok/s
+      137 rounds with a draft (3.9 tokens each), 4 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.0 ms, drafter 10.4 ms, verify 31.0 ms + 1.94 per token
+      149 rounds with a draft (3.5 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.7 ms, drafter 10.4 ms, verify 31.7 ms + 2.08 per token
+      166 rounds with a draft (2.9 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.5 ms, drafter 10.5 ms, verify 31.5 ms + 2.10 per token
+      110 rounds with a draft (3.3 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.3 ms, drafter 10.9 ms, verify 31.3 ms + 2.57 per token
+      164 rounds with a draft (2.5 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 29.8 ms, drafter 10.4 ms, verify 29.8 ms + 1.90 per token
+   adaptive-11              C code          44.19 tok/s,  546 drafted,  46% accepted
+   adaptive-11              Python code     35.24 tok/s,  197 drafted,  47% accepted
+   adaptive-11              Python, t=0.7   36.97 tok/s,  317 drafted,  50% accepted
+   adaptive-11              edit            69.87 tok/s,  373 drafted,  84% accepted
+   adaptive-11              code + text     44.10 tok/s,  460 drafted,  52% accepted
+   adaptive-11              prose           33.44 tok/s,   68 drafted,  76% accepted
+   adaptive-11              all code        43.46 tok/s
+      145 rounds with a draft (3.8 tokens each), 4 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 29.8 ms, drafter 13.0 ms, verify 29.8 ms + 2.53 per token
+      109 rounds with a draft (1.8 tokens each), 188 without, 8 silent guesses, stopped 1 times, started again 1 times; plain round 30.5 ms, drafter 13.0 ms, verify 30.5 ms + 2.72 per token
+      146 rounds with a draft (2.2 tokens each), 90 without, 6 silent guesses, stopped 1 times, started again 1 times; plain round 30.8 ms, drafter 13.0 ms, verify 30.8 ms + 2.79 per token
+      82 rounds with a draft (4.5 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.5 ms, drafter 14.1 ms, verify 31.5 ms + 3.13 per token
+      158 rounds with a draft (2.9 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 30.3 ms, drafter 12.9 ms, verify 30.3 ms + 2.77 per token
+   adaptive-15              C code          36.64 tok/s,  309 drafted,  42% accepted
+   adaptive-15              Python code     35.45 tok/s,  188 drafted,  58% accepted
+   adaptive-15              Python, t=0.7   35.60 tok/s,  341 drafted,  50% accepted
+   adaptive-15              edit            62.29 tok/s,  410 drafted,  81% accepted
+   adaptive-15              code + text     44.53 tok/s,  412 drafted,  66% accepted
+   adaptive-15              prose           31.68 tok/s,  356 drafted,  44% accepted
+   adaptive-15              all code        40.95 tok/s
+      60 rounds with a draft (5.2 tokens each), 202 without, 6 silent guesses, stopped 1 times, started again 1 times; plain round 29.5 ms, drafter 19.5 ms, verify 29.5 ms + 5.07 per token
+      87 rounds with a draft (2.2 tokens each), 194 without, 8 silent guesses, stopped 1 times, started again 1 times; plain round 29.8 ms, drafter 19.8 ms, verify 29.8 ms + 4.90 per token
+      122 rounds with a draft (2.8 tokens each), 99 without, 6 silent guesses, stopped 1 times, started again 1 times; plain round 31.7 ms, drafter 19.7 ms, verify 31.7 ms + 4.62 per token
+      65 rounds with a draft (6.3 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.9 ms, drafter 21.9 ms, verify 31.9 ms + 6.17 per token
+      125 rounds with a draft (3.3 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 30.7 ms, drafter 19.5 ms, verify 30.7 ms + 5.17 per token
+   always-7                 C code          45.91 tok/s,  811 drafted,  35% accepted
+   always-7                 Python code     41.42 tok/s,  898 drafted,  30% accepted
+   always-7                 Python, t=0.7   45.64 tok/s,  808 drafted,  35% accepted
+   always-7                 edit            76.48 tok/s,  448 drafted,  75% accepted
+   always-7                 code + text     51.65 tok/s,  712 drafted,  41% accepted
+   always-7                 prose           30.69 tok/s, 1199 drafted,  19% accepted
+   always-7                 all code        49.86 tok/s
+   ram, launch 1            conversation A, turn 1:     0 tokens from the cache,   890 read, first token after  3.73 s,  44.93 tok/s,  182 drafted,  55% accepted
+   ram, launch 1            conversation B, turn 1:   145 tokens from the cache,  2326 read, first token after  9.48 s,  41.92 tok/s,  217 drafted,  50% accepted
+   ram, launch 1            conversation A, turn 2:   885 tokens from the cache,   182 read, first token after  0.86 s,  52.41 tok/s,  107 drafted,  94% accepted
+   ram, launch 1            conversation B, turn 2:  2630 tokens from the cache,    16 read, first token after  0.27 s,  34.32 tok/s,  105 drafted,  67% accepted
+   ram, launch 1            conversation A, last turn again without the cache:  1067 read, first token after  4.22 s,  52.29 tok/s,  109 drafted,  93% accepted
+      disk_open: prompt cache: SSD tier opened 0 entries (0 tokens, 0 MiB) from earlier launches; removed 0 interrupted writes, 0 damaged files; 0 files of another model or config left alone
+   ram, launch 2            conversation A, turn 3:  1062 tokens from the cache,   179 read, first token after  1.14 s,  43.30 tok/s,  189 drafted,  53% accepted
+   ram, launch 2            conversation B, turn 3:  2805 tokens from the cache,    13 read, first token after  0.26 s,  31.99 tok/s,  119 drafted,  56% accepted
+   ram, launch 2            conversation A, turn 4:  1236 tokens from the cache,   179 read, first token after  0.89 s,  43.23 tok/s,  172 drafted,  56% accepted
+   ram, launch 2            conversation B, turn 4:  2977 tokens from the cache,    14 read, first token after  0.26 s,  38.85 tok/s,  162 drafted,  56% accepted
+   ram, launch 2            conversation A, last turn again without the cache:  1415 read, first token after  5.66 s,  41.04 tok/s,  165 drafted,  55% accepted
+      disk_open: prompt cache: SSD tier opened 2 entries (4031 tokens, 845 MiB) from earlier launches; removed 0 interrupted writes, 0 damaged files; 0 files of another model or config left alone
+      load: slot 0: prompt cache restored 1226 tokens (219.0 MiB) from SSD in 0.20 s
+      load: slot 0: prompt cache restored 2805 tokens (625.9 MiB) from SSD in 0.53 s
+== done
