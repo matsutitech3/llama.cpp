@@ -1,11 +1,12 @@
-time    2026-12-27 09:11:24
+time    2026-12-27 09:17:35
 host    login2
 head    1b5a192
 pipe    a7ad130
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
+    558386 ai-h100l-             oz25-dev PD       0:00                  N/A (PartitionTimeLimit)
     558376      b300             oz25-b28 PD       0:00  2026-12-28T00:01:00 (BeginTime)
-    558385     fx700          sync-verify  R       7:36  2026-12-27T09:03:48 fx[01-02]
+    558385     fx700          sync-verify  R      13:47  2026-12-27T09:03:48 fx[01-02]
 booked job 551660
 booked job 551811
 booked job 551914
