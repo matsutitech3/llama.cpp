@@ -2225,6 +2225,17 @@ for l in sys.stdin:
   bn long -p 16384 -n 0 -r 1; bn long -p 0 -n 64 -d 16384 -r 1; bn long -p 0 -n 64 -d 32768 -r 1
   for v in 1 0; do echo "== test-li, GGML_LI_GEMM=$v"; GGML_LI_GEMM=$v LI_TEST_F16=1 LI_BENCH_F16=1 LI_BENCH_REPS=20 timeout -s KILL 300 $B/test-li 2>&1 | grep -E "LI_BENCH|FAIL|ALL" | cut -c1-150 | sed 's/^/   /'; done
   echo "== test-rmsnorm"; for v in 1 0; do GGML_RMS_SPLIT=$v RMSNORM_BENCH=100 timeout -s KILL 300 $B/test-rmsnorm 2>&1 | grep -E "D=6656 H=1 .*nth=48:|FAIL|ALL" | cut -c1-120 | sed "s/^/   split=$v /"; done ;;
+mgO)
+  # Muse, prefill: the record prefetch is off now where the weights share a scale over 256 (q174: 231 -> 257 tok/s at 2048): 512 .. 16384 tokens, small batches as
+  # drafts have them, perplexity; Qwen4 without it; then where a decode step goes outside the matrix products, at depth 0 and 8192                      ~35 min
+  MG=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] || { echo "no $MG"; exit 0; }; export GGML_SDOT_NUMA_MOVE=1
+  R="-t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100"; mb="$B/bin/llama-bench -m $MG $R -fa 1 -lzm auto -b 1024 -ub 1024"
+  js() { python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for r in 1 2; do for p in 512 4096 16384; do for e in X=default GGML_SDOT_PK_PF=1; do printf "   Muse  %-6s %-18s " $p $e; env $e timeout -s KILL 900 $mb -p $p -n 0 -r $([ $p = 16384 ] && echo 1 || echo 2) -o jsonl 2>/dev/null | js; done; done; done
+  for p in 4 6 8 12 24; do for e in X=default GGML_SDOT_PK_PF=5 GGML_SDOT_PK_PF=0; do printf "   Muse  %-6s %-18s " $p $e; env $e timeout -s KILL 300 $mb -p $p -n 0 -r 20 -o jsonl 2>/dev/null | js; done; done
+  for r in 1 2; do for e in GGML_SDOT_PK_PF=1 GGML_SDOT_PK_PF=0; do printf "   Qwen4 %-6s %-18s " 4096 $e; env $e timeout -s KILL 900 $BENCH -p 4096 -n 0 -r 2 -o jsonl 2>/dev/null | js; done; done
+  for d in 0 8192; do echo "== decode profile at depth $d"
+    GGML_OP_PROF=60 GGML_OP_PROF_SKIP=3 timeout -s KILL 900 $mb -p 0 -n 64 -d $d -r 1 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 45 | cut -c1-135 | sed 's/^/   /'; done ;;
 mgN)
   # Muse with adaptive drafts (the switch of the Snapdragon port: off after a loss of 3 plain tokens, silent guesses while off; and drafts cut by the drafter's own
   # confidence), six prompts, mostly code: none / always 7 / switch / switch + cut, two rounds. Then the context cache with drafts: two conversations that push each

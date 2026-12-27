@@ -553,3 +553,10 @@ written them (now a content sample of its file; files without drafts stay valid)
 
 **q174 qwE** (Qwen4, GGML_SDOT_PK_G256=0 / 1): 512 tokens 679.6, 678.1 / 674.3, 678.2 tok/s, 4096 746.2, 744.0 / 744.3, 745.3; KL divergence 0, same perplexity: its weights have no common
 scale over 256, the kernel is not used. GGML_SDOT_PK_G256 is on by default now (Muse +9-15%).
+
+**q174 mgM** (Muse prefill, 2048 tokens, two rounds, tok/s): default 231.0 / 232.2; weights cut along K at 16 143.6 / 143.0, 32 178.1 / 180.2, 48 189.7 / 191.2, 64 198.3 / 200.0, 104 215.0 /
+214.9: every cut loses, so weights that come from L2 are not what holds the kernel back (gate + up 40.0 ms per call uncut, 58.3 cut at 32). **GGML_SDOT_PK_PF=0 (no prefetch of the
+activation records) 257.2 / 256.7, +11%**; 3: 233.4 / 231.3, 5: 231.7 / 229.8. Batches at 4096 tokens: 512 225.2, 1024 219.9, 2048 220.4. The record prefetch is off by default now with the
+kernel of one float step per 256 weights. **q176 mgO**: all lengths, small batches, Qwen4.
+**p060 dsD16** (DeepSeek, 14 nodes, everything since p059): with drafts 52.8 / 52.8 tok/s (50.1), first round 48.9, without 22.0 / 22.0 (20.3 / 20.9), tokens identical in all rounds; chat 44.2 / 59.3 /
+43.1 / 45.5 (48.2 / 57.5 / 41.7 / 42.3), 6k read at 796 tok/s. p058 - p060 never ended by themselves: srun ignores one SIGINT, 14 nodes sat until the time limit. Fixed (stop_srun).
