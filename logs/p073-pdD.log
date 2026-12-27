@@ -1,0 +1,48 @@
+== node fx05.cloud.r-ccs.riken.jp part pdD commit c2c34f258 Merge /home/claude/fork into a64fx-pipe
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 277G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1168461 s ago)
+== stage: untimed load took 45 s
+   prompts on fx05,fx06,fx07,fx08 (layers from 10,20,30), answers on fx09
+== answers: plain
+   PD   8192 tokens, network      : prefill    5.10 s, save  0.13, move  0.05, load  0.21 s for    60.2 MB; then 1 token(s) read, first after 0.032 s, decode  93.54 tok/s, first token that differs from one node with the same split: none, with the prompt in one go: 43 | one node:   13.69 s,  87.60 tok/s
+   PD  32768 tokens, network      : prefill   16.02 s, save  0.42, move  0.08, load  0.74 s for   187.3 MB; then 1 token(s) read, first after 0.056 s, decode  89.23 tok/s, first token that differs from one node with the same split: none, with the prompt in one go: 29 | one node:   57.60 s,  87.34 tok/s
+   PD  65536 tokens, network      : prefill   30.79 s, save  0.79, move  0.15, load  1.41 s for   356.8 MB; then 1 token(s) read, first after 0.090 s, decode  83.70 tok/s, first token that differs from one node with the same split: none, with the prompt in one go: 104 | one node:  116.83 s,  82.71 tok/s
+   router    long prompt              first token    6.60 s, D read     1 tokens, decode   87.5 tok/s, answer f17b56da
+   router    second turn              first token    0.27 s, D read    18 tokens, decode   88.4 tok/s, answer c0be342b
+   router    short prompt             first token    0.86 s, D read    62 tokens, decode   91.9 tok/s, answer 44fb0084
+   router    long prompt, 2 users     first token    5.44 s, D read     1 tokens, decode    0.0 tok/s, answer 05ab88fb
+   router    the other user meanwhile: 86.0 tok/s, longest pause 0.19 s
+   one node  long prompt              first token   17.47 s, D read 10404 tokens, decode   87.4 tok/s, answer 6767df3e
+   one node  second turn              first token    0.72 s, D read    18 tokens, decode   86.2 tok/s, answer 55f3d759
+   one node  short prompt             first token    0.33 s, D read    49 tokens, decode   94.8 tok/s, answer 76da7756
+   one node  long prompt, 2 users     first token   13.85 s, D read  8990 tokens, decode    0.0 tok/s, answer 05ab88fb
+   one node  the other user meanwhile: 0.9 tok/s, longest pause 1.83 s
+   06:56:40 ready: 2 slots, prompts with 1024 new tokens or more through http://fx05:18091
+   06:56:49 prompt of 10404 tokens through P: waited 0.00 s, read 5.89, saved 0.18, moved 0.07, loaded 0.35 s, 72 MB, slot 0
+   06:56:49 10404 tokens, 10404 of them new, slot 0
+   06:56:51 10549 tokens, 17 of them new, slot 0
+   06:56:53 62 tokens, 62 of them new, slot 1
+   06:56:55 42 tokens, 42 of them new, slot 0
+   06:57:02 prompt of 9003 tokens through P: waited 0.00 s, read 4.75, saved 0.20, moved 0.12, loaded 0.22 s, 64 MB, slot 1
+   06:57:02 9003 tokens, 9003 of them new, slot 1
+/var/spool/slurm/d/job560700/slurm_script: line 191: 2916611 Terminated              python3 $T/pd-router.py 18092 $UP $UD $HD 18095 $L 2> $D/router.log
+   0: TRACE 06:51:50 prompt stage 0 passes 3 tokens 3072 comp 39972.19 max 119219.02 draft 0.00 wait 285.24 max 855.71 send 4.27 major 0 minor 1539 preempted 176 ms 1075
+   0: TRACE 06:51:50 stage 0 busiest (cpu %, seconds, name):  140 199 llama-server; 0.2 421475 tuned; 0.2 155 python3; 0.1 246 slurm_script; 0.0 421488 systemd; 0.0 421488 kthreadd;
+   1: TRACE 06:51:55 prompt stage 1 passes 3 tokens 3072 comp 466.71 max 487.94 draft 6.40 wait 5.51 max 5.55 send 4.37 major 0 minor 3087 preempted 215 ms 1498
+   1: TRACE 06:51:55 stage 1 busiest (cpu %, seconds, name):  331 203 llama-server; 0.2 425361 tuned; 0.0 425374 systemd; 0.0 425374 kthreadd; 0.0 425374 rcu_gp; 0.0 425374 rcu_par_gp;
+   3: TRACE 06:51:55 prompt stage 3 passes 2 tokens 2048 comp 459.03 max 466.40 draft 0.02 wait 26.28 max 38.39 send 0.01 major 0 minor 1321 preempted 91 ms 1051
+   3: TRACE 06:51:55 stage 3 busiest (cpu %, seconds, name):  315 205 llama-server; 0.2 425278 tuned; 0.0 425291 systemd; 0.0 425291 kthreadd; 0.0 425291 rcu_gp; 0.0 425291 rcu_par_gp;
+   1: TRACE 06:51:56 prompt stage 1 passes 2 tokens 2048 comp 511.25 max 524.86 draft 6.39 wait 5.47 max 5.49 send 4.36 major 0 minor 2059 preempted 157 ms 1200
+   0: TRACE 06:51:57 prompt stage 0 passes 2 tokens 2048 comp 576.27 max 594.28 draft 0.00 wait 0.01 max 0.01 send 47.40 major 0 minor 1026 preempted 83 ms 1019
+   3: TRACE 06:51:57 prompt stage 3 passes 2 tokens 2048 comp 500.55 max 508.24 draft 0.02 wait 29.33 max 53.34 send 0.01 major 0 minor 1365 preempted 175 ms 1228
+   1: TRACE 06:51:57 prompt stage 1 passes 2 tokens 2048 comp 556.63 max 562.99 draft 6.41 wait 5.51 max 5.52 send 4.36 major 0 minor 2063 preempted 155 ms 1013
+   2: TRACE 06:51:57 prompt stage 2 passes 2 tokens 2048 comp 461.35 max 468.07 draft 6.36 wait 114.09 max 127.02 send 4.42 major 0 minor 2058 preempted 134 ms 1164
+   2: TRACE 06:51:57 stage 2 busiest (cpu %, seconds, name):  363 206 llama-server; 0.2 425360 tuned; 0.0 425373 systemd; 0.0 425373 kthreadd; 0.0 425373 rcu_gp; 0.0 425373 rcu_par_gp;
+   log: slurmstepd: error: *** STEP 560700.2 ON fx09 CANCELLED AT 2026-12-28T06:59:32 ***
+   log: srun: error: fx09: task 0: Killed
+== done
