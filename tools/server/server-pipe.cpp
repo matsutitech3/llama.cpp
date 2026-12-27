@@ -64,7 +64,7 @@ struct tracer {
     void flush(double t) {
         rusage r; getrusage(RUSAGE_SELF, &r); const double b = ring.tx.t_busy; timespec ts; clock_gettime(CLOCK_REALTIME, &ts); char h[16]; tm lt; strftime(h, sizeof h, "%H:%M:%S", localtime_r(&ts.tv_sec, &lt));
         const bool prompt = tok > 8 * n; const double c = prompt ? comp / tok : comp / n; const bool full = prompt ? tok >= 512 * n : n >= 10; bool say = mode == 1;
-        if (mode == 2 && full) { double & b1 = best[prompt]; say = c > (prompt ? 2.5 : 1.5) * b1 && b1 < 1e29 && cmax < 20000;   // a prompt's later passes take longer by themselves; stage 0 counts the time between requests b1 = std::min(b1, c); }
+        if (mode == 2 && full) { double & b1 = best[prompt]; say = c > (prompt ? 2.5 : 1.5) * b1 && b1 < 1e29 && cmax < 20000;   /* a prompt's later passes take longer by themselves; stage 0 counts the time between requests */ b1 = std::min(b1, c); }
         if (say) fprintf(stderr, "TRACE %s %s stage %d passes %ld tokens %ld comp %.2f max %.2f draft %.2f wait %.2f max %.2f send %.2f major %ld minor %ld preempted %ld ms %.0f\n", h, tok > 8 * n ? "prompt" : "decode", cfg().s, n, tok, comp / n, cmax, draft / n, wait / n, wmax, (b - sent) / n,
                 r.ru_majflt - ru.ru_majflt, r.ru_minflt - ru.ru_minflt, r.ru_nivcsw - ru.ru_nivcsw, t - t0);
         if (say && mode == 2 && t - t_ps > 30000) {
