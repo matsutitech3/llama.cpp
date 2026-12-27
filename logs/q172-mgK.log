@@ -1,0 +1,64 @@
+== node fx01.cloud.r-ccs.riken.jp part mgK commit bdd5adc9b mgL: Muse with drafts on today's kernels; q173
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx01-root xfs, free 279G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-20_02:55:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_23:27:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_09:07:56 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-100001e1-770a8b080-6b216009-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1175187 s ago)
+== stage: untimed load took 43 s
+   GGML_RA=0     37.85 tok/s
+   GGML_RA=4     37.28 tok/s
+   GGML_RA=8     37.80 tok/s
+   GGML_RA=16    37.02 tok/s
+   GGML_RA=32    37.44 tok/s
+   GGML_RA=64    36.53 tok/s
+   GGML_RA=128   35.70 tok/s
+   GGML_RA=192   33.68 tok/s
+   GGML_RA=256   29.82 tok/s
+   GGML_RA=384   24.59 tok/s
+   GGML_RA=0     38.18 tok/s
+   GGML_RA=4     37.67 tok/s
+   GGML_RA=8     37.87 tok/s
+   GGML_RA=16    37.63 tok/s
+   GGML_RA=32    37.51 tok/s
+   GGML_RA=64    36.73 tok/s
+   GGML_RA=128   35.50 tok/s
+   GGML_RA=192   33.80 tok/s
+   GGML_RA=256   29.68 tok/s
+   GGML_RA=384   24.54 tok/s
+== decode profile GGML_RA=0
+   
+   === GGML_OP_PROF (thread 0): compute 1290.2 ms, barrier-wait 125.1 ms ===
+   === per decode graph: wall in ggml_graph_compute 27011 us, host gap between graphs 224 us (57 graphs) ===
+   === per decode graph wall: min 26748  p50 27000  p90 27201  max 27434 us ===
+   op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+   MUL_MAT[q4_g64 K=6656 M=19968 T=1,tg]                                              534.3      21.7    2964     187.6   1.42     399
+   MUL_MAT[q4_g64 K=19968 M=6656 T=1,tg]                                              273.2      13.1    2964      96.6   2.75     774
+   MUL_MAT[q4_g64 K=6656 M=4096 T=1,tg]                                               136.4      13.7    5928      25.3   2.15     606
+   FLASH_ATTN_EXT[D=128 H=32 Hkv=2 Nq=1 Nkv=256 k=f16,pp]                              91.8       4.4    2964      32.5   0.13       8
+   MUL_MAT[q4_g64 K=4096 M=6656 T=1,tg]                                                76.6       8.6    2964      28.7   1.90     534
+   RMS_NORM[f32 ne=6656x1x1x1,tg]                                                      29.1      26.1   11970       4.6   0.00      12
+   MUL_MAT[q4_g64 K=6656 M=202048 T=1,tg]                                              50.4       1.8      57     914.7   2.94     827
+   MUL_MAT[q4_g64 K=6656 M=256 T=1,tg]                                                 29.1       7.8    5928       6.2   0.55     154
+   ADD[f32 ne=6656x1x1x1,tg]                                                           28.8       5.7    5928       5.8   0.00      14
+   ROPE[f32,pp]                                                                         8.3       8.2    4446       3.7   0.00       5
+   SET_ROWS[f32,pp]                                                                     9.6       3.5    5928       2.2   0.00     119
+== decode profile GGML_RA=64
+   
+   === GGML_OP_PROF (thread 0): compute 1323.2 ms, barrier-wait 137.4 ms ===
+   === per decode graph: wall in ggml_graph_compute 27817 us, host gap between graphs 196 us (57 graphs) ===
+   === per decode graph wall: min 27568  p50 27806  p90 27971  max 28472 us ===
+   op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+   MUL_MAT[q4_g64 K=6656 M=19968 T=1,tg]                                              521.8      26.9    2964     185.1   1.44     404
+   MUL_MAT[q4_g64 K=19968 M=6656 T=1,tg]                                              280.8      15.3    2964      99.9   2.66     748
+   MUL_MAT[q4_g64 K=6656 M=4096 T=1,tg]                                               146.9      16.8    5928      27.6   1.97     555
+   MUL_MAT[q4_g64 K=4096 M=6656 T=1,tg]                                               101.7      15.9    2964      39.7   1.37     386
+   FLASH_ATTN_EXT[D=128 H=32 Hkv=2 Nq=1 Nkv=256 k=f16,pp]                              91.7       5.1    2964      32.7   0.13       8
+   MUL_MAT[q4_g64 K=6656 M=202048 T=1,tg]                                              52.4       1.6      57     946.3   2.84     799
+   RMS_NORM[f32 ne=6656x1x1x1,tg]                                                      27.4      24.3   11970       4.3   0.00      12
+   MUL_MAT[q4_g64 K=6656 M=256 T=1,tg]                                                 34.2       7.8    5928       7.1   0.48     135
+   ADD[f32 ne=6656x1x1x1,tg]                                                           26.9       5.2    5928       5.4   0.00      15
+   ROPE[f32,pp]                                                                         8.5       7.3    4446       3.5   0.00       5
+   SET_ROWS[f32,pp]                                                                     9.1       2.9    5928       2.0   0.00     130
+== done
