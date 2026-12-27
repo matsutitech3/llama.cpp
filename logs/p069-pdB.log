@@ -1,0 +1,28 @@
+== node fx13.cloud.r-ccs.riken.jp part pdB commit aca950236 Merge /home/claude/fork into a64fx-pipe
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx13-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-23_09:27:42 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 407060 s ago)
+== stage: untimed load took 42 s
+   prefill on fx13, decode on fx14
+   link lo: 65536
+   link eno1: 1500
+   link ib0: 2044
+   files over InfiniBand
+Traceback (most recent call last):
+  File "a64fx/tools/pd-test.py", line 56, in <module>
+    size, t = remote(ids, 0, how); pre = t[0] if how == "network" else pre; b = gen(D, ids, N, 0); tb = b["timings"]
+  File "a64fx/tools/pd-test.py", line 46, in remote
+    if how == "network": send("pd.bin")
+  File "a64fx/tools/pd-test.py", line 29, in send
+    p = os.path.join(dir_, name); c = socket.create_connection((host, int(port))); h = { "name": name, "size": os.path.getsize(p) }
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+OSError: [Errno 113] No route to host
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+OSError: [Errno 113] No route to host
+   STALL one server : a prompt of 32768 tokens takes 51.7 s to its first token; meanwhile the other user gets 0.7 tok/s (52.4 over the whole answer), longest pause 1.88 s
+== done
