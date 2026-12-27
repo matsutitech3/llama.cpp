@@ -615,3 +615,7 @@ edit 2k 33.8 / 55.5 / 57.0, 8k 31.8 / 58.7 / 59.0, 32k 26.0 / 35.9 / 38.4; prose
 (plain 32 -> 40), the drafter 13 -> 16 ms. An earlier stop (LOSS_OFF 4 .. 12) changes nothing in the replay. Prefill 238 (650 tokens) .. 158 tok/s (33k: 209 s).
 **p062 dsM8** (Mistral on 2 nodes, nine prompts): MTP fits with 21 or 22 layers on the first node, but both nodes hold 24 - 27 GB and speeds jump: none 26.0 - 44.1 (median 43.4), MTP 36.9 - 60.0 (47.0, cut 21),
 22.2 - 60.8 (45.6, cut 22); the server fell to 2.8 tok/s for four prompts. 2 nodes are too tight: 3 nodes next.
+**q182 mgX** (Muse, passes of 8 / 9 / 10 / 12 / 13 / 16 / 24 tokens, ms): 55.5 / 57 / 59 / 64 / 82 / 95 / 114 with the defaults; every other shape (TG 6, 8, 10, RT 1, KC 16 - 64) is slower: defaults stay.
+**mgY**: code, rule-11 48.0 / 47.0, rule-15 42.3, always-15 28.1 tok/s (none 36.5): 11 stays. DFlash-2's token i is right in 0.71 0.64 0.70 0.68 0.75 .. of the cases where the ones before are (1043 rounds).
+**Muse as a pipeline** (asked for by the user): the graph runs a range of layers (each stage needs window and full attention layers), exact on a tiny model (2 stages), drafts 12 deep taken back without errors
+(no recurrent state). **p064** muA, muB, muC: 2, 3, 4 nodes, speeds by length, simulated drafts right with 0.5 / 0.7 / 0.9, server. The DFlash-2 drafter in the pipeline (its layer inputs must travel) comes next.
