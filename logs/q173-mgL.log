@@ -1,0 +1,25 @@
+== node fx00.cloud.r-ccs.riken.jp part mgL commit bdd5adc9b mgL: Muse with drafts on today's kernels; q173
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 269G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1204630 s ago)
+== stage: untimed load took 42 s
+   no drafts              code   prompt   174 at  194.9 tok/s,  400 tokens at  36.95 tok/s
+   no drafts              prose  prompt   177 at  195.9 tok/s,  400 tokens at  36.93 tok/s
+   no drafts              edit   prompt   902 at  211.8 tok/s,  400 tokens at  35.68 tok/s
+   up to 7, pause=0       code   prompt   174 at  188.1 tok/s,  400 tokens at  44.04 tok/s; drafts 811, accepted 35%; text differs from char 302 of 1709
+   up to 7, pause=0       prose  prompt   177 at  192.2 tok/s,  400 tokens at  31.13 tok/s; drafts 1140, accepted 21%; text differs from char 570 of 1739
+   up to 7, pause=0       edit   prompt   902 at  208.6 tok/s,  400 tokens at  66.85 tok/s; drafts 495, accepted 66%; text differs from char 523 of 1576
+   up to 7, pause=1       code   prompt   174 at  187.7 tok/s,  400 tokens at  42.63 tok/s; drafts 583, accepted 37%; text differs from char 302 of 1709
+   up to 7, pause=1       prose  prompt   177 at  191.8 tok/s,  400 tokens at  35.28 tok/s; drafts 329, accepted 26%; text differs from char 421 of 1739
+   up to 7, pause=1       edit   prompt   902 at  208.4 tok/s,  400 tokens at  66.94 tok/s; drafts 495, accepted 66%; text differs from char 523 of 1576
+   up to 11, pause=0      code   prompt   174 at  188.4 tok/s,  400 tokens at  36.39 tok/s; drafts 1233, accepted 23%; text differs from char 302 of 1709
+   up to 11, pause=0      prose  prompt   177 at  192.7 tok/s,  400 tokens at  22.50 tok/s; drafts 1982, accepted 11%; text differs from char 421 of 1739
+   up to 11, pause=0      edit   prompt   902 at  208.7 tok/s,  400 tokens at  66.46 tok/s; drafts 617, accepted 55%; text differs from char 523 of 1576
+   up to 11, pause=1      code   prompt   174 at  188.5 tok/s,  400 tokens at  36.56 tok/s; drafts 496, accepted 25%; text differs from char 1085 of 1709
+   up to 11, pause=1      prose  prompt   177 at  192.7 tok/s,  400 tokens at  34.82 tok/s; drafts 473, accepted 21%; text differs from char 1361 of 1739
+   up to 11, pause=1      edit   prompt   902 at  209.2 tok/s,  400 tokens at  53.27 tok/s; drafts 481, accepted 54%; text differs from char 554 of 1576
+== done
