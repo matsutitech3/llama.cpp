@@ -2236,6 +2236,13 @@ mgO)
   for r in 1 2; do for e in GGML_SDOT_PK_PF=1 GGML_SDOT_PK_PF=0; do printf "   Qwen4 %-6s %-18s " 4096 $e; env $e timeout -s KILL 900 $BENCH -p 4096 -n 0 -r 2 -o jsonl 2>/dev/null | js; done; done
   for d in 0 8192; do echo "== decode profile at depth $d"
     GGML_OP_PROF=60 GGML_OP_PROF_SKIP=3 timeout -s KILL 900 $mb -p 0 -n 64 -d $d -r 1 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 45 | cut -c1-135 | sed 's/^/   /'; done ;;
+qwK)
+  # Qwen4, why a pass of 2 tokens takes 22 ms where one takes 10 and each further one adds ~4 (q183 qwJ: 22.0 / 25.5 / 30 ms for 2 / 3 / 4): op profile of passes of 1 .. 4 tokens, on an empty context and at 8k.
+  # Were it 10 + 4 per token, MTP would pay                                                                                                                                 ~15 min
+  export GGML_SDOT_NUMA_MOVE=1
+  for d in 0 8192; do for T in 1 2 3 4; do [ $d = 8192 ] && [ $T -gt 2 ] && continue; echo "== passes of $T at depth $d"
+    GGML_OP_PROF=40 GGML_OP_PROF_SKIP=6 timeout -s KILL 400 $BENCH -p $T -n 0 -d $d -r 40 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 44 | cut -c1-150 | sed 's/^/   /'; done; done
+  echo "== one token as decode"; GGML_OP_PROF=40 GGML_OP_PROF_SKIP=6 timeout -s KILL 400 $BENCH -p 0 -n 40 -r 1 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 44 | cut -c1-150 | sed 's/^/   /' ;;
 qwF|qwG|qwH|mgU|qwI|qwJ)
   # qwI: ten prompts again after q181: the rule let no draft of fewer than 4 tokens through, so none of the MTP ones; now it does. The head's confidence is honest (0.9 and up: 96% right):
   # drafts of up to 3 that stop below 0.7 / 0.8 (--spec-draft-p-min; replay of q181's rounds: 103 against 93 always and 96 - 99 without), always and with the switch, two rounds   ~35 min

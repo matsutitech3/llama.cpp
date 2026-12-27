@@ -629,3 +629,14 @@ all MTP 59 - 77; edit none 95.2 / 90.5, rule-3 104.5 / 105.5. The replay (103) w
 **p065** (longest context, cache locked, not filled; memory left on the fullest node): one node Qwen4 196608 (1.4 GB), 229376 (0.7), 262144 answers with 0.0 left; Muse 524288 (3.6), 655360 (1.7), 786432 0.0, 1048576 killed.
 3 nodes Qwen4 and Muse 1048576, Mistral 786432 (1.1), 917504 0.0, 1048576 killed. 4 nodes: all three 1048576 (8.8 / 13.5 / 3.2 GB left); Mistral slows to 30.9 tok/s with a cache that long.
 **p066** muD, muE, muF: Muse with its real DFlash-2 drafter in the pipeline on 4, 3, 2 nodes.
+
+## p066, q183 qwJ, p067 (2026-12-28, 01:10)
+
+Muse with its real DFlash-2 drafter in the pipeline (W in flight, B block, K left when a new block is drafted), tok/s, all code / edit / prose; one node with drafts 47 - 48 / 80 / 34, none 36.5:
+4 nodes none 35.3; 3:7:2 49.5 / 68.6 / 39.6; 3:11:2 47.6 / 69.8 / 37.2; 3:7:1 49.6 / 68.7 / 39.6; 3:5:2 49.1 / 65.9 / 40.5; 4:7:3 45.3 / 65.7 / 35.1.
+3 nodes none 35.7; 2:7:1 46.5 / 62.3 / 38.1; 2:11:1 44.7 / 61.6 / 35.6; 3:7:2 41.8 / 57.4 / 33.4.
+2 nodes none 36.0; 1:7:0 43.0 / 51.7 / 36.8; 1:4:0 43.1 / 49.7 / 37.4; 2:7:1 36.8 / 48.6 / 30.2.
+-> W = stages - 1 is the default for DFlash-2 drafters, B 7. Far below the simulated drafts (70 / 58 / 53 with 70% right, no drafter's time): the drafter ran once for every checked token to take in its
+context rows, on the last stage. Those rows now wait for the next draft (tiny model: same tokens, 132 of 132 blocks the same). p068: with that, and fewer layers on the last stage.
+Qwen4 passes (qwJ, cut off by the time limit): 1 token 10.0 ms, 2 / 3 / 4 tokens 22.0 / 25.5 / 30 ms; at 8k 10.8 and 27.3 / 31.7 / 36.5. The step from 1 to 2 tokens is what makes MTP lose: q184 qwK profiles it.
+p067 pdA failed (the nodes' Python 3.6 has no socket.create_server), fixed; one server only: while a 32k prompt is read (52 s) another user's answer runs at 0.7 tok/s.

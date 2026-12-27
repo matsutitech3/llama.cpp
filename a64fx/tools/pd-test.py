@@ -9,7 +9,7 @@ def post(u, b, stream=False):
     return r if stream else json.load(r)
 mode = sys.argv[1]
 if mode == "recv":   # one request per connection: a JSON line, then the bytes; or a file of the shared folder to copy
-    s = socket.create_server(("", int(sys.argv[2]))); d = sys.argv[3]; ok = { a[4][0] for a in socket.getaddrinfo(sys.argv[4], None) }
+    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("", int(sys.argv[2]))); s.listen(4); d = sys.argv[3]; ok = { a[4][0] for a in socket.getaddrinfo(sys.argv[4], None) }
     while True:
         c, a = s.accept()
         if a[0] not in ok: c.close(); print("refused", a[0], flush=True); continue
