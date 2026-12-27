@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <deque>
 #include <cstring>
 #include <fstream>
 #include <iomanip>
@@ -214,8 +215,9 @@ struct common_speculative_impl {
 
     virtual void draft(common_speculative_draft_params_vec & dparams) = 0;
 
-    // drafts are paused: a drafter may put off its catch-up decode of single tokens, flush() decodes what is left
+    // defer: drafts are paused. flush() decodes the tokens that a drafter has put off
     bool defer = false;
+    int  peek_every = 24;   // check guesses once per this many tokens while paused
     virtual void flush(llama_seq_id /*seq_id*/) {}
 
     // guesses checked against the text while drafts are paused (see common_speculative_adapt), since the last call
@@ -2035,45 +2037,114 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
     int32_t n_batch_tgt = 0;
     std::vector<int32_t> verify_row0; // [n_seq] device row of the first verify row, see verify_h_rows
 
-    // tokens whose catch-up decode was put off while drafts are paused, with the target row each one is paired with
-    // decoded together: one small batch costs about as much as two single tokens
-    static constexpr size_t N_LATE = 24;
+    // lazy catch-up: process() only keeps the tokens, each with the target row it is paired with, and the drafter decodes them
+    // together when it drafts, so rejected tokens and the start of a long prompt cost nothing. At most n_keep tokens are kept:
+    // the drafter then starts from the last n_keep, the target rows still carry the whole text.
+    // LLAMA_MTP_PREFILL=n sets n_keep, 0 decodes everything at once as before.
+    bool   lazy   = false;
+    size_t n_keep = 1024;
     struct late_token { llama_token id; llama_pos pos; std::vector<float> h; };
-    std::vector<std::vector<late_token>> late;
+    std::vector<std::deque<late_token>> late;
+    std::vector<int> n_since;   // [n_seq] generated tokens since the last flush
 
-    // the last rows of a full batch also predict: their next tokens are known, so this samples the drafter without a draft
+    // the last rows of a flush also predict: their next tokens are known, so this samples the drafter without a draft
     common_sampler_ptr smpl_peek;
+
+    // makes the drafter's memory end right before the first kept token
+    void late_align(llama_seq_id seq_id) {
+        auto * mem = llama_get_memory(params.ctx_dft);
+        const llama_pos p0 = late[seq_id].front().pos;
+        if (llama_memory_seq_pos_max(mem, seq_id) >= p0) {
+            llama_memory_seq_rm(mem, seq_id, p0, -1);
+        }
+        if (llama_memory_seq_pos_max(mem, seq_id) + 1 != p0) {
+            llama_memory_seq_rm(mem, seq_id, -1, -1);
+        }
+    }
+
+    void late_add(llama_seq_id seq_id, size_t i, bool output) {
+        const auto & t = late[seq_id][i];
+        const int32_t idx = batch.add(t.id, t.pos, seq_id, output);
+        batch.set_embd_state(idx, { t.h.data(), 1, (size_t) n_embd });
+    }
 
     void flush(llama_seq_id seq_id) override { flush(seq_id, false); }
 
     void flush(llama_seq_id seq_id, bool peek) {
         auto & q = late[seq_id];
+        n_since[seq_id] = 0;
         if (q.empty()) {
             return;
         }
         auto * ctx_dft = this->params.ctx_dft;
-        if (llama_memory_seq_pos_max(llama_get_memory(ctx_dft), seq_id) + 1 == q[0].pos) {
+        late_align(seq_id);
+
+        const size_t n       = q.size();
+        const size_t n_batch = llama_n_batch(ctx_dft);
+        const size_t i_peek  = peek && n > N_PEEK ? n - 1 - N_PEEK : n;
+        for (size_t i0 = 0; i0 < n; ) {
+            // the predicting rows stay in one batch
+            const size_t i1 = i0 < i_peek && i_peek < n && n - i0 > n_batch ? std::min(i0 + n_batch, i_peek) : std::min(i0 + n_batch, n);
             batch.clear();
-            const size_t i_peek = peek && q.size() > N_PEEK ? q.size() - 1 - N_PEEK : q.size();
-            for (size_t i = 0; i < q.size(); ++i) {
-                const auto & t = q[i];
-                const int32_t idx = batch.add(t.id, t.pos, seq_id, i >= i_peek && i + 1 < q.size());
-                batch.set_embd_state(idx, { t.h.data(), 1, (size_t) n_embd });
+            for (size_t i = i0; i < i1; ++i) {
+                late_add(seq_id, i, i >= i_peek && i + 1 < n);
             }
             const int32_t rc = llama_process(ctx_dft, LLAMA_PROCESS_TYPE_DECODE, batch.get());
             if (rc != 0) {
-                SPC_ERR("late catch-up of %zu tokens failed rc=%d (pos=%d)\n", q.size(), (int) rc, (int) q[0].pos);
+                SPC_ERR("late catch-up of %zu tokens failed rc=%d (pos=%d)\n", i1 - i0, (int) rc, (int) q[i0].pos);
+                break;
             }
-            for (size_t i = i_peek; rc == 0 && i + 1 < q.size(); ++i) {
+            for (size_t i = std::max(i0, i_peek); i < i1 && i + 1 < n; ++i) {
                 common_sampler_reset(smpl_peek.get());
-                common_sampler_sample(smpl_peek.get(), ctx_dft, (int) i, true);
-                SPC_DBG(" - peek seq_id %d, after pos %d: %d, text %d\n", seq_id, (int) q[i].pos,
-                        common_sampler_get_candidates(smpl_peek.get(), true)->data[0].id, q[i + 1].id);
+                common_sampler_sample(smpl_peek.get(), ctx_dft, (int) (i - i0), true);
+                const llama_token guess = common_sampler_get_candidates(smpl_peek.get(), true)->data[0].id;
+                SPC_DBG(" - peek seq_id %d, after pos %d: %d, text %d\n", seq_id, (int) q[i].pos, guess, q[i + 1].id);
                 n_peek++;
-                n_peek_hit += common_sampler_get_candidates(smpl_peek.get(), true)->data[0].id == q[i + 1].id;
+                n_peek_hit += guess == q[i + 1].id;
             }
+            i0 = i1;
         }
         q.clear();
+    }
+
+    // process() for the lazy catch-up, false if the batch has to be decoded now
+    bool keep(const common_batch & batch_in) {
+        const int n_tokens = batch_in.size();
+        for (int k = 0; k < n_tokens; ++k) {
+            if (batch_in.tokens[k].id == LLAMA_TOKEN_NULL) {
+                return false;
+            }
+        }
+        const float * h_tgt = llama_get_embeddings_nextn(params.ctx_tgt);
+        for (llama_seq_id seq_id = 0; seq_id < (llama_seq_id) n_seq; ++seq_id) {
+            if (i_batch_beg[seq_id] < 0) {
+                continue;
+            }
+            auto & q = late[seq_id];
+            const llama_pos p0 = batch_in.tokens[i_batch_beg[seq_id]].pos[0];
+            const llama_pos p1 = batch_in.tokens[i_batch_end[seq_id]].pos[0];
+            while (!q.empty() && q.back().pos >= p0) {
+                q.pop_back();   // the target went back
+            }
+            if (!q.empty() && q.back().pos + 1 != p0) {
+                q.clear();
+            }
+            for (int k = i_batch_beg[seq_id]; k <= i_batch_end[seq_id]; ++k) {
+                const auto & t = batch_in.tokens[k];
+                if (t.seq_id != seq_id || t.pos[0] + (llama_pos) n_keep <= p1) {
+                    continue;
+                }
+                const float * h = k == i_batch_beg[seq_id] ? pending_h[seq_id].data() : h_tgt + (size_t) (k - 1) * n_embd;
+                q.push_back({ t.id, t.pos[0], std::vector<float>(h, h + n_embd) });
+            }
+            while (q.size() > n_keep) {
+                q.pop_front();
+            }
+            if (i_batch_beg[seq_id] == i_batch_end[seq_id] && ++n_since[seq_id] >= peek_every && defer) {
+                flush(seq_id, true);
+            }
+        }
+        return true;
     }
 
     common_speculative_impl_draft_mtp(const common_params_speculative & params, uint32_t n_seq)
@@ -2149,7 +2220,8 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
         this->n_max = this->params.n_max;
 
         pending_h.assign(n_seq, std::vector<float>(n_embd, 0.0f));
-        late.assign(n_seq, {});
+        late.resize(n_seq);
+        n_since.assign(n_seq, 0);
 
         i_last.assign(n_seq, -1);
         i_batch_beg.assign(n_seq, -1);
@@ -2169,7 +2241,12 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
                 llama_set_embeddings_nextn_dev(ctx_tgt, false);
             }
         }
-        SPC_TRC("- target h rows on the device: %s\n", dev_rows ? "yes" : "no");
+        if (const char * e = getenv("LLAMA_MTP_PREFILL")) {
+            n_keep = (size_t) std::max(0, atoi(e));
+        }
+        lazy = n_keep > 0 && !is_mem_shared && !chain_heads && !dev_rows && common_context_can_seq_rm(ctx_dft) == COMMON_CONTEXT_SEQ_RM_TYPE_PART;
+        n_keep = std::max(n_keep, (size_t) 64);
+        SPC_TRC("- target h rows on the device: %s, lazy catch-up: %s\n", dev_rows ? "yes" : "no", lazy ? "yes" : "no");
     }
 
     ~common_speculative_impl_draft_mtp() override {
@@ -2202,7 +2279,7 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
         auto * ctx_dft = this->params.ctx_dft;
         const llama_pos pos_max = llama_memory_seq_pos_max(llama_get_memory(ctx_dft), seq_id);
 
-        if (pos_max < N - 1 && !is_mem_shared) {
+        if (pos_max < N - 1 && !is_mem_shared && late[seq_id].empty()) {
             SPC_WRN("ctx_dft pos_max=%d < N-1=%d - "
                     "process() hook may not have run on every prefill ubatch "
                     "(need_embd / output flag on every prompt position?). "
@@ -2242,24 +2319,10 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
 
         const size_t row_bytes = (size_t) n_embd * sizeof(float);
 
-        bool put_off = false;
-        if (!is_mem_shared) {
-            for (llama_seq_id seq_id = 0; seq_id < (llama_seq_id) n_seq; ++seq_id) {
-                if (i_batch_beg[seq_id] < 0) {
-                    continue;
-                }
-                auto & q = late[seq_id];
-                const auto & t = batch_in.tokens[i_batch_beg[seq_id]];
-                while (!q.empty() && q.back().pos >= t.pos[0]) {
-                    q.pop_back();   // the target went back
-                }
-                put_off = defer && n_tokens == 1 && t.id != LLAMA_TOKEN_NULL && !dev_rows && !chain_heads && q.size() < N_LATE &&
-                    (q.empty() || q.back().pos + 1 == t.pos[0]);
-                if (put_off) {
-                    q.push_back({ t.id, t.pos[0], pending_h[seq_id] });
-                } else {
-                    flush(seq_id, defer);
-                }
+        const bool put_off = lazy && keep(batch_in);
+        for (llama_seq_id seq_id = 0; lazy && !put_off && seq_id < (llama_seq_id) n_seq; ++seq_id) {
+            if (i_batch_beg[seq_id] >= 0) {
+                flush(seq_id);
             }
         }
 
@@ -2383,7 +2446,11 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
         auto & ctx_dft = params.ctx_dft;
 
         for (llama_seq_id seq_id = 0; seq_id < (llama_seq_id) n_seq; ++seq_id) {
-            if (dparams[seq_id].drafting) {
+            auto & q = late[seq_id];
+            while (dparams[seq_id].drafting && !q.empty() && q.back().pos >= dparams[seq_id].pos0) {
+                q.pop_back();   // rejected
+            }
+            if (dparams[seq_id].drafting && q.size() > 32) {
                 flush(seq_id);
             }
         }
@@ -2416,6 +2483,16 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
             // a reset reseeds the chain, which breaks probabilistic drafting
             if (!dp.result_q) {
                 common_sampler_reset(smpls[seq_id].get());
+            }
+
+            // a few kept tokens go into the same batch
+            if (!late[seq_id].empty()) {
+                late_align(seq_id);
+                for (size_t k = 0; k < late[seq_id].size(); ++k) {
+                    late_add(seq_id, k, false);
+                }
+                late[seq_id].clear();
+                n_since[seq_id] = 0;
             }
 
             const int32_t idx = batch.add(dp.id_last, dp.pos0, seq_id, true);
@@ -2562,6 +2639,9 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
         }
 
         const int32_t i_h = std::min<int32_t>(n_accepted, n_rows - 1);
+        for (int32_t i = n_rows - 1; i > i_h && !late[seq_id].empty(); --i) {
+            late[seq_id].pop_back();   // rejected
+        }
         if (dev_rows) {
             // process() already fetched the last row
             if (i_h != n_rows - 1) {
@@ -3067,14 +3147,16 @@ struct common_speculative_adapt {
     double  lead = 0.0;       // plain tokens gained by drafts since the try began
     double  margin = 1.0;     // raised when a resumed try fails
     double  seen = 0.0, hit = 0.0;   // checked guesses while paused, decaying
+    int     every = 24;              // tokens between checks, more while the guesses are poor
 
-    void set(int s) { state = s; n = 0; n_skip = 1; seen = hit = 0.0; }
+    void set(int s) { state = s; n = 0; n_skip = 1; seen = hit = 0.0; every = 24; }
 
     void begin() { t_last = 0; set(plain->n >= N_PLAIN ? 1 : 0); n_skip = 2; pause = N_PAUSE; lead = poor ? -1.0 : 0.0; }
 
     void peek(int n_seen, int n_hit) {
         const double k = std::pow(0.94, n_seen);
         seen = k * seen + n_seen; hit = k * hit + n_hit;
+        if (!worth()) { every = std::min(2 * every, 96); }
     }
 
     // plain tokens' worth of time that a round with a draft would save
@@ -3829,6 +3911,9 @@ bool common_speculative_process(common_speculative * spec, const common_batch & 
 
     for (auto & impl : spec->impls) {
         impl->defer = defer;
+        if (defer) {
+            impl->peek_every = spec->adapt[batch.tokens[0].seq_id].every;
+        }
         result = result && impl->process(batch);
         if (impl->n_peek > 0) {
             if (defer) {
