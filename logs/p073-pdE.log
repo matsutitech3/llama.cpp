@@ -1,0 +1,68 @@
+== node fx10.cloud.r-ccs.riken.jp part pdE commit c2c34f258 Merge /home/claude/fork into a64fx-pipe
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx10-root xfs, free 331G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:47:12 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_15:29:01 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1112435 s ago)
+== stage: untimed load took 52 s
+   prompts on fx10,fx11,fx12,fx13 (layers from 13,26,39), answers on fx14
+== answers: plain
+   PD   8192 tokens, network      : prefill   13.44 s, save  0.10, move  0.05, load  0.14 s for    46.3 MB; then 1 token(s) read, first after 0.052 s, decode  31.91 tok/s, first token that differs from one node with the same split: 12, with the prompt in one go: 12 | one node:   36.68 s,  31.91 tok/s
+   PD  32768 tokens, network      : prefill   60.85 s, save  0.40, move  0.25, load  0.37 s for   122.2 MB; then 1 token(s) read, first after 0.070 s, decode  26.01 tok/s, first token that differs from one node with the same split: none, with the prompt in one go: none | one node:  206.99 s,  25.99 tok/s
+   router    long prompt              first token   17.05 s, D read     1 tokens, decode   31.0 tok/s, answer e7e8e45e
+   router    second turn              first token    1.19 s, D read   132 tokens, decode   31.3 tok/s, answer b9df8744
+   router    short prompt             first token    0.93 s, D read   188 tokens, decode   36.5 tok/s, answer f1a54494
+   router    long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   router    the other user meanwhile: 34.9 tok/s, longest pause 0.19 s
+   one node  long prompt              first token   44.92 s, D read  9736 tokens, decode   31.1 tok/s, answer e7e8e45e
+   one node  second turn              first token    1.13 s, D read   132 tokens, decode   31.2 tok/s, answer 82800bea
+   one node  short prompt             first token    0.42 s, D read    43 tokens, decode   36.5 tok/s, answer 1867a4b1
+   one node  long prompt, 2 users     first token    0.00 s, D read  8288 tokens, decode    0.0 tok/s, answer d41d8cd9
+   one node  the other user meanwhile: 0.4 tok/s, longest pause 5.02 s
+   06:59:01 ready: 2 slots, prompts with 1024 new tokens or more through http://fx10:18091
+   06:59:20 prompt of 9736 tokens through P: waited 0.00 s, read 16.40, saved 0.10, moved 0.07, loaded 0.15 s, 51 MB, slot 0
+   06:59:20 9736 tokens, 9736 of them new, slot 0
+   06:59:25 9869 tokens, 5 of them new, slot 0
+   06:59:30 188 tokens, 37 of them new, slot 0
+   06:59:34 168 tokens, 19 of them new, slot 0
+   06:59:51 prompt of 8433 tokens through P: waited 0.00 s, read 14.96, saved 0.12, moved 0.22, loaded 0.14 s, 47 MB, slot 1
+   06:59:51 8433 tokens, 8284 of them new, slot 1
+/var/spool/slurm/d/job560701/slurm_script: line 191: 2155741 Terminated              python3 $T/pd-router.py 18092 $UP $UD $HD 18095 $L 2> $D/router.log
+== answers: drafts
+   router    long prompt              first token   16.79 s, D read     1 tokens, decode   29.6 tok/s, answer 0bbca90b
+   router    second turn              first token    1.22 s, D read   132 tokens, decode   38.5 tok/s, answer 3f189911
+   router    short prompt             first token    0.94 s, D read   188 tokens, decode   46.0 tok/s, answer eb6e7c55
+   router    long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   router    the other user meanwhile: 29.0 tok/s, longest pause 0.18 s
+   one node  long prompt              first token   45.43 s, D read  9736 tokens, decode   29.9 tok/s, answer 8ea22418
+   one node  second turn              first token    1.15 s, D read   132 tokens, decode   34.5 tok/s, answer cf4e1f52
+   one node  short prompt             first token    0.46 s, D read    43 tokens, decode   46.9 tok/s, answer f1a54494
+   one node  long prompt, 2 users     first token    0.00 s, D read  8288 tokens, decode    0.0 tok/s, answer d41d8cd9
+   one node  the other user meanwhile: 0.5 tok/s, longest pause 5.10 s
+   07:07:04 ready: 2 slots, prompts with 1024 new tokens or more through http://fx10:18091
+   07:07:23 prompt of 9736 tokens through P: waited 0.00 s, read 16.17, saved 0.10, moved 0.07, loaded 0.11 s, 51 MB, slot 0
+   07:07:23 9736 tokens, 9736 of them new, slot 0
+   07:07:28 9869 tokens, 5 of them new, slot 0
+   07:07:32 188 tokens, 37 of them new, slot 0
+   07:07:36 168 tokens, 19 of them new, slot 0
+   07:07:53 prompt of 8433 tokens through P: waited 0.00 s, read 14.86, saved 0.13, moved 0.17, loaded 0.25 s, 47 MB, slot 1
+   07:07:53 8433 tokens, 8284 of them new, slot 1
+/var/spool/slurm/d/job560701/slurm_script: line 191: 2155931 Terminated              python3 $T/pd-router.py 18092 $UP $UD $HD 18095 $L 2> $D/router.log
+   0: TRACE 06:57:56 prompt stage 0 passes 1 tokens 1024 comp 429344.02 max 429344.02 draft 0.00 wait 2563.71 max 2563.71 send 3.44 major 0 minor 0 preempted 124 ms 1082
+   0: TRACE 06:57:56 stage 0 busiest (cpu %, seconds, name):  110 557 llama-server; 0.2 425637 tuned; 0.0 425650 systemd; 0.0 425650 kthreadd; 0.0 425650 rcu_gp; 0.0 425650 rcu_par_gp;
+   3: TRACE 06:58:16 prompt stage 3 passes 1 tokens 1024 comp 1402.32 max 1402.32 draft 0.02 wait 58.76 max 58.76 send 0.01 major 0 minor 0 preempted 149 ms 1501
+   3: TRACE 06:58:16 stage 3 busiest (cpu %, seconds, name):  335 577 llama-server; 0.2 425643 tuned; 0.1 425651 kswapd1; 0.0 425656 systemd; 0.0 425656 kthreadd; 0.0 425656 rcu_gp;
+   3: TRACE 06:58:17 prompt stage 3 passes 1 tokens 1024 comp 1433.51 max 1433.51 draft 0.02 wait 67.86 max 67.86 send 0.01 major 0 minor 0 preempted 175 ms 1563
+   0: TRACE 06:58:18 prompt stage 0 passes 1 tokens 1024 comp 1705.06 max 1705.06 draft 0.00 wait 0.01 max 0.01 send 3.76 major 0 minor 0 preempted 145 ms 1746
+   3: TRACE 06:58:19 prompt stage 3 passes 1 tokens 1024 comp 1462.89 max 1462.89 draft 0.02 wait 4.78 max 4.78 send 0.01 major 0 minor 0 preempted 117 ms 1502
+   1: TRACE 06:58:19 prompt stage 1 passes 1 tokens 1024 comp 1707.31 max 1707.31 draft 5.25 wait 240.16 max 240.16 send 3.61 major 0 minor 414 preempted 147 ms 1781
+   0: TRACE 06:58:19 prompt stage 0 passes 1 tokens 1024 comp 1740.48 max 1740.48 draft 0.00 wait 0.01 max 0.01 send 3.69 major 0 minor 0 preempted 198 ms 1781
+   1: TRACE 06:58:19 stage 1 busiest (cpu %, seconds, name):  382 581 llama-server; 0.2 425655 tuned; 0.0 425668 systemd; 0.0 425668 kthreadd; 0.0 425668 rcu_gp; 0.0 425668 rcu_par_gp;
+   2: TRACE 06:58:21 prompt stage 2 passes 1 tokens 1024 comp 1704.08 max 1704.08 draft 5.20 wait 474.84 max 474.84 send 3.55 major 0 minor 415 preempted 171 ms 1816
+   3: TRACE 06:58:21 prompt stage 3 passes 1 tokens 1024 comp 1493.24 max 1493.24 draft 0.02 wait 9.10 max 9.10 send 0.01 major 0 minor 0 preempted 179 ms 2516
+   log: slurmstepd: error: *** STEP 560701.4 ON fx14 CANCELLED AT 2026-12-28T07:13:57 ***
+   log: srun: error: fx14: task 0: Killed
+   log: 0.02.542.865 W warning: failed to mlock 762118144-byte buffer (after previously locking 0 bytes): Cannot allocate memory
+   log: slurmstepd: error: *** STEP 560701.3 ON fx14 CANCELLED AT 2026-12-28T07:06:18 ***
+   log: srun: error: fx14: task 0: Killed
+== done
