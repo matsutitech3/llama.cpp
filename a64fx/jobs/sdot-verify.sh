@@ -2678,6 +2678,18 @@ pdA)
   timeout -s KILL 1500 python3 $T run $UA $UB $A 2048,8192,32768,65536 128 2>&1 | tail -n 14 | cut -c1-330
   timeout -s KILL 400 python3 $T stall $UA $UB $A 32768 7000 2>&1 | tail -n 3 | cut -c1-300; timeout -s KILL 400 python3 $T stall $UB $UB - - - - 32768 7000 2>&1 | tail -n 3 | cut -c1-300
   grep -hiE "error|fail" $D/*.log | tail -n 5 | cut -c1-200 | sed 's/^/   log: /'; stop_srun $PA; stop_srun $PB; kill -TERM $PR 2>/dev/null; sleep 1; kill -KILL $PR 2>/dev/null; srun --overlap -N 2 --ntasks-per-node=1 rm -rf $L; rm -rf $D ;;
+muG|muH|muI)
+  # muD / muE / muF again (p066: 4 / 3 / 2 nodes 49.5 / 46.5 / 43.0 on code, simulated drafts 70 / 58 / 53) with the drafter's context rows waiting for the next draft instead of one pass of the drafter
+  # per token, its times and the drafts right by place, and fewer layers on the last stage, which also drafts                                                       ~25 / 20 / 20 min
+  MM=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; DR=$HOME/models/muse-glimmer15/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MM ] && [ -s $DR ] || { echo "model missing"; exit 0; }
+  case $PART in muI) N=2; SET="7:0:26 7:0:28 7:0:30 4:0:28" ;; muH) N=3; SET="7:1:17,34 7:1:18,36 7:1:19,38 7:0:18,36" ;; *) N=4; SET="7:2:13,26,39 7:2:14,28,41 7:2:14,28,42 7:2:15,30,44 7:1:14,28,42 7:0:14,28,42" ;; esac
+  D=$HOME/mu-$PART-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"; U=http://127.0.0.1:18090; export CHAT_KW='{ "reasoning_effort": "low" }'; first=1
+  for c in $SET; do IFS=: read BL K CT <<< "$c"; L="B$BL K$K $CT"
+    srun --overlap -K -N $N --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=$CT PIPE_DSPARK=$DR PIPE_SPEC_B=$BL PIPE_DSPARK_KEEP=$K PIPE_DSPARK_STAT=1 $B/bin/llama-server -m $MM -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 40960 -b 1024 -ub 1024 -np 1 --cache-ram 0 --jinja --host 127.0.0.1 --port 18090 > $D/s.log 2>&1 & P=$!
+    ok=0; for i in $(seq 500); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && { ok=1; break; }; kill -0 $P 2>/dev/null || break; sleep 1; done
+    if [ $ok = 1 ]; then timeout -s KILL 600 python3 a64fx/tools/draft-chat.py speed $U "$L" x | sed 's/, no drafts//'; grep -h "DRAFTER:" $D/s.log | tail -n 1 | sed 's/^ *[0-9]*: DRAFTER: /      /' | cut -c1-330
+      [ $first = 1 ] && timeout -s KILL 900 python3 a64fx/tools/length-chat.py $U "$L" 2048,8192 256; first=0
+    else echo "== server not ready"; grep -E "PIPE|rror|fail|assert|DSPARK" $D/s.log | tail -n 10 | cut -c1-220 | sed 's/^/   /'; fi; stop_srun $P; done; rm -rf $D ;;
 muD|muE|muF)
   # Muse with its DFlash-2 drafter on the last stage of a pipeline (tiny model: tokens and drafts as with the layers cut elsewhere), llama-server, greedy, the ten prompts: muD 4 nodes, muE 3, muF 2.
   # W drafts in flight, blocks of B, new block at K left. One node: none 36.5, drafts 47 - 48 on code, 34 prose, 80 edit; simulated drafts, 70% right, no drafter's time: 70 / 58 / 53

@@ -371,7 +371,8 @@ int server_stages::worker(common_params & params) {
                     }
                     spec.add(ctx, n, seq, pos);
                     if (n_out == 1 && i1 == n - 1 && alive && (h.step & 2)) {   // a new block, or the rest of the last one, whose later tokens found no room in flight
-                        const int at = pos[i1] + 1;
+                        const int at = pos[i1] + 1; spec.judge(seq[i1], expect, at);
+                        static const bool stat = getenv("PIPE_DSPARK_STAT") != nullptr; if (stat && spec.n_draft % 64 == 63 && spec.wanted(seq[i1], expect, at)) spec.stats(t_comp, n_batches);
                         std::vector<llama_token> z = spec.wanted(seq[i1], expect, at) ? spec.draft(seq[i1], expect, at) : spec.top_k > 0 ? spec.rest(seq[i1], expect, at) : std::vector<llama_token>();
                         if (!z.empty()) { z.insert(z.begin(), expect); const hdr r = { 25, (int32_t) z.size(), pos[i1] + 1, 0, seq[i1], 0 }; ring.tx.put(pack(arr(&r, 1), arr(z.data(), z.size())), true); }
                     }
@@ -385,7 +386,7 @@ int server_stages::worker(common_params & params) {
             case 13: {
                 bool ok = true;
                 switch ((llama_pipe_mem_op) h.pad) {
-                    case LLAMA_PIPE_MEM_CLEAR: llama_memory_clear(mem, h.pos0 != 0); if (drafts) llama_memory_clear(spec.mem(), false); break;
+                    case LLAMA_PIPE_MEM_CLEAR: llama_memory_clear(mem, h.pos0 != 0); if (drafts) spec.clear(); break;
                     case LLAMA_PIPE_MEM_RM:    ok = llama_memory_seq_rm(mem, h.seq, h.pos0, h.step); if (drafts) { spec.remove(h.seq, h.pos0, h.step); spec.taken_back(h.seq, h.pos0); } break;
                     case LLAMA_PIPE_MEM_CP:    llama_memory_seq_cp(mem, h.seq, h.n, h.pos0, h.step); if (drafts) spec.forget(h.n); break;
                     case LLAMA_PIPE_MEM_KEEP:  llama_memory_seq_keep(mem, h.seq); break;
