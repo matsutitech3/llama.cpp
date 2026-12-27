@@ -1,0 +1,95 @@
+== node fx05.cloud.r-ccs.riken.jp part muD commit caa65f11a Muse: DFlash-2 drafter on the last pipeline stage, its layer inputs tr
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 277G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1144901 s ago)
+== stage: untimed load took 43 s
+   hosts fx05,fx06,fx07,fx08, first layers of the later nodes 13,26,39
+   none                     C code          35.50 tok/s, no drafts
+   none                     Python code     35.53 tok/s, no drafts
+   none                     Python, t=0.7   35.52 tok/s, no drafts
+   none                     edit            34.37 tok/s, no drafts
+   none                     code + text     35.44 tok/s, no drafts
+   none                     Fortran code    35.44 tok/s, no drafts
+   none                     shell script    35.46 tok/s, no drafts
+   none                     refactor        35.65 tok/s, no drafts
+   none                     bug hunt        35.38 tok/s, no drafts
+   none                     prose           35.45 tok/s, no drafts
+   none                     all code        35.34 tok/s
+   LEN none          code  prompt   2187 tokens   395.0 tok/s, first token after    5.54 s | decode  256 tokens  32.47 tok/s
+   LEN none          code  prompt   8332 tokens   616.8 tok/s, first token after   13.51 s | decode  256 tokens  30.65 tok/s
+   LEN none          code  prompt  32908 tokens   539.0 tok/s, first token after   61.05 s | decode  256 tokens  24.74 tok/s
+   LEN none          edit  prompt   2188 tokens   396.9 tok/s, first token after    5.51 s | decode  256 tokens  32.56 tok/s
+   LEN none          edit  prompt   8331 tokens   617.1 tok/s, first token after   13.50 s | decode  256 tokens  30.53 tok/s
+   LEN none          edit  prompt  32908 tokens   538.9 tok/s, first token after   61.06 s | decode  256 tokens  24.80 tok/s
+   LEN none          prose prompt   2188 tokens   396.9 tok/s, first token after    5.51 s | decode  256 tokens  32.54 tok/s
+   LEN none          prose prompt   8332 tokens   616.9 tok/s, first token after   13.51 s | decode  256 tokens  30.64 tok/s
+   LEN none          prose prompt  32908 tokens   538.9 tok/s, first token after   61.06 s | decode  256 tokens  10.66 tok/s
+   W3 B7 K2                 C code          48.48 tok/s, no drafts
+   W3 B7 K2                 Python code     46.93 tok/s, no drafts
+   W3 B7 K2                 Python, t=0.7   43.17 tok/s, no drafts
+   W3 B7 K2                 edit            68.57 tok/s, no drafts
+   W3 B7 K2                 code + text     48.50 tok/s, no drafts
+   W3 B7 K2                 Fortran code    47.38 tok/s, no drafts
+   W3 B7 K2                 shell script    47.36 tok/s, no drafts
+   W3 B7 K2                 refactor        43.06 tok/s, no drafts
+   W3 B7 K2                 bug hunt        56.27 tok/s, no drafts
+   W3 B7 K2                 prose           39.62 tok/s, no drafts
+   W3 B7 K2                 all code        49.54 tok/s
+   LEN W3 B7 K2      code  prompt   2187 tokens   349.7 tok/s, first token after    6.25 s | decode  256 tokens  41.68 tok/s
+   LEN W3 B7 K2      code  prompt   8332 tokens   579.9 tok/s, first token after   14.37 s | decode  256 tokens  35.55 tok/s
+   LEN W3 B7 K2      code  prompt  32908 tokens   506.7 tok/s, first token after   64.95 s | decode  256 tokens  29.70 tok/s
+   LEN W3 B7 K2      edit  prompt   2188 tokens   367.2 tok/s, first token after    5.96 s | decode  256 tokens  65.65 tok/s
+   LEN W3 B7 K2      edit  prompt   8331 tokens   579.3 tok/s, first token after   14.38 s | decode  256 tokens  56.14 tok/s
+   LEN W3 B7 K2      edit  prompt  32908 tokens   506.7 tok/s, first token after   64.94 s | decode  256 tokens  48.05 tok/s
+   LEN W3 B7 K2      prose prompt   2188 tokens   367.3 tok/s, first token after    5.96 s | decode  256 tokens  38.15 tok/s
+   LEN W3 B7 K2      prose prompt   8332 tokens   580.5 tok/s, first token after   14.35 s | decode  256 tokens  34.46 tok/s
+   LEN W3 B7 K2      prose prompt  32908 tokens   506.7 tok/s, first token after   64.95 s | decode  256 tokens  27.23 tok/s
+   W3 B11 K2                C code          46.71 tok/s, no drafts
+   W3 B11 K2                Python code     45.22 tok/s, no drafts
+   W3 B11 K2                Python, t=0.7   41.64 tok/s, no drafts
+   W3 B11 K2                edit            69.83 tok/s, no drafts
+   W3 B11 K2                code + text     46.19 tok/s, no drafts
+   W3 B11 K2                Fortran code    44.96 tok/s, no drafts
+   W3 B11 K2                shell script    44.77 tok/s, no drafts
+   W3 B11 K2                refactor        41.33 tok/s, no drafts
+   W3 B11 K2                bug hunt        53.18 tok/s, no drafts
+   W3 B11 K2                prose           37.18 tok/s, no drafts
+   W3 B11 K2                all code        47.58 tok/s
+   W3 B7 K1                 C code          48.23 tok/s, no drafts
+   W3 B7 K1                 Python code     47.30 tok/s, no drafts
+   W3 B7 K1                 Python, t=0.7   43.28 tok/s, no drafts
+   W3 B7 K1                 edit            68.69 tok/s, no drafts
+   W3 B7 K1                 code + text     48.71 tok/s, no drafts
+   W3 B7 K1                 Fortran code    47.18 tok/s, no drafts
+   W3 B7 K1                 shell script    47.48 tok/s, no drafts
+   W3 B7 K1                 refactor        42.95 tok/s, no drafts
+   W3 B7 K1                 bug hunt        56.38 tok/s, no drafts
+   W3 B7 K1                 prose           39.63 tok/s, no drafts
+   W3 B7 K1                 all code        49.61 tok/s
+   W3 B5 K2                 C code          48.56 tok/s, no drafts
+   W3 B5 K2                 Python code     47.38 tok/s, no drafts
+   W3 B5 K2                 Python, t=0.7   43.11 tok/s, no drafts
+   W3 B5 K2                 edit            65.89 tok/s, no drafts
+   W3 B5 K2                 code + text     48.97 tok/s, no drafts
+   W3 B5 K2                 Fortran code    46.80 tok/s, no drafts
+   W3 B5 K2                 shell script    46.91 tok/s, no drafts
+   W3 B5 K2                 refactor        42.85 tok/s, no drafts
+   W3 B5 K2                 bug hunt        54.10 tok/s, no drafts
+   W3 B5 K2                 prose           40.49 tok/s, no drafts
+   W3 B5 K2                 all code        49.13 tok/s
+   W4 B7 K3                 C code          44.01 tok/s, no drafts
+   W4 B7 K3                 Python code     42.23 tok/s, no drafts
+   W4 B7 K3                 Python, t=0.7   38.97 tok/s, no drafts
+   W4 B7 K3                 edit            65.66 tok/s, no drafts
+   W4 B7 K3                 code + text     44.73 tok/s, no drafts
+   W4 B7 K3                 Fortran code    44.09 tok/s, no drafts
+   W4 B7 K3                 shell script    42.62 tok/s, no drafts
+   W4 B7 K3                 refactor        38.92 tok/s, no drafts
+   W4 B7 K3                 bug hunt        51.10 tok/s, no drafts
+   W4 B7 K3                 prose           35.12 tok/s, no drafts
+   W4 B7 K3                 all code        45.26 tok/s
+== done
