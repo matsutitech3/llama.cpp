@@ -653,3 +653,14 @@ go; the last token then has another split: p069 compares with the same split.
 Qwen4 passes of 2 .. 4 tokens: the 22 ms of llama-bench are not what MTP pays. It clears the memory between passes (a pass of ONE token takes 14.7 ms there, 10.0 as decode) and runs without the rollback state,
 so without the fused mixer node for 1 .. 4 tokens (GGML_SDOT_MIXER_RP). In the server the ratio is 1.6 / 2.0 / 2.4 of a plain token: no jump to remove, ~4 ms for each further token, over half of it its own experts.
 MTP on Qwen4 stays off; closed.
+
+## p069 (2026-12-28, 03:40)
+
+Muse, drafter in the pipeline, fewer layers on the last stage: all code tok/s; prefill 8k / 32k tok/s; code decode after 32k:
+4 nodes 13,26,39 52.4 (p068); 571 / 502; 30.3. 15,30,44 60.8; 528 / 455; 36.4. 16,31,46 60.6; 516 / 443; 36.8. 16,32,47 60.7; 511 / 440; 36.9. 17,34,50 59.7; 494 / 425; 36.7.
+3 nodes 17,34 48.2 (p068); 492 / 400; 28.4. 19,38 53.7; 467 / 380; 31.7. 20,40 55.4; 448 / 367; 33.3. 21,42 54.5; 434 / 357; 34.1.
+Decode levels off from 15,30,44 and 20,40 on; prefill falls with the largest stage. After a 32k prompt 15,30,44 is ahead of 13,26,39 only from ~1200 answer tokens on, after 8k from ~270.
+Single slow requests (13,26,39: one prompt of 8k at 350, one of ten prompts far below; 16,32,47: one of 32k at 351), cause unknown.
+pdB: the nodes accept no TCP on their IPoIB addresses (known since p005, overlooked): files now over verbs, a64fx/tools/state-send.cpp.
+Matrix kernel for passes of 8 - 16 tokens (Muse): closed. 9.5 - 11.7 TOPS are 39 - 48% of peak, and the kernel alone, all data in L1, reaches 47 - 51% (dsTM): nibble unpacking. At 12 tokens nothing is left, at 8 at most ~15%;
+unpacked weights (+12%) would double the 17 GB of the dense model.
