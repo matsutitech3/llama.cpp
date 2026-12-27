@@ -2236,7 +2236,10 @@ mgO)
   for r in 1 2; do for e in GGML_SDOT_PK_PF=1 GGML_SDOT_PK_PF=0; do printf "   Qwen4 %-6s %-18s " 4096 $e; env $e timeout -s KILL 900 $BENCH -p 4096 -n 0 -r 2 -o jsonl 2>/dev/null | js; done; done
   for d in 0 8192; do echo "== decode profile at depth $d"
     GGML_OP_PROF=60 GGML_OP_PROF_SKIP=3 timeout -s KILL 900 $mb -p 0 -n 64 -d $d -r 1 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 45 | cut -c1-135 | sed 's/^/   /'; done ;;
-qwF|qwG|qwH|mgU)
+qwF|qwG|qwH|mgU|qwI|qwJ)
+  # qwI: ten prompts again after q181: the rule let no draft of fewer than 4 tokens through, so none of the MTP ones; now it does. The head's confidence is honest (0.9 and up: 96% right):
+  # drafts of up to 3 that stop below 0.7 / 0.8 (--spec-draft-p-min; replay of q181's rounds: 103 against 93 always and 96 - 99 without), always and with the switch, two rounds   ~35 min
+  # qwJ: none and the 0.8 arm by length; then why a pass of 2 tokens gets slow in long contexts and a plain one costs 13 instead of 10.5 ms with the rollback state             ~45 min
   # Qwen4 on one node against prompt length, 512 .. 65536 tokens, with and without MTP, through llama-server (asked for by the user on 12-27): qwF none, MTP 1, MTP 1 with the
   # switch off; qwG none, MTP 2, MTP 3: code at every length, edit and prose at 2048 / 8192 / 32768, 256 tokens generated. qwH: the ten prompts of the Muse draft test (code, edits,
   # prose; draft-chat.py), none, always 1 / 2 / 3 and the adaptive rule 1 / 2 / 3, two rounds; always-3 leaves its rounds with the drafter's confidence in the log. qwH ~35 min, others                                                                       ~25 min each
@@ -2257,7 +2260,15 @@ qwF|qwG|qwH|mgU)
       for c in "3 1 always-1" "3 2 always-2" "3 3 always-3" "2 1 rule-1" "2 2 rule-2" "2 3 rule-3"; do set -- $c; export LLAMA_SPEC_ADAPT=$1; up $3-$r $DF $2 && timeout -s KILL 900 python3 $T speed $U $3 x; down
         [ $1 = 3 ] || grep -h "drafts in the last request" $D/$3-$r.log | sed 's/^.*request: /      /' | cut -c1-200; done; unset LLAMA_SPEC_ADAPT; done
     echo "== rounds, always-3"; grep -h SPECTRACE $D/always-3-1.log | sed 's/^.*SPECTRACE/T3/'; rm -rf $D; exit 0; fi
+  if [ "$PART" = qwI ]; then export CHAT_KW='{ "enable_thinking": false }'; T=a64fx/tools/draft-chat.py
+    for r in 1 2; do up none$r && timeout -s KILL 900 python3 $T speed $U "no MTP" x; down
+      for c in "0 3 0.7" "0 3 0.8" "1 3 0.8" "2 3 0.0" "2 3 0.8" "0 5 0.8"; do set -- $c; export LLAMA_SPEC_ADAPT=$1; L=adapt$1-n$2-p$3; up $L-$r $DF $2 --spec-draft-p-min $3 && timeout -s KILL 900 python3 $T speed $U $L x; down
+        [ $1 = 0 ] || grep -h "drafts in the last request" $D/$L-$r.log | sed 's/^.*request: /      /' | cut -c1-200; done; unset LLAMA_SPEC_ADAPT; done; rm -rf $D; exit 0; fi
   go no-drafts
+  if [ "$PART" = qwJ ]; then export LLAMA_SPEC_ADAPT=0; go n3-p0.8 $DF 3 --spec-draft-p-min 0.8; unset LLAMA_SPEC_ADAPT; export GGML_SDOT_NUMA_MOVE=1
+    for r in 1 2; do for d in 0 8192 32768; do for e in LLAMA_N_RS_SEQ=0 LLAMA_N_RS_SEQ=3; do printf "   depth %-6s %-17s one token: " $d $e; env $e timeout -s KILL 900 $BENCH -p 0 -n 64 -d $d -r 1 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f ms' % (1000/json.loads(l)['avg_ts']), end='') for l in sys.stdin if l.startswith('{')]"
+      env $e timeout -s KILL 900 $BENCH -p 2,3,4 -n 0 -d $d -r 15 -o jsonl 2>/dev/null | python3 -c "import sys,json; print('   passes of 2, 3, 4 tokens: ' + '  '.join('%.1f' % (json.loads(l)['avg_ns']/1e6) for l in sys.stdin if l.startswith('{')) + ' ms')"; done; done; done
+    for d in 0 32768; do echo "== 2 tokens at depth $d"; GGML_OP_PROF=20 GGML_OP_PROF_SKIP=5 timeout -s KILL 600 $BENCH -p 2 -n 0 -d $d -r 40 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 30 | cut -c1-135 | sed 's/^/   /'; done; rm -rf $D; exit 0; fi
   if [ "$PART" = mgU ]; then DF="-md $MTG --spec-type draft-dflash2 --spec-draft-n-max"; go rule-11 $DF 11; export LLAMA_SPEC_ADAPT=0; go always-7 $DF 7; rm -rf $D; exit 0; fi
   if [ "$PART" = qwF ]; then go MTP-1 $DF 1; export LLAMA_SPEC_ADAPT=0; go MTP-1-always $DF 1; unset LLAMA_SPEC_ADAPT; else go MTP-2 $DF 2; go MTP-3 $DF 3; fi
   rm -rf $D ;;

@@ -603,3 +603,10 @@ kernel; the time hardly depends on the tokens (4 .. 8), so it is the unpacking a
 kernel for several tokens at depth 8192: 4 tokens 72.7 -> 65.6 ms. The rest: **q182 mgW**.
 **p061 dsM6** (Mistral, nine prompts): 4 nodes none 44.5 tok/s, MTP 55.8 (prose) .. 67.7 (edit); 2 nodes none 34 - 45 (seven of nine 40 - 44, one 34.5), MTP killed: out of memory on the second node (cut 20). **p062 dsM8**: cut 21 and 22.
 Deeper drafts in the pipeline (MTP 3 ahead) first need states of several one-token batches to be taken back: the recurrent memory only gives back its last batch (LLAMA_RS_KEEP1).
+
+**q181** (Qwen4 through llama-server, one run per point). Ten prompts, two rounds, tok/s: code none 99.4 / 96.5, always 1 94.0 / 93.7, 2 90.9 / 98.6, 3 94.4 / 93.3; prose 99.8 / 98.8, 87.9 / 87.6, 80.7 / 87.7, 76.1 / 75.1;
+edit 95.4 / 89.7, 93.2 / 92.8, 96.0 / 103.8, **108.2 / 106.9**. By length (code), none (two nodes) / always 1: 512 91.6, 96.2 / 90.3; 8k 88.0, 93.1 / 80.2; 32k 75.3, 88.7 / 65.6; 64k 73.9, 83.3 / 65.3, with
+80 - 86% of the drafts right: a round with one draft takes 20 ms at 512 and 28 at 32k. **The adaptive arms (rule 1 - 3, MTP-1 / 2 / 3 without "always") are void: N_SHORT = 4 let no MTP draft through**, the head ran
+for nothing (70 - 82 tok/s). Fixed (drafts as long as the drafter ever gives are allowed). Head: token 1 / 2 / 3 right in 82 / 64 / 48% of 1240 rounds, confidence calibrated. Plain rounds with the rollback state
+13 ms against 10.5. **q183** qwI, qwJ.
+**p061 dsM7** (Mistral, code by length, 4 nodes none / MTP, 2 nodes none): 512 44.3 / 62.0 / 42.2; 8k 40.8 / 57.5 / 41.4; 32k 38.5 / 55.3 / 39.4; 64k 36.0 / 49.6 / 36.2; prefill at 64k 1200 / 974 / 598 tok/s.
