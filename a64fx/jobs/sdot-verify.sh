@@ -2666,29 +2666,34 @@ ctxA|ctxB|ctxC|ctxD)
     ctxC) up Qwen4 $Q 3 13,27 1048576; up Muse $U_ 3 17,34 1048576; up Mistral $Z 3 15,28 524288 786432 917504 1048576 ;;
     ctxD) up Qwen4 $Q 4 10,21,32 1048576; up Muse $U_ 4 13,26,39 1048576; up Mistral $Z 4 10,20,30 1048576 ;;
   esac; rm -rf $D ;;
-pdA)
+pdA|pdB)
   # Prefill on one node, decode on another, with two ordinary servers (asked for by the user): Qwen4, prompts of 2k .. 64k: time to read, save, move (network, shared folder) and load the state,
   # tokens as on one node; then what a 32k prompt does to another user's running answer, with one server and with two                                             ~30 min
   D=$HOME/pd-$$; L=/tmp/$USER/pd-$$; mkdir -p $D/s; HL=($(scontrol show hostnames "$SLURM_JOB_NODELIST")); echo "   prefill on ${HL[0]}, decode on ${HL[1]}"; export PD_KEY=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
   srun --overlap -N 2 --ntasks-per-node=1 mkdir -p $L; T=a64fx/tools/pd-test.py
+  # pdB: the file over InfiniBand (IP on ib*) where the nodes have it, and the answer against one node with the same split of the prompt                               ~20 min
+  ib() { srun --overlap -N 1 -w $1 --ntasks-per-node=1 ip -o -4 addr show 2>/dev/null | awk '$2 ~ /^ib/ {split($4, a, "/"); print a[1]; exit}'; }
+  TO=${HL[1]}; IPS=${HL[0]}; LS=2048,8192,32768,65536; if [ $PART = pdB ]; then LS=2048,8192,32768; I0=$(ib ${HL[0]}); I1=$(ib ${HL[1]}); srun --overlap -N 1 -w ${HL[0]} --ntasks-per-node=1 ip -o link show | awk '{print "   link " $2, $5}' | head -n 8; if [ -n "$I0" ] && [ -n "$I1" ]; then TO=$I1; IPS=${HL[0]},$I0; echo "   files over InfiniBand"; else echo "   no IP over InfiniBand, files over Ethernet"; fi; fi
   sv() { srun --overlap -K -N 1 -w $1 --ntasks-per-node=1 -c 48 env GGML_SDOT_NUMA_MOVE=1 LLAMA_API_KEY=$PD_KEY $B/bin/llama-server -m $M $PIN -c 81920 -b 1024 -ub 1024 -np 2 --kv-unified --cache-ram 0 --slot-save-path $L/ --host 0.0.0.0 --port 18091 > $D/$1.log 2>&1 & }
-  sv ${HL[0]}; PA=$!; sv ${HL[1]}; PB=$!; srun --overlap -N 1 -w ${HL[1]} --ntasks-per-node=1 python3 $T recv 18095 $L ${HL[0]} > $D/recv.log 2>&1 & PR=$!
+  sv ${HL[0]}; PA=$!; sv ${HL[1]}; PB=$!; srun --overlap -N 1 -w ${HL[1]} --ntasks-per-node=1 python3 $T recv 18095 $L $IPS > $D/recv.log 2>&1 & PR=$!
   for h in ${HL[0]} ${HL[1]}; do for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' http://$h:18091/health)" = 200 ] && break; sleep 1; done; done
-  UA=http://${HL[0]}:18091; UB=http://${HL[1]}:18091; A="${HL[1]} 18095 $L $D/s"
-  timeout -s KILL 1500 python3 $T run $UA $UB $A 2048,8192,32768,65536 128 2>&1 | tail -n 14 | cut -c1-330
+  UA=http://${HL[0]}:18091; UB=http://${HL[1]}:18091; A="$TO 18095 $L $D/s"
+  timeout -s KILL 1500 python3 $T run $UA $UB $A $LS 128 2>&1 | tail -n 14 | cut -c1-420
   timeout -s KILL 400 python3 $T stall $UA $UB $A 32768 7000 2>&1 | tail -n 3 | cut -c1-300; timeout -s KILL 400 python3 $T stall $UB $UB - - - - 32768 7000 2>&1 | tail -n 3 | cut -c1-300
   grep -hiE "error|fail" $D/*.log | tail -n 5 | cut -c1-200 | sed 's/^/   log: /'; stop_srun $PA; stop_srun $PB; kill -TERM $PR 2>/dev/null; sleep 1; kill -KILL $PR 2>/dev/null; srun --overlap -N 2 --ntasks-per-node=1 rm -rf $L; rm -rf $D ;;
-muG|muH|muI)
+muG|muH|muI|muJ|muK)
   # muD / muE / muF again (p066: 4 / 3 / 2 nodes 49.5 / 46.5 / 43.0 on code, simulated drafts 70 / 58 / 53) with the drafter's context rows waiting for the next draft instead of one pass of the drafter
   # per token, its times and the drafts right by place, and fewer layers on the last stage, which also drafts                                                       ~25 / 20 / 20 min
   MM=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; DR=$HOME/models/muse-glimmer15/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MM ] && [ -s $DR ] || { echo "model missing"; exit 0; }
   case $PART in muI) N=2; SET="7:0:26 7:0:28 7:0:30 4:0:28" ;; muH) N=3; SET="7:1:17,34 7:1:18,36 7:1:19,38 7:0:18,36" ;; *) N=4; SET="7:2:13,26,39 7:2:14,28,41 7:2:14,28,42 7:2:15,30,44 7:1:14,28,42 7:0:14,28,42" ;; esac
+  # muJ, muK: still fewer layers on the last stage of 4 / 3 nodes, and what that costs prompts of 8k and 32k                                                         ~30 / 25 min
+  case $PART in muJ) N=4; SET="7:2:15,30,44 7:2:16,31,46 7:2:16,32,47 7:2:17,34,50 7:2:13,26,39" ;; muK) N=3; SET="7:1:19,38 7:1:20,40 7:1:21,42 7:1:17,34" ;; esac
   D=$HOME/mu-$PART-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"; U=http://127.0.0.1:18090; export CHAT_KW='{ "reasoning_effort": "low" }'; first=1
   for c in $SET; do IFS=: read BL K CT <<< "$c"; L="B$BL K$K $CT"
     srun --overlap -K -N $N --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=$CT PIPE_DSPARK=$DR PIPE_SPEC_B=$BL PIPE_DSPARK_KEEP=$K PIPE_DSPARK_STAT=1 $B/bin/llama-server -m $MM -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 40960 -b 1024 -ub 1024 -np 1 --cache-ram 0 --jinja --host 127.0.0.1 --port 18090 > $D/s.log 2>&1 & P=$!
     ok=0; for i in $(seq 500); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && { ok=1; break; }; kill -0 $P 2>/dev/null || break; sleep 1; done
     if [ $ok = 1 ]; then timeout -s KILL 600 python3 a64fx/tools/draft-chat.py speed $U "$L" x | sed 's/, no drafts//'; grep -h "DRAFTER:" $D/s.log | tail -n 1 | sed 's/^ *[0-9]*: DRAFTER: /      /' | cut -c1-330
-      [ $first = 1 ] && timeout -s KILL 900 python3 a64fx/tools/length-chat.py $U "$L" 2048,8192 256; first=0
+      case $PART in muJ|muK) timeout -s KILL 900 python3 a64fx/tools/length-chat.py $U "$L" 8192,32768 256 | grep -v " edit " ;; *) [ $first = 1 ] && timeout -s KILL 900 python3 a64fx/tools/length-chat.py $U "$L" 2048,8192 256; first=0 ;; esac
     else echo "== server not ready"; grep -E "PIPE|rror|fail|assert|DSPARK" $D/s.log | tail -n 10 | cut -c1-220 | sed 's/^/   /'; fi; stop_srun $P; done; rm -rf $D ;;
 muD|muE|muF)
   # Muse with its DFlash-2 drafter on the last stage of a pipeline (tiny model: tokens and drafts as with the layers cut elsewhere), llama-server, greedy, the ten prompts: muD 4 nodes, muE 3, muF 2.
