@@ -680,3 +680,19 @@ pd-router.py through the chat API, against one node: first token 4.74 / 4.05 s a
 another user's answer while a prompt is read: 88.9 / 88.1 tok/s (3k / 10k words) against 2.2 / 1.0, longest pause 0.08 / 0.19 s against 1.25 / 1.65. Worked as it is; prompts of 1024 new tokens or more go through the
 prefill server. Decode server on one node still 2 slots of a shared 80k cache.
 Slow Muse requests: p072 muN / muO trace every stage and node.
+
+## p072 (2026-12-28, 06:35): slow Muse requests
+
+35 min on 4 and on 3 nodes (6 rounds of ten prompts and a 32k prompt each): no request under 75% of its median, so the cause of the 1.4 - 4 times slower ones (p068 - p070) was not caught. But the watcher itself
+(node-watch.py, a look at every process once a second, 0.14 of a core; with the trace) slowed everything: 4 nodes 14,28,42 C code 56.7 -> 43.7, edit 79.9 -> 57.1, prose 47.1 -> 35.1 tok/s, 32k prefill 472 -> 435;
+3 nodes prose 42.1 -> 33.2, 32k 392 -> 364. 48 threads on 48 cores wait for each other several thousand times a second: a small process on ONE core stops them all, on every stage in turn. So a passing system or
+monitoring process is the likely cause; Fugaku nodes have 2 - 4 assistant cores for such work, the FX700 none. No swap, no major faults, no slow link in these runs.
+PIPE_TRACE=2 (quiet: only slow seconds and the busiest processes then) stays on in the Muse and pd parts to catch the next one. node-watch.py: for hunting only.
+
+## A pipeline as the prefill side of pd-router.py (written 2026-12-28)
+
+Slot save on a pipeline: stage 0 writes FILE, asks the others (message 26) to write FILE.part<stage> (header LLPDPART: key of the tokens, layers) and, with PD_SEND and PD_TO=host:port, to send it to the answering
+node; message 27 collects the result. llama_state_seq_load_file of a server with all layers takes FILE and its parts (llama_io_read_parts: what is common is read from all and must agree, each layer from the part that
+has it). A part of another state is ignored, and the load then fails by its layer count: the answering server reads the prompt itself. No checkpoints in the parts; the answering server makes one at the last token.
+Tiny Qwen4 (2, 3 stages) and Muse (4): state byte for byte the one server's, same 60 tokens, second turn reads only the new tokens. Works for the plain, iswa, recurrent and hybrid memories (not DeepSeek V4.1, Mistral).
+p073: pdD Qwen4 and pdE Muse, 4 nodes read, a 5th answers.
