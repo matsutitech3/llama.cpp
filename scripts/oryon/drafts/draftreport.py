@@ -2,7 +2,7 @@
 import csv,sys,os,statistics as st
 root=sys.argv[1]
 f=lambda x: float(x) if x not in ('',None) else None
-for s in 'main vocab depth copy gpu long users'.split():
+for s in 'main vocab depth copy gpu long users dense-qwen38 dense-muse'.split():
     p=f'{root}/drafts-{s}{"-smoke" if len(sys.argv)>2 else ""}/result.csv'
     if not os.path.exists(p): continue
     R=[r for r in csv.DictReader(open(p,encoding='utf-8-sig',errors='replace')) if r.get('tg')]

@@ -2,22 +2,31 @@
 #   main 25 min: MTP head, copy drafts, both, pausing      vocab 25 min: draft head over part of the vocabulary
 #   depth 25 min: 1 to 5 drafts     copy 15 min: copy length     gpu 15 min: drafter on the GPU
 #   long 25 min: 30K-token document     users 15 min: 1, 2 and 4 chats at once
+#   dense 40 min: a large dense model (-Model muse, qwen38): processor, drafts, cheaper weight reads
 # -Smoke: the same script on a tiny random model, one round, 2 slow cores (tests the script, not the speed)
-param([string]$Set = 'main', [switch]$Smoke, [int]$Vocab = 65536, [int]$Port = 8097,
+param([string]$Set = 'main', [string]$Model = 'qwen38', [switch]$Smoke, [int]$Vocab = 65536, [int]$Port = 8097,
   [string]$Root = 'C:\llama-dev', [string]$Exe = "$Root\bin-drafts\llama-server.exe", [switch]$NoGuard)
 $ErrorActionPreference = 'Stop'
-$sets = 'main', 'vocab', 'depth', 'copy', 'gpu', 'long', 'users'
+$sets = 'main', 'vocab', 'depth', 'copy', 'gpu', 'long', 'users', 'dense'
 if ($Set -notin $sets) { "unknown set $Set"; exit 0 }
-$out = Join-Path $Root "loop/drafts-$Set$(if ($Smoke) { '-smoke' })"; $heatFile = Join-Path $Root 'loop/HEAT'
+$out = Join-Path $Root "loop/drafts-$Set$(if ($Set -eq 'dense') { "-$Model" })$(if ($Smoke) { '-smoke' })"; $heatFile = Join-Path $Root 'loop/HEAT'
 $m = 'C:\llama\models\qwen4-iq4nl-d4\Qwen4-35B-A3B-iq4nl-d4.gguf'; $md = 'C:\llama\models\qwen4-q4\mtp-unsloth\mtp-Qwen4-35B-A3B-Q4_K.gguf'
-$ntok = 256; $thr = '12'; $mask = '0x3ffc0'; $rounds = 1, 2
+if ($Set -eq 'dense') {
+  $D = 'C:\llama\models'; $known = @{
+    qwen38 = "$D\Qwen3.8-27B-Q4_0.gguf", "$D\Qwen3.8-27B-DFlash2-Q8_0.gguf"
+    muse   = "$D\muse-glimmer15\Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf", "$D\muse-glimmer15\dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf" }
+  if (-not $known.ContainsKey($Model)) { "unknown model $Model"; exit 0 }
+  $m, $md = $known[$Model]; if (-not $Smoke) { foreach ($f in $m, $md) { if (-not (Test-Path $f)) { "MISSING $f"; exit 0 } } }
+}
+$ntok = $(if ($Set -eq 'dense') { 128 } else { 256 }); $thr = '12'; $mask = '0x3ffc0'; $rounds = 1, 2
 if ($Smoke) { $m = Join-Path $Root 'bin-drafts/tiny-mtp.gguf'; $ntok = 32; $thr = '2'; $mask = '0x3'; $rounds = @(1) }
 if (Test-Path $heatFile) { "REFUSED: an earlier benchmark stopped for heat: $(Get-Content $heatFile)"; exit 0 }
 if (-not $Smoke -and @(Get-Process llama-server, llama-bench -ErrorAction SilentlyContinue).Count) { 'REFUSED: a llama process is running'; exit 0 }
 
 function Mtp([int]$n, [string]$ngld = '0') { $a = @('--spec-type', 'draft-mtp', '--spec-draft-n-max', "$n"); if (-not $Smoke) { $a += @('-md', $md, '-ngld', $ngld) }; $a }
 function Cpy([int]$n, [int]$k) { '--spec-type', 'ngram-simple', '--spec-ngram-simple-size-n', "$n", '--spec-ngram-simple-size-m', "$k" }
-function Cfg([string]$n, $a = @(), $e = @{}) { [pscustomobject]@{ n = $n; a = @($a); e = $e } }
+function Cfg([string]$n, $a = @(), $e = @{}, [string]$mode = 'hybrid') { [pscustomobject]@{ n = $n; a = @($a); e = $e; mode = $mode } }
+function Dfl([int]$n, [string]$ngld = '0') { if ($Smoke) { Mtp $n } else { '--spec-type', 'draft-dflash2', '--spec-draft-n-max', "$n", '-md', $md, '-ngld', $ngld } }
 $cut = @{ LLAMA_MTP_VOCAB = "$Vocab" }
 $both = @(Mtp 3) + @(Cpy 8 7 | Select-Object -Skip 2); $both[1] = 'ngram-simple,draft-mtp'
 $cfg = @(Cfg 'none')
@@ -27,6 +36,10 @@ switch ($Set) {
   'depth' { foreach ($d in 1, 2, 3, 5) { $cfg += Cfg "mtp$d" (Mtp $d) $cut } }
   'copy'  { $cfg += (Cfg 'copy-8-7' (Cpy 8 7)), (Cfg 'copy-8-15' (Cpy 8 15)), (Cfg 'copy-4-7' (Cpy 4 7)) }
   'gpu'   { $cfg += (Cfg 'mtp3-cpu' (Mtp 3)), (Cfg 'mtp3-gpu' (Mtp 3 '99')) }
+  'dense' {
+    $rd1 = @{ GGML_REPACK_SLICE = '128' }; $rd2 = @{ GGML_REPACK_SLICE = '128'; GGML_CPU_LOOKAHEAD_COLS = '8' }
+    $cfg += (Cfg 'draft3' (Dfl 3)), (Cfg 'draft7' (Dfl 7)), (Cfg 'draft7-slice' (Dfl 7) $rd1), (Cfg 'draft7-slice-ahead' (Dfl 7) $rd2), (Cfg 'gpu-none' @() @{} 'gpu'), (Cfg 'gpu-draft7' (Dfl 7 '99') @{} 'gpu')
+  }
   default { $cfg += (Cfg 'mtp3' (Mtp 3) $cut), (Cfg 'copy' (Cpy 8 7)) }
 }
 
@@ -61,7 +74,7 @@ if ($Set -eq 'long') {
     (Q 'edit' "Rename the variable rows to samples everywhere in this file. Return the whole file and nothing else.`n`n$code"),
     (Q 'text2k' "Read this text and then list its main points.`n`n$(Text 'prompt-nat.txt' 8000)"),
     (Q 'code-t1' $lru $true), (Q 'prose-t1' 'Explain how a CPU cache hierarchy reduces average memory latency, with a worked example.' $true)
-  if ($Set -eq 'copy') { $q = $q[1..3] } elseif ($Set -eq 'gpu') { $q = $q[0, 1, 2, 4] } elseif ($Set -eq 'users') { $q = $q[0, 1, 2, 4] }
+  if ($Set -eq 'copy') { $q = $q[1..3] } elseif ($Set -in 'gpu', 'dense') { $q = $q[0, 1, 2, 4] } elseif ($Set -eq 'users') { $q = $q[0, 1, 2, 4] }
 }
 
 $null = New-Item -ItemType Directory -Force $out; $temps = Join-Path $out 'temps.csv'; Remove-Item $temps, "$temps.stop" -ErrorAction SilentlyContinue
@@ -88,16 +101,16 @@ function Same([string]$a, [string]$b) { $z = 0; while ($z -lt $a.Length -and $z 
 
 $ref = @{}; $csv = Join-Path $out 'result.csv'; Set-Content $csv 'round,cfg,prompt,tg,pp,prompt_n,drafted,accepted,same_text_pct,hottest'
 $fmt = '{0},{1},{2},{3:0.0},{4:0},{5},{6},{7},{8},{9:0}'
-if (-not $Smoke) { $env:GGML_OPENCL_HYBRID = '1'; $env:GGML_OPENCL_QSA_GATHER = '1' }
 $ctx = $(if ($Smoke) { '8192' } elseif ($Set -eq 'long') { '49152' } else { '16384' })
 foreach ($rd in $rounds) {
   $list = @($cfg); if ($rd -eq 2) { [array]::Reverse($list) }
   foreach ($c in $list) {
     Cool
-    foreach ($x in 'LLAMA_SPEC_ADAPT', 'LLAMA_MTP_VOCAB') { Remove-Item "Env:$x" -ErrorAction SilentlyContinue }
+    foreach ($x in 'LLAMA_SPEC_ADAPT', 'LLAMA_MTP_VOCAB', 'GGML_REPACK_SLICE', 'GGML_CPU_LOOKAHEAD_COLS', 'GGML_OPENCL_HYBRID', 'GGML_OPENCL_QSA_GATHER') { Remove-Item "Env:$x" -ErrorAction SilentlyContinue }
+    if (-not $Smoke -and $c.mode -eq 'hybrid') { $env:GGML_OPENCL_HYBRID = '1'; $env:GGML_OPENCL_QSA_GATHER = '1' }
     foreach ($x in $c.e.Keys) { Set-Item "Env:$x" $c.e[$x] }
     $e = Join-Path $out "$rd-$($c.n).err"
-    $a = @('-m', $m, '-c', $ctx, '-np', '4', '--kv-unified', '--port', "$Port", '-ngl', '0', '-t', $thr, '-C', $mask, '--cpu-strict', '1', '-tb', $thr, '-Cb', $mask, '--cpu-strict-batch', '1', '-fa', 'on', '-ub', '1024', '--lazy-mode', 'on', '--cache-ram', '0') + $c.a
+    $a = @('-m', $m, '-c', $ctx, '-np', '4', '--kv-unified', '--port', "$Port", '-ngl', $(if ($c.mode -eq 'gpu' -and -not $Smoke) { '99' } else { '0' }), '-t', $thr, '-C', $mask, '--cpu-strict', '1', '-tb', $thr, '-Cb', $mask, '--cpu-strict-batch', '1', '-fa', 'on', '-ub', '1024', '--lazy-mode', 'on', '--cache-ram', '0') + $c.a
     $p = Start-Process $Exe -ArgumentList $a -PassThru -RedirectStandardError $e -RedirectStandardOutput "$e.out" -NoNewWindow; $null = $p.Handle
     try {
       $t = Get-Date; $ok = $false
