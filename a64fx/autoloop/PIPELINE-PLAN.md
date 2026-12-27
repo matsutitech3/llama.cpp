@@ -619,3 +619,8 @@ edit 2k 33.8 / 55.5 / 57.0, 8k 31.8 / 58.7 / 59.0, 32k 26.0 / 35.9 / 38.4; prose
 **mgY**: code, rule-11 48.0 / 47.0, rule-15 42.3, always-15 28.1 tok/s (none 36.5): 11 stays. DFlash-2's token i is right in 0.71 0.64 0.70 0.68 0.75 .. of the cases where the ones before are (1043 rounds).
 **Muse as a pipeline** (asked for by the user): the graph runs a range of layers (each stage needs window and full attention layers), exact on a tiny model (2 stages), drafts 12 deep taken back without errors
 (no recurrent state). **p064** muA, muB, muC: 2, 3, 4 nodes, speeds by length, simulated drafts right with 0.5 / 0.7 / 0.9, server. The DFlash-2 drafter in the pipeline (its layer inputs must travel) comes next.
+**q182 mgW** (cut off at depth 8192): GGML_FA_DEC3=2: passes of 4 / 8 / 12 tokens at depth 2048 65.0 / 74.9 / 90.3 -> 62.1 / 69.1 / 82.0 ms, depth 0 1% slower: default 3 (several tokens and 1024 keys or more).
+GGML_SDOT_PK_HEAD: nothing on Qwen4, 1% on Muse: stays off. **p063 dsM9** (Mistral, 3 nodes): none 44.8 tok/s, MTP code 62.0, edit 68.3, prose 55.4: as on 4 nodes, 15.6 - 19.4 GB per node: 3 nodes are enough.
+**p064** (Muse): prefill at 512 / 2k / 8k / 32k on 2 nodes 232 / 323 / 385 / 290, 3 nodes 224 / 357 / 515 / 411, 4 nodes 218 / 373 / 606 / 524 tok/s (one node 238 / 251 / 224 / 158). Decode 2k without drafts 34.0 / 33.7 / 33.3.
+Simulated drafts (right with 0.5 / 0.7 / 0.9, best depth) after 2k: 2 nodes 46.0 / 52.6 / 61.4 (1 ahead), 3 nodes 47.7 / 58.3 / 81.4 (0.5: 1, else 3 ahead), 4 nodes 54.5 / 69.7 / 102.4 (3 ahead); after 32k on 4 nodes 39.6 / 50.6 / 74.0.
+More drafts than idle stages lose. Tokens as without drafts everywhere. Next: the DFlash-2 drafter on the last stage, at most stages - 1 drafts in flight.
