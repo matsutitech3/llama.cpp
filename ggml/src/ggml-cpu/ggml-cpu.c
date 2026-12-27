@@ -670,12 +670,14 @@ static const struct ggml_cgraph * g_la_graph_b[2] = { NULL, NULL };
 static atomic_int g_la_gen;
 
 bool ggml_cpu_lookahead_on(void) { return g_la_on != 0; }
+static int g_la_cols = 4;   // GGML_CPU_LOOKAHEAD_COLS: largest batch that takes part (8 for 7 drafts)
+int ggml_cpu_lookahead_cols(void) { return g_la_cols; }
 static int g_cpu_wfe = 0;   // GGML_CPU_WFE=1: barrier waits sleep in WFE instead of spinning (power; laptop sustained clocks, see m38)
 
 static bool ggml_la_is_target(const struct ggml_tensor * n) {
     if (n->op != GGML_OP_MUL_MAT || (n->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) { return false; }
     const struct ggml_tensor * a = n->src[0], * b = n->src[1];
-    if (b->ne[1] > 4 || b->ne[2] != 1 || b->ne[3] != 1) { return false; }   // decode and small verify batches
+    if (b->ne[1] > g_la_cols || b->ne[2] != 1 || b->ne[3] != 1) { return false; }   // decode and small verify batches
     if (a->op != GGML_OP_NONE || a->view_src || !a->data || a->ne[2] != 1 || a->ne[3] != 1) { return false; }
     if (ggml_get_op_params_i32(n, 1) == GGML_HINT_SRC0_IS_HADAMARD) { return false; }
     if (g_la_maxbytes && ggml_nbytes(a) > g_la_maxbytes) { return false; }
@@ -788,6 +790,7 @@ static bool ggml_la_step(void) {
 #else
 #define GGML_LA_SPIN() ggml_thread_cpu_relax()
 bool ggml_cpu_lookahead_on(void) { return false; }
+int ggml_cpu_lookahead_cols(void) { return 0; }
 #endif
 
 
@@ -1819,7 +1822,7 @@ UseGgmlGemm2:;
 
 #if GGML_BAR_TREE
     // decode lookahead: one fixed row slice per thread, so the rows a thread will read are known ahead (see ggml_la_ranges)
-    if (g_la_on && nr1 <= 4) {
+    if (g_la_on && nr1 <= g_la_cols) {
         nchunk0 = nth;
         nchunk1 = 1;
     }
@@ -4924,6 +4927,8 @@ void ggml_cpu_init(void) {
             if (env != NULL && atof(env) > 0) { g_la_maxbytes = (size_t) (atof(env) * 1e6); }
             env = getenv("GGML_CPU_LOOKAHEAD_SKIPMM");
             g_la_skipmm = !(env != NULL && atoi(env) == 0);   // default on (m36: with fused GDN +4.3% depth 0, +5.1% at 16K)
+            env = getenv("GGML_CPU_LOOKAHEAD_COLS");
+            if (env != NULL && atoi(env) >= 1) { g_la_cols = atoi(env) < 32 ? atoi(env) : 32; }
             env = getenv("GGML_CPU_LOOKAHEAD_DEPTH");
             if (env != NULL && atoi(env) >= 1) { g_la_depth = atoi(env); }
             env = getenv("GGML_CPU_WFE");

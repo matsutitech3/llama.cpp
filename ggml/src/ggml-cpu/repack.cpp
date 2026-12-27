@@ -4608,6 +4608,17 @@ static int ggml_repack_tail_min() {
     return v;
 }
 
+// GGML_REPACK_SLICE=KB (default 0 = off): a batch of 5..32 columns runs all its 4-column groups over one slice of the weights before
+// the next slice, so the weights come from memory once and from L1/L2 after that, instead of one sweep over the chunk per group.
+static size_t ggml_repack_slice_bytes() {
+    static const size_t v = []() {
+        const char * e = getenv("GGML_REPACK_SLICE");
+        const int x = e ? atoi(e) : 0;
+        return x > 0 ? (size_t) x * 1024 : (size_t) 0;
+    }();
+    return v;
+}
+
 // true if the leftover columns of an ne11-column src1 take the padded-gemm path
 static inline bool ggml_repack_use_tail_gemm(int64_t ne11, int64_t ne12) {
     const int64_t tail = ne11 % 4;
@@ -4681,6 +4692,16 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
         GGML_TENSOR_BINARY_OP_LOCALS
 
         const size_t src1_col_stride = ggml_row_size(PARAM_TYPE, ne10);
+
+        if (const size_t sb = ggml_repack_slice_bytes(); sb > 0 && src1_end - src1_start > 4 && src1_end - src1_start <= 32) {
+            const int64_t step = MAX((int64_t) (sb / nb01) / NB_COLS, 1) * NB_COLS;
+            if (src0_end - src0_start > step) {
+                for (int64_t c = src0_start; c < src0_end; c += step) {
+                    forward_mul_mat_one_chunk(params, op, c, MIN(c + step, src0_end), src1_start, src1_end);
+                }
+                return;
+            }
+        }
 
         GGML_ASSERT(ne03 == 1 && ne13 == 1);
         GGML_ASSERT(ne12 % ne02 == 0);
@@ -4830,7 +4851,7 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
         int64_t nchunk1 = ne12;
 
         // decode lookahead: fixed chunk -> thread schedule (chunk ith, ith+nth, ...) so the rows a thread will read are known ahead
-        const bool fixed = ne11 <= 4 && ne12 == 1 && ggml_cpu_lookahead_on();
+        const bool fixed = ne11 <= ggml_cpu_lookahead_cols() && ne12 == 1 && ggml_cpu_lookahead_on();
 
         if (ith == 0) {
             // Every thread starts at ith, so the first unprocessed chunk is nth.  This save a bit of coordination right at the start.
@@ -5392,7 +5413,7 @@ extern "C" int ggml_cpu_repack_decode_ranges(const struct ggml_tensor * src0, in
     if (!src0->buffer || src0->buffer->buft != ggml_backend_cpu_repack_buffer_type() || !src0->extra) {
         return -1;
     }
-    if (n_cols > 4 || ggml_n_dims(src0) != 2) {
+    if (n_cols > ggml_cpu_lookahead_cols() || ggml_n_dims(src0) != 2) {
         return 0;
     }
     const int64_t NB = ((const ggml::cpu::repack::tensor_traits_base *) src0->extra)->nb_cols();

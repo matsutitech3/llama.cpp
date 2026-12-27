@@ -540,6 +540,7 @@ void ggml_barrier(struct ggml_threadpool * tp);
 // decode weight lookahead (GGML_CPU_LOOKAHEAD=1): decode matmuls use a fixed row -> thread schedule so idle threads can
 // load their future rows into cache while waiting at barriers
 bool ggml_cpu_lookahead_on(void);
+int  ggml_cpu_lookahead_cols(void);
 // byte ranges of src0->data that thread ith will read in a decode MUL_MAT (n_cols src1 columns) handled by the repack path;
 // returns -1 if src0 is not a repacked weight, otherwise the number of ranges written (<= max)
 int  ggml_cpu_repack_decode_ranges(const struct ggml_tensor * src0, int64_t n_cols, int ith, int nth, size_t * off, size_t * len, int max);
