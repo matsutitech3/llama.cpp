@@ -225,6 +225,27 @@ static int run_im2col(int KW, int OW, int IC, int N, int nth) {
     return bad != 0;
 }
 
+// FA_BENCH_LAYERS=L with FA_BENCH_SHAPE: one graph of L calls with K and V of their own, as in a model: the caches are cold when a call starts. Time per call
+static int run_layers(int D, int H, int Hkv, int N, int Nkv, int nth, int L) {
+    ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
+    ggml_init_params ip = { 16 << 20, nullptr, true }; ggml_context * c = ggml_init(ip);
+    ggml_tensor * q = ggml_new_tensor_4d(c, GGML_TYPE_F32, D, N, H, 1), * m = ggml_new_tensor_4d(c, GGML_TYPE_F16, Nkv, (N + 63) / 64 * 64, 1, 1);
+    ggml_cgraph * g = ggml_new_graph(c); std::vector<ggml_tensor *> kv;
+    for (int l = 0; l < L; l++) {
+        ggml_tensor * k = ggml_new_tensor_4d(c, GGML_TYPE_F16, D, Nkv, Hkv, 1), * v = ggml_new_tensor_4d(c, GGML_TYPE_F16, D, Nkv, Hkv, 1); kv.push_back(k); kv.push_back(v);
+        ggml_build_forward_expand(g, ggml_flash_attn_ext(c, q, k, v, m, 1.0f / std::sqrt((float) D), 0.0f, 0.0f));
+    }
+    ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(c, be);
+    std::vector<float> qf(ggml_nelements(q)); for (auto & x : qf) x = frand() * 2.f; ggml_backend_tensor_set(q, qf.data(), 0, qf.size() * 4);
+    std::vector<ggml_fp16_t> r((size_t) D * Nkv * Hkv); for (auto & x : r) x = ggml_fp32_to_fp16(frand() * 2.f);
+    for (auto * t : kv) ggml_backend_tensor_set(t, r.data(), 0, r.size() * 2);
+    std::vector<ggml_fp16_t> z(ggml_nelements(m), 0); ggml_backend_tensor_set(m, z.data(), 0, z.size() * 2);
+    for (int i = 0; i < 5; i++) ggml_backend_graph_compute(be, g);
+    const int64_t t0 = ggml_time_us(); for (int i = 0; i < 20; i++) ggml_backend_graph_compute(be, g);
+    printf("FA_BENCH D=%d H=%d Hkv=%d N=%d Nkv=%d nth=%d, %d layers: %.1f us per call\n", D, H, Hkv, N, Nkv, nth, L, (double) (ggml_time_us() - t0) / 20 / L);
+    ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be); return 0;
+}
+
 int main(int argc, char ** argv) {
     setvbuf(stdout, nullptr, _IOLBF, 0);
     int bad = 0;
@@ -234,6 +255,7 @@ int main(int argc, char ** argv) {
         int D = 256, H = 16, Hkv = 2, N = 1024, Nkv = 1024, nth = 48;
         sscanf(sh, "%d,%d,%d,%d,%d,%d", &D, &H, &Hkv, &N, &Nkv, &nth);
         if (!getenv("FA_BENCH_REPS")) setenv("FA_BENCH_REPS", "5", 1);
+        if (const char * l = getenv("FA_BENCH_LAYERS")) return run_layers(D, H, Hkv, N, Nkv, nth, atoi(l));
         return run(D, H, Hkv, N, Nkv, true, nth);
     }
     if (getenv("FA_MQA")) {   // one shared key head, 64 query heads (DeepSeek V4.1), every path of namespace mqa

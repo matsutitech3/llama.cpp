@@ -2236,6 +2236,31 @@ mgO)
   for r in 1 2; do for e in GGML_SDOT_PK_PF=1 GGML_SDOT_PK_PF=0; do printf "   Qwen4 %-6s %-18s " 4096 $e; env $e timeout -s KILL 900 $BENCH -p 4096 -n 0 -r 2 -o jsonl 2>/dev/null | js; done; done
   for d in 0 8192; do echo "== decode profile at depth $d"
     GGML_OP_PROF=60 GGML_OP_PROF_SKIP=3 timeout -s KILL 900 $mb -p 0 -n 64 -d $d -r 1 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 45 | cut -c1-135 | sed 's/^/   /'; done ;;
+mgR)
+  # Muse: why GGML_FA_DEC3 loses in the model (q178: alone 164 -> 124 us at 8448 keys, decode 32.4 -> 31.2 tok/s): the op over 52 layers with cold caches, op profiles
+  # with and without; then where a pass of 4, 8 and 12 tokens (a draft being checked: 57 - 75 ms against 27 for one token) spends its time                          ~25 min
+  for sh in 128,32,2,1,256 128,32,2,1,3072 128,32,2,1,8448 128,32,2,8,256 128,32,2,8,3072 128,32,2,8,8448; do for e in GGML_FA_DEC3=0 GGML_FA_DEC3=1 "GGML_FA_DEC3=1 GGML_FA_DEC3_PF=0" "GGML_FA_DEC3=1 GGML_FA_DEC3_PF=16" "GGML_FA_DEC3=1 GGML_FA_DEC3_PF=32"; do
+    printf "   %-40s " "$e"; env $e FA_BENCH_LAYERS=52 FA_BENCH_SHAPE=$sh,48 timeout -s KILL 200 $B/test-fa 2>&1 | grep FA_BENCH; done; done
+  MG=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] || { echo "no $MG"; exit 0; }; export GGML_SDOT_NUMA_MOVE=1
+  mb="$B/bin/llama-bench -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto -b 1024 -ub 1024"
+  prof() { GGML_OP_PROF=60 GGML_OP_PROF_SKIP=3 timeout -s KILL 900 $mb "$@" 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 26 | cut -c1-135 | sed 's/^/   /'; }
+  for e in 0 1; do echo "== decode at depth 0, GGML_FA_DEC3=$e"; GGML_FA_DEC3=$e prof -p 0 -n 64 -r 1; done
+  for t in 2 4 8 12; do echo "== passes of $t tokens"; prof -p $t -n 0 -r 40; done
+  for r in 1 2; do for t in 2 3 4 5 8 12; do for e in GGML_FA_DEC3=0 GGML_FA_DEC3=2; do printf "   %-3s tokens %-18s " $t $e
+    env $e timeout -s KILL 300 $mb -p $t -n 0 -r 40 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.1f ms' % (json.loads(l)['avg_ns']/1e6)) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; done; done; done ;;
+mgS)
+  # Muse, drafts: the rule fitted on the recorded rounds of q178 (a draft is checked only where the square of the drafter's confidence says that it pays; replay: code 48 / 50 against
+  # 45 / 43, prose 37 / 35 against 31 / 26), ten prompts, nine of them code, two rounds                                                                               ~35 min
+  MD=$HOME/models/muse-glimmer15; MG=$MD/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; DG=$MD/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] && [ -s $DG ] || { echo "model missing"; exit 0; }
+  D=$HOME/mgs-$$; mkdir -p $D; U=http://127.0.0.1:18090; T=a64fx/tools/draft-chat.py; PC=/tmp/$USER/mgs-pc-$$; mkdir -p $PC
+  up() { local lab=$1; shift; (exec env GGML_SDOT_NUMA_MOVE=1 GGML_SDOT_PK_G256=1 $B/bin/llama-server -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 16384 -b 1024 -ub 1024 -np 1 --jinja --host 127.0.0.1 --port 18090 "$@" > $D/$lab.log 2>&1) & P=$!
+    for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && return 0; kill -0 $P 2>/dev/null || break; sleep 1; done; echo "   $lab: NOT READY"; grep -iE "error|fail|assert|unknown|invalid" $D/$lab.log | tail -8 | cut -c1-220; return 1; }
+  down() { kill -INT $P 2>/dev/null; for i in $(seq 60); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill -9 $P 2>/dev/null; wait $P 2>/dev/null; }
+  DF="-md $DG --spec-type draft-dflash2 --spec-draft-n-max"
+  for r in 1 2; do up p$r && timeout -s KILL 900 python3 $T speed $U "no drafts" x; down
+    for c in "0 7 always-7" "2 7 rule-7" "2 11 rule-11" "1 7 switch-7"; do set -- $c; export LLAMA_SPEC_ADAPT=$1; up s$1$2 $DF $2 && timeout -s KILL 900 python3 $T speed $U "$3" x; down
+      [ $1 = 0 ] || grep -h "drafts in the last request" $D/s$1$2.log | sed 's/^.*request: /      /' | cut -c1-230; done; done
+  unset LLAMA_SPEC_ADAPT; rm -rf $D $PC ;;
 mgQ)
   # Muse: (1) the lane kernel of decode attention (GGML_FA_DEC3; q176: 219 us per layer at 8448 keys, 11 of 31 ms per token at depth 8192): kernel tests, op alone, decode at
   # depth 0 .. 8192; (2) drafts of fixed length 2 .. 11, all rounds with the drafter's confidence into the log (LLAMA_SPEC_ADAPT=3), to fit the switch and the cut offline      ~45 min

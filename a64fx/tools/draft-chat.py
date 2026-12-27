@@ -15,6 +15,10 @@ if mode == "speed":
           ("Python, t=0.7", "Write a Python module that parses Slurm sacct output into dataclasses, with a command line, error handling and unit tests.", 0.7),
           ("edit", "Rewrite this Python function with type hints and a docstring, keep everything else as it is, and print the whole result:\n" + src[:3500], 0.0),
           ("code + text", "Explain step by step how a hash table with open addressing works, with a short C function after each step.", 0.0),
+          ("Fortran code", "Write a Fortran module for a conjugate gradient solver with a CSR matrix, OpenMP, and a small test program.", 0.0),
+          ("shell script", "Write a bash script that submits a parameter sweep to Slurm, collects the results into a CSV file and resubmits failed jobs.", 0.0),
+          ("refactor", "Refactor this Python code into smaller functions and print the complete new version:\n" + src[3500:7000], 0.0),
+          ("bug hunt", "Find and explain the bugs in this C function, then give a corrected version:\nint *merge(int *a, int n, int *b, int m) { int r[n+m]; int i, j, k; while (i < n && j < m) { if (a[i] < b[j]) r[k++] = a[i++]; else r[k++] = b[i++]; } return r; }", 0.0),
           ("prose", "Explain to a new graduate student how a modern supercomputer is built, from the processor to the network and the file system.", 0.0)]
     tot = [0, 0.0]
     for k, q, temp in qs:

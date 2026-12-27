@@ -3642,8 +3642,8 @@ void common_speculative_begin(common_speculative * spec, llama_seq_id seq_id, co
         const auto & a = spec->adapt[seq_id];
         if (a.r_draft + a.r_guess > 0) {
             LOG_INF("%s: drafts in the last request: %d rounds with a draft (%.1f tokens each), %d without, %d silent guesses, stopped %d times, started again %d times; "
-                    "plain round %.1f ms, drafter %.1f ms, verify %.1f ms + %.2f per token\n", __func__, a.r_draft, (double) a.t_draft / std::max(1, a.r_draft), a.r_plain, a.r_guess,
-                    a.n_off, a.n_on, a.plain_us / 1000, a.draft_us / 1000, a.verify_us(0) / 1000, a.slope() / 1000);
+                    "plain round %.1f ms, drafter %.1f ms, verify %.1f ms for 4, %.1f for 7\n", __func__, a.r_draft, (double) a.t_draft / std::max(1, a.r_draft), a.r_plain, a.r_guess,
+                    a.n_off, a.n_on, a.plain_us / 1000, a.draft_us / 1000, a.verify_us(4) / 1000, a.verify_us(7) / 1000);
         }
         spec->adapt[seq_id].begin();
     }

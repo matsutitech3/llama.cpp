@@ -576,3 +576,10 @@ New lane kernel for one-token attention, GGML_FA_DEC3 (default 1): **q178 mgQ**.
 **q177 mgP** (Muse drafts, second adaptive version, code / prose, two rounds, tok/s): always 7 49.9 / 30.7; adaptive up to 7 45.9, 46.3 / 32.9, 32.8; up to 11 47.2, 43.5 / 33.6, 33.4; up to 15 41.6, 41.0 / 32.0, 31.7.
 **Adaptive loses on code again, LLAMA_SPEC_ADAPT=0 (always) is the default.** It no longer stopped on code, but cut the drafts to ~3.5 tokens; passes of 4, 6 and 8 tokens take 52, 52 and 55 ms, so a cut saves
 almost nothing. q178 writes every round to the log to fit both offline. Cache: after a restart the newer copy is taken now (1236 and 2977 tokens instead of 1062 and 2805).
+
+**q178 mgQ**: (1) GGML_FA_DEC3 (147 OK at 48 threads, both mask kinds), op alone old / new: 256 keys 45.5 / 48.0 us, 3072 85.6 / 72.9, 8448 164.2 / 124.1, 16384 287.2 / 200.6, 8 tokens at 8448 1037.9 / 566.0;
+prefetch distance 0 - 128 alike. **Decode in the model loses**: depth 0 38.0, 37.5 / 35.7, 35.6 tok/s, 2048 34.7, 34.3 / 31.9, 32.3, 8192 32.4, 32.4 / 31.2, 31.2. Off by default. The bench ran on warm caches.
+(2) Fixed draft lengths, all code prompts (tok/s): 2 36.8, 3 38.8, 4 48.2, 5 47.3, 6 46.6, 7 44.8, 9 46.4, 11 43.5; pass times 2 55.9 ms, 3 60.5, 4 57.3, 5 59.8, 6 62.3, 7 64.7, 9 68.4, 11 74.6 (one token 27).
+The same setting gave 49.9 in q177: another attention kernel, other rounding, other texts, so a few tok/s on six prompts are luck. The drafter is far too sure of itself (0.80 predicted, 0.51 real). Third version,
+fitted on the recorded rounds: a draft is checked only where confidence^2.2 says that it pays, never fewer than 4. Replay with the controller itself: code 47.9 / 49.5 against 44.9 / 43.3 (always; the
+replay gives always-7 within 3 tok/s of the measurement), prose 36.6 / 34.8 against 31.3 / 26.3. With passes 40% cheaper over a plain round always-7 would give 55. **q179 mgR + mgS**.

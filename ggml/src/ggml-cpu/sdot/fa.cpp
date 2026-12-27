@@ -747,7 +747,9 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
                 // GGML_FA_KPF (default 1): the visible keys are scattered rows (the top-k picks), which the hardware prefetcher
                 // does not follow: prefetch the next tile's K and V rows while this tile computes
                 static const bool kpf = !(getenv("GGML_FA_KPF") && atoi(getenv("GGML_FA_KPF")) == 0);
-                static const bool dec3 = !(getenv("GGML_FA_DEC3") && atoi(getenv("GGML_FA_DEC3")) == 0);
+                // q178: 24-30% faster alone at 8k-16k keys and 1.8 times with 8 tokens, but decode in the model lost 4-8% at every depth: 0 by default, 1: all, 2: passes of several tokens
+                static const int dec3v = getenv("GGML_FA_DEC3") ? atoi(getenv("GGML_FA_DEC3")) : 0;
+                const bool dec3 = dec3v == 1 || (dec3v == 2 && N > 1);
                 static const int64_t pfk = getenv("GGML_FA_DEC3_PF") ? std::max(0, atoi(getenv("GGML_FA_DEC3_PF"))) : 64;
                 bool one = dec3 && (nrow == 16 || nrow == 32) && DK % 16 == 0 && DV % 16 == 0;
                 const uint16_t * mv[2] = { nullptr, nullptr };
