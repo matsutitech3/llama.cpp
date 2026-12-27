@@ -560,3 +560,34 @@ activation records) 257.2 / 256.7, +11%**; 3: 233.4 / 231.3, 5: 231.7 / 229.8. B
 kernel of one float step per 256 weights. **q176 mgO**: all lengths, small batches, Qwen4.
 **p060 dsD16** (DeepSeek, 14 nodes, everything since p059): with drafts 52.8 / 52.8 tok/s (50.1), first round 48.9, without 22.0 / 22.0 (20.3 / 20.9), tokens identical in all rounds; chat 44.2 / 59.3 /
 43.1 / 45.5 (48.2 / 57.5 / 41.7 / 42.3), 6k read at 796 tok/s. p058 - p060 never ended by themselves: srun ignores one SIGINT, 14 nodes sat until the time limit. Fixed (stop_srun).
+
+**q175 mgN** (Muse, six prompts, two rounds, tok/s; "code" = total over the five with code): no drafts code 36.5 / 36.4, prose 36.8 / 36.7; always 7: 49.2 / 49.2 and 30.4 / 30.4; switch 44.9 / 45.0 and
+36.8 / 36.9; switch + cut 43.2 / 45.8 and 36.6 / 12.7 (a stall of ~20 s on the node); switch + cut with 11: 46.9 / 45.2 and 36.1 / 35.8 (edit alone 79.7 / 80.1 against 75.9). **The first adaptive version lost on
+code**: it stopped 1-4 times in 400 tokens, because one round spreads by 2.2 plain tokens around a mean gain of 0.3, and it cut too much, because the first token of a draft costs ~15 ms and each
+further one 3.3, not 5.5. Second version: stop after 12 lost plain tokens, keep 30 of earlier gains, times fitted from rounds with drafts only, cut to the best length or to nothing, guesses summed up.
+Simulation refitted (always 7: 46 / 41 / 52 / 82 / 31 against 45 / 41 / 51 / 76 / 30 measured): code 57, prose 37. **q177 mgP**.
+Context cache with drafts on Muse: works through RAM, SSD and restart, acceptance as without the cache, first token after 0.3 - 1.2 s instead of 4.6 - 6.3, 219 - 628 MiB restored in 0.09 - 0.55 s. After a restart the
+RAM tier preferred an older, shorter copy from SSD (1062 of 1236 tokens): the choice asked for a larger kept share too. Now more tokens to reuse win.
+
+**q176 mgO** (Muse prefill, tok/s, record prefetch off = default now / on): 512 273.5 / 249.7, 251.0; 4096 240.3, 241.4 / 216.7, 218.5; 16384 206.4, 206.3 / 189.6, 190.2. Small batches (4-24 tokens) keep the L2
+prefetch and gain or lose nothing. Qwen4 (4096): on 812.9 / 811.3, off 800.2 / 810.4, stays on. Decode profile: 27.0 ms per token at depth 0: matrix products 19.7, attention 1.7, norms / adds / rope ~2.7, waits
+2.2. At depth 8192 **attention takes 219 us per layer, 11.4 of 31-37 ms per token**: 39 GB/s, its FMAs are ~22 us; also in prompts (54 of 134 ms per layer and batch at 8192 keys, 2.5 TFLOPS).
+New lane kernel for one-token attention, GGML_FA_DEC3 (default 1): **q178 mgQ**.
+**q177 mgP** (Muse drafts, second adaptive version, code / prose, two rounds, tok/s): always 7 49.9 / 30.7; adaptive up to 7 45.9, 46.3 / 32.9, 32.8; up to 11 47.2, 43.5 / 33.6, 33.4; up to 15 41.6, 41.0 / 32.0, 31.7.
+**Adaptive loses on code again, LLAMA_SPEC_ADAPT=0 (always) is the default.** It no longer stopped on code, but cut the drafts to ~3.5 tokens; passes of 4, 6 and 8 tokens take 52, 52 and 55 ms, so a cut saves
+almost nothing. q178 writes every round to the log to fit both offline. Cache: after a restart the newer copy is taken now (1236 and 2977 tokens instead of 1062 and 2805).
+
+**q178 mgQ**: (1) GGML_FA_DEC3 (147 OK at 48 threads, both mask kinds), op alone old / new: 256 keys 45.5 / 48.0 us, 3072 85.6 / 72.9, 8448 164.2 / 124.1, 16384 287.2 / 200.6, 8 tokens at 8448 1037.9 / 566.0;
+prefetch distance 0 - 128 alike. **Decode in the model loses**: depth 0 38.0, 37.5 / 35.7, 35.6 tok/s, 2048 34.7, 34.3 / 31.9, 32.3, 8192 32.4, 32.4 / 31.2, 31.2. Off by default. The bench ran on warm caches.
+(2) Fixed draft lengths, all code prompts (tok/s): 2 36.8, 3 38.8, 4 48.2, 5 47.3, 6 46.6, 7 44.8, 9 46.4, 11 43.5; pass times 2 55.9 ms, 3 60.5, 4 57.3, 5 59.8, 6 62.3, 7 64.7, 9 68.4, 11 74.6 (one token 27).
+The same setting gave 49.9 in q177: another attention kernel, other rounding, other texts, so a few tok/s on six prompts are luck. The drafter is far too sure of itself (0.80 predicted, 0.51 real). Third version,
+fitted on the recorded rounds: a draft is checked only where confidence^2.2 says that it pays, never fewer than 4. Replay with the controller itself: code 47.9 / 49.5 against 44.9 / 43.3 (always; the
+replay gives always-7 within 3 tok/s of the measurement), prose 36.6 / 34.8 against 31.3 / 26.3. With passes 40% cheaper over a plain round always-7 would give 55. **q179 mgR + mgS**.
+
+**q179 mgS** (Muse, ten prompts; total of nine with code / prose, two rounds, tok/s): no drafts 36.4, 36.4 / 36.5, 36.6; always 7 46.5, 46.5 / 30.7, 30.7; rule up to 7 46.3, 46.6 / 34.2, 34.6; **rule up to 11
+47.6, 46.7 / 34.3, 34.1**; switch only 46.9, 47.2 / 32.0, 31.5. The rule with 11 is ahead of always 7 in both rounds on both: LLAMA_SPEC_ADAPT=2 is the default, use --spec-draft-n-max 11. On code the
+gain is 1-2%, on prose 11%; prose stays 6% below no drafts. Fixed text effects: one prompt moves by up to 20% between settings.
+**q179 mgR**: attention over 52 layers with K and V of their own, old / lane kernel: one token 256 keys 22.8 / 24.7 us, 3072 69.0 / 54.1, 8448 150.4 / 104.7; 8 tokens 58.1 / 47.6, 382.6 / 215.7, 997.3 / 538.5. In
+the model at depth 0 it takes 43.8 us instead of 33.3 and the products around it slow down too (K=4096 29.4 -> 36.4 us, gate + up 187.6 -> 197.4); cold caches are not the reason. Passes (ms): 2 tokens
+41.9, 3 48.6, 4 53.2, 5 50.4, 8 56.3, 12 64.6. From 5 to 12 tokens a token costs 2 ms, less than its arithmetic at the prompt rate: these passes wait for weights (20 ms at the one-token rate).
+**q180 mgT**: distance of the weight requests, start of the next tiles.

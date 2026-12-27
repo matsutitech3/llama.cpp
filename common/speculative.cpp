@@ -2433,6 +2433,17 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
 
                 result.push_back(id);
 
+                if (dp.conf) { // for the adaptive rule: probability of the drafted token among the drafter's candidates
+                    float p = 0.0f;
+                    for (size_t k = 0; k < cur_p->size; ++k) {
+                        if (cur_p->data[k].id == id) {
+                            p = cur_p->data[k].p;
+                            break;
+                        }
+                    }
+                    dp.conf->push_back(p);
+                }
+
                 if (dp.result_q) {
                     dp.result_q->emplace_back(cur_p->data, cur_p->data + cur_p->size);
                 }
@@ -3642,8 +3653,8 @@ void common_speculative_begin(common_speculative * spec, llama_seq_id seq_id, co
         const auto & a = spec->adapt[seq_id];
         if (a.r_draft + a.r_guess > 0) {
             LOG_INF("%s: drafts in the last request: %d rounds with a draft (%.1f tokens each), %d without, %d silent guesses, stopped %d times, started again %d times; "
-                    "plain round %.1f ms, drafter %.1f ms, verify %.1f ms + %.2f per token\n", __func__, a.r_draft, (double) a.t_draft / std::max(1, a.r_draft), a.r_plain, a.r_guess,
-                    a.n_off, a.n_on, a.plain_us / 1000, a.draft_us / 1000, a.verify_us(0) / 1000, a.slope() / 1000);
+                    "plain round %.1f ms, drafter %.1f ms, verify %.1f ms for 4, %.1f for 7\n", __func__, a.r_draft, (double) a.t_draft / std::max(1, a.r_draft), a.r_plain, a.r_guess,
+                    a.n_off, a.n_on, a.plain_us / 1000, a.draft_us / 1000, a.verify_us(4) / 1000, a.verify_us(7) / 1000);
         }
         spec->adapt[seq_id].begin();
     }
@@ -3696,7 +3707,9 @@ void common_speculative_draft(common_speculative * spec) {
         }
 
         // several sequences share the target's passes: their rounds cannot be timed one by one, they always draft
-        // LLAMA_SPEC_ADAPT=0: always a full draft, 1: drafts stop while they do not pay, 2 (default): and are cut where they stop paying
+        // LLAMA_SPEC_ADAPT=0: always a full draft, 1: drafts stop while they do not pay, 2 (default): and are checked only as far as they pay, 3: always a full draft, and
+        // every round is written to the log (length, accepted, times, the drafter's confidence). Measured (q179: Muse, nine prompts with code / prose, two rounds): 0 with 7 tokens 46.5, 46.5 / 30.7,
+        // 30.7 tok/s; 2 with 11 47.6, 46.7 / 34.3, 34.1; no drafts 36.4 / 36.5
         static const int adapt_on = [] { const char * e = getenv("LLAMA_SPEC_ADAPT"); return e ? atoi(e) : 2; }();
         if (adapt_on && n_drafting == 1 && spec->synth_probs.empty()) {
             spec->adapt.resize(dparams.size());
@@ -3706,6 +3719,14 @@ void common_speculative_draft(common_speculative * spec) {
                     continue;
                 }
                 auto & ad = spec->adapt[i];
+                if (adapt_on == 3) {
+                    if (ad.t_last > 0 && ad.n_draft > 0) {
+                        std::string l;
+                        for (const float c : spec->conf) { l += " " + std::to_string((int) (1000.0f * c + 0.5f)); }
+                        LOG_INF("SPECTRACE %d %d %d %d%s\n", ad.n_draft, ad.n_acc, (int) ad.dt_draft, (int) (ggml_time_us() - ad.t_last - ad.dt_draft), l.c_str());
+                    }
+                    ad.on = true; ad.loss = -1e9; ad.since = 0;
+                }
                 const auto act = ad.round(ggml_time_us(), dp.id_last, spec->n_max_all());
                 if (act == common_speculative_adapt::PLAIN) {
                     dp.drafting = false;
@@ -3732,7 +3753,7 @@ void common_speculative_draft(common_speculative * spec) {
                 spec->conf.clear();
                 dp.conf = &spec->conf;
                 i_adapt = (int) i;
-                cut = adapt_on >= 2;
+                cut = adapt_on == 2;
                 t_adapt = ggml_time_us();
             }
         }
