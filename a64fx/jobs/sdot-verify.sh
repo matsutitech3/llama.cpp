@@ -2645,7 +2645,8 @@ dsD5)
   one "6 layers, two nodes, 1k" 2 3 6 1024 400
   one "6 layers, two nodes, 1k, op profile" 2 3 6 1024 400 GGML_OP_PROF=2; dprof 1
   rm -rf $D ;;
-dsM6|dsM7)
+dsM6|dsM7|dsM8)
+  # dsM8: 2 nodes, the MTP runs that dsM6 lost to the memory limit (second node: 20 layers, head and drafter), first node with 21 or 22 layers, and none at cut 21    ~25 min
   # Mistral 5 Nano with its MTP head, the prompts of the Muse and Qwen4 draft tests (asked for by the user on 12-27). dsM6: the nine greedy ones of draft-chat.py, 400 tokens;
   # dsM7: length-chat.py, code at 512 .. 65536, edit and prose at 2048 / 8192 / 32768, 256 tokens. The server writes the prompts in the chat template (and answers the ten prompts
   # without drafts in dsM6), then pipe-node: 4 nodes without and with drafts, then two pairs of 2 nodes at a time, one without, one with. Speed up to the end of the
@@ -2653,10 +2654,11 @@ dsM6|dsM7)
   MD=$HOME/models/nemochonk; MM=$MD/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; MH=$MD/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; [ -s $MM ] && [ -s $MH ] || { echo "model missing"; exit 0; }
   D=$HOME/dsm6-$$; mkdir -p $D/p; HL=($(scontrol show hostnames "$SLURM_JOB_NODELIST")); H=$(IFS=,; echo "${HL[*]}"); echo "   hosts $H"; U=http://127.0.0.1:18090; export CHAT_KW='{ "reasoning_effort": "low" }'
   A="-m $MM -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 16384 -b 1024 -ub 1024 -np 1 --jinja --host 127.0.0.1 --port 18090"
-  srun --overlap -K -N 4 --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=10,20,30 $B/bin/llama-server $A > $D/s.log 2>&1 & P=$!
+  NN=4; CT=10,20,30; [ "$PART" = dsM8 ] && { NN=2; CT=21; }
+  srun --overlap -K -N $NN --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=$CT $B/bin/llama-server $A > $D/s.log 2>&1 & P=$!
   ok=0; for i in $(seq 500); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && { ok=1; break; }; kill -0 $P 2>/dev/null || break; sleep 1; done
   [ $ok = 1 ] || { echo "== server not ready"; grep -vE "print_info|kv " $D/s.log | tail -n 15 | cut -c1-200 | sed 's/^/   /'; stop_srun $P; exit 0; }
-  if [ "$PART" = dsM6 ]; then N=400; DUMP=$D/p python3 a64fx/tools/draft-chat.py speed $U x x; echo "== server, 4 nodes"; timeout -s KILL 900 python3 a64fx/tools/draft-chat.py speed $U "server, no drafts" x
+  if [ "$PART" != dsM7 ]; then N=400; DUMP=$D/p python3 a64fx/tools/draft-chat.py speed $U x x; echo "== server, $NN nodes"; timeout -s KILL 900 python3 a64fx/tools/draft-chat.py speed $U "server, no drafts" x
   else N=256; DUMP=$D/p python3 a64fx/tools/length-chat.py $U x 512,2048,4096,8192,16384,32768,65536 $N 2048,8192,32768; fi
   stop_srun $P; ls $D/p | wc -l
   one() { local lab=$1 hosts=$2 cuts=$3 port=$4 f=$5 o=$6; shift 6; local n=$(echo $hosts | tr ',' '\n' | wc -l)
@@ -2664,6 +2666,7 @@ dsM6|dsM7)
     printf "   %-16s %-14s " "$lab" "$(basename $f .txt)"; grep -m1 ANSWER $o.o | sed 's/^.*ANSWER //' | grep . || { echo "failed, exit $rc"; grep -E "assert|ASSERT|bort|rror|fail|missing|illed|what\(\)" $o.e | cut -c1-200 | head -n 6 | sed 's/^/      /'; }
     [ -e $D/mem-$n ] || { touch $D/mem-$n; grep -h "MEM stage" $o.e | cut -c1-90 | sort | sed 's/^/      /'; }; }
   SP="PIPE_SPEC=1 PIPE_MTP=$MH"
+  if [ "$PART" = dsM8 ]; then for f in $D/p/*.txt; do one "2 nodes, cut 21" $H 21 29400 $f $D/a; for c in 21 22; do one "2, MTP, cut $c" $H $c 29400 $f $D/a $SP; [ $f = $D/p/C_code.txt ] && grep -h "MEM stage" $D/a.e | cut -c1-90 | sort | sed 's/^/      /'; done; done; rm -rf $D; exit 0; fi
   for f in $D/p/*.txt; do one "4 nodes" $H 10,20,30 29400 $f $D/a; one "4 nodes, MTP" $H 10,20,30 29400 $f $D/a $SP; done
   H1=${HL[0]},${HL[1]}; H2=${HL[2]},${HL[3]}
   for f in $D/p/*.txt; do one "2 nodes" $H1 20 29410 $f $D/b > $D/b.t & Q=$!; one "2 nodes, MTP" $H2 20 29420 $f $D/c $SP > $D/c.t & R=$!; wait $Q $R; cat $D/b.t $D/c.t; done
