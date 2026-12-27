@@ -2645,6 +2645,26 @@ dsD5)
   one "6 layers, two nodes, 1k" 2 3 6 1024 400
   one "6 layers, two nodes, 1k, op profile" 2 3 6 1024 400 GGML_OP_PROF=2; dprof 1
   rm -rf $D ;;
+muA|muB|muC)
+  # Muse Glimmer 1.5 30B as a pipeline on 2, 3 and 4 nodes (asked for by the user; one node: prefill 238 .. 158 tok/s at 0.5k .. 32k, decode 36 .. 26, with drafts 47 on code): prompt and decode by length
+  # without drafts; then what deep drafts would give: drafts from the run without them, right with probability 0.5 / 0.7 / 0.9 (DFlash-2 on Muse: 0.7 on the ten prompts), 1, 3, 6 or 12
+  # behind the newest token, no drafter's time; tokens against the run without drafts; the ten prompts through llama-server without drafts                       ~25 min
+  MM=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MM ] || { echo "no $MM"; exit 0; }
+  case $PART in muA) N=2; CT=26 ;; muB) N=3; CT=17,34 ;; *) N=4; CT=13,26,39 ;; esac
+  D=$HOME/mu-$PART-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H, first layers of the later nodes $CT"
+  cat docs/*.md docs/*/*.md README.md src/*.cpp 2>/dev/null | head -c 1600000 > $D/p.txt
+  one() { local lab=$1 np=$2 g=$3; shift 3; local t=$SECONDS
+    srun --overlap -K1 -N $N --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_SEQS=1 "$@" timeout -s KILL 900 $B/pipe-node $MM $CT $np $g 48 1024 $D/p.txt > $D/o 2> $D/e; local rc=$?
+    echo "== $lab: exit $rc, $((SECONDS - t)) s in all; $(grep -m1 RESULT $D/o | sed 's/^.*groups: //' | cut -c1-200)"
+    [ $rc = 0 ] || grep -E "assert|ASSERT|bort|rror|fail|missing|illed|what\(\)" $D/e | grep -v "slurmstepd" | cut -c1-220 | head -n 10 | sed 's/^/      /'; }
+  for np in 512 2048 8192 32768; do one "$np, no drafts" $np 128; [ $np = 2048 ] && { grep -h "MEM stage" $D/e | cut -c1-90 | sort | sed 's/^/      /'; grep -hE "STAGE [0-9]" $D/e | sed 's/^ *[0-9]*: /      /' | cut -c1-110 | sort; }
+    case $np in 2048|32768) sed 's/^ *[0-9]*: //' $D/o | grep "^TOK 0" | sort -k3n > $D/ref
+      for q in 0.5 0.7 0.9; do one "$np, drafts right with $q" $np 128 PIPE_SPEC=1 PIPE_SPEC_W=12 PIPE_ORACLE=$D/ref PIPE_ORACLE_P=$q PIPE_ROUNDS=1:99:0:1024,3:99:0:1024,6:99:0:1024
+        grep -hE "^ *0: (ROUND|DECODE|SPEC )" $D/o | sed 's/^ *0: /      /' | cut -c1-120; sed 's/^ *[0-9]*: //' $D/o | awk '/^SPEC_TOK 0/{print $4}' > $D/x; awk '{print $4}' $D/ref > $D/y; echo "      tokens as without drafts: $(paste $D/x $D/y | awk '$1==$2' | wc -l) of $(wc -l < $D/y)"; done ;; esac; done
+  srun --overlap -K -N $N --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=$CT $B/bin/llama-server -m $MM -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 16384 -b 1024 -ub 1024 -np 1 --jinja --host 127.0.0.1 --port 18090 > $D/s.log 2>&1 & P=$!
+  U=http://127.0.0.1:18090; ok=0; for i in $(seq 500); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && { ok=1; break; }; kill -0 $P 2>/dev/null || break; sleep 1; done
+  if [ $ok = 1 ]; then timeout -s KILL 600 python3 a64fx/tools/draft-chat.py speed $U "server, no drafts" x; else echo "== server not ready"; grep -vE "print_info|kv " $D/s.log | tail -n 15 | cut -c1-200 | sed 's/^/   /'; fi
+  stop_srun $P; rm -rf $D ;;
 dsM6|dsM7|dsM8|dsM9)
   # dsM8: 2 nodes, the MTP runs that dsM6 lost to the memory limit (second node: 20 layers, head and drafter), first node with 21 or 22 layers, and none at cut 21    ~25 min
   # Mistral 5 Nano with its MTP head, the prompts of the Muse and Qwen4 draft tests (asked for by the user on 12-27). dsM6: the nine greedy ones of draft-chat.py, 400 tokens;

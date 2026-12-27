@@ -66,9 +66,31 @@ llama_model_muse_glimmer::graph::graph(const llm_graph_params & params)
     ggml_tensor * cur;
     ggml_tensor * inpL;
 
-    inpL = build_inp_embd(model.tok_embd);
-    inpL = build_norm(inpL, nullptr, nullptr, LLM_NORM_RMS, -1);
-    cb(inpL, "embd_norm", -1);
+    // pipeline stage (llama_set_pipe_stage): layers [l0, l1) only, the residual stream comes in as the state embedding / goes out as t_h_nextn.
+    // A stage needs a layer of each attention kind (window, full), as both masks are set
+    const int l0 = cparams.pipe_l0;
+    const int l1 = cparams.pipe_l1 < 0 ? (int) n_layer : cparams.pipe_l1;
+    if (l0 > 0 || l1 < n_layer) {
+        bool swa = false, full = false;
+        for (int il = l0; il < l1; ++il) { (hparams.is_swa(il) ? swa : full) = true; }
+        GGML_ASSERT(l0 >= 0 && l0 < l1 && l1 <= n_layer && swa && full && "a pipeline stage holds layers of both attention kinds");
+    }
+
+    if (l0 == 0) {
+        inpL = build_inp_embd(model.tok_embd);
+        inpL = build_norm(inpL, nullptr, nullptr, LLM_NORM_RMS, -1);
+        cb(inpL, "embd_norm", -1);
+    } else {
+        auto input = std::make_unique<llm_graph_input_embd_h>(n_embd, n_embd);
+        input->tokens = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_tokens);
+        input->embd   = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_embd, n_tokens);
+        ggml_set_input(input->tokens);
+        ggml_set_input(input->embd);
+        input->h = build_inp_embd_state(input.get(), n_embd);
+        ggml_build_forward_expand(gf, ubatch.token ? input->tokens : input->embd);   // set_input writes it though no layer reads it
+        inpL = input->h;
+        res->add_input(std::move(input));
+    }
 
     ggml_tensor * inp_pos = build_inp_pos();
     auto * inp_attn = build_attn_inp_kv_iswa();
@@ -76,7 +98,7 @@ llama_model_muse_glimmer::graph::graph(const llm_graph_params & params)
 
     const float kq_scale = 1.0f / sqrtf(float(n_embd_head));
 
-    for (int il = 0; il < n_layer; ++il) {
+    for (int il = l0; il < l1; ++il) {
         // expose per-layer residual for speculative drafts (see LLM_KV_TARGET_LAYERS).
         res->t_layer_inp[il] = inpL;
 
@@ -160,6 +182,14 @@ llama_model_muse_glimmer::graph::graph(const llm_graph_params & params)
         cb(cur, "l_out", il);
 
         inpL = cur;
+    }
+
+    if (l1 < n_layer) {   // every token's stream goes to the next stage as the unmasked nextn embedding
+        res->t_h_nextn = inpL;
+        cb(res->t_h_nextn, "pipe_out", -1);
+        ggml_build_forward_expand(gf, res->t_h_nextn);
+        ggml_build_forward_expand(gf, inp_out_ids);
+        return;
     }
 
     cur = inpL;
