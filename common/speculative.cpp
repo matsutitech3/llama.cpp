@@ -3556,6 +3556,8 @@ common_params common_base_params_to_speculative(const common_params & params) {
             result.devices           = params_spec.devices;
         }
         result.model                 = params_spec.mparams;
+        result.load_mtp              = result.load_mtp || std::find(params.speculative.types.begin(), params.speculative.types.end(),
+                COMMON_SPECULATIVE_TYPE_DRAFT_MTP) != params.speculative.types.end();
         result.n_gpu_layers          = params_spec.n_gpu_layers;
         result.tensor_buft_overrides = params_spec.tensor_buft_overrides;
 
