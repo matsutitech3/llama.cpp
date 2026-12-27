@@ -1,0 +1,16 @@
+== node fx12.cloud.r-ccs.riken.jp part ctxA commit 591f652b2 ctxA - ctxD: longest context for Qwen4, Muse and Mistral on 1 to 4 nod
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx12-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:50:59 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1087490 s ago)
+== stage: untimed load took 44 s
+   hosts fx12
+   Qwen4      1 node(s), context   196608: answers at 95.1 tok/s; memory available: 1.4 GB
+   Qwen4      1 node(s), context   229376: answers at 72.2 tok/s; memory available: 0.7 GB
+   Qwen4      1 node(s), context   262144: answers at 95.4 tok/s; memory available: 0.0 GB
+   Muse       1 node(s), context   393216: answers at 36.6 tok/s; memory available: 5.5 GB
+   Muse       1 node(s), context   524288: answers at 36.8 tok/s; memory available: 3.6 GB
+   Muse       1 node(s), context   655360: answers at 37.0 tok/s; memory available: 1.7 GB
+   Muse       1 node(s), context   786432: answers at 36.9 tok/s; memory available: 0.0 GB
+   Muse       1 node(s), context  1048576: does not start: srun: error: fx12: task 0: Killed
+== done
