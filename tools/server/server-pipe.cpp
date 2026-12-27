@@ -314,11 +314,21 @@ bool server_stages::attach(llama_context * ctx) {
     return true;
 }
 
+// PD_SEND=<state-send> PD_TO=host:port: a part goes to the answering node and is gone here; otherwise it stays
+static bool send_part(const std::string & name) {
+    const char * send = getenv("PD_SEND"), * to = getenv("PD_TO"); const char * c = to ? strchr(to, ':') : nullptr; if (!send || !c) return true;
+    const std::string host(to, c); const char * argv[] = { send, "send", host.c_str(), c + 1, name.c_str(), nullptr }; pid_t pid; int st = 1;
+    const bool ok = posix_spawn(&pid, send, nullptr, nullptr, (char * const *) argv, environ) == 0 && waitpid(pid, &st, 0) == pid && st == 0;
+    unlink(name.c_str()); if (!ok) LOG_WRN("pipeline: stage %d: sending %s failed\n", cfg().s, name.c_str());
+    return ok;
+}
 bool server_stages::export_state(const std::string & file, int seq, uint64_t key) {
     if (!ring_up) return false;
     const hdr h = { 26, (int32_t) file.size(), (int32_t) (uint32_t) (key >> 32), (int32_t) (uint32_t) key, seq, 0 };
     ring.tx.put(pack(arr(&h, 1), arr(file.data(), file.size())));
-    return round_trip({ 27, 0, 0, 0, seq, 1 }).pad != 0;
+    const char * all = getenv("PD_SEND_ALL");   // the first stage's file too: the router runs elsewhere
+    const bool mine = !all || atoi(all) == 0 || send_part(file);
+    return round_trip({ 27, 0, 0, 0, seq, 1 }).pad != 0 && mine;
 }
 // a worker's part of it
 static bool export_part(llama_context * ctx, const std::string & file, int seq, uint64_t key) {
@@ -329,12 +339,7 @@ static bool export_part(llama_context * ctx, const std::string & file, int seq, 
     void * v = posix_fallocate(fd, 0, (off_t) len) == 0 ? mmap(nullptr, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0) : MAP_FAILED; close(fd);
     bool ok = v != MAP_FAILED;
     if (ok) { memcpy(v, &h, sizeof h); ok = llama_state_seq_get_data_ext(ctx, (uint8_t *) v + sizeof h, n, seq, 0) == n; munmap(v, len); }
-    const char * send = getenv("PD_SEND"), * to = getenv("PD_TO"); const char * c = to ? strchr(to, ':') : nullptr;
-    if (ok && send && c) {
-        const std::string host(to, c); const char * argv[] = { send, "send", host.c_str(), c + 1, name.c_str(), nullptr }; pid_t pid; int st = 1;
-        ok = posix_spawn(&pid, send, nullptr, nullptr, (char * const *) argv, environ) == 0 && waitpid(pid, &st, 0) == pid && st == 0;
-        unlink(name.c_str()); if (!ok) LOG_WRN("pipeline: stage %d: sending %s failed\n", cfg().s, name.c_str());
-    } else if (!ok) unlink(name.c_str());
+    if (ok) ok = send_part(name); else unlink(name.c_str());
     return ok;
 }
 

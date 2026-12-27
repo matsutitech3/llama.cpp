@@ -2233,6 +2233,12 @@ private:
         }
     }
 
+    // LLAMA_SLOT_CACHE=1: a conversation that a slot action (erase, restore) removes goes to the prompt cache first, as when another request takes its slot (pd-router.py)
+    void cache_before_overwrite(server_slot & slot) {
+        static const bool on = getenv("LLAMA_SLOT_CACHE") && atoi(getenv("LLAMA_SLOT_CACHE")) != 0;
+        if (on && prompt_cache && slot.prompt.n_tokens() > 0 && slot.prompt_save(*prompt_cache)) prompt_cache->update();
+    }
+
     // call only when the task is sure to launch on the slot
     void update_prompt_cache(server_slot & slot, const server_task & task) {
         SRV_TRC("%s", "updating prompt cache\n");
@@ -3736,6 +3742,8 @@ private:
                         break;
                     }
 
+                    cache_before_overwrite(*slot);
+
                     const int64_t t_start = ggml_time_us();
 
                     std::string filename = task.slot_action.filename;
@@ -3808,6 +3816,7 @@ private:
                     // Erase token cache
                     const size_t n_erased = slot->prompt.tokens.size();
 
+                    cache_before_overwrite(*slot);
                     slot->prompt_clear();
 
                     auto res = std::make_unique<server_task_result_slot_erase>();

@@ -2744,6 +2744,31 @@ pdD|pdE|pdF)
       timeout -s KILL 700 python3 $T/pd-chat-test.py router http://127.0.0.1:18092 12000 128 2>&1 | cut -c1-200; timeout -s KILL 900 python3 $T/pd-chat-test.py "one node" $UD 12000 128 2>&1 | cut -c1-200
       sed 's/^/   /' $D/router.log | cut -c1-200 | tail -n 9; kill $RR; }; stop_srun $PB; done
   grep -h TRACE $D/p.log | head -n 12 | cut -c1-260 | sed 's/^/   /'; grep -hiE "error|failed" $D/*.log | tail -n 6 | cut -c1-200 | sed 's/^/   log: /'; stop_srun $PA; kill -TERM $PR 2>/dev/null; sleep 1; kill -KILL $PR 2>/dev/null; srun --overlap -N 5 --ntasks-per-node=1 rm -rf $L; rm -rf $D ;;
+pdG|pdH|pdI|pdJ)
+  # A deployment in small (asked for by the user): Qwen4, a pipeline of 4 nodes reads, a 5th answers, router and clients on a 6th; 1 .. 64 users in conversations with pauses (pd-load.py), windows of 256k, context
+  # caching on SSD at the size of the disks (LLAMA_CACHE_DISK on all 5 nodes, LLAMA_SLOT_CACHE). pdG: one window filled, then uniform work; pdH slightly mixed, pdI mixed, pdJ very mixed       ~35 - 50 min each
+  case $PART in pdG) LV=9,0 ;; pdH) LV=1 ;; pdI) LV=2 ;; *) LV=3 ;; esac; US=1,2,4,8,16,32,64; W=262144; CT=10,20,30; T=a64fx/tools
+  D=$HOME/pd-$$; L=/tmp/$USER/pd-$$; mkdir -p $D; HL=($(scontrol show hostnames "$SLURM_JOB_NODELIST")); HP=$(IFS=,; echo "${HL[*]:0:4}"); HD=${HL[4]}; HC=${HL[5]}; echo "   prompts on $HP (layers from $CT), answers on $HD, clients on $HC"
+  export PD_KEY=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n') PD_SEND=$B/state-send CHAT_KW='{ "enable_thinking": false }'; UP=http://${HL[0]}:18091; UD=http://$HD:18091; ALL=$(IFS=,; echo "${HL[*]:0:5}")
+  srun --overlap -N 5 -w $ALL --ntasks-per-node=1 mkdir -p $L/c; GB=$(srun --overlap -N 5 -w $ALL --ntasks-per-node=1 df -BG --output=avail $L | awk '/G/{gsub("G",""); if (!m || $1 < m) m = $1} END{print int(m * 0.85)}'); [ "$GB" -gt 400 ] && GB=400
+  echo "   SSD cache: $GB GB on each node"; CA="LLAMA_CACHE_DISK=$L/c LLAMA_CACHE_DISK_MIB=$((GB * 1000)) LLAMA_CACHE_DISK_PERSIST=0 LLAMA_SLOT_CACHE=1 GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 LLAMA_API_KEY=$PD_KEY"
+  X="-m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -b 1024 --kv-unified --cache-ram 1 --jinja --slot-save-path $L/ --host 0.0.0.0 --port 18091"
+  srun --overlap -K -N 4 -w $HP --ntasks-per-node=1 -c 48 -l env $CA PIPE_LINK=verbs PIPE_HOSTS=$HP PIPE_CUTS=$CT PIPE_TRACE=2 PD_SEND_ALL=1 PD_TO=$HD:18095 $B/bin/llama-server $X -c 524288 -ub 1024 -np 4 --ctx-checkpoints 4 > $D/p.log 2>&1 & PA=$!
+  srun --overlap -N 1 -w $HD --ntasks-per-node=1 $B/state-send recv 18095 $L $HP > $D/recv.log 2>&1 & PR=$!
+  up() { for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $1/health)" = 200 ] && return 0; [ $i -gt 20 ] && ! kill -0 $2 2>/dev/null && break; sleep 1; done; echo "   not ready: $1"; return 1; }
+  av() { srun --overlap -N 5 -w $ALL --ntasks-per-node=1 awk '/MemAvailable/{printf "%.1f\n", $2/1048576}' /proc/meminfo | sort -n | paste -sd' ' -; }
+  ok=0; for NPD in 12 8 6 4; do
+    srun --overlap -K -N 1 -w $HD --ntasks-per-node=1 -c 48 env $CA $B/bin/llama-server $X -c $W -ub 256 -np $NPD --ctx-checkpoints 1 > $D/d.log 2>&1 & PB=$!
+    if up $UD $PB; then curl --noproxy '*' -s -m 120 -H "Authorization: Bearer $PD_KEY" $UD/completion -d '{"prompt":"The","n_predict":40}' > /dev/null; m=$(srun --overlap -N 1 -w $HD --ntasks-per-node=1 awk '/MemAvailable/{printf "%.2f", $2/1048576}' /proc/meminfo)
+      echo "   answering node: context $W, $NPD answers at once, $m GB left"; awk "BEGIN{exit !($m > 0.6)}" && { ok=1; break; }; fi; stop_srun $PB; sleep 3; done
+  if [ $ok = 1 ] && up $UP $PA; then echo "   GB left on all nodes: $(av)"
+    srun --overlap -N 1 -w $HC --ntasks-per-node=1 -c 8 env PD_REMOTE=1 PD_CACHE_GB=$((GB * 9 / 10)) PD_KB=30 python3 $T/pd-router.py 18092 $UP $UD $HD 18095 $L 2> $D/router.log & RR=$!; sleep 5
+    srun --overlap -N 1 -w $HC --ntasks-per-node=1 -c 16 env PD_JSON=$D/j timeout -s KILL 5400 python3 $T/pd-load.py 4+1 http://127.0.0.1:18092 $US 8000 512 $W $LV 2>&1 | cut -c1-420
+    echo "   GB left on all nodes: $(av)"; grep -E "through P" $D/router.log | awk '{n++; r+=$(NF-15)} END{print "   prompts through the pipeline: " n}'; grep -E "not used|no tokens" $D/router.log | cut -c1-200 | sort | uniq -c | sort -rn | head -n 4
+    echo "   from SSD: answering node $(grep -c "from SSD" $D/d.log), pipeline $(grep -c "from SSD" $D/p.log)"; grep -h "from SSD" $D/d.log | awk '{print $(NF-1), $0}' | sort -rn | head -n 2 | cut -c1-200; kill $RR; sed 's/^/J /' $D/j
+  else echo "== no server"; tail -n 5 $D/d.log $D/p.log | cut -c1-200; fi
+  grep -h TRACE $D/p.log | head -n 8 | cut -c1-240 | sed 's/^/   /'; grep -hiE "error|failed|exceeded" $D/*.log | grep -v "locked in" | cut -c1-180 | sort | uniq -c | sort -rn | head -n 8 | sed 's/^/   log: /'
+  stop_srun $PB; stop_srun $PA; kill -TERM $PR 2>/dev/null; sleep 1; kill -KILL $PR 2>/dev/null; srun --overlap -N 5 -w $ALL --ntasks-per-node=1 rm -rf $L; rm -rf $D ;;
 muD|muE|muF)
   # Muse with its DFlash-2 drafter on the last stage of a pipeline (tiny model: tokens and drafts as with the layers cut elsewhere), llama-server, greedy, the ten prompts: muD 4 nodes, muE 3, muF 2.
   # W drafts in flight, blocks of B, new block at K left. One node: none 36.5, drafts 47 - 48 on code, 34 prose, 80 edit; simulated drafts, 70% right, no drafter's time: 70 / 58 / 53
