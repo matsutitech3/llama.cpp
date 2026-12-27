@@ -13,6 +13,7 @@
 //     stage 0 lets them in one per batch, so up to W drafts are in flight behind the newest true token. The drafter's target layers
 //     in front of the last stage go into LLAMA_PIPE_FEATS on every stage. PIPE_DSPARK_PMIN=0.x: cut a block below that confidence.
 //     PIPE_SPEC_W=n with PIPE_ORACLE: the same protocol with drafts from the file. PIPE_ROUNDS, PIPE_DSPARK_KEEP: see below
+//   PIPE_SPECIAL=1: the prompt file is a chat already in the model's template (special tokens are read as such); n_prompt = 0: all of the file
 //   CUTS "-" (or no PIPE_HOSTS): the whole model in one process, the reference
 // Output (last stage, or the single process): one line per generated token "TOK step id hash" (hash: FNV-1a of the logits'
 // bits), so a pipelined run and the reference can be compared line by line, then timings.
@@ -22,7 +23,7 @@ int main(int argc, char ** argv) {
     if (argc < 3) { fprintf(stderr, "usage: %s MODEL CUTS [n_prompt] [n_gen] [threads] [n_batch] [prompt.txt]\n", argv[0]); return 1; }
     std::vector<int> cuts;
     if (strcmp(argv[2], "-") != 0) { std::stringstream ss(argv[2]); std::string t; while (std::getline(ss, t, ',')) if (!t.empty()) cuts.push_back(atoi(t.c_str())); }
-    const int n_prompt = argc > 3 ? atoi(argv[3]) : 2048;
+    int n_prompt = argc > 3 ? atoi(argv[3]) : 2048;
     const int n_gen    = argc > 4 ? atoi(argv[4]) : 32;
     const int threads  = argc > 5 ? atoi(argv[5]) : 48;
     const int n_batch  = argc > 6 ? atoi(argv[6]) : 1024;
@@ -53,9 +54,11 @@ int main(int argc, char ** argv) {
     std::vector<llama_token> prompt;
     if (ppath) {
         std::ifstream f(ppath); std::stringstream b; b << f.rdbuf(); std::string text = b.str();
-        prompt.resize(text.size() + 16);
-        int n = llama_tokenize(vocab, text.c_str(), (int) text.size(), prompt.data(), (int) prompt.size(), true, false);
-        prompt.resize(std::max(0, std::min(n, n_prompt)));
+        prompt.resize(text.size() + 16); const bool chat = getenv("PIPE_SPECIAL") && atoi(getenv("PIPE_SPECIAL")) != 0;
+        int n = llama_tokenize(vocab, text.c_str(), (int) text.size(), prompt.data(), (int) prompt.size(), !chat, chat);
+        prompt.resize(std::max(0, n_prompt > 0 ? std::min(n, n_prompt) : n));
+        if (chat && llama_vocab_get_add_bos(vocab) && (prompt.empty() || prompt[0] != llama_vocab_bos(vocab))) prompt.insert(prompt.begin(), llama_vocab_bos(vocab));
+        if (n_prompt <= 0) n_prompt = (int) prompt.size();
     }
     if ((int) prompt.size() < n_prompt) { srand(1234); while ((int) prompt.size() < n_prompt) prompt.push_back(n_vocab > 4000 ? 1000 + rand() % (n_vocab - 2000) : rand() % n_vocab); }
 
@@ -327,6 +330,14 @@ int main(int argc, char ** argv) {
             printf("CACHE saved %d of %zu prompts on all stages in %.0f ms\n", n, miss.size(), now_ms() - tc);
         }
         const double T1 = now_ms();
+        // speed up to the end of the answer (generation itself goes on to n_gen): time of each token after the first, and whether a draft for it was right (1), wrong (0) or missing (-1)
+        std::vector<std::array<double, 3>> steps;
+        auto answer = [&](double t_begin) {
+            size_t n = 0; bool end = false; int right = 0, wrong = 0;
+            while (n < steps.size() && !end) { end = llama_vocab_is_eog(vocab, (llama_token) steps[n][1]); right += steps[n][2] == 1; wrong += steps[n][2] == 0; n++; }
+            if (n) printf("ANSWER prompt %d tokens %.1f ms, %zu tokens%s in %.1f ms, %.2f tok/s, drafts %d right %d\n", n_prompt, t_pp, n, end ? " (end)" : "", steps[n - 1][0] - t_begin, n * 1000.0 / (steps[n - 1][0] - t_begin), right + wrong, right);
+            steps.clear();
+        };
         // PIPE_GROUPS=G (default P): the P sequences go in G groups of P/G; a group's tokens go through each stage in one
         // llama_process call (kind 4), and the G groups are the steps in flight on the ring
         // default (p014): one node G=1 (all sequences in one call: 144 tok/s at P=8 vs 66 one call per token); stages G = the
@@ -390,6 +401,7 @@ int main(int argc, char ** argv) {
                     if (r.kind != 2 || !valid || r.step != known) continue;
                     if (r.step < 0) continue;
                     known = r.step + 1; out.push_back(z[0]); n_res++;
+                    steps.push_back({ now_ms(), (double) z[0], known <= front ? (tk[known] == z[0] ? 1.0 : 0.0) : -1.0 });
                     if (known >= n_gen) break;
                     if (known <= front && tk[known] == z[0]) n_hit++;
                     else {
@@ -413,6 +425,7 @@ int main(int argc, char ** argv) {
                 }
                 if (r.kind != 2 || ep[r.step] != r.pad || r.step != known) continue;   // the result of a token that was taken back
                 known = r.step + 1; out.push_back(x);   // x: the true token of step `known`
+                steps.push_back({ now_ms(), (double) x, ep[known] >= 0 ? (tk[known] == x ? 1.0 : 0.0) : -1.0 });
                 if (known >= n_gen) break;
                 if (ep[known] >= 0) {
                     if (tk[known] == x) n_hit++;
@@ -425,7 +438,7 @@ int main(int argc, char ** argv) {
                 } else enter(known, x);
                 if (!mtp_path) draft(known + 1, oracle(known + 1));
             }
-            const double dt = now_ms() - T1r;
+            const double dt = now_ms() - T1r; answer(T1r);
             for (size_t i = 0; i < out.size(); i++) printf(rd == 0 ? "SPEC_TOK 0 %d %d\n" : "SPEC_TOK%d 0 %d %d\n", rd == 0 ? (int) i - 1 : (int) rd, rd == 0 ? out[i] : (int) i - 1, out[i]);
             printf("DECODE round %d: %d tokens in %.1f ms, %.1f tok/s\n", (int) rd, n_gen, dt, n_gen * 1000.0 / dt);
             printf("SPEC drafts %d, right %d (%.1f%%), taken back %d; %d tokens\n", n_draft, n_hit, 100.0 * n_hit / std::max(1, n_hit + n_rm), n_rm, n_gen);
@@ -478,11 +491,11 @@ int main(int argc, char ** argv) {
             // P steps in flight: each returning token goes straight back in as that sequence's next step
             for (int q = 0; q < P; q++) { hdr h = { 1, 1, n_prompt, 0, q, 0 }; step(h, &t[q], nullptr); }
             for (int done = 0; done < P * n_gen; done++) {
-                int q, g; const llama_token x = wait_tok(q, g); t[q] = x;
+                int q, g; const llama_token x = wait_tok(q, g); t[q] = x; if (P == 1) steps.push_back({ now_ms(), (double) x, -1.0 });
                 if (g + 1 < n_gen) { hdr h = { 1, 1, n_prompt + g + 1, g + 1, q, 0 }; step(h, &t[q], nullptr); }
             }
         }
-        t_tg = now_ms() - T1;
+        t_tg = now_ms() - T1; if (!spec) answer(T1);
         if (S > 1) { hdr e = { 3, 0, 0, 0, 0, 0 }; tx.put(pack(std::make_pair((const void *) &e, sizeof e))); }
         printf("RESULT stages %d, sequences %d in %d groups: prefill %d tokens %.1f ms (%.1f tok/s, end to end), decode %.2f ms per step, %.1f tok/s over the %d sequences (%d steps)\n",
                S, P, G, P * n_prompt, t_pp, P * n_prompt * 1000.0 / t_pp, t_tg / std::max(1, n_gen), P * n_gen * 1000.0 / std::max(1e-9, t_tg), P, n_gen);
