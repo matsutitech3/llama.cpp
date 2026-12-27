@@ -2722,11 +2722,16 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const uint16_t * wsu = up ? (const uint16_t *) ((const uint8_t *) up->src[0]->data + (size_t) N * nb * 256) : nullptr;
         const uint8_t * wqu = up ? (wq8u ? wq8u : (const uint8_t *) up->src[0]->data) : nullptr;
         const int mdu = (g64 ? 2 : 0) + (wq8u ? 1 : 0);
-        int kc = pk_kc(); if (kc <= 0 || kc >= nb || up) kc = (int) nb; if (g64) kc = (kc + 1) & ~1;
+        int kc = pk_kc(); if (kc <= 0 || kc >= nb || pk_ord(nb) == 2) kc = (int) nb; if (g64) kc = (kc + 1) & ~1;
         if (g256) kc = (kc + 7) & ~7;
         auto kp = [&](int m, int r, int tk) { return g256 && r == 2 ? (kp_fn) g_kpa_q256[tk - 1] : kp_get_md(m, r, tk); };
         const bool opf = pk_opf();
         float * outs[12];
+        // fused and cut along K: the up results of this thread's tokens wait here (32 floats each) until the last chunk
+        static thread_local std::vector<float> upw;
+        if (up && kc < nb) { const size_t need = (size_t) (pk_s(T, ng, k1) - pk_s(T, ng, k0)) * 32 + 64; if (upw.size() < need) upw.resize(need); }
+        float * const ub = up && kc < nb ? (float *) GGML_PAD((uintptr_t) upw.data(), 256) : nullptr;
+        const int64_t us0 = pk_s(T, ng, k0);
         auto blk = [&](int64_t p, int64_t k, int c0, int c1) {
             const int rt = (int) (glo + RT * p), rc = (int) std::min<int64_t>(RT, ghi - rt);
             const int vlast = (tail && rt + rc == N) ? tail : 16;
@@ -2735,9 +2740,11 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             if (opf && c0 == 0 && rt + RT < ghi) pk_prefetch_out(outs, (int) wk, (size_t) (rt + RT) * 16);
             kp(md, rc, (int) wk)(wq, ws, rt, xr + (size_t) s0 * nb * 64, outs, c0, c1, (int) nb, vlast, c0 > 0, pf);
             if (up) {
-                alignas(256) static thread_local float us[12 * 32];
+                alignas(256) static thread_local float usl[12 * 32];
+                float * const us = ub ? ub + (s0 - us0) * 32 : usl;
                 float * uo[12]; for (int j = 0; j < (int) wk; j++) uo[j] = us + 32 * j - (ptrdiff_t) rt * 16;
-                kp(mdu, rc, (int) wk)(wqu, wsu, rt, xr + (size_t) s0 * nb * 64, uo, 0, (int) nb, (int) nb, 16, false, pf);
+                kp(mdu, rc, (int) wk)(wqu, wsu, rt, xr + (size_t) s0 * nb * 64, uo, c0, c1, (int) nb, 16, c0 > 0, pf);
+                if (c1 < nb) return;
                 const svbool_t p32 = svptrue_b32();
                 for (int j = 0; j < (int) wk; j++)
                     for (int r = 0; r < rc; r++) {

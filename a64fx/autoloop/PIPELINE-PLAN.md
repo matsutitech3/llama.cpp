@@ -532,3 +532,14 @@ pointer plus a distance, the next matrix only at the end. **q172 mgK**: 4-384 KB
 **q171 qwD** (Qwen4, five rounds, mean): PFX=0 100.1, PFX=2 + MOE_PFD=32 100.0, with GGML_HC_UPW=1 100.9, above in every round. UPW is the default now, the rest stays off.
 **Muse prefill**: 100.0000% of its weights have one scale + minimum per 256. GGML_SDOT_PK_G256=1: four 64-blocks of SDOTs, one float step (asm mode q). Matrix products
 are 89% of prefill at 11.5 of 24.55 TOPS. Estimate 218 -> 250-275 tok/s. **q172 mgJ**: speed, perplexity, KL divergence.
+
+**q172 mgJ** (Muse prefill, tok/s, GGML_SDOT_PK_G256=0 / 1): 512 tokens 217.7, 216.9 / 249.6, 250.1; 4096 196.3, 196.9 / 217.9, 217.7; 16384 173.4 / 189.3. Perplexity (16 x 512) 5.2826 /
+5.2838 (+-0.205), KL divergence 0.0019, same top token 98.5%. Kept; becomes the default once Qwen4 is checked (**q174 qwE**). Matrix products now at 12-13 of 24.55 TOPS, attention 12%
+of the time at 4096.
+**q172 mgK** (Muse, run-ahead v2, 64 tokens, two rounds): 0: 37.9 / 38.2, 4 KB 37.3 / 37.7, 8: 37.8 / 37.9, 16: 37.0 / 37.6, 32: 37.4 / 37.5, 64: 36.5 / 36.7, 128: 35.7 / 35.5, 192: 33.7 /
+33.8, 256: 29.8 / 29.7, 384: 24.6 / 24.5. No distance gains. Matrix products take 19.8 of 27.0 ms per token, 15.7 GB at ~793 GB/s, the raw kernel's rate from HBM (762-827): the reads
+already arrive at the memory's speed, so earlier requests cannot help, and long distances throw lines out of L2. Closed. Left: ~7 ms in attention, norms, adds and waits.
+**q173 mgL** (Muse with drafts, today's kernels, tok/s): none 37.0 / 36.9 / 35.7 (code / prose / edit; q168 31.8 / 31.8 / 30.9), up to 7 with pause 42.6 / 35.3 / 66.9, without pause 44.0 /
+31.1 / 66.9, up to 11 lower on code and prose. Edit accepted 66% (q168: 74%, another text). Drafts lose on prose.
+**q174 mgM** queued: weights cut along K so that they stay in L1 (GGML_SDOT_PK_KC, now also in the fused gate + up step), prefetch variants, batches of 2048. **p060 dsD16**: DeepSeek on 14
+nodes with everything since p059.

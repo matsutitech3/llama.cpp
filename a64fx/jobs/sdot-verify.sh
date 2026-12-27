@@ -2225,6 +2225,27 @@ for l in sys.stdin:
   bn long -p 16384 -n 0 -r 1; bn long -p 0 -n 64 -d 16384 -r 1; bn long -p 0 -n 64 -d 32768 -r 1
   for v in 1 0; do echo "== test-li, GGML_LI_GEMM=$v"; GGML_LI_GEMM=$v LI_TEST_F16=1 LI_BENCH_F16=1 LI_BENCH_REPS=20 timeout -s KILL 300 $B/test-li 2>&1 | grep -E "LI_BENCH|FAIL|ALL" | cut -c1-150 | sed 's/^/   /'; done
   echo "== test-rmsnorm"; for v in 1 0; do GGML_RMS_SPLIT=$v RMSNORM_BENCH=100 timeout -s KILL 300 $B/test-rmsnorm 2>&1 | grep -E "D=6656 H=1 .*nth=48:|FAIL|ALL" | cut -c1-120 | sed "s/^/   split=$v /"; done ;;
+mgM)
+  # Muse, prefill: the matrix products run at 12-13 of 24.55 TOPS with one float step per 256 (q172: 250 tok/s at 512, 218 at 4096, 189 at 16k). A tile pair's
+  # weights (106 / 320 KB) do not fit L1 (64 KB): GGML_SDOT_PK_KC=N cuts the matrix along K, now also in the fused gate + up step; prefetch
+  # variants; prompt batches of 2048. Two rounds, then the phases and the op profile of the default and of two cuts                          ~35 min
+  MG=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] || { echo "no $MG"; exit 0; }; export GGML_SDOT_NUMA_MOVE=1 GGML_SDOT_PK_G256=1
+  for k in 8 32; do echo "== test-sdot, fused prompt step, KC=$k: $(GGML_SDOT_PK_KC=$k GGML_SDOT_PK_ORD=1 GGML_SDOT_Q4=1 SDOT_TEST_GLUPP=1 timeout -s KILL 300 $B/test-sdot 2>&1 | tail -n 1)"; done
+  mb="$B/bin/llama-bench -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto"
+  pp() { local p=$1 u=$2 r=$3; shift 3; env "$@" timeout -s KILL 900 $mb -b $u -ub $u -p $p -n 0 -r $r -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for r in 1 2; do for e in GGML_SDOT_PK_KC=0 GGML_SDOT_PK_KC=16 GGML_SDOT_PK_KC=32 GGML_SDOT_PK_KC=48 GGML_SDOT_PK_KC=64 GGML_SDOT_PK_KC=104 GGML_SDOT_PK_PF=0 GGML_SDOT_PK_PF=3 GGML_SDOT_PK_PF=5 "GGML_SDOT_PK_KC=32 GGML_SDOT_PK_PF=3"; do printf "   2048, batch 1024  %-42s " "$e"; pp 2048 1024 2 $e; done; done
+  for u in 512 1024 2048; do printf "   4096, batch %-5s " $u; pp 4096 $u 2 GGML_SDOT_PK_KC=0; done
+  for e in GGML_SDOT_PK_KC=0 GGML_SDOT_PK_KC=32 GGML_SDOT_PK_KC=64; do echo "== phases and ops, 2048 tokens, $e"
+    env $e GGML_PK_PROF=1 timeout -s KILL 600 $mb -b 1024 -ub 1024 -p 2048 -n 0 -r 1 2>&1 | grep -iE "pk_prof|K= *[0-9]+|quant" | head -n 12 | cut -c1-170 | sed 's/^/   /'; done ;;
+qwE)
+  # Qwen4: does the prompt kernel with one float step per 256 weights (GGML_SDOT_PK_G256=1, Muse +15%, KLD 0.0019) apply to it, and is it safe as the default?
+  # Prefill at 512 / 4096, perplexity 16 x 512 and KL divergence against the present kernel                                                    ~25 min
+  export GGML_SDOT_NUMA_MOVE=1
+  pp() { local p=$1; shift; env "$@" timeout -s KILL 900 $BENCH -p $p -n 0 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for r in 1 2; do for p in 512 4096; do for e in GGML_SDOT_PK_G256=0 GGML_SDOT_PK_G256=1; do printf "   %-6s %-22s " $p $e; pp $p $e; done; done; done
+  D=$HOME/qwe-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md 2>/dev/null | head -c 120000 > $D/t.txt; P="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/t.txt -c 512 --chunks 16 -b 512 -ub 512"
+  echo "== perplexity, GGML_SDOT_PK_G256=0: $(GGML_SDOT_PK_G256=0 timeout -s KILL 900 $P --kl-divergence-base $D/kl.bin 2>&1 | grep -E 'Final estimate' | cut -c1-120)"
+  for e in GGML_SDOT_PK_G256=0 GGML_SDOT_PK_G256=1; do echo "== $e against that run"; env $e timeout -s KILL 900 $P --kl-divergence-base $D/kl.bin --kl-divergence 2>&1 | grep -E "Mean *KLD|Maximum KLD|Same top|PPL\(Q\)  |error" | cut -c1-120 | sed 's/^/   /'; done; rm -rf $D ;;
 mgL)
   # Muse Glimmer 1.5 with its DFlash-2 drafter again, with the decode kernels of 12-27 (shared input rows, even split): no drafts, up to 7, up to 11
   # (q168: code 31.8 / 43.7 / 30.7, prose 31.8 / 32.9 / 30.8, edit 30.9 / 72.7 / 67.0 tok/s)                                              ~25 min

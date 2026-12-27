@@ -471,6 +471,7 @@ int main() {
                     bad += run_glu_pp(256, 64, 16, 4, T, nth);
                     if (!quick) bad += run_glu_pp(2048, 512, 64, 8, T, nth);
                     bad += run_glu_dense_pp(256, 64, T, nth);
+                    bad += run_glu_dense_pp(2048, 80, T, nth);   // cut along K with GGML_SDOT_PK_KC=8 / 16
                     if (!quick) bad += run_glu_dense_pp(2048, 512, T, nth);
                 } }
         g_g64 = false;
