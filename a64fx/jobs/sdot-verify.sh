@@ -2225,6 +2225,17 @@ for l in sys.stdin:
   bn long -p 16384 -n 0 -r 1; bn long -p 0 -n 64 -d 16384 -r 1; bn long -p 0 -n 64 -d 32768 -r 1
   for v in 1 0; do echo "== test-li, GGML_LI_GEMM=$v"; GGML_LI_GEMM=$v LI_TEST_F16=1 LI_BENCH_F16=1 LI_BENCH_REPS=20 timeout -s KILL 300 $B/test-li 2>&1 | grep -E "LI_BENCH|FAIL|ALL" | cut -c1-150 | sed 's/^/   /'; done
   echo "== test-rmsnorm"; for v in 1 0; do GGML_RMS_SPLIT=$v RMSNORM_BENCH=100 timeout -s KILL 300 $B/test-rmsnorm 2>&1 | grep -E "D=6656 H=1 .*nth=48:|FAIL|ALL" | cut -c1-120 | sed "s/^/   split=$v /"; done ;;
+mgI)
+  # Muse Glimmer 1.5 30B, one node: the run-ahead stream (GGML_RA=KB per thread): every thread knows the weights it reads in a token and requests them this far
+  # ahead, across matrices, layers and tokens; distances 4 .. 384 KB (12 threads share 8 MB of L2). SKALL alone: the same matrix path without it. Two rounds,
+  # then the profile at three distances (q170: 35.2-36.3 tok/s)                                                                             ~35 min
+  MG=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] || { echo "no $MG"; exit 0; }; export GGML_SDOT_NUMA_MOVE=1
+  for e in GGML_RA=0 "GGML_SDOT_SKALL=1" GGML_RA=64; do echo "== test-sdot $e: $(env $e SDOT_TEST_WIDE=1 timeout -s KILL 200 $B/test-sdot 2>&1 | grep -c ' OK') OK; $(env $e SDOT_TEST_WIDE=1 timeout -s KILL 200 $B/test-sdot 2>&1 | tail -n 1)"; done
+  mb="$B/bin/llama-bench -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto -b 1024 -ub 1024"
+  tg() { env "$@" timeout -s KILL 900 $mb -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for r in 1 2; do for e in GGML_RA=0 GGML_SDOT_SKALL=1 GGML_RA=4 GGML_RA=8 GGML_RA=16 GGML_RA=32 GGML_RA=64 GGML_RA=128 GGML_RA=192 GGML_RA=256 GGML_RA=384; do printf "   %-22s " "$e"; tg $e; done; done
+  for e in GGML_SDOT_SKALL=1 GGML_RA=16 GGML_RA=128; do echo "== decode profile $e"
+    env $e GGML_OP_PROF=60 GGML_OP_PROF_SKIP=3 timeout -s KILL 600 $mb -p 0 -n 64 -r 1 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 16 | cut -c1-135 | sed 's/^/   /'; done ;;
 qwA)
   # Prefetch into the next tile / expert (GGML_SDOT_PFX), hc up tiles during the wait (GGML_HC_UPW), the next matrix at a node's end (GGML_NEXT_PF): kernel
   # tests at 48 threads, everything off and everything on; then the raw kernels from HBM                                               ~12 min

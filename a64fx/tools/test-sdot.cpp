@@ -526,6 +526,14 @@ int main() {
         }
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0;
     }
+    if (getenv("SDOT_TEST_WIDE")) {   // 4-bit matrices of a dense model for one token: wide, tiles that do not divide by the threads (GGML_SDOT_SKALL, GGML_RA)
+        g_g64 = true;
+        for (int nth : {16, 48}) for (int rep = 0; rep < 2; rep++) {
+            for (auto km : {std::pair<int, int>{19968, 416}, {6656, 1024}, {4096, 832}, {6656, 256}, {6656, 1000}}) bad += run(false, km.first, km.second, 0, 0, 1, nth);
+            bad += run_glu(false, 6656, 1248, 0, 0, nth);
+        }
+        g_g64 = false; printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0;
+    }
     if (getenv("SDOT_TEST_GRP_ONLY")) {   // q8_0, one matrix per group (DeepSeek V4.x attn_output_a); SDOT_TEST_GRP_BF16=1: bf16 (its DSpark drafter)
         if (getenv("SDOT_TEST_GRP_BF16")) g_bf16 = true; else g_q8 = true;
         for (int nth : getenv("SDOT_TEST_QUICK") ? std::vector<int>{1, 4} : std::vector<int>{1, 4, 12, 48}) for (int T : {1, 2, 3, 5, 9, 40}) { bad += run(false, 256, 64, 4, 0, T, nth); bad += run(false, 512, 128, 8, 0, T, nth); if (nth > 4) bad += run(false, 4096, 1024, 8, 0, T, nth); }

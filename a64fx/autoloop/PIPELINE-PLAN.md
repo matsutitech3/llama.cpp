@@ -507,3 +507,13 @@ GGML_HC_UPW=1 (tiles of the up matmul requested before the wait), GGML_NEXT_PF=N
 gate + up step. **q170 qwA** (tests) **qwB** (Qwen4 d0) **qwC** (8k, 32k) **mgH** (Muse) queued.
 
 **s011 dsD15** queued: the same prefetch switches on DeepSeek, two nodes.
+
+**q170 mgH** (Muse, 64 tokens at depth 0, three rounds, tok/s): GGML_SDOT_CMGQ=0 33.1 / 33.0 / 33.1, shared input rows (default) 36.0 / 36.3 / 35.2,
+GGML_SDOT_PFX=1 35.8 / 35.9 / 35.2, 2: 35.7 / 36.2 / 36.1, GGML_NEXT_PF=32 36.0 / 35.8 / 35.9, both 35.1 / 35.3 / 36.1: the shared rows are worth 8%, the prefetch into the
+next tile nothing. Only gate + up ran on the path that has it: attention and down matrices (64 / 104 tiles for 12 threads, or 624 blocks wide) take whole tiles.
+**qwA**: all kernel tests pass at 48 threads with the switches on.
+
+Run-ahead stream (the user's idea: far enough ahead that every read hits the cache; Muse reads the same weights in the same order for every token): GGML_RA=KB per
+thread. Each thread lists the weight ranges of all one-token matrices of the graph and keeps that much requested ahead of its reads, across matrices, layers
+and tokens. Bounds: 15.7 GB per token at 917 GB/s are 17 ms (58 tok/s); kernels with weights in L2 1093 GB/s (q156), 14 ms, plus ~5.6 ms in other nodes.
+**q171 mgI**: 4 .. 384 KB per thread.
