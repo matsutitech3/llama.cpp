@@ -1,0 +1,62 @@
+== node fx05.cloud.r-ccs.riken.jp part qwF commit 1ae7bcb71 plan: p061 numbers
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 277G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1135584 s ago)
+== stage: untimed load took 44 s
+   target Qwen4-35B-A3B-Q4_G64.gguf, drafter ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf
+   LEN no-drafts     code  prompt    522 tokens   268.5 tok/s, first token after    1.94 s | decode  256 tokens  91.60 tok/s
+   LEN no-drafts     code  prompt   2059 tokens   815.9 tok/s, first token after    2.52 s | decode  256 tokens  95.46 tok/s
+   LEN no-drafts     code  prompt   4107 tokens   680.7 tok/s, first token after    6.03 s | decode  256 tokens  84.40 tok/s
+   LEN no-drafts     code  prompt   8203 tokens   681.1 tok/s, first token after   12.04 s | decode  256 tokens  87.99 tok/s
+   LEN no-drafts     code  prompt  16394 tokens   585.2 tok/s, first token after   28.01 s | decode  256 tokens  89.51 tok/s
+   LEN no-drafts     code  prompt  32779 tokens   588.6 tok/s, first token after   55.69 s | decode  256 tokens  75.34 tok/s
+   LEN no-drafts     code  prompt  65547 tokens   587.1 tok/s, first token after  111.65 s | decode  256 tokens  73.94 tok/s
+   LEN no-drafts     edit  prompt   2059 tokens   651.5 tok/s, first token after    3.16 s | decode  256 tokens  91.12 tok/s
+   LEN no-drafts     edit  prompt   8203 tokens   662.6 tok/s, first token after   12.38 s | decode  256 tokens  86.29 tok/s
+   LEN no-drafts     edit  prompt  32779 tokens   614.1 tok/s, first token after   53.38 s | decode  256 tokens  87.10 tok/s
+   LEN no-drafts     prose prompt   2058 tokens   550.2 tok/s, first token after    3.74 s | decode  256 tokens  88.58 tok/s
+   LEN no-drafts     prose prompt   8203 tokens   716.2 tok/s, first token after   11.45 s | decode  256 tokens  92.09 tok/s
+   LEN no-drafts     prose prompt  32779 tokens   625.7 tok/s, first token after   52.38 s | decode  256 tokens  88.39 tok/s
+   LEN MTP-1         code  prompt    522 tokens   616.1 tok/s, first token after    0.85 s | decode  256 tokens  76.69 tok/s
+   LEN MTP-1         code  prompt   2059 tokens   775.9 tok/s, first token after    2.65 s | decode  256 tokens  75.32 tok/s
+   LEN MTP-1         code  prompt   4107 tokens   749.7 tok/s, first token after    5.48 s | decode  256 tokens  74.58 tok/s
+   LEN MTP-1         code  prompt   8203 tokens   686.0 tok/s, first token after   11.96 s | decode  256 tokens  73.99 tok/s
+   LEN MTP-1         code  prompt  16394 tokens   593.6 tok/s, first token after   27.62 s | decode  256 tokens  72.85 tok/s
+   LEN MTP-1         code  prompt  32779 tokens   586.0 tok/s, first token after   55.94 s | decode  256 tokens  70.86 tok/s
+   LEN MTP-1         code  prompt  65547 tokens   569.2 tok/s, first token after  115.16 s | decode  256 tokens  66.34 tok/s
+   LEN MTP-1         edit  prompt   2059 tokens   732.4 tok/s, first token after    2.81 s | decode  256 tokens  75.31 tok/s
+   LEN MTP-1         edit  prompt   8203 tokens   686.5 tok/s, first token after   11.95 s | decode  256 tokens  74.27 tok/s
+   LEN MTP-1         edit  prompt  32779 tokens   591.1 tok/s, first token after   55.45 s | decode  256 tokens  70.98 tok/s
+   LEN MTP-1         prose prompt   2058 tokens   751.8 tok/s, first token after    2.74 s | decode  256 tokens  75.02 tok/s
+   LEN MTP-1         prose prompt   8203 tokens   684.8 tok/s, first token after   11.98 s | decode  256 tokens  73.74 tok/s
+   LEN MTP-1         prose prompt  32779 tokens   592.1 tok/s, first token after   55.36 s | decode  256 tokens  70.62 tok/s
+      58 rounds with a draft (0.0 tokens each), 190 without, 6 silent guesses, stopped 1 times, started again 0 times; plain round 12.9 ms, drafter 2.6 ms, verify 27.2 ms for 4, 30.7 for 7
+      59 rounds with a draft (0.0 tokens each), 189 without, 6 silent guesses, stopped 1 times, started again 0 times; plain round 13.1 ms, drafter 2.6 ms, verify 27.4 ms for 4, 30.9 for 7
+      59 rounds with a draft (0.0 tokens each), 189 without, 6 silent guesses, stopped 1 times, started again 0 times; plain round 13.1 ms, drafter 2.7 ms, verify 27.6 ms for 4, 31.1 for 7
+      59 rounds with a draft (0.0 tokens each), 189 without, 6 silent guesses, stopped 1 times, started again 0 times; plain round 13.2 ms, drafter 2.7 ms, verify 27.7 ms for 4, 31.2 for 7
+      60 rounds with a draft (0.0 tokens each), 188 without, 6 silent guesses, stopped 1 times, started again 0 times; plain round 13.5 ms, drafter 2.7 ms, verify 28.3 ms for 4, 31.9 for 7
+      60 rounds with a draft (0.0 tokens each), 188 without, 6 silent guesses, stopped 1 times, started again 0 times; plain round 13.8 ms, drafter 2.7 ms, verify 28.9 ms for 4, 32.6 for 7
+      62 rounds with a draft (0.0 tokens each), 186 without, 6 silent guesses, stopped 1 times, started again 0 times; plain round 14.7 ms, drafter 2.8 ms, verify 30.9 ms for 4, 34.9 for 7
+      60 rounds with a draft (0.0 tokens each), 188 without, 6 silent guesses, stopped 1 times, started again 0 times; plain round 13.0 ms, drafter 2.7 ms, verify 27.4 ms for 4, 30.9 for 7
+      59 rounds with a draft (0.0 tokens each), 189 without, 6 silent guesses, stopped 1 times, started again 0 times; plain round 13.2 ms, drafter 2.7 ms, verify 27.8 ms for 4, 31.3 for 7
+      60 rounds with a draft (0.0 tokens each), 188 without, 6 silent guesses, stopped 1 times, started again 0 times; plain round 13.8 ms, drafter 2.7 ms, verify 29.1 ms for 4, 32.8 for 7
+      60 rounds with a draft (0.0 tokens each), 188 without, 6 silent guesses, stopped 1 times, started again 0 times; plain round 13.1 ms, drafter 2.6 ms, verify 27.6 ms for 4, 31.1 for 7
+      59 rounds with a draft (0.0 tokens each), 189 without, 6 silent guesses, stopped 1 times, started again 0 times; plain round 13.3 ms, drafter 2.7 ms, verify 27.9 ms for 4, 31.5 for 7
+   LEN MTP-1-always  code  prompt    522 tokens   614.6 tok/s, first token after    0.85 s | decode  256 tokens  90.28 tok/s | 139 drafted, 83% accepted
+   LEN MTP-1-always  code  prompt   2059 tokens   778.6 tok/s, first token after    2.64 s | decode  256 tokens  89.36 tok/s | 137 drafted, 86% accepted
+   LEN MTP-1-always  code  prompt   4107 tokens   750.6 tok/s, first token after    5.47 s | decode  256 tokens  85.45 tok/s | 137 drafted, 86% accepted
+   LEN MTP-1-always  code  prompt   8203 tokens   686.0 tok/s, first token after   11.96 s | decode  256 tokens  80.20 tok/s | 140 drafted, 81% accepted
+   LEN MTP-1-always  code  prompt  16394 tokens   593.2 tok/s, first token after   27.64 s | decode  256 tokens  72.95 tok/s | 142 drafted, 80% accepted
+   LEN MTP-1-always  code  prompt  32779 tokens   583.7 tok/s, first token after   56.16 s | decode  256 tokens  65.58 tok/s | 139 drafted, 83% accepted
+   LEN MTP-1-always  code  prompt  65547 tokens   565.7 tok/s, first token after  115.87 s | decode  256 tokens  65.31 tok/s | 141 drafted, 80% accepted
+   LEN MTP-1-always  edit  prompt   2059 tokens   733.2 tok/s, first token after    2.81 s | decode  256 tokens  91.24 tok/s | 132 drafted, 92% accepted
+   LEN MTP-1-always  edit  prompt   8203 tokens   685.3 tok/s, first token after   11.97 s | decode  256 tokens  84.61 tok/s | 130 drafted, 96% accepted
+   LEN MTP-1-always  edit  prompt  32779 tokens   588.9 tok/s, first token after   55.66 s | decode  256 tokens  68.20 tok/s | 133 drafted, 92% accepted
+   LEN MTP-1-always  prose prompt   2058 tokens   751.2 tok/s, first token after    2.74 s | decode  256 tokens  79.48 tok/s | 153 drafted, 67% accepted
+   LEN MTP-1-always  prose prompt   8203 tokens   681.9 tok/s, first token after   12.03 s | decode  256 tokens  71.83 tok/s | 153 drafted, 67% accepted
+   LEN MTP-1-always  prose prompt  32779 tokens   589.0 tok/s, first token after   55.65 s | decode  256 tokens  67.80 tok/s | 146 drafted, 74% accepted
+== done
