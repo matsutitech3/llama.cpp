@@ -2,7 +2,7 @@
 #   receiver on D's node:  pd-test.py recv PORT DIR P_HOST   (takes files from these hosts only, a comma between them)
 #   on P's node:           pd-test.py run P_URL D_URL D_HOST PORT DIR SHARED_DIR LENGTHS N
 #   one server for all:    pd-test.py stall URL URL - - - - LENGTH N    (or P_URL D_URL D_HOST PORT DIR SHARED LENGTH N: what a long prompt does to another user's answer)
-import glob, json, os, shutil, socket, struct, sys, threading, time, urllib.request
+import glob, json, os, shutil, socket, struct, subprocess, sys, threading, time, urllib.request
 op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 def post(u, b, stream=False):
     r = op.open(urllib.request.Request(u, json.dumps(b).encode(), { "Content-Type": "application/json", "Authorization": "Bearer " + os.environ.get("PD_KEY", "x") }), timeout=1800)
@@ -26,6 +26,7 @@ if mode == "recv":   # one request per connection: a JSON line, then the bytes; 
         c.sendall(b"ok\n"); c.close()
 P, D, host, port, dir_, shared, lens, N = sys.argv[2:10]; N = int(N)
 def send(name, copy=None):
+    if os.environ.get("PD_SEND") and not copy: subprocess.check_call([os.environ["PD_SEND"], "send", host, port, os.path.join(dir_, name)]); return   # over InfiniBand (state-send.cpp)
     p = os.path.join(dir_, name); c = socket.create_connection((host, int(port))); h = { "name": name, "size": os.path.getsize(p) }
     if copy: h["copy"] = copy
     c.sendall((json.dumps(h) + "\n").encode())
