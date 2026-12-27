@@ -568,3 +568,11 @@ further one 3.3, not 5.5. Second version: stop after 12 lost plain tokens, keep 
 Simulation refitted (always 7: 46 / 41 / 52 / 82 / 31 against 45 / 41 / 51 / 76 / 30 measured): code 57, prose 37. **q177 mgP**.
 Context cache with drafts on Muse: works through RAM, SSD and restart, acceptance as without the cache, first token after 0.3 - 1.2 s instead of 4.6 - 6.3, 219 - 628 MiB restored in 0.09 - 0.55 s. After a restart the
 RAM tier preferred an older, shorter copy from SSD (1062 of 1236 tokens): the choice asked for a larger kept share too. Now more tokens to reuse win.
+
+**q176 mgO** (Muse prefill, tok/s, record prefetch off = default now / on): 512 273.5 / 249.7, 251.0; 4096 240.3, 241.4 / 216.7, 218.5; 16384 206.4, 206.3 / 189.6, 190.2. Small batches (4-24 tokens) keep the L2
+prefetch and gain or lose nothing. Qwen4 (4096): on 812.9 / 811.3, off 800.2 / 810.4, stays on. Decode profile: 27.0 ms per token at depth 0: matrix products 19.7, attention 1.7, norms / adds / rope ~2.7, waits
+2.2. At depth 8192 **attention takes 219 us per layer, 11.4 of 31-37 ms per token**: 39 GB/s, its FMAs are ~22 us; also in prompts (54 of 134 ms per layer and batch at 8192 keys, 2.5 TFLOPS).
+New lane kernel for one-token attention, GGML_FA_DEC3 (default 1): **q178 mgQ**.
+**q177 mgP** (Muse drafts, second adaptive version, code / prose, two rounds, tok/s): always 7 49.9 / 30.7; adaptive up to 7 45.9, 46.3 / 32.9, 32.8; up to 11 47.2, 43.5 / 33.6, 33.4; up to 15 41.6, 41.0 / 32.0, 31.7.
+**Adaptive loses on code again, LLAMA_SPEC_ADAPT=0 (always) is the default.** It no longer stopped on code, but cut the drafts to ~3.5 tokens; passes of 4, 6 and 8 tokens take 52, 52 and 55 ms, so a cut saves
+almost nothing. q178 writes every round to the log to fit both offline. Cache: after a restart the newer copy is taken now (1236 and 2977 tokens instead of 1062 and 2805).

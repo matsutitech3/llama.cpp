@@ -517,6 +517,81 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
     }
 }
 
+
+// Decode attention over a list of keys, all 16 * NV query rows of a unit as vector lanes (GGML_FA_DEC3, default 1). Chunks of 32 / NV keys: K and V rows f16 -> f32
+// into L1 while the rows PFK keys ahead are requested into L2, scores as K (broadcast) x Q^T, softmax per lane, O^T += V (broadcast) x P. Against the 16-key tiles
+// (dec2): no horizontal sums, no scatter, and memory is asked for early (q176: 219 us per call at 8448 keys, 32 heads on 2 key heads, 128 wide; its FMAs are ~22 us).
+// QT [DK][16 NV] scaled; OT [DV][16 NV], M, L [16 NV]: running result, not normalized
+template <int NV>
+static __attribute__((noinline)) void fa_dec3(const int32_t * kidx, int64_t nk, const char * kb, size_t nbk, const char * vb, size_t nbv, int64_t DK, int64_t DV,
+                                              const uint16_t * const * mv, const float * QT, float * OT, float * M, float * L, float * KB, float * VB, float * ST, int64_t pfk) {
+    const svbool_t p = svptrue_b32();
+    constexpr int R = 16 * NV, JT = 32 / NV, JB = 16 / NV;
+    const v_f32 ninf = svdup_n_f32(-INFINITY);
+    for (int i = 0; i < NV; i++) { svst1_f32(p, M + 16 * i, ninf); svst1_f32(p, L + 16 * i, svdup_n_f32(0.0f)); }
+    memset(OT, 0, sizeof(float) * (size_t) DV * R);
+    const auto ask = [&](int64_t j) {
+        const char * kr = kb + (size_t) kidx[j] * nbk, * vr = vb + (size_t) kidx[j] * nbv;
+        for (int64_t o = 0; o < DK * 2; o += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(kr + o));
+        for (int64_t o = 0; o < DV * 2; o += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(vr + o));
+    };
+    for (int64_t j = 0; j < std::min(nk, pfk); j++) ask(j);
+    for (int64_t a = 0; a < nk; a += JT) {
+        const int n = (int) std::min<int64_t>(JT, nk - a);
+        for (int64_t j = a + pfk; j < std::min<int64_t>(nk, a + pfk + JT); j++) ask(j);
+        for (int j = 0; j < n; j++) {
+            const uint16_t * kr = (const uint16_t *) (kb + (size_t) kidx[a + j] * nbk), * vr = (const uint16_t *) (vb + (size_t) kidx[a + j] * nbv);
+            for (int64_t d = 0; d < DK; d += 16) svst1_f32(p, KB + j * DK + d, svcvt_f32_f16_x(p, svreinterpret_f16_u32(svld1uh_u32(p, kr + d))));
+            for (int64_t d = 0; d < DV; d += 16) svst1_f32(p, VB + j * DV + d, svcvt_f32_f16_x(p, svreinterpret_f16_u32(svld1uh_u32(p, vr + d))));
+        }
+        for (int j = n; j < (n + JB - 1) / JB * JB; j++) memset(KB + j * DK, 0, sizeof(float) * (size_t) DK);
+        for (int j0 = 0; j0 < n; j0 += JB) {
+            const float * k0 = KB + j0 * DK;
+            v_f32 c[JB][NV];
+            UNR for (int j = 0; j < JB; j++) UNR for (int i = 0; i < NV; i++) c[j][i] = svdup_n_f32(0.0f);
+            for (int64_t d = 0; d < DK; d++) {
+                v_f32 q[NV]; UNR for (int i = 0; i < NV; i++) q[i] = svld1_f32(p, QT + d * R + 16 * i);
+                UNR for (int j = 0; j < JB; j++) { const v_f32 b = svdup_n_f32(k0[j * DK + d]); UNR for (int i = 0; i < NV; i++) c[j][i] = svmla_f32_x(p, c[j][i], q[i], b); }
+            }
+            UNR for (int j = 0; j < JB; j++) UNR for (int i = 0; i < NV; i++) svst1_f32(p, ST + (j0 + j) * R + 16 * i, c[j][i]);
+        }
+        // mask: one row per vector of queries; 0 for every visible key as a rule
+        for (int i = 0; i < NV; i++) if (mv[i]) for (int j = 0; j < n; j++) {
+            const uint16_t h = mv[i][kidx[a + j]];
+            if (h & 0x7FFF) svst1_f32(p, ST + j * R + 16 * i, h == 0xFC00 ? ninf : (v_f32) svadd_n_f32_x(p, svld1_f32(p, ST + j * R + 16 * i), ggml_fp16_to_fp32(h)));
+        }
+        for (int i = 0; i < NV; i++) {
+            const v_f32 m0 = svld1_f32(p, M + 16 * i); v_f32 mx = m0;
+            for (int j = 0; j < n; j++) mx = svmax_f32_x(p, mx, svld1_f32(p, ST + j * R + 16 * i));
+            const svbool_t some = svcmpgt_f32(p, mx, ninf), had = svcmpgt_f32(p, m0, ninf);
+            const v_f32 ref = svsel_f32(some, mx, svdup_n_f32(0.0f));
+            v_f32 l = svld1_f32(p, L + 16 * i);
+            if (svptest_any(p, svcmpgt_f32(p, mx, m0))) {   // a new maximum: what is summed so far shrinks
+                const v_f32 f = svsel_f32(had, ggml_v_expf(p, svsub_f32_x(p, svsel_f32(had, m0, ref), ref)), svdup_n_f32(0.0f));
+                l = svmul_f32_x(p, l, f);
+                for (int64_t d = 0; d < DV; d++) svst1_f32(p, OT + d * R + 16 * i, svmul_f32_x(p, svld1_f32(p, OT + d * R + 16 * i), f));
+            }
+            for (int j = 0; j < n; j++) {
+                const v_f32 x = svld1_f32(p, ST + j * R + 16 * i);
+                const svbool_t live = svcmpgt_f32(p, x, ninf);
+                const v_f32 e = svsel_f32(live, ggml_v_expf(p, svsub_f32_x(p, svsel_f32(live, x, ref), ref)), svdup_n_f32(0.0f));
+                svst1_f32(p, ST + j * R + 16 * i, e); l = svadd_f32_x(p, l, e);
+            }
+            svst1_f32(p, M + 16 * i, mx); svst1_f32(p, L + 16 * i, l);
+        }
+        for (int64_t d0 = 0; d0 < DV; d0 += JB) {
+            v_f32 c[JB][NV];
+            UNR for (int d = 0; d < JB; d++) UNR for (int i = 0; i < NV; i++) c[d][i] = svld1_f32(p, OT + (d0 + d) * R + 16 * i);
+            for (int j = 0; j < n; j++) {
+                v_f32 q[NV]; UNR for (int i = 0; i < NV; i++) q[i] = svld1_f32(p, ST + j * R + 16 * i);
+                const float * v0 = VB + j * DV + d0;
+                UNR for (int d = 0; d < JB; d++) { const v_f32 b = svdup_n_f32(v0[d]); UNR for (int i = 0; i < NV; i++) c[d][i] = svmla_f32_x(p, c[d][i], q[i], b); }
+            }
+            UNR for (int d = 0; d < JB; d++) UNR for (int i = 0; i < NV; i++) svst1_f32(p, OT + (d0 + d) * R + 16 * i, c[d][i]);
+        }
+    }
+}
+
 static void fa_compute_one(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
     if (params->ith == 0) {
         static long calls = 0;
@@ -672,6 +747,24 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
                 // GGML_FA_KPF (default 1): the visible keys are scattered rows (the top-k picks), which the hardware prefetcher
                 // does not follow: prefetch the next tile's K and V rows while this tile computes
                 static const bool kpf = !(getenv("GGML_FA_KPF") && atoi(getenv("GGML_FA_KPF")) == 0);
+                static const bool dec3 = !(getenv("GGML_FA_DEC3") && atoi(getenv("GGML_FA_DEC3")) == 0);
+                static const int64_t pfk = getenv("GGML_FA_DEC3_PF") ? std::max(0, atoi(getenv("GGML_FA_DEC3_PF"))) : 64;
+                bool one = dec3 && (nrow == 16 || nrow == 32) && DK % 16 == 0 && DV % 16 == 0;
+                const uint16_t * mv[2] = { nullptr, nullptr };
+                for (int i = 0; one && i < (int) nrow / 16; i++) { mv[i] = mrow[16 * i]; for (int x = 1; x < 16; x++) one &= mrow[16 * i + x] == mv[i]; }
+                if (one) {
+                    const size_t slot = thread_scratch(c) / FA_NU_MAX / sizeof(float);
+                    float * QT = sc + 2 * slot, * OT = QT + (size_t) RQ * DK, * ST = OT + (size_t) RQ * DV, * KBf = sc + 3 * slot, * VBf = KBf + (size_t) RQ * DK;
+                    alignas(256) float M3[32], L3[32];
+                    const int R = (int) nrow;
+                    for (int64_t d = 0; d < DK; d++) for (int x = 0; x < R; x++) QT[d * R + x] = Qs[(size_t) x * DK + d];
+                    if (R == 16) fa_dec3<1>(kidx, nk, kbase, k->nb[1], vbase, v->nb[1], DK, DV, mv, QT, OT, M3, L3, KBf, VBf, ST, pfk);
+                    else         fa_dec3<2>(kidx, nk, kbase, k->nb[1], vbase, v->nb[1], DK, DV, mv, QT, OT, M3, L3, KBf, VBf, ST, pfk);
+                    const svint32_t ix = svindex_s32(0, R);
+                    for (int x = 0; x < R; x++) for (int64_t d = 0; d < DV; d += 16) svst1_f32(p32, O + (size_t) x * DV + d, svld1_gather_s32index_f32(p32, OT + d * R + x, ix));
+                    memset(Lv, 0, sizeof(float) * (size_t) r8 * 16);
+                    for (int x = 0; x < R; x++) { Mr[x] = M3[x]; Lv[x * 16] = L3[x]; }
+                } else
                 for (int64_t ic = 0; ic < nk; ic += 16) {
                     const int kvn = (int) std::min<int64_t>(16, nk - ic);
                     const svbool_t pk = svwhilelt_b32_s32(0, kvn);

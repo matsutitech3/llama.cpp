@@ -3696,8 +3696,9 @@ void common_speculative_draft(common_speculative * spec) {
         }
 
         // several sequences share the target's passes: their rounds cannot be timed one by one, they always draft
-        // LLAMA_SPEC_ADAPT=0: always a full draft, 1: drafts stop while they do not pay, 2 (default): and are cut where they stop paying
-        static const int adapt_on = [] { const char * e = getenv("LLAMA_SPEC_ADAPT"); return e ? atoi(e) : 2; }();
+        // LLAMA_SPEC_ADAPT=0 (default): always a full draft, 1: drafts stop while they do not pay, 2: and are cut where they stop paying, 3: always a full draft, and
+        // every round is written to the log (length, accepted, times, the drafter's confidence). Measured (q175, q177: Muse, code): 0 49.9 tok/s, 1 45.0, 2 46.3
+        static const int adapt_on = [] { const char * e = getenv("LLAMA_SPEC_ADAPT"); return e ? atoi(e) : 0; }();
         if (adapt_on && n_drafting == 1 && spec->synth_probs.empty()) {
             spec->adapt.resize(dparams.size());
             for (size_t i = 0; i < dparams.size(); ++i) {
@@ -3706,6 +3707,14 @@ void common_speculative_draft(common_speculative * spec) {
                     continue;
                 }
                 auto & ad = spec->adapt[i];
+                if (adapt_on == 3) {
+                    if (ad.t_last > 0 && ad.n_draft > 0) {
+                        std::string l;
+                        for (const float c : spec->conf) { l += " " + std::to_string((int) (1000.0f * c + 0.5f)); }
+                        LOG_INF("SPECTRACE %d %d %d %d%s\n", ad.n_draft, ad.n_acc, (int) ad.dt_draft, (int) (ggml_time_us() - ad.t_last - ad.dt_draft), l.c_str());
+                    }
+                    ad.on = true; ad.loss = -1e9; ad.since = 0;
+                }
                 const auto act = ad.round(ggml_time_us(), dp.id_last, spec->n_max_all());
                 if (act == common_speculative_adapt::PLAIN) {
                     dp.drafting = false;
@@ -3732,7 +3741,7 @@ void common_speculative_draft(common_speculative * spec) {
                 spec->conf.clear();
                 dp.conf = &spec->conf;
                 i_adapt = (int) i;
-                cut = adapt_on >= 2;
+                cut = adapt_on == 2;
                 t_adapt = ggml_time_us();
             }
         }

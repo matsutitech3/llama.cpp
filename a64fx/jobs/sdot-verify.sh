@@ -2236,6 +2236,26 @@ mgO)
   for r in 1 2; do for e in GGML_SDOT_PK_PF=1 GGML_SDOT_PK_PF=0; do printf "   Qwen4 %-6s %-18s " 4096 $e; env $e timeout -s KILL 900 $BENCH -p 4096 -n 0 -r 2 -o jsonl 2>/dev/null | js; done; done
   for d in 0 8192; do echo "== decode profile at depth $d"
     GGML_OP_PROF=60 GGML_OP_PROF_SKIP=3 timeout -s KILL 900 $mb -p 0 -n 64 -d $d -r 1 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 45 | cut -c1-135 | sed 's/^/   /'; done ;;
+mgQ)
+  # Muse: (1) the lane kernel of decode attention (GGML_FA_DEC3; q176: 219 us per layer at 8448 keys, 11 of 31 ms per token at depth 8192): kernel tests, op alone, decode at
+  # depth 0 .. 8192; (2) drafts of fixed length 2 .. 11, all rounds with the drafter's confidence into the log (LLAMA_SPEC_ADAPT=3), to fit the switch and the cut offline      ~45 min
+  for e in GGML_FA_DEC3=1; do for sp in 0 1; do env $e FA_SPARSE=$sp timeout -s KILL 300 $B/test-fa decode > /tmp/mgq-$$ 2>&1; echo "== test-fa sparse $sp: $(grep -c ' OK' /tmp/mgq-$$) OK, $(grep -c FAIL /tmp/mgq-$$) FAIL, $(tail -n 1 /tmp/mgq-$$ | cut -c1-80)"; done; done; rm -f /tmp/mgq-$$
+  for n in 256 3072 8448 16384; do for e in GGML_FA_DEC3=0 GGML_FA_DEC3=1 "GGML_FA_DEC3=1 GGML_FA_DEC3_PF=0" "GGML_FA_DEC3=1 GGML_FA_DEC3_PF=32" "GGML_FA_DEC3=1 GGML_FA_DEC3_PF=128"; do
+    printf "   %-40s " "$e"; env $e FA_NO_CHECK=1 FA_BENCH_REPS=300 FA_BENCH_SHAPE=128,32,2,1,$n,48 timeout -s KILL 200 $B/test-fa 2>&1 | grep FA_BENCH; done; done
+  for e in GGML_FA_DEC3=0 GGML_FA_DEC3=1; do printf "   %-40s " "8 tokens, $e"; env $e FA_NO_CHECK=1 FA_BENCH_REPS=100 FA_BENCH_SHAPE=128,32,2,8,8448,48 timeout -s KILL 200 $B/test-fa 2>&1 | grep FA_BENCH; done
+  MG=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] || { echo "no $MG"; exit 0; }
+  mb="$B/bin/llama-bench -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto -b 1024 -ub 1024"
+  for r in 1 2; do for d in 0 2048 8192; do for e in GGML_FA_DEC3=0 GGML_FA_DEC3=1; do printf "   decode at depth %-6s %-16s " $d $e
+    env GGML_SDOT_NUMA_MOVE=1 $e timeout -s KILL 900 $mb -p 0 -n 64 -d $d -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; done; done; done
+  MD=$HOME/models/muse-glimmer15; MG=$MD/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; DG=$MD/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] && [ -s $DG ] || { echo "model missing"; exit 0; }
+  D=$HOME/mgq-$$; mkdir -p $D; U=http://127.0.0.1:18090; T=a64fx/tools/draft-chat.py; PC=/tmp/$USER/mgq-pc-$$; mkdir -p $PC
+  up() { local lab=$1; shift; (exec env GGML_SDOT_NUMA_MOVE=1 GGML_SDOT_PK_G256=1 $B/bin/llama-server -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 16384 -b 1024 -ub 1024 -np 1 --jinja --host 127.0.0.1 --port 18090 "$@" > $D/$lab.log 2>&1) & P=$!
+    for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && return 0; kill -0 $P 2>/dev/null || break; sleep 1; done; echo "   $lab: NOT READY"; grep -iE "error|fail|assert|unknown|invalid" $D/$lab.log | tail -8 | cut -c1-220; return 1; }
+  down() { kill -INT $P 2>/dev/null; for i in $(seq 60); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill -9 $P 2>/dev/null; wait $P 2>/dev/null; }
+  DF="-md $DG --spec-type draft-dflash2 --spec-draft-n-max"; export LLAMA_SPEC_ADAPT=3
+  for n in 2 3 4 5 6 7 9 11; do up f$n $DF $n && timeout -s KILL 900 python3 $T speed $U "always $n" x; down
+    grep -h "SPECTRACE" $D/f$n.log | sed "s/^.*SPECTRACE/   T$n/" > $D/t$n; echo "   rounds of length $n: $(awk '{n++; d+=$4; v+=$5; a+=$3} END{if(n) printf "%d, accepted %.2f, drafter %.1f ms, verify %.1f ms", n, a/n, d/n/1000, v/n/1000}' $D/t$n)"; done
+  cat $D/t7 $D/t11; unset LLAMA_SPEC_ADAPT; rm -rf $D $PC ;;
 mgP)
   # Muse, adaptive drafts again with the costs that q175 measured (a stop after 12 lost plain tokens instead of 3, up to 30 of earlier gains kept, verify time fitted without plain
   # rounds, drafts cut to the best length or to nothing), against always 7 (q175: code 49.2, prose 30.4; first version 43-46 / 36.6; no drafts 36.5 / 36.8 tok/s); then the

@@ -255,6 +255,9 @@ int main(int argc, char ** argv) {
             bad += run(256, 16, 2, 1, 256, true, nth); bad += run(256, 16, 2, 1, 70, true, nth); bad += run(256, 16, 2, 4, 300, true, nth);
             bad += run(256, 16, 2, 5, 1000, true, nth); bad += run(256, 16, 2, 1, 2000, false, nth); bad += run(128, 8, 8, 2, 129, true, nth);
             bad += run(64, 4, 1, 1, 64, true, nth);
+            // 16 query heads on a key head (Muse Glimmer 1.5): the lane kernel with one and two vectors of rows
+            for (int N : {1, 2, 5, 8}) { bad += run(128, 32, 2, N, 300, true, nth); bad += run(128, 32, 2, N, 1031, false, nth); }
+            g_sink = true; bad += run(128, 32, 2, 1, 97, true, nth); bad += run(128, 32, 2, 3, 97, true, nth); g_sink = false;
         }
         if (getenv("FA_ONLY_SMALL")) { printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0; }
     }
