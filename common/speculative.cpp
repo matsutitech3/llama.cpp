@@ -3020,19 +3020,41 @@ struct common_speculative_impl_ngram_cache : public common_speculative_impl {
     }
 };
 
+struct common_speculative_plain {   // time per token without drafts, all sequences: median of the last ones
+    static constexpr int N = 15;
+    double v[N] = {};
+    int    n = 0;
+    double us = 0.0;
+
+    void add(double x) {
+        v[n++ % N] = x;
+        double t[N];
+        const int k = std::min(n, N);
+        std::copy(v, v + k, t);
+        std::nth_element(t, t + k / 2, t + k);
+        us = t[k / 2];
+    }
+};
+
 // Drafts only while they pay (one sequence at a time). Rounds with a draft are timed on the running text and compared with plain
 // tokens: drafts pause once they are N_LOSS plain tokens behind, so a try costs little. While paused, the drafter's batched catch-up
 // checks its guesses against the text (n_peek), and drafts resume when enough of them are right; a drafter without such checks is
 // tried again after N_PAUSE tokens, doubled up to 128.
 // LLAMA_SPEC_ADAPT=0: always draft. Which tokens are generated does not depend on it beyond the rounding of batched passes.
 struct common_speculative_adapt {
-    static constexpr int    N_PLAIN = 3;     // plain rounds timed before the first draft (the first one is not counted)
+    static constexpr int    N_PLAIN = 5;     // plain tokens timed before the first draft
+    static constexpr int    N_CHECK = 3;     // and again after N_STALE rounds with drafts that gain little
+    static constexpr int    N_STALE = 24;
     static constexpr int    N_PAUSE = 32;
     static constexpr int    N_IDLE  = 250;   // tokens without drafts at most
     static constexpr double N_LOSS  = 3.0;   // plain tokens
     static constexpr double N_LEAD  = 6.0;   // how much earlier gains can cover
 
-    int     state = 0;        // 0: timing plain rounds, 1: drafting, 2: paused
+    common_speculative_plain * plain = nullptr;
+
+    int     state = 0;        // 0: timing plain tokens, 1: drafting, 2: paused
+    int     age = 0;          // rounds with drafts since a plain token was timed
+    int     n_skip = 0;       // rounds not timed: the first ones after a prompt or a change are slower
     int     n = 0;            // rounds in this state
     int     pause = N_PAUSE;
     int64_t t_last = 0;       // start of the last round
@@ -3040,16 +3062,15 @@ struct common_speculative_adapt {
     bool    poor = false;     // drafts did not pay last time
     int     n_acc = 0;        // its accepted tokens
     int     n_off = 0;        // its drafted tokens
-    double  plain_us = 0.0;   // per token without drafts
     double  round_us = 0.0;   // per round with a draft
     double  off = 0.0;        // tokens per draft
     double  lead = 0.0;       // plain tokens gained by drafts since the try began
     double  margin = 1.0;     // raised when a resumed try fails
     double  seen = 0.0, hit = 0.0;   // checked guesses while paused, decaying
 
-    void set(int s) { state = s; n = 0; lead = 0.0; seen = hit = 0.0; }
+    void set(int s) { state = s; n = 0; n_skip = 1; seen = hit = 0.0; }
 
-    void begin() { t_last = 0; set(plain_us > 0.0 ? 1 : 0); pause = N_PAUSE; lead = poor ? -1.0 : 0.0; }
+    void begin() { t_last = 0; set(plain->n >= N_PLAIN ? 1 : 0); n_skip = 2; pause = N_PAUSE; lead = poor ? -1.0 : 0.0; }
 
     void peek(int n_seen, int n_hit) {
         const double k = std::pow(0.94, n_seen);
@@ -3060,34 +3081,42 @@ struct common_speculative_adapt {
     bool worth() const {
         double tok = 1.0, p = 1.0;
         for (int i = 0; i < (int) (off + 0.5); ++i) { p *= hit / seen; tok += p; }
-        return plain_us * tok > round_us * margin;
+        return plain->us * tok > round_us * margin;
     }
 
     // a new round starts; returns whether it may draft
     bool round(int64_t now) {
-        if (t_last > 0) {
-            const double us = (double) (now - t_last);
+        if (t_last > 0 && n_skip > 0) {
+            n_skip--;
+        } else if (t_last > 0) {
+            double us = (double) (now - t_last);
             if (drafted) {
-                round_us = round_us > 0.0 ? 0.9 * round_us + 0.1 * std::min(us, 3.0 * round_us) : us;
+                us = round_us > 0.0 ? std::min(us, 1.5 * round_us) : us;
+                round_us = round_us > 0.0 ? 0.9 * round_us + 0.1 * us : us;
                 off      = off      > 0.0 ? 0.9 * off + 0.1 * n_off : n_off;
-                if (plain_us > 0.0) {
-                    lead = std::min(lead + 1.0 + n_acc - std::min(us / plain_us, 2.0 * N_LOSS), N_LEAD);
+                if (plain->us > 0.0) {
+                    lead = std::min(lead + 1.0 + n_acc - us / plain->us, N_LEAD);
                 }
-            } else if (n > 1 || plain_us > 0.0) {
-                plain_us = plain_us > 0.0 ? 0.9 * plain_us + 0.1 * std::min(us, 3.0 * plain_us) : us;
+                age++;
+            } else {
+                plain->add(us);
+                age = 0;
             }
         }
         SPC_DBG("adapt: state %d, n %d, lead %.1f, plain %.1f ms, round %.1f ms, hit %.1f/%.1f, margin %.2f\n",
-                state, n, lead, plain_us / 1e3, round_us / 1e3, hit, seen, margin);
+                state, n, lead, plain->us / 1e3, round_us / 1e3, hit, seen, margin);
         if (state == 0) {
-            if (n >= N_PLAIN) { set(1); }
+            if (n > (age > 0 || plain->n >= N_PLAIN ? N_CHECK : N_PLAIN)) { set(1); }
         } else if (state == 1) {
             if (lead < -N_LOSS) {
                 margin = n < 12 ? std::min(1.1 * margin, 1.5) : 1.0;
-                poor = true; set(2);
-            } else if (n >= 32) { margin = 1.0; pause = N_PAUSE; poor = false; }
+                poor = true; set(2); lead = 0.0;
+            } else {
+                if (n >= 32) { margin = 1.0; pause = N_PAUSE; poor = false; }
+                if (age >= N_STALE && lead < N_LEAD - 1.0) { set(0); }
+            }
         } else if (seen >= 8.0 ? worth() || n >= N_IDLE : n >= pause) {
-            set(1); pause = std::min(2 * pause, 128);
+            set(1); lead = 0.0; pause = std::min(2 * pause, 128);
         }
         n++; t_last = now; n_acc = n_off = 0; drafted = state == 1;
         return drafted;
@@ -3111,6 +3140,7 @@ struct common_speculative {
     std::vector<double> synth_probs;
 
     std::vector<common_speculative_adapt> adapt = {};   // per sequence
+    common_speculative_plain plain = {};
 };
 
 static common_ngram_map get_common_ngram_map(
@@ -3794,7 +3824,7 @@ bool common_speculative_process(common_speculative * spec, const common_batch & 
     static const bool defer_on = [] { const char * e = getenv("LLAMA_SPEC_DEFER"); return !e || atoi(e) != 0; }();
     if (defer_on && batch.size() == 1) {
         const llama_seq_id seq_id = batch.tokens[0].seq_id;
-        defer = seq_id >= 0 && seq_id < (llama_seq_id) spec->adapt.size() && spec->adapt[seq_id].state == 2;
+        defer = seq_id >= 0 && seq_id < (llama_seq_id) spec->adapt.size() && spec->adapt[seq_id].state != 1;
     }
 
     for (auto & impl : spec->impls) {
@@ -3846,6 +3876,7 @@ void common_speculative_draft(common_speculative * spec) {
         static const bool adapt_on = [] { const char * e = getenv("LLAMA_SPEC_ADAPT"); return !e || atoi(e) != 0; }();
         if (adapt_on && n_drafting == 1 && spec->synth_probs.empty()) {
             spec->adapt.resize(dparams.size());
+            for (auto & a : spec->adapt) { a.plain = &spec->plain; }
             for (size_t i = 0; i < dparams.size(); ++i) {
                 if (dparams[i].drafting && !spec->adapt[i].round(ggml_time_us())) {
                     dparams[i].drafting = false;
