@@ -610,3 +610,8 @@ edit 95.4 / 89.7, 93.2 / 92.8, 96.0 / 103.8, **108.2 / 106.9**. By length (code)
 for nothing (70 - 82 tok/s). Fixed (drafts as long as the drafter ever gives are allowed). Head: token 1 / 2 / 3 right in 82 / 64 / 48% of 1240 rounds, confidence calibrated. Plain rounds with the rollback state
 13 ms against 10.5. **q183** qwI, qwJ.
 **p061 dsM7** (Mistral, code by length, 4 nodes none / MTP, 2 nodes none): 512 44.3 / 62.0 / 42.2; 8k 40.8 / 57.5 / 41.4; 32k 38.5 / 55.3 / 39.4; 64k 36.0 / 49.6 / 36.2; prefill at 64k 1200 / 974 / 598 tok/s.
+**q181 mgU** (Muse by length, one run per point, none / rule-11 / always-7 tok/s): code 512 36.0 / 39.9 / 46.2, 2k 33.8 / 37.3 / 36.4, 4k 33.1 / 29.2 / 30.7, 8k 31.8 / 34.7 / 28.8, 16k 29.5 / 26.4 / 20.1, 32k 26.0 / 23.9 / 23.9;
+edit 2k 33.8 / 55.5 / 57.0, 8k 31.8 / 58.7 / 59.0, 32k 26.0 / 35.9 / 38.4; prose 2k 33.8 / 33.1 / 33.2, 8k 31.8 / 29.2 / 25.8, 32k 26.0 / 23.8 / 17.6. Checking 4 tokens takes 62 ms after 650 tokens and 90 after 32k
+(plain 32 -> 40), the drafter 13 -> 16 ms. An earlier stop (LOSS_OFF 4 .. 12) changes nothing in the replay. Prefill 238 (650 tokens) .. 158 tok/s (33k: 209 s).
+**p062 dsM8** (Mistral on 2 nodes, nine prompts): MTP fits with 21 or 22 layers on the first node, but both nodes hold 24 - 27 GB and speeds jump: none 26.0 - 44.1 (median 43.4), MTP 36.9 - 60.0 (47.0, cut 21),
+22.2 - 60.8 (45.6, cut 22); the server fell to 2.8 tok/s for four prompts. 2 nodes are too tight: 3 nodes next.
