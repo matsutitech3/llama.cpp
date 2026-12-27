@@ -2721,11 +2721,13 @@ for k, a in v.items():
     md = statistics.median(x for x, _ in a); print("   %-36s median %7.1f of %2d  %s" % (k, md, len(a), "  ".join("%.1f at %s" % x for x in a if x[0] < 0.75 * md)))
 PY
   python3 a64fx/tools/node-watch.py slow $D/s.log $D/w | cut -c1-520; stop_srun $P; kill $W 2>/dev/null; rm -rf $D ;;
-pdD|pdE)
+pdD|pdE|pdF)
   # A pipeline of 4 nodes reads the prompts, a 5th node answers (server-pipe.cpp message 26, llama_io_read_parts; tiny models: the state is the one server's, byte for byte). pdD: Qwen4 (one node 52 s for 32k,
   # 4 nodes ~3.2 times faster), pdE: Muse (209 s; 4 nodes 63 s), its decode node without and with the drafter. Tokens against one node, times, then the chat API through pd-router.py     ~25 / 35 min
   if [ $PART = pdE ]; then MM=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; CT=13,26,39; LS=8192,32768; export CHAT_KW='{ "reasoning_effort": "low" }'; ARMS="plain drafts"
   else MM=$M; CT=10,20,30; LS=8192,32768,65536; export CHAT_KW='{ "enable_thinking": false }'; ARMS=plain; fi
+  # pdF: Muse at 8k answered differently from token 12 on (p073; 32k and Qwen4 were exact): where do the states differ, and does one node repeat itself?                ~15 min
+  [ $PART = pdF ] && { MM=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; CT=13,26,39; ARMS=exact; }
   DR=$HOME/models/muse-glimmer15/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf
   D=$HOME/pd-$$; L=/tmp/$USER/pd-$$; mkdir -p $D; HL=($(scontrol show hostnames "$SLURM_JOB_NODELIST")); HP=$(IFS=,; echo "${HL[*]:0:4}"); HD=${HL[4]}; echo "   prompts on $HP (layers from $CT), answers on $HD"
   export PD_KEY=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n') PD_SEND=$B/state-send; T=a64fx/tools; UP=http://${HL[0]}:18091; UD=http://$HD:18091
@@ -2735,6 +2737,8 @@ pdD|pdE)
   up() { for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $1/health)" = 200 ] && return 0; sleep 1; done; echo "== not ready: $1"; grep -hE "PIPE|rror|fail|assert" $D/*.log | tail -n 8 | cut -c1-200; return 1; }
   for a in $ARMS; do echo "== answers: $a"; E=; [ $a = drafts ] && E="-md $DR --spec-type draft-dflash2 --spec-draft-n-max 11"
     srun --overlap -K -N 1 -w $HD --ntasks-per-node=1 -c 48 env GGML_SDOT_NUMA_MOVE=1 LLAMA_API_KEY=$PD_KEY $B/bin/llama-server $X -np 2 $E > $D/d-$a.log 2>&1 & PB=$!
+    [ $a = exact ] && { up $UP && up $UD && for q in "8192 0" "8192 8192" "2048 0"; do echo "   prompt $q"; srun --overlap -N 1 -w $HD --ntasks-per-node=1 -c 1 env PD_SELF="srun --overlap -N 1 -w ${HL[0]} --ntasks-per-node=1 $PD_SEND send $HD 18095 $L/ex.bin" \
+      timeout -s KILL 900 python3 $T/pd-exact.py $UP $UD $L $q 2>&1 | tail -n 5 | cut -c1-500; done; stop_srun $PB; continue; }
     up $UP && up $UD && { [ $a = plain ] && timeout -s KILL 1500 python3 $T/pd-test.py run $UP $UD $HD 18095 $L x $LS 128 2>&1 | tail -n 5 | cut -c1-420
       python3 $T/pd-router.py 18092 $UP $UD $HD 18095 $L 2> $D/router.log & RR=$!; sleep 3
       timeout -s KILL 700 python3 $T/pd-chat-test.py router http://127.0.0.1:18092 12000 128 2>&1 | cut -c1-200; timeout -s KILL 900 python3 $T/pd-chat-test.py "one node" $UD 12000 128 2>&1 | cut -c1-200
