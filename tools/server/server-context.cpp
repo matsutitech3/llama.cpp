@@ -3692,7 +3692,12 @@ private:
                     }
 
                     size_t nwrite_ckpt = 0;
-                    if (!save_slot_checkpoints(filepath, *slot, nwrite_ckpt)) {
+                    if (server_stages::enabled()) {   // this file holds the first stage's layers; no checkpoints: they are in pieces too
+                        if (!server_stages::export_state(filepath, slot->id, llama_pipe_state_id((const uint8_t *) packed.data(), packed.size()))) {
+                            send_error(task, "Unable to save slot: a stage of the pipeline could not write or send its part", ERROR_TYPE_SERVER);
+                            break;
+                        }
+                    } else if (!save_slot_checkpoints(filepath, *slot, nwrite_ckpt)) {
                         send_error(task, "Unable to save slot: incomplete context checkpoints", ERROR_TYPE_SERVER);
                         break;
                     }

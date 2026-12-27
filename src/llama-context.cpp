@@ -18,6 +18,7 @@ extern std::function<void(int32_t)> g_qwen4exp_ple_spec;   // models/qwen4exp.cp
 
 #include <algorithm>
 #include <cinttypes>
+#include <unistd.h>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -4452,6 +4453,33 @@ private:
     std::vector<uint8_t> temp_buffer;
 };
 
+// A sequence that the stages of a pipeline read (server-pipe.cpp, message 26), for a context with all layers: the first stage's file and FILE.part1, .part2 ... of the
+// others. Every part describes the same cells and holds its own layers; what is common is read from all of them and has to agree
+struct llama_state_part_head { char magic[8]; uint64_t key; int32_t l0, l1, stage, n_stages; };   // key: llama_pipe_state_id of the tokens
+class llama_io_read_parts : public llama_io_read_i {
+public:
+    struct part { std::unique_ptr<llama_file> file; llama_io_read_file io; int l0; };
+    std::vector<std::unique_ptr<part>> parts;   // the first one's file belongs to the caller
+
+    void read(void * dst, size_t size) override {
+        if (cur >= 0) { parts[cur]->io.read(dst, size); return; }
+        parts[0]->io.read(dst, size); other.resize(size);
+        for (size_t i = 1; i < parts.size(); i++) {
+            parts[i]->io.read(other.data(), size);
+            if (memcmp(other.data(), dst, size) != 0) throw std::runtime_error("the parts of the state do not belong together");
+        }
+    }
+    void read_tensor(ggml_tensor * tensor, size_t offset, size_t size) override {
+        if (cur < 0) throw std::runtime_error("this kind of memory does not load states in parts");
+        parts[cur]->io.read_tensor(tensor, offset, size);
+    }
+    void select(int il) override { cur = -1; if (il >= 0) for (size_t i = 0; i < parts.size(); i++) if (parts[i]->l0 <= il) cur = (int) i; }
+    uint32_t read_layer_count() override { uint32_t n = 0; for (auto & p : parts) n += p->io.read_layer_count(); return n; }
+    size_t n_bytes() override { return parts[0]->io.n_bytes(); }
+private:
+    int cur = -1; std::vector<uint8_t> other;
+};
+
 class llama_io_write_device : public llama_io_write_i {
 public:
     llama_io_write_device(uint8_t * p, size_t len, llama_memory_buffers & mbufs) : ptr(p), buf_size(len), mbufs(mbufs)  {
@@ -4975,8 +5003,20 @@ size_t llama_context::state_seq_load_file(llama_seq_id seq_id, const char * file
     // restore the context state
     {
         const size_t state_size = file.size() - file.tell();
-        llama_io_read_file io(&file);
+        llama_io_read_file io_file(&file);
+        llama_io_read_parts io_parts; std::vector<std::string> names; const uint64_t key = llama_pipe_state_id((const uint8_t *) tokens_out, sizeof(llama_token) * *n_token_count_out);
+        for (int s = 1, S = 2; s < S; s++) {
+            const std::string name = std::string(filepath) + ".part" + std::to_string(s); FILE * f = fopen(name.c_str(), "rb"); if (!f) { io_parts.parts.clear(); break; }
+            fclose(f);
+            auto pf = std::make_unique<llama_file>(name.c_str(), "rb"); llama_state_part_head h; pf->read_raw(&h, sizeof h); uint32_t skip[2]; pf->read_raw(skip, sizeof skip);   // magic and sequence of state_seq_get_data
+            if (memcmp(h.magic, "LLPDPART", 8) != 0 || h.key != key || h.stage != s || skip[0] != io_magic) { io_parts.parts.clear(); break; }   // of another state: this file is complete, or fails by its layer count
+            if (s == 1) io_parts.parts.push_back(std::unique_ptr<llama_io_read_parts::part>(new llama_io_read_parts::part{ nullptr, llama_io_read_file(&file), 0 }));
+            llama_file * raw = pf.get(); io_parts.parts.push_back(std::unique_ptr<llama_io_read_parts::part>(new llama_io_read_parts::part{ std::move(pf), llama_io_read_file(raw), h.l0 }));
+            names.push_back(name); S = h.n_stages;
+        }
+        llama_io_read_i & io = io_parts.parts.empty() ? (llama_io_read_i &) io_file : io_parts;
         const size_t nread = state_seq_read_data(io, seq_id, 0);
+        if (nread) for (const auto & n : names) unlink(n.c_str());   // loaded: they would only take up room
         if (!nread) {
             LLAMA_LOG_ERROR("%s: failed to restore sequence state\n", __func__);
             return 0;
@@ -6089,10 +6129,7 @@ size_t llama_state_seq_set_data_ext(llama_context * ctx, const uint8_t * src, si
 }
 
 size_t llama_state_seq_save_file(llama_context * ctx, const char * filepath, llama_seq_id seq_id, const llama_token * tokens, size_t n_token_count) {
-    if (ctx->has_pipe_link()) {
-        LLAMA_LOG_ERROR("%s: slot files are not supported in a pipeline\n", __func__);
-        return 0;
-    }
+    // in a pipeline: the first stage's layers only, the caller has the others write theirs (server_stages::export_state)
     ctx->synchronize();
 
     try {

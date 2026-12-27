@@ -1239,6 +1239,7 @@ bool llama_memory_recurrent::state_read_data(llama_io_read_i & io, uint32_t cell
     for (uint32_t il = 0; il < n_layer; ++il) {
         // skip null layers
         if (r_l[il] == nullptr) continue;
+        io.select((int) il);
 
         // Read type of key
         int32_t r_type_i_ref;
@@ -1282,6 +1283,7 @@ bool llama_memory_recurrent::state_read_data(llama_io_read_i & io, uint32_t cell
         for (uint32_t il = 0; il < n_layer; ++il) {
             // skip null layers
             if (s_l[il] == nullptr) continue;
+        io.select((int) il);
 
             // Read type of value
             int32_t s_type_i_ref;
@@ -1312,6 +1314,7 @@ bool llama_memory_recurrent::state_read_data(llama_io_read_i & io, uint32_t cell
         for (uint32_t il = 0; il < n_layer; ++il) {
             // skip null layers
             if (s_l[il] == nullptr) continue;
+        io.select((int) il);
 
             const uint32_t n_embd_s = hparams.n_embd_s();
 
@@ -1355,6 +1358,7 @@ bool llama_memory_recurrent::state_read_data(llama_io_read_i & io, uint32_t cell
         for (uint32_t il = 0; il < n_layer; ++il) {
             for (ggml_tensor * t : { spk_l[il], spv_l[il], spgb_l[il] }) {
                 if (t == nullptr) continue;
+                io.select((int) il);
 
                 uint64_t size_row_ref;
                 io.read(&size_row_ref, sizeof(size_row_ref));
@@ -1369,6 +1373,8 @@ bool llama_memory_recurrent::state_read_data(llama_io_read_i & io, uint32_t cell
             }
         }
     }
+
+    io.select(-1);
 
     return true;
 }

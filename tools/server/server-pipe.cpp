@@ -1,4 +1,7 @@
 #include <sys/resource.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include "server-pipe.h"
 
 #include "common.h"
@@ -48,7 +51,9 @@ int          n_vocab = 0, n_embd_pipe = 0;
 
 // PIPE_TRACE=1: a line about every second of work: this stage's time per pass, drafts, waits, sends, page faults and preemptions, to find what a slow request waited for
 struct tracer {
-    const bool on = getenv("PIPE_TRACE") && atoi(getenv("PIPE_TRACE")) > 0;
+    // 2: only seconds in which this stage computed 1.5 times slower than at its best, with the node's busiest processes (at most every 30 s): cheap enough to leave on. A watcher that
+    // looked at every process each second (0.14 of a core) slowed Muse by a quarter (p072): with 48 threads on 48 cores all wait for the one that was interrupted
+    const int mode = getenv("PIPE_TRACE") ? atoi(getenv("PIPE_TRACE")) : 0; const bool on = mode > 0; double best[2] = { 1e30, 1e30 }, t_ps = -1e9;
     double t0 = 0, comp = 0, cmax = 0, wait = 0, wmax = 0, draft = 0, sent = 0, left = 0, wait_0 = 0; long n = 0, tok = 0; rusage ru{};
     void pass(int n_tok, double c, double w, double d) {
         if (!on) return;
@@ -58,8 +63,14 @@ struct tracer {
     }
     void flush(double t) {
         rusage r; getrusage(RUSAGE_SELF, &r); const double b = ring.tx.t_busy; timespec ts; clock_gettime(CLOCK_REALTIME, &ts); char h[16]; tm lt; strftime(h, sizeof h, "%H:%M:%S", localtime_r(&ts.tv_sec, &lt));
-        fprintf(stderr, "TRACE %s %s stage %d passes %ld tokens %ld comp %.2f max %.2f draft %.2f wait %.2f max %.2f send %.2f major %ld minor %ld preempted %ld ms %.0f\n", h, tok > 8 * n ? "prompt" : "decode", cfg().s, n, tok, comp / n, cmax, draft / n, wait / n, wmax, (b - sent) / n,
+        const bool prompt = tok > 8 * n; const double c = prompt ? comp / tok : comp / n; const bool full = prompt ? tok >= 512 * n : n >= 10; bool say = mode == 1;
+        if (mode == 2 && full) { double & b1 = best[prompt]; say = c > 1.5 * b1 && b1 < 1e29; b1 = std::min(b1, c); }
+        if (say) fprintf(stderr, "TRACE %s %s stage %d passes %ld tokens %ld comp %.2f max %.2f draft %.2f wait %.2f max %.2f send %.2f major %ld minor %ld preempted %ld ms %.0f\n", h, tok > 8 * n ? "prompt" : "decode", cfg().s, n, tok, comp / n, cmax, draft / n, wait / n, wmax, (b - sent) / n,
                 r.ru_majflt - ru.ru_majflt, r.ru_minflt - ru.ru_minflt, r.ru_nivcsw - ru.ru_nivcsw, t - t0);
+        if (say && mode == 2 && t - t_ps > 30000) {
+            t_ps = t; if (FILE * f = popen("ps -eo pcpu,etimes,comm --sort=-pcpu 2>/dev/null | head -n 7 | tail -n 6 | tr -s ' ' | tr '\\n' ';'", "r")) {
+                char l[512]; const size_t k = fread(l, 1, sizeof l - 1, f); l[k] = 0; pclose(f); fprintf(stderr, "TRACE %s stage %d busiest (cpu %%, seconds, name): %s\n", h, cfg().s, l); }
+        }
         ru = r; sent = b; n = tok = 0; comp = cmax = wait = wmax = draft = 0;
     }
 };
@@ -303,6 +314,30 @@ bool server_stages::attach(llama_context * ctx) {
     return true;
 }
 
+bool server_stages::export_state(const std::string & file, int seq, uint64_t key) {
+    if (!ring_up) return false;
+    const hdr h = { 26, (int32_t) file.size(), (int32_t) (uint32_t) (key >> 32), (int32_t) (uint32_t) key, seq, 0 };
+    ring.tx.put(pack(arr(&h, 1), arr(file.data(), file.size())));
+    return round_trip({ 27, 0, 0, 0, seq, 1 }).pad != 0;
+}
+// a worker's part of it
+static bool export_part(llama_context * ctx, const std::string & file, int seq, uint64_t key) {
+    const std::string name = file + ".part" + std::to_string(cfg().s);
+    struct { char magic[8]; uint64_t key; int32_t l0, l1, stage, n_stages; } h = { { 'L', 'L', 'P', 'D', 'P', 'A', 'R', 'T' }, key, cfg().l0(), cfg().l1(), cfg().s, cfg().S };   // llama_state_part_head
+    const size_t n = llama_state_seq_get_size_ext(ctx, seq, 0), len = sizeof h + n; if (n == 0) return false;
+    const int fd = ::open(name.c_str(), O_RDWR | O_CREAT | O_TRUNC, 0600); if (fd < 0) { LOG_WRN("pipeline: stage %d: cannot write %s\n", cfg().s, name.c_str()); return false; }
+    void * v = posix_fallocate(fd, 0, (off_t) len) == 0 ? mmap(nullptr, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0) : MAP_FAILED; close(fd);
+    bool ok = v != MAP_FAILED;
+    if (ok) { memcpy(v, &h, sizeof h); ok = llama_state_seq_get_data_ext(ctx, (uint8_t *) v + sizeof h, n, seq, 0) == n; munmap(v, len); }
+    const char * send = getenv("PD_SEND"), * to = getenv("PD_TO"); const char * c = to ? strchr(to, ':') : nullptr;
+    if (ok && send && c) {
+        const std::string host(to, c); const char * argv[] = { send, "send", host.c_str(), c + 1, name.c_str(), nullptr }; pid_t pid; int st = 1;
+        ok = posix_spawn(&pid, send, nullptr, nullptr, (char * const *) argv, environ) == 0 && waitpid(pid, &st, 0) == pid && st == 0;
+        unlink(name.c_str()); if (!ok) LOG_WRN("pipeline: stage %d: sending %s failed\n", cfg().s, name.c_str());
+    } else if (!ok) unlink(name.c_str());
+    return ok;
+}
+
 std::string server_stages::tag() {
     if (!enabled()) return "";
     std::string t = "|pipe"; for (int c : cfg().cuts) t += ":" + std::to_string(c);
@@ -343,7 +378,7 @@ int server_stages::worker(common_params & params) {
     LOG_INF("pipeline: stage %d of %d, layers [%d, %d)\n", cfg().s, cfg().S, cfg().l0(), cfg().l1());
 
     // this stage's part of checkpoints and cached prompts, by id; stage 0 does not say when it drops one, so the oldest go first
-    std::list<kept> states; size_t states_size = 0; bool loaded = false; std::vector<uint64_t> next_ck;
+    std::list<kept> states; size_t states_size = 0; bool exported = false, loaded = false; std::vector<uint64_t> next_ck;
     const size_t states_max = (size_t) (getenv("PIPE_STATE_MIB") ? atoll(getenv("PIPE_STATE_MIB")) : 4096) << 20;
 
     size_t n_lost = 0;
@@ -446,6 +481,11 @@ int server_stages::worker(common_params & params) {
                 }
                 break;
             }
+            case 26: {   // every stage at once; 27 collects how it went
+                const std::string f(p, (size_t) h.n); if (!last) ring.tx.put(pack(arr(&h, 1), arr(f.data(), f.size())));
+                exported = export_part(ctx, f, h.seq, id); break;
+            }
+            case 27: h.pad = h.pad && exported; exported = false; put(h); break;
             case 15: h.pad = h.pad && loaded; loaded = false; put(h); break;
             case 17: {
                 auto it = find(id);

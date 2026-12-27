@@ -30,6 +30,11 @@ public:
     virtual void read(void * dst, size_t size) = 0;
     virtual void read_tensor(ggml_tensor * tensor, size_t offset, size_t size) = 0;
 
+    // a state that comes in parts, each with some of the layers (the stages of a pipeline): the reads that follow belong to layer il, -1: to every part
+    virtual void select(int /*il*/) {}
+    // a layer count that is the sum over the parts
+    virtual uint32_t read_layer_count() { uint32_t n; read(&n, sizeof(n)); return n; }
+
     // drop tensor data that has been read but not yet applied (e.g. when a restore fails)
     virtual void discard() {}
 
