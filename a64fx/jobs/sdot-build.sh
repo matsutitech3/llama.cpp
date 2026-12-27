@@ -40,5 +40,6 @@ if [ -f a64fx/tools/pipe-eval.cpp ]; then
   clang++ -O2 -mcpu=a64fx -pthread -std=c++17 -Iinclude -Iggml/include a64fx/tools/batch-nll.cpp $B/src/libllama.a $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $RDMA_LIBS -o $B/batch-nll 2>&1 | tail -3
   [ -n "$RDMA_LIBS" ] && { clang++ -O2 -mcpu=a64fx -pthread -std=c++17 -Iinclude -Iggml/include a64fx/tools/bench-xchg.cpp $B/src/libllama.a $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $RDMA_LIBS -o $B/bench-xchg 2>&1 | grep -v warning | tail -3; }
   clang++ -O2 -mcpu=a64fx -pthread -std=c++17 ${RDMA_LIBS:+-DPIPE_RDMA} -Iinclude -Iggml/include a64fx/tools/pipe-node.cpp $B/src/libllama.a $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $RDMA_LIBS -o $B/pipe-node 2>&1 | tail -3
+  clang++ -O2 -mcpu=a64fx -pthread -std=c++17 ${RDMA_LIBS:+-DPIPE_RDMA} -Iinclude -Iggml/include a64fx/tools/state-send.cpp $B/src/libllama.a $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $RDMA_LIBS -o $B/state-send 2>&1 | tail -3
 fi
 git log --oneline -1; echo "== build done"
