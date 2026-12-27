@@ -729,7 +729,22 @@ llama_model_qwen4exp::graph_mtp::graph_mtp(const llm_graph_params & params) :
     cb(cur, "result_norm", -1);
     res->t_embd = cur;
 
-    cur = build_lora_mm(model.output, cur);
+    // LLAMA_MTP_VOCAB=n: draft over the first n vocab rows only (low ids are the frequent BPE merges), the other logits are -inf.
+    // The output matrix is most of what a draft step reads. A rare token that cannot be drafted costs acceptance there, never
+    // correctness: the target verifies every token. Small batches only, so prompt batches keep the graph the GPU knows.
+    static const int64_t mtp_vocab = [] { const char * e = getenv("LLAMA_MTP_VOCAB"); return e ? (int64_t) atoll(e) & ~(int64_t) 63 : 0; }();
+    ggml_tensor * W = model.output;
+    if (mtp_vocab > 0 && mtp_vocab < W->ne[1] && n_tokens < 32 && W->buffer && W->data && (!loras || loras->empty())) {
+        ggml_tensor * Wv = ggml_view_2d(ctx0, W, W->ne[0], mtp_vocab, W->nb[1], 0);
+        Wv->buffer = W->buffer;   // a view of a loaded weight keeps its buffer and its repack traits
+        Wv->extra  = W->extra;
+        ggml_tensor * head = ggml_mul_mat(ctx0, Wv, cur);
+        cb(head, "mtp_head", -1);
+        ggml_tensor * rest = ggml_fill(ctx0, ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, W->ne[1] - mtp_vocab, head->ne[1]), -INFINITY);
+        cur = ggml_concat(ctx0, head, rest, 0);
+    } else {
+        cur = build_lora_mm(W, cur);
+    }
     cb(cur, "result_output", -1);
     res->t_logits = cur;
 }
