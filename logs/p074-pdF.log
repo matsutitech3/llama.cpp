@@ -1,0 +1,26 @@
+== node fx04.cloud.r-ccs.riken.jp part pdF commit d49b0aaf2 Merge /home/claude/fork into a64fx-pipe
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 372G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1265486 s ago)
+== stage: untimed load took 43 s
+   prompts on fx04,fx05,fx06,fx07 (layers from 13,26,39), answers on fx08
+== answers: exact
+   prompt 8192 0
+   one node twice:              0 of 104 tensors differ
+   pipeline twice:              0 of 104 tensors differ
+   pipeline against one node:   104 of 104 tensors differ: cache 0 K0 5119 of 8191 cells from cell 3072, cache 0 K1 5119 of 8191 cells from cell 3072, cache 0 K2 5119 of 8191 cells from cell 3072, cache 0 K3 5119 of 8191 cells from cell 3072, cache 0 K4 5119 of 8191 cells from cell 3072, cache 0 K5 5119 of 8191 cells from cell 3072
+   prompt 8192 8192
+   one node twice:              0 of 104 tensors differ
+   pipeline twice:              0 of 104 tensors differ
+   pipeline against one node:   104 of 104 tensors differ: cache 0 K0 5119 of 8191 cells from cell 3072, cache 0 K1 5119 of 8191 cells from cell 3072, cache 0 K2 5119 of 8191 cells from cell 3072, cache 0 K3 5119 of 8191 cells from cell 3072, cache 0 K4 5119 of 8191 cells from cell 3072, cache 0 K5 5119 of 8191 cells from cell 3072
+   prompt 2048 0
+   one node twice:              0 of 104 tensors differ
+   pipeline twice:              0 of 104 tensors differ
+   pipeline against one node:   0 of 104 tensors differ
+   log: 0.02.495.354 W warning: failed to mlock 762118144-byte buffer (after previously locking 0 bytes): Cannot allocate memory
+   log: slurmstepd: error: *** STEP 560710.3 ON fx08 CANCELLED AT 2026-12-28T08:02:24 ***
+   log: srun: error: fx08: task 0: Killed
+== done
