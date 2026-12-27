@@ -1,0 +1,13 @@
+== node fx06.cloud.r-ccs.riken.jp part pdB commit 067b4dbf0 Merge /home/claude/fork into a64fx-pipe
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:19 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3023dfe8-770a8b080-6b24743a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1127786 s ago)
+== stage: untimed load took 44 s
+   prefill on fx06, decode on fx07
+   PD   2048 tokens, network      : prefill    3.26 s, save  0.13, move  0.12, load  0.10 s for   251.0 MB; then 1 token(s) read, first after 0.028 s, decode  94.42 tok/s, first token that differs from one node with the same split: none, with the prompt in one go: 80 | one node:    2.74 s,  91.01 tok/s
+   STALL two servers: a prompt of 32768 tokens takes 52.1 s to its first token; meanwhile the other user gets 85.6 tok/s (84.0 over the whole answer), longest pause 0.48 s
+   STALL one server : a prompt of 32768 tokens takes 52.5 s to its first token; meanwhile the other user gets 0.7 tok/s (52.2 over the whole answer), longest pause 1.99 s
+== done
