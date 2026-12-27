@@ -1,0 +1,17 @@
+== node fx05.cloud.r-ccs.riken.jp part ctxC commit 591f652b2 ctxA - ctxD: longest context for Qwen4, Muse and Mistral on 1 to 4 nod
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 277G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1143743 s ago)
+== stage: untimed load took 45 s
+   hosts fx05,fx06,fx07
+   Qwen4      3 node(s), context  1048576: answers at 89.1 tok/s; memory available: 7.9 GB 5.7 GB 6.7 GB
+   Muse       3 node(s), context  1048576: answers at 35.7 tok/s; memory available: 11.7 GB 11.9 GB 13.9 GB
+   Mistral    3 node(s), context   524288: answers at 36.8 tok/s; memory available: 2.4 GB 3.0 GB 5.5 GB
+   Mistral    3 node(s), context   786432: answers at 34.8 tok/s; memory available: 4.1 GB 2.0 GB 1.1 GB
+   Mistral    3 node(s), context   917504: answers at 32.7 tok/s; memory available: 3.0 GB 0.6 GB 0.0 GB
+   Mistral    3 node(s), context  1048576: does not start: srun: error: fx05: task 0: Killed
+== done
