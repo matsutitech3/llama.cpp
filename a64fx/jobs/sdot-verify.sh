@@ -2744,6 +2744,17 @@ pdD|pdE|pdF)
       timeout -s KILL 700 python3 $T/pd-chat-test.py router http://127.0.0.1:18092 12000 128 2>&1 | cut -c1-200; timeout -s KILL 900 python3 $T/pd-chat-test.py "one node" $UD 12000 128 2>&1 | cut -c1-200
       sed 's/^/   /' $D/router.log | cut -c1-200 | tail -n 9; kill $RR; }; stop_srun $PB; done
   grep -h TRACE $D/p.log | head -n 12 | cut -c1-260 | sed 's/^/   /'; grep -hiE "error|failed" $D/*.log | tail -n 6 | cut -c1-200 | sed 's/^/   log: /'; stop_srun $PA; kill -TERM $PR 2>/dev/null; sleep 1; kill -KILL $PR 2>/dev/null; srun --overlap -N 5 --ntasks-per-node=1 rm -rf $L; rm -rf $D ;;
+pdM)
+  # The answering node with a window of 256k has 0.2 - 0.6 GB left (p076): where does the memory go, and which batch sizes, slots and server settings leave room? One node, buffers locked, ~1.5 min each   ~15 min
+  D=$HOME/pdm-$$; mkdir -p $D; U=http://127.0.0.1:18090; echo "   before: $(awk '/MemTotal|MemFree|MemAvailable|^Slab|^Shmem:|Mlocked/{printf "%s %.2f  ", $1, $2/1048576}' /proc/meminfo) GB"
+  for c in "1024 256 8 32" "256 256 8 32" "128 128 8 4" "64 64 8 4" "128 128 12 4" "128 128 1 4"; do read b ub np th <<< "$c"
+    srun --overlap -K -N 1 --ntasks-per-node=1 -c 48 env GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 MALLOC_ARENA_MAX=2 LLAMA_SLOT_CACHE=1 $B/bin/llama-server -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 262144 -b $b -ub $ub -np $np --threads-http $th --kv-unified \
+      --cache-ram 1 --ctx-checkpoints 1 --jinja --host 127.0.0.1 --port 18090 -lv 4 > $D/s.log 2>&1 & P=$!
+    for i in $(seq 300); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && break; [ $i -gt 20 ] && ! kill -0 $P 2>/dev/null && break; sleep 1; done
+    echo "== -b $b -ub $ub -np $np, $th HTTP threads"; for k in $(seq $np); do curl --noproxy '*' -s -m 200 $U/completion -d "{\"prompt\":\"Story $k: the lighthouse\",\"n_predict\":150,\"ignore_eos\":true}" > $D/r$k & W[$k]=$!; done; for k in $(seq $np); do wait ${W[$k]}; done
+    python3 -c "import json,sys; v=[json.load(open(f))['timings']['predicted_per_second'] for f in sys.argv[1:]]; print('   %d answers at once: %.1f tok/s each, %.1f in all' % (len(v), sum(v)/len(v), sum(v)))" $(for k in $(seq $np); do echo $D/r$k; done) 2>/dev/null
+    q=$(pgrep -u $USER -x llama-server | head -n 1); echo "   left: $(awk '/MemAvailable|MemFree|Mlocked|^Slab/{printf "%s %.2f  ", $1, $2/1048576}' /proc/meminfo) GB; server: $(awk '/VmRSS|RssAnon|RssFile|VmLck/{printf "%s %.2f  ", $1, $2/1048576}' /proc/$q/status) GB"
+    grep -hE "buffer size|n_outputs_max " $D/s.log | sed 's/^[0-9. ]*[A-Z] //' | sort | uniq -c | cut -c1-150 | head -n 16; stop_srun $P; rm -f $D/r*; sleep 2; done; rm -rf $D ;;
 pdG|pdH|pdI|pdJ)
   # A deployment in small (asked for by the user): Qwen4, a pipeline of 4 nodes reads, a 5th answers, router and clients on a 6th; 1 .. 64 users in conversations with pauses (pd-load.py), windows of 256k, context
   # caching on SSD at the size of the disks (LLAMA_CACHE_DISK on all 5 nodes, LLAMA_SLOT_CACHE). pdG: one window filled, then uniform work; pdH slightly mixed, pdI mixed, pdJ very mixed       ~35 - 50 min each
