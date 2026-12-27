@@ -4,6 +4,10 @@ import json, os, sys, time, urllib.request
 mode, url, lab, path = sys.argv[1:5]
 op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 src = open("a64fx/tools/server-bench.py").read()
+def dump(url, name, msgs):
+    b = { "messages": msgs, "chat_template_kwargs": json.loads(os.environ.get("CHAT_KW", '{ "reasoning_effort": "low" }')) }
+    r = json.load(op.open(urllib.request.Request(url + "/apply-template", json.dumps(b).encode(), { "Content-Type": "application/json" }), timeout=300))
+    open(os.path.join(os.environ["DUMP"], name.replace(" ", "_").replace("+", "and") + ".txt"), "w").write(r["prompt"])
 def ask(msgs, n=400, temp=0.0, cache=False):
     b = { "messages": msgs, "temperature": temp, "seed": 7, "max_tokens": n, "cache_prompt": cache, "chat_template_kwargs": json.loads(os.environ.get("CHAT_KW", '{ "reasoning_effort": "low" }')) }
     t0 = time.time(); r = json.load(op.open(urllib.request.Request(url + "/v1/chat/completions", json.dumps(b).encode(), { "Content-Type": "application/json" }), timeout=900))
@@ -21,6 +25,10 @@ if mode == "speed":
           ("bug hunt", "Find and explain the bugs in this C function, then give a corrected version:\nint *merge(int *a, int n, int *b, int m) { int r[n+m]; int i, j, k; while (i < n && j < m) { if (a[i] < b[j]) r[k++] = a[i++]; else r[k++] = b[i++]; } return r; }", 0.0),
           ("prose", "Explain to a new graduate student how a modern supercomputer is built, from the processor to the network and the file system.", 0.0)]
     tot = [0, 0.0]
+    if os.environ.get("DUMP"):   # the prompts in the model's chat template, one file each, for pipe-node (greedy: without the one at t = 0.7)
+        for k, q, temp in qs:
+            if temp == 0.0: dump(url, k, [{ "role": "user", "content": q }])
+        sys.exit(0)
     for k, q, temp in qs:
         m, t, _ = ask([{ "role": "user", "content": q }], temp=temp); n = t.get("predicted_n", 0); s = t.get("predicted_per_second", 1e-9)
         if k != "prose": tot[0] += n; tot[1] += n / s
