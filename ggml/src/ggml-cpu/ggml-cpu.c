@@ -615,6 +615,7 @@ struct ggml_state {
 static struct ggml_state g_state = {0};
 
 static __thread int ggml_tls_ith = 0;
+static int g_ra_on = -1;   // run-ahead stream of the one-token graphs (GGML_RA)
 static __thread int ggml_tls_solo = 0;   // thread 0 runs a tiny node alone: ggml_barrier is a no-op
 
 // 0: stock barrier (default), 1: CMG counters (atomic RMW), 2: flag tree (opt-in: measured slower than stock on the cluster until proven otherwise)
@@ -697,6 +698,8 @@ void ggml_barrier(struct ggml_threadpool * tp) {
                 return;
             }
         }
+#ifdef GGML_USE_CPU_SDOT
+#endif
         GGML_SPIN_WAIT(atomic_load_explicit(&tp->hb->gen.c, memory_order_acquire) == gen);
         return;
     }
@@ -4442,6 +4445,19 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
 #endif
 
     if (g_rg_on > 0 && state->ith == 0) g_rg_t[0] = ggml_time_us();
+#ifdef GGML_USE_CPU_SDOT
+    if (g_ra_on < 0) g_ra_on = ggml_sdot_ra_on();
+    if (g_ra_on > 0 && ggml_sdot_ra_begin(cgraph->uid, params.nth)) {
+        for (int i = 0; i < cgraph->n_nodes; i++) {
+            const struct ggml_tensor * t = cgraph->nodes[i]; int iu, ig;
+            if (t->op != GGML_OP_MUL_MAT) continue;
+            if (ggml_cpu_glu_triple(cgraph, i, params.nth, &iu, &ig)) {
+                const struct ggml_tensor * gl = cgraph->nodes[ig];
+                ggml_sdot_ra_add(gl->src[0], gl->src[1], state->ith, params.nth); i = ig;
+            } else ggml_sdot_ra_add(t, NULL, state->ith, params.nth);
+        }
+    }
+#endif
     bool wpf_done = false; int chain_start = 0;
     int trace_on = 0;
     if (state->ith == 0) {

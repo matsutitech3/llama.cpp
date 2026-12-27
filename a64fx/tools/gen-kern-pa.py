@@ -25,6 +25,9 @@ def gen(tk, mode, batch=3):
     #    of MOVPRFX + AND #0xf (MOVPRFX is a separate FL op on A64FX): one x register (z30), d / ds reloaded per unit
     zl = "z" in mode.split("_")[1:] if "_" in mode else False
     mk = "m" in mode.split("_")[1:] if "_" in mode else False
+    # q: weights with one scale + min per 256 (Muse Glimmer 1.5): four 64-blocks of SDOTs into the same accumulators, then one float step. The records then share d over
+    #    256 values, and the last even record carries d * sum(q of all 256) @44
+    q4 = "q" in mode.split("_")[1:] if "_" in mode else False
     mode = mode.split("_")[0]
     na = 2 * tk
     L = []
@@ -48,6 +51,10 @@ def gen(tk, mode, batch=3):
     if mk:
         e("ld1rb {z31.b}, p1/z, [%[dd]]")
     e("1:")
+    if q4:
+        for u in range(na): e("mov z%d.s, #0" % u)
+        e("mov x8, #4")
+        e("6:")
     # prefetch the next 64-block's records into L1 (pf bit 1)
     e("tbz %w[pf], #0, 2f")
     for o in range(0, 2 * tk * 64, 256):
@@ -75,7 +82,7 @@ def gen(tk, mode, batch=3):
                 e("fmul z%d.s, z%d.s, z%d.s" % (pz, r, 2 + t))
                 b, i = db(u)
                 e("st1w {z%d.s}, p0, [%s, #%d, mul vl]" % (pz, b, i))
-    for u in range(na):
+    for u in range(0 if q4 else na):
         e(("ld1w {z%d.s}, p0/z, [%%[dd], #1, mul vl]" if zl else "mov z%d.s, #0") % u)
     def lo_unpack(dst, src):
         if mk:
@@ -155,6 +162,9 @@ def gen(tk, mode, batch=3):
     e("add %%[xp], %%[xp], #%d" % (tk * 64))
     e("add %[w0], %[w0], #512")
     e("add %[w1], %[w1], #512")
+    if q4:
+        e("subs x8, x8, #1")
+        e("b.ne 6b")
     # mw (fp32) into z24 / z25
     e("ld1h {z24.s}, p0/z, [%[s0], #1, mul vl]")
     e("ld1h {z25.s}, p0/z, [%[s1], #1, mul vl]")
@@ -170,7 +180,7 @@ def gen(tk, mode, batch=3):
         for t in range(tk):
             if not mk:
                 e("ld1rw {z30.s}, p0/z, [%s, #%d]" % (eb(t), (t & 3) * 64 + 36))   # d
-                e("ld1rw {z31.s}, p0/z, [%s, #%d]" % (eb(t), (t & 3) * 64 + 40))   # ds
+                e("ld1rw {z31.s}, p0/z, [%s, #%d]" % (eb(t), (t & 3) * 64 + (44 if q4 else 40)))   # ds
             for r in range(2):
                 u = 2 * t + r
                 b, i = rb(r * tk + t)
@@ -208,8 +218,8 @@ def gen(tk, mode, batch=3):
                 u = 2 * t + r
                 b, i = rb(r * tk + t)
                 e("st1w {z%d.s}, p0, [%s, #%d, mul vl]" % (u, b, i))
-    e("add %[s0], %[s0], #64")
-    e("add %[s1], %[s1], #64")
+    e("add %%[s0], %%[s0], #%d" % (256 if q4 else 64))
+    e("add %%[s1], %%[s1], #%d" % (256 if q4 else 64))
     e("subs %[n], %[n], #1")
     e("b.ne 1b")
     body = "\n".join('        "%s\\n"' % l for l in L)
@@ -387,7 +397,7 @@ static __attribute__((noinline)) void %(name)s(const uint8_t * wq, const uint16_
     const uint8_t * w0 = wq + ((size_t) rt0 * nb + b_lo) * 256, * w1 = wq + ((size_t) (rt0 + 1) * nb + b_lo) * 256;
     const uint16_t * s0 = ws + ((size_t) rt0 * nb + b_lo) * 16, * s1 = ws + ((size_t) (rt0 + 1) * nb + b_lo) * 16;
     const uint8_t * xp = xg + (size_t) b_lo * TK * 64;
-    int64_t n = (b_hi - b_lo) / 2;
+    int64_t n = (b_hi - b_lo) / %(div)d;
     const int64_t l2d = g_pk_l2d;
     if (n > 0) {
     __asm__ volatile(
@@ -403,7 +413,7 @@ static __attribute__((noinline)) void %(name)s(const uint8_t * wq, const uint16_
         for (int t = 0; t < TK; t++) svst1_f32(pr, outs[t] + (size_t) (rt0 + r) * 16, svld1_f32(p32, res + 16 * (r * TK + t)));
     }
 }
-""" % dict(name=name, tk=tk, body=body, ddn=max(32, 2 * tk * 16 if staged else 32))
+""" % dict(name=name, tk=tk, body=body, div=8 if "_q" in mode else 2, ddn=max(32, 2 * tk * 16 if staged else 32))
 
 if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else "ggml/src/ggml-cpu/sdot/kern-pa.inc"
@@ -411,6 +421,7 @@ if __name__ == "__main__":
     for tk in range(1, 13):
         for m in ("chain", "staged", "chain2", "staged2", "chain2_p", "chain2_p_f", "chain2_p_f_z", "chain2_p_f_z_m"):
             s += func(tk, m)
+        s += func(tk, "chain2_p_f_q")
         if tk <= 10:
             s += func(tk, "ilv_p")
     s += """
@@ -424,9 +435,10 @@ static const kpa_fn g_kpa_chain2pf[12] = { %s };
 static const kpa_fn g_kpa_ilv[12] = { %s };   // 2x11 / 2x12: chain2_p_f (registers)
 static const kpa_fn g_kpa_c2z[12] = { %s };
 static const kpa_fn g_kpa_c2zm[12] = { %s };
+static const kpa_fn g_kpa_q256[12] = { %s };   // one scale per 256
 """ % (tuple(", ".join("&kern_pa_%s_%d" % (m, t) for t in range(1, 13)) for m in ("chain", "staged", "chain2", "staged2", "chain2_p", "chain2_p_f"))
          + (", ".join(["&kern_pa_ilv_p_%d" % t for t in range(1, 11)] + ["&kern_pa_chain2_p_f_11", "&kern_pa_chain2_p_f_12"]),)
-         + tuple(", ".join("&kern_pa_%s_%d" % (m, t) for t in range(1, 13)) for m in ("chain2_p_f_z", "chain2_p_f_z_m")))
+         + tuple(", ".join("&kern_pa_%s_%d" % (m, t) for t in range(1, 13)) for m in ("chain2_p_f_z", "chain2_p_f_z_m", "chain2_p_f_q")))
     open(out, "w").write(s)
     print("wrote", out)
 

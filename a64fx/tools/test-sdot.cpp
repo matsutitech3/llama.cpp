@@ -16,6 +16,7 @@ static std::mt19937 rng(1234);
 static float frand() { return std::uniform_real_distribution<float>(-1.f, 1.f)(rng); }
 
 static bool g_bf16 = false, g_q6 = false, g_q8 = false, g_g64 = false, g_fp4 = false, g_bcast = false;   // g_bcast: MUL_MAT_ID input has one row per token (ne11 = 1), as gate/up do
+static bool g_same256 = false;
 static int run(bool moe, int K, int M, int E, int n_used, int T, int nth) {
     const bool grp = !moe && E > 1; const int NE = moe || grp ? E : 1;   // grp: MUL_MAT with a matrix per group, input rows interleaved (permuted view)
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
@@ -27,6 +28,7 @@ static int run(bool moe, int K, int M, int E, int n_used, int T, int nth) {
     std::vector<uint8_t> wq(ggml_row_size(WT, K) * M * NE);
     if (g_bf16) ggml_fp32_to_bf16_row(wf.data(), (ggml_bf16_t *) wq.data(), (int64_t) wf.size());
     else ggml_quantize_chunk(WT, wf.data(), wq.data(), 0, (int64_t) M * NE, K, nullptr);
+    if (g_same256) for (size_t b = 0; b + 144 <= wq.size(); b += 144) for (int k = 1; k < 4; k++) memcpy(wq.data() + b + 36 * k, wq.data() + b, 4);   // one scale + min per 256
     const int ne11 = moe ? (g_bcast ? 1 : n_used) : 1;
     std::vector<float> xf((size_t) K * ne11 * T * (grp ? E : 1)); for (auto & v : xf) v = frand() * 3.f;
     std::vector<int32_t> ids((size_t) n_used * T);
@@ -469,6 +471,7 @@ int main() {
                     bad += run_glu_pp(256, 64, 16, 4, T, nth);
                     if (!quick) bad += run_glu_pp(2048, 512, 64, 8, T, nth);
                     bad += run_glu_dense_pp(256, 64, T, nth);
+                    bad += run_glu_dense_pp(2048, 80, T, nth);   // cut along K with GGML_SDOT_PK_KC=8 / 16
                     if (!quick) bad += run_glu_dense_pp(2048, 512, T, nth);
                 } }
         g_g64 = false;
@@ -525,6 +528,21 @@ int main() {
             }
         }
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0;
+    }
+    if (getenv("SDOT_TEST_WIDE")) {   // 4-bit matrices of a dense model for one token: wide, tiles that do not divide by the threads (GGML_SDOT_SKALL, GGML_RA)
+        g_g64 = true;
+        for (int nth : {16, 48}) for (int rep = 0; rep < 2; rep++) {
+            for (auto km : {std::pair<int, int>{19968, 416}, {6656, 1024}, {4096, 832}, {6656, 256}, {6656, 1000}}) bad += run(false, km.first, km.second, 0, 0, 1, nth);
+            bad += run_glu(false, 6656, 1248, 0, 0, nth);
+        }
+        g_g64 = false; printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0;
+    }
+    if (getenv("SDOT_TEST_G256")) {   // prompts on 4-bit weights with one scale per 256 (GGML_SDOT_PK_G256=1), and weights without that
+        g_g64 = true;
+        for (int s = 1; s >= 0; s--) for (int nth : {1, 4, 12}) { g_same256 = s;
+            for (int T : {8, 13, 24, 25, 64}) { bad += run(false, 512, 96, 0, 0, T, nth); bad += run(false, 1024, 100, 0, 0, T, nth); }
+            bad += run(false, 6656, 48, 0, 0, 29, nth); }
+        g_same256 = g_g64 = false; printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0;
     }
     if (getenv("SDOT_TEST_GRP_ONLY")) {   // q8_0, one matrix per group (DeepSeek V4.x attn_output_a); SDOT_TEST_GRP_BF16=1: bf16 (its DSpark drafter)
         if (getenv("SDOT_TEST_GRP_BF16")) g_bf16 = true; else g_q8 = true;

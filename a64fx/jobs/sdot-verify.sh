@@ -3625,6 +3625,93 @@ for l in sys.stdin:
   bn long -p 16384 -n 0 -r 1; bn long -p 0 -n 64 -d 16384 -r 1; bn long -p 0 -n 64 -d 32768 -r 1
   for v in 1 0; do echo "== test-li, GGML_LI_GEMM=$v"; GGML_LI_GEMM=$v LI_TEST_F16=1 LI_BENCH_F16=1 LI_BENCH_REPS=20 timeout -s KILL 300 $B/test-li 2>&1 | grep -E "LI_BENCH|FAIL|ALL" | cut -c1-150 | sed 's/^/   /'; done
   echo "== test-rmsnorm"; for v in 1 0; do GGML_RMS_SPLIT=$v RMSNORM_BENCH=100 timeout -s KILL 300 $B/test-rmsnorm 2>&1 | grep -E "D=6656 H=1 .*nth=48:|FAIL|ALL" | cut -c1-120 | sed "s/^/   split=$v /"; done ;;
+mgM)
+  # Muse, prefill: the matrix products run at 12-13 of 24.55 TOPS with one float step per 256 (q172: 250 tok/s at 512, 218 at 4096, 189 at 16k). A tile pair's
+  # weights (106 / 320 KB) do not fit L1 (64 KB): GGML_SDOT_PK_KC=N cuts the matrix along K, now also in the fused gate + up step; prefetch
+  # variants; prompt batches of 2048. Two rounds, then the phases and the op profile of the default and of two cuts                          ~35 min
+  MG=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] || { echo "no $MG"; exit 0; }; export GGML_SDOT_NUMA_MOVE=1 GGML_SDOT_PK_G256=1
+  for k in 8 32; do echo "== test-sdot, fused prompt step, KC=$k: $(GGML_SDOT_PK_KC=$k GGML_SDOT_PK_ORD=1 GGML_SDOT_Q4=1 SDOT_TEST_GLUPP=1 timeout -s KILL 300 $B/test-sdot 2>&1 | tail -n 1)"; done
+  mb="$B/bin/llama-bench -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto"
+  pp() { local p=$1 u=$2 r=$3; shift 3; env "$@" timeout -s KILL 900 $mb -b $u -ub $u -p $p -n 0 -r $r -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for r in 1 2; do for e in GGML_SDOT_PK_KC=0 GGML_SDOT_PK_KC=16 GGML_SDOT_PK_KC=32 GGML_SDOT_PK_KC=48 GGML_SDOT_PK_KC=64 GGML_SDOT_PK_KC=104 GGML_SDOT_PK_PF=0 GGML_SDOT_PK_PF=3 GGML_SDOT_PK_PF=5 "GGML_SDOT_PK_KC=32 GGML_SDOT_PK_PF=3"; do printf "   2048, batch 1024  %-42s " "$e"; pp 2048 1024 2 $e; done; done
+  for u in 512 1024 2048; do printf "   4096, batch %-5s " $u; pp 4096 $u 2 GGML_SDOT_PK_KC=0; done
+  for e in GGML_SDOT_PK_KC=0 GGML_SDOT_PK_KC=32 GGML_SDOT_PK_KC=64; do echo "== phases and ops, 2048 tokens, $e"
+    env $e GGML_PK_PROF=1 timeout -s KILL 600 $mb -b 1024 -ub 1024 -p 2048 -n 0 -r 1 2>&1 | grep -iE "pk_prof|K= *[0-9]+|quant" | head -n 12 | cut -c1-170 | sed 's/^/   /'; done ;;
+qwE)
+  # Qwen4: does the prompt kernel with one float step per 256 weights (GGML_SDOT_PK_G256=1, Muse +15%, KLD 0.0019) apply to it, and is it safe as the default?
+  # Prefill at 512 / 4096, perplexity 16 x 512 and KL divergence against the present kernel                                                    ~25 min
+  export GGML_SDOT_NUMA_MOVE=1
+  pp() { local p=$1; shift; env "$@" timeout -s KILL 900 $BENCH -p $p -n 0 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for r in 1 2; do for p in 512 4096; do for e in GGML_SDOT_PK_G256=0 GGML_SDOT_PK_G256=1; do printf "   %-6s %-22s " $p $e; pp $p $e; done; done; done
+  D=$HOME/qwe-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md 2>/dev/null | head -c 120000 > $D/t.txt; P="$B/bin/llama-perplexity -m $M $PIN -lm none -f $D/t.txt -c 512 --chunks 16 -b 512 -ub 512"
+  echo "== perplexity, GGML_SDOT_PK_G256=0: $(GGML_SDOT_PK_G256=0 timeout -s KILL 900 $P --kl-divergence-base $D/kl.bin 2>&1 | grep -E 'Final estimate' | cut -c1-120)"
+  for e in GGML_SDOT_PK_G256=0 GGML_SDOT_PK_G256=1; do echo "== $e against that run"; env $e timeout -s KILL 900 $P --kl-divergence-base $D/kl.bin --kl-divergence 2>&1 | grep -E "Mean *KLD|Maximum KLD|Same top|PPL\(Q\)  |error" | cut -c1-120 | sed 's/^/   /'; done; rm -rf $D ;;
+mgL)
+  # Muse Glimmer 1.5 with its DFlash-2 drafter again, with the decode kernels of 12-27 (shared input rows, even split): no drafts, up to 7, up to 11
+  # (q168: code 31.8 / 43.7 / 30.7, prose 31.8 / 32.9 / 30.8, edit 30.9 / 72.7 / 67.0 tok/s)                                              ~25 min
+  MD=$HOME/models/muse-glimmer15; MG=$MD/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; DG=$MD/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] && [ -s $DG ] || { echo "model missing"; exit 0; }
+  D=$HOME/mgl-$$; mkdir -p $D; U=http://127.0.0.1:18090; export GGML_SDOT_NUMA_MOVE=1
+  cat > $D/ask.py <<'PY'
+import json, sys, urllib.request
+url, out, lab = sys.argv[1:4]; ref = json.load(open(sys.argv[4])) if len(sys.argv) > 4 else None
+qs = { "code": "Write a complete C implementation of a red-black tree with insert, delete and in-order traversal, with comments.",
+       "prose": "Explain to a new graduate student how a modern supercomputer is built, from the processor to the network and the file system.",
+       "edit": "Rewrite this Python function with type hints and a docstring, keep everything else as it is, and print the whole result:\n" + open("a64fx/tools/server-bench.py").read()[:3500] }
+res = {}; op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+for k, q in qs.items():
+    b = { "messages": [{ "role": "user", "content": q }], "temperature": 0, "max_tokens": 400, "cache_prompt": False, "chat_template_kwargs": { "reasoning_effort": "low" } }
+    r = json.load(op.open(urllib.request.Request(url + "/v1/chat/completions", json.dumps(b).encode(), { "Content-Type": "application/json" }), timeout=600))
+    m = r["choices"][0]["message"]; t = r.get("timings", {}); txt = (m.get("reasoning_content") or "") + "\n--\n" + (m.get("content") or ""); res[k] = txt
+    same = "" if ref is None else "; text as without drafts" if ref[k] == txt else "; text differs from char %d of %d" % (next((i for i, (a, c) in enumerate(zip(ref[k], txt)) if a != c), min(len(ref[k]), len(txt))), len(ref[k]))
+    dn = t.get("draft_n", 0)
+    print("   %-22s %-6s prompt %5d at %6.1f tok/s, %4d tokens at %6.2f tok/s%s%s" % (lab, k, t.get("prompt_n", 0), t.get("prompt_per_second", 0), t.get("predicted_n", 0), t.get("predicted_per_second", 0), "; drafts %d, accepted %.0f%%" % (dn, 100.0 * t.get("draft_n_accepted", 0) / dn) if dn else "", same), flush=True)
+    if ref is None and k == "prose": print("   | " + txt[-300:].replace("\n", "\n   | "))
+json.dump(res, open(out, "w"))
+PY
+  up() { local lab=$1; shift; (exec env GGML_SDOT_NUMA_MOVE=1 $B/bin/llama-server -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 16384 -b 1024 -ub 1024 -np 1 --jinja --host 127.0.0.1 --port 18090 "$@" > $D/$lab.log 2>&1) & P=$!
+    for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && return 0; kill -0 $P 2>/dev/null || break; sleep 1; done; echo "   $lab: NOT READY"; grep -iE "error|fail|assert|unknown|invalid" $D/$lab.log | tail -8 | cut -c1-220; return 1; }
+  down() { kill -INT $P 2>/dev/null; for i in $(seq 60); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill -9 $P 2>/dev/null; wait $P 2>/dev/null; }
+  up plain && timeout -s KILL 900 python3 $D/ask.py $U $D/ref.json "no drafts" | grep -v "   |"; down
+  for c in "0 7" "1 7" "0 11" "1 11"; do set -- $c; export LLAMA_SPEC_ADAPT=$1; up a$1n$2 -md $DG --spec-type draft-dflash2 --spec-draft-n-max $2 && timeout -s KILL 900 python3 $D/ask.py $U $D/x.json "up to $2, pause=$1" $D/ref.json; down; done
+  rm -rf $D ;;
+mgJ)
+  # Muse Glimmer 1.5 30B, prefill on one node: its weights have one scale per 256 everywhere, so the prompt kernel can do its float step once per 256 instead of per 64
+  # (GGML_SDOT_PK_G256=1; the 8-bit prompt activations then share a scale over 256 too): speed at 512 / 4096 / 16384 tokens, perplexity and KL divergence
+  # against the present kernel, op profile (q162: 218 tok/s at 512, 196 at 4096)                                                              ~30 min
+  MG=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] || { echo "no $MG"; exit 0; }; export GGML_SDOT_NUMA_MOVE=1
+  echo "== test-sdot: $(GGML_SDOT_PK_G256=1 SDOT_TEST_G256=1 timeout -s KILL 300 $B/test-sdot 2>&1 | tail -n 1)"
+  R="-t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100"; mb="$B/bin/llama-bench -m $MG $R -fa 1 -lzm auto -b 1024 -ub 1024"
+  pp() { local p=$1 r=$2; shift 2; env "$@" timeout -s KILL 900 $mb -p $p -n 0 -r $r -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for r in 1 2; do for p in 512 4096; do for e in GGML_SDOT_PK_G256=0 GGML_SDOT_PK_G256=1; do printf "   %-6s %-22s " $p $e; pp $p 2 $e; done; done; done
+  for e in GGML_SDOT_PK_G256=0 GGML_SDOT_PK_G256=1; do printf "   %-6s %-22s " 16384 $e; pp 16384 1 $e; done
+  D=$HOME/mgj-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md 2>/dev/null | head -c 120000 > $D/t.txt; P="$B/bin/llama-perplexity -m $MG $R -fa on -f $D/t.txt -c 512 --chunks 16 -b 512 -ub 512"
+  for e in GGML_SDOT_PK_G256=0 GGML_SDOT_PK_G256=1; do echo "== perplexity, 16 x 512, $e: $(env $e timeout -s KILL 600 $P $([ $e = GGML_SDOT_PK_G256=0 ] && echo --kl-divergence-base $D/kl.bin) 2>&1 | grep -E "Final estimate" | cut -c1-120)"; done
+  echo "== against the present kernel"; GGML_SDOT_PK_G256=1 timeout -s KILL 600 $P --kl-divergence-base $D/kl.bin --kl-divergence 2>&1 | grep -E "Mean *KLD|Maximum KLD|Same top|same|PPL|error" | cut -c1-120 | sed 's/^/   /'
+  echo "== profile, 4096 tokens"; GGML_SDOT_PK_G256=1 GGML_OP_PROF=2 timeout -s KILL 600 $mb -p 4096 -n 0 -r 1 2>&1 | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{print b[n]}' | head -n 18 | cut -c1-130 | sed 's/^/   /'; rm -rf $D ;;
+mgK)
+  # Muse, decode: the run-ahead stream without bookkeeping per line (the first version, q171: 30.4 tok/s at every distance against 36.0; even cut alone, now
+  # the default: 38.0). Two rounds, then the profile at two distances                                                                          ~30 min
+  MG=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] || { echo "no $MG"; exit 0; }; export GGML_SDOT_NUMA_MOVE=1
+  mb="$B/bin/llama-bench -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto -b 1024 -ub 1024"
+  tg() { env "$@" timeout -s KILL 900 $mb -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for r in 1 2; do for d in 0 4 8 16 32 64 128 192 256 384; do printf "   GGML_RA=%-5s " $d; tg GGML_RA=$d; done; done
+  for d in 0 64; do echo "== decode profile GGML_RA=$d"
+    GGML_RA=$d GGML_OP_PROF=60 GGML_OP_PROF_SKIP=3 timeout -s KILL 600 $mb -p 0 -n 64 -r 1 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 16 | cut -c1-135 | sed 's/^/   /'; done ;;
+qwD)
+  # Qwen4 decode at depth 0, five rounds: the two switches that looked like +1% in q170, together and without GGML_NEXT_PF                   ~25 min
+  tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for r in 1 2 3 4 5; do for e in "GGML_SDOT_PFX=0" "GGML_SDOT_PFX=2 GGML_MOE_PFD=32" "GGML_SDOT_PFX=2 GGML_MOE_PFD=32 GGML_HC_UPW=1"; do printf "   %-55s " "$e"; tg $e; done; done ;;
+mgI)
+  # Muse Glimmer 1.5 30B, one node: the run-ahead stream (GGML_RA=KB per thread): every thread knows the weights it reads in a token and requests them this far
+  # ahead, across matrices, layers and tokens; distances 4 .. 384 KB (12 threads share 8 MB of L2). SKALL alone: the same matrix path without it. Two rounds,
+  # then the profile at three distances (q170: 35.2-36.3 tok/s)                                                                             ~35 min
+  MG=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] || { echo "no $MG"; exit 0; }; export GGML_SDOT_NUMA_MOVE=1
+  for e in GGML_RA=0 "GGML_SDOT_SKALL=1" GGML_RA=64; do echo "== test-sdot $e: $(env $e SDOT_TEST_WIDE=1 timeout -s KILL 200 $B/test-sdot 2>&1 | grep -c ' OK') OK; $(env $e SDOT_TEST_WIDE=1 timeout -s KILL 200 $B/test-sdot 2>&1 | tail -n 1)"; done
+  mb="$B/bin/llama-bench -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto -b 1024 -ub 1024"
+  tg() { env "$@" timeout -s KILL 900 $mb -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for r in 1 2; do for e in GGML_RA=0 GGML_SDOT_SKALL=1 GGML_RA=4 GGML_RA=8 GGML_RA=16 GGML_RA=32 GGML_RA=64 GGML_RA=128 GGML_RA=192 GGML_RA=256 GGML_RA=384; do printf "   %-22s " "$e"; tg $e; done; done
+  for e in GGML_SDOT_SKALL=1 GGML_RA=16 GGML_RA=128; do echo "== decode profile $e"
+    env $e GGML_OP_PROF=60 GGML_OP_PROF_SKIP=3 timeout -s KILL 600 $mb -p 0 -n 64 -r 1 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 16 | cut -c1-135 | sed 's/^/   /'; done ;;
 qwA)
   # Prefetch into the next tile / expert (GGML_SDOT_PFX), hc up tiles during the wait (GGML_HC_UPW), the next matrix at a node's end (GGML_NEXT_PF): kernel
   # tests at 48 threads, everything off and everything on; then the raw kernels from HBM                                               ~12 min
