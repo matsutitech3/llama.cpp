@@ -1,0 +1,75 @@
+== node fx09.cloud.r-ccs.riken.jp part muO commit 77f549e95 Merge /home/claude/fork into a64fx-pipe
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx09-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-18_08:10:02 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:11:24 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-300ad108-770a8b080-6b246c0a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 854868 s ago)
+== stage: untimed load took 43 s
+   hosts fx09,fx10,fx11
+   6 rounds; requests under 75% of the same prompt's median:
+   C code                               median    40.3 of  6  
+   Python code                          median    40.6 of  6  
+   Python, t=0.7                        median    36.4 of  6  
+   edit                                 median    55.6 of  6  
+   code + text                          median    40.5 of  6  
+   Fortran code                         median    40.0 of  6  
+   shell script                         median    40.0 of  6  
+   refactor                             median    35.5 of  6  
+   bug hunt                             median    45.1 of  6  
+   prose                                median    33.2 of  6  
+   code                                 median   363.9 of  6  
+   code after 32k                       median    25.5 of  6  
+   median decode stage 0 (790 lines): comp 12.95 max 44.42 draft 0.00 wait 14.81 max 80.36 send 0.05 ms
+   median decode stage 1 (752 lines): comp 10.83 max 31.70 draft 0.44 wait 4.58 max 40.85 send 1.20 ms
+   median decode stage 2 (753 lines): comp 10.82 max 34.33 draft 4.58 wait 1.85 max 22.01 send 0.12 ms
+   median prompt stage 0 (660 lines): comp 2310.68 max 2310.68 draft 0.00 wait 0.01 max 0.01 send 108.12 ms
+   median prompt stage 1 (660 lines): comp 2249.72 max 2249.72 draft 20.38 wait 12.25 max 12.25 send 13.98 ms
+   median prompt stage 2 (660 lines): comp 1907.43 max 1907.43 draft 10.08 wait 404.12 max 419.75 send 0.01 ms
+   SLOW 05:38:54 prompt stage 1, 2 passes: comp 189.60 max 331.72 draft 127.53 wait 211.95 send 138.00 ms, major 31344 minor 595561 preempted 7345 ms 347 | node: user 24.0 sys 3.0 irq 0.0 steal 0.0 cores clock ? MHz pgmajfault=104  | python3 0.13
+   SLOW 05:38:54 decode stage 0, 37 passes: comp 15.24 max 161.10 draft 0.00 wait 16.78 send 7.49 ms, major 0 minor 219 preempted 192 ms 1008 | node: user 34.9 sys 4.9 irq 0.0 steal 0.0 cores clock ? MHz pgmajfault=12  | python3 0.14
+   SLOW 05:39:04 prompt stage 1, 2 passes: comp 190.35 max 284.84 draft 89.13 wait 101.98 send 103.64 ms, major 0 minor 1142 preempted 125 ms 324 | node: user 51.0 sys 8.1 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.14
+   SLOW 05:39:05 decode stage 0, 54 passes: comp 11.22 max 28.14 draft 0.00 wait 11.64 send 4.73 ms, major 0 minor 5 preempted 160 ms 1015 | node: user 45.1 sys 4.4 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.15
+   SLOW 05:39:08 decode stage 0, 57 passes: comp 11.75 max 40.89 draft 0.00 wait 14.45 send 0.66 ms, major 0 minor 0 preempted 218 ms 1015 | node: user 53.4 sys 7.1 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.14
+   SLOW 05:39:14 prompt stage 1, 2 passes: comp 124.63 max 201.11 draft 62.94 wait 101.78 send 75.30 ms, major 0 minor 0 preempted 25 ms 219 | node: user 53.3 sys 5.8 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.14
+   SLOW 05:39:15 decode stage 0, 50 passes: comp 12.16 max 38.69 draft 0.00 wait 15.26 send 2.91 ms, major 0 minor 0 preempted 167 ms 1012 | node: user 51.9 sys 7.2 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.14
+   SLOW 05:39:29 prompt stage 1, 1 passes: comp 1162.65 max 1162.65 draft 23.17 wait 1001.81 send 1067.37 ms, major 0 minor 0 preempted 20 ms 1093 | node: user 52.3 sys 3.0 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.14
+   SLOW 05:39:31 decode stage 0, 61 passes: comp 12.60 max 49.60 draft 0.00 wait 14.01 send 0.79 ms, major 0 minor 0 preempted 147 ms 1008 | node: -
+   SLOW 05:39:38 prompt stage 1, 2 passes: comp 195.03 max 348.67 draft 116.34 wait 100.10 send 124.33 ms, major 0 minor 2 preempted 70 ms 311 | node: -
+   SLOW 05:39:38 decode stage 0, 52 passes: comp 11.61 max 32.43 draft 0.00 wait 11.99 send 4.86 ms, major 0 minor 0 preempted 167 ms 1008 | node: user 44.1 sys 8.4 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.14
+   SLOW 05:39:49 prompt stage 1, 2 passes: comp 123.72 max 199.38 draft 63.31 wait 130.16 send 75.35 ms, major 0 minor 1 preempted 63 ms 220 | node: user 49.7 sys 7.5 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.14
+   SLOW 05:39:49 decode stage 0, 43 passes: comp 14.63 max 51.47 draft 0.00 wait 16.95 send 3.62 ms, major 0 minor 0 preempted 172 ms 1026 | node: user 52.6 sys 7.4 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.14
+   SLOW 05:40:00 prompt stage 1, 2 passes: comp 127.35 max 200.56 draft 59.69 wait 168.32 send 71.15 ms, major 0 minor 1226 preempted 22 ms 223 | node: user 45.9 sys 7.5 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.14
+   SLOW 05:40:01 decode stage 0, 43 passes: comp 14.88 max 49.30 draft 0.00 wait 17.38 send 3.60 ms, major 0 minor 0 preempted 189 ms 1022 | node: user 53.8 sys 6.7 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.15
+   SLOW 05:40:11 decode stage 1, 13 passes: comp 11.66 max 20.55 draft 2.12 wait 7.44 send 4.24 ms, major 0 minor 225 preempted 99 ms 712 | node: user 50.1 sys 8.0 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.13
+   SLOW 05:40:11 prompt stage 1, 2 passes: comp 119.02 max 200.51 draft 68.16 wait 99.28 send 75.77 ms, major 0 minor 356 preempted 12 ms 209 | node: user 50.1 sys 8.0 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.13
+   SLOW 05:40:12 decode stage 0, 45 passes: comp 12.13 max 40.00 draft 0.00 wait 15.89 send 3.47 ms, major 0 minor 12 preempted 164 ms 1006 | node: user 51.0 sys 8.0 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.13
+   SLOW 05:40:16 decode stage 0, 30 passes: comp 12.92 max 49.45 draft 0.00 wait 16.54 send 1.05 ms, major 0 minor 17 preempted 135 ms 792 | node: user 53.9 sys 6.1 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.15
+   SLOW 05:40:16 decode stage 1, 18 passes: comp 11.31 max 31.12 draft 1.14 wait 4.91 send 4.78 ms, major 0 minor 238 preempted 95 ms 764 | node: user 51.4 sys 6.7 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.13
+   SLOW 05:40:16 prompt stage 1, 2 passes: comp 163.11 max 200.54 draft 1.38 wait 118.81 send 47.46 ms, major 0 minor 0 preempted 20 ms 292 | node: user 51.4 sys 6.7 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.13
+   SLOW 05:40:17 decode stage 0, 48 passes: comp 12.02 max 30.56 draft 0.00 wait 16.80 send 2.53 ms, major 0 minor 0 preempted 125 ms 1005 | node: user 52.4 sys 6.2 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.13
+   SLOW 05:40:26 decode stage 2, 8 passes: comp 17.71 max 28.86 draft 8.50 wait 0.03 send 0.10 ms, major 0 minor 0 preempted 83 ms 730 | node: user 45.1 sys 5.4 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.13
+   SLOW 05:40:26 prompt stage 1, 2 passes: comp 126.32 max 202.67 draft 63.35 wait 96.61 send 76.08 ms, major 0 minor 1 preempted 65 ms 222 | node: user 50.8 sys 8.3 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.14
+   SLOW 05:40:27 decode stage 0, 47 passes: comp 12.11 max 34.37 draft 0.00 wait 16.29 send 3.06 ms, major 0 minor 0 preempted 181 ms 1008 | node: user 51.6 sys 7.5 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.14
+   SLOW 05:40:44 prompt stage 0, 1 passes: comp 4746.71 max 4746.71 draft 0.00 wait 29.61 send 2.62 ms, major 0 minor 165 preempted 570 ms 1673 | node: user 61.3 sys 0.1 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.15
+   SLOW 05:41:39 prompt stage 0, 1 passes: comp 3260.26 max 3260.26 draft 0.00 wait 0.01 send 169.71 ms, major 0 minor 1665 preempted 420 ms 3116 | node: -
+   SLOW 05:41:42 prompt stage 0, 1 passes: comp 3085.93 max 3085.93 draft 0.00 wait 0.01 send 363.48 ms, major 0 minor 1665 preempted 404 ms 3490 | node: user 61.8 sys 0.1 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.15
+   SLOW 05:41:42 prompt stage 1, 1 passes: comp 3262.34 max 3262.34 draft 20.29 wait 12.25 send 13.98 ms, major 0 minor 3330 preempted 402 ms 3235 | node: user 63.2 sys 0.2 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.15
+   SLOW 05:41:45 prompt stage 2, 1 passes: comp 2709.61 max 2709.61 draft 10.06 wait 708.83 send 0.01 ms, major 0 minor 5826 preempted 368 ms 3445 | node: user 64.0 sys 0.4 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.14
+   SLOW 05:41:45 prompt stage 0, 1 passes: comp 3457.14 max 3457.14 draft 0.00 wait 0.01 send 107.99 ms, major 0 minor 1665 preempted 426 ms 3143 | node: user 66.2 sys 0.1 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.14
+   SLOW 05:41:46 prompt stage 1, 1 passes: comp 3187.12 max 3187.12 draft 20.53 wait 12.26 send 13.95 ms, major 0 minor 3330 preempted 386 ms 3317 | node: user 60.9 sys 0.1 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.14
+   SLOW 05:41:49 prompt stage 2, 1 passes: comp 2738.84 max 2738.84 draft 190.87 wait 514.90 send 0.01 ms, major 0 minor 1665 preempted 371 ms 3172 | node: user 64.4 sys 0.4 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.14
+   SLOW 05:41:49 prompt stage 1, 1 passes: comp 3266.80 max 3266.80 draft 20.31 wait 12.25 send 13.97 ms, major 0 minor 3330 preempted 404 ms 3219 | node: -
+   SLOW 05:41:52 prompt stage 0, 1 passes: comp 3325.29 max 3325.29 draft 0.00 wait 0.01 send 144.06 ms, major 0 minor 1665 preempted 431 ms 3012 | node: user 64.2 sys 0.1 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.14
+   SLOW 05:41:52 prompt stage 2, 1 passes: comp 2774.65 max 2774.65 draft 10.04 wait 387.38 send 0.01 ms, major 0 minor 5826 preempted 404 ms 3466 | node: -
+   SLOW 05:41:52 prompt stage 1, 1 passes: comp 3168.34 max 3168.34 draft 20.36 wait 12.22 send 13.98 ms, major 0 minor 3330 preempted 386 ms 3282 | node: user 61.8 sys 0.1 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.14
+   SLOW 05:41:55 prompt stage 0, 1 passes: comp 2978.94 max 2978.94 draft 0.00 wait 0.01 send 415.29 ms, major 0 minor 1665 preempted 389 ms 3330 | node: user 61.9 sys 1.0 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.14
+   SLOW 05:41:55 prompt stage 2, 1 passes: comp 2841.04 max 2841.04 draft 190.62 wait 434.00 send 0.01 ms, major 0 minor 1665 preempted 336 ms 3134 | node: user 63.2 sys 0.2 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.15
+   SLOW 05:41:56 prompt stage 1, 1 passes: comp 3231.50 max 3231.50 draft 20.27 wait 12.22 send 14.00 ms, major 0 minor 3330 preempted 416 ms 3297 | node: user 61.8 sys 1.6 irq 0.0 steal 0.0 cores clock ? MHz   | python3 0.14
+   40 slow lines of 4275
+srun: forcing job termination
+srun: Job step aborted: Waiting up to 122 seconds for job step to finish.
+slurmstepd: error: *** STEP 560689.0 ON fx09 CANCELLED AT 2026-12-28T06:20:06 ***
+srun: error: fx11: task 2: Killed
+srun: error: fx09: task 0: Killed
+srun: error: fx10: task 1: Killed
+== done
