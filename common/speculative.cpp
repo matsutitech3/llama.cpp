@@ -220,6 +220,11 @@ struct common_speculative_impl {
     int  peek_every = 24;   // check guesses once per this many tokens while paused
     virtual void flush(llama_seq_id /*seq_id*/) {}
 
+    // number of prompt tokens before the end that process() needs, -1: all, 0: none
+    virtual int  n_prompt_tail() const { return -1; }
+    // a part of the prompt was decoded without process()
+    virtual void skipped(llama_seq_id /*seq_id*/) {}
+
     // guesses checked against the text while drafts are paused (see common_speculative_adapt), since the last call
     int n_peek = 0;
     int n_peek_hit = 0;
@@ -2050,6 +2055,15 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
     // the last rows of a flush also predict: their next tokens are known, so this samples the drafter without a draft
     common_sampler_ptr smpl_peek;
 
+    std::vector<bool> h_stale;   // [n_seq] pending_h does not belong to the last token of the target
+
+    int n_prompt_tail() const override { return lazy ? (int) n_keep : -1; }
+
+    void skipped(llama_seq_id seq_id) override {
+        late[seq_id].clear();
+        h_stale[seq_id] = true;
+    }
+
     // makes the drafter's memory end right before the first kept token
     void late_align(llama_seq_id seq_id) {
         auto * mem = llama_get_memory(params.ctx_dft);
@@ -2131,12 +2145,13 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
             }
             for (int k = i_batch_beg[seq_id]; k <= i_batch_end[seq_id]; ++k) {
                 const auto & t = batch_in.tokens[k];
-                if (t.seq_id != seq_id || t.pos[0] + (llama_pos) n_keep <= p1) {
+                if (t.seq_id != seq_id || t.pos[0] + (llama_pos) n_keep <= p1 || (h_stale[seq_id] && k == i_batch_beg[seq_id])) {
                     continue;
                 }
                 const float * h = k == i_batch_beg[seq_id] ? pending_h[seq_id].data() : h_tgt + (size_t) (k - 1) * n_embd;
                 q.push_back({ t.id, t.pos[0], std::vector<float>(h, h + n_embd) });
             }
+            h_stale[seq_id] = false;
             while (q.size() > n_keep) {
                 q.pop_front();
             }
@@ -2222,6 +2237,7 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
         pending_h.assign(n_seq, std::vector<float>(n_embd, 0.0f));
         late.resize(n_seq);
         n_since.assign(n_seq, 0);
+        h_stale.assign(n_seq, false);
 
         i_last.assign(n_seq, -1);
         i_batch_beg.assign(n_seq, -1);
@@ -2416,8 +2432,10 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
                     batch_in.tokens.begin() + i_batch_beg[seq_id],
                     batch_in.tokens.begin() + i_batch_end[seq_id] + 1,
                     [](const common_batch::token & token) { return token.output; });
-            const int32_t h_rows = is_mem_shared && !all_rows_output ? 1 : n_rows;
-            const int32_t h_offset = is_mem_shared && !all_rows_output ? i_batch_end[seq_id] : i_batch_beg[seq_id];
+            // a prompt batch: only the last row is used again
+            const bool    last_only = (is_mem_shared && !all_rows_output) || (lazy && n_rows > 64);
+            const int32_t h_rows    = last_only ? 1 : n_rows;
+            const int32_t h_offset  = last_only ? i_batch_end[seq_id] : i_batch_beg[seq_id];
 
             verify_h_rows[seq_id] = h_rows;
 
@@ -2699,6 +2717,8 @@ struct common_speculative_impl_ngram_simple : public common_speculative_impl {
     void begin(llama_seq_id /*seq_id*/, const llama_tokens & /*prompt*/) override {
         // noop
     }
+
+    int n_prompt_tail() const override { return 0; }
 
     bool process(const common_batch & /*batch*/) override {
         // TODO: implement
@@ -3924,6 +3944,24 @@ bool common_speculative_process(common_speculative * spec, const common_batch & 
     }
 
     return result;
+}
+
+int common_speculative_n_prompt_tail(const common_speculative * spec) {
+    int res = 0;
+    for (const auto & impl : spec->impls) {
+        const int n = impl->n_prompt_tail();
+        if (n < 0) {
+            return -1;
+        }
+        res = std::max(res, n);
+    }
+    return res;
+}
+
+void common_speculative_skipped(common_speculative * spec, llama_seq_id seq_id) {
+    for (auto & impl : spec->impls) {
+        impl->skipped(seq_id);
+    }
 }
 
 void common_speculative_flush(common_speculative * spec, llama_seq_id seq_id) {

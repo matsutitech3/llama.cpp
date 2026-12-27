@@ -5087,6 +5087,8 @@ private:
         return true;
     }
 
+    bool spec_rows_off = false;   // the target's h_nextn rows are switched off, see decode()
+
     // returns true = success ; false = retry with smaller batch size
     // throw std::runtime_error on fatal error
     bool decode(int32_t & n_batch, int32_t off) {
@@ -5118,6 +5120,24 @@ private:
         bool has_output = false;
         for (int i = off; i < off + batch.view.size(); ++i) {
             has_output |= batch.tokens[i].output;
+        }
+
+        // a part of a long prompt that the drafter does not need: leave out the target's h_nextn rows, they cost about 10% there
+        bool spec_skip = false;
+        if (spec && !has_output) {
+            const int n_tail = common_speculative_n_prompt_tail(spec.get());
+            spec_skip = n_tail > 0;
+            for (int i = 0; spec_skip && i < batch.view.size(); ++i) {
+                const auto & slot = slots[batch.view.tokens[i].seq_id];
+                spec_skip = slot.state == SLOT_STATE_PROCESSING_PROMPT && slot.task && slot.task->n_tokens() - slot.prompt.n_tokens() >= n_tail;
+            }
+            if (n_tail > 0 && spec_skip != spec_rows_off) {
+                llama_set_embeddings_nextn(ctx_tgt, true, /*masked*/ spec_skip);
+                spec_rows_off = spec_skip;
+            }
+        } else if (spec_rows_off) {
+            llama_set_embeddings_nextn(ctx_tgt, true, /*masked*/ false);
+            spec_rows_off = false;
         }
 
         // yield to the queue, so we can still handle metrics tasks while decoding
@@ -5200,9 +5220,17 @@ private:
         //       ref: https://github.com/ggml-org/llama.cpp/pull/22728#issuecomment-4400925384
         if (spec) {
             bool ok = true;
-            queue_tasks.yield_to_queue([&]() {
-                ok = common_speculative_process(spec.get(), batch.view);
-            });
+            if (spec_skip) {
+                for (int i = 0; i < batch.view.size(); ++i) {
+                    if (i == 0 || batch.view.tokens[i].seq_id != batch.view.tokens[i - 1].seq_id) {
+                        common_speculative_skipped(spec.get(), batch.view.tokens[i].seq_id);
+                    }
+                }
+            } else {
+                queue_tasks.yield_to_queue([&]() {
+                    ok = common_speculative_process(spec.get(), batch.view);
+                });
+            }
 
             if (!ok) {
                 SRV_ERR("%s", "failed to process speculative batch\n");

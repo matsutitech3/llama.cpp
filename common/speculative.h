@@ -92,6 +92,11 @@ bool common_speculative_process(common_speculative * spec, const common_batch & 
 // decode what the drafters put off while drafts were paused: before the memory of the sequence is saved or shifted
 void common_speculative_flush(common_speculative * spec, llama_seq_id seq_id);
 
+// prompt tokens before the end that common_speculative_process() needs, -1: all of them. Earlier ones may be decoded by the target
+// without its h_nextn rows, common_speculative_skipped() is called instead then.
+int  common_speculative_n_prompt_tail(const common_speculative * spec);
+void common_speculative_skipped(common_speculative * spec, llama_seq_id seq_id);
+
 // generate drafts for the sequences specified with `common_speculative_get_draft_params`
 void common_speculative_draft(common_speculative * spec);
 
