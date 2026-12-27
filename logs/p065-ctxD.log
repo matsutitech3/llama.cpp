@@ -1,0 +1,12 @@
+== node fx16.cloud.r-ccs.riken.jp part ctxD commit 591f652b2 ctxA - ctxD: longest context for Qwen4, Muse and Mistral on 1 to 4 nod
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx16-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:28:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_10:48:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1256833 s ago)
+== stage: untimed load took 44 s
+   hosts fx16,fx17,fx18,fx19
+   Qwen4      4 node(s), context  1048576: answers at 86.5 tok/s; memory available: 11.4 GB 12.6 GB 8.8 GB 9.3 GB
+   Muse       4 node(s), context  1048576: answers at 35.5 tok/s; memory available: 14.6 GB 14.9 GB 13.5 GB 15.3 GB
+   Mistral    4 node(s), context  1048576: answers at 30.9 tok/s; memory available: 4.6 GB 4.7 GB 3.2 GB 3.7 GB
+== done
