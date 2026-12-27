@@ -1,0 +1,19 @@
+== node fx16.cloud.r-ccs.riken.jp part pdA commit 1e1122210 Merge /home/claude/fork into a64fx-pipe
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx16-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:28:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_10:48:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1261763 s ago)
+== stage: untimed load took 47 s
+   prefill on fx16, decode on fx17
+   PD   2048 tokens, network      : prefill    2.82 s, save  0.08, move  2.16, load  0.09 s for   251.0 MB; then 1 token(s) read, first after 0.027 s, decode  94.92 tok/s, same answer: False | one node:    2.52 s,  91.66 tok/s
+   PD   2048 tokens, shared folder: prefill    2.82 s, save  0.13, move  0.56, load  0.10 s for   251.0 MB; then 1 token(s) read, first after 0.027 s, decode  95.19 tok/s, same answer: False | one node:    2.52 s,  91.66 tok/s
+   PD   8192 tokens, network      : prefill   11.28 s, save  0.25, move  3.50, load  0.16 s for   408.6 MB; then 1 token(s) read, first after 0.033 s, decode  93.22 tok/s, same answer: False | one node:   10.95 s,  92.74 tok/s
+   PD   8192 tokens, shared folder: prefill   11.28 s, save  0.26, move  0.85, load  0.17 s for   408.6 MB; then 1 token(s) read, first after 0.033 s, decode  93.19 tok/s, same answer: False | one node:   10.95 s,  92.74 tok/s
+   PD  32768 tokens, network      : prefill   51.84 s, save  0.37, move  8.87, load  0.43 s for  1039.0 MB; then 1 token(s) read, first after 0.060 s, decode  89.10 tok/s, same answer: False | one node:   51.27 s,  87.95 tok/s
+   PD  32768 tokens, shared folder: prefill   51.84 s, save  0.39, move  1.67, load  0.54 s for  1039.0 MB; then 1 token(s) read, first after 0.237 s, decode  83.97 tok/s, same answer: False | one node:   51.27 s,  87.95 tok/s
+   PD  65536 tokens, network      : prefill  104.60 s, save  0.82, move 16.12, load  1.38 s for  1879.6 MB; then 1 token(s) read, first after 0.143 s, decode  84.15 tok/s, same answer: False | one node:  105.48 s,  83.20 tok/s
+   PD  65536 tokens, shared folder: prefill  104.60 s, save  0.72, move  2.75, load  1.15 s for  1879.6 MB; then 1 token(s) read, first after 0.146 s, decode  84.07 tok/s, same answer: False | one node:  105.48 s,  83.20 tok/s
+   STALL two servers: a prompt of 32768 tokens takes 62.1 s to its first token; meanwhile the other user gets 81.9 tok/s (81.8 over the whole answer), longest pause 0.42 s
+   STALL one server : a prompt of 32768 tokens takes 51.5 s to its first token; meanwhile the other user gets 0.8 tok/s (53.1 over the whole answer), longest pause 1.84 s
+== done

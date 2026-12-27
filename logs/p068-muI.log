@@ -1,0 +1,63 @@
+== node fx14.cloud.r-ccs.riken.jp part muI commit 1e1122210 Merge /home/claude/fork into a64fx-pipe
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx14-root xfs, free 331G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_21:38:37 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_15:29:01 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1222762 s ago)
+== stage: untimed load took 45 s
+   hosts fx14,fx15
+   B7 K0 26                 C code          43.53 tok/s
+   B7 K0 26                 Python code     43.90 tok/s
+   B7 K0 26                 Python, t=0.7   41.26 tok/s
+   B7 K0 26                 edit            53.31 tok/s
+   B7 K0 26                 code + text     43.94 tok/s
+   B7 K0 26                 Fortran code    44.27 tok/s
+   B7 K0 26                 shell script    42.89 tok/s
+   B7 K0 26                 refactor        39.77 tok/s
+   B7 K0 26                 bug hunt        47.57 tok/s
+   B7 K0 26                 prose           38.05 tok/s
+   B7 K0 26                 all code        44.57 tok/s
+      1727 blocks, 8.98 ms each; 1727 passes for context rows, 1.19 ms each; the stage's own passes 4659, 15.21 ms each; right by place: 614/810 461/616 322/455 241/319 190/241 162/189 135/161
+   LEN B7 K0 26      code  prompt   2187 tokens   320.2 tok/s, first token after    6.83 s | decode  256 tokens  38.75 tok/s
+   LEN B7 K0 26      code  prompt   8332 tokens   378.0 tok/s, first token after   22.04 s | decode  256 tokens  33.11 tok/s
+   LEN B7 K0 26      edit  prompt   2188 tokens   325.6 tok/s, first token after    6.72 s | decode  256 tokens  47.38 tok/s
+   LEN B7 K0 26      edit  prompt   8332 tokens   378.5 tok/s, first token after   22.01 s | decode  256 tokens  43.10 tok/s
+   LEN B7 K0 26      prose prompt   2188 tokens   325.6 tok/s, first token after    6.72 s | decode  256 tokens  36.69 tok/s
+   LEN B7 K0 26      prose prompt   8332 tokens   378.5 tok/s, first token after   22.02 s | decode  256 tokens  31.12 tok/s
+   B7 K0 28                 C code          44.75 tok/s
+   B7 K0 28                 Python code     45.12 tok/s
+   B7 K0 28                 Python, t=0.7   42.24 tok/s
+   B7 K0 28                 edit            53.64 tok/s
+   B7 K0 28                 code + text     45.10 tok/s
+   B7 K0 28                 Fortran code    45.47 tok/s
+   B7 K0 28                 shell script    44.05 tok/s
+   B7 K0 28                 refactor        41.10 tok/s
+   B7 K0 28                 bug hunt        48.60 tok/s
+   B7 K0 28                 prose           39.34 tok/s
+   B7 K0 28                 all code        45.66 tok/s
+      1727 blocks, 9.07 ms each; 1727 passes for context rows, 1.22 ms each; the stage's own passes 4659, 14.21 ms each; right by place: 614/810 461/616 322/455 241/319 190/241 162/189 135/161
+   B7 K0 30                 C code          44.24 tok/s
+   B7 K0 30                 Python code     44.88 tok/s
+   B7 K0 30                 Python, t=0.7   42.16 tok/s
+   B7 K0 30                 edit            52.02 tok/s
+   B7 K0 30                 code + text     44.98 tok/s
+   B7 K0 30                 Fortran code    45.45 tok/s
+   B7 K0 30                 shell script    44.21 tok/s
+   B7 K0 30                 refactor        41.35 tok/s
+   B7 K0 30                 bug hunt        48.13 tok/s
+   B7 K0 30                 prose           39.84 tok/s
+   B7 K0 30                 all code        45.38 tok/s
+      1727 blocks, 9.54 ms each; 1727 passes for context rows, 1.23 ms each; the stage's own passes 4659, 13.23 ms each; right by place: 614/810 461/616 322/455 241/319 190/241 162/189 135/161
+   B4 K0 28                 C code          45.03 tok/s
+   B4 K0 28                 Python code     45.36 tok/s
+   B4 K0 28                 Python, t=0.7   42.56 tok/s
+   B4 K0 28                 edit            52.10 tok/s
+   B4 K0 28                 code + text     46.21 tok/s
+   B4 K0 28                 Fortran code    44.70 tok/s
+   B4 K0 28                 shell script    13.88 tok/s
+   B4 K0 28                 refactor        42.20 tok/s
+   B4 K0 28                 bug hunt        49.39 tok/s
+   B4 K0 28                 prose           40.64 tok/s
+   B4 K0 28                 all code        36.09 tok/s
+      1919 blocks, 7.96 ms each; 1919 passes for context rows, 1.23 ms each; the stage's own passes 4688, 14.21 ms each; right by place: 785/1011 599/785 458/595 336/453
+== done
