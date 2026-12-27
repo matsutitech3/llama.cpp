@@ -597,3 +597,9 @@ Same prompts for all: the ten of draft-chat.py (code, edits, prose) and length-c
 always 1-3 and the adaptive rule 1-3, two rounds; the MTP head now reports its confidence to the rule, whose constants were fitted on Muse's drafter), mgU (Muse, lengths; ten prompts: q179). **p061** dsM6, dsM7
 (Mistral 5 Nano, 4 and 2 nodes, none / its MTP head one token ahead, pipe-node with templated prompts, greedy, without the t = 0.7 prompt). The Qwen4 drafter is Q4_G64 made from a Q4_0 file.
 Known before q181 (12-20, server): MTP 1 / 2 lose 8-9 / 10-13% of decode speed on Qwen4 (94.4 -> 86.0 / 84.7 tok/s short, 82.6 -> 76.2 / 72.1 at 2.2k).
+**q180 mgT** (Muse, ms per pass of 4 / 5 / 6 / 8 / 12 / 16 tokens; cut off by the time limit after 55 min): distance 8 .. 192 x 256 B: 52.7 / 49.8 / 51.9 / 55.5 / 64.6 / 96.5 at best, longer ones slower by up to 5%;
+GGML_SDOT_PK_HEAD=1 1% faster (52.3 / 49.1 / 51.4 / 55.1 / 64.6 / 95.7). **The idea is refuted: these passes do not wait for late prefetches.** Gate + up at 4 tokens: 374 us, 2.84 TOPS, half the read rate of the one-token
+kernel; the time hardly depends on the tokens (4 .. 8), so it is the unpacking and bookkeeping of kern_p per weight. Next: a kernel for 2 .. 4 (8) tokens that reads as the one-token kernel does. Lane attention
+kernel for several tokens at depth 8192: 4 tokens 72.7 -> 65.6 ms. The rest: **q182 mgW**.
+**p061 dsM6** (Mistral, nine prompts): 4 nodes none 44.5 tok/s, MTP 55.8 (prose) .. 67.7 (edit); 2 nodes none 40 - 45, MTP killed: out of memory on the second node (cut 20). **p062 dsM8**: cut 21 and 22.
+Deeper drafts in the pipeline (MTP 3 ahead) first need states of several one-token batches to be taken back: the recurrent memory only gives back its last batch (LLAMA_RS_KEEP1).

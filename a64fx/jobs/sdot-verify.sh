@@ -2261,6 +2261,14 @@ qwF|qwG|qwH|mgU)
   if [ "$PART" = mgU ]; then DF="-md $MTG --spec-type draft-dflash2 --spec-draft-n-max"; go rule-11 $DF 11; export LLAMA_SPEC_ADAPT=0; go always-7 $DF 7; rm -rf $D; exit 0; fi
   if [ "$PART" = qwF ]; then go MTP-1 $DF 1; export LLAMA_SPEC_ADAPT=0; go MTP-1-always $DF 1; unset LLAMA_SPEC_ADAPT; else go MTP-2 $DF 2; go MTP-3 $DF 3; fi
   rm -rf $D ;;
+mgW)
+  # Muse: what q180 lost to the time limit: passes of a few tokens with the lane attention kernel for passes of several tokens only (GGML_FA_DEC3=2; 4 tokens at depth 8192: 72.7 -> 65.6 ms)
+  # at depth 0, 2048 and 8192, and GGML_SDOT_PK_HEAD on Qwen4 (Muse: -1%)                                                                          ~30 min
+  MG=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] || { echo "no $MG"; exit 0; }; export GGML_SDOT_NUMA_MOVE=1
+  mb="$B/bin/llama-bench -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto -b 1024 -ub 1024"
+  ms() { python3 -c "import sys,json; print('  '.join('%6.1f' % (json.loads(l)['avg_ns']/1e6) for l in sys.stdin if l.startswith('{')))" | grep . || echo failed; }
+  for r in 1 2; do for e in GGML_SDOT_PK_HEAD=0 GGML_SDOT_PK_HEAD=1; do printf "   Qwen4, 4 / 8 / 12 tokens, %-24s " "$e"; env $e timeout -s KILL 600 $BENCH -p 4,8,12 -n 0 -r 40 -o jsonl 2>/dev/null | ms; done; done
+  for r in 1 2; do for d in 0 2048 8192; do for e in GGML_FA_DEC3=0 GGML_FA_DEC3=2; do printf "   Muse, depth %-5s 2 / 4 / 8 / 12 tokens, %-16s " $d $e; env $e timeout -s KILL 900 $mb -p 2,4,8,12 -n 0 -d $d -r 15 -o jsonl 2>/dev/null | ms; done; done; done ;;
 mgT)
   # Muse, the pass that checks a draft (4 tokens 53 ms, 8 56, 12 65; one token 27): how far ahead the weights are requested (GGML_SDOT_PK_L2D, in 256 B, 16 now) and the
   # start of the next tiles (GGML_SDOT_PK_HEAD); then op profiles of the best cases and passes of 8 tokens at depth 8192 with the lane attention kernel                ~35 min
