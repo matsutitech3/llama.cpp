@@ -83,3 +83,8 @@ Two ordinary servers (Qwen4 on one node each) and `a64fx/tools/pd-router.py` on 
     pd-router.py 0.0.0.0:18092 http://PREFILL_NODE:18091 http://DECODE_NODE:18091 DECODE_NODE 18095 $L   # on the prefill node
 
 `$L` on the nodes' own disk. State: 0.25 GB at 2k, 1.0 GB at 32k, 1.9 GB at 64k tokens.
+
+### Several nodes for the prompts
+
+The prefill side can be a pipeline (Qwen4 and Muse): its nodes also get `PD_SEND=$B/state-send PD_TO=DECODE_NODE:18095` and the same `--slot-save-path`; `state-send recv` lists all of them; the router runs on the
+pipeline's first node and is started as before. First token on 4 + 1 nodes against one: Qwen4 5.5 / 14 s at 8k, 17 / 58 at 32k, 33 / 117 at 64k; Muse 14 / 37 at 8k, 62 / 207 at 32k.
