@@ -520,3 +520,7 @@ and tokens. Bounds: 15.7 GB per token at 917 GB/s are 17 ms (58 tok/s); kernels 
 
 **q170 qwB** (Qwen4, depth 0, three rounds, mean tok/s): as before 100.3, PFX=1 100.0, PFX=2 100.9, PFX=2 with GGML_MOE_PFD=32 101.3 (above in every round), GGML_HC_UPW=1 101.0,
 GGML_NEXT_PF=32 99.9, all together 99.9. **qwC**: all together at 8k 93.1 against 93.5, at 32k 88.7 against 89.2: nothing. q171 qwD repeats the two small gains together.
+
+**s011 dsD15** (DeepSeek, 6 layers, two nodes, ms per step, two rounds): PFX=0 8.69 / 7.94, PFX=1 7.98 / 7.88, PFX=2 7.89 / 7.93, PFX=2 with NEXT_PF=32 8.03 / 8.04. The first number is
+an outlier (239 s job step against ~110); otherwise no difference, also with both lines of the int8 blocks. The way into the graph is 28-30 us (median), not ~100: that mean
+held a few plan builds of 19-52 ms. Closed.
