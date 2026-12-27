@@ -1,0 +1,107 @@
+== node fx06.cloud.r-ccs.riken.jp part muA commit 591f652b2 ctxA - ctxD: longest context for Qwen4, Muse and Mistral on 1 to 4 nod
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:19 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3023dfe8-770a8b080-6b24743a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1111481 s ago)
+== stage: untimed load took 44 s
+   hosts fx06,fx07, first layers of the later nodes 26
+== 512, no drafts: exit 0, 32 s in all; prefill 512 tokens 2210.3 ms (231.6 tok/s, end to end), decode 27.28 ms per step, 36.7 tok/s over the 1 sequences (128 steps)
+== 2048, no drafts: exit 0, 33 s in all; prefill 2048 tokens 6346.9 ms (322.7 tok/s, end to end), decode 29.45 ms per step, 34.0 tok/s over the 1 sequences (128 steps)
+      0: MEM stage 0: RssAnon 7289 MB RssFile 7031 MB
+      1: MEM stage 1: RssAnon 8505 MB RssFile 752 MB
+      STAGE 0: compute 6054.1 ms, wait 4041.8 ms, held up by send 10.6 ms; link busy 9.4 ms for 57.9 MB (6.15 
+      STAGE 1: compute 6083.8 ms, wait 4002.1 ms, held up by send 0.0 ms; link busy 1.0 ms for 0.0 MB (0.00 GB
+== 2048, drafts right with 0.5: exit 0, 69 s in all; prefill 2048 tokens 6333.9 ms (323.3 tok/s, end to end), decode 337.59 ms per step, 3.0 tok/s over the 1 sequences (128 steps)
+      DECODE round 0: 128 tokens in 11141.2 ms, 11.5 tok/s
+      SPEC drafts 733, right 69 (54.3%), taken back 58; 128 tokens
+      ROUND 1: 1 drafts, keep 99, pmin 0.00, chunk 1024: prefill 6145.5 ms
+      DECODE round 1: 128 tokens in 2783.2 ms, 46.0 tok/s
+      SPEC drafts 127, right 69 (54.3%), taken back 58; 128 tokens
+      ROUND 2: 3 drafts, keep 99, pmin 0.00, chunk 1024: prefill 6138.0 ms
+      DECODE round 2: 128 tokens in 4247.2 ms, 30.1 tok/s
+      SPEC drafts 243, right 69 (54.3%), taken back 58; 128 tokens
+      ROUND 3: 6 drafts, keep 99, pmin 0.00, chunk 1024: prefill 6138.6 ms
+      DECODE round 3: 128 tokens in 6604.0 ms, 19.4 tok/s
+      SPEC drafts 411, right 69 (54.3%), taken back 58; 128 tokens
+      tokens as without drafts: 129 of 129
+== 2048, drafts right with 0.7: exit 0, 60 s in all; prefill 2048 tokens 6323.5 ms (323.9 tok/s, end to end), decode 279.95 ms per step, 3.6 tok/s over the 1 sequences (128 steps)
+      DECODE round 0: 128 tokens in 7131.0 ms, 17.9 tok/s
+      SPEC drafts 475, right 93 (73.2%), taken back 34; 128 tokens
+      ROUND 1: 1 drafts, keep 99, pmin 0.00, chunk 1024: prefill 6151.7 ms
+      DECODE round 1: 128 tokens in 2434.6 ms, 52.6 tok/s
+      SPEC drafts 127, right 93 (73.2%), taken back 34; 128 tokens
+      ROUND 2: 3 drafts, keep 99, pmin 0.00, chunk 1024: prefill 6147.0 ms
+      DECODE round 2: 128 tokens in 3234.1 ms, 39.6 tok/s
+      SPEC drafts 195, right 93 (73.2%), taken back 34; 128 tokens
+      ROUND 3: 6 drafts, keep 99, pmin 0.00, chunk 1024: prefill 6159.3 ms
+      DECODE round 3: 128 tokens in 4563.0 ms, 28.1 tok/s
+      SPEC drafts 291, right 93 (73.2%), taken back 34; 128 tokens
+      tokens as without drafts: 129 of 129
+== 2048, drafts right with 0.9: exit 0, 55 s in all; prefill 2048 tokens 6389.4 ms (320.5 tok/s, end to end), decode 218.73 ms per step, 4.6 tok/s over the 1 sequences (128 steps)
+      DECODE round 0: 128 tokens in 2893.1 ms, 44.2 tok/s
+      SPEC drafts 194, right 120 (94.5%), taken back 7; 128 tokens
+      ROUND 1: 1 drafts, keep 99, pmin 0.00, chunk 1024: prefill 6158.9 ms
+      DECODE round 1: 128 tokens in 2083.3 ms, 61.4 tok/s
+      SPEC drafts 127, right 120 (94.5%), taken back 7; 128 tokens
+      ROUND 2: 3 drafts, keep 99, pmin 0.00, chunk 1024: prefill 6151.9 ms
+      DECODE round 2: 128 tokens in 2143.0 ms, 59.7 tok/s
+      SPEC drafts 141, right 120 (94.5%), taken back 7; 128 tokens
+      ROUND 3: 6 drafts, keep 99, pmin 0.00, chunk 1024: prefill 6145.5 ms
+      DECODE round 3: 128 tokens in 2408.3 ms, 53.1 tok/s
+      SPEC drafts 160, right 120 (94.5%), taken back 7; 128 tokens
+      tokens as without drafts: 129 of 129
+== 8192, no drafts: exit 0, 44 s in all; prefill 8192 tokens 21300.5 ms (384.6 tok/s, end to end), decode 31.67 ms per step, 31.6 tok/s over the 1 sequences (128 steps)
+== 32768, no drafts: exit 0, 137 s in all; prefill 32768 tokens 113037.5 ms (289.9 tok/s, end to end), decode 39.25 ms per step, 25.5 tok/s over the 1 sequences (128 steps)
+== 32768, drafts right with 0.5: exit 0, 503 s in all; prefill 32768 tokens 112876.0 ms (290.3 tok/s, end to end), decode 2901.40 ms per step, 0.3 tok/s over the 1 sequences (128 steps)
+      DECODE round 0: 128 tokens in 14887.1 ms, 8.6 tok/s
+      SPEC drafts 733, right 69 (54.3%), taken back 58; 128 tokens
+      ROUND 1: 1 drafts, keep 99, pmin 0.00, chunk 1024: prefill 112647.9 ms
+      DECODE round 1: 128 tokens in 3760.2 ms, 34.0 tok/s
+      SPEC drafts 127, right 69 (54.3%), taken back 58; 128 tokens
+      ROUND 2: 3 drafts, keep 99, pmin 0.00, chunk 1024: prefill 112666.4 ms
+      DECODE round 2: 128 tokens in 5683.6 ms, 22.5 tok/s
+      SPEC drafts 243, right 69 (54.3%), taken back 58; 128 tokens
+      ROUND 3: 6 drafts, keep 99, pmin 0.00, chunk 1024: prefill 112670.4 ms
+      DECODE round 3: 128 tokens in 8826.0 ms, 14.5 tok/s
+      SPEC drafts 411, right 69 (54.3%), taken back 58; 128 tokens
+      tokens as without drafts: 129 of 129
+== 32768, drafts right with 0.7: exit 0, 495 s in all; prefill 32768 tokens 113120.2 ms (289.7 tok/s, end to end), decode 2830.80 ms per step, 0.4 tok/s over the 1 sequences (128 steps)
+      DECODE round 0: 128 tokens in 9543.1 ms, 13.4 tok/s
+      SPEC drafts 475, right 93 (73.2%), taken back 34; 128 tokens
+      ROUND 1: 1 drafts, keep 99, pmin 0.00, chunk 1024: prefill 112917.5 ms
+      DECODE round 1: 128 tokens in 3290.7 ms, 38.9 tok/s
+      SPEC drafts 127, right 93 (73.2%), taken back 34; 128 tokens
+      ROUND 2: 3 drafts, keep 99, pmin 0.00, chunk 1024: prefill 112984.7 ms
+      DECODE round 2: 128 tokens in 4326.6 ms, 29.6 tok/s
+      SPEC drafts 195, right 93 (73.2%), taken back 34; 128 tokens
+      ROUND 3: 6 drafts, keep 99, pmin 0.00, chunk 1024: prefill 112934.9 ms
+      DECODE round 3: 128 tokens in 6104.4 ms, 21.0 tok/s
+      SPEC drafts 291, right 93 (73.2%), taken back 34; 128 tokens
+      tokens as without drafts: 129 of 129
+== 32768, drafts right with 0.9: exit 0, 480 s in all; prefill 32768 tokens 112802.9 ms (290.5 tok/s, end to end), decode 2742.33 ms per step, 0.4 tok/s over the 1 sequences (128 steps)
+      DECODE round 0: 128 tokens in 3871.7 ms, 33.1 tok/s
+      SPEC drafts 194, right 120 (94.5%), taken back 7; 128 tokens
+      ROUND 1: 1 drafts, keep 99, pmin 0.00, chunk 1024: prefill 112647.8 ms
+      DECODE round 1: 128 tokens in 2789.6 ms, 45.9 tok/s
+      SPEC drafts 127, right 120 (94.5%), taken back 7; 128 tokens
+      ROUND 2: 3 drafts, keep 99, pmin 0.00, chunk 1024: prefill 112679.7 ms
+      DECODE round 2: 128 tokens in 2872.6 ms, 44.6 tok/s
+      SPEC drafts 141, right 120 (94.5%), taken back 7; 128 tokens
+      ROUND 3: 6 drafts, keep 99, pmin 0.00, chunk 1024: prefill 112687.5 ms
+      DECODE round 3: 128 tokens in 3228.1 ms, 39.7 tok/s
+      SPEC drafts 160, right 120 (94.5%), taken back 7; 128 tokens
+      tokens as without drafts: 129 of 129
+   server, no drafts        C code          36.01 tok/s, no drafts
+   server, no drafts        Python code     35.99 tok/s, no drafts
+   server, no drafts        Python, t=0.7   35.97 tok/s, no drafts
+   server, no drafts        edit            34.77 tok/s, no drafts
+   server, no drafts        code + text     35.97 tok/s, no drafts
+   server, no drafts        Fortran code    35.98 tok/s, no drafts
+   server, no drafts        shell script    35.96 tok/s, no drafts
+   server, no drafts        refactor        36.19 tok/s, no drafts
+   server, no drafts        bug hunt        35.85 tok/s, no drafts
+   server, no drafts        prose           35.94 tok/s, no drafts
+   server, no drafts        all code        35.82 tok/s
+== done
