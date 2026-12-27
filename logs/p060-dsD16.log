@@ -1,0 +1,79 @@
+== node fx10.cloud.r-ccs.riken.jp part dsD16 commit 34ab23362 dsD16: DeepSeek on 14 nodes after the merge; p060
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx10-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:47:12 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1056775 s ago)
+== stage: untimed load took 44 s
+   hosts fx10,fx11,fx12,fx13,fx14,fx15,fx16,fx17,fx18,fx19,fx20,fx21,fx22,fx23
+== 2k, DSpark: exit 0, 604 s in all; prefill 2048 tokens 16019.8 ms (127.8 tok/s, end to end), decode 265.08 ms per step, 3.8 tok/s over the 1 sequences (256 steps)
+      STAGE 0: compute 13992.7 ms, wait 69152.9 ms, held up by send 337.9 ms; link busy 295.1 ms for 1631.7 MB
+      STAGE 1: compute 12011.4 ms, wait 68888.3 ms, held up by send 275.3 ms; link busy 267.8 ms for 1631.7 MB
+      STAGE 2: compute 12755.9 ms, wait 68501.3 ms, held up by send 274.0 ms; link busy 248.0 ms for 1631.7 MB
+      STAGE 3: compute 11798.9 ms, wait 69757.9 ms, held up by send 339.2 ms; link busy 310.4 ms for 1631.7 MB
+      STAGE 4: compute 14937.7 ms, wait 66901.6 ms, held up by send 369.7 ms; link busy 347.1 ms for 1631.7 MB
+      STAGE 5: compute 12989.0 ms, wait 68995.8 ms, held up by send 309.0 ms; link busy 404.3 ms for 1631.7 MB
+      STAGE 6: compute 12756.7 ms, wait 69614.3 ms, held up by send 302.1 ms; link busy 260.2 ms for 1631.7 MB
+      STAGE 7: compute 12706.3 ms, wait 69766.6 ms, held up by send 310.3 ms; link busy 255.8 ms for 1631.7 MB
+      STAGE 8: compute 12285.4 ms, wait 70392.5 ms, held up by send 287.1 ms; link busy 251.9 ms for 1631.7 MB
+      STAGE 9: compute 12859.9 ms, wait 69920.8 ms, held up by send 309.5 ms; link busy 268.8 ms for 1631.7 MB
+      STAGE 10: compute 12910.1 ms, wait 69963.0 ms, held up by send 295.9 ms; link busy 284.5 ms for 1631.7 M
+      STAGE 11: compute 12064.1 ms, wait 70879.0 ms, held up by send 278.2 ms; link busy 250.6 ms for 1631.7 M
+      STAGE 12: compute 12454.8 ms, wait 70307.5 ms, held up by send 509.1 ms; link busy 500.4 ms for 1631.7 M
+      STAGE 13: compute 5555.8 ms, wait 72345.9 ms, held up by send 0.0 ms; link busy 15.8 ms for 0.1 MB (0.00
+   DECODE round 0: 256 tokens in 5239.6 ms, 48.9 tok/s
+   SPEC drafts 363, right 195 (80.9%), taken back 46; 256 tokens
+   ROUND 1: 0 drafts, keep 99, pmin 0.00, chunk 1024: prefill 10750.0 ms
+   DECODE round 1: 256 tokens in 11629.3 ms, 22.0 tok/s
+   SPEC drafts 0, right 0 (0.0%), taken back 0; 256 tokens
+   ROUND 2: 5 drafts, keep 3, pmin 0.00, chunk 256: prefill 4084.5 ms
+   DECODE round 2: 256 tokens in 4852.8 ms, 52.8 tok/s
+   SPEC drafts 363, right 195 (80.9%), taken back 46; 256 tokens
+   ROUND 3: 0 drafts, keep 99, pmin 0.00, chunk 1024: prefill 10605.4 ms
+   DECODE round 3: 256 tokens in 11628.6 ms, 22.0 tok/s
+   SPEC drafts 0, right 0 (0.0%), taken back 0; 256 tokens
+   ROUND 4: 5 drafts, keep 3, pmin 0.00, chunk 256: prefill 4086.4 ms
+   DECODE round 4: 256 tokens in 4852.8 ms, 52.8 tok/s
+   SPEC drafts 363, right 195 (80.9%), taken back 46; 256 tokens
+   MEM stage 13: RssAnon 17232 MB RssFile 92 MB
+   DSPARK round: 153 blocks, 10.852 ms each; context rows 132.2 ms; 168 dead drafts skipped
+   DSPARK round: 0 blocks, 0.000 ms each; context rows 121.9 ms; 0 dead drafts skipped
+   DSPARK round: 153 blocks, 10.110 ms each; context rows 169.0 ms; 168 dead drafts skipped
+   DSPARK round: 0 blocks, 0.000 ms each; context rows 123.6 ms; 0 dead drafts skipped
+   DSPARK: 153 blocks, 10.118 ms each; context rows 164.3 ms in all; 168 dead drafts skipped by the last stage
+   round 1 against round 0: 0 tokens differ, first at -1
+   round 2 against round 0: 0 tokens differ, first at -1
+   round 3 against round 0: 0 tokens differ, first at -1
+   round 4 against round 0: 0 tokens differ, first at -1
+   stage  0: 1741 steps, prepare 0.008 compute 3.965 out 0.055 ms
+   stage  1: 1741 steps, prepare 0.014 compute 2.926 out 0.051 ms
+   stage  2: 1741 steps, prepare 0.016 compute 3.345 out 0.052 ms
+   stage  3: 1741 steps, prepare 0.014 compute 2.965 out 0.052 ms
+   stage  4: 1741 steps, prepare 0.016 compute 3.922 out 0.056 ms
+   stage  5: 1741 steps, prepare 0.015 compute 2.974 out 0.061 ms
+   stage  6: 1741 steps, prepare 0.014 compute 3.352 out 0.050 ms
+   stage  7: 1741 steps, prepare 0.014 compute 3.042 out 0.052 ms
+   stage  8: 1741 steps, prepare 0.016 compute 3.173 out 0.053 ms
+   stage  9: 1741 steps, prepare 0.015 compute 3.203 out 0.051 ms
+   stage 10: 1741 steps, prepare 0.015 compute 3.149 out 0.053 ms
+   stage 11: 1741 steps, prepare 0.016 compute 3.018 out 0.054 ms
+   stage 12: 1741 steps, prepare 0.014 compute 3.144 out 0.165 ms
+   stage 13: 1240 steps, prepare 0.015 compute 2.220 out 0.075 ms
+== chat: 22 prompt tok/s, 44.2 tok/s, 112 tokens
+   thinks: We need answer two sentences. Capital Japan Tokyo. Known for? Need concise. Two sentences. Ensure exactly two sentences. Mention capital and known for. Could say "The capital of Japan is Tokyo. It is known for its blend of traditional temples and cutting-edge technology, bustling neighborhoods, and 
+   answers: The capital of Japan is Tokyo. It is known for its blend of historic temples and cutting-edge technology, bustling neighborhoods, and global influence in finance, culture, and cuisine.
+== chat: 38 prompt tok/s, 59.3 tok/s, 300 tokens
+   thinks: The user asks for a Python function that returns the n-th Fibonacci number. Simple task. I should provide a clean implementation. Let me think about conventions: F(0)=0, F(1)=1. I'll provide an iterative version (efficient, O(n) time, O(1) space) and maybe mention fast doubling for large n.  Let me 
+   answers: # Nth Fibonacci Number  Here's a clean, efficient implementation using iteration (O(n) time, O(1) space):  ```python def fibonacci(n: int) -> int:     """Return the n-th Fibonacci number (F(0) = 0, F(1) = 1)."""     if n < 0:         raise ValueError("n must be a non-negative integer")     a, b = 0, 1     for _ in range(n):         a, b = b, a + b     return a ```  **Examples:** ```python >>> [fibonacci(i) for i in range(10)] [0, 1, 1, 2, 3, 5, 8, 13, 21, 34] ```  ## Why not recursion?  The naiv
+== chat: 39 prompt tok/s, 43.1 tok/s, 300 tokens
+   thinks: We need answer one paragraph. Need explain Rayleigh scattering, wavelength dependence, sunlight, atmosphere, blue scattered more, human perception, sunsets maybe not necessary. One paragraph concise. Need mention violet? Sky blue not violet because sunlight less violet and eye sensitivity, plus ozon
+   answers: The sky is blue because sunlight contains all visible wavelengths, and as it passes through Earth’s atmosphere it is scattered by air molecules much smaller than the wavelengths of visible light; this Rayleigh scattering is much stronger for shorter wavelengths—roughly proportional to \(1/\lambda^4\)—so blue light is scattered far more than red light and reaches your eyes from all directions. Violet light is scattered even more strongly, but sunlight contains less violet, some is absorbed in the
+== chat: 796 prompt tok/s, 45.5 tok/s, 248 tokens
+   thinks: The user wants a three-sentence summary of the text. The text covers Android build options (Android Studio GUI binding, Termux CLI, NDK cross-compile) and the auto-parser architecture. Need to condense into three sentences.
+   answers: The text first explains three ways to run llama.cpp on Android: importing the `examples/llama.android` project into Android Studio for a GUI binding with automatic hardware acceleration detection (SME2/AMX), building the CLI directly on-device via Termux, or cross-compiling with the Android NDK for a portable `arm64-v8a` build. It then describes the auto-parser architecture, a compositional, differential-comparison-based system (inspired by `git diff`) that analyzes chat templates to detect reas
+slurmstepd: error: *** JOB 558932 ON fx10 CANCELLED AT 2026-12-27T16:05:10 DUE TO TIME LIMIT ***
+##### build log tail (558931)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+34ab23362 dsD16: DeepSeek on 14 nodes after the merge; p060
+== build done
