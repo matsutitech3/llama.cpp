@@ -524,3 +524,11 @@ GGML_NEXT_PF=32 99.9, all together 99.9. **qwC**: all together at 8k 93.1 agains
 **s011 dsD15** (DeepSeek, 6 layers, two nodes, ms per step, two rounds): PFX=0 8.69 / 7.94, PFX=1 7.98 / 7.88, PFX=2 7.89 / 7.93, PFX=2 with NEXT_PF=32 8.03 / 8.04. The first number is
 an outlier (239 s job step against ~110); otherwise no difference, also with both lines of the int8 blocks. The way into the graph is 28-30 us (median), not ~100: that mean
 held a few plan builds of 19-52 ms. Closed.
+
+**q171 mgI** (Muse, 64 tokens, two rounds, tok/s): default 36.0 / 36.0, GGML_SDOT_SKALL=1 (every matrix cut evenly) 37.8 / 38.2, run-ahead stream 4-32 KB 30.4, 64: 28.0 /
+30.6, 128: 30.0 / 30.4, 192: 30.0, 256: 28.1, 384: 23.3. The stream as written is a loss at every distance: its cursor costs instructions on every line (output head 930 ->
+1464 us even at 16 KB); from 256 KB per thread (3 MB of 8 per CMG) it also throws lines out of L2. SKALL is the default now. Second version: the kernel's own
+pointer plus a distance, the next matrix only at the end. **q172 mgK**: 4-384 KB.
+**q171 qwD** (Qwen4, five rounds, mean): PFX=0 100.1, PFX=2 + MOE_PFD=32 100.0, with GGML_HC_UPW=1 100.9, above in every round. UPW is the default now, the rest stays off.
+**Muse prefill**: 100.0000% of its weights have one scale + minimum per 256. GGML_SDOT_PK_G256=1: four 64-blocks of SDOTs, one float step (asm mode q). Matrix products
+are 89% of prefill at 11.5 of 24.55 TOPS. Estimate 218 -> 250-275 tok/s. **q172 mgJ**: speed, perplexity, KL divergence.

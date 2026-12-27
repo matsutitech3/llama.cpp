@@ -11,7 +11,6 @@ void ggml_sdot_prefetch_start(const struct ggml_tensor *, int, int, int) {}
 bool ggml_sdot_ra_on(void) { return false; }
 bool ggml_sdot_ra_begin(uint64_t, int) { return false; }
 void ggml_sdot_ra_add(const struct ggml_tensor *, const struct ggml_tensor *, int, int) {}
-void ggml_sdot_ra_idle(void) {}
 bool ggml_sdot_glu_eligible(const struct ggml_tensor *, const struct ggml_tensor *, const struct ggml_tensor *, int) { return false; }
 bool ggml_sdot_batchable(const struct ggml_tensor *, int) { return false; }
 void ggml_sdot_glu_compute(const struct ggml_compute_params *, struct ggml_tensor *, struct ggml_tensor *, struct ggml_tensor *) {}
@@ -257,55 +256,54 @@ static inline int oracle_rt(int rt) { return __builtin_expect(g_oracle_fold, 0) 
 struct ra_stream {
     struct seg { const void * q0; const uint8_t * q[2]; const uint16_t * s[2]; int64_t n, pos; int np; };   // n blocks from this thread's first one, of np matrices side by side; pos: lines before it
     std::vector<seg> v; int64_t total = 0; uint64_t uid = 0; int nth = 0; int cur = 0;   // cur: the matrix being computed
-    int64_t dist = 0, ahead = 0;   // lines requested but not yet read
-    int si = 0; int64_t left = 0; seg c = {};   // the cursor
-    void seek(int i) { si = i; c = v[i]; left = c.n; }
-    template <bool KEEP> inline __attribute__((always_inline)) void issue() {
-        for (int r = 0; r < c.np; r++) {
-            if (KEEP) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(c.q[r])); else PF2(c.q[r]);
-            if (((uintptr_t) c.s[r] & 255) == 0 || left == c.n) { if (KEEP) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(c.s[r])); else PF2(c.s[r]); }
-            c.q[r] += 256; c.s[r] += 16;
-        }
-        ahead += c.np;
-        if (--left == 0) seek(si + 1 < (int) v.size() ? si + 1 : 0);
-    }
-    inline __attribute__((always_inline)) void step() {   // one line read
-        ahead--;
-        for (int k = 0; k < 2 && ahead < dist; k++) issue<false>();
-    }
-    // the matrix with these weights starts: the cursor may be behind (first token) or lost (another graph ran)
-    bool enter(const void * data) {
+    // q171: a cursor with its own bookkeeping per line cost more than it brought (30.4 tok/s against 36, whatever the distance). Now the kernel's own pointer plus a
+    // fixed distance, and the start of the thread's next matrix once that runs past the end of this one
+    const seg * enter(const void * data) {
         const int n = (int) v.size();
         for (int k = 0; k < n; k++) {
             const int i = (cur + k) % n;
-            if (v[i].q0 != data) continue;
-            cur = (i + 1) % n;
-            const int64_t pf = v[si].pos + (v[si].n - left) * v[si].np; int64_t a = pf - v[i].pos; if (a < 0) a += total;
-            if (a > dist + 8) { seek(i); a = 0; }
-            ahead = a;
-            for (int j = 0; j < 16 && ahead < dist; j++) issue<false>();   // the start of a cold matrix at once
-            return true;
+            if (v[i].q0 == data) { cur = (i + 1) % n; return &v[i]; }
         }
-        return false;
+        return nullptr;
     }
+    const seg * next() const { return &v[cur]; }
 };
 static int64_t ra_kb() { static const int64_t v = getenv("GGML_RA") ? atoll(getenv("GGML_RA")) : 0; return v; }
 static thread_local ra_stream tl_ra;
-static inline ra_stream * ra_enter(const void * data) { return ra_kb() > 0 && !tl_ra.v.empty() && tl_ra.enter(data) ? &tl_ra : nullptr; }
-struct pf_next { ra_stream * ra = nullptr; int ext = 0; bool cold = true; int nn = 0; const uint8_t * q[2] = { nullptr, nullptr }; const uint16_t * s[2] = { nullptr, nullptr }; };
+static inline const ra_stream::seg * ra_enter(const void * data) { return ra_kb() > 0 && !tl_ra.v.empty() ? tl_ra.enter(data) : nullptr; }
+struct pf_next { const ra_stream::seg * ra = nullptr; int dist = 0; int ext = 0; bool cold = true; int nn = 0; const uint8_t * q[2] = { nullptr, nullptr }; const uint16_t * s[2] = { nullptr, nullptr }; };
+// the run-ahead distance for np matrices read side by side, and what comes after this one
+static inline void ra_next(pf_next & nx, const ra_stream::seg * ra, int np) {
+    const ra_stream::seg * n = tl_ra.next();
+    nx.ra = ra; nx.dist = (int) (ra_kb() * 4 / np); nx.nn = (int) n->n; for (int k = 0; k < 2; k++) { nx.q[k] = n->q[k]; nx.s[k] = n->s[k]; }
+    const int i = (int) (ra - tl_ra.v.data()), m = (int) tl_ra.v.size(); const ra_stream::seg & p = tl_ra.v[(i + m - 1) % m];
+    nx.cold = nx.cold && p.n * p.np < ra_kb() * 4;
+}
 static int pfx_mode() { static const int v = getenv("GGML_SDOT_PFX") ? atoi(getenv("GGML_SDOT_PFX")) : 0; return v; }   // 0: inside the tile, 1: into the next one, 2: and 4 lines into L1
 #define PF1K(p) __asm__ volatile("prfm pldl1keep, [%0]" :: "r"(p))
 template <int WB> static inline __attribute__((always_inline)) void pf2_block(const uint8_t * p) { PF2(p); if constexpr (WB > 256) PF2(p + 256); }
 template <int WB> static inline __attribute__((always_inline)) void pf1_block(const uint8_t * p) { PF1K(p); if constexpr (WB > 256) PF1K(p + 256); }
 template <int PFD, int MD, int WB>
 static inline __attribute__((always_inline)) void pfx_start(const uint8_t * w, const uint16_t * s, int b0, int X, const pf_next & nx) {
-    if (X == 3 || !nx.cold) return;
+    if (X == 3) {   // the previous matrix has requested the start of this one, unless it was shorter than the distance
+        if (nx.cold) for (int j = 0; j < nx.dist && j < 64 && b0 + j < nx.ext; j++) { PF2(w + (size_t) 256 * j); if (!(j & 7)) PF2(sc_at<MD>(s, 16 * j)); }
+        return;
+    }
+    if (!nx.cold) return;
     for (int j = 0; j < PFD && b0 + j < nx.ext; j++) { pf2_block<WB>(w + (size_t) WB * j); if (!(j & 7)) PF2(sc_at<MD>(s, 16 * j)); }
     if (X == 2) for (int j = 0; j < 4 && b0 + j < nx.ext; j++) pf1_block<WB>(w + (size_t) WB * j);
 }
 template <int PFD, int MD, int WB>
 static inline __attribute__((always_inline)) void pfx_step(const uint8_t * w, const uint16_t * s, int c, int X, const pf_next & nx, int r) {
-    if (X == 3) { nx.ra->step(); return; }
+    if (X == 3) {
+        const int D = nx.dist;
+        if (__builtin_expect(c + D < nx.ext, 1)) { PF2(w + (size_t) 256 * D); if (!(c & 7)) PF2(sc_at<MD>(s, 16 * D)); }
+        else if (r == 0) {
+            const int q = c + D - nx.ext;
+            if (q < nx.nn) for (int k = 0; k < 2 && nx.q[k]; k++) { PF2(nx.q[k] + (size_t) 256 * q); if (!(q & 7)) PF2(sc_at<MD>(nx.s[k], 16 * q)); }
+        }
+        return;
+    }
     if (c + PFD < nx.ext) { pf2_block<WB>(w + (size_t) WB * PFD); if (!(c & 7)) PF2(sc_at<MD>(s, 16 * PFD)); }
     else if (nx.nn) { const int q = c + PFD - nx.ext; if (q < nx.nn) { pf2_block<WB>(nx.q[r] + (size_t) WB * q); if (!(q & 7)) PF2(sc_at<MD>(nx.s[r], 16 * q)); } }
     if (X == 2) {
@@ -1738,6 +1736,55 @@ static inline void quant_rec_g2(const float * x0, uint8_t * r0, uint8_t * r1) {
 static inline void quant_rec_g(const float * x, uint8_t * rec, int64_t bk) {
     if (bk & 1) quant_rec_g2(x - 32, nullptr, rec); else quant_rec_g2(x, rec, nullptr);
 }
+// 256 values (blocks b .. b + 7 of a row, records bst bytes apart) with one d: for weights that have one scale per 256 (kern-pa.inc, q). Every even record still has the sum of
+// its 64 @40, so the other kernels read the same records; the last even one also has the sum of all 256 @44
+static inline void quant_rec_g256(const float * x, uint8_t * r, size_t bst) {
+    const svbool_t p32 = svptrue_b32();
+    v_f32 m = svdup_n_f32(0.0f);
+    UNR for (int i = 0; i < 16; i++) m = svmax_f32_x(p32, m, svabs_f32_x(p32, svld1_f32(p32, x + 16 * i)));
+    const float amax = svmaxv_f32(p32, m), d = amax * (1.0f / 127.0f);
+    float id = 0.0f, all = 0.0f;
+    if (amax != 0.0f) { float t = vrecpes_f32(amax); t *= vrecpss_f32(amax, t); t *= vrecpss_f32(amax, t); id = 127.0f * t; }
+    const v_f32 vid = svdup_n_f32(id); const int32_t zero = 0;
+    for (int h = 0; h < 4; h++) {
+        v_s32 q[4];
+        UNR for (int i = 0; i < 4; i++) q[i] = svcvt_s32_f32_x(p32, svrinta_f32_x(p32, svmul_f32_x(p32, svld1_f32(p32, x + 64 * h + 16 * i), vid)));
+        const float sd = d * (float) svaddv_s32(p32, svadd_s32_x(p32, svadd_s32_x(p32, q[0], q[1]), svadd_s32_x(p32, q[2], q[3])));
+        all += sd;
+        for (int k = 0; k < 2; k++) {
+            uint8_t * w = r + (size_t) (2 * h + k) * bst;
+            svst1b_s32(p32, (int8_t *) w, q[2 * k]); svst1b_s32(p32, (int8_t *) w + 16, q[2 * k + 1]);
+            memcpy(w + 32, &zero, 4); memcpy(w + 36, &d, 4); memcpy(w + 40, &sd, 4);
+        }
+    }
+    memcpy(r + 6 * bst + 44, &all, 4);
+}
+// does a q4_g64 matrix have one scale and one minimum per 256 weights everywhere? Every scale is compared once, the answer kept per tensor (address + sampled hash)
+static bool pk_g256_on() { static const bool v = getenv("GGML_SDOT_PK_G256") && atoi(getenv("GGML_SDOT_PK_G256")) != 0; return v; }
+static bool pk_same256(const ggml_tensor * t) {
+    const int64_t nb = t->ne[0] / 32, N = (t->ne[1] + 15) / 16;
+    if (!pk_g256_on() || t->type != GGML_TYPE_Q4_G64 || nb % 8) return false;
+    const uint16_t * ws = (const uint16_t *) ((const uint8_t *) t->data + (size_t) N * nb * 256);
+    uint64_t h = 1469598103934665603ull ^ (uint64_t) (N * nb);
+    for (int i = 0; i < 16; i++) { uint64_t v; memcpy(&v, (const uint8_t *) ws + ((size_t) N * nb * 32 - 8) * i / 15, 8); h = (h ^ v) * 1099511628211ull; }
+    struct ent { uint64_t h; bool ok; };
+    static thread_local std::unordered_map<const void *, ent> tl;
+    auto it = tl.find(t->data);
+    if (it != tl.end() && it->second.h == h) return it->second.ok;
+    static std::mutex mu; static std::unordered_map<const void *, ent> all;
+    std::lock_guard<std::mutex> l(mu);
+    auto ia = all.find(t->data);
+    if (ia == all.end() || ia->second.h != h) {
+        bool ok = true; const svbool_t p16 = svptrue_b16();
+        for (int64_t b = 0; b < N * nb && ok; b += 8) {
+            const svuint16_t a = svld1_u16(p16, ws + b * 16);   // scales, then minimums of the first 64
+            for (int k = 2; k < 8; k += 2) ok &= !svptest_any(p16, svcmpne_u16(p16, a, svld1_u16(p16, ws + (b + k) * 16)));
+        }
+        ia = all.insert_or_assign(t->data, ent { h, ok }).first;
+    }
+    tl[t->data] = ia->second;
+    return ia->second.ok;
+}
 static inline void quant_rec_m(bool g64, const float * x, uint8_t * rec, int64_t bk) {
     if (g64) quant_rec_g(x, rec, bk); else quant_rec(x, rec);
 }
@@ -2344,10 +2391,10 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             const char * px = (const char *) src1->data;
             for (size_t o = 0; o < (size_t) K * 4; o += 256) __builtin_prefetch(px + o, 0, 3);
         }
-        ra_stream * ra = T == 1 ? ra_enter(src0->data) : nullptr;
-        // GGML_SDOT_SKALL=1 (always with the run-ahead stream): every one-token 4-bit matrix on this path, also wide ones (the shared input row makes up for
+        const ra_stream::seg * ra = T == 1 ? ra_enter(src0->data) : nullptr;
+        // GGML_SDOT_SKALL (default on): every one-token 4-bit matrix on this path, also wide ones (the shared input row makes up for
         // the barrier) and those whose tiles do not divide by the threads (Muse: 104 or 64 tiles for 12 threads)
-        static const bool skall_on = getenv("GGML_SDOT_SKALL") && atoi(getenv("GGML_SDOT_SKALL")) != 0;
+        static const bool skall_on = !(getenv("GGML_SDOT_SKALL") && atoi(getenv("GGML_SDOT_SKALL")) == 0);   // q171: Muse 36.0 -> 38.0 tok/s
         const bool skall = (ra || skall_on) && T == 1 && !sdot_is_q8(src0) && nth % 4 == 0 && nth >= 16 && nb >= 64 && nb <= CMGQ_MAX && cmgq_on();
         if (T == 1 && (priv || skall) && splitk_on() && nth % 4 == 0 && nth <= 64 && nb >= 16) {
             const int G = 4, gsz = nth / G, g = ith / gsz, w = ith % gsz;
@@ -2395,7 +2442,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 for (int64_t u = u0; u < u1;) {
                     const int64_t tl = u / nb, bs = u % nb, be = std::min<int64_t>(nb, bs + (u1 - u));
                     const int rt = (int) (glo + tl);
-                    pf_next nx; nx.ext = (int) (bs + (u1 - u)); nx.cold = u == u0; nx.ra = ra;   // this thread's tiles lie one after the other
+                    pf_next nx; nx.ext = (int) (bs + (u1 - u)); nx.cold = u == u0; if (ra) ra_next(nx, ra, 1);   // this thread's tiles lie one after the other
                     // GGML_SDOT_SKPFD=16: half the decode prefetch distance (32 default) for the one-token stream-K matvecs
                     static const bool pf16 = getenv("GGML_SDOT_SKPFD") && atoi(getenv("GGML_SDOT_SKPFD")) == 16;
                     v_f32 acc = pf16 ? (q8  ? kern_k<16, 1>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be)
@@ -2612,6 +2659,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const bool g64 = sdot_is_g64(src0);
         const uint8_t * wq8 = (pk_u8_on() && (g64 || src0->type == GGML_TYPE_Q4_0)) ? pk_u8_get(params, src0, N, nb) : nullptr;
         const uint8_t * wq8u = (up && wq8) ? pk_u8_get(params, up->src[0], N, nb) : nullptr;
+        const bool g256 = g64 && !wq8 && !wq8u && pk_same256(src0) && (!up || pk_same256(up->src[0]));   // one float step per 256 weights
         const int tg = pk_tg();
         GGML_ASSERT(!up || (tg <= 12 && (M & 15) == 0));
         const int64_t ng = pk_ng(T, tg);
@@ -2625,7 +2673,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const uint64_t pt0 = prs ? pkprof::tick() : 0;
         // 1. quantize: T x nb blocks split evenly over the threads, token by token (q4_g64: whole 64-blocks where the range allows)
         {
-            const int64_t items = T * nb, i0 = items * ith / nth, i1 = items * (ith + 1) / nth;
+            const int64_t items = T * nb, al = g256 ? ~(int64_t) 7 : ~(int64_t) 0, i0 = (items * ith / nth) & al, i1 = (items * (ith + 1) / nth) & al;
             for (int64_t t = i0 / nb; t * nb < i1; t++) {
                 const float * xt = tok_src(t);
                 const int64_t bl = std::max<int64_t>(0, i0 - t * nb), bh = std::min<int64_t>(nb, i1 - t * nb);
@@ -2633,6 +2681,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 uint8_t * base = xr + (size_t) (s0 * nb + (t - s0)) * 64;
                 const size_t bst = (size_t) w * 64;
                 int64_t b = bl;
+                if (g256) for (; b < bh; b += 8) quant_rec_g256(xt + b * 32, base + b * bst, bst);
                 if (g64 && (b & 1)) { quant_rec_g(xt + b * 32, base + b * bst, b); b++; }
                 if (g64) for (; b + 1 < bh; b += 2) quant_rec_g2(xt + b * 32, base + b * bst, base + (b + 1) * bst);
                 for (; b < bh; b++) quant_rec_m(g64, xt + b * 32, base + b * bst, b);
@@ -2674,6 +2723,8 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const uint8_t * wqu = up ? (wq8u ? wq8u : (const uint8_t *) up->src[0]->data) : nullptr;
         const int mdu = (g64 ? 2 : 0) + (wq8u ? 1 : 0);
         int kc = pk_kc(); if (kc <= 0 || kc >= nb || up) kc = (int) nb; if (g64) kc = (kc + 1) & ~1;
+        if (g256) kc = (kc + 7) & ~7;
+        auto kp = [&](int m, int r, int tk) { return g256 && r == 2 ? (kp_fn) g_kpa_q256[tk - 1] : kp_get_md(m, r, tk); };
         const bool opf = pk_opf();
         float * outs[12];
         auto blk = [&](int64_t p, int64_t k, int c0, int c1) {
@@ -2682,11 +2733,11 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             const int64_t s0 = pk_s(T, ng, k), wk = pk_s(T, ng, k + 1) - s0;
             for (int i = 0; i < wk; i++) outs[i] = (float *) ((char *) dsto->data + (size_t) (s0 + i) * dsto->nb[1]);
             if (opf && c0 == 0 && rt + RT < ghi) pk_prefetch_out(outs, (int) wk, (size_t) (rt + RT) * 16);
-            kp_get_md(md, rc, (int) wk)(wq, ws, rt, xr + (size_t) s0 * nb * 64, outs, c0, c1, (int) nb, vlast, c0 > 0, pf);
+            kp(md, rc, (int) wk)(wq, ws, rt, xr + (size_t) s0 * nb * 64, outs, c0, c1, (int) nb, vlast, c0 > 0, pf);
             if (up) {
                 alignas(256) static thread_local float us[12 * 32];
                 float * uo[12]; for (int j = 0; j < (int) wk; j++) uo[j] = us + 32 * j - (ptrdiff_t) rt * 16;
-                kp_get_md(mdu, rc, (int) wk)(wqu, wsu, rt, xr + (size_t) s0 * nb * 64, uo, 0, (int) nb, (int) nb, 16, false, pf);
+                kp(mdu, rc, (int) wk)(wqu, wsu, rt, xr + (size_t) s0 * nb * 64, uo, 0, (int) nb, (int) nb, 16, false, pf);
                 const svbool_t p32 = svptrue_b32();
                 for (int j = 0; j < (int) wk; j++)
                     for (int r = 0; r < rc; r++) {
@@ -3521,7 +3572,7 @@ static void glu_dense_t(const struct ggml_compute_params * params, const struct 
     const bool cq = nth % 4 == 0 && nth >= 16 && nth <= 64 && nb >= 64 && nb <= CMGQ_MAX && cmgq_on();
     const uint8_t * shared = cq ? cmg_quant(params->threadpool, ith, nth, g64, (const float *) x->data, nb) : nullptr;
     const int pfx = pfx_mode();
-    ra_stream * ra = ra_enter(wg->data);
+    const ra_stream::seg * ra = ra_enter(wg->data);
     if (u0 >= u1 && !ov) return;
     uint8_t * xr = cq ? (uint8_t *) shared : rec_scratch((size_t) nb * 64);
     const int64_t len = u1 - u0, q0 = u0 % nb;
@@ -3542,7 +3593,7 @@ static void glu_dense_t(const struct ggml_compute_params * params, const struct 
         const int64_t tl = u / nb, bs = u % nb, be = std::min<int64_t>(nb, bs + (u1 - u));
         const int rt = (int) (glo + tl);
         v_f32 ag, au;
-        pf_next nx; nx.ext = (int) (bs + (u1 - u)); nx.cold = u == u0; nx.ra = ra;
+        pf_next nx; nx.ext = (int) (bs + (u1 - u)); nx.cold = u == u0; if (ra) ra_next(nx, ra, 2);
         kern_pairx<PFD, MD>(pfx, wqg, wsg, wqu, wsu, rt, xr, (int) nb, (int) bs, (int) be, ag, au, nx);
         if (bs != 0) {
             for (int spin = 1; __atomic_load_n(&S[ith].flag, __ATOMIC_ACQUIRE) != 0; spin++) { __asm__ volatile("yield"); sk_yield(spin); }
@@ -3748,7 +3799,7 @@ extern "C" bool ggml_sdot_ra_on(void) { return ra_kb() > 0; }
 extern "C" bool ggml_sdot_ra_begin(uint64_t uid, int nth) {
     ra_stream & R = tl_ra;
     if (uid != 0 && R.uid == uid && R.nth == nth) { R.cur = 0; return false; }
-    R.v.clear(); R.total = 0; R.uid = uid; R.nth = nth; R.cur = R.si = 0; R.left = 0; R.ahead = 0; R.dist = ra_kb() * 4;
+    R.v.clear(); R.total = 0; R.uid = uid; R.nth = nth; R.cur = 0;
     return true;
 }
 extern "C" void ggml_sdot_ra_add(const struct ggml_tensor * gate, const struct ggml_tensor * up, int ith, int nth) {
@@ -3766,9 +3817,7 @@ extern "C" void ggml_sdot_ra_add(const struct ggml_tensor * gate, const struct g
         s.q[r] = q + (size_t) (glo * nb + us(w)) * 256; s.s[r] = (const uint16_t *) (q + (size_t) N * nb * 256) + (size_t) (glo * nb + us(w)) * 16;
     }
     tl_ra.v.push_back(s); tl_ra.total += s.n * s.np;
-    if (tl_ra.v.size() == 1) tl_ra.seek(0);
 }
-extern "C" void ggml_sdot_ra_idle(void) { if (!tl_ra.v.empty() && tl_ra.ahead < tl_ra.dist) tl_ra.issue<false>(); }
 
 extern "C" void ggml_sdot_prefetch_start(const struct ggml_tensor * op, int ith, int nth, int lines) {
     const struct ggml_tensor * a = op->src[0], * x = op->src[1];
@@ -4780,9 +4829,9 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
         for (; k < 3; k++) c->hp[ith].t[k] = -1;
     }
     HP(11);
-    // GGML_HC_UPW=1: this thread's tiles of the up matmul (~11 short cold streams of 2 KB) requested now, so they arrive while it waits for the others and reduces.
+    // GGML_HC_UPW (default on): this thread's tiles of the up matmul (~11 short cold streams of 2 KB) requested now, so they arrive while it waits for the others and reduces.
     // At the node's start (GGML_HC_UPF) the same requests got in the way of the down matmul
-    static const bool upw = getenv("GGML_HC_UPW") && atoi(getenv("GGML_HC_UPW")) != 0;
+    static const bool upw = !(getenv("GGML_HC_UPW") && atoi(getenv("GGML_HC_UPW")) == 0);   // q170 / q171: Qwen4 +0.8%, above in every round
     if (upw) {
         constexpr int WBU = MD == 1 ? 512 : 256;
         const wmat mu = mat(wu, 0); const int64_t nbu = n_lo / 32, NG = E / 16, ga = NG * ith / nth, gb = NG * (ith + 1) / nth;

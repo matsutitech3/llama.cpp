@@ -699,7 +699,6 @@ void ggml_barrier(struct ggml_threadpool * tp) {
             }
         }
 #ifdef GGML_USE_CPU_SDOT
-        if (g_ra_on > 0) { unsigned sp = 0; while (atomic_load_explicit(&tp->hb->gen.c, memory_order_acquire) == gen) { ggml_sdot_ra_idle(); ggml_spin(&sp); } return; }
 #endif
         GGML_SPIN_WAIT(atomic_load_explicit(&tp->hb->gen.c, memory_order_acquire) == gen);
         return;

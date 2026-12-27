@@ -2225,6 +2225,29 @@ for l in sys.stdin:
   bn long -p 16384 -n 0 -r 1; bn long -p 0 -n 64 -d 16384 -r 1; bn long -p 0 -n 64 -d 32768 -r 1
   for v in 1 0; do echo "== test-li, GGML_LI_GEMM=$v"; GGML_LI_GEMM=$v LI_TEST_F16=1 LI_BENCH_F16=1 LI_BENCH_REPS=20 timeout -s KILL 300 $B/test-li 2>&1 | grep -E "LI_BENCH|FAIL|ALL" | cut -c1-150 | sed 's/^/   /'; done
   echo "== test-rmsnorm"; for v in 1 0; do GGML_RMS_SPLIT=$v RMSNORM_BENCH=100 timeout -s KILL 300 $B/test-rmsnorm 2>&1 | grep -E "D=6656 H=1 .*nth=48:|FAIL|ALL" | cut -c1-120 | sed "s/^/   split=$v /"; done ;;
+mgJ)
+  # Muse Glimmer 1.5 30B, prefill on one node: its weights have one scale per 256 everywhere, so the prompt kernel can do its float step once per 256 instead of per 64
+  # (GGML_SDOT_PK_G256=1; the 8-bit prompt activations then share a scale over 256 too): speed at 512 / 4096 / 16384 tokens, perplexity and KL divergence
+  # against the present kernel, op profile (q162: 218 tok/s at 512, 196 at 4096)                                                              ~30 min
+  MG=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] || { echo "no $MG"; exit 0; }; export GGML_SDOT_NUMA_MOVE=1
+  echo "== test-sdot: $(GGML_SDOT_PK_G256=1 SDOT_TEST_G256=1 timeout -s KILL 300 $B/test-sdot 2>&1 | tail -n 1)"
+  R="-t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100"; mb="$B/bin/llama-bench -m $MG $R -fa 1 -lzm auto -b 1024 -ub 1024"
+  pp() { local p=$1 r=$2; shift 2; env "$@" timeout -s KILL 900 $mb -p $p -n 0 -r $r -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.1f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for r in 1 2; do for p in 512 4096; do for e in GGML_SDOT_PK_G256=0 GGML_SDOT_PK_G256=1; do printf "   %-6s %-22s " $p $e; pp $p 2 $e; done; done; done
+  for e in GGML_SDOT_PK_G256=0 GGML_SDOT_PK_G256=1; do printf "   %-6s %-22s " 16384 $e; pp 16384 1 $e; done
+  D=$HOME/mgj-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md 2>/dev/null | head -c 120000 > $D/t.txt; P="$B/bin/llama-perplexity -m $MG $R -fa on -f $D/t.txt -c 512 --chunks 16 -b 512 -ub 512"
+  for e in GGML_SDOT_PK_G256=0 GGML_SDOT_PK_G256=1; do echo "== perplexity, 16 x 512, $e: $(env $e timeout -s KILL 600 $P $([ $e = GGML_SDOT_PK_G256=0 ] && echo --kl-divergence-base $D/kl.bin) 2>&1 | grep -E "Final estimate" | cut -c1-120)"; done
+  echo "== against the present kernel"; GGML_SDOT_PK_G256=1 timeout -s KILL 600 $P --kl-divergence-base $D/kl.bin --kl-divergence 2>&1 | grep -E "Mean *KLD|Maximum KLD|Same top|same|PPL|error" | cut -c1-120 | sed 's/^/   /'
+  echo "== profile, 4096 tokens"; GGML_SDOT_PK_G256=1 GGML_OP_PROF=2 timeout -s KILL 600 $mb -p 4096 -n 0 -r 1 2>&1 | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{print b[n]}' | head -n 18 | cut -c1-130 | sed 's/^/   /'; rm -rf $D ;;
+mgK)
+  # Muse, decode: the run-ahead stream without bookkeeping per line (the first version, q171: 30.4 tok/s at every distance against 36.0; even cut alone, now
+  # the default: 38.0). Two rounds, then the profile at two distances                                                                          ~30 min
+  MG=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] || { echo "no $MG"; exit 0; }; export GGML_SDOT_NUMA_MOVE=1
+  mb="$B/bin/llama-bench -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto -b 1024 -ub 1024"
+  tg() { env "$@" timeout -s KILL 900 $mb -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
+  for r in 1 2; do for d in 0 4 8 16 32 64 128 192 256 384; do printf "   GGML_RA=%-5s " $d; tg GGML_RA=$d; done; done
+  for d in 0 64; do echo "== decode profile GGML_RA=$d"
+    GGML_RA=$d GGML_OP_PROF=60 GGML_OP_PROF_SKIP=3 timeout -s KILL 600 $mb -p 0 -n 64 -r 1 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 16 | cut -c1-135 | sed 's/^/   /'; done ;;
 qwD)
   # Qwen4 decode at depth 0, five rounds: the two switches that looked like +1% in q170, together and without GGML_NEXT_PF                   ~25 min
   tg() { env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 900 $BENCH -p 0 -n 64 -r 3 -o jsonl 2>/dev/null | python3 -c "import sys,json; [print('%.2f tok/s' % json.loads(l)['avg_ts']) for l in sys.stdin if l.startswith('{')]" | grep . || echo failed; }
