@@ -1,0 +1,173 @@
+== node fx06.cloud.r-ccs.riken.jp part mgS commit 86c75383e Drafts: rule fitted on recorded rounds (LLAMA_SPEC_ADAPT=2); lane atte
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:19 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3023dfe8-770a8b080-6b24743a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1098480 s ago)
+== stage: untimed load took 42 s
+   no drafts                C code          36.52 tok/s, no drafts
+   no drafts                Python code     36.51 tok/s, no drafts
+   no drafts                Python, t=0.7   36.49 tok/s, no drafts
+   no drafts                edit            35.33 tok/s, no drafts
+   no drafts                code + text     36.51 tok/s, no drafts
+   no drafts                Fortran code    36.48 tok/s, no drafts
+   no drafts                shell script    36.49 tok/s, no drafts
+   no drafts                refactor        36.66 tok/s, no drafts
+   no drafts                bug hunt        36.38 tok/s, no drafts
+   no drafts                prose           36.48 tok/s, no drafts
+   no drafts                all code        36.35 tok/s
+   always-7                 C code          45.79 tok/s,  811 drafted,  35% accepted
+   always-7                 Python code     41.45 tok/s,  898 drafted,  30% accepted
+   always-7                 Python, t=0.7   45.70 tok/s,  808 drafted,  35% accepted
+   always-7                 edit            76.78 tok/s,  448 drafted,  75% accepted
+   always-7                 code + text     51.69 tok/s,  712 drafted,  41% accepted
+   always-7                 Fortran code    38.79 tok/s,  961 drafted,  27% accepted
+   always-7                 shell script    39.83 tok/s,  929 drafted,  28% accepted
+   always-7                 refactor        43.03 tok/s,  308 drafted,  31% accepted
+   always-7                 bug hunt        49.09 tok/s,  746 drafted,  39% accepted
+   always-7                 prose           30.71 tok/s, 1199 drafted,  19% accepted
+   always-7                 all code        46.49 tok/s
+   rule-7                   C code          47.83 tok/s,  503 drafted,  54% accepted
+   rule-7                   Python code     44.15 tok/s,  483 drafted,  52% accepted
+   rule-7                   Python, t=0.7   42.49 tok/s,  507 drafted,  49% accepted
+   rule-7                   edit            71.52 tok/s,  388 drafted,  83% accepted
+   rule-7                   code + text     46.41 tok/s,  517 drafted,  52% accepted
+   rule-7                   Fortran code    41.44 tok/s,  542 drafted,  45% accepted
+   rule-7                   shell script    39.84 tok/s,  498 drafted,  46% accepted
+   rule-7                   refactor        41.57 tok/s,  165 drafted,  47% accepted
+   rule-7                   bug hunt        49.18 tok/s,  468 drafted,  57% accepted
+   rule-7                   prose           34.16 tok/s,  528 drafted,  38% accepted
+   rule-7                   all code        46.25 tok/s
+      123 rounds with a draft (4.1 tokens each), 4 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 32.2 ms, drafter 10.4 ms, verify 61.4 ms for 4, 69.8 for 7
+      144 rounds with a draft (3.4 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 32.5 ms, drafter 10.3 ms, verify 61.3 ms for 4, 69.5 for 7
+      150 rounds with a draft (3.4 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.2 ms, drafter 10.4 ms, verify 60.7 ms for 4, 68.7 for 7
+      75 rounds with a draft (5.2 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.7 ms, drafter 10.9 ms, verify 62.3 ms for 4, 71.6 for 7
+      130 rounds with a draft (4.0 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.6 ms, drafter 10.3 ms, verify 61.0 ms for 4, 69.6 for 7
+      155 rounds with a draft (3.5 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.7 ms, drafter 10.3 ms, verify 60.7 ms for 4, 68.5 for 7
+      166 rounds with a draft (3.0 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.8 ms, drafter 10.4 ms, verify 61.1 ms for 4, 68.8 for 7
+      51 rounds with a draft (3.2 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.5 ms, drafter 10.2 ms, verify 60.7 ms for 4, 68.7 for 7
+      128 rounds with a draft (3.7 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 32.5 ms, drafter 10.4 ms, verify 61.7 ms for 4, 69.2 for 7
+   rule-11                  C code          49.30 tok/s,  547 drafted,  51% accepted
+   rule-11                  Python code     44.05 tok/s,  516 drafted,  50% accepted
+   rule-11                  Python, t=0.7   37.39 tok/s,  610 drafted,  39% accepted
+   rule-11                  edit            80.33 tok/s,  432 drafted,  78% accepted
+   rule-11                  code + text     51.76 tok/s,  560 drafted,  52% accepted
+   rule-11                  Fortran code    41.21 tok/s,  637 drafted,  41% accepted
+   rule-11                  shell script    41.88 tok/s,  561 drafted,  45% accepted
+   rule-11                  refactor        45.95 tok/s,  175 drafted,  54% accepted
+   rule-11                  bug hunt        54.59 tok/s,  449 drafted,  64% accepted
+   rule-11                  prose           34.29 tok/s,  499 drafted,  42% accepted
+   rule-11                  all code        47.56 tok/s
+      115 rounds with a draft (4.8 tokens each), 4 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.6 ms, drafter 12.9 ms, verify 60.5 ms for 4, 73.9 for 7
+      139 rounds with a draft (3.7 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 32.4 ms, drafter 12.8 ms, verify 60.3 ms for 4, 75.4 for 7
+      162 rounds with a draft (3.8 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 32.2 ms, drafter 12.9 ms, verify 61.1 ms for 4, 75.0 for 7
+      58 rounds with a draft (7.4 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 32.3 ms, drafter 14.0 ms, verify 61.8 ms for 4, 75.1 for 7
+      107 rounds with a draft (5.2 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.6 ms, drafter 12.9 ms, verify 61.0 ms for 4, 72.8 for 7
+      139 rounds with a draft (4.6 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 32.3 ms, drafter 12.9 ms, verify 60.9 ms for 4, 73.5 for 7
+      143 rounds with a draft (3.9 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 32.3 ms, drafter 13.0 ms, verify 60.6 ms for 4, 72.7 for 7
+      45 rounds with a draft (3.9 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.9 ms, drafter 12.6 ms, verify 59.7 ms for 4, 72.3 for 7
+      108 rounds with a draft (4.2 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 32.1 ms, drafter 12.9 ms, verify 60.6 ms for 4, 72.5 for 7
+   switch-7                 C code          47.16 tok/s,  770 drafted,  37% accepted
+   switch-7                 Python code     39.28 tok/s,  816 drafted,  29% accepted
+   switch-7                 Python, t=0.7   46.16 tok/s,  797 drafted,  36% accepted
+   switch-7                 edit            76.61 tok/s,  448 drafted,  75% accepted
+   switch-7                 code + text     52.45 tok/s,  697 drafted,  42% accepted
+   switch-7                 Fortran code    39.15 tok/s,  950 drafted,  27% accepted
+   switch-7                 shell script    41.28 tok/s,  901 drafted,  30% accepted
+   switch-7                 refactor        43.05 tok/s,  308 drafted,  31% accepted
+   switch-7                 bug hunt        51.17 tok/s,  713 drafted,  41% accepted
+   switch-7                 prose           31.99 tok/s,  952 drafted,  19% accepted
+   switch-7                 all code        46.94 tok/s
+      111 rounds with a draft (6.9 tokens each), 4 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 28.8 ms, drafter 10.4 ms, verify 60.4 ms for 4, 66.1 for 7
+      117 rounds with a draft (7.0 tokens each), 41 without, 6 silent guesses, stopped 1 times, started again 1 times; plain round 28.7 ms, drafter 10.3 ms, verify 60.2 ms for 4, 66.1 for 7
+      115 rounds with a draft (6.9 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 29.1 ms, drafter 10.3 ms, verify 61.5 ms for 4, 66.3 for 7
+      64 rounds with a draft (7.0 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 29.6 ms, drafter 10.9 ms, verify 62.3 ms for 4, 70.6 for 7
+      101 rounds with a draft (6.9 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 30.0 ms, drafter 10.3 ms, verify 62.9 ms for 4, 66.6 for 7
+      136 rounds with a draft (7.0 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 30.3 ms, drafter 10.4 ms, verify 63.5 ms for 4, 66.5 for 7
+      129 rounds with a draft (7.0 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 30.6 ms, drafter 10.4 ms, verify 64.0 ms for 4, 66.7 for 7
+      44 rounds with a draft (7.0 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 30.6 ms, drafter 10.2 ms, verify 64.0 ms for 4, 65.4 for 7
+      103 rounds with a draft (6.9 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 30.9 ms, drafter 10.4 ms, verify 64.1 ms for 4, 67.0 for 7
+   no drafts                C code          36.57 tok/s, no drafts
+   no drafts                Python code     36.56 tok/s, no drafts
+   no drafts                Python, t=0.7   36.54 tok/s, no drafts
+   no drafts                edit            35.40 tok/s, no drafts
+   no drafts                code + text     36.58 tok/s, no drafts
+   no drafts                Fortran code    36.57 tok/s, no drafts
+   no drafts                shell script    36.57 tok/s, no drafts
+   no drafts                refactor        36.74 tok/s, no drafts
+   no drafts                bug hunt        36.45 tok/s, no drafts
+   no drafts                prose           36.57 tok/s, no drafts
+   no drafts                all code        36.41 tok/s
+   always-7                 C code          45.98 tok/s,  811 drafted,  35% accepted
+   always-7                 Python code     41.43 tok/s,  898 drafted,  30% accepted
+   always-7                 Python, t=0.7   45.69 tok/s,  808 drafted,  35% accepted
+   always-7                 edit            76.74 tok/s,  448 drafted,  75% accepted
+   always-7                 code + text     51.66 tok/s,  712 drafted,  41% accepted
+   always-7                 Fortran code    38.75 tok/s,  961 drafted,  27% accepted
+   always-7                 shell script    39.84 tok/s,  929 drafted,  28% accepted
+   always-7                 refactor        43.03 tok/s,  308 drafted,  31% accepted
+   always-7                 bug hunt        49.04 tok/s,  746 drafted,  39% accepted
+   always-7                 prose           30.72 tok/s, 1199 drafted,  19% accepted
+   always-7                 all code        46.49 tok/s
+   rule-7                   C code          48.24 tok/s,  507 drafted,  53% accepted
+   rule-7                   Python code     41.98 tok/s,  483 drafted,  50% accepted
+   rule-7                   Python, t=0.7   42.23 tok/s,  539 drafted,  47% accepted
+   rule-7                   edit            72.89 tok/s,  392 drafted,  83% accepted
+   rule-7                   code + text     46.07 tok/s,  520 drafted,  51% accepted
+   rule-7                   Fortran code    43.82 tok/s,  543 drafted,  47% accepted
+   rule-7                   shell script    40.44 tok/s,  505 drafted,  46% accepted
+   rule-7                   refactor        42.10 tok/s,  186 drafted,  44% accepted
+   rule-7                   bug hunt        50.86 tok/s,  472 drafted,  58% accepted
+   rule-7                   prose           34.64 tok/s,  543 drafted,  38% accepted
+   rule-7                   all code        46.61 tok/s
+      123 rounds with a draft (4.1 tokens each), 4 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.9 ms, drafter 10.4 ms, verify 60.8 ms for 4, 68.7 for 7
+      156 rounds with a draft (3.1 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.8 ms, drafter 10.4 ms, verify 60.7 ms for 4, 69.1 for 7
+      146 rounds with a draft (3.7 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 32.5 ms, drafter 10.3 ms, verify 60.8 ms for 4, 69.4 for 7
+      72 rounds with a draft (5.4 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 32.7 ms, drafter 10.9 ms, verify 62.4 ms for 4, 72.3 for 7
+      132 rounds with a draft (3.9 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.5 ms, drafter 10.3 ms, verify 60.6 ms for 4, 70.0 for 7
+      141 rounds with a draft (3.9 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 32.6 ms, drafter 10.4 ms, verify 61.1 ms for 4, 69.0 for 7
+      163 rounds with a draft (3.1 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.6 ms, drafter 10.4 ms, verify 62.0 ms for 4, 68.6 for 7
+      52 rounds with a draft (3.6 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.5 ms, drafter 10.2 ms, verify 61.0 ms for 4, 67.8 for 7
+      122 rounds with a draft (3.9 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 32.1 ms, drafter 10.4 ms, verify 61.9 ms for 4, 68.9 for 7
+   rule-11                  C code          44.09 tok/s,  628 drafted,  43% accepted
+   rule-11                  Python code     42.17 tok/s,  517 drafted,  49% accepted
+   rule-11                  Python, t=0.7   37.36 tok/s,  581 drafted,  40% accepted
+   rule-11                  edit            82.60 tok/s,  433 drafted,  79% accepted
+   rule-11                  code + text     49.94 tok/s,  578 drafted,  49% accepted
+   rule-11                  Fortran code    41.25 tok/s,  637 drafted,  40% accepted
+   rule-11                  shell script    40.87 tok/s,  558 drafted,  44% accepted
+   rule-11                  refactor        42.80 tok/s,  126 drafted,  49% accepted
+   rule-11                  bug hunt        58.88 tok/s,  421 drafted,  71% accepted
+   rule-11                  prose           34.08 tok/s,  542 drafted,  39% accepted
+   rule-11                  all code        46.66 tok/s
+      126 rounds with a draft (5.0 tokens each), 4 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 32.1 ms, drafter 12.9 ms, verify 60.7 ms for 4, 74.8 for 7
+      146 rounds with a draft (3.5 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.8 ms, drafter 12.8 ms, verify 60.5 ms for 4, 74.3 for 7
+      164 rounds with a draft (3.5 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.3 ms, drafter 12.8 ms, verify 60.3 ms for 4, 73.3 for 7
+      55 rounds with a draft (7.9 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.9 ms, drafter 13.8 ms, verify 61.4 ms for 4, 74.5 for 7
+      111 rounds with a draft (5.2 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.5 ms, drafter 12.8 ms, verify 60.5 ms for 4, 73.7 for 7
+      141 rounds with a draft (4.5 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 32.0 ms, drafter 12.8 ms, verify 60.0 ms for 4, 74.6 for 7
+      149 rounds with a draft (3.7 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 32.3 ms, drafter 12.9 ms, verify 60.7 ms for 4, 75.3 for 7
+      36 rounds with a draft (3.5 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.2 ms, drafter 12.4 ms, verify 59.3 ms for 4, 73.1 for 7
+      100 rounds with a draft (4.2 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.4 ms, drafter 12.9 ms, verify 60.4 ms for 4, 73.4 for 7
+   switch-7                 C code          47.24 tok/s,  770 drafted,  37% accepted
+   switch-7                 Python code     40.66 tok/s,  915 drafted,  29% accepted
+   switch-7                 Python, t=0.7   46.24 tok/s,  797 drafted,  36% accepted
+   switch-7                 edit            76.58 tok/s,  448 drafted,  75% accepted
+   switch-7                 code + text     52.42 tok/s,  697 drafted,  42% accepted
+   switch-7                 Fortran code    39.14 tok/s,  950 drafted,  27% accepted
+   switch-7                 shell script    41.25 tok/s,  901 drafted,  30% accepted
+   switch-7                 refactor        43.07 tok/s,  308 drafted,  31% accepted
+   switch-7                 bug hunt        51.19 tok/s,  713 drafted,  41% accepted
+   switch-7                 prose           31.47 tok/s, 1057 drafted,  19% accepted
+   switch-7                 all code        47.18 tok/s
+      111 rounds with a draft (6.9 tokens each), 4 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 29.1 ms, drafter 10.3 ms, verify 61.1 ms for 4, 66.1 for 7
+      131 rounds with a draft (7.0 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 29.5 ms, drafter 10.3 ms, verify 62.0 ms for 4, 66.3 for 7
+      115 rounds with a draft (6.9 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 29.9 ms, drafter 10.3 ms, verify 62.8 ms for 4, 66.5 for 7
+      64 rounds with a draft (7.0 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 30.3 ms, drafter 10.9 ms, verify 63.5 ms for 4, 71.0 for 7
+      101 rounds with a draft (6.9 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 30.6 ms, drafter 10.3 ms, verify 64.0 ms for 4, 66.9 for 7
+      136 rounds with a draft (7.0 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 30.9 ms, drafter 10.3 ms, verify 64.4 ms for 4, 66.8 for 7
+      129 rounds with a draft (7.0 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.1 ms, drafter 10.4 ms, verify 64.8 ms for 4, 66.9 for 7
+      44 rounds with a draft (7.0 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.1 ms, drafter 10.2 ms, verify 64.8 ms for 4, 65.6 for 7
+      103 rounds with a draft (6.9 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.3 ms, drafter 10.3 ms, verify 64.8 ms for 4, 67.2 for 7
+== done
