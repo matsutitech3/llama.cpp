@@ -1,0 +1,48 @@
+== node fx08.cloud.r-ccs.riken.jp part dsM9 commit d9b67e274 dsM9: Mistral on 3 nodes
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx08-root xfs, free 330G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_23:42:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_20:54:34 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1292895 s ago)
+== stage: untimed load took 44 s
+   hosts fx08,fx09,fx10
+== server, 3 nodes
+   server, no drafts        C code          43.36 tok/s, no drafts
+   server, no drafts        Python code     43.45 tok/s, no drafts
+   server, no drafts        Python, t=0.7   43.40 tok/s, no drafts
+   server, no drafts        edit            42.84 tok/s, no drafts
+   server, no drafts        code + text     43.27 tok/s, no drafts
+   server, no drafts        Fortran code    43.30 tok/s, no drafts
+   server, no drafts        shell script    43.29 tok/s, no drafts
+   server, no drafts        refactor        43.41 tok/s, no drafts
+   server, no drafts        bug hunt        43.26 tok/s, no drafts
+   server, no drafts        prose           43.27 tok/s, no drafts
+   server, no drafts        all code        43.27 tok/s
+9
+   3 nodes          C_code         prompt 37 tokens 539.2 ms, 400 tokens in 8953.8 ms, 44.67 tok/s, drafts 0 right 0
+      0: MEM stage 0: RssAnon 16280 MB RssFile 4450 MB
+      1: MEM stage 1: RssAnon 19427 MB RssFile 2199 MB
+      2: MEM stage 2: RssAnon 15619 MB RssFile 879 MB
+   3 nodes, MTP     C_code         prompt 37 tokens 847.7 ms, 400 tokens in 6975.3 ms, 57.35 tok/s, drafts 399 right 225
+   3 nodes          Fortran_code   prompt 39 tokens 576.6 ms, 400 tokens in 8921.8 ms, 44.83 tok/s, drafts 0 right 0
+   3 nodes, MTP     Fortran_code   prompt 39 tokens 720.8 ms, 400 tokens in 6528.5 ms, 61.27 tok/s, drafts 399 right 271
+   3 nodes          Python_code    prompt 43 tokens 613.1 ms, 400 tokens in 8867.2 ms, 45.11 tok/s, drafts 0 right 0
+   3 nodes, MTP     Python_code    prompt 43 tokens 901.3 ms, 400 tokens in 6539.9 ms, 61.16 tok/s, drafts 399 right 276
+   3 nodes          bug_hunt       prompt 103 tokens 700.2 ms, 400 tokens in 8907.1 ms, 44.91 tok/s, drafts 0 right 0
+   3 nodes, MTP     bug_hunt       prompt 103 tokens 1002.3 ms, 400 tokens in 6340.1 ms, 63.09 tok/s, drafts 399 right 290
+   3 nodes          code_and_text  prompt 37 tokens 544.6 ms, 400 tokens in 8933.5 ms, 44.78 tok/s, drafts 0 right 0
+   3 nodes, MTP     code_and_text  prompt 37 tokens 874.2 ms, 400 tokens in 6371.6 ms, 62.78 tok/s, drafts 399 right 283
+   3 nodes          edit           prompt 773 tokens 2429.5 ms, 400 tokens in 9066.6 ms, 44.12 tok/s, drafts 0 right 0
+   3 nodes, MTP     edit           prompt 773 tokens 3029.9 ms, 400 tokens in 5854.0 ms, 68.33 tok/s, drafts 399 right 340
+   3 nodes          prose          prompt 40 tokens 592.1 ms, 400 tokens in 8917.3 ms, 44.86 tok/s, drafts 0 right 0
+   3 nodes, MTP     prose          prompt 40 tokens 893.7 ms, 400 tokens in 7221.6 ms, 55.39 tok/s, drafts 399 right 209
+   3 nodes          refactor       prompt 30 tokens 529.6 ms, 107 tokens (end) in 2378.8 ms, 44.98 tok/s, drafts 0 right 0
+   3 nodes, MTP     refactor       prompt 30 tokens 854.2 ms, 107 tokens (end) in 1604.6 ms, 66.68 tok/s, drafts 107 right 87
+   3 nodes          shell_script   prompt 43 tokens 594.6 ms, 400 tokens in 8904.2 ms, 44.92 tok/s, drafts 0 right 0
+   3 nodes, MTP     shell_script   prompt 43 tokens 974.4 ms, 400 tokens in 6675.7 ms, 59.92 tok/s, drafts 399 right 255
+##### build log tail (560129)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+d9b67e274 dsM9: Mistral on 3 nodes
+== build done
