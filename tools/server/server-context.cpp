@@ -1744,6 +1744,7 @@ private:
             SLT_TRC(slot, "new slot, n_ctx = %d\n", slot.n_ctx);
 
             slot.callback_on_release = [this](int id_slot) {
+                common_speculative_flush(spec.get(), id_slot);
                 n_slot_release++;
                 queue_tasks.pop_deferred_tasks(id_slot);
             };
@@ -4146,6 +4147,7 @@ private:
 
                 SLT_WRN(slot, "slot context shift, n_keep = %d, n_left = %d, n_discard = %d\n", n_keep, n_left, n_discard);
 
+                common_speculative_flush(spec.get(), slot.id);
                 slot.mem.seq_rm (slot.id, n_keep            , n_keep + n_discard);
                 slot.mem.seq_add(slot.id, n_keep + n_discard, slot.prompt.tokens.pos_next(), -n_discard);
 

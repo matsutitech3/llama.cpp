@@ -18,7 +18,7 @@ if ($Set -eq 'dense') {
   if (-not $known.ContainsKey($Model)) { "unknown model $Model"; exit 0 }
   $m, $md = $known[$Model]; if (-not $Smoke) { foreach ($f in $m, $md) { if (-not (Test-Path $f)) { "MISSING $f"; exit 0 } } }
 }
-$ntok = $(if ($Set -eq 'dense') { 128 } else { 256 }); $thr = '12'; $mask = '0x3ffc0'; $rounds = 1, 2
+$ntok = 128; $thr = '12'; $mask = '0x3ffc0'; $rounds = 1, 2
 if ($Smoke) { $m = Join-Path $Root 'bin-drafts/tiny-mtp.gguf'; $ntok = 32; $thr = '2'; $mask = '0x3'; $rounds = @(1) }
 if (Test-Path $heatFile) { "REFUSED: an earlier benchmark stopped for heat: $(Get-Content $heatFile)"; exit 0 }
 if (-not $Smoke -and @(Get-Process llama-server, llama-bench -ErrorAction SilentlyContinue).Count) { 'REFUSED: a llama process is running'; exit 0 }
@@ -78,16 +78,19 @@ if ($Set -eq 'long') {
 }
 
 $null = New-Item -ItemType Directory -Force $out; $temps = Join-Path $out 'temps.csv'; Remove-Item $temps, "$temps.stop" -ErrorAction SilentlyContinue
-$script:hotC = 0
+$script:hotC = 0; $script:tz37 = 0
 if (-not $NoGuard) { $null = Start-Process powershell "-NoProfile -ExecutionPolicy Bypass -File $Root\bin-cpu58\heatguard.ps1 -Port $Port -Parent $PID -Log $temps" -WindowStyle Hidden }
-function Heat {   # heatguard.ps1 watches every 2 s and kills the test server; this reads its verdict
+function Heat {   # heatguard.ps1 watches every 2 s and kills the test server at 93 C; this reads its verdict
   if ($NoGuard) { return }
   if (Test-Path "$temps.stop") { $h = "$(Get-Date) set $Set $(Get-Content "$temps.stop")"; Set-Content $heatFile $h; throw "STOPPED FOR HEAT $h" }
-  $script:hotC = (Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation | Where-Object { $_.Name -notlike '*TZ37' } | Measure-Object HighPrecisionTemperature -Maximum).Maximum / 10 - 273.15
+  $z = Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation
+  $script:hotC = ($z | Where-Object { $_.Name -notlike '*TZ37' } | Measure-Object HighPrecisionTemperature -Maximum).Maximum / 10 - 273.15
+  $script:tz37 = ($z | Where-Object { $_.Name -like '*TZ37' } | Select-Object -First 1).HighPrecisionTemperature / 10 - 273.15
 }
-function Cool { if ($Smoke) { Heat; return }; $t = Get-Date; do { Start-Sleep 5; Heat } while ($hotC -gt 65 -and ((Get-Date) - $t).TotalSeconds -lt 180) }
+# waits before every request: 10 s idle and the live sensors down to 45 C (TZ37 keeps old values at idle, only the 93 C stop uses it)
+function Cool([int]$max = 60) { Heat; if ($Smoke -or $NoGuard) { return }; $t = Get-Date; Start-Sleep 10; do { Start-Sleep 2; Heat } while ($hotC -gt 45 -and ((Get-Date) - $t).TotalSeconds -lt $max) }
 function Body($x, [int]$n) {
-  $b = @{ messages = @(@{ role = 'user'; content = $x.p }); max_tokens = $n; seed = 42; cache_prompt = $false; ignore_eos = $true; temperature = 0; chat_template_kwargs = @{ reasoning_effort = 'off' } }
+  $b = @{ messages = @(@{ role = 'user'; content = $x.p }); max_tokens = $n; seed = 42; cache_prompt = $false; ignore_eos = $true; temperature = 0; chat_template_kwargs = @{ reasoning_effort = 'off'; enable_thinking = $false } }
   if ($x.hot) { $b.temperature = 1.0; $b.top_p = 0.95; $b.top_k = 20; $b.min_p = 0.01; $b.presence_penalty = 1.5 }
   $b | ConvertTo-Json -Depth 5 -Compress
 }
@@ -114,18 +117,19 @@ foreach ($rd in $rounds) {
     $p = Start-Process $Exe -ArgumentList $a -PassThru -RedirectStandardError $e -RedirectStandardOutput "$e.out" -NoNewWindow; $null = $p.Handle
     try {
       $t = Get-Date; $ok = $false
-      while (((Get-Date) - $t).TotalSeconds -lt 150 -and -not $p.HasExited) { try { if ((Invoke-RestMethod "http://127.0.0.1:$Port/health" -TimeoutSec 2).status -eq 'ok') { $ok = $true; break } } catch { }; Start-Sleep 1 }
+      while (((Get-Date) - $t).TotalSeconds -lt 400 -and -not $p.HasExited) { try { if ((Invoke-RestMethod "http://127.0.0.1:$Port/health" -TimeoutSec 2).status -eq 'ok') { $ok = $true; break } } catch { }; Start-Sleep 1 }
+      "  $rd $($c.n) ready $ok after $([int]((Get-Date) - $t).TotalSeconds) s"
       if (-not $ok) { Heat; "$rd $($c.n): did not start"; Get-Content $e -Tail 4; continue }
       $null = Ask (Q 'warm' 'Hello') 48
       if ($Set -eq 'users') {
         foreach ($u in 1, 2, 4) {
-          Heat; $w = Get-Date; $n = [Math]::Min(128, $ntok); $s = @((Ask $q[0..($u - 1)] $n).timings); $sec = ((Get-Date) - $w).TotalSeconds
+          Cool; $w = Get-Date; $n = [Math]::Min(128, $ntok); $s = @((Ask $q[0..($u - 1)] $n).timings); $sec = ((Get-Date) - $w).TotalSeconds
           # tg = average per chat, pp column = total tokens per second over all chats, prompts included
           $fmt -f $rd, $c.n, "$u-users", ($s | Measure-Object predicted_per_second -Average).Average, ($u * $n / $sec), $u, ($s | Measure-Object draft_n -Sum).Sum, ($s | Measure-Object draft_n_accepted -Sum).Sum, '', $hotC | Tee-Object $csv -Append
         }
       } else {
         foreach ($x in $q) {
-          Heat; $r = Ask $x $ntok; $s = $r.timings; $txt = [string]$r.choices[0].message.content; $same = ''
+          Cool; $r = Ask $x $ntok; $s = $r.timings; $txt = [string]$r.choices[0].message.content; $same = ''
           if (-not $x.hot) { if (-not $ref.ContainsKey($x.n)) { $ref[$x.n] = $txt }; $same = Same $ref[$x.n] $txt }
           $fmt -f $rd, $c.n, $x.n, $s.predicted_per_second, $s.prompt_per_second, $s.prompt_n, $s.draft_n, $s.draft_n_accepted, $same, $hotC | Tee-Object $csv -Append
         }
