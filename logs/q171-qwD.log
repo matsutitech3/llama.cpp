@@ -1,0 +1,23 @@
+== node fx27.cloud.r-ccs.riken.jp part qwD commit 578225f95 q170 recorded; qwD joins q171
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx27-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_09:20:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-17_09:23:12 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-fe209-770a8b080-6b232b61-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 864637 s ago)
+== stage: untimed load took 46 s
+   GGML_SDOT_PFX=0                                         100.75 tok/s
+   GGML_SDOT_PFX=2 GGML_MOE_PFD=32                         99.85 tok/s
+   GGML_SDOT_PFX=2 GGML_MOE_PFD=32 GGML_HC_UPW=1           100.67 tok/s
+   GGML_SDOT_PFX=0                                         100.13 tok/s
+   GGML_SDOT_PFX=2 GGML_MOE_PFD=32                         100.40 tok/s
+   GGML_SDOT_PFX=2 GGML_MOE_PFD=32 GGML_HC_UPW=1           101.01 tok/s
+   GGML_SDOT_PFX=0                                         100.28 tok/s
+   GGML_SDOT_PFX=2 GGML_MOE_PFD=32                         99.13 tok/s
+   GGML_SDOT_PFX=2 GGML_MOE_PFD=32 GGML_HC_UPW=1           100.58 tok/s
+   GGML_SDOT_PFX=0                                         100.24 tok/s
+   GGML_SDOT_PFX=2 GGML_MOE_PFD=32                         100.54 tok/s
+   GGML_SDOT_PFX=2 GGML_MOE_PFD=32 GGML_HC_UPW=1           101.42 tok/s
+   GGML_SDOT_PFX=0                                         99.80 tok/s
+   GGML_SDOT_PFX=2 GGML_MOE_PFD=32                         100.11 tok/s
+   GGML_SDOT_PFX=2 GGML_MOE_PFD=32 GGML_HC_UPW=1           100.78 tok/s
+== done
