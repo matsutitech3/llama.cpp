@@ -1,0 +1,48 @@
+== node fx15.cloud.r-ccs.riken.jp part qwJ commit a225a3e66 p065: longest contexts on 1 to 4 nodes
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx15-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_23:59:39 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1207771 s ago)
+== stage: untimed load took 41 s
+   target Qwen4-35B-A3B-Q4_G64.gguf, drafter ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf
+   LEN no-drafts     code  prompt    522 tokens   649.1 tok/s, first token after    0.80 s | decode  256 tokens  96.25 tok/s
+   LEN no-drafts     code  prompt   2059 tokens   818.5 tok/s, first token after    2.52 s | decode  256 tokens  95.74 tok/s
+   LEN no-drafts     code  prompt   4107 tokens   791.2 tok/s, first token after    5.19 s | decode  256 tokens  94.22 tok/s
+   LEN no-drafts     code  prompt   8203 tokens   724.6 tok/s, first token after   11.32 s | decode  256 tokens  93.70 tok/s
+   LEN no-drafts     code  prompt  16394 tokens   629.8 tok/s, first token after   26.03 s | decode  256 tokens  92.58 tok/s
+   LEN no-drafts     code  prompt  32779 tokens   619.2 tok/s, first token after   52.94 s | decode  256 tokens  89.33 tok/s
+   LEN no-drafts     code  prompt  65547 tokens   600.9 tok/s, first token after  109.08 s | decode  256 tokens  84.05 tok/s
+   LEN no-drafts     edit  prompt   2059 tokens   799.4 tok/s, first token after    2.58 s | decode  256 tokens  95.22 tok/s
+   LEN no-drafts     edit  prompt   8203 tokens   728.0 tok/s, first token after   11.27 s | decode  256 tokens  94.02 tok/s
+   LEN no-drafts     edit  prompt  32779 tokens   626.6 tok/s, first token after   52.32 s | decode  256 tokens  89.86 tok/s
+   LEN no-drafts     prose prompt   2058 tokens   790.9 tok/s, first token after    2.60 s | decode  256 tokens  94.80 tok/s
+   LEN no-drafts     prose prompt   8203 tokens   725.3 tok/s, first token after   11.31 s | decode  256 tokens  93.05 tok/s
+   LEN no-drafts     prose prompt  32779 tokens   626.9 tok/s, first token after   52.28 s | decode  256 tokens  89.21 tok/s
+   LEN n3-p0.8       code  prompt    522 tokens   619.9 tok/s, first token after    0.84 s | decode  256 tokens  82.99 tok/s | 169 drafted, 89% accepted
+   LEN n3-p0.8       code  prompt   2059 tokens   784.1 tok/s, first token after    2.63 s | decode  256 tokens  90.31 tok/s | 173 drafted, 90% accepted
+   LEN n3-p0.8       code  prompt   4107 tokens   758.3 tok/s, first token after    5.42 s | decode  256 tokens  85.40 tok/s | 151 drafted, 97% accepted
+   LEN n3-p0.8       code  prompt   8203 tokens   691.7 tok/s, first token after   11.86 s | decode  256 tokens  76.99 tok/s | 149 drafted, 89% accepted
+   LEN n3-p0.8       code  prompt  16394 tokens   608.3 tok/s, first token after   26.95 s | decode  256 tokens  76.77 tok/s | 171 drafted, 88% accepted
+   LEN n3-p0.8       code  prompt  32779 tokens   598.4 tok/s, first token after   54.77 s | decode  256 tokens  62.54 tok/s | 142 drafted, 89% accepted
+   LEN n3-p0.8       code  prompt  65547 tokens   578.1 tok/s, first token after  113.38 s | decode  256 tokens  60.97 tok/s | 151 drafted, 85% accepted
+   LEN n3-p0.8       edit  prompt   2059 tokens   745.6 tok/s, first token after    2.76 s | decode  256 tokens 107.00 tok/s | 190 drafted, 94% accepted
+   LEN n3-p0.8       edit  prompt   8203 tokens   701.6 tok/s, first token after   11.69 s | decode  256 tokens  95.26 tok/s | 184 drafted, 96% accepted
+   LEN n3-p0.8       edit  prompt  32779 tokens   606.4 tok/s, first token after   54.06 s | decode  256 tokens  77.21 tok/s | 189 drafted, 94% accepted
+   LEN n3-p0.8       prose prompt   2058 tokens   763.8 tok/s, first token after    2.69 s | decode  256 tokens  71.52 tok/s | 129 drafted, 81% accepted
+   LEN n3-p0.8       prose prompt   8203 tokens   699.1 tok/s, first token after   11.73 s | decode  256 tokens  68.33 tok/s | 133 drafted, 80% accepted
+   LEN n3-p0.8       prose prompt  32779 tokens   606.6 tok/s, first token after   54.04 s | decode  256 tokens  61.89 tok/s | 116 drafted, 86% accepted
+   depth 0      LLAMA_N_RS_SEQ=0  one token: 10.05 ms   passes of 2, 3, 4 tokens: 22.0  25.5  30.3 ms
+   depth 0      LLAMA_N_RS_SEQ=3  one token: 10.14 ms   passes of 2, 3, 4 tokens:  ms
+   depth 8192   LLAMA_N_RS_SEQ=0  one token: 10.78 ms   passes of 2, 3, 4 tokens: 27.3  31.7  36.5 ms
+   depth 8192   LLAMA_N_RS_SEQ=3  one token: 10.89 ms   passes of 2, 3, 4 tokens: 24.0  27.7  32.5 ms
+   depth 32768  LLAMA_N_RS_SEQ=0  one token: 11.11 ms   passes of 2, 3, 4 tokens: 31.8 ms
+   depth 32768  LLAMA_N_RS_SEQ=3  one token: 11.59 ms   passes of 2, 3, 4 tokens: 41.9 ms
+   depth 0      LLAMA_N_RS_SEQ=0  one token: 9.92 ms   passes of 2, 3, 4 tokens: 22.0  25.5  29.9 ms
+   depth 0      LLAMA_N_RS_SEQ=3  one token: 10.15 ms   passes of 2, 3, 4 tokens:  ms
+   depth 8192   LLAMA_N_RS_SEQ=0  one token: slurmstepd: error: *** JOB 560235 ON fx15 CANCELLED AT 2026-12-28T00:44:16 DUE TO TIME LIMIT ***
+##### build log tail (560233)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+a225a3e66 p065: longest contexts on 1 to 4 nodes
+== build done
