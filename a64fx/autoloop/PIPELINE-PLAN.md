@@ -543,3 +543,10 @@ already arrive at the memory's speed, so earlier requests cannot help, and long 
 31.1 / 66.9, up to 11 lower on code and prose. Edit accepted 66% (q168: 74%, another text). Drafts lose on prose.
 **q174 mgM** queued: weights cut along K so that they stay in L1 (GGML_SDOT_PK_KC, now also in the fused gate + up step), prefetch variants, batches of 2048. **p060 dsD16**: DeepSeek on 14
 nodes with everything since p059.
+
+**Adaptive drafts** (asked for by the user, after the switch of the Snapdragon port): common/speculative-adapt.h. Drafts stop once they have cost the time of 3 plain tokens; while off, two
+silent guesses (one drafter pass each) every 24 tokens are compared with the text, and drafts start again when these and the measured times say that they pay. New here: each draft is cut
+where the drafter's own confidence (calibrated against what is accepted) says another token costs more to verify than it brings. LLAMA_SPEC_ADAPT=0 always, 1 switch, 2 switch + cut (default).
+Simulated only so far. **q175 mgN**: Muse, six prompts, and the context cache with drafts.
+**Context cache with drafts**, two faults fixed: the drafter's state was restored a second time from an empty buffer after an SSD restore, and the SSD files did not say which drafter had
+written them (now a content sample of its file; files without drafts stay valid). Tiny model: same text with every setting, 95 of 95 drafts accepted after RAM, SSD and restart.

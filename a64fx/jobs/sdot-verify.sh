@@ -2225,6 +2225,24 @@ for l in sys.stdin:
   bn long -p 16384 -n 0 -r 1; bn long -p 0 -n 64 -d 16384 -r 1; bn long -p 0 -n 64 -d 32768 -r 1
   for v in 1 0; do echo "== test-li, GGML_LI_GEMM=$v"; GGML_LI_GEMM=$v LI_TEST_F16=1 LI_BENCH_F16=1 LI_BENCH_REPS=20 timeout -s KILL 300 $B/test-li 2>&1 | grep -E "LI_BENCH|FAIL|ALL" | cut -c1-150 | sed 's/^/   /'; done
   echo "== test-rmsnorm"; for v in 1 0; do GGML_RMS_SPLIT=$v RMSNORM_BENCH=100 timeout -s KILL 300 $B/test-rmsnorm 2>&1 | grep -E "D=6656 H=1 .*nth=48:|FAIL|ALL" | cut -c1-120 | sed "s/^/   split=$v /"; done ;;
+mgN)
+  # Muse with adaptive drafts (the switch of the Snapdragon port: off after a loss of 3 plain tokens, silent guesses while off; and drafts cut by the drafter's own
+  # confidence), six prompts, mostly code: none / always 7 / switch / switch + cut, two rounds. Then the context cache with drafts: two conversations that push each
+  # other out of the slot, through RAM and SSD, and after a restart (q173: code 37 / 43, prose 37 / 35, edit 36 / 67 tok/s)                          ~40 min
+  MD=$HOME/models/muse-glimmer15; MG=$MD/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; DG=$MD/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] && [ -s $DG ] || { echo "model missing"; exit 0; }
+  D=$HOME/mgn-$$; mkdir -p $D; U=http://127.0.0.1:18090; T=a64fx/tools/draft-chat.py; PC=/tmp/$USER/mgn-pc-$$; mkdir -p $PC
+  up() { local lab=$1; shift; (exec env GGML_SDOT_NUMA_MOVE=1 GGML_SDOT_PK_G256=1 $B/bin/llama-server -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 16384 -b 1024 -ub 1024 -np 1 --jinja --host 127.0.0.1 --port 18090 "$@" > $D/$lab.log 2>&1) & P=$!
+    for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && return 0; kill -0 $P 2>/dev/null || break; sleep 1; done; echo "   $lab: NOT READY"; grep -iE "error|fail|assert|unknown|invalid" $D/$lab.log | tail -8 | cut -c1-220; return 1; }
+  down() { kill -INT $P 2>/dev/null; for i in $(seq 60); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill -9 $P 2>/dev/null; wait $P 2>/dev/null; }
+  DF="-md $DG --spec-type draft-dflash2 --spec-draft-n-max"
+  for r in 1 2; do
+    up p$r && timeout -s KILL 900 python3 $T speed $U "no drafts" x; down
+    for c in "0 7 always-7" "1 7 switch-7" "2 7 switch+cut-7" "2 11 switch+cut-11"; do set -- $c; export LLAMA_SPEC_ADAPT=$1; up s$1$2 $DF $2 && timeout -s KILL 900 python3 $T speed $U "$3" x; down
+      grep -h "drafts in the last request" $D/s$1$2.log | sed 's/^.*request: /      /' | cut -c1-230; done; done
+  unset LLAMA_SPEC_ADAPT; export LLAMA_CACHE_DISK=$PC LLAMA_CACHE_DISK_MIB=20000 LLAMA_CACHE_DISK_PERSIST=1
+  for l in ram ssd; do rm -rf $PC/*; rm -f $D/st.json; [ $l = ram ] && CR=4096 || CR=32
+    for k in 1 2; do up c$l$k $DF 7 --cache-ram $CR && timeout -s KILL 900 python3 $T cache $U "$l, launch $k" $D/st.json; down; grep -hE "SSD tier opened|from SSD|failed to|does not match|pos_max=" $D/c$l$k.log | sed 's/^.*srv */      /' | cut -c1-200 | head -8; done; done
+  unset LLAMA_CACHE_DISK LLAMA_CACHE_DISK_MIB LLAMA_CACHE_DISK_PERSIST; rm -rf $D $PC ;;
 mgM)
   # Muse, prefill: the matrix products run at 12-13 of 24.55 TOPS with one float step per 256 (q172: 250 tok/s at 512, 218 at 4096, 189 at 16k). A tile pair's
   # weights (106 / 320 KB) do not fit L1 (64 KB): GGML_SDOT_PK_KC=N cuts the matrix along K, now also in the fused gate + up step; prefetch
