@@ -3171,10 +3171,11 @@ struct common_speculative_adapt {
     double  seen = 0.0, hit = 0.0;   // checked guesses while paused, decaying
     int     every = 24;              // tokens between checks, more while the guesses are poor
 
-    void set(int s) { state = s; n = 0; n_skip = 1; seen = hit = 0.0; every = quiet ? 48 : 24; }
+    void set(int s) { state = s; n = 0; n_skip = 1; seen = hit = 0.0; every = quiet ? 64 : 24; }
 
     void begin() {
-        t_last = 0; set(quiet ? 2 : plain->n >= N_PLAIN ? 1 : 0); every = quiet ? 8 : every; margin = quiet ? 1.0 : margin;
+        t_last = 0; set(quiet ? 2 : plain->n >= N_PLAIN ? 1 : 0); every = quiet ? 12 : every;   // the first words are easy to guess for any text
+        margin = quiet ? 1.0 : margin;
         n_skip = 2; pause = N_PAUSE; lead = poor && !quiet ? -1.0 : 0.0;
     }
 
@@ -3220,8 +3221,8 @@ struct common_speculative_adapt {
         if (state == 0) {
             if (n > (age > 0 || plain->n >= N_PLAIN ? N_CHECK : N_PLAIN)) { set(1); }
         } else if (state == 1) {
-            if (lead < -N_LOSS) {
-                margin = n < 12 ? std::min(1.1 * margin, 1.5) : 1.0;
+            if (lead < (quiet && n < 12 ? -N_LOSS / 2 : -N_LOSS)) {
+                margin = n < 12 ? std::min((quiet ? 1.2 : 1.1) * margin, 1.5) : 1.0;
                 poor = true; set(2); lead = 0.0;
             } else {
                 if (n >= 32) { margin = 1.0; pause = N_PAUSE; poor = false; }
