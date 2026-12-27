@@ -1,0 +1,70 @@
+== node fx12.cloud.r-ccs.riken.jp part muF commit caa65f11a Muse: DFlash-2 drafter on the last pipeline stage, its layer inputs tr
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx12-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:50:59 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1088648 s ago)
+== stage: untimed load took 44 s
+   hosts fx12,fx13, first layers of the later nodes 26
+   none                     C code          36.11 tok/s, no drafts
+   none                     Python code     36.21 tok/s, no drafts
+   none                     Python, t=0.7   36.19 tok/s, no drafts
+   none                     edit            34.89 tok/s, no drafts
+   none                     code + text     36.08 tok/s, no drafts
+   none                     Fortran code    36.09 tok/s, no drafts
+   none                     shell script    36.08 tok/s, no drafts
+   none                     refactor        36.31 tok/s, no drafts
+   none                     bug hunt        35.96 tok/s, no drafts
+   none                     prose           36.04 tok/s, no drafts
+   none                     all code        35.96 tok/s
+   LEN none          code  prompt   2187 tokens   333.9 tok/s, first token after    6.55 s | decode  256 tokens  33.24 tok/s
+   LEN none          code  prompt   8332 tokens   388.9 tok/s, first token after   21.43 s | decode  256 tokens  31.30 tok/s
+   LEN none          code  prompt  32908 tokens   298.6 tok/s, first token after  110.22 s | decode  256 tokens  25.49 tok/s
+   LEN none          edit  prompt   2188 tokens   334.0 tok/s, first token after    6.55 s | decode  256 tokens  33.26 tok/s
+   LEN none          edit  prompt   8331 tokens   389.2 tok/s, first token after   21.40 s | decode  256 tokens  31.31 tok/s
+   LEN none          edit  prompt  32908 tokens   298.5 tok/s, first token after  110.24 s | decode  256 tokens  25.54 tok/s
+   LEN none          prose prompt   2188 tokens   334.3 tok/s, first token after    6.54 s | decode  256 tokens  33.28 tok/s
+   LEN none          prose prompt   8332 tokens   389.5 tok/s, first token after   21.39 s | decode  256 tokens  31.27 tok/s
+   LEN none          prose prompt  32908 tokens   298.6 tok/s, first token after  110.21 s | decode  256 tokens  25.52 tok/s
+   W1 B7 K0                 C code          41.96 tok/s, no drafts
+   W1 B7 K0                 Python code     41.93 tok/s, no drafts
+   W1 B7 K0                 Python, t=0.7   39.78 tok/s, no drafts
+   W1 B7 K0                 edit            51.66 tok/s, no drafts
+   W1 B7 K0                 code + text     42.28 tok/s, no drafts
+   W1 B7 K0                 Fortran code    42.76 tok/s, no drafts
+   W1 B7 K0                 shell script    41.38 tok/s, no drafts
+   W1 B7 K0                 refactor        38.49 tok/s, no drafts
+   W1 B7 K0                 bug hunt        45.79 tok/s, no drafts
+   W1 B7 K0                 prose           36.77 tok/s, no drafts
+   W1 B7 K0                 all code        42.95 tok/s
+   LEN W1 B7 K0      code  prompt   2187 tokens   323.7 tok/s, first token after    6.76 s | decode  256 tokens  36.93 tok/s
+   LEN W1 B7 K0      code  prompt   8332 tokens   382.2 tok/s, first token after   21.80 s | decode  256 tokens  32.60 tok/s
+   LEN W1 B7 K0      code  prompt  32908 tokens   290.3 tok/s, first token after  113.37 s | decode  256 tokens  26.74 tok/s
+   LEN W1 B7 K0      edit  prompt   2188 tokens   325.6 tok/s, first token after    6.72 s | decode  256 tokens  48.45 tok/s
+   LEN W1 B7 K0      edit  prompt   8331 tokens   382.0 tok/s, first token after   21.81 s | decode  256 tokens  43.22 tok/s
+   LEN W1 B7 K0      edit  prompt  32908 tokens   290.2 tok/s, first token after  113.39 s | decode  256 tokens  36.38 tok/s
+   LEN W1 B7 K0      prose prompt   2188 tokens   325.7 tok/s, first token after    6.72 s | decode  256 tokens  35.24 tok/s
+   LEN W1 B7 K0      prose prompt   8332 tokens   381.7 tok/s, first token after   21.83 s | decode  256 tokens  31.27 tok/s
+   LEN W1 B7 K0      prose prompt  32908 tokens   290.3 tok/s, first token after  113.37 s | decode  256 tokens  24.95 tok/s
+   W1 B4 K0                 C code          42.41 tok/s, no drafts
+   W1 B4 K0                 Python code     42.19 tok/s, no drafts
+   W1 B4 K0                 Python, t=0.7   40.22 tok/s, no drafts
+   W1 B4 K0                 edit            49.74 tok/s, no drafts
+   W1 B4 K0                 code + text     43.05 tok/s, no drafts
+   W1 B4 K0                 Fortran code    42.98 tok/s, no drafts
+   W1 B4 K0                 shell script    41.15 tok/s, no drafts
+   W1 B4 K0                 refactor        39.74 tok/s, no drafts
+   W1 B4 K0                 bug hunt        46.07 tok/s, no drafts
+   W1 B4 K0                 prose           37.42 tok/s, no drafts
+   W1 B4 K0                 all code        43.12 tok/s
+   W2 B7 K1                 C code          35.40 tok/s, no drafts
+   W2 B7 K1                 Python code     35.01 tok/s, no drafts
+   W2 B7 K1                 Python, t=0.7   33.55 tok/s, no drafts
+   W2 B7 K1                 edit            48.56 tok/s, no drafts
+   W2 B7 K1                 code + text     36.20 tok/s, no drafts
+   W2 B7 K1                 Fortran code    35.62 tok/s, no drafts
+   W2 B7 K1                 shell script    35.31 tok/s, no drafts
+   W2 B7 K1                 refactor        32.54 tok/s, no drafts
+   W2 B7 K1                 bug hunt        40.53 tok/s, no drafts
+   W2 B7 K1                 prose           30.24 tok/s, no drafts
+   W2 B7 K1                 all code        36.82 tok/s
+== done
