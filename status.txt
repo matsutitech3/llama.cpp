@@ -1,10 +1,9 @@
-time    2026-12-28 02:00:18
+time    2026-12-28 02:06:24
 host    login2
 head    6ba9d2a
 pipe    1e11222
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
-    560572 ai-h200-b          oz25-h200gs  R       3:41  2026-12-28T01:56:37 ai-h200-brc-00
 booked job 551660
 booked job 551811
 booked job 551914
