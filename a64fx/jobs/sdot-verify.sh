@@ -187,6 +187,9 @@ set -u
 SRC=${SRC:-$HOME/llama-sdot}; cd $SRC
 B=$SRC/build-sdot; M=${MODEL:-$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf}; [ -s "$M" ] || M=$HOME/models/Qwen4-35B-A3B-Q4_0.gguf; Q40=$HOME/models/Qwen4-35B-A3B-Q4_0.gguf; D=$HOME/models/drafters; MT=$D/ggml-mtp-Qwen4-35B-A3B-Q4_0.gguf
 export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores OMP_WAIT_POLICY=active GGML_SDOT_Q4=1
+# srun takes one SIGINT only as a question for its status: TERM goes on to the tasks, then twice INT, then the step is killed (p058 - p060 sat until the time limit)
+stop_srun() { kill -TERM $1 2>/dev/null; for i in $(seq 60); do kill -0 $1 2>/dev/null || break; sleep 1; done
+  kill -0 $1 2>/dev/null && { kill -INT $1; sleep 0.3; kill -INT $1; sleep 10; }; kill -0 $1 2>/dev/null && kill -KILL $1; wait $1 2>/dev/null; }
 PIN="-t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto"
 BENCH0="$B/bin/llama-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1"
 # non-repacked tensors (token embeddings, f32 router, norms) in RAM instead of Lustre-backed mmap; the PLE table stays lazy (staged)
@@ -2668,7 +2671,7 @@ dsD16)
     curl --noproxy '*' -s -m 400 http://127.0.0.1:18090/v1/chat/completions -H 'Content-Type: application/json' -d "$(python3 -c 'import json,sys; print(json.dumps(dict(messages=[dict(role="user",content=sys.argv[1])],max_tokens=300,temperature=0)))' "$q")" | python3 -c "
 import json,sys; j=json.load(sys.stdin); m=j['choices'][0]['message']; t=j.get('timings',{}); print('== chat: %.0f prompt tok/s, %.1f tok/s, %d tokens' % (t.get('prompt_per_second',0), t.get('predicted_per_second',0), t.get('predicted_n',0))); print('   thinks:', (m.get('reasoning_content') or '')[:300].replace('\n',' ')); print('   answers:', (m.get('content') or '')[:500].replace('\n',' '))"; done
   else echo "== server not ready"; grep -vE "print_info|kv " $D/s.log | tail -n 15 | cut -c1-200 | sed 's/^/   /'; fi
-  kill -INT $P; wait $P 2>/dev/null; grep -h "drafter:" $D/s.log | sed 's/^.*pipeline: /   /'; rm -rf $D ;;
+  stop_srun $P; grep -h "drafter:" $D/s.log | sed 's/^.*pipeline: /   /'; rm -rf $D ;;
 dsD13)
   # DeepSeek V4.1 Flash on 14 nodes with DSpark, one thread pool kept, shared input rows, fused gate + up (p058: 46 tok/s at 2k, 18.9 without
   # drafts, chat 40-53): 2k of text, then chat through llama-server                                                                       ~25 min
@@ -2695,7 +2698,7 @@ dsD13)
     curl --noproxy '*' -s -m 400 http://127.0.0.1:18090/v1/chat/completions -H 'Content-Type: application/json' -d "$(python3 -c 'import json,sys; print(json.dumps(dict(messages=[dict(role="user",content=sys.argv[1])],max_tokens=300,temperature=0)))' "$q")" | python3 -c "
 import json,sys; j=json.load(sys.stdin); m=j['choices'][0]['message']; t=j.get('timings',{}); print('== chat: %.0f prompt tok/s, %.1f tok/s, %d tokens' % (t.get('prompt_per_second',0), t.get('predicted_per_second',0), t.get('predicted_n',0))); print('   thinks:', (m.get('reasoning_content') or '')[:300].replace('\n',' ')); print('   answers:', (m.get('content') or '')[:500].replace('\n',' '))"; done
   else echo "== server not ready"; grep -vE "print_info|kv " $D/s.log | tail -n 15 | cut -c1-200 | sed 's/^/   /'; fi
-  kill -INT $P; wait $P 2>/dev/null; grep -h "drafter:" $D/s.log | sed 's/^.*pipeline: /   /'; rm -rf $D ;;
+  stop_srun $P; grep -h "drafter:" $D/s.log | sed 's/^.*pipeline: /   /'; rm -rf $D ;;
 dsD8)
   # DeepSeek V4.1 Flash on 14 nodes with DSpark, second round (p057: 47.7 tok/s at 2k, 32.0 at 32k; prefill 126 -> 506 with chunks of 256):
   # faster drafter steps, prompt chunks 128 / 256 / 512 at 2k and 32k, then chat through llama-server with drafts                    ~30 min
@@ -2723,7 +2726,7 @@ dsD8)
     curl --noproxy '*' -s -m 400 http://127.0.0.1:18090/v1/chat/completions -H 'Content-Type: application/json' -d "$(python3 -c 'import json,sys; print(json.dumps(dict(messages=[dict(role="user",content=sys.argv[1])],max_tokens=300,temperature=0)))' "$q")" | python3 -c "
 import json,sys; j=json.load(sys.stdin); m=j['choices'][0]['message']; t=j.get('timings',{}); print('== chat: %.0f prompt tok/s, %.1f tok/s, %d tokens' % (t.get('prompt_per_second',0), t.get('predicted_per_second',0), t.get('predicted_n',0))); print('   thinks:', (m.get('reasoning_content') or '')[:300].replace('\n',' ')); print('   answers:', (m.get('content') or '')[:500].replace('\n',' '))"; done
   else echo "== server not ready"; grep -vE "print_info|kv " $D/s.log | tail -n 15 | cut -c1-200 | sed 's/^/   /'; fi
-  kill -INT $P; wait $P 2>/dev/null; grep -h "drafter:" $D/s.log | sed 's/^.*pipeline: /   /'; rm -rf $D ;;
+  stop_srun $P; grep -h "drafter:" $D/s.log | sed 's/^.*pipeline: /   /'; rm -rf $D ;;
 dsD7)
   # DeepSeek V4.1 Flash on 14 nodes with its DSpark block drafter on the last stage (p056 without: 18.7 tok/s, prefill 148 at 2k): several
   # settings in one load (PIPE_ROUNDS drafts:keep:pmin:chunk), one user, 2k of text; the tokens must be the same in every round     ~25 min
@@ -2768,7 +2771,7 @@ dsD6)
     curl --noproxy '*' -s -m 400 http://127.0.0.1:18090/v1/chat/completions -H 'Content-Type: application/json' -d "$(python3 -c 'import json,sys; print(json.dumps(dict(messages=[dict(role="user",content=sys.argv[1])],max_tokens=300,temperature=0)))' "$q")" | python3 -c "
 import json,sys; j=json.load(sys.stdin); m=j['choices'][0]['message']; t=j.get('timings',{}); print('== chat: %.0f prompt tok/s, %.1f tok/s, %d tokens' % (t.get('prompt_per_second',0), t.get('predicted_per_second',0), t.get('predicted_n',0))); print('   thinks:', (m.get('reasoning_content') or '')[:300].replace('\n',' ')); print('   answers:', (m.get('content') or '')[:500].replace('\n',' '))"; done
   else echo "== server not ready"; grep -vE "print_info|kv " $D/s.log | tail -n 15 | cut -c1-200 | sed 's/^/   /'; fi
-  kill -INT $P; wait $P 2>/dev/null; rm -rf $D ;;
+  stop_srun $P; rm -rf $D ;;
 dsD15)
   # DeepSeek V4.1 Flash, 6 layers on two nodes (s010: 8.0-8.2 ms per step): prefetch into the next tile / expert (GGML_SDOT_PFX; int8 tiles: both lines of a
   # block, before only the first), the next matrix at a node's end (GGML_NEXT_PF), two rounds, then the profile with both                       ~25 min
@@ -2997,7 +3000,7 @@ dsD1)
     curl --noproxy '*' -s -m 400 http://127.0.0.1:18090/v1/chat/completions -H 'Content-Type: application/json' -d "$(python3 -c 'import json,sys; print(json.dumps(dict(messages=[dict(role="user",content=sys.argv[1])],max_tokens=300,temperature=0)))' "$q")" | python3 -c "
 import json,sys; j=json.load(sys.stdin); m=j['choices'][0]['message']; t=j.get('timings',{}); print('== chat: %.0f prompt tok/s, %.1f tok/s, %d tokens' % (t.get('prompt_per_second',0), t.get('predicted_per_second',0), t.get('predicted_n',0))); print('   thinks:', (m.get('reasoning_content') or '')[:300].replace('\n',' ')); print('   answers:', (m.get('content') or '')[:500].replace('\n',' '))"; done
   else echo "== server not ready"; grep -vE "print_info|kv " $D/s.log | tail -n 15 | cut -c1-200 | sed 's/^/   /'; fi
-  kill -INT $P; wait $P 2>/dev/null; rm -rf $D ;;
+  stop_srun $P; rm -rf $D ;;
 dsM5)
   # Mistral 5 Nano: LI-GEMM indexer and split RMS_NORM, new / old / new at 32k (p053: 820 / 34.2 tok/s), 64k, MTP head at 32k    ~20 min
   MM=$HOME/models/nemochonk/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; MH=$HOME/models/nemochonk/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf
@@ -3099,7 +3102,7 @@ dsM1)
     curl --noproxy '*' -s -m 400 http://127.0.0.1:18090/v1/chat/completions -H 'Content-Type: application/json' -d "$(python3 -c 'import json,sys; print(json.dumps(dict(messages=[dict(role="user",content=sys.argv[1])],max_tokens=300,temperature=0)))' "$q")" | python3 -c "
 import json,sys; j=json.load(sys.stdin); m=j['choices'][0]['message']; t=j.get('timings',{}); print('== chat: %.0f prompt tok/s, %.1f tok/s, %d tokens' % (t.get('prompt_per_second',0), t.get('predicted_per_second',0), t.get('predicted_n',0))); print('   thinks:', (m.get('reasoning_content') or '')[:400]); print('   says:', (m.get('content') or '')[:700])"; done
   else echo "== server not ready"; grep -vE "print_info|kv " $D/s.log | tail -n 15 | cut -c1-200 | sed 's/^/   /'; fi
-  kill -INT $P; wait $P 2>/dev/null; rm -rf $D ;;
+  stop_srun $P; rm -rf $D ;;
 dsP5j)
   # 64k decode is slow in some runs only: without drafts 47 (p047) against 66-69 tok/s, with the MTP head 13 (p049) against 106. Every step of
   # every stage is logged, three runs each: one long stall or slow throughout, on which node; page faults, memory                      ~25 min
