@@ -1,15 +1,15 @@
-time    2026-12-27 21:42:55
+time    2026-12-27 21:49:01
 host    login2
 head    1ae7bcb
 pipe    d140114
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
     558376      b300             oz25-b28 PD       0:00  2026-12-28T00:01:00 (BeginTime)
-    559982     fx700          sdot-verify  R       3:08  2026-12-27T21:39:47 fx05
-    559983     fx700          sdot-verify  R       3:08  2026-12-27T21:39:47 fx06
-    559984     fx700          sdot-verify  R       3:08  2026-12-27T21:39:47 fx07
-    559985     fx700          sdot-verify  R       3:08  2026-12-27T21:39:47 fx08
-    559877     fx700          pipe-verify  R      42:25  2026-12-27T21:00:30 fx[10-13]
+    559982     fx700          sdot-verify  R       9:14  2026-12-27T21:39:47 fx05
+    559983     fx700          sdot-verify  R       9:14  2026-12-27T21:39:47 fx06
+    559984     fx700          sdot-verify  R       9:14  2026-12-27T21:39:47 fx07
+    559985     fx700          sdot-verify  R       9:14  2026-12-27T21:39:47 fx08
+    559877     fx700          pipe-verify  R      48:31  2026-12-27T21:00:30 fx[10-13]
 booked job 551660
 booked job 551811
 booked job 551914
