@@ -1,0 +1,62 @@
+== node fx08.cloud.r-ccs.riken.jp part mgU commit 1ae7bcb71 plan: p061 numbers
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx08-root xfs, free 330G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_23:42:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_20:54:34 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1288618 s ago)
+== stage: untimed load took 44 s
+   target Qwen4-35B-A3B-Q4_G64.gguf, drafter ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf
+   target Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf, drafter dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf
+   LEN no-drafts     code  prompt    652 tokens   237.7 tok/s, first token after    2.74 s | decode  256 tokens  36.02 tok/s
+   LEN no-drafts     code  prompt   2188 tokens   250.6 tok/s, first token after    8.73 s | decode  256 tokens  33.79 tok/s
+   LEN no-drafts     code  prompt   4236 tokens   237.8 tok/s, first token after   17.82 s | decode  256 tokens  33.11 tok/s
+   LEN no-drafts     code  prompt   8331 tokens   224.2 tok/s, first token after   37.16 s | decode  256 tokens  31.83 tok/s
+   LEN no-drafts     code  prompt  16524 tokens   203.0 tok/s, first token after   81.39 s | decode  256 tokens  29.54 tok/s
+   LEN no-drafts     code  prompt  32908 tokens   157.7 tok/s, first token after  208.68 s | decode  256 tokens  25.99 tok/s
+   LEN no-drafts     edit  prompt   2188 tokens   250.0 tok/s, first token after    8.75 s | decode  256 tokens  33.78 tok/s
+   LEN no-drafts     edit  prompt   8332 tokens   224.3 tok/s, first token after   37.15 s | decode  256 tokens  31.80 tok/s
+   LEN no-drafts     edit  prompt  32908 tokens   157.7 tok/s, first token after  208.72 s | decode  256 tokens  26.00 tok/s
+   LEN no-drafts     prose prompt   2188 tokens   249.9 tok/s, first token after    8.76 s | decode  256 tokens  33.80 tok/s
+   LEN no-drafts     prose prompt   8332 tokens   224.2 tok/s, first token after   37.17 s | decode  256 tokens  31.82 tok/s
+   LEN no-drafts     prose prompt  32908 tokens   157.7 tok/s, first token after  208.62 s | decode  256 tokens  25.98 tok/s
+   LEN rule-11       code  prompt    652 tokens   235.1 tok/s, first token after    2.77 s | decode  256 tokens  39.86 tok/s | 330 drafted, 48% accepted
+   LEN rule-11       code  prompt   2188 tokens   247.6 tok/s, first token after    8.84 s | decode  256 tokens  37.31 tok/s | 316 drafted, 52% accepted
+   LEN rule-11       code  prompt   4236 tokens   235.0 tok/s, first token after   18.03 s | decode  256 tokens  29.17 tok/s | 267 drafted, 42% accepted
+   LEN rule-11       code  prompt   8331 tokens   140.1 tok/s, first token after   59.46 s | decode  256 tokens  34.74 tok/s | 332 drafted, 52% accepted
+   LEN rule-11       code  prompt  16524 tokens   201.0 tok/s, first token after   82.20 s | decode  256 tokens  26.43 tok/s | 113 drafted, 42% accepted
+   LEN rule-11       code  prompt  32908 tokens   156.5 tok/s, first token after  210.32 s | decode  256 tokens  23.87 tok/s | 111 drafted, 44% accepted
+   LEN rule-11       edit  prompt   2188 tokens   246.1 tok/s, first token after    8.89 s | decode  256 tokens  55.54 tok/s | 274 drafted, 72% accepted
+   LEN rule-11       edit  prompt   8332 tokens   221.6 tok/s, first token after   37.60 s | decode  256 tokens  58.70 tok/s | 268 drafted, 79% accepted
+   LEN rule-11       edit  prompt  32908 tokens   156.4 tok/s, first token after  210.36 s | decode  256 tokens  35.90 tok/s | 277 drafted, 70% accepted
+   LEN rule-11       prose prompt   2188 tokens   246.2 tok/s, first token after    8.89 s | decode  256 tokens  33.11 tok/s | 345 drafted, 43% accepted
+   LEN rule-11       prose prompt   8332 tokens   221.7 tok/s, first token after   37.58 s | decode  256 tokens  29.18 tok/s | 396 drafted, 39% accepted
+   LEN rule-11       prose prompt  32908 tokens   156.4 tok/s, first token after  210.35 s | decode  256 tokens  23.81 tok/s | 115 drafted, 41% accepted
+      92 rounds with a draft (3.6 tokens each), 3 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 31.7 ms, drafter 13.4 ms, verify 61.8 ms for 4, 73.6 for 7
+      90 rounds with a draft (3.5 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 33.4 ms, drafter 15.6 ms, verify 68.4 ms for 4, 77.5 for 7
+      98 rounds with a draft (2.7 tokens each), 39 without, 4 silent guesses, stopped 1 times, started again 1 times; plain round 33.0 ms, drafter 16.4 ms, verify 72.7 ms for 4, 79.3 for 7
+      84 rounds with a draft (4.0 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 35.4 ms, drafter 16.3 ms, verify 77.1 ms for 4, 83.7 for 7
+      50 rounds with a draft (2.3 tokens each), 153 without, 4 silent guesses, stopped 1 times, started again 0 times; plain round 35.1 ms, drafter 16.5 ms, verify 81.7 ms for 4, 85.7 for 7
+      40 rounds with a draft (2.8 tokens each), 161 without, 4 silent guesses, stopped 1 times, started again 0 times; plain round 40.1 ms, drafter 16.4 ms, verify 90.1 ms for 4, 93.3 for 7
+      58 rounds with a draft (4.7 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 33.9 ms, drafter 15.6 ms, verify 87.9 ms for 4, 89.1 for 7
+      44 rounds with a draft (6.1 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 33.9 ms, drafter 16.4 ms, verify 87.9 ms for 4, 89.6 for 7
+      59 rounds with a draft (4.7 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 41.6 ms, drafter 16.4 ms, verify 91.6 ms for 4, 97.5 for 7
+      107 rounds with a draft (3.2 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 33.0 ms, drafter 15.6 ms, verify 85.9 ms for 4, 92.1 for 7
+      101 rounds with a draft (3.9 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 34.7 ms, drafter 16.3 ms, verify 86.2 ms for 4, 92.7 for 7
+   LEN always-7      code  prompt    652 tokens   236.1 tok/s, first token after    2.76 s | decode  256 tokens  46.18 tok/s | 497 drafted, 37% accepted
+   LEN always-7      code  prompt   2188 tokens   247.5 tok/s, first token after    8.84 s | decode  256 tokens  36.43 tok/s | 548 drafted, 32% accepted
+   LEN always-7      code  prompt   4236 tokens   235.0 tok/s, first token after   18.03 s | decode  256 tokens  30.69 tok/s | 606 drafted, 28% accepted
+   LEN always-7      code  prompt   8331 tokens   221.8 tok/s, first token after   37.56 s | decode  256 tokens  28.82 tok/s | 602 drafted, 28% accepted
+   LEN always-7      code  prompt  16524 tokens   201.1 tok/s, first token after   82.17 s | decode  256 tokens  20.05 tok/s | 770 drafted, 19% accepted
+   LEN always-7      code  prompt  32908 tokens   156.5 tok/s, first token after  210.32 s | decode  256 tokens  23.91 tok/s | 527 drafted, 34% accepted
+   LEN always-7      edit  prompt   2188 tokens   246.4 tok/s, first token after    8.88 s | decode  256 tokens  56.96 tok/s | 348 drafted, 59% accepted
+   LEN always-7      edit  prompt   8332 tokens   221.8 tok/s, first token after   37.57 s | decode  256 tokens  59.03 tok/s | 294 drafted, 72% accepted
+   LEN always-7      edit  prompt  32908 tokens   156.5 tok/s, first token after  210.30 s | decode  256 tokens  38.39 tok/s | 320 drafted, 65% accepted
+   LEN always-7      prose prompt   2188 tokens   246.4 tok/s, first token after    8.88 s | decode  256 tokens  33.24 tok/s | 584 drafted, 29% accepted
+   LEN always-7      prose prompt   8332 tokens   221.8 tok/s, first token after   37.56 s | decode  256 tokens  25.84 tok/s | 670 drafted, 24% accepted
+   LEN always-7      prose prompt  32908 tokens   156.5 tok/s, first token after  210.32 s | decode  256 tokens  17.57 tok/s | 717 drafted, 21% accepted
+##### build log tail (559981)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+1ae7bcb71 plan: p061 numbers
+== build done
