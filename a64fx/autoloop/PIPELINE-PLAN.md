@@ -543,3 +543,20 @@ already arrive at the memory's speed, so earlier requests cannot help, and long 
 31.1 / 66.9, up to 11 lower on code and prose. Edit accepted 66% (q168: 74%, another text). Drafts lose on prose.
 **q174 mgM** queued: weights cut along K so that they stay in L1 (GGML_SDOT_PK_KC, now also in the fused gate + up step), prefetch variants, batches of 2048. **p060 dsD16**: DeepSeek on 14
 nodes with everything since p059.
+
+**Adaptive drafts** (asked for by the user, after the switch of the Snapdragon port): common/speculative-adapt.h. Drafts stop once they have cost the time of 3 plain tokens; while off, two
+silent guesses (one drafter pass each) every 24 tokens are compared with the text, and drafts start again when these and the measured times say that they pay. New here: each draft is cut
+where the drafter's own confidence (calibrated against what is accepted) says another token costs more to verify than it brings. LLAMA_SPEC_ADAPT=0 always, 1 switch, 2 switch + cut (default).
+Simulated only so far. **q175 mgN**: Muse, six prompts, and the context cache with drafts.
+**Context cache with drafts**, two faults fixed: the drafter's state was restored a second time from an empty buffer after an SSD restore, and the SSD files did not say which drafter had
+written them (now a content sample of its file; files without drafts stay valid). Tiny model: same text with every setting, 95 of 95 drafts accepted after RAM, SSD and restart.
+
+**q174 qwE** (Qwen4, GGML_SDOT_PK_G256=0 / 1): 512 tokens 679.6, 678.1 / 674.3, 678.2 tok/s, 4096 746.2, 744.0 / 744.3, 745.3; KL divergence 0, same perplexity: its weights have no common
+scale over 256, the kernel is not used. GGML_SDOT_PK_G256 is on by default now (Muse +9-15%).
+
+**q174 mgM** (Muse prefill, 2048 tokens, two rounds, tok/s): default 231.0 / 232.2; weights cut along K at 16 143.6 / 143.0, 32 178.1 / 180.2, 48 189.7 / 191.2, 64 198.3 / 200.0, 104 215.0 /
+214.9: every cut loses, so weights that come from L2 are not what holds the kernel back (gate + up 40.0 ms per call uncut, 58.3 cut at 32). **GGML_SDOT_PK_PF=0 (no prefetch of the
+activation records) 257.2 / 256.7, +11%**; 3: 233.4 / 231.3, 5: 231.7 / 229.8. Batches at 4096 tokens: 512 225.2, 1024 219.9, 2048 220.4. The record prefetch is off by default now with the
+kernel of one float step per 256 weights. **q176 mgO**: all lengths, small batches, Qwen4.
+**p060 dsD16** (DeepSeek, 14 nodes, everything since p059): with drafts 52.8 / 52.8 tok/s (50.1), first round 48.9, without 22.0 / 22.0 (20.3 / 20.9), tokens identical in all rounds; chat 44.2 / 59.3 /
+43.1 / 45.5 (48.2 / 57.5 / 41.7 / 42.3), 6k read at 796 tok/s. p058 - p060 never ended by themselves: srun ignores one SIGINT, 14 nodes sat until the time limit. Fixed (stop_srun).

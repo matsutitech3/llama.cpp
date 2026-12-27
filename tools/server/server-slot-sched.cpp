@@ -1290,7 +1290,8 @@ bool server_prompt_cache::load(server_prompt & prompt, const server_tokens & tok
             return true;
         }
 
-        if (it_best->on_disk()) {
+        const bool restored_from_disk = it_best->on_disk();
+        if (restored_from_disk) {
             it_best->settle();
             // map the file read-only and restore from the mapping (no second copy in RAM; the page cache can drop it after)
             const int fd = open(it_best->disk_path.c_str(), O_RDONLY);
@@ -1371,7 +1372,7 @@ bool server_prompt_cache::load(server_prompt & prompt, const server_tokens & tok
             forget(*it_best);   // the entry goes, its content is in the slot now
         }
 
-        {
+        if (!restored_from_disk) {   // an entry on SSD has restored the draft state above, its buffer here is empty
             const auto & data = it_best->data.drft;
 
             if (ctx_dft) {

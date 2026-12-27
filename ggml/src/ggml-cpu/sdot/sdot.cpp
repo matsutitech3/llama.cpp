@@ -1563,6 +1563,7 @@ static kp_fn kp_get(int rt, int tk) {
 }
 // up to 24 tokens the weights are streamed for one or two token groups only: also prefetch them into L2 (q167: 8 tokens 60.8 -> 57.6 ms,
 // 16: 109 -> 105; long prompts are better off without, dsTN)
+static inline bool pk_pf_set() { static const bool v = getenv("GGML_SDOT_PK_PF") != nullptr; return v; }
 static inline int pk_pf_t(int64_t T) { static const bool set = getenv("GGML_SDOT_PK_PF") != nullptr; return !set && T <= 24 ? pk_pf(false) | 4 : pk_pf(false); }
 static inline kp_fn kp_get_md(int md, int rt, int tk) {
     switch (md) { case 1: return kp_get<1>(rt, tk); case 2: return kp_get<2>(rt, tk); case 3: return kp_get<3>(rt, tk); case 4: return kp_get<4>(rt, tk); default: return kp_get<0>(rt, tk); }
@@ -1761,7 +1762,7 @@ static inline void quant_rec_g256(const float * x, uint8_t * r, size_t bst) {
     memcpy(r + 6 * bst + 44, &all, 4);
 }
 // does a q4_g64 matrix have one scale and one minimum per 256 weights everywhere? Every scale is compared once, the answer kept per tensor (address + sampled hash)
-static bool pk_g256_on() { static const bool v = getenv("GGML_SDOT_PK_G256") && atoi(getenv("GGML_SDOT_PK_G256")) != 0; return v; }
+static bool pk_g256_on() { static const bool v = !(getenv("GGML_SDOT_PK_G256") && atoi(getenv("GGML_SDOT_PK_G256")) == 0); return v; }
 static bool pk_same256(const ggml_tensor * t) {
     const int64_t nb = t->ne[0] / 32, N = (t->ne[1] + 15) / 16;
     if (!pk_g256_on() || t->type != GGML_TYPE_Q4_G64 || nb % 8) return false;
@@ -2718,7 +2719,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const int64_t k0 = ng * ti / sp, k1 = ng * (ti + 1) / sp;
         const uint16_t * ws = (const uint16_t *) ((const uint8_t *) src0->data + (size_t) sdot_wtiles(src0) * nb * 256);
         const uint8_t * wq = wq8 ? wq8 : (const uint8_t *) src0->data;
-        const int md = (g64 ? 2 : 0) + (wq8 ? 1 : 0), pf = pk_pf_t(T), tail = (int) (M & 15);
+        const int md = (g64 ? 2 : 0) + (wq8 ? 1 : 0), pf = pk_pf_t(T) & (g256 && !pk_pf_set() ? ~1 : ~0), tail = (int) (M & 15);   // g256: the record prefetch costs 11% (q174)
         // up (fused): its own weights, packed or pre-unpacked (md may differ from the gate's if only one copy was built)
         const uint16_t * wsu = up ? (const uint16_t *) ((const uint8_t *) up->src[0]->data + (size_t) N * nb * 256) : nullptr;
         const uint8_t * wqu = up ? (wq8u ? wq8u : (const uint8_t *) up->src[0]->data) : nullptr;

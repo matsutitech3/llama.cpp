@@ -1867,8 +1867,31 @@ private:
 
             prompt_cache = std::make_unique<server_prompt_cache>(params_base.cache_ram_mib, n_ctx);
             // a64fx fork: the persistent SSD tier needs the model / KV layout to tell which files it can use
+            // and which drafter wrote the draft state: another one could not use it
+            std::string tag = server_stages::tag();
+            if (ctx_dft) {
+                const llama_model * md = llama_get_model(ctx_dft);
+                char desc[256] = {0};
+                llama_model_desc(md, desc, sizeof(desc));
+                tag += std::string("|draft|") + desc + "|" + std::to_string(llama_model_size(md)) + "|" + std::to_string(llama_model_n_params(md)) + "|" + std::to_string(llama_model_n_layer(md)) +
+                      "|" + std::to_string(llama_state_seq_compat_id(ctx_dft));
+                // two drafters of one shape differ only in their weights: 32 samples of the file
+                uint64_t h = 1469598103934665603ull;
+                if (FILE * f = fopen(params_base.speculative.draft.mparams.path.c_str(), "rb")) {
+                    std::vector<uint8_t> b(4096);
+                    fseeko(f, 0, SEEK_END);
+                    const int64_t len = ftello(f);
+                    for (int i = 0; i < 32; i++) {
+                        fseeko(f, (off_t) (std::max<int64_t>(0, len - (int64_t) b.size()) / 31 * i), SEEK_SET);
+                        const size_t n = fread(b.data(), 1, b.size(), f);
+                        for (size_t k = 0; k < n; k++) { h = (h ^ b[k]) * 1099511628211ull; }
+                    }
+                    fclose(f);
+                }
+                tag += "|" + std::to_string(h);
+            }
             if (server_stages::enabled()) server_prompt_cache::id_of = llama_pipe_state_id;   // before the files are read
-            prompt_cache->disk_open(model_tgt, params_base.cache_type_k, params_base.cache_type_v, params_base.kv_unified, ctx_dft != nullptr, server_stages::tag());
+            prompt_cache->disk_open(model_tgt, params_base.cache_type_k, params_base.cache_type_v, params_base.kv_unified, ctx_dft != nullptr, tag);
             if (server_stages::enabled()) {
                 prompt_cache->on_drop = [](uint64_t id) { server_stages::drop_state(id); };
                 prompt_cache->direct_always = true;

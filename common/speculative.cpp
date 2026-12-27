@@ -1,4 +1,5 @@
 #include "speculative.h"
+#include "speculative-adapt.h"
 
 #include "common.h"
 #include "ggml.h"
@@ -182,6 +183,18 @@ struct common_speculative_impl {
 
     uint32_t n_seq;
     int32_t n_max; // maximum draft length after implementation-specific limits
+
+    bool is_model() const {   // drafts with a model (its guesses cost time but leave no trace), not from n-grams
+        switch (type) {
+            case COMMON_SPECULATIVE_TYPE_NONE:
+            case COMMON_SPECULATIVE_TYPE_NGRAM_SIMPLE:
+            case COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K:
+            case COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K4V:
+            case COMMON_SPECULATIVE_TYPE_NGRAM_MOD:
+            case COMMON_SPECULATIVE_TYPE_NGRAM_CACHE: return false;
+            default: return true;
+        }
+    }
 
     size_t n_call_begin  = 0; // number of times this implementation was called for refresh.
     size_t n_call_draft  = 0; // number of times this implementation was called for generation.
@@ -1798,7 +1811,7 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
 
                 predecessor = (int32_t) std::distance(scores,
                         std::max_element(scores, scores + top_k));
-                if (params.p_min > 0.0f || sample) {
+                if (params.p_min > 0.0f || sample || dp.conf) {
                     // softmax(scores / temp) at the argmax, i.e. 1 / sum(exp((s_k - s_max) / temp))
                     probs.resize(top_k);
                     float sum = 0.0f;
@@ -1836,6 +1849,9 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
                     for (int32_t k = 0; k < top_k; ++k) {
                         q.push_back({ (llama_token) row[k], scores[k], probs[k] });
                     }
+                }
+                if (dp.conf) {
+                    dp.conf->push_back(probs[predecessor]);
                 }
                 result.push_back((llama_token) row[predecessor]);
             }
@@ -2943,44 +2959,6 @@ struct common_speculative_impl_ngram_cache : public common_speculative_impl {
     }
 };
 
-// Drafts only while they pay (one sequence at a time): the time of a round with a draft against the tokens it yields, measured on the
-// running text, compared with rounds without one. When drafts are slower they pause, and a few are tried again after a while.
-// LLAMA_SPEC_ADAPT=0: always draft. Which tokens are generated does not depend on it beyond the rounding of batched passes.
-struct common_speculative_adapt {
-    static constexpr int N_PLAIN = 3;    // rounds without a draft that are timed (the first one is not counted)
-    static constexpr int N_TRY   = 8;    // rounds with a draft before the first comparison
-    static constexpr int N_PAUSE = 32;   // tokens without drafts after a failed comparison, doubled up to 128
-
-    int     state = 0;        // 0: timing plain rounds, 1: drafting, 2: paused
-    int     n = 0;            // rounds in this state
-    int     pause = N_PAUSE;
-    int64_t t_last = 0;       // start of the last round
-    bool    drafted = false;  // the last round had a draft
-    int     n_acc = 0;        // its accepted tokens
-    double  plain_us = 0.0;   // per token without drafts
-    double  sum_us = 0.0, sum_tok = 0.0;   // rounds with a draft, decaying
-
-    void begin() { t_last = 0; state = plain_us > 0.0 ? 1 : 0; n = 0; pause = N_PAUSE; sum_us = sum_tok = 0.0; }
-
-    // a new round starts; returns whether it may draft
-    bool round(int64_t now) {
-        if (t_last > 0) {
-            const double us = (double) (now - t_last);
-            if (drafted) {
-                sum_us = 0.9 * sum_us + us; sum_tok = 0.9 * sum_tok + 1.0 + n_acc;
-            } else if (n > 1 || plain_us > 0.0) {
-                plain_us = plain_us > 0.0 ? 0.9 * plain_us + 0.1 * std::min(us, 3.0 * plain_us) : us;
-            }
-        }
-        if (state == 0 && n >= N_PLAIN) { state = 1; n = 0; }
-        else if (state == 1 && n >= N_TRY && plain_us > 0.0 && sum_us > plain_us * sum_tok) { state = 2; n = 0; }
-        else if (state == 2 && n >= pause) { state = 1; n = 0; pause = std::min(2 * pause, 128); sum_us = sum_tok = 0.0; }
-        else if (state == 1 && n >= 4 * N_TRY) { pause = N_PAUSE; }
-        n++; t_last = now; n_acc = 0; drafted = state == 1;
-        return drafted;
-    }
-};
-
 struct common_speculative {
     common_speculative_draft_params_vec dparams;
 
@@ -2993,6 +2971,17 @@ struct common_speculative {
     std::vector<double> synth_probs;
 
     std::vector<common_speculative_adapt> adapt = {};   // per sequence
+    std::vector<float> conf = {};                       // the drafter's probability of each token of the draft
+
+    int n_max_all() const {
+        int n = 0;
+        for (const auto & impl : impls) {
+            if (impl->is_model()) {
+                n = std::max(n, impl->n_max);
+            }
+        }
+        return n;
+    }
 };
 
 static common_ngram_map get_common_ngram_map(
@@ -3650,6 +3639,12 @@ void common_speculative_begin(common_speculative * spec, llama_seq_id seq_id, co
     }
 
     if (seq_id >= 0 && seq_id < (llama_seq_id) spec->adapt.size()) {
+        const auto & a = spec->adapt[seq_id];
+        if (a.r_draft + a.r_guess > 0) {
+            LOG_INF("%s: drafts in the last request: %d rounds with a draft (%.1f tokens each), %d without, %d silent guesses, stopped %d times, started again %d times; "
+                    "plain round %.1f ms, drafter %.1f ms, verify %.1f ms + %.2f per token\n", __func__, a.r_draft, (double) a.t_draft / std::max(1, a.r_draft), a.r_plain, a.r_guess,
+                    a.n_off, a.n_on, a.plain_us / 1000, a.draft_us / 1000, a.verify_us(0) / 1000, a.slope() / 1000);
+        }
         spec->adapt[seq_id].begin();
     }
 
@@ -3681,6 +3676,10 @@ void common_speculative_draft(common_speculative * spec) {
 
     auto & dparams = spec->dparams;
 
+    int     i_adapt = -1;   // the sequence whose drafts are adapted
+    bool    cut     = false;
+    int64_t t_adapt = 0;
+
     {
         int n_drafting = 0;
 
@@ -3697,14 +3696,44 @@ void common_speculative_draft(common_speculative * spec) {
         }
 
         // several sequences share the target's passes: their rounds cannot be timed one by one, they always draft
-        static const bool adapt_on = [] { const char * e = getenv("LLAMA_SPEC_ADAPT"); return !e || atoi(e) != 0; }();
+        // LLAMA_SPEC_ADAPT=0: always a full draft, 1: drafts stop while they do not pay, 2 (default): and are cut where they stop paying
+        static const int adapt_on = [] { const char * e = getenv("LLAMA_SPEC_ADAPT"); return e ? atoi(e) : 2; }();
         if (adapt_on && n_drafting == 1 && spec->synth_probs.empty()) {
             spec->adapt.resize(dparams.size());
             for (size_t i = 0; i < dparams.size(); ++i) {
-                if (dparams[i].drafting && !spec->adapt[i].round(ggml_time_us())) {
-                    dparams[i].drafting = false;
+                auto & dp = dparams[i];
+                if (!dp.drafting) {
+                    continue;
+                }
+                auto & ad = spec->adapt[i];
+                const auto act = ad.round(ggml_time_us(), dp.id_last, spec->n_max_all());
+                if (act == common_speculative_adapt::PLAIN) {
+                    dp.drafting = false;
                     return;
                 }
+                if (act == common_speculative_adapt::GUESS) {
+                    // into a buffer of its own: the caller sees a round without a draft and drops the cells of the block as always
+                    llama_tokens g;
+                    auto * result = dp.result; auto * result_q = dp.result_q;
+                    dp.result = &g; dp.result_q = nullptr;
+                    const int64_t t0 = ggml_time_us();
+                    for (auto & impl : spec->impls) {
+                        if (impl->is_model()) {
+                            impl->draft(dparams);
+                            if (!g.empty()) {
+                                break;
+                            }
+                        }
+                    }
+                    ad.guessed(ggml_time_us() - t0, g);
+                    dp.result = result; dp.result_q = result_q; dp.drafting = false;
+                    return;
+                }
+                spec->conf.clear();
+                dp.conf = &spec->conf;
+                i_adapt = (int) i;
+                cut = adapt_on >= 2;
+                t_adapt = ggml_time_us();
             }
         }
     }
@@ -3764,6 +3793,19 @@ void common_speculative_draft(common_speculative * spec) {
         if (n_drafting == 0) {
             break;
         }
+    }
+
+    if (i_adapt >= 0) {
+        auto & dp = dparams[i_adapt];
+        const int n = (int) dp.result->size();
+        const int k = spec->adapt[i_adapt].drafted(ggml_time_us() - t_adapt, n, spec->conf, cut);
+        if (k < n) {
+            dp.result->resize(k);
+            if (dp.result_q && !dp.result_q->empty()) {
+                dp.result_q->resize(k);
+            }
+        }
+        dp.conf = nullptr;
     }
 
     // these sequences failed to generate a draft
