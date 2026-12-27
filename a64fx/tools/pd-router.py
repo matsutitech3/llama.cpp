@@ -5,6 +5,11 @@
 #   PD_KEY: the --api-key of both servers, also asked of clients. PD_MIN: new tokens from which a prompt goes to P (1024). PD_SEND: the state-send program (PIPE_LINK=tcp: without InfiniBand).
 # A chat or completion whose new part (what no slot of D holds yet) is short goes straight to D, to the slot that knows most of it. A long one is read by P up to its last token, the state moves to a
 # free slot of D, and D gets the request as the client sent it. If anything on that way fails, D reads the prompt itself.
+# Many users: P reads as many prompts at once as it has slots. The slots of a server share its context (--kv-unified), so a request waits, first come first served, until its prompt and its longest answer
+# (max_tokens, 4096 if the client names none) fit beside the running ones; idle conversations are dropped for it, the one unused for longest first.
+# With LLAMA_SLOT_CACHE=1 and LLAMA_CACHE_DISK on D, dropped conversations go to D's SSD and come back from there: PD_CACHE_GB (0: none) is a little less than LLAMA_CACHE_DISK_MIB, PD_KB the size of
+# a token's state in kB (30: Qwen4). P has its own SSD cache in the same way and needs nothing here.
+# PD_REMOTE=1: P is a pipeline whose stages all send their files themselves (PD_SEND, PD_TO there), so the router can run on a node of its own. GET /pd-stats: how busy P and D are.
 import json, os, socketserver, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 addr, P, D, d_host, d_port, DIR = sys.argv[1:7]
@@ -23,21 +28,48 @@ def common(a, b):
         if a[lo:m] == b[lo:m]: lo = m
         else: hi = m
     return lo
+class meter:   # how many at a time: seconds with at least one, and their sum over time
+    def __init__(m): m.n, m.t, m.busy, m.sum, m.l = 0, time.time(), 0.0, 0.0, threading.Lock()
+    def add(m, d):
+        with m.l: t = time.time(); m.busy += (t - m.t) * (m.n > 0); m.sum += (t - m.t) * m.n; m.t = t; m.n += d
+    def get(m): m.add(0); return { "now": m.n, "busy_s": m.busy, "sum_s": m.sum }
+M = { k: meter() for k in ("p_wait", "p_read", "d_wait", "d_run") }
 class slot:
-    def __init__(s, i): s.i, s.ids, s.n_gen, s.busy, s.used = i, [], 0, False, 0.0
-    def missing(s, ids):   # tokens of ids that the slot does not hold; its last answer is known by its length only
-        c = common(s.ids, ids); return max(0, len(ids) - c - (s.n_gen if c == len(s.ids) else 0))
-slots, cv, reading = [], threading.Condition(), threading.Lock()   # reading: one prompt at a time on P
-def take(ids, any_slot):   # the free slot that misses least; any_slot: the state comes from P, so the one unused for longest, but never a better known conversation's
-    with cv:
-        while True:
-            free = [s for s in slots if not s.busy]
-            if free: break
-            cv.wait()
-        s = min(free, key=lambda s: (s.missing(ids) if common(s.ids, ids) > 64 else len(ids), s.used)) if not any_slot else min(free, key=lambda s: (common(s.ids, ids) < len(s.ids) // 2, s.used))
-        s.busy = True; return s
-def give(s):
-    with cv: s.busy = False; s.used = time.time(); cv.notify_all()
+    def __init__(s, i): s.i, s.ids, s.n_gen, s.busy, s.used, s.need = i, [], 0, False, 0.0, 0
+    def cost(s, ids): return cost(s.ids, s.n_gen, ids)
+def cost(have, n_gen, ids):   # tokens to read for ids if a conversation with the prompt `have` and an answer of n_gen tokens is there. It has to go on from its prompt's end at least: Qwen4's state cannot
+    return max(1, len(ids) - len(have) - n_gen) if have and len(have) <= len(ids) and ids[:len(have)] == have else len(ids)   # be taken back further
+class pool:
+    def __init__(p, url):
+        j = ask(url + "/props"); p.url, p.cap = url, int(os.environ.get("PD_POOL", 0)) or j["default_generation_settings"]["n_ctx"]
+        p.slots = [slot(i) for i in range(j["total_slots"])]; p.cv = threading.Condition(); p.line = []; p.disk = []; p.hits = p.kept = 0; p.gb = float(os.environ.get("PD_CACHE_GB", 0)) if url == D else 0
+    def take(p, ids, need, moved=False):   # moved: the state comes from P, so no slot is better than another, but a conversation of others is spared as long as there is a slot without one
+        me = object(); need = min(need, p.cap)
+        with p.cv:
+            p.line.append(me)
+            while p.line[0] is not me or all(s.busy for s in p.slots) or sum(s.need for s in p.slots if s.busy) + need > p.cap: p.cv.wait()
+            free = [s for s in p.slots if not s.busy]
+            s = min(free, key=(lambda s: (len(s.ids) > 0, s.used)) if moved else (lambda s: (s.cost(ids), len(s.ids) > 0, s.used)))
+            s.busy, s.need = True, need; out = []
+            if s.ids and s.cost(ids) == len(ids): p.keep(s)
+            if not moved and p.on_disk(ids) < min(MIN, s.cost(ids)): p.hits += 1
+            room = p.cap - sum(x.need for x in p.slots if x.busy); idle = sorted((x for x in p.slots if not x.busy and x.ids), key=lambda x: x.used)
+            while idle and sum(len(x.ids) + x.n_gen for x in idle) > room: x = idle.pop(0); p.keep(x); x.busy, x.need, x.ids, x.n_gen = True, 0, [], 0; out.append(x)
+            p.line.pop(0); p.cv.notify_all()
+        for x in out:
+            try: ask(p.url + "/slots/%d?action=erase" % x.i, {})
+            finally: p.give(x)
+        return s
+    def keep(p, s):   # the slot's conversation goes to the SSD
+        if p.gb and s.ids:
+            p.disk = [e for e in p.disk if cost(e[0], 0, s.ids) == len(s.ids)] + [(s.ids, s.n_gen)]; p.kept += 1
+            while sum(len(a) + n for a, n in p.disk) * float(os.environ.get("PD_KB", 30)) / 1e6 > p.gb: p.disk.pop(0)
+    def on_disk(p, ids): return min([cost(a, n, ids) for a, n in p.disk] or [len(ids)])
+    def give(p, s):
+        with p.cv: s.busy, s.need, s.used = False, 0, time.time(); p.cv.notify_all()
+    def new(p, ids):
+        with p.cv: return min(p.on_disk(ids), min(x.cost(ids) for x in p.slots))
+pp = dd = None; names = list(range(256)); names_l = threading.Lock()
 def tokens(path, b):
     if path.endswith("chat/completions"):
         if any(not isinstance(m.get("content"), (str, type(None))) and any(c.get("type") != "text" for c in m["content"]) for m in b.get("messages", [])): return None   # pictures: D alone
@@ -45,23 +77,33 @@ def tokens(path, b):
     else: p = b.get("prompt")
     if isinstance(p, list): return p if p and all(isinstance(t, int) for t in p) else None
     return ask(D + "/tokenize", { "content": p, "add_special": True, "parse_special": True })["tokens"] if isinstance(p, str) else None
-def through_p(ids):   # -> a taken slot of D that holds all of ids but the last token
-    s = None; name = ""
+def through_p(ids, need):   # -> a taken slot of D that holds all of ids but the last token
+    q = s = None; remote = os.environ.get("PD_REMOTE") == "1"
+    with names_l: k = names.pop(0)   # the oldest name: its file on D's node was loaded long ago
+    name = "pd%d.bin" % k
     try:
-        t = [time.time()]
-        with reading:
-            t.append(time.time()); ask(P + "/completion", { "prompt": ids[:-1], "n_predict": 0, "id_slot": 0, "cache_prompt": True }); t.append(time.time())
-            s = take(ids, True); name = "pd%d.bin" % s.i; r = ask(P + "/slots/0?action=save", { "filename": name }); t.append(time.time())
-            subprocess.check_call([SEND, "send", d_host, d_port, os.path.join(DIR, name)], timeout=600); t.append(time.time())
-        s.ids, s.n_gen = [], 0; ask(D + "/slots/%d?action=erase" % s.i, {}); ask(D + "/slots/%d?action=restore" % s.i, { "filename": name }); t.append(time.time()); s.ids = ids[:-1]
-        say("prompt of %d tokens through P: waited %.2f s, read %.2f, saved %.2f, moved %.2f, loaded %.2f s, %.0f MB, slot %d" % ((len(ids),) + tuple(b - a for a, b in zip(t, t[1:])) + (r["n_written"] / 1e6, s.i)))
+        t = [time.time()]; M["p_wait"].add(1)
+        try: q = pp.take(ids, len(ids))
+        finally: M["p_wait"].add(-1)
+        t.append(time.time()); M["p_read"].add(1)
+        try: q.ids = []; ask(P + "/completion", { "prompt": ids[:-1], "n_predict": 0, "id_slot": q.i, "cache_prompt": True }); q.ids = ids[:-1]
+        finally: M["p_read"].add(-1)
+        t.append(time.time()); r = ask(P + "/slots/%d?action=save" % q.i, { "filename": name }); pp.give(q); q = None; t.append(time.time())
+        if not remote: subprocess.check_call([SEND, "send", d_host, d_port, os.path.join(DIR, name)], timeout=600)
+        t.append(time.time()); M["d_wait"].add(1)
+        try: s = dd.take(ids, need, True)
+        finally: M["d_wait"].add(-1)
+        t.append(time.time()); s.ids, s.n_gen = [], 0; ask(D + "/slots/%d?action=erase" % s.i, {}); ask(D + "/slots/%d?action=restore" % s.i, { "filename": name }); t.append(time.time()); s.ids = ids[:-1]
+        say("prompt of %d tokens through P: waited %.2f s, read %.2f, saved %.2f, moved %.2f, waited for D %.2f, loaded %.2f s, slot %d" % ((len(ids),) + tuple(b - a for a, b in zip(t, t[1:])) + (s.i,)))
         return s
     except Exception as e:
         say("prefill server not used:", repr(e))
-        if s: give(s)
+        if q: pp.give(q)
+        if s: s.ids = []; dd.give(s)
         return None
     finally:
-        try: name and os.unlink(os.path.join(DIR, name))
+        with names_l: names.append(k)
+        try: remote or os.unlink(os.path.join(DIR, name))
         except OSError: pass
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -85,6 +127,7 @@ class H(BaseHTTPRequestHandler):
         if s:
             i = last.rfind(b'"predicted_n":'); s.n_gen = int(last[i + 14:].split(b",")[0].split(b"}")[0]) if i >= 0 else n
     def do_GET(self):
+        if self.path == "/pd-stats": return self.answer(200, json.dumps(dict({ k: m.get() for k, m in M.items() }, ssd_kept=dd.kept, ssd_hits=dd.hits, slots=len(dd.slots))).encode())
         try: self.forward(None)
         except (BrokenPipeError, ConnectionResetError): self.close_connection = True
         except Exception as e: say("GET", self.path, repr(e)); self.close_connection = True
@@ -92,23 +135,29 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         data = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         if KEY and self.headers.get("Authorization", "") != "Bearer " + KEY: return self.answer(401, b'{"error":{"code":401,"message":"Invalid API Key","type":"authentication_error"}}')
-        s = None
+        s = None; running = False
         try:
             if self.path.split("?")[0] in ("/v1/chat/completions", "/chat/completions", "/completion", "/completions", "/v1/completions"):
                 ids = None
                 try: b = json.loads(data); ids = tokens(self.path.split("?")[0], b) if "id_slot" not in b else None
                 except Exception as e: say("no tokens for this request, D takes it as it is:", repr(e))
                 if ids:
-                    with cv: new = min(x.missing(ids) if common(x.ids, ids) > 64 else len(ids) for x in slots)
-                    if new >= MIN: s = through_p(ids)
-                    s = s or take(ids, False); s.ids, s.n_gen = ids, 0; b["id_slot"] = s.i; data = json.dumps(b).encode()
+                    n = b.get("max_tokens") or b.get("max_completion_tokens") or b.get("n_predict") or 0; need = len(ids) + (n if n > 0 else 4096) + 8; new = dd.new(ids)
+                    if new >= MIN: s = through_p(ids, need)
+                    if not s:
+                        M["d_wait"].add(1)
+                        try: s = dd.take(ids, need)
+                        finally: M["d_wait"].add(-1)
+                        if new < MIN <= min(s.cost(ids), dd.on_disk(ids)): dd.give(s); s = None; s = through_p(ids, need) or dd.take(ids, need)   # the conversation was dropped meanwhile
+                    s.ids, s.n_gen = ids, 0; b["id_slot"] = s.i; data = json.dumps(b).encode(); M["d_run"].add(1); running = True
                     say("%d tokens, %d of them new, slot %d" % (len(ids), new, s.i))
             self.forward(data, s)
         except (BrokenPipeError, ConnectionResetError): self.close_connection = True   # the client left: closing D's connection stops its answer
         except Exception as e: say("POST", self.path, repr(e)); self.close_connection = True
         finally:
-            if s: give(s)
+            if running: M["d_run"].add(-1)
+            if s: dd.give(s)
 class S(socketserver.ThreadingMixIn, HTTPServer): daemon_threads = True; allow_reuse_address = True; request_queue_size = 64
 if __name__ == "__main__":
-    slots.extend(slot(i) for i in range(ask(D + "/props")["total_slots"])); host, _, port = addr.rpartition(":")
-    say("ready: %d slots, prompts with %d new tokens or more through %s" % (len(slots), MIN, P)); S((host or "127.0.0.1", int(port)), H).serve_forever()
+    pp, dd = pool(P), pool(D); host, _, port = addr.rpartition(":")
+    say("ready: D %d slots, %d tokens of context; P %d slots, %d tokens; prompts with %d new tokens or more through %s" % (len(dd.slots), dd.cap, len(pp.slots), pp.cap, MIN, P)); S((host or "127.0.0.1", int(port)), H).serve_forever()

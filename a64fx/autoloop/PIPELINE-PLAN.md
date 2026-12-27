@@ -707,3 +707,11 @@ Exact for Qwen4 at all lengths and Muse at 32k; Muse at 8k differs from token 12
 ### Next: several drafts ahead for Mistral (NemoChonk) and Qwen4 in the pipeline
 The recurrent memory takes back its last one-token batch only (its input stays pending and is replayed). For K batches: K + 1 planes per state; a pass reads plane p and writes p + 1 (no copy), taking back j batches is p - j.
 The graph then has other views each pass: one cached graph per plane (LLAMA_GRAPH_CACHE).
+
+## p074, p075 pdF and the deployment test (2026-12-28, 08:30)
+
+pdF (Muse, 4 nodes read, a 5th answers): each side repeats itself bit for bit; 2k prompts are identical; at 8k ALL layers, layer 0 included, differ from cell 3072 on. Layer 0's keys depend on the tokens only, so the
+same numbers went through another kernel path there, not a wrong hand-over; size of the differences not measured yet. 
+p076 pdG - pdJ (asked for by the user): Qwen4, 4 + 1 nodes and a client node; 1 .. 64 users in conversations (2 turns, pauses of 8 s on average), first prompts of 8000 tokens and answers of 512 on average at every
+level, from uniform code to code / prose / edits with lengths over three decades, bursts and reused documents; windows of 262144; caching on every node's SSD (85% of the free space, at most 400 GB).
+Router: several prompts at once on P, first come first served, admission by the shared 256k of the answering node, dropped conversations on its SSD (LLAMA_SLOT_CACHE=1: erase and restore save the slot first).
