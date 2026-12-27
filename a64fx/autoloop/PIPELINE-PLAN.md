@@ -601,5 +601,5 @@ Known before q181 (12-20, server): MTP 1 / 2 lose 8-9 / 10-13% of decode speed o
 GGML_SDOT_PK_HEAD=1 1% faster (52.3 / 49.1 / 51.4 / 55.1 / 64.6 / 95.7). **The idea is refuted: these passes do not wait for late prefetches.** Gate + up at 4 tokens: 374 us, 2.84 TOPS, half the read rate of the one-token
 kernel; the time hardly depends on the tokens (4 .. 8), so it is the unpacking and bookkeeping of kern_p per weight. Next: a kernel for 2 .. 4 (8) tokens that reads as the one-token kernel does. Lane attention
 kernel for several tokens at depth 8192: 4 tokens 72.7 -> 65.6 ms. The rest: **q182 mgW**.
-**p061 dsM6** (Mistral, nine prompts): 4 nodes none 44.5 tok/s, MTP 55.8 (prose) .. 67.7 (edit); 2 nodes none 40 - 45, MTP killed: out of memory on the second node (cut 20). **p062 dsM8**: cut 21 and 22.
+**p061 dsM6** (Mistral, nine prompts): 4 nodes none 44.5 tok/s, MTP 55.8 (prose) .. 67.7 (edit); 2 nodes none 34 - 45 (seven of nine 40 - 44, one 34.5), MTP killed: out of memory on the second node (cut 20). **p062 dsM8**: cut 21 and 22.
 Deeper drafts in the pipeline (MTP 3 ahead) first need states of several one-token batches to be taken back: the recurrent memory only gives back its last batch (LLAMA_RS_KEEP1).
