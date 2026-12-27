@@ -591,3 +591,41 @@ gain is 1-2%, on prose 11%; prose stays 6% below no drafts. Fixed text effects: 
 the model at depth 0 it takes 43.8 us instead of 33.3 and the products around it slow down too (K=4096 29.4 -> 36.4 us, gate + up 187.6 -> 197.4); cold caches are not the reason. Passes (ms): 2 tokens
 41.9, 3 48.6, 4 53.2, 5 50.4, 8 56.3, 12 64.6. From 5 to 12 tokens a token costs 2 ms, less than its arithmetic at the prompt rate: these passes wait for weights (20 ms at the one-token rate).
 **q180 mgT**: distance of the weight requests, start of the next tiles.
+
+## 2026-12-27 evening: one draft benchmark for Qwen4, Muse and Mistral (asked for by the user)
+Same prompts for all: the ten of draft-chat.py (code, edits, prose) and length-chat.py (code 512 .. 64k, edit and prose at 2k / 8k / 32k). **q181** qwF, qwG (Qwen4, lengths, MTP 1-3), qwH (Qwen4, ten prompts,
+always 1-3 and the adaptive rule 1-3, two rounds; the MTP head now reports its confidence to the rule, whose constants were fitted on Muse's drafter), mgU (Muse, lengths; ten prompts: q179). **p061** dsM6, dsM7
+(Mistral 5 Nano, 4 and 2 nodes, none / its MTP head one token ahead, pipe-node with templated prompts, greedy, without the t = 0.7 prompt). The Qwen4 drafter is Q4_G64 made from a Q4_0 file.
+Known before q181 (12-20, server): MTP 1 / 2 lose 8-9 / 10-13% of decode speed on Qwen4 (94.4 -> 86.0 / 84.7 tok/s short, 82.6 -> 76.2 / 72.1 at 2.2k).
+**q180 mgT** (Muse, ms per pass of 4 / 5 / 6 / 8 / 12 / 16 tokens; cut off by the time limit after 55 min): distance 8 .. 192 x 256 B: 52.7 / 49.8 / 51.9 / 55.5 / 64.6 / 96.5 at best, longer ones slower by up to 5%;
+GGML_SDOT_PK_HEAD=1 1% faster (52.3 / 49.1 / 51.4 / 55.1 / 64.6 / 95.7). **The idea is refuted: these passes do not wait for late prefetches.** Gate + up at 4 tokens: 374 us, 2.84 TOPS, half the read rate of the one-token
+kernel; the time hardly depends on the tokens (4 .. 8), so it is the unpacking and bookkeeping of kern_p per weight. Next: a kernel for 2 .. 4 (8) tokens that reads as the one-token kernel does. Lane attention
+kernel for several tokens at depth 8192: 4 tokens 72.7 -> 65.6 ms. The rest: **q182 mgW**.
+**p061 dsM6** (Mistral, nine prompts): 4 nodes none 44.5 tok/s, MTP 55.8 (prose) .. 67.7 (edit); 2 nodes none 34 - 45 (seven of nine 40 - 44, one 34.5), MTP killed: out of memory on the second node (cut 20). **p062 dsM8**: cut 21 and 22.
+Deeper drafts in the pipeline (MTP 3 ahead) first need states of several one-token batches to be taken back: the recurrent memory only gives back its last batch (LLAMA_RS_KEEP1).
+
+**q181** (Qwen4 through llama-server, one run per point). Ten prompts, two rounds, tok/s: code none 99.4 / 96.5, always 1 94.0 / 93.7, 2 90.9 / 98.6, 3 94.4 / 93.3; prose 99.8 / 98.8, 87.9 / 87.6, 80.7 / 87.7, 76.1 / 75.1;
+edit 95.4 / 89.7, 93.2 / 92.8, 96.0 / 103.8, **108.2 / 106.9**. By length (code), none (two nodes) / always 1: 512 91.6, 96.2 / 90.3; 8k 88.0, 93.1 / 80.2; 32k 75.3, 88.7 / 65.6; 64k 73.9, 83.3 / 65.3, with
+80 - 86% of the drafts right: a round with one draft takes 20 ms at 512 and 28 at 32k. **The adaptive arms (rule 1 - 3, MTP-1 / 2 / 3 without "always") are void: N_SHORT = 4 let no MTP draft through**, the head ran
+for nothing (70 - 82 tok/s). Fixed (drafts as long as the drafter ever gives are allowed). Head: token 1 / 2 / 3 right in 82 / 64 / 48% of 1240 rounds, confidence calibrated. Plain rounds with the rollback state
+13 ms against 10.5. **q183** qwI, qwJ.
+**p061 dsM7** (Mistral, code by length, 4 nodes none / MTP, 2 nodes none): 512 44.3 / 62.0 / 42.2; 8k 40.8 / 57.5 / 41.4; 32k 38.5 / 55.3 / 39.4; 64k 36.0 / 49.6 / 36.2; prefill at 64k 1200 / 974 / 598 tok/s.
+**q181 mgU** (Muse by length, one run per point, none / rule-11 / always-7 tok/s): code 512 36.0 / 39.9 / 46.2, 2k 33.8 / 37.3 / 36.4, 4k 33.1 / 29.2 / 30.7, 8k 31.8 / 34.7 / 28.8, 16k 29.5 / 26.4 / 20.1, 32k 26.0 / 23.9 / 23.9;
+edit 2k 33.8 / 55.5 / 57.0, 8k 31.8 / 58.7 / 59.0, 32k 26.0 / 35.9 / 38.4; prose 2k 33.8 / 33.1 / 33.2, 8k 31.8 / 29.2 / 25.8, 32k 26.0 / 23.8 / 17.6. Checking 4 tokens takes 62 ms after 650 tokens and 90 after 32k
+(plain 32 -> 40), the drafter 13 -> 16 ms. An earlier stop (LOSS_OFF 4 .. 12) changes nothing in the replay. Prefill 238 (650 tokens) .. 158 tok/s (33k: 209 s).
+**p062 dsM8** (Mistral on 2 nodes, nine prompts): MTP fits with 21 or 22 layers on the first node, but both nodes hold 24 - 27 GB and speeds jump: none 26.0 - 44.1 (median 43.4), MTP 36.9 - 60.0 (47.0, cut 21),
+22.2 - 60.8 (45.6, cut 22); the server fell to 2.8 tok/s for four prompts. 2 nodes are too tight: 3 nodes next.
+**q182 mgX** (Muse, passes of 8 / 9 / 10 / 12 / 13 / 16 / 24 tokens, ms): 55.5 / 57 / 59 / 64 / 82 / 95 / 114 with the defaults; every other shape (TG 6, 8, 10, RT 1, KC 16 - 64) is slower: defaults stay.
+**mgY**: code, rule-11 48.0 / 47.0, rule-15 42.3, always-15 28.1 tok/s (none 36.5): 11 stays. DFlash-2's token i is right in 0.71 0.64 0.70 0.68 0.75 .. of the cases where the ones before are (1043 rounds).
+**Muse as a pipeline** (asked for by the user): the graph runs a range of layers (each stage needs window and full attention layers), exact on a tiny model (2 stages), drafts 12 deep taken back without errors
+(no recurrent state). **p064** muA, muB, muC: 2, 3, 4 nodes, speeds by length, simulated drafts right with 0.5 / 0.7 / 0.9, server. The DFlash-2 drafter in the pipeline (its layer inputs must travel) comes next.
+**q182 mgW** (cut off at depth 8192): GGML_FA_DEC3=2: passes of 4 / 8 / 12 tokens at depth 2048 65.0 / 74.9 / 90.3 -> 62.1 / 69.1 / 82.0 ms, depth 0 1% slower: default 3 (several tokens and 1024 keys or more).
+GGML_SDOT_PK_HEAD: nothing on Qwen4, 1% on Muse: stays off. **p063 dsM9** (Mistral, 3 nodes): none 44.8 tok/s, MTP code 62.0, edit 68.3, prose 55.4: as on 4 nodes, 15.6 - 19.4 GB per node: 3 nodes are enough.
+**p064** (Muse): prefill at 512 / 2k / 8k / 32k on 2 nodes 232 / 323 / 385 / 290, 3 nodes 224 / 357 / 515 / 411, 4 nodes 218 / 373 / 606 / 524 tok/s (one node 238 / 251 / 224 / 158). Decode 2k without drafts 34.0 / 33.7 / 33.3.
+Simulated drafts (right with 0.5 / 0.7 / 0.9, best depth) after 2k: 2 nodes 46.0 / 52.6 / 61.4 (1 ahead), 3 nodes 47.7 / 58.3 / 81.4 (0.5: 1, else 3 ahead), 4 nodes 54.5 / 69.7 / 102.4 (3 ahead); after 32k on 4 nodes 39.6 / 50.6 / 74.0.
+More drafts than idle stages lose. Tokens as without drafts everywhere. Next: the DFlash-2 drafter on the last stage, at most stages - 1 drafts in flight.
+**q183 qwI** (Qwen4, ten prompts, two rounds): code none 99.2 / 95.9; up to 3 drafts, stop below confidence 0.7 / 0.8: 87.5 / 90.2, with the switch 89.1, fixed rule-3 93.0, rule-3 + 0.8 82.1, up to 5 + 0.8 72; prose none 99,
+all MTP 59 - 77; edit none 95.2 / 90.5, rule-3 104.5 / 105.5. The replay (103) was wrong again. **MTP stays off for Qwen4**; only edits gain (13%).
+**p065** (longest context, cache locked, not filled; memory left on the fullest node): one node Qwen4 196608 (1.4 GB), 229376 (0.7), 262144 answers with 0.0 left; Muse 524288 (3.6), 655360 (1.7), 786432 0.0, 1048576 killed.
+3 nodes Qwen4 and Muse 1048576, Mistral 786432 (1.1), 917504 0.0, 1048576 killed. 4 nodes: all three 1048576 (8.8 / 13.5 / 3.2 GB left); Mistral slows to 30.9 tok/s with a cache that long.
+**p066** muD, muE, muF: Muse with its real DFlash-2 drafter in the pipeline on 4, 3, 2 nodes.

@@ -51,6 +51,8 @@ struct common_speculative_adapt {
     double  pred = 0.0;
     action  last = PLAIN;
 
+    int n_top = 0;   // most tokens the drafter ever gave
+
     // totals of the request, for the log
     int r_plain = 0, r_draft = 0, r_guess = 0, t_draft = 0, n_off = 0, n_on = 0;
 
@@ -64,7 +66,7 @@ struct common_speculative_adapt {
     double verify_us(int n) const {
         if (n <= 0) { return plain_us; }
         n = std::min(n, 32);
-        const double known = plain_us * (n < 4 ? 2.1 : 2.1 + 0.09 * (n - 4));
+        const double known = plain_us * (n_top < N_SHORT ? 1.2 + 0.4 * n : n < 4 ? 2.1 : 2.1 + 0.09 * (n - 4));   // short drafters (MTP on Qwen4: 1.6, 2.0, 2.4)
         return (4.0 * known + w_n[n] * v_n[n]) / (4.0 + w_n[n]);
     }
     void add_time(int n, double us) {
@@ -124,7 +126,8 @@ struct common_speculative_adapt {
     // the drafter took us; how many of its n tokens to verify. conf: probability of each, empty if the drafter has none
     int drafted(int64_t us, int n, const std::vector<float> & conf, bool cut) {
         dt_draft = us; draft_us = draft_us > 0.0 ? 0.9 * draft_us + 0.1 * us : us;
-        int k = n; pred = 0.0;
+        int k = n; pred = 0.0; n_top = std::max(n_top, n);
+        const int n_short = std::min((int) N_SHORT, n_top);   // a drafter that never gives N_SHORT tokens may send what it has
         if ((int) conf.size() >= n && n > 0) {
             // the best length, or none: a token that survives with s is worth s * WORTH plain rounds, the pass costs its time over a plain round
             double s = 1.0, sum = 0.0, best = 0.0; k = cut ? 0 : n;
@@ -132,7 +135,7 @@ struct common_speculative_adapt {
                 s *= std::pow((double) conf[i], CONF_POW); sum += s;
                 if (!cut) { pred = sum; continue; }
                 const double gain = sum * WORTH * plain_us - (verify_us(i + 1) - plain_us);
-                if (i + 1 >= N_SHORT && gain > best) { best = gain; k = i + 1; pred = sum; }
+                if (i + 1 >= n_short && gain > best) { best = gain; k = i + 1; pred = sum; }
             }
         }
         n_draft = k; t_draft += k;
