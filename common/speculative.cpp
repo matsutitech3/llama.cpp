@@ -2044,10 +2044,10 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
 
     // lazy catch-up: process() only keeps the tokens, each with the target row it is paired with, and the drafter decodes them
     // together when it drafts, so rejected tokens and the start of a long prompt cost nothing. At most n_keep tokens are kept:
-    // the drafter then starts from the last n_keep, the target rows still carry the whole text.
+    // the drafter then starts from those, the target rows still carry the whole text.
     // LLAMA_MTP_PREFILL=n sets n_keep, 0 decodes everything at once as before.
     bool   lazy   = false;
-    size_t n_keep = 1024;
+    size_t n_keep = 512;
     struct late_token { llama_token id; llama_pos pos; std::vector<float> h; };
     std::vector<std::deque<late_token>> late;
     std::vector<int> n_since;   // [n_seq] generated tokens since the last flush
@@ -3167,6 +3167,7 @@ struct common_speculative_adapt {
     double  round_us = 0.0;   // per round with a draft
     double  off = 0.0;        // tokens per draft
     double  lead = 0.0;       // plain tokens gained by drafts since the try began
+    double  try_us = 0.0, try_tok = 0.0;   // this try
     double  margin = 1.0;     // raised when a resumed try fails
     double  seen = 0.0, hit = 0.0;   // checked guesses while paused, decaying
     int     every = 24;              // tokens between checks, more while the guesses are poor
@@ -3209,6 +3210,7 @@ struct common_speculative_adapt {
                 off      = off      > 0.0 ? 0.9 * off + 0.1 * n_off : n_off;
                 if (plain->us > 0.0) {
                     lead = std::min(lead + 1.0 + n_acc - us / plain->us, N_LEAD);
+                    try_us += us; try_tok += 1.0 + n_acc;
                 }
                 age++;
             } else {
@@ -3221,15 +3223,23 @@ struct common_speculative_adapt {
         if (state == 0) {
             if (n > (age > 0 || plain->n >= N_PLAIN ? N_CHECK : N_PLAIN)) { set(1); }
         } else if (state == 1) {
-            if (lead < (quiet && n < 12 ? -N_LOSS / 2 : -N_LOSS)) {
-                margin = n < 12 ? std::min((quiet ? 1.2 : 1.1) * margin, 1.5) : 1.0;
+            // no hit at all ends a try sooner. Close to paying: code with a bad spot, checked again soon, else likely prose
+            const bool close = try_tok * plain->us > 0.7 * try_us;
+            if (lead < (quiet && !close ? -N_LOSS / 2 : -N_LOSS)) {
+                if (!quiet) {
+                    margin = n < 12 ? std::min(1.1 * margin, 1.5) : 1.0;
+                } else if (!close) {
+                    margin = std::min(1.2 * margin, 1.5);
+                }
                 poor = true; set(2); lead = 0.0;
+                if (quiet && close) { every = 12; }
+                try_us = try_tok = 0.0;
             } else {
                 if (n >= 32) { margin = 1.0; pause = N_PAUSE; poor = false; }
                 if (age >= N_STALE && lead < N_LEAD - 1.0) { set(0); }
             }
         } else if (quiet ? seen >= 8.0 && worth() : n >= pause) {
-            set(1); lead = 0.0; pause = std::min(2 * pause, 128);
+            set(1); lead = 0.0; try_us = try_tok = 0.0; pause = std::min(2 * pause, 128);
         }
         n++; t_last = now; n_acc = n_off = 0; drafted = state == 1;
         return drafted;
