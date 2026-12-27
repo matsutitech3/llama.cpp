@@ -1760,7 +1760,7 @@ static inline void quant_rec_g256(const float * x, uint8_t * r, size_t bst) {
     memcpy(r + 6 * bst + 44, &all, 4);
 }
 // does a q4_g64 matrix have one scale and one minimum per 256 weights everywhere? Every scale is compared once, the answer kept per tensor (address + sampled hash)
-static bool pk_g256_on() { static const bool v = getenv("GGML_SDOT_PK_G256") && atoi(getenv("GGML_SDOT_PK_G256")) != 0; return v; }
+static bool pk_g256_on() { static const bool v = !(getenv("GGML_SDOT_PK_G256") && atoi(getenv("GGML_SDOT_PK_G256")) == 0); return v; }
 static bool pk_same256(const ggml_tensor * t) {
     const int64_t nb = t->ne[0] / 32, N = (t->ne[1] + 15) / 16;
     if (!pk_g256_on() || t->type != GGML_TYPE_Q4_G64 || nb % 8) return false;

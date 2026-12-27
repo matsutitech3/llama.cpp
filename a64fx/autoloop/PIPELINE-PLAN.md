@@ -550,3 +550,6 @@ where the drafter's own confidence (calibrated against what is accepted) says an
 Simulated only so far. **q175 mgN**: Muse, six prompts, and the context cache with drafts.
 **Context cache with drafts**, two faults fixed: the drafter's state was restored a second time from an empty buffer after an SSD restore, and the SSD files did not say which drafter had
 written them (now a content sample of its file; files without drafts stay valid). Tiny model: same text with every setting, 95 of 95 drafts accepted after RAM, SSD and restart.
+
+**q174 qwE** (Qwen4, GGML_SDOT_PK_G256=0 / 1): 512 tokens 679.6, 678.1 / 674.3, 678.2 tok/s, 4096 746.2, 744.0 / 744.3, 745.3; KL divergence 0, same perplexity: its weights have no common
+scale over 256, the kernel is not used. GGML_SDOT_PK_G256 is on by default now (Muse +9-15%).
