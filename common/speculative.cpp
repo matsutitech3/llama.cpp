@@ -215,7 +215,7 @@ struct common_speculative_impl {
 
     virtual void draft(common_speculative_draft_params_vec & dparams) = 0;
 
-    // defer: drafts are paused. flush() decodes the tokens that a drafter has put off
+    // defer: drafts are paused. flush(): the slot ends or its positions change, forget tokens that were put off
     bool defer = false;
     int  peek_every = 24;   // check guesses once per this many tokens while paused
     virtual void flush(llama_seq_id /*seq_id*/) {}
@@ -2047,7 +2047,8 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
     // the drafter then starts from those, the target rows still carry the whole text.
     // LLAMA_MTP_PREFILL=n sets n_keep, 0 decodes everything at once as before.
     bool   lazy   = false;
-    size_t n_keep = 512;
+    size_t n_keep = 128;
+    static constexpr size_t N_LOOK = 32;   // tokens decoded for one check of the guesses
     struct late_token { llama_token id; llama_pos pos; std::vector<float> h; };
     std::vector<std::deque<late_token>> late;
     std::vector<int> n_since;   // [n_seq] generated tokens since the last flush
@@ -2065,9 +2066,9 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
     }
 
     // makes the drafter's memory end right before the first kept token
-    void late_align(llama_seq_id seq_id) {
+    void late_align(llama_seq_id seq_id, size_t i_first = 0) {
         auto * mem = llama_get_memory(params.ctx_dft);
-        const llama_pos p0 = late[seq_id].front().pos;
+        const llama_pos p0 = late[seq_id][i_first].pos;
         if (llama_memory_seq_pos_max(mem, seq_id) >= p0) {
             llama_memory_seq_rm(mem, seq_id, p0, -1);
         }
@@ -2082,21 +2083,28 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
         batch.set_embd_state(idx, { t.h.data(), 1, (size_t) n_embd });
     }
 
-    void flush(llama_seq_id seq_id) override { flush(seq_id, false); }
+    // the slot ends or its positions change: the drafter starts anew from the next tokens
+    void flush(llama_seq_id seq_id) override {
+        late[seq_id].clear();
+        n_since[seq_id] = 0;
+    }
 
-    void flush(llama_seq_id seq_id, bool peek) {
+    // peek: only the last tokens, they are all kept for the next draft
+    void decode_late(llama_seq_id seq_id, bool peek) {
         auto & q = late[seq_id];
         n_since[seq_id] = 0;
         if (q.empty()) {
             return;
         }
         auto * ctx_dft = this->params.ctx_dft;
-        late_align(seq_id);
 
         const size_t n       = q.size();
+        const size_t i_first = peek && n > N_LOOK ? n - N_LOOK : 0;
+        late_align(seq_id, i_first);
+
         const size_t n_batch = llama_n_batch(ctx_dft);
         const size_t i_peek  = peek && n > N_PEEK ? n - 1 - N_PEEK : n;
-        for (size_t i0 = 0; i0 < n; ) {
+        for (size_t i0 = i_first; i0 < n; ) {
             // the predicting rows stay in one batch
             const size_t i1 = i0 < i_peek && i_peek < n && n - i0 > n_batch ? std::min(i0 + n_batch, i_peek) : std::min(i0 + n_batch, n);
             batch.clear();
@@ -2118,7 +2126,9 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
             }
             i0 = i1;
         }
-        q.clear();
+        if (!peek) {
+            q.clear();
+        }
     }
 
     // process() for the lazy catch-up, false if the batch has to be decoded now
@@ -2156,7 +2166,7 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
                 q.pop_front();
             }
             if (i_batch_beg[seq_id] == i_batch_end[seq_id] && ++n_since[seq_id] >= peek_every && defer) {
-                flush(seq_id, true);
+                decode_late(seq_id, true);
             }
         }
         return true;
@@ -2338,7 +2348,7 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
         const bool put_off = lazy && keep(batch_in);
         for (llama_seq_id seq_id = 0; lazy && !put_off && seq_id < (llama_seq_id) n_seq; ++seq_id) {
             if (i_batch_beg[seq_id] >= 0) {
-                flush(seq_id);
+                decode_late(seq_id, false);
             }
         }
 
@@ -2469,7 +2479,7 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
                 q.pop_back();   // rejected
             }
             if (dparams[seq_id].drafting && q.size() > 32) {
-                flush(seq_id);
+                decode_late(seq_id, false);
             }
         }
 
