@@ -2236,6 +2236,23 @@ mgO)
   for r in 1 2; do for e in GGML_SDOT_PK_PF=1 GGML_SDOT_PK_PF=0; do printf "   Qwen4 %-6s %-18s " 4096 $e; env $e timeout -s KILL 900 $BENCH -p 4096 -n 0 -r 2 -o jsonl 2>/dev/null | js; done; done
   for d in 0 8192; do echo "== decode profile at depth $d"
     GGML_OP_PROF=60 GGML_OP_PROF_SKIP=3 timeout -s KILL 900 $mb -p 0 -n 64 -d $d -r 1 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 45 | cut -c1-135 | sed 's/^/   /'; done ;;
+mgP)
+  # Muse, adaptive drafts again with the costs that q175 measured (a stop after 12 lost plain tokens instead of 3, up to 30 of earlier gains kept, verify time fitted without plain
+  # rounds, drafts cut to the best length or to nothing), against always 7 (q175: code 49.2, prose 30.4; first version 43-46 / 36.6; no drafts 36.5 / 36.8 tok/s); then the
+  # cache through RAM after a restart, where an older, shorter state had stood before the newer one                                                  ~25 min
+  MD=$HOME/models/muse-glimmer15; MG=$MD/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; DG=$MD/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] && [ -s $DG ] || { echo "model missing"; exit 0; }
+  D=$HOME/mgp-$$; mkdir -p $D; U=http://127.0.0.1:18090; T=a64fx/tools/draft-chat.py; PC=/tmp/$USER/mgp-pc-$$; mkdir -p $PC
+  up() { local lab=$1; shift; (exec env GGML_SDOT_NUMA_MOVE=1 GGML_SDOT_PK_G256=1 $B/bin/llama-server -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 16384 -b 1024 -ub 1024 -np 1 --jinja --host 127.0.0.1 --port 18090 "$@" > $D/$lab.log 2>&1) & P=$!
+    for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && return 0; kill -0 $P 2>/dev/null || break; sleep 1; done; echo "   $lab: NOT READY"; grep -iE "error|fail|assert|unknown|invalid" $D/$lab.log | tail -8 | cut -c1-220; return 1; }
+  down() { kill -INT $P 2>/dev/null; for i in $(seq 60); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill -9 $P 2>/dev/null; wait $P 2>/dev/null; }
+  DF="-md $DG --spec-type draft-dflash2 --spec-draft-n-max"
+  for r in 1 2; do
+    for c in "2 7 adaptive-7" "2 11 adaptive-11" "2 15 adaptive-15" "0 7 always-7"; do set -- $c; export LLAMA_SPEC_ADAPT=$1; up s$1$2 $DF $2 && timeout -s KILL 900 python3 $T speed $U "$3" x; down
+      grep -h "drafts in the last request" $D/s$1$2.log | sed 's/^.*request: /      /' | cut -c1-230; done; done
+  unset LLAMA_SPEC_ADAPT; export LLAMA_CACHE_DISK=$PC LLAMA_CACHE_DISK_MIB=20000 LLAMA_CACHE_DISK_PERSIST=1
+  for l in ram; do rm -rf $PC/*; rm -f $D/st.json; [ $l = ram ] && CR=4096 || CR=32
+    for k in 1 2; do up c$l$k $DF 7 --cache-ram $CR && timeout -s KILL 900 python3 $T cache $U "$l, launch $k" $D/st.json; down; grep -hE "SSD tier opened|from SSD|failed to|does not match|pos_max=" $D/c$l$k.log | sed 's/^.*srv */      /' | cut -c1-200 | head -8; done; done
+  unset LLAMA_CACHE_DISK LLAMA_CACHE_DISK_MIB LLAMA_CACHE_DISK_PERSIST; rm -rf $D $PC ;;
 mgN)
   # Muse with adaptive drafts (the switch of the Snapdragon port: off after a loss of 3 plain tokens, silent guesses while off; and drafts cut by the drafter's own
   # confidence), six prompts, mostly code: none / always 7 / switch / switch + cut, two rounds. Then the context cache with drafts: two conversations that push each

@@ -560,3 +560,11 @@ activation records) 257.2 / 256.7, +11%**; 3: 233.4 / 231.3, 5: 231.7 / 229.8. B
 kernel of one float step per 256 weights. **q176 mgO**: all lengths, small batches, Qwen4.
 **p060 dsD16** (DeepSeek, 14 nodes, everything since p059): with drafts 52.8 / 52.8 tok/s (50.1), first round 48.9, without 22.0 / 22.0 (20.3 / 20.9), tokens identical in all rounds; chat 44.2 / 59.3 /
 43.1 / 45.5 (48.2 / 57.5 / 41.7 / 42.3), 6k read at 796 tok/s. p058 - p060 never ended by themselves: srun ignores one SIGINT, 14 nodes sat until the time limit. Fixed (stop_srun).
+
+**q175 mgN** (Muse, six prompts, two rounds, tok/s; "code" = total over the five with code): no drafts code 36.5 / 36.4, prose 36.8 / 36.7; always 7: 49.2 / 49.2 and 30.4 / 30.4; switch 44.9 / 45.0 and
+36.8 / 36.9; switch + cut 43.2 / 45.8 and 36.6 / 12.7 (a stall of ~20 s on the node); switch + cut with 11: 46.9 / 45.2 and 36.1 / 35.8 (edit alone 79.7 / 80.1 against 75.9). **The first adaptive version lost on
+code**: it stopped 1-4 times in 400 tokens, because one round spreads by 2.2 plain tokens around a mean gain of 0.3, and it cut too much, because the first token of a draft costs ~15 ms and each
+further one 3.3, not 5.5. Second version: stop after 12 lost plain tokens, keep 30 of earlier gains, times fitted from rounds with drafts only, cut to the best length or to nothing, guesses summed up.
+Simulation refitted (always 7: 46 / 41 / 52 / 82 / 31 against 45 / 41 / 51 / 76 / 30 measured): code 57, prose 37. **q177 mgP**.
+Context cache with drafts on Muse: works through RAM, SSD and restart, acceptance as without the cache, first token after 0.3 - 1.2 s instead of 4.6 - 6.3, 219 - 628 MiB restored in 0.09 - 0.55 s. After a restart the
+RAM tier preferred an older, shorter copy from SSD (1062 of 1236 tokens): the choice asked for a larger kept share too. Now more tokens to reuse win.
