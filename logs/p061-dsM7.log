@@ -1,0 +1,133 @@
+== node fx10.cloud.r-ccs.riken.jp part dsM7 commit d14011451 dsM6, dsM7: Mistral 5 Nano on the prompts of the Muse and Qwen4 draft 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx10-root xfs, free 331G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:47:12 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_15:29:01 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1077201 s ago)
+== stage: untimed load took 43 s
+   hosts fx10,fx11,fx12,fx13
+13
+   4 nodes          code_000512    prompt 514 tokens 1890.3 ms, 256 tokens in 5780.5 ms, 44.29 tok/s, drafts 0 right 0
+      0: MEM stage 0: RssAnon 11177 MB RssFile 4157 MB
+      1: MEM stage 1: RssAnon 14331 MB RssFile 3110 MB
+      2: MEM stage 2: RssAnon 14330 MB RssFile 4225 MB
+      3: MEM stage 3: RssAnon 12508 MB RssFile 860 MB
+   4 nodes, MTP     code_000512    prompt 514 tokens 2263.6 ms, 256 tokens in 4130.4 ms, 61.98 tok/s, drafts 255 right 184
+   4 nodes          code_002048    prompt 2051 tokens 3938.9 ms, 256 tokens in 6671.1 ms, 38.37 tok/s, drafts 0 right 0
+   4 nodes, MTP     code_002048    prompt 2051 tokens 4860.9 ms, 256 tokens in 4338.9 ms, 59.00 tok/s, drafts 255 right 180
+   4 nodes          code_004096    prompt 4099 tokens 5326.2 ms, 256 tokens in 6250.7 ms, 40.96 tok/s, drafts 0 right 0
+   4 nodes, MTP     code_004096    prompt 4099 tokens 6658.2 ms, 256 tokens in 4584.4 ms, 55.84 tok/s, drafts 255 right 168
+   4 nodes          code_008192    prompt 8195 tokens 8601.8 ms, 256 tokens in 6276.2 ms, 40.79 tok/s, drafts 0 right 0
+   4 nodes, MTP     code_008192    prompt 8195 tokens 11790.7 ms, 256 tokens in 4449.6 ms, 57.53 tok/s, drafts 255 right 181
+   4 nodes          code_016384    prompt 16387 tokens 15983.6 ms, 256 tokens in 6458.2 ms, 39.64 tok/s, drafts 0 right 0
+   4 nodes, MTP     code_016384    prompt 16387 tokens 19492.2 ms, 256 tokens in 4851.3 ms, 52.77 tok/s, drafts 255 right 156
+   4 nodes          code_032768    prompt 32770 tokens 28165.4 ms, 256 tokens in 6642.1 ms, 38.54 tok/s, drafts 0 right 0
+   4 nodes, MTP     code_032768    prompt 32770 tokens 35253.1 ms, 256 tokens in 4627.2 ms, 55.32 tok/s, drafts 255 right 189
+   4 nodes          code_065536    prompt 65538 tokens 54597.6 ms, 256 tokens in 7105.4 ms, 36.03 tok/s, drafts 0 right 0
+   4 nodes, MTP     code_065536    prompt 65538 tokens 67269.3 ms, 256 tokens in 5163.3 ms, 49.58 tok/s, drafts 255 right 170
+   4 nodes          edit_002048    prompt 2051 tokens 4005.3 ms, 256 tokens in 6126.0 ms, 41.79 tok/s, drafts 0 right 0
+   4 nodes, MTP     edit_002048    prompt 2051 tokens 4902.7 ms, 256 tokens in 4304.1 ms, 59.48 tok/s, drafts 255 right 184
+   4 nodes          edit_008192    prompt 8195 tokens 8905.1 ms, 256 tokens in 6301.5 ms, 40.63 tok/s, drafts 0 right 0
+   4 nodes, MTP     edit_008192    prompt 8195 tokens 11945.6 ms, 256 tokens in 4543.9 ms, 56.34 tok/s, drafts 255 right 176
+   4 nodes          edit_032768    prompt 32770 tokens 27924.7 ms, 256 tokens in 6666.5 ms, 38.40 tok/s, drafts 0 right 0
+   4 nodes, MTP     edit_032768    prompt 32770 tokens 35124.6 ms, 256 tokens in 4766.1 ms, 53.71 tok/s, drafts 255 right 175
+   4 nodes          prose_002048   prompt 2051 tokens 3930.2 ms, 256 tokens in 6124.0 ms, 41.80 tok/s, drafts 0 right 0
+   4 nodes, MTP     prose_002048   prompt 2051 tokens 4808.7 ms, 256 tokens in 4613.4 ms, 55.49 tok/s, drafts 255 right 161
+   4 nodes          prose_008192   prompt 8195 tokens 8656.0 ms, 256 tokens in 6316.4 ms, 40.53 tok/s, drafts 0 right 0
+   4 nodes, MTP     prose_008192   prompt 8195 tokens 12035.9 ms, 256 tokens in 4825.1 ms, 53.06 tok/s, drafts 255 right 151
+   4 nodes          prose_032768   prompt 32770 tokens 27941.2 ms, 256 tokens in 6652.1 ms, 38.48 tok/s, drafts 0 right 0
+   4 nodes, MTP     prose_032768   prompt 32770 tokens 34594.0 ms, 256 tokens in 4787.9 ms, 53.47 tok/s, drafts 255 right 177
+   2 nodes          code_000512    prompt 514 tokens 3565.7 ms, 256 tokens in 6063.8 ms, 42.22 tok/s, drafts 0 right 0
+      0: MEM stage 0: RssAnon 25076 MB RssFile 482 MB
+      1: MEM stage 1: RssAnon 26376 MB RssFile 17 MB
+   2 nodes, MTP     code_000512    failed, exit 143
+      1: set_abort_callback: call
+      0: set_abort_callback: call
+      srun: error: fx13: task 1: Killed
+      0: slurmstepd: error: *** STEP 559877.28 ON fx12 CANCELLED AT 2026-12-27T21:33:40 ***
+      srun: error: fx12: task 0: Terminated
+   2 nodes          code_002048    prompt 2051 tokens 5829.2 ms, 256 tokens in 6144.2 ms, 41.67 tok/s, drafts 0 right 0
+   2 nodes, MTP     code_002048    failed, exit 143
+      0: set_abort_callback: call
+      1: set_abort_callback: call
+      srun: error: fx13: task 1: Killed
+      0: slurmstepd: error: *** STEP 559877.29 ON fx12 CANCELLED AT 2026-12-27T21:34:41 ***
+      srun: error: fx12: task 0: Terminated
+   2 nodes          code_004096    prompt 4099 tokens 10716.5 ms, 256 tokens in 6260.7 ms, 40.89 tok/s, drafts 0 right 0
+   2 nodes, MTP     code_004096    failed, exit 143
+      0: set_abort_callback: call
+      1: set_abort_callback: call
+      srun: error: fx13: task 1: Killed
+      0: slurmstepd: error: *** STEP 559877.32 ON fx12 CANCELLED AT 2026-12-27T21:35:59 ***
+      srun: error: fx12: task 0: Terminated
+   2 nodes          code_008192    prompt 8195 tokens 16656.3 ms, 256 tokens in 6182.2 ms, 41.41 tok/s, drafts 0 right 0
+   2 nodes, MTP     code_008192    failed, exit 143
+      0: set_abort_callback: call
+      1: set_abort_callback: call
+      srun: error: fx13: task 1: Killed
+      0: slurmstepd: error: *** STEP 559877.34 ON fx12 CANCELLED AT 2026-12-27T21:36:59 ***
+      srun: error: fx12: task 0: Terminated
+   2 nodes          code_016384    prompt 16387 tokens 29134.7 ms, 256 tokens in 6315.3 ms, 40.54 tok/s, drafts 0 right 0
+   2 nodes, MTP     code_016384    failed, exit 143
+      1: set_abort_callback: call
+      0: set_abort_callback: call
+      srun: error: fx13: task 1: Killed
+      0: slurmstepd: error: *** STEP 559877.36 ON fx12 CANCELLED AT 2026-12-27T21:38:13 ***
+      srun: error: fx12: task 0: Terminated
+   2 nodes          code_032768    prompt 32770 tokens 54706.2 ms, 256 tokens in 6496.5 ms, 39.41 tok/s, drafts 0 right 0
+   2 nodes, MTP     code_032768    failed, exit 143
+      0: set_abort_callback: call
+      1: set_abort_callback: call
+      srun: error: fx13: task 1: Killed
+      0: slurmstepd: error: *** STEP 559877.38 ON fx12 CANCELLED AT 2026-12-27T21:39:37 ***
+      srun: error: fx12: task 0: Terminated
+   2 nodes          code_065536    prompt 65538 tokens 109586.1 ms, 256 tokens in 7077.1 ms, 36.17 tok/s, drafts 0 right 0
+   2 nodes, MTP     code_065536    failed, exit 143
+      0: set_abort_callback: call
+      1: set_abort_callback: call
+      srun: error: fx13: task 1: Killed
+      0: slurmstepd: error: *** STEP 559877.39 ON fx12 CANCELLED AT 2026-12-27T21:41:42 ***
+      srun: error: fx12: task 0: Terminated
+   2 nodes          edit_002048    prompt 2051 tokens 6661.5 ms, 256 tokens in 6058.0 ms, 42.26 tok/s, drafts 0 right 0
+   2 nodes, MTP     edit_002048    failed, exit 143
+      0: set_abort_callback: call
+      1: set_abort_callback: call
+      srun: error: fx13: task 1: Killed
+      0: slurmstepd: error: *** STEP 559877.42 ON fx12 CANCELLED AT 2026-12-27T21:44:21 ***
+      srun: error: fx12: task 0: Terminated
+   2 nodes          edit_008192    prompt 8195 tokens 15634.3 ms, 256 tokens in 6184.0 ms, 41.40 tok/s, drafts 0 right 0
+   2 nodes, MTP     edit_008192    failed, exit 143
+      0: set_abort_callback: call
+      1: set_abort_callback: call
+      srun: error: fx13: task 1: Killed
+      0: slurmstepd: error: *** STEP 559877.44 ON fx12 CANCELLED AT 2026-12-27T21:45:28 ***
+      srun: error: fx12: task 0: Terminated
+   2 nodes          edit_032768    prompt 32770 tokens 55320.0 ms, 256 tokens in 6819.6 ms, 37.54 tok/s, drafts 0 right 0
+   2 nodes, MTP     edit_032768    failed, exit 143
+      1: set_abort_callback: call
+      0: set_abort_callback: call
+      srun: error: fx13: task 1: Killed
+      0: slurmstepd: error: *** STEP 559877.46 ON fx12 CANCELLED AT 2026-12-27T21:46:39 ***
+      srun: error: fx12: task 0: Terminated
+   2 nodes          prose_002048   prompt 2051 tokens 5640.3 ms, 256 tokens in 6115.5 ms, 41.86 tok/s, drafts 0 right 0
+   2 nodes, MTP     prose_002048   failed, exit 143
+      0: set_abort_callback: call
+      1: set_abort_callback: call
+      srun: error: fx13: task 1: Killed
+      0: slurmstepd: error: *** STEP 559877.48 ON fx12 CANCELLED AT 2026-12-27T21:48:31 ***
+      srun: error: fx12: task 0: Terminated
+   2 nodes          prose_008192   prompt 8195 tokens 13580.7 ms, 256 tokens in 6156.4 ms, 41.58 tok/s, drafts 0 right 0
+   2 nodes, MTP     prose_008192   failed, exit 143
+      0: set_abort_callback: call
+      1: set_abort_callback: call
+      srun: error: fx13: task 1: Killed
+      0: slurmstepd: error: *** STEP 559877.50 ON fx12 CANCELLED AT 2026-12-27T21:49:37 ***
+      srun: error: fx12: task 0: Terminated
+   2 nodes          prose_032768   prompt 32770 tokens 54816.0 ms, 256 tokens in 6459.0 ms, 39.63 tok/s, drafts 0 right 0
+   2 nodes, MTP     prose_032768   failed, exit 143
+      0: set_abort_callback: call
+      1: set_abort_callback: call
+      srun: error: fx13: task 1: Killed
+      0: slurmstepd: error: *** STEP 559877.51 ON fx12 CANCELLED AT 2026-12-27T21:50:46 ***
+      srun: error: fx12: task 0: Terminated
+== done
