@@ -3140,17 +3140,19 @@ struct common_speculative_plain {   // time per token without drafts, all sequen
 // tokens: drafts pause once they are N_LOSS plain tokens behind, so a try costs little. While paused, the drafter's batched catch-up
 // checks its guesses against the text (n_peek), and drafts resume when enough of them are right; a drafter without such checks is
 // tried again after N_PAUSE tokens, doubled up to 128.
+// With such checks (quiet) an answer starts without drafts and gets them only once the guesses are good, as they are for code and
+// edits; prose stays plain.
 // LLAMA_SPEC_ADAPT=0: always draft. Which tokens are generated does not depend on it beyond the rounding of batched passes.
 struct common_speculative_adapt {
     static constexpr int    N_PLAIN = 5;     // plain tokens timed before the first draft
     static constexpr int    N_CHECK = 3;     // and again after N_STALE rounds with drafts that gain little
     static constexpr int    N_STALE = 24;
     static constexpr int    N_PAUSE = 32;
-    static constexpr int    N_IDLE  = 250;   // tokens without drafts at most
     static constexpr double N_LOSS  = 3.0;   // plain tokens
     static constexpr double N_LEAD  = 6.0;   // how much earlier gains can cover
 
     common_speculative_plain * plain = nullptr;
+    bool    quiet = false;    // the drafter checks its guesses while paused
 
     int     state = 0;        // 0: timing plain tokens, 1: drafting, 2: paused
     int     age = 0;          // rounds with drafts since a plain token was timed
@@ -3169,21 +3171,29 @@ struct common_speculative_adapt {
     double  seen = 0.0, hit = 0.0;   // checked guesses while paused, decaying
     int     every = 24;              // tokens between checks, more while the guesses are poor
 
-    void set(int s) { state = s; n = 0; n_skip = 1; seen = hit = 0.0; every = 24; }
+    void set(int s) { state = s; n = 0; n_skip = 1; seen = hit = 0.0; every = quiet ? 48 : 24; }
 
-    void begin() { t_last = 0; set(plain->n >= N_PLAIN ? 1 : 0); n_skip = 2; pause = N_PAUSE; lead = poor ? -1.0 : 0.0; }
+    void begin() {
+        t_last = 0; set(quiet ? 2 : plain->n >= N_PLAIN ? 1 : 0); every = quiet ? 8 : every; margin = quiet ? 1.0 : margin;
+        n_skip = 2; pause = N_PAUSE; lead = poor && !quiet ? -1.0 : 0.0;
+    }
 
     void peek(int n_seen, int n_hit) {
         const double k = std::pow(0.94, n_seen);
         seen = k * seen + n_seen; hit = k * hit + n_hit;
-        if (!worth()) { every = std::min(2 * every, 96); }
+        if (!worth()) { every = std::min(2 * every, 192); }
     }
 
     // plain tokens' worth of time that a round with a draft would save
     bool worth() const {
+        if (plain->n < 3) {
+            return false;
+        }
+        // a few checks say little: two hits and two misses more. Before the first draft: 3 tokens, as long as 2.3 plain ones.
+        const double q = (hit + 2.0) / (seen + 4.0);
         double tok = 1.0, p = 1.0;
-        for (int i = 0; i < (int) (off + 0.5); ++i) { p *= hit / seen; tok += p; }
-        return plain->us * tok > round_us * margin;
+        for (int i = 0; i < (off > 0.0 ? (int) (off + 0.5) : 3); ++i) { p *= q; tok += p; }
+        return plain->us * tok > (round_us > 0.0 ? round_us : 2.3 * plain->us) * margin;
     }
 
     // a new round starts; returns whether it may draft
@@ -3217,7 +3227,7 @@ struct common_speculative_adapt {
                 if (n >= 32) { margin = 1.0; pause = N_PAUSE; poor = false; }
                 if (age >= N_STALE && lead < N_LEAD - 1.0) { set(0); }
             }
-        } else if (seen >= 8.0 ? worth() || n >= N_IDLE : n >= pause) {
+        } else if (quiet ? seen >= 8.0 && worth() : n >= pause) {
             set(1); lead = 0.0; pause = std::min(2 * pause, 128);
         }
         n++; t_last = now; n_acc = n_off = 0; drafted = state == 1;
@@ -3998,8 +4008,15 @@ void common_speculative_draft(common_speculative * spec) {
         // several sequences share the target's passes: their rounds cannot be timed one by one, they always draft
         static const bool adapt_on = [] { const char * e = getenv("LLAMA_SPEC_ADAPT"); return !e || atoi(e) != 0; }();
         if (adapt_on && n_drafting == 1 && spec->synth_probs.empty()) {
-            spec->adapt.resize(dparams.size());
-            for (auto & a : spec->adapt) { a.plain = &spec->plain; }
+            if (spec->adapt.empty()) {
+                spec->adapt.resize(dparams.size());
+                const bool quiet = common_speculative_n_prompt_tail(spec) > 0;
+                for (auto & a : spec->adapt) {
+                    a.plain = &spec->plain;
+                    a.quiet = quiet;
+                    a.begin();
+                }
+            }
             for (size_t i = 0; i < dparams.size(); ++i) {
                 if (dparams[i].drafting && !spec->adapt[i].round(ggml_time_us())) {
                     dparams[i].drafting = false;
