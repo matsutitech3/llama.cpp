@@ -672,3 +672,11 @@ Muse, middle split, two runs: 4 nodes 14,28,42 58.0 / 57.9 code, prefill 549 / 4
 pdB, state over verbs: 251 MB in 0.12 s (2.1 GB/s with files on both ends); the 128 tokens after a 2k prompt are those of one node with the same split; with the prompt in one go the first difference is at token 80 (rounding).
 32k prompt: first token after 52.1 s with two servers, 52.5 with one; the other user 85.6 against 0.7 tok/s. Longer lengths missing: the test's shared folder arm spoke the wrong protocol to state-send (removed).
 pd-router.py: tiny model, chat API: answers as from one server, second turn straight to D, 401 without key. pdC: the same on two nodes, and the exactness at 8k .. 64k.
+
+## p071 pdC (2026-12-28, 05:30): prefill on one node, decode on another, behind one address
+
+Qwen4, two nodes. Hand-over exact: 128 tokens after 8k / 32k / 64k prompts are those of one node with the same split of the prompt. Save + move + load: 0.47 / 1.30 / 2.67 s for 409 / 1039 / 1880 MB; prefill and decode as on one node.
+pd-router.py through the chat API, against one node: first token 4.74 / 4.05 s at 3.1k tokens, 15.95 / 15.32 at 10.4k; second turn 0.44 - 0.48 / 0.36 - 0.47 s (18 tokens read by the decode server);
+another user's answer while a prompt is read: 88.9 / 88.1 tok/s (3k / 10k words) against 2.2 / 1.0, longest pause 0.08 / 0.19 s against 1.25 / 1.65. Worked as it is; prompts of 1024 new tokens or more go through the
+prefill server. Decode server on one node still 2 slots of a shared 80k cache.
+Slow Muse requests: p072 muN / muO trace every stage and node.
