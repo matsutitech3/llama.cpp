@@ -53,7 +53,7 @@ if mode == "run":
         ids = prompt(L); a = gen(D, ids, N, 0, False); own = a["timings"]
         gen(D, ids[:-1], 0, 0, False); c = gen(D, ids, N, 0)   # one node, the last token read by itself, as after a hand-over: the exact comparison (another split of the prompt rounds differently)
         first = lambda x, y: next((i for i, (u, v) in enumerate(zip(x["tokens"], y["tokens"])) if u != v), "none")
-        for how in ("network", "shared folder"):   # the second time P has the prompt already
+        for how in ("network", "shared folder")[:1 if os.environ.get("PD_SEND") else 2]:   # the second time P has the prompt already
             size, t = remote(ids, 0, how); pre = t[0] if how == "network" else pre; b = gen(D, ids, N, 0); tb = b["timings"]
             print("   PD %6d tokens, %-13s: prefill %7.2f s, save %5.2f, move %5.2f, load %5.2f s for %7.1f MB; then %d token(s) read, first after %.3f s, decode %6.2f tok/s, first token that differs from one node with the same split: %s, with the prompt in one go: %s | one node: %7.2f s, %6.2f tok/s" % (
                 L, how, pre, t[1], t[2], t[3], size / 1e6, tb["prompt_n"], tb["prompt_ms"] / 1000, tb["predicted_per_second"], first(c, b), first(a, b), own["prompt_ms"] / 1000, own["predicted_per_second"]), flush=True)
