@@ -2666,19 +2666,23 @@ ctxA|ctxB|ctxC|ctxD)
     ctxC) up Qwen4 $Q 3 13,27 1048576; up Muse $U_ 3 17,34 1048576; up Mistral $Z 3 15,28 524288 786432 917504 1048576 ;;
     ctxD) up Qwen4 $Q 4 10,21,32 1048576; up Muse $U_ 4 13,26,39 1048576; up Mistral $Z 4 10,20,30 1048576 ;;
   esac; rm -rf $D ;;
-pdA|pdB)
+pdA|pdB|pdC)
   # Prefill on one node, decode on another, with two ordinary servers (asked for by the user): Qwen4, prompts of 2k .. 64k: time to read, save, move (network, shared folder) and load the state,
   # tokens as on one node; then what a 32k prompt does to another user's running answer, with one server and with two                                             ~30 min
   D=$HOME/pd-$$; L=/tmp/$USER/pd-$$; mkdir -p $D/s; HL=($(scontrol show hostnames "$SLURM_JOB_NODELIST")); echo "   prefill on ${HL[0]}, decode on ${HL[1]}"; export PD_KEY=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
   srun --overlap -N 2 --ntasks-per-node=1 mkdir -p $L; T=a64fx/tools/pd-test.py
   # pdB: the file over InfiniBand verbs (state-send), and the answer against one node with the same split of the prompt                                              ~20 min
-  TO=${HL[1]}; IPS=${HL[0]}; LS=2048,8192,32768,65536; RC="python3 $T recv"; [ $PART = pdB ] && { LS=2048,8192,32768; RC="$B/state-send recv"; export PD_SEND=$B/state-send; [ -x $PD_SEND ] || { echo "no state-send"; exit 0; }; }
+  TO=${HL[1]}; IPS=${HL[0]}; LS=2048,8192,32768,65536; RC="python3 $T recv"; [ $PART != pdA ] && { LS=2048,8192,32768; [ $PART = pdC ] && LS=8192,32768,65536; RC="$B/state-send recv"; export PD_SEND=$B/state-send; [ -x $PD_SEND ] || { echo "no state-send"; exit 0; }; }
   sv() { srun --overlap -K -N 1 -w $1 --ntasks-per-node=1 -c 48 env GGML_SDOT_NUMA_MOVE=1 LLAMA_API_KEY=$PD_KEY $B/bin/llama-server -m $M $PIN -c 81920 -b 1024 -ub 1024 -np 2 --kv-unified --cache-ram 0 --slot-save-path $L/ --host 0.0.0.0 --port 18091 > $D/$1.log 2>&1 & }
   sv ${HL[0]}; PA=$!; sv ${HL[1]}; PB=$!; srun --overlap -N 1 -w ${HL[1]} --ntasks-per-node=1 $RC 18095 $L $IPS > $D/recv.log 2>&1 & PR=$!
   for h in ${HL[0]} ${HL[1]}; do for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' http://$h:18091/health)" = 200 ] && break; sleep 1; done; done
   UA=http://${HL[0]}:18091; UB=http://${HL[1]}:18091; A="$TO 18095 $L $D/s"
   timeout -s KILL 1500 python3 $T run $UA $UB $A $LS 128 2>&1 | tail -n 14 | cut -c1-420
-  timeout -s KILL 400 python3 $T stall $UA $UB $A 32768 7000 2>&1 | tail -n 3 | cut -c1-300; timeout -s KILL 400 python3 $T stall $UB $UB - - - - 32768 7000 2>&1 | tail -n 3 | cut -c1-300
+  if [ $PART = pdC ]; then   # pd-router.py, one address for both: chat API, prompts of 3000 and 12000 words, against the decode server alone                         ~25 min in all
+    PD_KEY=$PD_KEY python3 a64fx/tools/pd-router.py 18092 $UA $UB $TO 18095 $L 2> $D/router.log & RR=$!; sleep 3; export CHAT_KW='{ "enable_thinking": false }'
+    for w in 3000 12000; do timeout -s KILL 500 python3 a64fx/tools/pd-chat-test.py router http://127.0.0.1:18092 $w 128; timeout -s KILL 500 python3 a64fx/tools/pd-chat-test.py "one node" $UB $w 128; done 2>&1 | cut -c1-200
+    sed 's/^/   /' $D/router.log | cut -c1-200 | tail -n 20; kill $RR; else
+  timeout -s KILL 400 python3 $T stall $UA $UB $A 32768 7000 2>&1 | tail -n 3 | cut -c1-300; timeout -s KILL 400 python3 $T stall $UB $UB - - - - 32768 7000 2>&1 | tail -n 3 | cut -c1-300; fi
   grep -hiE "error|fail" $D/*.log | tail -n 5 | cut -c1-200 | sed 's/^/   log: /'; stop_srun $PA; stop_srun $PB; kill -TERM $PR 2>/dev/null; sleep 1; kill -KILL $PR 2>/dev/null; srun --overlap -N 2 --ntasks-per-node=1 rm -rf $L; rm -rf $D ;;
 muG|muH|muI|muJ|muK|muL|muM)
   # muD / muE / muF again (p066: 4 / 3 / 2 nodes 49.5 / 46.5 / 43.0 on code, simulated drafts 70 / 58 / 53) with the drafter's context rows waiting for the next draft instead of one pass of the drafter
