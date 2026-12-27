@@ -1,0 +1,56 @@
+== node fx12.cloud.r-ccs.riken.jp part muM commit 067b4dbf0 Merge /home/claude/fork into a64fx-pipe
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx12-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:50:59 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1101370 s ago)
+== stage: untimed load took 43 s
+   hosts fx12,fx13,fx14
+   B7 K1 18,36              C code          49.59 tok/s
+   B7 K1 18,36              Python code     49.86 tok/s
+   B7 K1 18,36              Python, t=0.7   45.22 tok/s
+   B7 K1 18,36              edit            68.94 tok/s
+   B7 K1 18,36              code + text     50.72 tok/s
+   B7 K1 18,36              Fortran code    49.69 tok/s
+   B7 K1 18,36              shell script    49.66 tok/s
+   B7 K1 18,36              refactor        45.34 tok/s
+   B7 K1 18,36              bug hunt        57.29 tok/s
+   B7 K1 18,36              prose           42.15 tok/s
+   B7 K1 18,36              all code        51.51 tok/s
+      1791 blocks, 9.07 ms each; 1791 passes for context rows, 1.23 ms each; the stage's own passes 5534, 9.90 ms each; right by place: 688/903 450/585 331/451 251/329 200/249 171/200
+   LEN B7 K1 18,36   code  prompt   8332 tokens   482.7 tok/s, first token after   17.26 s | decode  256 tokens  35.77 tok/s
+   LEN B7 K1 18,36   code  prompt  32908 tokens   392.2 tok/s, first token after   83.91 s | decode  256 tokens  30.68 tok/s
+   LEN B7 K1 18,36   prose prompt   8331 tokens   482.2 tok/s, first token after   17.28 s | decode  256 tokens  35.98 tok/s
+   LEN B7 K1 18,36   prose prompt  32907 tokens   392.3 tok/s, first token after   83.89 s | decode  256 tokens  27.00 tok/s
+   B7 K1 17,34              C code          46.73 tok/s
+   B7 K1 17,34              Python code     46.81 tok/s
+   B7 K1 17,34              Python, t=0.7   42.84 tok/s
+   B7 K1 17,34              edit            64.22 tok/s
+   B7 K1 17,34              code + text     47.57 tok/s
+   B7 K1 17,34              Fortran code    46.72 tok/s
+   B7 K1 17,34              shell script    46.56 tok/s
+   B7 K1 17,34              refactor        42.60 tok/s
+   B7 K1 17,34              bug hunt        53.64 tok/s
+   B7 K1 17,34              prose           39.62 tok/s
+   B7 K1 17,34              all code        48.39 tok/s
+      1791 blocks, 9.05 ms each; 1791 passes for context rows, 1.20 ms each; the stage's own passes 5534, 10.91 ms each; right by place: 688/903 450/585 331/451 251/329 200/249 171/200
+   LEN B7 K1 17,34   code  prompt   8332 tokens   491.7 tok/s, first token after   16.95 s | decode  256 tokens  33.75 tok/s
+   LEN B7 K1 17,34   code  prompt  32908 tokens   399.9 tok/s, first token after   82.28 s | decode  256 tokens  28.56 tok/s
+   LEN B7 K1 17,34   prose prompt   8331 tokens   491.9 tok/s, first token after   16.94 s | decode  256 tokens  33.85 tok/s
+   LEN B7 K1 17,34   prose prompt  32907 tokens   399.9 tok/s, first token after   82.29 s | decode  256 tokens  25.23 tok/s
+   B7 K1 18,36              C code          49.67 tok/s
+   B7 K1 18,36              Python code     49.74 tok/s
+   B7 K1 18,36              Python, t=0.7   45.17 tok/s
+   B7 K1 18,36              edit            68.82 tok/s
+   B7 K1 18,36              code + text     50.64 tok/s
+   B7 K1 18,36              Fortran code    49.61 tok/s
+   B7 K1 18,36              shell script    49.57 tok/s
+   B7 K1 18,36              refactor        45.23 tok/s
+   B7 K1 18,36              bug hunt        57.21 tok/s
+   B7 K1 18,36              prose           42.07 tok/s
+   B7 K1 18,36              all code        51.45 tok/s
+      1791 blocks, 9.07 ms each; 1791 passes for context rows, 1.23 ms each; the stage's own passes 5534, 9.93 ms each; right by place: 688/903 450/585 331/451 251/329 200/249 171/200
+   LEN B7 K1 18,36   code  prompt   8332 tokens   482.4 tok/s, first token after   17.27 s | decode  256 tokens  35.87 tok/s
+   LEN B7 K1 18,36   code  prompt  32908 tokens   391.9 tok/s, first token after   83.98 s | decode  256 tokens  30.66 tok/s
+   LEN B7 K1 18,36   prose prompt   8331 tokens   481.8 tok/s, first token after   17.29 s | decode  256 tokens  35.97 tok/s
+   LEN B7 K1 18,36   prose prompt  32907 tokens   391.8 tok/s, first token after   83.99 s | decode  256 tokens  27.02 tok/s
+== done
