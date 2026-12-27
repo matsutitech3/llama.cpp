@@ -592,17 +592,21 @@ void llm_graph_input_rs::set_input_rep(const llama_memory_recurrent_context * mc
 
     const int64_t n_seqs = ubatch->n_seqs;
 
-    int32_t * reps = (int32_t *) rep_n->data;
+    // the gdn ops of a graph without pending tokens do not read rep_n, it has no buffer then
+    int32_t * reps = rep_n->buffer ? (int32_t *) rep_n->data : nullptr;
+    GGML_ASSERT(reps || no_rep);
     int32_t * cols = (int32_t *) rep_cols->data;
 
-    GGML_ASSERT(ggml_backend_buffer_is_host(rep_n->buffer));
+    GGML_ASSERT(!reps || ggml_backend_buffer_is_host(rep_n->buffer));
     GGML_ASSERT(ggml_backend_buffer_is_host(rep_cols->buffer));
 
     for (int64_t s = 0; s < n_seqs; ++s) {
         const int64_t n_rep = mctx->get_rs_rep(s);
         GGML_ASSERT(n_rep <= n_pend);
 
-        reps[s] = n_rep*n_rep_stride;
+        if (reps) {
+            reps[s] = n_rep*n_rep_stride;
+        }
 
         // the conv history is [window | pending]: the window after the kept tokens
         for (int64_t c = 0; c < n_conv; ++c) {
@@ -625,6 +629,10 @@ bool llm_graph_input_rs::can_reuse(const llm_graph_params & params) {
     res &= head == mctx->get_head();
     res &= rs_z == mctx->get_rs_z();
     res &= rs_in_place == mctx->get_rs_in_place();
+
+    for (uint32_t s = 0; has_rep && no_rep && res && s < params.ubatch.n_seqs; ++s) {
+        res &= mctx->get_rs_rep(s) == 0;
+    }
 
     return res;
 }
@@ -4359,6 +4367,10 @@ static std::unique_ptr<llm_graph_input_rs> build_rs_inp_impl(
 
     inp->has_rep = mctx_cur->get_rs_replay();
     if (inp->has_rep) {
+        inp->no_rep = true;
+        for (int64_t s = 0; s < n_seqs; ++s) {
+            inp->no_rep = inp->no_rep && mctx_cur->get_rs_rep(s) == 0;
+        }
         // the widest conv window of the model: the delta-net conv, or the PLE n-gram conv (qwen4exp)
         const int64_t n_conv_r = hparams.ssm_d_conv - 1;
         const int64_t n_conv_p = hparams.ple_conv_state() > 0 ? (int64_t) (hparams.ple_conv_kernel - 1)*hparams.ple_ngram_size : 0;

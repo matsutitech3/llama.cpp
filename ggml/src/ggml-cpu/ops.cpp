@@ -11654,22 +11654,42 @@ static void ggml_compute_forward_gated_delta_net_one_chunk(
         const int64_t ik3 = iv3 / rk3;
 
         static const bool gdn_fast = [] { const char * e = getenv("GGML_CPU_GDN_FAST"); return !(e && e[0] == '0'); }();
-        if (gdn_fast && !convert_qkv && n_tokens <= 8 && !src_pk && S_v <= 512) {
+        // pending tokens to replay are run as leading tokens without an attention output
+        const int64_t n_r0  = src_pk ? ((const int32_t *) src_n_rep->data)[iv3] : 0;
+        const int64_t n_run = n_r0 + n_tokens;
+        if (gdn_fast && !convert_qkv && n_tokens <= 8 && n_run <= 16 && S_v <= 512 && !(src_pk && K > 1)) {
+            GGML_ASSERT(n_r0 >= 0 && n_r0 <= n_pend);
             // decode and small verify batches (speculative decoding): one pass over the state, row by row (row j of M =
             // column j of S). Rows are independent through all tokens, so each row is read once into a stack buffer, run
             // through every token, and written once (plus once per snapshot slot when K > 1). Per element the arithmetic
             // is exactly the multi-pass version's (same vec kernels, same order inside a row), so results are bit-identical.
             // The output may alias the input state (in-place update of the cache): a row is fully read before it is written.
             const float * s_in = state_in_base + iv3 * state_seq_stride + iv1 * S_v * S_v;
-            const float * q_t[8], * k_t[8], * v_t[8];
-            float beta_t[8], eg_t[8];
-            float egv[8][512];
-            for (int64_t t = 0; t < n_tokens; ++t) {
-                q_t[t]    = (const float *)((const char *)src_q->data + iq3 * nbq3 + t * nbq2 + iq1 * nbq1);
-                k_t[t]    = (const float *)((const char *)src_k->data + ik3 * nbk3 + t * nbk2 + ik1 * nbk1);
-                v_t[t]    = (const float *)((const char *)src_v->data + iv3 * nbv3 + t * nbv2 + iv1 * nbv1);
-                beta_t[t] = *(const float *)((const char *)src_beta->data + iv3 * nbb3 + t * nbb2 + iv1 * nbb1);
-                const float * g_d = (const float *)((const char *)src_g->data + iv3 * nbg3 + t * nbg2 + iv1 * nbg1);
+            const float * q_t[16], * k_t[16], * v_t[16];
+            float beta_t[16], eg_t[16];
+            float egv[16][512];
+            for (int64_t t = 0; t < n_r0; ++t) {
+                const char * pk  = (const char *) src_pk->data  + iv3*src_pk->nb[3]  + ik1*src_pk->nb[1];
+                const char * pv  = (const char *) src_pv->data  + iv3*src_pv->nb[3]  + iv1*src_pv->nb[1];
+                const char * pgb = (const char *) src_pgb->data + iv3*src_pgb->nb[3] + iv1*src_pgb->nb[1];
+                q_t[t]    = nullptr;
+                k_t[t]    = (const float *) (pk + t*src_pk->nb[2]);
+                v_t[t]    = (const float *) (pv + t*src_pv->nb[2]);
+                beta_t[t] = *(const float *) (pgb + (n_pend + t)*src_pgb->nb[2]);
+                const float * g_d = (const float *) (pgb + t*src_pgb->nb[2]);
+                if (kda) {
+                    for (int64_t i = 0; i < S_v; ++i) { egv[t][i] = expf(g_d[i]); }
+                } else {
+                    eg_t[t] = expf(g_d[0]);
+                }
+            }
+            for (int64_t t0 = 0; t0 < n_tokens; ++t0) {
+                const int64_t t = n_r0 + t0;
+                q_t[t]    = (const float *)((const char *)src_q->data + iq3 * nbq3 + t0 * nbq2 + iq1 * nbq1);
+                k_t[t]    = (const float *)((const char *)src_k->data + ik3 * nbk3 + t0 * nbk2 + ik1 * nbk1);
+                v_t[t]    = (const float *)((const char *)src_v->data + iv3 * nbv3 + t0 * nbv2 + iv1 * nbv1);
+                beta_t[t] = *(const float *)((const char *)src_beta->data + iv3 * nbb3 + t0 * nbb2 + iv1 * nbb1);
+                const float * g_d = (const float *)((const char *)src_g->data + iv3 * nbg3 + t0 * nbg2 + iv1 * nbg1);
                 if (kda) {
                     for (int64_t i = 0; i < S_v; ++i) { egv[t][i] = expf(g_d[i]); }
                 } else {
@@ -11678,9 +11698,13 @@ static void ggml_compute_forward_gated_delta_net_one_chunk(
             }
             float * attn_data = attn_out_base + (iv3 * n_tokens * H + iv1) * S_v;
             float row[512];
+            float * s_new = state_out_base + (iv3 * H + iv1) * S_v * S_v;
             for (int64_t j = 0; j < S_v; ++j) {
                 memcpy(row, s_in + j * S_v, S_v * sizeof(float));
-                for (int64_t t = 0; t < n_tokens; ++t) {
+                if (keep && n_r0 == 0 && s_new != s_in) {
+                    memcpy(s_new + j * S_v, row, S_v * sizeof(float));   // nothing to commit
+                }
+                for (int64_t t = 0; t < n_run; ++t) {
                     if (kda) {
                         ggml_vec_mul_f32(S_v, row, row, egv[t]);
                     } else {
@@ -11690,11 +11714,17 @@ static void ggml_compute_forward_gated_delta_net_one_chunk(
                     ggml_vec_dot_f32(S_v, &sum, 0, row, 0, k_t[t], 0, 1);
                     const float dj = (v_t[t][j] - sum) * beta_t[t];
                     ggml_vec_mad_f32(S_v, row, k_t[t], dj);
+                    if (keep && t == n_r0 - 1) {
+                        memcpy(s_new + j * S_v, row, S_v * sizeof(float));   // the committed state
+                    }
+                    if (t < n_r0) {
+                        continue;
+                    }
                     sum = 0.0f;
                     ggml_vec_dot_f32(S_v, &sum, 0, row, 0, q_t[t], 0, 1);
-                    attn_data[t * S_v * H + j] = sum * scale;
-                    const int64_t slot = n_tokens - 1 - t;
-                    if (slot < K) {
+                    attn_data[(t - n_r0) * S_v * H + j] = sum * scale;
+                    const int64_t slot = n_run - 1 - t;
+                    if (!keep && slot < K) {
                         memcpy(state_out_base + slot * state_size_per_snap + (iv3 * H + iv1) * S_v * S_v + j * S_v, row, S_v * sizeof(float));
                     }
                 }

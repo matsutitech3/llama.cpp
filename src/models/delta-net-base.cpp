@@ -239,6 +239,17 @@ ggml_tensor * llm_build_delta_net_base::build_recurrent_attn_replay(
     ggml_tensor * cv  = ggml_reshape_4d(ctx0, spv,  S_v, H_v,   n_pend, spv->ne[1]);
     ggml_tensor * cgb = ggml_reshape_4d(ctx0, spgb, g0,  H_v, 2*n_pend, spgb->ne[1]);
 
+    const bool keep = rs_replay_keep(cparams, n_seq_tokens);
+
+    // a long ubatch with nothing pending runs like one without rollback
+    if (inp->no_rep && n_seq_tokens > (int64_t) cparams.n_rs_seq + 1) {
+        auto attn_out = build_delta_net(q, k, v, g, b, s);
+        cb(attn_out.first, "attn_output", il);
+        ggml_build_forward_expand(gf, ggml_cpy(ctx0, attn_out.second,
+                ggml_view_2d(ctx0, ssm_states_all, hparams.n_embd_s(), n_seqs, ssm_states_all->nb[1], kv_head*row_size)));
+        return attn_out.first;
+    }
+
     const auto gather = [&](ggml_tensor * rows, ggml_tensor * c) {
         // the gdn op can store the new inputs into these rows while it replays them, so it reads a copy
         return ggml_reshape_4d(ctx0, build_rs(inp, rows, rows->ne[0], n_seqs, nullptr, true), c->ne[0], c->ne[1], c->ne[2], n_seqs);
@@ -247,8 +258,6 @@ ggml_tensor * llm_build_delta_net_base::build_recurrent_attn_replay(
     ggml_tensor * pk  = gather(spk,  ck);
     ggml_tensor * pv  = gather(spv,  cv);
     ggml_tensor * pgb = gather(spgb, cgb);
-
-    const bool keep = rs_replay_keep(cparams, n_seq_tokens);
 
     ggml_tensor * state_dst = ggml_view_2d(ctx0, ssm_states_all, hparams.n_embd_s(), n_seqs, ssm_states_all->nb[1], kv_head*row_size);
 

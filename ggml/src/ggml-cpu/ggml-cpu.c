@@ -3789,7 +3789,7 @@ static int ggml_cpu_try_fuse_ops(
         // linear-attention layer per token and a barrier.
         const struct ggml_tensor * st = node->src[5];
         const struct ggml_tensor * v  = node->src[2];
-        if (ggml_get_op_params_i32(node, 0) == 1 && !node->src[6] && st && ggml_is_contiguous(st) && st->type == GGML_TYPE_F32) {
+        if (ggml_get_op_params_i32(node, 0) == 1 && st && ggml_is_contiguous(st) && st->type == GGML_TYPE_F32) {
             const size_t attn_bytes  = (size_t) v->ne[0] * v->ne[1] * v->ne[2] * v->ne[3] * sizeof(float);
             const size_t state_bytes = (size_t) v->ne[0] * v->ne[0] * v->ne[1] * v->ne[3] * sizeof(float);
             for (int j = node_n + 1; j < cgraph->n_nodes && j <= node_n + 8; j++) {

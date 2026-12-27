@@ -350,6 +350,7 @@ public:
 
     // rs_replay: the ubatch first replays the kept pending tokens of the last ubatch (none is a no-op)
     bool          has_rep  = false;
+    bool          no_rep   = false;   // built with no pending tokens in any sequence
     int64_t       n_conv   = 0;       // conv window columns, the widest conv of the model
     int64_t       n_pend   = 0;       // pending slots per seq
     int64_t       n_rep_stride = 1;
