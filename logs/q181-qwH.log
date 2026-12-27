@@ -1,0 +1,1465 @@
+== node fx07.cloud.r-ccs.riken.jp part qwH commit 1ae7bcb71 plan: p061 numbers
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx07-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_00:55:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:28 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-e1-770a8b080-6b247445-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1197876 s ago)
+== stage: untimed load took 44 s
+   target Qwen4-35B-A3B-Q4_G64.gguf, drafter ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf
+   no MTP                   C code          97.71 tok/s, no drafts
+   no MTP                   Python code     99.94 tok/s, no drafts
+   no MTP                   Python, t=0.7  101.19 tok/s, no drafts
+   no MTP                   edit            95.43 tok/s, no drafts
+   no MTP                   code + text    100.12 tok/s, no drafts
+   no MTP                   Fortran code   100.42 tok/s, no drafts
+   no MTP                   shell script   100.35 tok/s, no drafts
+   no MTP                   refactor       101.63 tok/s, no drafts
+   no MTP                   bug hunt        99.95 tok/s, no drafts
+   no MTP                   prose           99.76 tok/s, no drafts
+   no MTP                   all code        99.42 tok/s
+   always-1                 C code          94.36 tok/s,  210 drafted,  89% accepted
+   always-1                 Python code     96.77 tok/s,  207 drafted,  93% accepted
+   always-1                 Python, t=0.7   94.12 tok/s,  213 drafted,  87% accepted
+   always-1                 edit            93.20 tok/s,  206 drafted,  94% accepted
+   always-1                 code + text     96.82 tok/s,  207 drafted,  93% accepted
+   always-1                 Fortran code    90.54 tok/s,  222 drafted,  79% accepted
+   always-1                 shell script    91.87 tok/s,  218 drafted,  83% accepted
+   always-1                 refactor        98.27 tok/s,   49 drafted,  94% accepted
+   always-1                 bug hunt        93.65 tok/s,  214 drafted,  86% accepted
+   always-1                 prose           87.86 tok/s,  228 drafted,  75% accepted
+   always-1                 all code        93.99 tok/s
+   always-2                 C code          92.08 tok/s,  307 drafted,  79% accepted
+   always-2                 Python code     93.24 tok/s,  305 drafted,  81% accepted
+   always-2                 Python, t=0.7   94.99 tok/s,  301 drafted,  82% accepted
+   always-2                 edit            96.02 tok/s,  284 drafted,  90% accepted
+   always-2                 code + text     87.56 tok/s,  325 drafted,  72% accepted
+   always-2                 Fortran code    87.16 tok/s,  330 drafted,  71% accepted
+   always-2                 shell script    87.38 tok/s,  328 drafted,  71% accepted
+   always-2                 refactor        93.19 tok/s,   74 drafted,  80% accepted
+   always-2                 bug hunt        89.04 tok/s,  318 drafted,  75% accepted
+   always-2                 prose           80.66 tok/s,  356 drafted,  62% accepted
+   always-2                 all code        90.88 tok/s
+   always-3                 C code          96.78 tok/s,  384 drafted,  70% accepted
+   always-3                 Python code    100.75 tok/s,  370 drafted,  74% accepted
+   always-3                 Python, t=0.7   96.16 tok/s,  390 drafted,  69% accepted
+   always-3                 edit           108.18 tok/s,  330 drafted,  88% accepted
+   always-3                 code + text     83.92 tok/s,  444 drafted,  56% accepted
+   always-3                 Fortran code    88.87 tok/s,  424 drafted,  61% accepted
+   always-3                 shell script    88.32 tok/s,  425 drafted,  60% accepted
+   always-3                 refactor        96.09 tok/s,   96 drafted,  68% accepted
+   always-3                 bug hunt        96.43 tok/s,  387 drafted,  70% accepted
+   always-3                 prose           76.05 tok/s,  495 drafted,  47% accepted
+   always-3                 all code        94.43 tok/s
+   rule-1                   C code          82.25 tok/s, no drafts
+   rule-1                   Python code     82.37 tok/s, no drafts
+   rule-1                   Python, t=0.7   83.02 tok/s, no drafts
+   rule-1                   edit            78.59 tok/s, no drafts
+   rule-1                   code + text     82.12 tok/s, no drafts
+   rule-1                   Fortran code    82.50 tok/s, no drafts
+   rule-1                   shell script    82.22 tok/s, no drafts
+   rule-1                   refactor        74.88 tok/s, no drafts
+   rule-1                   bug hunt        82.06 tok/s, no drafts
+   rule-1                   prose           82.01 tok/s, no drafts
+   rule-1                   all code        81.66 tok/s
+      57 rounds with a draft (0.0 tokens each), 333 without, 8 silent guesses, stopped 1 times, started again 0 times; plain round 11.8 ms, drafter 2.5 ms, verify 24.8 ms for 4, 28.0 for 7
+      58 rounds with a draft (0.0 tokens each), 332 without, 8 silent guesses, stopped 1 times, started again 0 times; plain round 11.9 ms, drafter 2.5 ms, verify 24.9 ms for 4, 28.1 for 7
+      57 rounds with a draft (0.0 tokens each), 333 without, 8 silent guesses, stopped 1 times, started again 0 times; plain round 11.8 ms, drafter 2.5 ms, verify 24.9 ms for 4, 28.1 for 7
+      58 rounds with a draft (0.0 tokens each), 332 without, 8 silent guesses, stopped 1 times, started again 0 times; plain round 12.3 ms, drafter 2.6 ms, verify 25.9 ms for 4, 29.2 for 7
+      58 rounds with a draft (0.0 tokens each), 332 without, 8 silent guesses, stopped 1 times, started again 0 times; plain round 11.8 ms, drafter 2.5 ms, verify 24.9 ms for 4, 28.1 for 7
+      58 rounds with a draft (0.0 tokens each), 332 without, 8 silent guesses, stopped 1 times, started again 0 times; plain round 11.8 ms, drafter 2.5 ms, verify 24.8 ms for 4, 27.9 for 7
+      58 rounds with a draft (0.0 tokens each), 332 without, 8 silent guesses, stopped 1 times, started again 0 times; plain round 11.9 ms, drafter 2.5 ms, verify 24.9 ms for 4, 28.1 for 7
+      58 rounds with a draft (0.0 tokens each), 33 without, 2 silent guesses, stopped 1 times, started again 0 times; plain round 11.6 ms, drafter 2.5 ms, verify 24.3 ms for 4, 27.4 for 7
+      57 rounds with a draft (0.0 tokens each), 333 without, 8 silent guesses, stopped 1 times, started again 0 times; plain round 11.8 ms, drafter 2.5 ms, verify 24.8 ms for 4, 28.0 for 7
+   rule-2                   C code          71.98 tok/s, no drafts
+   rule-2                   Python code     69.98 tok/s, no drafts
+   rule-2                   Python, t=0.7   76.32 tok/s, no drafts
+   rule-2                   edit            66.59 tok/s, no drafts
+   rule-2                   code + text     72.74 tok/s, no drafts
+   rule-2                   Fortran code    77.36 tok/s, no drafts
+   rule-2                   shell script    74.79 tok/s, no drafts
+   rule-2                   refactor        74.61 tok/s, no drafts
+   rule-2                   bug hunt        71.70 tok/s, no drafts
+   rule-2                   prose           79.78 tok/s, no drafts
+   rule-2                   all code        72.59 tok/s
+      133 rounds with a draft (0.0 tokens each), 215 without, 50 silent guesses, stopped 3 times, started again 3 times; plain round 12.3 ms, drafter 4.3 ms, verify 25.8 ms for 4, 29.1 for 7
+      156 rounds with a draft (0.0 tokens each), 180 without, 62 silent guesses, stopped 4 times, started again 4 times; plain round 12.3 ms, drafter 4.3 ms, verify 25.8 ms for 4, 29.1 for 7
+      70 rounds with a draft (0.0 tokens each), 276 without, 52 silent guesses, stopped 2 times, started again 1 times; plain round 11.9 ms, drafter 4.4 ms, verify 25.0 ms for 4, 28.2 for 7
+      175 rounds with a draft (0.0 tokens each), 170 without, 53 silent guesses, stopped 5 times, started again 4 times; plain round 12.5 ms, drafter 4.4 ms, verify 26.3 ms for 4, 29.7 for 7
+      104 rounds with a draft (0.0 tokens each), 226 without, 68 silent guesses, stopped 3 times, started again 2 times; plain round 12.1 ms, drafter 4.3 ms, verify 25.3 ms for 4, 28.6 for 7
+      69 rounds with a draft (0.0 tokens each), 295 without, 34 silent guesses, stopped 2 times, started again 1 times; plain round 12.0 ms, drafter 4.3 ms, verify 25.3 ms for 4, 28.6 for 7
+      103 rounds with a draft (0.0 tokens each), 255 without, 40 silent guesses, stopped 3 times, started again 2 times; plain round 11.9 ms, drafter 4.3 ms, verify 24.9 ms for 4, 28.2 for 7
+      35 rounds with a draft (0.0 tokens each), 56 without, 2 silent guesses, stopped 1 times, started again 0 times; plain round 11.6 ms, drafter 4.2 ms, verify 24.3 ms for 4, 27.5 for 7
+      136 rounds with a draft (0.0 tokens each), 212 without, 50 silent guesses, stopped 4 times, started again 3 times; plain round 11.9 ms, drafter 4.3 ms, verify 25.0 ms for 4, 28.2 for 7
+   rule-3                   C code          68.45 tok/s, no drafts
+   rule-3                   Python code     69.82 tok/s, no drafts
+   rule-3                   Python, t=0.7   70.44 tok/s, no drafts
+   rule-3                   edit            65.57 tok/s, no drafts
+   rule-3                   code + text     73.24 tok/s, no drafts
+   rule-3                   Fortran code    77.49 tok/s, no drafts
+   rule-3                   shell script    81.55 tok/s, no drafts
+   rule-3                   refactor        74.85 tok/s, no drafts
+   rule-3                   bug hunt        67.99 tok/s, no drafts
+   rule-3                   prose           80.66 tok/s, no drafts
+   rule-3                   all code        71.59 tok/s
+      171 rounds with a draft (0.0 tokens each), 201 without, 26 silent guesses, stopped 6 times, started again 5 times; plain round 12.2 ms, drafter 5.3 ms, verify 25.6 ms for 4, 28.9 for 7
+      154 rounds with a draft (0.0 tokens each), 216 without, 28 silent guesses, stopped 5 times, started again 5 times; plain round 12.1 ms, drafter 5.3 ms, verify 25.4 ms for 4, 28.7 for 7
+      141 rounds with a draft (0.0 tokens each), 222 without, 35 silent guesses, stopped 5 times, started again 4 times; plain round 12.1 ms, drafter 5.3 ms, verify 25.4 ms for 4, 28.7 for 7
+      171 rounds with a draft (0.0 tokens each), 198 without, 29 silent guesses, stopped 6 times, started again 5 times; plain round 12.4 ms, drafter 5.5 ms, verify 26.0 ms for 4, 29.4 for 7
+      113 rounds with a draft (0.0 tokens each), 265 without, 20 silent guesses, stopped 4 times, started again 3 times; plain round 12.0 ms, drafter 5.3 ms, verify 25.3 ms for 4, 28.5 for 7
+      58 rounds with a draft (0.0 tokens each), 318 without, 22 silent guesses, stopped 2 times, started again 1 times; plain round 11.8 ms, drafter 5.2 ms, verify 24.9 ms for 4, 28.1 for 7
+      28 rounds with a draft (0.0 tokens each), 362 without, 8 silent guesses, stopped 1 times, started again 0 times; plain round 12.0 ms, drafter 5.2 ms, verify 25.2 ms for 4, 28.4 for 7
+      29 rounds with a draft (0.0 tokens each), 68 without, 2 silent guesses, stopped 1 times, started again 0 times; plain round 11.6 ms, drafter 5.1 ms, verify 24.4 ms for 4, 27.5 for 7
+      169 rounds with a draft (0.0 tokens each), 195 without, 34 silent guesses, stopped 6 times, started again 5 times; plain round 12.0 ms, drafter 5.3 ms, verify 25.3 ms for 4, 28.5 for 7
+   no MTP                   C code          89.35 tok/s, no drafts
+   no MTP                   Python code     98.96 tok/s, no drafts
+   no MTP                   Python, t=0.7  100.44 tok/s, no drafts
+   no MTP                   edit            89.73 tok/s, no drafts
+   no MTP                   code + text     97.76 tok/s, no drafts
+   no MTP                   Fortran code    98.81 tok/s, no drafts
+   no MTP                   shell script    98.94 tok/s, no drafts
+   no MTP                   refactor       100.21 tok/s, no drafts
+   no MTP                   bug hunt        98.55 tok/s, no drafts
+   no MTP                   prose           98.76 tok/s, no drafts
+   no MTP                   all code        96.49 tok/s
+   always-1                 C code          94.22 tok/s,  210 drafted,  89% accepted
+   always-1                 Python code     96.42 tok/s,  207 drafted,  93% accepted
+   always-1                 Python, t=0.7   94.03 tok/s,  213 drafted,  87% accepted
+   always-1                 edit            92.80 tok/s,  206 drafted,  94% accepted
+   always-1                 code + text     96.70 tok/s,  207 drafted,  93% accepted
+   always-1                 Fortran code    90.14 tok/s,  222 drafted,  79% accepted
+   always-1                 shell script    91.24 tok/s,  218 drafted,  83% accepted
+   always-1                 refactor        98.22 tok/s,   49 drafted,  94% accepted
+   always-1                 bug hunt        93.08 tok/s,  214 drafted,  86% accepted
+   always-1                 prose           87.57 tok/s,  228 drafted,  75% accepted
+   always-1                 all code        93.66 tok/s
+   always-2                 C code          99.70 tok/s,  307 drafted,  79% accepted
+   always-2                 Python code    101.37 tok/s,  305 drafted,  81% accepted
+   always-2                 Python, t=0.7  103.12 tok/s,  301 drafted,  82% accepted
+   always-2                 edit           103.78 tok/s,  284 drafted,  90% accepted
+   always-2                 code + text     95.05 tok/s,  325 drafted,  72% accepted
+   always-2                 Fortran code    94.68 tok/s,  330 drafted,  71% accepted
+   always-2                 shell script    94.90 tok/s,  328 drafted,  71% accepted
+   always-2                 refactor       101.19 tok/s,   74 drafted,  80% accepted
+   always-2                 bug hunt        96.63 tok/s,  318 drafted,  75% accepted
+   always-2                 prose           87.65 tok/s,  356 drafted,  62% accepted
+   always-2                 all code        98.60 tok/s
+   always-3                 C code          95.85 tok/s,  384 drafted,  70% accepted
+   always-3                 Python code     99.50 tok/s,  370 drafted,  74% accepted
+   always-3                 Python, t=0.7   95.13 tok/s,  390 drafted,  69% accepted
+   always-3                 edit           106.91 tok/s,  330 drafted,  88% accepted
+   always-3                 code + text     82.82 tok/s,  444 drafted,  56% accepted
+   always-3                 Fortran code    87.71 tok/s,  424 drafted,  61% accepted
+   always-3                 shell script    87.31 tok/s,  425 drafted,  60% accepted
+   always-3                 refactor        94.90 tok/s,   96 drafted,  68% accepted
+   always-3                 bug hunt        95.03 tok/s,  387 drafted,  70% accepted
+   always-3                 prose           75.14 tok/s,  495 drafted,  47% accepted
+   always-3                 all code        93.29 tok/s
+   rule-1                   C code          81.39 tok/s, no drafts
+   rule-1                   Python code     81.50 tok/s, no drafts
+   rule-1                   Python, t=0.7   82.15 tok/s, no drafts
+   rule-1                   edit            77.90 tok/s, no drafts
+   rule-1                   code + text     81.31 tok/s, no drafts
+   rule-1                   Fortran code    81.56 tok/s, no drafts
+   rule-1                   shell script    81.43 tok/s, no drafts
+   rule-1                   refactor        74.24 tok/s, no drafts
+   rule-1                   bug hunt        81.12 tok/s, no drafts
+   rule-1                   prose           80.42 tok/s, no drafts
+   rule-1                   all code        80.81 tok/s
+      62 rounds with a draft (0.0 tokens each), 328 without, 8 silent guesses, stopped 1 times, started again 0 times; plain round 11.9 ms, drafter 2.4 ms, verify 25.0 ms for 4, 28.2 for 7
+      62 rounds with a draft (0.0 tokens each), 328 without, 8 silent guesses, stopped 1 times, started again 0 times; plain round 12.0 ms, drafter 2.4 ms, verify 25.2 ms for 4, 28.4 for 7
+      62 rounds with a draft (0.0 tokens each), 328 without, 8 silent guesses, stopped 1 times, started again 0 times; plain round 11.9 ms, drafter 2.4 ms, verify 25.0 ms for 4, 28.2 for 7
+      63 rounds with a draft (0.0 tokens each), 327 without, 8 silent guesses, stopped 1 times, started again 0 times; plain round 12.4 ms, drafter 2.4 ms, verify 26.1 ms for 4, 29.4 for 7
+      63 rounds with a draft (0.0 tokens each), 327 without, 8 silent guesses, stopped 1 times, started again 0 times; plain round 12.0 ms, drafter 2.4 ms, verify 25.2 ms for 4, 28.4 for 7
+      62 rounds with a draft (0.0 tokens each), 328 without, 8 silent guesses, stopped 1 times, started again 0 times; plain round 11.9 ms, drafter 2.3 ms, verify 25.0 ms for 4, 28.2 for 7
+      62 rounds with a draft (0.0 tokens each), 328 without, 8 silent guesses, stopped 1 times, started again 0 times; plain round 12.2 ms, drafter 2.4 ms, verify 25.5 ms for 4, 28.8 for 7
+      62 rounds with a draft (0.0 tokens each), 29 without, 2 silent guesses, stopped 1 times, started again 0 times; plain round 11.7 ms, drafter 2.3 ms, verify 24.6 ms for 4, 27.7 for 7
+      62 rounds with a draft (0.0 tokens each), 328 without, 8 silent guesses, stopped 1 times, started again 0 times; plain round 12.0 ms, drafter 2.4 ms, verify 25.1 ms for 4, 28.3 for 7
+   rule-2                   C code          73.86 tok/s, no drafts
+   rule-2                   Python code     72.33 tok/s, no drafts
+   rule-2                   Python, t=0.7   75.48 tok/s, no drafts
+   rule-2                   edit            69.33 tok/s, no drafts
+   rule-2                   code + text     74.12 tok/s, no drafts
+   rule-2                   Fortran code    78.55 tok/s, no drafts
+   rule-2                   shell script    76.91 tok/s, no drafts
+   rule-2                   refactor        73.28 tok/s, no drafts
+   rule-2                   bug hunt        80.18 tok/s, no drafts
+   rule-2                   prose           81.13 tok/s, no drafts
+   rule-2                   all code        74.90 tok/s
+      84 rounds with a draft (0.0 tokens each), 264 without, 50 silent guesses, stopped 2 times, started again 2 times; plain round 12.3 ms, drafter 4.8 ms, verify 25.8 ms for 4, 29.1 for 7
+      104 rounds with a draft (0.0 tokens each), 242 without, 52 silent guesses, stopped 3 times, started again 3 times; plain round 12.3 ms, drafter 4.8 ms, verify 25.8 ms for 4, 29.1 for 7
+      62 rounds with a draft (0.0 tokens each), 282 without, 54 silent guesses, stopped 2 times, started again 1 times; plain round 12.0 ms, drafter 4.8 ms, verify 25.2 ms for 4, 28.4 for 7
+      103 rounds with a draft (0.0 tokens each), 241 without, 54 silent guesses, stopped 3 times, started again 3 times; plain round 12.7 ms, drafter 5.0 ms, verify 26.6 ms for 4, 30.0 for 7
+      63 rounds with a draft (0.0 tokens each), 267 without, 68 silent guesses, stopped 2 times, started again 1 times; plain round 12.0 ms, drafter 4.8 ms, verify 25.1 ms for 4, 28.4 for 7
+      31 rounds with a draft (0.0 tokens each), 323 without, 44 silent guesses, stopped 1 times, started again 0 times; plain round 12.1 ms, drafter 4.8 ms, verify 25.3 ms for 4, 28.6 for 7
+      62 rounds with a draft (0.0 tokens each), 304 without, 32 silent guesses, stopped 2 times, started again 1 times; plain round 12.0 ms, drafter 4.8 ms, verify 25.2 ms for 4, 28.4 for 7
+      31 rounds with a draft (0.0 tokens each), 56 without, 6 silent guesses, stopped 1 times, started again 0 times; plain round 11.7 ms, drafter 4.7 ms, verify 24.6 ms for 4, 27.7 for 7
+      31 rounds with a draft (0.0 tokens each), 349 without, 18 silent guesses, stopped 1 times, started again 0 times; plain round 12.0 ms, drafter 4.8 ms, verify 25.3 ms for 4, 28.5 for 7
+   rule-3                   C code          68.62 tok/s, no drafts
+   rule-3                   Python code     75.38 tok/s, no drafts
+   rule-3                   Python, t=0.7   68.53 tok/s, no drafts
+   rule-3                   edit            65.34 tok/s, no drafts
+   rule-3                   code + text     66.07 tok/s, no drafts
+   rule-3                   Fortran code    74.96 tok/s, no drafts
+   rule-3                   shell script    69.52 tok/s, no drafts
+   rule-3                   refactor        70.40 tok/s, no drafts
+   rule-3                   bug hunt        73.52 tok/s, no drafts
+   rule-3                   prose           79.43 tok/s, no drafts
+   rule-3                   all code        70.06 tok/s
+      104 rounds with a draft (0.0 tokens each), 252 without, 42 silent guesses, stopped 5 times, started again 4 times; plain round 12.1 ms, drafter 7.1 ms, verify 25.4 ms for 4, 28.7 for 7
+      62 rounds with a draft (0.0 tokens each), 318 without, 18 silent guesses, stopped 3 times, started again 2 times; plain round 12.0 ms, drafter 7.2 ms, verify 25.2 ms for 4, 28.4 for 7
+      105 rounds with a draft (0.0 tokens each), 245 without, 48 silent guesses, stopped 5 times, started again 5 times; plain round 12.1 ms, drafter 7.2 ms, verify 25.5 ms for 4, 28.7 for 7
+      129 rounds with a draft (0.0 tokens each), 243 without, 26 silent guesses, stopped 6 times, started again 6 times; plain round 12.5 ms, drafter 7.3 ms, verify 26.2 ms for 4, 29.6 for 7
+      134 rounds with a draft (0.0 tokens each), 220 without, 44 silent guesses, stopped 6 times, started again 6 times; plain round 12.2 ms, drafter 7.2 ms, verify 25.7 ms for 4, 29.0 for 7
+      47 rounds with a draft (0.0 tokens each), 315 without, 36 silent guesses, stopped 2 times, started again 2 times; plain round 12.0 ms, drafter 7.2 ms, verify 25.3 ms for 4, 28.5 for 7
+      105 rounds with a draft (0.0 tokens each), 257 without, 36 silent guesses, stopped 5 times, started again 4 times; plain round 12.2 ms, drafter 7.2 ms, verify 25.5 ms for 4, 28.8 for 7
+      21 rounds with a draft (0.0 tokens each), 65 without, 13 silent guesses, stopped 1 times, started again 0 times; plain round 11.8 ms, drafter 7.1 ms, verify 24.7 ms for 4, 27.9 for 7
+      66 rounds with a draft (0.0 tokens each), 304 without, 28 silent guesses, stopped 3 times, started again 3 times; plain round 12.1 ms, drafter 7.2 ms, verify 25.3 ms for 4, 28.6 for 7
+== rounds, always-3
+T3 3 3 5894 39589 999 1000 966
+T3 3 2 5732 26396 1000 998 277
+T3 3 2 5805 25557 999 1000 904
+T3 3 3 5719 25433 836 1000 764
+T3 3 2 5760 25729 999 1000 770
+T3 3 3 5860 25858 506 1000 997
+T3 3 0 5736 26415 696 929 1000
+T3 3 3 5755 25877 948 1000 998
+T3 3 3 5770 26101 1000 1000 1000
+T3 3 2 5921 24975 1000 699 994
+T3 3 3 5849 25971 1000 929 984
+T3 3 3 5928 25863 1000 691 999
+T3 3 3 5752 26754 999 1000 1000
+T3 3 3 5719 25944 1000 1000 997
+T3 3 1 5830 25893 1000 566 1000
+T3 3 3 5748 25901 1000 999 1000
+T3 3 3 5724 25836 1000 1000 1000
+T3 3 2 5754 26238 533 985 523
+T3 3 2 5734 25942 932 999 366
+T3 3 3 5733 25785 993 1000 1000
+T3 3 2 5809 26031 1000 1000 849
+T3 3 0 5781 26040 693 482 890
+T3 3 0 5776 25390 925 561 698
+T3 3 1 5751 24990 1000 479 713
+T3 3 2 5873 25902 996 970 865
+T3 3 1 5779 25690 866 931 464
+T3 3 3 5728 25811 996 987 646
+T3 3 3 5821 25995 1000 1000 1000
+T3 3 2 5782 25845 708 977 781
+T3 3 0 5770 25359 966 978 1000
+T3 3 1 5747 25373 1000 923 945
+T3 3 1 5793 25316 984 376 927
+T3 3 3 5772 25230 1000 992 1000
+T3 3 3 5771 26277 994 844 1000
+T3 3 3 5786 25582 834 1000 1000
+T3 3 3 5806 26485 1000 1000 998
+T3 3 3 5826 30803 1000 1000 1000
+T3 3 2 5953 25345 919 988 443
+T3 3 3 5821 25954 1000 973 998
+T3 3 2 5831 24627 985 997 1000
+T3 3 0 5760 24968 565 839 997
+T3 3 2 5813 24434 971 999 416
+T3 3 0 5751 25805 559 991 993
+T3 3 0 5751 25789 741 730 863
+T3 3 3 5773 25778 958 1000 1000
+T3 3 3 5766 25203 1000 1000 1000
+T3 3 3 5783 25901 1000 1000 998
+T3 3 3 5793 25144 969 1000 999
+T3 3 3 5791 25862 994 980 850
+T3 3 3 5736 26573 987 999 999
+T3 3 3 5829 25533 1000 1000 1000
+T3 3 3 5797 25708 1000 1000 1000
+T3 3 2 5794 25543 1000 1000 601
+T3 3 1 5800 26149 958 733 319
+T3 3 3 5806 25914 990 1000 1000
+T3 3 3 5798 25266 1000 1000 1000
+T3 3 3 5777 25718 1000 1000 1000
+T3 3 3 5773 25162 1000 818 974
+T3 3 3 5815 25818 1000 992 1000
+T3 3 1 5805 26031 997 575 918
+T3 3 0 5778 25560 269 510 232
+T3 3 1 5786 25314 681 410 993
+T3 3 3 5775 25581 386 1000 998
+T3 3 3 5754 26221 984 1000 928
+T3 3 1 5797 26273 1000 520 1000
+T3 3 1 6233 32061 1000 828 939
+T3 3 3 6251 26268 999 991 919
+T3 3 2 5818 25786 995 1000 819
+T3 3 2 5815 26785 940 1000 981
+T3 3 3 5893 26112 1000 1000 991
+T3 3 3 5773 26452 1000 1000 1000
+T3 3 2 5805 26651 990 1000 874
+T3 3 3 5797 26788 1000 1000 1000
+T3 3 3 5786 26008 1000 1000 1000
+T3 3 2 5774 26201 999 1000 998
+T3 3 2 5771 26120 1000 687 885
+T3 3 3 5867 26529 940 981 953
+T3 3 3 5854 25767 1000 996 996
+T3 3 3 5801 26104 1000 1000 1000
+T3 3 3 5809 25876 1000 1000 999
+T3 3 3 5804 25907 1000 983 968
+T3 3 3 5807 26198 999 1000 1000
+T3 3 3 5845 25426 1000 1000 1000
+T3 3 3 5848 26337 1000 1000 1000
+T3 3 2 5820 25286 1000 1000 992
+T3 3 2 5817 25256 1000 1000 318
+T3 3 3 5790 25493 998 1000 900
+T3 3 1 5843 25689 1000 716 991
+T3 3 1 5858 25697 1000 967 996
+T3 3 0 5848 26149 531 767 1000
+T3 3 1 5854 25473 962 605 997
+T3 3 0 5815 25590 622 728 495
+T3 3 3 5811 25634 980 995 1000
+T3 3 3 5799 25647 960 978 1000
+T3 3 3 5844 25343 999 1000 1000
+T3 3 3 5854 25590 999 999 1000
+T3 3 0 5836 26327 495 592 584
+T3 3 0 5834 26064 287 736 248
+T3 3 0 5790 25624 445 395 924
+T3 3 3 5822 25455 695 993 938
+T3 3 1 5856 26472 755 761 975
+T3 3 0 6350 26208 860 907 952
+T3 3 2 5835 25513 947 1000 366
+T3 3 0 5813 26348 917 999 790
+T3 3 0 5814 26302 328 801 307
+T3 3 0 5866 25611 715 706 818
+T3 3 2 5855 25440 994 982 980
+T3 3 3 5826 26392 729 999 1000
+T3 3 3 5820 25693 1000 1000 1000
+T3 3 3 5811 25801 1000 1000 1000
+T3 3 3 5801 25740 998 1000 995
+T3 3 1 5832 25706 879 987 856
+T3 3 0 5878 25983 798 509 1000
+T3 3 0 5835 25253 592 937 996
+T3 3 1 5849 25471 996 753 579
+T3 3 3 5829 26410 960 987 960
+T3 3 3 5832 25701 1000 1000 1000
+T3 3 3 5880 25391 1000 1000 1000
+T3 3 2 5844 25727 1000 1000 546
+T3 3 1 5899 25861 874 814 912
+T3 3 2 5891 26059 736 852 460
+T3 3 3 5816 26232 995 1000 1000
+T3 3 3 5833 25608 1000 1000 1000
+T3 3 3 5862 25846 1000 998 999
+T3 3 3 5905 25576 909 980 987
+T3 3 2 5887 26241 600 1000 881
+T3 3 3 5820 26010 1000 1000 1000
+T3 3 0 5955 31964 436 966 998
+T3 3 3 5717 25033 990 522 999
+T3 3 1 5749 25587 998 785 424
+T3 3 3 5766 25305 817 908 384
+T3 3 3 5753 25369 561 991 1000
+T3 3 3 5737 25536 911 908 613
+T3 3 1 5743 25217 1000 939 852
+T3 3 3 5731 25584 1000 1000 656
+T3 3 3 5781 25959 984 998 997
+T3 3 3 5758 25857 1000 977 990
+T3 3 3 5780 26426 1000 1000 1000
+T3 3 2 5765 25545 1000 824 914
+T3 3 3 5780 25957 1000 963 1000
+T3 3 3 5715 25423 934 991 999
+T3 3 3 5745 26182 998 988 595
+T3 3 3 5753 25698 999 638 1000
+T3 3 3 5769 25211 1000 987 1000
+T3 3 2 5806 25738 1000 1000 495
+T3 3 3 5755 25225 1000 909 1000
+T3 3 1 5773 25627 991 738 950
+T3 3 3 5765 25683 1000 1000 996
+T3 3 1 5767 25616 1000 843 1000
+T3 3 3 5710 25160 1000 997 914
+T3 3 1 5760 25722 1000 628 1000
+T3 3 3 5794 26043 999 1000 1000
+T3 3 3 5780 25390 557 1000 999
+T3 3 3 5851 26034 996 988 1000
+T3 3 3 5781 26396 1000 1000 999
+T3 3 3 5823 26413 1000 1000 584
+T3 3 0 5848 25799 851 667 258
+T3 3 0 5877 25461 514 994 866
+T3 3 1 5837 25585 956 704 662
+T3 3 1 5812 25571 999 796 447
+T3 3 1 5755 25873 1000 448 958
+T3 3 0 5776 25991 946 998 945
+T3 3 0 5759 26279 456 747 999
+T3 3 3 5812 25938 380 992 991
+T3 3 3 5835 25973 977 997 1000
+T3 3 3 5781 25886 993 1000 861
+T3 3 3 5753 25786 1000 999 1000
+T3 3 3 5748 26441 965 977 568
+T3 3 3 5820 25671 571 1000 669
+T3 3 1 5778 25861 999 870 1000
+T3 3 3 5812 25467 983 850 789
+T3 3 3 5831 25575 999 1000 619
+T3 3 2 5766 26168 877 777 622
+T3 3 0 5768 26280 831 980 951
+T3 3 3 5846 25853 997 1000 1000
+T3 3 0 5846 26809 521 246 950
+T3 3 3 5821 28001 648 1000 997
+T3 3 3 5778 26547 761 994 1000
+T3 3 3 5806 25767 960 1000 1000
+T3 3 0 5829 25901 814 597 1000
+T3 3 3 5823 25764 1000 1000 1000
+T3 3 3 5783 25852 998 994 1000
+T3 3 3 5790 26227 1000 1000 1000
+T3 3 2 5777 26118 1000 891 994
+T3 3 3 6087 25953 992 999 1000
+T3 3 3 5856 26685 1000 1000 1000
+T3 3 2 5773 26353 1000 972 643
+T3 3 3 5793 26513 1000 1000 997
+T3 3 3 5841 25471 1000 1000 1000
+T3 3 3 5843 25939 798 997 1000
+T3 3 3 6656 32085 998 1000 1000
+T3 3 1 5844 25904 1000 732 1000
+T3 3 1 5839 25800 610 807 1000
+T3 3 3 5813 26180 1000 1000 995
+T3 3 3 5819 25814 1000 1000 1000
+T3 3 3 5842 26164 906 1000 1000
+T3 3 3 5847 25432 1000 1000 1000
+T3 3 0 5876 26134 386 1000 1000
+T3 3 3 5851 25802 1000 1000 975
+T3 3 3 5916 25846 1000 1000 1000
+T3 3 1 5801 26335 621 246 1000
+T3 3 3 5865 26177 1000 1000 994
+T3 3 3 5875 26381 962 1000 1000
+T3 3 2 5836 26239 902 876 279
+T3 3 3 5793 26264 1000 1000 1000
+T3 3 3 5801 26305 1000 1000 998
+T3 3 3 5821 25708 1000 1000 653
+T3 3 3 5827 26140 1000 1000 992
+T3 3 3 5849 25576 1000 1000 1000
+T3 3 2 5788 26468 1000 1000 464
+T3 3 3 5797 25892 1000 1000 1000
+T3 3 1 5852 25719 495 914 912
+T3 3 3 5921 26429 946 1000 1000
+T3 3 3 5866 26226 996 922 1000
+T3 3 3 5819 26221 1000 997 976
+T3 3 2 5823 27065 1000 1000 505
+T3 3 3 5898 26272 997 1000 1000
+T3 3 1 5862 27390 1000 720 853
+T3 3 3 5826 25998 998 986 1000
+T3 3 3 5834 26613 909 1000 1000
+T3 3 2 5821 25726 1000 1000 296
+T3 3 0 5851 25762 399 1000 1000
+T3 3 3 5849 25784 1000 1000 998
+T3 3 3 5884 25998 551 1000 1000
+T3 3 2 5810 25802 598 999 710
+T3 3 3 5793 26471 1000 1000 999
+T3 3 3 5866 26440 998 942 1000
+T3 3 3 5861 26646 1000 968 1000
+T3 3 3 5860 26853 1000 1000 1000
+T3 3 1 5814 26092 1000 621 425
+T3 3 0 5913 25476 763 999 998
+T3 3 3 5861 25919 1000 1000 998
+T3 3 1 5867 25829 1000 949 1000
+T3 3 1 5822 25263 1000 907 1000
+T3 3 3 5807 26177 891 1000 1000
+T3 3 3 5844 25763 751 476 936
+T3 3 3 5847 26162 860 1000 999
+T3 3 1 5894 26677 1000 446 997
+T3 3 3 5851 26587 999 998 994
+T3 3 2 5818 28044 1000 965 468
+T3 3 1 6066 26118 683 435 356
+T3 3 2 5861 26176 988 967 370
+T3 3 0 5852 25716 586 811 758
+T3 3 0 5838 25855 244 910 910
+T3 3 0 5831 25324 405 338 960
+T3 3 0 5877 26188 725 998 620
+T3 3 3 5872 26499 344 455 611
+T3 3 3 5867 25889 1000 1000 342
+T3 3 3 5810 26719 1000 1000 1000
+T3 3 3 5839 26793 1000 893 1000
+T3 3 0 5901 31231 443 969 998
+T3 3 3 5751 24781 991 572 999
+T3 3 1 5796 25562 998 780 361
+T3 3 3 5777 25046 813 905 380
+T3 3 3 5757 25078 550 992 1000
+T3 3 3 5767 25328 906 901 616
+T3 3 1 5746 24754 1000 944 836
+T3 3 2 5748 25299 1000 1000 700
+T3 3 3 5734 25407 998 1000 1000
+T3 3 3 5718 25633 1000 999 1000
+T3 3 3 5734 25985 1000 976 996
+T3 3 3 5738 25241 1000 998 1000
+T3 3 3 5777 24957 990 825 1000
+T3 3 3 5767 25728 1000 1000 995
+T3 3 3 5776 25179 1000 976 656
+T3 3 3 5768 25712 1000 871 1000
+T3 3 3 5739 25323 993 683 1000
+T3 3 0 5721 25226 988 1000 980
+T3 3 3 5709 25338 1000 799 987
+T3 3 2 5722 25932 678 875 428
+T3 3 2 5797 25888 1000 1000 992
+T3 3 1 5753 26728 992 654 999
+T3 3 3 5762 25948 740 997 1000
+T3 3 2 5752 25308 1000 568 703
+T3 3 0 5765 25401 646 579 677
+T3 3 0 5745 25040 497 995 896
+T3 3 1 5779 25154 940 814 386
+T3 3 3 5797 24585 999 612 1000
+T3 3 0 5836 25982 958 1000 963
+T3 3 0 5800 26084 266 938 1000
+T3 3 0 5802 25898 452 973 998
+T3 3 3 5752 25619 1000 986 969
+T3 3 3 5730 25814 998 1000 1000
+T3 3 1 5767 25369 999 518 781
+T3 3 3 5816 25247 993 1000 1000
+T3 3 3 5840 25687 999 969 1000
+T3 3 1 5803 26013 999 735 1000
+T3 3 3 5751 25046 999 698 835
+T3 3 0 5748 25453 959 1000 394
+T3 3 3 5766 24924 991 951 719
+T3 3 3 5756 25656 1000 1000 702
+T3 3 2 5743 25708 890 919 899
+T3 3 0 5831 25828 528 986 988
+T3 3 3 5827 25540 997 999 1000
+T3 3 1 5808 26072 644 331 954
+T3 3 3 5785 25534 1000 976 959
+T3 3 0 5784 26161 830 1000 657
+T3 3 1 5735 25297 1000 798 617
+T3 3 3 5829 25163 990 1000 1000
+T3 3 0 5794 25683 515 904 1000
+T3 3 3 5790 25261 1000 1000 1000
+T3 3 3 5830 25369 993 997 1000
+T3 3 3 5822 26453 1000 1000 1000
+T3 3 2 5758 26217 1000 891 996
+T3 3 3 5778 25776 987 997 1000
+T3 3 3 5804 25773 1000 1000 1000
+T3 3 2 5821 25742 1000 951 814
+T3 3 3 5797 26107 1000 1000 995
+T3 3 3 5787 25195 1000 1000 1000
+T3 3 3 5770 26169 806 999 1000
+T3 3 3 5788 25694 998 1000 1000
+T3 3 1 5796 25478 1000 695 1000
+T3 3 0 5880 25709 483 579 1000
+T3 3 0 5798 25367 612 1000 992
+T3 3 3 5791 25284 1000 1000 995
+T3 3 3 5788 25859 967 1000 999
+T3 3 2 5769 25725 623 654 495
+T3 3 3 5738 31817 1000 1000 992
+T3 3 3 5805 31338 1000 1000 1000
+T3 3 3 5843 25979 968 1000 1000
+T3 3 3 5774 25376 1000 1000 1000
+T3 3 0 5817 26029 492 717 1000
+T3 3 3 5817 26030 1000 1000 991
+T3 3 3 5843 25441 1000 1000 1000
+T3 3 3 5845 25951 1000 1000 1000
+T3 3 3 5843 25738 1000 1000 1000
+T3 3 1 5827 25828 983 928 374
+T3 3 3 5798 25314 1000 995 1000
+T3 3 3 5806 26009 1000 1000 1000
+T3 3 3 5849 25525 1000 1000 1000
+T3 3 2 5829 25965 1000 1000 654
+T3 3 3 5875 25525 1000 1000 1000
+T3 3 0 5850 31420 616 586 988
+T3 3 0 5828 26007 550 1000 1000
+T3 3 0 5823 26456 849 1000 1000
+T3 3 3 5804 26281 1000 1000 868
+T3 3 3 5795 26200 1000 1000 1000
+T3 3 1 5838 26286 405 954 1000
+T3 3 3 5863 26155 1000 1000 626
+T3 3 3 5882 25763 1000 999 1000
+T3 3 1 5800 25612 1000 892 1000
+T3 3 3 5799 26033 1000 1000 997
+T3 3 3 5812 26394 1000 968 1000
+T3 3 3 5822 25747 1000 891 1000
+T3 3 3 5862 26375 999 1000 1000
+T3 3 1 5816 25407 997 889 1000
+T3 3 3 5810 25624 968 1000 1000
+T3 3 3 5824 25423 771 496 951
+T3 3 3 5816 26070 956 1000 1000
+T3 3 3 5846 26556 1000 785 998
+T3 3 3 5838 25925 991 1000 998
+T3 3 0 5846 26272 767 695 830
+T3 3 1 5809 25886 844 346 419
+T3 3 2 5822 25862 995 925 403
+T3 3 2 5837 25692 1000 1000 757
+T3 3 0 5868 26047 558 694 488
+T3 3 0 5861 26195 446 616 674
+T3 3 0 5816 26517 700 717 963
+T3 3 1 5812 26547 978 701 908
+T3 3 3 5846 25723 643 1000 1000
+T3 3 3 5887 25729 1000 995 815
+T3 3 3 5866 26591 988 998 1000
+T3 3 3 5822 26746 750 1000 1000
+T3 3 2 5815 25656 998 999 998
+T3 3 3 5829 27840 1000 1000 1000
+T3 3 3 5871 26379 997 1000 1000
+T3 3 1 5789 26642 929 566 997
+T3 3 1 5845 26563 949 659 644
+T3 3 0 5950 26509 692 438 967
+T3 3 1 5865 26068 764 318 814
+T3 3 1 5848 26371 387 547 975
+T3 3 1 5809 25991 591 984 993
+T3 3 2 5837 26469 911 1000 605
+T3 3 1 5905 25403 1000 612 315
+T3 3 3 5898 25991 996 964 971
+T3 3 3 5834 26176 1000 1000 1000
+T3 3 2 5806 25672 979 991 1000
+T3 3 3 5801 25982 1000 1000 1000
+T3 3 3 5927 25722 953 993 975
+T3 3 3 6173 32658 998 1000 936
+T3 3 3 6018 26541 1000 1000 1000
+T3 3 3 5986 27159 1000 1000 999
+T3 3 3 5978 27066 1000 1000 1000
+T3 3 3 6015 27477 1000 1000 1000
+T3 3 3 6011 27280 1000 1000 1000
+T3 3 3 5964 27795 1000 1000 1000
+T3 3 3 6032 27155 1000 1000 1000
+T3 3 3 6007 27272 1000 1000 1000
+T3 3 3 6087 27850 1000 1000 1000
+T3 3 3 6013 27421 1000 1000 1000
+T3 3 3 6008 27929 1000 1000 1000
+T3 3 3 5993 27383 1000 1000 1000
+T3 3 3 5982 27433 1000 1000 1000
+T3 3 3 5963 27181 1000 1000 1000
+T3 3 3 6040 27140 1000 1000 1000
+T3 3 3 6024 27556 1000 1000 1000
+T3 3 3 5979 27351 1000 1000 1000
+T3 3 3 6009 27565 1000 1000 1000
+T3 3 3 6017 27545 1000 1000 1000
+T3 3 3 5991 27284 1000 1000 1000
+T3 3 3 6015 27281 1000 1000 1000
+T3 3 3 6012 27376 1000 1000 1000
+T3 3 3 5971 27512 1000 1000 1000
+T3 3 3 6024 27419 1000 1000 1000
+T3 3 3 6028 26946 1000 1000 1000
+T3 3 3 5989 27873 1000 1000 1000
+T3 3 3 6023 27399 1000 1000 1000
+T3 3 2 6004 26604 920 1000 707
+T3 3 3 5966 26373 989 1000 1000
+T3 3 2 5971 26641 994 1000 800
+T3 3 3 6007 26464 1000 1000 1000
+T3 3 1 6039 26033 986 524 929
+T3 3 1 5961 25899 997 490 936
+T3 3 2 5940 27099 714 1000 999
+T3 3 3 6035 26550 1000 883 995
+T3 3 3 5975 27122 1000 1000 1000
+T3 3 3 5975 27356 1000 1000 1000
+T3 3 3 6039 27331 1000 1000 1000
+T3 3 2 6014 27064 1000 1000 910
+T3 3 3 5982 26891 1000 1000 1000
+T3 3 3 6014 27426 1000 1000 1000
+T3 3 3 6013 27985 1000 1000 1000
+T3 3 3 5990 27493 1000 1000 1000
+T3 3 3 5996 28112 1000 1000 1000
+T3 3 3 6044 27363 1000 1000 1000
+T3 3 3 5973 27232 1000 1000 1000
+T3 3 3 6037 27720 1000 1000 1000
+T3 3 3 5984 27630 1000 1000 1000
+T3 3 3 5996 27571 1000 1000 1000
+T3 3 3 6040 27401 1000 1000 1000
+T3 3 3 5993 27261 1000 1000 1000
+T3 3 3 6022 26699 1000 1000 1000
+T3 3 3 6029 27262 1000 1000 1000
+T3 3 3 5961 27495 1000 1000 1000
+T3 3 3 6444 33702 1000 1000 1000
+T3 3 3 6025 27455 1000 1000 982
+T3 3 3 6063 27170 1000 820 1000
+T3 3 3 6010 27469 1000 1000 1000
+T3 3 3 6059 27798 1000 1000 1000
+T3 3 3 6038 27239 1000 1000 1000
+T3 3 3 5979 27221 1000 1000 1000
+T3 3 3 6076 27028 1000 988 1000
+T3 3 3 6056 27835 998 999 1000
+T3 3 1 6011 27050 1000 482 1000
+T3 3 2 6032 26986 996 997 267
+T3 3 3 6077 27259 736 998 999
+T3 3 3 6040 27347 987 909 1000
+T3 3 2 6044 27620 920 591 502
+T3 3 0 6044 27557 326 998 999
+T3 3 3 5983 27058 997 999 1000
+T3 3 3 6075 28237 1000 1000 1000
+T3 3 2 6078 27478 1000 498 423
+T3 3 1 5999 27581 870 514 999
+T3 3 3 6058 27129 999 529 994
+T3 3 3 6080 28215 913 999 1000
+T3 3 3 6054 27569 1000 1000 997
+T3 3 1 6083 27460 542 827 988
+T3 3 1 6029 27293 645 715 910
+T3 3 2 6069 27275 999 999 540
+T3 3 3 6070 27909 995 1000 1000
+T3 3 1 6034 27128 1000 886 1000
+T3 3 3 6090 27159 863 1000 805
+T3 3 3 6060 28061 911 946 999
+T3 3 3 6006 27829 1000 1000 1000
+T3 3 3 6062 27993 1000 1000 703
+T3 3 3 6021 28107 992 998 1000
+T3 3 3 6084 26869 1000 1000 996
+T3 3 1 6123 28046 993 722 457
+T3 3 0 6005 27470 860 963 1000
+T3 3 1 6021 27284 1000 637 976
+T3 3 2 6069 27577 999 872 513
+T3 3 3 6030 27488 1000 1000 1000
+T3 3 3 6052 27002 1000 989 592
+T3 3 1 6081 27603 260 737 806
+T3 3 3 6070 27101 988 960 999
+T3 3 1 6135 27534 949 390 978
+T3 3 3 6097 27395 999 970 869
+T3 3 0 6025 27370 345 963 998
+T3 3 2 6059 27601 790 942 752
+T3 3 3 6055 27241 999 973 998
+T3 3 3 6058 27241 999 966 1000
+T3 3 3 6122 27312 999 998 1000
+T3 3 3 6064 28898 973 999 999
+T3 3 3 6107 27411 1000 999 1000
+T3 3 3 6393 27037 998 930 1000
+T3 3 3 6008 27342 999 1000 1000
+T3 3 3 6113 27635 1000 1000 1000
+T3 3 3 6061 27980 1000 1000 1000
+T3 3 0 5949 32222 629 992 997
+T3 3 3 5722 25188 807 967 997
+T3 3 1 5754 25853 999 550 870
+T3 3 3 5733 25958 998 686 1000
+T3 3 1 5749 25847 841 896 997
+T3 3 1 5743 24805 982 314 855
+T3 3 1 5696 25462 992 738 418
+T3 3 1 5695 25566 687 323 948
+T3 3 0 5719 25307 729 875 330
+T3 3 3 5703 25176 997 990 993
+T3 3 2 5782 25555 997 996 988
+T3 3 1 5743 25444 1000 674 965
+T3 3 1 5750 25957 993 930 352
+T3 3 2 5720 25710 847 721 522
+T3 3 1 5733 26615 990 825 965
+T3 3 1 5713 25570 967 789 999
+T3 3 0 5718 25382 857 367 435
+T3 3 0 5760 25335 260 641 994
+T3 3 1 5767 25273 998 311 752
+T3 3 0 5772 26133 625 445 468
+T3 3 3 5783 25226 492 969 999
+T3 3 3 5726 25978 982 989 1000
+T3 3 3 5745 26096 960 966 884
+T3 3 1 5752 26189 1000 762 326
+T3 3 3 5755 25436 999 995 1000
+T3 3 3 5769 25418 992 1000 1000
+T3 3 2 5757 25577 653 994 589
+T3 3 2 5794 25950 796 983 639
+T3 3 2 5727 25729 956 819 555
+T3 3 2 5724 25499 814 573 435
+T3 3 0 5717 25623 426 975 944
+T3 3 3 5795 25472 558 396 498
+T3 3 3 5771 25724 966 498 982
+T3 3 3 5798 25301 995 793 998
+T3 3 2 5754 26323 999 433 616
+T3 3 3 5754 25754 1000 559 802
+T3 3 3 5746 26316 888 996 929
+T3 3 2 5785 25624 1000 532 467
+T3 3 3 5803 25689 1000 951 998
+T3 3 1 5807 25655 937 712 971
+T3 3 1 5780 25389 999 626 490
+T3 3 3 5749 25924 655 685 915
+T3 3 3 5777 25940 991 814 999
+T3 3 0 5748 26125 409 298 616
+T3 3 0 5780 24757 995 982 994
+T3 3 3 5777 24665 1000 999 1000
+T3 3 1 5779 25592 995 874 717
+T3 3 2 5773 25510 973 999 1000
+T3 3 1 5759 25680 953 1000 983
+T3 3 0 5736 25724 557 1000 954
+T3 3 3 5746 25319 1000 1000 852
+T3 3 0 5771 25775 813 595 1000
+T3 3 2 5760 25416 998 999 552
+T3 3 0 5804 24953 817 1000 1000
+T3 3 3 5798 24190 1000 997 1000
+T3 3 0 5839 26065 625 559 780
+T3 3 0 5786 25487 960 472 1000
+T3 3 3 5759 25454 1000 1000 1000
+T3 3 2 5758 25010 975 926 678
+T3 3 1 5734 25750 1000 507 996
+T3 3 3 5754 25067 999 989 1000
+T3 3 3 5808 26608 515 860 999
+T3 3 3 5811 25941 1000 1000 812
+T3 3 0 5808 26162 308 457 942
+T3 3 0 5771 25695 887 648 677
+T3 3 1 5775 25721 998 535 905
+T3 3 2 5782 25740 999 897 985
+T3 3 0 5837 25675 796 740 998
+T3 3 3 5820 25129 908 1000 938
+T3 3 3 5800 25836 768 999 1000
+T3 3 3 5799 25695 1000 938 1000
+T3 3 3 5781 27055 1000 1000 1000
+T3 3 3 5780 26384 1000 991 1000
+T3 3 3 5821 26344 1000 1000 989
+T3 3 3 5769 25748 994 1000 1000
+T3 3 3 5799 31886 999 994 1000
+T3 3 2 5870 31922 995 1000 512
+T3 3 2 5840 26732 1000 1000 514
+T3 3 1 5839 25677 999 483 987
+T3 3 1 5819 25808 1000 987 772
+T3 3 3 5783 26589 573 730 864
+T3 3 3 5812 25478 1000 993 1000
+T3 3 1 5847 26251 996 865 515
+T3 3 3 5811 25765 1000 1000 1000
+T3 3 3 5851 26927 1000 1000 1000
+T3 3 3 5792 26588 1000 1000 1000
+T3 3 3 5792 26657 1000 1000 1000
+T3 3 3 5890 26317 1000 1000 1000
+T3 3 3 5829 25782 937 1000 1000
+T3 3 2 5787 25887 983 947 298
+T3 3 2 5789 26646 627 407 614
+T3 3 3 5837 25436 970 992 1000
+T3 3 0 5889 26432 326 422 792
+T3 3 1 5870 25508 296 667 979
+T3 3 0 5826 26044 656 883 686
+T3 3 0 5794 25793 873 988 829
+T3 3 3 5786 26197 999 981 779
+T3 3 3 5854 25894 798 848 704
+T3 3 0 5886 26148 285 249 956
+T3 3 1 5838 26127 441 626 353
+T3 3 2 5804 25844 436 882 484
+T3 3 0 5792 26626 490 1000 999
+T3 3 0 5883 25773 437 840 701
+T3 3 2 5869 25246 931 999 921
+T3 3 0 5836 26850 464 1000 998
+T3 3 3 5784 26178 994 1000 997
+T3 3 3 5797 25737 1000 1000 1000
+T3 3 1 5796 25916 1000 724 993
+T3 3 3 5839 30806 955 996 953
+T3 3 3 5836 26568 954 959 1000
+T3 3 0 5875 26151 920 397 998
+T3 3 1 5844 25693 956 421 996
+T3 3 2 5861 25582 883 967 674
+T3 3 3 5840 26447 987 981 925
+T3 3 3 5820 26319 1000 955 1000
+T3 3 3 5830 26417 1000 920 997
+T3 3 3 5860 25955 1000 1000 1000
+T3 3 2 5869 26176 1000 1000 577
+T3 3 1 5827 26143 999 358 493
+T3 3 0 5836 26002 351 905 889
+T3 3 0 5831 25156 716 1000 812
+T3 3 1 5858 25066 989 906 923
+T3 3 1 5878 25773 925 575 1000
+T3 3 0 5863 26401 936 540 1000
+T3 3 1 5825 25257 668 390 765
+T3 3 1 5816 25164 999 982 1000
+T3 3 3 5814 25250 1000 1000 1000
+T3 3 0 5811 26281 304 704 733
+T3 3 0 5867 25701 400 470 998
+T3 3 0 5883 25541 643 196 672
+T3 3 0 5840 25947 433 1000 896
+T3 3 2 5830 25546 952 1000 663
+T3 3 3 5814 25300 999 784 1000
+T3 3 3 5857 25330 1000 1000 1000
+T3 3 0 5814 26003 766 1000 900
+T3 3 0 5854 25430 1000 524 997
+T3 3 1 5890 25646 1000 466 995
+T3 3 2 5859 26051 997 1000 860
+T3 3 3 5828 26369 993 1000 1000
+T3 3 3 5814 26184 994 1000 978
+T3 3 3 6345 26232 1000 1000 988
+T3 3 3 5895 26901 998 1000 996
+T3 3 1 5856 26258 1000 441 433
+T3 3 1 5843 25295 983 558 698
+T3 3 0 5848 26143 495 993 462
+T3 3 1 5904 25854 586 425 738
+T3 3 1 5855 26093 487 747 553
+T3 2 0 5898 28964 515 477 400
+T3 3 3 5946 32052 958 1000 1000
+T3 3 1 5808 25514 988 659 358
+T3 3 1 5785 25639 674 822 345
+T3 3 2 5737 25120 998 1000 419
+T3 3 1 5717 24830 442 363 989
+T3 3 2 5712 25670 619 1000 417
+T3 3 3 5711 25408 478 653 999
+T3 3 3 5702 25832 1000 999 1000
+T3 3 2 5746 25999 1000 665 788
+T3 3 0 5769 25417 271 585 996
+T3 3 0 5750 24664 192 997 993
+T3 3 3 5757 24384 810 997 954
+T3 3 3 5752 25287 1000 1000 997
+T3 3 2 5791 25732 701 999 515
+T3 3 2 5753 25643 955 498 766
+T3 3 0 5747 26469 978 626 925
+T3 3 1 5759 24525 950 230 365
+T3 3 0 5731 25366 504 560 703
+T3 3 3 5743 24975 1000 944 938
+T3 3 2 5781 25883 505 825 874
+T3 3 1 5800 25232 1000 388 531
+T3 3 3 5791 25106 1000 987 508
+T3 3 3 5752 26382 999 984 991
+T3 3 2 5760 25919 818 372 781
+T3 3 3 5772 25435 892 991 1000
+T3 3 1 5782 25173 902 227 473
+T3 3 0 5787 25038 347 885 529
+T3 3 0 5794 25230 277 324 350
+T3 3 0 5769 25833 604 378 996
+T3 3 1 5756 26152 981 425 963
+T3 3 3 5744 26235 992 1000 981
+T3 3 3 5785 25715 999 939 988
+T3 3 3 5815 25707 998 948 802
+T3 3 1 5822 25478 879 983 997
+T3 3 1 5773 25117 992 925 633
+T3 3 1 5758 25839 728 631 477
+T3 3 1 5748 25003 751 518 969
+T3 3 2 5717 25048 890 409 902
+T3 3 0 5744 25332 740 828 1000
+T3 3 1 5745 25840 883 877 501
+T3 3 3 5799 25271 869 1000 602
+T3 3 1 5808 25350 531 1000 733
+T3 3 0 5768 25409 350 197 710
+T3 3 3 5787 25560 949 997 996
+T3 3 3 5735 25629 501 1000 821
+T3 3 1 5755 25883 452 535 500
+T3 3 1 5750 25639 375 660 272
+T3 3 1 5812 24709 845 832 414
+T3 3 0 5982 25303 796 453 350
+T3 3 2 5790 25096 999 844 395
+T3 3 3 5791 25032 291 931 858
+T3 3 2 5796 26489 609 500 636
+T3 3 3 5705 25145 670 995 288
+T3 3 0 5778 25579 233 850 969
+T3 3 1 5754 25397 999 909 657
+T3 3 1 5745 25415 846 822 977
+T3 3 3 5798 25357 565 812 988
+T3 3 3 5850 26095 999 996 845
+T3 3 0 5828 25990 447 837 240
+T3 3 1 5754 24934 995 909 988
+T3 3 0 5765 25292 521 628 968
+T3 3 0 5775 25137 464 506 700
+T3 3 1 5786 25668 999 818 757
+T3 3 0 5779 25989 931 962 743
+T3 3 3 5813 25225 1000 1000 1000
+T3 3 3 5821 26078 997 976 482
+T3 3 1 5798 25171 568 908 427
+T3 3 0 5771 25163 534 500 1000
+T3 3 3 5777 24796 507 1000 1000
+T3 3 2 5773 28430 632 804 460
+T3 3 2 5841 25392 993 993 757
+T3 3 1 5821 25774 985 950 999
+T3 3 1 5955 24927 929 500 999
+T3 3 1 5783 25386 1000 942 996
+T3 3 1 5780 26203 993 397 711
+T3 3 3 5768 25619 625 1000 990
+T3 3 2 5790 25600 855 885 231
+T3 3 0 5851 25413 249 957 662
+T3 3 0 5835 25152 901 978 1000
+T3 3 0 5837 25723 700 1000 903
+T3 3 3 5807 25395 953 883 991
+T3 3 2 5761 31928 812 862 887
+T3 3 3 6247 31296 960 522 1000
+T3 3 3 5862 26197 930 987 993
+T3 3 2 5855 25818 1000 707 909
+T3 3 1 5822 25470 914 993 991
+T3 3 3 5800 25335 996 667 960
+T3 3 0 5786 26417 903 653 714
+T3 3 2 5849 25943 996 986 476
+T3 3 3 5833 25893 999 999 945
+T3 3 3 5857 26245 1000 997 1000
+T3 3 3 5804 26312 1000 1000 1000
+T3 3 3 5822 26524 909 1000 1000
+T3 3 3 5818 25774 1000 1000 979
+T3 3 3 5856 26159 1000 1000 1000
+T3 3 3 5827 26665 984 1000 985
+T3 3 3 5783 25679 1000 1000 1000
+T3 3 3 5789 26273 996 1000 999
+T3 3 3 5847 26006 955 998 937
+T3 3 0 5853 25807 582 929 397
+T3 3 1 5862 24835 574 524 987
+T3 3 1 5858 25669 999 642 992
+T3 3 1 5790 25753 994 651 309
+T3 3 2 5795 25723 962 523 763
+T3 3 0 5815 26175 386 932 916
+T3 3 0 5851 25924 365 994 976
+T3 3 2 5832 25654 1000 977 965
+T3 3 0 5884 25593 959 888 951
+T3 3 3 5823 25130 983 999 1000
+T3 3 1 5816 26916 958 688 999
+T3 3 0 5831 25963 697 633 781
+T3 3 3 5844 26064 935 1000 999
+T3 3 3 5835 25853 988 999 593
+T3 3 3 5915 25622 985 1000 1000
+T3 3 0 5830 26844 910 1000 1000
+T3 3 3 5823 26014 1000 1000 1000
+T3 3 3 5866 25777 999 1000 999
+T3 3 2 5848 25699 1000 1000 522
+T3 3 2 5877 25937 815 997 930
+T3 3 3 5796 25815 983 1000 934
+T3 3 3 5835 25646 1000 999 1000
+T3 3 3 5800 25713 1000 1000 1000
+T3 3 3 5877 25880 1000 1000 1000
+T3 3 3 5881 26179 1000 1000 997
+T3 3 2 5888 26024 987 999 603
+T3 3 2 5828 25903 751 978 482
+T3 3 2 5820 26205 1000 982 796
+T3 3 3 5854 25827 1000 1000 997
+T3 3 3 5947 25714 988 1000 1000
+T3 3 1 5873 26159 1000 994 1000
+T3 3 2 5817 25555 1000 1000 902
+T3 3 3 5835 25861 917 998 1000
+T3 3 3 5860 26148 999 1000 783
+T3 3 1 5880 26152 997 911 996
+T3 3 2 5875 26359 997 999 1000
+T3 3 3 5858 26196 1000 1000 1000
+T3 3 3 5806 25717 998 1000 999
+T3 3 3 5826 26047 817 503 1000
+T3 3 3 5890 25763 1000 996 691
+T3 3 3 5894 25905 935 828 999
+T3 3 3 5875 25701 999 1000 999
+T3 3 0 5887 31517 531 991 510
+T3 3 3 5781 25088 999 997 993
+T3 3 0 5758 25479 351 410 438
+T3 3 2 5756 25456 957 876 766
+T3 3 3 5700 25403 996 623 1000
+T3 3 2 5748 25814 999 406 211
+T3 3 3 5752 25416 1000 999 987
+T3 3 2 5767 25880 1000 999 719
+T3 3 2 5737 25575 1000 630 580
+T3 3 0 5777 25551 959 999 995
+T3 3 2 5773 25150 624 548 483
+T3 3 1 5719 25426 947 375 413
+T3 3 3 5733 25394 997 948 1000
+T3 3 0 5736 25594 937 281 284
+T3 3 2 5771 24764 998 984 465
+T3 3 1 5736 25536 995 844 979
+T3 3 3 5747 25084 970 1000 1000
+T3 3 1 5779 25377 1000 371 773
+T3 3 3 5802 25039 970 999 1000
+T3 3 2 5787 25630 1000 349 745
+T3 3 3 5727 25637 1000 1000 996
+T3 3 3 5748 26025 998 999 983
+T3 3 3 5737 26061 1000 938 999
+T3 3 3 5842 25805 651 1000 992
+T3 3 2 5783 25868 986 1000 756
+T3 3 2 6193 26042 998 355 359
+T3 3 3 5753 25491 856 1000 1000
+T3 3 1 5788 25809 1000 891 886
+T3 3 3 5753 24622 1000 994 997
+T3 3 3 5800 25921 1000 1000 1000
+T3 3 1 5796 25413 907 469 924
+T3 3 0 5783 24791 409 1000 998
+T3 3 2 5786 25006 1000 1000 691
+T3 3 3 5795 25026 1000 999 999
+T3 3 2 5793 25833 998 1000 288
+T3 3 3 5745 25700 983 1000 990
+T3 3 2 5768 25531 1000 837 984
+T3 3 0 5781 25621 834 989 731
+T3 3 0 5801 25495 338 728 964
+T3 3 3 5800 25413 692 1000 998
+T3 3 3 5800 25959 1000 999 982
+T3 3 3 5788 25910 991 922 999
+T3 3 3 5764 25956 990 976 1000
+T3 3 3 5761 25611 953 980 1000
+T3 3 2 5800 26157 966 996 676
+T3 3 2 5777 26024 987 1000 610
+T3 3 2 5797 25943 971 882 996
+T3 3 3 5724 26261 1000 1000 1000
+T3 3 3 5773 25918 994 942 519
+T3 3 3 5777 25977 971 1000 993
+T3 3 2 5824 25563 965 989 704
+T3 3 0 5794 24778 253 328 1000
+T3 3 2 5776 24976 981 998 871
+T3 3 3 5822 25883 996 866 1000
+T3 3 1 5775 25228 974 999 836
+T3 3 1 5773 26088 998 337 571
+T3 3 2 5762 25553 971 998 291
+T3 3 2 5832 25429 785 881 694
+T3 3 3 5811 25972 501 998 983
+T3 3 1 5828 26121 1000 823 609
+T3 3 1 5798 25813 935 511 1000
+T3 3 0 5768 25974 597 653 1000
+T3 3 0 5800 25469 386 1000 920
+T3 3 2 5759 25679 999 1000 987
+T3 3 2 5804 25628 1000 423 432
+T3 3 2 5878 25749 983 874 793
+T3 3 3 5826 25818 974 602 867
+T3 3 3 5782 26351 987 968 1000
+T3 3 3 5770 31792 1000 291 833
+T3 3 0 5838 31562 335 1000 976
+T3 3 3 5875 26019 962 957 844
+T3 3 3 5857 26700 999 995 1000
+T3 3 1 5811 26453 1000 680 865
+T3 3 2 5792 25878 998 1000 331
+T3 3 0 5907 25836 497 327 711
+T3 3 0 5856 25395 575 985 973
+T3 3 3 5827 25437 1000 1000 985
+T3 3 1 5837 26301 916 286 450
+T3 3 0 5811 26333 353 592 999
+T3 3 3 5824 26069 519 899 971
+T3 3 1 5846 25725 1000 566 953
+T3 3 1 5837 25731 999 516 999
+T3 3 3 5831 25677 1000 980 1000
+T3 3 0 5804 26097 321 779 428
+T3 3 0 5822 25562 423 761 991
+T3 3 1 5844 26395 449 899 431
+T3 3 0 5847 26463 284 656 486
+T3 3 2 5843 26362 833 742 315
+T3 3 0 5797 26036 418 1000 830
+T3 3 1 5819 25656 990 853 794
+T3 3 3 5847 25767 1000 1000 1000
+T3 3 3 5862 26227 907 987 1000
+T3 3 1 5871 25997 860 732 295
+T3 3 3 5805 25874 1000 990 998
+T3 3 1 5799 26329 995 387 873
+T3 3 1 5832 25757 1000 963 939
+T3 3 3 5840 25885 780 1000 1000
+T3 3 0 5838 26274 999 606 576
+T3 3 3 5832 25973 457 991 1000
+T3 3 3 5797 26109 999 999 999
+T3 3 3 5821 26180 975 1000 1000
+T3 3 3 5851 25933 1000 1000 1000
+T3 3 3 5859 25929 873 997 766
+T3 3 3 5847 25737 1000 1000 508
+T3 3 0 5844 25600 405 994 351
+T3 3 0 5784 26019 907 1000 986
+T3 3 3 5794 26161 944 998 1000
+T3 3 3 5871 25090 791 1000 1000
+T3 3 0 5864 26088 420 986 936
+T3 3 2 5854 25700 638 773 405
+T3 3 1 5908 26191 961 364 599
+T3 3 0 5805 25906 463 562 599
+T3 3 2 5868 25369 676 795 498
+T3 3 0 5903 25552 479 845 460
+T3 3 0 5839 26416 909 951 999
+T3 3 0 5853 26220 997 988 1000
+T3 3 3 5782 31011 1000 979 1000
+T3 3 2 5914 26034 983 948 619
+T3 3 0 5839 26082 944 917 997
+T3 3 3 5840 26059 790 994 726
+T3 3 3 5811 26993 783 975 982
+T3 3 1 5852 26187 999 997 311
+T3 3 1 5868 25578 710 932 907
+T3 3 0 5791 26546 851 865 777
+T3 3 0 5815 26057 517 378 456
+T3 3 0 5840 25495 698 993 967
+T3 3 3 5821 24755 1000 950 946
+T3 3 3 5833 26205 991 1000 494
+T3 3 3 5868 26008 776 995 1000
+T3 3 3 5815 26218 959 998 994
+T3 3 1 5830 26324 964 758 1000
+T3 3 1 5882 25820 1000 547 916
+T3 3 3 5849 26323 1000 983 620
+T3 3 3 5908 26882 1000 1000 1000
+T3 3 3 5873 26294 1000 1000 998
+T3 3 0 5852 25660 904 963 849
+T3 3 3 5860 25770 1000 1000 1000
+T3 3 3 5972 25889 1000 1000 1000
+T3 3 1 5850 26618 763 434 1000
+T3 3 3 5815 26339 1000 1000 1000
+T3 3 3 5840 26839 882 1000 997
+T3 3 3 5914 31198 529 1000 776
+T3 3 3 5719 25260 1000 521 938
+T3 3 3 5694 25523 921 855 1000
+T3 3 3 5786 26113 1000 788 624
+T3 3 3 5744 25104 1000 984 682
+T3 3 3 5779 25870 994 999 999
+T3 3 3 5768 24669 1000 982 1000
+T3 3 2 5756 25675 406 991 985
+T3 3 3 5732 25766 972 947 954
+T3 3 3 5792 26198 842 894 1000
+T3 3 3 5757 25244 993 952 938
+T3 3 3 5766 25239 915 1000 991
+T3 3 1 5804 25428 1000 766 986
+T3 3 0 5801 25607 521 694 476
+T3 3 1 5775 24984 931 766 353
+T3 3 0 5743 24834 622 477 457
+T3 3 0 5778 25891 392 431 760
+T3 3 3 5745 25241 624 1000 618
+T3 3 3 5729 25543 1000 1000 1000
+T3 3 1 5728 25537 998 714 261
+T3 3 2 5771 25519 603 1000 558
+T3 3 2 5771 25925 645 1000 763
+T3 3 3 5782 26132 416 999 1000
+T3 3 2 5726 25681 1000 1000 798
+T3 3 3 5743 25593 983 1000 696
+T3 3 3 5719 25865 1000 1000 984
+T3 3 0 5753 25774 266 1000 1000
+T3 3 0 5765 25407 796 933 965
+T3 3 3 5867 24600 1000 1000 956
+T3 3 3 5814 26404 1000 941 528
+T3 3 0 5753 25997 614 993 1000
+T3 3 1 5895 32191 890 437 851
+T3 3 3 5763 26296 649 529 996
+T3 3 0 5722 25984 494 855 959
+T3 3 2 5771 25190 1000 545 821
+T3 3 3 5796 25359 778 822 508
+T3 3 3 5820 25718 991 999 946
+T3 3 1 5802 26141 998 922 999
+T3 3 2 5753 25789 691 1000 695
+T3 3 3 5709 25749 1000 1000 1000
+T3 3 3 5804 26418 1000 1000 747
+T3 3 3 5785 25779 999 1000 971
+T3 3 3 5805 25602 1000 1000 1000
+T3 3 3 5769 25630 1000 703 1000
+T3 3 1 5738 26350 933 478 992
+T3 3 2 5722 26154 999 1000 515
+T3 3 3 5772 25284 999 991 954
+T3 3 1 5803 25801 951 836 305
+T3 3 0 6076 25573 559 310 846
+T3 3 0 5774 25558 422 429 553
+T3 3 0 5747 25599 984 854 1000
+T3 3 1 5740 25687 921 535 530
+T3 3 2 5728 25163 1000 996 719
+T3 3 3 5870 25864 880 611 836
+T3 3 1 5837 25587 994 975 415
+T3 3 0 5756 26023 452 773 505
+T3 3 0 5802 25765 869 950 509
+T3 3 2 5719 25851 665 902 626
+T3 3 0 5752 26449 343 978 964
+T3 3 3 5780 25948 980 972 872
+T3 3 3 5847 25534 1000 1000 1000
+T3 3 2 5800 25794 925 665 670
+T3 3 3 5802 25821 893 1000 969
+T3 3 3 5763 25915 1000 1000 1000
+T3 3 3 5757 25681 999 1000 1000
+T3 3 3 5782 25142 1000 1000 1000
+T3 3 2 5799 25848 992 1000 582
+T3 3 3 5778 25928 999 582 1000
+T3 3 1 5815 26268 1000 946 855
+T3 3 3 5803 25727 990 993 991
+T3 3 0 5800 25923 359 280 892
+T3 3 1 5847 25560 640 999 991
+T3 3 3 5807 25611 1000 853 1000
+T3 3 1 5812 25946 1000 591 906
+T3 3 0 5845 25544 551 667 820
+T3 3 0 5783 25502 454 796 967
+T3 3 2 5750 25375 1000 998 764
+T3 3 0 5758 25599 509 497 999
+T3 3 1 5817 24734 1000 800 971
+T3 3 1 5812 26058 760 621 405
+T3 3 0 5829 25632 411 794 917
+T3 3 3 5804 26310 981 999 998
+T3 3 2 5797 26124 482 804 235
+T3 3 3 6191 31607 986 838 1000
+T3 3 3 5816 26038 999 1000 991
+T3 3 1 5798 26466 1000 705 582
+T3 3 3 5786 25691 748 945 979
+T3 3 2 5912 26563 827 998 347
+T3 3 3 5818 26430 757 622 972
+T3 3 3 5806 26632 955 568 1000
+T3 3 3 5800 25789 1000 1000 999
+T3 3 0 5841 26071 600 522 1000
+T3 3 3 5859 25733 823 893 987
+T3 3 3 5855 26599 578 998 941
+T3 3 3 5853 25810 923 1000 813
+T3 3 0 5798 25904 755 908 772
+T3 3 2 5781 25641 514 981 618
+T3 3 1 5843 26305 999 505 624
+T3 3 3 5837 26113 984 747 986
+T3 3 3 5853 25886 603 414 998
+T3 3 0 5827 26444 301 867 952
+T3 3 3 5808 26484 984 998 917
+T3 3 3 5822 26420 975 1000 1000
+T3 3 1 5829 26380 978 520 998
+T3 3 3 5810 25371 989 620 998
+T3 3 1 5820 25756 830 978 332
+T3 3 3 5829 26031 996 1000 999
+T3 3 3 5831 26327 985 970 1000
+T3 3 3 5869 26114 998 999 1000
+T3 3 1 5848 25817 1000 876 1000
+T3 3 1 5784 25680 1000 378 1000
+T3 3 2 5818 25728 925 991 284
+T3 3 3 5801 26144 999 999 1000
+T3 3 1 5859 25402 1000 424 1000
+T3 3 1 5872 25989 996 746 620
+T3 3 0 5874 25679 949 380 773
+T3 3 3 5821 26289 964 825 998
+T3 3 3 5811 25615 948 554 963
+T3 3 2 5816 27077 997 1000 498
+T3 3 2 5862 26082 991 890 391
+T3 3 2 5850 25602 927 987 676
+T3 3 3 5835 26461 406 995 999
+T3 3 3 5801 26453 960 999 847
+T3 3 3 5834 25966 1000 994 1000
+T3 3 3 5888 26231 957 958 1000
+T3 3 3 5879 25810 957 1000 992
+T3 3 3 5806 26158 870 999 1000
+T3 3 3 5827 26022 999 1000 997
+T3 3 3 5843 26385 1000 1000 1000
+T3 3 1 5887 26135 938 888 996
+T3 3 3 5833 25194 999 999 934
+T3 3 2 5871 26089 993 1000 959
+T3 3 0 5843 25932 964 1000 1000
+T3 3 3 5837 25488 1000 1000 1000
+T3 3 3 5861 26261 1000 1000 996
+T3 3 2 5838 26709 673 1000 442
+T3 3 0 5871 26143 990 844 999
+T3 3 3 5829 26493 984 999 738
+T3 3 2 5826 26793 862 1000 1000
+T3 3 1 5832 25463 999 655 1000
+T3 3 3 5843 26372 1000 1000 999
+T3 3 3 5840 26396 1000 1000 1000
+T3 3 3 5853 26941 1000 1000 1000
+T3 3 3 5879 26338 1000 782 1000
+T3 3 3 5879 26516 1000 1000 1000
+T3 3 0 5893 26950 382 574 778
+T3 3 3 5816 26324 776 1000 968
+T3 3 3 5852 26353 1000 1000 1000
+T3 3 3 5880 26651 1000 1000 1000
+T3 3 3 5861 25926 989 929 1000
+T3 3 3 5861 26534 1000 1000 1000
+T3 3 3 5871 26418 998 1000 1000
+T3 3 3 5888 25975 602 1000 1000
+T3 3 3 5915 25733 1000 1000 1000
+T3 3 3 5859 26068 1000 1000 1000
+T3 3 3 5845 26729 999 1000 974
+T3 3 3 5890 26748 1000 1000 1000
+T3 3 3 6021 25989 1000 1000 1000
+T3 3 2 5903 26257 1000 1000 571
+T3 3 2 5962 32047 702 998 772
+T3 3 2 5750 25675 1000 998 802
+T3 3 2 5732 26251 993 949 277
+T3 3 2 5744 25500 914 762 532
+T3 3 1 5750 25746 995 286 583
+T3 3 2 5753 25611 924 926 987
+T3 3 3 5734 26143 998 1000 981
+T3 3 3 5788 25801 844 999 1000
+T3 3 1 5727 25056 766 768 979
+T3 3 1 5694 24686 825 606 400
+T3 3 1 5764 25824 999 379 994
+T3 3 2 5714 25813 605 1000 524
+T3 3 1 5762 25402 521 574 901
+T3 3 2 5769 25410 853 750 276
+T3 3 2 5775 25399 856 529 503
+T3 3 1 5781 25676 1000 998 910
+T3 3 3 5747 25598 998 398 900
+T3 3 2 5729 25326 805 866 545
+T3 3 0 5740 25828 938 784 558
+T3 3 2 5777 26025 779 792 968
+T3 3 0 5747 24990 653 991 900
+T3 3 3 5787 25607 986 834 891
+T3 3 2 5764 25874 986 993 555
+T3 3 3 5717 26279 984 896 999
+T3 3 3 5724 26027 1000 1000 922
+T3 3 2 5724 25404 1000 997 703
+T3 3 3 5794 25350 873 573 411
+T3 3 2 5787 25987 1000 901 335
+T3 3 3 5797 26083 967 947 987
+T3 3 1 5741 25533 997 594 742
+T3 3 2 5743 25550 489 984 976
+T3 3 3 5731 25975 903 986 1000
+T3 3 0 5778 25848 967 483 512
+T3 3 1 5823 25335 593 562 396
+T3 3 0 5801 25561 769 1000 749
+T3 3 0 5797 25418 488 1000 707
+T3 3 3 5791 24882 1000 999 1000
+T3 3 0 5705 26126 979 932 993
+T3 3 2 5713 25146 998 939 433
+T3 3 0 5747 25882 514 952 638
+T3 3 2 5824 25847 980 999 922
+T3 3 3 5817 25751 558 840 716
+T3 3 2 5811 25833 717 993 577
+T3 3 2 5725 25771 1000 999 673
+T3 3 0 5759 25957 455 911 399
+T3 3 0 5782 25525 989 951 978
+T3 3 1 5809 25216 1000 662 513
+T3 3 0 5811 25808 571 650 365
+T3 3 0 5766 25306 450 995 822
+T3 3 2 5813 25468 950 973 262
+T3 3 1 5767 25468 871 230 440
+T3 3 1 5747 25171 938 364 991
+T3 3 3 5755 25330 760 763 468
+T3 3 0 5763 25960 702 886 881
+T3 3 2 5792 25112 1000 496 532
+T3 3 0 5792 26216 537 687 1000
+T3 3 2 5808 25245 591 931 310
+T3 3 1 5781 25032 1000 404 735
+T3 3 0 5799 26380 325 576 360
+T3 3 1 5803 24912 469 1000 719
+T3 3 0 5769 25957 338 513 822
+T3 3 0 5776 25290 748 301 884
+T3 3 0 5798 25169 690 391 937
+T3 3 2 5826 25516 991 996 757
+T3 3 3 5777 25880 1000 980 990
+T3 3 2 5776 26036 1000 960 967
+T3 3 0 5749 26024 500 650 979
+T3 3 2 5765 25349 550 864 290
+T3 3 3 5767 25274 994 917 1000
+T3 3 3 5827 25443 316 999 401
+T3 3 1 5819 25737 855 399 715
+T3 3 1 5829 25396 1000 903 436
+T3 3 3 5823 25324 1000 1000 1000
+T3 3 2 5793 26634 911 998 573
+T3 3 1 5782 25750 888 313 400
+T3 3 0 5811 26456 429 268 987
+T3 3 3 6286 25827 276 989 995
+T3 3 3 5838 26349 999 1000 850
+T3 3 0 5797 26194 605 763 917
+T3 3 3 5790 25348 997 1000 633
+T3 3 1 5822 32088 1000 518 909
+T3 3 0 6633 31636 605 447 990
+T3 3 2 6183 25808 998 960 623
+T3 3 0 5793 26363 669 498 1000
+T3 3 1 5857 27213 998 938 494
+T3 3 3 5837 25932 470 504 1000
+T3 3 1 5823 26340 997 562 683
+T3 3 3 5784 25421 997 1000 1000
+T3 3 3 5796 25551 991 1000 1000
+T3 3 1 5897 26145 916 922 493
+T3 3 1 5869 26145 975 389 904
+T3 3 1 5850 26174 998 574 280
+T3 3 0 5817 25764 552 1000 988
+T3 3 0 5792 25412 492 561 949
+T3 3 2 5795 25042 998 983 783
+T3 3 3 5886 25505 980 999 999
+T3 3 1 5871 26775 785 614 608
+T3 3 0 5862 25692 879 724 345
+T3 3 0 5844 25222 837 999 946
+T3 3 0 5823 25582 413 887 564
+T3 3 2 5815 25667 1000 929 666
+T3 3 3 5818 31379 1000 491 991
+T3 3 3 5831 25970 807 954 699
+T3 3 3 5848 26344 1000 840 973
+T3 3 3 5846 25801 1000 1000 933
+T3 3 2 5852 26371 930 999 417
+T3 3 0 5855 25740 689 975 725
+T3 3 3 5825 26104 754 942 468
+T3 3 1 5838 25969 1000 641 915
+T3 3 0 5816 25793 919 912 977
+T3 3 2 5874 25557 993 859 479
+T3 3 0 5867 25834 358 350 764
+T3 3 1 5859 25372 990 568 514
+T3 3 0 5832 25601 777 525 528
+T3 3 0 5822 25247 606 601 996
+T3 3 2 5826 25454 502 885 848
+T3 3 2 5853 25636 691 975 407
+T3 3 2 5848 26259 999 1000 614
+T3 3 1 5857 26000 429 444 526
+T3 3 2 5844 26420 940 982 780
+T3 3 2 5817 26410 825 922 643
+T3 3 0 5851 25622 641 419 985
+T3 3 3 5867 25753 1000 990 1000
+T3 3 3 5874 26029 1000 986 732
+T3 3 0 5849 26456 451 964 892
+T3 3 1 5807 25044 966 667 270
+T3 3 0 5816 25310 325 462 709
+T3 3 1 5807 25155 996 998 996
+T3 3 2 5904 26257 999 1000 568
+T3 3 1 5849 26253 557 859 999
+T3 3 0 5921 25883 822 1000 993
+T3 3 1 5839 26041 999 929 985
+T3 3 0 5838 26272 531 1000 1000
+T3 3 3 5851 24944 1000 948 1000
+T3 3 0 5860 26413 695 627 734
+T3 3 3 5859 25841 871 775 883
+T3 3 1 5893 25843 1000 496 975
+T3 3 1 5857 25991 980 419 400
+T3 3 1 5836 25902 1000 754 971
+T3 3 3 5846 25927 984 999 520
+T3 3 2 5886 25617 1000 817 675
+T3 3 1 5894 26239 353 793 543
+T3 3 0 5846 26032 509 514 651
+T3 3 2 5808 25817 681 659 384
+T3 3 0 5874 25835 363 1000 235
+T3 3 0 5872 25967 857 479 520
+T3 3 0 6307 25793 949 656 863
+T3 3 0 5992 25293 865 946 965
+T3 3 1 5819 26491 752 992 996
+T3 3 1 5855 26543 722 966 993
+T3 3 3 5928 26158 619 1000 1000
+T3 3 0 5859 26873 359 673 685
+T3 3 0 5840 25841 440 311 913
+T3 3 0 5816 26310 751 734 807
+T3 3 3 5842 26125 999 888 929
+T3 3 0 5895 25848 709 999 624
+T3 3 1 5864 25787 990 498 995
+T3 3 1 5827 26555 979 897 1000
+T3 3 3 5859 26415 1000 999 994
+T3 3 2 5867 26687 998 1000 665
+T3 3 1 5880 26938 1000 490 1000
+T3 3 3 5813 26664 999 1000 1000
+T3 3 1 5840 26246 690 974 1000
+T3 3 2 5866 26508 999 1000 665
+##### build log tail (559981)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+1ae7bcb71 plan: p061 numbers
+== build done
