@@ -702,7 +702,7 @@ p073: pdD Qwen4 and pdE Muse, 4 nodes read, a 5th answers.
 Time to the first token (prefill + save + move + load + last token) against one node: Qwen4 8k 5.5 / 13.7 s, 32k 17.3 / 57.6, 64k 33.2 / 116.8 (2.5, 3.3, 3.5 times; the one node was 10% slower than in p071);
 Muse 8k 13.8 / 36.7, 32k 61.9 / 207.0 (2.7, 3.3). Decode as on one node. Through pd-router.py: 10.4k tokens Qwen4 6.6 / 17.5 s, 9.7k Muse 17.1 / 44.9 s; the other user's answer meanwhile 86 / 0.9 tok/s (Qwen4),
 34.9 / 0.4 (Muse), 29.0 / 0.5 (Muse with drafts on the answering node, which work after a hand-over: second turn 38.5 against 31.3 tok/s without).
-Exact for Qwen4 at all lengths and Muse at 32k; Muse at 8k differs from token 12 on: p074 pdF compares the states layer by layer. No slow second beyond the first passes.
+Exact for Qwen4 at all lengths and Muse at 32k; Muse at 8k differs from token 12 on: p075 pdF compares the states layer by layer (p074: broken build). No slow second beyond the first passes.
 
 ### Next: several drafts ahead for Mistral (NemoChonk) and Qwen4 in the pipeline
 The recurrent memory takes back its last one-token batch only (its input stays pending and is replayed). For K batches: K + 1 planes per state; a pass reads plane p and writes p + 1 (no copy), taking back j batches is p - j.
