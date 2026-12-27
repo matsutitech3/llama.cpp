@@ -13,6 +13,18 @@ void llama_model_muse_glimmer::load_arch_hparams(llama_model_loader & ml) {
     load_swa_pattern(ml, 4);
     hparams.rope_pattern = hparams.is_swa_impl;
 
+    // pipeline with a block drafter on the last stage: the layer inputs that it reads (LLAMA_PIPE_FEATS=il,il,..) travel behind the residual stream
+    if (const char * e = getenv("LLAMA_PIPE_FEATS")) {
+        while (*e && hparams.dsv41_n_feat < 8) {
+            char * end = nullptr;
+            const long il = strtol(e, &end, 10);
+            if (end == e) { break; }
+            hparams.dsv41_feat[hparams.dsv41_n_feat++] = (int32_t) il;
+            e = *end == ',' ? end + 1 : end;
+        }
+        hparams.dsv41_n_pipe = hparams.n_embd*(1 + hparams.dsv41_n_feat);
+    }
+
     switch (hparams.n_layer()) {
         case 52: type = LLM_TYPE_30B; break;
         default: type = LLM_TYPE_UNKNOWN;
@@ -76,19 +88,37 @@ llama_model_muse_glimmer::graph::graph(const llm_graph_params & params)
         GGML_ASSERT(l0 >= 0 && l0 < l1 && l1 <= n_layer && swa && full && "a pipeline stage holds layers of both attention kinds");
     }
 
+    ggml_tensor * feat[8] = {};
+    const int64_t n_pipe = hparams.n_embd_pipe();
+
     if (l0 == 0) {
         inpL = build_inp_embd(model.tok_embd);
         inpL = build_norm(inpL, nullptr, nullptr, LLM_NORM_RMS, -1);
         cb(inpL, "embd_norm", -1);
     } else {
-        auto input = std::make_unique<llm_graph_input_embd_h>(n_embd, n_embd);
+        auto input = std::make_unique<llm_graph_input_embd_h>(n_embd, n_pipe);
         input->tokens = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_tokens);
         input->embd   = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_embd, n_tokens);
         ggml_set_input(input->tokens);
         ggml_set_input(input->embd);
-        input->h = build_inp_embd_state(input.get(), n_embd);
+        input->h = build_inp_embd_state(input.get(), n_pipe);
         ggml_build_forward_expand(gf, ubatch.token ? input->tokens : input->embd);   // set_input writes it though no layer reads it
         inpL = input->h;
+        if (hparams.dsv41_n_feat > 0) {
+            ggml_tensor * h = input->h;
+            const auto part = [&](int64_t k) { return ggml_cont(ctx0, ggml_view_2d(ctx0, h, n_embd, n_tokens, h->nb[1], k*n_embd*h->nb[0])); };
+            inpL = part(0);
+            for (uint32_t k = 0; k < hparams.dsv41_n_feat; ++k) {
+                const int32_t f = hparams.dsv41_feat[k];
+                if (f < l0) {
+                    feat[k] = part(1 + k);
+                    if ((size_t) f < cparams.embeddings_layer_inp.size() && cparams.embeddings_layer_inp[f]) {
+                        res->t_layer_inp[f] = feat[k];
+                        ggml_build_forward_expand(gf, feat[k]);
+                    }
+                }
+            }
+        }
         res->add_input(std::move(input));
     }
 
@@ -101,6 +131,9 @@ llama_model_muse_glimmer::graph::graph(const llm_graph_params & params)
     for (int il = l0; il < l1; ++il) {
         // expose per-layer residual for speculative drafts (see LLM_KV_TARGET_LAYERS).
         res->t_layer_inp[il] = inpL;
+        for (uint32_t k = 0; k < hparams.dsv41_n_feat; ++k) {
+            if (hparams.dsv41_feat[k] == il) { feat[k] = inpL; }
+        }
 
         ggml_tensor * inpSA = inpL;
 
@@ -185,7 +218,11 @@ llama_model_muse_glimmer::graph::graph(const llm_graph_params & params)
     }
 
     if (l1 < n_layer) {   // every token's stream goes to the next stage as the unmasked nextn embedding
-        res->t_h_nextn = inpL;
+        for (uint32_t k = 0; k < hparams.dsv41_n_feat; ++k) {   // zeros for a layer that is still to come
+            ggml_tensor * f = feat[k] ? feat[k] : ggml_scale(ctx0, inpL, 0.0f);
+            cur = k == 0 ? f : ggml_concat(ctx0, cur, f, 0);
+        }
+        res->t_h_nextn = hparams.dsv41_n_feat > 0 ? ggml_concat(ctx0, inpL, cur, 0) : inpL;
         cb(res->t_h_nextn, "pipe_out", -1);
         ggml_build_forward_expand(gf, res->t_h_nextn);
         ggml_build_forward_expand(gf, inp_out_ids);

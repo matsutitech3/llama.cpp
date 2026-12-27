@@ -2666,6 +2666,19 @@ ctxA|ctxB|ctxC|ctxD)
     ctxC) up Qwen4 $Q 3 13,27 1048576; up Muse $U_ 3 17,34 1048576; up Mistral $Z 3 15,28 524288 786432 917504 1048576 ;;
     ctxD) up Qwen4 $Q 4 10,21,32 1048576; up Muse $U_ 4 13,26,39 1048576; up Mistral $Z 4 10,20,30 1048576 ;;
   esac; rm -rf $D ;;
+muD|muE|muF)
+  # Muse with its DFlash-2 drafter on the last stage of a pipeline (tiny model: tokens and drafts as with the layers cut elsewhere), llama-server, greedy, the ten prompts: muD 4 nodes, muE 3, muF 2.
+  # W drafts in flight, blocks of B, new block at K left. One node: none 36.5, drafts 47 - 48 on code, 34 prose, 80 edit; simulated drafts, 70% right, no drafter's time: 70 / 58 / 53
+  # on 4 / 3 / 2 nodes. Then prompts of 2k, 8k and 32k with the first setting                                                                                   muD ~40 min, others ~25
+  MM=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; DR=$HOME/models/muse-glimmer15/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MM ] && [ -s $DR ] || { echo "model missing"; exit 0; }
+  case $PART in muF) N=2; CT=26; SET="1:7:0 1:4:0 2:7:1" ;; muE) N=3; CT=17,34; SET="2:7:1 2:11:1 3:7:2" ;; *) N=4; CT=13,26,39; SET="3:7:2 3:11:2 3:7:1 3:5:2 4:7:3" ;; esac
+  D=$HOME/mu-$PART-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H, first layers of the later nodes $CT"; U=http://127.0.0.1:18090; export CHAT_KW='{ "reasoning_effort": "low" }'
+  up() { srun --overlap -K -N $N --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=$CT "$@" $B/bin/llama-server -m $MM -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 40960 -b 1024 -ub 1024 -np 1 --cache-ram 0 --jinja --host 127.0.0.1 --port 18090 > $D/s.log 2>&1 & P=$!
+    for i in $(seq 500); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && return 0; kill -0 $P 2>/dev/null || break; sleep 1; done; echo "== server not ready"; grep -E "PIPE|rror|fail|assert|DSPARK" $D/s.log | tail -n 10 | cut -c1-220 | sed 's/^/   /'; return 1; }
+  down() { stop_srun $P; grep -hE "drafter:|drafts" $D/s.log | tail -n 2 | sed 's/^.*pipeline: /      /' | cut -c1-200; }
+  up PIPE_X=1 && { timeout -s KILL 600 python3 a64fx/tools/draft-chat.py speed $U "none" x; timeout -s KILL 1200 python3 a64fx/tools/length-chat.py $U "none" 2048,8192,32768 256; }; down
+  first=1; for c in $SET; do IFS=: read W BL K <<< "$c"; up PIPE_DSPARK=$DR PIPE_SPEC_W=$W PIPE_SPEC_B=$BL PIPE_DSPARK_KEEP=$K && { timeout -s KILL 600 python3 a64fx/tools/draft-chat.py speed $U "W$W B$BL K$K" x
+      [ $first = 1 ] && timeout -s KILL 1200 python3 a64fx/tools/length-chat.py $U "W$W B$BL K$K" 2048,8192,32768 256; first=0; }; down; done; rm -rf $D ;;
 muA|muB|muC)
   # Muse Glimmer 1.5 30B as a pipeline on 2, 3 and 4 nodes (asked for by the user; one node: prefill 238 .. 158 tok/s at 0.5k .. 32k, decode 36 .. 26, with drafts 47 on code): prompt and decode by length
   # without drafts; then what deep drafts would give: drafts from the run without them, right with probability 0.5 / 0.7 / 0.9 (DFlash-2 on Muse: 0.7 on the ten prompts), 1, 3, 6 or 12

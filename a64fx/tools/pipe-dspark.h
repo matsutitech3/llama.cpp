@@ -2,13 +2,19 @@
 // A DSpark / DFlash block drafter on the last stage of a pipeline (server-pipe.cpp). Its context is made of the inputs of the target's
 // layers named in the file (dflash.target_layers), row by row; from the newest token it drafts a block of the tokens after it.
 // PIPE_DSPARK=file. Include after pipe-ring.h
+// PIPE_SPEC_W: drafts in flight behind the newest token (default 5; stages - 1 at most pays). A DFlash-2 drafter (tokens from its selector's lattice, the first row
+// of a block is the newest token) drafts PIPE_SPEC_B tokens (default 7), of which W are in flight; the others follow as results come in. PIPE_DSPARK_KEEP: a new
+// block once no more than that many are left (default: 3, DFlash-2: W - 1)
+#include <algorithm>
+#include <cmath>
+#include <cstring>
 #include "gguf.h"
 #include "llama.h"
 
 struct pipe_dspark {
     llama_model * model = nullptr; llama_context * ctx = nullptr; llama_batch_ext * b = nullptr;
     std::vector<int32_t> layers; std::vector<float> feat; int n_embd = 0, n_vocab = 0, n_rows = 0, width = 5; llama_token mask = 0;
-    int keep = 3, until = -1, of = -1; std::vector<llama_token> last;   // the newest block: tokens at positions until - size + 1 .. until of sequence of
+    int keep = 3, until = -1, of = -1, top_k = 0, n_embd_d = 0; std::vector<llama_token> last;   // the newest block: tokens at positions until - size + 1 .. until of sequence of
     float pmin = 0; double t_ctx = 0, t_draft = 0; size_t n_draft = 0;
 
     static const char * path() { const char * p = getenv("PIPE_DSPARK"); return p && *p ? p : nullptr; }
@@ -32,17 +38,26 @@ struct pipe_dspark {
         for (int32_t id : layers) llama_set_embeddings_layer_inp(tgt, (uint32_t) id, true);
         const llama_vocab * v = llama_model_get_vocab(llama_get_model(tgt)); n_vocab = llama_vocab_n_tokens(v); n_embd = llama_model_n_embd(llama_get_model(tgt));
         n_rows = std::max(1, llama_model_n_swa(model)); mask = std::max(0, llama_vocab_mask(llama_model_get_vocab(model))); width = block();
+        top_k = llama_model_dflash_selector_top_k(model); n_embd_d = llama_model_n_embd(model); char buf[32] = {};
+        if (top_k > 0) { width = getenv("PIPE_SPEC_B") ? std::max(1, atoi(getenv("PIPE_SPEC_B"))) : 7; keep = block() - 1; if (llama_model_meta_val_str(model, "dflash.block_size", buf, sizeof buf) >= 0) width = std::min(width, atoi(buf) - 1); }
+        const bool causal = llama_model_meta_val_str(model, "dflash.attention.causal", buf, sizeof buf) >= 0 && !strcmp(buf, "true");
+        if (llama_model_meta_val_str(model, "dflash.target_feature_tap", buf, sizeof buf) >= 0 && strcmp(buf, "layer_input")) { fprintf(stderr, "PIPE_DSPARK: drafters that read %s are not supported\n", buf); return false; }
         if (getenv("PIPE_DSPARK_KEEP")) keep = atoi(getenv("PIPE_DSPARK_KEEP"));
         pmin = getenv("PIPE_DSPARK_PMIN") ? (float) atof(getenv("PIPE_DSPARK_PMIN")) : 0.0f;
         llama_context_params c = llama_context_default_params(); c.n_ctx = llama_n_ctx(tgt); c.n_seq_max = llama_n_seq_max(tgt); c.n_batch = c.n_ubatch = std::max(n_rows, 64);
         c.n_threads = c.n_threads_batch = n_threads; c.ctx_other = tgt; c.kv_unified = true;
         ctx = llama_init_from_model(model, c); if (!ctx) return false;
-        llama_set_embeddings_nextn(ctx, true, true); llama_set_causal_attn(ctx, false); b = llama_batch_ext_init(ctx); return true;
+        llama_set_embeddings_nextn(ctx, true, top_k == 0); llama_set_causal_attn(ctx, causal); b = llama_batch_ext_init(ctx); return true;
     }
     llama_memory_t mem() { return llama_get_memory(ctx); }
     // no new block while more than PIPE_DSPARK_KEEP (3) drafts of the newest one are unchecked and the token at pos agrees with it: a block is
     // 11 ms of the last stage (p057: 47.7 tok/s with 3, 40.7 after every token, 46.4 with 1)
     bool wanted(int seq, llama_token x, int pos) const { const int at = pos - (until - (int) last.size() + 1); return !(seq == of && at >= 0 && at < (int) last.size() && last[at] == x && until - pos > keep); }
+    // what is left of the newest block behind x at pos, if that agrees with it
+    std::vector<llama_token> rest(int seq, llama_token x, int pos) const {
+        const int at = pos - (until - (int) last.size() + 1);
+        return seq == of && at >= 0 && at < (int) last.size() && last[at] == x ? std::vector<llama_token>(last.begin() + at + 1, last.end()) : std::vector<llama_token>();
+    }
     void forget(int seq) { llama_memory_seq_rm(mem(), seq, -1, -1); }
     void taken_back(int seq, int p0) { if (seq == of && p0 <= until) of = -1; }   // stage 0 has no drafts from there on any more
     void remove(int seq, int p0, int p1) { if (!llama_memory_seq_rm(mem(), seq, p0, p1)) forget(seq); }
@@ -68,13 +83,23 @@ struct pipe_dspark {
     // x stands at pos, right behind the rows of its sequence
     std::vector<llama_token> draft(int seq, llama_token x, int pos) {
         const double t0 = now_ms(); std::vector<llama_token> z; if (llama_memory_seq_pos_max(mem(), seq) != pos - 1) return z;
-        llama_batch_ext_clear(b);
-        for (int i = 0; i < width; i++) { const int idx = llama_batch_ext_add_token(b, seq, i ? mask : x); const llama_pos p = pos + i; llama_batch_ext_set_pos(b, idx, &p); llama_batch_ext_set_output_logits(b, idx, true); }
-        if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, b) == 0)
+        llama_batch_ext_clear(b); const bool lat = top_k > 0; const int n_row = lat ? width + 1 : width;
+        for (int i = 0; i < n_row; i++) { const int idx = llama_batch_ext_add_token(b, seq, i ? mask : x); const llama_pos p = pos + i; llama_batch_ext_set_pos(b, idx, &p); llama_batch_ext_set_output_logits(b, idx, !lat); }
+        const bool ok = llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, b) == 0;
+        if (ok && lat) {   // the best path, greedily, as common_speculative_impl_draft_dflash2
+            const float * l = llama_get_embeddings_nextn(ctx); int pre = 0;
+            for (int i = 1; l && i < n_row; i++) {
+                const float * r = l + (size_t) i * n_embd_d, * sc = r + top_k + (size_t) pre * top_k; pre = (int) (std::max_element(sc, sc + top_k) - sc);
+                if (pmin > 0) { float s = 0; for (int k = 0; k < top_k; k++) s += std::exp(sc[k] - sc[pre]); if (1.0f / s < pmin) break; }
+                z.push_back((llama_token) r[pre]);
+            }
+        } else if (ok)
             for (int i = 0; i < width; i++) { if (pmin > 0 && llama_get_embeddings_nextn_ith(ctx, i)[0] < pmin) break; z.push_back(argmax(llama_get_logits_ith(ctx, i), n_vocab)); }
         // for tests: PIPE_DSPARK_TEST=FILE of "position token" lines, drafts from there with every 5th one wrong
         static const std::vector<std::pair<int, int>> told = [] { std::vector<std::pair<int, int>> v; if (const char * t = getenv("PIPE_DSPARK_TEST")) if (FILE * h = fopen(t, "r")) { int p, k; while (fscanf(h, "%d %d", &p, &k) == 2) v.push_back({ p, k }); fclose(h); } return v; }();
         if (!told.empty()) { z.clear(); for (int i = 1; i <= width; i++) for (const auto & k : told) if (k.first == pos + i) z.push_back(k.first % 5 ? k.second : (k.second + 1) % n_vocab); }
+        static const bool say = getenv("PIPE_DSPARK_LOG") != nullptr;
+        if (say) { fprintf(stderr, "DRAFT %d %d:", pos, x); for (llama_token t : z) fprintf(stderr, " %d", t); fprintf(stderr, "\n"); }
         last = z; of = seq; until = pos + (int) z.size();
         remove(seq, pos, -1); t_draft += now_ms() - t0; n_draft++; return z;
     }

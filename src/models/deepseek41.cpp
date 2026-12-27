@@ -84,7 +84,7 @@ void llama_model_deepseek41::load_arch_hparams(llama_model_loader & ml) {
     hparams.dsv41_n_pipe = hparams.dsv4_hc_mult*(hparams.n_embd + 1) + hparams.indexer_top_k + hparams.dsv41_cand_topk_blocks +
             hparams.n_embd_head_k() + hparams.indexer_head_size;
     if (const char * e = getenv("LLAMA_PIPE_FEATS")) {
-        while (*e && hparams.dsv41_n_feat < 4) {
+        while (*e && hparams.dsv41_n_feat < 8) {
             char * end = nullptr;
             const long il = strtol(e, &end, 10);
             if (end == e) {
@@ -1110,7 +1110,7 @@ llama_model_deepseek41::graph::graph(const llm_graph_params & params) :
     const int64_t pipe_off_comp = pipe_off_cand + hparams.dsv41_cand_topk_blocks;
     const int64_t n_comp_embd   = hparams.n_embd_head_k() + hparams.indexer_head_size;
     const int64_t pipe_off_feat = pipe_off_comp + n_comp_embd;
-    ggml_tensor * pipe_feat[4]  = { nullptr, nullptr, nullptr, nullptr };   // layer inputs on their way to the drafter
+    ggml_tensor * pipe_feat[8]  = {};   // layer inputs on their way to the drafter
 
     if (l0 == 0) {
         inpL = ggml_repeat_4d(ctx0, ggml_reshape_3d(ctx0, inp, n_embd, 1, n_tokens), n_embd, hc, n_tokens, 1);

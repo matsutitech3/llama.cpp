@@ -370,8 +370,9 @@ int server_stages::worker(common_params & params) {
                         expect = argmax(llama_get_logits_ith(ctx, i1), n_vocab);
                     }
                     spec.add(ctx, n, seq, pos);
-                    if (n_out == 1 && i1 == n - 1 && alive && (h.step & 2) && spec.wanted(seq[i1], expect, pos[i1] + 1)) {
-                        std::vector<llama_token> z = spec.draft(seq[i1], expect, pos[i1] + 1);
+                    if (n_out == 1 && i1 == n - 1 && alive && (h.step & 2)) {   // a new block, or the rest of the last one, whose later tokens found no room in flight
+                        const int at = pos[i1] + 1;
+                        std::vector<llama_token> z = spec.wanted(seq[i1], expect, at) ? spec.draft(seq[i1], expect, at) : spec.top_k > 0 ? spec.rest(seq[i1], expect, at) : std::vector<llama_token>();
                         if (!z.empty()) { z.insert(z.begin(), expect); const hdr r = { 25, (int32_t) z.size(), pos[i1] + 1, 0, seq[i1], 0 }; ring.tx.put(pack(arr(&r, 1), arr(z.data(), z.size())), true); }
                     }
                 }

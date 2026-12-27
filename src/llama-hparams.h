@@ -400,7 +400,7 @@ struct llama_hparams {
     // LLAMA_PIPE_FEATS=a,b: the inputs (mean of the hc copies) of these layers travel with the row to the last stage, where a DSpark
     // drafter reads them (its target_layers in front of the last stage)
     uint32_t dsv41_n_feat = 0;
-    int32_t  dsv41_feat[4] = { -1, -1, -1, -1 };
+    int32_t  dsv41_feat[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 
     // 0 = full rank (DeepSeek-V4)
     uint32_t hc_low_rank = 0;
