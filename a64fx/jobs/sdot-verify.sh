@@ -2272,6 +2272,24 @@ qwF|qwG|qwH|mgU|qwI|qwJ)
   if [ "$PART" = mgU ]; then DF="-md $MTG --spec-type draft-dflash2 --spec-draft-n-max"; go rule-11 $DF 11; export LLAMA_SPEC_ADAPT=0; go always-7 $DF 7; rm -rf $D; exit 0; fi
   if [ "$PART" = qwF ]; then go MTP-1 $DF 1; export LLAMA_SPEC_ADAPT=0; go MTP-1-always $DF 1; unset LLAMA_SPEC_ADAPT; else go MTP-2 $DF 2; go MTP-3 $DF 3; fi
   rm -rf $D ;;
+mgX|mgY)
+  # Muse, long drafts (7 .. 15 tokens: passes of 8 .. 16), where the matrix kernel is limited by its arithmetic. mgX: ms per pass of 8, 9, 10, 12, 13, 16, 24 tokens over the kernel's
+  # shape: token group (TG), tiles (RT), chunks along K (KC, for a second group), smallest pass for it (MINT)                                                   ~30 min
+  # mgY: ten prompts, rule with drafts up to 11 / 15 and always 11, two rounds, with the settings of today                                                      ~35 min
+  MD=$HOME/models/muse-glimmer15; MG=$MD/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; DG=$MD/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; [ -s $MG ] && [ -s $DG ] || { echo "model missing"; exit 0; }
+  export GGML_SDOT_NUMA_MOVE=1
+  if [ "$PART" = mgX ]; then mb="$B/bin/llama-bench -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto -b 1024 -ub 1024"
+    ms() { python3 -c "import sys,json; print('  '.join('%6.1f' % (json.loads(l)['avg_ns']/1e6) for l in sys.stdin if l.startswith('{')))" | grep . || echo failed; }
+    for r in 1 2; do for e in X=default GGML_SDOT_PK_HEAD=1 GGML_SDOT_PK_TG=6 GGML_SDOT_PK_TG=8 GGML_SDOT_PK_TG=10 GGML_SDOT_PK_RT=1 GGML_SDOT_PK_KC=16 GGML_SDOT_PK_KC=32 GGML_SDOT_PK_KC=64 "GGML_SDOT_PK_KC=32 GGML_SDOT_PK_TG=8"; do
+      printf "   %-40s " "$e"; env $e timeout -s KILL 300 $mb -p 8,9,10,12,13,16,24 -n 0 -r 25 -o jsonl 2>/dev/null | ms; done; done; exit 0; fi
+  D=$HOME/mgy-$$; mkdir -p $D; U=http://127.0.0.1:18090; T=a64fx/tools/draft-chat.py
+  up() { local lab=$1; shift; (exec $B/bin/llama-server -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 16384 -b 1024 -ub 1024 -np 1 --jinja --host 127.0.0.1 --port 18090 "$@" > $D/$lab.log 2>&1) & P=$!
+    for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && return 0; kill -0 $P 2>/dev/null || break; sleep 1; done; echo "   $lab: NOT READY"; grep -iE "error|fail|assert|unknown|invalid" $D/$lab.log | tail -8 | cut -c1-220; return 1; }
+  down() { kill -INT $P 2>/dev/null; for i in $(seq 60); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill -9 $P 2>/dev/null; wait $P 2>/dev/null; }
+  DF="-md $DG --spec-type draft-dflash2 --spec-draft-n-max"
+  for r in 1 2; do up p$r && timeout -s KILL 900 python3 $T speed $U "no drafts" x; down
+    for c in "2 11 rule-11" "2 15 rule-15" "3 15 always-15"; do set -- $c; export LLAMA_SPEC_ADAPT=$1; up $3-$r $DF $2 && timeout -s KILL 900 python3 $T speed $U "$3" x; down; done; unset LLAMA_SPEC_ADAPT; done
+  echo "== rounds, always-15"; grep -h SPECTRACE $D/always-15-1.log | sed 's/^.*SPECTRACE/T15/'; rm -rf $D ;;
 mgW)
   # Muse: what q180 lost to the time limit: passes of a few tokens with the lane attention kernel for passes of several tokens only (GGML_FA_DEC3=2; 4 tokens at depth 8192: 72.7 -> 65.6 ms)
   # at depth 0, 2048 and 8192, and GGML_SDOT_PK_HEAD on Qwen4 (Muse: -1%)                                                                          ~30 min
