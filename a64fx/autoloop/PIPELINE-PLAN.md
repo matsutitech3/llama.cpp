@@ -591,3 +591,9 @@ gain is 1-2%, on prose 11%; prose stays 6% below no drafts. Fixed text effects: 
 the model at depth 0 it takes 43.8 us instead of 33.3 and the products around it slow down too (K=4096 29.4 -> 36.4 us, gate + up 187.6 -> 197.4); cold caches are not the reason. Passes (ms): 2 tokens
 41.9, 3 48.6, 4 53.2, 5 50.4, 8 56.3, 12 64.6. From 5 to 12 tokens a token costs 2 ms, less than its arithmetic at the prompt rate: these passes wait for weights (20 ms at the one-token rate).
 **q180 mgT**: distance of the weight requests, start of the next tiles.
+
+## 2026-12-27 evening: one draft benchmark for Qwen4, Muse and Mistral (asked for by the user)
+Same prompts for all: the ten of draft-chat.py (code, edits, prose) and length-chat.py (code 512 .. 64k, edit and prose at 2k / 8k / 32k). **q181** qwF, qwG (Qwen4, lengths, MTP 1-3), qwH (Qwen4, ten prompts,
+always 1-3 and the adaptive rule 1-3, two rounds; the MTP head now reports its confidence to the rule, whose constants were fitted on Muse's drafter), mgU (Muse, lengths; ten prompts: q179). **p061** dsM6, dsM7
+(Mistral 5 Nano, 4 and 2 nodes, none / its MTP head one token ahead, pipe-node with templated prompts, greedy, without the t = 0.7 prompt). The Qwen4 drafter is Q4_G64 made from a Q4_0 file.
+Known before q181 (12-20, server): MTP 1 / 2 lose 8-9 / 10-13% of decode speed on Qwen4 (94.4 -> 86.0 / 84.7 tok/s short, 82.6 -> 76.2 / 72.1 at 2.2k).
