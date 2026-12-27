@@ -1,0 +1,53 @@
+== node fx00.cloud.r-ccs.riken.jp part mgJ commit bdd5adc9b mgL: Muse with drafts on today's kernels; q173
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 269G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1203047 s ago)
+== stage: untimed load took 42 s
+== test-sdot: ALL OK
+   512    GGML_SDOT_PK_G256=0    217.7 tok/s
+   512    GGML_SDOT_PK_G256=1    249.6 tok/s
+   4096   GGML_SDOT_PK_G256=0    196.3 tok/s
+   4096   GGML_SDOT_PK_G256=1    217.9 tok/s
+   512    GGML_SDOT_PK_G256=0    216.9 tok/s
+   512    GGML_SDOT_PK_G256=1    250.1 tok/s
+   4096   GGML_SDOT_PK_G256=0    196.9 tok/s
+   4096   GGML_SDOT_PK_G256=1    217.7 tok/s
+   16384  GGML_SDOT_PK_G256=0    173.4 tok/s
+   16384  GGML_SDOT_PK_G256=1    189.3 tok/s
+== perplexity, 16 x 512, GGML_SDOT_PK_G256=0: 1.59.550.221 I Final estimate: PPL = 5.2826 +/- 0.20512
+== perplexity, 16 x 512, GGML_SDOT_PK_G256=1: 1.20.845.182 I Final estimate: PPL = 5.2838 +/- 0.20505
+== against the present kernel
+   chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top 
+   Mean PPL(Q)                   :   5.283824 ±   0.205052
+   Mean PPL(base)                :   5.277221 ±   0.204381
+   Cor(ln(PPL(Q)), ln(PPL(base))):  99.94%
+   Mean ln(PPL(Q)/PPL(base))     :   0.001250 ±   0.001326
+   Mean PPL(Q)/PPL(base)         :   1.001251 ±   0.001328
+   Mean PPL(Q)-PPL(base)         :   0.006603 ±   0.007022
+   Mean    KLD:   0.001856 ±   0.000059
+   Maximum KLD:   0.094737
+   Same top p: 98.480 ± 0.192 %
+== profile, 4096 tokens
+   
+   === GGML_OP_PROF (thread 0): compute 36369.8 ms, barrier-wait 1153.1 ms ===
+   === per decode graph: wall in ggml_graph_compute 4660535 us, host gap between graphs 46777 us (7 graphs) ===
+   === per decode graph wall: min 4259624  p50 4556582  p90 4968439  max 4968439 us ===
+   op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/
+   MUL_MAT[q4_g64 K=6656 M=19968 T=1024,pp]                                         16657.2      15.2     408   40863.6   6.66       
+   MUL_MAT[q4_g64 K=19968 M=6656 T=1024,pp]                                          8387.7     358.2     408   21436.1  12.70       
+   MUL_MAT[q4_g64 K=6656 M=4096 T=1024,pp]                                           3751.4     162.5     824    4749.9  11.75       
+   FLASH_ATTN_EXT[D=128 H=32 Hkv=2 Nq=1024 Nkv=3072 k=f16,pp]                        2455.8     278.8     182   15025.5   3.43       
+   MUL_MAT[q4_g64 K=4096 M=6656 T=1024,pp]                                           1795.4      65.5     408    4561.0  12.24       
+   FLASH_ATTN_EXT[D=128 H=32 Hkv=2 Nq=1024 Nkv=2048 k=f16,pp]                         964.0       8.0     104    9346.1   3.68       
+   FLASH_ATTN_EXT[D=128 H=32 Hkv=2 Nq=1024 Nkv=4096 k=f16,pp]                         559.1      97.0      26   25236.9   2.72       
+   MUL_MAT[q4_g64 K=6656 M=256 T=1024,pp]                                             540.6      65.5     832     728.4   4.79       
+   RMS_NORM[f32 ne=6656x1024x1x1,pp]                                                  441.2      23.9    1648     282.3   0.00     19
+   FLASH_ATTN_EXT[D=128 H=32 Hkv=2 Nq=1024 Nkv=1024 k=f16,pp]                         366.1       2.6     104    3545.3   4.85       
+   ADD[f32 ne=6656x1024x1x1,pp]                                                       160.8      14.9     816     215.2   0.00     38
+   ROPE[f32,pp]                                                                       116.6      30.3     624     235.3   0.00      7
+   RMS_NORM[f32 ne=128x32x1024x1,pp]                                                   92.4      12.0     416     251.1   0.00     13
+== done
