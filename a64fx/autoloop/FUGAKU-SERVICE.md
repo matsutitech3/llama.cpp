@@ -60,3 +60,26 @@ serve.sh now defaults to -c 196608 with GGML_MLOCK_BUFFERS=64. SSD prompt-cache 
 LI-TB indexer (q116): pp4096 at d131k 327 -> 391 tok/s, at d32k 504 -> 529 tok/s, KLD 0.
 - q119 dsZn: everything locked at -c 229376 also fits (RSS 28.0-28.1 GB): 120k prompt 580.6 tok/s, decode at 120k 62.0 tok/s,
   short-context decode 61-81 tok/s (vs 75-87 at 196608). Default stays 196608 (headroom); CTX=229376 is the measured maximum.
+
+## Muse Glimmer 1.5 on several nodes with its drafter (2026-12-28)
+
+`PIPE_DSPARK=dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf`; drafts in flight (nodes - 1) and block length (7) are the defaults. The last node also drafts, so it gets fewer of the 52 layers:
+
+| Nodes | PIPE_CUTS | all code tok/s | edit | prose | 32k prompt |
+|---|---|---|---|---|---|
+| 2 | 28 | 46 | 54 | 39 | not measured (26: 113 s) |
+| 3 | 18,36 | 51 | 69 | 42 | 84 s |
+| 4 | 14,28,42 | 58 | 80 | 47 | 70 s |
+| 4, only long prompts and short answers | 13,26,39 | 52 | 73 | 42 | 65 s |
+| 4, chat with short new parts | 15,30,44 | 61 | 81 | 50 | 72 s |
+
+## Prompts on one node, answers on another (2026-12-28)
+
+Two ordinary servers (Qwen4 on one node each) and `a64fx/tools/pd-router.py` on the prefill node as the one address for clients. New parts under `PD_MIN` (1024) tokens go straight to the decode server.
+
+    export PD_KEY=... PD_SEND=$B/state-send                    # the key of both servers and of the clients
+    llama-server ... -np 2 --kv-unified --slot-save-path $L/   # on both nodes; key in LLAMA_API_KEY
+    state-send recv 18095 $L PREFILL_NODE                      # on the decode node
+    pd-router.py 0.0.0.0:18092 http://PREFILL_NODE:18091 http://DECODE_NODE:18091 DECODE_NODE 18095 $L   # on the prefill node
+
+`$L` on the nodes' own disk. State: 0.25 GB at 2k, 1.0 GB at 32k, 1.9 GB at 64k tokens.

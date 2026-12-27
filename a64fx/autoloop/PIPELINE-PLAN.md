@@ -664,3 +664,11 @@ Single slow requests (13,26,39: one prompt of 8k at 350, one of ten prompts far 
 pdB: the nodes accept no TCP on their IPoIB addresses (known since p005, overlooked): files now over verbs, a64fx/tools/state-send.cpp.
 Matrix kernel for passes of 8 - 16 tokens (Muse): closed. 9.5 - 11.7 TOPS are 39 - 48% of peak, and the kernel alone, all data in L1, reaches 47 - 51% (dsTM): nibble unpacking. At 12 tokens nothing is left, at 8 at most ~15%;
 unpacked weights (+12%) would double the 17 GB of the dense model.
+
+## p070 (2026-12-28, 04:35)
+
+Muse, middle split, two runs: 4 nodes 14,28,42 58.0 / 57.9 code, prefill 549 / 472 at 8k / 32k (13,26,39: 52.0, 571 / 504); 3 nodes 18,36 51.5 / 51.5, 482 / 392 (17,34: 48.4, 492 / 400). Recommended: 14,28,42 and 18,36
+(FUGAKU-SERVICE.md has the others). One of the four 32k requests of 14,28,42 decoded at 9.2 instead of 33.8 tok/s: the unexplained slowness again.
+pdB, state over verbs: 251 MB in 0.12 s (2.1 GB/s with files on both ends); the 128 tokens after a 2k prompt are those of one node with the same split; with the prompt in one go the first difference is at token 80 (rounding).
+32k prompt: first token after 52.1 s with two servers, 52.5 with one; the other user 85.6 against 0.7 tok/s. Longer lengths missing: the test's shared folder arm spoke the wrong protocol to state-send (removed).
+pd-router.py: tiny model, chat API: answers as from one server, second turn straight to D, 401 without key. pdC: the same on two nodes, and the exactness at 8k .. 64k.
