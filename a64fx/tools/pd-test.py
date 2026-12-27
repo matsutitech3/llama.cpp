@@ -1,5 +1,5 @@
 # Separate prefill and decode with two ordinary llama-servers: server P reads the prompt and saves the slot's state to a file, the file goes to the other node, server D loads it and answers.
-#   receiver on D's node:  pd-test.py recv PORT DIR P_HOST   (takes files from that host only)
+#   receiver on D's node:  pd-test.py recv PORT DIR P_HOST   (takes files from these hosts only, a comma between them)
 #   on P's node:           pd-test.py run P_URL D_URL D_HOST PORT DIR SHARED_DIR LENGTHS N
 #   one server for all:    pd-test.py stall URL URL - - - - LENGTH N    (or P_URL D_URL D_HOST PORT DIR SHARED LENGTH N: what a long prompt does to another user's answer)
 import glob, json, os, shutil, socket, struct, sys, threading, time, urllib.request
@@ -9,7 +9,7 @@ def post(u, b, stream=False):
     return r if stream else json.load(r)
 mode = sys.argv[1]
 if mode == "recv":   # one request per connection: a JSON line, then the bytes; or a file of the shared folder to copy
-    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("", int(sys.argv[2]))); s.listen(4); d = sys.argv[3]; ok = { a[4][0] for a in socket.getaddrinfo(sys.argv[4], None) }
+    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("", int(sys.argv[2]))); s.listen(4); d = sys.argv[3]; ok = { a[4][0] for h in sys.argv[4].split(",") for a in socket.getaddrinfo(h, None) }
     while True:
         c, a = s.accept()
         if a[0] not in ok: c.close(); print("refused", a[0], flush=True); continue
@@ -50,10 +50,12 @@ def remote(ids, slot, how="network"):   # everything but the last token is read 
 if mode == "run":
     for L in [int(x) for x in lens.split(",")]:
         ids = prompt(L); a = gen(D, ids, N, 0, False); own = a["timings"]
+        gen(D, ids[:-1], 0, 0, False); c = gen(D, ids, N, 0)   # one node, the last token read by itself, as after a hand-over: the exact comparison (another split of the prompt rounds differently)
+        first = lambda x, y: next((i for i, (u, v) in enumerate(zip(x["tokens"], y["tokens"])) if u != v), "none")
         for how in ("network", "shared folder"):   # the second time P has the prompt already
             size, t = remote(ids, 0, how); pre = t[0] if how == "network" else pre; b = gen(D, ids, N, 0); tb = b["timings"]
-            print("   PD %6d tokens, %-13s: prefill %7.2f s, save %5.2f, move %5.2f, load %5.2f s for %7.1f MB; then %d token(s) read, first after %.3f s, decode %6.2f tok/s, same answer: %s | one node: %7.2f s, %6.2f tok/s" % (
-                L, how, pre, t[1], t[2], t[3], size / 1e6, tb["prompt_n"], tb["prompt_ms"] / 1000, tb["predicted_per_second"], a["tokens"] == b["tokens"], own["prompt_ms"] / 1000, own["predicted_per_second"]), flush=True)
+            print("   PD %6d tokens, %-13s: prefill %7.2f s, save %5.2f, move %5.2f, load %5.2f s for %7.1f MB; then %d token(s) read, first after %.3f s, decode %6.2f tok/s, first token that differs from one node with the same split: %s, with the prompt in one go: %s | one node: %7.2f s, %6.2f tok/s" % (
+                L, how, pre, t[1], t[2], t[3], size / 1e6, tb["prompt_n"], tb["prompt_ms"] / 1000, tb["predicted_per_second"], first(c, b), first(a, b), own["prompt_ms"] / 1000, own["predicted_per_second"]), flush=True)
 else:   # user 1 gets a long answer; 2 s later user 2 sends a long prompt
     times = []
     def user1():
