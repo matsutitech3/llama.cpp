@@ -2236,17 +2236,23 @@ mgO)
   for r in 1 2; do for e in GGML_SDOT_PK_PF=1 GGML_SDOT_PK_PF=0; do printf "   Qwen4 %-6s %-18s " 4096 $e; env $e timeout -s KILL 900 $BENCH -p 4096 -n 0 -r 2 -o jsonl 2>/dev/null | js; done; done
   for d in 0 8192; do echo "== decode profile at depth $d"
     GGML_OP_PROF=60 GGML_OP_PROF_SKIP=3 timeout -s KILL 900 $mb -p 0 -n 64 -d $d -r 1 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 45 | cut -c1-135 | sed 's/^/   /'; done ;;
-qwF|qwG)
+qwF|qwG|qwH)
   # Qwen4 on one node against prompt length, 512 .. 65536 tokens, with and without MTP, through llama-server (asked for by the user on 12-27): qwF none, MTP 1, MTP 1 with the
-  # switch off; qwG none, MTP 2, MTP 3. Code as context, 256 tokens generated                                                                       ~25 min each
+  # switch off; qwG none, MTP 2, MTP 3: code at every length, edit and prose at 2048 / 8192 / 32768, 256 tokens generated. qwH: the ten prompts of the Muse draft test (code, edits,
+  # prose; draft-chat.py), none, always 1 / 2 / 3 and the adaptive rule 1 / 2 / 3, two rounds; always-3 leaves its rounds with the drafter's confidence in the log. qwH ~35 min, others                                                                       ~25 min each
   MTG=$(dirname "$MT")/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf; [ -s "$MTG" ] || { echo "no Q4_G64 MTP drafter"; ls -la $(dirname "$MT"); exit 0; }; echo "   target $(basename $M), drafter $(basename $MTG)"
   D=$HOME/qwf-$$; mkdir -p $D; U=http://127.0.0.1:18091; LN=512,2048,4096,8192,16384,32768,65536
   up() { local lab=$1; shift; (exec env GGML_SDOT_NUMA_MOVE=1 $B/bin/llama-server -m $M $PIN -c 73728 -b 1024 -ub 1024 -bs -np 1 --jinja --cache-ram 0 --host 127.0.0.1 --port 18091 "$@" > $D/$lab.log 2>&1) & P=$!
     for i in $(seq 900); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && return 0; kill -0 $P 2>/dev/null || break; sleep 1; done; echo "   $lab: NOT READY"; grep -iE "error|fail|assert|unknown|invalid" $D/$lab.log | tail -8 | cut -c1-220; return 1; }
   down() { kill -INT $P 2>/dev/null; for i in $(seq 60); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill -9 $P 2>/dev/null; wait $P 2>/dev/null; }
-  go() { local lab=$1; shift; up $lab "$@" && timeout -s KILL 1500 python3 a64fx/tools/length-chat.py $U $lab $LN 256; down
+  go() { local lab=$1; shift; up $lab "$@" && timeout -s KILL 1800 python3 a64fx/tools/length-chat.py $U $lab $LN 256 2048,8192,32768; down
     grep -h "drafts in the last request" $D/$lab.log | sed 's/^.*request: /      /' | cut -c1-200; }
   DF="-md $MTG --spec-type draft-mtp --spec-draft-n-max"
+  if [ "$PART" = qwH ]; then export CHAT_KW='{ "enable_thinking": false }'; T=a64fx/tools/draft-chat.py
+    for r in 1 2; do up none$r && timeout -s KILL 900 python3 $T speed $U "no MTP" x; down
+      for c in "3 1 always-1" "3 2 always-2" "3 3 always-3" "2 1 rule-1" "2 2 rule-2" "2 3 rule-3"; do set -- $c; export LLAMA_SPEC_ADAPT=$1; up $3-$r $DF $2 && timeout -s KILL 900 python3 $T speed $U $3 x; down
+        [ $1 = 3 ] || grep -h "drafts in the last request" $D/$3-$r.log | sed 's/^.*request: /      /' | cut -c1-200; done; unset LLAMA_SPEC_ADAPT; done
+    echo "== rounds, always-3"; grep -h SPECTRACE $D/always-3-1.log | sed 's/^.*SPECTRACE/T3/'; rm -rf $D; exit 0; fi
   go no-MTP
   if [ "$PART" = qwF ]; then go MTP-1 $DF 1; export LLAMA_SPEC_ADAPT=0; go MTP-1-always $DF 1; unset LLAMA_SPEC_ADAPT; else go MTP-2 $DF 2; go MTP-3 $DF 3; fi
   rm -rf $D ;;

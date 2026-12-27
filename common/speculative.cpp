@@ -2433,6 +2433,17 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
 
                 result.push_back(id);
 
+                if (dp.conf) { // for the adaptive rule: probability of the drafted token among the drafter's candidates
+                    float p = 0.0f;
+                    for (size_t k = 0; k < cur_p->size; ++k) {
+                        if (cur_p->data[k].id == id) {
+                            p = cur_p->data[k].p;
+                            break;
+                        }
+                    }
+                    dp.conf->push_back(p);
+                }
+
                 if (dp.result_q) {
                     dp.result_q->emplace_back(cur_p->data, cur_p->data + cur_p->size);
                 }

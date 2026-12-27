@@ -1,11 +1,11 @@
-# Drafts and context cache on a running llama-server.  speed URL LABEL REF.json: six prompts, most of them code | cache URL LABEL STATE.json: turns of two
+# Drafts and context cache on a running llama-server.  speed URL LABEL REF.json: ten prompts (code, edits, prose) | cache URL LABEL STATE.json: turns of two
 # conversations that push each other out of the slot; the state goes on after a restart of the server
-import json, sys, time, urllib.request
+import json, os, sys, time, urllib.request
 mode, url, lab, path = sys.argv[1:5]
 op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 src = open("a64fx/tools/server-bench.py").read()
 def ask(msgs, n=400, temp=0.0, cache=False):
-    b = { "messages": msgs, "temperature": temp, "seed": 7, "max_tokens": n, "cache_prompt": cache, "chat_template_kwargs": { "reasoning_effort": "low" } }
+    b = { "messages": msgs, "temperature": temp, "seed": 7, "max_tokens": n, "cache_prompt": cache, "chat_template_kwargs": json.loads(os.environ.get("CHAT_KW", '{ "reasoning_effort": "low" }')) }
     t0 = time.time(); r = json.load(op.open(urllib.request.Request(url + "/v1/chat/completions", json.dumps(b).encode(), { "Content-Type": "application/json" }), timeout=900))
     m = r["choices"][0]["message"]; return m, r.get("timings", {}), time.time() - t0
 def acc(t): d = t.get("draft_n") or 0; return "%4d drafted, %3.0f%% accepted" % (d, 100.0 * (t.get("draft_n_accepted") or 0) / d) if d else "no drafts"
