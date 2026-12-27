@@ -1,0 +1,29 @@
+== node fx22.cloud.r-ccs.riken.jp part pdI commit 8cd1fe18d Merge /home/claude/fork into a64fx-pipe
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx22-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_07:53:20 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 952842 s ago)
+== stage: untimed load took 52 s
+   prompts on fx22,fx23,fx24,fx25 (layers from 10,20,30), answers on fx26, clients on fx27
+   SSD cache: 255 GB on each node
+   answering node: context 262144, 12 answers at once, 0.00 GB left
+   answering node: context 262144, 8 answers at once, 0.28 GB left
+   answering node: context 262144, 6 answers at once, 0.43 GB left
+   answering node: context 262144, 4 answers at once, 0.51 GB left
+== no server
+==> /home/users/satoshi.matsuoka/pd-384884/d.log <==
+srun: forcing job termination
+srun: Job step aborted: Waiting up to 122 seconds for job step to finish.
+slurmstepd: error: *** STEP 560742.10 ON fx26 CANCELLED AT 2026-12-28T08:38:07 ***
+srun: error: fx26: task 0: Killed
+srun: Terminating StepId=560742.10
+
+==> /home/users/satoshi.matsuoka/pd-384884/p.log <==
+0: 0.20.297.763 I srv    load_model: prompt sharing between slots is disabled: the model does not use KV rows
+0: 0.20.297.786 I srv  server_promp: prompt cache SSD tier: /tmp/satoshi.matsuoka/pd-384884/c, limit 255000 MiB, this process only
+0: 0.20.314.396 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0: 0.20.314.457 I srv  server_run_i: model loaded
+0: 0.20.314.982 I srv  server_on_li: listening on http://0.0.0.0:18091
+   log:       1 srun: error: fx26: task 0: Killed
+   log:       1 slurmstepd: error: *** STEP 560742.10 ON fx26 CANCELLED AT 2026-12-28T08:38:07 ***
+== done

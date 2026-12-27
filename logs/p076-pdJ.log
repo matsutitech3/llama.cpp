@@ -1,0 +1,31 @@
+== node fx04.cloud.r-ccs.riken.jp part pdJ commit 8cd1fe18d Merge /home/claude/fork into a64fx-pipe
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 372G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1267702 s ago)
+== stage: untimed load took 44 s
+   prompts on fx04,fx05,fx06,fx07 (layers from 10,20,30), answers on fx08, clients on fx28
+   SSD cache: 235 GB on each node
+   answering node: context 262144, 12 answers at once, 0.20 GB left
+   answering node: context 262144, 8 answers at once, 0.49 GB left
+   answering node: context 262144, 6 answers at once, 0.51 GB left
+   answering node: context 262144, 4 answers at once, 0.60 GB left
+== no server
+==> /home/users/satoshi.matsuoka/pd-1078852/d.log <==
+srun: forcing job termination
+srun: Job step aborted: Waiting up to 122 seconds for job step to finish.
+slurmstepd: error: *** STEP 560743.10 ON fx08 CANCELLED AT 2026-12-28T08:38:10 ***
+srun: error: fx08: task 0: Killed
+srun: Terminating StepId=560743.10
+
+==> /home/users/satoshi.matsuoka/pd-1078852/p.log <==
+0: 0.18.188.917 I srv    load_model: prompt sharing between slots is disabled: the model does not use KV rows
+0: 0.18.188.941 I srv  server_promp: prompt cache SSD tier: /tmp/satoshi.matsuoka/pd-1078852/c, limit 235000 MiB, this process only
+0: 0.18.205.427 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0: 0.18.205.488 I srv  server_run_i: model loaded
+0: 0.18.206.040 I srv  server_on_li: listening on http://0.0.0.0:18091
+   log:       1 srun: error: fx08: task 0: Killed
+   log:       1 slurmstepd: error: *** STEP 560743.10 ON fx08 CANCELLED AT 2026-12-28T08:38:10 ***
+== done

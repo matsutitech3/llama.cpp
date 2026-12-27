@@ -1,0 +1,30 @@
+== node fx16.cloud.r-ccs.riken.jp part pdH commit 8cd1fe18d Merge /home/claude/fork into a64fx-pipe
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx16-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_01:28:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-13_10:48:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1287926 s ago)
+== stage: untimed load took 59 s
+   prompts on fx16,fx17,fx18,fx19 (layers from 10,20,30), answers on fx20, clients on fx21
+   SSD cache: 332 GB on each node
+   answering node: context 262144, 12 answers at once, 0.00 GB left
+   answering node: context 262144, 8 answers at once, 0.23 GB left
+   answering node: context 262144, 6 answers at once, 0.23 GB left
+   answering node: context 262144, 4 answers at once, 0.54 GB left
+== no server
+==> /home/users/satoshi.matsuoka/pd-136379/d.log <==
+srun: forcing job termination
+srun: Job step aborted: Waiting up to 122 seconds for job step to finish.
+slurmstepd: error: *** STEP 560741.10 ON fx20 CANCELLED AT 2026-12-28T08:38:13 ***
+srun: error: fx20: task 0: Killed
+srun: Terminating StepId=560741.10
+
+==> /home/users/satoshi.matsuoka/pd-136379/p.log <==
+0: 0.22.064.607 I srv    load_model: prompt sharing between slots is disabled: the model does not use KV rows
+0: 0.22.064.631 I srv  server_promp: prompt cache SSD tier: /tmp/satoshi.matsuoka/pd-136379/c, limit 332000 MiB, this process only
+0: 0.22.081.260 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0: 0.22.081.321 I srv  server_run_i: model loaded
+0: 0.22.081.861 I srv  server_on_li: listening on http://0.0.0.0:18091
+   log:       1 srun: error: fx20: task 0: Killed
+   log:       1 slurmstepd: error: *** STEP 560741.10 ON fx20 CANCELLED AT 2026-12-28T08:38:13 ***
+== done
