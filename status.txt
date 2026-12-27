@@ -1,11 +1,10 @@
-time    2026-12-27 14:22:29
+time    2026-12-27 14:28:39
 host    login2
 head    bdd5adc
 pipe    a7ad130
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
     558376      b300             oz25-b28 PD       0:00  2026-12-28T00:01:00 (BeginTime)
-    558795     fx700          sdot-verify  R       2:01  2026-12-27T14:20:28 fx00
 booked job 551660
 booked job 551811
 booked job 551914
