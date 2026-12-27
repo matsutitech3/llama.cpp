@@ -177,6 +177,9 @@ using common_speculative_draft_params_vec = std::vector<common_speculative_draft
 //
 // each implementation has a unique type and a state that is implementation-specific
 // in a subclass of common_speculative_impl
+// guesses per catch-up batch that MTP checks against the text while drafts are paused
+static constexpr size_t N_PEEK = 8;
+
 struct common_speculative_impl {
     const common_speculative_type type;
 
@@ -214,6 +217,10 @@ struct common_speculative_impl {
     // drafts are paused: a drafter may put off its catch-up decode of single tokens, flush() decodes what is left
     bool defer = false;
     virtual void flush(llama_seq_id /*seq_id*/) {}
+
+    // guesses checked against the text while drafts are paused (see common_speculative_adapt), since the last call
+    int n_peek = 0;
+    int n_peek_hit = 0;
 
     virtual void accept(llama_seq_id seq_id, uint16_t n_accepted, bool is_other) = 0;
 
@@ -2034,7 +2041,12 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
     struct late_token { llama_token id; llama_pos pos; std::vector<float> h; };
     std::vector<std::vector<late_token>> late;
 
-    void flush(llama_seq_id seq_id) override {
+    // the last rows of a full batch also predict: their next tokens are known, so this samples the drafter without a draft
+    common_sampler_ptr smpl_peek;
+
+    void flush(llama_seq_id seq_id) override { flush(seq_id, false); }
+
+    void flush(llama_seq_id seq_id, bool peek) {
         auto & q = late[seq_id];
         if (q.empty()) {
             return;
@@ -2042,13 +2054,23 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
         auto * ctx_dft = this->params.ctx_dft;
         if (llama_memory_seq_pos_max(llama_get_memory(ctx_dft), seq_id) + 1 == q[0].pos) {
             batch.clear();
-            for (const auto & t : q) {
-                const int32_t idx = batch.add(t.id, t.pos, seq_id, false);
+            const size_t i_peek = peek && q.size() > N_PEEK ? q.size() - 1 - N_PEEK : q.size();
+            for (size_t i = 0; i < q.size(); ++i) {
+                const auto & t = q[i];
+                const int32_t idx = batch.add(t.id, t.pos, seq_id, i >= i_peek && i + 1 < q.size());
                 batch.set_embd_state(idx, { t.h.data(), 1, (size_t) n_embd });
             }
             const int32_t rc = llama_process(ctx_dft, LLAMA_PROCESS_TYPE_DECODE, batch.get());
             if (rc != 0) {
                 SPC_ERR("late catch-up of %zu tokens failed rc=%d (pos=%d)\n", q.size(), (int) rc, (int) q[0].pos);
+            }
+            for (size_t i = i_peek; rc == 0 && i + 1 < q.size(); ++i) {
+                common_sampler_reset(smpl_peek.get());
+                common_sampler_sample(smpl_peek.get(), ctx_dft, (int) i, true);
+                SPC_DBG(" - peek seq_id %d, after pos %d: %d, text %d\n", seq_id, (int) q[i].pos,
+                        common_sampler_get_candidates(smpl_peek.get(), true)->data[0].id, q[i + 1].id);
+                n_peek++;
+                n_peek_hit += common_sampler_get_candidates(smpl_peek.get(), true)->data[0].id == q[i + 1].id;
             }
         }
         q.clear();
@@ -2086,6 +2108,12 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
             sparams.top_k    = 10;
             sparams.samplers = { COMMON_SAMPLER_TYPE_TOP_K };
             s.reset(common_sampler_init(llama_get_model(ctx_dft), sparams));
+        }
+        {
+            common_params_sampling sparams;
+            sparams.top_k    = 1;
+            sparams.samplers = { COMMON_SAMPLER_TYPE_TOP_K };
+            smpl_peek.reset(common_sampler_init(llama_get_model(ctx_dft), sparams));
         }
 
         // offload draft sampling to the backend
@@ -2230,7 +2258,7 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
                 if (put_off) {
                     q.push_back({ t.id, t.pos[0], pending_h[seq_id] });
                 } else {
-                    flush(seq_id);
+                    flush(seq_id, defer);
                 }
             }
         }
@@ -2992,40 +3020,76 @@ struct common_speculative_impl_ngram_cache : public common_speculative_impl {
     }
 };
 
-// Drafts only while they pay (one sequence at a time): the time of a round with a draft against the tokens it yields, measured on the
-// running text, compared with rounds without one. When drafts are slower they pause, and a few are tried again after a while.
+// Drafts only while they pay (one sequence at a time). Rounds with a draft are timed on the running text and compared with plain
+// tokens: drafts pause once they are N_LOSS plain tokens behind, so a try costs little. While paused, the drafter's batched catch-up
+// checks its guesses against the text (n_peek), and drafts resume when enough of them are right; a drafter without such checks is
+// tried again after N_PAUSE tokens, doubled up to 128.
 // LLAMA_SPEC_ADAPT=0: always draft. Which tokens are generated does not depend on it beyond the rounding of batched passes.
 struct common_speculative_adapt {
-    static constexpr int N_PLAIN = 3;    // rounds without a draft that are timed (the first one is not counted)
-    static constexpr int N_TRY   = 8;    // rounds with a draft before the first comparison
-    static constexpr int N_PAUSE = 32;   // tokens without drafts after a failed comparison, doubled up to 128
+    static constexpr int    N_PLAIN = 3;     // plain rounds timed before the first draft (the first one is not counted)
+    static constexpr int    N_PAUSE = 32;
+    static constexpr int    N_IDLE  = 250;   // tokens without drafts at most
+    static constexpr double N_LOSS  = 3.0;   // plain tokens
+    static constexpr double N_LEAD  = 6.0;   // how much earlier gains can cover
 
     int     state = 0;        // 0: timing plain rounds, 1: drafting, 2: paused
     int     n = 0;            // rounds in this state
     int     pause = N_PAUSE;
     int64_t t_last = 0;       // start of the last round
     bool    drafted = false;  // the last round had a draft
+    bool    poor = false;     // drafts did not pay last time
     int     n_acc = 0;        // its accepted tokens
+    int     n_off = 0;        // its drafted tokens
     double  plain_us = 0.0;   // per token without drafts
-    double  sum_us = 0.0, sum_tok = 0.0;   // rounds with a draft, decaying
+    double  round_us = 0.0;   // per round with a draft
+    double  off = 0.0;        // tokens per draft
+    double  lead = 0.0;       // plain tokens gained by drafts since the try began
+    double  margin = 1.0;     // raised when a resumed try fails
+    double  seen = 0.0, hit = 0.0;   // checked guesses while paused, decaying
 
-    void begin() { t_last = 0; state = plain_us > 0.0 ? 1 : 0; n = 0; pause = N_PAUSE; sum_us = sum_tok = 0.0; }
+    void set(int s) { state = s; n = 0; lead = 0.0; seen = hit = 0.0; }
+
+    void begin() { t_last = 0; set(plain_us > 0.0 ? 1 : 0); pause = N_PAUSE; lead = poor ? -1.0 : 0.0; }
+
+    void peek(int n_seen, int n_hit) {
+        const double k = std::pow(0.94, n_seen);
+        seen = k * seen + n_seen; hit = k * hit + n_hit;
+    }
+
+    // plain tokens' worth of time that a round with a draft would save
+    bool worth() const {
+        double tok = 1.0, p = 1.0;
+        for (int i = 0; i < (int) (off + 0.5); ++i) { p *= hit / seen; tok += p; }
+        return plain_us * tok > round_us * margin;
+    }
 
     // a new round starts; returns whether it may draft
     bool round(int64_t now) {
         if (t_last > 0) {
             const double us = (double) (now - t_last);
             if (drafted) {
-                sum_us = 0.9 * sum_us + us; sum_tok = 0.9 * sum_tok + 1.0 + n_acc;
+                round_us = round_us > 0.0 ? 0.9 * round_us + 0.1 * std::min(us, 3.0 * round_us) : us;
+                off      = off      > 0.0 ? 0.9 * off + 0.1 * n_off : n_off;
+                if (plain_us > 0.0) {
+                    lead = std::min(lead + 1.0 + n_acc - std::min(us / plain_us, 2.0 * N_LOSS), N_LEAD);
+                }
             } else if (n > 1 || plain_us > 0.0) {
                 plain_us = plain_us > 0.0 ? 0.9 * plain_us + 0.1 * std::min(us, 3.0 * plain_us) : us;
             }
         }
-        if (state == 0 && n >= N_PLAIN) { state = 1; n = 0; }
-        else if (state == 1 && n >= N_TRY && plain_us > 0.0 && sum_us > plain_us * sum_tok) { state = 2; n = 0; }
-        else if (state == 2 && n >= pause) { state = 1; n = 0; pause = std::min(2 * pause, 128); sum_us = sum_tok = 0.0; }
-        else if (state == 1 && n >= 4 * N_TRY) { pause = N_PAUSE; }
-        n++; t_last = now; n_acc = 0; drafted = state == 1;
+        SPC_DBG("adapt: state %d, n %d, lead %.1f, plain %.1f ms, round %.1f ms, hit %.1f/%.1f, margin %.2f\n",
+                state, n, lead, plain_us / 1e3, round_us / 1e3, hit, seen, margin);
+        if (state == 0) {
+            if (n >= N_PLAIN) { set(1); }
+        } else if (state == 1) {
+            if (lead < -N_LOSS) {
+                margin = n < 12 ? std::min(1.1 * margin, 1.5) : 1.0;
+                poor = true; set(2);
+            } else if (n >= 32) { margin = 1.0; pause = N_PAUSE; poor = false; }
+        } else if (seen >= 8.0 ? worth() || n >= N_IDLE : n >= pause) {
+            set(1); pause = std::min(2 * pause, 128);
+        }
+        n++; t_last = now; n_acc = n_off = 0; drafted = state == 1;
         return drafted;
     }
 
@@ -3370,6 +3434,12 @@ common_params common_base_params_to_speculative(const common_params & params) {
                    t == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2 ||
                    t == COMMON_SPECULATIVE_TYPE_DRAFT_LILICORR;
         });
+    if (std::find(params.speculative.types.begin(), params.speculative.types.end(), COMMON_SPECULATIVE_TYPE_DRAFT_MTP) != params.speculative.types.end()) {
+        result.n_outputs_max = std::max(params.n_parallel, (int32_t) N_PEEK);
+        if (params_spec.backend_sampling) {
+            result.n_outputs_max_per_seq = N_PEEK;
+        }
+    }
     if (has_block_draft) {
         // per-seq output positions: DFlash decodes anchor + n_max masks (n_max + 1); DSpark n_max -> +1 covers both
         const int32_t per_seq = std::max(1, params_spec.n_max + 1);
@@ -3730,6 +3800,12 @@ bool common_speculative_process(common_speculative * spec, const common_batch & 
     for (auto & impl : spec->impls) {
         impl->defer = defer;
         result = result && impl->process(batch);
+        if (impl->n_peek > 0) {
+            if (defer) {
+                spec->adapt[batch.tokens[0].seq_id].peek(impl->n_peek, impl->n_peek_hit);
+            }
+            impl->n_peek = impl->n_peek_hit = 0;
+        }
     }
 
     return result;
@@ -3823,6 +3899,10 @@ void common_speculative_draft(common_speculative * spec) {
 
                     impl->n_gen_drafts++;
                     impl->n_gen_tokens += result.size();
+
+                    if (seq_id < (llama_seq_id) spec->adapt.size()) {
+                        spec->adapt[seq_id].n_off = (int) result.size();
+                    }
                 }
             }
 
