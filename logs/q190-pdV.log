@@ -1,0 +1,26 @@
+== node fx10.cloud.r-ccs.riken.jp part pdV commit 4483e2b2a q190: the answering side again, servers really stopped in between, fol
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx10-root xfs, free 331G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:47:12 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_15:29:01 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1137911 s ago)
+== stage: untimed load took 44 s
+   build 7235c7e98, hosts fx10
+   1 node, batches of 64: 4 conversations of 8192 tokens read in 98 s
+   RESULT 1 node, batches of 64 | at once  1 | 85.6 tok/s in all, 85.6 each | ms per token: median 11.7, 90% 14.6, 99% 22.0, longest 22
+   RESULT 1 node, batches of 64 | at once  2 | 88.0 tok/s in all, 44.0 each | ms per token: median 21.3, 90% 23.5, 99% 64.6, longest 127
+   RESULT 1 node, batches of 64 | at once  4 | 108.6 tok/s in all, 27.2 each | ms per token: median 35.9, 90% 38.5, 99% 50.3, longest 166
+   RESULT 1 node, batches of 64 | at once  4 | 95.8 tok/s in all, 23.9 each | ms per token: median 36.7, 90% 61.8, 99% 99.7, longest 126
+   RESULT 1 node, batches of 64 | at once  4 + restore | 83.3 tok/s in all, 20.8 each | ms per token: median 36.3, 90% 56.3, 99% 397.9, longest 479; 6 times, 0.31 s each
+   RESULT 1 node, batches of 64 | at once  4 + save | 96.8 tok/s in all, 24.2 each | ms per token: median 36.1, 90% 39.6, 99% 172.9, longest 546; 5 times, 0.21 s each
+   RESULT 1 node, batches of 64 | at once  4 + read | 78.5 tok/s in all, 19.6 each | ms per token: median 36.0, 90% 48.7, 99% 231.3, longest 432; 4 times, 1.34 s each, tokens read [300, 300, 300, 300]
+   1 node, batches of 256: 8 conversations of 8192 tokens read in 101 s
+   RESULT 1 node, batches of 256 | at once  1 | 87.9 tok/s in all, 87.9 each | ms per token: median 11.4, 90% 17.2, 99% 21.6, longest 25
+   RESULT 1 node, batches of 256 | at once  2 | 87.3 tok/s in all, 43.6 each | ms per token: median 22.8, 90% 24.1, 99% 27.5, longest 32
+   RESULT 1 node, batches of 256 | at once  4 | 106.5 tok/s in all, 26.6 each | ms per token: median 37.4, 90% 38.9, 99% 42.2, longest 44
+   RESULT 1 node, batches of 256 | at once  8 | 115.2 tok/s in all, 14.4 each | ms per token: median 69.0, 90% 70.7, 99% 77.2, longest 79
+   RESULT 1 node, batches of 256 | at once  8 | 111.6 tok/s in all, 14.0 each | ms per token: median 71.3, 90% 73.8, 99% 79.6, longest 98
+   RESULT 1 node, batches of 256 | at once  8 + restore | 103.8 tok/s in all, 13.0 each | ms per token: median 71.9, 90% 78.0, 99% 212.7, longest 235; 10 times, 0.17 s each
+   RESULT 1 node, batches of 256 | at once  8 + save | 104.6 tok/s in all, 13.1 each | ms per token: median 71.1, 90% 74.6, 99% 205.1, longest 313; 10 times, 0.18 s each
+   RESULT 1 node, batches of 256 | at once  8 + read | 85.8 tok/s in all, 10.7 each | ms per token: median 71.6, 90% 147.6, 99% 503.9, longest 521; 9 times, 1.08 s each, tokens read [300, 300, 300, 300]
+== done
