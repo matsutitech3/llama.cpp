@@ -734,3 +734,11 @@ LLAMA_CACHE_DISK_PERSIST=0 in the parts turns the direct way to the SSD off (ser
 sent them to the answering node, which read whole prompts in batches of 64 or 256: 25 - 45 tok/s of answers from 4 users on, follow-ups after minutes. Fixed: setting gone, checked before the clients start; requests carry
 n_new_max, the answering server refuses (400) when more than that is missing, the router then goes through the pipeline and counts it ("missing there"). Still valid: one window of 250k tokens read in 156 s
 (1600 tok/s), answer 55 tok/s, second turn 3 s; one user 88 - 89 tok/s, first token 4 - 5 s for 8k new tokens.
+
+## p078 (2026-12-28, 11:03 - 12:15): valid load tests, 4 + 2 nodes, SSD cache on, windows of 256k
+0 requests failed in pdN / pdO / pdP; 360 - 375 conversations per run written to SSD on the answering side, 161 - 180 read back, 1 missing in all (the router sent it through the pipeline again).
+Answers in all, tok/s at 1 / 2 / 4 / 8 / 16 / 32 / 64 users: uniform 30.0 56.4 75.7 90.5 102.0 115.8 115.5; slightly mixed 25.9 39.4 67.7 75.3 94.4 111.4 118.2; mixed 30.6 57.8 71.9 86.3 96.5 103.4 102.5.
+First token of a new prompt, median s: uniform 5.2 9.1 12.2 27.2 46.3 120.1 296.6; mixed 4.6 5.2 15.1 24.0 59.4 102.6 271.0. Follow-ups 0.7 - 3.5 s up to 16 users.
+One full window (248k tokens): 152 s to the first token, 64 tok/s, second turn 2.2 s.
+The answering side is the limit (busy 91 - 99% from 16 users) and slow: 113 - 134 tok/s while answers run, the same with 2 or 13 at once, and less than one node (~160 at 4 - 8). SSD writes 0.11 s, reads 0.3 s,
+hand-over loads 0.5 s each: together about 10% of the time, not the cause. q189 pdU / pdV measures the two nodes alone (cuts, batches in flight, short prompt parts in between).
