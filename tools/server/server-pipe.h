@@ -26,6 +26,8 @@ namespace server_stages {
     // the other stages write their part of a sequence to FILE.part<stage> on their own disks and, with PD_SEND=<state-send> and PD_TO=host:port, send it there (llama_state_seq_load_file
     // of a server with all layers puts the parts together). key: llama_pipe_state_id of the tokens
     bool export_state(const std::string & file, int seq, uint64_t key);
+    // the way back: every stage loads the parts of its layers from FILE, FILE.part1 .. on its own disk; the sender's cuts have to include this pipeline's. PD_TO of the sender lists all nodes
+    bool import_state(const std::string & file, int seq);
     std::string tag();                                // the split, for the fingerprint of cache files; "" if not enabled
     void with_checkpoints(const std::vector<uint64_t> & ids);   // stage 0: the next cached prompt takes these checkpoints along
     void drop_state(uint64_t id);                     // stage 0: the cached prompt with this id is gone

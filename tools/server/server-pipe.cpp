@@ -316,9 +316,14 @@ bool server_stages::attach(llama_context * ctx) {
 
 // PD_SEND=<state-send> PD_TO=host:port: a part goes to the answering node and is gone here; otherwise it stays
 static bool send_part(const std::string & name) {
-    const char * send = getenv("PD_SEND"), * to = getenv("PD_TO"); const char * c = to ? strchr(to, ':') : nullptr; if (!send || !c) return true;
-    const std::string host(to, c); const char * argv[] = { send, "send", host.c_str(), c + 1, name.c_str(), nullptr }; pid_t pid; int st = 1;
-    const bool ok = posix_spawn(&pid, send, nullptr, nullptr, (char * const *) argv, environ) == 0 && waitpid(pid, &st, 0) == pid && st == 0;
+    const char * send = getenv("PD_SEND"), * to = getenv("PD_TO"); if (!send || !to || !*to) return true;
+    std::vector<pid_t> pids; bool ok = true; const std::string l = std::string(to) + ",";   // to every node named, at once
+    for (size_t a = 0, e; (e = l.find(',', a)) != std::string::npos; a = e + 1) {
+        const std::string one = l.substr(a, e - a); const size_t c = one.find(':'); if (c == std::string::npos) continue;
+        const std::string host = one.substr(0, c), port = one.substr(c + 1); const char * argv[] = { send, "send", host.c_str(), port.c_str(), name.c_str(), nullptr }; pid_t pid;
+        if (posix_spawn(&pid, send, nullptr, nullptr, (char * const *) argv, environ) == 0) pids.push_back(pid); else ok = false;
+    }
+    for (pid_t pid : pids) { int st = 1; ok = waitpid(pid, &st, 0) == pid && st == 0 && ok; }
     unlink(name.c_str()); if (!ok) LOG_WRN("pipeline: stage %d: sending %s failed\n", cfg().s, name.c_str());
     return ok;
 }
@@ -341,6 +346,18 @@ static bool export_part(llama_context * ctx, const std::string & file, int seq, 
     if (ok) { memcpy(v, &h, sizeof h); ok = llama_state_seq_get_data_ext(ctx, (uint8_t *) v + sizeof h, n, seq, 0) == n; munmap(v, len); }
     if (ok) ok = send_part(name); else unlink(name.c_str());
     return ok;
+}
+
+bool server_stages::import_state(const std::string & file, int seq) {
+    if (!ring_up) return false;
+    const hdr h = { 28, (int32_t) file.size(), 0, 0, seq, 0 };
+    ring.tx.put(pack(arr(&h, 1), arr(file.data(), file.size())));
+    return round_trip({ 27, 0, 0, 0, seq, 1 }).pad != 0;
+}
+static bool import_part(llama_context * ctx, const std::string & file, int seq) {
+    size_t n = 0; std::vector<llama_token> t;
+    if (access(file.c_str(), R_OK) != 0 || llama_state_seq_load_file(ctx, file.c_str(), seq, nullptr, 0, &n) == 0) { LOG_WRN("pipeline: stage %d: cannot read %s\n", cfg().s, file.c_str()); return false; }
+    t.resize(std::max<size_t>(1, n)); return llama_state_seq_load_file(ctx, file.c_str(), seq, t.data(), t.size(), &n) != 0;
 }
 
 std::string server_stages::tag() {
@@ -489,6 +506,11 @@ int server_stages::worker(common_params & params) {
             case 26: {   // every stage at once; 27 collects how it went
                 const std::string f(p, (size_t) h.n); if (!last) ring.tx.put(pack(arr(&h, 1), arr(f.data(), f.size())));
                 exported = export_part(ctx, f, h.seq, id); break;
+            }
+            case 28: {
+                const std::string f(p, (size_t) h.n); if (!last) ring.tx.put(pack(arr(&h, 1), arr(f.data(), f.size())));
+                if (drafts) spec.forget(h.seq);
+                exported = import_part(ctx, f, h.seq); break;
             }
             case 27: h.pad = h.pad && exported; exported = false; put(h); break;
             case 15: h.pad = h.pad && loaded; loaded = false; put(h); break;

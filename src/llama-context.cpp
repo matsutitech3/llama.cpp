@@ -5014,15 +5014,24 @@ size_t llama_context::state_seq_load_file(llama_seq_id seq_id, const char * file
             llama_file * raw = pf.get(); io_parts.parts.push_back(std::unique_ptr<llama_io_read_parts::part>(new llama_io_read_parts::part{ std::move(pf), llama_io_read_file(raw), h.l0 }));
             names.push_back(name); S = h.n_stages;
         }
+        if (!io_parts.parts.empty() && (cparams.pipe_l0 > 0 || cparams.pipe_l1 >= 0)) {   // this context is a stage itself: the parts inside its layers, which have to end where it ends
+            const int nl = (int) model.hparams.n_layer(), L0 = cparams.pipe_l0, L1 = cparams.pipe_l1 < 0 ? nl : cparams.pipe_l1; auto & v = io_parts.parts; std::vector<std::unique_ptr<llama_io_read_parts::part>> mine; bool fits = true;
+            for (size_t i = 0; i < v.size(); i++) {
+                const int a = v[i]->l0, b = i + 1 < v.size() ? v[i + 1]->l0 : nl; if (b <= L0 || a >= L1) continue;
+                fits = fits && a >= L0 && b <= L1; mine.push_back(std::move(v[i]));
+            }
+            if (!fits || mine.empty()) { LLAMA_LOG_ERROR("%s: the parts of the state do not end at this stage's layers [%d, %d)\n", __func__, L0, L1); return 0; }
+            v = std::move(mine);
+        }
         llama_io_read_i & io = io_parts.parts.empty() ? (llama_io_read_i &) io_file : io_parts;
         const size_t nread = state_seq_read_data(io, seq_id, 0);
-        if (nread) for (const auto & n : names) unlink(n.c_str());   // loaded: they would only take up room
+        if (nread && !getenv("LLAMA_KEEP_PARTS")) for (const auto & n : names) unlink(n.c_str());   // loaded: they would only take up room
         if (!nread) {
             LLAMA_LOG_ERROR("%s: failed to restore sequence state\n", __func__);
             return 0;
         }
         GGML_ASSERT(nread <= state_size);
-        GGML_ASSERT(nread + sizeof(uint32_t) * 3 + sizeof(llama_token) * *n_token_count_out == file.tell());
+        GGML_ASSERT(!io_parts.parts.empty() || nread + sizeof(uint32_t) * 3 + sizeof(llama_token) * *n_token_count_out == file.tell());
     }
 
     return file.tell();
@@ -6141,10 +6150,7 @@ size_t llama_state_seq_save_file(llama_context * ctx, const char * filepath, lla
 }
 
 size_t llama_state_seq_load_file(llama_context * ctx, const char * filepath, llama_seq_id dest_seq_id, llama_token * tokens_out, size_t n_token_capacity, size_t * n_token_count_out) {
-    if (ctx->has_pipe_link()) {
-        LLAMA_LOG_ERROR("%s: slot files are not supported in a pipeline\n", __func__);
-        return 0;
-    }
+    // in a pipeline: the first stage's layers only, the caller has the others load theirs (server_stages::import_state)
     ctx->synchronize();
 
     try {

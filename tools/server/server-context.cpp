@@ -3758,6 +3758,9 @@ private:
                             packed.resize(std::max<size_t>(1, n_packed));
                             nread = llama_state_seq_load_file(ctx_tgt, filepath.c_str(), slot->id, packed.data(), packed.size(), &n_packed);
                         }
+                        if (nread != 0 && server_stages::enabled() && !server_stages::import_state(filepath, slot->id)) {
+                            throw std::runtime_error("a stage of the pipeline could not load its part");
+                        }
                         if (nread == 0) {
                             throw std::runtime_error("No available space in KV cache or invalid slot save file");
                         }
