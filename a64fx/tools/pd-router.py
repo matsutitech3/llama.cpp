@@ -2,7 +2,7 @@
 # One address in front of two llama-servers: P reads long prompts, D answers. Runs on P's node (it sends the files that P saves there).
 #   pd-router.py [HOST:]PORT P_URL D_URL D_HOST D_PORT DIR
 #   HOST is 127.0.0.1 unless given. DIR: --slot-save-path of P. state-send recv D_PORT DIR P_HOST runs on D's node with D's --slot-save-path.
-#   PD_KEY: the --api-key of both servers, also asked of clients. PD_MIN: new tokens from which a prompt goes to P (1024). PD_SEND: the state-send program (PIPE_LINK=tcp: without InfiniBand).
+#   PD_KEY: the --api-key of both servers, also asked of clients. PD_MIN: new tokens from which a prompt goes to P (256: reading 500 tokens takes the answering node 2 s, during which all answers wait; loading a state 0.5 s). PD_SEND: the state-send program (PIPE_LINK=tcp: without InfiniBand).
 # A chat or completion whose new part (what no slot of D holds yet) is short goes straight to D, to the slot that knows most of it. A long one is read by P up to its last token, the state moves to a
 # free slot of D, and D gets the request as the client sent it. If anything on that way fails, D reads the prompt itself.
 # Many users: P reads as many prompts at once as it has slots. The slots of a server share its context (--kv-unified), so a request waits, first come first served, until its prompt and its longest answer
@@ -13,7 +13,7 @@
 import json, os, socketserver, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 addr, P, D, d_host, d_port, DIR = sys.argv[1:7]
-KEY, MIN, SEND = os.environ.get("PD_KEY", ""), int(os.environ.get("PD_MIN", 1024)), os.environ.get("PD_SEND", "state-send")
+KEY, MIN, SEND = os.environ.get("PD_KEY", ""), int(os.environ.get("PD_MIN", 256)), os.environ.get("PD_SEND", "state-send")
 op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 def ask(url, body=None, raw=False):
     r = op.open(urllib.request.Request(url, None if body is None else json.dumps(body).encode(), { "Content-Type": "application/json", "Authorization": "Bearer " + KEY }), timeout=3600)
@@ -159,7 +159,7 @@ class H(BaseHTTPRequestHandler):
                         finally: M["d_wait"].add(-1)
                         if new < MIN <= min(s.cost(ids), dd.on_disk(ids)): dd.give(s); s = None; s = through_p(ids, need); moved = s is not None; s = s or dd.take(ids, need)   # the conversation was dropped meanwhile
                     direct = not moved; s.ids, s.n_gen = ids, 0; b["id_slot"] = s.i
-                    if direct and new < MIN: b["n_new_max"] = 2 * MIN
+                    if direct and new < MIN: b["n_new_max"] = max(1024, 2 * MIN)
                     data = json.dumps(b).encode(); M["d_run"].add(1); running = True
                     say("%d tokens, %d of them new, slot %d" % (len(ids), new, s.i))
                     if direct and not self.forward(data, s, new < MIN):

@@ -2772,21 +2772,22 @@ pdK|pdL)
     echo "   GB left on all nodes: $(av)"; echo "   to SSD $(grep -c "straight to SSD" $D/d.log), from SSD $(grep -c "from SSD" $D/d.log)"; sed 's/^/J /' $D/j; else echo "== no server"; tail -n 5 $D/d.log | cut -c1-200; fi
   grep -hiE "error|failed|exceeded|preempt" $D/d.log | grep -v "locked in" | cut -c1-180 | sed 's/^[0-9]*: [0-9. ]*//' | sort | uniq -c | sort -rn | head -n 8 | sed 's/^/   log: /'
   stop_srun $PA; srun --overlap -N $N -w $ALL --ntasks-per-node=1 rm -rf $L; rm -rf $D ;;
-pdG|pdH|pdI|pdJ|pdN|pdO|pdP|pdQ)
+pdG|pdH|pdI|pdJ|pdN|pdO|pdP|pdQ|pdW|pdX|pdY)
   # A deployment in small (asked for by the user): Qwen4, a pipeline of 4 nodes reads, a 5th answers, router and clients on a 6th; 1 .. 64 users in conversations with pauses (pd-load.py), windows of 256k, context
   # caching on SSD at the size of the disks (LLAMA_CACHE_DISK on all 5 nodes, LLAMA_SLOT_CACHE). pdG: one window filled, then uniform work; pdH slightly mixed, pdI mixed, pdJ very mixed       ~35 - 50 min each
+  # pdW / pdX (asked for by the user): 6 reading + 2 answering nodes, uniform / very mixed; pdY: 4 + 4, uniform
   # pdN - pdQ: the same work with two answering nodes, a pipeline as well (786432 tokens of context together: three full windows; one node: one)
-  case $PART in pdG|pdN) LV=9,0 ;; pdH|pdO) LV=1 ;; pdI|pdP) LV=2 ;; *) LV=3 ;; esac; case $PART in pdN|pdO|pdP|pdQ) ND=2; LAB=4+2 ;; *) ND=1; LAB=4+1 ;; esac; US=1,2,4,8,16,32,64; W=262144; CT=10,20,30; T=a64fx/tools
-  D=$HOME/pd-$$; L=/tmp/$USER/pd-$$; mkdir -p $D; HL=($(scontrol show hostnames "$SLURM_JOB_NODELIST")); HP=$(IFS=,; echo "${HL[*]:0:4}"); HD=${HL[4]}; HA=$(IFS=,; echo "${HL[*]:4:$ND}"); HC=${HL[$((4 + ND))]}; TO=$HD:18095; [ $ND = 2 ] && TO=$TO,${HL[5]}:18095; echo "   prompts on $HP (layers from $CT), answers on $HA, clients on $HC"
-  export PD_KEY=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n') PD_SEND=$B/state-send CHAT_KW='{ "enable_thinking": false }'; UP=http://${HL[0]}:18091; UD=http://$HD:18091; NA=$((4 + ND)); ALL=$(IFS=,; echo "${HL[*]:0:$NA}")
+  case $PART in pdG|pdN|pdW|pdY) LV=9,0 ;; pdH|pdO) LV=1 ;; pdI|pdP) LV=2 ;; *) LV=3 ;; esac; NR=4; CT=10,20,30; CA2=20; case $PART in pdN|pdO|pdP|pdQ) ND=2 ;; pdW|pdX) ND=2; NR=6; CT=7,14,21,28,34 ;; pdY) ND=4; CA2=10,21,32 ;; *) ND=1 ;; esac; LAB=$NR+$ND; US=1,2,4,8,16,32,64; W=262144; T=a64fx/tools
+  D=$HOME/pd-$$; L=/tmp/$USER/pd-$$; mkdir -p $D; HL=($(scontrol show hostnames "$SLURM_JOB_NODELIST")); HP=$(IFS=,; echo "${HL[*]:0:$NR}"); HD=${HL[$NR]}; HA=$(IFS=,; echo "${HL[*]:$NR:$ND}"); HC=${HL[$((NR + ND))]}; TO=$(for h in ${HL[@]:$NR:$ND}; do echo $h:18095; done | paste -sd,); echo "   prompts on $HP (layers from $CT), answers on $HA, clients on $HC"
+  export PD_KEY=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n') PD_SEND=$B/state-send CHAT_KW='{ "enable_thinking": false }'; UP=http://${HL[0]}:18091; UD=http://$HD:18091; NA=$((NR + ND)); ALL=$(IFS=,; echo "${HL[*]:0:$NA}")
   srun --overlap -N $NA -w $ALL --ntasks-per-node=1 bash -c "find /tmp/$USER -maxdepth 1 -name 'pd-*' -mmin +20 -exec rm -rf {} +; mkdir -p $L/c"; GB=$(srun --overlap -N $NA -w $ALL --ntasks-per-node=1 df -BG --output=avail $L | awk '/G/{gsub("G",""); if (!m || $1 < m) m = $1} END{print int(m * 0.85)}'); [ "$GB" -gt 400 ] && GB=400
   echo "   SSD cache: $GB GB on each node"; CA="LLAMA_CACHE_DISK=$L/c LLAMA_CACHE_DISK_MIB=$((GB * 1000)) LLAMA_SLOT_CACHE=1 GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 LLAMA_API_KEY=$PD_KEY"
   X="-m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -b 1024 --kv-unified --cache-ram 1 --jinja --slot-save-path $L/ --host 0.0.0.0 --port 18091"
-  srun --overlap -K -N 4 -w $HP --ntasks-per-node=1 -c 48 -l env $CA PIPE_LINK=verbs PIPE_HOSTS=$HP PIPE_CUTS=$CT PIPE_TRACE=2 PD_SEND_ALL=1 PD_TO=$TO $B/bin/llama-server $X -c 524288 -ub 1024 -np 4 --ctx-checkpoints 4 > $D/p.log 2>&1 & PA=$!
+  srun --overlap -K -N $NR -w $HP --ntasks-per-node=1 -c 48 -l env $CA PIPE_LINK=verbs PIPE_HOSTS=$HP PIPE_CUTS=$CT PIPE_TRACE=2 PD_SEND_ALL=1 PD_TO=$TO $B/bin/llama-server $X -c 524288 -ub 1024 -np 4 --ctx-checkpoints 4 > $D/p.log 2>&1 & PA=$!
   srun --overlap -N $ND -w $HA --ntasks-per-node=1 $B/state-send recv 18095 $L $HP > $D/recv.log 2>&1 & PR=$!
   up() { for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $1/health)" = 200 ] && return 0; [ $i -gt 20 ] && ! kill -0 $2 2>/dev/null && break; sleep 1; done; echo "   not ready: $1"; return 1; }
   av() { srun --overlap -N $NA -w $ALL --ntasks-per-node=1 awk '/MemAvailable/{printf "%.1f\n", $2/1048576}' /proc/meminfo | sort -n | paste -sd' ' -; }
-  if [ $ND = 2 ]; then NPS="16 12 8"; DA="-c 786432 -b 256 -ub 256"; DE="PIPE_LINK=verbs PIPE_HOSTS=$HA PIPE_CUTS=20"; else NPS="5 4 3"; DA="-c $W -b 64 -ub 64"; DE=PIPE_X=1; fi; X=${X/-b 1024 /}
+  if [ $ND -ge 2 ]; then NPS="16 12 8"; DA="-c 786432 -b 256 -ub 256"; DE="PIPE_LINK=verbs PIPE_HOSTS=$HA PIPE_CUTS=$CA2"; else NPS="5 4 3"; DA="-c $W -b 64 -ub 64"; DE=PIPE_X=1; fi; X=${X/-b 1024 /}
   ok=0; for NPD in $NPS; do   # s012: 4 answers at once give the same total as 8 (161 tok/s), and at 256k every further one costs 70 MB of the last few hundred; batches of 64 save 0.25 GB
     srun --overlap -K -N $ND -w $HA --ntasks-per-node=1 -c 48 -l env $CA $DE $B/bin/llama-server $X $DA -np $NPD --threads-http 24 --ctx-checkpoints 1 > $D/d.log 2>&1 & PB=$!
     if up $UD $PB; then curl --noproxy '*' -s -m 120 -H "Authorization: Bearer $PD_KEY" $UD/completion -d '{"prompt":"The","n_predict":40}' > /dev/null; m=$(srun --overlap -N $ND -w $HA --ntasks-per-node=1 awk '/MemAvailable/{printf "%.2f\n", $2/1048576}' /proc/meminfo | sort -n | head -n 1)
