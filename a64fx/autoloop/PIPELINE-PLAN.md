@@ -727,3 +727,10 @@ p076 pdH, pdI, pdJ stopped at the limit of 0.6 GB (12 / 8 / 6 / 4 slots with -ub
 The answering side can be a pipeline too: stage 0's restore sends message 28 with the file name, every stage loads the parts that lie inside its layers from its own disk (its cuts have to be among the sender's: 20 of
 10,20,30), message 27 collects. The sender's PD_TO lists all answering nodes, each gets every part. Tiny model: 60 tokens as from the same two stages alone; load test without failures. Two nodes hold 786432 tokens (p065: 4.3 GB
 left), so three full windows of 256k. p077 pdN - pdQ: the load test on 4 + 2 nodes, 16 answers at once or fewer.
+
+## p076, s013 (2026-12-28, 10:40): void beyond about two users
+
+LLAMA_CACHE_DISK_PERSIST=0 in the parts turns the direct way to the SSD off (server_prompt_cache::direct_wanted): with --cache-ram 1 nothing was cached. The router counted dropped conversations as cached on the SSD and
+sent them to the answering node, which read whole prompts in batches of 64 or 256: 25 - 45 tok/s of answers from 4 users on, follow-ups after minutes. Fixed: setting gone, checked before the clients start; requests carry
+n_new_max, the answering server refuses (400) when more than that is missing, the router then goes through the pipeline and counts it ("missing there"). Still valid: one window of 250k tokens read in 156 s
+(1600 tok/s), answer 55 tok/s, second turn 3 s; one user 88 - 89 tok/s, first token 4 - 5 s for 8k new tokens.
