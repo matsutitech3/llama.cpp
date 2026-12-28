@@ -1,0 +1,17 @@
+== node fx22.cloud.r-ccs.riken.jp part pdH commit d7c880c10 pdG - pdJ: the answering node with batches of 64 and up to 5 answers a
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx22-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_07:53:20 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 955971 s ago)
+== stage: untimed load took 45 s
+   prompts on fx22,fx23,fx24,fx25 (layers from 10,20,30), answers on fx26, clients on fx27
+   SSD cache: 255 GB on each node
+   answering node: context 262144, 5 answers at once, 0.82 GB left
+   GB left on all nodes: 0.8 15.0 15.4 15.9 16.7
+slurmstepd: error: *** JOB 560802 ON fx22 CANCELLED AT 2026-12-28T10:45:33 ***
+##### build log tail (560800)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+d7c880c10 pdG - pdJ: the answering node with batches of 64 and up to 5 answers at once
+== build done

@@ -1,0 +1,7 @@
+no log /home/users/satoshi.matsuoka/sdot-verify-560939.log (job 560939); build log tail:
+##### build log tail (560935)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+d5ea5dd17 Merge /home/claude/fork into a64fx-pipe
+== build done
