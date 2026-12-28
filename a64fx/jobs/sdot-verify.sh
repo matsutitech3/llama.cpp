@@ -2847,7 +2847,7 @@ miC|miD|miE|miF)
   for t in q4_g64 q8_0; do ( flock 9; [ -s $DS/dflash2-$t.gguf ] || { $B/st-dflash $DS $MM $DS/$t.part $t && mv $DS/$t.part $DS/dflash2-$t.gguf; } ) 9> $DS/lock; done; ls -l $DS/*.gguf | awk '{print "   " $5, $NF}' | sed "s#$HOME/##"
   DR=$DS/dflash2-q4_g64.gguf; [ -s $DR ] || { echo "conversion failed"; exit 0; }
   case $PART in miC) N=4; CT=10,20,30; SET="3:$CT:q4_g64 2:$CT:q4_g64 3:11,22,32:q4_g64 3:$CT:q8_0 4:$CT:q4_g64" ;; miD) N=3; CT=14,28; SET="2:$CT:q4_g64 1:$CT:q4_g64 2:15,30:q4_g64 3:$CT:q4_g64" ;;
-    miE) N=4; CT=10,20,30; SET="3:11,22,33:0 3:$CT:0 2:11,22,33:0 1:$CT:0 3:11,22,33:0.3 3:11,22,33:0.6" ;; *) N=3; CT=14,28; SET="2:15,30:0 2:$CT:0 1:$CT:0 2:16,32:0 2:15,30:0.3 2:15,30:0.6" ;; esac
+    miE) N=4; CT=10,20,30; SET="3:11,22,33:0 2:11,22,33:0 3:12,23,34:0 3:11,22,33:0.4 2:11,22,33:0.4 1:11,22,33:0" ;; *) N=3; CT=14,28; SET="2:16,32:0 2:15,31:0 1:16,32:0 2:16,32:0.4 3:16,32:0" ;; esac
   D=$HOME/mi-$PART-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H, first layers of the later nodes $CT"; U=http://127.0.0.1:18090; export CHAT_KW='{ "reasoning_effort": "low" }'
   cat docs/*.md docs/*/*.md README.md src/*.cpp 2>/dev/null | head -c 1600000 > $D/p.txt
   case $PART in miE|miF) ;; *) for c in "no cells" "cells, copied once|LLAMA_RS_HIST=5" "cells, copied twice|LLAMA_RS_HIST=5 LLAMA_RS_COPY2=1"; do e=; [ "$c" = "${c#*|}" ] || e=${c#*|}

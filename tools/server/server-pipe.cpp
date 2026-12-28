@@ -455,6 +455,8 @@ int server_stages::worker(common_params & params) {
                     if (n_out == 1 && i1 == n - 1 && alive && (h.step & 2)) {   // a new block, or the rest of the last one, whose later tokens found no room in flight
                         const int at = pos[i1] + 1; spec.judge(seq[i1], expect, at);
                         static const bool stat = getenv("PIPE_DSPARK_STAT") != nullptr; if (stat && spec.n_draft % 64 == 63 && spec.wanted(seq[i1], expect, at)) spec.stats(t_comp, n_batches);
+                        const auto sends = [&](std::vector<llama_token> z) { z.insert(z.begin(), expect); const hdr r = { 25, (int32_t) z.size(), at, 0, seq[i1], 0 }; ring.tx.put(pack(arr(&r, 1), arr(z.data(), z.size())), true); };
+                        if (spec.mtp) { spec.draft_mtp(seq[i1], expect, at, sends); trace.pass(n, t1 - t0, t_got, now_ms() - t1); continue; }
                         std::vector<llama_token> z = spec.wanted(seq[i1], expect, at) ? spec.draft(seq[i1], expect, at) : spec.top_k > 0 ? spec.rest(seq[i1], expect, at) : std::vector<llama_token>();
                         if (!z.empty()) { z.insert(z.begin(), expect); const hdr r = { 25, (int32_t) z.size(), pos[i1] + 1, 0, seq[i1], 0 }; ring.tx.put(pack(arr(&r, 1), arr(z.data(), z.size())), true); }
                     }

@@ -792,7 +792,11 @@ window (dflash.full_context: every context row goes in). Tiny model, 2 and 3 sta
 drafter in q8_0 31.6, W4 34.7. 3 nodes none 43.8; W2 40.1, W1 45.4, W2 cut 15,30 43.5, W3 35.4. All 200-token checks the same as without drafts. The drafter is right 57 - 58% of the time on the first token, then about as often again
 (~2.3 tokens per block with the certain one; TensorFold's reading elsewhere: 2.1, so it is built right); a block costs 11 ms, 47 ms after a 32k prompt (its layer without a window), decode there 6 tok/s against 38.
 MTP head: 56 - 73% right on the same prompts at 2.2 - 2.9 ms. **So: the MTP head, several tokens ahead** (pipe-dspark.h: a file without dflash.target_layers): row p = (token p, the target's hidden state at p - 1), then on from
-its own hidden state, anew with every result. Tiny model: tokens as without, drafts the same on 2 and 3 stages and with 80% right drafts. **Running:** p084 miE / miF (4 / 3 nodes, 55 - 68 one ahead in pipe-node).
+its own hidden state, anew with every result. Tiny model: tokens as without, drafts the same on 2 and 3 stages and with 80% right drafts. 
+**p084 miE / miF (22:40 - 23:03), server, all code, tok/s:** 4 nodes none 42.8, W1 61.0, W2 cut 11,22,33 62.4, W3 54.2 (cut 10,20,30: 47.8); 3 nodes none 43.3, W1 60.6, W2 58.1 (cut 15,30), 52.9 (14,28), 59.2 (16,32). After 32k: 45 - 49 against
+37 - 38. All 200-token checks the same. First draft right 69 - 71%. A pass of the head 2.2 ms, W of them with every result on the last stage: the stage becomes the slowest. And a new block that disagrees with what is in flight is not used.
+The probability test (exp over 262144 logits, scalar) cost ~10 ms: now the margin to the second best. **Now:** a right draft adds one token at the end of the chain in one pass (all rows from the newest token on, hidden states renewed);
+after a wrong one each draft is sent as soon as it is there. Tiny model exact. **Running:** p085 miE / miF.
 
 ## s016 piA - piC, s017 pdY, p081 (2026-12-28, 18:30 - 20:20): the layouts with the corrected router
 Uniform, answers in all at 1 / 2 / 4 / 8 / 16 / 32 / 64 users, 0 failed, every hand-over used: 4 + 2x1 29.5 56.5 78.7 108.6 111.2 134.9 139.0 (6 nodes); 4 + 4x1 28.7 56.4 82.9 143.7 158.7 179.8 166.4; 4 + 4 as one pipeline 27.6
