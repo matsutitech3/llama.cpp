@@ -1,0 +1,18 @@
+== node fx10.cloud.r-ccs.riken.jp part pdJ commit d7c880c10 pdG - pdJ: the answering node with batches of 64 and up to 5 answers a
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx10-root xfs, free 331G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:47:12 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_15:29:01 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1124235 s ago)
+== stage: untimed load took 43 s
+   prompts on fx10,fx11,fx12,fx13 (layers from 10,20,30), answers on fx14, clients on fx15
+   SSD cache: 262 GB on each node
+   answering node: context 262144, 5 answers at once, 0.85 GB left
+   GB left on all nodes: 0.8 14.3 15.7 16.2 16.9
+slurmstepd: error: *** JOB 560804 ON fx10 CANCELLED AT 2026-12-28T10:45:33 ***
+##### build log tail (560800)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+d7c880c10 pdG - pdJ: the answering node with batches of 64 and up to 5 answers at once
+== build done
