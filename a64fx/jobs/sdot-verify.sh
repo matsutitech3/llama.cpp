@@ -2755,6 +2755,20 @@ pdM)
     python3 -c "import json,sys; v=[json.load(open(f))['timings']['predicted_per_second'] for f in sys.argv[1:]]; print('   %d answers at once: %.1f tok/s each, %.1f in all' % (len(v), sum(v)/len(v), sum(v)))" $(for k in $(seq $np); do echo $D/r$k; done) 2>/dev/null
     q=$(pgrep -u $USER -x llama-server | head -n 1); echo "   left: $(awk '/MemAvailable|MemFree|Mlocked|^Slab/{printf "%s %.2f  ", $1, $2/1048576}' /proc/meminfo) GB; server: $(awk '/VmRSS|RssAnon|RssFile|VmLck/{printf "%s %.2f  ", $1, $2/1048576}' /proc/$q/status) GB"
     grep -hE "buffer size|n_outputs_max " $D/s.log | sed 's/^[0-9. ]*[A-Z] //' | sort | uniq -c | cut -c1-150 | head -n 16; stop_srun $P; rm -f $D/r*; sleep 2; done; rm -rf $D ;;
+pdR)
+  # What grows by 0.3 - 0.5 GB on an answering node under load (p081) and can it be kept down? One server as in pdL (window 256k, SSD cache, -ub 64, 2 answers at once), clients on the second node, very mixed work at 8 and 32
+  # users: as it is; every block from 256 kB on given back to the system at once (glibc keeps up to 32 MB blocks in its heap); that without context checkpoints (63 MB per slot). Memory by kind of mapping       ~55 min
+  T=a64fx/tools; D=$HOME/pd-$$; L=/tmp/$USER/pd-$$; mkdir -p $D; HL=($(scontrol show hostnames "$SLURM_JOB_NODELIST")); HA=${HL[0]}; HC=${HL[1]}; U=http://$HA:18091; export PD_KEY=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n') CHAT_KW='{ "enable_thinking": false }'; echo "   server on $HA, clients on $HC"
+  kinds() { srun --overlap -N 1 -w $HA --ntasks-per-node=1 bash -c 'P=$(pgrep -n -x llama-server); awk "/^[0-9a-f]+-/{n=\$6; split(\$1,a,\"-\")} /^Size:/{z=\$2} /^Anonymous:/{k=n==\"[heap]\"?\"heap\":n~/stack/?\"stack\":n!=\"\"?\"file\":z>=1048576?\"over 1 GB\":z>=65536?\"64 MB - 1 GB\":z>=1024?\"1 - 64 MB\":\"small\"; s[k]+=\$2; c[k]++} END{for(k in s) printf \"%s %.3f GB (%d)  \", k, s[k]/1048576, c[k]; print \"\"}" /proc/$P/smaps; awk "/MemAvailable/{printf \"available %.2f GB\n\", \$2/1048576}" /proc/meminfo' | paste -sd' ' -; }
+  for c in "as it is|1|X=1" "blocks given back|1|MALLOC_MMAP_THRESHOLD_=262144 MALLOC_TRIM_THRESHOLD_=1048576" "given back, no checkpoints|0|MALLOC_MMAP_THRESHOLD_=262144 MALLOC_TRIM_THRESHOLD_=1048576"; do IFS='|' read lab ck e <<< "$c"
+    srun --overlap -N 1 -w $HA --ntasks-per-node=1 bash -c "rm -rf $L; mkdir -p $L/c"
+    srun --overlap -N 1 -w $HA --ntasks-per-node=1 -c 48 env $e LLAMA_CACHE_DISK=$L/c LLAMA_CACHE_DISK_MIB=300000 LLAMA_SLOT_CACHE=1 MALLOC_ARENA_MAX=2 GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 LLAMA_API_KEY=$PD_KEY $B/bin/llama-server -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 \
+      -fa on -lm mlock -c 262144 -b 64 -ub 64 -np 2 --kv-unified --cache-ram 1 --jinja --host 0.0.0.0 --port 18091 --threads-http 24 --ctx-checkpoints $ck > $D/d.log 2>&1 & PA=$!
+    ok=0; for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && { ok=1; break; }; [ $i -gt 20 ] && ! kill -0 $PA 2>/dev/null && break; sleep 1; done
+    echo "== $lab"; [ $ok = 1 ] || { echo "   no server"; tail -n 5 $D/d.log | cut -c1-200; stop_srun $PA; continue; }
+    curl --noproxy '*' -s -m 120 -H "Authorization: Bearer $PD_KEY" $U/completion -d '{"prompt":"The","n_predict":40}' > /dev/null; echo "   start: $(kinds)"
+    for u in 8 32; do srun --overlap -N 1 -w $HC --ntasks-per-node=1 -c 16 timeout -s KILL 1100 python3 $T/pd-load.py "$lab" $U $u 8000 512 262144 3 2>&1 | stdbuf -oL cut -c1-420; echo "   after $u users: $(kinds)"; done
+    stop_srun $PA; sleep 3; done; srun --overlap -N 1 -w $HA --ntasks-per-node=1 rm -rf $L; rm -rf $D ;;
 pdK|pdL)
   # The load of pdG - pdQ on independent single nodes, for comparison: each a server of its own (window 256k, SSD cache), users spread over them and staying on theirs, clients on one more node.
   # pdK: one window filled, then uniform work; pdL: very mixed                                                                                                          ~35 - 50 min each
