@@ -742,3 +742,10 @@ First token of a new prompt, median s: uniform 5.2 9.1 12.2 27.2 46.3 120.1 296.
 One full window (248k tokens): 152 s to the first token, 64 tok/s, second turn 2.2 s.
 The answering side is the limit (busy 91 - 99% from 16 users) and slow: 113 - 134 tok/s while answers run, the same with 2 or 13 at once, and less than one node (~160 at 4 - 8). SSD writes 0.11 s, reads 0.3 s,
 hand-over loads 0.5 s each: together about 10% of the time, not the cause. q189 pdU / pdV measures the two nodes alone (cuts, batches in flight, short prompt parts in between).
+
+## p078 pdQ, s014 pdG / pdH, q189 (2026-12-28, 12:10 - 13:15)
+4 + 2, very mixed: answers 35.3 58.7 88.2 111.4 108.6 97.8 106.8 tok/s at 1 / 2 / 4 / 8 / 16 / 32 / 64 users, 0 failed. 4 + 1: uniform 29.3 46.0 58.7 66.0 64.1 67.4 66.9, slightly mixed 25.4 37.0 57.4 63.4 64.3
+68.7 61.3; follow-ups wait 47 s (uniform) and 16 s at 16 users; full window 156 s, 64.6 tok/s. 4 + 1 leaves 0.1 GB on the answering node at the end: too little for a service, 4 slots there.
+q189, answers alone, 8k of context each: one node (-ub 64) 88 / 95 / 114 / 103 tok/s at 1 / 2 / 4 / 5 at once; two nodes 81 / 157 / 147 / 167 / 182 at 1 / 2 / 4 / 8 / 15. So the ~160 of one node was short contexts;
+two nodes are NOT slower than one. In the load tests ~40% (one node) and ~30% (two) of that is lost: hand-over loads, short new parts read there, SSD. The arms with other cuts and batches in flight are void
+(stop_srun missing in the base copy: they met the first server again), the "300 new tokens" re-read the whole 8k. Both fixed in q190. p079 pdK / pdL: the same load on six single nodes.
