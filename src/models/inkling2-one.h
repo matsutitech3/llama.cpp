@@ -7,8 +7,13 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
+#include <map>
+#include <mutex>
+#include <vector>
 #if defined(__ARM_FEATURE_SVE)
 #include <arm_sve.h>
+#include <sys/mman.h>
 #endif
 
 namespace ink_one {
@@ -50,20 +55,88 @@ static inline float dot(const float * a, const float * b, int64_t n) {
 #endif
 }
 
+#if defined(__ARM_FEATURE_SVE)
+// q195: the gates got slower (38 us per op): 2.4 MB of f32 weights per gate, read from a page cache on one CMG. Every thread keeps its own part of them in memory that it touched
+// first, as the upper 16 bits where the lower ones are 0 (weights that were bf16), in the order in which it reads them. ~55 - 110 MB in all
+struct part { char * p = nullptr; int64_t a = -1, b = -1; bool bf = false; };
+struct packs { std::vector<part> down, up; packs() : down(512), up(512) {} float tag[4] = {0, 0, 0, 0}; };
+static char * arena(size_t n) {
+    static thread_local char * at = nullptr; static thread_local size_t left = 0; n = (n + 255) & ~(size_t) 255;
+    if (n > left) { const size_t m = std::max(n, (size_t) 4 << 20); void * p = mmap(nullptr, m, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); if (p == MAP_FAILED) return nullptr; at = (char *) p; left = m; }
+    char * r = at; at += n; left -= n; return r;
+}
+template <class F> static bool pack(part & q, int64_t a, int64_t b, size_t n, const F & value) {   // value(i): the i-th weight of the part
+    if (q.a == a && q.b == b) return q.p != nullptr;
+    q.a = a; q.b = b; q.bf = true; uint32_t v;
+    for (size_t i = 0; i < n && q.bf; i++) { const float f = value(i); memcpy(&v, &f, 4); q.bf = (v & 0xFFFF) == 0; }
+    q.p = arena(n * (q.bf ? 2 : 4)); if (!q.p) return false;
+    for (size_t i = 0; i < n; i++) { const float f = value(i); memcpy(&v, &f, 4); if (q.bf) ((uint16_t *) q.p)[i] = (uint16_t) (v >> 16); else ((float *) q.p)[i] = f; }
+    return true;
+}
+template <bool BF> static inline svfloat32_t ldw(svbool_t p, const char * w, int64_t i) { if constexpr (BF) return svreinterpret_f32_u32(svlsl_n_u32_x(p, svld1uh_u32(p, (const uint16_t *) w + i), 16)); else return svld1_f32(p, (const float *) w + i); }
+template <bool BF> static inline float dotw(const char * w, int64_t o, const float * b, int64_t n) {
+    const int64_t v = svcntw(); const svbool_t p = svptrue_b32(); int64_t i = 0; svfloat32_t s0 = svdup_n_f32(0), s1 = s0, s2 = s0, s3 = s0, s4 = s0, s5 = s0, s6 = s0, s7 = s0;
+#define INK_D(S, J) S = svmla_f32_x(p, S, ldw<BF>(p, w, o + i + J * v), svld1_f32(p, b + i + J * v));
+    for (; i + 8 * v <= n; i += 8 * v) { __builtin_prefetch(w + (o + i) * (BF ? 2 : 4) + 2048, 0, 3); INK_D(s0, 0) INK_D(s1, 1) INK_D(s2, 2) INK_D(s3, 3) INK_D(s4, 4) INK_D(s5, 5) INK_D(s6, 6) INK_D(s7, 7) }
+#undef INK_D
+    for (; i < n; i += v) { const svbool_t q = svwhilelt_b32_s64(i, n); s0 = svmla_f32_m(q, s0, ldw<BF>(q, w, o + i), svld1_f32(q, b + i)); }
+    return svaddv_f32(p, svadd_f32_x(p, svadd_f32_x(p, svadd_f32_x(p, s0, s1), svadd_f32_x(p, s2, s3)), svadd_f32_x(p, svadd_f32_x(p, s4, s5), svadd_f32_x(p, s6, s7))));
+}
+// t[0..127] = 64 rows of gain, then 64 of forget, times g [R]; w: [R][128], 16 lanes
+template <bool BF> static inline void upw(const char * w, const float * g, int64_t R, float * t) {
+    const svbool_t p = svptrue_b32(); svfloat32_t a = svdup_n_f32(0), b = a, c = a, d = a, e = a, f = a, h = a, i = a;
+    for (int64_t k = 0; k < R; k++) { const svfloat32_t x = svdup_n_f32(g[k]); const int64_t o = 128 * k; __builtin_prefetch(w + o * (BF ? 2 : 4) + 1536, 0, 3);
+        a = svmla_f32_x(p, a, ldw<BF>(p, w, o), x);      b = svmla_f32_x(p, b, ldw<BF>(p, w, o + 16), x); c = svmla_f32_x(p, c, ldw<BF>(p, w, o + 32), x); d = svmla_f32_x(p, d, ldw<BF>(p, w, o + 48), x);
+        e = svmla_f32_x(p, e, ldw<BF>(p, w, o + 64), x); f = svmla_f32_x(p, f, ldw<BF>(p, w, o + 80), x); h = svmla_f32_x(p, h, ldw<BF>(p, w, o + 96), x); i = svmla_f32_x(p, i, ldw<BF>(p, w, o + 112), x); }
+    svst1_f32(p, t, a); svst1_f32(p, t + 16, b); svst1_f32(p, t + 32, c); svst1_f32(p, t + 48, d); svst1_f32(p, t + 64, e); svst1_f32(p, t + 80, f); svst1_f32(p, t + 96, h); svst1_f32(p, t + 112, i);
+}
+static packs * packs_of(const ggml_tensor * down) {   // one set per gate; the tag guards against another model at the same address
+    static const bool on = !(getenv("LLAMA_INK_PACK") && atoi(getenv("LLAMA_INK_PACK")) == 0);
+    if (!on || !down->data || !down->buffer || svcntw() != 16) return nullptr;
+    static std::mutex mu; static std::map<const void *, packs *> m; std::lock_guard<std::mutex> l(mu);
+    const float * w = (const float *) down->data; const int64_t n = ggml_nelements(down); const float t[4] = { w[1], w[n / 3], w[n / 2], w[n - 2] };
+    packs *& q = m[w]; if (!q || memcmp(q->tag, t, sizeof(t))) { q = new packs(); memcpy(q->tag, t, sizeof(t)); }
+    return q;
+}
+#else
+struct packs;
+static packs * packs_of(const ggml_tensor *) { return nullptr; }
+#endif
+
 // down [2 n, R] times (norm(cur); norm(message)) -> [R]
-static void gate_down(ggml_tensor * dst, int ith, int nth, void *) {
+static void gate_down(ggml_tensor * dst, int ith, int nth, void * ud) {
     const float * x = (const float *) dst->src[0]->data, * m = (const float *) dst->src[1]->data, * w = (const float *) dst->src[2]->data; const int64_t n = dst->src[0]->ne[0], R = dst->ne[0];
     int64_t a, b; rows(R, 1, ith, nth, a, b); if (a >= b) return;
     const float sx = 1.0f / sqrtf(dot(x, x, n) / n + 1e-6f), sm = 1.0f / sqrtf(dot(m, m, n) / n + 1e-6f); float t[256];
+#if defined(__ARM_FEATURE_SVE)
+    if (ud && nth <= 512) {
+        part & q = ((packs *) ud)->down[ith];
+        if (pack(q, a, b, (size_t) (b - a) * 2 * n, [&](size_t i) { return w[a * 2 * n + i]; })) {
+            for (int64_t r = 0; r < b - a; r++) t[r] = q.bf ? sx * dotw<true>(q.p, r * 2 * n, x, n) + sm * dotw<true>(q.p, r * 2 * n + n, m, n) : sx * dotw<false>(q.p, r * 2 * n, x, n) + sm * dotw<false>(q.p, r * 2 * n + n, m, n);
+            memcpy((float *) dst->data + a, t, (b - a) * 4); return;
+        }
+    }
+#endif
+    (void) ud;
     for (int64_t r = a; r < b; r++) t[r - a] = sx * dot(w + r * 2 * n, x, n) + sm * dot(w + r * 2 * n + n, m, n);
     for (int64_t r = a; r < b; r++) ((float *) dst->data)[r] = t[r - a];
 }
 // cur - tanh(forget g) cur + tanh(gain g) message
-static void gate_up(ggml_tensor * dst, int ith, int nth, void *) {
+static void gate_up(ggml_tensor * dst, int ith, int nth, void * ud) {
     const float * x = (const float *) dst->src[0]->data, * m = (const float *) dst->src[1]->data, * g = (const float *) dst->src[2]->data, * wg = (const float *) dst->src[3]->data, * wf = (const float *) dst->src[4]->data;
     const int64_t n = dst->ne[0], R = dst->src[2]->ne[0]; float * y = (float *) dst->data; int64_t a, b; rows(n, 64, ith, nth, a, b);
+    const char * pw = nullptr; bool bf = false; (void) ud; (void) pw; (void) bf;
+#if defined(__ARM_FEATURE_SVE)
+    if (ud && nth <= 512 && a < b) {
+        part & q = ((packs *) ud)->up[ith]; const int64_t nb = (b - a + 63) / 64;
+        if (pack(q, a, b, (size_t) nb * R * 128, [&](size_t i) { const int64_t bl = i / (R * 128), k = i / 128 % R, j = i % 128, row = a + bl * 64 + j % 64; return row >= n ? 0.0f : (j < 64 ? wg : wf)[row * R + k]; })) { pw = q.p; bf = q.bf; }
+    }
+#endif
     for (int64_t i = a; i < b; i += 64) {
-        const int64_t c = std::min<int64_t>(64, b - i); float tg[64], tf[64];
+        const int64_t c = std::min<int64_t>(64, b - i); alignas(256) float tgf[128]; float * tg = tgf, * tf = tgf + 64;
+#if defined(__ARM_FEATURE_SVE)
+        if (pw) { const int64_t o = (i - a) / 64 * R * 128; if (bf) upw<true>(pw + 2 * o, g, R, tgf); else upw<false>(pw + 4 * o, g, R, tgf); } else
+#endif
         for (int64_t j = 0; j < c; j++) { tg[j] = dot(wg + (i + j) * R, g, R); tf[j] = dot(wf + (i + j) * R, g, R); }
 #if defined(__ARM_FEATURE_SVE)
         for (int64_t j = 0; j < c; j += svcntw()) { const svbool_t p = svwhilelt_b32_s64(j, c); const svfloat32_t xv = svld1_f32(p, x + i + j);
@@ -77,8 +150,9 @@ static ggml_tensor * gate(ggml_context * ctx, ggml_tensor * cur, ggml_tensor * m
     const int64_t n = cur->ne[0], R = down->ne[1];
     if (!on() || !f32_host(down) || !f32_host(gain) || !f32_host(forget) || cur->type != GGML_TYPE_F32 || msg->type != GGML_TYPE_F32 || ggml_nelements(cur) != n || ggml_nelements(msg) != n ||
         down->ne[0] != 2 * n || gain->ne[0] != R || gain->ne[1] != n || forget->ne[0] != R || forget->ne[1] != n || R > 256) return nullptr;
-    ggml_tensor * a[3] = { cur, msg, down }, * g = ggml_custom_4d(ctx, GGML_TYPE_F32, R, 1, 1, 1, a, 3, gate_down, 12, nullptr), * b[5] = { cur, msg, g, gain, forget };   // 12: one CMG, the result is one cache line
-    return ggml_custom_4d(ctx, GGML_TYPE_F32, n, 1, 1, 1, b, 5, gate_up, GGML_N_TASKS_MAX, nullptr);
+    packs * ud = packs_of(down);
+    ggml_tensor * a[3] = { cur, msg, down }, * g = ggml_custom_4d(ctx, GGML_TYPE_F32, R, 1, 1, 1, a, 3, gate_down, 12, ud), * b[5] = { cur, msg, g, gain, forget };   // 12: one CMG, the result is one cache line
+    return ggml_custom_4d(ctx, GGML_TYPE_F32, n, 1, 1, 1, b, 5, gate_up, GGML_N_TASKS_MAX, ud);
 }
 
 // y = s (x + conv(past, x) [+ taps per head]), and the new past into the cell. The past may be the cell itself: a channel is read before it is written.
