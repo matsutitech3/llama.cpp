@@ -2,6 +2,8 @@
 #include "../ops.h"
 
 #include <climits>
+#include <map>
+#include <mutex>
 
 static std::string ggml_cl_q2_k_mm_options(const ggml_backend_opencl_context * backend_ctx) {
     const bool x2 = backend_ctx->gpu_family == ADRENO &&
@@ -6521,6 +6523,31 @@ static bool ggml_cl_mm_q4_0_cpul(ggml_backend_opencl_context * backend_ctx, cons
     return true;
 }
 
+// true if every 6-bit sub-block scale of a repacked (q4_K 8x8) tensor is 1. Scans the block headers once per tensor.
+static bool ggml_cl_q4k_unit_scales(const ggml_tensor * t) {
+    static std::mutex mtx;
+    static std::map<std::pair<const void *, size_t>, bool> seen;
+    std::lock_guard<std::mutex> lk(mtx);
+    const auto key = std::make_pair((const void *) t->data, ggml_nbytes(t));
+    const auto it  = seen.find(key);
+    if (it != seen.end()) {
+        return it->second;
+    }
+    bool unit = true;
+    const size_t n = ggml_nbytes(t) / 1152;
+    for (size_t b = 0; b < n && unit; ++b) {
+        uint32_t w[24];
+        memcpy(w, (const char *) t->data + b * 1152 + 32, sizeof(w));
+        uint32_t diff = 0;
+        for (int g = 0; g < 8; ++g) {
+            diff |= (w[3 * g] ^ 0x01010101u) | ((w[3 * g + 2] ^ 0x01010101u) & 0x0f0f0f0fu);
+        }
+        unit = diff == 0;
+    }
+    seen[key] = unit;
+    return unit;
+}
+
 // Single-copy hybrid: dense matmul for the other repacked types (q8_0, q4_K, q5_K, q6_K, iq4_nl), A read in place
 // in its CPU repack layout (gemm_cpul_kq_q8_1_dp4a.cl). Same flow as the q4_0 version above.
 static bool ggml_cl_mm_kq_cpul(ggml_backend_opencl_context * backend_ctx, const ggml_tensor * src0,
@@ -6571,6 +6598,13 @@ static bool ggml_cl_mm_kq_cpul(ggml_backend_opencl_context * backend_ctx, const 
         }
     }
 
+    int tile = 32;
+    if (src0->type == GGML_TYPE_Q4_K && backend_ctx->mul_mat.kernel_gemm_cpul_q4k_unit_q8_1_dp4a && !src0->view_src &&
+        ggml_cl_q4k_unit_scales(src0)) {
+        kd   = backend_ctx->mul_mat.kernel_gemm_cpul_q4k_unit_q8_1_dp4a;
+        tile = backend_ctx->mul_mat.gemm_cpul_q4k_unit_tile;
+    }
+
     ggml_tensor_extra_cl * extra1 = (ggml_tensor_extra_cl *) src1->extra;
     ggml_tensor_extra_cl * extrad = (ggml_tensor_extra_cl *) dst->extra;
     cl_ulong offset1 = extra1->offset + src1->view_offs;
@@ -6612,7 +6646,7 @@ static bool ggml_cl_mm_kq_cpul(ggml_backend_opencl_context * backend_ctx, const 
     CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_int),   &N));
     CL_CHECK(clSetKernelArg(kd, ai++, sizeof(cl_int),   &K));
     size_t d_local[3]  = { 64, 1, 1 };
-    size_t d_global[3] = { 64, (size_t) CEIL_DIV(M, 64), (size_t) CEIL_DIV(N, 32) };
+    size_t d_global[3] = { 64, (size_t) CEIL_DIV(M, 64), (size_t) CEIL_DIV(N, tile) };
     backend_ctx->enqueue_ndrange_kernel(kd, 3, d_global, d_local, dst);
 
     CL_CHECK(clReleaseMemObject(a_sub));

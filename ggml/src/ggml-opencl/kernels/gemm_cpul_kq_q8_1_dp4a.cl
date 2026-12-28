@@ -595,3 +595,108 @@ kernel void kernel_cpul_predec_iq4nl(
     *(__global ushort *)(d + rr * 2) = *(__global const ushort *)(s + rr * 2);
 }
 #endif
+
+#if CPUL_T == 12
+// Dense q4_K weights with unit sub-block scales (one scale per 256, INT4 QAT checkpoints): steps of 64 K, so every weight
+// word is loaded once for both nibbles, no 6-bit scales, half the barriers. CPUL_UT: tokens per tile (64: half the weight reads).
+#ifndef CPUL_UT
+#define CPUL_UT 32
+#endif
+inline int cpul_dot8(const uint * qw, __local const uint * a) {
+    int r = 0;
+    #pragma unroll
+    for (int i = 0; i < 8; ++i) r = dot_acc_sat_4x8packed_ss_int(qw[i], a[i], r);
+    return r;
+}
+
+__attribute__((qcom_wave_pair_mode(1)))
+kernel void kernel_gemm_cpul_q4k_unit_q8_1_dp4a(
+        __global const uchar * src0,
+        ulong  offset0,
+        __global const uint  * src1_qa,
+        __global const half  * src1_da,
+        __global const half  * src1_sa,
+        __global       float * dst,
+        ulong  offsetd,
+        int    m,
+        int    n_no_padding,
+        int    k
+) {
+    dst  = (global float *)((global char *)dst + offsetd);
+    src0 = src0 + offset0;
+
+    const uint lid       = get_local_id(0);
+    const uint row       = get_global_id(1) * 64 + lid;
+    const uint col_base  = get_global_id(2) * CPUL_UT;
+    const uint n         = (uint)n_no_padding;
+    const bool row_valid = row < (uint)m;
+    const uint rrow      = row_valid ? row : 0;
+    const uint rr        = rrow & 7;
+    const uint k_u       = (uint)k >> 2;
+    const uint k_b       = (uint)k >> 5;
+    __global const uchar * rp = src0 + (ulong)(rrow >> 3) * ((uint)k >> 8) * CPUL_BLK;
+
+    __local uint sh_qa[CPUL_UT][16];
+    __local half sh_ds[CPUL_UT][4];   // da and sa of the two 32-K blocks
+
+    float acc[CPUL_UT];
+    #pragma unroll
+    for (int t = 0; t < CPUL_UT; ++t) acc[t] = 0.0f;
+
+    for (uint step = 0; step < (uint)k; step += 64) {
+        const uint g = (step >> 6) & 3;
+        __global const uchar * blk = rp + (ulong)(step >> 8) * CPUL_BLK;
+
+        uint lo[8], hi[8];
+        #pragma unroll
+        for (uint i = 0; i < 4; ++i) {
+            const uint2 q = vload2(0, (__global const uint *)(blk + CPUL_OFF_QS + ((4 * g + i) * 8 + rr) * 8));
+            lo[2 * i]     = q.x & 0x0F0F0F0Fu;
+            lo[2 * i + 1] = q.y & 0x0F0F0F0Fu;
+            hi[2 * i]     = (q.x >> 4) & 0x0F0F0F0Fu;
+            hi[2 * i + 1] = (q.y >> 4) & 0x0F0F0F0Fu;
+        }
+        uint s, m0, m1;
+        cpul_scale_min_k(blk + 32, rr, 2 * g,     &s, &m0);
+        cpul_scale_min_k(blk + 32, rr, 2 * g + 1, &s, &m1);
+        const float d  = CPUL_F16(blk + rr * 2);
+        const float dm = CPUL_F16(blk + 16 + rr * 2);
+        const float b0 = dm * (float)m0;
+        const float b1 = dm * (float)m1;
+
+        // 4 words per work item and round
+        for (uint idx = lid; idx < CPUL_UT * 4; idx += 64) {
+            const uint t = idx >> 2;
+            const uint u = (idx & 3) * 4;
+            const uint c = col_base + t;
+            vstore4(c < n ? vload4(0, &src1_qa[c * k_u + (step >> 2) + u]) : (uint4)(0u), 0, &sh_qa[t][u]);
+        }
+        if (lid < CPUL_UT) {
+            const uint c = col_base + lid;
+            const uint b = c * k_b + (step >> 5);
+            const bool v = c < n;
+            sh_ds[lid][0] = v ? src1_da[b]     : (half)0;
+            sh_ds[lid][1] = v ? src1_da[b + 1] : (half)0;
+            sh_ds[lid][2] = v ? src1_sa[b]     : (half)0;
+            sh_ds[lid][3] = v ? src1_sa[b + 1] : (half)0;
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+
+        #pragma unroll
+        for (int t = 0; t < CPUL_UT; ++t) {
+            const float4 e = convert_float4(vload4(0, sh_ds[t]));
+            acc[t] += d * (e.x * (float)cpul_dot8(lo, sh_qa[t]) + e.y * (float)cpul_dot8(hi, sh_qa[t] + 8)) - (b0 * e.z + b1 * e.w);
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+    }
+
+    if (!row_valid) {
+        return;
+    }
+    #pragma unroll
+    for (int t = 0; t < CPUL_UT; ++t) {
+        const uint c = col_base + t;
+        if (c < n) dst[c * (uint)m + row] = acc[t];
+    }
+}
+#endif

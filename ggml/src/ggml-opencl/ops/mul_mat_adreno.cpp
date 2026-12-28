@@ -3402,6 +3402,12 @@ void ggml_cl_load_kernels_mul_mat_adreno(ggml_backend_opencl_context * backend_c
             if (const char * pf = getenv("GGML_OPENCL_CPUL_PF")) {   // 1 = software pipelined activation and weight loads
                 opts += std::string(" -DCPUL_PF=") + (pf[0] == '1' ? "1" : "0");
             }
+            if (t == GGML_TYPE_Q4_K) {   // GGML_OPENCL_Q4K_UNIT: 0 = off, 32 or 64 = tokens per tile
+                const char * e = getenv("GGML_OPENCL_Q4K_UNIT");
+                const int ut = e ? atoi(e) : 0;
+                backend_ctx->mul_mat.gemm_cpul_q4k_unit_tile = ut == 32 || ut == 64 ? ut : 0;
+                opts += " -DCPUL_UT=" + std::to_string(ut == 64 ? 64 : 32);
+            }
             if (t == GGML_TYPE_IQ4_NL) {   // codebook lookup: 1 = vector shuffle (default), 0 = __constant table, 2 = f32 polynomial, 3 = f16 polynomial
                 const char * e = getenv("GGML_OPENCL_IQ4NL_LUT");
                 opts += std::string(" -DCPUL_LUT=") + (e && e[0] >= '0' && e[0] <= '4' ? std::string(1, e[0]) : std::string("1"));
@@ -3409,6 +3415,9 @@ void ggml_cl_load_kernels_mul_mat_adreno(ggml_backend_opencl_context * backend_c
             cl_program prog = build_program_from_source(backend_ctx, kernel_src.c_str(), opts);
             CL_CHECK((backend_ctx->mul_mat.kernel_gemm_cpul_kq_q8_1_dp4a[t] = clCreateKernel(prog, "kernel_gemm_cpul_kq_q8_1_dp4a", &err), err));
             CL_CHECK((backend_ctx->mul_mat_id.kernel_gemm_moe_cpul_kq_q8_1_dp4a[t] = clCreateKernel(prog, "kernel_gemm_moe_cpul_kq_q8_1_dp4a", &err), err));
+            if (t == GGML_TYPE_Q4_K && backend_ctx->mul_mat.gemm_cpul_q4k_unit_tile > 0) {
+                CL_CHECK((backend_ctx->mul_mat.kernel_gemm_cpul_q4k_unit_q8_1_dp4a = clCreateKernel(prog, "kernel_gemm_cpul_q4k_unit_q8_1_dp4a", &err), err));
+            }
             if (t == GGML_TYPE_IQ4_NL) {
                 CL_CHECK((backend_ctx->mul_mat.kernel_cpul_predec_iq4nl = clCreateKernel(prog, "kernel_cpul_predec_iq4nl", &err), err));
             }
