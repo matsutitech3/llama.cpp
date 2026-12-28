@@ -1,0 +1,64 @@
+== node fx04.cloud.r-ccs.riken.jp part pdZ commit c3d4e221b Smaller resident buffers: scheduler arrays with a single backend, work
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 372G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1325713 s ago)
+== stage: untimed load took 43 s
+   server on fx04, clients on fx05
+== call chains
+   start: small 0.001 GB (88)  1 - 64 MB 0.329 GB (79)  64 MB - 1 GB 0.696 GB (4)  over 1 GB 24.585 GB (3)  file 0.002 GB (53)  stack 0.000 GB (1)  heap 0.118 GB (2)   available 0.89 GB
+== call chains, very mixed, 8 users: 27 requests in 348 s, 0 failed
+   work: prompts 246 .. 17842 tokens (median 2420), new tokens 41938, answers 59 .. 1884, 13711 tokens; code 11, prose 8, edit 8; 15 follow-up turns
+   RESULT call chains | level 3 | users 8 | prompt 121 tok/s | answers 39.4 tok/s (while requests were waiting 44.0) | 4.66 requests/min
+   first token: median 53.2 s, 95% 153.8; prompts under 1k new tokens 53.2 / 153.8 (18), longer 59.3 / 155.6; each answer: median 45.7 tok/s, slowest 5% 16.5; pauses between tokens: 99% 0.32 s, longest 1.2
+   longest: 17842 tokens of prompt, first token after 45.1 s, 843 tokens of answer at 24.0 tok/s
+   after 8 users: small 0.001 GB (102)  1 - 64 MB 0.314 GB (91)  64 MB - 1 GB 1.062 GB (6)  over 1 GB 24.585 GB (3)  file 0.002 GB (103)  stack 0.000 GB (1)  heap 0.142 GB (2)   available 0.24 GB
+         1 ggml-cpu: work buffer 0.0 -> 16.6 MiB (graph of 2779 nodes)
+         1 ggml-cpu: work buffer 16.6 -> 17.6 MiB (graph of 4341 nodes)
+         1 ggml-cpu: work buffer 32.6 -> 33.6 MiB (graph of 4340 nodes)
+         1 ggml-cpu: work buffer 48.6 -> 49.8 MiB (graph of 4340 nodes)
+         1 ggml-cpu: work buffer 64.6 -> 64.8 MiB (graph of 4340 nodes)
+         1 ggml-cpu: work buffer 80.6 -> 81.1 MiB (graph of 4340 nodes)
+         1 ggml-cpu: work buffer allocated 16.6 MiB (locked)
+         1 ggml-cpu: work buffer allocated 32.6 MiB (locked)
+         1 ggml-cpu: work buffer allocated 48.6 MiB (locked)
+         1 ggml-cpu: work buffer allocated 64.6 MiB (locked)
+         1 ggml-cpu: work buffer allocated 80.6 MiB (locked)
+         1 ggml-cpu: work buffer allocated 96.6 MiB (locked)
+   at the peak, 25.77 GB in large blocks:
+    18775.3 MB since 00:41:38  ggml_aligned_malloc < ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type*, u < sdot_buft_alloc(ggml_backend_buffer_type*, unsigned long) < ggml_backend_buft_alloc_buffer_n < ggml_backend_alloc_ctx_tensors_from_buft < llama_model_base::load_tensors(llama_model_loader&) < llama_model_load_from_file_impl(gguf_context*, void (*)(ggml_tensor*,  < llama_model_load_from_file < common_model_load(std::vector<s
+     5120.0 MB since 00:42:14  ggml_aligned_malloc < ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type*, u < ggml_backend_buft_alloc_buffer_n < ggml_backend_alloc_ctx_tensors_from_buft < llama_memory_bufs::alloc_buf(ggml_context*, ggml_backend_buffer_type*, < llama_memory_bufs::emplace(std::unique_ptr<ggml_context, ggml_context_ < llama_kv_cache::llama_kv_cache(llama_model const&, bool, llama_hparams < llama_memory_hybrid::llama_m
+     1280.0 MB since 00:42:15  ggml_aligned_malloc < ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type*, u < ggml_backend_buft_alloc_buffer_n < ggml_backend_alloc_ctx_tensors_from_buft < llama_memory_bufs::alloc_buf(ggml_context*, ggml_backend_buffer_type*, < llama_memory_bufs::emplace(std::unique_ptr<ggml_context, ggml_context_ < llama_kv_cache::llama_kv_cache(llama_model const&, bool, llama_hparams < llama_memory_hybrid_idx::lla
+      359.6 MB since 00:41:38  ggml_aligned_malloc < ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type*, u < ggml_backend_buft_alloc_buffer_n < ggml_backend_alloc_ctx_tensors_from_buft < llama_model_base::load_tensors(llama_model_loader&) < llama_model_load_from_file_impl(gguf_context*, void (*)(ggml_tensor*,  < llama_model_load_from_file < common_model_load(std::vector<std::__cxx11::basic_string<char, std::ch < common_init_result
+      256.0 MB since 00:42:15  ggml_pc_init < ggml_file_rows_cache_get < ggml_compute_forward_get_rows < ggml_graph_compute_thread < ggml_graph_compute.omp_outlined < libomp.so+0xd5a0c
+      184.1 MB since 00:42:15  ggml_aligned_malloc < ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type*, u < ggml_gallocr_reserve_n_impl < ggml_backend_sched_reserve < llama_context::graph_reserve(unsigned int, unsigned int, unsigned int, < llama_context::sched_reserve() < llama_context::llama_context(llama_model const&, llama_context_params) < llama_init_from_model < common_init_result::common_init_result(common_params&, bool) < 
+      126.2 MB since 00:42:15  ggml_aligned_malloc < ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type*, u < ggml_backend_buft_alloc_buffer_n < ggml_backend_alloc_ctx_tensors_from_buft < llama_memory_bufs::alloc_buf(ggml_context*, ggml_backend_buffer_type*, < llama_memory_bufs::emplace(std::unique_ptr<ggml_context, ggml_context_ < llama_memory_recurrent::llama_memory_recurrent(llama_model const&, boo < llama_memory_hybrid::llama_m
+       96.6 MB since 00:43:17  libstdc++.so.6+0x9154c < ggml_backend_cpu_graph_compute(ggml_backend*, ggml_cgraph*) < ggml_backend_sched_graph_compute_async < llama_context::graph_compute(ggml_cgraph*, bool) < llama_context::process_ubatch(llama_ubatch const&, llm_graph_type, lla < llama_context::decode(llama_batch_ext const&) < server_queue::yield_to_queue(std::function<void ()>&&) < server_context_impl::decode(int&, int) < server_context_impl::u
+       63.1 MB since 00:42:24  libstdc++.so.6+0x914e4 < common_prompt_checkpoint::update_tgt(llama_context*, int, unsigned int < server_context_impl::create_checkpoint(server_slot&, long, int, int) < server_context_impl::pre_decode()::{lambda(server_slot&)#6}::operator( < server_context_impl::iterate(std::vector<server_slot, std::allocator<s < server_context_impl::pre_decode() < server_context_impl::update_slots() < server_queue::start_loop(long) 
+       63.1 MB since 00:43:41  libstdc++.so.6+0x914e4 < common_prompt_checkpoint::update_tgt(llama_context*, int, unsigned int < server_context_impl::create_checkpoint(server_slot&, long, int, int) < server_context_impl::pre_decode()::{lambda(server_slot&)#6}::operator( < server_context_impl::iterate(std::vector<server_slot, std::allocator<s < server_context_impl::pre_decode() < server_context_impl::update_slots() < server_queue::start_loop(long) 
+       63.1 MB since 00:43:55  libstdc++.so.6+0x914e4 < pc_ckpts::read(unsigned char const*, unsigned long, unsigned long, std < server_prompt_cache::load(server_prompt&, server_tokens const&, std::v < server_context_impl::update_prompt_cache(server_slot&, server_task con < server_context_impl::process_single_task(server_task&&, bool) < server_queue::process_new_tasks(bool) < server_queue::start_loop(long) < server_run(common_params&, int, char**,
+   at the end:
+    18775.3 MB since 00:41:38  ggml_aligned_malloc < ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type*, u < sdot_buft_alloc(ggml_back
+     5120.0 MB since 00:42:14  ggml_aligned_malloc < ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type*, u < ggml_backend_buft_alloc_b
+     1280.0 MB since 00:42:15  ggml_aligned_malloc < ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type*, u < ggml_backend_buft_alloc_b
+      359.6 MB since 00:41:38  ggml_aligned_malloc < ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type*, u < ggml_backend_buft_alloc_b
+      256.0 MB since 00:42:15  ggml_pc_init < ggml_file_rows_cache_get < ggml_compute_forward_get_rows < ggml_graph_compute_thread < ggml_graph_compute
+      184.1 MB since 00:42:15  ggml_aligned_malloc < ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type*, u < ggml_gallocr_reserve_n_im
+      126.2 MB since 00:42:15  ggml_aligned_malloc < ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type*, u < ggml_backend_buft_alloc_b
+       96.6 MB since 00:43:17  libstdc++.so.6+0x9154c < ggml_backend_cpu_graph_compute(ggml_backend*, ggml_cgraph*) < ggml_backend_sched_graph_compute_
+       63.1 MB since 00:48:05  libstdc++.so.6+0x914e4 < common_prompt_checkpoint::update_tgt(llama_context*, int, unsigned int < server_context_impl::c
+   how often:
+      1 times, up to  18775.3 MB, first 00:41:38  ggml_aligned_malloc < ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type*, u < sdot_buft_alloc(ggml_backend_buffer_type*, unsigned long) < ggml_backend_buft_alloc_buffer_n < ggml_backend_alloc_ctx_tensors_from_buft < llama_model_base::load_tens
+      1 times, up to   5120.0 MB, first 00:42:14  ggml_aligned_malloc < ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type*, u < ggml_backend_buft_alloc_buffer_n < ggml_backend_alloc_ctx_tensors_from_buft < llama_memory_bufs::alloc_buf(ggml_context*, ggml_backend_buffer_type*, < llama_memory_b
+      1 times, up to   1280.0 MB, first 00:42:15  ggml_aligned_malloc < ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type*, u < ggml_backend_buft_alloc_buffer_n < ggml_backend_alloc_ctx_tensors_from_buft < llama_memory_bufs::alloc_buf(ggml_context*, ggml_backend_buffer_type*, < llama_memory_b
+      2 times, up to    397.9 MB, first 00:41:38  ggml_aligned_malloc < ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type*, u < llama_model_loader::load_all_data(ggml_context*, std::vector<ggml_back < llama_model_base::load_tensors(llama_model_loader&) < llama_model_load_from_file_impl(gguf_c
+      1 times, up to    359.6 MB, first 00:41:38  ggml_aligned_malloc < ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type*, u < ggml_backend_buft_alloc_buffer_n < ggml_backend_alloc_ctx_tensors_from_buft < llama_model_base::load_tensors(llama_model_loader&) < llama_model_load_from_file_impl(g
+      1 times, up to    256.0 MB, first 00:42:15  ggml_pc_init < ggml_file_rows_cache_get < ggml_compute_forward_get_rows < ggml_graph_compute_thread < ggml_graph_compute.omp_outlined < libomp.so+0xd5a0c
+      1 times, up to    184.1 MB, first 00:42:15  ggml_aligned_malloc < ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type*, u < ggml_gallocr_reserve_n_impl < ggml_backend_sched_reserve < llama_context::graph_reserve(unsigned int, unsigned int, unsigned int, < llama_context::sched_reserve() < 
+      1 times, up to    126.2 MB, first 00:42:15  ggml_aligned_malloc < ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type*, u < ggml_backend_buft_alloc_buffer_n < ggml_backend_alloc_ctx_tensors_from_buft < llama_memory_bufs::alloc_buf(ggml_context*, ggml_backend_buffer_type*, < llama_memory_b
+      5 times, up to     96.6 MB, first 00:42:20  libstdc++.so.6+0x9154c < ggml_backend_cpu_graph_compute(ggml_backend*, ggml_cgraph*) < ggml_backend_sched_graph_compute_async < llama_context::graph_compute(ggml_cgraph*, bool) < llama_context::process_ubatch(llama_ubatch const&, llm_graph_type, lla < llama_co
+     81 times, up to     63.1 MB, first 00:42:20  libstdc++.so.6+0x914e4 < common_prompt_checkpoint::update_tgt(llama_context*, int, unsigned int < server_context_impl::create_checkpoint(server_slot&, long, int, int) < server_context_impl::pre_decode()::{lambda(server_slot&)#6}::operator( < server_context_imp
+     16 times, up to     63.1 MB, first 00:43:55  libstdc++.so.6+0x914e4 < pc_ckpts::read(unsigned char const*, unsigned long, unsigned long, std < server_prompt_cache::load(server_prompt&, server_tokens const&, std::v < server_context_impl::update_prompt_cache(server_slot&, server_task con < server_context_i
+== done
