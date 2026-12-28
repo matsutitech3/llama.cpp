@@ -1,0 +1,68 @@
+== node fx00.cloud.r-ccs.riken.jp part nvK commit 466c2bed0 f012: which GPU nodes there are; q201: nvK with an expert's token grou
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 269G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1356944 s ago)
+== stage: untimed load took 51 s
+A                                            rel 0.0e+00
+A1: compiler barriers                        rel 0.0e+00
+A2: float step by stages                     rel 8.0e-08
+A3: products before the SDOTs                rel 0.0e+00
+B: 2 x 6 tokens, both sums                   rel 2.8e-07
+C: unpacked panel                            rel 8.0e-08
+C + unpacking for 5 groups                   rel 5.1e-07
+== 8 blocks
+A                                             207.8 ns per 32-block, 118.3 GOPS, x 48:  5.68 TOPS
+A1: compiler barriers                         235.1 ns per 32-block, 104.5 GOPS, x 48:  5.02 TOPS
+A2: float step by stages                      215.2 ns per 32-block, 114.2 GOPS, x 48:  5.48 TOPS
+A3: products before the SDOTs                 255.4 ns per 32-block,  96.2 GOPS, x 48:  4.62 TOPS
+A with 11 tokens                              196.3 ns per 32-block, 125.2 GOPS, x 48:  6.01 TOPS
+A with 10 tokens                              208.0 ns per 32-block, 118.1 GOPS, x 48:  5.67 TOPS
+A with 8 tokens                               199.4 ns per 32-block, 123.2 GOPS, x 48:  5.92 TOPS
+A, results on the stack                       213.4 ns per 32-block, 115.2 GOPS, x 48:  5.53 TOPS
+B: 2 x 6 tokens, both sums                    220.3 ns per 32-block, 111.6 GOPS, x 48:  5.36 TOPS
+C: unpacked panel                             157.7 ns per 32-block, 155.8 GOPS, x 48:  7.48 TOPS
+C + unpacking for 5 groups                    162.7 ns per 32-block, 151.0 GOPS, x 48:  7.25 TOPS
+== 36 blocks
+A                                             203.1 ns per 32-block, 121.0 GOPS, x 48:  5.81 TOPS
+A1: compiler barriers                         243.7 ns per 32-block, 100.8 GOPS, x 48:  4.84 TOPS
+A2: float step by stages                      223.5 ns per 32-block, 109.9 GOPS, x 48:  5.28 TOPS
+A3: products before the SDOTs                 256.5 ns per 32-block,  95.8 GOPS, x 48:  4.60 TOPS
+A with 11 tokens                              193.7 ns per 32-block, 126.9 GOPS, x 48:  6.09 TOPS
+A with 10 tokens                              201.3 ns per 32-block, 122.1 GOPS, x 48:  5.86 TOPS
+A with 8 tokens                               198.2 ns per 32-block, 124.0 GOPS, x 48:  5.95 TOPS
+A, results on the stack                       204.0 ns per 32-block, 120.5 GOPS, x 48:  5.78 TOPS
+B: 2 x 6 tokens, both sums                    210.6 ns per 32-block, 116.7 GOPS, x 48:  5.60 TOPS
+C: unpacked panel                             165.5 ns per 32-block, 148.5 GOPS, x 48:  7.13 TOPS
+C + unpacking for 5 groups                    171.5 ns per 32-block, 143.3 GOPS, x 48:  6.88 TOPS
+== 72 blocks
+A                                             208.0 ns per 32-block, 118.2 GOPS, x 48:  5.67 TOPS
+A1: compiler barriers                         244.7 ns per 32-block, 100.4 GOPS, x 48:  4.82 TOPS
+A2: float step by stages                      225.4 ns per 32-block, 109.1 GOPS, x 48:  5.23 TOPS
+A3: products before the SDOTs                 261.3 ns per 32-block,  94.1 GOPS, x 48:  4.51 TOPS
+A with 11 tokens                              198.2 ns per 32-block, 124.0 GOPS, x 48:  5.95 TOPS
+A with 10 tokens                              203.3 ns per 32-block, 120.9 GOPS, x 48:  5.80 TOPS
+A with 8 tokens                               204.2 ns per 32-block, 120.3 GOPS, x 48:  5.78 TOPS
+A, results on the stack                       210.8 ns per 32-block, 116.6 GOPS, x 48:  5.60 TOPS
+B: 2 x 6 tokens, both sums                    232.6 ns per 32-block, 105.6 GOPS, x 48:  5.07 TOPS
+C: unpacked panel                             172.8 ns per 32-block, 142.2 GOPS, x 48:  6.83 TOPS
+C + unpacking for 5 groups                    168.9 ns per 32-block, 145.5 GOPS, x 48:  6.98 TOPS
+== all 48 cores at once, 72 blocks
+A                                             207.8 ns per 32-block, 118.3 GOPS, x 48:  5.68 TOPS
+A1: compiler barriers                         240.8 ns per 32-block, 102.1 GOPS, x 48:  4.90 TOPS
+A2: float step by stages                      222.9 ns per 32-block, 110.3 GOPS, x 48:  5.29 TOPS
+A3: products before the SDOTs                 269.1 ns per 32-block,  91.3 GOPS, x 48:  4.38 TOPS
+A with 11 tokens                              198.1 ns per 32-block, 124.1 GOPS, x 48:  5.96 TOPS
+A with 10 tokens                              203.1 ns per 32-block, 121.0 GOPS, x 48:  5.81 TOPS
+A with 8 tokens                               204.1 ns per 32-block, 120.4 GOPS, x 48:  5.78 TOPS
+A, results on the stack                       209.5 ns per 32-block, 117.3 GOPS, x 48:  5.63 TOPS
+B: 2 x 6 tokens, both sums                    231.2 ns per 32-block, 106.3 GOPS, x 48:  5.10 TOPS
+C: unpacked panel                             163.3 ns per 32-block, 150.5 GOPS, x 48:  7.22 TOPS
+C + unpacking for 5 groups                    169.4 ns per 32-block, 145.1 GOPS, x 48:  6.97 TOPS
+Traceback (most recent call last):
+  File "<stdin>", line 3, in <module>
+ModuleNotFoundError: No module named 'numpy'
+== done
