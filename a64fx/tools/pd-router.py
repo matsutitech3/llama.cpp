@@ -2,7 +2,7 @@
 # One address in front of two llama-servers: P reads long prompts, D answers. Runs on P's node (it sends the files that P saves there).
 #   pd-router.py [HOST:]PORT P_URL D_URL D_HOST D_PORT DIR
 #   HOST is 127.0.0.1 unless given. DIR: --slot-save-path of P. state-send recv D_PORT DIR P_HOST runs on D's node with D's --slot-save-path.
-#   PD_KEY: the --api-key of both servers, also asked of clients. PD_MIN: new tokens from which a prompt goes to P (256: reading 500 tokens takes the answering node 2 s, during which all answers wait; loading a state 0.5 s). PD_SEND: the state-send program (PIPE_LINK=tcp: without InfiniBand).
+#   PD_KEY: the --api-key of both servers, also asked of clients. PD_MIN: new tokens from which a prompt goes to P (1024), or 1/32 of the conversation if that is more: the whole state has to be moved, 18 s for 250k tokens. 256 gave no more throughput (s015). PD_SEND: the state-send program (PIPE_LINK=tcp: without InfiniBand).
 # A chat or completion whose new part (what no slot of D holds yet) is short goes straight to D, to the slot that knows most of it. A long one is read by P up to its last token, the state moves to a
 # free slot of D, and D gets the request as the client sent it. If anything on that way fails, D reads the prompt itself.
 # Many users: P reads as many prompts at once as it has slots. The slots of a server share its context (--kv-unified), so a request waits, first come first served, until its prompt and its longest answer
@@ -10,13 +10,13 @@
 # With LLAMA_SLOT_CACHE=1 and LLAMA_CACHE_DISK on D, dropped conversations go to D's SSD and come back from there: PD_CACHE_GB (0: none) is a little less than LLAMA_CACHE_DISK_MIB, PD_KB the size of
 # a token's state in kB (30: Qwen4). P has its own SSD cache in the same way and needs nothing here.
 # Several answering servers, each on its own: D_URL is a list with commas, in the order of the nodes in P's PD_TO (needs PD_REMOTE=1). A conversation stays where its context is; a new one goes to the server
-# with the fewest requests. While P has a prompt waiting, prompts of less than PD_LONG new tokens (16384) are read by the answering server itself.
+# with the fewest requests. While P has a prompt waiting and a server has nothing to do, that one reads a prompt of less than PD_LONG new tokens (16384) itself.
 # PD_REMOTE=1: P is a pipeline whose stages all send their files themselves (PD_SEND, PD_TO there), so the router can run on a node of its own. GET /pd-stats: how busy P and D are.
 import json, os, socketserver, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 addr, P, D, d_host, d_port, DIR = sys.argv[1:7]
 DS = D.split(","); D = DS[0]; LONG = int(os.environ.get("PD_LONG", 16384))
-KEY, MIN, SEND = os.environ.get("PD_KEY", ""), int(os.environ.get("PD_MIN", 256)), os.environ.get("PD_SEND", "state-send")
+KEY, MIN, SEND = os.environ.get("PD_KEY", ""), int(os.environ.get("PD_MIN", 1024)), os.environ.get("PD_SEND", "state-send")
 op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 def ask(url, body=None, raw=False):
     r = op.open(urllib.request.Request(url, None if body is None else json.dumps(body).encode(), { "Content-Type": "application/json", "Authorization": "Bearer " + KEY }), timeout=3600)
@@ -164,8 +164,8 @@ class H(BaseHTTPRequestHandler):
                 except Exception as e: say("no tokens for this request, D takes it as it is:", repr(e))
                 if ids:
                     n = b.get("max_tokens") or b.get("max_completion_tokens") or b.get("n_predict") or 0; need = len(ids) + (n if n > 0 else 4096) + 8
-                    new, _, home = min((d.new(ids), d.load(), i) for i, d in enumerate(dds)); known = new < MIN; moved = False
-                    use_p = not known and (len(dds) == 1 or new >= LONG or not pp.line)   # P has a prompt waiting: the answering server reads a short one itself
+                    new, _, home = min((d.new(ids), d.load(), i) for i, d in enumerate(dds)); lim = max(MIN, len(ids) // 32); known = new < lim; moved = False
+                    use_p = not known and (len(dds) == 1 or new >= LONG or not pp.line or min(d.load() for d in dds) > 0)   # P has a prompt waiting and a server is idle: it reads a short one itself
                     if use_p: dd, s = through_p(ids, need); moved = s is not None
                     if not s:
                         if known or 2 * new < len(ids): dd = dds[home]; dd.come(1)
@@ -173,10 +173,10 @@ class H(BaseHTTPRequestHandler):
                         M["d_wait"].add(1)
                         try: s = dd.take(ids, need)
                         finally: M["d_wait"].add(-1); dd.come(-1)
-                        if known and MIN <= min(s.cost(ids), dd.on_disk(ids)):   # the conversation was dropped meanwhile
+                        if known and lim <= min(s.cost(ids), dd.on_disk(ids)):   # the conversation was dropped meanwhile
                             dd.give(s); s = None; d2, s = through_p(ids, need); moved = s is not None; dd = d2 or dd; s = s or dd.take(ids, need)
                     direct = not moved; s.ids, s.n_gen = ids, 0; b["id_slot"] = s.i
-                    if direct and known: b["n_new_max"] = max(1024, 2 * MIN)
+                    if direct and known: b["n_new_max"] = 2 * lim
                     data = json.dumps(b).encode(); M["d_run"].add(1); running = True
                     say("%d tokens, %d of them new, server %d slot %d%s" % (len(ids), new, dds.index(dd), s.i, "" if moved or known else ", reads them itself"))
                     if direct:

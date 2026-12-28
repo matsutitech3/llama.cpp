@@ -758,3 +758,12 @@ q190, two nodes answering: 82.6 161 139.5 167 182 at 1 / 2 / 4 / 8 / 15 at once;
 4+1, very mixed: 35.2 50.1 70.5 80.0 70.1 52.7 63.0.
 New: pd-router.py takes several answering servers (D_URL list, order of PD_TO; file names NAME@K go to the K-th node only): a pipeline reads for N single nodes; when a prompt already waits there, a node reads
 prompts under PD_LONG = 16384 new tokens itself. p080 piA / piB (4 + 2x1), piC / piD (4 + 4x1), pdK / pdL on 8 single nodes.
+
+## s015, p080 piA (2026-12-28, 14:42 - 16:55)
+VOID: pdW, pdX (6+2), pdY (4+4): every hand-over failed (HTTP 400): the cuts of the reading side did not include those of the answering side (7,14,21,28,34 without 20; 10,20,30 against 10,21,32). The answering side
+read all prompts itself. Now 7,14,20,27,34 and 10,20,30, the script checks the cuts and one hand-over before the load. s016 repeats them.
+4+2 with follow-ups through the readers from 256 new tokens: uniform 29.5 56.0 76.5 81.7 104.4 113.2 114.0, very mixed 34.8 59.9 82.3 110.6 107.7 100.1 112.9 tok/s: no gain in all. At 32 / 64 users each answer is
+faster (uniform 17 / 14 against 9 / 8 tok/s), but a follow-up on a full window waits 18 s instead of 2.2 (the whole state is moved), 2.3 instead of 0.9 s at one user. Back to 1024, or 1/32 of the conversation.
+4 + 2 single answering nodes (4 answers at once each): 26.5 57.4 77.7 106.7 85.1 86.0 82.1: best of the split layouts at 8 users (6 single nodes 109.7), worse than 4+2 as a pipeline above. 110 prompts were read by
+nodes that were already full while the readers were busy 44 - 50%: a node now reads itself only when it has nothing else to do. 0.1 - 0.2 GB left on them.
+Open: s014 pdJ, 3 prompts of 9k each read by the answering node: not found in the router's log.
