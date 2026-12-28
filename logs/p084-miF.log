@@ -1,0 +1,135 @@
+== node fx19.cloud.r-ccs.riken.jp part miF commit f92f1239b pdR: what grows in memory on an answering node
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx19-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-18_23:36:01 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-19_01:18:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-30032ee6-770a8b080-6b255cb8-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 860623 s ago)
+== stage: untimed load took 44 s
+   755549536 models/nemochonk/dflash2/dflash2-q4_g64.gguf
+   1125172576 models/nemochonk/dflash2/dflash2-q8_0.gguf
+   hosts fx19,fx20,fx21, first layers of the later nodes 14,28
+   none                     C code          43.30 tok/s, no drafts
+   none                     Python code     43.39 tok/s, no drafts
+   none                     Python, t=0.7   43.35 tok/s, no drafts
+   none                     edit            42.92 tok/s, no drafts
+   none                     code + text     43.33 tok/s, no drafts
+   none                     Fortran code    43.34 tok/s, no drafts
+   none                     shell script    43.32 tok/s, no drafts
+   none                     refactor        43.44 tok/s, no drafts
+   none                     bug hunt        43.32 tok/s, no drafts
+   none                     prose           43.34 tok/s, no drafts
+   none                     all code        43.29 tok/s
+      200 greedy tokens: 29257868, 43.5 tok/s
+   LEN none          code  prompt   2051 tokens   455.4 tok/s, first token after    4.50 s | decode  256 tokens  40.81 tok/s
+   LEN none          code  prompt   8195 tokens   745.1 tok/s, first token after   11.00 s | decode  256 tokens  39.90 tok/s
+   LEN none          code  prompt  32771 tokens   866.1 tok/s, first token after   37.84 s | decode  256 tokens  37.78 tok/s
+   LEN none          edit  prompt   2051 tokens   458.9 tok/s, first token after    4.47 s | decode  256 tokens  40.83 tok/s
+   LEN none          edit  prompt   8195 tokens   743.5 tok/s, first token after   11.02 s | decode  256 tokens  39.98 tok/s
+   LEN none          edit  prompt  32770 tokens   873.0 tok/s, first token after   37.54 s | decode  256 tokens  37.91 tok/s
+   LEN none          prose prompt   2051 tokens   458.8 tok/s, first token after    4.47 s | decode  256 tokens  40.79 tok/s
+   LEN none          prose prompt   8195 tokens   748.5 tok/s, first token after   10.95 s | decode  256 tokens  40.01 tok/s
+   LEN none          prose prompt  32770 tokens   870.3 tok/s, first token after   37.65 s | decode  256 tokens  37.87 tok/s
+      0: TRACE 22:43:08 prompt stage 0 passes 1 tokens 1024 comp 4488.42 max 4488.42 draft 0.00 wait 15.21 max 15.21 send 4.94 major 0 minor 585 preempted 4 ms 27
+      0: TRACE 22:43:08 stage 0 busiest (cpu %, seconds, name): 2887 160 llama-server;12.2 4 python3; 0.2 514123 tuned; 0.1 207 kworker/30:2-events_power_efficient; 0.1 206 slurm_script; 0.0 514136 systemd;
+   W2 15,30 0               C code          55.11 tok/s, no drafts
+   W2 15,30 0               Python code     57.55 tok/s, no drafts
+   W2 15,30 0               Python, t=0.7   55.68 tok/s, no drafts
+   W2 15,30 0               edit            63.82 tok/s, no drafts
+   W2 15,30 0               code + text     63.61 tok/s, no drafts
+   W2 15,30 0               Fortran code    55.29 tok/s, no drafts
+   W2 15,30 0               shell script    55.58 tok/s, no drafts
+   W2 15,30 0               refactor        68.27 tok/s, no drafts
+   W2 15,30 0               bug hunt        57.22 tok/s, no drafts
+   W2 15,30 0               prose           52.99 tok/s, no drafts
+   W2 15,30 0               all code        58.08 tok/s
+      200 greedy tokens: 29257868, 64.3 tok/s
+   LEN W2 15,30 0    code  prompt   2051 tokens   435.3 tok/s, first token after    4.71 s | decode  256 tokens  53.66 tok/s
+   LEN W2 15,30 0    code  prompt   8195 tokens   698.7 tok/s, first token after   11.73 s | decode  256 tokens  54.08 tok/s
+   LEN W2 15,30 0    code  prompt  32771 tokens   802.5 tok/s, first token after   40.84 s | decode  256 tokens  49.48 tok/s
+   LEN W2 15,30 0    edit  prompt   2051 tokens   441.2 tok/s, first token after    4.65 s | decode  256 tokens  57.75 tok/s
+   LEN W2 15,30 0    edit  prompt   8195 tokens   698.1 tok/s, first token after   11.74 s | decode  256 tokens  56.94 tok/s
+   LEN W2 15,30 0    edit  prompt  32770 tokens   807.2 tok/s, first token after   40.60 s | decode  256 tokens  49.07 tok/s
+   LEN W2 15,30 0    prose prompt   2051 tokens   441.6 tok/s, first token after    4.64 s | decode  256 tokens  52.62 tok/s
+   LEN W2 15,30 0    prose prompt   8195 tokens   702.6 tok/s, first token after   11.66 s | decode  256 tokens  50.26 tok/s
+   LEN W2 15,30 0    prose prompt  32770 tokens   806.1 tok/s, first token after   40.65 s | decode  256 tokens  48.20 tok/s
+      DRAFTER: 6143 blocks, 4.77 ms each; 126 passes for context rows, 133.81 ms each; the stage's own passes 10120, 16.11 ms each; right by place: 2694/3772 0/2
+      DRAFTER: 6207 blocks, 4.78 ms each; 126 passes for context rows, 133.82 ms each; the stage's own passes 10229, 16.02 ms each; right by place: 2718/3808 0/2
+      0: TRACE 22:48:55 prompt stage 0 passes 1 tokens 1024 comp 5391.64 max 5391.64 draft 0.00 wait 16.96 max 16.96 send 5.20 major 0 minor 615 preempted 14 ms 32
+      0: TRACE 22:48:55 stage 0 busiest (cpu %, seconds, name): 2763 129 llama-server; 9.4 5 python3; 0.2 514471 tuned; 0.0 514484 systemd; 0.0 514484 kthreadd; 0.0 514484 rcu_gp;
+   W2 14,28 0               C code          50.29 tok/s, no drafts
+   W2 14,28 0               Python code     52.68 tok/s, no drafts
+   W2 14,28 0               Python, t=0.7   51.46 tok/s, no drafts
+   W2 14,28 0               edit            57.85 tok/s, no drafts
+   W2 14,28 0               code + text     57.95 tok/s, no drafts
+   W2 14,28 0               Fortran code    49.98 tok/s, no drafts
+   W2 14,28 0               shell script    50.27 tok/s, no drafts
+   W2 14,28 0               refactor        61.99 tok/s, no drafts
+   W2 14,28 0               bug hunt        51.83 tok/s, no drafts
+   W2 14,28 0               prose           48.13 tok/s, no drafts
+   W2 14,28 0               all code        52.88 tok/s
+      200 greedy tokens: 29257868, 58.9 tok/s
+      DRAFTER: 3839 blocks, 4.54 ms each; 0 passes for context rows, 51.37 ms each; the stage's own passes 6297, 8.42 ms each; right by place: 1615/2322 0/2
+      DRAFTER: 3903 blocks, 4.53 ms each; 0 passes for context rows, 51.76 ms each; the stage's own passes 6375, 8.42 ms each; right by place: 1666/2376 0/2
+   W1 14,28 0               C code          58.26 tok/s, no drafts
+   W1 14,28 0               Python code     61.18 tok/s, no drafts
+   W1 14,28 0               Python, t=0.7   58.01 tok/s, no drafts
+   W1 14,28 0               edit            65.01 tok/s, no drafts
+   W1 14,28 0               code + text     64.48 tok/s, no drafts
+   W1 14,28 0               Fortran code    58.73 tok/s, no drafts
+   W1 14,28 0               shell script    57.89 tok/s, no drafts
+   W1 14,28 0               refactor        66.99 tok/s, no drafts
+   W1 14,28 0               bug hunt        60.92 tok/s, no drafts
+   W1 14,28 0               prose           56.11 tok/s, no drafts
+   W1 14,28 0               all code        60.64 tok/s
+      200 greedy tokens: 29257868, 67.7 tok/s
+      DRAFTER: 3839 blocks, 2.45 ms each; 0 passes for context rows, 44.93 ms each; the stage's own passes 5157, 8.52 ms each; right by place: 1737/2522
+      DRAFTER: 3903 blocks, 2.45 ms each; 0 passes for context rows, 45.19 ms each; the stage's own passes 5226, 8.52 ms each; right by place: 1792/2581
+   W2 16,32 0               C code          55.89 tok/s, no drafts
+   W2 16,32 0               Python code     58.38 tok/s, no drafts
+   W2 16,32 0               Python, t=0.7   56.98 tok/s, no drafts
+   W2 16,32 0               edit            66.11 tok/s, no drafts
+   W2 16,32 0               code + text     65.52 tok/s, no drafts
+   W2 16,32 0               Fortran code    55.83 tok/s, no drafts
+   W2 16,32 0               shell script    56.05 tok/s, no drafts
+   W2 16,32 0               refactor        71.01 tok/s, no drafts
+   W2 16,32 0               bug hunt        58.07 tok/s, no drafts
+   W2 16,32 0               prose           53.35 tok/s, no drafts
+   W2 16,32 0               all code        59.18 tok/s
+      200 greedy tokens: 29257868, 66.5 tok/s
+      DRAFTER: 3839 blocks, 4.50 ms each; 0 passes for context rows, 51.44 ms each; the stage's own passes 6297, 6.03 ms each; right by place: 1615/2322 0/2
+      DRAFTER: 3903 blocks, 4.50 ms each; 0 passes for context rows, 51.85 ms each; the stage's own passes 6375, 6.02 ms each; right by place: 1666/2376 0/2
+   W2 15,30 0.3             C code          40.15 tok/s, no drafts
+   W2 15,30 0.3             Python code     41.30 tok/s, no drafts
+   W2 15,30 0.3             Python, t=0.7   41.22 tok/s, no drafts
+   W2 15,30 0.3             edit            42.78 tok/s, no drafts
+   W2 15,30 0.3             code + text     43.18 tok/s, no drafts
+   W2 15,30 0.3             Fortran code    41.10 tok/s, no drafts
+   W2 15,30 0.3             shell script    40.40 tok/s, no drafts
+   W2 15,30 0.3             refactor        39.20 tok/s, no drafts
+   W2 15,30 0.3             bug hunt        41.40 tok/s, no drafts
+   W2 15,30 0.3             prose           41.64 tok/s, no drafts
+   W2 15,30 0.3             all code        41.34 tok/s
+      200 greedy tokens: 29257868, 43.5 tok/s
+      DRAFTER: 3839 blocks, 12.85 ms each; 0 passes for context rows, 39.89 ms each; the stage's own passes 5761, 6.98 ms each; right by place: 1708/2355 0/1
+      DRAFTER: 3903 blocks, 12.86 ms each; 0 passes for context rows, 40.19 ms each; the stage's own passes 5836, 6.97 ms each; right by place: 1759/2410 0/1
+      0: TRACE 23:00:14 decode stage 0 passes 46 tokens 49 comp 16.15 max 32.65 draft 0.00 wait 17.88 max 74.57 send 1.27 major 0 minor 17 preempted 182 ms 1001
+      0: TRACE 23:00:14 stage 0 busiest (cpu %, seconds, name):  971 68 llama-server; 1.5 12 python3; 0.2 515149 tuned; 0.1 200 kworker/45:1-mm_percpu_wq; 0.1 68 kworker/19:1-mm_percpu_wq; 0.0 515162 systemd;
+      0: TRACE 23:00:24 decode stage 0 passes 47 tokens 50 comp 16.26 max 27.38 draft 0.00 wait 17.56 max 69.53 send 1.14 major 0 minor 0 preempted 210 ms 1022
+   W2 15,30 0.6             C code          43.55 tok/s, no drafts
+   W2 15,30 0.6             Python code     45.09 tok/s, no drafts
+   W2 15,30 0.6             Python, t=0.7   44.07 tok/s, no drafts
+   W2 15,30 0.6             edit            45.59 tok/s, no drafts
+   W2 15,30 0.6             code + text     45.79 tok/s, no drafts
+   W2 15,30 0.6             Fortran code    45.17 tok/s, no drafts
+   W2 15,30 0.6             shell script    45.13 tok/s, no drafts
+   W2 15,30 0.6             refactor        44.30 tok/s, no drafts
+   W2 15,30 0.6             bug hunt        45.43 tok/s, no drafts
+   W2 15,30 0.6             prose           45.10 tok/s, no drafts
+   W2 15,30 0.6             all code        44.94 tok/s
+      200 greedy tokens: 29257868, 44.9 tok/s
+      DRAFTER: 3839 blocks, 11.31 ms each; 0 passes for context rows, 27.50 ms each; the stage's own passes 4704, 7.09 ms each; right by place: 1806/2170 0/1
+      DRAFTER: 3903 blocks, 11.33 ms each; 0 passes for context rows, 27.84 ms each; the stage's own passes 4778, 7.09 ms each; right by place: 1857/2223 0/1
+      0: TRACE 23:03:04 decode stage 0 passes 46 tokens 46 comp 14.81 max 27.13 draft 0.00 wait 29.33 max 510.81 send 0.02 major 0 minor 359 preempted 203 ms 1007
+      0: TRACE 23:03:04 stage 0 busiest (cpu %, seconds, name): 1883 82 llama-server; 0.5 32 python3; 0.2 515320 tuned; 0.1 80 kworker/36:2-mm_percpu_wq; 0.0 515333 systemd; 0.0 515333 kthreadd;
+      0: TRACE 23:03:10 decode stage 0 passes 50 tokens 50 comp 17.79 max 22.33 draft 0.00 wait 18.61 max 49.33 send 0.02 major 0 minor 0 preempted 153 ms 1005
+== done
