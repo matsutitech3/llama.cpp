@@ -4885,6 +4885,26 @@ static void ggml_compute_forward_l2_norm_f32(
                 const char * x = (const char *) src0->data + i01*nb01 + i02*nb02 + i03*nb03;
 
                 ggml_float sum = 0.0;
+#if defined(__ARM_FEATURE_SVE)
+                if (nb00 == sizeof(float) && nb0 == sizeof(float) && !params->use_ref) {
+                    // Inkling 2 clips every block output this way (q193: 15 ns per element in the scalar loop): f32 sums, one pass to add, one to scale
+                    const float * xf = (const float *) x; float * yf = (float *) ((char *) dst->data + i01*nb1 + i02*nb2 + i03*nb3);
+                    const int64_t w = svcntw(); const svbool_t p = svptrue_b32(); int64_t i = 0;
+                    svfloat32_t a = svdup_n_f32(0), b = a, c = a, d = a, e = a, f = a, g = a, h = a;
+                    for (; i + 8*w <= ne00; i += 8*w) {
+                        svfloat32_t v;
+                        v = svld1_f32(p, xf + i);       a = svmla_f32_x(p, a, v, v); v = svld1_f32(p, xf + i + w);   b = svmla_f32_x(p, b, v, v);
+                        v = svld1_f32(p, xf + i + 2*w); c = svmla_f32_x(p, c, v, v); v = svld1_f32(p, xf + i + 3*w); d = svmla_f32_x(p, d, v, v);
+                        v = svld1_f32(p, xf + i + 4*w); e = svmla_f32_x(p, e, v, v); v = svld1_f32(p, xf + i + 5*w); f = svmla_f32_x(p, f, v, v);
+                        v = svld1_f32(p, xf + i + 6*w); g = svmla_f32_x(p, g, v, v); v = svld1_f32(p, xf + i + 7*w); h = svmla_f32_x(p, h, v, v);
+                    }
+                    for (; i < ne00; i += w) { const svbool_t q = svwhilelt_b32_s64(i, ne00); const svfloat32_t v = svld1_f32(q, xf + i); a = svmla_f32_m(q, a, v, v); }
+                    a = svadd_f32_x(p, svadd_f32_x(p, svadd_f32_x(p, a, b), svadd_f32_x(p, c, d)), svadd_f32_x(p, svadd_f32_x(p, e, f), svadd_f32_x(p, g, h)));
+                    const float sc = 1.0f/fmaxf(sqrtf(svaddv_f32(p, a)), eps);
+                    for (i = 0; i < ne00; i += w) { const svbool_t q = svwhilelt_b32_s64(i, ne00); svst1_f32(q, yf + i, svmul_n_f32_x(q, svld1_f32(q, xf + i), sc)); }
+                    continue;
+                }
+#endif
                 for (int64_t i00 = 0; i00 < ne00; i00++) {
                     const float xi = *(const float *) (x + i00*nb00);
                     sum += (ggml_float)(xi * xi);
@@ -4964,11 +4984,6 @@ static void ggml_compute_forward_out_prod_f32(
     // nb01 >= nb00 - src0 is not transposed
     //   compute by src0 rows
 
-    if (ith == 0) {
-        ggml_vec_set_f32(ne0*ne1*ne2*ne3, (float *)dst->data, 0);
-    }
-    ggml_barrier(params->threadpool);
-
     // dst[:,:,:,:] = 0
     // for i2,i3:
     //   for i1:
@@ -4987,6 +5002,12 @@ static void ggml_compute_forward_out_prod_f32(
     // row range for this thread
     const int64_t ir0 = dr*ith;
     const int64_t ir1 = MIN(ir0 + dr, nr);
+
+    // every thread clears its own rows (thread 0 cleared all of them: most of the op for a few rows of src0)
+    for (int64_t ir = ir0; ir < ir1; ++ir) {
+        const int64_t i3 = ir/(ne2*ne1), i2 = (ir - i3*ne2*ne1)/ne1, i1 = ir - i3*ne2*ne1 - i2*ne1;
+        ggml_vec_set_f32(ne0, (float *) ((char *) dst->data + i1*nb1 + i2*nb2 + i3*nb3), 0);
+    }
 
     // block-tiling attempt
     const int64_t blck_0 = MAX(GGML_VEC_MAD_UNROLL, 32);

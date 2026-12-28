@@ -2722,6 +2722,15 @@ for l in sys.stdin:
   echo "== op profile"; for a in "-p 2048 -n 0" "-p 0 -n 64" "-p 0 -n 64 -d 8192"; do GGML_OP_PROF=2 timeout -s KILL 600 $B/bin/llama-bench -m $MI -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -b 1024 -ub 1024 $a -r 1 2>&1 | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c&&j<=32;j++) if(L[j]!="") print "   " substr(L[j],1,150)}'; done
   echo "== contexts: buffers and GB left"; for c in 32768 131072 262144; do timeout -s KILL 300 $B/bin/llama-completion -m $MI $R -fa on -lm mlock -c $c -n 8 --temp 0 --jinja -p "The" -st > /dev/null 2> $D/e & P=$!; m=99; while kill -0 $P 2>/dev/null; do m=$(awk -v m=$m '/MemAvailable/{x = $2 / 1048576; print x < m ? x : m}' /proc/meminfo); sleep 0.5; done; wait $P; echo "   -c $c: exit $?, lowest $m GB available; $(grep -E "KV buffer|RS buffer|compute buffer" $D/e | sed 's/^.*CPU //; s/ size//' | tr -s ' ' | paste -sd';' - | cut -c1-200)"; grep -iE "assert|abort|terminate|what\(\)|fail|error|alloc" $D/e | sort -u | head -n 4 | cut -c1-220; done
   rm -rf $D ;;
+rgA)
+  # do the f32 kernels written for Inkling 2 (small K products) change Qwen4 or Muse? prefill and decode of both with them off / on / on / off            ~15 min
+  MG=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; export GGML_SDOT_NUMA_MOVE=1
+  one() { "$@" -o jsonl 2>/dev/null | python3 -c "
+import sys, json
+print('   ' + ', '.join(('pp%d' % j['n_prompt'] if j['n_prompt'] else 'tg%d' % j['n_gen']) + ' %.2f' % j['avg_ts'] for j in map(json.loads, (l for l in sys.stdin if l.startswith('{')))))"; }
+  timeout -s KILL 300 $BENCH -p 64 -n 16 -r 1 > /dev/null 2>&1
+  for v in 0 1 1 0; do echo "== Qwen4, small K kernel $v"; GGML_F32GEMM_SK=$v one timeout -s KILL 300 $BENCH -p 512,2048 -n 64 -r 2; done
+  for v in 0 1 1 0; do echo "== Muse, small K kernel $v"; GGML_F32GEMM_SK=$v one timeout -s KILL 300 $B/bin/llama-bench -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -b 1024 -ub 1024 -p 1024 -n 32 -r 2; done ;;
 mgA)
   # Muse Glimmer 1.5 30B (dense, 52 layers, Meta's INT4 weights as q4_K), first runs on one node: the weights as Q4_G64 with the 4-bit codes
   # copied (q4k-to-g64, once; statistics), perplexity of both files, prefill and decode of both, op profile, an answer            ~35 min
