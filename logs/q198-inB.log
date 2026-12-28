@@ -1,0 +1,136 @@
+== node fx05.cloud.r-ccs.riken.jp part inB commit 45d8d40db queue q198: Inkling 2 Mini NVFP4
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 277G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1258057 s ago)
+== stage: untimed load took 44 s
+== an answer
+   | Thinking effort level: 0.9Explain in three sentences why memory bandwidth limits token generation on CPUs.The user asks for an explanation in three sentences why memory bandwidth limits token generation on CPUs. Need answer concise, exactly three sentences likely. Need ensure technical accuracy.
+   | 
+   | Key points: autoregressive token generation is memory-bound: each step reads model weights (and KV cache) from memory to compute next token; arithmetic intensity low relative to FLOPs; CPU has limited memory bandwidth and caches can't hold large models, so latency per token dominated by data movement not compute. Need three sentences.
+   | 
+   | Need final only, no extra. Ensure exactly three sentences. Let's craft:
+   | 1. Autoregressive decoding must fetch the model weights (and often the KV cache) for every new token, so each step is dominated by moving data rather than by arithmetic.
+   | 2. CPUs have relatively modest memory bandwidth and limited cache capacity compared with GPU HBM, so large models cannot be served from cache and must be streamed from DRAM repeatedly.
+   | 
+   | 
+0.28.282.754 I common_perf_print: prompt eval time =     178.83 ms /    29 tokens (    6.17 ms per token,   162.17 tokens per second)
+0.28.282.759 I common_perf_print:        eval time =    4473.49 ms /   199 runs   (   22.48 ms per token,    44.48 tokens per second)
+   LLAMA_INK_ONE=0: 0f0fc394, 150 words, last: tly three sentences. Let's craft concise.  Sentence 1: During autoregressive decoding, each new token requires reading large model weights (and often KV-cache state) from memory rather than reusing enough data in cache  
+   LLAMA_INK_ONE=1: fc47f778, 159 words, last: inated by data movement rather than arithmetic. CPUs have limited memory bandwidth and relatively low compute-to-bandwidth ratios, so the time to fetch those bytes sets the per-token latency. As context length or batch  
+   same characters at the start: byte 220
+== perplexity, 8 x 512 tokens
+1.24.301.395 I Final estimate: PPL = 4.9400 +/- 0.26692
+   85 s
+== speed
+   NVFP4: prompt 512, generated 0, depth 0: 286.15 tok/s (+- 0.49)
+   NVFP4: prompt 4096, generated 0, depth 0: 255.24 tok/s (+- 0.00)
+   NVFP4: prompt 0, generated 64, depth 0: 45.23 tok/s (+- 0.13)
+   NVFP4: prompt 0, generated 64, depth 4096: 37.07 tok/s (+- 0.00)
+   NVFP4: prompt 0, generated 64, depth 16384: 32.93 tok/s (+- 0.00)
+   NVFP4: prompt 0, generated 64, depth 32768: 28.60 tok/s (+- 0.00)
+== op profile
+   === GGML_OP_PROF (thread 0): compute 15171.7 ms, barrier-wait 478.9 ms ===
+   === per decode graph: wall in ggml_graph_compute 3928231 us, host gap between graphs 58481 us (3 graphs) ===
+   === per decode graph wall: min 3702164  p50 3962482  p90 4120048  max 4120048 us ===
+   op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+   MUL_MAT_ID[nvfp4 K=2304 M=2304 E=128 used=8 tok=1024,pp]                          5872.8       1.6     176   33376.8   2.61      11
+   MUL_MAT_ID[nvfp4 K=1152 M=2304 E=128 used=8 tok=1024,pp]                          3047.2       1.1     176   17319.9   2.51      11
+   FLASH_ATTN_EXT[D=128 H=24 Hkv=8 Nq=1024 Nkv=2048 k=f16,pp]                         906.2      36.8      96    9823.5   2.62       1
+   MUL_MAT[q8_0 K=2304 M=3072 T=1024,pp]                                              805.0      12.2     384    2128.2   6.81       4
+   FLASH_ATTN_EXT[D=128 H=24 Hkv=8 Nq=1024 Nkv=1024 k=f16,pp]                         384.6      33.2      96    4353.0   2.96       1
+   MUL_MAT[q8_0 K=3072 M=2304 T=1024,pp]                                              408.4       1.1     192    2132.7   6.80       4
+   MUL_MAT[f32 K=64 M=2304 T=1024,pp]                                                 301.9      30.4     768     432.6   0.70       1
+   MUL_MAT[q8_0 K=2304 M=1024 T=1024,pp]                                              297.8       8.5     384     797.5   6.06       3
+   MUL_MAT[f32 K=4608 M=64 T=1024,pp]                                                 227.5      35.5     384     685.0   0.88       2
+   MUL_MAT_ID[q8_0 K=2304 M=2304 E=128 used=8 tok=1024,pp]                            223.9       9.0      16   14554.9   5.98      50
+   SCALE[f32,pp]                                                                      194.9      27.6    2496      89.1   0.00     405
+   UNARY.TANH[ne=2304x1024x1x1,pp]                                                    159.1      39.7     768     258.8   0.00      73
+   CONCAT[f32 ne=1027x2304x1x1,pp]                                                    168.1      15.1     384     477.1   0.00      40
+   MUL_MAT[f32 K=2304 M=128 T=1024,pp]                                                141.7      31.3     192     901.1   0.67       1
+   L2_NORM[f32,pp]                                                                    145.0      11.7     576     272.0   0.00      45
+   MUL_MAT[f32 K=16 M=1025 T=24576,pp]                                                127.3      16.8     192     751.0   1.07       0
+   MUL_MAT_ID[q8_0 K=1152 M=2304 E=128 used=8 tok=1024,pp]                            120.3       5.7      16    7874.1   5.52      46
+   MUL[f32 ne=1152x8x1024x1,pp]                                                       114.6       2.6     384     305.4   0.00     371
+   ADD[f32 ne=2304x1024x1x1,pp]                                                       100.7       8.3    2464      44.2   0.00    1570
+   RMS_NORM[f32 ne=2304x1024x1x1,pp]                                                  102.8       3.2     616     172.2   0.00     118
+   UNARY.SIGMOID[ne=1152x8x1024x1,pp]                                                  88.8       2.2     192     473.8   0.00     239
+   SUB[f32,pp]                                                                         83.6       3.5     576     151.2   0.00     580
+   SSM_CONV[f32 ne=2304x1024x1x1,pp]                                                   70.2      14.1     384     219.6   0.00      86
+   UNARY.TANH[ne=1152x8x1024x1,pp]                                                     78.3       5.5     384     218.2   0.00     346
+   CONCAT[f32 ne=1027x1024x1x1,pp]                                                     58.2      21.5     384     207.7   0.00      41
+   SOFT_MAX[f32,tg]                                                                    76.9       0.3     352     219.3   0.00       0
+   MUL_MAT[q8_0 K=2304 M=384 T=1024,pp]                                                71.4       1.6     192     380.2   4.77       2
+   === GGML_OP_PROF (thread 0): compute 961.4 ms, barrier-wait 561.9 ms ===
+   === per decode graph: wall in ggml_graph_compute 30045 us, host gap between graphs 417 us (63 graphs) ===
+   === per decode graph wall: min 24652  p50 25234  p90 25431  max 334277 us ===
+   op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+   CUSTOM[f32,tg]                                                                      38.9     240.4   24576      11.4   0.00      56
+   MUL_MAT_ID[nvfp4 K=2304 M=2304 E=128 used=8 tok=1,tg]                              180.0       2.9    2816      64.9   1.31     368
+   MUL_MAT_ID[nvfp4 K=1152 M=2304 E=128 used=8 tok=1,tg]                              126.6       3.5    2816      46.2   0.92     258
+   MUL_MAT[q8_0 K=2304 M=3072 T=1,tg]                                                  79.4       9.4    6144      14.4   0.98     521
+   MUL_MAT[f32 K=2304 M=128 T=1,tg]                                                    39.2      34.9    3072      24.1   0.02      49
+   MUL_MAT[q8_0 K=2304 M=1024 T=1,tg]                                                  42.4      29.0    6144      11.6   0.41     216
+   RMS_NORM[f32 ne=2304x1x1x1,tg]                                                      31.0      36.2   16384       4.1   0.00       4
+   MUL_MAT[q8_0 K=3072 M=2304 T=1,tg]                                                  47.6       8.3    3072      18.2   0.78     413
+   SCALE[f32,pp]                                                                       23.8      18.8   24576       1.7   0.00      28
+   MUL_MAT[f32 K=16 M=1025 T=24,pp]                                                    22.4      18.7    3072      13.4   0.06       5
+   MUL_MAT[q8_0 K=2304 M=201024 T=1,tg]                                                37.6       1.4      64     609.1   1.52     808
+   FLASH_ATTN_EXT[D=128 H=24 Hkv=8 Nq=1 Nkv=256 k=f16,pp]                              32.4       5.3    3072      12.3   0.26      86
+   MUL_MAT[q8_0 K=2304 M=384 T=1,tg]                                                    7.0      17.0    3072       7.8   0.23     121
+   L2_NORM[f32,pp]                                                                     21.7       1.7    9216       2.5   0.00       5
+   MUL_MAT[q8_0 K=2304 M=24 T=1,tg]                                                     6.1      16.5    3072       7.4   0.02       8
+   SET_ROWS[f32,pp]                                                                    16.5       3.8    6144       3.3   0.00     319
+   MUL_MAT_ID[q8_0 K=2304 M=2304 E=128 used=8 tok=1,tg]                                18.8       1.2     256      78.3   1.08     576
+   OUT_PROD[f32,tg]                                                                    15.0       4.9    5632       3.5   0.00      12
+   ADD[f32 ne=2304x1x1x1,tg]                                                           16.7       3.2    5632       3.5   0.00       8
+   MUL_MAT[f32 K=2304 M=2 T=4,pp]                                                       1.8      16.7    1536      12.0   0.00       2
+   SOFT_MAX[f32,tg]                                                                    12.8       5.0    5632       3.2   0.00       0
+   PAD[f32,pp]                                                                         11.0       5.9    3072       5.5   0.00      24
+   UNARY.TANH[ne=1152x8x1x1,pp]                                                         5.2       9.2    6144       2.3   0.00      31
+   CONCAT[f32 ne=2304x3x1x1,pp]                                                        10.2       2.5    2496       5.1   0.00      11
+   MUL[f32 ne=2304x8x1x1,pp]                                                            5.7       5.3    3072       3.6   0.00      41
+   MUL_MAT_ID[q8_0 K=1152 M=2304 E=128 used=8 tok=1,tg]                                 9.2       1.8     256      42.7   0.99     528
+   MUL[f32 ne=1152x8x1x1,pp]                                                            5.7       4.9    6144       1.7   0.00      64
+   === GGML_OP_PROF (thread 0): compute 33289.6 ms, barrier-wait 1455.1 ms ===
+   === per decode graph: wall in ggml_graph_compute 497720 us, host gap between graphs 9526 us (71 graphs) ===
+   === per decode graph wall: min 30268  p50 31146  p90 3720311  max 4419742 us ===
+   op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+   MUL_MAT_ID[nvfp4 K=2304 M=2304 E=128 used=8 tok=1024,pp]                         11748.2       6.7     352   33394.6   2.60      11
+   MUL_MAT_ID[nvfp4 K=1152 M=2304 E=128 used=8 tok=1024,pp]                          6116.4       2.8     352   17383.9   2.50      11
+   FLASH_ATTN_EXT[D=128 H=24 Hkv=8 Nq=1024 Nkv=2048 k=f16,pp]                        2729.6      70.2     288    9721.6   2.65       1
+   MUL_MAT[q8_0 K=2304 M=3072 T=1024,pp]                                             1656.4      17.5     768    2179.5   6.65       3
+   MUL_MAT[q8_0 K=3072 M=2304 T=1024,pp]                                              817.6       4.8     384    2141.8   6.77       4
+   MUL_MAT[q8_0 K=2304 M=1024 T=1024,pp]                                              609.1      17.2     768     815.6   5.92       3
+   FLASH_ATTN_EXT[D=128 H=24 Hkv=8 Nq=1024 Nkv=8192 k=f16,pp]                         509.5      29.8       8   67419.8   1.53       0
+   SCALE[f32,pp]                                                                      403.3      62.6   29568      15.8   0.00     389
+   MUL_MAT_ID[q8_0 K=2304 M=2304 E=128 used=8 tok=1024,pp]                            446.6      17.5      32   14502.8   6.00      50
+   FLASH_ATTN_EXT[D=128 H=24 Hkv=8 Nq=1024 Nkv=7168 k=f16,pp]                         416.0      16.0       8   54000.8   1.67       1
+   UNARY.TANH[ne=2304x1024x1x1,pp]                                                    320.8      84.1    1536     263.6   0.00      72
+   MUL_MAT[f32 K=4608 M=64 T=1024,pp]                                                 324.6      67.3     768     510.4   1.18       2
+   MUL_MAT[f32 K=64 M=2304 T=1024,pp]                                                 314.9      55.8    1536     241.3   1.25       2
+   FLASH_ATTN_EXT[D=128 H=24 Hkv=8 Nq=1024 Nkv=6144 k=f16,pp]                         353.3      13.8       8   45893.6   1.68       1
+   CONCAT[f32 ne=1027x2304x1x1,pp]                                                    337.1      28.4     768     475.9   0.00      40
+   L2_NORM[f32,pp]                                                                    319.0      21.8   10368      32.9   0.00      42
+   FLASH_ATTN_EXT[D=128 H=24 Hkv=8 Nq=1024 Nkv=5120 k=f16,pp]                         280.5      16.7       8   37151.5   1.73       1
+   MUL_MAT[f32 K=16 M=1025 T=24576,pp]                                                253.0      35.7     384     751.7   1.07       0
+   CUSTOM[f32,tg]                                                                      37.9     243.5   24576      11.4   0.00      56
+   MUL_MAT_ID[q8_0 K=1152 M=2304 E=128 used=8 tok=1024,pp]                            242.5       9.4      32    7874.4   5.52      46
+   FLASH_ATTN_EXT[D=128 H=24 Hkv=8 Nq=1024 Nkv=4096 k=f16,pp]                         220.6      15.7       8   29533.6   1.75       1
+   MUL[f32 ne=1152x8x1024x1,pp]                                                       221.5       6.1     768     296.3   0.00     382
+   ADD[f32 ne=2304x1024x1x1,pp]                                                       204.4      14.1    4928      44.4   0.00    1566
+   FLASH_ATTN_EXT[D=128 H=24 Hkv=8 Nq=1 Nkv=2048 k=f16,pp]                            211.1       4.6    2520      85.6   0.29      98
+   FLASH_ATTN_EXT[D=128 H=24 Hkv=8 Nq=1024 Nkv=1024 k=f16,pp]                         193.0      17.2      48    4379.3   2.94       1
+   MUL_MAT_ID[nvfp4 K=2304 M=2304 E=128 used=8 tok=1,tg]                              181.3       2.6    2816      65.3   1.30     366
+   RMS_NORM[f32 ne=2304x1024x1x1,pp]                                                  174.2       8.5    1232     148.3   0.00     137
+== contexts: buffers and GB left
+   -c 32768: exit 0, lowest 7.55481 GB available; 
+0.24.127.706 I common_perf_print:   graph reallocs =          0    /     0        (same size) / (changed size)
+   -c 131072: exit 0, lowest 4.52899 GB available; 
+0.24.440.026 I common_perf_print:   graph reallocs =          0    /     0        (same size) / (changed size)
+   -c 262144: exit 0, lowest 0.417297 GB available; 
+0.25.235.649 I common_perf_print:   graph reallocs =          0    /     0        (same size) / (changed size)
+== done
