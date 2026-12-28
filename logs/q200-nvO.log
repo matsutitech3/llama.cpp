@@ -1,0 +1,46 @@
+== node fx00.cloud.r-ccs.riken.jp part nvO commit d26dea783 queue q200: nvO
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 269G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1356267 s ago)
+== stage: untimed load took 59 s
+iq4_nl                             T 1024:    14.46 ms,  6.02 TOPS
+iq4_nl + scale                     T 1024:    15.22 ms,  5.71 TOPS
+nvfp4, one scale                   T 1024:    32.29 ms,  2.69 TOPS
+nvfp4, scale per expert            T 1024:    32.05 ms,  2.71 TOPS
+nvfp4, scale per row and expert    T 1024:    32.52 ms,  2.67 TOPS
+nvfp4, no subnormal scales         T 1024:    32.35 ms,  2.69 TOPS
+nvfp4, all subnormal               T 1024:    32.29 ms,  2.69 TOPS
+iq4_nl                             T 256:     3.62 ms,  6.01 TOPS
+iq4_nl + scale                     T 256:     4.75 ms,  4.58 TOPS
+nvfp4, one scale                   T 256:     6.98 ms,  3.11 TOPS
+nvfp4, scale per expert            T 256:     6.94 ms,  3.13 TOPS
+nvfp4, scale per row and expert    T 256:     7.06 ms,  3.08 TOPS
+nvfp4, no subnormal scales         T 256:     7.20 ms,  3.02 TOPS
+nvfp4, all subnormal               T 256:     7.03 ms,  3.09 TOPS
+== with phases
+iq4_nl                             T 1024:    14.51 ms,  5.99 TOPS
+iq4_nl + scale                     T 1024:    15.24 ms,  5.71 TOPS
+nvfp4, one scale                   T 1024:    32.32 ms,  2.69 TOPS
+nvfp4, scale per expert            T 1024:    32.07 ms,  2.71 TOPS
+nvfp4, scale per row and expert    T 1024:    32.64 ms,  2.66 TOPS
+nvfp4, no subnormal scales         T 1024:    32.36 ms,  2.69 TOPS
+nvfp4, all subnormal               T 1024:    32.30 ms,  2.69 TOPS
+== GGML_SDOT_MOE_STAT shared activation (gate/up): 84 prefill MoE calls, K=2304, 48 threads; us per call
+   route: count       mean       3.6  min       2.0  max       4.8
+   wait + totals      mean      17.9  min      16.4  max      20.7
+   quantize           mean     938.7  min     635.7  max    1086.0
+   wait 2             mean     165.4  min      17.9  max     468.3
+   matmul             mean   29132.1  min   28914.0  max   29259.8
+   active experts per call 128.0, tokens per active expert 64.0; experts by token count: 1:0.0 2-3:0.0 4-7:0.0 8:0.0 9-15:0.0 16:0.0 17-31:0.0 32-63:62.9 64-127:65.1 128+:0.0
+   weight passes per call (token groups run): 742; old 8-token path would run 1428
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                      0.0             0.0    0.0%       0.00        0.0     0.0%
+   8-12                     0.0             0.0    0.0%       0.00        0.0     0.0%
+   13-24                    0.0             0.0    0.0%       0.00        0.0     0.0%
+   25+                   9216.0       1396193.2  100.0%       0.27       62.3    13.5%
+== done
