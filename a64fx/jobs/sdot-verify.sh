@@ -2243,6 +2243,10 @@ qwK)
   for d in 0 8192; do for T in 1 2 3 4; do [ $d = 8192 ] && [ $T -gt 2 ] && continue; echo "== passes of $T at depth $d"
     GGML_OP_PROF=40 GGML_OP_PROF_SKIP=6 timeout -s KILL 400 $BENCH -p $T -n 0 -d $d -r 40 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 44 | cut -c1-150 | sed 's/^/   /'; done; done
   echo "== one token as decode"; GGML_OP_PROF=40 GGML_OP_PROF_SKIP=6 timeout -s KILL 400 $BENCH -p 0 -n 40 -r 1 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 44 | cut -c1-150 | sed 's/^/   /' ;;
+pdS)
+  # p077 and s013 (the load tests with the SSD cache switched off by mistake): end these eight jobs of this loop, by number and name, so that the corrected ones get the nodes; then the raw files once more   ~1 min
+  for j in 560936 560937 560938 560939 560801 560802 560803 560804; do l=$(squeue -h -j $j -u $USER -o "%i %j %T" 2>/dev/null); case "$l" in "$j pipe-verify "*|"$j sync-verify "*) echo "   ending $l"; scancel $j ;; *) echo "   $j: gone (${l:-not in the queue})" ;; esac; done; sleep 5
+  squeue -h -u $USER -o "   %i %j %T %M" ;;
 pdR)
   # What the load tests (pipe branch, pdG - pdQ) have measured so far, also the running and the timed-out ones: their raw files lie in $HOME/pd-*/ until they end                                  ~1 min
   for D in $HOME/pd-[0-9]*/; do [ -s $D/router.log ] || continue; echo "== $(basename $D), last written $(date -r $D/router.log +%T), now $(date +%T)"; grep -h "ready:" $D/router.log | cut -c1-200
