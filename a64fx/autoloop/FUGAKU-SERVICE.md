@@ -99,3 +99,15 @@ pipeline's first node and is started as before. First token on 4 + 1 nodes again
 | 6 read, 2 answer as one (pdW) | 95 / 117 / 116 | 25 / 74 s | 111 s | 0.6 GB |
 
 The cuts of the reading side have to include those of the answering side.
+
+## Answering nodes with windows of 256k: memory (2026-12-29)
+One node that answers with a 262144-token window (-ub 64, 2 - 3 answers at once, context cache on SSD) starts with less than 1 GB available. Settings that keep it out of trouble, no speed lost (s021):
+
+| Setting | start -> after 8 users, GB available |
+|---|---|
+| row cache 256 MB (the default of the CPU backend) | 0.89 -> 0.24 |
+| GGML_ROWS_CACHE_MB=64 | 0.52 -> 0.22 |
+| **GGML_ROWS_CACHE_MB=16** (used now) | 0.70 -> 0.51 |
+| 64 and `-c 249088` | 0.93 -> 0.62 |
+
+Always MALLOC_ARENA_MAX=2. Last resort for production: `-c 249088` (5% less window, 0.31 GB more; 24.4 kB per token).
