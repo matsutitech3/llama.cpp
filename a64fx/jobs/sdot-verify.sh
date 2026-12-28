@@ -2734,6 +2734,24 @@ print('   ' + ', '.join(('pp%d' % j['n_prompt'] if j['n_prompt'] else 'tg%d' % j
   timeout -s KILL 300 $BENCH -p 64 -n 16 -r 1 > /dev/null 2>&1
   for v in 0 1 1 0; do echo "== Qwen4, small K kernel $v"; GGML_F32GEMM_SK=$v one timeout -s KILL 300 $BENCH -p 512,2048 -n 64 -r 2; done
   for v in 0 1 1 0; do echo "== Muse, small K kernel $v"; GGML_F32GEMM_SK=$v one timeout -s KILL 300 $B/bin/llama-bench -m $MG -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -b 1024 -ub 1024 -p 1024 -n 32 -r 2; done ;;
+nvK)
+  # nvfp4 prefill kernels on L1 / L2 data, one core of each CMG (q198: the experts reach 2.6 TOPS in the model against 6.5 for iq4_nl)                    ~3 min
+  clang++ -O3 -mcpu=a64fx -msve-vector-bits=512 -std=c++17 a64fx/tools/bench-nv.cpp -o /tmp/bnv-$$ || exit 1
+  BNV_CHECK=1 taskset -c 12 /tmp/bnv-$$ 72 1; for nb in 8 36 72; do echo "== $nb blocks"; taskset -c 12 /tmp/bnv-$$ $nb $((40000 / nb)); done
+  echo "== all 48 cores at once, 72 blocks"; for c in $(seq 0 47); do taskset -c $c /tmp/bnv-$$ 72 1000 > /tmp/bnv-$$.$c & done; wait; cat /tmp/bnv-$$.13; rm -f /tmp/bnv-$$*
+  MI=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; [ -s $MI ] && python3 - $MI <<'PY'
+import sys, struct, collections
+sys.path.insert(0, 'gguf-py')
+import numpy as np
+from gguf import GGUFReader
+r = GGUFReader(sys.argv[1])
+for t in r.tensors:
+    if t.tensor_type.name == 'NVFP4' and t.name.startswith(('blk.0.', 'blk.9.')):
+        b = np.asarray(t.data).reshape(-1, 36)[:400000, :4]
+        print('%s %s scales: exponent field 0 (subnormal): %.3f, zero %.4f, median byte %d' % (t.name, list(t.shape), ((b & 0x78) == 0).mean(), (b == 0).mean(), np.median(b)))
+    elif 'scale' in t.name and t.name.startswith(('blk.0.', 'blk.9.')): print(t.name, list(t.shape), np.asarray(t.data).ravel()[:4])
+PY
+  ;;
 mgA)
   # Muse Glimmer 1.5 30B (dense, 52 layers, Meta's INT4 weights as q4_K), first runs on one node: the weights as Q4_G64 with the 4-bit codes
   # copied (q4k-to-g64, once; statistics), perplexity of both files, prefill and decode of both, op profile, an answer            ~35 min
