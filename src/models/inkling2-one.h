@@ -17,7 +17,11 @@
 #endif
 
 namespace ink_one {
+#if defined(__ARM_FEATURE_SVE) || defined(INK_ONE_PLAIN)
 static inline bool on() { static const bool v = !(getenv("LLAMA_INK_ONE") && atoi(getenv("LLAMA_INK_ONE")) == 0); return v; }
+#else
+static inline bool on() { return false; }   // the plain C versions are for tests: slower than the ops that they stand for
+#endif
 static inline bool f32_host(const ggml_tensor * t) { return t && t->type == GGML_TYPE_F32 && ggml_is_contiguous(t) && (!t->buffer || ggml_backend_buffer_is_host(t->buffer)); }
 static inline void rows(int64_t n, int64_t step, int ith, int nth, int64_t & a, int64_t & b) { const int64_t c = (n + step - 1) / step; a = std::min(n, c * ith / nth * step); b = std::min(n, c * (ith + 1) / nth * step); }
 
