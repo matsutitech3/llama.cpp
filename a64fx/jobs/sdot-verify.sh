@@ -2739,6 +2739,8 @@ nvK)
   clang++ -O3 -mcpu=a64fx -msve-vector-bits=512 -std=c++17 a64fx/tools/bench-nv.cpp -o /tmp/bnv-$$ || exit 1
   BNV_CHECK=1 taskset -c 12 /tmp/bnv-$$ 72 1; for nb in 8 36 72; do echo "== $nb blocks"; taskset -c 12 /tmp/bnv-$$ $nb $((40000 / nb)); done
   echo "== all 48 cores at once, 72 blocks"; for c in $(seq 0 47); do taskset -c $c /tmp/bnv-$$ 72 1000 > /tmp/bnv-$$.$c & done; wait; cat /tmp/bnv-$$.13; rm -f /tmp/bnv-$$*
+  echo "== the library's kernels"; clang++ -O3 -mcpu=a64fx -msve-vector-bits=512 -std=gnu++17 -DNDEBUG -DGGML_CPU_CACHE_LINE=256 -DGGML_USE_CPU_SDOT -D_GNU_SOURCE -Iggml/include -Iggml/src -Iggml/src/ggml-cpu a64fx/tools/bench-nv2.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $( [ -e /usr/lib64/libibverbs.so ] && echo -libverbs ) -o /tmp/bnv2-$$ && taskset -c 12 /tmp/bnv2-$$; rm -f /tmp/bnv2-$$
+  for v in GGML_X=0 GGML_SDOT_PK_MPF=0 GGML_SDOT_PK_RT=1 GGML_SDOT_PK_TG=8 GGML_SDOT_PK_OPF=0; do echo "== op alone, $v"; done > /dev/null
   MI=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; [ -s $MI ] && python3 - $MI <<'PY'
 import sys, struct, collections
 sys.path.insert(0, 'gguf-py')
