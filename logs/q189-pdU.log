@@ -1,0 +1,63 @@
+== node fx04.cloud.r-ccs.riken.jp part pdU commit 32b84e954 q189: steady answers on two nodes, undisturbed and disturbed (pd-decod
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 372G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1283773 s ago)
+== stage: untimed load took 42 s
+   build ab4039e17, hosts fx04,fx22
+   2 nodes, as tested: 15 conversations of 8192 tokens read in 103 s
+   RESULT 2 nodes, as tested | at once  1 | 80.7 tok/s in all, 80.7 each | ms per token: median 12.2, 90% 13.2, 99% 17.2, longest 22
+   RESULT 2 nodes, as tested | at once  2 | 156.7 tok/s in all, 78.4 each | ms per token: median 12.6, 90% 14.3, 99% 18.3, longest 19
+   RESULT 2 nodes, as tested | at once  4 | 146.9 tok/s in all, 36.7 each | ms per token: median 27.0, 90% 28.4, 99% 31.4, longest 34
+   RESULT 2 nodes, as tested | at once  8 | 167.1 tok/s in all, 20.9 each | ms per token: median 47.6, 90% 49.6, 99% 52.4, longest 58
+   RESULT 2 nodes, as tested | at once 15 | 181.7 tok/s in all, 12.1 each | ms per token: median 81.9, 90% 85.9, 99% 90.6, longest 94
+   RESULT 2 nodes, as tested | at once  8 | 162.8 tok/s in all, 20.4 each | ms per token: median 48.0, 90% 50.2, 99% 53.3, longest 350
+      disturbance failed: HTTP Error 400: Bad Request
+   RESULT 2 nodes, as tested | at once  8 + restore | 167.9 tok/s in all, 21.0 each | ms per token: median 46.7, 90% 49.9, 99% 52.1, longest 170; 0 times, 0.00 s each
+   RESULT 2 nodes, as tested | at once  8 + save | 161.3 tok/s in all, 20.2 each | ms per token: median 48.6, 90% 50.9, 99% 82.3, longest 90; 7 times, 0.04 s each
+   RESULT 2 nodes, as tested | at once  8 + read | 46.1 tok/s in all, 5.8 each | ms per token: median 48.7, 90% 466.5, 99% 502.7, longest 1051; 5 times, 8.32 s each
+      1: TRACE 13:05:23 decode stage 1 passes 25 tokens 188 comp 37.81 max 43.83 draft 1.84 wait 2.22 max 7.69 send 1.46 major 0 minor 0 preempted 87 ms 1035
+      1: TRACE 13:05:29 decode stage 1 passes 25 tokens 188 comp 37.24 max 40.37 draft 1.84 wait 1.56 max 4.60 send 1.46 major 0 minor 0 preempted 111 ms 1011
+      1: TRACE 13:05:35 decode stage 1 passes 25 tokens 188 comp 37.95 max 41.54 draft 1.84 wait 1.40 max 5.61 send 1.46 major 0 minor 1 preempted 98 ms 1025
+      0: TRACE 13:05:41 decode stage 0 passes 1 tokens 6 comp 44.02 max 44.02 draft 0.00 wait 2.67 max 2.67 send 0.06 major 132 minor 59 preempted 287 ms 244
+      0: TRACE 13:05:53 decode stage 0 passes 42 tokens 168 comp 23.67 max 28.69 draft 0.00 wait 0.49 max 1.51 send 0.05 major 0 minor 0 preempted 1467 ms 1021
+      0: TRACE 13:06:00 decode stage 0 passes 43 tokens 172 comp 23.19 max 24.50 draft 0.00 wait 0.37 max 0.50 send 0.04 major 10 minor 1 preempted 636 ms 1019
+      0: TRACE 13:06:06 decode stage 0 passes 41 tokens 164 comp 24.24 max 25.81 draft 0.00 wait 0.47 max 1.03 send 0.05 major 1 minor 0 preempted 944 ms 1020
+      0: TRACE 13:06:12 decode stage 0 passes 43 tokens 172 comp 22.86 max 23.98 draft 0.00 wait 0.38 max 1.08 send 0.04 major 4 minor 2 preempted 1023 ms 1006
+      0: TRACE 13:06:18 decode stage 0 passes 44 tokens 176 comp 22.45 max 23.30 draft 0.00 wait 0.37 max 0.40 send 0.04 major 3 minor 0 preempted 1343 ms 1011
+      0: TRACE 13:06:24 decode stage 0 passes 41 tokens 164 comp 23.44 max 27.26 draft 0.00 wait 0.45 max 1.58 send 0.04 major 0 minor 0 preempted 1186 ms 1017
+      0: TRACE 13:06:30 decode stage 0 passes 39 tokens 156 comp 23.23 max 26.85 draft 0.00 wait 1.31 max 3.55 send 0.04 major 5 minor 0 preempted 1098 ms 1000
+      1: TRACE 13:06:36 decode stage 1 passes 39 tokens 153 comp 27.22 max 126.61 draft 1.00 wait 0.65 max 3.23 send 0.79 major 718 minor 638 preempted 502 ms 1018
+      1: TRACE 13:06:56 decode stage 1 passes 43 tokens 176 comp 27.21 max 271.99 draft 1.02 wait 1.08 max 3.74 send 0.79 major 5 minor 483 preempted 226 ms 1009
+      1: TRACE 13:07:17 decode stage 1 passes 41 tokens 168 comp 28.34 max 245.42 draft 1.01 wait 0.73 max 3.52 send 0.79 major 709 minor 244 preempted 262 ms 1009
+/var/spool/slurm/d/job561188/slurm_script: line 2255: stop_srun: command not found
+   cut 21: 15 conversations of 8192 tokens read in 3 s
+   RESULT cut 21 | at once  2 | 160.0 tok/s in all, 80.0 each | ms per token: median 12.5, 90% 12.8, 99% 17.6, longest 18
+   RESULT cut 21 | at once  4 | 136.5 tok/s in all, 34.1 each | ms per token: median 29.1, 90% 31.0, 99% 33.6, longest 39
+   RESULT cut 21 | at once  8 | 166.4 tok/s in all, 20.8 each | ms per token: median 47.7, 90% 50.2, 99% 51.7, longest 54
+   RESULT cut 21 | at once 15 | 176.3 tok/s in all, 11.8 each | ms per token: median 84.5, 90% 87.5, 99% 91.5, longest 96
+/var/spool/slurm/d/job561188/slurm_script: line 2255: stop_srun: command not found
+   cut 22: 15 conversations of 8192 tokens read in 2 s
+   RESULT cut 22 | at once  4 | 145.7 tok/s in all, 36.4 each | ms per token: median 27.3, 90% 28.5, 99% 37.9, longest 40
+   RESULT cut 22 | at once  8 | 167.1 tok/s in all, 20.9 each | ms per token: median 47.4, 90% 50.2, 99% 51.9, longest 56
+   RESULT cut 22 | at once 15 | 176.2 tok/s in all, 11.7 each | ms per token: median 84.5, 90% 87.4, 99% 91.6, longest 96
+/var/spool/slurm/d/job561188/slurm_script: line 2255: stop_srun: command not found
+   3 in flight: 15 conversations of 8192 tokens read in 2 s
+   RESULT 3 in flight | at once  3 | 107.7 tok/s in all, 35.9 each | ms per token: median 27.7, 90% 28.4, 99% 30.1, longest 33
+   RESULT 3 in flight | at once  4 | 136.4 tok/s in all, 34.1 each | ms per token: median 29.1, 90% 31.0, 99% 33.1, longest 40
+   RESULT 3 in flight | at once  8 | 166.6 tok/s in all, 20.8 each | ms per token: median 47.6, 90% 50.3, 99% 52.1, longest 54
+   RESULT 3 in flight | at once 15 | 176.0 tok/s in all, 11.7 each | ms per token: median 84.6, 90% 87.5, 99% 92.3, longest 96
+   RESULT 3 in flight | at once  8 | 166.6 tok/s in all, 20.8 each | ms per token: median 47.5, 90% 50.4, 99% 52.0, longest 57
+      disturbance failed: HTTP Error 400: Bad Request
+   RESULT 3 in flight | at once  8 + restore | 161.5 tok/s in all, 20.2 each | ms per token: median 47.3, 90% 50.3, 99% 118.4, longest 296; 0 times, 0.00 s each
+   RESULT 3 in flight | at once  8 + save | 168.6 tok/s in all, 21.1 each | ms per token: median 46.8, 90% 48.5, 99% 79.1, longest 83; 6 times, 0.05 s each
+   RESULT 3 in flight | at once  8 + read | 50.4 tok/s in all, 6.3 each | ms per token: median 49.2, 90% 462.6, 99% 477.4, longest 494; 5 times, 7.96 s each
+/var/spool/slurm/d/job561188/slurm_script: line 2255: stop_srun: command not found
+   4 in flight: 15 conversations of 8192 tokens read in 1 s
+   RESULT 4 in flight | at once  4 | 135.9 tok/s in all, 34.0 each | ms per token: median 29.2, 90% 30.9, 99% 32.7, longest 40
+   RESULT 4 in flight | at once  8 | 167.0 tok/s in all, 20.9 each | ms per token: median 47.5, 90% 50.1, 99% 51.8, longest 54
+   RESULT 4 in flight | at once 15 | 176.8 tok/s in all, 11.8 each | ms per token: median 84.2, 90% 87.4, 99% 91.7, longest 96
+/var/spool/slurm/d/job561188/slurm_script: line 2255: stop_srun: command not found
+== done
