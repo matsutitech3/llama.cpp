@@ -1,4 +1,4 @@
-time    2026-12-28 13:26:45
+time    2026-12-28 13:32:51
 host    login2
 head    4483e2b
 pipe    ab4039e
@@ -9,8 +9,8 @@ queue:
     561280     fx700          sdot-verify PD       0:00                  N/A (Dependency)
     561279     fx700          sdot-verify PD       0:00                  N/A (Dependency)
     561278     fx700          sdot-verify PD       0:00                  N/A (Dependency)
-    561052     fx700          sync-verify  R      37:21  2026-12-28T12:49:24 fx[06-11]
-    561053     fx700          sync-verify  R      17:48  2026-12-28T13:08:57 fx[00-02,27-29]
+    561052     fx700          sync-verify  R      43:27  2026-12-28T12:49:24 fx[06-11]
+    561053     fx700          sync-verify  R      23:54  2026-12-28T13:08:57 fx[00-02,27-29]
 booked job 551660
 booked job 551811
 booked job 551914
