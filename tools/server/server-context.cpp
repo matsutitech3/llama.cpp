@@ -4859,6 +4859,13 @@ private:
                             SLT_WRN(slot, "n_past was set to %d\n", n_past);
                         }
 
+                        if (slot.task->params.n_new_max > 0 && slot.task->n_tokens() - n_past > slot.task->params.n_new_max) {
+                            send_error(slot, "n_new_max: " + std::to_string(slot.task->n_tokens() - n_past) + " tokens of the prompt are not cached", ERROR_TYPE_INVALID_REQUEST);
+                            slot.release();
+                            slot.prompt_clear();   // the state may be back at a checkpoint already
+                            return;
+                        }
+
                         slot.stats.n_prompt_cached    = n_past;
                         slot.stats.n_prompt_processed = 0;
 

@@ -45,7 +45,7 @@ def ask(u, msgs, n):
     return t0, ts, "".join(out), use
 q = lambda v, p: sorted(v)[min(len(v) - 1, int(p * len(v)))] if v else float("nan")
 def run(lv, U):
-    name, share, sp, sa, sd, tr, again = LEVEL[lv]; NS = 1 if lv == 9 else max(6, 2 * U); rng = random.Random(1000 + 10 * U + lv); P = spread(NS, MP, sp, 200, LONG // 2, rng); A = spread(NS, MA, sa, 32, 4 * MA, rng)
+    name, share, sp, sa, sd, tr, again = LEVEL[lv]; NS = 1 if lv == 9 else max(6, 3 * U // 2); rng = random.Random(1000 + 10 * U + lv); P = spread(NS, MP, sp, 200, LONG // 2, rng); A = spread(NS, MA, sa, 32, 4 * MA, rng)
     if lv == 9: P = [int(0.955 * LONG)]
     kinds = rng.choices(["code", "prose", "edit"], share, k=NS); turns = [rng.randint(*tr) - 1 for _ in range(NS)]; doc = list(range(NS))
     for i in range(3, NS):   # another question on the text of an earlier conversation
@@ -78,7 +78,7 @@ def run(lv, U):
     print("   first token: median %.1f s, 95%% %.1f; prompts under 1k new tokens %.1f / %.1f (%d), longer %.1f / %.1f; each answer: median %.1f tok/s, slowest 5%% %.1f; pauses between tokens: 99%% %.2f s, longest %.1f" % (
         q(first, 0.5), q(first, 0.95), q(f1, 0.5), q(f1, 0.95), len(f1), q(f2, 0.5), q(f2, 0.95), q(rate, 0.5), q(rate, 0.05), q(gaps, 0.99), max(gaps)))
     for a, b in zip(st0, [stats(u) for u in urls]):
-        if a and b: print("   busy: reading %.0f%% of the time (%.1f prompts at once, %.1f waiting), answering %.0f%% (%.1f at once, %.1f waiting); conversations sent to the SSD %d, back from it %d" % (tuple(100 * (b[k]["busy_s"] - a[k]["busy_s"]) / T if w == "b" else (b[k]["sum_s"] - a[k]["sum_s"]) / T for k, w in (("p_read", "b"), ("p_read", "s"), ("p_wait", "s"), ("d_run", "b"), ("d_run", "s"), ("d_wait", "s"))) + (b["ssd_kept"] - a["ssd_kept"], b["ssd_hits"] - a["ssd_hits"])))
+        if a and b: print("   busy: reading %.0f%% of the time (%.1f prompts at once, %.1f waiting), answering %.0f%% (%.1f at once, %.1f waiting); conversations sent to the SSD %d, back from it %d, missing there %d" % (tuple(100 * (b[k]["busy_s"] - a[k]["busy_s"]) / T if w == "b" else (b[k]["sum_s"] - a[k]["sum_s"]) / T for k, w in (("p_read", "b"), ("p_read", "s"), ("p_wait", "s"), ("d_run", "b"), ("d_run", "s"), ("d_wait", "s"))) + (b["ssd_kept"] - a["ssd_kept"], b["ssd_hits"] - a["ssd_hits"], b["missed"] - a["missed"])))
     for b in bad[:4]: print("   failed:", b[:260])
     big = max(res, key=lambda r: r["ctx"]); print("   longest: %d tokens of prompt, first token after %.1f s, %d tokens of answer at %.1f tok/s" % (big["ctx"], big["ts"][0] - big["t0"], big["out"], (len(big["ts"]) - 1) / max(1e-9, big["ts"][-1] - big["ts"][0])))
     if os.environ.get("PD_JSON"):

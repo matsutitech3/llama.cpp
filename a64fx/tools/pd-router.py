@@ -42,7 +42,7 @@ def cost(have, n_gen, ids):   # tokens to read for ids if a conversation with th
 class pool:
     def __init__(p, url):
         j = ask(url + "/props"); p.url, p.cap = url, int(os.environ.get("PD_POOL", 0)) or j["default_generation_settings"]["n_ctx"]
-        p.slots = [slot(i) for i in range(j["total_slots"])]; p.cv = threading.Condition(); p.line = []; p.disk = []; p.hits = p.kept = 0; p.gb = float(os.environ.get("PD_CACHE_GB", 0)) if url == D else 0
+        p.slots = [slot(i) for i in range(j["total_slots"])]; p.cv = threading.Condition(); p.line = []; p.disk = []; p.hits = p.kept = p.missed = 0; p.gb = float(os.environ.get("PD_CACHE_GB", 0)) if url == D else 0
     def take(p, ids, need, moved=False):   # moved: the state comes from P, so no slot is better than another, but a conversation of others is spared as long as there is a slot without one
         me = object(); need = min(need, p.cap)
         with p.cv:
@@ -64,6 +64,8 @@ class pool:
         if p.gb and s.ids:
             p.disk = [e for e in p.disk if cost(e[0], 0, s.ids) == len(s.ids)] + [(s.ids, s.n_gen)]; p.kept += 1
             while sum(len(a) + n for a, n in p.disk) * float(os.environ.get("PD_KB", 30)) / 1e6 > p.gb: p.disk.pop(0)
+    def forget(p, ids):
+        with p.cv: p.disk = [e for e in p.disk if cost(e[0], e[1], ids) == len(ids)]
     def on_disk(p, ids): return min([cost(a, n, ids) for a, n in p.disk] or [len(ids)])
     def give(p, s):
         with p.cv: s.busy, s.need, s.used = False, 0, time.time(); p.cv.notify_all()
@@ -110,10 +112,15 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def answer(self, code, body, typ="application/json"):
         self.send_response(code); self.send_header("Content-Type", typ); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
-    def forward(self, data, s=None):
+    def forward(self, data, s=None, retry=False):
         h = { k: v for k, v in self.headers.items() if k.lower() in ("content-type", "authorization", "accept") }
         try: r = op.open(urllib.request.Request(D + self.path, data, h, method=self.command), timeout=3600)
-        except urllib.error.HTTPError as e: r = e
+        except urllib.error.HTTPError as e:
+            r = e
+            if retry:   # D does not hold what the router thought (another end of the prompt, a file gone): nothing is lost, P reads it
+                m = e.read()
+                if b"n_new_max" in m: return False
+                self.answer(e.code, m); return True
         self.send_response(r.status if hasattr(r, "status") and r.status else r.code)
         for k, v in r.headers.items():
             if k.lower() not in ("transfer-encoding", "connection", "content-length", "server", "date", "keep-alive"): self.send_header(k, v)
@@ -126,8 +133,9 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(b"0\r\n\r\n")
         if s:
             i = last.rfind(b'"predicted_n":'); s.n_gen = int(last[i + 14:].split(b",")[0].split(b"}")[0]) if i >= 0 else n
+        return True
     def do_GET(self):
-        if self.path == "/pd-stats": return self.answer(200, json.dumps(dict({ k: m.get() for k, m in M.items() }, ssd_kept=dd.kept, ssd_hits=dd.hits, slots=len(dd.slots))).encode())
+        if self.path == "/pd-stats": return self.answer(200, json.dumps(dict({ k: m.get() for k, m in M.items() }, ssd_kept=dd.kept, ssd_hits=dd.hits, missed=dd.missed, slots=len(dd.slots))).encode())
         try: self.forward(None)
         except (BrokenPipeError, ConnectionResetError): self.close_connection = True
         except Exception as e: say("GET", self.path, repr(e)); self.close_connection = True
@@ -143,14 +151,21 @@ class H(BaseHTTPRequestHandler):
                 except Exception as e: say("no tokens for this request, D takes it as it is:", repr(e))
                 if ids:
                     n = b.get("max_tokens") or b.get("max_completion_tokens") or b.get("n_predict") or 0; need = len(ids) + (n if n > 0 else 4096) + 8; new = dd.new(ids)
-                    if new >= MIN: s = through_p(ids, need)
+                    moved = False
+                    if new >= MIN: s = through_p(ids, need); moved = s is not None
                     if not s:
                         M["d_wait"].add(1)
                         try: s = dd.take(ids, need)
                         finally: M["d_wait"].add(-1)
-                        if new < MIN <= min(s.cost(ids), dd.on_disk(ids)): dd.give(s); s = None; s = through_p(ids, need) or dd.take(ids, need)   # the conversation was dropped meanwhile
-                    s.ids, s.n_gen = ids, 0; b["id_slot"] = s.i; data = json.dumps(b).encode(); M["d_run"].add(1); running = True
+                        if new < MIN <= min(s.cost(ids), dd.on_disk(ids)): dd.give(s); s = None; s = through_p(ids, need); moved = s is not None; s = s or dd.take(ids, need)   # the conversation was dropped meanwhile
+                    direct = not moved; s.ids, s.n_gen = ids, 0; b["id_slot"] = s.i
+                    if direct and new < MIN: b["n_new_max"] = 2 * MIN
+                    data = json.dumps(b).encode(); M["d_run"].add(1); running = True
                     say("%d tokens, %d of them new, slot %d" % (len(ids), new, s.i))
+                    if direct and not self.forward(data, s, new < MIN):
+                        say("D does not hold %d of these tokens as expected, through P" % len(ids)); dd.missed += 1; s.ids = []; dd.forget(ids); dd.give(s); s = None
+                        s = through_p(ids, need) or dd.take(ids, need); s.ids, s.n_gen = ids, 0; b.pop("n_new_max", None); b["id_slot"] = s.i; data = json.dumps(b).encode(); direct = False
+                    if direct: return
             self.forward(data, s)
         except (BrokenPipeError, ConnectionResetError): self.close_connection = True   # the client left: closing D's connection stops its answer
         except Exception as e: say("POST", self.path, repr(e)); self.close_connection = True

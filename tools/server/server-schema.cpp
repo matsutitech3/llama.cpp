@@ -66,6 +66,9 @@ std::vector<std::unique_ptr<field>> make_llama_cmpl_schema(const common_params &
         ->add_alias("n") // alias "n" as fallback (OpenAI completions API)
         ->set_desc("Number of completions to generate. If the input has multiple prompts, total outputs will be N prompts times n_cmpl"));
 
+    add((new field_num("n_new_max", params.n_new_max))
+        ->set_desc("Refuse the request if more than this many tokens of its prompt are not cached (0: no limit)"));
+
     add((new field_num("n_cache_reuse", params.n_cache_reuse))
         ->set_hard_limits(0, INT32_MAX)
         ->set_desc("Min chunk size to attempt reusing from the cache via KV shifting. See --cache-reuse arg"));
