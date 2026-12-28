@@ -2755,6 +2755,23 @@ pdM)
     python3 -c "import json,sys; v=[json.load(open(f))['timings']['predicted_per_second'] for f in sys.argv[1:]]; print('   %d answers at once: %.1f tok/s each, %.1f in all' % (len(v), sum(v)/len(v), sum(v)))" $(for k in $(seq $np); do echo $D/r$k; done) 2>/dev/null
     q=$(pgrep -u $USER -x llama-server | head -n 1); echo "   left: $(awk '/MemAvailable|MemFree|Mlocked|^Slab/{printf "%s %.2f  ", $1, $2/1048576}' /proc/meminfo) GB; server: $(awk '/VmRSS|RssAnon|RssFile|VmLck/{printf "%s %.2f  ", $1, $2/1048576}' /proc/$q/status) GB"
     grep -hE "buffer size|n_outputs_max " $D/s.log | sed 's/^[0-9. ]*[A-Z] //' | sort | uniq -c | cut -c1-150 | head -n 16; stop_srun $P; rm -f $D/r*; sleep 2; done; rm -rf $D ;;
+pdK|pdL)
+  # The load of pdG - pdQ on independent single nodes, for comparison: each a server of its own (window 256k, SSD cache), users spread over them and staying on theirs, clients on one more node.
+  # pdK: one window filled, then uniform work; pdL: very mixed                                                                                                          ~35 - 50 min each
+  [ $PART = pdK ] && LV=9,0 || LV=3; US=1,2,4,8,16,32,64; T=a64fx/tools; D=$HOME/pd-$$; L=/tmp/$USER/pd-$$; mkdir -p $D; HL=($(scontrol show hostnames "$SLURM_JOB_NODELIST")); N=$((SLURM_NNODES - 1)); ALL=$(IFS=,; echo "${HL[*]:0:$N}"); HC=${HL[$N]}
+  export PD_KEY=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n') CHAT_KW='{ "enable_thinking": false }'; UL=$(for h in ${HL[@]:0:$N}; do echo http://$h:18091; done | paste -sd,); echo "   $N servers on $ALL, clients on $HC"
+  srun --overlap -N $N -w $ALL --ntasks-per-node=1 bash -c "find /tmp/$USER -maxdepth 1 -name 'pd-*' -mmin +20 -exec rm -rf {} +; mkdir -p $L/c"; GB=$(srun --overlap -N $N -w $ALL --ntasks-per-node=1 df -BG --output=avail $L | awk '/G/{gsub("G",""); if (!m || $1 < m) m = $1} END{print int(m * 0.85)}'); [ "$GB" -gt 400 ] && GB=400
+  av() { srun --overlap -N $N -w $ALL --ntasks-per-node=1 awk '/MemAvailable/{printf "%.2f\n", $2/1048576}' /proc/meminfo | sort -n | paste -sd' ' -; }
+  ok=0; for c in 256:4 256:3 128:3 64:3; do UB=${c%:*}; NP=${c#*:}
+    srun --overlap -N $N -w $ALL --ntasks-per-node=1 -c 48 -l env LLAMA_CACHE_DISK=$L/c LLAMA_CACHE_DISK_MIB=$((GB * 1000)) LLAMA_SLOT_CACHE=1 GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 LLAMA_API_KEY=$PD_KEY $B/bin/llama-server -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 \
+      -fa on -lm mlock -c 262144 -b $UB -ub $UB -np $NP --kv-unified --cache-ram 1 --jinja --host 0.0.0.0 --port 18091 --threads-http 24 --ctx-checkpoints 1 > $D/d.log 2>&1 & PA=$!; ok=1
+    for u in ${UL//,/ }; do r=0; for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $u/health)" = 200 ] && { r=1; break; }; [ $i -gt 20 ] && ! kill -0 $PA 2>/dev/null && break; sleep 1; done; [ $r = 1 ] || ok=0; done
+    if [ $ok = 1 ]; then for u in ${UL//,/ }; do curl --noproxy '*' -s -m 120 -H "Authorization: Bearer $PD_KEY" $u/completion -d '{"prompt":"The","n_predict":40}' > /dev/null; done; m=$(av); echo "   -c 262144 -ub $UB, $NP answers at once per node, GB left: $m"; awk "BEGIN{exit !(${m%% *} > 0.45)}" && break; fi
+    ok=0; stop_srun $PA; sleep 3; done
+  if [ $ok = 1 ]; then srun --overlap -N 1 -w $HC --ntasks-per-node=1 -c 16 env PD_JSON=$D/j timeout -s KILL 5000 python3 $T/pd-load.py "$N single" $UL $US 8000 512 262144 $LV 2>&1 | stdbuf -oL cut -c1-420
+    echo "   GB left on all nodes: $(av)"; echo "   to SSD $(grep -c "straight to SSD" $D/d.log), from SSD $(grep -c "from SSD" $D/d.log)"; sed 's/^/J /' $D/j; else echo "== no server"; tail -n 5 $D/d.log | cut -c1-200; fi
+  grep -hiE "error|failed|exceeded|preempt" $D/d.log | grep -v "locked in" | cut -c1-180 | sed 's/^[0-9]*: [0-9. ]*//' | sort | uniq -c | sort -rn | head -n 8 | sed 's/^/   log: /'
+  stop_srun $PA; srun --overlap -N $N -w $ALL --ntasks-per-node=1 rm -rf $L; rm -rf $D ;;
 pdG|pdH|pdI|pdJ|pdN|pdO|pdP|pdQ)
   # A deployment in small (asked for by the user): Qwen4, a pipeline of 4 nodes reads, a 5th answers, router and clients on a 6th; 1 .. 64 users in conversations with pauses (pd-load.py), windows of 256k, context
   # caching on SSD at the size of the disks (LLAMA_CACHE_DISK on all 5 nodes, LLAMA_SLOT_CACHE). pdG: one window filled, then uniform work; pdH slightly mixed, pdI mixed, pdJ very mixed       ~35 - 50 min each
