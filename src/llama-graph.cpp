@@ -4405,6 +4405,19 @@ llm_graph_input_dsv4 * llm_graph_context::build_inp_dsv4() const {
     return (llm_graph_input_dsv4 *) res->add_input(std::move(inp));
 }
 
+// LLAMA_RS_HIST: a state goes into another cell with every token. dst: the cell, all: the states of all cells, idx: the source cell. All threads copy, once
+static void rs_copy_state(ggml_tensor * dst, const ggml_tensor * a, const ggml_tensor * all, const ggml_tensor * idx, int ith, int nth, void * userdata) {
+    GGML_UNUSED(a);
+    GGML_UNUSED(userdata);
+    const char * src = (const char *) all->data + (size_t) ((const int32_t *) idx->data)[0] * all->nb[1];
+    if (src == dst->data) {
+        return;
+    }
+    const size_t n = ggml_nbytes(dst), line = 256, blocks = (n + line - 1) / line;
+    const size_t b0 = std::min(n, blocks * ith / nth * line), b1 = std::min(n, blocks * (ith + 1) / nth * line);
+    memcpy((char *) dst->data + b0, src + b0, b1 - b0);
+}
+
 ggml_tensor * llm_graph_context::build_rs(
         ggml_tensor * s,
         ggml_tensor * state_copy,
@@ -4426,6 +4439,14 @@ ggml_tensor * llm_graph_context::build_rs(
     // Note that this is a no-op when the view is zero-sized.
     ggml_tensor * state_zero = ggml_view_1d(ctx0, states, state_size*(rs_zero >= 0), rs_zero*states->nb[1]*(rs_zero >= 0));
     ggml_build_forward_expand(gf, ggml_fill_inplace(ctx0, state_zero, 0.0f));
+
+    static const bool hist = llama_memory_recurrent::hist_env() > 0 && !(getenv("LLAMA_RS_COPY2") && atoi(getenv("LLAMA_RS_COPY2")) != 0);
+    if (hist && from_cache && !in_place && !get_state_rows && n_seqs == 1 && n_rs == 1 && rs_zero < 0) {
+        ggml_tensor * cell = ggml_view_2d(ctx0, states, state_size, 1, states->nb[1], rs_head*states->nb[1]);
+        cell = ggml_map_custom3_inplace(ctx0, cell, states, state_copy_main, rs_copy_state, GGML_N_TASKS_MAX, nullptr);
+        ggml_build_forward_expand(gf, cell);
+        return cell;
+    }
 
     // copy states
     // NOTE: assuming the copy destinations are ALL contained between rs_head and rs_head + n_rs

@@ -56,6 +56,17 @@ void llama_model_nemochonk::load_arch_hparams(llama_model_loader & ml) {
     if (hparams.n_layer_nextn > 1 || hparams.n_layer() == 0) {
         throw std::runtime_error("invalid NemoChonk layer count");
     }
+    // pipeline with a block drafter on the last stage: the attention inputs that it reads (LLAMA_PIPE_FEATS=il,il,..) travel behind the streams
+    if (const char * e = getenv("LLAMA_PIPE_FEATS")) {
+        while (*e && hparams.dsv41_n_feat < 8) {
+            char * end = nullptr;
+            const long il = strtol(e, &end, 10);
+            if (end == e) { break; }
+            hparams.dsv41_feat[hparams.dsv41_n_feat++] = (int32_t) il;
+            e = *end == ',' ? end + 1 : end;
+        }
+        hparams.dsv41_n_pipe = hparams.n_embd*(hparams.dsv4_hc_mult + hparams.dsv41_n_feat);
+    }
     for (uint32_t i = 0; i < hparams.n_layer_all; ++i) {
         hparams.is_recr_impl[i] = hparams.n_head_kv(i) == 0;
         if (i >= hparams.n_layer() && (hparams.is_recr(i) || !hparams.n_ff_exp(i) || hparams.n_ff(i))) {
@@ -227,6 +238,9 @@ llama_model_nemochonk::graph::graph(const llm_graph_params & params) :
         ggml_build_forward_expand(gf, ids);
         return;
     }
+    if (!draft && (size_t) n_layer < cparams.embeddings_layer_inp.size() && cparams.embeddings_layer_inp[n_layer]) {
+        res->t_layer_inp[n_layer] = x;   // what a drafter reads after the last layer
+    }
     if (crop_before_nextn(ids)) {
         x = ggml_get_rows(ctx0, x, ids);
     }
@@ -256,18 +270,38 @@ ggml_tensor * llama_model_nemochonk::graph::build_trunk(llm_graph_input_mem_hybr
     }
 
     ggml_tensor * streams = nullptr;
+    // inputs of a block drafter: the normed read of the streams that a layer's attention gets (TensorFold's "block_readout" of the layer before)
+    ggml_tensor * feat[8] = {};
+    const auto tap = [&](int il, ggml_tensor * t) {
+        if ((size_t) il < cparams.embeddings_layer_inp.size() && cparams.embeddings_layer_inp[il]) {
+            res->t_layer_inp[il] = t;
+            ggml_build_forward_expand(gf, t);
+        }
+    };
     if (l0 == 0) {
         auto * x = build_inp_embd(model.tok_embd);
         streams = ggml_repeat_4d(ctx0, ggml_reshape_2d(ctx0, x, 1, n_embd*n_tokens), n_stream, n_embd*n_tokens, 1, 1);
     } else {
-        auto input = std::make_unique<llm_graph_input_embd_h>(n_embd, n_embd*n_stream);
+        const int64_t n_pipe = n_embd*(n_stream + hparams.dsv41_n_feat);
+        auto input = std::make_unique<llm_graph_input_embd_h>(n_embd, n_pipe);
         input->tokens = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_tokens);
         input->embd   = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_embd, n_tokens);
         ggml_set_input(input->tokens);
         ggml_set_input(input->embd);
-        input->h = build_inp_embd_state(input.get(), n_embd*n_stream);
+        input->h = build_inp_embd_state(input.get(), n_pipe);
         ggml_build_forward_expand(gf, ubatch.token ? input->tokens : input->embd);   // set_input writes it though no layer reads it
-        streams = ggml_reshape_2d(ctx0, input->h, n_stream, n_embd*n_tokens);
+        ggml_tensor * h = input->h;
+        if (hparams.dsv41_n_feat > 0) {
+            const auto part = [&](int64_t n, int64_t at) { return ggml_cont(ctx0, ggml_view_2d(ctx0, h, n*n_embd, n_tokens, h->nb[1], at*n_embd*h->nb[0])); };
+            for (uint32_t k = 0; k < hparams.dsv41_n_feat; ++k) {
+                if (hparams.dsv41_feat[k] < l0) {
+                    feat[k] = part(1, n_stream + k);
+                    tap(hparams.dsv41_feat[k], feat[k]);
+                }
+            }
+            h = part(n_stream, 0);
+        }
+        streams = ggml_reshape_2d(ctx0, h, n_stream, n_embd*n_tokens);
         res->add_input(std::move(input));
     }
     auto read = [&](ggml_tensor * weights, ggml_tensor * norm, int il) {
@@ -286,6 +320,10 @@ ggml_tensor * llama_model_nemochonk::graph::build_trunk(llm_graph_input_mem_hybr
         auto * shortcut = l.hc_moe_read ? read(l.hc_moe_read, l.ffn_pre_exp_norm, il) : nullptr;
         cb(cur, "attn_norm", il);
         ggml_build_forward_expand(gf, cur);
+        tap(il, cur);
+        for (uint32_t k = 0; k < hparams.dsv41_n_feat; ++k) {
+            if (hparams.dsv41_feat[k] == il) { feat[k] = cur; }
+        }
         if (hparams.is_recr(il)) {
             cur = build_gdp(inp->get_recr(), cur, il);
         } else {
@@ -309,7 +347,17 @@ ggml_tensor * llama_model_nemochonk::graph::build_trunk(llm_graph_input_mem_hybr
         cb(streams, "l_out", il);
     }
     if (l1 < n_layer) {
-        res->t_h_nextn = ggml_reshape_2d(ctx0, streams, n_stream*n_embd, n_tokens);
+        ggml_tensor * out = ggml_reshape_2d(ctx0, streams, n_stream*n_embd, n_tokens);
+        ggml_tensor * none = nullptr;
+        for (uint32_t k = 0; k < hparams.dsv41_n_feat; ++k) {
+            if (!feat[k] && !none) {   // zeros for a layer that is still to come
+                none = ggml_scale(ctx0, ggml_cont(ctx0, ggml_view_2d(ctx0, out, n_embd, n_tokens, out->nb[1], 0)), 0.0f);
+            }
+        }
+        for (uint32_t k = 0; k < hparams.dsv41_n_feat; ++k) {
+            out = ggml_concat(ctx0, out, feat[k] ? feat[k] : none, 0);
+        }
+        res->t_h_nextn = out;
         cb(res->t_h_nextn, "pipe_out", -1);
         return nullptr;
     }

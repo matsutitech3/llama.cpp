@@ -10,6 +10,7 @@
 #include <cstring>
 #include "gguf.h"
 #include "llama.h"
+#include "../../src/llama-ext.h"   // llama_set_embeddings_layer_inp_attn
 
 struct pipe_dspark {
     llama_model * model = nullptr; llama_context * ctx = nullptr; llama_batch_ext * b = nullptr;
@@ -35,6 +36,8 @@ struct pipe_dspark {
         gguf_free(g); if (k < 0) return false;
         if (!s.empty()) setenv("LLAMA_PIPE_FEATS", s.c_str(), 1);
         setenv("LLAMA_N_RS_SEQ", std::to_string(block() + 2).c_str(), 1);
+        setenv("LLAMA_RS_HIST",  std::to_string(block() + 2).c_str(), 0);   // models with recurrent layers keep whole states instead
+        if (!getenv("LLAMA_GRAPH_CACHE")) setenv("LLAMA_GRAPH_CACHE", std::to_string(2 * block() + 8).c_str(), 1);   // a graph for each cell
         if (last) setenv("LLAMA_WARM_TOKEN_EMBD", "1", 0);   // the drafter reads the target's token embeddings
         return true;
     }
@@ -47,10 +50,12 @@ struct pipe_dspark {
         top_k = llama_model_dflash_selector_top_k(model); n_embd_d = llama_model_n_embd(model); char buf[32] = {};
         if (top_k > 0) { width = getenv("PIPE_SPEC_B") ? std::max(1, atoi(getenv("PIPE_SPEC_B"))) : 7; keep = block() - 1; if (llama_model_meta_val_str(model, "dflash.block_size", buf, sizeof buf) >= 0) width = std::min(width, atoi(buf) - 1); }
         const bool causal = llama_model_meta_val_str(model, "dflash.attention.causal", buf, sizeof buf) >= 0 && !strcmp(buf, "true");
-        if (llama_model_meta_val_str(model, "dflash.target_feature_tap", buf, sizeof buf) >= 0 && strcmp(buf, "layer_input")) { fprintf(stderr, "PIPE_DSPARK: drafters that read %s are not supported\n", buf); return false; }
+        if (llama_model_meta_val_str(model, "dflash.target_feature_tap", buf, sizeof buf) >= 0 && strcmp(buf, "layer_input") && !(!strcmp(buf, "attn_input") && llama_set_embeddings_layer_inp_attn(tgt, true))) { fprintf(stderr, "PIPE_DSPARK: drafters that read %s are not supported\n", buf); return false; }
+        // a layer without a window reads the whole context ("dflash.full_context" is written by a64fx/tools/st-dflash.cpp)
+        if (llama_model_meta_val_str(model, "dflash.full_context", buf, sizeof buf) >= 0 && !strcmp(buf, "true")) n_rows = 1 << 30;
         if (getenv("PIPE_DSPARK_KEEP")) keep = atoi(getenv("PIPE_DSPARK_KEEP"));
         pmin = getenv("PIPE_DSPARK_PMIN") ? (float) atof(getenv("PIPE_DSPARK_PMIN")) : 0.0f;
-        llama_context_params c = llama_context_default_params(); c.n_ctx = llama_n_ctx(tgt); c.n_seq_max = llama_n_seq_max(tgt); c.n_batch = c.n_ubatch = w_max = std::max(n_rows, 64);
+        llama_context_params c = llama_context_default_params(); c.n_ctx = llama_n_ctx(tgt); c.n_seq_max = llama_n_seq_max(tgt); c.n_batch = c.n_ubatch = w_max = n_rows == 1 << 30 ? 1024 : std::max(n_rows, 64);
         c.n_threads = c.n_threads_batch = n_threads; c.ctx_other = tgt; c.kv_unified = true;
         ctx = llama_init_from_model(model, c); if (!ctx) return false;
         llama_set_embeddings_nextn(ctx, true, top_k == 0); llama_set_causal_attn(ctx, causal); b = llama_batch_ext_init(ctx); return true;
@@ -79,7 +84,7 @@ struct pipe_dspark {
         const double t0 = now_ms(); const size_t w = layers.size() * n_embd;
         std::vector<const float *> f; for (int32_t id : layers) f.push_back(llama_get_embeddings_layer_inp(tgt, (uint32_t) id));
         for (int i0 = 0, i1; i0 < n; i0 = i1) {
-            for (i1 = i0 + 1; i1 < n && seq[i1] == seq[i0] && pos[i1] == pos[i1 - 1] + 1; i1++) {}
+            for (i1 = i0 + 1; i1 < n && seq[i1] == seq[i0] && pos[i1] == pos[i1 - 1] + 1 && i1 - i0 < std::max(w_max, n_rows == 1 << 30 ? 0 : n); i1++) {}
             const int a = std::max(i0, i1 - n_rows);
             if (w_n && w_seq != seq[a]) flush();
             if (w_n && w_pos + w_n != pos[a]) forget(seq[a]);   // rows left out: start again
