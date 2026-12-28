@@ -782,8 +782,13 @@ inputs "block_readout" of layers 0, 10, 19, 29, 39. Another engine tried four re
 per step; raw 1.96, mean of the streams 2.00, head's read 1.87); after layer 39 it is the final norm's output. So: tap "attn_input" of layers 1, 11, 20, 30 and the head's input.
 **Done:** LLAMA_RS_HIST=K: the last K states of the recurrent layers stay in memory cells of their own; a one-token batch writes a new cell, taking back moves a pointer (no replay, no pending rows). Graphs are cached
 per cell. Tiny NemoChonk, 2 and 3 stages, 1 / 3 / 5 drafts in flight, 30 - 100% right: all tokens as without drafts.
-**To do:** converter (block_readout -> attn_input, no_rope_layers; the cluster has neither numpy nor torch: a converter of our own), rope off per layer in dflash.cpp, the taps in NemoChonk's stages and pipe rows,
-PIPE_DSPARK::prepare sets LLAMA_RS_HIST. p082 miA / miB: what drafts can give at best.
+**p082 miA / miB (2026-12-28 21:00, simulated drafts, no drafter's time; 129 of 129 tokens as without drafts everywhere), tok/s with 1 / 2 / 3 / 5 in flight:**
+4 nodes, 2k: none 41.3, none with cells 31.9; drafts right 54%: 49.5 55.2 56.4 43.4; 73%: 56.2 68.1 71.7 60.2; 91%: 63.4 86.6 96.4 91.7. 16k: 39.8 / 30.7; 47.6 53.1 54.4 41.5; 53.9 65.4 (6.8: one slow node) 58.0; 61.2 83.5 93.6 89.0
+3 nodes, 2k: 41.8 / 32.1; 49.0 53.6 43.6 31.5; 55.9 66.0 57.1 44.2; 63.3 84.7 79.3 69.7. 16k: 40.2 / 30.4; 47.3 51.7 42.2 30.5; 53.7 63.8 55.0 42.7; 61.2 81.9 76.7 67.2
+Best depth: nodes - 1. The cells cost 7 ms per token (24 -> 31 ms): each state was copied twice (get_rows, then cpy). Now one parallel copy straight into the new cell (rs_copy_state; LLAMA_RS_COPY2=1: the old way); to be measured in p083.
+**Built (21:55):** a64fx/tools/st-dflash.cpp (safetensors -> GGUF, C++; q4_g64 / q8_0 / bf16), rope off per layer was there already (rope_pattern), attention inputs as taps in NemoChonk and in the pipe rows, drafter with a layer without a
+window (dflash.full_context: every context row goes in). Tiny model, 2 and 3 stages, three cuts: tokens as without the drafter, all 98 blocks of drafts the same wherever the model is cut; Muse unchanged; pe.sh exact.
+**Running:** p083 miC / miD: cost of the cells, then the real drafter on 4 and 3 nodes against none; known: MTP head one ahead 55 - 68. **Then:** the MTP head several tokens ahead with the same cells.
 
 ## s016 piA - piC, s017 pdY, p081 (2026-12-28, 18:30 - 20:20): the layouts with the corrected router
 Uniform, answers in all at 1 / 2 / 4 / 8 / 16 / 32 / 64 users, 0 failed, every hand-over used: 4 + 2x1 29.5 56.5 78.7 108.6 111.2 134.9 139.0 (6 nodes); 4 + 4x1 28.7 56.4 82.9 143.7 158.7 179.8 166.4; 4 + 4 as one pipeline 27.6
