@@ -163,12 +163,14 @@ struct sdot_blk_g64 { uint16_t d, m; uint8_t qs[32]; } __attribute__((packed)); 
 // records (-8 * sum q) hold as they are. Scales: one byte per row and 32-block (17 bytes per 32 values, as in the file), the exponent
 // field of the float 2^(e - 128) that multiplies v.
 alignas(64) static const uint8_t fp4_tab[64] = { 8, 9, 10, 11, 12, 14, 16, 20, 8, 7, 6, 5, 4, 2, 0, (uint8_t) -4 };
-template <int MD> static inline __attribute__((always_inline)) v_u8 nib_lut(svbool_t p8) { if constexpr (MD == 4) return svld1_u8(p8, fp4_tab); else return svdup_n_u8(0); }
+// MD 5 = iq4_nl (Inkling 2 Mini experts), without loss: the q4_0 tile and fp16 scales; the table holds kvalues_iq4nl + 8 (-119 .. 121)
+alignas(64) static const uint8_t nl_tab[64] = { (uint8_t) -119, (uint8_t) -96, (uint8_t) -75, (uint8_t) -57, (uint8_t) -41, (uint8_t) -27, (uint8_t) -14, (uint8_t) -2, 9, 21, 33, 46, 61, 77, 97, 121 };
+template <int MD> static inline __attribute__((always_inline)) v_u8 nib_lut(svbool_t p8) { if constexpr (MD == 4) return svld1_u8(p8, fp4_tab); else if constexpr (MD == 5) return svld1_u8(p8, nl_tab); else return svdup_n_u8(0); }
 template <int MD> static inline __attribute__((always_inline)) v_u8 nib_lo(svbool_t p8, v_u8 v, v_u8 lut) {
-    if constexpr (MD == 4) return svtbl_u8(lut, svand_n_u8_x(p8, v, 0x0F)); else return svand_n_u8_x(p8, v, 0x0F);
+    if constexpr (MD == 4 || MD == 5) return svtbl_u8(lut, svand_n_u8_x(p8, v, 0x0F)); else return svand_n_u8_x(p8, v, 0x0F);
 }
 template <int MD> static inline __attribute__((always_inline)) v_u8 nib_hi(svbool_t p8, v_u8 v, v_u8 lut) {
-    if constexpr (MD == 4) return svtbl_u8(lut, svlsr_n_u8_x(p8, v, 4)); else return svlsr_n_u8_x(p8, v, 4);
+    if constexpr (MD == 4 || MD == 5) return svtbl_u8(lut, svlsr_n_u8_x(p8, v, 4)); else return svlsr_n_u8_x(p8, v, 4);
 }
 template <int MD> static inline __attribute__((always_inline)) const uint16_t * sc_at(const uint16_t * s, size_t n) {
     if constexpr (MD == 4) return (const uint16_t *) ((const uint8_t *) s + n); else return s + n;
@@ -1247,9 +1249,9 @@ static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t 
         float * const * outs, int b_lo, int b_hi, int nb, int vlast, bool accum, int pf) {
     // MD 0 q4_0, 2 q4_g64; 1 / 3: the same tiles pre-unpacked to bytes (GGML_SDOT_PK_U8: 8 x 64 B per tile-block, group g at
     // 64 g, the values the unpack would produce), so the loop loads instead of masking / shifting. Same results.
-    static_assert(MD >= 0 && MD <= 4, "kern_p: q4_0 / q4_g64 (packed or unpacked), mxfp4");
+    static_assert(MD >= 0 && MD <= 6, "kern_p: q4_0 / q4_g64 (packed or unpacked), mxfp4, iq4_nl, q8_0");   // 6: signed bytes, no offset of 8 (the start value) to take off
     static_assert(RT >= 1 && RT <= 4 && TK >= 1 && TK <= 12 && RT * TK <= 24, "kern_p: 1-4 tiles x 1-12 tokens, at most 24 accumulators");
-    constexpr bool G = MD == 2 || MD == 3, U = MD == 1 || MD == 3;
+    constexpr bool G = MD == 2 || MD == 3, U = MD == 1 || MD == 3 || MD == 6;
     constexpr int WB = U ? 512 : 256;   // weight bytes per tile per 32-block
     constexpr int BS = G ? 2 : 1, XBS = TK * 64;
     constexpr int NA0 = 24 / (RT * TK), NACC = NA0 < 1 ? 1 : (NA0 > 4 ? 4 : NA0);
@@ -1300,7 +1302,7 @@ static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t 
         }
         v_s32 acc[RT][TK][NACC];
         UNR for (int t = 0; t < TK; t++) {
-            const v_s32 a0 = G ? svdup_n_s32(EPI == 5 || EPI == 6 || EPI == 7 || EPI == 9 || EPI == 10 ? 0x4B400000 : 0) : svdup_n_s32(*(const int32_t *) (xp + t * 64 + 32));
+            const v_s32 a0 = G ? svdup_n_s32(EPI == 5 || EPI == 6 || EPI == 7 || EPI == 9 || EPI == 10 ? 0x4B400000 : 0) : MD == 6 ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + t * 64 + 32));
             UNR for (int r = 0; r < RT; r++) { acc[r][t][0] = a0; UNR for (int a = 1; a < NACC; a++) acc[r][t][a] = svdup_n_s32(0); }
         }
         const uint8_t * const xe = xp;   // even record (d @36, q4_g64: d * sum @40)
@@ -1572,7 +1574,7 @@ static inline void pk_ask_head(const uint8_t * wq, int64_t rt, int rc, int64_t n
     for (int r = 0; r < rc; r++) for (int64_t o = 0; o < n; o += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(wq + (size_t) (rt + r) * nb * 256 + o));
 }
 static inline kp_fn kp_get_md(int md, int rt, int tk) {
-    switch (md) { case 1: return kp_get<1>(rt, tk); case 2: return kp_get<2>(rt, tk); case 3: return kp_get<3>(rt, tk); case 4: return kp_get<4>(rt, tk); default: return kp_get<0>(rt, tk); }
+    switch (md) { case 1: return kp_get<1>(rt, tk); case 2: return kp_get<2>(rt, tk); case 3: return kp_get<3>(rt, tk); case 4: return kp_get<4>(rt, tk); case 5: return kp_get<5>(rt, tk); case 6: return kp_get<6>(rt, tk); default: return kp_get<0>(rt, tk); }
 }
 
 // ---- GGML_SDOT_PK_U8 (default 0, see pk_u8_on): dense prefill weights pre-unpacked to bytes, built once per tensor on its first prefill call
@@ -1866,10 +1868,10 @@ static void run_tiles_r(const uint8_t * wq, const uint16_t * ws, int tlo, int th
     const bool do_tail = tail && thi == ntiles && tlo < thi;
     if (do_tail) thi--;
     if (b1 > b0) {
-        const bool k12 = MD != 1 && MD != 4 && k12_on() && b1 - b0 >= 3;
+        const bool k12 = MD != 1 && MD < 4 && k12_on() && b1 - b0 >= 3;
         for (int rt = tlo; rt < thi; rt++) {
             int b = b0;
-            if constexpr (MD != 1 && MD != 4) if (k12) {
+            if constexpr (MD != 1 && MD < 4) if (k12) {
                 // three 8-token groups as two 12-token passes: (g: 0-7, g+1: 0-3) and (g+1: 4-7, g+2: 0-7)
                 const int nb3 = (b1 - b0) / 3 * 3;
                 int kc = k12_kc(); if (kc <= 0 || kc >= nb) kc = nb; kc = (kc + 1) & ~1;
@@ -1968,7 +1970,12 @@ static bool sdot_eligible(const struct ggml_tensor * t) {
         // generic code, 0.66 TOPS). GGML_SDOT_Q8_GRP=0: off
         static const bool on = !(getenv("GGML_SDOT_Q8") && atoi(getenv("GGML_SDOT_Q8")) == 0);
         static const bool grp = !(getenv("GGML_SDOT_Q8_GRP") && atoi(getenv("GGML_SDOT_Q8_GRP")) == 0);
-        if (!on || (t->ne[2] != 1 && (!grp || t->ne[2] > 16))) return false;
+        // more: experts (Inkling 2 Mini's layers 20 - 23, q191: 0.14 TOPS on the generic code). GGML_SDOT_Q8_MOE=0: off
+        static const bool moe = !(getenv("GGML_SDOT_Q8_MOE") && atoi(getenv("GGML_SDOT_Q8_MOE")) == 0);
+        if (!on || (t->ne[2] != 1 && !(t->ne[2] > 16 ? moe : grp))) return false;
+    } else if (t->type == GGML_TYPE_IQ4_NL) {   // expert tensors only
+        static const bool on = !(getenv("GGML_SDOT_NL") && atoi(getenv("GGML_SDOT_NL")) == 0);
+        if (!on || t->ne[2] == 1) return false;
     } else if (t->type == GGML_TYPE_Q4_G64) {
         static const bool on = !(getenv("GGML_SDOT_G64") && atoi(getenv("GGML_SDOT_G64")) == 0);
         if (!on || t->ne[0] % 64) return false;
@@ -1993,7 +2000,8 @@ static inline int64_t sdot_wtiles(const struct ggml_tensor * t) {
 }
 static inline bool sdot_is_g64(const struct ggml_tensor * t) { return t->type == GGML_TYPE_Q4_G64; }
 static inline bool sdot_is_fp4(const struct ggml_tensor * t) { return t->type == GGML_TYPE_MXFP4; }
-static inline int sdot_mode(const struct ggml_tensor * t) { return sdot_is_q8(t) ? 1 : sdot_is_g64(t) ? 2 : sdot_is_fp4(t) ? 4 : 0; }
+static inline bool sdot_is_nl(const struct ggml_tensor * t) { return t->type == GGML_TYPE_IQ4_NL; }
+static inline int sdot_mode(const struct ggml_tensor * t) { return sdot_is_q8(t) ? 1 : sdot_is_g64(t) ? 2 : sdot_is_fp4(t) ? 4 : sdot_is_nl(t) ? 5 : 0; }
 static inline size_t sdot_blk_bytes(const struct ggml_tensor * t) { return sdot_is_q8(t) ? 544 : sdot_is_fp4(t) ? 272 : 288; }   // tile x 32-block, with scales
 
 static std::vector<int> sdot_cpu_list() {
@@ -2783,7 +2791,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const int64_t n_used = ids->ne[0], n_tok = ids->ne[1], ne11 = src1->ne[1], P = n_used * n_tok;
         const int ith = params->ith, nth = params->nth;
         uint8_t * rec = rec_scratch(priv_stride(op));
-        const bool g64 = sdot_is_g64(src0), fp4 = sdot_is_fp4(src0);
+        const bool g64 = sdot_is_g64(src0), fp4 = sdot_is_fp4(src0), nl = sdot_is_nl(src0), q8 = sdot_is_q8(src0); const int64_t wbk = q8 ? 512 : 256;
         int32_t eid[64];
         for (int64_t tk = 0; tk < n_tok; tk++)
             for (int64_t s = 0; s < n_used; s++) {
@@ -2826,8 +2834,10 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                         q.n++;
                     }
                     const uint8_t * wq = (const uint8_t *) src0->data + (size_t) ue[k] * src0->nb[2];
-                    const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * 256);
-                    if (fp4)          { if (moepf_g) blk_run<SDOT_PFD, 4>(wq, ws, (int) t0, (int) (t0 + run), Q, nq, (int) nb, 0, 0);
+                    const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * wbk);
+                    if (nl)           blk_run<SDOT_PFD, 5>(wq, ws, (int) t0, (int) (t0 + run), Q, nq, (int) nb, 0, 0);
+                    else if (q8)      blk_run<SDOT_PFD, 1>(wq, ws, (int) t0, (int) (t0 + run), Q, nq, (int) nb, 0, 0);
+                    else if (fp4)     { if (moepf_g) blk_run<SDOT_PFD, 4>(wq, ws, (int) t0, (int) (t0 + run), Q, nq, (int) nb, 0, 0);
                                         else         blk_run<0, 4>(wq, ws, (int) t0, (int) (t0 + run), Q, nq, (int) nb, 0, 0); }
                     else if (g64)     { if (moepf_g) blk_run<SDOT_PFD, 2>(wq, ws, (int) t0, (int) (t0 + run), Q, nq, (int) nb, 0, 0);
                                         else         blk_run<0, 2>(wq, ws, (int) t0, (int) (t0 + run), Q, nq, (int) nb, 0, 0); }
@@ -2845,10 +2855,10 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         auto pf_item = [&](int64_t p, int64_t t0, int64_t run) {
             const int32_t e = eid[p];
             const uint8_t * wq = (const uint8_t *) src0->data + (size_t) e * src0->nb[2];
-            const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * 256);
+            const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * wbk);
             const int64_t nbk = std::min<int64_t>(nb, SDOT_PFD);
             for (int64_t r = 0; r < std::min<int64_t>(run, 4); r++) {
-                const uint8_t * t = wq + (size_t) (t0 + r) * nb * 256; const uint16_t * st = ws + (size_t) (t0 + r) * nb * 16;
+                const uint8_t * t = wq + (size_t) (t0 + r) * nb * wbk; const uint16_t * st = ws + (size_t) (t0 + r) * nb * 16;
                 for (int64_t j = 0; j < nbk; j++) PF2(t + 256 * j);
                 for (int64_t j = 0; j < nbk; j += 8) PF2(st + 16 * j);
             }
@@ -2865,10 +2875,12 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 done |= 1ull << r;
             }
             const uint8_t * wq = (const uint8_t *) src0->data + (size_t) eid[p] * src0->nb[2];
-            const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * 256);
+            const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * wbk);
             float * row = (float *) ((char *) op->data + s * op->nb[1] + tk * op->nb[2]);
             float * const yp1[1] = { row };
-            if (fp4)        { if (moepf) run_tiles<true, SDOT_PFD, 4>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1);
+            if (nl)         run_tiles<true, SDOT_PFD, 5>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1);
+            else if (q8)    run_tiles<true, SDOT_PFD, 1>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1);
+            else if (fp4)   { if (moepf) run_tiles<true, SDOT_PFD, 4>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1);
                               else       run_tiles<true, 0, 4>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1); }
             else if (g64)   { if (moepf) run_tiles<true, SDOT_PFD, 2>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1);
                               else       run_tiles<true, 0, 2>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1); }
@@ -2886,6 +2898,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const ggml_tensor * dsto = glu ? glu : op;   // output rows (gate's own output is not written when fused)
         const float glim = glu_lim(glu);
         const int64_t K = src0->ne[0], M = src0->ne[1], n_exp = src0->ne[2], nb = K / 32, N = (M + 15) / 16;
+        const int64_t wbk = sdot_is_q8(src0) ? 512 : 256;
         const int64_t n_used = ids->ne[0], n_tok = ids->ne[1], P = n_used * n_tok, ne11 = src1->ne[1];
         const int ith = params->ith, nth = params->nth;
         GGML_ASSERT(src1->type == GGML_TYPE_F32 && src1->nb[0] == 4 && ids->type == GGML_TYPE_I32 && src1->ne[3] == 1);
@@ -3046,7 +3059,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 return W2;
             };
             const int64_t a2 = first_at(tot * w / gsz), b2 = first_at(tot * (w + 1) / gsz);
-            const int md = sdot_mode(src0), pf = pk_pf(true), tail = (int) (M & 15);
+            const int md = sdot_is_q8(src0) ? 6 : sdot_mode(src0), pf = pk_pf(true), tail = (int) (M & 15);
             const bool opf = pk_opf();
             auto item = [&](int64_t i) {
                 const int64_t ai = i / npair, pp = i % npair;
@@ -3055,7 +3068,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 const int rt = (int) (glo + RT * pp), rc = (int) std::min<int64_t>(RT, ghi - rt);
                 const int vlast = (tail && rt + rc == N) ? tail : 16;
                 const uint8_t * wq = (const uint8_t *) src0->data + (size_t) e * src0->nb[2];
-                const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * 256);
+                const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * wbk);
                 const uint8_t * re = rec + (size_t) start[e] * nb * 64;
                 const uint64_t it0 = mst ? moestat::now() : 0;
                 for (int64_t k = 0; k < ng; k++) {
@@ -3069,7 +3082,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                         alignas(256) static thread_local float us[12 * 32];
                         float * uo[12]; for (int j = 0; j < (int) wk; j++) uo[j] = us + 32 * j - (ptrdiff_t) rt * 16;
                         const uint8_t * wqu = (const uint8_t *) up->src[0]->data + (size_t) e * up->src[0]->nb[2];
-                        const uint16_t * wsu = (const uint16_t *) (wqu + (size_t) N * nb * 256);
+                        const uint16_t * wsu = (const uint16_t *) (wqu + (size_t) N * nb * wbk);
                         kp_get_md(md, rc, (int) wk)(wqu, wsu, rt, re + (size_t) s0 * nb * 64, uo, 0, (int) nb, (int) nb, vlast, false, pf);
                         const svbool_t p32 = svptrue_b32();
                         for (int j = 0; j < (int) wk; j++)
@@ -3128,8 +3141,12 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             const int64_t ai = i / qn, t0 = glo + i % qn, run = std::min<int64_t>(qn - i % qn, b - i);
             const int32_t e = act[ai];
             const uint8_t * wq = (const uint8_t *) src0->data + (size_t) e * src0->nb[2];
-            const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * 256);
-            if (sdot_is_fp4(src0)) run_tiles<true, 0, 4>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) start[e] * nb * 64, nullptr,
+            const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * wbk);
+            if (sdot_is_nl(src0)) run_tiles<true, 0, 5>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) start[e] * nb * 64, nullptr,
+                                                         yptr + start[e], 0, (int) nb, cnt[e]);
+            else if (sdot_is_q8(src0)) run_tiles<true, 0, 1>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) start[e] * nb * 64, nullptr,
+                                                         yptr + start[e], 0, (int) nb, cnt[e]);
+            else if (sdot_is_fp4(src0)) run_tiles<true, 0, 4>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) start[e] * nb * 64, nullptr,
                                                          yptr + start[e], 0, (int) nb, cnt[e]);
             else if (g64) run_tiles<true, 0, 2>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) start[e] * nb * 64, nullptr,
                                            yptr + start[e], 0, (int) nb, cnt[e]);
@@ -3181,7 +3198,7 @@ extern "C" bool ggml_sdot_batchable(const struct ggml_tensor * op, int nth) {
     if (op->op == GGML_OP_MUL_MAT)
         return op->src[1]->ne[1] * op->src[1]->ne[2] * op->src[1]->ne[3] == 1 && TT::dense_priv(op) && ggml_is_contiguous(op) && op->type == GGML_TYPE_F32;
     if (op->op == GGML_OP_MUL_MAT_ID)
-        return (w->type == GGML_TYPE_Q4_0 || w->type == GGML_TYPE_Q4_G64 || w->type == GGML_TYPE_MXFP4) && op->src[2] && op->src[2]->ne[1] == 1 && TT::moe_priv(op) && nth > 0;
+        return (w->type == GGML_TYPE_Q4_0 || w->type == GGML_TYPE_Q4_G64 || w->type == GGML_TYPE_MXFP4 || w->type == GGML_TYPE_IQ4_NL || w->type == GGML_TYPE_Q8_0) && op->src[2] && op->src[2]->ne[1] == 1 && TT::moe_priv(op) && nth > 0;
     return false;
 }
 
