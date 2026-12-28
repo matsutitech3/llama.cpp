@@ -812,3 +812,7 @@ major page faults rise from 3k to 27k - 216k then: the program's own pages are t
 One server as in pdL (window 256k, -ub 64, 2 answers at once, SSD cache), 8 users very mixed (32 users: over the time limit, no figures). Available at the start / after 8 / after 32 users: as it is 0.81 / 0.35 / 0.32 GB; blocks from 256 kB on given
 back to the system (MALLOC_MMAP_THRESHOLD_, MALLOC_TRIM_THRESHOLD_) 0.80 / 0.43 / 0.25; that without checkpoints 0.78 / 0.54 / 0.35. The growth is one or two mappings of 64 MB - 1 GB, +0.34 - 0.42 GB together; heap, small blocks, checkpoints: not it.
 pdZ (s019): bigalloc.c, preloaded, names who asks for every block from 32 MB on.
+s019 / s020 (pdZ, bigalloc.c): the cause. (1) **The cache of embedding rows** (ggml_pc_init, GGML_ROWS_CACHE_MB, 256): allocated once, its pages come in as it fills: the largest part. (2) The CPU backend's work buffer grows with the longest context
+(17 -> 81 MiB needed) and doubled itself to 133 MiB, locked: now at most 16 MiB more than needed (97). (3) Checkpoints, 63 MB per slot, one more while a conversation is loaded. (4) Four arrays of the scheduler, 25 MB, cleared for splits that one backend
+never has: now small. s020 with (2) and (4): 0.89 -> 0.24 GB available after 8 users, so (1) decides. Now the answering nodes get GGML_ROWS_CACHE_MB=64. **Running:** p086 piC / piD (4 + 4 single, uniform / very mixed), s021 pdV3 (rows 64 / 16, window 249k).
+KV and index take 24.4 kB per token: a window 5% smaller (249088) leaves 0.31 GB more (the user's last resort for production).

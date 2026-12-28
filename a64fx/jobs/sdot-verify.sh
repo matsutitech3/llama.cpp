@@ -2793,6 +2793,21 @@ print('   how often:')
 for k, v in sorted(seen.items(), key=lambda x: -max(y[1] for y in x[1]))[:14]: print('   %4d times, up to %8.1f MB, first %s  %s' % (len(v), max(y[1] for y in v) / 2**20, v[0][0], show(k)[:260]))
 PY
   srun --overlap -N 1 -w $HA --ntasks-per-node=1 rm -rf $L; rm -rf $D ;;
+pdV3)
+  # s020: it is the cache of embedding rows (256 MB, pages touched as it fills), the work buffer (97 MB) and the checkpoints (63 MB per slot). Smaller row caches; a window 5% smaller (asked for by the user as a last resort)
+  # What grows by 0.3 - 0.5 GB on an answering node under load (p081) and can it be kept down? One server as in pdL (window 256k, SSD cache, -ub 64, 2 answers at once), clients on the second node, very mixed work at 8 and 32
+  # users: as it is; every block from 256 kB on given back to the system at once (glibc keeps up to 32 MB blocks in its heap); that without context checkpoints (63 MB per slot). Memory by kind of mapping       ~55 min
+  T=a64fx/tools; D=$HOME/pd-$$; L=/tmp/$USER/pd-$$; mkdir -p $D; HL=($(scontrol show hostnames "$SLURM_JOB_NODELIST")); HA=${HL[0]}; HC=${HL[1]}; U=http://$HA:18091; export PD_KEY=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n') CHAT_KW='{ "enable_thinking": false }'; echo "   server on $HA, clients on $HC"
+  kinds() { srun --overlap -N 1 -w $HA --ntasks-per-node=1 bash -c 'P=$(pgrep -n -x llama-server); awk "/^[0-9a-f]+-/{n=\$6; split(\$1,a,\"-\")} /^Size:/{z=\$2} /^Anonymous:/{k=n==\"[heap]\"?\"heap\":n~/stack/?\"stack\":n!=\"\"?\"file\":z>=1048576?\"over 1 GB\":z>=65536?\"64 MB - 1 GB\":z>=1024?\"1 - 64 MB\":\"small\"; s[k]+=\$2; c[k]++} END{for(k in s) printf \"%s %.3f GB (%d)  \", k, s[k]/1048576, c[k]; print \"\"}" /proc/$P/smaps; awk "/MemAvailable/{printf \"available %.2f GB\n\", \$2/1048576}" /proc/meminfo' | paste -sd' ' -; }
+  for c in "rows 64|1|GGML_ROWS_CACHE_MB=64" "rows 16|1|GGML_ROWS_CACHE_MB=16" "rows 64, window 249k|1|GGML_ROWS_CACHE_MB=64"; do IFS='|' read lab ck e <<< "$c"
+    srun --overlap -N 1 -w $HA --ntasks-per-node=1 bash -c "rm -rf $L; mkdir -p $L/c"
+    srun --overlap -N 1 -w $HA --ntasks-per-node=1 -c 48 env $e LLAMA_CACHE_DISK=$L/c LLAMA_CACHE_DISK_MIB=300000 LLAMA_SLOT_CACHE=1 MALLOC_ARENA_MAX=2 GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 GGML_ALLOC_LOG=1 LLAMA_API_KEY=$PD_KEY $B/bin/llama-server -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 \
+      -fa on -lm mlock -c $([ "${lab%249k}" = "$lab" ] && echo 262144 || echo 249088) -b 64 -ub 64 -np 2 --kv-unified --cache-ram 1 --jinja --host 0.0.0.0 --port 18091 --threads-http 24 --ctx-checkpoints $ck > $D/d.log 2>&1 & PA=$!
+    ok=0; for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && { ok=1; break; }; [ $i -gt 20 ] && ! kill -0 $PA 2>/dev/null && break; sleep 1; done
+    echo "== $lab"; [ $ok = 1 ] || { echo "   no server"; tail -n 5 $D/d.log | cut -c1-200; stop_srun $PA; continue; }
+    curl --noproxy '*' -s -m 120 -H "Authorization: Bearer $PD_KEY" $U/completion -d '{"prompt":"The","n_predict":40}' > /dev/null; echo "   start: $(kinds)"
+    for u in 8; do srun --overlap -N 1 -w $HC --ntasks-per-node=1 -c 16 timeout -s KILL 1100 python3 $T/pd-load.py "$lab" $U $u 8000 512 262144 3 2>&1 | stdbuf -oL cut -c1-420; echo "   after $u users: $(kinds)"; done
+    stop_srun $PA; sleep 3; done; srun --overlap -N 1 -w $HA --ntasks-per-node=1 rm -rf $L; rm -rf $D ;;
 pdV2)
   # What grows by 0.3 - 0.5 GB on an answering node under load (p081) and can it be kept down? One server as in pdL (window 256k, SSD cache, -ub 64, 2 answers at once), clients on the second node, very mixed work at 8 and 32
   # users: as it is; every block from 256 kB on given back to the system at once (glibc keeps up to 32 MB blocks in its heap); that without context checkpoints (63 MB per slot). Memory by kind of mapping       ~55 min
@@ -2844,7 +2859,7 @@ pdG|pdH|pdI|pdJ|pdN|pdO|pdP|pdQ|pdW|pdX|pdY|piA|piB|piC|piD)
   srun --overlap -N $ND -w $HA --ntasks-per-node=1 $B/state-send recv 18095 $L $HP > $D/recv.log 2>&1 & PR=$!
   up() { for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $1/health)" = 200 ] && return 0; [ $i -gt 20 ] && ! kill -0 $2 2>/dev/null && break; sleep 1; done; echo "   not ready: $1"; return 1; }
   av() { srun --overlap -N $NA -w $ALL --ntasks-per-node=1 awk '/MemAvailable/{printf "%.1f\n", $2/1048576}' /proc/meminfo | sort -n | paste -sd' ' -; }
-  if [ $IND = 1 ]; then NPS="3 2"; DA="-c $W -b 64 -ub 64"; DE=MALLOC_ARENA_MAX=2; elif [ $ND -ge 2 ]; then NPS="16 12 8"; DA="-c 786432 -b 256 -ub 256"; DE="PIPE_LINK=verbs PIPE_HOSTS=$HA PIPE_CUTS=$CA2"; else NPS="5 4 3"; DA="-c $W -b 64 -ub 64"; DE=PIPE_X=1; fi; X=${X/-b 1024 /}
+  if [ $IND = 1 ]; then NPS="3 2"; DA="-c ${PD_C:-$W} -b 64 -ub 64"; DE="MALLOC_ARENA_MAX=2 GGML_ROWS_CACHE_MB=${PD_ROWS:-64}"; elif [ $ND -ge 2 ]; then NPS="16 12 8"; DA="-c 786432 -b 256 -ub 256"; DE="PIPE_LINK=verbs PIPE_HOSTS=$HA PIPE_CUTS=$CA2"; else NPS="5 4 3"; DA="-c $W -b 64 -ub 64"; DE=PIPE_X=1; fi; X=${X/-b 1024 /}
   ok=0; for NPD in $NPS; do   # s012: 4 answers at once give the same total as 8 (161 tok/s), and at 256k every further one costs 70 MB of the last few hundred; batches of 64 save 0.25 GB
     srun --overlap -K -N $ND -w $HA --ntasks-per-node=1 -c 48 -l env $CA $DE $B/bin/llama-server $X $DA -np $NPD --threads-http 24 --ctx-checkpoints 1 > $D/d.log 2>&1 & PB=$!
     if for u in ${UDS//,/ }; do up $u $PB || break; done && up $UD $PB && up ${UDS##*,} $PB; then for u in ${UDS//,/ }; do curl --noproxy '*' -s -m 120 -H "Authorization: Bearer $PD_KEY" $u/completion -d '{"prompt":"The","n_predict":40}' > /dev/null; done; curl --noproxy '*' -s -m 120 -H "Authorization: Bearer $PD_KEY" $UD/completion -d '{"prompt":"The","n_predict":40}' > /dev/null; m=$(srun --overlap -N $ND -w $HA --ntasks-per-node=1 awk '/MemAvailable/{printf "%.2f\n", $2/1048576}' /proc/meminfo | sort -n | head -n 1)
