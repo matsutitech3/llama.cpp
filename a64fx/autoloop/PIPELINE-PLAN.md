@@ -749,3 +749,12 @@ hand-over loads 0.5 s each: together about 10% of the time, not the cause. q189 
 q189, answers alone, 8k of context each: one node (-ub 64) 88 / 95 / 114 / 103 tok/s at 1 / 2 / 4 / 5 at once; two nodes 81 / 157 / 147 / 167 / 182 at 1 / 2 / 4 / 8 / 15. So the ~160 of one node was short contexts;
 two nodes are NOT slower than one. In the load tests ~40% (one node) and ~30% (two) of that is lost: hand-over loads, short new parts read there, SSD. The arms with other cuts and batches in flight are void
 (stop_srun missing in the base copy: they met the first server again), the "300 new tokens" re-read the whole 8k. Both fixed in q190. p079 pdK / pdL: the same load on six single nodes.
+
+## p079, s014 pdJ, q190 (2026-12-28, 13:08 - 15:00): six single nodes beat 4 + 2 in throughput
+Same load on six single nodes (3 answers at once each, users stay on a node), answers in all at 1 / 2 / 4 / 8 / 16 / 32 / 64 users: uniform 23.1 46.0 67.9 109.7 119.1 154.9 146.9 (4+2: 30.0 56.4 75.7 90.5 102.0
+115.8 115.5), very mixed 27.7 71.2 79.2 229.0 206.0 140.0 165.7 (4+2: 35.3 58.7 88.2 111.4 108.6 97.8 106.8). New prompt, median: 15.5 s at 1 user (4+2: 5.2), 17.0 at 8 (27.2), 140 at 64 (297). Each answer 88 tok/s
+up to 8 users (4+2: 31). 250k prompt 634 s (152). 0 failed. Memory at the end 0.03 - 0.35 GB left: too little, windows of 256k need 3 answers at most and -ub 64.
+q190, two nodes answering: 82.6 161 139.5 167 182 at 1 / 2 / 4 / 8 / 15 at once; cuts 21, 22 and 3 or 4 batches in flight no better; 300 new tokens every 4 s in another conversation: 166 -> 96 tok/s (1.95 s each).
+4+1, very mixed: 35.2 50.1 70.5 80.0 70.1 52.7 63.0.
+New: pd-router.py takes several answering servers (D_URL list, order of PD_TO; file names NAME@K go to the K-th node only): a pipeline reads for N single nodes; when a prompt already waits there, a node reads
+prompts under PD_LONG = 16384 new tokens itself. p080 piA / piB (4 + 2x1), piC / piD (4 + 4x1), pdK / pdL on 8 single nodes.

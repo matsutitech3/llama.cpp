@@ -9,10 +9,13 @@
 # (max_tokens, 4096 if the client names none) fit beside the running ones; idle conversations are dropped for it, the one unused for longest first.
 # With LLAMA_SLOT_CACHE=1 and LLAMA_CACHE_DISK on D, dropped conversations go to D's SSD and come back from there: PD_CACHE_GB (0: none) is a little less than LLAMA_CACHE_DISK_MIB, PD_KB the size of
 # a token's state in kB (30: Qwen4). P has its own SSD cache in the same way and needs nothing here.
+# Several answering servers, each on its own: D_URL is a list with commas, in the order of the nodes in P's PD_TO (needs PD_REMOTE=1). A conversation stays where its context is; a new one goes to the server
+# with the fewest requests. While P has a prompt waiting, prompts of less than PD_LONG new tokens (16384) are read by the answering server itself.
 # PD_REMOTE=1: P is a pipeline whose stages all send their files themselves (PD_SEND, PD_TO there), so the router can run on a node of its own. GET /pd-stats: how busy P and D are.
 import json, os, socketserver, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 addr, P, D, d_host, d_port, DIR = sys.argv[1:7]
+DS = D.split(","); D = DS[0]; LONG = int(os.environ.get("PD_LONG", 16384))
 KEY, MIN, SEND = os.environ.get("PD_KEY", ""), int(os.environ.get("PD_MIN", 256)), os.environ.get("PD_SEND", "state-send")
 op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 def ask(url, body=None, raw=False):
@@ -42,7 +45,7 @@ def cost(have, n_gen, ids):   # tokens to read for ids if a conversation with th
 class pool:
     def __init__(p, url):
         j = ask(url + "/props"); p.url, p.cap = url, int(os.environ.get("PD_POOL", 0)) or j["default_generation_settings"]["n_ctx"]
-        p.slots = [slot(i) for i in range(j["total_slots"])]; p.cv = threading.Condition(); p.line = []; p.disk = []; p.hits = p.kept = p.missed = 0; p.gb = float(os.environ.get("PD_CACHE_GB", 0)) if url == D else 0
+        p.slots = [slot(i) for i in range(j["total_slots"])]; p.cv = threading.Condition(); p.line = []; p.disk = []; p.hits = p.kept = p.missed = p.coming = 0; p.gb = float(os.environ.get("PD_CACHE_GB", 0)) if url in DS else 0
     def take(p, ids, need, moved=False):   # moved: the state comes from P, so no slot is better than another, but a conversation of others is spared as long as there is a slot without one
         me = object(); need = min(need, p.cap)
         with p.cv:
@@ -69,9 +72,16 @@ class pool:
     def on_disk(p, ids): return min([cost(a, n, ids) for a, n in p.disk] or [len(ids)])
     def give(p, s):
         with p.cv: s.busy, s.need, s.used = False, 0, time.time(); p.cv.notify_all()
+    def load(p):   # requests there and on their way
+        with p.cv: return sum(s.busy for s in p.slots) + len(p.line) + p.coming
+    def come(p, d):
+        with p.cv: p.coming += d
     def new(p, ids):
         with p.cv: return min(p.on_disk(ids), min(x.cost(ids) for x in p.slots))
-pp = dd = None; names = list(range(256)); names_l = threading.Lock()
+pp = None; dds = []; pick_l = threading.Lock()
+def pick():   # the answering server with the fewest requests; the caller takes the reservation back
+    with pick_l: dd = min(dds, key=lambda d: d.load()); dd.come(1); return dd
+names = list(range(256)); names_l = threading.Lock()
 def tokens(path, b):
     if path.endswith("chat/completions"):
         if any(not isinstance(m.get("content"), (str, type(None))) and any(c.get("type") != "text" for c in m["content"]) for m in b.get("messages", [])): return None   # pictures: D alone
@@ -79,8 +89,8 @@ def tokens(path, b):
     else: p = b.get("prompt")
     if isinstance(p, list): return p if p and all(isinstance(t, int) for t in p) else None
     return ask(D + "/tokenize", { "content": p, "add_special": True, "parse_special": True })["tokens"] if isinstance(p, str) else None
-def through_p(ids, need):   # -> a taken slot of D that holds all of ids but the last token
-    q = s = None; remote = os.environ.get("PD_REMOTE") == "1"
+def through_p(ids, need):   # -> a server and a slot taken there that holds all of ids but the last token
+    q = s = dd = None; remote = os.environ.get("PD_REMOTE") == "1"
     with names_l: k = names.pop(0)   # the oldest name: its file on D's node was loaded long ago
     name = "pd%d.bin" % k
     try:
@@ -90,20 +100,23 @@ def through_p(ids, need):   # -> a taken slot of D that holds all of ids but the
         t.append(time.time()); M["p_read"].add(1)
         try: q.ids = []; ask(P + "/completion", { "prompt": ids[:-1], "n_predict": 0, "id_slot": q.i, "cache_prompt": True }); q.ids = ids[:-1]
         finally: M["p_read"].add(-1)
+        dd = pick()
+        if len(dds) > 1: name = "pd%d@%d.bin" % (k, dds.index(dd))
         t.append(time.time()); r = ask(P + "/slots/%d?action=save" % q.i, { "filename": name }); pp.give(q); q = None; t.append(time.time())
         if not remote: subprocess.check_call([SEND, "send", d_host, d_port, os.path.join(DIR, name)], timeout=600)
         t.append(time.time()); M["d_wait"].add(1)
         try: s = dd.take(ids, need, True)
         finally: M["d_wait"].add(-1)
-        t.append(time.time()); s.ids, s.n_gen = [], 0; ask(D + "/slots/%d?action=erase" % s.i, {}); ask(D + "/slots/%d?action=restore" % s.i, { "filename": name }); t.append(time.time()); s.ids = ids[:-1]
-        say("prompt of %d tokens through P: waited %.2f s, read %.2f, saved %.2f, moved %.2f, waited for D %.2f, loaded %.2f s, slot %d" % ((len(ids),) + tuple(b - a for a, b in zip(t, t[1:])) + (s.i,)))
-        return s
+        t.append(time.time()); s.ids, s.n_gen = [], 0; ask(dd.url + "/slots/%d?action=erase" % s.i, {}); ask(dd.url + "/slots/%d?action=restore" % s.i, { "filename": name }); t.append(time.time()); s.ids = ids[:-1]
+        say("prompt of %d tokens through P: waited %.2f s, read %.2f, saved %.2f, moved %.2f, waited for D %.2f, loaded %.2f s, server %d slot %d" % ((len(ids),) + tuple(b - a for a, b in zip(t, t[1:])) + (dds.index(dd), s.i)))
+        return dd, s
     except Exception as e:
         say("prefill server not used:", repr(e))
         if q: pp.give(q)
         if s: s.ids = []; dd.give(s)
-        return None
+        return None, None
     finally:
+        if dd: dd.come(-1)
         with names_l: names.append(k)
         try: remote or os.unlink(os.path.join(DIR, name))
         except OSError: pass
@@ -112,9 +125,9 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def answer(self, code, body, typ="application/json"):
         self.send_response(code); self.send_header("Content-Type", typ); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
-    def forward(self, data, s=None, retry=False):
+    def forward(self, data, s=None, retry=False, url=None):
         h = { k: v for k, v in self.headers.items() if k.lower() in ("content-type", "authorization", "accept") }
-        try: r = op.open(urllib.request.Request(D + self.path, data, h, method=self.command), timeout=3600)
+        try: r = op.open(urllib.request.Request((url or D) + self.path, data, h, method=self.command), timeout=3600)
         except urllib.error.HTTPError as e:
             r = e
             if retry:   # D does not hold what the router thought (another end of the prompt, a file gone): nothing is lost, P reads it
@@ -135,7 +148,7 @@ class H(BaseHTTPRequestHandler):
             i = last.rfind(b'"predicted_n":'); s.n_gen = int(last[i + 14:].split(b",")[0].split(b"}")[0]) if i >= 0 else n
         return True
     def do_GET(self):
-        if self.path == "/pd-stats": return self.answer(200, json.dumps(dict({ k: m.get() for k, m in M.items() }, ssd_kept=dd.kept, ssd_hits=dd.hits, missed=dd.missed, slots=len(dd.slots))).encode())
+        if self.path == "/pd-stats": return self.answer(200, json.dumps(dict({ k: m.get() for k, m in M.items() }, ssd_kept=sum(d.kept for d in dds), ssd_hits=sum(d.hits for d in dds), missed=sum(d.missed for d in dds), slots=sum(len(d.slots) for d in dds), requests=[d.load() for d in dds])).encode())
         try: self.forward(None)
         except (BrokenPipeError, ConnectionResetError): self.close_connection = True
         except Exception as e: say("GET", self.path, repr(e)); self.close_connection = True
@@ -143,30 +156,34 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         data = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         if KEY and self.headers.get("Authorization", "") != "Bearer " + KEY: return self.answer(401, b'{"error":{"code":401,"message":"Invalid API Key","type":"authentication_error"}}')
-        s = None; running = False
+        s = dd = None; running = False
         try:
             if self.path.split("?")[0] in ("/v1/chat/completions", "/chat/completions", "/completion", "/completions", "/v1/completions"):
                 ids = None
                 try: b = json.loads(data); ids = tokens(self.path.split("?")[0], b) if "id_slot" not in b else None
                 except Exception as e: say("no tokens for this request, D takes it as it is:", repr(e))
                 if ids:
-                    n = b.get("max_tokens") or b.get("max_completion_tokens") or b.get("n_predict") or 0; need = len(ids) + (n if n > 0 else 4096) + 8; new = dd.new(ids)
-                    moved = False
-                    if new >= MIN: s = through_p(ids, need); moved = s is not None
+                    n = b.get("max_tokens") or b.get("max_completion_tokens") or b.get("n_predict") or 0; need = len(ids) + (n if n > 0 else 4096) + 8
+                    new, _, home = min((d.new(ids), d.load(), i) for i, d in enumerate(dds)); known = new < MIN; moved = False
+                    use_p = not known and (len(dds) == 1 or new >= LONG or not pp.line)   # P has a prompt waiting: the answering server reads a short one itself
+                    if use_p: dd, s = through_p(ids, need); moved = s is not None
                     if not s:
+                        if known or 2 * new < len(ids): dd = dds[home]; dd.come(1)
+                        else: dd = pick()
                         M["d_wait"].add(1)
                         try: s = dd.take(ids, need)
-                        finally: M["d_wait"].add(-1)
-                        if new < MIN <= min(s.cost(ids), dd.on_disk(ids)): dd.give(s); s = None; s = through_p(ids, need); moved = s is not None; s = s or dd.take(ids, need)   # the conversation was dropped meanwhile
+                        finally: M["d_wait"].add(-1); dd.come(-1)
+                        if known and MIN <= min(s.cost(ids), dd.on_disk(ids)):   # the conversation was dropped meanwhile
+                            dd.give(s); s = None; d2, s = through_p(ids, need); moved = s is not None; dd = d2 or dd; s = s or dd.take(ids, need)
                     direct = not moved; s.ids, s.n_gen = ids, 0; b["id_slot"] = s.i
-                    if direct and new < MIN: b["n_new_max"] = max(1024, 2 * MIN)
+                    if direct and known: b["n_new_max"] = max(1024, 2 * MIN)
                     data = json.dumps(b).encode(); M["d_run"].add(1); running = True
-                    say("%d tokens, %d of them new, slot %d" % (len(ids), new, s.i))
-                    if direct and not self.forward(data, s, new < MIN):
+                    say("%d tokens, %d of them new, server %d slot %d%s" % (len(ids), new, dds.index(dd), s.i, "" if moved or known else ", reads them itself"))
+                    if direct:
+                        if self.forward(data, s, known, dd.url): return
                         say("D does not hold %d of these tokens as expected, through P" % len(ids)); dd.missed += 1; s.ids = []; dd.forget(ids); dd.give(s); s = None
-                        s = through_p(ids, need) or dd.take(ids, need); s.ids, s.n_gen = ids, 0; b.pop("n_new_max", None); b["id_slot"] = s.i; data = json.dumps(b).encode(); direct = False
-                    if direct: return
-            self.forward(data, s)
+                        d2, s = through_p(ids, need); dd = d2 or dd; s = s or dd.take(ids, need); s.ids, s.n_gen = ids, 0; b.pop("n_new_max", None); b["id_slot"] = s.i; data = json.dumps(b).encode()
+            self.forward(data, s, False, dd and dd.url)
         except (BrokenPipeError, ConnectionResetError): self.close_connection = True   # the client left: closing D's connection stops its answer
         except Exception as e: say("POST", self.path, repr(e)); self.close_connection = True
         finally:
@@ -174,5 +191,5 @@ class H(BaseHTTPRequestHandler):
             if s: dd.give(s)
 class S(socketserver.ThreadingMixIn, HTTPServer): daemon_threads = True; allow_reuse_address = True; request_queue_size = 64
 if __name__ == "__main__":
-    pp, dd = pool(P), pool(D); host, _, port = addr.rpartition(":")
-    say("ready: D %d slots, %d tokens of context; P %d slots, %d tokens; prompts with %d new tokens or more through %s" % (len(dd.slots), dd.cap, len(pp.slots), pp.cap, MIN, P)); S((host or "127.0.0.1", int(port)), H).serve_forever()
+    pp = pool(P); dds += [pool(u) for u in DS]; host, _, port = addr.rpartition(":")
+    say("ready: %d x D %d slots, %d tokens of context; P %d slots, %d tokens; prompts with %d new tokens or more through %s" % (len(dds), len(dds[0].slots), dds[0].cap, len(pp.slots), pp.cap, MIN, P)); S((host or "127.0.0.1", int(port)), H).serve_forever()

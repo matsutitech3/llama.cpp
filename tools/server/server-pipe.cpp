@@ -318,7 +318,9 @@ bool server_stages::attach(llama_context * ctx) {
 static bool send_part(const std::string & name) {
     const char * send = getenv("PD_SEND"), * to = getenv("PD_TO"); if (!send || !to || !*to) return true;
     std::vector<pid_t> pids; bool ok = true; const std::string l = std::string(to) + ",";   // to every node named, at once
+    const size_t at = name.rfind('@'); const int only = at == std::string::npos || name.find('/', at) != std::string::npos ? -1 : atoi(name.c_str() + at + 1); int k = 0;   // NAME@2.bin: to the third of them alone
     for (size_t a = 0, e; (e = l.find(',', a)) != std::string::npos; a = e + 1) {
+        if (only >= 0 && k++ != only) continue;
         const std::string one = l.substr(a, e - a); const size_t c = one.find(':'); if (c == std::string::npos) continue;
         const std::string host = one.substr(0, c), port = one.substr(c + 1); const char * argv[] = { send, "send", host.c_str(), port.c_str(), name.c_str(), nullptr }; pid_t pid;
         if (posix_spawn(&pid, send, nullptr, nullptr, (char * const *) argv, environ) == 0) pids.push_back(pid); else ok = false;
