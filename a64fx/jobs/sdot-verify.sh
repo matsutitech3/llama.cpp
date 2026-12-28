@@ -187,6 +187,8 @@ set -u
 SRC=${SRC:-$HOME/llama-sdot}; cd $SRC
 B=$SRC/build-sdot; M=${MODEL:-$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf}; [ -s "$M" ] || M=$HOME/models/Qwen4-35B-A3B-Q4_0.gguf; Q40=$HOME/models/Qwen4-35B-A3B-Q4_0.gguf; D=$HOME/models/drafters; MT=$D/ggml-mtp-Qwen4-35B-A3B-Q4_0.gguf
 export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores OMP_WAIT_POLICY=active GGML_SDOT_Q4=1
+stop_srun() { kill -TERM $1 2>/dev/null; for i in $(seq 60); do kill -0 $1 2>/dev/null || break; sleep 1; done
+  kill -0 $1 2>/dev/null && { kill -INT $1; sleep 0.3; kill -INT $1; sleep 10; }; kill -0 $1 2>/dev/null && kill -KILL $1; wait $1 2>/dev/null; }
 PIN="-t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto"
 BENCH0="$B/bin/llama-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1"
 # non-repacked tensors (token embeddings, f32 router, norms) in RAM instead of Lustre-backed mmap; the PLE table stays lazy (staged)
@@ -2251,9 +2253,10 @@ pdU|pdV)
   X="-m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock --cache-ram 0 --jinja --slot-save-path $L/ --host 127.0.0.1 --port 18093 --threads-http 24 --ctx-checkpoints 1"
   arm() { local lab=$1 ks=$2 kd=$3 envs=$4; shift 4; srun --overlap -K -N $N --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 PIPE_TRACE=1 $envs $BP/bin/llama-server $X "$@" > $D/s.log 2>&1 & local P=$!; local ok=0
     for i in $(seq 500); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && { ok=1; break; }; kill -0 $P 2>/dev/null || break; sleep 1; done
+    [ $ok = 1 ] && ! kill -0 $P 2>/dev/null && { ok=0; echo "   another server answers on this port"; }
     if [ $ok = 1 ]; then timeout -s KILL 1500 python3 a64fx/tools/pd-decode.py "$lab" $U $ks 8192 300 $kd; else echo "== $lab: not ready"; tail -n 5 $D/s.log | cut -c1-200; fi
     grep -h "TRACE.*decode" $D/s.log | awk 'NR % 12 == 0' | tail -n 14 | cut -c1-230 | sed 's/^/      /'; stop_srun $P; sleep 3; }
-  if [ $PART = pdV ]; then arm "1 node, batches of 64" 1,2,4,5 4 PIPE_X=1 -c 262144 -b 64 -ub 64 --kv-unified -np 5; arm "1 node, batches of 256" 1,2,4,8,12 8 PIPE_X=1 -c 131072 -b 256 -ub 256 --kv-unified -np 13
+  if [ $PART = pdV ]; then arm "1 node, batches of 64" 1,2,4 4 PIPE_X=1 -c 262144 -b 64 -ub 64 --kv-unified -np 5; arm "1 node, batches of 256" 1,2,4,8 8 PIPE_X=1 -c 131072 -b 256 -ub 256 --kv-unified -np 13
   else E="PIPE_LINK=verbs PIPE_HOSTS=$H"; A="-c 786432 -b 256 -ub 256 -np 16"; arm "2 nodes, as tested" 1,2,4,8,15 8 "$E PIPE_CUTS=20" $A --kv-unified; arm "cut 21" 2,4,8,15 0 "$E PIPE_CUTS=21" $A --kv-unified
     arm "cut 22" 4,8,15 0 "$E PIPE_CUTS=22" $A --kv-unified; arm "3 in flight" 3,4,8,15 8 "$E PIPE_CUTS=20 PIPE_GROUPS=3" $A --kv-unified; arm "4 in flight" 4,8,15 0 "$E PIPE_CUTS=20 PIPE_GROUPS=4" $A --kv-unified; fi
   srun --overlap -N $N --ntasks-per-node=1 rm -rf $L; rm -rf $D ;;
@@ -2267,6 +2270,16 @@ if P: print("   %d prompts through P, %d tokens each; median / mean: waited for 
 for f in ("d.log", "p.log"):
     t = open(D + "/" + f, errors="ignore").read(); w = [float(x) for x in re.findall(r"straight to SSD, ([\d.]+) s", t)]; mb = [float(x) for x in re.findall(r"tokens \(([\d.]+) MiB\) written straight", t)]; r = [(float(a), float(b)) for a, b in re.findall(r"restored \d+ tokens \(([\d.]+) MiB\) from SSD in ([\d.]+) s", t)]
     print("   %s: %d written, %.0f MiB, %.2f s each (sum %.0f s); %d read back, %.0f MiB, %.2f s each (sum %.0f s)" % (f, len(w), st.mean(mb) if mb else 0, st.mean(w) if w else 0, sum(w), len(r), st.mean(a for a, b in r) if r else 0, st.mean(b for a, b in r) if r else 0, sum(b for a, b in r)))
+PY
+    python3 - $D <<'PY'
+import re, sys
+t = open(sys.argv[1] + "/d.log", errors="ignore").read(); v = [(float(a), int(b)) for a, b in re.findall(r"prompt eval time = *([\d.]+) ms / *(\d+) tokens", t)]; w = [(float(a), int(b)) for a, b in re.findall(r"  eval time = *([\d.]+) ms / *(\d+) tokens", t)]
+for lo, hi in ((0, 4), (5, 255), (256, 1023), (1024, 4095), (4096, 1 << 30)):
+    x = [p for p in v if lo <= p[1] <= hi]
+    if x: print("   answering side, prompts with %d .. %d tokens to read: %d, %d tokens in all, %.0f s in all, %.2f s each" % (lo, min(hi, 262144), len(x), sum(b for a, b in x), sum(a for a, b in x) / 1e3, sum(a for a, b in x) / 1e3 / len(x)))
+    
+if w: print("   answers: %d tokens, %.0f s of all of them together" % (sum(b for a, b in w), sum(a for a, b in w) / 1e3))
+for k in ("erased invalidated", "forcing full prompt re-processing", "restored context checkpoint", "written straight", "from SSD", "failed to load context"): print("   %s: %d" % (k, t.count(k)))
 PY
     grep -h "TRACE" $D/d.log $D/p.log | grep -v busiest | tail -n 6 | cut -c1-230; grep -h "graph\|prompt eval\|eval time" $D/d.log | tail -n 3 | cut -c1-160; done ;;
 pdS)
