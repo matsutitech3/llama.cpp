@@ -767,3 +767,11 @@ faster (uniform 17 / 14 against 9 / 8 tok/s), but a follow-up on a full window w
 4 + 2 single answering nodes (4 answers at once each): 26.5 57.4 77.7 106.7 85.1 86.0 82.1: best of the split layouts at 8 users (6 single nodes 109.7), worse than 4+2 as a pipeline above. 110 prompts were read by
 nodes that were already full while the readers were busy 44 - 50%: a node now reads itself only when it has nothing else to do. 0.1 - 0.2 GB left on them.
 Open: s014 pdJ, 3 prompts of 9k each read by the answering node: not found in the router's log.
+
+## s016 pdW / pdX, p080 piB - pdL (2026-12-28, 16:35 - 18:33): eight nodes three ways
+Uniform, answers in all at 1 / 2 / 4 / 8 / 16 / 32 / 64 users: 8 single 24.7 50.4 74.8 152.7 152.6 216.4 197.6; 4 + 4 single (router of p080) 28.6 57.1 80.6 130.3 120.0 156.2 145.7; 6+2 28.4 57.6 71.8 94.5 108.3
+117.4 116.4 (4+2, six nodes: 115.8 115.5 at 32 / 64: the two answering nodes limit both). New prompt, median: 6+2 4.4 7.1 9.8 21.8 30.4 82.0 275.9 s; 8 single 12.5 14.6 13.3 13.3 23.7 30.1 78.1. One full window:
+6+2 111 s (4 nodes 152, one node 544 - 634), second turn 2.1 s. Very mixed: 6+2 37.0 61.7 91.4 96.2 105.8 96.1 117.8.
+Stalls: 8 single, very mixed at 16 / 32 users and 4 + 4 single, very mixed at 16: requests of 7 - 14 minutes at 0.3 - 1.4 tok/s; these nodes end with 0.00 - 0.2 GB left. Those points say nothing about the layout.
+p081 pdK / pdL: at most 3 answers at once, 0.7 GB free at the start, MALLOC_ARENA_MAX=2, memory and major page faults of every node each 20 s.
+4+4 crashed on the first hand-over (GGML_ASSERT(nread <= state_size): a stage that reads only later parts compared them with the size of the first file): fixed, s017.
