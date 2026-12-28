@@ -1731,6 +1731,12 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
     std::vector<std::mt19937> dflash2_rng;
     std::vector<int64_t>      dflash2_seed;
 
+    // LLAMA_DRAFT_LOG=1: one line per round on stderr (time since the previous round, probabilities) and one with the accepted
+    // count; 2: also cut every round to a random number of drafts, to measure the time per round length
+    const int draft_log = [] { const char * e = getenv("LLAMA_DRAFT_LOG"); return e ? atoi(e) : 0; }();
+    int64_t      t_round = 0;
+    std::mt19937 log_rng{42};
+
     common_speculative_impl_draft_dflash2(const common_params_speculative & params, uint32_t n_seq)
         : common_speculative_impl_draft_dflash(params, n_seq, COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2)
     {
@@ -1829,6 +1835,7 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
             const auto & cost = dflash2_round_cost();
             double p_all = 1.0, n_exp = 1.0, best = cost.empty() ? 0.0 : 1.0 / cost[0];
             size_t n_best = 0;
+            std::vector<float> log_p;
 
             int32_t predecessor = 0;
             for (int32_t i = 1; i < n_block_tokens; ++i) {
@@ -1838,7 +1845,7 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
 
                 predecessor = (int32_t) std::distance(scores,
                         std::max_element(scores, scores + top_k));
-                if (params.p_min > 0.0f || sample || !cost.empty()) {
+                if (params.p_min > 0.0f || sample || !cost.empty() || draft_log > 0) {
                     // softmax(scores / temp) at the argmax, i.e. 1 / sum(exp((s_k - s_max) / temp))
                     probs.resize(top_k);
                     float sum = 0.0f;
@@ -1879,6 +1886,9 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
                 }
                 result.push_back((llama_token) row[predecessor]);
 
+                if (draft_log > 0) {
+                    log_p.push_back(probs[predecessor]);
+                }
                 if (!cost.empty()) {
                     p_all *= probs[predecessor];
                     n_exp += p_all;
@@ -1888,6 +1898,18 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
                         n_best = result.size();
                     }
                 }
+            }
+            if (draft_log > 0) {
+                const int64_t t = ggml_time_us();
+                if (draft_log > 1) {
+                    result.resize(std::min<size_t>(result.size(), log_rng() % (params.n_max + 1)));
+                }
+                fprintf(stderr, "DRAFTLOG %.1f %zu", t_round ? (t - t_round) / 1000.0 : 0.0, result.size());
+                for (const float x : log_p) {
+                    fprintf(stderr, " %.3f", x);
+                }
+                fprintf(stderr, "\n");
+                t_round = t;
             }
             if (!cost.empty() && result.size() > n_best) {
                 result.resize(n_best);
@@ -1902,6 +1924,12 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
                     dp.result_q->clear();
                 }
             }
+        }
+    }
+
+    void accept(llama_seq_id /*seq_id*/, uint16_t n_accepted, bool /*is_other*/) override {
+        if (draft_log > 0) {
+            fprintf(stderr, "DRAFTACC %d\n", (int) n_accepted);
         }
     }
 };
