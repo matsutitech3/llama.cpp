@@ -2243,6 +2243,18 @@ qwK)
   for d in 0 8192; do for T in 1 2 3 4; do [ $d = 8192 ] && [ $T -gt 2 ] && continue; echo "== passes of $T at depth $d"
     GGML_OP_PROF=40 GGML_OP_PROF_SKIP=6 timeout -s KILL 400 $BENCH -p $T -n 0 -d $d -r 40 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 44 | cut -c1-150 | sed 's/^/   /'; done; done
   echo "== one token as decode"; GGML_OP_PROF=40 GGML_OP_PROF_SKIP=6 timeout -s KILL 400 $BENCH -p 0 -n 40 -r 1 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 44 | cut -c1-150 | sed 's/^/   /' ;;
+pdT)
+  # Where the time goes in the running load tests: raw results so far, and seconds spent in hand-overs, SSD writes and reads on the answering side and in saves on the pipeline (logs in $HOME/pd-*)       ~1 min
+  for D in $(find $HOME -maxdepth 1 -name 'pd-[0-9]*' -mmin -8); do [ -s $D/router.log ] || continue; echo "== $(basename $D) now $(date +%T)"; grep -h "ready:" $D/router.log | cut -c1-200; [ -s $D/j ] && sed 's/^/J /' $D/j
+    python3 - $D <<'PY'
+import re, sys, statistics as st
+D = sys.argv[1]; P = [[float(x) for x in m] for m in re.findall(r"prompt of (\d+) tokens through P: waited ([\d.]+) s, read ([\d.]+), saved ([\d.]+), moved [\d.]+, waited for D ([\d.]+), loaded ([\d.]+)", open(D + "/router.log").read())]
+if P: print("   %d prompts through P, %d tokens each; median / mean: waited for P %.1f / %.1f, read %.2f / %.2f, saved %.2f / %.2f, waited for D %.2f / %.2f, loaded %.2f / %.2f s" % ((len(P), st.mean(p[0] for p in P)) + tuple(f(p[k] for p in P) for k in (1, 2, 3, 4, 5) for f in (st.median, st.mean))))
+for f in ("d.log", "p.log"):
+    t = open(D + "/" + f, errors="ignore").read(); w = [float(x) for x in re.findall(r"straight to SSD, ([\d.]+) s", t)]; mb = [float(x) for x in re.findall(r"tokens \(([\d.]+) MiB\) written straight", t)]; r = [(float(a), float(b)) for a, b in re.findall(r"restored \d+ tokens \(([\d.]+) MiB\) from SSD in ([\d.]+) s", t)]
+    print("   %s: %d written, %.0f MiB, %.2f s each (sum %.0f s); %d read back, %.0f MiB, %.2f s each (sum %.0f s)" % (f, len(w), st.mean(mb) if mb else 0, st.mean(w) if w else 0, sum(w), len(r), st.mean(a for a, b in r) if r else 0, st.mean(b for a, b in r) if r else 0, sum(b for a, b in r)))
+PY
+    grep -h "TRACE" $D/d.log $D/p.log | grep -v busiest | tail -n 6 | cut -c1-230; grep -h "graph\|prompt eval\|eval time" $D/d.log | tail -n 3 | cut -c1-160; done ;;
 pdS)
   # p077 and s013 (the load tests with the SSD cache switched off by mistake): end these eight jobs of this loop, by number and name, so that the corrected ones get the nodes; then the raw files once more   ~1 min
   for j in 560936 560937 560938 560939 560801 560802 560803 560804; do l=$(squeue -h -j $j -u $USER -o "%i %j %T" 2>/dev/null); case "$l" in "$j pipe-verify "*|"$j sync-verify "*) echo "   ending $l"; scancel $j ;; *) echo "   $j: gone (${l:-not in the queue})" ;; esac; done; sleep 5
