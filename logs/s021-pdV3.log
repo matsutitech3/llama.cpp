@@ -1,0 +1,43 @@
+== node fx05.cloud.r-ccs.riken.jp part pdV3 commit 5ebfa21f7 pdV3: also the full row cache with the smaller window
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 277G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1233817 s ago)
+== stage: untimed load took 43 s
+   server on fx05, clients on fx06
+== rows 64
+   start: small 0.001 GB (87)  1 - 64 MB 0.321 GB (79)  64 MB - 1 GB 0.688 GB (4)  over 1 GB 24.585 GB (3)  file 0.002 GB (50)  stack 0.000 GB (1)  heap 0.121 GB (2)   available 0.52 GB
+== rows 64, very mixed, 8 users: 27 requests in 337 s, 0 failed
+   work: prompts 246 .. 17842 tokens (median 2420), new tokens 41932, answers 59 .. 1884, 13711 tokens; code 11, prose 8, edit 8; 15 follow-up turns
+   RESULT rows 64 | level 3 | users 8 | prompt 124 tok/s | answers 40.7 tok/s (while requests were waiting 44.5) | 4.81 requests/min
+   first token: median 51.3 s, 95% 152.9; prompts under 1k new tokens 51.4 / 152.9 (18), longer 51.3 / 153.2; each answer: median 46.2 tok/s, slowest 5% 16.6; pauses between tokens: 99% 0.32 s, longest 0.8
+   longest: 17842 tokens of prompt, first token after 46.2 s, 843 tokens of answer at 23.9 tok/s
+   after 8 users: small 0.001 GB (101)  1 - 64 MB 0.315 GB (91)  64 MB - 1 GB 0.875 GB (6)  over 1 GB 24.585 GB (3)  file 0.001 GB (100)  stack 0.000 GB (1)  heap 0.133 GB (2)   available 0.22 GB
+== rows 16
+   start: small 0.001 GB (87)  1 - 64 MB 0.308 GB (80)  64 MB - 1 GB 0.654 GB (3)  over 1 GB 24.585 GB (3)  file 0.001 GB (50)  stack 0.000 GB (1)  heap 0.119 GB (2)   available 0.70 GB
+== rows 16, very mixed, 8 users: 27 requests in 342 s, 0 failed
+   work: prompts 246 .. 17842 tokens (median 2420), new tokens 41932, answers 59 .. 1884, 13711 tokens; code 11, prose 8, edit 8; 15 follow-up turns
+   RESULT rows 16 | level 3 | users 8 | prompt 123 tok/s | answers 40.1 tok/s (while requests were waiting 43.6) | 4.73 requests/min
+   first token: median 52.3 s, 95% 153.8; prompts under 1k new tokens 52.2 / 153.8 (18), longer 52.5 / 154.4; each answer: median 45.6 tok/s, slowest 5% 16.5; pauses between tokens: 99% 0.33 s, longest 1.2
+   longest: 17842 tokens of prompt, first token after 47.4 s, 843 tokens of answer at 23.5 tok/s
+   after 8 users: small 0.001 GB (101)  1 - 64 MB 0.317 GB (92)  64 MB - 1 GB 0.781 GB (5)  over 1 GB 24.585 GB (3)  file 0.001 GB (100)  stack 0.000 GB (1)  heap 0.143 GB (2)   available 0.51 GB
+== rows 256, window 249k
+   start: small 0.001 GB (88)  1 - 64 MB 0.375 GB (78)  64 MB - 1 GB 0.687 GB (4)  over 1 GB 24.274 GB (3)  file 0.002 GB (50)  stack 0.000 GB (1)  heap 0.123 GB (2)   available 0.91 GB
+== rows 256, window 249k, very mixed, 8 users: 27 requests in 338 s, 0 failed
+   work: prompts 246 .. 17842 tokens (median 2420), new tokens 41932, answers 59 .. 1884, 13711 tokens; code 11, prose 8, edit 8; 15 follow-up turns
+   RESULT rows 256, window 249k | level 3 | users 8 | prompt 124 tok/s | answers 40.6 tok/s (while requests were waiting 44.4) | 4.80 requests/min
+   first token: median 51.5 s, 95% 152.4; prompts under 1k new tokens 51.5 / 152.4 (18), longer 52.0 / 152.4; each answer: median 45.6 tok/s, slowest 5% 16.7; pauses between tokens: 99% 0.32 s, longest 1.0
+   longest: 17842 tokens of prompt, first token after 46.6 s, 843 tokens of answer at 23.8 tok/s
+   after 8 users: small 0.001 GB (101)  1 - 64 MB 0.304 GB (91)  64 MB - 1 GB 1.053 GB (6)  over 1 GB 24.274 GB (3)  file 0.001 GB (100)  stack 0.000 GB (1)  heap 0.141 GB (2)   available 0.43 GB
+== rows 64, window 249k
+   start: small 0.001 GB (87)  1 - 64 MB 0.381 GB (79)  64 MB - 1 GB 0.679 GB (4)  over 1 GB 24.274 GB (3)  file 0.002 GB (50)  stack 0.000 GB (1)  heap 0.116 GB (2)   available 0.93 GB
+== rows 64, window 249k, very mixed, 8 users: 27 requests in 339 s, 0 failed
+   work: prompts 246 .. 17842 tokens (median 2420), new tokens 41932, answers 59 .. 1884, 13711 tokens; code 11, prose 8, edit 8; 15 follow-up turns
+   RESULT rows 64, window 249k | level 3 | users 8 | prompt 124 tok/s | answers 40.5 tok/s (while requests were waiting 44.2) | 4.78 requests/min
+   first token: median 51.7 s, 95% 153.6; prompts under 1k new tokens 51.7 / 153.8 (18), longer 51.9 / 153.6; each answer: median 45.0 tok/s, slowest 5% 16.5; pauses between tokens: 99% 0.32 s, longest 0.8
+   longest: 17842 tokens of prompt, first token after 46.5 s, 843 tokens of answer at 23.7 tok/s
+   after 8 users: small 0.001 GB (101)  1 - 64 MB 0.313 GB (91)  64 MB - 1 GB 0.868 GB (6)  over 1 GB 24.274 GB (3)  file 0.002 GB (100)  stack 0.000 GB (1)  heap 0.129 GB (2)   available 0.62 GB
+== done
