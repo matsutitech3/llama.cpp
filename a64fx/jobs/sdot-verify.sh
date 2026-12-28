@@ -2705,6 +2705,23 @@ PY
   up plain && timeout -s KILL 900 python3 $D/ask.py $U $D/ref.json "no drafts"; down; R=""; [ -s $D/ref.json ] && R=$D/ref.json
   for n in 3 7 15; do up d$n -md $DG --spec-type draft-dflash2 --spec-draft-n-max $n && timeout -s KILL 900 python3 $D/ask.py $U $D/d$n.json "drafts of up to $n" $R; down; done
   rm -rf $D ;;
+inA)
+  # Inkling 2 Mini (looped MoE: 6 layers, 12 layers three times, 6 layers; 26.4B; asked for by the user on 12-29), first runs on one node, ggml-org's IQ4_NL file: does it load and answer, perplexity, memory for its
+  # contexts, prefill and decode by depth, op profile (which of its ops have no kernel of ours)                                                                                             ~40 min
+  MI=$HOME/models/inkling2-mini/Inkling-2-Mini-IQ4_NL.gguf; [ -s $MI ] || { echo "no $MI"; exit 0; }
+  D=$HOME/ina-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md 2>/dev/null | head -c 60000 > $D/t.txt; R="-t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100"; export GGML_SDOT_NUMA_MOVE=1
+  echo "== an answer"; timeout -s KILL 600 $B/bin/llama-completion -m $MI $R -fa on -c 4096 -n 200 --temp 0 --jinja -p "Explain in three sentences why memory bandwidth limits token generation on CPUs." -st 2> $D/e | tail -c 1800 | sed 's/^/   | /'
+  grep -E "eval time|error|failed|assert|buffer size|print_info: (arch|n_layer|n_embd |n_head |n_expert|n_ctx_train|file type|file size|n_swa)" $D/e | sort -u | cut -c1-170
+  echo "== perplexity, 8 x 512 tokens"; t0=$SECONDS; timeout -s KILL 900 $B/bin/llama-perplexity -m $MI $R -fa on -f $D/t.txt -c 512 --chunks 8 2>&1 | grep -E "Final estimate|error" | cut -c1-120; echo "   $((SECONDS - t0)) s"
+  bn() { local lab=$1 x=$2; shift 2; timeout -s KILL 900 $B/bin/llama-bench -m $x -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -b 1024 -ub 1024 "$@" -o jsonl 2> $D/e | python3 -c "
+import sys, json
+for l in sys.stdin:
+    if l.startswith('{'):
+        j = json.loads(l); print('   $lab: prompt %d, generated %d, depth %d: %.2f tok/s (+- %.2f)' % (j['n_prompt'], j['n_gen'], j['n_depth'], j['avg_ts'], j['stddev_ts']))" | grep . || { echo "   $lab: failed"; tail -4 $D/e | cut -c1-200; }; }
+  echo "== speed"; bn IQ4_NL $MI -p 512,4096 -n 0 -r 2; bn IQ4_NL $MI -p 0 -n 64 -r 3; for d in 4096 16384; do bn IQ4_NL $MI -p 0 -n 64 -d $d -r 1; done
+  echo "== op profile"; for a in "-p 2048 -n 0" "-p 0 -n 64"; do GGML_OP_PROF=2 timeout -s KILL 600 $B/bin/llama-bench -m $MI -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -b 1024 -ub 1024 $a -r 1 2>&1 | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c&&j<=32;j++) if(L[j]!="") print "   " substr(L[j],1,150)}'; done
+  echo "== contexts: buffers and GB left"; for c in 32768 131072 262144; do timeout -s KILL 300 $B/bin/llama-completion -m $MI $R -fa on -lm mlock -c $c -n 8 --temp 0 -p "The" -st > /dev/null 2> $D/e & P=$!; m=99; while kill -0 $P 2>/dev/null; do m=$(awk -v m=$m '/MemAvailable/{x = $2 / 1048576; print x < m ? x : m}' /proc/meminfo); sleep 0.5; done; wait $P; echo "   -c $c: exit $?, lowest $m GB available; $(grep -E "KV buffer|RS buffer|compute buffer" $D/e | sed 's/^.*CPU //; s/ size//' | tr -s ' ' | paste -sd';' - | cut -c1-200)"; done
+  rm -rf $D ;;
 mgA)
   # Muse Glimmer 1.5 30B (dense, 52 layers, Meta's INT4 weights as q4_K), first runs on one node: the weights as Q4_G64 with the 4-bit codes
   # copied (q4k-to-g64, once; statistics), perplexity of both files, prefill and decode of both, op profile, an answer            ~35 min
