@@ -1890,7 +1890,8 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
                     log_p.push_back(probs[predecessor]);
                 }
                 if (!cost.empty()) {
-                    p_all *= probs[predecessor];
+                    // the selector is overconfident: 0.85 is right 64% of the time, 0.75 53%, 0.55 36% (Muse Glimmer 1.5, 1147 rounds)
+                    p_all *= (double) probs[predecessor] * probs[predecessor];
                     n_exp += p_all;
                     const double rate = n_exp / cost[std::min(result.size(), cost.size() - 1)];
                     if (rate > best) {
