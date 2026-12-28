@@ -1,4 +1,4 @@
-time    2026-12-28 11:09:27
+time    2026-12-28 11:15:34
 host    login2
 head    bef01e4
 pipe    ab4039e
@@ -12,7 +12,7 @@ queue:
     561048     fx700          pipe-verify PD       0:00  2026-12-28T14:02:36 (Priority)
     561047     fx700          pipe-verify PD       0:00  2026-12-28T13:55:00 (Priority)
     561046     fx700          pipe-verify PD       0:00  2026-12-28T12:25:56 (Resources)
-    561045     fx700          pipe-verify  R      13:31  2026-12-28T10:55:56 fx[06-12]
+    561045     fx700          pipe-verify  R      19:38  2026-12-28T10:55:56 fx[06-12]
 booked job 551660
 booked job 551811
 booked job 551914
