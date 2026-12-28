@@ -139,6 +139,11 @@ int main(int argc, char ** argv) {
     run("A1: compiler barriers", [&] { kern_a<2, 12, 1>(wq, ws, x, res, nb, 12); });
     run("A2: float step by stages", [&] { kern_a<2, 12, 2>(wq, ws, x, res, nb, 12); });
     run("A3: products before the SDOTs", [&] { kern_a<2, 12, 3>(wq, ws, x, res, nb, 12); });
+    // token groups of 11 / 10 / 8 as an expert has them, and the results on the stack as in sdot.cpp (q200: there the same kernel makes half of its speed here)
+    if (!chk) {
+        run("A with 11 tokens", [&] { kern_a<2, 11, 0>(wq, ws, x, res, nb, 11); }, 12.0 / 11); run("A with 10 tokens", [&] { kern_a<2, 10, 0>(wq, ws, x, res, nb, 10); }, 1.2); run("A with 8 tokens", [&] { kern_a<2, 8, 0>(wq, ws, x, res, nb, 8); }, 1.5);
+        run("A, results on the stack", [&] { alignas(256) float r[24 * 16]; memset(r, 0, sizeof(r)); kern_a<2, 12, 0>(wq, ws, x, r, nb, 12); memcpy(res, r, sizeof(r)); });
+    }
     auto half = [&](auto k) { alignas(256) float r2[12 * 16]; for (int g = 0; g < 2; g++) { memcpy(r2, res + g * 12 * 16, sizeof(r2)); k(x + g * 6 * 64, r2); memcpy(res + g * 12 * 16, r2, sizeof(r2)); } };
     run("B: 2 x 6 tokens, both sums", [&] { half([&](const uint8_t * xp, float * r) { kern_b<2, 6>(wq, ws, xp, r, nb, 12); }); });
     run("C: unpacked panel", [&] { kern_c<2, 12, 0>(w8, sf, x, res, nb, 12); });
