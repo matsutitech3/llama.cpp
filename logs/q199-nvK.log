@@ -1,0 +1,50 @@
+== node fx10.cloud.r-ccs.riken.jp part nvK commit 367c930e9 queue q199: nvK
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx10-root xfs, free 331G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:47:12 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_15:29:01 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1204268 s ago)
+== stage: untimed load took 48 s
+A                                            rel 0.0e+00
+A1: compiler barriers                        rel 0.0e+00
+A2: float step by stages                     rel 8.0e-08
+A3: products before the SDOTs                rel 0.0e+00
+B: 2 x 6 tokens, both sums                   rel 2.8e-07
+C: unpacked panel                            rel 8.0e-08
+C + unpacking for 5 groups                   rel 5.1e-07
+== 8 blocks
+A                                             207.0 ns per 32-block, 118.7 GOPS, x 48:  5.70 TOPS
+A1: compiler barriers                         249.9 ns per 32-block,  98.3 GOPS, x 48:  4.72 TOPS
+A2: float step by stages                      227.9 ns per 32-block, 107.8 GOPS, x 48:  5.18 TOPS
+A3: products before the SDOTs                 252.7 ns per 32-block,  97.3 GOPS, x 48:  4.67 TOPS
+B: 2 x 6 tokens, both sums                    219.0 ns per 32-block, 112.2 GOPS, x 48:  5.39 TOPS
+C: unpacked panel                             158.9 ns per 32-block, 154.7 GOPS, x 48:  7.43 TOPS
+C + unpacking for 5 groups                    161.6 ns per 32-block, 152.0 GOPS, x 48:  7.30 TOPS
+== 36 blocks
+A                                             202.0 ns per 32-block, 121.6 GOPS, x 48:  5.84 TOPS
+A1: compiler barriers                         235.0 ns per 32-block, 104.6 GOPS, x 48:  5.02 TOPS
+A2: float step by stages                      213.1 ns per 32-block, 115.3 GOPS, x 48:  5.54 TOPS
+A3: products before the SDOTs                 255.6 ns per 32-block,  96.1 GOPS, x 48:  4.62 TOPS
+B: 2 x 6 tokens, both sums                    214.2 ns per 32-block, 114.7 GOPS, x 48:  5.51 TOPS
+C: unpacked panel                             165.5 ns per 32-block, 148.5 GOPS, x 48:  7.13 TOPS
+C + unpacking for 5 groups                    171.7 ns per 32-block, 143.1 GOPS, x 48:  6.87 TOPS
+== 72 blocks
+A                                             208.5 ns per 32-block, 117.9 GOPS, x 48:  5.66 TOPS
+A1: compiler barriers                         238.6 ns per 32-block, 103.0 GOPS, x 48:  4.94 TOPS
+A2: float step by stages                      222.8 ns per 32-block, 110.3 GOPS, x 48:  5.29 TOPS
+A3: products before the SDOTs                 257.4 ns per 32-block,  95.5 GOPS, x 48:  4.58 TOPS
+B: 2 x 6 tokens, both sums                    231.5 ns per 32-block, 106.1 GOPS, x 48:  5.09 TOPS
+C: unpacked panel                             164.3 ns per 32-block, 149.6 GOPS, x 48:  7.18 TOPS
+C + unpacking for 5 groups                    169.6 ns per 32-block, 144.9 GOPS, x 48:  6.96 TOPS
+== all 48 cores at once, 72 blocks
+A                                             208.1 ns per 32-block, 118.1 GOPS, x 48:  5.67 TOPS
+A1: compiler barriers                         238.8 ns per 32-block, 102.9 GOPS, x 48:  4.94 TOPS
+A2: float step by stages                      257.4 ns per 32-block,  95.5 GOPS, x 48:  4.58 TOPS
+A3: products before the SDOTs                 267.8 ns per 32-block,  91.8 GOPS, x 48:  4.40 TOPS
+B: 2 x 6 tokens, both sums                    232.2 ns per 32-block, 105.8 GOPS, x 48:  5.08 TOPS
+C: unpacked panel                             163.9 ns per 32-block, 150.0 GOPS, x 48:  7.20 TOPS
+C + unpacking for 5 groups                    169.2 ns per 32-block, 145.2 GOPS, x 48:  6.97 TOPS
+Traceback (most recent call last):
+  File "<stdin>", line 3, in <module>
+ModuleNotFoundError: No module named 'numpy'
+== done
