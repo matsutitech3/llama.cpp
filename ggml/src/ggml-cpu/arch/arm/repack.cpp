@@ -373,6 +373,62 @@ void ggml_quantize_mat_q8_0_4x8(const float * GGML_RESTRICT x, void * GGML_RESTR
 #endif
 }
 
+// Same result as the generic version: d from the signed value of largest magnitude, round to nearest even.
+void ggml_quantize_mat_q8_K_4x8(const float * GGML_RESTRICT x, void * GGML_RESTRICT vy, int64_t k) {
+    assert(QK_K == 256);
+    assert(k % QK_K == 0);
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    const int64_t nb = k / QK_K;
+    block_q8_Kx4 * GGML_RESTRICT y = (block_q8_Kx4 *) vy;
+
+    for (int64_t i = 0; i < nb; i++) {
+        for (int r = 0; r < 4; r++) {
+            const float * src = x + r * k + i * QK_K;
+            float32x4_t vmin[4], vmax[4];
+            for (int l = 0; l < 4; l++) {
+                vmin[l] = vmax[l] = vld1q_f32(src + 4 * l);
+            }
+            for (int j = 16; j < QK_K; j += 16) {
+                for (int l = 0; l < 4; l++) {
+                    const float32x4_t v = vld1q_f32(src + j + 4 * l);
+                    vmin[l] = vminq_f32(vmin[l], v);
+                    vmax[l] = vmaxq_f32(vmax[l], v);
+                }
+            }
+            const float hi = vmaxvq_f32(vmaxq_f32(vmaxq_f32(vmax[0], vmax[1]), vmaxq_f32(vmax[2], vmax[3])));
+            const float lo = vminvq_f32(vminq_f32(vminq_f32(vmin[0], vmin[1]), vminq_f32(vmin[2], vmin[3])));
+            float max = hi > -lo ? hi : lo;
+            if (hi == -lo) { // the first of the two decides the sign
+                for (int j = 0; j < QK_K; j++) {
+                    if (src[j] == hi || src[j] == lo) {
+                        max = src[j];
+                        break;
+                    }
+                }
+            }
+            const float iscale = max != 0.0f ? -127.f / max : 0.0f;
+            y[i].d[r] = max != 0.0f ? 1 / iscale : 0.0f;
+
+            const float32x4_t vs = vdupq_n_f32(iscale);
+            for (int j = 0; j < QK_K; j += 16) {
+                const int32x4_t q0 = vcvtnq_s32_f32(vmulq_f32(vld1q_f32(src + j),      vs));
+                const int32x4_t q1 = vcvtnq_s32_f32(vmulq_f32(vld1q_f32(src + j + 4),  vs));
+                const int32x4_t q2 = vcvtnq_s32_f32(vmulq_f32(vld1q_f32(src + j + 8),  vs));
+                const int32x4_t q3 = vcvtnq_s32_f32(vmulq_f32(vld1q_f32(src + j + 12), vs));
+                const int8x8_t  b0 = vmovn_s16(vcombine_s16(vmovn_s32(q0), vmovn_s32(q1)));
+                const int8x8_t  b1 = vmovn_s16(vcombine_s16(vmovn_s32(q2), vmovn_s32(q3)));
+                vst1_s8(y[i].qs + j * 4 + r * 8,      b0);
+                vst1_s8(y[i].qs + j * 4 + r * 8 + 32, b1);
+                // 16 sums per row, stored as 4 groups of 4 (64 elements each)
+                y[i].bsums[(j >> 6) * 16 + r * 4 + ((j >> 4) & 3)] = vaddlvq_s8(vcombine_s8(b0, b1));
+            }
+        }
+    }
+#else
+    ggml_quantize_mat_q8_K_4x8_generic(x, vy, k);
+#endif
+}
+
 void ggml_gemv_q4_0_4x4_q8_0(int n, float * GGML_RESTRICT s, size_t bs, const void * GGML_RESTRICT vx, const void * GGML_RESTRICT vy, int nr, int nc) {
     const int qk = QK8_0;
     const int nb = n / qk;

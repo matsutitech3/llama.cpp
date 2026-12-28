@@ -4619,9 +4619,21 @@ static size_t ggml_repack_slice_bytes() {
     return v;
 }
 
+// Split the activation quantization of small batches by blocks over all threads (GGML_REPACK_SPLIT_QUANT=0: off).
+static bool ggml_repack_split_quant() {
+    static const bool v = []() {
+        const char * e = getenv("GGML_REPACK_SPLIT_QUANT");
+        return !(e && e[0] == '0');
+    }();
+    return v;
+}
+
 // true if the leftover columns of an ne11-column src1 take the padded-gemm path
 static inline bool ggml_repack_use_tail_gemm(int64_t ne11, int64_t ne12) {
     const int64_t tail = ne11 % 4;
+    if (ne12 == 1 && ne11 > 4 && ne11 <= 32 && tail > 0 && ggml_repack_split_quant() && ggml_repack_slice_bytes() > 0) {
+        return true; // with weight slices the extra gemm finds its weights in the cache, a gemv would read them again
+    }
     return ne12 == 1 && ne11 < 8 && tail >= ggml_repack_tail_min();
 }
 
@@ -4801,33 +4813,48 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
             char * data_ptr  = (char *) src1->data + i12 * nb12;
             char * wdata_ptr = wdata + i12 * nbw2;
 
-            for (int64_t i11 = ith * 4; i11 < ne11 - ne11 % 4; i11 += nth * 4) {
-                ggml_quantize_mat_t<INTER_SIZE, PARAM_TYPE>((float *) (data_ptr + i11 * nb11),
-                                                            (void *) (wdata_ptr + i11 * nbw1), 4, ne10);
+            const int64_t i11_processed = ne11 - ne11 % 4;
+
+            // whole groups of 4 columns per thread as long as every thread gets one, the rest is split by blocks below,
+            // so that small batches (draft checks of 4..8 tokens) do not wait for a single thread
+            const int64_t n_grp   = i11_processed / 4;
+            const int64_t n_whole = ggml_repack_split_quant() ? n_grp - n_grp % nth : n_grp;
+            for (int64_t g = ith; g < n_whole; g += nth) {
+                ggml_quantize_mat_t<INTER_SIZE, PARAM_TYPE>((float *) (data_ptr + g * 4 * nb11),
+                                                            (void *) (wdata_ptr + g * 4 * nbw1), 4, ne10);
             }
 
-            const int64_t i11_processed = ne11 - ne11 % 4;
-            if (ggml_repack_use_tail_gemm(ne11, ne12)) {
-                // leftover columns -> one 4-column interleaved group, missing columns zero; blocks split across threads
-                constexpr int64_t qk  = PARAM_TYPE == GGML_TYPE_Q8_K ? QK_K : QK8_0;
+            constexpr int64_t qk = PARAM_TYPE == GGML_TYPE_Q8_K ? QK_K : QK8_0;
+            const int64_t nblk = ne10 / qk;
+            const int64_t b0   = nblk * ith / nth;
+            const int64_t b1   = nblk * (ith + 1) / nth;
+
+            // columns [c0, c0 + nc) -> one interleaved group, missing columns zero, blocks [b0, b1) only
+            auto quant_group = [&](int64_t c0, int64_t nc) {
                 constexpr int64_t CHK = 1024; // elements per scratch slice (multiple of qk)
-                const int64_t tail = ne11 - i11_processed;
-                const int64_t nblk = ne10 / qk;
-                const int64_t b0   = nblk * ith / nth;
-                const int64_t b1   = nblk * (ith + 1) / nth;
                 float scratch[4 * CHK];
                 for (int64_t b = b0; b < b1;) {
                     const int64_t nbc = MIN(b1 - b, CHK / qk);
                     const int64_t len = nbc * qk;
                     for (int64_t r = 0; r < 4; r++) {
-                        if (r < tail) {
-                            memcpy(scratch + r * len, (const float *) (data_ptr + (i11_processed + r) * nb11) + b * qk, len * sizeof(float));
+                        if (r < nc) {
+                            memcpy(scratch + r * len, (const float *) (data_ptr + (c0 + r) * nb11) + b * qk, len * sizeof(float));
                         } else {
                             memset(scratch + r * len, 0, len * sizeof(float));
                         }
                     }
-                    ggml_quantize_mat_t<INTER_SIZE, PARAM_TYPE>(scratch, (void *) (wdata_ptr + i11_processed * nbw1 + b * 4 * ggml_type_size(PARAM_TYPE)), 4, len);
+                    ggml_quantize_mat_t<INTER_SIZE, PARAM_TYPE>(scratch, (void *) (wdata_ptr + c0 * nbw1 + b * 4 * ggml_type_size(PARAM_TYPE)), 4, len);
                     b += nbc;
+                }
+            };
+            for (int64_t g = n_whole; g < n_grp; g++) {
+                quant_group(g * 4, 4);
+            }
+            if (ggml_repack_use_tail_gemm(ne11, ne12)) {
+                quant_group(i11_processed, ne11 - i11_processed);
+            } else if (ggml_repack_split_quant()) {
+                for (int64_t i11 = i11_processed; i11 < ne11 && b1 > b0; i11++) {
+                    from_float((float *) (data_ptr + i11 * nb11) + b0 * qk, (void *) (wdata_ptr + i11 * nbw1 + b0 * ggml_type_size(PARAM_TYPE)), (b1 - b0) * qk);
                 }
             } else {
                 for (int64_t i11 = i11_processed + ith; i11 < ne11; i11 += nth) {
