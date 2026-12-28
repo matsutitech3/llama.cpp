@@ -5047,6 +5047,78 @@ void ggml_gemm_q5_K_8x4_q8_K(int                        n,
     ggml_gemm_q5_K_8x4_q8_K_generic(n, s, bs, vx, vy, nr, nc);
 }
 
+#if defined(__aarch64__) && defined(__ARM_NEON) && defined(__ARM_FEATURE_MATMUL_INT8)
+// GGML_Q4K_UNIT=0 turns the unit scale path off
+static bool q4_Kx8_unit_on() {
+    static const bool v = [] { const char * e = getenv("GGML_Q4K_UNIT"); return !(e && e[0] == '0'); }();
+    return v;
+}
+
+// Weights with one scale per super-block (e.g. INT4 QAT checkpoints with per-256 scales stored as q4_K) have all
+// 6-bit sub-block scales equal to 1. True if that holds for all 64 scales of the block.
+static inline bool q4_Kx8_unit_scales(const uint8_t * scales) {
+    const uint32x4_t one = vdupq_n_u32(0x01010101);
+    // words 0 and 2 of every 3 hold the scales, word 2 also has min bits in the high nibbles
+    static const uint32_t m0[4] = { 0xffffffff, 0, 0x0f0f0f0f, 0xffffffff };
+    static const uint32_t m1[4] = { 0, 0x0f0f0f0f, 0xffffffff, 0 };
+    static const uint32_t m2[4] = { 0x0f0f0f0f, 0xffffffff, 0, 0x0f0f0f0f };
+    const uint32x4_t      m[3]  = { vld1q_u32(m0), vld1q_u32(m1), vld1q_u32(m2) };
+    uint32x4_t diff = vdupq_n_u32(0);
+    for (int i = 0; i < 6; i++) {
+        const uint32x4_t v = vreinterpretq_u32_u8(vld1q_u8(scales + 16 * i));
+        diff = vorrq_u32(diff, vandq_u32(veorq_u32(v, one), m[i % 3]));
+    }
+    return vmaxvq_u32(diff) == 0;
+}
+
+// Integer part of one super-block of the 8x8 gemm for blocks with unit scales: no per sub-block scaling.
+// Same acc / bias_acc as the general loop.
+static inline void gemm_q4_Kx8_unit(const block_q4_Kx8 & q4, const block_q8_Kx4 & q8, const int16_t bsums[4][8],
+                                    int32x4_t acc[8], int32x4_t bias_acc[8]) {
+    const uint8x16_t m4b = vdupq_n_u8(0x0f);
+    for (int cp = 0; cp < 4; cp++) {
+        // low and high nibbles in separate chains, so that the loads and not the smmla latency set the pace
+        int32x4_t lo01 = vdupq_n_s32(0), hi01 = lo01, lo23 = lo01, hi23 = lo01;
+        for (int sb = 0; sb < QK_K / 64; sb++) {
+            const uint8_t * w = q4.qs + sb * QK_K + 16 * cp;
+            const int8_t *  a = q8.qs + sb * 256;
+            for (int i = 0; i < 4; i++) {
+                const uint8x16_t v  = vld1q_u8(w + 64 * i);
+                const int8x16_t  lo = vreinterpretq_s8_u8(vandq_u8(v, m4b));
+                const int8x16_t  hi = vreinterpretq_s8_u8(vshrq_n_u8(v, 4));
+                lo01 = vmmlaq_s32(lo01, lo, vld1q_s8(a + 32 * i));
+                lo23 = vmmlaq_s32(lo23, lo, vld1q_s8(a + 32 * i + 16));
+                hi01 = vmmlaq_s32(hi01, hi, vld1q_s8(a + 32 * i + 128));
+                hi23 = vmmlaq_s32(hi23, hi, vld1q_s8(a + 32 * i + 144));
+            }
+        }
+        acc[cp]     = vaddq_s32(lo01, hi01);
+        acc[cp + 4] = vaddq_s32(lo23, hi23);
+    }
+    for (int sb = 0; sb < QK_K / 64; sb++) {
+        const int16x8_t bs = vld1q_s16(bsums[sb]);
+        int16x8_t mins[2];
+        for (int i = 0; i < 2; i++) {
+            uint32_t sm[3];
+            memcpy(sm, q4.scales + sb * 24 + i * 12, 12);
+            const uint32_t lo = sm[1] & 0x3f3f3f3f;
+            const uint32_t hi = ((sm[2] >> 4) & 0x0f0f0f0f) | (((sm[1] >> 6) & 0x03030303) << 4);
+            mins[i] = vreinterpretq_s16_u16(vmovl_u8(vcreate_u8((uint64_t) lo | ((uint64_t) hi << 32))));
+        }
+#define Q4K_BIAS_ROW(r)                                                                                      \
+        bias_acc[2 * r]     = vmlal_laneq_s16(bias_acc[2 * r], vget_low_s16(mins[0]), bs, 2 * r);            \
+        bias_acc[2 * r]     = vmlal_laneq_s16(bias_acc[2 * r], vget_low_s16(mins[1]), bs, 2 * r + 1);        \
+        bias_acc[2 * r + 1] = vmlal_high_laneq_s16(bias_acc[2 * r + 1], mins[0], bs, 2 * r);                 \
+        bias_acc[2 * r + 1] = vmlal_high_laneq_s16(bias_acc[2 * r + 1], mins[1], bs, 2 * r + 1);
+        Q4K_BIAS_ROW(0)
+        Q4K_BIAS_ROW(1)
+        Q4K_BIAS_ROW(2)
+        Q4K_BIAS_ROW(3)
+#undef Q4K_BIAS_ROW
+    }
+}
+#endif
+
 void ggml_gemm_q4_K_8x8_q8_K(int                        n,
                              float * GGML_RESTRICT      s,
                              size_t                     bs,
@@ -5416,7 +5488,12 @@ void ggml_gemm_q4_K_8x8_q8_K(int                        n,
                     bias_acc[i] = vdupq_n_s32(0);
                 }
 
-                for (int sb = 0; sb < QK_K / 64; sb++) {
+                const bool unit = q4_Kx8_unit_on() && q4_Kx8_unit_scales(q4_ptr[b].scales);
+                if (unit) {
+                    gemm_q4_Kx8_unit(q4_ptr[b], q8_ptr[b], bsums_arr, acc, bias_acc);
+                }
+
+                for (int sb = 0; !unit && sb < QK_K / 64; sb++) {
                     // Need scales for the low and high nibbles
                     // 2 * 12 = 24 bytes per subblock, 4 sbs -> 4 * 24 = 96 bytes total
                     int8_t    q4sb_scales[2][8];
