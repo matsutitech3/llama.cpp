@@ -1,0 +1,117 @@
+== node fx00.cloud.r-ccs.riken.jp part nvK commit 73db21f8e queue q202: nvK
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 269G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1357494 s ago)
+== stage: untimed load took 46 s
+A                                            rel 0.0e+00
+A1: compiler barriers                        rel 0.0e+00
+A2: float step by stages                     rel 8.0e-08
+A3: products before the SDOTs                rel 0.0e+00
+B: 2 x 6 tokens, both sums                   rel 2.8e-07
+C: unpacked panel                            rel 8.0e-08
+C + unpacking for 5 groups                   rel 5.1e-07
+== 8 blocks
+A                                             206.3 ns per 32-block, 119.2 GOPS, x 48:  5.72 TOPS
+A1: compiler barriers                         233.7 ns per 32-block, 105.2 GOPS, x 48:  5.05 TOPS
+A2: float step by stages                      215.3 ns per 32-block, 114.2 GOPS, x 48:  5.48 TOPS
+A3: products before the SDOTs                 254.1 ns per 32-block,  96.7 GOPS, x 48:  4.64 TOPS
+A with 11 tokens                              196.5 ns per 32-block, 125.1 GOPS, x 48:  6.00 TOPS
+A with 10 tokens                              206.2 ns per 32-block, 119.2 GOPS, x 48:  5.72 TOPS
+A with 8 tokens                               199.4 ns per 32-block, 123.2 GOPS, x 48:  5.92 TOPS
+A, results on the stack                       209.7 ns per 32-block, 117.2 GOPS, x 48:  5.63 TOPS
+B: 2 x 6 tokens, both sums                    217.9 ns per 32-block, 112.8 GOPS, x 48:  5.41 TOPS
+C: unpacked panel                             163.4 ns per 32-block, 150.4 GOPS, x 48:  7.22 TOPS
+C + unpacking for 5 groups                    164.2 ns per 32-block, 149.7 GOPS, x 48:  7.18 TOPS
+== 36 blocks
+A                                             207.6 ns per 32-block, 118.4 GOPS, x 48:  5.68 TOPS
+A1: compiler barriers                         236.1 ns per 32-block, 104.1 GOPS, x 48:  5.00 TOPS
+A2: float step by stages                      216.7 ns per 32-block, 113.4 GOPS, x 48:  5.44 TOPS
+A3: products before the SDOTs                 249.0 ns per 32-block,  98.7 GOPS, x 48:  4.74 TOPS
+A with 11 tokens                              192.4 ns per 32-block, 127.7 GOPS, x 48:  6.13 TOPS
+A with 10 tokens                              201.1 ns per 32-block, 122.2 GOPS, x 48:  5.87 TOPS
+A with 8 tokens                               198.1 ns per 32-block, 124.0 GOPS, x 48:  5.95 TOPS
+A, results on the stack                       203.6 ns per 32-block, 120.7 GOPS, x 48:  5.79 TOPS
+B: 2 x 6 tokens, both sums                    209.8 ns per 32-block, 117.1 GOPS, x 48:  5.62 TOPS
+C: unpacked panel                             168.4 ns per 32-block, 145.9 GOPS, x 48:  7.00 TOPS
+C + unpacking for 5 groups                    176.4 ns per 32-block, 139.3 GOPS, x 48:  6.69 TOPS
+== 72 blocks
+A                                             208.4 ns per 32-block, 117.9 GOPS, x 48:  5.66 TOPS
+A1: compiler barriers                         236.7 ns per 32-block, 103.8 GOPS, x 48:  4.98 TOPS
+A2: float step by stages                      223.8 ns per 32-block, 109.8 GOPS, x 48:  5.27 TOPS
+A3: products before the SDOTs                 259.1 ns per 32-block,  94.9 GOPS, x 48:  4.55 TOPS
+A with 11 tokens                              198.6 ns per 32-block, 123.7 GOPS, x 48:  5.94 TOPS
+A with 10 tokens                              204.4 ns per 32-block, 120.3 GOPS, x 48:  5.77 TOPS
+A with 8 tokens                               204.3 ns per 32-block, 120.3 GOPS, x 48:  5.77 TOPS
+A, results on the stack                       209.9 ns per 32-block, 117.1 GOPS, x 48:  5.62 TOPS
+B: 2 x 6 tokens, both sums                    231.7 ns per 32-block, 106.0 GOPS, x 48:  5.09 TOPS
+C: unpacked panel                             167.1 ns per 32-block, 147.1 GOPS, x 48:  7.06 TOPS
+C + unpacking for 5 groups                    172.4 ns per 32-block, 142.5 GOPS, x 48:  6.84 TOPS
+== all 48 cores at once, 72 blocks
+A                                             207.8 ns per 32-block, 118.2 GOPS, x 48:  5.68 TOPS
+A1: compiler barriers                         238.6 ns per 32-block, 103.0 GOPS, x 48:  4.94 TOPS
+A2: float step by stages                      222.4 ns per 32-block, 110.5 GOPS, x 48:  5.31 TOPS
+A3: products before the SDOTs                 264.3 ns per 32-block,  93.0 GOPS, x 48:  4.46 TOPS
+A with 11 tokens                              197.8 ns per 32-block, 124.2 GOPS, x 48:  5.96 TOPS
+A with 10 tokens                              203.0 ns per 32-block, 121.1 GOPS, x 48:  5.81 TOPS
+A with 8 tokens                               204.2 ns per 32-block, 120.4 GOPS, x 48:  5.78 TOPS
+A, results on the stack                       209.6 ns per 32-block, 117.2 GOPS, x 48:  5.63 TOPS
+B: 2 x 6 tokens, both sums                    231.5 ns per 32-block, 106.2 GOPS, x 48:  5.10 TOPS
+C: unpacked panel                             164.3 ns per 32-block, 149.6 GOPS, x 48:  7.18 TOPS
+C + unpacking for 5 groups                    169.2 ns per 32-block, 145.2 GOPS, x 48:  6.97 TOPS
+== the library's kernels
+iq4_nl tokens 12 pf 0 mode 0:  167.8 GOPS, x 48  8.06 TOPS
+iq4_nl tokens 12 pf 0 mode 1:  167.2 GOPS, x 48  8.03 TOPS
+iq4_nl tokens 12 pf 0 mode 2:  140.9 GOPS, x 48  6.76 TOPS
+iq4_nl tokens 12 pf 0 mode 3:  163.9 GOPS, x 48  7.87 TOPS
+iq4_nl tokens 12 pf 4 mode 0:  164.4 GOPS, x 48  7.89 TOPS
+iq4_nl tokens 12 pf 4 mode 1:  163.9 GOPS, x 48  7.87 TOPS
+iq4_nl tokens 12 pf 4 mode 2:  140.8 GOPS, x 48  6.76 TOPS
+iq4_nl tokens 12 pf 4 mode 3:  160.9 GOPS, x 48  7.73 TOPS
+iq4_nl tokens 11 pf 0 mode 0:  123.3 GOPS, x 48  5.92 TOPS
+iq4_nl tokens 11 pf 0 mode 1:  123.2 GOPS, x 48  5.91 TOPS
+iq4_nl tokens 11 pf 0 mode 2:  107.2 GOPS, x 48  5.15 TOPS
+iq4_nl tokens 11 pf 0 mode 3:  121.1 GOPS, x 48  5.81 TOPS
+iq4_nl tokens 11 pf 4 mode 0:  122.6 GOPS, x 48  5.88 TOPS
+iq4_nl tokens 11 pf 4 mode 1:  122.4 GOPS, x 48  5.87 TOPS
+iq4_nl tokens 11 pf 4 mode 2:  108.0 GOPS, x 48  5.18 TOPS
+iq4_nl tokens 11 pf 4 mode 3:  120.6 GOPS, x 48  5.79 TOPS
+iq4_nl tokens 10 pf 0 mode 0:  182.8 GOPS, x 48  8.78 TOPS
+iq4_nl tokens 10 pf 0 mode 1:  182.2 GOPS, x 48  8.74 TOPS
+iq4_nl tokens 10 pf 0 mode 2:  146.6 GOPS, x 48  7.04 TOPS
+iq4_nl tokens 10 pf 0 mode 3:  176.1 GOPS, x 48  8.45 TOPS
+iq4_nl tokens 10 pf 4 mode 0:  177.7 GOPS, x 48  8.53 TOPS
+iq4_nl tokens 10 pf 4 mode 1:  177.4 GOPS, x 48  8.51 TOPS
+iq4_nl tokens 10 pf 4 mode 2:  146.3 GOPS, x 48  7.02 TOPS
+iq4_nl tokens 10 pf 4 mode 3:  172.9 GOPS, x 48  8.30 TOPS
+nvfp4  tokens 12 pf 0 mode 0:   58.4 GOPS, x 48  2.80 TOPS
+nvfp4  tokens 12 pf 0 mode 1:   58.3 GOPS, x 48  2.80 TOPS
+nvfp4  tokens 12 pf 0 mode 2:   54.9 GOPS, x 48  2.64 TOPS
+nvfp4  tokens 12 pf 0 mode 3:   57.8 GOPS, x 48  2.77 TOPS
+nvfp4  tokens 12 pf 4 mode 0:   56.7 GOPS, x 48  2.72 TOPS
+nvfp4  tokens 12 pf 4 mode 1:   56.6 GOPS, x 48  2.72 TOPS
+nvfp4  tokens 12 pf 4 mode 2:   53.7 GOPS, x 48  2.58 TOPS
+nvfp4  tokens 12 pf 4 mode 3:   56.0 GOPS, x 48  2.69 TOPS
+nvfp4  tokens 11 pf 0 mode 0:   60.1 GOPS, x 48  2.88 TOPS
+nvfp4  tokens 11 pf 0 mode 1:   60.0 GOPS, x 48  2.88 TOPS
+nvfp4  tokens 11 pf 0 mode 2:   56.3 GOPS, x 48  2.70 TOPS
+nvfp4  tokens 11 pf 0 mode 3:   59.4 GOPS, x 48  2.85 TOPS
+nvfp4  tokens 11 pf 4 mode 0:   59.5 GOPS, x 48  2.86 TOPS
+nvfp4  tokens 11 pf 4 mode 1:   59.4 GOPS, x 48  2.85 TOPS
+nvfp4  tokens 11 pf 4 mode 2:   56.1 GOPS, x 48  2.69 TOPS
+nvfp4  tokens 11 pf 4 mode 3:   58.9 GOPS, x 48  2.83 TOPS
+nvfp4  tokens 10 pf 0 mode 0:   81.5 GOPS, x 48  3.91 TOPS
+nvfp4  tokens 10 pf 0 mode 1:   81.2 GOPS, x 48  3.90 TOPS
+nvfp4  tokens 10 pf 0 mode 2:   74.4 GOPS, x 48  3.57 TOPS
+nvfp4  tokens 10 pf 0 mode 3:   79.9 GOPS, x 48  3.83 TOPS
+nvfp4  tokens 10 pf 4 mode 0:   80.1 GOPS, x 48  3.85 TOPS
+nvfp4  tokens 10 pf 4 mode 1:   80.0 GOPS, x 48  3.84 TOPS
+nvfp4  tokens 10 pf 4 mode 2:   73.9 GOPS, x 48  3.54 TOPS
+nvfp4  tokens 10 pf 4 mode 3:   78.9 GOPS, x 48  3.79 TOPS
+Traceback (most recent call last):
+  File "<stdin>", line 3, in <module>
+ModuleNotFoundError: No module named 'numpy'
+== done
