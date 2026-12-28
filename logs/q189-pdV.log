@@ -1,0 +1,28 @@
+== node fx02.cloud.r-ccs.riken.jp part pdV commit 32b84e954 q189: steady answers on two nodes, undisturbed and disturbed (pd-decod
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx02-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_20:48:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_09:18:29 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-1ac-770a8b080-6b247bc5-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1093391 s ago)
+== stage: untimed load took 43 s
+   build ab4039e17, hosts fx02
+   1 node, batches of 64: 5 conversations of 8192 tokens read in 107 s
+   RESULT 1 node, batches of 64 | at once  1 | 88.3 tok/s in all, 88.3 each | ms per token: median 11.4, 90% 16.7, 99% 21.6, longest 23
+   RESULT 1 node, batches of 64 | at once  2 | 94.5 tok/s in all, 47.3 each | ms per token: median 21.0, 90% 22.9, 99% 28.2, longest 37
+   RESULT 1 node, batches of 64 | at once  4 | 113.9 tok/s in all, 28.5 each | ms per token: median 34.9, 90% 36.5, 99% 40.7, longest 48
+   RESULT 1 node, batches of 64 | at once  5 | 103.4 tok/s in all, 20.7 each | ms per token: median 48.0, 90% 51.9, 99% 56.9, longest 65
+   RESULT 1 node, batches of 64 | at once  4 | 113.7 tok/s in all, 28.4 each | ms per token: median 35.0, 90% 37.5, 99% 41.0, longest 47
+   RESULT 1 node, batches of 64 | at once  4 + restore | 106.8 tok/s in all, 26.7 each | ms per token: median 34.9, 90% 38.3, 99% 170.1, longest 238; 4 times, 0.17 s each
+   RESULT 1 node, batches of 64 | at once  4 + save | 106.8 tok/s in all, 26.7 each | ms per token: median 34.8, 90% 36.2, 99% 166.9, longest 245; 4 times, 0.18 s each
+   RESULT 1 node, batches of 64 | at once  4 + read | 35.6 tok/s in all, 8.9 each | ms per token: median 151.4, 90% 193.7, 99% 210.1, longest 229; 2 times, 13.80 s each
+/var/spool/slurm/d/job561189/slurm_script: line 2255: stop_srun: command not found
+Traceback (most recent call last):
+  File "a64fx/tools/pd-decode.py", line 18, in <module>
+    t = time.time(); v = [fill(s) for s in range(max(max(KS), KD))]; print("   %s: %d conversations of %d tokens read in %.0f s" % (LAB, len(v), NC, time.time() - t), flush=True)
+  File "a64fx/tools/pd-decode.py", line 18, in <listcomp>
+    t = time.time(); v = [fill(s) for s in range(max(max(KS), KD))]; print("   %s: %d conversations of %d tokens read in %.0f s" % (LAB, len(v), NC, time.time() - t), flush=True)
+  File "a64fx/tools/pd-decode.py", line 17, in fill
+    def fill(s): return json.load(post("/completion", {"prompt": PR[s], "n_predict": 1, "id_slot": s, "cache_prompt": True}))["timings"]["prompt_per_second"]
+IndexError: list index out of range
+/var/spool/slurm/d/job561189/slurm_script: line 2255: stop_srun: command not found
+== done
