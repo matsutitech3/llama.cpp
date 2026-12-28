@@ -476,13 +476,13 @@ static void compute(const struct ggml_compute_params * params, struct ggml_tenso
 // Here a unit is 16 queries x up to 3 heads of one key head = 48 vector lanes, and the keys go by in chunks of 32: f16 -> f32 once per unit, scores as K (broadcast) x Q^T,
 // mask and bins of the 16 queries transposed once for all heads, the bias by gathers, online softmax per lane, O^T += V (broadcast) x P. GGML_SDOT_FA_BIAS=0: off
 namespace rba {
-constexpr int KC = 32, NVM = 3, JB = 8;
+constexpr int KC = 32, NVM = 3, JB = 8, RD = 48;   // RD: most rows (tokens x heads of a key head) of a decode unit
 static bool on() { static const bool v = !(getenv("GGML_SDOT_FA_BIAS") && atoi(getenv("GGML_SDOT_FA_BIAS")) == 0); return v; }
 static bool ok(const ggml_tensor * dst) {
     const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * m = dst->src[3], * b = dst->src[6], * ix = dst->src[7];
     if (!on() || !q || !k || !v || !m || !b || !ix || dst->src[5]) return false;
     if (q->type != GGML_TYPE_F32 || k->type != GGML_TYPE_F16 || v->type != GGML_TYPE_F16 || m->type != GGML_TYPE_F16 || b->type != GGML_TYPE_F32 || ix->type != GGML_TYPE_I32) return false;
-    if (q->ne[3] != 1 || k->ne[3] != 1 || v->ne[3] != 1 || q->ne[1] < 4) return false;
+    if (q->ne[3] != 1 || k->ne[3] != 1 || v->ne[3] != 1 || (q->ne[1] < 4 && q->ne[1] * q->ne[2] / k->ne[2] > RD)) return false;
     if (k->ne[0] % 16 || v->ne[0] % 16 || k->ne[0] > 1024 || v->ne[0] > 1024 || k->ne[0] != q->ne[0] || k->ne[2] != v->ne[2] || k->ne[1] != v->ne[1] || q->ne[2] % k->ne[2]) return false;
     if (q->nb[0] != 4 || k->nb[0] != 2 || v->nb[0] != 2 || dst->nb[0] != 4 || q->nb[1] % 4 || q->nb[1] > (1u << 26) || m->ne[2] != 1) return false;
     if (b->ne[0] * b->ne[1] * b->ne[2] > INT32_MAX) return false;
@@ -493,7 +493,14 @@ static size_t scratch(const ggml_tensor * dst) {
     const size_t DK = dst->src[1]->ne[0], DV = dst->src[2]->ne[0];
     return align256(4 * (DK * 48)) + align256(4 * (DV * 48)) + align256(4 * (KC * 48)) + align256(4 * KC * DK) + align256(4 * KC * DV) + 2 * align256(4 * KC * 16) + 1024;
 }
-static size_t wsize(const ggml_tensor * dst, int nth) { return 256 + (size_t) nth * scratch(dst); }
+// decode, 1 - 3 tokens: units of one key head and a slice of the keys; a partial result of each ([DV] sum, maximum, weight sum per row), joined after a barrier
+static int64_t dec_ns(const ggml_tensor * dst, int nth) { const int64_t Hk = dst->src[1]->ne[2], NK = dst->src[1]->ne[1]; return std::max<int64_t>(1, std::min<int64_t>((nth + Hk - 1) / Hk, (NK + 15) / 16)); }
+static size_t dec_part(const ggml_tensor * dst) { return align256(4 * (dst->src[0]->ne[1] * dst->src[0]->ne[2] / dst->src[1]->ne[2]) * (dst->src[2]->ne[0] + 16)); }
+static size_t dec_scratch(const ggml_tensor * dst) { return align256(4 * RD * dst->src[1]->ne[0]); }
+static size_t wsize(const ggml_tensor * dst, int nth) {
+    if (dst->src[0]->ne[1] < 4) return 512 + (size_t) nth * dec_scratch(dst) + (size_t) (dec_ns(dst, nth) * dst->src[1]->ne[2]) * dec_part(dst);
+    return 256 + (size_t) nth * scratch(dst);
+}
 
 static inline void tr16(v_s32 (& a)[16]) {   // 16 x 16 words
     v_s32 b[16];
@@ -584,7 +591,100 @@ template <int NV> static void unit(const ggml_tensor * dst, int64_t h0, int64_t 
         for (int64_t d = 0; d < DV; d++) svst1_scatter_s32index_f32(pq, out + d, oi, svmul_f32_x(p, svld1_f32(p, OT + d * L + 16 * g), f));
     }
 }
+static inline v_f32 ld16(const uint16_t * x) { const svbool_t p = svptrue_b32(); return svcvt_f32_f16_x(p, svreinterpret_f16_u32(svld1uh_u32(p, x))); }
+// S[r][16] = Q[r] . K[j], G rows, 16 keys (kn of them there)
+template <int G> static inline void dec_qk(const float * Q, const char * kb, size_t nbk, int kn, int64_t DK, float * S) {
+    const svbool_t p = svptrue_b32(); v_f32 h[G][4];
+    UNR for (int k4 = 0; k4 < 4; k4++) {
+        v_f32 a[G][4]; const uint16_t * kr[4];
+        UNR for (int j = 0; j < 4; j++) kr[j] = (const uint16_t *) (kb + (size_t) std::min(4 * k4 + j, kn - 1) * nbk);
+        UNR for (int g = 0; g < G; g++) UNR for (int j = 0; j < 4; j++) a[g][j] = svdup_n_f32(0.0f);
+        for (int64_t d = 0; d < DK; d += 16) {
+            v_f32 q[G]; UNR for (int g = 0; g < G; g++) q[g] = svld1_f32(p, Q + g * DK + d);
+            UNR for (int j = 0; j < 4; j++) { const v_f32 k = ld16(kr[j] + d); UNR for (int g = 0; g < G; g++) a[g][j] = svmla_f32_x(p, a[g][j], q[g], k); }
+        }
+        UNR for (int g = 0; g < G; g++) {
+            const v_f32 x = svadd_f32_x(p, svuzp1_f32(a[g][0], a[g][1]), svuzp2_f32(a[g][0], a[g][1])), y = svadd_f32_x(p, svuzp1_f32(a[g][2], a[g][3]), svuzp2_f32(a[g][2], a[g][3]));
+            h[g][k4] = svadd_f32_x(p, svuzp1_f32(x, y), svuzp2_f32(x, y));
+        }
+    }
+    UNR for (int g = 0; g < G; g++) {
+        const v_f32 x = svadd_f32_x(p, svuzp1_f32(h[g][0], h[g][1]), svuzp2_f32(h[g][0], h[g][1])), y = svadd_f32_x(p, svuzp1_f32(h[g][2], h[g][3]), svuzp2_f32(h[g][2], h[g][3]));
+        svst1_f32(p, S + 16 * g, svadd_f32_x(p, svuzp1_f32(x, y), svuzp2_f32(x, y)));
+    }
+}
+// O[r] += sum over the keys of P[r][j] * V[j], C vectors of columns
+template <int G, int C> static inline void dec_pv(const float * P, const char * vb, size_t nbv, int kn, int64_t DV, float * O) {
+    const svbool_t p = svptrue_b32(); v_f32 o[G][C];
+    UNR for (int g = 0; g < G; g++) UNR for (int c = 0; c < C; c++) o[g][c] = svld1_f32(p, O + g * DV + 16 * c);
+    for (int j = 0; j < kn; j++) {
+        const uint16_t * vr = (const uint16_t *) (vb + (size_t) j * nbv); v_f32 w[G]; UNR for (int g = 0; g < G; g++) w[g] = svdup_n_f32(P[16 * g + j]);
+        UNR for (int c = 0; c < C; c++) { const v_f32 x = ld16(vr + 16 * c); UNR for (int g = 0; g < G; g++) o[g][c] = svmla_f32_x(p, o[g][c], x, w[g]); }
+    }
+    UNR for (int g = 0; g < G; g++) UNR for (int c = 0; c < C; c++) svst1_f32(p, O + g * DV + 16 * c, o[g][c]);
+}
+template <int G> static void dec_rows(const ggml_tensor * dst, int64_t hk, int64_t j0, int kn, int r0, int HG, const float * Q, float * O, float * M, float * L) {
+    const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * m = dst->src[3], * bi = dst->src[6], * ix = dst->src[7];
+    const int64_t DK = k->ne[0], DV = v->ne[0]; (void) q;
+    const svbool_t p = svptrue_b32(), pk = svwhilelt_b32_s32(0, kn); alignas(256) float S[16 * G];
+    dec_qk<G>(Q + r0 * DK, (const char *) k->data + j0 * k->nb[1] + hk * k->nb[2], k->nb[1], kn, DK, S);
+    for (int g = 0; g < G; g++) {
+        const int r = r0 + g, t = r / HG; const int64_t h = hk * HG + r % HG; const v_f32 ninf = svdup_n_f32(-INFINITY);
+        const v_s32 b = svld1_s32(pk, (const int32_t *) ((const char *) ix->data + t * ix->nb[1]) + j0);
+        const v_f32 mk = svcvt_f32_f16_x(p, svreinterpret_f16_u32(svld1uh_u32(pk, (const uint16_t *) ((const char *) m->data + t * m->nb[1]) + j0)));
+        const v_f32 bv = svld1_gather_s32index_f32(pk, (const float *) ((const char *) bi->data + t * bi->nb[2] + h * bi->nb[1]), b);
+        const v_f32 s = svsel_f32(pk, svadd_f32_x(p, svadd_f32_x(p, svld1_f32(p, S + 16 * g), bv), mk), ninf);
+        const float mx = svmaxv_f32(p, s);
+        if (mx == -INFINITY) { svst1_f32(p, S + 16 * g, svdup_n_f32(0.0f)); continue; }
+        if (mx > M[r]) {
+            const float f = M[r] == -INFINITY ? 0.0f : expf(M[r] - mx);
+            for (int64_t d = 0; d < DV; d += 16) svst1_f32(p, O + r * DV + d, svmul_n_f32_x(p, svld1_f32(p, O + r * DV + d), f));
+            L[r] *= f; M[r] = mx;
+        }
+        const svbool_t live = svcmpgt_n_f32(p, s, -INFINITY); const v_f32 e = svsel_f32(live, ggml_v_expf(p, svsub_n_f32_x(p, svsel_f32(live, s, svdup_n_f32(M[r])), M[r])), svdup_n_f32(0.0f));
+        svst1_f32(p, S + 16 * g, e); L[r] += svaddv_f32(p, e);
+    }
+    const char * vb = (const char *) v->data + j0 * v->nb[1] + hk * v->nb[2]; int64_t d = 0;
+    for (; d + 128 <= DV; d += 128) dec_pv<G, 8>(S, vb + 2 * d, v->nb[1], kn, DV, O + r0 * DV + d);
+    for (; d < DV; d += 16) dec_pv<G, 1>(S, vb + 2 * d, v->nb[1], kn, DV, O + r0 * DV + d);
+}
+static void compute_dec(const ggml_compute_params * params, ggml_tensor * dst) {
+    const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * m = dst->src[3], * sk = dst->src[4];
+    const int ith = params->ith, nth = params->nth; const int64_t Hk = k->ne[2], HG = q->ne[2] / Hk, N = q->ne[1], DK = k->ne[0], DV = v->ne[0], NK = k->ne[1], ns = dec_ns(dst, nth); const int R = (int) (HG * N);
+    char * w = (char *) (((uintptr_t) params->wdata + 255) & ~(uintptr_t) 255); float * Q = (float *) (w + ith * dec_scratch(dst)); char * parts = w + nth * dec_scratch(dst); const size_t ps = dec_part(dst);
+    float scale; memcpy(&scale, dst->op_params, 4); const svbool_t p = svptrue_b32();
+    // the keys that some token sees: slices of that range (the rest of the cache, and what left a sliding window, is masked)
+    int64_t lo = NK, hi = 0;
+    for (int64_t t = 0; t < N; t++) { const uint16_t * mr = (const uint16_t *) ((const char *) m->data + t * m->nb[1]); int64_t a = 0, b = NK; while (a < lo && mr[a] == 0xFC00) a++; while (b > hi && mr[b - 1] == 0xFC00) b--; lo = std::min(lo, a); hi = std::max(hi, b); }
+    lo &= ~(int64_t) 15; const int64_t nc = hi > lo ? (hi - lo + 15) / 16 : 0;
+    for (int64_t u = ith; u < Hk * ns; u += nth) {
+        const int64_t hk = u / ns, sp = u % ns, c0 = nc * sp / ns, c1 = nc * (sp + 1) / ns;
+        float * O = (float *) (parts + u * ps), * M = O + R * DV, * L = M + R; memset(O, 0, sizeof(float) * R * DV);
+        for (int r = 0; r < R; r++) {
+            const float * qr = (const float *) ((const char *) q->data + (r / HG) * q->nb[1] + (hk * HG + r % HG) * q->nb[2]); M[r] = -INFINITY; L[r] = 0.0f;
+            for (int64_t d = 0; d < DK; d += 16) svst1_f32(p, Q + r * DK + d, svmul_n_f32_x(p, svld1_f32(p, qr + d), scale));
+        }
+        for (int64_t c = c0; c < c1; c++) {
+            const int64_t j = lo + 16 * c; const int kn = (int) std::min<int64_t>(16, hi - j);
+            for (int64_t f = j + 32; f < std::min(hi, j + 48); f++) for (int64_t o = 0; o < 2 * std::max(DK, DV); o += 256) {
+                __builtin_prefetch((const char *) k->data + f * k->nb[1] + hk * k->nb[2] + o, 0, 3); __builtin_prefetch((const char *) v->data + f * v->nb[1] + hk * v->nb[2] + o, 0, 3); }
+            int r = 0;
+            for (; r + 3 <= R; r += 3) dec_rows<3>(dst, hk, j, kn, r, (int) HG, Q, O, M, L);
+            if (R - r == 2) dec_rows<2>(dst, hk, j, kn, r, (int) HG, Q, O, M, L); else if (R - r == 1) dec_rows<1>(dst, hk, j, kn, r, (int) HG, Q, O, M, L);
+        }
+    }
+    ggml_barrier(params->threadpool);
+    for (int64_t i = ith; i < Hk * R; i += nth) {
+        const int64_t hk = i / R, r = i % R, h = hk * HG + r % HG; const float z = sk ? ((const float *) sk->data)[h] : -INFINITY; float mx = z;
+        for (int64_t s = 0; s < ns; s++) mx = std::max(mx, ((const float *) (parts + (hk * ns + s) * ps))[R * DV + r]);
+        float * out = (float *) ((char *) dst->data + (r / HG) * dst->nb[2] + h * dst->nb[1]), sum = z == -INFINITY ? 0.0f : expf(z - mx); float f[256]; GGML_ASSERT(ns <= 256);
+        for (int64_t s = 0; s < ns; s++) { const float * O = (const float *) (parts + (hk * ns + s) * ps); const float M = O[R * DV + r]; f[s] = M == -INFINITY ? 0.0f : expf(M - mx); sum += f[s] * O[R * DV + R + r]; }
+        const float inv = sum > 0 ? 1.0f / sum : 0.0f;
+        for (int64_t d = 0; d < DV; d += 16) { v_f32 a = svdup_n_f32(0.0f); for (int64_t s = 0; s < ns; s++) a = svmla_n_f32_x(p, a, svld1_f32(p, (const float *) (parts + (hk * ns + s) * ps) + r * DV + d), f[s] * inv); svst1_f32(p, out + d, a); }
+    }
+}
 static void compute(const ggml_compute_params * params, ggml_tensor * dst) {
+    if (dst->src[0]->ne[1] < 4) { compute_dec(params, dst); return; }
     const int64_t Hk = dst->src[1]->ne[2], G = dst->src[0]->ne[2] / Hk, NB = (dst->src[0]->ne[1] + 15) / 16, GB = (G + NVM - 1) / NVM, U = Hk * GB * NB;
     if (params->ith == 0) ggml_threadpool_chunk_set(params->threadpool, 0);
     ggml_barrier(params->threadpool);

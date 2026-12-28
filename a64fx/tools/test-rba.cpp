@@ -35,7 +35,8 @@ static int run(int D, int H, int Hk, int N, int NK, int bins, int swa, bool sink
 }
 int main() {
     int bad = 0; const bool quick = getenv("RBA_QUICK");
-    for (int nth : quick ? std::vector<int>{1, 3} : std::vector<int>{1, 4, 48}) for (int N : {4, 16, 33, 64}) for (int NK : {N, N + 37, 300}) for (int s = 0; s < 2; s++) { if (NK < N) continue; bad += run(128, 24, 8, N, NK, 65, s ? 40 : 1 << 20, true, nth, false); bad += run(32, 10, 2, N, NK, 1025, 1 << 20, s, nth, false); }
-    if (getenv("RBA_BENCH")) { run(128, 24, 8, 1024, 1024, 1025, 1 << 20, true, 48, true); run(128, 24, 8, 1024, 2048, 1025, 1 << 20, true, 48, true); run(128, 24, 8, 1024, 2048, 1025, 512, true, 48, true); run(128, 24, 8, 1024, 16384, 1025, 1 << 20, true, 48, true); }
+    for (int nth : quick ? std::vector<int>{1, 3} : std::vector<int>{1, 4, 48}) for (int N : {1, 2, 3, 4, 16, 33}) for (int NK : {N, N + 37, 300}) for (int s = 0; s < 2; s++) { if (NK < N) continue; bad += run(128, 24, 8, N, NK, 65, s ? 40 : 1 << 20, true, nth, false); bad += run(32, 10, 2, N, NK, 1025, 1 << 20, s, nth, false); }
+    if (getenv("RBA_BENCH")) { for (int nk : {256, 2048, 16384, 131072}) run(128, 24, 8, 1, nk, 1025, 1 << 20, true, 48, true);
+        run(128, 24, 8, 1024, 1024, 1025, 1 << 20, true, 48, true); run(128, 24, 8, 1024, 2048, 1025, 1 << 20, true, 48, true); run(128, 24, 8, 1024, 2048, 1025, 512, true, 48, true); run(128, 24, 8, 1024, 16384, 1025, 1 << 20, true, 48, true); }
     printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0;
 }

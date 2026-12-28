@@ -336,7 +336,54 @@ static void ggml_f32_gemm_op(const struct ggml_compute_params * params, struct g
     }
 }
 
+// Small K (<= 64: Inkling 2's position-bias table, K 16, M 1025, 24576 rows, and its rank-64 products): one horizontal sum per output is most of the dot form's
+// work (q192: 0.10 and 0.35 TFLOPS). Here lanes = rows of the weights: src0 transposed in parallel into panels of 32 rows, tiles of 2 vectors x 8 tokens.
+// GGML_F32GEMM_SK=0: off
+template <int TT>
+static inline void sk_tile(const float * P, const float * x, size_t xs, int K, float * d, size_t ds, svbool_t p0, svbool_t p1) {
+    const svbool_t p = svptrue_b32();
+    v_f32 a[TT], b[TT];
+#pragma GCC unroll 8
+    for (int t = 0; t < TT; t++) a[t] = b[t] = svdup_n_f32(0.0f);
+    for (int k = 0; k < K; k++) {
+        const v_f32 w0 = svld1_f32(p, P + 32 * k), w1 = svld1_f32(p, P + 32 * k + 16);
+#pragma GCC unroll 8
+        for (int t = 0; t < TT; t++) { const v_f32 v = svdup_n_f32(x[t * xs + k]); a[t] = svmla_f32_x(p, a[t], w0, v); b[t] = svmla_f32_x(p, b[t], w1, v); }
+    }
+#pragma GCC unroll 8
+    for (int t = 0; t < TT; t++) { svst1_f32(p0, d + t * ds, a[t]); svst1_f32(p1, d + t * ds + 16, b[t]); }
+}
+static bool sk_ok(const ggml_tensor * dst) {
+    static const bool on = !(getenv("GGML_F32GEMM_SK") && atoi(getenv("GGML_F32GEMM_SK")) == 0);
+    const int64_t K = dst->src[0]->ne[0], M = dst->src[0]->ne[1], T = dst->src[1]->ne[1] * dst->src[1]->ne[2] * dst->src[1]->ne[3];
+    return on && K <= 64 && M >= 16 && T >= 64 && K * M * T >= (int64_t) 1 << 22;
+}
+static void sk_compute(const ggml_compute_params * params, ggml_tensor * dst) {
+    const ggml_tensor * a = dst->src[0], * b = dst->src[1];
+    const int64_t K = a->ne[0], M = a->ne[1], T = b->ne[1] * b->ne[2] * b->ne[3], NP = (M + 31) / 32; const int ith = params->ith, nth = params->nth;
+    static std::mutex mu; static std::unordered_map<const void *, std::pair<float *, size_t>> bufs;   // one buffer per pool, grows
+    const auto buf = [&](size_t n) { std::lock_guard<std::mutex> l(mu); auto & e = bufs[params->threadpool];
+        if (e.second < n) { free(e.first); e.first = (float *) aligned_alloc(256, (n * 4 + 255) & ~(size_t) 255); GGML_ASSERT(e.first); e.second = n; } return e.first; };
+    if (ith == 0) buf((size_t) NP * 32 * K);
+    ggml_barrier(params->threadpool);
+    float * P = buf(0);
+    for (int64_t n = NP * ith / nth; n < NP * (ith + 1) / nth; n++) for (int r = 0; r < 32; r++) {
+        const float * w = n * 32 + r < M ? (const float *) ((const char *) a->data + (n * 32 + r) * a->nb[1]) : nullptr;
+        for (int64_t k = 0; k < K; k++) P[(n * K + k) * 32 + r] = w ? w[k] : 0.0f;
+    }
+    ggml_barrier(params->threadpool);
+    const int64_t TB = (T + 7) / 8, t0 = std::min(T, TB * ith / nth * 8), t1 = std::min(T, TB * (ith + 1) / nth * 8);
+    const float * x = (const float *) b->data; float * d = (float *) dst->data;
+    for (int64_t t = t0; t < t1; t += 8) for (int64_t n = 0; n < NP; n++) {
+        const svbool_t p0 = svwhilelt_b32_s64(n * 32, M), p1 = svwhilelt_b32_s64(n * 32 + 16, M);
+        const float * Pn = P + n * K * 32, * xt = x + t * K; float * dt = d + t * M + n * 32; int64_t u = std::min<int64_t>(8, t1 - t);
+        if (u == 8) sk_tile<8>(Pn, xt, K, (int) K, dt, M, p0, p1);
+        else for (int64_t i = 0; i < u; i++) sk_tile<1>(Pn, xt + i * K, K, (int) K, dt + i * M, M, p0, p1);
+    }
+}
+
 void ggml_f32_gemm_compute(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
+    if (sk_ok(dst)) { sk_compute(params, dst); return; }
     static const int mode = getenv("GGML_F32GEMM") ? atoi(getenv("GGML_F32GEMM")) : 1;
     if (mode == 2 && dst->src[0]->ne[1] % 32 == 0 && dst->src[0]->ne[0] <= 65536) { ggml_f32_gemm_op(params, dst); return; }
     const ggml_tensor * a = dst->src[0], * b = dst->src[1];
