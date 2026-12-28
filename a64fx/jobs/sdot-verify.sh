@@ -2768,10 +2768,10 @@ pdG|pdH|pdI|pdJ)
   srun --overlap -N 1 -w $HD --ntasks-per-node=1 $B/state-send recv 18095 $L $HP > $D/recv.log 2>&1 & PR=$!
   up() { for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $1/health)" = 200 ] && return 0; [ $i -gt 20 ] && ! kill -0 $2 2>/dev/null && break; sleep 1; done; echo "   not ready: $1"; return 1; }
   av() { srun --overlap -N 5 -w $ALL --ntasks-per-node=1 awk '/MemAvailable/{printf "%.1f\n", $2/1048576}' /proc/meminfo | sort -n | paste -sd' ' -; }
-  ok=0; for NPD in 12 8 6 4; do
-    srun --overlap -K -N 1 -w $HD --ntasks-per-node=1 -c 48 env $CA $B/bin/llama-server $X -c $W -ub 256 -np $NPD --ctx-checkpoints 1 > $D/d.log 2>&1 & PB=$!
+  ok=0; for NPD in 5 4 3; do   # s012: 4 answers at once give the same total as 8 (161 tok/s), and at 256k every further one costs 70 MB of the last few hundred; batches of 64 save 0.25 GB
+    srun --overlap -K -N 1 -w $HD --ntasks-per-node=1 -c 48 env $CA $B/bin/llama-server $X -c $W -b 64 -ub 64 -np $NPD --threads-http 12 --ctx-checkpoints 1 > $D/d.log 2>&1 & PB=$!
     if up $UD $PB; then curl --noproxy '*' -s -m 120 -H "Authorization: Bearer $PD_KEY" $UD/completion -d '{"prompt":"The","n_predict":40}' > /dev/null; m=$(srun --overlap -N 1 -w $HD --ntasks-per-node=1 awk '/MemAvailable/{printf "%.2f", $2/1048576}' /proc/meminfo)
-      echo "   answering node: context $W, $NPD answers at once, $m GB left"; awk "BEGIN{exit !($m > 0.6)}" && { ok=1; break; }; fi; stop_srun $PB; sleep 3; done
+      echo "   answering node: context $W, $NPD answers at once, $m GB left"; awk "BEGIN{exit !($m > 0.45)}" && { ok=1; break; }; fi; stop_srun $PB; sleep 3; done
   if [ $ok = 1 ] && up $UP $PA; then echo "   GB left on all nodes: $(av)"
     srun --overlap -N 1 -w $HC --ntasks-per-node=1 -c 8 env PD_REMOTE=1 PD_CACHE_GB=$((GB * 9 / 10)) PD_KB=30 python3 $T/pd-router.py 18092 $UP $UD $HD 18095 $L 2> $D/router.log & RR=$!; sleep 5
     srun --overlap -N 1 -w $HC --ntasks-per-node=1 -c 16 env PD_JSON=$D/j timeout -s KILL 5400 python3 $T/pd-load.py 4+1 http://127.0.0.1:18092 $US 8000 512 $W $LV 2>&1 | cut -c1-420
