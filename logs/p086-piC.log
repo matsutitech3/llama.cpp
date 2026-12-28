@@ -1,0 +1,31 @@
+== node fx07.cloud.r-ccs.riken.jp part piC commit 5ebfa21f7 pdV3: also the full row cache with the smaller window
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx07-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_00:55:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1296165 s ago)
+== stage: untimed load took 44 s
+   prompts on fx07,fx08,fx09,fx10 (layers from 10,20,30), answers on fx11,fx12,fx13,fx14, clients on fx15
+   SSD cache: 280 GB on each node
+   answering side: -c 262144 -b 64 -ub 64, 3 answers at once, 0.70 GB left
+   answering side: -c 262144 -b 64 -ub 64, 2 answers at once, 0.64 GB left
+== no server
+==> /home/users/satoshi.matsuoka/pd-2737276/d.log <==
+srun: error: fx11: task 0: Killed
+srun: Terminating StepId=562844.6
+srun: error: fx12: task 1: Killed
+srun: error: fx13: task 2: Killed
+srun: error: fx14: task 3: Killed
+
+==> /home/users/satoshi.matsuoka/pd-2737276/p.log <==
+0: 0.13.969.358 I srv     disk_open: prompt cache: SSD tier opened 0 entries (0 tokens, 0 MiB) from earlier launches; removed 0 interrupted writes, 0 damaged files; 0 files of another model or config 
+0: 0.13.969.408 I pipeline: 0 of 0 cached prompts of earlier launches are whole on all stages
+0: 0.13.985.753 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0: 0.13.985.815 I srv  server_run_i: model loaded
+0: 0.13.986.364 I srv  server_on_li: listening on http://0.0.0.0:18091
+   log:       1 srun: error: fx14: task 3: Killed
+   log:       1 srun: error: fx13: task 2: Killed
+   log:       1 srun: error: fx12: task 1: Killed
+   log:       1 srun: error: fx11: task 0: Killed
+   log:       1 0: slurmstepd: error: *** STEP 562844.6 ON fx11 CANCELLED AT 2026-12-29T01:00:18 ***
+== done
