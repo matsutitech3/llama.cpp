@@ -1856,6 +1856,7 @@ struct ggml_cl_hy_extra_guard {
         e.data_device = mem;
         e.offset      = off;
         e.actual_size = ggml_nbytes(t);
+        e.cpu_extra   = t->extra;
         saved.emplace_back(t, t->extra);
         t->extra = &e;
     }

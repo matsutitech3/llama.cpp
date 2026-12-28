@@ -4619,6 +4619,15 @@ static size_t ggml_repack_slice_bytes() {
     return v;
 }
 
+// GGML_REPACK_SLICE_COLS: largest batch that uses the slices (default 32)
+static int64_t ggml_repack_slice_cols() {
+    static const int64_t v = []() {
+        const char * e = getenv("GGML_REPACK_SLICE_COLS");
+        return (int64_t) (e ? atoi(e) : 32);
+    }();
+    return v;
+}
+
 // Split the activation quantization of small batches by blocks over all threads (GGML_REPACK_SPLIT_QUANT=0: off).
 static bool ggml_repack_split_quant() {
     static const bool v = []() {
@@ -4702,7 +4711,7 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
 
         const size_t src1_col_stride = ggml_row_size(PARAM_TYPE, ne10);
 
-        if (const size_t sb = ggml_repack_slice_bytes(); sb > 0 && src1_end - src1_start > 4 && src1_end - src1_start <= 32) {
+        if (const size_t sb = ggml_repack_slice_bytes(); sb > 0 && src1_end - src1_start > 4 && src1_end - src1_start <= ggml_repack_slice_cols()) {
             const int64_t step = MAX((int64_t) (sb / nb01) / NB_COLS, 1) * NB_COLS;
             if (src0_end - src0_start > step) {
                 for (int64_t c = src0_start; c < src0_end; c += step) {

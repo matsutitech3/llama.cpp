@@ -1,9 +1,14 @@
 #include "../cl-common.h"
 #include "../ops.h"
 
+#include "ggml-cpu.h"
+
+#include <algorithm>
+#include <chrono>
 #include <climits>
 #include <map>
 #include <mutex>
+#include <vector>
 
 static std::string ggml_cl_q2_k_mm_options(const ggml_backend_opencl_context * backend_ctx) {
     const bool x2 = backend_ctx->gpu_family == ADRENO &&
@@ -6523,6 +6528,121 @@ static bool ggml_cl_mm_q4_0_cpul(ggml_backend_opencl_context * backend_ctx, cons
     return true;
 }
 
+// CPU + GPU prefill (GGML_OPENCL_COEX=percent, default 0 = off): the last columns (tokens) of a hybrid dense matmul are
+// computed by the CPU backend from the same repacked weights while the GPU runs the others. Activations and results of the
+// CPU part go through mapped host buffers.
+//   GGML_OPENCL_COEX_MASK=hex   cores of the CPU part (default 0x3ffc0, the 12 prime cores of an X2 Elite Extreme)
+//   GGML_OPENCL_COEX_TRACE=1    times at exit
+struct ggml_cl_coex {
+    struct hbuf {
+        cl_mem   mem  = nullptr;
+        void *   base = nullptr;
+        size_t   size = 0;
+        cl_event busy = nullptr; // last command that reads the buffer
+    };
+    int   pct = 0;
+    int   n_threads = 0;
+    struct ggml_threadpool * pool = nullptr;
+    hbuf  in;
+    hbuf  out[2];
+    int   cur = 0;
+    std::vector<uint8_t> ctx_mem;
+    std::vector<uint8_t> work;
+    bool   trace = false;
+    double t_wait = 0, t_cpu = 0, t_busy = 0;
+    long   n_ops = 0, n_late = 0;
+
+    static ggml_cl_coex & get() {
+        static ggml_cl_coex c;
+        static const bool init = [] {
+            const char * e = getenv("GGML_OPENCL_COEX");
+            c.pct = e ? std::min(std::max(atoi(e), 0), 75) : 0;
+            const char * t = getenv("GGML_OPENCL_COEX_TRACE");
+            c.trace = t && t[0] == '1';
+            if (c.pct > 0 && c.trace) {
+                atexit([] {
+                    fprintf(stderr, "coex: %ld ops, input wait %.1f ms, cpu %.1f ms, buffer wait %.1f ms, GPU still busy when the CPU was done: %ld\n",
+                            c.n_ops, c.t_wait, c.t_cpu, c.t_busy, c.n_late);
+                });
+            }
+            return true;
+        }();
+        (void) init;
+        return c;
+    }
+
+    static double now_ms() {
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    void ensure(ggml_backend_opencl_context * bc, hbuf & b, size_t size) {
+        if (b.busy) {
+            const double t = now_ms();
+            CL_CHECK(clWaitForEvents(1, &b.busy));
+            CL_CHECK(clReleaseEvent(b.busy));
+            b.busy  = nullptr;
+            t_busy += now_ms() - t;
+        }
+        if (b.size >= size) {
+            return;
+        }
+        if (b.mem) {
+            CL_CHECK(clEnqueueUnmapMemObject(bc->queue, b.mem, b.base, 0, NULL, NULL));
+            CL_CHECK(clFinish(bc->queue));
+            CL_CHECK(clReleaseMemObject(b.mem));
+        }
+        cl_int err;
+        CL_CHECK((b.mem = clCreateBuffer(bc->context, CL_MEM_READ_WRITE | CL_MEM_ALLOC_HOST_PTR, size, NULL, &err), err));
+        CL_CHECK((b.base = clEnqueueMapBuffer(bc->queue, b.mem, CL_TRUE, CL_MAP_READ | CL_MAP_WRITE, 0, size, 0, NULL, NULL, &err), err));
+        b.size = size;
+    }
+
+    // number of columns for the CPU, the GPU keeps a multiple of its 32 column tiles
+    int cpu_cols(int M, int N) const {
+        if (pct <= 0 || N < 96 || M < 2048) {
+            return 0;
+        }
+        const int n_gpu = (int) (((int64_t) N * (100 - pct) / 100 + 16) / 32) * 32;
+        return n_gpu >= 32 && n_gpu < N ? N - n_gpu : 0;
+    }
+
+    // dst[Nc][M] = w * a[Nc][K] with the CPU backend
+    void compute(const ggml_tensor * src0, void * cpu_extra, int Nc, void * a_data, void * d_data) {
+        if (!pool) {
+            const char * e = getenv("GGML_OPENCL_COEX_MASK");
+            const uint64_t mask = e ? strtoull(e, nullptr, 16) : 0x3ffc0;
+            ggml_threadpool_params tp = {};
+            for (int i = 0; i < 64; ++i) {
+                tp.cpumask[i] = (mask >> i) & 1;
+                n_threads    += tp.cpumask[i];
+            }
+            tp.n_threads  = n_threads;
+            tp.poll       = 50;
+            tp.strict_cpu = true;
+            pool = ggml_threadpool_new(&tp);
+            GGML_ASSERT(pool);
+        }
+        ctx_mem.resize(ggml_tensor_overhead() * 8 + ggml_graph_overhead_custom(8, false));
+        ggml_init_params ip = { ctx_mem.size(), ctx_mem.data(), true };
+        ggml_context * ctx = ggml_init(ip);
+        ggml_tensor w = *src0;
+        w.extra = cpu_extra;
+        ggml_tensor * a = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, src0->ne[0], Nc);
+        a->data = a_data;
+        ggml_tensor * d = ggml_mul_mat(ctx, &w, a);
+        d->data = d_data;
+        ggml_cgraph * gf = ggml_new_graph_custom(ctx, 8, false);
+        ggml_build_forward_expand(gf, d);
+        ggml_cplan plan = ggml_graph_plan(gf, n_threads, pool);
+        if (work.size() < plan.work_size) {
+            work.resize(plan.work_size);
+        }
+        plan.work_data = work.data();
+        GGML_ASSERT(ggml_graph_compute(gf, &plan) == GGML_STATUS_SUCCESS);
+        ggml_free(ctx);
+    }
+};
+
 // true if every 6-bit sub-block scale of a repacked (q4_K 8x8) tensor is 1. Scans the block headers once per tensor.
 static bool ggml_cl_q4k_unit_scales(const ggml_tensor * t) {
     static std::mutex mtx;
@@ -6554,7 +6674,8 @@ static bool ggml_cl_mm_kq_cpul(ggml_backend_opencl_context * backend_ctx, const 
                                  const ggml_tensor * src1, ggml_tensor * dst) {
     const int K = src0->ne[0];
     const int M = src0->ne[1];
-    const int N = src1->ne[1];
+    const int N_all = src1->ne[1];
+    int N = N_all; // columns for the GPU
     if (src0->ne[2] != 1 || src0->ne[3] != 1 || src1->ne[2] != 1 || src1->ne[3] != 1 ||
         src1->type != GGML_TYPE_F32 || dst->type != GGML_TYPE_F32 || !ggml_is_contiguous(src1)) {
         return false;
@@ -6610,6 +6731,20 @@ static bool ggml_cl_mm_kq_cpul(ggml_backend_opencl_context * backend_ctx, const 
     cl_ulong offset1 = extra1->offset + src1->view_offs;
     cl_ulong offsetd = extrad->offset + dst->view_offs;
 
+    ggml_cl_coex & cx = ggml_cl_coex::get();
+    void * cpu_extra  = src0->extra ? ((ggml_tensor_extra_cl *) src0->extra)->cpu_extra : nullptr;
+    const int Nc      = cpu_extra && !src0->view_src ? cx.cpu_cols(M, N_all) : 0;
+    cl_event ev_in    = nullptr;
+    if (Nc > 0) {
+        N = N_all - Nc;
+        cx.ensure(backend_ctx, cx.in, (size_t) Nc * K * sizeof(float));
+        cx.cur ^= 1;
+        cx.ensure(backend_ctx, cx.out[cx.cur], (size_t) Nc * M * sizeof(float));
+        CL_CHECK(clEnqueueCopyBuffer(backend_ctx->queue, extra1->data_device, cx.in.mem, offset1 + (size_t) N * K * sizeof(float), 0,
+                                     (size_t) Nc * K * sizeof(float), 0, NULL, &ev_in));
+        CL_CHECK(clFlush(backend_ctx->queue));
+    }
+
     cl_context context = backend_ctx->context;
     const int    nb       = K / 32;
     const size_t n_blocks = (size_t) N * nb;
@@ -6648,6 +6783,32 @@ static bool ggml_cl_mm_kq_cpul(ggml_backend_opencl_context * backend_ctx, const 
     size_t d_local[3]  = { 64, 1, 1 };
     size_t d_global[3] = { 64, (size_t) CEIL_DIV(M, 64), (size_t) CEIL_DIV(N, tile) };
     backend_ctx->enqueue_ndrange_kernel(kd, 3, d_global, d_local, dst);
+
+    if (Nc > 0) {
+        cl_event ev_gpu = nullptr;
+        if (cx.trace) {
+            CL_CHECK(clEnqueueMarkerWithWaitList(backend_ctx->queue, 0, NULL, &ev_gpu));
+        }
+        CL_CHECK(clFlush(backend_ctx->queue));
+        const double t0 = ggml_cl_coex::now_ms();
+        CL_CHECK(clWaitForEvents(1, &ev_in));
+        CL_CHECK(clReleaseEvent(ev_in));
+        const double t1 = ggml_cl_coex::now_ms();
+        ggml_cl_coex::hbuf & o = cx.out[cx.cur];
+        cx.compute(src0, cpu_extra, Nc, cx.in.base, o.base);
+        cx.t_wait += t1 - t0;
+        cx.t_cpu  += ggml_cl_coex::now_ms() - t1;
+        cx.n_ops++;
+        if (ev_gpu) {
+            cl_int st = CL_COMPLETE;
+            CL_CHECK(clGetEventInfo(ev_gpu, CL_EVENT_COMMAND_EXECUTION_STATUS, sizeof(st), &st, NULL));
+            cx.n_late += st != CL_COMPLETE;
+            CL_CHECK(clReleaseEvent(ev_gpu));
+        }
+        CL_CHECK(clEnqueueCopyBuffer(backend_ctx->queue, o.mem, extrad->data_device, 0, offsetd + (size_t) N * M * sizeof(float),
+                                     (size_t) Nc * M * sizeof(float), 0, NULL, &o.busy));
+        CL_CHECK(clFlush(backend_ctx->queue));
+    }
 
     CL_CHECK(clReleaseMemObject(a_sub));
     return true;

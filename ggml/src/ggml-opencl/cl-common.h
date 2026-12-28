@@ -1156,6 +1156,8 @@ struct ggml_tensor_extra_cl {
     // The actual size of the cl_mem object. This is needed when returning the
     // block to the pool.
     size_t actual_size;
+    // hybrid tensors: the extra the CPU backend uses for this tensor (repack traits)
+    void * cpu_extra = nullptr;
     // f16 copy of a 2-D f32 weight, read by the single-token GEMV instead of the f32
     // data (which stays as is for every other use). Owned by this extra.
     cl_mem f16_shadow = nullptr;
