@@ -1000,6 +1000,20 @@ struct common_speculative_impl_draft_eagle3 : public common_speculative_impl {
 };
 
 // DFlash: block-diffusion drafting with a draft-side KV cache injection
+// LLAMA_DRAFT_LOG: time of the injection and of the draft on stderr
+struct spec_timer {
+    const char * name;
+    size_t       n;
+    int64_t      t0;
+    spec_timer(const char * name, size_t n) : name(name), n(n), t0(ggml_time_us()) {}
+    ~spec_timer() {
+        static const bool on = getenv("LLAMA_DRAFT_LOG") != nullptr;
+        if (on) {
+            fprintf(stderr, "DRAFTTIME %s %zu %.2f\n", name, n, (ggml_time_us() - t0) / 1000.0);
+        }
+    }
+};
+
 struct common_speculative_impl_draft_dflash : public common_speculative_impl {
     common_params_speculative_draft params;
 
@@ -1225,6 +1239,7 @@ public:
     }
 
     bool process(const common_batch & batch_in) override {
+        const spec_timer tm("inject", batch_in.size());
         if (batch_in.size() <= 0) {
             return true;
         }
@@ -1770,6 +1785,7 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
     }
 
     void draft(common_speculative_draft_params_vec & dparams) override {
+        const spec_timer tm("draft", dparams.size());
         auto & ctx_dft = params.ctx_dft;
 
         batch.clear();

@@ -225,4 +225,9 @@ llama_model_dflash::graph_dflash2::graph_dflash2(const llm_graph_params & params
     build_logits(cur);
 
     build_dflash2_selector(*this, model, inp_tokens);
+
+    // the drafts are read from the lattice: do not copy the logits of the whole vocabulary to the host every round
+    if (res->t_h_nextn) {
+        res->t_logits = nullptr;
+    }
 }

@@ -655,7 +655,18 @@ ggml_tensor * llama_model_dflash::graph_base::build_layers(ggml_tensor * inp_tok
 
 ggml_tensor * llama_model_dflash::graph_base::build_logits(ggml_tensor * cur) {
     auto * output = get_lm_head(*this, model);
-    cur = build_lora_mm(output, cur);
+    // LLAMA_DFLASH_VOCAB=n: score the first n vocab rows only (low ids are the frequent BPE merges). The head is most of what a
+    // draft reads. DFlash2 only: its selector takes the candidates in the graph, nobody reads the full logits.
+    static const int64_t cut = [] { const char * e = getenv("LLAMA_DFLASH_VOCAB"); return e ? (int64_t) atoll(e) & ~(int64_t) 63 : 0; }();
+    if (model.dflash_selector_hidden && !model.d2t && cut > 0 && cut < output->ne[1] && n_tokens < 32 && output->buffer && output->data &&
+            (!loras || loras->empty())) {
+        ggml_tensor * head = ggml_view_2d(ctx0, output, output->ne[0], cut, output->nb[1], 0);
+        head->buffer = output->buffer; // a view of a loaded weight keeps its buffer and its repack traits
+        head->extra  = output->extra;
+        cur = ggml_mul_mat(ctx0, head, cur);
+    } else {
+        cur = build_lora_mm(output, cur);
+    }
 
     // a padded lm head (e.g. shared from the target): drop the rows past the vocabulary
     if (!model.d2t && cur->ne[0] > (int64_t) model.vocab.n_tokens()) {
