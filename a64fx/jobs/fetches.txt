@@ -9,3 +9,4 @@ f007 fetch-deepseek-info.sh
 f008 fetch-deepseek41-dspark.sh
 f009 fetch-mistral-dflash.sh
 f010 fetch-inkling2-mini.sh
+f011 fetch-inkling2-mini-nvfp4.sh
