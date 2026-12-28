@@ -1,0 +1,36 @@
+# Prompts on GPUs, answers on A64FX: plan (2026-12-29, asked for by the user 08:35; starts when the NVFP4 work is done)
+
+Goal: the best serving configuration for production, above all for the larger models: GPUs read the prompts, several A64FX nodes answer. The L40S stands in for Intel's Crescent Island, 1 Crescent Island = 2 L40S (the user's figure).
+
+| | L40S | Crescent Island (Intel's own card) | ratio |
+|---|---|---|---|
+| FP8, dense | 733 TFLOPS | 1.3 PFLOPS | 1.8 |
+| memory bandwidth | 864 GB/s | 1.5 TB/s | 1.7 |
+| memory | 48 GB | 160 GB | 3.3 |
+| power | 350 W | 350 W | 1 |
+
+The proxy: two L40S as one Crescent Island for models cut in two; for one-card runs the prompt time divided by 2, with 1.75 as the careful figure. Memory does not scale the same way: a model that needs 3 L40S for its size fits one Crescent Island, so
+every result is reported by compute (cards / 2) and by memory (GB / 160) apart.
+
+## What the answering side asks for (measured, p086 / p087, Qwen4, 4 + 4 nodes)
+New prompt tokens per answer token under load, 64 users: 6.7 (very mixed), 10.9 (uniform). An answering node gives ~41 - 56 tok/s in all, so it wants ~375 - 450 prompt tokens/s. State: 24.4 - 30 kB per token, so ~13 MB/s per answering node on
+average; one 32k prompt is 1.0 GB: 0.8 s on 10 GbE, 0.08 s on 100 Gb/s. So the network limits the wait for the first token, not the throughput.
+Nodes that one card feeds = its prompt tokens/s / ~450. DeepSeek V4.1 Flash (14 nodes, 171 tok/s for 14 users): ~1,150 - 1,870 prompt tokens/s; the 14 nodes themselves read 990.
+
+## Steps
+| | What | Done when |
+|---|---|---|
+| G0 | which L40S node this account may use, its network to the answering nodes (f012: sinfo and partitions) | a one-minute job there runs, bandwidth measured |
+| G1 | Qwen4 on one L40S, llama.cpp CUDA (this fork): prompt tok/s at 512 .. 256k, batches 1024 .. 8192, 1 .. 8 prompts at once | table and graph beside 1 and 4 A64FX nodes |
+| G2 | hand-over GPU -> one A64FX node with the existing router and state files; same tokens as when the node reads the prompt itself, KL of the first 200 tokens; the GPU may need another weight format than Q4_G64 (IQ4_NL or Q4_K_M, both on the cluster; never Q4_0) | chat test right, second turn reads only the new tokens |
+| G3 | load test, 1 card + 4, then 8 answering nodes, 1 .. 64+ users, uniform .. very mixed, windows of 256k | answers in all, waits, how busy the card is: the number of nodes per card |
+| G4 | larger models: Mistral 5 Nano 95B (2 cards), DeepSeek V4.1 Flash (as many cards as its size takes, layers split). Missing today: saving their state (hash / sparse key rows, taken-back snapshots) and cutting one state by layers for the stages of the answering pipeline | hand-over to 4 and 14 answering nodes right, load test as G3 |
+| G5 | the configuration: cards : nodes per model for a given wait for the first token (median, 95%), against A64FX nodes that read (4 + 4, 14), per watt; then with 1 Crescent Island = 2 L40S, and with 1.75 | recommendation, settings as defaults, FUGAKU-SERVICE.md |
+
+## Order of the questions
+1. How many answering nodes keep one card busy (G1, G3)? That sets the ratio; the card must not wait and the queue must not grow.
+2. Does the weight format of the card matter for the answers (G2)?
+3. For the larger models: is it compute or memory that sets the number of cards? If memory, Crescent Island gains more than 2:1.
+4. Long prompts: does the answering pipeline take its parts of the state in parallel (each stage its layers), so that a 256k prompt does not wait for one link?
+
+Rules as always: jobs of this project only, L40S nodes only as this account may use them, no downloads without a yes, the single-node server stays as it is.
