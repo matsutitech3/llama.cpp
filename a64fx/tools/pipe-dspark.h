@@ -37,6 +37,7 @@ struct pipe_dspark {
         if (k >= 0) { const int32_t * d = (const int32_t *) gguf_get_arr_data(g, k); for (size_t i = 0; i < gguf_get_arr_n(g, k); i++) if (d[i] < l0_last) s += (s.empty() ? "" : ",") + std::to_string(d[i]); }
         bool sel = false; for (int64_t i = 0; i < gguf_get_n_kv(g); i++) sel = sel || strstr(gguf_get_key(g, i), ".selector_top_k");
         if ((sel || k < 0) && getenv("PIPE_HOSTS")) block_default() = std::max(1, (int) std::count(getenv("PIPE_HOSTS"), getenv("PIPE_HOSTS") + strlen(getenv("PIPE_HOSTS")), ','));
+        if (k < 0) block_default() = block_default() > 2 ? 2 : 1;   // MTP head (p085, Mistral: 1 / 2 / 3 in flight 61.5 / 63.5 / 59.5 tok/s on 4 nodes, 60.9 / 59.0 / 50.4 on 3)
         gguf_free(g);
         if (!s.empty()) setenv("LLAMA_PIPE_FEATS", s.c_str(), 1);
         setenv("LLAMA_N_RS_SEQ", std::to_string(block() + 2).c_str(), 1);

@@ -796,7 +796,10 @@ its own hidden state, anew with every result. Tiny model: tokens as without, dra
 **p084 miE / miF (22:40 - 23:03), server, all code, tok/s:** 4 nodes none 42.8, W1 61.0, W2 cut 11,22,33 62.4, W3 54.2 (cut 10,20,30: 47.8); 3 nodes none 43.3, W1 60.6, W2 58.1 (cut 15,30), 52.9 (14,28), 59.2 (16,32). After 32k: 45 - 49 against
 37 - 38. All 200-token checks the same. First draft right 69 - 71%. A pass of the head 2.2 ms, W of them with every result on the last stage: the stage becomes the slowest. And a new block that disagrees with what is in flight is not used.
 The probability test (exp over 262144 logits, scalar) cost ~10 ms: now the margin to the second best. **Now:** a right draft adds one token at the end of the chain in one pass (all rows from the newest token on, hidden states renewed);
-after a wrong one each draft is sent as soon as it is there. Tiny model exact. **Running:** p085 miE / miF.
+after a wrong one each draft is sent as soon as it is there. Tiny model exact. 
+**p085 miE / miF (23:20 - 23:46), all code / prose, tok/s:** 4 nodes none 43.1 / 43.2; W1 61.5 / 57.0; W2 63.5 / 57.4; W3 55.7 / 49.8 (cut 11,22,33), 59.5 / 53.1 (12,23,34); margin 0.4: slower (60.7, 49.5). 3 nodes none 43.3; W1 60.9 / 56.1; W2 59.0;
+W3 50.4. After 32k 46 - 51 against 37 - 38. All checks the same. Why more does not pay: the first draft is right 69% of the time with fresh hidden states, a draft made from the head's own state 57 - 63%; the simulation gives ~61 - 65 for that.
+**Default: 2 in flight on 4 nodes and more, 1 on 3 or 2** (PIPE_DSPARK=the MTP file, last cut 33 / 32). DFlash-2 and deeper MTP on Mistral are done; what is left is the 2.5 ms for the state copy and the time of the stages themselves.
 
 ## s016 piA - piC, s017 pdY, p081 (2026-12-28, 18:30 - 20:20): the layouts with the corrected router
 Uniform, answers in all at 1 / 2 / 4 / 8 / 16 / 32 / 64 users, 0 failed, every hand-over used: 4 + 2x1 29.5 56.5 78.7 108.6 111.2 134.9 139.0 (6 nodes); 4 + 4x1 28.7 56.4 82.9 143.7 158.7 179.8 166.4; 4 + 4 as one pipeline 27.6
