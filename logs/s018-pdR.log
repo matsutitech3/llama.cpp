@@ -1,0 +1,42 @@
+== node fx26.cloud.r-ccs.riken.jp part pdR commit f92f1239b pdR: what grows in memory on an answering node
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx26-root xfs, free 331G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-16_09:26:45 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_03:32:22 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1084414 s ago)
+== stage: untimed load took 45 s
+   server on fx26, clients on fx27
+== as it is
+   start: small 0.001 GB (87)  1 - 64 MB 0.375 GB (78)  64 MB - 1 GB 0.680 GB (5)  over 1 GB 24.585 GB (3)  file 0.001 GB (50)  stack 0.000 GB (1)  heap 0.143 GB (2)   available 0.81 GB
+== as it is, very mixed, 8 users: 27 requests in 345 s, 0 failed
+   work: prompts 246 .. 17841 tokens (median 2420), new tokens 41944, answers 59 .. 1884, 13711 tokens; code 11, prose 8, edit 8; 15 follow-up turns
+   RESULT as it is | level 3 | users 8 | prompt 121 tok/s | answers 39.7 tok/s (while requests were waiting 44.5) | 4.69 requests/min
+   first token: median 51.6 s, 95% 152.6; prompts under 1k new tokens 51.6 / 152.6 (18), longer 58.8 / 155.4; each answer: median 45.3 tok/s, slowest 5% 16.5; pauses between tokens: 99% 0.32 s, longest 1.1
+   longest: 17841 tokens of prompt, first token after 43.9 s, 843 tokens of answer at 23.7 tok/s
+   after 8 users: small 0.001 GB (101)  1 - 64 MB 0.331 GB (90)  64 MB - 1 GB 1.098 GB (7)  over 1 GB 24.585 GB (3)  file 0.001 GB (100)  stack 0.000 GB (1)  heap 0.136 GB (2)   available 0.35 GB
+srun: error: fx27: task 0: Killed
+srun: Force Terminated StepId=562429.5
+   after 32 users: small 0.001 GB (135)  1 - 64 MB 0.349 GB (127)  64 MB - 1 GB 0.953 GB (6)  over 1 GB 24.585 GB (3)  file 0.001 GB (100)  stack 0.000 GB (1)  heap 0.140 GB (2)   available 0.32 GB
+== blocks given back
+   start: small 0.002 GB (89)  1 - 64 MB 0.450 GB (85)  64 MB - 1 GB 0.697 GB (5)  over 1 GB 24.585 GB (3)  file 0.001 GB (50)  stack 0.000 GB (1)  heap 0.079 GB (2)   available 0.80 GB
+== blocks given back, very mixed, 8 users: 27 requests in 345 s, 0 failed
+   work: prompts 246 .. 17841 tokens (median 2420), new tokens 41943, answers 59 .. 1884, 13711 tokens; code 11, prose 8, edit 8; 15 follow-up turns
+   RESULT blocks given back | level 3 | users 8 | prompt 121 tok/s | answers 39.7 tok/s (while requests were waiting 44.5) | 4.69 requests/min
+   first token: median 52.0 s, 95% 154.2; prompts under 1k new tokens 52.0 / 154.2 (18), longer 59.1 / 154.2; each answer: median 45.3 tok/s, slowest 5% 16.4; pauses between tokens: 99% 0.32 s, longest 1.6
+   longest: 17841 tokens of prompt, first token after 44.4 s, 843 tokens of answer at 23.6 tok/s
+   after 8 users: small 0.001 GB (102)  1 - 64 MB 0.370 GB (104)  64 MB - 1 GB 1.038 GB (7)  over 1 GB 24.585 GB (3)  file 0.001 GB (100)  stack 0.000 GB (1)  heap 0.089 GB (2)   available 0.43 GB
+srun: error: fx27: task 0: Killed
+srun: Force Terminated StepId=562429.12
+   after 32 users: small 0.001 GB (137)  1 - 64 MB 0.394 GB (140)  64 MB - 1 GB 1.040 GB (7)  over 1 GB 24.585 GB (3)  file 0.001 GB (100)  stack 0.000 GB (1)  heap 0.101 GB (2)   available 0.25 GB
+== given back, no checkpoints
+   start: small 0.002 GB (89)  1 - 64 MB 0.450 GB (84)  64 MB - 1 GB 0.700 GB (5)  over 1 GB 24.585 GB (3)  file 0.002 GB (50)  stack 0.000 GB (1)  heap 0.079 GB (2)   available 0.78 GB
+== given back, no checkpoints, very mixed, 8 users: 27 requests in 338 s, 0 failed
+   work: prompts 246 .. 17842 tokens (median 2420), new tokens 41943, answers 59 .. 1884, 13711 tokens; code 11, prose 8, edit 8; 15 follow-up turns
+   RESULT given back, no checkpoints | level 3 | users 8 | prompt 124 tok/s | answers 40.6 tok/s (while requests were waiting 45.6) | 4.80 requests/min
+   first token: median 50.9 s, 95% 151.4; prompts under 1k new tokens 50.9 / 151.6 (18), longer 53.7 / 151.4; each answer: median 45.6 tok/s, slowest 5% 16.7; pauses between tokens: 99% 0.32 s, longest 1.2
+   longest: 17842 tokens of prompt, first token after 43.2 s, 843 tokens of answer at 24.1 tok/s
+   after 8 users: small 0.001 GB (102)  1 - 64 MB 0.350 GB (102)  64 MB - 1 GB 1.042 GB (6)  over 1 GB 24.585 GB (3)  file 0.001 GB (100)  stack 0.000 GB (1)  heap 0.089 GB (2)   available 0.54 GB
+srun: error: fx27: task 0: Killed
+srun: Force Terminated StepId=562429.19
+   after 32 users: small 0.001 GB (135)  1 - 64 MB 0.335 GB (135)  64 MB - 1 GB 1.017 GB (6)  over 1 GB 24.585 GB (3)  file 0.001 GB (100)  stack 0.000 GB (1)  heap 0.103 GB (2)   available 0.35 GB
+== done
