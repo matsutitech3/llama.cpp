@@ -715,3 +715,15 @@ same numbers went through another kernel path there, not a wrong hand-over; size
 p076 pdG - pdJ (asked for by the user): Qwen4, 4 + 1 nodes and a client node; 1 .. 64 users in conversations (2 turns, pauses of 8 s on average), first prompts of 8000 tokens and answers of 512 on average at every
 level, from uniform code to code / prose / edits with lengths over three decades, bursts and reused documents; windows of 262144; caching on every node's SSD (85% of the free space, at most 400 GB).
 Router: several prompts at once on P, first come first served, admission by the shared 256k of the answering node, dropped conversations on its SSD (LLAMA_SLOT_CACHE=1: erase and restore save the slot first).
+
+## s012 pdM, p076 (2026-12-28, 09:20): memory of the answering node with a window of 256k (Qwen4)
+
+31.35 GB, 26.1 available before the start. Weights 18.78 + 0.36, cache 5.12 + 1.28, rollback state 63 MB per slot, compute buffer 0.30 (-ub 256) / 0.18 GB (-ub 64), heap ~0.5. Available after 8 answers: -ub 256 0.03 - 0.08, -ub 64 0.34;
+one slot 1.09. Under ~0.1 GB single runs fall to a third (6 instead of 20 tok/s each). Decode in all: 1 answer 95, 8 answers 154 - 167 tok/s; 4 answers were 159 before: more than 4 at once gain nothing on one node.
+p076 pdH, pdI, pdJ stopped at the limit of 0.6 GB (12 / 8 / 6 / 4 slots with -ub 256: 0.0 - 0.2 / 0.2 - 0.5 / 0.2 - 0.5 / 0.5 - 0.6). s013: again with -ub 64, 5 slots or fewer.
+
+## Two answering nodes (written 2026-12-28, 09:30)
+
+The answering side can be a pipeline too: stage 0's restore sends message 28 with the file name, every stage loads the parts that lie inside its layers from its own disk (its cuts have to be among the sender's: 20 of
+10,20,30), message 27 collects. The sender's PD_TO lists all answering nodes, each gets every part. Tiny model: 60 tokens as from the same two stages alone; load test without failures. Two nodes hold 786432 tokens (p065: 4.3 GB
+left), so three full windows of 256k. p077 pdN - pdQ: the load test on 4 + 2 nodes, 16 answers at once or fewer.
