@@ -2776,7 +2776,7 @@ pdG|pdH|pdI|pdJ|pdN|pdO|pdP|pdQ)
       echo "   answering side: $DA, $NPD answers at once, $m GB left"; awk "BEGIN{exit !($m > 0.45)}" && { ok=1; break; }; fi; stop_srun $PB; sleep 3; done
   if [ $ok = 1 ] && up $UP $PA; then echo "   GB left on all nodes: $(av)"
     srun --overlap -N 1 -w $HC --ntasks-per-node=1 -c 8 env PD_REMOTE=1 PD_CACHE_GB=$((GB * 9 / 10)) PD_KB=30 python3 $T/pd-router.py 18092 $UP $UD $HD 18095 $L 2> $D/router.log & RR=$!; sleep 5
-    srun --overlap -N 1 -w $HC --ntasks-per-node=1 -c 16 env PD_JSON=$D/j timeout -s KILL 5400 python3 $T/pd-load.py $LAB http://127.0.0.1:18092 $US 8000 512 $W $LV 2>&1 | cut -c1-420
+    srun --overlap -N 1 -w $HC --ntasks-per-node=1 -c 16 env PD_JSON=$D/j timeout -s KILL 5400 python3 $T/pd-load.py $LAB http://127.0.0.1:18092 $US 8000 512 $W $LV 2>&1 | stdbuf -oL cut -c1-420
     echo "   GB left on all nodes: $(av)"; grep -E "through P" $D/router.log | awk '{n++; r+=$(NF-15)} END{print "   prompts through the pipeline: " n}'; grep -E "not used|no tokens" $D/router.log | cut -c1-200 | sort | uniq -c | sort -rn | head -n 4
     echo "   from SSD: answering node $(grep -c "from SSD" $D/d.log), pipeline $(grep -c "from SSD" $D/p.log)"; grep -h "from SSD" $D/d.log | awk '{print $(NF-1), $0}' | sort -rn | head -n 2 | cut -c1-200; kill $RR; sed 's/^/J /' $D/j
   else echo "== no server"; tail -n 5 $D/d.log $D/p.log | cut -c1-200; fi
