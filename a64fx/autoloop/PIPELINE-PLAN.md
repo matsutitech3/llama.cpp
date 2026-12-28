@@ -784,3 +784,10 @@ per step; raw 1.96, mean of the streams 2.00, head's read 1.87); after layer 39 
 per cell. Tiny NemoChonk, 2 and 3 stages, 1 / 3 / 5 drafts in flight, 30 - 100% right: all tokens as without drafts.
 **To do:** converter (block_readout -> attn_input, no_rope_layers; the cluster has neither numpy nor torch: a converter of our own), rope off per layer in dflash.cpp, the taps in NemoChonk's stages and pipe rows,
 PIPE_DSPARK::prepare sets LLAMA_RS_HIST. p082 miA / miB: what drafts can give at best.
+
+## s016 piA - piC, s017 pdY, p081 (2026-12-28, 18:30 - 20:20): the layouts with the corrected router
+Uniform, answers in all at 1 / 2 / 4 / 8 / 16 / 32 / 64 users, 0 failed, every hand-over used: 4 + 2x1 29.5 56.5 78.7 108.6 111.2 134.9 139.0 (6 nodes); 4 + 4x1 28.7 56.4 82.9 143.7 158.7 179.8 166.4; 4 + 4 as one pipeline 27.6
+57.4 80.1 108.1 126.1 144.5 138.9; 8 single with 2 answers and -ub 64 19.4 37.1 57.4 108.8 85.7 143.9 141.2 (p080, 4 answers, -ub 256: 24.7 .. 216.4 197.6). Follow-ups on 4 + 4x1 1.0 - 2.3 s at every load, on 4 + 4 0.7 - 1.3.
+Very mixed: 4 + 2x1 35.9 65.2 97.0 126.6 149.2 112.0 133.9; 8 single (3 answers) 20.8 69.3 67.4 143.3 168.7 173.6 154.1.
+Stalls (answers below 3 tok/s): 9 and 2 of 405 in p080 pdL / piD, down to 0.3 tok/s; one (2.9) in s016 and p081. Memory (p081): a node starts with 0.8 - 1.1 GB available and falls to 0.0 - 0.2 as anonymous memory grows by 0.35 - 0.5 GB;
+major page faults rise from 3k to 27k - 216k then: the program's own pages are thrown out and read again. The kernel keeps about 2 GB free for itself. Only 4 + 4 as one pipeline ends with room (7 GB).

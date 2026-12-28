@@ -88,3 +88,14 @@ Two ordinary servers (Qwen4 on one node each) and `a64fx/tools/pd-router.py` on 
 
 The prefill side can be a pipeline (Qwen4 and Muse): its nodes also get `PD_SEND=$B/state-send PD_TO=DECODE_NODE:18095` and the same `--slot-save-path`; `state-send recv` lists all of them; the router runs on the
 pipeline's first node and is started as before. First token on 4 + 1 nodes against one: Qwen4 5.5 / 14 s at 8k, 17 / 58 at 32k, 33 / 117 at 64k; Muse 14 / 37 at 8k, 62 / 207 at 32k.
+
+## Which layout for many users (Qwen4, windows of 256k, 2026-12-28)
+
+| Eight nodes | answers in all, 8 / 32 / 64 users | follow-up waits, 32 / 64 users | full 256k prompt | memory left on the fullest node |
+|---|---|---|---|---|
+| 4 read, 4 single nodes answer (`D_URL` list, piC) | 144 / 180 / 166 tok/s | 2.3 / 1.8 s | 152 s | 0.0 GB: not safe yet |
+| 4 read, 4 answer as one pipeline (pdY) | 108 / 145 / 139 | 1.2 / 1.2 s | 149 s | 7 GB |
+| 8 single nodes, 2 answers each (pdK, p081) | 109 / 144 / 141 | 15 / 95 s | 802 s | 0.1 GB |
+| 6 read, 2 answer as one (pdW) | 95 / 117 / 116 | 25 / 74 s | 111 s | 0.6 GB |
+
+The cuts of the reading side have to include those of the answering side.
