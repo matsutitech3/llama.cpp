@@ -1,4 +1,7 @@
 #include "unary-ops.h"
+#include "vec.h"
+
+#include <algorithm>
 
 static inline float op_abs(float x) {
     return fabsf(x);
@@ -250,7 +253,67 @@ void ggml_compute_forward_step(const ggml_compute_params * params, ggml_tensor *
     unary_op<op_step>(params, dst);
 }
 
+// tanh and sigmoid on contiguous f32 data: split by elements, so that one row (the logits, an attention gate during decode)
+// uses all threads, and vectorized on NEON
+static void vec_tanh(int64_t n, float * y, const float * x) {
+    int64_t i = 0;
+#if defined(__ARM_NEON) && defined(__aarch64__) && !defined(__ARM_FEATURE_SVE)
+    const float32x4_t one = vdupq_n_f32(1.0f);
+    for (; i + 3 < n; i += 4) {
+        const float32x4_t v = vld1q_f32(x + i);
+        const float32x4_t a = vabsq_f32(v);
+        // |x| >= 0.625: 1 - 2 / (exp(2|x|) + 1)
+        const float32x4_t e = ggml_v_expf(vminq_f32(vaddq_f32(a, a), vdupq_n_f32(40.0f)));
+        const float32x4_t h = vsubq_f32(one, vdivq_f32(vdupq_n_f32(2.0f), vaddq_f32(e, one)));
+        // below: polynomial of Cephes tanhf
+        const float32x4_t z = vmulq_f32(v, v);
+        float32x4_t q = vfmaq_f32(vdupq_n_f32(2.06390887954531e-2f), vdupq_n_f32(-5.70498872745e-3f), z);
+        q = vfmaq_f32(vdupq_n_f32(-5.37397155531e-2f), q, z);
+        q = vfmaq_f32(vdupq_n_f32(1.33314422036e-1f),  q, z);
+        q = vfmaq_f32(vdupq_n_f32(-3.33332819422e-1f), q, z);
+        q = vfmaq_f32(v, vmulq_f32(q, z), v);
+        const float32x4_t hs = vbslq_f32(vdupq_n_u32(0x80000000u), v, h); // sign of x
+        vst1q_f32(y + i, vbslq_f32(vcltq_f32(a, vdupq_n_f32(0.625f)), q, hs));
+    }
+#endif
+    for (; i < n; ++i) {
+        y[i] = tanhf(x[i]);
+    }
+}
+
+static void vec_sigmoid(int64_t n, float * y, const float * x) {
+    int64_t i = 0;
+#if defined(__ARM_NEON) && defined(__aarch64__) && !defined(__ARM_FEATURE_SVE)
+    const float32x4_t one = vdupq_n_f32(1.0f);
+    for (; i + 3 < n; i += 4) {
+        vst1q_f32(y + i, vdivq_f32(one, vaddq_f32(one, ggml_v_expf(vnegq_f32(vld1q_f32(x + i))))));
+    }
+#endif
+    for (; i < n; ++i) {
+        y[i] = 1.0f / (1.0f + expf(-x[i]));
+    }
+}
+
+template <void (*vec)(int64_t, float *, const float *)>
+static bool unary_op_split(const ggml_compute_params * params, ggml_tensor * dst) {
+    const ggml_tensor * src0 = dst->src[0];
+    if (src0->type != GGML_TYPE_F32 || dst->type != GGML_TYPE_F32 || !ggml_is_contiguous(src0) || !ggml_is_contiguous(dst)) {
+        return false;
+    }
+    const int64_t n  = ggml_nelements(dst);
+    const int64_t dn = ((n + params->nth - 1) / params->nth + 15) / 16 * 16; // whole cache lines per thread
+    const int64_t i0 = std::min(dn * params->ith, n);
+    const int64_t i1 = std::min(i0 + dn, n);
+    if (i1 > i0) {
+        vec(i1 - i0, (float *) dst->data + i0, (const float *) src0->data + i0);
+    }
+    return true;
+}
+
 void ggml_compute_forward_tanh(const ggml_compute_params * params, ggml_tensor * dst) {
+    if (unary_op_split<vec_tanh>(params, dst)) {
+        return;
+    }
     unary_op<op_tanh>(params, dst);
 }
 
@@ -263,6 +326,9 @@ void ggml_compute_forward_relu(const ggml_compute_params * params, ggml_tensor *
 }
 
 void ggml_compute_forward_sigmoid(const ggml_compute_params * params, ggml_tensor * dst) {
+    if (unary_op_split<vec_sigmoid>(params, dst)) {
+        return;
+    }
     unary_op<op_sigmoid>(params, dst);
 }
 

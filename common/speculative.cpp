@@ -1731,6 +1731,11 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
     std::vector<std::mt19937> dflash2_rng;
     std::vector<int64_t>      dflash2_seed;
 
+    // with a cost table: drafts the next block prepares per sequence, 3 or n_max. The long block costs the drafter about 28 ms more
+    // than the short one (Muse), it follows a round with at least 3 accepted drafts
+    std::vector<int32_t> dflash2_block;
+    std::vector<int32_t> dflash2_prev;
+
     // LLAMA_DRAFT_LOG=1: one line per round on stderr (time since the previous round, probabilities) and one with the accepted
     // count; 2: also cut every round to a random number of drafts, to measure the time per round length
     const int draft_log = [] { const char * e = getenv("LLAMA_DRAFT_LOG"); return e ? atoi(e) : 0; }();
@@ -1743,6 +1748,8 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
         selector_top_k = llama_model_dflash_selector_top_k(llama_get_model(this->params.ctx_dft));
         dflash2_rng.resize(n_seq);
         dflash2_seed.assign(n_seq, -1);
+        dflash2_block.assign(n_seq, 3);
+        dflash2_prev.assign(n_seq, 0);
 
         // DFlash2 reads its selector lattice from h_nextn and never consumes raw logits
         init({
@@ -1782,7 +1789,9 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
 
             const int32_t n = (int32_t) dp.pos0;
 
-            const int32_t n_draft = params.n_max;
+            const bool    vary    = !dflash2_round_cost().empty() && params.n_max > 3 && draft_log < 2;
+            const int32_t n_draft = vary ? dflash2_block[seq_id] : params.n_max;
+            dflash2_prev[seq_id]  = n_draft;
             const int32_t n_block_tokens = n_draft + 1;
             i_block_beg[seq_id] = batch.size();
             n_block    [seq_id] = n_block_tokens;
@@ -1928,7 +1937,10 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
         }
     }
 
-    void accept(llama_seq_id /*seq_id*/, uint16_t n_accepted, bool /*is_other*/) override {
+    void accept(llama_seq_id seq_id, uint16_t n_accepted, bool /*is_other*/) override {
+        if (seq_id >= 0 && seq_id < (llama_seq_id) n_seq && dflash2_prev[seq_id] > 0) {
+            dflash2_block[seq_id] = n_accepted >= 3 ? params.n_max : 3;
+        }
         if (draft_log > 0) {
             fprintf(stderr, "DRAFTACC %d\n", (int) n_accepted);
         }
