@@ -1,0 +1,26 @@
+== node fx05.cloud.r-ccs.riken.jp part rgA commit c1d8c0475 queue q194: Inkling 2 Mini, third round; Qwen4 and Muse unchanged?
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 277G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1248719 s ago)
+== stage: untimed load took 43 s
+== Qwen4, small K kernel 0
+   pp512 919.14, pp2048 891.05, tg64 102.69
+== Qwen4, small K kernel 1
+   pp512 910.42, pp2048 892.05, tg64 102.03
+== Qwen4, small K kernel 1
+   pp512 913.78, pp2048 890.46, tg64 102.68
+== Qwen4, small K kernel 0
+   pp512 920.22, pp2048 890.98, tg64 101.37
+== Muse, small K kernel 0
+   pp1024 267.66, tg32 37.98
+== Muse, small K kernel 1
+   pp1024 267.75, tg32 38.13
+== Muse, small K kernel 1
+   pp1024 268.29, tg32 38.01
+== Muse, small K kernel 0
+   pp1024 267.81, tg32 38.02
+== done
