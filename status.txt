@@ -1,11 +1,10 @@
-time    2026-12-29 00:44:20
+time    2026-12-29 00:51:10
 host    login2
 head    21e5839
 pipe    1687d95
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
     560976      b300             oz25-b29 PD       0:00                  N/A (Priority)
-    562765     fx700          sync-verify  R       3:31  2026-12-29T00:40:49 fx[04-05]
 booked job 551660
 booked job 551811
 booked job 551914
