@@ -4631,9 +4631,6 @@ static bool ggml_repack_split_quant() {
 // true if the leftover columns of an ne11-column src1 take the padded-gemm path
 static inline bool ggml_repack_use_tail_gemm(int64_t ne11, int64_t ne12) {
     const int64_t tail = ne11 % 4;
-    if (ne12 == 1 && ne11 > 4 && ne11 <= 32 && tail > 0 && ggml_repack_split_quant() && ggml_repack_slice_bytes() > 0) {
-        return true; // with weight slices the extra gemm finds its weights in the cache, a gemv would read them again
-    }
     return ne12 == 1 && ne11 < 8 && tail >= ggml_repack_tail_min();
 }
 
