@@ -1,4 +1,4 @@
-time    2026-12-28 12:37:40
+time    2026-12-28 12:43:46
 host    login2
 head    32b84e9
 pipe    ab4039e
@@ -8,9 +8,9 @@ queue:
     561188     fx700          sdot-verify PD       0:00  2026-12-28T13:45:06 (Priority)
     561053     fx700          sync-verify PD       0:00  2026-12-28T13:43:37 (Priority)
     561052     fx700          sync-verify PD       0:00  2026-12-28T13:39:42 (Priority)
-    561051     fx700          sync-verify  R      22:34  2026-12-28T12:15:06 fx[00-01,15,27-29]
-    561050     fx700          sync-verify  R      24:03  2026-12-28T12:13:37 fx[13-14,16,25-26,30]
-    561048     fx700          pipe-verify  R      27:58  2026-12-28T12:09:42 fx[06-12]
+    561051     fx700          sync-verify  R      28:40  2026-12-28T12:15:06 fx[00-01,15,27-29]
+    561050     fx700          sync-verify  R      30:09  2026-12-28T12:13:37 fx[13-14,16,25-26,30]
+    561048     fx700          pipe-verify  R      34:04  2026-12-28T12:09:42 fx[06-12]
 booked job 551660
 booked job 551811
 booked job 551914
