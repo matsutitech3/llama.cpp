@@ -1702,6 +1702,27 @@ public:
     }
 };
 
+// LLAMA_DRAFT_COST=c0,c1,...: time of a round that checks 0, 1, ... drafts (any unit, drafter included). DFlash2 then keeps the
+// number of drafts with the most expected tokens per time in every round. Unset: always n_max drafts.
+static const std::vector<double> & dflash2_round_cost() {
+    static const std::vector<double> v = [] {
+        std::vector<double> c;
+        const char * e = getenv("LLAMA_DRAFT_COST");
+        while (e && *e) {
+            char * end = nullptr;
+            const double x = std::strtod(e, &end);
+            if (end == e || x <= 0.0) {
+                c.clear();
+                break;
+            }
+            c.push_back(x);
+            e = *end == ',' ? end + 1 : end;
+        }
+        return c;
+    }();
+    return v;
+}
+
 // DFlash2: walks the lattice of the selector over the top-k candidates of the block
 struct common_speculative_impl_draft_dflash2 final : public common_speculative_impl_draft_dflash {
     int32_t selector_top_k = 0;
@@ -1804,6 +1825,11 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
             std::vector<float>   probs;
             std::vector<int32_t> sorted_idx;
 
+            // expected tokens of a round with j drafts, from the selector's probabilities
+            const auto & cost = dflash2_round_cost();
+            double p_all = 1.0, n_exp = 1.0, best = cost.empty() ? 0.0 : 1.0 / cost[0];
+            size_t n_best = 0;
+
             int32_t predecessor = 0;
             for (int32_t i = 1; i < n_block_tokens; ++i) {
                 const float * row = lattice + (size_t) (beg + i) * n_embd_dec;
@@ -1812,7 +1838,7 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
 
                 predecessor = (int32_t) std::distance(scores,
                         std::max_element(scores, scores + top_k));
-                if (params.p_min > 0.0f || sample) {
+                if (params.p_min > 0.0f || sample || !cost.empty()) {
                     // softmax(scores / temp) at the argmax, i.e. 1 / sum(exp((s_k - s_max) / temp))
                     probs.resize(top_k);
                     float sum = 0.0f;
@@ -1852,6 +1878,22 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
                     }
                 }
                 result.push_back((llama_token) row[predecessor]);
+
+                if (!cost.empty()) {
+                    p_all *= probs[predecessor];
+                    n_exp += p_all;
+                    const double rate = n_exp / cost[std::min(result.size(), cost.size() - 1)];
+                    if (rate > best) {
+                        best   = rate;
+                        n_best = result.size();
+                    }
+                }
+            }
+            if (!cost.empty() && result.size() > n_best) {
+                result.resize(n_best);
+                if (sample) {
+                    dp.result_q->resize(n_best);
+                }
             }
 
             if (result.size() < (size_t) params.n_min) {
