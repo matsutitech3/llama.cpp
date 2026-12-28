@@ -27,3 +27,4 @@ SearchHost
 Taskmgr
 Nord*
 Forti*
+Docker Desktop

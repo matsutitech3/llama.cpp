@@ -39,7 +39,8 @@ powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -BuildZip C:\path\to\
 ```
 
 This extracts the binaries into `%USERPROFILE%\oryon\bin` (set `ORYON_HOME` to use another folder) and writes `oryon.json`.
-Nothing is downloaded and nothing outside that folder is changed.
+It also copies the core switch into `%USERPROFILE%\oryon\core-switch` (step 7); a saved app list is kept.
+Nothing is downloaded and nothing outside that folder is changed, unless you ask for a desktop icon with `-SwitchShortcut` or `-AdminShortcut`.
 
 ## 4. The model
 
@@ -79,7 +80,9 @@ Stop a background copy with `oryon-serve.ps1 -Stop`. `-Port`, `-Ctx`, `-Slots`, 
 ## 7. Optional: the core switch (+4-5% decode)
 
 ```powershell
-.\core-switch\llama-core-switch.cmd
+& "$env:USERPROFILE\oryon\core-switch\llama-core-switch.cmd"
+# or put an icon on the desktop once (-AdminShortcut: starts as administrator)
+powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -SwitchShortcut
 ```
 
 A small window with one ON/OFF button. ON pins Word, Excel, Teams, browsers, Slack, Zoom, Spotify, Dropbox and others to the non-prime cores so the prime cores are left to the decode engine; OFF (or closing it) restores everything.

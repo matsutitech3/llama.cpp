@@ -26,6 +26,8 @@ The trade-off is real: pinned programs are limited to 6 cores and low priority w
 scripts\oryon\core-switch\llama-core-switch.cmd
 ```
 
+`oryon-setup.ps1` also copies the switch to `%USERPROFILE%\oryon\core-switch`. Add `-SwitchShortcut` for a desktop icon named "llama cores", or `-AdminShortcut` for one that starts as administrator.
+
 Double-click the same file in Explorer, or right-click and **Run as administrator** (see below). Starting it again replaces the running copy, which also brings back a window hidden in the tray.
 The window can be made as small as an ON/OFF square (below about 120 px of height only the button is shown), dragged with the right mouse button, and minimized to the tray. Tray menu: Toggle, Edit app list, Reset window, Exit.
 
@@ -38,6 +40,15 @@ You do not have to edit the file by hand. Press **Apps...** in the window (or tr
 1. **Left side, "Running now"**: every program that is running, programs with a window first, then by memory. Type in the box to filter by process or window title; tick *include background processes* to see the rest. Select one or several and press **Add >** (or double-click one).
 2. **Right side, "Pinned list"**: the current list. Select entries and press **< Remove**. Type a name or a wildcard in the box below and press **Add name** for programs that are not running now.
 3. **Save**. The change applies within 3 seconds, even while the switch is ON; a program you removed goes back to all cores at once. **Open file** opens the text file in Notepad for hand editing; **Cancel** discards the changes.
+
+The **Status** column and the colors show where each program really runs, read back from Windows every 3 seconds:
+
+| Color | Meaning |
+|---|---|
+| green | on the slow cores now |
+| blue | on the list, not moved now (switch OFF, or waiting for llama) |
+| orange | on the list, but Windows needs the switch to run as administrator |
+| yellow or red | added or removed here, not saved yet |
 
 How to find what to add: open the picker while the model is decoding, look at the programs near the top of the left list (the ones with windows and the largest memory), or open Task Manager > Details and sort by CPU. Anything busy that is not the model is a candidate. Do not add the programs you need at full speed during the work (for example the editor you are typing in).
 

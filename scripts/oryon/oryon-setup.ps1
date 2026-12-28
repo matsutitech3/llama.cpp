@@ -2,7 +2,7 @@
   oryon-setup.ps1 -- detect the laptop, say whether this setup suits it, and write the config the other oryon-* scripts use.
     powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -ReportOnly                 # detect and report, change nothing (1 second)
     powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -BuildZip C:\dl\oryon-win-arm64.zip -Model D:\models\Qwen4-35B-A3B-iq4nl-d4.gguf
-  Writes <Home>\oryon.json and extracts the build into <Home>\bin. <Home> is $env:ORYON_HOME, default %USERPROFILE%\oryon.
+  Writes <Home>\oryon.json, extracts the build into <Home>\bin and copies the core switch into <Home>\core-switch. <Home> is $env:ORYON_HOME, default %USERPROFILE%\oryon.
   Nothing is downloaded. Get the build zip from the release page of the repo (or build it, see docs/oryon/BUILD.md) and the model
   with oryon-make-model.ps1 (or copy a finished Qwen4-35B-A3B-iq4nl-d4.gguf).
 #>
@@ -16,6 +16,8 @@ param(
   [int]$Ctx = 262144,
   [int]$Slots = 4,
   [int]$CacheRamMiB = 4096,     # prompt-cache RAM; 4096 (llama.cpp default 8192) leaves more free RAM on a 48 GB machine; not measured, 8192 crashed the unpatched build
+  [switch]$SwitchShortcut,      # put a 'llama cores' shortcut for the core switch on the desktop
+  [switch]$AdminShortcut,       # the same, started as administrator (can also move system services)
   [switch]$Force                # install even when the chip is rated not-recommended
 )
 $ErrorActionPreference = 'Stop'
@@ -48,6 +50,23 @@ if ($BuildZip) {
   if (-not (Test-Path $BuildZip)) { throw "Build zip not found: $BuildZip" }
   Expand-Archive -Path $BuildZip -DestinationPath (Join-Path $home_ 'bin') -Force
   Write-Host ('SHA256 llama-server.exe: ' + (Get-FileHash (Join-Path $home_ 'bin\llama-server.exe')).Hash)
+}
+# the core switch: moves other programs to the non-prime cores. An existing app list is kept.
+$sw = Join-Path $home_ 'core-switch'; $swSrc = Join-Path $PSScriptRoot 'core-switch'
+if ($hw.SameClass) { Write-Host 'Core switch: not installed (this chip has no separate prime cores).' }
+elseif (Test-Path $swSrc) {
+  New-Item -ItemType Directory -Force -Path $sw | Out-Null
+  foreach ($f in 'llama-core-switch.ps1', 'llama-core-switch.cmd', 'llama-core-switch.ico') { Copy-Item (Join-Path $swSrc $f) $sw -Force }
+  if (-not (Test-Path (Join-Path $sw 'llama-core-switch-apps.txt'))) { Copy-Item (Join-Path $swSrc 'llama-core-switch-apps.txt') $sw }
+  if ($SwitchShortcut -or $AdminShortcut) {
+    $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'llama cores.lnk'
+    $l = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+    $l.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+    $l.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$sw\llama-core-switch.ps1`""
+    $l.WorkingDirectory = $sw; $l.IconLocation = "$sw\llama-core-switch.ico"; $l.Save()
+    if ($AdminShortcut) { $by = [IO.File]::ReadAllBytes($lnk); $by[0x15] = $by[0x15] -bor 0x20; [IO.File]::WriteAllBytes($lnk, $by) }   # 'run as administrator' flag
+    Write-Host "Core switch: $sw, shortcut: $lnk"
+  } else { Write-Host "Core switch: $sw\llama-core-switch.cmd (add -SwitchShortcut for a desktop icon)" }
 }
 if ($Model -and -not (Test-Path $Model)) { throw "Model not found: $Model" }
 if (-not $Model) { $cand = Join-Path $home_ 'models\Qwen4-35B-A3B-iq4nl-d4.gguf'; if (Test-Path $cand) { $Model = $cand } }
