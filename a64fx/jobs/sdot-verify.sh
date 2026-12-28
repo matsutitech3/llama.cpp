@@ -2245,7 +2245,7 @@ qwK)
   echo "== one token as decode"; GGML_OP_PROF=40 GGML_OP_PROF_SKIP=6 timeout -s KILL 400 $BENCH -p 0 -n 40 -r 1 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 44 | cut -c1-150 | sed 's/^/   /' ;;
 pdT)
   # Where the time goes in the running load tests: raw results so far, and seconds spent in hand-overs, SSD writes and reads on the answering side and in saves on the pipeline (logs in $HOME/pd-*)       ~1 min
-  for D in $(find $HOME -maxdepth 1 -name 'pd-[0-9]*' -mmin -8); do [ -s $D/router.log ] || continue; echo "== $(basename $D) now $(date +%T)"; grep -h "ready:" $D/router.log | cut -c1-200; [ -s $D/j ] && sed 's/^/J /' $D/j
+  for f in $(find $HOME -maxdepth 2 -path '*/pd-[0-9]*/router.log' -mmin -8); do D=$(dirname $f); echo "== $(basename $D) now $(date +%T)"; grep -h "ready:" $D/router.log | cut -c1-200; [ -s $D/j ] && sed 's/^/J /' $D/j
     python3 - $D <<'PY'
 import re, sys, statistics as st
 D = sys.argv[1]; P = [[float(x) for x in m] for m in re.findall(r"prompt of (\d+) tokens through P: waited ([\d.]+) s, read ([\d.]+), saved ([\d.]+), moved [\d.]+, waited for D ([\d.]+), loaded ([\d.]+)", open(D + "/router.log").read())]
