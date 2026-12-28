@@ -775,3 +775,12 @@ Uniform, answers in all at 1 / 2 / 4 / 8 / 16 / 32 / 64 users: 8 single 24.7 50.
 Stalls: 8 single, very mixed at 16 / 32 users and 4 + 4 single, very mixed at 16: requests of 7 - 14 minutes at 0.3 - 1.4 tok/s; these nodes end with 0.00 - 0.2 GB left. Those points say nothing about the layout.
 p081 pdK / pdL: at most 3 answers at once, 0.7 GB free at the start, MALLOC_ARENA_MAX=2, memory and major page faults of every node each 20 s.
 4+4 crashed on the first hand-over (GGML_ASSERT(nread <= state_size): a stage that reads only later parts compared them with the size of the first file): fixed, s017.
+
+## DFlash-2 for Mistral 5 Nano (approved by the user, 2026-12-28 20:47)
+f009: TensorFold/NemoChonk-Nano-95B-A7B-DFlash2, 1.84 GB BF16 safetensors, on the cluster (~/models/nemochonk/dflash2), checksum right. 5 layers (4 with a window of 4096, the last full and WITHOUT rope), blocks of 16,
+inputs "block_readout" of layers 0, 10, 19, 29, 39. Another engine tried four readings of that with this drafter: the next layer's normed read of the three streams (= its attention's input) accepts most (2.11 tokens
+per step; raw 1.96, mean of the streams 2.00, head's read 1.87); after layer 39 it is the final norm's output. So: tap "attn_input" of layers 1, 11, 20, 30 and the head's input.
+**Done:** LLAMA_RS_HIST=K: the last K states of the recurrent layers stay in memory cells of their own; a one-token batch writes a new cell, taking back moves a pointer (no replay, no pending rows). Graphs are cached
+per cell. Tiny NemoChonk, 2 and 3 stages, 1 / 3 / 5 drafts in flight, 30 - 100% right: all tokens as without drafts.
+**To do:** converter (block_readout -> attn_input, no_rope_layers; the cluster has neither numpy nor torch: a converter of our own), rope off per layer in dflash.cpp, the taps in NemoChonk's stages and pipe rows,
+PIPE_DSPARK::prepare sets LLAMA_RS_HIST. p082 miA / miB: what drafts can give at best.

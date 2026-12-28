@@ -132,6 +132,7 @@ public:
 
     const llama_kv_cache_context * get_attn() const;
     const llama_memory_recurrent_context * get_recr() const;
+    uint32_t graph_slot() const override { const llama_memory_context_i * r = (const llama_memory_context_i *) get_recr(); return r ? r->graph_slot() : 0; }
 
 private:
     // the index of the next ubatch to process

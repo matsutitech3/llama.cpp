@@ -30,6 +30,9 @@ llama_memory_recurrent::llama_memory_recurrent(
     const layer_filter_cb & filter) : hparams(model.hparams), n_seq_max(n_seq_max), ctxs_bufs(no_alloc) {
     const int32_t n_layer = hparams.n_layer();
 
+    rs_hist = n_rs_seq == 0 && mem_size > 0 ? hist_env() : 0;
+    mem_size += rs_hist;
+
     head = 0;
     size = mem_size;
     used = 0;
@@ -190,7 +193,9 @@ void llama_memory_recurrent::clear(bool data) {
         cells[i].rs_max = 0;
         cells[i].rs_pend = 0;
         cells[i].rs_rep = 0;
+        cells[i].held = false;
     }
+    hist.clear(); hist_seq = -1;
 
     head = 0;
     used = 0;
@@ -202,6 +207,15 @@ void llama_memory_recurrent::clear(bool data) {
     }
 
     std::fill(rs_idx.begin(), rs_idx.end(), 0);
+}
+
+void llama_memory_recurrent::hist_drop(size_t n) {
+    for (size_t i = 0; i < n; ++i) {
+        auto & c = cells[hist[i]];
+        c.held = false; c.pos = -1; c.src = -1; used--;
+    }
+    hist.erase(hist.begin(), hist.begin() + n);
+    if (hist.empty()) { hist_seq = -1; }
 }
 
 bool llama_memory_recurrent::seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos p1) {
@@ -247,6 +261,21 @@ bool llama_memory_recurrent::seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos
                     cell.pos = p0 - 1;
                     return true;
                 }
+                if (rs_hist > 0) {
+                    // back to a state of the history
+                    if (seq_id != hist_seq) { return false; }
+                    size_t k = 0;
+                    while (k < hist.size() && cells[hist[k]].pos != p0 - 1) { ++k; }
+                    if (k == hist.size()) { return false; }
+                    cell.seq_id.clear(); cell.pos = -1; cell.src = -1; used--;
+                    for (size_t i = k + 1; i < hist.size(); ++i) { auto & c = cells[hist[i]]; c.held = false; c.pos = -1; c.src = -1; used--; }
+                    tail_id = hist[k];
+                    cells[tail_id].held = false;
+                    cells[tail_id].seq_id.insert(seq_id);
+                    hist.resize(k);
+                    if (hist.empty()) { hist_seq = -1; }
+                    return true;
+                }
                 const llama_pos rollback = cell.pos - (p0 - 1);
                 // pending rollback is single-use
                 const bool pending = rs_idx[seq_id] != 0;
@@ -265,6 +294,7 @@ bool llama_memory_recurrent::seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos
             }
             // invalidate tails which will be cleared
             if (p0 <= cell.pos && cell.pos < p1) {
+                hist_drop_seq(seq_id);
                 tail_id = -1;
             }
         }
@@ -274,6 +304,7 @@ bool llama_memory_recurrent::seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos
             //printf("[DEBUG] inside `llama_memory_recurrent::seq_rm`: `seq_id` is negative, so returning false\n");
             return false;
         }
+        if (p0 != p1) { hist_drop_seq(-1); }
     }
 
     for (uint32_t i = 0; i < size; ++i) {
@@ -320,6 +351,8 @@ void llama_memory_recurrent::seq_cp(llama_seq_id seq_id_src, llama_seq_id seq_id
         p1 = std::numeric_limits<llama_pos>::max();
     }
 
+    hist_drop_seq(seq_id_src); hist_drop_seq(seq_id_dst);
+
     if ((uint32_t) seq_id_dst < size && (uint32_t) seq_id_src < size) {
         auto & tail_src = cells[seq_id_src];
         auto & tail_dst = cells[seq_id_dst];
@@ -345,6 +378,7 @@ void llama_memory_recurrent::seq_cp(llama_seq_id seq_id_src, llama_seq_id seq_id
 }
 
 void llama_memory_recurrent::seq_keep(llama_seq_id seq_id) {
+    hist_drop_seq(-1);
     uint32_t new_head = size;
 
     for (uint32_t i = 0; i < size; ++i) {
@@ -394,6 +428,8 @@ void llama_memory_recurrent::seq_add(llama_seq_id seq_id, llama_pos p0, llama_po
         return;
     }
 
+    hist_drop_seq(seq_id);
+
     // for Mamba-like or RWKV models, only the pos needs to be shifted
     if (0 <= seq_id && seq_id < (int64_t) size) {
         const int32_t tail_id = cells[seq_id].tail;
@@ -423,6 +459,8 @@ void llama_memory_recurrent::seq_div(llama_seq_id seq_id, llama_pos p0, llama_po
     if (p0 == p1) {
         return;
     }
+
+    hist_drop_seq(seq_id);
 
     // for Mamba-like or RWKV models, only the pos needs to be changed
     if (0 <= seq_id && seq_id < (int64_t) size) {
@@ -541,6 +579,7 @@ bool llama_memory_recurrent::prepare(const std::vector<llama_ubatch> & ubatches)
     auto org_cells = cells;
     auto org_used = used;
     auto org_head = head;
+    auto org_hist = hist; auto org_hist_seq = hist_seq;
 
     bool success = true;
 
@@ -555,6 +594,7 @@ bool llama_memory_recurrent::prepare(const std::vector<llama_ubatch> & ubatches)
     cells = std::move(org_cells);
     used = org_used;
     head = org_head;
+    hist = std::move(org_hist); hist_seq = org_hist_seq;
 
     return success;
 }
@@ -575,6 +615,29 @@ bool llama_memory_recurrent::find_slot(const llama_ubatch & ubatch) {
 
     // can only process batches with an equal number of new tokens in each sequence
     GGML_ASSERT(ubatch.equal_seqs());
+
+    if (rs_hist > 0) {
+        const llama_seq_id s0 = ubatch.seq_id[0][0];
+        const bool one = n_seqs == 1 && n_seq_tokens == 1 && ubatch.n_seq_id[0] == 1 && s0 >= 0 && (uint32_t) s0 < n_seq_max && cells[s0].tail >= 0 &&
+            cells[cells[s0].tail].pos >= 0 && cells[cells[s0].tail].seq_id.size() == 1;
+        if (!one) {
+            hist_drop_seq(n_seqs > 1 ? -1 : s0);   // these states are written in place; several sequences may be put into other cells
+        } else {
+            if (hist_seq != s0) { hist_drop(hist.size()); }
+            if (hist.size() >= rs_hist) { hist_drop(hist.size() + 1 - rs_hist); }
+            const int32_t old = cells[s0].tail;
+            int32_t f = 0;
+            while (f < (int32_t) size && !cells[f].is_empty()) { ++f; }
+            if (f < (int32_t) size) {
+                // the sequence moves to cell f, whose state is made from the one it leaves (src)
+                auto & a = cells[old]; auto & b = cells[f];
+                b.pos = a.pos; b.src = a.src >= 0 ? a.src : old; b.rs_max = 0; b.rs_pend = 0; b.seq_id = { s0 };
+                a.seq_id.clear(); a.held = true; a.src = old;
+                cells[s0].tail = f; used++;
+                hist.push_back(old); hist_seq = s0;
+            }
+        }
+    }
 
     int32_t min = size - 1;
     int32_t max = 0;
@@ -773,6 +836,13 @@ bool llama_memory_recurrent::find_slot(const llama_ubatch & ubatch) {
         }
     }
 
+    // nothing starts from an empty state here: no cell has to be cleared
+    if (rs_hist > 0) {
+        bool clean = true;
+        for (int i = min; i <= max; ++i) { clean = clean && cells[i].src0 != rs_z; }
+        if (clean) { rs_z = -1; }
+    }
+
     // allow getting the range of used cells, from head to head + n
     head = min;
     n    = max - min + 1;
@@ -867,7 +937,7 @@ void llama_memory_recurrent::state_write(llama_io_write_i & io, llama_seq_id seq
     for (uint32_t i = 0; i < size; ++i) {
         const auto & cell = cells[i];
         // TODO: fix incosistent handling of `seq_id < 0` and `seq_id == -1` in the codebase [TAG_LLAMA_SEQ_ID_NEG]
-        if ((seq_id == -1 && !cell.is_empty()) || cell.has_seq_id(seq_id)) {
+        if ((seq_id == -1 && !cell.seq_id.empty()) || cell.has_seq_id(seq_id)) {
             ++cell_count;
             uint32_t rs_idx_cur = 0;
 

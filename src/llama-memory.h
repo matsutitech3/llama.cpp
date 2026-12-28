@@ -80,6 +80,9 @@ bool llama_memory_status_is_fail(llama_memory_status status);
 //
 // the only method that should mutate the memory and the memory context is llama_memory_i::apply()
 struct llama_memory_context_i {
+    // batches of the same shape whose graphs differ by where the state goes (llama_context::graph_cache_select)
+    virtual uint32_t graph_slot() const { return 0; }
+
     virtual ~llama_memory_context_i() = default;
 
     // consume the current ubatch from the context and proceed to the next one

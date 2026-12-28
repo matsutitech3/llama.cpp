@@ -9,6 +9,7 @@ extern std::function<void(int32_t)> g_qwen4exp_ple_spec;   // models/qwen4exp.cp
 #include "llama-batch.h"
 #include "llama-io.h"
 #include "llama-memory.h"
+#include "llama-memory-recurrent.h"
 #include "llama-mmap.h"
 #include "llama-model.h"
 #include "llama-moe-cache.h"
@@ -237,6 +238,7 @@ llama_context::llama_context(
             // KDA
             model.arch == LLM_ARCH_KIMI_K3 || model.arch == LLM_ARCH_KIMI_K31 || model.arch == LLM_ARCH_GLM5_NEXT ||
             model.arch == LLM_ARCH_BAILINGMOE3 || model.arch == LLM_ARCH_RAON1_MINI);
+    if (cparams.rs_replay && llama_memory_recurrent::hist_env() > 0) { cparams.n_rs_seq = 0; cparams.rs_replay = false; }   // whole states are kept instead
 
     cparams.n_threads               = params.n_threads;
     cparams.n_threads_batch         = params.n_threads_batch;
@@ -2581,7 +2583,7 @@ void llama_context::graph_cache_select(const llama_ubatch & ubatch, llm_graph_ty
     }
 
     // the sequences' previous slot, else an unused one, else the least recently used
-    const int64_t key = ((int64_t) (ubatch.n_seqs_unq > 0 ? ubatch.seq_id_unq[0] : 0) << 32) | ((int64_t) ubatch.n_tokens << 1) | (n_outputs > 0);
+    const int64_t key = ((int64_t) (ubatch.n_seqs_unq > 0 ? ubatch.seq_id_unq[0] : 0) << 32) | ((int64_t) (mctx ? mctx->graph_slot() : 0) << 16) | ((int64_t) ubatch.n_tokens << 1) | (n_outputs > 0);
     int k = -1;
     for (int i = 0; i < n_slots && k < 0; ++i) {
         if (graph_cache[i].key == key) { k = i; }
@@ -2609,7 +2611,6 @@ void llama_context::graph_cache_select(const llama_ubatch & ubatch, llm_graph_ty
     std::swap(gf_res_prev[graph_cache_out], c.res);
     gf_res_prev_active = c.active ? gf_res_prev[graph_cache_out].get() : nullptr;
     graph_cache_cur = k;
-    GGML_UNUSED(mctx);
 }
 
 llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, llm_graph_type gtype, llama_memory_context_i * mctx, ggml_status & ret) {

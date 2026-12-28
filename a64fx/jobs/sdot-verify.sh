@@ -2823,6 +2823,24 @@ muD|muE|muF)
   up PIPE_X=1 && { timeout -s KILL 600 python3 a64fx/tools/draft-chat.py speed $U "none" x; timeout -s KILL 1200 python3 a64fx/tools/length-chat.py $U "none" 2048,8192,32768 256; }; down
   first=1; for c in $SET; do IFS=: read W BL K <<< "$c"; up PIPE_DSPARK=$DR PIPE_SPEC_W=$W PIPE_SPEC_B=$BL PIPE_DSPARK_KEEP=$K && { timeout -s KILL 600 python3 a64fx/tools/draft-chat.py speed $U "W$W B$BL K$K" x
       [ $first = 1 ] && timeout -s KILL 1200 python3 a64fx/tools/length-chat.py $U "W$W B$BL K$K" 2048,8192,32768 256; first=0; }; down; done; rm -rf $D ;;
+miA|miB)
+  # Mistral 5 Nano on 4 (miA) and 3 nodes (miB): what several drafts in flight can give before its DFlash-2 drafter is built in (asked for by the user on 12-28). The states of the last
+  # batches stay in cells of their own (LLAMA_RS_HIST), so any number of drafts can be taken back. Drafts from the run without them, right with 0.5 / 0.7 / 0.85, 1 / 2 / 3 / 5 in
+  # flight, no drafter's time; tokens against the run without drafts. Known: 44.5 tok/s without, 55 - 68 with the MTP head one token ahead                 ~20 min
+  MM=$HOME/models/nemochonk/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; [ -s $MM ] || { echo "no $MM"; exit 0; }
+  case $PART in miA) N=4; CT=10,20,30 ;; *) N=3; CT=14,28 ;; esac
+  D=$HOME/mi-$PART-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H, first layers of the later nodes $CT"
+  cat docs/*.md docs/*/*.md README.md src/*.cpp 2>/dev/null | head -c 1600000 > $D/p.txt
+  one() { local lab=$1 np=$2 g=$3; shift 3; local t=$SECONDS
+    srun --overlap -K1 -N $N --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_SEQS=1 "$@" timeout -s KILL 900 $B/pipe-node $MM $CT $np $g 48 1024 $D/p.txt > $D/o 2> $D/e; local rc=$?
+    echo "== $lab: exit $rc, $((SECONDS - t)) s in all; $(grep -m1 RESULT $D/o | sed 's/^.*groups: //' | cut -c1-200)"
+    [ $rc = 0 ] || grep -E "assert|ASSERT|bort|rror|fail|missing|illed|what\(\)" $D/e | grep -v "slurmstepd" | cut -c1-220 | head -n 10 | sed 's/^/      /'; }
+  for np in 2048 16384; do one "$np, no drafts" $np 128; sed 's/^ *[0-9]*: //' $D/o | grep "^TOK 0" | sort -k3n > $D/ref; one "$np, no drafts, with room for states" $np 128 LLAMA_RS_HIST=7
+    grep -hE "MEM stage" $D/e | cut -c1-90 | sort | sed 's/^/      /'
+    for q in 0.5 0.7 0.85; do one "$np, drafts right with $q" $np 128 LLAMA_RS_HIST=7 PIPE_SPEC=1 PIPE_SPEC_W=5 PIPE_ORACLE=$D/ref PIPE_ORACLE_P=$q PIPE_ROUNDS=1:99:0:1024,2:99:0:1024,3:99:0:1024,5:99:0:1024
+      grep -hE "^ *0: (ROUND|DECODE|SPEC )" $D/o | sed 's/^ *0: /      /' | cut -c1-120; grep -hE "STAGE [0-9]|REUSE" $D/e | cut -c1-130 | sort | sed 's/^/      /'
+      sed 's/^ *[0-9]*: //' $D/o | awk '/^SPEC_TOK 0/{print $4}' > $D/x; awk '{print $4}' $D/ref > $D/y; echo "      tokens as without drafts: $(paste $D/x $D/y | awk '$1==$2' | wc -l) of $(wc -l < $D/y)"; done; done
+  rm -rf $D ;;
 muA|muB|muC)
   # Muse Glimmer 1.5 30B as a pipeline on 2, 3 and 4 nodes (asked for by the user; one node: prefill 238 .. 158 tok/s at 0.5k .. 32k, decode 36 .. 26, with drafts 47 on code): prompt and decode by length
   # without drafts; then what deep drafts would give: drafts from the run without them, right with probability 0.5 / 0.7 / 0.9 (DFlash-2 on Muse: 0.7 on the ten prompts), 1, 3, 6 or 12

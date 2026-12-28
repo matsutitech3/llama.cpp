@@ -93,6 +93,16 @@ public:
 
     void set_rs_idx(llama_seq_id seq_id, uint32_t idx);
 
+    // LLAMA_RS_HIST=K (delta-net models, instead of n_rs_seq): K more cells. A ubatch of one token of a sequence writes its state into a free cell and
+    // the one it came from is held, so the last K such batches can be taken back one by one: seq_rm makes the held cell the sequence's again,
+    // nothing is copied or replayed. For drafts that travel through a pipeline as batches of their own. One sequence at a time has such a history
+    uint32_t rs_hist = 0;
+    std::vector<int32_t> hist;      // held cells, the oldest first
+    llama_seq_id         hist_seq = -1;
+    void hist_drop(size_t n);       // give the n oldest free
+    void hist_drop_seq(llama_seq_id seq_id) { if (seq_id < 0 || seq_id == hist_seq) hist_drop(hist.size()); }
+    static uint32_t hist_env() { const char * e = getenv("LLAMA_RS_HIST"); return e && atoi(e) > 0 ? (uint32_t) atoi(e) : 0; }
+
     // computed before each graph build
     uint32_t n = 0;
 
@@ -114,6 +124,8 @@ public:
         uint32_t rs_pend = 0;
         uint32_t rs_rep  = 0;
 
+        bool held = false; // a state of the history (rs_hist): of no sequence, not free
+
         std::set<llama_seq_id> seq_id;
 
         bool has_seq_id(const llama_seq_id & id) const {
@@ -121,7 +133,7 @@ public:
         }
 
         bool is_empty() const {
-            return seq_id.empty();
+            return seq_id.empty() && !held;
         }
 
         bool is_same_seq(const mem_cell & other) const {
@@ -190,6 +202,8 @@ public:
 
     bool next()  override;
     bool apply() override;
+
+    uint32_t graph_slot() const override { return get_head(); }
 
     llama_memory_status  get_status() const override;
     const llama_ubatch & get_ubatch() const override;
