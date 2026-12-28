@@ -2243,6 +2243,14 @@ qwK)
   for d in 0 8192; do for T in 1 2 3 4; do [ $d = 8192 ] && [ $T -gt 2 ] && continue; echo "== passes of $T at depth $d"
     GGML_OP_PROF=40 GGML_OP_PROF_SKIP=6 timeout -s KILL 400 $BENCH -p $T -n 0 -d $d -r 40 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 44 | cut -c1-150 | sed 's/^/   /'; done; done
   echo "== one token as decode"; GGML_OP_PROF=40 GGML_OP_PROF_SKIP=6 timeout -s KILL 400 $BENCH -p 0 -n 40 -r 1 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 44 | cut -c1-150 | sed 's/^/   /' ;;
+pdR)
+  # What the load tests (pipe branch, pdG - pdQ) have measured so far, also the running and the timed-out ones: their raw files lie in $HOME/pd-*/ until they end                                  ~1 min
+  for D in $HOME/pd-[0-9]*/; do [ -s $D/router.log ] || continue; echo "== $(basename $D), last written $(date -r $D/router.log +%T), now $(date +%T)"; grep -h "ready:" $D/router.log | cut -c1-200
+    [ -s $D/j ] && sed 's/^/J /' $D/j
+    grep -E "through P" $D/router.log | tail -n 400 | awk '{n++; for (i = 1; i <= NF; i++) { if ($i == "read") r += $(i+1); if ($i == "saved") s += $(i+1); if ($i == "moved") m += $(i+1); if ($i == "D") w += $(i+1); if ($i == "loaded") l += $(i+1); if ($i == "tokens") t += $(i-1)}} END{if (n) printf "   last %d prompts through P: %.0f tokens, read %.1f s, saved %.2f, moved %.2f, waited for D %.1f, loaded %.2f on average\n", n, t/n, r/n, s/n, m/n, w/n, l/n}'
+    grep -vE "through P|, slot [0-9]+$|ready:" $D/router.log | cut -c1-220 | sort | uniq -c | sort -rn | head -n 6; tail -n 3 $D/router.log | cut -c1-240
+    grep -hE "from SSD|straight to SSD" $D/d.log | tail -n 4 | cut -c1-200; echo "   SSD: $(grep -c "straight to SSD" $D/d.log) written, $(grep -c "from SSD" $D/d.log) read on the answering side, $(grep -c "from SSD" $D/p.log) on the pipeline"
+    grep -hE "TRACE" $D/p.log | grep -v busiest | tail -n 4 | cut -c1-240; grep -hiE " E |exceeded|failed" $D/d.log $D/p.log | grep -v "locked in" | cut -c1-180 | sort | uniq -c | sort -rn | head -n 5; done ;;
 qwF|qwG|qwH|mgU|qwI|qwJ)
   # qwI: ten prompts again after q181: the rule let no draft of fewer than 4 tokens through, so none of the MTP ones; now it does. The head's confidence is honest (0.9 and up: 96% right):
   # drafts of up to 3 that stop below 0.7 / 0.8 (--spec-draft-p-min; replay of q181's rounds: 103 against 93 always and 96 - 99 without), always and with the switch, two rounds   ~35 min
