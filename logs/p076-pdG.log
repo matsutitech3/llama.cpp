@@ -1,0 +1,21 @@
+== node fx10.cloud.r-ccs.riken.jp part pdG commit 8cd1fe18d Merge /home/claude/fork into a64fx-pipe
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx10-root xfs, free 331G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:47:12 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_15:29:01 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1118810 s ago)
+== stage: untimed load took 46 s
+   prompts on fx10,fx11,fx12,fx13 (layers from 10,20,30), answers on fx14, clients on fx15
+   SSD cache: 280 GB on each node
+   answering node: context 262144, 12 answers at once, 0.20 GB left
+   answering node: context 262144, 8 answers at once, 0.43 GB left
+   answering node: context 262144, 6 answers at once, 0.52 GB left
+   answering node: context 262144, 4 answers at once, 0.64 GB left
+   GB left on all nodes: 0.6 13.9 15.5 16.2 17.0
+slurmstepd: error: *** JOB 560740 ON fx10 CANCELLED AT 2026-12-28T10:04:18 DUE TO TIME LIMIT ***
+##### build log tail (560739)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+8cd1fe18d Merge /home/claude/fork into a64fx-pipe
+== build done
