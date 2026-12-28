@@ -1,0 +1,83 @@
+== node fx05.cloud.r-ccs.riken.jp part pdM commit b4db42f65 pdM: the answering node's memory at 256k
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 277G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1176747 s ago)
+== stage: untimed load took 43 s
+   before: MemTotal: 31.35  MemFree: 27.80  MemAvailable: 26.11  Mlocked: 0.01  Shmem: 0.01  Slab: 1.25   GB
+== -b 1024 -ub 256 -np 8, 32 HTTP threads
+   8 answers at once: 20.2 tok/s each, 161.3 in all
+   left: MemFree: 2.14  MemAvailable: 0.03  Mlocked: 26.17  Slab: 1.20   GB; server: VmLck: 26.19  VmRSS: 26.59  RssAnon: 26.59  RssFile: 0.01   GB
+      1 llama_context:        CPU  output buffer size =     7.58 MiB
+      1 llama_context: n_outputs_max         = 8
+      1 llama_kv_cache:        CPU KV buffer size =  1280.00 MiB
+      1 llama_kv_cache:        CPU KV buffer size =  5120.00 MiB
+      1 llama_memory_recurrent:        CPU RS buffer size =   504.75 MiB
+      1 load_tensors:          CPU model buffer size =   359.61 MiB
+      1 load_tensors:   CPU_Mapped model buffer size = 10986.57 MiB
+      1 load_tensors:  CPU_SDOT_Q4 model buffer size = 18775.30 MiB
+      1 sched_reserve:        CPU compute buffer size =   298.20 MiB
+== -b 256 -ub 256 -np 8, 32 HTTP threads
+   8 answers at once: 20.9 tok/s each, 167.3 in all
+   left: MemFree: 2.35  MemAvailable: 0.08  Mlocked: 26.17  Slab: 1.19   GB; server: VmLck: 26.19  VmRSS: 26.68  RssAnon: 26.68  RssFile: 0.01   GB
+      1 llama_context:        CPU  output buffer size =     7.58 MiB
+      1 llama_context: n_outputs_max         = 8
+      1 llama_kv_cache:        CPU KV buffer size =  1280.00 MiB
+      1 llama_kv_cache:        CPU KV buffer size =  5120.00 MiB
+      1 llama_memory_recurrent:        CPU RS buffer size =   504.75 MiB
+      1 load_tensors:          CPU model buffer size =   359.61 MiB
+      1 load_tensors:   CPU_Mapped model buffer size = 10986.57 MiB
+      1 load_tensors:  CPU_SDOT_Q4 model buffer size = 18775.30 MiB
+      1 sched_reserve:        CPU compute buffer size =   298.20 MiB
+== -b 128 -ub 128 -np 8, 4 HTTP threads
+   8 answers at once: 6.2 tok/s each, 49.6 in all
+   left: MemFree: 2.33  MemAvailable: 0.07  Mlocked: 25.86  Slab: 1.20   GB; server: VmLck: 25.88  VmRSS: 26.73  RssAnon: 26.71  RssFile: 0.01   GB
+      1 llama_context:        CPU  output buffer size =     7.58 MiB
+      1 llama_context: n_outputs_max         = 8
+      1 llama_kv_cache:        CPU KV buffer size =  1280.00 MiB
+      1 llama_kv_cache:        CPU KV buffer size =  5120.00 MiB
+      1 llama_memory_recurrent:        CPU RS buffer size =   504.75 MiB
+      1 load_tensors:          CPU model buffer size =   359.61 MiB
+      1 load_tensors:   CPU_Mapped model buffer size = 10986.57 MiB
+      1 load_tensors:  CPU_SDOT_Q4 model buffer size = 18775.30 MiB
+      1 sched_reserve:        CPU compute buffer size =   199.43 MiB
+== -b 64 -ub 64 -np 8, 4 HTTP threads
+   8 answers at once: 19.3 tok/s each, 154.4 in all
+   left: MemFree: 2.61  MemAvailable: 0.34  Mlocked: 25.84  Slab: 1.19   GB; server: VmLck: 25.86  VmRSS: 26.42  RssAnon: 26.40  RssFile: 0.01   GB
+      1 llama_context:        CPU  output buffer size =     7.58 MiB
+      1 llama_context: n_outputs_max         = 8
+      1 llama_kv_cache:        CPU KV buffer size =  1280.00 MiB
+      1 llama_kv_cache:        CPU KV buffer size =  5120.00 MiB
+      1 llama_memory_recurrent:        CPU RS buffer size =   504.75 MiB
+      1 load_tensors:          CPU model buffer size =   359.61 MiB
+      1 load_tensors:   CPU_Mapped model buffer size = 10986.57 MiB
+      1 load_tensors:  CPU_SDOT_Q4 model buffer size = 18775.30 MiB
+      1 sched_reserve:        CPU compute buffer size =   184.09 MiB
+== -b 128 -ub 128 -np 12, 4 HTTP threads
+   12 answers at once: 6.9 tok/s each, 83.1 in all
+   left: MemFree: 1.90  MemAvailable: 0.00  Mlocked: 26.10  Slab: 1.20   GB; server: VmLck: 26.13  VmRSS: 27.17  RssAnon: 27.15  RssFile: 0.01   GB
+      1 llama_context:        CPU  output buffer size =    11.37 MiB
+      1 llama_context: n_outputs_max         = 12
+      1 llama_kv_cache:        CPU KV buffer size =  1280.00 MiB
+      1 llama_kv_cache:        CPU KV buffer size =  5120.00 MiB
+      1 llama_memory_recurrent:        CPU RS buffer size =   757.12 MiB
+      1 load_tensors:          CPU model buffer size =   359.61 MiB
+      1 load_tensors:   CPU_Mapped model buffer size = 10986.57 MiB
+      1 load_tensors:  CPU_SDOT_Q4 model buffer size = 18775.30 MiB
+      1 sched_reserve:        CPU compute buffer size =   200.39 MiB
+== -b 128 -ub 128 -np 1, 4 HTTP threads
+   1 answers at once: 94.9 tok/s each, 94.9 in all
+   left: MemFree: 3.35  MemAvailable: 1.09  Mlocked: 25.35  Slab: 1.20   GB; server: VmLck: 25.37  VmRSS: 25.74  RssAnon: 25.73  RssFile: 0.01   GB
+      1 llama_context:        CPU  output buffer size =     0.95 MiB
+      1 llama_context: n_outputs_max         = 1
+      1 llama_kv_cache:        CPU KV buffer size =  1280.00 MiB
+      1 llama_kv_cache:        CPU KV buffer size =  5120.00 MiB
+      1 llama_memory_recurrent:        CPU RS buffer size =    63.09 MiB
+      1 load_tensors:          CPU model buffer size =   359.61 MiB
+      1 load_tensors:   CPU_Mapped model buffer size = 10986.57 MiB
+      1 load_tensors:  CPU_SDOT_Q4 model buffer size = 18775.30 MiB
+      1 sched_reserve:        CPU compute buffer size =   199.43 MiB
+== done
