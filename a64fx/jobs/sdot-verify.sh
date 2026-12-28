@@ -2761,13 +2761,13 @@ pdZ)
   kinds() { srun --overlap -N 1 -w $HA --ntasks-per-node=1 bash -c 'P=$(pgrep -n -x llama-server); awk "/^[0-9a-f]+-/{n=\$6; split(\$1,a,\"-\")} /^Size:/{z=\$2} /^Anonymous:/{k=n==\"[heap]\"?\"heap\":n~/stack/?\"stack\":n!=\"\"?\"file\":z>=1048576?\"over 1 GB\":z>=65536?\"64 MB - 1 GB\":z>=1024?\"1 - 64 MB\":\"small\"; s[k]+=\$2; c[k]++} END{for(k in s) printf \"%s %.3f GB (%d)  \", k, s[k]/1048576, c[k]; print \"\"}" /proc/$P/smaps; awk "/MemAvailable/{printf \"available %.2f GB\n\", \$2/1048576}" /proc/meminfo' | paste -sd' ' -; }
   clang -shared -fPIC -O1 a64fx/tools/bigalloc.c -o $D/ba.so -ldl || exit 0; for c in "call chains|1|LD_PRELOAD=$D/ba.so BIGALLOC_LOG=$D/ba.log"; do IFS='|' read lab ck e <<< "$c"
     srun --overlap -N 1 -w $HA --ntasks-per-node=1 bash -c "rm -rf $L; mkdir -p $L/c"
-    srun --overlap -N 1 -w $HA --ntasks-per-node=1 -c 48 env $e LLAMA_CACHE_DISK=$L/c LLAMA_CACHE_DISK_MIB=300000 LLAMA_SLOT_CACHE=1 MALLOC_ARENA_MAX=2 GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 LLAMA_API_KEY=$PD_KEY $B/bin/llama-server -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 \
+    srun --overlap -N 1 -w $HA --ntasks-per-node=1 -c 48 env $e LLAMA_CACHE_DISK=$L/c LLAMA_CACHE_DISK_MIB=300000 LLAMA_SLOT_CACHE=1 MALLOC_ARENA_MAX=2 GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 GGML_ALLOC_LOG=1 LLAMA_API_KEY=$PD_KEY $B/bin/llama-server -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 \
       -fa on -lm mlock -c 262144 -b 64 -ub 64 -np 2 --kv-unified --cache-ram 1 --jinja --host 0.0.0.0 --port 18091 --threads-http 24 --ctx-checkpoints $ck > $D/d.log 2>&1 & PA=$!
     ok=0; for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && { ok=1; break; }; [ $i -gt 20 ] && ! kill -0 $PA 2>/dev/null && break; sleep 1; done
     echo "== $lab"; [ $ok = 1 ] || { echo "   no server"; tail -n 5 $D/d.log | cut -c1-200; stop_srun $PA; continue; }
     curl --noproxy '*' -s -m 120 -H "Authorization: Bearer $PD_KEY" $U/completion -d '{"prompt":"The","n_predict":40}' > /dev/null; echo "   start: $(kinds)"
     for u in 8; do srun --overlap -N 1 -w $HC --ntasks-per-node=1 -c 16 timeout -s KILL 1100 python3 $T/pd-load.py "$lab" $U $u 8000 512 262144 3 2>&1 | stdbuf -oL cut -c1-420; echo "   after $u users: $(kinds)"; done
-    stop_srun $PA; done; python3 - $D/ba.log $B/bin/llama-server <<'PY'
+    stop_srun $PA; done; grep -h 'work buffer' $D/d.log | cut -c1-160 | sort | uniq -c | sed 's/^/   /' | head -n 12; python3 - $D/ba.log $B/bin/llama-server <<'PY'
 import re, subprocess, sys
 live, top, seen = {}, 0, {}
 for l in open(sys.argv[1]):
@@ -2775,12 +2775,12 @@ for l in open(sys.argv[1]):
     if f[0] == '-': live.pop(a, None); continue
     live[a] = (n, f[1], f[4:]); s = sum(v[0] for v in live.values()); k = tuple(f[4:]); seen.setdefault(k, []).append((f[1], n))
     if s > top: top, at = s, dict(live)
-names = {}
+names = {}; fixed = open(sys.argv[2], 'rb').read(18)[16] == 2   # ET_EXEC: linked to 0x400000
 def nm(fr):
     if fr not in names:
         m = re.match(r'llama-server\+0x([0-9a-f]+)', fr); names[fr] = fr
         if m:
-            for x in (int(m.group(1), 16), int(m.group(1), 16) + 0x400000):
+            for x in ((int(m.group(1), 16) + 0x400000,) if fixed else (int(m.group(1), 16),)):
                 o = subprocess.run(['addr2line', '-f', '-C', '-e', sys.argv[2], hex(x - 4)], stdout=subprocess.PIPE).stdout.decode().split('\n')[0]
                 if o and o[0] != '?': names[fr] = o[:70]; break
     return names[fr]
@@ -2800,7 +2800,7 @@ pdV2)
   kinds() { srun --overlap -N 1 -w $HA --ntasks-per-node=1 bash -c 'P=$(pgrep -n -x llama-server); awk "/^[0-9a-f]+-/{n=\$6; split(\$1,a,\"-\")} /^Size:/{z=\$2} /^Anonymous:/{k=n==\"[heap]\"?\"heap\":n~/stack/?\"stack\":n!=\"\"?\"file\":z>=1048576?\"over 1 GB\":z>=65536?\"64 MB - 1 GB\":z>=1024?\"1 - 64 MB\":\"small\"; s[k]+=\$2; c[k]++} END{for(k in s) printf \"%s %.3f GB (%d)  \", k, s[k]/1048576, c[k]; print \"\"}" /proc/$P/smaps; awk "/MemAvailable/{printf \"available %.2f GB\n\", \$2/1048576}" /proc/meminfo' | paste -sd' ' -; }
   for c in "as it is|1|X=1" "blocks given back|1|MALLOC_MMAP_THRESHOLD_=262144 MALLOC_TRIM_THRESHOLD_=1048576" "given back, no checkpoints|0|MALLOC_MMAP_THRESHOLD_=262144 MALLOC_TRIM_THRESHOLD_=1048576"; do IFS='|' read lab ck e <<< "$c"
     srun --overlap -N 1 -w $HA --ntasks-per-node=1 bash -c "rm -rf $L; mkdir -p $L/c"
-    srun --overlap -N 1 -w $HA --ntasks-per-node=1 -c 48 env $e LLAMA_CACHE_DISK=$L/c LLAMA_CACHE_DISK_MIB=300000 LLAMA_SLOT_CACHE=1 MALLOC_ARENA_MAX=2 GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 LLAMA_API_KEY=$PD_KEY $B/bin/llama-server -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 \
+    srun --overlap -N 1 -w $HA --ntasks-per-node=1 -c 48 env $e LLAMA_CACHE_DISK=$L/c LLAMA_CACHE_DISK_MIB=300000 LLAMA_SLOT_CACHE=1 MALLOC_ARENA_MAX=2 GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 GGML_ALLOC_LOG=1 LLAMA_API_KEY=$PD_KEY $B/bin/llama-server -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 \
       -fa on -lm mlock -c 262144 -b 64 -ub 64 -np 2 --kv-unified --cache-ram 1 --jinja --host 0.0.0.0 --port 18091 --threads-http 24 --ctx-checkpoints $ck > $D/d.log 2>&1 & PA=$!
     ok=0; for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && { ok=1; break; }; [ $i -gt 20 ] && ! kill -0 $PA 2>/dev/null && break; sleep 1; done
     echo "== $lab"; [ $ok = 1 ] || { echo "   no server"; tail -n 5 $D/d.log | cut -c1-200; stop_srun $PA; continue; }

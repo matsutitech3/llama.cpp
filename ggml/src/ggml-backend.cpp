@@ -2506,7 +2506,9 @@ static void ggml_backend_sched_set_graph_size(ggml_backend_sched_t sched, size_t
     sched->hv_tensor_copies        = copies;
     sched->hv_tensor_requires_copy = requires_copy;
 
-    const size_t ggml_sched_max_splits = graph_size; // at most there is one split for each node in the graph
+    // at most there is one split for each node in the graph; a single backend has one split and no split inputs: the four arrays below are cleared, so resident
+    // (25 MB for Qwen4, on nodes with a few hundred MB left)
+    const size_t ggml_sched_max_splits = sched->n_backends == 1 ? 64 : graph_size;
     const size_t nodes_size = graph_size + ggml_sched_max_splits*GGML_SCHED_MAX_SPLIT_INPUTS*2;
     int ** ids[] = { &sched->node_backend_ids, &sched->leaf_backend_ids, &sched->prev_node_backend_ids, &sched->prev_leaf_backend_ids };
     for (int ** p : ids) {

@@ -265,11 +265,11 @@ static enum ggml_status ggml_backend_cpu_graph_compute(ggml_backend_t backend, s
                 cpu_ctx->work_size / 1048576.0, cplan.work_size / 1048576.0, cgraph->n_nodes);
         // q143: the work buffer grew ~20 times by 5 MiB during a 131k fill (one reallocation per ubatch), then to 658 MiB at the
         // first decode graph, all of it unlocked heap allocated while the locked KV leaves little memory. Now: at least
-        // GGML_CPU_WORK_MB (MiB, first allocation, while memory is free) and at least twice the old size, so it settles after
-        // a few steps, and locked when GGML_MLOCK_BUFFERS is set (as the other CPU buffers)
+        // GGML_CPU_WORK_MB (MiB, first allocation, while memory is free) and at least twice the old size, at most 16 MiB
+        // more (s019: 66 -> 133 MiB, locked, on a node with 300 MB left), so it settles after a few steps, and locked when GGML_MLOCK_BUFFERS is set (as the other CPU buffers)
         static const size_t min_b = getenv("GGML_CPU_WORK_MB") ? (size_t) atoll(getenv("GGML_CPU_WORK_MB")) << 20 : 0;
         static const bool lock_w = getenv("GGML_MLOCK_BUFFERS") && atoi(getenv("GGML_MLOCK_BUFFERS")) >= 0;
-        size_t want = std::max<size_t>(cplan.work_size, std::max<size_t>(min_b, cpu_ctx->work_size * 2));
+        size_t want = std::max<size_t>(cplan.work_size, std::max<size_t>(min_b, std::min<size_t>(cpu_ctx->work_size * 2, cpu_ctx->work_size + ((size_t) 16 << 20))));
         if (lock_w && cpu_ctx->work_data && cpu_ctx->work_size) munlock(cpu_ctx->work_data, cpu_ctx->work_size);
         delete[] cpu_ctx->work_data;
         cpu_ctx->work_data = new (std::nothrow) uint8_t[want];
