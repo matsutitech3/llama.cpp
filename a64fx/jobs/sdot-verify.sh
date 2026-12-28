@@ -2823,26 +2823,29 @@ muD|muE|muF)
   up PIPE_X=1 && { timeout -s KILL 600 python3 a64fx/tools/draft-chat.py speed $U "none" x; timeout -s KILL 1200 python3 a64fx/tools/length-chat.py $U "none" 2048,8192,32768 256; }; down
   first=1; for c in $SET; do IFS=: read W BL K <<< "$c"; up PIPE_DSPARK=$DR PIPE_SPEC_W=$W PIPE_SPEC_B=$BL PIPE_DSPARK_KEEP=$K && { timeout -s KILL 600 python3 a64fx/tools/draft-chat.py speed $U "W$W B$BL K$K" x
       [ $first = 1 ] && timeout -s KILL 1200 python3 a64fx/tools/length-chat.py $U "W$W B$BL K$K" 2048,8192,32768 256; first=0; }; down; done; rm -rf $D ;;
-miC|miD)
+miC|miD|miE|miF)
   # Mistral 5 Nano with TensorFold's DFlash-2 drafter (asked for by the user on 12-28) on 4 (miC) and 3 nodes (miD). First the cost of the cells for old states: copied once by all threads
   # (rs_copy_state) against twice (LLAMA_RS_COPY2, p082: 24 -> 31 ms per token). Then llama-server, ten prompts: none, then W drafts in flight, blocks of 7; one arm with fewer layers on the last
   # node, one with the drafter in q8_0; prompts of 2k, 8k and 32k. Known: 44.5 tok/s without, 55 - 68 with the MTP head one token ahead                          ~50 / 45 min
+  # miE (4 nodes) / miF (3): the MTP head as the drafter, several tokens ahead, on the last stage of the server (p083: the DFlash-2 drafter is right 57% of the time, 11 ms a block, 47 ms at 32k: slower
+  # than no drafts); W in flight : cuts : least probability of a draft                                                                                        ~45 min each
   MD=$HOME/models/nemochonk; MM=$MD/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; DS=$MD/dflash2; [ -s $MM ] && [ -s $DS/model.safetensors ] || { echo "model missing"; exit 0; }
   for t in q4_g64 q8_0; do ( flock 9; [ -s $DS/dflash2-$t.gguf ] || { $B/st-dflash $DS $MM $DS/$t.part $t && mv $DS/$t.part $DS/dflash2-$t.gguf; } ) 9> $DS/lock; done; ls -l $DS/*.gguf | awk '{print "   " $5, $NF}' | sed "s#$HOME/##"
   DR=$DS/dflash2-q4_g64.gguf; [ -s $DR ] || { echo "conversion failed"; exit 0; }
-  case $PART in miC) N=4; CT=10,20,30; SET="3:$CT:q4_g64 2:$CT:q4_g64 3:11,22,32:q4_g64 3:$CT:q8_0 4:$CT:q4_g64" ;; *) N=3; CT=14,28; SET="2:$CT:q4_g64 1:$CT:q4_g64 2:15,30:q4_g64 3:$CT:q4_g64" ;; esac
+  case $PART in miC) N=4; CT=10,20,30; SET="3:$CT:q4_g64 2:$CT:q4_g64 3:11,22,32:q4_g64 3:$CT:q8_0 4:$CT:q4_g64" ;; miD) N=3; CT=14,28; SET="2:$CT:q4_g64 1:$CT:q4_g64 2:15,30:q4_g64 3:$CT:q4_g64" ;;
+    miE) N=4; CT=10,20,30; SET="3:11,22,33:0 3:$CT:0 2:11,22,33:0 1:$CT:0 3:11,22,33:0.3 3:11,22,33:0.6" ;; *) N=3; CT=14,28; SET="2:15,30:0 2:$CT:0 1:$CT:0 2:16,32:0 2:15,30:0.3 2:15,30:0.6" ;; esac
   D=$HOME/mi-$PART-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H, first layers of the later nodes $CT"; U=http://127.0.0.1:18090; export CHAT_KW='{ "reasoning_effort": "low" }'
   cat docs/*.md docs/*/*.md README.md src/*.cpp 2>/dev/null | head -c 1600000 > $D/p.txt
-  for c in "no cells" "cells, copied once|LLAMA_RS_HIST=5" "cells, copied twice|LLAMA_RS_HIST=5 LLAMA_RS_COPY2=1"; do e=; [ "$c" = "${c#*|}" ] || e=${c#*|}
+  case $PART in miE|miF) ;; *) for c in "no cells" "cells, copied once|LLAMA_RS_HIST=5" "cells, copied twice|LLAMA_RS_HIST=5 LLAMA_RS_COPY2=1"; do e=; [ "$c" = "${c#*|}" ] || e=${c#*|}
     srun --overlap -K1 -N $N --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 LLAMA_GRAPH_CACHE=14 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_HASH=0 PIPE_SEQS=1 $e timeout -s KILL 900 $B/pipe-node $MM $CT 2048 128 48 1024 $D/p.txt > $D/o 2> $D/e; rc=$?
-    echo "== 2048, ${c%|*}: exit $rc; $(grep -m1 RESULT $D/o | sed 's/^.*groups: //' | cut -c1-200); tokens $(sed 's/^ *[0-9]*: //' $D/o | grep "^TOK 0" | sort -k3n | awk '{print $4}' | md5sum | cut -c1-8)"; done
+    echo "== 2048, ${c%|*}: exit $rc; $(grep -m1 RESULT $D/o | sed 's/^.*groups: //' | cut -c1-200); tokens $(sed 's/^ *[0-9]*: //' $D/o | grep "^TOK 0" | sort -k3n | awk '{print $4}' | md5sum | cut -c1-8)"; done ;; esac
   up() { srun --overlap -K -N $N --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H "$@" $B/bin/llama-server -m $MM -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 40960 -b 1024 -ub 1024 -np 1 --cache-ram 0 --jinja --host 127.0.0.1 --port 18090 > $D/s.log 2>&1 & P=$!
     for i in $(seq 500); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && return 0; kill -0 $P 2>/dev/null || break; sleep 1; done; echo "== server not ready"; grep -E "PIPE|rror|fail|assert|DSPARK" $D/s.log | tail -n 10 | cut -c1-220 | sed 's/^/   /'; return 1; }
   down() { stop_srun $P; grep -hE "DRAFTER:|drafter:" $D/s.log | tail -n 2 | sed 's/^ *[0-9]*: /      /; s/^.*pipeline: /      /' | cut -c1-330; grep -h TRACE $D/s.log | head -n $N | cut -c1-260 | sed 's/^/      /'; }
   same() { curl --noproxy '*' -s -m 300 $U/completion -d '{"prompt":"#include <stdio.h>\n/* red-black tree: insert, delete, traversal */\n","n_predict":200,"temperature":0,"ignore_eos":true,"return_tokens":true}' | python3 -c 'import sys,json,hashlib; r=json.load(sys.stdin); print("      200 greedy tokens: %s, %.1f tok/s" % (hashlib.md5(str(r["tokens"]).encode()).hexdigest()[:8], r["timings"]["predicted_per_second"]))'; }
   run() { timeout -s KILL 700 python3 a64fx/tools/draft-chat.py speed $U "$1" x; same; [ "$2" = 1 ] && timeout -s KILL 1200 python3 a64fx/tools/length-chat.py $U "$1" 2048,8192,32768 256; }
   up PIPE_CUTS=$CT PIPE_TRACE=2 && run none 1; down; first=1
-  for c in $SET; do IFS=: read W C2 t <<< "$c"; up PIPE_CUTS=$C2 PIPE_TRACE=2 PIPE_DSPARK=$DS/dflash2-$t.gguf PIPE_SPEC_W=$W PIPE_DSPARK_STAT=1 && run "W$W $C2 $t" $first; first=0; down; done; rm -rf $D ;;
+  for c in $SET; do IFS=: read W C2 t <<< "$c"; F=$DS/dflash2-$t.gguf; case $PART in miE|miF) F=$MD/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; export PIPE_DSPARK_PMIN=$t ;; esac; up PIPE_CUTS=$C2 PIPE_TRACE=2 PIPE_DSPARK=$F PIPE_SPEC_W=$W PIPE_DSPARK_STAT=1 && run "W$W $C2 $t" $first; first=0; down; done; rm -rf $D ;;
 miA|miB)
   # Mistral 5 Nano on 4 (miA) and 3 nodes (miB): what several drafts in flight can give before its DFlash-2 drafter is built in (asked for by the user on 12-28). The states of the last
   # batches stay in cells of their own (LLAMA_RS_HIST), so any number of drafts can be taken back. Drafts from the run without them, right with 0.5 / 0.7 / 0.85, 1 / 2 / 3 / 5 in

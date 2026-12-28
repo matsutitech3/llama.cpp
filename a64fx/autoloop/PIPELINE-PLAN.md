@@ -788,7 +788,11 @@ per cell. Tiny NemoChonk, 2 and 3 stages, 1 / 3 / 5 drafts in flight, 30 - 100% 
 Best depth: nodes - 1. The cells cost 7 ms per token (24 -> 31 ms): each state was copied twice (get_rows, then cpy). Now one parallel copy straight into the new cell (rs_copy_state; LLAMA_RS_COPY2=1: the old way); to be measured in p083.
 **Built (21:55):** a64fx/tools/st-dflash.cpp (safetensors -> GGUF, C++; q4_g64 / q8_0 / bf16), rope off per layer was there already (rope_pattern), attention inputs as taps in NemoChonk and in the pipe rows, drafter with a layer without a
 window (dflash.full_context: every context row goes in). Tiny model, 2 and 3 stages, three cuts: tokens as without the drafter, all 98 blocks of drafts the same wherever the model is cut; Muse unchanged; pe.sh exact.
-**Running:** p083 miC / miD: cost of the cells, then the real drafter on 4 and 3 nodes against none; known: MTP head one ahead 55 - 68. **Then:** the MTP head several tokens ahead with the same cells.
+**p083 miC / miD (22:00 - 22:27): the DFlash-2 drafter does not pay on Mistral.** State cells copied once: 24.0 -> 26.7 ms per token (twice: 31.1). Chat prompts, all code, tok/s: 4 nodes none 42.8; W3 39.0, W2 43.3, W3 cut 11,22,32 42.3,
+drafter in q8_0 31.6, W4 34.7. 3 nodes none 43.8; W2 40.1, W1 45.4, W2 cut 15,30 43.5, W3 35.4. All 200-token checks the same as without drafts. The drafter is right 57 - 58% of the time on the first token, then about as often again
+(~2.3 tokens per block with the certain one; TensorFold's reading elsewhere: 2.1, so it is built right); a block costs 11 ms, 47 ms after a 32k prompt (its layer without a window), decode there 6 tok/s against 38.
+MTP head: 56 - 73% right on the same prompts at 2.2 - 2.9 ms. **So: the MTP head, several tokens ahead** (pipe-dspark.h: a file without dflash.target_layers): row p = (token p, the target's hidden state at p - 1), then on from
+its own hidden state, anew with every result. Tiny model: tokens as without, drafts the same on 2 and 3 stages and with 80% right drafts. **Running:** p084 miE / miF (4 / 3 nodes, 55 - 68 one ahead in pipe-node).
 
 ## s016 piA - piC, s017 pdY, p081 (2026-12-28, 18:30 - 20:20): the layouts with the corrected router
 Uniform, answers in all at 1 / 2 / 4 / 8 / 16 / 32 / 64 users, 0 failed, every hand-over used: 4 + 2x1 29.5 56.5 78.7 108.6 111.2 134.9 139.0 (6 nodes); 4 + 4x1 28.7 56.4 82.9 143.7 158.7 179.8 166.4; 4 + 4 as one pipeline 27.6

@@ -451,7 +451,7 @@ int server_stages::worker(common_params & params) {
                         alive  = !(h.step & 1) || (alive && tok[i1] == expect);
                         expect = argmax(llama_get_logits_ith(ctx, i1), n_vocab);
                     }
-                    spec.add(ctx, n, seq, pos);
+                    spec.add(ctx, n, seq, pos, tok);
                     if (n_out == 1 && i1 == n - 1 && alive && (h.step & 2)) {   // a new block, or the rest of the last one, whose later tokens found no room in flight
                         const int at = pos[i1] + 1; spec.judge(seq[i1], expect, at);
                         static const bool stat = getenv("PIPE_DSPARK_STAT") != nullptr; if (stat && spec.n_draft % 64 == 63 && spec.wanted(seq[i1], expect, at)) spec.stats(t_comp, n_batches);
