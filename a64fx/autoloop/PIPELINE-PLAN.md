@@ -807,3 +807,8 @@ Uniform, answers in all at 1 / 2 / 4 / 8 / 16 / 32 / 64 users, 0 failed, every h
 Very mixed: 4 + 2x1 35.9 65.2 97.0 126.6 149.2 112.0 133.9; 8 single (3 answers) 20.8 69.3 67.4 143.3 168.7 173.6 154.1.
 Stalls (answers below 3 tok/s): 9 and 2 of 405 in p080 pdL / piD, down to 0.3 tok/s; one (2.9) in s016 and p081. Memory (p081): a node starts with 0.8 - 1.1 GB available and falls to 0.0 - 0.2 as anonymous memory grows by 0.35 - 0.5 GB;
 major page faults rise from 3k to 27k - 216k then: the program's own pages are thrown out and read again. The kernel keeps about 2 GB free for itself. Only 4 + 4 as one pipeline ends with room (7 GB).
+
+## s018 (22:40 - 23:52): what grows on an answering node
+One server as in pdL (window 256k, -ub 64, 2 answers at once, SSD cache), 8 users very mixed (32 users: over the time limit, no figures). Available at the start / after 8 / after 32 users: as it is 0.81 / 0.35 / 0.32 GB; blocks from 256 kB on given
+back to the system (MALLOC_MMAP_THRESHOLD_, MALLOC_TRIM_THRESHOLD_) 0.80 / 0.43 / 0.25; that without checkpoints 0.78 / 0.54 / 0.35. The growth is one or two mappings of 64 MB - 1 GB, +0.34 - 0.42 GB together; heap, small blocks, checkpoints: not it.
+pdZ (s019): bigalloc.c, preloaded, names who asks for every block from 32 MB on.
