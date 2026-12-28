@@ -1,4 +1,5 @@
 #include "models.h"
+#include "inkling2-one.h"
 #include "../llama-memory-hybrid-iswa.h"
 
 void llama_model_inkling2::load_arch_hparams(llama_model_loader & ml) {
@@ -250,6 +251,14 @@ ggml_tensor * llama_model_inkling2::graph::convolve(
 
     ggml_tensor * past = ggml_view_3d(ctx0, history, n_conv - 1, n_channels, n_seqs, history->nb[1], history->nb[2], offset*history->nb[1]);
 
+    if (n_tokens == 1 && cparams.n_rs_seq == 0 && state->type == GGML_TYPE_F32) {   // one op on the CPU, the state store included
+        ggml_tensor * cell = ggml_view_1d(ctx0, state, (n_conv - 1)*n_channels, inp->mctx->get_head()*state->nb[1] + offset*(n_conv - 1)*ggml_element_size(state));
+        if (ggml_tensor * one = ink_one::convolve(ctx0, cur, weight, past, cell, dynamic)) {
+            ggml_build_forward_expand(gf, one);
+            return one;
+        }
+    }
+
     ggml_tensor * x = ggml_transpose(ctx0, ggml_reshape_3d(ctx0, cur, n_channels, n_seq_tokens, n_seqs));
     x = ggml_concat(ctx0, past, x, 0);
 
@@ -284,6 +293,12 @@ ggml_tensor * llama_model_inkling2::graph::convolve(
 
 // mix a cross-pass message into a looped layer input: (1 - forget)*cur + gain*message, both gated on cur and message
 ggml_tensor * llama_model_inkling2::graph::control(ggml_tensor * cur, ggml_tensor * message, const loop_layer & loop, int ctrl) {
+    if (n_tokens == 1 && (!loras || loras->empty())) {   // two ops on the CPU
+        if (ggml_tensor * one = ink_one::gate(ctx0, cur, message, loop.ctrl_down[ctrl], loop.ctrl_gain[ctrl], loop.ctrl_forget[ctrl])) {
+            return one;
+        }
+    }
+
     // cur and message may be views with a row stride, so they are viewed as [n_embd, 1, n_tokens] rather than reshaped
     auto rows = [&](ggml_tensor * x) {
         return ggml_view_3d(ctx0, x, n_embd, 1, n_tokens, x->nb[1], x->nb[1], 0);
