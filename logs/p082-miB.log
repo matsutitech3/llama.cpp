@@ -1,0 +1,150 @@
+== node fx13.cloud.r-ccs.riken.jp part miB commit c94daa5da recurrent states: LLAMA_RS_HIST keeps the last states in cells of thei
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx13-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-23_09:27:42 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 473512 s ago)
+== stage: untimed load took 43 s
+   hosts fx13,fx14,fx15, first layers of the later nodes 14,28
+== 2048, no drafts: exit 0, 65 s in all; prefill 2048 tokens 3948.2 ms (518.7 tok/s, end to end), decode 23.91 ms per step, 41.8 tok/s over the 1 sequences (128 steps)
+== 2048, no drafts, with room for states: exit 0, 63 s in all; prefill 2048 tokens 4021.7 ms (509.2 tok/s, end to end), decode 31.19 ms per step, 32.1 tok/s over the 1 sequences (128 steps)
+      0: MEM stage 0: RssAnon 16643 MB RssFile 4780 MB
+      1: MEM stage 1: RssAnon 19759 MB RssFile 2510 MB
+      2: MEM stage 2: RssAnon 16332 MB RssFile 854 MB
+== 2048, drafts right with 0.5: exit 0, 87 s in all; prefill 2048 tokens 4036.2 ms (507.4 tok/s, end to end), decode 235.32 ms per step, 4.2 tok/s over the 1 sequences (128 steps)
+      DECODE round 0: 128 tokens in 4183.5 ms, 30.6 tok/s
+      SPEC drafts 356, right 69 (54.3%), taken back 58; 128 tokens
+      ROUND 1: 1 drafts, keep 99, pmin 0.00, chunk 1024: prefill 3465.3 ms
+      DECODE round 1: 128 tokens in 2611.5 ms, 49.0 tok/s
+      SPEC drafts 127, right 69 (54.3%), taken back 58; 128 tokens
+      ROUND 2: 2 drafts, keep 99, pmin 0.00, chunk 1024: prefill 3488.5 ms
+      DECODE round 2: 128 tokens in 2388.7 ms, 53.6 tok/s
+      SPEC drafts 185, right 69 (54.3%), taken back 58; 128 tokens
+      ROUND 3: 3 drafts, keep 99, pmin 0.00, chunk 1024: prefill 3477.4 ms
+      DECODE round 3: 128 tokens in 2933.6 ms, 43.6 tok/s
+      SPEC drafts 243, right 69 (54.3%), taken back 58; 128 tokens
+      ROUND 4: 5 drafts, keep 99, pmin 0.00, chunk 1024: prefill 3479.5 ms
+      DECODE round 4: 128 tokens in 4066.5 ms, 31.5 tok/s
+      SPEC drafts 356, right 69 (54.3%), taken back 58; 128 tokens
+      0: REUSE stage 0: graphs reused 1554
+      0: STAGE 0: compute 23580.0 ms, wait 10149.2 ms, held up by send 241.8 ms; link busy 302.9 ms for 435.2 MB (1.44 GB/s)
+      1: REUSE stage 1: graphs reused 1554
+      1: STAGE 1: compute 24394.5 ms, wait 9458.0 ms, held up by send 112.6 ms; link busy 99.3 ms for 435.2 MB (4.38 GB/s)
+      2: REUSE stage 2: graphs reused 632
+      2: STAGE 2: compute 14027.8 ms, wait 19929.8 ms, held up by send 0.0 ms; link busy 5.9 ms for 0.0 MB (0.00 GB/s)
+      tokens as without drafts: 129 of 129
+== 2048, drafts right with 0.7: exit 0, 76 s in all; prefill 2048 tokens 3956.0 ms (517.7 tok/s, end to end), decode 205.56 ms per step, 4.9 tok/s over the 1 sequences (128 steps)
+      DECODE round 0: 128 tokens in 2991.7 ms, 42.8 tok/s
+      SPEC drafts 260, right 93 (73.2%), taken back 34; 128 tokens
+      ROUND 1: 1 drafts, keep 99, pmin 0.00, chunk 1024: prefill 3481.3 ms
+      DECODE round 1: 128 tokens in 2288.0 ms, 55.9 tok/s
+      SPEC drafts 127, right 93 (73.2%), taken back 34; 128 tokens
+      ROUND 2: 2 drafts, keep 99, pmin 0.00, chunk 1024: prefill 3476.1 ms
+      DECODE round 2: 128 tokens in 1940.2 ms, 66.0 tok/s
+      SPEC drafts 161, right 93 (73.2%), taken back 34; 128 tokens
+      ROUND 3: 3 drafts, keep 99, pmin 0.00, chunk 1024: prefill 3472.9 ms
+      DECODE round 3: 128 tokens in 2241.9 ms, 57.1 tok/s
+      SPEC drafts 195, right 93 (73.2%), taken back 34; 128 tokens
+      ROUND 4: 5 drafts, keep 99, pmin 0.00, chunk 1024: prefill 3497.5 ms
+      DECODE round 4: 128 tokens in 2896.9 ms, 44.2 tok/s
+      SPEC drafts 260, right 93 (73.2%), taken back 34; 128 tokens
+      0: REUSE stage 0: graphs reused 1170
+      0: STAGE 0: compute 19819.0 ms, wait 10045.2 ms, held up by send 175.9 ms; link busy 290.3 ms for 421.0 MB (1.45 GB/s)
+      1: REUSE stage 1: graphs reused 1170
+      1: STAGE 1: compute 20632.2 ms, wait 9376.7 ms, held up by send 83.1 ms; link busy 69.5 ms for 421.0 MB (6.06 GB/s)
+      2: REUSE stage 2: graphs reused 632
+      2: STAGE 2: compute 14011.4 ms, wait 16062.4 ms, held up by send 0.0 ms; link busy 5.6 ms for 0.0 MB (0.00 GB/s)
+      tokens as without drafts: 129 of 129
+== 2048, drafts right with 0.85: exit 0, 72 s in all; prefill 2048 tokens 3961.9 ms (516.9 tok/s, end to end), decode 178.51 ms per step, 5.6 tok/s over the 1 sequences (128 steps)
+      DECODE round 0: 128 tokens in 1935.8 ms, 66.1 tok/s
+      SPEC drafts 174, right 115 (90.6%), taken back 12; 128 tokens
+      ROUND 1: 1 drafts, keep 99, pmin 0.00, chunk 1024: prefill 3468.8 ms
+      DECODE round 1: 128 tokens in 2022.9 ms, 63.3 tok/s
+      SPEC drafts 127, right 115 (90.6%), taken back 12; 128 tokens
+      ROUND 2: 2 drafts, keep 99, pmin 0.00, chunk 1024: prefill 3470.8 ms
+      DECODE round 2: 128 tokens in 1510.7 ms, 84.7 tok/s
+      SPEC drafts 139, right 115 (90.6%), taken back 12; 128 tokens
+      ROUND 3: 3 drafts, keep 99, pmin 0.00, chunk 1024: prefill 3483.1 ms
+      DECODE round 3: 128 tokens in 1613.7 ms, 79.3 tok/s
+      SPEC drafts 151, right 115 (90.6%), taken back 12; 128 tokens
+      ROUND 4: 5 drafts, keep 99, pmin 0.00, chunk 1024: prefill 3480.0 ms
+      DECODE round 4: 128 tokens in 1837.4 ms, 69.7 tok/s
+      SPEC drafts 174, right 115 (90.6%), taken back 12; 128 tokens
+      0: REUSE stage 0: graphs reused 822
+      0: STAGE 0: compute 16762.4 ms, wait 9826.4 ms, held up by send 100.6 ms; link busy 118.2 ms for 408.2 MB (3.45 GB/s)
+      1: REUSE stage 1: graphs reused 822
+      1: STAGE 1: compute 17245.6 ms, wait 9318.0 ms, held up by send 73.6 ms; link busy 63.8 ms for 408.2 MB (6.40 GB/s)
+      2: REUSE stage 2: graphs reused 632
+      2: STAGE 2: compute 14022.8 ms, wait 12600.8 ms, held up by send 0.0 ms; link busy 5.6 ms for 0.0 MB (0.00 GB/s)
+      tokens as without drafts: 129 of 129
+== 16384, no drafts: exit 0, 68 s in all; prefill 16384 tokens 19560.3 ms (837.6 tok/s, end to end), decode 24.85 ms per step, 40.2 tok/s over the 1 sequences (128 steps)
+== 16384, no drafts, with room for states: exit 0, 67 s in all; prefill 16384 tokens 19505.4 ms (840.0 tok/s, end to end), decode 32.86 ms per step, 30.4 tok/s over the 1 sequences (128 steps)
+      0: MEM stage 0: RssAnon 16724 MB RssFile 3533 MB
+      1: MEM stage 1: RssAnon 19840 MB RssFile 2829 MB
+      2: MEM stage 2: RssAnon 16370 MB RssFile 875 MB
+== 16384, drafts right with 0.5: exit 0, 158 s in all; prefill 16384 tokens 19566.7 ms (837.3 tok/s, end to end), decode 726.65 ms per step, 1.4 tok/s over the 1 sequences (128 steps)
+      DECODE round 0: 128 tokens in 4310.6 ms, 29.7 tok/s
+      SPEC drafts 356, right 69 (54.3%), taken back 58; 128 tokens
+      ROUND 1: 1 drafts, keep 99, pmin 0.00, chunk 1024: prefill 19011.8 ms
+      DECODE round 1: 128 tokens in 2704.4 ms, 47.3 tok/s
+      SPEC drafts 127, right 69 (54.3%), taken back 58; 128 tokens
+      ROUND 2: 2 drafts, keep 99, pmin 0.00, chunk 1024: prefill 19020.3 ms
+      DECODE round 2: 128 tokens in 2477.3 ms, 51.7 tok/s
+      SPEC drafts 185, right 69 (54.3%), taken back 58; 128 tokens
+      ROUND 3: 3 drafts, keep 99, pmin 0.00, chunk 1024: prefill 19013.8 ms
+      DECODE round 3: 128 tokens in 3034.5 ms, 42.2 tok/s
+      SPEC drafts 243, right 69 (54.3%), taken back 58; 128 tokens
+      ROUND 4: 5 drafts, keep 99, pmin 0.00, chunk 1024: prefill 19011.9 ms
+      DECODE round 4: 128 tokens in 4197.6 ms, 30.5 tok/s
+      SPEC drafts 356, right 69 (54.3%), taken back 58; 128 tokens
+      0: REUSE stage 0: graphs reused 1554
+      0: STAGE 0: compute 97354.8 ms, wait 13896.4 ms, held up by send 619.5 ms; link busy 647.9 ms for 3077.9 MB (4.75 GB/s)
+      1: REUSE stage 1: graphs reused 1554
+      1: STAGE 1: compute 99687.1 ms, wait 11569.5 ms, held up by send 488.0 ms; link busy 445.1 ms for 3077.9 MB (6.91 GB/s)
+      2: REUSE stage 2: graphs reused 632
+      2: STAGE 2: compute 77076.6 ms, wait 34813.4 ms, held up by send 0.0 ms; link busy 5.8 ms for 0.0 MB (0.00 GB/s)
+      tokens as without drafts: 129 of 129
+== 16384, drafts right with 0.7: exit 0, 148 s in all; prefill 16384 tokens 19498.7 ms (840.3 tok/s, end to end), decode 697.16 ms per step, 1.4 tok/s over the 1 sequences (128 steps)
+      DECODE round 0: 128 tokens in 3095.1 ms, 41.4 tok/s
+      SPEC drafts 260, right 93 (73.2%), taken back 34; 128 tokens
+      ROUND 1: 1 drafts, keep 99, pmin 0.00, chunk 1024: prefill 18997.2 ms
+      DECODE round 1: 128 tokens in 2383.3 ms, 53.7 tok/s
+      SPEC drafts 127, right 93 (73.2%), taken back 34; 128 tokens
+      ROUND 2: 2 drafts, keep 99, pmin 0.00, chunk 1024: prefill 19079.5 ms
+      DECODE round 2: 128 tokens in 2005.4 ms, 63.8 tok/s
+      SPEC drafts 161, right 93 (73.2%), taken back 34; 128 tokens
+      ROUND 3: 3 drafts, keep 99, pmin 0.00, chunk 1024: prefill 19063.9 ms
+      DECODE round 3: 128 tokens in 2328.6 ms, 55.0 tok/s
+      SPEC drafts 195, right 93 (73.2%), taken back 34; 128 tokens
+      ROUND 4: 5 drafts, keep 99, pmin 0.00, chunk 1024: prefill 19056.4 ms
+      DECODE round 4: 128 tokens in 2998.1 ms, 42.7 tok/s
+      SPEC drafts 260, right 93 (73.2%), taken back 34; 128 tokens
+      0: REUSE stage 0: graphs reused 1170
+      0: STAGE 0: compute 93605.6 ms, wait 13985.6 ms, held up by send 533.2 ms; link busy 560.3 ms for 3063.7 MB (5.47 GB/s)
+      1: REUSE stage 1: graphs reused 1170
+      1: STAGE 1: compute 96132.6 ms, wait 11310.8 ms, held up by send 442.8 ms; link busy 421.0 ms for 3063.7 MB (7.28 GB/s)
+      2: REUSE stage 2: graphs reused 632
+      2: STAGE 2: compute 77154.3 ms, wait 30897.6 ms, held up by send 0.0 ms; link busy 6.1 ms for 0.0 MB (0.00 GB/s)
+      tokens as without drafts: 129 of 129
+== 16384, drafts right with 0.85: exit 0, 144 s in all; prefill 16384 tokens 19508.6 ms (839.8 tok/s, end to end), decode 669.22 ms per step, 1.5 tok/s over the 1 sequences (128 steps)
+      DECODE round 0: 128 tokens in 1988.6 ms, 64.4 tok/s
+      SPEC drafts 174, right 115 (90.6%), taken back 12; 128 tokens
+      ROUND 1: 1 drafts, keep 99, pmin 0.00, chunk 1024: prefill 19057.2 ms
+      DECODE round 1: 128 tokens in 2093.0 ms, 61.2 tok/s
+      SPEC drafts 127, right 115 (90.6%), taken back 12; 128 tokens
+      ROUND 2: 2 drafts, keep 99, pmin 0.00, chunk 1024: prefill 19046.7 ms
+      DECODE round 2: 128 tokens in 1562.3 ms, 81.9 tok/s
+      SPEC drafts 139, right 115 (90.6%), taken back 12; 128 tokens
+      ROUND 3: 3 drafts, keep 99, pmin 0.00, chunk 1024: prefill 19061.2 ms
+      DECODE round 3: 128 tokens in 1668.1 ms, 76.7 tok/s
+      SPEC drafts 151, right 115 (90.6%), taken back 12; 128 tokens
+      ROUND 4: 5 drafts, keep 99, pmin 0.00, chunk 1024: prefill 19053.1 ms
+      DECODE round 4: 128 tokens in 1904.5 ms, 67.2 tok/s
+      SPEC drafts 174, right 115 (90.6%), taken back 12; 128 tokens
+      0: REUSE stage 0: graphs reused 822
+      0: STAGE 0: compute 90125.7 ms, wait 13995.4 ms, held up by send 467.6 ms; link busy 438.2 ms for 3050.9 MB (6.96 GB/s)
+      1: REUSE stage 1: graphs reused 822
+      1: STAGE 1: compute 92533.0 ms, wait 11389.9 ms, held up by send 442.2 ms; link busy 411.9 ms for 3050.9 MB (7.41 GB/s)
+      2: REUSE stage 2: graphs reused 632
+      2: STAGE 2: compute 77083.9 ms, wait 27426.9 ms, held up by send 0.0 ms; link busy 5.6 ms for 0.0 MB (0.00 GB/s)
+      tokens as without drafts: 129 of 129
+== done
