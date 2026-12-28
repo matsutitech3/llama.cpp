@@ -2243,6 +2243,20 @@ qwK)
   for d in 0 8192; do for T in 1 2 3 4; do [ $d = 8192 ] && [ $T -gt 2 ] && continue; echo "== passes of $T at depth $d"
     GGML_OP_PROF=40 GGML_OP_PROF_SKIP=6 timeout -s KILL 400 $BENCH -p $T -n 0 -d $d -r 40 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 44 | cut -c1-150 | sed 's/^/   /'; done; done
   echo "== one token as decode"; GGML_OP_PROF=40 GGML_OP_PROF_SKIP=6 timeout -s KILL 400 $BENCH -p 0 -n 40 -r 1 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 44 | cut -c1-150 | sed 's/^/   /' ;;
+pdU|pdV)
+  # Why two answering nodes give only ~120 tok/s in the load tests, less than one (~160): steady answers of 1 .. 16 conversations of 8k, then with states loaded, written, or 300 new tokens read every 2 s
+  # (pd-decode.py). pdU (2 nodes, the pipeline build in ~/llama-pipe): as in the test, cut 21 / 22, 3 and 4 batches in flight; pdV (1 node, same build): as in the 4+1 test and with batches of 256     ~35 min each
+  BP=$HOME/llama-pipe/build-sdot; [ -x $BP/bin/llama-server ] || { echo "no pipeline build"; exit 0; }; L=/tmp/$USER/pdu-$$; D=$HOME/pdu-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); U=http://127.0.0.1:18093; N=$SLURM_NNODES
+  srun --overlap -N $N --ntasks-per-node=1 mkdir -p $L; echo "   build $(git -C $HOME/llama-pipe rev-parse --short=9 HEAD), hosts $H"
+  X="-m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock --cache-ram 0 --jinja --slot-save-path $L/ --host 127.0.0.1 --port 18093 --threads-http 24 --ctx-checkpoints 1"
+  arm() { local lab=$1 ks=$2 kd=$3 envs=$4; shift 4; srun --overlap -K -N $N --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 PIPE_TRACE=1 $envs $BP/bin/llama-server $X "$@" > $D/s.log 2>&1 & local P=$!; local ok=0
+    for i in $(seq 500); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && { ok=1; break; }; kill -0 $P 2>/dev/null || break; sleep 1; done
+    if [ $ok = 1 ]; then timeout -s KILL 1500 python3 a64fx/tools/pd-decode.py "$lab" $U $ks 8192 300 $kd; else echo "== $lab: not ready"; tail -n 5 $D/s.log | cut -c1-200; fi
+    grep -h "TRACE.*decode" $D/s.log | awk 'NR % 12 == 0' | tail -n 14 | cut -c1-230 | sed 's/^/      /'; stop_srun $P; sleep 3; }
+  if [ $PART = pdV ]; then arm "1 node, batches of 64" 1,2,4,5 4 PIPE_X=1 -c 262144 -b 64 -ub 64 --kv-unified -np 5; arm "1 node, batches of 256" 1,2,4,8,12 8 PIPE_X=1 -c 131072 -b 256 -ub 256 --kv-unified -np 13
+  else E="PIPE_LINK=verbs PIPE_HOSTS=$H"; A="-c 786432 -b 256 -ub 256 -np 16"; arm "2 nodes, as tested" 1,2,4,8,15 8 "$E PIPE_CUTS=20" $A --kv-unified; arm "cut 21" 2,4,8,15 0 "$E PIPE_CUTS=21" $A --kv-unified
+    arm "cut 22" 4,8,15 0 "$E PIPE_CUTS=22" $A --kv-unified; arm "3 in flight" 3,4,8,15 8 "$E PIPE_CUTS=20 PIPE_GROUPS=3" $A --kv-unified; arm "4 in flight" 4,8,15 0 "$E PIPE_CUTS=20 PIPE_GROUPS=4" $A --kv-unified; fi
+  srun --overlap -N $N --ntasks-per-node=1 rm -rf $L; rm -rf $D ;;
 pdT)
   # Where the time goes in the running load tests: raw results so far, and seconds spent in hand-overs, SSD writes and reads on the answering side and in saves on the pipeline (logs in $HOME/pd-*)       ~1 min
   for f in $(find $HOME -maxdepth 2 -path '*/pd-[0-9]*/router.log' -mmin -8); do D=$(dirname $f); echo "== $(basename $D) now $(date +%T)"; grep -h "ready:" $D/router.log | cut -c1-200; [ -s $D/j ] && sed 's/^/J /' $D/j
