@@ -1,0 +1,163 @@
+10.129.64.102@o2ib:10.129.64.104@o2ib:10.129.64.103@o2ib:10.129.64.105@o2ib:/WORK0  207T   67T  138T  33% /hs/work0
+2026-12-28 20:49:39 model.safetensors: 1843449008 bytes
+2026-12-28 20:50:21 model.safetensors ready, SHA-256 7c0a4ac72bc969c3dcef2f78ad68e23997580f71423c361c5f7cb50af8c071e1
+{
+  "architectures": [
+    "DFlash2DraftModel"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "bos_token_id": 1,
+  "dflash_config": {
+    "block_size": 16,
+    "conv_group_size": 16,
+    "conv_kernel_size": 4,
+    "mask_token_id": 999,
+    "selector_rank": 256,
+    "selector_top_k": 32,
+    "tap_mode": "block_readout",
+    "target_layer_ids": [
+      0,
+      10,
+      19,
+      29,
+      39
+    ]
+  },
+  "draft_vocab_size": 262144,
+  "dtype": "bfloat16",
+  "eos_token_id": 2,
+  "head_dim": 128,
+  "hidden_act": "silu",
+  "hidden_size": 3072,
+  "initializer_range": 0.02,
+  "intermediate_size": 12288,
+  "is_causal": false,
+  "layer_types": [
+    "sliding_attention",
+    "sliding_attention",
+    "sliding_attention",
+    "sliding_attention",
+    "full_attention"
+  ],
+  "max_position_embeddings": 1048576,
+  "max_window_layers": 5,
+  "model_type": "qwen3",
+  "no_rope_layers": [
+    4
+  ],
+  "num_attention_heads": 24,
+  "num_hidden_layers": 5,
+  "num_key_value_heads": 8,
+  "num_target_layers": 40,
+  "pad_token_id": 11,
+  "rms_norm_eps": 1e-06,
+  "rope_parameters": {
+    "rope_theta": 10000.0,
+    "rope_type": "default"
+  },
+  "rope_theta": 10000.0,
+  "sliding_window": 4096,
+  "tie_word_embeddings": false,
+  "use_cache": true,
+  "use_sliding_window": true,
+  "vocab_size": 262144
+}
+metadata None
+   candidate_selector.hidden_projection.weight BF16 [256, 3072]
+   candidate_selector.predecessor_codebook BF16 [262144, 256]
+   candidate_selector.successor_codebook BF16 [262144, 256]
+   fc.weight BF16 [3072, 15360]
+   hidden_norm.weight BF16 [3072]
+   layers.0.attention_conv.base_kernel BF16 [2, 4, 3072]
+   layers.0.attention_conv.kernel_projection.weight BF16 [1536, 3072]
+   layers.0.input_layernorm.weight BF16 [3072]
+   layers.0.mlp.down_proj.weight BF16 [3072, 12288]
+   layers.0.mlp.gate_proj.weight BF16 [12288, 3072]
+   layers.0.mlp.up_proj.weight BF16 [12288, 3072]
+   layers.0.mlp_conv.base_kernel BF16 [2, 4, 3072]
+   layers.0.mlp_conv.kernel_projection.weight BF16 [1536, 3072]
+   layers.0.post_attention_layernorm.weight BF16 [3072]
+   layers.0.self_attn.k_norm.weight BF16 [128]
+   layers.0.self_attn.k_proj.weight BF16 [1024, 3072]
+   layers.0.self_attn.o_proj.weight BF16 [3072, 3072]
+   layers.0.self_attn.q_norm.weight BF16 [128]
+   layers.0.self_attn.q_proj.weight BF16 [3072, 3072]
+   layers.0.self_attn.v_proj.weight BF16 [1024, 3072]
+   layers.1.attention_conv.base_kernel BF16 [2, 4, 3072]
+   layers.1.attention_conv.kernel_projection.weight BF16 [1536, 3072]
+   layers.1.input_layernorm.weight BF16 [3072]
+   layers.1.mlp.down_proj.weight BF16 [3072, 12288]
+   layers.1.mlp.gate_proj.weight BF16 [12288, 3072]
+   layers.1.mlp.up_proj.weight BF16 [12288, 3072]
+   layers.1.mlp_conv.base_kernel BF16 [2, 4, 3072]
+   layers.1.mlp_conv.kernel_projection.weight BF16 [1536, 3072]
+   layers.1.post_attention_layernorm.weight BF16 [3072]
+   layers.1.self_attn.k_norm.weight BF16 [128]
+   layers.1.self_attn.k_proj.weight BF16 [1024, 3072]
+   layers.1.self_attn.o_proj.weight BF16 [3072, 3072]
+   layers.1.self_attn.q_norm.weight BF16 [128]
+   layers.1.self_attn.q_proj.weight BF16 [3072, 3072]
+   layers.1.self_attn.v_proj.weight BF16 [1024, 3072]
+   layers.2.attention_conv.base_kernel BF16 [2, 4, 3072]
+   layers.2.attention_conv.kernel_projection.weight BF16 [1536, 3072]
+   layers.2.input_layernorm.weight BF16 [3072]
+   layers.2.mlp.down_proj.weight BF16 [3072, 12288]
+   layers.2.mlp.gate_proj.weight BF16 [12288, 3072]
+   layers.2.mlp.up_proj.weight BF16 [12288, 3072]
+   layers.2.mlp_conv.base_kernel BF16 [2, 4, 3072]
+   layers.2.mlp_conv.kernel_projection.weight BF16 [1536, 3072]
+   layers.2.post_attention_layernorm.weight BF16 [3072]
+   layers.2.self_attn.k_norm.weight BF16 [128]
+   layers.2.self_attn.k_proj.weight BF16 [1024, 3072]
+   layers.2.self_attn.o_proj.weight BF16 [3072, 3072]
+   layers.2.self_attn.q_norm.weight BF16 [128]
+   layers.2.self_attn.q_proj.weight BF16 [3072, 3072]
+   layers.2.self_attn.v_proj.weight BF16 [1024, 3072]
+   layers.3.attention_conv.base_kernel BF16 [2, 4, 3072]
+   layers.3.attention_conv.kernel_projection.weight BF16 [1536, 3072]
+   layers.3.input_layernorm.weight BF16 [3072]
+   layers.3.mlp.down_proj.weight BF16 [3072, 12288]
+   layers.3.mlp.gate_proj.weight BF16 [12288, 3072]
+   layers.3.mlp.up_proj.weight BF16 [12288, 3072]
+   layers.3.mlp_conv.base_kernel BF16 [2, 4, 3072]
+   layers.3.mlp_conv.kernel_projection.weight BF16 [1536, 3072]
+   layers.3.post_attention_layernorm.weight BF16 [3072]
+   layers.3.self_attn.k_norm.weight BF16 [128]
+   layers.3.self_attn.k_proj.weight BF16 [1024, 3072]
+   layers.3.self_attn.o_proj.weight BF16 [3072, 3072]
+   layers.3.self_attn.q_norm.weight BF16 [128]
+   layers.3.self_attn.q_proj.weight BF16 [3072, 3072]
+   layers.3.self_attn.v_proj.weight BF16 [1024, 3072]
+   layers.4.attention_conv.base_kernel BF16 [2, 4, 3072]
+   layers.4.attention_conv.kernel_projection.weight BF16 [1536, 3072]
+   layers.4.input_layernorm.weight BF16 [3072]
+   layers.4.mlp.down_proj.weight BF16 [3072, 12288]
+   layers.4.mlp.gate_proj.weight BF16 [12288, 3072]
+   layers.4.mlp.up_proj.weight BF16 [12288, 3072]
+   layers.4.mlp_conv.base_kernel BF16 [2, 4, 3072]
+   layers.4.mlp_conv.kernel_projection.weight BF16 [1536, 3072]
+   layers.4.post_attention_layernorm.weight BF16 [3072]
+   layers.4.self_attn.k_norm.weight BF16 [128]
+   layers.4.self_attn.k_proj.weight BF16 [1024, 3072]
+   layers.4.self_attn.o_proj.weight BF16 [3072, 3072]
+   layers.4.self_attn.q_norm.weight BF16 [128]
+   layers.4.self_attn.q_proj.weight BF16 [3072, 3072]
+   layers.4.self_attn.v_proj.weight BF16 [1024, 3072]
+   norm.weight BF16 [3072]
+/usr/bin/python3
+Python 3.12.3
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+ModuleNotFoundError: No module named 'numpy'
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+ModuleNotFoundError: No module named 'torch'
+total 1780164
+drwxrwxr-x 2 satoshi.matsuoka satoshi.matsuoka       4096 Dec 28 20:50 .
+drwxrwxr-x 3 satoshi.matsuoka satoshi.matsuoka       4096 Dec 28 20:49 ..
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka       3010 Dec 28 20:49 LICENSE.md
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka       6204 Dec 28 20:49 README.md
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka       1307 Dec 28 20:49 config.json
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka 1843449008 Dec 28 20:50 model.safetensors
+== done
