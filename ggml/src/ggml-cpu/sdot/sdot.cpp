@@ -165,12 +165,19 @@ struct sdot_blk_g64 { uint16_t d, m; uint8_t qs[32]; } __attribute__((packed)); 
 alignas(64) static const uint8_t fp4_tab[64] = { 8, 9, 10, 11, 12, 14, 16, 20, 8, 7, 6, 5, 4, 2, 0, (uint8_t) -4 };
 // MD 5 = iq4_nl (Inkling 2 Mini experts), without loss: the q4_0 tile and fp16 scales; the table holds kvalues_iq4nl + 8 (-119 .. 121)
 alignas(64) static const uint8_t nl_tab[64] = { (uint8_t) -119, (uint8_t) -96, (uint8_t) -75, (uint8_t) -57, (uint8_t) -41, (uint8_t) -27, (uint8_t) -14, (uint8_t) -2, 9, 21, 33, 46, 61, 77, 97, 121 };
-template <int MD> static inline __attribute__((always_inline)) v_u8 nib_lut(svbool_t p8) { if constexpr (MD == 4) return svld1_u8(p8, fp4_tab); else if constexpr (MD == 5) return svld1_u8(p8, nl_tab); else return svdup_n_u8(0); }
+// MD 7 = nvfp4 (Inkling 2 Mini experts), without loss: FP4 codes with a scale per 16 values. Of a 32-block of the q4_0 tile the low nibbles are values 0 .. 15, the high ones
+// 16 .. 31, so each nibble has its own scale and its own sum. The table holds the signed values (no offset of 8). Scales: 16 bytes for the low nibbles, 16 for the high ones, E4M3 as
+// in the file: its 7 bits, moved up by 7, are the fp16 number scale / 256 (subnormal ones included); with the 0.5 of the FP4 values: 128
+alignas(64) static const uint8_t nv_tab[64] = { 0, 1, 2, 3, 4, 6, 8, 12, 0, (uint8_t) -1, (uint8_t) -2, (uint8_t) -3, (uint8_t) -4, (uint8_t) -6, (uint8_t) -8, (uint8_t) -12 };
+static inline __attribute__((always_inline)) v_f32 nv_scale(svbool_t p32, const uint16_t * s, int half) {
+    return svmul_n_f32_x(p32, svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svlsl_n_u32_x(p32, svld1ub_u32(p32, (const uint8_t *) s + 16 * half), 7))), 128.0f);
+}
+template <int MD> static inline __attribute__((always_inline)) v_u8 nib_lut(svbool_t p8) { if constexpr (MD == 7) return svld1_u8(p8, nv_tab); else if constexpr (MD == 4) return svld1_u8(p8, fp4_tab); else if constexpr (MD == 5) return svld1_u8(p8, nl_tab); else return svdup_n_u8(0); }
 template <int MD> static inline __attribute__((always_inline)) v_u8 nib_lo(svbool_t p8, v_u8 v, v_u8 lut) {
-    if constexpr (MD == 4 || MD == 5) return svtbl_u8(lut, svand_n_u8_x(p8, v, 0x0F)); else return svand_n_u8_x(p8, v, 0x0F);
+    if constexpr (MD == 4 || MD == 5 || MD == 7) return svtbl_u8(lut, svand_n_u8_x(p8, v, 0x0F)); else return svand_n_u8_x(p8, v, 0x0F);
 }
 template <int MD> static inline __attribute__((always_inline)) v_u8 nib_hi(svbool_t p8, v_u8 v, v_u8 lut) {
-    if constexpr (MD == 4 || MD == 5) return svtbl_u8(lut, svlsr_n_u8_x(p8, v, 4)); else return svlsr_n_u8_x(p8, v, 4);
+    if constexpr (MD == 4 || MD == 5 || MD == 7) return svtbl_u8(lut, svlsr_n_u8_x(p8, v, 4)); else return svlsr_n_u8_x(p8, v, 4);
 }
 template <int MD> static inline __attribute__((always_inline)) const uint16_t * sc_at(const uint16_t * s, size_t n) {
     if constexpr (MD == 4) return (const uint16_t *) ((const uint8_t *) s + n); else return s + n;
@@ -187,7 +194,8 @@ template <int MD> static inline __attribute__((always_inline)) v_f32 sc_load(svb
 template <int RT, int NACC, int PFD, bool GATHER, int MD = 0>
 static __attribute__((noinline)) void kern_rt(const uint8_t * wq, const uint16_t * ws, int rt0, const uint8_t * xr,
         float * y, float * const * yp, int ldy, int nb, int t0) {
-    constexpr bool Q8 = MD == 1, G = MD == 2;
+    constexpr bool Q8 = MD == 1, G = MD == 2, NV = MD == 7;
+    static_assert(!NV || NACC % 2 == 0, "kern_rt: one half of the accumulators per nibble");
     constexpr int WB = Q8 ? 512 : 256, BS = G ? 2 : 1;
     const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
     const v_u8 lut = nib_lut<MD>(p8); (void) lut;
@@ -202,7 +210,7 @@ static __attribute__((noinline)) void kern_rt(const uint8_t * wq, const uint16_t
         v_f32 dw[RT], mw[RT];
         v_s32 acc[RT][NACC];
         UNR for (int r = 0; r < RT; r++) {
-            acc[r][0] = (Q8 || G) ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + 32));
+            acc[r][0] = (Q8 || G || NV) ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + 32));
             UNR for (int a = 1; a < NACC; a++) acc[r][a] = svdup_n_s32(0);
         }
         UNR for (int h = 0; h < BS; h++) {
@@ -218,6 +226,7 @@ static __attribute__((noinline)) void kern_rt(const uint8_t * wq, const uint16_t
                         hi[r][j] = nib_hi<MD>(p8, v, lut);
                     }
                 }
+                if constexpr (NV) { dw[r] = nv_scale(p32, sp[r], 0); mw[r] = nv_scale(p32, sp[r], 1); } else
                 if (h == 0) dw[r] = sc_load<MD>(p32, sp[r]);
                 if (G && h == 1) mw[r] = sc_load<MD>(p32, sp[r]);
                 wp[r] += WB; sp[r] = sc_at<MD>(sp[r], 16);
@@ -227,12 +236,19 @@ static __attribute__((noinline)) void kern_rt(const uint8_t * wq, const uint16_t
                 const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xh + 4 * g)));
                 UNR for (int r = 0; r < RT; r++) {
                     const v_s8 w = svreinterpret_s8_u8(Q8 ? lo[r][g] : (g < 4 ? lo[r][g & 3] : hi[r][g & 3]));
-                    acc[r][g % NACC] = svdot_s32(acc[r][g % NACC], w, xv);
+                    constexpr int NH = NACC / 2; const int ai = NV ? (g >> 2) * NH + g % (NH ? NH : 1) : g % NACC;
+                    acc[r][ai] = svdot_s32(acc[r][ai], w, xv);
                 }
             }
         }
         const v_f32 dxv = svdup_n_f32(*(const float *) (xp + 36));
         UNR for (int r = 0; r < RT; r++) {
+            if constexpr (NV) {
+                v_s32 s0 = acc[r][0], s1 = acc[r][NACC / 2];
+                UNR for (int a = 1; a < NACC / 2; a++) { s0 = svadd_s32_x(p32, s0, acc[r][a]); s1 = svadd_s32_x(p32, s1, acc[r][NACC / 2 + a]); }
+                res[r] = svmla_f32_x(p32, res[r], svmla_f32_x(p32, svmul_f32_x(p32, svcvt_f32_s32_x(p32, s0), dw[r]), svcvt_f32_s32_x(p32, s1), mw[r]), dxv);
+                continue;
+            }
             v_s32 s = acc[r][0];
             UNR for (int a = 1; a < NACC; a++) s = svadd_s32_x(p32, s, acc[r][a]);
             res[r] = svmla_f32_x(p32, res[r], svcvt_f32_s32_x(p32, s), svmul_f32_x(p32, dw[r], dxv));
@@ -498,7 +514,8 @@ static bool splitk_on() {
 template <int TK, int NACC, bool GATHER, int MD = 0>
 static __attribute__((noinline)) void kern_g(const uint8_t * wq, const uint16_t * ws, int rt0, const uint8_t * xr,
         float * y, float * const * yp, int ldy, int nb, int t0) {
-    constexpr bool Q8 = MD == 1, G = MD == 2;
+    constexpr bool Q8 = MD == 1, G = MD == 2, NV = MD == 7;
+    static_assert(!NV || NACC == 2, "kern_g: an accumulator per nibble");
     constexpr int WB = Q8 ? 512 : 256, BS = G ? 2 : 1;
     const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
     const v_u8 lut = nib_lut<MD>(p8); (void) lut;
@@ -507,12 +524,12 @@ static __attribute__((noinline)) void kern_g(const uint8_t * wq, const uint16_t 
     v_f32 res[TK];
     UNR for (int t = 0; t < TK; t++) res[t] = svdup_n_f32(0.0f);
     for (int b = 0; b < nb; b += BS) {
-        const v_f32 dw = sc_load<MD>(p32, sp);
-        v_f32 mw;
+        v_f32 dw, mw;
+        if constexpr (NV) { dw = nv_scale(p32, sp, 0); mw = nv_scale(p32, sp, 1); } else dw = sc_load<MD>(p32, sp);
         if constexpr (G) mw = sc_load<MD>(p32, sp + 16);
         v_s32 acc[TK][NACC];
         UNR for (int t = 0; t < TK; t++) {
-            acc[t][0] = (Q8 || G) ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + t * 64 + 32));
+            acc[t][0] = (Q8 || G || NV) ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + t * 64 + 32));
             UNR for (int a = 1; a < NACC; a++) acc[t][a] = svdup_n_s32(0);
         }
         const uint8_t * const xe = xp;   // even record (d @36, d * sum @40)
@@ -535,12 +552,16 @@ static __attribute__((noinline)) void kern_g(const uint8_t * wq, const uint16_t 
                     // tokens 4.. from a second base 256 B ahead: ld1rw's immediate offset reaches only 252 B
                     const uint8_t * xb = t < 4 ? xh : xh4;
                     const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xb + (t & 3) * 64 + 4 * g)));
-                    acc[t][g % NACC] = svdot_s32(acc[t][g % NACC], w, xv);
+                    acc[t][NV ? g >> 2 : g % NACC] = svdot_s32(acc[t][NV ? g >> 2 : g % NACC], w, xv);
                 }
             }
             wp += WB; xp += TK * 64;
         }
         UNR for (int t = 0; t < TK; t++) {
+            if constexpr (NV) {
+                res[t] = svmla_n_f32_x(p32, res[t], svmla_f32_x(p32, svmul_f32_x(p32, svcvt_f32_s32_x(p32, acc[t][0]), dw), svcvt_f32_s32_x(p32, acc[t][1]), mw), *(const float *) (xe + t * 64 + 36));
+                continue;
+            }
             v_s32 s = acc[t][0];
             UNR for (int a = 1; a < NACC; a++) s = svadd_s32_x(p32, s, acc[t][a]);
             const v_f32 dxv = svdup_n_f32(*(const float *) (xe + t * 64 + 36));
@@ -972,7 +993,7 @@ extern "C" double ggml_sdot_kern_bench(int variant, int md, int nb, int reps) {
 template <int RT, int TK, int PFD, int MD, bool DUP>
 static __attribute__((noinline)) void kern_blk(const uint8_t * wq, const uint16_t * ws, int rt0, const uint8_t * const * xb, size_t xbs,
         float * const * yo, int nb, int vlast) {
-    constexpr bool Q8 = MD == 1, G = MD == 2;
+    constexpr bool Q8 = MD == 1, G = MD == 2, NS = MD == 7;   // NS: a scale and a sum per nibble
     constexpr int WB = Q8 ? 512 : 256, NV = Q8 ? 8 : 4, BS = G ? 2 : 1;
     const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
     const v_u8 lut = nib_lut<MD>(p8); (void) lut;
@@ -988,7 +1009,7 @@ static __attribute__((noinline)) void kern_blk(const uint8_t * wq, const uint16_
         v_f32 dw[RT], mw[RT];
         v_s32 acc[RT][TK];
         UNR for (int t = 0; t < TK; t++) {
-            const v_s32 a0 = (Q8 || G) ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp[t] + 32));
+            const v_s32 a0 = (Q8 || G || NS) ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp[t] + 32));
             UNR for (int r = 0; r < RT; r++) acc[r][t] = a0;
         }
         UNR for (int hb = 0; hb < BS; hb++) {
@@ -996,6 +1017,7 @@ static __attribute__((noinline)) void kern_blk(const uint8_t * wq, const uint16_
         UNR for (int r = 0; r < RT; r++) {
             if (PFD && b + hb + PFD < nb) { PF2(wp[r] + (size_t) WB * PFD); if (!((b + hb) & 7)) PF2(sp[r] + 16 * PFD); }
             UNR for (int j = 0; j < NV; j++) v[r][j] = svld1_u8(p8, wp[r] + 64 * j);
+            if constexpr (NS) { dw[r] = nv_scale(p32, sp[r], 0); mw[r] = nv_scale(p32, sp[r], 1); } else
             if (hb == 0) dw[r] = sc_load<MD>(p32, sp[r]);
             else         mw[r] = sc_load<MD>(p32, sp[r]);
             wp[r] += WB; sp[r] = sc_at<MD>(sp[r], 16);
@@ -1017,6 +1039,8 @@ static __attribute__((noinline)) void kern_blk(const uint8_t * wq, const uint16_
                 }                                                                                                                  \
             }
             KB_G(0) KB_G(1) KB_G(2) KB_G(3)
+            if constexpr (NS) if (h == 0) { UNR for (int t = 0; t < TK; t++) { const float dx = *(const float *) (xp[t] + 36); UNR for (int r = 0; r < RT; r++) {
+                res[r][t] = svmla_f32_x(p32, res[r][t], svcvt_f32_s32_x(p32, acc[r][t]), svmul_n_f32_x(p32, dw[r], dx)); acc[r][t] = svdup_n_s32(0); } } }
 #undef KB_G
         }
         if (G && hb == 0) { UNR for (int t = 0; t < TK; t++) xp[t] += xbs; }
@@ -1025,7 +1049,7 @@ static __attribute__((noinline)) void kern_blk(const uint8_t * wq, const uint16_
             const uint8_t * xe = G ? xp[t] - xbs : xp[t];   // even record (d @36, d * sum @40)
             const v_f32 dxv = svdup_n_f32(*(const float *) (xe + 36));
             UNR for (int r = 0; r < RT; r++) {
-                res[r][t] = svmla_f32_x(p32, res[r][t], svcvt_f32_s32_x(p32, acc[r][t]), svmul_f32_x(p32, dw[r], dxv));
+                res[r][t] = svmla_f32_x(p32, res[r][t], svcvt_f32_s32_x(p32, acc[r][t]), svmul_f32_x(p32, NS ? mw[r] : dw[r], dxv));
                 if constexpr (G) res[r][t] = svmla_f32_x(p32, res[r][t], mw[r], svdup_n_f32(*(const float *) (xe + 40)));
             }
             xp[t] += xbs;
@@ -1513,6 +1537,40 @@ static __attribute__((noinline)) void kern_p(const uint8_t * wq, const uint16_t 
         UNR for (int t = 0; t < TK; t++) svst1_f32(pr, outs[t] + (size_t) (rt0 + r) * 16, svld1_f32(p32, res + 16 * (r * TK + t)));
     }
 }
+// nvfp4 prefill: RT tiles x TK tokens, one accumulator each: the four groups of the low nibbles, their float step, then those of the high ones
+template <int RT, int TK>
+static __attribute__((noinline)) void kern_nv(const uint8_t * wq, const uint16_t * ws, int rt0, const uint8_t * xg, float * const * outs, int b_lo, int b_hi, int nb, int vlast, bool accum, int pf) {
+    const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32(), pl = vlast < 16 ? svwhilelt_b32_s32(0, vlast) : p32; const v_u8 lut = nib_lut<7>(p8);
+    const uint8_t * wp[RT]; const uint16_t * sp[RT]; const uint8_t * xp = xg + (size_t) b_lo * TK * 64; alignas(256) float res[RT * TK * 16];
+    UNR for (int r = 0; r < RT; r++) { wp[r] = wq + ((size_t) (rt0 + r) * nb + b_lo) * 256; sp[r] = ws + ((size_t) (rt0 + r) * nb + b_lo) * 16; }
+    for (int r = 0; r < RT; r++) for (int t = 0; t < TK; t++) svst1_f32(p32, res + 16 * (t * RT + r), accum ? svld1_f32(r == RT - 1 ? pl : p32, outs[t] + (size_t) (rt0 + r) * 16) : svdup_n_f32(0.0f));
+    for (int b = b_lo; b < b_hi; b++) {
+        if (pf & 1) { UNR for (int o = 0; o < TK * 64; o += 256) __builtin_prefetch(xp + TK * 64 + o, 0, 3); }
+        if (pf & 2) { UNR for (int r = 0; r < RT; r++) __builtin_prefetch(wp[r] + 256, 0, 3); }
+        if (pf & 4) { UNR for (int r = 0; r < RT; r++) PF2(wp[r] + g_pk_l2d); }
+        UNR for (int h = 0; h < 2; h++) {
+            v_s32 a[TK][RT];
+            UNR for (int t = 0; t < TK; t++) UNR for (int r = 0; r < RT; r++) a[t][r] = svdup_n_s32(0);
+            const uint8_t * x0 = xp, * x1 = xp + 256, * x2 = xp + 512;
+            if constexpr (TK > 8) __asm__("" : "+r"(x0), "+r"(x1), "+r"(x2)); else if constexpr (TK > 4) __asm__("" : "+r"(x0), "+r"(x1)); else __asm__("" : "+r"(x0));
+            UNR for (int j = 0; j < 4; j++) {
+                v_s8 w[RT];
+                UNR for (int r = 0; r < RT; r++) { const v_u8 v = svld1_u8(p8, wp[r] + 64 * j); w[r] = svreinterpret_s8_u8(h ? nib_hi<7>(p8, v, lut) : nib_lo<7>(p8, v, lut)); }
+                UNR for (int t = 0; t < TK; t++) {
+                    const uint8_t * xb = t < 4 ? x0 : (t < 8 ? x1 : x2);
+                    const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xb + (t & 3) * 64 + 16 * h + 4 * j)));
+                    UNR for (int r = 0; r < RT; r++) a[t][r] = svdot_s32(a[t][r], w[r], xv);
+                }
+            }
+            v_f32 d[RT]; UNR for (int r = 0; r < RT; r++) d[r] = nv_scale(p32, sp[r], h);
+            UNR for (int t = 0; t < TK; t++) { const v_f32 dx = svdup_n_f32(*(const float *) (xp + t * 64 + 36)); UNR for (int r = 0; r < RT; r++) {
+                float * R = res + 16 * (t * RT + r); svst1_f32(p32, R, svmla_f32_x(p32, svld1_f32(p32, R), svcvt_f32_s32_x(p32, a[t][r]), svmul_f32_x(p32, d[r], dx))); } }
+        }
+        UNR for (int r = 0; r < RT; r++) { wp[r] += 256; sp[r] += 16; }
+        xp += TK * 64;
+    }
+    for (int r = 0; r < RT; r++) for (int t = 0; t < TK; t++) svst1_f32(r == RT - 1 ? pl : p32, outs[t] + (size_t) (rt0 + r) * 16, svld1_f32(p32, res + 16 * (t * RT + r)));
+}
 typedef void (*kp_fn)(const uint8_t *, const uint16_t *, int, const uint8_t *, float * const *, int, int, int, int, bool, int);
 // hand-scheduled inline-asm kern_p for q4_g64 packed, 2 tiles (a64fx/tools/gen-kern-pa.py): GGML_SDOT_PK_ASM=1 chain epilogue,
 // 2 staged epilogue; bit-identical to kern_p<2, TK, 2, 0>
@@ -1574,7 +1632,13 @@ static inline void pk_ask_head(const uint8_t * wq, int64_t rt, int rc, int64_t n
     for (int r = 0; r < rc; r++) for (int64_t o = 0; o < n; o += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(wq + (size_t) (rt + r) * nb * 256 + o));
 }
 static inline kp_fn kp_get_md(int md, int rt, int tk) {
-    switch (md) { case 1: return kp_get<1>(rt, tk); case 2: return kp_get<2>(rt, tk); case 3: return kp_get<3>(rt, tk); case 4: return kp_get<4>(rt, tk); case 5: return kp_get<5>(rt, tk); case 6: return kp_get<6>(rt, tk); default: return kp_get<0>(rt, tk); }
+    switch (md) { case 1: return kp_get<1>(rt, tk); case 2: return kp_get<2>(rt, tk); case 3: return kp_get<3>(rt, tk); case 4: return kp_get<4>(rt, tk); case 5: return kp_get<5>(rt, tk); case 6: return kp_get<6>(rt, tk);
+        case 7: {
+#define KN12(R) { &kern_nv<R, 1>, &kern_nv<R, 2>, &kern_nv<R, 3>, &kern_nv<R, 4>, &kern_nv<R, 5>, &kern_nv<R, 6>, &kern_nv<R, 7>, &kern_nv<R, 8>, &kern_nv<R, 9>, &kern_nv<R, 10>, &kern_nv<R, 11>, &kern_nv<R, 12> }
+            static const kp_fn tab[2][12] = { KN12(1), KN12(2) }; return tab[rt - 1][tk - 1];
+#undef KN12
+        }
+        default: return kp_get<0>(rt, tk); }
 }
 
 // ---- GGML_SDOT_PK_U8 (default 0, see pk_u8_on): dense prefill weights pre-unpacked to bytes, built once per tensor on its first prefill call
@@ -1976,6 +2040,9 @@ static bool sdot_eligible(const struct ggml_tensor * t) {
     } else if (t->type == GGML_TYPE_IQ4_NL) {   // expert tensors only
         static const bool on = !(getenv("GGML_SDOT_NL") && atoi(getenv("GGML_SDOT_NL")) == 0);
         if (!on || t->ne[2] == 1) return false;
+    } else if (t->type == GGML_TYPE_NVFP4) {   // expert tensors only
+        static const bool on = !(getenv("GGML_SDOT_NV") && atoi(getenv("GGML_SDOT_NV")) == 0);
+        if (!on || t->ne[2] == 1 || t->ne[0] % 64) return false;
     } else if (t->type == GGML_TYPE_Q4_G64) {
         static const bool on = !(getenv("GGML_SDOT_G64") && atoi(getenv("GGML_SDOT_G64")) == 0);
         if (!on || t->ne[0] % 64) return false;
@@ -2001,7 +2068,7 @@ static inline int64_t sdot_wtiles(const struct ggml_tensor * t) {
 static inline bool sdot_is_g64(const struct ggml_tensor * t) { return t->type == GGML_TYPE_Q4_G64; }
 static inline bool sdot_is_fp4(const struct ggml_tensor * t) { return t->type == GGML_TYPE_MXFP4; }
 static inline bool sdot_is_nl(const struct ggml_tensor * t) { return t->type == GGML_TYPE_IQ4_NL; }
-static inline int sdot_mode(const struct ggml_tensor * t) { return sdot_is_q8(t) ? 1 : sdot_is_g64(t) ? 2 : sdot_is_fp4(t) ? 4 : sdot_is_nl(t) ? 5 : 0; }
+static inline int sdot_mode(const struct ggml_tensor * t) { return sdot_is_q8(t) ? 1 : sdot_is_g64(t) ? 2 : sdot_is_fp4(t) ? 4 : sdot_is_nl(t) ? 5 : t->type == GGML_TYPE_NVFP4 ? 7 : 0; }
 static inline size_t sdot_blk_bytes(const struct ggml_tensor * t) { return sdot_is_q8(t) ? 544 : sdot_is_fp4(t) ? 272 : 288; }   // tile x 32-block, with scales
 
 static std::vector<int> sdot_cpu_list() {
@@ -2138,6 +2205,20 @@ static void sdot_convert(struct ggml_tensor * t, const void * data) {
                             if (p->e < 2) { st[r] = 0; for (int j = 0; j < 4; j++) memset(wt + 64 * j + 4 * r, 0, 4); continue; }   // below 2^-126: zero
                             st[r] = p->e - 1;
                             for (int j = 0; j < 4; j++) memcpy(wt + 64 * j + 4 * r, p->qs + 4 * j, 4);
+                        }
+                    }
+                continue;
+            }
+            if (t->type == GGML_TYPE_NVFP4) {   // values 0 .. 15 of a 32-block low, 16 .. 31 high; in the file: two values 8 apart in a byte, a scale per 16
+                const block_nvfp4 * sn = (const block_nvfp4 *) data + (size_t) e * M * (nb / 2);
+                for (int64_t rt = a; rt < b; rt++)
+                    for (int64_t bk = 0; bk < nb; bk++) {
+                        uint8_t * wt = wq + (size_t) (rt * nb + bk) * WBK, * st = (uint8_t *) (ws + (size_t) (rt * nb + bk) * 16);
+                        for (int r = 0; r < 16; r++) {
+                            const block_nvfp4 * p = sn + (size_t) (rt * 16 + r) * (nb / 2) + bk / 2; const int s0 = (int) (bk & 1) * 2; const uint8_t * q0 = p->qs + 8 * s0, * q1 = q0 + 8;
+                            const auto val = [](const uint8_t * q, int v) { return v < 8 ? q[v] & 15 : q[v - 8] >> 4; };
+                            for (int h = 0; h < 2; h++) { const uint8_t d = p->d[s0 + h]; st[16 * h + r] = d == 0x7F ? 0 : d & 0x7F; }
+                            for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) wt[64 * j + 4 * r + i] = (uint8_t) (val(q0, 4 * j + i) | (val(q1, 4 * j + i) << 4));
                         }
                     }
                 continue;
@@ -2791,7 +2872,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         const int64_t n_used = ids->ne[0], n_tok = ids->ne[1], ne11 = src1->ne[1], P = n_used * n_tok;
         const int ith = params->ith, nth = params->nth;
         uint8_t * rec = rec_scratch(priv_stride(op));
-        const bool g64 = sdot_is_g64(src0), fp4 = sdot_is_fp4(src0), nl = sdot_is_nl(src0), q8 = sdot_is_q8(src0); const int64_t wbk = q8 ? 512 : 256;
+        const bool g64 = sdot_is_g64(src0), fp4 = sdot_is_fp4(src0), nl = sdot_is_nl(src0), nv = src0->type == GGML_TYPE_NVFP4, q8 = sdot_is_q8(src0); const int64_t wbk = q8 ? 512 : 256;
         int32_t eid[64];
         for (int64_t tk = 0; tk < n_tok; tk++)
             for (int64_t s = 0; s < n_used; s++) {
@@ -2835,7 +2916,8 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                     }
                     const uint8_t * wq = (const uint8_t *) src0->data + (size_t) ue[k] * src0->nb[2];
                     const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * wbk);
-                    if (nl)           blk_run<SDOT_PFD, 5>(wq, ws, (int) t0, (int) (t0 + run), Q, nq, (int) nb, 0, 0);
+                    if (nv)           blk_run<SDOT_PFD, 7>(wq, ws, (int) t0, (int) (t0 + run), Q, nq, (int) nb, 0, 0);
+                    else if (nl)      blk_run<SDOT_PFD, 5>(wq, ws, (int) t0, (int) (t0 + run), Q, nq, (int) nb, 0, 0);
                     else if (q8)      blk_run<SDOT_PFD, 1>(wq, ws, (int) t0, (int) (t0 + run), Q, nq, (int) nb, 0, 0);
                     else if (fp4)     { if (moepf_g) blk_run<SDOT_PFD, 4>(wq, ws, (int) t0, (int) (t0 + run), Q, nq, (int) nb, 0, 0);
                                         else         blk_run<0, 4>(wq, ws, (int) t0, (int) (t0 + run), Q, nq, (int) nb, 0, 0); }
@@ -2878,7 +2960,8 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * wbk);
             float * row = (float *) ((char *) op->data + s * op->nb[1] + tk * op->nb[2]);
             float * const yp1[1] = { row };
-            if (nl)         run_tiles<true, SDOT_PFD, 5>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1);
+            if (nv)         run_tiles<true, SDOT_PFD, 7>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1);
+            else if (nl)    run_tiles<true, SDOT_PFD, 5>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1);
             else if (q8)    run_tiles<true, SDOT_PFD, 1>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1);
             else if (fp4)   { if (moepf) run_tiles<true, SDOT_PFD, 4>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1);
                               else       run_tiles<true, 0, 4>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) r * nb * 64, nullptr, yp1, 0, (int) nb, 1); }
@@ -3142,7 +3225,9 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             const int32_t e = act[ai];
             const uint8_t * wq = (const uint8_t *) src0->data + (size_t) e * src0->nb[2];
             const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * wbk);
-            if (sdot_is_nl(src0)) run_tiles<true, 0, 5>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) start[e] * nb * 64, nullptr,
+            if (src0->type == GGML_TYPE_NVFP4) run_tiles<true, 0, 7>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) start[e] * nb * 64, nullptr,
+                                                         yptr + start[e], 0, (int) nb, cnt[e]);
+            else if (sdot_is_nl(src0)) run_tiles<true, 0, 5>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) start[e] * nb * 64, nullptr,
                                                          yptr + start[e], 0, (int) nb, cnt[e]);
             else if (sdot_is_q8(src0)) run_tiles<true, 0, 1>(wq, ws, (int) t0, (int) (t0 + run), rec + (size_t) start[e] * nb * 64, nullptr,
                                                          yptr + start[e], 0, (int) nb, cnt[e]);
@@ -3198,7 +3283,7 @@ extern "C" bool ggml_sdot_batchable(const struct ggml_tensor * op, int nth) {
     if (op->op == GGML_OP_MUL_MAT)
         return op->src[1]->ne[1] * op->src[1]->ne[2] * op->src[1]->ne[3] == 1 && TT::dense_priv(op) && ggml_is_contiguous(op) && op->type == GGML_TYPE_F32;
     if (op->op == GGML_OP_MUL_MAT_ID)
-        return (w->type == GGML_TYPE_Q4_0 || w->type == GGML_TYPE_Q4_G64 || w->type == GGML_TYPE_MXFP4 || w->type == GGML_TYPE_IQ4_NL || w->type == GGML_TYPE_Q8_0) && op->src[2] && op->src[2]->ne[1] == 1 && TT::moe_priv(op) && nth > 0;
+        return (w->type == GGML_TYPE_Q4_0 || w->type == GGML_TYPE_Q4_G64 || w->type == GGML_TYPE_MXFP4 || w->type == GGML_TYPE_IQ4_NL || w->type == GGML_TYPE_NVFP4 || w->type == GGML_TYPE_Q8_0) && !op->src[3] /* its scale is applied behind a barrier */ && op->src[2] && op->src[2]->ne[1] == 1 && TT::moe_priv(op) && nth > 0;
     return false;
 }
 
