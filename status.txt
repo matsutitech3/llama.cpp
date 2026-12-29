@@ -1,11 +1,11 @@
-time    2026-12-29 17:12:07
+time    2026-12-29 17:18:13
 host    login2
 head    c661ecb
 pipe    f08eb61
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
-    564231   ai-l40s           aux-verify  R       8:52  2026-12-29T17:03:15 ai-l40s-00
-    564232     fx700           aux-verify  R       4:28  2026-12-29T17:07:39 fx04
+    564231   ai-l40s           aux-verify  R      14:58  2026-12-29T17:03:15 ai-l40s-00
+    564232     fx700           aux-verify  R      10:34  2026-12-29T17:07:39 fx04
 booked job 551660
 booked job 551811
 booked job 551914
