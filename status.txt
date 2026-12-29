@@ -1,4 +1,4 @@
-time    2026-12-29 22:17:52
+time    2026-12-29 22:24:44
 host    login2
 head    083e0b5
 pipe    b19c420
@@ -7,8 +7,7 @@ queue:
     564345   ai-l40s           aux-verify PD       0:00  2026-12-30T13:16:22 (Resources)
     564513     fx700          pipe-verify PD       0:00                  N/A (Dependency)
     564512     fx700          pipe-verify PD       0:00                  N/A (Dependency)
-    564511     fx700           pipe-build  R       0:00  2026-12-29T22:17:52 fx11
-    564490     fx700          sync-verify  R      23:59  2026-12-29T21:53:53 fx[07-10]
+    564511     fx700           pipe-build  R       6:52  2026-12-29T22:17:52 fx11
 booked job 551660
 booked job 551811
 booked job 551914
