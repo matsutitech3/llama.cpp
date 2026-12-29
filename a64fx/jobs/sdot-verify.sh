@@ -2758,6 +2758,9 @@ nvO)
   # the expert product alone by weight type (48 threads, 1024 tokens): where does nvfp4 lose in the model (bench-nv: 5.7 TOPS, model: 2.6)?                  ~4 min
   clang++ -O2 -mcpu=a64fx -pthread -std=c++17 -Iggml/include a64fx/tools/bench-moeop.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $( [ -e /usr/lib64/libibverbs.so ] && echo -libverbs ) -o /tmp/bmo-$$ || exit 1
   export OMP_PROC_BIND=close OMP_PLACES=cores GGML_SDOT_Q4=1; for T in 1024 256; do /tmp/bmo-$$ $T 48; done; echo "== with phases"; GGML_SDOT_MOE_STAT=1 /tmp/bmo-$$ 1024 48 2>&1 | tail -60; rm -f /tmp/bmo-$$ ;;
+gpI)
+  # which GPU nodes there are and what this account may use there (for prompts on an L40S): reads Slurm's tables only                                  ~1 min
+  bash a64fx/jobs/probe-gpu-nodes.sh ;;
 mgA)
   # Muse Glimmer 1.5 30B (dense, 52 layers, Meta's INT4 weights as q4_K), first runs on one node: the weights as Q4_G64 with the 4-bit codes
   # copied (q4k-to-g64, once; statistics), perplexity of both files, prefill and decode of both, op profile, an answer            ~35 min

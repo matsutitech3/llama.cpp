@@ -1197,6 +1197,7 @@ static void add(slot * s, int ith, int nth, uint64_t q, uint64_t b, uint64_t c) 
 }
 }  // namespace pkprof
 static bool pk_on() { static const bool v = !(getenv("GGML_SDOT_PK") && atoi(getenv("GGML_SDOT_PK")) == 0); return v; }
+static int nl_tg() { static const int v = getenv("GGML_SDOT_NL_TG") ? std::max(4, std::min(12, atoi(getenv("GGML_SDOT_NL_TG")))) : 10; return v; }   // iq4_nl experts: q202, TOPS on 48 cores with 12 / 11 / 10 tokens: 8.1 / 5.9 / 8.8
 static bool pk_moe_on() { static const bool v = pk_on() && !(getenv("GGML_SDOT_PK_MOE") && atoi(getenv("GGML_SDOT_PK_MOE")) == 0); return v; }
 static int pk_tg() {   // largest token group (tokens per register block), 4..12
     static const int v = getenv("GGML_SDOT_PK_TG") ? std::max(4, std::min(12, atoi(getenv("GGML_SDOT_PK_TG")))) : 12;
@@ -1570,6 +1571,62 @@ static __attribute__((noinline)) void kern_nv(const uint8_t * wq, const uint16_t
         xp += TK * 64;
     }
     for (int r = 0; r < RT; r++) for (int t = 0; t < TK; t++) svst1_f32(r == RT - 1 ? pl : p32, outs[t] + (size_t) (rt0 + r) * 16, svld1_f32(p32, res + 16 * (t * RT + r)));
+}
+// nvfp4 prefill, second form (GGML_SDOT_NV_PANEL, default 1): a tile pair unpacked once per expert into signed bytes ([block][nibble half][4 groups][tile][64 B]) with its scales as
+// floats, shared by all token groups of the expert. No table look-ups or nibble work between the SDOTs, the float step by stages. bench-nv, bench-nv2 (q199 - q202): 7.0 TOPS on 48
+// cores with the unpacking counted; kern_nv makes 5.7 or 2.8 depending on how clang happens to order it
+static void nv_unpack(const uint8_t * wq, const uint16_t * ws, int nb, int RT, int8_t * w8, float * sf) {   // wq, ws: the first tile
+    const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32(); const v_u8 lut = nib_lut<7>(p8);
+    for (int b = 0; b < nb; b++) for (int r = 0; r < RT; r++) {
+        const uint8_t * w = wq + ((size_t) r * nb + b) * 256; const uint16_t * s = ws + ((size_t) r * nb + b) * 16; int8_t * o = w8 + (size_t) 512 * b * RT + 64 * r;
+        PF2(w + 4096); if (!(b & 7)) PF2(s + 16 * 16);
+        for (int j = 0; j < 4; j++) { const v_u8 v = svld1_u8(p8, w + 64 * j); svst1_s8(p8, o + 64 * j * RT, svreinterpret_s8_u8(nib_lo<7>(p8, v, lut))); svst1_s8(p8, o + 64 * (4 + j) * RT, svreinterpret_s8_u8(nib_hi<7>(p8, v, lut))); }
+        for (int h = 0; h < 2; h++) svst1_f32(p32, sf + 16 * ((size_t) (2 * b + h) * RT + r), nv_scale(p32, s, h));
+    }
+}
+template <int RT, int TK>
+static __attribute__((noinline)) void kern_nvp(const int8_t * w8, const float * sf, const uint8_t * xp, float * res, int nb) {   // res [TK][RT][16] += ...
+    const svbool_t p8 = svptrue_b8(), p = svptrue_b32(); const int8_t * wp = w8;
+    for (int b = 0; b < nb; b++) {
+        UNR for (int h = 0; h < 2; h++) {
+            v_s32 a[TK][RT]; UNR for (int t = 0; t < TK; t++) UNR for (int r = 0; r < RT; r++) a[t][r] = svdup_n_s32(0);
+            const uint8_t * x0 = xp, * x1 = xp + 256, * x2 = xp + 512; __asm__("" : "+r"(x0), "+r"(x1), "+r"(x2));
+            UNR for (int j = 0; j < 4; j++) {
+                v_s8 w[RT]; UNR for (int r = 0; r < RT; r++) w[r] = svld1_s8(p8, wp + 64 * (j * RT + r));
+                UNR for (int t = 0; t < TK; t++) { const uint8_t * xb = t < 4 ? x0 : t < 8 ? x1 : x2; const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xb + (t & 3) * 64 + 16 * h + 4 * j)));
+                    UNR for (int r = 0; r < RT; r++) a[t][r] = svdot_s32(a[t][r], w[r], xv); }
+            }
+            __asm__ volatile("" ::: "memory");
+            v_f32 d[RT]; UNR for (int r = 0; r < RT; r++) d[r] = svld1_f32(p, sf + 16 * r);
+            v_f32 f[TK][RT]; UNR for (int t = 0; t < TK; t++) UNR for (int r = 0; r < RT; r++) f[t][r] = svcvt_f32_s32_x(p, a[t][r]);
+            UNR for (int t = 0; t < TK; t++) UNR for (int r = 0; r < RT; r++) f[t][r] = svmul_f32_x(p, f[t][r], d[r]);
+            UNR for (int t = 0; t < TK; t++) UNR for (int r = 0; r < RT; r++) f[t][r] = svmla_n_f32_x(p, svld1_f32(p, res + 16 * (t * RT + r)), f[t][r], *(const float *) (xp + t * 64 + 36));
+            UNR for (int t = 0; t < TK; t++) UNR for (int r = 0; r < RT; r++) svst1_f32(p, res + 16 * (t * RT + r), f[t][r]);
+            __asm__ volatile("" ::: "memory"); wp += 64 * 4 * RT; sf += 16 * RT;
+        }
+        xp += (size_t) TK * 64;
+    }
+}
+typedef void (*nvp_fn)(const int8_t *, const float *, const uint8_t *, float *, int);
+static nvp_fn nvp_get(int rt, int tk) {
+#define NP12(R) { &kern_nvp<R, 1>, &kern_nvp<R, 2>, &kern_nvp<R, 3>, &kern_nvp<R, 4>, &kern_nvp<R, 5>, &kern_nvp<R, 6>, &kern_nvp<R, 7>, &kern_nvp<R, 8>, &kern_nvp<R, 9>, &kern_nvp<R, 10>, &kern_nvp<R, 11>, &kern_nvp<R, 12> }
+    static const nvp_fn tab[2][12] = { NP12(1), NP12(2) }; return tab[rt - 1][tk - 1];
+#undef NP12
+}
+static const int NVP_NB = 128;   // longest row (blocks of 32) that takes this path
+static bool nvp_on() { static const bool v = !(getenv("GGML_SDOT_NV_PANEL") && atoi(getenv("GGML_SDOT_NV_PANEL")) == 0); return v; }
+// one tile pair of an expert, all its token groups: yo[j] = output row of token j
+static void nvp_item(const uint8_t * wq, const uint16_t * ws, int rt, int rc, const uint8_t * re, float * const * yo, int64_t c, int tgp, int nb, int vlast) {
+    alignas(256) static thread_local int8_t w8[(size_t) 2 * NVP_NB * 512]; alignas(256) static thread_local float sf[2 * NVP_NB * 32]; alignas(256) float res[24 * 16];
+    const svbool_t p32 = svptrue_b32(), pl = vlast < 16 ? svwhilelt_b32_s32(0, vlast) : p32;
+    nv_unpack(wq + (size_t) rt * nb * 256, ws + (size_t) rt * nb * 16, nb, rc, w8, sf);
+    const int64_t ng = pk_ng(c, tgp);
+    for (int64_t k = 0; k < ng; k++) {
+        const int64_t s0 = pk_s(c, ng, k); const int wk = (int) (pk_s(c, ng, k + 1) - s0);
+        for (int i = 0; i < wk * rc; i++) svst1_f32(p32, res + 16 * i, svdup_n_f32(0.0f));
+        nvp_get(rc, wk)(w8, sf, re + (size_t) s0 * nb * 64, res, nb);
+        for (int j = 0; j < wk; j++) for (int r = 0; r < rc; r++) svst1_f32(r == rc - 1 ? pl : p32, yo[s0 + j] + (size_t) (rt + r) * 16, svld1_f32(p32, res + 16 * (j * rc + r)));
+    }
 }
 typedef void (*kp_fn)(const uint8_t *, const uint16_t *, int, const uint8_t *, float * const *, int, int, int, int, bool, int);
 // hand-scheduled inline-asm kern_p for q4_g64 packed, 2 tiles (a64fx/tools/gen-kern-pa.py): GGML_SDOT_PK_ASM=1 chain epilogue,
@@ -2989,7 +3046,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
         if (!glu && moe_priv(op)) { mul_mat_id_priv(params, op); return; }
         const moe_layout L = make_layout(op);
         const bool g64 = sdot_is_g64(src0);
-        const int tgp = pk_moe_on() ? pk_tg() : 0;   // kern_p: records in balanced token groups of <= tgp per expert
+        const int tgp = pk_moe_on() ? (sdot_is_nl(src0) ? std::min(pk_tg(), nl_tg()) : pk_tg()) : 0;   // kern_p: records in balanced token groups of <= tgp per expert
         GGML_ASSERT(!glu || (tgp > 0 && tgp <= 12 && ne11 == 1 && nth <= 64));
         const bool mst = moestat::on(); uint64_t ts[6] = {0, 0, 0, 0, 0, 0};
         const int mkd = ne11 == 1 ? 0 : 1;   // moestat kind: shared activation (gate / up) or per-slot (down)
@@ -3154,7 +3211,8 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 const uint16_t * ws = (const uint16_t *) (wq + (size_t) N * nb * wbk);
                 const uint8_t * re = rec + (size_t) start[e] * nb * 64;
                 const uint64_t it0 = mst ? moestat::now() : 0;
-                for (int64_t k = 0; k < ng; k++) {
+                if (md == 7 && !up && nb <= NVP_NB && nvp_on()) nvp_item(wq, ws, rt, rc, re, yptr + start[e], c, tgp, (int) nb, vlast);
+                else for (int64_t k = 0; k < ng; k++) {
                     const int64_t s0 = pk_s(c, ng, k), wk = pk_s(c, ng, k + 1) - s0;
                     float ** yo = yptr + start[e] + s0;
                     if (opf && rt + RT < ghi) pk_prefetch_out(yo, (int) wk, (size_t) (rt + RT) * 16);
