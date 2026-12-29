@@ -37,7 +37,9 @@ void llama_model_muse_glimmer::load_arch_tensors(llama_model_loader &) {
 
     tok_embd    = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD,  "weight"), {n_embd, n_vocab}, 0);
     output_norm = create_tensor(tn(LLM_TENSOR_OUTPUT_NORM, "weight"), {n_embd}, 0);
-    output      = create_tensor(tn(LLM_TENSOR_OUTPUT,      "weight"), {n_embd, n_vocab}, 0);
+    int64_t n_head_rows = n_vocab;   // tensor parallelism (a64fx/tools/tp-split.cpp): this node's rows of the output head
+    if (gguf_kv.count("general.tp_head")) { const int64_t E = atoi(gguf_kv.at("general.tp_size").c_str()), r = atoi(gguf_kv.at("general.tp_rank").c_str()), S = (n_vocab / E + 63) / 64 * 64; n_head_rows = std::min<int64_t>(n_vocab, (r + 1) * S) - r * S; }
+    output      = create_tensor(tn(LLM_TENSOR_OUTPUT,      "weight"), {n_embd, n_head_rows}, 0);
 
     for (int i = 0; i < n_layer; ++i) {
         auto & layer = layers[i];
@@ -255,6 +257,7 @@ llama_model_muse_glimmer::graph::graph(const llm_graph_params & params)
         cur = ggml_scale(ctx0, cur, hparams.f_final_logit_softcapping);
     }
 
+    if (model.output->ne[1] < model.tok_embd->ne[1]) { cur = ggml_xg_gather(ctx0, cur, model.tok_embd->ne[1]); }   // every node gets all logits
     cb(cur, "result_output", -1);
     res->t_logits = cur;
 }

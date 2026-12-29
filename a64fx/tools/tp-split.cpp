@@ -1,8 +1,9 @@
 // Tensor parallelism: one GGUF per node of a group.   tp-split IN.gguf OUT-PREFIX E   -> OUT-PREFIX-tp0ofE.gguf ..
 // Node r holds query heads [r H / E, (r + 1) H / E) with the key / value heads they use, the same share of the rows of ffn_gate / ffn_up, and the matching COLUMNS of attn_output and ffn_down, so that
-// attn_output and ffn_down give partial sums of the stream: ggml_xg_sum adds them up (two exchanges a layer). Everything else is on every node. Dense models with these tensor names (Muse Glimmer)
+// attn_output and ffn_down give partial sums of the stream: ggml_xg_sum adds them up (two exchanges a layer). The output head by rows (general.tp_head). Everything else is on every node. Dense models with these tensor names (Muse Glimmer)
 #include "ggml.h"
 #include "gguf.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -22,7 +23,7 @@ int main(int argc, char ** argv) {
     for (int r = 0; r < E; r++) {
         const std::string name = std::string(argv[2]) + "-tp" + std::to_string(r) + "of" + std::to_string(E) + ".gguf", tmp = name + ".part"; if (FILE * x = fopen(name.c_str(), "rb")) { fclose(x); printf("%s exists: not touched\n", name.c_str()); return 1; }
         gguf_context * out = gguf_init_empty(); gguf_set_kv(out, in); gguf_set_val_u32(out, key("attention.head_count").c_str(), Hr); gguf_set_val_u32(out, key("attention.head_count_kv").c_str(), Kr); gguf_set_val_u32(out, key("feed_forward_length").c_str(), Fr);
-        gguf_set_val_u32(out, "general.tp_size", E); gguf_set_val_u32(out, "general.tp_rank", r);
+        gguf_set_val_u32(out, "general.tp_size", E); gguf_set_val_u32(out, "general.tp_rank", r); gguf_set_val_u32(out, "general.tp_head", 1);
         ggml_init_params mp = { ggml_tensor_overhead() * (n + 8), nullptr, true }; ggml_context * oc = ggml_init(mp); struct cut { int64_t r0, r1, c0, c1; }; std::vector<cut> cs; const int64_t k0 = K >= E ? r * Kr : (int64_t) r * K / E;
         for (int64_t i = 0; i < n; i++) {
             const ggml_tensor * t = ggml_get_tensor(c, gguf_get_tensor_name(in, i)); const std::string s = t->name; cut q = { 0, t->ne[1], 0, t->ne[0] };
@@ -31,6 +32,7 @@ int main(int argc, char ** argv) {
             else if (ends(s, ".ffn_gate.weight") || ends(s, ".ffn_up.weight")) { q.r0 = r * Fr; q.r1 = q.r0 + Fr; }
             else if (ends(s, ".attn_output.weight")) { q.c0 = r * Hr * D; q.c1 = q.c0 + Hr * D; }
             else if (ends(s, ".ffn_down.weight")) { q.c0 = r * Fr; q.c1 = q.c0 + Fr; }
+            else if (s == "output.weight") { const int64_t S = (t->ne[1] / E + 63) / 64 * 64; q.r0 = r * S; q.r1 = std::min(t->ne[1], q.r0 + S); if (q.r1 <= q.r0) die("too few tokens"); }   // logits: rows, gathered by ggml_xg_gather
             else if (s.find("_exps") != s.npos || ends(s, ".bias") || ends(s, ".attn_qkv.weight")) die(("no rule for " + s).c_str());
             if (q.r1 > t->ne[1] || q.c1 > t->ne[0] || q.c0 % ggml_blck_size(t->type) || q.c1 % ggml_blck_size(t->type)) die(("shape of " + s).c_str());
             int64_t ne[4] = { q.c1 - q.c0, q.r1 - q.r0, t->ne[2], t->ne[3] }; ggml_tensor * o = ggml_new_tensor(oc, t->type, ggml_n_dims(t), ne); ggml_set_name(o, t->name); gguf_add_tensor(out, o); cs.push_back(q);

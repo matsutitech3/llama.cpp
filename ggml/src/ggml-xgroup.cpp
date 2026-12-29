@@ -198,5 +198,23 @@ void xg_sum_few(struct ggml_tensor * dst, const struct ggml_tensor * a, int ith,
     }
 }
 void xg_sum_f(struct ggml_tensor * dst, const struct ggml_tensor * a, int ith, int nth, void *) { if (dst->ne[1] <= 8) xg_sum_few(dst, a, ith, nth); else xg_sum_mt(dst, a, ith, nth); }
+// rows cut over the nodes (logits), put together on all: a round is up to 61440 values of one row; every node makes the same number of rounds
+void xg_gather_f(struct ggml_tensor * dst, int ith, int nth, void *) {
+    static const int64_t CH0 = xg_env("GGML_XG_CH", 61440); const int T = std::min(nth, 12); if (ith >= T) return;
+    const struct ggml_tensor * a = dst->src[0]; const int E = ggml_xg_size(), me = ggml_xg_rank(); const int64_t n = dst->ne[0], S = (n / E + 63) / 64 * 64, CH = CH0, rows = dst->ne[1];
+    const auto len = [&](int r, int64_t i) { return std::max<int64_t>(0, std::min<int64_t>(CH, std::min<int64_t>(n, (r + 1) * S) - r * S - i)); };
+    const auto cut = [&](int64_t m, int t) { return std::min(m, (m / 64 + T) / T * 64 * t); };
+    if (ith == 0) { xg_round = ggml_xg_next(); }
+    ::S().wait(T); uint64_t r = xg_round;
+    for (int64_t y = 0; y < rows; y++) for (int64_t i = 0; i < S; i += CH, r++) {
+        const float * x = (const float *) ((const char *) a->data + y * a->nb[1]) + i; float * o = (float *) ((char *) dst->data + y * dst->nb[1]); char * tx = (char *) ggml_xg_send_buf(r);
+        const int64_t m = len(me, i), lo = cut(m, ith), hi = cut(m, ith + 1); if (hi > lo) { memcpy((float *) tx + lo, x + lo, (hi - lo) * 4); }
+        ::S().wait(T); if (ith == 0) { ggml_xg_post(std::max<int64_t>(m, 1) * 4); }
+        for (int q = 0; q < E; q++) { const char * p = q == me ? tx : (const char *) ggml_xg_wait(q, r); const int64_t mq = len(q, i), l = cut(mq, ith), h = cut(mq, ith + 1); if (h > l) { memcpy(o + q * S + i + l, (const float *) p + l, (h - l) * 4); } }
+        ::S().wait(T);
+    }
+}
 }  // namespace
+extern "C" struct ggml_tensor * ggml_xg_gather(struct ggml_context * ctx, struct ggml_tensor * a, int64_t n) {
+    GGML_ASSERT(a->type == GGML_TYPE_F32 && ggml_is_matrix(a)); return ggml_custom_4d(ctx, GGML_TYPE_F32, n, a->ne[1], 1, 1, &a, 1, xg_gather_f, GGML_N_TASKS_MAX, nullptr); }
 extern "C" struct ggml_tensor * ggml_xg_sum(struct ggml_context * ctx, struct ggml_tensor * a) { GGML_ASSERT(a->type == GGML_TYPE_F32 && ggml_is_contiguous(a)); return ggml_map_custom1_inplace(ctx, a, xg_sum_f, GGML_N_TASKS_MAX, nullptr); }

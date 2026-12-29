@@ -3634,22 +3634,26 @@ PY
       bash -c "timeout -s KILL 400 $BENCH -p 0 -n 64 -r 5 -o jsonl 2>/dev/null | python3 -c 'import sys,re; print(*re.findall(r\"avg_ts.: ([0-9.]+)\", sys.stdin.read()))'" | tr '\n' ' ') tok/s"; done; done
     rm -rf $D
   fi ;;
-tq[A-G])
+tq[A-H])
   # Tensor parallelism, Muse Glimmer 1.5 30B: 1 node, then all nodes of the job on one token (each its own file, a64fx/tools/tp-split.cpp; two sums a layer by RDMA write). tqA, tqB: decode at 0 / 8k / 64k,
   # the cost of the sums and the log probability of a text against one node; tqC, tqD: decode behind 240k                                      tqA, tqB ~45 min, tqC, tqD ~60 min
   N=$SLURM_NNODES; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"; G=$HOME/models/muse-glimmer15; W=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64; T=$W-tp; D=$HOME/dtp-$$; mkdir -p $D
   clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/tp-split.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $( [ -e /usr/lib64/libibverbs.so ] && echo -libverbs ) -o $D/tps || exit 1
-  ( flock 9; [ -s $W-tp$((N - 1))of$N.gguf ] || { t0=$SECONDS; $D/tps $W.gguf $W $N 2>&1 | sed "s|$HOME/||g;s/^/   /"; echo "   split in $((SECONDS - t0)) s"; } ) 9> $G/.tp$N.lock
+  ( flock 9; [ -s $W-h-tp$((N - 1))of$N.gguf ] || { t0=$SECONDS; $D/tps $W.gguf $W-h $N 2>&1 | sed "s|$HOME/||g;s/^/   /"; echo "   split in $((SECONDS - t0)) s"; } ) 9> $G/.tp$N.lock
   cat docs/*.md README.md 2>/dev/null | head -c 60000 > $D/p.txt; BB="${BENCH/-m $M/}"
   # $1 nodes; the file by rank
   cat > $D/run.sh <<'R'
 #!/bin/bash
-if [ $TPN = 1 ]; then f=$TPW.gguf; else f=$TPW-tp${SLURM_PROCID}of$TPN.gguf; fi; a=(); for x in "$@"; do a+=("${x/@MODEL@/$f}"); done; exec "${a[@]}"
+if [ $TPN = 1 ]; then f=$TPW.gguf; else f=$TPW-h-tp${SLURM_PROCID}of$TPN.gguf; fi; a=(); for x in "$@"; do a+=("${x/@MODEL@/$f}"); done; exec "${a[@]}"
 R
   chmod +x $D/run.sh
   grp() { local n=$1 hs; shift; hs=$(echo $H | cut -d, -f1-$n); PORT=$(( ${PORT:-29800} + 8 )); if [ $n = 1 ]; then srun --overlap -N 1 -n 1 -c 48 -w $hs env TPN=1 TPW=$W GGML_SDOT_NUMA_MOVE=1 $D/run.sh "$@"; else
     srun --overlap -K -N $n --ntasks-per-node=1 -c 48 -w $hs -l env TPN=$n TPW=$W GGML_SDOT_NUMA_MOVE=1 GGML_XG_PROF=1 GGML_XG_HOSTS=$hs GGML_XG_PORT=$PORT $D/run.sh "$@"; fi; }
   tg() { grep -aE "\| +(pp|tg)[0-9]" | awk -F'|' '{print $(NF-2), $(NF-1)}' | sed -E 's/ +/ /g; s/ ± [0-9.]+//' | paste -sd';' -; }   # one line per node and test: long json lines are cut by srun -l
+  if [ $PART = tqH ]; then   # the output head cut over the nodes too: decode at 0 / 8k / 64k, log probability, profile at 8k                           ~35 min
+    [ -s $W-h-tp1of2.gguf ] || $D/tps $W.gguf $W-h 2 >/dev/null; for r in 1 2; do for n in 2 $N; do for d in 0 8192 65536; do echo "   TP Muse, $n nodes, $d tokens, head cut: $(grp $n timeout -s KILL 1500 $BB -m @MODEL@ -p 0 -n 64 -d $d -b 2048 -ub 1024 -r 3 2>/dev/null | tg)"; done; done; done
+    echo "   TP log probability, $N nodes: $(grp $N timeout -s KILL 1500 $B/batch-nll @MODEL@ $D/p.txt 512 96 48 2>/dev/null | grep "NLL 1 per batch:" | sed 's/^[0-9]*: //' | sort -u | cut -c1-70 | paste -sd'|' -)"
+    grp $N env GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 900 $BB -m @MODEL@ -p 0 -n 128 -d 8192 -r 1 2>&1 | sed 's/^0: *//' | grep -vE "^ *[1-9]: " | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c&&k<34;j++) if(L[j]!=""){print L[j]; k++}}' | cut -c1-150; rm -rf $D; exit 0; fi
   if [ $PART = tqG ]; then   # norm, residual, norm as one node (GGML_NORM_CHAIN) off / on for 1, 2 and N nodes, then the sum by 8 / 48 threads; log probability; profile         ~35 min
     for r in 1 2; do for n in 1 2 $N; do for d in 0 8192; do for v in 0 1; do echo "   TP Muse, $n node(s), $d tokens, norm chain $v: $(grp $n env GGML_NORM_CHAIN=$v timeout -s KILL 900 $BB -m @MODEL@ -p 0 -n 64 -d $d -b 2048 -ub 1024 -r 3 2>/dev/null | tg)"; done; done; done; done
     for t in 8 16 48; do echo "   TP Muse, $N nodes, 8192 tokens, sum with $t threads: $(grp $N env GGML_XG_T=$t timeout -s KILL 900 $BB -m @MODEL@ -p 0 -n 64 -d 8192 -b 2048 -ub 1024 -r 3 2>$D/e | tg)"; grep -h XG_SUM $D/e | sort | head -1 | cut -c1-200; done
@@ -3659,7 +3663,7 @@ R
     for v in "1 0" "4 0" "4 1" "8 1"; do set -- $v; for n in 2 $N; do for d in 0 8192; do echo "   TP Muse, $n nodes, $d tokens, sum with $1 threads, 16 bits $2: $(grp $n env GGML_XG_T=$1 GGML_XG_F16=$2 timeout -s KILL 900 $BB -m @MODEL@ -p 0 -n 64 -d $d -b 2048 -ub 1024 -r 3 2>$D/e | tg)"; grep -h XG_SUM $D/e | sort | head -1 | cut -c1-200; done; done; done
     for h in 0 1; do echo "   TP log probability, $N nodes, 16 bits $h: $(grp $N env GGML_XG_F16=$h timeout -s KILL 1500 $B/batch-nll @MODEL@ $D/p.txt 512 96 48 2>/dev/null | grep "NLL 1 per batch:" | sed 's/^[0-9]*: //' | sort -u | cut -c1-70 | paste -sd'|' -)"; done; rm -rf $D; exit 0; fi
   if [ $PART = tqE ]; then   # where a token's time goes on 1, 2 and N nodes (op profile of node 0), at 0 and 8k; new 8-query attention off / on                                            ~20 min
-    [ -s $W-tp1of2.gguf ] || $D/tps $W.gguf $W 2 >/dev/null; for n in 1 2 $N; do for d in 0 8192; do echo "== TP $n node(s), depth $d"
+    [ -s $W-h-tp1of2.gguf ] || $D/tps $W.gguf $W-h 2 >/dev/null; for n in 1 2 $N; do for d in 0 8192; do echo "== TP $n node(s), depth $d"
       grp $n env GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 900 $BB -m @MODEL@ -p 0 -n 128 -d $d -b 2048 -ub 1024 -r 1 >$D/o 2>&1; tg < $D/o; sed 's/^0: *//' $D/o | grep -vE "^ *[1-9]: " | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c&&k<34;j++) if(L[j]!=""){print L[j]; k++}}' | cut -c1-150; done; done
     for v in 0 1; do for d in 0 8192 65536; do echo "   TP Muse, $N nodes, $d tokens, GGML_FA_Q8=$v: $(grp $N env GGML_FA_Q8=$v timeout -s KILL 3000 $BB -m @MODEL@ -p 0 -n 64 -d $d -b 2048 -ub 1024 -r 2 2>/dev/null | tg)"; done; done; rm -rf $D; exit 0; fi
   case $PART in tqA|tqB) L="0 8192 65536"; NS="1 $N" ;; *) L=240000; NS=$N ;; esac
