@@ -1,4 +1,4 @@
-// Tensor parallelism: one GGUF per node of a group.   tp-split IN.gguf OUT-PREFIX E   -> OUT-PREFIX-tp0ofE.gguf ..
+// Tensor parallelism: one GGUF per node of a group.   tp-split IN.gguf OUT-PREFIX E   -> OUT-PREFIX-tp0ofE.gguf ..   With RANK, that node's file alone: every node makes its own on its local SSD
 // Node r holds query heads [r H / E, (r + 1) H / E) with the key / value heads they use, the same share of the rows of ffn_gate / ffn_up, and the matching COLUMNS of attn_output and ffn_down, so that
 // attn_output and ffn_down give partial sums of the stream: ggml_xg_sum adds them up (two exchanges a layer). The output head by rows (general.tp_head). Everything else is on every node. Dense models with these tensor names (Muse Glimmer)
 #include "ggml.h"
@@ -11,7 +11,7 @@
 #include <vector>
 static bool ends(const std::string & s, const char * e) { const size_t n = strlen(e); return s.size() >= n && s.compare(s.size() - n, n, e) == 0; }
 int main(int argc, char ** argv) {
-    if (argc != 4) { puts("tp-split IN OUT-PREFIX E"); return 2; }
+    if (argc != 4 && argc != 5) { puts("tp-split IN OUT-PREFIX E [RANK]"); return 2; }
     const int E = atoi(argv[3]); ggml_context * c = nullptr; gguf_init_params ip = { true, &c }; gguf_context * in = gguf_init_from_file(argv[1], ip); if (!in || E < 2) return 1;
     const auto die = [&](const char * w) { printf("tp-split: %s\n", w); exit(1); };
     const std::string A = gguf_get_val_str(in, gguf_find_key(in, "general.architecture")); const auto key = [&](const char * k) { return A + "." + k; };
@@ -25,12 +25,11 @@ int main(int argc, char ** argv) {
     const auto kv_share = [&](int64_t K) { return K >= E ? K / E : 1; };
     printf("%s: %s cut over %d nodes\n", A.c_str(), ink ? "attention" : "attention, ffn and output head", E);
     const int64_t n = gguf_get_n_tensors(in); const size_t base = gguf_get_data_offset(in); FILE * f = fopen(argv[1], "rb"); if (!f) return 1;
-    for (int r = 0; r < E; r++) {
+    for (int r = 0; r < E; r++) { if (argc == 5 && r != atoi(argv[4])) continue;
         const std::string name = std::string(argv[2]) + "-tp" + std::to_string(r) + "of" + std::to_string(E) + ".gguf", tmp = name + ".part"; if (FILE * x = fopen(name.c_str(), "rb")) { fclose(x); printf("%s exists: not touched\n", name.c_str()); return 1; }
         gguf_context * out = gguf_init_empty(); gguf_set_kv(out, in); put(out, key("attention.head_count"), [&](int64_t v) { return v / E; }); put(out, key("attention.head_count_kv"), kv_share); if (!ink) put(out, key("feed_forward_length"), [&](int64_t v) { return v / E; });
         gguf_set_val_u32(out, "general.tp_size", E); gguf_set_val_u32(out, "general.tp_rank", r); if (!ink) gguf_set_val_u32(out, "general.tp_head", 1);
         ggml_init_params mp = { ggml_tensor_overhead() * (n + 9), nullptr, true }; ggml_context * oc = ggml_init(mp); struct cut { int64_t r0, r1, c0, c1; }; std::vector<cut> cs; std::vector<int64_t> from;   // of each tensor written: rows and columns, its number in IN
-       
         for (int64_t i = 0; i < n; i++) {
             const ggml_tensor * t = ggml_get_tensor(c, gguf_get_tensor_name(in, i)); const std::string s = t->name; cut q = { 0, t->ne[1], 0, t->ne[0] }; int il = 0; const bool blk = sscanf(s.c_str(), "blk.%d.", &il) == 1;
             const int64_t H = blk ? u32(key("attention.head_count"), il) : E, K = blk ? u32(key("attention.head_count_kv"), il) : E, F = blk && !ink ? u32(key("feed_forward_length"), il) : E, Hr = H / E, Kr = kv_share(K), Fr = F / E, k0 = K >= E ? r * Kr : (int64_t) r * K / E;
