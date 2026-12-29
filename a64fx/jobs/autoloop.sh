@@ -58,7 +58,9 @@ one_round() {
             if squeue -h -j "$id" 2>/dev/null | grep -q .; then pending=1; continue; fi
             mkdir -p "$RES/logs"
             local L=$HOME/sdot-verify-$id.log out=$RES/logs/$tag-$part.log
-            if [ -f "$L" ]; then cp "$L" "$out"; else echo "no log $L (job $id); build log tail:" > "$out"; fi
+            if [ -f "$L" ]; then
+                if ! cp "$L" "$out" || [ "$(stat -c %s "$L")" != "$(stat -c %s "$out")" ]; then log "cannot copy $L (home directory full?): again next round"; pending=1; continue; fi
+            else echo "no log $L (job $id); build log tail:" > "$out"; fi
             if ! grep -q "== done" "$out" 2>/dev/null; then
                 local bid; bid=$(echo "$ids" | tr ' ' '\n' | sed -n 's/^build=//p')
                 { echo "##### build log tail ($bid)"; tail -n 40 "$HOME/sdot-build-$bid.log" 2>/dev/null; } >> "$out"
@@ -74,7 +76,10 @@ one_round() {
     # 2. two lanes, each submitting its next entry when its own jobs are done: a64fx/jobs/autoqueue.txt entries build ~/llama-sdot
     #    (branch a64fx-base, jobs sdot-*); a64fx/jobs/pipequeue.txt entries build ~/llama-pipe (branch a64fx-pipe, jobs pipe-*).
     #    Both queue files are read from a64fx-base; entries are "<tag> <part> ..." with tags unique across both
-    git fetch -q origin a64fx-base
+    local fe; if ! fe=$(git fetch -q origin a64fx-base 2>&1); then   # a full home directory leaves lock files behind: older than 30 min they belong to nobody
+        log "fetch failed: $(echo "$fe" | grep -v '^$' | head -n 2 | tr '\n' ' ')"; FETCH_ERR=$(echo "$fe" | grep -v '^$' | head -n 1 | cut -c1-160)
+        find "$REPO/.git" -name '*.lock' -mmin +30 -delete 2>/dev/null; git fetch -q origin a64fx-base 2>/dev/null && FETCH_ERR=
+    else FETCH_ERR=; fi
     if [ "$(jobs_active sdot)" = 0 ]; then git merge -q --ff-only origin/a64fx-base >/dev/null 2>&1; fi
     local lane
     for lane in sdot pipe sync aux; do   # aux: branch a64fx-pipe as well, in ~/llama-aux, auxqueue.txt: short tests beside the long entries | sync: branch a64fx-sync (upstream merged in, tested before it goes into a64fx-base), ~/llama-sync, syncqueue.txt
@@ -128,6 +133,7 @@ one_round() {
     local last; last=$(cat "$ST/hb" 2>/dev/null || echo 0)
     if [ $((now - last)) -ge 360 ]; then
         { echo "time    $(date '+%F %T')"; echo "host    $(hostname -s)"; echo "head    $(git -C "$REPO" rev-parse --short=7 HEAD)"; echo "pipe    $(git -C $HOME/llama-pipe rev-parse --short=7 HEAD 2>/dev/null || echo none)";
+          echo "home    $(df -h --output=avail,pcent "$HOME" 2>/dev/null | tail -n 1 | xargs) free, used; quota $(lfs quota -h -u "$USER" "$HOME" 2>/dev/null | awk 'NF>=4{q=$2" of "$3} END{print q}')"; [ -n "$FETCH_ERR" ] && echo "fetch   $FETCH_ERR"
           echo "queue:"; squeue -u "$USER" -o '%.10i %.9P %.20j %.2t %.10M %.20S %R' 2>/dev/null; cat "$ST"/book-* 2>/dev/null | sed 's/^/booked job /'; } > "$RES/status.txt"
         echo "$now" > "$ST/hb"
         push_res "heartbeat $(date '+%F %T')"
