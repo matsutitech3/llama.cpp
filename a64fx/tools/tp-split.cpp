@@ -29,7 +29,8 @@ int main(int argc, char ** argv) {
         const std::string name = std::string(argv[2]) + "-tp" + std::to_string(r) + "of" + std::to_string(E) + ".gguf", tmp = name + ".part"; if (FILE * x = fopen(name.c_str(), "rb")) { fclose(x); printf("%s exists: not touched\n", name.c_str()); return 1; }
         gguf_context * out = gguf_init_empty(); gguf_set_kv(out, in); put(out, key("attention.head_count"), [&](int64_t v) { return v / E; }); put(out, key("attention.head_count_kv"), kv_share); if (!ink) put(out, key("feed_forward_length"), [&](int64_t v) { return v / E; });
         gguf_set_val_u32(out, "general.tp_size", E); gguf_set_val_u32(out, "general.tp_rank", r); if (!ink) gguf_set_val_u32(out, "general.tp_head", 1);
-        ggml_init_params mp = { ggml_tensor_overhead() * (n + 8), nullptr, true }; ggml_context * oc = ggml_init(mp); struct cut { int64_t r0, r1, c0, c1; }; std::vector<cut> cs;
+        ggml_init_params mp = { ggml_tensor_overhead() * (n + 9), nullptr, true }; ggml_context * oc = ggml_init(mp); struct cut { int64_t r0, r1, c0, c1; }; std::vector<cut> cs; std::vector<int64_t> from;   // of each tensor written: rows and columns, its number in IN
+       
         for (int64_t i = 0; i < n; i++) {
             const ggml_tensor * t = ggml_get_tensor(c, gguf_get_tensor_name(in, i)); const std::string s = t->name; cut q = { 0, t->ne[1], 0, t->ne[0] }; int il = 0; const bool blk = sscanf(s.c_str(), "blk.%d.", &il) == 1;
             const int64_t H = blk ? u32(key("attention.head_count"), il) : E, K = blk ? u32(key("attention.head_count_kv"), il) : E, F = blk && !ink ? u32(key("feed_forward_length"), il) : E, Hr = H / E, Kr = kv_share(K), Fr = F / E, k0 = K >= E ? r * Kr : (int64_t) r * K / E;
@@ -44,11 +45,12 @@ int main(int argc, char ** argv) {
             else if (ink) { }
             else if (s.find("_exps") != s.npos || ends(s, ".bias") || ends(s, ".attn_qkv.weight")) die(("no rule for " + s).c_str());
             if (q.r1 > t->ne[1] || q.c1 > t->ne[0] || q.c0 % ggml_blck_size(t->type) || q.c1 % ggml_blck_size(t->type)) die(("shape of " + s).c_str());
-            int64_t ne[4] = { q.c1 - q.c0, q.r1 - q.r0, t->ne[2], t->ne[3] }; ggml_tensor * o = ggml_new_tensor(oc, t->type, ggml_n_dims(t), ne); ggml_set_name(o, t->name); gguf_add_tensor(out, o); cs.push_back(q);
+            int64_t ne[4] = { q.c1 - q.c0, q.r1 - q.r0, t->ne[2], t->ne[3] }; ggml_tensor * o = ggml_new_tensor(oc, t->type, ggml_n_dims(t), ne); ggml_set_name(o, t->name); gguf_add_tensor(out, o); cs.push_back(q); from.push_back(i);
+            if (r == 0 && s == "output.weight" && q.r1 < t->ne[1]) { ggml_tensor * a = ggml_new_tensor(oc, t->type, ggml_n_dims(t), t->ne); ggml_set_name(a, "output.draft"); gguf_add_tensor(out, a); cs.push_back({ 0, t->ne[1], 0, t->ne[0] }); from.push_back(i); }   // whole, for a drafter on node 0
         }
         if (!gguf_write_to_file(out, tmp.c_str(), true)) die("cannot write"); FILE * o = fopen(tmp.c_str(), "ab"); const size_t al = gguf_get_alignment(out); size_t pos = 0; std::vector<char> b;
-        for (int64_t i = 0; i < n; i++) {
-            const ggml_tensor * t = ggml_get_tensor(c, gguf_get_tensor_name(in, i)); const cut q = cs[i]; if (pos != gguf_get_tensor_offset(out, i)) die("offset"); const off_t at = (off_t) (base + gguf_get_tensor_offset(in, i));
+        for (size_t o1 = 0; o1 < cs.size(); o1++) { const int64_t i = from[o1];
+            const ggml_tensor * t = ggml_get_tensor(c, gguf_get_tensor_name(in, i)); const cut q = cs[o1]; if (pos != gguf_get_tensor_offset(out, o1)) die("offset"); const off_t at = (off_t) (base + gguf_get_tensor_offset(in, i));
             const size_t rs = ggml_row_size(t->type, t->ne[0]), a = ggml_row_size(t->type, q.c0), w = ggml_row_size(t->type, q.c1) - a; size_t wrote = 0; const bool whole = w == rs; const int64_t rows = t->ne[2] * t->ne[3] > 1 ? t->ne[1] * t->ne[2] * t->ne[3] : q.r1 - q.r0, step = std::max<int64_t>(1, (int64_t) ((size_t) 32 << 20) / (int64_t) rs);
             for (int64_t y = 0; y < rows; y += step) { const int64_t m = std::min(step, rows - y); b.resize(m * rs); fseeko(f, at + (off_t) ((q.r0 + y) * rs), SEEK_SET); if (fread(b.data(), 1, b.size(), f) != b.size()) die("read");
                 if (!whole) for (int64_t z = 0; z < m; z++) memmove(b.data() + z * w, b.data() + z * rs + a, w); if (fwrite(b.data(), 1, m * w, o) != (size_t) m * w) die("write"); wrote += m * w; }

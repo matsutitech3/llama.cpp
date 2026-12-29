@@ -348,6 +348,7 @@ ggml_tensor * llama_model_dflash::get_lm_head(const llm_graph_context & g, const
     GGML_ASSERT(g.cparams.ctx_other != nullptr);
     const auto * model_other = llama_get_model(g.cparams.ctx_other);
 
+    if (model_other->output_draft) { return model_other->output_draft; }
     GGML_ASSERT(model_other->output != nullptr && "DFlash draft requires the target model's output projection");
     return model_other->output;
 }

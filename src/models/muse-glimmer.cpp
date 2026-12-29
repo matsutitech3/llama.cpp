@@ -40,6 +40,7 @@ void llama_model_muse_glimmer::load_arch_tensors(llama_model_loader &) {
     int64_t n_head_rows = n_vocab;   // tensor parallelism (a64fx/tools/tp-split.cpp): this node's rows of the output head
     if (gguf_kv.count("general.tp_head")) { const int64_t E = atoi(gguf_kv.at("general.tp_size").c_str()), r = atoi(gguf_kv.at("general.tp_rank").c_str()), S = (n_vocab / E + 63) / 64 * 64; n_head_rows = std::min<int64_t>(n_vocab, (r + 1) * S) - r * S; }
     output      = create_tensor(tn(LLM_TENSOR_OUTPUT,      "weight"), {n_embd, n_head_rows}, 0);
+    output_draft = n_head_rows < n_vocab ? create_tensor(tn(LLM_TENSOR_OUTPUT, "draft"), {n_embd, n_vocab}, TENSOR_NOT_REQUIRED) : nullptr;
 
     for (int i = 0; i < n_layer; ++i) {
         auto & layer = layers[i];
