@@ -1,0 +1,31 @@
+== node fx18.cloud.r-ccs.riken.jp part lwM commit 8abc91529 pg parts: servers by srun itself; lwP: Muse on one node without drafts
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-19_14:33:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 854110 s ago)
+== stage: untimed load took 48 s
+   Muse, drafts, 1 node, window 249088, GB left 4.64
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1352, in do_open
+    r = h.getresponse()
+  File "/usr/lib64/python3.6/http/client.py", line 1371, in getresponse
+    response.begin()
+  File "/usr/lib64/python3.6/http/client.py", line 325, in begin
+    version, status, reason = self._read_status()
+  File "/usr/lib64/python3.6/http/client.py", line 294, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+http.client.RemoteDisconnected: Remote end closed connection without response
+   GB left 26.33
+== the server is gone
+0: 10.42.023.256 W slot create_check: id  0 | task 327 | erasing old context checkpoint (pos_min = 30087, pos_max = 33158, n_tokens = 33159, size = 118.048 MiB)
+0: 10.56.080.419 I slot print_timing: id  0 | task 327 | prompt processing, n_tokens =  32170, progress = 1.00, t = 368.35 s / 87.34 tokens per second
+0: 10.56.113.513 W slot create_check: id  0 | task 327 | erasing old context checkpoint (pos_min = 61440, pos_max = 64511, n_tokens = 64512, size = 118.048 MiB)
+0: 10.56.231.810 I common_speculative_begin: drafts in the last request: 78 rounds with a draft (3.7 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 42.3 ms, drafter 16.3 ms
+srun: error: fx18: task 0: Segmentation fault (core dumped)
+srun: Terminating StepId=563841.0
+0: 0.04.574.802 W warning: failed to mlock 762118144-byte buffer (after previously locking 0 bytes): Cannot allocate memory
+0: 0.40.395.123 W warning: failed to mlock 208338944-byte buffer (after previously locking 0 bytes): Cannot allocate memory
+srun: error: fx18: task 0: Segmentation fault (core dumped)
+== done
