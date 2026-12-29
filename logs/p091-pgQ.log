@@ -1,0 +1,16 @@
+== node fx30.cloud.r-ccs.riken.jp part pgQ commit 61237b89b GPU parts: files in /tmp (/dev/shm is emptied when another job ends), 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx30-root xfs, free 433G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:41:02 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1361843 s ago)
+== stage: untimed load took 45 s
+   waiting for the GPU's side
+   window 262144, 3 answers at once per node, GB left: 0.49
+   window 262144, 2 answers at once per node, GB left: 0.52
+   ready after 99 s
+== a server is gone
+   GB left at the end: 0.50
+   to SSD 1, from SSD 0
+   log:       1 Binary file /home/users/satoshi.matsuoka/pd-1444556/d.log matches
+/var/spool/slurm/d/job563768/slurm_script: line 258: 1471576 Terminated              one $B/state-send recv 18095 $L $G > $D/recv.log 2>&1
+== done

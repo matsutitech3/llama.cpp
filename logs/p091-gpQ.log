@@ -1,0 +1,27 @@
+== node ai-l40s-01.cloud.r-ccs.riken.jp part gpQ commit 61237b89b GPU parts: files in /tmp (/dev/shm is emptied when another job ends), state-send with the 
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+   state-send: built, verbs headers: -DPIPE_RDMA
+   GPU memory with the server up (-c 40960, 1 prompts at once): 21045 MiB
+   1 answering nodes, window 262144
+    def read(u, ids, slot=0): post(u + "/completion", { "prompt": ids, "n_predict": 0, "id_slot": slot, "cache_prompt": True })
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/hs/work0/home/users/satoshi.matsuoka/llama-pipe/a64fx/tools/pd-quality.py", line 5, in post
+    def post(u, b): return json.load(op.open(urllib.request.Request(u, json.dumps(b).encode(), { "Content-Type": "application/json", "Authorization": "Bearer " + os.environ.get("PD_KEY", "x") }), timeout=1800))
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 521, in open
+    response = meth(req, response)
+               ^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 630, in http_response
+    response = self.parent.error(
+               ^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 559, in error
+    return self._call_chain(*args)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 492, in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 639, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 503: Service Unavailable
+touch: cannot touch '/home/users/satoshi.matsuoka/gpl-rdv/563766-Q/stop': No such file or directory
+== done
