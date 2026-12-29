@@ -1,25 +1,22 @@
-time    2026-12-29 10:59:37
+time    2026-12-29 11:06:37
 host    login2
-head    1d62b7d
+head    8ab3eb9
 pipe    61237b8
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
-    563773   ai-l40s          pipe-verify  R       4:46  2026-12-29T10:54:51 ai-l40s-01
-    563769   ai-l40s          pipe-verify  R       4:48  2026-12-29T10:54:49 ai-l40s-01
-    563771   ai-l40s          pipe-verify  R       4:48  2026-12-29T10:54:49 ai-l40s-01
-    563767   ai-l40s          pipe-verify  R       4:49  2026-12-29T10:54:48 ai-l40s-01
-    560976      b300             oz25-b29  R    1:31:34  2026-12-29T09:28:03 b300-00
-    563774     fx700          pipe-verify PD       0:00  2026-12-29T12:29:45 (Priority)
-    563772     fx700          pipe-verify PD       0:00  2026-12-29T12:23:35 (Resources)
-    563768     fx700          pipe-verify  R       1:15  2026-12-29T10:58:22 fx30
-    563770     fx700          pipe-verify  R       1:15  2026-12-29T10:58:22 fx[20-23]
-    563728     fx700          sync-verify  R       9:52  2026-12-29T10:49:45 fx04
-    563730     fx700          sync-verify  R       9:52  2026-12-29T10:49:45 fx[11-14]
-    563732     fx700          sync-verify  R       9:52  2026-12-29T10:49:45 fx[15-18]
-    563733     fx700          sync-verify  R       9:52  2026-12-29T10:49:45 fx19
-    563735     fx700          sync-verify  R       9:52  2026-12-29T10:49:45 fx[24-27]
-    563736     fx700          sync-verify  R       9:52  2026-12-29T10:49:45 fx28
-    563737     fx700          sync-verify  R       9:52  2026-12-29T10:49:45 fx29
+    563793   ai-l40s          sdot-verify PD       0:00                  N/A (Priority)
+    563792   ai-l40s          sdot-verify PD       0:00                  N/A (Priority)
+    563773   ai-l40s          pipe-verify  R      11:46  2026-12-29T10:54:51 ai-l40s-01
+    563769   ai-l40s          pipe-verify  R      11:48  2026-12-29T10:54:49 ai-l40s-01
+    560976      b300             oz25-b29  R    1:38:34  2026-12-29T09:28:03 b300-00
+    563774     fx700          pipe-verify PD       0:00  2026-12-29T11:49:45 (Resources)
+    563791     fx700           sdot-build PD       0:00                  N/A (Priority)
+    563770     fx700          pipe-verify  R       8:15  2026-12-29T10:58:22 fx[20-23]
+    563728     fx700          sync-verify  R      16:52  2026-12-29T10:49:45 fx04
+    563730     fx700          sync-verify  R      16:52  2026-12-29T10:49:45 fx[11-14]
+    563732     fx700          sync-verify  R      16:52  2026-12-29T10:49:45 fx[15-18]
+    563735     fx700          sync-verify  R      16:52  2026-12-29T10:49:45 fx[24-27]
+    563736     fx700          sync-verify  R      16:52  2026-12-29T10:49:45 fx28
 booked job 551660
 booked job 551811
 booked job 551914
