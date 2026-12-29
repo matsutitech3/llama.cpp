@@ -1,0 +1,21 @@
+== node fx09.cloud.r-ccs.riken.jp part lwM commit ddfebeddc Attention with a few tokens behind long dense contexts: every thread's
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx09-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-18_08:10:02 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 965048 s ago)
+== stage: untimed load took 45 s
+   Muse, drafts, 1 node, window 249088, GB left 5.11
+   WIN Muse, drafts, 1 node   code  depth   8192:   8192 tokens read at  221.1 tok/s, first token after    37.0 s | decode  37.89 tok/s | 250 drafted, 53% accepted
+   WIN Muse, drafts, 1 node   prose depth   8587:    196 tokens read at  183.2 tok/s, first token after     1.1 s | decode  34.89 tok/s | 229 drafted, 53% accepted
+   WIN Muse, drafts, 1 node   code  depth  32768:  23982 tokens read at  142.1 tok/s, first token after   168.8 s | decode  32.18 tok/s | 286 drafted, 48% accepted
+   WIN Muse, drafts, 1 node   prose depth  33163:    196 tokens read at  105.2 tok/s, first token after     1.9 s | decode  27.94 tok/s | 256 drafted, 46% accepted
+   WIN Muse, drafts, 1 node   code  depth  65536:  32174 tokens read at   87.0 tok/s, first token after   369.7 s | decode  25.83 tok/s | 259 drafted, 50% accepted
+   WIN Muse, drafts, 1 node   prose depth  65931:    196 tokens read at   70.1 tok/s, first token after     2.8 s | decode  21.16 tok/s | 256 drafted, 40% accepted
+   WIN Muse, drafts, 1 node   code  depth 131072:  64942 tokens read at   53.4 tok/s, first token after  1215.3 s | decode  22.78 tok/s | 246 drafted, 59% accepted
+   WIN Muse, drafts, 1 node   prose depth 131467:    196 tokens read at   41.8 tok/s, first token after     4.7 s | decode  17.48 tok/s | 292 drafted, 42% accepted
+   WIN Muse, drafts, 1 node   code  depth 240000: 108334 tokens read at   31.4 tok/s, first token after  3448.6 s | decode  14.00 tok/s | 290 drafted, 48% accepted
+   WIN Muse, drafts, 1 node   prose depth 240395:    196 tokens read at   25.1 tok/s, first token after     7.8 s | decode  13.25 tok/s | 261 drafted, 48% accepted
+   GB left 4.54
+0: 0.04.484.308 W warning: failed to mlock 762118144-byte buffer (after previously locking 0 bytes): Cannot allocate memory
+0: 0.36.910.230 W warning: failed to mlock 208338944-byte buffer (after previously locking 0 bytes): Cannot allocate memory
+== done
