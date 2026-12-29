@@ -1,21 +1,18 @@
-time    2026-12-29 11:44:19
+time    2026-12-29 11:50:30
 host    login2
 head    8ab3eb9
 pipe    61237b8
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
     563793   ai-l40s          sdot-verify PD       0:00  2026-12-29T13:45:26 (Resources)
-    563838   ai-l40s          sync-verify PD       0:00                  N/A (Priority)
-    563836   ai-l40s          sync-verify PD       0:00                  N/A (Priority)
-    563834   ai-l40s          sync-verify PD       0:00                  N/A (Priority)
-    563773   ai-l40s          pipe-verify  R      49:28  2026-12-29T10:54:51 ai-l40s-01
-    563841     fx700          sync-verify PD       0:00                  N/A (Dependency)
-    563840     fx700          sync-verify PD       0:00                  N/A (Dependency)
-    563839     fx700          sync-verify PD       0:00                  N/A (Dependency)
-    563837     fx700          sync-verify PD       0:00                  N/A (Dependency)
-    563835     fx700          sync-verify PD       0:00                  N/A (Dependency)
-    563833     fx700           sync-build  R       0:03  2026-12-29T11:44:16 fx02
-    563774     fx700          pipe-verify  R      24:00  2026-12-29T11:20:19 fx[05-09,24-26]
+    563834   ai-l40s          sync-verify  R       6:10  2026-12-29T11:44:20 ai-l40s-01
+    563836   ai-l40s          sync-verify  R       6:10  2026-12-29T11:44:20 ai-l40s-01
+    563838   ai-l40s          sync-verify  R       6:10  2026-12-29T11:44:20 ai-l40s-01
+    563835     fx700          sync-verify  R       1:57  2026-12-29T11:48:33 fx02
+    563837     fx700          sync-verify  R       1:57  2026-12-29T11:48:33 fx[10-13]
+    563839     fx700          sync-verify  R       1:57  2026-12-29T11:48:33 fx[14-17]
+    563840     fx700          sync-verify  R       1:57  2026-12-29T11:48:33 fx04
+    563841     fx700          sync-verify  R       1:57  2026-12-29T11:48:33 fx18
 booked job 551660
 booked job 551811
 booked job 551914
