@@ -1,0 +1,29 @@
+== node ai-l40s-00.cloud.r-ccs.riken.jp part gpX commit 46dd1d757 lwJ: window 131072 (no room for the drafter behind 249088 on one node)
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+   state-send: built, verbs headers: -DPIPE_RDMA
+/home/users/satoshi.matsuoka/models/Qwen4-35B-A3B-Q4_G64-in-Q4_1.gguf: 553 of 912 tensors as Q4_1, every value the same, 35.43 GB
+   converted in 98 s
+   32220446848 models/Qwen4-35B-A3B-IQ4_NL.gguf
+   35444288992 models/Qwen4-35B-A3B-Q4_G64-in-Q4_1.gguf
+   31954874496 models/Qwen4-35B-A3B-Q4_G64.gguf
+== Qwen4-35B-A3B-IQ4_NL
+   Qwen4-35B-A3B-IQ4_NL: prompt 512, generated 0, depth 0, ub 512: 3913.6 tok/s (+- 0.0)
+   Qwen4-35B-A3B-IQ4_NL: prompt 0, generated 32, depth 0, ub 512: 80.5 tok/s (+- 0.0)
+   Qwen4-35B-A3B-IQ4_NL: prompt 2048, generated 0, depth 0, ub 2048: 4802.1 tok/s (+- 128.7)
+   Qwen4-35B-A3B-IQ4_NL: prompt 8192, generated 0, depth 0, ub 2048: 5712.5 tok/s (+- 115.4)
+   Qwen4-35B-A3B-IQ4_NL: prompt 32768, generated 0, depth 0, ub 2048: 5923.3 tok/s (+- 276.9)
+   Qwen4-35B-A3B-IQ4_NL: prompt 131072, generated 0, depth 0, ub 2048: 6255.5 tok/s (+- 0.0)
+   Qwen4-35B-A3B-IQ4_NL, s.txt -c 512 --chunks 2: PPL = 16.4028 +/- 2.60828
+   Qwen4-35B-A3B-IQ4_NL, t.txt -c 512 --chunks 40: PPL = 5.1970 +/- 0.14724
+   Qwen4-35B-A3B-IQ4_NL, t.txt -c 4096 --chunks 8: PPL = 3.8365 +/- 0.07896
+== Qwen4-35B-A3B-Q4_G64-in-Q4_1
+   Qwen4-35B-A3B-Q4_G64-in-Q4_1: prompt 512, generated 0, depth 0, ub 512: 4114.3 tok/s (+- 0.0)
+   Qwen4-35B-A3B-Q4_G64-in-Q4_1: prompt 0, generated 32, depth 0, ub 512: 78.4 tok/s (+- 0.0)
+   Qwen4-35B-A3B-Q4_G64-in-Q4_1: prompt 2048, generated 0, depth 0, ub 2048: 4858.6 tok/s (+- 53.1)
+   Qwen4-35B-A3B-Q4_G64-in-Q4_1: prompt 8192, generated 0, depth 0, ub 2048: 5700.0 tok/s (+- 56.8)
+   Qwen4-35B-A3B-Q4_G64-in-Q4_1: prompt 32768, generated 0, depth 0, ub 2048: 5790.9 tok/s (+- 258.6)
+   Qwen4-35B-A3B-Q4_G64-in-Q4_1: prompt 131072, generated 0, depth 0, ub 2048: 6075.8 tok/s (+- 0.0)
+   Qwen4-35B-A3B-Q4_G64-in-Q4_1, s.txt -c 512 --chunks 2: PPL = 8.4670 +/- 0.95307
+   Qwen4-35B-A3B-Q4_G64-in-Q4_1, t.txt -c 512 --chunks 40: PPL = 4.3250 +/- 0.10751
+   Qwen4-35B-A3B-Q4_G64-in-Q4_1, t.txt -c 4096 --chunks 8: PPL = 3.3279 +/- 0.06044
+== done
