@@ -2808,6 +2808,14 @@ dpD)
   # Qwen4 with its IQ4_NL weights on the A64FX: the server ended with no candidates left (NaN?) in a001 pgP. Perplexity with the kernels switched off one by one                                 ~25 min
   cat README.md docs/*.md 2>/dev/null | head -c 200000 > /tmp/nq-$$.txt; Q=$HOME/models/Qwen4-35B-A3B-IQ4_NL.gguf; export GGML_SDOT_NUMA_MOVE=1
   for v in X=1 GGML_SDOT_NL=0 GGML_SDOT_NL_TG=0 GGML_SDOT_Q4=0 LLAMA_ARG_NO_REPACK=1; do echo "== $v: $(env $v timeout -s KILL 500 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/nq-$$.txt -c 512 --chunks 2 2>&1 | grep -aE "Final estimate|\[1\]|nan|rror" | head -n 3 | cut -c1-160 | paste -sd' ' -)"; done; rm -f /tmp/nq-$$.txt ;;
+dpE)
+  # Inkling 2 read 2 tokens at a time: perplexity 39.8 (dpC) against 4.94 in one batch. Which short-pass path is wrong? By pass size, then with paths off one by one; Qwen4 IQ4_NL (its server found no token: NaN?) too     ~40 min
+  D=/tmp/ep-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md 2>/dev/null | head -c 60000 > $D/t.txt; export GGML_SDOT_NUMA_MOVE=1; I=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; QN=$HOME/models/Qwen4-35B-A3B-IQ4_NL.gguf
+  pl() { local m=$1 u=$2 c=$3 t=$SECONDS; shift 3; echo "   $(basename $m .gguf) ctx $c, $u tokens a pass, $*: $(env "$@" timeout -s KILL 420 $B/bin/llama-perplexity -m $m $PIN -lm none -f $D/t.txt -c $c -b 512 -ub $u --chunks 2 2>&1 | grep -aE "Final|nan|\[1\]" | cut -c1-120 | paste -sd' ' -) ($((SECONDS - t)) s)"; }
+  for u in 512 64 16 12 8 4 3 2 1; do pl $I $u 512 X=1; done
+  for v in GGML_FA_BIAS_PG=0 GGML_SDOT_FA_BIAS=0 GGML_SDOT_FA_SMALL=0 GGML_SDOT_NV=0 GGML_SDOT_NV_PANEL=0 GGML_SDOT_Q8_MOE=0 GGML_F32GEMM=0 GGML_F32GEMM_SK=0 LLAMA_INK_ONE=0 LLAMA_INK_PACK=0 GGML_SSM_CONV_SVE=0 GGML_SDOT_Q4=0; do pl $I 2 512 $v; done
+  pl $I 2 2048 GGML_FA_BIAS_PG=0; pl $I 2 2048 GGML_FA_BIAS_PG=64; pl $I 1 2048 X=1
+  for u in 512 8 2 1; do pl $QN $u 512 X=1; done; pl $QN 1 512 GGML_SDOT_NL=0; rm -rf $D ;;
 dpC)
   # fp16 attention arithmetic of short passes (GGML_FA_F16) in the models: perplexity read 4 (Muse) or 2 (Inkling) tokens at a time, off and on                                                    ~40 min
   cat README.md docs/*.md 2>/dev/null | head -c 200000 > /tmp/fq-$$.txt; export GGML_SDOT_NUMA_MOVE=1
