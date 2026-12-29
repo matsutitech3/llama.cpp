@@ -1,0 +1,13 @@
+== node fx12.cloud.r-ccs.riken.jp part pgT commit 686990521 Load test with one L40S in front of 4 / 8 answering nodes (gpT - gpW, 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx12-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:50:59 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1212643 s ago)
+== stage: untimed load took 45 s
+   waiting for the GPU's side
+   window 249088, 3 answers at once per node, GB left: 0.80 0.90 0.90 1.14
+   ready after 150 s
+   GB left at the end: 0.78 0.89 0.89 1.14
+   to SSD 0, from SSD 0
+/var/spool/slurm/d/job563712/slurm_script: line 258: 1864363 Terminated              one $B/state-send recv 18095 $L $G > $D/recv.log 2>&1
+== done
