@@ -62,7 +62,8 @@ def run(lv, U):
             for turn in range(1 + turns[i]):
                 try: t0, ts, out, use = ask(u, msgs, n)
                 except Exception as e:
-                    with lock: bad.append("%d tokens, turn %d: %r" % (P[i], turn, e))
+                    why = e.read()[:200] if hasattr(e, "read") else b""
+                    with lock: bad.append("%d tokens, turn %d: %r %s" % (P[i], turn, e, why))
                     break
                 with lock: res.append(dict(t0=t0, ts=ts, kind=k, turn=turn, ctx=use["prompt_tokens"], new=use["prompt_tokens"] - seen, out=use["completion_tokens"]))
                 seen = use["prompt_tokens"] + use["completion_tokens"]; msgs += [{ "role": "assistant", "content": out }, { "role": "user", "content": text(k, g.randrange(30, 600), g) + "\n\nGo on with this." }]; n = max(32, int(n * g.uniform(0.4, 1.4)))
