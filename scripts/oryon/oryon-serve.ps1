@@ -1,6 +1,7 @@
 <#
   oryon-serve.ps1 -- run the Qwen4-35B-A3B iq4nl-d4 server in hybrid mode (GPU prefill on the Adreno, CPU decode on the prime cores).
     powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1            # OpenAI-compatible server on http://127.0.0.1:8082
+    powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1 -Code      # with MTP drafts: faster file edits, JSON and code, slower prose
     powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1 -Stop
     powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1 -DryRun   # print the command line, start nothing
   Supervised: if the server aborts it is restarted after 5 s; if /health stays unanswered for 3 minutes it is killed and restarted.
@@ -8,7 +9,7 @@
   Run it on AC power. Settings come from oryon.json (written by oryon-setup.ps1); flags below override them.
 #>
 param(
-  [switch]$Stop, [switch]$NoRestart, [switch]$NoThink, [switch]$DryRun,
+  [switch]$Stop, [switch]$NoRestart, [switch]$NoThink, [switch]$DryRun, [switch]$Code,
   [int]$Port = 0, [int]$Ctx = 0, [int]$Slots = 0, [int]$CacheRamMiB = -1, [string]$Effort = 'low',
   [string]$Model = '', [string[]]$Extra = @()
 )
@@ -30,10 +31,15 @@ if (-not $env:GGML_OPENCL_QSA_GATHER) { $env:GGML_OPENCL_QSA_GATHER = '1' }   # 
 $a = @('-m', $mf, '--alias', 'qwen4', '-c', "$Ctx", '-np', "$Slots", '--kv-unified', '--jinja', '--port', "$Port",
        '-ngl', '0', '-t', "$($cfg.threads)", '-tb', "$($cfg.threads)", '-fa', 'on', '-ub', "$($cfg.ub)", '--lazy-mode', 'on', '--cache-ram', "$CacheRamMiB")
 if ($cfg.decode_mask) { $a += @('-C', $cfg.decode_mask, '--cpu-strict', '1', '-Cb', $cfg.decode_mask, '--cpu-strict-batch', '1') }
+Remove-Item Env:LLAMA_MTP_VOCAB -ErrorAction SilentlyContinue
+if ($Code) {   # drafts pause by themselves when they do not pay; the drafter proposes only the first 65536 tokens of the vocabulary
+  $df = $cfg.drafter; if (-not $df -or -not (Test-Path $df)) { throw 'No drafter: run oryon-make-model.ps1 -Drafter (1.6 GB download) first.' }
+  $env:LLAMA_MTP_VOCAB = '65536'; $a += @('-md', $df, '--spec-type', 'draft-mtp', '--spec-draft-n-max', '3', '-ngld', '0')
+}
 $a += @('--temp', '1.0', '--top-p', '0.95', '--top-k', '20', '--min-p', '0.01', '--presence-penalty', '1.5')
 $a += @('--chat-template-kwargs', $(if ($NoThink) { Get-JsonArg '{"reasoning_effort":"off","enable_thinking":false}' } else { Get-JsonArg ('{"reasoning_effort":"' + $Effort + '"}') }))
 $a += $Extra
-Write-Host ("Qwen4-35B-A3B iq4nl-d4 hybrid | ctx {0} | {1} slots | decode {2} threads mask {3} | prompt cache {4} MiB | http://127.0.0.1:{5}" -f $Ctx, $Slots, $cfg.threads, $cfg.decode_mask, $CacheRamMiB, $Port)
+Write-Host ("Qwen4-35B-A3B iq4nl-d4 hybrid$(if ($Code) { ' + MTP drafts' }) | ctx {0} | {1} slots | decode {2} threads mask {3} | prompt cache {4} MiB | http://127.0.0.1:{5}" -f $Ctx, $Slots, $cfg.threads, $cfg.decode_mask, $CacheRamMiB, $Port)
 
 $argl = ($a | ForEach-Object { if ($_ -match '[\s"]') { '"' + ((($_ -replace '\\"', '"') -replace '"', '\"')) + '"' } else { $_ } }) -join ' '
 if ($DryRun) { Write-Host "DRY RUN (GGML_OPENCL_HYBRID=1): $exe $argl"; return }

@@ -88,8 +88,8 @@ function Get-OryonFit([double]$ramGB) {
   return [pscustomobject]@{ Ctx = 8192; Slots = 1; Ub = 512; CacheRamMiB = 0; NeedFreeGB = 22; Note = "The model needs about 21 GB and this machine has $ramGB GB, so Windows will swap and answers will be slow. A smaller model is the better choice: pass any GGUF file with -Model." }
 }
 
-function Read-OryonConfig { if (Test-Path $script:OryonCfgPath) { return (Get-Content $script:OryonCfgPath -Raw | ConvertFrom-Json) } else { return $null } }
-function Save-OryonConfig($cfg) { New-Item -ItemType Directory -Force -Path (Split-Path $script:OryonCfgPath) | Out-Null; ($cfg | ConvertTo-Json -Depth 5) | Set-Content -Path $script:OryonCfgPath -Encoding ASCII }
+function Read-OryonConfig { if (Test-Path $script:OryonCfgPath) { return (Get-Content $script:OryonCfgPath -Raw -Encoding UTF8 | ConvertFrom-Json) } else { return $null } }
+function Save-OryonConfig($cfg) { New-Item -ItemType Directory -Force -Path (Split-Path $script:OryonCfgPath) | Out-Null; ($cfg | ConvertTo-Json -Depth 5) | Set-Content -Path $script:OryonCfgPath -Encoding UTF8 }
 
 function Get-JsonArg([string]$json) {
   $v = $PSVersionTable.PSVersion

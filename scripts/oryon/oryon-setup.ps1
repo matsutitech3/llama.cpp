@@ -3,7 +3,7 @@
     powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -ReportOnly                 # detect and report, change nothing (1 second)
     powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -BuildZip C:\dl\oryon-win-arm64.zip -Model D:\models\Qwen4-35B-A3B-iq4nl-d4.gguf
   Writes <Home>\oryon.json, extracts the build into <Home>\bin and copies the core switch into <Home>\core-switch. <Home> is $env:ORYON_HOME, default %USERPROFILE%\oryon.
-  Nothing is downloaded. Get the build zip from the release page of the repo (or build it, see docs/oryon/BUILD.md) and the model
+  Nothing is downloaded. The install kit holds the build zip next to this script, where it is found by itself; get the model
   with oryon-make-model.ps1 (or copy a finished Qwen4-35B-A3B-iq4nl-d4.gguf).
 #>
 param(
@@ -13,6 +13,7 @@ param(
   [int]$Threads = 0,            # decode threads; default = number of prime cores
   [string]$Mask = '',           # decode affinity mask; default = prime cores
   [int]$Port = 8082,
+  [string]$Drafter = '',        # MTP drafter for oryon-serve.ps1 -Code
   [int]$Ctx = 0,                # context, slots, batch and prompt cache: default = chosen from the RAM size
   [int]$Slots = 0,
   [int]$Ub = 0,
@@ -50,6 +51,7 @@ if ($ReportOnly) { return }
 
 $home_ = Get-OryonHome
 New-Item -ItemType Directory -Force -Path $home_, (Join-Path $home_ 'bin'), (Join-Path $home_ 'models') | Out-Null
+if (-not $BuildZip) { $BuildZip = "$((Get-ChildItem (Join-Path $PSScriptRoot 'oryon-win-arm64-*.zip') -ErrorAction SilentlyContinue | Select-Object -First 1).FullName)" }   # the kit has it next to this script
 if ($BuildZip) {
   if (-not (Test-Path $BuildZip)) { throw "Build zip not found: $BuildZip" }
   Expand-Archive -Path $BuildZip -DestinationPath (Join-Path $home_ 'bin') -Force
@@ -74,14 +76,15 @@ elseif (Test-Path $swSrc) {
 }
 if ($Model -and -not (Test-Path $Model)) { throw "Model not found: $Model" }
 if (-not $Model) { $cand = Join-Path $home_ 'models\Qwen4-35B-A3B-iq4nl-d4.gguf'; if (Test-Path $cand) { $Model = $cand } }
+if (-not $Drafter) { $cand = Join-Path $home_ 'models\mtp-Qwen4-35B-A3B-Q4_K.gguf'; if (Test-Path $cand) { $Drafter = $cand } }
 $cfg = [ordered]@{
   tier = $t.Tier; cpu = $hw.CpuName; part = $hw.Part; gpu = $hw.GpuName; ram_gb = $hw.RamGB
   prime_cpus = $hw.PrimeCpus; prime_mask = $hw.PrimeMask; other_cpus = $hw.OtherCpus; other_mask = $hw.OtherMask
   decode_mask = $pm; threads = $th
-  bin = (Join-Path $home_ 'bin'); model = $Model; port = $Port; ctx = $Ctx; slots = $Slots; ub = $Ub; need_free_gb = $fit.NeedFreeGB; cache_ram_mib = $CacheRamMiB
+  bin = (Join-Path $home_ 'bin'); model = $Model; drafter = $Drafter; port = $Port; ctx = $Ctx; slots = $Slots; ub = $Ub; need_free_gb = $fit.NeedFreeGB; cache_ram_mib = $CacheRamMiB
 }
 Save-OryonConfig $cfg
 Write-Host "Config written: $(Join-Path $home_ 'oryon.json')"
-if (-not (Test-Path (Join-Path $home_ 'bin\llama-server.exe'))) { Write-Host 'Next: re-run with -BuildZip <the release zip>.' }
+if (-not (Test-Path (Join-Path $home_ 'bin\llama-server.exe'))) { Write-Host 'Next: re-run with -BuildZip <the build zip from the install kit>.' }
 if (-not $Model) { Write-Host 'Next: build the model with oryon-make-model.ps1, or re-run with -Model <path to Qwen4-35B-A3B-iq4nl-d4.gguf>.' }
 Write-Host 'Then: oryon-check.ps1 (about 4 minutes) and oryon-serve.ps1.'

@@ -13,15 +13,8 @@ Before you start, read [CONFIGS.md](CONFIGS.md) and find your chip: only the Sna
 
 ## 1. Get the files
 
-```powershell
-git clone https://github.com/matsutitech3/llama.cpp
-cd llama.cpp
-git checkout exp-smalln
-cd scripts\oryon
-```
-
-Download the build zip `oryon-win-arm64-<commit>.zip` from the release page of the repo. To build it yourself instead, see [BUILD.md](BUILD.md).
-You will unzip nothing by hand: the setup script does it.
+Download `oryon-kit-<commit>.zip` from https://github.com/matsutitech3/llama.cpp/releases and unpack it, for example to `C:\oryon-kit`. It holds the programs, the scripts, the core switch and the manual. Open PowerShell in that folder.
+To build the programs yourself instead, see [BUILD.md](BUILD.md).
 
 ## 2. Look at your machine (changes nothing, 1 second)
 
@@ -35,9 +28,10 @@ It also prints the context, number of chats and batch size it chose for your RAM
 ## 3. Install the build and write the config
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -BuildZip C:\path\to\oryon-win-arm64-<commit>.zip
+powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1
 ```
 
+The build zip next to the script is found by itself (`-BuildZip <path>` names another one).
 This extracts the binaries into `%USERPROFILE%\oryon\bin` (set `ORYON_HOME` to use another folder) and writes `oryon.json`.
 It also copies the core switch into `%USERPROFILE%\oryon\core-switch` (step 7); a saved app list is kept.
 Nothing is downloaded and nothing outside that folder is changed, unless you ask for a desktop icon with `-SwitchShortcut` or `-AdminShortcut`.
@@ -55,6 +49,8 @@ or make it from bartowski's Q8_0 (needs huggingface.co and about 100 GB free; ab
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\oryon-make-model.ps1 -DeleteSource
 ```
+
+Add `-Drafter` to also fetch the 1.6 GB MTP drafter from Unsloth, needed only for `oryon-serve.ps1 -Code`. It can be run later.
 
 **Do not substitute a Q4_0 file.** The quality is much worse (KLD 0.208 against 0.125 in our measurement). The recipe keeps some expert layers at q6_K on purpose; every cheaper variant we tried failed the quality rule ([RESULTS.md](RESULTS.md#quality-rule)).
 
@@ -76,6 +72,14 @@ powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1
 An OpenAI-compatible server and web UI start on `http://127.0.0.1:8082` (on 48 GB: 4 parallel slots, 64K context, 1 GiB prompt cache; on 32 GB: one chat, 32K context).
 The window must stay open; Ctrl+C ends it. The script restarts the server if it aborts or stops answering (see TROUBLESHOOTING).
 Stop a background copy with `oryon-serve.ps1 -Stop`. `-Port`, `-Ctx`, `-Slots`, `-CacheRamMiB`, `-NoThink` and `-Effort low|medium|high` change the defaults.
+
+For coding, start it with drafts instead (needs the drafter from step 4, and about 1.3 GB more memory):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1 -Code
+```
+
+File edits and JSON run at 53-58 tok/s instead of about 40; prose is about 10% slower.
 
 ## 7. Optional: the core switch (+4-5% decode)
 

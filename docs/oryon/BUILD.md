@@ -2,7 +2,7 @@
 
 The release zip contains `llama-server.exe`, `llama-bench.exe`, `llama-perplexity.exe`, `llama-completion.exe`, `llama-swap-tensor.exe` and `llama-quantize.exe`, all static ARM64 Windows executables. Build them yourself only if you want to change the code; otherwise use the zip.
 
-The branch is `exp-smalln` of the fork `matsutitech3/llama.cpp` (OpenCL backend with the hybrid mode, the QSA attention kernels and the Adreno fixes on top of upstream ggml-org/llama.cpp).
+The branch is `oryon-v1` of the fork `matsutitech3/llama.cpp` (OpenCL backend with the hybrid mode, the QSA attention kernels and the Adreno fixes on top of upstream ggml-org/llama.cpp).
 Nothing here is submitted upstream.
 
 ## Option A: natively on Windows 11 ARM64

@@ -1,3 +1,30 @@
+# Qwen4-35B on Snapdragon X2 Windows laptops
+
+This branch (`oryon-v1`) is an independent fork of llama.cpp for Windows laptops with Snapdragon X2 chips. The Adreno GPU reads the prompt, the prime CPU cores write the answer, and both use one copy of the weights.
+
+| Qwen4-35B-A3B, same 4-bit file, same laptop | writes | reads prompts |
+|---|---|---|
+| this fork | 42 tok/s | 257 tok/s |
+| upstream llama.cpp, GPU | 10.6 tok/s | 138 tok/s |
+| upstream llama.cpp, CPU | 19 tok/s | 87 tok/s |
+
+`llama-bench`, empty context, 29 December 2026, Snapdragon X2 Elite Extreme with 48 GB, the only machine tested. Real answers average about 40 tok/s; with drafts (`-Code`), file edits and JSON reach 53-58.
+
+**Install:** download the kit from [Releases](https://github.com/matsutitech3/llama.cpp/releases), unpack it, and in PowerShell run
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1                 # detects chip and RAM, picks the settings
+powershell -ExecutionPolicy Bypass -File .\oryon-make-model.ps1 -DeleteSource -Drafter   # builds the model, about 100 GB free needed
+powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1                 # chat page and API on http://127.0.0.1:8082
+```
+
+Needs Windows 11 on Arm and 32 GB RAM (compact settings) or 48 GB and more (full settings). Other Snapdragon chips, including the Surface Pro, are untested: please report your numbers.
+[Install guide](docs/oryon/INSTALL.md) | [User manual](docs/oryon/manual/llama-snapdragon-manual.pdf) | [Which chips and RAM](docs/oryon/CONFIGS.md) | [All results](docs/oryon/RESULTS.md)
+
+The upstream README follows.
+
+---
+
 # llama.cpp
 
 ![llama.cpp](https://raw.githubusercontent.com/ggml-org/llama-brand/refs/heads/master/logo/svg/cover/llama-cpp/cover-llama-cpp-dark.svg)
