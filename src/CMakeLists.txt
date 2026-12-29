@@ -78,3 +78,8 @@ if (BUILD_SHARED_LIBS)
     target_compile_definitions(llama PRIVATE LLAMA_BUILD)
     target_compile_definitions(llama PUBLIC  LLAMA_SHARED)
 endif()
+
+# inkling2-one.h has SVE code of its own; only ggml-cpu gets the machine flags otherwise (q195, q196 ran its plain C fallback)
+if (GGML_CPU_SDOT_SVE512 AND CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64|ARM64")
+    set_source_files_properties(models/inkling2.cpp PROPERTIES COMPILE_OPTIONS "-mcpu=a64fx")
+endif()

@@ -15,7 +15,7 @@ extern "C" ggml_backend_buffer_type_t ggml_backend_cpu_sdot_buffer_type(void);
 static std::mt19937 rng(1234);
 static float frand() { return std::uniform_real_distribution<float>(-1.f, 1.f)(rng); }
 
-static bool g_nl = false, g_bf16 = false, g_q6 = false, g_q8 = false, g_g64 = false, g_fp4 = false, g_bcast = false;   // g_bcast: MUL_MAT_ID input has one row per token (ne11 = 1), as gate/up do
+static bool g_nv = false, g_nl = false, g_bf16 = false, g_q6 = false, g_q8 = false, g_g64 = false, g_fp4 = false, g_bcast = false;   // g_bcast: MUL_MAT_ID input has one row per token (ne11 = 1), as gate/up do
 static bool g_same256 = false;
 static int run(bool moe, int K, int M, int E, int n_used, int T, int nth) {
     const bool grp = !moe && E > 1; const int NE = moe || grp ? E : 1;   // grp: MUL_MAT with a matrix per group, input rows interleaved (permuted view)
@@ -24,7 +24,7 @@ static int run(bool moe, int K, int M, int E, int n_used, int T, int nth) {
     if (!bs) { printf("sdot buffer type unavailable\n"); return 1; }
     const size_t mem = 1 << 20;
     std::vector<float> wf((size_t) K * M * NE); for (auto & v : wf) v = frand();
-    const ggml_type WT = g_bf16 ? GGML_TYPE_BF16 : g_q6 ? GGML_TYPE_Q6_K : g_q8 ? GGML_TYPE_Q8_0 : g_nl ? GGML_TYPE_IQ4_NL : g_fp4 ? GGML_TYPE_MXFP4 : g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
+    const ggml_type WT = g_bf16 ? GGML_TYPE_BF16 : g_q6 ? GGML_TYPE_Q6_K : g_q8 ? GGML_TYPE_Q8_0 : g_nv ? GGML_TYPE_NVFP4 : g_nl ? GGML_TYPE_IQ4_NL : g_fp4 ? GGML_TYPE_MXFP4 : g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
     std::vector<uint8_t> wq(ggml_row_size(WT, K) * M * NE);
     if (g_bf16) ggml_fp32_to_bf16_row(wf.data(), (ggml_bf16_t *) wq.data(), (int64_t) wf.size());
     else ggml_quantize_chunk(WT, wf.data(), wq.data(), 0, (int64_t) M * NE, K, nullptr);
@@ -46,11 +46,13 @@ static int run(bool moe, int K, int M, int E, int n_used, int T, int nth) {
         ggml_backend_tensor_set(w, wq.data(), 0, wq.size());
         ggml_tensor * x = grp ? ggml_new_tensor_3d(ca, GGML_TYPE_F32, K, E, T) : moe ? ggml_new_tensor_3d(ca, GGML_TYPE_F32, K, ne11, T) : ggml_new_tensor_2d(ca, GGML_TYPE_F32, K, T);
         ggml_tensor * id = moe ? ggml_new_tensor_2d(ca, GGML_TYPE_I32, n_used, T) : nullptr;
-        ggml_tensor * o = moe ? ggml_mul_mat_id(ca, w, x, id) : ggml_mul_mat(ca, w, grp ? ggml_permute(ca, x, 0, 2, 1, 3) : x);
+        ggml_tensor * sc = g_nv ? ggml_new_tensor_1d(ca, GGML_TYPE_F32, 1) : nullptr;
+        ggml_tensor * o = moe ? ggml_mul_mat_id_ext(ca, w, x, id, sc, nullptr) : ggml_mul_mat(ca, w, grp ? ggml_permute(ca, x, 0, 2, 1, 3) : x);
         ggml_cgraph * g = ggml_new_graph(ca); ggml_build_forward_expand(g, o);
         ggml_backend_buffer_t ba = ggml_backend_alloc_ctx_tensors(ca, be);
         ggml_backend_tensor_set(x, xf.data(), 0, xf.size() * 4);
         if (id) ggml_backend_tensor_set(id, ids.data(), 0, ids.size() * 4);
+        if (sc) { const float v = 0.7f; ggml_backend_tensor_set(sc, &v, 0, 4); }
         ggml_backend_graph_compute(be, g);
         out[variant].resize(ggml_nelements(o)); ggml_backend_tensor_get(o, out[variant].data(), 0, out[variant].size() * 4);
         ggml_backend_buffer_free(ba); ggml_backend_buffer_free(bw); ggml_free(cw); ggml_free(ca);
@@ -58,7 +60,7 @@ static int run(bool moe, int K, int M, int E, int n_used, int T, int nth) {
     double se = 0, sr = 0, mx = 0;
     for (size_t i = 0; i < out[0].size(); i++) { double d = out[0][i] - out[1][i]; se += d * d; sr += (double) out[0][i] * out[0][i]; mx = std::max(mx, std::fabs(d)); }
     const double rel = std::sqrt(se / (sr + 1e-30));
-    printf("%s%s%s%s K=%d M=%d E=%d used=%d T=%d nth=%d  rel_rms_err=%.2e max_abs=%.3g  %s\n", g_bf16 ? "[bf16] " : g_q6 ? "[q6_K] " : g_q8 ? "[q8_0] " : "", g_nl ? "[iq4_nl] " : g_fp4 ? "[mxfp4] " : g_g64 ? "[q4_g64] " : "", g_bcast ? "[ne11=1] " : "", moe ? "MUL_MAT_ID" : "MUL_MAT   ", K, M, E, n_used, T, nth, rel, mx, rel < ((g_bf16 || g_q6 || g_q8) ? 3e-2 : 1e-2) ? "OK" : "FAIL");
+    printf("%s%s%s%s K=%d M=%d E=%d used=%d T=%d nth=%d  rel_rms_err=%.2e max_abs=%.3g  %s\n", g_bf16 ? "[bf16] " : g_q6 ? "[q6_K] " : g_q8 ? "[q8_0] " : "", g_nv ? "[nvfp4] " : g_nl ? "[iq4_nl] " : g_fp4 ? "[mxfp4] " : g_g64 ? "[q4_g64] " : "", g_bcast ? "[ne11=1] " : "", moe ? "MUL_MAT_ID" : "MUL_MAT   ", K, M, E, n_used, T, nth, rel, mx, rel < ((g_bf16 || g_q6 || g_q8) ? 3e-2 : 1e-2) ? "OK" : "FAIL");
     ggml_backend_free(be);
     return rel < ((g_bf16 || g_q6 || g_q8) ? 3e-2 : 1e-2) ? 0 : 1;
 }
@@ -75,7 +77,7 @@ static int run_glu(bool moe, int K, int M, int E, int n_used, int nth) {
     const size_t rows = (size_t) M * (moe ? E : 1);
     std::vector<float> wf((size_t) K * rows);
     std::vector<uint8_t> wq[2];
-    const ggml_type WTG = g_q8 ? GGML_TYPE_Q8_0 : g_nl ? GGML_TYPE_IQ4_NL : g_fp4 ? GGML_TYPE_MXFP4 : g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
+    const ggml_type WTG = g_q8 ? GGML_TYPE_Q8_0 : g_nv ? GGML_TYPE_NVFP4 : g_nl ? GGML_TYPE_IQ4_NL : g_fp4 ? GGML_TYPE_MXFP4 : g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
     for (int v = 0; v < 2; v++) { for (auto & x : wf) x = frand(); wq[v].resize(ggml_row_size(WTG, K) * rows); ggml_quantize_chunk(WTG, wf.data(), wq[v].data(), 0, rows, K, nullptr); }
     std::vector<float> xf((size_t) K * ne11); for (auto & v : xf) v = frand() * 3.f;
     std::vector<int32_t> ids(n_used); { std::vector<int> p(E ? E : 1); for (int i = 0; i < E; i++) p[i] = i; std::shuffle(p.begin(), p.end(), rng); for (int s = 0; s < n_used; s++) ids[s] = p[s]; }
@@ -103,7 +105,7 @@ static int run_glu(bool moe, int K, int M, int E, int n_used, int nth) {
     double se = 0, sr = 0;
     for (size_t i = 0; i < out[0].size(); i++) { double d = out[0][i] - out[1][i]; se += d * d; sr += (double) out[0][i] * out[0][i]; }
     const double rel = std::sqrt(se / (sr + 1e-30));
-    printf("clamp %g %s%s%s GLU K=%d M=%d E=%d used=%d nth=%d  rel_rms_err=%.2e  %s\n", g_clamp, g_nl ? "[iq4_nl] " : g_fp4 ? "[mxfp4] " : g_g64 ? "[q4_g64] " : "", g_bcast ? "[ne11=1] " : "", moe ? "MUL_MAT_ID" : "MUL_MAT   ", K, M, E, n_used, nth, rel, rel < 1e-2 ? "OK" : "FAIL");
+    printf("clamp %g %s%s%s GLU K=%d M=%d E=%d used=%d nth=%d  rel_rms_err=%.2e  %s\n", g_clamp, g_nv ? "[nvfp4] " : g_nl ? "[iq4_nl] " : g_fp4 ? "[mxfp4] " : g_g64 ? "[q4_g64] " : "", g_bcast ? "[ne11=1] " : "", moe ? "MUL_MAT_ID" : "MUL_MAT   ", K, M, E, n_used, nth, rel, rel < 1e-2 ? "OK" : "FAIL");
     ggml_backend_free(be);
     return rel < 1e-2 ? 0 : 1;
 }
@@ -160,7 +162,7 @@ static int run_glu_pp(int K, int M, int E, int n_used, int T, int nth) {
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
     ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
     const size_t rows = (size_t) M * E;
-    const ggml_type WTG = g_nl ? GGML_TYPE_IQ4_NL : g_fp4 ? GGML_TYPE_MXFP4 : g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
+    const ggml_type WTG = g_nv ? GGML_TYPE_NVFP4 : g_nl ? GGML_TYPE_IQ4_NL : g_fp4 ? GGML_TYPE_MXFP4 : g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
     std::vector<float> wf((size_t) K * rows); std::vector<uint8_t> wq[2];
     for (int v = 0; v < 2; v++) { for (auto & x : wf) x = frand(); wq[v].resize(ggml_row_size(WTG, K) * rows); ggml_quantize_chunk(WTG, wf.data(), wq[v].data(), 0, rows, K, nullptr); }
     std::vector<float> xf((size_t) K * T); for (auto & v : xf) v = frand() * 3.f;
@@ -196,7 +198,7 @@ static int run_glu_pp(int K, int M, int E, int n_used, int T, int nth) {
     double se = 0, sr = 0;
     for (size_t i = 0; i < out[0].size(); i++) { double d = out[0][i] - out[1][i]; se += d * d; sr += (double) out[0][i] * out[0][i]; }
     const double rel = std::sqrt(se / (sr + 1e-30));
-    printf("clamp %g %sGLU prefill K=%d M=%d E=%d used=%d T=%d nth=%d  rel_rms_err=%.2e  %s\n", g_clamp, g_nl ? "[iq4_nl] " : g_fp4 ? "[mxfp4] " : g_g64 ? "[q4_g64] " : "", K, M, E, n_used, T, nth, rel, rel < 1e-2 ? "OK" : "FAIL");
+    printf("clamp %g %sGLU prefill K=%d M=%d E=%d used=%d T=%d nth=%d  rel_rms_err=%.2e  %s\n", g_clamp, g_nv ? "[nvfp4] " : g_nl ? "[iq4_nl] " : g_fp4 ? "[mxfp4] " : g_g64 ? "[q4_g64] " : "", K, M, E, n_used, T, nth, rel, rel < 1e-2 ? "OK" : "FAIL");
     ggml_backend_free(be);
     return rel < 1e-2 ? 0 : 1;
 }
@@ -205,7 +207,7 @@ static int run_glu_pp(int K, int M, int E, int n_used, int T, int nth) {
 static int run_glu_dense_pp(int K, int M, int T, int nth) {
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
     ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
-    const ggml_type WTG = g_nl ? GGML_TYPE_IQ4_NL : g_fp4 ? GGML_TYPE_MXFP4 : g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
+    const ggml_type WTG = g_nv ? GGML_TYPE_NVFP4 : g_nl ? GGML_TYPE_IQ4_NL : g_fp4 ? GGML_TYPE_MXFP4 : g_g64 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0;
     std::vector<float> wf((size_t) K * M); std::vector<uint8_t> wq[2];
     for (int v = 0; v < 2; v++) { for (auto & x : wf) x = frand(); wq[v].resize(ggml_row_size(WTG, K) * M); ggml_quantize_chunk(WTG, wf.data(), wq[v].data(), 0, M, K, nullptr); }
     std::vector<float> xf((size_t) K * T); for (auto & v : xf) v = frand() * 3.f;
@@ -550,7 +552,7 @@ int main() {
         g_q8 = g_bf16 = false; printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0;
     }
     if (getenv("SDOT_TEST_NL_ONLY")) {   // iq4_nl and q8_0 experts (Inkling 2 Mini)
-        const char * tk = getenv("SDOT_TEST_NL_K"); if (tk) { g_nl = atoi(tk) == 0; g_q8 = !g_nl; for (int T : {1, 3, 9, 37}) for (int bc = 0; bc < 2; bc++) { g_bcast = bc; bad += run(true, 512, 256, 24, 8, T, 4); } g_nl = g_q8 = g_bcast = false; printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0; }
+        const char * tk = getenv("SDOT_TEST_NL_K"); if (tk) { g_nl = atoi(tk) == 0; g_nv = atoi(tk) == 2; g_q8 = !g_nl && !g_nv; for (int T : {1, 3, 9, 37}) for (int bc = 0; bc < 2; bc++) { g_bcast = bc; bad += run(true, 512, 256, 24, 8, T, 4); } g_nl = g_q8 = g_bcast = false; printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0; }
         for (int k = 0; k < 2; k++) { g_nl = k == 0; g_q8 = k == 1;
             for (int nth : {1, 4, 12, 48}) { if (getenv("SDOT_TEST_QUICK") && nth > 4) continue;
                 for (int bc = 0; bc < 2; bc++) { g_bcast = bc;
