@@ -20,3 +20,4 @@ s018 pdR@2+90
 s019 pdZ@2+40
 s020 pdZ@2+40
 s021 pdV3@2+60
+s022 gpQ@1+150 pgQ@1+60 gpT@1+200 pgT@4+110 gpU@1+200 pgU@4+110 lwQ@1+60 lwN@4+75 lwU@4+100 lwI@1+170 lwM@1+180
