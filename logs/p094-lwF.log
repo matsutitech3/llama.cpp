@@ -1,0 +1,21 @@
+== node fx08.cloud.r-ccs.riken.jp part lwF commit f08eb6179 Fix: nodes of zero elements hid a barrier from short passes (Inkling 2
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx08-root xfs, free 330G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_23:42:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_20:54:34 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1439461 s ago)
+== stage: untimed load took 43 s
+   Muse, 1 node, fp16, window 249088, GB left 7.27
+   WIN Muse, 1 node, fp16     code  depth   8192:   8192 tokens read at  223.7 tok/s, first token after    36.6 s | decode  32.02 tok/s
+   WIN Muse, 1 node, fp16     prose depth   8587:    196 tokens read at  188.5 tok/s, first token after     1.0 s | decode  31.87 tok/s
+   WIN Muse, 1 node, fp16     code  depth  32768:  23982 tokens read at  118.9 tok/s, first token after   201.7 s | decode  29.22 tok/s
+   WIN Muse, 1 node, fp16     prose depth  33163:    196 tokens read at  107.2 tok/s, first token after     1.8 s | decode  29.17 tok/s
+   WIN Muse, 1 node, fp16     code  depth  65536:  32174 tokens read at   87.9 tok/s, first token after   366.2 s | decode  25.95 tok/s
+   WIN Muse, 1 node, fp16     prose depth  65931:    196 tokens read at   71.1 tok/s, first token after     2.8 s | decode  25.92 tok/s
+   WIN Muse, 1 node, fp16     code  depth 131072:  64942 tokens read at   53.7 tok/s, first token after  1210.1 s | decode  21.02 tok/s
+   WIN Muse, 1 node, fp16     prose depth 131467:    196 tokens read at   42.4 tok/s, first token after     4.6 s | decode  20.99 tok/s
+   WIN Muse, 1 node, fp16     code  depth 240000: 108334 tokens read at   31.8 tok/s, first token after  3409.8 s | decode  15.97 tok/s
+   WIN Muse, 1 node, fp16     prose depth 240395:    196 tokens read at   25.3 tok/s, first token after     7.7 s | decode  15.92 tok/s
+   GB left 7.04
+0: 0.02.235.054 W warning: failed to mlock 762118144-byte buffer (after previously locking 0 bytes): Cannot allocate memory
+== done
