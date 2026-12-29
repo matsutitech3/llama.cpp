@@ -121,3 +121,7 @@ Speed the same as with IQ4_NL: 4,114 / 4,859 / 5,700 / 5,791 / 6,076 tok/s at 51
 **Inkling with its DSpark drafter, one node, window 131072 (no room behind 249088):** 24 / 21 / 18 / 14 tok/s at 8k / 33k / 66k / 120k against 37 / 33 / 29 / 22 without: acceptance ~40%, the adaptive rule soon stops drafting, and what remains (rollback state, features for the drafter) keeps the one-token ops off. Not used.
 **Decode attention, one layer of Muse, one token, 245,760 keys: 5.36 ms (slices) -> 2.71 (pages) -> 2.40 (fp16) -> 2.24 (softmax with FEXPA) -> 1.70 ms (no rearranging of the cache).** At 8,448 keys 0.21 -> 0.105. GGML_FA_PROF shows the phases, ns per key: dot products 72, softmax 15, weighted sum 49, prefetch 15. Prefetch into L1 makes it slower. On by default (GGML_FA_F16).
 **Muse on one node without drafts, first fp16 kernel (p094 lwF):** 8k / 33k / 66k / 131k / 240k 32 / 29 / 26 / 21 / **16** tok/s; with drafts (before) 38 / 32 / 26 / 23 / 14. s029: with the kernel above.
+
+## s029, first two parts (2026-12-29, 18:23)
+**The fp16 kernel without rearranging keeps the accuracy (dpC):** perplexity f32 / fp16: Muse (4 tokens a pass, 3 x 4096) 3.8168 / 3.8186, Inkling (2 tokens a pass, 4 x 2048) 3.587 / 3.596.
+**Muse with drafts, 4 nodes, window filled for real (lwU), code / prose:** 8k 41.7 / 41.6, 33k 38.5 / 35.2, 66k 34.6 / 31.5, 131k 32.8 / 26.4, 240k **26.6 / 24.8** tok/s (pages only: 19.9 / 21.7; start 17).
