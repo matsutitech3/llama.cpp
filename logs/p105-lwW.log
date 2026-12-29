@@ -1,0 +1,26 @@
+== node fx04.cloud.r-ccs.riken.jp part lwW commit fb9e45dee LLAMA_STATE_TP=E: a server with the whole model saves a state for each
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 361G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_13:31:47 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1438625 s ago)
+== stage: untimed load took 45 s
+   /tmp/satoshi.matsuoka/tp-565056/m-tp0of4.gguf: 17.10 GB
+   /tmp/satoshi.matsuoka/tp-565056/m-tp1of4.gguf: 17.10 GB
+   /tmp/satoshi.matsuoka/tp-565056/m-tp2of4.gguf: 17.10 GB
+   /tmp/satoshi.matsuoka/tp-565056/m-tp3of4.gguf: 17.10 GB
+   Inkling, tensor parallel, 4 nodes, window 249088, GB left 6.65 6.98 7.02 7.18
+   WIN Inkling, tensor parallel, 4 nodes code  depth   8192:   8192 tokens read at  404.3 tok/s, first token after    20.3 s | decode  42.26 tok/s
+   WIN Inkling, tensor parallel, 4 nodes prose depth   8451:     60 tokens read at  119.3 tok/s, first token after     0.5 s | decode  42.18 tok/s
+   WIN Inkling, tensor parallel, 4 nodes code  depth  32768:  24118 tokens read at  344.9 tok/s, first token after    69.9 s | decode  40.69 tok/s
+   WIN Inkling, tensor parallel, 4 nodes prose depth  33027:     60 tokens read at   83.9 tok/s, first token after     0.7 s | decode  40.70 tok/s
+   WIN Inkling, tensor parallel, 4 nodes code  depth  65536:  32310 tokens read at  294.3 tok/s, first token after   109.8 s | decode  39.47 tok/s
+   WIN Inkling, tensor parallel, 4 nodes prose depth  65795:     60 tokens read at   60.0 tok/s, first token after     1.0 s | decode  39.42 tok/s
+   WIN Inkling, tensor parallel, 4 nodes code  depth 131072:  65078 tokens read at  225.1 tok/s, first token after   289.1 s | decode  36.14 tok/s
+   WIN Inkling, tensor parallel, 4 nodes prose depth 131331:     60 tokens read at   37.7 tok/s, first token after     1.6 s | decode  36.14 tok/s
+   WIN Inkling, tensor parallel, 4 nodes code  depth 240000: 108470 tokens read at  158.8 tok/s, first token after   683.2 s | decode  31.57 tok/s
+   WIN Inkling, tensor parallel, 4 nodes prose depth 240259:     60 tokens read at   23.5 tok/s, first token after     2.6 s | decode  32.08 tok/s
+   GB left 6.15 6.21 6.32 6.51
+== done
