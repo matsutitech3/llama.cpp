@@ -1,0 +1,13 @@
+== node fx12.cloud.r-ccs.riken.jp part tqD commit 2a218c9e9 tq parts: speeds from the table output
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx12-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:50:59 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1260748 s ago)
+== stage: untimed load took 44 s
+   hosts fx12,fx13,fx14,fx15
+   TP Muse, 4 node(s), 240000 tokens in the context, each node:  tg64 @ d240000 28.66 ; tg64 @ d240000 28.67 ; tg64 @ d240000 28.66 ; tg64 @ d240000 28.66  (3906 s)
+      0: ggml-xgroup: node 0 of 4
+      1: ggml-xgroup: node 1 of 4
+      2: ggml-xgroup: node 2 of 4
+      3: ggml-xgroup: node 3 of 4
+== done
