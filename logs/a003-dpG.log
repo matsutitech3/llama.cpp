@@ -1,0 +1,94 @@
+== node fx02.cloud.r-ccs.riken.jp part dpG commit 692c66b9c fp16 attention: softmax with FEXPA on 32 lanes, prefetch into L1, sums
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx02-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_20:48:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_09:18:29 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-1ac-770a8b080-6b247bc5-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1196341 s ago)
+== stage: untimed load took 45 s
+   32 keys, 1 threads, GGML_FA_DEC3_EXPA=0: 28.5 us per call FA_PROF ns per key and thread: prefetch 0.9, zip K 20.7, zip V 20.1, K x Q 42.2, softmax 39.6, P x V 42.8, all 166.2
+   1024 keys, 1 threads, GGML_FA_DEC3_EXPA=0: 379.7 us per call FA_PROF ns per key and thread: prefetch 6.7, zip K 19.8, zip V 20.2, K x Q 45.7, softmax 38.3, P x V 42.2, all 172.9
+   32768 keys, 12 threads, GGML_FA_DEC3_EXPA=0: 1520.0 us per call FA_PROF ns per key and thread: prefetch 10.4, zip K 56.9, zip V 54.6, K x Q 44.3, softmax 36.3, P x V 40.5, all 242.8
+   245760 keys, 48 threads, GGML_FA_DEC3_EXPA=0 GGML_FA_PG=16384: 2518.7 us per call FA_PROF ns per key and thread: prefetch 11.2, zip K 45.9, zip V 45.4, K x Q 44.8, softmax 35.0, P x V 40.2, all 222.6
+   32 keys, 1 threads, GGML_FA_DEC3_EXPA=1: 26.6 us per call FA_PROF ns per key and thread: prefetch 0.9, zip K 20.2, zip V 20.5, K x Q 40.2, softmax 20.9, P x V 36.7, all 139.4
+   1024 keys, 1 threads, GGML_FA_DEC3_EXPA=1: 341.1 us per call FA_PROF ns per key and thread: prefetch 6.7, zip K 20.3, zip V 21.3, K x Q 44.6, softmax 20.0, P x V 41.4, all 154.3
+   32768 keys, 12 threads, GGML_FA_DEC3_EXPA=1: 1433.4 us per call FA_PROF ns per key and thread: prefetch 10.4, zip K 57.1, zip V 54.7, K x Q 44.4, softmax 17.8, P x V 40.6, all 225.0
+   245760 keys, 48 threads, GGML_FA_DEC3_EXPA=1 GGML_FA_PG=16384: 2327.7 us per call FA_PROF ns per key and thread: prefetch 11.3, zip K 46.1, zip V 45.4, K x Q 44.9, softmax 16.0, P x V 40.2, all 203.9
+   32 keys, 1 threads, GGML_FA_DEC3_L1=1: 27.4 us per call FA_PROF ns per key and thread: prefetch 0.9, zip K 20.4, zip V 19.1, K x Q 41.8, softmax 20.7, P x V 42.0, all 144.8
+   1024 keys, 1 threads, GGML_FA_DEC3_L1=1: 360.8 us per call FA_PROF ns per key and thread: prefetch 6.8, zip K 20.5, zip V 25.4, K x Q 47.7, softmax 19.1, P x V 44.5, all 163.9
+   32768 keys, 12 threads, GGML_FA_DEC3_L1=1: 1479.8 us per call FA_PROF ns per key and thread: prefetch 10.3, zip K 63.8, zip V 58.8, K x Q 45.7, softmax 17.2, P x V 42.3, all 238.0
+   245760 keys, 48 threads, GGML_FA_DEC3_L1=1 GGML_FA_PG=16384: 2458.1 us per call FA_PROF ns per key and thread: prefetch 11.3, zip K 51.1, zip V 49.4, K x Q 46.8, softmax 15.8, P x V 42.5, all 216.9
+   32 keys, 1 threads, GGML_FA_DEC3_L1=2: 27.0 us per call FA_PROF ns per key and thread: prefetch 0.9, zip K 20.8, zip V 20.8, K x Q 40.5, softmax 20.6, P x V 38.7, all 142.4
+   1024 keys, 1 threads, GGML_FA_DEC3_L1=2: 360.2 us per call FA_PROF ns per key and thread: prefetch 6.8, zip K 20.2, zip V 28.6, K x Q 44.7, softmax 19.2, P x V 44.1, all 163.6
+   32768 keys, 12 threads, GGML_FA_DEC3_L1=2: 1565.1 us per call FA_PROF ns per key and thread: prefetch 10.3, zip K 63.2, zip V 69.2, K x Q 47.0, softmax 17.4, P x V 44.0, all 250.9
+   245760 keys, 48 threads, GGML_FA_DEC3_L1=2 GGML_FA_PG=16384: 2508.7 us per call FA_PROF ns per key and thread: prefetch 11.4, zip K 49.6, zip V 57.6, K x Q 47.7, softmax 16.0, P x V 43.9, all 226.2
+   32 keys, 1 threads, GGML_FA_DEC3_W=64: 27.1 us per call FA_PROF ns per key and thread: prefetch 0.9, zip K 21.6, zip V 21.4, K x Q 38.0, softmax 21.0, P x V 36.8, all 139.7
+   1024 keys, 1 threads, GGML_FA_DEC3_W=64: 349.7 us per call FA_PROF ns per key and thread: prefetch 6.9, zip K 20.6, zip V 20.7, K x Q 46.2, softmax 19.4, P x V 44.5, all 158.3
+   32768 keys, 12 threads, GGML_FA_DEC3_W=64: 1397.7 us per call FA_PROF ns per key and thread: prefetch 10.5, zip K 57.7, zip V 54.7, K x Q 40.6, softmax 17.4, P x V 40.7, all 221.5
+   245760 keys, 48 threads, GGML_FA_DEC3_W=64 GGML_FA_PG=16384: 2297.3 us per call FA_PROF ns per key and thread: prefetch 11.3, zip K 46.0, zip V 45.4, K x Q 41.0, softmax 16.1, P x V 40.2, all 199.9
+   32 keys, 1 threads, GGML_FA_DEC3_W=64 GGML_FA_DEC3_L1=2: 27.2 us per call FA_PROF ns per key and thread: prefetch 0.9, zip K 21.3, zip V 21.2, K x Q 38.7, softmax 20.5, P x V 41.9, all 144.5
+   1024 keys, 1 threads, GGML_FA_DEC3_W=64 GGML_FA_DEC3_L1=2: 364.9 us per call FA_PROF ns per key and thread: prefetch 6.9, zip K 20.8, zip V 29.4, K x Q 45.0, softmax 19.3, P x V 44.4, all 165.8
+   32768 keys, 12 threads, GGML_FA_DEC3_W=64 GGML_FA_DEC3_L1=2: 1551.0 us per call FA_PROF ns per key and thread: prefetch 10.3, zip K 63.0, zip V 69.1, K x Q 43.0, softmax 17.4, P x V 43.9, all 246.7
+   245760 keys, 48 threads, GGML_FA_DEC3_W=64 GGML_FA_DEC3_L1=2 GGML_FA_PG=16384: 2478.5 us per call FA_PROF ns per key and thread: prefetch 11.5, zip K 49.7, zip V 57.4, K x Q 43.8, softmax 16.1, P x V 43.9, all 222.4
+   8448 keys, 48 threads, GGML_FA_F16=0: 136.3 us per call
+   245760 keys, 48 threads, GGML_FA_F16=0 GGML_FA_PG=16384: 2706.3 us per call
+   8448 keys, 48 threads, GGML_FA_DEC3_EXPA=1: 113.3 us per call
+   245760 keys, 48 threads, GGML_FA_DEC3_EXPA=1 GGML_FA_PG=16384: 2242.3 us per call
+   8448 keys, 48 threads, GGML_FA_DEC3_W=64 GGML_FA_DEC3_L1=2: 115.3 us per call
+   245760 keys, 48 threads, GGML_FA_DEC3_W=64 GGML_FA_DEC3_L1=2 GGML_FA_PG=16384: 2391.3 us per call
+   instructions: 2697, fmla 168, ld1rw 144
+z18.h, p5/m, z24.h, z25.h
+{z25.s}, p3/z, [x0]
+z7.h, p5/m, z24.h, z26.h
+{z26.s}, p3/z, [x3]
+z16.h, p5/m, z24.h, z25.h
+{z25.s}, p3/z, [x2]
+z5.h, p5/m, z24.h, z26.h
+{z26.s}, p3/z, [x19]
+z6.h, p5/m, z24.h, z25.h
+{z25.s}, p3/z, [x4]
+z3.h, p5/m, z24.h, z26.h
+{z26.h}, p5/z, [x13, #1, mul vl]
+z4.h, p5/m, z24.h, z25.h
+{z25.s}, p3/z, [x24]
+z23.h, p5/m, z26.h, z28.h
+{z28.s}, p3/z, [x26]
+z2.h, p5/m, z24.h, z25.h
+{z25.s}, p3/z, [x8, #4]
+z0.h, p5/m, z24.h, z28.h
+{z24.s}, p3/z, [x17, #4]
+z22.h, p5/m, z26.h, z25.h
+{z25.s}, p3/z, [x14, #4]
+z17.h, p5/m, z26.h, z24.h
+{z24.s}, p3/z, [x0, #4]
+z21.h, p5/m, z26.h, z25.h
+{z25.s}, p3/z, [x16, #4]
+z16.h, p5/m, z26.h, z24.h
+{z24.s}, p3/z, [x1, #4]
+z20.h, p5/m, z26.h, z25.h
+{z25.s}, p3/z, [x15, #4]
+z7.h, p5/m, z26.h, z24.h
+{z24.s}, p3/z, [x2, #4]
+z19.h, p5/m, z26.h, z25.h
+{z25.s}, p3/z, [x18, #4]
+z6.h, p5/m, z26.h, z24.h
+{z24.s}, p3/z, [x3, #4]
+z18.h, p5/m, z26.h, z25.h
+{z25.s}, p3/z, [x30, #4]
+z5.h, p5/m, z26.h, z24.h
+{z24.s}, p3/z, [x4, #4]
+z1.h, p5/m, z26.h, z25.h
+{z25.s}, p3/z, [x14, #8]
+z4.h, p5/m, z26.h, z24.h
+{z24.s}, p3/z, [x19, #4]
+z21.h, p5/m, z27.h, z25.h
+{z25.s}, p3/z, [x16, #8]
+z3.h, p5/m, z26.h, z24.h
+{z24.s}, p3/z, [x24, #4]
+z20.h, p5/m, z27.h, z25.h
+{z25.s}, p3/z, [x15, #8]
+z2.h, p5/m, z26.h, z24.h
+{z24.s}, p3/z, [x12]
+z19.h, p5/m, z27.h, z25.h
+{z25.s}, p3/z, [x0, #8]
+z23.h, p5/m, z27.h, z24.h
+== done
