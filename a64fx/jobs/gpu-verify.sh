@@ -5,6 +5,8 @@
 #   gpS : hand-over: Qwen4 prompts read here, answers on one A64FX node (part pgS of sdot-verify.sh in the same entry; they meet in ~/gpl-rdv/$RDV): networks, tokens, times, chat API   ~25 min
 #   gpQ : quality of handed-over states (pd-quality.py), with pgQ@1                                                                                       ~20 min
 #   gpT / gpU / gpV / gpW : the deployment load test with one L40S in front of single answering nodes, with pgT@4 (very mixed), pgU@4 (one full window, uniform), pgV@8 (very mixed), pgW@8 (uniform)   ~60 - 90 min
+#   gpB@2 / gpC@8 : prompt speed of Mistral 5 Nano (MXFP4) on two cards and of DeepSeek V4.1 Flash (MXFP4 experts) on eight                              ~25 / ~60 min
+#   gpN@2 : hand-over of Mistral from two cards to a pipeline of four A64FX nodes (pgN@4), one state file per stage (LLAMA_STATE_CUTS), without and with the MTP head     ~40 min
 set -u
 SRC=${SRC:-$HOME/llama-pipe}; cd "$SRC" || exit 1
 exec > "$HOME/sdot-verify-$SLURM_JOB_ID.log" 2>&1   # where the loop looks for a part's log
@@ -21,7 +23,7 @@ build1() {
   V=; [ -e /usr/include/infiniband/verbs.h ] && V="-DPIPE_RDMA"; g++ -O2 -std=c++17 $V -Iinclude -Iggml/include a64fx/tools/state-send.cpp $B/ggml/src/libggml-base.a -fopenmp -lpthread -ldl -lm ${V:+-libverbs} -o $B/state-send 2>&1 | grep -E "error|cannot find" | head -n 5; echo "   state-send: $([ -x $B/state-send ] && echo built || echo missing), verbs headers: ${V:-none}"
 }
 bn() {   # label, model, bench arguments
-  local lab=$1 x=$2; shift 2; timeout -s KILL 900 $B/bin/llama-bench -m $x -ngl 99 -fa 1 "$@" -o jsonl 2> /tmp/gpv-$$.e | python3 -c "
+  local lab=$1 x=$2; shift 2; timeout -s KILL ${BT:-900} $B/bin/llama-bench -m $x -ngl 99 -fa 1 "$@" -o jsonl 2> /tmp/gpv-$$.e | python3 -c "
 import sys, json
 for l in sys.stdin:
     if l.startswith('{'):
@@ -73,5 +75,22 @@ gp[QTUVW])   # files in /tmp: /dev/shm is emptied when another job of the accoun
       grep "through P" $L/router.log | grep -v "ready\|expected" | sed 's/,//g' | awk '{for (i = 1; i < NF; i++) {if ($i == "of") n += $(i + 1); if ($i == "waited" && $(i + 1) != "for") w += $(i + 1); if ($i == "read") r += $(i + 1); if ($i == "saved") s += $(i + 1); if ($i == "moved") m += $(i + 1); if ($i == "D") d += $(i + 1); if ($i == "loaded") l += $(i + 1)} k++} END{if (k) printf "   %d prompts through the GPU, %.0f tokens each; seconds each: waited %.2f, read %.2f, saved %.2f, moved %.2f, waited for a node %.2f, loaded %.2f\n", k, n / k, w / k, r / k, s / k, m / k, d / k, l / k}'
       echo "   read by the answering side itself: $(grep -c "reads them itself" $L/router.log)"; grep -E "not used|no tokens" $L/router.log | cut -c10-200 | sort | uniq -c | sort -rn | head -n 4; sed 's/^/J /' $L/j; fi; kill $RR; fi
   touch $R/stop; grep -hiE "error|failed" $L/p.log | cut -c1-180 | sort | uniq -c | sort -rn | head -n 5; kill $PA; wait $PA 2>/dev/null; rm -rf $L $C ;;
+gpB|gpC)
+  build || exit 1; export BT=2700; NG=$(nvidia-smi -L | wc -l); if [ $PART = gpB ]; then MM=$HOME/models/nemochonk/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; LB="Mistral, $NG x L40S"; else MM=$(ls $HOME/models/deepseek41/*-00001-of-00008.gguf | head -n 1); LB="DeepSeek V4.1 Flash, $NG x L40S"; fi
+  echo "== $LB"; (while sleep 10; do nvidia-smi --query-gpu=memory.used,power.draw,utilization.gpu --format=csv,noheader,nounits | awk -F', ' '{m += $1; p += $2; u += $3} END{print m, p, u / NR}'; done) > /tmp/gpw-$$ & W=$!
+  t0=$SECONDS; bn "$LB" $MM -p 2048 -n 16 -r 1 -b 2048 -ub 2048; echo "   $((SECONDS - t0)) s with loading"; bn "$LB" $MM -p 2048,8192,32768 -n 0 -r 1 -b 2048 -ub 2048; bn "$LB" $MM -p 8192 -n 0 -r 1 -b 4096 -ub 4096; bn "$LB" $MM -p 131072 -n 0 -r 1 -b 2048 -ub 2048
+  kill $W; sort -n /tmp/gpw-$$ | tail -n 1 | awk '{printf "   most memory in use on all cards: %.1f GB\n", $1 / 1024}'; sort -k2n /tmp/gpw-$$ | tail -n 1 | awk '{printf "   most power: %.0f W\n", $2}'; rm -f /tmp/gpw-$$ ;;
+gpN)
+  T=a64fx/tools; R=$HOME/gpl-rdv/${RDV:-x}; umask 077; mkdir -p $R; build || { touch $R/gpu $R/stop; exit 1; }; L=/tmp/$USER-pd-$$; mkdir -p $L; MM=$HOME/models/nemochonk/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf
+  head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $R/key; hostname -I | tr ' ' '\n' | grep -F . | paste -sd, > $R/gpu.ips; export PD_KEY=$(cat $R/key) CHAT_KW='{ "reasoning_effort": "low" }' PD_SEND=$B/state-send PIPE_LINK=verbs; touch $R/gpu
+  for d in /sys/class/infiniband/*; do grep -q ACTIVE $d/ports/1/state && grep -q InfiniBand $d/ports/1/link_layer && { export GGML_RDMA_DEV=${d##*/}; break; }; done
+  env LLAMA_STATE_CUTS=11,22,33 LLAMA_API_KEY=$PD_KEY $B/bin/llama-server -m $MM -ngl 99 -fa on -c 131072 -b 2048 -ub 2048 -np 2 --kv-unified --cache-ram 0 --jinja --slot-save-path $L/ --host 127.0.0.1 --port $P1 > $L/p.log 2>&1 & PA=$!
+  UP=http://127.0.0.1:$P1; for i in $(seq 1200); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $UP/health)" = 200 ] && break; kill -0 $PA 2>/dev/null || break; sleep 1; done; kill -0 $PA 2>/dev/null || { echo "== no server here"; tail -n 8 $L/p.log | cut -c1-200; touch $R/stop; rm -rf $L; exit 1; }
+  echo "   GPU memory with the server up: $(nvidia-smi --query-gpu=memory.used --format=csv,noheader | paste -sd' ')"
+  for a in none mtp; do for i in $(seq 5400); do [ -e $R/d-$a ] || [ -e $R/gone ] && break; sleep 1; done; [ -e $R/d-$a ] || { echo "== the answering nodes did not come ($a)"; break; }
+    HS=$(cat $R/d.hosts); UD=http://${HS%%+*}:18091; echo "== answers by a pipeline of $(echo $HS | tr '+' '\n' | wc -l) nodes, drafts: $a"; python3 $T/pd-router.py $P2 $UP $UD $HS 18095 $L 2> $L/router.log & RR=$!; sleep 4
+    for w in 3000 12000 24000; do timeout -s KILL 900 python3 $T/pd-chat-test.py "2 x L40S, $a" http://127.0.0.1:$P2 $w 200 2>&1 | tail -n 5 | cut -c1-200; done; [ $a = none ] && timeout -s KILL 1200 python3 $T/pd-chat-test.py "4 nodes, $a" $UD 12000 200 2>&1 | tail -n 5 | cut -c1-200
+    grep -E "through P|not used" $L/router.log | cut -c1-200 | sed 's/^/   /' | tail -n 9; kill $RR; touch $R/next-$a; done
+  touch $R/stop; grep -hiE "error|failed" $L/p.log | tail -n 5 | cut -c1-200; kill $PA; wait $PA 2>/dev/null; rm -rf $L ;;
 esac
 rm -f /tmp/gpv-$$.e; echo "== done"

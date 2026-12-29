@@ -2783,6 +2783,17 @@ lw[A-Z])
   ok=0; for i in $(seq 700); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && { ok=1; break; }; kill -0 $P 2>/dev/null || break; sleep 1; done; av() { srun --overlap -N $N --ntasks-per-node=1 awk '/MemAvailable/{printf "%.2f\n", $2/1048576}' /proc/meminfo | sort -n | paste -sd' ' -; }
   if [ $ok = 1 ]; then echo "   $LB, window $C, GB left $(av)"; timeout -s KILL 10500 python3 a64fx/tools/window-chat.py $U "$LB" 8192,32768,65536,131072,240000 200 2>&1 | tail -n 12 | cut -c1-260; echo "   GB left $(av)"; else echo "== no server"; tail -n 8 $D/s.log | cut -c1-200; fi
   grep -hiE "error|failed" $D/s.log | tail -n 4 | cut -c1-200; grep -h TRACE $D/s.log | tail -n $N | cut -c1-260; stop_srun $P; rm -rf $D ;;
+pgN)
+  # A pipeline of four nodes that answers for Mistral 5 Nano read on two L40S (gpN of gpu-verify.sh): every node gets the state of its own layers. Without drafts, then with the MTP head          ~40 min
+  N=4; R=$HOME/gpl-rdv/${RDV:-x}; L=/tmp/$USER/pd-$$; D=$HOME/pd-$$; mkdir -p $D; echo "   waiting for the GPU's side"; for i in $(seq 2400); do [ -e $R/gpu ] && break; sleep 1; done; [ -e $R/gpu ] && [ ! -e $R/stop ] || { echo "== the GPU's side did not come"; rm -rf $D; exit 0; }
+  PD_KEY=$(cat $R/key); G=$(cat $R/gpu.ips); S=$HOME/models/nemochonk; HL=($(scontrol show hostnames "$SLURM_JOB_NODELIST")); H=$(IFS=,; echo "${HL[*]}"); srun --overlap -N $N --ntasks-per-node=1 mkdir -p $L
+  srun --overlap -N $N --ntasks-per-node=1 $B/state-send recv 18095 $L $G > $D/recv.log 2>&1 & PR=$!; for h in ${HL[@]}; do srun --overlap -N 1 -w $h --ntasks-per-node=1 bash -c 'hostname -I | cut -d" " -f1'; done | paste -sd+ > $R/d.hosts
+  for a in none mtp; do X=PIPE_X=1; [ $a = mtp ] && X=PIPE_DSPARK=$S/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf
+    srun --overlap -K -N $N --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 LLAMA_API_KEY=$PD_KEY PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=11,22,33 PIPE_TRACE=2 $X $B/bin/llama-server -m $S/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 \
+      -fa on -lm mlock -c 131072 -b 1024 -ub 1024 -np 2 --kv-unified --cache-ram 0 --ctx-checkpoints 1 --jinja --slot-save-path $L/ --host 0.0.0.0 --port 18091 > $D/d.log 2>&1 & PB=$!; ok=0
+    for i in $(seq 700); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:18091/health)" = 200 ] && { ok=1; break; }; kill -0 $PB 2>/dev/null || break; sleep 1; done; [ $ok = 1 ] || { echo "== no server ($a)"; tail -n 8 $D/d.log | cut -c1-200; touch $R/gone; break; }
+    echo "   $a: ready after $SECONDS s"; touch $R/d-$a; for i in $(seq 4000); do [ -e $R/next-$a ] || [ -e $R/stop ] && break; sleep 1; done; grep -hiE "error|failed|cannot read" $D/d.log | tail -n 4 | cut -c1-200; stop_srun $PB; done
+  kill -TERM $PR 2>/dev/null; sleep 1; kill -KILL $PR 2>/dev/null; srun --overlap -N $N --ntasks-per-node=1 rm -rf $L; rm -rf $D; for i in $(seq 60); do [ -e $R/stop ] && break; sleep 1; done; rm -rf $R ;;
 pdM)
   # The answering node with a window of 256k has 0.2 - 0.6 GB left (p076): where does the memory go, and which batch sizes, slots and server settings leave room? One node, buffers locked, ~1.5 min each   ~15 min
   D=$HOME/pdm-$$; mkdir -p $D; U=http://127.0.0.1:18090; echo "   before: $(awk '/MemTotal|MemFree|MemAvailable|^Slab|^Shmem:|Mlocked/{printf "%s %.2f  ", $1, $2/1048576}' /proc/meminfo) GB"
