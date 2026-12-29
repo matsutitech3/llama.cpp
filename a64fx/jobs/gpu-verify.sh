@@ -31,7 +31,8 @@ import sys, json
 for l in sys.stdin:
     if l.startswith('{'):
         j = json.loads(l); print('   $lab: prompt %d, generated %d, depth %d, ub %d: %.1f tok/s (+- %.1f)' % (j['n_prompt'], j['n_gen'], j['n_depth'], j['n_ubatch'], j['avg_ts'], j['stddev_ts']), flush=True)" | grep . || { echo "   $lab: failed"; tail -n 5 /tmp/gpv-$$.e | cut -c1-220; }; }
-Q=$HOME/models/Qwen4-35B-A3B-IQ4_NL.gguf
+QNL=$HOME/models/Qwen4-35B-A3B-IQ4_NL.gguf; QG=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf; Q41=$HOME/models/Qwen4-35B-A3B-Q4_G64-in-Q4_1.gguf   # the A64FX's own weights in a type CUDA has (g64-to-q41.cpp, lossless)
+Q=$QNL; [ -s $Q41 ] && [ $PART != gpP ] && Q=$Q41; case $PART in gp[PQRSTUVW]) echo "   weights on the card: $(basename $Q)" ;; esac
 case $PART in
 gpA)
   echo "== the node"; nvidia-smi --query-gpu=name,memory.total,driver_version,pcie.link.gen.max,pcie.link.width.max,power.limit --format=csv; nvidia-smi topo -m 2>/dev/null | head -n 14 | cut -c1-150; lscpu | grep -E "Model name|^CPU\(s\)|NUMA node\(s\)"; free -g | sed -n 2p; df -h /tmp /scr 2>/dev/null
@@ -40,6 +41,13 @@ gpA)
   echo "== build"; t0=$SECONDS; build || exit 1; echo "   $((SECONDS - t0)) s"
   echo "== Qwen4 on one L40S"; bn warm $Q -p 512 -n 8 -r 1; for ub in 1024 2048 4096; do bn IQ4_NL $Q -p 2048,8192 -n 0 -r 2 -b $ub -ub $ub; done; bn IQ4_NL $Q -p 512 -n 64 -r 3 -b 2048 -ub 2048; for p in 32768 131072; do bn IQ4_NL $Q -p $p -n 0 -r 1 -b 2048 -ub 2048; done
   nvidia-smi --query-gpu=memory.used,power.draw --format=csv ;;
+gpX)   # Qwen4: the A64FX's weights on the card. Converts the file once (23 GB, every value compared), then speed and perplexity against IQ4_NL                                              ~35 min
+  build || exit 1; if [ ! -s $Q41 ]; then F=$(df -Pk $HOME/models | awk 'NR==2{print $4}'); [ "$F" -gt 60000000 ] || { echo "no room"; exit 1; }
+    G="$B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $(find $B -name libggml-cuda.a) $B/ggml/src/libggml-base.a"; mkdir -p $B/x86c; g++ -O2 -std=c++17 -Iggml/include a64fx/tools/g64-to-q41.cpp $B/ggml/src/libggml-base.a -fopenmp -lpthread -ldl -lm $([ -e /usr/include/infiniband/verbs.h ] && echo -libverbs) -o $B/g64-to-q41 2>&1 | grep -E "error|undefined" | head -n 5
+    t0=$SECONDS; $B/g64-to-q41 $QG $Q41 || exit 1; echo "   converted in $((SECONDS - t0)) s"; fi; ls -la $QG $QNL $Q41 | awk '{print "   " $5, $9}' | sed "s|$HOME/||"
+  D=/tmp/$USER-gpx-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md 2>/dev/null | head -c 400000 > $D/t.txt; head -c 60000 $D/t.txt > $D/s.txt
+  for m in $QNL $Q41; do n=$(basename $m .gguf); echo "== $n"; bn $n $m -p 512 -n 32 -r 1; bn $n $m -p 2048,8192,32768 -n 0 -r 2 -b 2048 -ub 2048; bn $n $m -p 131072 -n 0 -r 1 -b 2048 -ub 2048
+    for a in "s.txt -c 512 --chunks 2" "t.txt -c 512 --chunks 40" "t.txt -c 4096 --chunks 8"; do echo "   $n, $a: $(timeout -s KILL 900 $B/bin/llama-perplexity -m $m -f $D/$a -ngl 99 -fa on -b 2048 -ub 512 2>&1 | grep -aoE "PPL = .*" | head -n 1)"; done; done; rm -rf $D ;;
 gpS)
   build || exit 1; T=a64fx/tools; R=$HOME/gpl-rdv/${RDV:-x}; umask 077; mkdir -p $R; L=/tmp/$USER-pd-$$; mkdir -p $L
   head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $R/key; hostname -I | tr ' ' '\n' | grep -F . | paste -sd, > $R/gpu.ips; export PD_KEY=$(cat $R/key) CHAT_KW='{ "enable_thinking": false }'; touch $R/gpu
