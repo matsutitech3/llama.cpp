@@ -12,6 +12,9 @@
 //   13 q5_K    block_q5_Kx8,   interleave 8 (aarch64 i8mm repack q5_K_8x8)
 //   14 q6_K    block_q6_Kx8,   interleave 8 (aarch64 i8mm repack q6_K_8x8)
 //   20 iq4_nl  block_iq4_nlx4, interleave 4 (aarch64 dotprod repack iq4_nl_4x4)
+// Types without a CPU repack layout, read in their plain ggml layout (one row per block):
+//   18 iq3_xxs, 21 iq3_s, 22 iq2_s, 23 iq4_xs. All but 23 need the codebook source (iq*_grid.cl) in front;
+//   each work group copies it to local memory.
 // Every type is decoded per 32-K sub-block of one row into 8 packed int8x4 words (K order) plus
 //   w[k] = sc0 * q[k] (k < 16), sc1 * q[k] (k >= 16), minus bias,
 // so with q8_1 activations (int8 qa, scale da, sa = da * sum(qa)) a 32-K block contributes
@@ -30,6 +33,7 @@
 #define CPUL_U32(p) (*(GQ const uint *)(p))
 #define CPUL_F16(p) ((float)*(GQ const half *)(p))
 #define CPUL_CONST __constant
+#define CPUL_GRID_Q __local
 
 // BEGIN_CPUL_LOAD
 #if CPUL_T == 8
@@ -56,11 +60,28 @@
 #define CPUL_NR    4
 #define CPUL_SB    32
 #define CPUL_BLK   72
+#elif CPUL_T == 23
+#define CPUL_NR    1
+#define CPUL_SB    256
+#define CPUL_BLK   136
+#elif CPUL_T == 18
+#define CPUL_NR    1
+#define CPUL_SB    256
+#define CPUL_BLK   98
+#elif CPUL_T == 21
+#define CPUL_NR    1
+#define CPUL_SB    256
+#define CPUL_BLK   110
+#elif CPUL_T == 22
+#define CPUL_NR    1
+#define CPUL_SB    256
+#define CPUL_BLK   82
+#define CPUL_SPLIT 1
 #else
 #error "unsupported CPUL_T"
 #endif
 
-#if CPUL_T == 20
+#if CPUL_T == 20 || CPUL_T == 23
 CPUL_CONST unsigned char cpul_kvalues_iq4nl[16] = {
     (unsigned char)-127, (unsigned char)-104, (unsigned char)-83, (unsigned char)-65,
     (unsigned char)-49,  (unsigned char)-35,  (unsigned char)-22, (unsigned char)-10,
@@ -120,6 +141,59 @@ static inline void cpul_scale_min_k(GQ const unsigned char * scales, uint rr, ui
 }
 #endif
 
+#if CPUL_T == 18 || CPUL_T == 21 || CPUL_T == 22
+// The low 4 bits of s are the signs of 4 packed magnitudes (all > 0, so no carry between bytes).
+static inline uint cpul_sign4(uint g, uint s) {
+    const uint m = ((s & 1) | ((s & 2) << 7) | ((s & 4) << 14) | ((s & 8) << 21)) * 0xFFu;
+    return (g ^ m) + (m & 0x01010101u);
+}
+static inline void cpul_load_grid(GQ const unsigned char * blk, uint j, CPUL_GRID_Q const uint * grid, uint * qw, float * sc0, float * sc1, float * bias) {
+    const float d = CPUL_F16(blk);
+#if CPUL_T == 18
+    // block_iq3_xxs: d f16 @0, 8 grid indices per sub-block @2, then per sub-block 4 x 7 sign bits (the 8th is the
+    // parity) and a 4-bit scale @66
+    GQ const unsigned char * q = blk + 2 + j * 8;
+    GQ const unsigned char * a = blk + 66 + j * 4;
+    const uint aux = CPUL_U8(a) | (CPUL_U8(a + 1) << 8) | (CPUL_U8(a + 2) << 16) | (CPUL_U8(a + 3) << 24);
+    for (uint k = 0; k < 4; ++k) {
+        uint s = (aux >> (7 * k)) & 127;
+        uint p = s ^ (s >> 4);
+        p ^= p >> 2;
+        p ^= p >> 1;
+        s |= (p & 1) << 7;
+        qw[2 * k]     = cpul_sign4(grid[CPUL_U8(q + 2 * k)],     s);
+        qw[2 * k + 1] = cpul_sign4(grid[CPUL_U8(q + 2 * k + 1)], s >> 4);
+    }
+    *sc0 = 0.25f * d * (float) (2 * (aux >> 28) + 1);
+    *sc1 = *sc0;
+#elif CPUL_T == 21
+    // block_iq3_s: d f16 @0, qs[64] @2, qh[8] @66, signs[32] @74, scales[4] @106 (one 4-bit scale per sub-block)
+    const uint qh = CPUL_U8(blk + 66 + j);
+    for (uint k = 0; k < 4; ++k) {
+        const uint s = CPUL_U8(blk + 74 + j * 4 + k);
+        qw[2 * k]     = cpul_sign4(grid[CPUL_U8(blk + 2 + j * 8 + 2 * k)     | (((qh >> (2 * k))     & 1) << 8)], s);
+        qw[2 * k + 1] = cpul_sign4(grid[CPUL_U8(blk + 2 + j * 8 + 2 * k + 1) | (((qh >> (2 * k + 1)) & 1) << 8)], s >> 4);
+    }
+    *sc0 = d * (float) (2 * ((CPUL_U8(blk + 106 + (j >> 1)) >> (4 * (j & 1))) & 15) + 1);
+    *sc1 = *sc0;
+#else
+    // block_iq2_s: d f16 @0, qs[32] @2, signs[32] @34, qh[8] @66, scales[8] @74 (one 4-bit scale per 16)
+    const uint qh = CPUL_U8(blk + 66 + j);
+    const uint sc = CPUL_U8(blk + 74 + j);
+    for (uint k = 0; k < 4; ++k) {
+        const uint i = CPUL_U8(blk + 2 + j * 4 + k) | (((qh >> (2 * k)) & 3) << 8);
+        const uint s = CPUL_U8(blk + 34 + j * 4 + k);
+        qw[2 * k]     = cpul_sign4(grid[2 * i],     s);
+        qw[2 * k + 1] = cpul_sign4(grid[2 * i + 1], s >> 4);
+    }
+    *sc0 = 0.125f * d * (float) (2 * (sc & 15) + 1);
+    *sc1 = 0.125f * d * (float) (2 * (sc >> 4) + 1);
+#endif
+    *bias = 0.0f;
+}
+#endif
+
+#if CPUL_T != 18 && CPUL_T != 21 && CPUL_T != 22
 // blk: the repacked block holding rows [rr - rr % CPUL_NR, +CPUL_NR) x the CPUL_SB-wide K range of sub-block j.
 // rr: row within the group, j: 32-K sub-block within the block.
 static inline void cpul_load(GQ const unsigned char * blk, uint rr, uint j, uint * qw, float * sc0, float * sc1, float * bias) {
@@ -143,6 +217,19 @@ static inline void cpul_load(GQ const unsigned char * blk, uint rr, uint j, uint
     *sc1 = *sc0;
     *bias = 0.0f;
     (void) j;
+#elif CPUL_T == 23
+    // block_iq4_xs: d f16 @0, scales_h u16 @2, scales_l[4] @4, qs[128] @8
+    for (uint k = 0; k < 4; ++k) {
+        const uint u = CPUL_U32(blk + 8 + j * 16 + k * 4);
+        qw[k]     = cpul_lut4(u & 0x0F0F0F0Fu);
+        qw[4 + k] = cpul_lut4((u >> 4) & 0x0F0F0F0Fu);
+    }
+    const uint h  = CPUL_U8(blk + 2 + (j >> 2));
+    const uint ls = ((CPUL_U8(blk + 4 + (j >> 1)) >> (4 * (j & 1))) & 15) | (((h >> (2 * (j & 3))) & 3) << 4);
+    *sc0  = CPUL_F16(blk) * (float) ((int) ls - 32);
+    *sc1  = *sc0;
+    *bias = 0.0f;
+    (void) rr;
 #elif CPUL_T == 12 || CPUL_T == 13
     const uint g  = j >> 1;          // 64-K group: low nibbles = sub-block 2g, high nibbles = 2g+1
     const uint sh = (j & 1) * 4;
@@ -183,6 +270,7 @@ static inline void cpul_load(GQ const unsigned char * blk, uint rr, uint j, uint
     *bias = 0.0f;
 #endif
 }
+#endif
 // END_CPUL_LOAD
 
 // Timing ablations (results are wrong): CPUL_ABLATE bit0 = synthetic weights (no global reads, no decode),
@@ -193,6 +281,7 @@ static inline void cpul_load(GQ const unsigned char * blk, uint rr, uint j, uint
 #ifndef CPUL_PF
 #define CPUL_PF 0
 #endif
+#if CPUL_T != 18 && CPUL_T != 21 && CPUL_T != 22
 inline void cpul_load_x(GQ const unsigned char * blk, uint rr, uint sub, uint * qw, float * sc0, float * sc1, float * bias) {
 #if (CPUL_ABLATE & 1)
     for (uint u = 0; u < 8; ++u) qw[u] = (rr + 1u) * 0x9e3779b1u + (sub + 1u) * 0x85ebca6bu + u * 0xc2b2ae35u;
@@ -205,6 +294,7 @@ inline void cpul_load_x(GQ const unsigned char * blk, uint rr, uint sub, uint * 
     cpul_load(blk, rr, sub, qw, sc0, sc1, bias);
 #endif
 }
+#endif
 
 
 // Software pipelined variant (CPUL_PF 1): the activation tile and, for iq4_nl, the raw weight words of the next
@@ -246,6 +336,23 @@ inline void cpul_load20_tab(GQ const unsigned char * blk, uint rr, __local const
     *bias = 0.0f;
 }
 #define CPUL_LOAD_CALL(blk_, rr_, sub_, qw_, a_, b_, c_) cpul_load20_tab((blk_), (rr_), sh_lut, (qw_), (a_), (b_), (c_))
+#elif CPUL_T == 18 || CPUL_T == 21 || CPUL_T == 22
+#if CPUL_T == 18
+#define CPUL_GRID_N   256u
+#define CPUL_GRID_SRC iq3_xxs_grid
+#elif CPUL_T == 21
+#define CPUL_GRID_N   512u
+#define CPUL_GRID_SRC iq3_s_grid
+#else
+#define CPUL_GRID_N   2048u
+#define CPUL_GRID_SRC iq2_s_grid
+#endif
+#define CPUL_LUT_TAB __local uint sh_lut[CPUL_GRID_N];
+#define CPUL_LUT_FILL(lid_) \
+    for (uint e_ = (lid_); e_ < CPUL_GRID_N / 4; e_ += 64u) { \
+        vstore4(vload4(e_, CPUL_GRID_SRC), e_, sh_lut); \
+    }
+#define CPUL_LOAD_CALL(blk_, rr_, sub_, qw_, a_, b_, c_) cpul_load_grid((blk_), (sub_), sh_lut, (qw_), (a_), (b_), (c_))
 #else
 #define CPUL_LUT_TAB
 #define CPUL_LUT_FILL(lid_)

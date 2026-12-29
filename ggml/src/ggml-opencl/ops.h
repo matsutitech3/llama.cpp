@@ -1064,7 +1064,7 @@ void ggml_cl_concat(ggml_backend_t backend, const ggml_tensor * src0, const ggml
 // single-copy hybrid helpers (defined in ggml-opencl.cpp)
 bool ggml_cl_hy_locate(const ggml_tensor * t, cl_mem * mem, cl_ulong * offset);
 bool ggml_cl_hy_is_repacked_q4_0(const ggml_tensor * t);
-// Other repacked types the hybrid GPU prefill reads in place (q8_0, q4_K, q5_K, q6_K, iq4_nl), with their layout:
+// Other repacked types the hybrid GPU prefill reads in place (q8_0, q4_K, q5_K, q6_K, iq4_nl; plain iq4_xs, iq3_s, iq3_xxs, iq2_s), with their layout:
 // rows per interleaved group, K per block and bytes per block. False if t is not such a tensor.
 struct ggml_cl_hy_cpul_layout { int nr; int sb; int blk; };
 bool ggml_cl_hy_is_repacked_kq(const ggml_tensor * t, ggml_cl_hy_cpul_layout * layout);

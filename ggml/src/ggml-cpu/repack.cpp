@@ -5302,6 +5302,19 @@ static const ggml::cpu::tensor_traits * ggml_repack_get_optimal_repack_type(cons
     return nullptr;
 }
 
+// Optional backing buffer type for the repacked weights (single-copy CPU/GPU hybrid: the backing
+// buffer type hands out host memory that a GPU can address in place).
+static ggml_backend_buffer_type_t g_repack_backing_buft = nullptr;
+
+// Types without an aarch64 repack layout whose plain blocks the hybrid GPU kernels read. They live in the shared buffers
+// unchanged (extra == nullptr: the regular CPU code computes them), so they get the same fallback when memory is short.
+static bool ggml_repack_shared_plain(const struct ggml_tensor * t) {
+    if (!g_repack_backing_buft || ggml_repack_get_optimal_repack_type(t)) {
+        return false;
+    }
+    return t->type == GGML_TYPE_IQ4_XS || t->type == GGML_TYPE_IQ3_S || t->type == GGML_TYPE_IQ3_XXS || t->type == GGML_TYPE_IQ2_S;
+}
+
 static enum ggml_status ggml_backend_cpu_repack_buffer_init_tensor(ggml_backend_buffer_t buffer, struct ggml_tensor * tensor) {
     tensor->extra = (void *) const_cast<ggml::cpu::tensor_traits *>(ggml_repack_get_optimal_repack_type(tensor));
 
@@ -5314,6 +5327,10 @@ static void ggml_backend_cpu_repack_buffer_set_tensor(ggml_backend_buffer_t buff
     GGML_ASSERT(offset == 0);
     GGML_ASSERT(size == ggml_nbytes(tensor));
 
+    if (ggml_repack_shared_plain(tensor)) {
+        memcpy(tensor->data, data, size);
+        return;
+    }
     auto tensor_traits = (ggml::cpu::repack::tensor_traits_base *) tensor->extra;
     auto OK            = tensor_traits->repack(tensor, data, size);
 
@@ -5326,10 +5343,6 @@ static const char * ggml_backend_cpu_repack_buffer_type_get_name(ggml_backend_bu
 
     GGML_UNUSED(buft);
 }
-
-// Optional backing buffer type for the repacked weights (single-copy CPU/GPU hybrid: the backing
-// buffer type hands out host memory that a GPU can address in place).
-static ggml_backend_buffer_type_t g_repack_backing_buft = nullptr;
 
 void ggml_backend_cpu_repack_set_backing_buft(ggml_backend_buffer_type_t buft) {
     g_repack_backing_buft = buft;
@@ -5347,8 +5360,12 @@ static ggml_backend_buffer_t ggml_backend_cpu_repack_buffer_type_alloc_buffer(gg
         // The GPU driver can refuse more shared memory. Weights that do not fit go to plain memory,
         // where only the CPU uses them, instead of failing the load. The KV cache and the compute buffers are allocated later and
         // cannot do that, so weights leave room for them: GGML_HYBRID_RESERVE_MB (default 1024).
+        // GGML_HYBRID_LIMIT_MB caps the shared weights (0 = no cap), for drivers that slow down instead of refusing.
+        static const size_t limit = [] { const char * e = getenv("GGML_HYBRID_LIMIT_MB"); return (size_t) (e ? atoi(e) : 0) << 20; }();
+        static size_t used = 0;
         static const size_t reserve = [] { const char * e = getenv("GGML_HYBRID_RESERVE_MB"); return (size_t) (e ? atoi(e) : 1024) << 20; }();
         static bool full = false;
+        full = full || (limit && used + size > limit);
         if (!full) {
             buffer = ggml_backend_buft_alloc_buffer(g_repack_backing_buft, size);
             std::vector<ggml_backend_buffer_t> probe;
@@ -5366,6 +5383,7 @@ static ggml_backend_buffer_t ggml_backend_cpu_repack_buffer_type_alloc_buffer(gg
                 ggml_backend_buffer_free(b);
             }
             full = buffer == nullptr;
+            used += buffer ? size : 0;
         }
         if (buffer == nullptr) {
             GGML_LOG_WARN("%s: %zu MiB of weights do not fit into the memory shared with the GPU: the CPU reads prompts for them, which is slower\n",
@@ -5406,7 +5424,7 @@ class extra_buffer_type : ggml::cpu::extra_buffer_type {
                 op->src[0]->buffer &&
                 (ggml_n_dims(op->src[0]) == 2) &&
                 op->src[0]->buffer->buft == ggml_backend_cpu_repack_buffer_type() &&
-                ggml_repack_get_optimal_repack_type(op->src[0])
+                (ggml_repack_get_optimal_repack_type(op->src[0]) || ggml_repack_shared_plain(op->src[0]))
                 ) {
             if (op->src[1]->buffer && !ggml_backend_buft_is_host(op->src[1]->buffer->buft)) {
                 return false;
@@ -5422,7 +5440,7 @@ class extra_buffer_type : ggml::cpu::extra_buffer_type {
                 && op->src[0]->buffer
                 && (ggml_n_dims(op->src[0]) == 3)
                 && op->src[0]->buffer->buft == ggml_backend_cpu_repack_buffer_type()
-                && ggml_repack_get_optimal_repack_type(op->src[0])
+                && (ggml_repack_get_optimal_repack_type(op->src[0]) || ggml_repack_shared_plain(op->src[0]))
                 ) {
             if (op->src[1]->buffer && !ggml_backend_buft_is_host(op->src[1]->buffer->buft)) {
                 return false;

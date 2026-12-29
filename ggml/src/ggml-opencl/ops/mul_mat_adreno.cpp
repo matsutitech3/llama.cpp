@@ -3394,7 +3394,22 @@ void ggml_cl_load_kernels_mul_mat_adreno(ggml_backend_opencl_context * backend_c
 #else
         const std::string kernel_src = read_file("gemm_cpul_kq_q8_1_dp4a.cl");
 #endif
-        for (const int t : { (int) GGML_TYPE_Q8_0, (int) GGML_TYPE_Q4_K, (int) GGML_TYPE_Q5_K, (int) GGML_TYPE_Q6_K, (int) GGML_TYPE_IQ4_NL }) {
+#ifdef GGML_OPENCL_EMBED_KERNELS
+        const std::string grid_iq3_xxs {
+            #include "iq3_xxs_grid.cl.h"
+        };
+        const std::string grid_iq3_s {
+            #include "iq3_s_grid.cl.h"
+        };
+        const std::string grid_iq2_s {
+            #include "iq2_s_grid.cl.h"
+        };
+#else
+        const std::string grid_iq3_xxs = read_file("iq3_xxs_grid.cl");
+        const std::string grid_iq3_s   = read_file("iq3_s_grid.cl");
+        const std::string grid_iq2_s   = read_file("iq2_s_grid.cl");
+#endif
+        for (const int t : { (int) GGML_TYPE_IQ4_XS, (int) GGML_TYPE_IQ3_S, (int) GGML_TYPE_IQ3_XXS, (int) GGML_TYPE_IQ2_S, (int) GGML_TYPE_Q8_0, (int) GGML_TYPE_Q4_K, (int) GGML_TYPE_Q5_K, (int) GGML_TYPE_Q6_K, (int) GGML_TYPE_IQ4_NL }) {
             std::string opts = CL_moe_compile_opts + " -DCPUL_T=" + std::to_string(t);
             if (const char * ab = getenv("GGML_OPENCL_CPUL_ABLATE")) {   // timing experiments only (wrong results)
                 opts += std::string(" -DCPUL_ABLATE=") + ab;
@@ -3408,11 +3423,12 @@ void ggml_cl_load_kernels_mul_mat_adreno(ggml_backend_opencl_context * backend_c
                 backend_ctx->mul_mat.gemm_cpul_q4k_unit_tile = ut == 32 || ut == 64 ? ut : 0;
                 opts += " -DCPUL_UT=" + std::to_string(ut == 64 ? 64 : 32);
             }
-            if (t == GGML_TYPE_IQ4_NL) {   // codebook lookup: 1 = vector shuffle (default), 0 = __constant table, 2 = f32 polynomial, 3 = f16 polynomial
+            if (t == GGML_TYPE_IQ4_NL || t == GGML_TYPE_IQ4_XS) {   // codebook lookup: 1 = vector shuffle (default), 0 = __constant table, 2 = f32 polynomial, 3 = f16 polynomial
                 const char * e = getenv("GGML_OPENCL_IQ4NL_LUT");
                 opts += std::string(" -DCPUL_LUT=") + (e && e[0] >= '0' && e[0] <= '4' ? std::string(1, e[0]) : std::string("1"));
             }
-            cl_program prog = build_program_from_source(backend_ctx, kernel_src.c_str(), opts);
+            const std::string src = (t == GGML_TYPE_IQ3_XXS ? grid_iq3_xxs : t == GGML_TYPE_IQ3_S ? grid_iq3_s : t == GGML_TYPE_IQ2_S ? grid_iq2_s : std::string()) + kernel_src;
+            cl_program prog = build_program_from_source(backend_ctx, src.c_str(), opts);
             CL_CHECK((backend_ctx->mul_mat.kernel_gemm_cpul_kq_q8_1_dp4a[t] = clCreateKernel(prog, "kernel_gemm_cpul_kq_q8_1_dp4a", &err), err));
             CL_CHECK((backend_ctx->mul_mat_id.kernel_gemm_moe_cpul_kq_q8_1_dp4a[t] = clCreateKernel(prog, "kernel_gemm_moe_cpul_kq_q8_1_dp4a", &err), err));
             if (t == GGML_TYPE_Q4_K && backend_ctx->mul_mat.gemm_cpul_q4k_unit_tile > 0) {

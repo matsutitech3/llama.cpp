@@ -1696,24 +1696,32 @@ static bool ggml_cl_hy_cpu_feature(const char * name) {
     return false;
 }
 
-// Repacked types besides q4_0 that the hybrid prefill GEMMs read in place. The GPU kernels hard-code the aarch64
+// Types besides q4_0 that the hybrid prefill GEMMs read in place. The GPU kernels hard-code the aarch64
 // repack layouts, so a type is only taken when the CPU backend picks that layout (see ggml_repack_get_optimal_repack_type):
 //   q8_0 4x8, q4_K/q5_K/q6_K 8x8 need i8mm; iq4_nl 4x4 needs dotprod. GGML_OPENCL_HYBRID_KQ=0 turns them off.
+// iq4_xs, iq3_s, iq3_xxs and iq2_s have no aarch64 repack layout, their kernels read the plain ggml blocks.
 bool ggml_cl_hy_is_repacked_kq(const ggml_tensor * t, ggml_cl_hy_cpul_layout * layout) {
     static const bool on = [] { const char * e = getenv("GGML_OPENCL_HYBRID_KQ"); return !(e && e[0] == '0'); }();
     static const bool i8mm    = ggml_cl_hy_cpu_feature("MATMUL_INT8");
     static const bool dotprod = ggml_cl_hy_cpu_feature("DOTPROD");
-    if (!on || !ggml_cl_hy_enabled() || !ggml_cl_hy_is_host_buffer(t->buffer) ||
-        strcmp(ggml_backend_buft_name(t->buffer->buft), "CPU_REPACK") != 0) {
+    if (!on || !ggml_cl_hy_enabled() || !ggml_cl_hy_is_host_buffer(t->buffer)) {
         return false;
     }
     ggml_cl_hy_cpul_layout l;
+    const bool in_repack = strcmp(ggml_backend_buft_name(t->buffer->buft), "CPU_REPACK") == 0;
+    if (!in_repack && t->type != GGML_TYPE_IQ4_XS && t->type != GGML_TYPE_IQ3_S && t->type != GGML_TYPE_IQ3_XXS && t->type != GGML_TYPE_IQ2_S) {
+        return false;
+    }
     switch (t->type) {
         case GGML_TYPE_Q8_0:   if (!i8mm)    { return false; } l = { 4,  32,  136 }; break;
         case GGML_TYPE_Q4_K:   if (!i8mm)    { return false; } l = { 8, 256, 1152 }; break;
         case GGML_TYPE_Q5_K:   if (!i8mm)    { return false; } l = { 8, 256, 1408 }; break;
         case GGML_TYPE_Q6_K:   if (!i8mm)    { return false; } l = { 8, 256, 1680 }; break;
         case GGML_TYPE_IQ4_NL: if (!dotprod) { return false; } l = { 4,  32,   72 }; break;
+        case GGML_TYPE_IQ4_XS:  l = { 1, 256, 136 }; break;   // plain ggml layout from here on
+        case GGML_TYPE_IQ3_S:   l = { 1, 256, 110 }; break;
+        case GGML_TYPE_IQ3_XXS: l = { 1, 256,  98 }; break;
+        case GGML_TYPE_IQ2_S:   l = { 1, 256,  82 }; break;
         default: return false;
     }
     if (layout) {
