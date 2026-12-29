@@ -31,6 +31,8 @@
 #define CPUL_U8(p)  ((uint)*(GQ const uchar *)(p))
 #define CPUL_I8(p)  ((int)*(GQ const char *)(p))
 #define CPUL_U32(p) (*(GQ const uint *)(p))
+#define CPUL_U32H(p) as_uint(vload2(0, (GQ const ushort *)(p)))   // 2-byte aligned
+#define CPUL_U16(p) ((uint)*(GQ const ushort *)(p))
 #define CPUL_F16(p) ((float)*(GQ const half *)(p))
 #define CPUL_CONST __constant
 #define CPUL_GRID_Q __local
@@ -154,25 +156,47 @@ static inline void cpul_load_grid(GQ const unsigned char * blk, uint j, CPUL_GRI
     // parity) and a 4-bit scale @66
     GQ const unsigned char * q = blk + 2 + j * 8;
     GQ const unsigned char * a = blk + 66 + j * 4;
-    const uint aux = CPUL_U8(a) | (CPUL_U8(a + 1) << 8) | (CPUL_U8(a + 2) << 16) | (CPUL_U8(a + 3) << 24);
+    const uint aux  = CPUL_U32H(a);
+    const uint g[2] = { CPUL_U32H(q), CPUL_U32H(q + 4) };
     for (uint k = 0; k < 4; ++k) {
         uint s = (aux >> (7 * k)) & 127;
         uint p = s ^ (s >> 4);
         p ^= p >> 2;
         p ^= p >> 1;
         s |= (p & 1) << 7;
-        qw[2 * k]     = cpul_sign4(grid[CPUL_U8(q + 2 * k)],     s);
-        qw[2 * k + 1] = cpul_sign4(grid[CPUL_U8(q + 2 * k + 1)], s >> 4);
+        const uint i = g[k >> 1] >> (16 * (k & 1));
+        qw[2 * k]     = cpul_sign4(grid[i & 255],        s);
+        qw[2 * k + 1] = cpul_sign4(grid[(i >> 8) & 255], s >> 4);
     }
     *sc0 = 0.25f * d * (float) (2 * (aux >> 28) + 1);
     *sc1 = *sc0;
+#elif CPUL_T == 21 && defined(CPUL_PACKED)
+    // packed iq3_s (ggml-cpu/repack.cpp): d f16 @0, scales[4] @2, 8 fields of 13 bits (index 9, signs 4) in 13 bytes per
+    // sub-block @6; odd sub-blocks start at an odd byte
+    GQ const unsigned char * p = blk + ((6 + 13 * j) & ~1u);
+    uint w0 = CPUL_U32H(p), w1 = CPUL_U32H(p + 4), w2 = CPUL_U32H(p + 8), w3 = CPUL_U16(p + 12);
+    if (j & 1) {
+        w0 = (w0 >> 8) | (w1 << 24);
+        w1 = (w1 >> 8) | (w2 << 24);
+        w2 = (w2 >> 8) | (w3 << 24);
+        w3 >>= 8;
+    }
+    const uint f[8] = { w0, w0 >> 13, (w0 >> 26) | (w1 << 6), w1 >> 7, (w1 >> 20) | (w2 << 12), w2 >> 1, w2 >> 14, (w2 >> 27) | (w3 << 5) };
+    for (uint k = 0; k < 8; ++k) {
+        qw[k] = cpul_sign4(grid[f[k] & 511], f[k] >> 9);
+    }
+    *sc0 = d * (float) (2 * ((CPUL_U8(blk + 2 + (j >> 1)) >> (4 * (j & 1))) & 15) + 1);
+    *sc1 = *sc0;
 #elif CPUL_T == 21
     // block_iq3_s: d f16 @0, qs[64] @2, qh[8] @66, signs[32] @74, scales[4] @106 (one 4-bit scale per sub-block)
-    const uint qh = CPUL_U8(blk + 66 + j);
+    const uint qh   = CPUL_U8(blk + 66 + j);
+    const uint sg   = CPUL_U32H(blk + 74 + j * 4);
+    const uint g[2] = { CPUL_U32H(blk + 2 + j * 8), CPUL_U32H(blk + 6 + j * 8) };
     for (uint k = 0; k < 4; ++k) {
-        const uint s = CPUL_U8(blk + 74 + j * 4 + k);
-        qw[2 * k]     = cpul_sign4(grid[CPUL_U8(blk + 2 + j * 8 + 2 * k)     | (((qh >> (2 * k))     & 1) << 8)], s);
-        qw[2 * k + 1] = cpul_sign4(grid[CPUL_U8(blk + 2 + j * 8 + 2 * k + 1) | (((qh >> (2 * k + 1)) & 1) << 8)], s >> 4);
+        const uint s = sg >> (8 * k);
+        const uint i = g[k >> 1] >> (16 * (k & 1));
+        qw[2 * k]     = cpul_sign4(grid[(i & 255)        | (((qh >> (2 * k))     & 1) << 8)], s);
+        qw[2 * k + 1] = cpul_sign4(grid[((i >> 8) & 255) | (((qh >> (2 * k + 1)) & 1) << 8)], s >> 4);
     }
     *sc0 = d * (float) (2 * ((CPUL_U8(blk + 106 + (j >> 1)) >> (4 * (j & 1))) & 15) + 1);
     *sc1 = *sc0;
@@ -180,9 +204,11 @@ static inline void cpul_load_grid(GQ const unsigned char * blk, uint j, CPUL_GRI
     // block_iq2_s: d f16 @0, qs[32] @2, signs[32] @34, qh[8] @66, scales[8] @74 (one 4-bit scale per 16)
     const uint qh = CPUL_U8(blk + 66 + j);
     const uint sc = CPUL_U8(blk + 74 + j);
+    const uint g  = CPUL_U32H(blk + 2 + j * 4);
+    const uint sg = CPUL_U32H(blk + 34 + j * 4);
     for (uint k = 0; k < 4; ++k) {
-        const uint i = CPUL_U8(blk + 2 + j * 4 + k) | (((qh >> (2 * k)) & 3) << 8);
-        const uint s = CPUL_U8(blk + 34 + j * 4 + k);
+        const uint i = ((g >> (8 * k)) & 255) | (((qh >> (2 * k)) & 3) << 8);
+        const uint s = sg >> (8 * k);
         qw[2 * k]     = cpul_sign4(grid[2 * i],     s);
         qw[2 * k + 1] = cpul_sign4(grid[2 * i + 1], s >> 4);
     }

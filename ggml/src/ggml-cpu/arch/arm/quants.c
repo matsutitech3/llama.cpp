@@ -133,8 +133,47 @@ void quantize_row_q8_1(const float * GGML_RESTRICT x, void * GGML_RESTRICT vy, i
 }
 
 // placeholder implementation for Apple targets
-void quantize_row_q8_K(const float * GGML_RESTRICT x, void * GGML_RESTRICT y, int64_t k) {
-    quantize_row_q8_K_ref(x, y, k);
+void quantize_row_q8_K(const float * GGML_RESTRICT x, void * GGML_RESTRICT vy, int64_t k) {
+#if defined(__ARM_NEON) && defined(__aarch64__)
+    // same result as quantize_row_q8_K_ref: the scale comes from the first element with the largest magnitude
+    assert(k % QK_K == 0);
+    block_q8_K * GGML_RESTRICT y = vy;
+    for (int64_t i = 0; i < k / QK_K; i++, x += QK_K) {
+        float32x4_t m[4] = { vdupq_n_f32(0), vdupq_n_f32(0), vdupq_n_f32(0), vdupq_n_f32(0) };
+        for (int j = 0; j < QK_K; j += 16) {
+            for (int l = 0; l < 4; l++) {
+                m[l] = vmaxq_f32(m[l], vabsq_f32(vld1q_f32(x + j + 4*l)));
+            }
+        }
+        const float amax = vmaxvq_f32(vmaxq_f32(vmaxq_f32(m[0], m[1]), vmaxq_f32(m[2], m[3])));
+        if (!(amax > 0) || amax > FLT_MAX) {
+            quantize_row_q8_K_ref(x, y + i, QK_K);   // all zero, inf or nan
+            continue;
+        }
+        const float32x4_t vamax = vdupq_n_f32(amax);
+        int j0 = 0;
+        while (vmaxvq_u32(vceqq_f32(vabsq_f32(vld1q_f32(x + j0)), vamax)) == 0) {
+            j0 += 4;
+        }
+        while (fabsf(x[j0]) != amax) {
+            j0++;
+        }
+        const float iscale = -127.f/x[j0];
+        for (int j = 0; j < QK_K; j += 16) {
+            int32x4_t v[4];
+            for (int l = 0; l < 4; l++) {
+                v[l] = vcvtnq_s32_f32(vmulq_n_f32(vld1q_f32(x + j + 4*l), iscale));
+            }
+            const int8x16_t q = vcombine_s8(vqmovn_s16(vcombine_s16(vqmovn_s32(v[0]), vqmovn_s32(v[1]))),
+                                            vqmovn_s16(vcombine_s16(vqmovn_s32(v[2]), vqmovn_s32(v[3]))));
+            vst1q_s8(y[i].qs + j, q);
+            y[i].bsums[j/16] = vaddlvq_s8(q);
+        }
+        y[i].d = 1/iscale;
+    }
+#else
+    quantize_row_q8_K_ref(x, vy, k);
+#endif
 }
 
 //===================================== Dot products =================================

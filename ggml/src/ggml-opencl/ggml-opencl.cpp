@@ -1709,7 +1709,8 @@ bool ggml_cl_hy_is_repacked_kq(const ggml_tensor * t, ggml_cl_hy_cpul_layout * l
     }
     ggml_cl_hy_cpul_layout l;
     const bool in_repack = strcmp(ggml_backend_buft_name(t->buffer->buft), "CPU_REPACK") == 0;
-    if (!in_repack && t->type != GGML_TYPE_IQ4_XS && t->type != GGML_TYPE_IQ3_S && t->type != GGML_TYPE_IQ3_XXS && t->type != GGML_TYPE_IQ2_S) {
+    // experts in iq3_s are packed (13-bit fields) by the CPU backend, their GEMM is built with CPUL_PACKED
+    if (!in_repack && t->type != GGML_TYPE_IQ4_XS && (t->type != GGML_TYPE_IQ3_S || t->ne[2] > 1) && t->type != GGML_TYPE_IQ3_XXS && t->type != GGML_TYPE_IQ2_S) {
         return false;
     }
     switch (t->type) {
@@ -1719,7 +1720,7 @@ bool ggml_cl_hy_is_repacked_kq(const ggml_tensor * t, ggml_cl_hy_cpul_layout * l
         case GGML_TYPE_Q6_K:   if (!i8mm)    { return false; } l = { 8, 256, 1680 }; break;
         case GGML_TYPE_IQ4_NL: if (!dotprod) { return false; } l = { 4,  32,   72 }; break;
         case GGML_TYPE_IQ4_XS:  l = { 1, 256, 136 }; break;   // plain ggml layout from here on
-        case GGML_TYPE_IQ3_S:   l = { 1, 256, 110 }; break;
+        case GGML_TYPE_IQ3_S:   if (!dotprod) { return false; } l = { 1, 256, 110 }; break;
         case GGML_TYPE_IQ3_XXS: l = { 1, 256,  98 }; break;
         case GGML_TYPE_IQ2_S:   l = { 1, 256,  82 }; break;
         default: return false;
