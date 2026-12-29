@@ -25,3 +25,4 @@ s023 gpQ@1+150 pgQ@1+60 gpU@1+200 pgU@4+110 gpN@2+150 pgN@4+90 lwP@1+180 lwM@1+3
 s024 dpA@1+25 dpB@1+40 dpC@1+75
 s025 dpE@1+60
 s026 dpF@1+45 lwJ@1+120
+s027 gpX@1+60 lwJ@1+90
