@@ -1,0 +1,15 @@
+== node fx14.cloud.r-ccs.riken.jp part tqD commit c61473731 Post-norm, residual and pre-norm of one token as one node (GGML_NORM_C
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx14-root xfs, free 331G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_21:38:37 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_15:29:01 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1398133 s ago)
+== stage: untimed load took 46 s
+   hosts fx14,fx15,fx16,fx17
+   TP Muse, 4 node(s), 240000 tokens in the context, each node:  tg64 @ d240000 42.49 ; tg64 @ d240000 42.49 ; tg64 @ d240000 42.49 ; tg64 @ d240000 42.49  (4306 s)
+      0: XG_SUM node 0: 13888 sums of one token; us each: send 7.55, wait mean 19.78 p50 11.41 p90 25.55 p99 123.66 max 6351, add 5.02
+      0: ggml-xgroup: node 0 of 4
+      1: XG_SUM node 1: 13888 sums of one token; us each: send 7.94, wait mean 20.22 p50 10.75 p90 24.60 p99 145.92 max 5692, add 4.88
+      1: ggml-xgroup: node 1 of 4
+      2: XG_SUM node 2: 13888 sums of one token; us each: send 7.34, wait mean 24.12 p50 12.43 p90 33.31 p99 220.50 max 8356, add 5.26
+== done
