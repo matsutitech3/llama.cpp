@@ -1,0 +1,82 @@
+== node fx07.cloud.r-ccs.riken.jp part tpB commit bdc76018a Tensor parallelism for Muse: one file per node (tp-split: heads, FFN r
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx07-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_00:55:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1371522 s ago)
+== stage: untimed load took 44 s
+   hosts fx07,fx08,fx09,fx10
+   muse-glimmer: 32 query heads, 2 key heads, ffn 19968 -> 8, 1, 4992 on each of 4 nodes
+   models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64-tp0of4.gguf: 5.08 GB
+   models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64-tp1of4.gguf: 5.08 GB
+   models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64-tp2of4.gguf: 5.08 GB
+   models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64-tp3of4.gguf: 5.08 GB
+   split in 36 s
+   TP Muse, 1 node(s), 0 tokens in the context, each node: decode 35.15  tok/s (31 s)
+   TP Muse, 1 node(s), 8192 tokens in the context, each node: decode 32.53  tok/s (106 s)
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "<string>", line 1, in <listcomp>
+  File "<string>", line 1, in <genexpr>
+  File "/usr/lib64/python3.6/json/__init__.py", line 354, in loads
+    return _default_decoder.decode(s)
+  File "/usr/lib64/python3.6/json/decoder.py", line 339, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+  File "/usr/lib64/python3.6/json/decoder.py", line 355, in raw_decode
+    obj, end = self.scan_once(s, idx)
+json.decoder.JSONDecodeError: Expecting ',' delimiter: line 2 column 1 (char 1025)
+   TP Muse, 4 node(s), 0 tokens in the context, each node:  (23 s)
+      0: XG_SUM node 0: 13416 sums of one token; us each: send 6.57, wait mean 15.72 p50 14.32 p90 16.91 p99 66.90 max 5027, add 10.63
+      0: ggml-xgroup: node 0 of 4
+      1: XG_SUM node 1: 13416 sums of one token; us each: send 6.64, wait mean 15.74 p50 13.94 p90 18.40 p99 72.94 max 5030, add 10.82
+      1: ggml-xgroup: node 1 of 4
+      2: XG_SUM node 2: 13416 sums of one token; us each: send 6.09, wait mean 17.44 p50 14.34 p90 20.13 p99 72.86 max 5032, add 9.85
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "<string>", line 1, in <listcomp>
+  File "<string>", line 1, in <genexpr>
+  File "/usr/lib64/python3.6/json/__init__.py", line 354, in loads
+    return _default_decoder.decode(s)
+  File "/usr/lib64/python3.6/json/decoder.py", line 339, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+  File "/usr/lib64/python3.6/json/decoder.py", line 355, in raw_decode
+    obj, end = self.scan_once(s, idx)
+json.decoder.JSONDecodeError: Expecting ',' delimiter: line 2 column 1 (char 1025)
+   TP Muse, 4 node(s), 8192 tokens in the context, each node:  (99 s)
+      0: XG_SUM node 0: 13432 sums of one token; us each: send 5.68, wait mean 1388.39 p50 14.42 p90 20.57 p99 114.90 max 1282569, add 10.72
+      0: ggml-xgroup: node 0 of 4
+      1: XG_SUM node 1: 13432 sums of one token; us each: send 6.16, wait mean 72.72 p50 14.02 p90 20.87 p99 92.71 max 739584, add 12.10
+      1: ggml-xgroup: node 1 of 4
+      2: XG_SUM node 2: 13432 sums of one token; us each: send 5.40, wait mean 1386.96 p50 14.60 p90 21.08 p99 117.42 max 1282570, add 11.53
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "<string>", line 1, in <listcomp>
+  File "<string>", line 1, in <genexpr>
+  File "/usr/lib64/python3.6/json/__init__.py", line 354, in loads
+    return _default_decoder.decode(s)
+  File "/usr/lib64/python3.6/json/decoder.py", line 339, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+  File "/usr/lib64/python3.6/json/decoder.py", line 355, in raw_decode
+    obj, end = self.scan_once(s, idx)
+json.decoder.JSONDecodeError: Expecting ',' delimiter: line 2 column 1 (char 1025)
+   TP Muse, 4 node(s), 65536 tokens in the context, each node:  (666 s)
+      0: XG_SUM node 0: 13544 sums of one token; us each: send 6.34, wait mean 18.81 p50 14.38 p90 21.74 p99 108.62 max 5474, add 12.02
+      0: ggml-xgroup: node 0 of 4
+      1: XG_SUM node 1: 13544 sums of one token; us each: send 6.77, wait mean 15.59 p50 14.45 p90 20.90 p99 104.39 max 1439, add 12.27
+      1: ggml-xgroup: node 1 of 4
+      2: XG_SUM node 2: 13544 sums of one token; us each: send 6.19, wait mean 20.23 p50 14.80 p90 24.32 p99 116.42 max 3855, add 10.57
+   TP log probability, 1 node(s): NLL 1 per batch: 1.64855 per token, difference to 1 per batch -0.00000
+   TP reading 1024, 4096: p 267.59  p 240.78  tok/s
+   TP log probability, 4 node(s): NLL 1 per batch: 1.64750 per token, difference to 1 per batch -0.00000
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "<string>", line 1, in <listcomp>
+  File "<string>", line 1, in <genexpr>
+  File "/usr/lib64/python3.6/json/__init__.py", line 354, in loads
+    return _default_decoder.decode(s)
+  File "/usr/lib64/python3.6/json/decoder.py", line 339, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+  File "/usr/lib64/python3.6/json/decoder.py", line 355, in raw_decode
+    obj, end = self.scan_once(s, idx)
+json.decoder.JSONDecodeError: Invalid control character at: line 1 column 1025 (char 1024)
+== done
