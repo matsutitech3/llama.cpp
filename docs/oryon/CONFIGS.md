@@ -23,13 +23,26 @@ Sources: Qualcomm product pages and launch coverage (Tom's Hardware, Notebookche
 | X2 Elite Extreme | X2E-96-100 | 18 | X2-90 | 228 GB/s | expected |
 | X2 Elite | X2E-90-100, X2E-88-100 | 18 (12 + 6) | X2-90, 1.70 GHz | 152 GB/s (128-bit) | expected, lower decode |
 | X2 Elite | X2E-84-100, X2E-80-100, X2E-78-100 | 12 (6 prime + 6 performance) | Adreno X2-85 | 152 GB/s | untested |
-| X2 Plus | X2P-64-100 | 10 (6 prime + 4 performance) | Adreno X2-45, 1.7 GHz | 152 GB/s | untested, RAM usually 16-32 GB |
+| X2 Plus | X2P-64-100 | 10 (6 prime + 4 performance) | Adreno X2-45, 1.7 GHz | 152 GB/s | untested, small GPU |
 | X2 Plus | X2P-42-100 | 6 prime | X2-45, 0.91 GHz | 152 GB/s | not recommended |
 | X Elite (first generation) | X1E-00-1DE, X1E-84-100, X1E-80-100, X1E-78-100 | 12 identical cores | Adreno X1-85 | 135 GB/s (up to 64 GB) | untested |
 | X Plus | X1P-66-100, X1P-64-100 | 10 identical | X1-85 | 135 GB/s | untested |
 | X Plus / X | X1P-46-100, X1P-42-100, X1-26-100 | 8 identical | X1-45 (or X1-85 at 0.63 GHz) | 135 GB/s | not recommended |
 
-Tier meaning: **tested** = measured by the authors. **expected** = same silicon generation and core layout, no measurement. **untested** = different core layout or GPU: the scripts run, the numbers are unknown. **not recommended** = RAM below about 44 GB or a chip far below the tested one.
+Tier meaning: **tested** = measured by the authors. **expected** = same silicon generation and core layout, no measurement. **untested** = different core layout or GPU: the scripts run, the numbers are unknown. **not recommended** = a chip far below the tested one. No tier stops the installation; RAM is handled separately (next section).
+
+## RAM: 48, 32, 24 and 16 GB
+
+The setup reads the RAM size and picks the settings. It never refuses a machine. The model keeps about 20.5 GB in memory (the 11.5 GB lookup table stays on the SSD); each token of context adds about 25.6 KB.
+
+| Installed RAM | Context | Chats at once | Batch | Prompt cache | What to expect |
+|---|---|---|---|---|---|
+| 64 GB | 262144 | 4 | 1024 | 4096 MiB | not measured |
+| 48 GB | 65536 | 4 | 1024 | 1024 MiB | full speed (measured) |
+| 32 GB | 32768 | 1 | 512 | 256 MiB | fits when about 24 GB is free at start |
+| 16-24 GB | 8192 | 1 | 512 | none | starts, but Windows swaps and answers are slow; use a smaller model with `-Model` |
+
+The 32 GB row was measured on the 48 GB laptop with the extra memory taken away, not on a real 32 GB machine; numbers are in [RESULTS.md](RESULTS.md). `-Ctx`, `-Slots`, `-Ub` and `-CacheRamMiB` override each value.
 
 ## What the scripts decide for you
 
@@ -37,9 +50,9 @@ Tier meaning: **tested** = measured by the authors. **expected** = same silicon 
 
 * `threads` = number of prime cores; `decode_mask` = affinity mask of the prime cores; `other_mask` = everything else (used by the core switch).
 * On a chip where Windows reports a single class (all first-generation parts), there is no prime/performance split: `threads` = logical cores - 2 and no affinity mask is applied to decode (the other cores stay for Windows).
-* `cache_ram_mib` = 4096 (see TROUBLESHOOTING: the default 8192 MiB prompt cache pushed the 48 GB tested machine into memory exhaustion before the allocation fallback; 4096 is a middle setting chosen by the maintainer and was not soak-tested).
+* `ctx`, `slots`, `ub`, `cache_ram_mib` and `need_free_gb` from the RAM size (table above). llama.cpp's default 8192 MiB prompt cache pushed the 48 GB test machine into memory exhaustion, see TROUBLESHOOTING.
 
-You can override every value: `oryon-setup.ps1 -Threads N -Mask 0x... -Ctx N -Slots N -CacheRamMiB N`.
+You can override every value: `oryon-setup.ps1 -Threads N -Mask 0x... -Ctx N -Slots N -Ub N -CacheRamMiB N`.
 
 ## Per-configuration instructions
 
@@ -56,22 +69,22 @@ Same 12 + 6 layout and the same GPU (X2-90). The X2E-88/90 have a 128-bit memory
 
 6 prime + 6 performance cores, Adreno X2-85, 152 GB/s. The setup script picks 6 decode threads on the prime cores. Whether adding the performance cores helps is unknown: after setup, compare `oryon-check.ps1` with `-Threads 6` (default), `-Threads 12 -Mask <all cores>` and `-Threads 8`. Keep the best. Prefill speed depends on the X2-85 GPU, which has fewer resources than the X2-90 (check the real figure with `oryon-check.ps1`). Report your numbers (see "Reporting results" below).
 
-### X2 Plus, X2P-64-100 / X2P-42-100 (untested; usually too little RAM)
+### X2 Plus, X2P-64-100 / X2P-42-100 (untested)
 
-X2-45 GPU and 6 prime cores (+4 performance on the 64). Most laptops with these chips ship with 16-32 GB, which cannot hold the 33.7 GB model. With 48 GB or more the setup works as for the 12-core Elite; the small GPU makes prefill the likely weak point. For 16-32 GB machines this package is the wrong tool: use a smaller model with upstream llama.cpp.
+X2-45 GPU and 6 prime cores (+4 performance on the 64). The setup works as for the 12-core Elite; the small GPU makes prefill the likely weak point. With 32 GB the compact settings above apply. With 16 GB use a smaller model.
 
 ### First-generation Snapdragon X Elite / X Plus (X1E-*, X1P-*; untested)
 
-12 (or 10) identical Oryon cores, Adreno X1-85, 135 GB/s, up to 64 GB. Windows reports one efficiency class, so there is no prime/performance split: the scripts use cores - 2 decode threads, no affinity mask, and the core switch has nothing to pin to (skip it). The GPU path needs the Adreno OpenCL driver (the X1 generation works with upstream llama.cpp's OpenCL backend). Two things are unverified here: whether the CPU repack paths the hybrid mode relies on (i8mm for q8_0/q4_K/q5_K/q6_K, dotprod for iq4_nl) are available on your cores (the `llama-bench` system-info line shows `MATMUL_INT8 = 1` and `DOTPROD = 1` when they are), and the prefill speed of the X1-85. Run `oryon-check.ps1` and read the warnings. 64 GB machines have enough RAM; 32 GB machines do not.
+12 (or 10) identical Oryon cores, Adreno X1-85, 135 GB/s, up to 64 GB. Windows reports one efficiency class, so there is no prime/performance split: the scripts use cores - 2 decode threads, no affinity mask, and the core switch has nothing to pin to (skip it). The GPU path needs the Adreno OpenCL driver (the X1 generation works with upstream llama.cpp's OpenCL backend). Two things are unverified here: whether the CPU repack paths the hybrid mode relies on (i8mm for q8_0/q4_K/q5_K/q6_K, dotprod for iq4_nl) are available on your cores (the `llama-bench` system-info line shows `MATMUL_INT8 = 1` and `DOTPROD = 1` when they are), and the prefill speed of the X1-85. Run `oryon-check.ps1` and read the warnings. 32 GB machines get the compact settings above.
 
 ### X1P-46/42, X1-26 (8 cores, X1-45; not recommended)
 
-The GPU is much smaller than the one the prefill path was tuned for and 16-32 GB RAM cannot hold the model.
+The GPU is much smaller than the one the prefill path was tuned for, so expect slow prompt reading. The setup still installs.
 
 ## Checklist for any chip
 
 1. Windows 11 ARM64, the current Qualcomm Adreno GPU driver (it provides `OpenCL.dll`), AC power, power mode **Best performance**.
-2. At least 44 GB RAM (48 GB tested); close other large programs. Check with `oryon-setup.ps1 -ReportOnly`.
+2. RAM: 48 GB for full settings, 32 GB for compact ones; close other large programs. Check with `oryon-setup.ps1 -ReportOnly`.
 3. `oryon-check.ps1` should print `pp2048` in the 300s and `tg128` in the 40s on the tested chip; the script warns when it sees something far below that.
 4. Do not run two copies of the model at once (two servers, or a server and a benchmark): they do not fit.
 

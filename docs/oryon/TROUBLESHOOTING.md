@@ -7,8 +7,8 @@ Earlier builds aborted the whole server when a small OpenCL allocation failed. W
 What the package does about it:
 
 * The build now falls back to the generic GEMM when that allocation fails (commit `32234dea0`). The patched build served 160 of 160 requests in the same test.
-* `oryon-serve.ps1` uses `--cache-ram 4096` (a middle setting between 2048 and the 8192 default; not soak-tested, lower it with `-CacheRamMiB` if free RAM stays under 2 GB) and restarts the server after an abort (5 s delay) or after 3 minutes without `/health` answers.
-* If it still aborts repeatedly: close other large programs, lower `-Ctx`, `-Slots` or `-CacheRamMiB`, and use 64 GB if you can.
+* `oryon-serve.ps1` uses a prompt cache sized for your RAM (1024 MiB on 48 GB; change it with `-CacheRamMiB`) and restarts the server after an abort (5 s delay) or after 3 minutes without `/health` answers.
+* If it still aborts repeatedly: close other large programs, lower `-Ctx`, `-Slots` or `-CacheRamMiB`, and use a smaller `-Ub`.
 * If an old console window still looks hung after an abort, press Ctrl+C in it. A dead `llama-server.exe` leaves nothing running.
 
 ## Decode is slow (below 30 tok/s)
@@ -25,7 +25,15 @@ Happens when another copy of the model (a server, a benchmark) holds 30 GB. Stop
 
 ## `oryon-setup.ps1` says NOT-RECOMMENDED
 
-Under 44 GB RAM the 33.7 GB model does not fit with the KV cache and Windows. Use `-Force` only to experiment.
+That is a remark about the chip (small GPU or few cores), not a stop. The installation goes on.
+
+## "N MiB of weights do not fit into the memory shared with the GPU"
+
+The GPU driver refused more memory, so part of the model went into ordinary memory. The answers are the same; reading prompts is slower. Close large programs and start again, or lower `-Ctx`.
+
+## Writing is much slower than reading suggests, and the disk is busy
+
+Windows is swapping: too little RAM is free. `oryon-serve.ps1` warns about this at start. Close browsers, Docker and virtual machines, or use a smaller context.
 
 ## Prompt cache and multi-turn chat
 

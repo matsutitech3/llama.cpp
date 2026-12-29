@@ -5,7 +5,7 @@ Before you start, read [CONFIGS.md](CONFIGS.md) and find your chip: only the Sna
 
 ## 0. Requirements
 
-* Windows 11 ARM64 on a Snapdragon X or X2 laptop with **48 GB RAM or more** (the model file is 33.7 GB).
+* Windows 11 ARM64 on a Snapdragon X or X2 laptop with 48 GB RAM (full settings) or 32 GB (compact settings, chosen automatically). Smaller machines install too, but should use a smaller model.
 * The Qualcomm Adreno GPU driver installed (it provides `OpenCL.dll` in `C:\Windows\System32`).
 * AC power. In Settings > System > Power set the mode to **Best performance**.
 * About 40 GB free disk for the model, or about 100 GB if you build the model yourself (the Q8_0 source is 60 GB).
@@ -30,7 +30,7 @@ powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -ReportOnly
 ```
 
 It prints the CPU, GPU, RAM, which logical processors are prime cores, and one of: TESTED, EXPECTED, UNTESTED, NOT-RECOMMENDED.
-If it says NOT-RECOMMENDED, stop here (the model does not fit comfortably).
+It also prints the context, number of chats and batch size it chose for your RAM. The rating is information only: nothing is refused. See [CONFIGS.md](CONFIGS.md).
 
 ## 3. Install the build and write the config
 
@@ -73,7 +73,7 @@ On the tested chip it prints `pp2048` about 305-320 tok/s and `tg128` about 42-4
 powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1
 ```
 
-An OpenAI-compatible server and web UI start on `http://127.0.0.1:8082` (4 parallel slots, 256K context, prompt cache 4 GiB).
+An OpenAI-compatible server and web UI start on `http://127.0.0.1:8082` (on 48 GB: 4 parallel slots, 64K context, 1 GiB prompt cache; on 32 GB: one chat, 32K context).
 The window must stay open; Ctrl+C ends it. The script restarts the server if it aborts or stops answering (see TROUBLESHOOTING).
 Stop a background copy with `oryon-serve.ps1 -Stop`. `-Port`, `-Ctx`, `-Slots`, `-CacheRamMiB`, `-NoThink` and `-Effort low|medium|high` change the defaults.
 

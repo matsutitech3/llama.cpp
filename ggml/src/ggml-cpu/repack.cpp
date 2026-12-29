@@ -5342,7 +5342,41 @@ static size_t ggml_backend_cpu_repack_buffer_type_get_max_size(ggml_backend_buff
 }
 
 static ggml_backend_buffer_t ggml_backend_cpu_repack_buffer_type_alloc_buffer(ggml_backend_buffer_type_t buft, size_t size) {
-    ggml_backend_buffer_t buffer = ggml_backend_buft_alloc_buffer(g_repack_backing_buft ? g_repack_backing_buft : ggml_backend_cpu_buffer_type(), size);
+    ggml_backend_buffer_t buffer = nullptr;
+    if (g_repack_backing_buft) {
+        // The GPU driver can refuse more shared memory. Weights that do not fit go to plain memory,
+        // where only the CPU uses them, instead of failing the load. The KV cache and the compute buffers are allocated later and
+        // cannot do that, so weights leave room for them: GGML_HYBRID_RESERVE_MB (default 1024).
+        static const size_t reserve = [] { const char * e = getenv("GGML_HYBRID_RESERVE_MB"); return (size_t) (e ? atoi(e) : 1024) << 20; }();
+        static bool full = false;
+        if (!full) {
+            buffer = ggml_backend_buft_alloc_buffer(g_repack_backing_buft, size);
+            std::vector<ggml_backend_buffer_t> probe;
+            const size_t step = (size_t) 512 << 20;
+            for (size_t got = 0; got < reserve && buffer; got += step) {
+                ggml_backend_buffer_t b = ggml_backend_buft_alloc_buffer(g_repack_backing_buft, step);
+                if (b == nullptr) {
+                    ggml_backend_buffer_free(buffer);
+                    buffer = nullptr;
+                    break;
+                }
+                probe.push_back(b);
+            }
+            for (ggml_backend_buffer_t b : probe) {
+                ggml_backend_buffer_free(b);
+            }
+            full = buffer == nullptr;
+        }
+        if (buffer == nullptr) {
+            GGML_LOG_WARN("%s: %zu MiB of weights do not fit into the memory shared with the GPU: the CPU reads prompts for them, which is slower\n",
+                          __func__, size >> 20);
+        }
+    }
+    if (buffer == nullptr) {
+        // the size was computed for the alignment of the backing buffer type, plain memory can start less aligned
+        buffer = ggml_backend_buft_alloc_buffer(ggml_backend_cpu_buffer_type(),
+                                                size + (g_repack_backing_buft ? ggml_backend_buft_get_alignment(g_repack_backing_buft) : 0));
+    }
 
     if (buffer == nullptr) {
         return nullptr;

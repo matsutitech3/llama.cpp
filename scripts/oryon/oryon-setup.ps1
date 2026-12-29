@@ -13,12 +13,13 @@ param(
   [int]$Threads = 0,            # decode threads; default = number of prime cores
   [string]$Mask = '',           # decode affinity mask; default = prime cores
   [int]$Port = 8082,
-  [int]$Ctx = 262144,
-  [int]$Slots = 4,
-  [int]$CacheRamMiB = 4096,     # prompt-cache RAM; 4096 (llama.cpp default 8192) leaves more free RAM on a 48 GB machine; not measured, 8192 crashed the unpatched build
+  [int]$Ctx = 0,                # context, slots, batch and prompt cache: default = chosen from the RAM size
+  [int]$Slots = 0,
+  [int]$Ub = 0,
+  [int]$CacheRamMiB = -1,
   [switch]$SwitchShortcut,      # put a 'llama cores' shortcut for the core switch on the desktop
   [switch]$AdminShortcut,       # the same, started as administrator (can also move system services)
-  [switch]$Force                # install even when the chip is rated not-recommended
+  [switch]$Force                # no longer needed: nothing is refused
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'oryon-lib.ps1')
@@ -41,8 +42,11 @@ if (-not (Test-Path "$env:SystemRoot\System32\OpenCL.dll")) { Write-Warning 'Ope
 $pm = $(if ($Mask) { $Mask } else { $hw.PrimeMask })
 $th = $(if ($Threads -gt 0) { $Threads } elseif ($hw.SameClass) { [math]::Max(1, $hw.Logical - 2) } else { $hw.PrimeCpus.Count })
 Write-Host "Decode : -t $th -C $pm --cpu-strict 1  (change with -Threads / -Mask)"
+$fit = Get-OryonFit $hw.RamGB
+if ($Ctx -le 0) { $Ctx = $fit.Ctx }; if ($Slots -le 0) { $Slots = $fit.Slots }; if ($Ub -le 0) { $Ub = $fit.Ub }; if ($CacheRamMiB -lt 0) { $CacheRamMiB = $fit.CacheRamMiB }
+Write-Host "Memory : context $Ctx, $Slots chat(s) at once, batch $Ub, prompt cache $CacheRamMiB MiB"
+Write-Host "  - $($fit.Note)"
 if ($ReportOnly) { return }
-if ($t.Tier -eq 'not-recommended' -and -not $Force) { Write-Host 'Stopping: this machine is rated not-recommended for the 33.7 GB model. Re-run with -Force to install anyway.'; exit 2 }
 
 $home_ = Get-OryonHome
 New-Item -ItemType Directory -Force -Path $home_, (Join-Path $home_ 'bin'), (Join-Path $home_ 'models') | Out-Null
@@ -74,7 +78,7 @@ $cfg = [ordered]@{
   tier = $t.Tier; cpu = $hw.CpuName; part = $hw.Part; gpu = $hw.GpuName; ram_gb = $hw.RamGB
   prime_cpus = $hw.PrimeCpus; prime_mask = $hw.PrimeMask; other_cpus = $hw.OtherCpus; other_mask = $hw.OtherMask
   decode_mask = $pm; threads = $th
-  bin = (Join-Path $home_ 'bin'); model = $Model; port = $Port; ctx = $Ctx; slots = $Slots; ub = 1024; cache_ram_mib = $CacheRamMiB
+  bin = (Join-Path $home_ 'bin'); model = $Model; port = $Port; ctx = $Ctx; slots = $Slots; ub = $Ub; need_free_gb = $fit.NeedFreeGB; cache_ram_mib = $CacheRamMiB
 }
 Save-OryonConfig $cfg
 Write-Host "Config written: $(Join-Path $home_ 'oryon.json')"

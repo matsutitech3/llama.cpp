@@ -66,19 +66,26 @@ function Get-OryonHardware {
 #   tested          measured by the authors (Snapdragon X2 Elite Extreme, reported by Windows as X2E-94-100, 48 GB)
 #   expected        same silicon generation, same core layout; not measured here
 #   untested        different core layout or GPU; the scripts run it but numbers are unknown
-#   not-recommended model does not fit comfortably (RAM below 44 GB) or the chip is far below the tested one
+# The RAM does not change the tier: Get-OryonFit picks settings for it. Nothing is refused.
 function Get-OryonTier($hw) {
   $notes = @()
-  if ($hw.RamGB -lt 44) { return [pscustomobject]@{ Tier = 'not-recommended'; Notes = @("RAM is $($hw.RamGB) GB: the 33.7 GB model plus KV cache and Windows need about 44 GB or more; 48 GB is the tested size.") } }
   if ($hw.Family -eq 'X2E' -and $hw.Part -match 'X2E-94') { return [pscustomobject]@{ Tier = 'tested'; Notes = @('This is the tested chip (18 cores: 12 prime + 6 performance, Adreno X2-90, 228 GB/s).') } }
   if ($hw.Family -eq 'X2E' -and $hw.Logical -eq 18) {
     if ($hw.Part -match 'X2E-96') { $notes += 'X2 Elite Extreme like the tested X2E-94-100 (18 cores, 228 GB/s per Qualcomm); not measured here.' } else { $notes += 'Same 18-core layout as the tested chip but a 128-bit memory bus (152 GB/s instead of 228 GB/s): decode is bandwidth-bound, expect lower decode speed. Prefill should be close.' }
     return [pscustomobject]@{ Tier = 'expected'; Notes = $notes }
   }
   if ($hw.Family -eq 'X2E') { return [pscustomobject]@{ Tier = 'untested'; Notes = @("12-core X2 Elite (6 prime + 6 performance, Adreno X2-85, 152 GB/s). The scripts use $($hw.PrimeCpus.Count) decode threads on the prime cores; try more with oryon-check -Threads.") } }
-  if ($hw.Family -eq 'X2P') { return [pscustomobject]@{ Tier = 'untested'; Notes = @('X2 Plus (Adreno X2-45, 152 GB/s, 6 prime cores + up to 4 performance). Laptops with this chip usually have 16-32 GB; this model needs 48 GB or more.') } }
+  if ($hw.Family -eq 'X2P') { return [pscustomobject]@{ Tier = 'untested'; Notes = @('X2 Plus (Adreno X2-45, 152 GB/s, 6 prime cores + up to 4 performance).') } }
   if ($hw.Family -in 'X1E', 'X1P', 'X1') { return [pscustomobject]@{ Tier = 'untested'; Notes = @('First-generation Snapdragon X: all cores are the same class (no prime/performance split), Adreno X1-85/X1-45, 135 GB/s. The hybrid path has not been run on it.') } }
   return [pscustomobject]@{ Tier = 'untested'; Notes = @('Chip not recognized as a Snapdragon X part.') }
+}
+
+# Settings by RAM. The model keeps about 20.5 GB in memory; the rest is context (25.6 KB per token) and work buffers.
+function Get-OryonFit([double]$ramGB) {
+  if ($ramGB -ge 60) { return [pscustomobject]@{ Ctx = 262144; Slots = 4; Ub = 1024; CacheRamMiB = 4096; NeedFreeGB = 29; Note = 'Full settings.' } }
+  if ($ramGB -ge 44) { return [pscustomobject]@{ Ctx = 65536; Slots = 4; Ub = 1024; CacheRamMiB = 1024; NeedFreeGB = 25; Note = 'The tested size.' } }
+  if ($ramGB -ge 28) { return [pscustomobject]@{ Ctx = 32768; Slots = 1; Ub = 512; CacheRamMiB = 256; NeedFreeGB = 24; Note = 'Compact settings: 32K context and one chat at a time. Close large programs first: about 24 GB must be free when the model starts.' } }
+  return [pscustomobject]@{ Ctx = 8192; Slots = 1; Ub = 512; CacheRamMiB = 0; NeedFreeGB = 22; Note = "The model needs about 21 GB and this machine has $ramGB GB, so Windows will swap and answers will be slow. A smaller model is the better choice: pass any GGUF file with -Model." }
 }
 
 function Read-OryonConfig { if (Test-Path $script:OryonCfgPath) { return (Get-Content $script:OryonCfgPath -Raw | ConvertFrom-Json) } else { return $null } }

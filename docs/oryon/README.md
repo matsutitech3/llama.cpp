@@ -4,7 +4,7 @@ This directory documents and ships a working setup for running a 35B-parameter m
 
 * the **Adreno GPU** reads the prompt (prefill, about 305-320 tok/s) through the OpenCL backend, using the same single copy of the weights that the CPU uses;
 * the **prime CPU cores** write the answer (decode, about 42-47 tok/s at short context, 32 tok/s at 64K);
-* 256K context, 4 parallel slots, a prompt cache, and a launcher that restarts the server if it aborts or hangs.
+* settings chosen from your RAM (48 GB: 64K context and 4 parallel slots; 32 GB: 32K and one chat; up to 256K on request), a prompt cache, and a launcher that restarts the server if it aborts or hangs.
 
 It is a fork of llama.cpp (branch `exp-smalln`). It is **not** part of upstream llama.cpp and nothing here is submitted upstream.
 

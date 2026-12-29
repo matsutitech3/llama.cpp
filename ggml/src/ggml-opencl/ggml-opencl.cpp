@@ -1740,7 +1740,7 @@ static ggml_backend_buffer_t ggml_cl_hy_buft_alloc_buffer(ggml_backend_buffer_ty
     cl_int err;
     cl_mem mem = clCreateBuffer(backend_ctx->context, CL_MEM_READ_WRITE | CL_MEM_ALLOC_HOST_PTR, alloc, NULL, &err);
     if (err != CL_SUCCESS) {
-        GGML_LOG_ERROR("%s: clCreateBuffer(ALLOC_HOST_PTR, %zu) failed: %d\n", __func__, alloc, err);
+        GGML_LOG_WARN("%s: the GPU driver refused %zu MiB of shared memory (%d)\n", __func__, alloc >> 20, err);
         return nullptr;
     }
     void * base = clEnqueueMapBuffer(backend_ctx->queue, mem, CL_TRUE, CL_MAP_READ | CL_MAP_WRITE, 0, alloc, 0, NULL, NULL, &err);
@@ -1950,6 +1950,13 @@ static int ggml_cl_hy_supports_op_impl(ggml_backend_opencl_context * backend_ctx
     // no buffer yet when the scheduler assigns backends, and letting the GPU claim those splits the graph.
     if (!ggml_cl_hy_gpu_allowed() || !g_cl_hy_active.load(std::memory_order_relaxed)) {
         return 0;
+    }
+    // repacked weights that did not fit into the GPU-visible memory live in plain CPU memory: these ops stay on the CPU
+    for (int i = 0; i < GGML_MAX_SRC; ++i) {
+        const ggml_backend_buffer_t b = op->src[i] ? op->src[i]->buffer : nullptr;
+        if (b && !ggml_cl_hy_is_host_buffer(b) && strcmp(ggml_backend_buft_name(b->buft), "CPU_REPACK") == 0) {
+            return 0;
+        }
     }
     bool involved = ggml_cl_hy_is_host_buffer(op->buffer);
     for (int i = 0; i < GGML_MAX_SRC && !involved; ++i) {

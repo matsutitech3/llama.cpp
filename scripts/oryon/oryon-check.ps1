@@ -13,7 +13,7 @@ $mf = $(if ($Model) { $Model } else { $cfg.model }); if (-not $mf -or -not (Test
 if (@(Get-Process llama-server -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host 'A llama-server is running: stop it first (oryon-serve.ps1 -Stop).'; exit 3 }
 $th = $(if ($Threads -gt 0) { $Threads } else { $cfg.threads }); $pm = $(if ($Mask) { $Mask } else { $cfg.decode_mask })
 $env:GGML_OPENCL_HYBRID = '1'
-$bargs = @('-m', $mf, '-ngl', '0', '-fa', '1', '-lzm', 'on', '-t', "$th", '--repack', '1', '-b', '2048', '-ub', '1024', '-p', '2048', '-n', '128', '-r', "$Reps", '-o', 'jsonl')
+$bargs = @('-m', $mf, '-ngl', '0', '-fa', '1', '-lzm', 'on', '-t', "$th", '--repack', '1', '-b', '2048', '-ub', "$(if ($cfg.ub) { $cfg.ub } else { 1024 })", '-p', '2048', '-n', '128', '-r', "$Reps", '-o', 'jsonl')
 if ($pm) { $bargs += @('-C', $pm, '--cpu-strict', '1') }
 Write-Host "llama-bench: -t $th -C $pm, pp2048 + tg128, $Reps repeats ..."
 $out = @(& (Join-Path $cfg.bin 'llama-bench.exe') @bargs 2>&1)

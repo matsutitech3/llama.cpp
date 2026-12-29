@@ -23,13 +23,15 @@ if ($Port -le 0) { $Port = [int]$cfg.port }; if ($Ctx -le 0) { $Ctx = [int]$cfg.
 if (-not $DryRun -and @(Get-Process llama-server -ErrorAction SilentlyContinue).Count -gt 0) { throw 'A llama-server is already running (oryon-serve.ps1 -Stop).' }
 try { $b = Get-CimInstance Win32_Battery -ErrorAction Stop | Select-Object -First 1; if ($b -and $b.BatteryStatus -eq 1) { Write-Warning 'On battery: decode and prefill are much slower. Plug in AC.' } } catch { }
 
+$free = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
+if ($cfg.need_free_gb -and $free -lt $cfg.need_free_gb) { Write-Warning ('{0:N1} GB of RAM is free; about {1} GB is needed for full speed. Close large programs (browsers, Docker, virtual machines), or lower -Ctx.' -f $free, $cfg.need_free_gb) }
 $env:GGML_OPENCL_HYBRID = '1'
 if (-not $env:GGML_OPENCL_QSA_GATHER) { $env:GGML_OPENCL_QSA_GATHER = '1' }   # fast prompt reading in long contexts; off by default in builds before 2026-12-29
 $a = @('-m', $mf, '--alias', 'qwen4', '-c', "$Ctx", '-np', "$Slots", '--kv-unified', '--jinja', '--port', "$Port",
        '-ngl', '0', '-t', "$($cfg.threads)", '-tb', "$($cfg.threads)", '-fa', 'on', '-ub', "$($cfg.ub)", '--lazy-mode', 'on', '--cache-ram', "$CacheRamMiB")
 if ($cfg.decode_mask) { $a += @('-C', $cfg.decode_mask, '--cpu-strict', '1', '-Cb', $cfg.decode_mask, '--cpu-strict-batch', '1') }
 $a += @('--temp', '1.0', '--top-p', '0.95', '--top-k', '20', '--min-p', '0.01', '--presence-penalty', '1.5')
-$a += @('--chat-template-kwargs', $(if ($NoThink) { Get-JsonArg '{"reasoning_effort":"off"}' } else { Get-JsonArg ('{"reasoning_effort":"' + $Effort + '"}') }))
+$a += @('--chat-template-kwargs', $(if ($NoThink) { Get-JsonArg '{"reasoning_effort":"off","enable_thinking":false}' } else { Get-JsonArg ('{"reasoning_effort":"' + $Effort + '"}') }))
 $a += $Extra
 Write-Host ("Qwen4-35B-A3B iq4nl-d4 hybrid | ctx {0} | {1} slots | decode {2} threads mask {3} | prompt cache {4} MiB | http://127.0.0.1:{5}" -f $Ctx, $Slots, $cfg.threads, $cfg.decode_mask, $CacheRamMiB, $Port)
 
@@ -52,6 +54,10 @@ while ($true) {
   } finally { if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
   $code = $p.ExitCode
   if ($NoRestart -or $code -eq 0 -or $code -eq -1073741510) { return }
+  if (-not $up) {   # failed while loading: leave the GPU driver more room for the context and work buffers, so more weights go to plain memory
+    $env:GGML_HYBRID_RESERVE_MB = "$(2 * $(if ($env:GGML_HYBRID_RESERVE_MB) { [int]$env:GGML_HYBRID_RESERVE_MB } else { 1024 }))"
+    Write-Warning "The start failed: trying again with $env:GGML_HYBRID_RESERVE_MB MiB of GPU memory kept free"
+  }
   if (((Get-Date) - $t0).TotalSeconds -lt 120) { $quick++ } else { $quick = 0 }
   if ($quick -ge 3) { Write-Warning "llama-server failed 3 times in a row within 2 minutes (exit $code); giving up. Check free RAM and the Adreno driver."; return }
   Write-Warning ("llama-server exited with code {0} after {1:N0} min; restarting in 5 s (Ctrl+C to cancel)" -f $code, (((Get-Date) - $t0).TotalMinutes))
