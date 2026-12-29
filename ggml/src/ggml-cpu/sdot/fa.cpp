@@ -1397,7 +1397,7 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
                 static const int dec3v = getenv("GGML_FA_DEC3") ? atoi(getenv("GGML_FA_DEC3")) : fa_f16() ? 1 : 3;
                 const bool dec3 = dec3v == 1 || (dec3v == 2 && N > 1) || (dec3v == 3 && N > 1 && Nkv >= 1024);
                 static const int64_t pfk = getenv("GGML_FA_DEC3_PF") ? std::max(0, atoi(getenv("GGML_FA_DEC3_PF"))) : 64;
-                const bool q8 = dec3 && nrow == 8 && nk > 0 && fa_q8(G, N, DK, DV);
+                const bool q8 = dec3 && nrow == 8 && nk > 0 && Nkv >= 16384 && fa_q8(G, N, DK, DV);   // fewer keys: its fixed cost is more than it saves (s032: Muse on 4 nodes 50 -> 53 tok/s at 0, 47 -> 50 at 8k; 42 -> 44 with it at 64k)
                 bool one = dec3 && (nrow == 16 || nrow == 32) && DK % 16 == 0 && DV % 16 == 0;
                 const uint16_t * mv[2] = { nullptr, nullptr };
                 for (int i = 0; one && i < (int) nrow / 16; i++) { mv[i] = mrow[16 * i]; for (int x = 1; x < 16; x++) one &= mrow[16 * i + x] == mv[i]; }

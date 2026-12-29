@@ -5,6 +5,9 @@
 // for 8 KB from each. Two slots per sender: a node sends round n + 2 only after it has all of round n + 1, which this node sends only after
 // its own threads are done with round n, so a slot is never written while it is read.
 #include "ggml-xgroup.h"
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 
 #include <cstdint>
 #include <cstdio>
@@ -135,7 +138,7 @@ extern "C" const void * ggml_xg_wait(int, uint64_t) { return nullptr; }
 #endif
 
 // --- sum over the nodes -------------------------------------------------------------------------------------------------------------------
-// One thread: copies its part out, sends, waits for the others, adds up in the order of the nodes (so every node gets the same bits and the nodes stay in step).
+// Copy the part out, send, wait for the others, add up in the order of the nodes (so every node gets the same bits and the nodes stay in step).
 // GGML_XG_PROF=1: at exit, per call: copy + send, wait for the slowest node, add
 namespace {
 struct xg_prof { bool on = getenv("GGML_XG_PROF") && atoi(getenv("GGML_XG_PROF")) != 0; double t[3] = {}, mx = 0; uint64_t n = 0; std::vector<float> w;
@@ -159,17 +162,41 @@ void xg_sum_mt(struct ggml_tensor * dst, const struct ggml_tensor * a, int ith, 
         S().wait(nth);
     }
 }
-void xg_sum_f(struct ggml_tensor * dst, const struct ggml_tensor * a, int ith, int nth, void *) {
-    if (nth > 1) { xg_sum_mt(dst, a, ith, nth); return; }
-    const int E = ggml_xg_size(), me = ggml_xg_rank(); const size_t n = (size_t) ggml_nelements(dst), CH = 61440; const float * x = (const float *) a->data; float * y = (float *) dst->data; xg_prof & pr = P(); const bool one = pr.on && dst->ne[1] == 1;
-    for (size_t i = 0; i < n; i += CH) {
-        const size_t m = n - i < CH ? n - i : CH; const double t0 = one ? us() : 0; const uint64_t r = ggml_xg_next(); memcpy(ggml_xg_send_buf(r), x + i, m * 4); ggml_xg_post(m * 4); const double t1 = one ? us() : 0;
-        const float * p[16]; for (int q = 0; q < E; q++) p[q] = (const float *) ggml_xg_wait(q, r); const double t2 = one ? us() : 0; (void) me;
-        float * o = y + i; const float * p0 = p[0], * p1 = p[1];
-        if (E == 2) { for (size_t j = 0; j < m; j++) o[j] = p0[j] + p1[j]; }
-        else { for (size_t j = 0; j < m; j++) o[j] = p0[j] + p1[j]; for (int q = 2; q < E; q++) { const float * z = p[q]; for (size_t j = 0; j < m; j++) o[j] += z[j]; } }
+// one to a few tokens (decode): the first GGML_XG_T threads (4) copy and add, thread 0 sends; 16-bit floats on the wire (GGML_XG_F16, default 1) halve what is sent and read back.
+// The order of the additions is that of the nodes and each node adds its own part as sent, so all nodes still get the same bits
+#if defined(__aarch64__)
+inline void to16(uint16_t * o, const float * x, size_t n) { size_t j = 0; for (; j + 8 <= n; j += 8) vst1q_u16(o + j, vreinterpretq_u16_f16(vcombine_f16(vcvt_f16_f32(vld1q_f32(x + j)), vcvt_f16_f32(vld1q_f32(x + j + 4))))); for (; j < n; j++) o[j] = ggml_fp32_to_fp16(x[j]); }
+inline void add16(float * o, const uint16_t * const * p, int E, size_t n) {
+    size_t j = 0; for (; j + 8 <= n; j += 8) {
+        float16x8_t h = vreinterpretq_f16_u16(vld1q_u16(p[0] + j)); float32x4_t a = vcvt_f32_f16(vget_low_f16(h)), b = vcvt_f32_f16(vget_high_f16(h));
+        for (int k = 1; k < E; k++) { h = vreinterpretq_f16_u16(vld1q_u16(p[k] + j)); a = vaddq_f32(a, vcvt_f32_f16(vget_low_f16(h))); b = vaddq_f32(b, vcvt_f32_f16(vget_high_f16(h))); }
+        vst1q_f32(o + j, a); vst1q_f32(o + j + 4, b); }
+    for (; j < n; j++) { float a = ggml_fp16_to_fp32(p[0][j]); for (int k = 1; k < E; k++) a += ggml_fp16_to_fp32(p[k][j]); o[j] = a; }
+}
+#else
+inline void to16(uint16_t * o, const float * x, size_t n) { for (size_t j = 0; j < n; j++) o[j] = ggml_fp32_to_fp16(x[j]); }
+inline void add16(float * o, const uint16_t * const * p, int E, size_t n) { for (size_t j = 0; j < n; j++) { float a = ggml_fp16_to_fp32(p[0][j]); for (int k = 1; k < E; k++) a += ggml_fp16_to_fp32(p[k][j]); o[j] = a; } }
+#endif
+int xg_env(const char * n, int d) { const char * e = getenv(n); return e && *e ? atoi(e) : d; }
+void xg_sum_few(struct ggml_tensor * dst, const struct ggml_tensor * a, int ith, int nth) {
+    static const int T0 = std::max(1, xg_env("GGML_XG_T", 4)); static const bool half = xg_env("GGML_XG_F16", 1) != 0; const int T = std::min(nth, T0); if (ith >= T) return;
+    const int E = ggml_xg_size(); const size_t n = (size_t) ggml_nelements(dst), CH = 61440, sz = half ? 2 : 4; const float * x = (const float *) a->data; float * y = (float *) dst->data; xg_prof & pr = P(); const bool one = pr.on && ith == 0 && dst->ne[1] == 1;
+    if (ith == 0) { xg_round = ggml_xg_next(); }
+    if (T > 1) { S().wait(T); }
+    const uint64_t r0 = xg_round;
+    for (size_t i = 0, c = 0; i < n; i += CH, c++) {
+        const size_t m = n - i < CH ? n - i : CH, q = (m / 128 + T) / T * 128, lo = std::min(m, q * ith), hi = std::min(m, lo + q); const uint64_t r = r0 + c; const double t0 = one ? us() : 0;
+        char * tx = (char *) ggml_xg_send_buf(r); if (hi > lo) { if (half) to16((uint16_t *) tx + lo, x + i + lo, hi - lo); else memcpy((float *) tx + lo, x + i + lo, (hi - lo) * 4); }
+        if (T > 1) { S().wait(T); }
+        if (ith == 0) { ggml_xg_post(m * sz); }
+        const double t1 = one ? us() : 0;
+        const void * p[16]; for (int k = 0; k < E; k++) p[k] = k == ggml_xg_rank() ? tx : ggml_xg_wait(k, r); const double t2 = one ? us() : 0; float * o = y + i;
+        if (half) { const uint16_t * h[16]; for (int k = 0; k < E; k++) h[k] = (const uint16_t *) p[k] + lo; if (hi > lo) add16(o + lo, h, E, hi - lo); }
+        else { const float * p0 = (const float *) p[0], * p1 = (const float *) p[1]; for (size_t j = lo; j < hi; j++) o[j] = p0[j] + p1[j]; for (int k = 2; k < E; k++) { const float * z = (const float *) p[k]; for (size_t j = lo; j < hi; j++) o[j] += z[j]; } }
+        if (T > 1) S().wait(T);
         if (one) { const double t3 = us(); pr.t[0] += t1 - t0; pr.t[1] += t2 - t1; pr.t[2] += t3 - t2; pr.n++; pr.w.push_back((float) (t2 - t1)); if (t2 - t1 > pr.mx) pr.mx = t2 - t1; }
     }
 }
+void xg_sum_f(struct ggml_tensor * dst, const struct ggml_tensor * a, int ith, int nth, void *) { if (dst->ne[1] <= 8) xg_sum_few(dst, a, ith, nth); else xg_sum_mt(dst, a, ith, nth); }
 }  // namespace
-extern "C" struct ggml_tensor * ggml_xg_sum(struct ggml_context * ctx, struct ggml_tensor * a) { GGML_ASSERT(a->type == GGML_TYPE_F32 && ggml_is_contiguous(a)); return ggml_map_custom1_inplace(ctx, a, xg_sum_f, a->ne[1] > 8 ? GGML_N_TASKS_MAX : 1, nullptr); }
+extern "C" struct ggml_tensor * ggml_xg_sum(struct ggml_context * ctx, struct ggml_tensor * a) { GGML_ASSERT(a->type == GGML_TYPE_F32 && ggml_is_contiguous(a)); return ggml_map_custom1_inplace(ctx, a, xg_sum_f, GGML_N_TASKS_MAX, nullptr); }

@@ -3650,6 +3650,9 @@ R
   grp() { local n=$1 hs; shift; hs=$(echo $H | cut -d, -f1-$n); PORT=$(( ${PORT:-29800} + 8 )); if [ $n = 1 ]; then srun --overlap -N 1 -n 1 -c 48 -w $hs env TPN=1 TPW=$W GGML_SDOT_NUMA_MOVE=1 $D/run.sh "$@"; else
     srun --overlap -K -N $n --ntasks-per-node=1 -c 48 -w $hs -l env TPN=$n TPW=$W GGML_SDOT_NUMA_MOVE=1 GGML_XG_PROF=1 GGML_XG_HOSTS=$hs GGML_XG_PORT=$PORT $D/run.sh "$@"; fi; }
   tg() { grep -aE "\| +(pp|tg)[0-9]" | awk -F'|' '{print $(NF-2), $(NF-1)}' | sed -E 's/ +/ /g; s/ ± [0-9.]+//' | paste -sd';' -; }   # one line per node and test: long json lines are cut by srun -l
+  if [ $PART = tqF ]; then   # the sum over the nodes: 1 thread and 32 bits / 4 threads / 4 threads and 16 bits / 8 threads and 16 bits; then log probability                   ~25 min
+    for v in "1 0" "4 0" "4 1" "8 1"; do set -- $v; for n in 2 $N; do for d in 0 8192; do echo "   TP Muse, $n nodes, $d tokens, sum with $1 threads, 16 bits $2: $(grp $n env GGML_XG_T=$1 GGML_XG_F16=$2 timeout -s KILL 900 $BB -m @MODEL@ -p 0 -n 64 -d $d -b 2048 -ub 1024 -r 3 2>$D/e | tg)"; grep -h XG_SUM $D/e | sort | head -1 | cut -c1-200; done; done; done
+    for h in 0 1; do echo "   TP log probability, $N nodes, 16 bits $h: $(grp $N env GGML_XG_F16=$h timeout -s KILL 1500 $B/batch-nll @MODEL@ $D/p.txt 512 96 48 2>/dev/null | grep "NLL 1 per batch:" | sed 's/^[0-9]*: //' | sort -u | cut -c1-70 | paste -sd'|' -)"; done; rm -rf $D; exit 0; fi
   if [ $PART = tqE ]; then   # where a token's time goes on 1, 2 and N nodes (op profile of node 0), at 0 and 8k; new 8-query attention off / on                                            ~20 min
     [ -s $W-tp1of2.gguf ] || $D/tps $W.gguf $W 2 >/dev/null; for n in 1 2 $N; do for d in 0 8192; do echo "== TP $n node(s), depth $d"
       grp $n env GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 900 $BB -m @MODEL@ -p 0 -n 128 -d $d -b 2048 -ub 1024 -r 1 >$D/o 2>&1; tg < $D/o; sed 's/^0: *//' $D/o | grep -vE "^ *[1-9]: " | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c&&k<34;j++) if(L[j]!=""){print L[j]; k++}}' | cut -c1-150; done; done
@@ -3659,6 +3662,9 @@ R
     echo "   TP Muse, $n node(s), $d tokens in the context, each node: $r ($((SECONDS - t0)) s)"; grep -E "XG_SUM|xgroup:.*(no|cannot|lost|away)|ASSERT|srun: error|rror:" $D/e | sort | head -5 | cut -c1-230 | sed 's/^/      /'; done; done
   case $PART in tqA|tqB) for n in 1 $N; do echo "   TP log probability, $n node(s): $(grp $n timeout -s KILL 1500 $B/batch-nll @MODEL@ $D/p.txt 512 96 48 2>/dev/null | grep "NLL 1 per batch:" | sed 's/^[0-9]*: //' | sort -u | cut -c1-70 | paste -sd'|' -)"; grp $n timeout -s KILL 600 $BB -m @MODEL@ -p 1024,4096 -n 0 -ub 1024 -b 2048 -r 1 2>/dev/null | tg | sed 's/^/   TP reading 1024, 4096: /'; done ;; esac
   rm -rf $D ;;
+tqQ)
+  # Qwen4 (8 queries on a key head too): the new attention kernel off / on behind long contexts, one node                                          ~45 min
+  for d in 32768 131072; do for v in 0 1; do echo "   Qwen4, 1 node, $d tokens in the context, GGML_FA_Q8=$v: $(GGML_FA_Q8=$v GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 2400 $BENCH -p 0 -n 64 -d $d -b 2048 -ub 1024 -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; print(' '.join('%.2f tok/s' % json.loads(l)['avg_ts'] for l in sys.stdin if l.startswith('{')))")"; done; done ;;
 dsP5f)
   # Expert parallelism, first version: the same model in lockstep on 1 / 2 / 4 nodes (GGML_XG_HOSTS), each computes every 2nd / 4th of the 8
   # selected experts of a decode token, the parts (8 KB) by RDMA write. Speed with 0 and 32k of context, engine phases, and the log
