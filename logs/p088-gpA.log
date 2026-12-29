@@ -1,0 +1,80 @@
+== node ai-l40s-01.cloud.r-ccs.riken.jp part gpA commit 28274aafc GPU parts on ai-l40s: gpA (node, CUDA build, Qwen4 prompt speed)
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+== the node
+name, memory.total [MiB], driver_version, pcie.link.gen.max, pcie.link.width.max, power.limit [W]
+NVIDIA L40S, 46068 MiB, 620.70.10, 4, 16, 350.00 W
+	[4mGPU0	NIC0	NIC1	NIC2	NIC3	NIC4	CPU Affinity	NUMA Affinity	GPU NUMA ID[0m
+GPU0	 X 	PXB	PXB	PXB	PXB	NODE	0-15	0		N/A
+NIC0	PXB	 X 	PXB	PXB	PXB	NODE				
+NIC1	PXB	PXB	 X 	PIX	PXB	NODE				
+NIC2	PXB	PXB	PIX	 X 	PXB	NODE				
+NIC3	PXB	PXB	PXB	PXB	 X 	NODE				
+NIC4	NODE	NODE	NODE	NODE	NODE	 X 				
+
+Legend:
+
+  X    = Self
+  SYS  = Connection traversing PCIe as well as the SMP interconnect between NUMA nodes (e.g., QPI/UPI)
+  NODE = Connection traversing PCIe as well as the interconnect between PCIe Host Bridges within a NUMA node
+  PHB  = Connection traversing PCIe as well as a PCIe Host Bridge (typically the CPU)
+CPU(s):                                  128
+Model name:                              AMD EPYC 9554 64-Core Processor
+CPU(s) scaling MHz:                      44%
+NUMA node(s):                            2
+Mem:            1511          43        1447           0          28        1467
+Filesystem                         Size  Used Avail Use% Mounted on
+/dev/mapper/ubuntu--vg-ubuntu--lv  3.5T  168G  3.1T   6% /
+lo UNKNOWN
+enp33s0f0np0 UP
+eno1 DOWN
+enp33s0f1np1 DOWN
+eno2 DOWN
+ibp13s0 UP
+ibp16s0 UP
+ibp17s0 DOWN
+ibp20s0 DOWN
+ibp148s0 UP
+/sys/class/infiniband/mlx5_0/ports/1/rate 200 Gb/sec (2X NDR)
+/sys/class/infiniband/mlx5_1/ports/1/rate 200 Gb/sec (2X NDR)
+/sys/class/infiniband/mlx5_2/ports/1/rate 10 Gb/sec (4X SDR)
+/sys/class/infiniband/mlx5_3/ports/1/rate 10 Gb/sec (4X SDR)
+/sys/class/infiniband/mlx5_4/ports/1/rate 400 Gb/sec (4X NDR)
+/sys/class/net/eno1/speed -1
+/sys/class/net/eno2/speed -1
+/sys/class/net/enp33s0f0np0/speed 1000
+/sys/class/net/enp33s0f1np1/speed -1
+/sys/class/net/ibp13s0/speed 200000
+/sys/class/net/ibp148s0/speed 400000
+/sys/class/net/ibp16s0/speed 200000
+/sys/class/net/ibp17s0/speed -1
+/sys/class/net/ibp20s0/speed -1
+/sys/class/net/lo/speed 
+lo enp33s0f0np0 ibp13s0 ibp148s0 
+== tools
+cuda/13.4
+/usr/local/cuda/bin/nvcc
+/usr/bin/cmake
+/usr/bin/gcc
+/usr/bin/g++
+Cuda compilation tools, release 13.4, V13.4.92
+Build cuda_13.4.r13.4/compiler.38855100_0
+gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+cmake version 3.28.3
+== build
+   324 s
+== Qwen4 on one L40S
+   warm: prompt 512, generated 0, depth 0, ub 512: 3770.9 tok/s (+- 0.0)
+   warm: prompt 0, generated 8, depth 0, ub 512: 72.7 tok/s (+- 0.0)
+   IQ4_NL: prompt 2048, generated 0, depth 0, ub 1024: 4489.9 tok/s (+- 1.3)
+   IQ4_NL: prompt 8192, generated 0, depth 0, ub 1024: 5045.8 tok/s (+- 99.5)
+   IQ4_NL: prompt 2048, generated 0, depth 0, ub 2048: 4521.2 tok/s (+- 95.4)
+   IQ4_NL: prompt 8192, generated 0, depth 0, ub 2048: 5212.4 tok/s (+- 68.6)
+   IQ4_NL: prompt 2048, generated 0, depth 0, ub 4096: 4316.2 tok/s (+- 36.9)
+   IQ4_NL: prompt 8192, generated 0, depth 0, ub 4096: 4772.1 tok/s (+- 96.7)
+   IQ4_NL: prompt 512, generated 0, depth 0, ub 2048: 3928.0 tok/s (+- 62.3)
+   IQ4_NL: prompt 0, generated 64, depth 0, ub 2048: 80.5 tok/s (+- 0.2)
+   IQ4_NL: prompt 32768, generated 0, depth 0, ub 2048: 4746.3 tok/s (+- 0.0)
+   IQ4_NL: prompt 131072, generated 0, depth 0, ub 2048: 5816.1 tok/s (+- 0.0)
+memory.used [MiB], power.draw [W]
+0 MiB, 131.39 W
+== done
