@@ -80,7 +80,7 @@ Inkling: its 8 full-attention layers take 8.9 ms each at 240k, 110 GB/s and 10% 
 | 16 | 192, 83% | 197, 87% | 252, 98% |
 | 32 | 205, 92% | 161, 39% | 186, 87% |
 | 64 | 226, 63% | 178, 42% | 377, 51% |
-The card is busy 7% (4 nodes) and 20% (8 nodes) of the time at up to 2,982 prompt tok/s: the answering nodes are the limit. Three answers at once on a node leave each 28 - 38 tok/s, two about 50: **two per node** is the setting for the target (p087 ran with two). At 128 users the
+The card is busy 7% (4 nodes) and 20% (8 nodes) of the time at up to 2,982 prompt tok/s: the answering nodes are the limit. All three layouts allow three answers at once per node; full, that leaves each 28 - 38 tok/s. The card keeps the nodes full, the four reading nodes did not, so 4 + 4 looks better per user at 32 and 64. **Two per node** should keep the target (expected 45 - 50 each; p092 gpR measures it). At 128 users the
 card's server is the limit although the card is not: saving a state (0.68 s for 10k tokens) stops all reading. p092 gpR: 8 nodes, two answers each, 8 prompts at once.
 **Larger models:** a server with all layers writes one state file per stage of the answering pipeline (LLAMA_STATE_CUTS), the router sends each to its node (D_HOST h0+h1+..). Tiny Qwen4, Mistral, DeepSeek V4.1 (cuts inside a shared-key group too) and Muse: answers exactly those
 of one server. Real Mistral, two cards to four nodes: s023 gpN / pgN.
