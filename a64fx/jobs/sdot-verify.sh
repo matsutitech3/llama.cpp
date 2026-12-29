@@ -2804,6 +2804,10 @@ dpB)
   export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores; FA_PAGES=1 timeout -s KILL 300 $O/fa | grep -v " OK" | tail -n 4
   export GGML_FA_PG_N=15; for n in 8448 33024 131072 245760; do for N in 1 2 4 12; do for v in "GGML_FA_PG=0" "GGML_FA_PG=16384" "GGML_FA_PG=0 GGML_FA_F16=1 GGML_FA_DEC3=1" "GGML_FA_PG=16384 GGML_FA_F16=1" "GGML_FA_PG=16384 GGML_FA_F16=1 GGML_FA_DEC3_PF=32" "GGML_FA_PG=16384 GGML_FA_F16=1 GGML_FA_DEC3_PF=128"; do
     echo "   $v: $(env $v FA_ROWS=1 FA_NO_CHECK=1 FA_BENCH_REPS=20 FA_BENCH_SHAPE=128,32,2,$N,$n,48 timeout -s KILL 200 $O/fa | grep BENCH)"; done; done; done; rm -rf $O ;;
+dpD)
+  # Qwen4 with its IQ4_NL weights on the A64FX: the server ended with no candidates left (NaN?) in a001 pgP. Perplexity with the kernels switched off one by one                                 ~25 min
+  cat README.md docs/*.md 2>/dev/null | head -c 200000 > /tmp/nq-$$.txt; Q=$HOME/models/Qwen4-35B-A3B-IQ4_NL.gguf; export GGML_SDOT_NUMA_MOVE=1
+  for v in X=1 GGML_SDOT_NL=0 GGML_SDOT_NL_TG=0 GGML_SDOT_Q4=0 LLAMA_ARG_NO_REPACK=1; do echo "== $v: $(env $v timeout -s KILL 500 $B/bin/llama-perplexity -m $Q $PIN -lm none -f /tmp/nq-$$.txt -c 512 --chunks 2 2>&1 | grep -aE "Final estimate|\[1\]|nan|rror" | head -n 3 | cut -c1-160 | paste -sd' ' -)"; done; rm -f /tmp/nq-$$.txt ;;
 dpC)
   # fp16 attention arithmetic of short passes (GGML_FA_F16) in the models: perplexity read 4 (Muse) or 2 (Inkling) tokens at a time, off and on                                                    ~40 min
   cat README.md docs/*.md 2>/dev/null | head -c 200000 > /tmp/fq-$$.txt; export GGML_SDOT_NUMA_MOVE=1
