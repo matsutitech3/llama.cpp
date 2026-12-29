@@ -1,0 +1,21 @@
+== node fx10.cloud.r-ccs.riken.jp part lwI commit 863af43e7 gpF, gpG: several ubatches on their way through the cards at once
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx10-root xfs, free 331G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:47:12 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_15:29:01 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1223021 s ago)
+== stage: untimed load took 43 s
+   Inkling, 1 node, window 249088, GB left 0.74
+   WIN Inkling, 1 node        code  depth   8192:   8192 tokens read at  324.5 tok/s, first token after    25.2 s | decode  36.72 tok/s
+   WIN Inkling, 1 node        prose depth   8451:     60 tokens read at   97.5 tok/s, first token after     0.6 s | decode  36.70 tok/s
+   WIN Inkling, 1 node        code  depth  32768:  24118 tokens read at  228.5 tok/s, first token after   105.5 s | decode  32.60 tok/s
+   WIN Inkling, 1 node        prose depth  33027:     60 tokens read at   69.5 tok/s, first token after     0.9 s | decode  32.54 tok/s
+   WIN Inkling, 1 node        code  depth  65536:  32310 tokens read at  152.3 tok/s, first token after   212.2 s | decode  28.92 tok/s
+   WIN Inkling, 1 node        prose depth  65795:     60 tokens read at   48.0 tok/s, first token after     1.2 s | decode  28.90 tok/s
+   WIN Inkling, 1 node        code  depth 131072:  65078 tokens read at   97.0 tok/s, first token after   670.9 s | decode  22.33 tok/s
+   WIN Inkling, 1 node        prose depth 131331:     60 tokens read at   29.3 tok/s, first token after     2.0 s | decode  22.32 tok/s
+   WIN Inkling, 1 node        code  depth 240000: 108470 tokens read at   58.9 tok/s, first token after  1841.9 s | decode  16.55 tok/s
+   WIN Inkling, 1 node        prose depth 240259:     60 tokens read at   17.9 tok/s, first token after     3.4 s | decode  16.54 tok/s
+   GB left 0.60
+0: 0.02.192.937 W warning: failed to mlock 639696896-byte buffer (after previously locking 0 bytes): Cannot allocate memory
+== done

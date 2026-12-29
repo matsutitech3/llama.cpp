@@ -1,0 +1,14 @@
+== node ai-l40s-00.cloud.r-ccs.riken.jp part gpG commit 4c8e4cefc q206, q207: the cards of Mistral and DeepSeek as a pipeline
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+cc1plus: fatal error: a64fx/tools/state-send.cpp: No such file or directory
+   state-send: missing, verbs headers: -DPIPE_RDMA
+== DeepSeek V4.1 Flash, 8 x L40S
+   DeepSeek V4.1 Flash, 8 x L40S: prompt 2048, generated 0, depth 0, ub 2048: 956.9 tok/s (+- 0.0)
+   DeepSeek V4.1 Flash, 8 x L40S: prompt 0, generated 8, depth 0, ub 2048: 23.1 tok/s (+- 0.0)
+   DeepSeek V4.1 Flash, 8 x L40S, -b 8192: prompt 32768, generated 0, depth 0, ub 2048: 992.0 tok/s (+- 0.0)
+   DeepSeek V4.1 Flash, 8 x L40S, -b 16384: prompt 32768, generated 0, depth 0, ub 2048: 998.5 tok/s (+- 0.0)
+   DeepSeek V4.1 Flash, 8 x L40S, -b 16384: prompt 32768, generated 0, depth 0, ub 1024: 956.0 tok/s (+- 0.0)
+   DeepSeek V4.1 Flash, 8 x L40S, -b 32768: prompt 32768, generated 0, depth 0, ub 4096: 1031.1 tok/s (+- 0.0)
+   DeepSeek V4.1 Flash, 8 x L40S, -b 16384: prompt 131072, generated 0, depth 0, ub 2048: 1101.6 tok/s (+- 0.0)
+0 MiB 0 MiB 0 MiB 0 MiB 0 MiB 0 MiB 0 MiB 0 MiB
+== done
