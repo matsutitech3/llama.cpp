@@ -1,0 +1,15 @@
+== node fx11.cloud.r-ccs.riken.jp part pgT commit 8f3806007 The target per user (30 - 50 tok/s at ~250k): lw parts, pd-load prints
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx11-root xfs, free 330G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-14_22:23:49 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:37:32 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1254359 s ago)
+== stage: untimed load took 50 s
+   waiting for the GPU's side
+== the GPU's side did not come
+##### build log tail (563726)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+8f3806007 The target per user (30 - 50 tok/s at ~250k): lw parts, pd-load prints it; a port per GPU job; G2 recorded
+== build done
