@@ -1,0 +1,34 @@
+== node fx04.cloud.r-ccs.riken.jp part lwT commit 040d9c0c9 Tensor parallelism: node 0 keeps the whole output matrix for the draft
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 361G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_13:31:47 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1428448 s ago)
+== stage: untimed load took 45 s
+   tp-split: write
+== no server
+3: pipeline: stage 3: model or context failed
+2: 0.00.031.495 pipeline: stage 2: model or context failed
+1: pipeline: stage 1: model or context failed
+srun: error: fx06: task 2: Exited with exit code 1
+2: E 
+srun: error: fx05: task 1: Exited with exit code 1
+1: pipeline: stage 1: model or context failed
+1: 0.00.031.998 
+0: slurmstepd: error: *** STEP 564822.0 ON fx04 CANCELLED AT 2026-12-30T05:14:04 ***
+srun: error: fx04: task 0: Terminated
+srun: Force Terminated StepId=564822.0
+== the server is gone
+srun: error: fx05: task 1: Exited with exit code 1
+1: pipeline: stage 1: model or context failed
+1: 0.00.031.998 
+0: slurmstepd: error: *** STEP 564822.0 ON fx04 CANCELLED AT 2026-12-30T05:14:04 ***
+srun: error: fx04: task 0: Terminated
+srun: Force Terminated StepId=564822.0
+srun: error: fx05: task 1: Exited with exit code 1
+1: pipeline: stage 1: model or context failed
+0: slurmstepd: error: *** STEP 564822.0 ON fx04 CANCELLED AT 2026-12-30T05:14:04 ***
+srun: error: fx04: task 0: Terminated
+== done
