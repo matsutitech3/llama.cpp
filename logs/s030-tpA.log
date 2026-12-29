@@ -1,0 +1,24 @@
+== node fx05.cloud.r-ccs.riken.jp part tpA commit bdc76018a Tensor parallelism for Muse: one file per node (tp-split: heads, FFN r
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 277G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1309230 s ago)
+== stage: untimed load took 43 s
+== node info
+MemAvailable:   27249024 kB Cached:           811520 kB 
+-- default  GGML_X=0
+| qwen4exp 35B.A3B Q4_G64        |  29.75 GiB |    56.38 B | CPU        |      48 | 0xFFFFFFFFFFFF |          1 |        100 |   1 |      mlock |           tg128 |         93.49 ± 0.15 |
+majflt=2054
+-- arm  GGML_TINY_PF=1
+| qwen4exp 35B.A3B Q4_G64        |  29.75 GiB |    56.38 B | CPU        |      48 | 0xFFFFFFFFFFFF |          1 |        100 |   1 |      mlock |           tg128 |         92.37 ± 0.16 |
+majflt=1926
+-- arm  GGML_TINY_PF=1
+| qwen4exp 35B.A3B Q4_G64        |  29.75 GiB |    56.38 B | CPU        |      48 | 0xFFFFFFFFFFFF |          1 |        100 |   1 |      mlock |           tg128 |         99.78 ± 0.20 |
+majflt=1528
+-- default  GGML_X=0
+| qwen4exp 35B.A3B Q4_G64        |  29.75 GiB |    56.38 B | CPU        |      48 | 0xFFFFFFFFFFFF |          1 |        100 |   1 |      mlock |           tg128 |         88.98 ± 0.12 |
+majflt=2350
+== done
