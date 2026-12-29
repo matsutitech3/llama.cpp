@@ -1,0 +1,14 @@
+== node ai-l40s-01.cloud.r-ccs.riken.jp part gpF commit 4c8e4cefc q206, q207: the cards of Mistral and DeepSeek as a pipeline
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+cc1plus: fatal error: a64fx/tools/state-send.cpp: No such file or directory
+   state-send: missing, verbs headers: -DPIPE_RDMA
+== Mistral, 2 x L40S
+   Mistral, 2 x L40S: prompt 2048, generated 0, depth 0, ub 2048: 4015.8 tok/s (+- 0.0)
+   Mistral, 2 x L40S: prompt 0, generated 8, depth 0, ub 2048: 90.7 tok/s (+- 0.0)
+   Mistral, 2 x L40S, -b 8192: prompt 32768, generated 0, depth 0, ub 2048: 3654.5 tok/s (+- 0.0)
+   Mistral, 2 x L40S, -b 16384: prompt 32768, generated 0, depth 0, ub 2048: 3614.0 tok/s (+- 0.0)
+   Mistral, 2 x L40S, -b 16384: prompt 32768, generated 0, depth 0, ub 1024: 3581.8 tok/s (+- 0.0)
+   Mistral, 2 x L40S, -b 32768: prompt 32768, generated 0, depth 0, ub 4096: 5234.5 tok/s (+- 0.0)
+   Mistral, 2 x L40S, -b 16384: prompt 131072, generated 0, depth 0, ub 2048: 2786.9 tok/s (+- 0.0)
+0 MiB 0 MiB
+== done

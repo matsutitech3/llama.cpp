@@ -1,0 +1,32 @@
+== node fx04.cloud.r-ccs.riken.jp part lwP commit 8abc91529 pg parts: servers by srun itself; lwP: Muse on one node without drafts
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 372G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1365776 s ago)
+== stage: untimed load took 45 s
+   Muse, 1 node, window 249088, GB left 6.73
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1352, in do_open
+    r = h.getresponse()
+  File "/usr/lib64/python3.6/http/client.py", line 1371, in getresponse
+    response.begin()
+  File "/usr/lib64/python3.6/http/client.py", line 325, in begin
+    version, status, reason = self._read_status()
+  File "/usr/lib64/python3.6/http/client.py", line 294, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+http.client.RemoteDisconnected: Remote end closed connection without response
+   GB left 26.07
+== the server is gone
+0: 88.32.920.857 I slot print_timing: id  0 | task 1740 | prompt processing, n_tokens = 107310, progress = 1.00, t = 3380.45 s / 31.74 tokens per second
+0: 88.32.920.985 W slot create_check: id  0 | task 1740 | erasing old context checkpoint (pos_min = 128391, pos_max = 131462, n_tokens = 131463, size = 78.024 MiB)
+0: 89.13.272.842 I slot print_timing: id  0 | task 1740 | prompt processing, n_tokens = 108330, progress = 1.00, t = 3420.80 s / 31.67 tokens per second
+0: 89.13.393.629 W slot create_check: id  0 | task 1740 | erasing old context checkpoint (pos_min = 235904, pos_max = 238975, n_tokens = 238976, size = 78.024 MiB)
+srun: error: fx04: task 0: Segmentation fault (core dumped)
+srun: Terminating StepId=563840.0
+0: 0.02.252.995 W warning: failed to mlock 762118144-byte buffer (after previously locking 0 bytes): Cannot allocate memory
+srun: error: fx04: task 0: Segmentation fault (core dumped)
+== done
