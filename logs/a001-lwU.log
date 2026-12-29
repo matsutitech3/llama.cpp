@@ -1,0 +1,24 @@
+== node fx11.cloud.r-ccs.riken.jp part lwU commit 863af43e7 gpF, gpG: several ubatches on their way through the cards at once
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx11-root xfs, free 330G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-14_22:23:49 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:37:32 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1264024 s ago)
+== stage: untimed load took 44 s
+   Muse, drafts, 4 nodes, window 249088, GB left 10.73 16.84 17.67 19.34
+   WIN Muse, drafts, 4 nodes  code  depth   8192:   8192 tokens read at  545.2 tok/s, first token after    15.0 s | decode  39.53 tok/s
+   WIN Muse, drafts, 4 nodes  prose depth   8587:    196 tokens read at  178.0 tok/s, first token after     1.1 s | decode  40.50 tok/s
+   WIN Muse, drafts, 4 nodes  code  depth  32768:  23982 tokens read at  410.5 tok/s, first token after    58.4 s | decode  39.99 tok/s
+   WIN Muse, drafts, 4 nodes  prose depth  33163:    196 tokens read at  104.6 tok/s, first token after     1.9 s | decode  29.77 tok/s
+   WIN Muse, drafts, 4 nodes  code  depth  65536:  32174 tokens read at  260.7 tok/s, first token after   123.4 s | decode  34.85 tok/s
+   WIN Muse, drafts, 4 nodes  prose depth  65931:    196 tokens read at   70.7 tok/s, first token after     2.8 s | decode  31.69 tok/s
+   WIN Muse, drafts, 4 nodes  code  depth 131072:  64942 tokens read at  165.9 tok/s, first token after   391.5 s | decode  27.62 tok/s
+   WIN Muse, drafts, 4 nodes  prose depth 131467:    196 tokens read at   42.7 tok/s, first token after     4.6 s | decode  25.29 tok/s
+   WIN Muse, drafts, 4 nodes  code  depth 240000: 108334 tokens read at   99.3 tok/s, first token after  1091.3 s | decode  19.88 tok/s
+   WIN Muse, drafts, 4 nodes  prose depth 240395:    196 tokens read at   25.7 tok/s, first token after     7.6 s | decode  21.69 tok/s
+   GB left 9.50 16.64 17.47 17.86
+0: TRACE 14:01:26 decode stage 0 passes 39 tokens 39 comp 21.16 max 42.35 draft 0.00 wait 23.21 max 133.03 send 0.03 major 0 minor 4 preempted 107 ms 1001
+1: TRACE 14:01:26 decode stage 1 passes 39 tokens 39 comp 20.24 max 20.75 draft 0.05 wait 3.84 max 30.16 send 0.03 major 0 minor 0 preempted 78 ms 1006
+3: TRACE 14:01:26 decode stage 3 passes 39 tokens 39 comp 16.81 max 17.25 draft 7.87 wait 1.37 max 38.79 send 0.12 major 1 minor 50 preempted 149 ms 1041
+2: TRACE 14:01:26 decode stage 2 passes 36 tokens 36 comp 17.66 max 17.92 draft 0.05 wait 8.47 max 37.75 send 0.24 major 0 minor 0 preempted 97 ms 1010
+== done
