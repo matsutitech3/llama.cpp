@@ -24,3 +24,4 @@ s036, Muse server with drafts on 4 nodes: aborted at the start. The DFlash-2 dra
 Mistral: 38 (code) / 47 (prose) tok/s behind 240k with the pipeline and MTP on 4 nodes, inside the target; its layers are mostly linear attention, so tensor parallelism waits.
 s036 lwR, Muse server with tensor parallelism on 2 nodes (drafts from half of the output matrix; behind 8k / 33k / 66k / 131k / 240k): code 46 / 41 / 42 / 36 / 26, prose 44 / 37 / 33 / 32 / 27 tok/s.
 p102 lwT, lwR: tp-split could not write its files (home directory probably full) and the loop's reports stop at the same time. Split files now go to each node's local SSD. Queued: p103.
+Hand-over to tensor-parallel nodes (Muse): LLAMA_STATE_TP=E on the reading server writes FILE, FILE.s1 .. with each node's key / value heads; the group restores them as the pipeline does its stages. Local test on 2 and 4 nodes: same tokens as one server, 1 token read after the restore. Next: with an L40S.
