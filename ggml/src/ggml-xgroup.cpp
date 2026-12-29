@@ -16,6 +16,7 @@
 #include <atomic>
 #include <chrono>
 #include <vector>
+#include <sched.h>
 
 #if defined(GGML_USE_RDMA)
 #include <fcntl.h>
@@ -141,8 +142,25 @@ struct xg_prof { bool on = getenv("GGML_XG_PROF") && atoi(getenv("GGML_XG_PROF")
     ~xg_prof() { if (on && n) { std::vector<float> v = w; size_t k = v.size(); std::sort(v.begin(), v.end()); fprintf(stderr, "XG_SUM node %d: %llu sums of one token; us each: send %.2f, wait mean %.2f p50 %.2f p90 %.2f p99 %.2f max %.0f, add %.2f\n", ggml_xg_rank(), (unsigned long long) n, t[0] / n, t[1] / n, v[k / 2], v[k * 9 / 10], v[k * 99 / 100], mx, t[2] / n); } } };
 xg_prof & P() { static xg_prof p; return p; }
 double us() { return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
-void xg_sum_f(struct ggml_tensor * dst, const struct ggml_tensor * a, int ith, int, void *) {
-    if (ith) return;
+// prompts: all threads copy and add, thread 0 sends. Two barriers per chunk; the next chunk goes out only when every thread is done with this one (the slots alternate)
+struct spin { std::atomic<int> n{0}; std::atomic<unsigned> g{0}; void wait(int nth) { const unsigned x = g.load(std::memory_order_acquire); if (n.fetch_add(1, std::memory_order_acq_rel) == nth - 1) { n.store(0, std::memory_order_relaxed); g.store(x + 1, std::memory_order_release); } else for (uint64_t i = 1; g.load(std::memory_order_acquire) == x; i++) if (i % 65536 == 0) sched_yield(); } };
+spin & S() { static spin s; return s; }
+std::atomic<uint64_t> xg_round{0};
+void xg_sum_mt(struct ggml_tensor * dst, const struct ggml_tensor * a, int ith, int nth) {
+    const int E = ggml_xg_size(); const size_t n = (size_t) ggml_nelements(dst), CH = 61440; const float * x = (const float *) a->data; float * y = (float *) dst->data;
+    S().wait(nth); if (ith == 0) xg_round = ggml_xg_next(); S().wait(nth); const uint64_t r0 = xg_round;
+    for (size_t i = 0, c = 0; i < n; i += CH, c++) {
+        const size_t m = n - i < CH ? n - i : CH, q = (m / 64 + nth) / nth * 64, lo = std::min(m, q * ith), hi = std::min(m, lo + q); const uint64_t r = r0 + c;
+        if (hi > lo) memcpy((float *) ggml_xg_send_buf(r) + lo, x + i + lo, (hi - lo) * 4);
+        S().wait(nth); if (ith == 0) ggml_xg_post(m * 4);
+        const float * p[16]; for (int k = 0; k < E; k++) p[k] = k == ggml_xg_rank() ? (const float *) ggml_xg_send_buf(r) : (const float *) ggml_xg_wait(k, r);
+        float * o = y + i; for (size_t j = lo; j < hi; j++) o[j] = p[0][j] + p[1][j];
+        for (int k = 2; k < E; k++) { const float * z = p[k]; for (size_t j = lo; j < hi; j++) o[j] += z[j]; }
+        S().wait(nth);
+    }
+}
+void xg_sum_f(struct ggml_tensor * dst, const struct ggml_tensor * a, int ith, int nth, void *) {
+    if (nth > 1) { xg_sum_mt(dst, a, ith, nth); return; }
     const int E = ggml_xg_size(), me = ggml_xg_rank(); const size_t n = (size_t) ggml_nelements(dst), CH = 61440; const float * x = (const float *) a->data; float * y = (float *) dst->data; xg_prof & pr = P(); const bool one = pr.on && dst->ne[1] == 1;
     for (size_t i = 0; i < n; i += CH) {
         const size_t m = n - i < CH ? n - i : CH; const double t0 = one ? us() : 0; const uint64_t r = ggml_xg_next(); memcpy(ggml_xg_send_buf(r), x + i, m * 4); ggml_xg_post(m * 4); const double t1 = one ? us() : 0;
@@ -154,4 +172,4 @@ void xg_sum_f(struct ggml_tensor * dst, const struct ggml_tensor * a, int ith, i
     }
 }
 }  // namespace
-extern "C" struct ggml_tensor * ggml_xg_sum(struct ggml_context * ctx, struct ggml_tensor * a) { GGML_ASSERT(a->type == GGML_TYPE_F32 && ggml_is_contiguous(a)); return ggml_map_custom1_inplace(ctx, a, xg_sum_f, 1, nullptr); }
+extern "C" struct ggml_tensor * ggml_xg_sum(struct ggml_context * ctx, struct ggml_tensor * a) { GGML_ASSERT(a->type == GGML_TYPE_F32 && ggml_is_contiguous(a)); return ggml_map_custom1_inplace(ctx, a, xg_sum_f, a->ne[1] > 8 ? GGML_N_TASKS_MAX : 1, nullptr); }
