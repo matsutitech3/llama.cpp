@@ -3650,6 +3650,10 @@ R
   grp() { local n=$1 hs; shift; hs=$(echo $H | cut -d, -f1-$n); PORT=$(( ${PORT:-29800} + 8 )); if [ $n = 1 ]; then srun --overlap -N 1 -n 1 -c 48 -w $hs env TPN=1 TPW=$W GGML_SDOT_NUMA_MOVE=1 $D/run.sh "$@"; else
     srun --overlap -K -N $n --ntasks-per-node=1 -c 48 -w $hs -l env TPN=$n TPW=$W GGML_SDOT_NUMA_MOVE=1 GGML_XG_PROF=1 GGML_XG_HOSTS=$hs GGML_XG_PORT=$PORT $D/run.sh "$@"; fi; }
   tg() { grep -aE "\| +(pp|tg)[0-9]" | awk -F'|' '{print $(NF-2), $(NF-1)}' | sed -E 's/ +/ /g; s/ ± [0-9.]+//' | paste -sd';' -; }   # one line per node and test: long json lines are cut by srun -l
+  if [ $PART = tqE ]; then   # where a token's time goes on 1, 2 and N nodes (op profile of node 0), at 0 and 8k; new 8-query attention off / on                                            ~20 min
+    [ -s $W-tp1of2.gguf ] || $D/tps $W.gguf $W 2 >/dev/null; for n in 1 2 $N; do for d in 0 8192; do echo "== TP $n node(s), depth $d"
+      grp $n env GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 900 $BB -m @MODEL@ -p 0 -n 128 -d $d -b 2048 -ub 1024 -r 1 >$D/o 2>&1; tg < $D/o; sed 's/^0: *//' $D/o | grep -vE "^ *[1-9]: " | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c&&k<34;j++) if(L[j]!=""){print L[j]; k++}}' | cut -c1-150; done; done
+    for v in 0 1; do for d in 0 8192 65536; do echo "   TP Muse, $N nodes, $d tokens, GGML_FA_Q8=$v: $(grp $N env GGML_FA_Q8=$v timeout -s KILL 3000 $BB -m @MODEL@ -p 0 -n 64 -d $d -b 2048 -ub 1024 -r 2 2>/dev/null | tg)"; done; done; rm -rf $D; exit 0; fi
   case $PART in tqA|tqB) L="0 8192 65536"; NS="1 $N" ;; *) L=240000; NS=$N ;; esac
   for n in $NS; do for d in $L; do t0=$SECONDS; r=$(grp $n timeout -s KILL 7000 $BB -m @MODEL@ -p 0 -n 64 -d $d -b 2048 -ub 1024 -r 2 2>$D/e | tg)
     echo "   TP Muse, $n node(s), $d tokens in the context, each node: $r ($((SECONDS - t0)) s)"; grep -E "XG_SUM|xgroup:.*(no|cannot|lost|away)|ASSERT|srun: error|rror:" $D/e | sort | head -5 | cut -c1-230 | sed 's/^/      /'; done; done
