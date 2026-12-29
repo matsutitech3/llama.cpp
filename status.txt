@@ -1,16 +1,28 @@
-time    2026-12-29 10:33:12
+time    2026-12-29 10:39:30
 host    login2
-head    0d4a778
+head    9db70d0
 pipe    6869905
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
-    563715   ai-l40s          pipe-verify  R       2:47  2026-12-29T10:30:25 ai-l40s-01
-    560976      b300             oz25-b29  R    1:05:09  2026-12-29T09:28:03 b300-00
+    563729   ai-l40s          sync-verify  R       2:04  2026-12-29T10:37:27 ai-l40s-01
+    563731   ai-l40s          sync-verify  R       2:04  2026-12-29T10:37:27 ai-l40s-01
+    563727   ai-l40s          sync-verify  R       2:07  2026-12-29T10:37:24 ai-l40s-01
+    563715   ai-l40s          pipe-verify  R       9:06  2026-12-29T10:30:25 ai-l40s-01
+    560976      b300             oz25-b29  R    1:11:28  2026-12-29T09:28:03 b300-00
+    563737     fx700          sync-verify PD       0:00                  N/A (Dependency)
+    563736     fx700          sync-verify PD       0:00                  N/A (Dependency)
+    563735     fx700          sync-verify PD       0:00                  N/A (Dependency)
+    563734     fx700          sync-verify PD       0:00                  N/A (Dependency)
+    563733     fx700          sync-verify PD       0:00                  N/A (Dependency)
+    563732     fx700          sync-verify PD       0:00                  N/A (Dependency)
+    563730     fx700          sync-verify PD       0:00                  N/A (Dependency)
+    563728     fx700          sync-verify PD       0:00                  N/A (Dependency)
     563716     fx700          pipe-verify PD       0:00                  N/A (Dependency)
     563714     fx700          pipe-verify PD       0:00                  N/A (Dependency)
     563712     fx700          pipe-verify PD       0:00                  N/A (Dependency)
     563710     fx700          pipe-verify PD       0:00                  N/A (Dependency)
-    563708     fx700           pipe-build  R       2:50  2026-12-29T10:30:22 fx10
+    563726     fx700           sync-build  R       2:07  2026-12-29T10:37:24 fx11
+    563708     fx700           pipe-build  R       9:09  2026-12-29T10:30:22 fx10
 booked job 551660
 booked job 551811
 booked job 551914
