@@ -1,0 +1,17 @@
+== node fx08.cloud.r-ccs.riken.jp part tqJ commit fb9e45dee LLAMA_STATE_TP=E: a server with the whole model saves a state for each
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx08-root xfs, free 330G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_23:42:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_20:54:34 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1498793 s ago)
+== stage: untimed load took 54 s
+   hosts fx08,fx09
+   TP Inkling, 2 nodes, 240000 tokens:  tg128 @ d240000 26.32 ; tg128 @ d240000 26.32 
+0: XG_SUM node 0: 6192 sums of one token; us each: send 5.91, wait mean 8.74 p50 0.30 p90 18.56 p99 116.50 max 4914, add 4.45
+1: XG_SUM node 1: 6192 sums of one token; us each: send 4.47, wait mean 19.11 p50 10.85 p90 42.33 p99 143.35 max 4583, add 2.46
+##### build log tail (565055)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+fb9e45dee LLAMA_STATE_TP=E: a server with the whole model saves a state for each node of a tensor-parallel group; the group loads it (Muse)
+== build done
