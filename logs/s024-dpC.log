@@ -1,0 +1,11 @@
+== node fx09.cloud.r-ccs.riken.jp part dpC commit ed2605195 Plan: a001, q205, q206, p092 lwM recorded
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx09-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-18_08:10:02 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 971953 s ago)
+== stage: untimed load took 46 s
+== Muse GGML_FA_F16=0: [1]5.5638,[2]4.2160,[3]3.8171, 3.55.200.193 I Final estimate: PPL = 3.8171 +/- 0.10729
+== Inkling GGML_FA_F16=0: [1]30.8992,[2]42.3286,[3]43.0182,[4]39.8179, 3.35.645.023 I Final estimate: PPL = 39.8179 +/- 2.06517
+== Muse GGML_FA_F16=1: [1]5.5603,[2]4.2174,[3]3.8167, 3.54.366.643 I Final estimate: PPL = 3.8167 +/- 0.10732
+== Inkling GGML_FA_F16=1: [1]33.9659,[2]45.7480,[3]46.8429,[4]43.1345, 3.35.610.798 I Final estimate: PPL = 43.1345 +/- 2.28654
+== done
