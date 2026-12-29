@@ -1,0 +1,96 @@
+== node fx22.cloud.r-ccs.riken.jp part tqG commit c61473731 Post-norm, residual and pre-norm of one token as one node (GGML_NORM_C
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx22-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_07:53:20 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1102051 s ago)
+== stage: untimed load took 47 s
+   hosts fx22,fx23,fx24,fx25
+   TP Muse, 1 node(s), 0 tokens, norm chain 0:  tg64 35.35 
+   TP Muse, 1 node(s), 0 tokens, norm chain 1:  tg64 36.26 
+   TP Muse, 1 node(s), 8192 tokens, norm chain 0:  tg64 @ d8192 32.63 
+   TP Muse, 1 node(s), 8192 tokens, norm chain 1:  tg64 @ d8192 33.42 
+   TP Muse, 2 node(s), 0 tokens, norm chain 0:  tg64 45.03 ; tg64 45.03 
+   TP Muse, 2 node(s), 0 tokens, norm chain 1:  tg64 45.88 ; tg64 45.88 
+   TP Muse, 2 node(s), 8192 tokens, norm chain 0:  tg64 @ d8192 41.41 ; tg64 @ d8192 41.42 
+   TP Muse, 2 node(s), 8192 tokens, norm chain 1:  tg64 @ d8192 42.92 ; tg64 @ d8192 42.92 
+   TP Muse, 4 node(s), 0 tokens, norm chain 0:  tg64 61.76 ; tg64 61.76 ; tg64 61.76 ; tg64 61.76 
+   TP Muse, 4 node(s), 0 tokens, norm chain 1:  tg64 64.19 ; tg64 64.19 ; tg64 64.19 ; tg64 64.19 
+   TP Muse, 4 node(s), 8192 tokens, norm chain 0:  tg64 @ d8192 57.71 ; tg64 @ d8192 57.71 ; tg64 @ d8192 57.72 ; tg64 @ d8192 57.71 
+   TP Muse, 4 node(s), 8192 tokens, norm chain 1:  tg64 @ d8192 59.71 ; tg64 @ d8192 59.71 ; tg64 @ d8192 59.71 ; tg64 @ d8192 59.71 
+   TP Muse, 1 node(s), 0 tokens, norm chain 0:  tg64 35.47 
+   TP Muse, 1 node(s), 0 tokens, norm chain 1:  tg64 36.55 
+   TP Muse, 1 node(s), 8192 tokens, norm chain 0:  tg64 @ d8192 32.57 
+   TP Muse, 1 node(s), 8192 tokens, norm chain 1:  tg64 @ d8192 33.50 
+   TP Muse, 2 node(s), 0 tokens, norm chain 0:  tg64 45.09 ; tg64 45.09 
+   TP Muse, 2 node(s), 0 tokens, norm chain 1:  tg64 47.29 ; tg64 47.29 
+   TP Muse, 2 node(s), 8192 tokens, norm chain 0:  tg64 @ d8192 41.12 ; tg64 @ d8192 41.12 
+   TP Muse, 2 node(s), 8192 tokens, norm chain 1:  tg64 @ d8192 42.74 ; tg64 @ d8192 42.74 
+   TP Muse, 4 node(s), 0 tokens, norm chain 0:  tg64 61.33 ; tg64 61.33 ; tg64 61.32 ; tg64 61.33 
+   TP Muse, 4 node(s), 0 tokens, norm chain 1:  tg64 63.99 ; tg64 63.99 ; tg64 63.99 ; tg64 63.99 
+   TP Muse, 4 node(s), 8192 tokens, norm chain 0:  tg64 @ d8192 57.71 ; tg64 @ d8192 57.71 ; tg64 @ d8192 57.71 ; tg64 @ d8192 57.70 
+   TP Muse, 4 node(s), 8192 tokens, norm chain 1:  tg64 @ d8192 60.09 ; tg64 @ d8192 60.10 ; tg64 @ d8192 60.10 ; tg64 @ d8192 60.10 
+   TP Muse, 4 nodes, 8192 tokens, sum with 8 threads:  tg64 @ d8192 60.18 ; tg64 @ d8192 60.18 ; tg64 @ d8192 60.19 ; tg64 @ d8192 60.18 
+0: XG_SUM node 0: 20096 sums of one token; us each: send 6.57, wait mean 12.78 p50 9.93 p90 14.13 p99 85.63 max 7151, add 4.67
+   TP Muse, 4 nodes, 8192 tokens, sum with 16 threads:  tg64 @ d8192 58.67 ; tg64 @ d8192 58.67 ; tg64 @ d8192 58.67 ; tg64 @ d8192 58.67 
+0: XG_SUM node 0: 20096 sums of one token; us each: send 7.72, wait mean 13.48 p50 10.51 p90 24.79 p99 82.86 max 6559, add 4.79
+   TP Muse, 4 nodes, 8192 tokens, sum with 48 threads:  tg64 @ d8192 54.07 ; tg64 @ d8192 54.07 ; tg64 @ d8192 54.07 ; tg64 @ d8192 54.07 
+0: XG_SUM node 0: 20096 sums of one token; us each: send 11.15, wait mean 14.79 p50 11.52 p90 21.64 p99 79.56 max 5834, add 7.42
+   TP log probability, 1 node, norm chain 0: NLL 1 per batch: 1.64855 per token, difference to 1 per batch -0.00000
+   TP log probability, 1 node, norm chain 1: NLL 1 per batch: 1.65032 per token, difference to 1 per batch -0.00000
+=== GGML_OP_PROF (thread 0): compute 710.3 ms, barrier-wait 81.5 ms ===
+=== per decode graph: wall in ggml_graph_compute 16027 us, host gap between graphs 148 us (56 graphs) ===
+=== per decode graph wall: min 15655  p50 16013  p90 16421  max 16589 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+MAP_CUSTOM1[f32,tg]                                                                154.2       4.7    5824      27.3   0.00       2
+MUL_MAT[q4_g64 K=6656 M=4992 T=1,tg]                                               145.2      12.6    2912      54.2   1.23     345
+MUL_MAT[q4_g64 K=4992 M=6656 T=1,tg]                                                81.2       7.5    2912      30.5   2.18     613
+FLASH_ATTN_EXT[D=128 H=8 Hkv=1 Nq=1 Nkv=256 k=f16,pp]                               63.0       3.3    2912      22.8   0.05       6
+MUL_MAT[q4_g64 K=6656 M=1024 T=1,tg]                                                52.9       8.1    5824      10.5   1.30     365
+RMS_NORM[f32 ne=6656x1x1x1,tg]                                                      42.4      10.7    6048       8.8   0.00       6
+MUL_MAT[q4_g64 K=6656 M=202048 T=1,tg]                                              51.0       1.4      56     936.0   2.87     808
+MUL_MAT[q4_g64 K=1024 M=6656 T=1,tg]                                                37.6       8.8    2912      15.9   0.85     240
+MUL_MAT[q4_g64 K=6656 M=128 T=1,tg]                                                 26.0       7.4    5824       5.7   0.30      84
+SET_ROWS[f32,pp]                                                                    28.2       3.6    5824       5.5   0.00      24
+ROPE[f32,pp]                                                                         5.3       3.0    2184       3.8   0.00       2
+SCALE[f32,tg]                                                                        6.9       0.1     168      41.4   0.00      39
+MUL[f32 ne=1024x1x1x1,tg]                                                            4.6       2.1    2912       2.3   0.00       5
+ROPE[f32,tg]                                                                         4.1       1.5    2184       2.6   0.00       0
+UNARY.SIGMOID[ne=1024x1x1x1,tg]                                                      2.7       1.9    2912       1.6   0.00       5
+RMS_NORM[f32 ne=128x8x1x1,pp]                                                        1.4       2.3    2912       1.3   0.00       6
+RMS_NORM[f32 ne=128x1x1x1,tg]                                                        1.2       2.0    2912       1.1   0.00       1
+GET_ROWS[q4_K ne=6656x1x1x1,tg]                                                      0.8       0.1      56      15.0   0.00       0
+UNARY.TANH[ne=202048x1x1x1,tg]                                                       0.5       0.1      56      11.7   0.00     138
+ADD[f32 ne=6656x1x1x1,tg]                                                            0.5       0.1     112       5.2   0.00      15
+GET_ROWS[f32 ne=6656x1x1x1,tg]                                                       0.4       0.1     112       3.8   0.00       7
+--
+=== GGML_OP_PROF (thread 0): compute 1528.5 ms, barrier-wait 174.2 ms ===
+=== per decode graph: wall in ggml_graph_compute 16081 us, host gap between graphs 149 us (120 graphs) ===
+=== per decode graph wall: min 15655  p50 16058  p90 16422  max 17150 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+MAP_CUSTOM1[f32,tg]                                                                332.8      10.1   12480      27.5   0.00       2
+MUL_MAT[q4_g64 K=6656 M=4992 T=1,tg]                                               311.2      27.0    6240      54.2   1.23     345
+MUL_MAT[q4_g64 K=4992 M=6656 T=1,tg]                                               174.2      15.9    6240      30.5   2.18     614
+FLASH_ATTN_EXT[D=128 H=8 Hkv=1 Nq=1 Nkv=256 k=f16,pp]                              138.2       7.1    6240      23.3   0.05       6
+MUL_MAT[q4_g64 K=6656 M=1024 T=1,tg]                                               113.3      17.3   12480      10.5   1.30     366
+RMS_NORM[f32 ne=6656x1x1x1,tg]                                                      91.3      22.8   12960       8.8   0.00       6
+MUL_MAT[q4_g64 K=6656 M=202048 T=1,tg]                                             109.4       3.1     120     937.4   2.87     807
+MUL_MAT[q4_g64 K=1024 M=6656 T=1,tg]                                                80.7      19.1    6240      16.0   0.85     240
+MUL_MAT[q4_g64 K=6656 M=128 T=1,tg]                                                 55.7      15.8   12480       5.7   0.30      84
+SET_ROWS[f32,pp]                                                                    60.5       7.7   12480       5.5   0.00      24
+ROPE[f32,pp]                                                                        11.4       6.5    4680       3.8   0.00       2
+SCALE[f32,tg]                                                                       14.7       0.2     360      41.4   0.00      39
+MUL[f32 ne=1024x1x1x1,tg]                                                           10.0       4.5    6240       2.3   0.00       5
+ROPE[f32,tg]                                                                         8.9       3.2    4680       2.6   0.00       0
+UNARY.SIGMOID[ne=1024x1x1x1,tg]                                                      5.9       4.1    6240       1.6   0.00       5
+RMS_NORM[f32 ne=128x8x1x1,pp]                                                        2.9       4.9    6240       1.3   0.00       7
+RMS_NORM[f32 ne=128x1x1x1,tg]                                                        2.6       4.1    6240       1.1   0.00       1
+GET_ROWS[q4_K ne=6656x1x1x1,tg]                                                      1.6       0.2     120      14.9   0.00       0
+UNARY.TANH[ne=202048x1x1x1,tg]                                                       1.1       0.3     120      11.5   0.00     141
+ADD[f32 ne=6656x1x1x1,tg]                                                            1.1       0.2     240       5.2   0.00      15
+GET_ROWS[f32 ne=6656x1x1x1,tg]                                                       0.8       0.1     240       3.9   0.00       7
+##### build log tail (564673)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+c61473731 Post-norm, residual and pre-norm of one token as one node (GGML_NORM_CHAIN); sum with 8 threads; tqG, ncA
+== build done
