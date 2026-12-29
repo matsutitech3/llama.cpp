@@ -85,3 +85,12 @@ card's server is the limit although the card is not: saving a state (0.68 s for 
 **Larger models:** a server with all layers writes one state file per stage of the answering pipeline (LLAMA_STATE_CUTS), the router sends each to its node (D_HOST h0+h1+..). Tiny Qwen4, Mistral, DeepSeek V4.1 (cuts inside a shared-key group too) and Muse: answers exactly those
 of one server. Real Mistral, two cards to four nodes: s023 gpN / pgN.
 
+## s023, p092 (2026-12-29, 11:48 - 12:40)
+**Accuracy: the L40S loses some (p092 gpQ, open).** True next 96 tokens of 4 texts each at 2k / 8k / 32k, scored one by one: nll A64FX alone 0.811; read on the L40S, answered on the A64FX **0.922** (KL 0.147, same most likely token 88%); L40S alone **1.430** (KL 0.73, 73%), at 32k 2.25 against
+0.88. More than another weight file (IQ4_NL against Q4_G64) should cost. Reading and, more so, answering on the CUDA backend are affected. gpK looks for it (a001): KL against the CPU of the GPU node with each graph switch off, op tests, first tensors that differ. **No production use before that is settled.**
+**Two answers per node keep the target (p092 gpR, 1 L40S + 8 nodes, very mixed):** answers at 30 tok/s or more at 8 / 16 / 32 / 64 / 128 users 100 / 100 / 89 / 89 / 88% (three per node: 100 / 98 / 87 / 51 / 43), median 88 / 87 / 51 / 45 / 45 tok/s each, in all 209 / 176 / 228 / 356 / 288 (212 / 252 / 186 / 377 / 306).
+One prompt of 124,544 tokens refused at 128 users in both runs (HTTP 400), to look at. Card busy 20%.
+**Mistral, two L40S to a pipeline of four nodes (s023 gpN), every node gets its own layers:** first token after 10.0k tokens 3.8 s (four nodes themselves 10.5), 19.2k 4.8 s; decode 36.9 without, 51 - 66 with the MTP head; the other user meanwhile 53 - 55 tok/s (0.6 when the nodes read themselves).
+**Qwen4, one full window (gpU):** two requests at 242k in 87 s, answers at 48 tok/s. Uniform, 4 nodes with 3 answers: 26 - 52% of the answers at 30 tok/s from 16 users on.
+**Muse in a full window, 4 nodes with drafts, after the fix:** 8k / 33k / 66k / 131k / 240k 40 / 38 / 30 / 24 / **17** tok/s. Decode attention by page of the cache for Muse and Inkling is written (exact in the emulator), measured in a001 (dpA, dpB, lwI, lwU).
+
