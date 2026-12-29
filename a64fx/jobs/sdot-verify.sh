@@ -2796,6 +2796,13 @@ pgN)
     for i in $(seq 700); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:18091/health)" = 200 ] && { ok=1; break; }; kill -0 $PB 2>/dev/null || break; sleep 1; done; [ $ok = 1 ] || { echo "== no server ($a)"; tail -n 8 $D/d.log | cut -c1-200; touch $R/gone; break; }
     echo "   $a: ready after $SECONDS s"; touch $R/d-$a; for i in $(seq 4000); do [ -e $R/next-$a ] || [ -e $R/stop ] && break; sleep 1; done; grep -hiE "error|failed|cannot read" $D/d.log | tail -n 4 | cut -c1-200; stop_srun $PB; done
   kill -TERM $PR 2>/dev/null; sleep 1; kill -KILL $PR 2>/dev/null; srun --overlap -N $N --ntasks-per-node=1 rm -rf $L; rm -rf $D; for i in $(seq 60); do [ -e $R/stop ] && break; sleep 1; done; rm -rf $R ;;
+dpA)
+  # Decode attention with a position bias behind long caches (Inkling 2: 8 of its layers, 8.9 ms each at 240k keys, 110 GB/s): units by page of the cache against one key head per thread, with memory asked for
+  # 1 - 6 blocks ahead; the pages' nodes                                                                                                                                           ~10 min
+  O=/tmp/dpa-$$; mkdir -p $O; clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/test-rba.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $( [ -e /usr/lib64/libibverbs.so ] && echo -libverbs ) -o $O/rba || exit 1
+  export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores RBA_DEEP=1; grep -i "hugepage\|thp" /proc/meminfo | head -n 4; cat /sys/kernel/mm/transparent_hugepage/enabled; getconf PAGESIZE; ls -d /sys/devices/system/node/node*
+  for r in 1 2; do for v in GGML_FA_BIAS_PG=0 GGML_FA_BIAS_PF=2; do echo "== $v"; env $v timeout -s KILL 300 $O/rba; done; done; for v in 0 1 3 4 6; do echo "== $v blocks ahead"; GGML_FA_BIAS_PF=$v timeout -s KILL 300 $O/rba; done
+  RBA_PAGES=1 timeout -s KILL 300 $O/rba | grep -i node; rm -rf $O ;;
 pdM)
   # The answering node with a window of 256k has 0.2 - 0.6 GB left (p076): where does the memory go, and which batch sizes, slots and server settings leave room? One node, buffers locked, ~1.5 min each   ~15 min
   D=$HOME/pdm-$$; mkdir -p $D; U=http://127.0.0.1:18090; echo "   before: $(awk '/MemTotal|MemFree|MemAvailable|^Slab|^Shmem:|Mlocked/{printf "%s %.2f  ", $1, $2/1048576}' /proc/meminfo) GB"

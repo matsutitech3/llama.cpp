@@ -1,4 +1,5 @@
 #include "fa.h"
+#include <unistd.h>
 #include <cstdio>
 #include <cstdlib>
 
@@ -497,8 +498,14 @@ static size_t scratch(const ggml_tensor * dst) {
 static int64_t dec_ns(const ggml_tensor * dst, int nth) { const int64_t Hk = dst->src[1]->ne[2], NK = dst->src[1]->ne[1]; return std::max<int64_t>(1, std::min<int64_t>((nth + Hk - 1) / Hk, (NK + 15) / 16)); }
 static size_t dec_part(const ggml_tensor * dst) { return align256(4 * (dst->src[0]->ne[1] * dst->src[0]->ne[2] / dst->src[1]->ne[2]) * (dst->src[2]->ne[0] + 16)); }
 static size_t dec_scratch(const ggml_tensor * dst) { return align256(4 * RD * dst->src[1]->ne[0]); }
+// long caches (GGML_FA_BIAS_PG: from that many keys on, default 4096, 0: never): the units are pages of the key cache, all key heads of a row together (they lie side by side), and a page is read
+// by a thread of the memory node that it is on. s022: one key head per thread, 256 of every 2048 bytes of all pages, reached 110 GB/s (8.9 ms for 240k keys, 8 key heads)
+static int64_t pg_min() { static const int64_t v = getenv("GGML_FA_BIAS_PG") ? atoll(getenv("GGML_FA_BIAS_PG")) : 4096; return v; }
+static size_t pg_area(const ggml_tensor * dst) {   // of a thread: the scaled queries, then [DV] sum, maximum and weight sum per row, all key heads
+    const size_t rows = (size_t) (dst->src[0]->ne[1] * dst->src[0]->ne[2]); return align256(4 * rows * dst->src[1]->ne[0]) + align256(4 * rows * (dst->src[2]->ne[0] + 2));
+}
 static size_t wsize(const ggml_tensor * dst, int nth) {
-    if (dst->src[0]->ne[1] < 4) return 512 + (size_t) nth * dec_scratch(dst) + (size_t) (dec_ns(dst, nth) * dst->src[1]->ne[2]) * dec_part(dst);
+    if (dst->src[0]->ne[1] < 4) return 512 + std::max((size_t) nth * dec_scratch(dst) + (size_t) (dec_ns(dst, nth) * dst->src[1]->ne[2]) * dec_part(dst), (size_t) nth * pg_area(dst));
     return 256 + (size_t) nth * scratch(dst);
 }
 
@@ -648,6 +655,43 @@ template <int G> static void dec_rows(const ggml_tensor * dst, int64_t hk, int64
     for (; d + 128 <= DV; d += 128) dec_pv<G, 8>(S, vb + 2 * d, v->nb[1], kn, DV, O + r0 * DV + d);
     for (; d < DV; d += 16) dec_pv<G, 1>(S, vb + 2 * d, v->nb[1], kn, DV, O + r0 * DV + d);
 }
+static void compute_pg(const ggml_compute_params * params, ggml_tensor * dst, int64_t lo, int64_t hi) {
+    const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * sk = dst->src[4];
+    const int ith = params->ith, nth = params->nth; const int64_t Hk = k->ne[2], HG = q->ne[2] / Hk, N = q->ne[1], DK = k->ne[0], DV = v->ne[0]; const int R = (int) (HG * N), W = (int) Hk * R;
+    char * w = (char *) (((uintptr_t) params->wdata + 255) & ~(uintptr_t) 255); const size_t area = pg_area(dst), oq = align256(4 * (size_t) W * DK);
+    float * Q = (float *) (w + ith * area), * O = (float *) (w + ith * area + oq), * M = O + W * DV, * L = M + W; float scale; memcpy(&scale, dst->op_params, 4); const svbool_t p = svptrue_b32();
+    memset(O, 0, sizeof(float) * W * DV);
+    for (int x = 0; x < W; x++) {
+        const int64_t hk = x / R, r = x % R; const float * qr = (const float *) ((const char *) q->data + (r / HG) * q->nb[1] + (hk * HG + r % HG) * q->nb[2]); M[x] = -INFINITY; L[x] = 0.0f;
+        for (int64_t d = 0; d < DK; d += 16) svst1_f32(p, Q + x * DK + d, svmul_n_f32_x(p, svld1_f32(p, qr + d), scale));
+    }
+    const char * kb = (const char *) k->data, * vb = (const char *) v->data; const size_t nk = k->nb[1], nv = v->nb[1]; static const size_t PG = (size_t) sysconf(_SC_PAGESIZE) >= 65536 ? (size_t) sysconf(_SC_PAGESIZE) : 65536;
+    static const int ahead = getenv("GGML_FA_BIAS_PF") ? std::max(0, atoi(getenv("GGML_FA_BIAS_PF"))) : 2;
+    const int64_t p0 = (int64_t) (((uintptr_t) kb + lo * nk) / PG), p1 = (int64_t) (((uintptr_t) kb + (hi - 1) * nk) / PG) + 1; const int nn = nth % 4 == 0 && nth >= 16 ? 4 : 1, per = nth / nn;
+    // the thread's pages: node (page mod 4) of the interleaved cache, there one of its threads after the other
+    const auto next = [&](int64_t a) { while (a < p1 && !((int) (a % nn) == ith / per && (int) (a / nn % per) == ith % per)) a++; return a; };
+    const auto first = [&](int64_t a) { const uintptr_t x = (uintptr_t) a * PG, b = (uintptr_t) kb; const int64_t j = x <= b ? 0 : (int64_t) ((x - b + nk - 1) / nk); return std::max(lo, std::min(hi, j)); };   // of the rows that begin in page a
+    int64_t blk[8]; int nb = 0; int64_t pg = next(p0), at = pg < p1 ? first(pg) : hi, end = pg < p1 ? first(pg + 1) : hi;   // the next blocks of up to 16 keys: a small queue, so that memory can be asked for early
+    const auto fill = [&](void) { while (nb <= ahead) { while (at >= end) { if (pg >= p1) return; pg = next(pg + 1); if (pg >= p1) return; at = first(pg); end = first(pg + 1); } const int kn = (int) std::min<int64_t>(16, end - at); blk[nb++] = at * 32 + kn; at += kn; } };
+    for (fill(); nb; ) {
+        const int64_t j = blk[0] / 32; const int kn = (int) (blk[0] % 32); for (int i = 1; i < nb; i++) blk[i - 1] = blk[i]; nb--; fill();
+        for (int64_t hk = 0; hk < Hk; hk++) {
+            if (nb >= ahead && ahead) { const int64_t f = blk[ahead - 1] / 32; const int fn = (int) (blk[ahead - 1] % 32); for (int x = 0; x < fn; x++) { for (int64_t o = 0; o < 2 * DK; o += 256) __builtin_prefetch(kb + (f + x) * nk + hk * k->nb[2] + o, 0, 2);
+                for (int64_t o = 0; o < 2 * DV; o += 256) __builtin_prefetch(vb + (f + x) * nv + hk * v->nb[2] + o, 0, 2); } }
+            float * Oh = O + hk * R * DV, * Mh = M + hk * R, * Lh = L + hk * R; const float * Qh = Q + hk * R * DK; int r = 0;
+            for (; r + 3 <= R; r += 3) dec_rows<3>(dst, hk, j, kn, r, (int) HG, Qh, Oh, Mh, Lh);
+            if (R - r == 2) dec_rows<2>(dst, hk, j, kn, r, (int) HG, Qh, Oh, Mh, Lh); else if (R - r == 1) dec_rows<1>(dst, hk, j, kn, r, (int) HG, Qh, Oh, Mh, Lh);
+        }
+    }
+    ggml_barrier(params->threadpool);
+    for (int x = ith; x < W; x += nth) {
+        const int64_t hk = x / R, r = x % R, h = hk * HG + r % HG; const float z = sk ? ((const float *) sk->data)[h] : -INFINITY; float mx = z; const auto part = [&](int t) { return (const float *) (w + t * area + oq); };
+        for (int t = 0; t < nth; t++) mx = std::max(mx, part(t)[W * DV + x]);
+        float * out = (float *) ((char *) dst->data + (r / HG) * dst->nb[2] + h * dst->nb[1]), sum = z == -INFINITY ? 0.0f : expf(z - mx), acc[1024]; memset(acc, 0, sizeof(float) * DV);
+        for (int t = 0; t < nth; t++) { const float * o = part(t), m = o[W * DV + x]; if (m == -INFINITY) continue; const float f = expf(m - mx); sum += f * o[W * DV + W + x]; for (int64_t d = 0; d < DV; d += 16) svst1_f32(p, acc + d, svmla_n_f32_x(p, svld1_f32(p, acc + d), svld1_f32(p, o + x * DV + d), f)); }
+        const float inv = sum > 0 ? 1.0f / sum : 0.0f; for (int64_t d = 0; d < DV; d += 16) svst1_f32(p, out + d, svmul_n_f32_x(p, svld1_f32(p, acc + d), inv));
+    }
+}
 static void compute_dec(const ggml_compute_params * params, ggml_tensor * dst) {
     const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * m = dst->src[3], * sk = dst->src[4];
     const int ith = params->ith, nth = params->nth; const int64_t Hk = k->ne[2], HG = q->ne[2] / Hk, N = q->ne[1], DK = k->ne[0], DV = v->ne[0], NK = k->ne[1], ns = dec_ns(dst, nth); const int R = (int) (HG * N);
@@ -656,6 +700,7 @@ static void compute_dec(const ggml_compute_params * params, ggml_tensor * dst) {
     // the keys that some token sees: slices of that range (the rest of the cache, and what left a sliding window, is masked)
     int64_t lo = NK, hi = 0;
     for (int64_t t = 0; t < N; t++) { const uint16_t * mr = (const uint16_t *) ((const char *) m->data + t * m->nb[1]); int64_t a = 0, b = NK; while (a < lo && mr[a] == 0xFC00) a++; while (b > hi && mr[b - 1] == 0xFC00) b--; lo = std::min(lo, a); hi = std::max(hi, b); }
+    if (pg_min() > 0 && hi - lo >= pg_min()) { compute_pg(params, dst, lo, hi); return; }
     lo &= ~(int64_t) 15; const int64_t nc = hi > lo ? (hi - lo + 15) / 16 : 0;
     for (int64_t u = ith; u < Hk * ns; u += nth) {
         const int64_t hk = u / ns, sp = u % ns, c0 = nc * sp / ns, c1 = nc * (sp + 1) / ns;
