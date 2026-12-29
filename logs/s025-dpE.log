@@ -1,0 +1,39 @@
+== node fx01.cloud.r-ccs.riken.jp part dpE commit 927a9e4ce dpE: Inkling 2 and Qwen4 IQ4_NL in short passes, perplexity by pass si
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx01-root xfs, free 310G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-20_02:55:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_23:27:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_14:10:00 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-27_09:07:56 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1350311 s ago)
+== stage: untimed load took 44 s
+   Inkling-2-Mini-NVFP4 ctx 512, 512 tokens a pass, X=1: [1]6.8029,[2]6.2315, 0.29.087.333 I Final estimate: PPL = 6.2315 +/- 0.71960 (31 s)
+   Inkling-2-Mini-NVFP4 ctx 512, 64 tokens a pass, X=1: [1]6.8029,[2]6.2315, 0.30.715.065 I Final estimate: PPL = 6.2315 +/- 0.71960 (32 s)
+   Inkling-2-Mini-NVFP4 ctx 512, 16 tokens a pass, X=1: [1]6.8327,[2]6.2402, 0.34.236.048 I Final estimate: PPL = 6.2402 +/- 0.72280 (35 s)
+   Inkling-2-Mini-NVFP4 ctx 512, 12 tokens a pass, X=1: [1]6.8349,[2]6.2405, 0.35.538.795 I Final estimate: PPL = 6.2405 +/- 0.72281 (37 s)
+   Inkling-2-Mini-NVFP4 ctx 512, 8 tokens a pass, X=1: [1]6.7992,[2]6.2195, 0.37.719.212 I Final estimate: PPL = 6.2195 +/- 0.72045 (38 s)
+   Inkling-2-Mini-NVFP4 ctx 512, 4 tokens a pass, X=1: [1]6.7852,[2]6.2329, 0.43.032.724 I Final estimate: PPL = 6.2329 +/- 0.72131 (45 s)
+   Inkling-2-Mini-NVFP4 ctx 512, 3 tokens a pass, X=1: [1]233.0666,[2]253.7865, 0.42.366.515 I Final estimate: PPL = 253.7865 +/- 41.25593 (43 s)
+   Inkling-2-Mini-NVFP4 ctx 512, 2 tokens a pass, X=1: [1]83.1594,[2]85.3729, 0.46.463.126 I Final estimate: PPL = 85.3729 +/- 13.63472 (48 s)
+   Inkling-2-Mini-NVFP4 ctx 512, 1 tokens a pass, X=1: [1]6.9846,[2]6.2797, 0.56.694.200 I Final estimate: PPL = 6.2797 +/- 0.72458 (57 s)
+   Inkling-2-Mini-NVFP4 ctx 512, 2 tokens a pass, GGML_FA_BIAS_PG=0: [1]72.7938,[2]70.5562, 0.46.126.897 I Final estimate: PPL = 70.5562 +/- 10.47444 (48 s)
+   Inkling-2-Mini-NVFP4 ctx 512, 2 tokens a pass, GGML_SDOT_FA_BIAS=0: [1]66.2209,[2]68.9722, 0.50.987.453 I Final estimate: PPL = 68.9722 +/- 10.27979 (52 s)
+   Inkling-2-Mini-NVFP4 ctx 512, 2 tokens a pass, GGML_SDOT_FA_SMALL=0: [1]89.6448,[2]94.5173, 0.46.380.883 I Final estimate: PPL = 94.5173 +/- 15.56724 (47 s)
+   Inkling-2-Mini-NVFP4 ctx 512, 2 tokens a pass, GGML_SDOT_NV=0: [1]69.8046,[2]70.0367, 1.39.199.107 I Final estimate: PPL = 70.0367 +/- 10.45053 (101 s)
+   Inkling-2-Mini-NVFP4 ctx 512, 2 tokens a pass, GGML_SDOT_NV_PANEL=0: [1]84.8954,[2]86.7566, 0.46.157.895 I Final estimate: PPL = 86.7566 +/- 13.91399 (47 s)
+   Inkling-2-Mini-NVFP4 ctx 512, 2 tokens a pass, GGML_SDOT_Q8_MOE=0: [1]71.1197,[2]69.8182, 0.55.511.450 I Final estimate: PPL = 69.8182 +/- 10.83757 (57 s)
+   Inkling-2-Mini-NVFP4 ctx 512, 2 tokens a pass, GGML_F32GEMM=0: [1]76.8597,[2]75.6599, 0.47.062.102 I Final estimate: PPL = 75.6599 +/- 11.48788 (48 s)
+   Inkling-2-Mini-NVFP4 ctx 512, 2 tokens a pass, GGML_F32GEMM_SK=0: [1]85.9186,[2]82.5444, 0.45.964.227 I Final estimate: PPL = 82.5444 +/- 12.89198 (47 s)
+   Inkling-2-Mini-NVFP4 ctx 512, 2 tokens a pass, LLAMA_INK_ONE=0: [1]80.6392,[2]80.3741, 0.46.098.187 I Final estimate: PPL = 80.3741 +/- 12.50961 (47 s)
+   Inkling-2-Mini-NVFP4 ctx 512, 2 tokens a pass, LLAMA_INK_PACK=0: [1]83.7123,[2]82.6891, 0.46.292.912 I Final estimate: PPL = 82.6891 +/- 13.18346 (47 s)
+   Inkling-2-Mini-NVFP4 ctx 512, 2 tokens a pass, GGML_SSM_CONV_SVE=0: [1]92.6682,[2]89.4311, 0.46.133.263 I Final estimate: PPL = 89.4311 +/- 14.63769 (48 s)
+   Inkling-2-Mini-NVFP4 ctx 512, 2 tokens a pass, GGML_SDOT_Q4=0: [1]94.3364,[2]92.9439, 2.06.166.592 I Final estimate: PPL = 92.9439 +/- 16.65815 (127 s)
+   Inkling-2-Mini-NVFP4 ctx 2048, 2 tokens a pass, GGML_FA_BIAS_PG=0: [1]60.2337,[2]48.2477, 1.56.829.888 I Final estimate: PPL = 48.2477 +/- 3.71687 (118 s)
+   Inkling-2-Mini-NVFP4 ctx 2048, 2 tokens a pass, GGML_FA_BIAS_PG=64: [1]61.9792,[2]48.8940, 1.59.930.222 I Final estimate: PPL = 48.8940 +/- 3.77735 (121 s)
+   Inkling-2-Mini-NVFP4 ctx 2048, 1 tokens a pass, X=1: [1]4.0342,[2]3.3994, 2.09.286.540 I Final estimate: PPL = 3.3994 +/- 0.15395 (131 s)
+   Qwen4-35B-A3B-IQ4_NL ctx 512, 512 tokens a pass, X=1: [1]15.4877,[2]15.2187, 1.04.763.879 I Final estimate: PPL = 15.2187 +/- 2.37335 (66 s)
+   Qwen4-35B-A3B-IQ4_NL ctx 512, 8 tokens a pass, X=1: [1]16.4911,[2]15.7159, 1.09.175.621 I Final estimate: PPL = 15.7159 +/- 2.46151 (71 s)
+   Qwen4-35B-A3B-IQ4_NL ctx 512, 2 tokens a pass, X=1: [1]nan,[2]nan, (66 s)
+   Qwen4-35B-A3B-IQ4_NL ctx 512, 1 tokens a pass, X=1: [1]nan,[2]nan, (70 s)
+   Qwen4-35B-A3B-IQ4_NL ctx 512, 1 tokens a pass, GGML_SDOT_NL=0: [1]15.9856,[2]16.1999, 1.29.949.705 I Final estimate: PPL = 16.1999 +/- 2.55862 (91 s)
+== done
