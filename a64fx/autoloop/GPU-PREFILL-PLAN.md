@@ -22,3 +22,5 @@ Inkling 2: tp-split cuts the attention alone (q, k, v, gate, output, relative bi
 p101, Inkling, attention cut over the nodes, 0 / 8k / 64k / 240k: 1 node 44.8 / 38.0 / 32.3 / 19.3, 2 nodes 43.5 / 39.9 / 35.7 / -, 4 nodes 45.3 / 43.1 / 40.1 / 32.9 tok/s. Log probability 1.1174 / 1.1196.
 s036, Muse server with drafts on 4 nodes: aborted at the start. The DFlash-2 drafter uses the target's output matrix, of which node 0 had its rows only: tp-split now adds the whole matrix as output.draft to node 0's file (prefix -t). Queued: p102.
 Mistral: 38 (code) / 47 (prose) tok/s behind 240k with the pipeline and MTP on 4 nodes, inside the target; its layers are mostly linear attention, so tensor parallelism waits.
+s036 lwR, Muse server with tensor parallelism on 2 nodes (drafts from half of the output matrix; behind 8k / 33k / 66k / 131k / 240k): code 46 / 41 / 42 / 36 / 26, prose 44 / 37 / 33 / 32 / 27 tok/s.
+p102 lwT, lwR: tp-split could not write its files (home directory probably full) and the loop's reports stop at the same time. Split files now go to each node's local SSD. Queued: p103.
