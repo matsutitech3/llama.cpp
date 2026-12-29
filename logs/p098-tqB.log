@@ -1,0 +1,30 @@
+== node fx15.cloud.r-ccs.riken.jp part tqB commit 2a218c9e9 tq parts: speeds from the table output
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx15-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_23:59:39 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1379230 s ago)
+== stage: untimed load took 44 s
+   hosts fx15,fx16,fx17,fx18
+   TP Muse, 1 node(s), 0 tokens in the context, each node:  tg64 35.11  (33 s)
+   TP Muse, 1 node(s), 8192 tokens in the context, each node:  tg64 @ d8192 32.49  (106 s)
+   TP Muse, 1 node(s), 65536 tokens in the context, each node:  tg64 @ d65536 27.69  (1189 s)
+   TP Muse, 4 node(s), 0 tokens in the context, each node:  tg64 52.34 ; tg64 52.34 ; tg64 52.34 ; tg64 52.34  (23 s)
+      0: ggml-xgroup: node 0 of 4
+      1: ggml-xgroup: node 1 of 4
+      2: ggml-xgroup: node 2 of 4
+      3: ggml-xgroup: node 3 of 4
+   TP Muse, 4 node(s), 8192 tokens in the context, each node:  tg64 @ d8192 48.98 ; tg64 @ d8192 48.98 ; tg64 @ d8192 48.98 ; tg64 @ d8192 48.98  (72 s)
+      0: ggml-xgroup: node 0 of 4
+      1: ggml-xgroup: node 1 of 4
+      2: ggml-xgroup: node 2 of 4
+      3: ggml-xgroup: node 3 of 4
+   TP Muse, 4 node(s), 65536 tokens in the context, each node:  tg64 @ d65536 41.53 ; tg64 @ d65536 41.53 ; tg64 @ d65536 41.53 ; tg64 @ d65536 41.53  (611 s)
+      0: ggml-xgroup: node 0 of 4
+      1: ggml-xgroup: node 1 of 4
+      2: ggml-xgroup: node 2 of 4
+      3: ggml-xgroup: node 3 of 4
+   TP log probability, 1 node(s): NLL 1 per batch: 1.64855 per token, difference to 1 per batch -0.00000
+   TP reading 1024, 4096:  pp1024 268.24 ; pp4096 240.61 
+   TP log probability, 4 node(s): NLL 1 per batch: 1.64750 per token, difference to 1 per batch -0.00000
+   TP reading 1024, 4096:  pp1024 369.57 ; pp1024 369.57 ; pp1024 369.57 ; pp1024 369.57 ; pp4096 354.14 ; pp4096 354.14 ; pp4096 354.13 ; pp4096 354.14 
+== done
