@@ -16,3 +16,4 @@ q209, one node: Qwen4 97.5 / 101.8 at 0, 94.5 / 93.4 at 8k (left out: rows of 20
 Queued: s035 the output head cut over the nodes (new split files *-h-tpRofE.gguf; the older *-tpRofE.gguf are no longer used).
 Server with tensor parallelism (a64fx-pipe): the same llama-server command on every node with TP_HOSTS=h0,h1,.. and -m FILE-h-tp0ofE.gguf. Node 0 serves, samples and drafts; the others repeat its batches (sent before it computes), memory operations, checkpoints and cached prompts, each keeping its share on its own SSD. Local test (a64fx/tools/tp-server-test.py): same tokens as one server for 10 requests, with and without drafts, two users at once and after a relaunch.
 Queued: s036, Muse with drafts behind 8k - 240k on 4 and 2 nodes.
+p100, Muse behind 240k, 4 nodes, no drafts: 42.5 tok/s (p099: 28.7) with the 8-query kernel, the cheaper sum and the norm chain.
