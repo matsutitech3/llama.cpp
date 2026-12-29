@@ -1,0 +1,14 @@
+== node ai-l40s-01.cloud.r-ccs.riken.jp part gpQ commit 8abc91529 pg parts: servers by srun itself; lwP: Muse on one node without drafts
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+   state-send: built, verbs headers: -DPIPE_RDMA
+   GPU memory with the server up (-c 40960, 1 prompts at once): 21045 MiB
+   1 answering nodes, window 262144
+Traceback (most recent call last):
+  File "/hs/work0/home/users/satoshi.matsuoka/llama-sync/a64fx/tools/pd-quality.py", line 25, in <module>
+    subprocess.check_call([os.environ["PD_SEND"], "send", host, port, os.path.join(dir_, "q.bin")]); post(D + "/slots/0?action=erase", {}); post(D + "/slots/0?action=restore", { "filename": "q.bin" }); h = score(D, ids, L)
+                                                                                                                                                                                                              ^^^^^^^^^^^^^^^^
+  File "/hs/work0/home/users/satoshi.matsuoka/llama-sync/a64fx/tools/pd-quality.py", line 12, in score
+    r = post(u + "/completion", { "prompt": ids[:L + i], "n_predict": 1, "temperature": 0.0, "id_slot": 0, "cache_prompt": True, "n_probs": 50 }); t = r["completion_probabilities"][0]["top_logprobs"]; assert i == 0 or r["timings"]["prompt_n"] <= 2, r["timings"]
+                                                                                                                                                                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'cache_n': 0, 'prompt_n': 2049, 'prompt_ms': 4334.586, 'prompt_per_token_ms': 2.1154641288433385, 'prompt_per_second': 472.70950443710194, 'predicted_n': 1, 'predicted_ms': 0.001, 'predicted_per_token_ms': 0.0, 'predicted_per_second': 0.0}
+== done
