@@ -1,0 +1,24 @@
+== node fx29.cloud.r-ccs.riken.jp part lwM commit 8f3806007 The target per user (30 - 50 tok/s at ~250k): lw parts, pd-load prints
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx29-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-18_02:21:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 980921 s ago)
+== stage: untimed load took 49 s
+   Muse, drafts, 1 node, window 249088, GB left 4.66
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1352, in do_open
+    r = h.getresponse()
+  File "/usr/lib64/python3.6/http/client.py", line 1371, in getresponse
+    response.begin()
+  File "/usr/lib64/python3.6/http/client.py", line 325, in begin
+    version, status, reason = self._read_status()
+  File "/usr/lib64/python3.6/http/client.py", line 294, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+http.client.RemoteDisconnected: Remote end closed connection without response
+   GB left 26.29
+0: 0.04.532.675 W warning: failed to mlock 762118144-byte buffer (after previously locking 0 bytes): Cannot allocate memory
+0: 0.53.738.026 W warning: failed to mlock 208338944-byte buffer (after previously locking 0 bytes): Cannot allocate memory
+srun: error: fx29: task 0: Segmentation fault (core dumped)
+== done

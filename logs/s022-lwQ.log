@@ -1,0 +1,20 @@
+== node fx19.cloud.r-ccs.riken.jp part lwQ commit 8f3806007 The target per user (30 - 50 tok/s at ~250k): lw parts, pd-load prints
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx19-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-18_23:36:01 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-19_01:18:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-30032ee6-770a8b080-6b255cb8-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 904428 s ago)
+== stage: untimed load took 49 s
+   Qwen4, 1 node, window 249088, GB left 1.03
+   WIN Qwen4, 1 node          code  depth   8192:   8192 tokens read at  498.2 tok/s, first token after    16.4 s | decode  79.38 tok/s
+   WIN Qwen4, 1 node          prose depth   8460:     69 tokens read at   36.5 tok/s, first token after     1.9 s | decode  72.65 tok/s
+   WIN Qwen4, 1 node          code  depth  32768:  24109 tokens read at  397.9 tok/s, first token after    60.6 s | decode  68.20 tok/s
+   WIN Qwen4, 1 node          prose depth  33036:     69 tokens read at  139.0 tok/s, first token after     0.5 s | decode  82.99 tok/s
+   WIN Qwen4, 1 node          code  depth  65536:  32301 tokens read at  497.4 tok/s, first token after    64.9 s | decode  78.21 tok/s
+   WIN Qwen4, 1 node          prose depth  65804:     69 tokens read at  200.5 tok/s, first token after     0.3 s | decode  79.10 tok/s
+   WIN Qwen4, 1 node          code  depth 131072:  65069 tokens read at  484.4 tok/s, first token after   134.3 s | decode  72.23 tok/s
+   WIN Qwen4, 1 node          prose depth 131340:     69 tokens read at  167.9 tok/s, first token after     0.4 s | decode  71.85 tok/s
+   WIN Qwen4, 1 node          code  depth 240000: 108461 tokens read at  430.9 tok/s, first token after   251.7 s | decode  62.02 tok/s
+   WIN Qwen4, 1 node          prose depth 240268:     69 tokens read at  126.9 tok/s, first token after     0.5 s | decode  62.36 tok/s
+   GB left 0.62
+== done

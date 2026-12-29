@@ -1,0 +1,71 @@
+== node ai-l40s-01.cloud.r-ccs.riken.jp part gpU commit 61237b89b GPU parts: files in /tmp (/dev/shm is emptied when another job ends), state-send with the 
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+   state-send: built, verbs headers: -DPIPE_RDMA
+   GPU memory with the server up (-c 524288, 4 prompts at once): 34451 MiB
+   4 answering nodes, window 262144
+Traceback (most recent call last):
+  File "/hs/work0/home/users/satoshi.matsuoka/llama-pipe/a64fx/tools/pd-chat-test.py", line 15, in <module>
+    m = q(1, words); a = chat(m, N); show("long prompt", a)
+                         ^^^^^^^^^^
+  File "/hs/work0/home/users/satoshi.matsuoka/llama-pipe/a64fx/tools/pd-chat-test.py", line 7, in chat
+    r = op.open(urllib.request.Request(U + "/v1/chat/completions", json.dumps(dict(messages=msgs, max_tokens=n, temperature=0, stream=True, timings_per_token=True, chat_template_kwargs=KW)).encode(), 
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 515, in open
+    response = self._open(req, data)
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 532, in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 492, in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 1386, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 1361, in do_open
+    r = h.getresponse()
+        ^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/http/client.py", line 1469, in getresponse
+    response.begin()
+  File "/usr/lib/python3.12/http/client.py", line 341, in begin
+    version, status, reason = self._read_status()
+                              ^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/http/client.py", line 310, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+http.client.RemoteDisconnected: Remote end closed connection without response
+Traceback (most recent call last):
+  File "/hs/work0/home/users/satoshi.matsuoka/llama-pipe/a64fx/tools/pd-load.py", line 17, in <module>
+    cpt = { "code": ratio(code), "prose": ratio(prose) }; cpt["edit"] = cpt["code"]
+                    ^^^^^^^^^^^
+  File "/hs/work0/home/users/satoshi.matsuoka/llama-pipe/a64fx/tools/pd-load.py", line 16, in ratio
+    x = t[len(t) // 3:][:200000]; r = json.load(op.open(urllib.request.Request(urls[0] + "/tokenize", json.dumps({ "content": x }).encode(), H), timeout=120)); return len(x) / len(r["tokens"])
+                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 515, in open
+    response = self._open(req, data)
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 532, in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 492, in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 1386, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 1361, in do_open
+    r = h.getresponse()
+        ^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/http/client.py", line 1469, in getresponse
+    response.begin()
+  File "/usr/lib/python3.12/http/client.py", line 341, in begin
+    version, status, reason = self._read_status()
+                              ^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/http/client.py", line 310, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+http.client.RemoteDisconnected: Remote end closed connection without response
+   GPU over the whole test: 83 W on average, 83 W at most, busy 0%
+   read by the answering side itself: 0
+      1 no tokens for this request, D takes it as it is: URLError(ConnectionRefusedError(111, 'Connection refused'))
+sed: can't read /tmp/satoshi.matsuoka-pd-1277772/j: No such file or directory
+touch: cannot touch '/home/users/satoshi.matsuoka/gpl-rdv/563766-U/stop': No such file or directory
+== done

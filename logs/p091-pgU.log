@@ -1,0 +1,19 @@
+== node fx05.cloud.r-ccs.riken.jp part pgU commit 61237b89b GPU parts: files in /tmp (/dev/shm is emptied when another job ends), 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 277G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1270032 s ago)
+== stage: untimed load took 44 s
+   waiting for the GPU's side
+   window 262144, 3 answers at once per node, GB left: 0.49 0.61 0.76 0.82
+   window 262144, 2 answers at once per node, GB left: 0.33 0.68 0.70 0.83
+   ready after 97 s
+== a server is gone
+   GB left at the end: 0.31 0.67 0.69 0.82
+   to SSD 4, from SSD 0
+   log:       1 Binary file /home/users/satoshi.matsuoka/pd-126088/d.log matches
+/var/spool/slurm/d/job563772/slurm_script: line 258: 153132 Terminated              one $B/state-send recv 18095 $L $G > $D/recv.log 2>&1
+== done
