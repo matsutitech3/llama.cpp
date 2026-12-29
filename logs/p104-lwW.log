@@ -1,0 +1,42 @@
+no log /home/users/satoshi.matsuoka/sdot-verify-.log (job ); build log tail:
+##### build log tail (565014)
+/opt/rh/gcc-toolset-15/root//usr/lib/gcc/aarch64-redhat-linux/15/../../../../bin/ld: final link failed: No space left on device
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+/opt/rh/gcc-toolset-15/root//usr/lib/gcc/aarch64-redhat-linux/15/../../../../bin/ld: final link failed: No space left on device
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+/opt/rh/gcc-toolset-15/root//usr/lib/gcc/aarch64-redhat-linux/15/../../../../bin/ld: final link failed: No space left on device
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+/opt/rh/gcc-toolset-15/root//usr/lib/gcc/aarch64-redhat-linux/15/../../../../bin/ld: final link failed: No space left on device
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+/opt/rh/gcc-toolset-15/root//usr/lib/gcc/aarch64-redhat-linux/15/../../../../bin/ld: final link failed: No space left on device
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+/opt/rh/gcc-toolset-15/root//usr/lib/gcc/aarch64-redhat-linux/15/../../../../bin/ld: final link failed: No space left on device
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+/opt/rh/gcc-toolset-15/root//usr/lib/gcc/aarch64-redhat-linux/15/../../../../bin/ld: final link failed: No space left on device
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+/opt/rh/gcc-toolset-15/root//usr/lib/gcc/aarch64-redhat-linux/15/../../../../bin/ld: final link failed: No space left on device
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+/opt/rh/gcc-toolset-15/root//usr/lib/gcc/aarch64-redhat-linux/15/../../../../bin/ld: final link failed: No space left on device
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+/opt/rh/gcc-toolset-15/root//usr/lib/gcc/aarch64-redhat-linux/15/../../../../bin/ld: final link failed: No space left on device
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+/opt/rh/gcc-toolset-15/root//usr/lib/gcc/aarch64-redhat-linux/15/../../../../bin/ld: final link failed: No space left on device
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+/opt/rh/gcc-toolset-15/root//usr/lib/gcc/aarch64-redhat-linux/15/../../../../bin/ld: final link failed: No space left on device
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+/opt/rh/gcc-toolset-15/root//usr/lib/gcc/aarch64-redhat-linux/15/../../../../bin/ld: final link failed: No space left on device
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+/opt/rh/gcc-toolset-15/root//usr/lib/gcc/aarch64-redhat-linux/15/../../../../bin/ld: final link failed: No space left on device
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+/opt/rh/gcc-toolset-15/root//usr/lib/gcc/aarch64-redhat-linux/15/../../../../bin/ld: final link failed: No space left on device
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+/opt/rh/gcc-toolset-15/root//usr/lib/gcc/aarch64-redhat-linux/15/../../../../bin/ld: final link failed: No space left on device
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+/opt/rh/gcc-toolset-15/root//usr/lib/gcc/aarch64-redhat-linux/15/../../../../bin/ld: final link failed: No space left on device
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+/opt/rh/gcc-toolset-15/root//usr/lib/gcc/aarch64-redhat-linux/15/../../../../bin/ld: final link failed: No space left on device
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+/opt/rh/gcc-toolset-15/root//usr/lib/gcc/aarch64-redhat-linux/15/../../../../bin/ld: final link failed: No space left on device
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+/opt/rh/gcc-toolset-15/root//usr/lib/gcc/aarch64-redhat-linux/15/../../../../bin/ld: final link failed: No space left on device
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
