@@ -1,0 +1,18 @@
+== node fx18.cloud.r-ccs.riken.jp part pgR commit ddfebeddc Attention with a few tokens behind long dense contexts: every thread's
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-19_14:33:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 855644 s ago)
+== stage: untimed load took 46 s
+   waiting for the GPU's side
+   window 249088, 2 answers at once per node, GB left: 0.84 1.03 1.03 1.10 1.14 1.14 1.16 1.26
+   ready after 104 s
+   GB left at the end: 0.55 0.56 0.58 0.59 0.62 0.71 0.80 0.82
+   to SSD 686, from SSD 297
+   log:       1 E srv    send_error: task id = 32592, error: n_new_max: 2513 tokens of the prompt are not cached
+   log:       1 E srv    send_error: task id = 32590, error: Unable to restore slot: No available space in KV cache or invalid slot save file
+   log:       1 E srv    send_error: task id = 27906, error: request (321553 tokens) exceeds the available context size (249088 tokens), try increasing it
+   log:       1 E srv    send_error: task id = 21375, error: n_new_max: 2056 tokens of the prompt are not cached
+   log:       1 E srv    send_error: task id = 20531, error: n_new_max: 2341 tokens of the prompt are not cached
+   log:       1 E srv    send_error: task id = 19751, error: n_new_max: 2319 tokens of the prompt are not cached
+== done

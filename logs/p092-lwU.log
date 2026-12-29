@@ -1,0 +1,26 @@
+== node fx05.cloud.r-ccs.riken.jp part lwU commit ddfebeddc Attention with a few tokens behind long dense contexts: every thread's
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 277G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1274445 s ago)
+== stage: untimed load took 44 s
+   Muse, drafts, 4 nodes, window 249088, GB left 12.56 17.30 17.62 18.74
+   WIN Muse, drafts, 4 nodes  code  depth   8192:   8192 tokens read at  544.6 tok/s, first token after    15.0 s | decode  39.68 tok/s
+   WIN Muse, drafts, 4 nodes  prose depth   8587:    196 tokens read at  178.2 tok/s, first token after     1.1 s | decode  40.57 tok/s
+   WIN Muse, drafts, 4 nodes  code  depth  32768:  23982 tokens read at  405.1 tok/s, first token after    59.2 s | decode  38.44 tok/s
+   WIN Muse, drafts, 4 nodes  prose depth  33163:    196 tokens read at  104.4 tok/s, first token after     1.9 s | decode  35.10 tok/s
+   WIN Muse, drafts, 4 nodes  code  depth  65536:  32174 tokens read at  259.7 tok/s, first token after   123.9 s | decode  30.40 tok/s
+   WIN Muse, drafts, 4 nodes  prose depth  65931:    196 tokens read at   70.6 tok/s, first token after     2.8 s | decode  27.81 tok/s
+   WIN Muse, drafts, 4 nodes  code  depth 131072:  64942 tokens read at  165.9 tok/s, first token after   391.5 s | decode  23.88 tok/s
+   WIN Muse, drafts, 4 nodes  prose depth 131467:    196 tokens read at   42.6 tok/s, first token after     4.6 s | decode  22.48 tok/s
+   WIN Muse, drafts, 4 nodes  code  depth 240000: 108334 tokens read at  100.3 tok/s, first token after  1080.4 s | decode  16.57 tok/s
+   WIN Muse, drafts, 4 nodes  prose depth 240395:    196 tokens read at   25.6 tok/s, first token after     7.7 s | decode  16.03 tok/s
+   GB left 10.96 16.58 17.66 17.68
+0: TRACE 12:44:45 stage 0 busiest (cpu %, seconds, name): 3700 1790 llama-server; 0.2 529049 tuned; 0.0 529062 systemd; 0.0 529062 kthreadd; 0.0 529062 rcu_gp; 0.0 529062 rcu_par_gp;
+1: TRACE 12:44:46 decode stage 1 passes 29 tokens 29 comp 29.68 max 30.19 draft 0.05 wait 4.74 max 72.81 send 0.03 major 0 minor 0 preempted 120 ms 1019
+2: TRACE 12:44:46 decode stage 2 passes 29 tokens 29 comp 24.77 max 25.24 draft 0.05 wait 10.02 max 77.74 send 0.32 major 0 minor 0 preempted 122 ms 1019
+3: TRACE 12:44:46 decode stage 3 passes 28 tokens 28 comp 23.75 max 24.20 draft 8.13 wait 4.31 max 49.93 send 0.12 major 0 minor 33 preempted 136 ms 1014
+== done
