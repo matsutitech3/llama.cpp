@@ -1023,6 +1023,78 @@ static __attribute__((noinline)) void fa_dec3h(const int32_t * kidx, int64_t nk,
     (void) ST;
 }
 
+// The same without rearranging the cache (GGML_FA_DEC3_DIRECT): K x Q: lanes = 16 queries x elements d, d + 1, so a 32-bit broadcast comes straight from the key's row, an accumulator per key;
+// P x V: 4 queries x 128 values, the row of a key used for 4 queries, its weights broadcast. The sum of a query is kept as rows [q][DV] (even elements of 32, then odd) and turned at the end
+template <int NV>
+static __attribute__((noinline)) void fa_dec3d(const int32_t * kidx, int64_t nk, const char * kb, size_t nbk, const char * vb, size_t nbv, int64_t DK, int64_t DV,
+                                               const uint16_t * const * mv, const float * QT, float * OT, float * M, float * L, float * O2, float16_t * Q16, int64_t pfk) {
+    const svbool_t p = svptrue_b32(), ph = svptrue_b16(); constexpr int R = 16 * NV, JT = 32; const v_f32 ninf = svdup_n_f32(-INFINITY), zero = svdup_n_f32(0.0f); const fz16 fz;
+    alignas(256) float16_t P16[16 * 32]; alignas(256) float E[32 * 16];
+    for (int i = 0; i < NV; i++) { svst1_f32(p, M + 16 * i, ninf); svst1_f32(p, L + 16 * i, zero); }
+    memset(O2, 0, sizeof(float) * (size_t) DV * R);
+    for (int i = 0; i < NV; i++) for (int64_t d = 0; d < DK; d += 2) {
+        const svuint32_t a = svreinterpret_u32_f16(svcvt_f16_f32_x(p, svld1_f32(p, QT + d * R + 16 * i))), b = svreinterpret_u32_f16(svcvt_f16_f32_x(p, svld1_f32(p, QT + (d + 1) * R + 16 * i)));
+        svst1_f16(ph, Q16 + (i * DK / 2 + d / 2) * 32, svreinterpret_f16_u32(svorr_u32_x(p, a, svlsl_n_u32_x(p, b, 16)))); }
+    const auto ask = [&](int64_t j) {
+        const char * kr = kb + (size_t) kidx[j] * nbk, * vr = vb + (size_t) kidx[j] * nbv;
+        for (int64_t o = 0; o < DK * 2; o += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(kr + o));
+        for (int64_t o = 0; o < DV * 2; o += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(vr + o));
+    };
+    const auto two = [](const char * z) { return (v_f16) svreinterpret_f16_f32(svdup_n_f32(*(const float *) z)); };
+    static const int l1 = fa_env("GGML_FA_DEC3_L1", 0), wd = fa_env("GGML_FA_DEC3_W", 64) >= 64 && DK % 64 == 0 ? 64 : 32;
+    uint64_t T[6] = {}, t0 = 0; const bool pr = fa_prof::on; const auto lap = [&](int i) { if (pr) { const uint64_t x = fa_prof::now(); T[i] += x - t0; t0 = x; } };
+    for (int64_t j = 0; j < std::min(nk, pfk); j++) ask(j);
+    for (int64_t a = 0; a < nk; a += JT) {
+        const int n = (int) std::min<int64_t>(JT, nk - a); const char * kr[32], * vr[32];
+        if (pr) t0 = fa_prof::now();
+        for (int64_t j = a + pfk; j < std::min<int64_t>(nk, a + pfk + JT); j++) ask(j);
+        for (int j = 0; j < 32; j++) { const size_t x = (size_t) kidx[a + std::min(j, n - 1)]; kr[j] = kb + x * nbk; vr[j] = vb + x * nbv; }
+        if (l1) for (int j = 0; j < 32; j++) { for (int64_t o = 0; o < DK * 2; o += 256) __asm__ volatile("prfm pldl1keep, [%0]" :: "r"(kr[j] + o)); for (int64_t o = 0; o < DV * 2; o += 256) __asm__ volatile("prfm pldl1keep, [%0]" :: "r"(vr[j] + o)); }
+        lap(0);
+        for (int i = 0; i < NV; i++) {
+            for (int j0 = 0; j0 < n; j0 += 16) for (int64_t d0 = 0; d0 < DK; d0 += wd) {
+                v_f16 c[16]; UNR for (int x = 0; x < 16; x++) c[x] = svdup_n_f16(0.0f);
+                const char * r[16]; UNR for (int x = 0; x < 16; x++) r[x] = kr[j0 + x] + 2 * d0;
+                const float16_t * q = Q16 + (i * DK / 2 + d0 / 2) * 32;
+                for (int d = 0; d < wd / 2; d++) { const v_f16 qd = svld1_f16(ph, q + 32 * d); UNR for (int x = 0; x < 16; x++) c[x] = svmla_f16_x(ph, c[x], qd, two(r[x] + 4 * d)); }
+                UNR for (int x = 0; x < 16; x++) { v_f32 u = svadd_f32_x(p, even16(c[x]), odd16(c[x])); if (d0) u = svadd_f32_x(p, u, svld1_f32(p, E + 16 * (j0 + x))); svst1_f32(p, E + 16 * (j0 + x), u); }
+            }
+            lap(3);
+            if (mv[i]) for (int j = 0; j < n; j++) { const uint16_t h = mv[i][kidx[a + j]]; if (h & 0x7FFF) svst1_f32(p, E + 16 * j, h == 0xFC00 ? ninf : (v_f32) svadd_n_f32_x(p, svld1_f32(p, E + 16 * j), ggml_fp16_to_fp32(h))); }
+            for (int j = n; j < 32; j++) svst1_f32(p, E + 16 * j, ninf);
+            const v_f32 m0 = svld1_f32(p, M + 16 * i); v_f32 cm = svld1_f32(p, E); for (int j = 1; j < n; j++) cm = svmax_f32_x(p, cm, svld1_f32(p, E + 16 * j));
+            const v_f32 mx = svmax_f32_x(p, cm, m0); const svbool_t here = svcmpgt_f32(p, cm, ninf), had = svcmpgt_f32(p, m0, ninf);
+            const v_f32 ref = svsel_f32(svcmpgt_f32(p, mx, ninf), mx, zero), top = svsel_f32(here, cm, zero);
+            v_f32 l = svld1_f32(p, L + 16 * i); float * O = O2 + (size_t) i * 16 * DV;
+            if (svptest_any(p, svcmpgt_f32(p, mx, m0))) {
+                const v_f32 f = svsel_f32(had, ggml_v_expf(p, svsub_f32_x(p, svsel_f32(had, m0, ref), ref)), zero); l = svmul_f32_x(p, l, f); alignas(64) float fq[16]; svst1_f32(p, fq, f);
+                for (int q = 0; q < 16; q++) if (fq[q] != 1.0f) for (int64_t d = 0; d < DV; d += 16) svst1_f32(p, O + q * DV + d, svmul_n_f32_x(p, svld1_f32(p, O + q * DV + d), fq[q]));
+            }
+            alignas(64) float g[16]; const v_f32 gv = svsel_f32(here, ggml_v_expf(p, svsub_f32_x(p, svsel_f32(here, cm, ref), ref)), zero); svst1_f32(p, g, gv);
+            v_f16 sum = svdup_n_f16(0.0f);
+            for (int x = 0; x < 16; x++) {
+                const v_u32_ u = svreinterpret_u32_f16(svcvt_f16_f32_x(p, svsub_f32_x(p, svld1_f32(p, E + 32 * x), top))), w = svreinterpret_u32_f16(svcvt_f16_f32_x(p, svsub_f32_x(p, svld1_f32(p, E + 32 * x + 16), top)));
+                const v_f16 e = expneg16(svreinterpret_f16_u32(svorr_u32_x(p, u, svlsl_n_u32_x(p, w, 16)))); svst1_f16(ph, P16 + 32 * x, e); sum = svadd_f16_x(ph, sum, e);
+            }
+            svst1_f32(p, M + 16 * i, mx); svst1_f32(p, L + 16 * i, svmla_f32_x(p, l, svadd_f32_x(p, even16(sum), odd16(sum)), gv)); lap(4);
+            for (int64_t d0 = 0; d0 < DV; d0 += 128) for (int q0 = 0; q0 < 16; q0 += 4) {
+                v_f16 o[4][4]; UNR for (int q = 0; q < 4; q++) UNR for (int t = 0; t < 4; t++) o[q][t] = svdup_n_f16(0.0f);
+                for (int j = 0; j < n; j++) {
+                    const float16_t * v0 = (const float16_t *) (vr[j] + 2 * d0), * pw = P16 + 32 * (j >> 1) + 2 * q0 + (j & 1); v_f16 v[4]; UNR for (int t = 0; t < 4; t++) v[t] = svld1_f16(ph, v0 + 32 * t);
+                    UNR for (int q = 0; q < 4; q++) { const v_f16 w = svdup_n_f16(pw[2 * q]); UNR for (int t = 0; t < 4; t++) o[q][t] = svmla_f16_x(ph, o[q][t], v[t], w); }
+                }
+                UNR for (int q = 0; q < 4; q++) UNR for (int t = 0; t < 4; t++) { float * y = O + (q0 + q) * DV + d0 + 32 * t;
+                    svst1_f32(p, y, svmla_n_f32_x(p, svld1_f32(p, y), even16(o[q][t]), g[q0 + q])); svst1_f32(p, y + 16, svmla_n_f32_x(p, svld1_f32(p, y + 16), odd16(o[q][t]), g[q0 + q])); }
+            }
+            lap(5);
+        }
+    }
+    const svint32_t ix = svindex_s32(0, 2 * R);   // element d of query x to OT[d][x]
+    for (int x = 0; x < R; x++) for (int64_t d = 0; d < DV; d += 32) { svst1_scatter_s32index_f32(p, OT + d * R + x, ix, svld1_f32(p, O2 + x * DV + d)); svst1_scatter_s32index_f32(p, OT + (d + 1) * R + x, ix, svld1_f32(p, O2 + x * DV + d + 16)); }
+    if (pr) { for (int i = 0; i < 6; i++) fa_prof::t[i] += T[i]; fa_prof::keys += nk; }
+}
+static bool fa_dec3_direct(int64_t DK, int64_t DV) { static const bool on = fa_env("GGML_FA_DEC3_DIRECT", 1) != 0; return on && DK % 32 == 0 && DV % 128 == 0; }
+
 static bool fa_pg_dense(const fa_cfg & c, const ggml_tensor * m) {   // every thread finds the same: does the first token see nearly all of the cache?
     const uint16_t * x = (const uint16_t *) m->data; int64_t n = 0, a = 0; for (int64_t j = 37; j < c.Nkv; j += 61) { a++; n += x[j] != 0xFC00; } return n * 4 >= a * 3;
 }
@@ -1041,7 +1113,8 @@ static void fa_pg_compute(const fa_cfg & c, const struct ggml_compute_params * p
         for (int x = 0; x < R; x++) { const float * qr = (const float *) ((const char *) q->data + (q0 + x / G) * q->nb[1] + (hk * G + x % G) * q->nb[2]); for (int64_t d = 0; d < DK; d++) QT[d * R + x] = qr[d] * c.scale; }
         const uint16_t * mv[2]; for (int i = 0; i < R / 16; i++) mv[i] = (const uint16_t *) ((const char *) mask->data + (q0 + 16 * i / G) * mask->nb[1]);
         const char * kd = (const char *) k->data + hk * k->nb[2], * vd = (const char *) v->data + hk * v->nb[2];
-        if (fa_f16() && DK % 32 == 0 && DV % 32 == 0 && nk > 0) { float16_t * Q16 = (float16_t *) sc; if (R == 16) fa_dec3h<1>(kidx, nk, kd, nb, vd, v->nb[1], DK, DV, mv, QT, OT, M, L, KBf, VBf, ST, Q16, pfk); else fa_dec3h<2>(kidx, nk, kd, nb, vd, v->nb[1], DK, DV, mv, QT, OT, M, L, KBf, VBf, ST, Q16, pfk); }
+        if (fa_f16() && DK % 32 == 0 && DV % 32 == 0 && nk > 0) { float16_t * Q16 = (float16_t *) sc; if (fa_dec3_direct(DK, DV)) { if (R == 16) fa_dec3d<1>(kidx, nk, kd, nb, vd, v->nb[1], DK, DV, mv, QT, OT, M, L, VBf, Q16, pfk); else fa_dec3d<2>(kidx, nk, kd, nb, vd, v->nb[1], DK, DV, mv, QT, OT, M, L, VBf, Q16, pfk); }
+            else if (R == 16) fa_dec3h<1>(kidx, nk, kd, nb, vd, v->nb[1], DK, DV, mv, QT, OT, M, L, KBf, VBf, ST, Q16, pfk); else fa_dec3h<2>(kidx, nk, kd, nb, vd, v->nb[1], DK, DV, mv, QT, OT, M, L, KBf, VBf, ST, Q16, pfk); }
         else if (R == 16) fa_dec3<1>(kidx, nk, kd, nb, vd, v->nb[1], DK, DV, mv, QT, OT, M, L, KBf, VBf, ST, pfk); else fa_dec3<2>(kidx, nk, kd, nb, vd, v->nb[1], DK, DV, mv, QT, OT, M, L, KBf, VBf, ST, pfk);
     }
     ggml_barrier(params->threadpool);
@@ -1232,7 +1305,8 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
                     alignas(256) float M3[32], L3[32];
                     const int R = (int) nrow;
                     for (int64_t d = 0; d < DK; d++) for (int x = 0; x < R; x++) QT[d * R + x] = Qs[(size_t) x * DK + d];
-                    if (fa_f16() && DK % 32 == 0 && DV % 32 == 0 && nk > 0) { float16_t * Q16 = (float16_t *) (sc + slot); if (R == 16) fa_dec3h<1>(kidx, nk, kbase, k->nb[1], vbase, v->nb[1], DK, DV, mv, QT, OT, M3, L3, KBf, VBf, ST, Q16, pfk); else fa_dec3h<2>(kidx, nk, kbase, k->nb[1], vbase, v->nb[1], DK, DV, mv, QT, OT, M3, L3, KBf, VBf, ST, Q16, pfk); }
+                    if (fa_f16() && DK % 32 == 0 && DV % 32 == 0 && nk > 0) { float16_t * Q16 = (float16_t *) (sc + slot); if (fa_dec3_direct(DK, DV)) { if (R == 16) fa_dec3d<1>(kidx, nk, kbase, k->nb[1], vbase, v->nb[1], DK, DV, mv, QT, OT, M3, L3, VBf, Q16, pfk); else fa_dec3d<2>(kidx, nk, kbase, k->nb[1], vbase, v->nb[1], DK, DV, mv, QT, OT, M3, L3, VBf, Q16, pfk); }
+            else if (R == 16) fa_dec3h<1>(kidx, nk, kbase, k->nb[1], vbase, v->nb[1], DK, DV, mv, QT, OT, M3, L3, KBf, VBf, ST, Q16, pfk); else fa_dec3h<2>(kidx, nk, kbase, k->nb[1], vbase, v->nb[1], DK, DV, mv, QT, OT, M3, L3, KBf, VBf, ST, Q16, pfk); }
                     else if (R == 16) fa_dec3<1>(kidx, nk, kbase, k->nb[1], vbase, v->nb[1], DK, DV, mv, QT, OT, M3, L3, KBf, VBf, ST, pfk);
                     else         fa_dec3<2>(kidx, nk, kbase, k->nb[1], vbase, v->nb[1], DK, DV, mv, QT, OT, M3, L3, KBf, VBf, ST, pfk);
                     const svint32_t ix = svindex_s32(0, R);
