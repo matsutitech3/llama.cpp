@@ -3640,7 +3640,7 @@ tq[A-F])
   N=$SLURM_NNODES; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"; G=$HOME/models/muse-glimmer15; W=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64; T=$W-tp; D=$HOME/dtp-$$; mkdir -p $D
   clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/tp-split.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $( [ -e /usr/lib64/libibverbs.so ] && echo -libverbs ) -o $D/tps || exit 1
   ( flock 9; [ -s $W-tp$((N - 1))of$N.gguf ] || { t0=$SECONDS; $D/tps $W.gguf $W $N 2>&1 | sed "s|$HOME/||g;s/^/   /"; echo "   split in $((SECONDS - t0)) s"; } ) 9> $G/.tp$N.lock
-  cat docs/*.md README.md 2>/dev/null | head -c 60000 > $D/p.txt; BB="${BENCH/-m $M/} -o jsonl"
+  cat docs/*.md README.md 2>/dev/null | head -c 60000 > $D/p.txt; BB="${BENCH/-m $M/}"
   # $1 nodes; the file by rank
   cat > $D/run.sh <<'R'
 #!/bin/bash
@@ -3649,9 +3649,9 @@ R
   chmod +x $D/run.sh
   grp() { local n=$1 hs; shift; hs=$(echo $H | cut -d, -f1-$n); PORT=$(( ${PORT:-29800} + 8 )); if [ $n = 1 ]; then srun --overlap -N 1 -n 1 -c 48 -w $hs env TPN=1 TPW=$W GGML_SDOT_NUMA_MOVE=1 $D/run.sh "$@"; else
     srun --overlap -K -N $n --ntasks-per-node=1 -c 48 -w $hs -l env TPN=$n TPW=$W GGML_SDOT_NUMA_MOVE=1 GGML_XG_PROF=1 GGML_XG_HOSTS=$hs GGML_XG_PORT=$PORT $D/run.sh "$@"; fi; }
-  tg() { python3 -c "import sys,json; [print('%s %.2f' % ('p' if d['n_prompt'] else 'decode', d['avg_ts']), end='  ') for d in (json.loads(l[l.index('{'):]) for l in sys.stdin if '{' in l and 'avg_ts' in l)]; print('tok/s')"; }
+  tg() { grep -aE "\| +(pp|tg)[0-9]" | awk -F'|' '{print $(NF-2), $(NF-1)}' | sed -E 's/ +/ /g; s/ ± [0-9.]+//' | paste -sd';' -; }   # one line per node and test: long json lines are cut by srun -l
   case $PART in tqA|tqB) L="0 8192 65536"; NS="1 $N" ;; *) L=240000; NS=$N ;; esac
-  for n in $NS; do for d in $L; do [ $n = 1 ] && [ $d = 65536 ] && continue; t0=$SECONDS; r=$(grp $n timeout -s KILL 7000 $BB -m @MODEL@ -p 0 -n 64 -d $d -b 2048 -ub 1024 -r 2 2>$D/e | tg)
+  for n in $NS; do for d in $L; do t0=$SECONDS; r=$(grp $n timeout -s KILL 7000 $BB -m @MODEL@ -p 0 -n 64 -d $d -b 2048 -ub 1024 -r 2 2>$D/e | tg)
     echo "   TP Muse, $n node(s), $d tokens in the context, each node: $r ($((SECONDS - t0)) s)"; grep -E "XG_SUM|xgroup:.*(no|cannot|lost|away)|ASSERT|srun: error|rror:" $D/e | sort | head -5 | cut -c1-230 | sed 's/^/      /'; done; done
   case $PART in tqA|tqB) for n in 1 $N; do echo "   TP log probability, $n node(s): $(grp $n timeout -s KILL 1500 $B/batch-nll @MODEL@ $D/p.txt 512 96 48 2>/dev/null | grep "NLL 1 per batch:" | sed 's/^[0-9]*: //' | sort -u | cut -c1-70 | paste -sd'|' -)"; grp $n timeout -s KILL 600 $BB -m @MODEL@ -p 1024,4096 -n 0 -ub 1024 -b 2048 -r 1 2>/dev/null | tg | sed 's/^/   TP reading 1024, 4096: /'; done ;; esac
   rm -rf $D ;;
