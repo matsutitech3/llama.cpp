@@ -1,0 +1,26 @@
+== node fx06.cloud.r-ccs.riken.jp part lwN commit be70d8727 Plan: p095, tensor parallelism
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 371G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:19 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_15:47:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3023dfe8-770a8b080-6b24743a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1274343 s ago)
+== stage: untimed load took 45 s
+   Mistral, MTP, 4 nodes, window 249088, GB left 6.89 8.53 8.76 10.79
+   WIN Mistral, MTP, 4 nodes  code  depth   8192:   8192 tokens read at  880.6 tok/s, first token after     9.3 s | decode  56.31 tok/s
+   WIN Mistral, MTP, 4 nodes  prose depth   8450:    262 tokens read at  299.4 tok/s, first token after     0.9 s | decode  56.44 tok/s
+   WIN Mistral, MTP, 4 nodes  code  depth  32768:  24322 tokens read at  986.7 tok/s, first token after    24.7 s | decode  52.63 tok/s
+   WIN Mistral, MTP, 4 nodes  prose depth  33026:    262 tokens read at  300.4 tok/s, first token after     0.9 s | decode  50.23 tok/s
+   WIN Mistral, MTP, 4 nodes  code  depth  65536:  32514 tokens read at  977.1 tok/s, first token after    33.3 s | decode  49.08 tok/s
+   WIN Mistral, MTP, 4 nodes  prose depth  65794:    262 tokens read at  272.6 tok/s, first token after     1.0 s | decode  59.22 tok/s
+   WIN Mistral, MTP, 4 nodes  code  depth 131072:  65282 tokens read at  899.1 tok/s, first token after    72.6 s | decode  49.82 tok/s
+   WIN Mistral, MTP, 4 nodes  prose depth 131330:    262 tokens read at  224.4 tok/s, first token after     1.2 s | decode  54.14 tok/s
+   WIN Mistral, MTP, 4 nodes  code  depth 240000: 108674 tokens read at  768.8 tok/s, first token after   141.3 s | decode  37.96 tok/s
+   WIN Mistral, MTP, 4 nodes  prose depth 240258:    262 tokens read at  176.3 tok/s, first token after     1.5 s | decode  47.04 tok/s
+   GB left 6.44 7.85 8.59 10.26
+1: TRACE 20:36:38 decode stage 1 passes 68 tokens 68 comp 9.91 max 11.07 draft 0.03 wait 3.82 max 17.55 send 0.02 major 0 minor 0 preempted 163 ms 1029
+2: TRACE 20:36:38 decode stage 2 passes 69 tokens 69 comp 11.22 max 12.47 draft 0.03 wait 3.34 max 19.24 send 0.02 major 0 minor 0 preempted 124 ms 1009
+3: TRACE 20:36:38 decode stage 3 passes 69 tokens 69 comp 8.50 max 8.95 draft 2.75 wait 3.35 max 19.44 send 0.15 major 0 minor 0 preempted 146 ms 1007
+0: TRACE 20:36:38 decode stage 0 passes 68 tokens 68 comp 11.09 max 15.44 draft 0.00 wait 12.05 max 42.87 send 0.02 major 0 minor 0 preempted 136 ms 1008
+== done
