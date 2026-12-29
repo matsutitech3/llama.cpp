@@ -1,0 +1,16 @@
+== node ai-l40s-01.cloud.r-ccs.riken.jp part gpC commit 8ab3eb9c4 q205: prompts of Mistral (2 x L40S) and DeepSeek V4.1 Flash (8 x L40S)
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+cc1plus: fatal error: a64fx/tools/state-send.cpp: No such file or directory
+   state-send: missing, verbs headers: -DPIPE_RDMA
+== DeepSeek V4.1 Flash, 8 x L40S
+   DeepSeek V4.1 Flash, 8 x L40S: prompt 2048, generated 0, depth 0, ub 2048: 976.1 tok/s (+- 0.0)
+   DeepSeek V4.1 Flash, 8 x L40S: prompt 0, generated 16, depth 0, ub 2048: 24.5 tok/s (+- 0.0)
+   236 s with loading
+   DeepSeek V4.1 Flash, 8 x L40S: prompt 2048, generated 0, depth 0, ub 2048: 973.7 tok/s (+- 0.0)
+   DeepSeek V4.1 Flash, 8 x L40S: prompt 8192, generated 0, depth 0, ub 2048: 966.4 tok/s (+- 0.0)
+   DeepSeek V4.1 Flash, 8 x L40S: prompt 32768, generated 0, depth 0, ub 2048: 1004.8 tok/s (+- 0.0)
+   DeepSeek V4.1 Flash, 8 x L40S: prompt 8192, generated 0, depth 0, ub 4096: 951.4 tok/s (+- 0.0)
+   DeepSeek V4.1 Flash, 8 x L40S: prompt 131072, generated 0, depth 0, ub 2048: 1027.1 tok/s (+- 0.0)
+   most memory in use on all cards: 304.6 GB
+   most power: 884 W
+== done
