@@ -1,0 +1,40 @@
+== node fx01.cloud.r-ccs.riken.jp part dpH commit 35fcea194 Inkling's decode attention: phase timers, dpH; gpM: Muse's own weights
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx01-root xfs, free 310G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-20_02:55:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_23:27:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_14:10:00 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-27_09:07:56 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1366498 s ago)
+== stage: untimed load took 43 s
+   128 keys, 1 threads, GGML_FA_F16=0: 0.12 ms FA_PROF ns per key and thread: prefetch 6.5, zip K 0.0, zip V 0.0, K x Q 38.6, softmax 33.3, P x V 28.3, all 106.7
+   512 keys, 1 threads, GGML_FA_F16=0: 0.45 ms FA_PROF ns per key and thread: prefetch 7.0, zip K 0.0, zip V 0.0, K x Q 37.2, softmax 28.3, P x V 30.3, all 102.8
+   16384 keys, 1 threads, GGML_FA_F16=0: 13.40 ms FA_PROF ns per key and thread: prefetch 7.6, zip K 0.0, zip V 0.0, K x Q 35.8, softmax 25.4, P x V 27.3, all 96.0
+   65536 keys, 12 threads, GGML_FA_F16=0: 4.93 ms FA_PROF ns per key and thread: prefetch 8.4, zip K 0.0, zip V 0.0, K x Q 38.1, softmax 26.3, P x V 29.7, all 102.4
+   245760 keys, 48 threads, GGML_FA_F16=0: 4.80 ms FA_PROF ns per key and thread: prefetch 8.4, zip K 0.0, zip V 0.0, K x Q 38.7, softmax 26.2, P x V 29.7, all 103.1
+   128 keys, 1 threads, GGML_FA_F16=1: 0.11 ms FA_PROF ns per key and thread: prefetch 6.5, zip K 0.0, zip V 0.0, K x Q 28.4, softmax 40.1, P x V 20.1, all 95.1
+   512 keys, 1 threads, GGML_FA_F16=1: 0.40 ms FA_PROF ns per key and thread: prefetch 6.9, zip K 0.0, zip V 0.0, K x Q 27.0, softmax 35.7, P x V 19.9, all 89.6
+   16384 keys, 1 threads, GGML_FA_F16=1: 11.94 ms FA_PROF ns per key and thread: prefetch 7.5, zip K 0.0, zip V 0.0, K x Q 25.1, softmax 33.3, P x V 19.2, all 85.0
+   65536 keys, 12 threads, GGML_FA_F16=1: 4.38 ms FA_PROF ns per key and thread: prefetch 8.4, zip K 0.0, zip V 0.0, K x Q 27.5, softmax 34.2, P x V 20.7, all 90.7
+   245760 keys, 48 threads, GGML_FA_F16=1: 4.31 ms FA_PROF ns per key and thread: prefetch 8.4, zip K 0.0, zip V 0.0, K x Q 28.0, softmax 34.3, P x V 21.0, all 91.7
+   128 keys, 1 threads, GGML_FA_BIAS_PF=0: 0.11 ms FA_PROF ns per key and thread: prefetch 2.2, zip K 0.0, zip V 0.0, K x Q 28.0, softmax 40.1, P x V 20.6, all 90.9
+   512 keys, 1 threads, GGML_FA_BIAS_PF=0: 0.38 ms FA_PROF ns per key and thread: prefetch 2.3, zip K 0.0, zip V 0.0, K x Q 29.0, softmax 35.2, P x V 19.9, all 86.4
+   16384 keys, 1 threads, GGML_FA_BIAS_PF=0: 21.94 ms FA_PROF ns per key and thread: prefetch 2.1, zip K 0.0, zip V 0.0, K x Q 67.4, softmax 34.1, P x V 57.7, all 161.3
+   65536 keys, 12 threads, GGML_FA_BIAS_PF=0: 8.08 ms FA_PROF ns per key and thread: prefetch 2.1, zip K 0.0, zip V 0.0, K x Q 68.0, softmax 34.0, P x V 58.9, all 163.0
+   245760 keys, 48 threads, GGML_FA_BIAS_PF=0: 6.27 ms FA_PROF ns per key and thread: prefetch 2.1, zip K 0.0, zip V 0.0, K x Q 55.3, softmax 34.2, P x V 46.9, all 138.5
+   128 keys, 1 threads, GGML_FA_BIAS_PF=1: 0.11 ms FA_PROF ns per key and thread: prefetch 7.1, zip K 0.0, zip V 0.0, K x Q 28.0, softmax 39.5, P x V 20.0, all 94.6
+   512 keys, 1 threads, GGML_FA_BIAS_PF=1: 0.39 ms FA_PROF ns per key and thread: prefetch 6.9, zip K 0.0, zip V 0.0, K x Q 26.3, softmax 35.0, P x V 19.3, all 87.5
+   16384 keys, 1 threads, GGML_FA_BIAS_PF=1: 11.88 ms FA_PROF ns per key and thread: prefetch 7.4, zip K 0.0, zip V 0.0, K x Q 25.0, softmax 32.9, P x V 19.2, all 84.4
+   65536 keys, 12 threads, GGML_FA_BIAS_PF=1: 4.35 ms FA_PROF ns per key and thread: prefetch 8.6, zip K 0.0, zip V 0.0, K x Q 27.2, softmax 34.0, P x V 20.5, all 90.2
+   245760 keys, 48 threads, GGML_FA_BIAS_PF=1: 4.32 ms FA_PROF ns per key and thread: prefetch 8.6, zip K 0.0, zip V 0.0, K x Q 27.8, softmax 34.4, P x V 20.9, all 91.6
+   128 keys, 1 threads, GGML_FA_BIAS_PF=4: 0.11 ms FA_PROF ns per key and thread: prefetch 5.4, zip K 0.0, zip V 0.0, K x Q 27.4, softmax 39.2, P x V 19.6, all 91.7
+   512 keys, 1 threads, GGML_FA_BIAS_PF=4: 0.38 ms FA_PROF ns per key and thread: prefetch 6.5, zip K 0.0, zip V 0.0, K x Q 25.1, softmax 34.4, P x V 19.0, all 85.0
+   16384 keys, 1 threads, GGML_FA_BIAS_PF=4: 12.11 ms FA_PROF ns per key and thread: prefetch 7.4, zip K 0.0, zip V 0.0, K x Q 25.8, softmax 33.3, P x V 19.4, all 85.9
+   65536 keys, 12 threads, GGML_FA_BIAS_PF=4: 5.79 ms FA_PROF ns per key and thread: prefetch 8.4, zip K 0.0, zip V 0.0, K x Q 37.0, softmax 34.4, P x V 29.7, all 109.5
+   245760 keys, 48 threads, GGML_FA_BIAS_PF=4: 4.97 ms FA_PROF ns per key and thread: prefetch 8.3, zip K 0.0, zip V 0.0, K x Q 33.8, softmax 34.4, P x V 26.2, all 102.8
+   128 keys, 1 threads, GGML_FA_BIAS_L1=1: 0.12 ms FA_PROF ns per key and thread: prefetch 16.5, zip K 0.0, zip V 0.0, K x Q 26.4, softmax 39.7, P x V 19.0, all 101.6
+   512 keys, 1 threads, GGML_FA_BIAS_L1=1: 0.43 ms FA_PROF ns per key and thread: prefetch 16.4, zip K 0.0, zip V 0.0, K x Q 25.0, softmax 35.4, P x V 18.7, all 95.5
+   16384 keys, 1 threads, GGML_FA_BIAS_L1=1: 12.91 ms FA_PROF ns per key and thread: prefetch 16.5, zip K 0.0, zip V 0.0, K x Q 24.1, softmax 33.1, P x V 17.8, all 91.5
+   65536 keys, 12 threads, GGML_FA_BIAS_L1=1: 4.71 ms FA_PROF ns per key and thread: prefetch 18.4, zip K 0.0, zip V 0.0, K x Q 25.6, softmax 34.9, P x V 19.5, all 98.4
+   245760 keys, 48 threads, GGML_FA_BIAS_L1=1: 4.73 ms FA_PROF ns per key and thread: prefetch 18.2, zip K 0.0, zip V 0.0, K x Q 26.3, softmax 34.7, P x V 19.9, all 99.2
+== done
