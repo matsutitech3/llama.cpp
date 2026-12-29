@@ -1,3 +1,4 @@
 # short tests beside the long entries (branch a64fx-pipe in ~/llama-aux)
 a001 gpK@1+120 gpQ@1+120 pgQ@1+60 gpP@1+120 pgP@1+60 dpA@1+20 dpB@1+20 lwI@1+170 lwU@4+90
 a002 dpG@1+15
+a003 dpG@1+15 gpQ@1+120 pgQ@1+60

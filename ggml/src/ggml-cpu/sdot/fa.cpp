@@ -476,6 +476,7 @@ static void compute(const struct ggml_compute_params * params, struct ggml_tenso
 typedef svfloat16_t v_f16 __attribute__((arm_sve_vector_bits(512)));
 static inline v_f32 even16(v_f16 x) { return svcvt_f32_f16_x(svptrue_b32(), x); }
 static inline v_f32 odd16 (v_f16 x) { const svbool_t p = svptrue_b32(); return svcvt_f32_f16_x(p, svreinterpret_f16_u32(svlsr_n_u32_x(p, svreinterpret_u32_f16(x), 16))); }
+typedef svuint32_t v_u32_ __attribute__((arm_sve_vector_bits(512)));
 struct fz16 { uint64_t o; fz16() { __asm__ volatile("mrs %0, fpcr" : "=r"(o)); __asm__ volatile("msr fpcr, %0" :: "r"(o | (1ull << 19))); } ~fz16() { __asm__ volatile("msr fpcr, %0" :: "r"(o)); } };   // fp16 subnormals (below 6e-5) are zero in the arithmetic: they are slow
 static bool fa_f16() { static const bool v = getenv("GGML_FA_F16") && atoi(getenv("GGML_FA_F16")) != 0; return v; }
 // ---------------------------------------------------------------- prefill attention with an indexed position bias (Inkling 2: score += bias[query][head][bin(query, key)], sinks)
@@ -934,6 +935,14 @@ static inline uint64_t now() { uint64_t x; __asm__ volatile("isb; mrs %0, cntvct
 static const int reg = [] { if (on) atexit([] { uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f)); const char * nm[] = { "prefetch", "zip K", "zip V", "K x Q", "softmax", "P x V" }; const double k = 1e9 / f / std::max<uint64_t>(1, keys.load()); double a = 0;
     fprintf(stderr, "FA_PROF ns per key and thread:"); for (int i = 0; i < 6; i++) { fprintf(stderr, " %s %.1f,", nm[i], t[i].load() * k); a += t[i].load() * k; } fprintf(stderr, " all %.1f\n", a); }); return 0; }(); }
 
+// e^x of 32 fp16 values <= 0 with FEXPA (a table of 2^(i / 32) in the core); 0 below e^-9.7, the smallest normal fp16
+static inline v_f16 expneg16(v_f16 x) {
+    const svbool_t p = svptrue_b16(); const v_f16 z = svmla_n_f16_x(p, svdup_n_f16(47.0f), x, 1.4426950f), t = svsub_n_f16_x(p, z, 47.0f);   // 47 = 32 + bias: the low 10 bits of z are (exponent, i)
+    const v_f16 e = svmls_n_f16_x(p, svmls_n_f16_x(p, x, t, 0.69335938f), t, -0.00021219444f), s = svexpa_f16(svreinterpret_u16_f16(z));
+    return svsel_f16(svcmpgt_n_f16(p, x, -9.7f), svmla_f16_x(p, s, s, e), svdup_n_f16(0.0f));
+}
+static int fa_env(const char * n, int d) { const char * e = getenv(n); return e ? atoi(e) : d; }
+
 // fa_dec3 with fp16 arithmetic (GGML_FA_F16): 32 lanes = 16 queries x 2 keys. Two keys' rows are zipped, so that a 32-bit broadcast holds both keys' element d; Q^T has every query twice. No widening of the cache.
 // Partial scores are widened every 32 elements; weights are relative to the maximum of their own 32 keys and the chunk's sum is widened with that factor, so that the many keys far below the maximum still count
 template <int NV>
@@ -956,18 +965,21 @@ static __attribute__((noinline)) void fa_dec3h(const int32_t * kidx, int64_t nk,
         }
     };
     const auto two = [](const float16_t * z) { return (v_f16) svreinterpret_f16_f32(svdup_n_f32(*(const float *) z)); };
+    static const int l1 = fa_env("GGML_FA_DEC3_L1", 0), wd = fa_env("GGML_FA_DEC3_W", 32) >= 64 && DK % 64 == 0 ? 64 : 32; static const bool xa = fa_env("GGML_FA_DEC3_EXPA", 1) != 0;
     uint64_t T[6] = {}, t0 = 0; const bool pr = fa_prof::on; const auto lap = [&](int i) { if (pr) { const uint64_t x = fa_prof::now(); T[i] += x - t0; t0 = x; } };
     for (int64_t j = 0; j < std::min(nk, pfk); j++) ask(j);
     for (int64_t a = 0; a < nk; a += JT) {
         const int n = (int) std::min<int64_t>(JT, nk - a);
         if (pr) t0 = fa_prof::now();
         for (int64_t j = a + pfk; j < std::min<int64_t>(nk, a + pfk + JT); j++) ask(j);
-        lap(0); zip(kb, nbk, DK, a, n, ZK); lap(1); zip(vb, nbv, DV, a, n, ZV); lap(2);
+        lap(0); zip(kb, nbk, DK, a, n, ZK); lap(1); zip(vb, nbv, DV, a, n, ZV);
+        if (l1) for (int64_t j = a + JT; j < std::min<int64_t>(nk, a + 2 * JT); j++) { const char * kr = kb + (size_t) kidx[j] * nbk, * vr = vb + (size_t) kidx[j] * nbv; for (int64_t o = 0; o < DK * 2; o += 256) __asm__ volatile("prfm pldl1keep, [%0]" :: "r"(kr + o)); if (l1 > 1) for (int64_t o = 0; o < DV * 2; o += 256) __asm__ volatile("prfm pldl1keep, [%0]" :: "r"(vr + o)); }
+        lap(2);
         for (int i = 0; i < NV; i++) {
-            for (int64_t d0 = 0; d0 < DK; d0 += 32) {
+            for (int64_t d0 = 0; d0 < DK; d0 += wd) {
                 v_f16 c[16]; UNR for (int x = 0; x < 16; x++) c[x] = svdup_n_f16(0.0f);
                 const float16_t * z = ZK + 2 * d0, * q = Q16 + (i * DK + d0) * 32;
-                for (int d = 0; d < 32; d++) { const v_f16 qd = svld1_f16(ph, q + 32 * d); UNR for (int x = 0; x < 16; x++) c[x] = svmla_f16_x(ph, c[x], qd, two(z + (size_t) x * 2 * DK + 2 * d)); }
+                for (int d = 0; d < wd; d++) { const v_f16 qd = svld1_f16(ph, q + 32 * d); UNR for (int x = 0; x < 16; x++) c[x] = svmla_f16_x(ph, c[x], qd, two(z + (size_t) x * 2 * DK + 2 * d)); }
                 UNR for (int x = 0; x < 16; x++) {
                     v_f32 u = even16(c[x]), w = odd16(c[x]);
                     if (d0) { u = svadd_f32_x(p, u, svld1_f32(p, E + 32 * x)); w = svadd_f32_x(p, w, svld1_f32(p, E + 32 * x + 16)); }
@@ -987,7 +999,14 @@ static __attribute__((noinline)) void fa_dec3h(const int32_t * kidx, int64_t nk,
             }
             const v_f32 g = svsel_f32(here, ggml_v_expf(p, svsub_f32_x(p, svsel_f32(here, cm, ref), ref)), zero); v_f32 cs = zero;
             const auto w1 = [&](int j) { const v_f32 x = svld1_f32(p, E + 16 * j); const svbool_t live = svcmpgt_f32(p, x, ninf); return (v_f32) svsel_f32(live, ggml_v_expf(p, svsub_f32_x(p, svsel_f32(live, x, top), top)), zero); };
-            for (int x = 0; x < 16; x++) {
+            if (xa) {
+                v_f16 sum = svdup_n_f16(0.0f);
+                for (int x = 0; x < 16; x++) {
+                    const v_u32_ u = svreinterpret_u32_f16(svcvt_f16_f32_x(p, svsub_f32_x(p, svld1_f32(p, E + 32 * x), top))), w = svreinterpret_u32_f16(svcvt_f16_f32_x(p, svsub_f32_x(p, svld1_f32(p, E + 32 * x + 16), top)));
+                    const v_f16 e = expneg16(svreinterpret_f16_u32(svorr_u32_x(p, u, svlsl_n_u32_x(p, w, 16)))); svst1_f16(ph, P16 + 32 * x, e); sum = svadd_f16_x(ph, sum, e);
+                }
+                cs = svadd_f32_x(p, even16(sum), odd16(sum));
+            } else for (int x = 0; x < 16; x++) {
                 const v_f32 u = w1(2 * x), w = w1(2 * x + 1); cs = svadd_f32_x(p, cs, svadd_f32_x(p, u, w));
                 svst1_f16(ph, P16 + 32 * x, svreinterpret_f16_u32(svorr_u32_x(p, svreinterpret_u32_f16(svcvt_f16_f32_x(p, u)), svlsl_n_u32_x(p, svreinterpret_u32_f16(svcvt_f16_f32_x(p, w)), 16))));
             }
