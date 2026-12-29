@@ -1,0 +1,118 @@
+2026-12-29 14:39:31 unsloth/Inkling-2-Mini-GGUF at 8078d149286eec7193795413b9e0643da6d11fa1, drafter files:
+dspark 0 -
+Mainline_Support/dspark-Inkling-2-Mini-Q8_0.gguf_file 503889952 3da00cf7c31bbe5662b3c0d373ecf782d74d32ef43990acc158ce60c2add72e0
+Old_Support/dspark-Inkling-2-Mini-BF16.gguf_file 647792800 b8985695c949a4e3270666b44b65959a8c3a599c6e599e0e3e5028f8c217f7b2
+Old_Support/dspark-Inkling-2-Mini-Q8_0.gguf_file 402278560 2ec78510da837e8fc3be54a14757a0c5fbd2d8d9e85a0d92853fafdf674f3773
+dspark-Inkling-2-Mini-Q8_0.gguf 503889952 3da00cf7c31bbe5662b3c0d373ecf782d74d32ef43990acc158ce60c2add72e0
+dspark-Inkling-2-Mini-Q8_0_Old.gguf 402278560 2ec78510da837e8fc3be54a14757a0c5fbd2d8d9e85a0d92853fafdf674f3773
+dspark/README.md 4144 -
+dspark/dspark-Inkling-2-Mini-BF16-mainline.gguf_file 749371936 dba3d73cd7cb342460e0c12f3d46f29eb4641ad13b87526b8f262a5fa2cd157b
+dspark/dspark-Inkling-2-Mini-BF16.gguf 647792800 b8985695c949a4e3270666b44b65959a8c3a599c6e599e0e3e5028f8c217f7b2
+2026-12-29 14:39:31 dspark-Inkling-2-Mini-Q8_0.gguf: 503889952 bytes
+2026-12-29 14:39:45 dspark-Inkling-2-Mini-Q8_0.gguf ready, SHA-256 3da00cf7c31bbe5662b3c0d373ecf782d74d32ef43990acc158ce60c2add72e0
+  general.architecture = dflash
+  general.type = model
+  general.sampling.temp = 1.0
+  general.name = Src_B35740
+  general.size_label = 368M
+  dflash.block_count = 3
+  dflash.context_length = 1048576
+  dflash.embedding_length = 2304
+  dflash.feed_forward_length = 9216
+  dflash.attention.head_count = 24
+  dflash.attention.head_count_kv = 8
+  dflash.attention.key_length = 128
+  dflash.attention.value_length = 128
+  dflash.rope.dimension_count = 128
+  dflash.rope.freq_base = 1000000.0
+  dflash.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  dflash.attention.sliding_window = 1025
+  dflash.attention.sliding_window_pattern = [True, False, True]
+  dflash.final_logit_softcapping = 30.0
+  dflash.block_size = 8
+  dflash.target_layers = [5, 23, 41, 48]
+  dflash.sample_from_anchor = False
+  dflash.has_confidence_head = False
+  dflash.has_markov_context = True
+  tokenizer.ggml.model = gpt2
+  tokenizer.ggml.pre = inkling2
+  tokenizer.ggml.tokens = 200058 values
+  tokenizer.ggml.token_type = 200058 values
+  tokenizer.ggml.merges = 424413 values
+  tokenizer.ggml.eos_token_id = 200006
+  tokenizer.ggml.padding_token_id = 199999
+  tokenizer.ggml.eot_token_id = 200006
+  tokenizer.ggml.add_bos_token = False
+  tokenizer.ggml.add_eos_token = False
+  tokenizer.chat_template = {%- set effort_map = {"none": 0.0, "minimal": 0.1, "low": 0.2, "medium": 0.7, "high": 0.9, "xhigh": 0.99, "max": 0.99} -%}
+{%- set role_token = {"user": "<|message_user|>", "assistant": "<|message_mod
+  tokenizer.ggml.clean_spaces = False
+  tokenizer.ggml.mask_token_id = 0
+  general.quantization_version = 2
+  general.file_type = 7
+    joint_proj.bias [768] type 0
+    joint_proj.weight [5120, 768] type 30
+    markov_ctx_mix.weight [4] type 0
+    markov_ctx_norm.weight [2304] type 0
+    markov_w1.weight [256, 200058] type 30
+    markov_w2.bias [200058] type 0
+    markov_w2.weight [256, 200058] type 30
+    mask_embd.weight [2304, 7] type 0
+    output_norm.weight [2304] type 0
+    token_embd_norm.weight [2304] type 0
+    blk.0.attn_k.weight [2304, 1024] type 8
+    blk.0.attn_k_ctx.weight [2304, 1024] type 8
+    blk.0.attn_k_ctx_norm.weight [128] type 0
+    blk.0.attn_k_norm.weight [128] type 0
+    blk.0.attn_norm.weight [2304] type 0
+    blk.0.attn_output.weight [3072, 2304] type 8
+    blk.0.attn_q.weight [2304, 3072] type 8
+    blk.0.attn_q_norm.weight [128] type 0
+    blk.0.attn_v.weight [2304, 1024] type 8
+    blk.0.attn_v_ctx.weight [2304, 1024] type 8
+    blk.0.ctx_mix.weight [4] type 0
+    blk.0.ctx_norm.weight [2304] type 0
+    blk.0.ffn_down.weight [9216, 2304] type 8
+    blk.0.ffn_gate.weight [2304, 9216] type 8
+    blk.0.ffn_norm.weight [2304] type 0
+    blk.0.ffn_up.weight [2304, 9216] type 8
+    blk.1.attn_k.weight [2304, 1024] type 8
+    blk.1.attn_k_ctx.weight [2304, 1024] type 8
+    blk.1.attn_k_ctx_norm.weight [128] type 0
+    blk.1.attn_k_norm.weight [128] type 0
+    blk.1.attn_norm.weight [2304] type 0
+    blk.1.attn_output.weight [3072, 2304] type 8
+    blk.1.attn_q.weight [2304, 3072] type 8
+    blk.1.attn_q_norm.weight [128] type 0
+    blk.1.attn_v.weight [2304, 1024] type 8
+    blk.1.attn_v_ctx.weight [2304, 1024] type 8
+    blk.1.ctx_mix.weight [4] type 0
+    blk.1.ctx_norm.weight [2304] type 0
+    blk.1.ffn_down.weight [9216, 2304] type 8
+    blk.1.ffn_gate.weight [2304, 9216] type 8
+    blk.1.ffn_norm.weight [2304] type 0
+    blk.1.ffn_up.weight [2304, 9216] type 8
+    blk.2.attn_k.weight [2304, 1024] type 8
+    blk.2.attn_k_ctx.weight [2304, 1024] type 8
+    blk.2.attn_k_ctx_norm.weight [128] type 0
+    blk.2.attn_k_norm.weight [128] type 0
+    blk.2.attn_norm.weight [2304] type 0
+    blk.2.attn_output.weight [3072, 2304] type 8
+    blk.2.attn_q.weight [2304, 3072] type 8
+    blk.2.attn_q_norm.weight [128] type 0
+    blk.2.attn_v.weight [2304, 1024] type 8
+    blk.2.attn_v_ctx.weight [2304, 1024] type 8
+    blk.2.ctx_mix.weight [4] type 0
+    blk.2.ctx_norm.weight [2304] type 0
+    blk.2.ffn_down.weight [9216, 2304] type 8
+    blk.2.ffn_gate.weight [2304, 9216] type 8
+    blk.2.ffn_norm.weight [2304] type 0
+    blk.2.ffn_up.weight [2304, 9216] type 8
+total 34921144
+drwxrwxr-x 2 satoshi.matsuoka satoshi.matsuoka        4096 Dec 29 14:39 .
+drwxrwxr-x 9 satoshi.matsuoka satoshi.matsuoka        4096 Dec 29 01:04 ..
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka 17627940768 Dec 29 01:10 Inkling-2-Mini-IQ4_NL.gguf
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka 17627963488 Dec 29 07:20 Inkling-2-Mini-NVFP4.gguf
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka        2065 Dec 29 07:15 README.md
+-rw-rw-r-- 1 satoshi.matsuoka satoshi.matsuoka   503889952 Dec 29 14:39 dspark-Inkling-2-Mini-Q8_0.gguf
+== done
