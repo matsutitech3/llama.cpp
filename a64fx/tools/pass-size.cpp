@@ -15,7 +15,8 @@ int main(int argc, char ** argv) {
         auto cp = llama_context_default_params(); cp.n_ctx = 2 * n; cp.n_batch = n; cp.n_ubatch = n; cp.n_threads = cp.n_threads_batch = nt; cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED; auto * c = llama_init_from_model(m, cp); if (!c) return 1;
         std::vector<float> o; for (int i = 0; i < n; i += sz[s]) { const int k = std::min(sz[s], n - i); auto b = llama_batch_init(k, 0, 1); b.n_tokens = k; for (int j = 0; j < k; j++) { b.token[j] = t[i + j]; b.pos[j] = i + j; b.n_seq_id[j] = 1; b.seq_id[j][0] = 0; b.logits[j] = 1; }
             if (llama_decode(c, b)) return 1; for (int j = 0; j < k; j++) { const float * l = llama_get_logits_ith(c, j); o.insert(o.end(), l, l + nv); } llama_batch_free(b); }
-        llama_free(c); if (!s) { ref = o; continue; }
+        llama_free(c); if (!s) { ref = o; if (const char * f = getenv("PS_DUMP")) { FILE * h = fopen(f, "wb"); fwrite(o.data(), 4, o.size(), h); fclose(h); }
+            if (const char * f = getenv("PS_REF")) { FILE * h = fopen(f, "rb"); if (!h || fread(ref.data(), 4, ref.size(), h) != ref.size()) { puts("PS_REF does not fit"); return 1; } fclose(h); double e = 0, r = 0; for (size_t i = 0; i < o.size(); i++) { const double d = o[i] - ref[i]; e += d * d; r += (double) ref[i] * ref[i]; } printf("one pass against the reference file: difference %.2e\n", sqrt(e / r)); } continue; }
         double e = 0, r = 0; int first = -1; for (int i = 0; i < n; i++) { double ei = 0, ri = 0; for (int v = 0; v < nv; v++) { const double d = o[(size_t) i * nv + v] - ref[(size_t) i * nv + v]; ei += d * d; ri += (double) ref[(size_t) i * nv + v] * ref[(size_t) i * nv + v]; } if (first < 0 && !(ei < 1e-4 * ri)) first = i; e += ei; r += ri; }
         const double x = sqrt(e / r); printf("%3d tokens a pass: difference %.2e, first wrong token %d\n", sz[s], x, first); bad += !(x < 2e-2);
     }

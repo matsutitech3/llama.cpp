@@ -13,6 +13,7 @@ GGML_API uint64_t     ggml_xg_next(void);                          // number of 
 GGML_API void *       ggml_xg_send_buf(uint64_t round);            // this node's part goes here
 GGML_API void         ggml_xg_post(size_t bytes);                  // one thread, once all of the part is written
 GGML_API const void * ggml_xg_wait(int rank, uint64_t round);      // any thread: spins until that node's part is here
+GGML_API struct ggml_tensor * ggml_xg_sum(struct ggml_context * ctx, struct ggml_tensor * a);   // tensor parallelism: a (f32) summed over the nodes, bit for bit the same everywhere
 #ifdef __cplusplus
 }
 #endif

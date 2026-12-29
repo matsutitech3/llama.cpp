@@ -9,9 +9,17 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 #include <cstring>
 
-#ifdef GGML_USE_RDMA
+//   GGML_XG_SHM=file: the nodes are processes of one machine and the memory is that file (tests without a network)
+#include <atomic>
+#include <chrono>
+#include <vector>
+
+#if defined(GGML_USE_RDMA)
+#include <fcntl.h>
+#include <sys/mman.h>
 #include <infiniband/verbs.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -37,12 +45,17 @@ struct group {
         char * c = (char *) p;
         while (n) { const ssize_t r = out ? ::send(fd, c, n, MSG_NOSIGNAL) : ::recv(fd, c, n, 0); if (r <= 0) XG_DIE("a node of the group went away\n"); c += r; n -= (size_t) r; }
     }
+    char * shm = nullptr; size_t shm_n = 0;
     group() {
         const char * h = getenv("GGML_XG_HOSTS"); if (!h || !*h) return;
         std::vector<std::string> hosts; { std::string s = h; size_t a = 0; for (;;) { const size_t b = s.find(',', a); hosts.push_back(s.substr(a, b == std::string::npos ? b : b - a)); if (b == std::string::npos) break; a = b + 1; } }
         const char * r = getenv("GGML_XG_RANK") ? getenv("GGML_XG_RANK") : getenv("SLURM_PROCID"); const int port = getenv("GGML_XG_PORT") ? atoi(getenv("GGML_XG_PORT")) : 29800;
         if (hosts.size() < 2) return;
         E = (int) hosts.size(); me = r ? atoi(r) : 0; if (me < 0 || me >= E || E > 16) XG_DIE("rank %d of %d\n", me, E);
+        if (const char * f = getenv("GGML_XG_SHM")) {
+            shm_n = SLOT * (size_t) (2 * E + 2); const int d = open(f, O_RDWR | O_CREAT, 0600); if (d < 0 || ftruncate(d, (off_t) (shm_n * E))) XG_DIE("cannot use %s\n", f);
+            shm = (char *) mmap(nullptr, shm_n * E, PROT_READ | PROT_WRITE, MAP_SHARED, d, 0); if (shm == MAP_FAILED) XG_DIE("cannot map %s\n", f); close(d); buf = shm + shm_n * me; fprintf(stderr, "ggml-xgroup: node %d of %d, in %s\n", me, E, f); return;
+        }
         int nd = 0; ibv_device ** dl = ibv_get_device_list(&nd); if (!dl || nd == 0) XG_DIE("no verbs device\n");
         int k = 0; if (const char * dn = getenv("GGML_RDMA_DEV")) for (int i = 0; i < nd; i++) if (!strcmp(ibv_get_device_name(dl[i]), dn)) k = i;
         const int ib = getenv("GGML_RDMA_PORT") ? atoi(getenv("GGML_RDMA_PORT")) : 1;
@@ -83,6 +96,7 @@ struct group {
     }
     void post(size_t bytes) {
         const uint64_t s = ++seq; if (bytes > SLOT - 256) XG_DIE("%zu bytes in one exchange\n", bytes);
+        if (shm) { for (int q = 0; q < E; q++) if (q != me) { char * to = shm + shm_n * q + (size_t) (2 * me + (int) (s & 1)) * SLOT; memcpy(to, tx(s), bytes); __atomic_store_n((uint64_t *) (to + SLOT - 256), s, __ATOMIC_RELEASE); } return; }
         for (int q = 0; q < E; q++) if (q != me) {
             const uint64_t to = pr[q].addr + (uint64_t) (2 * me + (int) (s & 1)) * SLOT;
             ibv_sge s1 = { (uintptr_t) tx(s), (uint32_t) bytes, mr->lkey }, s2 = { (uintptr_t) &seq, 8, 0 }; ibv_send_wr w1{}, w2{}, * bad = nullptr;
@@ -118,3 +132,26 @@ extern "C" void *  ggml_xg_send_buf(uint64_t) { return nullptr; }
 extern "C" void    ggml_xg_post(size_t) {}
 extern "C" const void * ggml_xg_wait(int, uint64_t) { return nullptr; }
 #endif
+
+// --- sum over the nodes -------------------------------------------------------------------------------------------------------------------
+// One thread: copies its part out, sends, waits for the others, adds up in the order of the nodes (so every node gets the same bits and the nodes stay in step).
+// GGML_XG_PROF=1: at exit, per call: copy + send, wait for the slowest node, add
+namespace {
+struct xg_prof { bool on = getenv("GGML_XG_PROF") && atoi(getenv("GGML_XG_PROF")) != 0; double t[3] = {}, mx = 0; uint64_t n = 0; std::vector<float> w;
+    ~xg_prof() { if (on && n) { std::vector<float> v = w; size_t k = v.size(); std::sort(v.begin(), v.end()); fprintf(stderr, "XG_SUM node %d: %llu sums of one token; us each: send %.2f, wait mean %.2f p50 %.2f p90 %.2f p99 %.2f max %.0f, add %.2f\n", ggml_xg_rank(), (unsigned long long) n, t[0] / n, t[1] / n, v[k / 2], v[k * 9 / 10], v[k * 99 / 100], mx, t[2] / n); } } };
+xg_prof & P() { static xg_prof p; return p; }
+double us() { return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+void xg_sum_f(struct ggml_tensor * dst, const struct ggml_tensor * a, int ith, int, void *) {
+    if (ith) return;
+    const int E = ggml_xg_size(), me = ggml_xg_rank(); const size_t n = (size_t) ggml_nelements(dst), CH = 61440; const float * x = (const float *) a->data; float * y = (float *) dst->data; xg_prof & pr = P(); const bool one = pr.on && dst->ne[1] == 1;
+    for (size_t i = 0; i < n; i += CH) {
+        const size_t m = n - i < CH ? n - i : CH; const double t0 = one ? us() : 0; const uint64_t r = ggml_xg_next(); memcpy(ggml_xg_send_buf(r), x + i, m * 4); ggml_xg_post(m * 4); const double t1 = one ? us() : 0;
+        const float * p[16]; for (int q = 0; q < E; q++) p[q] = (const float *) ggml_xg_wait(q, r); const double t2 = one ? us() : 0; (void) me;
+        float * o = y + i; const float * p0 = p[0], * p1 = p[1];
+        if (E == 2) { for (size_t j = 0; j < m; j++) o[j] = p0[j] + p1[j]; }
+        else { for (size_t j = 0; j < m; j++) o[j] = p0[j] + p1[j]; for (int q = 2; q < E; q++) { const float * z = p[q]; for (size_t j = 0; j < m; j++) o[j] += z[j]; } }
+        if (one) { const double t3 = us(); pr.t[0] += t1 - t0; pr.t[1] += t2 - t1; pr.t[2] += t3 - t2; pr.n++; pr.w.push_back((float) (t2 - t1)); if (t2 - t1 > pr.mx) pr.mx = t2 - t1; }
+    }
+}
+}  // namespace
+extern "C" struct ggml_tensor * ggml_xg_sum(struct ggml_context * ctx, struct ggml_tensor * a) { GGML_ASSERT(a->type == GGML_TYPE_F32 && ggml_is_contiguous(a)); return ggml_map_custom1_inplace(ctx, a, xg_sum_f, 1, nullptr); }

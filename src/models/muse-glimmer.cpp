@@ -1,4 +1,5 @@
 #include "models.h"
+#include "../../ggml/src/ggml-xgroup.h"
 
 void llama_model_muse_glimmer::load_arch_hparams(llama_model_loader & ml) {
     ml.get_key(LLM_KV_ATTENTION_LAYERNORM_RMS_EPS, hparams.f_norm_rms_eps);
@@ -128,6 +129,11 @@ llama_model_muse_glimmer::graph::graph(const llm_graph_params & params)
 
     const float kq_scale = 1.0f / sqrtf(float(n_embd_head));
 
+    // tensor parallelism: this node's file (a64fx/tools/tp-split.cpp) holds a share of the heads and of the FFN; attn_output and ffn_down give partial sums
+    const auto tpk = model.gguf_kv.find("general.tp_size");
+    const int  tp  = tpk == model.gguf_kv.end() ? 1 : atoi(tpk->second.c_str());
+    GGML_ASSERT((tp == 1 || (tp == ggml_xg_size() && atoi(model.gguf_kv.at("general.tp_rank").c_str()) == ggml_xg_rank())) && "this file belongs to another node or group (GGML_XG_HOSTS, GGML_XG_RANK)");
+
     for (int il = l0; il < l1; ++il) {
         // expose per-layer residual for speculative drafts (see LLM_KV_TARGET_LAYERS).
         res->t_layer_inp[il] = inpL;
@@ -183,6 +189,7 @@ llama_model_muse_glimmer::graph::graph(const llm_graph_params & params)
             cb(cur, "attn_gated", il);
 
             cur = build_lora_mm(model.layers[il].wo, cur);
+            if (tp > 1) { cur = ggml_xg_sum(ctx0, cur); }
             cb(cur, "attn_o_proj", il);
         }
 
@@ -204,6 +211,7 @@ llama_model_muse_glimmer::graph::graph(const llm_graph_params & params)
                 model.layers[il].ffn_down, NULL,
                 NULL,
                 LLM_FFN_SILU, LLM_FFN_PAR, il);
+        if (tp > 1) { cur = ggml_xg_sum(ctx0, cur); }
         cb(cur, "ffn_out", il);
 
         cur = ggml_rms_norm(ctx0, cur, post_norm_eps);
