@@ -1,0 +1,19 @@
+== node ai-l40s-00.cloud.r-ccs.riken.jp part gpQ commit 692c66b9c fp16 attention: softmax with FEXPA on 32 lanes, prefetch into L1, sums widened every 64 el
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+   weights on the card: Qwen4-35B-A3B-Q4_G64-in-Q4_1.gguf
+   state-send: built, verbs headers: -DPIPE_RDMA
+   GPU memory with the server up (-c 40960, 1 prompts at once): 22819 MiB
+   1 answering nodes, window 262144
+   QUALITY   2048 tokens, 4 texts x 96 | D alone     | nll 0.7898 | same most likely token 100.0% | KL 0.00000
+   QUALITY   2048 tokens, 4 texts x 96 | P alone     | nll 0.7838 | same most likely token  96.6% | KL 0.02280
+   QUALITY   2048 tokens, 4 texts x 96 | handed over | nll 0.7866 | same most likely token  97.4% | KL 0.01997
+   QUALITY   8192 tokens, 4 texts x 96 | D alone     | nll 0.7608 | same most likely token 100.0% | KL 0.00000
+   QUALITY   8192 tokens, 4 texts x 96 | P alone     | nll 0.7513 | same most likely token  96.4% | KL 0.01707
+   QUALITY   8192 tokens, 4 texts x 96 | handed over | nll 0.7647 | same most likely token  96.1% | KL 0.01337
+   QUALITY  32768 tokens, 4 texts x 96 | D alone     | nll 0.8837 | same most likely token 100.0% | KL 0.00000
+   QUALITY  32768 tokens, 4 texts x 96 | P alone     | nll 0.8788 | same most likely token  97.4% | KL 0.00894
+   QUALITY  32768 tokens, 4 texts x 96 | handed over | nll 0.8837 | same most likely token  97.4% | KL 0.00898
+   QUALITY all | D alone     | nll 0.8114 | same most likely token 100.0% | KL 0.00000
+   QUALITY all | P alone     | nll 0.8046 | same most likely token  96.8% | KL 0.01627
+   QUALITY all | handed over | nll 0.8117 | same most likely token  97.0% | KL 0.01411
+== done
