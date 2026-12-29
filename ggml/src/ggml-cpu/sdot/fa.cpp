@@ -1343,7 +1343,8 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
                 static const bool kpf = !(getenv("GGML_FA_KPF") && atoi(getenv("GGML_FA_KPF")) == 0);
                 // q178: 24-30% faster alone at 8k-16k keys and 1.8 times with 8 tokens, but decode in the model lost 4-8% at every depth: 0: off, 1: all, 2: passes of several tokens,
                 // 3 (default): those from 1024 keys on (q180, q182, Muse, ms per pass of 4 / 8 / 12 tokens: depth 0 52.6 / 55.9 / 65.7 -> 53.3 / 56.5 / 66.3, 2048 65.0 / 74.9 / 90.3 -> 62.1 / 69.1 / 82.0; 8192, 4 tokens 72.7 -> 65.6)
-                static const int dec3v = getenv("GGML_FA_DEC3") ? atoi(getenv("GGML_FA_DEC3")) : 3;
+                // 1 (default) since the fp16 kernel without rearranging: Muse on one node, no drafts, 8k - 240k: 32 / 29 / 26 / 21 / 16 -> 32 / 30 / 27 / 23 / 19 tok/s together with the page variant (s029)
+                static const int dec3v = getenv("GGML_FA_DEC3") ? atoi(getenv("GGML_FA_DEC3")) : fa_f16() ? 1 : 3;
                 const bool dec3 = dec3v == 1 || (dec3v == 2 && N > 1) || (dec3v == 3 && N > 1 && Nkv >= 1024);
                 static const int64_t pfk = getenv("GGML_FA_DEC3_PF") ? std::max(0, atoi(getenv("GGML_FA_DEC3_PF"))) : 64;
                 bool one = dec3 && (nrow == 16 || nrow == 32) && DK % 16 == 0 && DV % 16 == 0;

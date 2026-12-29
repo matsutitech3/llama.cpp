@@ -125,3 +125,7 @@ Speed the same as with IQ4_NL: 4,114 / 4,859 / 5,700 / 5,791 / 6,076 tok/s at 51
 ## s029, first two parts (2026-12-29, 18:23)
 **The fp16 kernel without rearranging keeps the accuracy (dpC):** perplexity f32 / fp16: Muse (4 tokens a pass, 3 x 4096) 3.8168 / 3.8186, Inkling (2 tokens a pass, 4 x 2048) 3.587 / 3.596.
 **Muse with drafts, 4 nodes, window filled for real (lwU), code / prose:** 8k 41.7 / 41.6, 33k 38.5 / 35.2, 66k 34.6 / 31.5, 131k 32.8 / 26.4, 240k **26.6 / 24.8** tok/s (pages only: 19.9 / 21.7; start 17).
+
+## s029 (rest), a004, p095 dpH (2026-12-29, 18:50 - 19:32)
+**Muse on ONE node, window filled for real, code / prose, tok/s:** without drafts (lwF, GGML_FA_DEC3=1) 32.0 / 32.0, 30.0 / 30.0, 27.4 / 27.4, 23.3 / 23.3, 240k **18.7 / 18.7** (first fp16 kernel 32 / 29 / 26 / 21 / 16); with drafts (lwM) 36.5 / 33.2, 36.5 / 29.3, 29.2 / 24.6, 23.0 / 22.5, **17.5 / 16.7**. Drafts pay up to ~66k on one node, not beyond. GGML_FA_DEC3=1 is the default now.
+**Inkling's decode attention is not limited by memory (a004 dpH):** the same time per key with all keys in L2. Of 92 ns per key and head 34 were the bias / softmax step on 16 keys, 28 the products, 21 the weighted sum. fp16 on 32 keys at once with FEXPA and one bias value where a block lies in one distance bin (GGML_FA_BIAS_32): 67 ns; one layer at 245,760 keys **4.46 -> 3.15 ms** (both with the timers on). Ask one block of 32 ahead (two: 3.83, three: 4.68). p095: dpC, lwG.
