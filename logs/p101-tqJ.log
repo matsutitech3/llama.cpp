@@ -1,0 +1,25 @@
+== node fx08.cloud.r-ccs.riken.jp part tqJ commit c1a7d569d Tensor parallelism for Inkling 2: the attention cut over the nodes; tp
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx08-root xfs, free 330G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_23:42:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_20:54:34 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1486210 s ago)
+== stage: untimed load took 43 s
+   hosts fx08,fx09,fx10,fx11
+   inkling2_loop: attention cut over 4 nodes
+   models/inkling2-mini/Inkling-2-Mini-NVFP4-h-tp0of4.gguf: 17.10 GB
+   models/inkling2-mini/Inkling-2-Mini-NVFP4-h-tp1of4.gguf: 17.10 GB
+   models/inkling2-mini/Inkling-2-Mini-NVFP4-h-tp2of4.gguf: 17.10 GB
+   models/inkling2-mini/Inkling-2-Mini-NVFP4-h-tp3of4.gguf: 17.10 GB
+   split in 45 s
+   TP Inkling, 4 nodes, 240000 tokens:  tg128 @ d240000 32.91 ; tg128 @ d240000 32.91 ; tg128 @ d240000 32.91 ; tg128 @ d240000 32.91 
+0: XG_SUM node 0: 6192 sums of one token; us each: send 7.28, wait mean 21.17 p50 11.14 p90 50.91 p99 138.73 max 4498, add 3.98
+1: XG_SUM node 1: 6192 sums of one token; us each: send 7.13, wait mean 26.34 p50 15.82 p90 56.94 p99 148.11 max 610, add 2.71
+2: XG_SUM node 2: 6192 sums of one token; us each: send 7.71, wait mean 17.95 p50 6.11 p90 44.52 p99 135.13 max 6470, add 4.05
+3: XG_SUM node 3: 6192 sums of one token; us each: send 7.63, wait mean 20.46 p50 10.73 p90 50.31 p99 137.64 max 7838, add 4.66
+##### build log tail (564800)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+c1a7d569d Tensor parallelism for Inkling 2: the attention cut over the nodes; tp-split per layer; tqI, tqJ
+== build done
