@@ -11,3 +11,4 @@ f009 fetch-mistral-dflash.sh
 f010 fetch-inkling2-mini.sh
 f011 fetch-inkling2-mini-nvfp4.sh
 f013 fetch-inkling2-mini-dspark.sh
+f014 fetch-inkling2-mini-dspark.sh

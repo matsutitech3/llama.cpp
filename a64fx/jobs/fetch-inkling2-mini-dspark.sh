@@ -11,7 +11,7 @@ import json, sys
 for f in json.load(sys.stdin):
     if "dspark" in f["path"].lower(): print(f["path"], f["size"], (f.get("lfs") or {}).get("oid", "-"))')
 say "$R at $V, drafter files:"; echo "$L"
-set -- $(echo "$L" | grep -i "q8_0" | grep -vi "old" | grep -E "^[A-Za-z0-9._/-]+\.gguf(_file)? [0-9]+ [0-9a-f]{64}$"); [ $# = 3 ] || { say "not exactly one Q8_0 file: nothing fetched"; exit 1; }
+set -- $(echo "$L" | grep -E "^dspark-Inkling-2-Mini-Q8_0\.gguf [0-9]+ [0-9a-f]{64}$"); [ $# = 3 ] || { say "not exactly one Q8_0 file: nothing fetched"; exit 1; }
 p=$1 sz=$2 want=$3 f=dspark-Inkling-2-Mini-Q8_0.gguf; [ "$sz" -lt 600000000 ] || { say "$p is $sz bytes, more than was approved: not fetched"; exit 1; }
 if [ ! -f "$f" ]; then
   say "$p: $sz bytes"
