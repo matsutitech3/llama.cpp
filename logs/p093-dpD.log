@@ -1,0 +1,14 @@
+== node fx01.cloud.r-ccs.riken.jp part dpD commit ed2605195 Plan: a001, q205, q206, p092 lwM recorded
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx01-root xfs, free 321G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-20_02:55:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_23:27:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_09:07:56 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1348887 s ago)
+== stage: untimed load took 44 s
+== X=1: [1]2.8284,[2]4.1053, 1.18.086.805 I Final estimate: PPL = 4.1053 +/- 0.59465
+== GGML_SDOT_NL=0: [1]2.8175,[2]4.0346, 1.16.514.895 I Final estimate: PPL = 4.0346 +/- 0.58073
+== GGML_SDOT_NL_TG=0: [1]2.8284,[2]4.1053, 1.04.531.731 I Final estimate: PPL = 4.1053 +/- 0.59465
+== GGML_SDOT_Q4=0: [1]2.8222,[2]4.0371, 1.18.073.560 I Final estimate: PPL = 4.0371 +/- 0.58152
+== LLAMA_ARG_NO_REPACK=1: [1]2.8222,[2]4.0371, 1.18.010.060 I Final estimate: PPL = 4.0371 +/- 0.58152
+== done
