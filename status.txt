@@ -1,23 +1,20 @@
-time    2026-12-29 12:09:05
+time    2026-12-29 12:15:55
 host    login2
 head    8ab3eb9
 pipe    ddfebed
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
-    563866 ai-h100l-             oz25-dev  R      12:12  2026-12-29T11:56:53 ai-h100l-00
+    563866 ai-h100l-             oz25-dev  R      19:02  2026-12-29T11:56:53 ai-h100l-00
     563793   ai-l40s          sdot-verify PD       0:00  2026-12-29T13:45:26 (Resources)
-    563886   ai-l40s          pipe-verify PD       0:00                  N/A (Priority)
-    563884   ai-l40s          pipe-verify PD       0:00                  N/A (Priority)
-    563836   ai-l40s          sync-verify  R      24:45  2026-12-29T11:44:20 ai-l40s-01
-    563838   ai-l40s          sync-verify  R      24:45  2026-12-29T11:44:20 ai-l40s-01
-    563889     fx700          pipe-verify PD       0:00                  N/A (Dependency)
-    563888     fx700          pipe-verify PD       0:00                  N/A (Dependency)
-    563887     fx700          pipe-verify PD       0:00                  N/A (Dependency)
-    563885     fx700          pipe-verify PD       0:00                  N/A (Dependency)
-    563883     fx700           pipe-build  R       0:02  2026-12-29T12:09:03 fx02
-    563837     fx700          sync-verify  R      20:32  2026-12-29T11:48:33 fx[10-13]
-    563839     fx700          sync-verify  R      20:32  2026-12-29T11:48:33 fx[14-17]
-    563840     fx700          sync-verify  R      20:32  2026-12-29T11:48:33 fx04
+    563884   ai-l40s          pipe-verify  R       6:35  2026-12-29T12:09:20 ai-l40s-01
+    563886   ai-l40s          pipe-verify  R       6:35  2026-12-29T12:09:20 ai-l40s-01
+    563836   ai-l40s          sync-verify  R      31:35  2026-12-29T11:44:20 ai-l40s-01
+    563885     fx700          pipe-verify  R       1:48  2026-12-29T12:14:07 fx02
+    563887     fx700          pipe-verify  R       1:48  2026-12-29T12:14:07 fx[18,24-30]
+    563888     fx700          pipe-verify  R       1:48  2026-12-29T12:14:07 fx[05-08]
+    563889     fx700          pipe-verify  R       1:48  2026-12-29T12:14:07 fx09
+    563837     fx700          sync-verify  R      27:22  2026-12-29T11:48:33 fx[10-13]
+    563840     fx700          sync-verify  R      27:22  2026-12-29T11:48:33 fx04
 booked job 551660
 booked job 551811
 booked job 551914
