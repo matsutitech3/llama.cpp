@@ -4,7 +4,7 @@
 #   gpA : what the node has (driver, compilers, networks), a CUDA build of this branch in build-cuda, Qwen4 IQ4_NL: prompt and answer speed by length        ~40 min the first time
 #   gpS : hand-over: Qwen4 prompts read here, answers on one A64FX node (part pgS of sdot-verify.sh in the same entry; they meet in ~/gpl-rdv/$RDV): networks, tokens, times, chat API   ~25 min
 #   gpQ : quality of handed-over states (pd-quality.py), with pgQ@1                                                                                       ~20 min
-#   gpT / gpU / gpV / gpW : the deployment load test with one L40S in front of single answering nodes, with pgT@4 (very mixed), pgU@4 (one full window, uniform), pgV@8 (very mixed), pgW@8 (uniform)   ~60 - 90 min
+#   gpT / gpU / gpV / gpW : the deployment load test with one L40S in front of single answering nodes, with pgT@4 (very mixed), pgU@4 (one full window, uniform), pgV@8 (very mixed), pgW@8 (uniform), pgR@8 (very mixed, 2 answers per node: 30 - 50 tok/s per user)   ~60 - 90 min
 #   gpB@2 / gpC@8 : prompt speed of Mistral 5 Nano (MXFP4) on two cards and of DeepSeek V4.1 Flash (MXFP4 experts) on eight                              ~25 / ~60 min
 #   gpN@2 : hand-over of Mistral from two cards to a pipeline of four A64FX nodes (pgN@4), one state file per stage (LLAMA_STATE_CUTS), without and with the MTP head     ~40 min
 set -u
@@ -55,12 +55,12 @@ gpS)
   UD=http://$HD:18091; echo "== hand-over over $PIPE_LINK"; timeout -s KILL 1500 python3 $T/pd-test.py run $UP $UD $HD $PT $L x 2048,8192,32768,65536 128 2>&1 | tail -n 5 | cut -c1-420
   python3 $T/pd-router.py $P2 $UP $UD $HD $PT $L 2> $L/router.log & RR=$!; sleep 4; for w in 3000 12000; do timeout -s KILL 700 python3 $T/pd-chat-test.py "L40S" http://127.0.0.1:$P2 $w 128 2>&1 | cut -c1-200; done; timeout -s KILL 900 python3 $T/pd-chat-test.py "one node" $UD 12000 128 2>&1 | cut -c1-200
   sed 's/^/   /' $L/router.log | cut -c1-200 | tail -n 14; kill $RR; touch $R/stop; grep -hiE "error|failed" $L/p.log | tail -n 5 | cut -c1-200; kill $PA; wait $PA 2>/dev/null; rm -rf $L ;;
-gp[QTUVW])   # files in /tmp: /dev/shm is emptied when another job of the account ends on the node (p090)
+gp[QRTUVW])   # files in /tmp: /dev/shm is emptied when another job of the account ends on the node (p090)
   T=a64fx/tools; R=$HOME/gpl-rdv/${RDV:-x}; umask 077; mkdir -p $R; build || { touch $R/gpu $R/stop; exit 1; }; L=/tmp/$USER-pd-$$; C=/tmp/$USER-pdc-$$; mkdir -p $L $C; [ -x $B/state-send ] || { echo "no state-send"; touch $R/gpu $R/stop; exit 1; }
   head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $R/key; hostname -I | tr ' ' '\n' | grep -F . | paste -sd, > $R/gpu.ips; export PD_KEY=$(cat $R/key) CHAT_KW='{ "enable_thinking": false }' PD_SEND=$B/state-send PIPE_LINK=verbs; touch $R/gpu
   for d in /sys/class/infiniband/*; do grep -q ACTIVE $d/ports/1/state && grep -q InfiniBand $d/ports/1/link_layer && { export GGML_RDMA_DEV=${d##*/}; break; }; done
-  NPP=4; CP=524288; [ $PART = gpQ ] && { NPP=1; CP=40960; }
-  env LLAMA_CACHE_DISK=$C LLAMA_CACHE_DISK_MIB=400000 LLAMA_SLOT_CACHE=1 LLAMA_API_KEY=$PD_KEY $B/bin/llama-server -m $Q -ngl 99 -fa on -c $CP -b 2048 -ub 2048 -np $NPP --kv-unified --cache-ram 1 --ctx-checkpoints 4 --jinja --slot-save-path $L/ --host 127.0.0.1 --port $P1 > $L/p.log 2>&1 & PA=$!
+  NPP=4; CP=524288; [ $PART = gpR ] && { NPP=8; CP=655360; }; SC=1; [ $PART = gpQ ] && { NPP=1; CP=40960; SC=0; }
+  env LLAMA_CACHE_DISK=$C LLAMA_CACHE_DISK_MIB=400000 LLAMA_SLOT_CACHE=$SC LLAMA_API_KEY=$PD_KEY $B/bin/llama-server -m $Q -ngl 99 -fa on -c $CP -b 2048 -ub 2048 -np $NPP --kv-unified --cache-ram 1 --ctx-checkpoints 4 --jinja --slot-save-path $L/ --host 127.0.0.1 --port $P1 > $L/p.log 2>&1 & PA=$!
   UP=http://127.0.0.1:$P1; for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $UP/health)" = 200 ] && break; kill -0 $PA 2>/dev/null || break; sleep 1; done; kill -0 $PA 2>/dev/null || { echo "== no server here"; tail -n 8 $L/p.log | cut -c1-200; touch $R/stop; rm -rf $L $C; exit 1; }
   echo "   GPU memory with the server up (-c $CP, $NPP prompts at once): $(nvidia-smi --query-gpu=memory.used --format=csv,noheader | head -n 1)"
   for i in $(seq 5400); do [ -e $R/d ] && break; sleep 1; done; [ -e $R/d ] || { echo "== the answering nodes did not come"; touch $R/stop; kill $PA; rm -rf $L $C; exit 1; }
