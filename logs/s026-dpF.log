@@ -1,0 +1,28 @@
+== node fx06.cloud.r-ccs.riken.jp part dpF commit f08eb6179 Fix: nodes of zero elements hid a barrier from short passes (Inkling 2
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:19 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3023dfe8-770a8b080-6b24743a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1256577 s ago)
+== stage: untimed load took 44 s
+   Inkling-2-Mini-NVFP4, 512 tokens a pass, X=1: PPL = 6.2315 +/- 0.71960 (30 s)
+   Inkling-2-Mini-NVFP4, 8 tokens a pass, X=1: PPL = 6.2195 +/- 0.72045 (39 s)
+   Inkling-2-Mini-NVFP4, 4 tokens a pass, X=1: PPL = 6.2329 +/- 0.72131 (45 s)
+   Inkling-2-Mini-NVFP4, 3 tokens a pass, X=1: PPL = 6.2321 +/- 0.72116 (44 s)
+   Inkling-2-Mini-NVFP4, 2 tokens a pass, X=1: PPL = 6.2092 +/- 0.71811 (47 s)
+   Inkling-2-Mini-NVFP4, 1 tokens a pass, X=1: PPL = 6.2265 +/- 0.71928 (51 s)
+   Inkling-2-Mini-NVFP4, 2 tokens a pass, GGML_FA_F16=1 GGML_FA_BIAS_PG=64: PPL = 6.2405 +/- 0.72223 (48 s)
+   Qwen4-35B-A3B-Q4_G64, 512 tokens a pass, X=1: PPL = 8.5902 +/- 0.96890 (45 s)
+   Qwen4-35B-A3B-Q4_G64, 8 tokens a pass, X=1: PPL = 8.2841 +/- 0.92487 (49 s)
+   Qwen4-35B-A3B-Q4_G64, 3 tokens a pass, X=1: PPL = 8.5214 +/- 0.97046 (50 s)
+   Qwen4-35B-A3B-Q4_G64, 2 tokens a pass, X=1: PPL = 8.4453 +/- 0.95502 (51 s)
+   Qwen4-35B-A3B-Q4_G64, 1 tokens a pass, X=1: PPL = 8.4778 +/- 0.95363 (52 s)
+   Muse-Glimmer-1.5-30B-INT4-Q4_G64, 512 tokens a pass, X=1: PPL = 7.1062 +/- 0.82992 (36 s)
+   Muse-Glimmer-1.5-30B-INT4-Q4_G64, 3 tokens a pass, X=1: PPL = 7.0961 +/- 0.82857 (50 s)
+   Muse-Glimmer-1.5-30B-INT4-Q4_G64, 2 tokens a pass, X=1: PPL = 7.0872 +/- 0.82828 (53 s)
+   Muse-Glimmer-1.5-30B-INT4-Q4_G64, 1 tokens a pass, X=1: PPL = 7.1118 +/- 0.83164 (81 s)
+   Qwen4-35B-A3B-IQ4_NL, 512 tokens a pass, X=1: PPL = 15.2187 +/- 2.37335 (80 s)
+   Qwen4-35B-A3B-IQ4_NL, 2 tokens a pass, X=1: nan (67 s)
+   Qwen4-35B-A3B-IQ4_NL, 1 tokens a pass, X=1: nan (69 s)
+== done
