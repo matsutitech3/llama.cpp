@@ -1,0 +1,39 @@
+== node ai-l40s-01.cloud.r-ccs.riken.jp part gpK commit 863af43e7 gpF, gpG: several ubatches on their way through the cards at once
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+   state-send: built, verbs headers: -DPIPE_RDMA
+   no test-backend-ops / eval-callback
+== the backend's op tests
+   LIGHTNING_INDEXER: ; 
+   TOP_K_MASK: ; 
+   GATED_DELTA_NET: ; 
+   FLASH_ATTN_EXT: ; 
+   MUL_MAT_ID: ; 
+   SSM_CONV: ; 
+   CUSTOM: ; 
+   GET_ROWS: ; 
+   SET_ROWS: ; 
+== reference: this node's CPU, 4 x 4096
+2.49.484.217 I Final estimate: PPL = 4.3842 +/- 0.12731
+   173 s
+   KL all as it is, ub 512: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p;Mean PPL(Q) : 4.356367 ± 0.126115;Mean PPL(base) : 4.381709 ± 0.127074;Mean PPL(Q)/PPL(base) : 0.994216 ± 0.003085;Mean PPL(Q)-PPL(base) : -0.025342 ± 0.013587;Mean KLD: 0.
+   KL ub 2048: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p;Mean PPL(Q) : 4.360284 ± 0.126346;Mean PPL(base) : 4.381709 ± 0.127074;Mean PPL(Q)/PPL(base) : 0.995110 ± 0.003156;Mean PPL(Q)-PPL(base) : -0.021425 ± 0.013880;Mean KLD: 0.
+   KL every switch off, ub 512: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p;Mean PPL(Q) : 4.348917 ± 0.125399;Mean PPL(base) : 4.381709 ± 0.127074;Mean PPL(Q)/PPL(base) : 0.992516 ± 0.003146;Mean PPL(Q)-PPL(base) : -0.032792 ± 0.013918;Mean KLD: 0.
+   KL LLAMA_DCONV=0: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p;Mean PPL(Q) : 4.356367 ± 0.126115;Mean PPL(base) : 4.381709 ± 0.127074;Mean PPL(Q)/PPL(base) : 0.994216 ± 0.003085;Mean PPL(Q)-PPL(base) : -0.025342 ± 0.013587;Mean KLD: 0.
+   KL LLAMA_MOE_ENGINE=0: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p;Mean PPL(Q) : 4.356367 ± 0.126115;Mean PPL(base) : 4.381709 ± 0.127074;Mean PPL(Q)/PPL(base) : 0.994216 ± 0.003085;Mean PPL(Q)-PPL(base) : -0.025342 ± 0.013587;Mean KLD: 0.
+   KL LLAMA_HC_ENGINE=0: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p;Mean PPL(Q) : 4.356367 ± 0.126115;Mean PPL(base) : 4.381709 ± 0.127074;Mean PPL(Q)/PPL(base) : 0.994216 ± 0.003085;Mean PPL(Q)-PPL(base) : -0.025342 ± 0.013587;Mean KLD: 0.
+   KL LLAMA_GDN_FUSE=0: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p;Mean PPL(Q) : 4.356367 ± 0.126115;Mean PPL(base) : 4.381709 ± 0.127074;Mean PPL(Q)/PPL(base) : 0.994216 ± 0.003085;Mean PPL(Q)-PPL(base) : -0.025342 ± 0.013587;Mean KLD: 0.
+   KL LLAMA_KV_ROWS_DISABLE=1: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p;Mean PPL(Q) : 4.348917 ± 0.125399;Mean PPL(base) : 4.381709 ± 0.127074;Mean PPL(Q)/PPL(base) : 0.992516 ± 0.003146;Mean PPL(Q)-PPL(base) : -0.032792 ± 0.013918;Mean KLD: 0.
+   KL LLAMA_CROP_LATE=0: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p;Mean PPL(Q) : 4.356367 ± 0.126115;Mean PPL(base) : 4.381709 ± 0.127074;Mean PPL(Q)/PPL(base) : 0.994216 ± 0.003085;Mean PPL(Q)-PPL(base) : -0.025342 ± 0.013587;Mean KLD: 0.
+   KL LLAMA_HC_POST_X=0: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p;Mean PPL(Q) : 4.356367 ± 0.126115;Mean PPL(base) : 4.381709 ± 0.127074;Mean PPL(Q)/PPL(base) : 0.994216 ± 0.003085;Mean PPL(Q)-PPL(base) : -0.025342 ± 0.013587;Mean KLD: 0.
+   KL LLAMA_HC_MIX_PP=0: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p;Mean PPL(Q) : 4.356367 ± 0.126115;Mean PPL(base) : 4.381709 ± 0.127074;Mean PPL(Q)/PPL(base) : 0.994216 ± 0.003085;Mean PPL(Q)-PPL(base) : -0.025342 ± 0.013587;Mean KLD: 0.
+   KL LLAMA_MIXER_HALF=0: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p;Mean PPL(Q) : 4.356367 ± 0.126115;Mean PPL(base) : 4.381709 ± 0.127074;Mean PPL(Q)/PPL(base) : 0.994216 ± 0.003085;Mean PPL(Q)-PPL(base) : -0.025342 ± 0.013587;Mean KLD: 0.
+   KL LLAMA_FFN_HALF=0: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p;Mean PPL(Q) : 4.356367 ± 0.126115;Mean PPL(base) : 4.381709 ± 0.127074;Mean PPL(Q)/PPL(base) : 0.994216 ± 0.003085;Mean PPL(Q)-PPL(base) : -0.025342 ± 0.013587;Mean KLD: 0.
+   KL LLAMA_DCONV_RP=0: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p;Mean PPL(Q) : 4.356367 ± 0.126115;Mean PPL(base) : 4.381709 ± 0.127074;Mean PPL(Q)/PPL(base) : 0.994216 ± 0.003085;Mean PPL(Q)-PPL(base) : -0.025342 ± 0.013587;Mean KLD: 0.
+   KL LLAMA_DCONV_PLE=0: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p;Mean PPL(Q) : 4.356367 ± 0.126115;Mean PPL(base) : 4.381709 ± 0.127074;Mean PPL(Q)/PPL(base) : 0.994216 ± 0.003085;Mean PPL(Q)-PPL(base) : -0.025342 ± 0.013587;Mean KLD: 0.
+   KL LLAMA_LI_IND_MAX=0: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p;Mean PPL(Q) : 4.356367 ± 0.126115;Mean PPL(base) : 4.381709 ± 0.127074;Mean PPL(Q)/PPL(base) : 0.994216 ± 0.003085;Mean PPL(Q)-PPL(base) : -0.025342 ± 0.013587;Mean KLD: 0.
+   KL no flash attention: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p;Mean PPL(Q) : 4.335220 ± 0.125146;Mean PPL(base) : 4.381709 ± 0.127074;Mean PPL(Q)/PPL(base) : 0.989390 ± 0.003060;Mean PPL(Q)-PPL(base) : -0.046489 ± 0.013604;Mean KLD: 0.
+   KL experts on the CPU: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p;Mean PPL(Q) : 4.356367 ± 0.126115;Mean PPL(base) : 4.381709 ± 0.127074;Mean PPL(Q)/PPL(base) : 0.994216 ± 0.003085;Mean PPL(Q)-PPL(base) : -0.025342 ± 0.013587;Mean KLD: 0.
+== first tensors that differ (2048 tokens)
+   0 and 0 tensors, 0 in both
+   0 differ
+== done
