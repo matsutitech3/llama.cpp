@@ -1,0 +1,30 @@
+== node fx02.cloud.r-ccs.riken.jp part dpG commit af81ac868 fp16 attention: phase timers (GGML_FA_PROF), dpG; IQ4_NL expert kernel
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx02-root xfs, free 392G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_20:48:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-18_09:18:29 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-1ac-770a8b080-6b247bc5-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1195229 s ago)
+== stage: untimed load took 43 s
+   256 keys, 1 threads, GGML_FA_DEC3_PF=0: 109.8 us per call FA_PROF ns per key and thread: prefetch 6.9, zip K 19.7, zip V 18.8, K x Q 44.4, softmax 49.2, P x V 39.4, all 178.4
+   1024 keys, 1 threads, GGML_FA_DEC3_PF=0: 405.7 us per call FA_PROF ns per key and thread: prefetch 6.8, zip K 20.3, zip V 20.0, K x Q 46.7, softmax 48.5, P x V 43.9, all 186.2
+   256 keys, 1 threads, GGML_FA_DEC3_PF=64: 111.0 us per call FA_PROF ns per key and thread: prefetch 6.1, zip K 19.6, zip V 19.0, K x Q 44.8, softmax 49.1, P x V 40.4, all 178.8
+   1024 keys, 1 threads, GGML_FA_DEC3_PF=64: 380.2 us per call FA_PROF ns per key and thread: prefetch 7.3, zip K 19.5, zip V 19.8, K x Q 38.7, softmax 46.2, P x V 41.9, all 173.3
+   32768 keys, 1 threads, GGML_FA_DEC3_PF=0: 15889.6 us per call FA_PROF ns per key and thread: prefetch 8.5, zip K 56.5, zip V 51.9, K x Q 41.6, softmax 40.5, P x V 41.6, all 240.6
+   32768 keys, 12 threads, GGML_FA_DEC3_PF=0: 1537.1 us per call FA_PROF ns per key and thread: prefetch 9.7, zip K 51.1, zip V 55.3, K x Q 42.5, softmax 43.9, P x V 40.6, all 243.0
+   245760 keys, 48 threads, GGML_FA_DEC3_PF=0 GGML_FA_PG=16384: 2544.2 us per call FA_PROF ns per key and thread: prefetch 10.7, zip K 42.6, zip V 45.0, K x Q 42.7, softmax 42.2, P x V 40.2, all 223.4
+   32768 keys, 1 threads, GGML_FA_DEC3_PF=32: 15622.0 us per call FA_PROF ns per key and thread: prefetch 8.9, zip K 51.2, zip V 56.3, K x Q 39.3, softmax 40.9, P x V 40.0, all 236.6
+   32768 keys, 12 threads, GGML_FA_DEC3_PF=32: 1513.1 us per call FA_PROF ns per key and thread: prefetch 10.1, zip K 51.2, zip V 55.2, K x Q 42.6, softmax 43.9, P x V 40.6, all 243.6
+   245760 keys, 48 threads, GGML_FA_DEC3_PF=32 GGML_FA_PG=16384: 2542.4 us per call FA_PROF ns per key and thread: prefetch 11.1, zip K 42.4, zip V 45.0, K x Q 42.7, softmax 42.2, P x V 40.1, all 223.6
+   32768 keys, 1 threads, GGML_FA_DEC3_PF=64: 15928.1 us per call FA_PROF ns per key and thread: prefetch 9.1, zip K 54.6, zip V 54.2, K x Q 41.3, softmax 41.0, P x V 41.1, all 241.4
+   32768 keys, 12 threads, GGML_FA_DEC3_PF=64: 1507.7 us per call FA_PROF ns per key and thread: prefetch 10.4, zip K 51.3, zip V 55.3, K x Q 42.2, softmax 43.8, P x V 40.5, all 243.6
+   245760 keys, 48 threads, GGML_FA_DEC3_PF=64 GGML_FA_PG=16384: 2547.4 us per call FA_PROF ns per key and thread: prefetch 11.4, zip K 42.5, zip V 45.1, K x Q 42.7, softmax 42.2, P x V 40.2, all 224.0
+   32768 keys, 1 threads, GGML_FA_DEC3_PF=128: 15884.1 us per call FA_PROF ns per key and thread: prefetch 9.1, zip K 54.4, zip V 56.1, K x Q 39.5, softmax 40.4, P x V 40.7, all 240.3
+   32768 keys, 12 threads, GGML_FA_DEC3_PF=128: 1522.5 us per call FA_PROF ns per key and thread: prefetch 10.2, zip K 51.5, zip V 55.4, K x Q 42.3, softmax 43.8, P x V 40.5, all 243.7
+   245760 keys, 48 threads, GGML_FA_DEC3_PF=128 GGML_FA_PG=16384: 2568.1 us per call FA_PROF ns per key and thread: prefetch 11.2, zip K 42.7, zip V 45.1, K x Q 42.6, softmax 42.3, P x V 40.2, all 224.0
+   32768 keys, 1 threads, GGML_FA_DEC3_PF=256: 15666.9 us per call FA_PROF ns per key and thread: prefetch 9.1, zip K 49.1, zip V 55.7, K x Q 41.8, softmax 40.6, P x V 40.8, all 237.1
+   32768 keys, 12 threads, GGML_FA_DEC3_PF=256: 1547.5 us per call FA_PROF ns per key and thread: prefetch 10.1, zip K 53.6, zip V 55.5, K x Q 42.6, softmax 44.0, P x V 40.7, all 246.5
+   245760 keys, 48 threads, GGML_FA_DEC3_PF=256 GGML_FA_PG=16384: 2582.0 us per call FA_PROF ns per key and thread: prefetch 11.0, zip K 43.8, zip V 45.2, K x Q 42.8, softmax 42.3, P x V 40.2, all 225.3
+   245760 keys, 48 threads, GGML_FA_PG=0: 3018.0 us per call FA_PROF ns per key and thread: prefetch 19.8, zip K 63.1, zip V 63.3, K x Q 42.6, softmax 41.8, P x V 42.4, all 273.0
+2
+   instructions: 0, fmla 0, ld1rw 0, dup 0
+== done
