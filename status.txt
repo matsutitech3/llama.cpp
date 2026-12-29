@@ -1,4 +1,4 @@
-time    2026-12-29 09:15:17
+time    2026-12-29 09:21:27
 host    login2
 head    2a3a6da
 pipe    d7a0867
@@ -8,7 +8,7 @@ queue:
     563521     fx700          sdot-verify PD       0:00                  N/A (Dependency)
     563520     fx700          sdot-verify PD       0:00                  N/A (Dependency)
     563519     fx700          sdot-verify PD       0:00                  N/A (Dependency)
-    563518     fx700           sdot-build  R       2:04  2026-12-29T09:13:13 fx10
+    563518     fx700           sdot-build  R       8:14  2026-12-29T09:13:13 fx10
 booked job 551660
 booked job 551811
 booked job 551914
