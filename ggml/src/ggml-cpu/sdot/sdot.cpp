@@ -4793,7 +4793,7 @@ extern "C" void ggml_sdot_moe_decode(struct ggml_sdot_moe_ctx * c, const struct 
 static bool sdot_moe_mat_ok(const ggml_tensor * t, int64_t K, int64_t M, int64_t E, int md) {
     static const ggml_backend_buffer_type_t bt = ggml_backend_cpu_sdot_buffer_type();
     if (!t || !t->extra || !t->buffer || t->buffer->buft != bt || !sdot_eligible(t) || sdot_is_q8(t)) return false;
-    if ((sdot_is_g64(t) ? 2 : 0) != md) return false;
+    if (t->type != (md == 2 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0)) return false;   // kernels for these two only (IQ4_NL read as Q4_0 gave NaN, s025 dpE)
     return t->ne[0] == K && t->ne[1] == M && t->ne[2] == E && M % 64 == 0;
 }
 
@@ -4864,7 +4864,7 @@ extern "C" void ggml_sdot_moe_op_compute(struct ggml_tensor * dst, int ith, int 
 static bool hc_mat_ok(const ggml_tensor * t, int64_t K, int64_t M, int md) {
     static const ggml_backend_buffer_type_t bt = ggml_backend_cpu_sdot_buffer_type();
     if (!t || !t->extra || !t->buffer || t->buffer->buft != bt || !sdot_eligible(t) || sdot_is_q8(t)) return false;
-    if ((sdot_is_g64(t) ? 2 : 0) != md) return false;
+    if (t->type != (md == 2 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0)) return false;   // kernels for these two only (IQ4_NL read as Q4_0 gave NaN, s025 dpE)
     return t->ne[0] == K && t->ne[1] == M && t->ne[2] == 1;
 }
 
@@ -6028,7 +6028,7 @@ static const ggml_sdot_mixer_extra * mixer_x(const ggml_tensor * op) {
 static bool mixer_mat_ok(const ggml_tensor * t, int64_t K, int64_t M, int md) {
     static const ggml_backend_buffer_type_t bt = ggml_backend_cpu_sdot_buffer_type();
     if (!t || !t->extra || !t->buffer || t->buffer->buft != bt || !sdot_eligible(t) || sdot_is_q8(t)) return false;
-    if ((sdot_is_g64(t) ? 2 : 0) != md) return false;
+    if (t->type != (md == 2 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0)) return false;   // kernels for these two only (IQ4_NL read as Q4_0 gave NaN, s025 dpE)
     return t->ne[0] == K && t->ne[1] == M && t->ne[2] == 1 && M % 16 == 0 && K % 64 == 0;
 }
 static bool f32_host_ok(const ggml_tensor * t, int64_t n) {

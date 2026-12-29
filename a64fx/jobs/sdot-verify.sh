@@ -2731,6 +2731,11 @@ dpB)
   export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores; FA_PAGES=1 timeout -s KILL 300 $O/fa | grep -v " OK" | tail -n 4
   export GGML_FA_PG_N=15; for n in 8448 33024 131072 245760; do for N in 1 2 4 12; do for v in "GGML_FA_PG=0" "GGML_FA_PG=16384" "GGML_FA_PG=0 GGML_FA_F16=1 GGML_FA_DEC3=1" "GGML_FA_PG=16384 GGML_FA_F16=1" "GGML_FA_PG=16384 GGML_FA_F16=1 GGML_FA_DEC3_PF=32" "GGML_FA_PG=16384 GGML_FA_F16=1 GGML_FA_DEC3_PF=128"; do
     echo "   $v: $(env $v FA_ROWS=1 FA_NO_CHECK=1 FA_BENCH_REPS=20 FA_BENCH_SHAPE=128,32,2,$N,$n,48 timeout -s KILL 200 $O/fa | grep BENCH)"; done; done; done; rm -rf $O ;;
+dpF)
+  # After the fix of the missing barrier: perplexity must not depend on the tokens of a pass, for every production model (2 x 512 tokens)                                                       ~30 min
+  D=/tmp/ep-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md 2>/dev/null | head -c 60000 > $D/t.txt; export GGML_SDOT_NUMA_MOVE=1; I=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; G=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf
+  pl() { local m=$1 u=$2 t=$SECONDS; shift 2; echo "   $(basename $m .gguf), $u tokens a pass, $*: $(env "$@" timeout -s KILL 420 $B/bin/llama-perplexity -m $m $PIN -lm none -f $D/t.txt -c 512 -b 512 -ub $u --chunks 2 2>&1 | grep -aoE "PPL = .*|nan" | head -n 1) ($((SECONDS - t)) s)"; }
+  for u in 512 8 4 3 2 1; do pl $I $u X=1; done; pl $I 2 GGML_FA_F16=1 GGML_FA_BIAS_PG=64; for u in 512 8 3 2 1; do pl $M $u X=1; done; for u in 512 3 2 1; do pl $G $u X=1; done; for u in 512 2 1; do pl $HOME/models/Qwen4-35B-A3B-IQ4_NL.gguf $u X=1; done; rm -rf $D ;;
 dpC)
   # fp16 attention arithmetic of short passes (GGML_FA_F16) in the models: perplexity read 4 (Muse) or 2 (Inkling) tokens at a time, off and on                                                    ~40 min
   cat README.md docs/*.md 2>/dev/null | head -c 200000 > /tmp/fq-$$.txt; export GGML_SDOT_NUMA_MOVE=1

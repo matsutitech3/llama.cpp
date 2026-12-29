@@ -695,7 +695,7 @@ static void compute_pg(const ggml_compute_params * params, ggml_tensor * dst, in
     const int ith = params->ith, nth = params->nth; const int64_t Hk = k->ne[2], HG = q->ne[2] / Hk, N = q->ne[1], DK = k->ne[0], DV = v->ne[0]; const int R = (int) (HG * N), W = (int) Hk * R;
     char * w = (char *) (((uintptr_t) params->wdata + 255) & ~(uintptr_t) 255); const size_t area = pg_area(dst), oq = align256(4 * (size_t) W * DK);
     float * Q = (float *) (w + ith * area), * O = (float *) (w + ith * area + oq), * M = O + W * DV, * L = M + W; float scale; memcpy(&scale, dst->op_params, 4); const svbool_t p = svptrue_b32();
-    const bool f16 = fa_f16(); static const bool l1 = !(getenv("GGML_FA_BIAS_L1") && atoi(getenv("GGML_FA_BIAS_L1")) == 0);
+    const bool f16 = fa_f16(); static const bool l1 = getenv("GGML_FA_BIAS_L1") && atoi(getenv("GGML_FA_BIAS_L1")) != 0; /* s024: 4.23 -> 4.52 ms with it */
     float16_t * Qh16 = f16 && DK % 32 == 0 ? (float16_t *) (w + (ith + 1) * area - align256(2 * (size_t) W * DK)) : nullptr;
     memset(O, 0, sizeof(float) * W * DV);
     for (int x = 0; x < W; x++) {

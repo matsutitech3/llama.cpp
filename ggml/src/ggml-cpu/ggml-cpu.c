@@ -4227,6 +4227,7 @@ static struct ggml_tensor * ggml_cpu_next_node(const struct ggml_cgraph * cgraph
     for (int i = node_n + 1; i < cgraph->n_nodes; i++) {
         struct ggml_tensor * n = cgraph->nodes[i];
         if (ggml_op_is_empty(n->op) || (n->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) continue;
+        if (ggml_nelements(n) == 0) continue;   // skipped without a barrier by the node loop: the node after it must decide about ours (Inkling 2, 2 - 3 tokens a pass)
         return n;
     }
     return NULL;
@@ -4595,7 +4596,7 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         bool synced = false;
         if (node_n + 1 < cgraph->n_nodes) {
             struct ggml_tensor * nx = tiny ? ggml_cpu_next_node(cgraph, node_n) : NULL;
-            if (!(nx && ggml_cpu_node_tiny(nx))) {
+            if (!(nx && ggml_cpu_node_tiny(nx) && nx->op != GGML_OP_SOFT_MAX && nx->op != GGML_OP_SCALE)) {   // those two may start a chain that all threads run
                 ggml_barrier(state->threadpool);
                 synced = true;
             }
