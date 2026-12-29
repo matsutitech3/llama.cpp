@@ -1,0 +1,14 @@
+== node fx10.cloud.r-ccs.riken.jp part pgA commit 3cc554954 Prompts on an L40S, answers on an A64FX node: gpS + pgA; the link take
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx10-root xfs, free 331G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:47:12 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_15:29:01 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1210640 s ago)
+== stage: untimed load took 44 s
+   waiting for the GPU's side
+   ready after 85 s
+   mlx5_0: 4: ACTIVE, 100 Gb/sec (4X EDR), InfiniBand
+      1 recv: Success
+/var/spool/slurm/d/job563646/slurm_script: line 258: 2937386 Terminated              $B/state-send recv 18095 $L $G > $D/recv.log 2>&1
+/var/spool/slurm/d/job563646/slurm_script: line 258: 2937387 Terminated              PIPE_LINK=tcp $B/state-send recv 18096 $L $G > $D/recvt.log 2>&1
+== done

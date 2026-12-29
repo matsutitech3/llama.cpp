@@ -1,0 +1,47 @@
+== node ai-l40s-01.cloud.r-ccs.riken.jp part gpS commit 3cc554954 Prompts on an L40S, answers on an A64FX node: gpS + pgA; the link takes the smaller packet
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+   state-send: built, verbs headers: -DPIPE_RDMA
+   GPU memory with the server up: 22625 MiB
+== networks (1 GB file; the way to each address of the answering node over TCP, then each InfiniBand port of this node)
+   address 1: 0.11 GB/s over TCP
+   address 2: no TCP connection
+   mlx5_0 (InfiniBand, 200 Gb/s): 2.85 GB/s over verbs
+   mlx5_1 (InfiniBand, 200 Gb/s): 2.97 GB/s over verbs
+   mlx5_2: not active
+   mlx5_3: not active
+   mlx5_4 (InfiniBand, 400 Gb/s): 2.95 GB/s over verbs
+== hand-over over verbs
+   PD   2048 tokens, network      : prefill    0.69 s, save  0.09, move  0.10, load  0.12 s for   184.8 MB; then 1 token(s) read, first after 0.057 s, decode  92.57 tok/s, first token that differs from one node with the same split: 7, with the prompt in one go: 7 | one node:    2.79 s,  90.55 tok/s
+   PD   8192 tokens, network      : prefill    1.62 s, save  0.22, move  0.35, load  0.17 s for   408.6 MB; then 1 token(s) read, first after 0.033 s, decode  91.46 tok/s, first token that differs from one node with the same split: 18, with the prompt in one go: 18 | one node:   10.96 s,  91.63 tok/s
+   PD  32768 tokens, network      : prefill    5.73 s, save  0.58, move  0.34, load  0.44 s for  1039.0 MB; then 1 token(s) read, first after 0.057 s, decode  87.81 tok/s, first token that differs from one node with the same split: 15, with the prompt in one go: 15 | one node:   51.57 s,  87.35 tok/s
+   PD  65536 tokens, network      : prefill   11.97 s, save  1.11, move  0.61, load  0.82 s for  1879.6 MB; then 1 token(s) read, first after 0.090 s, decode  83.74 tok/s, first token that differs from one node with the same split: 5, with the prompt in one go: 5 | one node:  104.89 s,  83.03 tok/s
+   L40S      long prompt              first token    1.59 s, D read     1 tokens, decode   87.2 tok/s, answer 3b4ddf04
+   L40S      second turn              first token    0.54 s, D read    18 tokens, decode   84.6 tok/s, answer 60ef7dcb
+   L40S      short prompt             first token    0.45 s, D read    62 tokens, decode   93.3 tok/s, answer 262045a4
+   L40S      long prompt, 2 users     first token    1.09 s, D read     1 tokens, decode    0.0 tok/s, answer 05ab88fb
+   L40S      the other user meanwhile: 73.4 tok/s, longest pause 0.09 s
+   L40S      long prompt              first token    2.40 s, D read     1 tokens, decode   87.5 tok/s, answer ca458317
+   L40S      second turn              first token    0.56 s, D read    18 tokens, decode   86.6 tok/s, answer 063ecceb
+   L40S      short prompt             first token    0.47 s, D read    49 tokens, decode   94.7 tok/s, answer 44fb0084
+   L40S      long prompt, 2 users     first token    2.38 s, D read     1 tokens, decode    0.0 tok/s, answer 77631ca4
+   L40S      the other user meanwhile: 73.2 tok/s, longest pause 0.19 s
+   one node  long prompt              first token   15.27 s, D read 10404 tokens, decode   82.7 tok/s, answer aaeb1bd3
+   one node  second turn              first token    0.48 s, D read    18 tokens, decode   87.3 tok/s, answer a9444bd4
+   one node  short prompt             first token    0.43 s, D read    49 tokens, decode   95.1 tok/s, answer 6b55343d
+   one node  long prompt, 2 users     first token   12.70 s, D read  8990 tokens, decode    0.0 tok/s, answer 05ab88fb
+   one node  the other user meanwhile: 1.2 tok/s, longest pause 1.65 s
+   10:12:36 prompt of 3098 tokens through P: waited 0.00 s, read 0.71, saved 0.13, moved 0.17, waited for D 0.00, loaded 0.24 s, server 0 slot 0
+   10:12:36 3098 tokens, 3098 of them new, server 0 slot 0
+   10:12:38 3243 tokens, 17 of them new, server 0 slot 0
+   10:12:40 62 tokens, 62 of them new, server 0 slot 1
+   10:12:41 42 tokens, 42 of them new, server 0 slot 0
+   10:12:44 prompt of 2495 tokens through P: waited 0.00 s, read 0.49, saved 0.12, moved 0.22, waited for D 0.00, loaded 0.10 s, server 0 slot 1
+   10:12:44 2495 tokens, 2495 of them new, server 0 slot 1
+   10:13:45 prompt of 10404 tokens through P: waited 0.00 s, read 1.52, saved 0.25, moved 0.22, waited for D 0.00, loaded 0.21 s, server 0 slot 1
+   10:13:45 10404 tokens, 10404 of them new, server 0 slot 1
+   10:13:47 10549 tokens, 17 of them new, server 0 slot 1
+   10:13:49 62 tokens, 62 of them new, server 0 slot 0
+   10:13:50 42 tokens, 42 of them new, server 0 slot 1
+   10:13:54 prompt of 9003 tokens through P: waited 0.00 s, read 1.25, saved 0.24, moved 0.27, waited for D 0.00, loaded 0.21 s, server 0 slot 0
+   10:13:54 9003 tokens, 9003 of them new, server 0 slot 0
+== done
