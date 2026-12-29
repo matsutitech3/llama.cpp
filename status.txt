@@ -1,21 +1,22 @@
-time    2026-12-29 13:20:37
+time    2026-12-29 13:26:45
 host    login2
 head    4c8e4ce
 pipe    ddfebed
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
-    563968 ai-h100l-             oz25-dev PD       0:00  2026-12-29T13:38:13 (Resources)
-    563971   ai-l40s           aux-verify  R       6:51  2026-12-29T13:13:46 ai-l40s-01
-    563973   ai-l40s           aux-verify  R       6:51  2026-12-29T13:13:46 ai-l40s-01
-    563970   ai-l40s           aux-verify  R       6:52  2026-12-29T13:13:45 ai-l40s-01
+    563968 ai-h100l-             oz25-dev  R       5:38  2026-12-29T13:21:07 ai-h100l-01
+    563990   ai-l40s          sdot-verify PD       0:00  2026-12-29T13:45:26 (Resources)
+    563971   ai-l40s           aux-verify  R      12:59  2026-12-29T13:13:46 ai-l40s-01
+    563973   ai-l40s           aux-verify  R      12:59  2026-12-29T13:13:46 ai-l40s-01
+    563970   ai-l40s           aux-verify  R      13:00  2026-12-29T13:13:45 ai-l40s-01
     563978     fx700           aux-verify PD       0:00                  N/A (Dependency)
     563977     fx700           aux-verify PD       0:00                  N/A (Dependency)
     563976     fx700           aux-verify PD       0:00                  N/A (Dependency)
     563975     fx700           aux-verify PD       0:00                  N/A (Dependency)
     563974     fx700           aux-verify PD       0:00                  N/A (Dependency)
     563972     fx700           aux-verify PD       0:00                  N/A (Dependency)
-    563969     fx700            aux-build  R       6:52  2026-12-29T13:13:45 fx00
-    563889     fx700          pipe-verify  R    1:06:30  2026-12-29T12:14:07 fx09
+    563969     fx700            aux-build  R      13:00  2026-12-29T13:13:45 fx00
+    563889     fx700          pipe-verify  R    1:12:38  2026-12-29T12:14:07 fx09
 booked job 551660
 booked job 551811
 booked job 551914
