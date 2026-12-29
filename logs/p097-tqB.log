@@ -1,0 +1,75 @@
+== node fx15.cloud.r-ccs.riken.jp part tqB commit b19c420a5 Tensor parallel parts renamed tqA - tqD
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx15-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_23:59:39 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1376989 s ago)
+== stage: untimed load took 44 s
+   hosts fx15,fx16,fx17,fx18
+   TP Muse, 1 node(s), 0 tokens in the context, each node: decode 35.03  tok/s (33 s)
+   TP Muse, 1 node(s), 8192 tokens in the context, each node: decode 32.68  tok/s (106 s)
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "<string>", line 1, in <listcomp>
+  File "<string>", line 1, in <genexpr>
+  File "/usr/lib64/python3.6/json/__init__.py", line 354, in loads
+    return _default_decoder.decode(s)
+  File "/usr/lib64/python3.6/json/decoder.py", line 339, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+  File "/usr/lib64/python3.6/json/decoder.py", line 355, in raw_decode
+    obj, end = self.scan_once(s, idx)
+json.decoder.JSONDecodeError: Expecting ',' delimiter: line 2 column 1 (char 1025)
+   TP Muse, 4 node(s), 0 tokens in the context, each node:  (23 s)
+      0: XG_SUM node 0: 13416 sums of one token; us each: send 6.15, wait mean 18.69 p50 16.00 p90 21.40 p99 69.55 max 765, add 10.59
+      0: ggml-xgroup: node 0 of 4
+      1: XG_SUM node 1: 13416 sums of one token; us each: send 5.90, wait mean 17.32 p50 14.44 p90 19.34 p99 69.36 max 5468, add 10.78
+      1: ggml-xgroup: node 1 of 4
+      2: XG_SUM node 2: 13416 sums of one token; us each: send 6.66, wait mean 18.03 p50 14.66 p90 18.72 p99 70.81 max 5470, add 10.12
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "<string>", line 1, in <listcomp>
+  File "<string>", line 1, in <genexpr>
+  File "/usr/lib64/python3.6/json/__init__.py", line 354, in loads
+    return _default_decoder.decode(s)
+  File "/usr/lib64/python3.6/json/decoder.py", line 339, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+  File "/usr/lib64/python3.6/json/decoder.py", line 355, in raw_decode
+    obj, end = self.scan_once(s, idx)
+json.decoder.JSONDecodeError: Expecting ',' delimiter: line 2 column 1 (char 1025)
+   TP Muse, 4 node(s), 8192 tokens in the context, each node:  (85 s)
+      0: XG_SUM node 0: 13432 sums of one token; us each: send 5.99, wait mean 20.06 p50 15.65 p90 21.76 p99 111.08 max 4685, add 12.34
+      0: ggml-xgroup: node 0 of 4
+      1: XG_SUM node 1: 13432 sums of one token; us each: send 6.34, wait mean 17.36 p50 14.37 p90 17.97 p99 85.00 max 4651, add 12.10
+      1: ggml-xgroup: node 1 of 4
+      2: XG_SUM node 2: 13432 sums of one token; us each: send 6.26, wait mean 18.11 p50 14.70 p90 20.17 p99 86.18 max 4269, add 11.84
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "<string>", line 1, in <listcomp>
+  File "<string>", line 1, in <genexpr>
+  File "/usr/lib64/python3.6/json/__init__.py", line 354, in loads
+    return _default_decoder.decode(s)
+  File "/usr/lib64/python3.6/json/decoder.py", line 339, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+  File "/usr/lib64/python3.6/json/decoder.py", line 355, in raw_decode
+    obj, end = self.scan_once(s, idx)
+json.decoder.JSONDecodeError: Expecting ',' delimiter: line 2 column 1 (char 1025)
+   TP Muse, 4 node(s), 65536 tokens in the context, each node:  (695 s)
+      0: XG_SUM node 0: 13544 sums of one token; us each: send 7.13, wait mean 17.64 p50 14.84 p90 21.34 p99 104.57 max 4183, add 12.05
+      0: ggml-xgroup: node 0 of 4
+      1: XG_SUM node 1: 13544 sums of one token; us each: send 5.91, wait mean 22.31 p50 17.28 p90 22.69 p99 115.40 max 5336, add 10.56
+      1: ggml-xgroup: node 1 of 4
+      2: XG_SUM node 2: 13544 sums of one token; us each: send 6.57, wait mean 20.81 p50 14.97 p90 22.40 p99 114.17 max 5473, add 11.87
+   TP log probability, 1 node(s): NLL 1 per batch: 1.64855 per token, difference to 1 per batch -0.00000
+   TP reading 1024, 4096: p 268.20  p 240.53  tok/s
+   TP log probability, 4 node(s): NLL 1 per batch: 1.64750 per token, difference to 1 per batch -0.00000
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "<string>", line 1, in <listcomp>
+  File "<string>", line 1, in <genexpr>
+  File "/usr/lib64/python3.6/json/__init__.py", line 354, in loads
+    return _default_decoder.decode(s)
+  File "/usr/lib64/python3.6/json/decoder.py", line 339, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+  File "/usr/lib64/python3.6/json/decoder.py", line 355, in raw_decode
+    obj, end = self.scan_once(s, idx)
+json.decoder.JSONDecodeError: Invalid control character at: line 1 column 1025 (char 1024)
+== done
