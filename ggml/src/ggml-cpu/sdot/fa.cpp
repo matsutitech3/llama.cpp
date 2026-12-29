@@ -709,12 +709,16 @@ static size_t dec_area(const fa_cfg & c, int nth) {
     return align256(sizeof(int64_t) * (size_t) (nth + 1)) + align256(sizeof(int32_t) * (size_t) std::max(c.Npad, c.Nkv));
 }
 
+// each thread's list of the keys its unit reads. It used to lie in the second scratch slot (some 12k keys): past ~12k keys per unit it ran into the lane kernel's copies and out of the
+// work buffer (s022: Muse, dense attention, passes of 2 - 15 tokens behind 50k - 150k keys: segmentation fault)
+static size_t kidx_size(const fa_cfg & c, int nth) { return align256(sizeof(int32_t) * (size_t) (c.Nkv / fa_nsplit(c, std::max(nth, 1)) + KVT)); }
+
 extern "C" size_t ggml_fa_sve_wsize(const struct ggml_tensor * dst, int n_threads) {
     fa_cfg c;
     if (fa_enabled() && mqa::ok(dst)) return mqa::wsize(dst, n_threads);
     if (fa_enabled() && rba::ok(dst)) return rba::wsize(dst, n_threads);
     if (!fa_enabled() || !fa_get_cfg(dst, c)) return 0;
-    if (c.N < 16) return 256 + dec_area(c, n_threads) + (size_t) n_threads * thread_scratch(c) + align256(part_size(c, n_threads));
+    if (c.N < 16) return 256 + dec_area(c, n_threads) + (size_t) n_threads * (thread_scratch(c) + kidx_size(c, n_threads)) + align256(part_size(c, n_threads));
     if (fa_psparse(c, dst)) return 256 + (size_t) n_threads * (thread_scratch(c) + align256(sizeof(int32_t) * c.Npad));
     return 256 + k_area(c) + align256(sizeof(float) * c.Hkv * c.Npad * c.VS) +
            (size_t) n_threads * thread_scratch(c) + align256(part_size(c, n_threads));
@@ -933,7 +937,7 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
                 // k = 2048 of Nkv keys (dsY3: FA 262 us per call at d8192 read all 8448 rows). The unit's distinct mask rows are
                 // scanned once; their union of finite entries is the key list (mask values then gathered per tile)
                 static const bool sparse_on = !(getenv("GGML_FA_SPARSE") && atoi(getenv("GGML_FA_SPARSE")) == 0);
-                int32_t * kidx = (int32_t *) (sc + thread_scratch(c) / FA_NU_MAX / sizeof(float));   // second scratch slot
+                int32_t * kidx = (int32_t *) (tsd + (size_t) nth * thread_scratch(c) + align256(part_size(c, nth)) + (size_t) ith * kidx_size(c, nth));
                 const uint16_t * mrow[RQ];
                 for (int r = 0; r < nrow; r++)
                     mrow[r] = mask ? (const uint16_t *) ((const char *) mask->data + (q0 + r / G) * mask->nb[1] + ((kvh * G + r % G) % mask->ne[2]) * mask->nb[2]) : nullptr;
