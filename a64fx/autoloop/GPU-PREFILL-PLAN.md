@@ -1,0 +1,9 @@
+
+## Tensor parallelism, Muse, first measurements (2026-12-30)
+
+Decode without drafts, tok/s at 0 / 8k / 64k of context (p098): 1 node 35 / 32 / 28, 2 nodes 41 / 38 / 35, 4 nodes 52 / 49 / 42 (s032: 53 / 50 / 42). Reading 4096 tokens: 241 / 369 / 354 tok/s. Same log probability (1.6486 / 1.6468 / 1.6475).
+Time per token at 8k by op profile (s032), ms on 1 / 2 / 4 nodes: feed-forward 14.9 / 10.3 / 5.6, attention 4.7 / 3.2 / 2.5, its matrices 5.6 / 3.1 / 2.5, sum over the nodes 0 / 4.6 / 5.3, output head 0.9 / 0.9 / 0.9, norms, adds, rest 5.1 / 5.3 / 5.2; total 31 / 27 / 22.
+- Attention kernel for 8 queries on a key head (GGML_FA_Q8): 42 -> 44 tok/s at 64k, but 53 -> 50 at 0 and 50 -> 47 at 8k: used from 16k keys on.
+- Sum: 38 us on 4 nodes (copy 6, wait 18, add 11), two per layer. s033 tests 4 threads and 16-bit floats.
+- Next: sum + norm + add + norm as one step (5 ms that do not shrink), the output head by rows.
+Mistral with MTP on 4 nodes, today's kernels (p096): 56 / 53 / 49 / 50 / 38 tok/s on code at 8k / 33k / 66k / 131k / 240k.
