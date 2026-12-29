@@ -54,9 +54,10 @@ while ($true) {
   } finally { if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
   $code = $p.ExitCode
   if ($NoRestart -or $code -eq 0 -or $code -eq -1073741510) { return }
-  if (-not $up) {   # failed while loading: leave the GPU driver more room for the context and work buffers, so more weights go to plain memory
-    $env:GGML_HYBRID_RESERVE_MB = "$(2 * $(if ($env:GGML_HYBRID_RESERVE_MB) { [int]$env:GGML_HYBRID_RESERVE_MB } else { 1024 }))"
-    Write-Warning "The start failed: trying again with $env:GGML_HYBRID_RESERVE_MB MiB of GPU memory kept free"
+  $res = $(if ($env:GGML_HYBRID_RESERVE_MB) { [int]$env:GGML_HYBRID_RESERVE_MB } else { 1024 })
+  if ((-not $up -or $code -eq -1073740791) -and $res -lt 4096) {   # failed while loading, or aborted: leave the GPU driver more room for the context and work buffers, so more weights go to plain memory
+    $env:GGML_HYBRID_RESERVE_MB = "$(2 * $res)"
+    Write-Warning "Probably out of GPU memory: trying again with $env:GGML_HYBRID_RESERVE_MB MiB of GPU memory kept free"
   }
   if (((Get-Date) - $t0).TotalSeconds -lt 120) { $quick++ } else { $quick = 0 }
   if ($quick -ge 3) { Write-Warning "llama-server failed 3 times in a row within 2 minutes (exit $code); giving up. Check free RAM and the Adreno driver."; return }

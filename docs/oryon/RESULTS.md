@@ -21,6 +21,19 @@ Nothing here has been measured on another chip (see [CONFIGS.md](CONFIGS.md)).
 
 ![decode vs depth](img/decode_vs_depth.png)
 
+## Fitting into 32 GB
+
+Measured on the 48 GB laptop on 29 December 2026 with a helper program holding memory, so that only the stated amount was free when the server started. No real 32 GB machine was tested. Setup: 32K context, one chat, `-ub 512`; short chat requests plus one 4343-token prompt.
+
+| Free RAM at start | Reads the 4343-token prompt | Writes | Notes |
+|---|---|---|---|
+| 34-36 GB (64K context, 4 chats) | 188-207 tok/s | 40-42 tok/s | full settings |
+| 24.7 GB | 155-158 tok/s | 37-40 tok/s | all weights shared with the GPU |
+| 22.6-24.7 GB, driver refuses memory | 109-126 tok/s | 23-32 tok/s | 2-4 GB of weights in plain memory |
+| 20.5 GB | 23 tok/s | 5-17 tok/s | Windows swaps |
+
+At 24-25 GB free the driver sometimes refuses and sometimes does not. Below about 23 GB a start or a request can still abort (2 of 8 runs); `oryon-serve.ps1` then restarts the server and keeps more GPU memory free.
+
 ## Decode against context depth
 
 `llama-bench tg128` at the given depth (tok/s):
