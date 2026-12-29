@@ -7,6 +7,8 @@
 #   gpT / gpU / gpV / gpW : the deployment load test with one L40S in front of single answering nodes, with pgT@4 (very mixed), pgU@4 (one full window, uniform), pgV@8 (very mixed), pgW@8 (uniform), pgR@8 (very mixed, 2 answers per node: 30 - 50 tok/s per user)   ~60 - 90 min
 #   gpB@2 / gpC@8 : prompt speed of Mistral 5 Nano (MXFP4) on two cards and of DeepSeek V4.1 Flash (MXFP4 experts) on eight                              ~25 / ~60 min
 #   gpN@2 : hand-over of Mistral from two cards to a pipeline of four A64FX nodes (pgN@4), one state file per stage (LLAMA_STATE_CUTS), without and with the MTP head     ~40 min
+#   gpK : why Qwen4 on the L40S is less accurate than on the A64FX (p092 gpQ: nll 0.92 for handed-over states, 1.43 for its own answers, against 0.81): KL against this node's CPU, one graph switch
+#         off at a time; the backend's own op tests; the first tensors that differ                                                                               ~40 min
 set -u
 SRC=${SRC:-$HOME/llama-pipe}; cd "$SRC" || exit 1
 exec > "$HOME/sdot-verify-$SLURM_JOB_ID.log" 2>&1   # where the loop looks for a part's log
@@ -92,5 +94,15 @@ gpN)
     for w in 3000 12000 24000; do timeout -s KILL 900 python3 $T/pd-chat-test.py "2 x L40S, $a" http://127.0.0.1:$P2 $w 200 2>&1 | tail -n 5 | cut -c1-200; done; [ $a = none ] && timeout -s KILL 1200 python3 $T/pd-chat-test.py "4 nodes, $a" $UD 12000 200 2>&1 | tail -n 5 | cut -c1-200
     grep -E "through P|not used" $L/router.log | cut -c1-200 | sed 's/^/   /' | tail -n 9; kill $RR; touch $R/next-$a; done
   touch $R/stop; grep -hiE "error|failed" $L/p.log | tail -n 5 | cut -c1-200; kill $PA; wait $PA 2>/dev/null; rm -rf $L ;;
+gpK)
+  build || exit 1; cmake -S . -B $B -DLLAMA_BUILD_TESTS=ON > /dev/null 2>&1; cmake --build $B -j ${SLURM_CPUS_PER_TASK:-16} --target test-backend-ops llama-eval-callback >> $B.log 2>&1 || echo "   no test-backend-ops / eval-callback"
+  D=/tmp/$USER-gpk-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md 2>/dev/null | head -c 400000 > $D/t.txt; PX="$B/bin/llama-perplexity -m $Q -f $D/t.txt -fa on"
+  echo "== the backend's op tests"; for o in LIGHTNING_INDEXER TOP_K_MASK GATED_DELTA_NET FLASH_ATTN_EXT MUL_MAT_ID SSM_CONV CUSTOM GET_ROWS SET_ROWS; do timeout -s KILL 600 $B/bin/test-backend-ops test -b CUDA0 -o $o > $D/o 2>&1; echo "   $o: $(grep -aoE "[0-9]+/[0-9]+ tests passed" $D/o | head -n 1); $(grep -a "FAIL" $D/o | head -n 3 | cut -c1-260 | tr '\n' ' ')"; done
+  echo "== reference: this node's CPU, 4 x 4096"; t0=$SECONDS; timeout -s KILL 2400 $PX -c 4096 --chunks 4 -b 512 -ub 512 -t 16 --device none --save-all-logits $D/base > $D/o 2>&1; grep -aE "Final|rror" $D/o | tail -n 2 | cut -c1-160; echo "   $((SECONDS - t0)) s"
+  kl() { local lab=$1; shift; env "${EV[@]}" timeout -s KILL 900 $PX -c 4096 --chunks 4 -ngl 99 "$@" --kl-divergence --kl-divergence-base $D/base > $D/o 2>&1; echo "   KL $lab: $(grep -aE "^Mean *(PPL|KLD)|Mean +KLD|Mean +PPL\(Q\)|Same top|PPL\(Q\) +:" $D/o | tr -s ' ' | paste -sd';' | cut -c1-240)"; grep -aE "rror|abort" $D/o | head -n 2 | cut -c1-160; }
+  EV=(X=1); kl "all as it is, ub 512" -b 512 -ub 512; kl "ub 2048" -b 2048 -ub 2048; ALL=(LLAMA_DCONV=0 LLAMA_MOE_ENGINE=0 LLAMA_HC_ENGINE=0 LLAMA_GDN_FUSE=0 LLAMA_KV_ROWS_DISABLE=1 LLAMA_CROP_LATE=0 LLAMA_HC_POST_X=0 LLAMA_HC_MIX_PP=0 LLAMA_MIXER_HALF=0 LLAMA_FFN_HALF=0 LLAMA_DCONV_RP=0 LLAMA_DCONV_PLE=0)
+  EV=("${ALL[@]}"); kl "every switch off, ub 512" -b 512 -ub 512; for e in "${ALL[@]}" LLAMA_LI_IND_MAX=0; do EV=($e); kl "$e" -b 512 -ub 512; done; EV=(X=1); kl "no flash attention" -b 512 -ub 512 -fa off; kl "experts on the CPU" -b 512 -ub 512 -cmoe
+  echo "== first tensors that differ (2048 tokens)"; head -c 9000 $D/t.txt > $D/s.txt; for d in none CUDA0; do timeout -s KILL 900 $B/bin/llama-eval-callback -m $Q -f $D/s.txt -c 4096 -b 4096 -ub 4096 -fa on -n 1 $([ $d = none ] && echo "--device none" || echo "-ngl 99") > $D/e-$d 2>&1; done
+  python3 a64fx/tools/evalcb-diff.py $D/e-none $D/e-CUDA0 | head -n 40; rm -rf $D ;;
 esac
 rm -f /tmp/gpv-$$.e; echo "== done"
