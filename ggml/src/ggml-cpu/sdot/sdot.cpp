@@ -2096,7 +2096,7 @@ static bool sdot_eligible(const struct ggml_tensor * t) {
         static const bool moe = !(getenv("GGML_SDOT_Q8_MOE") && atoi(getenv("GGML_SDOT_Q8_MOE")) == 0);
         if (!on || (t->ne[2] != 1 && !(t->ne[2] > 16 ? moe : grp))) return false;
     } else if (t->type == GGML_TYPE_IQ4_NL) {   // expert tensors only
-        static const bool on = !(getenv("GGML_SDOT_NL") && atoi(getenv("GGML_SDOT_NL")) == 0);
+        static const bool on = getenv("GGML_SDOT_NL") && atoi(getenv("GGML_SDOT_NL")) != 0;   // off by default: Qwen4 gives NaN with 1 - 2 tokens a pass (s025, s026; not seen in small models, cause open)
         if (!on || t->ne[2] == 1) return false;
     } else if (t->type == GGML_TYPE_NVFP4) {   // expert tensors only
         static const bool on = !(getenv("GGML_SDOT_NV") && atoi(getenv("GGML_SDOT_NV")) == 0);

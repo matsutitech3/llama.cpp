@@ -928,6 +928,12 @@ static __attribute__((noinline)) void fa_dec3(const int32_t * kidx, int64_t nk, 
     }
 }
 
+// GGML_FA_PROF=1: time of the phases of fa_dec3h over all threads (timer ticks), printed at exit
+namespace fa_prof { static const bool on = getenv("GGML_FA_PROF") && atoi(getenv("GGML_FA_PROF")) != 0; static std::atomic<uint64_t> t[8]; static std::atomic<uint64_t> keys;
+static inline uint64_t now() { uint64_t x; __asm__ volatile("isb; mrs %0, cntvct_el0" : "=r"(x)); return x; }
+static const int reg = [] { if (on) atexit([] { uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f)); const char * nm[] = { "prefetch", "zip K", "zip V", "K x Q", "softmax", "P x V" }; const double k = 1e9 / f / std::max<uint64_t>(1, keys.load()); double a = 0;
+    fprintf(stderr, "FA_PROF ns per key and thread:"); for (int i = 0; i < 6; i++) { fprintf(stderr, " %s %.1f,", nm[i], t[i].load() * k); a += t[i].load() * k; } fprintf(stderr, " all %.1f\n", a); }); return 0; }(); }
+
 // fa_dec3 with fp16 arithmetic (GGML_FA_F16): 32 lanes = 16 queries x 2 keys. Two keys' rows are zipped, so that a 32-bit broadcast holds both keys' element d; Q^T has every query twice. No widening of the cache.
 // Partial scores are widened every 32 elements; weights are relative to the maximum of their own 32 keys and the chunk's sum is widened with that factor, so that the many keys far below the maximum still count
 template <int NV>
@@ -950,11 +956,13 @@ static __attribute__((noinline)) void fa_dec3h(const int32_t * kidx, int64_t nk,
         }
     };
     const auto two = [](const float16_t * z) { return (v_f16) svreinterpret_f16_f32(svdup_n_f32(*(const float *) z)); };
+    uint64_t T[6] = {}, t0 = 0; const bool pr = fa_prof::on; const auto lap = [&](int i) { if (pr) { const uint64_t x = fa_prof::now(); T[i] += x - t0; t0 = x; } };
     for (int64_t j = 0; j < std::min(nk, pfk); j++) ask(j);
     for (int64_t a = 0; a < nk; a += JT) {
         const int n = (int) std::min<int64_t>(JT, nk - a);
+        if (pr) t0 = fa_prof::now();
         for (int64_t j = a + pfk; j < std::min<int64_t>(nk, a + pfk + JT); j++) ask(j);
-        zip(kb, nbk, DK, a, n, ZK); zip(vb, nbv, DV, a, n, ZV);
+        lap(0); zip(kb, nbk, DK, a, n, ZK); lap(1); zip(vb, nbv, DV, a, n, ZV); lap(2);
         for (int i = 0; i < NV; i++) {
             for (int64_t d0 = 0; d0 < DK; d0 += 32) {
                 v_f16 c[16]; UNR for (int x = 0; x < 16; x++) c[x] = svdup_n_f16(0.0f);
@@ -966,6 +974,7 @@ static __attribute__((noinline)) void fa_dec3h(const int32_t * kidx, int64_t nk,
                     svst1_f32(p, E + 32 * x, u); svst1_f32(p, E + 32 * x + 16, w);
                 }
             }
+            lap(3);
             if (mv[i]) for (int j = 0; j < n; j++) { const uint16_t h = mv[i][kidx[a + j]]; if (h & 0x7FFF) svst1_f32(p, E + 16 * j, h == 0xFC00 ? ninf : (v_f32) svadd_n_f32_x(p, svld1_f32(p, E + 16 * j), ggml_fp16_to_fp32(h))); }
             for (int j = n; j < 32; j++) svst1_f32(p, E + 16 * j, ninf);
             const v_f32 m0 = svld1_f32(p, M + 16 * i); v_f32 cm = svld1_f32(p, E); for (int j = 1; j < n; j++) cm = svmax_f32_x(p, cm, svld1_f32(p, E + 16 * j));
@@ -982,14 +991,16 @@ static __attribute__((noinline)) void fa_dec3h(const int32_t * kidx, int64_t nk,
                 const v_f32 u = w1(2 * x), w = w1(2 * x + 1); cs = svadd_f32_x(p, cs, svadd_f32_x(p, u, w));
                 svst1_f16(ph, P16 + 32 * x, svreinterpret_f16_u32(svorr_u32_x(p, svreinterpret_u32_f16(svcvt_f16_f32_x(p, u)), svlsl_n_u32_x(p, svreinterpret_u32_f16(svcvt_f16_f32_x(p, w)), 16))));
             }
-            svst1_f32(p, M + 16 * i, mx); svst1_f32(p, L + 16 * i, svmla_f32_x(p, l, cs, g));
+            svst1_f32(p, M + 16 * i, mx); svst1_f32(p, L + 16 * i, svmla_f32_x(p, l, cs, g)); lap(4);
             for (int64_t d0 = 0; d0 < DV; d0 += 16) {
                 v_f16 o[16]; UNR for (int t = 0; t < 16; t++) o[t] = svdup_n_f16(0.0f);
                 for (int x = 0; x < 16; x++) { const v_f16 pv = svld1_f16(ph, P16 + 32 * x); const float16_t * z = ZV + (size_t) x * 2 * DV + 2 * d0; UNR for (int t = 0; t < 16; t++) o[t] = svmla_f16_x(ph, o[t], pv, two(z + 2 * t)); }
                 UNR for (int t = 0; t < 16; t++) { float * y = OT + (d0 + t) * R + 16 * i; svst1_f32(p, y, svmla_f32_x(p, svld1_f32(p, y), svadd_f32_x(p, even16(o[t]), odd16(o[t])), g)); }
             }
+            lap(5);
         }
     }
+    if (pr) { for (int i = 0; i < 6; i++) fa_prof::t[i] += T[i]; fa_prof::keys += nk; }
     (void) ST;
 }
 
