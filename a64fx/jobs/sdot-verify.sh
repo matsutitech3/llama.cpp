@@ -2755,7 +2755,7 @@ pgS)
   kill $PB $PT $PR 2>/dev/null; sleep 5; kill -KILL $PB $PT $PR 2>/dev/null; rm -rf $L $D $R ;;
 pg[QTUVW])
   # Answering nodes, each a server of its own, for prompts read on an L40S (parts gpQ, gpT .. gpW of gpu-verify.sh run the tests); settings as in piC / piD                       as long as those
-  N=${SLURM_JOB_NUM_NODES:-1}; R=$HOME/gpl-rdv/${RDV:-x}; L=/tmp/$USER/pd-$$; D=$HOME/pd-$$; mkdir -p $D; echo "   waiting for the GPU's side"; for i in $(seq 2400); do [ -e $R/gpu ] && break; sleep 1; done; [ -e $R/gpu ] || { echo "== the GPU's side did not come"; rm -rf $D; exit 0; }
+  N=${SLURM_JOB_NUM_NODES:-1}; R=$HOME/gpl-rdv/${RDV:-x}; L=/tmp/$USER/pd-$$; D=$HOME/pd-$$; mkdir -p $D; echo "   waiting for the GPU's side"; for i in $(seq 2400); do [ -e $R/gpu ] && break; sleep 1; done; [ -e $R/gpu ] && [ ! -e $R/stop ] || { echo "== the GPU's side did not come"; rm -rf $D; exit 0; }
   PD_KEY=$(cat $R/key); G=$(cat $R/gpu.ips); one() { srun --overlap -N $N --ntasks-per-node=1 "$@"; }; case $PART in pgT|pgV) W=249088 ;; *) W=262144 ;; esac
   one bash -c "find /tmp/$USER -maxdepth 1 -name 'pd-*' -mmin +20 -exec rm -rf {} +; mkdir -p $L/c"; GB=$(one df -BG --output=avail $L | awk '/G/{gsub("G",""); if (!m || $1 < m) m = $1} END{print int(m * 0.85)}'); [ "$GB" -gt 400 ] && GB=400
   one $B/state-send recv 18095 $L $G > $D/recv.log 2>&1 & PR=$!; av() { one awk '/MemAvailable/{printf "%.2f\n", $2/1048576}' /proc/meminfo | sort -n | paste -sd' ' -; }
