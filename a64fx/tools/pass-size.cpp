@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include <vector>
 int main(int argc, char ** argv) {
-    const int n = argc > 2 ? atoi(argv[2]) : 96, nt = argc > 3 ? atoi(argv[3]) : 4; std::vector<int> sz; for (int i = 4; i < argc; i++) sz.push_back(atoi(argv[i])); if (sz.empty()) sz = { 48, 16, 12, 8, 7, 6, 5, 4, 3, 2, 1 };
+    setvbuf(stdout, nullptr, _IOLBF, 0); const int n = argc > 2 ? atoi(argv[2]) : 96, nt = argc > 3 ? atoi(argv[3]) : 4; std::vector<int> sz; for (int i = 4; i < argc; i++) sz.push_back(atoi(argv[i])); if (sz.empty()) sz = { 48, 16, 12, 8, 7, 6, 5, 4, 3, 2, 1 };
     llama_log_set([](ggml_log_level l, const char * t, void *) { if (l >= GGML_LOG_LEVEL_ERROR) fputs(t, stderr); }, nullptr); llama_backend_init();
     llama_model_kv_override kv[3] = {}; const char * a = getenv("PS_POOL"); if (a) { snprintf(kv[0].key, sizeof kv[0].key, "%s.pooling_type", a); kv[0].tag = LLAMA_KV_OVERRIDE_TYPE_INT; kv[0].val_i64 = 0; }
     auto mp = llama_model_default_params(); mp.n_gpu_layers = 0; if (a) mp.kv_overrides = kv; auto * m = llama_model_load_from_file(argv[1], mp); if (!m) return 1;

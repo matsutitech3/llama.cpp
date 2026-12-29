@@ -2731,6 +2731,13 @@ dpB)
   export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores; FA_PAGES=1 timeout -s KILL 300 $O/fa | grep -v " OK" | tail -n 4
   export GGML_FA_PG_N=15; for n in 8448 33024 131072 245760; do for N in 1 2 4 12; do for v in "GGML_FA_PG=0" "GGML_FA_PG=16384" "GGML_FA_PG=0 GGML_FA_F16=1 GGML_FA_DEC3=1" "GGML_FA_PG=16384 GGML_FA_F16=1" "GGML_FA_PG=16384 GGML_FA_F16=1 GGML_FA_DEC3_PF=32" "GGML_FA_PG=16384 GGML_FA_F16=1 GGML_FA_DEC3_PF=128"; do
     echo "   $v: $(env $v FA_ROWS=1 FA_NO_CHECK=1 FA_BENCH_REPS=20 FA_BENCH_SHAPE=128,32,2,$N,$n,48 timeout -s KILL 200 $O/fa | grep BENCH)"; done; done; done; rm -rf $O ;;
+dpG)
+  # Where the time of the fp16 lane kernel goes (GGML_FA_PROF): keys in L2 (one thread, 256 keys again and again), in memory (one thread, one CMG, all), prefetch distances; memory speed of the same access         ~10 min
+  O=/tmp/dpg-$$; mkdir -p $O; clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/test-fa.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $( [ -e /usr/lib64/libibverbs.so ] && echo -libverbs ) -o $O/fa || exit 1
+  export OMP_PROC_BIND=close OMP_PLACES=cores GGML_FA_F16=1 GGML_FA_DEC3=1 GGML_FA_PROF=1 FA_ROWS=1 FA_NO_CHECK=1
+  t() { local n=$1 th=$2 r=$3; shift 3; echo "   $n keys, $th threads, $*: $(env "$@" OMP_NUM_THREADS=$th FA_BENCH_REPS=$r FA_BENCH_SHAPE=128,32,2,1,$n,$th timeout -s KILL 200 $O/fa 2>&1 | grep -E "BENCH|FA_PROF" | sed 's/.*nth=[0-9]*: //' | paste -sd' ' -)"; }
+  for pf in 0 64; do t 256 1 4000 GGML_FA_DEC3_PF=$pf; t 1024 1 2000 GGML_FA_DEC3_PF=$pf; done; for pf in 0 32 64 128 256; do t 32768 1 20 GGML_FA_DEC3_PF=$pf; t 32768 12 100 GGML_FA_DEC3_PF=$pf; t 245760 48 50 GGML_FA_DEC3_PF=$pf GGML_FA_PG=16384; done
+  t 245760 48 50 GGML_FA_PG=0; nm -C $O/fa | grep -c fa_dec3h; objdump -d --no-show-raw-insn -C $O/fa | awk '/<fa_dec3h<1>/{p=1} p{print} p&&/ret$/{exit}' > $O/d; echo "   instructions: $(wc -l < $O/d), fmla $(grep -c "fmla" $O/d), ld1rw $(grep -c ld1rw $O/d), dup $(grep -cE "dup|mov.*z[0-9]+\.s, [ws]" $O/d)"; grep -m1 -n "ld1rw" -A24 $O/d | cut -c1-90; rm -rf $O ;;
 dpF)
   # After the fix of the missing barrier: perplexity must not depend on the tokens of a pass, for every production model (2 x 512 tokens)                                                       ~30 min
   D=/tmp/ep-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md 2>/dev/null | head -c 60000 > $D/t.txt; export GGML_SDOT_NUMA_MOVE=1; I=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; G=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf
