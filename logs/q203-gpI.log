@@ -1,0 +1,156 @@
+== node fx12.cloud.r-ccs.riken.jp part gpI commit 2a3a6da09 nvfp4 experts: a tile pair unpacked once per expert; iq4_nl experts in
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx12-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:50:59 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1207906 s ago)
+== stage: untimed load took 44 s
+== partitions
+PARTITION AVAIL TIMELIMIT NODES STATE CPUS MEMORY GRES AVAIL_FEATURES
+fx700 up 1-00:00:00 13 alloc 48 1 (null) (null)
+fx700 up 1-00:00:00 18 idle 48 1 (null) (null)
+a100 up 1-00:00:00 2 alloc 256 1 (null) (null)
+b300 up 1-00:00:00 1 mix 256 2063830 gpu:B300-275GB:8(S:0-1) (null)
+mi100 up 1-00:00:00 1 idle 256 1 (null) (null)
+r340 up 1-00:00:00 1 mix 8 1 (null) (null)
+genoa up 1-00:00:00 16 alloc 192 1 (null) (null)
+genoa-m up 1-00:00:00 1 alloc 384 1 (null) (null)
+ai-h100l up 1-00:00:00 1 alloc 16 1 (null) (null)
+ai-h100l up 1-00:00:00 1 idle 16 1 (null) (null)
+ai-h100l-pu up 30:00 1 alloc 16 1 (null) (null)
+ai-h100l-pu up 30:00 1 idle 16 1 (null) (null)
+ai-h200-brc-pu up 1:00:00 1 idle 256 1 gpu:H200-140GB:8(S:0-1) (null)
+ai-l40s up 1-00:00:00 1 alloc 128 1547287 gpu:L40S-44GB:8(S:0-1) (null)
+ai-l40s up 1-00:00:00 1 idle 128 1547287 gpu:L40S-44GB:8(S:0-1) (null)
+qc-a100 up 1-00:00:00 2 alloc 256 1 gpu:A100-80GB:8(S:0-1) (null)
+qc-h100 up 1-00:00:00 1 alloc 256 1547283 gpu:H100-80GB:3(S:0-1) (null)
+qc-gh200 up 1-00:00:00 5 alloc 72 1 gpu:GH200-96GB:1 (null)
+qc-gh200 up 1-00:00:00 3 idle 72 1 gpu:GH200-96GB:1 (null)
+qc-mi210 up 1-00:00:00 2 alloc 128 1547833 (null) (null)
+qc-mi250 up 1-00:00:00 1 plnd 128 1031325 (null) (null)
+qc-mi250 up 1-00:00:00 3 alloc 128 1031325 (null) (null)
+qc-pvc up 1-00:00:00 2 alloc 208 2063896 (null) (null)
+qc-pro6000 up 1-00:00:00 1 alloc 88 515268 gpu:PRO6000-96GB:2 (null)
+fs-mi300a up 1-00:00:00 1 alloc 192 514276 (null) (null)
+fs-mi300x up 1-00:00:00 1 alloc 128 1547343 (null) (null)
+fs-h100 up 1-00:00:00 1 alloc 96 257394 gpu:H100-80GB:1(S:0) (null)
+ng-dgx-s up 1-00:00:00 6 alloc 20 1 gpu:GB10:1 (null)
+ng-dgx-s up 1-00:00:00 2 idle 20 1 gpu:GB10:1 (null)
+ng-dgx-m0 up 1-00:00:00 1 alloc 20 1 gpu:GB10:1 (null)
+ng-dgx-m0 up 1-00:00:00 1 idle 20 1 gpu:GB10:1 (null)
+ng-dgx-m1 up 1-00:00:00 2 alloc 20 1 gpu:GB10:1 (null)
+ng-dgx-m2 up 1-00:00:00 2 alloc 20 1 gpu:GB10:1 (null)
+ng-dgx-m3 up 1-00:00:00 2 idle 20 1 gpu:GB10:1 (null)
+ng-dgx-l up 1-00:00:00 1 mix 128 1029223 gpu:PRO6000-96GB:2(S:0) (null)
+ng-dgx-l up 1-00:00:00 1 idle 128 1029223 gpu:PRO6000-96GB:2(S:0) (null)
+next-pvc up 1-00:00:00 1 alloc 40 515586 (null) (null)
+next-mi210 up 1-00:00:00 2 alloc 192 773288 (null) (null)
+== nodes with GPUs
+NodeName=ai-h200-brc-00 Gres=gpu:H200-140GB:8(S:0-1) CfgTRES=cpu=256,mem=1M,billing=256,gres/gpu=8
+NodeName=ai-l40s-00 Gres=gpu:L40S-44GB:8(S:0-1) CfgTRES=cpu=128,mem=1547287M,billing=128,gres/gpu=8
+NodeName=ai-l40s-01 Gres=gpu:L40S-44GB:8(S:0-1) CfgTRES=cpu=128,mem=1547287M,billing=128,gres/gpu=8
+NodeName=ai-l40s-02 Gres=gpu:L40S-44GB:8(S:0-1) CfgTRES=cpu=128,mem=1547287M,billing=128,gres/gpu=8
+NodeName=ai-l40s-03 Gres=gpu:L40S-44GB:8(S:0-1) CfgTRES=cpu=128,mem=1547287M,billing=128,gres/gpu=8
+NodeName=ai-l40s-04 Gres=gpu:L40S-44GB:8(S:0-1) CfgTRES=cpu=128,mem=1547287M,billing=128,gres/gpu=8
+NodeName=ai-l40s-05 Gres=gpu:L40S-44GB:8(S:0-1) CfgTRES=cpu=128,mem=1547287M,billing=128,gres/gpu=8
+NodeName=ai-l40s-06 Gres=gpu:L40S-44GB:8(S:0-1) CfgTRES=cpu=128,mem=1547287M,billing=128,gres/gpu=8
+NodeName=b300-00 Gres=gpu:B300-275GB:8(S:0-1) CfgTRES=cpu=256,mem=2063830M,billing=256,gres/gpu=8
+NodeName=fs-h100-00 Gres=gpu:H100-80GB:1(S:0) CfgTRES=cpu=96,mem=257394M,billing=96,gres/gpu=1
+NodeName=ng-dgx-l-00 Gres=gpu:PRO6000-96GB:2(S:0) CfgTRES=cpu=128,mem=1029223M,billing=128,gres/gpu=2
+NodeName=ng-dgx-l-01 Gres=gpu:PRO6000-96GB:2(S:0) CfgTRES=cpu=128,mem=1029223M,billing=128,gres/gpu=2
+NodeName=ng-dgx-m0-08 Gres=gpu:GB10:1 CfgTRES=cpu=20,mem=1M,billing=20,gres/gpu=1
+NodeName=ng-dgx-m0-09 Gres=gpu:GB10:1 CfgTRES=cpu=20,mem=1M,billing=20,gres/gpu=1
+NodeName=ng-dgx-m1-10 Gres=gpu:GB10:1 CfgTRES=cpu=20,mem=1M,billing=20,gres/gpu=1
+NodeName=ng-dgx-m1-11 Gres=gpu:GB10:1 CfgTRES=cpu=20,mem=1M,billing=20,gres/gpu=1
+NodeName=ng-dgx-m2-12 Gres=gpu:GB10:1 CfgTRES=cpu=20,mem=1M,billing=20,gres/gpu=1
+NodeName=ng-dgx-m2-13 Gres=gpu:GB10:1 CfgTRES=cpu=20,mem=1M,billing=20,gres/gpu=1
+NodeName=ng-dgx-m3-14 Gres=gpu:GB10:1 CfgTRES=cpu=20,mem=1M,billing=20,gres/gpu=1
+NodeName=ng-dgx-m3-15 Gres=gpu:GB10:1 CfgTRES=cpu=20,mem=1M,billing=20,gres/gpu=1
+NodeName=ng-dgx-s-00 Gres=gpu:GB10:1 CfgTRES=cpu=20,mem=1M,billing=20,gres/gpu=1
+NodeName=ng-dgx-s-01 Gres=gpu:GB10:1 CfgTRES=cpu=20,mem=1M,billing=20,gres/gpu=1
+NodeName=ng-dgx-s-02 Gres=gpu:GB10:1 CfgTRES=cpu=20,mem=1M,billing=20,gres/gpu=1
+NodeName=ng-dgx-s-03 Gres=gpu:GB10:1 CfgTRES=cpu=20,mem=1M,billing=20,gres/gpu=1
+NodeName=ng-dgx-s-04 Gres=gpu:GB10:1 CfgTRES=cpu=20,mem=1M,billing=20,gres/gpu=1
+NodeName=ng-dgx-s-05 Gres=gpu:GB10:1 CfgTRES=cpu=20,mem=1M,billing=20,gres/gpu=1
+NodeName=ng-dgx-s-06 Gres=gpu:GB10:1 CfgTRES=cpu=20,mem=1M,billing=20,gres/gpu=1
+NodeName=ng-dgx-s-07 Gres=gpu:GB10:1 CfgTRES=cpu=20,mem=1M,billing=20,gres/gpu=1
+NodeName=qc-a100-00 Gres=gpu:A100-80GB:8(S:0-1) CfgTRES=cpu=256,mem=1M,billing=256,gres/gpu=8
+NodeName=qc-a100-01 Gres=gpu:A100-80GB:8(S:0-1) CfgTRES=cpu=256,mem=1M,billing=256,gres/gpu=8
+NodeName=qc-gh200-00 Gres=gpu:GH200-96GB:1 CfgTRES=cpu=72,mem=1M,billing=72,gres/gpu=1
+NodeName=qc-gh200-01 Gres=gpu:GH200-96GB:1 CfgTRES=cpu=72,mem=1M,billing=72,gres/gpu=1
+NodeName=qc-gh200-02 Gres=gpu:GH200-96GB:1 CfgTRES=cpu=72,mem=1M,billing=72,gres/gpu=1
+NodeName=qc-gh200-03 Gres=gpu:GH200-96GB:1 CfgTRES=cpu=72,mem=1M,billing=72,gres/gpu=1
+NodeName=qc-gh200-04 Gres=gpu:GH200-96GB:1 CfgTRES=cpu=72,mem=1M,billing=72,gres/gpu=1
+NodeName=qc-gh200-05 Gres=gpu:GH200-96GB:1 CfgTRES=cpu=72,mem=1M,billing=72,gres/gpu=1
+NodeName=qc-gh200-06 Gres=gpu:GH200-96GB:1 CfgTRES=cpu=72,mem=1M,billing=72,gres/gpu=1
+NodeName=qc-gh200-07 Gres=gpu:GH200-96GB:1 CfgTRES=cpu=72,mem=1M,billing=72,gres/gpu=1
+NodeName=qc-h100-00 Gres=gpu:H100-80GB:3(S:0-1) CfgTRES=cpu=256,mem=1547283M,billing=256,gres/gpu=3
+NodeName=qc-pro6000-00 Gres=gpu:PRO6000-96GB:2 CfgTRES=cpu=88,mem=515268M,billing=88,gres/gpu=2
+== partitions, limits
+
+PartitionName=fx700 AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=fx[00-30] State=UP TotalCPUs=1488 TotalNodes=31 SelectTypeParameters=NONE 
+PartitionName=a100 AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=a100-[0-1] State=UP TotalCPUs=512 TotalNodes=2 SelectTypeParameters=NONE 
+PartitionName=b300 AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=b300-00 State=UP TotalCPUs=256 TotalNodes=1 SelectTypeParameters=NONE 
+PartitionName=mi100 AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=mi100 State=UP TotalCPUs=256 TotalNodes=1 SelectTypeParameters=NONE 
+PartitionName=r340 AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=r340-part MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=r340-04 State=UP TotalCPUs=8 TotalNodes=1 SelectTypeParameters=NONE 
+PartitionName=genoa AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=genoa[00-15] State=UP TotalCPUs=3072 TotalNodes=16 SelectTypeParameters=NONE 
+PartitionName=genoa-m AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=genoa-m State=UP TotalCPUs=384 TotalNodes=1 SelectTypeParameters=NONE 
+PartitionName=ai-h100l AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=ai-h100l-[00-01] State=UP TotalCPUs=32 TotalNodes=2 SelectTypeParameters=NONE 
+PartitionName=ai-h100l-pu AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=00:30:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=ai-h100l-[00-01] State=UP TotalCPUs=32 TotalNodes=2 SelectTypeParameters=NONE 
+PartitionName=ai-h200-brc-pu AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=01:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=ai-h200-brc-00 State=UP TotalCPUs=256 TotalNodes=1 SelectTypeParameters=NONE 
+PartitionName=ai-l40s AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=ai-l40s-[00-01] State=UP TotalCPUs=256 TotalNodes=2 SelectTypeParameters=NONE 
+PartitionName=qc-a100 AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=qc-a100-[00-01] State=UP TotalCPUs=512 TotalNodes=2 SelectTypeParameters=NONE 
+PartitionName=qc-h100 AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=qc-h100-00 State=UP TotalCPUs=256 TotalNodes=1 SelectTypeParameters=NONE 
+PartitionName=qc-gh200 AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=qc-gh200-[00-07] State=UP TotalCPUs=576 TotalNodes=8 SelectTypeParameters=NONE 
+PartitionName=qc-mi210 AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=qc-mi210-[00-01] State=UP TotalCPUs=256 TotalNodes=2 SelectTypeParameters=NONE 
+PartitionName=qc-mi250 AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=qc-mi250-[00-03] State=UP TotalCPUs=512 TotalNodes=4 SelectTypeParameters=NONE 
+PartitionName=qc-pvc AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=qc-pvc-[00-01] State=UP TotalCPUs=416 TotalNodes=2 SelectTypeParameters=NONE 
+PartitionName=qc-pro6000 AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=qc-pro6000-00 State=UP TotalCPUs=88 TotalNodes=1 SelectTypeParameters=NONE 
+PartitionName=fs-mi300a AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=fs-mi300a-00 State=UP TotalCPUs=192 TotalNodes=1 SelectTypeParameters=NONE 
+PartitionName=fs-mi300x AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=fs-mi300x-00 State=UP TotalCPUs=128 TotalNodes=1 SelectTypeParameters=NONE 
+PartitionName=fs-h100 AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=fs-h100-00 State=UP TotalCPUs=96 TotalNodes=1 SelectTypeParameters=NONE 
+PartitionName=ng-dgx-s AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=ng-dgx-s-[00-07] State=UP TotalCPUs=160 TotalNodes=8 SelectTypeParameters=NONE 
+PartitionName=ng-dgx-m0 AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=ng-dgx-m0-[08-09] State=UP TotalCPUs=40 TotalNodes=2 SelectTypeParameters=NONE 
+PartitionName=ng-dgx-m1 AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=ng-dgx-m1-[10-11] State=UP TotalCPUs=40 TotalNodes=2 SelectTypeParameters=NONE 
+PartitionName=ng-dgx-m2 AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=ng-dgx-m2-[12-13] State=UP TotalCPUs=40 TotalNodes=2 SelectTypeParameters=NONE 
+PartitionName=ng-dgx-m3 AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=ng-dgx-m3-[14-15] State=UP TotalCPUs=40 TotalNodes=2 SelectTypeParameters=NONE 
+PartitionName=ng-dgx-l AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=ng-dgx-l-[00-01] State=UP TotalCPUs=256 TotalNodes=2 SelectTypeParameters=NONE 
+PartitionName=next-pvc AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=next-pvc-00 State=UP TotalCPUs=40 TotalNodes=1 SelectTypeParameters=NONE 
+PartitionName=next-mi210 AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A MaxNodes=UNLIMITED MaxTime=1-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=next-mi210-[00-01] State=UP TotalCPUs=384 TotalNodes=2 SelectTypeParameters=NONE
+== associations of this account
+cloud-users||normal||
+== modules
+== networks of this node
+lo UNKNOWN
+eno1 UP
+ib0 UP
+mlx5_0
+== Qwen4 files here
+total 266658348
+drwxrwxr-x  9 satoshi.matsuoka satoshi.matsuoka         4096 Dec 29 01:04 .
+drwxr-xr-x 41 satoshi.matsuoka satoshi.matsuoka       135168 Dec 29 09:22 ..
+-rw-rw-r--  1 satoshi.matsuoka satoshi.matsuoka 112810987968 Dec 12 20:29 Qwen4-35B-A3B-BF16.gguf
+-rw-rw-r--  1 satoshi.matsuoka satoshi.matsuoka  32220446848 Dec 19 23:33 Qwen4-35B-A3B-IQ4_NL.gguf
+-rw-rw-r--  1 satoshi.matsuoka satoshi.matsuoka          112 Dec  8 22:31 Qwen4-35B-A3B-Q4_0.sha256
+-rw-rw-r--  1 satoshi.matsuoka satoshi.matsuoka  31954874496 Dec 12 20:45 Qwen4-35B-A3B-Q4_G64.gguf
+-rw-rw-r--  1 satoshi.matsuoka satoshi.matsuoka  36078192000 Dec 19 23:33 Qwen4-35B-A3B-Q4_K_M.gguf
+-rw-rw-r--  1 satoshi.matsuoka satoshi.matsuoka  59993231488 Dec 19 23:25 Qwen4-35B-A3B-Q8_0.gguf
+drwxrwxr-x  3 satoshi.matsuoka satoshi.matsuoka         4096 Dec 12 20:01 Qwen4-35B-A3B-hf-conv
+-rw-rw-r--  1 satoshi.matsuoka satoshi.matsuoka       125798 Dec 12 20:29 convert.log
+drwxrwxr-x  2 satoshi.matsuoka satoshi.matsuoka         4096 Dec 27 00:16 deepseek41
+drwxrwxr-x  2 satoshi.matsuoka satoshi.matsuoka         4096 Dec 20 17:29 drafters
+-rw-rw-r--  1 satoshi.matsuoka satoshi.matsuoka         4224 Dec 12 16:20 hf-download.log
+drwxrwxr-x  2 satoshi.matsuoka satoshi.matsuoka         4096 Dec 29 07:21 inkling2-mini
+drwxrwxr-x  2 satoshi.matsuoka satoshi.matsuoka         4096 Dec 20 02:48 kld
+drwxrwxr-x  2 satoshi.matsuoka satoshi.matsuoka         4096 Dec 26 14:50 muse-glimmer15
+drwxrwxr-x  3 satoshi.matsuoka satoshi.matsuoka         4096 Dec 28 20:49 nemochonk
+-rw-rw-r--  1 satoshi.matsuoka satoshi.matsuoka          415 Dec 12 19:46 unsloth-download.log
+31954874496 ~/models/Qwen4-35B-A3B-Q4_G64.gguf
+32220446848 ~/models/Qwen4-35B-A3B-IQ4_NL.gguf
+59993231488 ~/models/Qwen4-35B-A3B-Q8_0.gguf
+112810987968 ~/models/Qwen4-35B-A3B-BF16.gguf
+1087188640 ~/models/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_0.gguf
+1200983712 ~/models/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf
+36078192000 ~/models/Qwen4-35B-A3B-Q4_K_M.gguf
+10.129.64.102@o2ib:10.129.64.104@o2ib:10.129.64.103@o2ib:10.129.64.105@o2ib:/WORK0  207T   67T  138T  33% /hs/work0
+== done
+== done
