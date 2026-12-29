@@ -1,0 +1,62 @@
+== node fx08.cloud.r-ccs.riken.jp part dpB commit 863af43e7 gpF, gpG: several ubatches on their way through the cards at once
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx08-root xfs, free 330G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_23:42:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_20:54:34 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1432081 s ago)
+== stage: untimed load took 45 s
+   GGML_FA_PG=0: FA_BENCH D=128 H=32 Hkv=2 N=1 Nkv=33024 nth=48: 772.8 us per call
+   GGML_FA_PG=16384: FA_BENCH D=128 H=32 Hkv=2 N=1 Nkv=33024 nth=48: 500.6 us per call
+   GGML_FA_PG=0: FA_BENCH D=128 H=32 Hkv=2 N=1 Nkv=33024 nth=48: 768.3 us per call
+   GGML_FA_PG=16384: FA_BENCH D=128 H=32 Hkv=2 N=1 Nkv=33024 nth=48: 458.4 us per call
+   GGML_FA_PG=16384 GGML_FA_DEC3_PF=32: FA_BENCH D=128 H=32 Hkv=2 N=1 Nkv=33024 nth=48: 465.3 us per call
+   GGML_FA_PG=16384 GGML_FA_DEC3_PF=128: FA_BENCH D=128 H=32 Hkv=2 N=1 Nkv=33024 nth=48: 473.6 us per call
+   GGML_FA_PG=0: FA_BENCH D=128 H=32 Hkv=2 N=4 Nkv=33024 nth=48: 1103.4 us per call
+   GGML_FA_PG=16384: FA_BENCH D=128 H=32 Hkv=2 N=4 Nkv=33024 nth=48: 1319.4 us per call
+   GGML_FA_PG=0: FA_BENCH D=128 H=32 Hkv=2 N=4 Nkv=33024 nth=48: 1104.2 us per call
+   GGML_FA_PG=16384: FA_BENCH D=128 H=32 Hkv=2 N=4 Nkv=33024 nth=48: 1287.8 us per call
+   GGML_FA_PG=16384 GGML_FA_DEC3_PF=32: FA_BENCH D=128 H=32 Hkv=2 N=4 Nkv=33024 nth=48: 1287.0 us per call
+   GGML_FA_PG=16384 GGML_FA_DEC3_PF=128: FA_BENCH D=128 H=32 Hkv=2 N=4 Nkv=33024 nth=48: 1334.2 us per call
+   GGML_FA_PG=0: FA_BENCH D=128 H=32 Hkv=2 N=12 Nkv=33024 nth=48: 2987.3 us per call
+   GGML_FA_PG=16384: FA_BENCH D=128 H=32 Hkv=2 N=12 Nkv=33024 nth=48: 3724.7 us per call
+   GGML_FA_PG=0: FA_BENCH D=128 H=32 Hkv=2 N=12 Nkv=33024 nth=48: 2980.6 us per call
+   GGML_FA_PG=16384: FA_BENCH D=128 H=32 Hkv=2 N=12 Nkv=33024 nth=48: 3717.8 us per call
+   GGML_FA_PG=16384 GGML_FA_DEC3_PF=32: FA_BENCH D=128 H=32 Hkv=2 N=12 Nkv=33024 nth=48: 3722.5 us per call
+   GGML_FA_PG=16384 GGML_FA_DEC3_PF=128: FA_BENCH D=128 H=32 Hkv=2 N=12 Nkv=33024 nth=48: 3697.2 us per call
+   GGML_FA_PG=0: FA_BENCH D=128 H=32 Hkv=2 N=1 Nkv=131072 nth=48: 2842.0 us per call
+   GGML_FA_PG=16384: FA_BENCH D=128 H=32 Hkv=2 N=1 Nkv=131072 nth=48: 1524.3 us per call
+   GGML_FA_PG=0: FA_BENCH D=128 H=32 Hkv=2 N=1 Nkv=131072 nth=48: 2847.1 us per call
+   GGML_FA_PG=16384: FA_BENCH D=128 H=32 Hkv=2 N=1 Nkv=131072 nth=48: 1517.2 us per call
+   GGML_FA_PG=16384 GGML_FA_DEC3_PF=32: FA_BENCH D=128 H=32 Hkv=2 N=1 Nkv=131072 nth=48: 1501.2 us per call
+   GGML_FA_PG=16384 GGML_FA_DEC3_PF=128: FA_BENCH D=128 H=32 Hkv=2 N=1 Nkv=131072 nth=48: 1519.2 us per call
+   GGML_FA_PG=0: FA_BENCH D=128 H=32 Hkv=2 N=4 Nkv=131072 nth=48: 4175.9 us per call
+   GGML_FA_PG=16384: FA_BENCH D=128 H=32 Hkv=2 N=4 Nkv=131072 nth=48: 4186.4 us per call
+   GGML_FA_PG=0: FA_BENCH D=128 H=32 Hkv=2 N=4 Nkv=131072 nth=48: 4183.7 us per call
+   GGML_FA_PG=16384: FA_BENCH D=128 H=32 Hkv=2 N=4 Nkv=131072 nth=48: 4269.7 us per call
+   GGML_FA_PG=16384 GGML_FA_DEC3_PF=32: FA_BENCH D=128 H=32 Hkv=2 N=4 Nkv=131072 nth=48: 4257.3 us per call
+   GGML_FA_PG=16384 GGML_FA_DEC3_PF=128: FA_BENCH D=128 H=32 Hkv=2 N=4 Nkv=131072 nth=48: 4214.6 us per call
+   GGML_FA_PG=0: FA_BENCH D=128 H=32 Hkv=2 N=12 Nkv=131072 nth=48: 11254.7 us per call
+   GGML_FA_PG=16384: FA_BENCH D=128 H=32 Hkv=2 N=12 Nkv=131072 nth=48: 12533.1 us per call
+   GGML_FA_PG=0: FA_BENCH D=128 H=32 Hkv=2 N=12 Nkv=131072 nth=48: 11233.1 us per call
+   GGML_FA_PG=16384: FA_BENCH D=128 H=32 Hkv=2 N=12 Nkv=131072 nth=48: 12248.5 us per call
+   GGML_FA_PG=16384 GGML_FA_DEC3_PF=32: FA_BENCH D=128 H=32 Hkv=2 N=12 Nkv=131072 nth=48: 12447.0 us per call
+   GGML_FA_PG=16384 GGML_FA_DEC3_PF=128: FA_BENCH D=128 H=32 Hkv=2 N=12 Nkv=131072 nth=48: 12280.8 us per call
+   GGML_FA_PG=0: FA_BENCH D=128 H=32 Hkv=2 N=1 Nkv=245760 nth=48: 5309.9 us per call
+   GGML_FA_PG=16384: FA_BENCH D=128 H=32 Hkv=2 N=1 Nkv=245760 nth=48: 2704.7 us per call
+   GGML_FA_PG=0: FA_BENCH D=128 H=32 Hkv=2 N=1 Nkv=245760 nth=48: 5314.2 us per call
+   GGML_FA_PG=16384: FA_BENCH D=128 H=32 Hkv=2 N=1 Nkv=245760 nth=48: 2702.3 us per call
+   GGML_FA_PG=16384 GGML_FA_DEC3_PF=32: FA_BENCH D=128 H=32 Hkv=2 N=1 Nkv=245760 nth=48: 2711.4 us per call
+   GGML_FA_PG=16384 GGML_FA_DEC3_PF=128: FA_BENCH D=128 H=32 Hkv=2 N=1 Nkv=245760 nth=48: 2718.2 us per call
+   GGML_FA_PG=0: FA_BENCH D=128 H=32 Hkv=2 N=4 Nkv=245760 nth=48: 7427.6 us per call
+   GGML_FA_PG=16384: FA_BENCH D=128 H=32 Hkv=2 N=4 Nkv=245760 nth=48: 7575.4 us per call
+   GGML_FA_PG=0: FA_BENCH D=128 H=32 Hkv=2 N=4 Nkv=245760 nth=48: 7394.9 us per call
+   GGML_FA_PG=16384: FA_BENCH D=128 H=32 Hkv=2 N=4 Nkv=245760 nth=48: 7579.1 us per call
+   GGML_FA_PG=16384 GGML_FA_DEC3_PF=32: FA_BENCH D=128 H=32 Hkv=2 N=4 Nkv=245760 nth=48: 7564.4 us per call
+   GGML_FA_PG=16384 GGML_FA_DEC3_PF=128: FA_BENCH D=128 H=32 Hkv=2 N=4 Nkv=245760 nth=48: 7620.4 us per call
+   GGML_FA_PG=0: FA_BENCH D=128 H=32 Hkv=2 N=12 Nkv=245760 nth=48: 21533.7 us per call
+   GGML_FA_PG=16384: FA_BENCH D=128 H=32 Hkv=2 N=12 Nkv=245760 nth=48: 22442.3 us per call
+   GGML_FA_PG=0: FA_BENCH D=128 H=32 Hkv=2 N=12 Nkv=245760 nth=48: 21556.3 us per call
+   GGML_FA_PG=16384: FA_BENCH D=128 H=32 Hkv=2 N=12 Nkv=245760 nth=48: 22395.7 us per call
+   GGML_FA_PG=16384 GGML_FA_DEC3_PF=32: FA_BENCH D=128 H=32 Hkv=2 N=12 Nkv=245760 nth=48: 22386.2 us per call
+   GGML_FA_PG=16384 GGML_FA_DEC3_PF=128: FA_BENCH D=128 H=32 Hkv=2 N=12 Nkv=245760 nth=48: 22418.2 us per call
+== done
