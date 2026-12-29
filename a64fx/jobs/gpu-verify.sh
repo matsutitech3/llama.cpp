@@ -48,6 +48,11 @@ gpX)   # Qwen4: the A64FX's weights on the card. Converts the file once (23 GB, 
   D=/tmp/$USER-gpx-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md 2>/dev/null | head -c 400000 > $D/t.txt; head -c 60000 $D/t.txt > $D/s.txt
   for m in $QNL $Q41; do n=$(basename $m .gguf); echo "== $n"; bn $n $m -p 512 -n 32 -r 1; bn $n $m -p 2048,8192,32768 -n 0 -r 2 -b 2048 -ub 2048; bn $n $m -p 131072 -n 0 -r 1 -b 2048 -ub 2048
     for a in "s.txt -c 512 --chunks 2" "t.txt -c 512 --chunks 40" "t.txt -c 4096 --chunks 8"; do echo "   $n, $a: $(timeout -s KILL 900 $B/bin/llama-perplexity -m $m -f $D/$a -ngl 99 -fa on -b 2048 -ub 512 2>&1 | grep -aoE "PPL = .*" | head -n 1)"; done; done; rm -rf $D ;;
+gpM)   # Muse Glimmer 1.5 30B (dense): the A64FX's G64 weights as Q4_1 on one card: speed by length and batch, perplexity                                               ~25 min
+  build || exit 1; G=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; O=${G%.gguf}-in-Q4_1.gguf
+  if [ ! -s $O ]; then [ -x $B/g64-to-q41 ] || g++ -O2 -std=c++17 -Iggml/include a64fx/tools/g64-to-q41.cpp $B/ggml/src/libggml-base.a -fopenmp -lpthread -ldl -lm $([ -e /usr/include/infiniband/verbs.h ] && echo -libverbs) -o $B/g64-to-q41 2>&1 | grep -E "error|undefined" | head -n 5; t0=$SECONDS; $B/g64-to-q41 $G $O | sed "s|$HOME/||" || exit 1; echo "   converted in $((SECONDS - t0)) s"; fi
+  bn Muse $O -p 512 -n 32 -r 1; for u in 1024 2048 4096; do bn Muse $O -p 8192 -n 0 -r 2 -b $u -ub $u; done; bn Muse $O -p 2048,32768 -n 0 -r 1 -b 2048 -ub 2048; bn Muse $O -p 131072 -n 0 -r 1 -b 2048 -ub 2048
+  D=/tmp/$USER-gpm-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md 2>/dev/null | head -c 60000 > $D/s.txt; echo "   perplexity, 2 x 512 (A64FX: 7.09 - 7.11): $(timeout -s KILL 900 $B/bin/llama-perplexity -m $O -f $D/s.txt -ngl 99 -fa on -c 512 -b 2048 -ub 512 --chunks 2 2>&1 | grep -aoE "PPL = .*" | head -n 1)"; rm -rf $D ;;
 gpS)
   build || exit 1; T=a64fx/tools; R=$HOME/gpl-rdv/${RDV:-x}; umask 077; mkdir -p $R; L=/tmp/$USER-pd-$$; mkdir -p $L
   head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $R/key; hostname -I | tr ' ' '\n' | grep -F . | paste -sd, > $R/gpu.ips; export PD_KEY=$(cat $R/key) CHAT_KW='{ "enable_thinking": false }'; touch $R/gpu

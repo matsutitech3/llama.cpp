@@ -2817,6 +2817,12 @@ dpE)
   for v in GGML_FA_BIAS_PG=0 GGML_SDOT_FA_BIAS=0 GGML_SDOT_FA_SMALL=0 GGML_SDOT_NV=0 GGML_SDOT_NV_PANEL=0 GGML_SDOT_Q8_MOE=0 GGML_F32GEMM=0 GGML_F32GEMM_SK=0 LLAMA_INK_ONE=0 LLAMA_INK_PACK=0 GGML_SSM_CONV_SVE=0 GGML_SDOT_Q4=0; do pl $I 2 512 $v; done
   pl $I 2 2048 GGML_FA_BIAS_PG=0; pl $I 2 2048 GGML_FA_BIAS_PG=64; pl $I 1 2048 X=1
   for u in 512 8 2 1; do pl $QN $u 512 X=1; done; pl $QN 1 512 GGML_SDOT_NL=0; rm -rf $D ;;
+dpH)
+  # Where the time of Inkling's decode attention goes: keys in L2 (1 thread), one memory group (12), all; blocks asked for ahead                                                            ~8 min
+  O=/tmp/dph-$$; mkdir -p $O; clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/test-rba.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $( [ -e /usr/lib64/libibverbs.so ] && echo -libverbs ) -o $O/rba || exit 1
+  export OMP_PROC_BIND=close OMP_PLACES=cores GGML_FA_PROF=1 GGML_FA_BIAS_PG=64
+  t() { local n=$1 th=$2; shift 2; echo "   $n keys, $th threads, $*: $(env "$@" OMP_NUM_THREADS=$th RBA_SHAPE=$n,$th timeout -s KILL 200 $O/rba 2>&1 | grep -E " ms|FA_PROF" | sed 's/.*window [0-9]*: //' | paste -sd' ' -)"; }
+  for v in GGML_FA_F16=0 GGML_FA_F16=1 "GGML_FA_BIAS_PF=0" "GGML_FA_BIAS_PF=1" "GGML_FA_BIAS_PF=4" "GGML_FA_BIAS_L1=1"; do t 128 1 $v; t 512 1 $v; t 16384 1 $v; t 65536 12 $v; t 245760 48 $v; done; rm -rf $O ;;
 dpG)
   # Where the time of the fp16 lane kernel goes (GGML_FA_PROF): keys in L2 (one thread, 256 keys again and again), in memory (one thread, one CMG, all), prefetch distances; memory speed of the same access         ~10 min
   O=/tmp/dpg-$$; mkdir -p $O; clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/test-fa.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $( [ -e /usr/lib64/libibverbs.so ] && echo -libverbs ) -o $O/fa || exit 1
