@@ -92,9 +92,9 @@ static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
         }
     }
     const double rel = std::sqrt(se / (sr + 1e-30));
-    printf("FA %s%sS=%d D=%d H=%d Hkv=%d N=%d Nkv=%d mask=%d nth=%d rel_rms=%.2e max_abs=%.3g %s\n", g_sink ? "sinks " : "", g_kv_same ? "K=V " : "", S, D, H, Hkv, N, Nkv, (int) masked, nth, rel, mx, rel < 2e-4 ? "OK" : "FAIL");
+    printf("FA %s%sS=%d D=%d H=%d Hkv=%d N=%d Nkv=%d mask=%d nth=%d rel_rms=%.2e max_abs=%.3g %s\n", g_sink ? "sinks " : "", g_kv_same ? "K=V " : "", S, D, H, Hkv, N, Nkv, (int) masked, nth, rel, mx, rel < (getenv("GGML_FA_F16") ? 5e-3 : 2e-4) ? "OK" : "FAIL");
     ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be);
-    return rel < 2e-4 ? 0 : 1;
+    return rel < (getenv("GGML_FA_F16") ? 5e-3 : 2e-4) ? 0 : 1;
 }
 
 static int run_rms(int D, int R, int T, int nth) {
