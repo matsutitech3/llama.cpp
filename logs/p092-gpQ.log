@@ -1,0 +1,18 @@
+== node ai-l40s-01.cloud.r-ccs.riken.jp part gpQ commit ddfebeddc Attention with a few tokens behind long dense contexts: every thread's key list has memory
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+   state-send: built, verbs headers: -DPIPE_RDMA
+   GPU memory with the server up (-c 40960, 1 prompts at once): 21045 MiB
+   1 answering nodes, window 262144
+   QUALITY   2048 tokens, 4 texts x 96 | D alone     | nll 0.7898 | same most likely token 100.0% | KL 0.00000
+   QUALITY   2048 tokens, 4 texts x 96 | P alone     | nll 0.9949 | same most likely token  84.6% | KL 0.31346
+   QUALITY   2048 tokens, 4 texts x 96 | handed over | nll 0.9799 | same most likely token  88.0% | KL 0.18054
+   QUALITY   8192 tokens, 4 texts x 96 | D alone     | nll 0.7608 | same most likely token 100.0% | KL 0.00000
+   QUALITY   8192 tokens, 4 texts x 96 | P alone     | nll 1.0488 | same most likely token  81.8% | KL 0.45422
+   QUALITY   8192 tokens, 4 texts x 96 | handed over | nll 0.8037 | same most likely token  87.5% | KL 0.14982
+   QUALITY  32768 tokens, 4 texts x 96 | D alone     | nll 0.8837 | same most likely token 100.0% | KL 0.00000
+   QUALITY  32768 tokens, 4 texts x 96 | P alone     | nll 2.2463 | same most likely token  53.4% | KL 1.42722
+   QUALITY  32768 tokens, 4 texts x 96 | handed over | nll 0.9816 | same most likely token  88.8% | KL 0.11135
+   QUALITY all | D alone     | nll 0.8114 | same most likely token 100.0% | KL 0.00000
+   QUALITY all | P alone     | nll 1.4300 | same most likely token  73.3% | KL 0.73163
+   QUALITY all | handed over | nll 0.9217 | same most likely token  88.1% | KL 0.14724
+== done
