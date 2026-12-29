@@ -1,6 +1,7 @@
 #include "models.h"
 #include "inkling2-one.h"
 #include "../llama-memory-hybrid-iswa.h"
+#include "../../ggml/src/ggml-xgroup.h"
 
 void llama_model_inkling2::load_arch_hparams(llama_model_loader & ml) {
     ml.get_key(LLM_KV_ATTENTION_LAYERNORM_RMS_EPS, hparams.f_norm_rms_eps);
@@ -440,7 +441,12 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
                 Qcur, Kcur, Vcur, bias, sinks, 1.0f/sqrtf(n_embd_head), il);
 
         cur = ggml_mul(ctx0, cur, ggml_sigmoid(ctx0, build_lora_mm(layer.wqkv_gate, inputs[0])));
-        cur = convolve(build_lora_mm(layer.wo, cur), layer.attn_post_conv, nullptr, state, history, recr, 2*n_embd_k_gqa);
+        cur = build_lora_mm(layer.wo, cur);
+        if (model.gguf_kv.count("general.tp_size")) {   // tensor parallelism: this node has a share of the heads (a64fx/tools/tp-split.cpp)
+            GGML_ASSERT(atoi(model.gguf_kv.at("general.tp_size").c_str()) == ggml_xg_size() && atoi(model.gguf_kv.at("general.tp_rank").c_str()) == ggml_xg_rank() && "this file belongs to another node or group");
+            cur = ggml_xg_sum(ctx0, cur);
+        }
+        cur = convolve(cur, layer.attn_post_conv, nullptr, state, history, recr, 2*n_embd_k_gqa);
         cb(cur, "attn_out", il);
     }
 

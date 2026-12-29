@@ -15,24 +15,33 @@ int main(int argc, char ** argv) {
     const int E = atoi(argv[3]); ggml_context * c = nullptr; gguf_init_params ip = { true, &c }; gguf_context * in = gguf_init_from_file(argv[1], ip); if (!in || E < 2) return 1;
     const auto die = [&](const char * w) { printf("tp-split: %s\n", w); exit(1); };
     const std::string A = gguf_get_val_str(in, gguf_find_key(in, "general.architecture")); const auto key = [&](const char * k) { return A + "." + k; };
-    const auto u32 = [&](const std::string & k) { const int64_t i = gguf_find_key(in, k.c_str()); if (i < 0 || gguf_get_kv_type(in, i) != GGUF_TYPE_UINT32) die(k.c_str()); return (int64_t) gguf_get_val_u32(in, i); };
-    const int64_t H = u32(key("attention.head_count")), K = u32(key("attention.head_count_kv")), F = u32(key("feed_forward_length")), D = u32(key("attention.key_length"));
-    if (H % E || F % E || (K % E && E % K)) die("heads or rows do not divide"); const int64_t Kr = K >= E ? K / E : 1, Hr = H / E, Fr = F / E; if (Hr % Kr) die("query heads per key head");
-    printf("%s: %ld query heads, %ld key heads, ffn %ld -> %ld, %ld, %ld on each of %d nodes\n", A.c_str(), (long) H, (long) K, (long) F, (long) Hr, (long) Kr, (long) Fr, E);
+    // a value of layer il: one for all layers or an array
+    const auto u32 = [&](const std::string & k, int64_t il) { const int64_t i = gguf_find_key(in, k.c_str()); if (i < 0) die(k.c_str()); const gguf_type t = gguf_get_kv_type(in, i);
+        if (t == GGUF_TYPE_UINT32) return (int64_t) gguf_get_val_u32(in, i); const gguf_type a = t == GGUF_TYPE_ARRAY ? gguf_get_arr_type(in, i) : t; if ((a != GGUF_TYPE_UINT32 && a != GGUF_TYPE_INT32) || il >= (int64_t) gguf_get_arr_n(in, i)) die(k.c_str());
+        return (int64_t) ((const int32_t *) gguf_get_arr_data(in, i))[il]; };
+    const auto put = [&](gguf_context * out, const std::string & k, auto f) { const int64_t i = gguf_find_key(in, k.c_str()); if (gguf_get_kv_type(in, i) == GGUF_TYPE_UINT32) { gguf_set_val_u32(out, k.c_str(), (uint32_t) f(gguf_get_val_u32(in, i))); return; }
+        std::vector<int32_t> v((const int32_t *) gguf_get_arr_data(in, i), (const int32_t *) gguf_get_arr_data(in, i) + gguf_get_arr_n(in, i)); for (auto & x : v) x = (int32_t) f(x); gguf_set_arr_data(out, k.c_str(), gguf_get_arr_type(in, i), v.data(), v.size()); };
+    const bool ink = A.rfind("inkling2", 0) == 0;   // attention alone: the experts are small and stay whole on every node; one exchange a layer
+    const auto kv_share = [&](int64_t K) { return K >= E ? K / E : 1; };
+    printf("%s: %s cut over %d nodes\n", A.c_str(), ink ? "attention" : "attention, ffn and output head", E);
     const int64_t n = gguf_get_n_tensors(in); const size_t base = gguf_get_data_offset(in); FILE * f = fopen(argv[1], "rb"); if (!f) return 1;
     for (int r = 0; r < E; r++) {
         const std::string name = std::string(argv[2]) + "-tp" + std::to_string(r) + "of" + std::to_string(E) + ".gguf", tmp = name + ".part"; if (FILE * x = fopen(name.c_str(), "rb")) { fclose(x); printf("%s exists: not touched\n", name.c_str()); return 1; }
-        gguf_context * out = gguf_init_empty(); gguf_set_kv(out, in); gguf_set_val_u32(out, key("attention.head_count").c_str(), Hr); gguf_set_val_u32(out, key("attention.head_count_kv").c_str(), Kr); gguf_set_val_u32(out, key("feed_forward_length").c_str(), Fr);
-        gguf_set_val_u32(out, "general.tp_size", E); gguf_set_val_u32(out, "general.tp_rank", r); gguf_set_val_u32(out, "general.tp_head", 1);
-        ggml_init_params mp = { ggml_tensor_overhead() * (n + 8), nullptr, true }; ggml_context * oc = ggml_init(mp); struct cut { int64_t r0, r1, c0, c1; }; std::vector<cut> cs; const int64_t k0 = K >= E ? r * Kr : (int64_t) r * K / E;
+        gguf_context * out = gguf_init_empty(); gguf_set_kv(out, in); put(out, key("attention.head_count"), [&](int64_t v) { return v / E; }); put(out, key("attention.head_count_kv"), kv_share); if (!ink) put(out, key("feed_forward_length"), [&](int64_t v) { return v / E; });
+        gguf_set_val_u32(out, "general.tp_size", E); gguf_set_val_u32(out, "general.tp_rank", r); if (!ink) gguf_set_val_u32(out, "general.tp_head", 1);
+        ggml_init_params mp = { ggml_tensor_overhead() * (n + 8), nullptr, true }; ggml_context * oc = ggml_init(mp); struct cut { int64_t r0, r1, c0, c1; }; std::vector<cut> cs;
         for (int64_t i = 0; i < n; i++) {
-            const ggml_tensor * t = ggml_get_tensor(c, gguf_get_tensor_name(in, i)); const std::string s = t->name; cut q = { 0, t->ne[1], 0, t->ne[0] };
+            const ggml_tensor * t = ggml_get_tensor(c, gguf_get_tensor_name(in, i)); const std::string s = t->name; cut q = { 0, t->ne[1], 0, t->ne[0] }; int il = 0; const bool blk = sscanf(s.c_str(), "blk.%d.", &il) == 1;
+            const int64_t H = blk ? u32(key("attention.head_count"), il) : E, K = blk ? u32(key("attention.head_count_kv"), il) : E, F = blk && !ink ? u32(key("feed_forward_length"), il) : E, Hr = H / E, Kr = kv_share(K), Fr = F / E, k0 = K >= E ? r * Kr : (int64_t) r * K / E;
+            if (H % E || F % E || (K % E && E % K) || Hr % Kr) die("heads or rows do not divide"); int64_t D = 1; if (ends(s, ".attn_output.weight")) D = t->ne[0] / H; else if (ends(s, ".attn_q.weight") || ends(s, ".attn_gate.weight")) D = t->ne[1] / H;
             if (ends(s, ".attn_q.weight") || ends(s, ".attn_gate.weight")) { q.r0 = r * Hr * D; q.r1 = q.r0 + Hr * D; }
-            else if (ends(s, ".attn_k.weight") || ends(s, ".attn_v.weight")) { q.r0 = k0 * D; q.r1 = q.r0 + Kr * D; }
+            else if (ends(s, ".attn_k.weight") || ends(s, ".attn_v.weight") || ends(s, ".attn_k_conv.weight") || ends(s, ".attn_v_conv.weight") || ends(s, ".attn_k_conv_proj.weight") || ends(s, ".attn_v_conv_proj.weight")) { const int64_t w = t->ne[1] / K; q.r0 = k0 * w; q.r1 = q.r0 + Kr * w; }
+            else if (ends(s, ".attn_rel.weight") || ends(s, ".attn_rel_clip.weight") || ends(s, ".attn_q_clip.weight") || ends(s, ".attn_sink_proj.weight")) { const int64_t w = t->ne[1] / H; q.r0 = r * Hr * w; q.r1 = q.r0 + Hr * w; }
             else if (ends(s, ".ffn_gate.weight") || ends(s, ".ffn_up.weight")) { q.r0 = r * Fr; q.r1 = q.r0 + Fr; }
             else if (ends(s, ".attn_output.weight")) { q.c0 = r * Hr * D; q.c1 = q.c0 + Hr * D; }
             else if (ends(s, ".ffn_down.weight")) { q.c0 = r * Fr; q.c1 = q.c0 + Fr; }
-            else if (s == "output.weight") { const int64_t S = (t->ne[1] / E + 63) / 64 * 64; q.r0 = r * S; q.r1 = std::min(t->ne[1], q.r0 + S); if (q.r1 <= q.r0) die("too few tokens"); }   // logits: rows, gathered by ggml_xg_gather
+            else if (s == "output.weight" && !ink) { const int64_t S = (t->ne[1] / E + 63) / 64 * 64; q.r0 = r * S; q.r1 = std::min(t->ne[1], q.r0 + S); if (q.r1 <= q.r0) die("too few tokens"); }   // logits: rows, gathered by ggml_xg_gather
+            else if (ink) { }
             else if (s.find("_exps") != s.npos || ends(s, ".bias") || ends(s, ".attn_qkv.weight")) die(("no rule for " + s).c_str());
             if (q.r1 > t->ne[1] || q.c1 > t->ne[0] || q.c0 % ggml_blck_size(t->type) || q.c1 % ggml_blck_size(t->type)) die(("shape of " + s).c_str());
             int64_t ne[4] = { q.c1 - q.c0, q.r1 - q.r0, t->ne[2], t->ne[3] }; ggml_tensor * o = ggml_new_tensor(oc, t->type, ggml_n_dims(t), ne); ggml_set_name(o, t->name); gguf_add_tensor(out, o); cs.push_back(q);

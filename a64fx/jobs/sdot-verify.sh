@@ -3636,10 +3636,10 @@ PY
       bash -c "timeout -s KILL 400 $BENCH -p 0 -n 64 -r 5 -o jsonl 2>/dev/null | python3 -c 'import sys,re; print(*re.findall(r\"avg_ts.: ([0-9.]+)\", sys.stdin.read()))'" | tr '\n' ' ') tok/s"; done; done
     rm -rf $D
   fi ;;
-tq[A-H])
+tq[A-J])
   # Tensor parallelism, Muse Glimmer 1.5 30B: 1 node, then all nodes of the job on one token (each its own file, a64fx/tools/tp-split.cpp; two sums a layer by RDMA write). tqA, tqB: decode at 0 / 8k / 64k,
   # the cost of the sums and the log probability of a text against one node; tqC, tqD: decode behind 240k                                      tqA, tqB ~45 min, tqC, tqD ~60 min
-  N=$SLURM_NNODES; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"; G=$HOME/models/muse-glimmer15; W=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64; T=$W-tp; D=$HOME/dtp-$$; mkdir -p $D
+  N=$SLURM_NNODES; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"; G=$HOME/models/muse-glimmer15; W=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64; case $PART in tqI|tqJ) G=$HOME/models/inkling2-mini; W=$G/Inkling-2-Mini-NVFP4 ;; esac; D=$HOME/dtp-$$; mkdir -p $D
   clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/tp-split.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $( [ -e /usr/lib64/libibverbs.so ] && echo -libverbs ) -o $D/tps || exit 1
   ( flock 9; [ -s $W-h-tp$((N - 1))of$N.gguf ] || { t0=$SECONDS; $D/tps $W.gguf $W-h $N 2>&1 | sed "s|$HOME/||g;s/^/   /"; echo "   split in $((SECONDS - t0)) s"; } ) 9> $G/.tp$N.lock
   cat docs/*.md README.md 2>/dev/null | head -c 60000 > $D/p.txt; BB="${BENCH/-m $M/}"
@@ -3652,6 +3652,12 @@ R
   grp() { local n=$1 hs; shift; hs=$(echo $H | cut -d, -f1-$n); PORT=$(( ${PORT:-29800} + 8 )); if [ $n = 1 ]; then srun --overlap -N 1 -n 1 -c 48 -w $hs env TPN=1 TPW=$W GGML_SDOT_NUMA_MOVE=1 $D/run.sh "$@"; else
     srun --overlap -K -N $n --ntasks-per-node=1 -c 48 -w $hs -l env TPN=$n TPW=$W GGML_SDOT_NUMA_MOVE=1 GGML_XG_PROF=1 GGML_XG_HOSTS=$hs GGML_XG_PORT=$PORT $D/run.sh "$@"; fi; }
   tg() { grep -aE "\| +(pp|tg)[0-9]" | awk -F'|' '{print $(NF-2), $(NF-1)}' | sed -E 's/ +/ /g; s/ ± [0-9.]+//' | paste -sd';' -; }   # one line per node and test: long json lines are cut by srun -l
+  if [ $PART = tqI ]; then   # Inkling 2 Mini, the attention cut over the nodes: decode at 0 / 8k / 64k on 1, 2 and N nodes, log probability, profile                 ~45 min
+    [ -s $W-h-tp1of2.gguf ] || $D/tps $W.gguf $W-h 2 >/dev/null; for d in 0 8192 65536; do for n in 1 2 $N; do echo "   TP Inkling, $n node(s), $d tokens: $(grp $n timeout -s KILL 1500 $BB -m @MODEL@ -p 0 -n 128 -d $d -b 2048 -ub 512 -r 1 2>$D/e | tg)"; grep -E "XG_SUM|ASSERT|rror:" $D/e | sort | head -2 | cut -c1-200; done; done
+    for n in 1 $N; do echo "   TP log probability, $n node(s): $(grp $n timeout -s KILL 1500 $B/batch-nll @MODEL@ $D/p.txt 512 96 48 2>/dev/null | grep "NLL 1 per batch:" | sed 's/^[0-9]*: //' | sort -u | cut -c1-70 | paste -sd'|' -)"; done
+    for n in 1 $N; do echo "== profile, $n node(s)"; grp $n env GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 900 $BB -m @MODEL@ -p 0 -n 128 -d 8192 -ub 512 -r 1 2>&1 | sed 's/^0: *//' | grep -vE "^ *[1-9]: " | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c&&k<40;j++) if(L[j]!=""){print L[j]; k++}}' | cut -c1-150; done; rm -rf $D; exit 0; fi
+  if [ $PART = tqJ ]; then   # the same behind 240k on all nodes                                                                                              ~40 min
+    echo "   TP Inkling, $N nodes, 240000 tokens: $(grp $N timeout -s KILL 7000 $BB -m @MODEL@ -p 0 -n 128 -d 240000 -b 2048 -ub 512 -r 1 2>$D/e | tg)"; grep -E "XG_SUM|ASSERT|rror:" $D/e | sort | head -4 | cut -c1-200; rm -rf $D; exit 0; fi
   if [ $PART = tqH ]; then   # the output head cut over the nodes too: decode at 0 / 8k / 64k, log probability, profile at 8k                           ~35 min
     [ -s $W-h-tp1of2.gguf ] || $D/tps $W.gguf $W-h 2 >/dev/null; for r in 1 2; do for n in 2 $N; do for d in 0 8192 65536; do echo "   TP Muse, $n nodes, $d tokens, head cut: $(grp $n timeout -s KILL 1500 $BB -m @MODEL@ -p 0 -n 64 -d $d -b 2048 -ub 1024 -r 3 2>/dev/null | tg)"; done; done; done
     echo "   TP log probability, $N nodes: $(grp $N timeout -s KILL 1500 $B/batch-nll @MODEL@ $D/p.txt 512 96 48 2>/dev/null | grep "NLL 1 per batch:" | sed 's/^[0-9]*: //' | sort -u | cut -c1-70 | paste -sd'|' -)"
