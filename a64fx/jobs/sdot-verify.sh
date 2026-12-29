@@ -2777,6 +2777,8 @@ lw[A-Z])
     lwI) MM=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; LB="Inkling, 1 node"; BU=512 ;;
     lwQ) MM=$M; LB="Qwen4, 1 node"; BU=256; export CHAT_KW='{ "enable_thinking": false }' ;;
     lwM) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; LB="Muse, drafts, 1 node"; X="-md $G/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf --spec-type draft-dflash2 --spec-draft-n-max 11" ;;
+    lwF) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; LB="Muse, 1 node, fp16"; E="$E GGML_FA_F16=1" ;;
+    lwG) MM=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; LB="Inkling, 1 node, fp16"; BU=512; E="$E GGML_FA_F16=1" ;;
     lwP) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; LB="Muse, 1 node" ;;
     lwU) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; LB="Muse, drafts, 4 nodes"; E="$E PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=14,28,42 PIPE_TRACE=2 PIPE_DSPARK=$G/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf" ;;
     lwN) MM=$S/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; LB="Mistral, MTP, 4 nodes"; E="$E PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=11,22,33 PIPE_TRACE=2 PIPE_DSPARK=$S/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf" ;;
@@ -2800,14 +2802,19 @@ dpB)
   # The same for dense attention without a bias (Muse: 13 full layers, 32 heads on 2 key heads): units by page (GGML_FA_PG) against a slice of the keys per thread, 1 / 4 / 12 tokens; exactness first       ~10 min
   O=/tmp/dpb-$$; mkdir -p $O; clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/test-fa.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $( [ -e /usr/lib64/libibverbs.so ] && echo -libverbs ) -o $O/fa || exit 1
   export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores; FA_PAGES=1 timeout -s KILL 300 $O/fa | grep -v " OK" | tail -n 4
-  for n in 33024 131072 245760; do for N in 1 4 12; do for v in "GGML_FA_PG=0" "GGML_FA_PG=16384" "GGML_FA_PG=0" "GGML_FA_PG=16384" "GGML_FA_PG=16384 GGML_FA_DEC3_PF=32" "GGML_FA_PG=16384 GGML_FA_DEC3_PF=128"; do
+  export GGML_FA_PG_N=15; for n in 8448 33024 131072 245760; do for N in 1 2 4 12; do for v in "GGML_FA_PG=0" "GGML_FA_PG=16384" "GGML_FA_PG=0 GGML_FA_F16=1 GGML_FA_DEC3=1" "GGML_FA_PG=16384 GGML_FA_F16=1" "GGML_FA_PG=16384 GGML_FA_F16=1 GGML_FA_DEC3_PF=32" "GGML_FA_PG=16384 GGML_FA_F16=1 GGML_FA_DEC3_PF=128"; do
     echo "   $v: $(env $v FA_ROWS=1 FA_NO_CHECK=1 FA_BENCH_REPS=20 FA_BENCH_SHAPE=128,32,2,$N,$n,48 timeout -s KILL 200 $O/fa | grep BENCH)"; done; done; done; rm -rf $O ;;
+dpC)
+  # fp16 attention arithmetic of short passes (GGML_FA_F16) in the models: perplexity read 4 (Muse) or 2 (Inkling) tokens at a time, off and on                                                    ~40 min
+  cat README.md docs/*.md 2>/dev/null | head -c 200000 > /tmp/fq-$$.txt; export GGML_SDOT_NUMA_MOVE=1
+  for v in 0 1; do echo "== Muse GGML_FA_F16=$v: $(GGML_FA_F16=$v timeout -s KILL 1500 $B/bin/llama-perplexity -m $HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf $PIN -lm none -f /tmp/fq-$$.txt -c 4096 -b 512 -ub 4 --chunks 3 2>&1 | grep -E "Final estimate|\[1\]" | paste -sd' ' -)"
+    echo "== Inkling GGML_FA_F16=$v: $(GGML_FA_F16=$v GGML_FA_BIAS_PG=64 timeout -s KILL 1500 $B/bin/llama-perplexity -m $HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf $PIN -lm none -f /tmp/fq-$$.txt -c 2048 -b 512 -ub 2 --chunks 4 2>&1 | grep -E "Final estimate|\[1\]" | paste -sd' ' -)"; done; rm -f /tmp/fq-$$.txt ;;
 dpA)
   # Decode attention with a position bias behind long caches (Inkling 2: 8 of its layers, 8.9 ms each at 240k keys, 110 GB/s): units by page of the cache against one key head per thread, with memory asked for
   # 1 - 6 blocks ahead; the pages' nodes                                                                                                                                           ~10 min
   O=/tmp/dpa-$$; mkdir -p $O; clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/test-rba.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $( [ -e /usr/lib64/libibverbs.so ] && echo -libverbs ) -o $O/rba || exit 1
   export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores RBA_DEEP=1; grep -i "hugepage\|thp" /proc/meminfo | head -n 4; cat /sys/kernel/mm/transparent_hugepage/enabled; getconf PAGESIZE; ls -d /sys/devices/system/node/node*
-  for r in 1 2; do for v in GGML_FA_BIAS_PG=0 GGML_FA_BIAS_PF=2; do echo "== $v"; env $v timeout -s KILL 300 $O/rba; done; done; for v in 0 1 3 4 6; do echo "== $v blocks ahead"; GGML_FA_BIAS_PF=$v timeout -s KILL 300 $O/rba; done
+  for r in 1 2; do for v in GGML_FA_BIAS_PG=0 GGML_FA_BIAS_PF=2; do echo "== $v"; env $v timeout -s KILL 300 $O/rba; done; done; for v in "GGML_FA_BIAS_L1=0" "GGML_FA_BIAS_L1=1" "GGML_FA_BIAS_L1=0 GGML_FA_F16=1" "GGML_FA_BIAS_L1=1 GGML_FA_F16=1" "GGML_FA_BIAS_L1=1 GGML_FA_F16=1 GGML_FA_BIAS_PF=1" "GGML_FA_BIAS_L1=1 GGML_FA_F16=1 GGML_FA_BIAS_PF=3"; do echo "== $v"; env $v timeout -s KILL 300 $O/rba; done
   RBA_PAGES=1 timeout -s KILL 300 $O/rba | grep -i node; rm -rf $O ;;
 pdM)
   # The answering node with a window of 256k has 0.2 - 0.6 GB left (p076): where does the memory go, and which batch sizes, slots and server settings leave room? One node, buffers locked, ~1.5 min each   ~15 min

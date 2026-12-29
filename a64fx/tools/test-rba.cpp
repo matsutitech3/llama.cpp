@@ -37,7 +37,7 @@ static int run(int D, int H, int Hk, int N, int NK, int bins, int swa, bool sink
         printf("node of the pages: %zu %zu %zu %zu %zu %zu %zu %zu; on the node expected from their address: %zu of %zu\n", n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], own, all); }
 #endif
     double se = 0, sr = 0, mx = 0; for (size_t i = 0; i < r[0].size(); i++) { const double d = r[0][i] - r[1][i]; se += d * d; sr += (double) r[0][i] * r[0][i]; mx = std::max(mx, std::isnan(d) ? 1e9 : std::fabs(d)); }
-    const double rel = std::sqrt(se / (sr + 1e-30)); const bool bad = !bench && !(rel < 2e-5);
+    const double rel = std::sqrt(se / (sr + 1e-30)); const bool bad = !bench && !(rel < (getenv("GGML_FA_F16") ? 5e-3 : 2e-5));
     if (bench) printf("D %d heads %d / %d, %d queries, %d keys, window %d: %.2f ms\n", D, H, Hk, N, NK, swa, ms); else printf("D %d H %d/%d N %d NK %d bins %d window %d sinks %d nth %d: rel %.1e max %.1e %s\n", D, H, Hk, N, NK, bins, swa, sink, nth, rel, mx, bad ? "FAIL" : "OK");
     ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be); return bad;
 }
