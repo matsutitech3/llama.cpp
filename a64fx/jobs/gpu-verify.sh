@@ -9,6 +9,7 @@
 #   gpN@2 : hand-over of Mistral from two cards to a pipeline of four A64FX nodes (pgN@4), one state file per stage (LLAMA_STATE_CUTS), without and with the MTP head     ~40 min
 #   gpK : why Qwen4 on the L40S is less accurate than on the A64FX (p092 gpQ: nll 0.92 for handed-over states, 1.43 for its own answers, against 0.81): KL against this node's CPU, one graph switch
 #         off at a time; the backend's own op tests; the first tensors that differ                                                                               ~40 min
+#   gpF@2 / gpG@8 : the cards of Mistral / DeepSeek one after another (batch = ubatch, gpB / gpC) against several ubatches on their way at once (-b a multiple of -ub: llama.cpp's own pipeline)   ~20 / ~40 min
 set -u
 SRC=${SRC:-$HOME/llama-pipe}; cd "$SRC" || exit 1
 exec > "$HOME/sdot-verify-$SLURM_JOB_ID.log" 2>&1   # where the loop looks for a part's log
@@ -104,5 +105,9 @@ gpK)
   EV=("${ALL[@]}"); kl "every switch off, ub 512" -b 512 -ub 512; for e in "${ALL[@]}" LLAMA_LI_IND_MAX=0; do EV=($e); kl "$e" -b 512 -ub 512; done; EV=(X=1); kl "no flash attention" -b 512 -ub 512 -fa off; kl "experts on the CPU" -b 512 -ub 512 -cmoe
   echo "== first tensors that differ (2048 tokens)"; head -c 9000 $D/t.txt > $D/s.txt; for d in none CUDA0; do timeout -s KILL 900 $B/bin/llama-eval-callback -m $Q -f $D/s.txt -c 4096 -b 4096 -ub 4096 -fa on -n 1 $([ $d = none ] && echo "--device none" || echo "-ngl 99") > $D/e-$d 2>&1; done
   python3 a64fx/tools/evalcb-diff.py $D/e-none $D/e-CUDA0 | head -n 40; rm -rf $D ;;
+gpF|gpG)
+  build || exit 1; export BT=2700; NG=$(nvidia-smi -L | wc -l); if [ $PART = gpF ]; then MM=$HOME/models/nemochonk/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; LB="Mistral, $NG x L40S"; else MM=$(ls $HOME/models/deepseek41/*-00001-of-00008.gguf | head -n 1); LB="DeepSeek V4.1 Flash, $NG x L40S"; fi
+  echo "== $LB"; bn "$LB" $MM -p 2048 -n 8 -r 1 -b 2048 -ub 2048; for c in "8192 2048" "16384 2048" "16384 1024" "32768 4096"; do read b u <<< "$c"; bn "$LB, -b $b" $MM -p 32768 -n 0 -r 1 -b $b -ub $u; done; bn "$LB, -b 16384" $MM -p 131072 -n 0 -r 1 -b 16384 -ub 2048
+  timeout -s KILL 900 $B/bin/llama-completion -m $MM -ngl 99 -fa on -c 40960 -b 16384 -ub 2048 -n 4 -p "The" -no-cnv 2>&1 | grep -iE "pipeline parallel|n_copies|compute buffer|graph splits|graph nodes" | cut -c1-160 | head -n 16; nvidia-smi --query-gpu=memory.used --format=csv,noheader | paste -sd' ' ;;
 esac
 rm -f /tmp/gpv-$$.e; echo "== done"
