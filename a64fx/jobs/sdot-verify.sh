@@ -2778,7 +2778,7 @@ lw[A-Z])
     lwQ) MM=$M; LB="Qwen4, 1 node"; BU=256; export CHAT_KW='{ "enable_thinking": false }' ;;
     lwM) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; LB="Muse, drafts, 1 node"; X="-md $G/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf --spec-type draft-dflash2 --spec-draft-n-max 11" ;;
     lwF) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; LB="Muse, 1 node, lane kernel for every pass"; E="$E GGML_FA_DEC3=1" ;;
-    lwG) MM=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; LB="Inkling, 1 node, fp16"; BU=512; E="$E GGML_FA_F16=1" ;;
+    lwG) MM=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; LB="Inkling, 1 node, fp16"; BU=512 ;;
     lwJ) MM=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; LB="Inkling, drafts, 1 node"; BU=512; X="-md $HOME/models/inkling2-mini/dspark-Inkling-2-Mini-Q8_0.gguf --spec-type draft-dspark --spec-draft-n-max 7" ;;
     lwP) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; LB="Muse, 1 node" ;;
     lwU) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; LB="Muse, drafts, 4 nodes"; E="$E PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=14,28,42 PIPE_TRACE=2 PIPE_DSPARK=$G/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf" ;;
@@ -2822,7 +2822,7 @@ dpH)
   O=/tmp/dph-$$; mkdir -p $O; clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/test-rba.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $( [ -e /usr/lib64/libibverbs.so ] && echo -libverbs ) -o $O/rba || exit 1
   export OMP_PROC_BIND=close OMP_PLACES=cores GGML_FA_PROF=1 GGML_FA_BIAS_PG=64
   t() { local n=$1 th=$2; shift 2; echo "   $n keys, $th threads, $*: $(env "$@" OMP_NUM_THREADS=$th RBA_SHAPE=$n,$th timeout -s KILL 200 $O/rba 2>&1 | grep -E " ms|FA_PROF" | sed 's/.*window [0-9]*: //' | paste -sd' ' -)"; }
-  for v in GGML_FA_F16=0 GGML_FA_F16=1 "GGML_FA_BIAS_PF=0" "GGML_FA_BIAS_PF=1" "GGML_FA_BIAS_PF=4" "GGML_FA_BIAS_L1=1"; do t 128 1 $v; t 512 1 $v; t 16384 1 $v; t 65536 12 $v; t 245760 48 $v; done; rm -rf $O ;;
+  for v in "GGML_FA_BIAS_32=0" "GGML_FA_BIAS_PF=1" "GGML_FA_BIAS_PF=2" "GGML_FA_BIAS_PF=3" "GGML_FA_BIAS_PF=1 GGML_FA_BIAS_L1=1"; do t 128 1 $v; t 512 1 $v; t 16384 1 $v; t 65536 12 $v; t 245760 48 $v; done; rm -rf $O ;;
 dpG)
   # Where the time of the fp16 lane kernel goes (GGML_FA_PROF): keys in L2 (one thread, 256 keys again and again), in memory (one thread, one CMG, all), prefetch distances; memory speed of the same access         ~10 min
   O=/tmp/dpg-$$; mkdir -p $O; clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/test-fa.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $( [ -e /usr/lib64/libibverbs.so ] && echo -libverbs ) -o $O/fa || exit 1

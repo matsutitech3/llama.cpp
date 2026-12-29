@@ -483,6 +483,12 @@ namespace fa_prof { static const bool on = getenv("GGML_FA_PROF") && atoi(getenv
 static inline uint64_t now() { uint64_t x; __asm__ volatile("isb; mrs %0, cntvct_el0" : "=r"(x)); return x; }
 static const int reg = [] { if (on) atexit([] { uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f)); const char * nm[] = { "prefetch", "zip K", "zip V", "K x Q", "softmax", "P x V" }; const double k = 1e9 / f / std::max<uint64_t>(1, keys.load()); double a = 0;
     fprintf(stderr, "FA_PROF ns per key and thread:"); for (int i = 0; i < 6; i++) { fprintf(stderr, " %s %.1f,", nm[i], t[i].load() * k); a += t[i].load() * k; } fprintf(stderr, " all %.1f\n", a); }); return 0; }(); }
+// e^x of 32 fp16 values <= 0 with FEXPA (a table of 2^(i / 32) in the core); 0 below e^-9.7, the smallest normal fp16
+static inline v_f16 expneg16(v_f16 x) {
+    const svbool_t p = svptrue_b16(); const v_f16 z = svmla_n_f16_x(p, svdup_n_f16(47.0f), x, 1.4426950f), t = svsub_n_f16_x(p, z, 47.0f);   // 47 = 32 + bias: the low 10 bits of z are (exponent, i)
+    const v_f16 e = svmls_n_f16_x(p, svmls_n_f16_x(p, x, t, 0.69335938f), t, -0.00021219444f), s = svexpa_f16(svreinterpret_u16_f16(z));
+    return svsel_f16(svcmpgt_n_f16(p, x, -9.7f), svmla_f16_x(p, s, s, e), svdup_n_f16(0.0f));
+}
 static bool fa_f16() { static const bool v = !(getenv("GGML_FA_F16") && atoi(getenv("GGML_FA_F16")) == 0); return v; }   // on: perplexity of Muse and Inkling 2 the same (s024, s026)
 // ---------------------------------------------------------------- prefill attention with an indexed position bias (Inkling 2: score += bias[query][head][bin(query, key)], sinks)
 // q191: 764 ms per call of 1024 queries, 2048 keys, 24 heads on 8 key heads: the generic tiles gather the bias and pack K by scalar code, again for every head and query tile.
@@ -700,6 +706,46 @@ template <int G> static void dec_rows(const ggml_tensor * dst, int64_t hk, int64
     for (; d < DV; d += 16) dec_pv<G, 1>(S, vb + 2 * d, v->nb[1], kn, DV, O + r0 * DV + d);
     lap(5);
 }
+// up to 32 keys at once in fp16 (GGML_FA_BIAS_32): tiles of 8 keys x G rows, one maximum and one sum per 32 keys, FEXPA; where all 32 keys lie in one distance bin (far keys do) the bias is one value, no gather.
+// dpH: of 92 ns per key and head 34 went to the bias / softmax step on 16 keys, 28 to K, 21 to V, with the keys in L1 as well
+template <int G> static __attribute__((noinline)) void dec_rows32(const ggml_tensor * dst, int64_t hk, int64_t j0, int kn, int r0, int HG, float * O, float * M, float * L, const float16_t * Q16, uint64_t * T) {
+    uint64_t t0 = T ? fa_prof::now() : 0; const auto lap = [&](int i) { if (T) { const uint64_t x = fa_prof::now(); T[i] += x - t0; t0 = x; } };
+    const ggml_tensor * k = dst->src[1], * v = dst->src[2], * m = dst->src[3], * bi = dst->src[6], * ix = dst->src[7]; const int64_t DK = k->ne[0], DV = v->ne[0];
+    const svbool_t p = svptrue_b32(), ph = svptrue_b16(), pa = svwhilelt_b32_s32(0, kn), pb = svwhilelt_b32_s32(16, kn); const v_f32 ninf = svdup_n_f32(-INFINITY);
+    const char * kb = (const char *) k->data + j0 * k->nb[1] + hk * k->nb[2]; const float16_t * q0 = Q16 + r0 * DK; v_f16 h[G][4];
+    UNR for (int g = 0; g < G; g++) UNR for (int i = 0; i < 4; i++) h[g][i] = svdup_n_f16(0.0f);
+    for (int k8 = 0; k8 * 8 < kn; k8++) {
+        v_f16 a[G][8]; const float16_t * kr[8]; UNR for (int j = 0; j < 8; j++) kr[j] = (const float16_t *) (kb + (size_t) std::min(8 * k8 + j, kn - 1) * k->nb[1]);
+        UNR for (int g = 0; g < G; g++) UNR for (int j = 0; j < 8; j++) a[g][j] = svdup_n_f16(0.0f);
+        for (int64_t d = 0; d < DK; d += 32) { v_f16 q[G]; UNR for (int g = 0; g < G; g++) q[g] = svld1_f16(ph, q0 + g * DK + d); UNR for (int j = 0; j < 8; j++) { const v_f16 x = svld1_f16(ph, kr[j] + d); UNR for (int g = 0; g < G; g++) a[g][j] = svmla_f16_x(ph, a[g][j], q[g], x); } }
+        UNR for (int g = 0; g < G; g++) h[g][k8] = pair16(pair16(pair16(a[g][0], a[g][1]), pair16(a[g][2], a[g][3])), pair16(pair16(a[g][4], a[g][5]), pair16(a[g][6], a[g][7])));
+    }
+    lap(3);
+    alignas(256) float16_t P[G][32]; float F[G]; int tl = -1; v_f32 ma = ninf, mb = ninf; v_s32 ba = svdup_n_s32(0), bb = ba; bool one = false;
+    for (int g = 0; g < G; g++) {
+        const int r = r0 + g, t = r / HG; const float * bt = (const float *) ((const char *) bi->data + t * bi->nb[2] + (hk * HG + r % HG) * bi->nb[1]);
+        if (t != tl) { tl = t; const int32_t * b = (const int32_t *) ((const char *) ix->data + t * ix->nb[1]) + j0; const uint16_t * mr = (const uint16_t *) ((const char *) m->data + t * m->nb[1]) + j0;
+            ba = svld1_s32(pa, b); bb = svld1_s32(pb, b + 16); one = !svptest_any(pa, svcmpne_n_s32(pa, ba, b[0])) && !svptest_any(pb, svcmpne_n_s32(pb, bb, b[0]));
+            ma = svcvt_f32_f16_x(p, svreinterpret_f16_u32(svld1uh_u32(pa, mr))); mb = svcvt_f32_f16_x(p, svreinterpret_f16_u32(svld1uh_u32(pb, mr + 16))); }
+        const v_f16 y0 = pair16(h[g][0], h[g][1]), y1 = pair16(h[g][2], h[g][3]); v_f32 s0 = svadd_f32_x(p, svadd_f32_x(p, even16(y0), odd16(y0)), ma), s1 = svadd_f32_x(p, svadd_f32_x(p, even16(y1), odd16(y1)), mb);
+        if (one) { const v_f32 x = svdup_n_f32(bt[((const int32_t *) ((const char *) ix->data + t * ix->nb[1]))[j0]]); s0 = svadd_f32_x(p, s0, x); s1 = svadd_f32_x(p, s1, x); }
+        else { s0 = svadd_f32_x(p, s0, svld1_gather_s32index_f32(pa, bt, ba)); s1 = svadd_f32_x(p, s1, svld1_gather_s32index_f32(pb, bt, bb)); }
+        s0 = svsel_f32(pa, s0, ninf); s1 = svsel_f32(pb, s1, ninf); const float mx = svmaxv_f32(p, svmax_f32_x(p, s0, s1));
+        if (mx == -INFINITY) { F[g] = 0.0f; svst1_f16(ph, P[g], svdup_n_f16(0.0f)); continue; }
+        if (mx > M[r]) { const float f = M[r] == -INFINITY ? 0.0f : expf(M[r] - mx); for (int64_t d = 0; d < DV; d += 16) svst1_f32(p, O + r * DV + d, svmul_n_f32_x(p, svld1_f32(p, O + r * DV + d), f)); L[r] *= f; M[r] = mx; F[g] = 1.0f; }
+        else F[g] = expf(mx - M[r]);
+        const v_f16 e = expneg16(svuzp1_f16(svcvt_f16_f32_x(p, svsub_n_f32_x(p, s0, mx)), svcvt_f16_f32_x(p, svsub_n_f32_x(p, s1, mx)))); svst1_f16(ph, P[g], e); L[r] += F[g] * svaddv_f32(p, svadd_f32_x(p, even16(e), odd16(e)));
+    }
+    lap(4);
+    const char * vb = (const char *) v->data + j0 * v->nb[1] + hk * v->nb[2];
+    for (int64_t d0 = 0; d0 < DV; d0 += 128) {
+        v_f16 o[G][4]; UNR for (int g = 0; g < G; g++) UNR for (int c = 0; c < 4; c++) o[g][c] = svdup_n_f16(0.0f);
+        for (int j = 0; j < kn; j++) { const float16_t * vr = (const float16_t *) (vb + (size_t) j * v->nb[1]) + d0; v_f16 w[G]; UNR for (int g = 0; g < G; g++) w[g] = svdup_n_f16(P[g][j]);
+            UNR for (int c = 0; c < 4; c++) { const v_f16 x = svld1_f16(ph, vr + 32 * c); UNR for (int g = 0; g < G; g++) o[g][c] = svmla_f16_x(ph, o[g][c], x, w[g]); } }
+        UNR for (int g = 0; g < G; g++) UNR for (int c = 0; c < 4; c++) { const v_f32 e = even16(o[g][c]), d = odd16(o[g][c]); float * y = O + (r0 + g) * DV + d0 + 32 * c; svst1_f32(p, y, svmla_n_f32_x(p, svld1_f32(p, y), svzip1_f32(e, d), F[g])); svst1_f32(p, y + 16, svmla_n_f32_x(p, svld1_f32(p, y + 16), svzip2_f32(e, d), F[g])); }
+    }
+    lap(5);
+}
 static void compute_pg(const ggml_compute_params * params, ggml_tensor * dst, int64_t lo, int64_t hi) {
     const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * sk = dst->src[4];
     const int ith = params->ith, nth = params->nth; const int64_t Hk = k->ne[2], HG = q->ne[2] / Hk, N = q->ne[1], DK = k->ne[0], DV = v->ne[0]; const int R = (int) (HG * N), W = (int) Hk * R;
@@ -715,25 +761,27 @@ static void compute_pg(const ggml_compute_params * params, ggml_tensor * dst, in
     if (Qh16) for (int64_t i = 0; i < W * DK; i++) Qh16[i] = (float16_t) Q[i];
     std::optional<fz16> fz; if (Qh16) fz.emplace();
     const char * kb = (const char *) k->data, * vb = (const char *) v->data; const size_t nk = k->nb[1], nv = v->nb[1]; static const size_t PG = (size_t) sysconf(_SC_PAGESIZE) >= 65536 ? (size_t) sysconf(_SC_PAGESIZE) : 65536;
-    static const int ahead = getenv("GGML_FA_BIAS_PF") ? std::max(0, atoi(getenv("GGML_FA_BIAS_PF"))) : 2;
+    static const int ahead = getenv("GGML_FA_BIAS_PF") ? std::min(7, std::max(0, atoi(getenv("GGML_FA_BIAS_PF")))) : 1;
     const int64_t p0 = (int64_t) (((uintptr_t) kb + lo * nk) / PG), p1 = (int64_t) (((uintptr_t) kb + (hi - 1) * nk) / PG) + 1; const int nn = nth % 4 == 0 && nth >= 16 ? 4 : 1, per = nth / nn;
     // the thread's pages: node (page mod 4) of the interleaved cache, there one of its threads after the other
     const auto next = [&](int64_t a) { while (a < p1 && !((int) (a % nn) == ith / per && (int) (a / nn % per) == ith % per)) a++; return a; };
     const auto first = [&](int64_t a) { const uintptr_t x = (uintptr_t) a * PG, b = (uintptr_t) kb; const int64_t j = x <= b ? 0 : (int64_t) ((x - b + nk - 1) / nk); return std::max(lo, std::min(hi, j)); };   // of the rows that begin in page a
+    static const bool b32 = !(getenv("GGML_FA_BIAS_32") && atoi(getenv("GGML_FA_BIAS_32")) == 0); const bool big = b32 && Qh16 && DV % 128 == 0; const int BK = big ? 32 : 16;
     int64_t blk[8]; int nb = 0; int64_t pg = next(p0), at = pg < p1 ? first(pg) : hi, end = pg < p1 ? first(pg + 1) : hi;   // the next blocks of up to 16 keys: a small queue, so that memory can be asked for early
-    const auto fill = [&](void) { while (nb <= ahead) { while (at >= end) { if (pg >= p1) return; pg = next(pg + 1); if (pg >= p1) return; at = first(pg); end = first(pg + 1); } const int kn = (int) std::min<int64_t>(16, end - at); blk[nb++] = at * 32 + kn; at += kn; } };
+    const auto fill = [&](void) { while (nb <= ahead) { while (at >= end) { if (pg >= p1) return; pg = next(pg + 1); if (pg >= p1) return; at = first(pg); end = first(pg + 1); } const int kn = (int) std::min<int64_t>(BK, end - at); blk[nb++] = at * 64 + kn; at += kn; } };
     uint64_t tt[6] = {}, * T = fa_prof::on ? tt : nullptr, nkeys = 0;
     for (fill(); nb; ) {
-        const int64_t j = blk[0] / 32; const int kn = (int) (blk[0] % 32); for (int i = 1; i < nb; i++) blk[i - 1] = blk[i]; nb--; fill(); nkeys += kn * Hk;
+        const int64_t j = blk[0] / 64; const int kn = (int) (blk[0] % 64); for (int i = 1; i < nb; i++) blk[i - 1] = blk[i]; nb--; fill(); nkeys += kn * Hk;
         for (int64_t hk = 0; hk < Hk; hk++) {
             const uint64_t t1 = T ? fa_prof::now() : 0;
-            if (nb >= ahead && ahead) { const int64_t f = blk[ahead - 1] / 32; const int fn = (int) (blk[ahead - 1] % 32); for (int x = 0; x < fn; x++) { for (int64_t o = 0; o < 2 * DK; o += 256) __builtin_prefetch(kb + (f + x) * nk + hk * k->nb[2] + o, 0, 2);
+            if (nb >= ahead && ahead) { const int64_t f = blk[ahead - 1] / 64; const int fn = (int) (blk[ahead - 1] % 64); for (int x = 0; x < fn; x++) { for (int64_t o = 0; o < 2 * DK; o += 256) __builtin_prefetch(kb + (f + x) * nk + hk * k->nb[2] + o, 0, 2);
                 for (int64_t o = 0; o < 2 * DV; o += 256) __builtin_prefetch(vb + (f + x) * nv + hk * v->nb[2] + o, 0, 2); } }
-            if (l1) { const bool last = hk + 1 == Hk; const int64_t f = last ? (nb ? blk[0] / 32 : j) : j, h = last ? 0 : hk + 1;   // the next rows from L2 to L1
+            if (l1) { const bool last = hk + 1 == Hk; const int64_t f = last ? (nb ? blk[0] / 64 : j) : j, h = last ? 0 : hk + 1;   // the next rows from L2 to L1
                 for (int x = 0; x < 16; x++) { for (int64_t o = 0; o < 2 * DK; o += 256) __builtin_prefetch(kb + (f + x) * nk + h * k->nb[2] + o, 0, 3); for (int64_t o = 0; o < 2 * DV; o += 256) __builtin_prefetch(vb + (f + x) * nv + h * v->nb[2] + o, 0, 3); } }
             if (T) T[0] += fa_prof::now() - t1;
             float * Oh = O + hk * R * DV, * Mh = M + hk * R, * Lh = L + hk * R; const float * Qh = Q + hk * R * DK; int r = 0;
             const float16_t * Q16 = Qh16 ? Qh16 + hk * R * DK : nullptr;
+            if (big) { for (; r + 3 <= R; r += 3) dec_rows32<3>(dst, hk, j, kn, r, (int) HG, Oh, Mh, Lh, Q16, T); if (R - r == 2) dec_rows32<2>(dst, hk, j, kn, r, (int) HG, Oh, Mh, Lh, Q16, T); else if (R - r == 1) dec_rows32<1>(dst, hk, j, kn, r, (int) HG, Oh, Mh, Lh, Q16, T); continue; }
             for (; r + 3 <= R; r += 3) dec_rows<3>(dst, hk, j, kn, r, (int) HG, Qh, Oh, Mh, Lh, Q16, T);
             if (R - r == 2) dec_rows<2>(dst, hk, j, kn, r, (int) HG, Qh, Oh, Mh, Lh, Q16, T); else if (R - r == 1) dec_rows<1>(dst, hk, j, kn, r, (int) HG, Qh, Oh, Mh, Lh, Q16, T);
         }
@@ -943,12 +991,6 @@ static __attribute__((noinline)) void fa_dec3(const int32_t * kidx, int64_t nk, 
 }
 
 
-// e^x of 32 fp16 values <= 0 with FEXPA (a table of 2^(i / 32) in the core); 0 below e^-9.7, the smallest normal fp16
-static inline v_f16 expneg16(v_f16 x) {
-    const svbool_t p = svptrue_b16(); const v_f16 z = svmla_n_f16_x(p, svdup_n_f16(47.0f), x, 1.4426950f), t = svsub_n_f16_x(p, z, 47.0f);   // 47 = 32 + bias: the low 10 bits of z are (exponent, i)
-    const v_f16 e = svmls_n_f16_x(p, svmls_n_f16_x(p, x, t, 0.69335938f), t, -0.00021219444f), s = svexpa_f16(svreinterpret_u16_f16(z));
-    return svsel_f16(svcmpgt_n_f16(p, x, -9.7f), svmla_f16_x(p, s, s, e), svdup_n_f16(0.0f));
-}
 static int fa_env(const char * n, int d) { const char * e = getenv(n); return e ? atoi(e) : d; }
 
 // fa_dec3 with fp16 arithmetic (GGML_FA_F16): 32 lanes = 16 queries x 2 keys. Two keys' rows are zipped, so that a 32-bit broadcast holds both keys' element d; Q^T has every query twice. No widening of the cache.
