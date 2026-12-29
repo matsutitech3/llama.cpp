@@ -19,3 +19,6 @@ Queued: s036, Muse with drafts behind 8k - 240k on 4 and 2 nodes.
 p100, Muse behind 240k, 4 nodes, no drafts: 42.5 tok/s (p099: 28.7) with the 8-query kernel, the cheaper sum and the norm chain.
 p100, 2 nodes behind 240k: 31.0 tok/s without drafts. s035, output head cut over the nodes, 0 / 8k / 64k: 2 nodes 48.1 / 43.6 / 40.3, 4 nodes 68.2 / 63.0 / 56.8 (cancelled by its time limit before the log probability).
 Inkling 2: tp-split cuts the attention alone (q, k, v, gate, output, relative bias, sinks, convolutions of k and v); experts stay whole on every node, one sum a layer. Local test: 2 and 4 nodes equal the whole model. Queued: p101.
+p101, Inkling, attention cut over the nodes, 0 / 8k / 64k / 240k: 1 node 44.8 / 38.0 / 32.3 / 19.3, 2 nodes 43.5 / 39.9 / 35.7 / -, 4 nodes 45.3 / 43.1 / 40.1 / 32.9 tok/s. Log probability 1.1174 / 1.1196.
+s036, Muse server with drafts on 4 nodes: aborted at the start. The DFlash-2 drafter uses the target's output matrix, of which node 0 had its rows only: tp-split now adds the whole matrix as output.draft to node 0's file (prefix -t). Queued: p102.
+Mistral: 38 (code) / 47 (prose) tok/s behind 240k with the pipeline and MTP on 4 nodes, inside the target; its layers are mostly linear attention, so tensor parallelism waits.
