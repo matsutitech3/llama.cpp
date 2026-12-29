@@ -1,0 +1,26 @@
+== node ai-l40s-00.cloud.r-ccs.riken.jp part gpP commit f08eb6179 Fix: nodes of zero elements hid a barrier from short passes (Inkling 2 wrong with 2 - 3 to
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+   state-send: built, verbs headers: -DPIPE_RDMA
+   GPU memory with the server up (-c 40960, 1 prompts at once): 21045 MiB
+   1 answering nodes, window 262144
+    toks = [post(D + "/tokenize", { "content": rd(p) })["tokens"] for p in ("src/llama-*.cpp", "docs/**/*.md")]; at = [0, 0]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/hs/work0/home/users/satoshi.matsuoka/llama-pipe/a64fx/tools/pd-quality.py", line 5, in post
+    def post(u, b): return json.load(op.open(urllib.request.Request(u, json.dumps(b).encode(), { "Content-Type": "application/json", "Authorization": "Bearer " + os.environ.get("PD_KEY", "x") }), timeout=1800))
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 515, in open
+    response = self._open(req, data)
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 532, in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 492, in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 1386, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 1360, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+== done

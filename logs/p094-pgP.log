@@ -1,0 +1,18 @@
+== node fx01.cloud.r-ccs.riken.jp part pgP commit f08eb6179 Fix: nodes of zero elements hid a barrier from short passes (Inkling 2
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx01-root xfs, free 310G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-20_02:55:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bec000ce6-770a8b080-6b1d5349-19aa0000-2aeaa0000.bin
+    2026-12-13_23:27:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_14:10:00 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-27_09:07:56 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1353972 s ago)
+== stage: untimed load took 44 s
+   waiting for the GPU's side
+   window 262144, 1 answers at once per node, GB left: 26.60
+   ready after 75 s
+== a server is gone
+   GB left at the end: 26.58
+   to SSD 0, from SSD 0
+   log:       1 srun: error: fx01: task 0: Aborted (core dumped)
+   log:       1 /home/users/satoshi.matsuoka/llama-pipe/src/llama-sampler.cpp:295: GGML_ASSERT(cur_p->size > 0) failed
+== done

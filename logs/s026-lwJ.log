@@ -1,0 +1,26 @@
+== node fx07.cloud.r-ccs.riken.jp part lwJ commit f08eb6179 Fix: nodes of zero elements hid a barrier from short passes (Inkling 2
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx07-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_00:55:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1348706 s ago)
+== stage: untimed load took 44 s
+== no server
+0: 0.27.502.759 I cmn          init: llama threadpool init, n_threads = 48
+0: 0.27.890.701 I common_speculative_init_result: loading draft model '/home/users/satoshi.matsuoka/models/inkling2-mini/dspark-Inkling-2-Mini-Q8_0.gguf'
+0: 0.28.788.500 W load: special_eos_id is not in special_eog_ids - the tokenizer config may be incorrect
+0: load_tensors: dropped the model files' page cache; kswapd scanned 0 pages in 0.30 s after the load
+0: load_tensors: private anonymous memory: 26.82 GiB in 124 mappings, 0.37 GiB of it not resident after the load (swapped out or never touched); mlocked 26.82 GiB (0.24 s)
+srun: error: fx07: task 0: Killed
+srun: Terminating StepId=564117.0
+srun: Force Terminated StepId=564117.0
+== the server is gone
+0: 0.28.788.500 W load: special_eos_id is not in special_eog_ids - the tokenizer config may be incorrect
+0: load_tensors: dropped the model files' page cache; kswapd scanned 0 pages in 0.30 s after the load
+0: load_tensors: private anonymous memory: 26.82 GiB in 124 mappings, 0.37 GiB of it not resident after the load (swapped out or never touched); mlocked 26.82 GiB (0.24 s)
+srun: error: fx07: task 0: Killed
+srun: Terminating StepId=564117.0
+srun: Force Terminated StepId=564117.0
+0: 0.04.415.036 W warning: failed to mlock 639696896-byte buffer (after previously locking 0 bytes): Cannot allocate memory
+srun: error: fx07: task 0: Killed
+== done
