@@ -24,6 +24,7 @@ if (-not $DryRun -and @(Get-Process llama-server -ErrorAction SilentlyContinue).
 try { $b = Get-CimInstance Win32_Battery -ErrorAction Stop | Select-Object -First 1; if ($b -and $b.BatteryStatus -eq 1) { Write-Warning 'On battery: decode and prefill are much slower. Plug in AC.' } } catch { }
 
 $env:GGML_OPENCL_HYBRID = '1'
+if (-not $env:GGML_OPENCL_QSA_GATHER) { $env:GGML_OPENCL_QSA_GATHER = '1' }   # fast prompt reading in long contexts; off by default in builds before 2026-12-29
 $a = @('-m', $mf, '--alias', 'qwen4', '-c', "$Ctx", '-np', "$Slots", '--kv-unified', '--jinja', '--port', "$Port",
        '-ngl', '0', '-t', "$($cfg.threads)", '-tb', "$($cfg.threads)", '-fa', 'on', '-ub', "$($cfg.ub)", '--lazy-mode', 'on', '--cache-ram', "$CacheRamMiB")
 if ($cfg.decode_mask) { $a += @('-C', $cfg.decode_mask, '--cpu-strict', '1', '-Cb', $cfg.decode_mask, '--cpu-strict-batch', '1') }

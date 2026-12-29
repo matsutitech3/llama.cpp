@@ -3558,7 +3558,7 @@ static void ggml_cl_flash_attn_decompose_kq_p8(
 // Gathered attention for sparse masks (QSA): the graph bounds the number of finite mask entries per row
 // with n_kv_max (op_params[4]). Each query keeps its finite cells in an index list, scores only those
 // with int8 dot products, and runs softmax and P*V on the gathered f16 V rows.
-// GGML_OPENCL_QSA_GATHER=1 enables it (default off), GGML_OPENCL_QSA_GATHER_RATIO sets the minimum n_kv / cap.
+// GGML_OPENCL_QSA_GATHER=0 disables it (default on), GGML_OPENCL_QSA_GATHER_RATIO sets the minimum n_kv / cap.
 static bool ggml_cl_fa_qsa_gather(
     ggml_backend_t backend,
     const ggml_tensor * q, const ggml_tensor * k, ggml_tensor * dst,
@@ -3570,7 +3570,7 @@ static bool ggml_cl_fa_qsa_gather(
 
     static const int enabled = [] {
         const char * e = getenv("GGML_OPENCL_QSA_GATHER");
-        return (e && e[0]) ? atoi(e) : 0;
+        return (e && e[0]) ? atoi(e) : 1;
     }();
     static const int ratio = [] {
         const char * e = getenv("GGML_OPENCL_QSA_GATHER_RATIO");
