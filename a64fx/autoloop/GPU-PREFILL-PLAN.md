@@ -34,3 +34,12 @@ Nodes that one card feeds = its prompt tokens/s / ~450. DeepSeek V4.1 Flash (14 
 4. Long prompts: does the answering pipeline take its parts of the state in parallel (each stage its layers), so that a 256k prompt does not wait for one link?
 
 Rules as always: jobs of this project only, L40S nodes only as this account may use them, no downloads without a yes, the single-node server stays as it is.
+
+## G0, G1: done (p088 gpA, 2026-12-29 09:39)
+Partition ai-l40s: 7 nodes with 8 L40S each (EPYC 9554 x 2, 1.5 TB, 3.5 TB local disk, NDR InfiniBand ports up at 200 / 400 Gb/s; PCIe gen 4 x 16), open to this account, one day at most, cards can be asked for one by one. CUDA 13.4, build of this
+branch 324 s. The FX700 nodes have HDR100 (ib0): whether both are on one fabric is the first question of G2.
+**Qwen4 IQ4_NL on one L40S, llama-bench, tok/s:** prompts 512 3,928; 2048 4,490 / 4,521 / 4,316 (batches of 1024 / 2048 / 4096); 8192 5,046 / 5,212 / 4,772; 32768 4,746; 131072 5,816 (one run each); answers 80.5. One A64FX node: 912 / 891 at 512 / 2048, answers 102;
+four nodes in the load test: up to 1,792. Batches of 2048 from here on.
+So one card feeds about 10 - 14 answering nodes (375 - 450 prompt tok/s each), one Crescent Island 20 - 28 (computed; G3 has to show it). A full window of 242k tokens: ~45 s against 155 s on four nodes.
+Next, G2: the card's server as a job of its own (gpS) that leaves its host name in the home file system, the answering side as a pipe part that waits for it; state files over InfiniBand.
+

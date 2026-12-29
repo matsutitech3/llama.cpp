@@ -833,3 +833,7 @@ Kernels ported to the pipe branch (sdot.cpp, fa.cpp, gemv.cpp, ops.cpp); the loo
 and the plain C fallback ran; now inkling2.cpp has -mcpu=a64fx. **q197: answers 46.6 / 38.4 / 34.0 / 29.5** (35.6 without); gate weights in memory of the thread that uses them: 47.1 against 45.1. Perplexity 4.94. Greedy texts part after 220 - 400 characters, also between two runs
 of the same settings: not looked into. **q198, the NVFP4 file (approved by the user 07:03), lossless kernel (a scale per 16 values):** perplexity 4.940, answers 45.2 / 37.1 / 32.9 / 28.6, prefill 286 / 255: the experts reach 2.6 TOPS against 6.5 for iq4_nl. Next: a faster nvfp4
 prefill kernel (one epilogue for both halves, 2 x 6; or an int8 panel unpacked once per tile), tried in a kernel bench first. Available at 256k: 0.42 - 0.62 GB. Not ported to the pipe branch yet: inkling2-one.h, nvfp4.
+**q199 - q203 (base branch, 12-29 08:15 - 09:37), nvfp4 prefill:** kern_nv makes 5.7 TOPS in bench-nv and 2.8 as compiled in sdot.cpp (same source, other instruction order). Now a tile pair is unpacked once per expert into signed bytes (lossless; 6.0 - 7.3 TOPS). **q203: NVFP4 prefill
+421 / 364 tok/s at 512 / 4096 (286 / 255 before; iq4_nl 445 / 381), answers 45.4 / 37.5 / 33.3 / 28.7, perplexity 4.941, 0.65 GB left at 256k.** iq4_nl experts: 11 tokens per group are slow (5.9 - 6.3 TOPS against 8.2 - 8.8 with 10): at most 10 now, q204. The NVFP4 file is
+the one to use for Inkling. Prompts on GPUs: GPU-PREFILL-PLAN.md.
+
