@@ -1,0 +1,29 @@
+== node fx24.cloud.r-ccs.riken.jp part lwU commit 8f3806007 The target per user (30 - 50 tok/s at ~250k): lw parts, pd-load prints
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx24-root xfs, free 300G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_01:57:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:24 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-19_23:26:06 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-27_08:15:38 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1414342 s ago)
+== stage: untimed load took 48 s
+   Muse, drafts, 4 nodes, window 249088, GB left 10.09 16.69 17.93 18.16
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1352, in do_open
+    r = h.getresponse()
+  File "/usr/lib64/python3.6/http/client.py", line 1371, in getresponse
+    response.begin()
+  File "/usr/lib64/python3.6/http/client.py", line 325, in begin
+    version, status, reason = self._read_status()
+  File "/usr/lib64/python3.6/http/client.py", line 294, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+http.client.RemoteDisconnected: Remote end closed connection without response
+   GB left 8.19 16.84 17.04 26.38
+srun: error: fx24: task 0: Segmentation fault (core dumped)
+0: TRACE 11:20:16 prompt stage 0 passes 1 tokens 814 comp 10435.04 max 10435.04 draft 0.00 wait 0.01 max 0.01 send 4635.77 major 0 minor 1694 preempted 1013 ms 14233
+2: TRACE 11:20:16 prompt stage 2 passes 1 tokens 1024 comp 9531.10 max 9531.10 draft 25.67 wait 2881.59 max 2881.59 send 17.78 major 0 minor 4162 preempted 809 ms 12435
+1: TRACE 11:20:16 prompt stage 1 passes 1 tokens 1024 comp 12321.81 max 12321.81 draft 25.41 wait 18.93 max 18.93 send 18.20 major 0 minor 3308 preempted 936 ms 10103
+1: TRACE 11:20:16 stage 1 busiest (cpu %, seconds, name): 4506 1780 llama-server; 0.1 596105 tuned; 0.0 596118 systemd; 0.0 596118 kthreadd; 0.0 596118 rcu_gp; 0.0 596118 rcu_par_gp;
+== done
