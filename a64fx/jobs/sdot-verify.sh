@@ -2768,6 +2768,21 @@ pg[QTUVW])
   else echo "== no server"; tail -n 6 $D/d.log | cut -c1-200; fi; echo "   GB left at the end: $(av)"; echo "   to SSD $(grep -c "straight to SSD" $D/d.log), from SSD $(grep -c "from SSD" $D/d.log)"
   grep -hiE "error|failed|exceeded" $D/d.log | grep -v "locked in" | cut -c1-180 | sed 's/^[0-9]*: [0-9. ]*//' | sort | uniq -c | sort -rn | head -n 6 | sed 's/^/   log: /'
   stop_srun $PB; kill -TERM $PR 2>/dev/null; sleep 1; kill -KILL $PR 2>/dev/null; one rm -rf $L; rm -rf $D $R ;;
+lw[A-Z])
+  # Decode in a window of ~250k tokens, filled for real (the user's target for every model, 12-29: 30 - 50 tok/s per user, ~250k of context): lwI Inkling 2 Mini NVFP4 (1 node), lwM Muse with drafts (1 node), lwU Muse with
+  # drafts (4 nodes), lwN Mistral with its MTP head (4 nodes), lwO the same on 3 nodes, lwQ Qwen4 (1 node)                                                         single nodes up to ~2 h, others ~30 - 40 min
+  D=$HOME/lw-$PART-$$; mkdir -p $D; U=http://127.0.0.1:18090; N=${SLURM_JOB_NUM_NODES:-1}; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); E="GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 MALLOC_ARENA_MAX=2"; X=; C=249088; BU=1024; G=$HOME/models/muse-glimmer15; S=$HOME/models/nemochonk
+  export CHAT_KW='{ "reasoning_effort": "low" }'; case $PART in
+    lwI) MM=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; LB="Inkling, 1 node"; BU=512 ;;
+    lwQ) MM=$M; LB="Qwen4, 1 node"; BU=256; export CHAT_KW='{ "enable_thinking": false }' ;;
+    lwM) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; LB="Muse, drafts, 1 node"; X="-md $G/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf --spec-type draft-dflash2 --spec-draft-n-max 11" ;;
+    lwU) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; LB="Muse, drafts, 4 nodes"; E="$E PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=14,28,42 PIPE_TRACE=2 PIPE_DSPARK=$G/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf" ;;
+    lwN) MM=$S/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; LB="Mistral, MTP, 4 nodes"; E="$E PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=11,22,33 PIPE_TRACE=2 PIPE_DSPARK=$S/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf" ;;
+    lwO) MM=$S/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; LB="Mistral, MTP, 3 nodes"; E="$E PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=16,32 PIPE_TRACE=2 PIPE_DSPARK=$S/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf" ;; esac
+  srun --overlap -K -N $N --ntasks-per-node=1 -c 48 -l env $E $B/bin/llama-server -m $MM -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c $C -b $BU -ub $BU -np 1 --cache-ram 0 --ctx-checkpoints 1 --jinja --host 127.0.0.1 --port 18090 $X > $D/s.log 2>&1 & P=$!
+  ok=0; for i in $(seq 700); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && { ok=1; break; }; kill -0 $P 2>/dev/null || break; sleep 1; done; av() { srun --overlap -N $N --ntasks-per-node=1 awk '/MemAvailable/{printf "%.2f\n", $2/1048576}' /proc/meminfo | sort -n | paste -sd' ' -; }
+  if [ $ok = 1 ]; then echo "   $LB, window $C, GB left $(av)"; timeout -s KILL 10500 python3 a64fx/tools/window-chat.py $U "$LB" 8192,32768,65536,131072,240000 200 2>&1 | tail -n 12 | cut -c1-260; echo "   GB left $(av)"; else echo "== no server"; tail -n 8 $D/s.log | cut -c1-200; fi
+  grep -hiE "error|failed" $D/s.log | tail -n 4 | cut -c1-200; grep -h TRACE $D/s.log | tail -n $N | cut -c1-260; stop_srun $P; rm -rf $D ;;
 pdM)
   # The answering node with a window of 256k has 0.2 - 0.6 GB left (p076): where does the memory go, and which batch sizes, slots and server settings leave room? One node, buffers locked, ~1.5 min each   ~15 min
   D=$HOME/pdm-$$; mkdir -p $D; U=http://127.0.0.1:18090; echo "   before: $(awk '/MemTotal|MemFree|MemAvailable|^Slab|^Shmem:|Mlocked/{printf "%s %.2f  ", $1, $2/1048576}' /proc/meminfo) GB"

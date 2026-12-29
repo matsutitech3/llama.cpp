@@ -43,3 +43,27 @@ four nodes in the load test: up to 1,792. Batches of 2048 from here on.
 So one card feeds about 10 - 14 answering nodes (375 - 450 prompt tok/s each), one Crescent Island 20 - 28 (computed; G3 has to show it). A full window of 242k tokens: ~45 s against 155 s on four nodes.
 Next, G2: the card's server as a job of its own (gpS) that leaves its host name in the home file system, the answering side as a pipe part that waits for it; state files over InfiniBand.
 
+## The target for production, whatever the model (user, 2026-12-29 10:32)
+**30 - 50 tok/s of decode per user, a window of ~250k tokens each.** So a layout counts only with its speed per user and at that depth, not with its total. What is known:
+| Model, layout | decode, short | at 32k | at 64k | at ~250k |
+|---|---|---|---|---|
+| Qwen4, 1 node | 102 | 88 | 84 | 50 (real, p087) |
+| Mistral + MTP, 4 nodes | 62 | 46 - 51 | 50 | ? |
+| Muse + drafts, 4 nodes | 58 | 34 | ? | ? |
+| Muse + drafts, 1 node | 47 | 24 - 26 | ? | ? |
+| Inkling, 1 node | 45 | 29 | ? | ? |
+| DeepSeek V4.1 Flash + drafts, 14 nodes | 44 - 59 | ? | ? | ? |
+Load on 4 + 4 nodes, very mixed (p087): answers at 30 tok/s or more: all up to 8 users, 83% at 16, 92% at 32, 63% at 64. With 2 - 3 answers at once per node the target is not kept: admission has to follow the speed.
+s022: lwI, lwQ, lwM, lwU, lwN fill 240k for real and measure; pd-load.py prints the share of answers at 30 and 50 tok/s, all and from 64k of context on.
+
+## G2: done (p089, 2026-12-29 10:12)
+Qwen4 read on an L40S (IQ4_NL), answered on one A64FX node (Q4_G64). The ai-l40s and FX700 nodes are on one InfiniBand network: 2.9 - 3.0 GB/s with state-send on any port (HDR100 on the A64FX side; Ethernet 0.11).
+| Prompt | read + save + move + load | one node alone | |
+|---|---|---|---|
+| 2k | 0.69 + 0.09 + 0.10 + 0.12 = 1.0 s | 2.8 s | 2.8 x |
+| 8k | 1.62 + 0.22 + 0.35 + 0.17 = 2.4 s | 11.0 s | 4.6 x |
+| 32k | 5.73 + 0.58 + 0.34 + 0.44 = 7.1 s | 51.6 s | 7.3 x |
+| 65k | 11.97 + 1.11 + 0.61 + 0.82 = 14.5 s | 104.9 s | 7.2 x |
+Decode as on the node alone (92 - 84 tok/s). Chat API: first token after 10.4k tokens 2.4 s against 15.3; second turn 0.56 s (18 tokens read); the other user meanwhile 73 tok/s against 1.2. The greedy answers part from the node's own after
+5 - 18 tokens: other weights (IQ4_NL against Q4_G64) and other arithmetic; whether that costs quality is what gpQ measures (nll of the true text, KL).
+p090: gpQ, gpT, gpU failed (three servers on one GPU node wanted one port; now a port per job), gpV runs (1 card + 8 nodes). Again in s022.

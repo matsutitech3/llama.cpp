@@ -77,6 +77,8 @@ def run(lv, U):
     f1 = [f for f, r in zip(first, res) if r["new"] < 1024]; f2 = [f for f, r in zip(first, res) if r["new"] >= 1024]
     print("   first token: median %.1f s, 95%% %.1f; prompts under 1k new tokens %.1f / %.1f (%d), longer %.1f / %.1f; each answer: median %.1f tok/s, slowest 5%% %.1f; pauses between tokens: 99%% %.2f s, longest %.1f" % (
         q(first, 0.5), q(first, 0.95), q(f1, 0.5), q(f1, 0.95), len(f1), q(f2, 0.5), q(f2, 0.95), q(rate, 0.5), q(rate, 0.05), q(gaps, 0.99), max(gaps)))
+    rt = lambda r: (len(r["ts"]) - 1) / max(1e-9, r["ts"][-1] - r["ts"][0]); sp = [(rt(r), r["ctx"]) for r in res if len(r["ts"]) > 8]; deep = [x for x, c in sp if c >= 65536]; pc = lambda v, m: 100.0 * sum(x >= m for x in v) / max(1, len(v))
+    print("   per user (wanted: 30 - 50 tok/s): %.0f%% of the answers at 30 tok/s or more, %.0f%% at 50 or more, slowest %.1f; with 64k tokens or more of context: %d answers, %.0f%% at 30 or more" % (pc([x for x, _ in sp], 30), pc([x for x, _ in sp], 50), min(x for x, _ in sp), len(deep), pc(deep, 30)))
     for a, b in zip(st0, [stats(u) for u in urls]):
         if a and b: print("   busy: reading %.0f%% of the time (%.1f prompts at once, %.1f waiting), answering %.0f%% (%.1f at once, %.1f waiting); conversations sent to the SSD %d, back from it %d, missing there %d" % (tuple(100 * (b[k]["busy_s"] - a[k]["busy_s"]) / T if w == "b" else (b[k]["sum_s"] - a[k]["sum_s"]) / T for k, w in (("p_read", "b"), ("p_read", "s"), ("p_wait", "s"), ("d_run", "b"), ("d_run", "s"), ("d_wait", "s"))) + (b["ssd_kept"] - a["ssd_kept"], b["ssd_hits"] - a["ssd_hits"], b["missed"] - a["missed"])))
     for b in bad[:4]: print("   failed:", b[:260])
