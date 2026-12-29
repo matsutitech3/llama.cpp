@@ -364,13 +364,13 @@ static bool export_part(llama_context * ctx, const std::string & file, int seq, 
 }
 
 bool server_stages::import_state(const std::string & file, int seq) {
-    if (!ring_up || cfg().tp) return false;   // tp: a share of the heads, not of the layers
+    if (!ring_up) return false;
     const hdr h = { 28, (int32_t) file.size(), 0, 0, seq, 0 };
     ring.tx.put(pack(arr(&h, 1), arr(file.data(), file.size())));
     return round_trip({ 27, 0, 0, 0, seq, 1 }).pad != 0;
 }
 static bool import_part(llama_context * ctx, const std::string & file_all, int seq) {
-    std::string file = file_all + ".s" + std::to_string(cfg().s); if (access(file.c_str(), R_OK) != 0) file = file_all;   // a file for this stage alone, from a server with all layers (LLAMA_STATE_CUTS)
+    std::string file = file_all + ".s" + std::to_string(cfg().s); if (access(file.c_str(), R_OK) != 0) file = file_all;   // a file for this stage alone, from a server with all layers (LLAMA_STATE_CUTS, LLAMA_STATE_TP)
     size_t n = 0; std::vector<llama_token> t;
     if (access(file.c_str(), R_OK) != 0 || llama_state_seq_load_file(ctx, file.c_str(), seq, nullptr, 0, &n) == 0) { LOG_WRN("pipeline: stage %d: cannot read %s\n", cfg().s, file.c_str()); return false; }
     t.resize(std::max<size_t>(1, n)); return llama_state_seq_load_file(ctx, file.c_str(), seq, t.data(), t.size(), &n) != 0;

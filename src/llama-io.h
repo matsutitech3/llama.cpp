@@ -19,6 +19,11 @@ public:
     // a file for one stage of a pipeline takes the layers of that stage only (LLAMA_STATE_CUTS)
     virtual bool want(int /*il*/) const { return true; }
 
+    // a file for one node of a tensor-parallel group takes that node's key / value heads only (LLAMA_STATE_TP): the bytes [from, from + n) of a row of row_size bytes with n_head heads
+    virtual void share(uint64_t row_size, uint32_t /*n_head*/, uint64_t & from, uint64_t & n) const { from = 0; n = row_size; }
+    // rows of row_size bytes from offset on, of each the bytes [from, from + n)
+    virtual void write_rows(ggml_tensor * tensor, size_t offset, size_t n_rows, size_t row_size, size_t /*from*/, size_t /*n*/) { write_tensor(tensor, offset, n_rows * row_size); }
+
     // bytes written so far
     virtual size_t n_bytes() = 0;
 

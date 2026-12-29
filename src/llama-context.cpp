@@ -4413,7 +4413,7 @@ private:
 
 class llama_io_write_file : public llama_io_write_i {
 public:
-    llama_io_write_file(llama_file * f, int l0 = 0, int l1 = INT_MAX) : file(f), l0(l0), l1(l1) {}
+    llama_io_write_file(llama_file * f, int l0 = 0, int l1 = INT_MAX, int tp = 1, int rank = 0) : file(f), l0(l0), l1(l1), tp(tp), rank(rank) {}
 
     bool want(int il) const override { return il >= l0 && il < l1; }
 
@@ -4428,13 +4428,30 @@ public:
         write(temp_buffer.data(), temp_buffer.size());
     }
 
+    // as a64fx/tools/tp-split.cpp cuts the heads
+    void share(uint64_t row_size, uint32_t n_head, uint64_t & from, uint64_t & n) const override {
+        const uint32_t E = (uint32_t) tp, per = n_head >= E ? n_head / E : 1, first = n_head >= E ? (uint32_t) rank * per : (uint32_t) rank * n_head / E;
+        n = row_size / n_head * per; from = row_size / n_head * first;
+    }
+
+    void write_rows(ggml_tensor * tensor, size_t offset, size_t n_rows, size_t row_size, size_t from, size_t n) override {
+        if (n == row_size) { write_tensor(tensor, offset, n_rows * row_size); return; }
+        const size_t step = std::max<size_t>(1, (size_t) (64 << 20) / row_size);
+        for (size_t i = 0; i < n_rows; i += step) {
+            const size_t m = std::min(step, n_rows - i); temp_buffer.resize(m * row_size);
+            ggml_backend_tensor_get(tensor, temp_buffer.data(), offset + i * row_size, m * row_size);
+            for (size_t j = 0; j < m; j++) memmove(temp_buffer.data() + j * n, temp_buffer.data() + j * row_size + from, n);
+            write(temp_buffer.data(), m * n);
+        }
+    }
+
     size_t n_bytes() override {
         return size_written;
     }
 
 private:
     llama_file * file;
-    int l0, l1;
+    int l0, l1, tp, rank;
     size_t size_written = 0;
     std::vector<uint8_t> temp_buffer;
 };
@@ -5055,6 +5072,14 @@ size_t llama_context::state_seq_save_file(llama_seq_id seq_id, const char * file
     if (const char * c = getenv("LLAMA_STATE_CUTS"); c && cparams.pipe_l0 == 0 && cparams.pipe_l1 < 0) {
         for (const char * p = c; *p; ) { char * e; const long v = strtol(p, &e, 10); if (e == p) break; if (v > cuts.back() && v < (long) model.hparams.n_layer()) cuts.push_back((int) v); p = *e ? e + 1 : e; }
     }
+    // LLAMA_STATE_TP=4: for a tensor-parallel group of 4 nodes instead: FILE, FILE.s1 .. with all layers and each node's key / value heads
+    int tp = 1;
+    if (const char * c = getenv("LLAMA_STATE_TP"); c && atoi(c) > 1 && !model.gguf_kv.count("general.tp_size")) {
+        tp = atoi(c);
+        if (cuts.size() > 1 || model.arch != LLM_ARCH_MUSE_GLIMMER) { LLAMA_LOG_ERROR("%s: LLAMA_STATE_TP: not with LLAMA_STATE_CUTS, and for Muse Glimmer only so far\n", __func__); return 0; }
+        for (uint32_t il = 0; il < model.hparams.n_layer(); il++) if (model.hparams.n_head_kv(il) % tp && tp % model.hparams.n_head_kv(il)) { LLAMA_LOG_ERROR("%s: %u key heads for %d nodes\n", __func__, model.hparams.n_head_kv(il), tp); return 0; }
+        cuts.assign((size_t) tp, 0);
+    }
     size_t total = 0;
     for (size_t s = 0; s < cuts.size(); s++) {
         llama_file file(s == 0 ? filepath : (std::string(filepath) + ".s" + std::to_string(s)).c_str(), "wb");
@@ -5067,7 +5092,7 @@ size_t llama_context::state_seq_save_file(llama_seq_id seq_id, const char * file
         file.write_raw(tokens, sizeof(llama_token) * n_token_count);
 
         // save the context state using stream saving
-        llama_io_write_file io(&file, cuts[s], s + 1 < cuts.size() ? cuts[s + 1] : INT_MAX);
+        llama_io_write_file io(&file, cuts[s], tp == 1 && s + 1 < cuts.size() ? cuts[s + 1] : INT_MAX, tp, tp > 1 ? (int) s : 0);
         state_seq_write_data(io, seq_id, 0);
 
         const size_t res = file.tell();

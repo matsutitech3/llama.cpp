@@ -2743,13 +2743,13 @@ void llama_kv_cache::state_write_data(llama_io_write_i & io, const cell_ranges_t
 
         // Write row size of key
         const uint64_t k_size_row = ggml_row_size(k->type, n_embd_k_gqa);
-        io.write(&k_size_row, sizeof(k_size_row));
+        uint64_t from, part; io.share(k_size_row, hparams.n_head_kv(il), from, part);
+        io.write(&part, sizeof(part));
 
         // Read each range of cells of k_size length and write out
         for (const auto & range : cr.data) {
             const size_t range_size = range.second - range.first;
-            const size_t buf_size = range_size * k_size_row;
-            io.write_tensor(k, range.first * k_size_row, buf_size);
+            io.write_rows(k, range.first * k_size_row, range_size, k_size_row, from, part);
         }
     }
 
@@ -2771,13 +2771,13 @@ void llama_kv_cache::state_write_data(llama_io_write_i & io, const cell_ranges_t
 
             // Write row size of value
             const uint64_t v_size_row = ggml_row_size(v->type, n_embd_v_gqa);
-            io.write(&v_size_row, sizeof(v_size_row));
+            uint64_t from, part; io.share(v_size_row, hparams.n_head_kv(il), from, part);
+            io.write(&part, sizeof(part));
 
             // Read each range of cells of v_size length and write out
             for (const auto & range : cr.data) {
                 const size_t range_size = range.second - range.first;
-                const size_t buf_size = range_size * v_size_row;
-                io.write_tensor(v, range.first * v_size_row, buf_size);
+                io.write_rows(v, range.first * v_size_row, range_size, v_size_row, from, part);
             }
         }
     } else {
