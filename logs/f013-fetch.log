@@ -1,0 +1,11 @@
+2026-12-29 14:31:23 unsloth/Inkling-2-Mini-GGUF at 8078d149286eec7193795413b9e0643da6d11fa1, drafter files:
+dspark 0 -
+Mainline_Support/dspark-Inkling-2-Mini-Q8_0.gguf_file 503889952 3da00cf7c31bbe5662b3c0d373ecf782d74d32ef43990acc158ce60c2add72e0
+Old_Support/dspark-Inkling-2-Mini-BF16.gguf_file 647792800 b8985695c949a4e3270666b44b65959a8c3a599c6e599e0e3e5028f8c217f7b2
+Old_Support/dspark-Inkling-2-Mini-Q8_0.gguf_file 402278560 2ec78510da837e8fc3be54a14757a0c5fbd2d8d9e85a0d92853fafdf674f3773
+dspark-Inkling-2-Mini-Q8_0.gguf 503889952 3da00cf7c31bbe5662b3c0d373ecf782d74d32ef43990acc158ce60c2add72e0
+dspark-Inkling-2-Mini-Q8_0_Old.gguf 402278560 2ec78510da837e8fc3be54a14757a0c5fbd2d8d9e85a0d92853fafdf674f3773
+dspark/README.md 4144 -
+dspark/dspark-Inkling-2-Mini-BF16-mainline.gguf_file 749371936 dba3d73cd7cb342460e0c12f3d46f29eb4641ad13b87526b8f262a5fa2cd157b
+dspark/dspark-Inkling-2-Mini-BF16.gguf 647792800 b8985695c949a4e3270666b44b65959a8c3a599c6e599e0e3e5028f8c217f7b2
+2026-12-29 14:31:23 not exactly one Q8_0 file: nothing fetched
