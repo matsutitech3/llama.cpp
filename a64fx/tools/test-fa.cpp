@@ -7,13 +7,15 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <random>
 #include <vector>
 
 static std::mt19937 rng(77);
 static float frand() { return std::uniform_real_distribution<float>(-1.f, 1.f)(rng); }
 
-static bool g_sink = false; static int g_streams = 0; static bool g_kv_same = false;   // attention sinks; streams (0: FA_STREAMS); K and V one tensor (DeepSeek V4.x)
+static bool g_sink = false; static int g_streams = 0; static bool g_kv_same = false, g_rows = false;   // g_rows: the key heads of a row side by side, as in the cache
+//   // attention sinks; streams (0: FA_STREAMS); K and V one tensor (DeepSeek V4.x)
 static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth);
     ggml_init_params ip = { 16 << 20, nullptr, true };
@@ -22,8 +24,8 @@ static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
     // FA_STREAMS=S: S independent KV streams (non-unified cache, one per sequence): q / k / v / mask ne[3] = S
     static const int S0 = getenv("FA_STREAMS") ? std::max(1, atoi(getenv("FA_STREAMS"))) : 1; const int S = g_streams ? g_streams : S0;
     ggml_tensor * q = ggml_new_tensor_4d(c, GGML_TYPE_F32, D, N, H, S);
-    ggml_tensor * k = ggml_new_tensor_4d(c, GGML_TYPE_F16, D, Nkv, Hkv, S);
-    ggml_tensor * v = g_kv_same ? k : ggml_new_tensor_4d(c, GGML_TYPE_F16, D, Nkv, Hkv, S);
+    ggml_tensor * k0 = g_rows ? ggml_new_tensor_4d(c, GGML_TYPE_F16, D, Hkv, Nkv, S) : ggml_new_tensor_4d(c, GGML_TYPE_F16, D, Nkv, Hkv, S), * v0 = g_kv_same ? k0 : ggml_dup_tensor(c, k0);
+    ggml_tensor * k = g_rows ? ggml_permute(c, k0, 0, 2, 1, 3) : k0, * v = g_kv_same ? k : g_rows ? ggml_permute(c, v0, 0, 2, 1, 3) : v0;
     ggml_tensor * m = masked ? ggml_new_tensor_4d(c, GGML_TYPE_F16, Nkv, NP, 1, S) : nullptr;
     const float scale = 1.0f / std::sqrt((float) D);
     ggml_tensor * o = ggml_flash_attn_ext(c, q, k, v, m, scale, 0.0f, 0.0f);
@@ -54,8 +56,9 @@ static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
             mk[((size_t) st * NP + i) * Nkv + j] = ggml_fp32_to_fp16((i < N && (j > Nkv - N + i || drop(j))) ? -INFINITY : 0.0f);
     }
     ggml_backend_tensor_set(q, qf.data(), 0, qf.size() * 4);
-    ggml_backend_tensor_set(k, k16.data(), 0, k16.size() * 2);
-    ggml_backend_tensor_set(v, v16.data(), 0, v16.size() * 2); if (sk) ggml_backend_tensor_set(sk, skf.data(), 0, skf.size() * 4);
+    if (g_rows) for (auto * a : { &k16, &v16 }) { auto b = *a; for (int st = 0; st < S; st++) for (int h = 0; h < Hkv; h++) for (int j = 0; j < Nkv; j++) memcpy(a->data() + (((size_t) st * Nkv + j) * Hkv + h) * D, b.data() + (((size_t) st * Hkv + h) * Nkv + j) * D, 2 * D); }
+    ggml_backend_tensor_set(k0, k16.data(), 0, k16.size() * 2);
+    ggml_backend_tensor_set(v0, v16.data(), 0, v16.size() * 2); if (sk) ggml_backend_tensor_set(sk, skf.data(), 0, skf.size() * 4);
     if (m) ggml_backend_tensor_set(m, mk.data(), 0, mk.size() * 2);
     ggml_backend_graph_compute(be, g);
     if (const char * e = getenv("FA_BENCH_REPS")) {   // time the node (one-node graph: includes the graph launch)
@@ -252,12 +255,19 @@ int main(int argc, char ** argv) {
     // FA_BENCH_SHAPE="D,H,Hkv,N,Nkv[,nth]": one causal case (the last N of Nkv keys), timed with FA_BENCH_REPS (default 5);
     // FA_NO_CHECK=1 skips the double-precision reference (slow at long Nkv)
     if (const char * sh = getenv("FA_BENCH_SHAPE")) {
+        g_rows = getenv("FA_ROWS") != nullptr;
         int D = 256, H = 16, Hkv = 2, N = 1024, Nkv = 1024, nth = 48;
         sscanf(sh, "%d,%d,%d,%d,%d,%d", &D, &H, &Hkv, &N, &Nkv, &nth);
         if (!getenv("FA_BENCH_REPS")) setenv("FA_BENCH_REPS", "5", 1);
         if (const char * l = getenv("FA_BENCH_LAYERS")) return run_layers(D, H, Hkv, N, Nkv, nth, atoi(l));
         return run(D, H, Hkv, N, Nkv, true, nth);
     }
+    if (getenv("FA_PAGES")) {   // dense, behind long caches, units by page (GGML_FA_PG=256 set here)
+        setenv("GGML_FA_PG", "256", 1); g_rows = true;
+        for (int nth : {1, 3, 16, 48}) for (int sink = 0; sink < 2; sink++) for (int N : {1, 2, 3, 8}) { g_sink = sink; bad += run(128, 32, 2, N, 300, true, nth); bad += run(64, 32, 2, N, 1100, true, nth); bad += run(64, 32, 1, N, 700, true, nth); }
+        printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0;
+    }
+    g_rows = getenv("FA_ROWS") != nullptr;
     if (getenv("FA_MQA")) {   // one shared key head, 64 query heads (DeepSeek V4.1), every path of namespace mqa
         for (int nth : getenv("FA_ONLY_SMALL") ? std::vector<int>{1, 2} : std::vector<int>{1, 4, 12, 48}) for (const char * sp : {"0", "1", "2"}) {
             setenv("FA_SPARSE", sp, 1);

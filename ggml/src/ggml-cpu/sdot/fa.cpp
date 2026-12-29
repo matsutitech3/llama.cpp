@@ -758,12 +758,27 @@ static size_t dec_area(const fa_cfg & c, int nth) {
 // work buffer (s022: Muse, dense attention, passes of 2 - 15 tokens behind 50k - 150k keys: segmentation fault)
 static size_t kidx_size(const fa_cfg & c, int nth) { return align256(sizeof(int32_t) * (size_t) (c.Nkv / fa_nsplit(c, std::max(nth, 1)) + KVT)); }
 
+// Passes of a few tokens behind a long cache that every token sees whole (Muse's full layers): each thread reads the pages of the key cache that lie on its own memory node, for all key heads and
+// queries, with the lane kernel; the threads' partial results are joined after a barrier. GGML_FA_PG: from that many keys on (default 16384, 0: never). The other way (a slice of the keys per
+// thread) reads pages of all nodes
+static int64_t fa_pg_min() { static const int64_t v = getenv("GGML_FA_PG") ? atoll(getenv("GGML_FA_PG")) : 16384; return v; }
+static bool fa_pg_shape(const fa_cfg & c, const ggml_tensor * dst) {
+    const ggml_tensor * k = dst->src[1], * m = dst->src[3];
+    return fa_pg_min() > 0 && c.N < 16 && c.Nkv >= fa_pg_min() && svcntw() == 16 && (c.G == 16 || c.G == 32) && c.DK % 16 == 0 && c.DV % 16 == 0 && m && m->type == GGML_TYPE_F16 && m->ne[2] == 1 &&
+           k->nb[1] >= (size_t) (c.DK * 2 * c.Hkv);
+}
+static size_t fa_pg_part(const fa_cfg & c) { return align256(sizeof(float) * (size_t) RQ * (c.DV + 2)); }   // of a thread and a unit: [DV][R] sum, [R] maximum, [R] weight sum
+static size_t fa_pg_list(const fa_cfg & c, int nth) { return align256(sizeof(int32_t) * (size_t) (c.Nkv / std::max(nth, 1) + 3 * (65536 / (c.DK * 2 * c.Hkv) + 1) + 64)); }
+static size_t fa_pg_size(const fa_cfg & c, int nth) {
+    const size_t units = (size_t) ((c.N + c.QB - 1) / c.QB * c.Hkv); return (size_t) nth * (thread_scratch(c) + fa_pg_list(c, nth) + units * fa_pg_part(c));
+}
+
 extern "C" size_t ggml_fa_sve_wsize(const struct ggml_tensor * dst, int n_threads) {
     fa_cfg c;
     if (fa_enabled() && mqa::ok(dst)) return mqa::wsize(dst, n_threads);
     if (fa_enabled() && rba::ok(dst)) return rba::wsize(dst, n_threads);
     if (!fa_enabled() || !fa_get_cfg(dst, c)) return 0;
-    if (c.N < 16) return 256 + dec_area(c, n_threads) + (size_t) n_threads * (thread_scratch(c) + kidx_size(c, n_threads)) + align256(part_size(c, n_threads));
+    if (c.N < 16) return 256 + std::max(dec_area(c, n_threads) + (size_t) n_threads * (thread_scratch(c) + kidx_size(c, n_threads)) + align256(part_size(c, n_threads)), fa_pg_shape(c, dst) ? fa_pg_size(c, n_threads) : 0);
     if (fa_psparse(c, dst)) return 256 + (size_t) n_threads * (thread_scratch(c) + align256(sizeof(int32_t) * c.Npad));
     return 256 + k_area(c) + align256(sizeof(float) * c.Hkv * c.Npad * c.VS) +
            (size_t) n_threads * thread_scratch(c) + align256(part_size(c, n_threads));
@@ -869,6 +884,44 @@ static __attribute__((noinline)) void fa_dec3(const int32_t * kidx, int64_t nk, 
     }
 }
 
+static bool fa_pg_dense(const fa_cfg & c, const ggml_tensor * m) {   // every thread finds the same: does the first token see nearly all of the cache?
+    const uint16_t * x = (const uint16_t *) m->data; int64_t n = 0, a = 0; for (int64_t j = 37; j < c.Nkv; j += 61) { a++; n += x[j] != 0xFC00; } return n * 4 >= a * 3;
+}
+static void fa_pg_compute(const fa_cfg & c, const struct ggml_compute_params * params, struct ggml_tensor * dst) {
+    const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * mask = dst->src[3], * sinks = dst->src[4]; const int ith = params->ith, nth = params->nth;
+    const int64_t DK = c.DK, DV = c.DV, N = c.N, G = c.G, QB = c.QB, nqb = (N + QB - 1) / QB, units = nqb * c.Hkv; const svbool_t p = svptrue_b32();
+    char * w = (char *) (((uintptr_t) params->wdata + 255) & ~(uintptr_t) 255); const size_t area = fa_pg_size(c, nth) / nth, slot = thread_scratch(c) / FA_NU_MAX / sizeof(float), res = thread_scratch(c) + fa_pg_list(c, nth), ps = fa_pg_part(c);
+    float * sc = (float *) (w + ith * area); int32_t * kidx = (int32_t *) (w + ith * area + thread_scratch(c)); int64_t nk = 0;
+    static const size_t PG = 65536; const uintptr_t kb = (uintptr_t) k->data; const size_t nb = k->nb[1]; const int nn = nth % 4 == 0 && nth >= 16 ? 4 : 1, per = nth / nn;
+    const auto first = [&](int64_t a) { const uintptr_t x = (uintptr_t) a * PG; return x <= kb ? (int64_t) 0 : std::min<int64_t>(c.Nkv, (int64_t) ((x - kb + nb - 1) / nb)); };   // of the rows that begin in page a
+    for (int64_t a = (int64_t) (kb / PG), b = (int64_t) ((kb + (size_t) (c.Nkv - 1) * nb) / PG); a <= b; a++) if ((int) (a % nn) == ith / per && (int) (a / nn % per) == ith % per) for (int64_t j = first(a), e = first(a + 1); j < e; j++) kidx[nk++] = (int32_t) j;
+    static const int64_t pfk = getenv("GGML_FA_DEC3_PF") ? std::max(0, atoi(getenv("GGML_FA_DEC3_PF"))) : 64;
+    float * QT = sc + 2 * slot, * ST = QT + (size_t) RQ * DK + (size_t) RQ * DV, * KBf = sc + 3 * slot, * VBf = KBf + (size_t) RQ * DK;
+    for (int64_t u = 0; u < units; u++) {
+        const int64_t qb = u / c.Hkv, hk = u % c.Hkv, q0 = qb * QB, qn = std::min<int64_t>(QB, N - q0); const int R = (int) (qn * G); float * OT = (float *) (w + ith * area + res + u * ps), * M = OT + (size_t) RQ * DV, * L = M + RQ;
+        for (int x = 0; x < R; x++) { const float * qr = (const float *) ((const char *) q->data + (q0 + x / G) * q->nb[1] + (hk * G + x % G) * q->nb[2]); for (int64_t d = 0; d < DK; d++) QT[d * R + x] = qr[d] * c.scale; }
+        const uint16_t * mv[2]; for (int i = 0; i < R / 16; i++) mv[i] = (const uint16_t *) ((const char *) mask->data + (q0 + 16 * i / G) * mask->nb[1]);
+        const char * kd = (const char *) k->data + hk * k->nb[2], * vd = (const char *) v->data + hk * v->nb[2];
+        if (R == 16) fa_dec3<1>(kidx, nk, kd, nb, vd, v->nb[1], DK, DV, mv, QT, OT, M, L, KBf, VBf, ST, pfk); else fa_dec3<2>(kidx, nk, kd, nb, vd, v->nb[1], DK, DV, mv, QT, OT, M, L, KBf, VBf, ST, pfk);
+    }
+    ggml_barrier(params->threadpool);
+    const int64_t nd = (DV + 15) / 16; alignas(256) float o[16 * RQ], f[RQ];   // join: 16 columns of a unit at a time
+    for (int64_t it = ith; it < units * nd; it += nth) {
+        const int64_t u = it / nd, d0 = it % nd * 16, qb = u / c.Hkv, hk = u % c.Hkv, q0 = qb * QB, qn = std::min<int64_t>(QB, N - q0); const int R = (int) (qn * G), nv = R / 16;
+        const auto part = [&](int t) { return (const float *) (w + t * area + res + u * ps); };
+        v_f32 mx[2], sum[2], sk[2]; const v_f32 ninf = svdup_n_f32(-INFINITY), zero = svdup_n_f32(0.0f);
+        for (int i = 0; i < nv; i++) { alignas(256) float z[16]; for (int x = 0; x < 16; x++) z[x] = sinks ? ((const float *) sinks->data)[hk * G + (16 * i + x) % G] : -INFINITY; sk[i] = svld1_f32(p, z); mx[i] = sk[i]; for (int t = 0; t < nth; t++) mx[i] = svmax_f32_x(p, mx[i], svld1_f32(p, part(t) + (size_t) RQ * DV + 16 * i)); }
+        const auto weight = [&](v_f32 m, v_f32 top) { const svbool_t l = svcmpgt_f32(p, m, ninf); return (v_f32) svsel_f32(l, ggml_v_expf(p, svsub_f32_x(p, svsel_f32(l, m, top), svsel_f32(l, top, zero))), zero); };
+        for (int i = 0; i < nv; i++) sum[i] = weight(sk[i], mx[i]);
+        memset(o, 0, sizeof(float) * 16 * R);
+        for (int t = 0; t < nth; t++) { const float * a = part(t); for (int i = 0; i < nv; i++) {
+            const v_f32 g = weight(svld1_f32(p, a + (size_t) RQ * DV + 16 * i), mx[i]); sum[i] = svmla_f32_x(p, sum[i], g, svld1_f32(p, a + (size_t) RQ * DV + RQ + 16 * i));
+            for (int d = 0; d < 16; d++) svst1_f32(p, o + d * R + 16 * i, svmla_f32_x(p, svld1_f32(p, o + d * R + 16 * i), g, svld1_f32(p, a + (d0 + d) * R + 16 * i))); } }
+        for (int i = 0; i < nv; i++) { const svbool_t l = svcmpgt_n_f32(p, sum[i], 0.0f); svst1_f32(p, f + 16 * i, svsel_f32(l, svdiv_f32_x(p, svdup_n_f32(1.0f), svsel_f32(l, sum[i], svdup_n_f32(1.0f))), zero)); }
+        for (int x = 0; x < R; x++) { float * out = (float *) ((char *) dst->data + ((q0 + x / G) * c.H + hk * G + x % G) * dst->nb[1]) + d0; for (int d = 0; d < 16; d++) out[d] = o[d * R + x] * f[x]; }
+    }
+}
+
 static void fa_compute_one(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
     if (params->ith == 0) {
         static long calls = 0;
@@ -880,6 +933,7 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
     const int ith = params->ith, nth = params->nth;
     const int64_t DK = c.DK, DV = c.DV, N = c.N, Nkv = c.Nkv, G = c.G, QB = c.QB, Npad = c.Npad, Hkv = c.Hkv, KS = c.KS, VS = c.VS;
 
+    if (N < 16 && fa_pg_shape(c, dst) && fa_pg_dense(c, mask)) { fa_pg_compute(c, params, dst); return; }
     if (N < 16) {
         // decode / short verification passes: no f32 conversion of the whole KV (that pass and its barrier cost ~250 us per call,
         // whatever N): each unit reads its slice of f16 K / V rows directly (SVE fp16 -> f32 per row), KV split over threads
