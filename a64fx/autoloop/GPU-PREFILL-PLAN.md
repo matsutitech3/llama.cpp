@@ -14,3 +14,5 @@ Queued: s034 norm chain (post-norm, residual, pre-norm as one node), p100 240k a
 s034, norm chain off / on (0; 8k tokens, tok/s): 1 node 35.4 / 36.4; 32.6 / 33.5, 2 nodes 45.1 / 46.6; 41.3 / 42.8, 4 nodes 61.5 / 64.1; 57.7 / 59.9. Sum with 8 / 16 / 48 threads 60.2 / 58.7 / 54.1. Log probability 1 node 1.6486 / 1.6503.
 q209, one node: Qwen4 97.5 / 101.8 at 0, 94.5 / 93.4 at 8k (left out: rows of 2048), Inkling 44.6 / 44.4, 37.0 / 37.2.
 Queued: s035 the output head cut over the nodes (new split files *-h-tpRofE.gguf; the older *-tpRofE.gguf are no longer used).
+Server with tensor parallelism (a64fx-pipe): the same llama-server command on every node with TP_HOSTS=h0,h1,.. and -m FILE-h-tp0ofE.gguf. Node 0 serves, samples and drafts; the others repeat its batches (sent before it computes), memory operations, checkpoints and cached prompts, each keeping its share on its own SSD. Local test (a64fx/tools/tp-server-test.py): same tokens as one server for 10 requests, with and without drafts, two users at once and after a relaunch.
+Queued: s036, Muse with drafts behind 8k - 240k on 4 and 2 nodes.
