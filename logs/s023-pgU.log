@@ -1,0 +1,13 @@
+== node fx10.cloud.r-ccs.riken.jp part pgU commit 8abc91529 pg parts: servers by srun itself; lwP: Muse on one node without drafts
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx10-root xfs, free 331G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:47:12 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_15:29:01 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1216884 s ago)
+== stage: untimed load took 46 s
+   waiting for the GPU's side
+   window 262144, 3 answers at once per node, GB left: 0.50 0.54 0.64 0.75
+   ready after 153 s
+   GB left at the end: 0.29 0.36 0.38 0.44
+   to SSD 370, from SSD 166
+== done
