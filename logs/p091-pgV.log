@@ -1,0 +1,22 @@
+== node fx05.cloud.r-ccs.riken.jp part pgV commit 61237b89b GPU parts: files in /tmp (/dev/shm is emptied when another job ends), 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 277G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1271216 s ago)
+== stage: untimed load took 43 s
+   waiting for the GPU's side
+   window 249088, 3 answers at once per node, GB left: 0.79 0.85 0.93 0.96 1.00 1.23 1.25 1.28
+   ready after 94 s
+   GB left at the end: 0.30 0.41 0.44 0.48 0.51 0.58 0.59 1.01
+   to SSD 637, from SSD 252
+   log:       1 E srv    send_error: task id = 4653, error: n_new_max: 2184 tokens of the prompt are not cached
+   log:       1 E srv    send_error: task id = 33715, error: request (321660 tokens) exceeds the available context size (249088 tokens), try increasing it
+   log:       1 E srv    send_error: task id = 33713, error: Unable to restore slot: No available space in KV cache or invalid slot save file
+   log:       1 E srv    send_error: task id = 23743, error: n_new_max: 2680 tokens of the prompt are not cached
+   log:       1 E srv    send_error: task id = 21795, error: n_new_max: 2292 tokens of the prompt are not cached
+   log:       1 E llama_state_seq_load_file: error loading sequence state file: failed to restore kv cache
+/var/spool/slurm/d/job563774/slurm_script: line 258: 207414 Terminated              one $B/state-send recv 18095 $L $G > $D/recv.log 2>&1
+== done
