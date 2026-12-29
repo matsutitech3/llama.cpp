@@ -295,9 +295,11 @@ chip, its prime cores and the RAM, picks the settings, installs the
 build and the core switch \\
 {\codefont oryon-{}\allowbreak{}check.\allowbreak{}ps1},
 {\codefont oryon-{}\allowbreak{}serve.\allowbreak{}ps1} & A 4-minute
-self-test, and the server with automatic restart \\
+self-test, and the server with automatic restart; -Code adds MTP
+drafts \\
 {\codefont oryon-{}\allowbreak{}make-{}\allowbreak{}model.\allowbreak{}ps1}
-& Makes the iq4nl-d4 model from the Q8\_0 file \\
+& Makes the iq4nl-d4 model from the Q8\_0 file; -Drafter fetches the 1.6
+GB drafter for -Code \\
 {\codefont llama-{}\allowbreak{}swap-{}\allowbreak{}tensor} & Replaces
 single tensors in a GGUF file \\
 \end{longtable}
@@ -732,9 +734,9 @@ Build & The install kit holds this version. On the tested laptop,
 ({\codefont 7c8473aab}), {\codefont qwen4code} one of 28 December
 without the dense-model kernels, and {\codefont qwen27fast} and
 {\codefont muse} the later build of 28 December; qwen4gpu, qwen36fast
-and flintfast run this version. Older public code: fork
+and flintfast run this version. Public code and kit: fork
 \href{https://github.com/matsutitech3/llama.cpp}{matsutitech3/llama.cpp},
-branch {\codefont exp-{}\allowbreak{}smalln} \\
+branch {\codefont oryon-{}\allowbreak{}v1} \\
 Qwen4 model, both modes &
 {\codefont Qwen4-{}\allowbreak{}35B-{}\allowbreak{}A3B-{}\allowbreak{}iq4nl-{}\allowbreak{}d4.\allowbreak{}gguf}
 (33.7 GB) in
@@ -832,12 +834,17 @@ reference.
 On a new machine, use the install kit:
 {\codefont oryon-{}\allowbreak{}setup.\allowbreak{}ps1\ \allowbreak{}-{}\allowbreak{}ReportOnly}
 shows whether the chip and memory suit it, and
-{\codefont oryon-{}\allowbreak{}setup.\allowbreak{}ps1\ \allowbreak{}-{}\allowbreak{}BuildZip\ \allowbreak{}\textless{}the\ \allowbreak{}build\ \allowbreak{}zip\ \allowbreak{}in\ \allowbreak{}the\ \allowbreak{}kit\textgreater{}}
-installs the build, the settings and the core switch.
+{\codefont oryon-{}\allowbreak{}setup.\allowbreak{}ps1} installs the
+build, the settings and the core switch.
 {\codefont oryon-{}\allowbreak{}check.\allowbreak{}ps1} then tests the
 speed in about 4 minutes, and
 {\codefont oryon-{}\allowbreak{}serve.\allowbreak{}ps1} starts Qwen4 in
 Mode B.
+
+In the kit,
+{\codefont oryon-{}\allowbreak{}serve.\allowbreak{}ps1\ \allowbreak{}-{}\allowbreak{}Code}
+does what {\codefont qwen4code} does here. On two short file edits,
+repeated 80 times on 29 December 2026, it averaged 58 t/s.
 
 On the tested laptop,
 {\codefont install-{}\allowbreak{}hybrid.\allowbreak{}ps1} installs the
@@ -1806,7 +1813,7 @@ Cores
 
 Sources:
 \href{https://github.com/matsutitech3/llama.cpp}{matsutitech3/llama.cpp}
-(branch {\codefont exp-{}\allowbreak{}smalln}),
+(branch {\codefont oryon-{}\allowbreak{}v1}),
 \href{https://huggingface.co/bartowski/Qwen4-35B-A3B-GGUF}{bartowski/Qwen4-35B-A3B-GGUF}.
 Measurements and the reasoning behind each change are in the companion
 paper, "Decode Optimization of Qwen4-35B-A3B on Snapdragon X2 Elite via

@@ -34,6 +34,10 @@ Nothing here has been measured on another chip (see [CONFIGS.md](CONFIGS.md)).
 | 64K | 10.0 / 41 | 15.9 / 52 | 20.3 / 241 | 31.9 / 184 |
 | 128K | - | - | 17.4 / 182 | 14.9 and 23.8 / 138 and 165 |
 
+## Coding mode (`oryon-serve.ps1 -Code`)
+
+MTP drafts with Unsloth's Q4_K drafter, up to 3 per round, paused by the server when they do not pay. 29 December 2026, this version, 80 requests over two server starts alternating two short file edits (up to 150 tokens): 58 tok/s on average, 79-95% of the drafts accepted. JSON 55-68 tok/s, a new Python class 33-49, prose 28-38 (one or two runs each); without drafts the same prompts gave 34-42.
+
 ## Fitting into 32 GB
 
 Measured on the 48 GB laptop on 29 December 2026 with a helper program holding memory, so that only the stated amount was free when the server started. No real 32 GB machine was tested. Setup: 32K context, one chat, `-ub 512`; short chat requests plus one 4343-token prompt.

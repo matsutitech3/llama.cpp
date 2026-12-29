@@ -366,11 +366,13 @@ installs the build and the core switch</td>
 </tr>
 <tr class="odd">
 <td><code>oryon-check.ps1</code>, <code>oryon-serve.ps1</code></td>
-<td>A 4-minute self-test, and the server with automatic restart</td>
+<td>A 4-minute self-test, and the server with automatic restart; -Code
+adds MTP drafts</td>
 </tr>
 <tr class="even">
 <td><code>oryon-make-model.ps1</code></td>
-<td>Makes the iq4nl-d4 model from the Q8_0 file</td>
+<td>Makes the iq4nl-d4 model from the Q8_0 file; -Drafter fetches the
+1.6 GB drafter for -Code</td>
 </tr>
 <tr class="odd">
 <td><code>llama-swap-tensor</code></td>
@@ -930,8 +932,8 @@ or USB drive</td>
 (<code>7c8473aab</code>), <code>qwen4code</code> one of 28 December
 without the dense-model kernels, and <code>qwen27fast</code> and
 <code>muse</code> the later build of 28 December; qwen4gpu, qwen36fast
-and flintfast run this version. Older public code: fork <a href="https://github.com/matsutitech3/llama.cpp">matsutitech3/llama.cpp</a>,
-branch <code>exp-smalln</code></td>
+and flintfast run this version. Public code and kit: fork <a href="https://github.com/matsutitech3/llama.cpp">matsutitech3/llama.cpp</a>,
+branch <code>oryon-v1</code></td>
 </tr>
 <tr class="even">
 <td>Qwen4 model, both modes</td>
@@ -1035,11 +1037,13 @@ another reference.</p>
 <h2 id="install-the-build">Install the build</h2>
 <p>On a new machine, use the install kit:
 <code>oryon-setup.ps1 -ReportOnly</code> shows whether the chip and
-memory suit it, and
-<code>oryon-setup.ps1 -BuildZip &lt;the build zip in the kit&gt;</code>
-installs the build, the settings and the core switch.
-<code>oryon-check.ps1</code> then tests the speed in about 4 minutes,
-and <code>oryon-serve.ps1</code> starts Qwen4 in Mode B.</p>
+memory suit it, and <code>oryon-setup.ps1</code> installs the build, the
+settings and the core switch. <code>oryon-check.ps1</code> then tests
+the speed in about 4 minutes, and <code>oryon-serve.ps1</code> starts
+Qwen4 in Mode B.</p>
+<p>In the kit, <code>oryon-serve.ps1 -Code</code> does what
+<code>qwen4code</code> does here. On two short file edits, repeated 80
+times on 29 December 2026, it averaged 58 t/s.</p>
 <p>On the tested laptop, <code>install-hybrid.ps1</code> installs the
 older build cpu60 into <code>C:\llama-hybrid</code>. Do not run it now:
 it would replace the newer build that <code>qwen4q4</code> uses.</p>
@@ -2068,7 +2072,7 @@ tests)</td>
 </tbody>
 </table>
 <p>Sources: <a href="https://github.com/matsutitech3/llama.cpp">matsutitech3/llama.cpp</a>
-(branch <code>exp-smalln</code>), <a href="https://huggingface.co/bartowski/Qwen4-35B-A3B-GGUF">bartowski/Qwen4-35B-A3B-GGUF</a>.
+(branch <code>oryon-v1</code>), <a href="https://huggingface.co/bartowski/Qwen4-35B-A3B-GGUF">bartowski/Qwen4-35B-A3B-GGUF</a>.
 Measurements and the reasoning behind each change are in the companion
 paper, &quot;Decode Optimization of Qwen4-35B-A3B on Snapdragon X2 Elite via
 llama.cpp OpenCL&quot;.</p>
