@@ -21,6 +21,19 @@ Nothing here has been measured on another chip (see [CONFIGS.md](CONFIGS.md)).
 
 ![decode vs depth](img/decode_vs_depth.png)
 
+## Against upstream main (29 December 2026)
+
+`llama-bench`, 2048-token prompts and 64-token answers, tok/s, same model file, Balanced power mode. Upstream is main at `876762ce4`. Hybrid values are from this version. Two runs each, upstream CPU and 128K one run.
+
+| depth | upstream GPU write / read | upstream CPU write / read | this version GPU only write / read | this version hybrid write / read |
+|---|---|---|---|---|
+| 0 | 10.6 / 138 | 19.1 / 87 | 24.3 / 304 | 42.3 / 257 |
+| 9K | 10.4 / 116 | 19.6 / 73 | 22.8 / 279 | 37.6 / 237 |
+| 16K | 10.6 / 97 | 10.8 (low run) / 71 | 22.5 / 274 | 36.3 / 232 |
+| 32K | 10.5 / 75 | 16.4 / 65 | 21.3 / 263 | 35.1 / 216 |
+| 64K | 10.0 / 41 | 15.9 / 52 | 20.3 / 241 | 31.9 / 184 |
+| 128K | - | - | 17.4 / 182 | 14.9 and 23.8 / 138 and 165 |
+
 ## Fitting into 32 GB
 
 Measured on the 48 GB laptop on 29 December 2026 with a helper program holding memory, so that only the stated amount was free when the server started. No real 32 GB machine was tested. Setup: 32K context, one chat, `-ub 512`; short chat requests plus one 4343-token prompt.

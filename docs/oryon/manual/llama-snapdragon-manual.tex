@@ -1,0 +1,1821 @@
+% Options for packages loaded elsewhere
+\PassOptionsToPackage{unicode}{hyperref}
+\PassOptionsToPackage{hyphens}{url}
+\PassOptionsToPackage{dvipsnames,svgnames,x11names}{xcolor}
+%
+\documentclass[
+  11pt,
+  a4paper,
+]{article}
+\usepackage{amsmath,amssymb}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{textcomp} % provide euro and other symbols
+\else % if luatex or xetex
+  \usepackage{unicode-math} % this also loads fontspec
+  \defaultfontfeatures{Scale=MatchLowercase}
+  \defaultfontfeatures[\rmfamily]{Ligatures=TeX,Scale=1}
+\fi
+\usepackage{lmodern}
+\ifPDFTeX\else
+  % xetex/luatex font selection
+\fi
+% Use upquote if available, for straight quotes in verbatim environments
+\IfFileExists{upquote.sty}{\usepackage{upquote}}{}
+\IfFileExists{microtype.sty}{% use microtype if available
+  \usepackage[]{microtype}
+  \UseMicrotypeSet[protrusion]{basicmath} % disable protrusion for tt fonts
+}{}
+\makeatletter
+\@ifundefined{KOMAClassName}{% if non-KOMA class
+  \IfFileExists{parskip.sty}{%
+    \usepackage{parskip}
+  }{% else
+    \setlength{\parindent}{0pt}
+    \setlength{\parskip}{6pt plus 2pt minus 1pt}}
+}{% if KOMA class
+  \KOMAoptions{parskip=half}}
+\makeatother
+\usepackage{xcolor}
+\usepackage[margin=2cm]{geometry}
+\usepackage{longtable,booktabs,array}
+\usepackage{calc} % for calculating minipage widths
+% Correct order of tables after \paragraph or \subparagraph
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd\longtable{\par}{\if@noskipsec\mbox{}\fi\par}{}{}
+\makeatother
+% Allow footnotes in longtable head/foot
+\IfFileExists{footnotehyper.sty}{\usepackage{footnotehyper}}{\usepackage{footnote}}
+\makesavenoteenv{longtable}
+\setlength{\emergencystretch}{3em} % prevent overfull lines
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\setcounter{secnumdepth}{-\maxdimen} % remove section numbering
+\ifLuaTeX
+\usepackage[bidi=basic]{babel}
+\else
+\usepackage[bidi=default]{babel}
+\fi
+\babelprovide[main,import]{english}
+% get rid of language-specific shorthands (see #6817):
+\let\LanguageShortHands\languageshorthands
+\def\languageshorthands#1{}
+\usepackage{fvextra}
+\usepackage{etoolbox}
+\definecolor{accent}{HTML}{1F5C8A}
+\definecolor{rulegray}{HTML}{C5CDD5}
+\setmainfont{TeX Gyre Heros}[Scale=0.95]
+\setsansfont{TeX Gyre Heros}[Scale=0.95]
+\setmonofont{DejaVu Sans Mono}[Scale=0.80]
+\newcommand{\codefont}{\ttfamily}
+\AtBeginEnvironment{longtable}{\small\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.25}\sloppy}
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\setlength{\emergencystretch}{3em}
+\usepackage{fancyhdr}\pagestyle{fancy}\fancyhf{}\fancyfoot[C]{\small\thepage}\fancyhead[L]{\small\color{gray}llama.cpp on Snapdragon X2 Elite: user manual}\renewcommand{\headrulewidth}{0pt}\setlength{\headheight}{14pt}
+\ifLuaTeX
+  \usepackage{selnolig}  % disable illegal ligatures
+\fi
+\IfFileExists{bookmark.sty}{\usepackage{bookmark}}{\usepackage{hyperref}}
+\IfFileExists{xurl.sty}{\usepackage{xurl}}{} % add URL line breaks if available
+\urlstyle{same}
+\hypersetup{
+  pdftitle={llama.cpp on Snapdragon X2 Elite: user manual},
+  pdfauthor={Satoshi Matsuoka},
+  pdflang={en},
+  colorlinks=true,
+  linkcolor={accent},
+  filecolor={Maroon},
+  citecolor={Blue},
+  urlcolor={accent},
+  pdfcreator={LaTeX via pandoc}}
+
+\title{llama.cpp on Snapdragon X2 Elite: user manual}
+\author{Satoshi Matsuoka}
+\date{Dec 29, 2026}
+
+\begin{document}
+\maketitle
+
+{
+\hypersetup{linkcolor=}
+\setcounter{tocdepth}{2}
+\tableofcontents
+}
+\hypertarget{what-this-version-adds-to-llama.cpp}{%
+\section{What this version adds to
+llama.cpp}\label{what-this-version-adds-to-llama.cpp}}
+
+This version adds a hybrid GPU + CPU mode, faster kernels for
+Snapdragon, drafts that adjust themselves, a more robust server and a
+kit of Windows tools. None of the items below are in upstream main as of
+29 December 2026 (commit {\codefont 876762ce4}).
+
+This manual describes the version of 29 December 2026. The presets on
+the tested laptop still run slightly older builds of the same code,
+listed under Requirements; where that changes a result, the text says
+so.
+
+\hypertarget{compared-with-upstream-main}{%
+\subsection{Compared with upstream
+main}\label{compared-with-upstream-main}}
+
+Mode B writes 3--4 times as fast as upstream main on the GPU and about
+twice as fast as upstream on the CPU. It reads prompts 1.9--4.5 times as
+fast as upstream on the GPU, with the largest gain in long chats. All
+runs use the same iq4nl-d4 file on the same laptop.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1809}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1558}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1558}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1055}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1508}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1508}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1005}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Context already filled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Upstream GPU writes
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Upstream CPU writes
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Mode B writes
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Upstream GPU reads
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Upstream CPU reads
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Mode B reads
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+0 & 10.6 & 19.1 & 42.3 & 138 & 87 & 257 \\
+9K & 10.4 & 19.6 & 37.6 & 116 & 73 & 237 \\
+16K & 10.6 & 10.8 (one low run) & 36.3 & 97 & 71 & 232 \\
+32K & 10.5 & 16.4 & 35.1 & 75 & 65 & 216 \\
+64K & 10.0 & 15.9 & 31.9 & 41 & 52 & 184 \\
+\end{longtable}
+
+Values are t/s from {\codefont llama-{}\allowbreak{}bench} on 29
+December 2026. The upstream CPU runs were made once per context length.
+
+\hypertarget{speed}{%
+\subsection{Speed}\label{speed}}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2750}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.4850}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2400}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Feature
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+What it does
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Where it is on
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Hybrid mode & The GPU reads the prompt and the 12 prime CPU cores write
+the answer, from one copy of the weights in memory & Mode B: all four
+tuned presets \\
+GPU reads the CPU\textquotesingle s weight layouts & Prompt reading
+works on Q4\_0, IQ4\_NL, Q4\_K, Q5\_K, Q6\_K and Q8\_0 without a second
+copy & Mode B \\
+IQ4\_NL experts on the GPU & The accurate Qwen4 file (iq4nl-d4) runs
+fully on the GPU: 24 against 11 t/s with upstream main & Mode A \\
+Gather attention & Reads only the keys that Qwen4\textquotesingle s
+sparse attention selects: 224 against 141 t/s for prompts at 64K context
+& {\codefont llmx} hybrid presets \\
+Masked-key skip & GPU decode ignores hidden keys: about 21 against 14
+t/s at 37K context & Mode A \\
+Fused GPU steps & Merges small operations and removes about 160 kernel
+launches per token & Mode A \\
+CPU decode path & Sparse attention, weight prefetching, single-pass
+recurrent layers, faster top-k and fewer thread waits & Mode B \\
+Draft-check kernels & Weight slices, vectorized quantization and a
+small-batch attention kernel. On Muse, a 4-token check fell from 162 to
+119 ms, then attention took it from 142 to 120 ms at 400 tokens of
+context & {\codefont qwen27fast}, {\codefont muse} \\
+INT4 kernel for Q4\_K & A shortcut for weights trained in 4 bits, where
+every block shares one scale & {\codefont muse} \\
+\end{longtable}
+
+\hypertarget{drafts-speculative-decoding}{%
+\subsection{Drafts (speculative
+decoding)}\label{drafts-speculative-decoding}}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2500}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.5850}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.1650}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Feature
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+What it does
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Where it is on
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Automatic DFlash2 drafts & Picks 0 to 7 drafts each round from the
+drafter\textquotesingle s own confidence and the measured cost &
+{\codefont qwen27fast}, {\codefont muse} \\
+Self-pausing MTP & Starts without drafts, turns them on for predictable
+text and pauses when they do not pay & {\codefont qwen4code} \\
+Smaller drafter vocabulary & The MTP drafter only searches the first
+65,536 tokens & {\codefont qwen4code} \\
+Shared pinned threads & The drafter uses the main
+model\textquotesingle s pinned cores instead of its own threads & all
+draft presets \\
+\end{longtable}
+
+\hypertarget{server}{%
+\subsection{Server}\label{server}}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.3000}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.7000}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Feature
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+What it does
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Survives low GPU memory & When the Adreno driver refuses memory, part of
+the weights stays in plain memory and a slower path takes over, so Qwen4
+also runs in 32 GB \\
+Safer saved chats & Each file has a checksum and is written fully before
+use, so a damaged file is ignored \\
+Large chats on SSD & Chats bigger than the RAM cache go straight to the
+SSD and back \\
+{\codefont -{}\allowbreak{}-{}\allowbreak{}cache-{}\allowbreak{}disk-{}\allowbreak{}write-{}\allowbreak{}through}
+& Saves chats at once, so they survive a crash \\
+Clean exit on Windows & Closing the console window saves the chats
+first \\
+\end{longtable}
+
+\hypertarget{tools-in-the-install-kit}{%
+\subsection{Tools in the install kit}\label{tools-in-the-install-kit}}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.3500}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.6500}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Tool
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+What it does
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Core switch
+({\codefont llama-{}\allowbreak{}core-{}\allowbreak{}switch}) & One
+ON/OFF button that moves other programs to the slow cores, so the model
+keeps the prime cores. See The core switch below \\
+{\codefont oryon-{}\allowbreak{}setup.\allowbreak{}ps1} & Detects the
+chip, its prime cores and the RAM, picks the settings, installs the
+build and the core switch \\
+{\codefont oryon-{}\allowbreak{}check.\allowbreak{}ps1},
+{\codefont oryon-{}\allowbreak{}serve.\allowbreak{}ps1} & A 4-minute
+self-test, and the server with automatic restart \\
+{\codefont oryon-{}\allowbreak{}make-{}\allowbreak{}model.\allowbreak{}ps1}
+& Makes the iq4nl-d4 model from the Q8\_0 file \\
+{\codefont llama-{}\allowbreak{}swap-{}\allowbreak{}tensor} & Replaces
+single tensors in a GGUF file \\
+\end{longtable}
+
+{\codefont llmx} is the launcher on the tested laptop, with all the
+presets in this manual; the kit covers Qwen4 only. The code was last
+merged with upstream on 20 December, so upstream\textquotesingle s own
+Adreno work since then is not included yet.
+
+\hypertarget{overview}{%
+\section{Overview}\label{overview}}
+
+This manual covers Satoshi Matsuoka\textquotesingle s llama.cpp
+modifications for the Snapdragon X2 Elite (Oryon CPU, Adreno X2-90 GPU)
+on Windows 11 ARM64. Four tuned presets cover three models:
+Qwen4-35B-A3B (the default), Qwen3.8-27B and Muse Glimmer 1.5 30B; the
+next section says which to use. The two modes below are described for
+Qwen4 and its default file, iq4nl-d4, a 4-bit requantization of
+bartowski\textquotesingle s Q8\_0. The older Q4\_0 file is faster but
+clearly less accurate, and is kept only for comparison.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3250}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.4150}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2600}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Qwen4-35B-A3B, iq4nl-d4
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Mode A: GPU only
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Mode B: hybrid (GPU reads, CPU writes)
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Writing, empty context & 24--25 t/s & 42--45 t/s \\
+Writing, 16K context & 22.5 t/s & 36 t/s \\
+Writing, 64K context & 20 t/s & 32 t/s \\
+Reading a 2,048-token prompt, empty context & 302--306 t/s & 257--273
+t/s \\
+Reading at 64K context & 241 t/s & 184 t/s \\
+Writing with 12 busy programs in the background & 22--23 t/s & 36--37
+t/s \\
+Where answers are written & Adreno GPU & 12 prime CPU cores (6--17),
+pinned \\
+Best when & the prompt is very long and the answer short, or the CPU
+must stay free for other work & almost always \\
+\end{longtable}
+
+All values were measured with {\codefont llama-{}\allowbreak{}bench} on
+29 December 2026 in the Balanced power mode. Mode B keeps a single copy
+of the weights: the CPU repacks them once in memory that the GPU can
+also read, and the GPU reads prompts directly from that copy. Mode A
+uses the GPU\textquotesingle s own layout, which reads prompts faster
+but writes answers at about 60\% of the speed.
+
+Rule of thumb: use Mode B. It stays ahead even when other programs are
+busy. Mode A finishes sooner only when the prompt is about 15--30 times
+longer than the answer, such as a one-line summary of a long document.
+Other Snapdragon X2 models differ; see Choosing a mode by Snapdragon X2
+model.
+
+\hypertarget{choosing-a-model-and-its-settings}{%
+\section{Choosing a model and its
+settings}\label{choosing-a-model-and-its-settings}}
+
+Use Qwen4 for everyday work: {\codefont qwen4code} for file edits and
+structured output, {\codefont qwen4q4} for prose. Use
+{\codefont qwen27fast} or {\codefont muse} when you want a dense model
+and can accept 15--16 t/s. All four run in Mode B, and {\codefont llmx}
+already applies the best settings found so far.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.4700}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.1450}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3850}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Use it for
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Command
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Model
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+File edits, JSON, step-by-step calculation, scripts &
+{\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}qwen4code}
+& Qwen4-35B-A3B iq4nl-d4 + MTP drafts \\
+Prose, explanations, long documents, code review &
+{\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}qwen4q4}
+& Qwen4-35B-A3B iq4nl-d4, no drafts \\
+A dense model with switchable thinking &
+{\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}qwen27fast}
+& Qwen3.8-27B Q4\_0 + DFlash2 drafts \\
+A dense model that always thinks &
+{\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}muse}
+& Muse Glimmer 1.5 30B Q4\_K + DFlash2 drafts \\
+\end{longtable}
+
+\hypertarget{speed-and-memory}{%
+\subsection{Speed and memory}\label{speed-and-memory}}
+
+Qwen4 answers about 2.5 times as fast as the dense models and reads
+prompts 3--4.5 times as fast. Average answer speed covers the same 12
+prompts (code, edits, JSON, prose, calculation), up to 400 tokens each,
+measured on 28 December 2026; two numbers are two runs.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1150}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1600}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1250}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.0800}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1000}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1600}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.2600}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Preset
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Average answer t/s
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Editing a file
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+JSON
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Short story
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Prompt reading t/s
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+GPU memory at default context
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+{\codefont qwen4code} & 40.1 / 41.4 & 53--55 & 54--58 & 35 & 260--320 &
+about 23.7 GB \\
+{\codefont qwen4q4} & 38.8 / 39.6 & 40 & 41 & 39 & 260--320 & 22.4 GB \\
+{\codefont muse} & 16.5 / 16.4 & 28 & 28 & 12 & 87--93 & about 18.6
+GB \\
+{\codefont qwen27fast} & 16.1 / 15.2 & 30 & 26--27 & 11 & 66--69 & 24.6
+GB \\
+\end{longtable}
+
+The Qwen4 averages are lower than the 42--45 t/s in the rest of this
+manual, which come from short {\codefont llama-{}\allowbreak{}bench}
+runs. The older CPU-only preset {\codefont qwen27} averages 6.2--6.6 t/s
+on the same prompts; keep it only as a fallback.
+
+The dense models slow down much more than Qwen4 as a chat grows. These
+are single answers from the server with automatic drafts, measured on 29
+December 2026, so the values also depend on how well each text could be
+drafted.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1558}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.2663}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.2513}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1709}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1558}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Context
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+{\codefont qwen27fast} writes
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+{\codefont qwen27fast} reads
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+{\codefont muse} writes
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+{\codefont muse} reads
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+4K & 11.7 & 69 & 17.2 & 88 \\
+16K & 7.4 & 66 & 11.0 & 85 \\
+32K & 5.1 & 61 & 10.8 & 80 \\
+61--66K & 3.9 & 54 & 7.6 & 72 \\
+91K & 3.3 & 40 & -- & -- \\
+\end{longtable}
+
+For long documents, use Qwen4.
+
+\hypertarget{best-settings-for-each-model}{%
+\subsection{Best settings for each
+model}\label{best-settings-for-each-model}}
+
+Every preset uses the Mode B flags
+({\codefont -{}\allowbreak{}ngl\ \allowbreak{}0}, 12 pinned prime cores,
+{\codefont -{}\allowbreak{}fa\ \allowbreak{}on},
+{\codefont -{}\allowbreak{}ub\ \allowbreak{}1024},
+{\codefont -{}\allowbreak{}-{}\allowbreak{}lazy-{}\allowbreak{}mode\ \allowbreak{}on}).
+These settings differ:
+
+Each preset serves up to four chats at once from one shared context
+({\codefont -{}\allowbreak{}np\ \allowbreak{}4\ \allowbreak{}-{}\allowbreak{}-{}\allowbreak{}kv-{}\allowbreak{}unified})
+and keeps 1 GB of recent chats in memory in front of the SSD
+({\codefont -{}\allowbreak{}-{}\allowbreak{}cache-{}\allowbreak{}ram\ \allowbreak{}1024}).
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1900}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1400}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.2700}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.2400}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1600}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Setting
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+{\codefont qwen4q4}
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+{\codefont qwen4code}
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+{\codefont qwen27fast}
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+{\codefont muse}
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Program folder &
+{\codefont C:\textbackslash{}\allowbreak{}llama-{}\allowbreak{}hybrid} &
+{\codefont C:\textbackslash{}\allowbreak{}llama-{}\allowbreak{}hybrid-{}\allowbreak{}mtp}
+&
+{\codefont C:\textbackslash{}\allowbreak{}llama-{}\allowbreak{}hybrid-{}\allowbreak{}qwen27}
+&
+{\codefont C:\textbackslash{}\allowbreak{}llama-{}\allowbreak{}hybrid-{}\allowbreak{}muse} \\
+Default context (tokens) & 65,536 & 65,536 & 96,000 & 65,536 \\
+Drafts & none & MTP, up to 3; pauses itself when drafts do not pay &
+DFlash2, 0--7 chosen each round & DFlash2, 0--7 chosen each round \\
+Drafter vocabulary & -- & first 65,536 tokens & full & full \\
+Weight slices
+({\codefont GGML\_\allowbreak{}REPACK\_\allowbreak{}SLICE}) & not set &
+not set & 128 & 128 \\
+Lookahead
+({\codefont GGML\_\allowbreak{}CPU\_\allowbreak{}LOOKAHEAD\_\allowbreak{}COLS})
+& not set & not set & 8 & 8 \\
+Temperature / top-p / top-k & 1.0 / 0.95 / 20 & 1.0 / 0.95 / 20 & server
+defaults & 1.0 / 0.95 / 64 \\
+Min-p / presence penalty & 0.01 / 1.5 & 0.01 / 1.5 & server defaults &
+server defaults \\
+Thinking & low; {\codefont -{}\allowbreak{}NoThink} turns it off & low;
+{\codefont -{}\allowbreak{}NoThink} turns it off & low, 512-token
+budget; {\codefont -{}\allowbreak{}NoThink} turns it off & always on;
+low by default \\
+Saved chats &
+{\codefont D:\textbackslash{}\allowbreak{}llama\textbackslash{}\allowbreak{}pcache}
+&
+{\codefont D:\textbackslash{}\allowbreak{}llama\textbackslash{}\allowbreak{}pcache-{}\allowbreak{}mtp}
+&
+{\codefont D:\textbackslash{}\allowbreak{}llama\textbackslash{}\allowbreak{}pcache-{}\allowbreak{}qwen27}
+&
+{\codefont D:\textbackslash{}\allowbreak{}llama\textbackslash{}\allowbreak{}pcache-{}\allowbreak{}muse} \\
+\end{longtable}
+
+\hypertarget{options-worth-changing}{%
+\subsection{Options worth changing}\label{options-worth-changing}}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.2700}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.7300}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Option
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+When to use it
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+{\codefont -{}\allowbreak{}Effort\ \allowbreak{}medium} or
+{\codefont high} & Harder questions. {\codefont muse} also takes
+{\codefont xhigh}. More thinking means a longer wait \\
+{\codefont -{}\allowbreak{}NoThink} & Quick answers; no effect on
+{\codefont muse}, which falls back to low \\
+{\codefont -{}\allowbreak{}Budget\ \allowbreak{}2048} &
+{\codefont qwen27fast} stops thinking too early (default 512 tokens) \\
+{\codefont -{}\allowbreak{}Ctx\ \allowbreak{}131072} & Long documents on
+Qwen4. Adds about 1.6 GB over the default; at 128K, Mode B wrote 15--24
+t/s and read 138--165 t/s \\
+{\codefont -{}\allowbreak{}Ctx\ \allowbreak{}65536} &
+{\codefont qwen27fast} when memory is short; saves 2 GB \\
+{\codefont -{}\allowbreak{}NoSpec} & Turn drafts off to compare \\
+\end{longtable}
+
+Leave {\codefont -{}\allowbreak{}Draft} alone: the presets already
+adjust the number of drafts while they run.
+
+\hypertarget{when-drafts-help}{%
+\subsection{When drafts help}\label{when-drafts-help}}
+
+Drafts pay off when the text is predictable, and how much depends on the
+model.
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Dense models: always on.} Checking several tokens costs little
+  more than writing one. Automatic drafts lift {\codefont muse} from
+  about 8 to 16 t/s, and up to 28 on edits.
+\item
+  \textbf{Qwen4: MTP for edits and structure.} Against no drafts,
+  {\codefont qwen4code} was 30--60\% faster on edits, JSON and
+  calculation, and about 10\% slower on prose. New code was mixed:
+  9--14\% faster on a Python class and a script, 9--12\% slower on a C
+  function with explanation and a bug review (one run each).
+\item
+  \textbf{Qwen4 with DFlash2: do not use.} The tuned version averages
+  35.0--36.8 t/s, below both MTP and no drafts.
+\end{itemize}
+
+\hypertarget{memory-limits}{%
+\subsection{Memory limits}\label{memory-limits}}
+
+The Adreno driver refuses memory when RAM runs short, so run one model
+at a time. {\codefont llmx} warns before it starts if other programs
+leave too little room, and names the largest users.
+
+\begin{itemize}
+\tightlist
+\item
+  Context costs about 26 KB per token on Qwen4 and about 70 KB on
+  Qwen3.8-27B.
+\item
+  Each hybrid preset saves older chats to the SSD, and they survive a
+  restart. Each folder can grow to 64 GB.
+\end{itemize}
+
+\hypertarget{other-installed-models}{%
+\subsection{Other installed models}\label{other-installed-models}}
+
+Mode B is the fastest writer on all five models tested, and lifts
+{\codefont qwen36} and {\codefont flint} to about 50 t/s. Their
+{\codefont llmx} presets do not use Mode B yet. Values are from
+{\codefont llama-{}\allowbreak{}bench} at empty context on 29 December
+2026, with this version for Mode B and GPU only; at 4K context, answers
+are up to 30\% slower in Mode B.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.0650}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1950}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.0600}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1800}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1950}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.3050}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Preset
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Model
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+File size
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Mode B: prompt / answer t/s
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+GPU only: prompt / answer t/s
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+CPU only, installed build: prompt / answer t/s
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+{\codefont qwen36} & Qwen3.6-35B-A3B Q4\_0 & 20.8 GB & 452 / 51 & 658 /
+39 & 165 / 28 \\
+{\codefont flint} & Recursive Flint 39.8B Q4\_K\_XL & 25.1 GB & 298 / 49
+& 407 / 19 & 92 / 17 \\
+{\codefont inkling} & Inkling 2 Mini 26B Q4\_K\_M & 16.6 GB & 61 / 20 &
+54 / 7.5 & 52 / 15 \\
+{\codefont bolt} & Nemotron 3.5 Bolt 74B IQ2\_XXS & 22.0 GB & 33 / 18 &
+44 / 6.7 & 27 / 9.7 \\
+{\codefont gemma} & Gemma 4 31B Q4\_0 & 17.7 GB & 59 / 7.3 & 96 / 6.2 &
+38 / 4.7 \\
+{\codefont bonsai} & Ternary Bonsai 2 27B PQ2\_0 & 7.2 GB & -- & -- & 17
+/ 9 (November) \\
+\end{longtable}
+
+{\codefont qwen36mtp} is not worth using: its drafts made answers slower
+(22.5 against 24.3 t/s). The presets {\codefont qwen4},
+{\codefont qwen4mtp}, {\codefont qwen4q4mtp} and {\codefont qwen4q4p8}
+are earlier CPU-only Qwen4 setups, replaced by {\codefont qwen4q4} and
+{\codefont qwen4code}. {\codefont qwen4q4old} remains for Mode A.
+
+\hypertarget{requirements-and-installation}{%
+\section{Requirements and
+installation}\label{requirements-and-installation}}
+
+Everything below was tested on a Snapdragon X2 Elite Extreme X2E-94-100
+laptop (228 GB/s memory) with 48 GB RAM, Windows 11 ARM64 and an NVMe
+SSD.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.3250}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.6750}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Item
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+What is needed
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+CPU cores & 18 cores on the tested machine: 0--5 slow, 6--17 prime (mask
+{\codefont 0x3ffc0} = cores 6--17, {\codefont 0x3F} = cores 0--5). On
+another model, {\codefont cpu-{}\allowbreak{}classes.\allowbreak{}ps1}
+prints its prime cores and masks \\
+GPU driver & The Adreno OpenCL driver that ships with the Windows
+graphics driver \\
+RAM & 48 GB for full settings, 32 GB for compact ones (32K context, one
+chat). The setup script picks the settings from the RAM size and never
+refuses a machine; see Running in 32 GB \\
+Disk & NVMe SSD. The 11.5 GB n-gram (PLE) table stays on disk and is
+read on demand
+({\codefont -{}\allowbreak{}-{}\allowbreak{}lazy-{}\allowbreak{}mode\ \allowbreak{}on});
+never put the model on a SATA or USB drive \\
+Build & The install kit holds this version. On the tested laptop,
+{\codefont qwen4q4} still runs the build of 24 December
+({\codefont 7c8473aab}), {\codefont qwen4code} one of 28 December
+without the dense-model kernels, and {\codefont qwen27fast} and
+{\codefont muse} the later build of 28 December. Older public code: fork
+\href{https://github.com/matsutitech3/llama.cpp}{matsutitech3/llama.cpp},
+branch {\codefont exp-{}\allowbreak{}smalln} \\
+Qwen4 model, both modes &
+{\codefont Qwen4-{}\allowbreak{}35B-{}\allowbreak{}A3B-{}\allowbreak{}iq4nl-{}\allowbreak{}d4.\allowbreak{}gguf}
+(33.7 GB) in
+{\codefont C:\textbackslash{}\allowbreak{}llama\textbackslash{}\allowbreak{}models\textbackslash{}\allowbreak{}qwen4-{}\allowbreak{}iq4nl-{}\allowbreak{}d4} \\
+Optional: Q4\_0 for comparison &
+{\codefont Qwen4-{}\allowbreak{}35B-{}\allowbreak{}A3B-{}\allowbreak{}Q4\_\allowbreak{}0.\allowbreak{}gguf}
+(31.5 GB) in
+{\codefont C:\textbackslash{}\allowbreak{}llama\textbackslash{}\allowbreak{}models\textbackslash{}\allowbreak{}qwen4-{}\allowbreak{}q4} \\
+\end{longtable}
+
+\hypertarget{get-the-model}{%
+\subsection{Get the model}\label{get-the-model}}
+
+{\codefont qwen4-{}\allowbreak{}iq4nl.\allowbreak{}ps1} makes the
+default model (in the install kit:
+{\codefont oryon-{}\allowbreak{}make-{}\allowbreak{}model.\allowbreak{}ps1}).
+It downloads bartowski\textquotesingle s Q8\_0 (60.0 GB) and importance
+matrix, then requantizes with the
+{\codefont llama-{}\allowbreak{}quantize} of build cpu22 and the
+per-tensor map
+{\codefont C:\textbackslash{}\allowbreak{}llama\textbackslash{}\allowbreak{}quant-{}\allowbreak{}m45\textbackslash{}\allowbreak{}iq4nl-{}\allowbreak{}d4.\allowbreak{}txt}.
+The map covers 123 expert tensors: 100 become IQ4\_NL, 18 Q6\_K, 2 Q8\_0
+and 3 (in the MTP layer) Q4\_0. The output layer is Q6\_K, and nearly
+everything else is IQ4\_NL. It needs about 100 GB free during the run;
+{\codefont -{}\allowbreak{}DeleteSource} removes the Q8\_0 afterwards.
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\footnotesize,frame=single,rulecolor=\color{rulegray}]
+powershell -ExecutionPolicy Bypass -File C:\llama\qwen4-iq4nl.ps1 -DeleteSource
+\end{Verbatim}
+
+Q4\_0 is needed only for comparisons and for the old
+{\codefont qwen4q4old} preset.
+{\codefont qwen4-{}\allowbreak{}q4.\allowbreak{}ps1} downloads
+ggml-org\textquotesingle s Q8\_0 (59.4 GB) and its importance matrix,
+then quantizes to Q4\_0; it needs about 95 GB free during the run.
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\footnotesize,frame=single,rulecolor=\color{rulegray}]
+powershell -ExecutionPolicy Bypass -File C:\llama\qwen4-q4.ps1 -DeleteSource
+\end{Verbatim}
+
+\hypertarget{choosing-the-model-file}{%
+\subsection{Choosing the model file}\label{choosing-the-model-file}}
+
+iq4nl-d4 is the default because it cuts the quality loss of our Q4\_0 by
+40\% for about 6\% less decode speed. Every file below runs in Mode B.
+KLD is measured against bartowski\textquotesingle s Q8\_0 on 40 × 512
+tokens of wikitext-2 (lower is better); speeds are llama-bench at depth
+0 with 12 pinned threads.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.3000}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1150}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.2550}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.2350}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.0950}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+File
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+KLD vs Q8\_0
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Prefill t/s (512 tokens)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Decode t/s (64 tokens)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Size
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+iq4nl-d4 (default) & 0.125 & 298 & 44.7 & 33.7 GB \\
+Q4\_0, self-made ({\codefont qwen4q4old}) & 0.208 & 416 & 47.4 & 31.5
+GB \\
+q4km-d4 & 0.107 & 334 & 42.9 & 36.3 GB \\
+bartowski IQ4\_NL & 0.065 & 326 & 34.9 & 34.7 GB \\
+bartowski Q4\_K\_M & 0.060 & 374 & 33.2 & 37.3 GB \\
+\end{longtable}
+
+The speeds are from mid-December builds and compare the files with each
+other. bartowski\textquotesingle s files keep the non-expert weights at
+Q8\_0, which makes each token read 3.06 GB instead of about 2.2 GB,
+hence their slower decode. The -d4 files keep the expert types of his
+files and requantize the non-expert weights.
+
+Each new build must also pass a second check on our own text: a KLD of
+at most 0.0074 against our stored reference results. This version scores
+0.0067 in Mode B and 0.0072 in Mode A, so both modes pass. These values
+cannot be compared with the table, which uses another text and another
+reference.
+
+\hypertarget{install-the-build}{%
+\subsection{Install the build}\label{install-the-build}}
+
+On a new machine, use the install kit:
+{\codefont oryon-{}\allowbreak{}setup.\allowbreak{}ps1\ \allowbreak{}-{}\allowbreak{}ReportOnly}
+shows whether the chip and memory suit it, and
+{\codefont oryon-{}\allowbreak{}setup.\allowbreak{}ps1\ \allowbreak{}-{}\allowbreak{}BuildZip\ \allowbreak{}\textless{}the\ \allowbreak{}build\ \allowbreak{}zip\ \allowbreak{}in\ \allowbreak{}the\ \allowbreak{}kit\textgreater{}}
+installs the build, the settings and the core switch.
+{\codefont oryon-{}\allowbreak{}check.\allowbreak{}ps1} then tests the
+speed in about 4 minutes, and
+{\codefont oryon-{}\allowbreak{}serve.\allowbreak{}ps1} starts Qwen4 in
+Mode B.
+
+On the tested laptop,
+{\codefont install-{}\allowbreak{}hybrid.\allowbreak{}ps1} installs the
+older build cpu60 into
+{\codefont C:\textbackslash{}\allowbreak{}llama-{}\allowbreak{}hybrid}.
+Do not run it now: it would replace the newer build that
+{\codefont qwen4q4} uses.
+
+\hypertarget{the-llmx-launcher}{%
+\subsection{The llmx launcher}\label{the-llmx-launcher}}
+
+{\codefont C:\textbackslash{}\allowbreak{}llama\textbackslash{}\allowbreak{}llmx.\allowbreak{}ps1}
+starts llama-server with the right flags for each model, on port 8082
+(OpenAI-compatible API).
+{\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}qwen4q4},
+{\codefont qwen4code}, {\codefont qwen27fast} and {\codefont muse} start
+the four tuned presets in Mode B.
+{\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}qwen4q4old}
+runs the Q4\_0 file, and
+{\codefont -{}\allowbreak{}Device\ \allowbreak{}gpu} switches it to Mode
+A.
+{\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}list}
+shows the models,
+{\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}mem}
+shows memory use,
+{\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}stop}
+stops the server, and
+{\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}web}
+opens the chat UI (see Browser below). It restarts the server after a
+crash and writes a log to
+{\codefont C:\textbackslash{}\allowbreak{}llama\textbackslash{}\allowbreak{}logs}.
+
+The Mode B servers have a built-in chat page: open
+{\codefont http:/\allowbreak{}/\allowbreak{}127.\allowbreak{}0.\allowbreak{}0.\allowbreak{}1:8082}
+in a browser. Open WebUI is an alternative with more features;
+{\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llm.\allowbreak{}ps1\ \allowbreak{}webui}
+starts it in Docker on port 3000.
+
+\hypertarget{mode-a-gpu-only}{%
+\section{Mode A: GPU only}\label{mode-a-gpu-only}}
+
+All layers run on the Adreno GPU. With the accurate iq4nl-d4 file it
+writes 24--25 t/s at empty context and 20 t/s at 64K, and reads prompts
+at 302--306 and 241 t/s. With the Q4\_0 file it writes 34 t/s and reads
+531 t/s, at the lower accuracy shown above. Busy programs on the CPU
+cost it only 4--9\%.
+
+There is no {\codefont llmx} preset for iq4nl-d4 in Mode A yet. Start it
+directly with one of the newer builds:
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\footnotesize,frame=single,rulecolor=\color{rulegray}]
+$env:GGML_OPENCL_QSA_GATHER = '1'; Remove-Item Env:GGML_OPENCL_HYBRID -ErrorAction SilentlyContinue
+C:\llama-hybrid-qwen27\llama-server.exe -m C:\llama\models\qwen4-iq4nl-d4\Qwen4-35B-A3B-iq4nl-d4.gguf -ngl 99 -t 12 -fa on -ub 512 --lazy-mode on -c 65536 --jinja --port 8082
+\end{Verbatim}
+
+The old command
+{\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}qwen4q4old\ \allowbreak{}-{}\allowbreak{}Device\ \allowbreak{}gpu}
+still works, but it uses a build of 7 December and the Q4\_0 file. That
+build runs iq4nl-d4 at only 11 t/s. Batch sizes
+{\codefont -{}\allowbreak{}ub\ \allowbreak{}512} and
+{\codefont -{}\allowbreak{}ub\ \allowbreak{}1024} read equally fast
+(301--306 t/s); 2048 is slower (246 t/s).
+
+What the mods change in this mode, all in the OpenCL backend:
+
+\begin{itemize}
+\tightlist
+\item
+  Flash attention for decode skips fully masked keys and splits work by
+  live keys. Long-context decode no longer collapses: about 21 t/s at
+  37K context, against 14 t/s without the skip (Q4\_0, early December).
+\item
+  The q4\_0 decode matvec splits K over more subgroups when a matrix has
+  few rows (+8\% at depth 0).
+\item
+  Elementwise chains, the MoE router tail and the gated delta net state
+  write are fused, which removes about 160 kernel launches per token.
+\end{itemize}
+
+No pinning is needed. {\codefont -{}\allowbreak{}t\ \allowbreak{}12}
+only sets the threads for the few CPU-side steps, and other programs can
+use any core. The GPU, however, is shared with the display: a 3D game or
+GPU video work will likely slow decode (not measured).
+
+\hypertarget{mode-b-hybrid-gpu-prefill-cpu-decode}{%
+\section{Mode B: hybrid (GPU prefill, CPU
+decode)}\label{mode-b-hybrid-gpu-prefill-cpu-decode}}
+
+Prefill (reading the prompt) runs on the GPU and decode (writing the
+answer) on the 12 prime cores, in one process with one copy of the
+weights. With iq4nl-d4, decode reaches 42--45 t/s in short runs at empty
+context and 39--40 t/s on average over real answers of up to 400 tokens.
+All 12 decode threads must finish each step together, so other work on
+their cores slows it: by 14\% with 6 busy programs and 18\% with 12.
+
+Start it with llmx (this is the default for {\codefont qwen4q4}):
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\footnotesize,frame=single,rulecolor=\color{rulegray}]
+.\llmx qwen4q4
+\end{Verbatim}
+
+or directly:
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\footnotesize,frame=single,rulecolor=\color{rulegray}]
+$env:GGML_OPENCL_HYBRID = '1'; $env:GGML_OPENCL_QSA_GATHER = '1'
+C:\llama-hybrid\llama-server.exe -m C:\llama\models\qwen4-iq4nl-d4\Qwen4-35B-A3B-iq4nl-d4.gguf -ngl 0 -t 12 -C 0x3ffc0 --cpu-strict 1 -tb 12 -Cb 0x3ffc0 --cpu-strict-batch 1 -fa on -ub 1024 --lazy-mode on -c 65536 --jinja --port 8082
+\end{Verbatim}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.3950}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.6050}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Setting
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Why
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+{\codefont GGML\_\allowbreak{}OPENCL\_\allowbreak{}HYBRID=\allowbreak{}1}
+with {\codefont -{}\allowbreak{}ngl\ \allowbreak{}0} & Turns on the
+hybrid: weights in CPU memory the GPU can read, GPU used for prefill
+only \\
+{\codefont -{}\allowbreak{}t\ \allowbreak{}12\ \allowbreak{}-{}\allowbreak{}C\ \allowbreak{}0x3ffc0\ \allowbreak{}-{}\allowbreak{}-{}\allowbreak{}cpu-{}\allowbreak{}strict\ \allowbreak{}1}
+& 12 decode threads, one per prime core (6--17), each fixed to its
+core \\
+{\codefont -{}\allowbreak{}tb\ \allowbreak{}12\ \allowbreak{}-{}\allowbreak{}Cb\ \allowbreak{}0x3ffc0\ \allowbreak{}-{}\allowbreak{}-{}\allowbreak{}cpu-{}\allowbreak{}strict-{}\allowbreak{}batch\ \allowbreak{}1}
+& The same pinning for the batch thread pool, used by short prompts \\
+{\codefont -{}\allowbreak{}fa\ \allowbreak{}on} & The CPU decode
+attention that skips masked keys \\
+{\codefont -{}\allowbreak{}ub\ \allowbreak{}1024} & Prefill batch size
+for the GPU: 1024 is fastest (320 t/s); 512 is 7.5\% slower, 2048 and
+4096 about 5\% slower \\
+{\codefont -{}\allowbreak{}-{}\allowbreak{}lazy-{}\allowbreak{}mode\ \allowbreak{}on}
+& The n-gram table is read from SSD on demand instead of loaded \\
+\end{longtable}
+
+\hypertarget{how-the-work-is-split}{%
+\subsection{How the work is split}\label{how-the-work-is-split}}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  A prompt of 32 tokens or more is prefilled on the GPU: 260--320 t/s
+  for iq4nl-d4, depending on what else runs. The GPU reads the
+  CPU\textquotesingle s repacked Q4\_0, IQ4\_NL, Q4\_K, Q5\_K, Q6\_K and
+  Q8\_0 weights in place.
+\item
+  A shorter prompt (a follow-up turn, a tool result) is prefilled on the
+  CPU, at about 90--110 t/s. The threshold is
+  {\codefont LLAMA\_\allowbreak{}HYBRID\_\allowbreak{}MIN\_\allowbreak{}TOKENS}
+  (default 32).
+\item
+  Every generated token is decoded on the 12 prime cores. The threads
+  meet at a barrier after each step, so one delayed thread delays all
+  twelve.
+\end{enumerate}
+
+\hypertarget{cpu-pinning}{%
+\subsection{CPU pinning}\label{cpu-pinning}}
+
+The pinning flags keep decode on cores 6--17, but Windows still
+schedules other programs there. For full speed, move whatever else runs
+to cores 0--5 (mask {\codefont 0x3F}). The next section shows how for
+the usual suspects. On another X2 model, run cpu-classes.ps1 once: it
+lists the prime cores from Windows\textquotesingle{} own CPU data and
+prints the masks to use in place of 0x3ffc0 and 0x3F. Thread counts
+below 12 do not help: 10 and 8 threads decode at about 41 and 36 t/s.
+
+\hypertarget{power}{%
+\subsection{Power}\label{power}}
+
+Run on mains power. Sustained decode is set by a power or thermal
+budget: back-to-back runs fall from about 48 to 44.5 t/s within about 90
+s and recover only after several minutes idle. These figures are for
+Q4\_0. The power mode makes little difference to the server: 44.6 t/s in
+both Balanced and Best performance.
+
+\hypertarget{speculative-decoding-mtp}{%
+\subsection{Speculative decoding (MTP)}\label{speculative-decoding-mtp}}
+
+Use MTP through {\codefont qwen4code}, for file edits and structured
+output. The current build pauses drafting when it does not pay, limits
+the drafter to the first 65,536 tokens of the vocabulary, and averages
+40.1--41.4 t/s against 38.8--39.6 without drafts. Prose is about 10\%
+slower with it, so {\codefont qwen4q4} leaves MTP off. Earlier builds
+without these changes gave 0.89--1.01× with Q4\_0.
+
+\hypertarget{keeping-other-work-off-the-prime-cores}{%
+\section{Keeping other work off the prime
+cores}\label{keeping-other-work-off-the-prime-cores}}
+
+The browser showing the chat is the biggest offender: moving it to cores
+0--5 raised web UI decode from about 31 to 39 t/s. Streaming re-renders
+the growing answer, and on the prime cores that work stalls the decode
+threads.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.5900}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.4100}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Same server, Mode B, Q4\_0, depth under 6K
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Decode t/s
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Chat web UI in Chrome, Chrome unrestricted & about 31 (36 at the start
+of an answer) \\
+Chat web UI in Chrome on cores 0--5 & 39.0 \\
+API, no browser, a download running & 41.1 \\
+API, idle machine (earlier benchmark, 256-token answers) & 45.7 \\
+\end{longtable}
+
+\hypertarget{the-core-switch}{%
+\subsection{The core switch}\label{the-core-switch}}
+
+The core switch moves your other programs to the six slow cores with one
+button, and gives them all cores back when you press it again. It is
+part of the install kit.
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  Start it from the "llama cores" desktop icon, or run
+  {\codefont llama-{}\allowbreak{}core-{}\allowbreak{}switch.\allowbreak{}cmd}.
+  In the kit,
+  {\codefont oryon-{}\allowbreak{}setup.\allowbreak{}ps1\ \allowbreak{}-{}\allowbreak{}SwitchShortcut}
+  makes the icon; {\codefont -{}\allowbreak{}AdminShortcut} makes one
+  that starts as administrator.
+\item
+  Press the button. ON limits every program on the list to cores 0--5 at
+  low priority, including programs you start later.
+\item
+  Press \textbf{Apps...} to change the list: pick from the running
+  programs or type a name such as {\codefont Dropbox*}, then press
+  \textbf{Save}.
+\item
+  Tick "only while llama is running" to give programs all cores whenever
+  no model runs.
+\end{enumerate}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.3750}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.6250}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Color in the Apps window
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Meaning
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Green & On the slow cores now \\
+Blue & On the list, not moved now \\
+Orange & Needs the switch to run as administrator \\
+Yellow or red & Added or removed, not saved yet \\
+\end{longtable}
+
+In December tests, decode went from 42.8 t/s with the switch off to 45.2
+with it on (44.4 when run as administrator). The runs were not
+alternated, so treat the 4--5\% gain as approximate. It never touches
+{\codefont llama-{}\allowbreak{}*} programs and changes no system
+settings. Chips with a single type of core, such as the first Snapdragon
+X, do not need it.
+
+\hypertarget{browser}{%
+\subsection{Browser}\label{browser}}
+
+{\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}web}
+opens the chat UI in its own Chrome window on cores 0--5, with a
+separate profile in
+{\codefont C:\textbackslash{}\allowbreak{}llama\textbackslash{}\allowbreak{}chrome-{}\allowbreak{}webui},
+so your normal Chrome stays unrestricted. It first checks that
+llama-server answers on port 8082, then opens Open WebUI at
+{\codefont http:/\allowbreak{}/\allowbreak{}localhost:3000} if that is
+running, and port 8082 otherwise. Start the model first
+({\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}qwen4q4},
+wait for "listening on"), and Open WebUI with
+{\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llm.\allowbreak{}ps1\ \allowbreak{}webui}.
+
+To put all of Chrome on the slow cores, close every Chrome window, then
+start it with an affinity mask. Child processes inherit the mask. In
+daily use browsing stays responsive on cores 0--5.
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\footnotesize,frame=single,rulecolor=\color{rulegray}]
+cmd --% /c start "" /affinity 3F "C:\Program Files\Google\Chrome\Application\chrome.exe"
+\end{Verbatim}
+
+{\codefont -{}\allowbreak{}-{}\allowbreak{}\%} stops PowerShell from
+rewriting the quotes; without it, {\codefont start} cannot find the
+program.
+
+\hypertarget{any-other-program}{%
+\subsection{Any other program}\label{any-other-program}}
+
+Start it the same way
+({\codefont start\ \allowbreak{}/\allowbreak{}affinity\ \allowbreak{}3F\ \allowbreak{}\textless{}program\textgreater{}}),
+or move a running one. Processes it starts afterwards inherit the mask.
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\footnotesize,frame=single,rulecolor=\color{rulegray}]
+(Get-Process <name>).ProcessorAffinity = 0x3F
+\end{Verbatim}
+
+\hypertarget{open-webui-in-docker}{%
+\subsection{Open WebUI in Docker}\label{open-webui-in-docker}}
+
+The container cannot be pinned to host cores. Docker Desktop runs it in
+the WSL2 virtual machine, Windows refuses affinity changes on that
+VM\textquotesingle s {\codefont vmmem} process, and
+{\codefont docker\ \allowbreak{}update\ \allowbreak{}-{}\allowbreak{}-{}\allowbreak{}cpuset-{}\allowbreak{}cpus}
+only picks the VM\textquotesingle s virtual CPUs. What can be done (only
+the first was measured):
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  Raise llama-server\textquotesingle s priority so decode wins when both
+  want a prime core:
+  {\codefont (Get-{}\allowbreak{}Process\ \allowbreak{}llama-{}\allowbreak{}server).\allowbreak{}PriorityClass\ \allowbreak{}=\allowbreak{}\ \allowbreak{}\textquotesingle{}High\textquotesingle{}}.
+  With nothing competing it made no difference (41.1 vs 41.2 t/s).
+\item
+  Cap the container
+  ({\codefont docker\ \allowbreak{}update\ \allowbreak{}-{}\allowbreak{}-{}\allowbreak{}cpus\ \allowbreak{}1\ \allowbreak{}open-{}\allowbreak{}webui})
+  or the whole VM ({\codefont [wsl2]} then
+  {\codefont processors=\allowbreak{}2} in
+  {\codefont \%UserProfile\%\textbackslash{}\allowbreak{}.\allowbreak{}wslconfig},
+  then
+  {\codefont wsl\ \allowbreak{}-{}\allowbreak{}-{}\allowbreak{}shutdown}).
+\item
+  Send tokens to the browser in groups, if your Open WebUI version has
+  {\codefont CHAT\_\allowbreak{}RESPONSE\_\allowbreak{}STREAM\_\allowbreak{}DELTA\_\allowbreak{}CHUNK\_\allowbreak{}SIZE}
+  (for example
+  {\codefont -{}\allowbreak{}e\ \allowbreak{}CHAT\_\allowbreak{}RESPONSE\_\allowbreak{}STREAM\_\allowbreak{}DELTA\_\allowbreak{}CHUNK\_\allowbreak{}SIZE=\allowbreak{}8}).
+\item
+  Run Open WebUI natively
+  ({\codefont pip\ \allowbreak{}install\ \allowbreak{}open-{}\allowbreak{}webui})
+  and start it with
+  {\codefont start\ \allowbreak{}/\allowbreak{}affinity\ \allowbreak{}3F}.
+\end{enumerate}
+
+\hypertarget{background-jobs}{%
+\subsection{Background jobs}\label{background-jobs}}
+
+Large downloads, antivirus scans, builds and indexing take prime cores
+and SSD bandwidth (the n-gram table is read from SSD every token). Run
+them between chats, or pin them to {\codefont 0x3F}.
+
+\hypertarget{performance-reference}{%
+\section{Performance reference}\label{performance-reference}}
+
+Mode B writes 1.6--1.7 times as fast as Mode A up to 64K of context;
+Mode A reads prompts 18--31\% faster. Measured on the X2E-94-100 on 29
+December 2026 with {\codefont llama-{}\allowbreak{}bench} (2,048-token
+prompts, 64-token answers, two runs each, Balanced power mode, other
+programs open). In a mid-December session, Mode B read at 305--322 t/s
+and wrote at 42--47 t/s at empty context, so expect differences of that
+size between days.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1485}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1535}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1535}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1287}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1485}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1485}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1188}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Context already filled
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Mode B writes, iq4nl-d4
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Mode A writes, iq4nl-d4
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Mode A writes, Q4\_0
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Mode B reads, iq4nl-d4
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Mode A reads, iq4nl-d4
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Mode A reads, Q4\_0
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+0 & 42.3 & 24.3 & 34.3 & 257 & 304 & 531 \\
+9K & 37.6 & 22.8 & 31.3 & 237 & 279 & 465 \\
+16K & 36.3 & 22.5 & 30.2 & 232 & 274 & 446 \\
+32K & 35.1 & 21.3 & 27.3 & 216 & 263 & 409 \\
+64K & 31.9 & 20.3 & 25.7 & 184 & 241 & 365 \\
+128K & 14.9 / 23.8 & 17.4 & -- & 138 / 165 & 182 & -- \\
+\end{longtable}
+
+At 128K, Mode B ran twice and gave two different results: the slow run
+started with 31 GB of RAM free, the fast one with 37 GB. Mode A ran
+once.
+
+\hypertarget{with-other-programs-busy}{%
+\subsection{With other programs busy}\label{with-other-programs-busy}}
+
+Mode B stays well ahead of Mode A even when the CPU is loaded. The test
+ran 6 or 12 calculation loops next to the model, free to use any core;
+it did not test programs that load the memory heavily.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Busy programs
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Mode B writes
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Mode A writes
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+none & 44.7 / 45.3 & 24.7 / 25.0 \\
+6 & 37.7 / 40.0 & 23.8 / 24.1 \\
+12 & 36.3 / 37.1 & 22.3 / 23.1 \\
+\end{longtable}
+
+\hypertarget{choosing-a-mode-by-snapdragon-x2-model}{%
+\section{Choosing a mode by Snapdragon X2
+model}\label{choosing-a-mode-by-snapdragon-x2-model}}
+
+Mode B should write faster on every X2 model: about 1.8 times as fast as
+Mode A on the 18-core parts and about 1.6 times on the 12-core X2 Elite
+parts. Only the X2E-94-100 was measured; every other row is a projection
+and should be read as a range, not a promise. All figures are for
+iq4nl-d4 at empty context, in t/s.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 14\tabcolsep) * \real{0.2010}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 14\tabcolsep) * \real{0.1156}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 14\tabcolsep) * \real{0.0955}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 14\tabcolsep) * \real{0.0905}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 14\tabcolsep) * \real{0.1910}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 14\tabcolsep) * \real{0.1005}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 14\tabcolsep) * \real{0.1005}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 14\tabcolsep) * \real{0.1055}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Model
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Prime + other cores
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Memory bandwidth
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+GPU
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Recommended
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Mode B decode t/s
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Mode A decode t/s
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Mode B prefill t/s
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\href{https://www.qualcomm.com/laptops/products/snapdragon-x2-elite}{X2E-94-100}
+Elite Extreme (tested) & 12 + 6 & 228 GB/s & X2-90, 1.85 GHz & Mode B &
+42--45 (measured) & 24--25 (measured) & 257--322 (measured) \\
+\href{https://www.qualcomm.com/laptops/products/snapdragon-x2-elite}{X2E-96-100}
+Elite Extreme & 12 + 6 & 228 GB/s & X2-90, 1.85 GHz & Mode B & 42--45 &
+24--25 & about 300 \\
+\href{https://www.qualcomm.com/laptops/products/snapdragon-x2-elite}{X2E-90-100}
+Elite & 12 + 6 & 152 GB/s & X2-90, 1.70 GHz & Mode B & 31--38 & 16--20 &
+about 275 \\
+\href{https://www.qualcomm.com/laptops/products/snapdragon-x2-elite}{X2E-88-100}
+Elite & 12 + 6 & 152 GB/s & X2-90, 1.70 GHz & Mode B & 30--37 & 16--20 &
+about 275 \\
+\href{https://www.qualcomm.com/laptops/products/snapdragon-x2-elite}{X2E-84-100},
+\href{https://www.qualcomm.com/laptops/products/snapdragon-x2-elite}{X2E-80-100}
+Elite & 6 + 6 & 152 GB/s & X2-85, 1.70 GHz & Mode B & 24--29 & 15--18 &
+200--235 \\
+\href{https://www.qualcomm.com/laptops/products/snapdragon-x2-elite}{X2E-78-100}
+Elite & 6 + 6 & 152 GB/s & X2-85, 1.35 GHz & Mode B & 22--27 & 13--16 &
+160--185 \\
+\href{https://www.qualcomm.com/laptops/products/snapdragon-x2-plus}{X2P-64-100}
+Plus & 6 + 4 & 152 GB/s & X2-45, 1.70 GHz & Mode B & 23--28 & 11--15 &
+150--165 \\
+\href{https://www.qualcomm.com/laptops/products/snapdragon-x2-plus}{X2P-42-100}
+Plus & 6 + 0 & 152 GB/s & X2-45, 0.91 GHz & Mode B with 5 threads, if at
+all & 17--22, uneven & 7--10 & 80--90 \\
+\end{longtable}
+
+What decides the choice on each group:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{X2E-94 and X2E-96, the only 192-bit (228 GB/s) parts.} As
+  tested. The X2E-96\textquotesingle s 5.0 GHz boost applies to one or
+  two cores, so decode on 12 cores is unchanged.
+\item
+  \textbf{X2E-90 and X2E-88, 18 cores on a 128-bit bus.} Both modes
+  stream about 2.1--2.2 GB of weights per token, so both lose about a
+  quarter of their speed to the narrower bus; Mode B keeps about the
+  same lead. Pinning works exactly as on the tested machine.
+\item
+  \textbf{X2E-84, X2E-80 and X2E-78, 6 prime cores.} Decode on 6 threads
+  is bound by core count, not by the bus, so Mode B drops to roughly
+  60\% of the tested speed while Mode A loses less. The 6 other cores
+  remain for everything else, as on the tested machine. Whether Mode B
+  also keeps its lead under heavy load on six prime cores has not been
+  tested.
+\item
+  \textbf{X2P-64, X2 Plus with an X2-45 GPU.} The small GPU makes Mode A
+  slow, so Mode B should write about twice as fast. Only 4 other cores
+  remain: keep the browser and Open WebUI on them and little else.
+\item
+  \textbf{X2P-42, 6 cores in all.} Mode B needs every core but one, and
+  anything Windows runs on the decode cores stalls all threads at the
+  barrier. Use {\codefont -{}\allowbreak{}t\ \allowbreak{}5} and expect
+  uneven speed; Mode A is steadier but about half as fast.
+\end{itemize}
+
+RAM matters more than the model letter: the default model needs 22.4 GB
+at 64K context. A 32 GB laptop runs it with
+{\codefont -{}\allowbreak{}c\ \allowbreak{}32768} and one chat (see
+Running in 32 GB); a 16 GB one should use a smaller model. Thin 14-inch
+designs also hold lower sustained power (60 W peak and 31 W sustained in
+the Zenbook A14 with the X2E-88, against 97 W and 72 W in the Zenbook
+A16 with the X2E-94), so expect a larger drop from short-run to
+sustained speed on them.
+
+\hypertarget{running-in-32-gb}{%
+\subsection{Running in 32 GB}\label{running-in-32-gb}}
+
+Qwen4 runs in 32 GB at 32K context with one chat at a time, at 37--40
+t/s when about 24.7 GB is free at the start. This was measured on the 48
+GB laptop with the extra memory taken away; no real 32 GB machine has
+been tested.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.2985}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.2736}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.1045}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.3234}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Free RAM at start
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Reads a 4,343-token prompt (t/s)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Writes (t/s)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+What happens
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+34--36 GB, 64K context, 4 chats & 188--207 & 40--42 & Full settings \\
+24.7 GB & 155--158 & 37--40 & All weights shared with the GPU \\
+22.6--24.7 GB, driver refuses memory & 109--126 & 23--32 & 2--4 GB of
+weights stay in plain memory \\
+20.5 GB & 23 & 5--17 & Windows swaps \\
+\end{longtable}
+
+The setup script chooses the settings from the installed RAM:
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1700}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1900}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.2450}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1700}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.2250}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+RAM
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Context
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Chats at once
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+{\codefont -{}\allowbreak{}ub}
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Prompt cache
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+64 GB & 262,144 & 4 & 1024 & 4096 MiB \\
+48 GB & 65,536 & 4 & 1024 & 1024 MiB \\
+32 GB & 32,768 & 1 & 512 & 256 MiB \\
+16--24 GB & 8,192 & 1 & 512 & none \\
+\end{longtable}
+
+\begin{itemize}
+\tightlist
+\item
+  Close large programs before starting.
+  {\codefont oryon-{}\allowbreak{}serve.\allowbreak{}ps1} warns when too
+  little RAM is free.
+\item
+  Below about 23 GB free, a start or a request can still abort. The
+  script then restarts the server and keeps more GPU memory free.
+\item
+  On 16--24 GB machines the setup installs, but Windows swaps. Pass a
+  smaller model with {\codefont -{}\allowbreak{}Model}.
+\end{itemize}
+
+\hypertarget{how-the-projections-were-made}{%
+\subsection{How the projections were
+made}\label{how-the-projections-were-made}}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Mode B decode:} a measured per-token time of about 7 ms of
+  fixed work plus weight streaming, fitted to the 8-, 10- and 12-thread
+  runs on the tested machine (36, 41 and 48 t/s for Q4\_0), scaled to
+  95\% for iq4nl-d4. On the 128-bit parts the streaming share is
+  rescaled to 58--75\% of 152 GB/s (the tested machine reaches about
+  58\% of 228 GB/s).
+\item
+  \textbf{Mode A decode:} about 13 ms of launch and small-kernel time,
+  scaled by GPU clock and size, plus weight streaming at the same
+  bandwidth fractions. This was fitted to Q4\_0; the table scales it by
+  0.77, the ratio of iq4nl-d4 to Q4\_0 on the tested machine.
+\item
+  \textbf{Prefill:} the measured 298 t/s scaled by GPU clock and by
+  3DMark Steel Nomad scores relative to the X2-90 (X2-85 about
+  0.67--0.79, X2-45 about 0.43--0.55). Q4\_0 prefills about 1.4× faster
+  on every model.
+\end{itemize}
+
+\hypertarget{setting-up-another-x2-model}{%
+\subsection{Setting up another X2
+model}\label{setting-up-another-x2-model}}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  Run {\codefont cpu-{}\allowbreak{}classes.\allowbreak{}ps1}. It prints
+  which logical processors are prime cores, the decode flags
+  ({\codefont -{}\allowbreak{}t}, {\codefont -{}\allowbreak{}C},
+  {\codefont -{}\allowbreak{}Cb}) and the mask for everything else.
+\item
+  With the install kit,
+  {\codefont oryon-{}\allowbreak{}setup.\allowbreak{}ps1} writes the
+  right threads and masks by itself. With
+  {\codefont llmx.\allowbreak{}ps1}, replace
+  {\codefont -{}\allowbreak{}t\ \allowbreak{}12}, {\codefont 0x3ffc0}
+  and {\codefont /\allowbreak{}affinity\ \allowbreak{}3F} with the
+  printed values; the direct commands in this manual change the same
+  way.
+\item
+  Run {\codefont oryon-{}\allowbreak{}check.\allowbreak{}ps1} for Mode B
+  and one {\codefont llama-{}\allowbreak{}bench} run with
+  {\codefont -{}\allowbreak{}ngl\ \allowbreak{}99} for Mode A, and keep
+  the faster one.
+\end{enumerate}
+
+\hypertarget{what-else-was-tried-december-2026}{%
+\section{What else was tried (December
+2026)}\label{what-else-was-tried-december-2026}}
+
+None of these beat Mode B for Qwen4 on this laptop. Decode figures are
+tokens per second against Mode B\textquotesingle s 44--46 measured in
+the same session.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.3350}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.3100}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.2600}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.0950}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Experiment
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Best result
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Against Mode B
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Status
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+DFlash2 block drafter, raw prompts, 3 drafted tokens & 2.09 tokens
+accepted per step, each step 2.25× as costly & 0.94× decode & Dropped \\
+DFlash2, chat prompts, 3 drafted tokens & 2.02 tokens per step & 0.80×
+decode & Dropped \\
+NPU (Hexagon v81): dense layers on the NPU, experts on the CPU & pp512
+286--297 t/s, decode 18.8--19.3 t/s & 0.85× prefill (pp2048 271 vs 320),
+0.42× decode & Not for daily use \\
+CPU+GPU co-execution of the expert matmuls in decode (GPU takes 25\%, 32
+work-groups) & 30.5 t/s & 0.68× decode & Parked \\
+CPU+GPU co-execution of the dense matmuls in decode (GPU takes 25\%) &
+20.5 t/s & 0.45× decode & Parked \\
+\end{longtable}
+
+\hypertarget{dflash2}{%
+\subsection{DFlash2}\label{dflash2}}
+
+The drafter is accepted far less often here than in its reference
+results: 2.0--2.3 tokens per step against 2.8--3.3 in SGLang. A Q8\_0
+target raises this only 5--10\% (2.17 and 2.39 at 3 and 7 drafted
+tokens), so the 4-bit quantization is not the cause. Each verify step
+costs 2.3--3.7× a normal decode step on the CPU, so the drafter loses at
+every draft length (0.63--0.94×).
+
+A second trial on 28 December used Unsloth\textquotesingle s Qwen4
+drafter, automatic draft counts and a smaller drafter vocabulary, which
+cut the drafter\textquotesingle s time from 15 to 9 ms per round. It
+still averaged 35.0--36.8 t/s, against 38.8--39.6 without drafts and
+40.1--41.4 with MTP. On the dense models the same drafter type is a
+clear gain; see Choosing a model and its settings.
+
+\hypertarget{npu}{%
+\subsection{NPU}\label{npu}}
+
+The NPU build
+({\codefont C:\textbackslash{}\allowbreak{}llama-{}\allowbreak{}hex})
+runs once {\codefont sign-{}\allowbreak{}htp.\allowbreak{}ps1} has
+signed its HTP libraries. One process gets at most four NPU sessions of
+3.35 GB, and more than one session crashes
+({\codefont dspqueue\_\allowbreak{}write\ \allowbreak{}failed\ \allowbreak{}0x0e}),
+so only about 3.35 GB of weights fit on the NPU. Each switch between CPU
+and NPU costs about 350 µs, which halves decode. Polling
+({\codefont GGML\_\allowbreak{}HEXAGON\_\allowbreak{}OPPOLL=\allowbreak{}1})
+is faster than blocking waits: 18.8 against 15.7 t/s. NPU prefill is
+useful only if the GPU is busy with something else.
+
+\hypertarget{cpugpu-co-execution}{%
+\subsection{CPU+GPU co-execution}\label{cpugpu-co-execution}}
+
+Splitting each decode matmul between the CPU and the GPU makes decode
+slower, because the GPU adds little memory bandwidth on this chip. A
+token reads 2.0--2.2 GB of weights; the GPU reads its share from CPU
+memory at about 9 GB/s in this pattern, and each handoff costs at least
+11 µs over about 240 matmuls per token. Rules found on the Adreno X2-90
+along the way:
+
+\begin{itemize}
+\tightlist
+\item
+  Fine-grained shared memory works, but each atomic load from the GPU
+  costs about 4 µs, and atomic read-modify-write across work-groups
+  loses updates.
+\item
+  A spinning GPU work-group starves the others unless it backs off (256
+  iterations between polls).
+\item
+  Windows resets the GPU after about 2 s, so a resident kernel must be
+  restarted every 100 ms or so.
+\item
+  At most 32--48 work-groups are resident at once; with 64, co-execution
+  stops.
+\end{itemize}
+
+The code is on branch {\codefont exp-{}\allowbreak{}coexec} only (not in
+this version) and stays off unless
+{\codefont GGML\_\allowbreak{}OPENCL\_\allowbreak{}COEXEC=\allowbreak{}1}
+is set.
+
+\hypertarget{larger-prefill-chunks}{%
+\subsection{Larger prefill chunks}\label{larger-prefill-chunks}}
+
+{\codefont -{}\allowbreak{}ub\ \allowbreak{}1024} stays the best chunk
+size in Mode B: pp4096 runs at 320 t/s against 305 t/s at
+{\codefont -{}\allowbreak{}ub\ \allowbreak{}2048} and
+{\codefont -{}\allowbreak{}ub\ \allowbreak{}4096} (build
+{\codefont llama-{}\allowbreak{}cpu39}). Before that build, 2048 and
+4096 fell to 237 and 153 t/s because one GPU copy per recurrent layer
+(the conv-state concat) slowed 30× once the chunk outgrew the caches; a
+tiled kernel fixed it with identical perplexity (7.3127). Going above
+1024 cannot pay much, because the dense prefill matmul re-reads its
+weights for every 32 tokens whatever the chunk size; walking the matmul
+in a different order
+({\codefont GGML\_\allowbreak{}OPENCL\_\allowbreak{}HY\_\allowbreak{}NMAJOR=\allowbreak{}1})
+did not help. In llama-bench,
+{\codefont -{}\allowbreak{}ub\ \allowbreak{}4096} also failed to
+allocate 3880 MiB of logits before
+{\codefont llama-{}\allowbreak{}cpu38}; llama-server was never affected.
+
+\hypertarget{troubleshooting}{%
+\section{Troubleshooting}\label{troubleshooting}}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Symptom
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Cause
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Fix
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Browser shows 404 File Not Found at 127.0.0.1:8082 & An old build
+without the built-in chat page & Start one of the four presets, or use
+Open WebUI
+({\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llm.\allowbreak{}ps1\ \allowbreak{}webui}) \\
+Browser shows ERR\_CONNECTION\_REFUSED, or
+{\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}web}
+says no llama-server is answering & The model server is not running or
+still loading & Start
+{\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}qwen4q4}
+in another window and wait for "listening on" \\
+Web UI shows about 30 t/s in Mode B, the API about 41 & The browser
+renders the stream on the prime cores &
+{\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}web},
+or start Chrome with
+{\codefont /\allowbreak{}affinity\ \allowbreak{}3F} \\
+Speed falls steadily over a long answer & Power or thermal budget, plus
+browser rendering that grows with the answer & Mains power; browser on
+cores 0--5; several minutes idle restores burst speed \\
+Mode B slower whenever something else is busy & Another program on cores
+6--17 delays one decode thread, and the barrier makes all 12 wait & Turn
+on the core switch, or pin that program to {\codefont 0x3F}. Expect
+14--18\% less speed with 6--12 busy programs \\
+Short follow-up prompts prefill at about 100 t/s & Prompts under 32
+tokens prefill on the CPU by design & Expected; set
+{\codefont LLAMA\_\allowbreak{}HYBRID\_\allowbreak{}MIN\_\allowbreak{}TOKENS}
+lower to send them to the GPU \\
+{\codefont start} says the file cannot be found & PowerShell rewrote the
+quotes passed to {\codefont cmd} & Put
+{\codefont -{}\allowbreak{}-{}\allowbreak{}\%} right after
+{\codefont cmd}, as in the Chrome example \\
+install-hybrid.ps1 stops with NativeCommandError & OpenCL messages on
+stderr under an old version of the script & Use the current script,
+which runs the check through Start-Process \\
+llama-server crashed during MTP speculative decoding & Lookahead race
+fixed in commit {\codefont 0c1606e} & Fixed in every build this manual
+uses; update if you see it \\
+Memory runs low while loading & Large context reserves KV cache & Lower
+{\codefont -{}\allowbreak{}c} ({\codefont -{}\allowbreak{}Ctx} in llmx)
+and close large programs; Qwen4 needs 22.4 GB at 64K context \\
+\end{longtable}
+
+To tell server problems from client problems, send a request straight to
+the API, bypassing the browser.
+{\codefont C:\textbackslash{}\allowbreak{}llama\textbackslash{}\allowbreak{}check-{}\allowbreak{}realuse.\allowbreak{}ps1}
+does this three times against a running server and prints decode t/s.
+
+\hypertarget{reference-flags-and-environment-variables}{%
+\section{Reference: flags and environment
+variables}\label{reference-flags-and-environment-variables}}
+
+The defaults are the tuned settings; change them only for A/B tests. Set
+a variable in PowerShell before starting the server, for example
+{\codefont \$env:LLAMA\_\allowbreak{}HYBRID\_\allowbreak{}MIN\_\allowbreak{}TOKENS\ \allowbreak{}=\allowbreak{}\ \allowbreak{}\textquotesingle{}16\textquotesingle{}}.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.1700}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.4150}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.4150}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Variable
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Default
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Effect
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+{\codefont GGML\_\allowbreak{}OPENCL\_\allowbreak{}HYBRID} & off &
+{\codefont 1} turns on Mode B (use with
+{\codefont -{}\allowbreak{}ngl\ \allowbreak{}0}) \\
+{\codefont GGML\_\allowbreak{}OPENCL\_\allowbreak{}QSA\_\allowbreak{}GATHER}
+& on in this version; off in builds before 29 December & Faster long
+prompts on Qwen4: 224 against 141 t/s at 64K context (December test).
+{\codefont llmx} and the kit set it; with an older build started by
+hand, set it to 1 yourself \\
+{\codefont GGML\_\allowbreak{}REPACK\_\allowbreak{}SLICE} & off; 128 in
+qwen27fast and muse & Slice size in KB for batches of 5 to 32 tokens, so
+draft checks read the weights from memory only once \\
+{\codefont GGML\_\allowbreak{}CPU\_\allowbreak{}LOOKAHEAD\_\allowbreak{}COLS}
+& 8 in qwen27fast and muse & Largest batch, in tokens, for which the
+next weights are fetched ahead of time (up to 32) \\
+{\codefont LLAMA\_\allowbreak{}DRAFT\_\allowbreak{}COST} & not set;
+150,150,150,150,172,190,191,192 in qwen27fast and muse & Milliseconds
+per round with 0 to 7 DFlash2 drafts; the server uses it to pick the
+number of drafts. Measured on the X2E-94-100: measure again on another
+chip \\
+{\codefont LLAMA\_\allowbreak{}MTP\_\allowbreak{}VOCAB} & off (whole
+vocabulary); 65536 in qwen4code & The MTP drafter proposes only the
+first n tokens of the vocabulary \\
+{\codefont GGML\_\allowbreak{}OPENCL\_\allowbreak{}HYBRID\_\allowbreak{}GPU}
+& on & {\codefont 0} keeps the hybrid memory layout but runs prefill on
+the CPU too (for comparisons) \\
+{\codefont GGML\_\allowbreak{}OPENCL\_\allowbreak{}HYBRID\_\allowbreak{}KQ}
+& on & {\codefont 0} sends Q4\_K, Q5\_K, Q6\_K and IQ4\_NL prefill back
+to the CPU (Q4\_0 stays on the GPU) \\
+{\codefont GGML\_\allowbreak{}OPENCL\_\allowbreak{}IQ4NL\_\allowbreak{}LUT}
+& 1 & {\codefont 0} uses the older constant-table IQ4\_NL decode in GPU
+prefill (about 200 instead of 326 t/s for bartowski\textquotesingle s
+IQ4\_NL) \\
+{\codefont LLAMA\_\allowbreak{}HYBRID\_\allowbreak{}MIN\_\allowbreak{}TOKENS}
+& 32 & Smallest batch prefilled on the GPU in Mode B. Values below 32
+cost about 8\% of prompt speed \\
+{\codefont GGML\_\allowbreak{}OPENCL\_\allowbreak{}HYBRID\_\allowbreak{}TRACE}
+& 0 & 1--3: diagnostic logs (ops sent to the GPU, per-graph timing) \\
+{\codefont GGML\_\allowbreak{}CPU\_\allowbreak{}FA\_\allowbreak{}DECODE}
+& on & {\codefont 0} turns off the sparse-mask CPU decode attention \\
+{\codefont GGML\_\allowbreak{}CPU\_\allowbreak{}FA\_\allowbreak{}DECODE\_\allowbreak{}MULTI}
+& on & {\codefont 0} turns off the 2--4-token decode attention used by
+speculative decoding \\
+{\codefont GGML\_\allowbreak{}CPU\_\allowbreak{}LOOKAHEAD} & on &
+{\codefont 0} turns off the weight lookahead prefetch in CPU decode \\
+{\codefont GGML\_\allowbreak{}CPU\_\allowbreak{}SERIAL} & 2048 & Largest
+op (elements) run on one thread without a barrier; {\codefont 0} turns
+it off \\
+{\codefont GGML\_\allowbreak{}CPU\_\allowbreak{}WFE} & off &
+{\codefont 1}: low-power barrier wait; no speed change measured \\
+{\codefont LLAMA\_\allowbreak{}SPEC\_\allowbreak{}OWN\_\allowbreak{}THREADPOOL}
+& off & {\codefont 1} gives a draft model its own thread pool (slower;
+for tests) \\
+\end{longtable}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.2000}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.8000}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Mask
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Cores
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+{\codefont 0x3ffc0} & 6--17, the 12 prime cores: decode threads \\
+{\codefont 0x3F} & 0--5, the slow cores: everything else \\
+\end{longtable}
+
+Sources:
+\href{https://github.com/matsutitech3/llama.cpp}{matsutitech3/llama.cpp}
+(branch {\codefont exp-{}\allowbreak{}smalln}),
+\href{https://huggingface.co/bartowski/Qwen4-35B-A3B-GGUF}{bartowski/Qwen4-35B-A3B-GGUF}.
+Measurements and the reasoning behind each change are in the companion
+paper, "Decode Optimization of Qwen4-35B-A3B on Snapdragon X2 Elite via
+llama.cpp OpenCL".
+
+Hardware specifications: Qualcomm\textquotesingle s
+\href{https://www.qualcomm.com/laptops/products/snapdragon-x2-elite}{Snapdragon
+X2 Elite} and
+\href{https://www.qualcomm.com/laptops/products/snapdragon-x2-plus}{Snapdragon
+X2 Plus} product pages (cores, GPU clocks, memory bandwidth);
+\href{https://www.tomshardware.com/pc-components/cpus/qualcomms-new-snapdragon-x2-elite-extreme-and-elite-chips-for-pcs-stretch-up-to-a-record-5-ghz-3nm-arm-chips-sport-new-oryon-prime-cores}{Tom\textquotesingle s
+Hardware on the X2 Elite} (192-bit bus on the Extreme only) and
+\href{https://www.tomshardware.com/pc-components/cpus/qualcomm-expands-snapdragon-on-windows-with-x2-plus-10-core-arm-cpu-boasts-35-percent-single-core-jump}{on
+the X2 Plus} (prime and other core split);
+\href{https://www.notebookcheck.net/Qualcomm-Snapdragon-X2-Elite-Extreme-Analysis-Benchmarks-Efficiency-Serious-rival-for-Apple-and-a-problem-for-AMD-Intel.1266974.0.html}{Notebookcheck\textquotesingle s
+X2 Elite Extreme review} (power limits, all-core clocks) and its
+\href{https://www.notebookcheck.net/Qualcomm-Adreno-X2-85-Benchmarks-and-Specs.1138927.0.html}{Adreno
+X2-85} and
+\href{https://www.notebookcheck.net/Qualcomm-SD-X2-Adreno-X2-45-Benchmarks-and-Specs.1332350.0.html}{Adreno
+X2-45} pages (3DMark scores).
+
+\end{document}
