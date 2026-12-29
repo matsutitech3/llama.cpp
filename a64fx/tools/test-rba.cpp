@@ -42,7 +42,8 @@ static int run(int D, int H, int Hk, int N, int NK, int bins, int swa, bool sink
     ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be); return bad;
 }
 int main() {
-    if (!getenv("RBA_BENCH") && !getenv("RBA_DEEP")) setenv("GGML_FA_BIAS_PG", "64", 0);
+    if (!getenv("RBA_BENCH") && !getenv("RBA_DEEP") && !getenv("RBA_SHAPE")) setenv("GGML_FA_BIAS_PG", "64", 0);
+    if (const char * e = getenv("RBA_SHAPE")) { int nk = 0, nth = 0; sscanf(e, "%d,%d", &nk, &nth); run(128, 24, 8, 1, nk, 1025, 1 << 20, true, nth, true); return 0; }
     int bad = 0; const bool quick = getenv("RBA_QUICK");
     for (int nth : quick ? std::vector<int>{1, 3} : std::vector<int>{1, 4, 48}) for (int N : {1, 2, 3, 4, 16, 33}) for (int NK : {N, N + 37, 300}) for (int s = 0; s < 2; s++) { if (NK < N) continue; bad += run(128, 24, 8, N, NK, 65, s ? 40 : 1 << 20, true, nth, false); bad += run(32, 10, 2, N, NK, 1025, 1 << 20, s, nth, false); }
     if (!getenv("RBA_BENCH")) { for (int nth : {1, 3, 16, 48}) for (int N : {1, 2, 3}) for (int NK : {65, 700}) for (int w : {1 << 20, 200}) bad += run(128, 24, 8, N, NK, 129, w, true, nth, false); }   // units by page

@@ -2731,6 +2731,12 @@ dpB)
   export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores; FA_PAGES=1 timeout -s KILL 300 $O/fa | grep -v " OK" | tail -n 4
   export GGML_FA_PG_N=15; for n in 8448 33024 131072 245760; do for N in 1 2 4 12; do for v in "GGML_FA_PG=0" "GGML_FA_PG=16384" "GGML_FA_PG=0 GGML_FA_F16=1 GGML_FA_DEC3=1" "GGML_FA_PG=16384 GGML_FA_F16=1" "GGML_FA_PG=16384 GGML_FA_F16=1 GGML_FA_DEC3_PF=32" "GGML_FA_PG=16384 GGML_FA_F16=1 GGML_FA_DEC3_PF=128"; do
     echo "   $v: $(env $v FA_ROWS=1 FA_NO_CHECK=1 FA_BENCH_REPS=20 FA_BENCH_SHAPE=128,32,2,$N,$n,48 timeout -s KILL 200 $O/fa | grep BENCH)"; done; done; done; rm -rf $O ;;
+dpH)
+  # Where the time of Inkling's decode attention goes: keys in L2 (1 thread), one memory group (12), all; blocks asked for ahead                                                            ~8 min
+  O=/tmp/dph-$$; mkdir -p $O; clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/test-rba.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $( [ -e /usr/lib64/libibverbs.so ] && echo -libverbs ) -o $O/rba || exit 1
+  export OMP_PROC_BIND=close OMP_PLACES=cores GGML_FA_PROF=1 GGML_FA_BIAS_PG=64
+  t() { local n=$1 th=$2; shift 2; echo "   $n keys, $th threads, $*: $(env "$@" OMP_NUM_THREADS=$th RBA_SHAPE=$n,$th timeout -s KILL 200 $O/rba 2>&1 | grep -E " ms|FA_PROF" | sed 's/.*window [0-9]*: //' | paste -sd' ' -)"; }
+  for v in GGML_FA_F16=0 GGML_FA_F16=1 "GGML_FA_BIAS_PF=0" "GGML_FA_BIAS_PF=1" "GGML_FA_BIAS_PF=4" "GGML_FA_BIAS_L1=1"; do t 128 1 $v; t 512 1 $v; t 16384 1 $v; t 65536 12 $v; t 245760 48 $v; done; rm -rf $O ;;
 dpG)
   # Where the time of the fp16 lane kernel goes (GGML_FA_PROF): keys in L2 (one thread, 256 keys again and again), in memory (one thread, one CMG, all), prefetch distances; memory speed of the same access         ~10 min
   O=/tmp/dpg-$$; mkdir -p $O; clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/test-fa.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $( [ -e /usr/lib64/libibverbs.so ] && echo -libverbs ) -o $O/fa || exit 1
