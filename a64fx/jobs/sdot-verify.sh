@@ -2782,6 +2782,8 @@ lw[A-Z])
     lwJ) MM=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; LB="Inkling, drafts, 1 node"; BU=512; X="-md $HOME/models/inkling2-mini/dspark-Inkling-2-Mini-Q8_0.gguf --spec-type draft-dspark --spec-draft-n-max 7" ;;
     lwP) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; LB="Muse, 1 node" ;;
     lwU) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; LB="Muse, drafts, 4 nodes"; E="$E PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=14,28,42 PIPE_TRACE=2 PIPE_DSPARK=$G/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf" ;;
+    lwR|lwT|lwV) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64-h-tp0of$N.gguf; LB="Muse, tensor parallel, drafts, $N nodes"; E="$E TP_HOSTS=$H PIPE_LINK=verbs"; X="-md $G/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf --spec-type draft-dflash2 --spec-draft-n-max 11"
+      [ $PART = lwV ] && { X=; LB="Muse, tensor parallel, $N nodes"; } ;;   # lwR, lwT: with drafts, lwV without; the files of tqH
     lwN) MM=$S/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; LB="Mistral, MTP, 4 nodes"; E="$E PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=11,22,33 PIPE_TRACE=2 PIPE_DSPARK=$S/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf" ;;
     lwO) MM=$S/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; LB="Mistral, MTP, 3 nodes"; E="$E PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=16,32 PIPE_TRACE=2 PIPE_DSPARK=$S/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf" ;; esac
   srun --overlap -K -N $N --ntasks-per-node=1 -c 48 -l env $E $B/bin/llama-server -m $MM -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c $C -b $BU -ub $BU -np 1 --cache-ram 0 --ctx-checkpoints 1 --jinja --host 127.0.0.1 --port 18090 $X > $D/s.log 2>&1 & P=$!

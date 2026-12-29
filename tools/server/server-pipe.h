@@ -9,6 +9,8 @@
 //   PIPE_SPEC_W (5) drafts behind the newest token, PIPE_DSPARK_PMIN: cut a block below this confidence
 //   LLAMA_CACHE_DISK=DIR, LLAMA_CACHE_DISK_MIB: cached prompts go to DIR on every stage's own node and survive a relaunch with the
 //   same cuts on the same nodes; a part that is missing or damaged on one stage means that the prompt is read again
+// Tensor parallelism instead: TP_HOSTS=h0,h1,.. and -m FILE-tp0ofE.gguf; every node runs all layers on its share of the weights, node 0's batches, memory operations and states
+// are repeated on the others (llama_pipe_link.mirror), drafts (--spec-type, -md) run on node 0 alone. The caches work as in the pipeline
 // Stage 0 serves HTTP and samples; the other stages run worker() and follow its batches, memory operations and states
 #include <cstdint>
 #include <string>

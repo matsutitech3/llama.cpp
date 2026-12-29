@@ -28,20 +28,21 @@ namespace {
 struct setup {
     std::vector<std::string> hosts;
     std::vector<int>         cuts;
-    int S = 1, s = 0, port = 29400;
+    int S = 1, s = 0, port = 29400; bool tp = false;   // tp: tensor parallelism (TP_HOSTS), every node has all layers
     setup() {
         auto split = [](const char * v) { std::vector<std::string> r; std::stringstream ss(v ? v : ""); std::string t; while (std::getline(ss, t, ',')) if (!t.empty()) r.push_back(t); return r; };
-        hosts = split(getenv("PIPE_HOSTS"));
+        hosts = split(getenv("PIPE_HOSTS")); const std::vector<std::string> th = split(getenv("TP_HOSTS"));
+        if (th.size() > 1) { if (hosts.size() > 1) PIPE_DIE("PIPE_HOSTS and TP_HOSTS together\n"); hosts = th; tp = true; }
         for (const auto & c : split(getenv("PIPE_CUTS"))) cuts.push_back(atoi(c.c_str()));
         if (hosts.size() < 2) return;
         S = (int) hosts.size();
         const char * st = getenv("PIPE_STAGE") ? getenv("PIPE_STAGE") : getenv("SLURM_PROCID");
         s = st ? atoi(st) : 0;
         if (getenv("PIPE_PORT")) port = atoi(getenv("PIPE_PORT"));
-        if ((int) cuts.size() != S - 1 || s < 0 || s >= S) PIPE_DIE("%d hosts need %d PIPE_CUTS (got %zu), stage %d\n", S, S - 1, cuts.size(), s);
+        if ((!tp && (int) cuts.size() != S - 1) || s < 0 || s >= S) PIPE_DIE("%d hosts need %d PIPE_CUTS (got %zu), stage %d\n", S, S - 1, cuts.size(), s);
     }
-    int l0() const { return s == 0 ? 0 : cuts[s - 1]; }
-    int l1() const { return s == S - 1 ? -1 : cuts[s]; }
+    int l0() const { return s == 0 || tp ? 0 : cuts[s - 1]; }
+    int l1() const { return s == S - 1 || tp ? -1 : cuts[s]; }
 };
 const setup & cfg() { static const setup c; return c; }
 
@@ -79,7 +80,7 @@ tracer trace;
 void open_ring(llama_context * ctx) {
     const llama_model * model = llama_get_model(ctx);
     n_vocab    = llama_vocab_n_tokens(llama_model_get_vocab(model));
-    n_embd_pipe = llama_model_n_embd_pipe(model);
+    n_embd_pipe = cfg().tp ? 0 : llama_model_n_embd_pipe(model);
     ring.open(cfg().hosts, cfg().port, cfg().s, (int) llama_n_batch(ctx), (int) llama_n_seq_max(ctx), n_embd_pipe, n_vocab);
 }
 
@@ -270,7 +271,7 @@ struct stage_files {
 }
 
 int server_stages::in_flight() {
-    static const int G = !enabled() ? 1 : getenv("PIPE_GROUPS") ? std::max(1, atoi(getenv("PIPE_GROUPS"))) : cfg().S;
+    static const int G = !enabled() || cfg().tp ? 1 : getenv("PIPE_GROUPS") ? std::max(1, atoi(getenv("PIPE_GROUPS"))) : cfg().S;
     return G;
 }
 bool server_stages::enabled()   { return cfg().S > 1; }
@@ -278,6 +279,17 @@ bool server_stages::is_worker() { return cfg().s > 0; }
 
 void server_stages::configure(common_params & params) {
     if (!enabled()) return;
+    if (cfg().tp) {   // the same command on every node; -m names the file of node 0 (..-tp0ofE.gguf, a64fx/tools/tp-split.cpp)
+        std::string & m = params.model.path; const std::string a = "-tp0of" + std::to_string(cfg().S); const size_t at = m.rfind(a);
+        if (at == std::string::npos) PIPE_DIE("tensor parallelism on %d nodes needs a model file cut for it (-m ..%s.gguf)\n", cfg().S, a.c_str());
+        m.replace(at, a.size(), "-tp" + std::to_string(cfg().s) + "of" + std::to_string(cfg().S));
+        setenv("GGML_XG_HOSTS", getenv("TP_HOSTS"), 1); setenv("GGML_XG_RANK", std::to_string(cfg().s).c_str(), 1);
+        if (params.sampling.backend_sampling) { LOG_WRN("tensor parallelism: backend sampling is not supported, off\n"); params.sampling.backend_sampling = false; }
+        if (params.ctx_shift) { LOG_WRN("tensor parallelism: context shift is not supported, off\n"); params.ctx_shift = false; }
+        params.fit_params = false; params.n_cache_reuse = 0; params.sleep_idle_seconds = -1; if (params.embedding) PIPE_DIE("no embeddings with tensor parallelism\n");
+        if (is_worker()) { params.speculative.types = { COMMON_SPECULATIVE_TYPE_NONE }; params.speculative.draft.mparams = {}; }   // node 0 drafts
+        return;
+    }
     params.pipe_layer_begin = cfg().l0();
     params.pipe_layer_end   = cfg().l1();
     auto off = [&](bool & v, const char * name) { if (v) { LOG_WRN("pipeline: %s is not supported, off\n", name); v = false; } };
@@ -305,11 +317,12 @@ bool server_stages::attach(llama_context * ctx) {
     front = ctx;
     open_ring(ctx);
     if (round_trip(settings(ctx)).pad == 0) { LOG_ERR("pipeline: the stages run with different settings (context, batch, slots)\n"); return false; }
-    const llama_pipe_link link = { nullptr, link_submit, link_collect, link_memory, link_state };
+    const llama_pipe_link link = { nullptr, link_submit, link_collect, link_memory, link_state, cfg().tp };
     llama_set_pipe_link(ctx, &link);
     llama_pipe_set_async(ctx, in_flight() > 1);
     ring_up = true;
     atexit([] { ring_up = false; put({ 3, 0, 0, 0, 0, 0 }); ring.tx.finish(); });   // end the other stages
+    if (cfg().tp) LOG_INF("tensor parallelism: %d nodes connected\n", cfg().S); else
     LOG_INF("pipeline: %d stages connected, this one runs layers [0, %d)\n", cfg().S, cfg().l1());
     return true;
 }
@@ -330,7 +343,7 @@ static bool send_part(const std::string & name) {
     return ok;
 }
 bool server_stages::export_state(const std::string & file, int seq, uint64_t key) {
-    if (!ring_up) return false;
+    if (!ring_up || cfg().tp) return false;   // tp: a share of the heads, not of the layers
     const hdr h = { 26, (int32_t) file.size(), (int32_t) (uint32_t) (key >> 32), (int32_t) (uint32_t) key, seq, 0 };
     ring.tx.put(pack(arr(&h, 1), arr(file.data(), file.size())));
     const char * all = getenv("PD_SEND_ALL");   // the first stage's file too: the router runs elsewhere
@@ -351,7 +364,7 @@ static bool export_part(llama_context * ctx, const std::string & file, int seq, 
 }
 
 bool server_stages::import_state(const std::string & file, int seq) {
-    if (!ring_up) return false;
+    if (!ring_up || cfg().tp) return false;   // tp: a share of the heads, not of the layers
     const hdr h = { 28, (int32_t) file.size(), 0, 0, seq, 0 };
     ring.tx.put(pack(arr(&h, 1), arr(file.data(), file.size())));
     return round_trip({ 27, 0, 0, 0, seq, 1 }).pad != 0;
@@ -365,6 +378,7 @@ static bool import_part(llama_context * ctx, const std::string & file_all, int s
 
 std::string server_stages::tag() {
     if (!enabled()) return "";
+    if (cfg().tp) return "|tp:" + std::to_string(cfg().S);
     std::string t = "|pipe"; for (int c : cfg().cuts) t += ":" + std::to_string(c);
     return t;
 }
@@ -395,8 +409,9 @@ int server_stages::worker(common_params & params) {
     if (!ctx) PIPE_DIE("stage %d: model or context failed\n", cfg().s);
     llama_memory_t mem = llama_get_memory(ctx);
     const bool last = cfg().s == cfg().S - 1;
+    if (cfg().tp) common_context_can_seq_rm(ctx);   // node 0 tries it too: two decodes
     stage_files files; files.open(llama_get_model(ctx), params);
-    pipe_dspark spec; const bool drafts = last && pipe_dspark::path();
+    pipe_dspark spec; const bool drafts = last && !cfg().tp && pipe_dspark::path();
     if (drafts && !spec.open(ctx, params.cpuparams.n_threads)) PIPE_DIE("the drafter %s does not load\n", pipe_dspark::path());
     bool alive = false; llama_token expect = -1;   // the batch belongs to tokens that agree with the greedy ones here
     open_ring(ctx);
@@ -424,6 +439,12 @@ int server_stages::worker(common_params & params) {
             const int32_t * seq = ints.data(), * pos = seq + n, * tok = pos + n, * out = tok + n;
             const float * in = (const float *) (p + 4 * sizeof(int32_t) * (size_t) n);
             llama_batch_ext_clear(b);
+            if (cfg().tp) {   // on to the next node, then the same batch here: the nodes meet at the first sum
+                if (!last) put_batch(n, seq, pos, tok, out, nullptr, false, 0);
+                for (int32_t i = 0; i < n; i++) { const int idx = llama_batch_ext_add_token(b, seq[i], tok[i]); const llama_pos q = pos[i]; llama_batch_ext_set_pos(b, idx, &q); if (out[i]) llama_batch_ext_set_output_logits(b, idx, true); }
+                const double t0 = now_ms(); const int ret = llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, b); if (ret != 0 && ret != 1) PIPE_DIE("node %d: decode of %d tokens failed (%d)\n", cfg().s, n, ret);   // 1: no room, on node 0 too
+                llama_synchronize(ctx); t_comp += now_ms() - t0; n_batches++; n_tokens += n; continue;
+            }
             for (int32_t i = 0; i < n; i++) {
                 const int idx = llama_batch_ext_add_token(b, seq[i], tok[i]);
                 const llama_pos q = pos[i]; llama_batch_ext_set_pos(b, idx, &q);

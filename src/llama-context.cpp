@@ -1854,7 +1854,7 @@ void llama_context::set_pipe_link(const llama_pipe_link * link) {
         if (g_pipe_ctx == this) { g_pipe_ctx = nullptr; }
         return;
     }
-    GGML_ASSERT(cparams.pipe_l1 > 0 && cparams.pipe_l0 == 0 && "the front end runs the first stage of several");
+    GGML_ASSERT((link->mirror || (cparams.pipe_l1 > 0 && cparams.pipe_l0 == 0)) && "the front end runs the first stage of several");
     GGML_ASSERT((!g_pipe_ctx || g_pipe_ctx == this) && "one pipeline link per process");
     pipe_link  = *link;
     pipe_on    = true;
@@ -1884,6 +1884,12 @@ int llama_context::decode_pipe(const llama_batch_ext & batch_inp) {
         if (t.output) {
             idx_out.push_back(i);
         }
+    }
+    if (pipe_link.mirror) {
+        if (!pipe_link.submit(pipe_link.ud, n, tok.data(), seq.data(), pos.data(), out.data(), nullptr, false, 0)) {
+            return -3;
+        }
+        return decode(batch_inp);   // no room (1): the same on all nodes, the application tries again with less
     }
     const int32_t n_out = (int32_t) idx_out.size();
     if (n_out > (int32_t) n_seq_max()) {
