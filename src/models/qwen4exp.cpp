@@ -1261,7 +1261,8 @@ ggml_tensor * llama_model_qwen4exp::graph::build_qsa_sel(
     // pool_cells. dsZz4: the gathered copy of all n_pool keys (f16 -> f32) was 0.17 ms per QSA layer per decode token at d131k,
     // 1.7 ms of 15; it grows with the context. A prompt keeps the gather (shared by its many tokens)
     static const int64_t ind_max = getenv("LLAMA_LI_IND_MAX") ? atoll(getenv("LLAMA_LI_IND_MAX")) : 8;
-    const bool li_ind = n_tokens <= ind_max;
+    // only where the CPU has the cache: other backends do not know the op's list of rows, they take the first n_pool cache rows for the keys (L40S, p092: nll 1.43 instead of 0.8 for its own answers)
+    const bool li_ind = n_tokens <= ind_max && model.devices.empty();
     ggml_tensor * pooled = nullptr;
     if (!li_ind) {
         pooled = kpool_cache.gather_pooled(inp_kpool->pool_cells);
