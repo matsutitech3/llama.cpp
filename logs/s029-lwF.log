@@ -1,0 +1,23 @@
+== node fx06.cloud.r-ccs.riken.jp part lwF commit 23b307210 fp16 attention on by default; results of s026 - s028, a003 recorded
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 371G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:19 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_15:47:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3023dfe8-770a8b080-6b24743a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1264289 s ago)
+== stage: untimed load took 45 s
+   Muse, 1 node, lane kernel for every pass, window 249088, GB left 7.04
+   WIN Muse, 1 node, lane kernel for every pass code  depth   8192:   8192 tokens read at  224.0 tok/s, first token after    36.6 s | decode  32.03 tok/s
+   WIN Muse, 1 node, lane kernel for every pass prose depth   8587:    196 tokens read at  188.6 tok/s, first token after     1.0 s | decode  32.00 tok/s
+   WIN Muse, 1 node, lane kernel for every pass code  depth  32768:  23982 tokens read at  143.2 tok/s, first token after   167.5 s | decode  29.98 tok/s
+   WIN Muse, 1 node, lane kernel for every pass prose depth  33163:    196 tokens read at  107.1 tok/s, first token after     1.8 s | decode  29.95 tok/s
+   WIN Muse, 1 node, lane kernel for every pass code  depth  65536:  32174 tokens read at   87.9 tok/s, first token after   366.0 s | decode  27.44 tok/s
+   WIN Muse, 1 node, lane kernel for every pass prose depth  65931:    196 tokens read at   71.4 tok/s, first token after     2.7 s | decode  27.40 tok/s
+   WIN Muse, 1 node, lane kernel for every pass code  depth 131072:  64942 tokens read at   53.7 tok/s, first token after  1209.7 s | decode  23.32 tok/s
+   WIN Muse, 1 node, lane kernel for every pass prose depth 131467:    196 tokens read at   42.4 tok/s, first token after     4.6 s | decode  23.31 tok/s
+   WIN Muse, 1 node, lane kernel for every pass code  depth 240000: 108334 tokens read at   31.5 tok/s, first token after  3442.3 s | decode  18.70 tok/s
+   WIN Muse, 1 node, lane kernel for every pass prose depth 240395:    196 tokens read at   25.4 tok/s, first token after     7.7 s | decode  18.66 tok/s
+   GB left 6.63
+0: 0.02.228.687 W warning: failed to mlock 762118144-byte buffer (after previously locking 0 bytes): Cannot allocate memory
+== done
