@@ -1,0 +1,28 @@
+== node fx25.cloud.r-ccs.riken.jp part lwT commit c1a7d569d Tensor parallelism for Inkling 2: the attention cut over the nodes; tp
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx25-root xfs, free 393G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_12:12:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_01:01:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-2008c090-770a8b080-6b2e9354-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1095065 s ago)
+== stage: untimed load took 47 s
+== no server
+0: No symbol "frame" in current context.
+0: [Inferior 1 (process 2784048) detached]
+srun: error: fx25: task 0: Aborted (core dumped)
+srun: Terminating StepId=564796.0
+srun: error: fx26: task 1: Terminated
+srun: error: fx28: task 3: Terminated
+srun: error: fx27: task 2: Terminated
+srun: Force Terminated StepId=564796.0
+== the server is gone
+srun: error: fx25: task 0: Aborted (core dumped)
+srun: Terminating StepId=564796.0
+srun: error: fx26: task 1: Terminated
+srun: error: fx28: task 3: Terminated
+srun: error: fx27: task 2: Terminated
+srun: Force Terminated StepId=564796.0
+srun: error: fx25: task 0: Aborted (core dumped)
+srun: error: fx26: task 1: Terminated
+srun: error: fx28: task 3: Terminated
+srun: error: fx27: task 2: Terminated
+== done
