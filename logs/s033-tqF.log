@@ -1,0 +1,48 @@
+== node fx25.cloud.r-ccs.riken.jp part tqF commit 4de809fcf Sum over the nodes with 4 threads and 16-bit floats for one to a few t
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx25-root xfs, free 393G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_12:12:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_01:01:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-2008c090-770a8b080-6b2e9354-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1083986 s ago)
+== stage: untimed load took 44 s
+   hosts fx25,fx26,fx27,fx28
+   TP Muse, 2 nodes, 0 tokens, sum with 1 threads, 16 bits 0:  tg64 45.84 ; tg64 45.84 
+0: XG_SUM node 0: 20072 sums of one token; us each: send 5.20, wait mean 9.76 p50 12.44 p90 17.30 p99 58.41 max 653, add 4.60
+   TP Muse, 2 nodes, 8192 tokens, sum with 1 threads, 16 bits 0:  tg64 @ d8192 41.15 ; tg64 @ d8192 41.15 
+0: XG_SUM node 0: 20096 sums of one token; us each: send 5.00, wait mean 10.24 p50 12.86 p90 20.02 p99 60.81 max 650, add 5.37
+   TP Muse, 4 nodes, 0 tokens, sum with 1 threads, 16 bits 0:  tg64 57.82 ; tg64 57.82 ; tg64 57.82 ; tg64 57.82 
+0: XG_SUM node 0: 20072 sums of one token; us each: send 6.35, wait mean 18.54 p50 14.02 p90 22.51 p99 74.56 max 5126, add 10.66
+   TP Muse, 4 nodes, 8192 tokens, sum with 1 threads, 16 bits 0:  tg64 @ d8192 54.17 ; tg64 @ d8192 54.17 ; tg64 @ d8192 54.17 ; tg64 @ d8192 54.17 
+0: XG_SUM node 0: 20096 sums of one token; us each: send 6.66, wait mean 16.14 p50 14.32 p90 18.06 p99 78.05 max 664, add 12.00
+   TP Muse, 2 nodes, 0 tokens, sum with 4 threads, 16 bits 0:  tg64 46.33 ; tg64 46.33 
+0: XG_SUM node 0: 20072 sums of one token; us each: send 4.45, wait mean 7.84 p50 3.99 p90 14.67 p99 54.25 max 592, add 3.70
+   TP Muse, 2 nodes, 8192 tokens, sum with 4 threads, 16 bits 0:  tg64 @ d8192 41.67 ; tg64 @ d8192 41.67 
+0: XG_SUM node 0: 20096 sums of one token; us each: send 3.86, wait mean 10.07 p50 10.18 p90 18.10 p99 62.87 max 691, add 3.41
+   TP Muse, 4 nodes, 0 tokens, sum with 4 threads, 16 bits 0:  tg64 59.63 ; tg64 59.63 ; tg64 59.63 ; tg64 59.63 
+0: XG_SUM node 0: 20072 sums of one token; us each: send 5.60, wait mean 15.92 p50 12.70 p90 16.95 p99 87.27 max 4868, add 8.12
+   TP Muse, 4 nodes, 8192 tokens, sum with 4 threads, 16 bits 0:  tg64 @ d8192 56.32 ; tg64 @ d8192 56.32 ; tg64 @ d8192 56.32 ; tg64 @ d8192 56.32 
+0: XG_SUM node 0: 20096 sums of one token; us each: send 6.00, wait mean 13.27 p50 10.51 p90 14.19 p99 76.39 max 4879, add 8.33
+   TP Muse, 2 nodes, 0 tokens, sum with 4 threads, 16 bits 1:  tg64 44.58 ; tg64 44.59 
+0: XG_SUM node 0: 20072 sums of one token; us each: send 5.18, wait mean 5.13 p50 0.56 p90 11.54 p99 48.37 max 5058, add 4.89
+   TP Muse, 2 nodes, 8192 tokens, sum with 4 threads, 16 bits 1:  tg64 @ d8192 41.25 ; tg64 @ d8192 41.25 
+0: XG_SUM node 0: 20096 sums of one token; us each: send 5.56, wait mean 9.96 p50 10.15 p90 19.07 p99 65.67 max 4939, add 3.77
+   TP Muse, 4 nodes, 0 tokens, sum with 4 threads, 16 bits 1:  tg64 61.07 ; tg64 61.06 ; tg64 61.06 ; tg64 61.06 
+0: XG_SUM node 0: 20072 sums of one token; us each: send 6.52, wait mean 12.07 p50 10.06 p90 14.59 p99 71.07 max 1242, add 6.10
+   TP Muse, 4 nodes, 8192 tokens, sum with 4 threads, 16 bits 1:  tg64 @ d8192 56.68 ; tg64 @ d8192 56.68 ; tg64 @ d8192 56.67 ; tg64 @ d8192 56.68 
+0: XG_SUM node 0: 20096 sums of one token; us each: send 7.30, wait mean 24.27 p50 9.44 p90 13.75 p99 74.72 max 217713, add 6.15
+   TP Muse, 2 nodes, 0 tokens, sum with 8 threads, 16 bits 1:  tg64 45.74 ; tg64 45.74 
+0: XG_SUM node 0: 20072 sums of one token; us each: send 5.43, wait mean 9.47 p50 9.81 p90 19.93 p99 58.37 max 455, add 2.84
+   TP Muse, 2 nodes, 8192 tokens, sum with 8 threads, 16 bits 1:  tg64 @ d8192 41.25 ; tg64 @ d8192 41.25 
+0: XG_SUM node 0: 20096 sums of one token; us each: send 5.00, wait mean 10.68 p50 9.60 p90 18.34 p99 84.24 max 1134, add 2.56
+   TP Muse, 4 nodes, 0 tokens, sum with 8 threads, 16 bits 1:  tg64 61.20 ; tg64 61.20 ; tg64 61.20 ; tg64 61.20 
+0: XG_SUM node 0: 20072 sums of one token; us each: send 6.97, wait mean 13.72 p50 11.18 p90 17.13 p99 75.55 max 4962, add 4.29
+   TP Muse, 4 nodes, 8192 tokens, sum with 8 threads, 16 bits 1:  tg64 @ d8192 57.51 ; tg64 @ d8192 57.51 ; tg64 @ d8192 57.50 ; tg64 @ d8192 57.51 
+0: XG_SUM node 0: 20096 sums of one token; us each: send 7.06, wait mean 11.43 p50 10.03 p90 12.85 p99 66.32 max 4978, add 4.58
+   TP log probability, 4 nodes, 16 bits 0: NLL 1 per batch: 1.64750 per token, difference to 1 per batch -0.00000
+   TP log probability, 4 nodes, 16 bits 1: NLL 1 per batch: 1.64845 per token, difference to 1 per batch -0.00000
+##### build log tail (564634)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+4de809fcf Sum over the nodes with 4 threads and 16-bit floats for one to a few tokens; the 8-query kernel only from 16k keys; tqF, tqQ
+== build done

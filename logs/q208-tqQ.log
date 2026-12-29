@@ -1,0 +1,11 @@
+== node fx29.cloud.r-ccs.riken.jp part tqQ commit 6a6537d0f Tensor parallelism: first measurements
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx29-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-18_02:21:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1033308 s ago)
+== stage: untimed load took 45 s
+   Qwen4, 1 node, 32768 tokens in the context, GGML_FA_Q8=0: 88.83 tok/s
+   Qwen4, 1 node, 32768 tokens in the context, GGML_FA_Q8=1: 87.71 tok/s
+   Qwen4, 1 node, 131072 tokens in the context, GGML_FA_Q8=0: 76.88 tok/s
+   Qwen4, 1 node, 131072 tokens in the context, GGML_FA_Q8=1: 75.44 tok/s
+== done
