@@ -67,3 +67,21 @@ Qwen4 read on an L40S (IQ4_NL), answered on one A64FX node (Q4_G64). The ai-l40s
 Decode as on the node alone (92 - 84 tok/s). Chat API: first token after 10.4k tokens 2.4 s against 15.3; second turn 0.56 s (18 tokens read); the other user meanwhile 73 tok/s against 1.2. The greedy answers part from the node's own after
 5 - 18 tokens: other weights (IQ4_NL against Q4_G64) and other arithmetic; whether that costs quality is what gpQ measures (nll of the true text, KL).
 p090: gpQ, gpT, gpU failed (three servers on one GPU node wanted one port; now a port per job), gpV runs (1 card + 8 nodes). Again in s022.
+
+## s022, p091, q205 (2026-12-29, 10:50 - 12:10)
+**Decode in a window filled for real (one user, code question, tok/s) at 8k / 33k / 66k / 131k / 240k:** Qwen4 on one node 79 / 68 / 78 / 72 / **62**; Mistral + MTP on four nodes 56 / 57 / 52 / 44 / **36** (prose 41); Inkling (NVFP4) on one node 34 / 27 / 22 / 15 / **10**.
+Muse with drafts crashed on one and on four nodes: with 2 - 15 tokens in a pass every thread's list of visible keys lay in a scratch slot for ~12k keys and ran into the next ones (fa.cpp; emulator: old crashes, new does not). Fixed; again in p092.
+Inkling: its 8 full-attention layers take 8.9 ms each at 240k, 110 GB/s and 10% of the peak: every thread walks one of 8 key heads, 256 bytes out of every 2048. All heads of a key range per thread (rows in the order of memory) should reach 3 - 4 times that: ~50 ms per token, 33 are needed.
+**Prompts on L40S:** Mistral (MXFP4) on two cards 4,016 / 3,957 / 3,663 / 2,786 tok/s at 2k / 8k / 32k / 131k (8k with batches of 4096: 4,843), 59 GB; four A64FX nodes: 770 - 990. DeepSeek on 8 cards (q205 gpC) waits for a whole node.
+**One L40S + n answering nodes, Qwen4, very mixed (p091), against 4 + 4 A64FX nodes (p087); answers in all, tok/s, and share of answers at 30 tok/s or more:**
+| Users | 4 + 4 | 1 L40S + 4 | 1 L40S + 8 |
+|---|---|---|---|
+| 8 | 169, 100% | 146, 96% | 212, 100% |
+| 16 | 192, 83% | 197, 87% | 252, 98% |
+| 32 | 205, 92% | 161, 39% | 186, 87% |
+| 64 | 226, 63% | 178, 42% | 377, 51% |
+The card is busy 7% (4 nodes) and 20% (8 nodes) of the time at up to 2,982 prompt tok/s: the answering nodes are the limit. Three answers at once on a node leave each 28 - 38 tok/s, two about 50: **two per node** is the setting for the target (p087 ran with two). At 128 users the
+card's server is the limit although the card is not: saving a state (0.68 s for 10k tokens) stops all reading. p092 gpR: 8 nodes, two answers each, 8 prompts at once.
+**Larger models:** a server with all layers writes one state file per stage of the answering pipeline (LLAMA_STATE_CUTS), the router sends each to its node (D_HOST h0+h1+..). Tiny Qwen4, Mistral, DeepSeek V4.1 (cuts inside a shared-key group too) and Muse: answers exactly those
+of one server. Real Mistral, two cards to four nodes: s023 gpN / pgN.
+
