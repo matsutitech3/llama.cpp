@@ -16,6 +16,9 @@ public:
 
     virtual bool layout_only() const { return false; }
 
+    // a file for one stage of a pipeline takes the layers of that stage only (LLAMA_STATE_CUTS)
+    virtual bool want(int /*il*/) const { return true; }
+
     // bytes written so far
     virtual size_t n_bytes() = 0;
 

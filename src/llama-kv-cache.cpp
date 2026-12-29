@@ -2720,7 +2720,7 @@ void llama_kv_cache::state_write_data(llama_io_write_i & io, const cell_ranges_t
     const auto & cells = v_cells[cr.strm];
 
     const uint32_t v_trans = this->v_trans ? 1 : 0;
-    const uint32_t n_layer = layers.size();
+    uint32_t n_layer = 0; for (const auto & layer : layers) n_layer += io.want((int) layer.il);
 
     io.write(&v_trans, sizeof(v_trans));
     io.write(&n_layer, sizeof(n_layer));
@@ -2731,6 +2731,7 @@ void llama_kv_cache::state_write_data(llama_io_write_i & io, const cell_ranges_t
     // Get whole range at a time
     for (const auto & layer : layers) {
         const uint32_t il = layer.il;
+        if (!io.want((int) il)) continue;
 
         const uint32_t n_embd_k_gqa = hparams.n_embd_k_gqa(il);
 
@@ -2755,6 +2756,7 @@ void llama_kv_cache::state_write_data(llama_io_write_i & io, const cell_ranges_t
     if (!v_trans) {
         for (const auto & layer : layers) {
             const uint32_t il = layer.il;
+            if (!io.want((int) il)) continue;
 
             const uint32_t n_embd_v_gqa = hparams.n_embd_v_gqa(il);
 
@@ -2784,6 +2786,7 @@ void llama_kv_cache::state_write_data(llama_io_write_i & io, const cell_ranges_t
 
         for (const auto & layer : layers) {
             const uint32_t il = layer.il;
+            if (!io.want((int) il)) continue;
 
             const uint32_t n_embd_v_gqa = hparams.n_embd_v_gqa(il);
 

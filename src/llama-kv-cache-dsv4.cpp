@@ -363,7 +363,25 @@ static void dsv4_state_write_k_cache(
     const uint32_t version = DSV4_K_CACHE_STATE_VER;
     const uint32_t kv_size = kv->get_size();
     // mirrors are never serialized, so the state format does not depend on the split
-    const auto layer_ids = dsv4_k_cache_state_layers(kv, kv_src);
+    // for one stage of a pipeline: its sources, and under the first layer that reads it a source of an earlier stage, as the stage itself keeps it
+    const auto sources = dsv4_k_cache_state_layers(kv, kv_src);
+    std::vector<std::pair<uint32_t, uint32_t>> layer_ids;   // id in the state, layer that has the rows
+    std::vector<uint32_t> far;
+    for (uint32_t il = 0; il < kv_src.size(); ++il) {
+        if (!io.want((int) il)) {
+            continue;
+        }
+        const uint32_t src = (uint32_t) kv_src[il];
+        if (std::find(sources.begin(), sources.end(), src) == sources.end()) {
+            continue;
+        }
+        if (src == il) {
+            layer_ids.push_back({ il, il });
+        } else if (!io.want((int) src) && std::find(far.begin(), far.end(), src) == far.end()) {
+            far.push_back(src);
+            layer_ids.push_back({ il, src });
+        }
+    }
     const uint32_t n_layer = layer_ids.size();
 
     if (n_rows > kv_size) {
@@ -375,9 +393,9 @@ static void dsv4_state_write_k_cache(
     io.write(&ns,      sizeof(ns));
     io.write(&n_layer, sizeof(n_layer));
 
-    for (uint32_t il : layer_ids) {
+    for (const auto & [il, src] : layer_ids) {
         io.write(&il, sizeof(il));
-        dsv4_state_write_tensor_streams(io, kv->get_k_storage(il), kv_size, n_rows, s0, ns);
+        dsv4_state_write_tensor_streams(io, kv->get_k_storage(src), kv_size, n_rows, s0, ns);
     }
 }
 
@@ -1122,7 +1140,7 @@ void llama_dsv4_comp_state::state_write(
     }
 
     const uint32_t version      = DSV4_COMP_STATE_VER;
-    const uint32_t n_layer      = layers.size();
+    uint32_t n_layer = 0; for (const auto & layer : layers) n_layer += io.want((int) layer.il);
 
     io.write(&version,      sizeof(version));
     io.write(&ratio,        sizeof(ratio));
@@ -1132,6 +1150,9 @@ void llama_dsv4_comp_state::state_write(
     io.write(&n_layer,      sizeof(n_layer));
 
     for (const auto & layer : layers) {
+        if (!io.want((int) layer.il)) {
+            continue;
+        }
         io.write(&layer.il, sizeof(layer.il));
 
         dsv4_state_write_tensor_streams(io, layer.kv,    state_size, state_size, s0, ns, &stream_ids);

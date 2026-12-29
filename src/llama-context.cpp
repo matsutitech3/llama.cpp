@@ -19,6 +19,7 @@ extern std::function<void(int32_t)> g_qwen4exp_ple_spec;   // models/qwen4exp.cp
 
 #include <algorithm>
 #include <cinttypes>
+#include <climits>
 #include <unistd.h>
 #include <cmath>
 #include <cstring>
@@ -4406,7 +4407,9 @@ private:
 
 class llama_io_write_file : public llama_io_write_i {
 public:
-    llama_io_write_file(llama_file * f) : file(f) {}
+    llama_io_write_file(llama_file * f, int l0 = 0, int l1 = INT_MAX) : file(f), l0(l0), l1(l1) {}
+
+    bool want(int il) const override { return il >= l0 && il < l1; }
 
     void write(const void * src, size_t size) override {
         file->write_raw(src, size);
@@ -4425,6 +4428,7 @@ public:
 
 private:
     llama_file * file;
+    int l0, l1;
     size_t size_written = 0;
     std::vector<uint8_t> temp_buffer;
 };
@@ -5039,23 +5043,33 @@ size_t llama_context::state_seq_load_file(llama_seq_id seq_id, const char * file
 }
 
 size_t llama_context::state_seq_save_file(llama_seq_id seq_id, const char * filepath, const llama_token * tokens, size_t n_token_count) {
-    llama_file file(filepath, "wb");
+    // LLAMA_STATE_CUTS=10,20,30: the state goes to a pipeline that has these first layers: FILE with the layers of its first stage, FILE.s1, FILE.s2 ... with those of the others, each a complete
+    // file for a context with these layers (GPU-PREFILL-PLAN.md). Without it one file with all layers
+    std::vector<int> cuts = { 0 };
+    if (const char * c = getenv("LLAMA_STATE_CUTS"); c && cparams.pipe_l0 == 0 && cparams.pipe_l1 < 0) {
+        for (const char * p = c; *p; ) { char * e; const long v = strtol(p, &e, 10); if (e == p) break; if (v > cuts.back() && v < (long) model.hparams.n_layer()) cuts.push_back((int) v); p = *e ? e + 1 : e; }
+    }
+    size_t total = 0;
+    for (size_t s = 0; s < cuts.size(); s++) {
+        llama_file file(s == 0 ? filepath : (std::string(filepath) + ".s" + std::to_string(s)).c_str(), "wb");
 
-    file.write_u32(LLAMA_STATE_SEQ_MAGIC);
-    file.write_u32(LLAMA_STATE_SEQ_VERSION);
+        file.write_u32(LLAMA_STATE_SEQ_MAGIC);
+        file.write_u32(LLAMA_STATE_SEQ_VERSION);
 
-    // save the prompt
-    file.write_u32((uint32_t) n_token_count);
-    file.write_raw(tokens, sizeof(llama_token) * n_token_count);
+        // save the prompt
+        file.write_u32((uint32_t) n_token_count);
+        file.write_raw(tokens, sizeof(llama_token) * n_token_count);
 
-    // save the context state using stream saving
-    llama_io_write_file io(&file);
-    state_seq_write_data(io, seq_id, 0);
+        // save the context state using stream saving
+        llama_io_write_file io(&file, cuts[s], s + 1 < cuts.size() ? cuts[s + 1] : INT_MAX);
+        state_seq_write_data(io, seq_id, 0);
 
-    const size_t res = file.tell();
-    GGML_ASSERT(res == sizeof(uint32_t) * 3 + sizeof(llama_token) * n_token_count + io.n_bytes());
+        const size_t res = file.tell();
+        GGML_ASSERT(res == sizeof(uint32_t) * 3 + sizeof(llama_token) * n_token_count + io.n_bytes());
+        total += res;
+    }
 
-    return res;
+    return total;
 }
 
 size_t llama_context::state_write_data(llama_io_write_i & io) {

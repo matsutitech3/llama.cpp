@@ -89,6 +89,14 @@ def tokens(path, b):
     else: p = b.get("prompt")
     if isinstance(p, list): return p if p and all(isinstance(t, int) for t in p) else None
     return ask(D + "/tokenize", { "content": p, "add_special": True, "parse_special": True })["tokens"] if isinstance(p, str) else None
+def ship(dd, name):   # the state's file to the server's node; D_HOST h0+h1+h2: the server is a pipeline on these nodes and P saves a file for each stage (LLAMA_STATE_CUTS = its PIPE_CUTS)
+    hs = d_host.split(",")[min(dds.index(dd), d_host.count(","))].split("+"); f = os.path.join(DIR, name); ps = [subprocess.Popen([SEND, "send", h, d_port, f + (".s%d" % i if i else "")]) for i, h in enumerate(hs)]
+    try:
+        if any([p.wait(timeout=600) for p in ps]): raise RuntimeError("sending the state failed")
+    finally:
+        for i in range(1, len(hs)):
+            try: os.unlink(f + ".s%d" % i)
+            except OSError: pass
 def through_p(ids, need):   # -> a server and a slot taken there that holds all of ids but the last token
     q = s = dd = None; remote = os.environ.get("PD_REMOTE") == "1"
     with names_l: k = names.pop(0)   # the oldest name: its file on D's node was loaded long ago
@@ -103,7 +111,7 @@ def through_p(ids, need):   # -> a server and a slot taken there that holds all 
         dd = pick()
         if len(dds) > 1: name = "pd%d@%d.bin" % (k, dds.index(dd))
         t.append(time.time()); r = ask(P + "/slots/%d?action=save" % q.i, { "filename": name }); pp.give(q); q = None; t.append(time.time())
-        if not remote: subprocess.check_call([SEND, "send", d_host.split(",")[min(dds.index(dd), d_host.count(","))], d_port, os.path.join(DIR, name)], timeout=600)
+        if not remote: ship(dd, name)
         t.append(time.time()); M["d_wait"].add(1)
         try: s = dd.take(ids, need, True)
         finally: M["d_wait"].add(-1)
