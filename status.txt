@@ -1,12 +1,12 @@
-time    2026-12-29 12:47:55
+time    2026-12-29 12:54:01
 host    login2
 head    8ab3eb9
 pipe    ddfebed
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
-    563793   ai-l40s          sdot-verify  R       2:57  2026-12-29T12:44:58 ai-l40s-01
-    563889     fx700          pipe-verify  R      33:48  2026-12-29T12:14:07 fx09
-    563840     fx700          sync-verify  R      59:22  2026-12-29T11:48:33 fx04
+    563793   ai-l40s          sdot-verify  R       9:03  2026-12-29T12:44:58 ai-l40s-01
+    563889     fx700          pipe-verify  R      39:54  2026-12-29T12:14:07 fx09
+    563840     fx700          sync-verify  R    1:05:28  2026-12-29T11:48:33 fx04
 booked job 551660
 booked job 551811
 booked job 551914
