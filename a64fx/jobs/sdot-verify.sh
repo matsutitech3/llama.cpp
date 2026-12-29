@@ -2744,6 +2744,15 @@ pdD|pdE|pdF)
       timeout -s KILL 700 python3 $T/pd-chat-test.py router http://127.0.0.1:18092 12000 128 2>&1 | cut -c1-200; timeout -s KILL 900 python3 $T/pd-chat-test.py "one node" $UD 12000 128 2>&1 | cut -c1-200
       sed 's/^/   /' $D/router.log | cut -c1-200 | tail -n 9; kill $RR; }; stop_srun $PB; done
   grep -h TRACE $D/p.log | head -n 12 | cut -c1-260 | sed 's/^/   /'; grep -hiE "error|failed" $D/*.log | tail -n 6 | cut -c1-200 | sed 's/^/   log: /'; stop_srun $PA; kill -TERM $PR 2>/dev/null; sleep 1; kill -KILL $PR 2>/dev/null; srun --overlap -N 5 --ntasks-per-node=1 rm -rf $L; rm -rf $D ;;
+pgA)
+  # The answering node for prompts read on an L40S (part gpS of gpu-verify.sh runs all tests; they meet in ~/gpl-rdv/$RDV)                                       as long as gpS, ~25 min
+  R=$HOME/gpl-rdv/${RDV:-x}; L=/tmp/$USER/pd-$$; D=$HOME/pd-$$; mkdir -p $L $D; echo "   waiting for the GPU's side"; for i in $(seq 2400); do [ -e $R/gpu ] && break; sleep 1; done; [ -e $R/gpu ] || { echo "== the GPU's side did not come"; exit 0; }
+  PD_KEY=$(cat $R/key); G=$(cat $R/gpu.ips); $B/state-send recv 18095 $L $G > $D/recv.log 2>&1 & PR=$!; PIPE_LINK=tcp $B/state-send recv 18096 $L $G > $D/recvt.log 2>&1 & PT=$!
+  env GGML_SDOT_NUMA_MOVE=1 LLAMA_API_KEY=$PD_KEY $B/bin/llama-server -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 81920 -b 1024 -ub 1024 -np 2 --kv-unified --cache-ram 0 --jinja --slot-save-path $L/ --host 0.0.0.0 --port 18091 > $D/d.log 2>&1 & PB=$!
+  for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:18091/health)" = 200 ] && break; kill -0 $PB 2>/dev/null || break; sleep 1; done
+  if kill -0 $PB 2>/dev/null; then hostname -I | tr ' ' '\n' | grep -F . | paste -sd, > $R/d.ips; touch $R/d; echo "   ready after $SECONDS s"; for i in $(seq 3000); do [ -e $R/stop ] && break; sleep 1; done; else echo "== no server"; tail -n 6 $D/d.log | cut -c1-200; fi
+  for d in /sys/class/infiniband/*; do echo "   ${d##*/}: $(cat $d/ports/1/state), $(cat $d/ports/1/rate), $(cat $d/ports/1/link_layer)"; done; sort $D/recv.log $D/recvt.log | sed 's/refused.*/refused a host/' | uniq -c | head -n 6; grep -hiE "error|failed" $D/d.log | tail -n 5 | cut -c1-200
+  kill $PB $PT $PR 2>/dev/null; sleep 5; kill -KILL $PB $PT $PR 2>/dev/null; rm -rf $L $D $R ;;
 pdM)
   # The answering node with a window of 256k has 0.2 - 0.6 GB left (p076): where does the memory go, and which batch sizes, slots and server settings leave room? One node, buffers locked, ~1.5 min each   ~15 min
   D=$HOME/pdm-$$; mkdir -p $D; U=http://127.0.0.1:18090; echo "   before: $(awk '/MemTotal|MemFree|MemAvailable|^Slab|^Shmem:|Mlocked/{printf "%s %.2f  ", $1, $2/1048576}' /proc/meminfo) GB"

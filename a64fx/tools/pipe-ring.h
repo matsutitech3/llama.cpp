@@ -140,7 +140,7 @@ struct sender {
 struct vlink {
     ibv_context * ctx = nullptr; ibv_pd * pd = nullptr; ibv_cq * cq = nullptr; ibv_qp * qp = nullptr;
     ibv_mr * mr = nullptr; char * buf = nullptr; size_t slot = 0; int nslot = 2; bool recv_side = false;
-    struct wire { uint32_t qpn, psn; uint16_t lid; uint8_t pad[6]; };
+    struct wire { uint32_t qpn, psn; uint16_t lid; uint8_t mtu, pad[5]; };
     bool init(int tcp_fd, bool is_recv, size_t max_msg, int slots = 2) {
         nslot = slots; recv_side = is_recv; slot = (max_msg + 4095) & ~(size_t) 4095;
         int n = 0; ibv_device ** dl = ibv_get_device_list(&n);
@@ -160,9 +160,9 @@ struct vlink {
         ibv_qp_attr a{}; a.qp_state = IBV_QPS_INIT; a.pkey_index = 0; a.port_num = port; a.qp_access_flags = 0;
         if (ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_PKEY_INDEX | IBV_QP_PORT | IBV_QP_ACCESS_FLAGS)) return false;
         if (recv_side) for (int i = 0; i < nslot; i++) if (!post_recv(i)) return false;
-        wire me{}, peer{}; me.qpn = qp->qp_num; me.psn = (uint32_t) (lrand48() & 0xffffff); me.lid = pa.lid;
+        wire me{}, peer{}; me.qpn = qp->qp_num; me.psn = (uint32_t) (lrand48() & 0xffffff); me.lid = pa.lid; me.mtu = (uint8_t) pa.active_mtu;
         send_all(tcp_fd, &me, sizeof me); recv_all(tcp_fd, &peer, sizeof peer);
-        a = {}; a.qp_state = IBV_QPS_RTR; a.path_mtu = pa.active_mtu; a.dest_qp_num = peer.qpn; a.rq_psn = peer.psn;
+        a = {}; a.qp_state = IBV_QPS_RTR; a.path_mtu = peer.mtu && peer.mtu < pa.active_mtu ? (ibv_mtu) peer.mtu : pa.active_mtu; a.dest_qp_num = peer.qpn; a.rq_psn = peer.psn;
         a.max_dest_rd_atomic = 1; a.min_rnr_timer = 1; a.ah_attr.dlid = peer.lid; a.ah_attr.port_num = port;
         if (ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_AV | IBV_QP_PATH_MTU | IBV_QP_DEST_QPN | IBV_QP_RQ_PSN |
                           IBV_QP_MAX_DEST_RD_ATOMIC | IBV_QP_MIN_RNR_TIMER)) return false;
