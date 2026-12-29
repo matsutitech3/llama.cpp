@@ -108,3 +108,16 @@ One prompt of 124,544 tokens refused at 128 users in both runs (HTTP 400), to lo
 **fp16 attention (s024):** 245,760 keys, one token: Muse 2.73 -> 2.40 ms, Inkling 4.23 -> 3.72 ms; Muse at 8,448 keys with slices 0.21 -> 0.12. Perplexity of Muse unchanged (3.8171 / 3.8167); Inkling's to be repeated. Half the arithmetic gave 12%: something else is the limit (105 GB/s).
 **Full window after the page variant:** Inkling, 1 node, 8k / 33k / 66k / 131k / 240k: 36.7 / 32.6 / 28.9 / 22.3 / **16.6** tok/s (before 34 / 27 / 22 / 15 / 10); Muse with drafts, 4 nodes: 39.5 / 40.0 / 34.9 / 27.6 / **19.9** (40 / 38 / 30 / 24 / 17).
 **DeepSeek on 8 L40S (q207):** larger or several batches change little: 957 - 1,102 tok/s.
+
+## s026 - s028, a002, a003, p094 (2026-12-29, 15:30 - 17:40)
+**One set of weights on both sides: the hand-over costs no accuracy (a003 gpQ).** Q4_G64 (x = d q + m per 64 values) rewritten as Q4_1 (the same form per 32) by a64fx/tools/g64-to-q41.cpp, every value compared, 98 s, 23 GB: ~/models/Qwen4-35B-A3B-Q4_G64-in-Q4_1.gguf; all GPU parts use it now.
+| 1,152 true next tokens | nll | KL to the A64FX | same most likely token |
+|---|---|---|---|
+| A64FX alone | 0.8114 | | |
+| read on the L40S, answered on the A64FX | **0.8117** | 0.014 | 97.0% |
+| L40S alone | 0.8046 | 0.016 | 96.8% |
+Speed the same as with IQ4_NL: 4,114 / 4,859 / 5,700 / 5,791 / 6,076 tok/s at 512 / 2k / 8k / 32k / 131k, 78 tok/s decode. The IQ4_NL file itself is clearly worse on these texts: perplexity 3.84 against 3.33 (8 x 4096), 5.20 against 4.33 (40 x 512). Do not use it.
+**Barrier fix verified (s026 dpF):** Inkling 6.21 - 6.24 for 1 - 512 tokens a pass, Qwen4 G64 8.28 - 8.59, Muse 7.09 - 7.11. Qwen4 IQ4_NL still NaN with 1 - 2 tokens (cause open, not in small models): those kernels are off by default (GGML_SDOT_NL=1 turns them on).
+**Inkling with its DSpark drafter, one node, window 131072 (no room behind 249088):** 24 / 21 / 18 / 14 tok/s at 8k / 33k / 66k / 120k against 37 / 33 / 29 / 22 without: acceptance ~40%, the adaptive rule soon stops drafting, and what remains (rollback state, features for the drafter) keeps the one-token ops off. Not used.
+**Decode attention, one layer of Muse, one token, 245,760 keys: 5.36 ms (slices) -> 2.71 (pages) -> 2.40 (fp16) -> 2.24 (softmax with FEXPA) -> 1.70 ms (no rearranging of the cache).** At 8,448 keys 0.21 -> 0.105. GGML_FA_PROF shows the phases, ns per key: dot products 72, softmax 15, weighted sum 49, prefetch 15. Prefetch into L1 makes it slower. On by default (GGML_FA_F16).
+**Muse on one node without drafts, first fp16 kernel (p094 lwF):** 8k / 33k / 66k / 131k / 240k 32 / 29 / 26 / 21 / **16** tok/s; with drafts (before) 38 / 32 / 26 / 23 / 14. s029: with the kernel above.

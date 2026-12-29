@@ -2777,7 +2777,7 @@ lw[A-Z])
     lwI) MM=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; LB="Inkling, 1 node"; BU=512 ;;
     lwQ) MM=$M; LB="Qwen4, 1 node"; BU=256; export CHAT_KW='{ "enable_thinking": false }' ;;
     lwM) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; LB="Muse, drafts, 1 node"; X="-md $G/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf --spec-type draft-dflash2 --spec-draft-n-max 11" ;;
-    lwF) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; LB="Muse, 1 node, fp16"; E="$E GGML_FA_F16=1" ;;
+    lwF) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; LB="Muse, 1 node, lane kernel for every pass"; E="$E GGML_FA_DEC3=1" ;;
     lwG) MM=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; LB="Inkling, 1 node, fp16"; BU=512; E="$E GGML_FA_F16=1" ;;
     lwJ) MM=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; LB="Inkling, drafts, 1 node"; BU=512; X="-md $HOME/models/inkling2-mini/dspark-Inkling-2-Mini-Q8_0.gguf --spec-type draft-dspark --spec-draft-n-max 7" ;;
     lwP) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; LB="Muse, 1 node" ;;
@@ -2833,7 +2833,7 @@ dpF)
 dpC)
   # fp16 attention arithmetic of short passes (GGML_FA_F16) in the models: perplexity read 4 (Muse) or 2 (Inkling) tokens at a time, off and on                                                    ~40 min
   cat README.md docs/*.md 2>/dev/null | head -c 200000 > /tmp/fq-$$.txt; export GGML_SDOT_NUMA_MOVE=1
-  for v in 0 1; do echo "== Muse GGML_FA_F16=$v: $(GGML_FA_F16=$v timeout -s KILL 1500 $B/bin/llama-perplexity -m $HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf $PIN -lm none -f /tmp/fq-$$.txt -c 4096 -b 512 -ub 4 --chunks 3 2>&1 | grep -E "Final estimate|\[1\]" | paste -sd' ' -)"
+  for v in 0 1; do echo "== Muse GGML_FA_F16=$v: $(GGML_FA_F16=$v GGML_FA_DEC3=1 timeout -s KILL 1500 $B/bin/llama-perplexity -m $HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf $PIN -lm none -f /tmp/fq-$$.txt -c 4096 -b 512 -ub 4 --chunks 3 2>&1 | grep -E "Final estimate|\[1\]" | paste -sd' ' -)"
     echo "== Inkling GGML_FA_F16=$v: $(GGML_FA_F16=$v GGML_FA_BIAS_PG=64 timeout -s KILL 1500 $B/bin/llama-perplexity -m $HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf $PIN -lm none -f /tmp/fq-$$.txt -c 2048 -b 512 -ub 2 --chunks 4 2>&1 | grep -E "Final estimate|\[1\]" | paste -sd' ' -)"; done; rm -f /tmp/fq-$$.txt ;;
 dpA)
   # Decode attention with a position bias behind long caches (Inkling 2: 8 of its layers, 8.9 ms each at 240k keys, 110 GB/s): units by page of the cache against one key head per thread, with memory asked for
