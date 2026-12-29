@@ -1,0 +1,54 @@
+== node ai-l40s-01.cloud.r-ccs.riken.jp part gpN commit 8abc91529 pg parts: servers by srun itself; lwP: Muse on one node without drafts
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+   state-send: built, verbs headers: -DPIPE_RDMA
+   GPU memory with the server up: 30943 MiB 28481 MiB
+== answers by a pipeline of 4 nodes, drafts: none
+   2 x L40S, none long prompt              first token    1.97 s, D read     1 tokens, decode   39.1 tok/s, answer e11bf117
+   2 x L40S, none second turn              first token    0.74 s, D read   209 tokens, decode   39.4 tok/s, answer 128a0bf3
+   2 x L40S, none short prompt             first token    0.34 s, D read    52 tokens, decode   40.7 tok/s, answer f74a3b4d
+   2 x L40S, none long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   2 x L40S, none the other user meanwhile: 36.3 tok/s, longest pause 0.08 s
+   2 x L40S, none long prompt              first token    3.29 s, D read     1 tokens, decode   37.8 tok/s, answer 878db4bc
+   2 x L40S, none second turn              first token    0.83 s, D read   209 tokens, decode   37.9 tok/s, answer 63a31c05
+   2 x L40S, none short prompt             first token    0.35 s, D read    52 tokens, decode   38.9 tok/s, answer 2843d980
+   2 x L40S, none long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   2 x L40S, none the other user meanwhile: 37.6 tok/s, longest pause 0.14 s
+   2 x L40S, none long prompt              first token    4.57 s, D read     1 tokens, decode   36.9 tok/s, answer 0bc667ff
+   2 x L40S, none second turn              first token    0.94 s, D read   209 tokens, decode   37.6 tok/s, answer b060b550
+   2 x L40S, none short prompt             first token    0.34 s, D read    52 tokens, decode   38.0 tok/s, answer 2843d980
+   2 x L40S, none long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   2 x L40S, none the other user meanwhile: 36.8 tok/s, longest pause 0.25 s
+   4 nodes, none long prompt              first token   10.51 s, D read  9993 tokens, decode   35.9 tok/s, answer 8395bdee
+   4 nodes, none second turn              first token    0.78 s, D read   212 tokens, decode   38.1 tok/s, answer e45a12b6
+   4 nodes, none short prompt             first token    0.32 s, D read    52 tokens, decode   38.3 tok/s, answer 2843d980
+   4 nodes, none long prompt, 2 users     first token    0.00 s, D read  8728 tokens, decode    0.0 tok/s, answer d41d8cd9
+   4 nodes, none the other user meanwhile: 0.6 tok/s, longest pause 4.15 s
+   11:50:17 prompt of 2953 tokens through P: waited 0.00 s, read 1.13, saved 0.15, moved 0.14, waited for D 0.00, loaded 0.08 s, server 0 slot 0
+   11:50:36 prompt of 2372 tokens through P: waited 0.00 s, read 0.74, saved 0.15, moved 0.18, waited for D 0.00, loaded 0.09 s, server 0 slot 1
+   11:54:01 prompt of 9993 tokens through P: waited 0.00 s, read 2.42, saved 0.25, moved 0.17, waited for D 0.00, loaded 0.16 s, server 0 slot 1
+   11:54:21 prompt of 8728 tokens through P: waited 0.00 s, read 2.41, saved 0.24, moved 0.22, waited for D 0.00, loaded 0.14 s, server 0 slot 0
+   11:57:51 prompt of 19236 tokens through P: waited 0.00 s, read 3.25, saved 0.38, moved 0.24, waited for D 0.00, loaded 0.28 s, server 0 slot 0
+   11:58:13 prompt of 18056 tokens through P: waited 0.00 s, read 3.38, saved 0.37, moved 0.29, waited for D 0.00, loaded 0.25 s, server 0 slot 1
+== answers by a pipeline of 4 nodes, drafts: mtp
+   2 x L40S, mtp long prompt              first token    2.10 s, D read     1 tokens, decode   51.3 tok/s, answer 077974ab
+   2 x L40S, mtp second turn              first token    0.73 s, D read   209 tokens, decode   66.2 tok/s, answer a5dea39f
+   2 x L40S, mtp short prompt             first token    0.32 s, D read    52 tokens, decode   64.0 tok/s, answer 9a722fd8
+   2 x L40S, mtp long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   2 x L40S, mtp the other user meanwhile: 53.1 tok/s, longest pause 0.11 s
+   2 x L40S, mtp long prompt              first token    3.76 s, D read     1 tokens, decode   51.2 tok/s, answer 878db4bc
+   2 x L40S, mtp second turn              first token    0.86 s, D read   209 tokens, decode   66.4 tok/s, answer 741fc210
+   2 x L40S, mtp short prompt             first token    0.40 s, D read    52 tokens, decode   63.5 tok/s, answer 2843d980
+   2 x L40S, mtp long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   2 x L40S, mtp the other user meanwhile: 53.5 tok/s, longest pause 0.14 s
+   2 x L40S, mtp long prompt              first token    4.78 s, D read     1 tokens, decode   50.9 tok/s, answer 0bc667ff
+   2 x L40S, mtp second turn              first token    0.99 s, D read   209 tokens, decode   59.6 tok/s, answer 4a31f170
+   2 x L40S, mtp short prompt             first token    0.34 s, D read    52 tokens, decode   62.1 tok/s, answer 2843d980
+   2 x L40S, mtp long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   2 x L40S, mtp the other user meanwhile: 55.4 tok/s, longest pause 0.25 s
+   12:06:37 prompt of 2953 tokens through P: waited 0.00 s, read 0.80, saved 0.16, moved 0.19, waited for D 0.00, loaded 0.07 s, server 0 slot 0
+   12:06:51 prompt of 2372 tokens through P: waited 0.00 s, read 0.68, saved 0.15, moved 0.30, waited for D 0.00, loaded 0.08 s, server 0 slot 1
+   12:09:22 prompt of 9993 tokens through P: waited 0.00 s, read 2.42, saved 0.25, moved 0.27, waited for D 0.00, loaded 0.16 s, server 0 slot 1
+   12:09:38 prompt of 8728 tokens through P: waited 0.00 s, read 2.44, saved 0.24, moved 0.37, waited for D 0.00, loaded 0.16 s, server 0 slot 0
+   12:12:09 prompt of 19236 tokens through P: waited 0.00 s, read 3.33, saved 0.40, moved 0.35, waited for D 0.00, loaded 0.28 s, server 0 slot 0
+   12:12:26 prompt of 18056 tokens through P: waited 0.00 s, read 3.40, saved 0.40, moved 0.54, waited for D 0.00, loaded 0.26 s, server 0 slot 1
+== done
