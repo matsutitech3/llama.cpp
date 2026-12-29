@@ -1,0 +1,13 @@
+== node fx12.cloud.r-ccs.riken.jp part tqC commit c61473731 Post-norm, residual and pre-norm of one token as one node (GGML_NORM_C
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx12-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:50:59 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1267791 s ago)
+== stage: untimed load took 45 s
+   hosts fx12,fx13
+   TP Muse, 2 node(s), 240000 tokens in the context, each node:  tg64 @ d240000 31.03 ; tg64 @ d240000 31.04  (5527 s)
+      0: XG_SUM node 0: 13888 sums of one token; us each: send 5.75, wait mean 11.71 p50 10.33 p90 17.64 p99 102.50 max 1932, add 3.61
+      0: ggml-xgroup: node 0 of 2
+      1: XG_SUM node 1: 13888 sums of one token; us each: send 6.33, wait mean 32.15 p50 3.55 p90 16.17 p99 1123.67 max 8162, add 3.47
+      1: ggml-xgroup: node 1 of 2
+== done
