@@ -113,10 +113,10 @@ Snapdragon, drafts that adjust themselves, a more robust server and a
 kit of Windows tools. None of the items below are in upstream main as of
 29 December 2026 (commit {\codefont 876762ce4}).
 
-This manual describes the version of 29 December 2026. The presets on
-the tested laptop still run slightly older builds of the same code,
-listed under Requirements; where that changes a result, the text says
-so.
+This manual describes the version of 29 December 2026. The four tuned
+presets on the tested laptop still run slightly older builds of the same
+code, listed under Requirements; where that changes a result, the text
+says so.
 
 \hypertarget{compared-with-upstream-main}{%
 \subsection{Compared with upstream
@@ -639,11 +639,14 @@ leave too little room, and names the largest users.
 \subsection{Other installed models}\label{other-installed-models}}
 
 Mode B is the fastest writer on all five models tested, and lifts
-{\codefont qwen36} and {\codefont flint} to about 50 t/s. Their
-{\codefont llmx} presets do not use Mode B yet. Values are from
-{\codefont llama-{}\allowbreak{}bench} at empty context on 29 December
-2026, with this version for Mode B and GPU only; at 4K context, answers
-are up to 30\% slower in Mode B.
+Qwen3.6 and Flint to about 50 t/s. Two presets use it:
+{\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}qwen36fast}
+and
+{\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}flintfast}.
+In server tests on 29 December 2026 they wrote 42--49 and 25--48 t/s.
+The table shows {\codefont llama-{}\allowbreak{}bench} at empty context
+on the same day, with this version for Mode B and GPU only; at 4K
+context, answers are up to 30\% slower in Mode B.
 
 \begin{longtable}[]{@{}
   >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.0650}}
@@ -688,7 +691,7 @@ CPU only, installed build: prompt / answer t/s
 (22.5 against 24.3 t/s). The presets {\codefont qwen4},
 {\codefont qwen4mtp}, {\codefont qwen4q4mtp} and {\codefont qwen4q4p8}
 are earlier CPU-only Qwen4 setups, replaced by {\codefont qwen4q4} and
-{\codefont qwen4code}. {\codefont qwen4q4old} remains for Mode A.
+{\codefont qwen4code}. {\codefont qwen4q4old} remains for comparisons.
 
 \hypertarget{requirements-and-installation}{%
 \section{Requirements and
@@ -728,7 +731,8 @@ Build & The install kit holds this version. On the tested laptop,
 {\codefont qwen4q4} still runs the build of 24 December
 ({\codefont 7c8473aab}), {\codefont qwen4code} one of 28 December
 without the dense-model kernels, and {\codefont qwen27fast} and
-{\codefont muse} the later build of 28 December. Older public code: fork
+{\codefont muse} the later build of 28 December; qwen4gpu, qwen36fast
+and flintfast run this version. Older public code: fork
 \href{https://github.com/matsutitech3/llama.cpp}{matsutitech3/llama.cpp},
 branch {\codefont exp-{}\allowbreak{}smalln} \\
 Qwen4 model, both modes &
@@ -850,7 +854,9 @@ starts llama-server with the right flags for each model, on port 8082
 (OpenAI-compatible API).
 {\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}qwen4q4},
 {\codefont qwen4code}, {\codefont qwen27fast} and {\codefont muse} start
-the four tuned presets in Mode B.
+the four tuned presets in Mode B; {\codefont qwen36fast} and
+{\codefont flintfast} run two more models the same way, and
+{\codefont qwen4gpu} runs Qwen4 in Mode A.
 {\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}qwen4q4old}
 runs the Q4\_0 file, and
 {\codefont -{}\allowbreak{}Device\ \allowbreak{}gpu} switches it to Mode
@@ -881,12 +887,16 @@ at 302--306 and 241 t/s. With the Q4\_0 file it writes 34 t/s and reads
 531 t/s, at the lower accuracy shown above. Busy programs on the CPU
 cost it only 4--9\%.
 
-There is no {\codefont llmx} preset for iq4nl-d4 in Mode A yet. Start it
-directly with one of the newer builds:
+Start it with
+{\codefont .\allowbreak{}\textbackslash{}\allowbreak{}llmx\ \allowbreak{}qwen4gpu}.
+The preset uses this version, installed in
+{\codefont C:\textbackslash{}\allowbreak{}llama-{}\allowbreak{}hybrid-{}\allowbreak{}new},
+with 64K context and one chat at a time. It wrote 23--24 t/s in a server
+test on 29 December 2026. Or start it directly:
 
 \begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\footnotesize,frame=single,rulecolor=\color{rulegray}]
 $env:GGML_OPENCL_QSA_GATHER = '1'; Remove-Item Env:GGML_OPENCL_HYBRID -ErrorAction SilentlyContinue
-C:\llama-hybrid-qwen27\llama-server.exe -m C:\llama\models\qwen4-iq4nl-d4\Qwen4-35B-A3B-iq4nl-d4.gguf -ngl 99 -t 12 -fa on -ub 512 --lazy-mode on -c 65536 --jinja --port 8082
+C:\llama-hybrid-new\llama-server.exe -m C:\llama\models\qwen4-iq4nl-d4\Qwen4-35B-A3B-iq4nl-d4.gguf -ngl 99 -t 12 -fa on -ub 512 --lazy-mode on -c 65536 --jinja --port 8082
 \end{Verbatim}
 
 The old command

@@ -111,10 +111,10 @@ llama.cpp</h1>
 Snapdragon, drafts that adjust themselves, a more robust server and a
 kit of Windows tools. None of the items below are in upstream main as of
 29 December 2026 (commit <code>876762ce4</code>).</p>
-<p>This manual describes the version of 29 December 2026. The presets on
-the tested laptop still run slightly older builds of the same code,
-listed under Requirements; where that changes a result, the text says
-so.</p>
+<p>This manual describes the version of 29 December 2026. The four tuned
+presets on the tested laptop still run slightly older builds of the same
+code, listed under Requirements; where that changes a result, the text
+says so.</p>
 <h2 id="compared-with-upstream-main">Compared with upstream main</h2>
 <p>Mode B writes 3–4 times as fast as upstream main on the GPU and about
 twice as fast as upstream on the CPU. It reads prompts 1.9–4.5 times as
@@ -800,11 +800,12 @@ restart. Each folder can grow to 64 GB.</li>
 </ul>
 <h2 id="other-installed-models">Other installed models</h2>
 <p>Mode B is the fastest writer on all five models tested, and lifts
-<code>qwen36</code> and <code>flint</code> to about 50 t/s. Their
-<code>llmx</code> presets do not use Mode B yet. Values are from
-<code>llama-bench</code> at empty context on 29 December 2026, with this
-version for Mode B and GPU only; at 4K context, answers are up to 30%
-slower in Mode B.</p>
+Qwen3.6 and Flint to about 50 t/s. Two presets use it:
+<code>.\llmx qwen36fast</code> and <code>.\llmx flintfast</code>. In
+server tests on 29 December 2026 they wrote 42–49 and 25–48 t/s. The
+table shows <code>llama-bench</code> at empty context on the same day,
+with this version for Mode B and GPU only; at 4K context, answers are up
+to 30% slower in Mode B.</p>
 <table>
 <colgroup>
 <col style="width: 6%" />
@@ -880,7 +881,7 @@ slower (22.5 against 24.3 t/s). The presets <code>qwen4</code>,
 <code>qwen4mtp</code>, <code>qwen4q4mtp</code> and
 <code>qwen4q4p8</code> are earlier CPU-only Qwen4 setups, replaced by
 <code>qwen4q4</code> and <code>qwen4code</code>. <code>qwen4q4old</code>
-remains for Mode A.</p>
+remains for comparisons.</p>
 <h1 id="requirements-and-installation">Requirements and
 installation</h1>
 <p>Everything below was tested on a Snapdragon X2 Elite Extreme
@@ -928,8 +929,8 @@ or USB drive</td>
 <code>qwen4q4</code> still runs the build of 24 December
 (<code>7c8473aab</code>), <code>qwen4code</code> one of 28 December
 without the dense-model kernels, and <code>qwen27fast</code> and
-<code>muse</code> the later build of 28 December. Older public code:
-fork <a href="https://github.com/matsutitech3/llama.cpp">matsutitech3/llama.cpp</a>,
+<code>muse</code> the later build of 28 December; qwen4gpu, qwen36fast
+and flintfast run this version. Older public code: fork <a href="https://github.com/matsutitech3/llama.cpp">matsutitech3/llama.cpp</a>,
 branch <code>exp-smalln</code></td>
 </tr>
 <tr class="even">
@@ -1047,13 +1048,14 @@ it would replace the newer build that <code>qwen4q4</code> uses.</p>
 flags for each model, on port 8082 (OpenAI-compatible API).
 <code>.\llmx qwen4q4</code>, <code>qwen4code</code>,
 <code>qwen27fast</code> and <code>muse</code> start the four tuned
-presets in Mode B. <code>.\llmx qwen4q4old</code> runs the Q4_0 file,
-and <code>-Device gpu</code> switches it to Mode A.
-<code>.\llmx list</code> shows the models, <code>.\llmx mem</code> shows
-memory use, <code>.\llmx stop</code> stops the server, and
-<code>.\llmx web</code> opens the chat UI (see Browser below). It
-restarts the server after a crash and writes a log to
-<code>C:\llama\logs</code>.</p>
+presets in Mode B; <code>qwen36fast</code> and <code>flintfast</code>
+run two more models the same way, and <code>qwen4gpu</code> runs Qwen4
+in Mode A. <code>.\llmx qwen4q4old</code> runs the Q4_0 file, and
+<code>-Device gpu</code> switches it to Mode A. <code>.\llmx list</code>
+shows the models, <code>.\llmx mem</code> shows memory use,
+<code>.\llmx stop</code> stops the server, and <code>.\llmx web</code>
+opens the chat UI (see Browser below). It restarts the server after a
+crash and writes a log to <code>C:\llama\logs</code>.</p>
 <p>The Mode B servers have a built-in chat page: open
 <code>http://127.0.0.1:8082</code> in a browser. Open WebUI is an
 alternative with more features; <code>.\llm.ps1 webui</code> starts it
@@ -1064,10 +1066,12 @@ writes 24–25 t/s at empty context and 20 t/s at 64K, and reads prompts
 at 302–306 and 241 t/s. With the Q4_0 file it writes 34 t/s and reads
 531 t/s, at the lower accuracy shown above. Busy programs on the CPU
 cost it only 4–9%.</p>
-<p>There is no <code>llmx</code> preset for iq4nl-d4 in Mode A yet.
-Start it directly with one of the newer builds:</p>
+<p>Start it with <code>.\llmx qwen4gpu</code>. The preset uses this
+version, installed in <code>C:\llama-hybrid-new</code>, with 64K context
+and one chat at a time. It wrote 23–24 t/s in a server test on 29
+December 2026. Or start it directly:</p>
 <pre class="powershell"><code>$env:GGML_OPENCL_QSA_GATHER = &#39;1&#39;; Remove-Item Env:GGML_OPENCL_HYBRID -ErrorAction SilentlyContinue
-C:\llama-hybrid-qwen27\llama-server.exe -m C:\llama\models\qwen4-iq4nl-d4\Qwen4-35B-A3B-iq4nl-d4.gguf -ngl 99 -t 12 -fa on -ub 512 --lazy-mode on -c 65536 --jinja --port 8082</code></pre>
+C:\llama-hybrid-new\llama-server.exe -m C:\llama\models\qwen4-iq4nl-d4\Qwen4-35B-A3B-iq4nl-d4.gguf -ngl 99 -t 12 -fa on -ub 512 --lazy-mode on -c 65536 --jinja --port 8082</code></pre>
 <p>The old command <code>.\llmx qwen4q4old -Device gpu</code> still
 works, but it uses a build of 7 December and the Q4_0 file. That build
 runs iq4nl-d4 at only 11 t/s. Batch sizes <code>-ub 512</code> and
