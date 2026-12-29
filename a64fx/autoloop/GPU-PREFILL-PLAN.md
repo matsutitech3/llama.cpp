@@ -11,3 +11,6 @@ s033 (sum over the nodes; 0 / 8k tokens, tok/s): 1 thread, 32 bits 57.8 / 54.2; 
 p099 (behind 240k, before these changes and the 8-query kernel): 2 nodes 28.3, 4 nodes 28.7 tok/s.
 q208: Qwen4 with GGML_FA_Q8 88.8 -> 87.7 at 32k, 76.9 -> 75.4 at 131k: the kernel is now for rows of up to 128 only.
 Queued: s034 norm chain (post-norm, residual, pre-norm as one node), p100 240k again with everything, q209 the chain on one node with Qwen4, Muse, Inkling.
+s034, norm chain off / on (0; 8k tokens, tok/s): 1 node 35.4 / 36.4; 32.6 / 33.5, 2 nodes 45.1 / 46.6; 41.3 / 42.8, 4 nodes 61.5 / 64.1; 57.7 / 59.9. Sum with 8 / 16 / 48 threads 60.2 / 58.7 / 54.1. Log probability 1 node 1.6486 / 1.6503.
+q209, one node: Qwen4 97.5 / 101.8 at 0, 94.5 / 93.4 at 8k (left out: rows of 2048), Inkling 44.6 / 44.4, 37.0 / 37.2.
+Queued: s035 the output head cut over the nodes (new split files *-h-tpRofE.gguf; the older *-tpRofE.gguf are no longer used).

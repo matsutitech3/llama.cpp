@@ -3757,8 +3757,8 @@ static int ggml_cpu_try_fuse_ops(
     struct ggml_tensor * node = cgraph->nodes[node_n];
 
 #ifdef GGML_USE_CPU_SDOT
-    // [RMS_NORM -> MUL ->] ADD -> RMS_NORM -> MUL of one token as one node (ggml_compute_forward_norm_chain)
-    if ((node->op == GGML_OP_RMS_NORM || node->op == GGML_OP_ADD) && node->ne[0] >= 2048 && ggml_nelements(node) == node->ne[0]) {
+    // [RMS_NORM -> MUL ->] ADD -> RMS_NORM -> MUL of one token as one node (ggml_compute_forward_norm_chain). q209, one node: Muse (6656) + 3%, Qwen4 (2048) + 4% at 0 and - 1% at 8k: left out
+    if ((node->op == GGML_OP_RMS_NORM || node->op == GGML_OP_ADD) && node->ne[0] > 2048 && ggml_nelements(node) == node->ne[0]) {
         const int f = node->op == GGML_OP_RMS_NORM ? 0 : 2; struct ggml_tensor * c[5] = { NULL, NULL, NULL, NULL, NULL }; int last = -1, k = f;
         static const enum ggml_op ops[5] = { GGML_OP_RMS_NORM, GGML_OP_MUL, GGML_OP_ADD, GGML_OP_RMS_NORM, GGML_OP_MUL };
         for (int i = node_n; i < cgraph->n_nodes && k < 5; i++) {
