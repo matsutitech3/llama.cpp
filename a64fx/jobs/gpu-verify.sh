@@ -3,12 +3,13 @@
 # Parts on an L40S node (GPU-PREFILL-PLAN.md; asked for by the user 12-29 08:35): prompts on GPUs, answers on A64FX. The log goes the way of the other parts.
 #   gpA : what the node has (driver, compilers, networks), a CUDA build of this branch in build-cuda, Qwen4 IQ4_NL: prompt and answer speed by length        ~40 min the first time
 #   gpS : hand-over: Qwen4 prompts read here, answers on one A64FX node (part pgS of sdot-verify.sh in the same entry; they meet in ~/gpl-rdv/$RDV): networks, tokens, times, chat API   ~25 min
-#   gpQ : quality of handed-over states (pd-quality.py), with pgQ@1                                                                                       ~20 min
+#   gpQ : quality of handed-over states (pd-quality.py), with pgQ@1; gpP / pgP@1: the A64FX with the card's weights (IQ4_NL)                                                                                       ~20 min
 #   gpT / gpU / gpV / gpW : the deployment load test with one L40S in front of single answering nodes, with pgT@4 (very mixed), pgU@4 (one full window, uniform), pgV@8 (very mixed), pgW@8 (uniform), pgR@8 (very mixed, 2 answers per node: 30 - 50 tok/s per user)   ~60 - 90 min
 #   gpB@2 / gpC@8 : prompt speed of Mistral 5 Nano (MXFP4) on two cards and of DeepSeek V4.1 Flash (MXFP4 experts) on eight                              ~25 / ~60 min
 #   gpN@2 : hand-over of Mistral from two cards to a pipeline of four A64FX nodes (pgN@4), one state file per stage (LLAMA_STATE_CUTS), without and with the MTP head     ~40 min
 #   gpK : why Qwen4 on the L40S is less accurate than on the A64FX (p092 gpQ: nll 0.92 for handed-over states, 1.43 for its own answers, against 0.81): KL against this node's CPU, one graph switch
 #         off at a time; the backend's own op tests; the first tensors that differ                                                                               ~40 min
+#   gpF@2 / gpG@8 : the cards of Mistral / DeepSeek one after another (batch = ubatch, gpB / gpC) against several ubatches on their way at once (-b a multiple of -ub: llama.cpp's own pipeline)   ~20 / ~40 min
 set -u
 SRC=${SRC:-$HOME/llama-pipe}; cd "$SRC" || exit 1
 exec > "$HOME/sdot-verify-$SLURM_JOB_ID.log" 2>&1   # where the loop looks for a part's log
@@ -57,17 +58,17 @@ gpS)
   UD=http://$HD:18091; echo "== hand-over over $PIPE_LINK"; timeout -s KILL 1500 python3 $T/pd-test.py run $UP $UD $HD $PT $L x 2048,8192,32768,65536 128 2>&1 | tail -n 5 | cut -c1-420
   python3 $T/pd-router.py $P2 $UP $UD $HD $PT $L 2> $L/router.log & RR=$!; sleep 4; for w in 3000 12000; do timeout -s KILL 700 python3 $T/pd-chat-test.py "L40S" http://127.0.0.1:$P2 $w 128 2>&1 | cut -c1-200; done; timeout -s KILL 900 python3 $T/pd-chat-test.py "one node" $UD 12000 128 2>&1 | cut -c1-200
   sed 's/^/   /' $L/router.log | cut -c1-200 | tail -n 14; kill $RR; touch $R/stop; grep -hiE "error|failed" $L/p.log | tail -n 5 | cut -c1-200; kill $PA; wait $PA 2>/dev/null; rm -rf $L ;;
-gp[QRTUVW])   # files in /tmp: /dev/shm is emptied when another job of the account ends on the node (p090)
+gp[PQRTUVW])   # files in /tmp: /dev/shm is emptied when another job of the account ends on the node (p090)
   T=a64fx/tools; R=$HOME/gpl-rdv/${RDV:-x}; umask 077; mkdir -p $R; build || { touch $R/gpu $R/stop; exit 1; }; L=/tmp/$USER-pd-$$; C=/tmp/$USER-pdc-$$; mkdir -p $L $C; [ -x $B/state-send ] || { echo "no state-send"; touch $R/gpu $R/stop; exit 1; }
   head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $R/key; hostname -I | tr ' ' '\n' | grep -F . | paste -sd, > $R/gpu.ips; export PD_KEY=$(cat $R/key) CHAT_KW='{ "enable_thinking": false }' PD_SEND=$B/state-send PIPE_LINK=verbs; touch $R/gpu
   for d in /sys/class/infiniband/*; do grep -q ACTIVE $d/ports/1/state && grep -q InfiniBand $d/ports/1/link_layer && { export GGML_RDMA_DEV=${d##*/}; break; }; done
-  NPP=4; CP=524288; [ $PART = gpR ] && { NPP=8; CP=655360; }; SC=1; [ $PART = gpQ ] && { NPP=1; CP=40960; SC=0; }
+  NPP=4; CP=524288; [ $PART = gpR ] && { NPP=8; CP=655360; }; SC=1; case $PART in gp[PQ]) true ;; *) false ;; esac && { NPP=1; CP=40960; SC=0; }
   env LLAMA_CACHE_DISK=$C LLAMA_CACHE_DISK_MIB=400000 LLAMA_SLOT_CACHE=$SC LLAMA_API_KEY=$PD_KEY $B/bin/llama-server -m $Q -ngl 99 -fa on -c $CP -b 2048 -ub 2048 -np $NPP --kv-unified --cache-ram 1 --ctx-checkpoints 4 --jinja --slot-save-path $L/ --host 127.0.0.1 --port $P1 > $L/p.log 2>&1 & PA=$!
   UP=http://127.0.0.1:$P1; for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $UP/health)" = 200 ] && break; kill -0 $PA 2>/dev/null || break; sleep 1; done; kill -0 $PA 2>/dev/null || { echo "== no server here"; tail -n 8 $L/p.log | cut -c1-200; touch $R/stop; rm -rf $L $C; exit 1; }
   echo "   GPU memory with the server up (-c $CP, $NPP prompts at once): $(nvidia-smi --query-gpu=memory.used --format=csv,noheader | head -n 1)"
   for i in $(seq 5400); do [ -e $R/d ] && break; sleep 1; done; [ -e $R/d ] || { echo "== the answering nodes did not come"; touch $R/stop; kill $PA; rm -rf $L $C; exit 1; }
   HS=$(cat $R/d.hosts); ND=$(tr ',' '\n' < $R/d.hosts | grep -c .); W=$(cat $R/d.window); UDS=$(for h in ${HS//,/ }; do echo http://$h:18091; done | paste -sd,); echo "   $ND answering nodes, window $W"
-  if [ $PART = gpQ ]; then timeout -s KILL 3000 python3 $T/pd-quality.py $UP $UDS $HS 18095 $L 2048,8192,32768 4 96 2>&1 | tail -n 20 | cut -c1-300
+  if [ $PART = gpQ ] || [ $PART = gpP ]; then timeout -s KILL 3000 python3 $T/pd-quality.py $UP $UDS $HS 18095 $L 2048,8192,32768 4 96 2>&1 | tail -n 20 | cut -c1-300
   else US=1,2,4,8,16,32,64; [ $ND -ge 8 ] && US=1,4,8,16,32,64,128; case $PART in gpU|gpW) LV=9,0 ;; *) LV=3 ;; esac
     GB=$(cat $R/d.gb); PD_LONG=0 PD_CACHE_GB=$((GB * 9 / 10)) PD_KB=30 python3 $T/pd-router.py $P2 $UP $UDS $HS 18095 $L 2> $L/router.log & RR=$!; sleep 5; timeout -s KILL 300 python3 $T/pd-chat-test.py "hand-over check" http://127.0.0.1:$P2 3000 32 2>&1 | cut -c1-200
     if grep -q "not used" $L/router.log; then echo "== the hand-over fails, no load test"; grep "not used" $L/router.log | head -n 2 | cut -c1-240
@@ -104,5 +105,9 @@ gpK)
   EV=("${ALL[@]}"); kl "every switch off, ub 512" -b 512 -ub 512; for e in "${ALL[@]}" LLAMA_LI_IND_MAX=0; do EV=($e); kl "$e" -b 512 -ub 512; done; EV=(X=1); kl "no flash attention" -b 512 -ub 512 -fa off; kl "experts on the CPU" -b 512 -ub 512 -cmoe
   echo "== first tensors that differ (2048 tokens)"; head -c 9000 $D/t.txt > $D/s.txt; for d in none CUDA0; do timeout -s KILL 900 $B/bin/llama-eval-callback -m $Q -f $D/s.txt -c 4096 -b 4096 -ub 4096 -fa on -n 1 $([ $d = none ] && echo "--device none" || echo "-ngl 99") > $D/e-$d 2>&1; done
   python3 a64fx/tools/evalcb-diff.py $D/e-none $D/e-CUDA0 | head -n 40; rm -rf $D ;;
+gpF|gpG)
+  build || exit 1; export BT=2700; NG=$(nvidia-smi -L | wc -l); if [ $PART = gpF ]; then MM=$HOME/models/nemochonk/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; LB="Mistral, $NG x L40S"; else MM=$(ls $HOME/models/deepseek41/*-00001-of-00008.gguf | head -n 1); LB="DeepSeek V4.1 Flash, $NG x L40S"; fi
+  echo "== $LB"; bn "$LB" $MM -p 2048 -n 8 -r 1 -b 2048 -ub 2048; for c in "8192 2048" "16384 2048" "16384 1024" "32768 4096"; do read b u <<< "$c"; bn "$LB, -b $b" $MM -p 32768 -n 0 -r 1 -b $b -ub $u; done; bn "$LB, -b 16384" $MM -p 131072 -n 0 -r 1 -b 16384 -ub 2048
+  timeout -s KILL 900 $B/bin/llama-completion -m $MM -ngl 99 -fa on -c 40960 -b 16384 -ub 2048 -n 4 -p "The" -no-cnv 2>&1 | grep -iE "pipeline parallel|n_copies|compute buffer|graph splits|graph nodes" | cut -c1-160 | head -n 16; nvidia-smi --query-gpu=memory.used --format=csv,noheader | paste -sd' ' ;;
 esac
 rm -f /tmp/gpv-$$.e; echo "== done"
