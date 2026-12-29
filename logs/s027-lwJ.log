@@ -1,0 +1,21 @@
+== node fx04.cloud.r-ccs.riken.jp part lwJ commit 46dd1d757 lwJ: window 131072 (no room for the drafter behind 249088 on one node)
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 361G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_13:31:47 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1382718 s ago)
+== stage: untimed load took 43 s
+   Inkling, drafts, 1 node, window 131072, GB left 2.56
+   WIN Inkling, drafts, 1 node code  depth   8192:   8192 tokens read at  322.6 tok/s, first token after    25.4 s | decode  23.86 tok/s | 42 drafted, 36% accepted
+   WIN Inkling, drafts, 1 node prose depth   8451:     60 tokens read at   94.4 tok/s, first token after     0.6 s | decode  24.18 tok/s | 49 drafted, 43% accepted
+   WIN Inkling, drafts, 1 node code  depth  32768:  24118 tokens read at  230.0 tok/s, first token after   104.9 s | decode  21.00 tok/s | 14 drafted, 43% accepted
+   WIN Inkling, drafts, 1 node prose depth  33027:     60 tokens read at   68.7 tok/s, first token after     0.9 s | decode  21.48 tok/s | 21 drafted, 71% accepted
+   WIN Inkling, drafts, 1 node code  depth  65536:  32310 tokens read at  153.6 tok/s, first token after   210.4 s | decode  17.90 tok/s | 14 drafted, 71% accepted
+   WIN Inkling, drafts, 1 node prose depth  65795:     60 tokens read at   47.4 tok/s, first token after     1.3 s | decode  18.01 tok/s | 14 drafted, 43% accepted
+   WIN Inkling, drafts, 1 node code  depth 120000:  54006 tokens read at  102.5 tok/s, first token after   527.1 s | decode  14.27 tok/s | 7 drafted, 43% accepted
+   WIN Inkling, drafts, 1 node prose depth 120259:     60 tokens read at   31.0 tok/s, first token after     1.9 s | decode  13.79 tok/s | 7 drafted, 43% accepted
+   GB left 2.36
+0: 0.04.391.313 W warning: failed to mlock 639696896-byte buffer (after previously locking 0 bytes): Cannot allocate memory
+== done
