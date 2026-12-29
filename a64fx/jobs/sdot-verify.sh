@@ -2772,7 +2772,7 @@ pg[PQRTUVW])
 lw[A-Z])
   # Decode in a window of ~250k tokens, filled for real (the user's target for every model, 12-29: 30 - 50 tok/s per user, ~250k of context): lwI Inkling 2 Mini NVFP4 (1 node), lwM Muse with drafts (1 node), lwU Muse with
   # drafts (4 nodes), lwN Mistral with its MTP head (4 nodes), lwO the same on 3 nodes, lwQ Qwen4 (1 node)                                                         single nodes up to ~2 h, others ~30 - 40 min
-  D=$HOME/lw-$PART-$$; mkdir -p $D; U=http://127.0.0.1:18090; N=${SLURM_JOB_NUM_NODES:-1}; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); E="GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 MALLOC_ARENA_MAX=2"; X=; C=249088; BU=1024; G=$HOME/models/muse-glimmer15; S=$HOME/models/nemochonk
+  D=$HOME/lw-$PART-$$; mkdir -p $D; U=http://127.0.0.1:18090; N=${SLURM_JOB_NUM_NODES:-1}; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); E="GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 MALLOC_ARENA_MAX=2"; X=; C=249088; [ $PART = lwJ ] && C=131072; BU=1024; G=$HOME/models/muse-glimmer15; S=$HOME/models/nemochonk
   export CHAT_KW='{ "reasoning_effort": "low" }'; case $PART in
     lwI) MM=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; LB="Inkling, 1 node"; BU=512 ;;
     lwQ) MM=$M; LB="Qwen4, 1 node"; BU=256; export CHAT_KW='{ "enable_thinking": false }' ;;
@@ -2786,7 +2786,7 @@ lw[A-Z])
     lwO) MM=$S/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; LB="Mistral, MTP, 3 nodes"; E="$E PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=16,32 PIPE_TRACE=2 PIPE_DSPARK=$S/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf" ;; esac
   srun --overlap -K -N $N --ntasks-per-node=1 -c 48 -l env $E $B/bin/llama-server -m $MM -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c $C -b $BU -ub $BU -np 1 --cache-ram 0 --ctx-checkpoints 1 --jinja --host 127.0.0.1 --port 18090 $X > $D/s.log 2>&1 & P=$!
   ok=0; for i in $(seq 700); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && { ok=1; break; }; kill -0 $P 2>/dev/null || break; sleep 1; done; av() { srun --overlap -N $N --ntasks-per-node=1 awk '/MemAvailable/{printf "%.2f\n", $2/1048576}' /proc/meminfo | sort -n | paste -sd' ' -; }
-  if [ $ok = 1 ]; then echo "   $LB, window $C, GB left $(av)"; timeout -s KILL 10500 python3 a64fx/tools/window-chat.py $U "$LB" ${LWD:-8192,32768,65536,131072,240000} 200 2>&1 | grep -E "WIN|Error" | cut -c1-260; echo "   GB left $(av)"; else echo "== no server"; tail -n 8 $D/s.log | cut -c1-200; fi
+  if [ $ok = 1 ]; then echo "   $LB, window $C, GB left $(av)"; timeout -s KILL 10500 python3 a64fx/tools/window-chat.py $U "$LB" ${LWD:-$([ $PART = lwJ ] && echo 8192,32768,65536,120000 || echo 8192,32768,65536,131072,240000)} 200 2>&1 | grep -E "WIN|Error" | cut -c1-260; echo "   GB left $(av)"; else echo "== no server"; tail -n 8 $D/s.log | cut -c1-200; fi
   kill -0 $P 2>/dev/null || { echo "== the server is gone"; tail -n 6 $D/s.log | cut -c1-220; }; grep -hiE "error|failed" $D/s.log | tail -n 4 | cut -c1-200; grep -h TRACE $D/s.log | tail -n $N | cut -c1-260; stop_srun $P; rm -rf $D ;;
 pgN)
   # A pipeline of four nodes that answers for Mistral 5 Nano read on two L40S (gpN of gpu-verify.sh): every node gets the state of its own layers. Without drafts, then with the MTP head          ~40 min
