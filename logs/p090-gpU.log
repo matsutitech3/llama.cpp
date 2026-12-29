@@ -1,0 +1,9 @@
+== node ai-l40s-01.cloud.r-ccs.riken.jp part gpU commit 686990521 Load test with one L40S in front of 4 / 8 answering nodes (gpT - gpW, pgT - pgW), quality 
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+== no server here
+0.00.142.638 I srv  llama_server: initializing ...
+0.00.142.663 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.205.332 E srv         start: couldn't bind HTTP server socket, hostname: 127.0.0.1, port: 18091
+0.00.205.357 I srv    operator(): operator(): cleaning up before exit...
+0.00.205.594 E srv  server_run_i: exiting due to HTTP server error
+##### build log tail (563708)
