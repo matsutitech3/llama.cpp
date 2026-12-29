@@ -1,4 +1,4 @@
-time    2026-12-29 19:17:30
+time    2026-12-29 19:23:36
 host    login2
 head    3ed151d
 pipe    07035a5
@@ -8,7 +8,7 @@ queue:
     564373     fx700          pipe-verify PD       0:00                  N/A (Dependency)
     564372     fx700          pipe-verify PD       0:00                  N/A (Dependency)
     564371     fx700          pipe-verify PD       0:00                  N/A (Dependency)
-    564370     fx700           pipe-build  R       2:02  2026-12-29T19:15:28 fx01
+    564370     fx700           pipe-build  R       8:08  2026-12-29T19:15:28 fx01
 booked job 551660
 booked job 551811
 booked job 551914
