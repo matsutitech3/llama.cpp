@@ -3634,7 +3634,7 @@ PY
       bash -c "timeout -s KILL 400 $BENCH -p 0 -n 64 -r 5 -o jsonl 2>/dev/null | python3 -c 'import sys,re; print(*re.findall(r\"avg_ts.: ([0-9.]+)\", sys.stdin.read()))'" | tr '\n' ' ') tok/s"; done; done
     rm -rf $D
   fi ;;
-tq[A-F])
+tq[A-G])
   # Tensor parallelism, Muse Glimmer 1.5 30B: 1 node, then all nodes of the job on one token (each its own file, a64fx/tools/tp-split.cpp; two sums a layer by RDMA write). tqA, tqB: decode at 0 / 8k / 64k,
   # the cost of the sums and the log probability of a text against one node; tqC, tqD: decode behind 240k                                      tqA, tqB ~45 min, tqC, tqD ~60 min
   N=$SLURM_NNODES; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"; G=$HOME/models/muse-glimmer15; W=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64; T=$W-tp; D=$HOME/dtp-$$; mkdir -p $D
@@ -3650,6 +3650,11 @@ R
   grp() { local n=$1 hs; shift; hs=$(echo $H | cut -d, -f1-$n); PORT=$(( ${PORT:-29800} + 8 )); if [ $n = 1 ]; then srun --overlap -N 1 -n 1 -c 48 -w $hs env TPN=1 TPW=$W GGML_SDOT_NUMA_MOVE=1 $D/run.sh "$@"; else
     srun --overlap -K -N $n --ntasks-per-node=1 -c 48 -w $hs -l env TPN=$n TPW=$W GGML_SDOT_NUMA_MOVE=1 GGML_XG_PROF=1 GGML_XG_HOSTS=$hs GGML_XG_PORT=$PORT $D/run.sh "$@"; fi; }
   tg() { grep -aE "\| +(pp|tg)[0-9]" | awk -F'|' '{print $(NF-2), $(NF-1)}' | sed -E 's/ +/ /g; s/ ± [0-9.]+//' | paste -sd';' -; }   # one line per node and test: long json lines are cut by srun -l
+  if [ $PART = tqG ]; then   # norm, residual, norm as one node (GGML_NORM_CHAIN) off / on for 1, 2 and N nodes, then the sum by 8 / 48 threads; log probability; profile         ~35 min
+    for r in 1 2; do for n in 1 2 $N; do for d in 0 8192; do for v in 0 1; do echo "   TP Muse, $n node(s), $d tokens, norm chain $v: $(grp $n env GGML_NORM_CHAIN=$v timeout -s KILL 900 $BB -m @MODEL@ -p 0 -n 64 -d $d -b 2048 -ub 1024 -r 3 2>/dev/null | tg)"; done; done; done; done
+    for t in 8 16 48; do echo "   TP Muse, $N nodes, 8192 tokens, sum with $t threads: $(grp $N env GGML_XG_T=$t timeout -s KILL 900 $BB -m @MODEL@ -p 0 -n 64 -d 8192 -b 2048 -ub 1024 -r 3 2>$D/e | tg)"; grep -h XG_SUM $D/e | sort | head -1 | cut -c1-200; done
+    for v in 0 1; do echo "   TP log probability, 1 node, norm chain $v: $(grp 1 env GGML_NORM_CHAIN=$v timeout -s KILL 1500 $B/batch-nll @MODEL@ $D/p.txt 512 96 48 2>/dev/null | grep "NLL 1 per batch:" | sort -u | cut -c1-70 | paste -sd'|' -)"; done
+    grp $N env GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 timeout -s KILL 900 $BB -m @MODEL@ -p 0 -n 128 -r 1 2>&1 | sed 's/^0: *//' | grep -vE "^ *[1-9]: " | grep -A24 "=== GGML_OP_PROF" | cut -c1-140; rm -rf $D; exit 0; fi
   if [ $PART = tqF ]; then   # the sum over the nodes: 1 thread and 32 bits / 4 threads / 4 threads and 16 bits / 8 threads and 16 bits; then log probability                   ~25 min
     for v in "1 0" "4 0" "4 1" "8 1"; do set -- $v; for n in 2 $N; do for d in 0 8192; do echo "   TP Muse, $n nodes, $d tokens, sum with $1 threads, 16 bits $2: $(grp $n env GGML_XG_T=$1 GGML_XG_F16=$2 timeout -s KILL 900 $BB -m @MODEL@ -p 0 -n 64 -d $d -b 2048 -ub 1024 -r 3 2>$D/e | tg)"; grep -h XG_SUM $D/e | sort | head -1 | cut -c1-200; done; done; done
     for h in 0 1; do echo "   TP log probability, $N nodes, 16 bits $h: $(grp $N env GGML_XG_F16=$h timeout -s KILL 1500 $B/batch-nll @MODEL@ $D/p.txt 512 96 48 2>/dev/null | grep "NLL 1 per batch:" | sed 's/^[0-9]*: //' | sort -u | cut -c1-70 | paste -sd'|' -)"; done; rm -rf $D; exit 0; fi
@@ -3662,6 +3667,10 @@ R
     echo "   TP Muse, $n node(s), $d tokens in the context, each node: $r ($((SECONDS - t0)) s)"; grep -E "XG_SUM|xgroup:.*(no|cannot|lost|away)|ASSERT|srun: error|rror:" $D/e | sort | head -5 | cut -c1-230 | sed 's/^/      /'; done; done
   case $PART in tqA|tqB) for n in 1 $N; do echo "   TP log probability, $n node(s): $(grp $n timeout -s KILL 1500 $B/batch-nll @MODEL@ $D/p.txt 512 96 48 2>/dev/null | grep "NLL 1 per batch:" | sed 's/^[0-9]*: //' | sort -u | cut -c1-70 | paste -sd'|' -)"; grp $n timeout -s KILL 600 $BB -m @MODEL@ -p 1024,4096 -n 0 -ub 1024 -b 2048 -r 1 2>/dev/null | tg | sed 's/^/   TP reading 1024, 4096: /'; done ;; esac
   rm -rf $D ;;
+ncA)
+  # norm, residual, norm as one node (GGML_NORM_CHAIN) off / on, one node, no drafts                                                                  ~40 min
+  for m in "$M" $HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf $(ls $HOME/models/inkling2-mini/*NVFP4*.gguf | head -1); do for d in 0 8192; do for v in 0 1 0 1; do
+    echo "   $(basename $m .gguf | cut -c1-28), $d tokens, norm chain $v: $(GGML_NORM_CHAIN=$v GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 ${BENCH/-m $M/-m $m} -p 0 -n 128 -d $d -b 2048 -ub 1024 -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; print(' '.join('%.2f tok/s' % json.loads(l)['avg_ts'] for l in sys.stdin if l.startswith('{')))")"; done; done; done ;;
 tqQ)
   # Qwen4 (8 queries on a key head too): the new attention kernel off / on behind long contexts, one node                                          ~45 min
   for d in 32768 131072; do for v in 0 1; do echo "   Qwen4, 1 node, $d tokens in the context, GGML_FA_Q8=$v: $(GGML_FA_Q8=$v GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 2400 $BENCH -p 0 -n 64 -d $d -b 2048 -ub 1024 -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; print(' '.join('%.2f tok/s' % json.loads(l)['avg_ts'] for l in sys.stdin if l.startswith('{')))")"; done; done ;;

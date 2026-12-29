@@ -162,7 +162,7 @@ void xg_sum_mt(struct ggml_tensor * dst, const struct ggml_tensor * a, int ith, 
         S().wait(nth);
     }
 }
-// one to a few tokens (decode): the first GGML_XG_T threads (4) copy and add, thread 0 sends; 16-bit floats on the wire (GGML_XG_F16, default 1) halve what is sent and read back.
+// one to a few tokens (decode): the first GGML_XG_T threads (8) copy and add, thread 0 sends; 16-bit floats on the wire (GGML_XG_F16, default 1) halve what is sent and read back.
 // The order of the additions is that of the nodes and each node adds its own part as sent, so all nodes still get the same bits
 #if defined(__aarch64__)
 inline void to16(uint16_t * o, const float * x, size_t n) { size_t j = 0; for (; j + 8 <= n; j += 8) vst1q_u16(o + j, vreinterpretq_u16_f16(vcombine_f16(vcvt_f16_f32(vld1q_f32(x + j)), vcvt_f16_f32(vld1q_f32(x + j + 4))))); for (; j < n; j++) o[j] = ggml_fp32_to_fp16(x[j]); }
@@ -179,7 +179,7 @@ inline void add16(float * o, const uint16_t * const * p, int E, size_t n) { for 
 #endif
 int xg_env(const char * n, int d) { const char * e = getenv(n); return e && *e ? atoi(e) : d; }
 void xg_sum_few(struct ggml_tensor * dst, const struct ggml_tensor * a, int ith, int nth) {
-    static const int T0 = std::max(1, xg_env("GGML_XG_T", 4)); static const bool half = xg_env("GGML_XG_F16", 1) != 0; const int T = std::min(nth, T0); if (ith >= T) return;
+    static const int T0 = std::max(1, xg_env("GGML_XG_T", 8)); static const bool half = xg_env("GGML_XG_F16", 1) != 0; const int T = std::min(nth, T0); if (ith >= T) return;
     const int E = ggml_xg_size(); const size_t n = (size_t) ggml_nelements(dst), CH = 61440, sz = half ? 2 : 4; const float * x = (const float *) a->data; float * y = (float *) dst->data; xg_prof & pr = P(); const bool one = pr.on && ith == 0 && dst->ne[1] == 1;
     if (ith == 0) { xg_round = ggml_xg_next(); }
     if (T > 1) { S().wait(T); }
