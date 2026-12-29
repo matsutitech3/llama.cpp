@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$title$</title>
+<style>
+:root{--bg:#fff;--fg:#1d2733;--mut:#5b6875;--line:#d5dce3;--head:#eaf0f5;--acc:#1f5c8a;--code:#f3f5f7}
+@media (prefers-color-scheme:dark){:root{--bg:#14191f;--fg:#dde4ea;--mut:#9aa7b3;--line:#313b45;--head:#202a33;--acc:#7cb8e6;--code:#1e262e}}
+*{box-sizing:border-box}html{scroll-padding-top:1rem}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,"Segoe UI",sans-serif}
+.wrap{display:grid;grid-template-columns:17rem minmax(0,54rem);gap:2.5rem;max-width:76rem;margin:0 auto;padding:1.5rem}
+nav{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:1rem 0;font-size:.86rem;line-height:1.4}
+nav ul{list-style:none;margin:0;padding:0}nav ul ul{padding-left:.9rem}nav li{margin:.35rem 0}nav a{color:var(--mut);text-decoration:none}nav a:hover,nav a:focus{color:var(--acc)}nav>ul>li>a{color:var(--fg);font-weight:600}
+h1{font-size:1.45rem;line-height:1.25;margin:2.6rem 0 .6rem;color:var(--acc)}h1.title{font-size:2rem;margin-top:.5rem;color:var(--fg)}h2{font-size:1.12rem;margin:1.8rem 0 .4rem}
+.by{color:var(--mut);margin:0 0 1.5rem}a{color:var(--acc)}
+.tbl{overflow-x:auto;margin:1rem 0}table{border-collapse:collapse;width:100%;font-size:.9rem;line-height:1.45}th,td{border:1px solid var(--line);padding:.42rem .6rem;text-align:left;vertical-align:top}th{background:var(--head)}td{min-width:4.2rem}
+code{font:.88em ui-monospace,Consolas,monospace;background:var(--code);padding:.08em .3em;border-radius:3px;overflow-wrap:anywhere}pre{background:var(--code);border:1px solid var(--line);border-radius:6px;padding:.8rem 1rem;overflow-x:auto}pre code{background:none;padding:0;overflow-wrap:normal}
+@media (max-width:860px){.wrap{display:block;padding:1rem}nav{position:static;max-height:none;border-bottom:1px solid var(--line)}nav ul ul{display:none}.tbl table{min-width:36rem}}
+@media print{nav{display:none}.wrap{display:block}}
+</style></head><body><div class="wrap"><nav aria-label="Contents">$toc$</nav><main>
+<h1 class="title">$title$</h1><p class="by">$for(author)$$author$$endfor$ &middot; $date$</p>
+$body$
+</main></div><script>document.querySelectorAll('main table').forEach(t=>{const d=document.createElement('div');d.className='tbl';t.replaceWith(d);d.append(t)})</script></body></html>

@@ -1,0 +1,12 @@
+\usepackage{fvextra}
+\usepackage{etoolbox}
+\definecolor{accent}{HTML}{1F5C8A}
+\definecolor{rulegray}{HTML}{C5CDD5}
+\setmainfont{TeX Gyre Heros}[Scale=0.95]
+\setsansfont{TeX Gyre Heros}[Scale=0.95]
+\setmonofont{DejaVu Sans Mono}[Scale=0.80]
+\newcommand{\codefont}{\ttfamily}
+\AtBeginEnvironment{longtable}{\small\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.25}\sloppy}
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\setlength{\emergencystretch}{3em}
+\usepackage{fancyhdr}\pagestyle{fancy}\fancyhf{}\fancyfoot[C]{\small\thepage}\fancyhead[L]{\small\color{gray}llama.cpp on Snapdragon X2 Elite: user manual}\renewcommand{\headrulewidth}{0pt}\setlength{\headheight}{14pt}
