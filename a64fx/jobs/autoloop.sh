@@ -77,7 +77,7 @@ one_round() {
     git fetch -q origin a64fx-base
     if [ "$(jobs_active sdot)" = 0 ]; then git merge -q --ff-only origin/a64fx-base >/dev/null 2>&1; fi
     local lane
-    for lane in sdot pipe sync; do   # sync: branch a64fx-sync (upstream merged in, tested before it goes into a64fx-base), ~/llama-sync, syncqueue.txt
+    for lane in sdot pipe sync aux; do   # aux: branch a64fx-pipe as well, in ~/llama-aux, auxqueue.txt: short tests beside the long entries | sync: branch a64fx-sync (upstream merged in, tested before it goes into a64fx-base), ~/llama-sync, syncqueue.txt
         [ "$(jobs_active $lane)" = 0 ] || continue
         local qf=autoqueue.txt; [ $lane != sdot ] && qf=${lane}queue.txt
         git show origin/a64fx-base:a64fx/jobs/$qf > "$ST/queue-$lane.txt" 2>/dev/null || continue
@@ -86,11 +86,11 @@ one_round() {
             case "$tag" in \#*) continue ;; esac
             [ -f "$ST/sub-$tag" ] && continue
             case "$parts" in need=*) local nf=${parts%% *}; [ -s "$HOME/${nf#need=}" ] || continue; parts=${parts#* } ;; esac   # "<tag> need=<file under ~> <part> ...": waits for the file (a download)
-            local src=$REPO
+            local src=$REPO br=a64fx-$lane; [ $lane = aux ] && br=a64fx-pipe
             if [ $lane != sdot ]; then
                 src=$HOME/llama-$lane
-                [ -d "$src/.git" ] || git clone -q --branch a64fx-$lane "$(git -C "$REPO" remote get-url origin)" "$src" || { log "clone of a64fx-$lane failed"; break; }
-                git -C "$src" fetch -q origin a64fx-$lane && git -C "$src" reset -q --hard origin/a64fx-$lane
+                [ -d "$src/.git" ] || git clone -q --branch $br "$(git -C "$REPO" remote get-url origin)" "$src" || { log "clone of $br failed"; break; }
+                git -C "$src" fetch -q origin $br && git -C "$src" reset -q --hard origin/$br
             fi
             local out; out=$(cd "$src" && SRC="$src" JOBPFX=$lane PARTS="$parts" bash a64fx/jobs/submit-verify.sh 2>&1 | tail -n 1)
             case "$out" in build=*) ;; *) log "submit $tag failed: $out"; continue ;; esac

@@ -1,0 +1,2 @@
+# short tests beside the long entries (branch a64fx-pipe in ~/llama-aux)
+a001 dpA@1+20 lwI@1+170

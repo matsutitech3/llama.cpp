@@ -2725,6 +2725,13 @@ for l in sys.stdin:
   echo "== op profile"; for a in "-p 2048 -n 0" "-p 0 -n 64" "-p 0 -n 64 -d 8192"; do GGML_OP_PROF=2 timeout -s KILL 600 $B/bin/llama-bench -m $MI -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -b 1024 -ub 1024 $a -r 1 2>&1 | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); for(j=1;j<=c&&j<=32;j++) if(L[j]!="") print "   " substr(L[j],1,150)}'; done
   echo "== contexts: buffers and GB left"; for c in 32768 131072 262144; do timeout -s KILL 300 $B/bin/llama-completion -m $MI $R -fa on -lm mlock -c $c -n 8 --temp 0 --jinja -p "The" -st > /dev/null 2> $D/e & P=$!; m=99; while kill -0 $P 2>/dev/null; do m=$(awk -v m=$m '/MemAvailable/{x = $2 / 1048576; print x < m ? x : m}' /proc/meminfo); sleep 0.5; done; wait $P; echo "   -c $c: exit $?, lowest $m GB available; $(grep -E "KV buffer|RS buffer|compute buffer" $D/e | sed 's/^.*CPU //; s/ size//' | tr -s ' ' | paste -sd';' - | cut -c1-200)"; grep -iE "assert|abort|terminate|what\(\)|fail|error|alloc" $D/e | sort -u | head -n 4 | cut -c1-220; done
   rm -rf $D ;;
+dpA)
+  # Decode attention with a position bias behind long caches (Inkling 2: 8 of its layers, 8.9 ms each at 240k keys, 110 GB/s): units by page of the cache against one key head per thread, with memory asked for
+  # 1 - 6 blocks ahead; the pages' nodes                                                                                                                                           ~10 min
+  O=/tmp/dpa-$$; mkdir -p $O; clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/test-rba.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $( [ -e /usr/lib64/libibverbs.so ] && echo -libverbs ) -o $O/rba || exit 1
+  export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores RBA_DEEP=1; grep -i "hugepage\|thp" /proc/meminfo | head -n 4; cat /sys/kernel/mm/transparent_hugepage/enabled; getconf PAGESIZE; ls -d /sys/devices/system/node/node*
+  for r in 1 2; do for v in GGML_FA_BIAS_PG=0 GGML_FA_BIAS_PF=2; do echo "== $v"; env $v timeout -s KILL 300 $O/rba; done; done; for v in 0 1 3 4 6; do echo "== $v blocks ahead"; GGML_FA_BIAS_PF=$v timeout -s KILL 300 $O/rba; done
+  RBA_PAGES=1 timeout -s KILL 300 $O/rba | grep -i node; rm -rf $O ;;
 rgA)
   # do the f32 kernels written for Inkling 2 (small K products) change Qwen4 or Muse? prefill and decode of both with them off / on / on / off            ~15 min
   MG=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; export GGML_SDOT_NUMA_MOVE=1
