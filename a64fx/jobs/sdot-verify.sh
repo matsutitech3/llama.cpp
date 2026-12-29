@@ -2796,6 +2796,12 @@ pgN)
     for i in $(seq 700); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:18091/health)" = 200 ] && { ok=1; break; }; kill -0 $PB 2>/dev/null || break; sleep 1; done; [ $ok = 1 ] || { echo "== no server ($a)"; tail -n 8 $D/d.log | cut -c1-200; touch $R/gone; break; }
     echo "   $a: ready after $SECONDS s"; touch $R/d-$a; for i in $(seq 4000); do [ -e $R/next-$a ] || [ -e $R/stop ] && break; sleep 1; done; grep -hiE "error|failed|cannot read" $D/d.log | tail -n 4 | cut -c1-200; stop_srun $PB; done
   kill -TERM $PR 2>/dev/null; sleep 1; kill -KILL $PR 2>/dev/null; srun --overlap -N $N --ntasks-per-node=1 rm -rf $L; rm -rf $D; for i in $(seq 60); do [ -e $R/stop ] && break; sleep 1; done; rm -rf $R ;;
+dpB)
+  # The same for dense attention without a bias (Muse: 13 full layers, 32 heads on 2 key heads): units by page (GGML_FA_PG) against a slice of the keys per thread, 1 / 4 / 12 tokens; exactness first       ~10 min
+  O=/tmp/dpb-$$; mkdir -p $O; clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/test-fa.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $( [ -e /usr/lib64/libibverbs.so ] && echo -libverbs ) -o $O/fa || exit 1
+  export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores; FA_PAGES=1 timeout -s KILL 300 $O/fa | grep -v " OK" | tail -n 4
+  for n in 33024 131072 245760; do for N in 1 4 12; do for v in "GGML_FA_PG=0" "GGML_FA_PG=16384" "GGML_FA_PG=0" "GGML_FA_PG=16384" "GGML_FA_PG=16384 GGML_FA_DEC3_PF=32" "GGML_FA_PG=16384 GGML_FA_DEC3_PF=128"; do
+    echo "   $v: $(env $v FA_ROWS=1 FA_NO_CHECK=1 FA_BENCH_REPS=20 FA_BENCH_SHAPE=128,32,2,$N,$n,48 timeout -s KILL 200 $O/fa | grep BENCH)"; done; done; done; rm -rf $O ;;
 dpA)
   # Decode attention with a position bias behind long caches (Inkling 2: 8 of its layers, 8.9 ms each at 240k keys, 110 GB/s): units by page of the cache against one key head per thread, with memory asked for
   # 1 - 6 blocks ahead; the pages' nodes                                                                                                                                           ~10 min
