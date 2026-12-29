@@ -2150,6 +2150,7 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
     static constexpr size_t N_LOOK = 32;   // tokens decoded for one check of the guesses
     struct late_token { llama_token id; llama_pos pos; std::vector<float> h; };
     std::vector<std::deque<late_token>> late;
+    std::vector<std::deque<late_token>> late_held;   // [n_seq] rows of the last draft batch
     std::vector<int> n_since;   // [n_seq] generated tokens since the last flush
 
     // the last rows of a flush also predict: their next tokens are known, so this samples the drafter without a draft
@@ -2345,6 +2346,7 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
 
         pending_h.assign(n_seq, std::vector<float>(n_embd, 0.0f));
         late.resize(n_seq);
+        late_held.resize(n_seq);
         n_since.assign(n_seq, 0);
         h_stale.assign(n_seq, false);
 
@@ -2618,6 +2620,8 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
                 for (size_t k = 0; k < late[seq_id].size(); ++k) {
                     late_add(seq_id, k, false);
                 }
+                // the batch points at the rows until it is decoded below
+                late_held[seq_id] = std::move(late[seq_id]);
                 late[seq_id].clear();
                 n_since[seq_id] = 0;
             }
