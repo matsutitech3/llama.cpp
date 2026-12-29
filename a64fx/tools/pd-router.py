@@ -9,8 +9,8 @@
 # (max_tokens, 4096 if the client names none) fit beside the running ones; idle conversations are dropped for it, the one unused for longest first.
 # With LLAMA_SLOT_CACHE=1 and LLAMA_CACHE_DISK on D, dropped conversations go to D's SSD and come back from there: PD_CACHE_GB (0: none) is a little less than LLAMA_CACHE_DISK_MIB, PD_KB the size of
 # a token's state in kB (30: Qwen4). P has its own SSD cache in the same way and needs nothing here.
-# Several answering servers, each on its own: D_URL is a list with commas, in the order of the nodes in P's PD_TO (needs PD_REMOTE=1). A conversation stays where its context is; a new one goes to the server
-# with the fewest requests. While P has a prompt waiting and a server has nothing to do, that one reads a prompt of less than PD_LONG new tokens (16384) itself.
+# Several answering servers, each on its own: D_URL is a list with commas, in the order of the nodes in P's PD_TO (PD_REMOTE=1). A conversation stays where its context is; a new one goes to the server
+# with the fewest requests. Without PD_REMOTE (P is one server, e.g. on a GPU, and the router runs beside it) D_HOST is a list in the same order. While P has a prompt waiting and a server has nothing to do, that one reads a prompt of less than PD_LONG new tokens (16384) itself.
 # PD_REMOTE=1: P is a pipeline whose stages all send their files themselves (PD_SEND, PD_TO there), so the router can run on a node of its own. GET /pd-stats: how busy P and D are.
 import json, os, socketserver, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -103,7 +103,7 @@ def through_p(ids, need):   # -> a server and a slot taken there that holds all 
         dd = pick()
         if len(dds) > 1: name = "pd%d@%d.bin" % (k, dds.index(dd))
         t.append(time.time()); r = ask(P + "/slots/%d?action=save" % q.i, { "filename": name }); pp.give(q); q = None; t.append(time.time())
-        if not remote: subprocess.check_call([SEND, "send", d_host, d_port, os.path.join(DIR, name)], timeout=600)
+        if not remote: subprocess.check_call([SEND, "send", d_host.split(",")[min(dds.index(dd), d_host.count(","))], d_port, os.path.join(DIR, name)], timeout=600)
         t.append(time.time()); M["d_wait"].add(1)
         try: s = dd.take(ids, need, True)
         finally: M["d_wait"].add(-1)

@@ -2,7 +2,9 @@
 #SBATCH -p ai-l40s -N 1 --ntasks=1 --cpus-per-task=16 --gres=gpu:1 -t 01:00:00 -J pipe-verify
 # Parts on an L40S node (GPU-PREFILL-PLAN.md; asked for by the user 12-29 08:35): prompts on GPUs, answers on A64FX. The log goes the way of the other parts.
 #   gpA : what the node has (driver, compilers, networks), a CUDA build of this branch in build-cuda, Qwen4 IQ4_NL: prompt and answer speed by length        ~40 min the first time
-#   gpS : hand-over: Qwen4 prompts read here, answers on one A64FX node (part pgA of sdot-verify.sh in the same entry; they meet in ~/gpl-rdv/$RDV): networks, tokens, times, chat API   ~25 min
+#   gpS : hand-over: Qwen4 prompts read here, answers on one A64FX node (part pgS of sdot-verify.sh in the same entry; they meet in ~/gpl-rdv/$RDV): networks, tokens, times, chat API   ~25 min
+#   gpQ : quality of handed-over states (pd-quality.py), with pgQ@1                                                                                       ~20 min
+#   gpT / gpU / gpV / gpW : the deployment load test with one L40S in front of single answering nodes, with pgT@4 (very mixed), pgU@4 (one full window, uniform), pgV@8 (very mixed), pgW@8 (uniform)   ~60 - 90 min
 set -u
 SRC=${SRC:-$HOME/llama-pipe}; cd "$SRC" || exit 1
 exec > "$HOME/sdot-verify-$SLURM_JOB_ID.log" 2>&1   # where the loop looks for a part's log
@@ -11,7 +13,8 @@ for f in /etc/profile.d/modules.sh /etc/profile.d/lmod.sh /usr/share/modules/ini
 type module > /dev/null 2>&1 && { module load system/ai-l40s 2>&1 | tail -n 1; C=$(module -t avail 2>&1 | grep -iE "^cuda|/cuda|cuda/" | sort -V | tail -n 1); C=${C%(default)}; [ -n "$C" ] && module load "$C" 2>&1 | tail -n 1; }
 for d in /usr/local/cuda /opt/cuda; do command -v nvcc > /dev/null || { [ -x $d/bin/nvcc ] && export PATH=$d/bin:$PATH; }; done
 B=$SRC/build-cuda
-build() {
+build() { ( flock 9; build1 ) 9> $SRC/build-cuda.lock; }   # several parts at once share one build
+build1() {
   command -v nvcc > /dev/null || { echo "no nvcc: nothing built"; return 1; }
   [ -f $B/CMakeCache.txt ] || cmake -S . -B $B -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=89 -DBUILD_SHARED_LIBS=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF > $B.log 2>&1 || { echo "configure failed"; tail -n 15 $B.log; return 1; }
   cmake --build $B -j ${SLURM_CPUS_PER_TASK:-16} --target llama-bench llama-server llama-perplexity llama-completion >> $B.log 2>&1 || { echo "build failed"; grep -E "error|Error" $B.log | tail -n 12; return 1; }
@@ -50,5 +53,25 @@ gpS)
   UD=http://$HD:18091; echo "== hand-over over $PIPE_LINK"; timeout -s KILL 1500 python3 $T/pd-test.py run $UP $UD $HD $PT $L x 2048,8192,32768,65536 128 2>&1 | tail -n 5 | cut -c1-420
   python3 $T/pd-router.py 18092 $UP $UD $HD $PT $L 2> $L/router.log & RR=$!; sleep 4; for w in 3000 12000; do timeout -s KILL 700 python3 $T/pd-chat-test.py "L40S" http://127.0.0.1:18092 $w 128 2>&1 | cut -c1-200; done; timeout -s KILL 900 python3 $T/pd-chat-test.py "one node" $UD 12000 128 2>&1 | cut -c1-200
   sed 's/^/   /' $L/router.log | cut -c1-200 | tail -n 14; kill $RR; touch $R/stop; grep -hiE "error|failed" $L/p.log | tail -n 5 | cut -c1-200; kill $PA; wait $PA 2>/dev/null; rm -rf $L ;;
+gp[QTUVW])
+  build || exit 1; T=a64fx/tools; R=$HOME/gpl-rdv/${RDV:-x}; umask 077; mkdir -p $R; L=/dev/shm/$USER-pd-$$; C=/tmp/$USER-pdc-$$; mkdir -p $L $C; [ -x $B/state-send ] || { echo "no state-send"; exit 1; }
+  head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $R/key; hostname -I | tr ' ' '\n' | grep -F . | paste -sd, > $R/gpu.ips; export PD_KEY=$(cat $R/key) CHAT_KW='{ "enable_thinking": false }' PD_SEND=$B/state-send PIPE_LINK=verbs; touch $R/gpu
+  for d in /sys/class/infiniband/*; do grep -q ACTIVE $d/ports/1/state && grep -q InfiniBand $d/ports/1/link_layer && { export GGML_RDMA_DEV=${d##*/}; break; }; done
+  NPP=4; CP=524288; [ $PART = gpQ ] && { NPP=1; CP=40960; }
+  env LLAMA_CACHE_DISK=$C LLAMA_CACHE_DISK_MIB=400000 LLAMA_SLOT_CACHE=1 LLAMA_API_KEY=$PD_KEY $B/bin/llama-server -m $Q -ngl 99 -fa on -c $CP -b 2048 -ub 2048 -np $NPP --kv-unified --cache-ram 1 --ctx-checkpoints 4 --jinja --slot-save-path $L/ --host 127.0.0.1 --port 18091 > $L/p.log 2>&1 & PA=$!
+  UP=http://127.0.0.1:18091; for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $UP/health)" = 200 ] && break; kill -0 $PA 2>/dev/null || break; sleep 1; done; kill -0 $PA 2>/dev/null || { echo "== no server here"; tail -n 8 $L/p.log | cut -c1-200; touch $R/stop; rm -rf $L $C; exit 1; }
+  echo "   GPU memory with the server up (-c $CP, $NPP prompts at once): $(nvidia-smi --query-gpu=memory.used --format=csv,noheader | head -n 1)"
+  for i in $(seq 3000); do [ -e $R/d ] && break; sleep 1; done; [ -e $R/d ] || { echo "== the answering nodes did not come"; touch $R/stop; kill $PA; rm -rf $L $C; exit 1; }
+  HS=$(cat $R/d.hosts); ND=$(tr ',' '\n' < $R/d.hosts | grep -c .); W=$(cat $R/d.window); UDS=$(for h in ${HS//,/ }; do echo http://$h:18091; done | paste -sd,); echo "   $ND answering nodes, window $W"
+  if [ $PART = gpQ ]; then timeout -s KILL 3000 python3 $T/pd-quality.py $UP $UDS $HS 18095 $L 2048,8192,32768 4 96 2>&1 | tail -n 20 | cut -c1-300
+  else US=1,2,4,8,16,32,64; [ $ND -ge 8 ] && US=1,4,8,16,32,64,128; case $PART in gpU|gpW) LV=9,0 ;; *) LV=3 ;; esac
+    GB=$(cat $R/d.gb); PD_LONG=0 PD_CACHE_GB=$((GB * 9 / 10)) PD_KB=30 python3 $T/pd-router.py 18092 $UP $UDS $HS 18095 $L 2> $L/router.log & RR=$!; sleep 5; timeout -s KILL 300 python3 $T/pd-chat-test.py "hand-over check" http://127.0.0.1:18092 3000 32 2>&1 | cut -c1-200
+    if grep -q "not used" $L/router.log; then echo "== the hand-over fails, no load test"; grep "not used" $L/router.log | head -n 2 | cut -c1-240
+    else nvidia-smi --query-gpu=power.draw,utilization.gpu --format=csv,noheader,nounits -l 5 > $L/pw & NV=$!
+      PD_JSON=$L/j timeout -s KILL 6000 python3 $T/pd-load.py "L40S+${ND}x1" http://127.0.0.1:18092 $US 8000 512 $W $LV 2>&1 | stdbuf -oL cut -c1-420; kill $NV
+      awk -F', ' '{p += $1; u += $2; if ($1 > m) m = $1; n++} END{if (n) printf "   GPU over the whole test: %.0f W on average, %.0f W at most, busy %.0f%%\n", p / n, m, u / n}' $L/pw
+      grep "through P" $L/router.log | grep -v "ready\|expected" | sed 's/,//g' | awk '{for (i = 1; i < NF; i++) {if ($i == "of") n += $(i + 1); if ($i == "waited" && $(i + 1) != "for") w += $(i + 1); if ($i == "read") r += $(i + 1); if ($i == "saved") s += $(i + 1); if ($i == "moved") m += $(i + 1); if ($i == "D") d += $(i + 1); if ($i == "loaded") l += $(i + 1)} k++} END{if (k) printf "   %d prompts through the GPU, %.0f tokens each; seconds each: waited %.2f, read %.2f, saved %.2f, moved %.2f, waited for a node %.2f, loaded %.2f\n", k, n / k, w / k, r / k, s / k, m / k, d / k, l / k}'
+      echo "   read by the answering side itself: $(grep -c "reads them itself" $L/router.log)"; grep -E "not used|no tokens" $L/router.log | cut -c10-200 | sort | uniq -c | sort -rn | head -n 4; sed 's/^/J /' $L/j; fi; kill $RR; fi
+  touch $R/stop; grep -hiE "error|failed" $L/p.log | cut -c1-180 | sort | uniq -c | sort -rn | head -n 5; kill $PA; wait $PA 2>/dev/null; rm -rf $L $C ;;
 esac
 rm -f /tmp/gpv-$$.e; echo "== done"

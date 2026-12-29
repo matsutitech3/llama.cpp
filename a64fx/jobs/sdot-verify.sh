@@ -2744,7 +2744,7 @@ pdD|pdE|pdF)
       timeout -s KILL 700 python3 $T/pd-chat-test.py router http://127.0.0.1:18092 12000 128 2>&1 | cut -c1-200; timeout -s KILL 900 python3 $T/pd-chat-test.py "one node" $UD 12000 128 2>&1 | cut -c1-200
       sed 's/^/   /' $D/router.log | cut -c1-200 | tail -n 9; kill $RR; }; stop_srun $PB; done
   grep -h TRACE $D/p.log | head -n 12 | cut -c1-260 | sed 's/^/   /'; grep -hiE "error|failed" $D/*.log | tail -n 6 | cut -c1-200 | sed 's/^/   log: /'; stop_srun $PA; kill -TERM $PR 2>/dev/null; sleep 1; kill -KILL $PR 2>/dev/null; srun --overlap -N 5 --ntasks-per-node=1 rm -rf $L; rm -rf $D ;;
-pgA)
+pgS)
   # The answering node for prompts read on an L40S (part gpS of gpu-verify.sh runs all tests; they meet in ~/gpl-rdv/$RDV)                                       as long as gpS, ~25 min
   R=$HOME/gpl-rdv/${RDV:-x}; L=/tmp/$USER/pd-$$; D=$HOME/pd-$$; mkdir -p $L $D; echo "   waiting for the GPU's side"; for i in $(seq 2400); do [ -e $R/gpu ] && break; sleep 1; done; [ -e $R/gpu ] || { echo "== the GPU's side did not come"; exit 0; }
   PD_KEY=$(cat $R/key); G=$(cat $R/gpu.ips); $B/state-send recv 18095 $L $G > $D/recv.log 2>&1 & PR=$!; PIPE_LINK=tcp $B/state-send recv 18096 $L $G > $D/recvt.log 2>&1 & PT=$!
@@ -2753,6 +2753,21 @@ pgA)
   if kill -0 $PB 2>/dev/null; then hostname -I | tr ' ' '\n' | grep -F . | paste -sd, > $R/d.ips; touch $R/d; echo "   ready after $SECONDS s"; for i in $(seq 3000); do [ -e $R/stop ] && break; sleep 1; done; else echo "== no server"; tail -n 6 $D/d.log | cut -c1-200; fi
   for d in /sys/class/infiniband/*; do echo "   ${d##*/}: $(cat $d/ports/1/state), $(cat $d/ports/1/rate), $(cat $d/ports/1/link_layer)"; done; sort $D/recv.log $D/recvt.log | sed 's/refused.*/refused a host/' | uniq -c | head -n 6; grep -hiE "error|failed" $D/d.log | tail -n 5 | cut -c1-200
   kill $PB $PT $PR 2>/dev/null; sleep 5; kill -KILL $PB $PT $PR 2>/dev/null; rm -rf $L $D $R ;;
+pg[QTUVW])
+  # Answering nodes, each a server of its own, for prompts read on an L40S (parts gpQ, gpT .. gpW of gpu-verify.sh run the tests); settings as in piC / piD                       as long as those
+  N=${SLURM_JOB_NUM_NODES:-1}; R=$HOME/gpl-rdv/${RDV:-x}; L=/tmp/$USER/pd-$$; D=$HOME/pd-$$; mkdir -p $D; echo "   waiting for the GPU's side"; for i in $(seq 2400); do [ -e $R/gpu ] && break; sleep 1; done; [ -e $R/gpu ] || { echo "== the GPU's side did not come"; rm -rf $D; exit 0; }
+  PD_KEY=$(cat $R/key); G=$(cat $R/gpu.ips); one() { srun --overlap -N $N --ntasks-per-node=1 "$@"; }; case $PART in pgT|pgV) W=249088 ;; *) W=262144 ;; esac
+  one bash -c "find /tmp/$USER -maxdepth 1 -name 'pd-*' -mmin +20 -exec rm -rf {} +; mkdir -p $L/c"; GB=$(one df -BG --output=avail $L | awk '/G/{gsub("G",""); if (!m || $1 < m) m = $1} END{print int(m * 0.85)}'); [ "$GB" -gt 400 ] && GB=400
+  one $B/state-send recv 18095 $L $G > $D/recv.log 2>&1 & PR=$!; av() { one awk '/MemAvailable/{printf "%.2f\n", $2/1048576}' /proc/meminfo | sort -n | paste -sd' ' -; }
+  ok=0; for NP in 3 2; do one -c 48 -l env MALLOC_ARENA_MAX=2 GGML_ROWS_CACHE_MB=16 LLAMA_CACHE_DISK=$L/c LLAMA_CACHE_DISK_MIB=$((GB * 1000)) LLAMA_SLOT_CACHE=1 GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 LLAMA_API_KEY=$PD_KEY \
+      $B/bin/llama-server -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c $W -b 64 -ub 64 -np $NP --kv-unified --cache-ram 1 --jinja --slot-save-path $L/ --host 0.0.0.0 --port 18091 --threads-http 24 --ctx-checkpoints 1 > $D/d.log 2>&1 & PB=$!
+    ok=1; for h in $(scontrol show hostnames "$SLURM_JOB_NODELIST"); do r=0; for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' http://$h:18091/health)" = 200 ] && { r=1; break; }; [ $i -gt 20 ] && ! kill -0 $PB 2>/dev/null && break; sleep 1; done; [ $r = 1 ] || ok=0
+      curl --noproxy '*' -s -m 120 -H "Authorization: Bearer $PD_KEY" http://$h:18091/completion -d '{"prompt":"The","n_predict":40}' > /dev/null; done
+    m=$(av); echo "   window $W, $NP answers at once per node, GB left: $m"; [ $ok = 1 ] && awk "BEGIN{exit !(${m%% *} > 0.5)}" && break; [ $NP = 2 ] && break; ok=0; stop_srun $PB; sleep 3; done
+  if [ $ok = 1 ]; then one bash -c 'hostname -I | cut -d" " -f1' | paste -sd, > $R/d.hosts; echo $W > $R/d.window; echo $GB > $R/d.gb; touch $R/d; echo "   ready after $SECONDS s"; for i in $(seq 7000); do [ -e $R/stop ] && break; kill -0 $PB 2>/dev/null || { echo "== a server is gone"; break; }; sleep 1; done
+  else echo "== no server"; tail -n 6 $D/d.log | cut -c1-200; fi; echo "   GB left at the end: $(av)"; echo "   to SSD $(grep -c "straight to SSD" $D/d.log), from SSD $(grep -c "from SSD" $D/d.log)"
+  grep -hiE "error|failed|exceeded" $D/d.log | grep -v "locked in" | cut -c1-180 | sed 's/^[0-9]*: [0-9. ]*//' | sort | uniq -c | sort -rn | head -n 6 | sed 's/^/   log: /'
+  stop_srun $PB; kill -TERM $PR 2>/dev/null; sleep 1; kill -KILL $PR 2>/dev/null; one rm -rf $L; rm -rf $D $R ;;
 pdM)
   # The answering node with a window of 256k has 0.2 - 0.6 GB left (p076): where does the memory go, and which batch sizes, slots and server settings leave room? One node, buffers locked, ~1.5 min each   ~15 min
   D=$HOME/pdm-$$; mkdir -p $D; U=http://127.0.0.1:18090; echo "   before: $(awk '/MemTotal|MemFree|MemAvailable|^Slab|^Shmem:|Mlocked/{printf "%s %.2f  ", $1, $2/1048576}' /proc/meminfo) GB"
