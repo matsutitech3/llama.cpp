@@ -81,11 +81,26 @@ function Get-OryonTier($hw) {
 }
 
 # Settings by RAM. The model keeps about 20.5 GB in memory; the rest is context (25.6 KB per token) and work buffers.
-function Get-OryonFit([double]$ramGB) {
+# $weightsGB: weights that stay in memory, for the smaller 2-bit and 3-bit files (see Get-OryonWeightsGB); 0 = the 4-bit model.
+function Get-OryonFit([double]$ramGB, [double]$weightsGB = 0) {
+  if ($weightsGB -gt 0 -and $weightsGB -lt 20 -and $ramGB -lt 44) {
+    if ($ramGB -ge 28)            { $c = 65536; $s = 4; $u = 1024; $r = 512; $n = 'Low-bit model: 64K of context shared by 4 chats. -Ctx 131072 also fits with files up to 16.5 GB.' }
+    elseif ($ramGB -lt 22)        { $c = 8192;  $s = 1; $u = 512;  $r = 0;   $n = "This model needs more memory than a $ramGB GB machine has free: Windows will swap." }
+    elseif ($weightsGB -le 15)    { $c = 32768; $s = 2; $u = 512;  $r = 0;   $n = 'Low-bit model: 32K of context shared by 2 chats. Close other large programs first.' }
+    elseif ($weightsGB -le 16.5)  { $c = 16384; $s = 1; $u = 512;  $r = 0;   $n = 'Tight: 16K of context and one chat. Close everything else first, or use the IQ2_S file.' }
+    else                          { $c = 8192;  $s = 1; $u = 512;  $r = 0;   $n = 'This file is too large for the machine: use Q2_K_XL or IQ2_S.' }
+    return [pscustomobject]@{ Ctx = $c; Slots = $s; Ub = $u; CacheRamMiB = $r; NeedFreeGB = [Math]::Ceiling($weightsGB / 1.0737 + $c * 28e-6 + 2); Note = $n }
+  }
   if ($ramGB -ge 60) { return [pscustomobject]@{ Ctx = 262144; Slots = 4; Ub = 1024; CacheRamMiB = 4096; NeedFreeGB = 29; Note = 'Full settings.' } }
   if ($ramGB -ge 44) { return [pscustomobject]@{ Ctx = 65536; Slots = 4; Ub = 1024; CacheRamMiB = 1024; NeedFreeGB = 25; Note = 'The tested size.' } }
   if ($ramGB -ge 28) { return [pscustomobject]@{ Ctx = 32768; Slots = 1; Ub = 512; CacheRamMiB = 256; NeedFreeGB = 24; Note = 'Compact settings: 32K context and one chat at a time. Close large programs first: about 24 GB must be free when the model starts.' } }
   return [pscustomobject]@{ Ctx = 8192; Slots = 1; Ub = 512; CacheRamMiB = 0; NeedFreeGB = 22; Note = "The model needs about 21 GB and this machine has $ramGB GB, so Windows will swap and answers will be slow. A smaller model is the better choice: pass any GGUF file with -Model." }
+}
+
+# Weights in memory (GB) of a split file like Unsloth's, where the second part is the lookup table that stays on the SSD. 0 = not such a file.
+function Get-OryonWeightsGB([string]$model) {
+  if ($model -notmatch '-00001-of-00002\.gguf$' -or -not (Test-Path $model)) { return 0 }
+  return [Math]::Round((Get-Item $model).Length / 1e9, 1)
 }
 
 function Read-OryonConfig { if (Test-Path $script:OryonCfgPath) { return (Get-Content $script:OryonCfgPath -Raw -Encoding UTF8 | ConvertFrom-Json) } else { return $null } }

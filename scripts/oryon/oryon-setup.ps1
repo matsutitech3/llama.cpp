@@ -43,7 +43,7 @@ if (-not (Test-Path "$env:SystemRoot\System32\OpenCL.dll")) { Write-Warning 'Ope
 $pm = $(if ($Mask) { $Mask } else { $hw.PrimeMask })
 $th = $(if ($Threads -gt 0) { $Threads } elseif ($hw.SameClass) { [math]::Max(1, $hw.Logical - 2) } else { $hw.PrimeCpus.Count })
 Write-Host "Decode : -t $th -C $pm --cpu-strict 1  (change with -Threads / -Mask)"
-$fit = Get-OryonFit $hw.RamGB
+$fit = Get-OryonFit $hw.RamGB (Get-OryonWeightsGB $Model)
 if ($Ctx -le 0) { $Ctx = $fit.Ctx }; if ($Slots -le 0) { $Slots = $fit.Slots }; if ($Ub -le 0) { $Ub = $fit.Ub }; if ($CacheRamMiB -lt 0) { $CacheRamMiB = $fit.CacheRamMiB }
 Write-Host "Memory : context $Ctx, $Slots chat(s) at once, batch $Ub, prompt cache $CacheRamMiB MiB"
 Write-Host "  - $($fit.Note)"

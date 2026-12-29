@@ -51,6 +51,31 @@ Measured on the 48 GB laptop on 29 December 2026 with a helper program holding m
 
 At 24-25 GB free the driver sometimes refuses and sometimes does not. Below about 23 GB a start or a request can still abort (2 of 8 runs); `oryon-serve.ps1` then restarts the server and keeps more GPU memory free.
 
+## Low-bit files (IQ2_S, Q2_K_XL, IQ3_XXS)
+
+30 December 2026, 48 GB laptop, hybrid mode, `llama-bench` read 2048 / write 64, two repetitions, files built here with the per-tensor types of Unsloth's UD files (tok/s):
+
+| Context | IQ2_S | Q2_K_XL | IQ3_XXS |
+|---|---|---|---|
+| 0 | 357 / 33 | 274 / 35 | 261 / 33 |
+| 8K | 318 / 35 | 263 / 29 | 301 / 32 |
+| 16K | 302 / 34 | 269 / 28 | 238 / 30 |
+| 32K | 308 / 30 | 253 / 30 | 255 / 28 |
+| 64K | 272 / 24 | 238 / 28 | 234 / 29 |
+
+The spread between repetitions was up to 26% for reading (IQ3_XXS) and 30% for writing (IQ2_S at 64K). Before the GPU could read these types, an older low-bit file read at 95 tok/s in hybrid mode; with it, 177. The CPU unpacks 3-bit codebook weights 2-3 times slower than IQ4_NL, so writing is slower than with the 4-bit file. Q2_K_XL against our 4-bit model: mean KLD 0.0544 in hybrid mode and 0.0537 GPU only, same first choice 94.7%.
+
+Chats at once, each sending a long prompt at the same moment, memory held back:
+
+| Free at start | Load | IQ2_S | Q2_K_XL | IQ3_XXS |
+|---|---|---|---|---|
+| 24 GiB | 4 chats, 11K-token prompts | | 184 s | 190 s |
+| 24 GiB | 4 chats, 22K-token prompts | | 358 s | 380 s |
+| 17 GiB | 1 chat, 11K-token prompt | 158 / 32 tok/s | 153 / 30 tok/s | 125 / 27 tok/s |
+| 17 GiB | 2 chats, 11K-token prompts | 116 s | 129 s (second start) | 214 s |
+
+Windows may give the GPU only half of the RAM. With the shared weights capped at 14 GiB (32 GB case) Q2_K_XL read at 189 and wrote at 28 tok/s; capped at 10 GiB (24 GB case) IQ2_S gave 123 / 28 and Q2_K_XL 84 / 21.
+
 ## Decode against context depth
 
 `llama-bench tg128` at the given depth (tok/s):

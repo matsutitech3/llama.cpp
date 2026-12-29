@@ -40,9 +40,23 @@ The setup reads the RAM size and picks the settings. It never refuses a machine.
 | 64 GB | 262144 | 4 | 1024 | 4096 MiB | not measured |
 | 48 GB | 65536 | 4 | 1024 | 1024 MiB | full speed (measured) |
 | 32 GB | 32768 | 1 | 512 | 256 MiB | fits when about 24 GB is free at start |
-| 16-24 GB | 8192 | 1 | 512 | none | starts, but Windows swaps and answers are slow; use a smaller model with `-Model` |
+| 16-24 GB | 8192 | 1 | 512 | none | starts, but Windows swaps and answers are slow; use a smaller model (next section) |
 
 The 32 GB row was measured on the 48 GB laptop with the extra memory taken away, not on a real 32 GB machine; numbers are in [RESULTS.md](RESULTS.md). `-Ctx`, `-Slots`, `-Ub` and `-CacheRamMiB` override each value.
+
+## Smaller files for 32 and 24 GB
+
+Unsloth's 2-bit and 3-bit files of the same model keep 14 to 17 GB in memory instead of 20.5. Download both parts of one build from `unsloth/Qwen4-35B-A3B-GGUF` into one folder and pass the first part: `oryon-setup.ps1 -Model D:\models\Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf`. The setup reads its size and picks the context.
+
+| Total context (shared by all chats) | 32 GB, Q2_K_XL (16.2 GB) | 32 GB, IQ3_XXS (17.3 GB) | 24 GB, IQ2_S (14.0 GB) | 24 GB, Q2_K_XL |
+|---|---|---|---|---|
+| 16K: 1 chat | fits | fits | **fits** | **tight** |
+| 32K: 1 x 32K or 2 x 16K | **fits** | **fits** | **fits** | **tight** |
+| 64K: 1 x 64K, 2 x 32K or 4 x 16K | **fits** | **fits** | tight | no |
+| 128K: 2 x 64K or 4 x 32K | **fits** | **tight** | no | no |
+| 256K | tight | no | no | no |
+
+Bold = run on the 48 GB laptop with memory held back (about 24.5 GiB free for "32 GB", 17 GiB for "24 GB"); the rest is computed from 1.8 GiB per 64K of context. No real 32 or 24 GB machine was tested. The test files were built here with the tensor types of Unsloth's files. With 16 GB none of them fits.
 
 ## What the scripts decide for you
 
