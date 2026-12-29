@@ -2779,6 +2779,7 @@ lw[A-Z])
     lwM) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; LB="Muse, drafts, 1 node"; X="-md $G/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf --spec-type draft-dflash2 --spec-draft-n-max 11" ;;
     lwF) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; LB="Muse, 1 node, fp16"; E="$E GGML_FA_F16=1" ;;
     lwG) MM=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; LB="Inkling, 1 node, fp16"; BU=512; E="$E GGML_FA_F16=1" ;;
+    lwJ) MM=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; LB="Inkling, drafts, 1 node"; BU=512; X="-md $HOME/models/inkling2-mini/dspark-Inkling-2-Mini-Q8_0.gguf --spec-type draft-dspark --spec-draft-n-max 7" ;;
     lwP) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; LB="Muse, 1 node" ;;
     lwU) MM=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; LB="Muse, drafts, 4 nodes"; E="$E PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=14,28,42 PIPE_TRACE=2 PIPE_DSPARK=$G/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf" ;;
     lwN) MM=$S/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; LB="Mistral, MTP, 4 nodes"; E="$E PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=11,22,33 PIPE_TRACE=2 PIPE_DSPARK=$S/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf" ;;
@@ -2816,6 +2817,11 @@ dpE)
   for v in GGML_FA_BIAS_PG=0 GGML_SDOT_FA_BIAS=0 GGML_SDOT_FA_SMALL=0 GGML_SDOT_NV=0 GGML_SDOT_NV_PANEL=0 GGML_SDOT_Q8_MOE=0 GGML_F32GEMM=0 GGML_F32GEMM_SK=0 LLAMA_INK_ONE=0 LLAMA_INK_PACK=0 GGML_SSM_CONV_SVE=0 GGML_SDOT_Q4=0; do pl $I 2 512 $v; done
   pl $I 2 2048 GGML_FA_BIAS_PG=0; pl $I 2 2048 GGML_FA_BIAS_PG=64; pl $I 1 2048 X=1
   for u in 512 8 2 1; do pl $QN $u 512 X=1; done; pl $QN 1 512 GGML_SDOT_NL=0; rm -rf $D ;;
+dpF)
+  # After the fix of the missing barrier: perplexity must not depend on the tokens of a pass, for every production model (2 x 512 tokens)                                                       ~30 min
+  D=/tmp/ep-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md 2>/dev/null | head -c 60000 > $D/t.txt; export GGML_SDOT_NUMA_MOVE=1; I=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; G=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf
+  pl() { local m=$1 u=$2 t=$SECONDS; shift 2; echo "   $(basename $m .gguf), $u tokens a pass, $*: $(env "$@" timeout -s KILL 420 $B/bin/llama-perplexity -m $m $PIN -lm none -f $D/t.txt -c 512 -b 512 -ub $u --chunks 2 2>&1 | grep -aoE "PPL = .*|nan" | head -n 1) ($((SECONDS - t)) s)"; }
+  for u in 512 8 4 3 2 1; do pl $I $u X=1; done; pl $I 2 GGML_FA_F16=1 GGML_FA_BIAS_PG=64; for u in 512 8 3 2 1; do pl $M $u X=1; done; for u in 512 3 2 1; do pl $G $u X=1; done; for u in 512 2 1; do pl $HOME/models/Qwen4-35B-A3B-IQ4_NL.gguf $u X=1; done; rm -rf $D ;;
 dpC)
   # fp16 attention arithmetic of short passes (GGML_FA_F16) in the models: perplexity read 4 (Muse) or 2 (Inkling) tokens at a time, off and on                                                    ~40 min
   cat README.md docs/*.md 2>/dev/null | head -c 200000 > /tmp/fq-$$.txt; export GGML_SDOT_NUMA_MOVE=1
