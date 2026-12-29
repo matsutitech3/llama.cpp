@@ -1,0 +1,25 @@
+== node fx00.cloud.r-ccs.riken.jp part lwR commit fb9e45dee LLAMA_STATE_TP=E: a server with the whole model saves a state for each
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 269G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-20_02:55:23 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1441171 s ago)
+== stage: untimed load took 57 s
+   /tmp/satoshi.matsuoka/tp-565061/m-tp0of2.gguf: 8.97 GB
+   /tmp/satoshi.matsuoka/tp-565061/m-tp1of2.gguf: 8.22 GB
+   Muse, tensor parallel, drafts, 2 nodes, window 249088, GB left 10.60 13.57
+   WIN Muse, tensor parallel, drafts, 2 nodes code  depth   8192:   8192 tokens read at  341.6 tok/s, first token after    24.0 s | decode  43.81 tok/s | 266 drafted, 46% accepted
+   WIN Muse, tensor parallel, drafts, 2 nodes prose depth   8587:    196 tokens read at  271.7 tok/s, first token after     0.7 s | decode  47.11 tok/s | 239 drafted, 53% accepted
+   WIN Muse, tensor parallel, drafts, 2 nodes code  depth  32768:  23982 tokens read at  238.6 tok/s, first token after   100.5 s | decode  52.03 tok/s | 290 drafted, 50% accepted
+   WIN Muse, tensor parallel, drafts, 2 nodes prose depth  33163:    196 tokens read at  177.6 tok/s, first token after     1.1 s | decode  38.00 tok/s | 278 drafted, 41% accepted
+   WIN Muse, tensor parallel, drafts, 2 nodes code  depth  65536:  32174 tokens read at  157.4 tok/s, first token after   204.3 s | decode  44.06 tok/s | 268 drafted, 51% accepted
+   WIN Muse, tensor parallel, drafts, 2 nodes prose depth  65931:    196 tokens read at  124.4 tok/s, first token after     1.6 s | decode  41.63 tok/s | 214 drafted, 58% accepted
+   WIN Muse, tensor parallel, drafts, 2 nodes code  depth 131072:  64942 tokens read at  100.7 tok/s, first token after   644.9 s | decode  39.67 tok/s | 257 drafted, 55% accepted
+   WIN Muse, tensor parallel, drafts, 2 nodes prose depth 131467:    196 tokens read at   77.3 tok/s, first token after     2.5 s | decode  34.23 tok/s | 259 drafted, 49% accepted
+   WIN Muse, tensor parallel, drafts, 2 nodes code  depth 240000: 108334 tokens read at   61.3 tok/s, first token after  1767.8 s | decode  31.77 tok/s | 273 drafted, 52% accepted
+   WIN Muse, tensor parallel, drafts, 2 nodes prose depth 240395:    196 tokens read at   47.8 tok/s, first token after     4.1 s | decode  27.21 tok/s | 287 drafted, 44% accepted
+   GB left 10.29 12.77
+0: 0.21.926.546 W warning: failed to mlock 208338944-byte buffer (after previously locking 0 bytes): Cannot allocate memory
+== done
