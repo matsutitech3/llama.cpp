@@ -7,3 +7,7 @@ Time per token at 8k by op profile (s032), ms on 1 / 2 / 4 nodes: feed-forward 1
 - Sum: 38 us on 4 nodes (copy 6, wait 18, add 11), two per layer. s033 tests 4 threads and 16-bit floats.
 - Next: sum + norm + add + norm as one step (5 ms that do not shrink), the output head by rows.
 Mistral with MTP on 4 nodes, today's kernels (p096): 56 / 53 / 49 / 50 / 38 tok/s on code at 8k / 33k / 66k / 131k / 240k.
+s033 (sum over the nodes; 0 / 8k tokens, tok/s): 1 thread, 32 bits 57.8 / 54.2; 4 threads 59.6 / 56.3; 4 threads, 16 bits 61.1 / 56.7; 8 threads, 16 bits 61.2 / 57.5 (default) on 4 nodes; 2 nodes 45.8 / 41.2 with all of them. Log probability 1.6475 -> 1.6485 with 16 bits.
+p099 (behind 240k, before these changes and the 8-query kernel): 2 nodes 28.3, 4 nodes 28.7 tok/s.
+q208: Qwen4 with GGML_FA_Q8 88.8 -> 87.7 at 32k, 76.9 -> 75.4 at 131k: the kernel is now for rows of up to 128 only.
+Queued: s034 norm chain (post-norm, residual, pre-norm as one node), p100 240k again with everything, q209 the chain on one node with Qwen4, Muse, Inkling.

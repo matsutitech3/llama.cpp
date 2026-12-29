@@ -491,7 +491,7 @@ static inline v_f16 expneg16(v_f16 x) {
 }
 static bool fa_f16() { static const bool v = !(getenv("GGML_FA_F16") && atoi(getenv("GGML_FA_F16")) == 0); return v; }   // on: perplexity of Muse and Inkling 2 the same (s024, s026)
 static int fa_env(const char * n, int d) { const char * e = getenv(n); return e ? atoi(e) : d; }
-static bool fa_q8(int64_t G, int64_t N, int64_t DK, int64_t DV) { static const bool on = fa_env("GGML_FA_Q8", 1) != 0; return on && G == 8 && N == 1 && fa_f16() && DK % 32 == 0 && DV % 128 == 0; }
+static bool fa_q8(int64_t G, int64_t N, int64_t DK, int64_t DV) { static const bool on = fa_env("GGML_FA_Q8", 1) != 0; return on && G == 8 && N == 1 && fa_f16() && DK % 32 == 0 && DK <= 128 && DV % 128 == 0; }   // rows of 256 (Qwen4): 1 - 2% slower than the tiles (q208)
 // ---------------------------------------------------------------- prefill attention with an indexed position bias (Inkling 2: score += bias[query][head][bin(query, key)], sinks)
 // q191: 764 ms per call of 1024 queries, 2048 keys, 24 heads on 8 key heads: the generic tiles gather the bias and pack K by scalar code, again for every head and query tile.
 // Here a unit is 16 queries x up to 3 heads of one key head = 48 vector lanes, and the keys go by in chunks of 32: f16 -> f32 once per unit, scores as K (broadcast) x Q^T,

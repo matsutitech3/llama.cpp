@@ -2750,6 +2750,10 @@ dpF)
   D=/tmp/ep-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md 2>/dev/null | head -c 60000 > $D/t.txt; export GGML_SDOT_NUMA_MOVE=1; I=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; G=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf
   pl() { local m=$1 u=$2 t=$SECONDS; shift 2; echo "   $(basename $m .gguf), $u tokens a pass, $*: $(env "$@" timeout -s KILL 420 $B/bin/llama-perplexity -m $m $PIN -lm none -f $D/t.txt -c 512 -b 512 -ub $u --chunks 2 2>&1 | grep -aoE "PPL = .*|nan" | head -n 1) ($((SECONDS - t)) s)"; }
   for u in 512 8 4 3 2 1; do pl $I $u X=1; done; pl $I 2 GGML_FA_F16=1 GGML_FA_BIAS_PG=64; for u in 512 8 3 2 1; do pl $M $u X=1; done; for u in 512 3 2 1; do pl $G $u X=1; done; for u in 512 2 1; do pl $HOME/models/Qwen4-35B-A3B-IQ4_NL.gguf $u X=1; done; rm -rf $D ;;
+ncA)
+  # norm, residual, norm as one node (GGML_NORM_CHAIN) off / on, one node, no drafts                                                                  ~40 min
+  for m in "$M" $HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf $(ls $HOME/models/inkling2-mini/*NVFP4*.gguf | head -1); do for d in 0 8192; do for v in 0 1 0 1; do
+    echo "   $(basename $m .gguf | cut -c1-28), $d tokens, norm chain $v: $(GGML_NORM_CHAIN=$v GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 ${BENCH/-m $M/-m $m} -p 0 -n 128 -d $d -b 2048 -ub 1024 -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; print(' '.join('%.2f tok/s' % json.loads(l)['avg_ts'] for l in sys.stdin if l.startswith('{')))")"; done; done; done ;;
 tqQ)
   # Qwen4 (8 queries on a key head too): the new attention kernel off / on behind long contexts, one node                                          ~45 min
   for d in 32768 131072; do for v in 0 1; do echo "   Qwen4, 1 node, $d tokens in the context, GGML_FA_Q8=$v: $(GGML_FA_Q8=$v GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 2400 $BENCH -p 0 -n 64 -d $d -b 2048 -ub 1024 -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; print(' '.join('%.2f tok/s' % json.loads(l)['avg_ts'] for l in sys.stdin if l.startswith('{')))")"; done; done ;;

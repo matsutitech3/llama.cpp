@@ -3455,7 +3455,7 @@ struct ggml_cplan ggml_graph_plan(
                     }
                 case GGML_OP_RMS_NORM:
                     {
-                        cur = 256 * (n_tasks / 12 + 2);   // partial sums of one long row (ops.cpp)
+                        cur = 512 * (n_tasks / 12 + 2);   // partial sums of one long row (ops.cpp)
                     } break;
                 case GGML_OP_LIGHTNING_INDEXER:
                     {
@@ -3755,6 +3755,22 @@ static int ggml_cpu_try_fuse_ops(
     }
 
     struct ggml_tensor * node = cgraph->nodes[node_n];
+
+#ifdef GGML_USE_CPU_SDOT
+    // [RMS_NORM -> MUL ->] ADD -> RMS_NORM -> MUL of one token as one node (ggml_compute_forward_norm_chain)
+    if ((node->op == GGML_OP_RMS_NORM || node->op == GGML_OP_ADD) && node->ne[0] >= 2048 && ggml_nelements(node) == node->ne[0]) {
+        const int f = node->op == GGML_OP_RMS_NORM ? 0 : 2; struct ggml_tensor * c[5] = { NULL, NULL, NULL, NULL, NULL }; int last = -1, k = f;
+        static const enum ggml_op ops[5] = { GGML_OP_RMS_NORM, GGML_OP_MUL, GGML_OP_ADD, GGML_OP_RMS_NORM, GGML_OP_MUL };
+        for (int i = node_n; i < cgraph->n_nodes && k < 5; i++) {
+            struct ggml_tensor * n = cgraph->nodes[i];
+            if (i > node_n && (ggml_op_is_empty(n->op) || (n->flags & GGML_TENSOR_FLAG_COMPUTE) == 0)) continue;
+            if (n->op != ops[k] || (g_bp_on && (g_bp.first[i] >= 0 || g_bp.skip[i]))) break;
+            if (k != 2 && k != 4 && ((n->flags & GGML_TENSOR_FLAG_OUTPUT) || ggml_cpu_use_count(cgraph, n) != 1)) break;   // not written: only the next of the chain may read it
+            c[k++] = n; last = i;
+        }
+        if (k == 5 && ggml_norm_chain_eligible(c[0], c[1], c[2], c[3], c[4], params->nth)) { ggml_compute_forward_norm_chain(params, c[0], c[1], c[2], c[3], c[4]); return last - node_n; }
+    }
+#endif
 
     if (node->op == GGML_OP_RMS_NORM) {
         // RMS_NORM + MUL fusion
