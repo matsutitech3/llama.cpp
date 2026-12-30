@@ -1,0 +1,19 @@
+== node fx04.cloud.r-ccs.riken.jp part pgI commit fb04c9b2d One cache for several users: masks, position indices and attention vis
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_13:31:47 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1520045 s ago)
+== stage: untimed load took 50 s
+   waiting for the GPU's side
+   /tmp/satoshi.matsuoka/tp-567076/m-tp0of4.gguf: 5.27 GB
+   /tmp/satoshi.matsuoka/tp-567076/m-tp1of4.gguf: 4.51 GB
+   /tmp/satoshi.matsuoka/tp-567076/m-tp2of4.gguf: 4.51 GB
+   /tmp/satoshi.matsuoka/tp-567076/m-tp3of4.gguf: 4.51 GB
+   none: ready after 85 s, GB left 10.4 11.1 11.2 11.9 
+0: 16.20.394.704 E srv    send_error: task id = 5802, error: n_new_max: 888 tokens of the prompt are not cached
+0: 16.37.304.333 E srv    send_error: task id = 6521, error: n_new_max: 1502 tokens of the prompt are not cached
+0: 17.09.830.203 E srv    send_error: task id = 8233, error: n_new_max: 2090 tokens of the prompt are not cached
+0: 20.39.893.289 E srv    send_error: task id = 13880, error: n_new_max: 1026 tokens of the prompt are not cached
+== done
