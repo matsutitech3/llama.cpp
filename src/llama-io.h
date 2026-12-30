@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 struct ggml_tensor;
 
@@ -21,6 +23,10 @@ public:
 
     // a file for one node of a tensor-parallel group takes that node's key / value heads only (LLAMA_STATE_TP): the bytes [from, from + n) of a row of row_size bytes with n_head heads
     virtual void share(uint64_t row_size, uint32_t /*n_head*/, uint64_t & from, uint64_t & n) const { from = 0; n = row_size; }
+    // is this such a file
+    virtual bool shared() const { return false; }
+    // rows of row_size bytes from offset on, of each the given parts { from, bytes } one after another, then zeros up to out_size bytes
+    virtual void write_parts(ggml_tensor * tensor, size_t offset, size_t n_rows, size_t row_size, const std::vector<std::pair<uint64_t, uint64_t>> & /*parts*/, size_t /*out_size*/) { write_tensor(tensor, offset, n_rows * row_size); }
     // rows of row_size bytes from offset on, of each the bytes [from, from + n)
     virtual void write_rows(ggml_tensor * tensor, size_t offset, size_t n_rows, size_t row_size, size_t /*from*/, size_t /*n*/) { write_tensor(tensor, offset, n_rows * row_size); }
 

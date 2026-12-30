@@ -4434,6 +4434,17 @@ public:
         n = row_size / n_head * per; from = row_size / n_head * first;
     }
 
+    bool shared() const override { return tp > 1; }
+
+    void write_parts(ggml_tensor * tensor, size_t offset, size_t n_rows, size_t row_size, const std::vector<std::pair<uint64_t, uint64_t>> & parts, size_t out_size) override {
+        temp_buffer.resize(row_size); std::vector<uint8_t> out;
+        for (size_t i = 0; i < n_rows; i++) {
+            ggml_backend_tensor_get(tensor, temp_buffer.data(), offset + i * row_size, row_size); out.clear();
+            for (const auto & p : parts) out.insert(out.end(), temp_buffer.begin() + (ptrdiff_t) p.first, temp_buffer.begin() + (ptrdiff_t) (p.first + p.second));
+            GGML_ASSERT(out.size() <= out_size); out.resize(out_size, 0); write(out.data(), out.size());
+        }
+    }
+
     void write_rows(ggml_tensor * tensor, size_t offset, size_t n_rows, size_t row_size, size_t from, size_t n) override {
         if (n == row_size) { write_tensor(tensor, offset, n_rows * row_size); return; }
         const size_t step = std::max<size_t>(1, (size_t) (64 << 20) / row_size);
@@ -5076,7 +5087,7 @@ size_t llama_context::state_seq_save_file(llama_seq_id seq_id, const char * file
     int tp = 1;
     if (const char * c = getenv("LLAMA_STATE_TP"); c && atoi(c) > 1 && !model.gguf_kv.count("general.tp_size")) {
         tp = atoi(c);
-        if (cuts.size() > 1 || model.arch != LLM_ARCH_MUSE_GLIMMER) { LLAMA_LOG_ERROR("%s: LLAMA_STATE_TP: not with LLAMA_STATE_CUTS, and for Muse Glimmer only so far\n", __func__); return 0; }
+        if (cuts.size() > 1 || (model.arch != LLM_ARCH_MUSE_GLIMMER && model.arch != LLM_ARCH_INKLING2 && model.arch != LLM_ARCH_INKLING2_LOOP)) { LLAMA_LOG_ERROR("%s: LLAMA_STATE_TP: not with LLAMA_STATE_CUTS, and for Muse Glimmer and Inkling 2 only so far\n", __func__); return 0; }
         for (uint32_t il = 0; il < model.hparams.n_layer(); il++) if (model.hparams.n_head_kv(il) % tp && tp % model.hparams.n_head_kv(il)) { LLAMA_LOG_ERROR("%s: %u key heads for %d nodes\n", __func__, model.hparams.n_head_kv(il), tp); return 0; }
         cuts.assign((size_t) tp, 0);
     }

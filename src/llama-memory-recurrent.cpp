@@ -1078,6 +1078,14 @@ void llama_memory_recurrent::state_write_data(llama_io_write_i & io, const std::
 
         // Write row size of R tensor
         const uint64_t r_size_row = r_l[il]->nb[1];
+        if (io.shared() && hparams.n_sconv_channels != 0) {   // one node of a tensor-parallel group (Inkling 2): the channels of its K and V heads, then those of the attention and FFN outputs, which every node has
+            GGML_ASSERT(p_l[il] == nullptr && ggml_blck_size(r_l[il]->type) == 1);
+            const uint64_t ch = r_size_row / hparams.n_sconv_channels; uint64_t widest = 0, from, part;
+            for (uint32_t i = 0; i < n_layer; ++i) { io.share(hparams.n_embd_k_gqa(i) * ch, hparams.n_head_kv(i), from, part); widest = std::max(widest, 2 * part + 2 * hparams.n_embd * ch); }
+            const uint64_t kv = hparams.n_embd_k_gqa(il) * ch; io.share(kv, hparams.n_head_kv(il), from, part); io.write(&widest, sizeof(widest));
+            for (const auto & range : cell_ranges) io.write_parts(r_l[il], range.first * r_size_row, range.second - range.first, r_size_row, { { from, part }, { kv + from, part }, { 2 * kv, 2 * hparams.n_embd * ch } }, widest);
+            continue;
+        }
         io.write(&r_size_row, sizeof(r_size_row));
 
         // Write each logical cell row range. With pending recurrent rollback,
