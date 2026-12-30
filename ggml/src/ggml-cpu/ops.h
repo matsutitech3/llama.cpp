@@ -48,6 +48,7 @@ void ggml_compute_forward_silu_back(const struct ggml_compute_params * params, s
 void ggml_compute_forward_sigmoid_back(const struct ggml_compute_params * params, struct ggml_tensor * dst);
 void ggml_compute_forward_norm(const struct ggml_compute_params * params, struct ggml_tensor * dst);
 void ggml_compute_forward_rms_norm(const struct ggml_compute_params * params, struct ggml_tensor * dst);
+#define GGML_NORM_CHAIN_WORK ((size_t) (2 * 8 * 64 * 6 * 4 + 256))   // bytes of work space: 2 sums x 8 rows x 6 groups of 64 floats
 bool ggml_norm_chain_eligible(const struct ggml_tensor * rms1, const struct ggml_tensor * mul1, const struct ggml_tensor * add, const struct ggml_tensor * rms2, const struct ggml_tensor * mul2, int nth);
 void ggml_compute_forward_norm_chain(const struct ggml_compute_params * params, const struct ggml_tensor * rms1, const struct ggml_tensor * mul1, struct ggml_tensor * add, const struct ggml_tensor * rms2, struct ggml_tensor * mul2);
 void ggml_compute_forward_rms_norm_mul_fused(const struct ggml_compute_params * params, struct ggml_tensor * dst_rms_norm, struct ggml_tensor * dst_mul);

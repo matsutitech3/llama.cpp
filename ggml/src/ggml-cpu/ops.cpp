@@ -4564,7 +4564,7 @@ void ggml_compute_forward_rms_norm(
     }
 }
 
-// One token, one long row, all in one node: [y = rms_norm(x) * w1 +] a + res, z = rms_norm(y) * w2 (post-norm, residual, next pre-norm; without rms1: residual,
+// One long row for each of 1 - 8 tokens, all in one node: [y = rms_norm(x) * w1 +] a + res, z = rms_norm(y) * w2 (post-norm, residual, next pre-norm; without rms1: residual,
 // next pre-norm). Every thread keeps its part of the row in its L1 from the first read to the last write; two inner barriers in place of five nodes.
 #if defined(__ARM_FEATURE_SVE)
 static inline float ggml_row_part_sum(const float * part, int nth) { ggml_float s = 0.0; for (int t = 0; t < nth; t++) s += (ggml_float) part[t / 12 * 64 + t % 12]; return (float) s; }
@@ -4573,13 +4573,16 @@ bool ggml_norm_chain_eligible(const ggml_tensor * rms1, const ggml_tensor * mul1
 #if defined(__ARM_FEATURE_SVE)
     static const bool on = [] { const char * e = getenv("GGML_NORM_CHAIN"); return !e || atoi(e) != 0; }();
     if (!on || nth < 4 || nth > 64 || add->ne[0] < 2048) return false;
-    const auto row = [&](const ggml_tensor * t) { return t && t->type == GGML_TYPE_F32 && t->nb[0] == sizeof(float) && ggml_nelements(t) == add->ne[0] && t->ne[0] == add->ne[0]; };
+    static const int64_t most = [] { const char * e = getenv("GGML_NORM_CHAIN_ROWS"); return e ? (int64_t) atoi(e) : (int64_t) 8; }();
+    const int64_t R = ggml_nelements(add) / add->ne[0]; if (R > most || R > 8) return false;
+    const auto row = [&](const ggml_tensor * t) { return t && t->type == GGML_TYPE_F32 && ggml_is_contiguous(t) && ggml_nelements(t) == ggml_nelements(add) && t->ne[0] == add->ne[0]; };
+    const auto wgt = [&](const ggml_tensor * t) { return t && t->type == GGML_TYPE_F32 && ggml_is_contiguous(t) && ggml_nelements(t) == add->ne[0] && t->ne[0] == add->ne[0]; };   // one row for all tokens
     if (!row(add) || !row(add->src[0]) || !row(add->src[1]) || !row(rms2) || !row(mul2) || rms2->src[0] != add) return false;
-    if (!(mul2->src[0] == rms2 ? row(mul2->src[1]) : mul2->src[1] == rms2 && row(mul2->src[0]))) return false;
-    if (rms1) { if (!row(rms1) || !row(rms1->src[0]) || !row(mul1) || !(mul1->src[0] == rms1 ? row(mul1->src[1]) : mul1->src[1] == rms1 && row(mul1->src[0]))) return false;
+    if (!(mul2->src[0] == rms2 ? wgt(mul2->src[1]) : mul2->src[1] == rms2 && wgt(mul2->src[0]))) return false;
+    if (rms1) { if (!row(rms1) || !row(rms1->src[0]) || !row(mul1) || !(mul1->src[0] == rms1 ? wgt(mul1->src[1]) : mul1->src[1] == rms1 && wgt(mul1->src[0]))) return false;
         if ((add->src[0] == mul1) == (add->src[1] == mul1)) return false; }
     // written in the first step while others still read: only the same place or none at all may be shared
-    const auto apart = [&](const ggml_tensor * p, const ggml_tensor * q) { const char * x = (const char *) p->data, * y = (const char *) q->data; const size_t n = (size_t) add->ne[0] * sizeof(float); return x == y || x + n <= y || y + n <= x; };
+    const auto apart = [&](const ggml_tensor * p, const ggml_tensor * q) { const char * x = (const char *) p->data, * y = (const char *) q->data; const size_t n = ggml_nbytes(p), m = ggml_nbytes(q); return x == y || x + n <= y || y + m <= x; };
     const ggml_tensor * w2 = mul2->src[0] == rms2 ? mul2->src[1] : mul2->src[0]; if (!apart(add, mul2) || !apart(mul2, w2) || add->data == mul2->data) return false;
     if (rms1) { const ggml_tensor * w1 = mul1->src[0] == rms1 ? mul1->src[1] : mul1->src[0]; return apart(add, rms1->src[0]) && apart(add, add->src[0] == mul1 ? add->src[1] : add->src[0]) && apart(add, w1); }
     return apart(add, add->src[0]) && apart(add, add->src[1]);
@@ -4589,24 +4592,38 @@ bool ggml_norm_chain_eligible(const ggml_tensor * rms1, const ggml_tensor * mul1
 }
 void ggml_compute_forward_norm_chain(const ggml_compute_params * params, const ggml_tensor * rms1, const ggml_tensor * mul1, ggml_tensor * add, const ggml_tensor * rms2, ggml_tensor * mul2) {
 #if defined(__ARM_FEATURE_SVE)
-    const int ith = params->ith, nth = params->nth; const int64_t n = add->ne[0], vl = (int64_t) svcntw(), nb = (n + 63) / 64, i0 = MIN(n, nb * ith / nth * 64), i1 = MIN(n, nb * (ith + 1) / nth * 64);
+    const int ith = params->ith, nth = params->nth; const int64_t n = add->ne[0], R = ggml_nelements(add) / n, vl = (int64_t) svcntw(), nb = (n + 63) / 64, i0 = MIN(n, nb * ith / nth * 64), i1 = MIN(n, nb * (ith + 1) / nth * 64);
     const auto other = [](const ggml_tensor * m, const ggml_tensor * r) { return (const float *) (m->src[0] == r ? m->src[1] : m->src[0])->data; };
-    const svbool_t pt = svptrue_b32(); float eps; float * pa = (float *) (((uintptr_t) params->wdata + 255) & ~(uintptr_t) 255), * pb = pa + 64 * (nth / 12 + 1); const size_t me = (size_t) (ith / 12 * 64 + ith % 12);
-    const float * x, * r, * w1 = nullptr; float * y = (float *) add->data, * z = (float *) mul2->data; float k1 = 1.0f;
+    // the threads' parts of the sums: a row of up to 8 floats per thread and token, 64 floats per CMG and token
+    float (* part)[8][64 * 6] = (float (*)[8][64 * 6]) (((uintptr_t) params->wdata + 255) & ~(uintptr_t) 255);   // GGML_NORM_CHAIN_WORK bytes
+    const size_t me = (size_t) (ith / 12 * 64 + ith % 12); const svbool_t pt = svptrue_b32(); float eps; float k1[8] = { 1, 1, 1, 1, 1, 1, 1, 1 };
+    const float * x0, * r0, * w1 = nullptr; float * y0 = (float *) add->data, * z0 = (float *) mul2->data;
     if (rms1) {
-        x = (const float *) rms1->src[0]->data; r = other(add, mul1); w1 = other(mul1, rms1); svfloat32_t s = svdup_n_f32(0.0f), t = s; int64_t i = i0;
-        for (int64_t j = i0; j < i1; j += 64) { __builtin_prefetch(r + j, 0, 3); __builtin_prefetch(w1 + j, 0, 3); }
-        for (; i + 2 * vl <= i1; i += 2 * vl) { const svfloat32_t a = svld1_f32(pt, x + i), b = svld1_f32(pt, x + i + vl); s = svmla_f32_x(pt, s, a, a); t = svmla_f32_x(pt, t, b, b); }
-        for (; i < i1; i += vl) { const svbool_t pg = svwhilelt_b32_s64(i, i1); const svfloat32_t a = svld1_f32(pg, x + i); s = svmla_f32_m(pg, s, a, a); }
-        pa[me] = svaddv_f32(pt, svadd_f32_x(pt, s, t)); ggml_barrier(params->threadpool); memcpy(&eps, rms1->op_params, sizeof eps); k1 = 1.0f / sqrtf(ggml_row_part_sum(pa, nth) / n + eps);
-    } else { x = (const float *) add->src[0]->data; r = (const float *) add->src[1]->data; }
-    const float * w2 = other(mul2, rms2); svfloat32_t s = svdup_n_f32(0.0f), t = s; int64_t i = i0;
+        x0 = (const float *) rms1->src[0]->data; r0 = other(add, mul1); w1 = other(mul1, rms1);
+        for (int64_t j = i0; j < i1; j += 64) { __builtin_prefetch(r0 + j, 0, 3); __builtin_prefetch(w1 + j, 0, 3); }
+        for (int64_t q = 0; q < R; q++) {
+            const float * x = x0 + q * n; svfloat32_t s = svdup_n_f32(0.0f), t = s; int64_t i = i0;
+            for (; i + 2 * vl <= i1; i += 2 * vl) { const svfloat32_t a = svld1_f32(pt, x + i), b = svld1_f32(pt, x + i + vl); s = svmla_f32_x(pt, s, a, a); t = svmla_f32_x(pt, t, b, b); }
+            for (; i < i1; i += vl) { const svbool_t pg = svwhilelt_b32_s64(i, i1); const svfloat32_t a = svld1_f32(pg, x + i); s = svmla_f32_m(pg, s, a, a); }
+            part[0][q][me] = svaddv_f32(pt, svadd_f32_x(pt, s, t));
+        }
+        ggml_barrier(params->threadpool); memcpy(&eps, rms1->op_params, sizeof eps);
+        for (int64_t q = 0; q < R; q++) k1[q] = 1.0f / sqrtf(ggml_row_part_sum(part[0][q], nth) / n + eps);
+    } else { x0 = (const float *) add->src[0]->data; r0 = (const float *) add->src[1]->data; }
+    const float * w2 = other(mul2, rms2);
     for (int64_t j = i0; j < i1; j += 64) __builtin_prefetch(w2 + j, 0, 3);
-    const auto val = [&](svbool_t pg, int64_t j) __attribute__((always_inline)) { svfloat32_t a = svld1_f32(pg, x + j); if (w1) a = svmul_f32_x(pg, svmul_n_f32_x(pg, a, k1), svld1_f32(pg, w1 + j)); a = svadd_f32_x(pg, a, svld1_f32(pg, r + j)); svst1_f32(pg, y + j, a); return a; };
-    for (; i + 2 * vl <= i1; i += 2 * vl) { const svfloat32_t a = val(pt, i), b = val(pt, i + vl); s = svmla_f32_x(pt, s, a, a); t = svmla_f32_x(pt, t, b, b); }
-    for (; i < i1; i += vl) { const svbool_t pg = svwhilelt_b32_s64(i, i1); const svfloat32_t a = val(pg, i); s = svmla_f32_m(pg, s, a, a); }
-    pb[me] = svaddv_f32(pt, svadd_f32_x(pt, s, t)); ggml_barrier(params->threadpool); memcpy(&eps, rms2->op_params, sizeof eps); const float k2 = 1.0f / sqrtf(ggml_row_part_sum(pb, nth) / n + eps);
-    for (i = i0; i < i1; i += vl) { const svbool_t pg = svwhilelt_b32_s64(i, i1); svst1_f32(pg, z + i, svmul_f32_x(pg, svmul_n_f32_x(pg, svld1_f32(pg, y + i), k2), svld1_f32(pg, w2 + i))); }
+    for (int64_t q = 0; q < R; q++) {
+        const float * x = x0 + q * n, * r = r0 + q * n; float * y = y0 + q * n; const float k = k1[q]; svfloat32_t s = svdup_n_f32(0.0f), t = s; int64_t i = i0;
+        const auto val = [&](svbool_t pg, int64_t j) __attribute__((always_inline)) { svfloat32_t a = svld1_f32(pg, x + j); if (w1) a = svmul_f32_x(pg, svmul_n_f32_x(pg, a, k), svld1_f32(pg, w1 + j)); a = svadd_f32_x(pg, a, svld1_f32(pg, r + j)); svst1_f32(pg, y + j, a); return a; };
+        for (; i + 2 * vl <= i1; i += 2 * vl) { const svfloat32_t a = val(pt, i), b = val(pt, i + vl); s = svmla_f32_x(pt, s, a, a); t = svmla_f32_x(pt, t, b, b); }
+        for (; i < i1; i += vl) { const svbool_t pg = svwhilelt_b32_s64(i, i1); const svfloat32_t a = val(pg, i); s = svmla_f32_m(pg, s, a, a); }
+        part[1][q][me] = svaddv_f32(pt, svadd_f32_x(pt, s, t));
+    }
+    ggml_barrier(params->threadpool); memcpy(&eps, rms2->op_params, sizeof eps);
+    for (int64_t q = 0; q < R; q++) {
+        const float k2 = 1.0f / sqrtf(ggml_row_part_sum(part[1][q], nth) / n + eps); const float * y = y0 + q * n; float * z = z0 + q * n;
+        for (int64_t i = i0; i < i1; i += vl) { const svbool_t pg = svwhilelt_b32_s64(i, i1); svst1_f32(pg, z + i, svmul_f32_x(pg, svmul_n_f32_x(pg, svld1_f32(pg, y + i), k2), svld1_f32(pg, w2 + i))); }
+    }
 #else
     (void) params; (void) rms1; (void) mul1; (void) add; (void) rms2; (void) mul2; GGML_ABORT("norm chain");
 #endif
