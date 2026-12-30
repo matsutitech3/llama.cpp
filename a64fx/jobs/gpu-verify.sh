@@ -134,6 +134,33 @@ gpZ)   # Inkling 2 Mini (NVFP4) read on one L40S, answered by four A64FX nodes w
     for w in 3000 24000 50000; do timeout -s KILL 900 python3 $T/pd-chat-test.py "L40S + 4, $a" http://127.0.0.1:$P2 $w 200 2>&1 | tail -n 5 | cut -c1-200; done; [ $a = none ] && timeout -s KILL 1200 python3 $T/pd-chat-test.py "4 nodes, $a" $UD 3000 200 2>&1 | tail -n 5 | cut -c1-200
     grep -E "through P|not used" $L/router.log | cut -c1-200 | sed 's/^/   /' | tail -n 9; kill $RR; touch $R/next-$a; done
   touch $R/stop; grep -hiE "error|failed" $L/p.log | tail -n 5 | cut -c1-200; kill $PA; wait $PA 2>/dev/null; rm -rf $L ;;
+gpI)   # deployment load test, Muse: one L40S in front of one tensor-parallel group of four nodes (pgI@4), 4 full windows of 249088, prompt caches on SSD on both sides   ~70 min
+  T=a64fx/tools; R=$HOME/gpl-rdv/${RDV:-x}; umask 077; mkdir -p $R; build || { touch $R/gpu $R/stop; exit 1; }; L=/tmp/$USER-pd-$$; C=/tmp/$USER-pdc-$$; mkdir -p $L $C; G=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; MM=${G%.gguf}-in-Q4_1.gguf
+  if [ ! -s $MM ]; then g++ -O2 -std=c++17 -Iggml/include a64fx/tools/g64-to-q41.cpp $B/ggml/src/libggml-base.a -fopenmp -lpthread -ldl -lm $([ -e /usr/include/infiniband/verbs.h ] && echo -libverbs) -o $B/g64-to-q41-$$ && $B/g64-to-q41-$$ $G $MM | sed "s|$HOME/||"; rm -f $B/g64-to-q41-$$; fi; [ -s $MM ] || { touch $R/gpu $R/stop; exit 1; }
+  head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $R/key; hostname -I | tr ' ' '\n' | grep -F . | paste -sd, > $R/gpu.ips; export PD_KEY=$(cat $R/key) CHAT_KW='{ "enable_thinking": false }' PD_SEND=$B/state-send PIPE_LINK=verbs; touch $R/gpu
+  for d in /sys/class/infiniband/*; do grep -q ACTIVE $d/ports/1/state && grep -q InfiniBand $d/ports/1/link_layer && { export GGML_RDMA_DEV=${d##*/}; break; }; done
+  env LLAMA_CACHE_DISK=$C LLAMA_CACHE_DISK_MIB=400000 LLAMA_SLOT_CACHE=1 LLAMA_STATE_TP=4 LLAMA_API_KEY=$PD_KEY $B/bin/llama-server -m $MM -ngl 99 -fa on -c 996352 -b 2048 -ub 2048 -np 4 --kv-unified --cache-ram 1 --ctx-checkpoints 4 --jinja --slot-save-path $L/ --host 127.0.0.1 --port $P1 > $L/p.log 2>&1 & PA=$!
+  UP=http://127.0.0.1:$P1; for i in $(seq 1200); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $UP/health)" = 200 ] && break; kill -0 $PA 2>/dev/null || break; sleep 1; done; kill -0 $PA 2>/dev/null || { echo "== no server here"; tail -n 8 $L/p.log | cut -c1-200; touch $R/stop; rm -rf $L; exit 1; }
+  echo "   GPU memory with the server up: $(nvidia-smi --query-gpu=memory.used --format=csv,noheader | paste -sd' ')"
+  for a in none; do for i in $(seq 5400); do [ -e $R/d-$a ] || [ -e $R/gone ] && break; sleep 1; done; [ -e $R/d-$a ] || { echo "== the answering nodes did not come ($a)"; break; }
+    HS=$(cat $R/d.hosts); UD=http://${HS%%+*}:18091; echo "== answers by a tensor-parallel group of $(echo $HS | tr '+' '\n' | wc -l) nodes, drafts: $a"; python3 $T/pd-router.py $P2 $UP $UD $HS 18095 $L 2> $L/router.log & RR=$!; sleep 4
+    timeout -s KILL 300 python3 $T/pd-chat-test.py "hand-over check" http://127.0.0.1:$P2 3000 32 2>&1 | cut -c1-200
+    timeout -s KILL 2400 python3 $T/pd-load.py "Muse, L40S + 4" http://127.0.0.1:$P2 1,2,4 8000 512 249088 9 2>&1 | stdbuf -oL cut -c1-420; timeout -s KILL 3600 python3 $T/pd-load.py "Muse, L40S + 4" http://127.0.0.1:$P2 1,2,4,8 8000 512 249088 3 2>&1 | stdbuf -oL cut -c1-420
+    grep -E "through P|not used" $L/router.log | cut -c1-200 | sed 's/^/   /' | tail -n 9; kill $RR; touch $R/next-$a; done
+  touch $R/stop; grep -hiE "error|failed" $L/p.log | tail -n 5 | cut -c1-200; kill $PA; wait $PA 2>/dev/null; rm -rf $L $C ;;
+gpJ)   # deployment load test, Inkling: one L40S in front of one tensor-parallel group of four nodes (pgJ@4), 2 full windows of 249088, prompt caches on SSD on both sides   ~70 min
+  T=a64fx/tools; R=$HOME/gpl-rdv/${RDV:-x}; umask 077; mkdir -p $R; build || { touch $R/gpu $R/stop; exit 1; }; L=/tmp/$USER-pd-$$; C=/tmp/$USER-pdc-$$; mkdir -p $L $C; MM=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; [ -s $MM ] || { touch $R/gpu $R/stop; exit 1; }
+  head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $R/key; hostname -I | tr ' ' '\n' | grep -F . | paste -sd, > $R/gpu.ips; export PD_KEY=$(cat $R/key) CHAT_KW='{ "enable_thinking": false }' PD_SEND=$B/state-send PIPE_LINK=verbs; touch $R/gpu
+  for d in /sys/class/infiniband/*; do grep -q ACTIVE $d/ports/1/state && grep -q InfiniBand $d/ports/1/link_layer && { export GGML_RDMA_DEV=${d##*/}; break; }; done
+  env LLAMA_CACHE_DISK=$C LLAMA_CACHE_DISK_MIB=400000 LLAMA_SLOT_CACHE=1 LLAMA_STATE_TP=4 LLAMA_API_KEY=$PD_KEY $B/bin/llama-server -m $MM -ngl 99 -fa on -c 498176 -b 2048 -ub 2048 -np 2 --kv-unified --cache-ram 1 --ctx-checkpoints 4 --jinja --slot-save-path $L/ --host 127.0.0.1 --port $P1 > $L/p.log 2>&1 & PA=$!
+  UP=http://127.0.0.1:$P1; for i in $(seq 1200); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $UP/health)" = 200 ] && break; kill -0 $PA 2>/dev/null || break; sleep 1; done; kill -0 $PA 2>/dev/null || { echo "== no server here"; tail -n 8 $L/p.log | cut -c1-200; touch $R/stop; rm -rf $L; exit 1; }
+  echo "   GPU memory with the server up: $(nvidia-smi --query-gpu=memory.used --format=csv,noheader | paste -sd' ')"
+  for a in none; do for i in $(seq 5400); do [ -e $R/d-$a ] || [ -e $R/gone ] && break; sleep 1; done; [ -e $R/d-$a ] || { echo "== the answering nodes did not come ($a)"; break; }
+    HS=$(cat $R/d.hosts); UD=http://${HS%%+*}:18091; echo "== answers by a tensor-parallel group of $(echo $HS | tr '+' '\n' | wc -l) nodes, drafts: $a"; python3 $T/pd-router.py $P2 $UP $UD $HS 18095 $L 2> $L/router.log & RR=$!; sleep 4
+    timeout -s KILL 300 python3 $T/pd-chat-test.py "hand-over check" http://127.0.0.1:$P2 3000 32 2>&1 | cut -c1-200
+    timeout -s KILL 2400 python3 $T/pd-load.py "Inkling, L40S + 4" http://127.0.0.1:$P2 1,2 8000 512 249088 9 2>&1 | stdbuf -oL cut -c1-420; timeout -s KILL 3600 python3 $T/pd-load.py "Inkling, L40S + 4" http://127.0.0.1:$P2 1,2,4 8000 512 249088 3 2>&1 | stdbuf -oL cut -c1-420
+    grep -E "through P|not used" $L/router.log | cut -c1-200 | sed 's/^/   /' | tail -n 9; kill $RR; touch $R/next-$a; done
+  touch $R/stop; grep -hiE "error|failed" $L/p.log | tail -n 5 | cut -c1-200; kill $PA; wait $PA 2>/dev/null; rm -rf $L $C ;;
 gpK)
   build || exit 1; cmake -S . -B $B -DLLAMA_BUILD_TESTS=ON > /dev/null 2>&1; cmake --build $B -j ${SLURM_CPUS_PER_TASK:-16} --target test-backend-ops llama-eval-callback >> $B.log 2>&1 || echo "   no test-backend-ops / eval-callback"
   D=/tmp/$USER-gpk-$$; mkdir -p $D; cat docs/*.md docs/*/*.md README.md 2>/dev/null | head -c 400000 > $D/t.txt; PX="$B/bin/llama-perplexity -m $Q -f $D/t.txt -fa on"
