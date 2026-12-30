@@ -50,10 +50,12 @@ static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
         if (sparse == 2) return !(j >= Nkv - Nkv / 8 || (((uint32_t) j * 2654435761u) >> 9) % 7 == 0);
         return (((uint32_t) j * 2654435761u) >> 9) % 4 != 0;
     };
+    // FA_USERS=U: the queries belong to U users, each with its own part of the keys
+    static const int U = getenv("FA_USERS") ? atoi(getenv("FA_USERS")) : 0; auto other = [&](int i, int j) { const int u = std::min(U, N); return u > 1 && Nkv > 8 * N && (int64_t) j * u / Nkv != (int64_t) i * u / N; };
     if (masked) {
         mk.resize((size_t) Nkv * NP * S);
         for (int st = 0; st < S; st++) for (int i = 0; i < NP; i++) for (int j = 0; j < Nkv; j++)
-            mk[((size_t) st * NP + i) * Nkv + j] = ggml_fp32_to_fp16((i < N && (j > Nkv - N + i || drop(j))) ? -INFINITY : 0.0f);
+            mk[((size_t) st * NP + i) * Nkv + j] = ggml_fp32_to_fp16((i < N && (j > Nkv - N + i || drop(j) || other(i, j))) ? -INFINITY : 0.0f);
     }
     ggml_backend_tensor_set(q, qf.data(), 0, qf.size() * 4);
     if (g_rows) for (auto * a : { &k16, &v16 }) { auto b = *a; for (int st = 0; st < S; st++) for (int h = 0; h < Hkv; h++) for (int j = 0; j < Nkv; j++) memcpy(a->data() + (((size_t) st * Nkv + j) * Hkv + h) * D, b.data() + (((size_t) st * Hkv + h) * Nkv + j) * D, 2 * D); }
@@ -80,7 +82,7 @@ static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
         const size_t qo = (size_t) st * D * N * H, ko = (size_t) st * D * Nkv * Hkv;
         for (int j = 0; j < Nkv; j++) {
             double s = 0; for (int d = 0; d < D; d++) s += (double) qf[qo + ((size_t) h * N + n) * D + d] * kf[ko + ((size_t) kh * Nkv + j) * D + d];
-            s *= scale; if (masked && (j > Nkv - N + n || drop(j))) s = -1e300; lg[j] = s; mxl = std::max(mxl, s);
+            s *= scale; if (masked && (j > Nkv - N + n || drop(j) || other(n, j))) s = -1e300; lg[j] = s; mxl = std::max(mxl, s);
         }
         double L = 0; if (g_sink) { mxl = std::max(mxl, (double) skf[h]); L = std::exp(skf[h] - mxl); }
         for (int j = 0; j < Nkv; j++) { lg[j] = lg[j] <= -1e299 ? 0 : std::exp(lg[j] - mxl); L += lg[j]; }
