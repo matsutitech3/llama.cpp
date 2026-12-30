@@ -80,3 +80,9 @@ a014, Inkling: the second full window's first token still after 976 s with nothi
 as the card's one memory for all slots makes it scan the other user's 227k tokens too. Now --no-kv-unified there; for that a file of one conversation no longer depends on the number of streams.
 Second turns at 226k took 8 - 25 s: the router let the nodes read up to 1/32 of the context themselves (7000 tokens at 95 tok/s). Now PD_READ: whoever is sooner, the pause of the others counted.
 Queued: a015 (Inkling), a016 (Muse).
+a016, Muse with PD_TPS=34 and PD_READ: very mixed 2 / 4 / 8 users: 100 / 100 / 85% of the answers at 30 tok/s or more (median 42 / 40 / 33; together 37 / 65 / 73 tok/s), first token median 3 / 3 / 21 s.
+Full windows, 2 / 4 users: all at 30 or more (40 / 36), first token 125 s for the first and 113 - 120 s more for each further one. This is the setting.
+a015, Inkling with a memory per slot on the card: full windows read in 166 / 336 s (first token 181 / 351 s; before 247 / 976). Mixed 2 / 4 users: median 30 / 29 tok/s, 36 / 29% at 30 or more.
+A full window's state: saved in 6 - 8.5 s, moved in 2, loaded in 2.
+Inkling's experts are now cut over the nodes (320 / 320 / 256 / 256 of 1152 hidden units): about 7 of the 28 ms of a pass with two answers, and 17 GB on every node before. The sums are the same bits on
+all nodes, so all route alike. Queued: s047 (speed, log probability), a017 (load test).
