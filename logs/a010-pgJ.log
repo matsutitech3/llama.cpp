@@ -1,0 +1,14 @@
+== node fx25.cloud.r-ccs.riken.jp part pgJ commit ef03edc24 Several users in one pass: attention of each over its own keys, Inklin
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx25-root xfs, free 393G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_12:12:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_01:01:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-2008c090-770a8b080-6b2e9354-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1143265 s ago)
+== stage: untimed load took 44 s
+   waiting for the GPU's side
+   /tmp/satoshi.matsuoka/tp-565613/m-tp0of4.gguf: 17.10 GB
+   /tmp/satoshi.matsuoka/tp-565613/m-tp1of4.gguf: 17.10 GB
+   /tmp/satoshi.matsuoka/tp-565613/m-tp2of4.gguf: 17.10 GB
+   /tmp/satoshi.matsuoka/tp-565613/m-tp3of4.gguf: 17.10 GB
+   none: ready after 1126 s, GB left 4.0 4.2 4.4 4.2 
+== done
