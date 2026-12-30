@@ -45,3 +45,8 @@ LLAMA_STATE_TP for Inkling: each node's key / value heads and its channels of th
 - A second long prompt waited for the only slot: one slot (-np 1) in these tests.
 - s039, Inkling behind 240k with 16-bit prompt sums: 32.8 tok/s.
 Queued: a007, a008, load tests with 4 (Muse) and 2 (Inkling) full windows.
+a007, load test of Muse (L40S + 4 nodes, 4 windows of 249088, 11 GB left on each node), no request failed:
+- one full window: 226485 tokens, first token after 123 s, second turn 15 s, 43.9 tok/s.
+- very mixed, users 1 / 2 / 4 / 8: each answer (median) 61 / 36 / 22 / 21 tok/s, answers of 30 tok/s or more 100 / 100 / 29 / 7%, first token (median) 2.4 / 2.7 / 3.2 / 20.9 s; the card reads 3 - 10% of the time.
+a008, the same for Inkling with 2 windows (4 GB left): 230966 tokens: first token 246 s, second turn 9 s, 32.3 tok/s; users 1 / 2 / 4: 41 / 24 / 23 tok/s, 100 / 7 / 14% at 30 or more.
+Two answers at once take 1.7 times as long a pass as one: the matrix work of 2 - 8 tokens does not share the memory traffic as it should. Queued: s040 (tqL), the profile.
