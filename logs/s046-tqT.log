@@ -1,0 +1,20 @@
+== node fx06.cloud.r-ccs.riken.jp part tqT commit 67b449280 Router: PD_RUN, the most answers at once per server; load test with fu
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 371G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-11_07:49:19 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_15:47:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-18_08:46:18 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3023dfe8-770a8b080-6b24743a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1354136 s ago)
+== stage: untimed load took 46 s
+   hosts fx06,fx07,fx08,fx09
+== 4 nodes, each over its own keys
+|100000 |    128 |    2 | 200256 |  863.065 |   231.73 |    3.682 |    69.53 |  866.747 |   231.04 |
+== 4 nodes, over all keys
+|100000 |    128 |    2 | 200256 |  857.708 |   233.18 |    5.330 |    48.03 |  863.037 |   232.04 |
+##### build log tail (565684)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+67b449280 Router: PD_RUN, the most answers at once per server; load test with full windows at the same time; pd-diff: read by the card or by the nodes; tqT, tqU, tqV
+== build done
