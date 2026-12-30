@@ -11,6 +11,11 @@
 #include <vector>
 #include <sys/syscall.h>
 #include <unistd.h>
+static void hint(ggml_tensor * m, int N, int NK) {   // FA_HINT=1: the cells of each query's user as the cache writes them into the mask
+    if (!getenv("FA_HINT") || N > 14) return;
+    std::vector<ggml_fp16_t> x((size_t) N * NK); ggml_backend_tensor_get(m, x.data(), 0, x.size() * 2); m->op_params[0] = 0x4b565247; m->op_params[1] = N;
+    for (int i = 0; i < N; i++) { int a = 0, b = NK; while (a < b && x[(size_t) i * NK + a] == 0xFC00) a++; while (b > a && x[(size_t) i * NK + b - 1] == 0xFC00) b--; m->op_params[2 + i] = (a / 256) << 16 | (b + 255) / 256; }
+}
 static std::mt19937 rng(5); static float fr(float s) { return std::uniform_real_distribution<float>(-s, s)(rng); }
 static int run(int D, int H, int Hk, int N, int NK, int bins, int swa, bool sink, int nth, bool bench) {
     ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth); ggml_init_params ip = { 4 << 20, nullptr, true }; ggml_context * c = ggml_init(ip);
@@ -25,7 +30,7 @@ static int run(int D, int H, int Hk, int N, int NK, int bins, int swa, bool sink
     std::vector<ggml_fp16_t> mk((size_t) NK * N); std::vector<int32_t> id((size_t) NK * N);
     static const int U = getenv("FA_USERS") ? atoi(getenv("FA_USERS")) : 0; auto other = [&](int i, int j) { const int u = std::min(U, N); return u > 1 && NK > 8 * N && (int64_t) j * u / NK != (int64_t) i * u / N; };   // as in test-fa
     for (int i = 0; i < N; i++) for (int j = 0; j < NK; j++) { const int d = NK - N + i - j; mk[(size_t) i * NK + j] = ggml_fp32_to_fp16(d < 0 || d >= swa || other(i, j) ? -INFINITY : 0.0f); id[(size_t) i * NK + j] = d < 0 || d >= bins ? bins - 1 : d; }
-    ggml_backend_tensor_set(m, mk.data(), 0, ggml_nbytes(m)); ggml_backend_tensor_set(ix, id.data(), 0, ggml_nbytes(ix));
+    ggml_backend_tensor_set(m, mk.data(), 0, ggml_nbytes(m)); ggml_backend_tensor_set(ix, id.data(), 0, ggml_nbytes(ix)); hint(m, N, NK);
     std::vector<float> r[2]; double ms = 0;
     for (int u = 0; u < 2; u++) {
         ggml_backend_cpu_set_use_ref(be, u == 0); if (bench && u == 0) { r[0].assign(ggml_nelements(o), 0); continue; }
@@ -46,6 +51,7 @@ int main() {
     if (!getenv("RBA_BENCH") && !getenv("RBA_DEEP") && !getenv("RBA_SHAPE")) setenv("GGML_FA_BIAS_PG", "64", 0);
     if (const char * e = getenv("RBA_SHAPE")) { int nk = 0, nth = 0; sscanf(e, "%d,%d", &nk, &nth); run(128, 24, 8, 1, nk, 1025, 1 << 20, true, nth, true); return 0; }
     int bad = 0; const bool quick = getenv("RBA_QUICK");
+    if (getenv("FA_HINT")) { for (int N : {1, 2, 3, 4}) for (int w : {1 << 20, 200}) bad += run(32, 6, 2, N, 1300, 129, w, true, 3, false); printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0; }   // the ranges of set_input_attn_mask, with FA_USERS
     for (int nth : quick ? std::vector<int>{1, 3} : std::vector<int>{1, 4, 48}) for (int N : {1, 2, 3, 4, 7, 16, 33}) for (int NK : {N, N + 37, 300}) for (int s = 0; s < 2; s++) { if (NK < N) continue; bad += run(128, 24, 8, N, NK, 65, s ? 40 : 1 << 20, true, nth, false); bad += run(32, 10, 2, N, NK, 1025, 1 << 20, s, nth, false); }
     if (!getenv("RBA_BENCH")) { for (int nth : quick ? std::vector<int>{1, 3} : std::vector<int>{1, 3, 16, 48}) for (int N : {1, 2, 3, 4, 5, 8}) for (int NK : {65, 700}) for (int w : {1 << 20, 200}) bad += run(128, 24, 8, N, NK, 129, w, true, nth, false); }   // units by page
     if (getenv("RBA_DEEP")) { for (int nk : {16384, 65536, 131072, 245760}) run(128, 24, 8, 1, nk, 1025, 1 << 20, true, 48, true); return bad != 0; }

@@ -442,6 +442,28 @@ public:
         return seq_pos[seq_id].size();
     }
 
+    // bit i%64 of word i/64: cell i carries the sequence; empty if the sequence never had a cell
+    const std::vector<uint64_t> & seq_bits_get(llama_seq_id seq_id) const {
+        return seq_bits[seq_id];
+    }
+
+    // the cells of the sequence are in [lo, hi)
+    void seq_cell_range(llama_seq_id seq_id, uint32_t & lo, uint32_t & hi) const {
+        const auto & bits = seq_bits[seq_id];
+        size_t a = 0, b = bits.size();
+        while (a < b && bits[a] == 0) { a++; }
+        while (b > a && bits[b - 1] == 0) { b--; }
+        lo = a*64;
+        hi = std::min<uint32_t>(b*64, pos.size());
+        lo = std::min(lo, hi);
+    }
+
+    // the cell of the last position of the sequence, -1 if it has none
+    int64_t seq_cell_last(llama_seq_id seq_id) const {
+        const auto & sp = seq_pos[seq_id];
+        return sp.empty() ? -1 : (int64_t) sp.rbegin()->second;
+    }
+
     // number of cells that contain seq_id at a position >= p_min
     uint32_t seq_n_cells(llama_seq_id seq_id, llama_pos p_min) const {
         assert(seq_id >= 0);
