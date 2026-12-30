@@ -920,9 +920,35 @@ static size_t fa_wsize_one(const struct ggml_tensor * dst, int n_threads) {
 
 static void fa_compute_one(const struct ggml_compute_params * params, struct ggml_tensor * dst);
 static void fa_compute_whole(const struct ggml_compute_params * params, struct ggml_tensor * dst);
+// Only the part of a shared cache in which the query's user has cells: the cache's mask says it in its op_params (set_input_attn_mask of llama-kv-cache.cpp). With 4 windows of 249k in one cache every
+// thread looked for that part in up to 1M mask entries, in every layer
+static bool fa_range(const ggml_tensor * dst, int64_t t, int64_t n, int64_t & lo, int64_t & hi) {   // of queries t .. t + n - 1
+    const ggml_tensor * m = dst->src[3], * k = dst->src[1], * q = dst->src[0], * ix = dst->src[7];
+    if (!m || m->op_params[0] != 0x4b565247 || m->op_params[1] != q->ne[1] || q->ne[3] != 1 || m->ne[2] != 1 || m->ne[0] != k->ne[1] || k->ne[1] < 1024 || dst->src[5] || (dst->src[6] && !ix) || (ix && ix->ne[0] != k->ne[1])) return false;
+    lo = k->ne[1]; hi = 0; for (int64_t i = t; i < t + n; i++) { const uint32_t r = (uint32_t) m->op_params[2 + i]; lo = std::min<int64_t>(lo, (int64_t) (r >> 16) * 256); hi = std::max<int64_t>(hi, (int64_t) (r & 0xFFFF) * 256); }
+    hi = std::min<int64_t>(hi, k->ne[1]); return lo < hi;
+}
+static void fa_compute_range(const struct ggml_compute_params * params, struct ggml_tensor * dst, size_t room, int64_t lo, int64_t hi) {
+    if (lo == 0 && hi == dst->src[1]->ne[1]) { fa_compute_whole(params, dst); return; }
+    fa_part x; fa_queries(x, dst, 0, dst->src[0]->ne[1]); x.d.src[5] = nullptr;
+    for (int i : { 1, 2 }) { x.s[i].data = (char *) x.s[i].data + lo * x.s[i].nb[1]; x.s[i].ne[1] = hi - lo; }
+    for (int i : { 3, 7 }) if (dst->src[i]) { x.s[i].data = (char *) x.s[i].data + lo * x.s[i].nb[0]; x.s[i].ne[0] = hi - lo; }
+    if (ggml_fa_sve_eligible(&x.d) && fa_wsize_one(&x.d, params->nth) <= room) fa_compute_whole(params, &x.d); else fa_compute_whole(params, dst);
+}
 extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
-    if (!fa_split_ok(dst)) { fa_compute_whole(params, dst); return; }
-    const ggml_tensor * m = dst->src[3]; const int N = (int) dst->src[0]->ne[1], ith = params->ith, nth = params->nth; const int64_t NK = dst->src[1]->ne[1], a = NK * ith / nth, b = NK * (ith + 1) / nth;
+    int64_t lo = 0, hi = 0; const bool rg = fa_range(dst, 0, dst->src[0]->ne[1], lo, hi);
+    if (!fa_split_ok(dst)) { if (rg) fa_compute_range(params, dst, ggml_fa_sve_wsize(dst, params->nth), lo, hi); else fa_compute_whole(params, dst); return; }
+    const size_t room = ggml_fa_sve_wsize(dst, params->nth) - 256 - (size_t) params->nth * FA_CNT * sizeof(int64_t);
+    if (rg) {   // users with parts of their own: nothing to count
+        const int N = (int) dst->src[0]->ne[1]; bool apart = true; int64_t a[2], b[2];
+        for (int t = 0; t + 1 < N && apart; t++) apart = fa_range(dst, t, 1, a[0], b[0]) && fa_range(dst, t + 1, 1, a[1], b[1]) && (b[0] <= a[1] || b[1] <= a[0]);
+        if (apart) {
+            for (int t = 0; t < N; t++) { fa_part x; fa_queries(x, dst, t, 1); fa_range(dst, t, 1, lo, hi); x.s[3].op_params[0] = 0; if (!ggml_fa_sve_eligible(&x.d)) { apart = false; GGML_ASSERT(t == 0); break; }
+                fa_compute_range(params, &x.d, room, lo, hi); if (t + 1 < N) ggml_barrier(params->threadpool); }
+            if (apart) return;
+        }
+    }
+    const ggml_tensor * m = dst->src[3]; const int N = (int) dst->src[0]->ne[1], ith = params->ith, nth = params->nth; const int64_t L0 = rg ? lo : 0, NK = (rg ? hi : dst->src[1]->ne[1]) - L0, a = L0 + NK * ith / nth, b = L0 + NK * (ith + 1) / nth;
     int64_t * cnt = (int64_t *) (((uintptr_t) params->wdata + ggml_fa_sve_wsize(dst, nth) - (size_t) nth * FA_CNT * sizeof(int64_t)) & ~(uintptr_t) 255), * me = cnt + ith * FA_CNT;
     for (int t = 0; t < N; t++) {
         const uint16_t * x = (const uint16_t *) ((const char *) m->data + t * m->nb[1]), * y = t + 1 < N ? (const uint16_t *) ((const char *) m->data + (t + 1) * m->nb[1]) : nullptr; int64_t v = 0, w = 0;
@@ -936,9 +962,10 @@ extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, s
     int64_t s[FA_CNT] = {}; for (int i = 0; i < nth; i++) for (size_t j = 0; j < FA_CNT; j++) s[j] += cnt[i * FA_CNT + j];
     for (int t0 = 0; t0 < N; ) {
         int t1 = t0 + 1; while (t1 < N && 2 * s[8 + t1 - 1] >= std::min(s[t1 - 1], s[t1])) t1++;
-        if (t0 == 0 && t1 == N) { fa_compute_whole(params, dst); return; }
+        if (t0 == 0 && t1 == N) { if (rg) fa_compute_range(params, dst, room, lo, hi); else fa_compute_whole(params, dst); return; }
         fa_part x; fa_queries(x, dst, t0, t1 - t0); if (!ggml_fa_sve_eligible(&x.d)) { GGML_ASSERT(t0 == 0); fa_compute_whole(params, dst); return; }
-        fa_compute_whole(params, &x.d); t0 = t1; if (t0 < N) ggml_barrier(params->threadpool);
+        if (rg && fa_range(dst, t0, t1 - t0, lo, hi)) fa_compute_range(params, &x.d, room, lo, hi); else fa_compute_whole(params, &x.d);
+        t0 = t1; if (t0 < N) ggml_barrier(params->threadpool);
     }
 }
 static void fa_compute_whole(const struct ggml_compute_params * params, struct ggml_tensor * dst) {

@@ -11,6 +11,11 @@
 #include <random>
 #include <vector>
 
+static void hint(ggml_tensor * m, int N, int NK) {   // FA_HINT=1: the cells of each query's user as the cache writes them into the mask
+    if (!getenv("FA_HINT") || N > 14) return;
+    std::vector<ggml_fp16_t> x((size_t) N * NK); ggml_backend_tensor_get(m, x.data(), 0, x.size() * 2); m->op_params[0] = 0x4b565247; m->op_params[1] = N;
+    for (int i = 0; i < N; i++) { int a = 0, b = NK; while (a < b && x[(size_t) i * NK + a] == 0xFC00) a++; while (b > a && x[(size_t) i * NK + b - 1] == 0xFC00) b--; m->op_params[2 + i] = (a / 256) << 16 | (b + 255) / 256; }
+}
 static std::mt19937 rng(77);
 static float frand() { return std::uniform_real_distribution<float>(-1.f, 1.f)(rng); }
 
@@ -62,6 +67,7 @@ static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
     ggml_backend_tensor_set(k0, k16.data(), 0, k16.size() * 2);
     ggml_backend_tensor_set(v0, v16.data(), 0, v16.size() * 2); if (sk) ggml_backend_tensor_set(sk, skf.data(), 0, skf.size() * 4);
     if (m) ggml_backend_tensor_set(m, mk.data(), 0, mk.size() * 2);
+    if (m && S == 1 && m->type == GGML_TYPE_F16) hint(m, N, Nkv);
     ggml_backend_graph_compute(be, g);
     if (const char * e = getenv("FA_BENCH_REPS")) {   // time the node (one-node graph: includes the graph launch)
         const int reps = atoi(e);

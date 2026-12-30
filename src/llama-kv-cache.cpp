@@ -1135,6 +1135,39 @@ llama_kv_cache::slot_info llama_kv_cache::find_slot(const llama_ubatch & ubatch,
         }
     }
 
+    // one cache for several users: each conversation keeps its cells together, new ones behind its last, the first at the
+    // sequence's own part of the cache, so that attention reads a range and not the cells between those of others
+    static const bool home = !(getenv("LLAMA_KV_HOME") && atoi(getenv("LLAMA_KV_HOME")) == 0);
+    if (home && n_stream == 1 && n_seq_max > 1 && n_swa == 0) {
+        const auto & cells = v_cells[0];
+
+        slot_info res = { 0, 0, { }, { } };
+        res.resize(1);
+        res.strm[0] = 0;
+
+        std::unordered_map<llama_seq_id, int64_t> next;
+        bool ok = true;
+        for (uint32_t i = 0; i < ubatch.n_tokens && ok; ++i) {
+            const llama_seq_id seq_id = ubatch.seq_id[i][0];
+            auto it = next.find(seq_id);
+            if (it == next.end()) {
+                const int64_t last = cells.seq_cell_last(seq_id);
+                it = next.emplace(seq_id, last >= 0 ? last + 1 : (int64_t) cells.size()*(seq_id % n_seq_max)/n_seq_max/256*256).first;
+            }
+            const int64_t c = it->second++;
+            ok = ubatch.n_seq_id[i] == 1 && c < cells.size() && cells.is_empty(c);
+            res.idxs[0].push_back(c);
+        }
+        if (ok && next.size() > 1) {
+            auto idxs = res.idxs[0];
+            std::sort(idxs.begin(), idxs.end());
+            ok = !cont && std::adjacent_find(idxs.begin(), idxs.end()) == idxs.end();
+        }
+        if (ok) {
+            return res;
+        }
+    }
+
     uint32_t n_tokens = ubatch.n_tokens;
     uint32_t n_seqs   = 1;
 
@@ -1876,11 +1909,14 @@ static void set_input_attn_mask_impl(const args_set_input_attn_mask & args, T * 
     uint32_t seq_first[LLAMA_MAX_SEQ];
     std::fill(seq_first, seq_first + LLAMA_MAX_SEQ, ubatch->n_tokens);
 
+    uint32_t n_seq_tokens[LLAMA_MAX_SEQ] = {};
+
     for (uint32_t i = 0; i < ubatch->n_tokens; ++i) {
         const llama_seq_id seq_id = ubatch->seq_id[i][0];
 
         seq_pos_min[seq_id] = std::min(seq_pos_min[seq_id], ubatch->pos[i]);
         seq_first[seq_id]   = std::min(seq_first[seq_id],   i);
+        n_seq_tokens[seq_id]++;
     }
 
     for (uint32_t s = 0; s < n_stream; ++s) {
@@ -1934,6 +1970,50 @@ static void set_input_attn_mask_impl(const args_set_input_attn_mask & args, T * 
 
                     seq_srct[seq_id] = i;
                 }
+            }
+
+            // the first row of a sequence, columns are cells: only the cells of the sequence are visited, not the whole cache
+            // (4 windows of 249k in one cache: 1M cells for every user and pass)
+            if (!alibi && !prev && !rows) {
+                std::fill(data + idst, data + idst + n_kv, mask_drop);
+
+                // the only token of its sequence, behind all its cells: whole words of cells are visible
+                const bool plain = causal && !swa && !is_2d && n_seq_tokens[seq_id] == 1 && cells.seq_pos_max(seq_id) <= p1;
+
+                const auto & bits = cells.seq_bits_get(seq_id);
+                for (size_t w = 0; w < bits.size() && (int64_t) w*64 < n_kv; ++w) {
+                    uint64_t b = bits[w];
+                    if (b == 0) {
+                        continue;
+                    }
+                    if (plain && b == ~0ull && (int64_t) (w + 1)*64 <= n_kv) {
+                        std::fill(data + idst + w*64, data + idst + (w + 1)*64, mask_keep);
+                        continue;
+                    }
+                    for (; b != 0; b &= b - 1) {
+                        const uint32_t c = 64*w + ctz64(b);
+                        if (c >= n_kv) {
+                            break;
+                        }
+
+                        p0 = cells.pos_get(c);
+
+                        if (p0 + (int32_t) (n_swa + 32) >= seq_pos_min[seq_id]) {
+                            idxs.push_back(c);
+                        }
+                        if (causal && (p0 > p1 || (is_2d && p0 == p1 && cells.ext_get(c).is_2d_gt(p1_x, p1_y)))) {
+                            continue;
+                        }
+                        if (swa) {
+                            const bool in_span = !causal && args.hparams.non_causal_type == LLAMA_NON_CAUSAL_TYPE_SWA_FULL && p0 >= seq_pos_min[seq_id];
+                            if (!in_span && llama_hparams::is_masked_swa(n_swa, swa_type, p0, p1)) {
+                                continue;
+                            }
+                        }
+                        data[idst + c] = mask_keep;
+                    }
+                }
+                continue;
             }
 
             for (uint32_t jj = 0; jj < n_kv; ++jj) {
@@ -2121,6 +2201,20 @@ void llama_kv_cache::set_input_attn_mask(const llm_attn_mask & attn_mask, const 
             set_input_attn_mask_impl<float>(args, (float *) dst->data, causal_attn);
         }
 
+        // which cells the user of each query has, for the CPU's attention (sdot/fa.cpp): in units of 256 cells, first << 16 | end
+        static const bool hint = !(getenv("LLAMA_KV_RANGE") && atoi(getenv("LLAMA_KV_RANGE")) == 0);
+        dst->op_params[0] = 0;
+        if (hint && !rows && n_stream == 1 && dst->ne[2] == 1 && n_tokens <= 14 && n_kv <= (0xFFFF << 8)) {
+            for (uint32_t i = 0; i < n_tokens; ++i) {
+                const llama_seq_id seq_id = ubatch->seq_id[i][0];
+                uint32_t lo, hi;
+                v_cells.at(seq_to_stream[seq_id]).seq_cell_range(seq_id, lo, hi);
+                dst->op_params[2 + i] = (int32_t) ((lo/256) << 16 | (hi + 255)/256);
+            }
+            dst->op_params[1] = n_tokens;
+            dst->op_params[0] = 0x4b565247;
+        }
+
         //const int64_t t_end = ggml_time_us();
 
         //LLAMA_LOG_ERROR("%s: kq mask time: %0.3f ms\n", __func__, (t_end - t_start)/1000.0);
@@ -2280,6 +2374,24 @@ bool llama_kv_cache::has_cell_ext() const {
 void llama_kv_cache::set_input_relative_pos(ggml_tensor * dst, const llama_ubatch * ubatch, uint32_t extent) const {
     GGML_ASSERT(dst->type == GGML_TYPE_I32);
     const int64_t n_kv = dst->ne[0];
+
+    // only cells of the token's own sequence can be visible, and only those less than `extent` behind it differ from `extent`
+    if (ggml_backend_buffer_is_host(dst->buffer)) {
+        int32_t * data = (int32_t *) dst->data;
+        std::fill(data, data + n_kv*ubatch->n_tokens, (int32_t) extent);
+        for (uint32_t i = 0; i < ubatch->n_tokens; ++i) {
+            const llama_seq_id seq_id = ubatch->seq_id[i][0];
+            const auto & sp = v_cells.at(seq_to_stream.at(seq_id)).seq_pos_get(seq_id);
+            const llama_pos p1 = ubatch->pos[i];
+            for (auto it = sp.lower_bound({ p1 - (llama_pos) extent + 1, 0 }); it != sp.end() && it->first <= p1; ++it) {
+                if (it->second < n_kv) {
+                    data[i*n_kv + it->second] = p1 - it->first;
+                }
+            }
+        }
+        return;
+    }
+
     std::vector<int32_t> data(n_kv * ubatch->n_tokens);
     for (uint32_t i = 0; i < ubatch->n_tokens; ++i) {
         const auto & cells = v_cells.at(seq_to_stream.at(ubatch->seq_id[i][0]));
