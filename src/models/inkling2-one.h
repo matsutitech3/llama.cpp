@@ -1,5 +1,5 @@
 #pragma once
-// Inkling 2, one token on the CPU: the message gate of a looped layer (15 small ops, 96 times per token) and the short convolution with its state (6 - 18 ops, 192 times per
+// Inkling 2, passes of one token for each of 1 - 8 users on the CPU (LLAMA_INK_ONE_T: the most): the message gate of a looped layer (15 small ops, 96 times per token) and the short convolution with its state (6 - 18 ops, 192 times per
 // token) as three custom ops. q194: of 28 ms per token about 12 are these small ops and the waits between them. LLAMA_INK_ONE=0: off
 #include "ggml.h"
 #include "ggml-backend.h"
@@ -22,6 +22,9 @@ static inline bool on() { static const bool v = !(getenv("LLAMA_INK_ONE") && ato
 #else
 static inline bool on() { return false; }   // the plain C versions are for tests: slower than the ops that they stand for
 #endif
+static inline int64_t most() { static const int64_t v = getenv("LLAMA_INK_ONE_T") ? std::min(8, std::max(1, atoi(getenv("LLAMA_INK_ONE_T")))) : 8; return v; }
+static inline const float * row(const ggml_tensor * t, int64_t i) { return (const float *) ((const char *) t->data + i * t->nb[1]); }   // of token i
+static inline float * row(ggml_tensor * t, int64_t i) { return (float *) ((char *) t->data + i * t->nb[1]); }
 static inline bool f32_host(const ggml_tensor * t) { return t && t->type == GGML_TYPE_F32 && ggml_is_contiguous(t) && (!t->buffer || ggml_backend_buffer_is_host(t->buffer)); }
 static inline void rows(int64_t n, int64_t step, int ith, int nth, int64_t & a, int64_t & b) { const int64_t c = (n + step - 1) / step; a = std::min(n, c * ith / nth * step); b = std::min(n, c * (ith + 1) / nth * step); }
 
@@ -107,28 +110,30 @@ struct packs;
 static packs * packs_of(const ggml_tensor *) { return nullptr; }
 #endif
 
-// down [2 n, R] times (norm(cur); norm(message)) -> [R]
+// down [2 n, R] times (norm(cur); norm(message)) -> [R, T]
 static void gate_down(ggml_tensor * dst, int ith, int nth, void * ud) {
-    const float * x = (const float *) dst->src[0]->data, * m = (const float *) dst->src[1]->data, * w = (const float *) dst->src[2]->data; const int64_t n = dst->src[0]->ne[0], R = dst->ne[0];
+    const float * w = (const float *) dst->src[2]->data; const int64_t n = dst->src[0]->ne[0], R = dst->ne[0], T = dst->ne[1];
     int64_t a, b; rows(R, 1, ith, nth, a, b); if (a >= b) return;
-    const float sx = 1.0f / sqrtf(dot(x, x, n) / n + 1e-6f), sm = 1.0f / sqrtf(dot(m, m, n) / n + 1e-6f); float t[256];
+    float t[8][256], sx[8], sm[8]; const float * x[8], * m[8];
+    for (int64_t i = 0; i < T; i++) { x[i] = row(dst->src[0], i); m[i] = row(dst->src[1], i); sx[i] = 1.0f / sqrtf(dot(x[i], x[i], n) / n + 1e-6f); sm[i] = 1.0f / sqrtf(dot(m[i], m[i], n) / n + 1e-6f); }
+    bool done = false;
 #if defined(__ARM_FEATURE_SVE)
     if (ud && nth <= 512) {
         part & q = ((packs *) ud)->down[ith];
         if (pack(q, a, b, (size_t) (b - a) * 2 * n, [&](size_t i) { return w[a * 2 * n + i]; })) {
-            for (int64_t r = 0; r < b - a; r++) t[r] = q.bf ? sx * dotw<true>(q.p, r * 2 * n, x, n) + sm * dotw<true>(q.p, r * 2 * n + n, m, n) : sx * dotw<false>(q.p, r * 2 * n, x, n) + sm * dotw<false>(q.p, r * 2 * n + n, m, n);
-            memcpy((float *) dst->data + a, t, (b - a) * 4); return;
+            done = true;
+            for (int64_t r = 0; r < b - a; r++) for (int64_t i = 0; i < T; i++) t[i][r] = q.bf ? sx[i] * dotw<true>(q.p, r * 2 * n, x[i], n) + sm[i] * dotw<true>(q.p, r * 2 * n + n, m[i], n) : sx[i] * dotw<false>(q.p, r * 2 * n, x[i], n) + sm[i] * dotw<false>(q.p, r * 2 * n + n, m[i], n);
         }
     }
 #endif
     (void) ud;
-    for (int64_t r = a; r < b; r++) t[r - a] = sx * dot(w + r * 2 * n, x, n) + sm * dot(w + r * 2 * n + n, m, n);
-    for (int64_t r = a; r < b; r++) ((float *) dst->data)[r] = t[r - a];
+    if (!done) for (int64_t r = a; r < b; r++) for (int64_t i = 0; i < T; i++) t[i][r - a] = sx[i] * dot(w + r * 2 * n, x[i], n) + sm[i] * dot(w + r * 2 * n + n, m[i], n);
+    for (int64_t i = 0; i < T; i++) memcpy(row(dst, i) + a, t[i], (b - a) * 4);
 }
 // cur - tanh(forget g) cur + tanh(gain g) message
 static void gate_up(ggml_tensor * dst, int ith, int nth, void * ud) {
-    const float * x = (const float *) dst->src[0]->data, * m = (const float *) dst->src[1]->data, * g = (const float *) dst->src[2]->data, * wg = (const float *) dst->src[3]->data, * wf = (const float *) dst->src[4]->data;
-    const int64_t n = dst->ne[0], R = dst->src[2]->ne[0]; float * y = (float *) dst->data; int64_t a, b; rows(n, 64, ith, nth, a, b);
+    const float * wg = (const float *) dst->src[3]->data, * wf = (const float *) dst->src[4]->data;
+    const int64_t n = dst->ne[0], T = dst->ne[1], R = dst->src[2]->ne[0]; int64_t a, b; rows(n, 64, ith, nth, a, b);
     const char * pw = nullptr; bool bf = false; (void) ud; (void) pw; (void) bf;
 #if defined(__ARM_FEATURE_SVE)
     if (ud && nth <= 512 && a < b) {
@@ -136,7 +141,8 @@ static void gate_up(ggml_tensor * dst, int ith, int nth, void * ud) {
         if (pack(q, a, b, (size_t) nb * R * 128, [&](size_t i) { const int64_t bl = i / (R * 128), k = i / 128 % R, j = i % 128, row = a + bl * 64 + j % 64; return row >= n ? 0.0f : (j < 64 ? wg : wf)[row * R + k]; })) { pw = q.p; bf = q.bf; }
     }
 #endif
-    for (int64_t i = a; i < b; i += 64) {
+    for (int64_t i = a; i < b; i += 64) for (int64_t u = 0; u < T; u++) {
+        const float * x = row(dst->src[0], u), * m = row(dst->src[1], u), * g = row(dst->src[2], u); float * y = row(dst, u);
         const int64_t c = std::min<int64_t>(64, b - i); alignas(256) float tgf[128]; float * tg = tgf, * tf = tgf + 64;
 #if defined(__ARM_FEATURE_SVE)
         if (pw) { const int64_t o = (i - a) / 64 * R * 128; if (bf) upw<true>(pw + 2 * o, g, R, tgf); else upw<false>(pw + 4 * o, g, R, tgf); } else
@@ -151,19 +157,19 @@ static void gate_up(ggml_tensor * dst, int ith, int nth, void * ud) {
     }
 }
 static ggml_tensor * gate(ggml_context * ctx, ggml_tensor * cur, ggml_tensor * msg, ggml_tensor * down, ggml_tensor * gain, ggml_tensor * forget) {
-    const int64_t n = cur->ne[0], R = down->ne[1];
-    if (!on() || !f32_host(down) || !f32_host(gain) || !f32_host(forget) || cur->type != GGML_TYPE_F32 || msg->type != GGML_TYPE_F32 || ggml_nelements(cur) != n || ggml_nelements(msg) != n ||
+    const int64_t n = cur->ne[0], R = down->ne[1], T = cur->ne[1];
+    if (!on() || !f32_host(down) || !f32_host(gain) || !f32_host(forget) || cur->type != GGML_TYPE_F32 || msg->type != GGML_TYPE_F32 || T > most() || ggml_nelements(cur) != n * T || msg->ne[0] != n || msg->ne[1] != T || ggml_nelements(msg) != n * T || cur->nb[0] != 4 || msg->nb[0] != 4 ||
         down->ne[0] != 2 * n || gain->ne[0] != R || gain->ne[1] != n || forget->ne[0] != R || forget->ne[1] != n || R > 256) return nullptr;
     packs * ud = packs_of(down);
-    ggml_tensor * a[3] = { cur, msg, down }, * g = ggml_custom_4d(ctx, GGML_TYPE_F32, R, 1, 1, 1, a, 3, gate_down, 12, ud), * b[5] = { cur, msg, g, gain, forget };   // 12: one CMG, the result is one cache line
-    return ggml_custom_4d(ctx, GGML_TYPE_F32, n, 1, 1, 1, b, 5, gate_up, GGML_N_TASKS_MAX, ud);
+    ggml_tensor * a[3] = { cur, msg, down }, * g = ggml_custom_4d(ctx, GGML_TYPE_F32, R, T, 1, 1, a, 3, gate_down, 12, ud), * b[5] = { cur, msg, g, gain, forget };   // 12: one CMG, the result is one cache line
+    return ggml_custom_4d(ctx, GGML_TYPE_F32, n, T, 1, 1, b, 5, gate_up, GGML_N_TASKS_MAX, ud);
 }
 
 // y = s (x + conv(past, x) [+ taps per head]), and the new past into the cell. The past may be the cell itself: a channel is read before it is written.
-// src: x [C], weight [K, C], past [K - 1, C], cell, [taps [K, heads]]
-static void conv(ggml_tensor * dst, int ith, int nth, void *) {
-    const float * x = (const float *) dst->src[0]->data, * w = (const float *) dst->src[1]->data, * h = (const float *) dst->src[2]->data, * d = dst->src[4] ? (const float *) dst->src[4]->data : nullptr;
-    float * st = (float *) dst->src[3]->data, * y = (float *) dst->data; const int64_t C = dst->ne[0], K = dst->src[1]->ne[0], HC = d ? C / (ggml_nelements(dst->src[4]) / K) : C;
+// src: x [C, T], weight [K, C], past [K - 1, C, T], cell [(K - 1) C, T], [taps [K heads, T]]; every token is of another user
+static void conv_token(ggml_tensor * dst, int ith, int nth, int64_t u) {
+    const float * x = row(dst->src[0], u), * w = (const float *) dst->src[1]->data, * h = (const float *) ((const char *) dst->src[2]->data + u * dst->src[2]->nb[2]), * d = dst->src[4] ? row(dst->src[4], u) : nullptr;
+    float * st = row(dst->src[3], u), * y = row(dst, u); const int64_t C = dst->ne[0], K = dst->src[1]->ne[0], HC = d ? C / (dst->src[4]->ne[0] / K) : C;
     const float s = 1.0f / sqrtf((float) ((d ? 2 : 1) * K + 1)); int64_t a, b; rows(C, 64, ith, nth, a, b);
 #if defined(__ARM_FEATURE_SVE)
     if (K == 4) {
@@ -187,12 +193,14 @@ static void conv(ggml_tensor * dst, int ith, int nth, void *) {
         y[c] = s * (x[c] + o);
     }
 }
+static void conv(ggml_tensor * dst, int ith, int nth, void *) { for (int64_t u = 0; u < dst->ne[1]; u++) conv_token(dst, ith, nth, u); }
 static ggml_tensor * convolve(ggml_context * ctx, ggml_tensor * x, ggml_tensor * weight, ggml_tensor * past, ggml_tensor * cell, ggml_tensor * taps) {
-    const int64_t C = x->ne[0], K = weight->ne[0];
-    if (!on() || !f32_host(weight) || !f32_host(cell) || !f32_host(past) || x->type != GGML_TYPE_F32 || ggml_nelements(x) != C || K < 2 || K > 16 || weight->ne[1] != C ||
-        ggml_nelements(weight) != K * C || ggml_nelements(past) != (K - 1) * C || ggml_nelements(cell) != (K - 1) * C) return nullptr;
-    if (taps && (taps->type != GGML_TYPE_F32 || ggml_nelements(taps) % K || C % (ggml_nelements(taps) / K))) return nullptr;
+    const int64_t C = x->ne[0], K = weight->ne[0], T = x->ne[1];
+    const auto host = [](const ggml_tensor * t) { return t->type == GGML_TYPE_F32 && t->nb[0] == 4 && (!t->buffer || ggml_backend_buffer_is_host(t->buffer)); };
+    if (!on() || T > most() || !f32_host(weight) || !host(cell) || !host(past) || x->type != GGML_TYPE_F32 || x->nb[0] != 4 || ggml_nelements(x) != C * T || K < 2 || K > 16 || weight->ne[1] != C || ggml_nelements(weight) != K * C ||
+        past->ne[0] != K - 1 || past->ne[1] != C || past->ne[2] != T || past->nb[1] != (size_t) (K - 1) * 4 || cell->ne[0] != (K - 1) * C || cell->ne[1] != T) return nullptr;
+    if (taps && (taps->type != GGML_TYPE_F32 || taps->nb[0] != 4 || taps->ne[0] % K || C % (taps->ne[0] / K) || taps->ne[1] != T || ggml_nelements(taps) != taps->ne[0] * T)) return nullptr;
     ggml_tensor * a[5] = { x, weight, past, cell, taps };
-    return ggml_custom_4d(ctx, GGML_TYPE_F32, C, 1, 1, 1, a, taps ? 5 : 4, conv, GGML_N_TASKS_MAX, nullptr);
+    return ggml_custom_4d(ctx, GGML_TYPE_F32, C, T, 1, 1, a, taps ? 5 : 4, conv, GGML_N_TASKS_MAX, nullptr);
 }
 }   // namespace ink_one

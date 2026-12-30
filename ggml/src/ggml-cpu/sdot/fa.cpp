@@ -510,6 +510,11 @@ static bool ok(const ggml_tensor * dst) {
     float mb, sc; memcpy(&mb, (const float *) dst->op_params + 1, 4); memcpy(&sc, (const float *) dst->op_params + 2, 4);
     return mb == 0.0f && sc == 0.0f;
 }
+// decode units (slices of the keys) for up to 8 tokens, if their rows fit (GGML_FA_BIAS_DEC); s043: with 4 tokens the prefill units (16 queries x a key head) gave 8 of 48 threads work, 330 - 500 us
+static bool few(const ggml_tensor * dst) {
+    static const int64_t most = getenv("GGML_FA_BIAS_DEC") ? std::min(16, std::max(3, atoi(getenv("GGML_FA_BIAS_DEC")))) : 8;
+    const int64_t N = dst->src[0]->ne[1]; return N < 4 || (N <= most && N * dst->src[0]->ne[2] / dst->src[1]->ne[2] <= RD);
+}
 static size_t scratch(const ggml_tensor * dst) {
     const size_t DK = dst->src[1]->ne[0], DV = dst->src[2]->ne[0];
     return align256(4 * (DK * 48)) + align256(4 * (DV * 48)) + align256(4 * (KC * 48)) + align256(4 * KC * DK) + align256(4 * KC * DV) + 2 * align256(4 * KC * 16) + 1024;
@@ -525,7 +530,7 @@ static size_t pg_area(const ggml_tensor * dst) {   // of a thread: the scaled qu
     const size_t rows = (size_t) (dst->src[0]->ne[1] * dst->src[0]->ne[2]); return align256(4 * rows * dst->src[1]->ne[0]) + align256(4 * rows * (dst->src[2]->ne[0] + 2)) + align256(2 * rows * dst->src[1]->ne[0]);
 }
 static size_t wsize(const ggml_tensor * dst, int nth) {
-    if (dst->src[0]->ne[1] < 4) return 512 + std::max((size_t) nth * dec_scratch(dst) + (size_t) (dec_ns(dst, nth) * dst->src[1]->ne[2]) * dec_part(dst), (size_t) nth * pg_area(dst));
+    if (few(dst)) return 512 + std::max((size_t) nth * dec_scratch(dst) + (size_t) (dec_ns(dst, nth) * dst->src[1]->ne[2]) * dec_part(dst), (size_t) nth * pg_area(dst));
     return 256 + (size_t) nth * scratch(dst);
 }
 
@@ -835,7 +840,7 @@ static void compute_dec(const ggml_compute_params * params, ggml_tensor * dst) {
     }
 }
 static void compute(const ggml_compute_params * params, ggml_tensor * dst) {
-    if (dst->src[0]->ne[1] < 4) { compute_dec(params, dst); return; }
+    if (few(dst)) { compute_dec(params, dst); return; }
     const int64_t Hk = dst->src[1]->ne[2], G = dst->src[0]->ne[2] / Hk, NB = (dst->src[0]->ne[1] + 15) / 16, GB = (G + NVM - 1) / NVM, U = Hk * GB * NB;
     if (params->ith == 0) ggml_threadpool_chunk_set(params->threadpool, 0);
     ggml_barrier(params->threadpool);
@@ -881,7 +886,28 @@ static size_t fa_pg_size(const fa_cfg & c, int nth) {
     const size_t units = (size_t) ((c.N + c.QB - 1) / c.QB * c.Hkv); return (size_t) nth * (thread_scratch(c) + fa_pg_list(c, nth) + units * fa_pg_part(c));
 }
 
+// Tokens of different users in one pass see different keys. Together every query was multiplied with the keys of all of them and the others' masked away: with two users the attention of each cost twice
+// as much. Such queries go one group after the other. GGML_FA_SPLIT: from that many keys on (default 1024, 0: never)
+struct fa_part { ggml_tensor d, s[8]; };
+static void fa_queries(fa_part & x, const ggml_tensor * dst, int64_t t, int64_t n) {   // queries t .. t + n - 1 of dst
+    x.d = *dst; for (int i = 0; i < 8; i++) if (dst->src[i]) { x.s[i] = *dst->src[i]; x.d.src[i] = &x.s[i]; }
+    const auto cut = [&](ggml_tensor & y, int d) { y.data = (char *) y.data + t * y.nb[d]; y.ne[d] = n; };
+    cut(x.d, 2); cut(x.s[0], 1); cut(x.s[3], 1); if (dst->src[7]) { cut(x.s[7], 1); cut(x.s[6], 2); }
+}
+static bool fa_split_ok(const ggml_tensor * dst) {
+    static const int64_t mn = getenv("GGML_FA_SPLIT") ? atoll(getenv("GGML_FA_SPLIT")) : 1024;
+    const ggml_tensor * q = dst->src[0], * k = dst->src[1], * m = dst->src[3];
+    return mn > 0 && q && k && m && q->ne[1] > 1 && q->ne[1] <= 8 && q->ne[3] == 1 && k->ne[1] >= mn && m->type == GGML_TYPE_F16 && m->nb[0] == 2 && m->ne[1] >= q->ne[1] && m->ne[2] == 1 && m->ne[3] == 1 &&
+           !dst->src[5] && (dst->src[6] != nullptr) == (dst->src[7] != nullptr) && dst->ne[2] == q->ne[1];
+}
+static size_t fa_wsize_one(const struct ggml_tensor * dst, int n_threads);
+constexpr size_t FA_CNT = 16;   // int64 per thread: visible keys of each query, then those that query i shares with query i + 1
 extern "C" size_t ggml_fa_sve_wsize(const struct ggml_tensor * dst, int n_threads) {
+    size_t n = fa_wsize_one(dst, n_threads); if (!n || !fa_split_ok(dst)) return n;
+    for (int64_t g = 1; g < dst->src[0]->ne[1]; g++) { fa_part x; fa_queries(x, dst, 0, g); if (ggml_fa_sve_eligible(&x.d)) n = std::max(n, fa_wsize_one(&x.d, n_threads)); }
+    return align256(n) + 256 + (size_t) n_threads * FA_CNT * sizeof(int64_t);
+}
+static size_t fa_wsize_one(const struct ggml_tensor * dst, int n_threads) {
     fa_cfg c;
     if (fa_enabled() && mqa::ok(dst)) return mqa::wsize(dst, n_threads);
     if (fa_enabled() && rba::ok(dst)) return rba::wsize(dst, n_threads);
@@ -893,7 +919,29 @@ extern "C" size_t ggml_fa_sve_wsize(const struct ggml_tensor * dst, int n_thread
 }
 
 static void fa_compute_one(const struct ggml_compute_params * params, struct ggml_tensor * dst);
+static void fa_compute_whole(const struct ggml_compute_params * params, struct ggml_tensor * dst);
 extern "C" void ggml_fa_sve_compute(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
+    if (!fa_split_ok(dst)) { fa_compute_whole(params, dst); return; }
+    const ggml_tensor * m = dst->src[3]; const int N = (int) dst->src[0]->ne[1], ith = params->ith, nth = params->nth; const int64_t NK = dst->src[1]->ne[1], a = NK * ith / nth, b = NK * (ith + 1) / nth;
+    int64_t * cnt = (int64_t *) (((uintptr_t) params->wdata + ggml_fa_sve_wsize(dst, nth) - (size_t) nth * FA_CNT * sizeof(int64_t)) & ~(uintptr_t) 255), * me = cnt + ith * FA_CNT;
+    for (int t = 0; t < N; t++) {
+        const uint16_t * x = (const uint16_t *) ((const char *) m->data + t * m->nb[1]), * y = t + 1 < N ? (const uint16_t *) ((const char *) m->data + (t + 1) * m->nb[1]) : nullptr; int64_t v = 0, w = 0;
+        for (int64_t j = a; j < b; j += svcnth()) {
+            const svbool_t p = svwhilelt_b16_s64(j, b), px = svcmpne_n_u16(p, svld1_u16(p, x + j), 0xFC00); v += svcntp_b16(p, px);
+            if (y) w += svcntp_b16(p, svcmpne_n_u16(px, svld1_u16(p, y + j), 0xFC00));
+        }
+        me[t] = v; me[8 + t] = w;
+    }
+    ggml_barrier(params->threadpool);
+    int64_t s[FA_CNT] = {}; for (int i = 0; i < nth; i++) for (size_t j = 0; j < FA_CNT; j++) s[j] += cnt[i * FA_CNT + j];
+    for (int t0 = 0; t0 < N; ) {
+        int t1 = t0 + 1; while (t1 < N && 2 * s[8 + t1 - 1] >= std::min(s[t1 - 1], s[t1])) t1++;
+        if (t0 == 0 && t1 == N) { fa_compute_whole(params, dst); return; }
+        fa_part x; fa_queries(x, dst, t0, t1 - t0); if (!ggml_fa_sve_eligible(&x.d)) { GGML_ASSERT(t0 == 0); fa_compute_whole(params, dst); return; }
+        fa_compute_whole(params, &x.d); t0 = t1; if (t0 < N) ggml_barrier(params->threadpool);
+    }
+}
+static void fa_compute_whole(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
     if (mqa::ok(dst)) { mqa::compute(params, dst); return; }
     if (rba::ok(dst)) { rba::compute(params, dst); return; }
     const ggml_tensor * q = dst->src[0];

@@ -23,7 +23,8 @@ static int run(int D, int H, int Hk, int N, int NK, int bins, int swa, bool sink
     auto f16 = [&](ggml_tensor * t, float s) { std::vector<ggml_fp16_t> x(ggml_nelements(t)); for (auto & y : x) y = ggml_fp32_to_fp16(fr(s)); ggml_backend_tensor_set(t, x.data(), 0, ggml_nbytes(t)); };
     f32(q, 2); f16(k0, 2); f16(v0, 1); f32(b, 3); f32(sk, 2);
     std::vector<ggml_fp16_t> mk((size_t) NK * N); std::vector<int32_t> id((size_t) NK * N);
-    for (int i = 0; i < N; i++) for (int j = 0; j < NK; j++) { const int d = NK - N + i - j; mk[(size_t) i * NK + j] = ggml_fp32_to_fp16(d < 0 || d >= swa ? -INFINITY : 0.0f); id[(size_t) i * NK + j] = d < 0 || d >= bins ? bins - 1 : d; }
+    static const int U = getenv("FA_USERS") ? atoi(getenv("FA_USERS")) : 0; auto other = [&](int i, int j) { const int u = std::min(U, N); return u > 1 && NK > 8 * N && (int64_t) j * u / NK != (int64_t) i * u / N; };   // as in test-fa
+    for (int i = 0; i < N; i++) for (int j = 0; j < NK; j++) { const int d = NK - N + i - j; mk[(size_t) i * NK + j] = ggml_fp32_to_fp16(d < 0 || d >= swa || other(i, j) ? -INFINITY : 0.0f); id[(size_t) i * NK + j] = d < 0 || d >= bins ? bins - 1 : d; }
     ggml_backend_tensor_set(m, mk.data(), 0, ggml_nbytes(m)); ggml_backend_tensor_set(ix, id.data(), 0, ggml_nbytes(ix));
     std::vector<float> r[2]; double ms = 0;
     for (int u = 0; u < 2; u++) {
@@ -45,8 +46,8 @@ int main() {
     if (!getenv("RBA_BENCH") && !getenv("RBA_DEEP") && !getenv("RBA_SHAPE")) setenv("GGML_FA_BIAS_PG", "64", 0);
     if (const char * e = getenv("RBA_SHAPE")) { int nk = 0, nth = 0; sscanf(e, "%d,%d", &nk, &nth); run(128, 24, 8, 1, nk, 1025, 1 << 20, true, nth, true); return 0; }
     int bad = 0; const bool quick = getenv("RBA_QUICK");
-    for (int nth : quick ? std::vector<int>{1, 3} : std::vector<int>{1, 4, 48}) for (int N : {1, 2, 3, 4, 16, 33}) for (int NK : {N, N + 37, 300}) for (int s = 0; s < 2; s++) { if (NK < N) continue; bad += run(128, 24, 8, N, NK, 65, s ? 40 : 1 << 20, true, nth, false); bad += run(32, 10, 2, N, NK, 1025, 1 << 20, s, nth, false); }
-    if (!getenv("RBA_BENCH")) { for (int nth : {1, 3, 16, 48}) for (int N : {1, 2, 3}) for (int NK : {65, 700}) for (int w : {1 << 20, 200}) bad += run(128, 24, 8, N, NK, 129, w, true, nth, false); }   // units by page
+    for (int nth : quick ? std::vector<int>{1, 3} : std::vector<int>{1, 4, 48}) for (int N : {1, 2, 3, 4, 7, 16, 33}) for (int NK : {N, N + 37, 300}) for (int s = 0; s < 2; s++) { if (NK < N) continue; bad += run(128, 24, 8, N, NK, 65, s ? 40 : 1 << 20, true, nth, false); bad += run(32, 10, 2, N, NK, 1025, 1 << 20, s, nth, false); }
+    if (!getenv("RBA_BENCH")) { for (int nth : quick ? std::vector<int>{1, 3} : std::vector<int>{1, 3, 16, 48}) for (int N : {1, 2, 3, 4, 5, 8}) for (int NK : {65, 700}) for (int w : {1 << 20, 200}) bad += run(128, 24, 8, N, NK, 129, w, true, nth, false); }   // units by page
     if (getenv("RBA_DEEP")) { for (int nk : {16384, 65536, 131072, 245760}) run(128, 24, 8, 1, nk, 1025, 1 << 20, true, 48, true); return bad != 0; }
     if (getenv("RBA_BENCH")) { for (int nk : {256, 2048, 16384, 131072}) run(128, 24, 8, 1, nk, 1025, 1 << 20, true, 48, true);
         run(128, 24, 8, 1024, 1024, 1025, 1 << 20, true, 48, true); run(128, 24, 8, 1024, 2048, 1025, 1 << 20, true, 48, true); run(128, 24, 8, 1024, 2048, 1025, 512, true, 48, true); run(128, 24, 8, 1024, 16384, 1025, 1 << 20, true, 48, true); }

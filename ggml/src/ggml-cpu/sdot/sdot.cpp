@@ -2384,7 +2384,7 @@ static void streamk_t(const struct ggml_compute_params * params, struct ggml_ten
     uint8_t * own = cq ? nullptr : rec_scratch((size_t) NT * nb * 64 + 256);
     if (!cq) xr = own;
     static const bool acc4 = !(getenv("GGML_SDOT_KT_ACC") && atoi(getenv("GGML_SDOT_KT_ACC")) == 2);   // 4 accumulators per token for 2 and 3 tokens
-    static const bool acc44 = getenv("GGML_SDOT_KT_ACC44") && atoi(getenv("GGML_SDOT_KT_ACC44")) != 0;   // for 4 tokens too: 16 accumulators, all registers taken
+    static const bool acc44 = !(getenv("GGML_SDOT_KT_ACC44") && atoi(getenv("GGML_SDOT_KT_ACC44")) == 0);   // for 4 tokens too: 16 accumulators, all registers taken (s044: + 8 - 14%)
     for (int t = 0; t < NT && !cq; t++) {
         const float * xt = (const float *) ((const char *) src1->data + t * src1->nb[1]);
         uint8_t * rt0 = own + (size_t) t * nb * 64;
