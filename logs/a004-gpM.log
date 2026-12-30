@@ -1,0 +1,15 @@
+== node ai-l40s-01.cloud.r-ccs.riken.jp part gpM commit 35fcea194 Inkling's decode attention: phase timers, dpH; gpM: Muse's own weights on an L40S
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+   state-send: built, verbs headers: -DPIPE_RDMA
+models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64-in-Q4_1.gguf: 417 of 731 tensors as Q4_1, every value the same, 17.33 GB
+   converted in 48 s
+   Muse: prompt 512, generated 0, depth 0, ub 512: 3265.6 tok/s (+- 0.0)
+   Muse: prompt 0, generated 32, depth 0, ub 512: 40.2 tok/s (+- 0.0)
+   Muse: prompt 8192, generated 0, depth 0, ub 1024: 3322.2 tok/s (+- 5.6)
+   Muse: prompt 8192, generated 0, depth 0, ub 2048: 3203.9 tok/s (+- 12.0)
+   Muse: prompt 8192, generated 0, depth 0, ub 4096: 3009.2 tok/s (+- 22.1)
+   Muse: prompt 2048, generated 0, depth 0, ub 2048: 3254.5 tok/s (+- 0.0)
+   Muse: prompt 32768, generated 0, depth 0, ub 2048: 3017.1 tok/s (+- 0.0)
+   Muse: prompt 131072, generated 0, depth 0, ub 2048: 2427.7 tok/s (+- 0.0)
+   perplexity, 2 x 512 (A64FX: 7.09 - 7.11): PPL = 7.0891 +/- 0.82827
+== done
