@@ -1,0 +1,57 @@
+== node ai-l40s-01.cloud.r-ccs.riken.jp part gpI commit 560d0f767 Router: PD_PASS, an answer starts only if all keep PD_TPS by the measured time of a pass
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+   state-send: built, verbs headers: -DPIPE_RDMA
+   GPU memory with the server up: 33761 MiB
+== answers by a tensor-parallel group of 4 nodes, drafts: none
+   hand-over check long prompt              first token    1.75 s, D read     1 tokens, decode   60.3 tok/s, answer 2ba7a085
+   hand-over check second turn              first token    0.48 s, D read    43 tokens, decode   60.3 tok/s, answer 444ecda5
+   hand-over check short prompt             first token    0.53 s, D read   188 tokens, decode   62.5 tok/s, answer 33809537
+   hand-over check long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   hand-over check the other user meanwhile: 53.6 tok/s, longest pause 0.07 s
+Muse, read by the card or by the nodes, 3000 tokens: 1 of 96 tokens the same; log-probabilities differ by 0.095 on average, 0.259 at most, first token 0.259; there D's best two are 0.037 apart
+Muse, read by the card or by the nodes, 20000 tokens: 31 of 96 tokens the same; log-probabilities differ by 0.067 on average, 0.650 at most, first token 0.071; there D's best two are 0.102 apart
+== Muse, L40S + 4, 30 tok/s kept, full windows, answers at the same time, 2 users: 4 requests in 278 s, 0 failed
+   work: prompts 222225 .. 226684 tokens (median 226420), new tokens 448944, answers 32 .. 512, 1088 tokens; code 0, prose 4, edit 0; 2 follow-up turns
+   RESULT Muse, L40S + 4, 30 tok/s kept | level 8 | users 2 | prompt 1617 tok/s | answers 3.9 tok/s (while requests were waiting 2.5) | 0.86 requests/min
+   first token: median 124.7 s, 95% 238.8; prompts under 1k new tokens 25.1 / 25.1 (2), longer 238.8 / 238.8; each answer: median 40.1 tok/s, slowest 5% 39.8; pauses between tokens: 99% 0.05 s, longest 0.1
+   per user (wanted: 30 - 50 tok/s): 100% of the answers at 30 tok/s or more, 0% at 50 or more, slowest 39.8; with 64k tokens or more of context: 2 answers, 100% at 30 or more
+   busy: reading 81% of the time (1.2 prompts at once, 0.0 waiting), answering 15% (0.1 at once, 0.1 waiting); conversations sent to the SSD 0, back from it 0, missing there 0
+   longest: 226684 tokens of prompt, first token after 25.1 s, 512 tokens of answer at 39.8 tok/s
+== Muse, L40S + 4, 30 tok/s kept, full windows, answers at the same time, 4 users: 8 requests in 568 s, 0 failed
+   work: prompts 221960 .. 233163 tokens (median 224399), new tokens 903937, answers 32 .. 512, 2176 tokens; code 0, prose 8, edit 0; 4 follow-up turns
+   RESULT Muse, L40S + 4, 30 tok/s kept | level 8 | users 4 | prompt 1592 tok/s | answers 3.8 tok/s (while requests were waiting 1.3) | 0.85 requests/min
+   first token: median 133.7 s, 95% 481.8; prompts under 1k new tokens 46.8 / 70.1 (4), longer 368.2 / 481.8; each answer: median 35.6 tok/s, slowest 5% 35.6; pauses between tokens: 99% 0.04 s, longest 0.1
+   per user (wanted: 30 - 50 tok/s): 100% of the answers at 30 tok/s or more, 0% at 50 or more, slowest 35.6; with 64k tokens or more of context: 4 answers, 100% at 30 or more
+   busy: reading 83% of the time (2.1 prompts at once, 0.0 waiting), answering 16% (0.2 at once, 0.2 waiting); conversations sent to the SSD 0, back from it 0, missing there 0
+   longest: 233163 tokens of prompt, first token after 8.4 s, 512 tokens of answer at 35.6 tok/s
+== Muse, L40S + 4, 30 tok/s kept, very mixed, 2 users: 14 requests in 233 s, 0 failed
+   work: prompts 450 .. 5557 tokens (median 3056), new tokens 13148, answers 38 .. 2044, 8504 tokens; code 1, prose 10, edit 3; 8 follow-up turns
+   RESULT Muse, L40S + 4, 30 tok/s kept | level 3 | users 2 | prompt 56 tok/s | answers 36.5 tok/s (while requests were waiting 49.5) | 3.61 requests/min
+   first token: median 3.1 s, 95% 14.1; prompts under 1k new tokens 2.6 / 4.0 (9), longer 7.9 / 14.1; each answer: median 42.0 tok/s, slowest 5% 27.8; pauses between tokens: 99% 0.04 s, longest 2.1
+   per user (wanted: 30 - 50 tok/s): 93% of the answers at 30 tok/s or more, 21% at 50 or more, slowest 27.8; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   busy: reading 9% of the time (0.1 prompts at once, 0.0 waiting), answering 72% (1.1 at once, 0.0 waiting); conversations sent to the SSD 0, back from it 0, missing there 1
+   longest: 5557 tokens of prompt, first token after 1.8 s, 207 tokens of answer at 59.2 tok/s
+== Muse, L40S + 4, 30 tok/s kept, very mixed, 4 users: 14 requests in 151 s, 0 failed
+   work: prompts 662 .. 26851 tokens (median 3505), new tokens 41908, answers 76 .. 1432, 7599 tokens; code 9, prose 0, edit 5; 8 follow-up turns
+   RESULT Muse, L40S + 4, 30 tok/s kept | level 3 | users 4 | prompt 277 tok/s | answers 50.3 tok/s (while requests were waiting 59.9) | 5.56 requests/min
+   first token: median 2.9 s, 95% 14.1; prompts under 1k new tokens 2.4 / 4.8 (9), longer 7.6 / 14.1; each answer: median 33.2 tok/s, slowest 5% 21.5; pauses between tokens: 99% 0.09 s, longest 2.0
+   per user (wanted: 30 - 50 tok/s): 50% of the answers at 30 tok/s or more, 21% at 50 or more, slowest 21.5; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   busy: reading 10% of the time (0.1 prompts at once, 0.0 waiting), answering 85% (1.6 at once, 0.0 waiting); conversations sent to the SSD 0, back from it 0, missing there 0
+   longest: 26851 tokens of prompt, first token after 14.1 s, 88 tokens of answer at 28.1 tok/s
+== Muse, L40S + 4, 30 tok/s kept, very mixed, 8 users: 27 requests in 181 s, 0 failed
+   work: prompts 367 .. 18024 tokens (median 2297), new tokens 42046, answers 59 .. 1884, 13711 tokens; code 11, prose 8, edit 8; 15 follow-up turns
+   RESULT Muse, L40S + 4, 30 tok/s kept | level 3 | users 8 | prompt 232 tok/s | answers 75.7 tok/s (while requests were waiting 82.6) | 8.94 requests/min
+   first token: median 9.5 s, 95% 27.0; prompts under 1k new tokens 7.0 / 25.6 (21), longer 25.8 / 28.8; each answer: median 25.7 tok/s, slowest 5% 18.7; pauses between tokens: 99% 0.12 s, longest 2.2
+   per user (wanted: 30 - 50 tok/s): 11% of the answers at 30 tok/s or more, 4% at 50 or more, slowest 18.4; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   busy: reading 13% of the time (0.2 prompts at once, 0.0 waiting), answering 100% (3.2 at once, 1.3 waiting); conversations sent to the SSD 0, back from it 0, missing there 1
+   longest: 18024 tokens of prompt, first token after 5.2 s, 843 tokens of answer at 32.9 tok/s
+   21:38:57 prompt of 4406 tokens through P: waited 0.00 s, read 1.72, saved 1.13, moved 0.19, waited for D 22.10, loaded 0.27 s, server 0 slot 0
+   21:38:58 prompt of 16700 tokens through P: waited 0.00 s, read 1.86, saved 0.57, moved 0.29, waited for D 21.69, loaded 0.34 s, server 0 slot 3
+   21:39:00 prompt of 2476 tokens through P: waited 0.00 s, read 1.40, saved 0.24, moved 0.18, waited for D 5.69, loaded 0.25 s, server 0 slot 2
+   21:39:07 prompt of 1223 tokens through P: waited 0.00 s, read 1.69, saved 0.14, moved 0.12, waited for D 7.00, loaded 0.17 s, server 0 slot 1
+   21:39:11 prompt of 4107 tokens through P: waited 0.00 s, read 1.49, saved 0.43, moved 0.19, waited for D 10.54, loaded 0.24 s, server 0 slot 0
+   21:39:15 prompt of 3295 tokens through P: waited 0.00 s, read 1.96, saved 0.26, moved 0.19, waited for D 3.92, loaded 0.27 s, server 0 slot 1
+   21:39:17 prompt of 1464 tokens through P: waited 0.00 s, read 0.18, saved 0.17, moved 0.17, waited for D 1.43, loaded 0.18 s, server 0 slot 0
+   21:40:16 D does not hold 5478 of these tokens as expected, through P
+   21:40:18 prompt of 5478 tokens through P: waited 0.00 s, read 0.85, saved 0.31, moved 0.20, waited for D 0.00, loaded 0.33 s, server 0 slot 1
+== done
