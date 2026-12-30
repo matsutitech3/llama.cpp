@@ -2385,6 +2385,7 @@ static void streamk_t(const struct ggml_compute_params * params, struct ggml_ten
     uint8_t * own = cq ? nullptr : rec_scratch((size_t) NT * nb * 64 + 256);
     if (!cq) xr = own;
     static const bool acc4 = !(getenv("GGML_SDOT_KT_ACC") && atoi(getenv("GGML_SDOT_KT_ACC")) == 2);   // 4 accumulators per token for 2 and 3 tokens
+    static const bool acc44 = getenv("GGML_SDOT_KT_ACC44") && atoi(getenv("GGML_SDOT_KT_ACC44")) != 0;   // for 4 tokens too: 16 accumulators, all registers taken
     for (int t = 0; t < NT && !cq; t++) {
         const float * xt = (const float *) ((const char *) src1->data + t * src1->nb[1]);
         uint8_t * rt0 = own + (size_t) t * nb * 64;
@@ -2402,7 +2403,7 @@ static void streamk_t(const struct ggml_compute_params * params, struct ggml_ten
         const int64_t tl = u / nb, bs = u % nb, be = std::min<int64_t>(nb, bs + (u1 - u));
         const int rt = (int) (glo + tl);
         v_f32 acc[NT];
-        if (NT <= 3 && acc4 && g64) kern_kt<SDOT_PFD, 2, NT, NT <= 3 ? 4 : 2>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be, acc);
+        if ((NT <= 3 || (NT == 4 && acc44)) && acc4 && g64) kern_kt<SDOT_PFD, 2, NT, NT <= 4 ? 4 : 2>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be, acc);
         else if (q8)  kern_kt<SDOT_PFD, 1, NT>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be, acc);
         else if (g64) kern_kt<SDOT_PFD, 2, NT>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be, acc);
         else          kern_kt<SDOT_PFD, 0, NT>(wq, ws, rt, xr, (int) nb, (int) bs, (int) be, acc);
