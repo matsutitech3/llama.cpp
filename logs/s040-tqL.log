@@ -1,0 +1,123 @@
+== node fx27.cloud.r-ccs.riken.jp part tqL commit ece5dbdca tqL: profile of 1 - 8 answers at once
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx27-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_09:20:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1142828 s ago)
+== stage: untimed load took 44 s
+   hosts fx27,fx28,fx29,fx30
+== Muse, 1 node(s), 1 sequences
+|    PP |     TG |    B |   N_KV |   T_PP s | S_PP t/s |   T_TG s | S_TG t/s |      T s |    S t/s |
+|  2048 |    128 |    1 |   2176 |    8.000 |   256.00 |    3.767 |    33.98 |   11.766 |   184.93 |
+=== GGML_OP_PROF (thread 0): compute 2951.4 ms, barrier-wait 309.1 ms ===
+=== per decode graph: wall in ggml_graph_compute 29075 us, host gap between graphs 290 us (120 graphs) ===
+=== per decode graph wall: min 28876  p50 29042  p90 29265  max 30361 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+MUL_MAT[q4_g64 K=6656 M=19968 T=1,tg]                                             1138.0      48.9    6240     190.2   1.40     393
+MUL_MAT[q4_g64 K=19968 M=6656 T=1,tg]                                              578.9      28.0    6240      97.3   2.73     769
+MUL_MAT[q4_g64 K=6656 M=4096 T=1,tg]                                               285.0      28.6   12480      25.1   2.17     610
+MUL_MAT[q4_g64 K=4096 M=6656 T=1,tg]                                               164.2     103.5    6240      42.9   1.27     357
+MUL_MAT[q4_g64 K=6656 M=202048 T=1,tg]                                             105.8       3.0     120     906.8   2.97     834
+RMS_NORM[f32 ne=6656x1x1x1,tg]                                                      74.8      23.7   12960       7.6   0.00       7
+MUL_MAT[q4_g64 K=6656 M=256 T=1,tg]                                                 61.1      16.2   12480       6.2   0.55     155
+MUL[f32 ne=4096x1x1x1,tg]                                                           16.2       5.7    6240       3.5   0.00      14
+SCALE[f32,tg]                                                                       14.5       0.7     360      42.2   0.00      38
+UNARY.SIGMOID[ne=4096x1x1x1,tg]                                                      7.2       6.1    6240       2.1   0.00      15
+GET_ROWS[q4_K ne=6656x1x1x1,tg]                                                      1.8       0.1     120      15.7   0.00       0
+UNARY.TANH[ne=202048x1x1x1,tg]                                                       1.5       0.3     120      14.8   0.00     109
+ADD[f32 ne=6656x1x1x1,tg]                                                            1.1       0.2     240       5.4   0.00      15
+GET_ROWS[f32 ne=6656x1x1x1,tg]                                                       0.8       0.2     240       4.2   0.00       6
+GET_ROWS[f32 ne=4096x1x1x1,tg]                                                       0.5       0.0     120       4.8   0.00       3
+--- roofline (all calls in this dump; ideal = max(bytes/917 GB/s, ops/24.55 TOPS)) ---
+category                        ms     calls        GB  ideal_ms    eff%
+== Muse, 1 node(s), 2 sequences
+|    PP |     TG |    B |   N_KV |   T_PP s | S_PP t/s |   T_TG s | S_TG t/s |      T s |    S t/s |
+|  2048 |    128 |    2 |   4352 |   16.112 |   254.22 |    6.502 |    39.37 |   22.614 |   192.45 |
+=== GGML_OP_PROF (thread 0): compute 5198.7 ms, barrier-wait 508.0 ms ===
+=== per decode graph: wall in ggml_graph_compute 50221 us, host gap between graphs 517 us (120 graphs) ===
+=== per decode graph wall: min 49963  p50 50180  p90 50482  max 51302 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+--- roofline (all calls in this dump; ideal = max(bytes/917 GB/s, ops/24.55 TOPS)) ---
+== Muse, 1 node(s), 3 sequences
+|    PP |     TG |    B |   N_KV |   T_PP s | S_PP t/s |   T_TG s | S_TG t/s |      T s |    S t/s |
+|  2048 |    128 |    3 |   6528 |   24.203 |   253.85 |    7.902 |    48.60 |   32.105 |   203.33 |
+=== GGML_OP_PROF (thread 0): compute 6472.9 ms, barrier-wait 470.8 ms ===
+=== per decode graph: wall in ggml_graph_compute 60692 us, host gap between graphs 998 us (120 graphs) ===
+=== per decode graph wall: min 60306  p50 60664  p90 61058  max 61477 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+== Muse, 1 node(s), 4 sequences
+|    PP |     TG |    B |   N_KV |   T_PP s | S_PP t/s |   T_TG s | S_TG t/s |      T s |    S t/s |
+|  2048 |    128 |    4 |   8704 |   32.362 |   253.13 |    8.846 |    57.88 |   41.208 |   211.22 |
+=== GGML_OP_PROF (thread 0): compute 11231.3 ms, barrier-wait 708.8 ms ===
+=== per decode graph: wall in ggml_graph_compute 134166 us, host gap between graphs 1425 us (120 graphs) ===
+=== per decode graph wall: min 67425  p50 67921  p90 68231  max 4224681 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+== Muse, 1 node(s), 8 sequences
+|    PP |     TG |    B |   N_KV |   T_PP s | S_PP t/s |   T_TG s | S_TG t/s |      T s |    S t/s |
+|  2048 |    128 |    8 |  17408 |   65.409 |   250.48 |   12.698 |    80.64 |   78.107 |   222.87 |
+=== GGML_OP_PROF (thread 0): compute 45145.1 ms, barrier-wait 2120.6 ms ===
+=== per decode graph: wall in ggml_graph_compute 428577 us, host gap between graphs 5630 us (120 graphs) ===
+=== per decode graph wall: min 95305  p50 96128  p90 101152  max 4316596 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+== Muse, 4 node(s), 1 sequences
+|    PP |     TG |    B |   N_KV |   T_PP s | S_PP t/s |   T_TG s | S_TG t/s |      T s |    S t/s |
+|  2048 |    128 |    1 |   2176 |    3.748 |   546.45 |    2.068 |    61.90 |    5.816 |   374.15 |
+=== GGML_OP_PROF (thread 0): compute 1495.1 ms, barrier-wait 176.1 ms ===
+=== per decode graph: wall in ggml_graph_compute 15814 us, host gap between graphs 276 us (120 graphs) ===
+=== per decode graph wall: min 15321  p50 15731  p90 16149  max 20438 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+MUL_MAT[q4_g64 K=6656 M=4992 T=1,tg]                                               328.1      24.5    6240      56.5   1.18     331
+MAP_CUSTOM1[f32,tg]                                                                334.2      12.2   12480      27.8   0.00       2
+MUL_MAT[q4_g64 K=4992 M=6656 T=1,tg]                                               168.5      14.4    6240      29.3   2.27     638
+MUL_MAT[q4_g64 K=6656 M=1024 T=1,tg]                                               106.4      16.5   12480       9.9   1.38     389
+RMS_NORM[f32 ne=6656x1x1x1,tg]                                                      88.8      22.7   12960       8.6   0.00       6
+MUL_MAT[q4_g64 K=1024 M=6656 T=1,tg]                                                78.9      18.7    6240      15.6   0.87     245
+MUL_MAT[q4_g64 K=6656 M=128 T=1,tg]                                                 57.1      16.1   12480       5.9   0.29      82
+MUL_MAT[q4_g64 K=6656 M=50560 T=1,tg]                                               27.3       0.6     120     232.8   2.89     813
+MUL[f32 ne=1024x1x1x1,tg]                                                           11.0       5.5    6240       2.6   0.00       5
+UNARY.SIGMOID[ne=1024x1x1x1,tg]                                                      7.0       7.4    6240       2.3   0.00       4
+ROPE[f32,tg]                                                                         8.0       3.8    4680       2.5   0.00       0
+CUSTOM[f32,tg]                                                                       9.4       0.0     120      78.5   0.00      13
+RMS_NORM[f32 ne=128x1x1x1,tg]                                                        2.5       5.1    6240       1.2   0.00       1
+SCALE[f32,tg]                                                                        4.5       0.3     360      13.3   0.00      30
+GET_ROWS[q4_K ne=6656x1x1x1,tg]                                                      1.7       0.1     120      15.6   0.00       0
+ADD[f32 ne=6656x1x1x1,tg]                                                            1.1       0.2     240       5.5   0.00      15
+GET_ROWS[f32 ne=6656x1x1x1,tg]                                                       0.8       0.2     240       4.1   0.00       6
+UNARY.TANH[ne=50560x1x1x1,tg]                                                        0.6       0.2     120       6.6   0.00      61
+== Muse, 4 node(s), 2 sequences
+|    PP |     TG |    B |   N_KV |   T_PP s | S_PP t/s |   T_TG s | S_TG t/s |      T s |    S t/s |
+|  2048 |    128 |    2 |   4352 |    7.490 |   546.87 |    3.387 |    75.59 |   10.877 |   400.12 |
+=== GGML_OP_PROF (thread 0): compute 2630.5 ms, barrier-wait 191.1 ms ===
+=== per decode graph: wall in ggml_graph_compute 25834 us, host gap between graphs 550 us (120 graphs) ===
+=== per decode graph wall: min 25396  p50 25750  p90 26161  max 30546 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+ROPE[f32,tg]                                                                         9.0       3.8    4680       2.7   0.00       1
+RMS_NORM[f32 ne=128x1x2x1,tg]                                                        2.6       4.8    6240       1.2   0.00       2
+== Muse, 4 node(s), 3 sequences
+|    PP |     TG |    B |   N_KV |   T_PP s | S_PP t/s |   T_TG s | S_TG t/s |      T s |    S t/s |
+|  2048 |    128 |    3 |   6528 |   11.228 |   547.19 |    4.280 |    89.72 |   15.508 |   420.94 |
+=== GGML_OP_PROF (thread 0): compute 3420.4 ms, barrier-wait 186.4 ms ===
+=== per decode graph: wall in ggml_graph_compute 32419 us, host gap between graphs 909 us (120 graphs) ===
+=== per decode graph wall: min 31561  p50 32371  p90 32914  max 37267 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+ROPE[f32,tg]                                                                         8.3       3.2    4680       2.5   0.00       1
+RMS_NORM[f32 ne=128x1x3x1,tg]                                                        2.6       5.0    6240       1.2   0.00       3
+== Muse, 4 node(s), 4 sequences
+|    PP |     TG |    B |   N_KV |   T_PP s | S_PP t/s |   T_TG s | S_TG t/s |      T s |    S t/s |
+|  2048 |    128 |    4 |   8704 |   14.960 |   547.58 |    5.200 |    98.46 |   20.160 |   431.74 |
+=== GGML_OP_PROF (thread 0): compute 5769.6 ms, barrier-wait 461.7 ms ===
+=== per decode graph: wall in ggml_graph_compute 69383 us, host gap between graphs 1492 us (120 graphs) ===
+=== per decode graph wall: min 38008  p50 39391  p90 40298  max 1885897 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+== Muse, 4 node(s), 8 sequences
+|    PP |     TG |    B |   N_KV |   T_PP s | S_PP t/s |   T_TG s | S_TG t/s |      T s |    S t/s |
+|  2048 |    128 |    8 |  17408 |   30.095 |   544.40 |    7.671 |   133.49 |   37.767 |   460.94 |
+=== GGML_OP_PROF (thread 0): compute 21205.5 ms, barrier-wait 1452.5 ms ===
+=== per decode graph: wall in ggml_graph_compute 206536 us, host gap between graphs 5568 us (120 graphs) ===
+=== per decode graph wall: min 56058  p50 56679  p90 61136  max 1914092 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+##### build log tail (565454)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+ece5dbdca tqL: profile of 1 - 8 answers at once
+== build done
