@@ -1,0 +1,21 @@
+== node fx05.cloud.r-ccs.riken.jp part tqJ commit 101ac0405 LLAMA_STATE_TP for Inkling 2 (heads and convolution channels of each n
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 277G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-20_12:19:09 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-c14c8-770a8b080-6b27491e-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1355387 s ago)
+== stage: untimed load took 44 s
+   hosts fx05,fx06,fx07,fx08
+   TP Inkling, 4 nodes, 240000 tokens:  tg128 @ d240000 32.83 ; tg128 @ d240000 32.83 ; tg128 @ d240000 32.83 ; tg128 @ d240000 32.83 
+0: XG_SUM node 0: 6192 sums of one token; us each: send 8.01, wait mean 21.09 p50 11.33 p90 47.70 p99 136.79 max 2542, add 3.93
+1: XG_SUM node 1: 6192 sums of one token; us each: send 6.65, wait mean 30.37 p50 16.43 p90 61.19 p99 150.35 max 7417, add 2.79
+2: XG_SUM node 2: 6192 sums of one token; us each: send 7.61, wait mean 20.17 p50 10.87 p90 45.54 p99 136.88 max 6856, add 4.24
+3: XG_SUM node 3: 6192 sums of one token; us each: send 8.18, wait mean 19.17 p50 10.50 p90 47.80 p99 133.27 max 2240, add 4.46
+##### build log tail (565185)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+101ac0405 LLAMA_STATE_TP for Inkling 2 (heads and convolution channels of each node); gpZ / pgZ
+== build done
