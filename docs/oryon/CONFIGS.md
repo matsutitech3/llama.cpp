@@ -46,7 +46,16 @@ The 32 GB row was measured on the 48 GB laptop with the extra memory taken away,
 
 ## Smaller files for 32 and 24 GB
 
-Unsloth's 2-bit and 3-bit files of the same model keep 14 to 17 GB in memory instead of 20.5. Download both parts of one build from `unsloth/Qwen4-35B-A3B-GGUF` into one folder and pass the first part: `oryon-setup.ps1 -Model D:\models\Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf`. The setup reads its size and picks the context.
+Unsloth's 2-bit and 3-bit builds of the same model keep 14 to 17 GB in memory instead of 20.5. `oryon-tune-model.ps1` downloads one and converts its attention and shared-expert layers to q4_K, which makes it faster on this runtime:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1
+powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build IQ3_XXS      # 32 GB; or -Build Q2_K_XL. 29 GB download, 2 minutes to convert
+powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -Model <the file it names>   # picks the context for this file and your RAM
+powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1
+```
+
+The original files also run: pass the first of the two parts to `oryon-setup.ps1 -Model`. That is the way for IQ2_S, which has no recipe yet.
 
 | Total context (shared by all chats) | 32 GB, Q2_K_XL (16.2 GB) | 32 GB, IQ3_XXS (17.3 GB) | 24 GB, IQ2_S (14.0 GB) | 24 GB, Q2_K_XL |
 |---|---|---|---|---|
@@ -56,7 +65,7 @@ Unsloth's 2-bit and 3-bit files of the same model keep 14 to 17 GB in memory ins
 | 128K: 2 x 64K or 4 x 32K | **fits** | **tight** | no | no |
 | 256K | tight | no | no | no |
 
-Bold = run on the 48 GB laptop with memory held back (about 24.5 GiB free for "32 GB", 17 GiB for "24 GB"); the rest is computed from 1.8 GiB per 64K of context. No real 32 or 24 GB machine was tested. The test files were built here with the tensor types of Unsloth's files. With 16 GB none of them fits.
+Bold = run on the 48 GB laptop with memory held back (about 24.5 GiB free for "32 GB", 17 GiB for "24 GB"); the rest is computed from 1.8 GiB per 64K of context. No real 32 or 24 GB machine was tested. These memory tests used files built here with the tensor types of Unsloth's builds; the tuned files need 0.35 GB less. With 16 GB none of them fits.
 
 ## What the scripts decide for you
 

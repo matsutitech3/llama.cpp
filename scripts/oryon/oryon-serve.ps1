@@ -15,13 +15,17 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'oryon-lib.ps1')
-if ($Stop) { Get-Process llama-server -ErrorAction SilentlyContinue | Stop-Process -Force; Write-Host 'Stopped llama-server.'; return }
 $cfg = Read-OryonConfig
 if (-not $cfg) { throw 'No oryon.json: run oryon-setup.ps1 first.' }
+# only the server of this installation counts; llama-servers of other programs are left alone
+function Get-Own { @(Get-Process llama-server -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $cfg.bin 'llama-server.exe') }) }
+$flag = Join-Path $env:TEMP 'oryon-serve.stop'   # tells the launcher window not to restart the server
+if ($Stop) { $o = Get-Own; if ($o.Count) { $null = New-Item -ItemType File -Force $flag }; $o | Stop-Process -Force; Write-Host "Stopped $($o.Count) llama-server."; return }
 $exe = Join-Path $cfg.bin 'llama-server.exe'; if (-not (Test-Path $exe)) { throw "Missing $exe" }
-$mf = $(if ($Model) { $Model } else { $cfg.model }); if (-not $mf -or -not (Test-Path $mf)) { throw "Model file not found ($mf). Run oryon-make-model.ps1 or oryon-setup.ps1 -Model <path>." }
+$mf = $(if ($Model) { $Model } else { $cfg.model }); if (-not $mf -or -not (Test-Path $mf)) { throw "Model file not found ($mf). Run oryon-make-model.ps1 or oryon-tune-model.ps1, or oryon-setup.ps1 -Model <path>." }
 if ($Port -le 0) { $Port = [int]$cfg.port }; if ($Ctx -le 0) { $Ctx = [int]$cfg.ctx }; if ($Slots -le 0) { $Slots = [int]$cfg.slots }; if ($CacheRamMiB -lt 0) { $CacheRamMiB = [int]$cfg.cache_ram_mib }
-if (-not $DryRun -and @(Get-Process llama-server -ErrorAction SilentlyContinue).Count -gt 0) { throw 'A llama-server is already running (oryon-serve.ps1 -Stop).' }
+if (-not $DryRun -and (Get-Own).Count -gt 0) { throw 'The server is already running (oryon-serve.ps1 -Stop).' }
+if (-not $DryRun -and (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)) { throw "Port $Port is used by another program: choose another one with -Port." }
 try { $b = Get-CimInstance Win32_Battery -ErrorAction Stop | Select-Object -First 1; if ($b -and $b.BatteryStatus -eq 1) { Write-Warning 'On battery: decode and prefill are much slower. Plug in AC.' } } catch { }
 
 $free = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
@@ -39,11 +43,11 @@ if ($Code) {   # drafts pause by themselves when they do not pay; the drafter pr
 $a += @('--temp', '1.0', '--top-p', '0.95', '--top-k', '20', '--min-p', '0.01', '--presence-penalty', '1.5')
 $a += @('--chat-template-kwargs', $(if ($NoThink) { Get-JsonArg '{"reasoning_effort":"off","enable_thinking":false}' } else { Get-JsonArg ('{"reasoning_effort":"' + $Effort + '"}') }))
 $a += $Extra
-Write-Host ("Qwen4-35B-A3B iq4nl-d4 hybrid$(if ($Code) { ' + MTP drafts' }) | ctx {0} | {1} slots | decode {2} threads mask {3} | prompt cache {4} MiB | http://127.0.0.1:{5}" -f $Ctx, $Slots, $cfg.threads, $cfg.decode_mask, $CacheRamMiB, $Port)
+Write-Host ("$(Split-Path $mf -Leaf) | hybrid$(if ($Code) { ' + MTP drafts' }) | ctx {0} | {1} slots | decode {2} threads mask {3} | prompt cache {4} MiB | http://127.0.0.1:{5}" -f $Ctx, $Slots, $cfg.threads, $cfg.decode_mask, $CacheRamMiB, $Port)
 
 $argl = ($a | ForEach-Object { if ($_ -match '[\s"]') { '"' + ((($_ -replace '\\"', '"') -replace '"', '\"')) + '"' } else { $_ } }) -join ' '
 if ($DryRun) { Write-Host "DRY RUN (GGML_OPENCL_HYBRID=1): $exe $argl"; return }
-$quick = 0
+$quick = 0; Remove-Item $flag -ErrorAction SilentlyContinue
 while ($true) {
   $t0 = Get-Date
   $p = Start-Process -FilePath $exe -ArgumentList $argl -NoNewWindow -PassThru
@@ -59,6 +63,7 @@ while ($true) {
     $p.WaitForExit()
   } finally { if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
   $code = $p.ExitCode
+  if (Test-Path $flag) { Remove-Item $flag -ErrorAction SilentlyContinue; return }
   if ($NoRestart -or $code -eq 0 -or $code -eq -1073741510) { return }
   $res = $(if ($env:GGML_HYBRID_RESERVE_MB) { [int]$env:GGML_HYBRID_RESERVE_MB } else { 1024 })
   if ((-not $up -or $code -eq -1073740791) -and $res -lt 4096) {   # failed while loading, or aborted: leave the GPU driver more room for the context and work buffers, so more weights go to plain memory

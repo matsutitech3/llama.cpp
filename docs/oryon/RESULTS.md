@@ -51,9 +51,29 @@ Measured on the 48 GB laptop on 29 December 2026 with a helper program holding m
 
 At 24-25 GB free the driver sometimes refuses and sometimes does not. Below about 23 GB a start or a request can still abort (2 of 8 runs); `oryon-serve.ps1` then restarts the server and keeps more GPU memory free.
 
-## Low-bit files (IQ2_S, Q2_K_XL, IQ3_XXS)
+## Low-bit files (Q2_K_XL, IQ3_XXS, IQ2_S)
 
-30 December 2026, 48 GB laptop, hybrid mode, `llama-bench` read 2048 / write 64, two repetitions, files built here with the per-tensor types of Unsloth's UD files (tok/s):
+30 December 2026, 48 GB laptop, hybrid mode, Unsloth's Dynamic v3.5 files, `llama-bench` read 2048 / write 128, mean of two rounds run in turn (tok/s):
+
+| File | Context | Original, read / write | After `oryon-tune-model.ps1`, read / write |
+|---|---|---|---|
+| Q2_K_XL | 0 | 259 / 33 | 334 / 38 |
+| Q2_K_XL | 16K | 245 / 26 | 303 / 33 |
+| IQ3_XXS | 0 | 247 / 31 | 292 / 35 |
+| IQ3_XXS | 16K | 223 / 29 | 268 / 31 |
+
+Compare rows, not days: the laptop's GPU speed drifted during the day (the tuned Q2_K_XL read at 422 an hour earlier, the original at 389 that morning). One Q2_K_XL write round at 16K was disturbed (21 against 32 tok/s).
+
+Quality on a 32K-token text, against our 4-bit file (iq4nl-d4, perplexity 1.675):
+
+| File | Perplexity | Mean KLD | Same first choice |
+|---|---|---|---|
+| Q2_K_XL original / tuned | 1.658 / 1.673 | 0.047 / 0.056 | 95.0% / 94.6% |
+| IQ3_XXS original / tuned | 1.659 / 1.679 | 0.045 / 0.052 | 95.2% / 94.8% |
+
+The conversion costs about 1% in perplexity. The KLD is measured against our 4-bit file, not the full model, and the text is short. The converted layers are where the time went: the experts take as long as in the 4-bit file, but Unsloth keeps the shared layers at 5 to 8 bits. Before the GPU could read these types, an older low-bit file read at 95 tok/s in hybrid mode; with it, 177.
+
+By context length, files built here with the tensor types of Unsloth's builds (read / write, not tuned; the real files read faster):
 
 | Context | IQ2_S | Q2_K_XL | IQ3_XXS |
 |---|---|---|---|
@@ -62,8 +82,6 @@ At 24-25 GB free the driver sometimes refuses and sometimes does not. Below abou
 | 16K | 302 / 34 | 269 / 28 | 238 / 30 |
 | 32K | 308 / 30 | 253 / 30 | 255 / 28 |
 | 64K | 272 / 24 | 238 / 28 | 234 / 29 |
-
-The spread between repetitions was up to 26% for reading (IQ3_XXS) and 30% for writing (IQ2_S at 64K). Before the GPU could read these types, an older low-bit file read at 95 tok/s in hybrid mode; with it, 177. The CPU unpacks 3-bit codebook weights 2-3 times slower than IQ4_NL, so writing is slower than with the 4-bit file. Q2_K_XL against our 4-bit model: mean KLD 0.0544 in hybrid mode and 0.0537 GPU only, same first choice 94.7%.
 
 Chats at once, each sending a long prompt at the same moment, memory held back:
 
