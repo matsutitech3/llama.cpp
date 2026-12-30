@@ -1,0 +1,26 @@
+== node fx04.cloud.r-ccs.riken.jp part tqR commit ef03edc24 Several users in one pass: attention of each over its own keys, Inklin
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 381G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_13:31:47 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1471013 s ago)
+== stage: untimed load took 43 s
+   hosts fx04,fx05,fx06,fx07
+== 4 nodes, each over its own keys
+|  8192 |    128 |    1 |   8320 |   16.087 |   509.22 |    2.063 |    62.06 |   18.150 |   458.41 |
+|  8192 |    128 |    2 |  16640 |   34.426 |   475.93 |    2.805 |    91.26 |   37.231 |   446.94 |
+|  8192 |    128 |    4 |  33280 |   66.259 |   494.55 |    4.276 |   119.73 |   70.535 |   471.82 |
+| 32768 |    128 |    2 |  65792 |  170.732 |   383.85 |    3.045 |    84.07 |  173.777 |   378.60 |
+== 4 nodes, over all keys
+|  8192 |    128 |    1 |   8320 |   16.089 |   509.15 |    2.068 |    61.88 |   18.158 |   458.20 |
+|  8192 |    128 |    2 |  16640 |   32.358 |   506.34 |    2.944 |    86.96 |   35.302 |   471.36 |
+|  8192 |    128 |    4 |  33280 |   66.327 |   494.04 |    4.740 |   108.02 |   71.066 |   468.29 |
+| 32768 |    128 |    2 |  65792 |  170.575 |   384.21 |    3.499 |    73.17 |  174.074 |   377.96 |
+== 4 nodes, 100k each
+##### build log tail (565562)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+ef03edc24 Several users in one pass: attention of each over its own keys, Inkling's small ops merged for up to 8 users, decode units for 4 - 8 queries, 16 accumulators for 4 tokens; tqR, tqS
+== build done
