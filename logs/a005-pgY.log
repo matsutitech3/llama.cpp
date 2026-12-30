@@ -1,0 +1,15 @@
+== node fx07.cloud.r-ccs.riken.jp part pgY commit 101ac0405 LLAMA_STATE_TP for Inkling 2 (heads and convolution channels of each n
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx07-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_00:55:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1422843 s ago)
+== stage: untimed load took 44 s
+   waiting for the GPU's side
+   /tmp/satoshi.matsuoka/tp-565271/m-tp0of4.gguf: 5.27 GB
+   /tmp/satoshi.matsuoka/tp-565271/m-tp1of4.gguf: 4.51 GB
+   /tmp/satoshi.matsuoka/tp-565271/m-tp2of4.gguf: 4.51 GB
+   /tmp/satoshi.matsuoka/tp-565271/m-tp3of4.gguf: 4.51 GB
+   none: ready after 78 s
+   drafts: ready after 753 s
+== done

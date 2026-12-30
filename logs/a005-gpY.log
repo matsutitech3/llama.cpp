@@ -1,0 +1,54 @@
+== node ai-l40s-01.cloud.r-ccs.riken.jp part gpY commit 101ac0405 LLAMA_STATE_TP for Inkling 2 (heads and convolution channels of each node); gpZ / pgZ
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+   state-send: built, verbs headers: -DPIPE_RDMA
+   GPU memory with the server up: 21079 MiB
+== answers by a tensor-parallel group of 4 nodes, drafts: none
+   L40S + 4, none long prompt              first token    1.93 s, D read     1 tokens, decode   61.7 tok/s, answer 1ee0c78e
+   L40S + 4, none second turn              first token    0.82 s, D read   211 tokens, decode   61.3 tok/s, answer 8770e9ce
+   L40S + 4, none short prompt             first token    0.51 s, D read   188 tokens, decode   64.6 tok/s, answer b8b210d2
+   L40S + 4, none long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   L40S + 4, none the other user meanwhile: 58.0 tok/s, longest pause 0.11 s
+   L40S + 4, none long prompt              first token    7.97 s, D read     1 tokens, decode   59.6 tok/s, answer 4b05d963
+   L40S + 4, none second turn              first token    1.25 s, D read   211 tokens, decode   59.7 tok/s, answer 92054594
+   L40S + 4, none short prompt             first token    0.55 s, D read   188 tokens, decode   64.3 tok/s, answer b8b210d2
+   L40S + 4, none long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   L40S + 4, none the other user meanwhile: 58.0 tok/s, longest pause 0.11 s
+   L40S + 4, none long prompt              first token   19.41 s, D read     1 tokens, decode   57.2 tok/s, answer 3b1152df
+   L40S + 4, none second turn              first token    1.98 s, D read   211 tokens, decode   56.6 tok/s, answer 4e341a01
+   L40S + 4, none short prompt             first token    0.66 s, D read   188 tokens, decode   64.6 tok/s, answer b8b210d2
+   L40S + 4, none long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   L40S + 4, none the other user meanwhile: 57.8 tok/s, longest pause 0.11 s
+   4 nodes, none long prompt              first token    6.01 s, D read  3046 tokens, decode   61.4 tok/s, answer 1ee0c78e
+   4 nodes, none second turn              first token    0.70 s, D read   211 tokens, decode   61.7 tok/s, answer 848ae70b
+   4 nodes, none short prompt             first token    0.50 s, D read   188 tokens, decode   64.8 tok/s, answer b8b210d2
+   4 nodes, none long prompt, 2 users     first token    0.00 s, D read  2365 tokens, decode    0.0 tok/s, answer d41d8cd9
+   4 nodes, none the other user meanwhile: 58.5 tok/s, longest pause 0.11 s
+   12:10:40 prompt of 3046 tokens through P: waited 0.00 s, read 1.11, saved 0.33, moved 0.18, waited for D 0.00, loaded 0.08 s, server 0 slot 0
+   12:13:09 prompt of 2365 tokens through P: waited 0.00 s, read 0.86, saved 0.29, moved 0.23, waited for D 135.09, loaded 0.07 s, server 0 slot 0
+   12:13:17 prompt of 18685 tokens through P: waited 0.00 s, read 6.17, saved 0.73, moved 0.36, waited for D 0.00, loaded 0.20 s, server 0 slot 0
+   12:15:47 prompt of 17434 tokens through P: waited 0.00 s, read 5.79, saved 0.72, moved 0.42, waited for D 129.52, loaded 0.19 s, server 0 slot 0
+   12:16:06 prompt of 46807 tokens through P: waited 0.00 s, read 16.14, saved 1.43, moved 0.53, waited for D 0.00, loaded 0.41 s, server 0 slot 0
+   12:18:38 prompt of 46748 tokens through P: waited 0.00 s, read 16.26, saved 1.43, moved 0.64, waited for D 118.08, loaded 0.39 s, server 0 slot 0
+== answers by a tensor-parallel group of 4 nodes, drafts: drafts
+   L40S + 4, drafts long prompt              first token    2.02 s, D read     1 tokens, decode   52.2 tok/s, answer 1ee0c78e
+   L40S + 4, drafts second turn              first token    0.78 s, D read   211 tokens, decode   70.8 tok/s, answer 4a059743
+   L40S + 4, drafts short prompt             first token    0.53 s, D read   188 tokens, decode   67.5 tok/s, answer b8b210d2
+   L40S + 4, drafts long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   L40S + 4, drafts the other user meanwhile: 51.4 tok/s, longest pause 0.12 s
+   L40S + 4, drafts long prompt              first token    8.05 s, D read     1 tokens, decode   48.5 tok/s, answer fd771a70
+   L40S + 4, drafts second turn              first token    1.22 s, D read   211 tokens, decode   61.0 tok/s, answer b17304eb
+   L40S + 4, drafts short prompt             first token    0.58 s, D read   188 tokens, decode   62.7 tok/s, answer b8b210d2
+   L40S + 4, drafts long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   L40S + 4, drafts the other user meanwhile: 50.7 tok/s, longest pause 0.41 s
+   L40S + 4, drafts long prompt              first token   19.64 s, D read     1 tokens, decode   52.5 tok/s, answer c05c6597
+   L40S + 4, drafts second turn              first token    1.99 s, D read   211 tokens, decode   49.1 tok/s, answer a423ae16
+   L40S + 4, drafts short prompt             first token    0.66 s, D read   188 tokens, decode   59.6 tok/s, answer b8b210d2
+   L40S + 4, drafts long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   L40S + 4, drafts the other user meanwhile: 51.9 tok/s, longest pause 0.20 s
+   12:21:54 prompt of 3046 tokens through P: waited 0.00 s, read 1.08, saved 0.33, moved 0.29, waited for D 0.00, loaded 0.08 s, server 0 slot 0
+   12:24:40 prompt of 2365 tokens through P: waited 0.00 s, read 0.85, saved 0.30, moved 0.34, waited for D 152.45, loaded 0.08 s, server 0 slot 0
+   12:24:48 prompt of 18685 tokens through P: waited 0.00 s, read 6.16, saved 0.72, moved 0.46, waited for D 0.00, loaded 0.20 s, server 0 slot 0
+   12:27:39 prompt of 17434 tokens through P: waited 0.00 s, read 5.78, saved 0.70, moved 0.61, waited for D 148.89, loaded 0.19 s, server 0 slot 0
+   12:27:58 prompt of 46807 tokens through P: waited 0.00 s, read 16.13, saved 1.41, moved 0.74, waited for D 0.00, loaded 0.41 s, server 0 slot 0
+   12:30:47 prompt of 46748 tokens through P: waited 0.00 s, read 16.22, saved 1.42, moved 0.88, waited for D 133.61, loaded 0.40 s, server 0 slot 0
+== done
