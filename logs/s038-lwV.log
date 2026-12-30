@@ -1,0 +1,24 @@
+== node fx08.cloud.r-ccs.riken.jp part lwV commit 96bfc1a9b Tensor parallelism: sums of prompts with 16-bit floats and timers; tqK
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx08-root xfs, free 330G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_23:42:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_20:54:34 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1503731 s ago)
+== stage: untimed load took 47 s
+   /tmp/satoshi.matsuoka/tp-565106/m-tp0of4.gguf: 5.27 GB
+   /tmp/satoshi.matsuoka/tp-565106/m-tp1of4.gguf: 4.51 GB
+   /tmp/satoshi.matsuoka/tp-565106/m-tp2of4.gguf: 4.51 GB
+   /tmp/satoshi.matsuoka/tp-565106/m-tp3of4.gguf: 4.51 GB
+   Muse, tensor parallel, 4 nodes, window 249088, GB left 16.86 17.04 17.11 17.87
+   WIN Muse, tensor parallel, 4 nodes code  depth   8192:   8192 tokens read at  502.9 tok/s, first token after    16.3 s | decode  62.12 tok/s
+   WIN Muse, tensor parallel, 4 nodes prose depth   8587:    196 tokens read at  374.4 tok/s, first token after     0.5 s | decode  61.48 tok/s
+   WIN Muse, tensor parallel, 4 nodes code  depth  32768:  23982 tokens read at  358.2 tok/s, first token after    67.0 s | decode  59.56 tok/s
+   WIN Muse, tensor parallel, 4 nodes prose depth  33163:    196 tokens read at  248.8 tok/s, first token after     0.8 s | decode  59.63 tok/s
+   WIN Muse, tensor parallel, 4 nodes code  depth  65536:  32174 tokens read at  239.4 tok/s, first token after   134.4 s | decode  56.20 tok/s
+   WIN Muse, tensor parallel, 4 nodes prose depth  65931:    196 tokens read at  178.2 tok/s, first token after     1.1 s | decode  56.12 tok/s
+   WIN Muse, tensor parallel, 4 nodes code  depth 131072:  64942 tokens read at  155.1 tok/s, first token after   418.7 s | decode  50.93 tok/s
+   WIN Muse, tensor parallel, 4 nodes prose depth 131467:    196 tokens read at  113.7 tok/s, first token after     1.7 s | decode  50.88 tok/s
+   WIN Muse, tensor parallel, 4 nodes code  depth 240000: 108334 tokens read at   94.8 tok/s, first token after  1142.6 s | decode  44.05 tok/s
+   WIN Muse, tensor parallel, 4 nodes prose depth 240395:    196 tokens read at   70.7 tok/s, first token after     2.8 s | decode  43.96 tok/s
+   GB left 16.33 16.40 16.80 17.15
+== done
