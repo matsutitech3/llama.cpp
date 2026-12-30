@@ -50,3 +50,8 @@ a007, load test of Muse (L40S + 4 nodes, 4 windows of 249088, 11 GB left on each
 - very mixed, users 1 / 2 / 4 / 8: each answer (median) 61 / 36 / 22 / 21 tok/s, answers of 30 tok/s or more 100 / 100 / 29 / 7%, first token (median) 2.4 / 2.7 / 3.2 / 20.9 s; the card reads 3 - 10% of the time.
 a008, the same for Inkling with 2 windows (4 GB left): 230966 tokens: first token 246 s, second turn 9 s, 32.3 tok/s; users 1 / 2 / 4: 41 / 24 / 23 tok/s, 100 / 7 / 14% at 30 or more.
 Two answers at once take 1.7 times as long a pass as one: the matrix work of 2 - 8 tokens does not share the memory traffic as it should. Queued: s040 (tqL), the profile.
+s040 - s042, why two answers at once took 1.7 times one pass: every thread quantized all rows itself (54 us for 6656 x 4992 with 2 tokens, 28 with one), the matrix with 19968 inputs fell off the
+fast path (limit of T x blocks), the few-token kernel had 2 accumulators per token (a quarter of the pipes for 2 tokens), and the norms ran one row per thread. Now the rows are quantized once per CMG
+(GGML_SDOT_SKT_CQ), 4 accumulators for 2 and 3 tokens (GGML_SDOT_KT_ACC), the norm chain takes up to 8 rows (GGML_NORM_CHAIN_ROWS). Muse, tok/s of all answers, 1 / 2 / 3 / 4 / 8 at once:
+1 node 36.5 / 43.2 / 57.4 / 70.0 / 130 -> 36.6 / 51.9 / 68.9 / 74.3 / 133; 4 nodes 69.0 / 85.7 / 105.5 / 122.8 / 223 -> 69.1 / 110.3 / 140.0 / 145.8 / 226; behind 8k tokens each, 4 nodes: 63 / 87 / - / 103.
+Queued: s043 (Inkling), s044 (the 4th token: packed kernels from 5 on, 16 accumulators).
