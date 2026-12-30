@@ -12,6 +12,8 @@
 # Several answering servers, each on its own: D_URL is a list with commas, in the order of the nodes in P's PD_TO (PD_REMOTE=1). A conversation stays where its context is; a new one goes to the server
 # with the fewest requests. Without PD_REMOTE (P is one server, e.g. on a GPU, and the router runs beside it) D_HOST is a list in the same order. While P has a prompt waiting and a server has nothing to do, that one reads a prompt of less than PD_LONG new tokens (16384) itself.
 # PD_REMOTE=1: P is a pipeline whose stages all send their files themselves (PD_SEND, PD_TO there), so the router can run on a node of its own. GET /pd-stats: how busy P and D are.
+# PD_RUN: the most answers a server writes at once (default: its slots); the others wait for their turn, with their prompts read by P meanwhile. More answers at once are more tokens per second together, but
+# fewer for each: PD_RUN is what keeps every user at the wanted speed.
 import json, os, socketserver, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 addr, P, D, d_host, d_port, DIR = sys.argv[1:7]
@@ -46,11 +48,12 @@ class pool:
     def __init__(p, url):
         j = ask(url + "/props"); p.url, p.cap = url, int(os.environ.get("PD_POOL", 0)) or j["default_generation_settings"]["n_ctx"]
         p.slots = [slot(i) for i in range(j["total_slots"])]; p.cv = threading.Condition(); p.line = []; p.disk = []; p.hits = p.kept = p.missed = p.coming = 0; p.gb = float(os.environ.get("PD_CACHE_GB", 0)) if url in DS else 0
+        p.run = min(len(p.slots), int(os.environ.get("PD_RUN", 0)) or len(p.slots)) if url in DS else len(p.slots)
     def take(p, ids, need, moved=False):   # moved: the state comes from P, so no slot is better than another, but a conversation of others is spared as long as there is a slot without one
         me = object(); need = min(need, p.cap)
         with p.cv:
             p.line.append(me)
-            while p.line[0] is not me or all(s.busy for s in p.slots) or sum(s.need for s in p.slots if s.busy) + need > p.cap: p.cv.wait()
+            while p.line[0] is not me or sum(s.busy for s in p.slots) >= p.run or sum(s.need for s in p.slots if s.busy) + need > p.cap: p.cv.wait()
             free = [s for s in p.slots if not s.busy]
             s = min(free, key=(lambda s: (len(s.ids) > 0, s.used)) if moved else (lambda s: (s.cost(ids), len(s.ids) > 0, s.used)))
             s.busy, s.need = True, need; out = []

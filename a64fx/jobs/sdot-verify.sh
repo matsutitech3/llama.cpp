@@ -3691,10 +3691,10 @@ PY
       bash -c "timeout -s KILL 400 $BENCH -p 0 -n 64 -r 5 -o jsonl 2>/dev/null | python3 -c 'import sys,re; print(*re.findall(r\"avg_ts.: ([0-9.]+)\", sys.stdin.read()))'" | tr '\n' ' ') tok/s"; done; done
     rm -rf $D
   fi ;;
-tq[A-S])
+tq[A-U])
   # Tensor parallelism, Muse Glimmer 1.5 30B: 1 node, then all nodes of the job on one token (each its own file, a64fx/tools/tp-split.cpp; two sums a layer by RDMA write). tqA, tqB: decode at 0 / 8k / 64k,
   # the cost of the sums and the log probability of a text against one node; tqC, tqD: decode behind 240k                                      tqA, tqB ~45 min, tqC, tqD ~60 min
-  N=$SLURM_NNODES; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"; G=$HOME/models/muse-glimmer15; W=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64; case $PART in tqI|tqJ|tqO|tqS) G=$HOME/models/inkling2-mini; W=$G/Inkling-2-Mini-NVFP4 ;; esac; D=$HOME/dtp-$$; mkdir -p $D
+  N=$SLURM_NNODES; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"; G=$HOME/models/muse-glimmer15; W=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64; case $PART in tqI|tqJ|tqO|tqS|tqU) G=$HOME/models/inkling2-mini; W=$G/Inkling-2-Mini-NVFP4 ;; esac; D=$HOME/dtp-$$; mkdir -p $D
   clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/tp-split.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $( [ -e /usr/lib64/libibverbs.so ] && echo -libverbs ) -o $D/tps || exit 1
   TPL=/tmp/$USER/tp-$SLURM_JOB_ID; trap 'srun --overlap -N $SLURM_NNODES --ntasks-per-node=1 rm -rf $TPL; rm -rf $D' EXIT   # every node makes its own file on its local SSD: nothing of this in the home directory
   cat docs/*.md README.md 2>/dev/null | head -c 60000 > $D/p.txt; BB="${BENCH/-m $M/}"
@@ -3743,11 +3743,13 @@ R
   if [ $PART = tqR ] || [ $PART = tqS ]; then   # users with long contexts of their own: attention of each over its own keys only (GGML_FA_SPLIT) or over all; tqR Muse, tqS Inkling (merged small ops too)     ~50 min
     PRF="awk '/=== GGML_OP_PROF/{n++; b[n]=\"\"} {b[n]=b[n]\"\\n\"\$0} END{c=split(b[n],L,\"\\n\"); k=0; for(j=1;j<=c&&k<20;j++) if(L[j]!=\"\"){print L[j]; k++}}'"
     bb() { local n=$1 q=$2 t=$3 c=$4; shift 4; grp $n env "$@" timeout -s KILL 1500 $B/bin/llama-batched-bench -m @MODEL@ -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -kvu -c $c -b 1024 -ub 1024 -npp $t -ntg 128 -npl $q > $D/o 2>&1; grep -vE "^ *[1-9]: " $D/o | sed 's/^ *0: *//' > $D/p; }
-    row() { grep -E "^\| +$1 " $D/p | cut -c1-140; }
+    row() { grep -E "^\| *$1 " $D/p | cut -c1-140; }
     if [ $PART = tqS ]; then for w in "as is:X=1" "small ops merged for one token only:LLAMA_INK_ONE_T=1" "4 queries as a prompt:GGML_FA_BIAS_DEC=3"; do echo "== $N nodes, ${w%%:*}"; bb $N 1,2,3,4 64 2048 ${w#*:}; row 64; done; echo "== 1 node"; bb 1 1,2,3,4 64 2048; row 64
       for q in 2 4; do bb $N $q 64 2048 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8; eval "$PRF" < $D/p | cut -c1-120; done; fi
     for w in "each over its own keys:X=1" "over all keys:GGML_FA_SPLIT=0"; do echo "== $N nodes, ${w%%:*}"; bb $N 1,2,4 8192 34000 ${w#*:}; row 8192; bb $N 2 32768 66500 ${w#*:}; row 32768; done
     echo "== $N nodes, 100k each"; bb $N 1,2 100000 201000; row 100000; exit 0; fi
+  if [ $PART = tqT ] || [ $PART = tqU ]; then   # two users with 100k tokens each (Muse, Inkling)                     ~35 min
+    for w in "each over its own keys:X=1" "over all keys:GGML_FA_SPLIT=0"; do echo "== $N nodes, ${w%%:*}"; grp $N env ${w#*:} timeout -s KILL 2400 $B/bin/llama-batched-bench -m @MODEL@ -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -kvu -c 201000 -b 1024 -ub 1024 -npp 100000 -ntg 128 -npl 2 > $D/o 2>&1; grep -vE "^ *[1-9]: " $D/o | sed 's/^ *0: *//' | grep -E "^\| *100000 " | cut -c1-140; done; exit 0; fi
   if [ $PART = tqH ]; then   # the output head cut over the nodes too: decode at 0 / 8k / 64k, log probability, profile at 8k                           ~35 min
     for r in 1 2; do for n in 2 $N; do for d in 0 8192 65536; do echo "   TP Muse, $n nodes, $d tokens, head cut: $(grp $n timeout -s KILL 1500 $BB -m @MODEL@ -p 0 -n 64 -d $d -b 2048 -ub 1024 -r 3 2>/dev/null | tg)"; done; done; done
     echo "   TP log probability, $N nodes: $(grp $N timeout -s KILL 1500 $B/batch-nll @MODEL@ $D/p.txt 512 96 48 2>/dev/null | grep "NLL 1 per batch:" | sed 's/^[0-9]*: //' | sort -u | cut -c1-70 | paste -sd'|' -)"
@@ -3773,6 +3775,12 @@ ncA)
   # norm, residual, norm as one node (GGML_NORM_CHAIN) off / on, one node, no drafts                                                                  ~40 min
   for m in "$M" $HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf $(ls $HOME/models/inkling2-mini/*NVFP4*.gguf | head -1); do for d in 0 8192; do for v in 0 1 0 1; do
     echo "   $(basename $m .gguf | cut -c1-28), $d tokens, norm chain $v: $(GGML_NORM_CHAIN=$v GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 ${BENCH/-m $M/-m $m} -p 0 -n 128 -d $d -b 2048 -ub 1024 -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; print(' '.join('%.2f tok/s' % json.loads(l)['avg_ts'] for l in sys.stdin if l.startswith('{')))")"; done; done; done ;;
+tqV)
+  # Qwen4, several answers at once on one node: speeds, each change of s042 - s045 off, profile                     ~25 min
+  O=/tmp/$USER-tqv-$$; bb() { local q=$1 t=$2 c=$3; shift 3; env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 1500 $B/bin/llama-batched-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -kvu -c $c -b 2048 -ub 1024 -npp $t -ntg 128 -npl $q > $O 2>&1; grep -E "^\\| *$t " $O | cut -c1-140; }
+  for w in "as is:X=1" "attention over all keys:GGML_FA_SPLIT=0" "rows quantized by every thread, 2 accumulators:GGML_SDOT_SKT_CQ=0 GGML_SDOT_KT_ACC=2 GGML_SDOT_KT_ACC44=0"; do echo "== Qwen4, 1 node, ${w%%:*}"; bb 1,2,3,4,8 64 2048 ${w#*:}; bb 1,2,4 8192 34000 ${w#*:}; done
+  echo "== 32k each"; bb 1,2,4 32768 133000
+  for q in 1 2 4; do bb $q 64 2048 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 > /dev/null; awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{c=split(b[n],L,"\n"); k=0; for(j=1;j<=c&&k<28;j++) if(L[j]!=""){print L[j]; k++}}' $O | cut -c1-120; done; rm -f $O ;;
 tqQ)
   # Qwen4 (8 queries on a key head too): the new attention kernel off / on behind long contexts, one node                                          ~45 min
   for d in 32768 131072; do for v in 0 1; do echo "   Qwen4, 1 node, $d tokens in the context, GGML_FA_Q8=$v: $(GGML_FA_Q8=$v GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 2400 $BENCH -p 0 -n 64 -d $d -b 2048 -ub 1024 -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; print(' '.join('%.2f tok/s' % json.loads(l)['avg_ts'] for l in sys.stdin if l.startswith('{')))")"; done; done ;;
