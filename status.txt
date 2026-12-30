@@ -1,12 +1,10 @@
-time    2026-12-31 00:08:55
+time    2026-12-31 00:15:03
 host    login2
 head    9ac39b4
 pipe    fb9e45d
 home    138T 33% free, used; quota 874.4G of 1T
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
-    566347 ai-h200-b            oz25-h31b  R       1:11  2026-12-31T00:07:45 ai-h200-brc-00
-    566340      b300             oz25-b31  R       5:10  2026-12-31T00:03:46 b300-00
 booked job 551660
 booked job 551811
 booked job 551914
