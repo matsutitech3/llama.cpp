@@ -1,12 +1,11 @@
-time    2026-12-30 16:05:51
+time    2026-12-30 16:11:58
 host    login2
 head    adab67f
 pipe    fb9e45d
-home    138T 33% free, used; quota 872G of 1T
+home    138T 33% free, used; quota 872.1G of 1T
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
-    565521     fx700          sync-verify PD       0:00                  N/A (Dependency)
-    565519     fx700           sync-build  R       2:02  2026-12-30T16:03:49 fx22
+    565521     fx700          sync-verify  R       4:37  2026-12-30T16:07:21 fx[04-07]
 booked job 551660
 booked job 551811
 booked job 551914
