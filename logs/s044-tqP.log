@@ -1,0 +1,135 @@
+== node fx27.cloud.r-ccs.riken.jp part tqP commit 0d69002c6 tqP: 4 - 8 answers at once
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx27-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_09:20:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1149083 s ago)
+== stage: untimed load took 45 s
+   hosts fx27,fx28,fx29,fx30
+== Muse, 1 node(s), as is
+|    64 |    128 |    4 |    768 |    0.970 |   263.99 |    6.941 |    73.76 |    7.911 |    97.08 |
+|    64 |    128 |    5 |    960 |    1.154 |   277.26 |    6.745 |    94.89 |    7.899 |   121.53 |
+|    64 |    128 |    6 |   1152 |    1.376 |   279.03 |    7.114 |   107.95 |    8.491 |   135.68 |
+|    64 |    128 |    8 |   1536 |    1.842 |   278.00 |    7.715 |   132.72 |    9.557 |   160.72 |
+== Muse, 1 node(s), packed from 5 on
+|    64 |    128 |    4 |    768 |    0.969 |   264.08 |    8.186 |    62.54 |    9.156 |    83.88 |
+|    64 |    128 |    5 |    960 |    1.156 |   276.74 |    6.744 |    94.90 |    7.901 |   121.51 |
+|    64 |    128 |    6 |   1152 |    1.382 |   277.95 |    7.103 |   108.12 |    8.485 |   135.78 |
+|    64 |    128 |    8 |   1536 |    1.843 |   277.87 |    7.713 |   132.75 |    9.556 |   160.74 |
+== Muse, 1 node(s), packed from 5 on, 16 accumulators
+|    64 |    128 |    4 |    768 |    0.966 |   265.05 |    6.390 |    80.13 |    7.355 |   104.41 |
+|    64 |    128 |    5 |    960 |    1.155 |   276.94 |    6.746 |    94.87 |    7.901 |   121.50 |
+|    64 |    128 |    6 |   1152 |    1.378 |   278.74 |    7.101 |   108.16 |    8.478 |   135.88 |
+|    64 |    128 |    8 |   1536 |    1.841 |   278.15 |    7.713 |   132.76 |    9.554 |   160.77 |
+== Muse, 1 node(s), 16 accumulators
+|    64 |    128 |    4 |    768 |    0.967 |   264.64 |    6.099 |    83.95 |    7.066 |   108.69 |
+|    64 |    128 |    5 |    960 |    1.154 |   277.25 |    6.744 |    94.90 |    7.898 |   121.54 |
+|    64 |    128 |    6 |   1152 |    1.376 |   279.10 |    7.098 |   108.20 |    8.474 |   135.95 |
+|    64 |    128 |    8 |   1536 |    1.842 |   277.92 |    7.709 |   132.83 |    9.551 |   160.82 |
+== Muse, 1 node(s), as is
+|    64 |    128 |    4 |    768 |    0.971 |   263.68 |    6.955 |    73.61 |    7.926 |    96.90 |
+|    64 |    128 |    5 |    960 |    1.157 |   276.55 |    6.759 |    94.68 |    7.917 |   121.27 |
+|    64 |    128 |    6 |   1152 |    1.384 |   277.52 |    7.104 |   108.10 |    8.488 |   135.72 |
+|    64 |    128 |    8 |   1536 |    1.844 |   277.66 |    7.701 |   132.96 |    9.545 |   160.92 |
+=== GGML_OP_PROF (thread 0): compute 6712.7 ms, barrier-wait 717.2 ms ===
+=== per decode graph: wall in ggml_graph_compute 64279 us, host gap between graphs 411 us (120 graphs) ===
+=== per decode graph wall: min 63700  p50 64240  p90 64607  max 68621 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   T
+MUL_MAT[q4_g64 K=6656 M=19968 T=4,pp]                                             2955.7     299.0   12480     260.8   4
+MUL_MAT[q4_g64 K=19968 M=6656 T=4,pp]                                             1498.4     152.0    6240     264.5   4
+MUL_MAT[q4_g64 K=6656 M=4096 T=4,pp]                                               681.7      79.5   12480      61.0   3
+MUL_MAT[q4_g64 K=4096 M=6656 T=4,pp]                                               324.2      42.6    6240      58.8   3
+MUL_MAT[q4_g64 K=6656 M=202048 T=4,pp]                                             279.3      27.9     120    2559.6   4
+FLASH_ATTN_EXT[D=128 H=32 Hkv=2 Nq=4 Nkv=768 k=f16,pp]                             242.5       9.3    3224      78.1   0
+FLASH_ATTN_EXT[D=128 H=32 Hkv=2 Nq=4 Nkv=512 k=f16,pp]                             205.5       8.3    3016      70.9   0
+RMS_NORM[f32 ne=6656x4x1x1,pp]                                                     153.6      21.7   12840      13.7   0
+GLU[f32 ne=19968x4x1x1,pp]                                                         144.8       5.8    6240      24.1   0
+MUL_MAT[q4_g64 K=6656 M=256 T=4,pp]                                                122.6      18.0   12480      11.3   1
+ROPE[f32,pp]                                                                        23.7      18.5    9360       4.5   0
+SET_ROWS[f32,pp]                                                                    31.5       7.5   12480       3.1   0
+MUL[f32 ne=4096x4x1x1,pp]                                                           14.4       5.3    6240       3.1   0
+UNARY.SIGMOID[ne=4096x4x1x1,pp]                                                      9.0       5.7    6240       2.4   0
+=== GGML_OP_PROF (thread 0): compute 6065.9 ms, barrier-wait 854.8 ms ===
+=== per decode graph: wall in ggml_graph_compute 59653 us, host gap between graphs 796 us (120 graphs) ===
+=== per decode graph wall: min 58989  p50 59631  p90 59978  max 63566 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   T
+MUL_MAT[q4_g64 K=6656 M=19968 T=8,pp]                                             2529.6      66.9    6240     416.1   5
+MUL_MAT[q4_g64 K=19968 M=6656 T=8,pp]                                             1157.8     286.5    6240     231.4   9
+MUL_MAT[q4_g64 K=6656 M=4096 T=8,pp]                                               577.5     222.2   12480      64.1   6
+MUL_MAT[q4_g64 K=4096 M=6656 T=8,pp]                                               442.3      93.6    6240      85.9   5
+RMS_NORM[f32 ne=6656x8x1x1,pp]                                                     232.1      22.7   12840      19.8   0
+MUL_MAT[q4_g64 K=6656 M=256 T=8,pp]                                                188.0      64.0   12480      20.2   1
+MUL_MAT[q4_g64 K=6656 M=202048 T=8,pp]                                             214.0       8.1     120    1850.2  11
+FLASH_ATTN_EXT[D=128 H=32 Hkv=2 Nq=8 Nkv=1280 k=f16,pp]                            155.2       6.1    1664      96.9   1
+FLASH_ATTN_EXT[D=128 H=32 Hkv=2 Nq=8 Nkv=1024 k=f16,pp]                            150.6       3.9    1664      92.8   1
+FLASH_ATTN_EXT[D=128 H=32 Hkv=2 Nq=8 Nkv=1536 k=f16,pp]                            149.2       4.9    1560      98.8   2
+FLASH_ATTN_EXT[D=128 H=32 Hkv=2 Nq=8 Nkv=768 k=f16,pp]                             119.4       3.0    1352      90.5   1
+ROPE[f32,pp]                                                                        60.0      31.2    9360       9.7   0
+SET_ROWS[f32,pp]                                                                    32.8       7.7   12480       3.2   0
+UNARY.SIGMOID[ne=4096x8x1x1,pp]                                                     11.3      10.7    6240       3.5   0
+== Muse, 4 node(s), as is
+|    64 |    128 |    4 |    768 |    0.486 |   526.27 |    3.514 |   145.70 |    4.001 |   191.98 |
+|    64 |    128 |    5 |    960 |    0.559 |   572.16 |    3.750 |   170.68 |    4.309 |   222.79 |
+|    64 |    128 |    6 |   1152 |    0.663 |   579.11 |    4.010 |   191.54 |    4.673 |   246.54 |
+|    64 |    128 |    8 |   1536 |    0.893 |   573.14 |    4.543 |   225.42 |    5.436 |   282.56 |
+== Muse, 4 node(s), packed from 5 on
+|    64 |    128 |    4 |    768 |    0.487 |   525.25 |    3.588 |   142.68 |    4.076 |   188.43 |
+|    64 |    128 |    5 |    960 |    0.562 |   569.84 |    3.763 |   170.07 |    4.325 |   221.98 |
+|    64 |    128 |    6 |   1152 |    0.666 |   576.87 |    4.020 |   191.03 |    4.686 |   245.84 |
+|    64 |    128 |    8 |   1536 |    0.891 |   574.66 |    4.553 |   224.92 |    5.444 |   282.16 |
+== Muse, 4 node(s), packed from 5 on, 16 accumulators
+|    64 |    128 |    4 |    768 |    0.487 |   525.78 |    3.143 |   162.90 |    3.630 |   211.58 |
+|    64 |    128 |    5 |    960 |    0.563 |   568.30 |    3.763 |   170.07 |    4.326 |   221.91 |
+|    64 |    128 |    6 |   1152 |    0.664 |   578.66 |    4.022 |   190.95 |    4.686 |   245.86 |
+|    64 |    128 |    8 |   1536 |    0.888 |   576.34 |    4.555 |   224.81 |    5.443 |   282.18 |
+== Muse, 4 node(s), 16 accumulators
+|    64 |    128 |    4 |    768 |    0.488 |   524.48 |    3.267 |   156.70 |    3.755 |   204.50 |
+|    64 |    128 |    5 |    960 |    0.564 |   567.46 |    3.741 |   171.07 |    4.305 |   223.00 |
+|    64 |    128 |    6 |   1152 |    0.661 |   580.77 |    4.015 |   191.28 |    4.676 |   246.36 |
+|    64 |    128 |    8 |   1536 |    0.888 |   576.42 |    4.530 |   226.03 |    5.419 |   283.46 |
+== Muse, 4 node(s), as is
+|    64 |    128 |    4 |    768 |    0.487 |   525.76 |    3.532 |   144.95 |    4.019 |   191.09 |
+|    64 |    128 |    5 |    960 |    0.560 |   570.99 |    3.761 |   170.16 |    4.322 |   222.14 |
+|    64 |    128 |    6 |   1152 |    0.664 |   578.55 |    4.031 |   190.54 |    4.694 |   245.40 |
+|    64 |    128 |    8 |   1536 |    0.888 |   576.26 |    4.549 |   225.09 |    5.438 |   282.47 |
+=== GGML_OP_PROF (thread 0): compute 2871.4 ms, barrier-wait 290.8 ms ===
+=== per decode graph: wall in ggml_graph_compute 28388 us, host gap between graphs 420 us (120 graphs) ===
+=== per decode graph wall: min 27685  p50 28228  p90 28776  max 33345 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   T
+MUL_MAT[q4_g64 K=6656 M=4992 T=4,pp]                                               798.9      84.4   12480      70.8   3
+MAP_CUSTOM1[f32,pp]                                                                552.8      14.6   12480      45.5   0
+MUL_MAT[q4_g64 K=4992 M=6656 T=4,pp]                                               392.6      44.4    6240      70.0   3
+MUL_MAT[q4_g64 K=6656 M=1024 T=4,pp]                                               230.2      28.3   12480      20.7   2
+RMS_NORM[f32 ne=6656x4x1x1,pp]                                                     169.7      21.6   12840      14.9   0
+FLASH_ATTN_EXT[D=128 H=8 Hkv=1 Nq=4 Nkv=768 k=f16,pp]                              139.1       5.0    3224      44.7   0
+MUL_MAT[q4_g64 K=1024 M=6656 T=4,pp]                                               130.3       6.5    6240      21.9   2
+FLASH_ATTN_EXT[D=128 H=8 Hkv=1 Nq=4 Nkv=512 k=f16,pp]                              121.0       5.8    3016      42.1   0
+MUL_MAT[q4_g64 K=6656 M=128 T=4,pp]                                                103.3      17.9   12480       9.7   0
+MUL_MAT[q4_g64 K=6656 M=50560 T=4,pp]                                               70.4       6.9     120     644.7   4
+GLU[f32 ne=4992x4x1x1,pp]                                                           43.7       9.1    6240       8.5   0
+CUSTOM[f32,pp]                                                                      37.4       0.0     120     311.6   0
+SET_ROWS[f32,pp]                                                                    21.2       7.2   12480       2.3   0
+MUL[f32 ne=1024x4x1x1,pp]                                                           19.8       5.7    6240       4.1   0
+=== GGML_OP_PROF (thread 0): compute 3265.8 ms, barrier-wait 712.6 ms ===
+=== per decode graph: wall in ggml_graph_compute 35168 us, host gap between graphs 823 us (120 graphs) ===
+=== per decode graph wall: min 33976  p50 35200  p90 35766  max 41246 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   T
+MUL_MAT[q4_g64 K=6656 M=4992 T=8,pp]                                               756.1     194.2    6240     152.3   3
+MAP_CUSTOM1[f32,pp]                                                                809.8      14.6   12480      66.1   0
+MUL_MAT[q4_g64 K=4992 M=6656 T=8,pp]                                               371.2      87.2    6240      73.5   7
+MUL_MAT[q4_g64 K=6656 M=1024 T=8,pp]                                               134.4     238.8   12480      29.9   3
+RMS_NORM[f32 ne=6656x8x1x1,pp]                                                     261.6      23.1   12840      22.2   0
+MUL_MAT[q4_g64 K=6656 M=128 T=8,pp]                                                162.8      61.0   12480      17.9   0
+MUL_MAT[q4_g64 K=1024 M=6656 T=8,pp]                                               118.1      34.2    6240      24.4   4
+FLASH_ATTN_EXT[D=128 H=8 Hkv=1 Nq=8 Nkv=1280 k=f16,pp]                             112.6       2.2    1664      69.0   0
+FLASH_ATTN_EXT[D=128 H=8 Hkv=1 Nq=8 Nkv=1536 k=f16,pp]                             106.8       2.1    1560      69.8   0
+FLASH_ATTN_EXT[D=128 H=8 Hkv=1 Nq=8 Nkv=1024 k=f16,pp]                              96.9       2.3    1664      59.6   0
+CUSTOM[f32,pp]                                                                      74.1       0.0     120     617.8   0
+FLASH_ATTN_EXT[D=128 H=8 Hkv=1 Nq=8 Nkv=768 k=f16,pp]                               64.5       2.0    1352      49.2   0
+MUL_MAT[q4_g64 K=6656 M=50560 T=8,pp]                                               54.3       3.4     120     480.8  11
+ROPE[f32,pp]                                                                        32.2      10.4    4680       9.1   0
+##### build log tail (565540)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+0d69002c6 tqP: 4 - 8 answers at once
+== build done
