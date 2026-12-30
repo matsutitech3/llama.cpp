@@ -31,3 +31,7 @@ s037 / p105, servers with tensor parallelism (tok/s behind 8k / 33k / 66k / 131k
 - Inkling, 4 nodes, no drafts: 42 / 41 / 39 / 36 / 32. Two nodes behind 240k: 26.3 (benchmark).
 - Reading the last 108k tokens before 240k: Muse 61 (2 nodes) / 84 (4 nodes), Inkling 159 tok/s (4 nodes): a card's work.
 Queued: s038, 16-bit sums for prompts; the Muse server on 4 nodes without drafts.
+s038, Muse server on 4 nodes without drafts, 249088 window (8k / 33k / 66k / 131k / 240k): 62 / 60 / 56 / 51 / 44 tok/s, code and prose alike: the production setting. Reading 503 / 358 / 239 / 155 / 95 tok/s.
+Sums of prompts with 16-bit floats (4096 tokens, ubatch 1024): 2 nodes 369 -> 406, 4 nodes 413 -> 533 tok/s; loss 1.6492 -> 1.6457. The wait for the network is 4.2 ms a sum, 41 MB received: near the link's speed; reduce-scatter + allgather would halve it.
+p105 tqH: with the head cut 1.6492 (1 node 1.6503).
+LLAMA_STATE_TP for Inkling: each node's key / value heads and its channels of the convolution state. Local test on 2 and 4 nodes: same tokens. Queued: a006 (gpZ + pgZ).
