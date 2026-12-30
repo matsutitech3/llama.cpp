@@ -16,10 +16,14 @@
 # fewer for each: PD_RUN is what keeps every user at the wanted speed.
 # PD_PASS=A,B,C: a pass of a server takes A + B x answers + C x thousands of tokens in their contexts, in ms (measured: Muse on 4 nodes 10,5.5,0.033, Inkling 14.8,8.4,0.034). An answer starts only if
 # all of them keep PD_TPS (30) tokens per second by that; one alone always starts.
+# PD_READ=A,B,C,D,E: who reads the new tokens of a follow-up turn. D takes A + B x k seconds for each (k: thousands of tokens of context) and the other answers there stand still meanwhile; P reads E a second and
+# the hand-over takes C + D x k seconds. D gets them only if that is sooner, its answers' pause counted. Without it: up to PD_MIN new tokens or 1/32 of the context (at 230k 7000 tokens: over a minute on 4 nodes).
+# PD_POOL_P: tokens that P holds in all, if its slots have a memory each (--no-kv-unified): it reports one slot's then
 import json, os, socketserver, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 addr, P, D, d_host, d_port, DIR = sys.argv[1:7]
 DS = D.split(","); D = DS[0]; LONG = int(os.environ.get("PD_LONG", 16384))
+READ = [float(x) for x in os.environ["PD_READ"].split(",")] if os.environ.get("PD_READ") else None
 KEY, MIN, SEND = os.environ.get("PD_KEY", ""), int(os.environ.get("PD_MIN", 1024)), os.environ.get("PD_SEND", "state-send")
 op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 def ask(url, body=None, raw=False):
@@ -48,7 +52,7 @@ def cost(have, n_gen, ids):   # tokens to read for ids if a conversation with th
     return max(1, len(ids) - len(have) - n_gen) if have and len(have) <= len(ids) and ids[:len(have)] == have else len(ids)   # be taken back further
 class pool:
     def __init__(p, url):
-        j = ask(url + "/props"); p.url, p.cap = url, int(os.environ.get("PD_POOL", 0)) or j["default_generation_settings"]["n_ctx"]
+        j = ask(url + "/props"); p.url, p.cap = url, int(os.environ.get("PD_POOL_P" if url == P else "PD_POOL", 0)) or int(os.environ.get("PD_POOL", 0)) or j["default_generation_settings"]["n_ctx"]
         p.ms = [float(x) for x in os.environ["PD_PASS"].split(",")] if url in DS and os.environ.get("PD_PASS") else None; p.tps = float(os.environ.get("PD_TPS", 30))
         p.slots = [slot(i) for i in range(j["total_slots"])]; p.cv = threading.Condition(); p.line = []; p.disk = []; p.hits = p.kept = p.missed = p.coming = 0; p.gb = float(os.environ.get("PD_CACHE_GB", 0)) if url in DS else 0
         p.run = min(len(p.slots), int(os.environ.get("PD_RUN", 0)) or len(p.slots)) if url in DS else len(p.slots)
@@ -137,6 +141,10 @@ def through_p(ids, need):   # -> a server and a slot taken there that holds all 
         with names_l: names.append(k)
         try: remote or os.unlink(os.path.join(DIR, name))
         except OSError: pass
+def limit(ids, dd):   # new tokens from which on P is sooner
+    if not READ: return max(MIN, len(ids) // 32)
+    a, b, c, d, e = READ; k = len(ids) / 1000
+    return max(64, int((c + d * k + pp.new(ids) / e) / ((a + b * k) * (1 + dd.load()))))
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def log_message(self, *a): pass
@@ -181,7 +189,7 @@ class H(BaseHTTPRequestHandler):
                 except Exception as e: say("no tokens for this request, D takes it as it is:", repr(e))
                 if ids:
                     n = b.get("max_tokens") or b.get("max_completion_tokens") or b.get("n_predict") or 0; need = len(ids) + (n if n > 0 else 4096) + 8
-                    new, _, home = min((d.new(ids), d.load(), i) for i, d in enumerate(dds)); lim = max(MIN, len(ids) // 32); known = new < lim; moved = False
+                    new, _, home = min((d.new(ids), d.load(), i) for i, d in enumerate(dds)); lim = limit(ids, dds[home]); known = new < lim; moved = False
                     use_p = not known and (len(dds) == 1 or new >= LONG or not pp.line or min(d.load() for d in dds) > 0)   # P has a prompt waiting and a server is idle: it reads a short one itself
                     if use_p: dd, s = through_p(ids, need); moved = s is not None
                     if not s:
