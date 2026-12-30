@@ -32,7 +32,7 @@ It is a fork of llama.cpp (branch `oryon-v1`). It is **not** part of upstream ll
 | `oryon-check.ps1` | 4-minute self-test: prefill and decode speed with warnings |
 | `oryon-serve.ps1` | starts the server with the production flags and an auto-restart watchdog; `-Code` adds MTP drafts |
 | `oryon-make-model.ps1` + `model/iq4nl-d4.txt` | builds the model file from bartowski's Q8_0 and imatrix; `-Drafter` fetches the MTP drafter |
-| `oryon-tune-model.ps1` + `model/low-*.txt` | downloads Unsloth's Q2_K_XL or IQ3_XXS build for 24 and 32 GB machines and converts its shared layers |
+| `oryon-tune-model.ps1` + `model/low-*.txt` | downloads Unsloth's IQ3_XXS, Q2_K_XL or IQ2_S build for 32 and 24 GB machines (`-Original`), or converts its shared layers for faster writing at lower quality |
 | `core-switch/` | optional GUI that keeps other programs off the prime cores (+4-5% decode), with an app picker; explained in [CORE-SWITCH.md](CORE-SWITCH.md) |
 | `dev/` | maintainer tools: benchmark loop, server benchmark, soak test, prompt-cache test, profiler helper. They carry the authors' paths in places and are documented in their headers. |
 | `build/` | cross-build script (zig) |

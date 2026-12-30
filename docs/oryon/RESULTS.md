@@ -53,25 +53,21 @@ At 24-25 GB free the driver sometimes refuses and sometimes does not. Below abou
 
 ## Low-bit files (Q2_K_XL, IQ3_XXS, IQ2_S)
 
-30 December 2026, 48 GB laptop, hybrid mode, Unsloth's Dynamic v3.5 files, `llama-bench` read 2048 / write 128, mean of two rounds run in turn (tok/s):
+31 December 2026, 48 GB laptop, hybrid mode, Unsloth's Dynamic v3.5 files, `llama-bench` read 2048 / write 128, one run after the other (tok/s). "Converted" is the output of `oryon-tune-model.ps1` without `-Original`:
 
-| File | Context | Original, read / write | After `oryon-tune-model.ps1`, read / write |
-|---|---|---|---|
-| Q2_K_XL | 0 | 259 / 33 | 334 / 38 |
-| Q2_K_XL | 16K | 245 / 26 | 303 / 33 |
-| IQ3_XXS | 0 | 247 / 31 | 292 / 35 |
-| IQ3_XXS | 16K | 223 / 29 | 268 / 31 |
+| File | Read / write, empty context | Read / write, 16K | Mean KLD | Same first choice | Perplexity |
+|---|---|---|---|---|---|
+| iq4nl-d4 (4-bit, our default) | 261 / 41 | 252 / 36 | 0.041 | 95.5% | 1.677 |
+| **IQ3_XXS** | 373 / 35 | 325 / 32 | **0.020** | 96.7% | 1.659 |
+| **Q2_K_XL** | 410 / 38 | 351 / 34 | 0.027 | 96.3% | 1.658 |
+| **IQ2_S** | 432 / 39 | 390 / 36 | 0.036 | 95.5% | 1.657 |
+| IQ3_XXS converted | 388 / 40 | 354 / 35 | 0.037 | 95.8% | 1.679 |
+| Q2_K_XL converted | 419 / 42 | 380 / 33 | 0.043 | 95.4% | 1.673 |
+| IQ2_S converted (no recipe shipped) | 434 / 42 | 391 / 37 | 0.048 | 94.8% | 1.677 |
 
-Compare rows, not days: the laptop's GPU speed drifted during the day (the tuned Q2_K_XL read at 422 an hour earlier, the original at 389 that morning). One Q2_K_XL write round at 16K was disturbed (21 against 32 tok/s).
+**Use the original files.** The conversion gains 8 to 12% in writing and costs most of the quality advantage. The numbers of 30 December (up to 29% faster reading) came from a laptop short of free memory and measured quality against our own 4-bit file, which hid the loss.
 
-Quality on a 32K-token text, against our 4-bit file (iq4nl-d4, perplexity 1.675):
-
-| File | Perplexity | Mean KLD | Same first choice |
-|---|---|---|---|
-| Q2_K_XL original / tuned | 1.658 / 1.673 | 0.047 / 0.056 | 95.0% / 94.6% |
-| IQ3_XXS original / tuned | 1.659 / 1.679 | 0.045 / 0.052 | 95.2% / 94.8% |
-
-The conversion costs about 1% in perplexity. The KLD is measured against our 4-bit file, not the full model, and the text is short. The converted layers are where the time went: the experts take as long as in the 4-bit file, but Unsloth keeps the shared layers at 5 to 8 bits. Before the GPU could read these types, an older low-bit file read at 95 tok/s in hybrid mode; with it, 177.
+KLD is against a high-precision file made from bartowski's Q8_0 (experts q5_K, everything else q8_0, perplexity 1.656), on one 32K-token text; it is a small test. The speeds are the first of two rounds for the IQ3_XXS and Q2_K_XL rows and iq4nl-d4, because the laptop slowed down during the second (iq4nl-d4 reached 308 / 42 two hours earlier with more RAM free); IQ2_S is the mean of both. Before the GPU could read these types, an older low-bit file read at 95 tok/s in hybrid mode; with it, 177.
 
 By context length, files built here with the tensor types of Unsloth's builds (read / write, not tuned; the real files read faster):
 

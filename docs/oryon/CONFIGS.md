@@ -46,26 +46,30 @@ The 32 GB row was measured on the 48 GB laptop with the extra memory taken away,
 
 ## Smaller files for 32 and 24 GB
 
-Unsloth's 2-bit and 3-bit builds of the same model keep 14 to 17 GB in memory instead of 20.5. `oryon-tune-model.ps1` downloads one and converts its attention and shared-expert layers to q4_K, which makes it faster on this runtime:
+Unsloth's 2-bit and 3-bit builds of the same model keep 14 to 17 GB in memory instead of 20.5. They read prompts faster than our 4-bit file and, in our small test, stayed closer to the full model ([numbers](RESULTS.md#low-bit-files-q2_k_xl-iq3_xxs-iq2_s)). `oryon-tune-model.ps1 -Original` downloads one:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1
-powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build IQ3_XXS      # 32 GB; or -Build Q2_K_XL. 29 GB download, 2 minutes to convert
+powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build IQ3_XXS -Original   # 32 GB. For 24 GB: -Build IQ2_S. 26-29 GB download
 powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -Model <the file it names>   # picks the context for this file and your RAM
 powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1
 ```
 
-The original files also run: pass the first of the two parts to `oryon-setup.ps1 -Model`. That is the way for IQ2_S, which has no recipe yet.
+Without `-Original` the script converts the shared layers of IQ3_XXS or Q2_K_XL to q4_K: writing gets about 12% faster and the quality advantage is mostly lost.
+
+**24 GB:** take IQ2_S. With 17 GiB free it ran one chat with an 11K-token prompt (155 read / 32 write tok/s), two such chats at once in 122 s (3.9 GiB still free), and two 22K-token chats in 220 s (2.7 GiB free). With the GPU limited to 9 GiB of weights a 22K-token prompt still read at 105 and wrote at 23 tok/s. Q2_K_XL runs too, but came down to 1-2 GiB free.
 
 | Total context (shared by all chats) | 32 GB, Q2_K_XL (16.2 GB) | 32 GB, IQ3_XXS (17.3 GB) | 24 GB, IQ2_S (14.0 GB) | 24 GB, Q2_K_XL |
 |---|---|---|---|---|
 | 16K: 1 chat | fits | fits | **fits** | **tight** |
 | 32K: 1 x 32K or 2 x 16K | **fits** | **fits** | **fits** | **tight** |
-| 64K: 1 x 64K, 2 x 32K or 4 x 16K | **fits** | **fits** | tight | no |
+| 64K: 1 x 64K, 2 x 32K or 4 x 16K | **fits** | **fits** | **tight** | **very tight** |
 | 128K: 2 x 64K or 4 x 32K | **fits** | **tight** | no | no |
 | 256K | tight | no | no | no |
 
-Bold = run on the 48 GB laptop with memory held back (about 24.5 GiB free for "32 GB", 17 GiB for "24 GB"); the rest is computed from 1.8 GiB per 64K of context. No real 32 or 24 GB machine was tested. These memory tests used files built here with the tensor types of Unsloth's builds; the tuned files need 0.35 GB less. With 16 GB none of them fits.
+Bold = run on the 48 GB laptop with memory held back (about 24.5 GiB free for "32 GB", 17 GiB for "24 GB"); the rest is computed from 1.8 GiB per 64K of context. No real 32 or 24 GB machine was tested. The IQ2_S tests used the real file; the 32 GB ones used files built here with the tensor types of Unsloth's builds, and the 64K test of Q2_K_XL its converted file. With 16 GB none of them fits.
+
+**Free memory decides the speed, not only whether it starts.** On the 48 GB laptop the 4-bit file read at 323 and wrote at 44 tok/s with 30-35 GiB free at start (3 runs), at 225 and 40 with 28 GiB free, and at 154 and 31 with 24 GiB free (1 run each; four of six starts with 24-28 GiB free failed). Close large programs, WSL included, before you start the server or measure.
 
 ## What the scripts decide for you
 

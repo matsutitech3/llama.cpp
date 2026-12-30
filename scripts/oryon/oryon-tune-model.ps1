@@ -1,21 +1,23 @@
 <#
-  oryon-tune-model.ps1 -- make a low-memory Qwen4-35B-A3B file for this runtime from Unsloth's 2-bit or 3-bit build.
-  Only the attention, linear attention and shared-expert layers change, to q4_K; everything else is copied as it is.
-  Writes answers about 20% faster than the original file; costs about 1% in perplexity (docs/RESULTS.md).
+  oryon-tune-model.ps1 -- get a low-memory Qwen4-35B-A3B file: Unsloth's 2-bit or 3-bit build, as it is or converted for speed.
+    powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build IQ3_XXS -Original           # recommended: download only, 29 GB
+    powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build IQ2_S -Original             # for 24 GB of RAM
+  Without -Original the attention, linear attention and shared-expert layers are converted to q4_K and the rest is copied.
+  That writes 11-12% faster and loses quality (KLD 0.027 -> 0.043 for Q2_K_XL, 0.020 -> 0.037 for IQ3_XXS, see docs/oryon/RESULTS.md).
     powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build Q2_K_XL                     # downloads 28 GB
     powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build Q2_K_XL -Model D:\m\Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf
   -Model: first part of a downloaded build (both parts in one folder). Needs about 56 GB free for a download, 28 GB without.
   Resumable. The conversion takes about 2 minutes on the tested laptop.
 #>
-param([Parameter(Mandatory = $true)][string]$Build, [string]$Model = '', [switch]$DeleteSource)
+param([Parameter(Mandatory = $true)][string]$Build, [string]$Model = '', [switch]$Original, [switch]$DeleteSource)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'oryon-lib.ps1')
 $Map = Join-Path $PSScriptRoot "model\low-$Build.txt"
-if (-not (Test-Path $Map)) { throw "no recipe for '$Build'. Available: $((Get-ChildItem (Join-Path $PSScriptRoot 'model\low-*.txt') | ForEach-Object { $_.BaseName.Substring(4) }) -join ', ')" }
+if (-not $Original -and -not (Test-Path $Map)) { throw "no recipe for '$Build'. Available: $((Get-ChildItem (Join-Path $PSScriptRoot 'model\low-*.txt') | ForEach-Object { $_.BaseName.Substring(4) }) -join ', '). Use -Original for the file as it is." }
 $h = Get-OryonHome; $cfg = Read-OryonConfig
 $bin = $(if ($cfg) { $cfg.bin } else { Join-Path $h 'bin' }); $Dst = Join-Path $h 'models'; $S = Join-Path $Dst "unsloth-$Build"
 $Out = Join-Path $Dst "Qwen4-35B-A3B-$Build-oryon.gguf"
-if (-not (Test-Path (Join-Path $bin 'llama-quantize.exe'))) { throw "missing $bin\llama-quantize.exe (run oryon-setup.ps1 first)" }
+if (-not $Original -and -not (Test-Path (Join-Path $bin 'llama-quantize.exe'))) { throw "missing $bin\llama-quantize.exe (run oryon-setup.ps1 first)" }
 New-Item -ItemType Directory -Force $S | Out-Null
 function Get-File($url, $d) {
   $want = [int64](((curl.exe -sIL --fail $url) | Select-String '^content-length:\s*(\d+)' | Select-Object -Last 1).Matches.Groups[1].Value)
@@ -26,7 +28,10 @@ function Get-File($url, $d) {
   }
   if ((Get-Item $d -ErrorAction SilentlyContinue).Length -ne $want) { throw "download incomplete: $d (rerun to resume)" }
 }
-if (-not (Test-Path $Out)) {
+if ($Original) {
+  foreach ($i in 1, 2) { $n = "Qwen4-35B-A3B-UD-$Build-0000$i-of-00002.gguf"; Get-File "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-$Build/$n" (Join-Path $S $n) }
+  $Out = Join-Path $S "Qwen4-35B-A3B-UD-$Build-00001-of-00002.gguf"
+} elseif (-not (Test-Path $Out)) {
   $got = @()
   if (-not $Model) {
     foreach ($i in 1, 2) { $n = "Qwen4-35B-A3B-UD-$Build-0000$i-of-00002.gguf"; Get-File "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-$Build/$n" (Join-Path $S $n); $got += Join-Path $S $n }
@@ -45,5 +50,5 @@ if (-not (Test-Path $Out)) {
   Move-Item $tmp $Out
   if ($DeleteSource) { $got | ForEach-Object { Remove-Item $_ -ErrorAction SilentlyContinue } }
 }
-Write-Host ("ready: {0} ({1:N1} GB, {2:N1} GB of it stays in memory)" -f $Out, ((Get-Item $Out).Length / 1e9), (Get-OryonWeightsGB $Out))
+Write-Host ("ready: {0} ({1:N1} GB stay in memory)" -f $Out, (Get-OryonWeightsGB $Out))
 Write-Host "Next: oryon-setup.ps1 -Model `"$Out`" (picks context and chats for this file), then oryon-serve.ps1."
