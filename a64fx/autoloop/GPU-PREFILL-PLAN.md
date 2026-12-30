@@ -59,3 +59,8 @@ s043, Inkling with 1 / 2 / 3 / 4 answers at once: 4 nodes 44.8 / 54.4 / 68.0 / 6
 attention fell to prompt units (330 - 500 us). s044, Muse with 4 at once: 16 accumulators 73.7 -> 84.0 (1 node), 145.5 -> 157 - 163 (4 nodes): now the default (GGML_SDOT_KT_ACC44).
 Written since: attention of each user over its own keys (GGML_FA_SPLIT, before: every query times the keys of all users in the pass), decode units for up to 8 queries (GGML_FA_BIAS_DEC),
 Inkling's gates and convolutions for up to 8 users (LLAMA_INK_ONE_T). Queued: s045 (tqR, tqS), a009 and a010 (the load tests a007, a008 again).
+s045, 4 nodes, tok/s of all answers together, 1 / 2 / 3 / 4 at once: Inkling 44.8 / 54.4 / 68.0 / 62.3 -> 44.8 / 69.2 / 87.1 / 96.3 (1 node 44.1 / 67.8 / 83.0 / 91.0); behind 8k each 42.5 / 61.9 / - / 82.2.
+Muse behind 8k each 62.1 / 91.3 / - / 119.7; 2 users with 32k each 73.2 -> 84.1 with each user's attention over its own keys (Inkling: 58.9 / 57.5, no difference: 9 of 10 layers have a window).
+a009, a010, the load tests a007, a008 with this code, very mixed work, median tok/s of an answer (together):
+Muse users 1 / 2 / 4 / 8: 60 (26) / 43 (43) / 30 (52) / 26 (77), before 61 (29) / 36 (41) / 22 (43) / 21 (49); Inkling 1 / 2 / 4: 41 (23) / 30 (43) / 29 (45), before 41 (23) / 24 (36) / 23 (26).
+New: PD_RUN (router: the most answers at once per server). Queued: s046 (2 x 100k; Qwen4), a011 (Muse, PD_RUN=3, full windows at the same time), a012 (Inkling).

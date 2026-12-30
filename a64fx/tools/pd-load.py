@@ -10,7 +10,7 @@ def rd(ps): return "".join(open(f, errors="ignore").read() for p in ps for f in 
 code, prose = rd(["src/*.cpp", "ggml/src/*.c", "common/*.cpp"]), rd(["docs/**/*.md", "tools/**/README.md", "a64fx/autoloop/*.md", "*.md"])
 #        name            code / prose / edits      spread of prompts, answers   of pauses (sd / mean)   turns     conversations on an earlier one's document
 LEVEL = { 0: ("uniform",        (1.0, 0.0, 0.0),    0.0, 0.0, 0.3, (2, 2), 0.0), 1: ("slightly mixed", (0.75, 0.25, 0.0),  0.4, 0.3, 0.7, (1, 3), 0.0),
-          2: ("mixed",          (0.4, 0.4, 0.2),    1.0, 0.7, 1.0, (1, 3), 0.15), 3: ("very mixed",    (0.34, 0.33, 0.33), 1.6, 1.0, 2.5, (1, 3), 0.3), 9: ("one full window", (0.0, 1.0, 0.0), 0.0, 0.0, 0.3, (2, 2), 0.0) }
+          2: ("mixed",          (0.4, 0.4, 0.2),    1.0, 0.7, 1.0, (1, 3), 0.15), 3: ("very mixed",    (0.34, 0.33, 0.33), 1.6, 1.0, 2.5, (1, 3), 0.3), 8: ("full windows, answers at the same time", (0.0, 1.0, 0.0), 0.0, 0.0, 0.3, (2, 2), 0.0), 9: ("one full window", (0.0, 1.0, 0.0), 0.0, 0.0, 0.3, (2, 2), 0.0) }
 def get(u): return json.load(op.open(urllib.request.Request(u, headers=H), timeout=60))
 def ratio(t):   # characters per token
     x = t[len(t) // 3:][:200000]; r = json.load(op.open(urllib.request.Request(urls[0] + "/tokenize", json.dumps({ "content": x }).encode(), H), timeout=120)); return len(x) / len(r["tokens"])
@@ -45,8 +45,9 @@ def ask(u, msgs, n):
     return t0, ts, "".join(out), use
 q = lambda v, p: sorted(v)[min(len(v) - 1, int(p * len(v)))] if v else float("nan")
 def run(lv, U):
-    name, share, sp, sa, sd, tr, again = LEVEL[lv]; NS = 1 if lv == 9 else max(6, 2 * U); rng = random.Random(1000 + 10 * U + lv); P = spread(NS, MP, sp, 200, LONG // 2, rng); A = spread(NS, MA, sa, 32, 4 * MA, rng)
+    name, share, sp, sa, sd, tr, again = LEVEL[lv]; NS = 1 if lv == 9 else U if lv == 8 else max(6, 3 * U // 2); meet = threading.Barrier(U); rng = random.Random(1000 + 10 * U + lv); P = spread(NS, MP, sp, 200, LONG // 2, rng); A = spread(NS, MA, sa, 32, 4 * MA, rng)
     if lv == 9: P = [int(0.955 * LONG)]
+    if lv == 8: P = [int(0.94 * LONG)] * NS   # a first answer of 32 tokens, then all go on together
     kinds = rng.choices(["code", "prose", "edit"], share, k=NS); turns = [rng.randint(*tr) - 1 for _ in range(NS)]; doc = list(range(NS))
     for i in range(3, NS):   # another question on the text of an earlier conversation
         if rng.random() < again: j = rng.randrange(max(0, i - 2 * U - 4), i); doc[i], P[i], kinds[i] = doc[j], P[j], kinds[j]
@@ -58,17 +59,24 @@ def run(lv, U):
             except queue.Empty:
                 with lock: t_empty[0] = t_empty[0] or time.time()
                 return
-            g = random.Random(10000 * lv + 7 * i); k = kinds[i]; msgs = [{ "role": "user", "content": "Text %d-%d-%d.\n%s\n\n%s%s" % (lv, U, doc[i], text(k, P[i], random.Random(1000000 * lv + 1000 * U + doc[i])), ASK[k], "" if doc[i] == i else " Take point %d of it first." % i) }]; seen = 0; n = A[i]
+            g = random.Random(10000 * lv + 7 * i); k = kinds[i]; msgs = [{ "role": "user", "content": "Text %d-%d-%d.\n%s\n\n%s%s" % (lv, U, doc[i], text(k, P[i], random.Random(1000000 * lv + 1000 * U + doc[i])), ASK[k], "" if doc[i] == i else " Take point %d of it first." % i) }]; seen = 0; n = 32 if lv == 8 else A[i]
             for turn in range(1 + turns[i]):
                 try: t0, ts, out, use = ask(u, msgs, n)
                 except Exception as e:
-                    with lock: bad.append("%d tokens, turn %d: %r" % (P[i], turn, e))
+                    why = e.read()[:200] if hasattr(e, "read") else b""
+                    with lock: bad.append("%d tokens, turn %d: %r %s" % (P[i], turn, e, why))
+                    meet.abort()
                     break
                 with lock: res.append(dict(t0=t0, ts=ts, kind=k, turn=turn, ctx=use["prompt_tokens"], new=use["prompt_tokens"] - seen, out=use["completion_tokens"]))
                 seen = use["prompt_tokens"] + use["completion_tokens"]; msgs += [{ "role": "assistant", "content": out }, { "role": "user", "content": text(k, g.randrange(30, 600), g) + "\n\nGo on with this." }]; n = max(32, int(n * g.uniform(0.4, 1.4)))
+                if lv == 8:
+                    n = int(MA)
+                    try: turn or meet.wait()
+                    except threading.BrokenBarrierError: pass
+                    continue
                 time.sleep(min(12 * PAUSE, r.gammavariate(1 / sd ** 2, PAUSE * sd ** 2)))
     st0 = [stats(u) for u in urls]; t0 = time.time(); th = [threading.Thread(target=user, args=(w,)) for w in range(U)]; [t.start() for t in th]; [t.join() for t in th]
-    t1 = max(r["ts"][-1] for r in res); T = t1 - t0; te = (t_empty[0] or t1) - t0; first = [r["ts"][0] - r["t0"] for r in res]; rate = [(len(r["ts"]) - 1) / (r["ts"][-1] - r["ts"][0]) for r in res if len(r["ts"]) > 8]; gaps = [b - a for r in res for a, b in zip(r["ts"], r["ts"][1:])]
+    t1 = max(r["ts"][-1] for r in res); T = t1 - t0; te = (t_empty[0] or t1) - t0; first = [r["ts"][0] - r["t0"] for r in res]; rate = [(len(r["ts"]) - 1) / (r["ts"][-1] - r["ts"][0]) for r in res if len(r["ts"]) > 8 and (lv != 8 or r["turn"])]; gaps = [b - a for r in res for a, b in zip(r["ts"], r["ts"][1:])]
     allt = sorted(t for r in res for t in r["ts"]); steady = [t for t in allt if t0 + 30 <= t <= t0 + te]; ctx = [r["ctx"] for r in res]
     print("== %s, %s, %d users: %d requests in %.0f s, %d failed" % (lab, name, U, len(res), T, len(bad)))
     print("   work: prompts %d .. %d tokens (median %d), new tokens %d, answers %d .. %d, %d tokens; %s; %d follow-up turns" % (min(ctx), max(ctx), q(ctx, 0.5), sum(r["new"] for r in res), min(r["out"] for r in res), max(r["out"] for r in res), sum(r["out"] for r in res),
@@ -77,8 +85,10 @@ def run(lv, U):
     f1 = [f for f, r in zip(first, res) if r["new"] < 1024]; f2 = [f for f, r in zip(first, res) if r["new"] >= 1024]
     print("   first token: median %.1f s, 95%% %.1f; prompts under 1k new tokens %.1f / %.1f (%d), longer %.1f / %.1f; each answer: median %.1f tok/s, slowest 5%% %.1f; pauses between tokens: 99%% %.2f s, longest %.1f" % (
         q(first, 0.5), q(first, 0.95), q(f1, 0.5), q(f1, 0.95), len(f1), q(f2, 0.5), q(f2, 0.95), q(rate, 0.5), q(rate, 0.05), q(gaps, 0.99), max(gaps)))
+    rt = lambda r: (len(r["ts"]) - 1) / max(1e-9, r["ts"][-1] - r["ts"][0]); sp = [(rt(r), r["ctx"]) for r in res if len(r["ts"]) > 8 and (lv != 8 or r["turn"])]; deep = [x for x, c in sp if c >= 65536]; pc = lambda v, m: 100.0 * sum(x >= m for x in v) / max(1, len(v))
+    print("   per user (wanted: 30 - 50 tok/s): %.0f%% of the answers at 30 tok/s or more, %.0f%% at 50 or more, slowest %.1f; with 64k tokens or more of context: %d answers, %.0f%% at 30 or more" % (pc([x for x, _ in sp], 30), pc([x for x, _ in sp], 50), min(x for x, _ in sp), len(deep), pc(deep, 30)))
     for a, b in zip(st0, [stats(u) for u in urls]):
-        if a and b: print("   busy: reading %.0f%% of the time (%.1f prompts at once, %.1f waiting), answering %.0f%% (%.1f at once, %.1f waiting); conversations sent to the SSD %d, back from it %d" % (tuple(100 * (b[k]["busy_s"] - a[k]["busy_s"]) / T if w == "b" else (b[k]["sum_s"] - a[k]["sum_s"]) / T for k, w in (("p_read", "b"), ("p_read", "s"), ("p_wait", "s"), ("d_run", "b"), ("d_run", "s"), ("d_wait", "s"))) + (b["ssd_kept"] - a["ssd_kept"], b["ssd_hits"] - a["ssd_hits"])))
+        if a and b: print("   busy: reading %.0f%% of the time (%.1f prompts at once, %.1f waiting), answering %.0f%% (%.1f at once, %.1f waiting); conversations sent to the SSD %d, back from it %d, missing there %d" % (tuple(100 * (b[k]["busy_s"] - a[k]["busy_s"]) / T if w == "b" else (b[k]["sum_s"] - a[k]["sum_s"]) / T for k, w in (("p_read", "b"), ("p_read", "s"), ("p_wait", "s"), ("d_run", "b"), ("d_run", "s"), ("d_wait", "s"))) + (b["ssd_kept"] - a["ssd_kept"], b["ssd_hits"] - a["ssd_hits"], b["missed"] - a["missed"])))
     for b in bad[:4]: print("   failed:", b[:260])
     big = max(res, key=lambda r: r["ctx"]); print("   longest: %d tokens of prompt, first token after %.1f s, %d tokens of answer at %.1f tok/s" % (big["ctx"], big["ts"][0] - big["t0"], big["out"], (len(big["ts"]) - 1) / max(1e-9, big["ts"][-1] - big["ts"][0])))
     if os.environ.get("PD_JSON"):
