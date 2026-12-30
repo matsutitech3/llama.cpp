@@ -145,23 +145,10 @@ struct xg_prof { bool on = getenv("GGML_XG_PROF") && atoi(getenv("GGML_XG_PROF")
     ~xg_prof() { if (on && n) { std::vector<float> v = w; size_t k = v.size(); std::sort(v.begin(), v.end()); fprintf(stderr, "XG_SUM node %d: %llu sums of one token; us each: send %.2f, wait mean %.2f p50 %.2f p90 %.2f p99 %.2f max %.0f, add %.2f\n", ggml_xg_rank(), (unsigned long long) n, t[0] / n, t[1] / n, v[k / 2], v[k * 9 / 10], v[k * 99 / 100], mx, t[2] / n); } } };
 xg_prof & P() { static xg_prof p; return p; }
 double us() { return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
-// prompts: all threads copy and add, thread 0 sends. Two barriers per chunk; the next chunk goes out only when every thread is done with this one (the slots alternate)
+// xg_sum_mt: all threads copy and add, thread 0 sends. Two barriers per chunk; the next chunk goes out only when every thread is done with this one (the slots alternate)
 struct spin { std::atomic<int> n{0}; std::atomic<unsigned> g{0}; void wait(int nth) { const unsigned x = g.load(std::memory_order_acquire); if (n.fetch_add(1, std::memory_order_acq_rel) == nth - 1) { n.store(0, std::memory_order_relaxed); g.store(x + 1, std::memory_order_release); } else for (uint64_t i = 1; g.load(std::memory_order_acquire) == x; i++) if (i % 65536 == 0) sched_yield(); } };
 spin & S() { static spin s; return s; }
 std::atomic<uint64_t> xg_round{0};
-void xg_sum_mt(struct ggml_tensor * dst, const struct ggml_tensor * a, int ith, int nth) {
-    const int E = ggml_xg_size(); const size_t n = (size_t) ggml_nelements(dst), CH = 61440; const float * x = (const float *) a->data; float * y = (float *) dst->data;
-    S().wait(nth); if (ith == 0) xg_round = ggml_xg_next(); S().wait(nth); const uint64_t r0 = xg_round;
-    for (size_t i = 0, c = 0; i < n; i += CH, c++) {
-        const size_t m = n - i < CH ? n - i : CH, q = (m / 64 + nth) / nth * 64, lo = std::min(m, q * ith), hi = std::min(m, lo + q); const uint64_t r = r0 + c;
-        if (hi > lo) memcpy((float *) ggml_xg_send_buf(r) + lo, x + i + lo, (hi - lo) * 4);
-        S().wait(nth); if (ith == 0) ggml_xg_post(m * 4);
-        const float * p[16]; for (int k = 0; k < E; k++) p[k] = k == ggml_xg_rank() ? (const float *) ggml_xg_send_buf(r) : (const float *) ggml_xg_wait(k, r);
-        float * o = y + i; for (size_t j = lo; j < hi; j++) o[j] = p[0][j] + p[1][j];
-        for (int k = 2; k < E; k++) { const float * z = p[k]; for (size_t j = lo; j < hi; j++) o[j] += z[j]; }
-        S().wait(nth);
-    }
-}
 // one to a few tokens (decode): the first GGML_XG_T threads (8) copy and add, thread 0 sends; 16-bit floats on the wire (GGML_XG_F16, default 1) halve what is sent and read back.
 // The order of the additions is that of the nodes and each node adds its own part as sent, so all nodes still get the same bits
 #if defined(__aarch64__)
@@ -196,6 +183,23 @@ void xg_sum_few(struct ggml_tensor * dst, const struct ggml_tensor * a, int ith,
         if (T > 1) S().wait(T);
         if (one) { const double t3 = us(); pr.t[0] += t1 - t0; pr.t[1] += t2 - t1; pr.t[2] += t3 - t2; pr.n++; pr.w.push_back((float) (t2 - t1)); if (t2 - t1 > pr.mx) pr.mx = t2 - t1; }
     }
+}
+// prompts: all threads; 16-bit floats halve what goes over the network and through this node's memory (four nodes: 27 MB from each of the others for 1024 tokens of 6656 floats)
+void xg_sum_mt(struct ggml_tensor * dst, const struct ggml_tensor * a, int ith, int nth) {
+    static const bool half = xg_env("GGML_XG_F16_PP", 1) != 0; static double T[5] = {}; static long nT = 0; const bool prof = P().on && ith == 0;
+    const int E = ggml_xg_size(); const size_t n = (size_t) ggml_nelements(dst), CH = half ? 122880 : 61440, sz = half ? 2 : 4; const float * x = (const float *) a->data; float * y = (float *) dst->data;
+    const double tb = prof ? us() : 0; S().wait(nth); if (ith == 0) { xg_round = ggml_xg_next(); } S().wait(nth); const uint64_t r0 = xg_round;
+    for (size_t i = 0, c = 0; i < n; i += CH, c++) {
+        const size_t m = n - i < CH ? n - i : CH, q = (m / 128 + nth) / nth * 128, lo = std::min(m, q * ith), hi = std::min(m, lo + q); const uint64_t r = r0 + c; const double t0 = prof ? us() : 0;
+        char * tx = (char *) ggml_xg_send_buf(r); if (hi > lo) { if (half) to16((uint16_t *) tx + lo, x + i + lo, hi - lo); else memcpy((float *) tx + lo, x + i + lo, (hi - lo) * 4); }
+        S().wait(nth); if (ith == 0) { ggml_xg_post(m * sz); }
+        const double t1 = prof ? us() : 0; const void * p[16]; for (int k = 0; k < E; k++) p[k] = k == ggml_xg_rank() ? tx : ggml_xg_wait(k, r);
+        const double t2 = prof ? us() : 0; float * o = y + i;
+        if (half) { const uint16_t * h[16]; for (int k = 0; k < E; k++) h[k] = (const uint16_t *) p[k] + lo; if (hi > lo) add16(o + lo, h, E, hi - lo); }
+        else { const float * p0 = (const float *) p[0], * p1 = (const float *) p[1]; for (size_t j = lo; j < hi; j++) o[j] = p0[j] + p1[j]; for (int k = 2; k < E; k++) { const float * z = (const float *) p[k]; for (size_t j = lo; j < hi; j++) o[j] += z[j]; } }
+        S().wait(nth); if (prof) { const double t3 = us(); if (c == 0) { T[3] += t2 - t1; T[4] += t0 - tb; } else { T[0] += t1 - t0; T[1] += t2 - t1; T[2] += t3 - t2; } }
+    }
+    if (prof && ++nT % 1040 == 0) fprintf(stderr, "XG_PP node %d: %ld sums of prompts, last %zu floats; ms each: first wait for the others %.2f, start %.2f, then copy %.2f, wait %.2f, add %.2f\n", ggml_xg_rank(), nT, n, T[3] / nT / 1e3, T[4] / nT / 1e3, T[0] / nT / 1e3, T[1] / nT / 1e3, T[2] / nT / 1e3);
 }
 void xg_sum_f(struct ggml_tensor * dst, const struct ggml_tensor * a, int ith, int nth, void *) { if (dst->ne[1] <= 8) xg_sum_few(dst, a, ith, nth); else xg_sum_mt(dst, a, ith, nth); }
 // rows cut over the nodes (logits), put together on all: a round is up to 61440 values of one row; every node makes the same number of rounds
