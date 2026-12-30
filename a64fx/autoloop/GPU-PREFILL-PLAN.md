@@ -35,3 +35,13 @@ s038, Muse server on 4 nodes without drafts, 249088 window (8k / 33k / 66k / 131
 Sums of prompts with 16-bit floats (4096 tokens, ubatch 1024): 2 nodes 369 -> 406, 4 nodes 413 -> 533 tok/s; loss 1.6492 -> 1.6457. The wait for the network is 4.2 ms a sum, 41 MB received: near the link's speed; reduce-scatter + allgather would halve it.
 p105 tqH: with the head cut 1.6492 (1 node 1.6503).
 LLAMA_STATE_TP for Inkling: each node's key / value heads and its channels of the convolution state. Local test on 2 and 4 nodes: same tokens. Queued: a006 (gpZ + pgZ).
+
+## Muse and Inkling: one L40S reads, four A64FX nodes answer with tensor parallelism (2026-12-30)
+
+- a004, Muse on one L40S: 3322 / 3017 / 2428 tok/s for prompts of 8k / 32k / 128k; perplexity 7.0891 (A64FX 7.09 - 7.11). It decodes at 40 tok/s there: slower than four A64FX nodes (62).
+- a005, Muse, no drafts, prompts of 3k / 19k / 47k tokens: first token after 1.9 / 8.0 / 19.4 s, decode 61.7 / 59.6 / 57.2 tok/s. The four nodes read 1 token. Same answer as the nodes alone on the 3k prompt. Reading took 16.1 of the 19.4 s, saving 1.4, moving 0.5, loading 0.4.
+- With drafts 52 / 49 / 53 on new text, 71 / 61 / 49 on second turns.
+- a006, Inkling: card 5613 - 5852 / 4410 / 2206 tok/s for 8k / 32k / 128k; prompts of 4k / 26k / 65k: first token after 2.4 / 9.5 / 28.3 s, decode 41.6 / 40.6 / 38.5 tok/s. The answer to the 4k prompt differs from the nodes' own (a4236325 / 9fd415dd).
+- A second long prompt waited for the only slot: one slot (-np 1) in these tests.
+- s039, Inkling behind 240k with 16-bit prompt sums: 32.8 tok/s.
+Queued: a007, a008, load tests with 4 (Muse) and 2 (Inkling) full windows.
