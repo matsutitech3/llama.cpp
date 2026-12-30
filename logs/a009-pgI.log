@@ -1,0 +1,17 @@
+== node fx27.cloud.r-ccs.riken.jp part pgI commit ef03edc24 Several users in one pass: attention of each over its own keys, Inklin
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx27-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_09:20:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1151067 s ago)
+== stage: untimed load took 44 s
+   waiting for the GPU's side
+   /tmp/satoshi.matsuoka/tp-565567/m-tp0of4.gguf: 5.27 GB
+   /tmp/satoshi.matsuoka/tp-565567/m-tp1of4.gguf: 4.51 GB
+   /tmp/satoshi.matsuoka/tp-565567/m-tp2of4.gguf: 4.51 GB
+   /tmp/satoshi.matsuoka/tp-565567/m-tp3of4.gguf: 4.51 GB
+   none: ready after 1150 s, GB left 10.2 11.7 11.5 11.4 
+0: 14.16.350.011 W slot   operator(): id  1 | task 20286 | failed to load context checkpoint restored from a slot file
+0: 15.09.879.585 W slot   operator(): id  0 | task 21433 | failed to load context checkpoint restored from a slot file
+0: 15.40.446.846 E srv    send_error: task id = 21987, error: n_new_max: 3398 tokens of the prompt are not cached
+0: 16.16.398.064 E srv    send_error: task id = 23287, error: n_new_max: 2185 tokens of the prompt are not cached
+== done
