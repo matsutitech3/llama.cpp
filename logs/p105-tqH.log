@@ -1,0 +1,61 @@
+== node fx10.cloud.r-ccs.riken.jp part tqH commit fb9e45dee LLAMA_STATE_TP=E: a server with the whole model saves a state for each
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx10-root xfs, free 331G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:47:12 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_15:29:01 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1289733 s ago)
+== stage: untimed load took 51 s
+   hosts fx10,fx11,fx12,fx13
+   TP Muse, 2 nodes, 0 tokens, head cut:  tg64 49.05 ; tg64 49.05 
+   TP Muse, 2 nodes, 8192 tokens, head cut:  tg64 @ d8192 43.98 ; tg64 @ d8192 43.98 
+   TP Muse, 2 nodes, 65536 tokens, head cut:  tg64 @ d65536 40.57 ; tg64 @ d65536 40.57 
+   TP Muse, 4 nodes, 0 tokens, head cut:  tg64 68.09 ; tg64 68.09 ; tg64 68.09 ; tg64 68.09 
+   TP Muse, 4 nodes, 8192 tokens, head cut:  tg64 @ d8192 63.59 ; tg64 @ d8192 63.59 ; tg64 @ d8192 63.59 ; tg64 @ d8192 63.59 
+   TP Muse, 4 nodes, 65536 tokens, head cut:  tg64 @ d65536 56.73 ; tg64 @ d65536 56.73 ; tg64 @ d65536 56.73 ; tg64 @ d65536 56.73 
+   TP Muse, 2 nodes, 0 tokens, head cut:  tg64 49.09 ; tg64 49.09 
+   TP Muse, 2 nodes, 8192 tokens, head cut:  tg64 @ d8192 43.92 ; tg64 @ d8192 43.92 
+   TP Muse, 2 nodes, 65536 tokens, head cut:  tg64 @ d65536 40.32 ; tg64 @ d65536 40.32 
+   TP Muse, 4 nodes, 0 tokens, head cut:  tg64 54.49 ; tg64 54.49 ; tg64 54.49 ; tg64 55.27 
+   TP Muse, 4 nodes, 8192 tokens, head cut:  tg64 @ d8192 63.54 ; tg64 @ d8192 63.54 ; tg64 @ d8192 63.54 ; tg64 @ d8192 63.54 
+   TP Muse, 4 nodes, 65536 tokens, head cut:  tg64 @ d65536 57.09 ; tg64 @ d65536 57.09 ; tg64 @ d65536 57.10 ; tg64 @ d65536 57.09 
+   TP log probability, 4 nodes: NLL 1 per batch: 1.64921 per token, difference to 1 per batch -0.00000
+=== GGML_OP_PROF (thread 0): compute 12478.1 ms, barrier-wait 810.1 ms ===
+=== per decode graph: wall in ggml_graph_compute 123625 us, host gap between graphs 2362 us (120 graphs) ===
+=== per decode graph wall: min 16054  p50 16322  p90 17082  max 1352017 us ===
+op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+MAP_CUSTOM1[f32,pp]                                                               5155.9       1.6     918    5618.2   0.00       5
+MUL_MAT[q4_g64 K=6656 M=4992 T=512,pp]                                            1993.7     170.5     459    4715.2   7.22       4
+MUL_MAT[q4_g64 K=4992 M=6656 T=512,pp]                                            1273.7      99.3     459    2991.1  11.38       6
+FLASH_ATTN_EXT[D=128 H=8 Hkv=1 Nq=512 Nkv=2560 k=f16,pp]                           590.3      97.7     351    1960.1   2.74       1
+MUL_MAT[q4_g64 K=6656 M=1024 T=512,pp]                                             551.3      29.1     927     626.2  11.15       6
+MUL_MAT[q4_g64 K=6656 M=4992 T=1,tg]                                               301.8      24.9    5775      56.6   1.17     330
+MAP_CUSTOM1[f32,tg]                                                                300.7      11.1   11550      27.0   0.00       2
+MUL_MAT[q4_g64 K=6656 M=128 T=512,pp]                                              185.8     123.7     936     330.6   2.64       1
+RMS_NORM[f32 ne=6656x512x1x1,pp]                                                   287.0      15.6    1854     163.2   0.00     167
+MUL_MAT[q4_g64 K=1024 M=6656 T=512,pp]                                             244.6      25.1     459     587.7  11.88       7
+MUL_MAT[q4_g64 K=4992 M=6656 T=1,tg]                                               151.6      13.7    5775      28.6   2.32     653
+FLASH_ATTN_EXT[D=128 H=8 Hkv=1 Nq=1 Nkv=2560 k=f16,pp]                             153.6       5.3    4329      36.7   0.29      36
+FLASH_ATTN_EXT[D=128 H=8 Hkv=1 Nq=512 Nkv=8192 k=f16,pp]                           117.4       0.0      13    9031.0   1.90       0
+MUL_MAT[q4_g64 K=6656 M=1024 T=1,tg]                                                96.6      16.7   11547       9.8   1.39     391
+FLASH_ATTN_EXT[D=128 H=8 Hkv=1 Nq=512 Nkv=7680 k=f16,pp]                           108.4       0.0      13    8339.2   1.93       0
+RMS_NORM[f32 ne=6656x1x1x1,tg]                                                      82.1      20.9   12000       8.6   0.00       6
+FLASH_ATTN_EXT[D=128 H=8 Hkv=1 Nq=512 Nkv=7168 k=f16,pp]                            94.4       2.6      13    7464.2   2.01       0
+MUL_MAT[q4_g64 K=1024 M=6656 T=1,tg]                                                74.9      19.7    5775      16.4   0.83     234
+FLASH_ATTN_EXT[D=128 H=8 Hkv=1 Nq=1 Nkv=8448 k=f16,pp]                              89.4       1.7    1443      63.2   0.55      68
+FLASH_ATTN_EXT[D=128 H=8 Hkv=1 Nq=512 Nkv=6656 k=f16,pp]                            82.2       4.5      13    6671.5   2.09       1
+ADD[f32 ne=6656x512x1x1,pp]                                                         57.7      25.7     918      90.9   0.00     450
+FLASH_ATTN_EXT[D=128 H=8 Hkv=1 Nq=512 Nkv=6144 k=f16,pp]                            74.2       1.9      13    5857.2   2.20       1
+FLASH_ATTN_EXT[D=128 H=8 Hkv=1 Nq=512 Nkv=5632 k=f16,pp]                            61.9       4.6      13    5122.3   2.31       1
+MUL_MAT[q4_g64 K=6656 M=128 T=1,tg]                                                 51.4      15.1   11544       5.8   0.30      83
+FLASH_ATTN_EXT[D=128 H=8 Hkv=1 Nq=512 Nkv=5120 k=f16,pp]                            52.5       5.4      13    4457.2   2.41       1
+FLASH_ATTN_EXT[D=128 H=8 Hkv=1 Nq=512 Nkv=4608 k=f16,pp]                            36.5      13.9      13    3875.5   2.49       1
+ROPE[f32,pp]                                                                        40.0       8.9    4680      10.5   0.00      31
+FLASH_ATTN_EXT[D=128 H=8 Hkv=1 Nq=512 Nkv=4096 k=f16,pp]                            35.1       9.6      13    3437.2   2.50       1
+ROPE[f32,tg]                                                                        32.8       5.1    4680       8.1   0.00       5
+SET_ROWS[f32,pp]                                                                    19.0       7.7   12480       2.1   0.00     977
+##### build log tail (565055)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+fb9e45dee LLAMA_STATE_TP=E: a server with the whole model saves a state for each node of a tensor-parallel group; the group loads it (Muse)
+== build done
