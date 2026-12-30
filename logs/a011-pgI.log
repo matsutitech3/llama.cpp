@@ -1,0 +1,18 @@
+== node fx14.cloud.r-ccs.riken.jp part pgI commit 67b449280 Router: PD_RUN, the most answers at once per server; load test with fu
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx14-root xfs, free 331G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_21:38:37 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_15:29:01 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1458071 s ago)
+== stage: untimed load took 46 s
+   waiting for the GPU's side
+   /tmp/satoshi.matsuoka/tp-565690/m-tp0of4.gguf: 5.27 GB
+   /tmp/satoshi.matsuoka/tp-565690/m-tp1of4.gguf: 4.51 GB
+   /tmp/satoshi.matsuoka/tp-565690/m-tp2of4.gguf: 4.51 GB
+   /tmp/satoshi.matsuoka/tp-565690/m-tp3of4.gguf: 4.51 GB
+   none: ready after 81 s, GB left 9.6 11.5 11.5 11.2 
+0: 31.19.047.635 W slot   operator(): id  0 | task 18125 | failed to load context checkpoint restored from a slot file
+0: 31.26.052.052 E srv    send_error: task id = 18238, error: n_new_max: 3398 tokens of the prompt are not cached
+0: 31.53.339.010 W slot   operator(): id  2 | task 19122 | failed to load context checkpoint restored from a slot file
+0: 32.01.907.225 E srv    send_error: task id = 19258, error: n_new_max: 5478 tokens of the prompt are not cached
+== done
