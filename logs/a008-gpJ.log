@@ -1,0 +1,48 @@
+== node ai-l40s-01.cloud.r-ccs.riken.jp part gpJ commit eca8009c1 gpI / pgI, gpJ / pgJ: load test of Muse and Inkling, one L40S and a tensor-parallel group 
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+   state-send: built, verbs headers: -DPIPE_RDMA
+   GPU memory with the server up: 39549 MiB
+== answers by a tensor-parallel group of 4 nodes, drafts: none
+   hand-over check long prompt              first token    2.42 s, D read     1 tokens, decode   38.7 tok/s, answer 47163d08
+   hand-over check second turn              first token    0.65 s, D read    43 tokens, decode   40.5 tok/s, answer d10becb5
+   hand-over check short prompt             first token    0.52 s, D read    60 tokens, decode   40.8 tok/s, answer fa4d5a30
+   hand-over check long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   hand-over check the other user meanwhile: 37.1 tok/s, longest pause 0.22 s
+== Inkling, L40S + 4, one full window, 1 users: 2 requests in 290 s, 0 failed
+   work: prompts 230112 .. 230966 tokens (median 230966), new tokens 230455, answers 330 .. 511, 841 tokens; code 0, prose 2, edit 0; 1 follow-up turns
+   RESULT Inkling, L40S + 4 | level 9 | users 1 | prompt 793 tok/s | answers 2.9 tok/s (while requests were waiting 3.1) | 0.41 requests/min
+   first token: median 246.3 s, 95% 246.3; prompts under 1k new tokens 9.4 / 9.4 (1), longer 246.3 / 246.3; each answer: median 32.3 tok/s, slowest 5% 32.0; pauses between tokens: 99% 0.04 s, longest 0.1
+   per user (wanted: 30 - 50 tok/s): 100% of the answers at 30 tok/s or more, 0% at 50 or more, slowest 32.0; with 64k tokens or more of context: 2 answers, 100% at 30 or more
+   busy: reading 79% of the time (0.8 prompts at once, 0.0 waiting), answering 12% (0.1 at once, 0.0 waiting); conversations sent to the SSD 0, back from it 0, missing there 0
+   longest: 230966 tokens of prompt, first token after 9.4 s, 330 tokens of answer at 32.3 tok/s
+== Inkling, L40S + 4, very mixed, 1 users: 13 requests in 269 s, 0 failed
+   work: prompts 644 .. 31087 tokens (median 2614), new tokens 48990, answers 38 .. 1621, 6118 tokens; code 10, prose 3, edit 0; 7 follow-up turns
+   RESULT Inkling, L40S + 4 | level 3 | users 1 | prompt 182 tok/s | answers 22.7 tok/s (while requests were waiting 22.0) | 2.90 requests/min
+   first token: median 2.5 s, 95% 21.5; prompts under 1k new tokens 2.5 / 4.1 (8), longer 3.0 / 21.5; each answer: median 40.9 tok/s, slowest 5% 32.7; pauses between tokens: 99% 0.03 s, longest 0.1
+   per user (wanted: 30 - 50 tok/s): 100% of the answers at 30 tok/s or more, 0% at 50 or more, slowest 32.7; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   busy: reading 9% of the time (0.1 prompts at once, 0.0 waiting), answering 64% (0.6 at once, 0.0 waiting); conversations sent to the SSD 0, back from it 0, missing there 0
+   longest: 31087 tokens of prompt, first token after 2.7 s, 140 tokens of answer at 32.8 tok/s
+== Inkling, L40S + 4, very mixed, 2 users: 14 requests in 234 s, 0 failed
+   work: prompts 347 .. 5696 tokens (median 2770), new tokens 11988, answers 38 .. 2044, 8504 tokens; code 1, prose 10, edit 3; 8 follow-up turns
+   RESULT Inkling, L40S + 4 | level 3 | users 2 | prompt 51 tok/s | answers 36.3 tok/s (while requests were waiting 30.8) | 3.59 requests/min
+   first token: median 2.8 s, 95% 17.8; prompts under 1k new tokens 2.7 / 17.8 (12), longer 3.3 / 3.3; each answer: median 23.5 tok/s, slowest 5% 17.8; pauses between tokens: 99% 0.06 s, longest 5.4
+   per user (wanted: 30 - 50 tok/s): 7% of the answers at 30 tok/s or more, 0% at 50 or more, slowest 17.8; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   busy: reading 2% of the time (0.0 prompts at once, 0.0 waiting), answering 100% (1.7 at once, 0.0 waiting); conversations sent to the SSD 0, back from it 0, missing there 0
+   longest: 5696 tokens of prompt, first token after 2.7 s, 207 tokens of answer at 38.1 tok/s
+== Inkling, L40S + 4, very mixed, 4 users: 14 requests in 295 s, 0 failed
+   work: prompts 486 .. 27067 tokens (median 3322), new tokens 41432, answers 76 .. 1432, 7599 tokens; code 9, prose 0, edit 5; 8 follow-up turns
+   RESULT Inkling, L40S + 4 | level 3 | users 4 | prompt 140 tok/s | answers 25.8 tok/s (while requests were waiting 18.9) | 2.85 requests/min
+   first token: median 14.4 s, 95% 106.2; prompts under 1k new tokens 5.0 / 92.4 (9), longer 20.9 / 106.2; each answer: median 23.3 tok/s, slowest 5% 22.3; pauses between tokens: 99% 0.06 s, longest 0.5
+   per user (wanted: 30 - 50 tok/s): 14% of the answers at 30 tok/s or more, 0% at 50 or more, slowest 22.3; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   busy: reading 7% of the time (0.1 prompts at once, 0.0 waiting), answering 89% (1.5 at once, 0.8 waiting); conversations sent to the SSD 0, back from it 0, missing there 0
+   longest: 27067 tokens of prompt, first token after 106.2 s, 88 tokens of answer at 23.0 tok/s
+   13:57:17 prompt of 1224 tokens through P: waited 0.00 s, read 1.29, saved 0.45, moved 0.29, waited for D 0.00, loaded 0.11 s, server 0 slot 0
+   13:57:29 prompt of 5010 tokens through P: waited 0.00 s, read 10.06, saved 1.37, moved 0.41, waited for D 1.89, loaded 0.24 s, server 0 slot 1
+   13:57:48 prompt of 27067 tokens through P: waited 1.36 s, read 9.41, saved 1.50, moved 0.61, waited for D 19.10, loaded 0.39 s, server 0 slot 0
+   13:59:06 prompt of 5681 tokens through P: waited 0.00 s, read 1.98, saved 1.05, moved 0.51, waited for D 74.09, loaded 0.40 s, server 0 slot 0
+   13:59:17 prompt of 2441 tokens through P: waited 0.00 s, read 1.78, saved 0.71, moved 0.44, waited for D 82.05, loaded 0.26 s, server 0 slot 1
+   13:59:29 prompt of 2673 tokens through P: waited 0.00 s, read 1.64, saved 0.45, moved 0.34, waited for D 21.05, loaded 0.21 s, server 0 slot 0
+   13:59:37 prompt of 2681 tokens through P: waited 0.00 s, read 0.21, saved 0.68, moved 0.54, waited for D 18.79, loaded 0.27 s, server 0 slot 0
+   13:59:45 prompt of 3148 tokens through P: waited 0.00 s, read 1.81, saved 0.51, moved 0.39, waited for D 3.17, loaded 0.26 s, server 0 slot 1
+   14:00:06 prompt of 3501 tokens through P: waited 0.00 s, read 1.54, saved 0.76, moved 0.60, waited for D 0.00, loaded 0.30 s, server 0 slot 1
+== done
