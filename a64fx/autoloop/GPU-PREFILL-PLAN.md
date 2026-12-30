@@ -74,3 +74,9 @@ Misses (a full window read again: first token 983 s, second turns after 30 s): t
 far earlier. Now LLAMA_SLOT_CACHE=1 (server behind a router) keeps idle conversations in memory, such files have no checkpoints, and cached prompts are compared by what can be reused of them.
 Time of a pass on 4 nodes: Muse 10 + 5.5 x answers + 0.033 x thousands of context tokens in ms, Inkling 14.8 + 8.4 + 0.034: PD_PASS in the router admits an answer only if all keep 30 tok/s (PD_TPS).
 Queued: a013 (Muse), a014 (Inkling) with all of it.
+a013, Muse with PD_PASS (30 tok/s): 2 / 4 full windows answering together: every answer at 30 or more (40 / 36 median), no conversation lost. Very mixed 2 / 4 / 8 users: only 93 / 50 / 11% at 30 or more
+(a011 with at most 3 answers: 3 / 4 / 8 users 100 / 100 / 63%): the rule gives the undisturbed speed, answers also stand still while states load and follow-ups are read. Now PD_TPS=34 for Muse.
+a014, Inkling: the second full window's first token still after 976 s with nothing lost, so the lost conversation of a012 was not its cause: the first window is read in 247 s, the second in 728: 3 times,
+as the card's one memory for all slots makes it scan the other user's 227k tokens too. Now --no-kv-unified there; for that a file of one conversation no longer depends on the number of streams.
+Second turns at 226k took 8 - 25 s: the router let the nodes read up to 1/32 of the context themselves (7000 tokens at 95 tok/s). Now PD_READ: whoever is sooner, the pause of the others counted.
+Queued: a015 (Inkling), a016 (Muse).

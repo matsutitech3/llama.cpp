@@ -2530,7 +2530,12 @@ void llama_kv_cache::state_write(llama_io_write_i & io, llama_seq_id seq_id, lla
         return;
     }
 
-    io.write(&n_stream, sizeof(n_stream));
+    // one conversation lives in one stream: written as if there were no others, so that it loads into a cache with another number of streams (--kv-unified or not)
+    const uint32_t s0 = seq_id == -1 ? 0 : seq_to_stream[seq_id];
+    const uint32_t s1 = seq_id == -1 ? n_stream : s0 + 1;
+    const uint32_t n_stream_io = io.layout_only() ? n_stream : s1 - s0;
+
+    io.write(&n_stream_io, sizeof(n_stream_io));
 
     if (io.layout_only()) {
         io.write(&n_swa, sizeof(n_swa));
@@ -2539,7 +2544,7 @@ void llama_kv_cache::state_write(llama_io_write_i & io, llama_seq_id seq_id, lla
         return;
     }
 
-    for (uint32_t s = 0; s < n_stream; ++s) {
+    for (uint32_t s = s0; s < s1; ++s) {
         cell_ranges_t cr { s, {} };
 
         uint32_t cell_count = 0;
@@ -2631,7 +2636,7 @@ const slot_info_vec_t *   sinfos_in) {
 
     uint32_t n_stream_cur;
     io.read(&n_stream_cur, sizeof(n_stream_cur));
-    if (n_stream_cur != n_stream) {
+    if (n_stream_cur != n_stream && !(seq_id != -1 && n_stream_cur == 1)) {
         throw std::runtime_error("n_stream mismatch");
     }
 
@@ -2641,7 +2646,7 @@ const slot_info_vec_t *   sinfos_in) {
         clear(true);
     }
 
-    for (uint32_t s = 0; s < n_stream; ++s) {
+    for (uint32_t s = 0; s < n_stream_cur; ++s) {
         uint32_t cell_count;
         io.read(&cell_count, sizeof(cell_count));
 
