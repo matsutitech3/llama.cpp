@@ -1,0 +1,39 @@
+== node ai-l40s-01.cloud.r-ccs.riken.jp part gpZ commit 101ac0405 LLAMA_STATE_TP for Inkling 2 (heads and convolution channels of each node); gpZ / pgZ
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+   state-send: built, verbs headers: -DPIPE_RDMA
+   Inkling: prompt 512, generated 0, depth 0, ub 512: 5220.8 tok/s (+- 0.0)
+   Inkling: prompt 0, generated 32, depth 0, ub 512: 109.5 tok/s (+- 0.0)
+   Inkling: prompt 8192, generated 0, depth 0, ub 1024: 5613.2 tok/s (+- 4.8)
+   Inkling: prompt 8192, generated 0, depth 0, ub 2048: 5852.1 tok/s (+- 25.7)
+   Inkling: prompt 8192, generated 0, depth 0, ub 4096: 4727.2 tok/s (+- 23.9)
+   Inkling: prompt 32768, generated 0, depth 0, ub 2048: 4410.0 tok/s (+- 0.0)
+   Inkling: prompt 131072, generated 0, depth 0, ub 2048: 2206.2 tok/s (+- 0.0)
+   GPU memory with the server up: 28663 MiB
+== answers by a tensor-parallel group of 4 nodes, drafts: none
+   L40S + 4, none long prompt              first token    2.42 s, D read     1 tokens, decode   41.6 tok/s, answer a4236325
+   L40S + 4, none second turn              first token    1.02 s, D read   211 tokens, decode   41.5 tok/s, answer 40f3de91
+   L40S + 4, none short prompt             first token    0.49 s, D read    60 tokens, decode   44.1 tok/s, answer 4ee0962a
+   L40S + 4, none long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   L40S + 4, none the other user meanwhile: 41.9 tok/s, longest pause 0.09 s
+   L40S + 4, none long prompt              first token    9.47 s, D read     1 tokens, decode   40.6 tok/s, answer 6777650f
+   L40S + 4, none second turn              first token    1.53 s, D read   211 tokens, decode   40.6 tok/s, answer 7d8d8b74
+   L40S + 4, none short prompt             first token    0.54 s, D read    60 tokens, decode   43.7 tok/s, answer 4ee0962a
+   L40S + 4, none long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   L40S + 4, none the other user meanwhile: 40.5 tok/s, longest pause 0.69 s
+   L40S + 4, none long prompt              first token   28.31 s, D read     1 tokens, decode   38.5 tok/s, answer 34808071
+   L40S + 4, none second turn              first token    2.36 s, D read   211 tokens, decode   38.9 tok/s, answer 57b9ca76
+   L40S + 4, none short prompt             first token    0.70 s, D read    60 tokens, decode   43.9 tok/s, answer 4ee0962a
+   L40S + 4, none long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   L40S + 4, none the other user meanwhile: 41.4 tok/s, longest pause 0.27 s
+   4 nodes, none long prompt              first token   10.04 s, D read  4056 tokens, decode   42.3 tok/s, answer 9fd415dd
+   4 nodes, none second turn              first token    1.00 s, D read   214 tokens, decode   42.0 tok/s, answer 2da348c3
+   4 nodes, none short prompt             first token    0.48 s, D read    60 tokens, decode   44.0 tok/s, answer 4ee0962a
+   4 nodes, none long prompt, 2 users     first token    0.00 s, D read  2808 tokens, decode    0.0 tok/s, answer d41d8cd9
+   4 nodes, none the other user meanwhile: 42.2 tok/s, longest pause 0.09 s
+   12:39:09 prompt of 4056 tokens through P: waited 0.00 s, read 1.11, saved 0.56, moved 0.30, waited for D 0.00, loaded 0.16 s, server 0 slot 0
+   12:40:35 prompt of 2808 tokens through P: waited 0.00 s, read 0.74, saved 0.49, moved 0.35, waited for D 67.24, loaded 0.12 s, server 0 slot 0
+   12:40:44 prompt of 26165 tokens through P: waited 0.00 s, read 6.66, saved 1.46, moved 0.47, waited for D 0.00, loaded 0.33 s, server 0 slot 0
+   12:42:12 prompt of 24584 tokens through P: waited 0.00 s, read 6.28, saved 1.41, moved 0.62, waited for D 62.67, loaded 0.31 s, server 0 slot 0
+   12:42:40 prompt of 65411 tokens through P: waited 0.00 s, read 23.02, saved 2.87, moved 0.81, waited for D 0.00, loaded 0.67 s, server 0 slot 0
+   12:44:09 prompt of 65274 tokens through P: waited 0.00 s, read 22.75, saved 2.91, moved 1.02, waited for D 42.43, loaded 0.67 s, server 0 slot 0
+== done
