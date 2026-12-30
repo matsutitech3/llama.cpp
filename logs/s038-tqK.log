@@ -1,0 +1,42 @@
+== node fx04.cloud.r-ccs.riken.jp part tqK commit 96bfc1a9b Tensor parallelism: sums of prompts with 16-bit floats and timers; tqK
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 361G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_13:31:47 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-20_02:10:37 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+    2026-12-18_11:41:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-302e8e43-770a8b080-6b249d52-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1443563 s ago)
+== stage: untimed load took 45 s
+   hosts fx04,fx05,fx06,fx07
+   TP Muse reads, 1 node(s), 16 bits 1, ubatch 1024:  pp4096 240.50 
+   TP Muse reads, 1 node(s), 16 bits 1, ubatch 2048:  pp4096 243.61 
+   TP Muse reads, 2 node(s), 16 bits 0, ubatch 1024:  pp4096 369.26 
+1: XG_PP node 1: 1040 sums of prompts, last 6815744 floats; ms each: first wait for the others 0.07, start 0.02, then copy 0.92, wait 3.28, add 1.05
+   TP Muse reads, 2 node(s), 16 bits 0, ubatch 2048:  pp4096 373.05 
+   TP Muse reads, 2 node(s), 16 bits 1, ubatch 1024:  pp4096 406.28 
+1: XG_PP node 1: 1040 sums of prompts, last 6815744 floats; ms each: first wait for the others 0.06, start 0.02, then copy 0.56, wait 1.63, add 0.63
+   TP Muse reads, 2 node(s), 16 bits 1, ubatch 2048:  pp4096 410.69 
+   TP Muse reads, 4 node(s), 16 bits 0, ubatch 1024:  pp4096 412.83 
+3: XG_PP node 3: 1040 sums of prompts, last 6815744 floats; ms each: first wait for the others 0.14, start 0.02, then copy 1.05, wait 8.49, add 1.45
+   TP Muse reads, 4 node(s), 16 bits 0, ubatch 2048:  pp4096 421.79 
+   TP Muse reads, 4 node(s), 16 bits 1, ubatch 1024:  pp4096 533.25 
+3: XG_PP node 3: 1040 sums of prompts, last 6815744 floats; ms each: first wait for the others 0.12, start 0.02, then copy 0.63, wait 4.17, add 0.76
+   TP Muse reads, 4 node(s), 16 bits 1, ubatch 2048:  pp4096 539.80 
+   TP log probability, 4 nodes, prompts with 16 bits 0: NLL 1 per batch again: 1.64921 per token, difference to 1 per batch -0.00000 +- 0.00000 (s|NLL 1 per batch, rotary base times 1 + 1e-4: 1.64921 per token, difference to 1 per batch |NLL 1 per batch, rotary base times 1 + 1e-5: 1.64921 per token, difference to 1 per batch |NLL 1 per batch: 1.64921 per token, difference to 1 per batch -0.00000 +- 0.00000 (standar|NLL 2 per batch: 1.64677 per token, difference to 1 per batch -0.00244 +- 0.00135 (standar|NLL 4 per batch: 1.64747 per token, difference to 1 per batch -0.00174 +- 0.00156 (standar|NLL 8 per batch: 1.64849 per token, difference to 1 per batch -0.00071 +- 0.00195 (standar
+   TP log probability, 4 nodes, prompts with 16 bits 1: NLL 1 per batch again: 1.64570 per token, difference to 1 per batch -0.00000 +- 0.00000 (s|NLL 1 per batch, rotary base times 1 + 1e-4: 1.64570 per token, difference to 1 per batch |NLL 1 per batch, rotary base times 1 + 1e-5: 1.64570 per token, difference to 1 per batch |NLL 1 per batch: 1.64570 per token, difference to 1 per batch -0.00000 +- 0.00000 (standar|NLL 2 per batch: 1.64456 per token, difference to 1 per batch -0.00114 +- 0.00131 (standar|NLL 4 per batch: 1.64253 per token, difference to 1 per batch -0.00317 +- 0.00180 (standar|NLL 8 per batch: 1.64740 per token, difference to 1 per batch +0.00171 +- 0.00187 (standar
+llama: locked 26 code/rodata mappings of the program and its libraries (20.8 MiB)
+load_tensors: dropped the model files' page cache; kswapd scanned 0 pages in 0.30 s after the load
+load_tensors: private anonymous memory: 5.07 GiB in 16 mappings, 0.03 GiB of it not resident after the load (swapped out or never touched); mlocked 5.
+ggml-xgroup: node 0 of 4
+XG_PP node 0: 1040 sums of prompts, last 6815744 floats; ms each: first wait for the others 0.12, start 0.01, then copy 0.62, wait 4.16, add 0.76
+| model                          |       size |     params | backend    | threads | cpu_mask   | cpu_strict |       poll | n_ubatch |  fa |         lm
+| ------------------------------ | ---------: | ---------: | ---------- | ------: | ---------- | ---------: | ---------: | -------: | --: | ---------:
+| muse-glimmer 30B Q4_K - Small  |   4.91 GiB |     9.36 B | CPU        |      48 | 0xFFFFFFFFFFFF |          1 |        100 |     1024 |   1 |      m
+XG_SUM node 0: 12 sums of one token; us each: send 10.56, wait mean 29.56 p50 26.68 p90 61.97 p99 119.57 max 120, add 5.17
+build: 96bfc1a9b (14635)
+##### build log tail (565104)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+96bfc1a9b Tensor parallelism: sums of prompts with 16-bit floats and timers; tqK
+== build done
