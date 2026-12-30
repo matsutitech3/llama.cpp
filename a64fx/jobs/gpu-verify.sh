@@ -83,7 +83,7 @@ gp[PQRTUVW])   # files in /tmp: /dev/shm is emptied when another job of the acco
   HS=$(cat $R/d.hosts); ND=$(tr ',' '\n' < $R/d.hosts | grep -c .); W=$(cat $R/d.window); UDS=$(for h in ${HS//,/ }; do echo http://$h:18091; done | paste -sd,); echo "   $ND answering nodes, window $W"
   if [ $PART = gpQ ] || [ $PART = gpP ]; then timeout -s KILL 3000 python3 $T/pd-quality.py $UP $UDS $HS 18095 $L 2048,8192,32768 4 96 2>&1 | tail -n 20 | cut -c1-300
   else US=1,2,4,8,16,32,64; [ $ND -ge 8 ] && US=1,4,8,16,32,64,128; case $PART in gpU|gpW) LV=9,0 ;; *) LV=3 ;; esac
-    GB=$(cat $R/d.gb); PD_LONG=0 PD_CACHE_GB=$((GB * 9 / 10)) PD_KB=30 python3 $T/pd-router.py $P2 $UP $UDS $HS 18095 $L 2> $L/router.log & RR=$!; sleep 5; timeout -s KILL 300 python3 $T/pd-chat-test.py "hand-over check" http://127.0.0.1:$P2 3000 32 2>&1 | cut -c1-200
+    GB=$(cat $R/d.gb); PD_TPS=${PD_TPS:-31} PD_PASS=${PD_PASS:-6.2,4.6,0.025} PD_LONG=0 PD_CACHE_GB=$((GB * 9 / 10)) PD_KB=30 python3 $T/pd-router.py $P2 $UP $UDS $HS 18095 $L 2> $L/router.log & RR=$!; sleep 5; timeout -s KILL 300 python3 $T/pd-chat-test.py "hand-over check" http://127.0.0.1:$P2 3000 32 2>&1 | cut -c1-200
     if grep -q "not used" $L/router.log; then echo "== the hand-over fails, no load test"; grep "not used" $L/router.log | head -n 2 | cut -c1-240
     else nvidia-smi --query-gpu=power.draw,utilization.gpu --format=csv,noheader,nounits -l 5 > $L/pw & NV=$!
       PD_JSON=$L/j timeout -s KILL 6000 python3 $T/pd-load.py "L40S+${ND}x1" http://127.0.0.1:$P2 $US 8000 512 $W $LV 2>&1 | stdbuf -oL cut -c1-420; kill $NV
@@ -157,10 +157,10 @@ gpJ)   # deployment load test, Inkling: one L40S in front of one tensor-parallel
   UP=http://127.0.0.1:$P1; for i in $(seq 1200); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $UP/health)" = 200 ] && break; kill -0 $PA 2>/dev/null || break; sleep 1; done; kill -0 $PA 2>/dev/null || { echo "== no server here"; tail -n 8 $L/p.log | cut -c1-200; touch $R/stop; rm -rf $L; exit 1; }
   echo "   GPU memory with the server up: $(nvidia-smi --query-gpu=memory.used --format=csv,noheader | paste -sd' ')"
   for a in none; do for i in $(seq 5400); do [ -e $R/d-$a ] || [ -e $R/gone ] && break; sleep 1; done; [ -e $R/d-$a ] || { echo "== the answering nodes did not come ($a)"; break; }
-    HS=$(cat $R/d.hosts); UD=http://${HS%%+*}:18091; echo "== answers by a tensor-parallel group of $(echo $HS | tr '+' '\n' | wc -l) nodes, drafts: $a"; PD_POOL_P=498176 PD_READ=0.003,0.00004,1,0.02,2000 PD_PASS=${PD_PASS:-13.5,6.5,0.034} python3 $T/pd-router.py $P2 $UP $UD $HS 18095 $L 2> $L/router.log & RR=$!; sleep 4
+    HS=$(cat $R/d.hosts); UD=http://${HS%%+*}:18091; echo "== answers by a tensor-parallel group of $(echo $HS | tr '+' '\n' | wc -l) nodes, drafts: $a"; PD_POOL_P=498176 PD_READ=0.003,0.00004,1,0.02,2000 PD_TPS=${PD_TPS:-31} PD_PASS=${PD_PASS:-13,6.2,0.045} python3 $T/pd-router.py $P2 $UP $UD $HS 18095 $L 2> $L/router.log & RR=$!; sleep 4
     timeout -s KILL 300 python3 $T/pd-chat-test.py "hand-over check" http://127.0.0.1:$P2 3000 32 2>&1 | cut -c1-200
     timeout -s KILL 900 python3 $T/pd-diff.py "Inkling, read by the card or by the nodes" http://127.0.0.1:$P2 $UD 3000,20000 2>&1 | tail -n 3 | cut -c1-300
-    timeout -s KILL 2400 python3 $T/pd-load.py "Inkling, L40S + 4" http://127.0.0.1:$P2 2 8000 512 249088 8 2>&1 | stdbuf -oL cut -c1-420; timeout -s KILL 3600 python3 $T/pd-load.py "Inkling, L40S + 4, 30 tok/s kept" http://127.0.0.1:$P2 2,4 8000 512 249088 3 2>&1 | stdbuf -oL cut -c1-420
+    timeout -s KILL 2400 python3 $T/pd-load.py "Inkling, L40S + 4" http://127.0.0.1:$P2 3 8000 512 249088 8 2>&1 | stdbuf -oL cut -c1-420; timeout -s KILL 3600 python3 $T/pd-load.py "Inkling, L40S + 4, 30 tok/s kept" http://127.0.0.1:$P2 4,8 8000 512 249088 3 2>&1 | stdbuf -oL cut -c1-420
     grep -E "prompt of [0-9]{6} tokens|[0-9]{6} tokens, [0-9]+ of them new" $L/router.log | cut -c1-200 | sed 's/^/   /' | head -n 14; grep -E "through P|not used" $L/router.log | cut -c1-200 | sed 's/^/   /' | tail -n 9; kill $RR; touch $R/next-$a; done
   touch $R/stop; grep -hiE "error|failed" $L/p.log | tail -n 5 | cut -c1-200; kill $PA; wait $PA 2>/dev/null; rm -rf $L $C ;;
 gpK)

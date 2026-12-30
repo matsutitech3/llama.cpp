@@ -86,3 +86,8 @@ a015, Inkling with a memory per slot on the card: full windows read in 166 / 336
 A full window's state: saved in 6 - 8.5 s, moved in 2, loaded in 2.
 Inkling's experts are now cut over the nodes (320 / 320 / 256 / 256 of 1152 hidden units): about 7 of the 28 ms of a pass with two answers, and 17 GB on every node before. The sums are the same bits on
 all nodes, so all route alike. Queued: s047 (speed, log probability), a017 (load test).
+s047, Inkling with the experts cut over 4 nodes, tok/s together, 1 / 2 / 3 / 4 answers: 44.7 / 70.1 / 86.8 / 96.8 -> 54.2 / 83.7 / 107.4 / 128.5; behind 8k each 42.3 / 62.2 / - / 82.8 -> 50.4 / 72.7 / - / 103.9;
+2 x 32k 57 -> 66.5. Reading 8k: 441 -> 631 tok/s. 17.1 -> 5.7 GB of weights a node. Log probability 1.1164 (1 token a pass) / 1.1212 (2) against 1.1256 / 1.1192: the same within the error.
+a017, load test: mixed 2 / 4 users: all answers at 30 or more (median 36 / 35; before 30 / 29 with 36 / 29% at 30); 2 full windows 27.7 and 30.4 (one of them stood still while the other's state came).
+Follow-ups "not held": the load test forces the answers' length past their end, so their text comes back as other tokens from there on; P then reads them, which is sooner. Not an error.
+Pass of Inkling now 13 + 6.2 x answers + 0.045 x k tokens, Qwen4 on one node 6.2 + 4.6 + 0.025. Queued: a018 (Inkling, 4 windows on D, 3 full at once, 4 / 8 users), a019 (Qwen4, L40S + 4 x 1 node, PD_PASS).
