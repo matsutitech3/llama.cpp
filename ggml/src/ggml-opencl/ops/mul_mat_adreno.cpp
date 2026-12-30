@@ -3431,12 +3431,6 @@ void ggml_cl_load_kernels_mul_mat_adreno(ggml_backend_opencl_context * backend_c
             cl_program prog = build_program_from_source(backend_ctx, src.c_str(), opts);
             CL_CHECK((backend_ctx->mul_mat.kernel_gemm_cpul_kq_q8_1_dp4a[t] = clCreateKernel(prog, "kernel_gemm_cpul_kq_q8_1_dp4a", &err), err));
             CL_CHECK((backend_ctx->mul_mat_id.kernel_gemm_moe_cpul_kq_q8_1_dp4a[t] = clCreateKernel(prog, "kernel_gemm_moe_cpul_kq_q8_1_dp4a", &err), err));
-            if (t == GGML_TYPE_IQ3_S) {   // the experts use the packed layout
-                cl_program pp = build_program_from_source(backend_ctx, src.c_str(), opts + " -DCPUL_PACKED=1");
-                CL_CHECK(clReleaseKernel(backend_ctx->mul_mat_id.kernel_gemm_moe_cpul_kq_q8_1_dp4a[t]));
-                CL_CHECK((backend_ctx->mul_mat_id.kernel_gemm_moe_cpul_kq_q8_1_dp4a[t] = clCreateKernel(pp, "kernel_gemm_moe_cpul_kq_q8_1_dp4a", &err), err));
-                CL_CHECK(clReleaseProgram(pp));
-            }
             if (t == GGML_TYPE_Q4_K && backend_ctx->mul_mat.gemm_cpul_q4k_unit_tile > 0) {
                 CL_CHECK((backend_ctx->mul_mat.kernel_gemm_cpul_q4k_unit_q8_1_dp4a = clCreateKernel(prog, "kernel_gemm_cpul_q4k_unit_q8_1_dp4a", &err), err));
             }

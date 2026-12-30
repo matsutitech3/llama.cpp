@@ -4643,104 +4643,6 @@ static inline bool ggml_repack_use_tail_gemm(int64_t ne11, int64_t ne12) {
     return ne12 == 1 && ne11 < 8 && tail >= ggml_repack_tail_min();
 }
 
-#if defined(__aarch64__) && defined(__ARM_NEON) && defined(__ARM_FEATURE_DOTPROD)
-// IQ3_S with every 4 weights in one 13-bit field (9-bit codebook index, 4 signs), so one table load gives 4 signed weights.
-// Same 110 bytes per block: d f16 @0, scales[4] @2, then per 32 weights 8 fields in 13 bytes @6. The GPU reads this layout
-// too (gemm_cpul_kq_q8_1_dp4a.cl, CPUL_PACKED). Used for expert tensors in hybrid mode.
-static const uint32_t * ggml_iq3_s_signed_grid() {
-    static const std::vector<uint32_t> tab = [] {
-        std::vector<uint32_t> t(8192);
-        for (uint32_t i = 0; i < 8192; i++) {
-            uint32_t v = 0;
-            for (int k = 0; k < 4; k++) {
-                const int w = (iq3s_grid[i & 511] >> (8*k)) & 255;
-                v |= (uint32_t) (uint8_t) ((i >> (9 + k)) & 1 ? -w : w) << (8*k);
-            }
-            t[i] = v;
-        }
-        return t;
-    }();
-    return tab.data();
-}
-
-template <> int repack<block_iq3_s, 8, 1>(struct ggml_tensor * t, const void * data, size_t data_size) {
-    GGML_ASSERT(data_size == ggml_nbytes(t));
-    const block_iq3_s * src = (const block_iq3_s *) data;
-    uint8_t           * dst = (uint8_t *) t->data;
-    for (size_t i = 0; i < data_size / sizeof(block_iq3_s); i++, dst += sizeof(block_iq3_s)) {
-        const block_iq3_s b = src[i];
-        memcpy(dst, &b.d, 2);
-        memcpy(dst + 2, b.scales, 4);
-        for (int j = 0; j < 8; j++) {
-            uint64_t v[2] = { 0, 0 };   // fields 0-3 and 4-7, 52 bits each
-            for (int k = 0; k < 8; k++) {
-                const uint64_t g = b.qs[8*j + k] | (((b.qh[j] >> k) & 1) << 8);
-                const uint64_t s = (b.signs[4*j + k/2] >> (4*(k & 1))) & 15;
-                v[k/4] |= (g | (s << 9)) << (13*(k & 3));
-            }
-            const uint64_t lo = v[0] | (v[1] << 52);
-            const uint64_t hi = v[1] >> 12;
-            memcpy(dst + 6 + 13*j,     &lo, 8);
-            memcpy(dst + 6 + 13*j + 8, &hi, 5);
-        }
-    }
-    return 0;
-}
-
-template <> void gemv<block_iq3_s, 8, 1, GGML_TYPE_Q8_K>(int n, float * s, size_t bs, const void * vx, const void * vy, int nr, int nc) {
-    const uint32_t   * tab = ggml_iq3_s_signed_grid();
-    const uint8_t    * x   = (const uint8_t *) vx;
-    const block_q8_K * y   = (const block_q8_K *) vy;
-    const int nb = n / QK_K;
-    for (int r = 0; r < nc; r++) {
-        float32x4_t sum = vdupq_n_f32(0);
-        for (int i = 0; i < nb; i++, x += sizeof(block_iq3_s)) {
-            uint32_t s32;
-            memcpy(&s32, x + 2, 4);
-            const uint8x8_t  sb = vcreate_u8(s32);
-            const uint16x8_t sw = vmovl_u8(vorr_u8(vshl_n_u8(vand_u8(vzip1_u8(sb, vshr_n_u8(sb, 4)), vdup_n_u8(15)), 1), vdup_n_u8(1)));
-            const int32x4_t  s0 = vreinterpretq_s32_u32(vmovl_u16(vget_low_u16(sw)));
-            const int32x4_t  s1 = vreinterpretq_s32_u32(vmovl_u16(vget_high_u16(sw)));
-            int32x4_t p[8];
-            for (int j = 0; j < 8; j++) {
-                uint64_t a, b;
-                memcpy(&a, x + 6 + 13*j,     8);
-                memcpy(&b, x + 6 + 13*j + 5, 8);
-                b >>= 12;
-                uint32x4_t u = vld1q_dup_u32(tab + (a & 8191));
-                u = vld1q_lane_u32(tab + ((a >> 13) & 8191), u, 1);
-                u = vld1q_lane_u32(tab + ((a >> 26) & 8191), u, 2);
-                u = vld1q_lane_u32(tab + ((a >> 39) & 8191), u, 3);
-                uint32x4_t w = vld1q_dup_u32(tab + (b & 8191));
-                w = vld1q_lane_u32(tab + ((b >> 13) & 8191), w, 1);
-                w = vld1q_lane_u32(tab + ((b >> 26) & 8191), w, 2);
-                w = vld1q_lane_u32(tab + ((b >> 39) & 8191), w, 3);
-                p[j] = vdotq_s32(vdotq_s32(vdupq_n_s32(0), vreinterpretq_s8_u32(u), vld1q_s8(y[i].qs + 32*j)),
-                                 vreinterpretq_s8_u32(w), vld1q_s8(y[i].qs + 32*j + 16));
-            }
-            int32x4_t acc = vmulq_laneq_s32(p[0], s0, 0);
-            acc = vmlaq_laneq_s32(acc, p[1], s0, 1);
-            acc = vmlaq_laneq_s32(acc, p[2], s0, 2);
-            acc = vmlaq_laneq_s32(acc, p[3], s0, 3);
-            acc = vmlaq_laneq_s32(acc, p[4], s1, 0);
-            acc = vmlaq_laneq_s32(acc, p[5], s1, 1);
-            acc = vmlaq_laneq_s32(acc, p[6], s1, 2);
-            acc = vmlaq_laneq_s32(acc, p[7], s1, 3);
-            ggml_half d;
-            memcpy(&d, x, 2);
-            sum = vmlaq_n_f32(sum, vcvtq_f32_s32(acc), GGML_CPU_FP16_TO_FP32(d) * y[i].d);
-        }
-        s[r] = vaddvq_f32(sum);
-    }
-    GGML_UNUSED(bs);
-    GGML_UNUSED(nr);
-}
-
-template <> void gemm<block_iq3_s, 8, 1, GGML_TYPE_Q8_K>(int, float *, size_t, const void *, const void *, int, int) {
-    GGML_ABORT("packed iq3_s is only used for MUL_MAT_ID");
-}
-#endif
-
 template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PARAM_TYPE> class tensor_traits : public tensor_traits_base {
   public:
     int64_t nb_cols() const override { return NB_COLS; }
@@ -5169,12 +5071,6 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
 static ggml_backend_buffer_type_t g_repack_backing_buft = nullptr;
 
 static const ggml::cpu::tensor_traits * ggml_repack_get_optimal_repack_type(const struct ggml_tensor * cur) {
-#if defined(__aarch64__) && defined(__ARM_NEON) && defined(__ARM_FEATURE_DOTPROD)
-    if (cur->type == GGML_TYPE_IQ3_S) {
-        static const ggml::cpu::repack::tensor_traits<block_iq3_s, 8, 1, GGML_TYPE_Q8_K> iq3_s_packed;
-        return g_repack_backing_buft && ggml_n_dims(cur) == 3 ? &iq3_s_packed : nullptr;
-    }
-#endif
     // instance for Q1_0
     static const ggml::cpu::repack::tensor_traits<block_q1_0, 4, 4, GGML_TYPE_Q8_0> q1_0_4x4_q8_0;
     static const ggml::cpu::repack::tensor_traits<block_q1_0, 8, 4, GGML_TYPE_Q8_0> q1_0_4x8_q8_0;
