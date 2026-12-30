@@ -143,10 +143,10 @@ gpI)   # deployment load test, Muse: one L40S in front of one tensor-parallel gr
   UP=http://127.0.0.1:$P1; for i in $(seq 1200); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $UP/health)" = 200 ] && break; kill -0 $PA 2>/dev/null || break; sleep 1; done; kill -0 $PA 2>/dev/null || { echo "== no server here"; tail -n 8 $L/p.log | cut -c1-200; touch $R/stop; rm -rf $L; exit 1; }
   echo "   GPU memory with the server up: $(nvidia-smi --query-gpu=memory.used --format=csv,noheader | paste -sd' ')"
   for a in none; do for i in $(seq 5400); do [ -e $R/d-$a ] || [ -e $R/gone ] && break; sleep 1; done; [ -e $R/d-$a ] || { echo "== the answering nodes did not come ($a)"; break; }
-    HS=$(cat $R/d.hosts); UD=http://${HS%%+*}:18091; echo "== answers by a tensor-parallel group of $(echo $HS | tr '+' '\n' | wc -l) nodes, drafts: $a"; PD_RUN=${PD_RUN:-3} python3 $T/pd-router.py $P2 $UP $UD $HS 18095 $L 2> $L/router.log & RR=$!; sleep 4
+    HS=$(cat $R/d.hosts); UD=http://${HS%%+*}:18091; echo "== answers by a tensor-parallel group of $(echo $HS | tr '+' '\n' | wc -l) nodes, drafts: $a"; PD_PASS=${PD_PASS:-10,5.5,0.033} python3 $T/pd-router.py $P2 $UP $UD $HS 18095 $L 2> $L/router.log & RR=$!; sleep 4
     timeout -s KILL 300 python3 $T/pd-chat-test.py "hand-over check" http://127.0.0.1:$P2 3000 32 2>&1 | cut -c1-200
     timeout -s KILL 900 python3 $T/pd-diff.py "Muse, read by the card or by the nodes" http://127.0.0.1:$P2 $UD 3000,20000 2>&1 | tail -n 3 | cut -c1-300
-    timeout -s KILL 3600 python3 $T/pd-load.py "Muse, L40S + 4, ${PD_RUN:-3} answers at once" http://127.0.0.1:$P2 2,3,4 8000 512 249088 8 2>&1 | stdbuf -oL cut -c1-420; timeout -s KILL 3600 python3 $T/pd-load.py "Muse, L40S + 4, ${PD_RUN:-3} answers at once" http://127.0.0.1:$P2 3,4,8 8000 512 249088 3 2>&1 | stdbuf -oL cut -c1-420
+    timeout -s KILL 3600 python3 $T/pd-load.py "Muse, L40S + 4, 30 tok/s kept" http://127.0.0.1:$P2 2,4 8000 512 249088 8 2>&1 | stdbuf -oL cut -c1-420; timeout -s KILL 3600 python3 $T/pd-load.py "Muse, L40S + 4, 30 tok/s kept" http://127.0.0.1:$P2 2,4,8 8000 512 249088 3 2>&1 | stdbuf -oL cut -c1-420
     grep -E "through P|not used" $L/router.log | cut -c1-200 | sed 's/^/   /' | tail -n 9; kill $RR; touch $R/next-$a; done
   touch $R/stop; grep -hiE "error|failed" $L/p.log | tail -n 5 | cut -c1-200; kill $PA; wait $PA 2>/dev/null; rm -rf $L $C ;;
 gpJ)   # deployment load test, Inkling: one L40S in front of one tensor-parallel group of four nodes (pgJ@4), 2 full windows of 249088, prompt caches on SSD on both sides   ~70 min
@@ -157,10 +157,10 @@ gpJ)   # deployment load test, Inkling: one L40S in front of one tensor-parallel
   UP=http://127.0.0.1:$P1; for i in $(seq 1200); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $UP/health)" = 200 ] && break; kill -0 $PA 2>/dev/null || break; sleep 1; done; kill -0 $PA 2>/dev/null || { echo "== no server here"; tail -n 8 $L/p.log | cut -c1-200; touch $R/stop; rm -rf $L; exit 1; }
   echo "   GPU memory with the server up: $(nvidia-smi --query-gpu=memory.used --format=csv,noheader | paste -sd' ')"
   for a in none; do for i in $(seq 5400); do [ -e $R/d-$a ] || [ -e $R/gone ] && break; sleep 1; done; [ -e $R/d-$a ] || { echo "== the answering nodes did not come ($a)"; break; }
-    HS=$(cat $R/d.hosts); UD=http://${HS%%+*}:18091; echo "== answers by a tensor-parallel group of $(echo $HS | tr '+' '\n' | wc -l) nodes, drafts: $a"; python3 $T/pd-router.py $P2 $UP $UD $HS 18095 $L 2> $L/router.log & RR=$!; sleep 4
+    HS=$(cat $R/d.hosts); UD=http://${HS%%+*}:18091; echo "== answers by a tensor-parallel group of $(echo $HS | tr '+' '\n' | wc -l) nodes, drafts: $a"; PD_PASS=${PD_PASS:-14.8,8.4,0.034} python3 $T/pd-router.py $P2 $UP $UD $HS 18095 $L 2> $L/router.log & RR=$!; sleep 4
     timeout -s KILL 300 python3 $T/pd-chat-test.py "hand-over check" http://127.0.0.1:$P2 3000 32 2>&1 | cut -c1-200
     timeout -s KILL 900 python3 $T/pd-diff.py "Inkling, read by the card or by the nodes" http://127.0.0.1:$P2 $UD 3000,20000 2>&1 | tail -n 3 | cut -c1-300
-    timeout -s KILL 2400 python3 $T/pd-load.py "Inkling, L40S + 4" http://127.0.0.1:$P2 2 8000 512 249088 8 2>&1 | stdbuf -oL cut -c1-420; timeout -s KILL 3600 python3 $T/pd-load.py "Inkling, L40S + 4" http://127.0.0.1:$P2 1,2,4 8000 512 249088 3 2>&1 | stdbuf -oL cut -c1-420
+    timeout -s KILL 2400 python3 $T/pd-load.py "Inkling, L40S + 4" http://127.0.0.1:$P2 2 8000 512 249088 8 2>&1 | stdbuf -oL cut -c1-420; timeout -s KILL 3600 python3 $T/pd-load.py "Inkling, L40S + 4, 30 tok/s kept" http://127.0.0.1:$P2 2,4 8000 512 249088 3 2>&1 | stdbuf -oL cut -c1-420
     grep -E "through P|not used" $L/router.log | cut -c1-200 | sed 's/^/   /' | tail -n 9; kill $RR; touch $R/next-$a; done
   touch $R/stop; grep -hiE "error|failed" $L/p.log | tail -n 5 | cut -c1-200; kill $PA; wait $PA 2>/dev/null; rm -rf $L $C ;;
 gpK)

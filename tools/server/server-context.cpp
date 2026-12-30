@@ -1812,6 +1812,7 @@ private:
             SRV_TRC("%s", "use `--cache-ram 0` to disable the prompt cache\n");
 
             prompt_cache = std::make_unique<server_prompt_cache>(params_base.cache_ram_mib, n_ctx);
+            prompt_cache->exact = share_prompt_exact || n_swa > 0;
             // a64fx fork: the persistent SSD tier needs the model / KV layout to tell which files it can use
             // and which drafter wrote the draft state: another one could not use it
             std::string tag;
@@ -1905,6 +1906,10 @@ private:
 
         metrics.init();
 
+        if (const char * e = getenv("LLAMA_SLOT_CACHE"); e && atoi(e) != 0 && params_base.cache_idle_slots) {
+            SRV_INF("%s", "LLAMA_SLOT_CACHE: a router keeps the slots (pd-router.py): idle conversations stay in memory until it erases them\n");
+            params_base.cache_idle_slots = false;
+        }
         if (params_base.cache_idle_slots) {
             if (params_base.cache_ram_mib == 0) {
                 SRV_WRN("%s", "--cache-idle-slots requires --cache-ram, disabling\n");

@@ -683,7 +683,7 @@ using pc_ckpt_list = std::list<std::shared_ptr<const common_prompt_checkpoint>>;
 struct pc_ckpts {
     std::vector<uint8_t> head;
     std::vector<std::pair<const uint8_t *, size_t>> parts;   // the head and the data, none of it copied
-    size_t bytes = 0; uint64_t hash = 0;
+    size_t bytes = 0; uint64_t hash = 0; std::vector<int32_t> at;   // at: how many tokens each covers
     explicit pc_ckpts(const pc_ckpt_list & all) {
         static const size_t n_max = getenv("LLAMA_CACHE_DISK_CKPT") ? (size_t) std::max(0, atoi(getenv("LLAMA_CACHE_DISK_CKPT"))) : 4;
         const uint64_t n = std::min(n_max, all.size());
@@ -694,7 +694,7 @@ struct pc_ckpts {
         for (; it != all.end(); ++it, ++i) {
             const auto & c = **it;
             const pc_ckpt_row r = { c.n_tokens, c.pos_min, c.pos_max, c.data_tgt.size(), c.data_dft.size(), c.data_spec.size() };
-            memcpy(head.data() + sizeof(n) + i * sizeof(r), &r, sizeof(r));
+            memcpy(head.data() + sizeof(n) + i * sizeof(r), &r, sizeof(r)); at.push_back((int32_t) c.n_tokens);
             parts.push_back({ c.data_tgt.data(), c.data_tgt.size() }); parts.push_back({ c.data_dft.data(), c.data_dft.size() }); parts.push_back({ c.data_spec.data(), c.data_spec.size() });
         }
         parts[0].first = head.data();
@@ -955,7 +955,7 @@ bool server_prompt_cache::evict_oldest() {
             return true;
         }
         pc_fsync_dir(disk_dir);   // the rename itself survives a crash
-        it->disk_off = h.data_off; it->disk_hash = h.data_hash; it->disk_ckpt = ck.bytes; it->disk_ckpt_hash = ck.hash;
+        it->disk_off = h.data_off; it->disk_hash = h.data_hash; it->disk_ckpt = ck.bytes; it->ckpt_at = ck.at; it->disk_ckpt_hash = ck.hash;
         it->stage_id = state_id(it->data.main.data(), it->data.main.size());
     } else {
         path = disk_dir + "/llama-pc-" + std::to_string((long) getpid()) + "-" + std::to_string(disk_seq++) + ".bin";
@@ -1095,7 +1095,7 @@ bool server_prompt_cache::save_direct(const server_prompt & prompt, llama_contex
     server_prompt_cache_state & e = states.back();
     e.prompt.tokens = prompt.tokens.clone();
     e.prompt.lora   = prompt.lora;
-    e.disk_path = path; e.disk_main = size_main; e.disk_drft = size_drft; e.disk_off = h.data_off; e.disk_hash = h.data_hash; e.disk_ckpt = ck.bytes; e.disk_ckpt_hash = ck.hash;
+    e.disk_path = path; e.disk_main = size_main; e.disk_drft = size_drft; e.disk_off = h.data_off; e.disk_hash = h.data_hash; e.disk_ckpt = ck.bytes; e.ckpt_at = ck.at; e.disk_ckpt_hash = ck.hash;
     e.stage_id = stage_id; e.writer = std::move(writer);
     disk_used += need;
     SRV_INF(" - prompt cache: %d tokens (%.1f MiB) written straight to SSD, %.2f s before the device is done (%.0f MiB on SSD)\n",
@@ -1213,7 +1213,18 @@ std::list<server_prompt_cache_state>::const_iterator server_prompt_cache::find_b
     // a prompt made with another lora config is cleared before the new one starts, so it counts as empty
     const bool is_empty = prompt.tokens.empty() || lora_should_clear_cache(prompt.lora, lora_new);
 
-    lcp = is_empty ? 0 : prompt.tokens.get_common_prefix(tokens_new);
+    lcp = is_empty ? 0 : prompt.get_shareable_prefix(tokens_new, exact);
+    const auto usable = [&](const server_prompt_cache_state & e) -> int {
+        if (!exact || !e.on_disk()) {
+            return e.prompt.get_shareable_prefix(tokens_new, exact);
+        }
+        const int n = e.prompt.tokens.get_common_prefix(tokens_new); const bool has_new = n < (int) tokens_new.size();
+        if ((n == (int) e.prompt.tokens.size() && has_new) || (e.ckpt_at.empty() && e.disk_ckpt > 0)) {
+            return n;
+        }
+        int res = 0; for (const int32_t c : e.ckpt_at) { if (c < n + (has_new ? 1 : 0)) { res = std::max(res, (int) c); } }
+        return res;
+    };
 
     f_keep_best = is_empty ? -1.0f : float(lcp) / prompt.tokens.size();
     float f_sim_best = float(lcp) / tokens_new.size();
@@ -1229,7 +1240,7 @@ std::list<server_prompt_cache_state>::const_iterator server_prompt_cache::find_b
             continue;
         }
 
-        const int lcp_cur = it->prompt.tokens.get_common_prefix(tokens_new);
+        const int lcp_cur = usable(*it);
 
         const float f_keep_cur = float(lcp_cur) / it->prompt.tokens.size();
         const float f_sim_cur  = float(lcp_cur) / tokens_new.size();
@@ -1351,7 +1362,7 @@ bool server_prompt_cache::load(server_prompt & prompt, const server_tokens & tok
                 keep.prompt.tokens = server_tokens(it_best->prompt.tokens.get_tokens(), false);
                 keep.disk_path = it_best->disk_path; keep.disk_main = it_best->disk_main; keep.disk_drft = it_best->disk_drft;
                 keep.disk_off = it_best->disk_off; keep.disk_hash = it_best->disk_hash;
-                keep.disk_ckpt = it_best->disk_ckpt; keep.disk_ckpt_hash = it_best->disk_ckpt_hash; keep.stage_id = it_best->stage_id;
+                keep.disk_ckpt = it_best->disk_ckpt; keep.disk_ckpt_hash = it_best->disk_ckpt_hash; keep.stage_id = it_best->stage_id; keep.ckpt_at = it_best->ckpt_at;
                 utimensat(AT_FDCWD, keep.disk_path.c_str(), nullptr, 0);
                 states.push_back(std::move(keep));
             } else {

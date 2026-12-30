@@ -14,6 +14,8 @@
 # PD_REMOTE=1: P is a pipeline whose stages all send their files themselves (PD_SEND, PD_TO there), so the router can run on a node of its own. GET /pd-stats: how busy P and D are.
 # PD_RUN: the most answers a server writes at once (default: its slots); the others wait for their turn, with their prompts read by P meanwhile. More answers at once are more tokens per second together, but
 # fewer for each: PD_RUN is what keeps every user at the wanted speed.
+# PD_PASS=A,B,C: a pass of a server takes A + B x answers + C x thousands of tokens in their contexts, in ms (measured: Muse on 4 nodes 10,5.5,0.033, Inkling 14.8,8.4,0.034). An answer starts only if
+# all of them keep PD_TPS (30) tokens per second by that; one alone always starts.
 import json, os, socketserver, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 addr, P, D, d_host, d_port, DIR = sys.argv[1:7]
@@ -47,13 +49,17 @@ def cost(have, n_gen, ids):   # tokens to read for ids if a conversation with th
 class pool:
     def __init__(p, url):
         j = ask(url + "/props"); p.url, p.cap = url, int(os.environ.get("PD_POOL", 0)) or j["default_generation_settings"]["n_ctx"]
+        p.ms = [float(x) for x in os.environ["PD_PASS"].split(",")] if url in DS and os.environ.get("PD_PASS") else None; p.tps = float(os.environ.get("PD_TPS", 30))
         p.slots = [slot(i) for i in range(j["total_slots"])]; p.cv = threading.Condition(); p.line = []; p.disk = []; p.hits = p.kept = p.missed = p.coming = 0; p.gb = float(os.environ.get("PD_CACHE_GB", 0)) if url in DS else 0
         p.run = min(len(p.slots), int(os.environ.get("PD_RUN", 0)) or len(p.slots)) if url in DS else len(p.slots)
+    def slow(p, n):   # would one more answer with n tokens of context make all of them too slow?
+        run = [s.need for s in p.slots if s.busy]
+        return bool(p.ms and run) and p.ms[0] + p.ms[1] * (len(run) + 1) + p.ms[2] * (sum(run) + n) / 1000 > 1000 / p.tps
     def take(p, ids, need, moved=False):   # moved: the state comes from P, so no slot is better than another, but a conversation of others is spared as long as there is a slot without one
         me = object(); need = min(need, p.cap)
         with p.cv:
             p.line.append(me)
-            while p.line[0] is not me or sum(s.busy for s in p.slots) >= p.run or sum(s.need for s in p.slots if s.busy) + need > p.cap: p.cv.wait()
+            while p.line[0] is not me or sum(s.busy for s in p.slots) >= p.run or p.slow(len(ids)) or sum(s.need for s in p.slots if s.busy) + need > p.cap: p.cv.wait()
             free = [s for s in p.slots if not s.busy]
             s = min(free, key=(lambda s: (len(s.ids) > 0, s.used)) if moved else (lambda s: (s.cost(ids), len(s.ids) > 0, s.used)))
             s.busy, s.need = True, need; out = []

@@ -91,6 +91,7 @@ struct server_prompt_cache_state {
     uint64_t    disk_hash = 0;   // hash of the main + draft bytes (persistent files)
     size_t      disk_ckpt = 0;   // bytes of the checkpoints that follow the draft state
     uint64_t    disk_ckpt_hash = 0;
+    std::vector<int32_t> ckpt_at;   // where the checkpoints in the file are (tokens); empty with disk_ckpt > 0: a file of an earlier launch, not known before it is read
     uint64_t    stage_id  = 0;   // pipeline: the id of the other stages' part of a file
     std::shared_ptr<std::thread> writer;   // the file is still on its way to the device: settle() before it is used or removed
 
@@ -188,6 +189,9 @@ private:
 std::string server_prompt_cache_disk_compat(const common_params & params, uint64_t id_tgt, std::optional<uint64_t> id_dft);
 
 struct server_prompt_cache {
+    // the memory cannot be taken back to any token (sliding window, recurrent state): a cached prompt that goes another way before its end is worth as much as its last checkpoint before that
+    bool exact = false;
+
     server_prompt_cache(int32_t limit_size_mib, size_t limit_tokens);
     ~server_prompt_cache();
 

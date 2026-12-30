@@ -64,3 +64,13 @@ Muse behind 8k each 62.1 / 91.3 / - / 119.7; 2 users with 32k each 73.2 -> 84.1 
 a009, a010, the load tests a007, a008 with this code, very mixed work, median tok/s of an answer (together):
 Muse users 1 / 2 / 4 / 8: 60 (26) / 43 (43) / 30 (52) / 26 (77), before 61 (29) / 36 (41) / 22 (43) / 21 (49); Inkling 1 / 2 / 4: 41 (23) / 30 (43) / 29 (45), before 41 (23) / 24 (36) / 23 (26).
 New: PD_RUN (router: the most answers at once per server). Queued: s046 (2 x 100k; Qwen4), a011 (Muse, PD_RUN=3, full windows at the same time), a012 (Inkling).
+s046, 2 users with 100k tokens each, 4 nodes, tok/s together: Muse 48.0 -> 69.5 with each user's attention over its own keys; Inkling 48.9 / 47.3, no gain.
+Qwen4 on one node, tok/s together, 1 / 2 / 4 / 8 answers: 93 / 130 / 174 / 184 (short), 86 / 123 / 148 behind 8k each (attention over all keys: 86 / 106 / 115), 82 / 113 / 137 behind 32k each.
+a011, Muse, at most 3 answers at once: very mixed 3 / 4 / 8 users: median 41 / 34 / 31 tok/s, 100 / 100 / 63% at 30 or more. Full windows (226k) answering at the same time: 2 users 27.6 each, 4 users 19.3.
+a012, Inkling: 2 full windows 27.3 each. Hand-over against the nodes' own reading (pd-diff, 3k / 20k tokens): log-probabilities differ by 0.15 / 0.12 on average, 96 of 96 tokens the same at 20k; Muse, which is known
+to be right (perplexity), differs as much (0.12 / 0.07): rounding of the card's other kernels, not an error of the hand-over.
+Misses (a full window read again: first token 983 s, second turns after 30 s): the answering server saved every idle conversation to the SSD and cleared it whenever another request started (upstream's
+--cache-idle-slots), files for tensor-parallel nodes carried checkpoints that the other nodes have no part of, and an older cached copy won because it shared one token more although it could only go on from
+far earlier. Now LLAMA_SLOT_CACHE=1 (server behind a router) keeps idle conversations in memory, such files have no checkpoints, and cached prompts are compared by what can be reused of them.
+Time of a pass on 4 nodes: Muse 10 + 5.5 x answers + 0.033 x thousands of context tokens in ms, Inkling 14.8 + 8.4 + 0.034: PD_PASS in the router admits an answer only if all keep 30 tok/s (PD_TPS).
+Queued: a013 (Muse), a014 (Inkling) with all of it.
