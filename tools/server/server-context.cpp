@@ -1866,6 +1866,7 @@ private:
             SRV_TRC("%s", "use `--cache-ram 0` to disable the prompt cache\n");
 
             prompt_cache = std::make_unique<server_prompt_cache>(params_base.cache_ram_mib, n_ctx);
+            prompt_cache->exact = share_prompt_exact || n_swa > 0;
             // a64fx fork: the persistent SSD tier needs the model / KV layout to tell which files it can use
             // and which drafter wrote the draft state: another one could not use it
             std::string tag = server_stages::tag();
@@ -1969,6 +1970,10 @@ private:
 
         metrics.init();
 
+        if (const char * e = getenv("LLAMA_SLOT_CACHE"); e && atoi(e) != 0 && params_base.cache_idle_slots) {
+            SRV_INF("%s", "LLAMA_SLOT_CACHE: a router keeps the slots (pd-router.py): idle conversations stay in memory until it erases them\n");
+            params_base.cache_idle_slots = false;
+        }
         if (params_base.cache_idle_slots) {
             if (params_base.cache_ram_mib == 0) {
                 SRV_WRN("%s", "--cache-idle-slots requires --cache-ram, disabling\n");
@@ -3261,6 +3266,11 @@ private:
         if (slot.prompt.checkpoints.empty()) {
             return true;
         }
+        // files for a tensor-parallel group: every node gets its own heads, the checkpoints hold all of them and fit none
+        static const bool cut = getenv("LLAMA_STATE_TP") && atoi(getenv("LLAMA_STATE_TP")) > 1;
+        if (cut) {
+            return true;
+        }
         std::ofstream ofs(filepath, std::ios::binary | std::ios::app);
         if (!ofs) {
             SLT_WRN(slot, "failed to append context checkpoints to '%s'\n", filepath.c_str());
@@ -3345,6 +3355,10 @@ private:
                     cur->clear_dft();
                 }
             }
+        }
+        if (server_stages::enabled() && getenv("TP_HOSTS")) {   // the same from an older file: the other nodes have no part of these, and a cached prompt that names them would be dropped
+            slot.prompt.checkpoints.clear();
+            return n_read;
         }
         slot.prompt.checkpoints.assign(checkpoints.begin(), checkpoints.end());
         SLT_INF(slot, "restored %zu context checkpoint(s) from '%s'\n", slot.prompt.checkpoints.size(), filepath.c_str());
