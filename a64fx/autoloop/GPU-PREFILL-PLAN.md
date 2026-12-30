@@ -55,3 +55,7 @@ fast path (limit of T x blocks), the few-token kernel had 2 accumulators per tok
 (GGML_SDOT_SKT_CQ), 4 accumulators for 2 and 3 tokens (GGML_SDOT_KT_ACC), the norm chain takes up to 8 rows (GGML_NORM_CHAIN_ROWS). Muse, tok/s of all answers, 1 / 2 / 3 / 4 / 8 at once:
 1 node 36.5 / 43.2 / 57.4 / 70.0 / 130 -> 36.6 / 51.9 / 68.9 / 74.3 / 133; 4 nodes 69.0 / 85.7 / 105.5 / 122.8 / 223 -> 69.1 / 110.3 / 140.0 / 145.8 / 226; behind 8k tokens each, 4 nodes: 63 / 87 / - / 103.
 Queued: s043 (Inkling), s044 (the 4th token: packed kernels from 5 on, 16 accumulators).
+s043, Inkling with 1 / 2 / 3 / 4 answers at once: 4 nodes 44.8 / 54.4 / 68.0 / 62.3 tok/s together: the merged small ops were for one token only (43.6 against 25.0 ms a pass), and with 4 queries the
+attention fell to prompt units (330 - 500 us). s044, Muse with 4 at once: 16 accumulators 73.7 -> 84.0 (1 node), 145.5 -> 157 - 163 (4 nodes): now the default (GGML_SDOT_KT_ACC44).
+Written since: attention of each user over its own keys (GGML_FA_SPLIT, before: every query times the keys of all users in the pass), decode units for up to 8 queries (GGML_FA_BIAS_DEC),
+Inkling's gates and convolutions for up to 8 users (LLAMA_INK_ONE_T). Queued: s045 (tqR, tqS), a009 and a010 (the load tests a007, a008 again).
