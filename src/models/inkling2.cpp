@@ -482,6 +482,9 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
             il,
             nullptr,
             layer.ffn_gate_up_exps);
+    if (model.gguf_kv.count("general.tp_experts")) {   // this node has a share of every expert's hidden units; the nodes route alike: the sums are the same bits on all
+        cur = ggml_xg_sum(ctx0, cur);
+    }
 
     cur = convolve(cur, layer.ffn_post_conv, nullptr, state, history, recr, 2*n_embd_k_gqa + n_embd);
     cb(cur, "ffn_out", il);

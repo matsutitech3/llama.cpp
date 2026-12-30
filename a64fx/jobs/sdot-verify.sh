@@ -3691,10 +3691,10 @@ PY
       bash -c "timeout -s KILL 400 $BENCH -p 0 -n 64 -r 5 -o jsonl 2>/dev/null | python3 -c 'import sys,re; print(*re.findall(r\"avg_ts.: ([0-9.]+)\", sys.stdin.read()))'" | tr '\n' ' ') tok/s"; done; done
     rm -rf $D
   fi ;;
-tq[A-U])
+tq[A-UW])
   # Tensor parallelism, Muse Glimmer 1.5 30B: 1 node, then all nodes of the job on one token (each its own file, a64fx/tools/tp-split.cpp; two sums a layer by RDMA write). tqA, tqB: decode at 0 / 8k / 64k,
   # the cost of the sums and the log probability of a text against one node; tqC, tqD: decode behind 240k                                      tqA, tqB ~45 min, tqC, tqD ~60 min
-  N=$SLURM_NNODES; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"; G=$HOME/models/muse-glimmer15; W=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64; case $PART in tqI|tqJ|tqO|tqS|tqU) G=$HOME/models/inkling2-mini; W=$G/Inkling-2-Mini-NVFP4 ;; esac; D=$HOME/dtp-$$; mkdir -p $D
+  N=$SLURM_NNODES; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H"; G=$HOME/models/muse-glimmer15; W=$G/Muse-Glimmer-1.5-30B-INT4-Q4_G64; case $PART in tqI|tqJ|tqO|tqS|tqU|tqW) G=$HOME/models/inkling2-mini; W=$G/Inkling-2-Mini-NVFP4 ;; esac; D=$HOME/dtp-$$; mkdir -p $D
   clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/tp-split.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $( [ -e /usr/lib64/libibverbs.so ] && echo -libverbs ) -o $D/tps || exit 1
   TPL=/tmp/$USER/tp-$SLURM_JOB_ID; trap 'srun --overlap -N $SLURM_NNODES --ntasks-per-node=1 rm -rf $TPL; rm -rf $D' EXIT   # every node makes its own file on its local SSD: nothing of this in the home directory
   cat docs/*.md README.md 2>/dev/null | head -c 60000 > $D/p.txt; BB="${BENCH/-m $M/}"
@@ -3750,6 +3750,13 @@ R
     echo "== $N nodes, 100k each"; bb $N 1,2 100000 201000; row 100000; exit 0; fi
   if [ $PART = tqT ] || [ $PART = tqU ]; then   # two users with 100k tokens each (Muse, Inkling)                     ~35 min
     for w in "each over its own keys:X=1" "over all keys:GGML_FA_SPLIT=0"; do echo "== $N nodes, ${w%%:*}"; grp $N env ${w#*:} timeout -s KILL 2400 $B/bin/llama-batched-bench -m @MODEL@ -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -kvu -c 201000 -b 1024 -ub 1024 -npp 100000 -ntg 128 -npl 2 > $D/o 2>&1; grep -vE "^ *[1-9]: " $D/o | sed 's/^ *0: *//' | grep -E "^\| *100000 " | cut -c1-140; done; exit 0; fi
+  if [ $PART = tqW ]; then   # Inkling with the experts cut over the nodes too, against attention alone: log probability, 1 - 4 answers at once, reading, profile                     ~50 min
+    PRF="awk '/=== GGML_OP_PROF/{n++; b[n]=\"\"} {b[n]=b[n]\"\\n\"\$0} END{c=split(b[n],L,\"\\n\"); k=0; for(j=1;j<=c&&k<16;j++) if(L[j]!=\"\"){print L[j]; k++}}'"
+    bb() { local n=$1 q=$2 t=$3 c=$4; shift 4; grp $n env "$@" timeout -s KILL 1500 $B/bin/llama-batched-bench -m @MODEL@ -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -kvu -c $c -b 1024 -ub 1024 -npp $t -ntg 128 -npl $q > $D/o 2>&1; grep -vE "^ *[1-9]: " $D/o | sed 's/^ *0: *//' > $D/p; grep -E "^\\| *$t " $D/p | cut -c1-140; grep -hE "ASSERT|rror:" $D/o | sort -u | head -3 | cut -c1-200; }
+    for x in 1 0; do export TP_EXPERTS=$x; rm -f $D/ok$N; srun --overlap -N $N --ntasks-per-node=1 rm -rf $TPL; echo "== $N nodes, experts cut: $x"
+      echo "   log probability: $(grp $N timeout -s KILL 1500 $B/batch-nll @MODEL@ $D/p.txt 512 96 48 2>/dev/null | grep "NLL" | sed 's/^[0-9]*: //' | sort -u | cut -c1-90 | paste -sd'|' -)"; srun --overlap -N 1 -n 1 ls -la $TPL | awk '/gguf/{print "   " $5 / 1e9 " GB on the first node"}'
+      bb $N 1,2,3,4 64 2048 X=1; bb $N 1,2,4 8192 34000 X=1; [ $x = 1 ] && { bb $N 2 32768 66500 X=1; bb $N 1,2,4 64 2048 GGML_XG_T=12; }
+      for q in 1 2; do bb $N $q 64 2048 GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 > /dev/null; eval "$PRF" < $D/p | cut -c1-120; done; done; exit 0; fi
   if [ $PART = tqH ]; then   # the output head cut over the nodes too: decode at 0 / 8k / 64k, log probability, profile at 8k                           ~35 min
     for r in 1 2; do for n in 2 $N; do for d in 0 8192 65536; do echo "   TP Muse, $n nodes, $d tokens, head cut: $(grp $n timeout -s KILL 1500 $BB -m @MODEL@ -p 0 -n 64 -d $d -b 2048 -ub 1024 -r 3 2>/dev/null | tg)"; done; done; done
     echo "   TP log probability, $N nodes: $(grp $N timeout -s KILL 1500 $B/batch-nll @MODEL@ $D/p.txt 512 96 48 2>/dev/null | grep "NLL 1 per batch:" | sed 's/^[0-9]*: //' | sort -u | cut -c1-70 | paste -sd'|' -)"
