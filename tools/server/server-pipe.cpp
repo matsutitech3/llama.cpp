@@ -452,7 +452,7 @@ int server_stages::worker(common_params & params) {
                 // outputs are the last stage's; the stages between pass every row on
                 if (last && out[i]) llama_batch_ext_set_output_logits(b, idx, true);
             }
-            const double t0 = now_ms(), t_got = t0 - t_read;
+            const double t0 = now_ms(), t_got = t0 - t_read; llama_pipe_draft_batch((h.step & 1) != 0);
             const int ret = llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, b);
             if (ret != 0) PIPE_DIE("stage %d: decode of %d tokens failed (%d)\n", cfg().s, n, ret);
             llama_synchronize(ctx);

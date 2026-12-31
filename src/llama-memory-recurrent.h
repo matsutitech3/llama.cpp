@@ -98,6 +98,7 @@ public:
     // nothing is copied or replayed. For drafts that travel through a pipeline as batches of their own. Every sequence has its own,
     // in cells of its own as long as it can, so that it goes round the same few cells (and graphs)
     uint32_t rs_hist = 0;           // states kept for each sequence
+    static bool & hist_draft() { static bool on = true; return on; }   // the batch at hand is a draft: only then the state before it may be asked for again; others are computed in place
     uint32_t hist_base = 0;         // the first cell of the histories
     std::map<llama_seq_id, std::vector<int32_t>> hist; // held cells, the oldest first
     void hist_drop(llama_seq_id seq_id, size_t n);     // give the n oldest free

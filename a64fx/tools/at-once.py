@@ -20,7 +20,7 @@ def one(mode, k, out, go):
         if l.startswith(b"data: {"):
             j = json.loads(l[6:]); a.append(time.time())
             if j.get("usage"): nt = j["usage"]["completion_tokens"]
-    out.append((a[1], a[-1], nt))
+    if len(a) > 1: out.append((a[1], a[-1], nt))
 for mode in MODES:
     for n in NS:
         out, go = [], threading.Event(); th = [threading.Thread(target=one, args=(mode, 1000 * n + i, out, go)) for i in range(n)]; [t.start() for t in th]; go.set(); [t.join() for t in th]

@@ -1956,6 +1956,9 @@ int llama_context::pipe_submit(const llama_batch_ext & batch_inp, int state) {
         }
     }
 
+    if (pipe_async) {
+        llama_memory_recurrent::hist_draft() = state == 1;
+    }
     const int ret = decode(batch_inp);
     if (ret != 0) {
         return ret;
@@ -5889,6 +5892,10 @@ void llama_pipe_set_async(llama_context * ctx, bool async) {
 
 bool llama_pipe_collect(llama_context * ctx) {
     return ctx->pipe_collect();
+}
+
+void llama_pipe_draft_batch(bool draft) {
+    llama_memory_recurrent::hist_draft() = draft;
 }
 
 int64_t llama_pipe_batch_id(const llama_context * ctx, bool collected) {

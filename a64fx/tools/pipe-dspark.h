@@ -32,8 +32,8 @@ struct pipe_dspark : pipe_user {
 
     static const char * path() { const char * p = getenv("PIPE_DSPARK"); return p && *p ? p : nullptr; }
     static int & block_default() { static int n = 5; return n; }   // DFlash-2: stages - 1 (p066, Muse: 1 / 2 / 3 on 2 / 3 / 4 nodes; one more costs 10 - 14%)
-    // PIPE_SPEC_USERS: drafts while at most so many users generate; default stages - 1, with more of them every stage has work
-    static int  users_max() { const char * h = getenv("PIPE_HOSTS"); return getenv("PIPE_SPEC_USERS") ? std::max(1, atoi(getenv("PIPE_SPEC_USERS"))) : h ? std::max(1, (int) std::count(h, h + strlen(h), ',')) : 1; }
+    // PIPE_SPEC_USERS: drafts while at most so many users generate; default 1: with 2 and 3 users on 4 nodes drafts gained nothing (p107, Qwen4)
+    static int  users_max() { return getenv("PIPE_SPEC_USERS") ? std::max(1, atoi(getenv("PIPE_SPEC_USERS"))) : 1; }
     static int  block() { return getenv("PIPE_SPEC_W") ? std::max(1, atoi(getenv("PIPE_SPEC_W"))) : block_default(); }
     bool mtp = false; static constexpr int H = 64;
     void select(int seq) {

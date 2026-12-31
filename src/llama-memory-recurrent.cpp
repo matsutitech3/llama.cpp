@@ -622,7 +622,7 @@ bool llama_memory_recurrent::find_slot(const llama_ubatch & ubatch) {
 
     if (rs_hist > 0) {
         const llama_seq_id s0 = ubatch.seq_id[0][0];
-        const bool one = n_seqs == 1 && n_seq_tokens == 1 && ubatch.n_seq_id[0] == 1 && s0 >= 0 && (uint32_t) s0 < n_seq_max && cells[s0].tail >= 0 &&
+        const bool one = hist_draft() && n_seqs == 1 && n_seq_tokens == 1 && ubatch.n_seq_id[0] == 1 && s0 >= 0 && (uint32_t) s0 < n_seq_max && cells[s0].tail >= 0 &&
             cells[cells[s0].tail].pos >= 0 && cells[cells[s0].tail].seq_id.size() == 1;
         if (!one) {
             hist_drop_seq(n_seqs > 1 ? -1 : s0);   // these states are written in place; several sequences may be put into other cells

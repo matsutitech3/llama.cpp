@@ -1251,6 +1251,8 @@ extern "C" {
     // The application's batches are numbered as they are submitted. With drafts of several sequences in flight they may come back in another order: the number of the
     // last one submitted, or of the one that llama_pipe_collect() brought last
     LLAMA_API int64_t llama_pipe_batch_id(const struct llama_context * ctx, bool collected);
+    // on the other stages, before a batch: whether it is a draft (flag 1), whose previous state may be asked for again. Others are computed in place
+    LLAMA_API void llama_pipe_draft_batch(bool draft);
     // drafts only while at most n_users sequences generate (default 1); with several of them, at most n_flight batches in flight in all
     LLAMA_API void llama_pipe_set_spec(struct llama_context * ctx, int32_t n_users, int32_t n_flight);
     // Drafts of the next tokens, while the application waits in llama_pipe_collect(): the link calls this from collect() before it asks for a
