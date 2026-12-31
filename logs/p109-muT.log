@@ -1,0 +1,40 @@
+== node fx27.cloud.r-ccs.riken.jp part muT commit e174b22c8 Pipeline: only drafts keep the state before them, other tokens are com
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx27-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_09:20:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1215582 s ago)
+== stage: untimed load took 43 s
+   hosts fx27,fx28,fx29,fx30, first layers of the later nodes 10,21,32
+   1200983712 /home/users/satoshi.matsuoka/models/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf
+   431124544 /home/users/satoshi.matsuoka/models/drafters/unsloth-dflash-Qwen4-35B-A3B-Q8_0.gguf
+== server not ready
+   srun: error: fx27: task 0: Exited with exit code 127
+   srun: error: fx28: task 1: Exited with exit code 127
+   srun: error: fx29: task 2: Exited with exit code 127
+   srun: error: fx30: task 3: Exited with exit code 127
+== server not ready
+   srun: error: fx27: task 0: Exited with exit code 127
+   srun: error: fx30: task 3: Exited with exit code 127
+   srun: error: fx28: task 1: Exited with exit code 127
+   srun: error: fx29: task 2: Exited with exit code 127
+== server not ready
+   srun: error: fx27: task 0: Exited with exit code 127
+   srun: error: fx28: task 1: Exited with exit code 127
+   srun: error: fx29: task 2: Exited with exit code 127
+   srun: error: fx30: task 3: Exited with exit code 127
+== server not ready
+   srun: error: fx27: task 0: Exited with exit code 127
+   srun: error: fx29: task 2: Exited with exit code 127
+   srun: error: fx28: task 1: Exited with exit code 127
+   srun: error: fx30: task 3: Exited with exit code 127
+== server not ready
+   srun: error: fx27: task 0: Exited with exit code 127
+   srun: error: fx28: task 1: Exited with exit code 127
+   srun: error: fx29: task 2: Exited with exit code 127
+   srun: error: fx30: task 3: Exited with exit code 127
+== server not ready
+   srun: error: fx27: task 0: Exited with exit code 127
+   srun: error: fx28: task 1: Exited with exit code 127
+   srun: error: fx29: task 2: Exited with exit code 127
+   srun: error: fx30: task 3: Exited with exit code 127
+== done

@@ -1,0 +1,15 @@
+== node fx01.cloud.r-ccs.riken.jp part pgT commit 1a2a97fe7 pgT: two answers a node
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx01-root xfs, free 320G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_23:27:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_14:10:00 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-27_09:07:56 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1508878 s ago)
+== stage: untimed load took 46 s
+   waiting for the GPU's side
+   window 249088, 2 answers at once per node, GB left: 0.51 0.72 0.84 0.91
+   ready after 94 s
+   GB left at the end: 0.42 0.48 0.60 0.72
+   to SSD 351, from SSD 152
+   log:       1 E srv    send_error: task id = 32851, error: n_new_max: 2352 tokens of the prompt are not cached
+== done
