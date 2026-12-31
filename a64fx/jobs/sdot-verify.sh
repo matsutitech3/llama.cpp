@@ -2863,6 +2863,14 @@ prF)
   for v in "no drafts|1|PIPE_X=1" "MTP, only user||PIPE_SPEC_W=1"; do IFS='|' read l nd e <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-f; rm -rf $Q; echo "== $l"
     SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_DEPTH=32768,120000 PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh flashnext-4 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900
     grep -hE "DRAFTER|rror|unsupported|unknown" $Q/server.log | tail -n 6 | cut -c1-260; done; rm -rf $Q ;;
+prG|prH)
+  # Qwen3.8-Flash-Next on 8 nodes, for a comparison under fixed conditions: one user behind 2k .. 255k tokens and 1 .. 32 at once, code and prose; no drafts, the MTP head, DFlash-2 (if there). prG: the 4-bit
+  # file, prH: the 8-bit one                                                                                                                                         ~60 min each
+  FN=$HOME/models/qwen38-fn; DM=$FN/mtp-nvfp4.gguf; FM=$FN/qwen3.8-flash-next-nvfp4.gguf; [ $PART = prH ] && { FM=$(ls $FN/Q8_0/*-00001-of-*.gguf 2>/dev/null | head -n 1); ls $FN/mtp-*Q8_0.gguf > /dev/null 2>&1 && DM=$(ls $FN/mtp-*Q8_0.gguf | head -n 1); }
+  DD=$(ls $FN/*DFlash2*.gguf 2>/dev/null | head -n 1); [ -s "$FM" ] || { echo "model missing"; exit 0; }
+  for v in "no drafts|1||PIPE_X=1" "MTP, only user||$DM|PIPE_SPEC_W=1" "DFlash-2, 3 of 7, only user||$DD|PIPE_SPEC_W=3 PIPE_SPEC_B=7 PIPE_DSPARK_KEEP=2"; do IFS='|' read l nd dr e <<< "$v"; [ -n "$nd" ] || [ -s "$dr" ] || { echo "== $l: no drafter"; continue; }
+    Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-g; rm -rf $Q; echo "== $l"; SRC=$SRC PROD_TEST=1 PROD_MODEL=$FM PROD_DRAFTER=$dr PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_MODES=code,prose PROD_DEPTHS=2048,8192,16384,32768,65536,131072,248000 PROD_CTX=996352 PROD_WT=2400 \
+      PROD_DIR=$Q timeout -s KILL 3600 bash a64fx/serve/node.sh flashnext-8 2>&1 | grep -v "first line of\|Bearer" | cut -c1-240; grep -hE "DRAFTER" $Q/server.log | tail -n 1 | cut -c1-260; done; rm -rf $Q ;;
 prD)
   # DeepSeek V4.1 Flash as a service on 14 nodes: a full window for up to 8 users, drafts for the only user against drafts for everybody (a pass walks through 14 nodes: with few users most of them wait)      ~50 min
   for v in "249088 1" "249088 8"; do set -- $v; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-ds$2; echo "== deepseek-14, window $1, drafts for up to $2 users"; k=0
