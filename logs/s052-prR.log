@@ -1,0 +1,55 @@
+== node fx05.cloud.r-ccs.riken.jp part prR commit 45ad586dc prQ, prR: the more accurate Qwen4 file in the launcher; qnE: which of 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 320G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1482551 s ago)
+== stage: untimed load took 51 s
+== qwen4-4 Qwen4-35B-A3B-Q4_G64-HQ8.gguf 
+22:03:28 qwen4-4 on 4 node(s): fx05,fx21,fx29,fx30
+22:04:02 ready after 35 s, GB left 6.1 6.9 7.6 8.9
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its blend of ultra-modern skyscrapers, cutting-edge technology, and traditional cultural landmarks such as the Imperial Palace and ancient temples. It is also known for its world-class cuisine, efficient public transportation, vibrant pop culture scene, and status as one of the most populous metropolitan areas in the world.' 73.6 tok/s
+   ANSWER '# Fibonacci Number Function in Python\n\n## Implementation\n\n```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence: 0, 1, 1, 2, 3, 5, 8, 13, 21, ...\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2)\n    \n    Args:\n        n: The position in the Fibonacci sequence (n >= 0).\n    \n    Returns:\n        The n-th Fibonacci number.\n    \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    \n    if n <= 1:\n        return n\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    \n    return b\n```\n\n## Test 119.0 tok/s
+   ANSWER 'The trip is **3 hours and 25 minutes**.\n\nFrom 9:40 to 13:05: go from 9:40 to 13:40 would be 4 hours, but you only need to go to 13:05, which is 35 minutes less — so 4 hours minus 35 minutes = 3 hours and 25 minutes.' 114.9 tok/s
+   code    1 at once: 110.7 tok/s each (9.0 ms a token), slowest 110.7, longest pause 0.02 s
+   code    2 at once: 72.9 tok/s each (13.7 ms a token), slowest 72.9, longest pause 0.04 s
+   code    4 at once: 57.2 tok/s each (17.5 ms a token), slowest 56.4, longest pause 0.15 s
+   code    8 at once: 39.9 tok/s each (25.1 ms a token), slowest 39.4, longest pause 0.16 s
+   prose   1 at once: 89.8 tok/s each (11.1 ms a token), slowest 89.8, longest pause 0.02 s
+   prose   2 at once: 72.4 tok/s each (13.8 ms a token), slowest 72.1, longest pause 0.04 s
+   prose   4 at once: 57.6 tok/s each (17.4 ms a token), slowest 56.9, longest pause 0.11 s
+   prose   8 at once: 40.0 tok/s each (25.0 ms a token), slowest 39.6, longest pause 0.13 s
+   WIN qwen4-4                code  depth   8192:   8179 tokens read at 1517.9 tok/s, first token after     5.4 s | decode  88.60 tok/s
+   WIN qwen4-4                prose depth   8460:    272 tokens read at  439.3 tok/s, first token after     0.6 s | decode  88.39 tok/s
+   WIN qwen4-4                code  depth  32768:  24312 tokens read at 1560.0 tok/s, first token after    15.6 s | decode  88.13 tok/s
+   WIN qwen4-4                prose depth  33036:    272 tokens read at  443.5 tok/s, first token after     0.6 s | decode  85.58 tok/s
+   errors in the server's log: 1
+2026-12-31 22:05:31 stopped
+srun: error: fx30: task 3: Killed
+srun: error: fx29: task 2: Killed
+srun: error: fx05: task 0: Killed
+== qwen4-4 Qwen4-35B-A3B-Q4_G64.gguf 
+22:05:31 qwen4-4 on 4 node(s): fx05,fx21,fx29,fx30
+22:05:51 ready after 20 s, GB left 7.3 7.8 8.1 9.3
+   ANSWER "The capital of Japan is Tokyo, and it is known for being one of the world's most populous metropolitan areas, as well as its iconic skyscrapers, sushi, cherry blossoms, and cutting-edge fashion and technology." 67.6 tok/s
+   ANSWER '# Fibonacci Function in Python\n\n## Implementation\n\n```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence: 0, 1, 1, 2, 3, 5, 8, 13, 21, 34, ...\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2)\n    \n    Args:\n        n: The position in the sequence (n >= 0).\n    \n    Returns:\n        The n-th Fibonacci number.\n    \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n <= 1:\n        return n\n\n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n```\n\n## Test\n\n```python\ndef test_fibon 132.7 tok/s
+   ANSWER '## Trip Duration: **3 hours and 25 minutes**\n\n**How to figure it out:**\n\n- From **9:40 to 13:05**, break it into easy chunks:\n  - 9:40 → 10:00 = **20 minutes**\n  - 10:00 → 13:00 = **3 hours**\n  - 13:00 → 13:05 = **5 minutes**\n\n- Add them up: 3 hours + 20 min + 5 min = **3 hours and 25 minutes**' 129.8 tok/s
+   code    1 at once: 123.9 tok/s each (8.1 ms a token), slowest 123.9, longest pause 0.03 s
+   code    2 at once: 80.5 tok/s each (12.4 ms a token), slowest 80.0, longest pause 0.06 s
+   code    4 at once: 60.9 tok/s each (16.4 ms a token), slowest 60.4, longest pause 0.14 s
+   code    8 at once: 40.4 tok/s each (24.8 ms a token), slowest 39.9, longest pause 0.23 s
+   prose   1 at once: 96.3 tok/s each (10.4 ms a token), slowest 96.3, longest pause 0.02 s
+   prose   2 at once: 79.9 tok/s each (12.5 ms a token), slowest 79.7, longest pause 0.03 s
+   prose   4 at once: 60.2 tok/s each (16.6 ms a token), slowest 57.5, longest pause 0.32 s
+   prose   8 at once: 41.2 tok/s each (24.3 ms a token), slowest 40.7, longest pause 0.13 s
+   WIN qwen4-4                code  depth   8192:   8179 tokens read at 1640.8 tok/s, first token after     5.0 s | decode  94.54 tok/s
+   WIN qwen4-4                prose depth   8460:    272 tokens read at  489.6 tok/s, first token after     0.6 s | decode  98.91 tok/s
+   WIN qwen4-4                code  depth  32768:  24312 tokens read at 1747.0 tok/s, first token after    13.9 s | decode 104.77 tok/s
+   WIN qwen4-4                prose depth  33036:    272 tokens read at  495.3 tok/s, first token after     0.5 s | decode  86.43 tok/s
+   errors in the server's log: 1
+2026-12-31 22:07:15 stopped
+srun: error: fx29: task 2: Killed
+srun: error: fx21: task 1: Killed
+srun: error: fx05: task 0: Killed
+== done
