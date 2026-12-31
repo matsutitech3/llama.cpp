@@ -1,0 +1,53 @@
+== node fx00.cloud.r-ccs.riken.jp part tqY commit 1a2a97fe7 pgT: two answers a node
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 283G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1536727 s ago)
+== stage: untimed load took 43 s
+   /tmp/satoshi.matsuoka/tp-567544/m-tp0of4.gguf: 5.27 GB
+   /tmp/satoshi.matsuoka/tp-567544/m-tp1of4.gguf: 4.51 GB
+   /tmp/satoshi.matsuoka/tp-567544/m-tp2of4.gguf: 4.51 GB
+   /tmp/satoshi.matsuoka/tp-567544/m-tp3of4.gguf: 4.51 GB
+== llama-batched-bench
+0: |  1024 |    128 |    1 |   1152 |    2.408 |   425.28 |    2.038 |    62.81 |    4.446 |   259.13 |
+0: |  1024 |    128 |    2 |   2304 |    4.667 |   438.80 |    2.719 |    94.14 |    7.387 |   311.92 |
+0: |  1024 |    128 |    3 |   3456 |    6.760 |   454.45 |    3.328 |   115.40 |   10.088 |   342.60 |
+0: |  1024 |    128 |    4 |   4608 |    9.028 |   453.68 |    4.095 |   125.05 |   13.123 |   351.14 |
+== server, small cache
+   chat    1 at once: 62.4 tok/s each (16.0 ms a token), slowest 62.4
+   chat    2 at once: 44.8 tok/s each (22.3 ms a token), slowest 44.8
+   chat    3 at once: 36.5 tok/s each (27.4 ms a token), slowest 36.5
+   chat    4 at once: 29.8 tok/s each (33.6 ms a token), slowest 29.8
+   code    1 at once: 63.8 tok/s each (15.7 ms a token), slowest 63.8
+   code    2 at once: 46.3 tok/s each (21.6 ms a token), slowest 46.2
+   code    3 at once: 37.7 tok/s each (26.5 ms a token), slowest 37.7
+   code    4 at once: 30.9 tok/s each (32.4 ms a token), slowest 30.9
+   prose   1 at once: 63.1 tok/s each (15.9 ms a token), slowest 63.1
+   prose   2 at once: 46.1 tok/s each (21.7 ms a token), slowest 46.1
+   prose   3 at once: 37.7 tok/s each (26.5 ms a token), slowest 37.7
+   prose   4 at once: 30.9 tok/s each (32.4 ms a token), slowest 30.8
+   110 passes, ms a pass: whole loop 45.57, before 0.04, decode 33.72, after 0.34 (sampling 0.31 in 0.98 calls), between passes 0.01
+   122 passes, ms a pass: whole loop 49.15, before 0.04, decode 48.05, after 0.66 (sampling 0.61 in 1.96 calls), between passes 0.01
+   34 passes, ms a pass: whole loop 170.17, before 0.43, decode 167.93, after 0.89 (sampling 0.82 in 2.68 calls), between passes 0.02
+   186 passes, ms a pass: whole loop 26.96, before 0.03, decode 26.04, after 0.79 (sampling 0.73 in 2.38 calls), between passes 0.01
+   158 passes, ms a pass: whole loop 31.66, before 0.08, decode 30.47, after 0.94 (sampling 0.86 in 2.84 calls), between passes 0.01
+   144 passes, ms a pass: whole loop 35.27, before 0.02, decode 33.84, after 1.29 (sampling 1.19 in 3.94 calls), between passes 0.01
+   183 passes, ms a pass: whole loop 27.33, before 0.07, decode 26.28, after 0.83 (sampling 0.77 in 2.54 calls), between passes 0.01
+   152 passes, ms a pass: whole loop 32.91, before 0.01, decode 31.58, after 1.29 (sampling 1.21 in 4.00 calls), between passes 0.01
+== server, as in production
+   chat    1 at once: 62.0 tok/s each (16.1 ms a token), slowest 62.0
+   chat    2 at once: 45.0 tok/s each (22.2 ms a token), slowest 45.0
+   chat    3 at once: 36.5 tok/s each (27.4 ms a token), slowest 36.5
+   chat    4 at once: 29.6 tok/s each (33.8 ms a token), slowest 29.6
+   code    1 at once: 63.0 tok/s each (15.9 ms a token), slowest 63.0
+   code    2 at once: 45.8 tok/s each (21.8 ms a token), slowest 45.8
+   code    3 at once: 37.7 tok/s each (26.5 ms a token), slowest 37.7
+   code    4 at once: 30.8 tok/s each (32.4 ms a token), slowest 30.8
+   prose   1 at once: 63.1 tok/s each (15.9 ms a token), slowest 63.1
+   prose   2 at once: 45.7 tok/s each (21.9 ms a token), slowest 45.7
+   prose   3 at once: 37.5 tok/s each (26.7 ms a token), slowest 37.5
+   prose   4 at once: 31.0 tok/s each (32.3 ms a token), slowest 31.0
+Binary file /home/users/satoshi.matsuoka/tqy-tqY-1460567/d.log matches
+== done
