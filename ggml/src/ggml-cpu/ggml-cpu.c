@@ -2012,11 +2012,16 @@ static void ggml_compute_forward_mul_mat_id_scale(
 // launch, which is what the general path pays for every expert it visits. GGML_MMID_FAST=0 disables it entirely,
 // GGML_MMID_FAST_MT=1 enables the 2..8 token case (off by default, slower than the general path).
 static bool ggml_mmid_decode_fast(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
-    static int en = -1, en_mt = -1;
-    if (en < 0) {
-        const char * e = getenv("GGML_MMID_FAST");    en    = !(e && e[0] == '0');
-        const char * m = getenv("GGML_MMID_FAST_MT"); en_mt = (m && m[0] == '1'); // off by default: measured slower than the general path for 2..8 tokens
+    // one variable: all threads of the first op get here together and must take the same path
+    static atomic_int mode = -1; // bit 0: on, bit 1: also for 2..8 tokens (off by default: measured slower than the general path)
+    int md = atomic_load_explicit(&mode, memory_order_relaxed);
+    if (md < 0) {
+        const char * e = getenv("GGML_MMID_FAST");
+        const char * m = getenv("GGML_MMID_FAST_MT");
+        md = (e && e[0] == '0' ? 0 : 1) | (m && m[0] == '1' ? 2 : 0);
+        atomic_store_explicit(&mode, md, memory_order_relaxed);
     }
+    const bool en = md & 1, en_mt = md & 2;
     if (!en || params->use_ref) { return false; }
 
     const struct ggml_tensor * src0 = dst->src[0];
