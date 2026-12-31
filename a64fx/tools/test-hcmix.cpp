@@ -16,6 +16,9 @@
 #include <vector>
 
 static std::mt19937 rng(7);
+static ggml_type env_type(const char * n) {   // weights of the node: 0 q4_g64 (default), 8 q8_0
+    return getenv(n) && atoi(getenv(n)) == 8 ? GGML_TYPE_Q8_0 : GGML_TYPE_Q4_G64;
+}
 
 static std::vector<uint8_t> rand_q(ggml_type t, int64_t rows, int64_t ncol) {
     std::vector<float> f(ncol);
@@ -28,7 +31,7 @@ static std::vector<uint8_t> rand_q(ggml_type t, int64_t rows, int64_t ncol) {
 
 static int run(int64_t E, int64_t hc, int64_t n_lo, int nth, int reps, int64_t T = 1) {
     ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
-    const ggml_type WT = GGML_TYPE_Q4_G64;
+    const ggml_type WT = env_type("HCMIX_WT");
     ggml_init_params ipw = { 16 * ggml_tensor_overhead(), nullptr, true };
     ggml_context * cw = ggml_init(ipw), * cf = ggml_init(ipw);
     ggml_tensor * wd = ggml_new_tensor_2d(cw, WT, hc * E, n_lo + hc), * wu = ggml_new_tensor_2d(cw, WT, n_lo, hc * E);

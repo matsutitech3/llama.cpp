@@ -2910,6 +2910,28 @@ import sys, json
 for l in sys.stdin:
     j = json.loads(l); print('   SPEED %s %5d tokens behind %6d: %.1f tok/s' % ('reads ' if j['n_prompt'] else 'writes', j['n_prompt'] or j['n_gen'], j.get('n_depth', 0), j['avg_ts']))"; done
     awk '/MemAvailable/{printf "   GB free now %.1f\n", $2/1048576}' /proc/meminfo; rm -f $W/m.gguf; done; rm -rf $W ;;
+qnD)
+  # The fused hyper-connection and delta-net nodes with 8-bit weights (s051: without them reading 697 -> 550 and writing 76 -> 61 tok/s): the unit tests at the model's size, then three files:
+  # as in production, hyper-connections in 8 bits, and also attention and embeddings (the shared experts stay 4-bit: no gain in a027). The last one is kept if it names the reference's token at
+  # 88 % of the places or more (8 x 512) and writes at 90 % of the present speed or more: ~/models/Qwen4-35B-A3B-Q4_G64-HQ8.gguf (~33 GB)                                                ~45 min
+  export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores
+  for w in 0 8; do echo "== nodes, weights $([ $w = 8 ] && echo q8_0 || echo q4_g64)"
+    for x in "HCMIX_BENCH=2000 HCMIX_WT=$w test-hcmix" "HCMIX_T=2,4,512,1024 HCMIX_BENCH=20 HCMIX_WT=$w test-hcmix" "MIXER_BENCH=1000 MIXER_WT=$w test-mixer" "MIXER_RP=1 MIXER_WT=$w test-mixer" "FFNHALF_BENCH=1000 FFNHALF_HC_WT=$w test-ffnhalf"; do
+      env GGML_SDOT_Q4=1 ${x% *} timeout -s KILL 400 $B/${x##* } 2>&1 | grep -E "BENCH|FAIL|ALL OK|ASSERT" | cut -c1-200; done; done
+  unset OMP_NUM_THREADS OMP_PROC_BIND OMP_PLACES; KD=$HOME/models/kld; W=/tmp/$USER/qn-$$; mkdir -p $W; export GGML_SDOT_Q6=0; unset LLAMA_STAGE_DIR
+  clang++ -O2 -mcpu=a64fx -std=c++17 -fopenmp -Iggml/include a64fx/tools/gguf-mix.cpp $(for k in 1 2; do echo $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a; done) -ldl -lm $([ -e /usr/lib64/libibverbs.so ] && echo -libverbs) -o $W/mix || exit 1
+  for x in "as in production|^nothing\$" "hyper-connections|hc_" "hyper-connections, attention, embeddings|^(?!per_layer_token_embd|.*_exps|.*shexp)"; do l=${x%%|*}; r=${x#*|}; echo "== $l from Q8_0"; $W/mix $HOME/models/Qwen4-35B-A3B-Q4_G64.gguf $W/m.gguf -from $HOME/models/Qwen4-35B-A3B-Q8_0.gguf "$r" | tail -n 1
+    for c in "8x512 512 8" "2x4096 4096 2"; do read t n k <<< "$c"; echo "   -- $t tokens"
+      GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1500 $B/bin/llama-perplexity -m $W/m.gguf $PIN -lm none -f $KD/ppl.txt -c $n -b 1024 -ub 512 --chunks $k --kl-divergence-base $KD/ref-$t.kld --kl-divergence > $W/o 2>&1; [ $n = 512 ] && cp $W/o $W/o512
+      grep -E "Mean PPL\(Q\)/PPL|Mean +KLD|Same top p *:" $W/o | cut -c1-90; grep -qE "Mean +KLD" $W/o || tail -n 5 $W/o | cut -c1-200; done
+    for a in "-p 2048 -n 128" "-p 0 -n 64 -d 32768"; do GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $B/bin/llama-bench -m $W/m.gguf -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none -b 2048 -ub 1024 $a -r 3 -o jsonl 2>/dev/null | python3 -c "
+import sys, json
+for l in sys.stdin:
+    j = json.loads(l); print('   SPEED %s %5d tokens behind %6d: %.1f tok/s' % ('reads ' if j['n_prompt'] else 'writes', j['n_prompt'] or j['n_gen'], j.get('n_depth', 0), j['avg_ts']))"; done | tee $W/sp
+    v=$(awk '/writes/ && /behind      0/{print $(NF-1)}' $W/sp); [ "$l" = "as in production" ] && v0=$v; top=$(sed -n 's/^Same top p *: *\([0-9.]*\).*/\1/p' $W/o512 | head -n 1)
+    awk '/MemAvailable/{printf "   GB free now %.1f\n", $2/1048576}' /proc/meminfo
+    case $l in *embeddings) O=$HOME/models/Qwen4-35B-A3B-Q4_G64-HQ8.gguf; if awk -v t="${top:-0}" -v v="${v:-0}" -v b="${v0:-999}" 'BEGIN{exit !(t >= 88 && v >= 0.9 * b)}' && [ ! -e $O ]; then cp $W/m.gguf $O.part && cmp $W/m.gguf $O.part && mv $O.part $O && echo "== kept: $(ls -la $O | awk '{print $5}') bytes"; else echo "== not kept (same token ${top:-?} %, writes ${v:-?} of ${v0:-?} tok/s)"; fi ;; esac
+    rm -f $W/m.gguf; done; rm -rf $W; lfs quota -h -u "$USER" "$HOME" 2>/dev/null | tail -n 1 | awk '{print "   quota: " $2 " of " $4}' ;;
 rmA)
   # Deletes three model files that nothing uses any more (approved by the user on 2026-12-31, after their last test, a026). These names only; Q8_0 stays                               ~1 min
   for f in Qwen4-35B-A3B-Q4_K_M.gguf Qwen4-35B-A3B-IQ4_NL.gguf inkling2-mini/Inkling-2-Mini-IQ4_NL.gguf; do p=$HOME/models/$f; [ -f "$p" ] && [ ! -L "$p" ] || { echo "$f: not there"; continue; }; z=$(stat -c %s "$p"); rm -- "$p" && echo "$f: deleted, $z bytes"; done
