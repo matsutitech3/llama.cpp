@@ -1,0 +1,54 @@
+== node fx24.cloud.r-ccs.riken.jp part prF commit e134a898d sdot: attention with 12 query heads on a key head in the fast kernel; 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx24-root xfs, free 331G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_01:57:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_08:15:38 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1648401 s ago)
+== stage: untimed load took 50 s
+== no drafts
+03:51:36 flashnext-4 on 4 node(s): fx24,fx25,fx26,fx27
+03:53:00 the tables are on the SSD now: starting once more
+03:53:34 ready after 118 s, GB left 1.9 2.1 2.5 3.9
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern skyscrapers and traditional temples. It is globally recognized as a major economic hub and a cultural center famous for its cutting-edge technology, vibrant pop culture, and exquisite cuisine.' 35.4 tok/s
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer representing the position in the Fibonacci sequence.\n        \n    Returns:\n        The n-th Fibonacci number.\n        \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n\n\ndef test_fibonacci():\n 41.5 tok/s
+   ANSWER 'The trip is **3 hours and 25 minutes**.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **3 hours and 25 minutes**.' 41.5 tok/s
+   code    1 at once: 41.0 tok/s each (24.4 ms a token), slowest 41.0, longest pause 0.04 s
+   code    2 at once: 36.7 tok/s each (27.3 ms a token), slowest 36.7, longest pause 0.77 s
+   code    4 at once: 34.1 tok/s each (29.3 ms a token), slowest 33.2, longest pause 0.62 s
+   WIN flashnext-4            code  depth   8192:   8192 tokens read at  690.7 tok/s, first token after    11.9 s | decode  39.88 tok/s
+   WIN flashnext-4            prose depth   8449:     58 tokens read at   97.0 tok/s, first token after     0.6 s | decode  40.05 tok/s
+   WIN flashnext-4            code  depth  32768:  24120 tokens read at  769.9 tok/s, first token after    31.3 s | decode  39.25 tok/s
+   WIN flashnext-4            prose depth  33025:     58 tokens read at  116.7 tok/s, first token after     0.5 s | decode  39.20 tok/s
+   WIN flashnext-4            code  depth 120000:  86776 tokens read at  834.7 tok/s, first token after   104.0 s | decode  35.31 tok/s
+   WIN flashnext-4            prose depth 120257:     58 tokens read at   97.5 tok/s, first token after     0.6 s | decode  32.89 tok/s
+   errors in the server's log: 1
+2027-01-01 03:57:24 stopped
+0: slurmstepd: error: *** STEP 568963.3 ON fx24 CANCELLED AT 2027-01-01T03:57:22 ***
+srun: error: fx26: task 2: Killed
+srun: error: fx27: task 3: Killed
+srun: error: fx25: task 1: Killed
+srun: error: fx24: task 0: Killed
+== MTP, only user
+03:57:24 flashnext-4 on 4 node(s): fx24,fx25,fx26,fx27
+03:57:57 ready after 33 s, GB left 1.7 1.8 3.2 6.0
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern skyscrapers and traditional temples. It is globally recognized as a major economic hub and a cultural center famous for its cutting-edge technology, vibrant pop culture, and exquisite cuisine.' 19.1 tok/s
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer representing the position in the Fibonacci sequence.\n        \n    Returns:\n        The n-th Fibonacci number.\n        \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n\n\ndef test_fibonacci():\n 35.7 tok/s
+   ANSWER 'The trip is **3 hours and 25 minutes**.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **3 hours and 25 minutes**.' 51.6 tok/s
+   code    1 at once: 59.3 tok/s each (16.9 ms a token), slowest 59.3, longest pause 0.13 s
+   code    2 at once: 40.5 tok/s each (24.7 ms a token), slowest 40.5, longest pause 0.04 s
+   code    4 at once: 33.0 tok/s each (30.3 ms a token), slowest 32.6, longest pause 0.21 s
+   WIN flashnext-4            code  depth   8192:   8192 tokens read at  750.1 tok/s, first token after    10.9 s | decode  51.22 tok/s
+   WIN flashnext-4            prose depth   8449:    261 tokens read at  177.3 tok/s, first token after     1.5 s | decode  49.16 tok/s
+   WIN flashnext-4            code  depth  32768:  24323 tokens read at  735.5 tok/s, first token after    33.1 s | decode  58.66 tok/s
+   WIN flashnext-4            prose depth  33025:    261 tokens read at  203.6 tok/s, first token after     1.3 s | decode  54.59 tok/s
+   WIN flashnext-4            code  depth 120000:  86979 tokens read at  774.2 tok/s, first token after   112.3 s | decode  47.11 tok/s
+   WIN flashnext-4            prose depth 120257:    261 tokens read at  180.0 tok/s, first token after     1.4 s | decode  52.52 tok/s
+   errors in the server's log: 1
+2027-01-01 04:01:47 stopped
+3: DRAFTER: 1855 blocks, 2.89 ms each; 115 passes for context rows, 185.87 ms each; the stage's own passes 4135, 25.52 ms each; right by place: 1451/1629
+0: slurmstepd: error: *** STEP 568963.12 ON fx24 CANCELLED AT 2027-01-01T04:01:44 ***
+srun: error: fx27: task 3: Killed
+srun: error: fx25: task 1: Killed
+srun: error: fx26: task 2: Killed
+srun: error: fx24: task 0: Killed
+== done
