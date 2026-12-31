@@ -1,4 +1,4 @@
-time    2027-01-01 08:16:34
+time    2027-01-01 08:22:46
 host    login2
 head    8bf4b8a
 pipe    42b9062
@@ -9,7 +9,7 @@ queue:
     569424     fx700          pipe-verify PD       0:00                  N/A (Dependency)
     569423     fx700          pipe-verify PD       0:00                  N/A (Dependency)
     569422     fx700          pipe-verify PD       0:00                  N/A (Dependency)
-    569421     fx700           pipe-build  R       2:03  2027-01-01T08:14:31 fx23
+    569421     fx700           pipe-build  R       8:15  2027-01-01T08:14:31 fx23
 booked job 551660
 booked job 551811
 booked job 551914
