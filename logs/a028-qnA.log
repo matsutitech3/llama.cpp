@@ -1,0 +1,61 @@
+== node fx22.cloud.r-ccs.riken.jp part qnA commit cf959004c qnA, qnB: more accurate Qwen4 files, size and speed; rmA: three unused
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx22-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_07:53:20 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1245868 s ago)
+== stage: untimed load took 43 s
+== as in production from Q8_0
+0 of 912 tensors changed, 0.00 -> 0.00 GB; file 31.95 GB
+   -- 8x512 tokens
+Mean PPL(Q)/PPL(base)         :   1.173839 ±   0.030012
+Mean    KLD:   0.349041 ±   0.014141
+99.0%   KLD:   2.854113
+Median  KLD:   0.076532
+Same top p: 79.657 ± 0.891 %
+   -- 2x4096 tokens
+Mean PPL(Q)/PPL(base)         :   1.188985 ±   0.017951
+Mean    KLD:   0.281716 ±   0.008381
+99.0%   KLD:   2.587088
+Median  KLD:   0.090295
+Same top p: 80.728 ± 0.617 %
+   SPEED reads   2048 tokens behind      0: 697.1 tok/s
+   SPEED writes   128 tokens behind      0: 75.8 tok/s
+   SPEED writes    64 tokens behind  32768: 63.9 tok/s
+   GB free now 24.8
+== n-gram table from Q8_0
+1 of 912 tensors changed, 11.52 -> 21.76 GB; file 42.20 GB
+   -- 8x512 tokens
+Mean PPL(Q)/PPL(base)         :   1.235664 ±   0.034033
+Mean    KLD:   0.389548 ±   0.015784
+99.0%   KLD:   3.212097
+Median  KLD:   0.076478
+Same top p: 79.657 ± 0.891 %
+   -- 2x4096 tokens
+Mean PPL(Q)/PPL(base)         :   1.223837 ±   0.019463
+Mean    KLD:   0.306606 ±   0.009287
+99.0%   KLD:   2.768130
+Median  KLD:   0.091786
+Same top p: 80.264 ± 0.622 %
+   SPEED reads   2048 tokens behind      0: 667.9 tok/s
+   SPEED writes   128 tokens behind      0: 76.0 tok/s
+   SPEED writes    64 tokens behind  32768: 56.4 tok/s
+   GB free now 24.8
+== n-gram table, all small tensors from Q8_0
+570 of 912 tensors changed, 12.63 -> 23.50 GB; file 42.83 GB
+   -- 8x512 tokens
+Mean PPL(Q)/PPL(base)         :   0.996702 ±   0.018547
+Mean    KLD:   0.177727 ±   0.011441
+99.0%   KLD:   2.263421
+Median  KLD:   0.030184
+Same top p: 86.814 ± 0.749 %
+   -- 2x4096 tokens
+Mean PPL(Q)/PPL(base)         :   1.033958 ±   0.008860
+Mean    KLD:   0.105252 ±   0.003738
+99.0%   KLD:   1.103087
+Median  KLD:   0.035638
+Same top p: 88.129 ± 0.506 %
+   SPEED reads   2048 tokens behind      0: 587.8 tok/s
+   SPEED writes   128 tokens behind      0: 67.7 tok/s
+   SPEED writes    64 tokens behind  32768: 61.0 tok/s
+   GB free now 24.8
+== done
