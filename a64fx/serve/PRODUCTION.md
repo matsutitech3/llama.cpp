@@ -3,29 +3,29 @@
 (The launcher and profiles are on the branch a64fx-pipe, folder a64fx/serve.)
 
 State of 2026-12-31. Target: 30 - 50 tokens a second for each user, windows of about 250k tokens (249088). `a64fx/serve/submit.sh NAME [HOURS]` starts one; without a name it lists them.
-The settings are in `profiles.sh`. The measurements were made with the loop's test jobs at these or nearly these settings; **the launcher itself is first run by p110 / a023**, and nothing here has run for days yet.
+The settings are in `profiles.sh`. The measurements were made with the loop's test jobs at these or nearly these settings; the launcher itself ran every configuration but mistral-4-gpu and deepseek-14 from start to stop on 12-31 (p110, a023). Nothing here has run for days yet.
 
 Speeds: tok/s for each user. "Full" = every user behind ~230 - 240k tokens. A dash: not measured.
 
 ## Without a GPU
 | name | nodes | users, window | short context, 1 / 2 / 4 users | behind 240k, 1 user | reading a prompt, tok/s |
 |---|---|---|---|---|---|
-| qwen4-1-solo | 1 | 1 x 249k | 95 | 62 | 431 (131k - 240k) |
-| qwen4-1 | 1 | 4 share 196k | 95 / 63 / 42 | - | 588 (120k) |
-| qwen4-4-solo | 4 | 2 x 249k | 124 / 74 - 78, MTP | - (110 at 32k) | 1,600 (250k) |
-| qwen4-4 | 4 | 4 x 249k, or 8 share them | 86 / 83 / 65, 8 users 40 | 4 users with 256k each: 53 | 1,600 (250k) |
-| muse-1 | 1 | 1 x 249k | 37 | **17** | 32 (131k - 240k) |
-| muse-2 | 2 | 2 x 249k | 44 (8k) | 31 | 61 |
-| muse-4 | 4 | 4 x 249k | 64 / 46 / 31 | 44 | 95 |
-| inkling-1 | 1 | 1 x 131k | 45 | 32 at 64k, **19** at 240k (bench) | 100 |
-| inkling-4 | 4 | 2 x 249k | 54 / 42 / 32 | 33 | 159 |
-| mistral-3, mistral-4 | 3, 4 | 2, 4 x 249k | 61 | 38 code, 47 prose | 770 - 990 |
+| qwen4-1-solo | 1 | 1 x 249k | 91 | 62 | 431 (131k - 240k) |
+| qwen4-1 | 1 | 4 share 196k | 90 / 53 / 37 | - | 588 (120k) |
+| qwen4-4-solo | 4 | 2 x 249k | 116 / 81, MTP (97 - 99 behind 8k - 33k) | - (110 at 32k) | 1,600 (250k) |
+| qwen4-4 | 4 | 4 x 249k, or 8 share them | 85 / 82 / 65, 8 users 42 | 4 users with 256k each: 53 | 1,600 (250k) |
+| muse-1 | 1 | 1 x 249k | 49 code, 30 - 33 behind 8k - 33k | **17** | 32 (131k - 240k) |
+| muse-2 | 2 | 2 x 249k | 44 / 33 | 31 | 61 |
+| muse-4 | 4 | 4 x 249k | 63 / 46 / 30 | 44 | 95 |
+| inkling-1 | 1 | 1 x 131k | 43 | 32 at 64k, **19** at 240k (bench) | 100 |
+| inkling-4 | 4 | 2 x 249k | 51 / 38 / 29 | 33 | 159 |
+| mistral-3, mistral-4 | 3, 4 | 2, 4 x 249k | 47 - 49 / 28 / **15** (cause found, fix measured by a024) | 38 code, 47 prose | 770 - 990 |
 | deepseek-14 | 14 | not settled | 53 (DSpark), 14 users 12 each | - | 990 (32k) |
 
 ## With L40S for the prompts (one Crescent Island is taken as two L40S)
 | name | nodes + cards | users at 30 tok/s or more | full windows | first token |
 |---|---|---|---|---|
-| qwen4-gpu | 4 x 1 + 1 | 8 all, 16 91 %, 32 76 % of the answers (very mixed load) | one a node; two: a022 | 1.5 - 4 s up to 16 users |
+| qwen4-gpu | 4 x 1 + 1 | 8 all, 16 98 %, 32 and 64 96 % of the answers (very mixed load, two answers a node, a022) | one a node | median 1.6 / 5 / 15 / 58 s for 8 / 16 / 32 / 64 users |
 | muse-4-gpu | 4 + 1 | 2 all, 4 86 - 100 %, 8 67 - 85 % | 4 at 47 | full window ~2 min |
 | inkling-4-gpu | 4 + 1 | 2 all, 4 36 % | 2 at 28 - 30 | full window ~90 s and more |
 | mistral-4-gpu | 4 + 2 | only one user measured: ~60 | cards tested to 131k | 131k in 47 s |
@@ -40,5 +40,5 @@ One card is busy 8 - 20 % of the time in the mixed tests, so it can serve severa
 - Muse and Inkling: `249088`, not 262144: the last resort of a slightly smaller window, for memory.
 
 ## Open
-1. p110 / a023: the launcher from start to stop for every configuration. 2. Users of `qwen4-4-solo` with MTP kept loaded (p109). 3. The router with several four-node groups behind one card. 4. `qwen4-4` behind a card.
+1. The launcher with mistral-4-gpu and deepseek-14 (p111). 2. Users of the Qwen4 pipeline with MTP kept loaded (p112; p109 did not start). One answer of muse-4-gpu ran at 12 tok/s in place of 62 (a023): cause unknown. 3. The router with several four-node groups behind one card. 4. `qwen4-4` behind a card.
 5. Mistral with several users, and 249k on its cards. 6. DeepSeek: window, users, drafts for every user (p111), cards that work at the same time. 7. A run of a day or more. 8. LLIO in place of the NVMe on Fugaku.
