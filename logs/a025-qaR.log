@@ -1,0 +1,15 @@
+== node fx27.cloud.r-ccs.riken.jp part qaR commit 5b7aa95bb Launcher test for mistral-4-gpu (prL, gpL)
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx27-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_09:20:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1222626 s ago)
+== stage: untimed load took 44 s
+    
+   4096 .
+   4096 ..
+   240252 ppl.txt
+   1013178324 ref-8x512.kld
+   5 ref.txt
+4.22.006.502 I Final estimate: PPL = 4.3939 +/- 0.15735
+   263 s, 2033309700 bytes
+== done
