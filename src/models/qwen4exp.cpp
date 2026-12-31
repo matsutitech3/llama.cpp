@@ -285,6 +285,7 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
                 create_tensor(tn(t_b,      "weight", il), { n_in, n_b },       skip);
                 return;
             }
+            ml.merges[tn(t_merged, "weight", il).str()] = { tn(t_a, "weight", il).str(), tn(t_b, "weight", il).str() };
             merged = create_tensor(tn(t_merged, "weight", il), { n_in, n_a + n_b }, flags | TENSOR_NOT_REQUIRED | TENSOR_SKIP_IF_VIRTUAL);
             if (!merged) {
                 a = create_tensor(tn(t_a, "weight", il), { n_in, n_a }, flags);
