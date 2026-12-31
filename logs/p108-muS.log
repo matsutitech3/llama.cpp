@@ -1,0 +1,84 @@
+== node fx08.cloud.r-ccs.riken.jp part muS commit 1a2a97fe7 pgT: two answers a node
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx08-root xfs, free 330G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_23:42:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_20:54:34 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1594608 s ago)
+== stage: untimed load took 43 s
+   hosts fx08,fx09,fx23,fx24, first layers of the later nodes 10,21,32
+   1200983712 /home/users/satoshi.matsuoka/models/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf
+   431124544 /home/users/satoshi.matsuoka/models/drafters/unsloth-dflash-Qwen4-35B-A3B-Q8_0.gguf
+   DFlash-2, 3 of 7, 3 users C code          87.63 tok/s, no drafts
+   DFlash-2, 3 of 7, 3 users Python code     87.08 tok/s, no drafts
+   DFlash-2, 3 of 7, 3 users Python, t=0.7   92.67 tok/s, no drafts
+   DFlash-2, 3 of 7, 3 users edit            93.09 tok/s, no drafts
+   DFlash-2, 3 of 7, 3 users code + text     98.26 tok/s, no drafts
+   DFlash-2, 3 of 7, 3 users Fortran code    75.69 tok/s, no drafts
+   DFlash-2, 3 of 7, 3 users shell script    86.78 tok/s, no drafts
+   DFlash-2, 3 of 7, 3 users refactor        88.88 tok/s, no drafts
+   DFlash-2, 3 of 7, 3 users bug hunt       106.63 tok/s, no drafts
+   DFlash-2, 3 of 7, 3 users prose           83.77 tok/s, no drafts
+   DFlash-2, 3 of 7, 3 users all code        90.13 tok/s
+   answers at once, DFlash-2, 3 of 7, 3 users:
+   code    1 at once: 96.3 tok/s each (10.4 ms a token), slowest 96.3
+   code    2 at once: 58.7 tok/s each (17.0 ms a token), slowest 52.6
+   code    3 at once: 42.8 tok/s each (23.4 ms a token), slowest 36.2
+   code    4 at once: 51.2 tok/s each (19.5 ms a token), slowest 50.9
+   code    5 at once: 34.3 tok/s each (29.2 ms a token), slowest 34.2
+   code    6 at once: 33.9 tok/s each (29.5 ms a token), slowest 33.8
+   code    8 at once: 34.0 tok/s each (29.4 ms a token), slowest 33.9
+   prose   1 at once: 75.7 tok/s each (13.2 ms a token), slowest 75.7
+   prose   2 at once: 55.0 tok/s each (18.2 ms a token), slowest 46.7
+   prose   3 at once: 42.4 tok/s each (23.6 ms a token), slowest 37.3
+   prose   4 at once: 53.9 tok/s each (18.6 ms a token), slowest 53.6
+   prose   5 at once: 35.4 tok/s each (28.3 ms a token), slowest 35.0
+   prose   6 at once: 47.4 tok/s each (21.1 ms a token), slowest 47.0
+   prose   8 at once: 31.0 tok/s each (32.3 ms a token), slowest 30.8
+3: DRAFTER: 4671 blocks, 4.94 ms each; 4671 passes for context rows, 0.69 ms each; the stage's own passes 18173, 3.64 ms each; right by place: 1395/2296 629/1161 317/571 181/315 97/181
+3: DRAFTER: 4735 blocks, 4.95 ms each; 4735 passes for context rows, 0.69 ms each; the stage's own passes 18320, 3.64 ms each; right by place: 1414/2335 633/1178 319/575 182/317 97/182
+   DFlash-2, 2 of 7, 3 users C code          96.97 tok/s, no drafts
+   DFlash-2, 2 of 7, 3 users Python code     95.91 tok/s, no drafts
+   DFlash-2, 2 of 7, 3 users Python, t=0.7  102.13 tok/s, no drafts
+   DFlash-2, 2 of 7, 3 users edit           100.19 tok/s, no drafts
+   DFlash-2, 2 of 7, 3 users code + text    107.70 tok/s, no drafts
+   DFlash-2, 2 of 7, 3 users Fortran code    85.59 tok/s, no drafts
+   DFlash-2, 2 of 7, 3 users shell script    95.41 tok/s, no drafts
+   DFlash-2, 2 of 7, 3 users refactor        98.63 tok/s, no drafts
+   DFlash-2, 2 of 7, 3 users bug hunt       113.01 tok/s, no drafts
+   DFlash-2, 2 of 7, 3 users prose           92.90 tok/s, no drafts
+   DFlash-2, 2 of 7, 3 users all code        98.99 tok/s
+   answers at once, DFlash-2, 2 of 7, 3 users:
+   code    1 at once: 105.4 tok/s each (9.5 ms a token), slowest 105.4
+   code    2 at once: 68.5 tok/s each (14.6 ms a token), slowest 57.6
+   code    3 at once: 44.5 tok/s each (22.5 ms a token), slowest 38.6
+   code    4 at once: 52.7 tok/s each (19.0 ms a token), slowest 52.4
+   code    5 at once: 49.4 tok/s each (20.3 ms a token), slowest 49.1
+   code    6 at once: 34.7 tok/s each (28.8 ms a token), slowest 34.4
+   code    8 at once: 30.9 tok/s each (32.4 ms a token), slowest 30.7
+   prose   1 at once: 85.0 tok/s each (11.8 ms a token), slowest 85.0
+   prose   2 at once: 55.7 tok/s each (17.9 ms a token), slowest 48.9
+   prose   3 at once: 42.3 tok/s each (23.7 ms a token), slowest 37.8
+   prose   4 at once: 53.5 tok/s each (18.7 ms a token), slowest 53.0
+   prose   5 at once: 54.5 tok/s each (18.3 ms a token), slowest 54.2
+   prose   6 at once: 35.6 tok/s each (28.1 ms a token), slowest 35.4
+   prose   8 at once: 35.4 tok/s each (28.2 ms a token), slowest 35.1
+3: DRAFTER: 4543 blocks, 4.92 ms each; 4543 passes for context rows, 0.69 ms each; the stage's own passes 16342, 3.75 ms each; right by place: 1331/2209 633/1133 333/631 187/332 100/184 49/100
+3: DRAFTER: 4607 blocks, 4.92 ms each; 4607 passes for context rows, 0.69 ms each; the stage's own passes 16491, 3.75 ms each; right by place: 1351/2247 642/1150 335/640 187/334 100/184 49/100
+   answers at once, MTP, 1 ahead, 3 users:
+   code    1 at once: 123.3 tok/s each (8.1 ms a token), slowest 123.3
+   code    2 at once: 78.1 tok/s each (12.8 ms a token), slowest 77.5
+   code    3 at once: 56.0 tok/s each (17.9 ms a token), slowest 49.7
+   code    4 at once: 54.3 tok/s each (18.4 ms a token), slowest 53.8
+   code    5 at once: 51.1 tok/s each (19.6 ms a token), slowest 50.9
+   code    6 at once: 35.7 tok/s each (28.0 ms a token), slowest 35.6
+   code    8 at once: 34.9 tok/s each (28.6 ms a token), slowest 34.8
+   prose   1 at once: 114.9 tok/s each (8.7 ms a token), slowest 114.9
+   prose   2 at once: 72.1 tok/s each (13.9 ms a token), slowest 70.1
+   prose   3 at once: 53.4 tok/s each (18.7 ms a token), slowest 47.9
+   prose   4 at once: 55.1 tok/s each (18.1 ms a token), slowest 54.8
+   prose   5 at once: 52.6 tok/s each (19.0 ms a token), slowest 52.4
+   prose   6 at once: 51.9 tok/s each (19.3 ms a token), slowest 51.8
+   prose   8 at once: 36.2 tok/s each (27.6 ms a token), slowest 36.0
+3: DRAFTER: 3519 blocks, 2.12 ms each; 0 passes for context rows, 99.30 ms each; the stage's own passes 8986, 4.19 ms each; right by place: 2274/2867
+3: DRAFTER: 3583 blocks, 2.13 ms each; 0 passes for context rows, 100.16 ms each; the stage's own passes 9071, 4.18 ms each; right by place: 2301/2910
+== done
