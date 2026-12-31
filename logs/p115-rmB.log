@@ -1,0 +1,16 @@
+== node fx04.cloud.r-ccs.riken.jp part rmB commit 49ec69dd1 rmB: the two unusable files; Qwen3.8-Flash-Next: the ggml-org files
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 318G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_13:31:47 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-31_11:44:15 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1558777 s ago)
+== stage: untimed load took 44 s
+qwen3.8-flash-next-nvfp4.gguf: deleted, 99959518464 bytes
+mtp-nvfp4.gguf: deleted, 2363543872 bytes
+    
+   4096 .
+   4096 ..
+   652101024 Qwen3.8-Flash-Next-DFlash2-Q8_0.gguf
+   quota: 875.3G of 1T
+== done

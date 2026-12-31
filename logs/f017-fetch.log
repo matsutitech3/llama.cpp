@@ -84,3 +84,4 @@ tensors matching: 13
 2026-12-31 15:54:17 scale tensors: 145; hyper-connections in NVFP4: 0
 2026-12-31 15:54:17 waiting for space: 69 GiB left, 175 needed
 2026-12-31 16:54:17 waiting for space: 69 GiB left, 175 needed
+2026-12-31 17:26:18 mtp-Qwen3.8-Flash-Next-Q8_0.gguf: the server's checksum is not the approved one (b6a0b61c66ee705e510c1c100a754dec67cf8dfbaea14cfd14ef1abcf6ac2bb9): nothing fetched
