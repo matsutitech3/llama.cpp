@@ -1,0 +1,78 @@
+== node fx28.cloud.r-ccs.riken.jp part prW commit e134a898d sdot: attention with 12 query heads on a key head in the fast kernel; 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx28-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_20:17:12 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1410278 s ago)
+== stage: untimed load took 51 s
+   rows=0 mask=0 FA S=1 D=256 H=24 Hkv=2 N=1 Nkv=70 mask=1 nth=48 rel_rms=1.71e-07 max_abs=1.18e-07 OK
+   rows=0 mask=0 FA S=1 D=256 H=24 Hkv=2 N=1 Nkv=2000 mask=1 nth=48 rel_rms=2.89e-07 max_abs=3.89e-08 OK
+   rows=0 mask=0 FA S=1 D=256 H=24 Hkv=2 N=2 Nkv=300 mask=1 nth=48 rel_rms=2.22e-07 max_abs=1.02e-07 OK
+   rows=0 mask=0 FA S=1 D=256 H=24 Hkv=2 N=5 Nkv=1100 mask=1 nth=48 rel_rms=2.93e-07 max_abs=7.38e-08 OK
+   rows=0 mask=0 FA S=1 D=256 H=24 Hkv=2 N=8 Nkv=20000 mask=1 nth=48 rel_rms=1.04e-06 max_abs=6.9e-08 OK
+   rows=0 mask=0 FA S=1 D=256 H=24 Hkv=2 N=16 Nkv=300 mask=1 nth=48 rel_rms=7.99e-07 max_abs=6.11e-07 OK
+   rows=0 mask=0 FA S=1 D=256 H=24 Hkv=2 N=37 Nkv=700 mask=1 nth=48 rel_rms=1.04e-06 max_abs=6.98e-07 OK
+   rows=0 mask=0 FA S=1 D=256 H=24 Hkv=2 N=512 Nkv=512 mask=1 nth=48 rel_rms=6.33e-07 max_abs=1.16e-06 OK
+   rows=0 mask=0 FA S=1 D=256 H=24 Hkv=2 N=511 Nkv=4000 mask=1 nth=48 rel_rms=1.67e-06 max_abs=5.77e-07 OK
+   rows=0 mask=0 FA S=1 D=256 H=24 Hkv=2 N=100 Nkv=17000 mask=1 nth=48 rel_rms=3.11e-06 max_abs=4.19e-07 OK
+   rows=0 mask=1 FA S=1 D=256 H=24 Hkv=2 N=1 Nkv=70 mask=1 nth=48 rel_rms=1.29e-07 max_abs=1.78e-07 OK
+   rows=0 mask=1 FA S=1 D=256 H=24 Hkv=2 N=1 Nkv=2000 mask=1 nth=48 rel_rms=2.53e-07 max_abs=8.45e-08 OK
+   rows=0 mask=1 FA S=1 D=256 H=24 Hkv=2 N=2 Nkv=300 mask=1 nth=48 rel_rms=1.89e-07 max_abs=1.79e-07 OK
+   rows=0 mask=1 FA S=1 D=256 H=24 Hkv=2 N=5 Nkv=1100 mask=1 nth=48 rel_rms=2.17e-07 max_abs=1.32e-07 OK
+   rows=0 mask=1 FA S=1 D=256 H=24 Hkv=2 N=8 Nkv=20000 mask=1 nth=48 rel_rms=5.47e-07 max_abs=8.49e-08 OK
+   rows=0 mask=1 FA S=1 D=256 H=24 Hkv=2 N=16 Nkv=300 mask=1 nth=48 rel_rms=6.27e-07 max_abs=6.69e-07 OK
+   rows=0 mask=1 FA S=1 D=256 H=24 Hkv=2 N=37 Nkv=700 mask=1 nth=48 rel_rms=7.94e-07 max_abs=1.06e-06 OK
+   rows=0 mask=1 FA S=1 D=256 H=24 Hkv=2 N=512 Nkv=512 mask=1 nth=48 rel_rms=4.97e-07 max_abs=1.3e-06 OK
+   rows=0 mask=1 FA S=1 D=256 H=24 Hkv=2 N=511 Nkv=4000 mask=1 nth=48 rel_rms=1.11e-06 max_abs=7.67e-07 OK
+   rows=0 mask=1 FA S=1 D=256 H=24 Hkv=2 N=100 Nkv=17000 mask=1 nth=48 rel_rms=1.75e-06 max_abs=4.97e-07 OK
+   rows=0 mask=2 FA S=1 D=256 H=24 Hkv=2 N=1 Nkv=70 mask=1 nth=48 rel_rms=1.32e-07 max_abs=1.65e-07 OK
+   rows=0 mask=2 FA S=1 D=256 H=24 Hkv=2 N=1 Nkv=2000 mask=1 nth=48 rel_rms=2.44e-07 max_abs=6.46e-08 OK
+   rows=0 mask=2 FA S=1 D=256 H=24 Hkv=2 N=2 Nkv=300 mask=1 nth=48 rel_rms=1.95e-07 max_abs=1.83e-07 OK
+   rows=0 mask=2 FA S=1 D=256 H=24 Hkv=2 N=5 Nkv=1100 mask=1 nth=48 rel_rms=2.36e-07 max_abs=1.33e-07 OK
+   rows=0 mask=2 FA S=1 D=256 H=24 Hkv=2 N=8 Nkv=20000 mask=1 nth=48 rel_rms=7.49e-07 max_abs=1.26e-07 OK
+   rows=0 mask=2 FA S=1 D=256 H=24 Hkv=2 N=16 Nkv=300 mask=1 nth=48 rel_rms=5.98e-07 max_abs=7.45e-07 OK
+   rows=0 mask=2 FA S=1 D=256 H=24 Hkv=2 N=37 Nkv=700 mask=1 nth=48 rel_rms=7.88e-07 max_abs=8.42e-07 OK
+   rows=0 mask=2 FA S=1 D=256 H=24 Hkv=2 N=512 Nkv=512 mask=1 nth=48 rel_rms=4.11e-07 max_abs=1.59e-06 OK
+   rows=0 mask=2 FA S=1 D=256 H=24 Hkv=2 N=511 Nkv=4000 mask=1 nth=48 rel_rms=1.05e-06 max_abs=1.3e-06 OK
+   rows=0 mask=2 FA S=1 D=256 H=24 Hkv=2 N=100 Nkv=17000 mask=1 nth=48 rel_rms=1.75e-06 max_abs=4.65e-07 OK
+   rows=1 mask=0 FA S=1 D=256 H=24 Hkv=2 N=1 Nkv=70 mask=1 nth=48 rel_rms=1.71e-07 max_abs=1.18e-07 OK
+   rows=1 mask=0 FA S=1 D=256 H=24 Hkv=2 N=1 Nkv=2000 mask=1 nth=48 rel_rms=2.89e-07 max_abs=3.89e-08 OK
+   rows=1 mask=0 FA S=1 D=256 H=24 Hkv=2 N=2 Nkv=300 mask=1 nth=48 rel_rms=2.22e-07 max_abs=1.02e-07 OK
+   rows=1 mask=0 FA S=1 D=256 H=24 Hkv=2 N=5 Nkv=1100 mask=1 nth=48 rel_rms=2.93e-07 max_abs=7.38e-08 OK
+   rows=1 mask=0 FA S=1 D=256 H=24 Hkv=2 N=8 Nkv=20000 mask=1 nth=48 rel_rms=1.04e-06 max_abs=6.9e-08 OK
+   rows=1 mask=0 FA S=1 D=256 H=24 Hkv=2 N=16 Nkv=300 mask=1 nth=48 rel_rms=7.99e-07 max_abs=6.11e-07 OK
+   rows=1 mask=0 FA S=1 D=256 H=24 Hkv=2 N=37 Nkv=700 mask=1 nth=48 rel_rms=1.04e-06 max_abs=6.98e-07 OK
+   rows=1 mask=0 FA S=1 D=256 H=24 Hkv=2 N=512 Nkv=512 mask=1 nth=48 rel_rms=6.33e-07 max_abs=1.16e-06 OK
+   rows=1 mask=0 FA S=1 D=256 H=24 Hkv=2 N=511 Nkv=4000 mask=1 nth=48 rel_rms=1.67e-06 max_abs=5.77e-07 OK
+   rows=1 mask=0 FA S=1 D=256 H=24 Hkv=2 N=100 Nkv=17000 mask=1 nth=48 rel_rms=3.11e-06 max_abs=4.19e-07 OK
+   rows=1 mask=1 FA S=1 D=256 H=24 Hkv=2 N=1 Nkv=70 mask=1 nth=48 rel_rms=1.29e-07 max_abs=1.78e-07 OK
+   rows=1 mask=1 FA S=1 D=256 H=24 Hkv=2 N=1 Nkv=2000 mask=1 nth=48 rel_rms=2.53e-07 max_abs=8.45e-08 OK
+   rows=1 mask=1 FA S=1 D=256 H=24 Hkv=2 N=2 Nkv=300 mask=1 nth=48 rel_rms=1.89e-07 max_abs=1.79e-07 OK
+   rows=1 mask=1 FA S=1 D=256 H=24 Hkv=2 N=5 Nkv=1100 mask=1 nth=48 rel_rms=2.17e-07 max_abs=1.32e-07 OK
+   rows=1 mask=1 FA S=1 D=256 H=24 Hkv=2 N=8 Nkv=20000 mask=1 nth=48 rel_rms=5.47e-07 max_abs=8.49e-08 OK
+   rows=1 mask=1 FA S=1 D=256 H=24 Hkv=2 N=16 Nkv=300 mask=1 nth=48 rel_rms=6.27e-07 max_abs=6.69e-07 OK
+   rows=1 mask=1 FA S=1 D=256 H=24 Hkv=2 N=37 Nkv=700 mask=1 nth=48 rel_rms=7.94e-07 max_abs=1.06e-06 OK
+   rows=1 mask=1 FA S=1 D=256 H=24 Hkv=2 N=512 Nkv=512 mask=1 nth=48 rel_rms=4.97e-07 max_abs=1.3e-06 OK
+   rows=1 mask=1 FA S=1 D=256 H=24 Hkv=2 N=511 Nkv=4000 mask=1 nth=48 rel_rms=1.11e-06 max_abs=7.67e-07 OK
+   rows=1 mask=1 FA S=1 D=256 H=24 Hkv=2 N=100 Nkv=17000 mask=1 nth=48 rel_rms=1.75e-06 max_abs=4.97e-07 OK
+   rows=1 mask=2 FA S=1 D=256 H=24 Hkv=2 N=1 Nkv=70 mask=1 nth=48 rel_rms=1.32e-07 max_abs=1.65e-07 OK
+   rows=1 mask=2 FA S=1 D=256 H=24 Hkv=2 N=1 Nkv=2000 mask=1 nth=48 rel_rms=2.44e-07 max_abs=6.46e-08 OK
+   rows=1 mask=2 FA S=1 D=256 H=24 Hkv=2 N=2 Nkv=300 mask=1 nth=48 rel_rms=1.95e-07 max_abs=1.83e-07 OK
+   rows=1 mask=2 FA S=1 D=256 H=24 Hkv=2 N=5 Nkv=1100 mask=1 nth=48 rel_rms=2.36e-07 max_abs=1.33e-07 OK
+   rows=1 mask=2 FA S=1 D=256 H=24 Hkv=2 N=8 Nkv=20000 mask=1 nth=48 rel_rms=7.49e-07 max_abs=1.26e-07 OK
+   rows=1 mask=2 FA S=1 D=256 H=24 Hkv=2 N=16 Nkv=300 mask=1 nth=48 rel_rms=5.98e-07 max_abs=7.45e-07 OK
+   rows=1 mask=2 FA S=1 D=256 H=24 Hkv=2 N=37 Nkv=700 mask=1 nth=48 rel_rms=7.88e-07 max_abs=8.42e-07 OK
+   rows=1 mask=2 FA S=1 D=256 H=24 Hkv=2 N=512 Nkv=512 mask=1 nth=48 rel_rms=4.11e-07 max_abs=1.59e-06 OK
+   rows=1 mask=2 FA S=1 D=256 H=24 Hkv=2 N=511 Nkv=4000 mask=1 nth=48 rel_rms=1.05e-06 max_abs=1.3e-06 OK
+   rows=1 mask=2 FA S=1 D=256 H=24 Hkv=2 N=100 Nkv=17000 mask=1 nth=48 rel_rms=1.75e-06 max_abs=4.65e-07 OK
+   == GGML_SDOT_FA_ODDG=0 256,24,2,1,8192
+FA_BENCH D=256 H=24 Hkv=2 N=1 Nkv=8192 nth=48: 3277.6 us per call
+   == GGML_SDOT_FA_ODDG=0 256,24,2,512,4096
+FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=4096 nth=48: 2664007.8 us per call
+   == GGML_SDOT_FA_ODDG=0 256,24,2,512,32768
+   == GGML_SDOT_FA_ODDG=1 256,24,2,1,8192
+FA_BENCH D=256 H=24 Hkv=2 N=1 Nkv=8192 nth=48: 92.0 us per call
+   == GGML_SDOT_FA_ODDG=1 256,24,2,512,4096
+FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=4096 nth=48: 27861.4 us per call
+   == GGML_SDOT_FA_ODDG=1 256,24,2,512,32768
+FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=32768 nth=48: 104902.6 us per call
+== done
