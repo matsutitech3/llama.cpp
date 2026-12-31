@@ -2850,6 +2850,14 @@ pr[ABO])
   # The production launcher itself (a64fx/serve/node.sh, PROD_TEST=1), one configuration after the other: prA one node, prB four nodes, prO four nodes behind a card (with gpO of gpu-verify.sh)         ~50 / ~60 / ~40 min
   case $PART in prA) L="qwen4-1 qwen4-1-solo muse-1 inkling-1" ;; prB) L="qwen4-4-solo qwen4-4 muse-4 muse-2 inkling-4 mistral-4 mistral-3" ;; prO) L="qwen4-gpu muse-4-gpu inkling-4-gpu" ;; esac
   for c in $L; do Q=$HOME/gpl-rdv/prod-${RDV:-$SLURM_JOB_ID}-$c; echo "== $c"; SRC=$SRC PROD_TEST=1 PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh $c 2>&1 | grep -v "first line of\|Bearer" | cut -c1-240; [ $PART = prO ] || rm -rf $Q; done ;;
+prM)
+  # Mistral with several users (p110: 49 / 29 / 15 tok/s each at 1 / 2 / 4): the indexer and its top k looked through the whole cache of 4 windows; now through the user's own cells. One layer alone, then the
+  # server: as in p110, with the change, with the change and without drafts                                                                                  ~25 min
+  O=/tmp/prm-$$; mkdir -p $O; clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/test-li-range.cpp $(for k in 1 2; do echo $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a; done) -fopenmp -ldl -lm $([ -e /usr/lib64/libibverbs.so ] && echo -libverbs) -o $O/t && {
+    $O/t; for b in 249088,8192 996352,8192 996352,240000; do LI_BENCH=$b numactl --interleave=all $O/t 2>/dev/null || LI_BENCH=$b $O/t; done; }; rm -rf $O
+  for v in "as in p110|GGML_LI_RANGE=0|" "own cells only|GGML_LI_RANGE=1|" "own cells only, no drafts|GGML_LI_RANGE=1|1"; do IFS='|' read l e nd <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-m; rm -rf $Q; echo "== $l"
+    SRC=$SRC PROD_TEST=1 PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_DIR=$Q timeout -s KILL 1500 bash a64fx/serve/node.sh mistral-4 2>&1 | grep -v "first line of\|Bearer" | cut -c1-240
+    grep -hE "prompt eval time" $Q/server.log | grep -oE "/ +[0-9]+ tokens|[0-9.]+ tokens per second" | paste -sd' ' | cut -c1-700; done; rm -rf $Q ;;
 prD)
   # DeepSeek V4.1 Flash as a service on 14 nodes: a full window for up to 8 users, drafts for the only user against drafts for everybody (a pass walks through 14 nodes: with few users most of them wait)      ~50 min
   for v in "249088 1" "249088 8"; do set -- $v; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-ds$2; echo "== deepseek-14, window $1, drafts for up to $2 users"; k=0
@@ -3065,7 +3073,7 @@ muQ|muR|muS|muT)
   # answers at once, code and prose (asked for by the user), prompts of 8k and 32k                                             muQ ~100 min, muR (only the answers at once) ~60
   CT=10,21,32; N=4; D=$HOME/mu-$PART-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H, first layers of the later nodes $CT"; U=http://127.0.0.1:18090; export CHAT_KW='{ "enable_thinking": false }'
   MTG=$HOME/models/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf; DF=$HOME/models/drafters/unsloth-dflash-Qwen4-35B-A3B-Q8_0.gguf; ls -la $MTG $DF | awk '{print "   " $5, $NF}'
-  up() { srun --overlap -K -N $N --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=$CT PIPE_DSPARK_STAT=1 "$" $B/bin/llama-server -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 163840 -b 1024 -ub 1024 -np 8 --cache-ram 0 --jinja --host 127.0.0.1 --port 18090 > $D/s.log 2>&1 & P=$!
+  up() { srun --overlap -K -N $N --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=$CT PIPE_DSPARK_STAT=1 "$@" $B/bin/llama-server -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 163840 -b 1024 -ub 1024 -np 8 --cache-ram 0 --jinja --host 127.0.0.1 --port 18090 > $D/s.log 2>&1 & P=$!
     for i in $(seq 500); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && return 0; kill -0 $P 2>/dev/null || break; sleep 1; done; echo "== server not ready"; grep -E "PIPE|rror|fail|assert|DSPARK" $D/s.log | tail -n 10 | cut -c1-220 | sed 's/^/   /'; return 1; }
   down() { stop_srun $P; grep -hE "drafter:|DRAFTER" $D/s.log | tail -n 2 | sed 's/^.*pipeline: /      /' | cut -c1-260; grep -hE "PIPE|ASSERT|GGML_ABORT| E |does not load|cannot|killed" $D/s.log | grep -v "locked in" | head -n 6 | cut -c1-240 | sed 's/^/      log: /'; }
   # muR: drafts for the only user (as before 12-31), for up to 3 (the default on 4 nodes) and for up to 4

@@ -20,9 +20,9 @@ def one(mode, k, out, go):
         if l.startswith(b"data: {"):
             j = json.loads(l[6:]); a.append(time.time())
             if j.get("usage"): nt = j["usage"]["completion_tokens"]
-    if len(a) > 1: out.append((a[1], a[-1], nt))
+    if len(a) > 1: out.append((a[1], a[-1], nt)); gap.append(max(y - x for x, y in zip(a[1:], a[2:])) if len(a) > 2 else 0)
 for mode in MODES:
     for n in NS:
-        out, go = [], threading.Event(); th = [threading.Thread(target=one, args=(mode, 1000 * n + i, out, go)) for i in range(n)]; [t.start() for t in th]; go.set(); [t.join() for t in th]
+        out, gap, go = [], [], threading.Event(); th = [threading.Thread(target=one, args=(mode, 1000 * n + i, out, go)) for i in range(n)]; [t.start() for t in th]; go.set(); [t.join() for t in th]
         if len(out) < n: print("   ", mode, n, "answers: failed"); continue
-        print("   %-7s %d at once: %.1f tok/s each (%.1f ms a token), slowest %.1f" % (mode, n, sum(c / (b - a) for a, b, c in out) / n, 1e3 * n / sum(c / (b - a) for a, b, c in out), min(c / (b - a) for a, b, c in out)), flush=True)
+        print("   %-7s %d at once: %.1f tok/s each (%.1f ms a token), slowest %.1f, longest pause %.2f s" % (mode, n, sum(c / (b - a) for a, b, c in out) / n, 1e3 * n / sum(c / (b - a) for a, b, c in out), min(c / (b - a) for a, b, c in out), max(gap or [0])), flush=True)

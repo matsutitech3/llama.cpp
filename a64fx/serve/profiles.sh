@@ -33,6 +33,6 @@ profile() {
     deepseek-14)   NODES=14; MODE=pipe; CTX=${PROD_CTX:-249088}; USERS=${PROD_USERS:-8}; CUTS=3,6,9,12,15,18,21,24,27,30,33,36,39; DRAFT=$DF ;;   # window not measured yet
     *) echo "unknown configuration '$1'; there are: $(profiles)" >&2; return 1 ;;
   esac
-  XENV="$XENV ${PROD_XENV:-}"
+  XENV="$XENV ${PROD_XENV:-}"; [ -n "${PROD_NODRAFT:-}" ] && DRAFT=
   [ -s "$MODEL" ] || { echo "model file missing: ${MODEL:-?}" >&2; return 1; }
 }

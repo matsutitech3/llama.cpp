@@ -9696,9 +9696,13 @@ static void ggml_compute_forward_top_k_f32(
     }
 }
 
+static bool li_top_k(const ggml_compute_params * params, ggml_tensor * dst);
+
 void ggml_compute_forward_top_k(
     const ggml_compute_params * params,
     ggml_tensor * dst) {
+
+    if (li_top_k(params, dst)) return;
 
     const ggml_tensor * src0 = dst->src[0];
 
@@ -12940,6 +12944,25 @@ void ggml_compute_forward_dsv4_hc_post(
 
 // ggml_compute_forward_top_k_mask
 
+// the part of a shared cache with the cells of query t's user, by the hint in the cache's mask; at least LI_WIN cells
+static bool li_window_of(const ggml_tensor * m, int64_t n, int64_t t, int64_t & lo, int64_t & hi) {
+    static const int64_t LI_WIN = getenv("GGML_LI_WIN") ? std::max(256, atoi(getenv("GGML_LI_WIN"))) : 16384;
+    static const bool on = !(getenv("GGML_LI_RANGE") && atoi(getenv("GGML_LI_RANGE")) == 0);
+    if (!on || m->op_params[0] != 0x4b565247 || m->op_params[1] > 14 || t >= m->op_params[1] || m->ne[2] != 1 || m->ne[3] != 1 || m->ne[0] != n || n <= LI_WIN) return false;
+    const uint32_t r = (uint32_t) m->op_params[2 + t];
+    lo = (int64_t) (r >> 16) * 256; hi = std::min<int64_t>((int64_t) (r & 0xFFFF) * 256, n);
+    if (lo >= hi) return false;
+    if (hi - lo < LI_WIN) { hi = std::min<int64_t>(n, lo + LI_WIN); lo = std::max<int64_t>(0, hi - LI_WIN); }
+    return true;
+}
+static bool li_part(const ggml_tensor * m, const ggml_tensor * top_k, int64_t n_rows) {   // the picks come from these windows (li_top_k)
+    if (m->op_params[1] != n_rows) return false;
+    const ggml_tensor * k = top_k; while (k->op == GGML_OP_RESHAPE || k->op == GGML_OP_VIEW) k = k->src[0];
+    if (k->op != GGML_OP_TOP_K || k->src[0]->op != GGML_OP_LIGHTNING_INDEXER || k->src[0]->src[3] != m) return false;
+    int64_t lo, hi; for (int64_t t = 0; t < n_rows; ++t) if (!li_window_of(m, m->ne[0], t, lo, hi)) return false;
+    return true;
+}
+
 void ggml_compute_forward_top_k_mask(
         const ggml_compute_params * params,
         ggml_tensor * dst) {
@@ -12970,6 +12993,11 @@ void ggml_compute_forward_top_k_mask(
     // writes its share of the picks over the whole row (dsYA: the column split had all 48 threads scan all 2048 picks, 23.7 us
     // per call at d8192). Same output
     static const bool psplit = !(getenv("GGML_TOPK_MASK_PSPLIT") && atoi(getenv("GGML_TOPK_MASK_PSPLIT")) == 0);
+    // the user's own part of the cache (see li_window): the hint goes on to the attention. The rest is filled all the same: other attention kernels read the whole row
+    const bool part = psplit && nth > 1 && n_rows < nth && n_kv >= 1024 && !score && !blocks && !extra && li_part(mask, top_k, n_rows);
+    if (ith == 0) {
+        if (part) { memcpy(dst->op_params, mask->op_params, sizeof(dst->op_params)); } else { dst->op_params[0] = 0; }
+    }
     if (psplit && nth > 1 && n_rows < nth && n_kv >= 1024) {
         const int64_t cu2 = (n_kv + nth - 1) / nth;
         const int64_t c0 = std::min<int64_t>(n_kv, cu2 * ith), c1 = std::min<int64_t>(n_kv, c0 + cu2);
@@ -14108,7 +14136,7 @@ void ggml_compute_forward_fwht(const ggml_compute_params * params, ggml_tensor *
 // ggml_compute_forward_lightning_indexer
 
 
-void ggml_compute_forward_lightning_indexer(
+static void li_compute(
         const ggml_compute_params * params,
         ggml_tensor * dst) {
     if (ggml_li_sve_try(params, dst)) return;   // sdot/fa.cpp (built for 512-bit SVE): LI-T, GGML_LI_T=1
@@ -14200,6 +14228,59 @@ void ggml_compute_forward_lightning_indexer(
             }
         }
     }
+}
+
+// One cache for several users: the mask says which cells the user of each query has (set_input_attn_mask of llama-kv-cache.cpp). Only that
+// part is scored and searched: cut over the threads by the whole cache (4 windows of 249k: 1M keys), one user's keys were the work of a few
+// threads, and all others looked through masked cells, in every sparse layer. At least LI_WIN cells, so that the top k find enough
+static bool li_window(const ggml_tensor * li, int64_t t, int64_t & lo, int64_t & hi) {
+    const ggml_tensor * m = li->src[3];
+    return m && m->op_params[1] == li->ne[1] && li->ne[2] == 1 && li->ne[3] == 1 && !li->src[4] && li_window_of(m, li->ne[0], t, lo, hi);
+}
+static bool li_windows(const ggml_tensor * li, bool & same) {   // of all queries
+    int64_t a = 0, b = 0, c = 0, d = 0; same = true;
+    for (int64_t t = 0; t < li->ne[1]; ++t) {
+        if (!li_window(li, t, c, d)) return false;
+        if (t && (c != a || d != b)) same = false;
+        a = c; b = d;
+    }
+    return true;
+}
+static ggml_tensor li_rows(const ggml_tensor * x, int dim, int64_t t, int64_t n) { ggml_tensor r = *x; r.data = (char *) r.data + t*r.nb[dim]; r.ne[dim] = n; return r; }
+
+void ggml_compute_forward_lightning_indexer(const ggml_compute_params * params, ggml_tensor * dst) {
+    bool same;
+    if (!li_windows(dst, same)) { li_compute(params, dst); return; }
+    const int64_t N = dst->ne[1], step = same ? N : 1;
+    for (int64_t t = 0; t < N; t += step) {
+        int64_t lo = 0, hi = 0; li_window(dst, t, lo, hi);
+        ggml_tensor q = li_rows(dst->src[0], 2, t, step), k = li_rows(dst->src[1], 2, lo, hi - lo), w = li_rows(dst->src[2], 1, t, step), m = li_rows(dst->src[3], 1, t, step), d = li_rows(dst, 1, t, step);
+        m = li_rows(&m, 0, lo, hi - lo); d = li_rows(&d, 0, lo, hi - lo);
+        d.src[0] = &q; d.src[1] = &k; d.src[2] = &w; d.src[3] = &m;
+        li_compute(params, &d);
+        if (t + step < N) ggml_barrier(params->threadpool);
+    }
+}
+
+static int64_t hi_min(const ggml_tensor * li) { int64_t lo = 0, hi = 0, n = li->ne[0]; for (int64_t t = 0; t < li->ne[1]; ++t) { li_window(li, t, lo, hi); n = std::min(n, hi - lo); } return n; }
+
+// the top k of the indexer's scores: the cells outside the user's part hold no scores
+static bool li_top_k(const ggml_compute_params * params, ggml_tensor * dst) {
+    const ggml_tensor * li = dst->src[0];
+    bool same;
+    if (li->op != GGML_OP_LIGHTNING_INDEXER || !li_windows(li, same)) return false;
+    const int64_t N = li->ne[1], step = same ? N : 1;
+    GGML_ASSERT(dst->ne[0] <= hi_min(li));
+    for (int64_t t = 0; t < N; t += step) {
+        int64_t lo = 0, hi = 0; li_window(li, t, lo, hi);
+        ggml_tensor x = li_rows(li, 1, t, step), d = li_rows(dst, 1, t, step);
+        x = li_rows(&x, 0, lo, hi - lo); d.src[0] = &x;
+        ggml_compute_forward_top_k_f32(params, &d);
+        ggml_barrier(params->threadpool);
+        if (params->ith == 0) for (int64_t i = 0; i < step; ++i) { int32_t * r = (int32_t *) ((char *) d.data + i*d.nb[1]); for (int64_t j = 0; j < d.ne[0]; ++j) r[j] += (int32_t) lo; }
+        if (t + step < N) ggml_barrier(params->threadpool);
+    }
+    return true;
 }
 
 // ggml_compute_forward_dconv_causal: depthwise causal conv with dilation over [history | new tokens], without the CONCAT that
