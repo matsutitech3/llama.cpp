@@ -1,7 +1,7 @@
 # Production settings, one name per configuration (PRODUCTION.md says when to use which and what was measured). Sourced by node.sh and gpu.sh:  profile NAME
 # NODES A64FX nodes, CARDS L40S (0: none), MODE one|pipe|tp|each (each: NODES servers of their own behind one card), CTX tokens of context in all, USERS conversations at once on a server
 G=$HOME/models
-profiles() { echo "qwen4-1 qwen4-1-solo qwen4-4 qwen4-4-solo qwen4-gpu muse-1 muse-2 muse-4 muse-4-gpu inkling-1 inkling-4 inkling-4-gpu mistral-3 mistral-4 mistral-4-gpu deepseek-14 flashnext-4 flashnext-8"; }
+profiles() { echo "qwen4-1 qwen4-1-solo qwen4-1-solo-hq qwen4-4 qwen4-4-solo qwen4-gpu muse-1 muse-2 muse-4 muse-4-gpu inkling-1 inkling-4 inkling-4-gpu mistral-3 mistral-4 mistral-4-gpu deepseek-14 flashnext-4 flashnext-8"; }
 profile() {
   CARDS=0; CUTS=; DRAFT=; ARGS=; XENV=; KW='{}'; GMODEL=; GARGS=; GENV=; RENV=; CKPT=4; CRAM=1; KV=--kv-unified; STAGE=; LOAD=mlock
   case $1 in
@@ -16,6 +16,7 @@ profile() {
   case $1 in
     qwen4-1)       NODES=1; MODE=one;  CTX=${PROD_CTX:-163840}; USERS=4; UB=1024; CRAM=1024; MODEL=$H8 ;;   # up to 4 users who share 164k (196608 with the 1.2 GB smaller Q4_G64 file)
     qwen4-1-solo)  NODES=1; MODE=one;  CTX=${PROD_CTX:-249088}; USERS=1; CKPT=1 ;;                        # one user with a full window; the plain Q4_G64 file: 0.9 GB are left with it, the better one takes 1.2 GB more
+    qwen4-1-solo-hq) NODES=1; MODE=one; CTX=${PROD_CTX:-208896}; USERS=1; CKPT=1; MODEL=$H8 ;;   # the same with the more accurate file and a window 16 % smaller: 1.2 GB of weights are 38 k tokens (33 kB each)
     qwen4-4)       NODES=4; MODE=pipe; MODEL=$H8; CTX=996352; USERS=8; UB=1024; CUTS=10,21,32; DRAFT=$G/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf; XENV="PIPE_SPEC_W=1" ;;   # 4 full windows, or up to 8 users who share them; MTP for the only user, no cost for more (p112)
     qwen4-4-solo)  NODES=4; MODE=pipe; MODEL=$H8; CTX=498176; USERS=2; UB=1024; CUTS=10,21,32; DRAFT=$G/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf; XENV="PIPE_SPEC_W=1" ;;
     qwen4-gpu)     NODES=${PROD_NODES:-4}; MODE=each; CARDS=1; CTX=249088; USERS=2; UB=64; CKPT=1; XENV="GGML_ROWS_CACHE_MB=16 LLAMA_SLOT_CACHE=1"

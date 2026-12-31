@@ -2867,6 +2867,10 @@ prS)
   for m in $N $O; do Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-s; rm -rf $Q; echo "== qwen4-1-solo $(basename $m)"
     SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_MODEL=$m PROD_MODES=code,prose PROD_DEPTHS=8192,32768,120000,240000 PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh qwen4-1-solo 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900; done; rm -rf $Q
   lfs quota -h -u "$USER" "$HOME" 2>/dev/null | tail -n 1 | awk '{print "   quota: " $2 " of " $4}' ;;
+prT)
+  # One user with the more accurate Qwen4 file and a smaller window (qwen4-1-solo-hq): what is left of the memory at 208896 and 221184 tokens, with the window almost full                    ~35 min
+  for c in 208896 221184; do Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-t; rm -rf $Q; echo "== qwen4-1-solo-hq, window $c"
+    SRC=$SRC PROD_TEST=1 PROD_CTX=$c PROD_MODES=code,prose PROD_DEPTHS=8192,32768,120000,$((c - 8896)) PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh qwen4-1-solo-hq 2>&1 | grep -v "first line of\|Bearer" | cut -c1-400; awk '/MemAvailable/{printf "   GB free after the stop %.1f\n", $2/1048576}' /proc/meminfo; done; rm -rf $Q ;;
 prQ|prR)
   # The more accurate Qwen4 file (HQ8, a029) in the launcher against today's: prQ one node (a smaller window for it: 1.2 GB more weights, 1.4 GB were left), prR the pipeline of four nodes with the MTP
   # head; answers to read                                                                                                                                            ~25 / ~35 min
