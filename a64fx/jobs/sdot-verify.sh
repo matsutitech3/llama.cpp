@@ -2894,6 +2894,25 @@ qmA|qmB|qmC)
   for x in "${L[@]}"; do l=${x%%|*}; r=${x#*|}; echo "== $l from Q8_0"; $W/mix $HOME/models/Qwen4-35B-A3B-Q4_G64.gguf $W/m.gguf -from $HOME/models/Qwen4-35B-A3B-Q8_0.gguf "$r" | tail -n 1
     GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1500 $B/bin/llama-perplexity -m $W/m.gguf $PIN -lm none -f $KD/ppl.txt -c 512 -b 1024 -ub 512 --chunks 8 --kl-divergence-base $KD/ref-8x512.kld --kl-divergence > $W/o 2>&1
     grep -E "Mean PPL\(Q\) *:|Mean PPL\(base\) *:|Mean +KLD|Median +KLD|Same top p *:" $W/o | cut -c1-90; grep -qE "Mean +KLD" $W/o || tail -n 5 $W/o | cut -c1-200; rm -f $W/m.gguf; done; rm -rf $W ;;
+qnA|qnB)
+  # Cheap ways to a better Qwen4 file: more and more of Q4_G64 replaced by Q8_0, from what costs no memory (the n-gram table stays on the SSD) to what costs most. Size, KL divergence to Q8_0 over
+  # 8 x 512 and 2 x 4096 tokens, and speed: reading 2048 tokens, writing alone and behind 32k                                                                            ~45 min each
+  KD=$HOME/models/kld; W=/tmp/$USER/qn-$$; mkdir -p $W; export GGML_SDOT_Q6=0; unset LLAMA_STAGE_DIR; N='^per_layer_token_embd'; S='^(token_embd|output)|hc_|_shexp|ple_|gate_inp|indexer|ssm_(alpha|beta|conv1d)'
+  clang++ -O2 -mcpu=a64fx -std=c++17 -fopenmp -Iggml/include a64fx/tools/gguf-mix.cpp $(for k in 1 2; do echo $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a; done) -ldl -lm $([ -e /usr/lib64/libibverbs.so ] && echo -libverbs) -o $W/mix || exit 1
+  case $PART in qnA) L=("as in production|^nothing\$" "n-gram table|$N" "n-gram table, all small tensors|$N|$S") ;; qnB) L=("all but the experts|^(?!.*_exps)" "all but the gate and up experts|^(?!.*(gate|up)_exps)") ;; esac
+  for x in "${L[@]}"; do l=${x%%|*}; r=${x#*|}; echo "== $l from Q8_0"; $W/mix $HOME/models/Qwen4-35B-A3B-Q4_G64.gguf $W/m.gguf -from $HOME/models/Qwen4-35B-A3B-Q8_0.gguf "$r" | tail -n 1
+    for c in "8x512 512 8" "2x4096 4096 2"; do read t n k <<< "$c"; [ -s $KD/ref-$t.kld ] || continue; echo "   -- $t tokens"
+      GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1500 $B/bin/llama-perplexity -m $W/m.gguf $PIN -lm none -f $KD/ppl.txt -c $n -b 1024 -ub 512 --chunks $k --kl-divergence-base $KD/ref-$t.kld --kl-divergence > $W/o 2>&1
+      grep -E "Mean PPL\(Q\)/PPL|Mean +KLD|99.0% +KLD|Median +KLD|Same top p *:" $W/o | cut -c1-90; grep -qE "Mean +KLD" $W/o || tail -n 5 $W/o | cut -c1-200; done
+    for a in "-p 2048 -n 128" "-p 0 -n 64 -d 32768"; do GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 $B/bin/llama-bench -m $W/m.gguf -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa 1 -lzm auto --repack 1 -lm none -b 2048 -ub 1024 $a -r 2 -o jsonl 2>/dev/null | python3 -c "
+import sys, json
+for l in sys.stdin:
+    j = json.loads(l); print('   SPEED %s %5d tokens behind %6d: %.1f tok/s' % ('reads ' if j['n_prompt'] else 'writes', j['n_prompt'] or j['n_gen'], j.get('n_depth', 0), j['avg_ts']))"; done
+    awk '/MemAvailable/{printf "   GB free now %.1f\n", $2/1048576}' /proc/meminfo; rm -f $W/m.gguf; done; rm -rf $W ;;
+rmA)
+  # Deletes three model files that nothing uses any more (approved by the user on 2026-12-31, after their last test, a026). These names only; Q8_0 stays                               ~1 min
+  for f in Qwen4-35B-A3B-Q4_K_M.gguf Qwen4-35B-A3B-IQ4_NL.gguf inkling2-mini/Inkling-2-Mini-IQ4_NL.gguf; do p=$HOME/models/$f; [ -f "$p" ] && [ ! -L "$p" ] || { echo "$f: not there"; continue; }; z=$(stat -c %s "$p"); rm -- "$p" && echo "$f: deleted, $z bytes"; done
+  ls -la $HOME/models/*.gguf $HOME/models/inkling2-mini/*.gguf | awk '{print "   " $5, $9}' | sed "s#$HOME/##"; lfs quota -h -u "$USER" "$HOME" 2>/dev/null | tail -n 1 | awk '{print "   quota: " $2 " of " $4}' ;;
 prD)
   # DeepSeek V4.1 Flash as a service on 14 nodes: a full window for up to 8 users, drafts for the only user against drafts for everybody (a pass walks through 14 nodes: with few users most of them wait)      ~50 min
   for v in "249088 1" "249088 8"; do set -- $v; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-ds$2; echo "== deepseek-14, window $1, drafts for up to $2 users"; k=0
