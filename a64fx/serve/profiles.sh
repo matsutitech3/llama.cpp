@@ -5,7 +5,7 @@ profiles() { echo "qwen4-1 qwen4-1-solo qwen4-4 qwen4-4-solo qwen4-gpu muse-1 mu
 profile() {
   CARDS=0; CUTS=; DRAFT=; ARGS=; XENV=; KW='{}'; GMODEL=; GARGS=; GENV=; RENV=; CKPT=4; CRAM=1; KV=--kv-unified; STAGE=; LOAD=mlock
   case $1 in
-    qwen4-*)    MODEL=$G/Qwen4-35B-A3B-Q4_G64.gguf; KW='{ "enable_thinking": false }'; UB=256; GMODEL=$G/Qwen4-35B-A3B-Q4_G64-in-Q4_1.gguf; STAGE=all ;;
+    qwen4-*)    MODEL=${PROD_MODEL:-$G/Qwen4-35B-A3B-Q4_G64.gguf}; KW='{ "enable_thinking": false }'; UB=256; GMODEL=$G/Qwen4-35B-A3B-Q4_G64-in-Q4_1.gguf; STAGE=all ;;
     muse-*)     MODEL=$G/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; KW='{ "reasoning_effort": "low" }'; UB=1024; GMODEL=${MODEL%.gguf}-in-Q4_1.gguf; DF=$G/muse-glimmer15/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf ;;
     inkling-*)  MODEL=$G/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; KW='{ "reasoning_effort": "low" }'; UB=512; GMODEL=$MODEL ;;
     mistral-*)  MODEL=$G/nemochonk/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; KW='{ "reasoning_effort": "low" }'; UB=1024; GMODEL=$MODEL; DF=$G/nemochonk/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf ;;
@@ -13,8 +13,8 @@ profile() {
     deepseek-*) MODEL=$(ls $G/deepseek41/*-00001-of-00008.gguf 2>/dev/null | head -n 1); UB=256; DF=$G/deepseek41/dspark-DeepSeek-V4.1-Flash-1214-BF16.gguf; STAGE=0,4; LOAD=mmap ;;   # stages 0 and 4 hold the n-gram tables
   esac
   case $1 in
-    qwen4-1)       NODES=1; MODE=one;  CTX=196608; USERS=4; UB=1024; CRAM=1024 ;;            # up to 4 users who share 196k
-    qwen4-1-solo)  NODES=1; MODE=one;  CTX=249088; USERS=1; CKPT=1 ;;                        # one user with a full window
+    qwen4-1)       NODES=1; MODE=one;  CTX=${PROD_CTX:-196608}; USERS=4; UB=1024; CRAM=1024 ;;            # up to 4 users who share 196k
+    qwen4-1-solo)  NODES=1; MODE=one;  CTX=${PROD_CTX:-249088}; USERS=1; CKPT=1 ;;                        # one user with a full window
     qwen4-4)       NODES=4; MODE=pipe; CTX=996352; USERS=8; UB=1024; CUTS=10,21,32; DRAFT=$G/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf; XENV="PIPE_SPEC_W=1" ;;   # 4 full windows, or up to 8 users who share them; MTP for the only user, no cost for more (p112)
     qwen4-4-solo)  NODES=4; MODE=pipe; CTX=498176; USERS=2; UB=1024; CUTS=10,21,32; DRAFT=$G/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf; XENV="PIPE_SPEC_W=1" ;;
     qwen4-gpu)     NODES=${PROD_NODES:-4}; MODE=each; CARDS=1; CTX=249088; USERS=2; UB=64; CKPT=1; XENV="GGML_ROWS_CACHE_MB=16 LLAMA_SLOT_CACHE=1"

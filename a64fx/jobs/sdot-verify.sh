@@ -2858,6 +2858,14 @@ prM)
   for v in "as in p110|GGML_LI_RANGE=0|" "own cells only|GGML_LI_RANGE=1|" "own cells only, no drafts|GGML_LI_RANGE=1|1"; do IFS='|' read l e nd <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-m; rm -rf $Q; echo "== $l"
     SRC=$SRC PROD_TEST=1 PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_DIR=$Q timeout -s KILL 1500 bash a64fx/serve/node.sh mistral-4 2>&1 | grep -v "first line of\|Bearer" | cut -c1-240
     grep -hE "prompt eval time" $Q/server.log | grep -oE "/ +[0-9]+ tokens|[0-9.]+ tokens per second" | paste -sd' ' | cut -c1-700; done; rm -rf $Q ;;
+prQ|prR)
+  # The more accurate Qwen4 file (HQ8, a029) in the launcher against today's: prQ one node (a smaller window for it: 1.2 GB more weights, 1.4 GB were left), prR the pipeline of four nodes with the MTP
+  # head; answers to read                                                                                                                                            ~25 / ~35 min
+  O=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf; N=$HOME/models/Qwen4-35B-A3B-Q4_G64-HQ8.gguf
+  case $PART in prQ) L=("qwen4-1 $O 196608" "qwen4-1 $N 131072" "qwen4-1 $O 131072" "qwen4-1 $N 163840") ;; prR) L=("qwen4-4 $N" "qwen4-4 $O") ;; esac
+  for x in "${L[@]}"; do set -- $x; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-q; rm -rf $Q; echo "== $1 $(basename $2) ${3:-}"
+    SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_MODEL=$2 PROD_CTX=${3:-} PROD_MODES=code,prose PROD_XENV="PIPE_DSPARK_STAT=1" PROD_DIR=$Q timeout -s KILL 1500 bash a64fx/serve/node.sh $1 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900
+    grep -hE "DRAFTER|rror|unsupported" $Q/server.log | tail -n 3 | cut -c1-240; done; rm -rf $Q ;;
 prF)
   # Qwen3.8-Flash-Next (NVFP4) on 4 nodes through the launcher: without drafts, then with its MTP head for the only user; two answers to read                                          ~35 min
   for v in "no drafts|1|PIPE_X=1" "MTP, only user||PIPE_SPEC_W=1"; do IFS='|' read l nd e <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-f; rm -rf $Q; echo "== $l"
@@ -2910,17 +2918,20 @@ import sys, json
 for l in sys.stdin:
     j = json.loads(l); print('   SPEED %s %5d tokens behind %6d: %.1f tok/s' % ('reads ' if j['n_prompt'] else 'writes', j['n_prompt'] or j['n_gen'], j.get('n_depth', 0), j['avg_ts']))"; done
     awk '/MemAvailable/{printf "   GB free now %.1f\n", $2/1048576}' /proc/meminfo; rm -f $W/m.gguf; done; rm -rf $W ;;
-qnD)
+qnD|qnE)
   # The fused hyper-connection and delta-net nodes with 8-bit weights (s051: without them reading 697 -> 550 and writing 76 -> 61 tok/s): the unit tests at the model's size, then three files:
   # as in production, hyper-connections in 8 bits, and also attention and embeddings (the shared experts stay 4-bit: no gain in a027). The last one is kept if it names the reference's token at
   # 88 % of the places or more (8 x 512) and writes at 90 % of the present speed or more: ~/models/Qwen4-35B-A3B-Q4_G64-HQ8.gguf (~33 GB)                                                ~45 min
   export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores
-  for w in 0 8; do echo "== nodes, weights $([ $w = 8 ] && echo q8_0 || echo q4_g64)"
+  # qnE: which of these parts are needed (one node has 1 GB to spare, the kept file takes 1.2 GB more), and today's file once more at the end: qnD wrote faster with the larger file (87 against 76)
+  [ $PART = qnD ] && for w in 0 8; do echo "== nodes, weights $([ $w = 8 ] && echo q8_0 || echo q4_g64)"
     for x in "HCMIX_BENCH=2000 HCMIX_WT=$w test-hcmix" "HCMIX_T=2,4,512,1024 HCMIX_BENCH=20 HCMIX_WT=$w test-hcmix" "MIXER_BENCH=1000 MIXER_WT=$w test-mixer" "MIXER_RP=1 MIXER_WT=$w test-mixer" "FFNHALF_BENCH=1000 FFNHALF_HC_WT=$w test-ffnhalf"; do
       env GGML_SDOT_Q4=1 ${x% *} timeout -s KILL 400 $B/${x##* } 2>&1 | grep -E "BENCH|FAIL|ALL OK|ASSERT" | cut -c1-200; done; done
   unset OMP_NUM_THREADS OMP_PROC_BIND OMP_PLACES; KD=$HOME/models/kld; W=/tmp/$USER/qn-$$; mkdir -p $W; export GGML_SDOT_Q6=0; unset LLAMA_STAGE_DIR
   clang++ -O2 -mcpu=a64fx -std=c++17 -fopenmp -Iggml/include a64fx/tools/gguf-mix.cpp $(for k in 1 2; do echo $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a; done) -ldl -lm $([ -e /usr/lib64/libibverbs.so ] && echo -libverbs) -o $W/mix || exit 1
-  for x in "as in production|^nothing\$" "hyper-connections|hc_" "hyper-connections, attention, embeddings|^(?!per_layer_token_embd|.*_exps|.*shexp)"; do l=${x%%|*}; r=${x#*|}; echo "== $l from Q8_0"; $W/mix $HOME/models/Qwen4-35B-A3B-Q4_G64.gguf $W/m.gguf -from $HOME/models/Qwen4-35B-A3B-Q8_0.gguf "$r" | tail -n 1
+  L=("as in production|^nothing\$" "hyper-connections|hc_" "hyper-connections, attention, embeddings|^(?!per_layer_token_embd|.*_exps|.*shexp)")
+  [ $PART = qnE ] && L=("hyper-connections, attention, output|^(?!per_layer_token_embd|token_embd|.*_exps|.*shexp)" "hyper-connections, attention|^(?!per_layer_token_embd|token_embd|output|.*_exps|.*shexp)" "hyper-connections, output|hc_|^output" "as in production|^nothing\$")
+  for x in "${L[@]}"; do l=${x%%|*}; r=${x#*|}; echo "== $l from Q8_0"; $W/mix $HOME/models/Qwen4-35B-A3B-Q4_G64.gguf $W/m.gguf -from $HOME/models/Qwen4-35B-A3B-Q8_0.gguf "$r" | tail -n 1
     for c in "8x512 512 8" "2x4096 4096 2"; do read t n k <<< "$c"; echo "   -- $t tokens"
       GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1500 $B/bin/llama-perplexity -m $W/m.gguf $PIN -lm none -f $KD/ppl.txt -c $n -b 1024 -ub 512 --chunks $k --kl-divergence-base $KD/ref-$t.kld --kl-divergence > $W/o 2>&1; [ $n = 512 ] && cp $W/o $W/o512
       grep -E "Mean PPL\(Q\)/PPL|Mean +KLD|Same top p *:" $W/o | cut -c1-90; grep -qE "Mean +KLD" $W/o || tail -n 5 $W/o | cut -c1-200; done
