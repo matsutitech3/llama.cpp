@@ -28,3 +28,4 @@ a026 qaG+60 qaN+60 qaK+60
 a027 qmA+60 qmB+60 qmC+45
 a028 qnA+75 qnB+75 rmA+10
 a029 qnD@1+75
+a030 qnE@1+75 prQ@1+60
