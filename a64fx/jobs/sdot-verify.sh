@@ -2858,6 +2858,15 @@ prM)
   for v in "as in p110|GGML_LI_RANGE=0|" "own cells only|GGML_LI_RANGE=1|" "own cells only, no drafts|GGML_LI_RANGE=1|1"; do IFS='|' read l e nd <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-m; rm -rf $Q; echo "== $l"
     SRC=$SRC PROD_TEST=1 PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_DIR=$Q timeout -s KILL 1500 bash a64fx/serve/node.sh mistral-4 2>&1 | grep -v "first line of\|Bearer" | cut -c1-240
     grep -hE "prompt eval time" $Q/server.log | grep -oE "/ +[0-9]+ tokens|[0-9.]+ tokens per second" | paste -sd' ' | cut -c1-700; done; rm -rf $Q ;;
+prS)
+  # One user with the full window has no room for the HQ8 file (0.9 GB left): the hyper-connections alone in 8 bits take 0.18 GB more and name the reference's token at 87 % instead of 81 %. Makes
+  # ~/models/Qwen4-35B-A3B-Q4_G64-HC8.gguf (32.1 GB) and runs it against today's file up to a full window                                                              ~45 min
+  O=$HOME/models/Qwen4-35B-A3B-Q4_G64.gguf; N=$HOME/models/Qwen4-35B-A3B-Q4_G64-HC8.gguf
+  if [ ! -e $N ]; then clang++ -O2 -mcpu=a64fx -std=c++17 -fopenmp -Iggml/include a64fx/tools/gguf-mix.cpp $(for k in 1 2; do echo $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a; done) -ldl -lm $([ -e /usr/lib64/libibverbs.so ] && echo -libverbs) -o /tmp/mix-$$ || exit 1
+    /tmp/mix-$$ $O $N.part -from $HOME/models/Qwen4-35B-A3B-Q8_0.gguf "hc_" | tail -n 1; [ "$(stat -c %s $N.part)" -gt 32000000000 ] && mv $N.part $N; rm -f /tmp/mix-$$; fi; ls -la $N | awk '{print "   " $5}'
+  for m in $N $O; do Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-s; rm -rf $Q; echo "== qwen4-1-solo $(basename $m)"
+    SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_MODEL=$m PROD_MODES=code,prose PROD_DEPTHS=8192,32768,120000,240000 PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh qwen4-1-solo 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900; done; rm -rf $Q
+  lfs quota -h -u "$USER" "$HOME" 2>/dev/null | tail -n 1 | awk '{print "   quota: " $2 " of " $4}' ;;
 prQ|prR)
   # The more accurate Qwen4 file (HQ8, a029) in the launcher against today's: prQ one node (a smaller window for it: 1.2 GB more weights, 1.4 GB were left), prR the pipeline of four nodes with the MTP
   # head; answers to read                                                                                                                                            ~25 / ~35 min
