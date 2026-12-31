@@ -1,0 +1,38 @@
+== node fx08.cloud.r-ccs.riken.jp part qaN commit 5b7aa95bb Launcher test for mistral-4-gpu (prL, gpL)
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx08-root xfs, free 330G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_23:42:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_20:54:34 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1607224 s ago)
+== stage: untimed load took 44 s
+== IQ4_NL against Q8_0, 8x512 tokens
+====== KL divergence statistics ======
+Mean    KLD:   0.652159 ±   0.023169
+Maximum KLD:   8.200957
+99.9%   KLD:   6.829692
+99.0%   KLD:   4.281518
+95.0%   KLD:   2.915548
+90.0%   KLD:   2.146165
+Median  KLD:   0.128541
+10.0%   KLD:   0.000090
+ 5.0%   KLD:   0.000026
+ 1.0%   KLD:   0.000003
+ 0.1%   KLD:  -0.000003
+Minimum KLD:  -0.000007
+Same top p: 76.029 ± 0.945 %
+== IQ4_NL against Q8_0, 2x4096 tokens
+====== KL divergence statistics ======
+Mean    KLD:   0.623227 ±   0.016562
+Maximum KLD:  11.647168
+99.9%   KLD:   8.211596
+99.0%   KLD:   4.902953
+95.0%   KLD:   2.838782
+90.0%   KLD:   1.839485
+Median  KLD:   0.188589
+10.0%   KLD:   0.000589
+ 5.0%   KLD:   0.000101
+ 1.0%   KLD:   0.000007
+ 0.1%   KLD:  -0.000001
+Minimum KLD:  -0.000005
+Same top p: 76.209 ± 0.666 %
+== done
