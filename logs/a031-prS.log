@@ -1,0 +1,47 @@
+== node fx21.cloud.r-ccs.riken.jp part prS commit da5427627 prS: hyper-connections alone in 8 bits for one user with a full window
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx21-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_23:04:08 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-31_22:03:39 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d9f0089e9-7b9aacde0-6b3649f5-21210000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1648832 s ago)
+== stage: untimed load took 53 s
+252 of 912 tensors changed, 0.20 -> 0.38 GB; file 32.13 GB
+   32132394464
+== qwen4-1-solo Qwen4-35B-A3B-Q4_G64-HC8.gguf
+01:06:09 qwen4-1-solo on 1 node(s): fx21
+01:07:10 ready after 62 s, GB left 0.8
+   ANSWER "The capital of Japan is Tokyo, and it is known for being one of the world's most populous metropolitan areas, as well as its iconic skyscrapers, sushi, cherry blossoms, and role as a global center for technology, fashion, and popular culture." 89.0 tok/s
+   ANSWER '# N-th Fibonacci Number in Python\n\n## Implementation\n\n```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence: 0, 1, 1, 2, 3, 5, 8, 13, 21, ...\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2)\n    \n    Args:\n        n: The position in the sequence (0-indexed).\n    \n    Returns:\n        The n-th Fibonacci number.\n    \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n <= 1:\n        return n\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n```\n\n## Test\n\n```python\ndef test 93.1 tok/s
+   ANSWER '**3 hours and 25 minutes.**\n\nFrom 9:40 to 13:05: go from 9:40 to 13:40 would be 4 hours, but you only need to go to 13:05, which is 35 minutes less — so 4 hours − 35 minutes = **3 hours 25 minutes**.' 95.5 tok/s
+   code    1 at once: 91.3 tok/s each (11.0 ms a token), slowest 91.3, longest pause 0.02 s
+   prose   1 at once: 88.8 tok/s each (11.3 ms a token), slowest 88.8, longest pause 0.03 s
+   WIN qwen4-1-solo           code  depth   8192:   8192 tokens read at  564.4 tok/s, first token after    14.5 s | decode  86.98 tok/s
+   WIN qwen4-1-solo           prose depth   8460:     69 tokens read at  180.6 tok/s, first token after     0.4 s | decode  86.61 tok/s
+   WIN qwen4-1-solo           code  depth  32768:  24109 tokens read at  474.4 tok/s, first token after    50.8 s | decode  83.79 tok/s
+   WIN qwen4-1-solo           prose depth  33036:     69 tokens read at  239.7 tok/s, first token after     0.3 s | decode  83.71 tok/s
+   WIN qwen4-1-solo           code  depth 120000:  86765 tokens read at  471.1 tok/s, first token after   184.2 s | decode  73.12 tok/s
+   WIN qwen4-1-solo           prose depth 120268:     69 tokens read at  172.1 tok/s, first token after     0.4 s | decode  73.28 tok/s
+   WIN qwen4-1-solo           code  depth 240000: 119533 tokens read at  413.1 tok/s, first token after   289.4 s | decode  61.17 tok/s
+   WIN qwen4-1-solo           prose depth 240268:     69 tokens read at  123.3 tok/s, first token after     0.6 s | decode  61.80 tok/s
+   errors in the server's log: 1
+2027-01-01 01:16:52 stopped
+== qwen4-1-solo Qwen4-35B-A3B-Q4_G64.gguf
+01:16:52 qwen4-1-solo on 1 node(s): fx21
+01:19:09 ready after 137 s, GB left 1.1
+   ANSWER "The capital of Japan is Tokyo, and it is known for being one of the world's most populous metropolitan areas, as well as its iconic skyscrapers, sushi, cherry blossoms, and cutting-edge fashion and technology." 85.4 tok/s
+   ANSWER '# Fibonacci Function in Python\n\n## Implementation\n\n```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence: 0, 1, 1, 2, 3, 5, 8, 13, 21, 34, ...\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2)\n    \n    Args:\n        n: The position in the sequence (n >= 0).\n    \n    Returns:\n        The n-th Fibonacci number.\n    \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n <= 1:\n        return n\n\n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n```\n\n## Test\n\n```python\ndef test_fibon 89.4 tok/s
+   ANSWER '## Trip Duration: **3 hours and 25 minutes**\n\n**How to figure it out:**\n\n- From **9:40 to 13:05**, break it into easy chunks:\n  - 9:40 → 10:00 = **20 minutes**\n  - 10:00 → 13:00 = **3 hours**\n  - 13:00 → 13:05 = **5 minutes**\n\n- Add them up: 3 hours + 20 min + 5 min = **3 hours and 25 minutes**' 90.8 tok/s
+   code    1 at once: 86.6 tok/s each (11.5 ms a token), slowest 86.6, longest pause 0.03 s
+   prose   1 at once: 85.1 tok/s each (11.8 ms a token), slowest 85.1, longest pause 0.02 s
+   WIN qwen4-1-solo           code  depth   8192:   8192 tokens read at  570.5 tok/s, first token after    14.4 s | decode  83.21 tok/s
+   WIN qwen4-1-solo           prose depth   8460:     69 tokens read at   76.1 tok/s, first token after     0.9 s | decode  83.20 tok/s
+   WIN qwen4-1-solo           code  depth  32768:  24109 tokens read at  398.5 tok/s, first token after    60.5 s | decode  79.84 tok/s
+   WIN qwen4-1-solo           prose depth  33036:     69 tokens read at  245.4 tok/s, first token after     0.3 s | decode  79.74 tok/s
+   WIN qwen4-1-solo           code  depth 120000:  86765 tokens read at  478.8 tok/s, first token after   181.2 s | decode  65.80 tok/s
+   WIN qwen4-1-solo           prose depth 120268:     69 tokens read at  177.1 tok/s, first token after     0.4 s | decode  65.85 tok/s
+   WIN qwen4-1-solo           code  depth 240000: 119533 tokens read at  420.2 tok/s, first token after   284.5 s | decode  53.27 tok/s
+   WIN qwen4-1-solo           prose depth 240268:     69 tokens read at  124.8 tok/s, first token after     0.6 s | decode  52.82 tok/s
+   errors in the server's log: 1
+2027-01-01 01:28:57 stopped
+   quota: 965.9G of 1T
+== done
