@@ -33,6 +33,11 @@ Speeds: tok/s for each user. "Full" = every user behind ~230 - 240k tokens. A da
 
 One card is busy 8 - 20 % of the time in the mixed tests, so it can serve several groups; the router drives one group (muse, inkling) or a list of single nodes (qwen4) today.
 
+## Accuracy of the Qwen4 file (12-31, against Q8_0; a025 - a027)
+The production file Q4_G64 names the same most likely token at 80 - 81 % of the places (KL divergence 0.35 over 8 x 512 tokens, 0.28 over 2 x 4096); Q4_K_M 81 - 83 %, IQ4_NL 76 %. The kernels are not the reason (the same on 12-20).
+The hyper-connections are: with them in Q8_0 86 %, 0.17 (0.2 GB more); with everything but the experts in Q8_0 90 %, 0.10 (1.3 GB more, without the n-gram table, which does not matter). A new file on this base is being tested (s051, a028);
+until then treat the answers of the Qwen4 settings as those of a coarse 4-bit file.
+
 ## Which one
 - Qwen4 is the default model: every window and user count has a setting inside the target. One user: one node. Up to 4 long conversations: `qwen4-4`. Many users with mixed lengths: `qwen4-gpu`, `PROD_NODES=N`, two answers a node.
 - MTP is loaded in every Qwen4 pipeline setting and drafts for the only user (116 code, 100 prose, against 85); with more users it stays quiet and costs nothing (p112). Drafts for 2 or 3 users at once lose. DFlash-2 is slower than MTP there (105 against 123 for one user).
