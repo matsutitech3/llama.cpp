@@ -16,8 +16,8 @@
 #include <vector>
 
 static std::mt19937 rng(7);
-static ggml_type env_type(const char * n) {   // weights of the node: 0 q4_g64 (default), 8 q8_0
-    return getenv(n) && atoi(getenv(n)) == 8 ? GGML_TYPE_Q8_0 : GGML_TYPE_Q4_G64;
+static ggml_type env_type(const char * n) {   // weights of the node: 0 q4_g64 (default), 8 q8_0, 16 bf16
+    return getenv(n) && atoi(getenv(n)) == 8 ? GGML_TYPE_Q8_0 : getenv(n) && atoi(getenv(n)) == 16 ? GGML_TYPE_BF16 : GGML_TYPE_Q4_G64;
 }
 
 static std::vector<uint8_t> rand_q(ggml_type t, int64_t rows, int64_t ncol) {
@@ -98,6 +98,10 @@ int main() {
     ggml_time_init();
     const int reps = getenv("HCMIX_BENCH") ? atoi(getenv("HCMIX_BENCH")) : 0;
     int bad = 0;
+    if (const char * sh = getenv("HCMIX_SHAPE")) {   // E,hc,n_lo,nth,T
+        long long v[5] = { 2560, 4, 320, 8, 1 }; sscanf(sh, "%lld,%lld,%lld,%lld,%lld", v, v + 1, v + 2, v + 3, v + 4);
+        bad = run(v[0], v[1], v[2], (int) v[3], reps, v[4]); printf(bad ? "FAILED\n" : "ALL OK\n"); return bad;
+    }
     if (getenv("HCMIX_T")) {   // prefill ubatches: HCMIX_T=t1,t2,... (the node's hc_mix_pp path)
         std::vector<int64_t> ts; for (const char * p = getenv("HCMIX_T"); *p;) { ts.push_back(atoll(p)); while (*p && *p != ',') p++; if (*p) p++; }
         const bool sm = getenv("HCMIX_SMALL") != nullptr;
