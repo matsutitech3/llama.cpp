@@ -9,7 +9,7 @@ Speeds: tok/s for each user. "Full" = every user behind ~230 - 240k tokens. A da
 | name | nodes | users, window | short context, 1 / 2 / 4 users | behind 240k, 1 user | reading a prompt, tok/s |
 |---|---|---|---|---|---|
 | qwen4-1-solo | 1 | 1 x 249k | 91 | 62 | 431 (131k - 240k) |
-| qwen4-1-solo-hq | 1 | 1 x 209k, the more accurate file | being measured (a032) | - | - |
+| qwen4-1-solo-hq | 1 | 1 x 209k, the more accurate file | being measured (s053) | - | - |
 | qwen4-1 | 1 | 4 share 164k | 82 / 54 / 35 | - | 588 (120k) |
 | qwen4-4-solo | 4 | 2 x 249k | 116 / 81, MTP (97 - 99 behind 8k - 33k) | - (110 at 32k) | 1,600 (250k) |
 | qwen4-4 | 4 | 4 x 249k, or 8 share them | 116 with MTP / 84 / 66, 8 users 44 | 4 users with 256k each: 53 | 1,600 (250k) |
