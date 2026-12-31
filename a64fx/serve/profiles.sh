@@ -12,11 +12,12 @@ profile() {
     flashnext-*) MODEL=${PROD_MODEL:-$G/qwen38-fn/Qwen3.8-Flash-Next-NVFP4-00001-of-00002.gguf}; KW='{ "enable_thinking": false }'; UB=512; DF=${PROD_DRAFTER:-$G/qwen38-fn/mtp-Qwen3.8-Flash-Next-Q8_0.gguf}; STAGE=0 ;;   # stage 0 reads the n-gram table from its SSD
     deepseek-*) MODEL=$(ls $G/deepseek41/*-00001-of-00008.gguf 2>/dev/null | head -n 1); UB=256; DF=$G/deepseek41/dspark-DeepSeek-V4.1-Flash-1214-BF16.gguf; STAGE=0,4; LOAD=mmap ;;   # stages 0 and 4 hold the n-gram tables
   esac
+  H8=${PROD_MODEL:-$G/Qwen4-35B-A3B-Q4_G64-HQ8.gguf}   # Qwen4 with hyper-connections, attention and embeddings in 8 bits: the same next token as Q8_0 at 91 % of the places instead of 81 % (a029, a030)
   case $1 in
-    qwen4-1)       NODES=1; MODE=one;  CTX=${PROD_CTX:-196608}; USERS=4; UB=1024; CRAM=1024 ;;            # up to 4 users who share 196k
-    qwen4-1-solo)  NODES=1; MODE=one;  CTX=${PROD_CTX:-249088}; USERS=1; CKPT=1 ;;                        # one user with a full window
-    qwen4-4)       NODES=4; MODE=pipe; CTX=996352; USERS=8; UB=1024; CUTS=10,21,32; DRAFT=$G/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf; XENV="PIPE_SPEC_W=1" ;;   # 4 full windows, or up to 8 users who share them; MTP for the only user, no cost for more (p112)
-    qwen4-4-solo)  NODES=4; MODE=pipe; CTX=498176; USERS=2; UB=1024; CUTS=10,21,32; DRAFT=$G/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf; XENV="PIPE_SPEC_W=1" ;;
+    qwen4-1)       NODES=1; MODE=one;  CTX=${PROD_CTX:-163840}; USERS=4; UB=1024; CRAM=1024; MODEL=$H8 ;;   # up to 4 users who share 164k (196608 with the 1.2 GB smaller Q4_G64 file)
+    qwen4-1-solo)  NODES=1; MODE=one;  CTX=${PROD_CTX:-249088}; USERS=1; CKPT=1 ;;                        # one user with a full window; the plain Q4_G64 file: 0.9 GB are left with it, the better one takes 1.2 GB more
+    qwen4-4)       NODES=4; MODE=pipe; MODEL=$H8; CTX=996352; USERS=8; UB=1024; CUTS=10,21,32; DRAFT=$G/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf; XENV="PIPE_SPEC_W=1" ;;   # 4 full windows, or up to 8 users who share them; MTP for the only user, no cost for more (p112)
+    qwen4-4-solo)  NODES=4; MODE=pipe; MODEL=$H8; CTX=498176; USERS=2; UB=1024; CUTS=10,21,32; DRAFT=$G/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf; XENV="PIPE_SPEC_W=1" ;;
     qwen4-gpu)     NODES=${PROD_NODES:-4}; MODE=each; CARDS=1; CTX=249088; USERS=2; UB=64; CKPT=1; XENV="GGML_ROWS_CACHE_MB=16 LLAMA_SLOT_CACHE=1"
                    GENV="LLAMA_SLOT_CACHE=1"; GARGS="-c 524288 -np 4 --kv-unified"; RENV="PD_TPS=31 PD_PASS=6.2,4.6,0.025 PD_LONG=0 PD_KB=30" ;;
     muse-1)        NODES=1; MODE=one;  CTX=249088; USERS=1; ARGS="-md $DF --spec-type draft-dflash2 --spec-draft-n-max 11" ;;

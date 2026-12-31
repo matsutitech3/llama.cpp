@@ -9,7 +9,7 @@ Speeds: tok/s for each user. "Full" = every user behind ~230 - 240k tokens. A da
 | name | nodes | users, window | short context, 1 / 2 / 4 users | behind 240k, 1 user | reading a prompt, tok/s |
 |---|---|---|---|---|---|
 | qwen4-1-solo | 1 | 1 x 249k | 91 | 62 | 431 (131k - 240k) |
-| qwen4-1 | 1 | 4 share 196k | 90 / 53 / 37 | - | 588 (120k) |
+| qwen4-1 | 1 | 4 share 164k | 82 / 54 / 35 | - | 588 (120k) |
 | qwen4-4-solo | 4 | 2 x 249k | 116 / 81, MTP (97 - 99 behind 8k - 33k) | - (110 at 32k) | 1,600 (250k) |
 | qwen4-4 | 4 | 4 x 249k, or 8 share them | 116 with MTP / 84 / 66, 8 users 44 | 4 users with 256k each: 53 | 1,600 (250k) |
 | muse-1 | 1 | 1 x 249k | 49 code, 30 - 33 behind 8k - 33k | **17** | 32 (131k - 240k) |
@@ -31,10 +31,14 @@ Speeds: tok/s for each user. "Full" = every user behind ~230 - 240k tokens. A da
 
 One card is busy 8 - 20 % of the time in the mixed tests, so it can serve several groups; the router drives one group (muse, inkling) or a list of single nodes (qwen4) today.
 
-## Accuracy of the Qwen4 file (12-31, against Q8_0; a025 - a027)
-The production file Q4_G64 names the same most likely token at 80 - 81 % of the places (KL divergence 0.35 over 8 x 512 tokens, 0.28 over 2 x 4096); Q4_K_M 81 - 83 %, IQ4_NL 76 %. The kernels are not the reason (the same on 12-20).
-The hyper-connections are: with them in Q8_0 86 %, 0.17 (0.2 GB more); with everything but the experts in Q8_0 90 %, 0.10 (1.3 GB more, without the n-gram table, which does not matter). A new file on this base is being tested (s051, a028);
-until then treat the answers of the Qwen4 settings as those of a coarse 4-bit file.
+## Accuracy of the Qwen4 files (against Q8_0; a025 - a030, s051, s052)
+| File | same next token (2 x 4096) | KL divergence | size | used by |
+|---|---|---|---|---|
+| Q4_G64-HQ8: hyper-connections, attention and embeddings in Q8_0 | 91.1 % | 0.062 | 33.2 GB | qwen4-1, qwen4-4, qwen4-4-solo |
+| Q4_G64 | 80.7 % | 0.282 | 32.0 GB | qwen4-1-solo (memory), qwen4-gpu (the card's file is not converted yet) |
+
+What it costs, tok/s for each user on code (Q4_G64 -> HQ8): one node 93 -> 82, 57 -> 54, 37 -> 35 at 1, 2, 4 users, reading 715 -> 622; four nodes 124 -> 111, 81 -> 73, 61 -> 57, 40 -> 40 at 1, 2, 4, 8 users (MTP for the only one), reading 1,640 -> 1,520.
+One node: 163,840 tokens of context instead of 196,608. The old file: PROD_MODEL=~/models/Qwen4-35B-A3B-Q4_G64.gguf PROD_CTX=196608. The fused nodes take 8-bit weights since b0933b7a3; without them the file is slower.
 
 ## Which one
 - Qwen4 is the default model: every window and user count has a setting inside the target. One user: one node. Up to 4 long conversations: `qwen4-4`. Many users with mixed lengths: `qwen4-gpu`, `PROD_NODES=N`, two answers a node.
