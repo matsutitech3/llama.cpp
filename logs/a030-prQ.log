@@ -1,0 +1,87 @@
+== node fx22.cloud.r-ccs.riken.jp part prQ commit 45ad586dc prQ, prR: the more accurate Qwen4 file in the launcher; qnE: which of 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx22-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_07:53:20 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1259987 s ago)
+== stage: untimed load took 52 s
+== qwen4-1 Qwen4-35B-A3B-Q4_G64.gguf 196608
+21:53:59 qwen4-1 on 1 node(s): fx22
+21:54:49 ready after 51 s, GB left 1.2
+   ANSWER "The capital of Japan is Tokyo, and it is known for being one of the world's most populous metropolitan areas, as well as its iconic skyscrapers, sushi, cherry blossoms, and cutting-edge fashion and technology." 90.8 tok/s
+   ANSWER '# Fibonacci Function in Python\n\n## Implementation\n\n```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence: 0, 1, 1, 2, 3, 5, 8, 13, 21, 34, ...\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2)\n    \n    Args:\n        n: The position in the sequence (n >= 0).\n    \n    Returns:\n        The n-th Fibonacci number.\n    \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n <= 1:\n        return n\n\n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n```\n\n## Test\n\n```python\ndef test_fibon 95.4 tok/s
+   ANSWER '## Trip Duration: **3 hours and 25 minutes**\n\n**How to figure it out:**\n\n- From **9:40 to 13:05**, break it into easy chunks:\n  - 9:40 → 10:00 = **20 minutes**\n  - 10:00 → 13:00 = **3 hours**\n  - 13:00 → 13:05 = **5 minutes**\n\n- Add them up: 3 hours + 20 min + 5 min = **3 hours and 25 minutes**' 96.7 tok/s
+   code    1 at once: 92.5 tok/s each (10.8 ms a token), slowest 92.5, longest pause 0.02 s
+   code    2 at once: 57.8 tok/s each (17.3 ms a token), slowest 57.3, longest pause 0.09 s
+   code    4 at once: 36.9 tok/s each (27.1 ms a token), slowest 36.2, longest pause 0.26 s
+   prose   1 at once: 91.4 tok/s each (10.9 ms a token), slowest 91.4, longest pause 0.02 s
+   prose   2 at once: 57.4 tok/s each (17.4 ms a token), slowest 55.8, longest pause 0.17 s
+   prose   4 at once: 36.7 tok/s each (27.2 ms a token), slowest 36.4, longest pause 0.12 s
+   WIN qwen4-1                code  depth   8192:   8179 tokens read at  715.3 tok/s, first token after    11.4 s | decode  88.96 tok/s
+   WIN qwen4-1                prose depth   8460:     69 tokens read at  165.7 tok/s, first token after     0.4 s | decode  88.60 tok/s
+   WIN qwen4-1                code  depth  32768:  24109 tokens read at  571.7 tok/s, first token after    42.2 s | decode  84.38 tok/s
+   WIN qwen4-1                prose depth  33036:     69 tokens read at  193.8 tok/s, first token after     0.4 s | decode  84.83 tok/s
+   errors in the server's log: 1
+2026-12-31 21:56:46 stopped
+0: slurmstepd: error: *** STEP 568658.2 ON fx22 CANCELLED AT 2026-12-31T21:56:43 ***
+srun: error: fx22: task 0: Killed
+== qwen4-1 Qwen4-35B-A3B-Q4_G64-HQ8.gguf 131072
+21:56:46 qwen4-1 on 1 node(s): fx22
+21:57:47 ready after 61 s, GB left 1.1
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its blend of ultra-modern skyscrapers, cutting-edge technology, and traditional cultural landmarks such as the Imperial Palace and ancient temples. It is also known for its world-class cuisine, efficient public transportation, vibrant pop culture scene, and status as one of the most populous metropolitan areas in the world.' 83.4 tok/s
+   ANSWER '# Fibonacci Number Function in Python\n\n## Implementation\n\n```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence: 0, 1, 1, 2, 3, 5, 8, 13, 21, ...\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2)\n    \n    Args:\n        n: The position in the Fibonacci sequence (n >= 0).\n    \n    Returns:\n        The n-th Fibonacci number.\n    \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    \n    if n <= 1:\n        return n\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    \n    return b\n```\n\n## Test 86.2 tok/s
+   ANSWER 'The trip is **3 hours and 25 minutes**.\n\nFrom 9:40 to 13:05: go from 9:40 to 13:40 would be 4 hours, but you only need to go to 13:05, which is 35 minutes less — so 4 hours minus 35 minutes = 3 hours and 25 minutes.' 87.8 tok/s
+   code    1 at once: 82.7 tok/s each (12.1 ms a token), slowest 82.7, longest pause 0.03 s
+   code    2 at once: 55.2 tok/s each (18.1 ms a token), slowest 53.9, longest pause 0.16 s
+   code    4 at once: 34.3 tok/s each (29.1 ms a token), slowest 28.9, longest pause 2.11 s
+   prose   1 at once: 82.9 tok/s each (12.1 ms a token), slowest 82.9, longest pause 0.02 s
+   prose   2 at once: 56.2 tok/s each (17.8 ms a token), slowest 55.9, longest pause 0.06 s
+   prose   4 at once: 36.3 tok/s each (27.5 ms a token), slowest 36.1, longest pause 0.11 s
+   WIN qwen4-1                code  depth   8192:   8179 tokens read at  640.8 tok/s, first token after    12.8 s | decode  81.41 tok/s
+   WIN qwen4-1                prose depth   8460:     69 tokens read at  178.2 tok/s, first token after     0.4 s | decode  80.79 tok/s
+   WIN qwen4-1                code  depth  32768:  24109 tokens read at  527.1 tok/s, first token after    45.7 s | decode  78.15 tok/s
+   WIN qwen4-1                prose depth  33036:     69 tokens read at  224.9 tok/s, first token after     0.3 s | decode  78.09 tok/s
+   errors in the server's log: 1
+2026-12-31 21:59:50 stopped
+0: slurmstepd: error: *** STEP 568658.8 ON fx22 CANCELLED AT 2026-12-31T21:59:47 ***
+srun: error: fx22: task 0: Killed
+== qwen4-1 Qwen4-35B-A3B-Q4_G64.gguf 131072
+21:59:50 qwen4-1 on 1 node(s): fx22
+22:00:38 ready after 48 s, GB left 3.2
+   ANSWER "The capital of Japan is Tokyo, and it is known for being one of the world's most populous metropolitan areas, as well as its iconic skyscrapers, sushi, cherry blossoms, and cutting-edge fashion and technology." 90.5 tok/s
+   ANSWER '# Fibonacci Function in Python\n\n## Implementation\n\n```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence: 0, 1, 1, 2, 3, 5, 8, 13, 21, 34, ...\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2)\n    \n    Args:\n        n: The position in the sequence (n >= 0).\n    \n    Returns:\n        The n-th Fibonacci number.\n    \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n <= 1:\n        return n\n\n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n```\n\n## Test\n\n```python\ndef test_fibon 95.3 tok/s
+   ANSWER '## Trip Duration: **3 hours and 25 minutes**\n\n**How to figure it out:**\n\n- From **9:40 to 13:05**, break it into easy chunks:\n  - 9:40 → 10:00 = **20 minutes**\n  - 10:00 → 13:00 = **3 hours**\n  - 13:00 → 13:05 = **5 minutes**\n\n- Add them up: 3 hours + 20 min + 5 min = **3 hours and 25 minutes**' 96.7 tok/s
+   code    1 at once: 92.7 tok/s each (10.8 ms a token), slowest 92.7, longest pause 0.03 s
+   code    2 at once: 57.2 tok/s each (17.5 ms a token), slowest 55.2, longest pause 0.25 s
+   code    4 at once: 36.9 tok/s each (27.1 ms a token), slowest 35.6, longest pause 0.41 s
+   prose   1 at once: 91.6 tok/s each (10.9 ms a token), slowest 91.6, longest pause 0.03 s
+   prose   2 at once: 58.2 tok/s each (17.2 ms a token), slowest 57.0, longest pause 0.15 s
+   prose   4 at once: 37.4 tok/s each (26.7 ms a token), slowest 37.1, longest pause 0.12 s
+   WIN qwen4-1                code  depth   8192:   8179 tokens read at  709.6 tok/s, first token after    11.5 s | decode  88.26 tok/s
+   WIN qwen4-1                prose depth   8460:     69 tokens read at  108.3 tok/s, first token after     0.6 s | decode  88.12 tok/s
+   WIN qwen4-1                code  depth  32768:  24109 tokens read at  574.0 tok/s, first token after    42.0 s | decode  84.39 tok/s
+   WIN qwen4-1                prose depth  33036:     69 tokens read at  161.0 tok/s, first token after     0.4 s | decode  83.77 tok/s
+   errors in the server's log: 1
+2026-12-31 22:02:34 stopped
+0: slurmstepd: error: *** STEP 568658.14 ON fx22 CANCELLED AT 2026-12-31T22:02:32 ***
+srun: error: fx22: task 0: Killed
+== qwen4-1 Qwen4-35B-A3B-Q4_G64-HQ8.gguf 163840
+22:02:34 qwen4-1 on 1 node(s): fx22
+22:03:26 ready after 52 s, GB left 1.3
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its blend of ultra-modern skyscrapers, cutting-edge technology, and traditional cultural landmarks such as the Imperial Palace and ancient temples. It is also known for its world-class cuisine, efficient public transportation, vibrant pop culture scene, and status as one of the most populous metropolitan areas in the world.' 82.5 tok/s
+   ANSWER '# Fibonacci Number Function in Python\n\n## Implementation\n\n```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence: 0, 1, 1, 2, 3, 5, 8, 13, 21, ...\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2)\n    \n    Args:\n        n: The position in the Fibonacci sequence (n >= 0).\n    \n    Returns:\n        The n-th Fibonacci number.\n    \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    \n    if n <= 1:\n        return n\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    \n    return b\n```\n\n## Test 85.0 tok/s
+   ANSWER 'The trip is **3 hours and 25 minutes**.\n\nFrom 9:40 to 13:05: go from 9:40 to 13:40 would be 4 hours, but you only need to go to 13:05, which is 35 minutes less — so 4 hours minus 35 minutes = 3 hours and 25 minutes.' 85.8 tok/s
+   code    1 at once: 82.3 tok/s each (12.2 ms a token), slowest 82.3, longest pause 0.03 s
+   code    2 at once: 53.9 tok/s each (18.6 ms a token), slowest 53.6, longest pause 0.09 s
+   code    4 at once: 35.5 tok/s each (28.2 ms a token), slowest 35.0, longest pause 0.19 s
+   prose   1 at once: 82.2 tok/s each (12.2 ms a token), slowest 82.2, longest pause 0.02 s
+   prose   2 at once: 53.6 tok/s each (18.6 ms a token), slowest 52.7, longest pause 0.11 s
+   prose   4 at once: 35.2 tok/s each (28.4 ms a token), slowest 34.8, longest pause 0.13 s
+   WIN qwen4-1                code  depth   8192:   8179 tokens read at  621.9 tok/s, first token after    13.2 s | decode  80.04 tok/s
+   WIN qwen4-1                prose depth   8460:     69 tokens read at  153.3 tok/s, first token after     0.5 s | decode  79.53 tok/s
+   WIN qwen4-1                code  depth  32768:  24109 tokens read at  514.3 tok/s, first token after    46.9 s | decode  76.68 tok/s
+   WIN qwen4-1                prose depth  33036:     69 tokens read at  223.4 tok/s, first token after     0.3 s | decode  76.64 tok/s
+   errors in the server's log: 1
+2026-12-31 22:05:30 stopped
+0: slurmstepd: error: *** STEP 568658.20 ON fx22 CANCELLED AT 2026-12-31T22:05:27 ***
+srun: error: fx22: task 0: Killed
+== done

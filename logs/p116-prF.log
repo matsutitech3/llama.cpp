@@ -1,0 +1,38 @@
+== node fx25.cloud.r-ccs.riken.jp part prF commit 45ad586dc prQ, prR: the more accurate Qwen4 file in the launcher; qnE: which of 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx25-root xfs, free 393G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_12:12:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_01:01:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-2008c090-770a8b080-6b2e9354-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1245001 s ago)
+== stage: untimed load took 53 s
+== no drafts
+22:03:29 flashnext-4 on 4 node(s): fx25,fx26,fx27,fx28
+== no server on fx25
+0: No symbol "frame" in current context.
+0: [Inferior 1 (process 4171170) detached]
+srun: error: fx25: task 0: Aborted (core dumped)
+srun: Terminating StepId=568652.2
+srun: error: fx28: task 3: Terminated
+srun: error: fx27: task 2: Terminated
+srun: error: fx26: task 1: Terminated
+srun: Force Terminated StepId=568652.2
+srun: error: fx25: task 0: Aborted (core dumped)
+srun: error: fx28: task 3: Terminated
+srun: error: fx27: task 2: Terminated
+srun: error: fx26: task 1: Terminated
+== MTP, only user
+22:05:07 flashnext-4 on 4 node(s): fx25,fx26,fx27,fx28
+== no server on fx25
+1: 0.31.671.702 I cmn          init: llama threadpool init, n_threads = 48
+1: 0.31.671.906 I pipeline: stage 1: SSD tier /tmp/satoshi.matsuoka/prod-568652/c, 0 cached prompts (0 MiB) of earlier launches, limit 264000 MiB
+srun: error: fx25: task 0: Aborted (core dumped)
+srun: Terminating StepId=568652.5
+srun: error: fx27: task 2: Terminated
+srun: error: fx26: task 1: Terminated
+srun: error: fx28: task 3: Terminated
+srun: Force Terminated StepId=568652.5
+srun: error: fx25: task 0: Aborted (core dumped)
+srun: error: fx27: task 2: Terminated
+srun: error: fx26: task 1: Terminated
+srun: error: fx28: task 3: Terminated
+== done
