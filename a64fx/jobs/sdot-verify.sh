@@ -3051,6 +3051,17 @@ muD|muE|muF)
   up PIPE_X=1 && { timeout -s KILL 600 python3 a64fx/tools/draft-chat.py speed $U "none" x; timeout -s KILL 1200 python3 a64fx/tools/length-chat.py $U "none" 2048,8192,32768 256; }; down
   first=1; for c in $SET; do IFS=: read W BL K <<< "$c"; up PIPE_DSPARK=$DR PIPE_SPEC_W=$W PIPE_SPEC_B=$BL PIPE_DSPARK_KEEP=$K && { timeout -s KILL 600 python3 a64fx/tools/draft-chat.py speed $U "W$W B$BL K$K" x
       [ $first = 1 ] && timeout -s KILL 1200 python3 a64fx/tools/length-chat.py $U "W$W B$BL K$K" 2048,8192,32768 256; first=0; }; down; done; rm -rf $D ;;
+muQ)
+  # Qwen4 as a pipeline on 4 nodes with drafts (asked for by the user on 12-31: pipeline + MTP as the default, DFlash-2 again?): none, the MTP head 1 / 2 / 3 ahead, DFlash; ten prompts alone, then 1 / 2 / 4
+  # answers at once (random words: only for the speed with several users, whose batches leave no idle stage), prompts of 8k and 32k                                             ~70 min
+  CT=10,21,32; N=4; D=$HOME/mu-$PART-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H, first layers of the later nodes $CT"; U=http://127.0.0.1:18090; export CHAT_KW='{ "enable_thinking": false }'
+  MTG=$HOME/models/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf; DF=$HOME/models/drafters/unsloth-dflash-Qwen4-35B-A3B-Q8_0.gguf; ls -la $MTG $DF | awk '{print "   " $5, $NF}'
+  up() { srun --overlap -K -N $N --ntasks-per-node=1 -c 48 -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs PIPE_HOSTS=$H PIPE_CUTS=$CT PIPE_DSPARK_STAT=1 "$@" $B/bin/llama-server -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c 163840 -b 1024 -ub 1024 -np 4 --cache-ram 0 --jinja --host 127.0.0.1 --port 18090 > $D/s.log 2>&1 & P=$!
+    for i in $(seq 500); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' $U/health)" = 200 ] && return 0; kill -0 $P 2>/dev/null || break; sleep 1; done; echo "== server not ready"; grep -E "PIPE|rror|fail|assert|DSPARK" $D/s.log | tail -n 10 | cut -c1-220 | sed 's/^/   /'; return 1; }
+  down() { stop_srun $P; grep -hE "drafter:|drafts" $D/s.log | tail -n 2 | sed 's/^.*pipeline: /      /' | cut -c1-200; }
+  for v in "none:PIPE_X=1" "MTP, 1 ahead:PIPE_DSPARK=$MTG PIPE_SPEC_W=1" "MTP, 2 ahead:PIPE_DSPARK=$MTG PIPE_SPEC_W=2" "MTP, 3 ahead:PIPE_DSPARK=$MTG PIPE_SPEC_W=3" "DFlash, 3 of 7:PIPE_DSPARK=$DF PIPE_SPEC_W=3 PIPE_SPEC_B=7 PIPE_DSPARK_KEEP=2"; do l=${v%%:*}
+    up ${v#*:} && { timeout -s KILL 600 python3 a64fx/tools/draft-chat.py speed $U "$l" x; [ "$l" = "MTP, 2 ahead" ] || timeout -s KILL 600 python3 a64fx/tools/length-chat.py $U "$l" 8192,32768 256
+      case $l in none|"MTP, 1"*) echo "   answers at once, $l:"; timeout -s KILL 600 python3 a64fx/tools/at-once.py $U 1,2,4 chat 700 300 ;; esac; }; down; done; rm -rf $D ;;
 miC|miD|miE|miF)
   # Mistral 5 Nano with TensorFold's DFlash-2 drafter (asked for by the user on 12-28) on 4 (miC) and 3 nodes (miD). First the cost of the cells for old states: copied once by all threads
   # (rs_copy_state) against twice (LLAMA_RS_COPY2, p082: 24 -> 31 ms per token). Then llama-server, ten prompts: none, then W drafts in flight, blocks of 7; one arm with fewer layers on the last
