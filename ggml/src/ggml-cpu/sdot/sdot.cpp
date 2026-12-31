@@ -4106,6 +4106,7 @@ struct ggml_sdot_moe_ctx {
     alignas(256) float fmix[moe_engine::KMAX + 64];
     // x quantized once per CMG (split over its threads, CMG-only sync); dsSL: every thread quantizing all of x took 3-4 us
     alignas(256) uint8_t xq[moe_engine::GMAX][moe_engine::KMAX / 32 * 64];
+    alignas(256) uint8_t xqh[moe_engine::GMAX][16384 / 32 * 64];   // the same for a hyper-connection mix wider than KMAX (Qwen3.8-Flash-Next: 4 x 2560)
     // and a float copy of x per CMG for the router's F32 dot products: x was written by all 48 threads (hc mix up phase), so its
     // 256 B lines sit modified in other CMGs' caches; each router thread pulled all 32 of them across (dsSU: A2 11 us mean, and
     // prefetching the router row changed nothing)
@@ -4994,15 +4995,15 @@ static void hc_mix_core(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml
         static const bool xq_cmg = !(getenv("GGML_HC_XQ_CMG") && atoi(getenv("GGML_HC_XQ_CMG")) == 0);   // default on (dsXV: tg +2.5%, hashes equal)
         const uint8_t * xrk = xr;
         const bool ip = pr && item_prof(); ITB;
-        if (xq_cmg && KD <= moe_engine::KMAX && c->G * c->gsz == nth && !gwl) {
+        if (xq_cmg && KD <= 16384 && c->G * c->gsz == nth && !gwl) {
             const int gsz = c->gsz, g = ith / gsz, w = ith % gsz;
             const int64_t np = nbd / 2, pa = 2 * (np * w / gsz), pb = 2 * (np * (w + 1) / gsz);
-            xdst = c->xq[g];
+            xdst = KD <= moe_engine::KMAX ? c->xq[g] : c->xqh[g];
             if (pb > pa) prep(pa, pb);
             ITE(5, 0);
             wait(c->cbar[g], gsz);
             ITE(6, 0);
-            xrk = c->xq[g];
+            xrk = xdst;
         } else {
             if (len >= nbd) prep(0, nbd);
             else if (len > 0 && q0 + len <= nbd) prep(q0, q0 + len);
