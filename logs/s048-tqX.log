@@ -1,0 +1,92 @@
+== node fx00.cloud.r-ccs.riken.jp part tqX commit e02c2ec99 Server: where a pass goes (LLAMA_SERVER_PROF); tqX: answers at once fr
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 282G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1531512 s ago)
+== stage: untimed load took 46 s
+== llama-batched-bench
+|  1024 |    128 |    1 |   1152 |    1.229 |   833.50 |    1.462 |    87.57 |    2.690 |   428.21 |
+|  1024 |    128 |    2 |   2304 |    2.300 |   890.30 |    2.030 |   126.11 |    4.330 |   532.06 |
+|  1024 |    128 |    3 |   3456 |    3.499 |   877.90 |    2.473 |   155.26 |    5.973 |   578.65 |
+|  1024 |    128 |    4 |   4608 |    4.671 |   876.98 |    3.113 |   164.46 |    7.784 |   592.01 |
+== server, 48 threads
+   raw     1 at once: 94.8 tok/s each (10.5 ms a token), slowest 94.8
+   raw     2 at once: 62.6 tok/s each (16.0 ms a token), slowest 62.0
+   raw     3 at once: 51.7 tok/s each (19.4 ms a token), slowest 50.4
+   raw     4 at once: 41.5 tok/s each (24.1 ms a token), slowest 40.8
+   stream  1 at once: 94.3 tok/s each (10.6 ms a token), slowest 94.3
+   stream  2 at once: 63.8 tok/s each (15.7 ms a token), slowest 63.8
+   stream  3 at once: 52.3 tok/s each (19.1 ms a token), slowest 52.2
+   stream  4 at once: 42.4 tok/s each (23.6 ms a token), slowest 41.9
+   chat    1 at once: 90.7 tok/s each (11.0 ms a token), slowest 90.7
+   chat    2 at once: 60.2 tok/s each (16.6 ms a token), slowest 59.8
+   chat    3 at once: 47.6 tok/s each (21.0 ms a token), slowest 47.4
+   chat    4 at once: 38.4 tok/s each (26.0 ms a token), slowest 37.8
+   133 passes, ms a pass: whole loop 37.71, before 0.54, decode 36.15, after 0.90 (sampling 0.87 in 2.62 calls), between passes 0.01
+   205 passes, ms a pass: whole loop 24.39, before 0.09, decode 23.13, after 1.11 (sampling 1.08 in 3.24 calls), between passes 0.01
+   229 passes, ms a pass: whole loop 21.86, before 0.22, decode 20.52, after 1.09 (sampling 1.00 in 3.00 calls), between passes 0.01
+   279 passes, ms a pass: whole loop 17.95, before 0.12, decode 17.08, after 0.69 (sampling 0.62 in 1.83 calls), between passes 0.01
+   93 passes, ms a pass: whole loop 58.04, before 1.13, decode 55.61, after 1.05 (sampling 0.97 in 2.87 calls), between passes 0.01
+== server, 48 threads, large cache, idle conversations kept
+   raw     1 at once: 94.0 tok/s each (10.6 ms a token), slowest 94.0
+   raw     2 at once: 37.3 tok/s each (26.8 ms a token), slowest 14.2
+   raw     3 at once: 28.5 tok/s each (35.0 ms a token), slowest 11.0
+   raw     4 at once: 28.1 tok/s each (35.6 ms a token), slowest 9.3
+   stream  1 at once: 95.2 tok/s each (10.5 ms a token), slowest 95.2
+   stream  2 at once: 59.8 tok/s each (16.7 ms a token), slowest 59.7
+   stream  3 at once: 49.7 tok/s each (20.1 ms a token), slowest 49.7
+   stream  4 at once: 30.8 tok/s each (32.5 ms a token), slowest 21.4
+   chat    1 at once: 92.5 tok/s each (10.8 ms a token), slowest 92.5
+   chat    2 at once: 56.5 tok/s each (17.7 ms a token), slowest 56.5
+   chat    3 at once: 45.9 tok/s each (21.8 ms a token), slowest 45.9
+   chat    4 at once: 32.1 tok/s each (31.2 ms a token), slowest 16.4
+   1 passes, ms a pass: whole loop 10270.34, before 40.92, decode 10220.13, after 6.63 (sampling 5.43 in 2.00 calls), between passes 0.73
+   1 passes, ms a pass: whole loop 13967.66, before 27.21, decode 13929.61, after 7.00 (sampling 5.19 in 1.00 calls), between passes 0.62
+   1 passes, ms a pass: whole loop 18918.03, before 31.96, decode 18876.94, after 6.51 (sampling 5.30 in 2.00 calls), between passes 0.56
+   1 passes, ms a pass: whole loop 6431.55, before 15.23, decode 6406.42, after 6.53 (sampling 4.77 in 3.00 calls), between passes 0.69
+   1 passes, ms a pass: whole loop 8752.35, before 26.61, decode 8716.04, after 8.08 (sampling 6.55 in 3.00 calls), between passes 0.52
+   185 passes, ms a pass: whole loop 27.11, before 0.17, decode 25.44, after 1.46 (sampling 1.36 in 4.00 calls), between passes 0.01
+   22 passes, ms a pass: whole loop 442.63, before 0.21, decode 440.18, after 0.69 (sampling 0.64 in 1.86 calls), between passes 0.01
+   279 passes, ms a pass: whole loop 17.95, before 0.06, decode 17.12, after 0.73 (sampling 0.69 in 2.00 calls), between passes 0.01
+   302 passes, ms a pass: whole loop 33.45, before 0.05, decode 31.78, after 0.36 (sampling 0.34 in 0.99 calls), between passes 0.01
+   57 passes, ms a pass: whole loop 190.82, before 0.08, decode 189.16, after 1.08 (sampling 0.98 in 2.91 calls), between passes 0.01
+== server, 47 threads
+   raw     1 at once: 73.2 tok/s each (13.7 ms a token), slowest 73.2
+   raw     2 at once: 50.4 tok/s each (19.8 ms a token), slowest 49.6
+   raw     3 at once: 41.6 tok/s each (24.1 ms a token), slowest 41.4
+   raw     4 at once: 31.4 tok/s each (31.9 ms a token), slowest 19.2
+   stream  1 at once: 71.7 tok/s each (13.9 ms a token), slowest 71.7
+   stream  2 at once: 50.6 tok/s each (19.8 ms a token), slowest 50.5
+   stream  3 at once: 41.9 tok/s each (23.9 ms a token), slowest 41.9
+   stream  4 at once: 35.6 tok/s each (28.1 ms a token), slowest 35.2
+   chat    1 at once: 70.0 tok/s each (14.3 ms a token), slowest 70.0
+   chat    2 at once: 48.5 tok/s each (20.6 ms a token), slowest 48.3
+   chat    3 at once: 38.2 tok/s each (26.2 ms a token), slowest 37.2
+   chat    4 at once: 24.0 tok/s each (41.8 ms a token), slowest 18.4
+   1 passes, ms a pass: whole loop 7090.87, before 29.19, decode 7053.27, after 6.13 (sampling 4.98 in 2.00 calls), between passes 0.69
+   166 passes, ms a pass: whole loop 30.14, before 0.01, decode 28.62, after 1.45 (sampling 1.35 in 4.00 calls), between passes 0.01
+   18 passes, ms a pass: whole loop 616.74, before 2.10, decode 611.44, after 1.37 (sampling 1.16 in 2.61 calls), between passes 0.14
+   2 passes, ms a pass: whole loop 2523.18, before 38.29, decode 2478.27, after 4.52 (sampling 3.82 in 1.50 calls), between passes 0.34
+   242 passes, ms a pass: whole loop 23.32, before 0.01, decode 22.49, after 0.69 (sampling 0.67 in 1.99 calls), between passes 0.01
+   54 passes, ms a pass: whole loop 96.13, before 1.19, decode 93.58, after 1.02 (sampling 0.95 in 2.85 calls), between passes 0.01
+== server, 44 threads
+   raw     1 at once: 94.2 tok/s each (10.6 ms a token), slowest 94.2
+   raw     2 at once: 61.1 tok/s each (16.4 ms a token), slowest 59.8
+   raw     3 at once: 50.5 tok/s each (19.8 ms a token), slowest 50.2
+   raw     4 at once: 40.3 tok/s each (24.8 ms a token), slowest 39.3
+   stream  1 at once: 94.8 tok/s each (10.5 ms a token), slowest 94.8
+   stream  2 at once: 61.8 tok/s each (16.2 ms a token), slowest 61.7
+   stream  3 at once: 51.4 tok/s each (19.5 ms a token), slowest 51.3
+   stream  4 at once: 41.0 tok/s each (24.4 ms a token), slowest 40.4
+   chat    1 at once: 93.6 tok/s each (10.7 ms a token), slowest 93.6
+   chat    2 at once: 58.1 tok/s each (17.2 ms a token), slowest 57.6
+   chat    3 at once: 46.5 tok/s each (21.5 ms a token), slowest 45.4
+   chat    4 at once: 37.8 tok/s each (26.5 ms a token), slowest 37.0
+   126 passes, ms a pass: whole loop 39.77, before 0.74, decode 37.42, after 1.55 (sampling 1.42 in 3.98 calls), between passes 0.02
+   192 passes, ms a pass: whole loop 26.82, before 0.08, decode 25.91, after 0.72 (sampling 0.67 in 1.97 calls), between passes 0.01
+   225 passes, ms a pass: whole loop 22.30, before 0.21, decode 21.00, after 1.07 (sampling 1.00 in 3.00 calls), between passes 0.01
+   244 passes, ms a pass: whole loop 22.78, before 0.15, decode 21.77, after 0.73 (sampling 0.68 in 1.98 calls), between passes 0.01
+   57 passes, ms a pass: whole loop 87.94, before 1.51, decode 84.78, after 1.22 (sampling 1.14 in 2.88 calls), between passes 0.03
+== done
