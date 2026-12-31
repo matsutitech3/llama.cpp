@@ -1,0 +1,48 @@
+2026-12-31 12:51:22 quota: 148 GiB left
+2026-12-31 12:51:22 Qwen3.8-Flash-Next-DFlash2-Q8_0.gguf: 652101024 bytes, 1 GiB to go, 148 GiB of quota left
+2026-12-31 12:51:39 Qwen3.8-Flash-Next-DFlash2-Q8_0.gguf ready
+gguf v3 tensors=81 kv=46
+general.architecture = dflash
+general.type = model
+general.name = Qwen3.8-Flash-Next-DFlash2
+general.author = Inco AI
+general.organization = incoai
+general.finetune = DFlash2
+general.basename = Qwen3.8-Flash-Next
+general.size_label = 603M
+general.source.url = https://huggingface.co/incoai/Qwen3.8-Flash-Next-DFlash2
+dflash.block_count = 5
+dflash.context_length = 262144
+dflash.embedding_length = 2560
+dflash.feed_forward_length = 7680
+dflash.attention.head_count = 32
+dflash.attention.head_count_kv = 8
+dflash.attention.causal = False
+dflash.rope.freq_base = 10000.0
+dflash.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+dflash.attention.key_length = 128
+dflash.attention.value_length = 128
+dflash.block_size = 8
+dflash.conv_kernel_size = 2
+dflash.conv_group_size = 16
+dflash.selector_rank = 256
+dflash.selector_top_k = 16
+dflash.target_layers = [6, 16, 26, 36, 46]
+dflash.attention.sliding_window = 2048
+dflash.attention.sliding_window_pattern = [True, True, True, True, True]
+general.quantization_version = 2
+general.file_type = 7
+general.license = apache-2.0
+general.base_model.count = 1
+general.base_model.0.name = Qwen3.8 Flash Next
+general.base_model.0.organization = Qwen
+general.base_model.0.repo_url = https://huggingface.co/Qwen/Qwen3.8-Flash-Next
+2026-12-31 12:51:40 quota: 147 GiB left
+total 21687664
+drwxrwxr-x  2 satoshi.matsuoka satoshi.matsuoka        4096 Dec 31 12:51 .
+drwxrwxr-x 10 satoshi.matsuoka satoshi.matsuoka        4096 Dec 31 12:32 ..
+-rw-rw-r--  1 satoshi.matsuoka satoshi.matsuoka   652101024 Dec 31 12:51 Qwen3.8-Flash-Next-DFlash2-Q8_0.gguf
+-rw-rw-r--  1 satoshi.matsuoka satoshi.matsuoka  2363543872 Dec 31 12:35 mtp-nvfp4.gguf
+-rw-rw-r--  1 satoshi.matsuoka satoshi.matsuoka           0 Dec 31 12:35 qwen3.8-flash-next-nvfp4.gguf.err
+-rw-rw-r--  1 satoshi.matsuoka satoshi.matsuoka 19210870784 Dec 31 12:51 qwen3.8-flash-next-nvfp4.gguf.part
+== done
