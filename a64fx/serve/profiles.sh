@@ -35,7 +35,7 @@ profile() {
     mistral-4-gpu) NODES=4; MODE=pipe; CARDS=2; CTX=498176; USERS=2; CUTS=11,22,33; DRAFT=$DF; GENV="LLAMA_STATE_CUTS=11,22,33"; GARGS="-c 131072 -np 2 --kv-unified" ;;   # the cards' window: 131072 tested
     deepseek-14)   NODES=14; MODE=pipe; CTX=${PROD_CTX:-131072}; USERS=${PROD_USERS:-8}; XENV="PIPE_SPEC_USERS=4"; CUTS=3,6,9,12,15,18,21,24,27,30,33,36,39; DRAFT=$DF ;;   # p111: 249088 does not start, 131072 in all for 8 users; drafts for up to 4 users pay, not for 8
     flashnext-8)   NODES=8; MODE=pipe; CTX=${PROD_CTX:-996352}; USERS=${PROD_USERS:-32}; CUTS=6,12,18,24,30,37,43; DRAFT=$DF ;;   # not measured yet
-    flashnext-4)   NODES=4; MODE=pipe; CTX=${PROD_CTX:-498176}; USERS=${PROD_USERS:-4}; CUTS=12,25,37; DRAFT=$DF ;;   # Qwen3.8-Flash-Next, not measured yet
+    flashnext-4)   NODES=4; MODE=pipe; CTX=${PROD_CTX:-498176}; USERS=${PROD_USERS:-4}; CUTS=${PROD_CUTS:-12,25,37}; DRAFT=$DF ;;   # Qwen3.8-Flash-Next, not measured yet
     *) echo "unknown configuration '$1'; there are: $(profiles)" >&2; return 1 ;;
   esac
   RENV="PD_MAX=${PROD_MAX:-64} $RENV"; XENV="$XENV ${PROD_XENV:-}"; [ -n "${PROD_NODRAFT:-}" ] && DRAFT=

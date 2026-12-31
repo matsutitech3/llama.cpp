@@ -1509,6 +1509,26 @@ struct ggml_tensor * llama_model_loader::create_tensor(
     }
 
     LLAMA_LOG_DEBUG("%s: loading tensor %s\n", __func__, tn.str().c_str());
+    if (const auto mg = merges.find(tn.str()); mg != merges.end() && !get_tensor_meta(tn.str().c_str())) {
+        const ggml_tensor * a = get_tensor_meta(mg->second.first.c_str()), * b = get_tensor_meta(mg->second.second.c_str());
+        static const bool on = !(getenv("LLAMA_MERGE_LOAD") && atoi(getenv("LLAMA_MERGE_LOAD")) == 0);
+        if (!on || !a || !b || a->type != b->type || ggml_needs_scale(a->type) || a->ne[0] != b->ne[0] || ggml_n_dims(a) > 2 || ggml_n_dims(b) > 2 || ne.size() != 2 ||
+            a->ne[0] != ne.begin()[0] || a->ne[1] + b->ne[1] != ne.begin()[1]) {
+            return NULL;
+        }
+        ggml_tensor m = *a;
+        m.ne[1] = a->ne[1] + b->ne[1]; m.nb[2] = m.nb[1] * m.ne[1]; m.nb[3] = m.nb[2];
+        ggml_set_name(&m, tn.str().c_str());
+        ggml_backend_buffer_type_t buft = buft_for_tensor(&m);
+        // with mmap a plain CPU buffer is the file itself, where the two are not side by side
+        if (buft == nullptr || (use_mmap && buft == ggml_backend_cpu_buffer_type())) {
+            return NULL;
+        }
+        ggml_tensor * res = ggml_dup_tensor(ctx_for_buft(buft), &m);
+        ggml_set_name(res, ggml_get_name(&m));
+        n_created += 2;
+        return res;
+    }
     const struct ggml_tensor * cur = check_tensor_dims(tn.str(), ne, !(flags & TENSOR_NOT_REQUIRED), flags & TENSOR_ALLOW_RESHAPE);
     if (cur == NULL) {
         return NULL;
@@ -1915,7 +1935,34 @@ bool llama_model_loader::load_all_data(
     for (struct ggml_tensor * cur : tensors) {
         const auto * weight = get_weight(ggml_get_name(cur));
         if (weight == nullptr) {
-            // this can happen with split experts models
+            if (const auto mg = merges.find(ggml_get_name(cur)); mg != merges.end()) {
+                std::vector<uint8_t> both(ggml_nbytes(cur));
+                size_t at = 0;
+                for (const std::string & name : { mg->second.first, mg->second.second }) {
+                    const auto & w = require_weight(name.c_str());
+                    const size_t n = ggml_nbytes(w.tensor);
+                    GGML_ASSERT(at + n <= both.size());
+                    if (use_mmap) {
+                        memcpy(both.data() + at, (const uint8_t *) mappings.at(w.idx)->addr() + w.offs, n);
+                    } else {
+                        const auto & file = files.at(w.idx);
+                        const size_t align = file->read_alignment(), o0 = w.offs & ~(align - 1), len = (w.offs - o0 + n + align - 1) & ~(align - 1);
+                        std::vector<uint8_t> tmp(len + align);
+                        uint8_t * d = (uint8_t *) GGML_PAD((uintptr_t) tmp.data(), align);
+                        file->seek(o0, SEEK_SET);
+                        file->read_raw_unsafe(d, len);
+                        memcpy(both.data() + at, d + (w.offs - o0), n);
+                    }
+                    at += n;
+                }
+                GGML_ASSERT(at == both.size());
+                if (check_tensors && !ggml_validate_row_data(cur->type, both.data(), at)) {
+                    throw std::runtime_error(format("tensor '%s' has invalid data", ggml_get_name(cur)));
+                }
+                ggml_backend_tensor_set(cur, both.data(), 0, at);
+                size_done += at;
+            }
+            // else: this can happen with split experts models
             continue;
         }
 

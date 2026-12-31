@@ -54,6 +54,8 @@ static bool fa_enabled() {
     return v;
 }
 
+// GGML_SDOT_FA_ODDG=0: head counts that do not divide 32 go to the stock kernel (p119: 255 ms for 508 tokens and layer behind 512, 0.03 TOPS)
+static bool fa_oddg_on() { static const bool v = !(getenv("GGML_SDOT_FA_ODDG") && atoi(getenv("GGML_SDOT_FA_ODDG")) == 0); return v; }
 static bool fa_psparse(const fa_cfg & c, const ggml_tensor * dst);
 static bool fa_get_cfg(const ggml_tensor * dst, fa_cfg & c) {
     const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * mask = dst->src[3];
@@ -74,7 +76,7 @@ static bool fa_get_cfg(const ggml_tensor * dst, fa_cfg & c) {
     if (v->ne[1] != c.Nkv || v->ne[2] != c.Hkv || c.Hkv < 1 || c.H % c.Hkv) return false;
     if (q->nb[0] != 4 || k->nb[0] != 2 || v->nb[0] != 2) return false;
     c.G = c.H / c.Hkv;
-    if (c.G > RQ || RQ % c.G) return false;
+    if (c.G > RQ || (RQ % c.G && !(fa_oddg_on() && c.G >= 2))) return false;   // 12 query heads on a key head (Qwen3.8-Flash-Next: 24 on 2): two queries, 24 of the 32 lanes
     c.QB = RQ / c.G;
     if (c.DV % 64 || c.DK < 16 || c.DK > 512 || c.DV > 512) return false;
     // decode and short verification passes (N < 16) too, with the KV range split over threads (GGML_SDOT_FA_SMALL=0: stock path)

@@ -2893,9 +2893,16 @@ prU)
     case $l in trace) for r in 0 1 2 3; do grep "^$r:" $Q/server.log | grep -iE "trace|a pass|faults" | awk 'NR % 6 == 0' | tail -n 12 | cut -c1-260; done ;;
       *) for r in 0 1 2 3; do grep "^$r:" $Q/server.log | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{k = n > 1 ? n - 1 : n; c=split(b[k],L,"\n"); for(j=1;j<=c && j<=42;j++) if(L[j]!="") print substr(L[j],1,210)}'; done ;; esac
   done; rm -rf $Q ;;
+prW)
+  # Attention with 12 query heads on a key head (Qwen3.8-Flash-Next) in the fast kernel against the double-precision reference, dense, sparse and by user, then its time against the stock kernel     ~15 min
+  export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores GGML_SDOT_Q4=1
+  for r in "" 1; do for sp in 0 1 2; do for x in 256,24,2,1,70 256,24,2,1,2000 256,24,2,2,300 256,24,2,5,1100 256,24,2,8,20000 256,24,2,16,300 256,24,2,37,700 256,24,2,512,512 256,24,2,511,4000 256,24,2,100,17000; do
+    env ${r:+FA_ROWS=1} FA_SPARSE=$sp FA_BENCH_SHAPE=$x,48 FA_BENCH_REPS=2 timeout -s KILL 200 $B/test-fa 2>&1 | grep -E "rel_rms|FAIL|ASSERT" | sed "s/^/   rows=${r:-0} mask=$sp /" | cut -c1-190; done; done; done
+  for o in 0 1; do for x in 256,24,2,1,8192 256,24,2,512,4096 256,24,2,512,32768; do echo "   == GGML_SDOT_FA_ODDG=$o $x"; env FA_ROWS=1 FA_SPARSE=2 FA_NO_CHECK=1 GGML_SDOT_FA_ODDG=$o FA_BENCH_SHAPE=$x,48 FA_BENCH_REPS=5 timeout -s KILL 200 $B/test-fa 2>&1 | tail -n 2 | cut -c1-190; done; done ;;
 prF)
   # Qwen3.8-Flash-Next (NVFP4) on 4 nodes through the launcher: without drafts, then with its MTP head for the only user; two answers to read                                          ~35 min
-  for v in "no drafts|1|PIPE_X=1" "MTP, only user||PIPE_SPEC_W=1"; do IFS='|' read l nd e <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-f; rm -rf $Q; echo "== $l"
+  for v in "no drafts|1|PIPE_X=1" "MTP, only user||PIPE_SPEC_W=1 PROD_CTX=249088 PROD_CUTS=13,26,40"; do IFS='|' read l nd e <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-f; rm -rf $Q; echo "== $l"
+    for x in $e; do case $x in PROD_*) export "$x"; e=${e/$x/} ;; esac; done   # (the MTP head did not fit on the last node beside 12 layers, p118)
     SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_DEPTH=32768,120000 PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh flashnext-4 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900
     grep -hE "DRAFTER|rror|unsupported|unknown" $Q/server.log | tail -n 6 | cut -c1-260; done; rm -rf $Q ;;
 prG|prH)

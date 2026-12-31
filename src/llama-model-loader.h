@@ -126,6 +126,11 @@ struct llama_model_loader {
         std::set<std::string>                  tensors;
     } lazy;
 
+    // two matrices of the file that are read into one tensor, the rows of the second after those of the first (Qwen3.8-Flash-Next's file keeps
+    // the pairs apart that Qwen4's converter merges, and the fused CPU nodes want them together): merged name -> the two names.
+    // Used by create_tensor() where the merged tensor is not in the file and the tensor gets a buffer of its own. LLAMA_MERGE_LOAD=0: off
+    std::map<std::string, std::pair<std::string, std::string>> merges;
+
     llama_files files;
     llama_ftype ftype;
     llama_fver  fver;
