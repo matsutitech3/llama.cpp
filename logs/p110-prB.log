@@ -1,0 +1,89 @@
+== node fx14.cloud.r-ccs.riken.jp part prB commit cc1408240 a64fx/serve: signals reach the servers, test parts prA prB prD prO / g
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx14-root xfs, free 331G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_21:38:37 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_15:29:01 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1517339 s ago)
+== stage: untimed load took 45 s
+== qwen4-4-solo
+11:08:20 qwen4-4-solo on 4 node(s): fx14,fx15,fx16,fx17
+11:08:37 ready after 17 s, GB left 14.6 15.1 15.1 16.1
+   code    1 at once: 115.8 tok/s each (8.6 ms a token), slowest 115.8
+   code    2 at once: 81.0 tok/s each (12.3 ms a token), slowest 80.4
+   WIN qwen4-4-solo           code  depth   8192:   8179 tokens read at 1743.7 tok/s, first token after     4.7 s | decode  97.39 tok/s
+   WIN qwen4-4-solo           prose depth   8460:    272 tokens read at  485.1 tok/s, first token after     0.6 s | decode  98.92 tok/s
+   WIN qwen4-4-solo           code  depth  32768:  24312 tokens read at 1746.2 tok/s, first token after    13.9 s | decode  99.22 tok/s
+   WIN qwen4-4-solo           prose depth  33036:    272 tokens read at  496.8 tok/s, first token after     0.5 s | decode  97.12 tok/s
+   errors in the server's log: 1
+2026-12-31 11:09:15 stopped
+== qwen4-4
+11:09:16 qwen4-4 on 4 node(s): fx14,fx15,fx16,fx17
+11:09:31 ready after 16 s, GB left 9.8 9.8 11.9 13.0
+   code    1 at once: 84.9 tok/s each (11.8 ms a token), slowest 84.9
+   code    2 at once: 81.8 tok/s each (12.2 ms a token), slowest 81.3
+   code    4 at once: 65.2 tok/s each (15.3 ms a token), slowest 64.1
+   code    8 at once: 41.9 tok/s each (23.9 ms a token), slowest 41.4
+   WIN qwen4-4                code  depth   8192:   8179 tokens read at 1720.1 tok/s, first token after     4.8 s | decode  80.93 tok/s
+   WIN qwen4-4                prose depth   8460:     69 tokens read at  211.0 tok/s, first token after     0.3 s | decode  80.78 tok/s
+   WIN qwen4-4                code  depth  32768:  24109 tokens read at 1751.9 tok/s, first token after    13.8 s | decode  77.99 tok/s
+   WIN qwen4-4                prose depth  33036:     69 tokens read at  315.9 tok/s, first token after     0.2 s | decode  77.84 tok/s
+   errors in the server's log: 1
+2026-12-31 11:10:26 stopped
+== muse-4
+11:10:39 muse-4 on 4 node(s): fx14,fx15,fx16,fx17
+11:11:00 ready after 34 s, GB left 10.7 10.9 11.3 11.6
+   code    1 at once: 62.6 tok/s each (16.0 ms a token), slowest 62.6
+   code    2 at once: 46.4 tok/s each (21.5 ms a token), slowest 46.4
+   code    4 at once: 29.8 tok/s each (33.6 ms a token), slowest 29.8
+   WIN muse-4                 code  depth   8192:   8192 tokens read at  413.3 tok/s, first token after    19.8 s | decode  59.99 tok/s
+   WIN muse-4                 prose depth   8587:    196 tokens read at  322.0 tok/s, first token after     0.6 s | decode  59.78 tok/s
+   WIN muse-4                 code  depth  32768:  23982 tokens read at  309.0 tok/s, first token after    77.6 s | decode  58.57 tok/s
+   WIN muse-4                 prose depth  33163:    196 tokens read at  222.2 tok/s, first token after     0.9 s | decode  58.53 tok/s
+   errors in the server's log: 2
+2026-12-31 11:13:21 stopped
+== muse-2
+11:13:35 muse-2 on 2 node(s): fx14,fx15
+11:13:57 ready after 36 s, GB left 11.3 12.2
+   code    1 at once: 44.3 tok/s each (22.6 ms a token), slowest 44.3
+   code    2 at once: 33.1 tok/s each (30.2 ms a token), slowest 33.1
+   WIN muse-2                 code  depth   8192:   8192 tokens read at  382.6 tok/s, first token after    21.4 s | decode  42.61 tok/s
+   WIN muse-2                 prose depth   8587:    196 tokens read at  297.3 tok/s, first token after     0.7 s | decode  42.57 tok/s
+   WIN muse-2                 code  depth  32768:  23982 tokens read at  256.6 tok/s, first token after    93.5 s | decode  42.07 tok/s
+   WIN muse-2                 prose depth  33163:    196 tokens read at  189.5 tok/s, first token after     1.0 s | decode  42.13 tok/s
+   errors in the server's log: 2
+2026-12-31 11:16:34 stopped
+== inkling-4
+11:16:49 inkling-4 on 4 node(s): fx14,fx15,fx16,fx17
+11:17:04 ready after 30 s, GB left 13.3 13.4 13.6 15.0
+   code    1 at once: 51.1 tok/s each (19.6 ms a token), slowest 51.1
+   code    2 at once: 37.6 tok/s each (26.6 ms a token), slowest 37.6
+   WIN inkling-4              code  depth   8192:   8180 tokens read at  546.6 tok/s, first token after    15.0 s | decode  47.83 tok/s
+   WIN inkling-4              prose depth   8451:     60 tokens read at  163.1 tok/s, first token after     0.4 s | decode  47.77 tok/s
+   WIN inkling-4              code  depth  32768:  24118 tokens read at  472.3 tok/s, first token after    51.1 s | decode  47.79 tok/s
+   WIN inkling-4              prose depth  33027:     60 tokens read at  121.8 tok/s, first token after     0.5 s | decode  47.71 tok/s
+   errors in the server's log: 2
+2026-12-31 11:18:47 stopped
+== mistral-4
+11:18:48 mistral-4 on 4 node(s): fx14,fx15,fx16,fx17
+11:19:31 ready after 44 s, GB left 1.1 3.9 4.8 6.1
+   code    1 at once: 48.9 tok/s each (20.5 ms a token), slowest 48.9
+   code    2 at once: 28.5 tok/s each (35.1 ms a token), slowest 28.5
+   code    4 at once: 15.3 tok/s each (65.5 ms a token), slowest 15.3
+   WIN mistral-4              code  depth   8192:   8192 tokens read at  787.4 tok/s, first token after    10.4 s | decode  47.37 tok/s
+   WIN mistral-4              prose depth   8450:    262 tokens read at  295.2 tok/s, first token after     0.9 s | decode  48.60 tok/s
+   WIN mistral-4              code  depth  32768:  24322 tokens read at  972.2 tok/s, first token after    25.0 s | decode  46.64 tok/s
+   WIN mistral-4              prose depth  33026:    262 tokens read at  300.5 tok/s, first token after     0.9 s | decode  46.43 tok/s
+   errors in the server's log: 1
+2026-12-31 11:21:12 stopped
+== mistral-3
+11:21:12 mistral-3 on 3 node(s): fx14,fx15,fx16
+11:21:54 ready after 42 s, GB left 0.9 1.5 8.6
+   code    1 at once: 46.9 tok/s each (21.3 ms a token), slowest 46.9
+   code    2 at once: 28.4 tok/s each (35.3 ms a token), slowest 28.2
+   WIN mistral-3              code  depth   8192:   8192 tokens read at  665.3 tok/s, first token after    12.3 s | decode  43.85 tok/s
+   WIN mistral-3              prose depth   8450:    262 tokens read at  301.3 tok/s, first token after     0.9 s | decode  43.47 tok/s
+   WIN mistral-3              code  depth  32768:  24322 tokens read at  712.5 tok/s, first token after    34.1 s | decode  41.04 tok/s
+   WIN mistral-3              prose depth  33026:    262 tokens read at  290.8 tok/s, first token after     0.9 s | decode  38.80 tok/s
+   errors in the server's log: 1
+2026-12-31 11:23:26 stopped
+== done
