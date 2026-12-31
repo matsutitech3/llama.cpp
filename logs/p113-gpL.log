@@ -1,0 +1,19 @@
+== node ai-l40s-01.cloud.r-ccs.riken.jp part gpL commit 5b7aa95bb Launcher test for mistral-4-gpu (prL, gpL)
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+   state-send: built, verbs headers: -DPIPE_RDMA
+== mistral-4-gpu
+12:53:44 the card is ready, MiB in use: 30943 MiB 28481 MiB
+   mistral-4-gpu long prompt              first token    2.05 s, D read     1 tokens, decode   44.5 tok/s, answer b0ab04df
+   mistral-4-gpu second turn              first token    0.73 s, D read   209 tokens, decode   56.0 tok/s, answer 77834768
+   mistral-4-gpu short prompt             first token    0.54 s, D read    52 tokens, decode   48.4 tok/s, answer a6631268
+   mistral-4-gpu long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   mistral-4-gpu the other user meanwhile: 49.0 tok/s, longest pause 0.06 s
+   mistral-4-gpu long prompt              first token    6.86 s, D read     1 tokens, decode   42.8 tok/s, answer 3d9e7520
+   mistral-4-gpu second turn              first token    1.27 s, D read   209 tokens, decode   50.2 tok/s, answer 336f021a
+   mistral-4-gpu short prompt             first token    0.53 s, D read    52 tokens, decode   53.7 tok/s, answer 08723835
+   mistral-4-gpu long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   mistral-4-gpu the other user meanwhile: 45.4 tok/s, longest pause 0.68 s
+   code    1 at once: 49.6 tok/s each (20.2 ms a token), slowest 49.6, longest pause 0.04 s
+   code    2 at once: 39.0 tok/s each (25.6 ms a token), slowest 39.0, longest pause 0.05 s
+2026-12-31 13:13:05 stopped
+== done

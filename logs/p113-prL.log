@@ -1,0 +1,14 @@
+== node fx19.cloud.r-ccs.riken.jp part prL commit 5b7aa95bb Launcher test for mistral-4-gpu (prL, gpL)
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx19-root xfs, free 393G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-18_23:36:01 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-19_01:18:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-30032ee6-770a8b080-6b255cb8-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1085299 s ago)
+== stage: untimed load took 44 s
+== mistral-4-gpu
+13:05:04 waiting for the GPU side
+13:05:04 mistral-4-gpu on 4 node(s): fx19,fx24,fx25,fx27
+13:05:59 ready after 55 s, GB left 4.2 6.4 7.5 8.7
+   errors in the server's log: 1
+2026-12-31 13:13:04 stopped
+== done
