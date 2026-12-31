@@ -1,13 +1,16 @@
-time    2026-12-31 15:19:24
+time    2026-12-31 15:25:37
 host    login2
-head    03fa41e
+head    50141e1
 pipe    89dc3be
 home    138T 33% free, used; quota 954.8G of 1T
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
-    568089     fx700           aux-verify PD       0:00  2026-12-31T19:55:00 (Priority)
-    568087     fx700           aux-verify PD       0:00  2026-12-31T19:17:00 (Priority)
-    568086     fx700           aux-verify PD       0:00  2026-12-31T18:40:00 (Priority)
+    568212 ai-h100l-             oz25-x39  R       4:42  2026-12-31T15:20:55 ai-h100l-01
+    568089     fx700           aux-verify PD       0:00  2026-12-31T19:47:00 (Priority)
+    568214     fx700           sync-build PD       0:00  2026-12-31T19:47:00 (Priority)
+    568087     fx700           aux-verify PD       0:00  2026-12-31T18:40:03 (Priority)
+    568086     fx700           aux-verify PD       0:00  2026-12-31T18:32:36 (Priority)
+    568215     fx700          sync-verify PD       0:00                  N/A (Dependency)
 booked job 551660
 booked job 551811
 booked job 551914
