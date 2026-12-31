@@ -1,0 +1,112 @@
+== node fx15.cloud.r-ccs.riken.jp part muQ commit 0536780c1 muQ: Qwen4 pipeline with MTP and DFlash drafts, one and several users
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx15-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_23:59:39 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1504502 s ago)
+== stage: untimed load took 44 s
+   hosts fx15,fx16,fx17,fx18, first layers of the later nodes 10,21,32
+   1200983712 /home/users/satoshi.matsuoka/models/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf
+   431124544 /home/users/satoshi.matsuoka/models/drafters/unsloth-dflash-Qwen4-35B-A3B-Q8_0.gguf
+   none                     C code          87.68 tok/s, no drafts
+   none                     Python code     87.98 tok/s, no drafts
+   none                     Python, t=0.7   88.64 tok/s, no drafts
+   none                     edit            83.51 tok/s, no drafts
+   none                     code + text     87.58 tok/s, no drafts
+   none                     Fortran code    87.86 tok/s, no drafts
+   none                     shell script    87.81 tok/s, no drafts
+   none                     refactor        88.37 tok/s, no drafts
+   none                     bug hunt        87.38 tok/s, no drafts
+   none                     prose           87.28 tok/s, no drafts
+   none                     all code        87.31 tok/s
+   LEN none          code  prompt   8202 tokens  1791.6 tok/s, first token after    4.58 s | decode  256 tokens  81.08 tok/s
+   LEN none          code  prompt  32779 tokens  1932.1 tok/s, first token after   16.97 s | decode  256 tokens  77.31 tok/s
+   LEN none          edit  prompt   8203 tokens  1811.4 tok/s, first token after    4.53 s | decode  256 tokens  81.38 tok/s
+   LEN none          edit  prompt  32779 tokens  1982.4 tok/s, first token after   16.53 s | decode  256 tokens  78.36 tok/s
+   LEN none          prose prompt   8202 tokens  1790.1 tok/s, first token after    4.58 s | decode  256 tokens  80.80 tok/s
+   LEN none          prose prompt  32779 tokens  1996.3 tok/s, first token after   16.42 s | decode  256 tokens  77.73 tok/s
+   answers at once, none:
+   chat    1 at once: 80.2 tok/s each (12.5 ms a token), slowest 80.2
+   chat    2 at once: 82.1 tok/s each (12.2 ms a token), slowest 82.0
+   chat    4 at once: 65.7 tok/s each (15.2 ms a token), slowest 63.3
+   MTP, 1 ahead             C code         126.40 tok/s, no drafts
+   MTP, 1 ahead             Python code    138.35 tok/s, no drafts
+   MTP, 1 ahead             Python, t=0.7  131.32 tok/s, no drafts
+   MTP, 1 ahead             edit           127.05 tok/s, no drafts
+   MTP, 1 ahead             code + text    131.50 tok/s, no drafts
+   MTP, 1 ahead             Fortran code   127.84 tok/s, no drafts
+   MTP, 1 ahead             shell script   130.77 tok/s, no drafts
+   MTP, 1 ahead             refactor       134.04 tok/s, no drafts
+   MTP, 1 ahead             bug hunt       130.86 tok/s, no drafts
+   MTP, 1 ahead             prose          123.98 tok/s, no drafts
+   MTP, 1 ahead             all code       130.52 tok/s
+   LEN MTP, 1 ahead  code  prompt   8202 tokens  1753.1 tok/s, first token after    4.68 s | decode  256 tokens 117.91 tok/s
+   LEN MTP, 1 ahead  code  prompt  32779 tokens  1907.6 tok/s, first token after   17.18 s | decode  256 tokens 109.94 tok/s
+   LEN MTP, 1 ahead  edit  prompt   8203 tokens  1769.4 tok/s, first token after    4.64 s | decode  256 tokens 126.28 tok/s
+   LEN MTP, 1 ahead  edit  prompt  32779 tokens  1963.3 tok/s, first token after   16.70 s | decode  256 tokens 125.30 tok/s
+   LEN MTP, 1 ahead  prose prompt   8202 tokens  1766.3 tok/s, first token after    4.64 s | decode  256 tokens 110.17 tok/s
+   LEN MTP, 1 ahead  prose prompt  32779 tokens  1975.3 tok/s, first token after   16.59 s | decode  256 tokens 104.34 tok/s
+   answers at once, MTP, 1 ahead:
+   chat    1 at once: 111.9 tok/s each (8.9 ms a token), slowest 111.9
+   chat    2 at once: 74.3 tok/s each (13.5 ms a token), slowest 74.3
+   chat    4 at once: 44.1 tok/s each (22.7 ms a token), slowest 42.7
+   MTP, 2 ahead             C code         122.83 tok/s, no drafts
+   MTP, 2 ahead             Python code    135.68 tok/s, no drafts
+   MTP, 2 ahead             Python, t=0.7  128.49 tok/s, no drafts
+   MTP, 2 ahead             edit           120.44 tok/s, no drafts
+   MTP, 2 ahead             code + text    123.03 tok/s, no drafts
+   MTP, 2 ahead             Fortran code   118.11 tok/s, no drafts
+   MTP, 2 ahead             shell script   120.48 tok/s, no drafts
+   MTP, 2 ahead             refactor       125.95 tok/s, no drafts
+   MTP, 2 ahead             bug hunt       126.90 tok/s, no drafts
+   MTP, 2 ahead             prose          113.98 tok/s, no drafts
+   MTP, 2 ahead             all code       124.32 tok/s
+   MTP, 3 ahead             C code         106.73 tok/s, no drafts
+   MTP, 3 ahead             Python code    117.28 tok/s, no drafts
+   MTP, 3 ahead             Python, t=0.7  112.57 tok/s, no drafts
+   MTP, 3 ahead             edit           105.41 tok/s, no drafts
+   MTP, 3 ahead             code + text    104.04 tok/s, no drafts
+   MTP, 3 ahead             Fortran code    97.76 tok/s, no drafts
+   MTP, 3 ahead             shell script   103.10 tok/s, no drafts
+   MTP, 3 ahead             refactor       105.29 tok/s, no drafts
+   MTP, 3 ahead             bug hunt       107.19 tok/s, no drafts
+   MTP, 3 ahead             prose           92.88 tok/s, no drafts
+   MTP, 3 ahead             all code       106.44 tok/s
+   LEN MTP, 3 ahead  code  prompt   8202 tokens  1761.0 tok/s, first token after    4.66 s | decode  256 tokens  93.70 tok/s
+   LEN MTP, 3 ahead  code  prompt  32779 tokens  1929.9 tok/s, first token after   16.98 s | decode  256 tokens  84.58 tok/s
+   LEN MTP, 3 ahead  edit  prompt   8203 tokens  1787.5 tok/s, first token after    4.59 s | decode  256 tokens  96.67 tok/s
+   LEN MTP, 3 ahead  edit  prompt  32779 tokens  1978.6 tok/s, first token after   16.57 s | decode  256 tokens 103.75 tok/s
+   LEN MTP, 3 ahead  prose prompt   8202 tokens  1746.6 tok/s, first token after    4.70 s | decode  256 tokens  76.55 tok/s
+   LEN MTP, 3 ahead  prose prompt  32779 tokens  1988.8 tok/s, first token after   16.48 s | decode  256 tokens  75.07 tok/s
+Traceback (most recent call last):
+  File "a64fx/tools/draft-chat.py", line 33, in <module>
+    m, t, _ = ask([{ "role": "user", "content": q }], temp=temp); n = t.get("predicted_n", 0); s = t.get("predicted_per_second", 1e-9)
+  File "a64fx/tools/draft-chat.py", line 13, in ask
+    t0 = time.time(); r = json.load(op.open(urllib.request.Request(url + "/v1/chat/completions", json.dumps(b).encode(), { "Content-Type": "application/json" }), timeout=900))
+  File "/usr/lib64/python3.6/urllib/request.py", line 532, in open
+    response = meth(req, response)
+  File "/usr/lib64/python3.6/urllib/request.py", line 642, in http_response
+    'http', request, response, code, msg, hdrs)
+  File "/usr/lib64/python3.6/urllib/request.py", line 570, in error
+    return self._call_chain(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 650, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 503: Service Unavailable
+Traceback (most recent call last):
+  File "a64fx/tools/length-chat.py", line 24, in <module>
+    r = post("/v1/chat/completions", { "messages": [{ "role": "user", "content": ctx + q }], "temperature": 0.0, "max_tokens": n, "cache_prompt": False, "chat_template_kwargs": kw })
+  File "a64fx/tools/length-chat.py", line 7, in post
+    def post(path, b): return json.load(op.open(urllib.request.Request(url + path, json.dumps(b).encode(), { "Content-Type": "application/json" }), timeout=1800))
+  File "/usr/lib64/python3.6/urllib/request.py", line 532, in open
+    response = meth(req, response)
+  File "/usr/lib64/python3.6/urllib/request.py", line 642, in http_response
+    'http', request, response, code, msg, hdrs)
+  File "/usr/lib64/python3.6/urllib/request.py", line 570, in error
+    return self._call_chain(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 650, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 503: Service Unavailable
+== done
