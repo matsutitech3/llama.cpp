@@ -1,0 +1,19 @@
+== node fx04.cloud.r-ccs.riken.jp part rmA commit cf959004c qnA, qnB: more accurate Qwen4 files, size and speed; rmA: three unused
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 318G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_13:31:47 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-31_11:44:15 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1558116 s ago)
+== stage: untimed load took 44 s
+Qwen4-35B-A3B-Q4_K_M.gguf: deleted, 36078192000 bytes
+Qwen4-35B-A3B-IQ4_NL.gguf: deleted, 32220446848 bytes
+inkling2-mini/Inkling-2-Mini-IQ4_NL.gguf: deleted, 17627940768 bytes
+   112810987968 models/Qwen4-35B-A3B-BF16.gguf
+   35444288992 models/Qwen4-35B-A3B-Q4_G64-in-Q4_1.gguf
+   31954874496 models/Qwen4-35B-A3B-Q4_G64.gguf
+   59993231488 models/Qwen4-35B-A3B-Q8_0.gguf
+   17627963488 models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf
+   503889952 models/inkling2-mini/dspark-Inkling-2-Mini-Q8_0.gguf
+   quota: 954.8G of 1T
+== done
