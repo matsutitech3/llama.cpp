@@ -740,3 +740,4 @@ A cache of 249088 tokens does not start (memory); 131072 leaves 0.8 - 6 GB a nod
 Behind 120k tokens 52 - 55 tok/s; reading 813 tok/s there, 1,008 behind 8k - 33k. Loading takes 7 - 8 minutes.
 ### a024 (12-31): Mistral, several users, 4 nodes
 tok/s each at 1 / 2 / 4: before 39 / 29 / 15, own cells only 42 / 33 / 32, without the MTP head 42 / 38 / 32. One sparse layer in a cache of 4 windows: 2.83 -> 0.28 ms.
+p112 (12-31), Qwen4 pipeline, 4 nodes, code, 1 / 2 / 3 / 4 / 8 answers: none 86 / 85 / 83 / 67 / 44, MTP loaded and drafting for the only user 116 / 84 / 83 / 66 / 44: the loaded head costs nothing any more. Drafts for 2 or 3 at once: 78, 64: lose. MTP is now part of qwen4-4.
