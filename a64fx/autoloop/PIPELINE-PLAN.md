@@ -741,3 +741,7 @@ Behind 120k tokens 52 - 55 tok/s; reading 813 tok/s there, 1,008 behind 8k - 33k
 ### a024 (12-31): Mistral, several users, 4 nodes
 tok/s each at 1 / 2 / 4: before 39 / 29 / 15, own cells only 42 / 33 / 32, without the MTP head 42 / 38 / 32. One sparse layer in a cache of 4 windows: 2.83 -> 0.28 ms.
 p112 (12-31), Qwen4 pipeline, 4 nodes, code, 1 / 2 / 3 / 4 / 8 answers: none 86 / 85 / 83 / 67 / 44, MTP loaded and drafting for the only user 116 / 84 / 83 / 66 / 44: the loaded head costs nothing any more. Drafts for 2 or 3 at once: 78, 64: lose. MTP is now part of qwen4-4.
+### a025, a026 (12-31): accuracy of the Qwen4 files against Q8_0 with today's kernels
+Mean KL divergence, most likely token the same: Q4_G64 (production) 0.349, 79.7 % over 8 x 512 tokens, 0.282, 80.7 % over 2 x 4096; Q4_K_M 0.355, 81.2 % and 0.248, 83.3 %. On 12-20 (q022): Q4_G64 0.368, 79.7 %; Q4_K_M 0.386, 80.7 %. The kernels lost nothing since.
+But every 4-bit file is far from Q8_0 (perplexity +21 % on 12-20). a027: which tensors do it. The Q8_0 file stays until that is known.
+### p113: mistral-4-gpu, launcher: 50 tok/s for one answer, 39 each for two; first token 2.1 s for the 3,000-word prompt, 6.9 s for 24,000 words.
