@@ -1,8 +1,8 @@
-time    2026-12-31 12:30:46
+time    2026-12-31 12:36:52
 host    login2
-head    5aaffdb
+head    374ebba
 pipe    7a7afaa
-home    138T 33% free, used; quota 855.6G of 1T
+home    138T 33% free, used; quota 858.9G of 1T
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
 booked job 551660
