@@ -1,0 +1,29 @@
+== node fx19.cloud.r-ccs.riken.jp part qmB commit cf959004c qnA, qnB: more accurate Qwen4 files, size and speed; rmA: three unused
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx19-root xfs, free 393G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-18_23:36:01 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-19_01:18:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-30032ee6-770a8b080-6b255cb8-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1090635 s ago)
+== stage: untimed load took 45 s
+== attention and DeltaNet from Q8_0
+320 of 912 tensors changed, 0.77 -> 1.43 GB; file 32.61 GB
+Mean PPL(Q)                   :   6.872783 ±   0.473864
+Mean PPL(base)                :   5.644411 ±   0.352208
+Mean    KLD:   0.342216 ±   0.014224
+Median  KLD:   0.061801
+Same top p: 80.882 ± 0.871 %
+== hyper-connections from Q8_0
+252 of 912 tensors changed, 0.20 -> 0.38 GB; file 32.13 GB
+Mean PPL(Q)                   :   5.623594 ±   0.348057
+Mean PPL(base)                :   5.644411 ±   0.352208
+Mean    KLD:   0.172914 ±   0.008957
+Median  KLD:   0.035720
+Same top p: 85.735 ± 0.774 %
+== shared experts, gates, n-gram layer from Q8_0
+211 of 912 tensors changed, 0.17 -> 0.25 GB; file 32.03 GB
+Mean PPL(Q)                   :   7.030442 ±   0.489263
+Mean PPL(base)                :   5.644411 ±   0.352208
+Mean    KLD:   0.406966 ±   0.016416
+Median  KLD:   0.078300
+Same top p: 79.118 ± 0.900 %
+== done
