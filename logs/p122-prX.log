@@ -1,0 +1,92 @@
+== node fx23.cloud.r-ccs.riken.jp part prX commit 42b90622f sdot: the one-node expert step takes NVFP4 experts with a factor per e
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx23-root xfs, free 331G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_23:54:51 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_19:27:35 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1585959 s ago)
+== stage: untimed load took 60 s
+== FFNHALF_NV=1 FFNHALF_BENCH=1000
+ffn half E=2560 hc=4 n_lo=128 experts=64 used=10 F=640 Fs=640 gate/up separate nth=1: rel_rms 2.91e-08 OK
+ffn half T=2 tokens nth=1 vs the one-token node per token (batched): worst block-output rel_rms 0.00e+00 OK (bit-exact)
+ffn half T=3 tokens nth=1 vs the one-token node per token (batched): worst block-output rel_rms 5.34e-08 OK
+ffn half T=4 tokens nth=1 vs the one-token node per token (batched): worst block-output rel_rms 7.34e-08 OK
+ffn half E=2560 hc=4 n_lo=128 experts=64 used=10 F=640 Fs=640 gate/up separate nth=12: rel_rms 3.72e-08 OK
+ffn half T=2 tokens nth=12 vs the one-token node per token (batched): worst block-output rel_rms 7.83e-08 OK
+ffn half T=3 tokens nth=12 vs the one-token node per token (batched): worst block-output rel_rms 1.05e-07 OK
+ffn half T=4 tokens nth=12 vs the one-token node per token (batched): worst block-output rel_rms 7.76e-08 OK
+ffn half E=2560 hc=4 n_lo=128 experts=64 used=10 F=640 Fs=640 gate/up separate nth=48: rel_rms 2.78e-08 OK
+ffn half T=2 tokens nth=48 vs the one-token node per token (batched): worst block-output rel_rms 0.00e+00 OK (bit-exact)
+ffn half T=3 tokens nth=48 vs the one-token node per token (batched): worst block-output rel_rms 1.19e-07 OK
+ffn half T=4 tokens nth=48 vs the one-token node per token (batched): worst block-output rel_rms 8.69e-08 OK
+FFNHALF_BENCH nth=48: three nodes 281.4 us, one node 162.5 us per call (one graph launch each, a new input every call: weights from HBM)
+ALL OK
+== FFNHALF_NV=2
+ffn half E=2560 hc=4 n_lo=128 experts=64 used=10 F=640 Fs=640 gate/up separate nth=1: rel_rms 4.60e-08 OK
+ffn half T=2 tokens nth=1 vs the one-token node per token (batched): worst block-output rel_rms 0.00e+00 OK (bit-exact)
+ffn half T=3 tokens nth=1 vs the one-token node per token (batched): worst block-output rel_rms 5.68e-08 OK
+ffn half T=4 tokens nth=1 vs the one-token node per token (batched): worst block-output rel_rms 8.15e-08 OK
+ffn half E=2560 hc=4 n_lo=128 experts=64 used=10 F=640 Fs=640 gate/up separate nth=12: rel_rms 3.60e-08 OK
+ffn half T=2 tokens nth=12 vs the one-token node per token (batched): worst block-output rel_rms 8.49e-08 OK
+ffn half T=3 tokens nth=12 vs the one-token node per token (batched): worst block-output rel_rms 8.99e-08 OK
+ffn half T=4 tokens nth=12 vs the one-token node per token (batched): worst block-output rel_rms 7.59e-08 OK
+ffn half E=2560 hc=4 n_lo=128 experts=64 used=10 F=640 Fs=640 gate/up separate nth=48: rel_rms 3.24e-08 OK
+ffn half T=2 tokens nth=48 vs the one-token node per token (batched): worst block-output rel_rms 0.00e+00 OK (bit-exact)
+ffn half T=3 tokens nth=48 vs the one-token node per token (batched): worst block-output rel_rms 1.13e-07 OK
+ffn half T=4 tokens nth=48 vs the one-token node per token (batched): worst block-output rel_rms 8.69e-08 OK
+ALL OK
+== FFNHALF_NV=1 FFNHALF_BENCH=1000 GGML_MOE_PROF=1
+ffn half E=2560 hc=4 n_lo=128 experts=64 used=10 F=640 Fs=640 gate/up separate nth=1: rel_rms 2.91e-08 OK
+ffn half T=2 tokens nth=1 vs the one-token node per token (batched): worst block-output rel_rms 0.00e+00 OK (bit-exact)
+ffn half T=3 tokens nth=1 vs the one-token node per token (batched): worst block-output rel_rms 5.34e-08 OK
+ffn half T=4 tokens nth=1 vs the one-token node per token (batched): worst block-output rel_rms 7.34e-08 OK
+ffn half E=2560 hc=4 n_lo=128 experts=64 used=10 F=640 Fs=640 gate/up separate nth=12: rel_rms 3.72e-08 OK
+ffn half T=2 tokens nth=12 vs the one-token node per token (batched): worst block-output rel_rms 7.83e-08 OK
+ffn half T=3 tokens nth=12 vs the one-token node per token (batched): worst block-output rel_rms 1.05e-07 OK
+ffn half T=4 tokens nth=12 vs the one-token node per token (batched): worst block-output rel_rms 7.76e-08 OK
+ffn half E=2560 hc=4 n_lo=128 experts=64 used=10 F=640 Fs=640 gate/up separate nth=48: rel_rms 2.78e-08 OK
+ffn half T=2 tokens nth=48 vs the one-token node per token (batched): worst block-output rel_rms 0.00e+00 OK (bit-exact)
+ffn half T=3 tokens nth=48 vs the one-token node per token (batched): worst block-output rel_rms 1.19e-07 OK
+ffn half T=4 tokens nth=48 vs the one-token node per token (batched): worst block-output rel_rms 8.69e-08 OK
+FFNHALF_BENCH nth=48: three nodes 279.6 us, one node 166.0 us per call (one graph launch each, a new input every call: weights from HBM)
+persistent per-phase time, us per call over 1000 calls (48 threads, 4 groups of 12; timer 100 MHz)
+  phase                            mean      min      max  argmax thread (group)
+  quant x                          2.18     2.10     2.37  47 (3)
+  A2: router rows (of A)           1.31     0.35     6.07  45 (3)
+  A: wait_all                      3.00     1.43     4.65  0 (0)
+  routing (top-k, weights)         2.35     2.08     2.56  35 (2)
+  B: routed gate/up quarter       38.26    34.91    40.50  42 (3)
+  B: down prefetch                10.05     7.32    14.19  47 (3)
+  B: wait_all                      5.97     1.50     8.83  1 (0)
+  C: quant h (8 + shexp)           3.96     3.87     4.10  2 (0)
+  C: down + shexp down            21.63    18.47    27.05  23 (1)
+  C: wait_all (end)                0.08     0.07     0.10  7 (0)
+  hc: per-stream rms               2.44     1.45     2.75  44 (3)
+  hc: down/inject matmul           6.16     5.61     8.36  0 (0)
+  hc: wait_all                     2.82     2.23     3.49  6 (0)
+  hc: reduce + silu                1.63     1.55     1.75  32 (2)
+  hc: up + gated mean              2.99     2.58     3.64  17 (1)
+  A1: shared gate/up (of A)        5.05     0.18     7.50  22 (1)
+  sum of means                   109.88
+  per call (thread 0, 1000 calls): min 85.3  p10 88.7  p50 92.5  p90 94.6  p99 113.6  max 125.2  mean 92.4 us
+  calls over 2x median: 0 (0.0%), their excess over the median is 0.0% of all time
+ALL OK
+== FFNHALF_BENCH=1000
+ffn half E=2048 hc=4 n_lo=256 experts=64 used=8 F=512 Fs=512 gate/up separate nth=1: rel_rms 0.00e+00 OK
+ffn half T=2 tokens nth=1 vs the one-token node per token (batched): worst block-output rel_rms 7.76e-08 OK
+ffn half T=3 tokens nth=1 vs the one-token node per token (batched): worst block-output rel_rms 1.37e-07 OK
+ffn half T=4 tokens nth=1 vs the one-token node per token (batched): worst block-output rel_rms 8.22e-08 OK
+ffn half E=2048 hc=4 n_lo=256 experts=64 used=8 F=512 Fs=512 gate/up separate nth=12: rel_rms 0.00e+00 OK
+ffn half T=2 tokens nth=12 vs the one-token node per token (batched): worst block-output rel_rms 6.76e-08 OK
+ffn half T=3 tokens nth=12 vs the one-token node per token (batched): worst block-output rel_rms 9.00e-08 OK
+ffn half T=4 tokens nth=12 vs the one-token node per token (batched): worst block-output rel_rms 1.18e-07 OK
+ffn half E=2048 hc=4 n_lo=256 experts=64 used=8 F=512 Fs=512 gate/up separate nth=48: rel_rms 0.00e+00 OK
+ffn half T=2 tokens nth=48 vs the one-token node per token (batched): worst block-output rel_rms 6.52e-08 OK
+ffn half T=3 tokens nth=48 vs the one-token node per token (batched): worst block-output rel_rms 1.61e-07 OK
+ffn half T=4 tokens nth=48 vs the one-token node per token (batched): worst block-output rel_rms 1.50e-07 OK
+FFNHALF_BENCH nth=48: three nodes 107.3 us, one node 100.2 us per call (one graph launch each, a new input every call: weights from HBM)
+ffn half E=2048 hc=4 n_lo=256 experts=64 used=8 F=512 Fs=512 gate/up merged nth=48: rel_rms 0.00e+00 OK
+ffn half T=2 tokens nth=48 vs the one-token node per token (batched): worst block-output rel_rms 8.76e-08 OK
+ffn half T=3 tokens nth=48 vs the one-token node per token (batched): worst block-output rel_rms 8.32e-08 OK
+ffn half T=4 tokens nth=48 vs the one-token node per token (batched): worst block-output rel_rms 9.24e-08 OK
+ALL OK
+== done
