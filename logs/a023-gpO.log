@@ -1,0 +1,49 @@
+== node ai-l40s-01.cloud.r-ccs.riken.jp part gpO commit cc1408240 a64fx/serve: signals reach the servers, test parts prA prB prD prO / gpO; dry run of both 
+ERROR: Unable to locate a modulefile for 'system/ai-l40s'
+   state-send: built, verbs headers: -DPIPE_RDMA
+== qwen4-gpu
+11:06:24 the card is ready, MiB in use: 36225 MiB
+   qwen4-gpu long prompt              first token    1.70 s, D read     1 tokens, decode   87.0 tok/s, answer bb33bb1e
+   qwen4-gpu second turn              first token    0.33 s, D read    18 tokens, decode   87.5 tok/s, answer 57dcdc51
+   qwen4-gpu short prompt             first token    0.30 s, D read    62 tokens, decode   91.6 tok/s, answer e2e1afb5
+   qwen4-gpu long prompt, 2 users     first token    1.21 s, D read     1 tokens, decode    0.0 tok/s, answer 05ab88fb
+   qwen4-gpu the other user meanwhile: 91.0 tok/s, longest pause 0.03 s
+   qwen4-gpu long prompt              first token    5.09 s, D read     1 tokens, decode   83.7 tok/s, answer 04bb214f
+   qwen4-gpu second turn              first token    1.29 s, D read    18 tokens, decode   83.8 tok/s, answer 16f8e5b1
+   qwen4-gpu short prompt             first token    0.97 s, D read     4 tokens, decode   91.6 tok/s, answer e2e1afb5
+   qwen4-gpu long prompt, 2 users     first token    3.98 s, D read     1 tokens, decode    0.0 tok/s, answer 05ab88fb
+   qwen4-gpu the other user meanwhile: 90.4 tok/s, longest pause 0.04 s
+   code    1 at once: 92.9 tok/s each (10.8 ms a token), slowest 92.9
+   code    2 at once: 56.4 tok/s each (17.7 ms a token), slowest 53.0
+2026-12-31 11:18:39 stopped
+== muse-4-gpu
+11:19:03 the card is ready, MiB in use: 33761 MiB
+   muse-4-gpu long prompt              first token    1.73 s, D read     1 tokens, decode   60.9 tok/s, answer 71e82334
+   muse-4-gpu second turn              first token    0.81 s, D read   205 tokens, decode   60.6 tok/s, answer 52bf1b79
+   muse-4-gpu short prompt             first token    0.53 s, D read   188 tokens, decode   62.7 tok/s, answer 4f57ac20
+   muse-4-gpu long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   muse-4-gpu the other user meanwhile: 53.2 tok/s, longest pause 0.11 s
+   muse-4-gpu long prompt              first token    8.13 s, D read     1 tokens, decode   58.3 tok/s, answer fbf6bb29
+   muse-4-gpu second turn              first token    1.24 s, D read   204 tokens, decode   58.4 tok/s, answer 75a8145f
+   muse-4-gpu short prompt             first token    0.23 s, D read     5 tokens, decode   62.1 tok/s, answer 4f57ac20
+   muse-4-gpu long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   muse-4-gpu the other user meanwhile: 54.3 tok/s, longest pause 0.42 s
+   code    1 at once: 11.7 tok/s each (85.3 ms a token), slowest 11.7
+   code    2 at once: 47.1 tok/s each (21.2 ms a token), slowest 47.1
+2026-12-31 11:23:39 stopped
+== inkling-4-gpu
+11:24:03 the card is ready, MiB in use: 36931 MiB
+   inkling-4-gpu long prompt              first token    1.87 s, D read     1 tokens, decode   49.2 tok/s, answer 73d40e96
+   inkling-4-gpu second turn              first token    0.74 s, D read   208 tokens, decode   48.4 tok/s, answer 6359b646
+   inkling-4-gpu short prompt             first token    0.43 s, D read    60 tokens, decode   50.5 tok/s, answer 5d8db904
+   inkling-4-gpu long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   inkling-4-gpu the other user meanwhile: 40.4 tok/s, longest pause 0.11 s
+   inkling-4-gpu long prompt              first token    7.71 s, D read     1 tokens, decode   46.6 tok/s, answer bf958d9e
+   inkling-4-gpu second turn              first token    1.24 s, D read   211 tokens, decode   46.3 tok/s, answer 0dda5584
+   inkling-4-gpu short prompt             first token    0.72 s, D read    48 tokens, decode   50.4 tok/s, answer 3c3f1c45
+   inkling-4-gpu long prompt, 2 users     first token    0.00 s, D read     1 tokens, decode    0.0 tok/s, answer d41d8cd9
+   inkling-4-gpu the other user meanwhile: 45.2 tok/s, longest pause 0.24 s
+   code    1 at once: 50.9 tok/s each (19.6 ms a token), slowest 50.9
+   code    2 at once: 38.3 tok/s each (26.1 ms a token), slowest 38.3
+2026-12-31 11:29:21 stopped
+== done

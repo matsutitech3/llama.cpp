@@ -1,0 +1,26 @@
+== node fx07.cloud.r-ccs.riken.jp part prO commit cc1408240 a64fx/serve: signals reach the servers, test parts prA prB prD prO / g
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx07-root xfs, free 423G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:58:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_00:55:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1505872 s ago)
+== stage: untimed load took 44 s
+== qwen4-gpu
+11:13:50 waiting for the GPU side
+11:13:50 qwen4-gpu on 4 node(s): fx07,fx08,fx09,fx10
+11:14:33 ready after 44 s, GB left 0.9 1.0 1.2 1.2
+   errors in the server's log: 1
+2026-12-31 11:18:39 stopped
+== muse-4-gpu
+11:18:39 waiting for the GPU side
+11:19:18 muse-4-gpu on 4 node(s): fx07,fx08,fx09,fx10
+11:19:38 ready after 59 s, GB left 10.2 11.1 11.5 11.9
+   errors in the server's log: 2
+2026-12-31 11:23:39 stopped
+== inkling-4-gpu
+11:23:39 waiting for the GPU side
+11:24:17 inkling-4-gpu on 4 node(s): fx07,fx08,fx09,fx10
+11:24:31 ready after 52 s, GB left 13.3 13.8 14.3 14.4
+   errors in the server's log: 2
+2026-12-31 11:29:20 stopped
+== done
