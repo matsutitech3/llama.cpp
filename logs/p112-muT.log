@@ -1,0 +1,109 @@
+== node fx10.cloud.r-ccs.riken.jp part muT commit 7a7afaa15 a64fx: PRODUCTION.md with the launcher's own measurements
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx10-root xfs, free 331G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_09:47:12 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_15:29:01 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1391129 s ago)
+== stage: untimed load took 43 s
+   hosts fx10,fx11,fx12,fx13, first layers of the later nodes 10,21,32
+   1200983712 /home/users/satoshi.matsuoka/models/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf
+   431124544 /home/users/satoshi.matsuoka/models/drafters/unsloth-dflash-Qwen4-35B-A3B-Q8_0.gguf
+   answers at once, none:
+   code    1 at once: 85.6 tok/s each (11.7 ms a token), slowest 85.6, longest pause 0.04 s
+   code    2 at once: 84.9 tok/s each (11.8 ms a token), slowest 84.5, longest pause 0.05 s
+   code    3 at once: 83.3 tok/s each (12.0 ms a token), slowest 82.7, longest pause 0.07 s
+   code    4 at once: 66.5 tok/s each (15.0 ms a token), slowest 65.9, longest pause 0.09 s
+   code    5 at once: 46.7 tok/s each (21.4 ms a token), slowest 46.5, longest pause 0.07 s
+   code    6 at once: 52.7 tok/s each (19.0 ms a token), slowest 52.5, longest pause 0.07 s
+   code    8 at once: 44.1 tok/s each (22.7 ms a token), slowest 43.5, longest pause 0.14 s
+   prose   1 at once: 84.6 tok/s each (11.8 ms a token), slowest 84.6, longest pause 0.02 s
+   prose   2 at once: 82.8 tok/s each (12.1 ms a token), slowest 82.7, longest pause 0.03 s
+   prose   3 at once: 82.4 tok/s each (12.1 ms a token), slowest 81.0, longest pause 0.11 s
+   prose   4 at once: 64.3 tok/s each (15.6 ms a token), slowest 63.6, longest pause 0.08 s
+   prose   5 at once: 55.9 tok/s each (17.9 ms a token), slowest 55.6, longest pause 0.07 s
+   prose   6 at once: 44.8 tok/s each (22.3 ms a token), slowest 44.3, longest pause 0.14 s
+   prose   8 at once: 44.7 tok/s each (22.4 ms a token), slowest 44.5, longest pause 0.10 s
+   answers at once, MTP, only user:
+   code    1 at once: 116.1 tok/s each (8.6 ms a token), slowest 116.1, longest pause 0.08 s
+   code    2 at once: 84.1 tok/s each (11.9 ms a token), slowest 83.7, longest pause 0.05 s
+   code    3 at once: 82.5 tok/s each (12.1 ms a token), slowest 81.5, longest pause 0.09 s
+   code    4 at once: 66.1 tok/s each (15.1 ms a token), slowest 65.7, longest pause 0.07 s
+   code    5 at once: 45.6 tok/s each (21.9 ms a token), slowest 45.4, longest pause 0.08 s
+   code    6 at once: 53.9 tok/s each (18.6 ms a token), slowest 53.5, longest pause 0.10 s
+   code    8 at once: 44.0 tok/s each (22.7 ms a token), slowest 43.7, longest pause 0.16 s
+   prose   1 at once: 99.6 tok/s each (10.0 ms a token), slowest 99.6, longest pause 0.02 s
+   prose   2 at once: 84.2 tok/s each (11.9 ms a token), slowest 84.1, longest pause 0.02 s
+   prose   3 at once: 82.0 tok/s each (12.2 ms a token), slowest 81.5, longest pause 0.05 s
+   prose   4 at once: 64.1 tok/s each (15.6 ms a token), slowest 63.4, longest pause 0.08 s
+   prose   5 at once: 56.3 tok/s each (17.8 ms a token), slowest 55.6, longest pause 0.11 s
+   prose   6 at once: 45.2 tok/s each (22.1 ms a token), slowest 44.8, longest pause 0.10 s
+   prose   8 at once: 43.7 tok/s each (22.9 ms a token), slowest 43.5, longest pause 0.08 s
+3: DRAFTER: 511 blocks, 1.98 ms each; 0 passes for context rows, 83.22 ms each; the stage's own passes 6932, 3.42 ms each; right by place: 327/405
+3: DRAFTER: 575 blocks, 1.98 ms each; 0 passes for context rows, 83.89 ms each; the stage's own passes 7013, 3.42 ms each; right by place: 363/452
+   answers at once, MTP, 2 users:
+   code    1 at once: 116.8 tok/s each (8.6 ms a token), slowest 116.8, longest pause 0.08 s
+   code    2 at once: 77.7 tok/s each (12.9 ms a token), slowest 77.0, longest pause 0.10 s
+   code    3 at once: 83.1 tok/s each (12.0 ms a token), slowest 82.0, longest pause 0.10 s
+   code    4 at once: 65.2 tok/s each (15.3 ms a token), slowest 64.2, longest pause 0.11 s
+   code    5 at once: 55.7 tok/s each (17.9 ms a token), slowest 55.4, longest pause 0.10 s
+   code    6 at once: 45.2 tok/s each (22.1 ms a token), slowest 44.9, longest pause 0.10 s
+   code    8 at once: 44.6 tok/s each (22.4 ms a token), slowest 44.2, longest pause 0.13 s
+   prose   1 at once: 100.4 tok/s each (10.0 ms a token), slowest 100.4, longest pause 0.02 s
+   prose   2 at once: 67.7 tok/s each (14.8 ms a token), slowest 67.4, longest pause 0.03 s
+   prose   3 at once: 82.3 tok/s each (12.1 ms a token), slowest 81.5, longest pause 0.07 s
+   prose   4 at once: 62.9 tok/s each (15.9 ms a token), slowest 62.7, longest pause 0.05 s
+   prose   5 at once: 46.1 tok/s each (21.7 ms a token), slowest 45.8, longest pause 0.08 s
+   prose   6 at once: 44.9 tok/s each (22.3 ms a token), slowest 44.5, longest pause 0.13 s
+   prose   8 at once: 44.2 tok/s each (22.6 ms a token), slowest 44.0, longest pause 0.08 s
+3: DRAFTER: 1727 blocks, 2.09 ms each; 0 passes for context rows, 94.66 ms each; the stage's own passes 7850, 3.56 ms each; right by place: 1050/1319
+3: DRAFTER: 1791 blocks, 2.09 ms each; 0 passes for context rows, 95.62 ms each; the stage's own passes 7940, 3.56 ms each; right by place: 1071/1357
+   answers at once, MTP, 3 users:
+   code    1 at once: 116.3 tok/s each (8.6 ms a token), slowest 116.3, longest pause 0.08 s
+   code    2 at once: 78.3 tok/s each (12.8 ms a token), slowest 77.7, longest pause 0.10 s
+   code    3 at once: 64.0 tok/s each (15.6 ms a token), slowest 54.7, longest pause 0.10 s
+   code    4 at once: 64.3 tok/s each (15.5 ms a token), slowest 63.7, longest pause 0.10 s
+   code    5 at once: 56.4 tok/s each (17.7 ms a token), slowest 56.1, longest pause 0.07 s
+   code    6 at once: 54.0 tok/s each (18.5 ms a token), slowest 53.6, longest pause 0.08 s
+   code    8 at once: 44.0 tok/s each (22.8 ms a token), slowest 43.5, longest pause 0.14 s
+   prose   1 at once: 99.9 tok/s each (10.0 ms a token), slowest 99.9, longest pause 0.02 s
+   prose   2 at once: 70.3 tok/s each (14.2 ms a token), slowest 68.2, longest pause 0.05 s
+   prose   3 at once: 58.4 tok/s each (17.1 ms a token), slowest 51.7, longest pause 0.04 s
+   prose   4 at once: 66.3 tok/s each (15.1 ms a token), slowest 65.1, longest pause 0.13 s
+   prose   5 at once: 45.4 tok/s each (22.0 ms a token), slowest 45.0, longest pause 0.13 s
+   prose   6 at once: 52.3 tok/s each (19.1 ms a token), slowest 52.2, longest pause 0.03 s
+   prose   8 at once: 44.3 tok/s each (22.6 ms a token), slowest 44.1, longest pause 0.08 s
+3: DRAFTER: 3519 blocks, 2.03 ms each; 0 passes for context rows, 97.77 ms each; the stage's own passes 8978, 3.52 ms each; right by place: 2275/2874
+3: DRAFTER: 3583 blocks, 2.04 ms each; 0 passes for context rows, 98.56 ms each; the stage's own passes 9063, 3.52 ms each; right by place: 2306/2917
+   answers at once, MTP, 3 users, last node 6 layers:
+   code    1 at once: 116.2 tok/s each (8.6 ms a token), slowest 116.2, longest pause 0.07 s
+   code    2 at once: 84.1 tok/s each (11.9 ms a token), slowest 84.1, longest pause 0.10 s
+   code    3 at once: 69.2 tok/s each (14.4 ms a token), slowest 57.8, longest pause 0.08 s
+   code    4 at once: 62.9 tok/s each (15.9 ms a token), slowest 62.4, longest pause 0.11 s
+   code    5 at once: 56.0 tok/s each (17.9 ms a token), slowest 55.8, longest pause 0.06 s
+   code    6 at once: 51.4 tok/s each (19.4 ms a token), slowest 51.0, longest pause 0.10 s
+   code    8 at once: 42.5 tok/s each (23.5 ms a token), slowest 42.1, longest pause 0.13 s
+   prose   1 at once: 99.9 tok/s each (10.0 ms a token), slowest 99.9, longest pause 0.02 s
+   prose   2 at once: 75.1 tok/s each (13.3 ms a token), slowest 72.8, longest pause 0.05 s
+   prose   3 at once: 62.7 tok/s each (16.0 ms a token), slowest 55.8, longest pause 0.07 s
+   prose   4 at once: 60.8 tok/s each (16.4 ms a token), slowest 60.5, longest pause 0.07 s
+   prose   5 at once: 56.0 tok/s each (17.9 ms a token), slowest 55.8, longest pause 0.06 s
+   prose   6 at once: 45.3 tok/s each (22.1 ms a token), slowest 44.9, longest pause 0.10 s
+   prose   8 at once: 41.8 tok/s each (23.9 ms a token), slowest 41.6, longest pause 0.10 s
+3: DRAFTER: 3519 blocks, 2.04 ms each; 0 passes for context rows, 101.77 ms each; the stage's own passes 8977, 3.08 ms each; right by place: 2238/2875
+3: DRAFTER: 3583 blocks, 2.05 ms each; 0 passes for context rows, 102.71 ms each; the stage's own passes 9065, 3.08 ms each; right by place: 2267/2915
+   answers at once, none, last node 6 layers:
+   code    1 at once: 85.6 tok/s each (11.7 ms a token), slowest 85.6, longest pause 0.04 s
+   code    2 at once: 84.6 tok/s each (11.8 ms a token), slowest 84.0, longest pause 0.07 s
+   code    3 at once: 81.6 tok/s each (12.3 ms a token), slowest 81.1, longest pause 0.07 s
+   code    4 at once: 62.7 tok/s each (15.9 ms a token), slowest 62.3, longest pause 0.06 s
+   code    5 at once: 56.2 tok/s each (17.8 ms a token), slowest 56.2, longest pause 0.04 s
+   code    6 at once: 50.6 tok/s each (19.7 ms a token), slowest 50.3, longest pause 0.08 s
+   code    8 at once: 41.9 tok/s each (23.9 ms a token), slowest 41.5, longest pause 0.15 s
+   prose   1 at once: 83.7 tok/s each (11.9 ms a token), slowest 83.7, longest pause 0.02 s
+   prose   2 at once: 83.0 tok/s each (12.1 ms a token), slowest 82.6, longest pause 0.05 s
+   prose   3 at once: 82.0 tok/s each (12.2 ms a token), slowest 81.3, longest pause 0.06 s
+   prose   4 at once: 62.1 tok/s each (16.1 ms a token), slowest 62.0, longest pause 0.02 s
+   prose   5 at once: 45.1 tok/s each (22.2 ms a token), slowest 45.0, longest pause 0.07 s
+   prose   6 at once: 45.3 tok/s each (22.1 ms a token), slowest 45.0, longest pause 0.09 s
+   prose   8 at once: 42.3 tok/s each (23.6 ms a token), slowest 42.1, longest pause 0.10 s
+== done
