@@ -1,0 +1,51 @@
+== node fx01.cloud.r-ccs.riken.jp part prA commit cc1408240 a64fx/serve: signals reach the servers, test parts prA prB prD prO / g
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx01-root xfs, free 320G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_23:27:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_14:10:00 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-27_09:07:56 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1510794 s ago)
+== stage: untimed load took 45 s
+== qwen4-1
+11:08:20 qwen4-1 on 1 node(s): fx01
+11:09:02 ready after 42 s, GB left 1.4
+   code    1 at once: 90.1 tok/s each (11.1 ms a token), slowest 90.1
+   code    2 at once: 53.3 tok/s each (18.8 ms a token), slowest 47.3
+   code    4 at once: 37.3 tok/s each (26.8 ms a token), slowest 36.5
+   WIN qwen4-1                code  depth   8192:   8179 tokens read at  711.9 tok/s, first token after    11.5 s | decode  88.84 tok/s
+   WIN qwen4-1                prose depth   8460:     69 tokens read at  165.8 tok/s, first token after     0.4 s | decode  88.07 tok/s
+   WIN qwen4-1                code  depth  32768:  24109 tokens read at  572.4 tok/s, first token after    42.1 s | decode  85.37 tok/s
+   WIN qwen4-1                prose depth  33036:     69 tokens read at  192.3 tok/s, first token after     0.4 s | decode  84.62 tok/s
+   errors in the server's log: 1
+2026-12-31 11:10:31 stopped
+== qwen4-1-solo
+11:10:31 qwen4-1-solo on 1 node(s): fx01
+11:11:14 ready after 43 s, GB left 0.9
+   code    1 at once: 90.5 tok/s each (11.0 ms a token), slowest 90.5
+   WIN qwen4-1-solo           code  depth   8192:   8192 tokens read at  591.0 tok/s, first token after    13.9 s | decode  87.92 tok/s
+   WIN qwen4-1-solo           prose depth   8460:     69 tokens read at  185.8 tok/s, first token after     0.4 s | decode  87.81 tok/s
+   WIN qwen4-1-solo           code  depth  32768:  24109 tokens read at  486.5 tok/s, first token after    49.6 s | decode  84.33 tok/s
+   WIN qwen4-1-solo           prose depth  33036:     69 tokens read at  240.9 tok/s, first token after     0.3 s | decode  84.06 tok/s
+   errors in the server's log: 1
+2026-12-31 11:12:35 stopped
+== muse-1
+11:12:36 muse-1 on 1 node(s): fx01
+11:13:19 ready after 44 s, GB left 5.0
+   code    1 at once: 49.3 tok/s each (20.3 ms a token), slowest 49.3
+   WIN muse-1                 code  depth   8192:   8192 tokens read at  223.0 tok/s, first token after    36.7 s | decode  30.94 tok/s | 333 drafted, 35% accepted
+   WIN muse-1                 prose depth   8587:    196 tokens read at  186.1 tok/s, first token after     1.1 s | decode  32.80 tok/s | 252 drafted, 45% accepted
+   WIN muse-1                 code  depth  32768:  23982 tokens read at  142.3 tok/s, first token after   168.6 s | decode  31.80 tok/s | 302 drafted, 42% accepted
+   WIN muse-1                 prose depth  33163:    196 tokens read at  105.9 tok/s, first token after     1.9 s | decode  29.55 tok/s | 269 drafted, 44% accepted
+   errors in the server's log: 3
+2026-12-31 11:17:25 stopped
+== inkling-1
+11:17:25 inkling-1 on 1 node(s): fx01
+11:17:51 ready after 26 s, GB left 4.7
+   code    1 at once: 42.6 tok/s each (23.5 ms a token), slowest 42.6
+   WIN inkling-1              code  depth   8192:   8180 tokens read at  328.7 tok/s, first token after    24.9 s | decode  37.37 tok/s
+   WIN inkling-1              prose depth   8451:     60 tokens read at  125.4 tok/s, first token after     0.5 s | decode  37.39 tok/s
+   WIN inkling-1              code  depth  32768:  24118 tokens read at  234.4 tok/s, first token after   102.9 s | decode  34.49 tok/s
+   WIN inkling-1              prose depth  33027:     60 tokens read at   94.2 tok/s, first token after     0.6 s | decode  34.49 tok/s
+   errors in the server's log: 2
+2026-12-31 11:20:35 stopped
+== done
