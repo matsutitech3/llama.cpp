@@ -594,6 +594,11 @@ t/s and read 138--165 t/s \\
 {\codefont -{}\allowbreak{}NoSpec} & Turn drafts off to compare \\
 \end{longtable}
 
+Keep thinking at low, the default. On 304 tasks IQ3\_XXS solved 286 with
+low thinking and 268 with {\codefont -{}\allowbreak{}NoThink}; for
+questions that combine several facts from a long document it was 34
+against 22 of 36. Low thinking writes about twice as many tokens.
+
 Leave {\codefont -{}\allowbreak{}Draft} alone: the presets already
 adjust the number of drafts while they run.
 
@@ -1470,9 +1475,78 @@ Prompt cache
   Below about 23 GB free, a start or a request can still abort. The
   script then restarts the server and keeps more GPU memory free.
 \item
-  On 16--24 GB machines the setup installs, but Windows swaps. Pass a
+  On 16--24 GB machines the setup installs, but Windows swaps with the
+  default file. With 24 GB use IQ2\_S (next section); with 16 GB pass a
   smaller model with {\codefont -{}\allowbreak{}Model}.
 \end{itemize}
+
+\hypertarget{smaller-files-for-32-and-24-gb}{%
+\subsection{Smaller files for 32 and 24
+GB}\label{smaller-files-for-32-and-24-gb}}
+
+Use Unsloth\textquotesingle s IQ3\_XXS with 32 GB and IQ2\_S with 24 GB.
+Both read prompts faster than the default 4-bit file and solved about as
+many of our 624 test tasks.
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\footnotesize,frame=single,rulecolor=\color{rulegray}]
+powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1
+powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build IQ3_XXS -Original   # 24 GB: -Build IQ2_S
+powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -Model <the file it names>
+powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1
+\end{Verbatim}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1900}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.0950}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1500}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.3500}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.2150}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+File
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+For
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Kept in memory
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Read / write, empty context (t/s)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Tasks solved, of 624
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+iq4nl-d4 (default) & 48 GB & 20.5 GB & 261 / 41 & 553 \\
+IQ3\_XXS & 32 GB & 17.3 GB & 373 / 35 & 558 \\
+IQ2\_S & 24 GB & 14.0 GB & 432 / 39 & 549 \\
+\end{longtable}
+
+The differences in solved tasks are not significant. On questions that
+combine several facts from a long document, the default file solved 28
+of 36, IQ3\_XXS 22 and IQ2\_S 23. Tool use and long coding sessions were
+not tested. On a busier afternoon the same files read 20--26\% slower.
+
+\begin{itemize}
+\tightlist
+\item
+  32 GB, IQ3\_XXS: up to 64K of context in total, for example four chats
+  of 16K. 128K did not start.
+\item
+  24 GB, IQ2\_S: 32K in total is comfortable. 64K is tight: two
+  22K-token chats left 2.0--2.7 GB free.
+\item
+  Free memory at the start decides the speed. The default file read at
+  about 300--350 t/s with 30--35 GB free, about 200--225 with 28 GB and
+  154 with 24 GB. Close large programs, WSL included, first.
+\item
+  Leave out {\codefont -{}\allowbreak{}Original} only if writing speed
+  matters most: it converts the shared layers, writes 8--12\% faster and
+  loses most of the quality advantage.
+\end{itemize}
+
+These limits were measured on the 48 GB laptop with memory held back. No
+real 32 or 24 GB machine has been tested.
 
 \hypertarget{how-the-projections-were-made}{%
 \subsection{How the projections were
