@@ -3796,6 +3796,23 @@ ncA)
   # norm, residual, norm as one node (GGML_NORM_CHAIN) off / on, one node, no drafts                                                                  ~40 min
   for m in "$M" $HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf $(ls $HOME/models/inkling2-mini/*NVFP4*.gguf | head -1); do for d in 0 8192; do for v in 0 1 0 1; do
     echo "   $(basename $m .gguf | cut -c1-28), $d tokens, norm chain $v: $(GGML_NORM_CHAIN=$v GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 ${BENCH/-m $M/-m $m} -p 0 -n 128 -d $d -b 2048 -ub 1024 -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; print(' '.join('%.2f tok/s' % json.loads(l)['avg_ts'] for l in sys.stdin if l.startswith('{')))")"; done; done; done ;;
+tqY|tqZ)
+  # tqX for the 4-node groups (tensor parallelism; 5 nodes: the client on the last one): why answers of mixed work are slower than in llama-batched-bench (Inkling about 28 tok/s each at 1.7 at once in a020, bench 45): the bench, then the server
+  # with a small cache and with production's settings, random words / real code / real prose, times per pass. tqY Muse, tqZ Inkling                                                     ~45 min each
+  N=4; HL=($(scontrol show hostnames "$SLURM_JOB_NODELIST")); HC=${HL[4]}; H=$(IFS=,; echo "${HL[*]:0:4}"); D=$HOME/tqy-$PART-$$; mkdir -p $D; TPL=/tmp/$USER/tp-$SLURM_JOB_ID; PD_KEY=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'); export PD_KEY; export CHAT_KW='{ "reasoning_effort": "low" }'
+  if [ $PART = tqY ]; then MM=$HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; BU=1024; else MM=$HOME/models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; BU=512; fi
+  clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/tp-split.cpp $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -ldl -lm $( [ -e /usr/lib64/libibverbs.so ] && echo -libverbs ) -o $D/tps || exit 1
+  g() { srun --overlap -K -N $N -w $H --ntasks-per-node=1 -c 48 "$@"; }; g bash -c "mkdir -p $TPL && $D/tps $MM $TPL/m $N \$SLURM_PROCID" 2>&1 | grep -v " cut over " | sort -u | sed 's/^/   /' | cut -c1-160
+  echo "== llama-batched-bench"; cat > $D/bb.sh <<'R'
+#!/bin/bash
+export GGML_XG_RANK=$SLURM_PROCID; f=$1; shift; exec "$@" -m $f/m-tp${SLURM_PROCID}of4.gguf
+R
+  chmod +x $D/bb.sh; g -l env GGML_SDOT_NUMA_MOVE=1 PIPE_LINK=verbs GGML_XG_HOSTS=$H GGML_XG_PORT=29930 $D/bb.sh $TPL $B/bin/llama-batched-bench -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -kvu -c 16384 -b $BU -ub $BU -npp 1024 -ntg 128 -npl 1,2,3,4 2>&1 | grep -E "^0: *\| *1024 " | cut -c1-140
+  for v in "small cache:32768:LLAMA_SLOT_CACHE=0:--cache-ram 0 --ctx-checkpoints 1" "as in production:996352:LLAMA_SLOT_CACHE=1 LLAMA_CACHE_DISK=/tmp/$USER/tpc-$SLURM_JOB_ID LLAMA_CACHE_DISK_MIB=100000:--cache-ram 1 --ctx-checkpoints 4"; do IFS=: read name C e x <<< "$v"
+    g -l env $e LLAMA_SERVER_PROF=1 LLAMA_DECODE_PROF=2 GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 LLAMA_API_KEY=$PD_KEY PIPE_LINK=verbs TP_HOSTS=$H $B/bin/llama-server -m $TPL/m-tp0of$N.gguf -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lm mlock -c $C -b $BU -ub $BU -np 4 --kv-unified $x --jinja --host 0.0.0.0 --port 18091 > $D/d.log 2>&1 & PB=$!
+    ok=0; for i in $(seq 700); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' http://${HL[0]}:18091/health)" = 200 ] && { ok=1; break; }; kill -0 $PB 2>/dev/null || break; sleep 1; done; echo "== server, $name"; [ $ok = 1 ] || { tail -n 6 $D/d.log | cut -c1-200; continue; }
+    srun --overlap -N 1 -w $HC --ntasks-per-node=1 -c 8 --export=ALL timeout -s KILL 1200 python3 a64fx/tools/at-once.py http://${HL[0]}:18091 1,2,3,4 chat,code,prose 700 300 2>&1 | cut -c1-200
+    grep -h "^0:.*prof:" $D/d.log | sed 's/.*prof: /   /' | awk 'NR % 3 == 1' | head -n 16; stop_srun $PB; grep -h "^0:.*LLAMA_DECODE_PROF" $D/d.log | cut -c1-330; sleep 3; done; g rm -rf $TPL /tmp/$USER/tpc-$SLURM_JOB_ID; rm -rf $D ;;
 tqX)
   # Why an answer among others is slower from the server than in llama-batched-bench: Qwen4 on one node, the client on another; where a pass goes (LLAMA_SERVER_PROF), 48 / 47 threads          ~35 min
   set -- $(scontrol show hostnames "$SLURM_JOB_NODELIST"); HA=$1; HC=$2; O=$HOME/tqx-$$; mkdir -p $O; PD_KEY=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'); export PD_KEY
