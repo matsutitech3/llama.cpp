@@ -1,0 +1,42 @@
+== node fx05.cloud.r-ccs.riken.jp part prF commit 89dc3be1f gguf-mix: a model file with some tensors of another; qmA - qmC: which 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 320G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1455301 s ago)
+== stage: untimed load took 43 s
+== no drafts
+14:29:10 flashnext-4 on 4 node(s): fx05,fx06,fx07,fx08
+== no server on fx05
+srun: Terminating StepId=568063.2
+3: pipeline: stage 3: model or context failed
+0: slurmstepd: error: *** STEP 568063.2 ON fx05 CANCELLED AT 2026-12-31T14:29:11 ***
+3: 0.01.039.064 
+srun: error: fx08: task 3: Exited with exit code 1
+srun: error: fx07: task 2: Terminated
+srun: error: fx05: task 0: Terminated
+srun: Force Terminated StepId=568063.2
+srun: error: fx06: task 1: Exited with exit code 1
+0: slurmstepd: error: *** STEP 568063.2 ON fx05 CANCELLED AT 2026-12-31T14:29:11 ***
+srun: error: fx08: task 3: Exited with exit code 1
+srun: error: fx07: task 2: Terminated
+srun: error: fx05: task 0: Terminated
+== MTP, only user
+14:29:13 flashnext-4 on 4 node(s): fx05,fx06,fx07,fx08
+== no server on fx05
+1: 0.01.230.215 E 
+srun: error: fx06: task 1: Exited with exit code 1
+srun: Terminating StepId=568063.5
+0: slurmstepd: error: *** STEP 568063.5 ON fx05 CANCELLED AT 2026-12-31T14:29:14 ***
+srun: error: fx08: task 3: Terminated
+srun: error: fx07: task 2: Terminated
+srun: error: fx05: task 0: Terminated
+srun: Force Terminated StepId=568063.5
+1: 0.01.230.186 E llama_model_load: error loading model: tensor 'output_hc_down.weight' of type nvfp4 requires a weight scale, but 'output_hc_down.scale' is missing; re-convert the model
+srun: error: fx06: task 1: Exited with exit code 1
+0: slurmstepd: error: *** STEP 568063.5 ON fx05 CANCELLED AT 2026-12-31T14:29:14 ***
+srun: error: fx08: task 3: Terminated
+srun: error: fx07: task 2: Terminated
+srun: error: fx05: task 0: Terminated
+== done
