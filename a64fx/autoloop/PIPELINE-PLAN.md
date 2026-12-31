@@ -745,3 +745,7 @@ p112 (12-31), Qwen4 pipeline, 4 nodes, code, 1 / 2 / 3 / 4 / 8 answers: none 86 
 Mean KL divergence, most likely token the same: Q4_G64 (production) 0.349, 79.7 % over 8 x 512 tokens, 0.282, 80.7 % over 2 x 4096; Q4_K_M 0.355, 81.2 % and 0.248, 83.3 %. On 12-20 (q022): Q4_G64 0.368, 79.7 %; Q4_K_M 0.386, 80.7 %. The kernels lost nothing since.
 But every 4-bit file is far from Q8_0 (perplexity +21 % on 12-20). a027: which tensors do it. The Q8_0 file stays until that is known.
 ### p113: mistral-4-gpu, launcher: 50 tok/s for one answer, 39 each for two; first token 2.1 s for the 3,000-word prompt, 6.9 s for 24,000 words.
+### a027 (12-31): which tensors cost Qwen4's 4-bit file its accuracy (Q4_G64, one group from Q8_0; KL divergence / same top token over 8 x 512 tokens; memory)
+Nothing 0.349 / 79.7 %; hyper-connections 0.173 / 85.7 % (+0.18 GB); all but the experts 0.102 / 89.8 %, perplexity as Q8_0 (+1.3 GB in memory, +10.2 GB on the SSD); n-gram table 0.390 / 79.7 %; attention and DeltaNet 0.342 / 80.9 % (+0.66);
+embeddings and output 0.366 / 80.4 % (+0.38); shared experts and gates 0.407 / 79.1 %; experts of layers 0 - 9 0.342, of 30 - 39 0.326 (+4 GB each). Next: qnC (s051), all but the experts and the table.
+### p114: Qwen3.8-Flash-Next, the NVFP4 file of 12-31: not usable. Its NVFP4 tensors lack the scale tensors that the format needs, and the hyper-connections are 4-bit as well.
