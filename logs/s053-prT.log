@@ -1,0 +1,40 @@
+== node fx18.cloud.r-ccs.riken.jp part prT commit fcc4f530d PRODUCTION.md: tag
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 386G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-19_14:33:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2027-01-01_00:38:33 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1075183 s ago)
+== stage: untimed load took 50 s
+== qwen4-1-solo-hq, window 208896
+01:13:58 qwen4-1-solo-hq on 1 node(s): fx18
+01:16:25 ready after 147 s, GB left 0.5
+   code    1 at once: 70.1 tok/s each (14.3 ms a token), slowest 70.1, longest pause 0.09 s
+   prose   1 at once: 70.4 tok/s each (14.2 ms a token), slowest 70.4, longest pause 0.03 s
+   WIN qwen4-1-solo-hq        code  depth   8192:   8192 tokens read at  488.5 tok/s, first token after    16.8 s | decode  67.44 tok/s
+   WIN qwen4-1-solo-hq        prose depth   8460:     69 tokens read at   76.8 tok/s, first token after     0.9 s | decode  68.98 tok/s
+   WIN qwen4-1-solo-hq        code  depth  32768:  24109 tokens read at  344.7 tok/s, first token after    69.9 s | decode  56.81 tok/s
+   WIN qwen4-1-solo-hq        prose depth  33036:     69 tokens read at  122.8 tok/s, first token after     0.6 s | decode  60.57 tok/s
+   WIN qwen4-1-solo-hq        code  depth 120000:  86765 tokens read at  447.8 tok/s, first token after   193.8 s | decode  60.44 tok/s
+   WIN qwen4-1-solo-hq        prose depth 120268:     69 tokens read at  168.0 tok/s, first token after     0.4 s | decode  60.68 tok/s
+   WIN qwen4-1-solo-hq        code  depth 200000:  79533 tokens read at  400.3 tok/s, first token after   198.7 s | decode  54.98 tok/s
+   WIN qwen4-1-solo-hq        prose depth 200268:     69 tokens read at  135.7 tok/s, first token after     0.5 s | decode  56.10 tok/s
+   errors in the server's log: 1
+2027-01-01 01:25:09 stopped
+   GB free after the stop 26.2
+== qwen4-1-solo-hq, window 221184
+01:25:10 qwen4-1-solo-hq on 1 node(s): fx18
+01:26:00 ready after 51 s, GB left 0.6
+   code    1 at once: 82.3 tok/s each (12.2 ms a token), slowest 82.3, longest pause 0.04 s
+   prose   1 at once: 81.6 tok/s each (12.3 ms a token), slowest 81.6, longest pause 0.02 s
+   WIN qwen4-1-solo-hq        code  depth   8192:   8192 tokens read at  528.0 tok/s, first token after    15.5 s | decode  79.41 tok/s
+   WIN qwen4-1-solo-hq        prose depth   8460:     69 tokens read at  175.6 tok/s, first token after     0.4 s | decode  79.04 tok/s
+   WIN qwen4-1-solo-hq        code  depth  32768:  24109 tokens read at  440.1 tok/s, first token after    54.8 s | decode  75.96 tok/s
+   WIN qwen4-1-solo-hq        prose depth  33036:     69 tokens read at  224.3 tok/s, first token after     0.3 s | decode  75.71 tok/s
+   WIN qwen4-1-solo-hq        code  depth 120000:  86765 tokens read at  437.0 tok/s, first token after   198.5 s | decode  62.15 tok/s
+   WIN qwen4-1-solo-hq        prose depth 120268:     69 tokens read at  171.1 tok/s, first token after     0.4 s | decode  62.46 tok/s
+   WIN qwen4-1-solo-hq        code  depth 212288:  91821 tokens read at  389.8 tok/s, first token after   235.6 s | decode  53.42 tok/s
+   WIN qwen4-1-solo-hq        prose depth 212556:     69 tokens read at  129.8 tok/s, first token after     0.5 s | decode  53.49 tok/s
+   errors in the server's log: 1
+2027-01-01 01:35:05 stopped
+   GB free after the stop 26.6
+== done
