@@ -1,0 +1,85 @@
+2026-12-31 15:54:14 quota: 69 GiB left
+== header
+gguf v3 tensors=1513 kv=3
+tensor blk.3.ffn_down_exps.weight [640, 2560, 512] type=40
+tensor blk.3.ffn_down_exps.scale [512] type=0
+tensor blk.3.ffn_down_exps.input_scale [512] type=0
+tensor blk.3.ffn_gate_exps.weight [2560, 640, 512] type=40
+tensor blk.3.ffn_gate_exps.scale [512] type=0
+tensor blk.3.ffn_gate_exps.input_scale [512] type=0
+tensor blk.3.ffn_up_exps.weight [2560, 640, 512] type=40
+tensor blk.3.ffn_up_exps.scale [512] type=0
+tensor blk.3.ffn_up_exps.input_scale [512] type=0
+tensor blk.47.ffn_down_exps.weight [640, 2560, 512] type=40
+tensor blk.47.ffn_down_exps.scale [512] type=0
+tensor blk.47.ffn_down_exps.input_scale [512] type=0
+tensor blk.47.ffn_gate_exps.weight [2560, 640, 512] type=40
+tensor blk.47.ffn_gate_exps.scale [512] type=0
+tensor blk.47.ffn_gate_exps.input_scale [512] type=0
+tensor blk.47.ffn_up_exps.weight [2560, 640, 512] type=40
+tensor blk.47.ffn_up_exps.scale [512] type=0
+tensor blk.47.ffn_up_exps.input_scale [512] type=0
+tensor blk.3.hc_attn_inject.weight [10240, 4] type=30
+tensor blk.3.hc_attn_norm.weight [10240] type=0
+tensor blk.3.hc_attn_down.weight [10240, 320] type=30
+tensor blk.3.hc_attn_up.weight [320, 10240] type=30
+tensor blk.3.ffn_gate_inp.weight [2560, 512] type=0
+tensor blk.3.ffn_down_shexp.weight [640, 2560] type=30
+tensor blk.3.ffn_gate_shexp.weight [2560, 640] type=30
+tensor blk.3.ffn_up_shexp.weight [2560, 640] type=30
+tensor blk.3.ffn_gate_inp_shexp.weight [2560] type=0
+tensor blk.3.hc_ffn_inject.weight [10240, 4] type=30
+tensor blk.3.hc_ffn_norm.weight [10240] type=0
+tensor blk.3.hc_ffn_down.weight [10240, 320] type=30
+tensor blk.3.hc_ffn_up.weight [320, 10240] type=30
+tensor blk.3.indexer.q_proj.weight [2560, 512] type=30
+tensor blk.3.indexer.k_proj.weight [2560, 128] type=30
+tensor blk.3.indexer.k_norm.weight [128] type=0
+tensor blk.3.indexer.q_norm.weight [128] type=0
+tensor blk.3.attn_k_norm.weight [256] type=0
+tensor blk.3.attn_k.weight [2560, 512] type=30
+tensor blk.3.attn_output.weight [6144, 2560] type=30
+tensor blk.3.attn_q_norm.weight [256] type=0
+tensor blk.3.attn_q.weight [2560, 12288] type=30
+tensor blk.3.attn_v.weight [2560, 512] type=30
+tensor blk.47.hc_attn_inject.weight [10240, 4] type=30
+tensor blk.47.hc_attn_norm.weight [10240] type=0
+tensor blk.47.hc_attn_down.weight [10240, 320] type=30
+tensor blk.47.hc_attn_up.weight [320, 10240] type=30
+tensor blk.47.ffn_gate_inp.weight [2560, 512] type=0
+tensor blk.47.ffn_down_shexp.weight [640, 2560] type=30
+tensor blk.47.ffn_gate_shexp.weight [2560, 640] type=30
+tensor blk.47.ffn_up_shexp.weight [2560, 640] type=30
+tensor blk.47.ffn_gate_inp_shexp.weight [2560] type=0
+tensor blk.47.hc_ffn_inject.weight [10240, 4] type=30
+tensor blk.47.hc_ffn_norm.weight [10240] type=0
+tensor blk.47.hc_ffn_down.weight [10240, 320] type=30
+tensor blk.47.hc_ffn_up.weight [320, 10240] type=30
+tensor blk.47.indexer.q_proj.weight [2560, 512] type=30
+tensor blk.47.indexer.k_proj.weight [2560, 128] type=30
+tensor blk.47.indexer.k_norm.weight [128] type=0
+tensor blk.47.indexer.q_norm.weight [128] type=0
+tensor blk.47.attn_k_norm.weight [256] type=0
+tensor blk.47.attn_k.weight [2560, 512] type=30
+tensor blk.47.attn_output.weight [6144, 2560] type=30
+tensor blk.47.attn_q_norm.weight [256] type=0
+tensor blk.47.attn_q.weight [2560, 12288] type=30
+tensor blk.47.attn_v.weight [2560, 512] type=30
+tensors matching: 64
+gguf v3 tensors=1513 kv=3
+tensor blk.1.ple_conv1d.weight [4, 10240] type=30
+tensor blk.1.ple_key.weight [2560, 10240] type=30
+tensor blk.1.ple_norm_conv.weight [10240] type=0
+tensor blk.1.ple_norm_key.weight [10240] type=0
+tensor blk.1.ple_norm_query.weight [10240] type=0
+tensor blk.1.ple_value.weight [2560, 2560] type=30
+tensor output.weight [2560, 248320] type=30
+tensor token_embd.weight [2560, 248320] type=8
+tensor output_hc_norm.weight [10240] type=0
+tensor output_hc_down.weight [10240, 320] type=30
+tensor output_hc_up.weight [320, 10240] type=30
+tensor per_layer_token_embd.weight [160, 320001536] type=43
+tensor per_layer_token_embd.scale [1] type=0
+tensors matching: 13
+2026-12-31 15:54:17 scale tensors: 145; hyper-connections in NVFP4: 0
+2026-12-31 15:54:17 waiting for space: 69 GiB left, 175 needed
