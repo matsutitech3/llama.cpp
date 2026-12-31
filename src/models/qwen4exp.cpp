@@ -2109,7 +2109,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half_rp(llm_graph_input_r
     return node;
 }
 
-struct qwen4exp_ffn_half_extra { const ggml_tensor * sh_gate_inp, * hc_norm, * up, * next_wd, * next_wu; };   // = ggml_sdot_ffn_half_extra
+struct qwen4exp_ffn_half_extra { const ggml_tensor * sh_gate_inp, * hc_norm, * up, * next_wd, * next_wu, * s_gate, * s_up, * s_down; };   // = ggml_sdot_ffn_half_extra
 
 ggml_tensor * llama_model_qwen4exp::graph::build_ffn_half(ggml_tensor * res_hc, const int il) {
     static const bool on = !(getenv("LLAMA_FFN_HALF") && atoi(getenv("LLAMA_FFN_HALF")) == 0);
@@ -2135,7 +2135,9 @@ ggml_tensor * llama_model_qwen4exp::graph::build_ffn_half(ggml_tensor * res_hc, 
     ggml_tensor * ws[] = { L.ffn_gate_inp, L.ffn_gate_up_exps, L.ffn_gate_exps, L.ffn_up_exps, L.ffn_down_exps, L.ffn_gate_shexp, L.ffn_up_shexp,
                            L.ffn_down_shexp, L.ffn_gate_inp_shexp, L.hc_ffn_down_inject, L.hc_ffn_up };
     for (ggml_tensor * w : ws) {
-        if (w && (get_weight_scale(w) || get_input_scale(w) || !w->buffer)) return no("weight or input scale, or no buffer");
+        // factors of the experts' own weights go into the node (NVFP4); others not
+        const bool ex = w == L.ffn_gate_exps || w == L.ffn_up_exps || w == L.ffn_down_exps;
+        if (w && ((get_weight_scale(w) && !ex) || get_input_scale(w) || !w->buffer)) return no("weight or input scale, or no buffer");
     }
     if (L.hc_ffn_norm->type != GGML_TYPE_F32 || !ggml_is_contiguous(L.hc_ffn_norm)) return no("hc norm not contiguous F32");
     // per-layer extras live as long as the process (the model's tensors outlive every graph built from them)
@@ -2143,7 +2145,8 @@ ggml_tensor * llama_model_qwen4exp::graph::build_ffn_half(ggml_tensor * res_hc, 
     // the next engine node: the next layer's mixer half or attention hc mix (GGML_HC_NEXT_PF)
     const bool has_next = il + 1 < n_layer;
     const qwen4exp_ffn_half_extra want = { L.ffn_gate_inp_shexp, L.hc_ffn_norm, L.ffn_gate_up_exps ? nullptr : L.ffn_up_exps,
-                                           has_next ? model.layers[il + 1].hc_attn_down_inject : nullptr, has_next ? model.layers[il + 1].hc_attn_up : nullptr };
+                                           has_next ? model.layers[il + 1].hc_attn_down_inject : nullptr, has_next ? model.layers[il + 1].hc_attn_up : nullptr,
+                                           L.ffn_gate_exps ? get_weight_scale(L.ffn_gate_exps) : nullptr, L.ffn_up_exps ? get_weight_scale(L.ffn_up_exps) : nullptr, get_weight_scale(L.ffn_down_exps) };
     const qwen4exp_ffn_half_extra * ex = nullptr;
     {
         std::lock_guard<std::mutex> lk(mx);
