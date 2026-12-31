@@ -29,6 +29,8 @@ up() { srun --overlap -N $NODES -w $H --ntasks-per-node=1 -c 48 -K -l env MALLOC
   local hs=${HL[0]} h r; [ $MODE = each ] && hs=${HL[*]}
   for h in $hs; do r=0; for i in $(seq 1800); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' http://$h:$PORT/health)" = 200 ] && { r=1; break; }; kill -0 $PB 2>/dev/null || break; sleep 1; done; [ $r = 1 ] || { echo "== no server on $h"; grep -hE "GGML_ASSERT|GGML_ABORT|terminate called|what\(\)|SIG[A-Z]+|error:|failed to|^[0-9]*: *#[0-9]+ .*(ggml|llama|server|common|sdot|std::)" $R/server.log | grep -v "Bearer" | head -n 30 | cut -c1-220; tail -n 8 $R/server.log | cut -c1-200; return 1; }; done; }
 echo "$(date +%T) $NAME on $NODES node(s): $H"; up || { touch $R/gone; exit 1; }
+# the start that copies the tables to the SSD leaves the node's memory full of the file's pages, and the weights end up on the wrong memory banks: the same server wrote 70 tok/s after it and 82 after a second start (s053)
+if [ -z "${PROD_NORESTART:-}" ] && grep -q "LLAMA_STAGE: staged" $R/server.log; then echo "$(date +%T) the tables are on the SSD now: starting once more"; stop $PB; up || { touch $R/gone; exit 1; }; fi
 AV=$(all awk '/MemAvailable/{printf "%.1f\n", $2 / 1048576}' /proc/meminfo | sort -n | paste -sd' '); echo "$(date +%T) ready after $SECONDS s, GB left $AV"
 sep=,; [ $MODE = each ] || sep=+; for h in ${HL[@]}; do srun --overlap -N 1 -w $h --ntasks-per-node=1 bash -c 'hostname -I | cut -d" " -f1'; done | paste -sd$sep > $R/d.hosts; echo $GB > $R/d.gb; A=$(cut -d$sep -f1 $R/d.hosts); touch $R/d
 [ $CARDS = 0 ] && { echo "ready: http://$A:$PORT/v1 (model ${NAME%%-*}); key: first line of $KEYF; stop: touch $R/stop"; } | tee $R/info

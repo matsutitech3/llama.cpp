@@ -2879,6 +2879,11 @@ prQ|prR)
   for x in "${L[@]}"; do set -- $x; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-q; rm -rf $Q; echo "== $1 $(basename $2) ${3:-}"
     SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_MODEL=$2 PROD_CTX=${3:-} PROD_MODES=code,prose PROD_XENV="PIPE_DSPARK_STAT=1" PROD_DIR=$Q timeout -s KILL 1500 bash a64fx/serve/node.sh $1 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900
     grep -hE "DRAFTER|rror|unsupported" $Q/server.log | tail -n 3 | cut -c1-240; done; rm -rf $Q ;;
+prV)
+  # The same server right after the copy of the tables to the SSD and after one more start (70 and 82 tok/s in s053): three starts of qwen4-1-solo-hq, the copy made anew for the first and the last   ~25 min
+  N=$HOME/models/Qwen4-35B-A3B-Q4_G64-HQ8.gguf; S=/tmp/$USER/llama-stage; I=$(printf '%x' $(stat -c %i $N))
+  for v in "the copy made in this start|1|1" "copy present||1" "the copy made, then the launcher's second start|1|"; do IFS='|' read l c no <<< "$v"; [ -z "$c" ] || rm -f $S/llama-stage-*$I*.bin; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-v; rm -rf $Q; echo "== $l"
+    SRC=$SRC PROD_TEST=1 PROD_NORESTART=$no PROD_MODES=code,prose PROD_DEPTHS=8192 PROD_DIR=$Q timeout -s KILL 1500 bash a64fx/serve/node.sh qwen4-1-solo-hq 2>&1 | grep -v "first line of\|Bearer" | cut -c1-300; grep -c "LLAMA_STAGE: staged" $Q/server.log; done; rm -rf $Q ;;
 prU)
   # Why Flash-Next writes 12 - 28 tok/s on 4 nodes and reads 43 (p118): each stage's time per pass and page faults, then the operations of a token and of a prompt on every stage; memory on the nodes   ~25 min
   export PROD_CTX=65536 PROD_USERS=1 PROD_NODRAFT=1
