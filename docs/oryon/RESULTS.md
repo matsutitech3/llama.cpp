@@ -92,7 +92,21 @@ Real tasks, thinking off, greedy, number of correct answers:
 | Two or more facts combined from such a document (36) | 28 | 22 | 23 |
 | Total (624) | 553 | 558 | 549 |
 
-The totals do not differ significantly (paired sign tests, p > 0.2). Closeness to the same high-precision file on three more texts, first choice the same: code 93.1 / 95.0 / 93.6%, Japanese 88.1 / 89.6 / 86.8%, a 32K-token technical text 88.5 / 90.2 / 85.3% (iq4nl-d4 / IQ3_XXS / IQ2_S). Thinking, tool use and long coding sessions were not tested.
+The totals do not differ significantly (paired sign tests, p > 0.2). Closeness to the same high-precision file on three more texts, first choice the same: code 93.1 / 95.0 / 93.6%, Japanese 88.1 / 89.6 / 86.8%, a 32K-token technical text 88.5 / 90.2 / 85.3% (iq4nl-d4 / IQ3_XXS / IQ2_S). Tool use and long coding sessions were not tested.
+
+### Thinking low against off
+
+IQ3_XXS, the same tasks, number of correct answers:
+
+| Task | Off (`-NoThink`) | Low (the default) |
+|---|---|---|
+| Python functions (164) | 153 | 156 |
+| Japanese maths (80) | 69 | 72 |
+| One fact from a long document (24) | 24 | 24 |
+| Two or more facts combined from a long document (36) | 22 | 34 |
+| Total (304) | 268 | 286 |
+
+The difference is significant (paired sign test, p = 0.001). Low wrote about twice as many tokens. Medium and high were not tested.
 
 By context length (read / write). IQ2_S and IQ3_XXS are the real files, measured on 31 December; Q2_K_XL is a file built here with the same tensor types, and the real one reads faster:
 

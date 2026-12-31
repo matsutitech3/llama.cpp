@@ -71,7 +71,7 @@ powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1
 
 An OpenAI-compatible server and web UI start on `http://127.0.0.1:8082` (on 48 GB: 4 parallel slots, 64K context, 1 GiB prompt cache; on 32 GB: one chat, 32K context).
 The window must stay open; Ctrl+C ends it. The script restarts the server if it aborts or stops answering (see TROUBLESHOOTING).
-Stop a background copy with `oryon-serve.ps1 -Stop`. `-Port`, `-Ctx`, `-Slots`, `-CacheRamMiB`, `-NoThink` and `-Effort low|medium|high` change the defaults.
+Stop a background copy with `oryon-serve.ps1 -Stop`. `-Port`, `-Ctx`, `-Slots`, `-CacheRamMiB`, `-NoThink` and `-Effort low|medium|high` change the defaults. The default is `-Effort low`; `-NoThink` answers sooner but made more mistakes in our test ([numbers](RESULTS.md#thinking-low-against-off)).
 
 For coding, start it with drafts instead (needs the drafter from step 4, and about 1.3 GB more memory):
 
