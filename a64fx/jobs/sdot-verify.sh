@@ -2858,6 +2858,11 @@ prM)
   for v in "as in p110|GGML_LI_RANGE=0|" "own cells only|GGML_LI_RANGE=1|" "own cells only, no drafts|GGML_LI_RANGE=1|1"; do IFS='|' read l e nd <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-m; rm -rf $Q; echo "== $l"
     SRC=$SRC PROD_TEST=1 PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_DIR=$Q timeout -s KILL 1500 bash a64fx/serve/node.sh mistral-4 2>&1 | grep -v "first line of\|Bearer" | cut -c1-240
     grep -hE "prompt eval time" $Q/server.log | grep -oE "/ +[0-9]+ tokens|[0-9.]+ tokens per second" | paste -sd' ' | cut -c1-700; done; rm -rf $Q ;;
+prF)
+  # Qwen3.8-Flash-Next (NVFP4) on 4 nodes through the launcher: without drafts, then with its MTP head for the only user; two answers to read                                          ~35 min
+  for v in "no drafts|1|PIPE_X=1" "MTP, only user||PIPE_SPEC_W=1"; do IFS='|' read l nd e <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-f; rm -rf $Q; echo "== $l"
+    SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_DEPTH=32768,120000 PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh flashnext-4 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900
+    grep -hE "DRAFTER|rror|unsupported|unknown" $Q/server.log | tail -n 6 | cut -c1-260; done; rm -rf $Q ;;
 prD)
   # DeepSeek V4.1 Flash as a service on 14 nodes: a full window for up to 8 users, drafts for the only user against drafts for everybody (a pass walks through 14 nodes: with few users most of them wait)      ~50 min
   for v in "249088 1" "249088 8"; do set -- $v; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-ds$2; echo "== deepseek-14, window $1, drafts for up to $2 users"; k=0

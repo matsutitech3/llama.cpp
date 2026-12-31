@@ -33,6 +33,8 @@ AV=$(all awk '/MemAvailable/{printf "%.1f\n", $2 / 1048576}' /proc/meminfo | sor
 sep=,; [ $MODE = each ] || sep=+; for h in ${HL[@]}; do srun --overlap -N 1 -w $h --ntasks-per-node=1 bash -c 'hostname -I | cut -d" " -f1'; done | paste -sd$sep > $R/d.hosts; echo $GB > $R/d.gb; A=$(cut -d$sep -f1 $R/d.hosts); touch $R/d
 [ $CARDS = 0 ] && { echo "ready: http://$A:$PORT/v1 (model ${NAME%%-*}); key: first line of $KEYF; stop: touch $R/stop"; } | tee $R/info
 if [ -n "${PROD_TEST:-}" ] && [ $CARDS = 0 ]; then export CHAT_KW=$KW; n=1; [ $USERS -ge 2 ] && n=1,2; [ $USERS -ge 4 ] && n=1,2,4; [ $USERS -ge 8 ] && n=1,2,4,8
+  [ -z "${PROD_ASK:-}" ] || for q in "What is the capital of Japan, and what is it known for? Answer in two sentences." "Write a Python function that returns the n-th Fibonacci number, with a test." "A train leaves at 9:40 and arrives at 13:05. How long is the trip? Explain briefly."; do
+    curl --noproxy '*' -s -m 300 -H "Authorization: Bearer $PD_KEY" http://127.0.0.1:$PORT/v1/chat/completions -d "$(python3 -c 'import json,sys; print(json.dumps(dict(messages=[dict(role="user",content=sys.argv[1])],temperature=0,max_tokens=250,chat_template_kwargs=json.loads(sys.argv[2]))))' "$q" "$KW")" | python3 -c 'import json,sys; j=json.load(sys.stdin); print("   ANSWER", repr(j["choices"][0]["message"]["content"])[:700], "%.1f tok/s" % j["timings"]["predicted_per_second"])'; done
   timeout -s KILL 900 python3 a64fx/tools/at-once.py http://127.0.0.1:$PORT $n code 0 300 2>&1 | cut -c1-200
   timeout -s KILL 1500 python3 a64fx/tools/window-chat.py http://127.0.0.1:$PORT "$NAME" 8192,${PROD_DEPTH:-32768} 200 2>&1 | grep -E "WIN|rror" | cut -c1-240; touch $R/stop; fi
 T1=$((SECONDS + ${PROD_MIN:-1000000} * 60)); n=0

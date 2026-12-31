@@ -1,7 +1,7 @@
 # Production settings, one name per configuration (PRODUCTION.md says when to use which and what was measured). Sourced by node.sh and gpu.sh:  profile NAME
 # NODES A64FX nodes, CARDS L40S (0: none), MODE one|pipe|tp|each (each: NODES servers of their own behind one card), CTX tokens of context in all, USERS conversations at once on a server
 G=$HOME/models
-profiles() { echo "qwen4-1 qwen4-1-solo qwen4-4 qwen4-4-solo qwen4-gpu muse-1 muse-2 muse-4 muse-4-gpu inkling-1 inkling-4 inkling-4-gpu mistral-3 mistral-4 mistral-4-gpu deepseek-14"; }
+profiles() { echo "qwen4-1 qwen4-1-solo qwen4-4 qwen4-4-solo qwen4-gpu muse-1 muse-2 muse-4 muse-4-gpu inkling-1 inkling-4 inkling-4-gpu mistral-3 mistral-4 mistral-4-gpu deepseek-14 flashnext-4"; }
 profile() {
   CARDS=0; CUTS=; DRAFT=; ARGS=; XENV=; KW='{}'; GMODEL=; GARGS=; GENV=; RENV=; CKPT=4; CRAM=1; KV=--kv-unified; STAGE=; LOAD=mlock
   case $1 in
@@ -9,6 +9,7 @@ profile() {
     muse-*)     MODEL=$G/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; KW='{ "reasoning_effort": "low" }'; UB=1024; GMODEL=${MODEL%.gguf}-in-Q4_1.gguf; DF=$G/muse-glimmer15/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf ;;
     inkling-*)  MODEL=$G/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; KW='{ "reasoning_effort": "low" }'; UB=512; GMODEL=$MODEL ;;
     mistral-*)  MODEL=$G/nemochonk/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; KW='{ "reasoning_effort": "low" }'; UB=1024; GMODEL=$MODEL; DF=$G/nemochonk/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf ;;
+    flashnext-*) MODEL=$G/qwen38-fn/qwen3.8-flash-next-nvfp4.gguf; KW='{ "enable_thinking": false }'; UB=512; DF=$G/qwen38-fn/mtp-nvfp4.gguf; STAGE=0 ;;   # stage 0 reads the n-gram table from its SSD
     deepseek-*) MODEL=$(ls $G/deepseek41/*-00001-of-00008.gguf 2>/dev/null | head -n 1); UB=256; DF=$G/deepseek41/dspark-DeepSeek-V4.1-Flash-1214-BF16.gguf; STAGE=0,4; LOAD=mmap ;;   # stages 0 and 4 hold the n-gram tables
   esac
   case $1 in
@@ -31,6 +32,7 @@ profile() {
     mistral-4)     NODES=4; MODE=pipe; CTX=996352; USERS=4; CUTS=11,22,33; DRAFT=$DF ;;
     mistral-4-gpu) NODES=4; MODE=pipe; CARDS=2; CTX=498176; USERS=2; CUTS=11,22,33; DRAFT=$DF; GENV="LLAMA_STATE_CUTS=11,22,33"; GARGS="-c 131072 -np 2 --kv-unified" ;;   # the cards' window: 131072 tested
     deepseek-14)   NODES=14; MODE=pipe; CTX=${PROD_CTX:-131072}; USERS=${PROD_USERS:-8}; XENV="PIPE_SPEC_USERS=4"; CUTS=3,6,9,12,15,18,21,24,27,30,33,36,39; DRAFT=$DF ;;   # p111: 249088 does not start, 131072 in all for 8 users; drafts for up to 4 users pay, not for 8
+    flashnext-4)   NODES=4; MODE=pipe; CTX=${PROD_CTX:-498176}; USERS=${PROD_USERS:-4}; CUTS=12,25,37; DRAFT=$DF ;;   # Qwen3.8-Flash-Next, not measured yet
     *) echo "unknown configuration '$1'; there are: $(profiles)" >&2; return 1 ;;
   esac
   RENV="PD_MAX=${PROD_MAX:-64} $RENV"; XENV="$XENV ${PROD_XENV:-}"; [ -n "${PROD_NODRAFT:-}" ] && DRAFT=
