@@ -1,0 +1,63 @@
+== node fx04.cloud.r-ccs.riken.jp part prM commit 7a7afaa15 a64fx: PRODUCTION.md with the launcher's own measurements
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 318G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_13:31:47 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-31_11:44:15 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1539517 s ago)
+== stage: untimed load took 42 s
+a64fx/tools/test-li-range.cpp:10:46: warning: implicit conversion from 'int' to 'float' changes value from 2147483647 to 2147483648 [-Wimplicit-const-int-float-conversion]
+   10 | static float rnd() { return (float) rand() / RAND_MAX - 0.5f; }
+      |                                            ~ ^~~~~~~~
+/usr/include/stdlib.h:86:18: note: expanded from macro 'RAND_MAX'
+   86 | #define RAND_MAX        2147483647
+      |                         ^~~~~~~~~~
+1 warning generated.
+cache  20480, 1 queries, top  200: largest difference 0 of 0.052 OK
+cache  20480, 1 queries, top  200: largest difference 0 of 0.063 OK
+cache  20480, 2 queries, top  200: largest difference 0 of 0.065 OK
+cache  20480, 3 queries, top  100: largest difference 0 of 0.11 OK
+cache  40960, 1 queries, top 2048: largest difference 0 of 0.02 OK
+BENCH cache 249088, 8192 cells of the user: 1.44 ms a layer without the hint, 0.30 with it
+BENCH cache 996352, 8192 cells of the user: 2.83 ms a layer without the hint, 0.28 with it
+BENCH cache 996352, 240000 cells of the user: 7.06 ms a layer without the hint, 2.19 with it
+== as in p110
+12:06:35 mistral-4 on 4 node(s): fx04,fx05,fx06,fx07
+12:07:14 ready after 39 s, GB left 1.3 2.4 2.6 6.5
+   code    1 at once: 39.2 tok/s each (25.5 ms a token), slowest 39.2, longest pause 0.44 s
+   code    2 at once: 29.3 tok/s each (34.2 ms a token), slowest 29.3, longest pause 0.05 s
+   code    4 at once: 15.2 tok/s each (65.9 ms a token), slowest 15.2, longest pause 0.14 s
+   WIN mistral-4              code  depth   8192:   8192 tokens read at  862.4 tok/s, first token after     9.5 s | decode  46.93 tok/s
+   WIN mistral-4              prose depth   8450:    262 tokens read at  294.4 tok/s, first token after     0.9 s | decode  48.81 tok/s
+   WIN mistral-4              code  depth  32768:  24322 tokens read at  963.4 tok/s, first token after    25.2 s | decode  46.75 tok/s
+   WIN mistral-4              prose depth  33026:    262 tokens read at  299.5 tok/s, first token after     0.9 s | decode  46.55 tok/s
+   errors in the server's log: 1
+2026-12-31 12:08:57 stopped
+/    36 tokens 33.01 tokens per second /     4 tokens 5.53 tokens per second /    39 tokens 47.23 tokens per second /     4 tokens 1.68 tokens per second /    36 tokens 13.06 tokens per second /    39 tokens 14.33 tokens per second /    37 tokens 13.60 tokens per second /  8192 tokens 862.44 tokens per second /   262 tokens 294.41 tokens per second / 24322 tokens 963.38 tokens per second /   262 tokens 299.45 tokens per second
+== own cells only
+12:08:57 mistral-4 on 4 node(s): fx04,fx05,fx06,fx07
+12:09:36 ready after 39 s, GB left 1.4 3.7 3.9 6.5
+   code    1 at once: 41.9 tok/s each (23.9 ms a token), slowest 41.9, longest pause 0.45 s
+   code    2 at once: 33.1 tok/s each (30.2 ms a token), slowest 32.9, longest pause 0.32 s
+   code    4 at once: 32.2 tok/s each (31.0 ms a token), slowest 31.2, longest pause 0.70 s
+   WIN mistral-4              code  depth   8192:   8192 tokens read at  837.8 tok/s, first token after     9.8 s | decode  48.40 tok/s
+   WIN mistral-4              prose depth   8450:    262 tokens read at  293.8 tok/s, first token after     0.9 s | decode  49.07 tok/s
+   WIN mistral-4              code  depth  32768:  24322 tokens read at  967.2 tok/s, first token after    25.1 s | decode  46.91 tok/s
+   WIN mistral-4              prose depth  33026:    262 tokens read at  299.9 tok/s, first token after     0.9 s | decode  46.75 tok/s
+   errors in the server's log: 1
+2026-12-31 12:11:06 stopped
+/    36 tokens 43.62 tokens per second /     4 tokens 3.91 tokens per second /    39 tokens 38.09 tokens per second /     4 tokens 3.06 tokens per second /    37 tokens 25.49 tokens per second /    39 tokens 26.87 tokens per second /    39 tokens 26.86 tokens per second /  8192 tokens 837.79 tokens per second /   262 tokens 293.83 tokens per second / 24322 tokens 967.23 tokens per second /   262 tokens 299.89 tokens per second
+== own cells only, no drafts
+12:11:06 mistral-4 on 4 node(s): fx04,fx05,fx06,fx07
+12:11:45 ready after 39 s, GB left 1.5 3.7 4.0 10.7
+   code    1 at once: 41.5 tok/s each (24.1 ms a token), slowest 41.5, longest pause 0.04 s
+   code    2 at once: 38.5 tok/s each (26.0 ms a token), slowest 38.5, longest pause 0.05 s
+   code    4 at once: 31.5 tok/s each (31.7 ms a token), slowest 31.4, longest pause 0.35 s
+   WIN mistral-4              code  depth   8192:   8192 tokens read at  837.5 tok/s, first token after     9.8 s | decode  39.06 tok/s
+   WIN mistral-4              prose depth   8450:     59 tokens read at  179.2 tok/s, first token after     0.3 s | decode  39.09 tok/s
+   WIN mistral-4              code  depth  32768:  24119 tokens read at  968.3 tok/s, first token after    24.9 s | decode  37.75 tok/s
+   WIN mistral-4              prose depth  33026:     59 tokens read at   92.3 tok/s, first token after     0.6 s | decode  34.24 tok/s
+   errors in the server's log: 1
+2026-12-31 12:13:16 stopped
+/    36 tokens 64.97 tokens per second /     4 tokens 3.63 tokens per second /    39 tokens 37.35 tokens per second /    37 tokens 28.59 tokens per second /    36 tokens 27.82 tokens per second /    39 tokens 30.13 tokens per second /    39 tokens 30.87 tokens per second /  8192 tokens 837.53 tokens per second /    59 tokens 179.23 tokens per second / 24119 tokens 968.32 tokens per second /    59 tokens 92.27 tokens per second
+== done
