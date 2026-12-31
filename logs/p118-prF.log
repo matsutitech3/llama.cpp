@@ -1,0 +1,47 @@
+== node fx27.cloud.r-ccs.riken.jp part prF commit fbb40ad22 qwen4exp: the n-gram table's convolution may be BF16 (Qwen3.8-Flash-Ne
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx27-root xfs, free 414G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_09:20:14 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-31_12:58:19 21760573440 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001493-df7e01080-6b2693ed-21210000-511080000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1266077 s ago)
+== stage: untimed load took 50 s
+== no drafts
+01:02:21 flashnext-4 on 4 node(s): fx27,fx28,fx29,fx30
+01:03:48 ready after 88 s, GB left 1.8 2.4 2.8 3.2
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern skyscrapers and traditional temples. It is globally recognized as a major economic hub and a cultural center famous for its cutting-edge technology, vibrant pop culture, and exquisite cuisine.' 28.5 tok/s
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer indicating the position in the Fibonacci sequence.\n        \n    Returns:\n        The n-th Fibonacci number.\n        \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n\n\ndef test_fibonacci():\n   28.1 tok/s
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **3 hours and 25 minutes**.' 17.0 tok/s
+   code    1 at once: 11.7 tok/s each (85.6 ms a token), slowest 11.7, longest pause 0.28 s
+   code    2 at once: 11.6 tok/s each (86.3 ms a token), slowest 11.6, longest pause 0.12 s
+   code    4 at once: 11.4 tok/s each (87.6 ms a token), slowest 11.3, longest pause 0.33 s
+   WIN flashnext-4            code  depth   8192:   8192 tokens read at   42.7 tok/s, first token after   191.9 s | decode  14.09 tok/s
+   WIN flashnext-4            prose depth   8449:     58 tokens read at   55.7 tok/s, first token after     1.0 s | decode  13.49 tok/s
+   errors in the server's log: 1
+2027-01-01 01:30:37 stopped
+0: slurmstepd: error: *** STEP 568751.2 ON fx27 CANCELLED AT 2027-01-01T01:30:35 ***
+srun: error: fx29: task 2: Killed
+srun: error: fx30: task 3: Killed
+srun: error: fx28: task 1: Killed
+srun: error: fx27: task 0: Killed
+== MTP, only user
+01:30:37 flashnext-4 on 4 node(s): fx27,fx28,fx29,fx30
+== no server on fx27
+srun: error: fx30: task 3: Killed
+0: slurmstepd: error: *** STEP 568751.11 ON fx27 CANCELLED AT 2027-01-01T01:31:20 ***
+srun: error: fx29: task 2: Terminated
+srun: error: fx27: task 0: Terminated
+srun: error: fx28: task 1: Terminated
+3: 0.38.111.838 W llama_context: n_ctx_seq (498176) > n_ctx_train (262144) -- possible training context overflow
+srun: error: fx30: task 3: Killed
+srun: Terminating StepId=568751.11
+0: slurmstepd: error: *** STEP 568751.11 ON fx27 CANCELLED AT 2027-01-01T01:31:20 ***
+srun: error: fx29: task 2: Terminated
+srun: error: fx27: task 0: Terminated
+srun: error: fx28: task 1: Terminated
+srun: Force Terminated StepId=568751.11
+srun: error: fx30: task 3: Killed
+0: slurmstepd: error: *** STEP 568751.11 ON fx27 CANCELLED AT 2027-01-01T01:31:20 ***
+srun: error: fx29: task 2: Terminated
+srun: error: fx27: task 0: Terminated
+srun: error: fx28: task 1: Terminated
+== done
