@@ -91,3 +91,13 @@ tensors matching: 13
 2026-12-31 20:57:45 56963440640 bytes, 187 GiB of quota left
 2026-12-31 21:07:46 86380052480 bytes, 159 GiB of quota left
 2026-12-31 21:17:46 115233751040 bytes, 132 GiB of quota left
+2026-12-31 21:28:01 Qwen3.8-Flash-Next-NVFP4-00002-of-00002.gguf ready
+2026-12-31 21:28:01 quota: 89 GiB left
+total 130253632
+drwxrwxr-x  2 satoshi.matsuoka satoshi.matsuoka         4096 Dec 31 21:28 .
+drwxrwxr-x 10 satoshi.matsuoka satoshi.matsuoka         4096 Dec 31 21:27 ..
+-rw-rw-r--  1 satoshi.matsuoka satoshi.matsuoka    652101024 Dec 31 12:51 Qwen3.8-Flash-Next-DFlash2-Q8_0.gguf
+-rw-rw-r--  1 satoshi.matsuoka satoshi.matsuoka     10945824 Dec 31 20:37 Qwen3.8-Flash-Next-NVFP4-00001-of-00002.gguf
+-rw-rw-r--  1 satoshi.matsuoka satoshi.matsuoka 128579191296 Dec 31 21:22 Qwen3.8-Flash-Next-NVFP4-00002-of-00002.gguf
+-rw-rw-r--  1 satoshi.matsuoka satoshi.matsuoka   4137429280 Dec 31 20:37 mtp-Qwen3.8-Flash-Next-Q8_0.gguf
+== done

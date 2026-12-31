@@ -1,0 +1,88 @@
+== node fx05.cloud.r-ccs.riken.jp part qnD commit b0933b7a3 sdot: the fused hyper-connection and delta-net nodes take 8-bit weight
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx05-root xfs, free 320G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_00:34:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019bab014d5f-753a4cc60-6b1801ca-19aa0000-2aeaa0000.bin
+    2026-12-14_18:13:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1478147 s ago)
+== stage: untimed load took 51 s
+== nodes, weights q4_g64
+HCMIX_BENCH T=1 E=2048 hc=4 n_lo=256 nth=48: graph 51.7 us, op 52.4 us per call (both include one graph launch)
+ALL OK
+HCMIX_BENCH T=2 E=2048 hc=4 n_lo=256 nth=48: graph 60.1 us, op 50.8 us per call (both include one graph launch)
+HCMIX_BENCH T=4 E=2048 hc=4 n_lo=256 nth=48: graph 68.4 us, op 67.5 us per call (both include one graph launch)
+HCMIX_BENCH T=512 E=2048 hc=4 n_lo=256 nth=48: graph 1291.8 us, op 1055.2 us per call (both include one graph launch)
+HCMIX_BENCH T=1024 E=2048 hc=4 n_lo=256 nth=48: graph 2850.4 us, op 2073.9 us per call (both include one graph launch)
+ALL OK
+MIXER_BENCH NS=2 nth=48: 140.2 us per call
+MIXER_BENCH NS=3 nth=48: 187.7 us per call
+MIXER_BENCH NS=4 nth=48: 244.8 us per call
+MIXER_BENCH NS=6 nth=48: 416.0 us per call
+MIXER_BENCH nth=48: 92.6 us per call (one graph launch; weights hot in L2 where they fit)
+ALL OK
+mixer_rp E=2048 hc=4 Hk=16 Hv=32 beta/alpha q4_g64 nth=1: worst 4.38e-04 FAIL
+FAILED 1
+FFNHALF_BENCH nth=48: three nodes 89.1 us, one node 83.8 us per call (one graph launch each, same input every call: weights hot in L2)
+ALL OK
+== nodes, weights q8_0
+HCMIX_BENCH T=1 E=2048 hc=4 n_lo=256 nth=48: graph 52.5 us, op 39.9 us per call (both include one graph launch)
+ALL OK
+HCMIX_BENCH T=2 E=2048 hc=4 n_lo=256 nth=48: graph 59.5 us, op 52.6 us per call (both include one graph launch)
+HCMIX_BENCH T=4 E=2048 hc=4 n_lo=256 nth=48: graph 79.5 us, op 71.5 us per call (both include one graph launch)
+HCMIX_BENCH T=512 E=2048 hc=4 n_lo=256 nth=48: graph 3310.9 us, op 1379.0 us per call (both include one graph launch)
+HCMIX_BENCH T=1024 E=2048 hc=4 n_lo=256 nth=48: graph 6156.2 us, op 2598.2 us per call (both include one graph launch)
+ALL OK
+MIXER_BENCH NS=2 nth=48: 225.3 us per call
+MIXER_BENCH NS=3 nth=48: 268.1 us per call
+MIXER_BENCH NS=4 nth=48: 309.9 us per call
+MIXER_BENCH NS=6 nth=48: 498.7 us per call
+MIXER_BENCH nth=48: 163.6 us per call (one graph launch; weights hot in L2 where they fit)
+ALL OK
+ALL OK
+FFNHALF_BENCH nth=48: three nodes 93.1 us, one node 88.8 us per call (one graph launch each, same input every call: weights hot in L2)
+ALL OK
+== as in production from Q8_0
+0 of 912 tensors changed, 0.00 -> 0.00 GB; file 31.95 GB
+   -- 8x512 tokens
+Mean PPL(Q)/PPL(base)         :   1.173839 ±   0.030012
+Mean    KLD:   0.349041 ±   0.014141
+Same top p: 79.657 ± 0.891 %
+   -- 2x4096 tokens
+Mean PPL(Q)/PPL(base)         :   1.188985 ±   0.017951
+Mean    KLD:   0.281716 ±   0.008381
+Same top p: 80.728 ± 0.617 %
+   SPEED reads   2048 tokens behind      0: 722.4 tok/s
+   SPEED writes   128 tokens behind      0: 76.5 tok/s
+   SPEED writes    64 tokens behind  32768: 64.2 tok/s
+   GB free now 24.5
+== hyper-connections from Q8_0
+252 of 912 tensors changed, 0.20 -> 0.38 GB; file 32.13 GB
+   -- 8x512 tokens
+Mean PPL(Q)/PPL(base)         :   0.996893 ±   0.016646
+Mean    KLD:   0.174145 ±   0.008953
+Same top p: 85.735 ± 0.774 %
+   -- 2x4096 tokens
+Mean PPL(Q)/PPL(base)         :   1.046954 ±   0.009491
+Mean    KLD:   0.116926 ±   0.003985
+Same top p: 87.372 ± 0.519 %
+   SPEED reads   2048 tokens behind      0: 695.7 tok/s
+   SPEED writes   128 tokens behind      0: 72.7 tok/s
+   SPEED writes    64 tokens behind  32768: 61.7 tok/s
+   GB free now 24.0
+== hyper-connections, attention, embeddings from Q8_0
+624 of 912 tensors changed, 1.78 -> 3.00 GB; file 33.18 GB
+   -- 8x512 tokens
+Mean PPL(Q)/PPL(base)         :   1.012635 ±   0.014429
+Mean    KLD:   0.119322 ±   0.007098
+Same top p: 89.363 ± 0.683 %
+   -- 2x4096 tokens
+Mean PPL(Q)/PPL(base)         :   1.012865 ±   0.006727
+Mean    KLD:   0.061822 ±   0.002722
+Same top p: 91.085 ± 0.445 %
+   SPEED reads   2048 tokens behind      0: 612.3 tok/s
+   SPEED writes   128 tokens behind      0: 87.2 tok/s
+   SPEED writes    64 tokens behind  32768: 68.1 tok/s
+   GB free now 24.5
+== kept: 33179749856 bytes
+   quota: 934.5G of 1T
+== done
