@@ -2871,6 +2871,17 @@ prG|prH)
   for v in "no drafts|1||PIPE_X=1" "MTP, only user||$DM|PIPE_SPEC_W=1" "DFlash-2, 3 of 7, only user||$DD|PIPE_SPEC_W=3 PIPE_SPEC_B=7 PIPE_DSPARK_KEEP=2"; do IFS='|' read l nd dr e <<< "$v"; [ -n "$nd" ] || [ -s "$dr" ] || { echo "== $l: no drafter"; continue; }
     Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-g; rm -rf $Q; echo "== $l"; SRC=$SRC PROD_TEST=1 PROD_MODEL=$FM PROD_DRAFTER=$dr PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_MODES=code,prose PROD_DEPTHS=2048,8192,16384,32768,65536,131072,248000 PROD_CTX=996352 PROD_WT=2400 \
       PROD_DIR=$Q timeout -s KILL 3600 bash a64fx/serve/node.sh flashnext-8 2>&1 | grep -v "first line of\|Bearer" | cut -c1-240; grep -hE "DRAFTER" $Q/server.log | tail -n 1 | cut -c1-260; done; rm -rf $Q ;;
+qaR)
+  # Accuracy of the production files with today's kernels, before the comparison files are deleted (12-31). qaR: Q8_0 (weights read from its file again for every pass) writes its logits for 2 x 4096 tokens to
+  # ~/models/kld; the 8 x 512 of 12-20 are kept. Then qaG / qaN / qaK: Q4_G64 (production), IQ4_NL, Q4_K_M against both                                                        ~70 min, then ~25 each
+  KD=$HOME/models/kld; F=$HOME/models/Qwen4-35B-A3B-Q8_0.gguf; [ -s $F ] && [ -s $KD/ppl.txt ] || { echo "missing file"; exit 0; }; ls -la $KD | awk '{print "   " $5, $9}'; o=/tmp/qar-$$; t0=$SECONDS
+  GGML_SDOT_Q8=0 GGML_SDOT_Q6=0 GGML_SDOT_BF16=0 GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 7800 $B/bin/llama-perplexity -m $F $PIN -nr -lzm on -lm mmap -f $KD/ppl.txt -c 4096 -b 2048 -ub 2048 --chunks 2 --kl-divergence-base $KD/ref4k.tmp > $o 2>&1 && mv $KD/ref4k.tmp $KD/ref-2x4096.kld
+  grep -E "Final estimate" $o | cut -c1-160; [ -s $KD/ref-2x4096.kld ] || { echo "== failed"; tail -n 6 $o | cut -c1-200; rm -f $KD/ref4k.tmp; }; echo "   $((SECONDS - t0)) s, $(ls -la $KD/ref-2x4096.kld | awk '{print $5}') bytes"; rm -f $o ;;
+qaG|qaN|qaK)
+  KD=$HOME/models/kld; X="-nr"; case $PART in qaG) F=Q4_G64; X= ;; qaN) F=IQ4_NL ;; *) F=Q4_K_M ;; esac; export GGML_SDOT_Q6=0; o=/tmp/qa-$$
+  for c in "8x512 512 8" "2x4096 4096 2"; do read r n k <<< "$c"; [ -s $KD/ref-$r.kld ] || { echo "== no reference $r"; continue; }
+    GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 3000 $B/bin/llama-perplexity -m $HOME/models/Qwen4-35B-A3B-$F.gguf $PIN $X -lm none -f $KD/ppl.txt -c $n -b 1024 -ub 512 --chunks $k --kl-divergence-base $KD/ref-$r.kld --kl-divergence > $o 2>&1
+    echo "== $F against Q8_0, $r tokens"; grep -E "PPL\(Q\) |PPL\(base\) |KLD|KL divergence|Same top" $o | tail -n 14 | cut -c1-120; grep -q "Mean *KLD" $o || tail -n 4 $o | cut -c1-200; done; rm -f $o ;;
 prD)
   # DeepSeek V4.1 Flash as a service on 14 nodes: a full window for up to 8 users, drafts for the only user against drafts for everybody (a pass walks through 14 nodes: with few users most of them wait)      ~50 min
   for v in "249088 1" "249088 8"; do set -- $v; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-ds$2; echo "== deepseek-14, window $1, drafts for up to $2 users"; k=0
