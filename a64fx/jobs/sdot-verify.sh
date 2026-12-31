@@ -2882,6 +2882,18 @@ qaG|qaN|qaK)
   for c in "8x512 512 8" "2x4096 4096 2"; do read r n k <<< "$c"; [ -s $KD/ref-$r.kld ] || { echo "== no reference $r"; continue; }
     GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 3000 $B/bin/llama-perplexity -m $HOME/models/Qwen4-35B-A3B-$F.gguf $PIN $X -lm none -f $KD/ppl.txt -c $n -b 1024 -ub 512 --chunks $k --kl-divergence-base $KD/ref-$r.kld --kl-divergence > $o 2>&1
     echo "== $F against Q8_0, $r tokens"; grep -E "PPL\(Q\) |PPL\(base\) |KLD|KL divergence|Same top" $o | tail -n 14 | cut -c1-120; grep -q "Mean *KLD" $o || tail -n 4 $o | cut -c1-200; done; rm -f $o ;;
+qmA|qmB|qmC)
+  # Which tensors cost the 4-bit files their accuracy (a026: Q4_G64 and Q4_K_M both have the most likely token of Q8_0 at only 80 % of the places)? Q4_G64 with one group of tensors from Q8_0 at a time,
+  # KL divergence to Q8_0 over 8 x 512 tokens                                                                                                                         ~30 min each
+  KD=$HOME/models/kld; W=/tmp/$USER/qm-$$; mkdir -p $W; export GGML_SDOT_Q6=0; unset LLAMA_STAGE_DIR
+  clang++ -O2 -mcpu=a64fx -std=c++17 -fopenmp -Iggml/include a64fx/tools/gguf-mix.cpp $(for k in 1 2; do echo $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a; done) -ldl -lm $([ -e /usr/lib64/libibverbs.so ] && echo -libverbs) -o $W/mix || exit 1
+  case $PART in
+    qmA) L=("n-gram table|^per_layer_token_embd" "token_embd and output|^(token_embd|output)[.]weight" "all but the experts|^(?!.*_exps)") ;;
+    qmB) L=("attention and DeltaNet|[.](attn_|ssm_|indexer)" "hyper-connections|hc_" "shared experts, gates, n-gram layer|_shexp|ple_|gate_inp") ;;
+    qmC) L=("experts of layers 0 - 9|^blk[.][0-9][.].*_exps" "experts of layers 30 - 39|^blk[.]3[0-9][.].*_exps") ;; esac
+  for x in "${L[@]}"; do l=${x%%|*}; r=${x#*|}; echo "== $l from Q8_0"; $W/mix $HOME/models/Qwen4-35B-A3B-Q4_G64.gguf $W/m.gguf -from $HOME/models/Qwen4-35B-A3B-Q8_0.gguf "$r" | tail -n 1
+    GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1500 $B/bin/llama-perplexity -m $W/m.gguf $PIN -lm none -f $KD/ppl.txt -c 512 -b 1024 -ub 512 --chunks 8 --kl-divergence-base $KD/ref-8x512.kld --kl-divergence > $W/o 2>&1
+    grep -E "Mean PPL\(Q\) *:|Mean PPL\(base\) *:|Mean +KLD|Median +KLD|Same top p *:" $W/o | cut -c1-90; grep -qE "Mean +KLD" $W/o || tail -n 5 $W/o | cut -c1-200; rm -f $W/m.gguf; done; rm -rf $W ;;
 prD)
   # DeepSeek V4.1 Flash as a service on 14 nodes: a full window for up to 8 users, drafts for the only user against drafts for everybody (a pass walks through 14 nodes: with few users most of them wait)      ~50 min
   for v in "249088 1" "249088 8"; do set -- $v; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-ds$2; echo "== deepseek-14, window $1, drafts for up to $2 users"; k=0
