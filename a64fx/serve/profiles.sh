@@ -30,9 +30,9 @@ profile() {
     mistral-3)     NODES=3; MODE=pipe; CTX=498176; USERS=2; CUTS=16,32; DRAFT=$DF ;;
     mistral-4)     NODES=4; MODE=pipe; CTX=996352; USERS=4; CUTS=11,22,33; DRAFT=$DF ;;
     mistral-4-gpu) NODES=4; MODE=pipe; CARDS=2; CTX=498176; USERS=2; CUTS=11,22,33; DRAFT=$DF; GENV="LLAMA_STATE_CUTS=11,22,33"; GARGS="-c 131072 -np 2 --kv-unified" ;;   # the cards' window: 131072 tested
-    deepseek-14)   NODES=14; MODE=pipe; CTX=${PROD_CTX:-249088}; USERS=${PROD_USERS:-8}; CUTS=3,6,9,12,15,18,21,24,27,30,33,36,39; DRAFT=$DF ;;   # window not measured yet
+    deepseek-14)   NODES=14; MODE=pipe; CTX=${PROD_CTX:-131072}; USERS=${PROD_USERS:-8}; XENV="PIPE_SPEC_USERS=4"; CUTS=3,6,9,12,15,18,21,24,27,30,33,36,39; DRAFT=$DF ;;   # p111: 249088 does not start, 131072 in all for 8 users; drafts for up to 4 users pay, not for 8
     *) echo "unknown configuration '$1'; there are: $(profiles)" >&2; return 1 ;;
   esac
-  XENV="$XENV ${PROD_XENV:-}"; [ -n "${PROD_NODRAFT:-}" ] && DRAFT=
+  RENV="PD_MAX=${PROD_MAX:-64} $RENV"; XENV="$XENV ${PROD_XENV:-}"; [ -n "${PROD_NODRAFT:-}" ] && DRAFT=
   [ -s "$MODEL" ] || { echo "model file missing: ${MODEL:-?}" >&2; return 1; }
 }

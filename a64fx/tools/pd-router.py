@@ -19,6 +19,8 @@
 # PD_READ=A,B,C,D,E: who reads the new tokens of a follow-up turn. D takes A + B x k seconds for each (k: thousands of tokens of context) and the other answers there stand still meanwhile; P reads E a second and
 # the hand-over takes C + D x k seconds. D gets them only if that is sooner, its answers' pause counted. Without it: up to PD_MIN new tokens or 1/32 of the context (at 230k 7000 tokens: over a minute on 4 nodes).
 # PD_POOL_P: tokens that P holds in all, if its slots have a memory each (--no-kv-unified): it reports one slot's then
+# PD_MAX: the most requests here at a time, running and waiting (0: no limit); the next one gets status 429 and Retry-After, and does not make all others wait longer.
+# PD_ALIVE: a streamed request that waits gets a comment line every so many seconds (10; 0: none), so that clients and proxies do not give up on it.
 import json, os, socketserver, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 addr, P, D, d_host, d_port, DIR = sys.argv[1:7]
@@ -145,10 +147,26 @@ def limit(ids, dd):   # new tokens from which on P is sooner
     if not READ: return max(MIN, len(ids) // 32)
     a, b, c, d, e = READ; k = len(ids) / 1000
     return max(64, int((c + d * k + pp.new(ids) / e) / ((a + b * k) * (1 + dd.load()))))
+MAX, ALIVE = int(os.environ.get("PD_MAX", 0)), float(os.environ.get("PD_ALIVE", 10)); here = [0, 0]; here_l = threading.Lock()   # requests here, turned away
+class waiting:   # keeps a streamed answer's connection alive until the first byte of D's answer
+    def __init__(w, h): w.h, w.on, w.end, w.l = h, False, threading.Event(), threading.Lock(); threading.Thread(target=w.run, daemon=True).start()
+    def run(w):
+        while not w.end.wait(ALIVE):
+            with w.l:
+                if w.end.is_set(): return
+                try:
+                    if not w.on: w.on = True; w.h.send_response(200); w.h.send_header("Content-Type", "text/event-stream"); w.h.send_header("Transfer-Encoding", "chunked"); w.h.end_headers()
+                    w.h.wfile.write(b"b\r\n: waiting\n\n\r\n"); w.h.wfile.flush()
+                except OSError: return
+    def stop(w):   # -> was the head of the answer sent already
+        w.end.set()
+        with w.l: return w.on
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def log_message(self, *a): pass
     def answer(self, code, body, typ="application/json"):
+        w = getattr(self, "wait", None)
+        if w and w.stop(): m = b"data: " + body.replace(b"\n", b" ") + b"\n\n"; self.wfile.write(b"%x\r\n" % len(m) + m + b"\r\n0\r\n\r\n"); return   # too late for a status
         self.send_response(code); self.send_header("Content-Type", typ); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     def forward(self, data, s=None, retry=False, url=None):
         h = { k: v for k, v in self.headers.items() if k.lower() in ("content-type", "authorization", "accept") }
@@ -159,10 +177,13 @@ class H(BaseHTTPRequestHandler):
                 m = e.read()
                 if b"n_new_max" in m: return False
                 self.answer(e.code, m); return True
-        self.send_response(r.status if hasattr(r, "status") and r.status else r.code)
-        for k, v in r.headers.items():
-            if k.lower() not in ("transfer-encoding", "connection", "content-length", "server", "date", "keep-alive"): self.send_header(k, v)
-        self.send_header("Transfer-Encoding", "chunked"); self.end_headers(); n = 0; last = b""
+        w = getattr(self, "wait", None); n = 0; last = b""
+        if not (w and w.stop()):
+            self.send_response(r.status if hasattr(r, "status") and r.status else r.code)
+            for k, v in r.headers.items():
+                if k.lower() not in ("transfer-encoding", "connection", "content-length", "server", "date", "keep-alive"): self.send_header(k, v)
+            self.send_header("Transfer-Encoding", "chunked"); self.end_headers()
+        elif isinstance(r, urllib.error.HTTPError): self.answer(r.code, r.read()); return True
         while True:
             c = r.read1(65536)
             if not c: break
@@ -173,7 +194,7 @@ class H(BaseHTTPRequestHandler):
             i = last.rfind(b'"predicted_n":'); s.n_gen = int(last[i + 14:].split(b",")[0].split(b"}")[0]) if i >= 0 else n
         return True
     def do_GET(self):
-        if self.path == "/pd-stats": return self.answer(200, json.dumps(dict({ k: m.get() for k, m in M.items() }, ssd_kept=sum(d.kept for d in dds), ssd_hits=sum(d.hits for d in dds), missed=sum(d.missed for d in dds), slots=sum(len(d.slots) for d in dds), requests=[d.load() for d in dds])).encode())
+        if self.path == "/pd-stats": return self.answer(200, json.dumps(dict({ k: m.get() for k, m in M.items() }, ssd_kept=sum(d.kept for d in dds), ssd_hits=sum(d.hits for d in dds), missed=sum(d.missed for d in dds), slots=sum(len(d.slots) for d in dds), here=here[0], turned_away=here[1], requests=[d.load() for d in dds])).encode())
         try: self.forward(None)
         except (BrokenPipeError, ConnectionResetError): self.close_connection = True
         except Exception as e: say("GET", self.path, repr(e)); self.close_connection = True
@@ -181,11 +202,24 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         data = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         if KEY and self.headers.get("Authorization", "") != "Bearer " + KEY: return self.answer(401, b'{"error":{"code":401,"message":"Invalid API Key","type":"authentication_error"}}')
+        self.wait = None
+        with here_l: full = MAX and here[0] >= MAX; here[1 if full else 0] += 1
+        if full:
+            m = b'{"error":{"code":429,"message":"The server is full, try again later","type":"rate_limit_error"}}'
+            self.send_response(429); self.send_header("Retry-After", "20"); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(m))); self.end_headers(); self.wfile.write(m); return
+        try: self.serve(data)
+        finally:
+            if self.wait: self.wait.stop()
+            with here_l: here[0] -= 1
+    def serve(self, data):
         s = dd = None; running = False
         try:
             if self.path.split("?")[0] in ("/v1/chat/completions", "/chat/completions", "/completion", "/completions", "/v1/completions"):
                 ids = None
-                try: b = json.loads(data); ids = tokens(self.path.split("?")[0], b) if "id_slot" not in b else None
+                try:
+                    b = json.loads(data)
+                    if ALIVE and b.get("stream"): self.wait = waiting(self)
+                    ids = tokens(self.path.split("?")[0], b) if "id_slot" not in b else None
                 except Exception as e: say("no tokens for this request, D takes it as it is:", repr(e))
                 if ids:
                     n = b.get("max_tokens") or b.get("max_completion_tokens") or b.get("n_predict") or 0; need = len(ids) + (n if n > 0 else 4096) + 8
