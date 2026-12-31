@@ -1,0 +1,47 @@
+== node fx18.cloud.r-ccs.riken.jp part prF commit 233d7bd63 a64fx/serve: say why a server did not come up; test-hcmix: any shape, 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 434G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-19_14:33:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1073003 s ago)
+== stage: untimed load took 52 s
+== no drafts
+00:37:41 flashnext-4 on 4 node(s): fx18,fx19,fx20,fx21
+== no server on fx18
+0: /home/users/satoshi.matsuoka/llama-pipe/ggml/src/ggml.c:7602: GGML_ASSERT(w->type == GGML_TYPE_F32 || w->type == GGML_TYPE_F16) failed
+srun: error: fx18: task 0: Aborted (core dumped)
+srun: error: fx21: task 3: Terminated
+srun: error: fx20: task 2: Terminated
+srun: error: fx19: task 1: Terminated
+0: No symbol "frame" in current context.
+0: [Inferior 1 (process 2805392) detached]
+srun: error: fx18: task 0: Aborted (core dumped)
+srun: Terminating StepId=568742.2
+srun: error: fx21: task 3: Terminated
+srun: error: fx20: task 2: Terminated
+srun: error: fx19: task 1: Terminated
+srun: Force Terminated StepId=568742.2
+srun: error: fx18: task 0: Aborted (core dumped)
+srun: error: fx21: task 3: Terminated
+srun: error: fx20: task 2: Terminated
+srun: error: fx19: task 1: Terminated
+== MTP, only user
+00:39:17 flashnext-4 on 4 node(s): fx18,fx19,fx20,fx21
+== no server on fx18
+0: /home/users/satoshi.matsuoka/llama-pipe/ggml/src/ggml.c:7602: GGML_ASSERT(w->type == GGML_TYPE_F32 || w->type == GGML_TYPE_F16) failed
+srun: error: fx18: task 0: Aborted (core dumped)
+srun: error: fx21: task 3: Terminated
+srun: error: fx20: task 2: Terminated
+srun: error: fx19: task 1: Terminated
+1: 0.30.518.479 I cmn          init: llama threadpool init, n_threads = 48
+1: 0.30.518.675 I pipeline: stage 1: SSD tier /tmp/satoshi.matsuoka/prod-568742/c, 0 cached prompts (0 MiB) of earlier launches, limit 308000 MiB
+srun: error: fx18: task 0: Aborted (core dumped)
+srun: Terminating StepId=568742.5
+srun: error: fx21: task 3: Terminated
+srun: error: fx20: task 2: Terminated
+srun: error: fx19: task 1: Terminated
+srun: Force Terminated StepId=568742.5
+srun: error: fx18: task 0: Aborted (core dumped)
+srun: error: fx21: task 3: Terminated
+srun: error: fx20: task 2: Terminated
+srun: error: fx19: task 1: Terminated
+== done
