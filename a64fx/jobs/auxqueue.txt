@@ -23,3 +23,5 @@ a021 gpI@1+150 pgI@4+150
 a022 gpT@1+200 pgT@4+110
 a023 gpO@1+90 prO@4+90
 a024 prM@4+50
+a025 qaR+140
+a026 qaG+60 qaN+60 qaK+60
