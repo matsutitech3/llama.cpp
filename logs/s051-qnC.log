@@ -1,0 +1,44 @@
+== node fx19.cloud.r-ccs.riken.jp part qnC commit e79d5449e qnC: the candidate for the production file
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx19-root xfs, free 393G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-18_23:36:01 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-19_01:18:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-30032ee6-770a8b080-6b255cb8-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1100987 s ago)
+== stage: untimed load took 45 s
+== hyper-connections, shared experts, gates, attention, embeddings from Q8_0
+788 of 912 tensors changed, 1.85 -> 3.14 GB; file 33.24 GB
+   -- 8x512 tokens
+Mean PPL(Q)/PPL(base)         :   0.986003 ±   0.013462
+Mean    KLD:   0.104756 ±   0.006662
+99.0%   KLD:   1.313856
+Median  KLD:   0.015827
+Same top p: 89.363 ± 0.683 %
+   -- 2x4096 tokens
+Mean PPL(Q)/PPL(base)         :   1.006473 ±   0.006126
+Mean    KLD:   0.051764 ±   0.002499
+99.0%   KLD:   0.728463
+Median  KLD:   0.013681
+Same top p: 91.964 ± 0.425 %
+   SPEED reads   2048 tokens behind      0: 550.1 tok/s
+   SPEED writes   128 tokens behind      0: 61.1 tok/s
+   SPEED writes    64 tokens behind  32768: 56.4 tok/s
+   GB free now 24.8
+== hyper-connections only from Q8_0
+252 of 912 tensors changed, 0.20 -> 0.38 GB; file 32.13 GB
+   -- 8x512 tokens
+Mean PPL(Q)/PPL(base)         :   0.996312 ±   0.016373
+Mean    KLD:   0.172914 ±   0.008957
+99.0%   KLD:   1.870306
+Median  KLD:   0.035720
+Same top p: 85.735 ± 0.774 %
+   -- 2x4096 tokens
+Mean PPL(Q)/PPL(base)         :   1.048129 ±   0.009238
+Mean    KLD:   0.114467 ±   0.003825
+99.0%   KLD:   1.066885
+Median  KLD:   0.042251
+Same top p: 87.934 ± 0.509 %
+   SPEED reads   2048 tokens behind      0: 507.3 tok/s
+   SPEED writes   128 tokens behind      0: 62.3 tok/s
+   SPEED writes    64 tokens behind  32768: 53.8 tok/s
+   GB free now 24.8
+== done
