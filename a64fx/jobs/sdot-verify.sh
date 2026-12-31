@@ -3051,7 +3051,7 @@ muD|muE|muF)
   up PIPE_X=1 && { timeout -s KILL 600 python3 a64fx/tools/draft-chat.py speed $U "none" x; timeout -s KILL 1200 python3 a64fx/tools/length-chat.py $U "none" 2048,8192,32768 256; }; down
   first=1; for c in $SET; do IFS=: read W BL K <<< "$c"; up PIPE_DSPARK=$DR PIPE_SPEC_W=$W PIPE_SPEC_B=$BL PIPE_DSPARK_KEEP=$K && { timeout -s KILL 600 python3 a64fx/tools/draft-chat.py speed $U "W$W B$BL K$K" x
       [ $first = 1 ] && timeout -s KILL 1200 python3 a64fx/tools/length-chat.py $U "W$W B$BL K$K" 2048,8192,32768 256; first=0; }; down; done; rm -rf $D ;;
-muQ|muR)
+muQ|muR|muS)
   # Qwen4 as a pipeline on 4 nodes with drafts (asked for by the user on 12-31: pipeline + MTP as the default, DFlash-2 again?): none, the MTP head 1 / 2 / 3 ahead, DFlash; ten prompts alone, then 1 .. 6, 8
   # answers at once, code and prose (asked for by the user), prompts of 8k and 32k                                             muQ ~100 min, muR (only the answers at once) ~60
   CT=10,21,32; N=4; D=$HOME/mu-$PART-$$; mkdir -p $D; H=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | paste -sd, -); echo "   hosts $H, first layers of the later nodes $CT"; U=http://127.0.0.1:18090; export CHAT_KW='{ "enable_thinking": false }'
@@ -3061,8 +3061,9 @@ muQ|muR)
   down() { stop_srun $P; grep -hE "drafter:|DRAFTER" $D/s.log | tail -n 2 | sed 's/^.*pipeline: /      /' | cut -c1-260; grep -hE "PIPE|ASSERT|GGML_ABORT| E |does not load|cannot|killed" $D/s.log | grep -v "locked in" | head -n 6 | cut -c1-240 | sed 's/^/      log: /'; }
   # muR: drafts for the only user (as before 12-31), for up to 3 (the default on 4 nodes) and for up to 4
   V=("none:PIPE_X=1" "MTP, 1 ahead:PIPE_DSPARK=$MTG PIPE_SPEC_W=1" "MTP, 2 ahead:PIPE_DSPARK=$MTG PIPE_SPEC_W=2" "MTP, 3 ahead:PIPE_DSPARK=$MTG PIPE_SPEC_W=3" "DFlash, 3 of 7:PIPE_DSPARK=$DF PIPE_SPEC_W=3 PIPE_SPEC_B=7 PIPE_DSPARK_KEEP=2"); [ $PART = muR ] && V=("none:PIPE_X=1" "MTP, 1 ahead, only user:PIPE_DSPARK=$MTG PIPE_SPEC_W=1 PIPE_SPEC_USERS=1" "MTP, 1 ahead, 3 users:PIPE_DSPARK=$MTG PIPE_SPEC_W=1" "MTP, 2 ahead, 3 users:PIPE_DSPARK=$MTG PIPE_SPEC_W=2" "MTP, 1 ahead, 4 users:PIPE_DSPARK=$MTG PIPE_SPEC_W=1 PIPE_SPEC_USERS=4 PIPE_SPEC_FLIGHT=6" "DFlash-2, 3 of 7, 3 users:PIPE_DSPARK=$DF PIPE_SPEC_W=3 PIPE_SPEC_B=7 PIPE_DSPARK_KEEP=2")
+  [ $PART = muS ] && V=("DFlash-2, 3 of 7, 3 users:PIPE_DSPARK=$DF PIPE_SPEC_W=3 PIPE_SPEC_B=7 PIPE_DSPARK_KEEP=2" "DFlash-2, 2 of 7, 3 users:PIPE_DSPARK=$DF PIPE_SPEC_W=2 PIPE_SPEC_B=7 PIPE_DSPARK_KEEP=1" "MTP, 1 ahead, 3 users:PIPE_DSPARK=$MTG PIPE_SPEC_W=1")   # with a1461f5d5: the layer inputs that DFlash-2 reads
   for v in "${V[@]}"; do l=${v%%:*}
-    up ${v#*:} && { [ $PART = muR ] && [ "${l%%-*}" != DFlash ] || timeout -s KILL 600 python3 a64fx/tools/draft-chat.py speed $U "$l" x; [ $PART = muR ] || [ "$l" = "MTP, 2 ahead" ] || timeout -s KILL 600 python3 a64fx/tools/length-chat.py $U "$l" 8192,32768 256
+    up ${v#*:} && { [ $PART != muQ ] && [ "${l%%-*}" != DFlash ] || timeout -s KILL 600 python3 a64fx/tools/draft-chat.py speed $U "$l" x; [ $PART != muQ ] || [ "$l" = "MTP, 2 ahead" ] || timeout -s KILL 600 python3 a64fx/tools/length-chat.py $U "$l" 8192,32768 256
       echo "   answers at once, $l:"; timeout -s KILL 900 python3 a64fx/tools/at-once.py $U 1,2,3,4,5,6,8 code,prose 0 300; }; down; done; rm -rf $D ;;
 miC|miD|miE|miF)
   # Mistral 5 Nano with TensorFold's DFlash-2 drafter (asked for by the user on 12-28) on 4 (miC) and 3 nodes (miD). First the cost of the cells for old states: copied once by all threads
