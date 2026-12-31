@@ -1,0 +1,22 @@
+== node fx26.cloud.r-ccs.riken.jp part qmC commit cf959004c qnA, qnB: more accurate Qwen4 files, size and speed; rmA: three unused
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx26-root xfs, free 330G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-16_09:26:45 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_03:32:22 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1314391 s ago)
+== stage: untimed load took 45 s
+== experts of layers 0 - 9 from Q8_0
+30 of 912 tensors changed, 4.53 -> 8.56 GB; file 35.98 GB
+Mean PPL(Q)                   :   6.737686 ±   0.461438
+Mean PPL(base)                :   5.644411 ±   0.352208
+Mean    KLD:   0.342274 ±   0.013987
+Median  KLD:   0.073175
+Same top p: 80.686 ± 0.874 %
+== experts of layers 30 - 39 from Q8_0
+30 of 912 tensors changed, 4.53 -> 8.56 GB; file 35.98 GB
+Mean PPL(Q)                   :   6.607312 ±   0.448594
+Mean PPL(base)                :   5.644411 ±   0.352208
+Mean    KLD:   0.326432 ±   0.013410
+Median  KLD:   0.071567
+Same top p: 80.490 ± 0.878 %
+== done
