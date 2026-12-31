@@ -334,7 +334,7 @@ static inline __attribute__((always_inline)) void pfx_step(const uint8_t * w, co
 // (MD = 2: b0, b1 even)
 template <int PFD, int MD, int X = 0>
 static inline __attribute__((always_inline)) v_f32 kern_k(const uint8_t * wq, const uint16_t * ws, int rt, const uint8_t * xr, int nb, int b0, int b1, const pf_next & nx = pf_next()) {
-    constexpr bool Q8 = MD == 1, G = MD == 2;
+    constexpr bool Q8 = MD == 1, G = MD == 2, NV = MD == 7;
     constexpr int WB = Q8 ? 512 : 256, NACC = 4, BS = G ? 2 : 1;
     const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
     const v_u8 lut = nib_lut<MD>(p8); (void) lut;
@@ -349,7 +349,7 @@ static inline __attribute__((always_inline)) v_f32 kern_k(const uint8_t * wq, co
     for (int b = b0; b < b1; b += BS) {
         v_f32 dw, mw;
         v_s32 acc[NACC];
-        acc[0] = (Q8 || G) ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + 32));
+        acc[0] = (Q8 || G || NV) ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + 32));
         UNR for (int a = 1; a < NACC; a++) acc[a] = svdup_n_s32(0);
         UNR for (int h = 0; h < BS; h++) {
             v_u8 lo[Q8 ? 8 : 4], hi[4];
@@ -364,6 +364,7 @@ static inline __attribute__((always_inline)) v_f32 kern_k(const uint8_t * wq, co
                     hi[j] = nib_hi<MD>(p8, v, lut);
                 }
             }
+            if constexpr (NV) { dw = nv_scale(p32, sp, 0); mw = nv_scale(p32, sp, 1); } else
             if (h == 0) dw = sc_load<MD>(p32, sp);
             else        mw = sc_load<MD>(p32, sp);
             wp += WB; sp = sc_at<MD>(sp, 16);
@@ -371,10 +372,16 @@ static inline __attribute__((always_inline)) v_f32 kern_k(const uint8_t * wq, co
             UNR for (int g = 0; g < 8; g++) {
                 const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xh + 4 * g)));
                 const v_s8 w = svreinterpret_s8_u8(Q8 ? lo[g] : (g < 4 ? lo[g & 3] : hi[g & 3]));
-                acc[g % NACC] = svdot_s32(acc[g % NACC], w, xv);
+                constexpr int NH = NACC / 2; const int ai = NV ? (g >> 2) * NH + g % NH : g % NACC;
+                acc[ai] = svdot_s32(acc[ai], w, xv);
             }
         }
         const v_f32 dxv = svdup_n_f32(*(const float *) (xp + 36));
+        if constexpr (NV) {
+            res = svmla_f32_x(p32, res, svmla_f32_x(p32, svmul_f32_x(p32, svcvt_f32_s32_x(p32, svadd_s32_x(p32, acc[0], acc[1])), dw), svcvt_f32_s32_x(p32, svadd_s32_x(p32, acc[2], acc[3])), mw), dxv);
+            xp += 64;
+            continue;
+        }
         v_s32 sm = acc[0];
         UNR for (int a = 1; a < NACC; a++) sm = svadd_s32_x(p32, sm, acc[a]);
         res = svmla_f32_x(p32, res, svcvt_f32_s32_x(p32, sm), svmul_f32_x(p32, dw, dxv));
@@ -398,7 +405,7 @@ static inline __attribute__((always_inline)) v_f32 kern_kx(int X, const uint8_t 
 // NA: accumulators per token. SDOT takes 9 cycles and two start per cycle, so 2 tokens with 2 each run at a quarter of the pipes
 template <int PFD, int MD, int NT, int NA = 2>
 static inline __attribute__((always_inline)) void kern_kt(const uint8_t * wq, const uint16_t * ws, int rt, const uint8_t * xr, int nb, int b0, int b1, v_f32 * out) {
-    constexpr bool Q8 = MD == 1, G = MD == 2;
+    constexpr bool Q8 = MD == 1, G = MD == 2, NV = MD == 7;
     constexpr int WB = Q8 ? 512 : 256, NACC = NA, BS = G ? 2 : 1;
     const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
     const v_u8 lut = nib_lut<MD>(p8); (void) lut;
@@ -414,7 +421,7 @@ static inline __attribute__((always_inline)) void kern_kt(const uint8_t * wq, co
         v_f32 dw, mw;
         v_s32 acc[NT][NACC];
         UNR for (int t = 0; t < NT; t++) {
-            acc[t][0] = (Q8 || G) ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + t * xs + 32));
+            acc[t][0] = (Q8 || G || NV) ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + t * xs + 32));
             UNR for (int a = 1; a < NACC; a++) acc[t][a] = svdup_n_s32(0);
         }
         UNR for (int h = 0; h < BS; h++) {
@@ -429,6 +436,7 @@ static inline __attribute__((always_inline)) void kern_kt(const uint8_t * wq, co
                     hi[j] = nib_hi<MD>(p8, v, lut);
                 }
             }
+            if constexpr (NV) { dw = nv_scale(p32, sp, 0); mw = nv_scale(p32, sp, 1); } else
             if (h == 0) dw = sc_load<MD>(p32, sp);
             else        mw = sc_load<MD>(p32, sp);
             wp += WB; sp = sc_at<MD>(sp, 16);
@@ -436,11 +444,18 @@ static inline __attribute__((always_inline)) void kern_kt(const uint8_t * wq, co
                 const v_s8 w = svreinterpret_s8_u8(Q8 ? lo[g] : (g < 4 ? lo[g & 3] : hi[g & 3]));
                 UNR for (int t = 0; t < NT; t++) {
                     const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xp + t * xs + 64 * h + 4 * g)));
-                    acc[t][g % NACC] = svdot_s32(acc[t][g % NACC], w, xv);
+                    constexpr int NH = NACC / 2; const int ai = NV ? (g >> 2) * NH + g % NH : g % NACC;
+                    acc[t][ai] = svdot_s32(acc[t][ai], w, xv);
                 }
             }
         }
         UNR for (int t = 0; t < NT; t++) {
+            if constexpr (NV) {
+                v_s32 s0 = acc[t][0], s1 = acc[t][NACC / 2];
+                if constexpr (NACC == 4) { s0 = svadd_s32_x(p32, s0, acc[t][1]); s1 = svadd_s32_x(p32, s1, acc[t][3]); }
+                res[t] = svmla_n_f32_x(p32, res[t], svmla_f32_x(p32, svmul_f32_x(p32, svcvt_f32_s32_x(p32, s0), dw), svcvt_f32_s32_x(p32, s1), mw), *(const float *) (xp + t * xs + 36));
+                continue;
+            }
             v_s32 sm = svadd_s32_x(p32, acc[t][0], acc[t][1]);
             if constexpr (NACC == 4) sm = svadd_s32_x(p32, sm, svadd_s32_x(p32, acc[t][2], acc[t][3]));
             res[t] = svmla_f32_x(p32, res[t], svcvt_f32_s32_x(p32, sm), svmul_n_f32_x(p32, dw, *(const float *) (xp + t * xs + 36)));
@@ -3585,7 +3600,7 @@ ggml_backend_buffer_type_t ggml_backend_cpu_sdot_buffer_type(void) {
 template <int PFD, int MD = 0, int X = 0>
 static inline __attribute__((always_inline)) void kern_pair(const uint8_t * wg, const uint16_t * sg, const uint8_t * wu, const uint16_t * su,
         int rt, const uint8_t * xr, int nb, int b0, int b1, v_f32 & og, v_f32 & ou, const pf_next & nx = pf_next()) {
-    constexpr bool G = MD == 2;
+    constexpr bool G = MD == 2, NV = MD == 7;
     constexpr int WB = 256, NACC = 4, BS = G ? 2 : 1;
     const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
     rt = oracle_rt(rt);
@@ -3603,7 +3618,7 @@ static inline __attribute__((always_inline)) void kern_pair(const uint8_t * wg, 
         v_f32 dw[2], mw[2];
         v_s32 acc[2][NACC];
         UNR for (int r = 0; r < 2; r++) {
-            acc[r][0] = G ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + 32));
+            acc[r][0] = (G || NV) ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp + 32));
             UNR for (int a = 1; a < NACC; a++) acc[r][a] = svdup_n_s32(0);
         }
         UNR for (int h = 0; h < BS; h++) {
@@ -3616,6 +3631,7 @@ static inline __attribute__((always_inline)) void kern_pair(const uint8_t * wg, 
                     lo[r][j] = nib_lo<MD>(p8, v, lut);
                     hi[r][j] = nib_hi<MD>(p8, v, lut);
                 }
+                if constexpr (NV) { dw[r] = nv_scale(p32, sp[r], 0); mw[r] = nv_scale(p32, sp[r], 1); } else
                 if (h == 0) dw[r] = sc_load<MD>(p32, sp[r]);
                 else        mw[r] = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp[r])));
                 wp[r] += WB; sp[r] = sc_at<MD>(sp[r], 16);
@@ -3625,12 +3641,18 @@ static inline __attribute__((always_inline)) void kern_pair(const uint8_t * wg, 
                 const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xh + 4 * g)));
                 UNR for (int r = 0; r < 2; r++) {
                     const v_s8 w = svreinterpret_s8_u8(g < 4 ? lo[r][g & 3] : hi[r][g & 3]);
-                    acc[r][g % NACC] = svdot_s32(acc[r][g % NACC], w, xv);
+                    constexpr int NH = NACC / 2; const int ai = NV ? (g >> 2) * NH + g % NH : g % NACC;
+                    acc[r][ai] = svdot_s32(acc[r][ai], w, xv);
                 }
             }
         }
         const v_f32 dxv = svdup_n_f32(*(const float *) (xp + 36));
         UNR for (int r = 0; r < 2; r++) {
+            if constexpr (NV) {
+                res[r] = svmla_f32_x(p32, res[r], svmla_f32_x(p32, svmul_f32_x(p32, svcvt_f32_s32_x(p32, svadd_s32_x(p32, acc[r][0], acc[r][1])), dw[r]),
+                                                              svcvt_f32_s32_x(p32, svadd_s32_x(p32, acc[r][2], acc[r][3])), mw[r]), dxv);
+                continue;
+            }
             v_s32 s = acc[r][0];
             UNR for (int a = 1; a < NACC; a++) s = svadd_s32_x(p32, s, acc[r][a]);
             res[r] = svmla_f32_x(p32, res[r], svcvt_f32_s32_x(p32, s), svmul_f32_x(p32, dw[r], dxv));
@@ -4347,7 +4369,10 @@ static const wmat * router_q8_get(const ggml_tensor * r) {
     return &g_rq8[n2].m;
 }
 
-template <int MD, int PFD>
+// a per-expert (or per-tensor) factor of a weight, 1 without one (NVFP4: the ".scale" tensors)
+static inline float wscale(const ggml_tensor * t, int64_t e) { return !t ? 1.0f : ((const float *) t->data)[ggml_nelements(t) > 1 ? e : 0]; }
+// MD: the experts' format, MS: the shared expert's (both read the same x records: MS != MD only for formats with a record per 32 values)
+template <int MD, int PFD, int MS = MD>
 static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const float * x, float * y, int ith) {
     const int nth = c->nth, G = c->G, gsz = c->gsz, g = ith / gsz, w = ith % gsz;
     const int64_t K = L->router->ne[0], E = L->router->ne[1], F = L->up ? L->gate->ne[1] : L->gate->ne[1] / 2;
@@ -4363,7 +4388,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
     // while the SDOT tiles with their deep software prefetch run at 15+ GB/s per thread: dot_f32 only prefetches 2 KB ahead
     static const bool rpf = getenv("GGML_MOE_RPF") && atoi(getenv("GGML_MOE_RPF")) != 0;   // dsTH: no gain (bulk requests dropped), default off
     if (rpf) {
-        const int64_t rb = K * 4, sb = (int64_t) nbx * 2 * (256 + 32);
+        const int64_t rb = K * 4, sb = (int64_t) nbx * 2 * ((MS == 1 ? 512 : 256) + 32);
         const int64_t Ns = Fs / 16, total = Ns * sb + E * rb + (L->sh_gate_inp ? rb : 0);
         const int64_t lo = total * ith / nth, hi = total * (ith + 1) / nth, r0 = Ns * sb;
         for (int64_t e = 0; e < E; e++) {
@@ -4398,7 +4423,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
         // through dot_f32 against 15+ GB/s for the SDOT tile pairs, so a split by bytes left the ~30 router threads at ~25 us while
         // the shared-tile threads finished in ~2 us (dsXL: A2 min 0.76 / max 25.9 us, A: wait_all mean 21.6 us per FFN half)
         static const int64_t a_rw = [] { const char * e = getenv("GGML_MOE_A_RW"); const int v = e ? atoi(e) : 1; return (int64_t) (v < 1 ? 1 : v > 16 ? 16 : v); }();
-        const int64_t rb = rq ? (int64_t) nbx * (512 + 32) : K * 4 * a_rw, sb = (int64_t) nbx * 2 * (256 + 32);
+        const int64_t rb = rq ? (int64_t) nbx * (512 + 32) : K * 4 * a_rw, sb = (int64_t) nbx * 2 * ((MS == 1 ? 512 : 256) + 32);
         const int64_t NR = rq ? E / 16 : E;
         const int64_t Ns = Fs / 16, total = Ns * sb + NR * rb + (L->sh_gate_inp ? K * 4 * a_rw : 0);
         const int64_t lo = total * ith / nth, hi = total * (ith + 1) / nth;
@@ -4408,7 +4433,8 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
             const wmat mg = mat(L->sh_gate, 0), mu = mat(L->sh_up, 0);
             v_f32 ag, au;
             pf_next nx; nx.cold = i == 0 || off - sb < lo; nx.ext = nbx * (off + sb < hi && i + 1 < Ns ? 2 : 1);
-            kern_pairx<PFD, MD>(pfx_mode(), mg.wq, mg.ws, mu.wq, mu.ws, (int) i, xr, nbx, 0, nbx, ag, au, nx);
+            if constexpr (MS == 1) { ag = kern_k<PFD, 1>(mg.wq, mg.ws, (int) i, xr, nbx, 0, nbx); au = kern_k<PFD, 1>(mu.wq, mu.ws, (int) i, xr, nbx, 0, nbx); }
+            else kern_pairx<PFD, MS>(pfx_mode(), mg.wq, mg.ws, mu.wq, mu.ws, (int) i, xr, nbx, 0, nbx, ag, au, nx);
             svst1_f32(p32, c->hs + i * 16, swiglu_v(ag, au));
         }
         P(15);   // A1: shared-expert gate/up pairs; the rest of phase A (router rows) stays in slot 1
@@ -4495,12 +4521,14 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
         for (int q = 0; q < nu; q++) { sw[q] = expf(tv[q] - tv[0]); ws += sw[q]; }
         for (int q = 0; q < nu; q++) sw[q] = sw[q] / ws * L->w_scale;
     }
+    if (L->s_down) for (int q = 0; q < nu; q++) sw[q] *= wscale(L->s_down, sel[q]);
     const float shw = L->sh_gate_inp ? 1.0f / (1.0f + expf(-c->shg)) : 1.0f;
     P(3);
 
     const int64_t Nf = F / 16, NK = K / 16;
     const int nbf = (int) (F / 32);
-    static const bool by_tile = !(getenv("GGML_MOE_OWN") && !strcmp(getenv("GGML_MOE_OWN"), "expert"));
+    static const bool own_exp = getenv("GGML_MOE_OWN") && !strcmp(getenv("GGML_MOE_OWN"), "expert");
+    const bool by_tile = !own_exp || L->s_gate || MS != MD;
     if (by_tile) {
         // Tile ownership (default): CMG g computes its quarter of the row tiles of every selected expert, the quarter that
         // GGML_SDOT_NUMA_MOVE places in its own HBM stack (the graph's split). B: gate/up quarter of all experts; global sync
@@ -4531,6 +4559,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
                     warm = nxt;
                 }
                 kern_pairx<PFD, MD>(pfx, mg.wq, mg.ws, mu.wq, mu.ws, (int) rt, xr, nbx, 0, nbx, ag, au, nx);
+                if (L->s_gate) { ag = svmul_n_f32_x(p32, ag, wscale(L->s_gate, sel[s])); au = svmul_n_f32_x(p32, au, wscale(L->s_up, sel[s])); }
                 svst1_f32(p32, c->he[s] + rt * 16, swiglu_v(ag, au));
                 ITE(0, nit++);
             };
@@ -4620,7 +4649,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
                 if (Fs) {
                     const wmat md = mat(L->sh_down, 0);
                     for (int64_t rt = ta; rt < tb; rt++)
-                        accs[rt - ta] = svmla_f32_x(p32, accs[rt - ta], kern_k<PFD, MD>(md.wq, md.ws, (int) rt, sr, nbs, 0, nbs), svdup_n_f32(shw));
+                        accs[rt - ta] = svmla_f32_x(p32, accs[rt - ta], kern_k<PFD, MS>(md.wq, md.ws, (int) rt, sr, nbs, 0, nbs), svdup_n_f32(shw));
                     ITE(4, 0);
                 }
                 for (int64_t rt = ta; rt < tb; rt++) put(rt, accs[rt - ta]);
@@ -4633,7 +4662,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
                 }
                 if (Fs) {
                     const wmat md = mat(L->sh_down, 0);
-                    acc = svmla_f32_x(p32, acc, kern_k<PFD, MD>(md.wq, md.ws, (int) rt, sr, nbs, 0, nbs), svdup_n_f32(shw));
+                    acc = svmla_f32_x(p32, acc, kern_k<PFD, MS>(md.wq, md.ws, (int) rt, sr, nbs, 0, nbs), svdup_n_f32(shw));
                 }
                 put(rt, acc);
             }
@@ -4798,6 +4827,10 @@ extern "C" void ggml_sdot_moe_decode(struct ggml_sdot_moe_ctx * c, const struct 
     GGML_ASSERT(L->n_used <= moe_engine::NUSED && L->router->ne[0] % 64 == 0 && (L->up ? L->gate->ne[1] : L->gate->ne[1] / 2) % 64 == 0);
     // GGML_MOE_PFD: software prefetch distance of the engine's weight streams, in 256 B tiles (8, 16 default, 32)
     static const int pfd = [] { const char * e = getenv("GGML_MOE_PFD"); const int v = e ? atoi(e) : 16; return v >= 32 ? 32 : v >= 16 ? 16 : 8; }();   // dsSO: 16 best (B 13.4 vs 18.7 us at 8, 17.7 at 32)
+    if (L->gate->type == GGML_TYPE_NVFP4) {
+        if (L->sh_gate && sdot_is_q8(L->sh_gate)) moe_engine::decode_t<7, 16, 1>(c, L, x, y, ith); else moe_engine::decode_t<7, 16>(c, L, x, y, ith);
+        return;
+    }
     const bool g = sdot_is_g64(L->gate);
     if (pfd == 32)      { if (g) moe_engine::decode_t<2, 32>(c, L, x, y, ith); else moe_engine::decode_t<0, 32>(c, L, x, y, ith); }
     else if (pfd == 16) { if (g) moe_engine::decode_t<2, 16>(c, L, x, y, ith); else moe_engine::decode_t<0, 16>(c, L, x, y, ith); }
@@ -4808,12 +4841,13 @@ extern "C" void ggml_sdot_moe_decode(struct ggml_sdot_moe_ctx * c, const struct 
 // ---- the engine as the internal op GGML_SDOT_MOE_OP_ID ----
 static bool sdot_moe_mat_ok(const ggml_tensor * t, int64_t K, int64_t M, int64_t E, int md) {
     static const ggml_backend_buffer_type_t bt = ggml_backend_cpu_sdot_buffer_type();
-    if (!t || !t->extra || !t->buffer || t->buffer->buft != bt || !sdot_eligible(t) || sdot_is_q8(t)) return false;
-    if (t->type != (md == 2 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0)) return false;   // kernels for these two only (IQ4_NL read as Q4_0 gave NaN, s025 dpE)
+    if (!t || !t->extra || !t->buffer || t->buffer->buft != bt || !sdot_eligible(t) || (sdot_is_q8(t) != (md == 1))) return false;
+    if (md != 1 && t->type != (md == 2 ? GGML_TYPE_Q4_G64 : md == 7 ? GGML_TYPE_NVFP4 : GGML_TYPE_Q4_0)) return false;   // kernels for these two only (IQ4_NL read as Q4_0 gave NaN, s025 dpE)
     return t->ne[0] == K && t->ne[1] == M && t->ne[2] == E && M % 64 == 0;
 }
 
-extern "C" bool ggml_sdot_moe_op_supported(const struct ggml_tensor * op) {
+// s_gate, s_up, s_down: factors of the experts' weights (F32, one per expert or one in all), all or none. NVFP4 needs them and separate gate and up. GGML_SDOT_MOE_NV=0: no NVFP4 here
+static bool sdot_moe_ok(const struct ggml_tensor * op, const ggml_tensor * s_gate, const ggml_tensor * s_up, const ggml_tensor * s_down) {
     static const bool on = !(getenv("GGML_SDOT_MOE_OP") && atoi(getenv("GGML_SDOT_MOE_OP")) == 0);
     if (!on || op->type != GGML_TYPE_F32 || !ggml_is_contiguous(op)) return false;
     const ggml_tensor * x = op->src[0], * r = op->src[1], * g = op->src[2], * d = op->src[3];
@@ -4825,20 +4859,27 @@ extern "C" bool ggml_sdot_moe_op_supported(const struct ggml_tensor * op) {
     if (r->type != GGML_TYPE_F32 || r->ne[0] != K || r->ne[1] > moe_engine::EMAX || r->nb[0] != 4 || r->ne[2] != 1) return false;
     if (r->buffer && !ggml_backend_buft_is_host(r->buffer->buft)) return false;
     const int64_t E = r->ne[1];
-    const int md = sdot_is_g64(g) ? 2 : 0;
+    static const bool nv_on = !(getenv("GGML_SDOT_MOE_NV") && atoi(getenv("GGML_SDOT_MOE_NV")) == 0);
+    const int md = sdot_is_g64(g) ? 2 : g->type == GGML_TYPE_NVFP4 ? 7 : 0;
+    if (md == 7 ? (!nv_on || !u || !s_gate) : (s_gate || s_up || s_down)) return false;
+    if (md == 7) for (const ggml_tensor * t : { s_gate, s_up, s_down })
+        if (!t || t->type != GGML_TYPE_F32 || !ggml_is_contiguous(t) || (ggml_nelements(t) != 1 && (ggml_nelements(t) != E || t->ne[0] != E)) || (t->buffer && !ggml_backend_buft_is_host(t->buffer->buft))) return false;
     const int64_t F = u ? g->ne[1] : g->ne[1] / 2;
     if (F > moe_engine::FMAX) return false;
     if (!sdot_moe_mat_ok(g, K, u ? F : 2 * F, E, md) || (u && !sdot_moe_mat_ok(u, K, F, E, md)) || !sdot_moe_mat_ok(d, F, K, E, md)) return false;
     if (sg || su || sd) {
         if (!sg || !su || !sd) return false;
         const int64_t Fs = sg->ne[1];
-        if (Fs > moe_engine::FMAX || !sdot_moe_mat_ok(sg, K, Fs, 1, md) || !sdot_moe_mat_ok(su, K, Fs, 1, md) || !sdot_moe_mat_ok(sd, Fs, K, 1, md)) return false;
+        const int ms = md == 7 && sdot_is_q8(sg) ? 1 : md;
+        if (ms == 7) return false;   // a scale for these, too: not needed so far
+        if (Fs > moe_engine::FMAX || !sdot_moe_mat_ok(sg, K, Fs, 1, ms) || !sdot_moe_mat_ok(su, K, Fs, 1, ms) || !sdot_moe_mat_ok(sd, Fs, K, 1, ms)) return false;
     }
     if (si && (si->type != GGML_TYPE_F32 || ggml_nelements(si) != K || !ggml_is_contiguous(si) ||
                (si->buffer && !ggml_backend_buft_is_host(si->buffer->buft)))) return false;
     const int32_t nu = op->op_params[GGML_INTERNAL_OP_PARAMS];
     return nu >= 1 && nu <= moe_engine::NUSED && nu <= E;
 }
+extern "C" bool ggml_sdot_moe_op_supported(const struct ggml_tensor * op) { return sdot_moe_ok(op, nullptr, nullptr, nullptr); }
 
 // one engine ctx per thread count: its sync lines are reused by every layer and token (MoE and hc mix ops alike)
 static ggml_sdot_moe_ctx * engine_ctx(int nth) {
@@ -5684,7 +5725,7 @@ extern "C" bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor * op) {
     mo.src[8] = const_cast<ggml_tensor *>(ex->up);
     mo.op_params[GGML_INTERNAL_OP_PARAMS] = op->op_params[GGML_INTERNAL_OP_PARAMS];
     mo.op_params[GGML_INTERNAL_OP_PARAMS + 1] = op->op_params[GGML_INTERNAL_OP_PARAMS + 1];
-    return ggml_sdot_moe_op_supported(&mo);
+    return sdot_moe_ok(&mo, ex->s_gate, ex->s_up, ex->s_down);
 }
 extern "C" void ggml_sdot_engine_prof(int nth, int reset) {   // the shared engine context's phase profile (GGML_MOE_PROF=1)
     ggml_sdot_moe_ctx * c = engine_ctx(nth);
@@ -5701,9 +5742,10 @@ namespace moe_engine {
 // kern_kt with one record pointer per token (the tokens routed to an expert are not adjacent)
 template <int PFD, int MD, int NT>
 static inline __attribute__((always_inline)) void kern_kp(const uint8_t * wq, const uint16_t * ws, int rt, const uint8_t * const * xps, int nb, int b0, int b1, v_f32 * out) {
-    constexpr bool G = MD == 2;
+    constexpr bool G = MD == 2, NV = MD == 7;
     constexpr int WB = 256, NACC = 2, BS = G ? 2 : 1;
     const svbool_t p8 = svptrue_b8(), p32 = svptrue_b32();
+    const v_u8 lut = nib_lut<MD>(p8); (void) lut;
     const uint8_t * wp = wq + ((size_t) rt * nb + b0) * WB; const uint16_t * sp = ws + ((size_t) rt * nb + b0) * 16;
     const uint8_t * xp[NT];
     UNR for (int t = 0; t < NT; t++) xp[t] = xps[t] + (size_t) b0 * 64;
@@ -5716,7 +5758,7 @@ static inline __attribute__((always_inline)) void kern_kp(const uint8_t * wq, co
         v_f32 dw, mw;
         v_s32 acc[NT][NACC];
         UNR for (int t = 0; t < NT; t++) {
-            acc[t][0] = G ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp[t] + 32));
+            acc[t][0] = (G || NV) ? svdup_n_s32(0) : svdup_n_s32(*(const int32_t *) (xp[t] + 32));
             UNR for (int a = 1; a < NACC; a++) acc[t][a] = svdup_n_s32(0);
         }
         UNR for (int h = 0; h < BS; h++) {
@@ -5724,9 +5766,10 @@ static inline __attribute__((always_inline)) void kern_kp(const uint8_t * wq, co
             if (PFD && b + h + PFD < b1) { PF2(wp + (size_t) WB * PFD); if (!((b + h) & 7)) PF2(sp + 16 * PFD); }
             UNR for (int j = 0; j < 4; j++) {
                 v_u8 v = svld1_u8(p8, wp + 64 * j);
-                lo[j] = svand_n_u8_x(p8, v, 0x0F);
-                hi[j] = svlsr_n_u8_x(p8, v, 4);
+                lo[j] = nib_lo<MD>(p8, v, lut);
+                hi[j] = nib_hi<MD>(p8, v, lut);
             }
+            if constexpr (NV) { dw = nv_scale(p32, sp, 0); mw = nv_scale(p32, sp, 1); } else
             if (h == 0) dw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp)));
             else        mw = svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, sp)));
             wp += WB; sp += 16;
@@ -5734,11 +5777,16 @@ static inline __attribute__((always_inline)) void kern_kp(const uint8_t * wq, co
                 const v_s8 w = svreinterpret_s8_u8(g < 4 ? lo[g & 3] : hi[g & 3]);
                 UNR for (int t = 0; t < NT; t++) {
                     const v_s8 xv = svreinterpret_s8_s32(svdup_n_s32(*(const int32_t *) (xp[t] + 64 * h + 4 * g)));
-                    acc[t][g % NACC] = svdot_s32(acc[t][g % NACC], w, xv);
+                    acc[t][NV ? g >> 2 : g % NACC] = svdot_s32(acc[t][NV ? g >> 2 : g % NACC], w, xv);
                 }
             }
         }
         UNR for (int t = 0; t < NT; t++) {
+            if constexpr (NV) {
+                res[t] = svmla_n_f32_x(p32, res[t], svmla_f32_x(p32, svmul_f32_x(p32, svcvt_f32_s32_x(p32, acc[t][0]), dw), svcvt_f32_s32_x(p32, acc[t][1]), mw), *(const float *) (xp[t] + 36));
+                xp[t] += 64;
+                continue;
+            }
             const v_s32 sm = svadd_s32_x(p32, acc[t][0], acc[t][1]);
             res[t] = svmla_f32_x(p32, res[t], svcvt_f32_s32_x(p32, sm), svmul_n_f32_x(p32, dw, *(const float *) (xp[t] + 36)));
             if constexpr (G) res[t] = svmla_n_f32_x(p32, res[t], mw, *(const float *) (xp[t] + 40));
@@ -5773,7 +5821,7 @@ static ffnt_bufs * ffnt_get() {
     return b;
 }
 
-template <int MD, int PFD, int NT>
+template <int MD, int PFD, int NT, int MS = MD>
 static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     ffnt_bufs * B = ffnt_get();
     const int nth = c->nth, G = c->G, gsz = c->gsz, g = ith / gsz, w = ith % gsz;
@@ -5785,6 +5833,7 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     ggml_sdot_moe_layer Ls = {}; ggml_sdot_moe_layer * L = &Ls;
     L->router = dst->src[3]; L->gate = dst->src[4]; L->down = dst->src[5];
     L->sh_gate = dst->src[6]; L->sh_up = dst->src[7]; L->sh_down = dst->src[8]; L->sh_gate_inp = ex->sh_gate_inp; L->up = ex->up;
+    L->s_gate = ex->s_gate; L->s_up = ex->s_up; L->s_down = ex->s_down;
     L->n_used = dst->op_params[GGML_INTERNAL_OP_PARAMS];
     memcpy(&L->w_scale, &dst->op_params[GGML_INTERNAL_OP_PARAMS + 1], sizeof(float));
     const int64_t E = L->router->ne[1], F = L->up ? L->gate->ne[1] : L->gate->ne[1] / 2, Fs = L->sh_gate ? L->sh_gate->ne[1] : 0;
@@ -5826,7 +5875,7 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         // through dot_f32 against 15+ GB/s for the SDOT tile pairs, so a split by bytes left the ~30 router threads at ~25 us while
         // the shared-tile threads finished in ~2 us (dsXL: A2 min 0.76 / max 25.9 us, A: wait_all mean 21.6 us per FFN half)
         static const int64_t a_rw = [] { const char * e = getenv("GGML_MOE_A_RW"); const int v = e ? atoi(e) : 1; return (int64_t) (v < 1 ? 1 : v > 16 ? 16 : v); }();
-        const int64_t rb = rq ? (int64_t) nbx * (512 + 32) : K * 4 * a_rw, sb = (int64_t) nbx * 2 * (256 + 32);
+        const int64_t rb = rq ? (int64_t) nbx * (512 + 32) : K * 4 * a_rw, sb = (int64_t) nbx * 2 * ((MS == 1 ? 512 : 256) + 32);
         const int64_t NR = rq ? E / 16 : E;
         const int64_t Ns = Fs / 16, total = Ns * sb + NR * rb + (L->sh_gate_inp ? K * 4 * a_rw : 0);
         const int64_t lo = total * ith / nth, hi = total * (ith + 1) / nth;
@@ -5834,8 +5883,8 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
             if (off < lo || off >= hi) continue;
             const wmat mg = mat(L->sh_gate, 0), mu = mat(L->sh_up, 0);
             v_f32 ag[NT], au[NT];
-            kern_kt<PFD, MD, NT>(mg.wq, mg.ws, (int) i, xr, nbx, 0, nbx, ag);
-            kern_kt<PFD, MD, NT>(mu.wq, mu.ws, (int) i, xr, nbx, 0, nbx, au);
+            kern_kt<PFD, MS, NT>(mg.wq, mg.ws, (int) i, xr, nbx, 0, nbx, ag);
+            kern_kt<PFD, MS, NT>(mu.wq, mu.ws, (int) i, xr, nbx, 0, nbx, au);
             for (int t = 0; t < NT; t++) svst1_f32(p32, B->hs[t] + i * 16, swiglu_v(ag[t], au[t]));
         }
         FP(15);
@@ -5909,7 +5958,7 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         float ws = 0;
         for (int q = 0; q < nu; q++) { sw[q] = expf(tv[q] - tv[0]); ws += sw[q]; }
         for (int q = 0; q < nu; q++) {
-            const float wgt = sw[q] / ws * L->w_scale;
+            const float wgt = sw[q] / ws * L->w_scale * wscale(L->s_down, sel[q]);
             int u = 0; while (u < nU && ue[u] != sel[q]) u++;
             if (u == nU) { ue[u] = sel[q]; un[u] = 0; nU++; }
             utk[u][un[u]] = t; uw[u][un[u]] = wgt; un[u]++;
@@ -5929,6 +5978,7 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
             v_f32 ag[4], au[4];
             kern_kp_n<PFD, MD>(un[u], mg.wq, mg.ws, (int) rt, xps, nbx, 0, nbx, ag);
             kern_kp_n<PFD, MD>(un[u], mu.wq, mu.ws, (int) rt, xps, nbx, 0, nbx, au);
+            if (L->s_gate) for (int j = 0; j < un[u]; j++) { ag[j] = svmul_n_f32_x(p32, ag[j], wscale(L->s_gate, ue[u])); au[j] = svmul_n_f32_x(p32, au[j], wscale(L->s_up, ue[u])); }
             for (int j = 0; j < un[u]; j++) svst1_f32(p32, B->he[u][j] + rt * 16, swiglu_v(ag[j], au[j]));
         }
     }
@@ -5972,7 +6022,7 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
             if (Fs) {
                 const wmat md = mat(L->sh_down, 0);
                 v_f32 y[NT];
-                kern_kt<PFD, MD, NT>(md.wq, md.ws, (int) rt, B->hsq[g][0], nbs, 0, nbs, y);
+                kern_kt<PFD, MS, NT>(md.wq, md.ws, (int) rt, B->hsq[g][0], nbs, 0, nbs, y);
                 for (int t = 0; t < NT; t++) acc[t] = svmla_n_f32_x(p32, acc[t], y[t], shw[t]);
             }
             for (int t = 0; t < NT; t++) {
@@ -5996,6 +6046,13 @@ static void ffn_half_multi(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     static const bool p16 = [] { const char * e = getenv("GGML_MOE_PFD"); return !e || atoi(e) >= 16; }();   // as the one-token engine
     const bool g = sdot_is_g64(dst->src[4]);
     const int T = (int) dst->src[0]->ne[2];
+    if (dst->src[4]->type == GGML_TYPE_NVFP4) {
+        const bool q8 = dst->src[6] && sdot_is_q8(dst->src[6]);
+        #define FN(NT) do { if (q8) moe_engine::ffn_half_t<7, 16, NT, 1>(c, dst, ith); else moe_engine::ffn_half_t<7, 16, NT>(c, dst, ith); } while (0)
+        switch (T) { case 2: FN(2); break; case 3: FN(3); break; default: FN(4); break; }
+        #undef FN
+        return;
+    }
     #define FT(NT) do { if (p16) { if (g) moe_engine::ffn_half_t<2, 16, NT>(c, dst, ith); else moe_engine::ffn_half_t<0, 16, NT>(c, dst, ith); } \
                         else     { if (g) moe_engine::ffn_half_t<2, 8, NT>(c, dst, ith);  else moe_engine::ffn_half_t<0, 8, NT>(c, dst, ith); } } while (0)
     switch (T) { case 2: FT(2); break; case 3: FT(3); break; default: FT(4); break; }
@@ -6026,6 +6083,7 @@ static void ffn_half_one(ggml_sdot_moe_ctx * c, struct ggml_tensor * dst, const 
     ggml_sdot_moe_layer L = {};
     L.router = moe_engine::oracle(dst->src[3]); L.gate = dst->src[4]; L.down = dst->src[5];
     L.sh_gate = dst->src[6]; L.sh_up = dst->src[7]; L.sh_down = dst->src[8]; L.sh_gate_inp = ex->sh_gate_inp; L.up = ex->up;
+    L.s_gate = ex->s_gate; L.s_up = ex->s_up; L.s_down = ex->s_down;
     static const bool apf = getenv("GGML_MOE_APF") && atoi(getenv("GGML_MOE_APF")) != 0;   // phase A prefetch during the mix: off, dsSS A 13.4 -> 11.8 us only
     if (apf) moe_engine::prefetch_phase_a(&L, ith, nth);
     if (sdot_is_g64(wd)) hc_mix_any<2>(c, x, wn, wd, wu, n_lo, eps, mix, ith, nth);

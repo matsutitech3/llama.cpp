@@ -39,6 +39,7 @@ struct ggml_sdot_moe_layer {
     float w_scale;                                           // routed weights: softmax over the selected (normalized) times this
     // optional hc combine fused into the last phase (FFN half node): comb_dst[s][i] = y[i] * 2 sigmoid(comb_inj[s] / comb_hc)
     // + comb_res[s][i] for the hc streams s; y is then not written. comb_dst NULL: plain y
+    const struct ggml_tensor * s_gate, * s_up, * s_down;     // factors of the experts' weights (F32 [E] or [1]), or NULL
     const float * comb_res; float * comb_dst; const float * comb_inj; int comb_hc;
 };
 struct ggml_sdot_moe_ctx;
@@ -70,6 +71,8 @@ struct ggml_sdot_ffn_half_extra {   // same layout as the copy in src/models/qwe
     const struct ggml_tensor * up;            // separate expert up (gate in src 4), or NULL with merged gate_up
     // the next engine node's hc mix weights (W_di, W_up), or NULL: requested into L2 at the end of this node (GGML_HC_NEXT_PF)
     const struct ggml_tensor * next_wd, * next_wu;
+    // factors of the expert gate, up and down weights (NVFP4: the ".scale" tensors), F32 [n_expert] or [1]; or NULL
+    const struct ggml_tensor * s_gate, * s_up, * s_down;
 };
 #define GGML_SDOT_FFN_HALF_OP_ID "ggml_internal_sdot_ffn_half"
 bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor * op);

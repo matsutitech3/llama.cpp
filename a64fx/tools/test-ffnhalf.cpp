@@ -1,6 +1,7 @@
 // Stage 3 FFN half node (internal op ggml_internal_sdot_ffn_half: hc mix -> MoE + gated shared expert -> hc combine) against the
 // three nodes it replaces (hc mix op, MoE op, DSV4_HC_POST_X). Correctness at several thread counts; FFNHALF_BENCH=reps also times
-// both (one launch each, same pool). FFNHALF_SMALL=1: sizes for the emulator.
+// both (one launch each, same pool). FFNHALF_SMALL=1: sizes for the emulator. FFNHALF_NV=1: Qwen3.8-Flash-Next's formats (NVFP4 experts
+// with a factor per expert, BF16 shared expert; FFNHALF_NV=2: one factor in all) against the graph's matmuls.
 #include "ggml.h"
 #include "ggml-cpu.h"
 #include "ggml-backend.h"
@@ -33,20 +34,22 @@ static std::vector<uint8_t> rand_q(ggml_type t, int64_t rows, int64_t ncol, floa
 
 static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t NE, int n_used, int64_t F, int64_t Fs, bool merged, std::vector<int> nths, int reps) {
     ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
-    const ggml_type WT = GGML_TYPE_Q4_G64;
+    const int nv = getenv("FFNHALF_NV") ? atoi(getenv("FFNHALF_NV")) : 0;
+    const ggml_type WT = nv ? GGML_TYPE_NVFP4 : GGML_TYPE_Q4_G64, WS = nv ? GGML_TYPE_BF16 : GGML_TYPE_Q4_G64;
     ggml_init_params ipw = { 32 * ggml_tensor_overhead(), nullptr, true };
     ggml_context * cw = ggml_init(ipw), * cf = ggml_init(ipw);
     ggml_tensor * wd = ggml_new_tensor_2d(cw, env_type("FFNHALF_HC_WT"), hc * E, n_lo + hc), * wu = ggml_new_tensor_2d(cw, wd->type, n_lo, hc * E);
     ggml_tensor * gu = ggml_new_tensor_3d(cw, WT, E, (merged ? 2 : 1) * F, NE), * up = merged ? nullptr : ggml_new_tensor_3d(cw, WT, E, F, NE), * dn = ggml_new_tensor_3d(cw, WT, F, E, NE);
-    ggml_tensor * sg = ggml_new_tensor_2d(cw, WT, E, Fs), * su = ggml_new_tensor_2d(cw, WT, E, Fs), * sd = ggml_new_tensor_2d(cw, WT, Fs, E);
+    ggml_tensor * sg = ggml_new_tensor_2d(cw, WS, E, Fs), * su = ggml_new_tensor_2d(cw, WS, E, Fs), * sd = ggml_new_tensor_2d(cw, WS, Fs, E);
     ggml_tensor * wn = ggml_new_tensor_2d(cf, GGML_TYPE_F32, E, hc), * rt = ggml_new_tensor_2d(cf, GGML_TYPE_F32, E, NE);
     ggml_tensor * sgi = ggml_new_tensor_1d(cf, GGML_TYPE_F32, E);
+    ggml_tensor * sc[3] = {}; if (nv) for (auto & t : sc) t = ggml_new_tensor_1d(cf, GGML_TYPE_F32, nv == 2 ? 1 : NE);
     ggml_backend_buffer_t bw = ggml_backend_alloc_ctx_tensors_from_buft(cw, bs), bf = ggml_backend_alloc_ctx_tensors_from_buft(cf, ggml_backend_cpu_buffer_type());
     auto setq = [&](ggml_tensor * t, float s) { auto q = rand_q(t->type, ggml_nrows(t), t->ne[0], s); ggml_backend_tensor_set(t, q.data(), 0, q.size()); };
     setq(wd, 0.05f); setq(wu, 0.05f); setq(gu, 0.05f); if (up) setq(up, 0.05f); setq(dn, 0.05f); setq(sg, 0.05f); setq(su, 0.05f); setq(sd, 0.05f);
     std::normal_distribution<float> n1(1.f, 0.1f), n0(0.f, 1.f), nr(0.f, 0.1f);
     auto setf = [&](ggml_tensor * t, std::normal_distribution<float> & d) { std::vector<float> v(ggml_nelements(t)); for (auto & x : v) x = d(rng); ggml_backend_tensor_set(t, v.data(), 0, v.size() * 4); };
-    setf(wn, n1); setf(rt, nr); setf(sgi, nr);
+    setf(wn, n1); setf(rt, nr); setf(sgi, nr); if (nv) for (auto & t : sc) setf(t, n1);
     std::vector<float> xv(E * hc); for (auto & v : xv) v = n0(rng);
     const float eps = 1e-6f, w_scale = 1.0f;
     int bad = 0;
@@ -63,18 +66,31 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t NE, int n_used, int6
     hm->op_params[GGML_INTERNAL_OP_PARAMS] = (int32_t) hc; hm->op_params[GGML_INTERNAL_OP_PARAMS + 1] = (int32_t) n_lo;
     memcpy(&hm->op_params[GGML_INTERNAL_OP_PARAMS + 2], &eps, 4);
     ggml_tensor * mixed = ggml_view_2d(c, hm, E, 1, hm->nb[1], 0), * inj = ggml_view_2d(c, hm, hc, 1, hm->nb[1], E * sizeof(float));
-    ggml_tensor * a9r[9] = { mixed, rt, gu, dn, sg, su, sd, sgi, up };
-    ggml_tensor * mo = ggml_custom_4d(c, GGML_TYPE_F32, E, 1, 1, 1, a9r, up ? 9 : 8, nullptr, GGML_N_TASKS_MAX, (void *) GGML_SDOT_MOE_OP_ID);
-    mo->op_params[GGML_INTERNAL_OP_PARAMS] = n_used; memcpy(&mo->op_params[GGML_INTERNAL_OP_PARAMS + 1], &w_scale, 4);
+    ggml_tensor * mo;
+    if (!nv) {
+        ggml_tensor * a9r[9] = { mixed, rt, gu, dn, sg, su, sd, sgi, up };
+        mo = ggml_custom_4d(c, GGML_TYPE_F32, E, 1, 1, 1, a9r, up ? 9 : 8, nullptr, GGML_N_TASKS_MAX, (void *) GGML_SDOT_MOE_OP_ID);
+        mo->op_params[GGML_INTERNAL_OP_PARAMS] = n_used; memcpy(&mo->op_params[GGML_INTERNAL_OP_PARAMS + 1], &w_scale, 4);
+    } else {   // as the model's graph without the node
+        ggml_tensor * lg = ggml_mul_mat(c, rt, mixed), * ids = ggml_argsort_top_k(c, lg, n_used);
+        ggml_tensor * w = ggml_soft_max(c, ggml_reshape_2d(c, ggml_get_rows(c, ggml_reshape_3d(c, lg, 1, NE, 1), ids), n_used, 1));
+        ggml_tensor * m3 = ggml_reshape_3d(c, mixed, E, 1, 1);
+        ggml_tensor * h = ggml_mul(c, ggml_silu(c, ggml_mul_mat_id_ext(c, gu, m3, ids, sc[0], nullptr)), ggml_mul_mat_id_ext(c, up, m3, ids, sc[1], nullptr));
+        ggml_tensor * o = ggml_mul(c, ggml_mul_mat_id_ext(c, dn, h, ids, sc[2], nullptr), ggml_reshape_3d(c, w, 1, n_used, 1));
+        ggml_tensor * sum = ggml_cont(c, ggml_transpose(c, ggml_reshape_2d(c, o, E, n_used)));
+        sum = ggml_reshape_2d(c, ggml_sum_rows(c, sum), E, 1);
+        ggml_tensor * sh = ggml_mul_mat(c, sd, ggml_mul(c, ggml_silu(c, ggml_mul_mat(c, sg, mixed)), ggml_mul_mat(c, su, mixed)));
+        mo = ggml_add(c, sum, ggml_mul(c, sh, ggml_sigmoid(c, ggml_mul_mat(c, ggml_reshape_2d(c, sgi, E, 1), mixed))));
+    }
     ggml_tensor * ref = ggml_dsv4_hc_post_x(c, mo, x, inj, 2.0f, 1.0f / (float) hc, nullptr, nullptr);
-    if (!ggml_backend_dev_supports_op(cpu, hm) || !ggml_backend_dev_supports_op(cpu, mo)) { printf("reference ops not supported\nFAILED\n"); return 1; }
+    if (!ggml_backend_dev_supports_op(cpu, hm) || (!nv && !ggml_backend_dev_supports_op(cpu, mo))) { printf("reference ops not supported\nFAILED\n"); return 1; }
     ggml_cgraph * gr = ggml_new_graph(c); ggml_build_forward_expand(gr, ref);
     // the FFN half node
     ggml_tensor * a9[9] = { x, wd, wu, rt, gu, dn, sg, su, sd };
     ggml_tensor * fh = ggml_custom_4d(c, GGML_TYPE_F32, E, hc, 1, 1, a9, 9, nullptr, GGML_N_TASKS_MAX, (void *) GGML_SDOT_FFN_HALF_OP_ID);
     fh->op_params[GGML_INTERNAL_OP_PARAMS] = n_used; memcpy(&fh->op_params[GGML_INTERNAL_OP_PARAMS + 1], &w_scale, 4);
     memcpy(&fh->op_params[GGML_INTERNAL_OP_PARAMS + 2], &eps, 4);
-    static ggml_sdot_ffn_half_extra ex; ex = { sgi, wn, up };
+    static ggml_sdot_ffn_half_extra ex; ex = { sgi, wn, up, nullptr, nullptr, sc[0], sc[1], sc[2] };
     const uintptr_t ep = (uintptr_t) &ex; memcpy(&fh->op_params[GGML_INTERNAL_OP_PARAMS + 3], &ep, sizeof(ep));
     if (!ggml_backend_dev_supports_op(cpu, fh)) { printf("ffn half E=%lld: supports_op NO\nFAILED\n", (long long) E); return 1; }
     ggml_cgraph * go = ggml_new_graph(c); ggml_build_forward_expand(go, fh);
@@ -84,7 +100,7 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t NE, int n_used, int6
     double se = 0, sr = 0;
     for (int64_t i = 0; i < E * hc; i++) { const double d = o[i] - r[i]; se += d * d; sr += (double) r[i] * r[i]; }
     const double rel = std::sqrt(se / (sr + 1e-30));
-    const bool ok = rel < 1e-5;
+    const bool ok = rel < 1e-5;   // of the new streams; exchanged gate and up factors give 8e-5
     printf("ffn half E=%lld hc=%lld n_lo=%lld experts=%lld used=%d F=%lld Fs=%lld gate/up %s nth=%d: rel_rms %.2e %s\n", (long long) E, (long long) hc,
            (long long) n_lo, (long long) NE, n_used, (long long) F, (long long) Fs, merged ? "merged" : "separate", nth, rel, ok ? "OK" : "FAIL");
     fflush(stdout);
@@ -146,7 +162,10 @@ int main() {
     ggml_time_init();
     const int reps = getenv("FFNHALF_BENCH") ? atoi(getenv("FFNHALF_BENCH")) : 0;
     int bad = 0;
-    if (getenv("FFNHALF_SMALL")) {
+    if (getenv("FFNHALF_NV")) {   // Qwen3.8-Flash-Next's shapes, 64 of its 512 experts; small ones for the emulator
+        if (getenv("FFNHALF_SMALL")) bad += run(256, 4, 64, 16, 4, 128, 128, false, {1, 4, 8}, 0) + run(2560, 4, 128, 16, 10, 640, 640, false, {8}, 0);
+        else                         bad += run(2560, 4, 128, 64, 10, 640, 640, false, {1, 12, 48}, reps);
+    } else if (getenv("FFNHALF_SMALL")) {
         bad += run(256, 4, 64, 16, 4, 128, 128, true, {1, 4, 8}, 0);
         bad += run(512, 2, 128, 8, 2, 64, 64, false, {8}, 0);
     } else {   // the model's shapes, 64 of its 256 experts
