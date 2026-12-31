@@ -2894,12 +2894,13 @@ qmA|qmB|qmC)
   for x in "${L[@]}"; do l=${x%%|*}; r=${x#*|}; echo "== $l from Q8_0"; $W/mix $HOME/models/Qwen4-35B-A3B-Q4_G64.gguf $W/m.gguf -from $HOME/models/Qwen4-35B-A3B-Q8_0.gguf "$r" | tail -n 1
     GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1500 $B/bin/llama-perplexity -m $W/m.gguf $PIN -lm none -f $KD/ppl.txt -c 512 -b 1024 -ub 512 --chunks 8 --kl-divergence-base $KD/ref-8x512.kld --kl-divergence > $W/o 2>&1
     grep -E "Mean PPL\(Q\) *:|Mean PPL\(base\) *:|Mean +KLD|Median +KLD|Same top p *:" $W/o | cut -c1-90; grep -qE "Mean +KLD" $W/o || tail -n 5 $W/o | cut -c1-200; rm -f $W/m.gguf; done; rm -rf $W ;;
-qnA|qnB)
+qnA|qnB|qnC)
   # Cheap ways to a better Qwen4 file: more and more of Q4_G64 replaced by Q8_0, from what costs no memory (the n-gram table stays on the SSD) to what costs most. Size, KL divergence to Q8_0 over
-  # 8 x 512 and 2 x 4096 tokens, and speed: reading 2048 tokens, writing alone and behind 32k                                                                            ~45 min each
+  # 8 x 512 and 2 x 4096 tokens, and speed: reading 2048 tokens, writing alone and behind 32k. qnC: the candidates after a027: the
+  # hyper-connections did half of it, the n-gram table nothing                                                                                                          ~30 - 45 min each
   KD=$HOME/models/kld; W=/tmp/$USER/qn-$$; mkdir -p $W; export GGML_SDOT_Q6=0; unset LLAMA_STAGE_DIR; N='^per_layer_token_embd'; S='^(token_embd|output)|hc_|_shexp|ple_|gate_inp|indexer|ssm_(alpha|beta|conv1d)'
   clang++ -O2 -mcpu=a64fx -std=c++17 -fopenmp -Iggml/include a64fx/tools/gguf-mix.cpp $(for k in 1 2; do echo $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a; done) -ldl -lm $([ -e /usr/lib64/libibverbs.so ] && echo -libverbs) -o $W/mix || exit 1
-  case $PART in qnA) L=("as in production|^nothing\$" "n-gram table|$N" "n-gram table, all small tensors|$N|$S") ;; qnB) L=("all but the experts|^(?!.*_exps)" "all but the gate and up experts|^(?!.*(gate|up)_exps)") ;; esac
+  case $PART in qnA) L=("as in production|^nothing\$" "n-gram table|$N" "n-gram table, all small tensors|$N|$S") ;; qnC) L=("hyper-connections, shared experts, gates, attention, embeddings|^(?!per_layer_token_embd|.*_exps)" "hyper-connections only|hc_") ;; qnB) L=("all but the experts|^(?!.*_exps)" "all but the gate and up experts|^(?!.*(gate|up)_exps)") ;; esac
   for x in "${L[@]}"; do l=${x%%|*}; r=${x#*|}; echo "== $l from Q8_0"; $W/mix $HOME/models/Qwen4-35B-A3B-Q4_G64.gguf $W/m.gguf -from $HOME/models/Qwen4-35B-A3B-Q8_0.gguf "$r" | tail -n 1
     for c in "8x512 512 8" "2x4096 4096 2"; do read t n k <<< "$c"; [ -s $KD/ref-$t.kld ] || continue; echo "   -- $t tokens"
       GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 1500 $B/bin/llama-perplexity -m $W/m.gguf $PIN -lm none -f $KD/ppl.txt -c $n -b 1024 -ub 512 --chunks $k --kl-divergence-base $KD/ref-$t.kld --kl-divergence > $W/o 2>&1
