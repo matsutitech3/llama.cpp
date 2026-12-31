@@ -11,7 +11,7 @@ Speeds: tok/s for each user. "Full" = every user behind ~230 - 240k tokens. A da
 | qwen4-1-solo | 1 | 1 x 249k | 91 | 62 | 431 (131k - 240k) |
 | qwen4-1 | 1 | 4 share 196k | 90 / 53 / 37 | - | 588 (120k) |
 | qwen4-4-solo | 4 | 2 x 249k | 116 / 81, MTP (97 - 99 behind 8k - 33k) | - (110 at 32k) | 1,600 (250k) |
-| qwen4-4 | 4 | 4 x 249k, or 8 share them | 85 / 82 / 65, 8 users 42 | 4 users with 256k each: 53 | 1,600 (250k) |
+| qwen4-4 | 4 | 4 x 249k, or 8 share them | 116 with MTP / 84 / 66, 8 users 44 | 4 users with 256k each: 53 | 1,600 (250k) |
 | muse-1 | 1 | 1 x 249k | 49 code, 30 - 33 behind 8k - 33k | **17** | 32 (131k - 240k) |
 | muse-2 | 2 | 2 x 249k | 44 / 33 | 31 | 61 |
 | muse-4 | 4 | 4 x 249k | 63 / 46 / 30 | 44 | 95 |
@@ -33,10 +33,10 @@ One card is busy 8 - 20 % of the time in the mixed tests, so it can serve severa
 
 ## Which one
 - Qwen4 is the default model: every window and user count has a setting inside the target. One user: one node. Up to 4 long conversations: `qwen4-4`. Many users with mixed lengths: `qwen4-gpu`, `PROD_NODES=N`, two answers a node.
-- MTP is on only in the settings for one or two users. With more it slows Qwen4's pipeline (p107, p108). DFlash-2 is slower than MTP there (105 against 123 for one user).
+- MTP is loaded in every Qwen4 pipeline setting and drafts for the only user (116 code, 100 prose, against 85); with more users it stays quiet and costs nothing (p112). Drafts for 2 or 3 users at once lose. DFlash-2 is slower than MTP there (105 against 123 for one user).
 - Muse and Inkling need four nodes for long windows, and a card for the prompts: 100k new tokens take 11 - 57 minutes without one.
 - Muse and Inkling: `249088`, not 262144: the last resort of a slightly smaller window, for memory.
 
 ## Open
-1. The launcher with mistral-4-gpu and deepseek-14 (p111). 2. Users of the Qwen4 pipeline with MTP kept loaded (p112; p109 did not start). One answer of muse-4-gpu ran at 12 tok/s in place of 62 (a023): cause unknown. 3. The router with several four-node groups behind one card. 4. `qwen4-4` behind a card.
+1. The launcher with mistral-4-gpu and deepseek-14 (p111). 2. Qwen3.8-Flash-Next on 4 nodes (`flashnext-4`, not run yet). One answer of muse-4-gpu ran at 12 tok/s in place of 62 (a023): cause unknown. 3. The router with several four-node groups behind one card. 4. `qwen4-4` behind a card.
 5. Mistral with several users, and 249k on its cards. 6. DeepSeek: window, users, drafts for every user (p111), cards that work at the same time. 7. A run of a day or more. 8. LLIO in place of the NVMe on Fugaku.

@@ -15,7 +15,7 @@ profile() {
   case $1 in
     qwen4-1)       NODES=1; MODE=one;  CTX=196608; USERS=4; UB=1024; CRAM=1024 ;;            # up to 4 users who share 196k
     qwen4-1-solo)  NODES=1; MODE=one;  CTX=249088; USERS=1; CKPT=1 ;;                        # one user with a full window
-    qwen4-4)       NODES=4; MODE=pipe; CTX=996352; USERS=8; UB=1024; CUTS=10,21,32 ;;        # 4 full windows, or up to 8 users who share them
+    qwen4-4)       NODES=4; MODE=pipe; CTX=996352; USERS=8; UB=1024; CUTS=10,21,32; DRAFT=$G/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf; XENV="PIPE_SPEC_W=1" ;;   # 4 full windows, or up to 8 users who share them; MTP for the only user, no cost for more (p112)
     qwen4-4-solo)  NODES=4; MODE=pipe; CTX=498176; USERS=2; UB=1024; CUTS=10,21,32; DRAFT=$G/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf; XENV="PIPE_SPEC_W=1" ;;
     qwen4-gpu)     NODES=${PROD_NODES:-4}; MODE=each; CARDS=1; CTX=249088; USERS=2; UB=64; CKPT=1; XENV="GGML_ROWS_CACHE_MB=16 LLAMA_SLOT_CACHE=1"
                    GENV="LLAMA_SLOT_CACHE=1"; GARGS="-c 524288 -np 4 --kv-unified"; RENV="PD_TPS=31 PD_PASS=6.2,4.6,0.025 PD_LONG=0 PD_KB=30" ;;
