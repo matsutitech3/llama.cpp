@@ -1,0 +1,40 @@
+== node fx18.cloud.r-ccs.riken.jp part prV commit 544d6700c a64fx/serve: one-user servers on the more accurate files; a second sta
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 375G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-19_14:33:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2027-01-01_01:14:07 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d9f0089e9-7b9aacde0-6b3649f5-21210000-2aeaa0000.bin
+    2027-01-01_00:38:33 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1079728 s ago)
+== stage: untimed load took 51 s
+== the copy made in this start
+02:29:45 qwen4-1-solo-hq on 1 node(s): fx18
+02:31:49 ready after 124 s, GB left 0.7
+   code    1 at once: 74.9 tok/s each (13.3 ms a token), slowest 74.9, longest pause 0.09 s
+   prose   1 at once: 77.3 tok/s each (12.9 ms a token), slowest 77.3, longest pause 0.02 s
+   WIN qwen4-1-solo-hq        code  depth   8192:   8192 tokens read at  444.4 tok/s, first token after    18.4 s | decode  64.21 tok/s
+   WIN qwen4-1-solo-hq        prose depth   8460:     69 tokens read at   47.4 tok/s, first token after     1.5 s | decode  63.71 tok/s
+   errors in the server's log: 1
+2027-01-01 02:32:28 stopped
+1
+== copy present
+02:32:29 qwen4-1-solo-hq on 1 node(s): fx18
+02:33:21 ready after 53 s, GB left 0.9
+   code    1 at once: 81.3 tok/s each (12.3 ms a token), slowest 81.3, longest pause 0.04 s
+   prose   1 at once: 81.7 tok/s each (12.2 ms a token), slowest 81.7, longest pause 0.02 s
+   WIN qwen4-1-solo-hq        code  depth   8192:   8192 tokens read at  554.1 tok/s, first token after    14.8 s | decode  79.01 tok/s
+   WIN qwen4-1-solo-hq        prose depth   8460:     69 tokens read at  175.9 tok/s, first token after     0.4 s | decode  78.71 tok/s
+   errors in the server's log: 1
+2027-01-01 02:33:53 stopped
+0
+== the copy made, then the launcher's second start
+02:33:54 qwen4-1-solo-hq on 1 node(s): fx18
+02:35:00 the tables are on the SSD now: starting once more
+02:35:52 ready after 119 s, GB left 0.7
+   code    1 at once: 81.7 tok/s each (12.2 ms a token), slowest 81.7, longest pause 0.03 s
+   prose   1 at once: 81.6 tok/s each (12.3 ms a token), slowest 81.6, longest pause 0.02 s
+   WIN qwen4-1-solo-hq        code  depth   8192:   8192 tokens read at  483.4 tok/s, first token after    16.9 s | decode  79.81 tok/s
+   WIN qwen4-1-solo-hq        prose depth   8460:     69 tokens read at  176.9 tok/s, first token after     0.4 s | decode  79.55 tok/s
+   errors in the server's log: 1
+2027-01-01 02:36:27 stopped
+0
+== done
