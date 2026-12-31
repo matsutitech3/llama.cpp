@@ -19,6 +19,9 @@ static inline float frand(float sd) {
     xs ^= xs << 13; xs ^= xs >> 7; xs ^= xs << 17;
     return sd * 3.4641f * ((float) (xs >> 40) / 16777216.0f - 0.5f);
 }
+static ggml_type env_type(const char * n) {   // weights of the node: q4_g64 (default) or 8: q8_0
+    return getenv(n) && atoi(getenv(n)) == 8 ? GGML_TYPE_Q8_0 : GGML_TYPE_Q4_G64;
+}
 static std::vector<uint8_t> rand_q(ggml_type t, int64_t rows, int64_t ncol, float sd) {
     std::vector<float> f(ncol);
     const size_t rb = ggml_row_size(t, ncol);
@@ -35,7 +38,7 @@ static double rel_rms(const float * a, const float * b, size_t n) {
 static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t Hk, int64_t Hv, int64_t S, bool ba_q, std::vector<int> nths, int reps) {
     const int64_t n_qkv = (2 * Hk + Hv) * S, n_z = Hv * S, Kd = Hv * S, dc = 4;
     ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
-    const ggml_type WT = GGML_TYPE_Q4_G64;
+    const ggml_type WT = env_type("MIXER_WT");
     ggml_init_params ipw = { 32 * ggml_tensor_overhead(), nullptr, true };
     ggml_context * cw = ggml_init(ipw), * cf = ggml_init(ipw);
     ggml_tensor * wd = ggml_new_tensor_2d(cw, WT, hc * E, n_lo + hc), * wu = ggml_new_tensor_2d(cw, WT, n_lo, hc * E);
@@ -273,7 +276,7 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t Hk, int64_t Hv, int6
 static int run_rp(int64_t E, int64_t hc, int64_t n_lo, int64_t Hk, int64_t Hv, int64_t S, bool ba_q, std::vector<int> nths) {
     const int64_t n_qkv = (2 * Hk + Hv) * S, n_z = Hv * S, Kd = Hv * S, dc = 4, ncv = dc - 1, n_pend = 4, head = 1;
     ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
-    const ggml_type WT = GGML_TYPE_Q4_G64;
+    const ggml_type WT = env_type("MIXER_WT");
     ggml_init_params ipw = { 32 * ggml_tensor_overhead(), nullptr, true };
     ggml_context * cw = ggml_init(ipw), * cf = ggml_init(ipw);
     ggml_tensor * wd = ggml_new_tensor_2d(cw, WT, hc * E, n_lo + hc), * wu = ggml_new_tensor_2d(cw, WT, n_lo, hc * E);

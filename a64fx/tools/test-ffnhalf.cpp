@@ -20,6 +20,9 @@ static inline float frand(float sd) {   // fast: the full-size weights are ~0.8 
     xs ^= xs << 13; xs ^= xs >> 7; xs ^= xs << 17;
     return sd * 3.4641f * ((float) (xs >> 40) / 16777216.0f - 0.5f);   // uniform, standard deviation sd
 }
+static ggml_type env_type(const char * n) {   // weights of the node: q4_g64 (default) or 8: q8_0
+    return getenv(n) && atoi(getenv(n)) == 8 ? GGML_TYPE_Q8_0 : GGML_TYPE_Q4_G64;
+}
 static std::vector<uint8_t> rand_q(ggml_type t, int64_t rows, int64_t ncol, float sd) {
     std::vector<float> f(ncol);
     const size_t rb = ggml_row_size(t, ncol);
@@ -33,13 +36,13 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t NE, int n_used, int6
     const ggml_type WT = GGML_TYPE_Q4_G64;
     ggml_init_params ipw = { 32 * ggml_tensor_overhead(), nullptr, true };
     ggml_context * cw = ggml_init(ipw), * cf = ggml_init(ipw);
-    ggml_tensor * wd = ggml_new_tensor_2d(cw, WT, hc * E, n_lo + hc), * wu = ggml_new_tensor_2d(cw, WT, n_lo, hc * E);
+    ggml_tensor * wd = ggml_new_tensor_2d(cw, env_type("FFNHALF_HC_WT"), hc * E, n_lo + hc), * wu = ggml_new_tensor_2d(cw, wd->type, n_lo, hc * E);
     ggml_tensor * gu = ggml_new_tensor_3d(cw, WT, E, (merged ? 2 : 1) * F, NE), * up = merged ? nullptr : ggml_new_tensor_3d(cw, WT, E, F, NE), * dn = ggml_new_tensor_3d(cw, WT, F, E, NE);
     ggml_tensor * sg = ggml_new_tensor_2d(cw, WT, E, Fs), * su = ggml_new_tensor_2d(cw, WT, E, Fs), * sd = ggml_new_tensor_2d(cw, WT, Fs, E);
     ggml_tensor * wn = ggml_new_tensor_2d(cf, GGML_TYPE_F32, E, hc), * rt = ggml_new_tensor_2d(cf, GGML_TYPE_F32, E, NE);
     ggml_tensor * sgi = ggml_new_tensor_1d(cf, GGML_TYPE_F32, E);
     ggml_backend_buffer_t bw = ggml_backend_alloc_ctx_tensors_from_buft(cw, bs), bf = ggml_backend_alloc_ctx_tensors_from_buft(cf, ggml_backend_cpu_buffer_type());
-    auto setq = [&](ggml_tensor * t, float s) { auto q = rand_q(WT, ggml_nrows(t), t->ne[0], s); ggml_backend_tensor_set(t, q.data(), 0, q.size()); };
+    auto setq = [&](ggml_tensor * t, float s) { auto q = rand_q(t->type, ggml_nrows(t), t->ne[0], s); ggml_backend_tensor_set(t, q.data(), 0, q.size()); };
     setq(wd, 0.05f); setq(wu, 0.05f); setq(gu, 0.05f); if (up) setq(up, 0.05f); setq(dn, 0.05f); setq(sg, 0.05f); setq(su, 0.05f); setq(sd, 0.05f);
     std::normal_distribution<float> n1(1.f, 0.1f), n0(0.f, 1.f), nr(0.f, 0.1f);
     auto setf = [&](ggml_tensor * t, std::normal_distribution<float> & d) { std::vector<float> v(ggml_nelements(t)); for (auto & x : v) x = d(rng); ggml_backend_tensor_set(t, v.data(), 0, v.size() * 4); };
