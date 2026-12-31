@@ -18,7 +18,7 @@ powershell -ExecutionPolicy Bypass -File .\oryon-make-model.ps1 -DeleteSource -D
 powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1                 # chat page and API on http://127.0.0.1:8082
 ```
 
-**32 or 24 GB RAM:** use a smaller file instead of the second command: `oryon-tune-model.ps1 -Build IQ3_XXS -Original` (32 GB) or `-Build IQ2_S -Original` (24 GB), then `oryon-setup.ps1 -Model <the file it names>`. On the 48 GB test laptop they read at 370-430 tok/s and write at 35-39. [What fits](docs/oryon/CONFIGS.md#smaller-files-for-32-and-24-gb)
+**32 or 24 GB RAM:** use a smaller file instead of the second command: `oryon-tune-model.ps1 -Build IQ3_XXS -Original` (32 GB) or `-Build IQ2_S -Original` (24 GB), then `oryon-setup.ps1 -Model <the file it names>`. On the 48 GB test laptop they read at 275-430 tok/s and write at 31-40, depending on how much memory is free. [What fits](docs/oryon/CONFIGS.md#smaller-files-for-32-and-24-gb)
 
 Needs Windows 11 on Arm. 48 GB runs the 4-bit file with full settings, 32 GB with compact ones; no 32 or 24 GB machine has been tested. Other Snapdragon chips, including the Surface Pro, are untested: please report your numbers.
 [Install guide](docs/oryon/INSTALL.md) | [User manual](docs/oryon/manual/llama-snapdragon-manual.pdf) | [Which chips and RAM](docs/oryon/CONFIGS.md) | [All results](docs/oryon/RESULTS.md)

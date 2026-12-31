@@ -69,24 +69,49 @@ At 24-25 GB free the driver sometimes refuses and sometimes does not. Below abou
 
 KLD is against a high-precision file made from bartowski's Q8_0 (experts q5_K, everything else q8_0, perplexity 1.656), on one 32K-token text; it is a small test. The speeds are the first of two rounds for the IQ3_XXS and Q2_K_XL rows and iq4nl-d4, because the laptop slowed down during the second (iq4nl-d4 reached 308 / 42 two hours earlier with more RAM free); IQ2_S is the mean of both. Before the GPU could read these types, an older low-bit file read at 95 tok/s in hybrid mode; with it, 177.
 
-By context length, files built here with the tensor types of Unsloth's builds (read / write, not tuned; the real files read faster):
+**Expect less on a busy machine.** The same test that afternoon, with about 29 GiB free instead of 31 and another program using a part of the GPU (mean of two rounds, read / write):
 
-| Context | IQ2_S | Q2_K_XL | IQ3_XXS |
+| File | Empty context | 16K |
+|---|---|---|
+| iq4nl-d4 | 195 / 38 | 178 / 35 |
+| IQ3_XXS | 275 / 31 | 238 / 29 |
+| Q2_K_XL | 278 / 34 | 260 / 31 |
+| IQ2_S | 343 / 35 | 311 / 32 |
+| IQ3_XXS converted | 276 / 37 | 247 / 33 |
+| Q2_K_XL converted | 304 / 38 | 254 / 35 |
+
+Real tasks, thinking off, greedy, number of correct answers:
+
+| Task | iq4nl-d4 | IQ3_XXS | IQ2_S |
 |---|---|---|---|
-| 0 | 357 / 33 | 274 / 35 | 261 / 33 |
-| 8K | 318 / 35 | 263 / 29 | 301 / 32 |
-| 16K | 302 / 34 | 269 / 28 | 238 / 30 |
-| 32K | 308 / 30 | 253 / 30 | 255 / 28 |
-| 64K | 272 / 24 | 238 / 28 | 234 / 29 |
+| Python functions checked by their tests (HumanEval, 164) | 151 | 153 | 152 |
+| Japanese common sense (JCommonsenseQA, 200) | 186 | 194 | 192 |
+| Japanese reading, exact match (JSQuAD, 120) | 96 | 96 | 93 |
+| Japanese maths (MGSM, 80) | 68 | 69 | 65 |
+| One fact from a document of about 26K tokens (24) | 24 | 24 | 24 |
+| Two or more facts combined from such a document (36) | 28 | 22 | 23 |
+| Total (624) | 553 | 558 | 549 |
+
+The totals do not differ significantly (paired sign tests, p > 0.2). Closeness to the same high-precision file on three more texts, first choice the same: code 93.1 / 95.0 / 93.6%, Japanese 88.1 / 89.6 / 86.8%, a 32K-token technical text 88.5 / 90.2 / 85.3% (iq4nl-d4 / IQ3_XXS / IQ2_S). Thinking, tool use and long coding sessions were not tested.
+
+By context length (read / write). IQ2_S and IQ3_XXS are the real files, measured on 31 December; Q2_K_XL is a file built here with the same tensor types, and the real one reads faster:
+
+| Context | IQ2_S | Q2_K_XL (look-alike) | IQ3_XXS |
+|---|---|---|---|
+| 0 | 423 / 40 | 274 / 35 | 333 / 35 |
+| 8K | 388 / 37 | 263 / 29 | 314 / 31 |
+| 16K | 378 / 32 | 269 / 28 | 311 / 30 |
+| 32K | 339 / 34 | 253 / 30 | 247 / 31 |
+| 64K | 265 / 31 | 238 / 28 | 229 / 27 |
 
 Chats at once, each sending a long prompt at the same moment, memory held back:
 
 | Free at start | Load | IQ2_S | Q2_K_XL | IQ3_XXS |
 |---|---|---|---|---|
-| 24 GiB | 4 chats, 11K-token prompts | | 184 s | 190 s |
-| 24 GiB | 4 chats, 22K-token prompts | | 358 s | 380 s |
-| 17 GiB | 1 chat, 11K-token prompt | 158 / 32 tok/s | 153 / 30 tok/s | 125 / 27 tok/s |
-| 17 GiB | 2 chats, 11K-token prompts | 116 s | 129 s (second start) | 214 s |
+| 24 GiB | 4 chats, 11K-token prompts | | 184 s | 190 s; real file 216 s |
+| 24 GiB | 4 chats, 22K-token prompts | | 358 s | 380 s; real file: did not start (3 tries) |
+| 17 GiB | 1 chat, 11K-token prompt | 137-155 / 32 tok/s | 153 / 30 tok/s | 125 / 27 tok/s |
+| 17 GiB | 2 chats, 11K-token prompts | 122-149 s | 129 s (second start) | 214 s |
 
 Windows may give the GPU only half of the RAM. With the shared weights capped at 14 GiB (32 GB case) Q2_K_XL read at 189 and wrote at 28 tok/s; capped at 10 GiB (24 GB case) IQ2_S gave 123 / 28 and Q2_K_XL 84 / 21.
 

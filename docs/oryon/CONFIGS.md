@@ -57,19 +57,19 @@ powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1
 
 Without `-Original` the script converts the shared layers of IQ3_XXS or Q2_K_XL to q4_K: writing gets about 12% faster and the quality advantage is mostly lost.
 
-**24 GB:** take IQ2_S. With 17 GiB free it ran one chat with an 11K-token prompt (155 read / 32 write tok/s), two such chats at once in 122 s (3.9 GiB still free), and two 22K-token chats in 220 s (2.7 GiB free). With the GPU limited to 9 GiB of weights a 22K-token prompt still read at 105 and wrote at 23 tok/s. Q2_K_XL runs too, but came down to 1-2 GiB free.
+**24 GB:** take IQ2_S. With 17 GiB free it ran one chat with an 11K-token prompt (137-155 read / 32 write tok/s), two such chats at once in 122-149 s (2.5-3.9 GiB still free), and two 22K-token chats in 220-247 s (2.0-2.7 GiB free). With the GPU limited to 9 GiB of weights a 22K-token prompt still read at 105-116 and wrote at 23-26 tok/s. On 624 test tasks it did as well as the 4-bit file ([numbers](RESULTS.md#low-bit-files-q2_k_xl-iq3_xxs-iq2_s)). Q2_K_XL runs too, but came down to 1-2 GiB free.
 
 | Total context (shared by all chats) | 32 GB, Q2_K_XL (16.2 GB) | 32 GB, IQ3_XXS (17.3 GB) | 24 GB, IQ2_S (14.0 GB) | 24 GB, Q2_K_XL |
 |---|---|---|---|---|
 | 16K: 1 chat | fits | fits | **fits** | **tight** |
 | 32K: 1 x 32K or 2 x 16K | **fits** | **fits** | **fits** | **tight** |
 | 64K: 1 x 64K, 2 x 32K or 4 x 16K | **fits** | **fits** | **tight** | **very tight** |
-| 128K: 2 x 64K or 4 x 32K | **fits** | **tight** | no | no |
+| 128K: 2 x 64K or 4 x 32K | **fits** | **no** | no | no |
 | 256K | tight | no | no | no |
 
-Bold = run on the 48 GB laptop with memory held back (about 24.5 GiB free for "32 GB", 17 GiB for "24 GB"); the rest is computed from 1.8 GiB per 64K of context. No real 32 or 24 GB machine was tested. The IQ2_S tests used the real file; the 32 GB ones used files built here with the tensor types of Unsloth's builds, and the 64K test of Q2_K_XL its converted file. With 16 GB none of them fits.
+Bold = run on the 48 GB laptop with memory held back (about 24.5 GiB free for "32 GB", 17 GiB for "24 GB"); the rest is computed from 1.8 GiB per 64K of context. No real 32 or 24 GB machine was tested. The IQ2_S and IQ3_XXS tests used the real files (IQ3_XXS did not start with 128K in three tries, although a look-alike file had); the 32 GB tests of Q2_K_XL used a file built here with the same tensor types, and its 64K test on 24 GB the converted file. With 16 GB none of them fits.
 
-**Free memory decides the speed, not only whether it starts.** On the 48 GB laptop the 4-bit file read at 323 and wrote at 44 tok/s with 30-35 GiB free at start (3 runs), at 225 and 40 with 28 GiB free, and at 154 and 31 with 24 GiB free (1 run each; four of six starts with 24-28 GiB free failed). Close large programs, WSL included, before you start the server or measure.
+**Free memory decides the speed, not only whether it starts.** On the 48 GB laptop the 4-bit file read at about 300-350 tok/s in five of six runs with 30-35 GiB free at start (223 in the sixth), at 196-225 with 28 GiB free and at 154 with 24 GiB free (one run); writing was 39-44, 31-40 and 31 tok/s. Eight of twelve starts with 24-28 GiB free failed. Close large programs, WSL included, before you start the server or measure.
 
 ## What the scripts decide for you
 
