@@ -2547,6 +2547,8 @@ ggml_tensor * llama_model_qwen4exp::graph::build_ple(
     const int64_t n_seq_tokens = inp ? ubatch.n_seq_tokens : ubatch.n_tokens;
 
     ggml_tensor * w = model.layers[il].ple_conv1d;
+    // Qwen3.8-Flash-Next's NVFP4 file keeps it in BF16; the depthwise convolutions take F32 and F16 (40 k values, a few us)
+    if (w->type == GGML_TYPE_BF16) w = ggml_cast(ctx0, w, GGML_TYPE_F32);
 
     // prefill: the direct dilated conv with the silu folded in, [hc_dim, n_seq_tokens, n_seqs]
     static const bool dconv_ple = !(getenv("LLAMA_DCONV_PLE") && atoi(getenv("LLAMA_DCONV_PLE")) == 0);   // =0: the delta-net only
