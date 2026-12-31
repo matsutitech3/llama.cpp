@@ -1,0 +1,380 @@
+== node fx24.cloud.r-ccs.riken.jp part prU commit e134a898d sdot: attention with 12 query heads on a key head in the fast kernel; 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx24-root xfs, free 283G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_01:57:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_08:15:38 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2027-01-01_03:52:24 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1649064 s ago)
+== stage: untimed load took 51 s
+== trace
+04:02:40 flashnext-4 on 4 node(s): fx24,fx25,fx26,fx27
+04:03:11 ready after 31 s, GB left 5.5 5.6 7.1 7.2
+   code    1 at once: 41.5 tok/s each (24.1 ms a token), slowest 41.5, longest pause 0.08 s
+   WIN flashnext-4            code  depth   8192:   8192 tokens read at  826.1 tok/s, first token after     9.9 s | decode  40.34 tok/s
+   WIN flashnext-4            prose depth   8449:     58 tokens read at   99.7 tok/s, first token after     0.6 s | decode  40.30 tok/s
+   errors in the server's log: 1
+2027-01-01 04:03:45 stopped
+0: LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin (47.68 GiB, created 617 s ago)
+0: TRACE 04:03:18 decode stage 0 passes 42 tokens 42 comp 6.74 max 9.14 draft 0.00 wait 17.27 max 17.99 send 0.02 major 0 minor 387 preempted 315 ms 1025
+0: TRACE 04:03:28 prompt stage 0 passes 2 tokens 1024 comp 520.74 max 524.10 draft 0.00 wait 0.01 max 0.01 send 17.22 major 0 minor 2 preempted 167 ms 1053
+0: TRACE 04:03:34 decode stage 0 passes 41 tokens 41 comp 6.45 max 6.61 draft 0.00 wait 18.12 max 18.26 send 0.02 major 0 minor 0 preempted 233 ms 1013
+0: TRACE 04:03:39 decode stage 0 passes 41 tokens 41 comp 6.47 max 6.79 draft 0.00 wait 18.13 max 18.46 send 0.02 major 0 minor 0 preempted 194 ms 1014
+1: TRACE 04:03:17 decode stage 1 passes 42 tokens 42 comp 5.77 max 6.00 draft 0.03 wait 18.17 max 18.59 send 0.02 major 0 minor 311 preempted 113 ms 1007
+1: TRACE 04:03:27 prompt stage 1 passes 2 tokens 1024 comp 508.96 max 518.26 draft 4.32 wait 3.09 max 3.10 send 2.83 major 0 minor 1722 preempted 193 ms 1053
+1: TRACE 04:03:34 decode stage 1 passes 41 tokens 41 comp 6.04 max 6.17 draft 0.04 wait 18.66 max 18.90 send 0.02 major 0 minor 6 preempted 77 ms 1014
+1: TRACE 04:03:38 decode stage 1 passes 35 tokens 38 comp 6.56 max 21.59 draft 3.11 wait 22.38 max 161.48 send 0.02 major 0 minor 4 preempted 166 ms 1017
+2: TRACE 04:03:18 decode stage 2 passes 42 tokens 42 comp 5.31 max 5.50 draft 0.03 wait 18.67 max 19.04 send 0.02 major 0 minor 0 preempted 147 ms 1009
+2: TRACE 04:03:27 prompt stage 2 passes 2 tokens 1024 comp 459.88 max 463.09 draft 4.07 wait 46.41 max 46.54 send 2.98 major 0 minor 1689 preempted 116 ms 1061
+2: TRACE 04:03:33 decode stage 2 passes 40 tokens 43 comp 6.03 max 20.07 draft 11.99 wait 19.28 max 42.82 send 0.02 major 0 minor 0 preempted 140 ms 1018
+2: TRACE 04:03:39 decode stage 2 passes 40 tokens 43 comp 6.03 max 20.00 draft 2.62 wait 19.30 max 42.57 send 0.02 major 0 minor 0 preempted 152 ms 1019
+3: TRACE 04:03:18 decode stage 3 passes 42 tokens 42 comp 5.87 max 6.08 draft 0.19 wait 17.95 max 18.27 send 0.14 major 0 minor 0 preempted 134 ms 1009
+3: TRACE 04:03:27 prompt stage 3 passes 2 tokens 1024 comp 420.92 max 427.30 draft 0.02 wait 103.25 max 104.67 send 0.01 major 0 minor 1195 preempted 182 ms 1090
+3: TRACE 04:03:33 decode stage 3 passes 40 tokens 43 comp 6.60 max 20.00 draft 0.20 wait 18.10 max 26.98 send 0.14 major 0 minor 0 preempted 80 ms 1000
+3: TRACE 04:03:39 decode stage 3 passes 40 tokens 43 comp 6.59 max 20.03 draft 0.20 wait 18.14 max 26.74 send 0.14 major 0 minor 0 preempted 168 ms 1001
+== operations, one token
+04:03:45 flashnext-4 on 4 node(s): fx24,fx25,fx26,fx27
+04:04:16 ready after 31 s, GB left 5.5 5.5 7.1 7.2
+   code    1 at once: 40.2 tok/s each (24.9 ms a token), slowest 40.2, longest pause 0.08 s
+   WIN flashnext-4            code  depth    512:    512 tokens read at  278.8 tok/s, first token after     1.8 s | decode  39.93 tok/s
+   WIN flashnext-4            prose depth    769:     58 tokens read at  134.8 tok/s, first token after     0.4 s | decode  39.39 tok/s
+   errors in the server's log: 1
+2027-01-01 04:04:41 stopped
+0: LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin (47.68 GiB, created 682 s ago)
+0: === GGML_OP_PROF (thread 0): compute 2666.1 ms, barrier-wait 445.2 ms ===
+0: === per decode graph: wall in ggml_graph_compute 7065 us, host gap between graphs 26515 us (504 graphs) ===
+0: === per decode graph wall: min 5478  p50 5956  p90 6092  max 448636 us ===
+0: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+0: CUSTOM[f32,pp]                                                                     688.9      17.0    4596     153.6   0.00     847
+0: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=1,tg]                              371.8      16.5   12000      32.4   1.01     285
+0: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=1,tg]                              232.9       7.9    6000      40.1   0.82     230
+0: CUSTOM[f32,tg]                                                                     184.6      21.7    7500      27.5   0.00     483
+0: GET_ROWS[f8_e4m3 ne=160x16x1x1,pp]                                                  92.9      70.2     500     326.2   0.00       0
+0: MUL_MAT[bf16 K=2560 M=640 T=1,tg]                                                   35.3      68.4   12000       8.6   0.38     379
+0: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=508,pp]                            102.3       0.1      24    4266.2   3.90     111
+0: MUL_MAT[f32 K=2560 M=512 T=1,tg]                                                    69.2      18.3    6000      14.6   0.18     360
+0: MUL_MAT[bf16 K=2560 M=12288 T=1,tg]                                                 76.3       5.7    1500      54.6   1.15    1151
+0: SOFT_MAX[f32,tg]                                                                    54.3       4.9    6000       9.9   0.00       0
+0: MUL_MAT[bf16 K=2560 M=16384 T=508,pp]                                               53.3       4.6       9    6441.1   6.62      13
+0: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=508,pp]                             57.6       0.0      12    4799.8   3.47      98
+0: MUL_MAT[bf16 K=6144 M=2560 T=1,tg]                                                  45.5       2.8    1500      32.2   0.98     978
+0: MUL_MAT[bf16 K=640 M=2560 T=1,tg]                                                   31.8      13.6    6000       7.6   0.43     433
+0: GET_ROWS[f8_e4m3 ne=160x8128x1x1,pp]                                                34.5       8.1       1   42560.0   0.00       0
+0: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=768 k=f16,pp]                              36.8       0.9     597      63.2   0.30      25
+0: MUL_MAT[bf16 K=2560 M=512 T=1,tg]                                                   11.1      26.1    4500       8.3   0.32     317
+0: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=256 k=f16,pp]                              31.2       0.9     657      48.7   0.13      11
+0: LIGHTNING_INDEXER[f32,tg]                                                            2.0      29.2    1500      20.8   0.00    1610
+0: GATED_DELTA_NET[f32 ne=6144x636x1x1,pp]                                             24.5       3.6       9    3119.0   0.00       7
+0: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=54,pp]                              27.6       0.0      24    1152.5   1.54     409
+0: MUL_MAT[bf16 K=6144 M=2560 T=508,pp]                                                25.8       1.5      12    2277.2   7.02      14
+0: MUL[f32 ne=2560x10x1x1,pp]                                                          12.4      12.9    6000       4.2   0.00      49
+0: MUL_MAT[bf16 K=2560 M=10240 T=1,tg]                                                 21.4       2.8     500      48.5   1.08    1081
+0: TOP_K[f32,tg]                                                                       22.8       1.2    1500      16.0   0.00       0
+0: ROPE[f32,pp]                                                                        17.5       6.1    4536       5.2   0.00       8
+0: DSV4_HC_POST_X[f32 ne=2560x4x1x1,pp]                                                15.1       6.3    7500       2.9   0.00      35
+0: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=54,pp]                              17.4       0.0      12    1454.2   1.22     324
+0: GLU[f32 ne=640x1x1x1,tg]                                                            11.9       5.3    6000       2.9   0.00       3
+0: MUL_MAT[f32 K=2560 M=1 T=1,tg]                                                       7.5       8.5    6000       2.7   0.00       4
+0: SET_ROWS[f32,pp]                                                                    11.3       4.2    6048       2.6   0.00   39267
+0: GLU[f32 ne=640x10x1x1,pp]                                                           10.1       4.8    6000       2.5   0.00      31
+0: MUL_MAT[bf16 K=2560 M=12288 T=508,pp]                                               13.6       0.4       3    4642.7   6.88      14
+0: TOP_K_MASK[f16,tg]                                                                  11.5       1.5    1500       8.6   0.00       1
+0: MUL_MAT[f32 K=2560 M=512 T=508,pp]                                                  10.9       1.7      12    1046.4   1.27       5
+0: MUL_MAT[bf16 K=2560 M=128 T=1,tg]                                                    4.3       7.9    1500       8.2   0.08      80
+0: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=512 k=f16,pp]                              11.8       0.3     228      53.0   0.24      20
+1: === GGML_OP_PROF (thread 0): compute 2709.3 ms, barrier-wait 429.4 ms ===
+1: === per decode graph: wall in ggml_graph_compute 6993 us, host gap between graphs 26589 us (504 graphs) ===
+1: === per decode graph wall: min 5744  p50 5887  p90 5972  max 447727 us ===
+1: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+1: CUSTOM[f32,pp]                                                                     761.6      22.2    5104     153.6   0.00     847
+1: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=1,tg]                              407.2      16.9   13000      32.6   1.00     283
+1: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=1,tg]                              251.0       9.4    6500      40.1   0.82     230
+1: CUSTOM[f32,tg]                                                                     193.2      23.1    8000      27.0   0.00     491
+1: MUL_MAT[f32 K=2560 M=512 T=1,tg]                                                    95.6      59.8    6500      23.9   0.11     219
+1: MUL_MAT[bf16 K=2560 M=640 T=1,tg]                                                   38.9      75.6   13000       8.8   0.37     372
+1: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=508,pp]                            111.9       0.2      26    4313.0   3.86     109
+1: MUL_MAT[bf16 K=2560 M=12288 T=1,tg]                                                 73.4       9.7    1500      55.4   1.13    1135
+1: MUL_MAT[bf16 K=2560 M=16384 T=508,pp]                                               62.8       5.2      10    6801.6   6.27      12
+1: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=508,pp]                             63.8       0.4      13    4936.2   3.37      96
+1: SOFT_MAX[f32,tg]                                                                    58.7       4.9    6500       9.8   0.00       0
+1: MUL_MAT[bf16 K=640 M=2560 T=1,tg]                                                   36.5      17.2    6500       8.3   0.40     397
+1: MUL_MAT[bf16 K=6144 M=2560 T=1,tg]                                                  45.3       3.1    1500      32.3   0.97     975
+1: GATED_DELTA_NET[f32 ne=6144x636x1x1,pp]                                             27.8      12.7      10    4042.1   0.00       5
+1: MUL_MAT[bf16 K=2560 M=512 T=1,tg]                                                   11.4      27.3    4500       8.6   0.30     305
+1: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=768 k=f16,pp]                              37.3       0.7     597      63.8   0.30      25
+1: LIGHTNING_INDEXER[f32,tg]                                                            2.4      30.3    1500      21.8   0.00    1541
+1: ADD[f32 ne=2560x1x1x1,tg]                                                           26.4       5.8   18000       1.8   0.00      17
+1: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=256 k=f16,pp]                              30.0       0.8     651      47.3   0.13      11
+1: MUL_MAT[bf16 K=6144 M=2560 T=508,pp]                                                27.9       1.8      13    2287.8   6.98      14
+1: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=54,pp]                              27.9       0.0      26    1074.4   1.65     439
+1: MUL[f32 ne=2560x10x1x1,pp]                                                          14.5      10.8    6500       3.9   0.00      53
+1: TOP_K[f32,tg]                                                                       22.9       1.2    1500      16.1   0.00       0
+1: ROPE[f32,pp]                                                                        17.6       5.6    4536       5.1   0.00       8
+1: DSV4_HC_POST_X[f32 ne=2560x4x1x1,pp]                                                16.5       6.6    8000       2.9   0.00      35
+1: GLU[f32 ne=640x1x1x1,tg]                                                            14.0       5.2    6500       3.0   0.00       3
+1: GLU[f32 ne=640x10x1x1,pp]                                                           12.1       5.2    6500       2.7   0.00      29
+1: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=54,pp]                              16.8       0.0      13    1296.8   1.36     364
+1: MUL_MAT[f32 K=2560 M=1 T=1,tg]                                                       7.4       9.4    6500       2.6   0.00       4
+1: SET_ROWS[f32,pp]                                                                    11.7       4.1    6048       2.6   0.00   38441
+1: MUL_MAT[bf16 K=2560 M=12288 T=508,pp]                                               14.4       0.1       3    4836.7   6.61      13
+1: MUL_MAT[f32 K=2560 M=512 T=508,pp]                                                  12.3       1.0      13    1026.0   1.30       5
+1: TOP_K_MASK[f16,tg]                                                                  11.2       1.4    1500       8.4   0.00       1
+1: MUL_MAT[bf16 K=2560 M=128 T=1,tg]                                                    4.3       8.1    1500       8.3   0.08      79
+1: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=512 k=f16,pp]                              11.5       0.3     228      51.5   0.24      20
+1: MUL_MAT[bf16 K=2560 M=16384 T=54,pp]                                                 7.2       4.1      10    1123.1   4.03      75
+1: GATED_DELTA_NET[f32 ne=6144x182x1x1,pp]                                              7.6       2.7      10    1035.3   0.00      10
+2: === GGML_OP_PROF (thread 0): compute 2492.9 ms, barrier-wait 383.8 ms ===
+2: === per decode graph: wall in ggml_graph_compute 134792 us, host gap between graphs 4123373 us (4 graphs) ===
+2: === per decode graph wall: min 16735  p50 95373  p90 410067  max 410067 us ===
+2: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+2: CUSTOM[f32,pp]                                                                     681.6      20.5    4596     152.8   0.00     851
+2: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=1,tg]                              369.1      17.1   12000      32.2   1.02     286
+2: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=1,tg]                              235.3       9.6    6000      40.8   0.80     226
+2: CUSTOM[f32,tg]                                                                     182.8      21.5    7500      27.2   0.00     487
+2: MUL_MAT[f32 K=2560 M=512 T=1,tg]                                                    88.2      29.8    6000      19.7   0.13     267
+2: MUL_MAT[bf16 K=2560 M=640 T=1,tg]                                                   35.1      71.4   12000       8.9   0.37     369
+2: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=508,pp]                            102.7       0.1      24    4281.8   3.89     110
+2: MUL_MAT[bf16 K=2560 M=12288 T=1,tg]                                                 74.9       7.1    1500      54.7   1.15    1151
+2: MUL_MAT[bf16 K=2560 M=16384 T=508,pp]                                               55.3       4.5       9    6635.7   6.42      13
+2: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=508,pp]                             59.0       0.1      12    4921.3   3.38      96
+2: SOFT_MAX[f32,tg]                                                                    52.8       4.6    6000       9.6   0.00       0
+2: MUL_MAT[bf16 K=640 M=2560 T=1,tg]                                                   31.6      16.8    6000       8.1   0.41     406
+2: MUL_MAT[bf16 K=6144 M=2560 T=1,tg]                                                  45.5       2.5    1500      32.0   0.98     982
+2: GATED_DELTA_NET[f32 ne=6144x636x1x1,pp]                                             26.4      12.2       9    4282.9   0.00       5
+2: MUL_MAT[bf16 K=2560 M=512 T=1,tg]                                                   11.0      26.4    4500       8.3   0.31     315
+2: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=768 k=f16,pp]                              36.3       1.0     597      62.4   0.30      25
+2: LIGHTNING_INDEXER[f32,tg]                                                            1.8      30.7    1500      21.7   0.00    1549
+2: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=256 k=f16,pp]                              30.4       0.8     651      47.8   0.13      11
+2: MUL_MAT[bf16 K=6144 M=2560 T=508,pp]                                                25.7       1.5      12    2268.7   7.04      14
+2: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=54,pp]                              25.4       0.0      24    1060.5   1.67     445
+2: ROPE[f32,pp]                                                                        17.8       5.9    4536       5.2   0.00       8
+2: TOP_K[f32,tg]                                                                       22.4       1.2    1500      15.8   0.00       0
+2: MUL[f32 ne=2560x10x1x1,pp]                                                          13.6       9.9    6000       3.9   0.00      52
+2: ADD[f32 ne=2560x1x1x1,tg]                                                           19.0       4.2   13500       1.7   0.00      18
+2: DSV4_HC_POST_X[f32 ne=2560x4x1x1,pp]                                                15.6       5.9    7500       2.9   0.00      35
+2: GLU[f32 ne=640x1x1x1,tg]                                                            12.8       4.9    6000       3.0   0.00       3
+2: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=54,pp]                              15.3       0.1      12    1280.8   1.38     368
+2: MUL_MAT[f32 K=2560 M=1 T=1,tg]                                                       7.2       8.1    6000       2.6   0.00       4
+2: SET_ROWS[f32,pp]                                                                    11.2       4.1    6048       2.5   0.00   39983
+2: GLU[f32 ne=640x10x1x1,pp]                                                           10.1       4.9    6000       2.5   0.00      31
+2: MUL_MAT[bf16 K=2560 M=12288 T=508,pp]                                               14.3       0.1       3    4791.3   6.67      13
+2: GATED_DELTA_NET[f32 ne=6144x182x1x1,pp]                                              8.8       4.6       9    1486.8   0.00       7
+2: TOP_K_MASK[f16,tg]                                                                  12.0       1.4    1500       8.9   0.00       1
+2: MUL_MAT[bf16 K=2560 M=128 T=1,tg]                                                    4.2       8.3    1500       8.4   0.08      78
+2: MUL_MAT[f32 K=2560 M=512 T=508,pp]                                                  10.9       1.6      12    1039.8   1.28       5
+2: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=512 k=f16,pp]                              11.4       0.3     228      51.4   0.24      20
+2: MUL_MAT[bf16 K=2560 M=16384 T=54,pp]                                                 6.6       3.8       9    1150.1   3.94      73
+3: === GGML_OP_PROF (thread 0): compute 2713.8 ms, barrier-wait 382.2 ms ===
+3: === per decode graph: wall in ggml_graph_compute 121206 us, host gap between graphs 4107925 us (4 graphs) ===
+3: === per decode graph wall: min 16771  p50 84930  p90 366169  max 366169 us ===
+3: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+3: CUSTOM[f32,pp]                                                                     616.8      16.8    4084     155.1   0.00     838
+3: MUL_MAT[bf16 K=2560 M=248320 T=1,tg]                                               397.9       0.2     502     793.1   1.60    1603
+3: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=1,tg]                              339.4      13.7   11004      32.1   1.02     287
+3: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=1,tg]                              215.6       7.6    5502      40.6   0.81     227
+3: CUSTOM[f32,tg]                                                                     170.8      20.6    7002      27.3   0.00     486
+3: MUL_MAT[f32 K=2560 M=512 T=1,tg]                                                    74.5      37.1    5502      20.3   0.13     258
+3: MUL_MAT[bf16 K=2560 M=640 T=1,tg]                                                   31.8      63.8   11004       8.7   0.38     377
+3: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=508,pp]                             87.5       0.2      20    4385.2   3.80     108
+3: MUL_MAT[bf16 K=2560 M=12288 T=1,tg]                                                 76.2       6.8    1500      55.4   1.14    1136
+3: SOFT_MAX[f32,tg]                                                                    49.3       4.2    5502       9.7   0.00       0
+3: MUL_MAT[bf16 K=2560 M=16384 T=508,pp]                                               48.8       4.3       8    6642.2   6.42      13
+3: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=508,pp]                             50.5       0.0      10    5052.6   3.29      93
+3: MUL_MAT[bf16 K=6144 M=2560 T=1,tg]                                                  44.9       3.3    1500      32.2   0.98     978
+3: MUL_MAT[bf16 K=640 M=2560 T=1,tg]                                                   31.1      14.4    5502       8.3   0.40     397
+3: GATED_DELTA_NET[f32 ne=6144x636x1x1,pp]                                             23.8      15.5       8    4905.8   0.00       4
+3: MUL_MAT[bf16 K=2560 M=512 T=1,tg]                                                   11.5      26.3    4500       8.4   0.31     312
+3: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=768 k=f16,pp]                              36.7       0.8     597      62.8   0.30      25
+3: LIGHTNING_INDEXER[f32,tg]                                                            2.3      30.6    1500      21.9   0.00    1529
+3: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=256 k=f16,pp]                              30.4       0.7     651      47.8   0.13      11
+3: ADD[f32 ne=2560x1x1x1,tg]                                                           21.3       5.1   15024       1.8   0.00      18
+3: MUL_MAT[bf16 K=6144 M=2560 T=508,pp]                                                23.7       1.4      11    2286.6   6.99      14
+3: ROPE[f32,pp]                                                                        17.6       6.9    4536       5.4   0.00       8
+3: TOP_K[f32,tg]                                                                       22.6       1.2    1500      15.9   0.00       0
+3: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=54,pp]                              22.0       0.0      20    1102.6   1.60     428
+3: MUL[f32 ne=2560x10x1x1,pp]                                                          12.3       9.6    5502       4.0   0.00      51
+3: DSV4_HC_POST_X[f32 ne=2560x4x1x1,pp]                                                14.0       6.0    7004       2.8   0.00      35
+3: GLU[f32 ne=640x1x1x1,tg]                                                            11.9       4.4    5502       3.0   0.00       3
+3: SET_ROWS[f32,pp]                                                                    11.8       4.2    6048       2.6   0.00   38099
+3: GLU[f32 ne=640x10x1x1,pp]                                                           10.5       4.4    5502       2.7   0.00      28
+3: MUL_MAT[bf16 K=2560 M=12288 T=508,pp]                                               14.1       0.3       3    4797.7   6.66      13
+3: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=54,pp]                              13.5       0.0      10    1357.4   1.30     348
+3: MUL_MAT[f32 K=2560 M=1 T=1,tg]                                                       6.5       6.9    5502       2.4   0.00       4
+3: MUL_MAT[bf16 K=2560 M=128 T=1,tg]                                                    4.4       8.0    1500       8.2   0.08      80
+3: TOP_K_MASK[f16,tg]                                                                  10.8       1.3    1500       8.1   0.00       1
+3: GATED_DELTA_NET[f32 ne=6144x182x1x1,pp]                                              8.0       4.1       8    1508.4   0.00       7
+3: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=512 k=f16,pp]                              11.5       0.2     228      51.6   0.24      20
+3: SCALE[f32,tg]                                                                        8.8       2.4    2504       4.5   0.00       1
+== operations, 512 tokens
+04:04:42 flashnext-4 on 4 node(s): fx24,fx25,fx26,fx27
+04:05:14 ready after 32 s, GB left 5.5 5.6 7.1 7.2
+   code    1 at once: 36.9 tok/s each (27.1 ms a token), slowest 36.9, longest pause 0.08 s
+   WIN flashnext-4            code  depth   4096:   4096 tokens read at  764.0 tok/s, first token after     5.4 s | decode  34.80 tok/s
+   WIN flashnext-4            prose depth   4353:     58 tokens read at  110.4 tok/s, first token after     0.5 s | decode  34.33 tok/s
+   errors in the server's log: 1
+2027-01-01 04:05:46 stopped
+0: LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin (47.68 GiB, created 739 s ago)
+0: === GGML_OP_PROF (thread 0): compute 6597.4 ms, barrier-wait 903.3 ms ===
+0: === per decode graph: wall in ggml_graph_compute 12951 us, host gap between graphs 34670 us (707 graphs) ===
+0: === per decode graph wall: min 5763  p50 6705  p90 9324  max 492961 us ===
+0: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+0: CUSTOM[f32,pp]                                                                    1245.8      44.6    6573     196.3   0.00     647
+0: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=512,pp]                            727.1       1.1     168    4334.6   3.87     109
+0: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=1,tg]                              492.4      24.2   16632      31.1   1.06     297
+0: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=512,pp]                            417.3       0.2      84    4970.2   3.38      95
+0: MUL_MAT[bf16 K=2560 M=16384 T=512,pp]                                              371.5      25.5      63    6301.5   6.82      13
+0: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=1,tg]                              315.0      11.7    8316      39.3   0.83     235
+0: CUSTOM[f32,tg]                                                                     258.9      30.2   10395      27.8   0.00     478
+0: GET_ROWS[f8_e4m3 ne=160x16x1x1,pp]                                                 137.9      87.5     693     325.3   0.00       0
+0: GET_ROWS[f8_e4m3 ne=160x8192x1x1,pp]                                               127.1      70.3       7   28192.1   0.00       0
+0: MUL_MAT[bf16 K=6144 M=2560 T=512,pp]                                               180.7       8.9      84    2256.2   7.14      14
+0: GATED_DELTA_NET[f32 ne=6144x640x1x1,pp]                                            125.4      14.9      63    2227.3   0.00      10
+0: MUL_MAT[bf16 K=2560 M=640 T=1,tg]                                                   50.2      88.7   16632       8.3   0.39     392
+0: MUL_MAT[bf16 K=2560 M=12288 T=1,tg]                                                104.8       9.8    2079      55.1   1.14    1141
+0: MUL_MAT[f32 K=2560 M=512 T=1,tg]                                                    84.5      23.5    8316      13.0   0.20     404
+0: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=508,pp]                            103.6       0.1      24    4319.3   3.85     109
+0: MUL_MAT[bf16 K=2560 M=12288 T=512,pp]                                               97.2       3.1      21    4775.8   6.74      13
+0: MUL_MAT[f32 K=2560 M=512 T=512,pp]                                                  75.9      11.5      84    1041.2   1.29       5
+0: SOFT_MAX[f32,tg]                                                                    76.6       8.7    8316      10.3   0.00       0
+0: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=508 Nkv=4096 k=f16,pp]                           50.0      25.7       3   25245.0   2.03       0
+0: MUL_MAT[bf16 K=6144 M=2560 T=1,tg]                                                  65.2       4.1    2079      33.3   0.94     945
+0: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=512 Nkv=3584 k=f16,pp]                           62.8       4.4       3   22403.0   2.01       0
+0: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=4352 k=f16,pp]                             62.0       0.8     597     105.1   1.02      85
+0: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=4608 k=f16,pp]                             60.3       0.8     585     104.5   1.08      90
+0: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=508,pp]                             60.1       0.0      12    5014.8   3.32      94
+0: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=512 Nkv=3072 k=f16,pp]                           54.3       4.0       3   19428.7   1.99       0
+0: MUL_MAT[bf16 K=2560 M=16384 T=508,pp]                                               53.4       4.3       9    6420.0   6.64      13
+0: MUL_MAT[bf16 K=640 M=2560 T=1,tg]                                                   45.5      10.2    8316       6.7   0.49     490
+0: MUL_MAT[bf16 K=2560 M=640 T=512,pp]                                                 46.7       8.5     168     328.8   5.10      10
+0: MUL_MAT[bf16 K=2560 M=512 T=1,tg]                                                   16.7      34.2    6237       8.2   0.32     321
+0: LIGHTNING_INDEXER[f32,tg]                                                            3.5      44.1    2079      22.9   0.00    1466
+0: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=512 Nkv=2560 k=f16,pp]                           42.5       4.9       3   15804.3   2.04       0
+0: TOP_K[f32,tg]                                                                       40.2       1.9    2079      20.3   0.00       0
+0: ROPE[f32,pp]                                                                        33.9       7.6    6363       6.5   0.00      20
+0: SCALE[f32,pp]                                                                        5.9      32.6    1705      22.6   0.00      35
+0: DSV4_HC_POST_X[f32 ne=2560x4x1x1,pp]                                                23.2      12.4   10395       3.4   0.00      29
+0: MUL_MAT[bf16 K=2560 M=10240 T=1,tg]                                                 29.8       5.1     693      50.5   1.04    1039
+0: DSV4_HC_POST_X[f32 ne=2560x4x512x1,pp]                                              29.1       5.0     168     202.9   0.00     246
+1: === GGML_OP_PROF (thread 0): compute 6721.9 ms, barrier-wait 733.6 ms ===
+1: === per decode graph: wall in ggml_graph_compute 12232 us, host gap between graphs 27848 us (703 graphs) ===
+1: === per decode graph wall: min 5872  p50 6289  p90 8069  max 498452 us ===
+1: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+1: CUSTOM[f32,pp]                                                                    1365.9      43.0    7222     195.1   0.00     656
+1: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=512,pp]                            790.7       0.9     182    4349.7   3.86     108
+1: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=1,tg]                              555.9      25.1   17966      32.3   1.01     285
+1: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=512,pp]                            453.9       2.0      91    5009.9   3.35      94
+1: MUL_MAT[bf16 K=2560 M=16384 T=512,pp]                                              435.7      19.6      70    6503.9   6.60      13
+1: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=1,tg]                              347.5      12.2    8983      40.0   0.82     230
+1: CUSTOM[f32,tg]                                                                     271.7      32.8   11056      27.5   0.00     482
+1: MUL_MAT[bf16 K=6144 M=2560 T=512,pp]                                               196.8      11.1      91    2284.5   7.05      14
+1: MUL_MAT[f32 K=2560 M=512 T=1,tg]                                                   130.6      72.7    8983      22.6   0.12     232
+1: GATED_DELTA_NET[f32 ne=6144x640x1x1,pp]                                            155.9      27.1      70    2614.2   0.00       8
+1: MUL_MAT[bf16 K=2560 M=640 T=1,tg]                                                   51.5     100.2   17966       8.4   0.39     388
+1: MUL_MAT[bf16 K=2560 M=12288 T=1,tg]                                                105.2      11.5    2073      56.3   1.12    1118
+1: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=508,pp]                            116.2       0.1      26    4474.1   3.72     105
+1: MUL_MAT[bf16 K=2560 M=12288 T=512,pp]                                              100.9       0.4      21    4820.7   6.68      13
+1: MUL_MAT[f32 K=2560 M=512 T=512,pp]                                                  83.1       9.9      91    1021.3   1.31       5
+1: SOFT_MAX[f32,tg]                                                                    81.8       6.8    8983       9.9   0.00       0
+1: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=508 Nkv=4096 k=f16,pp]                           62.1      11.7       3   24579.3   2.08       0
+1: MUL_MAT[bf16 K=6144 M=2560 T=1,tg]                                                  63.7       3.3    2073      32.3   0.97     974
+1: MUL_MAT[bf16 K=2560 M=16384 T=508,pp]                                               62.7       3.9      10    6665.8   6.39      13
+1: MUL_MAT[bf16 K=640 M=2560 T=1,tg]                                                   46.9      19.5    8983       7.4   0.44     443
+1: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=512 Nkv=3584 k=f16,pp]                           61.3       4.7       3   21978.7   2.05       0
+1: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=508,pp]                             63.7       0.3      13    4922.1   3.38      96
+1: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=4352 k=f16,pp]                             60.8       0.9     597     103.4   1.03      86
+1: MUL_MAT[bf16 K=2560 M=640 T=512,pp]                                                 51.5       9.3     182     333.8   5.03      10
+1: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=4608 k=f16,pp]                             59.2       0.9     579     103.7   1.09      91
+1: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=512 Nkv=3072 k=f16,pp]                           48.0       9.6       3   19201.0   2.01       0
+1: MUL_MAT[bf16 K=2560 M=512 T=1,tg]                                                   16.0      35.5    6219       8.3   0.32     317
+1: ADD[f32 ne=2560x1x1x1,tg]                                                           41.9       9.1   28404       1.8   0.00      17
+1: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=512 Nkv=2560 k=f16,pp]                           42.1       6.0       3   16049.7   2.01       0
+1: LIGHTNING_INDEXER[f32,tg]                                                            2.5      42.9    2073      21.9   0.00    1535
+1: ROPE[f32,pp]                                                                        32.3       9.4    6327       6.6   0.00      20
+1: TOP_K[f32,tg]                                                                       38.0       2.1    2073      19.3   0.00       0
+1: DSV4_HC_POST_X[f32 ne=2560x4x512x1,pp]                                              30.6       6.1     182     201.6   0.00     247
+1: MUL[f32 ne=2560x10x1x1,pp]                                                          20.8      14.1    8983       3.9   0.00      53
+1: DSV4_HC_POST_X[f32 ne=2560x4x1x1,pp]                                                23.7       9.6   11056       3.0   0.00      33
+1: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=256 k=f16,pp]                              30.9       0.8     669      47.3   0.13      11
+1: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=512 Nkv=2048 k=f16,pp]                           28.5       2.3       3   10275.0   2.51       0
+2: === GGML_OP_PROF (thread 0): compute 6246.7 ms, barrier-wait 634.5 ms ===
+2: === per decode graph: wall in ggml_graph_compute 293741 us, host gap between graphs 1418297 us (13 graphs) ===
+2: === per decode graph wall: min 17925  p50 409060  p90 455132  max 461037 us ===
+2: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+2: CUSTOM[f32,pp]                                                                    1228.4      43.3    6507     195.4   0.00     654
+2: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=512,pp]                            730.1       0.8     168    4350.3   3.86     108
+2: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=1,tg]                              502.1      21.5   16584      31.6   1.04     292
+2: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=512,pp]                            424.6       0.7      84    5063.7   3.31      93
+2: MUL_MAT[bf16 K=2560 M=16384 T=512,pp]                                              385.0      25.4      63    6514.2   6.59      13
+2: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=1,tg]                              321.6      11.3    8292      40.1   0.82     230
+2: CUSTOM[f32,tg]                                                                     255.1      27.9   10365      27.3   0.00     486
+2: MUL_MAT[bf16 K=6144 M=2560 T=512,pp]                                               182.3       9.1      84    2278.9   7.07      14
+2: GATED_DELTA_NET[f32 ne=6144x640x1x1,pp]                                            146.5      17.6      63    2605.8   0.00       8
+2: MUL_MAT[f32 K=2560 M=512 T=1,tg]                                                   114.5      40.5    8292      18.7   0.14     280
+2: MUL_MAT[bf16 K=2560 M=640 T=1,tg]                                                   47.3      94.0   16584       8.5   0.38     385
+2: MUL_MAT[bf16 K=2560 M=12288 T=1,tg]                                                105.6       8.2    2073      54.9   1.15    1146
+2: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=508,pp]                            102.4       0.2      24    4275.8   3.89     110
+2: MUL_MAT[bf16 K=2560 M=12288 T=512,pp]                                              100.3       0.3      21    4792.6   6.72      13
+2: MUL_MAT[f32 K=2560 M=512 T=512,pp]                                                  75.9      11.1      84    1035.9   1.30       5
+2: SOFT_MAX[f32,tg]                                                                    74.6       5.1    8292       9.6   0.00       0
+2: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=508 Nkv=4096 k=f16,pp]                           69.4       4.8       3   24733.3   2.07       0
+2: MUL_MAT[bf16 K=6144 M=2560 T=1,tg]                                                  64.8       3.2    2073      32.8   0.96     958
+2: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=512 Nkv=3584 k=f16,pp]                           61.1       4.4       3   21847.7   2.06       0
+2: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=4352 k=f16,pp]                             62.2       1.0     597     105.9   1.01      84
+2: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=4608 k=f16,pp]                             60.1       0.9     579     105.4   1.07      90
+2: MUL_MAT[bf16 K=640 M=2560 T=1,tg]                                                   42.6      17.6    8292       7.3   0.45     452
+2: MUL_MAT[bf16 K=2560 M=16384 T=508,pp]                                               55.5       4.5       9    6670.1   6.39      13
+2: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=508,pp]                             59.4       0.1      12    4961.9   3.35      95
+2: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=512 Nkv=3072 k=f16,pp]                           54.0       3.8       3   19266.3   2.01       0
+2: MUL_MAT[bf16 K=2560 M=640 T=512,pp]                                                 47.2       8.4     168     330.6   5.08      10
+2: MUL_MAT[bf16 K=2560 M=512 T=1,tg]                                                   15.7      36.3    6219       8.4   0.31     314
+2: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=512 Nkv=2560 k=f16,pp]                           42.9       6.7       3   16531.3   1.95       0
+2: LIGHTNING_INDEXER[f32,tg]                                                            2.7      43.8    2073      22.4   0.00    1499
+2: ROPE[f32,pp]                                                                        32.0       8.8    6327       6.4   0.00      20
+2: ADD[f32 ne=2560x1x1x1,tg]                                                           33.2       6.8   22185       1.8   0.00      17
+2: TOP_K[f32,tg]                                                                       37.7       1.5    2073      18.9   0.00       0
+2: DSV4_HC_POST_X[f32 ne=2560x4x512x1,pp]                                              28.5       5.7     168     203.5   0.00     245
+2: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=512 Nkv=2048 k=f16,pp]                           31.9       1.6       3   11176.7   2.31       0
+2: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=256 k=f16,pp]                              31.7       0.9     669      48.7   0.13      11
+2: MUL[f32 ne=2560x10x1x1,pp]                                                          19.1      11.4    8292       3.7   0.00      56
+2: DSV4_HC_POST_X[f32 ne=2560x4x1x1,pp]                                                21.5       6.8   10365       2.7   0.00      37
+3: === GGML_OP_PROF (thread 0): compute 6212.1 ms, barrier-wait 709.4 ms ===
+3: === per decode graph: wall in ggml_graph_compute 267121 us, host gap between graphs 1437506 us (13 graphs) ===
+3: === per decode graph wall: min 16693  p50 361800  p90 415210  max 430119 us ===
+3: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+3: CUSTOM[f32,pp]                                                                    1103.6      34.8    5780     197.0   0.00     650
+3: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=512,pp]                            615.9       1.8     140    4412.0   3.80     107
+3: MUL_MAT[bf16 K=2560 M=248320 T=1,tg]                                               549.4       0.4     694     792.1   1.61    1605
+3: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=1,tg]                              465.1      19.9   15208      31.9   1.03     289
+3: MUL_MAT[bf16 K=2560 M=16384 T=512,pp]                                              329.3      24.8      56    6324.4   6.79      13
+3: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=512,pp]                            352.5       0.6      70    5044.6   3.33      94
+3: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=1,tg]                              294.1      10.3    7604      40.0   0.82     230
+3: CUSTOM[f32,tg]                                                                     238.2      28.6    9677      27.6   0.00     482
+3: GATED_DELTA_NET[f32 ne=6144x640x1x1,pp]                                            149.5      81.8      56    4129.8   0.00       5
+3: MUL_MAT[bf16 K=6144 M=2560 T=512,pp]                                               165.8       8.1      77    2257.4   7.13      14
+3: MUL_MAT[f32 K=2560 M=512 T=1,tg]                                                   101.0      49.9    7604      19.8   0.13     264
+3: MUL_MAT[bf16 K=2560 M=640 T=1,tg]                                                   42.6      85.5   15208       8.4   0.39     389
+3: MUL_MAT[bf16 K=2560 M=12288 T=1,tg]                                                106.8       7.2    2073      55.0   1.14    1143
+3: MUL_MAT[bf16 K=2560 M=12288 T=512,pp]                                               95.0       3.4      21    4688.4   6.87      13
+3: MUL_MAT_ID[nvfp4 K=2560 M=640 E=512 used=10 tok=508,pp]                             89.2       0.1      20    4462.9   3.73     106
+3: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=508 Nkv=4096 k=f16,pp]                           70.6       4.8       3   25149.3   2.03       0
+3: SOFT_MAX[f32,tg]                                                                    69.1       5.8    7604       9.9   0.00       0
+3: MUL_MAT[f32 K=2560 M=512 T=512,pp]                                                  67.1       5.9      70    1042.9   1.29       5
+3: MUL_MAT[bf16 K=6144 M=2560 T=1,tg]                                                  64.0       3.7    2073      32.7   0.96     963
+3: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=512 Nkv=3584 k=f16,pp]                           54.9      11.1       3   22006.7   2.05       0
+3: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=4352 k=f16,pp]                             61.8       0.8     597     104.9   1.02      85
+3: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=4608 k=f16,pp]                             59.6       0.8     579     104.4   1.08      90
+3: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=512 Nkv=3072 k=f16,pp]                           48.5       9.4       3   19298.7   2.00       0
+3: MUL_MAT[bf16 K=640 M=2560 T=1,tg]                                                   40.6      14.9    7604       7.3   0.45     448
+3: MUL_MAT[bf16 K=2560 M=16384 T=508,pp]                                               49.0       4.4       8    6665.0   6.39      13
+3: MUL_MAT_ID[nvfp4 K=640 M=2560 E=512 used=10 tok=508,pp]                             51.7       0.0      10    5176.8   3.22      91
+3: MUL_MAT[bf16 K=2560 M=512 T=1,tg]                                                   16.1      35.6    6219       8.3   0.32     315
+3: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=512 Nkv=2560 k=f16,pp]                           41.9       5.8       3   15891.0   2.03       0
+3: MUL_MAT[bf16 K=2560 M=640 T=512,pp]                                                 39.4       6.9     140     330.3   5.08      10
+3: LIGHTNING_INDEXER[f32,tg]                                                            2.3      42.8    2073      21.7   0.00    1546
+3: ROPE[f32,pp]                                                                        33.2       9.9    6327       6.8   0.00      19
+3: TOP_K[f32,tg]                                                                       38.7       1.8    2073      19.5   0.00       0
+3: ADD[f32 ne=2560x1x1x1,tg]                                                           30.4       7.0   20766       1.8   0.00      17
+3: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=256 k=f16,pp]                              30.9       0.7     669      47.3   0.13      11
+3: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=512 Nkv=2048 k=f16,pp]                           29.9       0.6       3   10175.0   2.53       0
+3: GATED_DELTA_NET[f32 ne=6144x636x1x1,pp]                                             20.8       9.2       8    3743.0   0.00       6
+3: DSV4_HC_POST_X[f32 ne=2560x4x512x1,pp]                                              23.8       4.5     140     202.6   0.00     246
+== done
