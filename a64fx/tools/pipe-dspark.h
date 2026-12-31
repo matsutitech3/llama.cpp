@@ -57,7 +57,7 @@ struct pipe_dspark : pipe_user {
         if (!s.empty()) setenv("LLAMA_PIPE_FEATS", s.c_str(), 1);
         setenv("LLAMA_N_RS_SEQ", std::to_string(block() + 2).c_str(), 1);
         setenv("LLAMA_RS_HIST",  std::to_string(block() + 2).c_str(), 0);   // models with recurrent layers keep whole states instead, so many for each sequence
-        if (!getenv("LLAMA_GRAPH_CACHE")) setenv("LLAMA_GRAPH_CACHE", std::to_string(std::max(1, users_max()) * (block() + 3) + 8).c_str(), 1);   // a graph for each cell of each user
+        if (!getenv("LLAMA_GRAPH_CACHE")) setenv("LLAMA_GRAPH_CACHE", std::to_string((users_max() + 1) * (block() + 3) + 8).c_str(), 1);   // a graph for each cell of each user
         if (last) setenv("LLAMA_WARM_TOKEN_EMBD", "1", 0);   // the drafter reads the target's token embeddings
         return true;
     }

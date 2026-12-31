@@ -206,6 +206,18 @@ void llama_model_qwen4exp::load_arch_hparams(llama_model_loader & ml) {
         case 48: type = LLM_TYPE_A3B; break;
         default: type = LLM_TYPE_UNKNOWN;
     }
+
+    // pipeline with a block drafter on the last stage: the layer inputs that it reads (LLAMA_PIPE_FEATS=il,il,..) travel behind the residual stream
+    if (const char * e = getenv("LLAMA_PIPE_FEATS")) {
+        while (*e && hparams.dsv41_n_feat < 8) {
+            char * end = nullptr;
+            const long il = strtol(e, &end, 10);
+            if (end == e) { break; }
+            hparams.dsv41_feat[hparams.dsv41_n_feat++] = (int32_t) il;
+            e = *end == ',' ? end + 1 : end;
+        }
+        hparams.dsv41_n_pipe = hparams.n_embd*(std::max(1u, hparams.dsv4_hc_mult) + hparams.dsv41_n_feat);
+    }
 }
 
 void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
@@ -647,13 +659,14 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
 
     ggml_tensor * inpL = nullptr;
     ggml_tensor * hin  = nullptr;
+    ggml_tensor * feat[8] = {};   // layer inputs on their way to the drafter
     if (!pipe_in) {
         inpL = build_inp_embd(model.tok_embd);
         cb(inpL, "model.input_embed", -1);
         ggml_build_forward_expand(gf, inpL);
     } else {
         // later stage: the hc-wide residual of the previous stage, one n_embd_pipe row per token
-        GGML_ASSERT(hparams.n_embd_pipe() == (uint32_t) (n_embd*hc) && "qwen4exp pipeline stream width mismatch");
+        GGML_ASSERT(hparams.n_embd_pipe() == (uint32_t) (n_embd*(hc + hparams.dsv41_n_feat)) && "qwen4exp pipeline stream width mismatch");
         auto inp_h = std::make_unique<llm_graph_input_embd_h>(hparams.n_embd_inp(), hparams.n_embd_pipe());
         inp_h->tokens = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_tokens);
         ggml_set_input(inp_h->tokens);
@@ -663,6 +676,20 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
         // set_input writes the tokens (or the input embeddings): keep that tensor allocated though no layer here reads it
         ggml_build_forward_expand(gf, ubatch.token ? inp_h->tokens : inp_h->embd);
         hin = inp_h->h;
+        if (hparams.dsv41_n_feat > 0) {
+            ggml_tensor * h = inp_h->h;
+            hin = ggml_cont(ctx0, ggml_view_2d(ctx0, h, n_embd*hc, n_tokens, h->nb[1], 0));
+            for (uint32_t k = 0; k < hparams.dsv41_n_feat; ++k) {
+                const int32_t f = hparams.dsv41_feat[k];
+                if (f < pl0) {
+                    feat[k] = ggml_cont(ctx0, ggml_view_2d(ctx0, h, n_embd, n_tokens, h->nb[1], (hc + k)*n_embd*h->nb[0]));
+                    if ((size_t) f < cparams.embeddings_layer_inp.size() && cparams.embeddings_layer_inp[f]) {
+                        res->t_layer_inp[f] = feat[k];
+                        ggml_build_forward_expand(gf, feat[k]);
+                    }
+                }
+            }
+        }
         cb(hin, "pipe_in", -1);
         res->add_input(std::move(inp_h));
     }
@@ -707,6 +734,9 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
         if ((pipe_prec != GGML_TYPE_F32 || pipe_copy) && std::find(pipe_cut.begin(), pipe_cut.end(), il) != pipe_cut.end()) {
             res_hc = pipe_copy ? ggml_cont(ctx0, ggml_scale(ctx0, res_hc, 1.0f)) : ggml_cast(ctx0, ggml_cast(ctx0, res_hc, pipe_prec), GGML_TYPE_F32);
             cb(res_hc, "pipe_cut", il);
+        }
+        for (uint32_t k = 0; pipe_out && k < hparams.dsv41_n_feat; ++k) {
+            if (hparams.dsv41_feat[k] == il) { feat[k] = hc_stream_mean(ctx0, res_hc); }
         }
         const bool tap_layer_inp = (size_t) il < cparams.embeddings_layer_inp.size() && cparams.embeddings_layer_inp[il];
 
@@ -801,6 +831,10 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
     if (pipe_out) {
         // stage boundary: every token's residual goes to the next stage (unmasked nextn extraction), nothing else here
         res->t_h_nextn = ggml_reshape_2d(ctx0, res_hc, n_embd*hc, n_tokens);
+        for (uint32_t k = 0; k < hparams.dsv41_n_feat; ++k) {   // zeros for a layer that is still to come
+            if (!feat[k]) { feat[k] = ggml_scale(ctx0, hc_stream_mean(ctx0, res_hc), 0.0f); }
+            res->t_h_nextn = ggml_concat(ctx0, res->t_h_nextn, ggml_reshape_2d(ctx0, feat[k], n_embd, n_tokens), 0);
+        }
         cb(res->t_h_nextn, "pipe_out", -1);
         ggml_build_forward_expand(gf, res->t_h_nextn);
         ggml_build_forward_expand(gf, inp_out_ids);
