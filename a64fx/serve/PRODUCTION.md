@@ -21,6 +21,7 @@ Speeds: tok/s for each user. "Full" = every user behind ~230 - 240k tokens. A da
 | inkling-1 | 1 | 1 x 131k | 43 | 32 at 64k, **19** at 240k (bench) | 100 |
 | inkling-4 | 4 | 2 x 249k | 51 / 38 / 29 | 33 | 159 |
 | mistral-3, mistral-4 | 3, 4 | 2, 4 x 249k | 42 - 49 / 33 / 32 (a024; 38 at 2 without drafts) | 38 code, 47 prose | 770 - 990 |
+| flashnext-4 | 4 | 249k shared by up to 4 (two full windows without drafts) | 59 with MTP / 40 / 33 (41 / 37 / 34 without) | 47 - 53 behind 120k (33 - 35 without) | 690 - 830 |
 | deepseek-14 | 14 | 131k shared by up to 8 | 57 / 47 / 27, 8 users 21 (drafts for up to 4 users) | 55 behind 120k | 813 (120k) - 1,008 |
 
 ## With L40S for the prompts (one Crescent Island is taken as two L40S)
@@ -51,5 +52,5 @@ One node: 163,840 tokens of context instead of 196,608. The old file: PROD_MODEL
 - Muse and Inkling: `249088`, not 262144: the last resort of a slightly smaller window, for memory.
 
 ## Open
-1. The launcher with mistral-4-gpu and deepseek-14 (p111). 2. Qwen3.8-Flash-Next on 4 nodes (`flashnext-4`, not run yet). One answer of muse-4-gpu ran at 12 tok/s in place of 62 (a023): cause unknown. 3. The router with several four-node groups behind one card. 4. `qwen4-4` behind a card.
+1. The launcher with mistral-4-gpu and deepseek-14 (p111). 2. Qwen3.8-Flash-Next (4-bit) on 8 nodes (p121); its experts are not in the fused node yet. One answer of muse-4-gpu ran at 12 tok/s in place of 62 (a023): cause unknown. 3. The router with several four-node groups behind one card. 4. `qwen4-4` behind a card.
 5. Mistral with several users, and 249k on its cards. 6. DeepSeek: window, users, drafts for every user (p111), cards that work at the same time. 7. A run of a day or more. 8. LLIO in place of the NVMe on Fugaku.
