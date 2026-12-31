@@ -3782,6 +3782,15 @@ ncA)
   # norm, residual, norm as one node (GGML_NORM_CHAIN) off / on, one node, no drafts                                                                  ~40 min
   for m in "$M" $HOME/models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf $(ls $HOME/models/inkling2-mini/*NVFP4*.gguf | head -1); do for d in 0 8192; do for v in 0 1 0 1; do
     echo "   $(basename $m .gguf | cut -c1-28), $d tokens, norm chain $v: $(GGML_NORM_CHAIN=$v GGML_SDOT_NUMA_MOVE=1 timeout -s KILL 900 ${BENCH/-m $M/-m $m} -p 0 -n 128 -d $d -b 2048 -ub 1024 -r 2 -o jsonl 2>/dev/null | python3 -c "import sys,json; print(' '.join('%.2f tok/s' % json.loads(l)['avg_ts'] for l in sys.stdin if l.startswith('{')))")"; done; done; done ;;
+tqX)
+  # Why an answer among others is slower from the server than in llama-batched-bench: Qwen4 on one node, the client on another; where a pass goes (LLAMA_SERVER_PROF), 48 / 47 threads          ~35 min
+  set -- $(scontrol show hostnames "$SLURM_JOB_NODELIST"); HA=$1; HC=$2; O=$HOME/tqx-$$; mkdir -p $O; PD_KEY=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'); export PD_KEY
+  echo "== llama-batched-bench"; srun --overlap -N 1 -w $HA --ntasks-per-node=1 -c 48 env GGML_SDOT_NUMA_MOVE=1 $B/bin/llama-batched-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -kvu -c 16384 -b 2048 -ub 1024 -npp 1024 -ntg 128 -npl 1,2,3,4 2>&1 | grep -E "^\| *1024 " | cut -c1-140
+  for v in "48 threads:48:0xFFFFFFFFFFFF:X=1" "48 threads, large cache, idle conversations kept:48:0xFFFFFFFFFFFF:LLAMA_SLOT_CACHE=1" "47 threads:47:0x7FFFFFFFFFFF:X=1" "44 threads:44:0x7FF7FF7FF7FF:X=1"; do IFS=: read name t mask e <<< "$v"; C=32768; [ "$e" = LLAMA_SLOT_CACHE=1 ] && C=249088
+    srun --overlap -N 1 -w $HA --ntasks-per-node=1 -c 48 env $e LLAMA_SERVER_PROF=1 LLAMA_DECODE_PROF=2 MALLOC_ARENA_MAX=2 GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 LLAMA_API_KEY=$PD_KEY $B/bin/llama-server -m $M -t $t -C $mask --cpu-strict 1 --poll 100 -fa on -lm mlock -c $C -b 1024 -ub 1024 -np 4 --kv-unified --cache-ram 0 --jinja --host 0.0.0.0 --port 18091 --threads-http 24 --ctx-checkpoints 1 > $O/d.log 2>&1 & PB=$!
+    for i in $(seq 600); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' http://$HA:18091/health)" = 200 ] && break; sleep 1; done; echo "== server, $name"
+    srun --overlap -N 1 -w $HC --ntasks-per-node=1 -c 8 --export=ALL timeout -s KILL 900 python3 a64fx/tools/at-once.py http://$HA:18091 1,2,3,4 raw,stream,chat 2>&1 | cut -c1-200
+    grep -h "prof:" $O/d.log | sed 's/.*prof: /   /' | sort | uniq | awk 'NR % 4 == 1' | head -n 14; stop_srun $PB; grep -h "LLAMA_DECODE_PROF" $O/d.log | cut -c1-330; sleep 3; done; rm -rf $O ;;
 tqV)
   # Qwen4, several answers at once on one node: speeds, each change of s042 - s045 off, profile                     ~25 min
   O=/tmp/$USER-tqv-$$; bb() { local q=$1 t=$2 c=$3; shift 3; env GGML_SDOT_NUMA_MOVE=1 "$@" timeout -s KILL 1500 $B/bin/llama-batched-bench -m $M -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -kvu -c $c -b 2048 -ub 1024 -npp $t -ntg 128 -npl $q > $O 2>&1; grep -E "^\\| *$t " $O | cut -c1-140; }

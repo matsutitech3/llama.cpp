@@ -3937,8 +3937,10 @@ private:
     int64_t n_decode      = 0;
     int64_t n_post_decode = 0;
     int64_t n_sampl       = 0;
-// #define DEBUG_TIMINGS
-#ifdef DEBUG_TIMINGS
+    int64_t t_between     = 0; // from the end of one update_slots() to the start of the next, while slots are busy
+    int64_t t_last_end    = 0;
+    // LLAMA_SERVER_PROF=1: means per pass of the last 5 s, in the log
+    const bool srv_prof = getenv("LLAMA_SERVER_PROF") && atoi(getenv("LLAMA_SERVER_PROF")) != 0;
     struct scoped_timer {
         int64_t & t;
         int64_t & n;
@@ -3951,12 +3953,6 @@ private:
             n++;
         }
     };
-#else
-    struct scoped_timer {
-        scoped_timer(int64_t &, int64_t &) {}
-        ~scoped_timer() {}
-    };
-#endif
 
     // fill slot.inp_embd with the next rows of the audio stream
     // returns false if the slot has nothing to decode now
@@ -4021,18 +4017,22 @@ private:
     }
 
     void update_slots() {
-#ifdef DEBUG_TIMINGS
-        static int64_t t_prev = 0;
-        int64_t t_start = ggml_time_us();
-        if (t_start - t_prev > 5 * 1000 * 1000) { // every 5 seconds
-            t_prev = t_start;
-            SRV_INF("n_pre_decode      = %" PRId64 "\n", n_pre_decode);
-            SRV_INF("avg t_pre_decode  = %f ms\n", (double) t_pre_decode / n_pre_decode / 1000.0);
-            SRV_INF("avg t_decode      = %f ms\n", (double) t_decode / n_decode / 1000.0);
-            SRV_INF("avg t_post_decode = %f ms\n", (double) t_post_decode / n_post_decode / 1000.0);
-            SRV_INF("avg t_sampl       = %f ms\n", (double) t_sampl / n_sampl / 1000.0);
+        if (srv_prof) {
+            static int64_t t_prev = 0;
+            const int64_t t_now = ggml_time_us();
+            if (t_last_end && t_now - t_last_end < 5000) { t_between += t_now - t_last_end; }
+            if (t_now - t_prev > 5 * 1000 * 1000) {
+                if (n_decode > 0) {
+                    const double k = 1.0 / n_decode / 1000.0;
+                    SRV_INF("prof: %d passes, ms a pass: whole loop %.2f, before %.2f, decode %.2f, after %.2f (sampling %.2f in %.2f calls), between passes %.2f\n",
+                            (int) n_decode, (t_now - t_prev)*k, t_pre_decode*k, t_decode*k, t_post_decode*k, t_sampl*k, (double) n_sampl/n_decode, t_between*k);
+                }
+                t_prev = t_now;
+                t_pre_decode = t_decode = t_post_decode = t_sampl = t_between = 0;
+                n_pre_decode = n_decode = n_post_decode = n_sampl = 0;
+            }
         }
-#endif
+        struct at_end { int64_t & t; ~at_end() { t = ggml_time_us(); } } mark_end { t_last_end };
 
         // check if all slots are idle
         // a realtime slot waiting for audio has no work, the next audio control task wakes the loop
@@ -4145,9 +4145,9 @@ private:
 
                 batch.render(off, n_tokens);
                 bool ok = decode(n_batch, off);
-#ifdef DEBUG_TIMINGS
-                llama_synchronize(ctx_tgt);
-#endif
+                if (srv_prof) {
+                    llama_synchronize(ctx_tgt);
+                }
 
                 if (ok) {
                     // move the head of the batch forward with the number of tokens we just processed
