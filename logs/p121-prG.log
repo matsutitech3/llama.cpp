@@ -1,0 +1,92 @@
+== node fx20.cloud.r-ccs.riken.jp part prG commit fcc96b80a a64fx/serve: flashnext-4 as measured in p120 (MTP for a single user, 2
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx20-root xfs, free 391G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_20:50:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-25_00:41:24 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-21bc0-770a8b080-6b2d3d16-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1673628 s ago)
+== stage: untimed load took 51 s
+== no drafts
+05:44:56 flashnext-8 on 8 node(s): fx20,fx21,fx24,fx26,fx27,fx28,fx29,fx30
+05:46:09 the tables are on the SSD now: starting once more
+05:46:35 ready after 100 s, GB left 7.9 9.4 9.5 9.8 9.8 11.5 11.6 11.6
+   code    1 at once: 39.0 tok/s each (25.6 ms a token), slowest 39.0, longest pause 0.09 s
+   code    2 at once: 38.2 tok/s each (26.2 ms a token), slowest 38.2, longest pause 0.21 s
+   code    4 at once: 37.6 tok/s each (26.6 ms a token), slowest 37.6, longest pause 0.22 s
+   code    8 at once: 28.3 tok/s each (35.4 ms a token), slowest 28.2, longest pause 0.28 s
+   code    16 at once: 20.3 tok/s each (49.2 ms a token), slowest 19.6, longest pause 0.73 s
+   code    32 at once: 13.4 tok/s each (74.8 ms a token), slowest 13.3, longest pause 0.60 s
+   prose   1 at once: 39.7 tok/s each (25.2 ms a token), slowest 39.7, longest pause 0.04 s
+   prose   2 at once: 39.2 tok/s each (25.5 ms a token), slowest 39.2, longest pause 0.04 s
+   prose   4 at once: 38.1 tok/s each (26.2 ms a token), slowest 38.0, longest pause 0.08 s
+   prose   8 at once: 28.8 tok/s each (34.7 ms a token), slowest 28.8, longest pause 0.07 s
+   prose   16 at once: 20.3 tok/s each (49.3 ms a token), slowest 19.8, longest pause 0.45 s
+   prose   32 at once: 13.6 tok/s each (73.6 ms a token), slowest 13.5, longest pause 0.46 s
+   WIN flashnext-8            code  depth   2048:   2048 tokens read at  738.7 tok/s, first token after     2.8 s | decode  38.54 tok/s
+   WIN flashnext-8            prose depth   2305:     58 tokens read at  135.0 tok/s, first token after     0.4 s | decode  38.34 tok/s
+   WIN flashnext-8            code  depth   8192:   5688 tokens read at 1071.9 tok/s, first token after     5.3 s | decode  38.22 tok/s
+   WIN flashnext-8            prose depth   8449:     58 tokens read at  102.7 tok/s, first token after     0.6 s | decode  37.97 tok/s
+   WIN flashnext-8            code  depth  16384:   7736 tokens read at  961.0 tok/s, first token after     8.1 s | decode  37.87 tok/s
+   WIN flashnext-8            prose depth  16641:     58 tokens read at  123.4 tok/s, first token after     0.5 s | decode  37.77 tok/s
+   WIN flashnext-8            code  depth  32768:  15928 tokens read at 1332.2 tok/s, first token after    12.0 s | decode  37.41 tok/s
+   WIN flashnext-8            prose depth  33025:     58 tokens read at  119.1 tok/s, first token after     0.5 s | decode  37.30 tok/s
+   WIN flashnext-8            code  depth  65536:  32312 tokens read at 1400.6 tok/s, first token after    23.1 s | decode  36.04 tok/s
+   WIN flashnext-8            prose depth  65793:     58 tokens read at  112.8 tok/s, first token after     0.5 s | decode  35.97 tok/s
+   WIN flashnext-8            code  depth 131072:  65080 tokens read at 1020.0 tok/s, first token after    63.8 s | decode  33.65 tok/s
+   WIN flashnext-8            prose depth 131329:     58 tokens read at  104.3 tok/s, first token after     0.6 s | decode  34.05 tok/s
+   WIN flashnext-8            code  depth 248000: 116472 tokens read at 1363.8 tok/s, first token after    85.4 s | decode  31.35 tok/s
+   WIN flashnext-8            prose depth 248257:     58 tokens read at   90.9 tok/s, first token after     0.6 s | decode  31.60 tok/s
+   errors in the server's log: 1
+2027-01-01 05:54:19 stopped
+== MTP, only user
+05:54:20 flashnext-8 on 8 node(s): fx20,fx21,fx24,fx26,fx27,fx28,fx29,fx30
+05:54:49 ready after 30 s, GB left 1.6 6.3 7.9 8.2 8.2 10.0 10.0 10.0
+   code    1 at once: 57.2 tok/s each (17.5 ms a token), slowest 57.2, longest pause 0.17 s
+   code    2 at once: 38.8 tok/s each (25.8 ms a token), slowest 38.3, longest pause 0.23 s
+   code    4 at once: 37.7 tok/s each (26.5 ms a token), slowest 37.7, longest pause 0.21 s
+   code    8 at once: 27.2 tok/s each (36.7 ms a token), slowest 27.2, longest pause 0.48 s
+   code    16 at once: 19.7 tok/s each (50.9 ms a token), slowest 19.2, longest pause 0.64 s
+   code    32 at once: 13.0 tok/s each (77.1 ms a token), slowest 12.8, longest pause 0.89 s
+   prose   1 at once: 42.5 tok/s each (23.5 ms a token), slowest 42.5, longest pause 0.15 s
+   prose   2 at once: 38.1 tok/s each (26.2 ms a token), slowest 38.1, longest pause 0.04 s
+   prose   4 at once: 37.7 tok/s each (26.6 ms a token), slowest 37.5, longest pause 0.08 s
+   prose   8 at once: 27.9 tok/s each (35.8 ms a token), slowest 27.9, longest pause 0.19 s
+   prose   16 at once: 20.1 tok/s each (49.8 ms a token), slowest 19.5, longest pause 0.52 s
+   prose   32 at once: 13.4 tok/s each (74.8 ms a token), slowest 13.2, longest pause 0.63 s
+   WIN flashnext-8            code  depth   2048:   2048 tokens read at  571.4 tok/s, first token after     3.6 s | decode  45.03 tok/s
+   WIN flashnext-8            prose depth   2305:    261 tokens read at  217.7 tok/s, first token after     1.2 s | decode  46.86 tok/s
+   WIN flashnext-8            code  depth   8192:   5891 tokens read at 1031.7 tok/s, first token after     5.7 s | decode  54.58 tok/s
+   WIN flashnext-8            prose depth   8449:    261 tokens read at  198.0 tok/s, first token after     1.3 s | decode  50.78 tok/s
+   WIN flashnext-8            code  depth  16384:   7939 tokens read at  975.6 tok/s, first token after     8.1 s | decode  56.03 tok/s
+   WIN flashnext-8            prose depth  16641:    261 tokens read at  222.2 tok/s, first token after     1.2 s | decode  51.77 tok/s
+   WIN flashnext-8            code  depth  32768:  16131 tokens read at 1239.1 tok/s, first token after    13.0 s | decode  53.58 tok/s
+   WIN flashnext-8            prose depth  33025:    261 tokens read at  211.3 tok/s, first token after     1.2 s | decode  53.06 tok/s
+   WIN flashnext-8            code  depth  65536:  32515 tokens read at 1292.5 tok/s, first token after    25.2 s | decode  52.66 tok/s
+   WIN flashnext-8            prose depth  65793:    261 tokens read at  197.9 tok/s, first token after     1.3 s | decode  47.51 tok/s
+   WIN flashnext-8            code  depth 131072:  65283 tokens read at 1331.4 tok/s, first token after    49.0 s | decode  49.07 tok/s
+   WIN flashnext-8            prose depth 131329:    261 tokens read at  176.3 tok/s, first token after     1.5 s | decode  49.08 tok/s
+   WIN flashnext-8            code  depth 248000: 116675 tokens read at 1257.3 tok/s, first token after    92.8 s | decode  42.92 tok/s
+   WIN flashnext-8            prose depth 248257:    261 tokens read at  149.7 tok/s, first token after     1.7 s | decode  46.62 tok/s
+   errors in the server's log: 1
+2027-01-01 06:02:18 stopped
+7: DRAFTER: 3327 blocks, 3.52 ms each; 236 passes for context rows, 197.72 ms each; the stage's own passes 22296, 11.35 ms each; right by place: 2487/2847
+== DFlash-2, 3 of 7, only user
+06:02:19 flashnext-8 on 8 node(s): fx20,fx21,fx24,fx26,fx27,fx28,fx29,fx30
+== no server on fx20
+srun: error: fx30: task 7: Killed
+0: slurmstepd: error: *** STEP 569092.29 ON fx20 CANCELLED AT 2027-01-01T06:02:48 ***
+srun: error: fx24: task 2: Terminated
+srun: error: fx29: task 6: Terminated
+srun: error: fx27: task 4: Terminated
+srun: error: fx20: task 0: Terminated
+srun: error: fx21: task 1: Terminated
+srun: error: fx26: task 3: Terminated
+srun: error: fx28: task 5: Terminated
+srun: error: fx24: task 2: Terminated
+srun: error: fx29: task 6: Terminated
+srun: error: fx27: task 4: Terminated
+srun: error: fx20: task 0: Terminated
+srun: error: fx21: task 1: Terminated
+srun: error: fx26: task 3: Terminated
+srun: error: fx28: task 5: Terminated
+srun: Force Terminated StepId=569092.29
+== done
