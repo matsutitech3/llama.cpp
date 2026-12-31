@@ -95,12 +95,16 @@ public:
 
     // LLAMA_RS_HIST=K (delta-net models, instead of n_rs_seq): K more cells. A ubatch of one token of a sequence writes its state into a free cell and
     // the one it came from is held, so the last K such batches can be taken back one by one: seq_rm makes the held cell the sequence's again,
-    // nothing is copied or replayed. For drafts that travel through a pipeline as batches of their own. One sequence at a time has such a history
-    uint32_t rs_hist = 0;
-    std::vector<int32_t> hist;      // held cells, the oldest first
-    llama_seq_id         hist_seq = -1;
-    void hist_drop(size_t n);       // give the n oldest free
-    void hist_drop_seq(llama_seq_id seq_id) { if (seq_id < 0 || seq_id == hist_seq) hist_drop(hist.size()); }
+    // nothing is copied or replayed. For drafts that travel through a pipeline as batches of their own. Every sequence has its own,
+    // in cells of its own as long as it can, so that it goes round the same few cells (and graphs)
+    uint32_t rs_hist = 0;           // states kept for each sequence
+    uint32_t hist_base = 0;         // the first cell of the histories
+    std::map<llama_seq_id, std::vector<int32_t>> hist; // held cells, the oldest first
+    void hist_drop(llama_seq_id seq_id, size_t n);     // give the n oldest free
+    void hist_drop_seq(llama_seq_id seq_id) {
+        if (seq_id >= 0) { auto it = hist.find(seq_id); if (it != hist.end()) { hist_drop(seq_id, it->second.size()); } return; }
+        while (!hist.empty()) { hist_drop(hist.begin()->first, hist.begin()->second.size()); }
+    }
     static uint32_t hist_env() { const char * e = getenv("LLAMA_RS_HIST"); return e && atoi(e) > 0 ? (uint32_t) atoi(e) : 0; }
 
     // computed before each graph build

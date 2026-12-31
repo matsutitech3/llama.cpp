@@ -10,23 +10,38 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include "gguf.h"
 #include "llama.h"
 #include "../../src/llama-ext.h"   // llama_set_embeddings_layer_inp_attn
 
-struct pipe_dspark {
+// what the drafter knows of one user (sequence): the newest block, the rows that wait, the head's own rows. select() brings a user's in
+struct pipe_user {
+    int until = -1, of = -1; std::vector<llama_token> last;   // the newest block: tokens at positions until - size + 1 .. until of sequence of
+    std::vector<float> wait; int w_seq = -1, w_pos = 0, w_n = 0;   // context rows wait here until a draft needs them (or w_max have come): a pass of the drafter for every checked token would hold up the last stage
+    // MTP head: tokens of the waiting rows; the target's newest hidden states by position; the row of the last draft's first token, which stays if that token comes
+    std::vector<llama_token> w_tok; std::vector<float> hist; std::vector<int> h_pos, deep; std::vector<float> own; int h_seq = -1, k_seq = -1, k_pos = -1; llama_token k_tok = -1;
+    bool alive = false; llama_token expect = -1;   // the batch belongs to tokens that agree with the greedy ones here
+};
+
+struct pipe_dspark : pipe_user {
     llama_model * model = nullptr; llama_context * ctx = nullptr; llama_batch_ext * b = nullptr;
     std::vector<int32_t> layers; std::vector<float> feat; int n_embd = 0, n_vocab = 0, n_rows = 0, width = 5; llama_token mask = 0;
-    int keep = 3, until = -1, of = -1, top_k = 0, n_embd_d = 0; std::vector<llama_token> last;   // the newest block: tokens at positions until - size + 1 .. until of sequence of
+    int keep = 3, top_k = 0, n_embd_d = 0, w_max = 64, cur = -1; std::map<int, pipe_user> users;
     float pmin = 0; double t_ctx = 0, t_draft = 0; size_t n_draft = 0;
 
     static const char * path() { const char * p = getenv("PIPE_DSPARK"); return p && *p ? p : nullptr; }
     static int & block_default() { static int n = 5; return n; }   // DFlash-2: stages - 1 (p066, Muse: 1 / 2 / 3 on 2 / 3 / 4 nodes; one more costs 10 - 14%)
+    // PIPE_SPEC_USERS: drafts while at most so many users generate; default stages - 1, with more of them every stage has work
+    static int  users_max() { const char * h = getenv("PIPE_HOSTS"); return getenv("PIPE_SPEC_USERS") ? std::max(1, atoi(getenv("PIPE_SPEC_USERS"))) : h ? std::max(1, (int) std::count(h, h + strlen(h), ',')) : 1; }
     static int  block() { return getenv("PIPE_SPEC_W") ? std::max(1, atoi(getenv("PIPE_SPEC_W"))) : block_default(); }
-    // context rows wait here until a draft needs them (or 64 have come): a pass of the drafter for every checked token would hold up the last stage
-    std::vector<float> wait; int w_seq = -1, w_pos = 0, w_n = 0, w_max = 64;
-    // MTP head: tokens of the waiting rows; the target's newest hidden states by position; the row of the last draft's first token, which stays if that token comes
-    bool mtp = false; std::vector<llama_token> w_tok; std::vector<float> hist; std::vector<int> h_pos, deep; std::vector<float> own; int h_seq = -1, k_seq = -1, k_pos = -1; llama_token k_tok = -1; static constexpr int H = 64;
+    bool mtp = false; static constexpr int H = 64;
+    void select(int seq) {
+        if (seq == cur) return;
+        if (cur >= 0) std::swap((pipe_user &) *this, users[cur]);
+        cur = seq; pipe_user & u = users[seq]; std::swap((pipe_user &) *this, u); u = {};
+        if (mtp && hist.empty()) { hist.assign((size_t) H * n_embd, 0.0f); h_pos.assign(H, -1); }
+    }
     long n_ctx = 0, seen[16] = {}, right[16] = {};   // passes for context rows; drafts checked and right by their place in the block
 
     // every stage, before the model is loaded: the target layers in front of the last stage travel there in the pipe rows, and the
@@ -41,8 +56,8 @@ struct pipe_dspark {
         gguf_free(g);
         if (!s.empty()) setenv("LLAMA_PIPE_FEATS", s.c_str(), 1);
         setenv("LLAMA_N_RS_SEQ", std::to_string(block() + 2).c_str(), 1);
-        setenv("LLAMA_RS_HIST",  std::to_string(block() + 2).c_str(), 0);   // models with recurrent layers keep whole states instead
-        if (!getenv("LLAMA_GRAPH_CACHE")) setenv("LLAMA_GRAPH_CACHE", std::to_string(2 * block() + 8).c_str(), 1);   // a graph for each cell
+        setenv("LLAMA_RS_HIST",  std::to_string(block() + 2).c_str(), 0);   // models with recurrent layers keep whole states instead, so many for each sequence
+        if (!getenv("LLAMA_GRAPH_CACHE")) setenv("LLAMA_GRAPH_CACHE", std::to_string(std::max(1, users_max()) * (block() + 3) + 8).c_str(), 1);   // a graph for each cell of each user
         if (last) setenv("LLAMA_WARM_TOKEN_EMBD", "1", 0);   // the drafter reads the target's token embeddings
         return true;
     }
@@ -55,7 +70,7 @@ struct pipe_dspark {
         c.n_threads = c.n_threads_batch = n_threads; c.ctx_other = tgt; c.kv_unified = true; c.ctx_type = LLAMA_CONTEXT_TYPE_MTP; c.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
         ctx = llama_init_from_model(model, c); if (!ctx) return false;
         llama_set_embeddings_nextn(tgt, true, false); llama_set_embeddings_nextn(ctx, true, false);
-        hist.assign((size_t) H * n_embd, 0.0f); h_pos.assign(H, -1); b = llama_batch_ext_init(ctx); mtp = true; return true;
+        b = llama_batch_ext_init(ctx); mtp = true; return true;
     }
     static bool is_mtp() {
         gguf_init_params ip = { true, nullptr }; gguf_context * g = gguf_init_from_file(path(), ip); if (!g) return false;
@@ -84,17 +99,19 @@ struct pipe_dspark {
     llama_memory_t mem() { return llama_get_memory(ctx); }
     // no new block while more than PIPE_DSPARK_KEEP (3) drafts of the newest one are unchecked and the token at pos agrees with it: a block is
     // 11 ms of the last stage (p057: 47.7 tok/s with 3, 40.7 after every token, 46.4 with 1)
-    bool wanted(int seq, llama_token x, int pos) const { const int at = pos - (until - (int) last.size() + 1); return !(seq == of && at >= 0 && at < (int) last.size() && last[at] == x && until - pos > keep); }
+    bool wanted(int seq, llama_token x, int pos) { select(seq); const int at = pos - (until - (int) last.size() + 1); return !(seq == of && at >= 0 && at < (int) last.size() && last[at] == x && until - pos > keep); }
     // what is left of the newest block behind x at pos, if that agrees with it
-    std::vector<llama_token> rest(int seq, llama_token x, int pos) const {
+    std::vector<llama_token> rest(int seq, llama_token x, int pos) {
+        select(seq);
         const int at = pos - (until - (int) last.size() + 1);
         return seq == of && at >= 0 && at < (int) last.size() && last[at] == x ? std::vector<llama_token>(last.begin() + at + 1, last.end()) : std::vector<llama_token>();
     }
     void fresh() { k_seq = -1; std::fill(h_pos.begin(), h_pos.end(), -1); }
-    void forget(int seq) { if (w_seq == seq) w_n = 0; if (h_seq == seq || k_seq == seq) fresh(); llama_memory_seq_rm(mem(), seq, -1, -1); }
-    void clear() { w_n = 0; fresh(); llama_memory_clear(mem(), false); }
-    void taken_back(int seq, int p0) { if (seq == of && p0 <= until) of = -1; }   // stage 0 has no drafts from there on any more
+    void forget(int seq) { select(seq); if (w_seq == seq) w_n = 0; if (h_seq == seq || k_seq == seq) fresh(); llama_memory_seq_rm(mem(), seq, -1, -1); }
+    void clear() { users.clear(); cur = -1; (pipe_user &) *this = {}; llama_memory_clear(mem(), false); }
+    void taken_back(int seq, int p0) { select(seq); if (seq == of && p0 <= until) of = -1; }   // stage 0 has no drafts from there on any more
     void remove(int seq, int p0, int p1) {
+        select(seq);
         if (k_seq == seq && p0 <= k_pos && (p1 < 0 || p1 > k_pos)) k_seq = -1;   // its row goes below
         if (w_n && w_seq == seq && (p1 < 0 || p1 > w_pos)) {   // rows that still wait
             if (p1 >= 0 && p1 < w_pos + w_n) flush(); else w_n = std::min(w_n, std::max(0, p0 - w_pos));
@@ -123,7 +140,7 @@ struct pipe_dspark {
     void add_mtp(llama_context * tgt, int n, const int32_t * seq, const int32_t * pos, const int32_t * tok) {
         const double t0 = now_ms();
         for (int i = 0; i < n; i++) {
-            const int q = seq[i], p = pos[i];
+            const int q = seq[i], p = pos[i]; select(q);
             if (k_seq == q && k_pos == p && k_tok == tok[i] && !w_n) k_seq = -1;   // its row is there since the draft
             else { if (k_seq == q && k_pos >= p) { llama_memory_seq_rm(mem(), q, p, -1); k_seq = -1; } mtp_row(q, p, tok[i], hidden(q, p - 1)); }
             if (h_seq != q) { std::fill(h_pos.begin(), h_pos.end(), -1); h_seq = q; }
@@ -138,7 +155,7 @@ struct pipe_dspark {
     }
     // sends(z): the tokens behind x so far, after every new one (a wrong draft has emptied the pipeline: the first one should not wait for the others)
     template <class F> void draft_mtp(int seq, llama_token x, int pos, F && sends) {
-        const double t0 = now_ms(); const float * h = hidden(seq, pos - 1); if (!h) return;
+        select(seq); const double t0 = now_ms(); const float * h = hidden(seq, pos - 1); if (!h) return;
         const int at = pos - (until - (int) last.size() + 1); const bool on = seq == of && at >= 0 && at < (int) last.size() && last[at] == x; const size_t E = n_embd;
         if (on) { last.erase(last.begin(), last.begin() + at + 1); deep.erase(deep.begin(), deep.begin() + at + 1); own.erase(own.begin(), own.begin() + (size_t) (at + 1) * E); }   // what is in flight behind x stays
         else { last.clear(); deep.clear(); own.clear(); }
@@ -165,7 +182,7 @@ struct pipe_dspark {
         std::vector<const float *> f; for (int32_t id : layers) f.push_back(llama_get_embeddings_layer_inp(tgt, (uint32_t) id));
         for (int i0 = 0, i1; i0 < n; i0 = i1) {
             for (i1 = i0 + 1; i1 < n && seq[i1] == seq[i0] && pos[i1] == pos[i1 - 1] + 1 && i1 - i0 < std::max(w_max, n_rows == 1 << 30 ? 0 : n); i1++) {}
-            const int a = std::max(i0, i1 - n_rows);
+            const int a = std::max(i0, i1 - n_rows); select(seq[i0]);
             if (w_n && w_seq != seq[a]) flush();
             if (w_n && w_pos + w_n != pos[a]) forget(seq[a]);   // rows left out: start again
             if (w_n + i1 - a > w_max) flush();
@@ -186,7 +203,7 @@ struct pipe_dspark {
         n_ctx++; t_ctx += now_ms() - t0;
     }
     // x is the token at pos: was it drafted there?
-    void judge(int seq, llama_token x, int pos) { const int at = pos - (until - (int) last.size() + 1); if (seq == of && at >= 0 && at < (int) last.size() && at < 16) { const int d = mtp ? deep[at] : at; seen[d]++; if (last[at] == x) right[d]++; else of = -1; } }
+    void judge(int seq, llama_token x, int pos) { select(seq); const int at = pos - (until - (int) last.size() + 1); if (seq == of && at >= 0 && at < (int) last.size() && at < 16) { const int d = mtp ? deep[at] : at; seen[d]++; if (last[at] == x) right[d]++; else of = -1; } }
     void stats(double t_stage, long n_stage) const {
         fprintf(stderr, "DRAFTER: %zu blocks, %.2f ms each; %ld passes for context rows, %.2f ms each; the stage's own passes %ld, %.2f ms each; right by place:", n_draft, t_draft / std::max<size_t>(1, n_draft), n_ctx, t_ctx / std::max(1L, n_ctx), n_stage, t_stage / std::max(1L, n_stage));
         for (int i = 0; i < 16 && seen[i]; i++) fprintf(stderr, " %ld/%ld", right[i], seen[i]);
@@ -194,7 +211,7 @@ struct pipe_dspark {
     }
     // x stands at pos, right behind the rows of its sequence
     std::vector<llama_token> draft(int seq, llama_token x, int pos) {
-        flush(); const double t0 = now_ms(); std::vector<llama_token> z; if (llama_memory_seq_pos_max(mem(), seq) != pos - 1) return z;
+        select(seq); flush(); const double t0 = now_ms(); std::vector<llama_token> z; if (llama_memory_seq_pos_max(mem(), seq) != pos - 1) return z;
         llama_batch_ext_clear(b); const bool lat = top_k > 0; const int n_row = lat ? width + 1 : width;
         for (int i = 0; i < n_row; i++) { const int idx = llama_batch_ext_add_token(b, seq, i ? mask : x); const llama_pos p = pos + i; llama_batch_ext_set_pos(b, idx, &p); llama_batch_ext_set_output_logits(b, idx, !lat); }
         const bool ok = llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, b) == 0;

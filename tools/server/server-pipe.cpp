@@ -320,6 +320,7 @@ bool server_stages::attach(llama_context * ctx) {
     const llama_pipe_link link = { nullptr, link_submit, link_collect, link_memory, link_state, cfg().tp };
     llama_set_pipe_link(ctx, &link);
     llama_pipe_set_async(ctx, in_flight() > 1);
+    if (!cfg().tp && pipe_dspark::path()) llama_pipe_set_spec(ctx, pipe_dspark::users_max(), getenv("PIPE_SPEC_FLIGHT") ? atoi(getenv("PIPE_SPEC_FLIGHT")) : in_flight());
     ring_up = true;
     atexit([] { ring_up = false; put({ 3, 0, 0, 0, 0, 0 }); ring.tx.finish(); });   // end the other stages
     if (cfg().tp) LOG_INF("tensor parallelism: %d nodes connected\n", cfg().S); else
@@ -413,7 +414,6 @@ int server_stages::worker(common_params & params) {
     stage_files files; files.open(llama_get_model(ctx), params);
     pipe_dspark spec; const bool drafts = last && !cfg().tp && pipe_dspark::path();
     if (drafts && !spec.open(ctx, params.cpuparams.n_threads)) PIPE_DIE("the drafter %s does not load\n", pipe_dspark::path());
-    bool alive = false; llama_token expect = -1;   // the batch belongs to tokens that agree with the greedy ones here
     open_ring(ctx);
     LOG_INF("pipeline: stage %d of %d, layers [%d, %d)\n", cfg().s, cfg().S, cfg().l0(), cfg().l1());
 
@@ -467,13 +467,15 @@ int server_stages::worker(common_params & params) {
                     const hdr r = { 11, 1, 0, 0, seq[i], 0 };
                     ring.tx.put(pack(arr(&r, 1), arr(&i, 1), arr(llama_get_logits_ith(ctx, i), n_vocab)), true);
                 }
-                if (drafts) {   // the logits are on their way; now the tokens after them, if this user is alone in the pipeline
+                llama_token & expect = spec.expect; bool & alive = spec.alive;   // of the user that spec.select() brought in last
+                if (drafts) {   // the logits are on their way; now the tokens after them, if there is room in the pipeline (h.step & 2)
                     int n_out = 0, i1 = 0; for (int32_t i = 0; i < n; i++) if (out[i]) { n_out++; i1 = i; }
                     if (n_out == 1) {
+                        spec.select(seq[i1]);
                         alive  = !(h.step & 1) || (alive && tok[i1] == expect);
                         expect = argmax(llama_get_logits_ith(ctx, i1), n_vocab);
                     }
-                    spec.add(ctx, n, seq, pos, tok);
+                    spec.add(ctx, n, seq, pos, tok); if (n_out == 1) spec.select(seq[i1]);
                     if (n_out == 1 && i1 == n - 1 && alive && (h.step & 2)) {   // a new block, or the rest of the last one, whose later tokens found no room in flight
                         const int at = pos[i1] + 1; spec.judge(seq[i1], expect, at);
                         static const bool stat = getenv("PIPE_DSPARK_STAT") != nullptr; if (stat && spec.n_draft % 64 == 63 && spec.wanted(seq[i1], expect, at)) spec.stats(t_comp, n_batches);

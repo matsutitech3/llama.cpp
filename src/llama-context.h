@@ -136,8 +136,10 @@ struct llama_context {
     void pipe_set_async(bool value) { synchronize(); pipe_async = value; }
     bool pipe_collect();
     void pipe_drafts(llama_seq_id seq, llama_pos pos, const llama_token * tok, int32_t n, int32_t n_max);
-    void pipe_drafts_drop();   // takes back what is in flight and not confirmed
-    llama_pos pipe_pos_max(llama_seq_id seq, llama_pos p) const { return !spec_q.empty() && seq == spec_seq ? std::min(p, spec_q.front().first - 1) : p; }
+    llama_pos pipe_pos_max(llama_seq_id seq, llama_pos p) const { auto it = spec.find(seq); return it != spec.end() && !it->second.q.empty() ? std::min(p, it->second.q.front().first - 1) : p; }
+    int64_t pipe_batch_id(bool collected) const { return collected ? pipe_got : pipe_app; }
+    void pipe_set_spec(int32_t n_users, int32_t n_flight) { spec_users = n_users; spec_flight = n_flight; }
+    void pipe_drafts_drop(llama_seq_id seq = -1);   // takes back what is in flight and not confirmed; -1: of all sequences
     int  decode_pipe(const llama_batch_ext & batch_inp);
     bool pipe_memory(llama_pipe_mem_op op, llama_seq_id seq, llama_seq_id seq2, llama_pos p0, llama_pos p1);
     size_t pipe_state_size(size_t n) const { return n > 0 && pipe_on ? n + pipe_trailer : n; }
@@ -452,11 +454,16 @@ private:
     bool            pipe_on      = false;
     llama_pipe_link pipe_link    = {};
     bool            pipe_async   = false;
-    struct pipe_flight { std::vector<int32_t> idx; int state; };   // the batch indices of its outputs; 0 the application's, 1 a draft, 2 taken back
+    // idx: the batch indices of its outputs; state: 0 the application's, 1 a draft, 2 taken back; id: of the application's batch; here: the logits came before anybody asked for them (rows)
+    struct pipe_flight { std::vector<int32_t> idx; int state; llama_seq_id seq = -1; int64_t id = -1; bool here = false; std::vector<float> rows = {}; };
     std::deque<pipe_flight> pipe_fly;
     int pipe_submit(const llama_batch_ext & batch_inp, int state);
-    llama_seq_id spec_seq = -1;
-    std::deque<std::pair<llama_pos, llama_token>> spec_q, spec_hist;   // drafts in flight, oldest first; the application's newest tokens
+    // for each sequence: its drafts in flight, oldest first; the application's newest tokens; its newest batch
+    struct spec_user { std::deque<std::pair<llama_pos, llama_token>> q, hist; int64_t id = -1; };
+    std::map<llama_seq_id, spec_user> spec;
+    int32_t spec_users = 1, spec_flight = 0;   // drafts while at most so many sequences generate; with several, at most so many batches in flight in all (0: no limit)
+    int32_t spec_active() const;               // sequences that generate now
+    int64_t pipe_app = -1, pipe_got = -1;      // ids of the application's batches: the last one submitted, the last one collected
     llama_batch_ext * spec_batch = nullptr;
     size_t spec_n = 0, spec_hit = 0, spec_drop = 0;
     uint64_t        pipe_id      = 0;

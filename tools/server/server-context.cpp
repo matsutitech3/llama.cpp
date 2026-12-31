@@ -1238,7 +1238,6 @@ private:
     // the others form the next batch, so the users spread over the stages
     struct pipe_flight { int64_t id; int32_t n_tokens; int32_t off; };
     std::deque<pipe_flight> pipe_flights;
-    int64_t pipe_next = 0;
     int64_t pipe_cur  = -1; // the batch that post_decode() works on
 
     bool pipe_async() const {
@@ -1257,11 +1256,19 @@ private:
 
     // wait for the oldest batch and sample its slots' tokens
     void pipe_finish_oldest() {
-        const pipe_flight f = pipe_flights.front();
-        pipe_flights.pop_front();
+        bool ok = false;
         queue_tasks.yield_to_queue([&]() {
-            llama_pipe_collect(ctx_tgt);
+            ok = llama_pipe_collect(ctx_tgt);
         });
+        // with drafts of several users in flight a batch can overtake another
+        auto it = pipe_flights.begin();
+        if (ok) {
+            const int64_t id = llama_pipe_batch_id(ctx_tgt, true);
+            it = std::find_if(pipe_flights.begin(), pipe_flights.end(), [&](const pipe_flight & f) { return f.id == id; });
+            GGML_ASSERT(it != pipe_flights.end());
+        }
+        const pipe_flight f = *it;
+        pipe_flights.erase(it);
         pipe_cur = f.id;
         post_decode(f.n_tokens, f.off);
         pipe_cur = -1;
@@ -4166,7 +4173,7 @@ private:
             }
 
             if (pipe_async()) {
-                const int64_t id = pipe_next++;
+                const int64_t id = llama_pipe_batch_id(ctx_tgt, false);
                 for (auto & slot : slots) {
                     if (slot.is_processing() && slot.pipe_batch < 0 && slot.i_batch >= off && slot.i_batch < off + n_tokens) {
                         slot.pipe_batch = id;

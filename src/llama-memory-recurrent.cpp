@@ -31,7 +31,8 @@ llama_memory_recurrent::llama_memory_recurrent(
     const int32_t n_layer = hparams.n_layer();
 
     rs_hist = n_rs_seq == 0 && mem_size > 0 ? hist_env() : 0;
-    mem_size += rs_hist;
+    hist_base = mem_size;
+    mem_size += rs_hist*n_seq_max;
 
     head = 0;
     size = mem_size;
@@ -195,7 +196,7 @@ void llama_memory_recurrent::clear(bool data) {
         cells[i].rs_rep = 0;
         cells[i].held = false;
     }
-    hist.clear(); hist_seq = -1;
+    hist.clear();
 
     head = 0;
     used = 0;
@@ -209,13 +210,14 @@ void llama_memory_recurrent::clear(bool data) {
     std::fill(rs_idx.begin(), rs_idx.end(), 0);
 }
 
-void llama_memory_recurrent::hist_drop(size_t n) {
+void llama_memory_recurrent::hist_drop(llama_seq_id seq_id, size_t n) {
+    auto & h = hist[seq_id];
     for (size_t i = 0; i < n; ++i) {
-        auto & c = cells[hist[i]];
+        auto & c = cells[h[i]];
         c.held = false; c.pos = -1; c.src = -1; used--;
     }
-    hist.erase(hist.begin(), hist.begin() + n);
-    if (hist.empty()) { hist_seq = -1; }
+    h.erase(h.begin(), h.begin() + n);
+    if (h.empty()) { hist.erase(seq_id); }
 }
 
 bool llama_memory_recurrent::seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos p1) {
@@ -263,17 +265,19 @@ bool llama_memory_recurrent::seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos
                 }
                 if (rs_hist > 0) {
                     // back to a state of the history
-                    if (seq_id != hist_seq) { return false; }
+                    auto it = hist.find(seq_id);
+                    if (it == hist.end()) { return false; }
+                    auto & h = it->second;
                     size_t k = 0;
-                    while (k < hist.size() && cells[hist[k]].pos != p0 - 1) { ++k; }
-                    if (k == hist.size()) { return false; }
+                    while (k < h.size() && cells[h[k]].pos != p0 - 1) { ++k; }
+                    if (k == h.size()) { return false; }
                     cell.seq_id.clear(); cell.pos = -1; cell.src = -1; used--;
-                    for (size_t i = k + 1; i < hist.size(); ++i) { auto & c = cells[hist[i]]; c.held = false; c.pos = -1; c.src = -1; used--; }
-                    tail_id = hist[k];
+                    for (size_t i = k + 1; i < h.size(); ++i) { auto & c = cells[h[i]]; c.held = false; c.pos = -1; c.src = -1; used--; }
+                    tail_id = h[k];
                     cells[tail_id].held = false;
                     cells[tail_id].seq_id.insert(seq_id);
-                    hist.resize(k);
-                    if (hist.empty()) { hist_seq = -1; }
+                    h.resize(k);
+                    if (h.empty()) { hist.erase(it); }
                     return true;
                 }
                 const llama_pos rollback = cell.pos - (p0 - 1);
@@ -579,7 +583,7 @@ bool llama_memory_recurrent::prepare(const std::vector<llama_ubatch> & ubatches)
     auto org_cells = cells;
     auto org_used = used;
     auto org_head = head;
-    auto org_hist = hist; auto org_hist_seq = hist_seq;
+    auto org_hist = hist;
 
     bool success = true;
 
@@ -594,7 +598,7 @@ bool llama_memory_recurrent::prepare(const std::vector<llama_ubatch> & ubatches)
     cells = std::move(org_cells);
     used = org_used;
     head = org_head;
-    hist = std::move(org_hist); hist_seq = org_hist_seq;
+    hist = std::move(org_hist);
 
     return success;
 }
@@ -623,18 +627,25 @@ bool llama_memory_recurrent::find_slot(const llama_ubatch & ubatch) {
         if (!one) {
             hist_drop_seq(n_seqs > 1 ? -1 : s0);   // these states are written in place; several sequences may be put into other cells
         } else {
-            if (hist_seq != s0) { hist_drop(hist.size()); }
-            if (hist.size() >= rs_hist) { hist_drop(hist.size() + 1 - rs_hist); }
+            if (auto it = hist.find(s0); it != hist.end() && it->second.size() >= rs_hist) { hist_drop(s0, it->second.size() + 1 - rs_hist); }
             const int32_t old = cells[s0].tail;
-            int32_t f = 0;
-            while (f < (int32_t) size && !cells[f].is_empty()) { ++f; }
+            // the sequence's own cells: s0 and its part of the histories, round and round from the present one on
+            const auto own = [&](uint32_t k) { return (int32_t) (k == 0 ? (uint32_t) s0 : hist_base + s0*rs_hist + k - 1); };
+            uint32_t at = 0;
+            while (at <= rs_hist && own(at) != old) { ++at; }
+            int32_t f = (int32_t) size;
+            for (uint32_t k = 1; k <= rs_hist + 1 && f == (int32_t) size; ++k) {
+                const int32_t c = own((at + k) % (rs_hist + 1));
+                if (cells[c].is_empty()) { f = c; }
+            }
+            for (int32_t c = 0; c < (int32_t) size && f == (int32_t) size; ++c) { if (cells[c].is_empty()) { f = c; } }
             if (f < (int32_t) size) {
                 // the sequence moves to cell f, whose state is made from the one it leaves (src)
                 auto & a = cells[old]; auto & b = cells[f];
                 b.pos = a.pos; b.src = a.src >= 0 ? a.src : old; b.rs_max = 0; b.rs_pend = 0; b.seq_id = { s0 };
                 a.seq_id.clear(); a.held = true; a.src = old;
                 cells[s0].tail = f; used++;
-                hist.push_back(old); hist_seq = s0;
+                hist[s0].push_back(old);
             }
         }
     }
