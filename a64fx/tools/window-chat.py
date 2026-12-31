@@ -2,7 +2,7 @@
 # tokens, so only the new part is read; then N answer tokens each for code and prose. CHAT_KW as in length-chat.py
 import glob, json, os, sys, time, urllib.request
 url, lab, n = sys.argv[1], sys.argv[2], int(sys.argv[4]); depths = [int(x) for x in sys.argv[3].split(",")]; op = urllib.request.build_opener(urllib.request.ProxyHandler({})); kw = json.loads(os.environ.get("CHAT_KW", '{ "enable_thinking": false }'))
-def post(p, b): return json.load(op.open(urllib.request.Request(url + p, json.dumps(b).encode(), { "Content-Type": "application/json" }), timeout=10800))
+def post(p, b): return json.load(op.open(urllib.request.Request(url + p, json.dumps(b).encode(), { "Content-Type": "application/json", "Authorization": "Bearer " + os.environ.get("PD_KEY", "") }), timeout=10800))
 tok = lambda t: post("/tokenize", { "content": t, "parse_special": True })["tokens"]
 rd = lambda ps: "".join("\n// file: %s\n" % f + open(f, errors="ignore").read() for p in ps for f in sorted(glob.glob(p, recursive=True)))
 text = tok((rd(["common/*.cpp", "src/llama-*.cpp"])[:700000] + rd(["docs/**/*.md"])[:300000] + rd(["ggml/src/*.cpp", "ggml/src/*.c"]))[:1600000]); at = 0

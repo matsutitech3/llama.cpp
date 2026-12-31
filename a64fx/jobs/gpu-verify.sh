@@ -173,6 +173,8 @@ gpK)
   EV=("${ALL[@]}"); kl "every switch off, ub 512" -b 512 -ub 512; for e in "${ALL[@]}" LLAMA_LI_IND_MAX=0; do EV=($e); kl "$e" -b 512 -ub 512; done; EV=(X=1); kl "no flash attention" -b 512 -ub 512 -fa off; kl "experts on the CPU" -b 512 -ub 512 -cmoe
   echo "== first tensors that differ (2048 tokens)"; head -c 9000 $D/t.txt > $D/s.txt; for d in none CUDA0; do timeout -s KILL 900 $B/bin/llama-eval-callback -m $Q -f $D/s.txt -c 4096 -b 4096 -ub 4096 -fa on -n 1 $([ $d = none ] && echo "--device none" || echo "-ngl 99") > $D/e-$d 2>&1; done
   python3 a64fx/tools/evalcb-diff.py $D/e-none $D/e-CUDA0 | head -n 40; rm -rf $D ;;
+gprC)   # the GPU side of the production launcher, with prC@4 of sdot-verify.sh in the same entry                                                                    ~40 min
+  build || exit 1; for c in qwen4-gpu muse-4-gpu inkling-4-gpu; do Q=$HOME/gpl-rdv/prod-${RDV:-x}-$c; echo "== $c"; SRC=$SRC PROD_TEST=1 PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/gpu.sh $c 2>&1 | grep -v "first line of\|Bearer" | cut -c1-240; sleep 5; rm -rf $Q; done ;;
 gpF|gpG)
   build || exit 1; export BT=2700; NG=$(nvidia-smi -L | wc -l); if [ $PART = gpF ]; then MM=$HOME/models/nemochonk/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; LB="Mistral, $NG x L40S"; else MM=$(ls $HOME/models/deepseek41/*-00001-of-00008.gguf | head -n 1); LB="DeepSeek V4.1 Flash, $NG x L40S"; fi
   echo "== $LB"; bn "$LB" $MM -p 2048 -n 8 -r 1 -b 2048 -ub 2048; for c in "8192 2048" "16384 2048" "16384 1024" "32768 4096"; do read b u <<< "$c"; bn "$LB, -b $b" $MM -p 32768 -n 0 -r 1 -b $b -ub $u; done; bn "$LB, -b 16384" $MM -p 131072 -n 0 -r 1 -b 16384 -ub 2048

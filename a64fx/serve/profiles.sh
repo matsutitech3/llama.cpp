@@ -1,0 +1,38 @@
+# Production settings, one name per configuration (PRODUCTION.md says when to use which and what was measured). Sourced by node.sh and gpu.sh:  profile NAME
+# NODES A64FX nodes, CARDS L40S (0: none), MODE one|pipe|tp|each (each: NODES servers of their own behind one card), CTX tokens of context in all, USERS conversations at once on a server
+G=$HOME/models
+profiles() { echo "qwen4-1 qwen4-1-solo qwen4-4 qwen4-4-solo qwen4-gpu muse-1 muse-2 muse-4 muse-4-gpu inkling-1 inkling-4 inkling-4-gpu mistral-3 mistral-4 mistral-4-gpu deepseek-14"; }
+profile() {
+  CARDS=0; CUTS=; DRAFT=; ARGS=; XENV=; KW='{}'; GMODEL=; GARGS=; GENV=; RENV=; CKPT=4; CRAM=1; KV=--kv-unified; STAGE=; LOAD=mlock
+  case $1 in
+    qwen4-*)    MODEL=$G/Qwen4-35B-A3B-Q4_G64.gguf; KW='{ "enable_thinking": false }'; UB=256; GMODEL=$G/Qwen4-35B-A3B-Q4_G64-in-Q4_1.gguf; STAGE=all ;;
+    muse-*)     MODEL=$G/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; KW='{ "reasoning_effort": "low" }'; UB=1024; GMODEL=${MODEL%.gguf}-in-Q4_1.gguf; DF=$G/muse-glimmer15/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf ;;
+    inkling-*)  MODEL=$G/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; KW='{ "reasoning_effort": "low" }'; UB=512; GMODEL=$MODEL ;;
+    mistral-*)  MODEL=$G/nemochonk/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; KW='{ "reasoning_effort": "low" }'; UB=1024; GMODEL=$MODEL; DF=$G/nemochonk/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf ;;
+    deepseek-*) MODEL=$(ls $G/deepseek41/*-00001-of-00008.gguf 2>/dev/null | head -n 1); UB=256; DF=$G/deepseek41/dspark-DeepSeek-V4.1-Flash-1214-BF16.gguf; STAGE=0,4; LOAD=mmap ;;   # stages 0 and 4 hold the n-gram tables
+  esac
+  case $1 in
+    qwen4-1)       NODES=1; MODE=one;  CTX=196608; USERS=4; UB=1024; CRAM=1024 ;;            # up to 4 users who share 196k
+    qwen4-1-solo)  NODES=1; MODE=one;  CTX=249088; USERS=1; CKPT=1 ;;                        # one user with a full window
+    qwen4-4)       NODES=4; MODE=pipe; CTX=996352; USERS=8; UB=1024; CUTS=10,21,32 ;;        # 4 full windows, or up to 8 users who share them
+    qwen4-4-solo)  NODES=4; MODE=pipe; CTX=498176; USERS=2; UB=1024; CUTS=10,21,32; DRAFT=$G/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf; XENV="PIPE_SPEC_W=1" ;;
+    qwen4-gpu)     NODES=${PROD_NODES:-4}; MODE=each; CARDS=1; CTX=249088; USERS=2; UB=64; CKPT=1; XENV="GGML_ROWS_CACHE_MB=16 LLAMA_SLOT_CACHE=1"
+                   GENV="LLAMA_SLOT_CACHE=1"; GARGS="-c 524288 -np 4 --kv-unified"; RENV="PD_TPS=31 PD_PASS=6.2,4.6,0.025 PD_LONG=0 PD_KB=30" ;;
+    muse-1)        NODES=1; MODE=one;  CTX=249088; USERS=1; ARGS="-md $DF --spec-type draft-dflash2 --spec-draft-n-max 11" ;;
+    muse-2)        NODES=2; MODE=tp;   CTX=498176; USERS=2 ;;
+    muse-4)        NODES=4; MODE=tp;   CTX=996352; USERS=4 ;;
+    muse-4-gpu)    NODES=4; MODE=tp;   CARDS=1; CTX=996352; USERS=4; XENV="LLAMA_SLOT_CACHE=1"; GENV="LLAMA_STATE_TP=4 LLAMA_SLOT_CACHE=1"; GARGS="-c 996352 -np 4 --kv-unified"
+                   RENV="PD_TPS=34 PD_PASS=10,5.5,0.033 PD_READ=0.0018,0.000036,1,0.02,2200" ;;
+    inkling-1)     NODES=1; MODE=one;  CTX=131072; USERS=1 ;;
+    inkling-4)     NODES=4; MODE=tp;   CTX=498176; USERS=2 ;;
+    inkling-4-gpu) NODES=4; MODE=tp;   CARDS=1; CTX=498176; USERS=2; XENV="LLAMA_SLOT_CACHE=1"; GENV="LLAMA_STATE_TP=4 LLAMA_SLOT_CACHE=1"; GARGS="-c 498176 -np 2 --no-kv-unified"
+                   RENV="PD_TPS=31 PD_PASS=13,6.2,0.045 PD_READ=0.003,0.00004,1,0.02,2000 PD_POOL_P=498176" ;;
+    mistral-3)     NODES=3; MODE=pipe; CTX=498176; USERS=2; CUTS=16,32; DRAFT=$DF ;;
+    mistral-4)     NODES=4; MODE=pipe; CTX=996352; USERS=4; CUTS=11,22,33; DRAFT=$DF ;;
+    mistral-4-gpu) NODES=4; MODE=pipe; CARDS=2; CTX=498176; USERS=2; CUTS=11,22,33; DRAFT=$DF; GENV="LLAMA_STATE_CUTS=11,22,33"; GARGS="-c 131072 -np 2 --kv-unified" ;;   # the cards' window: 131072 tested
+    deepseek-14)   NODES=14; MODE=pipe; CTX=${PROD_CTX:-249088}; USERS=${PROD_USERS:-8}; CUTS=3,6,9,12,15,18,21,24,27,30,33,36,39; DRAFT=$DF ;;   # window not measured yet
+    *) echo "unknown configuration '$1'; there are: $(profiles)" >&2; return 1 ;;
+  esac
+  XENV="$XENV ${PROD_XENV:-}"
+  [ -s "$MODEL" ] || { echo "model file missing: ${MODEL:-?}" >&2; return 1; }
+}
