@@ -102,3 +102,4 @@ the answers' events, each of which stops one thread and so the whole pass. Queue
 s048: the first guess was wrong: with a small cache the server is as fast as the bench (Qwen4, 1 - 4 answers 95 / 125 / 155 / 166 against 88 / 126 / 155 / 164 tok/s together), 47 threads slower (73 alone), 44 the same as 48. With a window of 249088 and 4 slots
 single passes took 6 - 19 s: most likely memory (4 slots leave none on one node). To do: production's slot count with the memory watched.
 Asked by the user on 12-31: Qwen4 pipeline + MTP as the default, DFlash again, A64FX prefill with pipeline and tensor parallelism. Queued p106 muQ. Then: reading for Qwen4 with tensor parallelism (tp-split has no Qwen4 yet), and both together.
+Qwen4's drafter in ~/models/drafters (unsloth-dflash-*-Q8_0) is a DFlash-2 file (its commit says so), so RadixArk's download, approved on 12-31 only for the case of an older version, was not made. Its card: 5 layers, block 8 (7 drafts), 395M weights.
