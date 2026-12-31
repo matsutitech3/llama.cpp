@@ -734,3 +734,9 @@ LLAMA_CACHE_DISK_PERSIST=0 in the parts turns the direct way to the SSD off (ser
 sent them to the answering node, which read whole prompts in batches of 64 or 256: 25 - 45 tok/s of answers from 4 users on, follow-ups after minutes. Fixed: setting gone, checked before the clients start; requests carry
 n_new_max, the answering server refuses (400) when more than that is missing, the router then goes through the pipeline and counts it ("missing there"). Still valid: one window of 250k tokens read in 156 s
 (1600 tok/s), answer 55 tok/s, second turn 3 s; one user 88 - 89 tok/s, first token 4 - 5 s for 8k new tokens.
+
+### p111 (12-31): DeepSeek V4.1 Flash as a service, 14 nodes
+A cache of 249088 tokens does not start (memory); 131072 leaves 0.8 - 6 GB a node. tok/s each at 1 / 2 / 4 / 8 answers: drafts for the only user 57 / 22 / 21 / 21, drafts for everybody 58 / 47 / 27 / 15. Set: drafts for up to 4 users.
+Behind 120k tokens 52 - 55 tok/s; reading 813 tok/s there, 1,008 behind 8k - 33k. Loading takes 7 - 8 minutes.
+### a024 (12-31): Mistral, several users, 4 nodes
+tok/s each at 1 / 2 / 4: before 39 / 29 / 15, own cells only 42 / 33 / 32, without the MTP head 42 / 38 / 32. One sparse layer in a cache of 4 windows: 2.83 -> 0.28 ms.
