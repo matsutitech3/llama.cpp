@@ -2866,7 +2866,7 @@ prF)
 prG|prH)
   # Qwen3.8-Flash-Next on 8 nodes, for a comparison under fixed conditions: one user behind 2k .. 255k tokens and 1 .. 32 at once, code and prose; no drafts, the MTP head, DFlash-2 (if there). prG: the 4-bit
   # file, prH: the 8-bit one                                                                                                                                         ~60 min each
-  FN=$HOME/models/qwen38-fn; DM=$FN/mtp-nvfp4.gguf; FM=$FN/qwen3.8-flash-next-nvfp4.gguf; [ $PART = prH ] && { FM=$(ls $FN/Q8_0/*-00001-of-*.gguf 2>/dev/null | head -n 1); ls $FN/mtp-*Q8_0.gguf > /dev/null 2>&1 && DM=$(ls $FN/mtp-*Q8_0.gguf | head -n 1); }
+  FN=$HOME/models/qwen38-fn; DM=$FN/mtp-Qwen3.8-Flash-Next-Q8_0.gguf; FM=$FN/Qwen3.8-Flash-Next-NVFP4-00001-of-00002.gguf; [ $PART = prH ] && { FM=$(ls $FN/Q8_0/*-00001-of-*.gguf 2>/dev/null | head -n 1); ls $FN/mtp-*Q8_0.gguf > /dev/null 2>&1 && DM=$(ls $FN/mtp-*Q8_0.gguf | head -n 1); }
   DD=$(ls $FN/*DFlash2*.gguf 2>/dev/null | head -n 1); [ -s "$FM" ] || { echo "model missing"; exit 0; }
   for v in "no drafts|1||PIPE_X=1" "MTP, only user||$DM|PIPE_SPEC_W=1" "DFlash-2, 3 of 7, only user||$DD|PIPE_SPEC_W=3 PIPE_SPEC_B=7 PIPE_DSPARK_KEEP=2"; do IFS='|' read l nd dr e <<< "$v"; [ -n "$nd" ] || [ -s "$dr" ] || { echo "== $l: no drafter"; continue; }
     Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-g; rm -rf $Q; echo "== $l"; SRC=$SRC PROD_TEST=1 PROD_MODEL=$FM PROD_DRAFTER=$dr PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_MODES=code,prose PROD_DEPTHS=2048,8192,16384,32768,65536,131072,248000 PROD_CTX=996352 PROD_WT=2400 \
@@ -2914,6 +2914,10 @@ rmA)
   # Deletes three model files that nothing uses any more (approved by the user on 2026-12-31, after their last test, a026). These names only; Q8_0 stays                               ~1 min
   for f in Qwen4-35B-A3B-Q4_K_M.gguf Qwen4-35B-A3B-IQ4_NL.gguf inkling2-mini/Inkling-2-Mini-IQ4_NL.gguf; do p=$HOME/models/$f; [ -f "$p" ] && [ ! -L "$p" ] || { echo "$f: not there"; continue; }; z=$(stat -c %s "$p"); rm -- "$p" && echo "$f: deleted, $z bytes"; done
   ls -la $HOME/models/*.gguf $HOME/models/inkling2-mini/*.gguf | awk '{print "   " $5, $9}' | sed "s#$HOME/##"; lfs quota -h -u "$USER" "$HOME" 2>/dev/null | tail -n 1 | awk '{print "   quota: " $2 " of " $4}' ;;
+rmB)
+  # Deletes the two files of f015, which cannot be used (no scale tensors; approved by the user on 2026-12-31). These names only                                                     ~1 min
+  for f in qwen3.8-flash-next-nvfp4.gguf mtp-nvfp4.gguf; do p=$HOME/models/qwen38-fn/$f; [ -f "$p" ] && [ ! -L "$p" ] || { echo "$f: not there"; continue; }; z=$(stat -c %s "$p"); rm -- "$p" && echo "$f: deleted, $z bytes"; done
+  ls -la $HOME/models/qwen38-fn | awk '{print "   " $5, $9}'; lfs quota -h -u "$USER" "$HOME" 2>/dev/null | tail -n 1 | awk '{print "   quota: " $2 " of " $4}' ;;
 prD)
   # DeepSeek V4.1 Flash as a service on 14 nodes: a full window for up to 8 users, drafts for the only user against drafts for everybody (a pass walks through 14 nodes: with few users most of them wait)      ~50 min
   for v in "249088 1" "249088 8"; do set -- $v; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-ds$2; echo "== deepseek-14, window $1, drafts for up to $2 users"; k=0

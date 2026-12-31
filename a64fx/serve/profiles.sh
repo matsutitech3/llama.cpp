@@ -9,7 +9,7 @@ profile() {
     muse-*)     MODEL=$G/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf; KW='{ "reasoning_effort": "low" }'; UB=1024; GMODEL=${MODEL%.gguf}-in-Q4_1.gguf; DF=$G/muse-glimmer15/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf ;;
     inkling-*)  MODEL=$G/inkling2-mini/Inkling-2-Mini-NVFP4.gguf; KW='{ "reasoning_effort": "low" }'; UB=512; GMODEL=$MODEL ;;
     mistral-*)  MODEL=$G/nemochonk/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf; KW='{ "reasoning_effort": "low" }'; UB=1024; GMODEL=$MODEL; DF=$G/nemochonk/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf ;;
-    flashnext-*) MODEL=${PROD_MODEL:-$G/qwen38-fn/qwen3.8-flash-next-nvfp4.gguf}; KW='{ "enable_thinking": false }'; UB=512; DF=${PROD_DRAFTER:-$G/qwen38-fn/mtp-nvfp4.gguf}; STAGE=0 ;;   # stage 0 reads the n-gram table from its SSD
+    flashnext-*) MODEL=${PROD_MODEL:-$G/qwen38-fn/Qwen3.8-Flash-Next-NVFP4-00001-of-00002.gguf}; KW='{ "enable_thinking": false }'; UB=512; DF=${PROD_DRAFTER:-$G/qwen38-fn/mtp-Qwen3.8-Flash-Next-Q8_0.gguf}; STAGE=0 ;;   # stage 0 reads the n-gram table from its SSD
     deepseek-*) MODEL=$(ls $G/deepseek41/*-00001-of-00008.gguf 2>/dev/null | head -n 1); UB=256; DF=$G/deepseek41/dspark-DeepSeek-V4.1-Flash-1214-BF16.gguf; STAGE=0,4; LOAD=mmap ;;   # stages 0 and 4 hold the n-gram tables
   esac
   case $1 in
