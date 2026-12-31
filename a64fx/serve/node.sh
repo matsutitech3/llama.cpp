@@ -10,10 +10,10 @@ B=$SRC/build-sdot; L=/tmp/$USER/prod-$SLURM_JOB_ID; HL=($(scontrol show hostname
 export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores OMP_WAIT_POLICY=active GGML_SDOT_Q4=1; unset LLAMA_ARG_LOAD_MODE
 all() { srun --overlap -N $NODES -w $H --ntasks-per-node=1 -c 48 "$@"; }
 stop() { kill -TERM $1 2>/dev/null; for i in $(seq 60); do kill -0 $1 2>/dev/null || return; sleep 1; done; kill -INT $1; sleep 0.3; kill -INT $1; sleep 10; kill -KILL $1 2>/dev/null; }
-all bash -c "find /tmp/$USER -maxdepth 1 -name 'prod-*' -mmin +60 ! -name 'prod-$SLURM_JOB_ID' -exec rm -rf {} + 2>/dev/null; mkdir -p $L/c $L/bin && cp $B/bin/llama-server $B/state-send $L/bin/ && { cp $B/bin/*.so* $B/lib/*.so* $L/bin/ 2>/dev/null; true; }" || { echo "== cannot copy the programs"; exit 1; }   # a private copy: the test loop rebuilds in place
+all bash -c "find /tmp/$USER -maxdepth 1 -name 'prod-*' -mmin +60 ! -name 'prod-$SLURM_JOB_ID' -exec rm -rf {} + 2>/dev/null; mkdir -p $L/c $L/bin && cp $B/bin/llama-server $L/bin/ && { cp $B/state-send $L/bin/ 2>/dev/null; true; } && { cp $B/bin/*.so* $B/lib/*.so* $L/bin/ 2>/dev/null; true; }" || { echo "== cannot copy the programs"; exit 1; }   # a private copy: the test loop rebuilds in place
 KEYF=$R/key; PR=; GI=
 if [ $CARDS -gt 0 ]; then echo "$(date +%T) waiting for the GPU side"; for i in $(seq 7200); do [ -e $R/gpu ] && break; sleep 1; done; [ -e $R/gpu ] || { echo "== it did not come"; exit 1; }
-  GI=$(cat $R/gpu.ips); all $L/bin/state-send recv 18095 $L $GI > $R/recv.log 2>&1 & PR=$!
+  GI=$(cat $R/gpu.ips); srun --overlap -N $NODES -w $H --ntasks-per-node=1 -c 48 $L/bin/state-send recv 18095 $L $GI > $R/recv.log 2>&1 & PR=$!
 elif [ -s $HOME/.srv-qwen4.key ] && [ -z "${PROD_TEST:-}" ]; then KEYF=$HOME/.srv-qwen4.key; elif [ ! -s $KEYF ]; then head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $KEYF; fi
 export LLAMA_API_KEY=$(head -n 1 $KEYF | tr -d ' \r\n') PD_KEY=; PD_KEY=$LLAMA_API_KEY
 FILE=$MODEL
@@ -23,7 +23,8 @@ if [ $MODE = tp ]; then
 elif [ $MODE = pipe ]; then XENV="$XENV PIPE_HOSTS=$H PIPE_CUTS=$CUTS PIPE_LINK=verbs"; [ -n "$DRAFT" ] && XENV="$XENV PIPE_DSPARK=$DRAFT"; fi
 GB=$(all df -BG --output=avail /tmp | awk '/G/{gsub("G",""); if (!m || $1 < m) m = $1} END{print int(m * 0.8)}'); [ "$GB" -gt 400 ] && GB=400
 printf '#!/bin/bash\n# the tables read by row (n-grams) go to the SSD once, on the nodes that hold them\ncase ",%s," in *,all,*|*,$SLURM_PROCID,*) mkdir -p /tmp/$USER/llama-stage; export LLAMA_STAGE_DIR=/tmp/$USER/llama-stage ;; *) unset LLAMA_STAGE_DIR ;; esac\nexec "$@"\n' "$STAGE" > $R/w.sh; chmod +x $R/w.sh
-up() { all -K -l env MALLOC_ARENA_MAX=2 GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 LD_LIBRARY_PATH=$L/bin LLAMA_CACHE_DISK=$L/c LLAMA_CACHE_DISK_MIB=$((GB * 1000)) $XENV $R/w.sh $L/bin/llama-server -m $FILE -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto -lm $LOAD \
+# (srun itself in the background, not the function: a signal has to reach it)
+up() { srun --overlap -N $NODES -w $H --ntasks-per-node=1 -c 48 -K -l env MALLOC_ARENA_MAX=2 GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 LD_LIBRARY_PATH=$L/bin LLAMA_CACHE_DISK=$L/c LLAMA_CACHE_DISK_MIB=$((GB * 1000)) $XENV $R/w.sh $L/bin/llama-server -m $FILE -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto -lm $LOAD \
     -c $CTX -b $UB -ub $UB -np $USERS $KV --cache-ram $CRAM --ctx-checkpoints $CKPT --jinja --alias ${NAME%%-*} --slot-save-path $L/ --host 0.0.0.0 --port $PORT --threads-http 24 $ARGS > $R/server.log 2>&1 & PB=$!
   local hs=${HL[0]} h r; [ $MODE = each ] && hs=${HL[*]}
   for h in $hs; do r=0; for i in $(seq 1800); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' http://$h:$PORT/health)" = 200 ] && { r=1; break; }; kill -0 $PB 2>/dev/null || break; sleep 1; done; [ $r = 1 ] || { echo "== no server on $h"; tail -n 8 $R/server.log | cut -c1-200; return 1; }; done; }

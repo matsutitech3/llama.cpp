@@ -2846,10 +2846,10 @@ pgJ)
     for i in $(seq 700); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:18091/health)" = 200 ] && { ok=1; break; }; kill -0 $PB 2>/dev/null || break; sleep 1; done; [ $ok = 1 ] || { echo "== no server ($a)"; tail -n 8 $D/d.log | cut -c1-200; touch $R/gone; break; }
     echo "   $a: ready after $SECONDS s, GB left $(srun --overlap -N $N --ntasks-per-node=1 awk '/MemAvailable/{printf "%.1f ", $2 / 1048576}' /proc/meminfo | paste -sd' ')"; touch $R/d-$a; for i in $(seq 7000); do [ -e $R/next-$a ] || [ -e $R/stop ] && break; sleep 1; done; grep -hiE "error|failed|cannot read" $D/d.log | tail -n 4 | cut -c1-200; stop_srun $PB; done
   kill -TERM $PR 2>/dev/null; sleep 1; kill -KILL $PR 2>/dev/null; srun --overlap -N $N --ntasks-per-node=1 rm -rf $L $TPL /tmp/$USER/tpc-$SLURM_JOB_ID; rm -rf $D; for i in $(seq 60); do [ -e $R/stop ] && break; sleep 1; done; rm -rf $R ;;
-pr[ABC])
-  # The production launcher itself (a64fx/serve/node.sh, PROD_TEST=1), one configuration after the other: prA one node, prB four nodes, prC four nodes behind a card (with gprC of gpu-verify.sh)         ~50 / ~60 / ~40 min
-  case $PART in prA) L="qwen4-1 qwen4-1-solo muse-1 inkling-1" ;; prB) L="qwen4-4-solo qwen4-4 muse-4 muse-2 inkling-4 mistral-4 mistral-3" ;; prC) L="qwen4-gpu muse-4-gpu inkling-4-gpu" ;; esac
-  for c in $L; do Q=$HOME/gpl-rdv/prod-${RDV:-$SLURM_JOB_ID}-$c; echo "== $c"; SRC=$SRC PROD_TEST=1 PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh $c 2>&1 | grep -v "first line of\|Bearer" | cut -c1-240; [ $PART = prC ] || rm -rf $Q; done ;;
+pr[ABO])
+  # The production launcher itself (a64fx/serve/node.sh, PROD_TEST=1), one configuration after the other: prA one node, prB four nodes, prO four nodes behind a card (with gpO of gpu-verify.sh)         ~50 / ~60 / ~40 min
+  case $PART in prA) L="qwen4-1 qwen4-1-solo muse-1 inkling-1" ;; prB) L="qwen4-4-solo qwen4-4 muse-4 muse-2 inkling-4 mistral-4 mistral-3" ;; prO) L="qwen4-gpu muse-4-gpu inkling-4-gpu" ;; esac
+  for c in $L; do Q=$HOME/gpl-rdv/prod-${RDV:-$SLURM_JOB_ID}-$c; echo "== $c"; SRC=$SRC PROD_TEST=1 PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh $c 2>&1 | grep -v "first line of\|Bearer" | cut -c1-240; [ $PART = prO ] || rm -rf $Q; done ;;
 prD)
   # DeepSeek V4.1 Flash as a service on 14 nodes: a full window for up to 8 users, drafts for the only user against drafts for everybody (a pass walks through 14 nodes: with few users most of them wait)      ~50 min
   for v in "249088 1" "249088 8"; do set -- $v; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-ds$2; echo "== deepseek-14, window $1, drafts for up to $2 users"; k=0
