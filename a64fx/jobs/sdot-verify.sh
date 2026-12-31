@@ -2879,6 +2879,15 @@ prQ|prR)
   for x in "${L[@]}"; do set -- $x; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-q; rm -rf $Q; echo "== $1 $(basename $2) ${3:-}"
     SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_MODEL=$2 PROD_CTX=${3:-} PROD_MODES=code,prose PROD_XENV="PIPE_DSPARK_STAT=1" PROD_DIR=$Q timeout -s KILL 1500 bash a64fx/serve/node.sh $1 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900
     grep -hE "DRAFTER|rror|unsupported" $Q/server.log | tail -n 3 | cut -c1-240; done; rm -rf $Q ;;
+prU)
+  # Why Flash-Next writes 12 - 28 tok/s on 4 nodes and reads 43 (p118): each stage's time per pass and page faults, then the operations of a token and of a prompt on every stage; memory on the nodes   ~25 min
+  export PROD_CTX=65536 PROD_USERS=1 PROD_NODRAFT=1
+  for v in "trace|PIPE_TRACE=1|8192" "operations, one token|GGML_OP_PROF=128 GGML_OP_PROF_SKIP=8 LLAMA_MOE_ENGINE_DEBUG=1|512" "operations, 512 tokens|GGML_OP_PROF=4 GGML_OP_PROF_SKIP=1|4096"; do IFS='|' read l e d <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-u; rm -rf $Q; echo "== $l"
+    SRC=$SRC PROD_TEST=1 PROD_XENV="$e" PROD_DEPTHS=$d PROD_WT=500 PROD_DIR=$Q timeout -s KILL 1500 bash a64fx/serve/node.sh flashnext-4 2>&1 | grep -v "first line of\|Bearer\|^srun\|slurmstepd" | cut -c1-300
+    grep -E "LLAMA_STAGE|lazy read|per_layer" $Q/server.log | cut -c1-240 | head -n 8; grep -E "engine|MoE FFN|hc mix|fused .*(not|disab)" $Q/server.log | cut -c1-230 | sort -u -t: -k1,3 | head -n 16
+    case $l in trace) for r in 0 1 2 3; do grep "^$r:" $Q/server.log | grep -iE "trace|a pass|faults" | awk 'NR % 6 == 0' | tail -n 12 | cut -c1-260; done ;;
+      *) for r in 0 1 2 3; do grep "^$r:" $Q/server.log | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{k = n > 1 ? n - 1 : n; c=split(b[k],L,"\n"); for(j=1;j<=c && j<=42;j++) if(L[j]!="") print substr(L[j],1,210)}'; done ;; esac
+  done; rm -rf $Q ;;
 prF)
   # Qwen3.8-Flash-Next (NVFP4) on 4 nodes through the launcher: without drafts, then with its MTP head for the only user; two answers to read                                          ~35 min
   for v in "no drafts|1|PIPE_X=1" "MTP, only user||PIPE_SPEC_W=1"; do IFS='|' read l nd e <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-f; rm -rf $Q; echo "== $l"
