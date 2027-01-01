@@ -1,0 +1,60 @@
+== node fx18.cloud.r-ccs.riken.jp part qoE commit b198dd514 GGML_OP_PROF_WINDOW: tables of the last graphs only; qoF: operations b
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 334G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-19_14:33:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2027-01-01_02:34:02 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d9f0089e9-7b9aacde0-6b3649f5-21210000-2aeaa0000.bin
+    2027-01-01_00:38:33 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+    2027-01-01_14:59:59 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-e720b-7aabc1540-6b3740d5-19ca0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1137268 s ago)
+== stage: untimed load took 51 s
+== flashnext-8, batches of 1024
+18:28:45 flashnext-8 on 8 node(s): fx18,fx19,fx20,fx21,fx22,fx23,fx28,fx29
+18:29:09 ready after 25 s, GB left 11.8 11.9 12.1 12.3 12.3 12.6 13.6 16.2
+   code    1 at once: 91.4 tok/s each (10.9 ms a token), slowest 91.4, longest pause 0.11 s
+   code    2 at once: 44.2 tok/s each (22.6 ms a token), slowest 44.2, longest pause 0.07 s
+   WIN flashnext-8            code  depth   2048:   2048 tokens read at  427.8 tok/s, first token after     4.8 s | decode  62.19 tok/s
+   WIN flashnext-8            prose depth   2305:    261 tokens read at  221.0 tok/s, first token after     1.2 s | decode  60.12 tok/s
+   WIN flashnext-8            code  depth   8192:   5891 tokens read at  743.5 tok/s, first token after     7.9 s | decode  67.30 tok/s
+   WIN flashnext-8            prose depth   8449:    261 tokens read at  172.9 tok/s, first token after     1.5 s | decode  68.29 tok/s
+   WIN flashnext-8            code  depth  32768:  24323 tokens read at 1149.0 tok/s, first token after    21.2 s | decode  66.97 tok/s
+   WIN flashnext-8            prose depth  33025:    261 tokens read at  185.5 tok/s, first token after     1.4 s | decode  69.55 tok/s
+   WIN flashnext-8            code  depth 120000:  86979 tokens read at 1372.0 tok/s, first token after    63.4 s | decode  62.13 tok/s
+   WIN flashnext-8            prose depth 120257:    261 tokens read at  157.7 tok/s, first token after     1.7 s | decode  64.67 tok/s
+   WIN flashnext-8            code  depth 248000: 127747 tokens read at 1279.5 tok/s, first token after    99.8 s | decode  58.85 tok/s
+   WIN flashnext-8            prose depth 248257:    261 tokens read at  136.1 tok/s, first token after     1.9 s | decode  63.80 tok/s
+   errors in the server's log: 1
+2027-01-01 18:33:23 stopped
+0: slurmstepd: error: *** STEP 570676.2 ON fx18 CANCELLED AT 2027-01-01T18:33:22 ***
+srun: error: fx18: task 0: Killed
+srun: error: fx19: task 1: Killed
+srun: error: fx20: task 2: Killed
+srun: error: fx21: task 3: Killed
+srun: error: fx22: task 4: Killed
+srun: error: fx23: task 5: Killed
+srun: error: fx28: task 6: Killed
+== flashnext-8, batches of 2048
+18:33:23 flashnext-8 on 8 node(s): fx18,fx19,fx20,fx21,fx22,fx23,fx28,fx29
+18:33:48 ready after 25 s, GB left 10.5 10.5 10.7 10.8 11.2 12.2 12.3 14.8
+   code    1 at once: 88.8 tok/s each (11.3 ms a token), slowest 88.8, longest pause 0.12 s
+   code    2 at once: 43.8 tok/s each (22.8 ms a token), slowest 43.8, longest pause 0.07 s
+   WIN flashnext-8            code  depth   2048:   2048 tokens read at  238.7 tok/s, first token after     8.6 s | decode  61.20 tok/s
+   WIN flashnext-8            prose depth   2305:    261 tokens read at  206.9 tok/s, first token after     1.3 s | decode  59.87 tok/s
+   WIN flashnext-8            code  depth   8192:   5891 tokens read at  495.3 tok/s, first token after    11.9 s | decode  66.80 tok/s
+   WIN flashnext-8            prose depth   8449:    261 tokens read at  163.1 tok/s, first token after     1.6 s | decode  68.08 tok/s
+   WIN flashnext-8            code  depth  32768:  24323 tokens read at  966.1 tok/s, first token after    25.2 s | decode  67.07 tok/s
+   WIN flashnext-8            prose depth  33025:    261 tokens read at  174.3 tok/s, first token after     1.5 s | decode  72.90 tok/s
+   WIN flashnext-8            code  depth 120000:  86979 tokens read at 1288.7 tok/s, first token after    67.5 s | decode  59.70 tok/s
+   WIN flashnext-8            prose depth 120257:    261 tokens read at  149.6 tok/s, first token after     1.7 s | decode  65.22 tok/s
+   WIN flashnext-8            code  depth 248000: 127747 tokens read at 1230.0 tok/s, first token after   103.9 s | decode  58.50 tok/s
+   WIN flashnext-8            prose depth 248257:    261 tokens read at  130.1 tok/s, first token after     2.0 s | decode  62.09 tok/s
+   errors in the server's log: 1
+2027-01-01 18:38:22 stopped
+0: slurmstepd: error: *** STEP 570676.15 ON fx18 CANCELLED AT 2027-01-01T18:38:21 ***
+srun: error: fx18: task 0: Killed
+srun: error: fx19: task 1: Killed
+srun: error: fx20: task 2: Killed
+srun: error: fx21: task 3: Killed
+srun: error: fx22: task 4: Killed
+srun: error: fx23: task 5: Killed
+srun: error: fx28: task 6: Killed
+== done
