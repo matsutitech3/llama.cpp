@@ -3574,8 +3574,8 @@ static bool ggml_cl_fa_qsa_gather(
     }();
     static const int ratio = [] {
         const char * e = getenv("GGML_OPENCL_QSA_GATHER_RATIO");
-        const int r = (e && e[0]) ? atoi(e) : 4;
-        return r > 0 ? r : 4;
+        const int r = (e && e[0]) ? atoi(e) : 2;   // 4 left the slow path on between 2K and 8K of context: 5K prompt 149 -> 215 tok/s
+        return r > 0 ? r : 2;
     }();
     if (!enabled) {
         return false;
