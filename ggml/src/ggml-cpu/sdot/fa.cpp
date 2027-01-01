@@ -951,6 +951,8 @@ template <int NH> static inline __attribute__((always_inline)) void pv(const flo
 template <int G> static void unit(const ggml_tensor * dst, const fa_cfg & c, int64_t iq, int32_t * L) {
     const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * mask = dst->src[3]; const int64_t DK = c.DK, DV = c.DV, Nkv = c.Nkv;
     const svbool_t p = svptrue_b16(), p32 = svptrue_b32(); const uint16_t * mr = (const uint16_t *) ((const char *) mask->data + iq * mask->nb[1]);
+    #define SPT(i) do { if (fa_prof::on) { const uint64_t n_ = fa_prof::now(); tk[i] += n_ - t_; t_ = n_; } } while (0)
+    uint64_t tk[6] = {}, t_ = fa_prof::on ? fa_prof::now() : 0;   // GGML_FA_PROF: list, heads and prefetch, K x Q, softmax, P x V, output
     int64_t nk = 0; bool vals = false;
     for (int64_t j0 = 0; j0 < Nkv; j0 += 32) {
         const svbool_t pj = svwhilelt_b16(j0, Nkv); const svuint16_t m = svld1_u16(pj, mr + j0); const svbool_t live = svcmpne_n_u16(pj, m, 0xFC00);
@@ -960,6 +962,7 @@ template <int G> static void unit(const ggml_tensor * dst, const fa_cfg & c, int
         svst1_s32(p32, L + nk, svcompact_s32(lo, svindex_s32((int32_t) j0, 1))); nk += (int64_t) svcntp_b32(p32, lo);
         svst1_s32(p32, L + nk, svcompact_s32(hi, svindex_s32((int32_t) j0 + 16, 1))); nk += (int64_t) svcntp_b32(p32, hi);
     }
+    SPT(0);
     alignas(256) float16_t Q[MAXG][512], S[MAXG][KC]; alignas(256) float O[MAXG][512 + 64]; constexpr int NH = G == 12 || G == 6 ? 6 : G == 3 ? 3 : 4, NK = 24 / NH;
     for (int64_t kvh = 0; kvh < c.Hkv; kvh++) {
         for (int h = 0; h < G; h++) { const float * qr = (const float *) ((const char *) q->data + iq * q->nb[1] + (kvh * G + h) * q->nb[2]);
@@ -972,11 +975,13 @@ template <int G> static void unit(const ggml_tensor * dst, const fa_cfg & c, int
             for (int j = n; j < KC + 8; j++) K[j] = K[n - 1];
             for (int64_t j = t0 + 3 * KC, e = std::min<int64_t>(nk, j + KC); j < e; j++) for (int64_t o = 0; o < std::max(DK, DV) * 2; o += 256) {   // (rows of 512 B, rarely more than four next to each other: no stream for the hardware)
                 if (o < DK * 2) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(kb + (size_t) L[j] * k->nb[1] + o)); if (o < DV * 2) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(vb + (size_t) L[j] * v->nb[1] + o)); }
+            SPT(1);
             for (int j = 0; j < n; j += NK) {
                 if (j + NK < n) for (int i = 0; i < NK; i++) for (int64_t o = 0; o < DK * 2; o += 256) __builtin_prefetch((const char *) K[std::min(j + NK + i, n - 1)] + o, 0, 3);
                 alignas(64) float16_t T[MAXG][8]; for (int h = 0; h < G; h += NH) qk<NH, NK>(Q[h], 512, K + j, DK, T[h], 8);
                 for (int h = 0; h < G; h++) memcpy(S[h] + j, T[h], std::min(NK, KC - j) * sizeof(float16_t));
             }
+            SPT(2);
             const svbool_t pn = svwhilelt_b16(0, n);
             if (vals) for (int h = 0; h < G; h++) for (int j = 0; j < n; j++) { const uint16_t b = mr[L[t0 + j]]; float16_t f; memcpy(&f, &b, 2); S[h][j] += f; }
             for (int h = 0; h < G; h++) {
@@ -984,19 +989,25 @@ template <int G> static void unit(const ggml_tensor * dst, const fa_cfg & c, int
                 if (tm > M[h]) { const float f = M[h] == -INFINITY ? 0.0f : expf(M[h] - tm); M[h] = tm; W[h] *= f; if (t0) for (int64_t d = 0; d < DV; d += 16) svst1_f32(p32, O[h] + d, svmul_n_f32_x(p32, svld1_f32(p32, O[h] + d), f)); }
                 const v_f16 e = svsel_f16(pn, expneg16(svsub_n_f16_x(p, sv, (float16_t) M[h])), svdup_n_f16(0.0f)); svst1_f16(p, S[h], e); W[h] += svaddv_f32(p32, svadd_f32_x(p32, even16(e), odd16(e)));
             }
-            for (int64_t cc = 0; cc < DV; cc += 64) { if constexpr (G == 12) pv<12>(S[0], KC, V, n, cc, O[0], 512 + 64); else pv<G>(S[0], KC, V, n, cc, O[0], 512 + 64); }
+            SPT(3);
+            for (int64_t cc = 0; cc < DV; cc += 64) pv<G>(S[0], KC, V, n, cc, O[0], 512 + 64);
+            SPT(4);
         }
         for (int h = 0; h < G; h++) {
             float * o = (float *) ((char *) dst->data + (iq * c.H + kvh * G + h) * dst->nb[1]); const float f = W[h] == 0.0f ? 0.0f : 1.0f / W[h];
             for (int64_t d = 0; d < DV; d += 32) { const v_f32 a = svmul_n_f32_x(p32, svld1_f32(p32, O[h] + d), f), b = svmul_n_f32_x(p32, svld1_f32(p32, O[h] + d + 16), f); svst1_f32(p32, o + d, svzip1_f32(a, b)); svst1_f32(p32, o + d + 16, svzip2_f32(a, b)); }
         }
+        SPT(5);
     }
+    #undef SPT
+    if (fa_prof::on) { for (int i = 0; i < 6; i++) fa_prof::t[i] += tk[i]; fa_prof::keys += nk * c.H; }
 }
 static void compute(const fa_cfg & c, const ggml_compute_params * params, ggml_tensor * dst) {
     static std::atomic<int64_t> next{0}; const int ith = params->ith;
     int32_t * L = (int32_t *) ((((uintptr_t) params->wdata + 255) & ~(uintptr_t) 255) + (size_t) ith * align256(sizeof(int32_t) * (c.Nkv + 64)));
     if (ith == 0) next.store(0, std::memory_order_relaxed);
     ggml_barrier(params->threadpool);
+    const fz16 fz;   // weights times values are often below the smallest normal half: without this 28 - 39 ms per call (a040)
     for (int64_t i = next.fetch_add(1, std::memory_order_relaxed); i < c.N; i = next.fetch_add(1, std::memory_order_relaxed)) {
         const int64_t iq = c.N - 1 - i;
         switch (c.G) { case 12: unit<12>(dst, c, iq, L); break; case 8: unit<8>(dst, c, iq, L); break; case 6: unit<6>(dst, c, iq, L); break; case 4: unit<4>(dst, c, iq, L); break; default: unit<3>(dst, c, iq, L); break; }
@@ -2694,7 +2705,7 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
     if (li_h16_on() && !kidx && H == 4 && T >= 16 && D % 64 == 0 && D <= 256 && svcnth() == 32) {
         constexpr int64_t TG = 16;   // tokens of a unit: two vectors of 8 share the converted keys
         const int64_t NGs = (T + TG - 1) / TG, NG = S * NGs, C = std::max<int64_t>(1, std::min<int64_t>((8 * nth + NG - 1) / NG, (NKV + 255) / 256)), NU = NG * C;
-        alignas(256) float16_t Q[2][256 * 32], K[16 * 256]; alignas(256) float wt[2][32]; int64_t have = -1; const svbool_t p32 = svptrue_b32();
+        const fz16 fz; alignas(256) float16_t Q[2][256 * 32], K[16 * 256]; alignas(256) float wt[2][32]; int64_t have = -1; const svbool_t p32 = svptrue_b32();
         for (int64_t u = (NU * ith) / nth; u < (NU * (ith + 1)) / nth; u++) {
             const int64_t g = u / C, cc = u % C, s = g / NGs, t0 = (g % NGs) * TG, tn = std::min<int64_t>(TG, T - t0);
             const int64_t k0 = (NKV * cc / C) & ~(int64_t) 15, k1 = cc == C - 1 ? NKV : ((NKV * (cc + 1) / C) & ~(int64_t) 15);

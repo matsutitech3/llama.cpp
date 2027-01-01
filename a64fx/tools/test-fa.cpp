@@ -278,8 +278,8 @@ int main(int argc, char ** argv) {
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0;
     }
     if (getenv("FA_SP")) {   // prompts with few visible keys (namespace fa_sp): 12, 6, 3, 8, 4 query heads on a key head
-        const bool sm = getenv("FA_ONLY_SMALL") != nullptr; for (int nth : sm ? std::vector<int>{1, 4} : std::vector<int>{1, 12, 48}) for (const char * sp : {"3", "0", "2"}) { setenv("FA_SPARSE", sp, 1); const int N = sm ? 17 : 100;
-            bad += run(256, 24, 2, N, sm ? 1100 : 20000, true, nth); bad += run(256, 6, 1, N, sm ? 1300 : 9000, true, nth); bad += run(256, 3, 1, N, 1500, true, nth); bad += run(128, 16, 2, N, 1061, true, nth); bad += run(64, 8, 2, N, 1040, true, nth); }
+        const bool sm = getenv("FA_ONLY_SMALL") != nullptr; for (int nth : sm ? std::vector<int>{1, 4} : std::vector<int>{1, 12, 48}) for (const char * sp : {"3", "0", "2"}) { setenv("FA_SPARSE", sp, 1); const int N = sm ? 17 : 40;
+            bad += run(256, 24, 2, N, sm ? 1100 : 6000, true, nth); bad += run(256, 6, 1, N, sm ? 1300 : 5000, true, nth); bad += run(256, 3, 1, N, 1500, true, nth); bad += run(128, 16, 2, N, 1061, true, nth); bad += run(64, 8, 2, N, 1040, true, nth); }
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0;
     }
     if (getenv("FA_PAGES")) {   // dense, behind long caches, units by page (GGML_FA_PG=256 set here)

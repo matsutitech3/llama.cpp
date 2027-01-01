@@ -2927,6 +2927,12 @@ prZ|qoA)
   for v in "${V[@]}"; do IFS='|' read l nd dr e cx us d <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-z; rm -rf $Q; echo "== $P, $l, window $cx"
     SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_CUTS=$C PROD_CTX=$cx PROD_USERS=$us PROD_DRAFTER=$dr PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_MODES=code,prose PROD_DEPTHS=$d PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh $P 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900
     grep -hE "DRAFTER|FFN half|separate nodes|factors of gate|rror|unsupported|unknown" $Q/server.log | sort -u | head -n 14 | cut -c1-260; done; rm -rf $Q ;;
+qoW)
+  # One node: attention of prompts with subnormal halves flushed to zero, where its time goes                                                                                                       ~5 min
+  export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores GGML_SDOT_Q4=1 GGML_SDOT_NUMA_MOVE=1
+  FA_SP=1 timeout -s KILL 300 $B/test-fa > /tmp/fs-$$ 2>&1; echo "== test-fa, top-k: exit $?, $(grep -c 'OK$' /tmp/fs-$$) OK"; grep -v "OK$" /tmp/fs-$$ | head -n 5; rm -f /tmp/fs-$$
+  for n in 4096 60416 250000; do for e in GGML_FA_SP16=0 X=1 GGML_FA_PROF=1; do echo "== attention, 512 tokens, $n keys, $e"; env $e FA_SPARSE=3 FA_BENCH_SHAPE=256,24,2,512,$n,48 FA_BENCH_REPS=20 FA_NO_CHECK=1 timeout -s KILL 300 $B/test-fa 2>&1 | tail -n 8 | cut -c1-200; done; done
+  LI_BENCH_PP=1 LI_BENCH_REPS=20 timeout -s KILL 400 $B/test-li 2>&1 | grep BENCH ;;
 qoV)
   # Flash-Next, 8 nodes that read: six layers on each, batches of up to 512, 1024 and 2048 tokens (the piece chosen from the prompt's length), attention and key selection in fp16; last line: as before   ~35 min
   for v in "512|X=1" "1024|X=1" "2048|X=1" "512|PIPE_PIECE=0 GGML_FA_SP16=0 GGML_LI_H16=0"; do IFS='|' read ub e <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-v; rm -rf $Q; echo "== 8 nodes, batches of $ub, $e"
