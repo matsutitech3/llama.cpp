@@ -2924,6 +2924,10 @@ prZ|qoA)
   for v in "${V[@]}"; do IFS='|' read l nd dr e cx us d <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-z; rm -rf $Q; echo "== $P, $l, window $cx"
     SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_CUTS=$C PROD_CTX=$cx PROD_USERS=$us PROD_DRAFTER=$dr PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_MODES=code,prose PROD_DEPTHS=$d PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh $P 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900
     grep -hE "DRAFTER|FFN half|separate nodes|factors of gate|rror|unsupported|unknown" $Q/server.log | sort -u | head -n 14 | cut -c1-260; done; rm -rf $Q ;;
+qoP)
+  # Flash-Next on 8 nodes as a pipeline, 1 - 32 users, after the repair of the steps for several tokens and with the experts laid out by memory group; for comparison one after the other (GGML_SDOT_SEG=0)     ~30 min
+  for v in "flashnext-8-many|X=1|code|2048,32768,120000" "flashnext-8|X=1|code,prose|2048,32768,120000,248000" "flashnext-8-many|GGML_SDOT_SEG=0|code|2048"; do IFS='|' read P e m d <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-p; rm -rf $Q; echo "== $P, $e"
+    SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_XENV="$e" PROD_MODES=$m PROD_DEPTHS=$d PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh $P 2>&1 | grep -v "first line of\|Bearer" | cut -c1-600; done; rm -rf $Q ;;
 qoO)
   # One node: the experts laid out by memory group against one after the other (GGML_SDOT_SEG=0): where the pages are, the one-node steps of a quarter of the layers, Qwen4 and its reading speed            ~25 min
   export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores GGML_SDOT_Q4=1 GGML_SDOT_NUMA_MOVE=1
