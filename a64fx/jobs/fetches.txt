@@ -16,3 +16,4 @@ f015 fetch-qwen38-fn-nvfp4.sh
 f016 fetch-qwen38-fn-dflash2.sh
 f017 fetch-qwen38-fn-ggml.sh
 f018 fetch-qwen38-fn-ggml.sh
+f019 fetch-agnes31-flash.sh
