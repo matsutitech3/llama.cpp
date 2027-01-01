@@ -6018,6 +6018,7 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     }
     FP(3);
     // 5. phase B: the CMG's quarter of every union expert's gate/up tiles, for that expert's tokens only
+    static const bool kpf = !(getenv("GGML_FFN_HALF_PF") && atoi(getenv("GGML_FFN_HALF_PF")) == 0);
     const int64_t Nf = F / 16, NKt = K / 16;
     {
         int64_t glo, ghi; group_range(Nf, G, g, glo, ghi);
@@ -6025,6 +6026,11 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         for (int64_t i = a; i < b; i++) {
             const int u = (int) (i / qn); const int64_t rt = glo + i % qn;
             wmat mg, mu; gate_up_of(L, ue[u], mg, mu);
+            if (kpf && i + 1 < b && ((i + 1) / qn != u)) {   // the next tiles belong to another expert: their first lines, which no stream asks for early
+                wmat g2, u2; gate_up_of(L, ue[u + 1], g2, u2); const size_t o2 = (size_t) glo * nbx;
+                for (int o = 0; o < 16; o++) { __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(g2.wq + o2 * 256 + o * 256)); __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(u2.wq + o2 * 256 + o * 256)); }
+                for (int o = 0; o < nbx * 16; o += 256) { __asm__ volatile("prfm pldl2keep, [%0]" :: "r"((const char *) (g2.ws + o2 * 16) + o * 2)); __asm__ volatile("prfm pldl2keep, [%0]" :: "r"((const char *) (u2.ws + o2 * 16) + o * 2)); if (o >= 512) break; }
+            }
             const uint8_t * xps[4]; for (int j = 0; j < un[u]; j++) xps[j] = xr + (size_t) utk[u][j] * nbx * 64;
             v_f32 ag[4], au[4];
             kern_kp_n<PFD, MD>(un[u], mg.wq, mg.ws, (int) rt, xps, nbx, 0, nbx, ag);
@@ -6034,6 +6040,14 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         }
     }
     FP(4);
+    int64_t olo, ohi; group_range(NKt, G, g, olo, ohi);
+    const int64_t ta = olo + (ohi - olo) * w / gsz, tb = olo + (ohi - olo) * (w + 1) / gsz;
+    if (kpf) for (int u = 0; u < nU; u++) {   // this thread's down tiles of every expert: short streams, all asked for while the others finish
+        const wmat md = mat(L->down, ue[u]); const size_t n = (size_t) (tb - ta) * nbf * 256, n2 = (size_t) (tb - ta) * nbf * 32; const char * a = (const char *) (md.wq + (size_t) ta * nbf * 256), * a2 = (const char *) (md.ws + (size_t) ta * nbf * 16);
+        for (size_t o = 0; o < n; o += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(a + o));
+        for (size_t o = 0; o < n2; o += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(a2 + o));
+    }
+    FP(5);
     wait_all(c, ith);
     FP(6);
     // 6. the SwiGLU outputs quantized once per CMG (64-block pairs split over its threads), CMG sync
@@ -6053,44 +6067,42 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         wait(c->cbar[g], gsz);
     }
     FP(7);
-    // 7. phase C: the CMG's quarter of the output rows: each union expert's down tile for its tokens, the shared expert's for all,
-    // summed per token, then the hc combine per token on these rows
+    // 7. phase C: the CMG's quarter of the output rows: each union expert's down tiles for its tokens, the shared expert's for all, summed per token, then the hc combine per token on these rows.
+    // The expert is the outer loop: this thread's tiles of one expert are neighbours in memory
     {
-        int64_t olo, ohi; group_range(NKt, G, g, olo, ohi);
-        const int64_t ta = olo + (ohi - olo) * w / gsz, tb = olo + (ohi - olo) * (w + 1) / gsz;
-        float pv[4][8];
+        float pv[4][8]; GGML_ASSERT(tb - ta <= 64);
         for (int t = 0; t < NT; t++) for (int64_t q = 0; q < hcn; q++) pv[t][q] = 2.0f / (1.0f + expf(-B->fmix[t][K + q] / (float) hcn));
-        for (int64_t rt = ta; rt < tb; rt++) {
-            v_f32 acc[NT];
-            for (int t = 0; t < NT; t++) acc[t] = svdup_n_f32(0.0f);
-            for (int u = 0; u < nU; u++) {
-                const wmat md = mat(L->down, ue[u]);
-                const uint8_t * hps[4]; for (int j = 0; j < un[u]; j++) hps[j] = B->hq[g][u][j];
+        alignas(256) float acc[64][NT][16]; memset(acc, 0, sizeof(float) * 16 * NT * (size_t) (tb - ta));
+        for (int u = 0; u < nU; u++) {
+            const wmat md = mat(L->down, ue[u]); const bool rowf = L->s_down && L->s_down->ne[1] > 1;
+            const uint8_t * hps[4]; for (int j = 0; j < un[u]; j++) hps[j] = B->hq[g][u][j];
+            for (int64_t rt = ta; rt < tb; rt++) {
                 v_f32 y[4];
                 kern_kp_n<PFD, MD>(un[u], md.wq, md.ws, (int) rt, hps, nbf, 0, nbf, y);
-                if (L->s_down && L->s_down->ne[1] > 1) { const v_f32 f = wscale_v(L->s_down, ue[u], rt); for (int j = 0; j < un[u]; j++) y[j] = svmul_f32_x(p32, y[j], f); }
-                for (int j = 0; j < un[u]; j++) { const int t = utk[u][j]; acc[t] = svmla_n_f32_x(p32, acc[t], y[j], uw[u][j]); }
+                if (rowf) { const v_f32 f = wscale_v(L->s_down, ue[u], rt); for (int j = 0; j < un[u]; j++) y[j] = svmul_f32_x(p32, y[j], f); }
+                for (int j = 0; j < un[u]; j++) { float * a = acc[rt - ta][utk[u][j]]; svst1_f32(p32, a, svmla_n_f32_x(p32, svld1_f32(p32, a), y[j], uw[u][j])); }
             }
+        }
+        for (int64_t rt = ta; rt < tb; rt++) {
+            v_f32 ac[NT]; for (int t = 0; t < NT; t++) ac[t] = svld1_f32(p32, acc[rt - ta][t]);
             if (Fs) {
                 const wmat md = mat(L->sh_down, 0);
                 v_f32 y[NT];
                 kern_kt<PFD, MS, NT>(md.wq, md.ws, (int) rt, B->hsq[g][0], nbs, 0, nbs, y);
-                for (int t = 0; t < NT; t++) acc[t] = svmla_n_f32_x(p32, acc[t], y[t], shw[t]);
+                for (int t = 0; t < NT; t++) ac[t] = svmla_n_f32_x(p32, ac[t], y[t], shw[t]);
             }
-            if (xtx) { for (int t = 0; t < NT; t++) svst1_f32(p32, xtx + t * K + rt * 16, acc[t]); continue; }
+            if (xtx) { for (int t = 0; t < NT; t++) svst1_f32(p32, xtx + t * K + rt * 16, ac[t]); continue; }
             for (int t = 0; t < NT; t++) {
                 const float * res = (const float *) ((const char *) x0->data + t * x0->nb[2]);
                 float * out = (float *) ((char *) dst->data + t * dst->nb[2]);
                 for (int64_t q = 0; q < hcn; q++)
-                    svst1_f32(p32, out + q * K + rt * 16, svmla_n_f32_x(p32, svld1_f32(p32, res + q * K + rt * 16), acc[t], pv[t][q]));
+                    svst1_f32(p32, out + q * K + rt * 16, svmla_n_f32_x(p32, svld1_f32(p32, res + q * K + rt * 16), ac[t], pv[t][q]));
             }
         }
     }
     FP(8);
     if (xtx) {
         const tp_parts tp = tp_exchange(c, xround, (size_t) (NT * K), ith);
-        int64_t olo, ohi; group_range(NKt, G, g, olo, ohi);
-        const int64_t ta = olo + (ohi - olo) * w / gsz, tb = olo + (ohi - olo) * (w + 1) / gsz;
         for (int t = 0; t < NT; t++) {
             float pv[8]; for (int64_t q = 0; q < hcn; q++) pv[q] = 2.0f / (1.0f + expf(-B->fmix[t][K + q] / (float) hcn));
             const float * res = (const float *) ((const char *) x0->data + t * x0->nb[2]);
