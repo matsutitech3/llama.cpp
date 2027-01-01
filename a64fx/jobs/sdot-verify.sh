@@ -2919,6 +2919,11 @@ prZ|qoA)
   for v in "${V[@]}"; do IFS='|' read l nd dr e cx us d <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-z; rm -rf $Q; echo "== $P, $l, window $cx"
     SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_CUTS=$C PROD_CTX=$cx PROD_USERS=$us PROD_DRAFTER=$dr PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_MODES=code,prose PROD_DEPTHS=$d PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh $P 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900
     grep -hE "DRAFTER|FFN half|separate nodes|factors of gate|rror|unsupported|unknown" $Q/server.log | sort -u | head -n 14 | cut -c1-260; done; rm -rf $Q ;;
+qoH)
+  # Flash-Next as a pipeline of 4 nodes: the operations of a stage while it reads a long prompt (p128: the speed is the same with batches of 512, 1024 and 2048, 1,280 - 1,374 tok/s on 8 nodes)   ~12 min
+  Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-h; rm -rf $Q
+  SRC=$SRC PROD_TEST=1 PROD_NODRAFT=1 PROD_CTX=131072 PROD_USERS=1 PROD_XENV="GGML_OP_PROF=32 GGML_OP_PROF_WINDOW=1 GGML_OP_PROF_SKIP=8" PROD_MODES=code PROD_DEPTHS=100000 PROD_DIR=$Q timeout -s KILL 1500 bash a64fx/serve/node.sh flashnext-4 2>&1 | grep -v "first line of\|Bearer" | cut -c1-400
+  for k in 0 1 2 3; do echo "== stage $k"; awk -v k=$k '$0 ~ "^ *" k ":.*=== GGML_OP_PROF"{n++; b[n]=""} $0 ~ "^ *" k ":"{b[n]=b[n]"\n"$0; if ($0 ~ /tok=512,pp/) h[n]++} END{for (j = 1; j <= n; j++) if (h[j]) m = j; m = m > 2 ? m - 2 : m; c=split(b[m],L,"\n"); for(i=1;i<=c && i<=38;i++) if(L[i]!="") print substr(L[i],1,170)}' $Q/server.log; done; rm -rf $Q ;;
 qoG)
   # Flash-Next on 4 nodes, every layer split: the operations of a pass with 4 and with 8 users (p125: 16 ms with one, 42 ms with four: 9 ms for each more)                                     ~20 min
   for us in 4 8; do Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-g; rm -rf $Q; echo "== $us users"
