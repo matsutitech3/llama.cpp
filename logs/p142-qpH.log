@@ -1,0 +1,130 @@
+== node fx04.cloud.r-ccs.riken.jp part qpH commit e23824c4e byte experts for mxfp4, q4_g64 and iq4_nl; accuracy probe of a running
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 270G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_13:31:47 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-31_11:44:15 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2027-01-01_21:13:27 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1685199 s ago)
+== stage: untimed load took 29 s
+== qwen4-4 on 4 nodes, GGML_SDOT_X8=0
+04:32:48 qwen4-4 on 4 node(s): fx04,fx05,fx06,fx07
+04:33:12 the tables are on the SSD now: starting once more
+04:33:24 ready after 36 s, GB left 15.3 16.2 16.4 17.8
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its blend of ultra-modern skyscrapers, cutting-edge technology, and traditional cultural landmarks such as the Imperial Palace and ancient temples. It is also famous for its world-class cuisine, vibrant pop culture, efficient public transportation, and
+   ANSWER '# Fibonacci Number Function in Python\n\n```python\ndef fibonacci(n):\n    """\n    Return the n-th Fibonacci number.\n    \n    Args:\n        n: Non-negative integer (0-indexed).\n           F(0) = 0, F(1) = 1, F(2) = 1, F(3) = 2, ...\n    \n    Returns:\n        The n-th Fibonacci number.\n    \n    Raises:\n      
+   ANSWER 'The trip is **3 hours and 25 minutes**.\n\nFrom 9:40 to 13:05: go from 9:40 to 13:40 would be 4 hours, but you only need to go to 13:05, which is 35 minutes less — so 4 hours minus 35 minutes = 3 hours 25 minutes.' 81.3 tok/s
+PROBE 200 places up to 11648 tokens: loss 1.3915 (reference)
+   code    1 at once: 70.3 tok/s each (14.2 ms a token), slowest 70.3, longest pause 0.20 s
+   WIN qwen4-4                code  depth   2048:   2035 tokens read at 1436.5 tok/s, first token after     1.4 s | decode  75.71 tok/s
+   WIN qwen4-4                prose depth   2316:     69 tokens read at  418.4 tok/s, first token after     0.2 s | decode  75.35 tok/s
+   WIN qwen4-4                code  depth   8192:   5677 tokens read at 1969.9 tok/s, first token after     2.9 s | decode  74.84 tok/s
+   WIN qwen4-4                prose depth   8460:     69 tokens read at  419.7 tok/s, first token after     0.2 s | decode  74.23 tok/s
+   WIN qwen4-4                code  depth  32768:  24109 tokens read at 2236.0 tok/s, first token after    10.8 s | decode  67.37 tok/s
+   WIN qwen4-4                prose depth  33036:     69 tokens read at  395.9 tok/s, first token after     0.2 s | decode  71.68 tok/s
+   WIN qwen4-4                code  depth 120000:  86765 tokens read at 2233.1 tok/s, first token after    38.9 s | decode  49.53 tok/s
+   WIN qwen4-4                prose depth 120268:     69 tokens read at  176.5 tok/s, first token after     0.4 s | decode  62.13 tok/s
+   WIN qwen4-4                code  depth 240000: 119533 tokens read at 2061.6 tok/s, first token after    58.0 s | decode  53.63 tok/s
+   WIN qwen4-4                prose depth 240268:     69 tokens read at  288.1 tok/s, first token after     0.2 s | decode  55.04 tok/s
+   0: TRACE 04:34:10 decode stage 0 passes 48 tokens 51 comp 5.93 max 110.99 draft 0.00 wait 16.91 max 212.13 send 0.01 major 0 minor 0 preempted 283 ms 1005
+   0: TRACE 04:34:10 stage 0 busiest (cpu %, seconds, name): 3353 58 llama-server;10.0 2 python3; 6.0 1 ps; 0.3 58 slurmstepd; 0.2 845216 tuned; 0.2 113 slurm_script;
+   1: TRACE 04:34:10 decode stage 1 passes 53 tokens 56 comp 6.51 max 192.96 draft 0.02 wait 12.42 max 106.03 send 0.01 major 398 minor 133 preempted 127 ms 1009
+   1: TRACE 04:34:10 stage 1 busiest (cpu %, seconds, name): 3403 58 llama-server; 0.2 845215 tuned; 0.1 58 slurmstepd; 0.0 845228 systemd; 0.0 845228 kthreadd; 0.0 845228 rcu_gp;
+   0: TRACE 04:34:42 decode stage 0 passes 30 tokens 33 comp 7.33 max 108.95 draft 0.00 wait 34.93 max 592.83 send 0.01 major 0 minor 0 preempted 133 ms 1007
+   0: TRACE 04:34:42 stage 0 busiest (cpu %, seconds, name): 3761 89 llama-server; 1.7 28 python3; 0.2 845247 tuned; 0.2 89 slurmstepd; 0.1 144 slurm_script; 0.1 89 srun;
+   1: TRACE 04:34:42 decode stage 1 passes 48 tokens 51 comp 4.72 max 72.24 draft 0.03 wait 17.56 max 257.60 send 0.01 major 1 minor 3 preempted 128 ms 1012
+   1: TRACE 04:34:42 stage 1 busiest (cpu %, seconds, name): 3831 89 llama-server; 0.2 845246 tuned; 0.0 845259 systemd; 0.0 845259 kthreadd; 0.0 845259 rcu_gp; 0.0 845259 rcu_par_gp;
+   1: TRACE 04:35:26 decode stage 1 passes 14 tokens 17 comp 4.78 max 16.37 draft 0.03 wait 66.80 max 785.57 send 0.01 major 0 minor 0 preempted 131 ms 1001
+   1: TRACE 04:35:26 stage 1 busiest (cpu %, seconds, name): 4097 134 llama-server; 0.2 845291 tuned; 0.0 845304 systemd; 0.0 845304 kthreadd; 0.0 845304 rcu_gp; 0.0 845304 rcu_par_gp;
+   2: TRACE 04:35:27 decode stage 2 passes 38 tokens 41 comp 4.26 max 15.99 draft 0.03 wait 22.25 max 335.32 send 0.01 major 0 minor 0 preempted 144 ms 1008
+   2: TRACE 04:35:27 stage 2 busiest (cpu %, seconds, name): 4084 134 llama-server; 0.2 849173 tuned; 0.0 849186 systemd; 0.0 849186 kthreadd; 0.0 849186 rcu_gp; 0.0 849186 rcu_par_gp;
+   2: TRACE 04:35:28 decode stage 2 passes 14 tokens 14 comp 53.40 max 692.67 draft 0.07 wait 11.09 max 12.49 send 0.01 major 2975 minor 939 preempted 551 ms 1005
+   0: TRACE 04:35:31 decode stage 0 passes 48 tokens 51 comp 5.67 max 77.96 draft 0.00 wait 16.45 max 265.27 send 0.01 major 0 minor 0 preempted 134 ms 1005
+   2: TRACE 04:35:32 decode stage 2 passes 57 tokens 60 comp 6.97 max 184.13 draft 0.03 wait 13.54 max 103.88 send 0.01 major 0 minor 0 preempted 114 ms 1002
+   2: TRACE 04:36:33 decode stage 2 passes 41 tokens 44 comp 7.43 max 126.75 draft 0.03 wait 19.94 max 291.99 send 0.01 major 0 minor 0 preempted 166 ms 1014
+   1: TRACE 04:36:33 decode stage 1 passes 52 tokens 52 comp 4.38 max 4.74 draft 0.02 wait 14.99 max 95.71 send 0.01 major 0 minor 0 preempted 87 ms 1009
+   2: TRACE 04:36:34 decode stage 2 passes 48 tokens 48 comp 4.44 max 4.95 draft 0.03 wait 14.65 max 90.86 send 0.01 major 0 minor 0 preempted 182 ms 1013
+   1: TRACE 04:36:34 decode stage 1 passes 52 tokens 52 comp 4.44 max 7.66 draft 0.03 wait 13.10 max 14.02 send 0.01 major 0 minor 0 preempted 139 ms 1004
+   2: TRACE 04:36:35 decode stage 2 passes 56 tokens 56 comp 4.40 max 6.01 draft 0.03 wait 13.50 max 17.09 send 0.01 major 0 minor 0 preempted 90 ms 1004
+   errors in the server's log: 1
+2027-01-02 04:36:42 stopped
+== qwen4-4 on 4 nodes, GGML_SDOT_X8=1
+04:36:42 qwen4-4 on 4 node(s): fx04,fx05,fx06,fx07
+04:36:54 ready after 12 s, GB left 15.4 15.9 16.9 17.5
+   ANSWER "The capital of Japan is Tokyo, a sprawling metropolis renowned for its blend of ultra-modern skyscrapers, cutting-edge technology, and traditional cultural landmarks such as the Imperial Palace and ancient temples. It is also known as one of the world's largest metropolitan economies, famous for its sushi, cherry blos
+   ANSWER '# Fibonacci Function in Python\n\nHere\'s a Python function that returns the n-th Fibonacci number using an iterative approach (efficient and avoids redundant calculations):\n\n```python\ndef fibonacci(n):\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence: 0, 1, 1, 2, 3, 5, 8, 13, 21, .
+   ANSWER "The trip is **3 hours and 25 minutes**.\n\nFrom 9:40 to 13:05: go from 9:40 to 13:40 would be 4 hours, but you only need to go to 13:05 — that's 35 minutes less, giving you 3 hours and 25 minutes." 80.8 tok/s
+PROBE 200 places: loss 1.3889, reference 1.3915; same first token 93.5 %; KL divergence over its 40 best 0.0215
+   code    1 at once: 67.1 tok/s each (14.9 ms a token), slowest 67.1, longest pause 0.32 s
+   WIN qwen4-4                code  depth   2048:   2035 tokens read at 1807.2 tok/s, first token after     1.1 s | decode  76.04 tok/s
+   WIN qwen4-4                prose depth   2316:     69 tokens read at  496.0 tok/s, first token after     0.1 s | decode  75.66 tok/s
+   WIN qwen4-4                code  depth   8192:   5677 tokens read at 2375.1 tok/s, first token after     2.4 s | decode  75.19 tok/s
+   WIN qwen4-4                prose depth   8460:     69 tokens read at  494.6 tok/s, first token after     0.1 s | decode  74.58 tok/s
+   WIN qwen4-4                code  depth  32768:  24109 tokens read at 2734.7 tok/s, first token after     8.8 s | decode  72.28 tok/s
+   WIN qwen4-4                prose depth  33036:     69 tokens read at  325.0 tok/s, first token after     0.2 s | decode  70.03 tok/s
+   WIN qwen4-4                code  depth 120000:  86765 tokens read at 2725.4 tok/s, first token after    31.8 s | decode  62.26 tok/s
+   WIN qwen4-4                prose depth 120268:     69 tokens read at  417.5 tok/s, first token after     0.2 s | decode  62.04 tok/s
+   WIN qwen4-4                code  depth 240000: 119533 tokens read at 2448.9 tok/s, first token after    48.8 s | decode  53.69 tok/s
+   WIN qwen4-4                prose depth 240268:     69 tokens read at  291.3 tok/s, first token after     0.2 s | decode  54.13 tok/s
+   0: TRACE 04:37:35 decode stage 0 passes 31 tokens 34 comp 5.37 max 43.43 draft 0.00 wait 27.90 max 311.53 send 0.01 major 0 minor 0 preempted 156 ms 1004
+   0: TRACE 04:37:35 stage 0 busiest (cpu %, seconds, name): 3296 52 llama-server;18.0 1 python3; 0.3 52 slurmstepd; 0.2 845420 tuned; 0.2 52 srun; 0.1 53 bash;
+   1: TRACE 04:37:35 decode stage 1 passes 37 tokens 40 comp 6.84 max 145.44 draft 0.03 wait 20.13 max 170.27 send 0.01 major 372 minor 199 preempted 160 ms 1003
+   1: TRACE 04:37:35 stage 1 busiest (cpu %, seconds, name): 3317 53 llama-server; 0.2 845420 tuned; 0.0 845433 systemd; 0.0 845433 kthreadd; 0.0 845433 rcu_gp; 0.0 845433 rcu_par_gp;
+   2: TRACE 04:37:35 decode stage 2 passes 39 tokens 42 comp 7.07 max 162.69 draft 0.04 wait 18.53 max 170.44 send 0.01 major 414 minor 147 preempted 125 ms 1004
+   2: TRACE 04:37:35 stage 2 busiest (cpu %, seconds, name): 3316 53 llama-server; 0.2 849302 tuned; 0.0 849315 systemd; 0.0 849315 kthreadd; 0.0 849315 rcu_gp; 0.0 849315 rcu_par_gp;
+   0: TRACE 04:38:04 decode stage 0 passes 38 tokens 41 comp 6.12 max 91.97 draft 0.00 wait 25.16 max 487.36 send 0.01 major 0 minor 0 preempted 92 ms 1008
+   1: TRACE 04:38:04 decode stage 1 passes 58 tokens 61 comp 4.46 max 71.95 draft 0.03 wait 13.80 max 207.72 send 0.01 major 0 minor 0 preempted 135 ms 1002
+   2: TRACE 04:38:07 decode stage 2 passes 72 tokens 75 comp 4.46 max 88.63 draft 0.03 wait 10.58 max 20.39 send 0.01 major 0 minor 93 preempted 137 ms 1010
+   2: TRACE 04:38:07 stage 2 busiest (cpu %, seconds, name): 3771 85 llama-server; 0.2 849334 tuned; 0.0 849347 systemd; 0.0 849347 kthreadd; 0.0 849347 rcu_gp; 0.0 849347 rcu_par_gp;
+   1: TRACE 04:38:42 decode stage 1 passes 22 tokens 25 comp 4.45 max 17.27 draft 0.03 wait 41.18 max 662.77 send 0.01 major 0 minor 0 preempted 83 ms 1002
+   1: TRACE 04:38:42 stage 1 busiest (cpu %, seconds, name): 4062 119 llama-server; 0.2 845486 tuned; 0.0 845499 systemd; 0.0 845499 kthreadd; 0.0 845499 rcu_gp; 0.0 845499 rcu_par_gp;
+   0: TRACE 04:38:46 decode stage 0 passes 62 tokens 65 comp 5.33 max 76.55 draft 0.00 wait 11.89 max 46.96 send 0.01 major 0 minor 0 preempted 228 ms 1014
+   0: TRACE 04:38:46 stage 0 busiest (cpu %, seconds, name): 4045 123 llama-server; 0.8 67 python3; 0.2 845491 tuned; 0.1 123 srun; 0.1 123 slurmstepd; 0.0 845504 systemd;
+   1: TRACE 04:39:37 decode stage 1 passes 15 tokens 18 comp 5.53 max 18.89 draft 0.03 wait 62.27 max 752.24 send 0.01 major 0 minor 0 preempted 51 ms 1016
+   2: TRACE 04:39:38 decode stage 2 passes 33 tokens 36 comp 4.97 max 17.57 draft 0.03 wait 25.44 max 339.14 send 0.01 major 0 minor 0 preempted 94 ms 1005
+   1: TRACE 04:39:38 decode stage 1 passes 47 tokens 47 comp 4.38 max 4.82 draft 0.03 wait 14.98 max 90.66 send 0.01 major 0 minor 0 preempted 165 ms 1003
+   2: TRACE 04:39:39 decode stage 2 passes 52 tokens 52 comp 4.54 max 4.78 draft 0.03 wait 13.12 max 14.39 send 0.01 major 0 minor 0 preempted 114 ms 1010
+   1: TRACE 04:39:39 decode stage 1 passes 57 tokens 57 comp 4.36 max 5.21 draft 0.03 wait 13.26 max 14.35 send 0.01 major 0 minor 0 preempted 132 ms 1005
+   2: TRACE 04:39:40 decode stage 2 passes 57 tokens 57 comp 4.39 max 6.00 draft 0.03 wait 13.35 max 16.90 send 0.01 major 0 minor 0 preempted 136 ms 1013
+   errors in the server's log: 1
+2027-01-02 04:39:47 stopped
+== qwen4-4 on 4 nodes, GGML_SDOT_X8=3
+04:39:47 qwen4-4 on 4 node(s): fx04,fx05,fx06,fx07
+04:40:00 ready after 13 s, GB left 11.5 12.4 13.1 14.6
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis known for its blend of ultra-modern skyscrapers, cutting-edge technology, and traditional cultural landmarks such as ancient temples, imperial palaces, and cherry blossom gardens. It is also globally recognized for its world-class cuisine, efficient public transpor
+   ANSWER '# Fibonacci Function in Python\n\nHere are two implementations — an iterative one (efficient) and a recursive one (for comparison):\n\n## Iterative Approach (Recommended)\n\n```python\ndef fibonacci(n):\n    """\n    Return the n-th Fibonacci number.\n    \n    Fibonacci sequence: 0, 1, 1, 2, 3, 5, 8, 13, 21, ...\n   
+   ANSWER "The trip is **3 hours and 25 minutes**.\n\nFrom 9:40 to 13:05: go from 9:40 to 13:40 would be 4 hours, but you only need to go to 13:05 — that's 35 minutes less, giving you 3 hours and 25 minutes." 45.7 tok/s
+PROBE 200 places: loss 1.3734, reference 1.3915; same first token 93.5 %; KL divergence over its 40 best 0.0224
+   code    1 at once: 36.7 tok/s each (27.2 ms a token), slowest 36.7, longest pause 0.58 s
+   WIN qwen4-4                code  depth   2048:   2035 tokens read at 1049.0 tok/s, first token after     1.9 s | decode  44.07 tok/s
+   WIN qwen4-4                prose depth   2316:     69 tokens read at  456.1 tok/s, first token after     0.2 s | decode  43.89 tok/s
+   WIN qwen4-4                code  depth   8192:   5677 tokens read at 2260.9 tok/s, first token after     2.5 s | decode  43.51 tok/s
+   WIN qwen4-4                prose depth   8460:     69 tokens read at  391.2 tok/s, first token after     0.2 s | decode  43.41 tok/s
+   WIN qwen4-4                code  depth  32768:  24109 tokens read at 2793.5 tok/s, first token after     8.6 s | decode  41.18 tok/s
+   WIN qwen4-4                prose depth  33036:     69 tokens read at  355.2 tok/s, first token after     0.2 s | decode  42.67 tok/s
+   WIN qwen4-4                code  depth 120000:  86765 tokens read at 2805.1 tok/s, first token after    30.9 s | decode  39.09 tok/s
+   WIN qwen4-4                prose depth 120268:     69 tokens read at  292.1 tok/s, first token after     0.2 s | decode  37.83 tok/s
+   WIN qwen4-4                code  depth 240000: 119533 tokens read at 2506.5 tok/s, first token after    47.7 s | decode  34.80 tok/s
+   WIN qwen4-4                prose depth 240268:     69 tokens read at  274.5 tok/s, first token after     0.3 s | decode  36.00 tok/s
+   1: TRACE 04:40:47 decode stage 1 passes 11 tokens 14 comp 20.03 max 159.30 draft 0.03 wait 70.34 max 331.74 send 0.01 major 435 minor 98 preempted 98 ms 1004
+   1: TRACE 04:40:47 stage 1 busiest (cpu %, seconds, name): 3594 59 llama-server; 0.2 845611 tuned; 0.1 59 slurmstepd; 0.0 845624 systemd; 0.0 845624 kthreadd; 0.0 845624 rcu_gp;
+   2: TRACE 04:40:47 decode stage 2 passes 12 tokens 15 comp 20.87 max 184.84 draft 0.06 wait 53.80 max 365.81 send 0.01 major 331 minor 172 preempted 116 ms 1462
+   3: TRACE 04:40:47 decode stage 3 passes 12 tokens 15 comp 15.68 max 114.94 draft 0.21 wait 43.74 max 351.09 send 0.06 major 261 minor 50 preempted 140 ms 1268
+   2: TRACE 04:40:47 stage 2 busiest (cpu %, seconds, name): 3527 60 llama-server; 0.2 849494 tuned; 0.0 849507 systemd; 0.0 849507 kthreadd; 0.0 849507 rcu_gp; 0.0 849507 rcu_par_gp;
+   3: TRACE 04:40:47 stage 3 busiest (cpu %, seconds, name): 3458 60 llama-server; 0.2 849490 tuned; 0.1 60 slurmstepd; 0.0 849503 systemd; 0.0 849503 kthreadd; 0.0 849503 rcu_gp;
+   2: TRACE 04:40:48 decode stage 2 passes 24 tokens 24 comp 21.81 max 399.36 draft 0.05 wait 39.53 max 572.52 send 0.01 major 2603 minor 729 preempted 432 ms 1018
+   0: TRACE 04:41:28 decode stage 0 passes 22 tokens 25 comp 10.35 max 96.07 draft 0.00 wait 42.64 max 505.89 send 0.01 major 0 minor 0 preempted 125 ms 1013
+   0: TRACE 04:41:28 stage 0 busiest (cpu %, seconds, name): 3889 100 llama-server; 1.4 33 python3; 0.2 845653 tuned; 0.2 100 slurmstepd; 0.1 100 srun; 0.0 845666 systemd;
+   2: TRACE 04:41:28 decode stage 2 passes 38 tokens 41 comp 8.26 max 96.67 draft 0.03 wait 20.53 max 110.65 send 0.01 major 0 minor 0 preempted 162 ms 1022
+   2: TRACE 04:41:28 stage 2 busiest (cpu %, seconds, name): 3919 101 llama-server; 0.2 849535 tuned; 0.0 849548 systemd; 0.0 849548 kthreadd; 0.0 849548 rcu_gp; 0.0 849548 rcu_par_gp;
+   2: TRACE 04:42:09 decode stage 2 passes 31 tokens 34 comp 9.24 max 92.53 draft 0.03 wait 25.26 max 233.62 send 0.01 major 0 minor 0 preempted 147 ms 1002
+   2: TRACE 04:42:09 stage 2 busiest (cpu %, seconds, name): 4165 141 llama-server; 0.2 849575 tuned; 0.0 849588 systemd; 0.0 849588 kthreadd; 0.0 849588 rcu_gp; 0.0 849588 rcu_par_gp;
+   3: TRACE 04:42:15 decode stage 3 passes 40 tokens 43 comp 7.32 max 76.31 draft 0.11 wait 19.08 max 19.99 send 0.05 major 0 minor 0 preempted 132 ms 1008
+   3: TRACE 04:42:16 decode stage 3 passes 30 tokens 30 comp 11.17 max 158.48 draft 0.11 wait 19.30 max 26.08 send 0.05 major 1990 minor 121 preempted 362 ms 1010
+   2: TRACE 04:43:08 decode stage 2 passes 25 tokens 28 comp 9.87 max 75.02 draft 0.03 wait 32.73 max 342.55 send 0.01 major 0 minor 0 preempted 120 ms 1018
+   3: TRACE 04:43:08 decode stage 3 passes 28 tokens 31 comp 7.76 max 51.83 draft 0.15 wait 28.76 max 237.94 send 0.05 major 9 minor 4 preempted 115 ms 1001
+   2: TRACE 04:43:09 decode stage 2 passes 27 tokens 27 comp 12.21 max 149.51 draft 0.03 wait 22.17 max 90.19 send 0.01 major 2443 minor 244 preempted 378 ms 1024
+   0: TRACE 04:43:14 decode stage 0 passes 36 tokens 39 comp 10.86 max 146.14 draft 0.00 wait 20.63 max 60.79 send 0.01 major 0 minor 0 preempted 170 ms 1019
+   errors in the server's log: 1
+2027-01-02 04:43:20 stopped
+== done
