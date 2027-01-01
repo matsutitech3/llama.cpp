@@ -1,0 +1,35 @@
+== node fx06.cloud.r-ccs.riken.jp part qoW commit 5719a8fe8 fp16 attention and key selection of prompts: subnormal halves flushed 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 375G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_15:47:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2027-01-01_21:13:26 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1546750 s ago)
+== stage: untimed load took 28 s
+== test-fa, top-k: exit 0, 46 OK
+== attention, 512 tokens, 4096 keys, GGML_FA_SP16=0
+FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=4096 nth=48: 27782.0 us per call
+== attention, 512 tokens, 4096 keys, X=1
+FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=4096 nth=48: 7618.3 us per call
+== attention, 512 tokens, 4096 keys, GGML_FA_PROF=1
+FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=4096 nth=48: 7728.1 us per call
+FA_PROF ns per key and thread: prefetch 0.1, zip K 1.5, zip V 7.2, K x Q 2.1, softmax 6.3, P x V 0.1, all 17.2
+== attention, 512 tokens, 60416 keys, GGML_FA_SP16=0
+FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=60416 nth=48: 33182.3 us per call
+== attention, 512 tokens, 60416 keys, X=1
+FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=60416 nth=48: 11815.7 us per call
+== attention, 512 tokens, 60416 keys, GGML_FA_PROF=1
+FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=60416 nth=48: 11940.2 us per call
+FA_PROF ns per key and thread: prefetch 0.4, zip K 3.2, zip V 8.8, K x Q 2.1, softmax 7.6, P x V 0.1, all 22.1
+== attention, 512 tokens, 250000 keys, GGML_FA_SP16=0
+FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=250000 nth=48: 36130.8 us per call
+== attention, 512 tokens, 250000 keys, X=1
+FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=250000 nth=48: 13204.4 us per call
+== attention, 512 tokens, 250000 keys, GGML_FA_PROF=1
+FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=250000 nth=48: 13343.6 us per call
+FA_PROF ns per key and thread: prefetch 1.0, zip K 4.0, zip V 9.1, K x Q 2.1, softmax 7.9, P x V 0.1, all 24.1
+LI_BENCH D=128 H=4 T=512 NKV=4096 nth=48: 621.3 us per call
+LI_BENCH D=128 H=4 T=512 NKV=16384 nth=48: 2479.5 us per call
+LI_BENCH D=128 H=4 T=512 NKV=32768 nth=48: 5009.5 us per call
+LI_BENCH D=128 H=4 T=512 NKV=62000 nth=48: 9700.1 us per call
+== done
