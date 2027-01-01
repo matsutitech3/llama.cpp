@@ -1102,6 +1102,8 @@ extern "C" {
 
     // The state of entry idx is row `row` of the h_nextn device buffer of the context set with llama_set_ctx_state_src().
     // All entries of a batch have a state row, or none.
+    // (fork) the state embeddings of all tokens of the batch at once, in order, from memory of the caller: used in place, it has to stay valid until the batch is processed
+    LLAMA_API bool llama_batch_ext_set_state_rows(struct llama_batch_ext * batch, const float * rows);
     LLAMA_API bool llama_batch_ext_set_embd_state_row(struct llama_batch_ext * batch, int32_t idx, int32_t row);
 
     // Set if output embeddings should be available for the token at index idx in the batch
@@ -1253,6 +1255,10 @@ extern "C" {
     LLAMA_API int64_t llama_pipe_batch_id(const struct llama_context * ctx, bool collected);
     // on the other stages, before a batch: whether it is a draft (flag 1), whose previous state may be asked for again. Others are computed in place
     LLAMA_API void llama_pipe_draft_batch(bool draft);
+    // (fork) a pipeline stage's rows for the next one written where they are sent from: reserve(n) gives memory for the rows of a batch of n tokens, or null for the usual buffer;
+    // llama_pipe_out_rows: that memory for the last batch, null if it went to the usual buffer
+    LLAMA_API void llama_pipe_set_out(float * (*reserve)(int32_t n_tokens));
+    LLAMA_API const float * llama_pipe_out_rows(void);
     // drafts only while at most n_users sequences generate (default 1); with several of them, at most n_flight batches in flight in all
     LLAMA_API void llama_pipe_set_spec(struct llama_context * ctx, int32_t n_users, int32_t n_flight);
     // Drafts of the next tokens, while the application waits in llama_pipe_collect(): the link calls this from collect() before it asks for a

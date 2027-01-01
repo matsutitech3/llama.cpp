@@ -223,7 +223,7 @@ bool llama_batch_allocr::init(
     }
 
     if (has_state) {
-        state_vec = batch_inp.state;
+        if (batch_inp.state_ext) { state_ext = batch_inp.state_ext; } else { state_vec = batch_inp.state; }
     }
 
     if (has_row) {
@@ -1012,6 +1012,7 @@ void llama_batch_allocr::clear() {
     embd_vec    .clear();
     is_embd_vec .clear();
     state_vec   .clear();
+    state_ext = nullptr;
     embd_row_vec.clear();
     state_row_vec.clear();
     seq_id_data .clear();
@@ -1062,12 +1063,15 @@ llama_ubatch llama_batch_allocr::ubatch_add(const std::vector<int32_t> & idxs, u
     if (embd_tensor && (!mixed_batch || n_embd_rows > 0)) {
         udata->embd_tensor = embd_tensor;
     }
-    const bool has_state = !state_vec.empty();
+    const bool has_state = state_ext || !state_vec.empty();
+    const float * state_all = state_ext ? state_ext : state_vec.data();
+    bool state_direct = state_ext != nullptr;   // rows of neighbouring tokens: read where they are
+    for (size_t i = 1; state_direct && i < idxs.size(); ++i) { state_direct = idxs[i] == idxs[0] + (int32_t) i; }
     const bool has_row   = !embd_row_vec.empty();
     const bool has_srow  = !state_row_vec.empty();
 
     const int64_t n_embd_all  = use_embd  ? (int64_t) n_tokens*n_embd       : 0;
-    const int64_t n_state_all = has_state ? (int64_t) n_tokens*n_embd_state : 0;
+    const int64_t n_state_all = has_state && !state_direct ? (int64_t) n_tokens*n_embd_state : 0;
     const int64_t n_pos_all   =             (int64_t) n_tokens*n_pos_per_embd;
 
     udata->token     .resize(n_tokens);
@@ -1104,8 +1108,8 @@ llama_ubatch llama_batch_allocr::ubatch_add(const std::vector<int32_t> & idxs, u
             udata->type[i] = is_embd_vec[idxs[i]];
         }
 
-        if (has_state) {
-            memcpy(udata->embd_state.data() + i*n_embd_state, state_vec.data() + (int64_t) idxs[i]*n_embd_state, n_embd_state*sizeof(float));
+        if (has_state && !state_direct) {
+            memcpy(udata->embd_state.data() + i*n_embd_state, state_all + (int64_t) idxs[i]*n_embd_state, n_embd_state*sizeof(float));
         }
 
         if (has_row) {
@@ -1166,7 +1170,7 @@ llama_ubatch llama_batch_allocr::ubatch_add(const std::vector<int32_t> & idxs, u
 
         /*.token        =*/ use_token ? udata->token.data() : nullptr,
         /*.embd         =*/ use_embd  ? udata->embd.data()  : nullptr,
-        /*.embd_state   =*/ has_state ? udata->embd_state.data() : nullptr,
+        /*.embd_state   =*/ state_direct ? const_cast<float *>(state_all) + (int64_t) idxs[0]*n_embd_state : has_state ? udata->embd_state.data() : nullptr,
         /*.embd_row     =*/ has_row   ? udata->embd_row.data()   : nullptr,
         /*.pos          =*/ udata->pos.data(),
         /*.n_seq_id     =*/ udata->n_seq_id.data(),
@@ -1404,6 +1408,7 @@ void llama_batch_ext::clear() {
     tokens.clear();
     embd  .clear();
     state .clear();
+    state_ext = nullptr;
     span_types.clear();
     n_embd = 0;
     embd_tensor = nullptr;
@@ -1727,6 +1732,13 @@ bool llama_batch_ext_set_embd_token(llama_batch_ext * batch, int32_t idx, llama_
 
 bool llama_batch_ext_set_embd_state(llama_batch_ext * batch, int32_t idx, llama_embd embd) {
     return batch->set_token_state(idx, embd);
+}
+
+bool llama_batch_ext_set_state_rows(llama_batch_ext * batch, const float * rows) {
+    if (batch->n_embd_state == 0 || !rows || !batch->state.empty()) { return false; }
+    for (size_t i = 0; i < batch->tokens.size(); ++i) { batch->tokens[i].has_state = true; batch->tokens[i].state_off = i*batch->n_embd_state; }
+    batch->state_ext = rows;
+    return true;
 }
 
 bool llama_batch_ext_set_embd_state_row(llama_batch_ext * batch, int32_t idx, int32_t row) {

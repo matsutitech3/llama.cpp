@@ -2927,6 +2927,13 @@ prZ|qoA)
   for v in "${V[@]}"; do IFS='|' read l nd dr e cx us d <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-z; rm -rf $Q; echo "== $P, $l, window $cx"
     SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_CUTS=$C PROD_CTX=$cx PROD_USERS=$us PROD_DRAFTER=$dr PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_MODES=code,prose PROD_DEPTHS=$d PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh $P 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900
     grep -hE "DRAFTER|FFN half|separate nodes|factors of gate|rror|unsupported|unknown" $Q/server.log | sort -u | head -n 14 | cut -c1-260; done; rm -rf $Q ;;
+qoY)
+  # Flash-Next, 8 nodes that read: the rows passed on without copies (PIPE_DIRECT), against the copies; then the operations of each of the 8 stages                                            ~15 min
+  for v in "512|X=1" "1024|PIPE_PIECE=1024" "512|PIPE_DIRECT=0 LLAMA_PAR_COPY=0"; do IFS='|' read ub e <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-y; rm -rf $Q; echo "== 8 nodes, batches of $ub, $e"
+    SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_NODRAFT=1 PROD_UB=$ub PROD_CUTS=${RCUTS:-6,12,18,24,30,36,42} PROD_CTX=262144 PROD_USERS=1 PROD_XENV="$e" PROD_MODES=code PROD_DEPTHS=2048,32768,120000,248000 PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh flashnext-8 2>&1 | grep -v "first line of\|Bearer" | grep -v "counted on" | cut -c1-200; done; rm -rf $Q
+  ub=512; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-z; rm -rf $Q
+  SRC=$SRC PROD_TEST=1 PROD_NODRAFT=1 PROD_UB=$ub PROD_CUTS=${RCUTS:-6,12,18,24,30,36,42} PROD_CTX=262144 PROD_USERS=1 PROD_XENV="GGML_OP_PROF=48 GGML_OP_PROF_WINDOW=1 GGML_OP_PROF_SKIP=12" PROD_MODES=code PROD_DEPTHS=100000 PROD_DIR=$Q timeout -s KILL 1500 bash a64fx/serve/node.sh flashnext-8 2>&1 | grep -E "WIN|ready|rror" | cut -c1-200
+  for k in 0 1 2 3 4 5 6 7; do echo "== stage $k"; awk -v k=$k -v u=$ub '$0 ~ "^ *" k ":.*=== GGML_OP_PROF"{n++; b[n]=""} $0 ~ "^ *" k ":"{b[n]=b[n]"\n"$0; if ($0 ~ "tok=" u ",pp") h[n]++} END{for (j = 1; j <= n; j++) if (h[j]) m = j; m = m > 2 ? m - 2 : m; c=split(b[m],L,"\n"); N=(k==2||k==0)?60:14; for(i=1;i<=c && i<=N;i++) if(L[i]!="") print substr(L[i],1,150)}' $Q/server.log; done; rm -rf $Q ;;
 qoX)
   # one node, ~6 min: the experts' products of Flash-Next's prompts (nvfp4, 512 experts, 10 per token) by the number of tokens, with and without asking for the next piece's weights early; where the time goes;
   # the same with few experts (weights in the cache)

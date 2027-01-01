@@ -159,6 +159,7 @@ struct llama_batch_ext {
     }
     std::vector<float> embd;
     std::vector<float> state;
+    const float * state_ext = nullptr; // the states of all tokens, in order, in memory of the caller (see llama_batch_ext_set_state_rows())
     std::unordered_map<int32_t, int32_t> span_types; // span id -> llama_pool_span_type, default if missing
 
     llama_batch_ext(llama_context * ctx);
@@ -269,6 +270,7 @@ private:
     const ggml_tensor *         embd_tensor = nullptr;
     std::vector<int8_t>         is_embd_vec;  // mixed batch only (= 1 if embd, 0 if text token)
     std::vector<float>          state_vec;    // owned state embeddings built from llama_batch_ext, llama_batch has no slot for them
+    const float *               state_ext = nullptr; // the same in memory of the caller, used in place
     std::vector<int32_t>        embd_row_vec; // owned embd rows built from llama_batch_ext, llama_batch has no slot for them
     std::vector<int32_t>        state_row_vec; // owned state rows built from llama_batch_ext, llama_batch has no slot for them
     std::vector<llama_seq_id>   seq_id_data;  // flat storage for seq_id pointers below

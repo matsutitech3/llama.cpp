@@ -95,8 +95,24 @@ void put(const hdr & h) { ring.tx.put(pack(std::make_pair((const void *) &h, siz
 
 template <typename T> std::pair<const void *, size_t> arr(const T * p, size_t n) { return { (const void *) p, sizeof(T) * n }; }
 
+// the rows of a prompt's piece (21 MB per 512 tokens) are written by the computing threads where they are sent from and read by the next stage where they arrive. They were copied nine times by one
+// thread, and the sending thread took a core from the 48: 24 ms per piece (p134). PIPE_DIRECT=0: as before
+char * direct = nullptr;
+size_t rows_at(int32_t n) { return sizeof(hdr) + 4 * sizeof(int32_t) * (size_t) n; }
+bool direct_on() { static const bool v = !(getenv("PIPE_DIRECT") && atoi(getenv("PIPE_DIRECT")) == 0); return v; }
+float * reserve_rows(int32_t n) {
+    direct = nullptr; if (n <= 64 || !direct_on() || cfg().tp || cfg().s == cfg().S - 1) return nullptr;
+    direct = ring.tx.acquire(rows_at(n) + sizeof(float) * (size_t) n * n_embd_pipe);
+    return (float *) (direct + rows_at(n));
+}
+
 void put_batch(int32_t n, const int32_t * seq, const int32_t * pos, const int32_t * tok, const int32_t * out, const float * rows, bool ack, int flags) {
     const hdr h = { 10, n, 0, flags, 0, ack };
+    if (direct && rows == (const float *) (direct + rows_at(n))) {
+        char * p = direct; direct = nullptr; memcpy(p, &h, sizeof h); p += sizeof h;
+        for (const int32_t * a : { seq, pos, tok, out }) { memcpy(p, a, sizeof(int32_t) * (size_t) n); p += sizeof(int32_t) * (size_t) n; }
+        ring.tx.post(rows_at(n) + sizeof(float) * (size_t) n * n_embd_pipe); return;
+    }
     ring.tx.put(pack(arr(&h, 1), arr(seq, n), arr(pos, n), arr(tok, n), arr(out, n), arr(rows, (size_t) n * n_embd_pipe)), n <= 64);
 }
 
@@ -323,7 +339,7 @@ bool server_stages::attach(llama_context * ctx) {
     open_ring(ctx);
     if (round_trip(settings(ctx)).pad == 0) { LOG_ERR("pipeline: the stages run with different settings (context, batch, slots)\n"); return false; }
     const llama_pipe_link link = { nullptr, link_submit, link_collect, link_memory, link_state, cfg().tp };
-    llama_set_pipe_link(ctx, &link);
+    llama_set_pipe_link(ctx, &link); if (!cfg().tp) llama_pipe_set_out(reserve_rows);
     llama_pipe_set_async(ctx, in_flight() > 1);
     if (!cfg().tp && pipe_dspark::path()) llama_pipe_set_spec(ctx, pipe_dspark::users_max(), getenv("PIPE_SPEC_FLIGHT") ? atoi(getenv("PIPE_SPEC_FLIGHT")) : in_flight());
     ring_up = true;
@@ -420,7 +436,7 @@ int server_stages::worker(common_params & params) {
     stage_files files; files.open(llama_get_model(ctx), params);
     pipe_dspark spec; const bool drafts = last && !cfg().tp && pipe_dspark::path();
     if (drafts && !spec.open(ctx, params.cpuparams.n_threads)) PIPE_DIE("the drafter %s does not load\n", pipe_dspark::path());
-    open_ring(ctx);
+    open_ring(ctx); llama_pipe_set_out(reserve_rows);
     LOG_INF("pipeline: stage %d of %d, layers [%d, %d)\n", cfg().s, cfg().S, cfg().l0(), cfg().l1());
 
     // this stage's part of checkpoints and cached prompts, by id; stage 0 does not say when it drops one, so the oldest go first
@@ -454,16 +470,18 @@ int server_stages::worker(common_params & params) {
             for (int32_t i = 0; i < n; i++) {
                 const int idx = llama_batch_ext_add_token(b, seq[i], tok[i]);
                 const llama_pos q = pos[i]; llama_batch_ext_set_pos(b, idx, &q);
-                const llama_embd e = { in + (size_t) i * n_embd_pipe, 1, (size_t) n_embd_pipe }; llama_batch_ext_set_embd_state(b, idx, e);
+                if (!direct_on()) { const llama_embd e = { in + (size_t) i * n_embd_pipe, 1, (size_t) n_embd_pipe }; llama_batch_ext_set_embd_state(b, idx, e); }
                 // outputs are the last stage's; the stages between pass every row on
                 if (last && out[i]) llama_batch_ext_set_output_logits(b, idx, true);
             }
+            if (direct_on() && !llama_batch_ext_set_state_rows(b, in)) PIPE_DIE("stage %d: no rows in a batch of %d tokens\n", cfg().s, n);
             const double t0 = now_ms(), t_got = t0 - t_read; llama_pipe_draft_batch((h.step & 1) != 0);
             const int ret = llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, b);
             if (ret != 0) PIPE_DIE("stage %d: decode of %d tokens failed (%d)\n", cfg().s, n, ret);
             llama_synchronize(ctx);
             const double t1 = now_ms(); t_comp += t1 - t0; n_batches++; n_tokens += n;
-            if (!last) {
+            if (const float * sent = last ? nullptr : llama_pipe_out_rows()) put_batch(n, seq, pos, tok, out, sent, h.pad != 0, h.step);
+            else if (!last) {
                 rows.resize((size_t) n * n_embd_pipe);
                 for (int32_t i = 0; i < n; i++) memcpy(rows.data() + (size_t) i * n_embd_pipe, llama_get_embeddings_nextn_ith(ctx, i), sizeof(float) * n_embd_pipe);
                 put_batch(n, seq, pos, tok, out, rows.data(), h.pad != 0, h.step);

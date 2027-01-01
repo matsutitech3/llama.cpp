@@ -198,6 +198,8 @@ static bool pipe_arch(llm_arch arch) {
     return arch == LLM_ARCH_QWEN4EXP || arch == LLM_ARCH_NEMOCHONK || arch == LLM_ARCH_DEEPSEEK41 || arch == LLM_ARCH_MUSE_GLIMMER;
 }
 
+static ggml_backend_t g_par_backend = nullptr;   // set once a graph has run on it with its thread pool
+
 llama_context::llama_context(
         const llama_model & model,
               llama_context_params params) :
@@ -758,6 +760,7 @@ llama_context::llama_context(
 }
 
 llama_context::~llama_context() {
+    if (g_par_backend && g_par_backend == backend_cpu) { g_par_backend = nullptr; }
     // wait for any pending asynchronous copies into the output buffers before they are freed
     synchronize();
     graph_cache_restore();
@@ -1844,6 +1847,30 @@ bool llama_context::set_pipe_stage(int32_t l0, int32_t l1) {
     return true;
 }
 
+// llama_par_copy: a graph of one node on the context's own compute threads. LLAMA_PAR_COPY=0: one thread
+namespace { struct par_copy_arg { char * d; const char * s; size_t n; }; }
+static void par_copy_op(ggml_tensor *, int ith, int nth, void * ud) {
+    const par_copy_arg & a = *(const par_copy_arg *) ud;
+    const size_t u = (a.n + 4095)/4096, i0 = u*ith/nth*4096, i1 = std::min(a.n, u*(ith + 1)/nth*4096);
+    if (i1 > i0) { memcpy(a.d + i0, a.s + i0, i1 - i0); }
+}
+void llama_par_copy(void * dst, const void * src, size_t n) {
+    static const bool on = !(getenv("LLAMA_PAR_COPY") && atoi(getenv("LLAMA_PAR_COPY")) == 0);
+    if (!on || !g_par_backend || n < (1u << 20)) { memcpy(dst, src, n); return; }
+    static par_copy_arg arg; static float dummy[16];
+    static ggml_cgraph * g = [] {
+        ggml_init_params ip = { ggml_tensor_overhead()*8 + ggml_graph_overhead_custom(8, false), nullptr, true };
+        ggml_context * c = ggml_init(ip); ggml_tensor * t = ggml_custom_4d(c, GGML_TYPE_F32, 1, 1, 1, 1, nullptr, 0, par_copy_op, GGML_N_TASKS_MAX, &arg); t->data = dummy;
+        ggml_cgraph * r = ggml_new_graph_custom(c, 8, false); ggml_build_forward_expand(r, t); return r;
+    }();
+    arg = { (char *) dst, (const char *) src, n };
+    if (ggml_backend_graph_compute(g_par_backend, g) != GGML_STATUS_SUCCESS) { memcpy(dst, src, n); }
+}
+
+// the rows for the next stage go straight to memory that the front end gives for them (llama_pipe_set_out)
+static float * (*g_pipe_reserve)(int32_t) = nullptr;
+static float * g_pipe_rows = nullptr;
+
 // pipeline front end: this context is the first stage, the application sees the whole model (see llama_set_pipe_link)
 static llama_context * g_pipe_ctx = nullptr;   // the memory functions of the C API get no context
 
@@ -1975,7 +2002,7 @@ int llama_context::pipe_submit(const llama_batch_ext & batch_inp, int state) {
     }
     const int flags = (state == 1 ? 1 : 0) | (room ? 2 : 0);
     const bool has_out = !idx_out.empty();
-    if (!pipe_link.submit(pipe_link.ud, n, tok.data(), seq.data(), pos.data(), out.data(), embd_nextn.data, pipe_async, flags)) {
+    if (!pipe_link.submit(pipe_link.ud, n, tok.data(), seq.data(), pos.data(), out.data(), g_pipe_rows ? g_pipe_rows : embd_nextn.data, pipe_async, flags)) {
         return -3;
     }
     if (pipe_async || has_out) {
@@ -3444,7 +3471,15 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
                 float * embd_nextn_out = embd_nextn.data + offset*n_embd;
 
                 GGML_ASSERT((offset + n_rows)*n_embd <= (int64_t) embd_nextn.size);
-                ggml_backend_tensor_get_async(backend_h, t_h_nextn, embd_nextn_out, 0, n_rows*n_embd*sizeof(float));
+                if (cparams.pipe_l1 >= 0 && !masked) {
+                    if (n_tokens_prev == 0) { g_pipe_rows = g_pipe_reserve ? g_pipe_reserve((int32_t) n_tokens_all) : nullptr; }
+                    if (g_pipe_rows) { embd_nextn_out = g_pipe_rows + offset*n_embd; }
+                }
+                if (backend_h == backend_cpu && t_h_nextn->data && ggml_is_contiguous(t_h_nextn)) {
+                    llama_par_copy(embd_nextn_out, t_h_nextn->data, n_rows*n_embd*sizeof(float));
+                } else {
+                    ggml_backend_tensor_get_async(backend_h, t_h_nextn, embd_nextn_out, 0, n_rows*n_embd*sizeof(float));
+                }
                 extract_all_idxs = extract_all_idxs || !masked;
             }
         }
@@ -4089,6 +4124,8 @@ ggml_status llama_context::graph_compute(
     if (status != GGML_STATUS_SUCCESS) {
         LLAMA_LOG_ERROR("%s: ggml_backend_sched_graph_compute_async failed with error %d\n", __func__, status);
     }
+
+    if (tp != nullptr && backend_cpu != nullptr && (cparams.pipe_l0 > 0 || cparams.pipe_l1 >= 0)) { g_par_backend = backend_cpu; }
 
     // stop polling while the other backends wrap up
     if (tp != nullptr && pause_fn != nullptr && ggml_backend_sched_get_n_splits(sched.get()) > 1) {
@@ -5893,6 +5930,9 @@ void llama_pipe_set_async(llama_context * ctx, bool async) {
 bool llama_pipe_collect(llama_context * ctx) {
     return ctx->pipe_collect();
 }
+
+void llama_pipe_set_out(float * (*reserve)(int32_t n_tokens)) { g_pipe_reserve = reserve; }
+const float * llama_pipe_out_rows(void) { return g_pipe_rows; }
 
 void llama_pipe_draft_batch(bool draft) {
     llama_memory_recurrent::hist_draft() = draft;

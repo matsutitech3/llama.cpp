@@ -86,6 +86,7 @@ struct hdr { int32_t kind, n, pos0, step, seq, pad; };   // seq: the sequence (P
 struct vlink;
 static vlink * g_vdown = nullptr;
 static void vsend(const std::vector<char> & m);
+static char * vacquire(); static void vpost(size_t n); static void vdrain();
 #endif
 struct sender {
     int fd = -1; bool async = true;
@@ -109,6 +110,23 @@ struct sender {
 #endif
         send_all(fd, m.data(), m.size());
     }
+    // a message written in place where it is sent from, by the computing threads: acquire(), fill, post(). Messages of put() before it have gone out first
+    std::vector<char> dbuf;
+    char * acquire(size_t n) {
+        if (async) { std::unique_lock<std::mutex> l(mu); cv.wait(l, [&] { return q.empty() && !busy; }); }
+#ifdef PIPE_RDMA
+        if (g_vdown) { const double t0 = now_ms(); char * p = vacquire(); t_busy += now_ms() - t0; return p; }
+#endif
+        if (dbuf.size() < n) dbuf.resize(n);
+        return dbuf.data();
+    }
+    void post(size_t n) {
+        bytes += n;
+#ifdef PIPE_RDMA
+        if (g_vdown) { vpost(n); return; }
+#endif
+        send_all(fd, dbuf.data(), n);
+    }
     void put(std::vector<char> && m, bool decode = false) {
         if (!async) { const double t0 = now_ms(); out(m); t_busy += now_ms() - t0; bytes += m.size(); return; }
         std::unique_lock<std::mutex> l(mu);
@@ -127,9 +145,10 @@ struct sender {
         q.push_back(std::move(m)); cv.notify_all();
     }
     void finish() {
-        if (!async || !th.joinable()) return;
-        { std::lock_guard<std::mutex> l(mu); stop = true; cv.notify_all(); }
-        th.join();
+        if (async && th.joinable()) { { std::lock_guard<std::mutex> l(mu); stop = true; cv.notify_all(); } th.join(); }
+#ifdef PIPE_RDMA
+        if (g_vdown) vdrain();
+#endif
     }
 };
 #ifdef PIPE_RDMA
@@ -188,25 +207,38 @@ struct vlink {
             }
         }
     }
-    int sidx = 0;
-    void send(const std::vector<char> & m) {   // one message, from one of two registered slots (the sender thread's)
-        if (m.size() > slot) { fprintf(stderr, "verbs: message of %zu bytes > slot %zu\n", m.size(), slot); exit(1); }
-        char * d = buf + (size_t) sidx * slot; memcpy(d, m.data(), m.size());
-        ibv_sge sg = { (uintptr_t) d, (uint32_t) m.size(), mr->lkey };
+    int sidx = 0, out = 0;   // the next slot, sends not yet completed
+    char * acquire() { while (out >= nslot) { poll1(); out--; } return buf + (size_t) sidx * slot; }   // memory of the next message: written in place, then post()
+    void post(size_t n) {
+        if (n > slot) { fprintf(stderr, "verbs: message of %zu bytes > slot %zu\n", n, slot); exit(1); }
+        ibv_sge sg = { (uintptr_t) (buf + (size_t) sidx * slot), (uint32_t) n, mr->lkey };
         ibv_send_wr wr{}, * bad = nullptr; wr.wr_id = (uint64_t) sidx; wr.sg_list = &sg; wr.num_sge = 1;
         wr.opcode = IBV_WR_SEND; wr.send_flags = IBV_SEND_SIGNALED;
         if (ibv_post_send(qp, &wr, &bad)) { fprintf(stderr, "verbs: post_send failed\n"); exit(1); }
-        poll1();   // completed: the slot can be reused (two slots would allow one more in flight; the sender thread overlaps already)
+        out++; sidx = (sidx + 1) % nslot;
     }
-    void recv(std::vector<char> & m) {
+    void drain() { while (out > 0) { poll1(); out--; } }
+    void send(const std::vector<char> & m) {   // one message, from one of two registered slots (the sender thread's)
+        if (m.size() > slot) { fprintf(stderr, "verbs: message of %zu bytes > slot %zu\n", m.size(), slot); exit(1); }
+        memcpy(acquire(), m.data(), m.size()); post(m.size());
+    }
+    // the next message: a big one (the rows of a prompt's piece) stays in its slot, which is given back at the next call; the other slot takes the piece that follows meanwhile
+    int held = -1;
+    const char * recv(std::vector<char> & m) {
+        if (held >= 0) { if (!post_recv(held)) { fprintf(stderr, "verbs: post_recv failed\n"); exit(1); } held = -1; }
         const ibv_wc wc = poll1();
         const int i = (int) wc.wr_id;
+        if (wc.byte_len >= (1u << 20) && nslot == 2) { held = i; return buf + (size_t) i * slot; }
         m.assign(buf + (size_t) i * slot, buf + (size_t) i * slot + wc.byte_len);
         if (!post_recv(i)) { fprintf(stderr, "verbs: post_recv failed\n"); exit(1); }
+        return m.data();
     }
 };
 static vlink * g_vup = nullptr;
 static void vsend(const std::vector<char> & m) { g_vdown->send(m); }
+static char * vacquire() { return g_vdown->acquire(); }
+static void vpost(size_t n) { g_vdown->post(n); }
+static void vdrain() { g_vdown->drain(); }
 #endif
 
 template <typename... A> static std::vector<char> pack(const A &... parts) {
@@ -343,7 +375,7 @@ struct pipe_ring {
     // the next message from the previous stage; the payload stays valid until the next read
     const char * read(hdr & h) {
 #ifdef PIPE_RDMA
-        if (g_vup) { g_vup->recv(msg); memcpy(&h, msg.data(), sizeof h); return msg.data() + sizeof h; }
+        if (g_vup) { const char * p = g_vup->recv(msg); memcpy(&h, p, sizeof h); return p + sizeof h; }
 #endif
         recv_all(up, &h, sizeof h);
         const size_t rw = s > 0 ? sizeof(float) * (size_t) h.n * n_embd_out : 0;
