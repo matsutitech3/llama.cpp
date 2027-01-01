@@ -1,56 +1,55 @@
 #!/usr/bin/env python3
 # Generates ggml/src/ggml-cpu/sdot/k128.inc: byte kernels with one weight scale per row and one activation scale per token for 128 values of K ("chunk"), 2 tiles (32 rows) x 1..12 tokens.
 # After every 32 values the older byte kernels convert, scale and add (4 of 12 FP operations, and the dependent chains that go with them); here that happens once in 32 steps of sdot.
-# k128_<TK>(w, sw, x, res, n): w [n][32][2][64] int8, sw [n][2][16] float, x [n][32][TK] int8 x 4 followed by [TK] float scales per chunk, res [TK][2][16] float += ...
+# k128_<TK>(w, sw, x, res, n): w [n][32][2][64] int8, sw [n][2][16] float, x[t] the row of token t: n times (128 int8, its float scale), res [TK][2][16] float += ...
 # up to 6 tokens two sets of accumulators take turns: sdot has a latency of 9 cycles and two pipes. pf: bytes ahead of w asked for (L1; 4x as far for L2)
 import sys
+PX = ["x13", "x14", "x15", "x16", "x17", "x19", "x20", "x21", "x22", "x23", "x24", "x25"]
 def kern(TK):
     na = 2 if TK <= 6 else 1
     L = []; o = L.append
     acc = lambda a, t, r: a * 2 * TK + 2 * t + r
     nreg = na * 2 * TK
+    for t in range(TK): o(f"    ldr {PX[t]}, [%[x], #{8*t}]")
     o("    1:")
     for i in range(nreg): o(f"    mov z{i}.s, #0")
-    o("    mov x9, #8")
-    o("    2:")
-    for st in range(4):
-        # weights of this step
+    for j in range(32):
+        st = j % 4
         o(f"    ld1b {{z24.b}}, p0/z, [%[w], #{2*st}, mul vl]"); o(f"    ld1b {{z25.b}}, p0/z, [%[w], #{2*st+1}, mul vl]")
-        if st % 2 == 0:
-            o(f"    prfm pldl1strm, [%[w], x10]" if st == 0 else "    prfm pldl1strm, [%[w], x11]")
-            o(f"    prfm pldl2strm, [%[w], x12]" if st == 0 else "    prfm pldl2strm, [%[w], x13]")
-        a = st % na
+        if st == 0: o("    prfm pldl1strm, [%[w], x9]"); o("    prfm pldl2strm, [%[w], x11]")
+        if st == 2: o("    prfm pldl1strm, [%[w], x10]"); o("    prfm pldl2strm, [%[w], x12]")
+        a = j % na
         for t in range(TK):
             zx = 26 + t % 6
-            o(f"    ld1rw {{z{zx}.s}}, p0/z, [%[x], #{4*(st*TK+t)}]")
+            o(f"    ld1rw {{z{zx}.s}}, p0/z, [{PX[t]}, #{4*j}]")
             o(f"    sdot z{acc(a,t,0)}.s, z24.b, z{zx}.b"); o(f"    sdot z{acc(a,t,1)}.s, z25.b, z{zx}.b")
-    o(f"    add %[x], %[x], #{16*TK}"); o("    add %[w], %[w], #512"); o("    subs x9, x9, #1"); o("    b.ne 2b")
+        if st == 3: o("    add %[w], %[w], #512")
     if na == 2:
         for i in range(2*TK): o(f"    add z{i}.s, z{i}.s, z{i+2*TK}.s")
     o("    ld1w {z24.s}, p0/z, [%[s]]"); o("    ld1w {z25.s}, p0/z, [%[s], #1, mul vl]"); o("    add %[s], %[s], #128")
     for i in range(2*TK): o(f"    scvtf z{i}.s, p0/m, z{i}.s")
     for i in range(2*TK): o(f"    fmul z{i}.s, z{i}.s, z{24 + i % 2}.s")
-    o("    mov x9, %[r]")
+    o("    mov x8, %[r]")
     for t in range(TK):
         k = t % 2
-        o(f"    ld1rw {{z{26+k}.s}}, p0/z, [%[x], #{4*t}]")
-        o(f"    ld1w {{z{28+2*k}.s}}, p0/z, [x9, #{2*(t%4)}, mul vl]"); o(f"    ld1w {{z{29+2*k}.s}}, p0/z, [x9, #{2*(t%4)+1}, mul vl]")
+        o(f"    ld1rw {{z{26+k}.s}}, p0/z, [{PX[t]}, #128]"); o(f"    add {PX[t]}, {PX[t]}, #132")
+        o(f"    ld1w {{z{28+2*k}.s}}, p0/z, [x8, #{2*(t%4)}, mul vl]"); o(f"    ld1w {{z{29+2*k}.s}}, p0/z, [x8, #{2*(t%4)+1}, mul vl]")
         o(f"    fmla z{28+2*k}.s, p0/m, z{2*t}.s, z{26+k}.s"); o(f"    fmla z{29+2*k}.s, p0/m, z{2*t+1}.s, z{26+k}.s")
-        o(f"    st1w {{z{28+2*k}.s}}, p0, [x9, #{2*(t%4)}, mul vl]"); o(f"    st1w {{z{29+2*k}.s}}, p0, [x9, #{2*(t%4)+1}, mul vl]")
-        if t % 4 == 3: o("    add x9, x9, #512")
-    o(f"    add %[x], %[x], #{4*TK}"); o("    subs %[n], %[n], #1"); o("    b.ne 1b")
+        o(f"    st1w {{z{28+2*k}.s}}, p0, [x8, #{2*(t%4)}, mul vl]"); o(f"    st1w {{z{29+2*k}.s}}, p0, [x8, #{2*(t%4)+1}, mul vl]")
+        if t % 4 == 3: o("    add x8, x8, #512")
+    o("    subs %[n], %[n], #1"); o("    b.ne 1b")
     body = "\n".join('        "' + l.strip() + '\\n"' for l in L)
-    cl = ", ".join(f'"z{i}"' for i in range(32))
-    return f'''static __attribute__((noinline)) void k128_{TK}(const int8_t * w, const float * s, const int8_t * x, float * r, int64_t n, int64_t pf) {{
-    register int64_t d0 __asm__("x10") = pf, d1 __asm__("x11") = pf + 256, d2 __asm__("x12") = 4 * pf, d3 __asm__("x13") = 4 * pf + 256;
+    cl = ", ".join(f'"z{i}"' for i in range(32)); cx = ", ".join(f'"{r}"' for r in PX[:TK])
+    return f'''static __attribute__((noinline)) void k128_{TK}(const int8_t * w, const float * s, const int8_t * const * x, float * r, int64_t n, int64_t pf) {{
+    register int64_t d0 __asm__("x9") = pf, d1 __asm__("x10") = pf + 256, d2 __asm__("x11") = 4 * pf, d3 __asm__("x12") = 4 * pf + 256;
     __asm__ volatile(
         "ptrue p0.b\\n"
 {body}
-        : [w] "+r"(w), [s] "+r"(s), [x] "+r"(x), [n] "+r"(n) : [r] "r"(r), "r"(d0), "r"(d1), "r"(d2), "r"(d3)
-        : "x9", "p0", "cc", "memory", {cl});
+        : [w] "+r"(w), [s] "+r"(s), [n] "+r"(n) : [x] "r"(x), [r] "r"(r), "r"(d0), "r"(d1), "r"(d2), "r"(d3)
+        : "x8", {cx}, "p0", "cc", "memory", {cl});
 }}
 '''
 print("// generated by a64fx/tools/gen-k128.py: do not edit")
-print("typedef void (*k128_fn)(const int8_t *, const float *, const int8_t *, float *, int64_t, int64_t);")
+print("typedef void (*k128_fn)(const int8_t *, const float *, const int8_t * const *, float *, int64_t, int64_t);")
 for t in range(1, 13): print(kern(t))
 print("static const k128_fn g_k128[12] = { " + ", ".join(f"k128_{t}" for t in range(1, 13)) + " };")

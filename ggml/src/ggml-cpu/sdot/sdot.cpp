@@ -2149,7 +2149,11 @@ static inline bool sdot_is_g64(const struct ggml_tensor * t) { return t->type ==
 static inline bool sdot_is_fp4(const struct ggml_tensor * t) { return t->type == GGML_TYPE_MXFP4; }
 static inline bool sdot_is_nl(const struct ggml_tensor * t) { return t->type == GGML_TYPE_IQ4_NL; }
 static inline int sdot_mode(const struct ggml_tensor * t) { return sdot_is_q8(t) ? 1 : sdot_is_g64(t) ? 2 : sdot_is_fp4(t) ? 4 : sdot_is_nl(t) ? 5 : t->type == GGML_TYPE_NVFP4 ? 7 : 0; }
-static inline size_t sdot_blk_bytes(const struct ggml_tensor * t) { return sdot_is_q8(t) ? 544 : sdot_is_fp4(t) ? 272 : 288; }   // tile x 32-block, with scales
+// nvfp4 experts stored as bytes for reading nodes (x8.inc)
+static inline int x8_bits() { static const int v = getenv("GGML_SDOT_X8") ? atoi(getenv("GGML_SDOT_X8")) : 0; return v; }
+static inline bool sdot_is_x8(const struct ggml_tensor * t) { return t->type == GGML_TYPE_NVFP4 && (x8_bits() & 2) && t->ne[2] > 1 && t->ne[3] == 1 && t->ne[0] % 128 == 0 && t->ne[1] % 128 == 0; }
+static inline size_t sdot_tile_bytes(const struct ggml_tensor * t) { return sdot_is_q8(t) || sdot_is_x8(t) ? 512 : 256; }
+static inline size_t sdot_blk_bytes(const struct ggml_tensor * t) { return sdot_is_x8(t) ? 528 : sdot_is_q8(t) ? 544 : sdot_is_fp4(t) ? 272 : 288; }   // tile x 32-block, with scales
 
 // The experts of a mixture, cut by memory group: [group][expert][the group's tiles, then their scales] in place of [expert][tiles, scales]. A group's quarter of one expert is often less than a
 // page (64 KB): with the experts one after the other no page belonged to one group, and the threads read from the other groups' memory (a038: a share of Flash-Next's experts took 50 us from memory,
@@ -2166,7 +2170,7 @@ static inline int64_t sdot_seg_end(const struct ggml_tensor * t, int64_t rt) {
     return N;
 }
 static inline sdot_etile sdot_etile_of(const struct ggml_tensor * t, int64_t e, int64_t rt) {
-    const size_t nb = (size_t) t->ne[0] / 32, N = (size_t) (t->ne[1] + 15) / 16, WB = sdot_is_q8(t) ? 512 : 256, BB = sdot_blk_bytes(t), SB = BB - WB; const uint8_t * d = (const uint8_t *) t->data;
+    const size_t nb = (size_t) t->ne[0] / 32, N = (size_t) (t->ne[1] + 15) / 16, WB = sdot_tile_bytes(t), BB = sdot_blk_bytes(t), SB = BB - WB; const uint8_t * d = (const uint8_t *) t->data;
     if (!sdot_seg(t)) { const uint8_t * wq = d + (t->ne[2] > 1 ? (size_t) e * N * nb * BB : 0); return { wq, (const uint16_t *) (wq + N * nb * WB) }; }
     int g = 0; while (g < 3 && (size_t) rt >= N * (g + 1) / 4) g++;
     const size_t lo = N * g / 4, n = N * (g + 1) / 4 - lo; const uint8_t * b = d + ((size_t) t->ne[2] * lo + (size_t) e * n) * nb * BB;
@@ -2215,6 +2219,8 @@ static void sdot_drop_source(const void * data, size_t size, size_t & since_drop
     if (it->second >= 0) posix_fadvise(it->second, 0, 0, POSIX_FADV_DONTNEED);
 }
 
+#include "x8.inc"
+
 static int g_conv_cnt[3];  // q4_0, bf16, q6_K tensors converted (printed at exit with GGML_SDOT_STATS=1)
 static void sdot_convert(struct ggml_tensor * t, const void * data) {
     {
@@ -2247,6 +2253,13 @@ static void sdot_convert(struct ggml_tensor * t, const void * data) {
         thread_range(glo, ghi, std::min(w, gsz - 1), gsz, a, b);
         if (ith >= G * gsz) return;
         const int64_t a0 = a, b0 = b;
+        if (x8_dense(t)) {   // the copy for many tokens (x8.inc), on pages of the group that reads them
+            const int64_t np = M / 32, nc = K / 128; int64_t pa, pb; thread_range(np * g / G, np * (g + 1) / G, std::min(w, gsz - 1), gsz, pa, pb);
+            int8_t * xw = (int8_t *) t->data + x8_dense_off(t); float * xs = (float *) (xw + (size_t) np * nc * 4096);
+            for (int64_t p = pa; p < pb; p++) x8_convert_pair(K, p * 32, xw + (size_t) p * nc * 4096, xs + (size_t) p * nc * 32, [&](int64_t row, float * o) {
+                if (t->type == GGML_TYPE_Q8_0) { dequantize_row_q8_0((const block_q8_0 *) data + (size_t) row * nb, o, K); return; }
+                const uint16_t * sb = srcb + (size_t) row * K; for (int64_t k = 0; k < K; k++) { const uint32_t u = (uint32_t) sb[k] << 16; memcpy(&o[k], &u, 4); } });
+        }
         for (int64_t e = 0; e < E; e++) for (int64_t sa = a0, se_; sa < b0; sa = se_) {
             se_ = std::min<int64_t>(b0, sdot_seg_end(t, sa)); a = sa; b = se_;
             const sdot_etile et = sdot_etile_of(t, e, sa);
@@ -2310,6 +2323,12 @@ static void sdot_convert(struct ggml_tensor * t, const void * data) {
                             for (int j = 0; j < 4; j++) memcpy(wt + 64 * j + 4 * r, p->qs + 4 * j, 4);
                         }
                     }
+                continue;
+            }
+            if (sdot_is_x8(t)) {
+                const block_nvfp4 * sn = (const block_nvfp4 *) data + (size_t) e * M * (nb / 2);
+                for (int64_t rt = (a + 1) & ~(int64_t) 1; rt < b; rt += 2)   // the pairs that begin in this thread's tiles
+                    x8_convert_pair(K, rt * 16, (int8_t *) wq + (size_t) rt * nb * 512, (float *) ((uint8_t *) ws + (size_t) rt * nb * 16), [&](int64_t row, float * o) { dequantize_row_nvfp4(sn + (size_t) row * (nb / 2), o, K); });
                 continue;
             }
             if (t->type == GGML_TYPE_NVFP4) {   // values 0 .. 15 of a 32-block low, 16 .. 31 high; in the file: two values 8 apart in a byte, a scale per 16
@@ -2513,6 +2532,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             return true;
         }
         if (op->op == GGML_OP_MUL_MAT_ID) {
+            if (sdot_is_x8(op->src[0])) { size = x8_id_wsize(op); return true; }
             size = moe_priv(op) ? (size_t) n_threads * priv_stride(op) + 256 : make_layout(op).total + 64;
             return true;
         }
@@ -2537,7 +2557,9 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             }
             return true;
         }
+        if (op->op == GGML_OP_MUL_MAT && ggml_nrows(op->src[1]) >= x8_mint() && params->nth <= 64 && x8_dense(op->src[0]) && ggml_is_contiguous(op)) { mul_mat_x8(params, op); return true; }
         if (op->op == GGML_OP_MUL_MAT) { mul_mat(params, op); return true; }
+        if (op->op == GGML_OP_MUL_MAT_ID && sdot_is_x8(op->src[0])) { mul_mat_id_x8(params, op); return true; }
         if (op->op == GGML_OP_MUL_MAT_ID) { mul_mat_id(params, op); return true; }
         return false;
     }
@@ -3490,7 +3512,7 @@ static void sdot_numa_place(struct ggml_tensor * t) {
     (void) init;
     if (gnode[0] < 0) return;
     const int64_t K = t->ne[0], M = t->ne[1], E = t->ne[2], nb = K / 32, N = (M + 15) / 16;
-    const size_t WBK = sdot_is_q8(t) ? 512 : 256, SBK = sdot_blk_bytes(t) - WBK, exp_bytes = (size_t) N * nb * (WBK + SBK);
+    const size_t WBK = sdot_tile_bytes(t), SBK = sdot_blk_bytes(t) - WBK, exp_bytes = (size_t) N * nb * (WBK + SBK);
     const size_t pg = (size_t) sysconf(_SC_PAGESIZE);
     if (bind && !sdot_seg(t)) {
         static int nbind_err = 0;
@@ -3559,6 +3581,7 @@ static void sdot_numa_place(struct ggml_tensor * t) {
     }
 }
 
+static size_t sdot_buft_alloc_size(ggml_backend_buffer_type_t, const struct ggml_tensor * t);
 static void sdot_buffer_set_tensor(ggml_backend_buffer_t, struct ggml_tensor * t, const void * data, size_t offset, size_t size) {
     static size_t since_drop = 0;
     if (!t->extra) { memcpy((char *) t->data + offset, data, size); return; }
@@ -3571,7 +3594,7 @@ static void sdot_buffer_set_tensor(ggml_backend_buffer_t, struct ggml_tensor * t
     // been swapped). Lock each tile as soon as it is converted and placed. LLAMA_PIN_WEIGHTS=0: off
     static const bool pin = !(getenv("LLAMA_PIN_WEIGHTS") && atoi(getenv("LLAMA_PIN_WEIGHTS")) == 0);
     if (pin) {
-        const size_t bytes = std::max<size_t>(ggml_nbytes(t), (size_t) t->ne[2] * ((t->ne[1] + 15) / 16) * (t->ne[0] / 32) * sdot_blk_bytes(t));
+        const size_t bytes = sdot_buft_alloc_size(nullptr, t);
         static int nerr = 0;
         if (mlock(t->data, bytes) != 0 && nerr++ < 3) fprintf(stderr, "SDOT: mlock %s: %s\n", t->name, strerror(errno));
     }
@@ -3602,6 +3625,7 @@ static ggml_backend_buffer_t sdot_buft_alloc(ggml_backend_buffer_type_t buft, si
 static size_t sdot_buft_alignment(ggml_backend_buffer_type_t) { return 256; }
 static size_t sdot_buft_alloc_size(ggml_backend_buffer_type_t, const struct ggml_tensor * t) {
     if (!sdot_eligible(t)) return ggml_nbytes(t);
+    if (x8_dense(t)) return x8_dense_off(t) + x8_dense_bytes(t);
     return std::max<size_t>(ggml_nbytes(t), (size_t) t->ne[2] * ((t->ne[1] + 15) / 16) * (t->ne[0] / 32) * sdot_blk_bytes(t));
 }
 
@@ -4926,6 +4950,7 @@ static bool sdot_moe_mat_ok(const ggml_tensor * t, int64_t K, int64_t M, int64_t
 static bool sdot_moe_ok(const struct ggml_tensor * op, const ggml_tensor * s_gate, const ggml_tensor * s_up, const ggml_tensor * s_down) {
     static const bool on = !(getenv("GGML_SDOT_MOE_OP") && atoi(getenv("GGML_SDOT_MOE_OP")) == 0);
     if (!on || op->type != GGML_TYPE_F32 || !ggml_is_contiguous(op)) return false;
+    for (int i = 0; i < GGML_MAX_SRC; i++) if (op->src[i] && sdot_is_x8(op->src[i])) return false;
     const ggml_tensor * x = op->src[0], * r = op->src[1], * g = op->src[2], * d = op->src[3];
     const ggml_tensor * sg = op->src[4], * su = op->src[5], * sd = op->src[6], * si = op->src[7], * u = op->src[8];
     if (!x || !r || !g || !d) return false;
@@ -5889,6 +5914,7 @@ static const ggml_sdot_ffn_half_extra * ffn_half_x(const ggml_tensor * op) {
 extern "C" bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor * op) {
     static const bool on = !(getenv("GGML_SDOT_FFN_HALF_OP") && atoi(getenv("GGML_SDOT_FFN_HALF_OP")) == 0);
     if (!on || op->type != GGML_TYPE_F32 || !ggml_is_contiguous(op)) return false;
+    for (int i = 0; i < GGML_MAX_SRC; i++) if (op->src[i] && sdot_is_x8(op->src[i])) return false;
     const ggml_tensor * x0 = op->src[0];
     // 1..4 tokens (MTP / speculative verify passes run the one-token engine once per token inside the node)
     if (!x0 || x0->type != GGML_TYPE_F32 || !ggml_is_contiguous(x0) || x0->ne[2] < 1 || x0->ne[2] > 64 || x0->ne[3] != 1) return false;

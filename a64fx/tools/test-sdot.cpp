@@ -454,6 +454,10 @@ int main() {
         bad += run_view(256, 1024, 512, 1, 8, GGML_TYPE_Q8_0); bad += run_view(256, 1024, 512, 9, 8, GGML_TYPE_Q4_0);
         printf(bad ? "FAILURES: %d\n" : "ALL OK\n", bad); return bad ? 1 : 0;
     }
+    if (getenv("SDOT_TEST_X8")) {   // byte copies of dense matrices for many tokens (GGML_SDOT_X8=1), and byte experts (=3)
+        for (int k = 0; k < 2; k++) { g_bf16 = k == 0; g_q8 = k == 1; for (int nth : {1, 4, 8}) for (int T : {9, 12, 13, 37}) { bad += run(false, 512, 128, 0, 0, T, nth); bad += run(false, 2560, 384, 0, 0, T, nth); } } g_bf16 = g_q8 = false;
+        g_nv = true; for (int bc = 0; bc < 2; bc++) { g_bcast = bc; for (int T : {1, 4, 40, 200}) bad += run(true, 2560, 640, 24, 8, T, 8); } g_nv = g_bcast = false; printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0;
+    }
     if (getenv("SDOT_TEST_Q8")) {   // q8_0 weights on SDOT int8 tiles (MTP head), dense, decode and verify sizes
         g_q8 = true;
         for (int nth : {4, 8}) for (int T : {1, 2, 3, 4, 5, 9}) { bad += run(false, 256, 64, 0, 0, T, nth); bad += run(false, 512, 260, 0, 0, T, nth); bad += run(false, 1024, 64, 0, 0, T, nth); }

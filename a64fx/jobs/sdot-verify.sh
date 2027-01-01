@@ -2927,6 +2927,21 @@ prZ|qoA)
   for v in "${V[@]}"; do IFS='|' read l nd dr e cx us d <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-z; rm -rf $Q; echo "== $P, $l, window $cx"
     SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_CUTS=$C PROD_CTX=$cx PROD_USERS=$us PROD_DRAFTER=$dr PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_MODES=code,prose PROD_DEPTHS=$d PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh $P 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900
     grep -hE "DRAFTER|FFN half|separate nodes|factors of gate|rror|unsupported|unknown" $Q/server.log | sort -u | head -n 14 | cut -c1-260; done; rm -rf $Q ;;
+qpA)
+  # one node, ~4 min: Flash-Next's experts stored as bytes with scales for 128 values (GGML_SDOT_X8=2), by tokens, against nvfp4 as it is; tests natively
+  export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores GGML_SDOT_Q4=1 GGML_SDOT_NUMA_MOVE=1
+  echo "== test-sdot x8: $(SDOT_TEST_X8=1 GGML_SDOT_X8=3 timeout -s KILL 600 $B/test-sdot 2>&1 | grep -E 'ALL OK|FAILED' | head -n 2 | tr '\n' ' ')"
+  for sh in "2560 640 512 10" "640 2560 512 10"; do set -- $sh; sl=; [ $1 = 640 ] && sl=MOEOP_SLOT=1
+    for T in 128 512 1024 2048; do for x in "GGML_SDOT_X8=0" "GGML_SDOT_X8=2" "GGML_SDOT_X8=2 GGML_SDOT_X8_PF=1024" "GGML_SDOT_X8=2 GGML_SDOT_X8_PF=4096"; do
+      echo "== K $1 M $2, $3 experts, $T tokens, $x"; env $sl $x MOEOP_ONLY=2 GGML_SDOT_X8_STAT=1 timeout -s KILL 300 $B/bench-moeop $T 48 $sh 2>&1 | grep -E "TOPS|X8_STAT" | cut -c1-170; done; done; done ;;
+qpB)
+  # Flash-Next, 8 nodes that read, experts and dense matrices as bytes with scales for 128 values (GGML_SDOT_X8=3)                                                                              ~18 min
+  for v in "512|GGML_SDOT_X8=3" "1024|GGML_SDOT_X8=3" "512|GGML_SDOT_X8=1"; do IFS='|' read ub e <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-y; rm -rf $Q; echo "== 8 nodes, batches of $ub, $e"
+    SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_NODRAFT=1 PROD_UB=$ub PROD_CUTS=${RCUTS:-6,12,18,24,30,36,42} PROD_CTX=262144 PROD_USERS=1 PROD_XENV="$e" PROD_MODES=code PROD_DEPTHS=2048,8192,32768,120000,248000 PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh flashnext-8 2>&1 | grep -v "first line of\|Bearer" | grep -v "counted on" | cut -c1-400; done; rm -rf $Q
+  ub=512; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-z; rm -rf $Q
+  SRC=$SRC PROD_TEST=1 PROD_NODRAFT=1 PROD_UB=$ub PROD_CUTS=${RCUTS:-6,12,18,24,30,36,42} PROD_CTX=262144 PROD_USERS=1 PROD_XENV="GGML_SDOT_X8=3 GGML_OP_PROF=48 GGML_OP_PROF_WINDOW=1 GGML_OP_PROF_SKIP=12 GGML_HC_PP_PROF=1" PROD_MODES=code PROD_DEPTHS=100000 PROD_DIR=$Q timeout -s KILL 1500 bash a64fx/serve/node.sh flashnext-8 2>&1 | grep -E "WIN|ready|rror" | cut -c1-200
+  for k in 0 1 2 3 4 5 6 7; do echo "== stage $k"; awk -v k=$k -v u=$ub '$0 ~ "^ *" k ":.*=== GGML_OP_PROF"{n++; b[n]=""} $0 ~ "^ *" k ":"{b[n]=b[n]"\n"$0; if ($0 ~ "tok=" u ",pp") h[n]++} END{for (j = 1; j <= n; j++) if (h[j]) m = j; m = m > 2 ? m - 2 : m; c=split(b[m],L,"\n"); N=(k==2||k==0)?60:14; for(i=1;i<=c && i<=N;i++) if(L[i]!="") print substr(L[i],1,150)}' $Q/server.log; done
+  grep -E '^ *2:' $Q/server.log | grep -A 6 'HC_PP_PROF' | cut -c1-170 | head -n 10; rm -rf $Q ;;
 qoZ)
   # one node, ~4 min: the byte kernels with scales for 128 values (k128.inc) alone: L1, L2, memory, by tokens and distance of the prefetch
   timeout -s KILL 900 $B/bench-k128 1; timeout -s KILL 900 $B/bench-k128 48 ;;
