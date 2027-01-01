@@ -5282,6 +5282,108 @@ static int hc_pfd() {
                               const int p = e ? atoi(e) : 16; return p >= 32 ? 32 : p >= 16 ? 16 : 8; }();
     return v;
 }
+// The same with the work that every thread used to repeat shared by the 12 threads of a CMG: the sums of squares, the input's records, the reduced and quantized low vector (a037: 4 tokens took 80 - 86 us
+// against 21 for one, with 1 us of products; each thread read all streams of all tokens from the other threads' caches). The up tiles are asked for while the threads wait. GGML_HC_NT_SHARE=0: as before.
+// Only the order of the sums of squares differs
+struct hc_nt_bufs { alignas(256) uint8_t xr[4 * (16384 / 32) * 64]; alignas(256) float sq[64][32]; alignas(256) float lov[4][1024]; alignas(256) uint8_t lr[4 * (1024 / 32) * 64]; };
+static hc_nt_bufs * hc_nt_get(int g) { static hc_nt_bufs * b = (hc_nt_bufs *) aligned_alloc(65536, (8 * sizeof(hc_nt_bufs) + 65535) / 65536 * 65536); return b + g; }
+template <int MD, int PFD, int NT>
+static void hc_mix_core_ns(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml_tensor * wn, const ggml_tensor * wd, const ggml_tensor * wu,
+                           int32_t n_lo, float eps, float * const * mix, float * const * inj, int ith, int nth) {
+    using namespace moe_engine;
+    const int64_t E = x->ne[0], hc = x->ne[1], KD = hc * E, nbd = KD / 32;
+    const int gsz = c->gsz, g = ith / gsz, w = ith % gsz; hc_nt_bufs * B = hc_nt_get(g);
+    const float * gw = (const float *) wn->data; const svbool_t p32 = svptrue_b32(); const bool g64 = MD == 2;
+    const float * xf[NT]; for (int t = 0; t < NT; t++) xf[t] = (const float *) ((const char *) x->data + t * x->nb[2]);
+    const bool pr = c->prof && moe_prof_live(); uint64_t t_last = pr ? tick() : 0;
+    // 1. sums of squares: this thread's slice of the elements, for every stream of every token
+    {
+        float * sq = B->sq[w]; const int64_t nc = E / 64, a = nc * w / gsz * 64, b = nc * (w + 1) / gsz * 64;
+        for (int t = 0; t < NT; t++) for (int64_t s = 0; s < hc; s++) {
+            const float * r = xf[t] + s * E; v_f32 a0 = svdup_n_f32(0.0f), a1 = a0, a2 = a0, a3 = a0;
+            for (int64_t i = a; i < b; i += 64) {
+                const v_f32 v0 = svld1_f32(p32, r + i), v1 = svld1_f32(p32, r + i + 16), v2 = svld1_f32(p32, r + i + 32), v3 = svld1_f32(p32, r + i + 48);
+                a0 = svmla_f32_x(p32, a0, v0, v0); a1 = svmla_f32_x(p32, a1, v1, v1); a2 = svmla_f32_x(p32, a2, v2, v2); a3 = svmla_f32_x(p32, a3, v3, v3);
+            }
+            sq[t * hc + s] = svaddv_f32(p32, svadd_f32_x(p32, svadd_f32_x(p32, a0, a1), svadd_f32_x(p32, a2, a3)));
+        }
+        wait(c->cbar[g], gsz);
+    }
+    float inv[NT][8];
+    for (int t = 0; t < NT; t++) for (int64_t s = 0; s < hc; s++) { float ss = 0; for (int k = 0; k < gsz; k++) ss += B->sq[k][t * hc + s]; inv[t][s] = 1.0f / sqrtf(ss / (float) E + eps); }
+    HP(10);
+    // 2. the input's records once per CMG
+    {
+        alignas(256) float xn[1024]; const int64_t np = nbd / 2, W = np * NT, pa = W * w / gsz, pb = W * (w + 1) / gsz;
+        for (int64_t q = pa; q < pb; ) {
+            const int t = (int) (q / np); const int64_t p0 = q % np, n = std::min<int64_t>({ 16, np - p0, pb - q }), b0 = 2 * p0;
+            for (int64_t b = 0; b < 2 * n; b++) { const float sc = inv[t][(b0 + b) * 32 / E];
+                for (int64_t i = 0; i < 32; i += 16) svst1_f32(p32, xn + b * 32 + i, svmul_f32_x(p32, svmul_n_f32_x(p32, svld1_f32(p32, xf[t] + (b0 + b) * 32 + i), sc), svld1_f32(p32, gw + (b0 + b) * 32 + i))); }
+            quant_range(g64, xn - b0 * 32, B->xr + (size_t) t * nbd * 64, b0, b0 + 2 * n); q += n;
+        }
+        wait(c->cbar[g], gsz);
+    }
+    const int64_t ND = (n_lo + hc + 15) / 16, U = ND * nbd;
+    auto ustart = [&](int v_) { const int64_t v = U * v_ / nth; return g64 ? v & ~(int64_t) 1 : v; };
+    const int64_t u0 = ustart(ith), u1 = ustart(ith + 1);
+    {
+        const wmat md = mat(wd, 0); int k = 0;
+        for (int64_t u = u0; u < u1;) {
+            const int64_t tl = u / nbd, bs = u % nbd, be = std::min<int64_t>(nbd, bs + (u1 - u));
+            v_f32 r[NT]; kern_kt<PFD, MD, NT>(md.wq, md.ws, (int) tl, B->xr, (int) nbd, (int) bs, (int) be, r);
+            if (bs == 0 && be == nbd) { for (int t = 0; t < NT; t++) svst1_f32(p32, c->hfullt[t][tl], r[t]); }
+            else { GGML_ASSERT(k < 3); for (int t = 0; t < NT; t++) svst1_f32(p32, c->hpt[ith].v[t][k], r[t]); c->hpt[ith].t[k] = (int) tl; k++; }
+            u += be - bs;
+        }
+        for (; k < 3; k++) c->hpt[ith].t[k] = -1;
+    }
+    HP(11);
+    const int nbu = n_lo / 32; const int64_t NG = E / 16, ga = NG * ith / nth, gb = NG * (ith + 1) / nth, TS = E / 16; const wmat mu = mat(wu, 0);
+    {   // this thread's up tiles: one run of neighbours in each stream
+        const size_t WB = MD == 1 ? 512 : 256;
+        for (int64_t s = 0; s < hc; s++) { const char * a = (const char *) (mu.wq + (size_t) (s * TS + ga) * nbu * WB); for (size_t o = 0; o < (size_t) (gb - ga) * nbu * WB; o += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(a + o));
+            const char * z = (const char *) (mu.ws + (size_t) (s * TS + ga) * nbu * 16); for (size_t o = 0; o < (size_t) (gb - ga) * nbu * 32; o += 256) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(z + o)); }
+    }
+    wait_all(c, ith);
+    HP(12);
+    // 3. the low vector reduced, activated and quantized once per CMG
+    {
+        const int64_t W = ND * NT, a_ = W * w / gsz, b_ = W * (w + 1) / gsz;
+        for (int64_t q = a_; q < b_; q++) {
+            const int t = (int) (q % NT); const int64_t tl = q / NT; v_f32 acc = svdup_n_f32(0.0f);
+            int w0 = (int) std::min<int64_t>(nth - 1, (tl * nbd) * nth / U); while (w0 > 0 && ustart(w0) > tl * nbd) w0--;
+            for (int v = w0; v < nth; v++) {
+                const int64_t a = ustart(v), b = ustart(v + 1);
+                if (a >= (tl + 1) * nbd) break;
+                if (b <= tl * nbd) continue;
+                if (a <= tl * nbd && b >= (tl + 1) * nbd) { acc = svld1_f32(p32, c->hfullt[t][tl]); break; }
+                for (int k = 0; k < 3; k++) if (c->hpt[v].t[k] == (int) tl) acc = svadd_f32_x(p32, acc, svld1_f32(p32, c->hpt[v].v[t][k]));
+            }
+            if (tl * 16 + 16 <= n_lo) svst1_f32(p32, B->lov[t] + tl * 16, ggml_v_silu(p32, svmul_n_f32_x(p32, acc, 1.0f / (float) hc)));
+            else {
+                alignas(64) float v[16]; svst1_f32(p32, v, acc);
+                for (int r = 0; r < 16; r++) { const int64_t row = tl * 16 + r;
+                    if (row < n_lo) { const float z = v[r] / (float) hc; B->lov[t][row] = z / (1.0f + expf(-z)); }
+                    else if (row < n_lo + hc && g == 0) inj[t][row - n_lo] = v[r]; }
+            }
+        }
+        wait(c->cbar[g], gsz);
+        const int64_t np = nbu / 2, P = np * NT, pa = P * w / gsz, pb = P * (w + 1) / gsz;
+        for (int64_t q = pa; q < pb; q++) { const int t = (int) (q / np); const int b0 = (int) (2 * (q % np)); quant_range(g64, B->lov[t], B->lr + (size_t) t * nbu * 64, b0, b0 + 2); }
+        wait(c->cbar[g], gsz);
+    }
+    HP(13);
+    // 4. up, sigmoid, mean of the gated streams
+    {
+        const float ih = 1.0f / (float) hc; alignas(256) float acc[64][NT][16]; GGML_ASSERT(gb - ga <= 64); memset(acc, 0, sizeof(float) * 16 * NT * (size_t) (gb - ga));
+        for (int64_t s = 0; s < hc; s++) for (int64_t j = ga; j < gb; j++) {
+            v_f32 y[NT]; kern_kt<PFD, MD, NT>(mu.wq, mu.ws, (int) (s * TS + j), B->lr, nbu, 0, nbu, y); const int64_t i = s * E + j * 16;
+            for (int t = 0; t < NT; t++) { const v_f32 xnv = svmul_f32_x(p32, svmul_n_f32_x(p32, svld1_f32(p32, xf[t] + i), inv[t][s]), svld1_f32(p32, gw + i)); float * a = acc[j - ga][t]; svst1_f32(p32, a, svmla_f32_x(p32, svld1_f32(p32, a), xnv, ggml_v_sigmoid(p32, y[t]))); }
+        }
+        for (int64_t j = ga; j < gb; j++) for (int t = 0; t < NT; t++) svst1_f32(p32, mix[t] + j * 16, svmul_n_f32_x(p32, svld1_f32(p32, acc[j - ga][t]), ih));
+    }
+    HP(14);
+}
 // hc_mix_core for NT = 2..4 tokens (verify passes): one pass over the down/inject and up weights for all tokens (kern_kt), one sync
 // instead of NT. Per token the same arithmetic as hc_mix_core (kern_kt = kern_k per token): bit-identical. x: [E, hc, NT] (tokens
 // x->nb[2] apart); mix[t]: E gated stream means, inj[t]: hc raw inject logits (thread 0). No end sync.
@@ -5399,6 +5501,11 @@ template <int MD, int NT>
 static void hc_mix_any_nt(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml_tensor * wn, const ggml_tensor * wd, const ggml_tensor * wu,
                           int32_t n_lo, float eps, float * const * mix, float * const * inj, int ith, int nth) {
     const int p = hc_pfd();
+    static const bool share = !(getenv("GGML_HC_NT_SHARE") && atoi(getenv("GGML_HC_NT_SHARE")) == 0);
+    if (share && c->G * c->gsz == nth && c->G <= 8 && c->gsz <= 64 && x->ne[0] * x->ne[1] <= 16384 && x->ne[0] * x->ne[1] % 64 == 0 && x->ne[0] % 64 == 0 && x->ne[1] * NT <= 32 && n_lo <= 1024 && n_lo % 64 == 0 && x->ne[0] / 16 / nth < 63) {
+        if (p == 32) hc_mix_core_ns<MD, 32, NT>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); else if (p == 16) hc_mix_core_ns<MD, 16, NT>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); else hc_mix_core_ns<MD, 8, NT>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth);
+        return;
+    }
     if (p == 32)      hc_mix_core_nt<MD, 32, NT>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth);
     else if (p == 16) hc_mix_core_nt<MD, 16, NT>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth);
     else              hc_mix_core_nt<MD, 8, NT>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth);
@@ -5907,7 +6014,7 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         else                 hc_mix_any<0>(c, &xt, ex->hc_norm, wd, wu, (int32_t) (wd->ne[1] - hcn), eps, B->fmix[t], ith, nth);
         wait_all(c, ith);
     }
-    FP(10);
+    if (pr) t_last = tick();   // its phases are counted inside
     // 2. tokens quantized once per CMG (records nb * 64 B apart) + float copies for the router
     uint8_t * xr = B->xq[g][0];
     {

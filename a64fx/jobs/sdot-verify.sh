@@ -2922,6 +2922,11 @@ prZ|qoA)
   for v in "${V[@]}"; do IFS='|' read l nd dr e cx us d <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-z; rm -rf $Q; echo "== $P, $l, window $cx"
     SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_CUTS=$C PROD_CTX=$cx PROD_USERS=$us PROD_DRAFTER=$dr PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_MODES=code,prose PROD_DEPTHS=$d PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh $P 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900
     grep -hE "DRAFTER|FFN half|separate nodes|factors of gate|rror|unsupported|unknown" $Q/server.log | sort -u | head -n 14 | cut -c1-260; done; rm -rf $Q ;;
+qoM)
+  # One node: how fast scattered pieces of weights can be read at all; the one-node steps of a quarter of the layers with experts from memory and from the cache, with the early requests and the shared mix on and off    ~12 min
+  export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores GGML_SDOT_Q4=1 GGML_SDOT_NUMA_MOVE=1
+  timeout -s KILL 600 $B/bench-scatter 2>&1 | cut -c1-260
+  for e in X=1 GGML_FFN_HALF_PF=0 GGML_HC_NT_SHARE=0 "TTP_SAME=1 X=1" GGML_MOE_PROF=1 "GGML_MOE_PROF=1 TTP_SAME=1"; do echo "== $e"; env $e GGML_MOE_PROF_SKIP=0 TTP_BENCH=400 timeout -s KILL 900 $B/test-tp 4 2>&1 | cut -c1-150; done ;;
 qoJ)
   # One node: attention with 6, 3 and 12 query heads on a key head (shares of Flash-Next's heads), with and without the lanes of 16; the time of the one-node steps of a quarter of the layers for 1 - 8 tokens    ~15 min
   export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores GGML_SDOT_Q4=1 GGML_SDOT_NUMA_MOVE=1

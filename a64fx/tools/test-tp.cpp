@@ -24,9 +24,10 @@ static uint64_t * shared;   // [step][rank]: a hash of the output
 static int E = 2, me = 0, steps = 0, bad = 0, reps = 0;
 extern "C" void ggml_sdot_engine_prof(int nth, int on);
 // TTP_BENCH=n: the time of one node's share alone, without the exchange, with 48 threads and weights from memory
+static const bool same = getenv("TTP_SAME") != nullptr;   // the same input every time: the experts stay in the cache as far as they fit
 static void bench(ggml_backend_t be, ggml_context * c, ggml_tensor * op, ggml_tensor * x, const char * what, int nth) {
     std::vector<std::vector<float>> xs(16, std::vector<float>((size_t) ggml_nelements(x))); for (auto & v : xs) for (auto & f : v) f = frand(1); ggml_cgraph * g = ggml_new_graph(c); ggml_build_forward_expand(g, op); int64_t us = 0;
-    for (int i = -50; i < reps; i++) { memcpy(x->data, xs[i & 15].data(), ggml_nbytes(x)); if (i == 0) ggml_sdot_engine_prof(nth, 1); const int64_t t = ggml_time_us(); ggml_backend_graph_compute(be, g); if (i >= 0) us += ggml_time_us() - t; }
+    for (int i = -50; i < reps; i++) { memcpy(x->data, xs[same ? 0 : i & 15].data(), ggml_nbytes(x)); if (i == 0) ggml_sdot_engine_prof(nth, 1); const int64_t t = ggml_time_us(); ggml_backend_graph_compute(be, g); if (i >= 0) us += ggml_time_us() - t; }
     printf("== %s, %d threads: %.1f us\n", what, nth, (double) us / reps); fflush(stdout); ggml_sdot_engine_prof(nth, 0); fflush(stdout);
 }
 struct W { ggml_tensor * all, * own; std::vector<uint8_t> qa, qo; };
@@ -90,7 +91,7 @@ static void ffn(int64_t n, int64_t hc, int64_t lo, int64_t NE, int used, int64_t
 }
 int main(int argc, char ** argv) {
     E = argc > 1 ? atoi(argv[1]) : 2; if (E < 2 || E > 16) return 1; const bool small = argc > 2; reps = getenv("TTP_BENCH") ? atoi(getenv("TTP_BENCH")) : 0;
-    if (reps) { ggml_time_init(); mixer(2560, 4, 320, 16, 48, GGML_TYPE_BF16, GGML_TYPE_BF16, 48); ffn(2560, 4, 320, 128, 10, 640, 640, GGML_TYPE_NVFP4, GGML_TYPE_BF16, GGML_TYPE_BF16, 48); return 0; }
+    if (reps) { ggml_time_init(); mixer(2560, 4, 320, 16, 48, GGML_TYPE_BF16, GGML_TYPE_BF16, 48); ffn(2560, 4, 320, 128, 10, 768, 640, GGML_TYPE_NVFP4, GGML_TYPE_BF16, GGML_TYPE_BF16, 48); return 0; }
     shared = (uint64_t *) mmap(nullptr, 1 << 20, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     std::string h = "a"; for (int i = 1; i < E; i++) h += ",a"; const std::string f = "/tmp/test-tp-" + std::to_string(getpid()); setenv("GGML_XG_HOSTS", h.c_str(), 1); setenv("GGML_XG_SHM", f.c_str(), 1);
     for (me = E - 1; me > 0; me--) if (fork() == 0) break;
