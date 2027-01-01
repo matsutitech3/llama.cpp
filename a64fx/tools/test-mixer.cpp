@@ -365,6 +365,22 @@ static int run_rp(int64_t E, int64_t hc, int64_t n_lo, int64_t Hk, int64_t Hv, i
             worst = std::max(worst, std::max(eo, std::max(ew, es)));
             kept = keep; pend = xs_[si];
         }
+        // several users at once (NQ sequences of L tokens, different numbers of tokens to replay) against one after the other
+        const std::vector<std::pair<int, int>> mq = { {2, 1}, {3, 1}, {4, 2}, {8, 1}, {2, 4}, {6, 3}, {12, 1} };
+        for (const auto & ql : mq) { const int NQ = ql.first, L = ql.second; const int64_t row = n_qkv * (ncv + n_pend), sr = S * S * Hv; ggml_init_params iq = { (size_t) 512 << 20, nullptr, false }; ggml_context * d = ggml_init(iq);
+            auto mk = [&](int nq, int hd, ggml_sdot_mixer_rp_extra * ee, ggml_tensor ** o) {   // o: x, hist, state, rep_n, pk, pv, pg, node
+                o[0] = ggml_new_tensor_3d(d, GGML_TYPE_F32, E, hc, nq * L); o[1] = ggml_new_tensor_2d(d, GGML_TYPE_F32, row, nq); o[2] = ggml_new_tensor_2d(d, GGML_TYPE_F32, sr, nq); o[3] = ggml_new_tensor_1d(d, GGML_TYPE_I32, nq);
+                o[4] = ggml_new_tensor_2d(d, GGML_TYPE_F32, S * Hk * n_pend, hd + nq); o[5] = ggml_new_tensor_2d(d, GGML_TYPE_F32, S * Hv * n_pend, hd + nq); o[6] = ggml_new_tensor_2d(d, GGML_TYPE_F32, Hv * 2 * n_pend, hd + nq); *ee = { wn, dt, A, cwt, nw, o[4], o[5], o[6], 0 };
+                ggml_tensor * a9[9] = { o[0], wd, wu, wq, wba, wo, o[1], o[2], o[3] }; ggml_tensor * n = o[7] = ggml_custom_4d(d, GGML_TYPE_F32, E, hc, nq * L, 1, a9, 9, nullptr, GGML_N_TASKS_MAX, (void *) GGML_SDOT_MIXER_RP_OP_ID);
+                memcpy(n->op_params + GGML_INTERNAL_OP_PARAMS, mn->op_params + GGML_INTERNAL_OP_PARAMS, 4 * sizeof(int32_t)); const uintptr_t ep = (uintptr_t) ee; memcpy(&n->op_params[GGML_INTERNAL_OP_PARAMS + 4], &ep, sizeof(ep));
+                n->op_params[GGML_INTERNAL_OP_PARAMS + 6] = (int32_t) n_pend; n->op_params[GGML_INTERNAL_OP_PARAMS + 7] = hd; return ggml_backend_dev_supports_op(cpu, n); };
+            static ggml_sdot_mixer_rp_extra eq, e1; ggml_tensor * q[8], * u[8]; if (!mk(NQ, 1, &eq, q) || !mk(1, 0, &e1, u)) { printf("mixer_rp %d sequences of %d: supports_op NO\nFAILED\n", NQ, L); return 1; }
+            for (int k = 0; k < 7; k++) if (k != 3) for (int64_t i = 0; i < ggml_nelements(q[k]); i++) ((float *) q[k]->data)[i] = k == 2 ? frand(0.05f) : k == 6 ? -std::fabs(frand(0.3f)) : frand(0.2f); for (int i = 0; i < NQ; i++) ((int32_t *) q[3]->data)[i] = (i * 3 + 1) % (n_pend + 1);
+            std::vector<std::vector<float>> want(7); auto part = [&](int k, int i) { return (float *) q[k]->data + (size_t) (k >= 4 ? i + 1 : i) * (ggml_nelements(q[k]) / (k >= 4 ? NQ + 1 : NQ)); }; ggml_cgraph * gq_ = ggml_new_graph(d), * gu = ggml_new_graph(d); ggml_build_forward_expand(gq_, q[7]); ggml_build_forward_expand(gu, u[7]);
+            for (int i = 0; i < NQ; i++) { for (int k = 0; k < 7; k++) if (k != 3) memcpy(u[k]->data, part(k, i), ggml_nbytes(u[k])); ((int32_t *) u[3]->data)[0] = ((int32_t *) q[3]->data)[i]; ggml_backend_graph_compute(be, gu);
+                for (int k : { 1, 2, 4, 5, 6 }) want[k].insert(want[k].end(), (float *) u[k]->data, (float *) u[k]->data + ggml_nelements(u[k])); want[0].insert(want[0].end(), (float *) u[7]->data, (float *) u[7]->data + ggml_nelements(u[7])); }
+            ggml_backend_graph_compute(be, gq_); double e = rel_rms((float *) q[7]->data, want[0].data(), want[0].size()); for (int k : { 1, 2, 4, 5, 6 }) e = std::max(e, rel_rms(part(k, 0), want[k].data(), want[k].size()));
+            printf("  %d sequences of %d tokens at once against one by one: %.2e %s\n", NQ, L, e, e < 2e-3 ? "OK" : "FAIL"); bad += !(e < 2e-3);   // (0 with GGML_HC_NT_SHARE=0; else the sums of squares are added in another order, and now and then an 8-bit value rounds the other way) ggml_free(d); }
         const bool ok = worst < 2e-4;
         printf("mixer_rp E=%lld hc=%lld Hk=%lld Hv=%lld beta/alpha %s nth=%d: worst %.2e %s\n", (long long) E, (long long) hc, (long long) Hk, (long long) Hv,
                ba_q ? "q4_g64" : "F32", nth, worst, ok ? "OK" : "FAIL");

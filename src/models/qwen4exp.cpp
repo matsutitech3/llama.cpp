@@ -2082,14 +2082,14 @@ ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half(llm_graph_input_rs *
         return nullptr;
     };
     if (!on || il < 0) return nullptr;
-    // rollback by replay (MTP / speculative verification): the replay node, 1..LLAMA_MIXER_RP_T (default 8) tokens of one sequence
-    static const int64_t rp_max = getenv("LLAMA_MIXER_RP_T") ? std::max(0, atoi(getenv("LLAMA_MIXER_RP_T"))) : 8;
+    // rollback by replay (MTP / speculative verification): the replay node, up to LLAMA_MIXER_RP_T (default 16) tokens, of one or several sequences with the same number (at most 8) each
+    static const int64_t rp_max = getenv("LLAMA_MIXER_RP_T") ? std::max(0, atoi(getenv("LLAMA_MIXER_RP_T"))) : 16;
     const bool rp = cparams.rs_replay;
     // one token of each of up to LLAMA_MIXER_MS (default 16, 1: a single sequence only) sequences
     static const int64_t ms_max = getenv("LLAMA_MIXER_MS") ? std::max(1, std::min(64, atoi(getenv("LLAMA_MIXER_MS")))) : 16;
     const int64_t T = (int64_t) ubatch.n_tokens;
-    if (T < 1 || T > (rp ? std::min<int64_t>(rp_max, 8) : ms_max)) return nullptr;   // decode (and verify passes) only
-    if (res_hc->ne[2] != T || (int64_t) ubatch.n_seqs != (rp ? 1 : T) || (int64_t) ubatch.n_seq_tokens != (rp ? T : 1)) return nullptr;
+    if (T < 1 || T > (rp ? std::min<int64_t>(rp_max, 64) : ms_max) || (rp && ubatch.n_seq_tokens > 8)) return nullptr;   // decode (and verify passes) only
+    if (res_hc->ne[2] != T || (rp ? (int64_t) ubatch.n_seqs * ubatch.n_seq_tokens != T : (int64_t) ubatch.n_seqs != T || ubatch.n_seq_tokens != 1)) return nullptr;
     if (il == n_layer - 1 && crop_before_nextn(inp_out_ids) && !qwen4exp_crop_late(n_tokens)) return no("output rows cropped in this layer");
     if (!cparams.hc_engine || !cparams.fused_dsv4_hc_post_x || !cparams.fused_dsv4_hc_pre) return no("an engine or fusion is off");
     if (inp->mctx->get_rs_snapshots()) return no("state snapshots");
@@ -2171,13 +2171,14 @@ ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half_rp(llm_graph_input_r
         return nullptr;
     }
     const uint32_t head = inp->mctx->get_head();
-    ggml_tensor * cst = build_rs(inp, conv_states_all, conv_states_all->ne[0], 1);
-    ggml_tensor * sst = build_rs(inp, ssm_states_all, hparams.n_embd_s(), 1);
+    const int32_t nq = (int32_t) ubatch.n_seqs;
+    ggml_tensor * cst = build_rs(inp, conv_states_all, conv_states_all->ne[0], nq);
+    ggml_tensor * sst = build_rs(inp, ssm_states_all, hparams.n_embd_s(), nq);
     // the pending caches are read and written through the extra (ggml_custom takes 9 sources): their gathers (cell moves, zeroing)
     // are expanded here, before the node
-    ggml_build_forward_expand(gf, build_rs(inp, spk, spk->ne[0], 1));
-    ggml_build_forward_expand(gf, build_rs(inp, spv, spv->ne[0], 1));
-    ggml_build_forward_expand(gf, build_rs(inp, spgb, spgb->ne[0], 1));
+    ggml_build_forward_expand(gf, build_rs(inp, spk, spk->ne[0], nq));
+    ggml_build_forward_expand(gf, build_rs(inp, spv, spv->ne[0], nq));
+    ggml_build_forward_expand(gf, build_rs(inp, spgb, spgb->ne[0], nq));
     if (shadow) { cst = ggml_dup(ctx0, cst); sst = ggml_dup(ctx0, sst); }   // LLAMA_MIXER_HALF=2: copies, the pending inputs untouched
 
     static std::mutex mx; static std::deque<qwen4exp_mixer_rp_extra> pool;
@@ -2225,9 +2226,9 @@ ggml_tensor * llama_model_qwen4exp::graph::build_ffn_half(ggml_tensor * res_hc, 
         return nullptr;
     };
     if (!on || il < 0) return nullptr;
-    // decode, and verify passes of up to LLAMA_FFN_HALF_T tokens (default 8)
-    static const int64_t max_t = getenv("LLAMA_FFN_HALF_T") ? std::max(1, atoi(getenv("LLAMA_FFN_HALF_T"))) : 8;
-    if (res_hc->ne[2] < 1 || res_hc->ne[2] > std::min<int64_t>(max_t, 8)) return nullptr;
+    // decode, and verify passes or several users, up to LLAMA_FFN_HALF_T tokens (default 16)
+    static const int64_t max_t = getenv("LLAMA_FFN_HALF_T") ? std::max(1, atoi(getenv("LLAMA_FFN_HALF_T"))) : 16;
+    if (res_hc->ne[2] < 1 || res_hc->ne[2] > std::min<int64_t>(max_t, 64)) return nullptr;
     if (!cparams.moe_engine || !cparams.hc_engine || !cparams.fused_dsv4_hc_post_x || !cparams.fused_dsv4_hc_pre) return no("an engine or fusion is off");
     if (res_hc->type != GGML_TYPE_F32 || !ggml_is_contiguous(res_hc) || res_hc->ne[1] != hc) return no("streams not contiguous F32");
     if (cparams.moe_random_routing || moe_cache != nullptr || (loras && !loras->empty())) return no("random routing, MoE cache or LoRA");
