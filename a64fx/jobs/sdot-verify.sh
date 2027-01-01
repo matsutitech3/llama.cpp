@@ -2893,16 +2893,19 @@ prU)
     case $l in trace) for r in 0 1 2 3; do grep "^$r:" $Q/server.log | grep -iE "trace|a pass|faults" | awk 'NR % 6 == 0' | tail -n 12 | cut -c1-260; done ;;
       *) for r in 0 1 2 3; do grep "^$r:" $Q/server.log | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{k = n > 1 ? n - 1 : n; c=split(b[k],L,"\n"); for(j=1;j<=c && j<=42;j++) if(L[j]!="") print substr(L[j],1,210)}'; done ;; esac
   done; rm -rf $Q ;;
-qoB|qoC)
+qoB|qoC|qoD)
   # Qwen3.8-Flash-Next (NVFP4) with every layer split over the nodes (tensor parallelism: each node has a share of the heads and of every expert's hidden units, two sums a layer). qoB: 4 nodes, first the
   # one-node steps against the same step in one process, then no drafts (with and without those steps), a full window, MTP, DFlash-2   ~70 min; qoC: 8 nodes, no drafts and MTP with a full window   ~35 min
   FN=$HOME/models/qwen38-fn; DD=$(ls $FN/*DFlash2*.gguf 2>/dev/null | head -n 1); XP="LLAMA_MOE_ENGINE_DEBUG=1 GGML_XG_PROF=1"
   if [ $PART = qoB ]; then P=flashnext-tp4; for k in 2 4; do env OMP_PROC_BIND=false OMP_WAIT_POLICY=passive GGML_SDOT_Q4=1 GGML_SDOT_YIELD=1 timeout -s KILL 600 $B/test-tp $k > /tmp/ttp-$$ 2>&1; echo "== test-tp, $k processes: exit $?, $(grep -c 'OK$' /tmp/ttp-$$) OK"; grep -v "OK$" /tmp/ttp-$$ | sort | uniq -c | head -n 6; tail -n 2 /tmp/ttp-$$; done; rm -f /tmp/ttp-$$
     V=("no drafts|1|||65536|4|2048,8192,32768" "no drafts, separate steps|1||LLAMA_FFN_HALF=0 LLAMA_MIXER_HALF=0|65536|1|2048" "no drafts, operations of a token|1||GGML_OP_PROF=128 GGML_OP_PROF_SKIP=8|16384|1|512" "no drafts, full window|1|||249088|4|2048,32768,120000,240000" "MTP||||249088|4|2048,8192,32768,120000,240000" "DFlash-2||$DD|PROD_SPEC=draft-dflash2 PROD_NMAX=7|249088|4|2048,8192,32768,120000,240000")
   else P=flashnext-tp8; V=("no drafts|1|||249088|4|2048,8192,32768,120000,240000" "MTP||||249088|4|2048,8192,32768,120000,240000" "DFlash-2||$DD|PROD_SPEC=draft-dflash2 PROD_NMAX=7|249088|4|2048,32768,120000"); fi
+  # qoD: 4 nodes with the experts' memory balanced: where the time of a token goes, behind 2k and behind 120k, then windows of 131k and 249k with and without drafts   ~70 min
+  [ $PART = qoD ] && { P=flashnext-tp4; V=("no drafts, operations of a token|1||GGML_OP_PROF=128 GGML_OP_PROF_SKIP=8 LLAMA_DECODE_PROF=2 LLAMA_SERVER_PROF=1|131072|1|2048" "no drafts, operations of a token behind 120k|1||GGML_OP_PROF=128 GGML_OP_PROF_SKIP=8 LLAMA_DECODE_PROF=2 LLAMA_SERVER_PROF=1|131072|1|120000"
+    "no drafts|1|||131072|4|2048,32768,120000" "DFlash-2||$DD|PROD_SPEC=draft-dflash2 PROD_NMAX=7|131072|4|2048,8192,32768,120000" "MTP||||65536|2|2048,32768" "no drafts, full window|1|||249088|2|2048,120000,240000" "DFlash-2, full window||$DD|PROD_SPEC=draft-dflash2 PROD_NMAX=7|249088|2|2048,120000,240000"); }
   for v in "${V[@]}"; do IFS='|' read l nd dr e cx us d <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-t; rm -rf $Q; echo "== $P, $l, window $cx"; unset PROD_SPEC PROD_NMAX; for x in $e; do case $x in PROD_*) export "$x"; e=${e/$x/} ;; esac; done
     SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_CTX=$cx PROD_USERS=$us PROD_DRAFTER=$dr PROD_XENV="$e $XP" PROD_NODRAFT=$nd PROD_MODES=code,prose PROD_DEPTHS=$d PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh $P 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900
-    grep -hE "tensor parallelism|FFN half|mixer half|separate nodes|factors of gate|xgroup|XG_|draft acceptance|rror|unsupported|unknown|ASSERT" $Q/server.log | sort -u | head -n 26 | cut -c1-260
+    grep -hE "tensor parallelism|FFN half|mixer half|separate nodes|factors of gate|xgroup|XG_SUM|draft acceptance|DECODE_PROF|rror|unsupported|unknown|ASSERT" $Q/server.log | sort -u | head -n 26 | cut -c1-260
     awk '/^ *0:.*=== GGML_OP_PROF/{n++; b[n]=""} /^ *0:/{b[n]=b[n]"\n"$0} END{k = n > 1 ? n - 1 : n; if (k) {c=split(b[k],L,"\n"); for(j=1;j<=c && j<=34;j++) if(L[j]!="") print substr(L[j],1,200)}}' $Q/server.log; done; rm -rf $Q ;;
 prZ|qoA)
   # Qwen3.8-Flash-Next (NVFP4) with the experts in the one-node step, and DFlash-2 for a single user. prZ: 4 nodes (is the step used, no drafts, MTP, DFlash-2)   ~45 min; qoA: 8 nodes, DFlash-2 with two full
@@ -2919,9 +2922,9 @@ prY)
   I=$HOME/models/agnes31/Agnes-3.1-Flash-Q4_K_M.gguf; N=/tmp/$USER/agnes/Agnes-3.1-Flash-Q4_G64-HQ8-loop.gguf; rm -f /tmp/$USER/agnes/Agnes-3.1-Flash-Q4_G64-HQ8.gguf; mkdir -p ${N%/*}; for k in $(seq 40); do [ -s $I ] && break; sleep 60; done; [ -s $I ] || { echo "the file is not there"; exit 0; }
   if [ ! -s $N ]; then clang++ -O2 -mcpu=a64fx -std=c++17 -fopenmp -Iggml/include a64fx/tools/gguf-mix.cpp $(for k in 1 2; do echo $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a; done) -ldl -lm $([ -e /usr/lib64/libibverbs.so ] && echo -libverbs) -o /tmp/mix-$$ || exit 1
     t0=$SECONDS; OMP_NUM_THREADS=48 /tmp/mix-$$ $I $N.part -loop 16 4 3 -to q4_g64 '_exps|_shexp' | tail -n 2 && mv $N.part $N; rm -f /tmp/mix-$$; echo "   converted in $((SECONDS - t0)) s"; fi; ls -la $N | awk '{print "   " $5}'
-  for v in "249088 tokens|249088|PIPE_X=1|2048,8192,32768,120000,240000" "131072 tokens, if the other did not start|131072|PIPE_X=1|2048,8192,32768,120000" "operations of a token|32768|GGML_OP_PROF=128 GGML_OP_PROF_SKIP=8 LLAMA_MOE_ENGINE_DEBUG=1|512"; do IFS='|' read l c e d <<< "$v"; [ $c = 131072 ] && [ -n "${big:-}" ] && continue; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-y; rm -rf $Q; echo "== $l"
-    SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_MODEL=$N PROD_CTX=$c PROD_XENV="$e" PROD_MODES=code,prose PROD_DEPTHS=$d PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh qwen4-1-solo 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900
-    [ $c = 249088 ] && [ -s $Q/server.log ] && grep -q "listening\|all slots are idle" $Q/server.log && big=1
+  for v in "163840 tokens|163840|PIPE_X=1|2048,8192,32768,120000" "131072 tokens|131072|PIPE_X=1|2048,8192,32768,120000" "operations of a token|32768|GGML_OP_PROF=128 GGML_OP_PROF_SKIP=8 LLAMA_MOE_ENGINE_DEBUG=1|512"; do IFS='|' read l c e d <<< "$v"; [ $c -gt 32768 ] && [ -n "${big:-}" ] && continue; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-y; rm -rf $Q; echo "== $l"
+    SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_MODEL=$N PROD_CTX=$c PROD_XENV="$e" PROD_MODES=code,prose PROD_DEPTHS=$d PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh qwen4-1-solo 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900 | tee /tmp/pry-$$; sleep 20; mkdir -p $Q
+    [ $c -gt 32768 ] && awk -v s=1 '/WIN .*120000:/{ if ($(NF - 1) > 20) s = 0 } END{exit s}' /tmp/pry-$$ && big=1   # the window fits: no swapping
     grep -E "n_layer |times with one|file type|model size|engine|FFN half|separate nodes|one SDOT|rror" $Q/server.log | cut -c1-200 | sort -u | head -n 24
     awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{k = n > 1 ? n - 1 : n; if (k) {c=split(b[k],L,"\n"); for(j=1;j<=c && j<=30;j++) if(L[j]!="") print substr(L[j],1,200)}}' $Q/server.log; done; rm -rf $Q ;;
 prX)

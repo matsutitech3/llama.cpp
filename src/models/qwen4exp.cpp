@@ -50,6 +50,14 @@ static void qwen4exp_require_arr_len(llama_model_loader & ml, llm_kv kid, uint32
 // shared expert; ssm_out, attn_output and ffn_down then give partial sums, which ggml_xg_sum (prompts) or the one-node steps (decode) add up over the nodes. Hyper-connections, router, indexer
 // and the output head are whole on every node, so all nodes hold the same streams, bit for bit. The loader reads only the share (llama_model_loader::cuts)
 static int64_t tp_unit(int64_t h, int64_t E, int64_t k) { const int64_t u = h % 64 == 0 && h / 64 >= E ? 64 : h % 32 == 0 && h / 32 >= E ? 32 : 1, b = h / u; return (b / E * k + std::min<int64_t>(k, b % E)) * u; }
+// the experts of a layer: where the units do not divide, the larger shares go round over the nodes 1 .. E - 1 from layer to layer, so that the nodes need about the same memory; node 0, which also holds
+// the drafter, always has a small one (p125: 0.7 GB left on two nodes and 6.6 GB on the others with a fixed order)
+static std::pair<int64_t, int64_t> tp_exps(int64_t F, int64_t E, int64_t r, int64_t il) {
+    const int64_t u = F % 64 == 0 && F / 64 >= E ? 64 : F % 32 == 0 && F / 32 >= E ? 32 : 1, b = F / u, x = b % E; int64_t at = 0;
+    const auto n = [&](int64_t k) { int64_t c = b / E; if (k > 0) for (int64_t j = 0; j < x; j++) c += 1 + (il * x + j) % (E - 1) == k; return c; };   // x <= E - 1: no node twice
+    for (int64_t k = 0; k < r; k++) at += n(k);
+    return { at * u, (at + n(r)) * u };
+}
 
 void llama_model_qwen4exp::load_arch_hparams(llama_model_loader & ml) {
     ml.get_key_or_arr(LLM_KV_EXPERT_FEED_FORWARD_LENGTH, hparams.n_ff_exp_arr, hparams.n_layer_all, false);
@@ -219,7 +227,7 @@ void llama_model_qwen4exp::load_arch_hparams(llama_model_loader & ml) {
             uint32_t & H = hparams.n_head_arr[il], & K = hparams.n_head_kv_arr[il];
             if (H % E || (K % E && E % K)) throw std::runtime_error("LLAMA_TP: the attention heads do not divide");
             H /= E; K = K >= E ? K / E : 1;
-            uint32_t & F = hparams.n_ff_exp_arr[il]; F = (uint32_t) (tp_unit(F, E, r + 1) - tp_unit(F, E, r));
+            uint32_t & F = hparams.n_ff_exp_arr[il]; const auto x = tp_exps(F, E, r, il); F = (uint32_t) (x.second - x.first);
         }
         hparams.n_ff_shexp = (uint32_t) (tp_unit(hparams.n_ff_shexp, E, r + 1) - tp_unit(hparams.n_ff_shexp, E, r));
         gguf_kv["general.tp_size"] = std::to_string(E); gguf_kv["general.tp_rank"] = std::to_string(r);
@@ -343,7 +351,7 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
                 one(nm(LLM_TENSOR_ATTN_OUT), { { 0, n_embd } }, { { r * h * D, (r + 1) * h * D } });
                 if (ml.get_weight(nm(LLM_TENSOR_ATTN_Q, "bias").c_str())) { one(nm(LLM_TENSOR_ATTN_Q, "bias"), { { 0, 1 } }, q); one(nm(LLM_TENSOR_ATTN_K, "bias"), { { 0, 1 } }, kv); one(nm(LLM_TENSOR_ATTN_V, "bias"), { { 0, 1 } }, kv); }
             }
-            const int64_t F = at("expert_feed_forward_length"), Fs = at("expert_shared_feed_forward_length"), u0 = tp_unit(F, E, r), u1 = tp_unit(F, E, r + 1), s0 = tp_unit(Fs, E, r), s1 = tp_unit(Fs, E, r + 1);
+            const int64_t F = at("expert_feed_forward_length"), Fs = at("expert_shared_feed_forward_length"), u0 = tp_exps(F, E, r, il).first, u1 = tp_exps(F, E, r, il).second, s0 = tp_unit(Fs, E, r), s1 = tp_unit(Fs, E, r + 1);
             if (ml.get_weight(nm(LLM_TENSOR_FFN_GATE_UP_EXPS).c_str())) one(nm(LLM_TENSOR_FFN_GATE_UP_EXPS), { { u0, u1 }, { F + u0, F + u1 } }, { { 0, n_embd } });
             else for (llm_tensor t : { LLM_TENSOR_FFN_GATE_EXPS, LLM_TENSOR_FFN_UP_EXPS }) one(nm(t), { { u0, u1 } }, { { 0, n_embd } });
             one(nm(LLM_TENSOR_FFN_DOWN_EXPS), { { 0, n_embd } }, { { u0, u1 } });
