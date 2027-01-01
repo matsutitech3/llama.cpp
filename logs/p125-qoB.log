@@ -1,0 +1,212 @@
+== node fx25.cloud.r-ccs.riken.jp part qoB commit 659a1cff9 qwen4exp: tensor parallelism from the whole file (LLAMA_TP), sums insi
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx25-root xfs, free 346G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_12:12:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-31_22:04:23 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+    2026-12-26_01:01:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-2008c090-770a8b080-6b2e9354-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1300904 s ago)
+== stage: untimed load took 51 s
+== test-tp, 2 processes: exit 0, 43 OK
+      1 ggml-xgroup: node 0 of 2, in /tmp/test-tp-273726
+      1 ggml-xgroup: node 1 of 2, in /tmp/test-tp-273726
+node 0, 12 threads, ffn nvfp4, 4 tokens, 2             rel_rms 1.48e-07, the same bits on all nodes: OK
+ALL OK
+== test-tp, 4 processes: exit 0, 43 OK
+      1 ggml-xgroup: node 0 of 4, in /tmp/test-tp-278749
+      1 ggml-xgroup: node 1 of 4, in /tmp/test-tp-278749
+      1 ggml-xgroup: node 2 of 4, in /tmp/test-tp-278749
+      1 ggml-xgroup: node 3 of 4, in /tmp/test-tp-278749
+node 0, 12 threads, ffn nvfp4, 4 tokens, 2             rel_rms 1.56e-07, the same bits on all nodes: OK
+ALL OK
+== flashnext-tp4, no drafts, window 65536
+13:35:27 flashnext-tp4 on 4 node(s): fx25,fx26,fx27,fx28
+13:40:06 the tables are on the SSD now: starting once more
+13:42:01 ready after 394 s, GB left 0.7 0.7 6.5 6.6
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern skyscrapers and traditional temples. It is globally recognized as a major economic hub and a cultural center famous for its cutting-edge technology, vibrant pop culture, and exquisite cuisine.' 57.9 tok/s
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer representing the position in the Fibonacci sequence.\n        \n    Returns:\n        The n-th Fibonacci number.\n        \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n\n\ndef test_fibonacci():\n 63.2 tok/s
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Brief Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **3 hours and 25 minutes**.' 63.5 tok/s
+   code    1 at once: 59.7 tok/s each (16.8 ms a token), slowest 59.7, longest pause 0.03 s
+   code    2 at once: 36.2 tok/s each (27.7 ms a token), slowest 36.2, longest pause 0.35 s
+   code    4 at once: 23.5 tok/s each (42.5 ms a token), slowest 23.5, longest pause 0.06 s
+   prose   1 at once: 65.5 tok/s each (15.3 ms a token), slowest 65.5, longest pause 0.02 s
+   prose   2 at once: 38.3 tok/s each (26.1 ms a token), slowest 38.3, longest pause 0.03 s
+   prose   4 at once: 23.5 tok/s each (42.6 ms a token), slowest 23.1, longest pause 0.27 s
+   WIN flashnext-tp4          code  depth   2048:   2048 tokens read at  442.1 tok/s, first token after     4.6 s | decode  64.99 tok/s
+   WIN flashnext-tp4          prose depth   2305:     58 tokens read at  168.4 tok/s, first token after     0.3 s | decode  64.33 tok/s
+   WIN flashnext-tp4          code  depth   8192:   5688 tokens read at  421.8 tok/s, first token after    13.5 s | decode  61.25 tok/s
+   WIN flashnext-tp4          prose depth   8449:     58 tokens read at  145.3 tok/s, first token after     0.4 s | decode  60.94 tok/s
+   WIN flashnext-tp4          code  depth  32768:  24120 tokens read at  391.3 tok/s, first token after    61.6 s | decode  51.95 tok/s
+   WIN flashnext-tp4          prose depth  33025:     58 tokens read at  124.2 tok/s, first token after     0.5 s | decode  52.57 tok/s
+   errors in the server's log: 1
+2027-01-01 13:44:54 stopped
+0: 1.51.353.824 I tensor parallelism: 4 nodes connected
+0: XG_PP node 0: 1040 sums of prompts, last 23040 floats; ms each: first wait for the others 0.45, start 0.01, then copy 0.00, wait 0.03, add 0.01
+0: XG_PP node 0: 2080 sums of prompts, last 1310720 floats; ms each: first wait for the others 0.80, start 0.01, then copy 0.05, wait 0.39, add 0.06
+0: XG_PP node 0: 3120 sums of prompts, last 1310720 floats; ms each: first wait for the others 0.84, start 0.01, then copy 0.06, wait 0.47, add 0.08
+0: XG_PP node 0: 4160 sums of prompts, last 1310720 floats; ms each: first wait for the others 0.89, start 0.01, then copy 0.08, wait 0.54, add 0.10
+0: XG_PP node 0: 5200 sums of prompts, last 1310720 floats; ms each: first wait for the others 0.91, start 0.01, then copy 0.08, wait 0.59, add 0.10
+0: XG_PP node 0: 6240 sums of prompts, last 1310720 floats; ms each: first wait for the others 1.03, start 0.01, then copy 0.09, wait 0.84, add 0.11
+0: XG_PP node 0: 7280 sums of prompts, last 1300480 floats; ms each: first wait for the others 1.00, start 0.01, then copy 0.09, wait 0.82, add 0.11
+0: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+0: build_ffn_half: layer 0: FFN half as one SDOT node
+0: build_mixer_half: layer 0: mixer half as one SDOT node
+0: ggml-xgroup: node 0 of 4
+0: slurmstepd: error: *** STEP 570114.3 ON fx25 CANCELLED AT 2027-01-01T13:44:52 ***
+1: XG_PP node 1: 1040 sums of prompts, last 23040 floats; ms each: first wait for the others 0.40, start 0.01, then copy 0.00, wait 0.04, add 0.00
+1: XG_PP node 1: 2080 sums of prompts, last 1310720 floats; ms each: first wait for the others 0.26, start 0.01, then copy 0.06, wait 0.39, add 0.08
+1: XG_PP node 1: 3120 sums of prompts, last 1310720 floats; ms each: first wait for the others 0.19, start 0.01, then copy 0.07, wait 0.48, add 0.09
+1: XG_PP node 1: 4160 sums of prompts, last 1310720 floats; ms each: first wait for the others 0.17, start 0.01, then copy 0.09, wait 0.56, add 0.10
+1: XG_PP node 1: 5200 sums of prompts, last 1310720 floats; ms each: first wait for the others 0.14, start 0.01, then copy 0.09, wait 0.61, add 0.11
+1: XG_PP node 1: 6240 sums of prompts, last 1310720 floats; ms each: first wait for the others 0.23, start 0.01, then copy 0.10, wait 0.86, add 0.12
+1: XG_PP node 1: 7280 sums of prompts, last 1300480 floats; ms each: first wait for the others 0.20, start 0.01, then copy 0.10, wait 0.85, add 0.12
+1: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+1: build_ffn_half: layer 0: FFN half as one SDOT node
+1: build_mixer_half: layer 0: mixer half as one SDOT node
+1: ggml-xgroup: node 1 of 4
+2: XG_PP node 2: 1040 sums of prompts, last 23040 floats; ms each: first wait for the others 0.31, start 0.01, then copy 0.00, wait 0.03, add 0.01
+2: XG_PP node 2: 2080 sums of prompts, last 1310720 floats; ms each: first wait for the others 1.04, start 0.01, then copy 0.05, wait 0.37, add 0.07
+== flashnext-tp4, no drafts, separate steps, window 65536
+13:44:55 flashnext-tp4 on 4 node(s): fx25,fx26,fx27,fx28
+13:48:19 ready after 205 s, GB left 0.7 0.9 6.7 7.1
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern skyscrapers and traditional temples. It is globally recognized as a major economic hub and a cultural center famous for its cutting-edge technology, vibrant pop culture, and exquisite cuisine.' 2.6 tok/s
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer indicating the position in the Fibonacci sequence.\n        \n    Returns:\n        The n-th Fibonacci number.\n        \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n\n\ndef test_fibonacci():\n   12.5 tok/s
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Brief Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **3 hours and 25 minutes**.' 43.4 tok/s
+   code    1 at once: 42.8 tok/s each (23.4 ms a token), slowest 42.8, longest pause 0.04 s
+   prose   1 at once: 42.9 tok/s each (23.3 ms a token), slowest 42.9, longest pause 0.04 s
+   WIN flashnext-tp4          code  depth   2048:   2048 tokens read at   25.4 tok/s, first token after    80.6 s | decode   7.05 tok/s
+   WIN flashnext-tp4          prose depth   2305:     58 tokens read at    2.7 tok/s, first token after    21.6 s | decode   8.41 tok/s
+   errors in the server's log: 1
+2027-01-01 13:53:08 stopped
+0: 3.23.896.849 I tensor parallelism: 4 nodes connected
+0: ggml-xgroup: node 0 of 4
+0: slurmstepd: error: *** STEP 570114.12 ON fx25 CANCELLED AT 2027-01-01T13:53:05 ***
+1: ggml-xgroup: node 1 of 4
+2: ggml-xgroup: node 2 of 4
+3: ggml-xgroup: node 3 of 4
+srun: error: fx25: task 0: Killed
+srun: error: fx26: task 1: Killed
+srun: error: fx27: task 2: Killed
+srun: error: fx28: task 3: Killed
+== flashnext-tp4, no drafts, operations of a token, window 16384
+13:53:08 flashnext-tp4 on 4 node(s): fx25,fx26,fx27,fx28
+== no server on fx25
+srun: error: fx27: task 2: Exited with exit code 1
+0: slurmstepd: error: *** STEP 570114.21 ON fx25 CANCELLED AT 2027-01-01T13:56:37 ***
+srun: error: fx28: task 3: Exited with exit code 1
+srun: error: fx25: task 0: Exited with exit code 1
+srun: error: fx26: task 1: Terminated
+0: ggml-xgroup: node 1 does not answer
+srun: error: fx27: task 2: Exited with exit code 1
+srun: Terminating StepId=570114.21
+0: slurmstepd: error: *** STEP 570114.21 ON fx25 CANCELLED AT 2027-01-01T13:56:37 ***
+srun: error: fx28: task 3: Exited with exit code 1
+srun: error: fx25: task 0: Exited with exit code 1
+srun: error: fx26: task 1: Terminated
+srun: Force Terminated StepId=570114.21
+0: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+0: build_ffn_half: layer 0: FFN half as one SDOT node
+0: build_mixer_half: layer 0: mixer half as one SDOT node
+0: ggml-xgroup: node 0 of 4
+0: ggml-xgroup: node 1 does not answer
+0: slurmstepd: error: *** STEP 570114.21 ON fx25 CANCELLED AT 2027-01-01T13:56:37 ***
+1: ggml-xgroup: node 1 of 4
+2: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+2: build_ffn_half: layer 0: FFN half as one SDOT node
+2: build_mixer_half: layer 0: mixer half as one SDOT node
+2: ggml-xgroup: node 1 does not answer
+2: ggml-xgroup: node 2 of 4
+3: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+3: build_ffn_half: layer 0: FFN half as one SDOT node
+3: build_mixer_half: layer 0: mixer half as one SDOT node
+3: ggml-xgroup: node 1 does not answer
+3: ggml-xgroup: node 3 of 4
+srun: error: fx25: task 0: Exited with exit code 1
+srun: error: fx26: task 1: Terminated
+srun: error: fx27: task 2: Exited with exit code 1
+srun: error: fx28: task 3: Exited with exit code 1
+== flashnext-tp4, no drafts, full window, window 249088
+13:56:39 flashnext-tp4 on 4 node(s): fx25,fx26,fx27,fx28
+== no server on fx25
+srun: error: fx26: task 1: Killed
+0: slurmstepd: error: *** STEP 570114.24 ON fx25 CANCELLED AT 2027-01-01T13:58:33 ***
+srun: error: fx28: task 3: Terminated
+srun: error: fx27: task 2: Terminated
+srun: error: fx25: task 0: Terminated
+1: load_tensors: private anonymous memory: 23.93 GiB in 17 mappings, 0.07 GiB of it not resident after the load (swapped out or never touched); mlocked 23.93 GiB (0.20 s)
+srun: error: fx26: task 1: Killed
+srun: Terminating StepId=570114.24
+0: slurmstepd: error: *** STEP 570114.24 ON fx25 CANCELLED AT 2027-01-01T13:58:33 ***
+srun: error: fx28: task 3: Terminated
+srun: error: fx27: task 2: Terminated
+srun: error: fx25: task 0: Terminated
+srun: Force Terminated StepId=570114.24
+0: ggml-xgroup: node 0 of 4
+0: slurmstepd: error: *** STEP 570114.24 ON fx25 CANCELLED AT 2027-01-01T13:58:33 ***
+1: ggml-xgroup: node 1 of 4
+2: ggml-xgroup: node 2 of 4
+3: ggml-xgroup: node 3 of 4
+srun: error: fx25: task 0: Terminated
+srun: error: fx26: task 1: Killed
+srun: error: fx27: task 2: Terminated
+srun: error: fx28: task 3: Terminated
+== flashnext-tp4, MTP, window 249088
+13:58:36 flashnext-tp4 on 4 node(s): fx25,fx26,fx27,fx28
+== no server on fx25
+srun: error: fx25: task 0: Killed
+srun: error: fx27: task 2: Terminated
+srun: error: fx28: task 3: Terminated
+srun: error: fx26: task 1: Terminated
+0: load_tensors: dropped the model files' page cache; kswapd scanned 0 pages in 0.30 s after the load
+0: load_tensors: private anonymous memory: 24.12 GiB in 42 mappings, 0.15 GiB of it not resident after the load (swapped out or never touched); mlocked 24.12 GiB (0.19 s)
+srun: error: fx25: task 0: Killed
+srun: Terminating StepId=570114.27
+srun: error: fx27: task 2: Terminated
+srun: error: fx28: task 3: Terminated
+srun: error: fx26: task 1: Terminated
+srun: Force Terminated StepId=570114.27
+0: ggml-xgroup: node 0 of 4
+1: ggml-xgroup: node 1 of 4
+2: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+2: build_ffn_half: layer 0: FFN half as one SDOT node
+2: build_mixer_half_rp: layer 0: T=2: mixer half (replay) as one SDOT node
+2: ggml-xgroup: node 2 of 4
+3: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+3: build_ffn_half: layer 0: FFN half as one SDOT node
+3: build_mixer_half_rp: layer 0: T=2: mixer half (replay) as one SDOT node
+3: ggml-xgroup: node 3 of 4
+srun: error: fx25: task 0: Killed
+srun: error: fx26: task 1: Terminated
+srun: error: fx27: task 2: Terminated
+srun: error: fx28: task 3: Terminated
+== flashnext-tp4, DFlash-2, window 249088
+14:01:52 flashnext-tp4 on 4 node(s): fx25,fx26,fx27,fx28
+== no server on fx25
+srun: error: fx26: task 1: Killed
+0: slurmstepd: error: *** STEP 570114.30 ON fx25 CANCELLED AT 2027-01-01T14:04:40 ***
+srun: error: fx27: task 2: Terminated
+srun: error: fx28: task 3: Terminated
+srun: error: fx25: task 0: Terminated
+1: load_tensors: private anonymous memory: 23.93 GiB in 17 mappings, 0.13 GiB of it not resident after the load (swapped out or never touched); mlocked 23.93 GiB (0.26 s)
+srun: error: fx26: task 1: Killed
+srun: Terminating StepId=570114.30
+0: slurmstepd: error: *** STEP 570114.30 ON fx25 CANCELLED AT 2027-01-01T14:04:40 ***
+srun: error: fx27: task 2: Terminated
+srun: error: fx28: task 3: Terminated
+srun: error: fx25: task 0: Terminated
+srun: Force Terminated StepId=570114.30
+0: ggml-xgroup: node 0 of 4
+0: slurmstepd: error: *** STEP 570114.30 ON fx25 CANCELLED AT 2027-01-01T14:04:40 ***
+1: ggml-xgroup: node 1 of 4
+2: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+2: build_ffn_half: layer 0: FFN half as one SDOT node
+2: build_mixer_half_rp: layer 0: T=2: mixer half (replay) as one SDOT node
+2: ggml-xgroup: node 2 of 4
+3: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+3: build_ffn_half: layer 0: FFN half as one SDOT node
+3: build_mixer_half_rp: layer 0: T=2: mixer half (replay) as one SDOT node
+3: ggml-xgroup: node 3 of 4
+srun: error: fx25: task 0: Terminated
+srun: error: fx26: task 1: Killed
+srun: error: fx27: task 2: Terminated
+srun: error: fx28: task 3: Terminated
+== done
