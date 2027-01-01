@@ -1,0 +1,58 @@
+== node fx04.cloud.r-ccs.riken.jp part qpF commit e23824c4e byte experts for mxfp4, q4_g64 and iq4_nl; accuracy probe of a running
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 270G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_13:31:47 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-31_11:44:15 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2027-01-01_21:13:27 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1683634 s ago)
+== stage: untimed load took 28 s
+== 8 nodes, GGML_SDOT_X8=0 GGML_FA_SP16=0 GGML_LI_H16=0
+04:07:00 ready after 19 s, GB left 13.5 14.2 14.4 14.6 14.7 15.2 15.2 15.2
+PROBE 200 places up to 11648 tokens: loss 1.2679 (reference)
+   WIN flashnext-8            code  depth   2048:   2048 tokens read at 1201.8 tok/s, first token after     1.7 s | decode  44.42 tok/s
+   WIN flashnext-8            prose depth   2305:     58 tokens read at   58.2 tok/s, first token after     1.0 s | decode  41.90 tok/s
+   2: TRACE 04:09:06 decode stage 2 passes 19 tokens 22 comp 3.58 max 21.27 draft 0.03 wait 49.15 max 585.68 send 0.01 major 445 minor 7 preempted 211 ms 1018
+   2: TRACE 04:09:06 stage 2 busiest (cpu %, seconds, name): 2388 144 llama-server; 0.2 847592 tuned; 0.0 847605 systemd; 0.0 847605 kthreadd; 0.0 847605 rcu_gp; 0.0 847605 rcu_par_gp;
+   3: TRACE 04:09:06 decode stage 3 passes 31 tokens 34 comp 4.29 max 53.13 draft 0.03 wait 28.96 max 240.21 send 0.01 major 0 minor 0 preempted 107 ms 1001
+   3: TRACE 04:09:06 stage 3 busiest (cpu %, seconds, name): 2456 145 llama-server; 0.2 847589 tuned; 0.0 847602 systemd; 0.0 847602 kthreadd; 0.0 847602 rcu_gp; 0.0 847602 rcu_par_gp;
+   3: TRACE 04:09:07 decode stage 3 passes 38 tokens 38 comp 5.03 max 56.66 draft 0.03 wait 19.36 max 20.27 send 0.01 major 615 minor 23 preempted 415 ms 1021
+   errors in the server's log: 1
+== 8 nodes, GGML_SDOT_X8=0 GGML_FA_SP16=0 GGML_LI_H16=0 PIPE_PIECE=32
+04:09:29 ready after 17 s, GB left 13.5 14.2 14.5 14.7 14.7 15.2 15.2 15.3
+PROBE 200 places: loss 1.2872, reference 1.2679; same first token 96.0 %; KL divergence over its 40 best 0.0084
+   WIN flashnext-8            code  depth   2048:   2048 tokens read at  683.4 tok/s, first token after     3.0 s | decode  44.16 tok/s
+   WIN flashnext-8            prose depth   2305:     58 tokens read at  128.2 tok/s, first token after     0.5 s | decode  43.81 tok/s
+   errors in the server's log: 1
+== 8 nodes, GGML_SDOT_X8=0
+04:11:47 ready after 16 s, GB left 13.5 14.2 14.5 14.7 14.7 15.2 15.3 15.3
+PROBE 200 places: loss 1.2843, reference 1.2679; same first token 95.5 %; KL divergence over its 40 best 0.0078
+   WIN flashnext-8            code  depth   2048:   2048 tokens read at 1209.0 tok/s, first token after     1.7 s | decode  43.35 tok/s
+   WIN flashnext-8            prose depth   2305:     58 tokens read at   47.0 tok/s, first token after     1.2 s | decode  43.76 tok/s
+   0: TRACE 04:13:19 decode stage 0 passes 18 tokens 21 comp 5.28 max 38.02 draft 0.00 wait 51.19 max 607.98 send 0.01 major 0 minor 0 preempted 107 ms 1004
+   0: TRACE 04:13:19 stage 0 busiest (cpu %, seconds, name): 2769 108 llama-server; 9.0 5 python3; 0.2 843965 tuned; 0.2 108 slurmstepd; 0.1 108 srun; 0.0 843978 systemd;
+   errors in the server's log: 1
+== 8 nodes, GGML_SDOT_X8=1
+04:13:48 ready after 17 s, GB left 13.4 14.1 14.4 14.6 14.6 15.2 15.2 15.2
+PROBE 200 places: loss 1.2903, reference 1.2679; same first token 95.5 %; KL divergence over its 40 best 0.0224
+   WIN flashnext-8            code  depth   2048:   2048 tokens read at 1398.2 tok/s, first token after     1.5 s | decode  43.23 tok/s
+   WIN flashnext-8            prose depth   2305:     58 tokens read at   90.0 tok/s, first token after     0.6 s | decode  38.13 tok/s
+   0: TRACE 04:15:13 decode stage 0 passes 22 tokens 25 comp 4.86 max 38.16 draft 0.00 wait 41.41 max 520.04 send 0.01 major 0 minor 0 preempted 119 ms 1005
+   0: TRACE 04:15:13 stage 0 busiest (cpu %, seconds, name): 2912 101 llama-server;11.2 4 python3; 0.2 844078 tuned; 0.2 101 slurmstepd; 0.1 101 srun; 0.0 844091 systemd;
+   1: TRACE 04:15:18 decode stage 1 passes 19 tokens 22 comp 4.15 max 30.39 draft 0.03 wait 49.90 max 447.59 send 0.01 major 0 minor 0 preempted 131 ms 1020
+   1: TRACE 04:15:18 stage 1 busiest (cpu %, seconds, name): 3007 107 llama-server; 0.2 844083 tuned; 0.0 844096 systemd; 0.0 844096 kthreadd; 0.0 844096 rcu_gp; 0.0 844096 rcu_par_gp;
+   2: TRACE 04:15:18 decode stage 2 passes 23 tokens 26 comp 7.04 max 102.60 draft 0.03 wait 40.69 max 262.21 send 0.01 major 101 minor 3 preempted 182 ms 1019
+   2: TRACE 04:15:18 stage 2 busiest (cpu %, seconds, name): 3037 107 llama-server; 0.2 847965 tuned; 0.0 847978 systemd; 0.0 847978 kthreadd; 0.0 847978 rcu_gp; 0.0 847978 rcu_par_gp;
+   3: TRACE 04:15:18 decode stage 3 passes 24 tokens 27 comp 5.71 max 71.91 draft 0.03 wait 35.50 max 234.07 send 0.01 major 1455 minor 110 preempted 580 ms 1082
+   4: TRACE 04:15:19 decode stage 4 passes 25 tokens 28 comp 6.30 max 82.42 draft 0.03 wait 34.18 max 213.31 send 0.01 major 1603 minor 124 preempted 620 ms 1112
+   3: TRACE 04:15:18 stage 3 busiest (cpu %, seconds, name): 3046 107 llama-server; 0.2 847961 tuned; 0.0 847974 systemd; 0.0 847974 kthreadd; 0.0 847974 rcu_gp; 0.0 847974 rcu_par_gp;
+   4: TRACE 04:15:19 stage 4 busiest (cpu %, seconds, name): 3061 107 llama-server; 0.1 847881 tuned; 0.0 847894 systemd; 0.0 847894 kthreadd; 0.0 847894 rcu_gp; 0.0 847894 rcu_par_gp;
+   3: TRACE 04:15:19 decode stage 3 passes 28 tokens 28 comp 8.30 max 128.18 draft 0.03 wait 26.58 max 101.38 send 0.01 major 1175 minor 49 preempted 486 ms 1019
+   errors in the server's log: 1
+== 8 nodes, GGML_SDOT_X8=3
+04:15:46 ready after 22 s, GB left 6.9 7.5 7.8 8.0 8.0 8.6 8.6 8.6
+PROBE 200 places: loss 1.2802, reference 1.2679; same first token 96.5 %; KL divergence over its 40 best 0.0204
+   WIN flashnext-8            code  depth   2048:   2048 tokens read at 1809.4 tok/s, first token after     1.1 s | decode  29.68 tok/s
+   WIN flashnext-8            prose depth   2305:     58 tokens read at   47.6 tok/s, first token after     1.2 s | decode  29.56 tok/s
+   errors in the server's log: 1
+== done
