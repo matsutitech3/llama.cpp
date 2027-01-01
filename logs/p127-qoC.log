@@ -1,0 +1,736 @@
+== node fx18.cloud.r-ccs.riken.jp part qoC commit 116e14d95 qwen4exp, tensor parallelism: layers with different shares; test parts
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 334G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-19_14:33:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2027-01-01_02:34:02 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d9f0089e9-7b9aacde0-6b3649f5-21210000-2aeaa0000.bin
+    2027-01-01_00:38:33 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+    2027-01-01_14:59:59 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-e720b-7aabc1540-6b3740d5-19ca0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1129134 s ago)
+== stage: untimed load took 53 s
+== flashnext-tp8, DFlash-2, window 249088
+16:13:13 flashnext-tp8 on 8 node(s): fx18,fx19,fx20,fx21,fx22,fx23,fx24,fx25
+16:16:48 the tables are on the SSD now: starting once more
+16:19:20 ready after 368 s, GB left 8.4 8.4 8.6 8.7 8.7 8.7 8.8 9.1
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern skyscrapers and traditional temples. It is globally recognized as a major economic hub and a cultural center famous for its cutting-edge technology, vibrant pop culture, and exquisite cuisine.' 45.1 tok/s
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer representing the position in the Fibonacci sequence.\n        \n    Returns:\n        The n-th Fibonacci number.\n        \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n\n\ndef test_fibonacci():\n 66.4 tok/s
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **3 hours and 25 minutes**.' 52.1 tok/s
+   code    1 at once: 56.2 tok/s each (17.8 ms a token), slowest 56.2, longest pause 0.14 s
+   code    2 at once: 33.8 tok/s each (29.6 ms a token), slowest 31.3, longest pause 0.32 s
+   code    4 at once: 20.4 tok/s each (49.1 ms a token), slowest 19.0, longest pause 0.36 s
+   prose   1 at once: 55.0 tok/s each (18.2 ms a token), slowest 55.0, longest pause 0.13 s
+   prose   2 at once: 17.8 tok/s each (56.1 ms a token), slowest 17.7, longest pause 0.26 s
+   prose   4 at once: 14.5 tok/s each (68.8 ms a token), slowest 13.7, longest pause 0.37 s
+   WIN flashnext-tp8          code  depth   2048:   2048 tokens read at  449.2 tok/s, first token after     4.6 s | decode  51.85 tok/s | 99 drafted, 59% accepted
+   WIN flashnext-tp8          prose depth   2305:     58 tokens read at  175.0 tok/s, first token after     0.3 s | decode  55.27 tok/s | 44 drafted, 59% accepted
+   WIN flashnext-tp8          code  depth   8192:   5688 tokens read at  459.1 tok/s, first token after    12.4 s | decode  54.10 tok/s | 28 drafted, 93% accepted
+   WIN flashnext-tp8          prose depth   8449:     58 tokens read at  134.4 tok/s, first token after     0.4 s | decode  54.01 tok/s | 34 drafted, 56% accepted
+   WIN flashnext-tp8          code  depth  32768:  24120 tokens read at  302.9 tok/s, first token after    79.6 s | decode  50.24 tok/s | 194 drafted, 78% accepted
+   WIN flashnext-tp8          prose depth  33025:     58 tokens read at  117.4 tok/s, first token after     0.5 s | decode  44.87 tok/s | 211 drafted, 64% accepted
+   WIN flashnext-tp8          code  depth 120000:  86776 tokens read at  397.8 tok/s, first token after   218.1 s | decode  38.38 tok/s | 80 drafted, 69% accepted
+   WIN flashnext-tp8          prose depth 120257:     58 tokens read at  101.6 tok/s, first token after     0.6 s | decode  36.74 tok/s | 75 drafted, 57% accepted
+   WIN flashnext-tp8          code  depth 240000: 119544 tokens read at  299.0 tok/s, first token after   399.8 s | decode  33.21 tok/s | 105 drafted, 72% accepted
+   WIN flashnext-tp8          prose depth 240257:     58 tokens read at   80.3 tok/s, first token after     0.7 s | decode  30.04 tok/s | 207 drafted, 61% accepted
+   errors in the server's log: 1
+2027-01-01 16:33:40 stopped
+0: 16.41.019.921 I slot print_timing: id  0 | task 2190 | draft acceptance = 0.72381 (   76 accepted /   105 generated), mean len =  5.22
+0: 16.48.728.781 I slot print_timing: id  0 | task 2549 | draft acceptance = 0.61353 (  127 accepted /   207 generated), mean len =  3.70
+0: 2.30.316.861 I tensor parallelism: 8 nodes connected
+0: 2.33.626.844 I slot print_timing: id  0 | task 0 | draft acceptance = 0.44444 (   20 accepted /    45 generated), mean len =  3.22
+0: 2.38.601.478 I slot print_timing: id  0 | task 39 | draft acceptance = 0.94495 (  206 accepted /   218 generated), mean len =  6.89
+0: 2.41.451.451 I slot print_timing: id  1 | task 85 | draft acceptance = 0.74107 (   83 accepted /   112 generated), mean len =  5.15
+0: 2.47.482.133 I slot print_timing: id  2 | task 114 | draft acceptance = 0.86667 (  234 accepted /   270 generated), mean len =  6.09
+0: 2.56.645.165 I slot print_timing: id  3 | task 183 | draft acceptance = 0.68144 (  246 accepted /   361 generated), mean len =  5.73
+0: 2.57.960.775 I slot print_timing: id  2 | task 182 | draft acceptance = 0.51732 (  224 accepted /   433 generated), mean len =  4.34
+0: 3.12.131.002 I slot print_timing: id  1 | task 263 | draft acceptance = 0.52466 (  234 accepted /   446 generated), mean len =  4.60
+0: 3.13.713.984 I slot print_timing: id  3 | task 264 | draft acceptance = 0.46721 (  228 accepted /   488 generated), mean len =  4.21
+0: 3.14.868.248 I slot print_timing: id  2 | task 261 | draft acceptance = 0.41431 (  220 accepted /   531 generated), mean len =  3.82
+0: 3.14.918.859 I slot print_timing: id  0 | task 262 | draft acceptance = 0.40370 (  218 accepted /   540 generated), mean len =  3.79
+0: 3.21.023.422 I slot print_timing: id  1 | task 348 | draft acceptance = 0.68000 (   34 accepted /    50 generated), mean len =  4.09
+0: 3.38.290.841 I slot print_timing: id  3 | task 617 | draft acceptance = 0.24868 (  189 accepted /   760 generated), mean len =  2.73
+0: 3.38.493.084 I slot print_timing: id  1 | task 616 | draft acceptance = 0.23606 (  182 accepted /   771 generated), mean len =  2.64
+0: 3.58.757.834 I slot print_timing: id  1 | task 737 | draft acceptance = 0.30804 (  203 accepted /   659 generated), mean len =  3.14
+0: 4.00.093.719 I slot print_timing: id  0 | task 738 | draft acceptance = 0.27606 (  196 accepted /   710 generated), mean len =  2.90
+0: 4.01.420.922 I slot print_timing: id  3 | task 739 | draft acceptance = 0.24317 (  187 accepted /   769 generated), mean len =  2.68
+0: 4.01.596.828 I slot print_timing: id  2 | task 736 | draft acceptance = 0.23303 (  182 accepted /   781 generated), mean len =  2.62
+0: 4.12.470.626 I slot print_timing: id  0 | task 859 | draft acceptance = 0.58586 (   58 accepted /    99 generated), mean len =  3.42
+0: 4.16.411.978 I slot print_timing: id  0 | task 1006 | draft acceptance = 0.59091 (   26 accepted /    44 generated), mean len =  3.36
+0: 4.32.496.129 I slot print_timing: id  0 | task 1182 | draft acceptance = 0.92857 (   26 accepted /    28 generated), mean len =  5.33
+0: 4.36.631.650 I slot print_timing: id  0 | task 1369 | draft acceptance = 0.55882 (   19 accepted /    34 generated), mean len =  3.38
+0: 6.00.260.906 I slot print_timing: id  0 | task 1552 | draft acceptance = 0.78351 (  152 accepted /   194 generated), mean len =  4.90
+0: 6.05.245.112 I slot print_timing: id  0 | task 1649 | draft acceptance = 0.64455 (  136 accepted /   211 generated), mean len =  3.83
+== flashnext-tp8, MTP, window 249088
+16:33:41 flashnext-tp8 on 8 node(s): fx18,fx19,fx20,fx21,fx22,fx23,fx24,fx25
+16:36:14 ready after 154 s, GB left 5.3 8.4 8.5 8.6 8.6 8.8 8.9 8.9
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/usr/lib64/python3.6/json/__init__.py", line 299, in load
+    parse_constant=parse_constant, object_pairs_hook=object_pairs_hook, **kw)
+  File "/usr/lib64/python3.6/json/__init__.py", line 354, in loads
+    return _default_decoder.decode(s)
+  File "/usr/lib64/python3.6/json/decoder.py", line 339, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+  File "/usr/lib64/python3.6/json/decoder.py", line 357, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/usr/lib64/python3.6/json/__init__.py", line 299, in load
+    parse_constant=parse_constant, object_pairs_hook=object_pairs_hook, **kw)
+  File "/usr/lib64/python3.6/json/__init__.py", line 354, in loads
+    return _default_decoder.decode(s)
+  File "/usr/lib64/python3.6/json/decoder.py", line 339, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+  File "/usr/lib64/python3.6/json/decoder.py", line 357, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/usr/lib64/python3.6/json/__init__.py", line 299, in load
+    parse_constant=parse_constant, object_pairs_hook=object_pairs_hook, **kw)
+  File "/usr/lib64/python3.6/json/__init__.py", line 354, in loads
+    return _default_decoder.decode(s)
+  File "/usr/lib64/python3.6/json/decoder.py", line 339, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+  File "/usr/lib64/python3.6/json/decoder.py", line 357, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+Exception in thread Thread-1:
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/urllib/request.py", line 1349, in do_open
+    encode_chunked=req.has_header('Transfer-encoding'))
+  File "/usr/lib64/python3.6/http/client.py", line 1279, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1325, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1274, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1050, in _send_output
+    self.send(msg)
+  File "/usr/lib64/python3.6/http/client.py", line 988, in send
+    self.connect()
+  File "/usr/lib64/python3.6/http/client.py", line 960, in connect
+    (self.host,self.port), self.timeout, self.source_address)
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/threading.py", line 937, in _bootstrap_inner
+    self.run()
+  File "/usr/lib64/python3.6/threading.py", line 885, in run
+    self._target(*self._args, **self._kwargs)
+  File "a64fx/tools/at-once.py", line 16, in one
+    r = op.open(urllib.request.Request(U + u, json.dumps(b).encode(), H), timeout=1800)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1351, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+Exception in thread Thread-2:
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/urllib/request.py", line 1349, in do_open
+    encode_chunked=req.has_header('Transfer-encoding'))
+  File "/usr/lib64/python3.6/http/client.py", line 1279, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1325, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1274, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1050, in _send_output
+    self.send(msg)
+  File "/usr/lib64/python3.6/http/client.py", line 988, in send
+    self.connect()
+  File "/usr/lib64/python3.6/http/client.py", line 960, in connect
+    (self.host,self.port), self.timeout, self.source_address)
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/threading.py", line 937, in _bootstrap_inner
+    self.run()
+  File "/usr/lib64/python3.6/threading.py", line 885, in run
+    self._target(*self._args, **self._kwargs)
+  File "a64fx/tools/at-once.py", line 16, in one
+    r = op.open(urllib.request.Request(U + u, json.dumps(b).encode(), H), timeout=1800)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1351, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+Exception in thread Thread-3:
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/urllib/request.py", line 1349, in do_open
+    encode_chunked=req.has_header('Transfer-encoding'))
+  File "/usr/lib64/python3.6/http/client.py", line 1279, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1325, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1274, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1050, in _send_output
+    self.send(msg)
+  File "/usr/lib64/python3.6/http/client.py", line 988, in send
+    self.connect()
+  File "/usr/lib64/python3.6/http/client.py", line 960, in connect
+    (self.host,self.port), self.timeout, self.source_address)
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/threading.py", line 937, in _bootstrap_inner
+    self.run()
+  File "/usr/lib64/python3.6/threading.py", line 885, in run
+    self._target(*self._args, **self._kwargs)
+  File "a64fx/tools/at-once.py", line 16, in one
+    r = op.open(urllib.request.Request(U + u, json.dumps(b).encode(), H), timeout=1800)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1351, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+Exception in thread Thread-7:
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/urllib/request.py", line 1349, in do_open
+    encode_chunked=req.has_header('Transfer-encoding'))
+  File "/usr/lib64/python3.6/http/client.py", line 1279, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1325, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1274, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1050, in _send_output
+    self.send(msg)
+  File "/usr/lib64/python3.6/http/client.py", line 988, in send
+    self.connect()
+  File "/usr/lib64/python3.6/http/client.py", line 960, in connect
+    (self.host,self.port), self.timeout, self.source_address)
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/threading.py", line 937, in _bootstrap_inner
+    self.run()
+  File "/usr/lib64/python3.6/threading.py", line 885, in run
+    self._target(*self._args, **self._kwargs)
+  File "a64fx/tools/at-once.py", line 16, in one
+    r = op.open(urllib.request.Request(U + u, json.dumps(b).encode(), H), timeout=1800)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1351, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+Exception in thread Thread-4:
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/urllib/request.py", line 1349, in do_open
+    encode_chunked=req.has_header('Transfer-encoding'))
+  File "/usr/lib64/python3.6/http/client.py", line 1279, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1325, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1274, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1050, in _send_output
+    self.send(msg)
+  File "/usr/lib64/python3.6/http/client.py", line 988, in send
+    self.connect()
+  File "/usr/lib64/python3.6/http/client.py", line 960, in connect
+    (self.host,self.port), self.timeout, self.source_address)
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/threading.py", line 937, in _bootstrap_inner
+    self.run()
+  File "/usr/lib64/python3.6/threading.py", line 885, in run
+    self._target(*self._args, **self._kwargs)
+  File "a64fx/tools/at-once.py", line 16, in one
+    r = op.open(urllib.request.Request(U + u, json.dumps(b).encode(), H), timeout=1800)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1351, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+Exception in thread Thread-6:
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/urllib/request.py", line 1349, in do_open
+    encode_chunked=req.has_header('Transfer-encoding'))
+  File "/usr/lib64/python3.6/http/client.py", line 1279, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1325, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1274, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1050, in _send_output
+    self.send(msg)
+  File "/usr/lib64/python3.6/http/client.py", line 988, in send
+    self.connect()
+  File "/usr/lib64/python3.6/http/client.py", line 960, in connect
+    (self.host,self.port), self.timeout, self.source_address)
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/threading.py", line 937, in _bootstrap_inner
+    self.run()
+  File "/usr/lib64/python3.6/threading.py", line 885, in run
+    self._target(*self._args, **self._kwargs)
+  File "a64fx/tools/at-once.py", line 16, in one
+    r = op.open(urllib.request.Request(U + u, json.dumps(b).encode(), H), timeout=1800)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1351, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+Exception in thread Thread-5:
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/urllib/request.py", line 1349, in do_open
+    encode_chunked=req.has_header('Transfer-encoding'))
+  File "/usr/lib64/python3.6/http/client.py", line 1279, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1325, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1274, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1050, in _send_output
+    self.send(msg)
+  File "/usr/lib64/python3.6/http/client.py", line 988, in send
+    self.connect()
+  File "/usr/lib64/python3.6/http/client.py", line 960, in connect
+    (self.host,self.port), self.timeout, self.source_address)
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/threading.py", line 937, in _bootstrap_inner
+    self.run()
+  File "/usr/lib64/python3.6/threading.py", line 885, in run
+    self._target(*self._args, **self._kwargs)
+  File "a64fx/tools/at-once.py", line 16, in one
+    r = op.open(urllib.request.Request(U + u, json.dumps(b).encode(), H), timeout=1800)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1351, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+Exception in thread Thread-8:
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/urllib/request.py", line 1349, in do_open
+    encode_chunked=req.has_header('Transfer-encoding'))
+  File "/usr/lib64/python3.6/http/client.py", line 1279, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1325, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1274, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1050, in _send_output
+    self.send(msg)
+  File "/usr/lib64/python3.6/http/client.py", line 988, in send
+    self.connect()
+  File "/usr/lib64/python3.6/http/client.py", line 960, in connect
+    (self.host,self.port), self.timeout, self.source_address)
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/threading.py", line 937, in _bootstrap_inner
+    self.run()
+  File "/usr/lib64/python3.6/threading.py", line 885, in run
+    self._target(*self._args, **self._kwargs)
+  File "a64fx/tools/at-once.py", line 16, in one
+    r = op.open(urllib.request.Request(U + u, json.dumps(b).encode(), H), timeout=1800)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1351, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+Exception in thread Thread-9:
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/urllib/request.py", line 1349, in do_open
+    encode_chunked=req.has_header('Transfer-encoding'))
+  File "/usr/lib64/python3.6/http/client.py", line 1279, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1325, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1274, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1050, in _send_output
+    self.send(msg)
+  File "/usr/lib64/python3.6/http/client.py", line 988, in send
+    self.connect()
+  File "/usr/lib64/python3.6/http/client.py", line 960, in connect
+    (self.host,self.port), self.timeout, self.source_address)
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/threading.py", line 937, in _bootstrap_inner
+    self.run()
+  File "/usr/lib64/python3.6/threading.py", line 885, in run
+    self._target(*self._args, **self._kwargs)
+  File "a64fx/tools/at-once.py", line 16, in one
+    r = op.open(urllib.request.Request(U + u, json.dumps(b).encode(), H), timeout=1800)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1351, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+Exception in thread Thread-10:
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/urllib/request.py", line 1349, in do_open
+    encode_chunked=req.has_header('Transfer-encoding'))
+  File "/usr/lib64/python3.6/http/client.py", line 1279, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1325, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1274, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1050, in _send_output
+    self.send(msg)
+  File "/usr/lib64/python3.6/http/client.py", line 988, in send
+    self.connect()
+  File "/usr/lib64/python3.6/http/client.py", line 960, in connect
+    (self.host,self.port), self.timeout, self.source_address)
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/threading.py", line 937, in _bootstrap_inner
+    self.run()
+  File "/usr/lib64/python3.6/threading.py", line 885, in run
+    self._target(*self._args, **self._kwargs)
+  File "a64fx/tools/at-once.py", line 16, in one
+    r = op.open(urllib.request.Request(U + u, json.dumps(b).encode(), H), timeout=1800)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1351, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+Exception in thread Thread-11:
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/urllib/request.py", line 1349, in do_open
+    encode_chunked=req.has_header('Transfer-encoding'))
+  File "/usr/lib64/python3.6/http/client.py", line 1279, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1325, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1274, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1050, in _send_output
+    self.send(msg)
+  File "/usr/lib64/python3.6/http/client.py", line 988, in send
+    self.connect()
+  File "/usr/lib64/python3.6/http/client.py", line 960, in connect
+    (self.host,self.port), self.timeout, self.source_address)
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/threading.py", line 937, in _bootstrap_inner
+    self.run()
+  File "/usr/lib64/python3.6/threading.py", line 885, in run
+    self._target(*self._args, **self._kwargs)
+  File "a64fx/tools/at-once.py", line 16, in one
+    r = op.open(urllib.request.Request(U + u, json.dumps(b).encode(), H), timeout=1800)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1351, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+Exception in thread Thread-14:
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/urllib/request.py", line 1349, in do_open
+    encode_chunked=req.has_header('Transfer-encoding'))
+  File "/usr/lib64/python3.6/http/client.py", line 1279, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1325, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1274, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1050, in _send_output
+    self.send(msg)
+  File "/usr/lib64/python3.6/http/client.py", line 988, in send
+    self.connect()
+  File "/usr/lib64/python3.6/http/client.py", line 960, in connect
+    (self.host,self.port), self.timeout, self.source_address)
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/threading.py", line 937, in _bootstrap_inner
+    self.run()
+  File "/usr/lib64/python3.6/threading.py", line 885, in run
+    self._target(*self._args, **self._kwargs)
+  File "a64fx/tools/at-once.py", line 16, in one
+    r = op.open(urllib.request.Request(U + u, json.dumps(b).encode(), H), timeout=1800)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1351, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+Exception in thread Thread-13:
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/urllib/request.py", line 1349, in do_open
+    encode_chunked=req.has_header('Transfer-encoding'))
+  File "/usr/lib64/python3.6/http/client.py", line 1279, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1325, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1274, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1050, in _send_output
+    self.send(msg)
+  File "/usr/lib64/python3.6/http/client.py", line 988, in send
+    self.connect()
+  File "/usr/lib64/python3.6/http/client.py", line 960, in connect
+    (self.host,self.port), self.timeout, self.source_address)
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/threading.py", line 937, in _bootstrap_inner
+    self.run()
+  File "/usr/lib64/python3.6/threading.py", line 885, in run
+    self._target(*self._args, **self._kwargs)
+  File "a64fx/tools/at-once.py", line 16, in one
+    r = op.open(urllib.request.Request(U + u, json.dumps(b).encode(), H), timeout=1800)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1351, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+Exception in thread Thread-12:
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/urllib/request.py", line 1349, in do_open
+    encode_chunked=req.has_header('Transfer-encoding'))
+  File "/usr/lib64/python3.6/http/client.py", line 1279, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1325, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1274, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1050, in _send_output
+    self.send(msg)
+  File "/usr/lib64/python3.6/http/client.py", line 988, in send
+    self.connect()
+  File "/usr/lib64/python3.6/http/client.py", line 960, in connect
+    (self.host,self.port), self.timeout, self.source_address)
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/threading.py", line 937, in _bootstrap_inner
+    self.run()
+  File "/usr/lib64/python3.6/threading.py", line 885, in run
+    self._target(*self._args, **self._kwargs)
+  File "a64fx/tools/at-once.py", line 16, in one
+    r = op.open(urllib.request.Request(U + u, json.dumps(b).encode(), H), timeout=1800)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1351, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+    code 1 answers: failed
+    code 2 answers: failed
+    code 4 answers: failed
+    prose 1 answers: failed
+    prose 2 answers: failed
+    prose 4 answers: failed
+ConnectionRefusedError: [Errno 111] Connection refused
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+   errors in the server's log: 1
+2027-01-01 16:37:55 stopped
+0: 2.32.172.788 I tensor parallelism: 8 nodes connected
+0: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+0: build_ffn_half: layer 0: FFN half as one SDOT node
+0: build_ffn_half: layer 48: FFN half not supported, using separate nodes
+0: build_mixer_half_rp: layer 0: T=2: mixer half (replay) as one SDOT node
+0: ggml-xgroup: node 0 of 8
+0: ggml-xgroup: node 1 does not answer
+1: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+1: build_ffn_half: layer 0: FFN half as one SDOT node
+1: build_mixer_half_rp: layer 0: T=2: mixer half (replay) as one SDOT node
+1: ggml-xgroup: node 1 of 8
+2: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+2: build_ffn_half: layer 0: FFN half as one SDOT node
+2: build_mixer_half_rp: layer 0: T=2: mixer half (replay) as one SDOT node
+2: ggml-xgroup: node 2 of 8
+3: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+3: build_ffn_half: layer 0: FFN half as one SDOT node
+3: build_mixer_half_rp: layer 0: T=2: mixer half (replay) as one SDOT node
+3: ggml-xgroup: node 3 of 8
+4: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+4: build_ffn_half: layer 0: FFN half as one SDOT node
+4: build_mixer_half_rp: layer 0: T=2: mixer half (replay) as one SDOT node
+4: ggml-xgroup: node 4 of 8
+5: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+5: build_ffn_half: layer 0: FFN half as one SDOT node
+5: build_mixer_half_rp: layer 0: T=2: mixer half (replay) as one SDOT node
+== done
