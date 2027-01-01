@@ -350,49 +350,71 @@ bool server_stages::attach(llama_context * ctx) {
 }
 
 // PD_SEND=<state-send> PD_TO=host:port: a part goes to the answering node and is gone here; otherwise it stays
-static bool send_part(const std::string & name) {
-    const char * send = getenv("PD_SEND"), * to = getenv("PD_TO"); if (!send || !to || !*to) return true;
-    std::vector<pid_t> pids; bool ok = true; std::string l = std::string(to) + ",";   // to every node named, at once
-    const size_t at = name.rfind('@'); const int only = at == std::string::npos || name.find('/', at) != std::string::npos ? -1 : atoi(name.c_str() + at + 1); int k = 0;   // NAME@2.bin: to the third of them alone
+struct send_jobs { std::vector<pid_t> pids; std::vector<std::string> files; bool ok = true; };
+// rank >= 0: to that node of the group alone (LLAMA_STATE_TP: its own share of the heads)
+static void send_start(send_jobs & j, const std::string & name, int rank) {
+    const char * send = getenv("PD_SEND"), * to = getenv("PD_TO"); if (!send || !to || !*to) return;
+    std::string l = std::string(to) + ","; int k = 0;   // to every node named, at once
+    const size_t at = name.rfind('@'); const int only = at == std::string::npos || name.find('/', at) != std::string::npos ? -1 : atoi(name.c_str() + at + 1);   // NAME@2.bin: to the third of them alone
     const bool groups = l.find(';') != std::string::npos;   // h0:p,h1:p;h2:p,h3:p: answering servers of several nodes each (tensor parallelism); NAME@1.bin goes to all nodes of the second one
-    if (groups) { size_t a = 0; for (int i = 0; i < std::max(only, 0) && a != std::string::npos; i++) { a = l.find(';', a); if (a != std::string::npos) a++; } if (a == std::string::npos) return false; const size_t e = l.find(';', a); l = l.substr(a, e == std::string::npos ? e : e - a) + ","; }
+    if (groups) { size_t a = 0; for (int i = 0; i < std::max(only, 0) && a != std::string::npos; i++) { a = l.find(';', a); if (a != std::string::npos) a++; } if (a == std::string::npos) { j.ok = false; return; } const size_t e = l.find(';', a); l = l.substr(a, e == std::string::npos ? e : e - a) + ","; }
+    bool any = false;
     for (size_t a = 0, e; (e = l.find(',', a)) != std::string::npos; a = e + 1) {
-        if (!groups && only >= 0 && k++ != only) continue;
         const std::string one = l.substr(a, e - a); const size_t c = one.find(':'); if (c == std::string::npos) continue;
+        const int i = k++; if (rank >= 0 ? i != rank : !groups && only >= 0 && i != only) continue;
         const std::string host = one.substr(0, c), port = one.substr(c + 1); const char * argv[] = { send, "send", host.c_str(), port.c_str(), name.c_str(), nullptr }; pid_t pid;
-        if (posix_spawn(&pid, send, nullptr, nullptr, (char * const *) argv, environ) == 0) pids.push_back(pid); else ok = false;
+        if (posix_spawn(&pid, send, nullptr, nullptr, (char * const *) argv, environ) == 0) { j.pids.push_back(pid); any = true; } else j.ok = false;
     }
-    for (pid_t pid : pids) { int st = 1; ok = waitpid(pid, &st, 0) == pid && st == 0 && ok; }
-    unlink(name.c_str()); if (!ok) LOG_WRN("pipeline: stage %d: sending %s failed\n", cfg().s, name.c_str());
-    return ok;
+    if (rank >= 0 && !any) j.ok = false;
+    j.files.push_back(name);
 }
+static bool send_end(send_jobs & j) {
+    for (pid_t pid : j.pids) { int st = 1; j.ok = waitpid(pid, &st, 0) == pid && st == 0 && j.ok; }
+    for (const auto & f : j.files) unlink(f.c_str());
+    if (!j.ok) LOG_WRN("pipeline: stage %d: sending %s failed\n", cfg().s, j.files.empty() ? "a state" : j.files[0].c_str());
+    return j.ok;
+}
+static int state_tp() { static const int n = getenv("LLAMA_STATE_TP") ? std::max(1, atoi(getenv("LLAMA_STATE_TP"))) : 1; return n; }
+static std::string rank_file(const std::string & file, int r) { return r ? file + ".s" + std::to_string(r) : file; }   // as llama_state_seq_save_file names them
 bool server_stages::export_state(const std::string & file, int seq, uint64_t key) {
     if (!ring_up || cfg().tp) return false;   // tp: a share of the heads, not of the layers
     const hdr h = { 26, (int32_t) file.size(), (int32_t) (uint32_t) (key >> 32), (int32_t) (uint32_t) key, seq, 0 };
     ring.tx.put(pack(arr(&h, 1), arr(file.data(), file.size())));
     const char * all = getenv("PD_SEND_ALL");   // the first stage's file too: the router runs elsewhere
-    const bool mine = !all || atoi(all) == 0 || send_part(file);
+    send_jobs j; if (all && atoi(all) != 0) for (int i = 0; i < state_tp(); i++) send_start(j, rank_file(file, i), state_tp() > 1 ? i : -1);
+    const bool mine = send_end(j);
     return round_trip({ 27, 0, 0, 0, seq, 1 }).pad != 0 && mine;
 }
 // a worker's part of it
 static bool export_part(llama_context * ctx, const std::string & file, int seq, uint64_t key) {
-    const std::string name = file + ".part" + std::to_string(cfg().s);
     struct { char magic[8]; uint64_t key; int32_t l0, l1, stage, n_stages; } h = { { 'L', 'L', 'P', 'D', 'P', 'A', 'R', 'T' }, key, cfg().l0(), cfg().l1(), cfg().s, cfg().S };   // llama_state_part_head
+    const int E = state_tp(); send_jobs j;
+    if (E > 1) {   // for a tensor-parallel group: to each node the heads that it has
+        for (int i = 0; i < E && j.ok; i++) {
+            const std::string name = rank_file(file, i) + ".part" + std::to_string(cfg().s);
+            if (llama_state_seq_save_part(ctx, name.c_str(), seq, &h, sizeof h, E, i) == 0) { j.ok = false; unlink(name.c_str()); } else send_start(j, name, i);
+        }
+        if (getenv("PD_SEND") && getenv("PD_TO")) return send_end(j);
+        return j.ok;
+    }
+    const std::string name = file + ".part" + std::to_string(cfg().s);
     const size_t n = llama_state_seq_get_size_ext(ctx, seq, 0), len = sizeof h + n; if (n == 0) return false;
     const int fd = ::open(name.c_str(), O_RDWR | O_CREAT | O_TRUNC, 0600); if (fd < 0) { LOG_WRN("pipeline: stage %d: cannot write %s\n", cfg().s, name.c_str()); return false; }
     void * v = posix_fallocate(fd, 0, (off_t) len) == 0 ? mmap(nullptr, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0) : MAP_FAILED; close(fd);
     bool ok = v != MAP_FAILED;
     if (ok) { memcpy(v, &h, sizeof h); ok = llama_state_seq_get_data_ext(ctx, (uint8_t *) v + sizeof h, n, seq, 0) == n; munmap(v, len); }
-    if (ok) ok = send_part(name); else unlink(name.c_str());
-    return ok;
+    if (!ok) { unlink(name.c_str()); return false; }
+    if (!getenv("PD_SEND") || !getenv("PD_TO") || !*getenv("PD_TO")) return true;
+    send_start(j, name, -1); return send_end(j);
 }
 
-bool server_stages::import_state(const std::string & file, int seq) {
-    if (!ring_up) return false;
+bool server_stages::import_state(const std::string & file, int seq) { import_begin(file, seq); return import_end(seq); }
+void server_stages::import_begin(const std::string & file, int seq) {
+    if (!ring_up) return;
     const hdr h = { 28, (int32_t) file.size(), 0, 0, seq, 0 };
     ring.tx.put(pack(arr(&h, 1), arr(file.data(), file.size())));
-    return round_trip({ 27, 0, 0, 0, seq, 1 }).pad != 0;
 }
+bool server_stages::import_end(int seq) { return ring_up && round_trip({ 27, 0, 0, 0, seq, 1 }).pad != 0; }
 static bool import_part(llama_context * ctx, const std::string & file_all, int seq) {
     std::string file = file_all + ".s" + std::to_string(cfg().s); if (access(file.c_str(), R_OK) != 0) file = file_all;   // a file for this stage alone, from a server with all layers (LLAMA_STATE_CUTS, LLAMA_STATE_TP)
     size_t n = 0; std::vector<llama_token> t;

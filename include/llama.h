@@ -1247,6 +1247,8 @@ extern "C" {
     LLAMA_API void llama_set_pipe_link(struct llama_context * ctx, const struct llama_pipe_link * link); // NULL: detach
     // the id in a sequence state that a pipeline front end saved (its last 16 bytes are enough); 0: none
     LLAMA_API uint64_t llama_pipe_state_id(const uint8_t * data, size_t size);
+    // a stage's part of a state for node rank of a tensor-parallel group of tp nodes, behind the given head; 0: failed
+    LLAMA_API size_t llama_state_seq_save_part(struct llama_context * ctx, const char * filepath, llama_seq_id seq_id, const void * head, size_t n_head, int tp, int rank);
     LLAMA_API bool llama_has_pipe_link(const struct llama_context * ctx);
     LLAMA_API void llama_pipe_set_async(struct llama_context * ctx, bool async);
     LLAMA_API bool llama_pipe_collect(struct llama_context * ctx);   // false: no batch in flight

@@ -3780,10 +3780,12 @@ private:
                         nread = llama_state_seq_load_file(ctx_tgt, filepath.c_str(), slot->id, nullptr, 0, &n_packed);
                         if (nread != 0) {
                             packed.resize(std::max<size_t>(1, n_packed));
+                            if (server_stages::enabled()) server_stages::import_begin(filepath, slot->id);   // all nodes load at the same time
                             nread = llama_state_seq_load_file(ctx_tgt, filepath.c_str(), slot->id, packed.data(), packed.size(), &n_packed);
-                        }
-                        if (nread != 0 && server_stages::enabled() && !server_stages::import_state(filepath, slot->id)) {
-                            throw std::runtime_error("a stage of the pipeline could not load its part");
+                            SRV_INF("state of %zu tokens: %.1f MB for this node in %.2f s\n", n_packed, nread / 1e6, (ggml_time_us() - t_start) / 1e6);
+                            if (server_stages::enabled() && !server_stages::import_end(slot->id) && nread != 0) {
+                                throw std::runtime_error("a stage of the pipeline could not load its part");
+                            }
                         }
                         if (nread == 0) {
                             throw std::runtime_error("No available space in KV cache or invalid slot save file");

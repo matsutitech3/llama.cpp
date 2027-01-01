@@ -30,6 +30,8 @@ namespace server_stages {
     bool export_state(const std::string & file, int seq, uint64_t key);
     // the way back: every stage loads the parts of its layers from FILE, FILE.part1 .. on its own disk; the sender's cuts have to include this pipeline's. PD_TO of the sender lists all nodes
     bool import_state(const std::string & file, int seq);
+    void import_begin(const std::string & file, int seq);   // the other nodes start to load; import_end: have they all
+    bool import_end(int seq);
     std::string tag();                                // the split, for the fingerprint of cache files; "" if not enabled
     void with_checkpoints(const std::vector<uint64_t> & ids);   // stage 0: the next cached prompt takes these checkpoints along
     void drop_state(uint64_t id);                     // stage 0: the cached prompt with this id is gone

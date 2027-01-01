@@ -4574,7 +4574,7 @@ public:
     }
 
     void read_tensor(ggml_tensor * tensor, size_t offset, size_t size) override {
-        if (size >= (8u << 20) && parallel(tensor, offset, size >> 12, 4096, { { 0, 4096 } })) {
+        if (size >= par_min() && parallel(tensor, offset, size >> 12, 4096, { { 0, 4096 } })) {
             const size_t done = size >> 12 << 12; offset += done; size -= done; if (size == 0) return;
         }
         temp_buffer.resize(size);
@@ -4583,7 +4583,7 @@ public:
     }
 
     void read_rows(ggml_tensor * tensor, size_t offset, size_t n_rows, size_t row_size, const std::vector<std::pair<uint64_t, uint64_t>> & parts) override {
-        if (n_rows * row_size < (8u << 20) || !parallel(tensor, offset, n_rows, row_size, parts)) llama_io_read_i::read_rows(tensor, offset, n_rows, row_size, parts);
+        if (n_rows * row_size < par_min() || !parallel(tensor, offset, n_rows, row_size, parts)) llama_io_read_i::read_rows(tensor, offset, n_rows, row_size, parts);
     }
 
     size_t n_bytes() override {
@@ -4592,6 +4592,7 @@ public:
 
 private:
     // rows of a big tensor by many threads, each with its own stretch of the file, straight into the tensor: one thread took 10 s for a state of 120k tokens (p143). LLAMA_STATE_THREADS=1: off
+    static size_t par_min() { static const size_t n = getenv("LLAMA_STATE_PAR_MIN") ? (size_t) atoll(getenv("LLAMA_STATE_PAR_MIN")) : 8u << 20; return std::max<size_t>(n, 4096); }
     bool parallel(ggml_tensor * tensor, size_t offset, size_t n_rows, size_t row_size, const std::vector<std::pair<uint64_t, uint64_t>> & parts) {
 #ifdef __linux__
         static const int nt = getenv("LLAMA_STATE_THREADS") ? atoi(getenv("LLAMA_STATE_THREADS")) : std::min(24, (int) std::max(1u, std::thread::hardware_concurrency() / 2));
@@ -5220,7 +5221,7 @@ size_t llama_context::state_seq_save_file(llama_seq_id seq_id, const char * file
     int tp = 1;
     if (const char * c = getenv("LLAMA_STATE_TP"); c && atoi(c) > 1 && !model.gguf_kv.count("general.tp_size")) {
         tp = atoi(c);
-        if (cuts.size() > 1 || (model.arch != LLM_ARCH_MUSE_GLIMMER && model.arch != LLM_ARCH_INKLING2 && model.arch != LLM_ARCH_INKLING2_LOOP)) { LLAMA_LOG_ERROR("%s: LLAMA_STATE_TP: not with LLAMA_STATE_CUTS, and for Muse Glimmer and Inkling 2 only so far\n", __func__); return 0; }
+        if (cuts.size() > 1 || (model.arch != LLM_ARCH_QWEN4EXP && model.arch != LLM_ARCH_MUSE_GLIMMER && model.arch != LLM_ARCH_INKLING2 && model.arch != LLM_ARCH_INKLING2_LOOP)) { LLAMA_LOG_ERROR("%s: LLAMA_STATE_TP: not with LLAMA_STATE_CUTS, and for Muse Glimmer, Inkling 2 and qwen4exp only so far\n", __func__); return 0; }
         for (uint32_t il = 0; il < model.hparams.n_layer(); il++) if (model.hparams.n_head_kv(il) % tp && tp % model.hparams.n_head_kv(il)) { LLAMA_LOG_ERROR("%s: %u key heads for %d nodes\n", __func__, model.hparams.n_head_kv(il), tp); return 0; }
         cuts.assign((size_t) tp, 0);
     }
@@ -5245,6 +5246,14 @@ size_t llama_context::state_seq_save_file(llama_seq_id seq_id, const char * file
     }
 
     return total;
+}
+
+// a pipeline stage's part of a state for node rank of a tensor-parallel group of tp nodes: head, then what state_seq_get_data gives, with that node's key / value heads
+size_t llama_context::state_seq_save_part(const char * filepath, llama_seq_id seq_id, const void * head, size_t n_head, int tp, int rank) {
+    llama_file file(filepath, "wb"); file.write_raw(head, n_head);
+    llama_io_write_file io(&file, 0, INT_MAX, tp, rank);
+    io.write(&io_magic, sizeof(io_magic)); io.write(&seq_id, sizeof(seq_id));
+    return state_seq_write_data(io, seq_id, 0);
 }
 
 size_t llama_context::state_write_data(llama_io_write_i & io) {
@@ -6353,6 +6362,11 @@ size_t llama_state_seq_save_file(llama_context * ctx, const char * filepath, lla
         LLAMA_LOG_ERROR("%s: error saving sequence state file: %s\n", __func__, err.what());
         return 0;
     }
+}
+
+size_t llama_state_seq_save_part(llama_context * ctx, const char * filepath, llama_seq_id seq_id, const void * head, size_t n_head, int tp, int rank) {
+    ctx->synchronize();
+    try { return ctx->state_seq_save_part(filepath, seq_id, head, n_head, tp, rank); } catch (const std::exception & err) { LLAMA_LOG_ERROR("%s: %s\n", __func__, err.what()); return 0; }
 }
 
 size_t llama_state_seq_load_file(llama_context * ctx, const char * filepath, llama_seq_id dest_seq_id, llama_token * tokens_out, size_t n_token_capacity, size_t * n_token_count_out) {
