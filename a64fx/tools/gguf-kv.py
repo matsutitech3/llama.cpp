@@ -65,4 +65,5 @@ def main():
                         print("tensor %s %s type=%d" % (name, dims, ty))
             print("tensors matching: %d" % n_shown)
 
-main()
+if __name__ == "__main__":
+    main()
