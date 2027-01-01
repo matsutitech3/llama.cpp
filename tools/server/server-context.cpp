@@ -672,6 +672,9 @@ struct server_slot {
         }
     }
 
+    int32_t pipe_piece = 0;        // tokens of this slot's prompt in one batch of a pipeline, chosen once per task
+    int     pipe_piece_task = -1;
+
     bool can_batch_with(server_slot & other_slot) const {
         GGML_ASSERT(task);
 
@@ -5036,7 +5039,20 @@ private:
                     const int32_t n_decision_first = slot.task->type == SERVER_TASK_TYPE_DECISION ? slot.task->decision.pos_first() : -1;
 
                     // add prompt tokens for processing in the current batch
-                    while (slot.prompt.n_tokens() < slot.task->n_tokens() && batch.size() < n_batch) {
+                    // A pipeline of S stages reads N tokens in pieces of c in (N / c + S - 1) (a + b c): small pieces fill the stages sooner, large ones cost less each. a is the time of some 60 tokens
+                    // (a stage of 6 layers: 75 ms for 58 tokens, 350 for 512), so the best c is sqrt(60 N / (S - 1)). PIPE_PIECE=n fixes it, 0: always n_batch
+                    int32_t n_piece_end = n_batch;
+                    if (pipe_async()) {
+                        static const int piece_env = getenv("PIPE_PIECE") ? atoi(getenv("PIPE_PIECE")) : -1;
+                        if (slot.pipe_piece_task != slot.task->id) {
+                            slot.pipe_piece_task = slot.task->id;
+                            const double n_left = slot.task->n_tokens() - slot.prompt.n_tokens();
+                            const int32_t best = (int32_t) std::sqrt(60.0 * n_left / std::max(1, server_stages::in_flight() - 1));
+                            slot.pipe_piece = piece_env == 0 ? n_batch : piece_env > 0 ? piece_env : std::max(128, (best + 63) / 64 * 64);
+                        }
+                        n_piece_end = std::min(n_batch, batch.size() + slot.pipe_piece);
+                    }
+                    while (slot.prompt.n_tokens() < slot.task->n_tokens() && batch.size() < n_piece_end) {
                         // get next token to process
                         llama_token cur_tok = input_tokens[slot.prompt.n_tokens()];
                         if (cur_tok == LLAMA_TOKEN_NULL) {
