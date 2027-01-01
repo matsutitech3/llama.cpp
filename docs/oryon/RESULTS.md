@@ -51,6 +51,70 @@ Measured on the 48 GB laptop on 29 December 2026 with a helper program holding m
 
 At 24-25 GB free the driver sometimes refuses and sometimes does not. Below about 23 GB a start or a request can still abort (2 of 8 runs); `oryon-serve.ps1` then restarts the server and keeps more GPU memory free.
 
+## Which file is best (1 January 2027)
+
+Same laptop and day, `llama-bench` read 2048 / write 128, tok/s, mean of two rounds; the two 4-bit files ran in turn, the low-bit files in separate runs. "Same next word" is the agreement with the high-precision file described below, on code / Japanese / a 32K-token technical text. Tasks: number solved of 624, thinking off.
+
+| File | In memory | Empty context | 16K | Same next word, % | Tasks |
+|---|---|---|---|---|---|
+| iq4nl-d4 (default) | 22.2 GB | 343 / 43 | 312 / 39 | 93.1 / 88.1 / 88.6 | 553 |
+| Unsloth UD-IQ4_NL | 21.6 GB | 389 / 35 | 300 / 33 | **95.9 / 92.0 / 92.0** | 550 |
+| IQ3_XXS | 17.3 GB | 390 / 35 | 320 / 32 | 95.0 / 89.6 / 90.2 | 558 |
+| IQ2_S | 14.0 GB | 387 / 36 | 334 / 34 | 93.6 / 86.8 / 85.3 | 549 |
+
+The totals do not differ significantly, so the closer files show no gain in real answers of this kind. The default stays iq4nl-d4 because it writes fastest.
+
+**Where the 4-bit file loses accuracy.** Its attention, hyper-connection and shared-expert layers are 4-bit. We put those layers back at higher precision, one group at a time (experts unchanged):
+
+| iq4nl-d4 with | Extra memory | Empty context | Same next word, % |
+|---|---|---|---|
+| nothing changed | - | 332 / 43 | 93.1 / 88.1 / 88.6 |
+| hyper-connections q8_0 | 0.2 GB | not measured that day | 93.8 / 88.6 / 88.9 |
+| all shared layers as in IQ2_S (q4_K to q8_0) | 0.3 GB | 370 / 38 | 95.2 / 90.4 / 90.6 |
+| all shared layers as in IQ3_XXS (q5_K to q8_0) | 0.5 GB | 345 / 36 | 95.8 / 91.6 / 91.1 |
+| all shared layers q8_0 | 0.9 GB | not measured that day | 95.7 / 91.6 / 91.4 |
+
+The same change does not help the smaller files: IQ3_XXS stayed at 94.9 / 89.8 / 89.9 and read 12% slower, IQ2_S fell to 93.4 / 85.9 / 84.0. These variants are not shipped; take UD-IQ4_NL instead.
+
+## Agnes 3.1 Flash
+
+1 January 2027, `Agnes-3.1-Flash-IQ4_XS.gguf` by Preyazz (experts iq4_xs, shared layers q8_0), same laptop, mean of two rounds:
+
+| | Memory of the program | Empty context | 16K |
+|---|---|---|---|
+| all three copies of the loop | 25.7 GiB | 280 / 31 | 251 / 28 |
+| **one copy (default)** | **22.0 GiB** | 296 / 31 | 273 / 29 |
+
+One copy gives the same next word as three on 98.9% (code) and 97.5% (Japanese) of the tokens, with the same perplexity (1.979 and 1.977; 5.292 and 5.291). The small difference comes from the experts, which the importance matrix rounded differently in each copy; the other tensors are the same in every copy (we compared the first megabyte of each).
+
+Drafts from the layer inside the file (`-Code`, up to 2 per step), writing speed through the server:
+
+| Drafts per step | Code | Japanese maths |
+|---|---|---|
+| 0 | 30 | 30 |
+| 1 | 38 | 34 |
+| **2** | **45** | **36** |
+| 2, short vocabulary | 47 | 31 |
+| 3, short vocabulary | 52 | 28 |
+| 4, short vocabulary | 49 | 28 |
+
+Prose: 29 tok/s with drafts, 27 without (one request each).
+
+Slimmer attention layers (q5_K and q6_K instead of q8_0) gave 316 / 33 against 300 / 30 and the same next word on 97.7% (code) and 95.4% (Japanese). The gain is too small to ship another file.
+
+Tasks solved, same prompts and limits as for Qwen4 (the jsquad row is an exact match):
+
+| Task | Agnes, thinking off | Qwen4 iq4nl-d4, off | Agnes, low | Qwen4 IQ3_XXS, low |
+|---|---|---|---|---|
+| Python functions (164) | 155 | 151 | 152 | 156 |
+| Japanese common sense (200) | 180 | 186 | - | - |
+| Japanese reading (120) | 95 | 96 | - | - |
+| Japanese maths (80) | 67 | 68 | 67 | 72 |
+| Questions on long documents (60) | 46 | 52 | 59 | 58 |
+| Total | 543 of 624 | 553 | 278 of 304 | 286 |
+
+Neither total differs significantly (p = 0.21 and 0.10). With low thinking Agnes wrote 35% more tokens per task. Tool use, images and long coding sessions were not tested.
+
 ## Low-bit files (Q2_K_XL, IQ3_XXS, IQ2_S)
 
 31 December 2026, 48 GB laptop, hybrid mode, Unsloth's Dynamic v3.5 files, `llama-bench` read 2048 / write 128, one run after the other (tok/s). "Converted" is the output of `oryon-tune-model.ps1` without `-Original`:

@@ -85,8 +85,11 @@ Snapdragon X2 model</a>
 <ul>
 <li><a href="#running-in-32-gb" id="toc-running-in-32-gb">Running in 32
 GB</a></li>
+<li><a href="#which-model-for-which-ram" id="toc-which-model-for-which-ram">Which model for which RAM</a></li>
 <li><a href="#smaller-files-for-32-and-24-gb" id="toc-smaller-files-for-32-and-24-gb">Smaller files for 32 and 24
 GB</a></li>
+<li><a href="#agnes-3.1-flash" id="toc-agnes-3.1-flash">Agnes 3.1
+Flash</a></li>
 <li><a href="#how-the-projections-were-made" id="toc-how-the-projections-were-made">How the projections were
 made</a></li>
 <li><a href="#setting-up-another-x2-model" id="toc-setting-up-another-x2-model">Setting up another X2
@@ -198,7 +201,7 @@ upstream CPU runs were made once per context length.</p>
 <colgroup>
 <col style="width: 27%" />
 <col style="width: 48%" />
-<col style="width: 24%" />
+<col style="width: 25%" />
 </colgroup>
 <thead>
 <tr class="header">
@@ -262,6 +265,12 @@ took it from 142 to 120 ms at 400 tokens of context</td>
 <td>A shortcut for weights trained in 4 bits, where every block shares
 one scale</td>
 <td><code>muse</code></td>
+</tr>
+<tr class="even">
+<td>Looped models</td>
+<td>Agnes 3.1 Flash stores a 4-layer block three times; one copy is kept
+in memory: 22.0 against 25.7 GiB</td>
+<td>Both modes, found automatically</td>
 </tr>
 </tbody>
 </table>
@@ -379,6 +388,11 @@ adds MTP drafts</td>
 <tr class="odd">
 <td><code>llama-swap-tensor</code></td>
 <td>Replaces single tensors in a GGUF file</td>
+</tr>
+<tr class="even">
+<td>oryon-tune-model.ps1</td>
+<td>Downloads the other files: IQ3_XXS, IQ2_S, Q2_K_XL, IQ4_NL and Agnes
+3.1 Flash</td>
 </tr>
 </tbody>
 </table>
@@ -1707,6 +1721,73 @@ script then restarts the server and keeps more GPU memory free.</li>
 default file. With 24 GB use IQ2_S (next section); with 16 GB pass a
 smaller model with <code>-Model</code>.</li>
 </ul>
+<h2 id="which-model-for-which-ram">Which model for which RAM</h2>
+<p>Keep the default file with 48 GB: it writes fastest and solved as
+many test tasks as the more exact files.</p>
+<table>
+<colgroup>
+<col style="width: 9%" />
+<col style="width: 25%" />
+<col style="width: 10%" />
+<col style="width: 33%" />
+<col style="width: 20%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>RAM</th>
+<th>Model</th>
+<th><code>-Build</code></th>
+<th>Read / write, empty context (t/s)</th>
+<th>Tasks solved, of 624</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>48 GB</td>
+<td>Qwen4, iq4nl-d4 (default)</td>
+<td>none</td>
+<td>343 / 43</td>
+<td>553</td>
+</tr>
+<tr class="even">
+<td>48 GB</td>
+<td>Qwen4, Unsloth IQ4_NL</td>
+<td>IQ4_NL</td>
+<td>389 / 35</td>
+<td>550</td>
+</tr>
+<tr class="odd">
+<td>48 GB</td>
+<td>Agnes 3.1 Flash</td>
+<td>Agnes</td>
+<td>296 / 31</td>
+<td>543</td>
+</tr>
+<tr class="even">
+<td>32 GB</td>
+<td>Qwen4, IQ3_XXS</td>
+<td>IQ3_XXS</td>
+<td>390 / 35</td>
+<td>558</td>
+</tr>
+<tr class="odd">
+<td>24 GB</td>
+<td>Qwen4, IQ2_S</td>
+<td>IQ2_S</td>
+<td>387 / 36</td>
+<td>549</td>
+</tr>
+</tbody>
+</table>
+<p>Measured on 1 January 2027 with thinking off for the tasks; the
+differences in solved tasks are not significant. The tables below were
+measured on other days; speeds change with the free memory. Add
+-Original to the -Build name of a Qwen4 file.</p>
+<p>Unsloth&#39;s IQ4_NL file is the closest to the full model. It picks the
+same next word as the high-precision reference on 95.9% of a code text,
+92.0% of a Japanese text and 92.0% of a long technical text. The default
+file reaches 93.1, 88.1 and 88.6%, because its shared layers are 4-bit
+too.</p>
 <h2 id="smaller-files-for-32-and-24-gb">Smaller files for 32 and 24
 GB</h2>
 <p>Use Unsloth&#39;s IQ3_XXS with 32 GB and IQ2_S with 24 GB. Both read
@@ -1776,6 +1857,28 @@ quality advantage.</li>
 </ul>
 <p>These limits were measured on the 48 GB laptop with memory held back.
 No real 32 or 24 GB machine has been tested.</p>
+<h2 id="agnes-3.1-flash">Agnes 3.1 Flash</h2>
+<p>Agnes AI&#39;s 42B model from Singapore runs with the same programs as
+Qwen4. Take it as a second model for code; Qwen4 stays the better main
+model.</p>
+<pre class="powershell"><code>powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1
+powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build Agnes     # 35.8 GB, checksum verified
+powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -Model &lt;the file it names&gt;
+powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1 -Code</code></pre>
+<ul>
+<li>Its layers 16–27 are one 4-layer block applied three times. The
+program loads that block once, which saves 3.7 GiB.</li>
+<li><code>-Code</code> uses the draft layer inside the file. Code rose
+from 30 to 45 t/s and Japanese maths from 30 to 36; prose gained about 2
+t/s.</li>
+<li>It solved 155 of 164 Python tasks (Qwen4 151) and 180 of 200
+Japanese common-sense questions (Qwen4 186).</li>
+<li>With low thinking it solved 278 of 304 tasks against 286 for Qwen4
+IQ3_XXS, and wrote 35% more tokens.</li>
+<li>64K of context with four chats needs about 22 GiB, or 24 with
+<code>-Code</code>. It was not tried with 32 GB of RAM. Images and tool
+use were not tested.</li>
+</ul>
 <h2 id="how-the-projections-were-made">How the projections were
 made</h2>
 <ul>

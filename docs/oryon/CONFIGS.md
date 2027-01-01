@@ -44,6 +44,32 @@ The setup reads the RAM size and picks the settings. It never refuses a machine.
 
 The 32 GB row was measured on the 48 GB laptop with the extra memory taken away, not on a real 32 GB machine; numbers are in [RESULTS.md](RESULTS.md). `-Ctx`, `-Slots`, `-Ub` and `-CacheRamMiB` override each value.
 
+## Which model for which RAM
+
+| RAM | Take | Why |
+|---|---|---|
+| 48 GB | iq4nl-d4 (`oryon-make-model.ps1`) | writes fastest; solved as many test tasks as the more exact files |
+| 48 GB, closest to the full model | `-Build IQ4_NL -Original` | same next word as the reference on 92-96% of our texts instead of 88-93%; writes more slowly |
+| 48 GB, another model | `-Build Agnes` | Agnes 3.1 Flash: best code score in our test, weaker on Japanese questions, slower |
+| 32 GB | `-Build IQ3_XXS -Original` | 64K of context |
+| 24 GB | `-Build IQ2_S -Original` | 32K of context |
+| 16 GB | none of these | pass a smaller GGUF file with `-Model` |
+
+All are fetched by `oryon-tune-model.ps1`. Scores and speeds: [RESULTS.md](RESULTS.md#which-file-is-best-1-january-2027).
+
+### Agnes 3.1 Flash
+
+Agnes AI's model (Singapore, Apache 2.0) has the same architecture as Qwen4, with 48 layers. Layers 16-27 are one 4-layer block applied three times. The file stores that block three times; this version notices it and keeps one copy in memory (3.7 GiB less). `LLAMA_SHARE_LAYERS=0` loads every copy.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1
+powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build Agnes            # 35.8 GB, quantized by Preyazz; the checksum is verified
+powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -Model <the file it names>
+powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1 -Code                        # drafts are built in; leave out -Code to turn them off
+```
+
+It ran with 64K of context and 4 chats on the 48 GB laptop (22.3 GiB for the server, 23.6 with `-Code`). It was not tried on 32 GB. Images are not set up.
+
 ## Smaller files for 32 and 24 GB
 
 Unsloth's 2-bit and 3-bit builds of the same model keep 14 to 17 GB in memory instead of 20.5. They read prompts faster than our 4-bit file and, in our small test, stayed closer to the full model ([numbers](RESULTS.md#low-bit-files-q2_k_xl-iq3_xxs-iq2_s)). `oryon-tune-model.ps1 -Original` downloads one:

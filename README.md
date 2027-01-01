@@ -18,7 +18,17 @@ powershell -ExecutionPolicy Bypass -File .\oryon-make-model.ps1 -DeleteSource -D
 powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1                 # chat page and API on http://127.0.0.1:8082
 ```
 
-**32 or 24 GB RAM:** use a smaller file instead of the second command: `oryon-tune-model.ps1 -Build IQ3_XXS -Original` (32 GB) or `-Build IQ2_S -Original` (24 GB), then `oryon-setup.ps1 -Model <the file it names>`. On the 48 GB test laptop they read at 275-430 tok/s and write at 31-40, depending on how much memory is free. [What fits](docs/oryon/CONFIGS.md#smaller-files-for-32-and-24-gb)
+**Other models and RAM sizes:** replace the second command by `oryon-tune-model.ps1 -Build <name> -Original`, then run `oryon-setup.ps1 -Model <the file it names>`.
+
+| Model | `-Build` | RAM | reads / writes, tok/s | tasks solved, of 624 |
+|---|---|---|---|---|
+| Qwen4-35B-A3B, our 4-bit file (default) | - | 48 GB | 343 / 43 | 553 |
+| Qwen4-35B-A3B, Unsloth 4-bit, closest to the full model | `IQ4_NL` | 48 GB | 389 / 35 | 550 |
+| Qwen4-35B-A3B, 3-bit | `IQ3_XXS` | 32 GB | 390 / 35 | 558 |
+| Qwen4-35B-A3B, 2-bit | `IQ2_S` | 24 GB | 387 / 36 | 549 |
+| Agnes 3.1 Flash, 42B, 4-bit | `Agnes` | 48 GB | 296 / 31, code 45 with `-Code` | 543 |
+
+Empty context, 1 January 2027, thinking off for the tasks; the differences in solved tasks are not significant. Little free memory makes all of them slower. [What fits](docs/oryon/CONFIGS.md#which-model-for-which-ram) | [Agnes](docs/oryon/RESULTS.md#agnes-31-flash)
 
 Needs Windows 11 on Arm. 48 GB runs the 4-bit file with full settings, 32 GB with compact ones; no 32 or 24 GB machine has been tested. Other Snapdragon chips, including the Surface Pro, are untested: please report your numbers.
 [Install guide](docs/oryon/INSTALL.md) | [User manual](docs/oryon/manual/llama-snapdragon-manual.pdf) | [Which chips and RAM](docs/oryon/CONFIGS.md) | [All results](docs/oryon/RESULTS.md)

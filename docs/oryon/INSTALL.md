@@ -52,6 +52,8 @@ powershell -ExecutionPolicy Bypass -File .\oryon-make-model.ps1 -DeleteSource
 
 Add `-Drafter` to also fetch the 1.6 GB MTP drafter from Unsloth, needed only for `oryon-serve.ps1 -Code`. It can be run later.
 
+For 32 or 24 GB, for a more exact 4-bit file, or for Agnes 3.1 Flash use `oryon-tune-model.ps1` instead: [which model for which RAM](CONFIGS.md#which-model-for-which-ram).
+
 **Do not substitute a Q4_0 file.** The quality is much worse (KLD 0.208 against 0.125 in our measurement). The recipe keeps some expert layers at q6_K on purpose; every cheaper variant we tried failed the quality rule ([RESULTS.md](RESULTS.md#quality-rule)).
 
 ## 5. Self-test (about 4 minutes)
@@ -73,7 +75,7 @@ An OpenAI-compatible server and web UI start on `http://127.0.0.1:8082` (on 48 G
 The window must stay open; Ctrl+C ends it. The script restarts the server if it aborts or stops answering (see TROUBLESHOOTING).
 Stop a background copy with `oryon-serve.ps1 -Stop`. `-Port`, `-Ctx`, `-Slots`, `-CacheRamMiB`, `-NoThink` and `-Effort low|medium|high` change the defaults. The default is `-Effort low`; `-NoThink` answers sooner but made more mistakes in our test ([numbers](RESULTS.md#thinking-low-against-off)).
 
-For coding, start it with drafts instead (needs the drafter from step 4, and about 1.3 GB more memory):
+For coding, start it with drafts instead (needs the drafter from step 4, and about 1.3 GB more memory; Agnes has its own):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1 -Code

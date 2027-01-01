@@ -4,6 +4,7 @@ This directory documents and ships a working setup for running a 35B-parameter m
 
 * the **Adreno GPU** reads the prompt (prefill, about 260-320 tok/s) through the OpenCL backend, using the same single copy of the weights that the CPU uses;
 * the **prime CPU cores** write the answer (decode, about 40 tok/s averaged over real answers, 42-47 in short benchmarks, 32 at 64K context);
+* other files and models with one command: 3-bit and 2-bit Qwen4 for 32 and 24 GB, a more exact 4-bit file, and **Agnes 3.1 Flash**, whose looped layers are kept in memory once;
 * optional **MTP drafts** (`oryon-serve.ps1 -Code`) lift file edits and JSON to 53-58 tok/s; prose gets about 10% slower;
 * settings chosen from your RAM (48 GB: 64K context and 4 parallel slots; 32 GB: 32K and one chat; up to 256K on request), a prompt cache, and a launcher that restarts the server if it aborts or hangs.
 
@@ -32,7 +33,7 @@ It is a fork of llama.cpp (branch `oryon-v1`). It is **not** part of upstream ll
 | `oryon-check.ps1` | 4-minute self-test: prefill and decode speed with warnings |
 | `oryon-serve.ps1` | starts the server with the production flags and an auto-restart watchdog; `-Code` adds MTP drafts |
 | `oryon-make-model.ps1` + `model/iq4nl-d4.txt` | builds the model file from bartowski's Q8_0 and imatrix; `-Drafter` fetches the MTP drafter |
-| `oryon-tune-model.ps1` + `model/low-*.txt` | downloads Unsloth's IQ3_XXS, Q2_K_XL or IQ2_S build for 32 and 24 GB machines (`-Original`), or converts its shared layers for faster writing at lower quality |
+| `oryon-tune-model.ps1` + `model/low-*.txt` | downloads Unsloth's IQ4_NL, IQ3_XXS, Q2_K_XL or IQ2_S build (`-Original`) or Agnes 3.1 Flash (`-Build Agnes`), or converts the shared layers of the low-bit files for faster writing at lower quality |
 | `core-switch/` | optional GUI that keeps other programs off the prime cores (+4-5% decode), with an app picker; explained in [CORE-SWITCH.md](CORE-SWITCH.md) |
 | `dev/` | maintainer tools: benchmark loop, server benchmark, soak test, prompt-cache test, profiler helper. They carry the authors' paths in places and are documented in their headers. |
 | `build/` | cross-build script (zig) |

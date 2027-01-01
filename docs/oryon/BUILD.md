@@ -36,6 +36,14 @@ export OPENCL_HEADERS=$HOME/OpenCL-Headers OPENCL_LIB=$HOME/ocl/libOpenCL.dll.a
 scripts/oryon/build/build-release.sh /path/to/build-dir
 ```
 
+The server needs the chat page. The build downloads it from Hugging Face; without access, build it once with npm 12 (npm 10 rejects the lock file) and the same build picks it up:
+
+```bash
+cmake -B /path/to/build-dir -DLLAMA_BUILD_UI=ON . && ninja -C /path/to/build-dir llama-ui-assets   # lays out the sources, may fail at npm ci
+cd /path/to/build-dir/ui/apps/chat/ui-src/apps/chat && npx -y npm@12 ci && LLAMA_UI_OUT_DIR=/tmp/uidist npm run build
+cp -r /tmp/uidist <source>/ui/apps/chat/dist
+```
+
 The script prints the SHA256 of the zip. The Linux and Windows builds of the same commit produced different absolute speeds by up to about 0.8 tok/s in our experience, so compare speeds only between builds from the same toolchain.
 
 ## Verifying a build

@@ -169,9 +169,9 @@ December 2026. The upstream CPU runs were made once per context length.
 \subsection{Speed}\label{speed}}
 
 \begin{longtable}[]{@{}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2750}}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.4850}}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2400}}@{}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2700}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.4800}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2500}}@{}}
 \toprule\noalign{}
 \begin{minipage}[b]{\linewidth}\raggedright
 Feature
@@ -207,6 +207,9 @@ small-batch attention kernel. On Muse, a 4-token check fell from 162 to
 context & {\codefont qwen27fast}, {\codefont muse} \\
 INT4 kernel for Q4\_K & A shortcut for weights trained in 4 bits, where
 every block shares one scale & {\codefont muse} \\
+Looped models & Agnes 3.1 Flash stores a 4-layer block three times; one
+copy is kept in memory: 22.0 against 25.7 GiB & Both modes, found
+automatically \\
 \end{longtable}
 
 \hypertarget{drafts-speculative-decoding}{%
@@ -302,6 +305,8 @@ drafts \\
 GB drafter for -Code \\
 {\codefont llama-{}\allowbreak{}swap-{}\allowbreak{}tensor} & Replaces
 single tensors in a GGUF file \\
+oryon-tune-model.ps1 & Downloads the other files: IQ3\_XXS, IQ2\_S,
+Q2\_K\_XL, IQ4\_NL and Agnes 3.1 Flash \\
 \end{longtable}
 
 {\codefont llmx} is the launcher on the tested laptop, with all the
@@ -1480,6 +1485,52 @@ Prompt cache
   smaller model with {\codefont -{}\allowbreak{}Model}.
 \end{itemize}
 
+\hypertarget{which-model-for-which-ram}{%
+\subsection{Which model for which RAM}\label{which-model-for-which-ram}}
+
+Keep the default file with 48 GB: it writes fastest and solved as many
+test tasks as the more exact files.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.0945}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.2587}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1045}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.3383}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.2040}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+RAM
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Model
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+{\codefont -{}\allowbreak{}Build}
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Read / write, empty context (t/s)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Tasks solved, of 624
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+48 GB & Qwen4, iq4nl-d4 (default) & none & 343 / 43 & 553 \\
+48 GB & Qwen4, Unsloth IQ4\_NL & IQ4\_NL & 389 / 35 & 550 \\
+48 GB & Agnes 3.1 Flash & Agnes & 296 / 31 & 543 \\
+32 GB & Qwen4, IQ3\_XXS & IQ3\_XXS & 390 / 35 & 558 \\
+24 GB & Qwen4, IQ2\_S & IQ2\_S & 387 / 36 & 549 \\
+\end{longtable}
+
+Measured on 1 January 2027 with thinking off for the tasks; the
+differences in solved tasks are not significant. The tables below were
+measured on other days; speeds change with the free memory. Add
+-Original to the -Build name of a Qwen4 file.
+
+Unsloth\textquotesingle s IQ4\_NL file is the closest to the full model.
+It picks the same next word as the high-precision reference on 95.9\% of
+a code text, 92.0\% of a Japanese text and 92.0\% of a long technical
+text. The default file reaches 93.1, 88.1 and 88.6\%, because its shared
+layers are 4-bit too.
+
 \hypertarget{smaller-files-for-32-and-24-gb}{%
 \subsection{Smaller files for 32 and 24
 GB}\label{smaller-files-for-32-and-24-gb}}
@@ -1547,6 +1598,41 @@ not tested. On a busier afternoon the same files read 20--26\% slower.
 
 These limits were measured on the 48 GB laptop with memory held back. No
 real 32 or 24 GB machine has been tested.
+
+\hypertarget{agnes-3.1-flash}{%
+\subsection{Agnes 3.1 Flash}\label{agnes-3.1-flash}}
+
+Agnes AI\textquotesingle s 42B model from Singapore runs with the same
+programs as Qwen4. Take it as a second model for code; Qwen4 stays the
+better main model.
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\footnotesize,frame=single,rulecolor=\color{rulegray}]
+powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1
+powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build Agnes     # 35.8 GB, checksum verified
+powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -Model <the file it names>
+powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1 -Code
+\end{Verbatim}
+
+\begin{itemize}
+\tightlist
+\item
+  Its layers 16--27 are one 4-layer block applied three times. The
+  program loads that block once, which saves 3.7 GiB.
+\item
+  {\codefont -{}\allowbreak{}Code} uses the draft layer inside the file.
+  Code rose from 30 to 45 t/s and Japanese maths from 30 to 36; prose
+  gained about 2 t/s.
+\item
+  It solved 155 of 164 Python tasks (Qwen4 151) and 180 of 200 Japanese
+  common-sense questions (Qwen4 186).
+\item
+  With low thinking it solved 278 of 304 tasks against 286 for Qwen4
+  IQ3\_XXS, and wrote 35\% more tokens.
+\item
+  64K of context with four chats needs about 22 GiB, or 24 with
+  {\codefont -{}\allowbreak{}Code}. It was not tried with 32 GB of RAM.
+  Images and tool use were not tested.
+\end{itemize}
 
 \hypertarget{how-the-projections-were-made}{%
 \subsection{How the projections were
