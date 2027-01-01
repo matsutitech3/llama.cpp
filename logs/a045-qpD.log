@@ -1,0 +1,67 @@
+== node fx01.cloud.r-ccs.riken.jp part qpD commit 0d258793e test parts: the reading changes on Qwen4 and Mistral
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx01-root xfs, free 320G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_23:27:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_14:10:00 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-27_09:07:56 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1653479 s ago)
+== stage: untimed load took 30 s
+== qwen4-1, GGML_FA_SP16=0 GGML_LI_H16=0 PIPE_PIECE=0 PIPE_DIRECT=0 LLAMA_PAR_COPY=0
+02:46:09 qwen4-1 on 1 node(s): fx01
+02:46:50 the tables are on the SSD now: starting once more
+02:47:23 ready after 74 s, GB left 1.2
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its blend of ultra-modern skyscrapers, cutting-edge technology, and traditional cultural landmarks such as the Imperial Palace and ancient temples. It is also famous for its world-class cuisine, vibrant pop culture, effici
+   ANSWER '# Fibonacci Number Function in Python\n\n```python\ndef fibonacci(n):\n    """\n    Return the n-th Fibonacci number.\n    \n    Args:\n        n: Non-negative integer (0-indexed).\n           F(0) = 0, F(1) = 1, F(2) = 1, F(3) = 2, ...\n    \n    Returns:\n        The n-th Fibonacci numb
+   ANSWER 'The trip is **3 hours and 25 minutes**.\n\nFrom 9:40 to 13:05: go from 9:40 to 13:40 would be 4 hours, but you only need to go to 13:05, which is 35 minutes less — so 4 hours minus 35 minutes = 3 hours 25 minutes.' 88.8 tok/s
+   code    1 at once: 86.2 tok/s each (11.6 ms a token), slowest 86.2, longest pause 0.02 s
+   code    2 at once: 61.6 tok/s each (16.2 ms a token), slowest 61.0, longest pause 0.11 s
+   code    4 at once: 40.9 tok/s each (24.4 ms a token), slowest 40.1, longest pause 0.22 s
+   WIN qwen4-1                code  depth   2048:   2035 tokens read at  622.9 tok/s, first token after     3.3 s | decode  84.22 tok/s
+   WIN qwen4-1                prose depth   2316:     69 tokens read at  242.6 tok/s, first token after     0.3 s | decode  75.57 tok/s
+   WIN qwen4-1                code  depth   8192:   5677 tokens read at  608.2 tok/s, first token after     9.3 s | decode  83.44 tok/s
+   WIN qwen4-1                prose depth   8460:     69 tokens read at  143.4 tok/s, first token after     0.5 s | decode  83.23 tok/s
+   WIN qwen4-1                code  depth  32768:  24109 tokens read at  524.0 tok/s, first token after    46.0 s | decode  79.67 tok/s
+   WIN qwen4-1                prose depth  33036:     69 tokens read at  163.9 tok/s, first token after     0.4 s | decode  79.90 tok/s
+   WIN qwen4-1                code  depth 120000:  86765 tokens read at  490.9 tok/s, first token after   176.8 s | decode  69.79 tok/s
+   WIN qwen4-1                prose depth 120268:     69 tokens read at  169.3 tok/s, first token after     0.4 s | decode  70.28 tok/s
+   errors in the server's log: 1
+2027-01-02 02:52:13 stopped
+== qwen4-1, X=1
+02:52:13 qwen4-1 on 1 node(s): fx01
+02:52:43 ready after 30 s, GB left 1.4
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its blend of ultra-modern skyscrapers, cutting-edge technology, and traditional cultural landmarks such as the Imperial Palace and ancient temples. It is also famous for its world-class cuisine, vibrant pop culture, effici
+   ANSWER '# Fibonacci Number Function in Python\n\n```python\ndef fibonacci(n):\n    """\n    Return the n-th Fibonacci number.\n    \n    Args:\n        n: Non-negative integer (0-indexed).\n           F(0) = 0, F(1) = 1, F(2) = 1, F(3) = 2, ...\n    \n    Returns:\n        The n-th Fibonacci numb
+   ANSWER 'The trip is **3 hours and 25 minutes**.\n\nFrom 9:40 to 13:05: go from 9:40 to 13:40 would be 4 hours, but you only need to go to 13:05, which is 35 minutes less — so 4 hours minus 35 minutes = 3 hours 25 minutes.' 89.8 tok/s
+   code    1 at once: 86.6 tok/s each (11.5 ms a token), slowest 86.6, longest pause 0.02 s
+   code    2 at once: 59.4 tok/s each (16.8 ms a token), slowest 56.3, longest pause 0.44 s
+   code    4 at once: 40.6 tok/s each (24.6 ms a token), slowest 38.1, longest pause 0.40 s
+   WIN qwen4-1                code  depth   2048:   2035 tokens read at  670.6 tok/s, first token after     3.0 s | decode  84.74 tok/s
+   WIN qwen4-1                prose depth   2316:     69 tokens read at  301.9 tok/s, first token after     0.2 s | decode  84.30 tok/s
+   WIN qwen4-1                code  depth   8192:   5677 tokens read at  692.5 tok/s, first token after     8.2 s | decode  82.98 tok/s
+   WIN qwen4-1                prose depth   8460:     69 tokens read at  271.2 tok/s, first token after     0.3 s | decode  82.80 tok/s
+   WIN qwen4-1                code  depth  32768:  24109 tokens read at  687.0 tok/s, first token after    35.1 s | decode  80.37 tok/s
+   WIN qwen4-1                prose depth  33036:     69 tokens read at  246.4 tok/s, first token after     0.3 s | decode  79.86 tok/s
+   WIN qwen4-1                code  depth 120000:  86765 tokens read at  647.8 tok/s, first token after   133.9 s | decode  70.79 tok/s
+   WIN qwen4-1                prose depth 120268:     69 tokens read at  224.2 tok/s, first token after     0.3 s | decode  70.82 tok/s
+   errors in the server's log: 1
+2027-01-02 02:56:38 stopped
+== qwen4-1, GGML_SDOT_X8=1
+02:56:38 qwen4-1 on 1 node(s): fx01
+02:57:09 ready after 31 s, GB left 0.0
+   ANSWER "The capital of Japan is Tokyo, a sprawling metropolis renowned for its blend of ultra-modern skyscrapers, cutting-edge technology, and traditional cultural landmarks such as the Imperial Palace and ancient temples. It is also known as one of the world's largest metropolitan economies, fam
+   ANSWER '# Fibonacci Function in Python\n\nHere\'s a Python function that returns the n-th Fibonacci number using an iterative approach (efficient and avoids redundant calculations):\n\n```python\ndef fibonacci(n):\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence: 
+   ANSWER "The trip is **3 hours and 25 minutes**.\n\nFrom 9:40 to 13:05: go from 9:40 to 13:40 would be 4 hours, but you only need to go to 13:05 — that's 35 minutes less, giving you 3 hours and 25 minutes." 84.3 tok/s
+   code    1 at once: 81.2 tok/s each (12.3 ms a token), slowest 81.2, longest pause 0.09 s
+   code    2 at once: 54.5 tok/s each (18.4 ms a token), slowest 54.1, longest pause 0.36 s
+   code    4 at once: 37.4 tok/s each (26.7 ms a token), slowest 30.5, longest pause 1.73 s
+   WIN qwen4-1                code  depth   2048:   2035 tokens read at  519.8 tok/s, first token after     3.9 s | decode  74.12 tok/s
+   WIN qwen4-1                prose depth   2316:     69 tokens read at  166.1 tok/s, first token after     0.4 s | decode  78.14 tok/s
+   WIN qwen4-1                code  depth   8192:   5677 tokens read at  667.9 tok/s, first token after     8.5 s | decode  79.77 tok/s
+   WIN qwen4-1                prose depth   8460:     69 tokens read at  119.4 tok/s, first token after     0.6 s | decode  78.96 tok/s
+   WIN qwen4-1                code  depth  32768:  24109 tokens read at  772.5 tok/s, first token after    31.2 s | decode  74.95 tok/s
+   WIN qwen4-1                prose depth  33036:     69 tokens read at  154.7 tok/s, first token after     0.4 s | decode  77.59 tok/s
+   WIN qwen4-1                code  depth 120000:  86765 tokens read at  749.1 tok/s, first token after   115.8 s | decode  65.22 tok/s
+   WIN qwen4-1                prose depth 120268:     69 tokens read at  118.0 tok/s, first token after     0.6 s | decode  65.86 tok/s
+   errors in the server's log: 1
+2027-01-02 03:00:51 stopped
+== done
