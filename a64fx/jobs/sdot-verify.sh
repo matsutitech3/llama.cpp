@@ -2927,6 +2927,19 @@ prZ|qoA)
   for v in "${V[@]}"; do IFS='|' read l nd dr e cx us d <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-z; rm -rf $Q; echo "== $P, $l, window $cx"
     SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_CUTS=$C PROD_CTX=$cx PROD_USERS=$us PROD_DRAFTER=$dr PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_MODES=code,prose PROD_DEPTHS=$d PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh $P 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900
     grep -hE "DRAFTER|FFN half|separate nodes|factors of gate|rror|unsupported|unknown" $Q/server.log | sort -u | head -n 14 | cut -c1-260; done; rm -rf $Q ;;
+qoU)
+  # One node: attention and key selection of prompts in fp16 (GGML_FA_SP16, GGML_LI_H16): correctness, time per call for 512 tokens behind 4k - 250k, and what they change in the answers (Qwen4, divergence over 16k)   ~25 min
+  export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores GGML_SDOT_Q4=1 GGML_SDOT_NUMA_MOVE=1
+  FA_SP=1 timeout -s KILL 500 $B/test-fa > /tmp/fs-$$ 2>&1; echo "== test-fa, top-k: exit $?, $(grep -c 'OK$' /tmp/fs-$$) OK"; grep -v "OK$" /tmp/fs-$$ | head -n 5; LI_TEST_H16=1 $B/test-li > /tmp/fs-$$ 2>&1; echo "== test-li: exit $?, $(grep -c 'OK$' /tmp/fs-$$) OK"; grep -v "OK$" /tmp/fs-$$ | head -n 5; rm -f /tmp/fs-$$
+  for n in 4096 16384 60416 120000 250000; do for e in 0 1; do echo "== attention, 512 tokens, $n keys, SP16=$e: $(FA_SPARSE=3 GGML_FA_SP16=$e FA_BENCH_SHAPE=256,24,2,512,$n,48 FA_BENCH_REPS=20 FA_NO_CHECK=1 timeout -s KILL 300 $B/test-fa 2>&1 | tail -n 1 | cut -c1-160)"; done; done
+  for e in 0 1; do echo "== key selection, H16=$e"; GGML_LI_H16=$e LI_BENCH_PP=1 LI_BENCH_REPS=20 timeout -s KILL 400 $B/test-li 2>&1 | grep BENCH; done
+  D=$HOME/models/kld; [ -s $D/ppl.txt ] && { O=/tmp/$USER-l16.kld; env GGML_FA_SP16=0 GGML_LI_H16=0 timeout -s KILL 900 $B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 16384 --chunks 2 --kl-divergence-base $O 2>&1 | grep -E "Final|eval time"
+    for e in "GGML_FA_SP16=1 GGML_LI_H16=0" "GGML_FA_SP16=0 GGML_LI_H16=1" X=1; do echo "-- $e"; env $e timeout -s KILL 900 $B/bin/llama-perplexity -m $M $PIN -lm none -f $D/ppl.txt -c 16384 --chunks 2 --kl-divergence-base $O --kl-divergence 2>&1 | grep -E "Mean +PPL\(Q\)/|Mean +KLD|Same top|prompt eval time"; done; rm -f $O; } ;;
+qoT)
+  # Flash-Next as a pipeline of 4 nodes reading 100k: the operations of each stage with batches of 512, 1024 and 2048, then 8 nodes' speed is 2 x that of the slowest stage                     ~25 min
+  for ub in 512 1024 2048; do Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-h; rm -rf $Q; echo "== batches of $ub"
+  SRC=$SRC PROD_TEST=1 PROD_NODRAFT=1 PROD_UB=$ub PROD_CTX=131072 PROD_USERS=1 PROD_XENV="GGML_OP_PROF=16 GGML_OP_PROF_WINDOW=1 GGML_OP_PROF_SKIP=4" PROD_MODES=code PROD_DEPTHS=100000 PROD_DIR=$Q timeout -s KILL 1500 bash a64fx/serve/node.sh flashnext-4 2>&1 | grep -E "WIN|ready|rror" | cut -c1-200
+  for k in 0 1 2 3; do echo "== stage $k"; awk -v k=$k -v u=$ub '$0 ~ "^ *" k ":.*=== GGML_OP_PROF"{n++; b[n]=""} $0 ~ "^ *" k ":"{b[n]=b[n]"\n"$0; if ($0 ~ "tok=" u ",pp") h[n]++} END{for (j = 1; j <= n; j++) if (h[j]) m = j; m = m > 2 ? m - 2 : m; c=split(b[m],L,"\n"); for(i=1;i<=c && i<=28;i++) if(L[i]!="") print substr(L[i],1,150)}' $Q/server.log; done; done; rm -rf $Q ;;
 qoP)
   # Flash-Next on 8 nodes as a pipeline, 1 - 32 users, after the repair of the steps for several tokens and with the experts laid out by memory group; for comparison one after the other (GGML_SDOT_SEG=0)     ~30 min
   for v in "flashnext-8-many|X=1|code,prose|2048,32768,120000" "flashnext-8-many|LLAMA_MIXER_RP_T=1 LLAMA_FFN_HALF_T=8|code|2048" "flashnext-8|X=1|code|2048"; do IFS='|' read P e m d <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-p; rm -rf $Q; echo "== $P, $e"

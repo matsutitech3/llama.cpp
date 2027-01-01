@@ -2637,6 +2637,31 @@ static inline void li_transpose16(const float * in, size_t is, float * out) {   
     svst1_f32(pg, out + 128, r8); svst1_f32(pg, out + 144, r9); svst1_f32(pg, out + 160, ra); svst1_f32(pg, out + 176, rb);
     svst1_f32(pg, out + 192, rc); svst1_f32(pg, out + 208, rd); svst1_f32(pg, out + 224, re); svst1_f32(pg, out + 240, rf);
 }
+// LI-16 (GGML_LI_H16, default on): prompts, 4 heads: fp16, 8 tokens x 4 heads in a vector, 16 keys at once. s056: 7.7 ms per call for 512 tokens and 16k pooled keys, 18% of the f32 peak: a predicated
+// horizontal sum and a scalar conversion of the mask for every token and key took longer than the products. Here the 128 scores of 8 tokens x 16 keys are summed up and sorted by pairs of vectors
+static bool li_h16_on() { static const bool v = fa_f16() && fa_env("GGML_LI_H16", 1) != 0; return v; }
+static inline v_f32 li_pr(v_f32 a, v_f32 b) { return svadd_f32_x(svptrue_b32(), svuzp1_f32(a, b), svuzp2_f32(a, b)); }
+static void li_h16(const float16_t * Q, int64_t D, const float16_t * K, const float * wv, const uint16_t * const * mrow, float * const * drow, int64_t i0, int jn, int tn) {
+    const svbool_t p = svptrue_b16(), p32 = svptrue_b32(), pj = svwhilelt_b32(0, jn); const v_f32 w0 = svld1_f32(p32, wv), w1 = svld1_f32(p32, wv + 16);
+    svbool_t any = svpfalse_b();
+    for (int t = 0; t < tn; t++) any = svorr_b_z(p32, any, svcmpne_n_u32(pj, svld1uh_u32(pj, mrow[t] + i0), 0xFC00));
+    if (!svptest_any(p32, any)) { for (int t = 0; t < tn; t++) svst1_f32(pj, drow[t] + i0, svdup_n_f32(-INFINITY)); return; }
+    alignas(256) float A[16][32]; memset(A, 0, sizeof(A));
+    for (int64_t d0 = 0; d0 < D; d0 += 64) {
+        v_f16 a[16]; _Pragma("GCC unroll 16") for (int j = 0; j < 16; j++) a[j] = svdup_n_f16(0.0f);
+        for (int64_t d = d0; d < d0 + 64; d++) { const v_f16 q = svld1_f16(p, Q + d * 32); _Pragma("GCC unroll 16") for (int j = 0; j < 16; j++) a[j] = svmla_f16_x(p, a[j], q, svdup_n_f16(K[j * D + d])); }
+        _Pragma("GCC unroll 16") for (int j = 0; j < 16; j++) { svst1_f32(p32, A[j], svadd_f32_x(p32, svld1_f32(p32, A[j]), svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svunpklo_u32(svreinterpret_u16_f16(a[j]))))));
+            svst1_f32(p32, A[j] + 16, svadd_f32_x(p32, svld1_f32(p32, A[j] + 16), svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svunpkhi_u32(svreinterpret_u16_f16(a[j])))))); }
+    }
+    for (int x = 0; x < 2; x++) {   // tokens 4 x .. 4 x + 3
+        if (4 * x >= tn) break;
+        const v_f32 w = x ? w1 : w0; v_f32 r[4];
+        _Pragma("GCC unroll 4") for (int i = 0; i < 4; i++) { v_f32 b[4]; _Pragma("GCC unroll 4") for (int j = 0; j < 4; j++) b[j] = svmul_f32_x(p32, svmax_n_f32_x(p32, svld1_f32(p32, A[4 * i + j] + 16 * x), 0.0f), w); r[i] = li_pr(li_pr(b[0], b[1]), li_pr(b[2], b[3])); }   // [key][token]
+        const v_f32 e0 = svuzp1_f32(r[0], r[1]), e1 = svuzp1_f32(r[2], r[3]), o0 = svuzp2_f32(r[0], r[1]), o1 = svuzp2_f32(r[2], r[3]);
+        const v_f32 t[4] = { svuzp1_f32(e0, e1), svuzp1_f32(o0, o1), svuzp2_f32(e0, e1), svuzp2_f32(o0, o1) };
+        for (int i = 0; i < 4 && 4 * x + i < tn; i++) { const int n = 4 * x + i; svst1_f32(pj, drow[n] + i0, svadd_f32_x(p32, t[i], svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(pj, mrow[n] + i0))))); }
+    }
+}
 constexpr int64_t LI_TG = 8;   // ggml-cpu.c reserves LI_TG more per-thread areas when the keys are f16
 static bool li_f16_on() { static const bool v = !(getenv("GGML_LI_F16") && atoi(getenv("GGML_LI_F16")) == 0); return v; }
 static inline void li_f16_row(const ggml_fp16_t * x, int64_t D, float * out) {
@@ -2666,6 +2691,27 @@ extern "C" bool ggml_li_sve_try(const struct ggml_compute_params * params, struc
     float * QT = (float *) params->wdata + (size_t) ith * (D * 16 * NV + 16 * NV + 64);
     float * wv = QT + D * 16 * NV;
     const int64_t NT = S * T;
+    if (li_h16_on() && !kidx && H == 4 && T >= 16 && D % 64 == 0 && D <= 256 && svcnth() == 32) {
+        constexpr int64_t TG = 16;   // tokens of a unit: two vectors of 8 share the converted keys
+        const int64_t NGs = (T + TG - 1) / TG, NG = S * NGs, C = std::max<int64_t>(1, std::min<int64_t>((8 * nth + NG - 1) / NG, (NKV + 255) / 256)), NU = NG * C;
+        alignas(256) float16_t Q[2][256 * 32], K[16 * 256]; alignas(256) float wt[2][32]; int64_t have = -1; const svbool_t p32 = svptrue_b32();
+        for (int64_t u = (NU * ith) / nth; u < (NU * (ith + 1)) / nth; u++) {
+            const int64_t g = u / C, cc = u % C, s = g / NGs, t0 = (g % NGs) * TG, tn = std::min<int64_t>(TG, T - t0);
+            const int64_t k0 = (NKV * cc / C) & ~(int64_t) 15, k1 = cc == C - 1 ? NKV : ((NKV * (cc + 1) / C) & ~(int64_t) 15);
+            const uint16_t * mr[TG]; float * dr[TG];
+            for (int64_t t = 0; t < tn; t++) { mr[t] = (const uint16_t *) ((const char *) m->data + (t0 + t) * m->nb[1] + (s % m->ne[3]) * m->nb[3]); dr[t] = (float *) ((char *) dst->data + (t0 + t) * dst->nb[1] + s * dst->nb[3]); }
+            if (have != g) { have = g; memset(Q, 0, sizeof(Q)); memset(wt, 0, sizeof(wt));
+                for (int64_t t = 0; t < tn; t++) for (int64_t h = 0; h < 4; h++) { const float * qr = (const float *) ((const char *) q->data + h * q->nb[1] + (t0 + t) * q->nb[2] + s * q->nb[3]); const int64_t l = (t % 8) * 4 + h;
+                    for (int64_t d = 0; d < D; d++) Q[t / 8][d * 32 + l] = (float16_t) qr[d]; wt[t / 8][l] = ((const float *) ((const char *) w->data + (t0 + t) * w->nb[1] + s * w->nb[3]))[h]; } }
+            for (int64_t i0 = k0; i0 < k1; i0 += 16) {
+                const int jn = (int) std::min<int64_t>(16, k1 - i0);
+                for (int j = 0; j < 16; j++) { const char * kr = (const char *) k->data + (i0 + std::min(j, jn - 1)) * k->nb[2] + s * k->nb[3];
+                    if (kf16) memcpy(K + j * D, kr, (size_t) D * 2); else for (int64_t d = 0; d < D; d += 16) svst1h_u32(p32, (uint16_t *) (K + j * D + d), svreinterpret_u32_f16(svcvt_f16_f32_x(p32, svld1_f32(p32, (const float *) kr + d)))); }
+                for (int64_t b = 0; b * 8 < tn; b++) li_h16(Q[b], D, K, wt[b], mr + b * 8, dr + b * 8, i0, jn, (int) std::min<int64_t>(8, tn - b * 8));
+            }
+        }
+        return true;
+    }
     static const bool tb_on = !(getenv("GGML_LI_TB") && atoi(getenv("GGML_LI_TB")) == 0);
     if (tb_on && !kf16 && (H == 4 || H == 8 || H == 2) && T >= 16) {
         // token groups of TB = 16/H (per stream), each group's keys in C chunks of whole 16-key groups for balance

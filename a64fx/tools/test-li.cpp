@@ -63,7 +63,7 @@ static int run(int D, int H, int T, int NKV, int nth, bool kf16 = false) {
         se += (got - s) * (got - s); sr += s * s; mx = std::max(mx, std::fabs(got - s));
     }
     const double rel = std::sqrt(se / std::max(sr, 1e-30));
-    const bool ok = rel < 1e-5 && bad_inf == 0;
+    const bool h16 = H == 4 && T >= 16 && !(getenv("GGML_LI_H16") && atoi(getenv("GGML_LI_H16")) == 0), ok = rel < (h16 ? 3e-3 : 1e-5) && bad_inf == 0;
     printf("LI D=%d H=%d T=%d NKV=%d nth=%d rel_rms=%.2e max_abs=%.2e bad_inf=%d %s\n", D, H, T, NKV, nth, rel, mx, bad_inf, ok ? "OK" : "FAIL");
     ggml_backend_buffer_free(buf); ggml_free(c); ggml_backend_free(be);
     return ok ? 0 : 1;
@@ -124,6 +124,8 @@ static int run_ind(int D, int H, int T, int NROWS, int NSEL, int nth, bool parts
 int main() {
     setvbuf(stdout, nullptr, _IOLBF, 0);
     int bad = 0;
+    if (getenv("LI_TEST_H16")) { bad = 0; for (int nth : {1, 4}) { bad += run(128, 4, 16, 300, nth); bad += run(128, 4, 37, 1000, nth); bad += run(128, 4, 20, 517, nth, true); bad += run(64, 4, 21, 33, nth); } printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0; }
+    if (getenv("LI_BENCH_PP")) { for (int n : {4096, 16384, 32768, 62000}) run(128, 4, 512, n, 48); return 0; }
     for (int nth : {1, 5, 8}) {   // f16 keys (NemoChonk): prompts in groups of 8 tokens, decode
         bad += run(128, 32, 37, 300, nth, true); bad += run(128, 16, 16, 33, nth, true); bad += run(128, 40, 21, 517, nth, true); bad += run(48, 64, 24, 130, nth, true);
         bad += run(128, 64, 37, 300, nth, true); bad += run(128, 64, 24, 400, nth, true); bad += run(48, 32, 18, 25, nth, true); bad += run(256, 64, 16, 40, nth, true);   // LI-GEMM
