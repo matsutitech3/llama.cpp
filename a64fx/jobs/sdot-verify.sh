@@ -2919,6 +2919,12 @@ prZ|qoA)
   for v in "${V[@]}"; do IFS='|' read l nd dr e cx us d <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-z; rm -rf $Q; echo "== $P, $l, window $cx"
     SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_CUTS=$C PROD_CTX=$cx PROD_USERS=$us PROD_DRAFTER=$dr PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_MODES=code,prose PROD_DEPTHS=$d PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh $P 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900
     grep -hE "DRAFTER|FFN half|separate nodes|factors of gate|rror|unsupported|unknown" $Q/server.log | sort -u | head -n 14 | cut -c1-260; done; rm -rf $Q ;;
+qoG)
+  # Flash-Next on 4 nodes, every layer split: the operations of a pass with 4 and with 8 users (p125: 16 ms with one, 42 ms with four: 9 ms for each more)                                     ~20 min
+  for us in 4 8; do Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-g; rm -rf $Q; echo "== $us users"
+    SRC=$SRC PROD_TEST=1 PROD_NODRAFT=1 PROD_CTX=65536 PROD_USERS=$us PROD_XENV="GGML_OP_PROF=64 GGML_OP_PROF_SKIP=8 LLAMA_MOE_ENGINE_DEBUG=1 LLAMA_SERVER_PROF=1" PROD_MODES=code PROD_DEPTHS=512 PROD_DIR=$Q timeout -s KILL 1500 bash a64fx/serve/node.sh flashnext-tp4 2>&1 | grep -v "first line of\|Bearer" | cut -c1-400
+    grep -hE "FFN half|mixer half|separate nodes|rror" $Q/server.log | grep "^ *0:" | sort -u | head -n 10 | cut -c1-240
+    awk -v u=$us '/^ *0:.*=== GGML_OP_PROF/{n++; b[n]=""} /^ *0:/{b[n]=b[n]"\n"$0; if ($0 ~ "T=" u ",") h[n]++} END{for (j = n - 1; j > 0; j--) if (h[j] >= 4) break; if (j < 1) j = n - 1; c=split(b[j],L,"\n"); for(i=1;i<=c && i<=44;i++) if(L[i]!="") print substr(L[i],1,200)}' $Q/server.log; done; rm -rf $Q ;;
 qoE)
   # Qwen3.8-Flash-Next on 8 nodes as a pipeline: does it read faster with larger batches (more tokens for each expert), 512 (p124: 995 - 1,374 tok/s), 1024, 2048                                ~50 min
   FN=$HOME/models/qwen38-fn; DD=$(ls $FN/*DFlash2*.gguf 2>/dev/null | head -n 1)
