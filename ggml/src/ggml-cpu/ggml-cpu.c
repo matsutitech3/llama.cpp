@@ -4684,7 +4684,12 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         ++g_prof_graphs;
         if (skip > 0 && g_prof_graphs == skip) { g_prof_n = 0; g_gc_gap_us = g_gc_wall_us = 0; g_gc_n = 0; }
         if (ru_graph) ru_threads_collect(params.nth, g_gc_n);
-        if ((g_prof_graphs % g_prof_every) == 0) { ggml_prof_dump(); }
+        if ((g_prof_graphs % g_prof_every) == 0) {
+            ggml_prof_dump();
+            // GGML_OP_PROF_WINDOW=1: every table shows only the graphs since the last one
+            static int win = -1; if (win < 0) { const char * e = getenv("GGML_OP_PROF_WINDOW"); win = e && atoi(e) > 0; }
+            if (win) { g_prof_n = 0; g_gc_gap_us = g_gc_wall_us = 0; g_gc_n = 0; }
+        }
     }
     if (state->ith == 0 && cgraph->n_nodes > g_trace_min) { if (trace_on) ggml_trace_dump(); g_trace_seen++; }
     if (state->ith == 0) {
