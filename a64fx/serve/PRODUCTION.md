@@ -1,5 +1,7 @@
 # Production configurations on A64FX (FX700, 32 GB a node), with and without L40S for the prompts
 
+(The launcher and profiles are on the branch a64fx-pipe, folder a64fx/serve.)
+
 State of 2026-12-31. Target: 30 - 50 tokens a second for each user, windows of about 250k tokens (249088). `a64fx/serve/submit.sh NAME [HOURS]` starts one; without a name it lists them.
 The settings are in `profiles.sh`. The measurements were made with the loop's test jobs at these or nearly these settings; the launcher itself ran every configuration but mistral-4-gpu and deepseek-14 from start to stop on 12-31 (p110, a023). Nothing here has run for days yet.
 
