@@ -1,0 +1,17 @@
+== node fx30.cloud.r-ccs.riken.jp part prK commit 116e14d95 qwen4exp, tensor parallelism: layers with different shares; test parts
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx30-root xfs, free 375G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:41:02 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-31_22:03:39 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d9f0089e9-7b9aacde0-6b3649f5-21210000-2aeaa0000.bin
+    2027-01-01_14:03:24 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1639339 s ago)
+== stage: untimed load took 51 s
+loop: 174 tensors of the later passes left out; the copies that were written anew differ by 5.69 % rms
+246 of 1086 tensors changed, 20.23 -> 18.64 GB; file 32.93 GB
+source 061654ce221a73874615d5ede66f7c393c60d05d060743d656fd8f16dec060ed  -
+kept: Agnes-3.1-Flash-Q4_G64-HQ8-loop.gguf 740d5031d0b20a7e5a5bffb27c75542d2f4a8938dc7f0e00cca249dcdf1edd89  -
+   4096 .
+   4096 ..
+   32929224000 Agnes-3.1-Flash-Q4_G64-HQ8-loop.gguf
+   4654 head.txt
+== done
