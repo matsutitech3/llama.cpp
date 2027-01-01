@@ -366,7 +366,20 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
         layer.ffn_down_shexp     = create_tensor(tn(LLM_TENSOR_FFN_DOWN_SHEXP,     "weight", il), { n_ff_shexp, n_embd }, flags);
     };
 
+    // a looped transformer (Agnes 3.1: layers 16..19 run 3 times) written once by a64fx/tools/gguf-mix -loop: [first, period, times]; the later passes use the
+    // first one's tensors. Each pass keeps its own cache and recurrent state
+    int loop[3] = { 0, 0, 1 };
+    if (const int64_t k = ml.metadata ? gguf_find_key(ml.metadata, "qwen4exp.loop") : -1; k >= 0) {
+        GGML_ASSERT(gguf_get_arr_type(ml.metadata, k) == GGUF_TYPE_INT32 && gguf_get_arr_n(ml.metadata, k) == 3);
+        memcpy(loop, gguf_get_arr_data(ml.metadata, k), sizeof(loop));
+        GGML_ASSERT(loop[0] >= 0 && loop[1] > 0 && loop[2] > 0 && loop[0] + loop[1] * loop[2] <= n_layer);
+        LLAMA_LOG_INFO("%s: layers %d..%d run %d times with one set of weights\n", __func__, loop[0], loop[0] + loop[1] - 1, loop[2]);
+    }
     for (int il = 0; il < n_layer; ++il) {
+        if (il >= loop[0] + loop[1] && il < loop[0] + loop[1] * loop[2]) {
+            layers[il] = layers[loop[0] + (il - loop[0]) % loop[1]];
+            continue;
+        }
         load_block(il, trunk_flags);
     }
 
@@ -2137,7 +2150,8 @@ ggml_tensor * llama_model_qwen4exp::graph::build_ffn_half(ggml_tensor * res_hc, 
     for (ggml_tensor * w : ws) {
         // factors of the experts' own weights go into the node (NVFP4); others not
         const bool ex = w == L.ffn_gate_exps || w == L.ffn_up_exps || w == L.ffn_down_exps;
-        if (w && ((get_weight_scale(w) && !ex) || get_input_scale(w) || !w->buffer)) return no("weight or input scale, or no buffer");
+        // (an input scale divides x before its quantization and multiplies the result: nothing for x records with a scale of their own)
+        if (w && ((get_weight_scale(w) && !ex) || (get_input_scale(w) && !ex) || !w->buffer)) return no("weight or input scale, or no buffer");
     }
     if (L.hc_ffn_norm->type != GGML_TYPE_F32 || !ggml_is_contiguous(L.hc_ffn_norm)) return no("hc norm not contiguous F32");
     // per-layer extras live as long as the process (the model's tensors outlive every graph built from them)

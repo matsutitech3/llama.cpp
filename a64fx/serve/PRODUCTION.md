@@ -20,6 +20,8 @@ Speeds: tok/s for each user. "Full" = every user behind ~230 - 240k tokens. A da
 | inkling-4 | 4 | 2 x 249k | 51 / 38 / 29 | 33 | 159 |
 | mistral-3, mistral-4 | 3, 4 | 2, 4 x 249k | 42 - 49 / 33 / 32 (a024; 38 at 2 without drafts) | 38 code, 47 prose | 770 - 990 |
 | flashnext-4 | 4 | 249k shared by up to 4 (two full windows without drafts) | 59 with MTP / 40 / 33 (41 / 37 / 34 without) | 47 - 53 behind 120k (33 - 35 without) | 690 - 830 |
+| flashnext-8 | 8 | 996k shared by up to 32 | 57 with MTP / 39 / 38 / 28 at 1 / 2 / 4 / 8 users, 20 at 16, 13 at 32 (39 for one without) | 45 behind 248k (31 without) | 740 - 1,440 |
+| flashnext-8 with DFlash-2 | 8 | 249k shared by up to 8 | 79 code, 53 prose / 38 / 37 / 26 | 61 behind 131k, 58 behind 248k | 700 - 1,360 |
 | deepseek-14 | 14 | 131k shared by up to 8 | 57 / 47 / 27, 8 users 21 (drafts for up to 4 users) | 55 behind 120k | 813 (120k) - 1,008 |
 
 ## With L40S for the prompts (one Crescent Island is taken as two L40S)

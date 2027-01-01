@@ -34,7 +34,7 @@ profile() {
     mistral-4)     NODES=4; MODE=pipe; CTX=996352; USERS=4; CUTS=11,22,33; DRAFT=$DF ;;
     mistral-4-gpu) NODES=4; MODE=pipe; CARDS=2; CTX=498176; USERS=2; CUTS=11,22,33; DRAFT=$DF; GENV="LLAMA_STATE_CUTS=11,22,33"; GARGS="-c 131072 -np 2 --kv-unified" ;;   # the cards' window: 131072 tested
     deepseek-14)   NODES=14; MODE=pipe; CTX=${PROD_CTX:-131072}; USERS=${PROD_USERS:-8}; XENV="PIPE_SPEC_USERS=4"; CUTS=3,6,9,12,15,18,21,24,27,30,33,36,39; DRAFT=$DF ;;   # p111: 249088 does not start, 131072 in all for 8 users; drafts for up to 4 users pay, not for 8
-    flashnext-8)   NODES=8; MODE=pipe; CTX=${PROD_CTX:-996352}; USERS=${PROD_USERS:-32}; CUTS=${PROD_CUTS:-6,12,18,24,30,37,43}; DRAFT=$DF; XENV="$XENV PIPE_SPEC_W=1" ;;   # p121: 39 / 38 / 38 / 28 / 20 / 13 tok/s at 1 / 2 / 4 / 8 / 16 / 32 users, 57 for one with MTP, 43 behind 248k; one user is no faster than on 4 nodes
+    flashnext-8)   NODES=8; MODE=pipe; CTX=${PROD_CTX:-996352}; USERS=${PROD_USERS:-32}; CUTS=${PROD_CUTS:-6,12,18,24,30,37,43}; DRAFT=$DF; XENV="$XENV PIPE_SPEC_W=1" ;;   # p121: 39 / 38 / 38 / 28 / 20 / 13 tok/s at 1 / 2 / 4 / 8 / 16 / 32 users, 57 for one with MTP, 45 behind 248k (p123). DFlash-2 for one: 79 code, 53 prose, 58 behind 248k, with a 249k window and cuts 7,13,20,27,34,41,46 (p123; PROD_DRAFTER)
     flashnext-4)   NODES=4; MODE=pipe; CTX=${PROD_CTX:-249088}; USERS=${PROD_USERS:-4}; CUTS=${PROD_CUTS:-13,26,40}; DRAFT=$DF; XENV="$XENV PIPE_SPEC_W=1" ;;   # Qwen3.8-Flash-Next, 4-bit; drafts for a single user (p120). Without them two full windows fit: PROD_NODRAFT=1 PROD_CTX=498176 PROD_CUTS=12,25,37
     *) echo "unknown configuration '$1'; there are: $(profiles)" >&2; return 1 ;;
   esac
