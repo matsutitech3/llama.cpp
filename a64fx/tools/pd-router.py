@@ -21,7 +21,11 @@
 # PD_POOL_P: tokens that P holds in all, if its slots have a memory each (--no-kv-unified): it reports one slot's then
 # PD_MAX: the most requests here at a time, running and waiting (0: no limit); the next one gets status 429 and Retry-After, and does not make all others wait longer.
 # PD_ALIVE: a streamed request that waits gets a comment line every so many seconds (10; 0: none), so that clients and proxies do not give up on it.
-import json, os, socketserver, subprocess, sys, threading, time, urllib.error, urllib.request
+# PD_AUTO=1: for every request the router predicts what each way costs all users together, and takes the cheapest: each answering server by itself (with what it still holds of the conversation in memory or on
+# its SSD), or reading by P (with what P still holds, and the prompts that wait there) and a hand-over to each of them. Counted are the user's own wait and answer, the standstill and the slower answers of the
+# others on that server, and what has to be dropped there. All speeds are learned from the requests as they run, for each server by itself; PD_SPEED=P,D,T1,T2,H0,H1,P0 is where they start: tokens read a second
+# by P and by D, ms a token with one answer, ms more with each further one, hand-over in s, in s for each 1000 tokens, s that a prompt needs through P beside its tokens. Servers may differ (one node, 4 nodes ...). GET /pd-stats shows the speeds and choices.
+import json, os, re, socketserver, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 addr, P, D, d_host, d_port, DIR = sys.argv[1:7]
 DS = D.split(","); D = DS[0]; LONG = int(os.environ.get("PD_LONG", 16384))
@@ -55,6 +59,7 @@ def cost(have, n_gen, ids):   # tokens to read for ids if a conversation with th
 class pool:
     def __init__(p, url):
         j = ask(url + "/props"); p.url, p.cap = url, int(os.environ.get("PD_POOL_P" if url == P else "PD_POOL", 0)) or int(os.environ.get("PD_POOL", 0)) or j["default_generation_settings"]["n_ctx"]
+        p.v = speeds(url in DS)
         p.ms = [float(x) for x in os.environ["PD_PASS"].split(",")] if url in DS and os.environ.get("PD_PASS") else None; p.tps = float(os.environ.get("PD_TPS", 30))
         p.slots = [slot(i) for i in range(j["total_slots"])]; p.cv = threading.Condition(); p.line = []; p.disk = []; p.hits = p.kept = p.missed = p.coming = 0; p.gb = float(os.environ.get("PD_CACHE_GB", 0)) if url in DS else 0
         p.run = min(len(p.slots), int(os.environ.get("PD_RUN", 0)) or len(p.slots)) if url in DS else len(p.slots)
@@ -89,13 +94,53 @@ class pool:
         with p.cv: s.busy, s.need, s.used = False, 0, time.time(); p.cv.notify_all()
     def load(p):   # requests there and on their way
         with p.cv: return sum(s.busy for s in p.slots) + len(p.line) + p.coming
+    def writing(p):
+        with p.cv: return sum(s.busy for s in p.slots)
     def come(p, d):
         with p.cv: p.coming += d
     def new(p, ids):
         with p.cv: return min(p.on_disk(ids), min(x.cost(ids) for x in p.slots))
-pp = None; dds = []; pick_l = threading.Lock()
-def pick():   # the answering server with the fewest requests; the caller takes the reservation back
-    with pick_l: dd = min(dds, key=lambda d: d.load()); dd.come(1); return dd
+AUTO = os.environ.get("PD_AUTO") == "1"; WD, WP = [float(x) for x in os.environ.get("PD_WEIGHTS", "2,0").split(",")]; SP0 = [float(x) for x in os.environ.get("PD_SPEED", "2000,600,14,6,0.3,0.01,0.4").split(",")]
+class speeds:   # of one server, learned
+    def __init__(v, d): v.read, v.t1, v.t2, v.h0, v.h1, v.n_ans, v.back, v.l, v.r0 = SP0[0 if not d else 1], SP0[2], SP0[3], SP0[4], SP0[5], 400.0, 0, threading.Lock(), (SP0 + [0.4])[6] if not d else 0.0; v.crowd = 0.0; v.w_n, v.w_t, v.w_b = 20000.0, 20000 / SP0[0], 0.0   # as if it had read 20000 tokens at the speed given
+    def ms(v, n): return v.t1 + v.t2 * (max(1, n) - 1)   # of a token while n answers are written
+    def saw_read(v, n, sec):
+        sec = max(sec - v.r0, 0.3 * sec)
+        if n >= 256 and sec > 0:
+            with v.l: v.read += 0.2 * min(1, n / 2048) * (n / sec - v.read)
+    def saw_work(v, n, busy):   # P: prompts overlap, so tokens against the time in which it read at all
+        with v.l:
+            v.w_n, v.w_t = 0.9 * v.w_n + n, 0.9 * v.w_t + max(0.3 * (busy - v.w_b), busy - v.w_b - v.r0); v.w_b = busy; v.read = v.w_n / max(0.01, v.w_t)
+    def saw_answer(v, n, ms, at_once):   # at_once: how many were written on average
+        with v.l:
+            v.n_ans += 0.1 * (n - v.n_ans)
+            if n >= 16 and ms > 0:   # the slope learns only from crowded passes, the base from quiet ones
+                e = ms / n - v.ms(at_once); k = max(0.0, at_once - 1); g = 0.25 / (1 + k * k / 9); v.t1 = max(0.5, v.t1 + g * e); v.t2 = max(0.0, v.t2 + 0.25 * k / (1 + k * k) * e)
+    def saw_move(v, k, sec):
+        with v.l: f = sec / max(1e-3, v.h0 + v.h1 * k); f = 1 + 0.2 * (min(4, f) - 1); v.h0 *= f; v.h1 *= f
+    def queue(v, n):
+        with v.l: v.back += n
+    def get(v): return dict(read=round(v.read), ms1=round(v.t1, 1), ms_more=round(v.t2, 2), move0=round(v.h0, 2), move_k=round(v.h1, 4), answer=round(v.n_ans), waiting_tokens=v.back)
+pp = None; dds = []; pick_l = threading.Lock(); chose = dict(here=0, moved=0, home_left=0)
+def lost(d, ids, need, hit):   # seconds of reading that room for this request destroys: conversations without a copy on the SSD
+    with d.cv:
+        room = d.cap - sum(x.need for x in d.slots if x.busy) - need; idle = sorted((x for x in d.slots if not x.busy and x.ids and not (hit and x.cost(ids) < len(ids))), key=lambda x: x.used); have = sum(len(x.ids) + x.n_gen for x in idle); out = 0
+        for x in idle:
+            if have <= room: break
+            have -= len(x.ids); out += len(x.ids)
+    return out * (0.05 if d.gb else 0.5) / pp.v.read   # half of the conversations go on
+def costs(ids, n_out, ways=("here", "moved")):   # -> [(seconds, way, server)]
+    k = len(ids) / 1000; res = []; newp = min(x.cost(ids) for x in pp.slots); behind = pp.v.crowd   # those who come later wait too: the usual number of requests, where it is more than the present one
+    for i, d in enumerate(dds):
+        v, n, new = d.v, d.load(), d.new(ids); m = v.ms(n + 1); n_ans = min(n_out, v.n_ans * 1.5) if n_out > 0 else v.n_ans; full = max(0, n + 1 - d.run)
+        t_slot = full * v.n_ans * v.ms(d.run) / 1000 / d.run; write = n_ans * m / 1000; run = min(n, d.run); slower = run * v.n_ans / 2 * (m - v.ms(n)) / 1000
+        if "here" in ways:
+            read = new / v.read; t = (v.back + new) / v.read; res.append((t_slot + t + write + WD * max(run, v.crowd) * read + slower + lost(d, ids, len(ids) + n_ans, new < len(ids)), "here", i))
+        if "moved" in ways:
+            move = v.h0 + v.h1 * k; res.append((t_slot + pp.v.r0 + (pp.v.back + newp) / pp.v.read + move + write + WP * behind * newp / pp.v.read + max(run, v.crowd) * v.h1 * k + slower + lost(d, ids, len(ids) + n_ans, False), "moved", i))
+    return sorted(res)
+def pick(ids=None, n_out=0):   # the answering server with the fewest requests; the caller takes the reservation back
+    with pick_l: dd = dds[costs(ids, n_out, ("moved",))[0][2]] if AUTO and ids else min(dds, key=lambda d: d.load()); dd.come(1); return dd
 names = list(range(256)); names_l = threading.Lock()
 def tokens(path, b):
     if path.endswith("chat/completions"):
@@ -112,10 +157,10 @@ def ship(dd, name):   # the state's file to the server's node; D_HOST h0+h1+h2: 
         for i in range(1, len(hs)):
             try: os.unlink(f + ".s%d" % i)
             except OSError: pass
-def through_p(ids, need):   # -> a server and a slot taken there that holds all of ids but the last token
+def through_p(ids, need, n_out=0):   # -> a server and a slot taken there that holds all of ids but the last token
     q = s = dd = None; remote = os.environ.get("PD_REMOTE") == "1"
     with names_l: k = names.pop(0)   # the oldest name: its file on D's node was loaded long ago
-    name = "pd%d.bin" % k
+    name = "pd%d.bin" % k; newp = min(x.cost(ids) for x in pp.slots); pp.v.queue(newp); queued = True
     try:
         t = [time.time()]; M["p_wait"].add(1)
         try: q = pp.take(ids, len(ids))
@@ -123,14 +168,15 @@ def through_p(ids, need):   # -> a server and a slot taken there that holds all 
         t.append(time.time()); M["p_read"].add(1)
         try: q.ids = []; ask(P + "/completion", { "prompt": ids[:-1], "n_predict": 0, "id_slot": q.i, "cache_prompt": True }); q.ids = ids[:-1]
         finally: M["p_read"].add(-1)
-        dd = pick()
+        pp.v.queue(-newp); queued = False; pp.v.saw_work(newp, M["p_read"].get()["busy_s"])
+        dd = pick(ids, n_out)
         if len(dds) > 1: name = "pd%d@%d.bin" % (k, dds.index(dd))
         t.append(time.time()); r = ask(P + "/slots/%d?action=save" % q.i, { "filename": name }); pp.give(q); q = None; t.append(time.time())
         if not remote: ship(dd, name)
         t.append(time.time()); M["d_wait"].add(1)
         try: s = dd.take(ids, need, True)
         finally: M["d_wait"].add(-1)
-        t.append(time.time()); s.ids, s.n_gen = [], 0; ask(dd.url + "/slots/%d?action=erase" % s.i, {}); ask(dd.url + "/slots/%d?action=restore" % s.i, { "filename": name }); t.append(time.time()); s.ids = ids[:-1]
+        t.append(time.time()); s.ids, s.n_gen = [], 0; ask(dd.url + "/slots/%d?action=erase" % s.i, {}); ask(dd.url + "/slots/%d?action=restore" % s.i, { "filename": name }); t.append(time.time()); s.ids = ids[:-1]; dd.v.saw_move(len(ids) / 1000, t[3] - t[2] + t[4] - t[3] + t[6] - t[5])
         say("prompt of %d tokens through P: waited %.2f s, read %.2f, saved %.2f, moved %.2f, waited for D %.2f, loaded %.2f s, server %d slot %d" % ((len(ids),) + tuple(b - a for a, b in zip(t, t[1:])) + (dds.index(dd), s.i)))
         return dd, s
     except Exception as e:
@@ -139,6 +185,7 @@ def through_p(ids, need):   # -> a server and a slot taken there that holds all 
         if s: s.ids = []; dd.give(s)
         return None, None
     finally:
+        if queued: pp.v.queue(-newp)
         if dd: dd.come(-1)
         with names_l: names.append(k)
         try: remote or os.unlink(os.path.join(DIR, name))
@@ -162,7 +209,7 @@ class waiting:   # keeps a streamed answer's connection alive until the first by
         w.end.set()
         with w.l: return w.on
 class H(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
+    protocol_version = "HTTP/1.1"; first = None; seen = {}
     def log_message(self, *a): pass
     def answer(self, code, body, typ="application/json"):
         w = getattr(self, "wait", None)
@@ -187,14 +234,16 @@ class H(BaseHTTPRequestHandler):
         while True:
             c = r.read1(65536)
             if not c: break
+            if self.first: self.first(); self.first = None
             n += c.count(b"data: "); last = (last + c)[-4096:]
             self.wfile.write(b"%x\r\n" % len(c) + c + b"\r\n"); self.wfile.flush()
         self.wfile.write(b"0\r\n\r\n")
         if s:
             i = last.rfind(b'"predicted_n":'); s.n_gen = int(last[i + 14:].split(b",")[0].split(b"}")[0]) if i >= 0 else n
+            self.seen = { k: float(m[-1]) for k in ("prompt_n", "prompt_ms", "predicted_n", "predicted_ms") for m in [re.findall(('"%s": *([0-9.]+)' % k).encode(), last)] if m }
         return True
     def do_GET(self):
-        if self.path == "/pd-stats": return self.answer(200, json.dumps(dict({ k: m.get() for k, m in M.items() }, ssd_kept=sum(d.kept for d in dds), ssd_hits=sum(d.hits for d in dds), missed=sum(d.missed for d in dds), slots=sum(len(d.slots) for d in dds), here=here[0], turned_away=here[1], requests=[d.load() for d in dds])).encode())
+        if self.path == "/pd-stats": return self.answer(200, json.dumps(dict({ k: m.get() for k, m in M.items() }, ssd_kept=sum(d.kept for d in dds), ssd_hits=sum(d.hits for d in dds), missed=sum(d.missed for d in dds), slots=sum(len(d.slots) for d in dds), here=here[0], turned_away=here[1], requests=[d.load() for d in dds], speed=dict(P=pp.v.get(), D=[d.v.get() for d in dds]), chose=chose)).encode())
         try: self.forward(None)
         except (BrokenPipeError, ConnectionResetError): self.close_connection = True
         except Exception as e: say("GET", self.path, repr(e)); self.close_connection = True
@@ -211,8 +260,12 @@ class H(BaseHTTPRequestHandler):
         finally:
             if self.wait: self.wait.stop()
             with here_l: here[0] -= 1
+    def learn(self, dd, at):   # the speeds of this answer, as its server reports them
+        g = self.seen; n = (at[0] + dd.writing()) / 2
+        if g.get("prompt_n"): dd.v.saw_read(g["prompt_n"], g.get("prompt_ms", 0) / 1000)
+        if g.get("predicted_n"): dd.v.saw_answer(g["predicted_n"], g.get("predicted_ms", 0), max(1.0, n))
     def serve(self, data):
-        s = dd = None; running = False
+        s = dd = None; running = False; queued = home = 0
         try:
             if self.path.split("?")[0] in ("/v1/chat/completions", "/chat/completions", "/completion", "/completions", "/v1/completions"):
                 ids = None
@@ -225,9 +278,19 @@ class H(BaseHTTPRequestHandler):
                     n = b.get("max_tokens") or b.get("max_completion_tokens") or b.get("n_predict") or 0; need = len(ids) + (n if n > 0 else 4096) + 8
                     new, _, home = min((d.new(ids), d.load(), i) for i, d in enumerate(dds)); lim = limit(ids, dds[home]); known = new < lim; moved = False
                     use_p = not known and (len(dds) == 1 or new >= LONG or not pp.line or min(d.load() for d in dds) > 0)   # P has a prompt waiting and a server is idle: it reads a short one itself
-                    if use_p: dd, s = through_p(ids, need); moved = s is not None
+                    queued = 0
+                    if AUTO:
+                        with pick_l:   # one after another: each sees what the others have chosen
+                            for d in dds: d.v.crowd += 0.1 * (min(d.load(), d.run) - d.v.crowd)
+                            pp.v.crowd += 0.1 * (M["p_wait"].n + M["p_read"].n - pp.v.crowd)
+                            c = costs(ids, n); _, way, best = c[0]; use_p = way == "moved"; held = dds[best].new(ids); known = not use_p and held < len(ids); chose[way] += 1; chose["home_left"] += new < len(ids) and best != home
+                            lim = max(lim, held + 1) if known else lim; home = best; queued = 0 if use_p else held
+                            if queued: dds[home].v.queue(queued); dds[home].come(1)
+                        say("cheapest: %s server %d, %.1f s; then %s" % (way, best, c[0][0], ", ".join("%s %d %.1f" % (w, i, t) for t, w, i in c[1:4])))
+                    if use_p: dd, s = through_p(ids, need, n); moved = s is not None
                     if not s:
-                        if known or 2 * new < len(ids): dd = dds[home]; dd.come(1)
+                        if queued: dd = dds[home]
+                        elif known or 2 * new < len(ids): dd = dds[home]; dd.come(1)
                         else: dd = pick()
                         M["d_wait"].add(1)
                         try: s = dd.take(ids, need)
@@ -236,17 +299,23 @@ class H(BaseHTTPRequestHandler):
                             dd.give(s); s = None; d2, s = through_p(ids, need); moved = s is not None; dd = d2 or dd; s = s or dd.take(ids, need)
                     direct = not moved; s.ids, s.n_gen = ids, 0; b["id_slot"] = s.i
                     if direct and known: b["n_new_max"] = 2 * lim
-                    data = json.dumps(b).encode(); M["d_run"].add(1); running = True
+                    data = json.dumps(b).encode(); M["d_run"].add(1); running = True; self.seen = {}; at = [dd.writing()]
                     say("%d tokens, %d of them new, server %d slot %d%s" % (len(ids), new, dds.index(dd), s.i, "" if moved or known else ", reads them itself"))
                     if direct:
-                        if self.forward(data, s, known, dd.url): return
+                        if queued: self.first = lambda v=dd.v, q=queued: v.queue(-q); queued = 0   # until its first token
+                        try: ok = self.forward(data, s, known, dd.url)
+                        finally:
+                            if self.first: self.first(); self.first = None
+                        if ok: self.learn(dd, at); return
                         say("D does not hold %d of these tokens as expected, through P" % len(ids)); dd.missed += 1; s.ids = []; dd.forget(ids); dd.give(s); s = None
                         d2, s = through_p(ids, need); dd = d2 or dd; s = s or dd.take(ids, need); s.ids, s.n_gen = ids, 0; b.pop("n_new_max", None); b["id_slot"] = s.i; data = json.dumps(b).encode()
             self.forward(data, s, False, dd and dd.url)
+            if running: self.learn(dd, at)
         except (BrokenPipeError, ConnectionResetError): self.close_connection = True   # the client left: closing D's connection stops its answer
         except Exception as e: say("POST", self.path, repr(e)); self.close_connection = True
         finally:
             if running: M["d_run"].add(-1)
+            if queued: dd = dd or dds[home]; dd.v.queue(-queued)
             if s: dd.give(s)
 class S(socketserver.ThreadingMixIn, HTTPServer): daemon_threads = True; allow_reuse_address = True; request_queue_size = 64
 if __name__ == "__main__":

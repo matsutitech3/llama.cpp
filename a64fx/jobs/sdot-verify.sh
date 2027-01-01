@@ -2941,16 +2941,16 @@ rwA|rwB|rwC)
   HL=($(scontrol show hostnames "$SLURM_JOB_NODELIST")); HP=$(IFS=,; echo "${HL[*]:0:$NR}"); HD=$(IFS=,; echo "${HL[*]:$NR:4}"); J=/tmp/$USER/prod-$SLURM_JOB_ID; TO=$(for h in ${HL[@]:$NR:4}; do echo $h:18095; done | paste -sd,)
   VV=("none||249088||" "MTP|LLAMA_N_RS_SEQ=3|131072||2048,8192,32768,120000"); DD2=$(ls $HOME/models/qwen38-fn/*DFlash2*.gguf 2>/dev/null | head -n 1)
   [ $PART = rwC ] && { HM=$HOME/models/qwen38-fn/mtp-Qwen3.8-Flash-Next-Q4_G64.gguf; HQ=${HM%Q4_G64.gguf}Q8_0.gguf; [ -s $HM ] || { $B/bin/llama-quantize --allow-requantize $HQ $HM.tmp Q4_G64 48 > /tmp/qm-$$ 2>&1 && mv $HM.tmp $HM || { tail -n 4 /tmp/qm-$$; rm -f $HM.tmp; }; }; ls -l $HQ $HM | awk '{print "   draft head", $5, $NF}' | sed "s|$HOME||"
-    VV=("none|LLAMA_STATE_TP=4|249088||" "MTP|LLAMA_STATE_TP=4 LLAMA_N_RS_SEQ=3|249088|PROD_DRAFTER=$HM|"); }
+    VV=("none|LLAMA_STATE_TP=4|249088||" "none, again|LLAMA_STATE_TP=4|249088||"); }
   for v in "${VV[@]}"; do IFS='|' read dr e wc we dl <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID; rm -rf $Q-r $Q-w; mkdir -p -m 700 $Q-r $Q-w; (umask 077; head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $Q-r/key; cp $Q-r/key $Q-w/key); echo "== $NR nodes read, 4 write, drafts: $dr"
-    nd=1; [ $dr = none ] || nd=
+    nd=1; [[ $dr == none* ]] || nd=
     SRC=$SRC PROD_TEST=1 PROD_HOLD=1 PROD_TAG=-r PROD_NODELIST=$HP PROD_NODES=$NR PROD_NODRAFT=1 PROD_UB=512 PROD_CUTS=$RC PROD_CTX=262144 PROD_USERS=1 PROD_XENV="GGML_SDOT_X8=$RX PD_SEND=$J-r/bin/state-send PD_SEND_ALL=1 PD_TO=$TO $e" PROD_DIR=$Q-r bash a64fx/serve/node.sh flashnext-8 > $Q-r/out 2>&1 & PA=$!
     env SRC=$SRC PROD_TEST=1 PROD_HOLD=1 PROD_TAG=-w PROD_NODELIST=$HD PROD_RECV=$HP PROD_NODRAFT=$nd PROD_CTX=$wc PROD_USERS=1 PROD_DIR=$Q-w $we bash a64fx/serve/node.sh flashnext-tp4 > $Q-w/out 2>&1 & PB=$!
     ok=1; for q in r w; do for i in $(seq 900); do [ -s $Q-$q/info ] && break; [ -e $Q-$q/gone ] && break; sleep 1; done; [ -s $Q-$q/info ] || { ok=0; echo "== side $q did not start"; grep -v "first line of\|Bearer" $Q-$q/out | tail -n 12 | cut -c1-220; }; done
-    if [ $ok = 1 ]; then u() { grep -o 'http://[^/]*' $Q-$1/info | head -n 1; }; grep -h "GB left" $Q-r/out $Q-w/out
+    if [ $ok = 1 ]; then u() { grep -o 'http://[^/]*' $Q-$1/info | head -n 1; }; grep -hE "GB left|arithmetic|SLOW" $Q-r/out $Q-w/out | cut -c1-300
       PD_KEY=$(cat $Q-r/key) timeout -s KILL 1500 python3 a64fx/tools/handover.py $(u r) $(u w) ${dl:-2048,8192,32768,120000,240000} 200 2>&1 | tail -n 24 | cut -c1-330
       grep -hE "mismatch|do not belong|cannot read|sending .* failed|GGML_ASSERT" $Q-r/server.log $Q-w/server.log | sort | uniq -c | head -n 8 | cut -c1-240; grep -h "MB for this node" $Q-w/server.log | cut -c1-160 | head -n 12; fi
-    touch $Q-r/stop $Q-w/stop; wait $PA $PB; rm -rf $Q-r $Q-w; done ;;
+    touch $Q-r/stop $Q-w/stop; wait $PA $PB; grep -h 'TRACE\|counted on' $Q-r/out | grep -v busiest | head -n 24 | cut -c1-230; rm -rf $Q-r $Q-w; done ;;
 rwD)
   # many users: Flash-Next read by 4 nodes, written by two groups of 4 (tensor parallelism), the router in front; chats of 2k tokens and answers of 400, no drafts                                   ~35 min
   HL=($(scontrol show hostnames "$SLURM_JOB_NODELIST")); J=/tmp/$USER/prod-$SLURM_JOB_ID; HP=$(IFS=,; echo "${HL[*]:0:4}"); G1=$(IFS=,; echo "${HL[*]:4:4}"); G2=$(IFS=,; echo "${HL[*]:8:4}")
@@ -2958,14 +2958,31 @@ rwD)
   # (one tag for both groups: the files have the same path on all writing nodes)
   env SRC=$SRC PROD_TEST=1 PROD_HOLD=1 PROD_TAG=-r PROD_NODELIST=$HP PROD_NODES=4 PROD_NODRAFT=1 PROD_UB=512 PROD_CUTS=12,24,36 PROD_CTX=262144 PROD_USERS=8 PROD_XENV="GGML_SDOT_X8=1 PD_SEND=$J-r/bin/state-send PD_SEND_ALL=1 LLAMA_STATE_TP=4 PD_TO=$(pt $G1);$(pt $G2)" PROD_DIR=$Q-r bash a64fx/serve/node.sh flashnext-8 > $Q-r/out 2>&1 & PA=$!
   for g in w x; do [ $g = w ] && hh=$G1 || hh=$G2; env SRC=$SRC PROD_TEST=1 PROD_HOLD=1 PROD_TAG=-w PROD_NODELIST=$hh PROD_RECV=$HP PROD_NODRAFT=1 PROD_CTX=${RWC:-131072} PROD_USERS=16 PROD_DIR=$Q-$g bash a64fx/serve/node.sh flashnext-tp4 > $Q-$g/out 2>&1 & eval P$g=$!; done
-  ok=1; for q in r w x; do for i in $(seq 900); do [ -s $Q-$q/info ] && break; [ -e $Q-$q/gone ] && break; sleep 1; done; [ -s $Q-$q/info ] || { ok=0; echo "== side $q did not start"; grep -v "first line of\|Bearer" $Q-$q/out | tail -n 12 | cut -c1-220; }; done; grep -h "GB left" $Q-?/out
+  ok=1; for q in r w x; do for i in $(seq 900); do [ -s $Q-$q/info ] && break; [ -e $Q-$q/gone ] && break; sleep 1; done; [ -s $Q-$q/info ] || { ok=0; echo "== side $q did not start"; grep -v "first line of\|Bearer" $Q-$q/out | tail -n 12 | cut -c1-220; }; done; grep -hE "GB left|arithmetic|SLOW" $Q-?/out | cut -c1-300
   if [ $ok = 1 ]; then u() { grep -o 'http://[^/]*' $Q-$1/info | head -n 1; }; export PD_KEY=$(cat $Q-r/key); export CHAT_KW='{ "enable_thinking": false }'
-    PD_REMOTE=1 python3 a64fx/tools/pd-router.py 18099 $(u r) $(u w),$(u x) - 18095 $Q-r 2> $Q-r/router.log & RR=$!; sleep 5
-    PD_PAUSE=1 timeout -s KILL 2400 python3 a64fx/tools/pd-load.py "4 read, 2 x 4 write" http://127.0.0.1:18099 1,4,8,16,32 2000 400 65536 1 2>&1 | cut -c1-330
-    PD_PAUSE=8 timeout -s KILL 1500 python3 a64fx/tools/pd-load.py "4 read, 2 x 4 write, long" http://127.0.0.1:18099 8 24000 400 65536 2 2>&1 | cut -c1-330
-    echo "== router"; grep -v "Bearer" $Q-r/router.log | grep -E "ready|not used|repr|does not hold|through P" | awk 'n++ < 12 || /not used|does not hold/' | head -n 30 | cut -c1-260; kill $RR
+    for au in 0 1; do echo "== router, PD_AUTO=$au"; PD_AUTO=$au PD_SPEED=${RWS:-1100,300,17,4,0.4,0.02,1.2} PD_REMOTE=1 python3 a64fx/tools/pd-router.py 18099 $(u r) $(u w),$(u x)${RWM:-} - 18095 $Q-r 2> $Q-r/router.log & RR=$!; sleep 5; U0=http://127.0.0.1:18099
+      PD_PAUSE=1 timeout -s KILL 1500 python3 a64fx/tools/pd-load.py "chat" $U0 ${RWU:-8,32} 2000 400 65536 1 2>&1 | grep -E "^==|RESULT|first token|per user|failed:" | cut -c1-300
+      PD_PAUSE=8 timeout -s KILL 1500 python3 a64fx/tools/pd-load.py "long" $U0 8 24000 400 65536 2 2>&1 | grep -E "^==|RESULT|first token|per user|failed:" | cut -c1-300
+      curl --noproxy '*' -s $U0/pd-stats | python3 -c 'import json, sys; j = json.load(sys.stdin); print("   learned:", json.dumps(j["speed"]), j["chose"])' | cut -c1-900
+      grep -v Bearer $Q-r/router.log | grep -E "not used|does not hold|repr|rror" | head -n 6 | cut -c1-240; kill $RR; wait $RR 2>/dev/null; done
     grep -hE "mismatch|do not belong|cannot read|sending .* failed|GGML_ASSERT" $Q-?/server.log | sort | uniq -c | head -n 8 | cut -c1-240; fi
   touch $Q-r/stop $Q-w/stop $Q-x/stop; wait $PA $Pw $Px; rm -rf $Q-r $Q-w $Q-x ;;
+rwE)
+  # Qwen4 on 8 nodes: 4 read, 4 answer each by itself, the router in front with fixed rules and with PD_AUTO                                                                                           ~35 min
+  HL=($(scontrol show hostnames "$SLURM_JOB_NODELIST")); J=/tmp/$USER/prod-$SLURM_JOB_ID; HP=$(IFS=,; echo "${HL[*]:0:4}"); TO=$(for h in ${HL[@]:4:4}; do echo $h:18095; done | paste -sd,); Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID
+  for q in r 4 5 6 7; do rm -rf $Q-$q; mkdir -p -m 700 $Q-$q; done; (umask 077; head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $Q-r/key; for q in 4 5 6 7; do cp $Q-r/key $Q-$q/key; done); PL=
+  env SRC=$SRC PROD_TEST=1 PROD_HOLD=1 PROD_TAG=-r PROD_NODELIST=$HP PROD_NODRAFT=1 PROD_CTX=262144 PROD_USERS=8 PROD_XENV="GGML_SDOT_X8=1 PD_SEND=$J-r/bin/state-send PD_SEND_ALL=1 PD_TO=$TO" PROD_DIR=$Q-r bash a64fx/serve/node.sh qwen4-4 > $Q-r/out 2>&1 & PL="$PL $!"
+  for q in 4 5 6 7; do env SRC=$SRC PROD_TEST=1 PROD_HOLD=1 PROD_TAG=-w PROD_NODELIST=${HL[$q]} PROD_RECV=$HP PROD_NODRAFT=1 PROD_DIR=$Q-$q bash a64fx/serve/node.sh qwen4-1 > $Q-$q/out 2>&1 & PL="$PL $!"; done
+  ok=1; for q in r 4 5 6 7; do for i in $(seq 900); do [ -s $Q-$q/info ] && break; [ -e $Q-$q/gone ] && break; sleep 1; done; [ -s $Q-$q/info ] || { ok=0; echo "== side $q did not start"; grep -v "first line of\|Bearer" $Q-$q/out | tail -n 12 | cut -c1-220; }; done; grep -hE "GB left|arithmetic|SLOW" $Q-?/out | cut -c1-300
+  if [ $ok = 1 ]; then u() { grep -o 'http://[^/]*' $Q-$1/info | head -n 1; }; export PD_KEY=$(cat $Q-r/key); export CHAT_KW='{ "enable_thinking": false }'; UD=$(for q in 4 5 6 7; do u $q; done | paste -sd,)
+    timeout -s KILL 900 python3 a64fx/tools/handover.py $(u r) $(u 4) 2048,32768,120000 200 2>&1 | tail -n 8 | cut -c1-330
+    for au in 0 1; do echo "== router, PD_AUTO=$au"; PD_AUTO=$au PD_SPEED=2700,680,11.8,5,0.3,0.01,0.4 PD_REMOTE=1 python3 a64fx/tools/pd-router.py 18099 $(u r) $UD - 18095 $Q-r 2> $Q-r/router.log & RR=$!; sleep 5; U0=http://127.0.0.1:18099
+      PD_PAUSE=4 timeout -s KILL 900 python3 a64fx/tools/pd-load.py "chat" $U0 8,16 3000 300 131072 1 2>&1 | grep -E "^==|RESULT|first token|per user|failed:" | cut -c1-300
+      PD_PAUSE=8 timeout -s KILL 900 python3 a64fx/tools/pd-load.py "long" $U0 16 20000 300 131072 3 2>&1 | grep -E "^==|RESULT|first token|per user|failed:" | cut -c1-300
+      curl --noproxy '*' -s $U0/pd-stats | python3 -c 'import json, sys; j = json.load(sys.stdin); print("   learned:", json.dumps(j["speed"]), j["chose"])' | cut -c1-1100
+      grep -v Bearer $Q-r/router.log | grep -E "not used|does not hold|repr|rror" | head -n 6 | cut -c1-240; kill $RR; wait $RR 2>/dev/null; done
+    grep -hE "mismatch|do not belong|cannot read|sending .* failed|GGML_ASSERT" $Q-?/server.log | sort | uniq -c | head -n 8 | cut -c1-240; fi
+  for q in r 4 5 6 7; do touch $Q-$q/stop; done; wait $PL; for q in r 4 5 6 7; do rm -rf $Q-$q; done ;;
 qpG)
   # Mistral 5 Nano on 8 nodes that only read: experts as bytes too (GGML_SDOT_X8=3), window 262144                                                                                                ~20 min
   QPM=mistral-4; QPN=8; QPC=$(. a64fx/serve/profiles.sh; profile mistral-4; python3 a64fx/tools/even-cuts.py $MODEL 8); echo "   cuts $QPC"; QPE="GGML_SDOT_X8=1|GGML_SDOT_X8=3" ;;&

@@ -32,6 +32,9 @@ up() { srun --overlap -N $NODES -w $H --ntasks-per-node=1 -c 48 -K -l env MALLOC
     -c $CTX -b $UB -ub $UB -np $USERS $KV --cache-ram $CRAM --ctx-checkpoints $CKPT --jinja --alias ${NAME%%-*} --slot-save-path $L/ --host 0.0.0.0 --port $PORT --threads-http 24 $ARGS > $R/server.log 2>&1 & PB=$!
   local hs=${HL[0]} h r; [ $MODE = each ] && hs=${HL[*]}
   for h in $hs; do r=0; for i in $(seq 1800); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' http://$h:$PORT/health)" = 200 ] && { r=1; break; }; kill -0 $PB 2>/dev/null || break; sleep 1; done; [ $r = 1 ] || { echo "== no server on $h"; grep -hE "GGML_ASSERT|GGML_ABORT|terminate called|what\(\)|SIG[A-Z]+|error:|failed to|^[0-9]*: *#[0-9]+ .*(ggml|llama|server|common|sdot|std::)" $R/server.log | grep -v "Bearer" | head -n 30 | cut -c1-220; tail -n 8 $R/server.log | cut -c1-200; return 1; }; done; }
+# one slow node holds up all of them
+if [ $NODES -gt 1 ] && clang++ -Ofast -mcpu=a64fx -fopenmp a64fx/tools/node-speed.cpp -o $R/node-speed 2>/dev/null; then
+  all $R/node-speed 2>/dev/null | sort -V > $R/speeds; awk '{m[NR] = $2; c[NR] = $3; n[NR] = $1; x = x < $2 ? $2 : x; y = y < $3 ? $3 : y} END{for (i = 1; i <= NR; i++) {o = o " " n[i] "=" m[i] "/" c[i]; if (m[i] < 0.9 * x || c[i] < 0.9 * y) w = w " " n[i]} print "   memory GB/s / arithmetic:" o; if (w != "") print "   SLOW NODES:" w}' $R/speeds; fi
 echo "$(date +%T) $NAME on $NODES node(s): $H"; up || { touch $R/gone; exit 1; }
 # the start that copies the tables to the SSD leaves the node's memory full of the file's pages, and the weights end up on the wrong memory banks: the same server wrote 70 tok/s after it and 82 after a second start (s053)
 if [ -z "${PROD_NORESTART:-}" ] && grep -q "LLAMA_STAGE: staged" $R/server.log; then echo "$(date +%T) the tables are on the SSD now: starting once more"; stop $PB; up || { touch $R/gone; exit 1; }; fi
