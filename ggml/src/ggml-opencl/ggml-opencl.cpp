@@ -1835,6 +1835,7 @@ static struct ggml_cl_stream_state {
     bool     quit  = false;
     bool     idle  = true;
     bool     drain = false;
+    bool     lent  = true;          // the cache of the CPU uses the slots
     int      cur   = -1;            // layer that the host is enqueueing
     uint64_t clock = 0;
     int64_t  us_stall = 0, us_read = 0, us_gpu = 0, us_seed = 0, n_read = 0;
@@ -1873,7 +1874,7 @@ static struct ggml_cl_stream_state {
             if (quit) { return; }
             if (drain) {
                 want.clear();
-                for (auto & s : slots) { if (s.state == 2 && s.used) { finish(lk, s); } }
+                for (auto & s : slots) { if (s.state == 2 && s.used) { finish(lk, s); } s.state = 0; s.il = -1; }
                 drain = false;
                 cv.notify_all();
                 continue;
@@ -1909,6 +1910,7 @@ static struct ggml_cl_stream_state {
         for (auto & s : slots) {
             s.buf = ggml_backend_buft_alloc_buffer(ggml_cl_stream_buft(), n);
             GGML_ASSERT(s.buf && "no memory for the layer slots");
+            ggml_stream_add_slot(ggml_backend_buffer_get_base(s.buf), n);
         }
         GGML_LOG_INFO("stream: %zu layer slots of %zu MiB for the GPU\n", slots.size(), n >> 20);
         th = std::thread([this] { run(); });
@@ -1953,6 +1955,7 @@ bool ggml_cl_stream_acquire(const ggml_tensor * t, cl_mem * mem, cl_ulong * offs
     if (!ggml_stream_enabled() || !ggml_stream_locate(t, &p)) { return false; }
     auto & g = *g_cl_stream;
     std::unique_lock<std::mutex> lk(g.mtx);
+    if (g.lent) { ggml_stream_lend_slots(false); g.lent = false; g.idle = false; }
     if (g.cur != p.layer) {
         g.cur = p.layer;
         g.ask(p.layer);
@@ -1997,6 +2000,7 @@ static void ggml_cl_stream_batch(bool active) {
     if (g.slots.empty()) { return; }
     g.cur = -1;
     if (active) {
+        if (g.lent) { ggml_stream_lend_slots(false); g.lent = false; }
         g.idle = false;
         g.ask(ggml_stream_next_layer(-1));
     } else if (!g.idle) {
@@ -2004,6 +2008,8 @@ static void ggml_cl_stream_batch(bool active) {
         g.cv.notify_all();
         g.cv.wait(lk, [&] { return !g.drain; });
         g.idle = true;
+        ggml_stream_lend_slots(true);
+        g.lent = true;
         if (getenv("GGML_STREAM_TRACE")) {
             fprintf(stderr, "stream: prompt: %lld layers read in %.2f s, GPU waited %.2f s for the SSD, SSD waited %.2f s for the GPU, copies to the cache %.2f s\n",
                     (long long) g.n_read, g.us_read / 1e6, g.us_stall / 1e6, g.us_gpu / 1e6, g.us_seed / 1e6);

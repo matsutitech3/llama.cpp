@@ -14,6 +14,8 @@ GGML_API bool ggml_stream_enabled(void);
 GGML_API bool ggml_stream_type_ok(enum ggml_type type);   // plain block layouts that CPU and GPU both read in place
 GGML_API ggml_backend_buffer_type_t ggml_stream_buffer_type(void);
 GGML_API void ggml_stream_set_alloc(void * (*alloc)(size_t size), void (*alloc_slots)(size_t layer_size));
+GGML_API void ggml_stream_add_slot(void * base, size_t size);
+GGML_API void ggml_stream_lend_slots(bool lend);
 GGML_API bool ggml_stream_is_buft(ggml_backend_buffer_type_t buft);
 GGML_API void ggml_stream_register(const struct ggml_tensor * t, const char * path, size_t offs);
 

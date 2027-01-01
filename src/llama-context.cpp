@@ -918,7 +918,7 @@ static void llama_hybrid_set_active(uint32_t n_tokens) {
     static const uint32_t min_tokens = []() {
         const char * e = getenv("LLAMA_HYBRID_MIN_TOKENS");
         const char * s = getenv("GGML_STREAM_EXPERTS");   // experts on the SSD: the GPU needs whole layers, which only pays for longer prompts
-        return e ? (uint32_t) atoi(e) : s && s[0] == '1' ? 256u : 32u;
+        return e ? (uint32_t) atoi(e) : s && s[0] == '1' ? 128u : 32u;
     }();
     if (fn) {
         fn(n_tokens >= min_tokens);

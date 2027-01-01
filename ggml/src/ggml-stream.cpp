@@ -138,10 +138,10 @@ struct stream_class {
     size_t size = 0;
     size_t n_total = 0;            // experts of this size in the model
     size_t n_layer = 0;
-    std::vector<char *> mem;       // chunks of n_chunk entries
-    size_t n_chunk = 1;
-    char * addr(int i) const { return mem[i / n_chunk] + (i % n_chunk) * size; }
-    int    used = 0;
+    std::vector<char *> at;        // address of each entry
+    std::vector<int>    unused;
+    int    n_fixed = 0;            // the entries after these are in the layer slots, lent while the GPU does not need them
+    char * addr(int i) const { return at[i]; }
     int    head = -1, tail = -1;
     std::vector<stream_entry> e;
 
@@ -168,6 +168,7 @@ static struct stream_state {
     std::vector<std::unique_ptr<stream_tensor>> tensors;
     std::map<int, stream_layer> layers;
     std::vector<stream_class>   classes;
+    std::vector<std::pair<char *, size_t>> lent;   // the layer slots
 
     // the op in progress
     std::vector<stream_job> jobs;
@@ -281,30 +282,45 @@ static void stream_setup() {
     }
     const char * e = getenv("GGML_STREAM_CACHE_MIB");
     const size_t avail = phys_free();
-    const size_t keep  = 2560ull << 20;   // for the system and the buffers that are not touched yet
+    const size_t keep  = 1792ull << 20;   // for the system and the buffers that are not touched yet (about 0.5 GiB)
     size_t want = e ? (size_t) atoll(e) << 20 : avail > keep + (512ull << 20) ? avail - keep : 512ull << 20;
-    want = std::min(want, total);
+    // the slots go to the most common size; the other sizes get more of the rest, so that all have the same share
+    size_t lent = 0;
+    for (auto & x : g.lent) { lent += x.second; }
+    stream_class * big = &g.classes[0];
+    for (auto & c : g.classes) { if (c.n_total > big->n_total) { big = &c; } }
+    want = std::min(want + lent, total);
     int n_plain = 0, n_chunks = 0;
     for (auto & c : g.classes) {
+        size_t n_slot = 0;
+        if (&c == big) { for (auto & x : g.lent) { n_slot += x.second / c.size; } }
         size_t n = (size_t) ((double) want * (c.size * c.n_total) / total) / c.size;
-        n = std::min(std::max<size_t>(n, 256), c.n_total);
-        c.n_chunk = (1ull << 30) / c.size;
-        for (size_t k = 0; k < n; k += c.n_chunk) {
-            const size_t bytes = std::min(c.n_chunk, n - k) * c.size;
-            char * m = g_alloc && n_plain == 0 ? (char *) g_alloc(bytes) : nullptr;
-            if (!m) { m = (char *) vm_reserve(bytes, true); ++n_plain; }
+        n = std::min(std::max<size_t>(n > n_slot ? n - n_slot : 0, 256), c.n_total);
+        const size_t n_chunk = (1ull << 30) / c.size;
+        for (size_t k = 0; k < n; k += n_chunk) {
+            const size_t k_n = std::min(n_chunk, n - k);
+            char * m = g_alloc && n_plain == 0 ? (char *) g_alloc(k_n * c.size) : nullptr;
+            if (!m) { m = (char *) vm_reserve(k_n * c.size, true); ++n_plain; }
             GGML_ASSERT(m && "no memory for the expert cache");
-            c.mem.push_back(m);
             ++n_chunks;
+            for (size_t i = 0; i < k_n; ++i) { c.at.push_back(m + i * c.size); }
         }
-        c.e.resize(n);
+        c.n_fixed = (int) c.at.size();
+        if (&c == big) { for (auto & x : g.lent) { for (size_t i = 0; i < x.second / c.size; ++i) { c.at.push_back(x.first + i * c.size); } } }
+        c.e.resize(c.at.size());
+        for (int i = (int) c.at.size(); i-- > 0; ) { c.unused.push_back(i); }
     }
     g.trace = getenv("GGML_STREAM_TRACE") != nullptr;
+    fprintf(stderr, "stream: %zu layers, %.2f GiB of experts on the SSD, cache %.2f GiB (%.0f%%, %s memory), free RAM %.1f GiB\n", g.layers.size(), total / 1073741824.0,
+            want / 1073741824.0, 100.0 * want / total, n_plain == 0 ? "shared" : n_plain == n_chunks ? "plain" : "part shared, part plain", avail / 1073741824.0);
     if (const char * fi = getenv("GGML_STREAM_TRACE_IDS")) { g.f_ids = ggml_fopen(fi, "w"); }
     fprintf(stderr, "stream: %zu layers, %.2f GiB of experts on the SSD, cache %.2f GiB (%.0f%%, %s memory), free RAM %.1f GiB\n", g.layers.size(), total / 1073741824.0,
             want / 1073741824.0, 100.0 * want / total, n_plain == 0 ? "shared" : n_plain == n_chunks ? "plain" : "part shared, part plain", avail / 1073741824.0);
     g.ready = true;
 }
+
+// called by the backend for each of its layer slots (from g_alloc_slots, g.mtx is held)
+extern "C" void ggml_stream_add_slot(void * base, size_t size) { g.lent.push_back({ (char *) base, size }); }
 
 static stream_tensor * stream_find(const ggml_tensor * t) {
     if (!t->buffer || !ggml_stream_is_buft(t->buffer->buft)) { return nullptr; }
@@ -312,18 +328,24 @@ static stream_tensor * stream_find(const ggml_tensor * t) {
     return nullptr;
 }
 
+static void stream_drop(stream_class & c, int i) {
+    c.unlink(i);
+    stream_layer & o = g.layers[c.e[i].layer];
+    o.entry[c.e[i].ex] = -1;
+    for (auto * t : o.parts) { t->ptr[c.e[i].ex] = nullptr; }
+    c.e[i].layer = -1;
+}
+
 // an entry for (layer, ex), evicting the least recently used one; g.mtx is held. The caller fills it.
 static int stream_take(int il, stream_layer & l, int ex) {
     stream_class & c = g.classes[l.cls];
     int i;
-    if (c.used < (int) c.e.size()) {
-        i = c.used++;
+    if (!c.unused.empty()) {
+        i = c.unused.back();
+        c.unused.pop_back();
     } else {
         i = c.head;
-        c.unlink(i);
-        stream_layer & o = g.layers[c.e[i].layer];
-        o.entry[c.e[i].ex] = -1;
-        for (auto * t : o.parts) { t->ptr[c.e[i].ex] = nullptr; }
+        stream_drop(c, i);
     }
     c.e[i].layer = il;
     c.e[i].ex    = ex;
@@ -331,6 +353,18 @@ static int stream_take(int il, stream_layer & l, int ex) {
     l.entry[ex] = i;
     for (auto * t : l.parts) { t->ptr[ex] = c.addr(i) + t->blk_offs; }
     return i;
+}
+
+// lend = false: a large batch starts and the GPU needs its slots; true: the cache may use them
+extern "C" void ggml_stream_lend_slots(bool lend) {
+    std::lock_guard<std::mutex> lk(g.mtx);
+    for (auto & c : g.classes) {
+        c.unused.erase(std::remove_if(c.unused.begin(), c.unused.end(), [&](int i) { return i >= c.n_fixed; }), c.unused.end());
+        for (int i = c.n_fixed; i < (int) c.e.size(); ++i) {
+            if (c.e[i].layer >= 0) { stream_drop(c, i); }
+            if (lend) { c.unused.push_back(i); }
+        }
+    }
 }
 
 extern "C" bool ggml_stream_enabled(void) {
@@ -513,7 +547,7 @@ extern "C" void ggml_stream_seed(int layer, const char * slot, const int * count
     for (int i = 0; i < l.n_expert; ++i) { if (count[i] > 0) { order.push_back(i); } }
     std::sort(order.begin(), order.end(), [&](int a, int b) { return count[a] > count[b]; });
     const stream_class & c = g.classes[l.cls];
-    order.resize(std::min(order.size(), c.e.size() / c.n_layer));
+    order.resize(std::min(order.size(), (size_t) c.n_fixed / c.n_layer));
     for (size_t k = order.size(); k-- > 0; ) {   // the most used one last, so that it is evicted last
         const int ex = order[k];
         std::lock_guard<std::mutex> lk(g.mtx);
