@@ -90,6 +90,8 @@ GB</a></li>
 GB</a></li>
 <li><a href="#agnes-3.1-flash" id="toc-agnes-3.1-flash">Agnes 3.1
 Flash</a></li>
+<li><a href="#laptops-on-sale-what-to-expect" id="toc-laptops-on-sale-what-to-expect">Laptops on sale: what to
+expect</a></li>
 <li><a href="#how-the-projections-were-made" id="toc-how-the-projections-were-made">How the projections were
 made</a></li>
 <li><a href="#setting-up-another-x2-model" id="toc-setting-up-another-x2-model">Setting up another X2
@@ -1879,6 +1881,139 @@ IQ3_XXS, and wrote 35% more tokens.</li>
 <code>-Code</code>. It was not tried with 32 GB of RAM. Images and tool
 use were not tested.</li>
 </ul>
+<h2 id="laptops-on-sale-what-to-expect">Laptops on sale: what to
+expect</h2>
+<p>Only the first row was measured. All other rows are projections and
+should be read as rough ranges. Speeds are for Mode B (GPU reads, CPU
+writes) at empty context without drafts, in t/s.</p>
+<table>
+<colgroup>
+<col style="width: 13%" />
+<col style="width: 8%" />
+<col style="width: 43%" />
+<col style="width: 10%" />
+<col style="width: 13%" />
+<col style="width: 12%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Chip</th>
+<th>RAM</th>
+<th>Examples</th>
+<th>Best model</th>
+<th>Read</th>
+<th>Write</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>X2E-94 Extreme</td>
+<td>48 GB</td>
+<td>ASUS Zenbook A16</td>
+<td>iq4nl-d4</td>
+<td>343 (measured)</td>
+<td>43 (measured)</td>
+</tr>
+<tr class="even">
+<td>X2E-90</td>
+<td>64 GB</td>
+<td>HP EliteBook X G2q</td>
+<td>iq4nl-d4</td>
+<td>about 275</td>
+<td>31–38</td>
+</tr>
+<tr class="odd">
+<td>X2E-78</td>
+<td>64 GB</td>
+<td>Surface Laptop, Surface Pro</td>
+<td>iq4nl-d4</td>
+<td>160–185</td>
+<td>22–27</td>
+</tr>
+<tr class="even">
+<td>X2E-90, X2E-88</td>
+<td>32 GB</td>
+<td>HP EliteBook X G2q, Yoga Slim 7x, ProArt PZ14</td>
+<td>IQ3_XXS</td>
+<td>about 245</td>
+<td>23–29</td>
+</tr>
+<tr class="odd">
+<td>X2E-84, X2E-80</td>
+<td>32 GB</td>
+<td>HP EliteBook X G2q, Yoga Slim 7x, ThinkPad T14s</td>
+<td>IQ3_XXS</td>
+<td>180–210</td>
+<td>18–22</td>
+</tr>
+<tr class="even">
+<td>X2E-78</td>
+<td>32 GB</td>
+<td>Surface Laptop, Surface Pro</td>
+<td>IQ3_XXS</td>
+<td>145–165</td>
+<td>17–21</td>
+</tr>
+<tr class="odd">
+<td>X2P-64</td>
+<td>32 GB</td>
+<td>Surface Laptop</td>
+<td>IQ3_XXS</td>
+<td>135–150</td>
+<td>18–21</td>
+</tr>
+<tr class="even">
+<td>X2P-42</td>
+<td>32 GB</td>
+<td>HP EliteBook X G2q</td>
+<td>IQ3_XXS</td>
+<td>70–80</td>
+<td>13–17</td>
+</tr>
+<tr class="odd">
+<td>X2E-84</td>
+<td>24 GB</td>
+<td>HP OmniBook X 16</td>
+<td>IQ2_S</td>
+<td>90–105</td>
+<td>17–21</td>
+</tr>
+<tr class="even">
+<td>X2P-42</td>
+<td>24 GB</td>
+<td>HP EliteBook X G2q</td>
+<td>IQ2_S</td>
+<td>35–40</td>
+<td>12–16</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>48 GB</strong> was found only in the Zenbook A16, the only
+laptop with the Extreme chip and its 228 GB/s memory.</li>
+<li><strong>64 GB</strong> adds capacity, not speed: longer contexts,
+more chats and room for Agnes 3.1 Flash, which should write at 22–27 t/s
+on the X2E-90 and 16–19 on the X2E-78.</li>
+<li><strong>32 GB:</strong> the X2E-88 and X2E-90 have 12 prime cores,
+the other chips 6. The iq4nl-d4 file also fits with one 32K chat and
+should write at about 28–36 t/s on those two, but memory is tight.</li>
+<li><strong>16 GB</strong>, a common size, is too small for every Qwen4
+file here. Pass a smaller model with <code>-Model</code>.</li>
+</ul>
+<p>Each row takes the chip&#39;s range from the table at the start of this
+chapter. The IQ3_XXS and IQ2_S rows multiply it by the speed of that
+file relative to iq4nl-d4 (reading 1.14 and 1.13, writing 0.81 and
+0.84). They also include the slowdown measured here with memory held
+back: about 0.8 (reading) and 0.94 (writing) for 32 GB, 0.4 and 0.87 for
+24 GB. Thin laptops and tablets may slow down further under long
+loads.</p>
+<p>The list was compiled on 1 January 2027 and is not complete. Sources:
+<a href="https://www.qualcomm.com/laptops/products/snapdragon-x2-elite">Qualcomm</a>,
+<a href="https://www.notebookcheck.net/HP-releases-new-14-inch-laptop-globally-with-64-GB-RAM-and-700-nit-OLED-display.1306180.0.html">Notebookcheck
+on the EliteBook X</a>, <a href="https://www.microsoft.com/en-us/store/configure/surface-laptop-13-8-inch-8th-edition/8mzbmmcjzpmf">Microsoft
+Store</a>, <a href="https://surfacetip.com/surface-pro-12/">SurfaceTip</a>, <a href="https://thedeskbrief.com/best-snapdragon-x2-elite-laptops-2026/">The
+Desk Brief</a>. If you own one of these machines, please report your
+<code>oryon-check.ps1</code> numbers.</p>
 <h2 id="how-the-projections-were-made">How the projections were
 made</h2>
 <ul>

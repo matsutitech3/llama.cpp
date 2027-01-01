@@ -1634,6 +1634,92 @@ powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1 -Code
   Images and tool use were not tested.
 \end{itemize}
 
+\hypertarget{laptops-on-sale-what-to-expect}{%
+\subsection{Laptops on sale: what to
+expect}\label{laptops-on-sale-what-to-expect}}
+
+Only the first row was measured. All other rows are projections and
+should be read as rough ranges. Speeds are for Mode B (GPU reads, CPU
+writes) at empty context without drafts, in t/s.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1300}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.0850}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.4350}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1000}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1300}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1200}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Chip
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+RAM
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Examples
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Best model
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Read
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Write
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+X2E-94 Extreme & 48 GB & ASUS Zenbook A16 & iq4nl-d4 & 343 (measured) &
+43 (measured) \\
+X2E-90 & 64 GB & HP EliteBook X G2q & iq4nl-d4 & about 275 & 31--38 \\
+X2E-78 & 64 GB & Surface Laptop, Surface Pro & iq4nl-d4 & 160--185 &
+22--27 \\
+X2E-90, X2E-88 & 32 GB & HP EliteBook X G2q, Yoga Slim 7x, ProArt PZ14 &
+IQ3\_XXS & about 245 & 23--29 \\
+X2E-84, X2E-80 & 32 GB & HP EliteBook X G2q, Yoga Slim 7x, ThinkPad T14s
+& IQ3\_XXS & 180--210 & 18--22 \\
+X2E-78 & 32 GB & Surface Laptop, Surface Pro & IQ3\_XXS & 145--165 &
+17--21 \\
+X2P-64 & 32 GB & Surface Laptop & IQ3\_XXS & 135--150 & 18--21 \\
+X2P-42 & 32 GB & HP EliteBook X G2q & IQ3\_XXS & 70--80 & 13--17 \\
+X2E-84 & 24 GB & HP OmniBook X 16 & IQ2\_S & 90--105 & 17--21 \\
+X2P-42 & 24 GB & HP EliteBook X G2q & IQ2\_S & 35--40 & 12--16 \\
+\end{longtable}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{48 GB} was found only in the Zenbook A16, the only laptop with
+  the Extreme chip and its 228 GB/s memory.
+\item
+  \textbf{64 GB} adds capacity, not speed: longer contexts, more chats
+  and room for Agnes 3.1 Flash, which should write at 22--27 t/s on the
+  X2E-90 and 16--19 on the X2E-78.
+\item
+  \textbf{32 GB:} the X2E-88 and X2E-90 have 12 prime cores, the other
+  chips 6. The iq4nl-d4 file also fits with one 32K chat and should
+  write at about 28--36 t/s on those two, but memory is tight.
+\item
+  \textbf{16 GB}, a common size, is too small for every Qwen4 file here.
+  Pass a smaller model with {\codefont -{}\allowbreak{}Model}.
+\end{itemize}
+
+Each row takes the chip\textquotesingle s range from the table at the
+start of this chapter. The IQ3\_XXS and IQ2\_S rows multiply it by the
+speed of that file relative to iq4nl-d4 (reading 1.14 and 1.13, writing
+0.81 and 0.84). They also include the slowdown measured here with memory
+held back: about 0.8 (reading) and 0.94 (writing) for 32 GB, 0.4 and
+0.87 for 24 GB. Thin laptops and tablets may slow down further under
+long loads.
+
+The list was compiled on 1 January 2027 and is not complete. Sources:
+\href{https://www.qualcomm.com/laptops/products/snapdragon-x2-elite}{Qualcomm},
+\href{https://www.notebookcheck.net/HP-releases-new-14-inch-laptop-globally-with-64-GB-RAM-and-700-nit-OLED-display.1306180.0.html}{Notebookcheck
+on the EliteBook X},
+\href{https://www.microsoft.com/en-us/store/configure/surface-laptop-13-8-inch-8th-edition/8mzbmmcjzpmf}{Microsoft
+Store}, \href{https://surfacetip.com/surface-pro-12/}{SurfaceTip},
+\href{https://thedeskbrief.com/best-snapdragon-x2-elite-laptops-2026/}{The
+Desk Brief}. If you own one of these machines, please report your
+{\codefont oryon-{}\allowbreak{}check.\allowbreak{}ps1} numbers.
+
 \hypertarget{how-the-projections-were-made}{%
 \subsection{How the projections were
 made}\label{how-the-projections-were-made}}

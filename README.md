@@ -28,7 +28,7 @@ powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1                 # cha
 | Qwen4-35B-A3B, 2-bit | `IQ2_S` | 24 GB | 387 / 36 | 549 |
 | Agnes 3.1 Flash, 42B, 4-bit | `Agnes` | 48 GB | 296 / 31, code 45 with `-Code` | 543 |
 
-Empty context, 1 January 2027, thinking off for the tasks; the differences in solved tasks are not significant. Little free memory makes all of them slower. [What fits](docs/oryon/CONFIGS.md#which-model-for-which-ram) | [Agnes](docs/oryon/RESULTS.md#agnes-31-flash)
+Empty context, 1 January 2027, thinking off for the tasks; the differences in solved tasks are not significant. Little free memory makes all of them slower. [What fits](docs/oryon/CONFIGS.md#which-model-for-which-ram) | [Projected speeds on other X2 laptops](docs/oryon/CONFIGS.md#laptops-on-sale-what-to-expect) | [Agnes](docs/oryon/RESULTS.md#agnes-31-flash)
 
 Needs Windows 11 on Arm. 48 GB runs the 4-bit file with full settings, 32 GB with compact ones; no 32 or 24 GB machine has been tested. Other Snapdragon chips, including the Surface Pro, are untested: please report your numbers.
 [Install guide](docs/oryon/INSTALL.md) | [User manual](docs/oryon/manual/llama-snapdragon-manual.pdf) | [Which chips and RAM](docs/oryon/CONFIGS.md) | [All results](docs/oryon/RESULTS.md)

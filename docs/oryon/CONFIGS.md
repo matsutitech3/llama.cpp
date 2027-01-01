@@ -70,6 +70,32 @@ powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1 -Code                
 
 It ran with 64K of context and 4 chats on the 48 GB laptop (22.3 GiB for the server, 23.6 with `-Code`). It was not tried on 32 GB. Images are not set up.
 
+## Laptops on sale: what to expect
+
+Only the first row was measured. All other rows are projections and should be read as rough ranges. Speeds are for the hybrid mode (GPU reads, CPU writes) at empty context without drafts, in t/s.
+
+| Chip | RAM | Examples | Best model | Read | Write |
+| --- | --- | --- | --- | --- | --- |
+| X2E-94 Extreme | 48 GB | ASUS Zenbook A16 | iq4nl-d4 | 343 (measured) | 43 (measured) |
+| X2E-90 | 64 GB | HP EliteBook X G2q | iq4nl-d4 | about 275 | 31–38 |
+| X2E-78 | 64 GB | Surface Laptop, Surface Pro | iq4nl-d4 | 160–185 | 22–27 |
+| X2E-90, X2E-88 | 32 GB | HP EliteBook X G2q, Yoga Slim 7x, ProArt PZ14 | IQ3_XXS | about 245 | 23–29 |
+| X2E-84, X2E-80 | 32 GB | HP EliteBook X G2q, Yoga Slim 7x, ThinkPad T14s | IQ3_XXS | 180–210 | 18–22 |
+| X2E-78 | 32 GB | Surface Laptop, Surface Pro | IQ3_XXS | 145–165 | 17–21 |
+| X2P-64 | 32 GB | Surface Laptop | IQ3_XXS | 135–150 | 18–21 |
+| X2P-42 | 32 GB | HP EliteBook X G2q | IQ3_XXS | 70–80 | 13–17 |
+| X2E-84 | 24 GB | HP OmniBook X 16 | IQ2_S | 90–105 | 17–21 |
+| X2P-42 | 24 GB | HP EliteBook X G2q | IQ2_S | 35–40 | 12–16 |
+
+- **48 GB** was found only in the Zenbook A16, the only laptop with the Extreme chip and its 228 GB/s memory.
+- **64 GB** adds capacity, not speed: longer contexts, more chats and room for Agnes 3.1 Flash, which should write at 22–27 t/s on the X2E-90 and 16–19 on the X2E-78.
+- **32 GB:** the X2E-88 and X2E-90 have 12 prime cores, the other chips 6. The iq4nl-d4 file also fits with one 32K chat and should write at about 28–36 t/s on those two, but memory is tight.
+- **16 GB**, a common size, is too small for every Qwen4 file here. Pass a smaller model with `-Model`.
+
+Each row takes the chip’s range from the [user manual](manual/llama-snapdragon-manual.pdf) (chapter "Choosing a mode by Snapdragon X2 model"). The IQ3_XXS and IQ2_S rows multiply it by the speed of that file relative to iq4nl-d4 (reading 1.14 and 1.13, writing 0.81 and 0.84). They also include the slowdown measured here with memory held back: about 0.8 (reading) and 0.94 (writing) for 32 GB, 0.4 and 0.87 for 24 GB. Thin laptops and tablets may slow down further under long loads.
+
+The list was compiled on 1 January 2027 and is not complete. Sources: [Qualcomm](https://www.qualcomm.com/laptops/products/snapdragon-x2-elite), [Notebookcheck on the EliteBook X](https://www.notebookcheck.net/HP-releases-new-14-inch-laptop-globally-with-64-GB-RAM-and-700-nit-OLED-display.1306180.0.html), [Microsoft Store](https://www.microsoft.com/en-us/store/configure/surface-laptop-13-8-inch-8th-edition/8mzbmmcjzpmf), [SurfaceTip](https://surfacetip.com/surface-pro-12/), [The Desk Brief](https://thedeskbrief.com/best-snapdragon-x2-elite-laptops-2026/). If you own one of these machines, please report your `oryon-check.ps1` numbers.
+
 ## Smaller files for 32 and 24 GB
 
 Unsloth's 2-bit and 3-bit builds of the same model keep 14 to 17 GB in memory instead of 20.5. They read prompts faster than our 4-bit file and, in our small test, stayed closer to the full model ([numbers](RESULTS.md#low-bit-files-q2_k_xl-iq3_xxs-iq2_s)). `oryon-tune-model.ps1 -Original` downloads one:
