@@ -1,0 +1,52 @@
+== node fx04.cloud.r-ccs.riken.jp part qpG commit e23824c4e byte experts for mxfp4, q4_g64 and iq4_nl; accuracy probe of a running
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 270G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_13:31:47 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-31_11:44:15 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2027-01-01_21:13:27 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1684701 s ago)
+== stage: untimed load took 28 s
+== mistral-4 on 8 nodes, GGML_SDOT_X8=1
+04:24:29 mistral-4 on 8 node(s): fx04,fx05,fx06,fx07,fx08,fx09,fx10,fx11
+== no server on fx04
+7: /home/users/satoshi.matsuoka/llama-pipe/src/models/nemochonk.cpp:267: GGML_ASSERT(l0 >= 0 && l0 < l1 && l1 <= n_layer && has_attn && "a pipeline stage holds at least one attention layer (its mask is used there)") fail
+srun: error: fx11: task 7: Aborted (core dumped)
+0: slurmstepd: error: *** STEP 571764.2 ON fx04 CANCELLED AT 2027-01-02T04:25:10 ***
+srun: error: fx05: task 1: Terminated
+srun: error: fx09: task 5: Terminated
+srun: error: fx08: task 4: Terminated
+srun: error: fx07: task 3: Terminated
+srun: error: fx06: task 2: Terminated
+srun: error: fx10: task 6: Terminated
+srun: error: fx04: task 0: Terminated
+srun: error: fx05: task 1: Terminated
+srun: error: fx09: task 5: Terminated
+srun: error: fx08: task 4: Terminated
+srun: error: fx07: task 3: Terminated
+srun: error: fx06: task 2: Terminated
+srun: error: fx10: task 6: Terminated
+srun: error: fx04: task 0: Terminated
+srun: Force Terminated StepId=571764.2
+== mistral-4 on 8 nodes, GGML_SDOT_X8=3
+04:25:12 mistral-4 on 8 node(s): fx04,fx05,fx06,fx07,fx08,fx09,fx10,fx11
+== no server on fx04
+7: /home/users/satoshi.matsuoka/llama-pipe/src/models/nemochonk.cpp:267: GGML_ASSERT(l0 >= 0 && l0 < l1 && l1 <= n_layer && has_attn && "a pipeline stage holds at least one attention layer (its mask is used there)") fail
+srun: error: fx11: task 7: Aborted (core dumped)
+0: slurmstepd: error: *** STEP 571764.5 ON fx04 CANCELLED AT 2027-01-02T04:25:53 ***
+srun: error: fx05: task 1: Terminated
+srun: error: fx04: task 0: Terminated
+srun: error: fx07: task 3: Terminated
+srun: error: fx06: task 2: Terminated
+srun: error: fx10: task 6: Terminated
+srun: error: fx08: task 4: Terminated
+srun: error: fx09: task 5: Terminated
+srun: error: fx05: task 1: Terminated
+srun: error: fx04: task 0: Terminated
+srun: error: fx07: task 3: Terminated
+srun: error: fx06: task 2: Terminated
+srun: error: fx10: task 6: Terminated
+srun: error: fx08: task 4: Terminated
+srun: error: fx09: task 5: Terminated
+srun: Force Terminated StepId=571764.5
+== done
