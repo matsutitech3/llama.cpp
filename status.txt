@@ -1,10 +1,11 @@
-time    2027-01-02 08:09:41
+time    2027-01-02 08:15:53
 host    login2
 head    c4c6c28
 pipe    cf3753a
 home    138T 33% free, used; quota 1014G of 1T
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
+    572059 ai-h100l-                hpcg4  R       0:02  2027-01-02T08:15:51 ai-h100l-00
 booked job 551660
 booked job 551811
 booked job 551914
