@@ -2934,6 +2934,16 @@ qpA)
   for sh in "2560 640 512 10" "640 2560 512 10"; do set -- $sh; sl=; [ $1 = 640 ] && sl=MOEOP_SLOT=1
     for T in 128 512 1024 2048; do for x in "GGML_SDOT_X8=0" "GGML_SDOT_X8=2" "GGML_SDOT_X8=2 GGML_SDOT_X8_PF=1024" "GGML_SDOT_X8=2 GGML_SDOT_X8_PF=4096"; do
       echo "== K $1 M $2, $3 experts, $T tokens, $x"; env $sl $x MOEOP_ONLY=2 GGML_SDOT_X8_STAT=1 timeout -s KILL 300 $B/bench-moeop $T 48 $sh 2>&1 | grep -E "TOPS|X8_STAT" | cut -c1-170; done; done; done ;;
+qpD)
+  # the reading changes on Qwen4 (one node: QPM=qwen4-1)
+  QPM=qwen4-1 ;;&
+qpE)
+  # the same on Mistral 5 Nano (4 nodes)
+  QPM=mistral-4 ;;&
+qpD|qpE)
+  # as before (old attention kernels, copies between the nodes), as it is now, now with byte copies of the dense matrices                                                                          ~20 min
+  for e in "GGML_FA_SP16=0 GGML_LI_H16=0 PIPE_PIECE=0 PIPE_DIRECT=0 LLAMA_PAR_COPY=0" "X=1" "GGML_SDOT_X8=1"; do Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-q; rm -rf $Q; echo "== $QPM, $e"
+    SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_NODRAFT=1 PROD_USERS=1 PROD_XENV="$e" PROD_MODES=code PROD_DEPTHS=2048,8192,32768,120000 PROD_DIR=$Q timeout -s KILL 1800 bash a64fx/serve/node.sh $QPM 2>&1 | grep -v "first line of\|Bearer\|counted on" | cut -c1-300; done; rm -rf $Q ;;
 qpC)
   # Flash-Next, 8 nodes that read, experts and dense matrices as bytes with scales for 128 values (GGML_SDOT_X8=3), with the table read ahead and the mixing step                                                                              ~18 min
   for v in "512|GGML_SDOT_X8=3" "512|GGML_SDOT_X8=1"; do IFS='|' read ub e <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-y; rm -rf $Q; echo "== 8 nodes, batches of $ub, $e"
