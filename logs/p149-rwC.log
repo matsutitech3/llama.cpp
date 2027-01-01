@@ -1,0 +1,82 @@
+== node fx13.cloud.r-ccs.riken.jp part rwC commit 27d3978dd pd-router: PD_AUTO, every way's predicted cost with learned speeds, qu
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx13-root xfs, free 386G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-23_09:27:42 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2027-01-01_20:20:35 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 861571 s ago)
+== stage: untimed load took 29 s
+   draft head 2363544416 /models/qwen38-fn/mtp-Qwen3.8-Flash-Next-Q4_G64.gguf
+   draft head 4137429280 /models/qwen38-fn/mtp-Qwen3.8-Flash-Next-Q8_0.gguf
+== 8 nodes read, 4 write, drafts: none
+   memory GB/s / arithmetic: fx13=566/165.65 fx14=607/165.97 fx15=607/165.80 fx16=607/166.65 fx17=609/165.84 fx18=607/166.65 fx19=606/166.08 fx20=608/166.13
+08:48:09 ready after 28 s, GB left 6.9 7.5 8.1 8.5 8.6 9.0 9.1 9.2
+   memory GB/s / arithmetic: fx21=607/166.65 fx22=608/166.65 fx23=607/165.23 fx24=609/163.02
+08:49:29 ready after 108 s, GB left 0.3 0.3 0.7 3.4
+   HANDOVER code  depth   2018:   2017 tokens read at 1241.9 tok/s, state sent in  0.19 s, loaded in  0.12 s, first token after   2.20 s in all | 1 read by the writer | writes  63.38 tok/s
+   its answer begins: "Here is a C++ unit test for the `break_str_into_lines` function. This function is a static helper within `common/arg.cpp`, so to test it in isolation, we would "
+   HANDOVER prose depth   2653:    635 tokens read at 1173.0 tok/s, state sent in  0.20 s, loaded in  0.15 s, first token after   1.16 s in all | 1 read by the writer | writes  63.18 tok/s
+   HANDOVER code  depth   8162:   5509 tokens read at 2425.3 tok/s, state sent in  0.31 s, loaded in  0.22 s, first token after   3.05 s in all | 1 read by the writer | writes  61.84 tok/s
+   HANDOVER prose depth   8797:    635 tokens read at 1151.6 tok/s, state sent in  0.33 s, loaded in  0.19 s, first token after   1.18 s in all | 1 read by the writer | writes  62.82 tok/s
+   HANDOVER code  depth  32738:  23941 tokens read at 2896.2 tok/s, state sent in  0.80 s, loaded in  0.69 s, first token after   9.96 s in all | 1 read by the writer | writes  60.53 tok/s
+   HANDOVER prose depth  33373:    635 tokens read at 1094.1 tok/s, state sent in  0.81 s, loaded in  0.69 s, first token after   2.28 s in all | 1 read by the writer | writes  60.54 tok/s
+   HANDOVER code  depth 119970:  86597 tokens read at 2956.6 tok/s, state sent in  2.60 s, loaded in  2.33 s, first token after  34.79 s in all | 1 read by the writer | writes  51.70 tok/s
+   HANDOVER prose depth 120605:    635 tokens read at 1037.2 tok/s, state sent in  2.61 s, loaded in  2.44 s, first token after   6.24 s in all | 1 read by the writer | writes  52.90 tok/s
+   HANDOVER code  depth 239970: 119365 tokens read at 2660.6 tok/s, state sent in  5.85 s, loaded in  4.61 s, first token after  69.64 s in all | 1 read by the writer | writes  15.99 tok/s
+   HANDOVER prose depth 240605:    635 tokens read at  943.3 tok/s, state sent in  5.75 s, loaded in  4.98 s, first token after  12.30 s in all | 1 read by the writer | writes  44.68 tok/s
+0: 1.51.940.164 I srv  process_sing: state of 2021 tokens: 19.9 MB for this node in 0.08 s
+0: 1.56.215.396 I srv  process_sing: state of 2656 tokens: 20.9 MB for this node in 0.08 s
+0: 2.02.446.248 I srv  process_sing: state of 8165 tokens: 29.7 MB for this node in 0.14 s
+0: 2.07.030.595 I srv  process_sing: state of 8800 tokens: 30.7 MB for this node in 0.15 s
+0: 2.19.945.524 I srv  process_sing: state of 32741 tokens: 68.7 MB for this node in 0.47 s
+0: 2.25.611.877 I srv  process_sing: state of 33376 tokens: 69.7 MB for this node in 0.51 s
+0: 3.02.675.636 I srv  process_sing: state of 119973 tokens: 207.2 MB for this node in 1.34 s
+0: 3.13.014.462 I srv  process_sing: state of 120608 tokens: 208.2 MB for this node in 1.53 s
+0: 4.12.869.121 I srv  process_sing: state of 239973 tokens: 397.8 MB for this node in 3.53 s
+0: 4.51.420.710 I srv  process_sing: state of 240608 tokens: 398.8 MB for this node in 3.92 s
+   counted on fx13: rnr_nak_retry_err=9979 rx_write_requests=198 pswpout=12 pgmajfault=234 pgscan_kswapd=7952 pgmigrate_success=412
+   counted on fx14: out_of_buffer=9479 rnr_nak_retry_err=23320 rx_write_requests=222 pswpin=1 pgmajfault=473 pgscan_kswapd=3841 pgmigrate_success=307
+   counted on fx15: out_of_buffer=9413 rnr_nak_retry_err=16991 rx_write_requests=196 pswpin=19 pgmajfault=544 pgscan_kswapd=35 numa_hint_faults=650 pgmigrate_success=1316
+   counted on fx16: out_of_buffer=14770 rnr_nak_retry_err=25852 rx_write_requests=211 pgmajfault=427 pgmigrate_success=311
+   counted on fx17: out_of_buffer=9616 rnr_nak_retry_err=13131 rx_write_requests=181 pgmajfault=429 pgscan_kswapd=2325 pgmigrate_success=693
+   counted on fx18: out_of_buffer=10891 rnr_nak_retry_err=25874 rx_write_requests=182 pswpin=1 pgmajfault=389 pgscan_kswapd=3649 pgmigrate_success=301
+   counted on fx19: out_of_buffer=12704 rnr_nak_retry_err=244486 rx_write_requests=191 pgmajfault=426 numa_hint_faults=15 pgmigrate_success=676
+   counted on fx20: out_of_buffer=242587 rnr_nak_retry_err=17679 rx_write_requests=159 pgmajfault=398 pgmigrate_success=16832
+   0: TRACE 08:50:13 prompt stage 0 passes 7 tokens 3584 comp 886.22 max 5309.43 draft 0.00 wait 43.56 max 304.89 send 0.01 major 0 minor 135 preempted 193 ms 1041
+   0: TRACE 08:51:03 prompt stage 0 passes 7 tokens 3584 comp 1550.41 max 9896.38 draft 0.00 wait 39.96 max 279.69 send 0.01 major 0 minor 132 preempted 221 ms 1115
+== 8 nodes read, 4 write, drafts: none, again
+   memory GB/s / arithmetic: fx13=606/165.88 fx14=606/166.65 fx15=607/166.61 fx16=607/166.65 fx17=608/165.74 fx18=608/163.74 fx19=609/166.04 fx20=608/164.55
+08:53:12 ready after 27 s, GB left 6.9 8.1 8.1 8.5 8.6 9.0 9.1 9.2
+   memory GB/s / arithmetic: fx21=607/165.95 fx22=605/166.65 fx23=609/166.07 fx24=608/166.00
+08:54:28 ready after 103 s, GB left 0.5 0.5 0.5 3.4
+   HANDOVER code  depth   2018:   2017 tokens read at 1242.6 tok/s, state sent in  0.21 s, loaded in  0.13 s, first token after   2.30 s in all | 1 read by the writer | writes  62.13 tok/s
+   its answer begins: "Here is a C++ unit test for the `break_str_into_lines` function. This function is a static helper within `common/arg.cpp`, so to test it in isolation, we would "
+   HANDOVER prose depth   2653:    635 tokens read at 1176.6 tok/s, state sent in  0.21 s, loaded in  0.17 s, first token after   1.33 s in all | 1 read by the writer | writes  63.83 tok/s
+   HANDOVER code  depth   8162:   5509 tokens read at 2431.2 tok/s, state sent in  0.29 s, loaded in  0.24 s, first token after   3.15 s in all | 1 read by the writer | writes  62.17 tok/s
+   HANDOVER prose depth   8797:    635 tokens read at 1153.6 tok/s, state sent in  0.31 s, loaded in  0.26 s, first token after   1.36 s in all | 1 read by the writer | writes  61.88 tok/s
+   HANDOVER code  depth  32738:  23941 tokens read at 2904.4 tok/s, state sent in  0.81 s, loaded in  0.71 s, first token after  10.05 s in all | 1 read by the writer | writes  59.33 tok/s
+   HANDOVER prose depth  33373:    635 tokens read at 1091.9 tok/s, state sent in  0.87 s, loaded in  0.67 s, first token after   2.41 s in all | 1 read by the writer | writes  59.16 tok/s
+   HANDOVER code  depth 119970:  86597 tokens read at 2957.0 tok/s, state sent in  2.61 s, loaded in  2.32 s, first token after  34.76 s in all | 1 read by the writer | writes  52.89 tok/s
+   HANDOVER prose depth 120605:    635 tokens read at 1031.0 tok/s, state sent in  2.65 s, loaded in  2.44 s, first token after   6.25 s in all | 1 read by the writer | writes  52.42 tok/s
+   HANDOVER code  depth 239970: 119365 tokens read at 2660.7 tok/s, state sent in  5.78 s, loaded in  4.82 s, first token after  56.41 s in all | 1 read by the writer | writes  46.55 tok/s
+   HANDOVER prose depth 240605:    635 tokens read at  930.2 tok/s, state sent in  5.66 s, loaded in  4.89 s, first token after  12.22 s in all | 1 read by the writer | writes  45.50 tok/s
+0: 1.48.026.201 I srv  process_sing: state of 2021 tokens: 19.9 MB for this node in 0.07 s
+0: 1.52.464.706 I srv  process_sing: state of 2656 tokens: 20.9 MB for this node in 0.08 s
+0: 1.58.795.071 I srv  process_sing: state of 8165 tokens: 29.7 MB for this node in 0.14 s
+0: 2.03.476.021 I srv  process_sing: state of 8800 tokens: 30.7 MB for this node in 0.15 s
+0: 2.16.655.259 I srv  process_sing: state of 32741 tokens: 68.7 MB for this node in 0.51 s
+0: 2.22.534.413 I srv  process_sing: state of 33376 tokens: 69.7 MB for this node in 0.53 s
+0: 2.59.775.488 I srv  process_sing: state of 119973 tokens: 207.2 MB for this node in 1.37 s
+0: 3.10.101.459 I srv  process_sing: state of 120608 tokens: 208.2 MB for this node in 1.62 s
+0: 4.09.777.669 I srv  process_sing: state of 239973 tokens: 397.8 MB for this node in 3.52 s
+0: 4.26.779.405 I srv  process_sing: state of 240608 tokens: 398.8 MB for this node in 3.77 s
+   counted on swapd=54462686: pgmigrate_success=16883
+   counted on fx13: out_of_buffer=6373345 port_xmit_discards=12 port_xmit_wait=4294967295 resp_cqe_error=58948 resp_cqe_flush_error=58171 rnr_nak_retry_err=5633970 rx_read_requests=75656796 rx_write_requests=180830736 pswpin=89578
+   counted on fx14: out_of_buffer=4332388 rnr_nak_retry_err=4033430 rx_dct_connect=915879 rx_read_requests=33229425 rx_write_requests=129412531 pgmajfault=1810002 out_of_buffer=1795993 rnr_nak_retry_err=784302 roce_adp_retrans=11 
+   counted on fx16: local_ack_timeout_err=6 out_of_buffer=2717269 port_xmit_discards=536 port_xmit_wait=4294967295 req_cqe_error=1 req_transport_retries_exceeded=1 resp_cqe_error=19439 resp_cqe_flush_error=19198 rnr_nak_retry_err=
+   counted on n_kswapd=52443996: pgmigrate_success=316
+   counted on d=51812623: numa_hint_faults=14 pgmigrate_success=687
+   counted on fx19: out_of_buffer=1819625 port_xmit_discards=53 port_xmit_wait=4294967295 resp_cqe_error=71096 resp_cqe_flush_error=69888 rnr_nak_retry_err=1374645 rx_dct_connect=1826 rx_read_requests=6711862 rx_write_requests=738
+   counted on apd=32469514: pgscan_direct=1196868 numa_hint_faults=491483579 pgmigrate_success=1521228
+   0: TRACE 08:55:14 prompt stage 0 passes 7 tokens 3584 comp 917.00 max 5521.73 draft 0.00 wait 43.94 max 307.60 send 0.01 major 0 minor 137 preempted 274 ms 1044
+   0: TRACE 08:56:03 prompt stage 0 passes 7 tokens 3584 comp 1555.96 max 9939.05 draft 0.00 wait 40.39 max 282.73 send 0.01 major 0 minor 157 preempted 167 ms 1110
+== done
