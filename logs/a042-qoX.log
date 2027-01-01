@@ -1,0 +1,394 @@
+== node fx24.cloud.r-ccs.riken.jp part qoX commit ac62ace44 experts of prompts: the next piece's weights asked for early (GGML_SDO
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx24-root xfs, free 282G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_01:57:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_08:15:38 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2027-01-01_03:52:24 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1723584 s ago)
+== stage: untimed load took 31 s
+== test-sdot nvfp4 experts: ALL OK 
+== K 2560 M 640, 512 experts, 512 tokens, next=0
+nvfp4, one scale                   T 512:     4.95 ms,  3.39 TOPS
+== GGML_SDOT_MOE_STAT shared activation (gate/up): 12 prefill MoE calls, K=2560, 48 threads; us per call
+   route: count       mean       1.5  min       1.1  max       2.3
+   wait + totals      mean     309.3  min     281.6  max     352.3
+   quantize           mean     683.7  min     329.5  max     842.8
+   wait 2             mean     162.3  min       3.0  max     516.5
+   matmul             mean    3892.9  min    3875.9  max    3904.0
+   active experts per call 512.0, tokens per active expert 10.0; experts by token count: 1:0.0 2-3:3.0 4-7:98.0 8:65.0 9-15:324.0 16:11.0 17-31:11.0 32-63:0.0 64-127:0.0 
+   weight passes per call (token groups run): 614; old 8-token path would run 2089
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                   2020.0         26502.0   14.7%       3.51       74.7    16.2%
+   8-12                  6180.0        108393.8   59.9%       2.63       92.3    20.0%
+   13-24                 2040.0         45959.1   25.4%       2.05      104.4    22.7%
+   25+                      0.0             0.0    0.0%       0.00        0.0     0.0%
+== K 2560 M 640, 512 experts, 512 tokens, next=1
+nvfp4, one scale                   T 512:     4.82 ms,  3.48 TOPS
+== GGML_SDOT_MOE_STAT shared activation (gate/up): 12 prefill MoE calls, K=2560, 48 threads; us per call
+   route: count       mean       1.5  min       1.0  max       2.2
+   wait + totals      mean     314.1  min     285.1  max     357.3
+   quantize           mean     683.5  min     328.6  max     849.7
+   wait 2             mean     170.8  min       4.0  max     525.6
+   matmul             mean    3715.7  min    3700.0  max    3723.3
+   active experts per call 512.0, tokens per active expert 10.0; experts by token count: 1:0.0 2-3:3.0 4-7:98.0 8:65.0 9-15:324.0 16:11.0 17-31:11.0 32-63:0.0 64-127:0.0 
+   weight passes per call (token groups run): 614; old 8-token path would run 2089
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                   2020.0         24960.9   14.5%       3.73       79.3    17.2%
+   8-12                  6180.0        103094.7   59.8%       2.76       97.0    21.1%
+   13-24                 2040.0         44260.4   25.7%       2.12      108.4    23.5%
+   25+                      0.0             0.0    0.0%       0.00        0.0     0.0%
+== K 2560 M 640, 512 experts, 1024 tokens, next=0
+nvfp4, one scale                   T 1024:     8.57 ms,  3.91 TOPS
+== GGML_SDOT_MOE_STAT shared activation (gate/up): 12 prefill MoE calls, K=2560, 48 threads; us per call
+   route: count       mean       2.4  min       1.7  max       3.7
+   wait + totals      mean     309.3  min     280.6  max     352.3
+   quantize           mean    1739.1  min     922.1  max    2064.6
+   wait 2             mean     332.3  min       6.5  max    1149.2
+   matmul             mean    6317.2  min    6307.6  max    6326.5
+   active experts per call 512.0, tokens per active expert 20.0; experts by token count: 1:0.0 2-3:0.0 4-7:1.0 8:0.0 9-15:91.0 16:26.0 17-31:388.0 32-63:6.0 64-127:0.0 12
+   weight passes per call (token groups run): 1087; old 8-token path would run 2876
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                     20.0           246.2    0.1%       3.74       79.8    17.3%
+   8-12                   560.0         10821.8    3.6%       2.38       95.4    20.7%
+   13-24                 7820.0        218850.8   73.1%       1.65      111.2    24.1%
+   25+                   1840.0         69442.7   23.2%       1.22      117.7    25.5%
+== K 2560 M 640, 512 experts, 1024 tokens, next=1
+nvfp4, one scale                   T 1024:     8.35 ms,  4.02 TOPS
+== GGML_SDOT_MOE_STAT shared activation (gate/up): 12 prefill MoE calls, K=2560, 48 threads; us per call
+   route: count       mean       2.3  min       1.5  max       3.1
+   wait + totals      mean     309.2  min     280.4  max     358.1
+   quantize           mean    1672.7  min     947.9  max    1967.6
+   wait 2             mean     301.4  min       6.3  max    1026.2
+   matmul             mean    6179.7  min    6170.4  max    6192.8
+   active experts per call 512.0, tokens per active expert 20.0; experts by token count: 1:0.0 2-3:0.0 4-7:1.0 8:0.0 9-15:91.0 16:26.0 17-31:388.0 32-63:6.0 64-127:0.0 12
+   weight passes per call (token groups run): 1087; old 8-token path would run 2876
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                     20.0           242.1    0.1%       3.81       81.2    17.6%
+   8-12                   560.0         10462.9    3.6%       2.47       98.7    21.4%
+   13-24                 7820.0        214409.8   73.1%       1.68      113.5    24.6%
+   25+                   1840.0         68056.3   23.2%       1.25      120.1    26.1%
+== K 2560 M 640, 512 experts, 2048 tokens, next=0
+nvfp4, one scale                   T 2048:    15.88 ms,  4.22 TOPS
+== GGML_SDOT_MOE_STAT shared activation (gate/up): 12 prefill MoE calls, K=2560, 48 threads; us per call
+   route: count       mean       3.8  min       3.1  max       5.4
+   wait + totals      mean     307.1  min     279.3  max     360.1
+   quantize           mean    3783.9  min    2329.1  max    4367.2
+   wait 2             mean     585.5  min       1.7  max    2040.1
+   matmul             mean   11547.8  min   11524.1  max   11572.8
+   active experts per call 512.0, tokens per active expert 40.0; experts by token count: 1:0.0 2-3:0.0 4-7:0.0 8:0.0 9-15:0.0 16:0.0 17-31:47.0 32-63:465.0 64-127:0.0 128
+   weight passes per call (token groups run): 1933; old 8-token path would run 4149
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                      0.0             0.0    0.0%       0.00        0.0     0.0%
+   8-12                     0.0             0.0    0.0%       0.00        0.0     0.0%
+   13-24                   40.0          1312.4    0.2%       1.40      117.3    25.5%
+   25+                  10200.0        547379.9   99.8%       0.86      122.3    26.5%
+== K 2560 M 640, 512 experts, 2048 tokens, next=1
+nvfp4, one scale                   T 2048:    15.73 ms,  4.27 TOPS
+== GGML_SDOT_MOE_STAT shared activation (gate/up): 12 prefill MoE calls, K=2560, 48 threads; us per call
+   route: count       mean       3.8  min       2.9  max       5.1
+   wait + totals      mean     311.1  min     281.0  max     358.7
+   quantize           mean    3766.1  min    2377.5  max    4304.8
+   wait 2             mean     552.3  min      12.9  max    1940.4
+   matmul             mean   11448.6  min   11396.4  max   11495.1
+   active experts per call 512.0, tokens per active expert 40.0; experts by token count: 1:0.0 2-3:0.0 4-7:0.0 8:0.0 9-15:0.0 16:0.0 17-31:47.0 32-63:465.0 64-127:0.0 128
+   weight passes per call (token groups run): 1933; old 8-token path would run 4149
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                      0.0             0.0    0.0%       0.00        0.0     0.0%
+   8-12                     0.0             0.0    0.0%       0.00        0.0     0.0%
+   13-24                   40.0          1251.8    0.2%       1.47      123.0    26.7%
+   25+                  10200.0        543320.3   99.8%       0.87      123.2    26.7%
+== K 640 M 2560, 512 experts, 512 tokens, next=0
+nvfp4, one scale                   T 512:     6.01 ms,  2.79 TOPS
+== GGML_SDOT_MOE_STAT per-slot activation (down): 12 prefill MoE calls, K=640, 48 threads; us per call
+   route: count       mean       1.6  min       1.1  max       2.3
+   wait + totals      mean     312.6  min     283.6  max     359.7
+   quantize           mean     220.5  min     144.0  max     254.8
+   wait 2             mean      36.1  min       1.6  max     113.2
+   matmul             mean    7497.6  min    7472.0  max    7525.4
+   active experts per call 512.0, tokens per active expert 10.0; experts by token count: 1:0.0 2-3:4.0 4-7:102.0 8:55.0 9-15:327.0 16:10.0 17-31:14.0 32-63:0.0 64-127:0.0
+   weight passes per call (token groups run): 612; old 8-token path would run 2110
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                   8480.0         52033.7   14.9%       1.88       39.5     8.6%
+   8-12                 24480.0        205732.8   58.9%       1.37       48.5    10.5%
+   13-24                 8000.0         91567.8   26.2%       1.01       51.9    11.3%
+   25+                      0.0             0.0    0.0%       0.00        0.0     0.0%
+== K 640 M 2560, 512 experts, 512 tokens, next=1
+nvfp4, one scale                   T 512:     5.19 ms,  3.23 TOPS
+== GGML_SDOT_MOE_STAT per-slot activation (down): 12 prefill MoE calls, K=640, 48 threads; us per call
+   route: count       mean       1.6  min       1.1  max       2.2
+   wait + totals      mean     314.3  min     283.8  max     370.1
+   quantize           mean     224.2  min     147.7  max     258.3
+   wait 2             mean      36.4  min       2.0  max     114.0
+   matmul             mean    6700.0  min    6674.2  max    6726.2
+   active experts per call 512.0, tokens per active expert 10.0; experts by token count: 1:0.0 2-3:4.0 4-7:102.0 8:55.0 9-15:327.0 16:10.0 17-31:14.0 32-63:0.0 64-127:0.0
+   weight passes per call (token groups run): 612; old 8-token path would run 2110
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                   8480.0         43446.4   14.1%       2.25       47.4    10.3%
+   8-12                 24480.0        182264.7   59.0%       1.55       54.7    11.9%
+   13-24                 8000.0         83431.3   27.0%       1.10       56.9    12.4%
+   25+                      0.0             0.0    0.0%       0.00        0.0     0.0%
+== K 640 M 2560, 512 experts, 1024 tokens, next=0
+nvfp4, one scale                   T 1024:     9.40 ms,  3.57 TOPS
+== GGML_SDOT_MOE_STAT per-slot activation (down): 12 prefill MoE calls, K=640, 48 threads; us per call
+   route: count       mean       2.5  min       1.7  max       3.2
+   wait + totals      mean     309.0  min     279.6  max     351.3
+   quantize           mean     378.2  min     299.5  max     423.7
+   wait 2             mean      47.6  min       1.8  max     126.7
+   matmul             mean   12731.6  min   12673.6  max   12805.3
+   active experts per call 512.0, tokens per active expert 20.0; experts by token count: 1:0.0 2-3:1.0 4-7:0.0 8:0.0 9-15:77.0 16:24.0 17-31:406.0 32-63:4.0 64-127:0.0 12
+   weight passes per call (token groups run): 1078; old 8-token path would run 2869
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                     80.0           371.4    0.1%       2.48       17.6     3.8%
+   8-12                  1760.0         11983.7    2.0%       1.69       65.4    14.2%
+   13-24                32960.0        462739.8   77.0%       0.82       56.1    12.2%
+   25+                   6160.0        125647.1   20.9%       0.56       54.1    11.7%
+== K 640 M 2560, 512 experts, 1024 tokens, next=1
+nvfp4, one scale                   T 1024:     8.60 ms,  3.90 TOPS
+== GGML_SDOT_MOE_STAT per-slot activation (down): 12 prefill MoE calls, K=640, 48 threads; us per call
+   route: count       mean       2.4  min       1.3  max       3.4
+   wait + totals      mean     309.9  min     281.1  max     358.4
+   quantize           mean     383.5  min     304.6  max     430.6
+   wait 2             mean      48.9  min       1.4  max     127.7
+   matmul             mean   11623.7  min   11576.1  max   11685.0
+   active experts per call 512.0, tokens per active expert 20.0; experts by token count: 1:0.0 2-3:1.0 4-7:0.0 8:0.0 9-15:77.0 16:24.0 17-31:406.0 32-63:4.0 64-127:0.0 12
+   weight passes per call (token groups run): 1078; old 8-token path would run 2869
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                     80.0           373.5    0.1%       2.47       17.5     3.8%
+   8-12                  1760.0         11061.3    2.0%       1.83       70.8    15.4%
+   13-24                32960.0        418054.1   76.5%       0.91       62.1    13.5%
+   25+                   6160.0        117122.4   21.4%       0.61       58.1    12.6%
+== K 640 M 2560, 512 experts, 2048 tokens, next=0
+nvfp4, one scale                   T 2048:    16.35 ms,  4.10 TOPS
+== GGML_SDOT_MOE_STAT per-slot activation (down): 12 prefill MoE calls, K=640, 48 threads; us per call
+   route: count       mean       3.9  min       2.3  max       4.9
+   wait + totals      mean     295.5  min     279.5  max     329.9
+   quantize           mean     789.5  min     643.9  max     857.8
+   wait 2             mean      73.5  min       5.0  max     219.2
+   matmul             mean   23289.8  min   23204.1  max   23379.9
+   active experts per call 512.0, tokens per active expert 40.0; experts by token count: 1:0.0 2-3:0.0 4-7:0.0 8:0.0 9-15:0.0 16:0.0 17-31:50.0 32-63:461.0 64-127:1.0 128
+   weight passes per call (token groups run): 1949; old 8-token path would run 4219
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                      0.0             0.0    0.0%       0.00        0.0     0.0%
+   8-12                     0.0             0.0    0.0%       0.00        0.0     0.0%
+   13-24                  160.0          5906.1    0.5%       0.31       22.7     4.9%
+   25+                  40800.0       1098648.4   99.5%       0.43       61.0    13.2%
+== K 640 M 2560, 512 experts, 2048 tokens, next=1
+nvfp4, one scale                   T 2048:    15.51 ms,  4.33 TOPS
+== GGML_SDOT_MOE_STAT per-slot activation (down): 12 prefill MoE calls, K=640, 48 threads; us per call
+   route: count       mean       3.9  min       2.4  max       5.2
+   wait + totals      mean     310.4  min     279.2  max     360.7
+   quantize           mean     787.5  min     646.3  max     858.9
+   wait 2             mean      74.6  min       2.8  max     215.9
+   matmul             mean   22700.6  min   22642.8  max   22771.2
+   active experts per call 512.0, tokens per active expert 40.0; experts by token count: 1:0.0 2-3:0.0 4-7:0.0 8:0.0 9-15:0.0 16:0.0 17-31:50.0 32-63:461.0 64-127:1.0 128
+   weight passes per call (token groups run): 1949; old 8-token path would run 4219
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                      0.0             0.0    0.0%       0.00        0.0     0.0%
+   8-12                     0.0             0.0    0.0%       0.00        0.0     0.0%
+   13-24                  160.0          5465.8    0.5%       0.34       24.6     5.3%
+   25+                  40800.0       1072330.2   99.5%       0.44       62.5    13.6%
+== K 2560 M 640, 16 experts, 20 tokens, next=0
+nvfp4, one scale                   T 20:     0.21 ms,  2.45 TOPS
+== GGML_SDOT_MOE_STAT shared activation (gate/up): 12 prefill MoE calls, K=2560, 48 threads; us per call
+   route: count       mean       0.4  min       0.2  max       0.9
+   wait + totals      mean      33.9  min       7.3  max      76.2
+   quantize           mean      16.5  min       0.3  max      42.2
+   wait 2             mean      29.3  min       3.4  max      45.4
+   matmul             mean     135.6  min     115.6  max     162.2
+   active experts per call 16.0, tokens per active expert 10.0; experts by token count: 1:0.0 2-3:0.0 4-7:2.0 8:2.0 9-15:12.0 16:0.0 17-31:0.0 32-63:0.0 64-127:0.0 128+:0
+   weight passes per call (token groups run): 19; old 8-token path would run 62
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                     40.0           623.8   10.2%       2.95       68.3    14.8%
+   8-12                   220.0          4076.7   66.8%       2.49       85.2    18.5%
+   13-24                   60.0          1406.2   23.0%       1.97       95.5    20.7%
+   25+                      0.0             0.0    0.0%       0.00        0.0     0.0%
+== K 2560 M 640, 16 experts, 20 tokens, next=1
+nvfp4, one scale                   T 20:     0.21 ms,  2.46 TOPS
+== GGML_SDOT_MOE_STAT shared activation (gate/up): 12 prefill MoE calls, K=2560, 48 threads; us per call
+   route: count       mean       0.4  min       0.2  max       0.9
+   wait + totals      mean      30.8  min       4.5  max      72.6
+   quantize           mean      16.3  min       0.4  max      43.2
+   wait 2             mean      30.2  min       3.0  max      46.0
+   matmul             mean     136.5  min     123.7  max     155.2
+   active experts per call 16.0, tokens per active expert 10.0; experts by token count: 1:0.0 2-3:0.0 4-7:2.0 8:2.0 9-15:12.0 16:0.0 17-31:0.0 32-63:0.0 64-127:0.0 128+:0
+   weight passes per call (token groups run): 19; old 8-token path would run 62
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                     40.0           648.1   10.6%       2.84       65.7    14.3%
+   8-12                   220.0          4024.6   65.9%       2.52       86.3    18.7%
+   13-24                   60.0          1431.7   23.5%       1.93       93.8    20.4%
+   25+                      0.0             0.0    0.0%       0.00        0.0     0.0%
+== K 2560 M 640, 16 experts, 40 tokens, next=0
+nvfp4, one scale                   T 40:     0.33 ms,  3.22 TOPS
+== GGML_SDOT_MOE_STAT shared activation (gate/up): 12 prefill MoE calls, K=2560, 48 threads; us per call
+   route: count       mean       0.6  min       0.2  max       1.0
+   wait + totals      mean      32.0  min       4.6  max      74.1
+   quantize           mean      38.7  min       0.5  max      57.2
+   wait 2             mean      20.2  min       1.4  max      58.4
+   matmul             mean     244.8  min     230.2  max     263.4
+   active experts per call 16.0, tokens per active expert 20.0; experts by token count: 1:0.0 2-3:0.0 4-7:0.0 8:0.0 9-15:1.0 16:0.0 17-31:15.0 32-63:0.0 64-127:0.0 128+:0
+   weight passes per call (token groups run): 32; old 8-token path would run 96
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                      0.0             0.0    0.0%       0.00        0.0     0.0%
+   8-12                     0.0             0.0    0.0%       0.00        0.0     0.0%
+   13-24                  320.0         11437.6  100.0%       1.29       91.7    19.9%
+   25+                      0.0             0.0    0.0%       0.00        0.0     0.0%
+== K 2560 M 640, 16 experts, 40 tokens, next=1
+nvfp4, one scale                   T 40:     0.33 ms,  3.18 TOPS
+== GGML_SDOT_MOE_STAT shared activation (gate/up): 12 prefill MoE calls, K=2560, 48 threads; us per call
+   route: count       mean       0.7  min       0.3  max       1.1
+   wait + totals      mean      31.6  min       5.0  max      74.1
+   quantize           mean      37.3  min       0.6  max      57.0
+   wait 2             mean      21.2  min       1.2  max      58.0
+   matmul             mean     229.2  min     209.8  max     250.6
+   active experts per call 16.0, tokens per active expert 20.0; experts by token count: 1:0.0 2-3:0.0 4-7:0.0 8:0.0 9-15:1.0 16:0.0 17-31:15.0 32-63:0.0 64-127:0.0 128+:0
+   weight passes per call (token groups run): 32; old 8-token path would run 96
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                      0.0             0.0    0.0%       0.00        0.0     0.0%
+   8-12                     0.0             0.0    0.0%       0.00        0.0     0.0%
+   13-24                  320.0          8903.7  100.0%       1.66      117.8    25.6%
+   25+                      0.0             0.0    0.0%       0.00        0.0     0.0%
+== K 2560 M 640, 16 experts, 80 tokens, next=0
+nvfp4, one scale                   T 80:     0.53 ms,  3.99 TOPS
+== GGML_SDOT_MOE_STAT shared activation (gate/up): 12 prefill MoE calls, K=2560, 48 threads; us per call
+   route: count       mean       0.9  min       0.3  max       1.2
+   wait + totals      mean      31.3  min       6.3  max      72.7
+   quantize           mean      63.3  min      30.2  max      82.3
+   wait 2             mean      20.7  min       1.6  max      53.8
+   matmul             mean     398.4  min     380.2  max     429.4
+   active experts per call 16.0, tokens per active expert 40.0; experts by token count: 1:0.0 2-3:0.0 4-7:0.0 8:0.0 9-15:0.0 16:0.0 17-31:0.0 32-63:16.0 64-127:0.0 128+:0
+   weight passes per call (token groups run): 59; old 8-token path would run 115
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                      0.0             0.0    0.0%       0.00        0.0     0.0%
+   8-12                     0.0             0.0    0.0%       0.00        0.0     0.0%
+   13-24                    0.0             0.0    0.0%       0.00        0.0     0.0%
+   25+                    320.0         18798.8  100.0%       0.78      111.6    24.2%
+== K 2560 M 640, 16 experts, 80 tokens, next=1
+nvfp4, one scale                   T 80:     0.53 ms,  3.93 TOPS
+== GGML_SDOT_MOE_STAT shared activation (gate/up): 12 prefill MoE calls, K=2560, 48 threads; us per call
+   route: count       mean       0.9  min       0.4  max       1.4
+   wait + totals      mean      31.5  min       5.8  max      74.7
+   quantize           mean      66.4  min      32.6  max      86.1
+   wait 2             mean      22.7  min       3.1  max      56.6
+   matmul             mean     457.7  min     435.8  max     494.2
+   active experts per call 16.0, tokens per active expert 40.0; experts by token count: 1:0.0 2-3:0.0 4-7:0.0 8:0.0 9-15:0.0 16:0.0 17-31:0.0 32-63:16.0 64-127:0.0 128+:0
+   weight passes per call (token groups run): 59; old 8-token path would run 115
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                      0.0             0.0    0.0%       0.00        0.0     0.0%
+   8-12                     0.0             0.0    0.0%       0.00        0.0     0.0%
+   13-24                    0.0             0.0    0.0%       0.00        0.0     0.0%
+   25+                    320.0         21667.5  100.0%       0.68       96.8    21.0%
+== K 640 M 2560, 16 experts, 20 tokens, next=0
+nvfp4, one scale                   T 20:     0.20 ms,  2.57 TOPS
+== GGML_SDOT_MOE_STAT per-slot activation (down): 12 prefill MoE calls, K=640, 48 threads; us per call
+   route: count       mean       0.4  min       0.2  max       0.6
+   wait + totals      mean      30.2  min       4.7  max      73.2
+   quantize           mean       8.9  min       0.3  max      21.4
+   wait 2             mean      14.1  min       1.4  max      22.6
+   matmul             mean     170.8  min     162.3  max     183.2
+   active experts per call 16.0, tokens per active expert 10.0; experts by token count: 1:0.0 2-3:0.0 4-7:1.0 8:1.0 9-15:14.0 16:0.0 17-31:0.0 32-63:0.0 64-127:0.0 128+:0
+   weight passes per call (token groups run): 17; old 8-token path would run 55
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                     80.0           287.4    4.4%       3.21       79.8    17.3%
+   8-12                  1120.0          5869.8   88.8%       2.20       78.2    17.0%
+   13-24                   80.0           450.3    6.8%       2.05       94.6    20.5%
+   25+                      0.0             0.0    0.0%       0.00        0.0     0.0%
+== K 640 M 2560, 16 experts, 20 tokens, next=1
+nvfp4, one scale                   T 20:     0.21 ms,  2.49 TOPS
+== GGML_SDOT_MOE_STAT per-slot activation (down): 12 prefill MoE calls, K=640, 48 threads; us per call
+   route: count       mean       0.4  min       0.2  max       0.8
+   wait + totals      mean      31.0  min       4.7  max      75.0
+   quantize           mean       9.3  min       0.5  max      21.9
+   wait 2             mean      14.0  min       1.4  max      22.8
+   matmul             mean     181.7  min     169.6  max     196.0
+   active experts per call 16.0, tokens per active expert 10.0; experts by token count: 1:0.0 2-3:0.0 4-7:1.0 8:1.0 9-15:14.0 16:0.0 17-31:0.0 32-63:0.0 64-127:0.0 128+:0
+   weight passes per call (token groups run): 17; old 8-token path would run 55
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                     80.0           287.4    4.8%       3.21       79.8    17.3%
+   8-12                  1120.0          5234.6   87.7%       2.46       87.6    19.0%
+   13-24                   80.0           446.5    7.5%       2.06       95.4    20.7%
+   25+                      0.0             0.0    0.0%       0.00        0.0     0.0%
+== K 640 M 2560, 16 experts, 40 tokens, next=0
+nvfp4, one scale                   T 40:     0.31 ms,  3.35 TOPS
+== GGML_SDOT_MOE_STAT per-slot activation (down): 12 prefill MoE calls, K=640, 48 threads; us per call
+   route: count       mean       0.7  min       0.3  max       1.3
+   wait + totals      mean      31.9  min       5.1  max      73.2
+   quantize           mean      18.1  min       0.3  max      23.5
+   wait 2             mean       7.1  min       1.6  max      24.9
+   matmul             mean     335.1  min     330.5  max     340.5
+   active experts per call 16.0, tokens per active expert 20.0; experts by token count: 1:0.0 2-3:0.0 4-7:0.0 8:0.0 9-15:2.0 16:1.0 17-31:13.0 32-63:0.0 64-127:0.0 128+:0
+   weight passes per call (token groups run): 35; old 8-token path would run 89
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                      0.0             0.0    0.0%       0.00        0.0     0.0%
+   8-12                     0.0             0.0    0.0%       0.00        0.0     0.0%
+   13-24                 1040.0         12958.6   84.9%       0.92       60.9    13.2%
+   25+                    240.0          2313.2   15.1%       1.20      111.9    24.3%
+== K 640 M 2560, 16 experts, 40 tokens, next=1
+nvfp4, one scale                   T 40:     0.31 ms,  3.38 TOPS
+== GGML_SDOT_MOE_STAT per-slot activation (down): 12 prefill MoE calls, K=640, 48 threads; us per call
+   route: count       mean       0.6  min       0.3  max       0.9
+   wait + totals      mean      35.2  min       8.4  max      74.3
+   quantize           mean      18.1  min       0.5  max      23.9
+   wait 2             mean       8.4  min       1.6  max      26.1
+   matmul             mean     253.0  min     243.2  max     265.5
+   active experts per call 16.0, tokens per active expert 20.0; experts by token count: 1:0.0 2-3:0.0 4-7:0.0 8:0.0 9-15:2.0 16:1.0 17-31:13.0 32-63:0.0 64-127:0.0 128+:0
+   weight passes per call (token groups run): 35; old 8-token path would run 89
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                      0.0             0.0    0.0%       0.00        0.0     0.0%
+   8-12                     0.0             0.0    0.0%       0.00        0.0     0.0%
+   13-24                 1040.0          9098.7   80.1%       1.32       86.8    18.8%
+   25+                    240.0          2261.4   19.9%       1.22      114.5    24.8%
+== K 640 M 2560, 16 experts, 80 tokens, next=0
+nvfp4, one scale                   T 80:     0.52 ms,  4.02 TOPS
+== GGML_SDOT_MOE_STAT per-slot activation (down): 12 prefill MoE calls, K=640, 48 threads; us per call
+   route: count       mean       0.9  min       0.3  max       1.4
+   wait + totals      mean      32.8  min       6.2  max      75.3
+   quantize           mean      32.1  min      18.2  max      40.8
+   wait 2             mean      10.2  min       1.5  max      24.1
+   matmul             mean     671.3  min     663.5  max     684.1
+   active experts per call 16.0, tokens per active expert 40.0; experts by token count: 1:0.0 2-3:0.0 4-7:0.0 8:0.0 9-15:0.0 16:0.0 17-31:1.0 32-63:15.0 64-127:0.0 128+:0
+   weight passes per call (token groups run): 61; old 8-token path would run 122
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                      0.0             0.0    0.0%       0.00        0.0     0.0%
+   8-12                     0.0             0.0    0.0%       0.00        0.0     0.0%
+   13-24                    0.0             0.0    0.0%       0.00        0.0     0.0%
+   25+                   1280.0         31231.5  100.0%       0.47       67.1    14.6%
+== K 640 M 2560, 16 experts, 80 tokens, next=1
+nvfp4, one scale                   T 80:     0.52 ms,  4.05 TOPS
+== GGML_SDOT_MOE_STAT per-slot activation (down): 12 prefill MoE calls, K=640, 48 threads; us per call
+   route: count       mean       0.8  min       0.4  max       1.3
+   wait + totals      mean      30.3  min       5.0  max      70.6
+   quantize           mean      30.8  min      17.5  max      40.1
+   wait 2             mean      10.6  min       0.9  max      23.9
+   matmul             mean     428.5  min     418.5  max     435.7
+   active experts per call 16.0, tokens per active expert 40.0; experts by token count: 1:0.0 2-3:0.0 4-7:0.0 8:0.0 9-15:0.0 16:0.0 17-31:1.0 32-63:15.0 64-127:0.0 128+:0
+   weight passes per call (token groups run): 61; old 8-token path would run 122
+   matmul by expert size: items/call  thread-us/call  share   GB/s/core  GOPS/core  %peak(460.8)
+   1 token                  0.0             0.0    0.0%       0.00        0.0     0.0%
+   2-7                      0.0             0.0    0.0%       0.00        0.0     0.0%
+   8-12                     0.0             0.0    0.0%       0.00        0.0     0.0%
+   13-24                    0.0             0.0    0.0%       0.00        0.0     0.0%
+   25+                   1280.0         19994.1  100.0%       0.74      104.9    22.8%
+== done
