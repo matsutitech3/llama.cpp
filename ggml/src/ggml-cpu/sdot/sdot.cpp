@@ -2151,7 +2151,7 @@ static inline bool sdot_is_nl(const struct ggml_tensor * t) { return t->type == 
 static inline int sdot_mode(const struct ggml_tensor * t) { return sdot_is_q8(t) ? 1 : sdot_is_g64(t) ? 2 : sdot_is_fp4(t) ? 4 : sdot_is_nl(t) ? 5 : t->type == GGML_TYPE_NVFP4 ? 7 : 0; }
 // nvfp4 experts stored as bytes for reading nodes (x8.inc)
 static inline int x8_bits() { static const int v = getenv("GGML_SDOT_X8") ? atoi(getenv("GGML_SDOT_X8")) : 0; return v; }
-static inline bool sdot_is_x8(const struct ggml_tensor * t) { return t->type == GGML_TYPE_NVFP4 && (x8_bits() & 2) && t->ne[2] > 1 && t->ne[3] == 1 && t->ne[0] % 128 == 0 && t->ne[1] % 128 == 0; }
+static inline bool sdot_is_x8(const struct ggml_tensor * t) { return (t->type == GGML_TYPE_NVFP4 || t->type == GGML_TYPE_MXFP4 || t->type == GGML_TYPE_Q4_G64 || t->type == GGML_TYPE_IQ4_NL) && (x8_bits() & 2) && t->ne[2] > 1 && t->ne[3] == 1 && t->ne[0] % 128 == 0 && t->ne[1] % 128 == 0; }
 static inline size_t sdot_tile_bytes(const struct ggml_tensor * t) { return sdot_is_q8(t) || sdot_is_x8(t) ? 512 : 256; }
 static inline size_t sdot_blk_bytes(const struct ggml_tensor * t) { return sdot_is_x8(t) ? 528 : sdot_is_q8(t) ? 544 : sdot_is_fp4(t) ? 272 : 288; }   // tile x 32-block, with scales
 
@@ -2160,7 +2160,7 @@ static inline size_t sdot_blk_bytes(const struct ggml_tensor * t) { return sdot_
 // 15 from the cache; the same bytes from the thread's own memory take 14 - 20). The same size, no padding. GGML_SDOT_SEG=0: one expert after the other
 static inline bool sdot_seg(const struct ggml_tensor * t) {
     static const bool on = !(getenv("GGML_SDOT_SEG") && atoi(getenv("GGML_SDOT_SEG")) == 0);
-    return on && t->ne[2] > 1 && t->ne[3] == 1 && t->ne[1] >= 64 && !sdot_is_q8(t) && !sdot_is_fp4(t);
+    return on && t->ne[2] > 1 && t->ne[3] == 1 && t->ne[1] >= 64 && !sdot_is_q8(t) && (!sdot_is_fp4(t) || sdot_is_x8(t));
 }
 // tiles and scales of expert e, to be indexed by the tile number within the matrix; for a cut tensor valid for the tiles of rt's group only, up to sdot_seg_end
 struct sdot_etile { const uint8_t * wq; const uint16_t * ws; };
@@ -2312,6 +2312,12 @@ static void sdot_convert(struct ggml_tensor * t, const void * data) {
                     }
                 continue;
             }
+            if (sdot_is_x8(t)) {
+                const size_t rb = ggml_row_size(t->type, K); const auto to_float = ggml_get_type_traits(t->type)->to_float; const char * sn = (const char *) data + (size_t) e * M * rb;
+                for (int64_t rt = (a + 1) & ~(int64_t) 1; rt < b; rt += 2)   // the pairs that begin in this thread's tiles
+                    x8_convert_pair(K, rt * 16, (int8_t *) wq + (size_t) rt * nb * 512, (float *) ((uint8_t *) ws + (size_t) rt * nb * 16), [&](int64_t row, float * o) { to_float(sn + (size_t) row * rb, o, K); });
+                continue;
+            }
             if (sdot_is_fp4(t)) {   // the nibble order is q4_0's (value j low, j + 16 high): codes as they are, exponents next to each other
                 const block_mxfp4 * sf = (const block_mxfp4 *) data + (size_t) e * M * nb;
                 for (int64_t rt = a; rt < b; rt++)
@@ -2324,12 +2330,6 @@ static void sdot_convert(struct ggml_tensor * t, const void * data) {
                             for (int j = 0; j < 4; j++) memcpy(wt + 64 * j + 4 * r, p->qs + 4 * j, 4);
                         }
                     }
-                continue;
-            }
-            if (sdot_is_x8(t)) {
-                const block_nvfp4 * sn = (const block_nvfp4 *) data + (size_t) e * M * (nb / 2);
-                for (int64_t rt = (a + 1) & ~(int64_t) 1; rt < b; rt += 2)   // the pairs that begin in this thread's tiles
-                    x8_convert_pair(K, rt * 16, (int8_t *) wq + (size_t) rt * nb * 512, (float *) ((uint8_t *) ws + (size_t) rt * nb * 16), [&](int64_t row, float * o) { dequantize_row_nvfp4(sn + (size_t) row * (nb / 2), o, K); });
                 continue;
             }
             if (t->type == GGML_TYPE_NVFP4) {   // values 0 .. 15 of a 32-block low, 16 .. 31 high; in the file: two values 8 apart in a byte, a scale per 16
@@ -3416,7 +3416,7 @@ class extra_buffer_type : ggml::cpu::extra_buffer_type {
 extern "C" bool ggml_sdot_batchable(const struct ggml_tensor * op, int nth) {
     static const ggml_backend_buffer_type_t bt = ggml_backend_cpu_sdot_buffer_type();
     const ggml_tensor * w = op->src[0];
-    if (!bt || !w || !w->extra || !w->buffer || w->buffer->buft != bt || !op->src[1] || op->src[1]->type != GGML_TYPE_F32) return false;
+    if (!bt || !w || !w->extra || !w->buffer || w->buffer->buft != bt || !op->src[1] || op->src[1]->type != GGML_TYPE_F32 || sdot_is_x8(w)) return false;
     using TT = ggml::cpu::sdot::tensor_traits_sdot;
     if (op->op == GGML_OP_MUL_MAT)
         return op->src[1]->ne[1] * op->src[1]->ne[2] * op->src[1]->ne[3] == 1 && TT::dense_priv(op) && ggml_is_contiguous(op) && op->type == GGML_TYPE_F32;
@@ -3993,6 +3993,7 @@ extern "C" bool ggml_sdot_glu_eligible(const struct ggml_tensor * gate, const st
     if (gate->op != up->op || (gate->op != GGML_OP_MUL_MAT && gate->op != GGML_OP_MUL_MAT_ID)) return false;
     const ggml_tensor * wg = gate->src[0]; const ggml_tensor * wu = up->src[0]; const ggml_tensor * x = gate->src[1];
     if (!wg || !wu || !x || up->src[1] != x) return false;
+    if (sdot_is_x8(wg) || sdot_is_x8(wu)) return false;   // byte experts: products of their own (x8.inc)
     const bool q8 = wg->type == GGML_TYPE_Q8_0 || wg->type == GGML_TYPE_BF16;
     for (const ggml_tensor * t : {wg, wu}) if (!t->extra || !t->buffer || t->buffer->buft != bt || (!q8 && t->type != GGML_TYPE_Q4_0 && t->type != GGML_TYPE_Q4_G64 && t->type != GGML_TYPE_MXFP4)) return false;
     if (wg->type == GGML_TYPE_MXFP4 && gate->op != GGML_OP_MUL_MAT_ID) return false;

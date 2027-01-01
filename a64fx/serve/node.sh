@@ -25,6 +25,7 @@ elif [ $MODE = pipe ]; then XENV="$XENV PIPE_HOSTS=$H PIPE_CUTS=$CUTS PIPE_LINK=
 GB=$(all df -BG --output=avail /tmp | awk '/G/{gsub("G",""); if (!m || $1 < m) m = $1} END{print int(m * 0.8)}'); [ "$GB" -gt 400 ] && GB=400
 printf '#!/bin/bash\n# the tables read by row (n-grams) go to the SSD once, on the nodes that hold them\ncase ",%s," in *,all,*|*,$SLURM_PROCID,*) mkdir -p /tmp/$USER/llama-stage; export LLAMA_STAGE_DIR=/tmp/$USER/llama-stage ;; *) unset LLAMA_STAGE_DIR ;; esac\nexec "$@"\n' "$STAGE" > $R/w.sh; chmod +x $R/w.sh
 # (srun itself in the background, not the function: a signal has to reach it)
+[ -n "${PROD_TEST:-}" ] && [ $MODE = pipe ] && XENV="PIPE_TRACE=2 $XENV"   # seconds in which a stage computed much slower than before, with the busiest programs of its node
 up() { srun --overlap -N $NODES -w $H --ntasks-per-node=1 -c 48 -K -l env MALLOC_ARENA_MAX=2 GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 LD_LIBRARY_PATH=$L/bin LLAMA_CACHE_DISK=$L/c LLAMA_CACHE_DISK_MIB=$((GB * 1000)) $XENV $R/w.sh $L/bin/llama-server -m $FILE -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto -lm $LOAD \
     -c $CTX -b $UB -ub $UB -np $USERS $KV --cache-ram $CRAM --ctx-checkpoints $CKPT --jinja --alias ${NAME%%-*} --slot-save-path $L/ --host 0.0.0.0 --port $PORT --threads-http 24 $ARGS > $R/server.log 2>&1 & PB=$!
   local hs=${HL[0]} h r; [ $MODE = each ] && hs=${HL[*]}
@@ -41,10 +42,12 @@ sep=,; [ $MODE = each ] || sep=+; for h in ${HL[@]}; do srun --overlap -N 1 -w $
 if [ -n "${PROD_TEST:-}" ] && [ $CARDS = 0 ]; then export CHAT_KW=$KW; n=1; [ $USERS -ge 2 ] && n=1,2; [ $USERS -ge 4 ] && n=1,2,4; [ $USERS -ge 8 ] && n=1,2,4,8; [ $USERS -ge 32 ] && n=1,2,4,8,16,32
   [ -z "${PROD_ASK:-}" ] || for q in "What is the capital of Japan, and what is it known for? Answer in two sentences." "Write a Python function that returns the n-th Fibonacci number, with a test." "A train leaves at 9:40 and arrives at 13:05. How long is the trip? Explain briefly."; do
     curl --noproxy '*' -s -m 300 -H "Authorization: Bearer $PD_KEY" http://127.0.0.1:$PORT/v1/chat/completions -d "$(python3 -c 'import json,sys; print(json.dumps(dict(messages=[dict(role="user",content=sys.argv[1])],temperature=0,max_tokens=250,chat_template_kwargs=json.loads(sys.argv[2]))))' "$q" "$KW")" | python3 -c 'import json,sys; j=json.load(sys.stdin); print("   ANSWER", repr(j["choices"][0]["message"]["content"])[:700], "%.1f tok/s" % j["timings"]["predicted_per_second"])'; done
+  [ -z "${PROD_PROBE:-}" ] || timeout -s KILL 900 python3 a64fx/tools/probe.py http://127.0.0.1:$PORT "$PROD_PROBE" ${PROD_PROBE_N:-200} 2>&1 | tail -n 2   # accuracy of reading against another run
   timeout -s KILL 900 python3 a64fx/tools/at-once.py http://127.0.0.1:$PORT $n ${PROD_MODES:-code} 0 300 2>&1 | cut -c1-200
   timeout -s KILL ${PROD_WT:-1500} python3 a64fx/tools/window-chat.py http://127.0.0.1:$PORT "$NAME" ${PROD_DEPTHS:-8192,${PROD_DEPTH:-32768}} 200 2>&1 | grep -E "WIN|rror" | cut -c1-240; touch $R/stop; fi
 T1=$((SECONDS + ${PROD_MIN:-1000000} * 60)); n=0
 while [ $SECONDS -lt $T1 ] && [ ! -e $R/stop ]; do sleep 2; kill -0 $PB 2>/dev/null && continue; wait $PB; n=$((n + 1)); echo "$(date '+%F %T') the server ended, start $n"; [ $n -le 20 ] && up || break; done
 all bash -c "$CT" > $R/count1 2>/dev/null; awk '{for (i = 2; i <= NF; i++) {split($i, a, "="); if (FNR == NR) v[$1 a[1]] = a[2]; else if (a[2] - v[$1 a[1]] > 0) o[$1] = o[$1] " " a[1] "=" a[2] - v[$1 a[1]]}} END{for (h in o) print "   counted on " h ":" o[h]}' $R/count0 $R/count1 | cut -c1-600
 grep -h "ggml-xgroup: round" $R/server.log | sed 's/^/   /' | head -8
+[ -n "${PROD_TEST:-}" ] && grep -h "TRACE" $R/server.log | awk '{k = $0 ~ /busiest/ ? "b" : "s"; if (n[k]++ < (k == "b" ? 6 : 14)) print "   " $0}' | sed "s/${USER:-none}//g" | cut -c1-330
 stop $PB; [ -n "$PR" ] && kill $PR 2>/dev/null; echo "   errors in the server's log: $(grep -ciE 'GGML_ASSERT|abort|failed to' $R/server.log)"; all rm -rf $L; rm -f $R/d $R/gone; [ $CARDS = 0 ] && rm -f $R/stop; echo "$(date '+%F %T') stopped"

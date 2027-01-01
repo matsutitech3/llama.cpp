@@ -2934,6 +2934,21 @@ qpA)
   for sh in "2560 640 512 10" "640 2560 512 10"; do set -- $sh; sl=; [ $1 = 640 ] && sl=MOEOP_SLOT=1
     for T in 128 512 1024 2048; do for x in "GGML_SDOT_X8=0" "GGML_SDOT_X8=2" "GGML_SDOT_X8=2 GGML_SDOT_X8_PF=1024" "GGML_SDOT_X8=2 GGML_SDOT_X8_PF=4096"; do
       echo "== K $1 M $2, $3 experts, $T tokens, $x"; env $sl $x MOEOP_ONLY=2 GGML_SDOT_X8_STAT=1 timeout -s KILL 300 $B/bench-moeop $T 48 $sh 2>&1 | grep -E "TOPS|X8_STAT" | cut -c1-170; done; done; done ;;
+qpG)
+  # Mistral 5 Nano on 8 nodes that only read: experts as bytes too (GGML_SDOT_X8=3), window 262144                                                                                                ~20 min
+  QPM=mistral-4; QPN=8; QPC=5,11,17,22,28,33,39; QPE="GGML_SDOT_X8=1|GGML_SDOT_X8=3" ;;&
+qpH)
+  # Qwen4 on 4 nodes that only read, the same                                                                                                                                                     ~20 min
+  QPM=qwen4-4; QPN=4; QPC=10,21,32; QPE="GGML_SDOT_X8=0|GGML_SDOT_X8=1|GGML_SDOT_X8=3" ;;&
+qpG|qpH)
+  PR=$HOME/gpl-rdv/probe-$SLURM_JOB_ID.json; rm -f $PR; IFS='|' read -ra EE <<< "$QPE"
+  for e in "${EE[@]}"; do Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-q; rm -rf $Q; echo "== $QPM on $QPN nodes, $e"
+    SRC=$SRC PROD_TEST=1 PROD_PROBE=$PR PROD_ASK=1 PROD_NODRAFT=1 PROD_USERS=1 PROD_NODES=$QPN PROD_CUTS=$QPC PROD_CTX=262144 PROD_XENV="$e" PROD_MODES=code PROD_DEPTHS=2048,8192,32768,120000,240000 PROD_DIR=$Q timeout -s KILL 1800 bash a64fx/serve/node.sh $QPM 2>&1 | grep -v "first line of\|Bearer\|counted on" | cut -c1-330; done; rm -rf $Q $PR ;;
+qpF)
+  # Flash-Next, 8 nodes: accuracy of the reading kernels: the next token's distribution at 200 places of a text read in steps of 48 tokens, against the older kernels; the second line is the older kernels again      ~18 min
+  PR=$HOME/gpl-rdv/probe-$SLURM_JOB_ID.json; rm -f $PR
+  for e in "GGML_SDOT_X8=0 GGML_FA_SP16=0 GGML_LI_H16=0" "GGML_SDOT_X8=0 GGML_FA_SP16=0 GGML_LI_H16=0 PIPE_PIECE=32" "GGML_SDOT_X8=0" "GGML_SDOT_X8=1" "GGML_SDOT_X8=3"; do Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-f; rm -rf $Q; echo "== 8 nodes, $e"
+    SRC=$SRC PROD_TEST=1 PROD_PROBE=$PR PROD_NODRAFT=1 PROD_UB=512 PROD_CUTS=6,12,18,24,30,36,42 PROD_CTX=262144 PROD_USERS=1 PROD_XENV="$e" PROD_MODES=code PROD_DEPTHS=2048 PROD_DIR=$Q timeout -s KILL 1500 bash a64fx/serve/node.sh flashnext-8 2>&1 | grep -E "PROBE|WIN|ready after|rror|TRACE" | grep -v counted | cut -c1-200; done; rm -rf $Q $PR ;;
 qpD)
   # the reading changes on Qwen4 (one node: QPM=qwen4-1)
   QPM=qwen4-1 ;;&
