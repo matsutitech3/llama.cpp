@@ -5,13 +5,15 @@
 // layout: [pair of tiles][chunk of 128 values][32 steps][2 tiles][64 bytes], the scales [pair][chunk][2][16] float
 #include "k128.inc"
 enum { X8_ROW = 132 };   // an activation row: n times (128 bytes, the float scale)
-static inline size_t x8_stride(int64_t K) { return GGML_PAD((size_t) (K / 128) * X8_ROW, 256); }
+static inline int64_t x8_nc(int64_t K) { return (K + 127) / 128; }   // the last chunk is filled up with zeros
+static inline size_t x8_stride(int64_t K) { return GGML_PAD((size_t) x8_nc(K) * X8_ROW, 256); }
 static inline int x8_pf() { static const int v = getenv("GGML_SDOT_X8_PF") ? atoi(getenv("GGML_SDOT_X8_PF")) : 2048; return v; }
 static inline int x8_mint() { static const int v = getenv("GGML_SDOT_X8_MINT") ? atoi(getenv("GGML_SDOT_X8_MINT")) : 9; return v; }
 
 static void x8_quant_row(const float * x, int64_t K, int8_t * o) {
     const svbool_t p = svptrue_b32();
-    for (int64_t c = 0; c < K / 128; c++, x += 128, o += X8_ROW) {
+    for (int64_t c = 0; c < x8_nc(K); c++, x += 128, o += X8_ROW) {
+        alignas(256) float last[128]; if (c * 128 + 128 > K) { memset(last, 0, sizeof last); memcpy(last, x, (size_t) (K - c * 128) * 4); x = last; }
         v_f32 m0 = svdup_n_f32(0.0f), m1 = m0;
         for (int i = 0; i < 128; i += 32) { m0 = svmax_f32_x(p, m0, svabs_f32_x(p, svld1_f32(p, x + i))); m1 = svmax_f32_x(p, m1, svabs_f32_x(p, svld1_f32(p, x + i + 16))); }
         const float mx = svmaxv_f32(p, svmax_f32_x(p, m0, m1)), d = mx / 127.0f, id = d > 0.0f ? 1.0f / d : 0.0f;
@@ -21,10 +23,10 @@ static void x8_quant_row(const float * x, int64_t K, int8_t * o) {
 }
 // rows r0 .. r0 + 31 of a matrix (row(r, buf): its floats) into the pair's tiles and scales
 template <class F> static void x8_convert_pair(int64_t K, int64_t r0, int8_t * w, float * s, const F & row) {
-    std::vector<float> b(K);
+    std::vector<float> b(x8_nc(K) * 128, 0.0f);
     for (int r = 0; r < 32; r++) {
         row(r0 + r, b.data());
-        for (int64_t c = 0; c < K / 128; c++) {
+        for (int64_t c = 0; c < x8_nc(K); c++) {
             const float * v = b.data() + c * 128; float m = 0.0f; for (int i = 0; i < 128; i++) m = std::max(m, std::fabs(v[i]));
             const float d = m / 127.0f, id = d > 0.0f ? 1.0f / d : 0.0f; s[c * 32 + r] = d; int8_t * o = w + c * 4096 + (r / 16) * 64 + (r % 16) * 4;
             for (int j = 0; j < 32; j++) for (int i = 0; i < 4; i++) o[j * 128 + i] = (int8_t) std::max(-127, std::min(127, (int) std::lrintf(v[4 * j + i] * id)));
@@ -88,12 +90,12 @@ static void mul_mat_id_x8(const ggml_compute_params * params, const ggml_tensor 
 
 // dense: the second copy of the weights
 static inline bool x8_dense(const ggml_tensor * t) {
-    return (x8_bits() & 1) && (t->type == GGML_TYPE_BF16 || t->type == GGML_TYPE_Q8_0) && !t->view_src && t->ne[2] == 1 && t->ne[3] == 1 && t->ne[0] % 128 == 0 && t->ne[0] >= 256 && t->ne[1] % 32 == 0 && t->ne[1] >= 128 && t->ne[1] <= 65536;
+    return (x8_bits() & 1) && (t->type == GGML_TYPE_BF16 || t->type == GGML_TYPE_Q8_0) && !t->view_src && t->ne[2] == 1 && t->ne[3] == 1 && t->ne[0] % 32 == 0 && t->ne[0] >= 256 && t->ne[1] >= 128 && t->ne[1] <= 65536;
 }
-static inline size_t x8_dense_off(const ggml_tensor * t) { return GGML_PAD((size_t) (t->ne[1] / 16) * (t->ne[0] / 32) * 544, 256); }
-static inline size_t x8_dense_bytes(const ggml_tensor * t) { return (size_t) (t->ne[1] / 32) * (t->ne[0] / 128) * (4096 + 128); }
+static inline size_t x8_dense_off(const ggml_tensor * t) { return GGML_PAD((size_t) ((t->ne[1] + 15) / 16) * (t->ne[0] / 32) * 544, 256); }
+static inline size_t x8_dense_bytes(const ggml_tensor * t) { return (size_t) ((t->ne[1] + 31) / 32) * x8_nc(t->ne[0]) * (4096 + 128); }
 static void mul_mat_x8(const ggml_compute_params * params, const ggml_tensor * op) {
-    const ggml_tensor * w = op->src[0], * x = op->src[1]; const int64_t K = w->ne[0], M = w->ne[1], np = M / 32, nc = K / 128, T = x->ne[1] * x->ne[2] * x->ne[3]; const int ith = params->ith, nth = params->nth;
+    const ggml_tensor * w = op->src[0], * x = op->src[1]; const int64_t K = w->ne[0], M = w->ne[1], np = (M + 31) / 32, nc = x8_nc(K), T = x->ne[1] * x->ne[2] * x->ne[3]; const int ith = params->ith, nth = params->nth;
     const size_t rs = x8_stride(K); int8_t * rows = (int8_t *) GGML_PAD((uintptr_t) params->wdata, 256); const svbool_t p32 = svptrue_b32();
     const bool st = x8stat::on() && ith == 0; uint64_t t0 = st ? x8stat::now() : 0; if (st) { static const bool reg = [] { atexit(x8stat::dump); return true; }(); (void) reg; x8stat::n[1]++; }
     auto mark = [&](int k) { if (st) { const uint64_t n = x8stat::now(); x8stat::t[1][k] += n - t0; t0 = n; } };
@@ -107,7 +109,7 @@ static void mul_mat_x8(const ggml_compute_params * params, const ggml_tensor * o
         const int64_t s0 = pk_s(T, ng, k), wk = pk_s(T, ng, k + 1) - s0; const int8_t * xr[12]; for (int64_t t = 0; t < wk; t++) xr[t] = rows + (size_t) (s0 + t) * rs;
         alignas(256) float res[12 * 32]; for (int64_t t = 0; t < 2 * wk; t++) svst1_f32(p32, res + 16 * t, svdup_n_f32(0.0f));
         g_k128[wk - 1](W + (size_t) p * nc * 4096, S + (size_t) p * nc * 32, xr, res, nc, x8_pf());
-        for (int64_t t = 0; t < wk; t++) { float * y = Y + (size_t) (s0 + t) * M + p * 32; svst1_f32(p32, y, svld1_f32(p32, res + 32 * t)); svst1_f32(p32, y + 16, svld1_f32(p32, res + 32 * t + 16)); }
+        for (int64_t t = 0; t < wk; t++) { float * y = Y + (size_t) (s0 + t) * M + p * 32; const int64_t left = M - p * 32; svst1_f32(svwhilelt_b32_s64(0, left), y, svld1_f32(p32, res + 32 * t)); if (left > 16) svst1_f32(svwhilelt_b32_s64(16, left), y + 16, svld1_f32(p32, res + 32 * t + 16)); }
     }
     mark(2); if (x8stat::on()) { ggml_barrier(params->threadpool); mark(3); }
 }

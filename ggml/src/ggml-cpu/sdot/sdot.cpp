@@ -2254,9 +2254,10 @@ static void sdot_convert(struct ggml_tensor * t, const void * data) {
         if (ith >= G * gsz) return;
         const int64_t a0 = a, b0 = b;
         if (x8_dense(t)) {   // the copy for many tokens (x8.inc), on pages of the group that reads them
-            const int64_t np = M / 32, nc = K / 128; int64_t pa, pb; thread_range(np * g / G, np * (g + 1) / G, std::min(w, gsz - 1), gsz, pa, pb);
+            const int64_t np = (M + 31) / 32, nc = x8_nc(K); int64_t pa, pb; thread_range(np * g / G, np * (g + 1) / G, std::min(w, gsz - 1), gsz, pa, pb);
             int8_t * xw = (int8_t *) t->data + x8_dense_off(t); float * xs = (float *) (xw + (size_t) np * nc * 4096);
             for (int64_t p = pa; p < pb; p++) x8_convert_pair(K, p * 32, xw + (size_t) p * nc * 4096, xs + (size_t) p * nc * 32, [&](int64_t row, float * o) {
+                if (row >= M) { memset(o, 0, (size_t) K * 4); return; }
                 if (t->type == GGML_TYPE_Q8_0) { dequantize_row_q8_0((const block_q8_0 *) data + (size_t) row * nb, o, K); return; }
                 const uint16_t * sb = srcb + (size_t) row * K; for (int64_t k = 0; k < K; k++) { const uint32_t u = (uint32_t) sb[k] << 16; memcpy(&o[k], &u, 4); } });
         }
@@ -5610,7 +5611,7 @@ static void ensure(int64_t T, int64_t nbd, int64_t nbu, int64_t ODW, int64_t hc)
     if (T <= g_b.cap) return;
     free(g_b.xr); free(g_b.lr); free(g_b.od); free(g_b.inv);
     g_b.xr  = (uint8_t *) aligned_alloc(256, (size_t) T * nbd * 64 + 256);
-    g_b.lr  = (uint8_t *) aligned_alloc(256, (size_t) T * nbu * 64 + 256);
+    g_b.lr  = (uint8_t *) aligned_alloc(256, (size_t) T * GGML_PAD(nbu * 64, 1024) + 256);
     g_b.od  = (float *) aligned_alloc(256, (size_t) T * ODW * sizeof(float) + 256);
     g_b.inv = (float *) aligned_alloc(256, (size_t) T * hc * sizeof(float) + 256);
     g_b.cap = T;
@@ -5648,9 +5649,12 @@ static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, i
     const int64_t E = x->ne[0], hc = x->ne[1], T = x->ne[2], KD = hc * E, nbd = KD / 32;
     const int32_t n_lo = dst->op_params[GGML_INTERNAL_OP_PARAMS + 1];
     float eps; memcpy(&eps, &dst->op_params[GGML_INTERNAL_OP_PARAMS + 2], sizeof(float));
-    const int64_t nbu = n_lo / 32, ND = (n_lo + hc + 15) / 16, ODW = ND * 16, TS = E / 16;
+    const int64_t nbu = n_lo / 32, ND = (n_lo + hc + 15) / 16, ODW = (ND + 1) / 2 * 32, TS = E / 16;
     const bool g64 = MD == 2;
-    const int tg = pk_tg();
+    const int tg = pk_tg() < 12 ? pk_tg() : 12;
+    // byte weights with one scale for 128 values (x8.inc): both products, the same steps around them
+    const bool x8 = MD == 1 && x8_dense(wd) && x8_dense(wu) && TS % 2 == 0; const size_t xs8 = x8_stride(KD), ls8 = x8_stride(n_lo); const int64_t nc8 = x8_nc(KD), nl8 = x8_nc(n_lo);
+    auto w8 = [](const ggml_tensor * t, int64_t pair, int64_t nc, const float *& s) { const int8_t * b = (const int8_t *) t->data + x8_dense_off(t); s = (const float *) (b + (size_t) ((t->ne[1] + 31) / 32) * nc * 4096) + (size_t) pair * nc * 32; return b + (size_t) pair * nc * 4096; };
     const int64_t ng = pk_ng(T, tg);
     const svbool_t p32 = svptrue_b32();
     const float * gw = (const float *) wn->data;
@@ -5671,7 +5675,7 @@ static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, i
     // for 32 MB of reads and 16 MB of writes)
     // dsUW: slower (382 vs 336 us per call, pp2048 745.4 vs 748.0): the units re-read each token's x in 4 KB pieces. Default 0
     static const bool rec2 = getenv("GGML_HC_PP_REC") && atoi(getenv("GGML_HC_PP_REC")) != 0;
-    if (rec2) {
+    if (rec2 && !x8) {
         {
             const int64_t t0 = T * ith / nth, t1 = T * (ith + 1) / nth;
             for (int64_t t = t0; t < t1; t++) {
@@ -5728,6 +5732,7 @@ static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, i
                 for (int64_t i = 0; i < E; i += 16)
                     svst1_f32(p32, xn + s * E + i, svmul_f32_x(p32, svmul_n_f32_x(p32, svld1_f32(p32, r + i), iv), svld1_f32(p32, gw + s * E + i)));
             }
+            if (x8) { x8_quant_row(xn, KD, (int8_t *) xr + (size_t) t * xs8); continue; }
             size_t bst; const size_t base = rec_base(t, T, nbd, tg, bst);
             uint8_t * rb = xr + base;
             if (g64) for (int64_t b = 0; b < nbd; b += 2) quant_rec_g2(xn + b * 32, rb + b * bst, rb + (b + 1) * bst);
@@ -5752,6 +5757,15 @@ static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, i
             // K chunks outer: the group's records of a chunk stay in L1 across this thread's tile pairs
             for (int64_t c0 = 0; c0 < nbd; c0 += kc) {
                 const int64_t c1 = std::min(nbd, c0 + kc);
+                if (x8) {
+                    const int8_t * xp[12]; for (int i = 0; i < wk; i++) xp[i] = (const int8_t *) xr + (size_t) (s0 + i) * xs8;
+                    for (int64_t p = pa; p < pb; p++) {
+                        alignas(256) float res[12 * 32]; for (int i = 0; i < 2 * wk; i++) svst1_f32(p32, res + 16 * i, svdup_n_f32(0.0f));
+                        const float * s; const int8_t * w = w8(wd, p, nc8, s); g_k128[wk - 1](w, s, xp, res, nc8, x8_pf());
+                        for (int i = 0; i < wk; i++) { svst1_f32(p32, outs[i] + 32 * p, svld1_f32(p32, res + 32 * i)); svst1_f32(p32, outs[i] + 32 * p + 16, svld1_f32(p32, res + 32 * i + 16)); }
+                    }
+                    break;
+                }
                 for (int64_t p = pa; p < pb; p++) {
                     const int rt = (int) (2 * p), rc = (int) std::min<int64_t>(2, ND - rt);
                     kp_get_md(md, rc, (int) wk)(mdw.wq, mdw.ws, rt, xr + (size_t) s0 * nbd * 64, outs, (int) c0, (int) c1, (int) nbd, 16, c0 > 0, pf);
@@ -5769,6 +5783,7 @@ static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, i
             const float * o = od + t * ODW;
             for (int64_t i = 0; i < n_lo; i += 16) svst1_f32(p32, lov + i, ggml_v_silu(p32, svmul_n_f32_x(p32, svld1_f32(p32, o + i), 1.0f / (float) hc)));
             for (int64_t q = 0; q < hc; q++) outi[t * hc + q] = o[n_lo + q];
+            if (x8) { x8_quant_row(lov, n_lo, (int8_t *) lr + (size_t) t * ls8); continue; }
             size_t bst; const size_t base = rec_base(t, T, nbu, tg, bst);
             uint8_t * rb = lr + base;
             if (g64) for (int64_t b = 0; b < nbu; b += 2) quant_rec_g2(lov + b * 32, rb + b * bst, rb + (b + 1) * bst);
@@ -5816,7 +5831,13 @@ static void hc_mix_pp(ggml_sdot_moe_ctx * c, const ggml_tensor * dst, int ith, i
             if (xpf) pf_group(k + xpf);
             for (int64_t p = pa; p < pb; p++) {
                 const int64_t j0 = 2 * p;
-                for (int64_t s = 0; s < hc; s++) {
+                if (x8) {
+                    const int8_t * lp[12]; for (int i = 0; i < wk; i++) lp[i] = (const int8_t *) lr + (size_t) (s0 + i) * ls8;
+                    for (int64_t s = 0; s < hc; s++) {
+                        for (int i = 0; i < 2 * wk; i++) svst1_f32(p32, gu[s] + 16 * i, svdup_n_f32(0.0f));
+                        const float * sc; const int8_t * w = w8(wu, (s * TS + j0) / 2, nl8, sc); g_k128[wk - 1](w, sc, lp, gu[s], nl8, x8_pf());
+                    }
+                } else for (int64_t s = 0; s < hc; s++) {
                     const int rt = (int) (s * TS + j0);
                     for (int i = 0; i < wk; i++) outs[i] = gu[s] + 32 * i - (ptrdiff_t) rt * 16;
                     kp_get_md(md, 2, (int) wk)(mu.wq, mu.ws, rt, lr + (size_t) s0 * nbu * 64, outs, 0, (int) nbu, (int) nbu, 16, false, pf);
