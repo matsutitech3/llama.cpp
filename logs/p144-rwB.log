@@ -1,0 +1,36 @@
+== node fx16.cloud.r-ccs.riken.jp part rwB commit 05fd723c9 hand-over from a reading pipeline to tensor-parallel writers (Qwen4, F
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx16-root xfs, free 386G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_10:48:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2027-01-01_22:17:36 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1710518 s ago)
+== stage: untimed load took 28 s
+== 4 nodes read, 4 write, drafts: none
+05:58:20 ready after 38 s, GB left 3.7 4.3 4.9 5.2
+05:59:26 ready after 104 s, GB left 0.4 0.4 0.5 3.1
+   HANDOVER code  depth   2018:   2017 tokens read at  752.3 tok/s, state sent in  0.17 s, loaded in  0.27 s, first token after   4.97 s in all | 1 read by the writer | writes  62.38 tok/s
+   its answer begins: "Here is a C++ unit test for the `break_str_into_lines` function. This function is a static helper within `common/arg.cpp`, so to test it in isolation, we would "
+   HANDOVER prose depth   2653:    635 tokens read at  633.8 tok/s, state sent in  0.17 s, loaded in  0.17 s, first token after   1.40 s in all | 1 read by the writer | writes  63.86 tok/s
+   HANDOVER code  depth   8162:   5509 tokens read at 1054.0 tok/s, state sent in  0.26 s, loaded in  0.46 s, first token after   6.01 s in all | 1 read by the writer | writes  61.29 tok/s
+   HANDOVER prose depth   8797:    635 tokens read at  627.2 tok/s, state sent in  0.27 s, loaded in  0.51 s, first token after   2.01 s in all | 1 read by the writer | writes  62.73 tok/s
+   HANDOVER code  depth  32738:  23941 tokens read at 1275.7 tok/s, state sent in  0.67 s, loaded in  1.94 s, first token after  21.67 s in all | 1 read by the writer | writes  58.60 tok/s
+   HANDOVER prose depth  33373:    635 tokens read at  432.9 tok/s, state sent in  0.65 s, loaded in  2.29 s, first token after   4.69 s in all | 1 read by the writer | writes  59.78 tok/s
+   HANDOVER code  depth 119970:  86597 tokens read at 1269.0 tok/s, state sent in  2.24 s, loaded in  8.78 s, first token after  79.91 s in all | 1 read by the writer | writes  50.36 tok/s
+   HANDOVER prose depth 120605:    635 tokens read at  537.4 tok/s, state sent in  2.11 s, loaded in  9.22 s, first token after  13.21 s in all | 1 read by the writer | writes  50.50 tok/s
+   HANDOVER code  depth 239970: 119365 tokens read at 1189.9 tok/s, state sent in  4.89 s, loaded in 18.81 s, first token after 125.04 s in all | 1 read by the writer | writes  41.22 tok/s
+   HANDOVER prose depth 240605:    635 tokens read at  376.9 tok/s, state sent in  4.78 s, loaded in 17.73 s, first token after  25.23 s in all | 1 read by the writer | writes  41.35 tok/s
+== 4 nodes read, 4 write, drafts: MTP
+== side w did not start
+srun: error: fx20: task 0: Killed
+srun: error: fx22: task 2: Terminated
+srun: error: fx21: task 1: Terminated
+srun: error: fx23: task 3: Terminated
+3: 1.41.193.200 I pipeline: stage 3: SSD tier /tmp/satoshi.matsuoka/prod-571866-w/c, 0 cached prompts (0 MiB) of earlier launches, limit 226000 MiB
+0: load_tensors: dropped the model files' page cache; kswapd scanned 0 pages in 0.30 s after the load
+srun: error: fx20: task 0: Killed
+srun: Terminating StepId=571866.29
+srun: error: fx22: task 2: Terminated
+srun: error: fx21: task 1: Terminated
+srun: error: fx23: task 3: Terminated
+srun: Force Terminated StepId=571866.29
+== done
