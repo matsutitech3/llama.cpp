@@ -2927,6 +2927,9 @@ prZ|qoA)
   for v in "${V[@]}"; do IFS='|' read l nd dr e cx us d <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-z; rm -rf $Q; echo "== $P, $l, window $cx"
     SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_CUTS=$C PROD_CTX=$cx PROD_USERS=$us PROD_DRAFTER=$dr PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_MODES=code,prose PROD_DEPTHS=$d PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh $P 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900
     grep -hE "DRAFTER|FFN half|separate nodes|factors of gate|rror|unsupported|unknown" $Q/server.log | sort -u | head -n 14 | cut -c1-260; done; rm -rf $Q ;;
+qoZ)
+  # one node, ~4 min: the byte kernels with scales for 128 values (k128.inc) alone: L1, L2, memory, by tokens and distance of the prefetch
+  timeout -s KILL 900 $B/bench-k128 1; timeout -s KILL 900 $B/bench-k128 48 ;;
 qoY)
   # Flash-Next, 8 nodes that read: the rows passed on without copies (PIPE_DIRECT), against the copies; then the operations of each of the 8 stages                                            ~15 min
   for v in "512|X=1" "1024|PIPE_PIECE=1024" "512|PIPE_DIRECT=0 LLAMA_PAR_COPY=0"; do IFS='|' read ub e <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-y; rm -rf $Q; echo "== 8 nodes, batches of $ub, $e"
