@@ -1635,10 +1635,14 @@ static nvp_fn nvp_get(int rt, int tk) {
 static const int NVP_NB = 128;   // longest row (blocks of 32) that takes this path
 static bool nvp_on() { static const bool v = !(getenv("GGML_SDOT_NV_PANEL") && atoi(getenv("GGML_SDOT_NV_PANEL")) == 0); return v; }
 // one tile pair of an expert, all its token groups: yo[j] = output row of token j
-static void nvp_item(const uint8_t * wq, const uint16_t * ws, int rt, int rc, const uint8_t * re, float * const * yo, int64_t c, int tgp, int nb, int vlast) {
+// nq, ns: tiles and scales of the item that comes next (or null): asked for as soon as this one's weights are in the cache. Each item began with some 30 reads from memory one after the other, which no
+// stream had announced: 3.1 - 3.7 TOPS in the model (p134) against 7.4 for the kernel alone. GGML_SDOT_NV_NEXT=0: off
+static bool nvp_next_on() { static const bool v = !(getenv("GGML_SDOT_NV_NEXT") && atoi(getenv("GGML_SDOT_NV_NEXT")) == 0); return v; }
+static void nvp_item(const uint8_t * wq, const uint16_t * ws, int rt, int rc, const uint8_t * re, float * const * yo, int64_t c, int tgp, int nb, int vlast, const uint8_t * nq = nullptr, const uint16_t * ns = nullptr) {
     alignas(256) static thread_local int8_t w8[(size_t) 2 * NVP_NB * 512]; alignas(256) static thread_local float sf[2 * NVP_NB * 32]; alignas(256) float res[24 * 16];
     const svbool_t p32 = svptrue_b32(), pl = vlast < 16 ? svwhilelt_b32_s32(0, vlast) : p32;
     nv_unpack(wq + (size_t) rt * nb * 256, ws + (size_t) rt * nb * 16, nb, rc, w8, sf);
+    if (nq) { for (size_t o = 0; o < (size_t) 2 * nb * 256; o += 256) PF2(nq + o); for (size_t o = 0; o < (size_t) 2 * nb * 32; o += 256) PF2((const uint8_t *) ns + o); }
     const int64_t ng = pk_ng(c, tgp);
     for (int64_t k = 0; k < ng; k++) {
         const int64_t s0 = pk_s(c, ng, k); const int wk = (int) (pk_s(c, ng, k + 1) - s0);
@@ -3252,7 +3256,7 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
             const int64_t a2 = first_at(tot * w / gsz), b2 = first_at(tot * (w + 1) / gsz);
             const int md = sdot_is_q8(src0) ? 6 : sdot_mode(src0), pf = pk_pf(true), tail = (int) (M & 15);
             const bool opf = pk_opf();
-            auto item = [&](int64_t i) {
+            auto item = [&](int64_t i, int64_t nxt = -1) {   // nxt: the item this thread takes next, if known
                 const int64_t ai = i / npair, pp = i % npair;
                 const int32_t e = act[ai];
                 const int64_t c = cnt[e], ng = pk_ng(c, tgp);
@@ -3261,7 +3265,11 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 const sdot_etile et = sdot_etile_of(src0, e, rt); const uint8_t * wq = et.wq; const uint16_t * ws = et.ws;
                 const uint8_t * re = rec + (size_t) start[e] * nb * 64;
                 const uint64_t it0 = mst ? moestat::now() : 0;
-                if (md == 7 && !up && nb <= NVP_NB && nvp_on()) nvp_item(wq, ws, rt, rc, re, yptr + start[e], c, tgp, (int) nb, vlast);
+                if (md == 7 && !up && nb <= NVP_NB && nvp_on()) {
+                    const uint8_t * nq = nullptr; const uint16_t * ns = nullptr;
+                    if (nxt >= 0 && nxt < W2 && RT == 2 && nvp_next_on()) { const int64_t r2 = glo + RT * (nxt % npair); const sdot_etile n2 = sdot_etile_of(src0, act[nxt / npair], r2); nq = n2.wq + (size_t) r2 * nb * 256; ns = n2.ws + (size_t) r2 * nb * 16; }
+                    nvp_item(wq, ws, rt, rc, re, yptr + start[e], c, tgp, (int) nb, vlast, nq, ns);
+                }
                 else for (int64_t k = 0; k < ng; k++) {
                     const int64_t s0 = pk_s(c, ng, k), wk = pk_s(c, ng, k + 1) - s0;
                     float ** yo = yptr + start[e] + s0;
@@ -3291,13 +3299,14 @@ class tensor_traits_sdot : public ggml::cpu::tensor_traits {
                 // the fused gate/up and 7.1 of 103 ms in down per 1024-token graph
                 const int chs = up ? moe_dyn_ch_gu() : moe_dyn_ch();
                 const int64_t CH = chs > 0 ? chs : std::max<int64_t>(1, std::min<int64_t>(npair, W2 / ((int64_t) gsz * 24)));
-                for (;;) {
-                    const int64_t i0d = g_moe_next[g].v.fetch_add((int) CH, std::memory_order_relaxed);
-                    if (i0d >= W2) break;
-                    for (int64_t i = i0d; i < std::min<int64_t>(W2, i0d + CH); i++) item(i);
+                // the chunk after this one is taken along with it, so that its first item can be asked for in time
+                for (int64_t i0d = g_moe_next[g].v.fetch_add((int) CH, std::memory_order_relaxed); i0d < W2;) {
+                    const int64_t i1d = g_moe_next[g].v.fetch_add((int) CH, std::memory_order_relaxed), ie = std::min<int64_t>(W2, i0d + CH);
+                    for (int64_t i = i0d; i < ie; i++) item(i, i + 1 < ie ? i + 1 : i1d);
+                    i0d = i1d;
                 }
             } else {
-                for (int64_t i = a2; i < b2; i++) item(i);
+                for (int64_t i = a2; i < b2; i++) item(i, i + 1 < b2 ? i + 1 : -1);
             }
             if (mst) { ts[5] = moestat::now(); moestat::add(ith, nth, ts, mkd); }
             return;

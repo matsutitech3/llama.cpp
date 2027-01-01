@@ -2927,6 +2927,19 @@ prZ|qoA)
   for v in "${V[@]}"; do IFS='|' read l nd dr e cx us d <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-z; rm -rf $Q; echo "== $P, $l, window $cx"
     SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_CUTS=$C PROD_CTX=$cx PROD_USERS=$us PROD_DRAFTER=$dr PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_MODES=code,prose PROD_DEPTHS=$d PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh $P 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900
     grep -hE "DRAFTER|FFN half|separate nodes|factors of gate|rror|unsupported|unknown" $Q/server.log | sort -u | head -n 14 | cut -c1-260; done; rm -rf $Q ;;
+qoX)
+  # one node, ~6 min: the experts' products of Flash-Next's prompts (nvfp4, 512 experts, 10 per token) by the number of tokens, with and without asking for the next piece's weights early; where the time goes;
+  # the same with few experts (weights in the cache)
+  export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores GGML_SDOT_Q4=1 GGML_SDOT_NUMA_MOVE=1
+  echo "== test-sdot nvfp4 experts: $(SDOT_TEST_NL_ONLY=1 SDOT_TEST_NL_K=2 GGML_SDOT_Q4=1 timeout -s KILL 600 $B/test-sdot 2>&1 | grep -E 'ALL OK|FAILED' | head -n 2 | tr '\n' ' ')"
+  for sh in "2560 640 512 10" "640 2560 512 10" "2560 640 16 8" "640 2560 16 8"; do
+    set -- $sh; sl=; [ $1 = 640 ] && sl=MOEOP_SLOT=1
+    Ts="512 1024 2048"; [ $3 = 16 ] && Ts="20 40 80"
+    for T in $Ts; do for x in 0 1; do
+      echo "== K $1 M $2, $3 experts, $T tokens, next=$x"
+      env $sl MOEOP_ONLY=2 GGML_SDOT_NV_NEXT=$x GGML_SDOT_MOE_STAT=1 timeout -s KILL 300 $B/bench-moeop $T 48 $sh 2>&1 | grep -vE "LLAMA_STAGE|^$" | cut -c1-170
+    done; done; done
+  ;;
 qoW)
   # One node: attention of prompts with subnormal halves flushed to zero, where its time goes                                                                                                       ~5 min
   export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores GGML_SDOT_Q4=1 GGML_SDOT_NUMA_MOVE=1
