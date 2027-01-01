@@ -4373,7 +4373,11 @@ static const wmat * router_q8_get(const ggml_tensor * r) {
 }
 
 // a per-expert (or per-tensor) factor of a weight, 1 without one (NVFP4: the ".scale" tensors)
-static inline float wscale(const ggml_tensor * t, int64_t e) { return !t ? 1.0f : ((const float *) t->data)[ggml_nelements(t) > 1 ? e : 0]; }
+static inline float wscale(const ggml_tensor * t, int64_t e) { return !t || t->ne[1] > 1 ? 1.0f : ((const float *) t->data)[t->ne[0] > 1 ? e : 0]; }
+// the same for the 16 rows of row tile rt, for factors per row and expert ([M, E]), too
+static inline __attribute__((always_inline)) v_f32 wscale_v(const ggml_tensor * t, int64_t e, int64_t rt) {
+    return t->ne[1] > 1 ? svld1_f32(svptrue_b32(), (const float *) t->data + e * t->ne[0] + rt * 16) : svdup_n_f32(wscale(t, e));
+}
 // MD: the experts' format, MS: the shared expert's (both read the same x records: MS != MD only for formats with a record per 32 values)
 template <int MD, int PFD, int MS = MD>
 static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const float * x, float * y, int ith) {
@@ -4568,7 +4572,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
                     warm = nxt;
                 }
                 kern_pairx<PFD, MD>(pfx, mg.wq, mg.ws, mu.wq, mu.ws, (int) rt, xr, nbx, 0, nbx, ag, au, nx);
-                if (L->s_gate) { ag = svmul_n_f32_x(p32, ag, wscale(L->s_gate, sel[s])); au = svmul_n_f32_x(p32, au, wscale(L->s_up, sel[s])); }
+                if (L->s_gate) { ag = svmul_f32_x(p32, ag, wscale_v(L->s_gate, sel[s], rt)); au = svmul_f32_x(p32, au, wscale_v(L->s_up, sel[s], rt)); }
                 svst1_f32(p32, c->he[s] + rt * 16, swiglu_v(ag, au));
                 ITE(0, nit++);
             };
@@ -4648,10 +4652,12 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
                 for (int64_t i = 0; i < tb - ta; i++) accs[i] = svdup_n_f32(0.0f);
                 for (int s = 0; s < nu; s++) {
                     const wmat md = mat(L->down, sel[s]);
-                    const v_f32 wsv = svdup_n_f32(sw[s]);
+                    const bool rowf = L->s_down && L->s_down->ne[1] > 1;   // factors per output row
+                    v_f32 wsv = svdup_n_f32(sw[s]);
                     for (int64_t rt = ta; rt < tb; rt++) {
                         pf_next nx; nx.ext = (int) (tb - rt) * nbf; nx.cold = s == 0 && rt == ta;
                         if (pfxc && s + 1 < nu) { const wmat m2 = mat(L->down, sel[s + 1]); nx.nn = (int) (tb - ta) * nbf; nx.q[0] = m2.wq + (size_t) ta * nbf * 256; nx.s[0] = m2.ws + (size_t) ta * nbf * 16; }
+                        if (rowf) wsv = svmul_n_f32_x(p32, wscale_v(L->s_down, sel[s], rt), sw[s]);
                         accs[rt - ta] = svmla_f32_x(p32, accs[rt - ta], kern_kx<PFD, MD>(pfxc, md.wq, md.ws, (int) rt, hr + (size_t) s * nbf * 64, nbf, 0, nbf, nx), wsv);
                     }
                     ITE(3, s);
@@ -4668,7 +4674,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
                 v_f32 acc = svdup_n_f32(0.0f);
                 for (int s = 0; s < nu; s++) {
                     const wmat md = mat(L->down, sel[s]);
-                    acc = svmla_f32_x(p32, acc, kern_k<PFD, MD>(md.wq, md.ws, (int) rt, hr + (size_t) s * nbf * 64, nbf, 0, nbf), svdup_n_f32(sw[s]));
+                    acc = svmla_f32_x(p32, acc, kern_k<PFD, MD>(md.wq, md.ws, (int) rt, hr + (size_t) s * nbf * 64, nbf, 0, nbf), L->s_down && L->s_down->ne[1] > 1 ? svmul_n_f32_x(p32, wscale_v(L->s_down, sel[s], rt), sw[s]) : svdup_n_f32(sw[s]));
                 }
                 if (sh_here) {
                     const wmat md = mat(L->sh_down, 0);
@@ -4889,8 +4895,15 @@ static bool sdot_moe_ok(const struct ggml_tensor * op, const ggml_tensor * s_gat
     static const bool nv_on = !(getenv("GGML_SDOT_MOE_NV") && atoi(getenv("GGML_SDOT_MOE_NV")) == 0);
     const int md = sdot_is_g64(g) ? 2 : g->type == GGML_TYPE_NVFP4 ? 7 : 0;
     if (md == 7 ? (!nv_on || !u || !s_gate) : (s_gate || s_up || s_down)) return false;
-    if (md == 7) for (const ggml_tensor * t : { s_gate, s_up, s_down })
-        if (!t || t->type != GGML_TYPE_F32 || !ggml_is_contiguous(t) || (ggml_nelements(t) != 1 && (ggml_nelements(t) != E || t->ne[0] != E)) || (t->buffer && !ggml_backend_buft_is_host(t->buffer->buft))) return false;
+    if (md == 7) {   // one factor in all, one per expert, or one per row and expert
+        const ggml_tensor * sc[3] = { s_gate, s_up, s_down }, * w[3] = { g, u, d };
+        for (int i = 0; i < 3; i++) {
+            const ggml_tensor * t = sc[i];
+            if (!t || t->type != GGML_TYPE_F32 || !ggml_is_contiguous(t) || (t->buffer && !ggml_backend_buft_is_host(t->buffer->buft) && t->buffer->buft != ggml_backend_cpu_sdot_buffer_type())) return false;   // the loader puts them beside their weight; F32 is stored as it is there
+            const bool one = ggml_nelements(t) == 1, per_e = ggml_nelements(t) == E && t->ne[0] == E, per_row = t->ne[0] == w[i]->ne[1] && t->ne[1] == E && ggml_nelements(t) == w[i]->ne[1] * E;
+            if (!one && !per_e && !per_row) return false;
+        }
+    }
     const int64_t F = u ? g->ne[1] : g->ne[1] / 2;
     if (F > moe_engine::FMAX) return false;
     if (!sdot_moe_mat_ok(g, K, u ? F : 2 * F, E, md) || (u && !sdot_moe_mat_ok(u, K, F, E, md)) || !sdot_moe_mat_ok(d, F, K, E, md)) return false;
@@ -6005,7 +6018,7 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
             v_f32 ag[4], au[4];
             kern_kp_n<PFD, MD>(un[u], mg.wq, mg.ws, (int) rt, xps, nbx, 0, nbx, ag);
             kern_kp_n<PFD, MD>(un[u], mu.wq, mu.ws, (int) rt, xps, nbx, 0, nbx, au);
-            if (L->s_gate) for (int j = 0; j < un[u]; j++) { ag[j] = svmul_n_f32_x(p32, ag[j], wscale(L->s_gate, ue[u])); au[j] = svmul_n_f32_x(p32, au[j], wscale(L->s_up, ue[u])); }
+            if (L->s_gate) for (int j = 0; j < un[u]; j++) { ag[j] = svmul_f32_x(p32, ag[j], wscale_v(L->s_gate, ue[u], rt)); au[j] = svmul_f32_x(p32, au[j], wscale_v(L->s_up, ue[u], rt)); }
             for (int j = 0; j < un[u]; j++) svst1_f32(p32, B->he[u][j] + rt * 16, swiglu_v(ag[j], au[j]));
         }
     }
@@ -6044,6 +6057,7 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
                 const uint8_t * hps[4]; for (int j = 0; j < un[u]; j++) hps[j] = B->hq[g][u][j];
                 v_f32 y[4];
                 kern_kp_n<PFD, MD>(un[u], md.wq, md.ws, (int) rt, hps, nbf, 0, nbf, y);
+                if (L->s_down && L->s_down->ne[1] > 1) { const v_f32 f = wscale_v(L->s_down, ue[u], rt); for (int j = 0; j < un[u]; j++) y[j] = svmul_f32_x(p32, y[j], f); }
                 for (int j = 0; j < un[u]; j++) { const int t = utk[u][j]; acc[t] = svmla_n_f32_x(p32, acc[t], y[j], uw[u][j]); }
             }
             if (Fs) {

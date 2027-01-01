@@ -2169,7 +2169,8 @@ ggml_tensor * llama_model_qwen4exp::graph::build_ffn_half(ggml_tensor * res_hc, 
     ggml_backend_dev_t dev = ggml_backend_buft_get_device(ggml_backend_buffer_get_type(gate->buffer));
     const bool ok = dev && ggml_backend_dev_supports_op(dev, node);
     static bool told[2] = { false, false };
-    if (dbg && !told[ok]) { told[ok] = true; fprintf(stderr, "%s: layer %d: %s\n", __func__, il, ok ? "FFN half as one SDOT node" : "FFN half not supported, using separate nodes"); }
+    if (dbg && !told[ok]) { told[ok] = true; fprintf(stderr, "%s: layer %d: %s\n", __func__, il, ok ? "FFN half as one SDOT node" : "FFN half not supported, using separate nodes");
+        if (const ggml_tensor * f = ex->s_gate) fprintf(stderr, "%s: experts %s, factors of gate [%lld, %lld], shared expert %s\n", __func__, ggml_type_name(gate->type), (long long) f->ne[0], (long long) f->ne[1], L.ffn_gate_shexp ? ggml_type_name(L.ffn_gate_shexp->type) : "none"); }
     if (!ok) return nullptr;
     cb(node, "ffn_half", il);
     return node;

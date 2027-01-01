@@ -1,7 +1,7 @@
 // Stage 3 FFN half node (internal op ggml_internal_sdot_ffn_half: hc mix -> MoE + gated shared expert -> hc combine) against the
 // three nodes it replaces (hc mix op, MoE op, DSV4_HC_POST_X). Correctness at several thread counts; FFNHALF_BENCH=reps also times
 // both (one launch each, same pool). FFNHALF_SMALL=1: sizes for the emulator. FFNHALF_NV=1: Qwen3.8-Flash-Next's formats (NVFP4 experts
-// with a factor per expert, BF16 shared expert; FFNHALF_NV=2: one factor in all) against the graph's matmuls.
+// with a factor per expert, BF16 shared expert; FFNHALF_NV=2: one factor in all, 3: one per row and expert) against the graph's matmuls.
 #include "ggml.h"
 #include "ggml-cpu.h"
 #include "ggml-backend.h"
@@ -43,7 +43,7 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t NE, int n_used, int6
     ggml_tensor * sg = ggml_new_tensor_2d(cw, WS, E, Fs), * su = ggml_new_tensor_2d(cw, WS, E, Fs), * sd = ggml_new_tensor_2d(cw, WS, Fs, E);
     ggml_tensor * wn = ggml_new_tensor_2d(cf, GGML_TYPE_F32, E, hc), * rt = ggml_new_tensor_2d(cf, GGML_TYPE_F32, E, NE);
     ggml_tensor * sgi = ggml_new_tensor_1d(cf, GGML_TYPE_F32, E);
-    ggml_tensor * sc[3] = {}; if (nv) for (auto & t : sc) t = ggml_new_tensor_1d(cf, GGML_TYPE_F32, nv == 2 ? 1 : NE);
+    ggml_tensor * sc[3] = {}; if (nv) for (int i = 0; i < 3; i++) sc[i] = nv == 3 ? ggml_new_tensor_2d(cw /* as the loader does */, GGML_TYPE_F32, i == 2 ? E : F, NE) : ggml_new_tensor_1d(cf, GGML_TYPE_F32, nv == 2 ? 1 : NE);
     ggml_backend_buffer_t bw = ggml_backend_alloc_ctx_tensors_from_buft(cw, bs), bf = ggml_backend_alloc_ctx_tensors_from_buft(cf, ggml_backend_cpu_buffer_type());
     auto setq = [&](ggml_tensor * t, float s) { auto q = rand_q(t->type, ggml_nrows(t), t->ne[0], s); ggml_backend_tensor_set(t, q.data(), 0, q.size()); };
     setq(wd, 0.05f); setq(wu, 0.05f); setq(gu, 0.05f); if (up) setq(up, 0.05f); setq(dn, 0.05f); setq(sg, 0.05f); setq(su, 0.05f); setq(sd, 0.05f);

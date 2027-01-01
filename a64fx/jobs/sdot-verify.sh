@@ -2889,7 +2889,7 @@ prU)
   export PROD_CTX=65536 PROD_USERS=1 PROD_NODRAFT=1
   for v in "trace|PIPE_TRACE=1|8192" "operations, one token|GGML_OP_PROF=128 GGML_OP_PROF_SKIP=8 LLAMA_MOE_ENGINE_DEBUG=1|512" "operations, 512 tokens|GGML_OP_PROF=4 GGML_OP_PROF_SKIP=1|4096"; do IFS='|' read l e d <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-u; rm -rf $Q; echo "== $l"
     SRC=$SRC PROD_TEST=1 PROD_XENV="$e" PROD_DEPTHS=$d PROD_WT=500 PROD_DIR=$Q timeout -s KILL 1500 bash a64fx/serve/node.sh flashnext-4 2>&1 | grep -v "first line of\|Bearer\|^srun\|slurmstepd" | cut -c1-300
-    grep -E "LLAMA_STAGE|lazy read|per_layer" $Q/server.log | cut -c1-240 | head -n 8; grep -E "engine|MoE FFN|hc mix|fused .*(not|disab)" $Q/server.log | cut -c1-230 | sort -u -t: -k1,3 | head -n 16
+    grep -E "LLAMA_STAGE|lazy read|per_layer" $Q/server.log | cut -c1-240 | head -n 8; grep -E "engine|MoE FFN|FFN half|factors of gate|separate nodes|hc mix|fused .*(not|disab)" $Q/server.log | cut -c1-230 | sort -u -t: -k1,3 | head -n 16
     case $l in trace) for r in 0 1 2 3; do grep "^$r:" $Q/server.log | grep -iE "trace|a pass|faults" | awk 'NR % 6 == 0' | tail -n 12 | cut -c1-260; done ;;
       *) for r in 0 1 2 3; do grep "^$r:" $Q/server.log | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{k = n > 1 ? n - 1 : n; c=split(b[k],L,"\n"); for(j=1;j<=c && j<=42;j++) if(L[j]!="") print substr(L[j],1,210)}'; done ;; esac
   done; rm -rf $Q ;;
@@ -2897,7 +2897,7 @@ prX)
   # The one-node expert step with NVFP4 experts (a factor per expert) and a BF16 shared expert, Qwen3.8-Flash-Next's shapes: against the graph's matmuls, then its time with weights from memory; the 4-bit
   # Qwen4 shapes as before                                                                                                                                                     ~15 min
   export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores GGML_SDOT_Q4=1 GGML_SDOT_NUMA_MOVE=1 FFNHALF_ROTATE=1
-  for e in "FFNHALF_NV=1 FFNHALF_BENCH=1000" "FFNHALF_NV=2" "FFNHALF_NV=1 FFNHALF_BENCH=1000 GGML_MOE_PROF=1" "FFNHALF_BENCH=1000"; do echo "== $e"; env $e timeout -s KILL 900 $B/test-ffnhalf 2>&1 | cut -c1-200 | tail -n 45; done ;;
+  for e in "FFNHALF_NV=1 FFNHALF_BENCH=1000" "FFNHALF_NV=2" "FFNHALF_NV=3 FFNHALF_BENCH=1000" "FFNHALF_BENCH=1000"; do echo "== $e"; env $e timeout -s KILL 900 $B/test-ffnhalf 2>&1 | cut -c1-200 | tail -n 45; done ;;
 prW)
   # Attention with 12 query heads on a key head (Qwen3.8-Flash-Next) in the fast kernel against the double-precision reference, dense, sparse and by user, then its time against the stock kernel     ~15 min
   export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores GGML_SDOT_Q4=1
@@ -2915,10 +2915,10 @@ prG|prH)
   # file, prH: the 8-bit one                                                                                                                                         ~60 min each
   FN=$HOME/models/qwen38-fn; DM=$FN/mtp-Qwen3.8-Flash-Next-Q8_0.gguf; FM=$FN/Qwen3.8-Flash-Next-NVFP4-00001-of-00002.gguf; [ $PART = prH ] && { FM=$(ls $FN/Q8_0/*-00001-of-*.gguf 2>/dev/null | head -n 1); ls $FN/mtp-*Q8_0.gguf > /dev/null 2>&1 && DM=$(ls $FN/mtp-*Q8_0.gguf | head -n 1); }
   DD=$(ls $FN/*DFlash2*.gguf 2>/dev/null | head -n 1); [ -s "$FM" ] || { echo "model missing"; exit 0; }
-  for v in "no drafts|1||PIPE_X=1" "MTP, only user||$DM|PIPE_SPEC_W=1" "DFlash-2, 3 of 7, only user||$DD|PIPE_SPEC_W=3 PIPE_SPEC_B=7 PIPE_DSPARK_KEEP=2|7,13,20,27,34,41,46"; do IFS='|' read l nd dr e cu <<< "$v"; [ -n "$nd" ] || [ -s "$dr" ] || { echo "== $l: no drafter"; continue; }
+  for v in "no drafts|1||PIPE_X=1" "MTP, only user||$DM|PIPE_SPEC_W=1" "DFlash-2, 3 of 7, only user||$DD|PIPE_SPEC_W=3 PIPE_SPEC_B=7 PIPE_DSPARK_KEEP=2|7,13,20,27,34,41,46|249088"; do IFS='|' read l nd dr e cu cx <<< "$v"; [ -n "$nd" ] || [ -s "$dr" ] || { echo "== $l: no drafter"; continue; }
     export PROD_CUTS=$cu   # p121: beside 5 layers DFlash-2 did not fit into the last node's memory: 2 layers there
     [ -z "$cu" ] || ls -laL "$dr" | awk '{print "   drafter", $5, "bytes"}'
-    Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-g; rm -rf $Q; echo "== $l"; SRC=$SRC PROD_TEST=1 PROD_MODEL=$FM PROD_DRAFTER=$dr PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_MODES=code,prose PROD_DEPTHS=2048,8192,16384,32768,65536,131072,248000 PROD_CTX=996352 PROD_WT=2400 \
+    Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-g; rm -rf $Q; echo "== $l"; SRC=$SRC PROD_TEST=1 PROD_MODEL=$FM PROD_DRAFTER=$dr PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_MODES=code,prose PROD_DEPTHS=2048,8192,16384,32768,65536,131072,248000 PROD_CTX=${cx:-996352} PROD_USERS=$([ -n "$cx" ] && echo 8 || echo 32) PROD_WT=2400 \
       PROD_DIR=$Q timeout -s KILL 3600 bash a64fx/serve/node.sh flashnext-8 2>&1 | grep -v "first line of\|Bearer" | cut -c1-240; grep -hE "DRAFTER" $Q/server.log | tail -n 1 | cut -c1-260; done; rm -rf $Q ;;
 qaR)
   # Accuracy of the production files with today's kernels, before the comparison files are deleted (12-31). qaR: Q8_0 (weights read from its file again for every pass) writes its logits for 2 x 4096 tokens to
