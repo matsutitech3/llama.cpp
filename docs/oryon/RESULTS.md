@@ -76,6 +76,43 @@ The totals do not differ significantly, so the closer files show no gain in real
 
 The same change does not help the smaller files: IQ3_XXS stayed at 94.9 / 89.8 / 89.9 and read 12% slower, IQ2_S fell to 93.4 / 85.9 / 84.0. These variants are not shipped; take UD-IQ4_NL instead.
 
+## Experts on the SSD, for 16 GB (2 January 2027)
+
+IQ2_S, 48 GB laptop with memory held back to about 10 GiB free, context 32K, SPCC (Silicon Power) NVMe SSD.
+
+| | all in RAM | from the SSD |
+|---|---|---|
+| Same next word as the reference, code / Japanese / long text, % | 93.59 / 86.60 / 85.27 | 93.59 / 86.60 / 85.27 |
+| Mean KLD | 0.0750 / 0.1263 / 0.3084 | 0.0750 / 0.1263 / 0.3084 |
+| Tasks solved, of 624 | 549 | 549 |
+| Python functions (164) | 152 | 153 |
+| Japanese common sense (200) | 192 | 191 |
+| Japanese reading (120) / maths (80) / long documents (60) | 93 / 65 / 47 | 93 / 65 / 47 |
+| Speed in the task run: writing | 34 tok/s on code | 20 on average, 21 on code, 14 on long documents |
+
+What the speed depends on:
+
+| Change | Effect |
+|---|---|
+| GPU instead of CPU reads the prompt, next layers loaded meanwhile | 5K prompt 53-55 -> 153 tok/s, with the earlier attention switch (below) 219 |
+| cache in memory shared with the GPU instead of plain memory, 5.9 GiB | writing 20 -> 28 tok/s |
+| the matrices of one expert side by side in the file | one SSD read per missing expert instead of three |
+| cache also uses the layer slots while the GPU is idle, 2.9 -> 4.5 GiB | writing 17 -> 21.5 tok/s |
+| 2 MTP drafts | writing 12-17 tok/s: the drafter takes the cache's memory |
+
+The SSD read 3.5-3.8 GB/s in 4 MiB blocks, 1.3 GB/s in scattered 336 KiB blocks and only 7,800 blocks/s of 4 KiB at any queue depth. During the 90-minute task run free RAM once reached zero, probably because of another program; writing fell to about 9 tok/s for a few minutes and recovered.
+
+## Long prompts from 2K to 8K of context (2 January 2027)
+
+The gathered form of the sparse attention used to start at 4 times the selection (about 8K tokens); below that the GPU ran the slow form. It now starts at 2 times. Through the server, batch 1024, two runs each in turn, tok/s:
+
+| iq4nl-d4, 48 GB | 1K prompt | 5K prompt | 19K prompt |
+|---|---|---|---|
+| before | 185, 181 | 175, 180 | 212, 212 |
+| **now** | 180, 181 | **230, 230** | **292, 295** |
+
+Same next word as the reference: 93.2 / 88.3 / 88.5% (before: 93.1 / 88.1 / 88.5). `GGML_OPENCL_QSA_GATHER_RATIO=4` restores the old switch. Earlier benchmarks tested only 0 and 16K of context and missed this range.
+
 ## Agnes 3.1 Flash
 
 1 January 2027, `Agnes-3.1-Flash-IQ4_XS.gguf` by Preyazz (experts iq4_xs, shared layers q8_0), same laptop, mean of two rounds:

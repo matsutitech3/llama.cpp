@@ -40,7 +40,7 @@ The setup reads the RAM size and picks the settings. It never refuses a machine.
 | 64 GB | 262144 | 4 | 1024 | 4096 MiB | not measured |
 | 48 GB | 65536 | 4 | 1024 | 1024 MiB | full speed (measured) |
 | 32 GB | 32768 | 1 | 512 | 256 MiB | fits when about 24 GB is free at start |
-| 16-24 GB | 8192 | 1 | 512 | none | starts, but Windows swaps and answers are slow; use a smaller model (next section) |
+| 16-24 GB | 8192 | 1 | 512 | none | starts, but Windows swaps and answers are slow; use the IQ2_S file (next section) |
 
 The 32 GB row was measured on the 48 GB laptop with the extra memory taken away, not on a real 32 GB machine; numbers are in [RESULTS.md](RESULTS.md). `-Ctx`, `-Slots`, `-Ub` and `-CacheRamMiB` override each value.
 
@@ -53,9 +53,30 @@ The 32 GB row was measured on the 48 GB laptop with the extra memory taken away,
 | 48 GB, another model | `-Build Agnes` | Agnes 3.1 Flash: best code score in our test, weaker on Japanese questions, slower |
 | 32 GB | `-Build IQ3_XXS -Original` | 64K of context |
 | 24 GB | `-Build IQ2_S -Original` | 32K of context |
-| 16 GB | none of these | pass a smaller GGUF file with `-Model` |
+| 16 GB | `-Build IQ2_S -Original` | experimental: most of it stays on the SSD, see below |
 
 All are fetched by `oryon-tune-model.ps1`. Scores and speeds: [RESULTS.md](RESULTS.md#which-file-is-best-1-january-2027).
+
+### 16 GB: the experts stay on the SSD (experimental)
+
+The IQ2_S file needs about 13 GiB and a 16 GB machine has 10-11 GiB free. The setup therefore turns on streaming below 22 GB of RAM with this file (`-Stream on|off` overrides it):
+
+* **Reading:** the GPU works through the prompt layer by layer, and the SSD loads the next layers meanwhile. A batch of 2048 tokens takes the GPU longer than the SSD needs for all layers, so long prompts read as fast as from RAM.
+* **Writing:** the most used experts stay in RAM; the missing ones, about 6% in our task run, are read from the SSD.
+
+| IQ2_S on the 48 GB laptop | all in RAM | about 10 GiB free, from the SSD |
+|---|---|---|
+| 19K-token prompt | 273 tok/s | 272 tok/s |
+| 5K-token prompt | 215 tok/s | 219 tok/s |
+| 1K-token prompt | 225-292 tok/s | 132-135 tok/s |
+| writing code answers | 34 tok/s | 21 tok/s |
+| tasks solved, of 624 | 549 | 549 |
+
+* **No real 16 GB machine was tested.** Their chips are slower, and Windows may let the GPU use less memory; with the cache cut to 2.9 GiB writing was 18-24 tok/s in short tests.
+* Settings: 32K of context, one chat, no drafts (they need the memory more than they help: 12-17 tok/s).
+* The first start writes `<model>.experts` (11.5 GB) next to the model. Have 40 GB free with the download.
+* Short prompts read at 20-60 tok/s: a short question waits 2-5 seconds.
+* Free RAM decides the writing speed. `GGML_STREAM_CACHE_MIB` sets the cache size by hand.
 
 ### Agnes 3.1 Flash
 
@@ -90,7 +111,7 @@ Only the first row was measured. All other rows are projections and should be re
 - **48 GB** was found only in the Zenbook A16, the only laptop with the Extreme chip and its 228 GB/s memory.
 - **64 GB** adds capacity, not speed: longer contexts, more chats and room for Agnes 3.1 Flash, which should write at 22–27 t/s on the X2E-90 and 16–19 on the X2E-78.
 - **32 GB:** the X2E-88 and X2E-90 have 12 prime cores, the other chips 6. The iq4nl-d4 file also fits with one 32K chat and should write at about 28–36 t/s on those two, but memory is tight.
-- **16 GB**, a common size, is too small for every Qwen4 file here. Pass a smaller model with `-Model`.
+- **16 GB**, a common size, runs IQ2_S from the SSD ([experimental](#16-gb-the-experts-stay-on-the-ssd-experimental)). We have no projection for these machines: the SSD matters as much as the chip.
 
 Each row takes the chip’s range from the [user manual](manual/llama-snapdragon-manual.pdf) (chapter "Choosing a mode by Snapdragon X2 model"). The IQ3_XXS and IQ2_S rows multiply it by the speed of that file relative to iq4nl-d4 (reading 1.14 and 1.13, writing 0.81 and 0.84). They also include the slowdown measured here with memory held back: about 0.8 (reading) and 0.94 (writing) for 32 GB, 0.4 and 0.87 for 24 GB. Thin laptops and tablets may slow down further under long loads.
 

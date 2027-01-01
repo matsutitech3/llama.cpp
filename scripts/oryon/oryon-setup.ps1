@@ -46,7 +46,7 @@ $th = $(if ($Threads -gt 0) { $Threads } elseif ($hw.SameClass) { [math]::Max(1,
 Write-Host "Decode : -t $th -C $pm --cpu-strict 1  (change with -Threads / -Mask)"
 $fit = Get-OryonFit $(if ($Stream -eq 'on') { 16 } else { $hw.RamGB }) (Get-OryonWeightsGB $Model)
 $useStream = ($Stream -ne 'off') -and [bool]$fit.Stream
-if ($Stream -eq 'on' -and -not $useStream) { Write-Warning 'Streaming from the SSD works with the IQ2_S file only (oryon-tune-model.ps1 -Build IQ2_S -Original): left off.' }
+if ($Stream -eq 'on' -and -not $useStream) { Write-Warning 'Streaming from the SSD works with the IQ2_S file only (oryon-tune-model.ps1 -Build IQ2_S -Original): left off.'; $fit = Get-OryonFit $hw.RamGB (Get-OryonWeightsGB $Model) }
 if ($Ctx -le 0) { $Ctx = $fit.Ctx }; if ($Slots -le 0) { $Slots = $fit.Slots }; if ($Ub -le 0) { $Ub = $fit.Ub }; if ($CacheRamMiB -lt 0) { $CacheRamMiB = $fit.CacheRamMiB }
 Write-Host "Memory : context $Ctx, $Slots chat(s) at once, batch $Ub, prompt cache $CacheRamMiB MiB"
 Write-Host "  - $($fit.Note)"

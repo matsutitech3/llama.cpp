@@ -26,11 +26,12 @@ powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1                 # cha
 | Qwen4-35B-A3B, Unsloth 4-bit, closest to the full model | `IQ4_NL` | 48 GB | 389 / 35 | 550 |
 | Qwen4-35B-A3B, 3-bit | `IQ3_XXS` | 32 GB | 390 / 35 | 558 |
 | Qwen4-35B-A3B, 2-bit | `IQ2_S` | 24 GB | 387 / 36 | 549 |
+| the same file, most of it on the SSD (experimental) | `IQ2_S` | 16 GB | 219-272 on long prompts / 21 | 549 |
 | Agnes 3.1 Flash, 42B, 4-bit | `Agnes` | 48 GB | 296 / 31, code 45 with `-Code` | 543 |
 
-Empty context, 1 January 2027, thinking off for the tasks; the differences in solved tasks are not significant. Little free memory makes all of them slower. [What fits](docs/oryon/CONFIGS.md#which-model-for-which-ram) | [Projected speeds on other X2 laptops](docs/oryon/CONFIGS.md#laptops-on-sale-what-to-expect) | [Agnes](docs/oryon/RESULTS.md#agnes-31-flash)
+Empty context (16 GB row: through the server, 2 January), 1 January 2027, thinking off for the tasks; the differences in solved tasks are not significant. Little free memory makes all of them slower. [What fits](docs/oryon/CONFIGS.md#which-model-for-which-ram) | [Projected speeds on other X2 laptops](docs/oryon/CONFIGS.md#laptops-on-sale-what-to-expect) | [Agnes](docs/oryon/RESULTS.md#agnes-31-flash)
 
-Needs Windows 11 on Arm. 48 GB runs the 4-bit file with full settings, 32 GB with compact ones; no 32 or 24 GB machine has been tested. Other Snapdragon chips, including the Surface Pro, are untested: please report your numbers.
+Needs Windows 11 on Arm. 48 GB runs the 4-bit file with full settings, 32 GB with compact ones; no 32, 24 or 16 GB machine has been tested; those settings were tried on the 48 GB laptop with memory held back. Other Snapdragon chips, including the Surface Pro, are untested: please report your numbers.
 [Install guide](docs/oryon/INSTALL.md) | [User manual](docs/oryon/manual/llama-snapdragon-manual.pdf) | [Which chips and RAM](docs/oryon/CONFIGS.md) | [All results](docs/oryon/RESULTS.md)
 
 The upstream README follows.

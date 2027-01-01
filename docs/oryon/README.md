@@ -4,7 +4,7 @@ This directory documents and ships a working setup for running a 35B-parameter m
 
 * the **Adreno GPU** reads the prompt (prefill, about 260-320 tok/s) through the OpenCL backend, using the same single copy of the weights that the CPU uses;
 * the **prime CPU cores** write the answer (decode, about 40 tok/s averaged over real answers, 42-47 in short benchmarks, 32 at 64K context);
-* other files and models with one command: 3-bit and 2-bit Qwen4 for 32 and 24 GB, a more exact 4-bit file, and **Agnes 3.1 Flash**, whose looped layers are kept in memory once;
+* other files and models with one command: 3-bit and 2-bit Qwen4 for 32 and 24 GB, the 2-bit file from the SSD for 16 GB (experimental), a more exact 4-bit file, and **Agnes 3.1 Flash**, whose looped layers are kept in memory once;
 * optional **MTP drafts** (`oryon-serve.ps1 -Code`) lift file edits and JSON to 53-58 tok/s; prose gets about 10% slower;
 * settings chosen from your RAM (48 GB: 64K context and 4 parallel slots; 32 GB: 32K and one chat; up to 256K on request), a prompt cache, and a launcher that restarts the server if it aborts or hangs.
 

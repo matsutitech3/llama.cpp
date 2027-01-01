@@ -5,7 +5,7 @@ Before you start, read [CONFIGS.md](CONFIGS.md) and find your chip: only the Sna
 
 ## 0. Requirements
 
-* Windows 11 ARM64 on a Snapdragon X or X2 laptop with 48 GB RAM (full settings) or 32 GB (compact settings, chosen automatically). Smaller machines install too, but should use a smaller model.
+* Windows 11 ARM64 on a Snapdragon X or X2 laptop with 48 GB RAM (full settings) or 32 GB (compact settings, chosen automatically). 24 and 16 GB use the 2-bit file, 16 GB from the SSD (experimental).
 * The Qualcomm Adreno GPU driver installed (it provides `OpenCL.dll` in `C:\Windows\System32`).
 * AC power. In Settings > System > Power set the mode to **Best performance**.
 * About 40 GB free disk for the model, or about 100 GB if you build the model yourself (the Q8_0 source is 60 GB).
@@ -52,7 +52,7 @@ powershell -ExecutionPolicy Bypass -File .\oryon-make-model.ps1 -DeleteSource
 
 Add `-Drafter` to also fetch the 1.6 GB MTP drafter from Unsloth, needed only for `oryon-serve.ps1 -Code`. It can be run later.
 
-For 32 or 24 GB, for a more exact 4-bit file, or for Agnes 3.1 Flash use `oryon-tune-model.ps1` instead: [which model for which RAM](CONFIGS.md#which-model-for-which-ram).
+For 32, 24 or 16 GB, for a more exact 4-bit file, or for Agnes 3.1 Flash use `oryon-tune-model.ps1` instead: [which model for which RAM](CONFIGS.md#which-model-for-which-ram).
 
 **Do not substitute a Q4_0 file.** The quality is much worse (KLD 0.208 against 0.125 in our measurement). The recipe keeps some expert layers at q6_K on purpose; every cheaper variant we tried failed the quality rule ([RESULTS.md](RESULTS.md#quality-rule)).
 

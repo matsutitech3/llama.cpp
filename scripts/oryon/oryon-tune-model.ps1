@@ -1,7 +1,7 @@
 <#
   oryon-tune-model.ps1 -- get a low-memory Qwen4-35B-A3B file: Unsloth's 2-bit or 3-bit build, as it is or converted for speed.
     powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build IQ3_XXS -Original           # recommended: download only, 29 GB
-    powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build IQ2_S -Original             # for 24 GB of RAM
+    powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build IQ2_S -Original             # for 24 GB of RAM, and for 16 GB from the SSD (experimental)
     powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build IQ4_NL -Original            # 48 GB: closest to the full model, writes slower than the default file
     powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build Agnes                       # Agnes 3.1 Flash, another model: 36 GB, for 48 GB of RAM
   Without -Original the attention, linear attention and shared-expert layers are converted to q4_K and the rest is copied.

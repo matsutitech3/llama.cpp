@@ -35,6 +35,10 @@ The GPU driver refused more memory, so part of the model went into ordinary memo
 
 Windows is swapping: too little RAM is free. `oryon-serve.ps1` warns about this at start. Close browsers, Docker and virtual machines, or use a smaller context.
 
+## 16 GB: writing is slow, or the disk is always busy
+
+That is how it works: most of the model is on the SSD. Close other programs, because the free RAM at the start decides the size of the expert cache; the server prints it (`stream: ... cache 4.46 GiB (42%)`). If Windows runs out of RAM later, set a smaller cache before starting: `$env:GGML_STREAM_CACHE_MIB = '3000'`. "cannot write ...experts" means the disk is full: the first start needs 11.5 GB next to the model, or set `GGML_STREAM_FILE` to a path on another fast disk. `-Stream off` in `oryon-setup.ps1` turns it off.
+
 ## Prompt cache and multi-turn chat
 
 Reuse works for chat prefixes and edited tails, including two interleaved chats (4 slots, unified KV): see the prompt-cache table in [RESULTS.md](RESULTS.md). Each turn re-evaluates the previous reply plus the new text (about 80 tokens more than the new text); an edit costs at least about 1000 tokens (4-5 s).
