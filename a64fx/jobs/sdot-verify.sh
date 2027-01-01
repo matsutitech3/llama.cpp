@@ -2893,7 +2893,7 @@ prU)
     case $l in trace) for r in 0 1 2 3; do grep "^$r:" $Q/server.log | grep -iE "trace|a pass|faults" | awk 'NR % 6 == 0' | tail -n 12 | cut -c1-260; done ;;
       *) for r in 0 1 2 3; do grep "^$r:" $Q/server.log | awk '/=== GGML_OP_PROF/{n++; b[n]=""} {b[n]=b[n]"\n"$0} END{k = n > 1 ? n - 1 : n; c=split(b[k],L,"\n"); for(j=1;j<=c && j<=42;j++) if(L[j]!="") print substr(L[j],1,210)}'; done ;; esac
   done; rm -rf $Q ;;
-qoB|qoC|qoD|qoF|qoK|qoL)
+qoB|qoC|qoD|qoF|qoK|qoL|qoN)
   # Qwen3.8-Flash-Next (NVFP4) with every layer split over the nodes (tensor parallelism: each node has a share of the heads and of every expert's hidden units, two sums a layer). qoB: 4 nodes, first the
   # one-node steps against the same step in one process, then no drafts (with and without those steps), a full window, MTP, DFlash-2   ~70 min; qoC: 8 nodes, no drafts and MTP with a full window   ~35 min
   FN=$HOME/models/qwen38-fn; DD=$(ls $FN/*DFlash2*.gguf 2>/dev/null | head -n 1); XP="LLAMA_MOE_ENGINE_DEBUG=1 GGML_XG_PROF=1"
@@ -2909,9 +2909,11 @@ qoB|qoC|qoD|qoF|qoK|qoL)
   # qoK: 4 nodes, attention with the lanes of 16 for shares of 6 heads, node 0 with its own copy of its part of the head: no drafts, DFlash-2, its operations   ~45 min; qoL: 8 nodes, a window of 249k   ~35 min
   R="GGML_MOE_ROUTER_Q8=1"; [ $PART = qoK ] && { P=flashnext-tp4; V=("no drafts|1|||131072|4|2048,32768,120000" "DFlash-2, operations||$DD|$D2 PROD_NMAX=7 GGML_OP_PROF=32 GGML_OP_PROF_WINDOW=1 GGML_OP_PROF_SKIP=8|65536|1|2048" "DFlash-2, router in 8 bits||$DD|$D2 PROD_NMAX=7 $R|131072|4|2048,8192,32768,120000"); }
   [ $PART = qoL ] && { P=flashnext-tp8; V=("no drafts, router in 8 bits|1||$R|249088|4|2048,32768,120000,240000" "DFlash-2, router in 8 bits||$DD|$D2 PROD_NMAX=7 $R|249088|4|2048,8192,32768,120000,240000"); }
+  # qoN: 4 nodes after the repair of the steps for several tokens (mix shared by the threads of a memory group, early requests); what the network card counts when reading is slow   ~45 min
+  [ $PART = qoN ] && { P=flashnext-tp4; V=("no drafts|1|||131072|4|2048,32768,120000" "DFlash-2, up to 7||$DD|$D2 PROD_NMAX=7|131072|4|2048,32768,120000" "MTP|||$R|131072|2|2048,32768"); }
   for v in "${V[@]}"; do IFS='|' read l nd dr e cx us d <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-t; rm -rf $Q; echo "== $P, $l, window $cx"; unset PROD_SPEC PROD_NMAX; for x in $e; do case $x in PROD_*) export "$x"; e=${e/$x/} ;; esac; done
     SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_CTX=$cx PROD_USERS=$us PROD_DRAFTER=$dr PROD_XENV="$e $XP" PROD_NODRAFT=$nd PROD_MODES=code,prose PROD_DEPTHS=$d PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh $P 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900
-    grep -hE "tensor parallelism|FFN half|mixer half|separate nodes|factors of gate|xgroup|XG_SUM|draft acceptance|drafts in the last|DECODE_PROF|engine prof|  A[12]:|  B|  C|phase|rror|unsupported|unknown|ASSERT" $Q/server.log | sort -u | head -n 26 | cut -c1-260
+    grep -hE "tensor parallelism|FFN half|mixer half|separate nodes|factors of gate|xgroup: node|XG_SUM|draft acceptance|drafts in the last|DECODE_PROF|engine prof|  A[12]:|  B|  C|phase|rror|unsupported|unknown|ASSERT" $Q/server.log | sort -u | head -n 26 | cut -c1-260
     awk '/^ *0:.*=== GGML_OP_PROF/{n++; b[n]=""} /^ *0:/{b[n]=b[n]"\n"$0} END{k = n > 1 ? n - 1 : n; if (k) {c=split(b[k],L,"\n"); for(j=1;j<=c && j<=34;j++) if(L[j]!="") print substr(L[j],1,200)}}' $Q/server.log; done; rm -rf $Q ;;
 prZ|qoA)
   # Qwen3.8-Flash-Next (NVFP4) with the experts in the one-node step, and DFlash-2 for a single user. prZ: 4 nodes (is the step used, no drafts, MTP, DFlash-2)   ~45 min; qoA: 8 nodes, DFlash-2 with two full

@@ -4,6 +4,7 @@
 // Transport: RDMA WRITE of the data, then an inline flag on the same queue pair (RC keeps the order). bench-xchg (p040), 4 nodes: 6.7 us
 // for 8 KB from each. Two slots per sender: a node sends round n + 2 only after it has all of round n + 1, which this node sends only after
 // its own threads are done with round n, so a slot is never written while it is read.
+#include <time.h>
 #include "ggml-xgroup.h"
 #if defined(__aarch64__)
 #include <arm_neon.h>
@@ -91,7 +92,7 @@ struct group {
             info mi{ (uint64_t) (uintptr_t) buf, mr->rkey, qp->qp_num, (uint32_t) (1000 + me), pa.lid, 0 }, pi{}; xfer(fd[q], &mi, sizeof mi, true); xfer(fd[q], &pi, sizeof pi, false);
             a = {}; a.qp_state = IBV_QPS_RTR; a.path_mtu = pa.active_mtu; a.dest_qp_num = pi.qpn; a.rq_psn = pi.psn; a.max_dest_rd_atomic = 1; a.min_rnr_timer = 1; a.ah_attr.dlid = pi.lid; a.ah_attr.port_num = (uint8_t) ib;
             if (ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_AV | IBV_QP_PATH_MTU | IBV_QP_DEST_QPN | IBV_QP_RQ_PSN | IBV_QP_MAX_DEST_RD_ATOMIC | IBV_QP_MIN_RNR_TIMER)) XG_DIE("queue pair: ready to receive failed\n");
-            a = {}; a.qp_state = IBV_QPS_RTS; a.timeout = 14; a.retry_cnt = 7; a.rnr_retry = 7; a.sq_psn = mi.psn; a.max_rd_atomic = 1;
+            a = {}; a.qp_state = IBV_QPS_RTS; a.timeout = (uint8_t) (getenv("GGML_XG_TIMEOUT") ? atoi(getenv("GGML_XG_TIMEOUT")) : 11); a.retry_cnt = 7; a.rnr_retry = 7; a.sq_psn = mi.psn; a.max_rd_atomic = 1;
             if (ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_TIMEOUT | IBV_QP_RETRY_CNT | IBV_QP_RNR_RETRY | IBV_QP_SQ_PSN | IBV_QP_MAX_QP_RD_ATOMIC)) XG_DIE("queue pair: ready to send failed\n");
             pr[q] = { qp, pi.addr, pi.rkey };
         }
@@ -124,7 +125,11 @@ extern "C" void    ggml_xg_post(size_t bytes) { G().post(bytes); }
 extern "C" const void * ggml_xg_wait(int rank, uint64_t round) {
     group & g = G(); if (rank == g.me) return g.tx(round);
     const char * p = g.rx(rank, round); const volatile uint64_t * f = (const volatile uint64_t *) (p + SLOT - 256);
-    for (uint64_t n = 1; *f != round; n++) if (n % 4096 == 0) { sched_yield(); if (n > (1ull << 36)) XG_DIE("node %d does not answer\n", rank); }
+    // the first rounds wait for nodes that still read their weights; later a node that says nothing for minutes is gone
+    const uint64_t last = round < 64 ? 1ull << 40 : 1ull << 36; timespec t0{}, t1{};
+    for (uint64_t n = 1; *f != round; n++) if (n % 4096 == 0) { if (n == 4096) clock_gettime(CLOCK_MONOTONIC, &t0); sched_yield(); if (n > last) XG_DIE("node %d does not answer\n", rank); }
+    if (t0.tv_sec && round > 64) { clock_gettime(CLOCK_MONOTONIC, &t1); const double ms = (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) * 1e-6; static std::atomic<int> said{0};
+        if (ms > 30 && said.load() < 40 && said.fetch_add(1) < 40) fprintf(stderr, "ggml-xgroup: round %llu: %.0f ms for node %d\n", (unsigned long long) round, ms, rank); }
     __atomic_thread_fence(__ATOMIC_ACQUIRE);
     return p;
 }

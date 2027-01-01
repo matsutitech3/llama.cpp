@@ -33,6 +33,9 @@ echo "$(date +%T) $NAME on $NODES node(s): $H"; up || { touch $R/gone; exit 1; }
 # the start that copies the tables to the SSD leaves the node's memory full of the file's pages, and the weights end up on the wrong memory banks: the same server wrote 70 tok/s after it and 82 after a second start (s053)
 if [ -z "${PROD_NORESTART:-}" ] && grep -q "LLAMA_STAGE: staged" $R/server.log; then echo "$(date +%T) the tables are on the SSD now: starting once more"; stop $PB; up || { touch $R/gone; exit 1; }; fi
 AV=$(all awk '/MemAvailable/{printf "%.1f\n", $2 / 1048576}' /proc/meminfo | sort -n | paste -sd' '); echo "$(date +%T) ready after $SECONDS s, GB left $AV"
+# what the network card and the kernel's memory management counted while the server ran (written at the end, differences only)
+CT='echo "$(hostname -s) $(for f in /sys/class/infiniband/*/ports/1/hw_counters/* /sys/class/infiniband/*/ports/1/counters/*{error,discard,wait,downed}*; do [ -r $f ] && case $f in *lifespan*) ;; *) echo "${f##*/}=$(cat $f 2>/dev/null)" ;; esac; done | sort -u | paste -sd" ") $(grep -E "^(pgscan_direct|pgscan_kswapd|pswpin|pswpout|allocstall_normal|compact_stall|pgmajfault|numa_hint_faults|pgmigrate_success) " /proc/vmstat | tr " " "=" | paste -sd" ")"'
+all bash -c "$CT" > $R/count0 2>/dev/null
 sep=,; [ $MODE = each ] || sep=+; for h in ${HL[@]}; do srun --overlap -N 1 -w $h --ntasks-per-node=1 bash -c 'hostname -I | cut -d" " -f1'; done | paste -sd$sep > $R/d.hosts; echo $GB > $R/d.gb; A=$(cut -d$sep -f1 $R/d.hosts); touch $R/d
 [ $CARDS = 0 ] && { echo "ready: http://$A:$PORT/v1 (model ${NAME%%-*}); key: first line of $KEYF; stop: touch $R/stop"; } | tee $R/info
 if [ -n "${PROD_TEST:-}" ] && [ $CARDS = 0 ]; then export CHAT_KW=$KW; n=1; [ $USERS -ge 2 ] && n=1,2; [ $USERS -ge 4 ] && n=1,2,4; [ $USERS -ge 8 ] && n=1,2,4,8; [ $USERS -ge 32 ] && n=1,2,4,8,16,32
@@ -42,4 +45,6 @@ if [ -n "${PROD_TEST:-}" ] && [ $CARDS = 0 ]; then export CHAT_KW=$KW; n=1; [ $U
   timeout -s KILL ${PROD_WT:-1500} python3 a64fx/tools/window-chat.py http://127.0.0.1:$PORT "$NAME" ${PROD_DEPTHS:-8192,${PROD_DEPTH:-32768}} 200 2>&1 | grep -E "WIN|rror" | cut -c1-240; touch $R/stop; fi
 T1=$((SECONDS + ${PROD_MIN:-1000000} * 60)); n=0
 while [ $SECONDS -lt $T1 ] && [ ! -e $R/stop ]; do sleep 2; kill -0 $PB 2>/dev/null && continue; wait $PB; n=$((n + 1)); echo "$(date '+%F %T') the server ended, start $n"; [ $n -le 20 ] && up || break; done
+all bash -c "$CT" > $R/count1 2>/dev/null; awk '{for (i = 2; i <= NF; i++) {split($i, a, "="); if (FNR == NR) v[$1 a[1]] = a[2]; else if (a[2] - v[$1 a[1]] > 0) o[$1] = o[$1] " " a[1] "=" a[2] - v[$1 a[1]]}} END{for (h in o) print "   counted on " h ":" o[h]}' $R/count0 $R/count1 | cut -c1-600
+grep -h "ggml-xgroup: round" $R/server.log | sed 's/^/   /' | head -8
 stop $PB; [ -n "$PR" ] && kill $PR 2>/dev/null; echo "   errors in the server's log: $(grep -ciE 'GGML_ASSERT|abort|failed to' $R/server.log)"; all rm -rf $L; rm -f $R/d $R/gone; [ $CARDS = 0 ] && rm -f $R/stop; echo "$(date '+%F %T') stopped"
