@@ -1,0 +1,58 @@
+== node fx09.cloud.r-ccs.riken.jp part rwC commit cf3753ab1 hand-over to tensor-parallel writers: each gets its own heads only (LL
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx09-root xfs, free 386G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-18_08:10:02 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2027-01-01_20:20:36 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1292608 s ago)
+== stage: untimed load took 32 s
+   draft head 2363544416 /models/qwen38-fn/mtp-Qwen3.8-Flash-Next-Q4_G64.gguf
+   draft head 4137429280 /models/qwen38-fn/mtp-Qwen3.8-Flash-Next-Q8_0.gguf
+== 8 nodes read, 4 write, drafts: none
+07:15:02 ready after 36 s, GB left 7.0 7.5 8.1 8.1 8.2 8.6 8.7 8.7
+07:16:12 ready after 106 s, GB left 0.3 0.4 0.5 3.2
+   HANDOVER code  depth   2018:   2017 tokens read at 1032.4 tok/s, state sent in  0.23 s, loaded in  0.13 s, first token after   2.57 s in all | 1 read by the writer | writes  63.88 tok/s
+   its answer begins: "Here is a C++ unit test for the `break_str_into_lines` function. This function is a static helper within `common/arg.cpp`, so to test it in isolation, we would "
+   HANDOVER prose depth   2653:    635 tokens read at  737.2 tok/s, state sent in  0.25 s, loaded in  0.15 s, first token after   1.43 s in all | 1 read by the writer | writes  65.16 tok/s
+   HANDOVER code  depth   8162:   5509 tokens read at 1369.7 tok/s, state sent in  0.39 s, loaded in  0.30 s, first token after   4.92 s in all | 1 read by the writer | writes  63.94 tok/s
+   HANDOVER prose depth   8797:    635 tokens read at  762.6 tok/s, state sent in  0.43 s, loaded in  0.31 s, first token after   1.77 s in all | 1 read by the writer | writes  63.11 tok/s
+   HANDOVER code  depth  32738:  23941 tokens read at 1805.2 tok/s, state sent in  1.10 s, loaded in  1.15 s, first token after  15.84 s in all | 1 read by the writer | writes  61.12 tok/s
+   HANDOVER prose depth  33373:    635 tokens read at  708.7 tok/s, state sent in  1.11 s, loaded in  1.18 s, first token after   3.44 s in all | 1 read by the writer | writes  60.90 tok/s
+   HANDOVER code  depth 119970:  86597 tokens read at 1004.7 tok/s, state sent in  3.43 s, loaded in  3.84 s, first token after  94.02 s in all | 1 read by the writer | writes  55.92 tok/s
+   HANDOVER prose depth 120605:    635 tokens read at  740.9 tok/s, state sent in  3.46 s, loaded in  4.04 s, first token after   8.96 s in all | 1 read by the writer | writes  51.15 tok/s
+   HANDOVER code  depth 239970: 119365 tokens read at  890.4 tok/s, state sent in  7.08 s, loaded in  7.87 s, first token after 149.96 s in all | 1 read by the writer | writes  47.68 tok/s
+   HANDOVER prose depth 240605:    635 tokens read at  677.6 tok/s, state sent in  7.18 s, loaded in  8.15 s, first token after  17.23 s in all | 1 read by the writer | writes  47.24 tok/s
+0: 1.52.310.248 I srv  process_sing: state of 2021 tokens: 19.9 MB for this node in 0.08 s
+0: 1.56.940.064 I srv  process_sing: state of 2656 tokens: 20.9 MB for this node in 0.09 s
+0: 2.04.884.822 I srv  process_sing: state of 8165 tokens: 29.7 MB for this node in 0.24 s
+0: 2.09.800.836 I srv  process_sing: state of 8800 tokens: 30.7 MB for this node in 0.25 s
+0: 2.28.585.504 I srv  process_sing: state of 32741 tokens: 68.7 MB for this node in 0.97 s
+0: 2.35.434.756 I srv  process_sing: state of 33376 tokens: 69.7 MB for this node in 1.02 s
+0: 4.12.084.390 I srv  process_sing: state of 119973 tokens: 207.2 MB for this node in 3.16 s
+0: 4.24.909.788 I srv  process_sing: state of 120608 tokens: 208.2 MB for this node in 3.53 s
+0: 6.58.314.916 I srv  process_sing: state of 239973 tokens: 397.8 MB for this node in 6.92 s
+0: 7.20.038.125 I srv  process_sing: state of 240608 tokens: 398.8 MB for this node in 7.16 s
+== 8 nodes read, 4 write, drafts: MTP
+07:22:28 ready after 31 s, GB left 7.0 7.5 8.1 8.1 8.1 8.6 8.7 8.7
+07:24:08 ready after 131 s, GB left 0.0 0.5 0.6 0.6
+   HANDOVER code  depth   2018:   2017 tokens read at  983.0 tok/s, state sent in  0.24 s, loaded in  0.19 s, first token after   3.24 s in all | 1 read by the writer | writes  62.65 tok/s, drafts taken 114 of 171
+   its answer begins: "Here is a C++ unit test for the `break_str_into_lines` function. This function is a static helper within `common/arg.cpp`, so to test it in isolation, we would "
+   HANDOVER prose depth   2653:    635 tokens read at  737.4 tok/s, state sent in  0.26 s, loaded in  0.17 s, first token after   1.65 s in all | 1 read by the writer | writes  52.08 tok/s, drafts taken 100 of 207
+   HANDOVER code  depth   8162:   5509 tokens read at 1371.3 tok/s, state sent in  0.43 s, loaded in  0.36 s, first token after   5.18 s in all | 1 read by the writer | writes  56.71 tok/s, drafts taken 112 of 183
+   HANDOVER prose depth   8797:    635 tokens read at  765.3 tok/s, state sent in  0.45 s, loaded in  0.37 s, first token after   2.08 s in all | 1 read by the writer | writes  53.05 tok/s, drafts taken 104 of 207
+   HANDOVER code  depth  32738:  23941 tokens read at 1813.5 tok/s, state sent in  1.26 s, loaded in  1.24 s, first token after  16.05 s in all | 1 read by the writer | writes  55.90 tok/s, drafts taken 109 of 180
+   HANDOVER prose depth  33373:    635 tokens read at  708.3 tok/s, state sent in  1.14 s, loaded in  1.29 s, first token after   3.76 s in all | 1 read by the writer | writes  49.99 tok/s, drafts taken 100 of 210
+   HANDOVER code  depth 119970:  86597 tokens read at 1186.2 tok/s, state sent in  3.69 s, loaded in  4.02 s, first token after  81.46 s in all | 1 read by the writer | writes  49.32 tok/s, drafts taken 121 of 183
+   HANDOVER prose depth 120605:    635 tokens read at  740.6 tok/s, state sent in  3.75 s, loaded in  4.30 s, first token after   9.70 s in all | 1 read by the writer | writes  41.15 tok/s, drafts taken 105 of 222
+   HANDOVER code  depth 239970: 119365 tokens read at  890.3 tok/s, state sent in  7.54 s, loaded in  8.23 s, first token after 150.87 s in all | 1 read by the writer | writes  42.58 tok/s, drafts taken 124 of 171
+   HANDOVER prose depth 240605:    635 tokens read at  675.3 tok/s, state sent in  7.59 s, loaded in  8.49 s, first token after  18.06 s in all | 1 read by the writer | writes  35.98 tok/s, drafts taken 107 of 198
+0: 2.16.713.414 I srv  process_sing: state of 2021 tokens: 21.6 MB for this node in 0.12 s
+0: 2.22.002.222 I srv  process_sing: state of 2656 tokens: 22.6 MB for this node in 0.15 s
+0: 2.31.012.940 I srv  process_sing: state of 8165 tokens: 31.3 MB for this node in 0.36 s
+0: 2.36.572.964 I srv  process_sing: state of 8800 tokens: 32.3 MB for this node in 0.37 s
+0: 2.56.496.072 I srv  process_sing: state of 32741 tokens: 70.3 MB for this node in 1.23 s
+0: 3.03.802.749 I srv  process_sing: state of 33376 tokens: 71.4 MB for this node in 1.29 s
+0: 4.29.014.184 I srv  process_sing: state of 119973 tokens: 208.9 MB for this node in 3.92 s
+0: 4.42.878.162 I srv  process_sing: state of 120608 tokens: 209.9 MB for this node in 4.18 s
+0: 7.18.411.421 I srv  process_sing: state of 239973 tokens: 399.4 MB for this node in 7.81 s
+0: 7.41.918.147 I srv  process_sing: state of 240608 tokens: 400.4 MB for this node in 8.48 s
+== done
