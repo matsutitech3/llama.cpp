@@ -1,7 +1,7 @@
 # Production settings, one name per configuration (PRODUCTION.md says when to use which and what was measured). Sourced by node.sh and gpu.sh:  profile NAME
 # NODES A64FX nodes, CARDS L40S (0: none), MODE one|pipe|tp|each (each: NODES servers of their own behind one card), CTX tokens of context in all, USERS conversations at once on a server
 G=$HOME/models
-profiles() { echo "qwen4-1 qwen4-1-solo qwen4-1-solo-hq qwen4-4 qwen4-4-solo qwen4-gpu muse-1 muse-2 muse-4 muse-4-gpu inkling-1 inkling-4 inkling-4-gpu mistral-3 mistral-4 mistral-4-gpu deepseek-14 flashnext-4 flashnext-8 flashnext-tp4 flashnext-tp8"; }
+profiles() { echo "qwen4-1 qwen4-1-solo qwen4-1-solo-hq qwen4-4 qwen4-4-solo qwen4-gpu muse-1 muse-2 muse-4 muse-4-gpu inkling-1 inkling-4 inkling-4-gpu mistral-3 mistral-4 mistral-4-gpu deepseek-14 flashnext-4 flashnext-8 flashnext-8-many flashnext-tp4 flashnext-tp8"; }
 profile() {
   CARDS=0; CUTS=; CUT=; DRAFT=; ARGS=; XENV=; KW='{}'; GMODEL=; GARGS=; GENV=; RENV=; CKPT=4; CRAM=1; KV=--kv-unified; STAGE=; LOAD=mlock
   case $1 in
@@ -34,8 +34,10 @@ profile() {
     mistral-4)     NODES=4; MODE=pipe; CTX=996352; USERS=4; CUTS=11,22,33; DRAFT=$DF ;;
     mistral-4-gpu) NODES=4; MODE=pipe; CARDS=2; CTX=498176; USERS=2; CUTS=11,22,33; DRAFT=$DF; GENV="LLAMA_STATE_CUTS=11,22,33"; GARGS="-c 131072 -np 2 --kv-unified" ;;   # the cards' window: 131072 tested
     deepseek-14)   NODES=14; MODE=pipe; CTX=${PROD_CTX:-131072}; USERS=${PROD_USERS:-8}; XENV="PIPE_SPEC_USERS=4"; CUTS=3,6,9,12,15,18,21,24,27,30,33,36,39; DRAFT=$DF ;;   # p111: 249088 does not start, 131072 in all for 8 users; drafts for up to 4 users pay, not for 8
-    flashnext-8)   NODES=8; MODE=pipe; CTX=${PROD_CTX:-996352}; USERS=${PROD_USERS:-32}; CUTS=${PROD_CUTS:-6,12,18,24,30,37,43}; DRAFT=$DF; XENV="$XENV PIPE_SPEC_W=1" ;;   # p121: 39 / 38 / 38 / 28 / 20 / 13 tok/s at 1 / 2 / 4 / 8 / 16 / 32 users, 57 for one with MTP, 45 behind 248k (p123). DFlash-2 for one: 79 code, 53 prose, 58 behind 248k, with a 249k window and cuts 7,13,20,27,34,41,46 (p123; PROD_DRAFTER)
-    flashnext-4)   NODES=4; MODE=pipe; CTX=${PROD_CTX:-249088}; USERS=${PROD_USERS:-4}; CUTS=${PROD_CUTS:-13,26,40}; DRAFT=$DF; XENV="$XENV PIPE_SPEC_W=1" ;;   # Qwen3.8-Flash-Next, 4-bit; drafts for a single user (p120). Without them two full windows fit: PROD_NODRAFT=1 PROD_CTX=498176 PROD_CUTS=12,25,37
+    flashnext-8)   NODES=8; MODE=pipe; CTX=${PROD_CTX:-498176}; USERS=${PROD_USERS:-16}; CUTS=${PROD_CUTS:-7,13,20,27,34,41,46}; DRAFT=${PROD_DRAFTER:-$(ls $G/qwen38-fn/*DFlash2*.gguf 2>/dev/null | head -n 1)}; DRAFT=${DRAFT:-$DF}
+                   XENV="$XENV PIPE_SPEC_W=3 PIPE_SPEC_B=7 PIPE_DSPARK_KEEP=2" ;;   # DFlash-2 for the only user: 87 tok/s on code, 56 on prose, 59 behind 248k; 45 / 43 / 29 at 2 / 4 / 8 users (p124)
+    flashnext-8-many) NODES=8; MODE=pipe; CTX=${PROD_CTX:-996352}; USERS=${PROD_USERS:-32}; CUTS=${PROD_CUTS:-6,12,18,24,30,37,43}; DRAFT=$DF; XENV="$XENV PIPE_SPEC_W=1" ;;   # four full windows: 39 / 38 / 38 / 28 / 20 / 13 tok/s at 1 / 2 / 4 / 8 / 16 / 32 users, 57 for one with MTP (p121, p123, before the one-node expert step)
+    flashnext-4)   NODES=4; MODE=pipe; CTX=${PROD_CTX:-249088}; USERS=${PROD_USERS:-4}; CUTS=${PROD_CUTS:-13,26,40}; DRAFT=$DF; XENV="$XENV PIPE_SPEC_W=1" ;;   # Qwen3.8-Flash-Next, 4-bit; MTP for a single user: 54 - 66 tok/s behind 2k .. 240k; DFlash-2 is faster on short code only (80), 32 - 46 behind a context (p124). Without them two full windows fit: PROD_NODRAFT=1 PROD_CTX=498176 PROD_CUTS=12,25,37
     flashnext-tp4|flashnext-tp8) NODES=${1#flashnext-tp}; MODE=tp; CUT=load; STAGE=all; CTX=${PROD_CTX:-249088}; USERS=${PROD_USERS:-4}   # every layer split over the nodes, for speed with few users (p125: first test)
                    [ -n "${PROD_NODRAFT:-}" ] || ARGS="-md $DF --spec-type ${PROD_SPEC:-draft-mtp} --spec-draft-n-max ${PROD_NMAX:-3}" ;;
     *) echo "unknown configuration '$1'; there are: $(profiles)" >&2; return 1 ;;
