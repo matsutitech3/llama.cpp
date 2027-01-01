@@ -2899,7 +2899,7 @@ qoB|qoC|qoD)
   FN=$HOME/models/qwen38-fn; DD=$(ls $FN/*DFlash2*.gguf 2>/dev/null | head -n 1); XP="LLAMA_MOE_ENGINE_DEBUG=1 GGML_XG_PROF=1"
   if [ $PART = qoB ]; then P=flashnext-tp4; for k in 2 4; do env OMP_PROC_BIND=false OMP_WAIT_POLICY=passive GGML_SDOT_Q4=1 GGML_SDOT_YIELD=1 timeout -s KILL 600 $B/test-tp $k > /tmp/ttp-$$ 2>&1; echo "== test-tp, $k processes: exit $?, $(grep -c 'OK$' /tmp/ttp-$$) OK"; grep -v "OK$" /tmp/ttp-$$ | sort | uniq -c | head -n 6; tail -n 2 /tmp/ttp-$$; done; rm -f /tmp/ttp-$$
     V=("no drafts|1|||65536|4|2048,8192,32768" "no drafts, separate steps|1||LLAMA_FFN_HALF=0 LLAMA_MIXER_HALF=0|65536|1|2048" "no drafts, operations of a token|1||GGML_OP_PROF=128 GGML_OP_PROF_SKIP=8|16384|1|512" "no drafts, full window|1|||249088|4|2048,32768,120000,240000" "MTP||||249088|4|2048,8192,32768,120000,240000" "DFlash-2||$DD|PROD_SPEC=draft-dflash2 PROD_NMAX=7|249088|4|2048,8192,32768,120000,240000")
-  else P=flashnext-tp8; V=("no drafts|1|||249088|4|2048,8192,32768,120000,240000" "MTP||||249088|4|2048,8192,32768,120000,240000" "DFlash-2||$DD|PROD_SPEC=draft-dflash2 PROD_NMAX=7|249088|4|2048,32768,120000"); fi
+  else P=flashnext-tp8; V=("DFlash-2||$DD|PROD_SPEC=draft-dflash2 PROD_NMAX=7|249088|4|2048,8192,32768,120000,240000" "MTP||||249088|4|2048,8192,32768,120000,240000"); fi
   # qoD: 4 nodes with the experts' memory balanced: where the time of a token goes, behind 2k and behind 120k, then windows of 131k and 249k with and without drafts   ~70 min
   [ $PART = qoD ] && { P=flashnext-tp4; V=("no drafts, operations of a token|1||GGML_OP_PROF=128 GGML_OP_PROF_SKIP=8 LLAMA_DECODE_PROF=2 LLAMA_SERVER_PROF=1|131072|1|2048" "no drafts, operations of a token behind 120k|1||GGML_OP_PROF=128 GGML_OP_PROF_SKIP=8 LLAMA_DECODE_PROF=2 LLAMA_SERVER_PROF=1|131072|1|120000"
     "no drafts|1|||131072|4|2048,32768,120000" "DFlash-2||$DD|PROD_SPEC=draft-dflash2 PROD_NMAX=7|131072|4|2048,8192,32768,120000" "MTP||||65536|2|2048,32768" "no drafts, full window|1|||249088|2|2048,120000,240000" "DFlash-2, full window||$DD|PROD_SPEC=draft-dflash2 PROD_NMAX=7|249088|2|2048,120000,240000"); }
@@ -2916,6 +2916,15 @@ prZ|qoA)
   for v in "${V[@]}"; do IFS='|' read l nd dr e cx us d <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-z; rm -rf $Q; echo "== $P, $l, window $cx"
     SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_CUTS=$C PROD_CTX=$cx PROD_USERS=$us PROD_DRAFTER=$dr PROD_XENV="$e PIPE_DSPARK_STAT=1" PROD_NODRAFT=$nd PROD_MODES=code,prose PROD_DEPTHS=$d PROD_DIR=$Q timeout -s KILL 2400 bash a64fx/serve/node.sh $P 2>&1 | grep -v "first line of\|Bearer" | cut -c1-900
     grep -hE "DRAFTER|FFN half|separate nodes|factors of gate|rror|unsupported|unknown" $Q/server.log | sort -u | head -n 14 | cut -c1-260; done; rm -rf $Q ;;
+prK)
+  # Keeps the converted Agnes 3.1 Flash in ~/models in place of the file it was made from (the two do not fit beside each other in the quota): converts, copies the source to this node's SSD, then replaces it;
+  # if the copy is not the same bytes, the source comes back                                                                                                           ~15 min
+  I=$HOME/models/agnes31/Agnes-3.1-Flash-Q4_K_M.gguf; T=/tmp/$USER/agnes; O=Agnes-3.1-Flash-Q4_G64-HQ8-loop.gguf; mkdir -p $T; [ -s $HOME/models/agnes31/$O ] && { echo "already there"; exit 0; }; [ -s $I ] || { echo "no source"; exit 0; }
+  clang++ -O2 -mcpu=a64fx -std=c++17 -fopenmp -Iggml/include a64fx/tools/gguf-mix.cpp $(for k in 1 2; do echo $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a; done) -ldl -lm $([ -e /usr/lib64/libibverbs.so ] && echo -libverbs) -o /tmp/mix-$$ || exit 1
+  rm -f $T/$O; OMP_NUM_THREADS=48 /tmp/mix-$$ $I $T/$O -loop 16 4 3 -to q4_g64 '_exps|_shexp' | tail -n 2; rm -f /tmp/mix-$$; [ "$(stat -c %s $T/$O)" = 32929224000 ] || { echo "the converted file has another size"; exit 1; }
+  cp $I $T/source.gguf && a=$(sha256sum < $T/source.gguf) && [ "$a" = "$(sha256sum < $I)" ] || { echo "no good copy of the source, nothing changed"; exit 1; }; echo "source $a"
+  c=$(sha256sum < $T/$O); rm -f $I; if cp $T/$O $HOME/models/agnes31/$O.part && [ "$(sha256sum < $HOME/models/agnes31/$O.part)" = "$c" ]; then mv $HOME/models/agnes31/$O.part $HOME/models/agnes31/$O; echo "kept: $O $c"; rm -f $T/source.gguf
+  else rm -f $HOME/models/agnes31/$O.part; cp $T/source.gguf $I; echo "the copy failed, the source is back: $(sha256sum < $I)"; fi; ls -la $HOME/models/agnes31 | awk 'NR > 1 {print "   " $5, $9}' ;;
 prY)
   # Agnes 3.1 Flash (48 layers of Qwen4-35B-A3B's shape, layers 16 .. 27 a loop of 4 layers written out 3 times): waits for the file, converts its experts to the fast 4-bit format on this node's SSD and runs the
   # single-node Qwen4 server with it: three answers to read, 1 and 2 users, code and prose, and one user behind 2k .. 120k tokens; then the operations of a token                                 ~60 min
