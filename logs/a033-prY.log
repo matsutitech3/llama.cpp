@@ -1,0 +1,24 @@
+== node fx19.cloud.r-ccs.riken.jp part prY commit 1239fa2ac qwen4exp: looped layers stored once (gguf-mix -loop); one-node expert 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx19-root xfs, free 393G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-18_23:36:01 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-19_01:18:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-30032ee6-770a8b080-6b255cb8-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1168910 s ago)
+== stage: untimed load took 51 s
+blk.16.ffn_down_exps.weight: no twin in pass 1
+mv: cannot stat '/tmp/satoshi.matsuoka/agnes/Agnes-3.1-Flash-Q4_G64-HQ8-loop.gguf.part': No such file or directory
+   converted in 0 s
+ls: cannot access '/tmp/satoshi.matsuoka/agnes/Agnes-3.1-Flash-Q4_G64-HQ8-loop.gguf': No such file or directory
+== 249088 tokens
+model file missing: /tmp/satoshi.matsuoka/agnes/Agnes-3.1-Flash-Q4_G64-HQ8-loop.gguf
+grep: /home/users/satoshi.matsuoka/gpl-rdv/prod-569969-y/server.log: No such file or directory
+awk: fatal: cannot open file `/home/users/satoshi.matsuoka/gpl-rdv/prod-569969-y/server.log' for reading (No such file or directory)
+== 131072 tokens, if the other did not start
+model file missing: /tmp/satoshi.matsuoka/agnes/Agnes-3.1-Flash-Q4_G64-HQ8-loop.gguf
+grep: /home/users/satoshi.matsuoka/gpl-rdv/prod-569969-y/server.log: No such file or directory
+awk: fatal: cannot open file `/home/users/satoshi.matsuoka/gpl-rdv/prod-569969-y/server.log' for reading (No such file or directory)
+== operations of a token
+model file missing: /tmp/satoshi.matsuoka/agnes/Agnes-3.1-Flash-Q4_G64-HQ8-loop.gguf
+grep: /home/users/satoshi.matsuoka/gpl-rdv/prod-569969-y/server.log: No such file or directory
+awk: fatal: cannot open file `/home/users/satoshi.matsuoka/gpl-rdv/prod-569969-y/server.log' for reading (No such file or directory)
+== done

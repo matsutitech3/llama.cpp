@@ -1,0 +1,120 @@
+== node fx26.cloud.r-ccs.riken.jp part prZ commit 1239fa2ac qwen4exp: looped layers stored once (gguf-mix -loop); one-node expert 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx26-root xfs, free 283G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-16_09:26:45 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_03:32:22 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2027-01-01_02:28:26 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1391447 s ago)
+== stage: untimed load took 52 s
+== flashnext-4, no drafts, window 249088
+11:58:23 flashnext-4 on 4 node(s): fx26,fx27,fx28,fx29
+11:58:56 ready after 33 s, GB left 2.3 3.3 3.5 10.6
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern technology and traditional culture. It is globally recognized for its iconic landmarks, such as the Shibuya Crossing and Senso-ji Temple, as well as its vibrant culinary scene and efficient public transportation system.' 44.6 tok/s
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer representing the position in the Fibonacci sequence.\n        \n    Returns:\n        The n-th Fibonacci number.\n        \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n\n\ndef test_fibonacci():\n 49.8 tok/s
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **3 hours and 25 minutes**.' 50.0 tok/s
+   code    1 at once: 48.6 tok/s each (20.6 ms a token), slowest 48.6, longest pause 0.03 s
+   code    2 at once: 44.3 tok/s each (22.6 ms a token), slowest 44.3, longest pause 0.59 s
+   code    4 at once: 36.2 tok/s each (27.6 ms a token), slowest 35.8, longest pause 0.65 s
+   prose   1 at once: 47.4 tok/s each (21.1 ms a token), slowest 47.4, longest pause 0.03 s
+   prose   2 at once: 47.2 tok/s each (21.2 ms a token), slowest 47.2, longest pause 0.03 s
+   prose   4 at once: 37.0 tok/s each (27.1 ms a token), slowest 36.6, longest pause 0.19 s
+   WIN flashnext-4            code  depth   2048:   2048 tokens read at  520.3 tok/s, first token after     3.9 s | decode  46.25 tok/s
+   WIN flashnext-4            prose depth   2305:     58 tokens read at   91.0 tok/s, first token after     0.6 s | decode  47.27 tok/s
+   WIN flashnext-4            code  depth   8192:   5688 tokens read at  637.7 tok/s, first token after     8.9 s | decode  47.29 tok/s
+   WIN flashnext-4            prose depth   8449:     58 tokens read at   59.2 tok/s, first token after     1.0 s | decode  47.31 tok/s
+   WIN flashnext-4            code  depth  32768:  24120 tokens read at  731.4 tok/s, first token after    33.0 s | decode  46.05 tok/s
+   WIN flashnext-4            prose depth  33025:     58 tokens read at  116.9 tok/s, first token after     0.5 s | decode  46.19 tok/s
+   WIN flashnext-4            code  depth 120000:  86776 tokens read at  767.8 tok/s, first token after   113.0 s | decode  41.26 tok/s
+   WIN flashnext-4            prose depth 120257:     58 tokens read at   47.1 tok/s, first token after     1.2 s | decode  39.19 tok/s
+   errors in the server's log: 1
+2027-01-01 12:03:20 stopped
+0: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+0: build_ffn_half: layer 0: FFN half as one SDOT node
+0: slurmstepd: error: *** STEP 569966.2 ON fx26 CANCELLED AT 2027-01-01T12:03:18 ***
+1: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+1: build_ffn_half: layer 13: FFN half as one SDOT node
+2: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+2: build_ffn_half: layer 26: FFN half as one SDOT node
+3: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+3: build_ffn_half: layer 40: FFN half as one SDOT node
+srun: error: fx26: task 0: Killed
+srun: error: fx27: task 1: Killed
+srun: error: fx28: task 2: Killed
+srun: error: fx29: task 3: Killed
+== flashnext-4, MTP, only user, window 249088
+12:03:20 flashnext-4 on 4 node(s): fx26,fx27,fx28,fx29
+12:03:54 ready after 34 s, GB left 2.1 2.6 3.1 5.9
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern technology and traditional culture. It is globally recognized for its iconic landmarks, such as the Shibuya Crossing and Senso-ji Temple, as well as its vibrant culinary scene and efficient public transportation system.' 45.0 tok/s
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer representing the position in the Fibonacci sequence.\n        \n    Returns:\n        The n-th Fibonacci number.\n        \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n\n\ndef test_fibonacci():\n 80.6 tok/s
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **3 hours and 25 minutes**.' 61.7 tok/s
+   code    1 at once: 70.1 tok/s each (14.3 ms a token), slowest 70.1, longest pause 0.13 s
+   code    2 at once: 44.4 tok/s each (22.5 ms a token), slowest 44.4, longest pause 0.47 s
+   code    4 at once: 37.9 tok/s each (26.4 ms a token), slowest 37.0, longest pause 0.29 s
+   prose   1 at once: 55.9 tok/s each (17.9 ms a token), slowest 55.9, longest pause 0.23 s
+   prose   2 at once: 45.9 tok/s each (21.8 ms a token), slowest 45.9, longest pause 0.19 s
+   prose   4 at once: 37.2 tok/s each (26.9 ms a token), slowest 36.8, longest pause 0.15 s
+   WIN flashnext-4            code  depth   2048:   2048 tokens read at  431.5 tok/s, first token after     4.7 s | decode  59.04 tok/s
+   WIN flashnext-4            prose depth   2305:    261 tokens read at  255.7 tok/s, first token after     1.0 s | decode  60.24 tok/s
+   WIN flashnext-4            code  depth   8192:   5891 tokens read at  693.8 tok/s, first token after     8.5 s | decode  62.89 tok/s
+   WIN flashnext-4            prose depth   8449:    261 tokens read at  202.8 tok/s, first token after     1.3 s | decode  67.56 tok/s
+   WIN flashnext-4            code  depth  32768:  24323 tokens read at  728.1 tok/s, first token after    33.4 s | decode  65.51 tok/s
+   WIN flashnext-4            prose depth  33025:    261 tokens read at  211.9 tok/s, first token after     1.2 s | decode  67.69 tok/s
+   WIN flashnext-4            code  depth 120000:  86979 tokens read at  753.6 tok/s, first token after   115.4 s | decode  60.45 tok/s
+   WIN flashnext-4            prose depth 120257:    261 tokens read at  179.0 tok/s, first token after     1.5 s | decode  62.36 tok/s
+   WIN flashnext-4            code  depth 240000: 119747 tokens read at  712.2 tok/s, first token after   168.1 s | decode  53.66 tok/s
+   WIN flashnext-4            prose depth 240257:    261 tokens read at  147.7 tok/s, first token after     1.8 s | decode  52.74 tok/s
+   errors in the server's log: 1
+2027-01-01 12:11:05 stopped
+0: slurmstepd: error: *** STEP 569966.11 ON fx26 CANCELLED AT 2027-01-01T12:11:02 ***
+3: DRAFTER: 1023 blocks, 2.48 ms each; 2 passes for context rows, 144.47 ms each; the stage's own passes 4777, 4.76 ms each; right by place: 802/898
+3: DRAFTER: 1087 blocks, 2.48 ms each; 2 passes for context rows, 144.83 ms each; the stage's own passes 4857, 4.76 ms each; right by place: 840/946
+3: DRAFTER: 1151 blocks, 2.48 ms each; 2 passes for context rows, 145.14 ms each; the stage's own passes 4933, 4.76 ms each; right by place: 885/998
+3: DRAFTER: 1215 blocks, 2.51 ms each; 2 passes for context rows, 145.95 ms each; the stage's own passes 5011, 4.79 ms each; right by place: 926/1049
+3: DRAFTER: 127 blocks, 2.57 ms each; 0 passes for context rows, 4.93 ms each; the stage's own passes 145, 7.64 ms each; right by place: 101/113
+3: DRAFTER: 1279 blocks, 2.50 ms each; 2 passes for context rows, 146.39 ms each; the stage's own passes 5097, 4.80 ms each; right by place: 954/1091
+3: DRAFTER: 1343 blocks, 2.50 ms each; 2 passes for context rows, 146.71 ms each; the stage's own passes 5177, 4.80 ms each; right by place: 989/1139
+3: DRAFTER: 1407 blocks, 2.59 ms each; 7 passes for context rows, 137.40 ms each; the stage's own passes 5273, 5.51 ms each; right by place: 1019/1184
+3: DRAFTER: 1471 blocks, 2.59 ms each; 7 passes for context rows, 137.50 ms each; the stage's own passes 5352, 5.50 ms each; right by place: 1058/1233
+3: DRAFTER: 1535 blocks, 2.58 ms each; 7 passes for context rows, 137.57 ms each; the stage's own passes 5425, 5.49 ms each; right by place: 1108/1288
+3: DRAFTER: 1599 blocks, 2.58 ms each; 7 passes for context rows, 137.75 ms each; the stage's own passes 5492, 5.52 ms each; right by place: 1169/1350
+3: DRAFTER: 1663 blocks, 2.59 ms each; 7 passes for context rows, 137.84 ms each; the stage's own passes 5570, 5.51 ms each; right by place: 1209/1400
+3: DRAFTER: 1727 blocks, 2.58 ms each; 7 passes for context rows, 137.91 ms each; the stage's own passes 5644, 5.50 ms each; right by place: 1254/1454
+== flashnext-4, DFlash-2, only user, window 249088
+12:11:05 flashnext-4 on 4 node(s): fx26,fx27,fx28,fx29
+12:11:39 ready after 34 s, GB left 1.8 1.9 2.0 2.7
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern technology and traditional culture. It is globally recognized for its iconic landmarks, such as the Shibuya Crossing and Senso-ji Temple, as well as its vibrant culinary scene and efficient public transportation system.' 39.3 tok/s
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer representing the position in the Fibonacci sequence.\n        \n    Returns:\n        The n-th Fibonacci number.\n        \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n\n\ndef test_fibonacci():\n 110.1 tok/s
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **3 hours and 25 minutes**.' 67.1 tok/s
+   code    1 at once: 79.9 tok/s each (12.5 ms a token), slowest 79.9, longest pause 0.17 s
+   code    2 at once: 43.7 tok/s each (22.9 ms a token), slowest 43.7, longest pause 0.28 s
+   code    4 at once: 37.3 tok/s each (26.8 ms a token), slowest 36.5, longest pause 0.27 s
+   prose   1 at once: 50.0 tok/s each (20.0 ms a token), slowest 50.0, longest pause 0.35 s
+   prose   2 at once: 45.4 tok/s each (22.0 ms a token), slowest 45.3, longest pause 0.11 s
+   prose   4 at once: 34.8 tok/s each (28.7 ms a token), slowest 33.8, longest pause 0.39 s
+   WIN flashnext-4            code  depth   2048:   2048 tokens read at  344.9 tok/s, first token after     5.9 s | decode  43.89 tok/s
+   WIN flashnext-4            prose depth   2305:    261 tokens read at  151.4 tok/s, first token after     1.7 s | decode  52.03 tok/s
+   WIN flashnext-4            code  depth   8192:   5891 tokens read at  606.3 tok/s, first token after     9.7 s | decode  31.94 tok/s
+   WIN flashnext-4            prose depth   8449:    261 tokens read at  174.0 tok/s, first token after     1.5 s | decode  60.53 tok/s
+   WIN flashnext-4            code  depth  32768:  24323 tokens read at  676.1 tok/s, first token after    36.0 s | decode  41.97 tok/s
+   WIN flashnext-4            prose depth  33025:    261 tokens read at  178.6 tok/s, first token after     1.5 s | decode  31.34 tok/s
+   WIN flashnext-4            code  depth 120000:  86979 tokens read at  704.8 tok/s, first token after   123.4 s | decode  45.51 tok/s
+   WIN flashnext-4            prose depth 120257:    261 tokens read at  155.0 tok/s, first token after     1.7 s | decode  37.46 tok/s
+   WIN flashnext-4            code  depth 240000: 119747 tokens read at  657.8 tok/s, first token after   182.0 s | decode  40.21 tok/s
+   WIN flashnext-4            prose depth 240257:    261 tokens read at  144.2 tok/s, first token after     1.8 s | decode  46.52 tok/s
+   errors in the server's log: 1
+2027-01-01 12:19:32 stopped
+0: slurmstepd: error: *** STEP 569966.20 ON fx26 CANCELLED AT 2027-01-01T12:19:30 ***
+3: DRAFTER: 1023 blocks, 10.32 ms each; 1079 passes for context rows, 11.35 ms each; the stage's own passes 7605, 16.44 ms each; right by place: 527/598 341/418 225/289 172/223 145/170
+3: DRAFTER: 1087 blocks, 10.75 ms each; 1143 passes for context rows, 10.78 ms each; the stage's own passes 7856, 16.12 ms each; right by place: 570/643 366/448 242/309 185/239 155/183
+3: DRAFTER: 1151 blocks, 10.65 ms each; 1207 passes for context rows, 10.26 ms each; the stage's own passes 8106, 15.79 ms each; right by place: 612/685 389/474 253/325 192/250 157/190
+3: DRAFTER: 1215 blocks, 11.28 ms each; 1329 passes for context rows, 17.48 ms each; the stage's own passes 8602, 26.37 ms each; right by place: 655/729 425/510 273/349 207/270 169/205
+3: DRAFTER: 127 blocks, 9.86 ms each; 127 passes for context rows, 1.22 ms each; the stage's own passes 549, 5.72 ms each; right by place: 91/96 74/80 66/70 60/66 57/59
+3: DRAFTER: 1279 blocks, 11.34 ms each; 1393 passes for context rows, 16.73 ms each; the stage's own passes 8841, 25.84 ms each; right by place: 690/765 448/538 285/369 212/282 172/210
+3: DRAFTER: 191 blocks, 8.92 ms each; 191 passes for context rows, 1.11 ms each; the stage's own passes 810, 5.54 ms each; right by place: 132/140 109/116 91/99 82/91 76/81
+3: DRAFTER: 255 blocks, 9.02 ms each; 255 passes for context rows, 1.24 ms each; the stage's own passes 2859, 4.77 ms each; right by place: 170/184 137/147 112/124 102/112 95/101
+3: DRAFTER: 319 blocks, 8.73 ms each; 319 passes for context rows, 1.15 ms each; the stage's own passes 3076, 4.77 ms each; right by place: 193/213 149/165 118/133 103/118 95/102
+3: DRAFTER: 383 blocks, 8.41 ms each; 383 passes for context rows, 1.08 ms each; the stage's own passes 3270, 4.76 ms each; right by place: 212/244 158/179 122/141 106/122 97/105
+3: DRAFTER: 447 blocks, 8.80 ms each; 448 passes for context rows, 2.10 ms each; the stage's own passes 5282, 4.91 ms each; right by place: 238/275 167/200 128/149 109/128 99/108
+3: DRAFTER: 511 blocks, 8.92 ms each; 512 passes for context rows, 1.97 ms each; the stage's own passes 5505, 4.95 ms each; right by place: 266/310 181/221 137/161 116/137 105/114
+3: DRAFTER: 575 blocks, 8.74 ms each; 576 passes for context rows, 1.84 ms each; the stage's own passes 5726, 4.94 ms each; right by place: 291/340 188/232 140/168 117/140 106/115
+== done
