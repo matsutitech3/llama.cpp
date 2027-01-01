@@ -1,0 +1,69 @@
+== node fx09.cloud.r-ccs.riken.jp part rwD commit cf3753ab1 hand-over to tensor-parallel writers: each gets its own heads only (LL
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx09-root xfs, free 386G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-18_08:10:02 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2027-01-01_20:20:36 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1294054 s ago)
+== stage: untimed load took 33 s
+07:38:50 ready after 41 s, GB left 4.1 4.4 4.7 5.3
+07:40:12 ready after 123 s, GB left 1.8 1.8 1.9 5.0
+07:40:02 ready after 113 s, GB left 2.1 2.1 2.1 5.3
+== 4 read, 2 x 4 write, slightly mixed, 1 users: 10 requests in 94 s, 0 failed
+   work: prompts 1227 .. 4297 tokens (median 2748), new tokens 14797, answers 182 .. 584, 3532 tokens; code 6, prose 4, edit 0; 4 follow-up turns
+   RESULT 4 read, 2 x 4 write | level 1 | users 1 | prompt 157 tok/s | answers 37.5 tok/s (while requests were waiting 39.5) | 6.37 requests/min
+   first token: median 3.0 s, 95% 5.5; prompts under 1k new tokens 1.3 / 1.7 (4), longer 4.2 / 5.5; each answer: median 64.0 tok/s, slowest 5% 61.0; pauses between tokens: 99% 0.02 s, longest 0.1
+   per user (wanted: 30 - 50 tok/s): 100% of the answers at 30 tok/s or more, 100% at 50 or more, slowest 61.0; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   busy: reading 20% of the time (0.2 prompts at once, 0.0 waiting), answering 67% (0.7 at once, 0.0 waiting); conversations sent to the SSD 0, back from it 0, missing there 0
+   longest: 4297 tokens of prompt, first token after 0.6 s, 182 tokens of answer at 63.6 tok/s
+== 4 read, 2 x 4 write, slightly mixed, 4 users: 9 requests in 42 s, 0 failed
+   work: prompts 976 .. 3341 tokens (median 2368), new tokens 13683, answers 178 .. 584, 3178 tokens; code 5, prose 4, edit 0; 3 follow-up turns
+   RESULT 4 read, 2 x 4 write | level 1 | users 4 | prompt 326 tok/s | answers 75.6 tok/s (while requests were waiting 0.0) | 12.85 requests/min
+   first token: median 7.7 s, 95% 13.8; prompts under 1k new tokens 2.5 / 2.6 (4), longer 11.5 / 13.8; each answer: median 53.8 tok/s, slowest 5% 33.5; pauses between tokens: 99% 0.05 s, longest 0.7
+   per user (wanted: 30 - 50 tok/s): 100% of the answers at 30 tok/s or more, 67% at 50 or more, slowest 33.5; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   busy: reading 50% of the time (1.1 prompts at once, 0.0 waiting), answering 96% (1.7 at once, 0.0 waiting); conversations sent to the SSD 0, back from it 0, missing there 0
+   longest: 3341 tokens of prompt, first token after 2.3 s, 345 tokens of answer at 53.8 tok/s
+== 4 read, 2 x 4 write, slightly mixed, 8 users: 20 requests in 86 s, 1 failed
+   work: prompts 928 .. 4513 tokens (median 2387), new tokens 23988, answers 49 .. 853, 7227 tokens; code 16, prose 4, edit 0; 9 follow-up turns
+   RESULT 4 read, 2 x 4 write | level 1 | users 8 | prompt 278 tok/s | answers 83.6 tok/s (while requests were waiting 104.9) | 13.88 requests/min
+   first token: median 15.8 s, 95% 57.3; prompts under 1k new tokens 1.7 / 3.0 (10), longer 21.8 / 57.3; each answer: median 56.0 tok/s, slowest 5% 44.3; pauses between tokens: 99% 0.03 s, longest 0.9
+   per user (wanted: 30 - 50 tok/s): 100% of the answers at 30 tok/s or more, 75% at 50 or more, slowest 40.6; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   busy: reading 66% of the time (3.5 prompts at once, 0.0 waiting), answering 91% (1.8 at once, 0.0 waiting); conversations sent to the SSD 0, back from it 0, missing there 0
+   failed: 2319 tokens, turn 0: RuntimeError('no answer',) b''
+   longest: 4513 tokens of prompt, first token after 1.3 s, 49 tokens of answer at 48.3 tok/s
+== 4 read, 2 x 4 write, slightly mixed, 16 users: 44 requests in 144 s, 0 failed
+   work: prompts 704 .. 8697 tokens (median 2381), new tokens 61215, answers 119 .. 769, 16484 tokens; code 36, prose 8, edit 0; 20 follow-up turns
+   RESULT 4 read, 2 x 4 write | level 1 | users 16 | prompt 425 tok/s | answers 114.3 tok/s (while requests were waiting 111.5) | 18.31 requests/min
+   first token: median 2.8 s, 95% 117.5; prompts under 1k new tokens 1.4 / 2.8 (23), longer 51.7 / 119.2; each answer: median 51.2 tok/s, slowest 5% 29.2; pauses between tokens: 99% 0.06 s, longest 2.6
+   per user (wanted: 30 - 50 tok/s): 93% of the answers at 30 tok/s or more, 50% at 50 or more, slowest 11.5; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   busy: reading 86% of the time (5.6 prompts at once, 2.4 waiting), answering 99% (2.7 at once, 0.0 waiting); conversations sent to the SSD 0, back from it 0, missing there 0
+   longest: 8697 tokens of prompt, first token after 0.9 s, 195 tokens of answer at 65.7 tok/s
+== 4 read, 2 x 4 write, slightly mixed, 32 users: 108 requests in 310 s, 0 failed
+   work: prompts 858 .. 5588 tokens (median 2572), new tokens 117986, answers 103 .. 1006, 40620 tokens; code 86, prose 22, edit 0; 60 follow-up turns
+   RESULT 4 read, 2 x 4 write | level 1 | users 32 | prompt 380 tok/s | answers 131.0 tok/s (while requests were waiting 143.6) | 20.89 requests/min
+   first token: median 3.6 s, 95% 156.0; prompts under 1k new tokens 1.9 / 3.9 (63), longer 126.6 / 254.5; each answer: median 36.6 tok/s, slowest 5% 25.3; pauses between tokens: 99% 0.11 s, longest 2.1
+   per user (wanted: 30 - 50 tok/s): 79% of the answers at 30 tok/s or more, 11% at 50 or more, slowest 15.3; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   busy: reading 83% of the time (6.1 prompts at once, 10.6 waiting), answering 99% (4.2 at once, 0.0 waiting); conversations sent to the SSD 0, back from it 0, missing there 0
+   longest: 5588 tokens of prompt, first token after 0.9 s, 349 tokens of answer at 34.9 tok/s
+== 4 read, 2 x 4 write, long, mixed, 8 users: 19 requests in 298 s, 1 failed
+   work: prompts 7150 .. 41227 tokens (median 25477), new tokens 250587, answers 90 .. 1084, 6463 tokens; code 7, prose 11, edit 1; 8 follow-up turns
+   RESULT 4 read, 2 x 4 write, long | level 2 | users 8 | prompt 841 tok/s | answers 21.7 tok/s (while requests were waiting 27.1) | 3.83 requests/min
+   first token: median 28.3 s, 95% 286.0; prompts under 1k new tokens 1.8 / 2.6 (8), longer 98.6 / 286.0; each answer: median 62.5 tok/s, slowest 5% 2.8; pauses between tokens: 99% 0.03 s, longest 3.1
+   per user (wanted: 30 - 50 tok/s): 95% of the answers at 30 tok/s or more, 95% at 50 or more, slowest 2.8; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   busy: reading 95% of the time (4.6 prompts at once, 0.0 waiting), answering 41% (0.5 at once, 0.0 waiting); conversations sent to the SSD 0, back from it 0, missing there 0
+   failed: 9239 tokens, turn 0: RuntimeError('no answer',) b''
+   longest: 41227 tokens of prompt, first token after 1.2 s, 90 tokens of answer at 61.3 tok/s
+== router
+07:40:14 ready: 2 x D 16 slots, 131072 tokens of context; P 8 slots, 262144 tokens; prompts with 1024 new tokens or more through http://10.129.1.9:18091
+07:40:25 prompt of 3398 tokens through P: waited 0.00 s, read 4.98, saved 0.31, moved 0.00, waited for D 0.00, loaded 0.08 s, server 0 slot 0
+07:40:45 prompt of 2601 tokens through P: waited 0.00 s, read 3.37, saved 0.28, moved 0.00, waited for D 0.00, loaded 0.08 s, server 0 slot 1
+07:40:55 prompt of 1656 tokens through P: waited 0.00 s, read 2.30, saved 0.26, moved 0.00, waited for D 0.00, loaded 0.06 s, server 0 slot 2
+07:41:12 prompt of 1227 tokens through P: waited 0.00 s, read 1.89, saved 0.25, moved 0.00, waited for D 0.00, loaded 0.06 s, server 0 slot 3
+07:41:27 prompt of 2748 tokens through P: waited 0.00 s, read 3.44, saved 0.29, moved 0.00, waited for D 0.00, loaded 0.08 s, server 0 slot 4
+07:41:37 prompt of 1779 tokens through P: waited 0.00 s, read 2.69, saved 0.27, moved 0.00, waited for D 0.00, loaded 0.06 s, server 0 slot 5
+07:42:09 prompt of 1595 tokens through P: waited 0.00 s, read 9.18, saved 1.85, moved 0.00, waited for D 0.00, loaded 0.06 s, server 1 slot 0
+07:42:12 prompt of 3320 tokens through P: waited 0.00 s, read 10.97, saved 1.13, moved 0.00, waited for D 0.00, loaded 1.06 s, server 0 slot 7
+07:42:12 prompt of 2418 tokens through P: waited 0.00 s, read 13.06, saved 0.30, moved 0.00, waited for D 0.00, loaded 0.11 s, server 1 slot 1
+07:42:25 prompt of 1245 tokens through P: waited 0.00 s, read 6.62, saved 0.53, moved 0.00, waited for D 0.00, loaded 0.05 s, server 0 slot 8
+07:42:26 prompt of 2112 tokens through P: waited 0.00 s, read 7.10, saved 0.31, moved 0.00, waited for D 0.00, loaded 0.09 s, server 1 slot 2
+/var/spool/slurm/d/job571994/slurm_script: line 258: 494331 Terminated              PD_REMOTE=1 python3 a64fx/tools/pd-router.py 18099 $(u r) $(u w),$(u x) - 18095 $Q-r 2> $Q-r/router.log
+== done
