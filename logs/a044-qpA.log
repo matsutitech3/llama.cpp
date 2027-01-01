@@ -1,0 +1,98 @@
+== node fx01.cloud.r-ccs.riken.jp part qpA commit c409c16b4 byte weights for reading, one scale for 128 values (GGML_SDOT_X8): exp
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx01-root xfs, free 320G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_23:27:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_14:10:00 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-27_09:07:56 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1649888 s ago)
+== stage: untimed load took 30 s
+== test-sdot x8: ALL OK 
+== K 2560 M 640, 512 experts, 128 tokens, GGML_SDOT_X8=0
+nvfp4, one scale                   T 128:     2.48 ms,  1.69 TOPS
+== K 2560 M 640, 512 experts, 128 tokens, GGML_SDOT_X8=2
+nvfp4, one scale                   T 128:     1.33 ms,  3.16 TOPS
+X8_STAT experts: 12 calls, us per call: route 276, rows to bytes 20, products 1002, wait 44
+== K 2560 M 640, 512 experts, 128 tokens, GGML_SDOT_X8=2 GGML_SDOT_X8_PF=1024
+nvfp4, one scale                   T 128:     1.40 ms,  3.00 TOPS
+X8_STAT experts: 12 calls, us per call: route 312, rows to bytes 20, products 1079, wait 31
+== K 2560 M 640, 512 experts, 128 tokens, GGML_SDOT_X8=2 GGML_SDOT_X8_PF=4096
+nvfp4, one scale                   T 128:     1.31 ms,  3.19 TOPS
+X8_STAT experts: 12 calls, us per call: route 298, rows to bytes 20, products 976, wait 38
+== K 2560 M 640, 512 experts, 512 tokens, GGML_SDOT_X8=0
+nvfp4, one scale                   T 512:     4.77 ms,  3.51 TOPS
+== K 2560 M 640, 512 experts, 512 tokens, GGML_SDOT_X8=2
+nvfp4, one scale                   T 512:     1.99 ms,  8.43 TOPS
+X8_STAT experts: 12 calls, us per call: route 300, rows to bytes 48, products 1624, wait 35
+== K 2560 M 640, 512 experts, 512 tokens, GGML_SDOT_X8=2 GGML_SDOT_X8_PF=1024
+nvfp4, one scale                   T 512:     2.08 ms,  8.07 TOPS
+X8_STAT experts: 12 calls, us per call: route 306, rows to bytes 48, products 1706, wait 49
+== K 2560 M 640, 512 experts, 512 tokens, GGML_SDOT_X8=2 GGML_SDOT_X8_PF=4096
+nvfp4, one scale                   T 512:     2.00 ms,  8.40 TOPS
+X8_STAT experts: 12 calls, us per call: route 310, rows to bytes 46, products 1639, wait 33
+== K 2560 M 640, 512 experts, 1024 tokens, GGML_SDOT_X8=0
+nvfp4, one scale                   T 1024:     8.43 ms,  3.98 TOPS
+== K 2560 M 640, 512 experts, 1024 tokens, GGML_SDOT_X8=2
+nvfp4, one scale                   T 1024:     3.49 ms,  9.62 TOPS
+X8_STAT experts: 12 calls, us per call: route 278, rows to bytes 92, products 3061, wait 64
+== K 2560 M 640, 512 experts, 1024 tokens, GGML_SDOT_X8=2 GGML_SDOT_X8_PF=1024
+nvfp4, one scale                   T 1024:     3.54 ms,  9.49 TOPS
+X8_STAT experts: 12 calls, us per call: route 322, rows to bytes 91, products 3122, wait 51
+== K 2560 M 640, 512 experts, 1024 tokens, GGML_SDOT_X8=2 GGML_SDOT_X8_PF=4096
+nvfp4, one scale                   T 1024:     3.50 ms,  9.58 TOPS
+X8_STAT experts: 12 calls, us per call: route 296, rows to bytes 91, products 3089, wait 57
+== K 2560 M 640, 512 experts, 2048 tokens, GGML_SDOT_X8=0
+nvfp4, one scale                   T 2048:    15.78 ms,  4.25 TOPS
+== K 2560 M 640, 512 experts, 2048 tokens, GGML_SDOT_X8=2
+nvfp4, one scale                   T 2048:     6.36 ms, 10.56 TOPS
+X8_STAT experts: 12 calls, us per call: route 299, rows to bytes 177, products 5835, wait 110
+== K 2560 M 640, 512 experts, 2048 tokens, GGML_SDOT_X8=2 GGML_SDOT_X8_PF=1024
+nvfp4, one scale                   T 2048:     6.40 ms, 10.49 TOPS
+X8_STAT experts: 12 calls, us per call: route 347, rows to bytes 178, products 5800, wait 134
+== K 2560 M 640, 512 experts, 2048 tokens, GGML_SDOT_X8=2 GGML_SDOT_X8_PF=4096
+nvfp4, one scale                   T 2048:     6.39 ms, 10.51 TOPS
+X8_STAT experts: 12 calls, us per call: route 276, rows to bytes 174, products 5835, wait 120
+== K 640 M 2560, 512 experts, 128 tokens, GGML_SDOT_X8=0
+nvfp4, one scale                   T 128:     2.73 ms,  1.54 TOPS
+== K 640 M 2560, 512 experts, 128 tokens, GGML_SDOT_X8=2
+nvfp4, one scale                   T 128:     1.40 ms,  2.99 TOPS
+X8_STAT experts: 12 calls, us per call: route 280, rows to bytes 27, products 1197, wait 9
+== K 640 M 2560, 512 experts, 128 tokens, GGML_SDOT_X8=2 GGML_SDOT_X8_PF=1024
+nvfp4, one scale                   T 128:     1.47 ms,  2.85 TOPS
+X8_STAT experts: 12 calls, us per call: route 326, rows to bytes 55, products 1186, wait 17
+== K 640 M 2560, 512 experts, 128 tokens, GGML_SDOT_X8=2 GGML_SDOT_X8_PF=4096
+nvfp4, one scale                   T 128:     1.38 ms,  3.03 TOPS
+X8_STAT experts: 12 calls, us per call: route 323, rows to bytes 28, products 1169, wait 10
+== K 640 M 2560, 512 experts, 512 tokens, GGML_SDOT_X8=0
+nvfp4, one scale                   T 512:     5.17 ms,  3.24 TOPS
+== K 640 M 2560, 512 experts, 512 tokens, GGML_SDOT_X8=2
+nvfp4, one scale                   T 512:     2.43 ms,  6.91 TOPS
+X8_STAT experts: 12 calls, us per call: route 357, rows to bytes 108, products 2413, wait 14
+== K 640 M 2560, 512 experts, 512 tokens, GGML_SDOT_X8=2 GGML_SDOT_X8_PF=1024
+nvfp4, one scale                   T 512:     2.50 ms,  6.72 TOPS
+X8_STAT experts: 12 calls, us per call: route 296, rows to bytes 107, products 2282, wait 29
+== K 640 M 2560, 512 experts, 512 tokens, GGML_SDOT_X8=2 GGML_SDOT_X8_PF=4096
+nvfp4, one scale                   T 512:     2.43 ms,  6.92 TOPS
+X8_STAT experts: 12 calls, us per call: route 316, rows to bytes 107, products 2421, wait 14
+== K 640 M 2560, 512 experts, 1024 tokens, GGML_SDOT_X8=0
+nvfp4, one scale                   T 1024:     8.71 ms,  3.85 TOPS
+== K 640 M 2560, 512 experts, 1024 tokens, GGML_SDOT_X8=2
+nvfp4, one scale                   T 1024:     4.30 ms,  7.81 TOPS
+X8_STAT experts: 12 calls, us per call: route 297, rows to bytes 190, products 4528, wait 35
+== K 640 M 2560, 512 experts, 1024 tokens, GGML_SDOT_X8=2 GGML_SDOT_X8_PF=1024
+nvfp4, one scale                   T 1024:     4.32 ms,  7.77 TOPS
+X8_STAT experts: 12 calls, us per call: route 291, rows to bytes 197, products 4557, wait 34
+== K 640 M 2560, 512 experts, 1024 tokens, GGML_SDOT_X8=2 GGML_SDOT_X8_PF=4096
+nvfp4, one scale                   T 1024:     4.30 ms,  7.80 TOPS
+X8_STAT experts: 12 calls, us per call: route 293, rows to bytes 193, products 4514, wait 33
+== K 640 M 2560, 512 experts, 2048 tokens, GGML_SDOT_X8=0
+nvfp4, one scale                   T 2048:    15.86 ms,  4.23 TOPS
+== K 640 M 2560, 512 experts, 2048 tokens, GGML_SDOT_X8=2
+nvfp4, one scale                   T 2048:     7.91 ms,  8.49 TOPS
+X8_STAT experts: 12 calls, us per call: route 316, rows to bytes 303, products 8804, wait 25
+== K 640 M 2560, 512 experts, 2048 tokens, GGML_SDOT_X8=2 GGML_SDOT_X8_PF=1024
+nvfp4, one scale                   T 2048:     7.91 ms,  8.48 TOPS
+X8_STAT experts: 12 calls, us per call: route 327, rows to bytes 298, products 8679, wait 31
+== K 640 M 2560, 512 experts, 2048 tokens, GGML_SDOT_X8=2 GGML_SDOT_X8_PF=4096
+nvfp4, one scale                   T 2048:     7.98 ms,  8.41 TOPS
+X8_STAT experts: 12 calls, us per call: route 362, rows to bytes 304, products 8807, wait 17
+== done
