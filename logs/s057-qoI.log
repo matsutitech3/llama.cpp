@@ -1,0 +1,92 @@
+== node fx20.cloud.r-ccs.riken.jp part qoI commit c344cb8ca test part qoI
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx20-root xfs, free 298G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_20:50:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2027-01-01_05:45:44 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+    2027-01-01_10:17:12 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-2008b2b4-89e1ab680-6b36fe8c-19ca0000-2aeaa0000.bin
+    2026-12-25_00:41:24 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-21bc0-770a8b080-6b2d3d16-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1721651 s ago)
+== stage: untimed load took 55 s
+== 4 users, X=1 
+19:05:23 flashnext-tp4 on 4 node(s): fx20,fx21,fx22,fx23
+19:08:06 ready after 164 s, GB left 3.4 3.4 3.4 6.7
+   code    1 at once: 57.9 tok/s each (17.3 ms a token), slowest 57.9, longest pause 0.15 s
+   code    2 at once: 36.6 tok/s each (27.3 ms a token), slowest 36.3, longest pause 0.12 s
+   code    4 at once: 23.1 tok/s each (43.2 ms a token), slowest 22.9, longest pause 0.25 s
+   WIN flashnext-tp4          code  depth   2048:   2048 tokens read at  483.8 tok/s, first token after     4.2 s | decode  59.00 tok/s
+   WIN flashnext-tp4          prose depth   2305:     58 tokens read at  167.6 tok/s, first token after     0.3 s | decode  58.55 tok/s
+   WIN flashnext-tp4          code  depth  32768:  30264 tokens read at  435.8 tok/s, first token after    69.5 s | decode  48.32 tok/s
+   WIN flashnext-tp4          prose depth  33025:     58 tokens read at  115.0 tok/s, first token after     0.5 s | decode  48.38 tok/s
+   errors in the server's log: 1
+2027-01-01 19:10:12 stopped
+== 4 users, X=1 GGML_OP_PROF=32 GGML_OP_PROF_WINDOW=1 GGML_OP_PROF_SKIP=8
+19:10:13 flashnext-tp4 on 4 node(s): fx20,fx21,fx22,fx23
+19:12:03 ready after 111 s, GB left 3.4 3.5 3.5 6.6
+   code    1 at once: 58.4 tok/s each (17.1 ms a token), slowest 58.4, longest pause 0.05 s
+   code    2 at once: 36.0 tok/s each (27.8 ms a token), slowest 35.8, longest pause 0.12 s
+   code    4 at once: 22.9 tok/s each (43.7 ms a token), slowest 22.9, longest pause 0.09 s
+   WIN flashnext-tp4          code  depth    512:    512 tokens read at  428.5 tok/s, first token after     1.2 s | decode  57.87 tok/s
+   WIN flashnext-tp4          prose depth    769:     58 tokens read at  170.9 tok/s, first token after     0.3 s | decode  57.53 tok/s
+   errors in the server's log: 1
+2027-01-01 19:12:45 stopped
+0: === GGML_OP_PROF (thread 0): compute 1255.7 ms, barrier-wait 106.3 ms ===
+0: === per decode graph: wall in ggml_graph_compute 44188 us, host gap between graphs 2052 us (32 graphs) ===
+0: === per decode graph wall: min 43336  p50 44088  p90 44472  max 48765 us ===
+0: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+0: CUSTOM[f32,pp]                                                                     846.8      21.7    3104     279.8   0.00     439
+0: FLASH_ATTN_EXT[D=256 H=6 Hkv=1 Nq=4 Nkv=49664 k=f16,pp]                            275.5       0.6     384     718.9   1.70      71
+0: MUL_MAT[bf16 K=2560 M=62080 T=4,pp]                                                 12.1      42.2      32    1696.4   0.75     187
+0: GET_ROWS[f8_e4m3 ne=160x64x1x1,pp]                                                  13.3      12.8      32     815.6   0.00       0
+0: MAP_CUSTOM1[f32,pp]                                                                 23.4       0.4     384      62.1   0.00       1
+0: MUL_MAT[bf16 K=2560 M=3072 T=4,pp]                                                  11.1       1.6     384      33.2   1.89     474
+0: TOP_K[f32,pp]                                                                       11.1       0.4     384      30.2   0.00       0
+0: MUL_MAT[bf16 K=1536 M=2560 T=4,pp]                                                  10.7       0.7     384      29.5   1.07     266
+0: TOP_K_MASK[f16,pp]                                                                   4.5       2.9     384      19.3   0.00      27
+0: LIGHTNING_INDEXER[f32,pp]                                                            2.1       4.9     384      18.2   0.00    1845
+0: MUL_MAT[bf16 K=2560 M=256 T=4,pp]                                                    5.5       0.8     768       8.3   0.64     159
+0: MUL_MAT[bf16 K=2560 M=128 T=4,pp]                                                    5.0       0.6     384      14.7   0.18      44
+0: SET_ROWS[f32,pp]                                                                     4.3       1.1    1536       3.5   0.00   18974
+0: ROPE[f32,tg]                                                                         4.1       1.0     768       6.7   0.00       1
+0: MUL_MAT[bf16 K=2560 M=512 T=4,pp]                                                    3.4       0.7     384      10.6   0.99     248
+0: SCALE[f32,pp]                                                                        1.0       2.9     512       7.5   0.00       2
+0: ROPE[f32,pp]                                                                         2.0       1.0     768       4.0   0.00       8
+0: GET_ROWS[q8_0 ne=2560x4x1x1,pp]                                                      0.1       2.9      32      95.3   0.00       0
+0: ADD[f32 ne=128x5x1x1,pp]                                                             2.1       0.5    1152       2.3   0.00       6
+0: FILL[f16,tg]                                                                         2.2       0.3     384       6.3   0.00      31
+0: MUL_MAT[bf16 K=2560 M=10240 T=4,pp]                                                  1.9       0.2      32      65.0   3.23     807
+0: MUL[f32 ne=256x6x4x1,pp]                                                             1.6       0.4     384       5.1   0.00      15
+0: DSV4_HC_POST_X[f32 ne=2560x4x4x1,pp]                                                 1.2       0.4     384       4.3   0.00      86
+0: FILL[f32,pp]                                                                         1.1       0.4     768       2.0   0.00       1
+0: RMS_NORM[f32 ne=128x5x1x1,pp]                                                        0.3       0.9     384       3.3   0.00       2
+0: GET_ROWS[f16 ne=128x20x1x1,pp]                                                       0.5       0.6     384       2.9   0.00       2
+0: MUL_MAT[bf16 K=2560 M=2560 T=4,pp]                                                   0.9       0.1      32      32.2   1.63     407
+0: CONCAT[f32 ne=256x4x1x1,pp]                                                          0.9       0.1     384       2.6   0.00       3
+0: CONV_2D_DW[f32,tg]                                                                   0.8       0.1      32      28.0   0.00      70
+== 4 users, LLAMA_KV_ROWS=1 
+19:12:45 flashnext-tp4 on 4 node(s): fx20,fx21,fx22,fx23
+19:14:37 ready after 112 s, GB left 3.5 3.6 3.6 6.7
+   code    1 at once: 55.4 tok/s each (18.1 ms a token), slowest 55.4, longest pause 0.05 s
+   code    2 at once: 38.3 tok/s each (26.1 ms a token), slowest 38.1, longest pause 0.14 s
+   code    4 at once: 25.4 tok/s each (39.3 ms a token), slowest 25.4, longest pause 0.10 s
+   WIN flashnext-tp4          code  depth   2048:   2048 tokens read at  297.3 tok/s, first token after     6.9 s | decode  26.82 tok/s
+   WIN flashnext-tp4          prose depth   2305:     58 tokens read at  113.3 tok/s, first token after     0.5 s | decode  26.68 tok/s
+   WIN flashnext-tp4          code  depth  32768:  30264 tokens read at  224.1 tok/s, first token after   135.1 s | decode  22.18 tok/s
+   WIN flashnext-tp4          prose depth  33025:     58 tokens read at  105.3 tok/s, first token after     0.6 s | decode  22.34 tok/s
+   errors in the server's log: 1
+2027-01-01 19:18:05 stopped
+== 4 users, LLAMA_KV_ROWS=1 GGML_OP_PROF=32 GGML_OP_PROF_WINDOW=1 GGML_OP_PROF_SKIP=8
+19:18:05 flashnext-tp4 on 4 node(s): fx20,fx21,fx22,fx23
+== no server on fx20
+srun: error: fx20: task 0: Exited with exit code 1
+srun: error: fx22: task 2: Terminated
+srun: error: fx23: task 3: Terminated
+srun: error: fx21: task 1: Terminated
+3: 2.50.951.908 I cmn          init: llama threadpool init, n_threads = 48
+0: ggml-xgroup: node 1 does not answer
+srun: error: fx20: task 0: Exited with exit code 1
+srun: Terminating StepId=570866.29
+srun: error: fx22: task 2: Terminated
+srun: error: fx23: task 3: Terminated
+srun: error: fx21: task 1: Terminated
+srun: Force Terminated StepId=570866.29
+== done
