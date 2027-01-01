@@ -1528,7 +1528,7 @@ struct ggml_tensor * llama_model_loader::create_tensor(
         if (buft == nullptr || (use_mmap && buft == ggml_backend_cpu_buffer_type())) throw std::runtime_error("tensor parallelism needs the weights in memory (--load-mode none or dio, no mmap)");
         ggml_tensor * res = ggml_dup_tensor(ctx_for_buft(buft), &m);
         ggml_set_name(res, ggml_get_name(&m));
-        n_created += (int) ct->second.parts.size();
+        if (!(flags & TENSOR_DUPLICATED)) n_created += (int) ct->second.parts.size();
         return res;
     }
     if (const auto mg = merges.find(tn.str()); mg != merges.end() && !get_tensor_meta(tn.str().c_str())) {

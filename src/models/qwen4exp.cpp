@@ -279,6 +279,11 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
             ml.cuts["output.weight"] = { { { "output.weight", { { r0, r1 } } } }, { { 0, n_embd } } }; n_out = r1 - r0;
         }
         output = create_tensor(tn(LLM_TENSOR_OUTPUT, "weight"), { n_embd, n_out }, TENSOR_NOT_REQUIRED);
+        if (output && hparams.tp_n > 1 && hparams.tp_r == 0 && n_vocab >= 64 * (int64_t) hparams.tp_n) {   // the first rows of the whole head lie in one memory node: 1.8 ms for a quarter, 0.8 for all (p128)
+            const int64_t S = (n_vocab / hparams.tp_n + 63) / 64 * 64;
+            ml.cuts["output.share"] = { { { "output.weight", { { 0, S } } } }, { { 0, n_embd } } };
+            output_share = create_tensor(tn(LLM_TENSOR_OUTPUT, "share"), { n_embd, S }, TENSOR_DUPLICATED);
+        }
         if (output == NULL) {
             output = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), { n_embd, n_vocab }, TENSOR_DUPLICATED);
         }
@@ -960,9 +965,8 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
     cb(cur, "result_norm", -1);
     res->t_embd = cur;
 
-    if (const int64_t n_voc = model.tok_embd->ne[1]; hparams.tp_n > 1 && model.output->data != model.tok_embd->data && n_voc >= 64 * (int64_t) hparams.tp_n) {   // a share of the rows on every node
-        ggml_tensor * W = model.output;
-        if (hparams.tp_r == 0) { W = ggml_view_2d(ctx0, W, W->ne[0], (n_voc / hparams.tp_n + 63) / 64 * 64, W->nb[1], 0); }
+    if (const int64_t n_voc = model.tok_embd->ne[1]; hparams.tp_n > 1 && model.output != nullptr && (hparams.tp_r > 0 ? model.output->ne[1] < n_voc : model.output_share != nullptr) && n_voc >= 64 * (int64_t) hparams.tp_n) {   // a share of the rows on every node
+        ggml_tensor * W = hparams.tp_r == 0 ? model.output_share : model.output;
         cur = ggml_xg_gather(ctx0, build_lora_mm(W, cur), n_voc);
     } else {
         cur = build_lora_mm(model.output, cur);

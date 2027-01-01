@@ -270,6 +270,11 @@ int main(int argc, char ** argv) {
         if (const char * l = getenv("FA_BENCH_LAYERS")) return run_layers(D, H, Hkv, N, Nkv, nth, atoi(l));
         return run(D, H, Hkv, N, Nkv, true, nth);
     }
+    if (getenv("FA_FEW")) {   // few query heads on a key head: Qwen3.8-Flash-Next (24 on 2) and its shares on 4 and 8 nodes (6 on 1, 3 on 1)
+        for (int nth : getenv("FA_ONLY_SMALL") ? std::vector<int>{1, 3, 8} : std::vector<int>{1, 12, 48}) for (const char * sp : {"0", "1", "2"}) for (int N : {1, 2, 3, 5, 8}) { setenv("FA_SPARSE", sp, 1);
+            bad += run(256, 6, 1, N, 40, true, nth); bad += run(256, 6, 1, N, 1100, true, nth); bad += run(256, 3, 1, N, 611, true, nth); bad += run(256, 24, 2, N, 700, true, nth); }
+        printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0;
+    }
     if (getenv("FA_PAGES")) {   // dense, behind long caches, units by page (GGML_FA_PG=256 set here)
         setenv("GGML_FA_PG", "256", 1); g_rows = true;
         for (int nth : {1, 3, 16, 48}) for (int sink = 0; sink < 2; sink++) for (int N : {1, 2, 3, 8}) { g_sink = sink; bad += run(128, 32, 2, N, 300, true, nth); bad += run(64, 32, 2, N, 1100, true, nth); bad += run(64, 32, 1, N, 700, true, nth); if (N < 3) { bad += run(128, 8, 1, N, 300, true, nth); bad += run(128, 16, 2, N, 611, true, nth); } }

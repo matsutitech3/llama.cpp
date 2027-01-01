@@ -864,6 +864,7 @@ struct llama_model {
     struct ggml_tensor * output_res_query = nullptr; // inkling2: query of the final attention-residual mix
     struct ggml_tensor * output_norm_b   = nullptr;
     struct ggml_tensor * output          = nullptr;
+    struct ggml_tensor * output_share    = nullptr; // tensor parallelism, node 0: its rows of the output once more, spread over the memory of all threads
     struct ggml_tensor * output_draft    = nullptr;   // tensor parallelism, node 0: the whole output matrix, for a drafter that borrows it (output has this node's rows only)
     struct ggml_tensor * output_b        = nullptr;
     struct ggml_tensor * output_norm_enc = nullptr;

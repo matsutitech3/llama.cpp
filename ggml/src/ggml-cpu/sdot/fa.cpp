@@ -44,7 +44,7 @@ constexpr int KVT = 64;   // kv tile
 constexpr int RQ  = 32;   // rows per unit: QB query positions x G heads
 
 struct fa_cfg {
-    int64_t DK, DV, N, Nkv, H, Hkv, G, QB, Npad, KS, VS, KR;   // KS / VS: row strides (floats) of the f32 K^T / V copies
+    int64_t DK, DV, N, Nkv, H, Hkv, G, QB, Npad, KS, VS, KR, GS;   // GS: lanes that a query takes; KS / VS: row strides (floats) of the f32 K^T / V copies
     float scale;
 };
 
@@ -77,7 +77,11 @@ static bool fa_get_cfg(const ggml_tensor * dst, fa_cfg & c) {
     if (q->nb[0] != 4 || k->nb[0] != 2 || v->nb[0] != 2) return false;
     c.G = c.H / c.Hkv;
     if (c.G > RQ || (RQ % c.G && !(fa_oddg_on() && c.G >= 2))) return false;   // 12 query heads on a key head (Qwen3.8-Flash-Next: 24 on 2): two queries, 24 of the 32 lanes
-    c.QB = RQ / c.G;
+    c.QB = RQ / c.G; c.GS = c.G;
+    // passes of a few tokens, fewer than 16 query heads on a key head: a query takes the 16 lanes of the lane kernel (GGML_FA_LANES), the rest are zero. Shares of the heads in tensor parallelism have 6 or 3:
+    // no multiple of 4, so neither the list of the visible keys nor the tiles of 16 keys were used (p128: 559 us per call behind 100k with 2048 keys to read, 53 us behind 2k)
+    static const bool lanes = !(getenv("GGML_FA_LANES") && atoi(getenv("GGML_FA_LANES")) == 0);
+    if (lanes && c.N < 16 && c.G < 16 && c.G != 8 && c.DK % 32 == 0 && c.DV % 32 == 0 && RQ == 32 && svcntw() == 16) { c.GS = 16; c.QB = 2; }
     if (c.DV % 64 || c.DK < 16 || c.DK > 512 || c.DV > 512) return false;
     // decode and short verification passes (N < 16) too, with the KV range split over threads (GGML_SDOT_FA_SMALL=0: stock path)
     static const bool small = !(getenv("GGML_SDOT_FA_SMALL") && atoi(getenv("GGML_SDOT_FA_SMALL")) == 0);
@@ -1321,7 +1325,7 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
     fa_cfg c; fa_get_cfg(dst, c);
     const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * mask = dst->src[3], * sinks = dst->src[4];
     const int ith = params->ith, nth = params->nth;
-    const int64_t DK = c.DK, DV = c.DV, N = c.N, Nkv = c.Nkv, G = c.G, QB = c.QB, Npad = c.Npad, Hkv = c.Hkv, KS = c.KS, VS = c.VS;
+    const int64_t DK = c.DK, DV = c.DV, N = c.N, Nkv = c.Nkv, G = c.G, QB = c.QB, Npad = c.Npad, Hkv = c.Hkv, KS = c.KS, VS = c.VS, GS = c.GS;
 
     if (N < 16 && fa_pg_shape(c, dst) && fa_pg_dense(c, mask)) { fa_pg_compute(c, params, dst); return; }
     if (N < 16) {
@@ -1356,14 +1360,17 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
         static const bool fa_sparse_g = !(getenv("GGML_FA_SPARSE") && atoi(getenv("GGML_FA_SPARSE")) == 0);
         static const bool bal_on = !(getenv("GGML_FA_SPARSE_BAL") && atoi(getenv("GGML_FA_SPARSE_BAL")) == 0);
         const int32_t * bl = nullptr; int64_t bT = 0;
-        if (bal_on && fa_sparse_g && dec2_ok && mask && N == 1 && mask->ne[2] == 1 && G % 4 == 0 && ns > 1 && nth > 1) {
+        if (bal_on && fa_sparse_g && dec2_ok && mask && (N == 1 || GS == 16) && mask->ne[2] == 1 && (GS == 16 || G % 4 == 0) && ns > 1 && nth > 1) {   // several queries: the keys that any of them sees
             int64_t * cnt = (int64_t *) wd;
             int32_t * L = (int32_t *) (wd + align256(sizeof(int64_t) * (size_t) (nth + 1)));
-            const uint16_t * m0 = (const uint16_t *) mask->data;
             int32_t * loc = (int32_t *) (sc + thread_scratch(c) / FA_NU_MAX / sizeof(float));
             const int64_t a = Nkv * ith / nth, b = Nkv * (ith + 1) / nth;
             int64_t n = 0;
-            for (int64_t j = a; j < b; j++) { loc[n] = (int32_t) j; n += m0[j] != 0xFC00; }
+            for (int64_t j = a; j < b; j += 16) {
+                const svbool_t p = svwhilelt_b32_s64(j, b); svbool_t vis = svpfalse_b();
+                for (int64_t t = 0; t < N; t++) vis = svorr_b_z(p, vis, svcmpne_n_u32(p, svld1uh_u32(p, (const uint16_t *) ((const char *) mask->data + t * mask->nb[1]) + j), 0xFC00));
+                const int64_t m = (int64_t) svcntp_b32(p, vis); svst1_s32(svwhilelt_b32_s64(0, m), loc + n, svcompact_s32(vis, svindex_s32((int32_t) j, 1))); n += m;
+            }
             cnt[ith] = n;
             ggml_barrier(params->threadpool);
             int64_t off = 0, T = 0;
@@ -1388,12 +1395,13 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
                         mask ? (long long) mask->ne[2] : 0LL, mask ? (long long) mask->ne[3] : 0LL);
             }
         }
+        alignas(256) static const float zero_row[512] = {};
         for (int64_t u = ith; u < nunits; u += nth) {
             const int64_t sp = u % ns, hb = u / ns, qb = hb / Hkv, kvh = hb % Hkv;
-            const int64_t q0 = qb * QB, qn = std::min<int64_t>(QB, N - q0), nrow = qn * G;
+            const int64_t q0 = qb * QB, qn = std::min<int64_t>(QB, N - q0), nrow = qn * GS;
             const float * qr[RQ];
             for (int r = 0; r < nrow; r++)
-                qr[r] = (const float *) ((const char *) q->data + (q0 + r / G) * q->nb[1] + (kvh * G + r % G) * q->nb[2]);
+                qr[r] = r % GS < G ? (const float *) ((const char *) q->data + (q0 + r / GS) * q->nb[1] + (kvh * G + r % GS) * q->nb[2]) : zero_row;
             for (int r = 0; r < RQ; r++) { Mr[r] = -INFINITY; Lr[r] = 0.0f; }
             memset(O, 0, sizeof(float) * (size_t) nrow * DV);
             const int64_t j_lo = Nkv * sp / ns, j_hi = Nkv * (sp + 1) / ns;   // row-granular split (fa_nsplit)
@@ -1429,7 +1437,7 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
                 int32_t * kidx = (int32_t *) (tsd + (size_t) nth * thread_scratch(c) + align256(part_size(c, nth)) + (size_t) ith * kidx_size(c, nth));
                 const uint16_t * mrow[RQ];
                 for (int r = 0; r < nrow; r++)
-                    mrow[r] = mask ? (const uint16_t *) ((const char *) mask->data + (q0 + r / G) * mask->nb[1] + ((kvh * G + r % G) % mask->ne[2]) * mask->nb[2]) : nullptr;
+                    mrow[r] = mask ? (const uint16_t *) ((const char *) mask->data + (q0 + r / GS) * mask->nb[1] + ((kvh * G + std::min<int64_t>(r % GS, G - 1)) % mask->ne[2]) * mask->nb[2]) : nullptr;
                 int64_t nk = 0;
                 if (bl) {
                     const int64_t b0 = bT * sp / ns, b1 = bT * (sp + 1) / ns;
@@ -1583,7 +1591,7 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
                 for (int r = 0; r < nrow; r++) {
                     float * mr = Mk + r * KVT;
                     if (mask) {
-                        const ggml_fp16_t * mp = (const ggml_fp16_t *) ((const char *) mask->data + (q0 + r / G) * mask->nb[1] + ((kvh * G + r % G) % mask->ne[2]) * mask->nb[2]) + ic;
+                        const ggml_fp16_t * mp = (const ggml_fp16_t *) ((const char *) mask->data + (q0 + r / GS) * mask->nb[1] + ((kvh * G + std::min<int64_t>(r % GS, G - 1)) % mask->ne[2]) * mask->nb[2]) + ic;
                         ggml_cpu_fp16_to_fp32(mp, mr, kvn);
                     } else {
                         for (int j = 0; j < kvn; j++) mr[j] = 0.0f;
@@ -1663,7 +1671,8 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
             }
             if (ns == 1) {
                 for (int r = 0; r < nrow; r++) {
-                    const int64_t iq1 = q0 + r / G, iq2 = kvh * G + r % G;
+                    if (r % GS >= G) continue;
+                    const int64_t iq1 = q0 + r / GS, iq2 = kvh * G + r % GS;
                     float * orow = O + (size_t) r * DV; float L = Lr[r];
                     if (sinks) {
                         const float s0 = ((const float *) sinks->data)[iq2];
@@ -1685,8 +1694,8 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
         const int64_t nrows_all = nqb * Hkv * RQ;
         for (int64_t it = ith; it < nrows_all; it += nth) {
             const int64_t hb = it / RQ, r = it % RQ, qb = hb / Hkv, kvh = hb % Hkv;
-            const int64_t nrow = std::min<int64_t>(QB, N - qb * QB) * G;
-            if (r >= nrow) continue;
+            const int64_t nrow = std::min<int64_t>(QB, N - qb * QB) * GS;
+            if (r >= nrow || r % GS >= G) continue;
             float Mx = -INFINITY;
             for (int64_t sp = 0; sp < ns; sp++) Mx = std::max(Mx, part[(size_t) (hb * ns + sp) * pstride + r]);
             float L = 0.0f;
@@ -1702,7 +1711,7 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
                     for (int64_t d = 0; d < DV; d += 16) svst1_f32(p32, orow + d, svmla_n_f32_x(p32, svld1_f32(p32, orow + d), svld1_f32(p32, po + d), wgt));
                 }
             }
-            const int64_t iq1 = qb * QB + r / G, iq2 = kvh * G + r % G;
+            const int64_t iq1 = qb * QB + r / GS, iq2 = kvh * G + r % GS;
             if (sinks) {
                 const float s0 = ((const float *) sinks->data)[iq2];
                 float ms = 1.0f, vs = 1.0f;
