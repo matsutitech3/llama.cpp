@@ -4144,8 +4144,8 @@ struct ggml_sdot_moe_ctx {
     alignas(256) float hfull[64][16];   // down tiles computed whole by one thread
     alignas(256) float hlov[4][1024];   // GGML_HC_RED_CMG: the CMG's reduced, SiLU'd lo vector
     // the same for the hc mix of 2..4 tokens at once (hc_mix_core_nt: verify passes)
-    struct alignas(256) hplt { float v[4][3][16]; int t[3]; } hpt[256];
-    alignas(256) float hfullt[4][64][16];
+    struct alignas(256) hplt { float v[8][3][16]; int t[3]; } hpt[256];
+    alignas(256) float hfullt[8][64][16];
     // MoE phase C: the routed experts' h and the shared expert's, quantized once per CMG (split over its threads)
     alignas(256) uint8_t hq[moe_engine::GMAX][(moe_engine::NUSED + 1) * (moe_engine::FMAX / 32) * 64];
     alignas(256) float hlo[1024];
@@ -5309,7 +5309,7 @@ static int hc_pfd() {
 // The same with the work that every thread used to repeat shared by the 12 threads of a CMG: the sums of squares, the input's records, the reduced and quantized low vector (a037: 4 tokens took 80 - 86 us
 // against 21 for one, with 1 us of products; each thread read all streams of all tokens from the other threads' caches). The up tiles are asked for while the threads wait. GGML_HC_NT_SHARE=0: as before.
 // Only the order of the sums of squares differs
-struct hc_nt_bufs { alignas(256) uint8_t xr[4 * (16384 / 32) * 64]; alignas(256) float sq[64][32]; alignas(256) float lov[4][1024]; alignas(256) uint8_t lr[4 * (1024 / 32) * 64]; };
+struct hc_nt_bufs { alignas(256) uint8_t xr[8 * (16384 / 32) * 64]; alignas(256) float sq[64][32]; alignas(256) float lov[8][1024]; alignas(256) uint8_t lr[8 * (1024 / 32) * 64]; };
 static hc_nt_bufs * hc_nt_get(int g) { static hc_nt_bufs * b = (hc_nt_bufs *) aligned_alloc(65536, (8 * sizeof(hc_nt_bufs) + 65535) / 65536 * 65536); return b + g; }
 template <int MD, int PFD, int NT>
 static void hc_mix_core_ns(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const ggml_tensor * wn, const ggml_tensor * wd, const ggml_tensor * wu,
@@ -5439,7 +5439,7 @@ static void hc_mix_core_nt(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const g
     const int64_t u0 = ustart(ith), u1 = ustart(ith + 1);
     {
         alignas(256) float xn[16384];
-        alignas(256) static thread_local uint8_t xr[4 * (16384 / 32) * 64];   // NT token records, nbd * 64 B apart
+        static thread_local uint8_t * const xr = (uint8_t *) aligned_alloc(256, 8 * (16384 / 32) * 64);   // (on the heap: a thread's static storage comes out of its stack, once per instance of this template)
         auto prep = [&](int64_t b0, int64_t b1) {
             for (int t = 0; t < NT; t++) {
                 for (int64_t b = b0; b < b1; b++) {
@@ -5497,7 +5497,7 @@ static void hc_mix_core_nt(ggml_sdot_moe_ctx * c, const ggml_tensor * x, const g
 
     {
         const int nbu = n_lo / 32;
-        alignas(256) uint8_t lr[4][1024 / 32 * 64];   // NT records, contiguous (nbu * 64 B apart)
+        alignas(256) uint8_t lr[8][1024 / 32 * 64];   // NT records, contiguous (nbu * 64 B apart)
         uint8_t * lrp = &lr[0][0];
         for (int t = 0; t < NT; t++) quant_range(g64, lov[t], lrp + (size_t) t * nbu * 64, 0, nbu);
         const wmat mu = mat(wu, 0);
@@ -5541,7 +5541,11 @@ static void hc_mix_tokens(ggml_sdot_moe_ctx * c, const ggml_tensor * x, int nt, 
     switch (nt) {
         case 2: if (g) hc_mix_any_nt<2, 2>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); else if (q) hc_mix_any_nt<1, 2>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); else hc_mix_any_nt<0, 2>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); break;
         case 3: if (g) hc_mix_any_nt<2, 3>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); else if (q) hc_mix_any_nt<1, 3>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); else hc_mix_any_nt<0, 3>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); break;
-        default: if (g) hc_mix_any_nt<2, 4>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); else if (q) hc_mix_any_nt<1, 4>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); else hc_mix_any_nt<0, 4>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); break;
+        case 4: if (g) hc_mix_any_nt<2, 4>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); else if (q) hc_mix_any_nt<1, 4>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); else hc_mix_any_nt<0, 4>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); break;
+        case 5: if (g) hc_mix_any_nt<2, 5>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); else if (q) hc_mix_any_nt<1, 5>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); else hc_mix_any_nt<0, 5>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); break;
+        case 6: if (g) hc_mix_any_nt<2, 6>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); else if (q) hc_mix_any_nt<1, 6>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); else hc_mix_any_nt<0, 6>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); break;
+        case 7: if (g) hc_mix_any_nt<2, 7>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); else if (q) hc_mix_any_nt<1, 7>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); else hc_mix_any_nt<0, 7>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); break;
+        default: if (g) hc_mix_any_nt<2, 8>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); else if (q) hc_mix_any_nt<1, 8>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); else hc_mix_any_nt<0, 8>(c, x, wn, wd, wu, n_lo, eps, mix, inj, ith, nth); break;
     }
 }
 template <int MD>
@@ -5982,20 +5986,21 @@ static inline void kern_kp_n(int n, const uint8_t * wq, const uint16_t * ws, int
         case 1:  kern_kp<PFD, MD, 1>(wq, ws, rt, xps, nb, b0, b1, out); break;
         case 2:  kern_kp<PFD, MD, 2>(wq, ws, rt, xps, nb, b0, b1, out); break;
         case 3:  kern_kp<PFD, MD, 3>(wq, ws, rt, xps, nb, b0, b1, out); break;
-        default: kern_kp<PFD, MD, 4>(wq, ws, rt, xps, nb, b0, b1, out); break;
+        case 4:  kern_kp<PFD, MD, 4>(wq, ws, rt, xps, nb, b0, b1, out); break;
+        default: kern_kp<PFD, MD, 4>(wq, ws, rt, xps, nb, b0, b1, out); kern_kp_n<0, MD>(n - 4, wq, ws, rt, xps + 4, nb, b0, b1, out + 4); break;   // the weights are in the cache now
     }
 }
-constexpr int UMAX = 4 * NUSED;   // experts in the union of 4 tokens' selections
+constexpr int UMAX = 8 * NUSED;   // experts in the union of 8 tokens' selections
 struct ffnt_bufs {
-    alignas(256) float fmix[4][KMAX + 64];
-    alignas(256) uint8_t xq[GMAX][4][KMAX / 32 * 64];
-    alignas(256) float xf[GMAX][4][KMAX];
-    alignas(256) float logits[4][EMAX];
-    alignas(256) float shg[4][16];
-    alignas(256) float hs[4][FMAX];
-    alignas(256) float he[UMAX][4][FMAX];                       // union expert u, its j-th token
-    alignas(256) uint8_t hq[GMAX][UMAX][4][FMAX / 32 * 64];
-    alignas(256) uint8_t hsq[GMAX][4][FMAX / 32 * 64];
+    alignas(256) float fmix[8][KMAX + 64];
+    alignas(256) uint8_t xq[GMAX][8][KMAX / 32 * 64];
+    alignas(256) float xf[GMAX][8][KMAX];
+    alignas(256) float logits[8][EMAX];
+    alignas(256) float shg[8][16];
+    alignas(256) float hs[8][FMAX];
+    alignas(256) float he[UMAX][8][FMAX];                       // union expert u, its j-th token
+    alignas(256) uint8_t hq[GMAX][UMAX][8][FMAX / 32 * 64];
+    alignas(256) uint8_t hsq[GMAX][8][FMAX / 32 * 64];
 };
 static ffnt_bufs * ffnt_get() {
     static ffnt_bufs * b = (ffnt_bufs *) aligned_alloc(256, (sizeof(ffnt_bufs) + 255) & ~(size_t) 255);
@@ -6027,7 +6032,7 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
 
     // 1. hc mix: all NT tokens in one pass (GGML_HC_MIX_NT), else per token (a sync after each: the mix reuses the engine scratch)
     if (NT > 1 && hc_mix_nt_on()) {
-        float * mx[4], * ij[4];
+        float * mx[8], * ij[8];
         for (int t = 0; t < NT; t++) { mx[t] = B->fmix[t]; ij[t] = B->fmix[t] + K; }
         hc_mix_tokens(c, x0, NT, ex->hc_norm, wd, wu, (int32_t) (wd->ne[1] - hcn), eps, mx, ij, ith, nth);
         wait_all(c, ith);
@@ -6126,8 +6131,8 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     FP(2);
     // 4. routing per token (every thread, same result), then the union of the selected experts: expert, its tokens, their weights
     const int nu = L->n_used;
-    int ue[UMAX], un[UMAX], utk[UMAX][4]; float uw[UMAX][4]; int nU = 0;
-    float shw[4];
+    int ue[UMAX], un[UMAX], utk[UMAX][8]; float uw[UMAX][8]; int nU = 0;
+    float shw[8];
     for (int t = 0; t < NT; t++) {
         int32_t sel[NUSED]; float sw[NUSED], tv[NUSED]; int n = 0;
         for (int64_t e = 0; e < E; e++) {
@@ -6162,8 +6167,8 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
                 for (int o = 0; o < 16; o++) { __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(g2.wq + o2 * 256 + o * 256)); __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(u2.wq + o2 * 256 + o * 256)); }
                 for (int o = 0; o < nbx * 16; o += 256) { __asm__ volatile("prfm pldl2keep, [%0]" :: "r"((const char *) (g2.ws + o2 * 16) + o * 2)); __asm__ volatile("prfm pldl2keep, [%0]" :: "r"((const char *) (u2.ws + o2 * 16) + o * 2)); if (o >= 512) break; }
             }
-            const uint8_t * xps[4]; for (int j = 0; j < un[u]; j++) xps[j] = xr + (size_t) utk[u][j] * nbx * 64;
-            v_f32 ag[4], au[4];
+            const uint8_t * xps[8]; for (int j = 0; j < un[u]; j++) xps[j] = xr + (size_t) utk[u][j] * nbx * 64;
+            v_f32 ag[8], au[8];
             kern_kp_n<PFD, MD>(un[u], mg.wq, mg.ws, (int) rt, xps, nbx, 0, nbx, ag);
             kern_kp_n<PFD, MD>(un[u], mu.wq, mu.ws, (int) rt, xps, nbx, 0, nbx, au);
             if (L->s_gate) for (int j = 0; j < un[u]; j++) { ag[j] = svmul_f32_x(p32, ag[j], wscale_v(L->s_gate, ue[u], rt)); au[j] = svmul_f32_x(p32, au[j], wscale_v(L->s_up, ue[u], rt)); }
@@ -6201,15 +6206,15 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     // 7. phase C: the CMG's quarter of the output rows: each union expert's down tiles for its tokens, the shared expert's for all, summed per token, then the hc combine per token on these rows.
     // The expert is the outer loop: this thread's tiles of one expert are neighbours in memory
     {
-        float pv[4][8]; GGML_ASSERT(tb - ta <= 64);
+        float pv[8][8]; GGML_ASSERT(tb - ta <= 64);
         for (int t = 0; t < NT; t++) for (int64_t q = 0; q < hcn; q++) pv[t][q] = 2.0f / (1.0f + expf(-B->fmix[t][K + q] / (float) hcn));
         alignas(256) float acc[64][NT][16]; memset(acc, 0, sizeof(float) * 16 * NT * (size_t) (tb - ta));
         for (int u = 0; u < nU; u++) {
             wmat md = mat(L->down, ue[u], ta); const bool rowf = L->s_down && L->s_down->ne[1] > 1;
-            const uint8_t * hps[4]; for (int j = 0; j < un[u]; j++) hps[j] = B->hq[g][u][j];
+            const uint8_t * hps[8]; for (int j = 0; j < un[u]; j++) hps[j] = B->hq[g][u][j];
             for (int64_t rt = ta; rt < tb; rt++) {
                 if (G != 4) md = mat(L->down, ue[u], rt);
-                v_f32 y[4];
+                v_f32 y[8];
                 kern_kp_n<PFD, MD>(un[u], md.wq, md.ws, (int) rt, hps, nbf, 0, nbf, y);
                 if (rowf) { const v_f32 f = wscale_v(L->s_down, ue[u], rt); for (int j = 0; j < un[u]; j++) y[j] = svmul_f32_x(p32, y[j], f); }
                 for (int j = 0; j < un[u]; j++) { float * a = acc[rt - ta][utk[u][j]]; svst1_f32(p32, a, svmla_n_f32_x(p32, svld1_f32(p32, a), y[j], uw[u][j])); }
@@ -6258,7 +6263,7 @@ static void ffn_half_multi(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     if (dst->src[4]->type == GGML_TYPE_NVFP4) {
         const bool q8 = dst->src[6] && sdot_is_q8(dst->src[6]);
         #define FN(NT) do { if (q8) moe_engine::ffn_half_t<7, 16, NT, 1>(c, dst, ith); else moe_engine::ffn_half_t<7, 16, NT>(c, dst, ith); } while (0)
-        switch (T) { case 2: FN(2); break; case 3: FN(3); break; default: FN(4); break; }
+        switch (T) { case 2: FN(2); break; case 3: FN(3); break; case 4: FN(4); break; case 5: FN(5); break; case 6: FN(6); break; case 7: FN(7); break; default: FN(8); break; }
         #undef FN
         return;
     }
@@ -6273,7 +6278,9 @@ extern "C" void ggml_sdot_ffn_half_op_compute(struct ggml_tensor * dst, int ith,
     const ggml_tensor * x0 = dst->src[0];
     const int64_t T = x0->ne[2];
     if (T == 1) { ffn_half_one(c, dst, x0, (float *) dst->data, ith, nth); return; }
-    if (ffn_half_batch_on() && T <= 4 && dst->src[3]->ne[1] <= moe_engine::EMAX) { ffn_half_multi(c, dst, ith); return; }
+    // GGML_FFN_HALF_BATCH=4: 5 - 8 tokens in two groups of at most 4 (formats other than NVFP4 always)
+    static const int once = getenv("GGML_FFN_HALF_BATCH") && atoi(getenv("GGML_FFN_HALF_BATCH")) == 4 ? 4 : 8;
+    if (ffn_half_batch_on() && T <= (dst->src[4]->type == GGML_TYPE_NVFP4 ? once : 4) && dst->src[3]->ne[1] <= moe_engine::EMAX) { ffn_half_multi(c, dst, ith); return; }
     if (ffn_half_batch_on() && dst->src[3]->ne[1] <= moe_engine::EMAX) {   // 5 .. 8 tokens (DFlash-2 blocks): two groups
         for (int64_t t0 = 0, n = (T + 1) / 2; t0 < T; t0 += n, n = T - n) {
             ggml_tensor d = *dst, x = *x0; d.data = (char *) d.data + t0 * d.nb[2]; x.data = (char *) x.data + t0 * x.nb[2]; d.ne[2] = x.ne[2] = n; d.nb[3] = d.nb[2] * n; x.nb[3] = x.nb[2] * n; d.src[0] = &x;
@@ -6731,7 +6738,7 @@ static void mixer_rp_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     if (NT > 1 && hc_mix_nt_on()) {
         float * mx[8], * ij[8];
         for (int t = 0; t < NT; t++) { mx[t] = B->fmix[t]; ij[t] = B->fmix[t] + E; }
-        for (int t0 = 0, n = NT <= 4 ? NT : (NT + 1) / 2; t0 < NT; t0 += n, n = NT - n) {   // 2 .. 4 at once
+        for (int t0 = 0, n = NT; t0 < NT; t0 += n, n = NT - n) {   // all 2 .. 8 at once
             ggml_tensor xt = *x; xt.data = (char *) x->data + t0 * x->nb[2]; xt.ne[2] = n; xt.nb[3] = xt.nb[2] * xt.ne[2];
             hc_mix_tokens(c, &xt, (int) xt.ne[2], ex->hc_norm, wd, wu, (int32_t) (wd->ne[1] - hc), eps, mx + t0, ij + t0, ith, nth);
             wait_all(c, ith);
