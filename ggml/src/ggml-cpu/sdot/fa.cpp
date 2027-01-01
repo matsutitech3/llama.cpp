@@ -906,6 +906,103 @@ static bool fa_split_ok(const ggml_tensor * dst) {
     return mn > 0 && q && k && m && q->ne[1] > 1 && q->ne[1] <= 8 && q->ne[3] == 1 && k->ne[1] >= mn && m->type == GGML_TYPE_F16 && m->nb[0] == 2 && m->ne[1] >= q->ne[1] && m->ne[2] == 1 && m->ne[3] == 1 &&
            !dst->src[5] && (dst->src[6] != nullptr) == (dst->src[7] != nullptr) && dst->ne[2] == q->ne[1];
 }
+// ---------------------------------------------------------------- prompts whose queries each see a few of many keys (top-k selection), several query heads on a key head: fp16, a query at a time
+// s056 (Flash-Next, 512 queries, 2048 visible keys of 60k, 24 heads on 2 key heads): 32 - 41 ms per call. The pair kernel works on the union of the keys of two queries (1.6 x those of one), has 24 of its
+// 32 f32 lanes in use, and converts every key and value row to f32 for every pair. Here a unit is one query: its visible keys in chunks of 32, scores as dot products in fp16 (tiles of NH heads x NK keys,
+// one accumulator each over DK / 32 products, summed up by pairs), online softmax per head, values in tiles of NH heads x 2 vectors, widened to f32 after every chunk. The cache is read in place.
+// GGML_FA_SP16=0: off; GGML_FA_SP16_MIN: from that many cached keys on
+namespace fa_sp {
+constexpr int KC = 32, MAXG = 12;
+static inline v_f16 pr(v_f16 a, v_f16 b) { return svadd_f16_x(svptrue_b16(), svuzp1_f16(a, b), svuzp2_f16(a, b)); }
+static bool ok(const fa_cfg & c, const ggml_tensor * dst) {
+    static const bool on = fa_f16() && fa_env("GGML_FA_SP16", 1) != 0; static const int64_t mn = fa_env("GGML_FA_SP16_MIN", 1024);
+    const ggml_tensor * m = dst->src[3];
+    return on && c.N >= 16 && c.Nkv >= mn && m && m->nb[0] == 2 && m->ne[2] == 1 && (m->ne[3] == 1 || m->ne[3] == dst->src[0]->ne[3]) && !dst->src[4] && (c.G == 12 || c.G == 6 || c.G == 3 || c.G == 8 || c.G == 4) &&
+           c.DK % 32 == 0 && c.DK <= 512 && c.DV % 64 == 0 && c.DV <= 512 && svcnth() == 32;
+}
+static size_t wsize(const fa_cfg & c, int nth) { return 256 + (size_t) nth * align256(sizeof(int32_t) * (c.Nkv + 64)); }
+// S[h][0 .. NK) = Q[h] . K[j], NH * NK = 24 (one result vector)
+template <int NH, int NK> static inline __attribute__((always_inline)) void qk(const float16_t * Q, int64_t qs, const float16_t * const * K, int64_t D, float16_t * S, int64_t ss) {
+    const svbool_t p = svptrue_b16(); v_f16 a[32];
+    _Pragma("GCC unroll 32") for (int i = 0; i < 32; i++) a[i] = svdup_n_f16(0.0f);
+    for (int64_t d = 0; d < D; d += 32) {
+        v_f16 k[NK]; _Pragma("GCC unroll 32") for (int j = 0; j < NK; j++) k[j] = svld1_f16(p, K[j] + d);
+        _Pragma("GCC unroll 32") for (int h = 0; h < NH; h++) { const v_f16 q = svld1_f16(p, Q + h * qs + d); _Pragma("GCC unroll 32") for (int j = 0; j < NK; j++) a[h * NK + j] = svmla_f16_x(p, a[h * NK + j], q, k[j]); }
+    }
+    _Pragma("GCC unroll 32") for (int i = 0; i < 12; i++) a[i] = pr(a[2 * i], a[2 * i + 1]);
+    _Pragma("GCC unroll 32") for (int i = 0; i < 6; i++) a[i] = pr(a[2 * i], a[2 * i + 1]);
+    _Pragma("GCC unroll 32") for (int i = 0; i < 3; i++) a[i] = pr(a[2 * i], a[2 * i + 1]);
+    const v_f16 z = svdup_n_f16(0.0f); const v_f16 r = pr(pr(a[0], a[1]), pr(a[2], z));
+    alignas(64) float16_t o[32]; svst1_f16(p, o, r);
+    for (int h = 0; h < NH; h++) memcpy(S + h * ss, o + h * NK, NK * sizeof(float16_t));
+}
+// O (split into even and odd elements, f32) += P^T V for n keys and the columns [c, c + 64)
+template <int NH> static inline __attribute__((always_inline)) void pv(const float16_t * P, int64_t ps, const float16_t * const * V, int n, int64_t c, float * O, int64_t os) {
+    const svbool_t p = svptrue_b16(), p32 = svptrue_b32(); v_f16 a[NH][2];
+    _Pragma("GCC unroll 32") for (int h = 0; h < NH; h++) { a[h][0] = svdup_n_f16(0.0f); a[h][1] = svdup_n_f16(0.0f); }
+    for (int j = 0; j < n; j++) {
+        const v_f16 v0 = svld1_f16(p, V[j] + c), v1 = svld1_f16(p, V[j] + c + 32);
+        _Pragma("GCC unroll 32") for (int h = 0; h < NH; h++) { const v_f16 w = svdup_n_f16(P[h * ps + j]); a[h][0] = svmla_f16_x(p, a[h][0], v0, w); a[h][1] = svmla_f16_x(p, a[h][1], v1, w); }
+    }
+    _Pragma("GCC unroll 32") for (int h = 0; h < NH; h++) _Pragma("GCC unroll 32") for (int x = 0; x < 2; x++) {
+        float * o = O + h * os + c + 32 * x; svst1_f32(p32, o, svadd_f32_x(p32, svld1_f32(p32, o), even16(a[h][x]))); svst1_f32(p32, o + 16, svadd_f32_x(p32, svld1_f32(p32, o + 16), odd16(a[h][x])));
+    }
+}
+template <int G> static void unit(const ggml_tensor * dst, const fa_cfg & c, int64_t iq, int32_t * L) {
+    const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * mask = dst->src[3]; const int64_t DK = c.DK, DV = c.DV, Nkv = c.Nkv;
+    const svbool_t p = svptrue_b16(), p32 = svptrue_b32(); const uint16_t * mr = (const uint16_t *) ((const char *) mask->data + iq * mask->nb[1]);
+    int64_t nk = 0; bool vals = false;
+    for (int64_t j0 = 0; j0 < Nkv; j0 += 32) {
+        const svbool_t pj = svwhilelt_b16(j0, Nkv); const svuint16_t m = svld1_u16(pj, mr + j0); const svbool_t live = svcmpne_n_u16(pj, m, 0xFC00);
+        if (!svptest_any(pj, live)) continue;
+        vals = vals || svptest_any(live, svcmpne_n_u16(live, svlsl_n_u16_x(live, m, 1), 0));
+        const svbool_t lo = svunpklo_b(live), hi = svunpkhi_b(live);
+        svst1_s32(p32, L + nk, svcompact_s32(lo, svindex_s32((int32_t) j0, 1))); nk += (int64_t) svcntp_b32(p32, lo);
+        svst1_s32(p32, L + nk, svcompact_s32(hi, svindex_s32((int32_t) j0 + 16, 1))); nk += (int64_t) svcntp_b32(p32, hi);
+    }
+    alignas(256) float16_t Q[MAXG][512], S[MAXG][KC]; alignas(256) float O[MAXG][512 + 64]; constexpr int NH = G == 12 || G == 6 ? 6 : G == 3 ? 3 : 4, NK = 24 / NH;
+    for (int64_t kvh = 0; kvh < c.Hkv; kvh++) {
+        for (int h = 0; h < G; h++) { const float * qr = (const float *) ((const char *) q->data + iq * q->nb[1] + (kvh * G + h) * q->nb[2]);
+            for (int64_t d = 0; d < DK; d += 16) svst1h_u32(p32, (uint16_t *) (Q[h] + d), svreinterpret_u32_f16(svcvt_f16_f32_x(p32, svmul_n_f32_x(p32, svld1_f32(p32, qr + d), c.scale)))); }
+        memset(O, 0, sizeof(O)); float M[G], W[G]; for (int h = 0; h < G; h++) { M[h] = -INFINITY; W[h] = 0.0f; }
+        const char * kb = (const char *) k->data + kvh * k->nb[2], * vb = (const char *) v->data + kvh * v->nb[2];
+        for (int64_t t0 = 0; t0 < nk; t0 += KC) {
+            const int n = (int) std::min<int64_t>(KC, nk - t0); const float16_t * K[KC + 8], * V[KC];
+            for (int j = 0; j < n; j++) { K[j] = (const float16_t *) (kb + (size_t) L[t0 + j] * k->nb[1]); V[j] = (const float16_t *) (vb + (size_t) L[t0 + j] * v->nb[1]); }
+            for (int j = n; j < KC + 8; j++) K[j] = K[n - 1];
+            for (int64_t j = t0 + 3 * KC, e = std::min<int64_t>(nk, j + KC); j < e; j++) for (int64_t o = 0; o < std::max(DK, DV) * 2; o += 256) {   // (rows of 512 B, rarely more than four next to each other: no stream for the hardware)
+                if (o < DK * 2) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(kb + (size_t) L[j] * k->nb[1] + o)); if (o < DV * 2) __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(vb + (size_t) L[j] * v->nb[1] + o)); }
+            for (int j = 0; j < n; j += NK) {
+                if (j + NK < n) for (int i = 0; i < NK; i++) for (int64_t o = 0; o < DK * 2; o += 256) __builtin_prefetch((const char *) K[std::min(j + NK + i, n - 1)] + o, 0, 3);
+                alignas(64) float16_t T[MAXG][8]; for (int h = 0; h < G; h += NH) qk<NH, NK>(Q[h], 512, K + j, DK, T[h], 8);
+                for (int h = 0; h < G; h++) memcpy(S[h] + j, T[h], std::min(NK, KC - j) * sizeof(float16_t));
+            }
+            const svbool_t pn = svwhilelt_b16(0, n);
+            if (vals) for (int h = 0; h < G; h++) for (int j = 0; j < n; j++) { const uint16_t b = mr[L[t0 + j]]; float16_t f; memcpy(&f, &b, 2); S[h][j] += f; }
+            for (int h = 0; h < G; h++) {
+                const v_f16 sv = svld1_f16(p, S[h]); const float tm = (float) svmaxv_f16(pn, sv);
+                if (tm > M[h]) { const float f = M[h] == -INFINITY ? 0.0f : expf(M[h] - tm); M[h] = tm; W[h] *= f; if (t0) for (int64_t d = 0; d < DV; d += 16) svst1_f32(p32, O[h] + d, svmul_n_f32_x(p32, svld1_f32(p32, O[h] + d), f)); }
+                const v_f16 e = svsel_f16(pn, expneg16(svsub_n_f16_x(p, sv, (float16_t) M[h])), svdup_n_f16(0.0f)); svst1_f16(p, S[h], e); W[h] += svaddv_f32(p32, svadd_f32_x(p32, even16(e), odd16(e)));
+            }
+            for (int64_t cc = 0; cc < DV; cc += 64) { if constexpr (G == 12) pv<12>(S[0], KC, V, n, cc, O[0], 512 + 64); else pv<G>(S[0], KC, V, n, cc, O[0], 512 + 64); }
+        }
+        for (int h = 0; h < G; h++) {
+            float * o = (float *) ((char *) dst->data + (iq * c.H + kvh * G + h) * dst->nb[1]); const float f = W[h] == 0.0f ? 0.0f : 1.0f / W[h];
+            for (int64_t d = 0; d < DV; d += 32) { const v_f32 a = svmul_n_f32_x(p32, svld1_f32(p32, O[h] + d), f), b = svmul_n_f32_x(p32, svld1_f32(p32, O[h] + d + 16), f); svst1_f32(p32, o + d, svzip1_f32(a, b)); svst1_f32(p32, o + d + 16, svzip2_f32(a, b)); }
+        }
+    }
+}
+static void compute(const fa_cfg & c, const ggml_compute_params * params, ggml_tensor * dst) {
+    static std::atomic<int64_t> next{0}; const int ith = params->ith;
+    int32_t * L = (int32_t *) ((((uintptr_t) params->wdata + 255) & ~(uintptr_t) 255) + (size_t) ith * align256(sizeof(int32_t) * (c.Nkv + 64)));
+    if (ith == 0) next.store(0, std::memory_order_relaxed);
+    ggml_barrier(params->threadpool);
+    for (int64_t i = next.fetch_add(1, std::memory_order_relaxed); i < c.N; i = next.fetch_add(1, std::memory_order_relaxed)) {
+        const int64_t iq = c.N - 1 - i;
+        switch (c.G) { case 12: unit<12>(dst, c, iq, L); break; case 8: unit<8>(dst, c, iq, L); break; case 6: unit<6>(dst, c, iq, L); break; case 4: unit<4>(dst, c, iq, L); break; default: unit<3>(dst, c, iq, L); break; }
+    }
+}
+}  // namespace fa_sp
 static size_t fa_wsize_one(const struct ggml_tensor * dst, int n_threads);
 constexpr size_t FA_CNT = 16;   // int64 per thread: visible keys of each query, then those that query i shares with query i + 1
 extern "C" size_t ggml_fa_sve_wsize(const struct ggml_tensor * dst, int n_threads) {
@@ -919,6 +1016,7 @@ static size_t fa_wsize_one(const struct ggml_tensor * dst, int n_threads) {
     if (fa_enabled() && rba::ok(dst)) return rba::wsize(dst, n_threads);
     if (!fa_enabled() || !fa_get_cfg(dst, c)) return 0;
     if (c.N < 16) return 256 + std::max(dec_area(c, n_threads) + (size_t) n_threads * (thread_scratch(c) + kidx_size(c, n_threads)) + align256(part_size(c, n_threads)), fa_pg_shape(c, dst) ? fa_pg_size(c, n_threads) : 0);
+    if (fa_sp::ok(c, dst)) return fa_sp::wsize(c, n_threads);
     if (fa_psparse(c, dst)) return 256 + (size_t) n_threads * (thread_scratch(c) + align256(sizeof(int32_t) * c.Npad));
     return 256 + k_area(c) + align256(sizeof(float) * c.Hkv * c.Npad * c.VS) +
            (size_t) n_threads * thread_scratch(c) + align256(part_size(c, n_threads));
@@ -1724,6 +1822,7 @@ static void fa_compute_one(const struct ggml_compute_params * params, struct ggm
         return;
     }
 
+    if (fa_sp::ok(c, dst)) { fa_sp::compute(c, params, dst); return; }
     if (fa_psparse(c, dst)) {
         // ---- sparse prefill (GGML_FA_PSPARSE): unit = one block of QB queries, both KV heads, over the union of visible keys
         static std::atomic<int64_t> next{0};

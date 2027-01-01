@@ -51,12 +51,14 @@ static int run(int D, int H, int Hkv, int N, int Nkv, bool masked, int nth) {
     // FA_SPARSE=2: clustered instead (half of the kept quarter in the newest eighth of the keys), as top-k picks tend to be
     const int sparse = getenv("FA_SPARSE") ? atoi(getenv("FA_SPARSE")) : 0;
     auto drop = [&](int j) {
-        if (!sparse || j == Nkv - 1) return false;
+        if (!sparse || sparse == 3 || j == Nkv - 1) return false;
         if (sparse == 2) return !(j >= Nkv - Nkv / 8 || (((uint32_t) j * 2654435761u) >> 9) % 7 == 0);
         return (((uint32_t) j * 2654435761u) >> 9) % 4 != 0;
     };
     // FA_USERS=U: the queries belong to U users, each with its own part of the keys
-    static const int U = getenv("FA_USERS") ? atoi(getenv("FA_USERS")) : 0; auto other = [&](int i, int j) { const int u = std::min(U, N); return u > 1 && Nkv > 8 * N && (int64_t) j * u / Nkv != (int64_t) i * u / N; };
+    static const int U = getenv("FA_USERS") ? atoi(getenv("FA_USERS")) : 0; // FA_SPARSE=3: a top-k selection in blocks of 4 keys: about 2048 visible keys for each query, 60% of them the same for all queries, the rest its own
+    const double ps = 2048.0 / Nkv; auto sel = [&](int i, int j) { const uint32_t b = (uint32_t) j / 4, x = (b * 2654435761u) >> 8, y = ((b * 1000003u + (uint32_t) i * 7919u) * 2246822519u) >> 8; return x % 65536 < ps * 0.6 * 65536 || y % 65536 < ps * 0.4 * 65536; };
+    auto other = [&](int i, int j) { if (sparse == 3) return !sel(i, j) && j != Nkv - 1; const int u = std::min(U, N); return u > 1 && Nkv > 8 * N && (int64_t) j * u / Nkv != (int64_t) i * u / N; };
     if (masked) {
         mk.resize((size_t) Nkv * NP * S);
         for (int st = 0; st < S; st++) for (int i = 0; i < NP; i++) for (int j = 0; j < Nkv; j++)
@@ -273,6 +275,11 @@ int main(int argc, char ** argv) {
     if (getenv("FA_FEW")) {   // few query heads on a key head: Qwen3.8-Flash-Next (24 on 2) and its shares on 4 and 8 nodes (6 on 1, 3 on 1)
         for (int nth : getenv("FA_ONLY_SMALL") ? std::vector<int>{1, 3, 8} : std::vector<int>{1, 12, 48}) for (const char * sp : {"0", "1", "2"}) for (int N : {1, 2, 3, 5, 8}) { setenv("FA_SPARSE", sp, 1);
             bad += run(256, 6, 1, N, 40, true, nth); bad += run(256, 6, 1, N, 1100, true, nth); bad += run(256, 3, 1, N, 611, true, nth); bad += run(256, 24, 2, N, 700, true, nth); }
+        printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0;
+    }
+    if (getenv("FA_SP")) {   // prompts with few visible keys (namespace fa_sp): 12, 6, 3, 8, 4 query heads on a key head
+        const bool sm = getenv("FA_ONLY_SMALL") != nullptr; for (int nth : sm ? std::vector<int>{1, 4} : std::vector<int>{1, 12, 48}) for (const char * sp : {"3", "0", "2"}) { setenv("FA_SPARSE", sp, 1); const int N = sm ? 17 : 100;
+            bad += run(256, 24, 2, N, sm ? 1100 : 20000, true, nth); bad += run(256, 6, 1, N, sm ? 1300 : 9000, true, nth); bad += run(256, 3, 1, N, 1500, true, nth); bad += run(128, 16, 2, N, 1061, true, nth); bad += run(64, 8, 2, N, 1040, true, nth); }
         printf(bad ? "FAILED %d\n" : "ALL OK\n", bad); return bad != 0;
     }
     if (getenv("FA_PAGES")) {   // dense, behind long caches, units by page (GGML_FA_PG=256 set here)
