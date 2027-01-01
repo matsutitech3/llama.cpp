@@ -5933,6 +5933,7 @@ bool llama_pipe_collect(llama_context * ctx) {
 
 void llama_pipe_set_out(float * (*reserve)(int32_t n_tokens)) { g_pipe_reserve = reserve; }
 const float * llama_pipe_out_rows(void) { return g_pipe_rows; }
+void llama_pipe_next_tokens(const llama_token * tokens, int32_t n) { llama_next_tokens().assign(tokens, tokens + n); }
 
 void llama_pipe_draft_batch(bool draft) {
     llama_memory_recurrent::hist_draft() = draft;

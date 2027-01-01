@@ -161,6 +161,9 @@ public:
 // (fork) a copy of several MB by all compute threads instead of one (the rows that pipeline stages pass on: 21 MB per 512 tokens); plain memcpy when there is no thread pool yet
 void llama_par_copy(void * dst, const void * src, size_t n);
 
+// (fork) llama_pipe_next_tokens
+inline std::vector<llama_token> & llama_next_tokens() { static std::vector<llama_token> v; return v; }
+
 // similar to llm_graph_input_embd but with an additional hidden state input, fed from ubatch.embd_state
 class llm_graph_input_embd_h : public llm_graph_input_i {
 public:

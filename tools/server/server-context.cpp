@@ -5125,6 +5125,12 @@ private:
                         }
                     }
 
+                    if (pipe_async()) {   // the next piece: its rows of the per-layer embedding table are read while this one computes (21 ms of node 0's 236 per 512 tokens, p136)
+                        std::vector<llama_token> nx;
+                        for (int32_t i = slot.prompt.n_tokens(); i < slot.task->n_tokens() && (int32_t) nx.size() < slot.pipe_piece && input_tokens[i] != LLAMA_TOKEN_NULL; i++) { nx.push_back(input_tokens[i]); }
+                        llama_pipe_next_tokens(nx.data(), (int32_t) nx.size());
+                    }
+
                     // the number of tokens added to the batch for the current slot
                     const auto n_tokens_cur = batch.size() - n_tokens_prev;
 

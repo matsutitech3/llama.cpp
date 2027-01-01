@@ -2508,8 +2508,11 @@ void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
                 llama_prefetch_rows(ple, idx.data(), idx.size());
             }
             const llama_ubatch * nxt = ahead ? mctx->peek_next_ubatch() : nullptr;
-            const bool ahead_ok = nxt && nxt->token && ubatch->token && !ubatch->is_mixed() && !nxt->is_mixed() &&
-                ubatch->n_seqs == 1 && nxt->n_seqs == 1 && nxt->n_tokens > 0;
+            // a pipeline gets one ubatch per batch: what follows comes from the server
+            std::vector<llama_token> hint; if (!nxt && ahead && ubatch->token && !ubatch->is_mixed() && ubatch->n_seqs == 1 && n_tokens > 64) hint.swap(llama_next_tokens());
+            const llama_token * nxt_tok = nxt ? nxt->token : hint.data(); const int64_t nxt_n = nxt ? (int64_t) nxt->n_tokens : (int64_t) hint.size();
+            const bool ahead_ok = !hint.empty() || (nxt && nxt->token && ubatch->token && !ubatch->is_mixed() && !nxt->is_mixed() &&
+                ubatch->n_seqs == 1 && nxt->n_seqs == 1 && nxt->n_tokens > 0);
             // GGML_ROWS_AHEAD: every prefill ubatch moves the read-ahead batches on (an empty set when there is no next ubatch)
             if (!ahead_ok && n_tokens > 4) ggml_file_rows_ahead_set(ple->data, ggml_row_size(ple->type, ple->ne[0]), ple->nb[1], nullptr, 0);
             if (ahead_ok) {
@@ -2517,10 +2520,10 @@ void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
                 // a wrong guess just prefetches a page that is not needed
                 const int64_t tail = std::min<int64_t>(n_prev, n_tokens);
                 std::vector<llama_token> seq(ubatch->token + (n_tokens - tail), ubatch->token + n_tokens);
-                seq.insert(seq.end(), nxt->token, nxt->token + nxt->n_tokens);
-                std::vector<int32_t> nidx(n_heads * nxt->n_tokens);
+                seq.insert(seq.end(), nxt_tok, nxt_tok + nxt_n);
+                std::vector<int32_t> nidx(n_heads * nxt_n);
                 std::vector<int64_t> c(n_gram);
-                for (int64_t i = 0; i < nxt->n_tokens; ++i) {
+                for (int64_t i = 0; i < nxt_n; ++i) {
                     const int64_t pos = tail + i;
                     bool cut = false;
                     c[0] = seq[pos];
