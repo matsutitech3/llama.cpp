@@ -18,6 +18,7 @@ param(
   [int]$Slots = 0,
   [int]$Ub = 0,
   [int]$CacheRamMiB = -1,
+  [ValidateSet('auto', 'on', 'off')][string]$Stream = 'auto',   # experts on the SSD: auto = on below 22 GB of RAM (IQ2_S file)
   [switch]$SwitchShortcut,      # put a 'llama cores' shortcut for the core switch on the desktop
   [switch]$AdminShortcut,       # the same, started as administrator (can also move system services)
   [switch]$Force                # no longer needed: nothing is refused
@@ -43,7 +44,9 @@ if (-not (Test-Path "$env:SystemRoot\System32\OpenCL.dll")) { Write-Warning 'Ope
 $pm = $(if ($Mask) { $Mask } else { $hw.PrimeMask })
 $th = $(if ($Threads -gt 0) { $Threads } elseif ($hw.SameClass) { [math]::Max(1, $hw.Logical - 2) } else { $hw.PrimeCpus.Count })
 Write-Host "Decode : -t $th -C $pm --cpu-strict 1  (change with -Threads / -Mask)"
-$fit = Get-OryonFit $hw.RamGB (Get-OryonWeightsGB $Model)
+$fit = Get-OryonFit $(if ($Stream -eq 'on') { 16 } else { $hw.RamGB }) (Get-OryonWeightsGB $Model)
+$useStream = ($Stream -ne 'off') -and [bool]$fit.Stream
+if ($Stream -eq 'on' -and -not $useStream) { Write-Warning 'Streaming from the SSD works with the IQ2_S file only (oryon-tune-model.ps1 -Build IQ2_S -Original): left off.' }
 if ($Ctx -le 0) { $Ctx = $fit.Ctx }; if ($Slots -le 0) { $Slots = $fit.Slots }; if ($Ub -le 0) { $Ub = $fit.Ub }; if ($CacheRamMiB -lt 0) { $CacheRamMiB = $fit.CacheRamMiB }
 Write-Host "Memory : context $Ctx, $Slots chat(s) at once, batch $Ub, prompt cache $CacheRamMiB MiB"
 Write-Host "  - $($fit.Note)"
@@ -81,7 +84,7 @@ $cfg = [ordered]@{
   tier = $t.Tier; cpu = $hw.CpuName; part = $hw.Part; gpu = $hw.GpuName; ram_gb = $hw.RamGB
   prime_cpus = $hw.PrimeCpus; prime_mask = $hw.PrimeMask; other_cpus = $hw.OtherCpus; other_mask = $hw.OtherMask
   decode_mask = $pm; threads = $th
-  bin = (Join-Path $home_ 'bin'); model = $Model; drafter = $Drafter; port = $Port; ctx = $Ctx; slots = $Slots; ub = $Ub; need_free_gb = $fit.NeedFreeGB; cache_ram_mib = $CacheRamMiB
+  bin = (Join-Path $home_ 'bin'); model = $Model; drafter = $Drafter; port = $Port; ctx = $Ctx; slots = $Slots; ub = $Ub; need_free_gb = $fit.NeedFreeGB; cache_ram_mib = $CacheRamMiB; stream = $useStream
 }
 Save-OryonConfig $cfg
 Write-Host "Config written: $(Join-Path $home_ 'oryon.json')"

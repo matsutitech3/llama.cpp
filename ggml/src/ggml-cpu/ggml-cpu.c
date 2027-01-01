@@ -4,6 +4,7 @@
 #include "ggml-backend-impl.h"
 #include "ggml-backend.h"
 #include "traits.h"
+#include "ggml-stream.h"
 #include "ggml-cpu-impl.h"
 #include "ggml-impl.h"
 #include "quants.h"
@@ -2011,7 +2012,7 @@ static void ggml_compute_forward_mul_mat_id_scale(
 // barrier is needed. Work items are (token, expert slot, 16-row block), spread evenly over the threads: no per-expert
 // launch, which is what the general path pays for every expert it visits. GGML_MMID_FAST=0 disables it entirely,
 // GGML_MMID_FAST_MT=1 enables the 2..8 token case (off by default, slower than the general path).
-static bool ggml_mmid_decode_fast(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
+static bool ggml_mmid_decode_fast(const struct ggml_compute_params * params, struct ggml_tensor * dst, const char * const * ex_ptr) {
     // one variable: all threads of the first op get here together and must take the same path
     static atomic_int mode = -1; // bit 0: on, bit 1: also for 2..8 tokens (off by default: measured slower than the general path)
     int md = atomic_load_explicit(&mode, memory_order_relaxed);
@@ -2082,7 +2083,7 @@ static bool ggml_mmid_decode_fast(const struct ggml_compute_params * params, str
             done |= 1ull << row;
         }
 
-        const char * src0_cur = (const char *) src0->data + ex * src0->nb[2];
+        const char * src0_cur = ex_ptr ? ex_ptr[ex] : (const char *) src0->data + ex * src0->nb[2];
         float tmp[16];
         for (int64_t r = r0; r < r1; ++r) {
             vec_dot(ne00, &tmp[r - r0], 0, src0_cur + r * src0->nb[1], 0, buf + row * row_size, 0, 1);
@@ -2091,6 +2092,8 @@ static bool ggml_mmid_decode_fast(const struct ggml_compute_params * params, str
     }
     return true;
 }
+
+static void ggml_stream_barrier(void * tp) { ggml_barrier((struct ggml_threadpool *) tp); }
 
 static void ggml_compute_forward_mul_mat_id(
         const struct ggml_compute_params * params,
@@ -2126,7 +2129,10 @@ static void ggml_compute_forward_mul_mat_id(
     GGML_ASSERT(nb1 <= nb2);
     GGML_ASSERT(nb2 <= nb3);
 
-    if (ggml_mmid_decode_fast(params, dst)) {
+    // experts on the SSD: address of each expert that this op needs
+    const char * const * ex_ptr = ggml_stream_enabled() ? ggml_stream_acquire(src0, ids, ith, nth, ggml_stream_barrier, params->threadpool) : NULL;
+
+    if (ggml_mmid_decode_fast(params, dst, ex_ptr)) {
         return;
     }
 
@@ -2234,11 +2240,11 @@ static void ggml_compute_forward_mul_mat_id(
         }
 
         // tiled takes over if profitable for this expert (see tiled.h)
-        if (ggml_compute_forward_mul_mat_id_tiled(params, dst, cur_a, cne1, (const int32_t *) &MMID_MATRIX_ROW(cur_a, 0), tiled_scratch)) {
+        if (!ex_ptr && ggml_compute_forward_mul_mat_id_tiled(params, dst, cur_a, cne1, (const int32_t *) &MMID_MATRIX_ROW(cur_a, 0), tiled_scratch)) {
             continue;
         }
 
-        const char * src0_cur = (const char *) src0->data + cur_a * nb02;
+        const char * src0_cur = ex_ptr ? ex_ptr[cur_a] : (const char *) src0->data + cur_a * nb02;
         const void * wdata = (src1->type == vec_dot_type) ? src1->data : params->wdata;
         const size_t row_size = ggml_row_size(vec_dot_type, ne10);
 

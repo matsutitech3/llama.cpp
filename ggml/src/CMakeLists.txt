@@ -198,6 +198,8 @@ add_library(ggml-base
             ggml-opt.cpp
             ggml-threading.cpp
             ggml-threading.h
+            ggml-stream.cpp
+            ggml-stream.h
             ggml-quants.c
             ggml-quants.h
             gguf.cpp)

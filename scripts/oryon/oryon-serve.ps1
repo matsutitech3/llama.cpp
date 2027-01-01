@@ -35,6 +35,11 @@ if (-not $env:GGML_OPENCL_QSA_GATHER) { $env:GGML_OPENCL_QSA_GATHER = '1' }   # 
 $agnes = (Split-Path $mf -Leaf) -like 'Agnes-3.1-Flash*'
 $a = @('-m', $mf, '--alias', $(if ($agnes) { 'agnes' } else { 'qwen4' }), '-c', "$Ctx", '-np', "$Slots", '--kv-unified', '--jinja', '--port', "$Port",
        '-ngl', '0', '-t', "$($cfg.threads)", '-tb', "$($cfg.threads)", '-fa', 'on', '-ub', "$($cfg.ub)", '--lazy-mode', 'on', '--cache-ram', "$CacheRamMiB")
+Remove-Item Env:GGML_STREAM_EXPERTS -ErrorAction SilentlyContinue
+if ($cfg.stream) {   # 16 GB machines: the experts are read from the SSD
+  $env:GGML_STREAM_EXPERTS = '1'; $a += @('-b', '8192', '--no-warmup')
+  if ($Code) { Write-Warning 'Drafts need memory that the expert cache uses better on this machine: -Code is ignored.'; $Code = $false }
+}
 if ($cfg.decode_mask) { $a += @('-C', $cfg.decode_mask, '--cpu-strict', '1', '-Cb', $cfg.decode_mask, '--cpu-strict-batch', '1') }
 Remove-Item Env:LLAMA_MTP_VOCAB -ErrorAction SilentlyContinue
 if ($Code -and $agnes) { $a += @('--spec-type', 'draft-mtp', '--spec-draft-n-max', '2') }   # the draft layer is in the model file
@@ -45,7 +50,7 @@ elseif ($Code) {   # drafts pause by themselves when they do not pay; the drafte
 $a += @('--temp', '1.0', '--top-p', '0.95', '--top-k', '20', '--min-p', '0.01', '--presence-penalty', $(if ($agnes) { '1.0' } else { '1.5' }))
 $a += @('--chat-template-kwargs', $(if ($NoThink) { Get-JsonArg '{"reasoning_effort":"off","enable_thinking":false}' } else { Get-JsonArg ('{"reasoning_effort":"' + $Effort + '"}') }))
 $a += $Extra
-Write-Host ("$(Split-Path $mf -Leaf) | hybrid$(if ($Code) { ' + MTP drafts' }) | ctx {0} | {1} slots | decode {2} threads mask {3} | prompt cache {4} MiB | http://127.0.0.1:{5}" -f $Ctx, $Slots, $cfg.threads, $cfg.decode_mask, $CacheRamMiB, $Port)
+Write-Host ("$(Split-Path $mf -Leaf) | hybrid$(if ($Code) { ' + MTP drafts' })$(if ($cfg.stream) { ', experts on the SSD' }) | ctx {0} | {1} slots | decode {2} threads mask {3} | prompt cache {4} MiB | http://127.0.0.1:{5}" -f $Ctx, $Slots, $cfg.threads, $cfg.decode_mask, $CacheRamMiB, $Port)
 
 $argl = ($a | ForEach-Object { if ($_ -match '[\s"]') { '"' + ((($_ -replace '\\"', '"') -replace '"', '\"')) + '"' } else { $_ } }) -join ' '
 if ($DryRun) { Write-Host "DRY RUN (GGML_OPENCL_HYBRID=1): $exe $argl"; return }

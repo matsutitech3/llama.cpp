@@ -1100,11 +1100,14 @@ static bool ggml_cl_mm_id_q4_0_cpul(ggml_backend_t backend, const ggml_tensor * 
     }
 
     cl_mem w_mem; cl_ulong w_off;
-    if (!ggml_cl_hy_locate(src0, &w_mem, &w_off)) {
-        return false;
+    cl_ulong expert_stride = (cl_ulong) (ne01 / lay.nr) * (ne00 / lay.sb) * lay.blk;
+    const bool streamed = ggml_cl_stream_acquire(src0, &w_mem, &w_off, &expert_stride);
+    if (!streamed) {
+        if (!ggml_cl_hy_locate(src0, &w_mem, &w_off)) {
+            return false;
+        }
+        w_off += src0->view_offs;
     }
-    w_off += src0->view_offs;
-    const cl_ulong expert_stride = (cl_ulong) (ne01 / lay.nr) * (ne00 / lay.sb) * lay.blk;
 
     ggml_tensor_extra_cl * extra1 = (ggml_tensor_extra_cl *) src1->extra;
     ggml_tensor_extra_cl * extra2 = (ggml_tensor_extra_cl *) src2->extra;
@@ -1204,6 +1207,9 @@ static bool ggml_cl_mm_id_q4_0_cpul(ggml_backend_t backend, const ggml_tensor * 
     size_t dp_global[3] = { 64, (size_t) ((ne01 + 63) / 64), (size_t) max_post_router_tile };
     size_t dp_local[3]  = { 64, 1, 1 };
     backend_ctx->enqueue_ndrange_kernel(dk, 3, dp_global, dp_local, dst);
+    if (streamed) {
+        ggml_cl_stream_release(backend_ctx, src0, src2);
+    }
 
     clReleaseMemObject(sub_buf_src1_pre);
     clReleaseMemObject(buf_src2);

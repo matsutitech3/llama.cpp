@@ -1,5 +1,6 @@
 #include "cl-common.h"
 #include "ops.h"
+#include "../ggml-stream.h"
 
 #include <deque>
 #include <memory>
@@ -10,6 +11,8 @@
 #include <climits>
 #include <fstream>
 #include <mutex>
+#include <condition_variable>
+#include <thread>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -1704,11 +1707,12 @@ bool ggml_cl_hy_is_repacked_kq(const ggml_tensor * t, ggml_cl_hy_cpul_layout * l
     static const bool on = [] { const char * e = getenv("GGML_OPENCL_HYBRID_KQ"); return !(e && e[0] == '0'); }();
     static const bool i8mm    = ggml_cl_hy_cpu_feature("MATMUL_INT8");
     static const bool dotprod = ggml_cl_hy_cpu_feature("DOTPROD");
-    if (!on || !ggml_cl_hy_enabled() || !ggml_cl_hy_is_host_buffer(t->buffer)) {
+    const bool is_stream = t->buffer && ggml_stream_is_buft(t->buffer->buft);
+    if (!on || !ggml_cl_hy_enabled() || (!is_stream && !ggml_cl_hy_is_host_buffer(t->buffer))) {
         return false;
     }
     ggml_cl_hy_cpul_layout l;
-    const bool in_repack = strcmp(ggml_backend_buft_name(t->buffer->buft), "CPU_REPACK") == 0;
+    const bool in_repack = !is_stream && strcmp(ggml_backend_buft_name(t->buffer->buft), "CPU_REPACK") == 0;
     if (!in_repack && t->type != GGML_TYPE_IQ4_XS && t->type != GGML_TYPE_IQ3_S && t->type != GGML_TYPE_IQ3_XXS && t->type != GGML_TYPE_IQ2_S) {
         return false;
     }
@@ -1797,7 +1801,215 @@ static ggml_backend_buffer_type_i ggml_cl_hy_buft_interface = {
 };
 
 static bool ggml_cl_hy_buft_is_ours(ggml_backend_buffer_type_t buft) {
-    return buft && (buft->iface.get_name == ggml_cl_hy_buft_get_name || strcmp(ggml_backend_buft_name(buft), "CPU_REPACK") == 0);
+    return buft && (buft->iface.get_name == ggml_cl_hy_buft_get_name || ggml_stream_is_buft(buft) || strcmp(ggml_backend_buft_name(buft), "CPU_REPACK") == 0);
+}
+
+//------------------------------------------------------------------------------
+// Experts on the SSD (GGML_STREAM_EXPERTS=1, see ggml-stream.h). The GPU only runs large batches, which use nearly all
+// experts, and it visits the layers in order: a thread reads the next layers into a few slots while the GPU works.
+//------------------------------------------------------------------------------
+static ggml_backend_buffer_type_t ggml_backend_opencl_device_get_host_buffer_type(ggml_backend_dev_t dev);
+
+static ggml_backend_buffer_type_t ggml_cl_stream_buft();
+static void * ggml_cl_stream_alloc(size_t size);
+static void ggml_cl_stream_alloc_slots(size_t layer_size);
+
+struct ggml_cl_stream_slot {
+    ggml_backend_buffer_t buf = nullptr;
+    int      il    = -1;
+    int      state = 0;             // 0: free, 1: loading, 2: loaded, 3: being emptied
+    bool     used  = false;         // the GPU got work that reads it
+    cl_event done  = nullptr;       // end of that work
+    cl_event ids_read = nullptr;
+    size_t   ids_row = 1, ids_n = 1;
+    std::vector<int32_t> ids;       // routing of this batch: fills the cache of the CPU
+    uint64_t stamp = 0;
+};
+
+static struct ggml_cl_stream_state {
+    std::mutex mtx;
+    std::condition_variable cv;
+    std::vector<ggml_cl_stream_slot> slots;
+    std::deque<int> want;           // layers to load, the most urgent first
+    std::thread th;
+    bool     quit  = false;
+    bool     idle  = true;
+    bool     drain = false;
+    int      cur   = -1;            // layer that the host is enqueueing
+    uint64_t clock = 0;
+    int64_t  us_stall = 0, us_read = 0, us_gpu = 0, us_seed = 0, n_read = 0;
+
+    ggml_cl_stream_slot * find(int il) {
+        for (auto & s : slots) { if (s.il == il && (s.state == 1 || s.state == 2)) { return &s; } }
+        return nullptr;
+    }
+
+    // wait for the GPU, copy the busiest experts to the cache of the CPU
+    void finish(std::unique_lock<std::mutex> & lk, ggml_cl_stream_slot & s) {
+        cl_event done = s.done, ir = s.ids_read;
+        s.done = s.ids_read = nullptr;
+        s.state = 3;
+        const int il = s.il;
+        lk.unlock();
+        const int64_t t0 = ggml_time_us();
+        if (ir)   { clWaitForEvents(1, &ir);   clReleaseEvent(ir); }
+        if (done) { clWaitForEvents(1, &done); clReleaseEvent(done); }
+        const int64_t t1 = ggml_time_us();
+        if (!s.ids.empty()) {
+            std::vector<int> cnt(ggml_stream_n_expert(il), 0);
+            for (size_t i = 0; i < s.ids.size(); ++i) { if (i % s.ids_row < s.ids_n && s.ids[i] >= 0 && s.ids[i] < (int) cnt.size()) { cnt[s.ids[i]]++; } }
+            ggml_stream_seed(il, (const char *) ggml_backend_buffer_get_base(s.buf), cnt.data());
+            s.ids.clear();
+        }
+        us_gpu += t1 - t0; us_seed += ggml_time_us() - t1;
+        lk.lock();
+        s.state = 0; s.used = false; s.il = -1;
+    }
+
+    void run() {
+        std::unique_lock<std::mutex> lk(mtx);
+        for (;;) {
+            cv.wait(lk, [&] { return quit || !want.empty() || drain; });
+            if (quit) { return; }
+            if (drain) {
+                want.clear();
+                for (auto & s : slots) { if (s.state == 2 && s.used) { finish(lk, s); } }
+                drain = false;
+                cv.notify_all();
+                continue;
+            }
+            const int il = want.front();
+            if (find(il)) { want.pop_front(); continue; }
+            // a free slot, else the one that the GPU finishes first, else one loaded in vain
+            ggml_cl_stream_slot * v = nullptr;
+            for (auto & s : slots) { if (s.state == 0) { v = &s; break; } }
+            if (!v) {
+                for (auto & s : slots) { if (s.state == 2 && s.used && s.il != cur && (!v || s.stamp < v->stamp)) { v = &s; } }
+                if (v) { finish(lk, *v); continue; }
+                if (il == cur) {
+                    for (auto & s : slots) { if (s.state == 2 && !s.used) { v = &s; break; } }
+                }
+                if (!v) { cv.wait(lk); continue; }
+            }
+            want.pop_front();
+            v->il = il; v->state = 1; v->used = false; v->stamp = ++clock;
+            lk.unlock();
+            const int64_t t0 = ggml_time_us();
+            GGML_ASSERT(ggml_stream_read_layer(il, (char *) ggml_backend_buffer_get_base(v->buf)) && "reading the experts from the SSD failed");
+            lk.lock();
+            us_read += ggml_time_us() - t0; n_read++;
+            v->state = 2;
+            cv.notify_all();
+        }
+    }
+
+    void start(size_t n) {
+        const char * e = getenv("GGML_STREAM_SLOTS");
+        slots.resize(std::max(2, e ? atoi(e) : 3));
+        for (auto & s : slots) {
+            s.buf = ggml_backend_buft_alloc_buffer(ggml_cl_stream_buft(), n);
+            GGML_ASSERT(s.buf && "no memory for the layer slots");
+        }
+        GGML_LOG_INFO("stream: %zu layer slots of %zu MiB for the GPU\n", slots.size(), n >> 20);
+        th = std::thread([this] { run(); });
+        th.detach();
+    }
+
+    // queue il and the layers after it
+    void ask(int il) {
+        want.clear();
+        for (size_t i = 0; i < slots.size() && il >= 0; ++i, il = ggml_stream_next_layer(il)) { want.push_back(il); }
+        cv.notify_all();
+    }
+} * g_cl_stream = new ggml_cl_stream_state;   // never destroyed: its thread can outlive the statics
+
+static ggml_backend_buffer_type_t ggml_cl_stream_buft() {
+    return ggml_backend_opencl_device_get_host_buffer_type(ggml_backend_reg_dev_get(ggml_backend_opencl_reg(), 0));
+}
+
+static void * ggml_cl_stream_alloc(size_t size) {
+    static const bool on = [] { const char * e = getenv("GGML_STREAM_CACHE_SHARED"); return !(e && e[0] == '0'); }();
+    static const size_t limit = [] { const char * e = getenv("GGML_STREAM_SHARED_MIB"); return e ? (size_t) atoll(e) << 20 : SIZE_MAX; }();
+    static size_t sum = 0;
+    if (sum + size > limit) { return nullptr; }
+    sum += size;
+    ggml_backend_buffer_t b = on ? ggml_backend_buft_alloc_buffer(ggml_cl_stream_buft(), size) : nullptr;
+    // buffers that the GPU allocates later cannot go anywhere else: leave room for them (GGML_HYBRID_RESERVE_MB, default 1024)
+    static const size_t reserve = [] { const char * e = getenv("GGML_HYBRID_RESERVE_MB"); return (size_t) (e ? atoi(e) : 1024) << 20; }();
+    std::vector<ggml_backend_buffer_t> probe;
+    for (size_t got = 0; b && got < reserve; got += (size_t) 512 << 20) {
+        ggml_backend_buffer_t x = ggml_backend_buft_alloc_buffer(ggml_cl_stream_buft(), (size_t) 512 << 20);
+        if (!x) { ggml_backend_buffer_free(b); b = nullptr; break; }
+        probe.push_back(x);
+    }
+    for (ggml_backend_buffer_t x : probe) { ggml_backend_buffer_free(x); }
+    return b ? ggml_backend_buffer_get_base(b) : nullptr;   // kept until the process ends
+}
+
+static void ggml_cl_stream_alloc_slots(size_t layer_size) { g_cl_stream->start(layer_size); }
+
+bool ggml_cl_stream_acquire(const ggml_tensor * t, cl_mem * mem, cl_ulong * offset, cl_ulong * stride) {
+    ggml_stream_part p;
+    if (!ggml_stream_enabled() || !ggml_stream_locate(t, &p)) { return false; }
+    auto & g = *g_cl_stream;
+    std::unique_lock<std::mutex> lk(g.mtx);
+    if (g.cur != p.layer) {
+        g.cur = p.layer;
+        g.ask(p.layer);
+    }
+    const int64_t t0 = ggml_time_us();
+    ggml_cl_stream_slot * s = nullptr;
+    g.cv.wait(lk, [&] { s = g.find(p.layer); return s && s->state == 2; });
+    g.us_stall += ggml_time_us() - t0;
+    s->used = true;   // not evicted while it is the current layer
+    auto * ctx = (ggml_backend_opencl_host_buffer_context *) s->buf->context;
+    *mem    = ctx->mem;
+    *offset = (cl_ulong) p.offs;
+    *stride = (cl_ulong) p.stride;
+    return true;
+}
+
+// after the kernels of an op that reads a slot are in the queue
+void ggml_cl_stream_release(ggml_backend_opencl_context * bc, const ggml_tensor * t, const ggml_tensor * ids) {
+    ggml_stream_part p;
+    if (!ggml_stream_locate(t, &p)) { return; }
+    auto & g = *g_cl_stream;
+    std::unique_lock<std::mutex> lk(g.mtx);
+    ggml_cl_stream_slot * s = g.find(p.layer);
+    if (!s->ids_read) {
+        ggml_tensor_extra_cl * ex = (ggml_tensor_extra_cl *) ids->extra;
+        {   // the whole range: the rows can have a stride
+            s->ids.resize((ids->nb[1] * (ids->ne[1] - 1)) / sizeof(int32_t) + ids->ne[0]);
+            s->ids_row = ids->nb[1] / sizeof(int32_t); s->ids_n = ids->ne[0];
+            CL_CHECK(clEnqueueReadBuffer(bc->queue, ex->data_device, CL_FALSE, ex->offset + ids->view_offs, s->ids.size() * sizeof(int32_t), s->ids.data(), 0, NULL, &s->ids_read));
+        }
+    }
+    if (s->done) { clReleaseEvent(s->done); }
+    CL_CHECK(clEnqueueMarkerWithWaitList(bc->queue, 0, NULL, &s->done));
+    CL_CHECK(clFlush(bc->queue));
+}
+
+// a large batch starts (the first layers can be read right away) or ended (the CPU takes over)
+static void ggml_cl_stream_batch(bool active) {
+    if (!ggml_stream_enabled()) { return; }
+    auto & g = *g_cl_stream;
+    std::unique_lock<std::mutex> lk(g.mtx);
+    if (g.slots.empty()) { return; }
+    g.cur = -1;
+    if (active) {
+        g.idle = false;
+        g.ask(ggml_stream_next_layer(-1));
+    } else if (!g.idle) {
+        g.drain = true;
+        g.cv.notify_all();
+        g.cv.wait(lk, [&] { return !g.drain; });
+        g.idle = true;
+        if (getenv("GGML_STREAM_TRACE")) {
+            fprintf(stderr, "stream: prompt: %lld layers read in %.2f s, GPU waited %.2f s for the SSD, SSD waited %.2f s for the GPU, copies to the cache %.2f s\n",
+                    (long long) g.n_read, g.us_read / 1e6, g.us_stall / 1e6, g.us_gpu / 1e6, g.us_seed / 1e6);
+            g.n_read = g.us_read = g.us_stall = g.us_gpu = g.us_seed = 0;
+        }
+    }
 }
 
 // BF16 weights (the DSV4 indexer projections) stay BF16 in the shared buffers for the CPU. The OpenCL ops
@@ -1968,7 +2180,8 @@ static int ggml_cl_hy_supports_op_impl(ggml_backend_opencl_context * backend_ctx
     }
     bool involved = ggml_cl_hy_is_host_buffer(op->buffer);
     for (int i = 0; i < GGML_MAX_SRC && !involved; ++i) {
-        involved = op->src[i] && ggml_cl_hy_is_host_buffer(op->src[i]->buffer);
+        involved = op->src[i] && (ggml_cl_hy_is_host_buffer(op->src[i]->buffer) ||
+                                  (op->src[i]->buffer && ggml_stream_is_buft(op->src[i]->buffer->buft)));
     }
     if (!involved) {
         // An intermediate that feeds an in-place CPU op (SET_ROWS into the top-k mask) must live in a host-visible
@@ -3354,6 +3567,7 @@ static ggml_backend_buffer_type_t ggml_backend_opencl_device_get_host_buffer_typ
     if (!ggml_cl_hy_enabled()) {
         return nullptr;
     }
+    ggml_stream_set_alloc(ggml_cl_stream_alloc, ggml_cl_stream_alloc_slots);
     auto * dev_ctx = static_cast<ggml_backend_opencl_device_context *>(dev->context);
     dev_ctx->host_buffer_type = ggml_backend_buffer_type{
         /* .iface   = */ ggml_cl_hy_buft_interface,
@@ -3469,6 +3683,7 @@ static void ggml_backend_opencl_hybrid_prefault(void) {
 
 static void ggml_backend_opencl_hybrid_set_active(bool active) {
     g_cl_hy_active.store(active ? 1 : 0, std::memory_order_relaxed);
+    ggml_cl_stream_batch(active);
 }
 
 static void * ggml_backend_opencl_reg_get_proc_address(ggml_backend_reg_t reg, const char * name) {

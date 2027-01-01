@@ -1,3 +1,5 @@
+#include "../../ggml/src/ggml-stream.h"
+#include <thread>
 #include "models.h"
 #include "llama-impl.h"
 #include "llama-mmap.h"
@@ -1672,10 +1674,14 @@ public:
 
     bool can_reuse(const llm_graph_params & params) override {
         mctx = params.mctx ? static_cast<const llama_memory_hybrid_idx_context *>(params.mctx)->get_attn() : nullptr;
-        return rows->ne[0] == (int64_t) model.hparams.ple_n_heads * params.ubatch.n_tokens;
+        return (rows ? rows->ne[0] : emb->ne[1]) == (int64_t) model.hparams.ple_n_heads * params.ubatch.n_tokens;
     }
 
     ggml_tensor * rows = nullptr;   // I32 [ple_n_heads * n_tokens]
+    ggml_tensor * emb  = nullptr;   // or the rows themselves, F32 [ple_head_dim, ple_n_heads * n_tokens], read from the SSD here
+
+    std::vector<char>  q_rows;
+    std::vector<float> f_rows;
 
     const llama_model & model;
 
@@ -1685,6 +1691,62 @@ public:
     // scratch, reused across set_input() calls
     std::vector<llama_token> prev;
 };
+
+// table rows of each token; prev: n_prev predecessors per token, oldest first
+template <typename F>
+static void qwen4exp_ple_rows(const llama_hparams & hparams, int64_t n_tokens, F tok_of, const llama_token * prev, int32_t * idx) {
+    const int64_t n_gram   = hparams.ple_ngram_size;
+    const int64_t n_heads  = hparams.ple_n_heads;
+    const int64_t per_gram = hparams.ple_heads_per_ngram;
+    const int64_t eos      = hparams.ple_eos_token_id;
+    const int64_t n_prev   = n_gram - 1;
+
+    for (int64_t i = 0; i < n_tokens; ++i) {
+        // an EOS in the window resets everything at or before it
+        // a missing predecessor (before the sequence start, or no cached cell) reads as EOS
+        // the EOS of the token itself does not cut its own context, as in the reference
+        std::vector<int64_t> ctx(n_gram);
+        ctx[0] = tok_of(i);
+        bool cut = false;
+        for (int64_t s = 1; s < n_gram; ++s) {
+            // predecessor s positions back; prev[] is oldest-first, missing entries are LLAMA_TOKEN_NULL
+            const llama_token t = cut ? LLAMA_TOKEN_NULL : prev[i*n_prev + (n_prev - s)];
+            cut = cut || t < 0 || t == eos;
+            ctx[s] = cut ? eos : t;
+        }
+
+        for (int64_t n = 2; n <= n_gram; ++n) {
+            uint64_t mixed = (uint64_t) ctx[0] * hparams.ple_layer_multipliers[0];
+            for (int64_t j = 1; j < n; ++j) {
+                mixed ^= (uint64_t) ctx[j] * hparams.ple_layer_multipliers[j];
+            }
+            const int64_t base = (n - 2) * per_gram;
+            for (int64_t g = 0; g < per_gram; ++g) {
+                const int64_t h_i = base + g;
+                idx[i * n_heads + h_i] =
+                    (int32_t) (mixed % hparams.ple_head_vocab_sizes[h_i] + hparams.ple_head_offsets[h_i]);
+            }
+        }
+    }
+}
+
+// a prompt longer than one ubatch: read the rows of the later ubatches while the GPU works on the first
+void llama_qwen4exp_ple_hint(const llama_model & model, const llama_token * tokens, int32_t n, int32_t n_skip) {
+    if (!model.per_layer_tok_embd || n <= n_skip) { return; }
+    ggml_stream_rows * rows = ggml_stream_rows_find(model.per_layer_tok_embd);
+    if (!rows) { return; }
+    std::thread([&model, rows, tok = std::vector<llama_token>(tokens, tokens + n), n_skip] {
+        const int64_t n_prev = model.hparams.ple_ngram_size - 1;
+        for (int64_t i0 = n_skip; i0 < (int64_t) tok.size(); i0 += 128) {
+            const int64_t k = std::min<int64_t>(128, (int64_t) tok.size() - i0);
+            std::vector<llama_token> prev(k * n_prev);
+            for (int64_t i = 0; i < k; ++i) { for (int64_t j = 0; j < n_prev; ++j) { const int64_t p = i0 + i - n_prev + j; prev[i*n_prev + j] = p >= 0 ? tok[p] : LLAMA_TOKEN_NULL; } }
+            std::vector<int32_t> idx(k * model.hparams.ple_n_heads);
+            qwen4exp_ple_rows(model.hparams, k, [&](int64_t i) { return tok[i0 + i]; }, prev.data(), idx.data());
+            ggml_stream_rows_read(rows, idx.data(), idx.size(), nullptr);
+        }
+    }).detach();
+}
 
 void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
     const auto & hparams = model.hparams;
@@ -1731,32 +1793,22 @@ void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
         }
     }
 
-    for (int64_t i = 0; i < n_tokens; ++i) {
-        // an EOS in the window resets everything at or before it
-        // a missing predecessor (before the sequence start, or no cached cell) reads as EOS
-        // the EOS of the token itself does not cut its own context, as in the reference
-        std::vector<int64_t> ctx(n_gram);
-        ctx[0] = tok_of(i);
-        bool cut = false;
-        for (int64_t s = 1; s < n_gram; ++s) {
-            // predecessor s positions back; prev[] is oldest-first, missing entries are LLAMA_TOKEN_NULL
-            const llama_token t = cut ? LLAMA_TOKEN_NULL : prev[i*n_prev + (n_prev - s)];
-            cut = cut || t < 0 || t == eos;
-            ctx[s] = cut ? eos : t;
-        }
+    qwen4exp_ple_rows(hparams, n_tokens, tok_of, prev.data(), idx.data());
 
-        for (int64_t n = 2; n <= n_gram; ++n) {
-            uint64_t mixed = (uint64_t) ctx[0] * hparams.ple_layer_multipliers[0];
-            for (int64_t j = 1; j < n; ++j) {
-                mixed ^= (uint64_t) ctx[j] * hparams.ple_layer_multipliers[j];
-            }
-            const int64_t base = (n - 2) * per_gram;
-            for (int64_t g = 0; g < per_gram; ++g) {
-                const int64_t h_i = base + g;
-                idx[i * n_heads + h_i] =
-                    (int32_t) (mixed % hparams.ple_head_vocab_sizes[h_i] + hparams.ple_head_offsets[h_i]);
-            }
+    if (emb) {
+        static const bool trace = getenv("GGML_STREAM_TRACE") != nullptr;
+        const ggml_tensor * ple = model.per_layer_tok_embd;
+        const int64_t t0 = ggml_time_us();
+        q_rows.resize(idx.size() * ple->nb[1]);
+        f_rows.resize(idx.size() * ple->ne[0]);
+        if (!ggml_stream_rows_read(ggml_stream_rows_find(ple), idx.data(), idx.size(), q_rows.data())) {
+            throw std::runtime_error("reading the n-gram embeddings failed");
         }
+        const int64_t t1 = ggml_time_us();
+        ggml_get_type_traits(ple->type)->to_float(q_rows.data(), f_rows.data(), (int64_t) f_rows.size());
+        ggml_backend_tensor_set(emb, f_rows.data(), 0, f_rows.size() * sizeof(float));
+        if (trace && n_tokens > 32) { fprintf(stderr, "stream: n-gram rows for %d tokens: read %.2f s, unpack %.3f s\n", (int) n_tokens, (t1 - t0) / 1e6, (ggml_time_us() - t1) / 1e6); }
+        return;
     }
 
     {
@@ -1827,13 +1879,21 @@ ggml_tensor * llama_model_qwen4exp::graph::build_inp_ple(
     // the attention cells see every ubatch regardless of the layer types
     auto ple_inp = std::make_unique<llm_graph_input_qwen4exp_ple>(model, mctx_hyb ? mctx_hyb->get_attn() : nullptr);
 
-    ple_inp->rows = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_heads * n_tokens);
-    ggml_set_input(ple_inp->rows);
-    ggml_tensor * rows = ple_inp->rows;
-    res->add_input(std::move(ple_inp));
+    ggml_tensor * emb;
+    if (ggml_stream_rows_find(model.per_layer_tok_embd)) {
+        emb = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, hparams.ple_head_dim, n_heads * n_tokens);
+        ggml_set_input(emb);
+        ple_inp->emb = emb;
+        res->add_input(std::move(ple_inp));
+    } else {
+        ple_inp->rows = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_heads * n_tokens);
+        ggml_set_input(ple_inp->rows);
+        ggml_tensor * rows = ple_inp->rows;
+        res->add_input(std::move(ple_inp));
 
-    // gather then flatten the heads: get_rows lays the head dimension out slowest, as the reference does
-    ggml_tensor * emb = ggml_get_rows(ctx0, model.per_layer_tok_embd, rows);
+        // gather then flatten the heads: get_rows lays the head dimension out slowest, as the reference does
+        emb = ggml_get_rows(ctx0, model.per_layer_tok_embd, rows);
+    }
     if (model.per_layer_tok_embd_s) {
         emb = ggml_scale(ctx0, emb, model.per_layer_tok_embd_scale);
     }

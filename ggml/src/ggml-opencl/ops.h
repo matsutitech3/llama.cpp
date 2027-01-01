@@ -1063,6 +1063,9 @@ void ggml_cl_repeat(ggml_backend_t backend, const ggml_tensor * src0, const ggml
 void ggml_cl_concat(ggml_backend_t backend, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst);
 // single-copy hybrid helpers (defined in ggml-opencl.cpp)
 bool ggml_cl_hy_locate(const ggml_tensor * t, cl_mem * mem, cl_ulong * offset);
+// experts on the SSD: wait until the layer of t is in a GPU slot / the kernels that read it are queued
+bool ggml_cl_stream_acquire(const ggml_tensor * t, cl_mem * mem, cl_ulong * offset, cl_ulong * stride);
+void ggml_cl_stream_release(ggml_backend_opencl_context * bc, const ggml_tensor * t, const ggml_tensor * ids);
 bool ggml_cl_hy_is_repacked_q4_0(const ggml_tensor * t);
 // Other repacked types the hybrid GPU prefill reads in place (q8_0, q4_K, q5_K, q6_K, iq4_nl; plain iq4_xs, iq3_s, iq3_xxs, iq2_s), with their layout:
 // rows per interleaved group, K per block and bytes per block. False if t is not such a tensor.

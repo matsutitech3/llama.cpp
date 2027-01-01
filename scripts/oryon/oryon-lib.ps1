@@ -85,6 +85,8 @@ function Get-OryonTier($hw) {
 function Get-OryonFit([double]$ramGB, [double]$weightsGB = 0) {
   if ($weightsGB -gt 0 -and $weightsGB -lt 20 -and $ramGB -lt 44) {
     if ($ramGB -ge 28)            { $c = 65536; $s = 4; $u = 1024; $r = 512; $n = 'Low-bit model: 64K of context shared by 4 chats. -Ctx 131072 also fits with files up to 16.5 GB.' }
+    elseif ($ramGB -lt 22 -and $weightsGB -le 15) {   # the experts stay on the SSD, the most used ones are kept in RAM
+      return [pscustomobject]@{ Ctx = 32768; Slots = 1; Ub = 2048; CacheRamMiB = 0; NeedFreeGB = 9; Stream = $true; Note = 'Experimental: most of the model stays on the SSD (11.5 GB extra file, written at the first start). 32K context, one chat. Close other programs: the more RAM is free, the faster it writes.' } }
     elseif ($ramGB -lt 22)        { $c = 8192;  $s = 1; $u = 512;  $r = 0;   $n = "This model needs more memory than a $ramGB GB machine has free: Windows will swap." }
     elseif ($weightsGB -le 15)    { $c = 32768; $s = 2; $u = 512;  $r = 0;   $n = 'Low-bit model: 32K of context shared by 2 chats. Close other large programs first.' }
     elseif ($weightsGB -le 16.5)  { $c = 16384; $s = 1; $u = 512;  $r = 0;   $n = 'Tight: 16K of context and one chat. Close everything else first, or use the IQ2_S file.' }

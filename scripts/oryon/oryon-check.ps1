@@ -14,6 +14,7 @@ if (@(Get-Process llama-server -ErrorAction SilentlyContinue).Count -gt 0) { Wri
 $th = $(if ($Threads -gt 0) { $Threads } else { $cfg.threads }); $pm = $(if ($Mask) { $Mask } else { $cfg.decode_mask })
 $env:GGML_OPENCL_HYBRID = '1'
 $bargs = @('-m', $mf, '-ngl', '0', '-fa', '1', '-lzm', 'on', '-t', "$th", '--repack', '1', '-b', '2048', '-ub', "$(if ($cfg.ub) { $cfg.ub } else { 1024 })", '-p', '2048', '-n', '128', '-r', "$Reps", '-o', 'jsonl')
+if ($cfg.stream) { $env:GGML_STREAM_EXPERTS = '1'; $bargs += '--no-warmup'; Write-Host 'Experts on the SSD: this test uses random tokens, which need far more SSD reads than real text. Real answers are faster.' }
 if ($pm) { $bargs += @('-C', $pm, '--cpu-strict', '1') }
 Write-Host "llama-bench: -t $th -C $pm, pp2048 + tg128, $Reps repeats ..."
 $out = @(& (Join-Path $cfg.bin 'llama-bench.exe') @bargs 2>&1)
@@ -25,5 +26,5 @@ Write-Host ''; $log | ForEach-Object { Write-Host "  $_" }
 if ($null -eq $pp -or $null -eq $tg) { Write-Host 'No result. Last lines of output:'; $out | Select-Object -Last 8 | ForEach-Object { Write-Host "  $_" }; exit 1 }
 Write-Host ('RESULT pp2048 = {0:N1} tok/s   tg128 = {1:N1} tok/s   (tier {2}, {3})' -f $pp, $tg, $cfg.tier, $cfg.part)
 if (-not ($log -match 'Adreno|OpenCL')) { Write-Warning 'No OpenCL/Adreno device line in the output: prefill probably ran on the CPU only. Check the GPU driver.' }
-if ($pp -lt 150) { Write-Warning 'Prefill is far below the tested 305-320 tok/s: the GPU path is probably not active (driver, GGML_OPENCL_HYBRID) or the laptop is on battery / Best power efficiency.' }
-if ($tg -lt 30) { Write-Warning 'Decode is far below the tested 42-47 tok/s: check AC power, power mode (Settings > System > Power > Best performance), free RAM, and the thread/mask settings.' }
+if ($pp -lt 150 -and -not $cfg.stream) { Write-Warning 'Prefill is far below the tested 305-320 tok/s: the GPU path is probably not active (driver, GGML_OPENCL_HYBRID) or the laptop is on battery / Best power efficiency.' }
+if ($tg -lt 30 -and -not $cfg.stream) { Write-Warning 'Decode is far below the tested 42-47 tok/s: check AC power, power mode (Settings > System > Power > Best performance), free RAM, and the thread/mask settings.' }

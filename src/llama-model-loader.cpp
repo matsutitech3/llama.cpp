@@ -1,5 +1,6 @@
 #include "llama-model-loader.h"
 
+#include "../ggml/src/ggml-stream.h"
 #include "ggml-alloc.h"
 #include "ggml.h"
 #include "gguf.h"
@@ -1221,7 +1222,8 @@ struct ggml_tensor * llama_model_loader::create_tensor(
         const llama_hparams & hparams, const buft_list_t * buft_list_cpu, const buft_list_t * buft_list_input, const buft_list_t * buft_list_output,
         const buft_list_t * buft_list_layer, const LLM_TN_IMPL & tn, const std::initializer_list<int64_t> & ne, int flags) {
     // set below, before buft_for_tensor() runs
-    bool is_lazy = false;
+    bool is_lazy   = false;
+    bool is_stream = false;
 
     auto ctx_for_buft = [&](ggml_backend_buffer_type_t buft) -> ggml_context * {
         const ctx_key key { buft, is_lazy };
@@ -1366,6 +1368,13 @@ struct ggml_tensor * llama_model_loader::create_tensor(
             }
         }
 
+        if (is_stream) {
+            if (is_matmul_weight) {
+                matmul_weight_bufts[tn.str()] = ggml_stream_buffer_type();
+            }
+            return ggml_stream_buffer_type();
+        }
+
         if (is_lazy) {
             if (is_matmul_weight) {
                 matmul_weight_bufts[tn.str()] = lazy_read::buft();
@@ -1503,6 +1512,9 @@ struct ggml_tensor * llama_model_loader::create_tensor(
     if (cur == NULL) {
         return NULL;
     }
+
+    // GGML_STREAM_EXPERTS=1: leave the MoE experts on the SSD, see ggml-stream.h
+    is_stream = ggml_stream_enabled() && tn.str().find("_exps.weight") != std::string::npos && ggml_stream_type_ok(cur->type);
 
     if (flags & TENSOR_READ_LAZY) {
         // the decision must not depend on the load mode, or the memory-fit pass (no_alloc, no mmap)
@@ -1885,6 +1897,16 @@ bool llama_model_loader::load_all_data(
         }
 
         size_t n_size = ggml_nbytes(cur);
+
+        if (cur->buffer && ggml_stream_is_buft(ggml_backend_buffer_get_type(cur->buffer))) {
+            ggml_stream_register(cur, files.at(weight->idx)->path(), weight->offs);
+            size_done += n_size;
+            continue;
+        }
+
+        if (ggml_stream_rows_enabled() && strcmp(ggml_get_name(cur), "per_layer_token_embd.weight") == 0) {
+            ggml_stream_rows_register(cur, files.at(weight->idx)->path(), weight->offs);
+        }
 
         const bool from_mapping = use_mmap || lazy.has(cur);
 

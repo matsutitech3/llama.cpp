@@ -162,6 +162,7 @@ static const llm_fused_op_probe llm_fused_op_top_k_mask_probe = {
     /*.n_tokens_per_seq =*/ 1,
 };
 
+void llama_qwen4exp_ple_hint(const llama_model & model, const llama_token * tokens, int32_t n, int32_t n_skip);   // qwen4exp.cpp
 static void llama_hybrid_prefault();
 
 static const llm_fused_op_probe llm_fused_op_conv_2d_dw_probe = {
@@ -916,7 +917,8 @@ static void llama_hybrid_set_active(uint32_t n_tokens) {
     }();
     static const uint32_t min_tokens = []() {
         const char * e = getenv("LLAMA_HYBRID_MIN_TOKENS");
-        return e ? (uint32_t) atoi(e) : 32u;
+        const char * s = getenv("GGML_STREAM_EXPERTS");   // experts on the SSD: the GPU needs whole layers, which only pays for longer prompts
+        return e ? (uint32_t) atoi(e) : s && s[0] == '1' ? 256u : 32u;
     }();
     if (fn) {
         fn(n_tokens >= min_tokens);
@@ -2637,6 +2639,12 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
     if (!cparams.embeddings_input_dev && batch_inp.has_device_embd()) {
         cparams.embeddings_input_dev = true;
         sched_need_reserve = true;
+    }
+
+    if (model.arch == LLM_ARCH_QWEN4EXP && batch_inp.tokens.size() > cparams.n_ubatch) {
+        std::vector<llama_token> tok(batch_inp.tokens.size());
+        for (size_t i = 0; i < tok.size(); ++i) { tok[i] = batch_inp.tokens[i].id; }
+        llama_qwen4exp_ple_hint(model, tok.data(), (int32_t) tok.size(), cparams.n_ubatch);
     }
 
     if (!balloc->init(batch_inp, vocab, output_all)) {
