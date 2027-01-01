@@ -1,0 +1,84 @@
+== node fx18.cloud.r-ccs.riken.jp part qoG commit 27e8d43e2 test part qoG
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 334G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-19_14:33:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2027-01-01_02:34:02 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d9f0089e9-7b9aacde0-6b3649f5-21210000-2aeaa0000.bin
+    2027-01-01_00:38:33 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+    2027-01-01_14:59:59 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-e720b-7aabc1540-6b3740d5-19ca0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1130673 s ago)
+== stage: untimed load took 51 s
+== 4 users
+16:38:49 flashnext-tp4 on 4 node(s): fx18,fx19,fx20,fx21
+== no server on fx18
+srun: error: fx18: task 0: Exited with exit code 1
+srun: error: fx21: task 3: Terminated
+srun: error: fx20: task 2: Terminated
+srun: error: fx19: task 1: Terminated
+3: 2.03.404.549 I cmn          init: llama threadpool init, n_threads = 48
+0: ggml-xgroup: node 1 does not answer
+srun: error: fx18: task 0: Exited with exit code 1
+srun: Terminating StepId=570575.2
+srun: error: fx21: task 3: Terminated
+srun: error: fx20: task 2: Terminated
+srun: error: fx19: task 1: Terminated
+srun: Force Terminated StepId=570575.2
+0: build_ffn_half: layer 0: FFN half as one SDOT node
+0: build_mixer_half: layer 0: mixer half as one SDOT node
+== 8 users
+16:42:18 flashnext-tp4 on 4 node(s): fx18,fx19,fx20,fx21
+16:44:11 ready after 114 s, GB left 2.5 2.6 2.7 6.6
+   code    1 at once: 62.3 tok/s each (16.1 ms a token), slowest 62.3, longest pause 0.05 s
+   code    2 at once: 37.5 tok/s each (26.7 ms a token), slowest 37.2, longest pause 0.13 s
+   code    4 at once: 22.5 tok/s each (44.5 ms a token), slowest 20.9, longest pause 1.32 s
+   code    8 at once: 11.2 tok/s each (89.4 ms a token), slowest 11.2, longest pause 3.23 s
+   WIN flashnext-tp4          code  depth    512:    512 tokens read at  267.6 tok/s, first token after     1.9 s | decode  61.04 tok/s
+   WIN flashnext-tp4          prose depth    769:     58 tokens read at  167.2 tok/s, first token after     0.3 s | decode  60.23 tok/s
+   errors in the server's log: 1
+2027-01-01 16:45:23 stopped
+0: build_ffn_half: layer 0: FFN half as one SDOT node
+0: build_mixer_half: layer 0: mixer half as one SDOT node
+0: slurmstepd: error: *** STEP 570575.5 ON fx18 CANCELLED AT 2027-01-01T16:45:21 ***
+0: === GGML_OP_PROF (thread 0): compute 53980.9 ms, barrier-wait 3043.4 ms ===
+0: === per decode graph: wall in ggml_graph_compute 39698 us, host gap between graphs 4355 us (1528 graphs) ===
+0: === per decode graph wall: min 14439  p50 25383  p90 76216  max 3219641 us ===
+0: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+0: CUSTOM[f32,pp]                                                                   37994.8     793.5  139336     278.4   0.00     463
+0: GET_ROWS[f32 ne=7680x7x1x1,pp]                                                    6055.9     341.7   88509      72.3   2.52     131
+0: MAP_CUSTOM1[f32,pp]                                                               2236.1      15.1   11925     188.8   0.00       1
+0: FLASH_ATTN_EXT[D=256 H=6 Hkv=1 Nq=4 Nkv=33024 k=f16,pp]                           1190.9       5.1    2652     451.0   1.80      75
+0: FLASH_ATTN_EXT[D=256 H=6 Hkv=1 Nq=4 Nkv=33280 k=f16,pp]                            702.8       1.4     936     752.3   1.09      45
+0: MUL_MAT[bf16 K=2560 M=248320 T=1,tg]                                               501.6       0.2     618     812.0   1.57    1566
+0: FLASH_ATTN_EXT[D=256 H=6 Hkv=1 Nq=2 Nkv=8448 k=f16,pp]                             446.7       4.5    2676     168.6   0.62      51
+0: MUL_MAT[bf16 K=2560 M=248320 T=4,pp]                                               369.1       0.1     298    1239.1   4.10    1026
+0: MUL_MAT[bf16 K=2560 M=248320 T=2,pp]                                               300.7       0.1     298    1009.5   2.52    1259
+0: GET_ROWS[f8_e4m3 ne=160x64x1x1,pp]                                                  59.1     208.7     302     886.8   0.00       0
+0: SET_ROWS[f32,pp]                                                                   191.8      58.8   73344       3.4   0.00   19641
+0: GET_ROWS[f8_e4m3 ne=160x16x1x1,pp]                                                 137.5      78.4     612     352.8   0.00       0
+0: ROPE[f32,tg]                                                                       170.4      33.5   36672       5.6   0.00       1
+0: CUSTOM[f32,tg]                                                                     183.0      18.8    7344      27.5   0.00     483
+0: FLASH_ATTN_EXT[D=256 H=6 Hkv=1 Nq=2 Nkv=8704 k=f16,pp]                             198.4       1.3     912     219.0   0.49      41
+0: GET_ROWS[f8_e4m3 ne=160x32x1x1,pp]                                                  46.6     144.4     302     632.3   0.00       0
+0: LIGHTNING_INDEXER[f32,pp]                                                           49.0     139.3   10992      17.1   0.00    1941
+0: TOP_K[f32,pp]                                                                      176.5      11.4   10992      17.1   0.00       1
+0: ROPE[f32,pp]                                                                       141.3      33.2   36672       4.8   0.00       7
+0: SCALE[f32,pp]                                                                       32.4     131.9   16828       9.8   0.00       3
+0: TOP_K_MASK[f16,pp]                                                                 100.4      62.9   10992      14.9   0.00      35
+0: LIGHTNING_INDEXER[f32,tg]                                                           10.0     146.4    7344      21.3   0.00    1576
+0: MAP_CUSTOM1[f32,tg]                                                                146.0       8.9    7344      21.1   0.00       1
+0: TOP_K[f32,tg]                                                                      127.4       6.0    7344      18.2   0.00       0
+0: MUL_MAT[bf16 K=2560 M=3072 T=1,tg]                                                 109.8      14.8    7344      17.0   0.93     927
+0: MUL_MAT[bf16 K=2560 M=3072 T=4,pp]                                                 101.9      19.9    3624      33.6   1.87     468
+0: MUL_MAT[bf16 K=2560 M=256 T=1,tg]                                                   33.1      79.4   14688       7.7   0.17     171
+0: MUL_MAT[bf16 K=1536 M=2560 T=4,pp]                                                 104.2       3.7    3732      28.9   1.09     272
+0: MUL_MAT[bf16 K=1536 M=2560 T=1,tg]                                                  86.2      16.7    7344      14.0   0.56     561
+0: MUL_MAT_ID[nvfp4 K=2560 M=128 E=512 used=10 tok=192,pp]                             94.7       0.2      96     987.9   1.27      96
+0: MUL_MAT[bf16 K=2560 M=128 T=1,tg]                                                   43.1      45.7    7344      12.1   0.05      54
+0: MUL_MAT[bf16 K=2560 M=3072 T=2,pp]                                                  69.6       8.9    3624      21.7   1.45     726
+0: MUL_MAT[bf16 K=1536 M=2560 T=2,pp]                                                  67.6       4.2    3660      19.6   0.80     401
+0: FLASH_ATTN_EXT[D=256 H=6 Hkv=1 Nq=1 Nkv=256 k=f16,pp]                               67.4       2.4    2628      26.6   0.06      10
+0: FILL[f16,tg]                                                                        50.0      16.5   18336       3.6   0.00      22
+0: MUL_MAT_ID[nvfp4 K=2560 M=128 E=512 used=10 tok=90,pp]                              64.6       0.3      96     675.8   0.87     140
+0: TOP_K_MASK[f16,tg]                                                                  52.2      12.3    7344       8.8   0.00       1
+0: MUL_MAT[bf16 K=2560 M=256 T=4,pp]                                                   51.9       8.4    7248       8.3   0.63     158
+0: MUL_MAT[bf16 K=2560 M=512 T=1,tg]                                                   16.2      44.0    7344       8.2   0.32     320
+== done
