@@ -1,0 +1,101 @@
+== node fx18.cloud.r-ccs.riken.jp part prG commit 149e4a06f sdot: expert factors per row and stored beside their weights in the on
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 375G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-19_14:33:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2027-01-01_02:34:02 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d9f0089e9-7b9aacde0-6b3649f5-21210000-2aeaa0000.bin
+    2027-01-01_00:38:33 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1107545 s ago)
+== stage: untimed load took 51 s
+== no drafts
+10:13:21 flashnext-8 on 8 node(s): fx18,fx21,fx23,fx24,fx25,fx26,fx28,fx29
+10:13:47 ready after 26 s, GB left 7.7 9.0 9.5 9.5 10.5 11.1 11.7 11.9
+   code    1 at once: 39.4 tok/s each (25.4 ms a token), slowest 39.4, longest pause 0.09 s
+   code    2 at once: 38.8 tok/s each (25.8 ms a token), slowest 38.8, longest pause 0.08 s
+   code    4 at once: 37.6 tok/s each (26.6 ms a token), slowest 37.4, longest pause 0.22 s
+   code    8 at once: 27.9 tok/s each (35.8 ms a token), slowest 27.9, longest pause 0.29 s
+   code    16 at once: 20.4 tok/s each (49.0 ms a token), slowest 19.9, longest pause 0.47 s
+   code    32 at once: 13.3 tok/s each (75.5 ms a token), slowest 13.1, longest pause 0.96 s
+   prose   1 at once: 40.2 tok/s each (24.9 ms a token), slowest 40.2, longest pause 0.04 s
+   prose   2 at once: 39.5 tok/s each (25.3 ms a token), slowest 39.4, longest pause 0.04 s
+   prose   4 at once: 38.6 tok/s each (25.9 ms a token), slowest 38.4, longest pause 0.08 s
+   prose   8 at once: 28.8 tok/s each (34.7 ms a token), slowest 28.8, longest pause 0.07 s
+   prose   16 at once: 20.7 tok/s each (48.4 ms a token), slowest 20.2, longest pause 0.44 s
+   prose   32 at once: 13.4 tok/s each (74.8 ms a token), slowest 13.3, longest pause 0.43 s
+   WIN flashnext-8            code  depth   2048:   2048 tokens read at  745.0 tok/s, first token after     2.7 s | decode  38.61 tok/s
+   WIN flashnext-8            prose depth   2305:     58 tokens read at  137.7 tok/s, first token after     0.4 s | decode  38.46 tok/s
+   WIN flashnext-8            code  depth   8192:   5688 tokens read at 1073.6 tok/s, first token after     5.3 s | decode  38.16 tok/s
+   WIN flashnext-8            prose depth   8449:     58 tokens read at  102.0 tok/s, first token after     0.6 s | decode  38.01 tok/s
+   WIN flashnext-8            code  depth  16384:   7736 tokens read at  961.6 tok/s, first token after     8.0 s | decode  37.89 tok/s
+   WIN flashnext-8            prose depth  16641:     58 tokens read at  123.7 tok/s, first token after     0.5 s | decode  37.73 tok/s
+   WIN flashnext-8            code  depth  32768:  15928 tokens read at 1330.8 tok/s, first token after    12.0 s | decode  37.36 tok/s
+   WIN flashnext-8            prose depth  33025:     58 tokens read at  117.9 tok/s, first token after     0.5 s | decode  37.24 tok/s
+   WIN flashnext-8            code  depth  65536:  32312 tokens read at 1400.0 tok/s, first token after    23.1 s | decode  35.92 tok/s
+   WIN flashnext-8            prose depth  65793:     58 tokens read at  114.6 tok/s, first token after     0.5 s | decode  35.97 tok/s
+   WIN flashnext-8            code  depth 131072:  65080 tokens read at 1439.2 tok/s, first token after    45.2 s | decode  33.60 tok/s
+   WIN flashnext-8            prose depth 131329:     58 tokens read at  104.7 tok/s, first token after     0.6 s | decode  34.05 tok/s
+   WIN flashnext-8            code  depth 248000: 116472 tokens read at 1362.4 tok/s, first token after    85.5 s | decode  31.30 tok/s
+   WIN flashnext-8            prose depth 248257:     58 tokens read at   91.2 tok/s, first token after     0.6 s | decode  31.57 tok/s
+   errors in the server's log: 1
+2027-01-01 10:21:12 stopped
+== MTP, only user
+10:21:13 flashnext-8 on 8 node(s): fx18,fx21,fx23,fx24,fx25,fx26,fx28,fx29
+10:21:41 ready after 29 s, GB left 1.5 6.2 7.7 8.2 8.9 9.5 10.1 10.3
+   code    1 at once: 56.6 tok/s each (17.7 ms a token), slowest 56.6, longest pause 0.23 s
+   code    2 at once: 39.2 tok/s each (25.5 ms a token), slowest 39.2, longest pause 0.08 s
+   code    4 at once: 37.7 tok/s each (26.5 ms a token), slowest 37.7, longest pause 0.21 s
+   code    8 at once: 27.8 tok/s each (35.9 ms a token), slowest 27.8, longest pause 0.30 s
+   code    16 at once: 19.6 tok/s each (51.1 ms a token), slowest 19.0, longest pause 0.88 s
+   code    32 at once: 13.3 tok/s each (75.0 ms a token), slowest 13.2, longest pause 0.74 s
+   prose   1 at once: 41.6 tok/s each (24.1 ms a token), slowest 41.6, longest pause 0.18 s
+   prose   2 at once: 38.1 tok/s each (26.3 ms a token), slowest 38.1, longest pause 0.04 s
+   prose   4 at once: 38.3 tok/s each (26.1 ms a token), slowest 38.3, longest pause 0.05 s
+   prose   8 at once: 28.6 tok/s each (35.0 ms a token), slowest 28.0, longest pause 0.31 s
+   prose   16 at once: 20.5 tok/s each (48.7 ms a token), slowest 19.8, longest pause 0.67 s
+   prose   32 at once: 13.4 tok/s each (74.8 ms a token), slowest 13.3, longest pause 0.45 s
+   WIN flashnext-8            code  depth   2048:   2048 tokens read at  569.7 tok/s, first token after     3.6 s | decode  47.62 tok/s
+   WIN flashnext-8            prose depth   2305:    261 tokens read at  247.7 tok/s, first token after     1.1 s | decode  45.71 tok/s
+   WIN flashnext-8            code  depth   8192:   5891 tokens read at 1100.4 tok/s, first token after     5.4 s | decode  55.90 tok/s
+   WIN flashnext-8            prose depth   8449:    261 tokens read at  197.7 tok/s, first token after     1.3 s | decode  50.38 tok/s
+   WIN flashnext-8            code  depth  16384:   7939 tokens read at  954.5 tok/s, first token after     8.3 s | decode  55.72 tok/s
+   WIN flashnext-8            prose depth  16641:    261 tokens read at  221.3 tok/s, first token after     1.2 s | decode  51.62 tok/s
+   WIN flashnext-8            code  depth  32768:  16131 tokens read at  492.5 tok/s, first token after    32.8 s | decode  54.70 tok/s
+   WIN flashnext-8            prose depth  33025:    261 tokens read at  211.4 tok/s, first token after     1.2 s | decode  53.78 tok/s
+   WIN flashnext-8            code  depth  65536:  32515 tokens read at 1341.3 tok/s, first token after    24.2 s | decode  56.11 tok/s
+   WIN flashnext-8            prose depth  65793:    261 tokens read at  198.3 tok/s, first token after     1.3 s | decode  49.71 tok/s
+   WIN flashnext-8            code  depth 131072:  65283 tokens read at 1377.1 tok/s, first token after    47.4 s | decode  51.32 tok/s
+   WIN flashnext-8            prose depth 131329:    261 tokens read at  176.3 tok/s, first token after     1.5 s | decode  49.81 tok/s
+   WIN flashnext-8            code  depth 248000: 116675 tokens read at 1282.2 tok/s, first token after    91.0 s | decode  45.08 tok/s
+   WIN flashnext-8            prose depth 248257:    261 tokens read at  149.8 tok/s, first token after     1.7 s | decode  46.90 tok/s
+   errors in the server's log: 1
+2027-01-01 10:29:22 stopped
+7: DRAFTER: 3327 blocks, 3.36 ms each; 236 passes for context rows, 196.67 ms each; the stage's own passes 22295, 11.96 ms each; right by place: 2487/2847
+   drafter 652101024 bytes
+== DFlash-2, 3 of 7, only user
+10:29:22 flashnext-8 on 8 node(s): fx18,fx21,fx23,fx24,fx25,fx26,fx28,fx29
+10:29:47 ready after 25 s, GB left 11.8 11.9 12.3 12.4 12.4 12.5 14.0 16.5
+   code    1 at once: 78.5 tok/s each (12.7 ms a token), slowest 78.5, longest pause 0.12 s
+   code    2 at once: 38.1 tok/s each (26.2 ms a token), slowest 38.1, longest pause 0.20 s
+   code    4 at once: 37.3 tok/s each (26.8 ms a token), slowest 37.2, longest pause 0.23 s
+   code    8 at once: 25.7 tok/s each (38.9 ms a token), slowest 25.7, longest pause 0.32 s
+   prose   1 at once: 53.1 tok/s each (18.8 ms a token), slowest 53.1, longest pause 0.04 s
+   prose   2 at once: 38.7 tok/s each (25.9 ms a token), slowest 38.7, longest pause 0.04 s
+   prose   4 at once: 38.4 tok/s each (26.1 ms a token), slowest 38.2, longest pause 0.07 s
+   prose   8 at once: 26.3 tok/s each (38.1 ms a token), slowest 25.9, longest pause 0.23 s
+   WIN flashnext-8            code  depth   2048:   2048 tokens read at  702.2 tok/s, first token after     2.9 s | decode  53.69 tok/s
+   WIN flashnext-8            prose depth   2305:    261 tokens read at  229.4 tok/s, first token after     1.1 s | decode  52.10 tok/s
+   WIN flashnext-8            code  depth   8192:   5891 tokens read at 1000.3 tok/s, first token after     5.9 s | decode  68.03 tok/s
+   WIN flashnext-8            prose depth   8449:    261 tokens read at  186.0 tok/s, first token after     1.4 s | decode  57.36 tok/s
+   WIN flashnext-8            code  depth  16384:   7939 tokens read at  930.2 tok/s, first token after     8.5 s | decode  69.15 tok/s
+   WIN flashnext-8            prose depth  16641:    261 tokens read at  205.2 tok/s, first token after     1.3 s | decode  62.44 tok/s
+   WIN flashnext-8            code  depth  32768:  16131 tokens read at 1263.7 tok/s, first token after    12.8 s | decode  65.97 tok/s
+   WIN flashnext-8            prose depth  33025:    261 tokens read at  195.5 tok/s, first token after     1.3 s | decode  62.34 tok/s
+   WIN flashnext-8            code  depth  65536:  32515 tokens read at 1321.7 tok/s, first token after    24.6 s | decode  63.86 tok/s
+   WIN flashnext-8            prose depth  65793:    261 tokens read at  185.4 tok/s, first token after     1.4 s | decode  60.49 tok/s
+   WIN flashnext-8            code  depth 131072:  65283 tokens read at 1355.6 tok/s, first token after    48.2 s | decode  61.42 tok/s
+   WIN flashnext-8            prose depth 131329:    261 tokens read at  167.0 tok/s, first token after     1.6 s | decode  59.25 tok/s
+   WIN flashnext-8            code  depth 248000: 116675 tokens read at 1288.4 tok/s, first token after    90.6 s | decode  57.83 tok/s
+   WIN flashnext-8            prose depth 248257:    261 tokens read at  143.9 tok/s, first token after     1.8 s | decode  55.23 tok/s
+   errors in the server's log: 1
+2027-01-01 10:35:16 stopped
+7: DRAFTER: 1407 blocks, 8.12 ms each; 1522 passes for context rows, 14.34 ms each; the stage's own passes 14163, 7.20 ms each; right by place: 775/848 518/633 345/440 259/344 210/259
+== done
