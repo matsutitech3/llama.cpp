@@ -1,0 +1,72 @@
+== node fx20.cloud.r-ccs.riken.jp part prY commit e5cbc4486 jobs: prY, Agnes 3.1 Flash on one node
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx20-root xfs, free 343G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_20:50:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2027-01-01_05:45:44 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+    2026-12-25_00:41:24 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-21bc0-770a8b080-6b2d3d16-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1689647 s ago)
+== stage: untimed load took 53 s
+147 of 1086 tensors changed, 23.93 -> 22.20 GB; file 37.01 GB
+   converted in 232 s
+   37012289152
+== 131072 tokens
+10:17:01 qwen4-1-solo on 1 node(s): fx20
+== no server on fx20
+srun: error: fx20: task 0: Killed
+0: 0.02.171.633 W model has unused tensor blk.48.nextn.hc_head_up.weight (size = 2228224 bytes) -- ignoring
+0: LLAMA_STAGE: staged 10.73 GiB to /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-2008b2b4-89e1ab680-6b36fe8c-19ca0000-2aeaa0000.bin in 15.8 s (0.73 GB/s); load time only, not part of any token t
+0: llama: locked 26 code/rodata mappings of the program and its libraries (29.5 MiB)
+0: load_tensors: dropped the model files' page cache; kswapd scanned 0 pages in 0.30 s after the load
+0: load_tensors: private anonymous memory: 23.74 GiB in 41 mappings, 0.17 GiB of it not resident after the load (swapped out or never touched); mlocked 23.74 GiB (0.23 s)
+srun: error: fx20: task 0: Killed
+srun: Terminating StepId=569649.2
+srun: Force Terminated StepId=569649.2
+srun: error: fx20: task 0: Killed
+== operations of a token
+10:19:44 qwen4-1-solo on 1 node(s): fx20
+10:20:40 ready after 57 s, GB left 1.5
+   ANSWER 'The capital of Japan is Tokyo, a bustling metropolis renowned for its blend of modern and traditional culture. It is known for its iconic landmarks like the Tokyo Tower and Senso-ji Temple, as well as its cutting-edge technology, vibrant fashion scene, and exceptional cuisine.' 56.2 tok/s
+   ANSWER '```python\ndef fibonacci(n):\n    """Return the n-th Fibonacci number (0-indexed: F(0)=0, F(1)=1)."""\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n <= 1:\n        return n\n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n\n\n# Tests\nif __name__ == "__main__":\n    assert fibonacci(0) == 0\n    assert fibonacci(1) == 1\n    assert fibonacci(2) == 1\n    assert fibonacci(5) == 5\n    assert fibonacci(10) == 55\n    assert fibonacci(20) == 6765\n    print("All tests passed!")\n```\n\n**How it works:**\n- Uses an **iterative approach** with O(n) time and O(1) space.\n- Handles the base cases (`n = 0` and `n = 1`) d 58.1 tok/s
+   ANSWER 'The trip takes **3 hours and 25 minutes**.\n\nFrom 9:40 to 13:05:\n- 9:40 → 12:40 = 3 hours\n- 12:40 → 13:05 = 25 minutes' 58.8 tok/s
+   code    1 at once: 56.7 tok/s each (17.6 ms a token), slowest 56.7, longest pause 0.03 s
+   prose   1 at once: 56.3 tok/s each (17.8 ms a token), slowest 56.3, longest pause 0.05 s
+   WIN qwen4-1-solo           code  depth    512:    512 tokens read at  474.2 tok/s, first token after     1.1 s | decode  57.16 tok/s
+   WIN qwen4-1-solo           prose depth   1019:    308 tokens read at  371.1 tok/s, first token after     0.8 s | decode  55.54 tok/s
+   errors in the server's log: 1
+2027-01-01 10:21:15 stopped
+0: build_ffn_half: layer 0: FFN half not supported, using separate nodes
+0: build_mixer_half: layer 0: mixer half as one SDOT node
+0: build_mixer_half: layer 0: mixer half not supported, using separate nodes
+0: build_moe_engine: layer 0: MoE engine not supported for these weights, using the graph (experts q4_g64 CPU_SDOT_Q4, gate/up separate, router f32, shared expert q8_0)
+0: slurmstepd: error: *** STEP 569649.5 ON fx20 CANCELLED AT 2027-01-01T10:21:13 ***
+srun: error: fx20: task 0: Killed
+0: === GGML_OP_PROF (thread 0): compute 15531.7 ms, barrier-wait 4018.2 ms ===
+0: === per decode graph: wall in ggml_graph_compute 19582 us, host gap between graphs 3903 us (1144 graphs) ===
+0: === per decode graph wall: min 15809  p50 16668  p90 17091  max 473608 us ===
+0: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+0: CUSTOM[f32,pp]                                                                    4589.6     163.5   42305     112.4   0.00     366
+0: MUL_MAT_ID[q4_g64 K=2048 M=512 E=256 used=8 tok=1,tg]                             1344.0     532.0   54005      34.7   0.48     136
+0: CUSTOM[f32,tg]                                                                    1225.3     186.4   67505      20.9   0.00     218
+0: MUL_MAT[q8_0 K=2048 M=512 T=1,tg]                                                  349.3     706.7  135010       7.8   0.27     142
+0: MUL_MAT_ID[q4_g64 K=512 M=2048 E=256 used=8 tok=1,tg]                              758.3     223.2   54005      18.2   0.92     260
+0: MUL_MAT[q6_K K=2048 M=248320 T=1,tg]                                               778.6       0.5    1130     689.5   1.48     605
+0: MUL_MAT[q8_0 K=2048 M=8192 T=1,tg]                                                 492.8      90.5   14625      39.9   0.84     447
+0: MUL_MAT[f32 K=2048 M=256 T=1,tg]                                                   345.6     216.5   54005      10.4   0.10     201
+0: GET_ROWS[q4_0 ne=128x16x1x1,pp]                                                    403.0     142.5    1125     484.9   0.00       0
+0: FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1 Nkv=512 k=f16,pp]                             432.1      14.0    9720      45.9   0.18      23
+0: SOFT_MAX[f32,tg]                                                                   332.8      51.2   54005       7.1   0.00       0
+0: MUL_MAT[q8_0 K=512 M=2048 T=1,tg]                                                  238.6      92.4   54005       6.1   0.34     182
+0: LIGHTNING_INDEXER[f32,tg]                                                           19.5     298.3   13500      23.5   0.00     713
+0: MUL_MAT[q8_0 K=4096 M=2048 T=1,tg]                                                 196.5     108.9   13500      22.6   0.74     394
+0: TOP_K[f32,tg]                                                                      229.5      11.4   13500      17.8   0.00       0
+0: FLASH_ATTN_EXT[D=256 H=16 Hkv=2 Nq=1 Nkv=768 k=f16,pp]                             188.0       6.3    3780      51.4   0.24      31
+0: GLU[f32 ne=512x1x1x1,tg]                                                           145.5      42.7   54005       3.5   0.00       2
+0: MUL[f32 ne=2048x8x1x1,pp]                                                          105.4      59.3   54005       3.0   0.00      43
+0: ROPE[f32,pp]                                                                       117.3      43.8   41184       3.9   0.00       8
+0: DSV4_HC_POST_X[f32 ne=2048x4x1x1,pp]                                                91.9      57.1   67510       2.2   0.00      36
+0: SET_ROWS[f32,pp]                                                                   101.2      36.3   54912       2.5   0.00   20090
+0: MUL_MAT[q8_0 K=2048 M=12288 T=225,pp]                                              111.6      15.5      72    1765.1   6.42      15
+0: MUL_MAT_ID[q4_g64 K=2048 M=512 E=256 used=8 tok=225,pp]                            113.5      10.1      94    1314.5   2.87     115
+0: TOP_K_MASK[f16,tg]                                                                 109.8      11.8   13500       9.0   0.00       1
+0: MUL_MAT[f32 K=2048 M=1 T=1,tg]                                                      59.3      46.1   54005       2.0   0.00       4
+== done
