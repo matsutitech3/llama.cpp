@@ -274,7 +274,7 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t Hk, int64_t Hv, int6
 // by token: a verify-like sequence of ubatches, each first accepting some of the previous ubatch's tokens (rep_n), outputs of every
 // token, the committed recurrent state and the conv window compared after every ubatch
 static int run_rp(int64_t E, int64_t hc, int64_t n_lo, int64_t Hk, int64_t Hv, int64_t S, bool ba_q, std::vector<int> nths) {
-    const int64_t n_qkv = (2 * Hk + Hv) * S, n_z = Hv * S, Kd = Hv * S, dc = 4, ncv = dc - 1, n_pend = 4, head = 1;
+    const int64_t n_qkv = (2 * Hk + Hv) * S, n_z = Hv * S, Kd = Hv * S, dc = 4, ncv = dc - 1, n_pend = 8, head = 1;
     ggml_backend_buffer_type_t bs = ggml_backend_cpu_sdot_buffer_type();
     const ggml_type WT = env_type("MIXER_WT");
     ggml_init_params ipw = { 32 * ggml_tensor_overhead(), nullptr, true };
@@ -296,7 +296,7 @@ static int run_rp(int64_t E, int64_t hc, int64_t n_lo, int64_t Hk, int64_t Hv, i
     for (auto & f : cs0) f = frand(0.5f);
     for (auto & f : ss0) f = frand(0.05f);
     // ubatches: {tokens, tokens of the previous ubatch accepted}
-    const std::vector<std::pair<int, int>> steps = { {1, 0}, {3, 0}, {3, 2}, {2, 3}, {4, 0}, {1, 4}, {2, 0}, {1, 1}, {4, 0}, {4, 4}, {3, 1} };
+    const std::vector<std::pair<int, int>> steps = { {1, 0}, {3, 0}, {3, 2}, {2, 3}, {4, 0}, {1, 4}, {2, 0}, {1, 1}, {4, 0}, {4, 4}, {3, 1}, {8, 2}, {8, 8}, {5, 3}, {7, 5}, {6, 1}, {1, 6} };
     std::vector<std::vector<std::vector<float>>> xs_(steps.size());
     for (size_t i = 0; i < steps.size(); i++) { xs_[i].resize(steps[i].first, std::vector<float>(E * hc)); for (auto & v : xs_[i]) for (auto & f : v) f = frand(1.0f); }
     int bad = 0;
@@ -323,8 +323,8 @@ static int run_rp(int64_t E, int64_t hc, int64_t n_lo, int64_t Hk, int64_t Hv, i
         for (int64_t j = 0; j < ncv; j++) for (int64_t ch = 0; ch < n_qkv; ch++) ((float *) hist->data)[j * n_qkv + ch] = cs0[ch * ncv + j];
         memcpy(ss->data, ss0.data(), ss0.size() * 4);
         static ggml_sdot_mixer_rp_extra exr; exr = { wn, dt, A, cwt, nw, pk, spv, spgb, 0 };
-        ggml_tensor * xT[5] = {}, * nodes[5] = {}; ggml_cgraph * gT[5] = {};
-        for (int T = 1; T <= 4; T++) {
+        ggml_tensor * xT[9] = {}, * nodes[9] = {}; ggml_cgraph * gT[9] = {};
+        for (int T = 1; T <= 8; T++) {
             xT[T] = ggml_new_tensor_3d(c, GGML_TYPE_F32, E, hc, T);
             ggml_tensor * a9[9] = { xT[T], wd, wu, wq, wba, wo, hist, ss, repn };
             ggml_tensor * n = ggml_custom_4d(c, GGML_TYPE_F32, E, hc, T, 1, a9, 9, nullptr, GGML_N_TASKS_MAX, (void *) GGML_SDOT_MIXER_RP_OP_ID);

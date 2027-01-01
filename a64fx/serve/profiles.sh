@@ -42,6 +42,7 @@ profile() {
                    [ -n "${PROD_NODRAFT:-}" ] || ARGS="-md $DF --spec-type ${PROD_SPEC:-draft-mtp} --spec-draft-n-max ${PROD_NMAX:-3}" ;;
     *) echo "unknown configuration '$1'; there are: $(profiles)" >&2; return 1 ;;
   esac
+  UB=${PROD_UB:-$UB}
   RENV="PD_MAX=${PROD_MAX:-64} $RENV"; XENV="$XENV ${PROD_XENV:-}"; [ -n "${PROD_NODRAFT:-}" ] && DRAFT=
   [ -s "$MODEL" ] || { echo "model file missing: ${MODEL:-?}" >&2; return 1; }
 }

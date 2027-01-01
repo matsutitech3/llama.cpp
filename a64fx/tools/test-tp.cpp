@@ -68,7 +68,7 @@ static void ffn(int64_t n, int64_t hc, int64_t lo, int64_t NE, int used, int64_t
     W * g = w.add(WT, n, F, NE, u, all_n, 0, .05f), * up = w.add(WT, n, F, NE, u, all_n, 0, .05f), * d = w.add(WT, F, n, NE, all_n, u, 0, .05f), * sg = w.add(ST, n, Fs, 1, us, all_n, 0, .05f), * su = w.add(ST, n, Fs, 1, us, all_n, 0, .05f), * sd = w.add(ST, Fs, n, 1, all_n, us, 0, .05f);
     W * gi = w.add(GGML_TYPE_F32, n, 1, 1, { { 0, 1 } }, all_n, 0, .05f), * sc[3]; for (auto & s : sc) s = w.add(GGML_TYPE_F32, NE, 1, 1, { { 0, 1 } }, { { 0, NE } }, 1, .1f);
     w.load(); ggml_backend_t be = ggml_backend_cpu_init(); ggml_backend_cpu_set_n_threads(be, nth); ggml_backend_dev_t cpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
-    for (int64_t T : { 1, 2, 3, 4 }) {
+    for (int64_t T : { 1, 2, 3, 4, 5, 8 }) {
         ggml_init_params ip = { (size_t) 64 << 20, nullptr, false }; ggml_context * c = ggml_init(ip); ggml_tensor * x = ggml_new_tensor_3d(c, GGML_TYPE_F32, n, hc, T), * op[2]; static ggml_sdot_ffn_half_extra ex[2]; const float eps = 1e-6f, one = 1;
         for (int k = 0; k < 2; k++) { const auto Q = [&](W * t) { return k ? t->own : t->all; }; ggml_tensor * a[9] = { x, wd->all, wu->all, rt->all, Q(g), Q(d), Q(sg), Q(su), Q(sd) }; op[k] = ggml_custom_4d(c, GGML_TYPE_F32, n, hc, T, 1, a, 9, nullptr, GGML_N_TASKS_MAX, (void *) GGML_SDOT_FFN_HALF_OP_ID);
             ex[k] = { gi->all, wn->all, Q(up), nullptr, nullptr, nv ? sc[0]->all : nullptr, nv ? sc[1]->all : nullptr, nv ? sc[2]->all : nullptr, k }; const uintptr_t ep = (uintptr_t) &ex[k]; int32_t * p = &op[k]->op_params[GGML_INTERNAL_OP_PARAMS]; p[0] = used; memcpy(p + 1, &one, 4); memcpy(p + 2, &eps, 4); memcpy(p + 3, &ep, sizeof ep);

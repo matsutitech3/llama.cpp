@@ -5747,7 +5747,7 @@ extern "C" bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor * op) {
     if (!on || op->type != GGML_TYPE_F32 || !ggml_is_contiguous(op)) return false;
     const ggml_tensor * x0 = op->src[0];
     // 1..4 tokens (MTP / speculative verify passes run the one-token engine once per token inside the node)
-    if (!x0 || x0->type != GGML_TYPE_F32 || !ggml_is_contiguous(x0) || x0->ne[2] < 1 || x0->ne[2] > 4 || x0->ne[3] != 1) return false;
+    if (!x0 || x0->type != GGML_TYPE_F32 || !ggml_is_contiguous(x0) || x0->ne[2] < 1 || x0->ne[2] > 8 || x0->ne[3] != 1) return false;
     const int64_t E = x0->ne[0], hc = x0->ne[1], T = x0->ne[2];
     if (op->ne[0] != E || op->ne[1] != hc || op->ne[2] != T || ggml_nelements(op) != E * hc * T || hc < 1 || hc > 8 || E > moe_engine::KMAX) return false;
     ggml_tensor x1 = *x0; x1.ne[2] = 1; x1.nb[3] = x1.nb[2];   // the checks below see one token
@@ -6130,6 +6130,14 @@ extern "C" void ggml_sdot_ffn_half_op_compute(struct ggml_tensor * dst, int ith,
     const int64_t T = x0->ne[2];
     if (T == 1) { ffn_half_one(c, dst, x0, (float *) dst->data, ith, nth); return; }
     if (ffn_half_batch_on() && T <= 4 && dst->src[3]->ne[1] <= moe_engine::EMAX) { ffn_half_multi(c, dst, ith); return; }
+    if (ffn_half_batch_on() && dst->src[3]->ne[1] <= moe_engine::EMAX) {   // 5 .. 8 tokens (DFlash-2 blocks): two groups
+        for (int64_t t0 = 0, n = (T + 1) / 2; t0 < T; t0 += n, n = T - n) {
+            ggml_tensor d = *dst, x = *x0; d.data = (char *) d.data + t0 * d.nb[2]; x.data = (char *) x.data + t0 * x.nb[2]; d.ne[2] = x.ne[2] = n; d.nb[3] = d.nb[2] * n; x.nb[3] = x.nb[2] * n; d.src[0] = &x;
+            if (t0) moe_engine::wait_all(c, ith);   // the engine's buffers are reused
+            ffn_half_multi(c, &d, ith);
+        }
+        return;
+    }
     // several tokens (verify passes): the one-token node once per token; a sync between them, since the next token's hc mix
     // rewrites the mix and the inject logits the last one's phase C still reads
     for (int64_t t = 0; t < T; t++) {
@@ -6503,7 +6511,7 @@ extern "C" bool ggml_sdot_mixer_rp_op_supported(const struct ggml_tensor * op) {
     const ggml_tensor * x = op->src[0], * cs = op->src[6], * ss = op->src[7], * rn = op->src[8];
     const ggml_sdot_mixer_rp_extra * ex = mixer_rp_x(op);
     if (!x || !cs || !ss || !rn || !ex || !ex->conv_w || !ex->spk || !ex->spv || !ex->spgb) return false;
-    if (x->type != GGML_TYPE_F32 || !ggml_is_contiguous(x) || x->ne[2] < 1 || x->ne[2] > 4 || x->ne[3] != 1) return false;
+    if (x->type != GGML_TYPE_F32 || !ggml_is_contiguous(x) || x->ne[2] < 1 || x->ne[2] > 8 || x->ne[3] != 1) return false;
     const int64_t E = x->ne[0], hc = x->ne[1], T = x->ne[2];
     if (op->ne[0] != E || op->ne[1] != hc || op->ne[2] != T || ggml_nelements(op) != E * hc * T) return false;
     const int64_t Hk = op->op_params[GGML_INTERNAL_OP_PARAMS], Hv = op->op_params[GGML_INTERNAL_OP_PARAMS + 1], S = op->op_params[GGML_INTERNAL_OP_PARAMS + 2];
@@ -6526,15 +6534,15 @@ extern "C" bool ggml_sdot_mixer_rp_op_supported(const struct ggml_tensor * op) {
 
 namespace moe_engine {
 struct mixrp_bufs {   // NT-token copies of the engine context's one-token mixer buffers
-    alignas(256) float fmix[4][KMAX + 64];
-    alignas(256) uint8_t xq[GMAX][4][KMAX / 32 * 64];   // per CMG: the tokens' records nb * 64 B apart, as kern_kt reads them
-    alignas(256) float xf[GMAX][4][KMAX];
-    alignas(256) float qkvz[4][MX_QKVZ];
-    alignas(256) float ba[4][256];
-    alignas(256) float cv[4][MX_CONV];
-    alignas(256) float o[4][MX_O];
-    alignas(256) uint8_t oq[GMAX][4][MX_O / 32 * 64];
-    alignas(256) float part[MX_T][MX_KC][4][16];
+    alignas(256) float fmix[8][KMAX + 64];
+    alignas(256) uint8_t xq[GMAX][8][KMAX / 32 * 64];   // per CMG: the tokens' records nb * 64 B apart, as kern_kt reads them
+    alignas(256) float xf[GMAX][8][KMAX];
+    alignas(256) float qkvz[8][MX_QKVZ];
+    alignas(256) float ba[8][256];
+    alignas(256) float cv[8][MX_CONV];
+    alignas(256) float o[8][MX_O];
+    alignas(256) uint8_t oq[GMAX][8][MX_O / 32 * 64];
+    alignas(256) float part[MX_T][MX_KC][8][16];
 };
 static mixrp_bufs * mixrp_get() {
     static mixrp_bufs * b = (mixrp_bufs *) aligned_alloc(256, (sizeof(mixrp_bufs) + 255) & ~(size_t) 255);
@@ -6545,6 +6553,13 @@ static mixrp_bufs * mixrp_get() {
 // are shared as for the replay, the conv and recurrent states are each sequence's own (src 6 / 7: [state, NT]), updated in place as in
 // mixer_t, no replay. p033: a decode batch of 2 sequences fell back to ~21 separate nodes per delta-net layer (298 nodes per 10 layers
 // against 130, ~2.5 of its 5.8 ms), as the one-token engine took a single sequence. Per sequence the same arithmetic as mixer_t
+// one weight tile for NT <= 8 tokens (records nb * 64 B apart): groups of up to 4
+template <int PFD, int MD, int NT>
+static inline __attribute__((always_inline)) void kern_kn(const uint8_t * wq, const uint16_t * ws, int rt, const uint8_t * xr, int nb, int bs, int be, v_f32 * y) {
+    if constexpr (NT == 1) y[0] = kern_k<PFD, MD>(wq, ws, rt, xr, nb, bs, be);
+    else if constexpr (NT <= 4) kern_kt<PFD, MD, NT>(wq, ws, rt, xr, nb, bs, be, y);
+    else { kern_kt<PFD, MD, 4>(wq, ws, rt, xr, nb, bs, be, y); kern_kn<PFD, MD, NT - 4>(wq, ws, rt, xr + (size_t) 4 * nb * 64, nb, bs, be, y + 4); }
+}
 template <int MD, int PFD, int NT, bool MS = false>
 static void mixer_rp_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     mixrp_bufs * B = mixrp_get();
@@ -6570,10 +6585,13 @@ static void mixer_rp_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     // 1. hc mix of each token -> B->fmix[t] (a sync after each: the mix reuses the engine context's scratch)
     const ggml_tensor * wd = dst->src[1], * wu = dst->src[2];
     if (NT > 1 && hc_mix_nt_on()) {
-        float * mx[4], * ij[4];
+        float * mx[8], * ij[8];
         for (int t = 0; t < NT; t++) { mx[t] = B->fmix[t]; ij[t] = B->fmix[t] + E; }
-        hc_mix_tokens(c, x, NT, ex->hc_norm, wd, wu, (int32_t) (wd->ne[1] - hc), eps, mx, ij, ith, nth);
-        wait_all(c, ith);
+        for (int t0 = 0, n = NT <= 4 ? NT : (NT + 1) / 2; t0 < NT; t0 += n, n = NT - n) {   // 2 .. 4 at once
+            ggml_tensor xt = *x; xt.data = (char *) x->data + t0 * x->nb[2]; xt.ne[2] = n; xt.nb[3] = xt.nb[2] * xt.ne[2];
+            hc_mix_tokens(c, &xt, (int) xt.ne[2], ex->hc_norm, wd, wu, (int32_t) (wd->ne[1] - hc), eps, mx + t0, ij + t0, ith, nth);
+            wait_all(c, ith);
+        }
     } else for (int t = 0; t < NT; t++) {
         ggml_tensor xt = *x; xt.data = (char *) x->data + t * x->nb[2]; xt.ne[2] = 1; xt.nb[3] = xt.nb[2];
         if (sdot_is_g64(wd)) hc_mix_any<2>(c, &xt, ex->hc_norm, wd, wu, (int32_t) (wd->ne[1] - hc), eps, B->fmix[t], ith, nth);
@@ -6600,12 +6618,11 @@ static void mixer_rp_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         auto tiles = [&](const wmat & m, int64_t a, int64_t b, float * const * out) {
             for (int64_t rt = a; rt < b; rt++) {
                 v_f32 y[NT];
-                if constexpr (NT == 1) y[0] = kern_k<PFD, MD>(m.wq, m.ws, (int) rt, xr, nbx, 0, nbx);
-                else kern_kt<PFD, MD, NT>(m.wq, m.ws, (int) rt, xr, nbx, 0, nbx, y);
+                kern_kn<PFD, MD, NT>(m.wq, m.ws, (int) rt, xr, nbx, 0, nbx, y);
                 for (int t = 0; t < NT; t++) svst1_f32(p32, out[t] + rt * 16, y[t]);
             }
         };
-        float * oq_[4] = { B->qkvz[0], B->qkvz[1], B->qkvz[2], B->qkvz[3] }, * ob_[4] = { B->ba[0], B->ba[1], B->ba[2], B->ba[3] };
+        float * oq_[8], * ob_[8]; for (int t = 0; t < 8; t++) { oq_[t] = B->qkvz[t]; ob_[t] = B->ba[t]; }
         const wmat mq = mat(wq, 0);
         int64_t lo, hi, a, b; group_range(mq.N, G, g, lo, hi); thread_range(lo, hi, w, gsz, a, b);
         tiles(mq, a, b, oq_);
@@ -6664,7 +6681,7 @@ static void mixer_rp_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         const int64_t n_dst = keep ? ncv + NT : ncv, s0 = ncv + NT - n_dst;
         for (int64_t gi = g0; gi < g1; gi++) {
             const int64_t ch = gi * 16;
-            v_f32 sq[7 + 4];
+            v_f32 sq[7 + 8];
             for (int64_t j = 0; j < ncv; j++) sq[j] = svld1_f32(p32, hist + (rep + j) * n_qkv + ch);
             for (int t = 0; t < NT; t++) sq[ncv + t] = svld1_f32(p32, B->qkvz[t] + ch);
             if (dc == 4) {
@@ -6677,7 +6694,7 @@ static void mixer_rp_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
                     svst1_f32(p32, B->cv[t] + ch, ggml_v_silu(p32, acc));
                 }
             } else {
-                alignas(64) float sf[7 + 4][16];
+                alignas(64) float sf[7 + 8][16];
                 for (int64_t j = 0; j < ncv + NT; j++) svst1_f32(p32, sf[j], sq[j]);
                 for (int t = 0; t < NT; t++) for (int i = 0; i < 16; i++) {
                     float acc = 0;
@@ -6773,9 +6790,9 @@ static void mixer_rp_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         }
         const float scale = 1.0f / sqrtf((float) S);
         constexpr int NV = 8;   // S = 128
-        alignas(256) float qn[4][128], kn[4][128];
-        float gq[4] = {}, bt[4] = {}, kq[4] = {}, gp[8] = {}, bp[8] = {};
-        const float * vt[4] = {}; const float * kp[8] = {}; const float * vp[8] = {};
+        alignas(256) float qn[8][128], kn[8][128];
+        float gq[8] = {}, bt[8] = {}, kq[8] = {}, gp[8] = {}, bp[8] = {};
+        const float * vt[8] = {}; const float * kp[8] = {}; const float * vp[8] = {};
         int64_t hprev = -1;
         auto dot = [&](const float * a, const float * b) {
             v_f32 x0 = svdup_n_f32(0.0f), x1 = x0;
@@ -6909,8 +6926,7 @@ static void mixer_rp_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         for (int64_t u = ua; u < ub; u++) {
             const int64_t rt = lo + u / MX_KC; const int ch = (int) (u % MX_KC);
             v_f32 y[NT];
-            if constexpr (NT == 1) y[0] = kern_k<PFD, MD>(mo.wq, mo.ws, (int) rt, oq, nbo, ch * cb, (ch + 1) * cb);
-            else kern_kt<PFD, MD, NT>(mo.wq, mo.ws, (int) rt, oq, nbo, ch * cb, (ch + 1) * cb, y);
+            kern_kn<PFD, MD, NT>(mo.wq, mo.ws, (int) rt, oq, nbo, ch * cb, (ch + 1) * cb, y);
             for (int t = 0; t < NT; t++) svst1_f32(p32, B->part[rt][ch][t], y[t]);
         }
         MP(2);
@@ -6976,7 +6992,7 @@ extern "C" void ggml_sdot_mixer_rp_op_compute(struct ggml_tensor * dst, int ith,
     const int T = (int) dst->src[0]->ne[2];
     #define RP(NT) do { if (p16) { if (g) moe_engine::mixer_rp_t<2, 16, NT>(c, dst, ith); else if (q) moe_engine::mixer_rp_t<1, 16, NT>(c, dst, ith); else moe_engine::mixer_rp_t<0, 16, NT>(c, dst, ith); } \
                         else     { if (g) moe_engine::mixer_rp_t<2, 8, NT>(c, dst, ith); else if (q) moe_engine::mixer_rp_t<1, 8, NT>(c, dst, ith); else moe_engine::mixer_rp_t<0, 8, NT>(c, dst, ith); } } while (0)
-    switch (T) { case 1: RP(1); break; case 2: RP(2); break; case 3: RP(3); break; default: RP(4); break; }
+    switch (T) { case 1: RP(1); break; case 2: RP(2); break; case 3: RP(3); break; case 4: RP(4); break; case 5: RP(5); break; case 6: RP(6); break; case 7: RP(7); break; default: RP(8); break; }
     #undef RP
 }
 #endif  // SDOT_AVAILABLE

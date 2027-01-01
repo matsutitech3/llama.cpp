@@ -106,7 +106,7 @@ static int run(int64_t E, int64_t hc, int64_t n_lo, int64_t NE, int n_used, int6
     fflush(stdout);
     bad += !ok;
     // several tokens in one node (verify passes): T = 2..4 against the one-token node on each token
-    for (int64_t T = 2; T <= 4; T++) {
+    for (int64_t T = 2; T <= 8; T++) {
         ggml_tensor * xT = ggml_new_tensor_3d(c, GGML_TYPE_F32, E, hc, T);
         for (int64_t i = 0; i < E * hc * T; i++) ((float *) xT->data)[i] = frand(1.0f);
         ggml_tensor * aT[9] = { xT, wd, wu, rt, gu, dn, sg, su, sd };

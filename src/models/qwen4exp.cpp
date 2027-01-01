@@ -2067,13 +2067,13 @@ ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half(llm_graph_input_rs *
         return nullptr;
     };
     if (!on || il < 0) return nullptr;
-    // rollback by replay (MTP / speculative verification): the replay node, 1..LLAMA_MIXER_RP_T (default 4) tokens of one sequence
-    static const int64_t rp_max = getenv("LLAMA_MIXER_RP_T") ? std::max(0, atoi(getenv("LLAMA_MIXER_RP_T"))) : 4;
+    // rollback by replay (MTP / speculative verification): the replay node, 1..LLAMA_MIXER_RP_T (default 8) tokens of one sequence
+    static const int64_t rp_max = getenv("LLAMA_MIXER_RP_T") ? std::max(0, atoi(getenv("LLAMA_MIXER_RP_T"))) : 8;
     const bool rp = cparams.rs_replay;
     // one token of each of up to LLAMA_MIXER_MS (default 16, 1: a single sequence only) sequences
     static const int64_t ms_max = getenv("LLAMA_MIXER_MS") ? std::max(1, std::min(64, atoi(getenv("LLAMA_MIXER_MS")))) : 16;
     const int64_t T = (int64_t) ubatch.n_tokens;
-    if (T < 1 || T > (rp ? std::min<int64_t>(rp_max, 4) : ms_max)) return nullptr;   // decode (and verify passes) only
+    if (T < 1 || T > (rp ? std::min<int64_t>(rp_max, 8) : ms_max)) return nullptr;   // decode (and verify passes) only
     if (res_hc->ne[2] != T || (int64_t) ubatch.n_seqs != (rp ? 1 : T) || (int64_t) ubatch.n_seq_tokens != (rp ? T : 1)) return nullptr;
     if (il == n_layer - 1 && crop_before_nextn(inp_out_ids) && !qwen4exp_crop_late(n_tokens)) return no("output rows cropped in this layer");
     if (!cparams.hc_engine || !cparams.fused_dsv4_hc_post_x || !cparams.fused_dsv4_hc_pre) return no("an engine or fusion is off");
@@ -2210,9 +2210,9 @@ ggml_tensor * llama_model_qwen4exp::graph::build_ffn_half(ggml_tensor * res_hc, 
         return nullptr;
     };
     if (!on || il < 0) return nullptr;
-    // decode, and verify passes of up to LLAMA_FFN_HALF_T tokens (default 4): the node runs its one-token engine once per token
-    static const int64_t max_t = getenv("LLAMA_FFN_HALF_T") ? std::max(1, atoi(getenv("LLAMA_FFN_HALF_T"))) : 4;
-    if (res_hc->ne[2] < 1 || res_hc->ne[2] > std::min<int64_t>(max_t, 4)) return nullptr;
+    // decode, and verify passes of up to LLAMA_FFN_HALF_T tokens (default 8)
+    static const int64_t max_t = getenv("LLAMA_FFN_HALF_T") ? std::max(1, atoi(getenv("LLAMA_FFN_HALF_T"))) : 8;
+    if (res_hc->ne[2] < 1 || res_hc->ne[2] > std::min<int64_t>(max_t, 8)) return nullptr;
     if (!cparams.moe_engine || !cparams.hc_engine || !cparams.fused_dsv4_hc_post_x || !cparams.fused_dsv4_hc_pre) return no("an engine or fusion is off");
     if (res_hc->type != GGML_TYPE_F32 || !ggml_is_contiguous(res_hc) || res_hc->ne[1] != hc) return no("streams not contiguous F32");
     if (cparams.moe_random_routing || moe_cache != nullptr || (loras && !loras->empty())) return no("random routing, MoE cache or LoRA");
