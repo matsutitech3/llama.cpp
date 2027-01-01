@@ -2,6 +2,8 @@
   oryon-tune-model.ps1 -- get a low-memory Qwen4-35B-A3B file: Unsloth's 2-bit or 3-bit build, as it is or converted for speed.
     powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build IQ3_XXS -Original           # recommended: download only, 29 GB
     powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build IQ2_S -Original             # for 24 GB of RAM
+    powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build IQ4_NL -Original            # 48 GB: closest to the full model, writes slower than the default file
+    powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build Agnes                       # Agnes 3.1 Flash, another model: 36 GB, for 48 GB of RAM
   Without -Original the attention, linear attention and shared-expert layers are converted to q4_K and the rest is copied.
   That writes 11-12% faster and loses quality (KLD 0.027 -> 0.043 for Q2_K_XL, 0.020 -> 0.037 for IQ3_XXS, see docs/oryon/RESULTS.md).
     powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build Q2_K_XL                     # downloads 28 GB
@@ -12,6 +14,7 @@
 param([Parameter(Mandatory = $true)][string]$Build, [string]$Model = '', [switch]$Original, [switch]$DeleteSource)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'oryon-lib.ps1')
+$Agnes = $Build -like 'Agnes*'; if ($Agnes) { $Original = $true }   # downloaded as it is
 $Map = Join-Path $PSScriptRoot "model\low-$Build.txt"
 if (-not $Original -and -not (Test-Path $Map)) { throw "no recipe for '$Build'. Available: $((Get-ChildItem (Join-Path $PSScriptRoot 'model\low-*.txt') | ForEach-Object { $_.BaseName.Substring(4) }) -join ', '). Use -Original for the file as it is." }
 $h = Get-OryonHome; $cfg = Read-OryonConfig
@@ -28,7 +31,15 @@ function Get-File($url, $d) {
   }
   if ((Get-Item $d -ErrorAction SilentlyContinue).Length -ne $want) { throw "download incomplete: $d (rerun to resume)" }
 }
-if ($Original) {
+if ($Agnes) {   # quantized by Preyazz from Agnes-AI/Agnes-3.1-Flash (Apache 2.0); this exact file was tested
+  $n = 'Agnes-3.1-Flash-IQ4_XS.gguf'; $S = Join-Path $Dst 'agnes'; New-Item -ItemType Directory -Force $S | Out-Null; $Out = Join-Path $S $n
+  if (-not (Test-Path $Out)) {
+    Get-File "https://huggingface.co/Preyazz/Agnes-3.1-Flash-GGUF/resolve/8346791a749fdf9c5fc7b2cf7b7f92a0b287c981/$n" "$Out.partial"
+    Write-Host 'checking the file (about a minute) ...'
+    if ((Get-FileHash "$Out.partial" -Algorithm SHA256).Hash -ne 'e04507eab31b829b876e29d408af94ad76295edbf31cb4f303adc8ad1324e23e') { throw "wrong checksum: delete $Out.partial and run this again" }
+    Move-Item "$Out.partial" $Out
+  }
+} elseif ($Original) {
   foreach ($i in 1, 2) { $n = "Qwen4-35B-A3B-UD-$Build-0000$i-of-00002.gguf"; Get-File "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-$Build/$n" (Join-Path $S $n) }
   $Out = Join-Path $S "Qwen4-35B-A3B-UD-$Build-00001-of-00002.gguf"
 } elseif (-not (Test-Path $Out)) {

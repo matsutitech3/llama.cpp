@@ -100,6 +100,7 @@ function Get-OryonFit([double]$ramGB, [double]$weightsGB = 0) {
 # Weights in memory (GB) of a split file like Unsloth's, where the second part is the lookup table that stays on the SSD. 0 = not such a file.
 function Get-OryonWeightsGB([string]$model) {
   if (-not $model -or -not (Test-Path $model)) { return 0 }
+  if ($model -match 'Agnes-3\.1-Flash[^\\/]*\.gguf$') { return [Math]::Round(((Get-Item $model).Length - 11520258240 - 3820000000) / 1e9, 1) }   # one file, table included; the repeated layers are kept once
   if ($model -match '-oryon\.gguf$') { return [Math]::Round(((Get-Item $model).Length - 11520258240) / 1e9, 1) }   # oryon-tune-model.ps1: one file, table included
   if ($model -notmatch '-00001-of-00002\.gguf$') { return 0 }
   return [Math]::Round((Get-Item $model).Length / 1e9, 1)

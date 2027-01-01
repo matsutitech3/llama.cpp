@@ -1,5 +1,5 @@
 <#
-  oryon-serve.ps1 -- run the Qwen4-35B-A3B iq4nl-d4 server in hybrid mode (GPU prefill on the Adreno, CPU decode on the prime cores).
+  oryon-serve.ps1 -- run the Qwen4-35B-A3B (or Agnes 3.1 Flash) server in hybrid mode (GPU prefill on the Adreno, CPU decode on the prime cores).
     powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1            # OpenAI-compatible server on http://127.0.0.1:8082
     powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1 -Code      # with MTP drafts: faster file edits, JSON and code, slower prose
     powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1 -Stop
@@ -32,15 +32,17 @@ $free = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
 if ($cfg.need_free_gb -and $free -lt $cfg.need_free_gb) { Write-Warning ('{0:N1} GB of RAM is free; about {1} GB is needed for full speed. Close large programs (browsers, Docker, virtual machines), or lower -Ctx.' -f $free, $cfg.need_free_gb) }
 $env:GGML_OPENCL_HYBRID = '1'
 if (-not $env:GGML_OPENCL_QSA_GATHER) { $env:GGML_OPENCL_QSA_GATHER = '1' }   # fast prompt reading in long contexts; off by default in builds before 2026-12-29
-$a = @('-m', $mf, '--alias', 'qwen4', '-c', "$Ctx", '-np', "$Slots", '--kv-unified', '--jinja', '--port', "$Port",
+$agnes = (Split-Path $mf -Leaf) -like 'Agnes-3.1-Flash*'
+$a = @('-m', $mf, '--alias', $(if ($agnes) { 'agnes' } else { 'qwen4' }), '-c', "$Ctx", '-np', "$Slots", '--kv-unified', '--jinja', '--port', "$Port",
        '-ngl', '0', '-t', "$($cfg.threads)", '-tb', "$($cfg.threads)", '-fa', 'on', '-ub', "$($cfg.ub)", '--lazy-mode', 'on', '--cache-ram', "$CacheRamMiB")
 if ($cfg.decode_mask) { $a += @('-C', $cfg.decode_mask, '--cpu-strict', '1', '-Cb', $cfg.decode_mask, '--cpu-strict-batch', '1') }
 Remove-Item Env:LLAMA_MTP_VOCAB -ErrorAction SilentlyContinue
-if ($Code) {   # drafts pause by themselves when they do not pay; the drafter proposes only the first 65536 tokens of the vocabulary
+if ($Code -and $agnes) { $a += @('--spec-type', 'draft-mtp', '--spec-draft-n-max', '2') }   # the draft layer is in the model file
+elseif ($Code) {   # drafts pause by themselves when they do not pay; the drafter proposes only the first 65536 tokens of the vocabulary
   $df = $cfg.drafter; if (-not $df -or -not (Test-Path $df)) { throw 'No drafter: run oryon-make-model.ps1 -Drafter (1.6 GB download) first.' }
   $env:LLAMA_MTP_VOCAB = '65536'; $a += @('-md', $df, '--spec-type', 'draft-mtp', '--spec-draft-n-max', '3', '-ngld', '0')
 }
-$a += @('--temp', '1.0', '--top-p', '0.95', '--top-k', '20', '--min-p', '0.01', '--presence-penalty', '1.5')
+$a += @('--temp', '1.0', '--top-p', '0.95', '--top-k', '20', '--min-p', '0.01', '--presence-penalty', $(if ($agnes) { '1.0' } else { '1.5' }))
 $a += @('--chat-template-kwargs', $(if ($NoThink) { Get-JsonArg '{"reasoning_effort":"off","enable_thinking":false}' } else { Get-JsonArg ('{"reasoning_effort":"' + $Effort + '"}') }))
 $a += $Extra
 Write-Host ("$(Split-Path $mf -Leaf) | hybrid$(if ($Code) { ' + MTP drafts' }) | ctx {0} | {1} slots | decode {2} threads mask {3} | prompt cache {4} MiB | http://127.0.0.1:{5}" -f $Ctx, $Slots, $cfg.threads, $cfg.decode_mask, $CacheRamMiB, $Port)
