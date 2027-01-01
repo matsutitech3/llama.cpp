@@ -1,0 +1,28 @@
+== node fx21.cloud.r-ccs.riken.jp part prY commit 659a1cff9 qwen4exp: tensor parallelism from the whole file (LLAMA_TP), sums insi
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx21-root xfs, free 412G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_23:04:08 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2027-01-01_01:06:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d0c001b93-77b3d6de0-6b367d70-19ca0000-2aeaa0000.bin
+    2026-12-31_22:03:39 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d9f0089e9-7b9aacde0-6b3649f5-21210000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1695073 s ago)
+== stage: untimed load took 51 s
+loop: 174 tensors of the later passes left out; the copies that were written anew differ by 5.69 % rms
+246 of 1086 tensors changed, 20.23 -> 18.64 GB; file 32.93 GB
+   converted in 202 s
+   32929224000
+== 249088 tokens
+13:59:51 qwen4-1-solo on 1 node(s): fx21
+14:03:32 the tables are on the SSD now: starting once more
+14:05:18 ready after 329 s, GB left 0.0
+   ANSWER 'The capital of Japan is Tokyo, a bustling metropolis known for its blend of modern and traditional culture. It is renowned for its vibrant city life, iconic landmarks like the Tokyo Tower and Senso-ji Temple, and its status as a global center for technology, fashion, and cuisine.' 1.9 tok/s
+   ANSWER 'Here\'s a Python function that returns the n-th Fibonacci number using an efficient iterative approach:\n\n```python\ndef fibonacci(n):\n    """\n    Return the n-th Fibonacci number.\n    \n    Args:\n        n (int): The position in the Fibonacci sequence (0-indexed).\n        \n    Returns:\n        int: The n-th Fibonacci number.\n        \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n <= 1:\n        return n\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n\n\n# Test\nif __name__ == "__main__":\n    # Test basic cases\n    assert fibonacci(0) 8.1 tok/s
+   ANSWER 'The trip is **3 hours and 25 minutes**.\n\nFrom 9:40 to 13:05:\n- 9:40 → 12:40 = 3 hours\n- 12:40 → 13:05 = 25 minutes' 5.8 tok/s
+   code    1 at once: 2.0 tok/s each (495.5 ms a token), slowest 2.0, longest pause 2.44 s
+   prose   1 at once: 2.0 tok/s each (506.1 ms a token), slowest 2.0, longest pause 1.90 s
+== operations of a token
+cp: cannot create regular file '/tmp/satoshi.matsuoka/prod-570117/bin/llama-server': Text file busy
+srun: error: fx21: task 0: Exited with exit code 1
+== cannot copy the programs
+grep: /home/users/satoshi.matsuoka/gpl-rdv/prod-570117-y/server.log: No such file or directory
+awk: fatal: cannot open file `/home/users/satoshi.matsuoka/gpl-rdv/prod-570117-y/server.log' for reading (No such file or directory)
+== done
