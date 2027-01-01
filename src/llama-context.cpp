@@ -4504,10 +4504,14 @@ public:
 
     bool want(int il) const override { return il >= l0 && il < l1; }
 
+    ~llama_io_write_file() { try { flush(); } catch (...) {} }
+
     void write(const void * src, size_t size) override {
-        file->write_raw(src, size);
         size_written += size;
+        if (size <= 64) { small.insert(small.end(), (const uint8_t *) src, (const uint8_t *) src + size); if (small.size() >= (1u << 20)) flush(); return; }
+        flush(); file->write_raw(src, size);
     }
+    void flush() { if (!small.empty()) { file->write_raw(small.data(), small.size()); small.clear(); } }   // before the file is used directly
 
     void write_tensor(ggml_tensor * tensor, size_t offset, size_t size) override {
         temp_buffer.resize(size);
@@ -4550,6 +4554,7 @@ public:
 private:
     llama_file * file;
     int l0, l1, tp, rank;
+    std::vector<uint8_t> small;
     size_t size_written = 0;
     std::vector<uint8_t> temp_buffer;
 };
@@ -4567,13 +4572,26 @@ void llama_io_read_i::read_rows(ggml_tensor * tensor, size_t offset, size_t n_ro
 class llama_io_read_file : public llama_io_read_i {
 public:
     llama_io_read_file(llama_file * f) : file(f) {}
+    ~llama_io_read_file() { sync(); }
+    llama_io_read_file(const llama_io_read_file &) = delete;
+    llama_io_read_file(llama_io_read_file && o) noexcept : file(o.file), ahead(std::move(o.ahead)), ahead_at(o.ahead_at), size_read(o.size_read) { o.ahead.clear(); o.ahead_at = 0; }
 
+    // the cells' positions come as 3 - 4 reads of 4 bytes each, from every part: through the file they took 30 us a token on the A64FX, 8 s for 240k tokens (p147)
     void read(void * dst, size_t size) override {
-        file->read_raw(dst, size);
         size_read += size;
+        if (size <= ahead.size() - ahead_at) { memcpy(dst, ahead.data() + ahead_at, size); ahead_at += size; return; }
+        sync();
+        if (size <= 64) {
+            const size_t n = std::min<size_t>(1u << 20, file->size() - file->tell());
+            if (n >= size) { ahead.resize(n); file->read_raw(ahead.data(), n); memcpy(dst, ahead.data(), size); ahead_at = size; return; }
+        }
+        file->read_raw(dst, size);
     }
+    // the file's position is where the reads are
+    void sync() { if (ahead_at < ahead.size()) file->seek(file->tell() - (ahead.size() - ahead_at), SEEK_SET); ahead.clear(); ahead_at = 0; }
 
     void read_tensor(ggml_tensor * tensor, size_t offset, size_t size) override {
+        sync();
         if (size >= par_min() && parallel(tensor, offset, size >> 12, 4096, { { 0, 4096 } })) {
             const size_t done = size >> 12 << 12; offset += done; size -= done; if (size == 0) return;
         }
@@ -4583,6 +4601,7 @@ public:
     }
 
     void read_rows(ggml_tensor * tensor, size_t offset, size_t n_rows, size_t row_size, const std::vector<std::pair<uint64_t, uint64_t>> & parts) override {
+        sync();
         if (n_rows * row_size < par_min() || !parallel(tensor, offset, n_rows, row_size, parts)) llama_io_read_i::read_rows(tensor, offset, n_rows, row_size, parts);
     }
 
@@ -4618,6 +4637,7 @@ private:
     }
 
     llama_file * file;
+    std::vector<uint8_t> ahead; size_t ahead_at = 0;
     size_t size_read = 0;
     std::vector<uint8_t> temp_buffer;
 };
@@ -5130,7 +5150,7 @@ bool llama_context::state_save_file(const char * filepath, const llama_token * t
 
     // save the context state using stream saving
     llama_io_write_file io(&file);
-    state_write_data(io);
+    state_write_data(io); io.flush();
 
     return true;
 }
@@ -5203,7 +5223,7 @@ size_t llama_context::state_seq_load_file(llama_seq_id seq_id, const char * file
             LLAMA_LOG_ERROR("%s: failed to restore sequence state\n", __func__);
             return 0;
         }
-        GGML_ASSERT(!io_parts.parts.empty() || nread <= state_size);   // (a stage may read later parts only: larger ones than this file)
+        io_file.sync(); GGML_ASSERT(!io_parts.parts.empty() || nread <= state_size);   // (a stage may read later parts only: larger ones than this file)
         GGML_ASSERT(!io_parts.parts.empty() || nread + sizeof(uint32_t) * 3 + sizeof(llama_token) * *n_token_count_out == file.tell());
     }
 
@@ -5238,7 +5258,7 @@ size_t llama_context::state_seq_save_file(llama_seq_id seq_id, const char * file
 
         // save the context state using stream saving
         llama_io_write_file io(&file, cuts[s], tp == 1 && s + 1 < cuts.size() ? cuts[s + 1] : INT_MAX, tp, tp > 1 ? (int) s : 0);
-        state_seq_write_data(io, seq_id, 0);
+        state_seq_write_data(io, seq_id, 0); io.flush();
 
         const size_t res = file.tell();
         GGML_ASSERT(res == sizeof(uint32_t) * 3 + sizeof(llama_token) * n_token_count + io.n_bytes());
@@ -5253,7 +5273,7 @@ size_t llama_context::state_seq_save_part(const char * filepath, llama_seq_id se
     llama_file file(filepath, "wb"); file.write_raw(head, n_head);
     llama_io_write_file io(&file, 0, INT_MAX, tp, rank);
     io.write(&io_magic, sizeof(io_magic)); io.write(&seq_id, sizeof(seq_id));
-    return state_seq_write_data(io, seq_id, 0);
+    const size_t n = state_seq_write_data(io, seq_id, 0); io.flush(); return n;
 }
 
 size_t llama_context::state_write_data(llama_io_write_i & io) {
