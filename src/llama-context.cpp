@@ -18,6 +18,8 @@ extern std::function<void(int32_t)> g_qwen4exp_ple_spec;   // models/qwen4exp.cp
 #include "llama.h"
 
 #include <algorithm>
+#include <atomic>
+#include <thread>
 #include <cinttypes>
 #include <climits>
 #include <unistd.h>
@@ -4572,9 +4574,16 @@ public:
     }
 
     void read_tensor(ggml_tensor * tensor, size_t offset, size_t size) override {
+        if (size >= (8u << 20) && parallel(tensor, offset, size >> 12, 4096, { { 0, 4096 } })) {
+            const size_t done = size >> 12 << 12; offset += done; size -= done; if (size == 0) return;
+        }
         temp_buffer.resize(size);
         read(temp_buffer.data(), size);
         ggml_backend_tensor_set(tensor, temp_buffer.data(), offset, size);
+    }
+
+    void read_rows(ggml_tensor * tensor, size_t offset, size_t n_rows, size_t row_size, const std::vector<std::pair<uint64_t, uint64_t>> & parts) override {
+        if (n_rows * row_size < (8u << 20) || !parallel(tensor, offset, n_rows, row_size, parts)) llama_io_read_i::read_rows(tensor, offset, n_rows, row_size, parts);
     }
 
     size_t n_bytes() override {
@@ -4582,6 +4591,31 @@ public:
     }
 
 private:
+    // rows of a big tensor by many threads, each with its own stretch of the file, straight into the tensor: one thread took 10 s for a state of 120k tokens (p143). LLAMA_STATE_THREADS=1: off
+    bool parallel(ggml_tensor * tensor, size_t offset, size_t n_rows, size_t row_size, const std::vector<std::pair<uint64_t, uint64_t>> & parts) {
+#ifdef __linux__
+        static const int nt = getenv("LLAMA_STATE_THREADS") ? atoi(getenv("LLAMA_STATE_THREADS")) : std::min(24, (int) std::max(1u, std::thread::hardware_concurrency() / 2));
+        if (nt < 2 || !tensor->data || !tensor->buffer || !ggml_backend_buffer_is_host(tensor->buffer)) return false;
+        const int fd = file->file_id(); const size_t at = file->tell(); size_t n = 0; for (const auto & p : parts) n += p.second;
+        if (offset + n_rows * n > ggml_nbytes(tensor) || at + n_rows * row_size > file->size()) return false;
+        const size_t step = std::max<size_t>(1, (size_t) (4 << 20) / row_size); std::atomic<size_t> next{0}; std::atomic<bool> ok{true}; std::vector<std::thread> th; uint8_t * dst = (uint8_t *) tensor->data + offset;
+        const bool whole = parts.size() == 1 && n == row_size;
+        for (int t = 0; t < nt; t++) th.emplace_back([&] {
+            std::vector<uint8_t> in; if (!whole) in.resize(step * row_size);
+            for (size_t i; ok && (i = next.fetch_add(step)) < n_rows; ) {
+                const size_t m = std::min(step, n_rows - i); uint8_t * b = whole ? dst + i * n : in.data();
+                for (size_t g = 0; g < m * row_size; ) { const ssize_t k = pread(fd, b + g, m * row_size - g, (off_t) (at + i * row_size + g)); if (k <= 0) { ok = false; return; } g += (size_t) k; }
+                if (!whole) { uint8_t * d = dst + i * n; for (size_t j = 0; j < m; j++) for (const auto & p : parts) { memcpy(d, b + j * row_size + p.first, p.second); d += p.second; } }
+            }
+        });
+        for (auto & t : th) t.join();
+        if (!ok) return false;
+        file->seek(at + n_rows * row_size, SEEK_SET); size_read += n_rows * row_size; return true;
+#else
+        (void) tensor; (void) offset; (void) n_rows; (void) row_size; (void) parts; return false;
+#endif
+    }
+
     llama_file * file;
     size_t size_read = 0;
     std::vector<uint8_t> temp_buffer;
@@ -4606,6 +4640,10 @@ public:
     void read_tensor(ggml_tensor * tensor, size_t offset, size_t size) override {
         if (cur < 0) throw std::runtime_error("this kind of memory does not load states in parts");
         parts[cur]->io.read_tensor(tensor, offset, size);
+    }
+    void read_rows(ggml_tensor * tensor, size_t offset, size_t n_rows, size_t row_size, const std::vector<std::pair<uint64_t, uint64_t>> & p) override {
+        if (cur < 0) throw std::runtime_error("this kind of memory does not load states in parts");
+        parts[cur]->io.read_rows(tensor, offset, n_rows, row_size, p);
     }
     void select(int il) override { cur = -1; if (il >= 0) for (size_t i = 0; i < parts.size(); i++) if (parts[i]->l0 <= il) cur = (int) i; }
     uint32_t read_layer_count() override { uint32_t n = 0; for (auto & p : parts) n += p->io.read_layer_count(); return n; }

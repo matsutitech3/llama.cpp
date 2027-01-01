@@ -352,10 +352,12 @@ bool server_stages::attach(llama_context * ctx) {
 // PD_SEND=<state-send> PD_TO=host:port: a part goes to the answering node and is gone here; otherwise it stays
 static bool send_part(const std::string & name) {
     const char * send = getenv("PD_SEND"), * to = getenv("PD_TO"); if (!send || !to || !*to) return true;
-    std::vector<pid_t> pids; bool ok = true; const std::string l = std::string(to) + ",";   // to every node named, at once
+    std::vector<pid_t> pids; bool ok = true; std::string l = std::string(to) + ",";   // to every node named, at once
     const size_t at = name.rfind('@'); const int only = at == std::string::npos || name.find('/', at) != std::string::npos ? -1 : atoi(name.c_str() + at + 1); int k = 0;   // NAME@2.bin: to the third of them alone
+    const bool groups = l.find(';') != std::string::npos;   // h0:p,h1:p;h2:p,h3:p: answering servers of several nodes each (tensor parallelism); NAME@1.bin goes to all nodes of the second one
+    if (groups) { size_t a = 0; for (int i = 0; i < std::max(only, 0) && a != std::string::npos; i++) { a = l.find(';', a); if (a != std::string::npos) a++; } if (a == std::string::npos) return false; const size_t e = l.find(';', a); l = l.substr(a, e == std::string::npos ? e : e - a) + ","; }
     for (size_t a = 0, e; (e = l.find(',', a)) != std::string::npos; a = e + 1) {
-        if (only >= 0 && k++ != only) continue;
+        if (!groups && only >= 0 && k++ != only) continue;
         const std::string one = l.substr(a, e - a); const size_t c = one.find(':'); if (c == std::string::npos) continue;
         const std::string host = one.substr(0, c), port = one.substr(c + 1); const char * argv[] = { send, "send", host.c_str(), port.c_str(), name.c_str(), nullptr }; pid_t pid;
         if (posix_spawn(&pid, send, nullptr, nullptr, (char * const *) argv, environ) == 0) pids.push_back(pid); else ok = false;
