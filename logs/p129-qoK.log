@@ -1,0 +1,162 @@
+== node fx25.cloud.r-ccs.riken.jp part qoK commit 8c777c6ec attention: queries with few heads take 16 lanes and a balanced list of
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx25-root xfs, free 345G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-17_12:12:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-31_22:04:23 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+    2026-12-26_01:01:38 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-2008c090-770a8b080-6b2e9354-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1322942 s ago)
+== stage: untimed load took 52 s
+== flashnext-tp4, no drafts, window 131072
+19:42:31 flashnext-tp4 on 4 node(s): fx25,fx26,fx27,fx28
+== no server on fx25
+srun: error: fx25: task 0: Exited with exit code 1
+srun: error: fx28: task 3: Exited with exit code 1
+srun: error: fx26: task 1: Terminated
+srun: error: fx27: task 2: Terminated
+3: ggml-xgroup: node 1 does not answer
+0: ggml-xgroup: node 1 does not answer
+srun: error: fx25: task 0: Exited with exit code 1
+srun: Terminating StepId=570904.2
+srun: error: fx28: task 3: Exited with exit code 1
+srun: error: fx26: task 1: Terminated
+srun: error: fx27: task 2: Terminated
+srun: Force Terminated StepId=570904.2
+0: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+0: build_ffn_half: layer 0: FFN half as one SDOT node
+0: build_mixer_half: layer 0: mixer half as one SDOT node
+0: ggml-xgroup: node 0 of 4
+0: ggml-xgroup: node 1 does not answer
+1: ggml-xgroup: node 1 of 4
+2: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+2: build_ffn_half: layer 0: FFN half as one SDOT node
+2: build_mixer_half: layer 0: mixer half as one SDOT node
+2: ggml-xgroup: node 2 of 4
+3: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+3: build_ffn_half: layer 0: FFN half as one SDOT node
+3: build_mixer_half: layer 0: mixer half as one SDOT node
+3: ggml-xgroup: node 1 does not answer
+3: ggml-xgroup: node 3 of 4
+srun: error: fx25: task 0: Exited with exit code 1
+srun: error: fx26: task 1: Terminated
+srun: error: fx27: task 2: Terminated
+srun: error: fx28: task 3: Exited with exit code 1
+== flashnext-tp4, DFlash-2, operations, window 65536
+19:46:00 flashnext-tp4 on 4 node(s): fx25,fx26,fx27,fx28
+19:47:55 ready after 115 s, GB left 3.2 3.5 3.5 5.2
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern skyscrapers and traditional temples. It is globally recognized as a major economic hub and a cultural center famous for its cutting-edge technology, vibrant pop culture, and exquisite cuisine.' 47.4 tok/s
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer indicating the position in the Fibonacci sequence.\n        \n    Returns:\n        The n-th Fibonacci number.\n        \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n\n\ndef test_fibonacci():\n   98.7 tok/s
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Brief Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **3 hours and 25 minutes**.' 79.7 tok/s
+   code    1 at once: 89.3 tok/s each (11.2 ms a token), slowest 89.3, longest pause 0.08 s
+   prose   1 at once: 53.1 tok/s each (18.8 ms a token), slowest 53.1, longest pause 0.08 s
+   WIN flashnext-tp4          code  depth   2048:   2048 tokens read at  394.7 tok/s, first token after     5.2 s | decode  47.31 tok/s | 223 drafted, 51% accepted
+   WIN flashnext-tp4          prose depth   2305:     58 tokens read at  143.6 tok/s, first token after     0.4 s | decode  44.63 tok/s | 171 drafted, 42% accepted
+   errors in the server's log: 1
+2027-01-01 19:48:32 stopped
+0: 1.53.209.609 I tensor parallelism: 4 nodes connected
+0: 1.56.324.537 I slot print_timing: id  0 | task 0 | draft acceptance = 0.41558 (   32 accepted /    77 generated), mean len =  3.13
+0: 1.57.533.785 I common_speculative_begin: drafts in the last request: 21 rounds with a draft (3.7 tokens each), 3 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 19.8 ms, drafter 6.8 ms, verify 47.1 ms for 4, 53.4 for 7
+0: 2.00.058.088 I slot print_timing: id  0 | task 27 | draft acceptance = 0.88983 (  210 accepted /   236 generated), mean len =  7.00
+0: 2.00.675.466 I common_speculative_begin: drafts in the last request: 38 rounds with a draft (6.2 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 20.7 ms, drafter 7.1 ms, verify 47.9 ms for 4, 60.7 for 7
+0: 2.02.056.161 I slot print_timing: id  0 | task 69 | draft acceptance = 0.70968 (   88 accepted /   124 generated), mean len =  5.40
+0: 2.03.077.236 I common_speculative_begin: drafts in the last request: 22 rounds with a draft (5.6 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 21.7 ms, drafter 6.9 ms, verify 49.3 ms for 4, 60.4 for 7
+0: 2.06.435.583 I slot print_timing: id  0 | task 94 | draft acceptance = 0.86380 (  241 accepted /   279 generated), mean len =  6.36
+0: 2.06.890.766 I common_speculative_begin: drafts in the last request: 56 rounds with a draft (5.0 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 21.4 ms, drafter 7.3 ms, verify 49.2 ms for 4, 60.8 for 7
+0: 2.12.542.533 I slot print_timing: id  0 | task 155 | draft acceptance = 0.54799 (  177 accepted /   323 generated), mean len =  3.64
+0: 2.20.048.950 I common_speculative_begin: drafts in the last request: 120 rounds with a draft (2.7 tokens each), 1 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 22.4 ms, drafter 7.1 ms, verify 49.6 ms for 4, 62.2 for 7
+0: 2.24.256.019 I slot print_timing: id  0 | task 280 | draft acceptance = 0.50673 (  113 accepted /   223 generated), mean len =  3.26
+0: 2.24.677.871 I common_speculative_begin: drafts in the last request: 85 rounds with a draft (2.6 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 21.3 ms, drafter 10.1 ms, verify 48.1 ms for 4, 61.3 for 7
+0: 2.29.136.833 I slot print_timing: id  0 | task 372 | draft acceptance = 0.42105 (   72 accepted /   171 generated), mean len =  2.76
+0: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+0: build_ffn_half: layer 0: FFN half as one SDOT node
+0: build_mixer_half_rp: layer 0: T=1: mixer half (replay) as one SDOT node
+0: ggml-xgroup: node 0 of 4
+0: slurmstepd: error: *** STEP 570904.5 ON fx25 CANCELLED AT 2027-01-01T19:48:30 ***
+1: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+1: build_ffn_half: layer 0: FFN half as one SDOT node
+1: build_mixer_half_rp: layer 0: T=1: mixer half (replay) as one SDOT node
+1: ggml-xgroup: node 1 of 4
+2: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+2: build_ffn_half: layer 0: FFN half as one SDOT node
+2: build_mixer_half_rp: layer 0: T=1: mixer half (replay) as one SDOT node
+0: === GGML_OP_PROF (thread 0): compute 220.6 ms, barrier-wait 25.6 ms ===
+0: === per decode graph: wall in ggml_graph_compute 16327 us, host gap between graphs 3307 us (15 graphs) ===
+0: === per decode graph wall: min 15950  p50 16101  p90 16825  max 17644 us ===
+0: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+0: CUSTOM[f32,pp]                                                                     142.4       4.3    1260     116.4   0.00    1191
+0: FLASH_ATTN_EXT[D=256 H=6 Hkv=1 Nq=1 Nkv=2560 k=f16,pp]                              15.1       0.2     180      85.0   0.18      31
+0: CUSTOM[f32,tg]                                                                       6.4       0.5     195      35.2   0.00     351
+0: FLASH_ATTN_EXT[D=128 H=32 Hkv=8 Nq=8 Nkv=2560 k=f16,pp]                              6.2       0.3      10     652.1   0.51      16
+0: GET_ROWS[f8_e4m3 ne=160x16x1x1,pp]                                                   3.0       2.5      15     369.0   0.00       0
+0: MAP_CUSTOM1[f32,tg]                                                                  4.9       0.2     180      28.2   0.00       1
+0: MUL_MAT[q8_0 K=2560 M=1024 T=1,tg]                                                   3.9       1.1     150      33.6   0.16      83
+0: SET_ROWS[f32,pp]                                                                     3.6       0.6     965       4.4   0.00   12794
+0: LIGHTNING_INDEXER[f32,tg]                                                            0.3       3.9     180      23.4   0.00    1437
+0: MUL_MAT[bf16 K=2560 M=62080 T=1,tg]                                                  3.3       0.2      15     230.3   1.38    1380
+0: MUL_MAT[bf16 K=2560 M=2560 T=1,tg]                                                   3.2       0.1      15     219.3   0.06      60
+0: MUL_MAT[bf16 K=2560 M=3072 T=1,tg]                                                   2.6       0.5     180      17.2   0.91     912
+0: MUL_MAT[bf16 K=2560 M=248320 T=8,pp]                                                 2.8       0.1       2    1457.0   6.98     873
+0: MUL_MAT[bf16 K=2560 M=256 T=1,tg]                                                    0.8       1.9     360       7.7   0.17     171
+0: MUL_MAT[bf16 K=1536 M=2560 T=1,tg]                                                   2.1       0.4     180      13.9   0.57     567
+0: TOP_K[f32,tg]                                                                        2.4       0.1     180      13.8   0.00       0
+0: MUL_MAT[bf16 K=2560 M=128 T=1,tg]                                                    1.1       1.1     180      12.4   0.05      53
+0: TOP_K_MASK[f16,tg]                                                                   1.2       0.9     180      11.7   0.00       2
+0: ROPE[f32,pp]                                                                         1.4       0.5     455       4.2   0.00       4
+0: MUL_MAT[bf16 K=2560 M=512 T=1,tg]                                                    0.4       1.1     180       8.4   0.31     313
+0: ROPE[f32,tg]                                                                         1.1       0.3     360       3.8   0.00       0
+0: MUL_MAT[q8_0 K=2560 M=7680 T=8,pp]                                                   1.0       0.0      20      53.7   5.86     389
+0: SCALE[f32,tg]                                                                        0.6       0.3     285       3.5   0.00       2
+0: MUL_MAT[q8_0 K=12800 M=2560 T=1,tg]                                                  0.9       0.1      15      63.0   1.04     553
+0: MUL_MAT[bf16 K=2560 M=10240 T=1,tg]                                                  0.7       0.1      15      53.4   0.98     982
+0: ADD[f32 ne=128x1x1x1,tg]                                                             0.5       0.2     540       1.4   0.00       1
+0: ADD[f32 ne=2560x1x1x1,tg]                                                            0.6       0.1     270       2.5   0.00      12
+0: TOP_K[f32,pp]                                                                        0.7       0.0       2     329.0   0.00      24
+0: MUL_MAT[q8_0 K=7680 M=2560 T=8,pp]                                                   0.5       0.1      10      63.4   4.96     329
+== flashnext-tp4, DFlash-2, router in 8 bits, window 131072
+19:48:32 flashnext-tp4 on 4 node(s): fx25,fx26,fx27,fx28
+19:51:17 ready after 165 s, GB left 2.1 2.3 2.3 3.9
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern technology and traditional culture. It is globally recognized for its iconic landmarks, such as the Shibuya Crossing and Senso-ji Temple, as well as its vibrant culinary scene and efficient public transportation system.' 51.9 tok/s
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer representing the position in the Fibonacci sequence.\n        \n    Returns:\n        The n-th Fibonacci number.\n        \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n\n\ndef test_fibonacci():\n 90.0 tok/s
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **3 hours and 25 minutes**.' 75.7 tok/s
+   code    1 at once: 70.6 tok/s each (14.2 ms a token), slowest 70.6, longest pause 0.26 s
+   code    2 at once: 26.3 tok/s each (38.1 ms a token), slowest 22.9, longest pause 4.29 s
+   code    4 at once: 17.3 tok/s each (57.9 ms a token), slowest 12.8, longest pause 3.67 s
+   prose   1 at once: 49.1 tok/s each (20.4 ms a token), slowest 49.1, longest pause 0.09 s
+   prose   2 at once: 18.7 tok/s each (53.4 ms a token), slowest 18.2, longest pause 0.17 s
+   prose   4 at once: 11.8 tok/s each (84.7 ms a token), slowest 11.1, longest pause 4.35 s
+   WIN flashnext-tp4          code  depth   2048:   2048 tokens read at   54.0 tok/s, first token after    37.9 s | decode  47.86 tok/s | 195 drafted, 58% accepted
+   WIN flashnext-tp4          prose depth   2305:     58 tokens read at    6.6 tok/s, first token after     8.8 s | decode  50.60 tok/s | 36 drafted, 42% accepted
+   WIN flashnext-tp4          code  depth   8192:   5688 tokens read at   51.3 tok/s, first token after   111.0 s | decode  51.50 tok/s | 164 drafted, 59% accepted
+   WIN flashnext-tp4          prose depth   8449:     58 tokens read at    6.5 tok/s, first token after     8.9 s | decode  49.74 tok/s | 76 drafted, 47% accepted
+   WIN flashnext-tp4          code  depth  32768:  24120 tokens read at   50.0 tok/s, first token after   482.2 s | decode  48.94 tok/s | 175 drafted, 59% accepted
+   WIN flashnext-tp4          prose depth  33025:     58 tokens read at    6.4 tok/s, first token after     9.1 s | decode  47.92 tok/s | 245 drafted, 55% accepted
+   WIN flashnext-tp4          code  depth 120000:  86776 tokens read at  156.5 tok/s, first token after   554.7 s | decode  50.98 tok/s | 223 drafted, 69% accepted
+   WIN flashnext-tp4          prose depth 120257:     58 tokens read at   98.3 tok/s, first token after     0.6 s | decode  40.47 tok/s | 260 drafted, 53% accepted
+   errors in the server's log: 1
+2027-01-01 20:15:43 stopped
+0: 17.26.501.536 I common_speculative_begin: drafts in the last request: 31 rounds with a draft (2.5 tokens each), 127 without, 4 silent guesses, stopped 1 times, started again 0 times; plain round 17.7 ms, drafter 13.1 ms, verify 46.9 ms for 4, 59.6 for 7
+0: 17.30.568.246 I slot print_timing: id  0 | task 1379 | draft acceptance = 0.59429 (  104 accepted /   175 generated), mean len =  4.15
+0: 17.39.688.719 I common_speculative_begin: drafts in the last request: 56 rounds with a draft (3.1 tokens each), 36 without, 2 silent guesses, stopped 1 times, started again 1 times; plain round 20.4 ms, drafter 13.1 ms, verify 50.5 ms for 4, 64.1 for 7
+0: 17.43.841.603 I slot print_timing: id  0 | task 1524 | draft acceptance = 0.55102 (  135 accepted /   245 generated), mean len =  3.45
+0: 2.43.963.679 I tensor parallelism: 4 nodes connected
+0: 2.56.295.288 I slot print_timing: id  0 | task 0 | draft acceptance = 0.53846 (   35 accepted /    65 generated), mean len =  3.69
+0: 26.58.657.622 I common_speculative_begin: drafts in the last request: 63 rounds with a draft (3.9 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 22.5 ms, drafter 13.1 ms, verify 52.3 ms for 4, 66.2 for 7
+0: 27.02.561.549 I slot print_timing: id  0 | task 1591 | draft acceptance = 0.68610 (  153 accepted /   223 generated), mean len =  4.73
+0: 27.03.343.995 I common_speculative_begin: drafts in the last request: 45 rounds with a draft (5.0 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 23.1 ms, drafter 13.1 ms, verify 58.5 ms for 4, 74.9 for 7
+0: 27.08.261.197 I slot print_timing: id  0 | task 1809 | draft acceptance = 0.52692 (  137 accepted /   260 generated), mean len =  3.49
+0: 3.06.142.334 I common_speculative_begin: drafts in the last request: 23 rounds with a draft (2.8 tokens each), 3 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 18.3 ms, drafter 9.7 ms, verify 44.0 ms for 4, 50.3 for 7
+0: 3.08.908.946 I slot print_timing: id  0 | task 29 | draft acceptance = 0.92140 (  211 accepted /   229 generated), mean len =  7.21
+0: 3.19.865.798 I slot print_timing: id  1 | task 70 | draft acceptance = 0.72650 (   85 accepted /   117 generated), mean len =  5.25
+0: 3.33.425.303 I slot print_timing: id  2 | task 97 | draft acceptance = 0.75163 (  230 accepted /   306 generated), mean len =  5.60
+0: 3.42.863.089 I common_speculative_begin: drafts in the last request: 64 rounds with a draft (4.8 tokens each), 4 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 20.9 ms, drafter 10.3 ms, verify 50.4 ms for 4, 62.8 for 7
+0: 3.55.982.156 I slot print_timing: id  2 | task 169 | draft acceptance = 0.66576 (  245 accepted /   368 generated), mean len =  5.62
+0: 3.57.266.814 I slot print_timing: id  3 | task 170 | draft acceptance = 0.49664 (  222 accepted /   447 generated), mean len =  4.26
+0: 4.27.163.820 I common_speculative_begin: drafts in the last request: 37 rounds with a draft (6.2 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 19.9 ms, drafter 9.9 ms, verify 45.9 ms for 4, 59.9 for 7
+0: 4.27.164.256 I common_speculative_begin: drafts in the last request: 21 rounds with a draft (5.6 tokens each), 3 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 17.6 ms, drafter 9.8 ms, verify 42.1 ms for 4, 55.0 for 7
+0: 4.27.164.635 I common_speculative_begin: drafts in the last request: 1 rounds with a draft (7.0 tokens each), 0 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 20.9 ms, drafter 10.3 ms, verify 50.4 ms for 4, 62.8 for 7
+0: 4.27.165.015 I common_speculative_begin: drafts in the last request: 21 rounds with a draft (4.0 tokens each), 3 without, 0 silent guesses, stopped 0 times, started again 0 times; plain round 24.9 ms, drafter 10.2 ms, verify 50.5 ms for 4, 61.9 for 7
+0: 4.39.397.854 I slot print_timing: id  1 | task 252 | draft acceptance = 0.64550 (  244 accepted /   378 generated), mean len =  5.52
+0: 4.43.052.380 I slot print_timing: id  0 | task 251 | draft acceptance = 0.45951 (  227 accepted /   494 generated), mean len =  4.15
+0: 4.50.547.146 I slot print_timing: id  3 | task 253 | draft acceptance = 0.29559 (  201 accepted /   680 generated), mean len =  3.05
+0: 4.50.570.957 I slot print_timing: id  2 | task 250 | draft acceptance = 0.29718 (  200 accepted /   673 generated), mean len =  3.04
+0: 5.06.309.037 I slot print_timing: id  1 | task 355 | draft acceptance = 0.49505 (  100 accepted /   202 generated), mean len =  3.27
+== done
