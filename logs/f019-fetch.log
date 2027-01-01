@@ -99,3 +99,4 @@ tensor blk.3.attn_q.weight [2048, 8192] type=8
 tensor blk.3.attn_q_norm.weight [256] type=0
 tensors matching: 1086
 2027-01-01 09:56:42 Agnes-3.1-Flash-Q4_K_M.gguf: 38742420832 bytes, 37 GiB to go, 55 GiB of quota left
+2027-01-01 10:06:43 29016965120 bytes, 28 GiB of quota left
