@@ -1,0 +1,389 @@
+== node fx00.cloud.r-ccs.riken.jp part qoM commit 6c8d17546 hyper-connection mix for several tokens: sums, records and the reduced
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 273G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-31_14:11:14 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1658506 s ago)
+== stage: untimed load took 50 s
+page 65536, transparent huge pages: always madvise [never]
+HugePages_Total:       0
+Hugepagesize:       2048 kB
+huge 0, 1 x 2 x 10 KB a thread:    7.8 us (127 GB/s)    7.8 us (126 GB/s)    7.5 us (131 GB/s)    7.5 us (132 GB/s)    7.7 us (127 GB/s)    7.5 us (131 GB/s)    7.4 us (133 GB/s)
+huge 0, 3 x 2 x 10 KB a thread:   10.2 us (288 GB/s)   11.8 us (250 GB/s)   11.7 us (253 GB/s)   11.2 us (263 GB/s)   11.7 us (251 GB/s)   10.7 us (275 GB/s)   10.6 us (278 GB/s)
+huge 0, 10 x 2 x 10 KB a thread:   19.8 us (495 GB/s)   24.8 us (397 GB/s)   23.8 us (412 GB/s)   23.4 us (419 GB/s)   24.6 us (399 GB/s)   21.9 us (448 GB/s)   22.8 us (431 GB/s)
+huge 0, 1 x 2 x 20 KB a thread:    9.0 us (217 GB/s)    9.1 us (217 GB/s)    8.8 us (223 GB/s)    8.6 us (230 GB/s)    8.7 us (225 GB/s)    8.5 us (230 GB/s)    8.6 us (230 GB/s)
+huge 0, 3 x 2 x 20 KB a thread:   14.5 us (408 GB/s)   15.4 us (384 GB/s)   15.1 us (389 GB/s)   14.4 us (409 GB/s)   14.3 us (412 GB/s)   14.0 us (422 GB/s)   14.8 us (399 GB/s)
+huge 0, 10 x 2 x 20 KB a thread:   34.3 us (573 GB/s)   37.7 us (522 GB/s)   34.9 us (563 GB/s)   33.6 us (585 GB/s)   33.3 us (590 GB/s)   32.6 us (603 GB/s)   39.3 us (500 GB/s)
+huge 0, 1 x 2 x 40 KB a thread:   11.6 us (340 GB/s)   12.2 us (323 GB/s)   11.2 us (352 GB/s)   10.7 us (369 GB/s)   10.7 us (367 GB/s)   10.7 us (369 GB/s)   11.4 us (346 GB/s)
+huge 0, 3 x 2 x 40 KB a thread:   22.3 us (530 GB/s)   23.4 us (504 GB/s)   21.4 us (551 GB/s)   20.7 us (570 GB/s)   20.3 us (581 GB/s)   20.3 us (582 GB/s)   23.8 us (496 GB/s)
+huge 0, 10 x 2 x 40 KB a thread:   60.6 us (648 GB/s)   62.5 us (629 GB/s)   57.5 us (684 GB/s)   54.0 us (728 GB/s)   53.3 us (738 GB/s)   52.4 us (750 GB/s)   97.6 us (403 GB/s)
+huge 0, 1 x 2 x 60 KB a thread:   14.2 us (414 GB/s)   14.1 us (417 GB/s)   13.3 us (443 GB/s)   12.9 us (458 GB/s)   12.7 us (463 GB/s)   13.2 us (448 GB/s)   14.3 us (414 GB/s)
+huge 0, 3 x 2 x 60 KB a thread:   30.1 us (589 GB/s)   30.7 us (576 GB/s)   28.1 us (630 GB/s)   26.7 us (663 GB/s)   26.5 us (667 GB/s)   26.6 us (666 GB/s)   32.9 us (538 GB/s)
+huge 0, 10 x 2 x 60 KB a thread:   86.1 us (685 GB/s)   87.7 us (673 GB/s)   79.6 us (741 GB/s)   74.3 us (794 GB/s)   73.5 us (802 GB/s)   73.0 us (808 GB/s)  149.1 us (396 GB/s)
+huge 1, 1 x 2 x 10 KB a thread:    7.9 us (125 GB/s)    7.8 us (126 GB/s)    7.5 us (130 GB/s)    7.6 us (130 GB/s)    7.7 us (128 GB/s)    7.5 us (131 GB/s)    7.4 us (132 GB/s)
+huge 1, 3 x 2 x 10 KB a thread:   10.3 us (287 GB/s)   12.0 us (246 GB/s)   11.3 us (262 GB/s)   11.2 us (263 GB/s)   11.7 us (251 GB/s)   10.8 us (272 GB/s)   10.6 us (277 GB/s)
+huge 1, 10 x 2 x 10 KB a thread:   19.9 us (495 GB/s)   25.1 us (391 GB/s)   24.0 us (409 GB/s)   23.4 us (420 GB/s)   24.8 us (397 GB/s)   21.9 us (448 GB/s)   22.9 us (430 GB/s)
+huge 1, 1 x 2 x 20 KB a thread:    9.1 us (216 GB/s)    9.1 us (216 GB/s)    8.8 us (224 GB/s)    8.7 us (227 GB/s)    8.9 us (222 GB/s)    8.6 us (229 GB/s)    8.6 us (230 GB/s)
+huge 1, 3 x 2 x 20 KB a thread:   14.5 us (406 GB/s)   15.4 us (383 GB/s)   15.0 us (393 GB/s)   14.5 us (406 GB/s)   14.6 us (405 GB/s)   14.0 us (420 GB/s)   14.9 us (395 GB/s)
+huge 1, 10 x 2 x 20 KB a thread:   34.4 us (571 GB/s)   37.8 us (520 GB/s)   35.0 us (562 GB/s)   33.7 us (583 GB/s)   33.6 us (585 GB/s)   32.3 us (609 GB/s)   39.3 us (501 GB/s)
+huge 1, 1 x 2 x 40 KB a thread:   11.5 us (341 GB/s)   11.9 us (332 GB/s)   11.1 us (355 GB/s)   10.7 us (366 GB/s)   10.7 us (366 GB/s)   10.8 us (366 GB/s)   11.8 us (334 GB/s)
+huge 1, 3 x 2 x 40 KB a thread:   22.3 us (529 GB/s)   23.1 us (510 GB/s)   21.5 us (550 GB/s)   20.9 us (564 GB/s)   20.6 us (573 GB/s)   20.2 us (585 GB/s)   23.7 us (497 GB/s)
+huge 1, 10 x 2 x 40 KB a thread:   60.7 us (648 GB/s)   62.9 us (625 GB/s)   57.3 us (687 GB/s)   54.1 us (726 GB/s)   53.5 us (735 GB/s)   52.5 us (749 GB/s)   97.6 us (403 GB/s)
+huge 1, 1 x 2 x 60 KB a thread:   14.3 us (414 GB/s)   14.2 us (415 GB/s)   13.3 us (443 GB/s)   12.9 us (455 GB/s)   13.1 us (449 GB/s)   12.8 us (459 GB/s)   14.3 us (412 GB/s)
+huge 1, 3 x 2 x 60 KB a thread:   30.1 us (588 GB/s)   30.7 us (576 GB/s)   28.2 us (628 GB/s)   27.1 us (653 GB/s)   26.5 us (668 GB/s)   26.3 us (673 GB/s)   32.9 us (538 GB/s)
+huge 1, 10 x 2 x 60 KB a thread:   86.1 us (685 GB/s)   87.5 us (674 GB/s)   79.9 us (739 GB/s)   74.4 us (793 GB/s)   73.7 us (801 GB/s)   73.3 us (805 GB/s)  149.8 us (394 GB/s)
+== X=1
+== mixer, share of 1/4, 1 users, 48 threads: 84.0 us
+== mixer, share of 1/4, 2 users, 48 threads: 107.5 us
+== mixer, share of 1/4, 4 users, 48 threads: 148.8 us
+== mixer, share of 1/4, 8 users, 48 threads: 267.3 us
+== ffn, share of 1/4, 1 tokens, 48 threads: 129.6 us
+== ffn, share of 1/4, 2 tokens, 48 threads: 226.9 us
+== ffn, share of 1/4, 4 tokens, 48 threads: 430.8 us
+== ffn, share of 1/4, 8 tokens, 48 threads: 819.3 us
+== GGML_FFN_HALF_PF=0
+== mixer, share of 1/4, 1 users, 48 threads: 85.8 us
+== mixer, share of 1/4, 2 users, 48 threads: 105.6 us
+== mixer, share of 1/4, 4 users, 48 threads: 150.1 us
+== mixer, share of 1/4, 8 users, 48 threads: 269.8 us
+== ffn, share of 1/4, 1 tokens, 48 threads: 126.8 us
+== ffn, share of 1/4, 2 tokens, 48 threads: 217.2 us
+== ffn, share of 1/4, 4 tokens, 48 threads: 400.3 us
+== ffn, share of 1/4, 8 tokens, 48 threads: 761.9 us
+== GGML_HC_NT_SHARE=0
+== mixer, share of 1/4, 1 users, 48 threads: 81.9 us
+== mixer, share of 1/4, 2 users, 48 threads: 125.7 us
+== mixer, share of 1/4, 4 users, 48 threads: 191.4 us
+== mixer, share of 1/4, 8 users, 48 threads: 350.3 us
+== ffn, share of 1/4, 1 tokens, 48 threads: 126.3 us
+== ffn, share of 1/4, 2 tokens, 48 threads: 254.2 us
+== ffn, share of 1/4, 4 tokens, 48 threads: 477.3 us
+== ffn, share of 1/4, 8 tokens, 48 threads: 908.4 us
+== TTP_SAME=1 X=1
+== mixer, share of 1/4, 1 users, 48 threads: 86.2 us
+== mixer, share of 1/4, 2 users, 48 threads: 107.4 us
+== mixer, share of 1/4, 4 users, 48 threads: 151.2 us
+== mixer, share of 1/4, 8 users, 48 threads: 264.9 us
+== ffn, share of 1/4, 1 tokens, 48 threads: 87.4 us
+== ffn, share of 1/4, 2 tokens, 48 threads: 163.6 us
+== ffn, share of 1/4, 4 tokens, 48 threads: 385.8 us
+== ffn, share of 1/4, 8 tokens, 48 threads: 788.6 us
+== GGML_MOE_PROF=1
+== mixer, share of 1/4, 1 users, 48 threads: 85.4 us
+mixer half node, us per call over 400 calls (48 threads)
+  phase                                    mean      min      max  argmax thread (group)
+  M1: hc mix + wait_all                   20.25    19.76    21.45  0 (0)
+  M2/6: quant x, norm+quant o (+CMG)       3.57     3.26     3.87  32 (2)
+  M3/7: in_proj, ssm_out chunks           12.87    10.83    15.73  47 (3)
+  M3/7: wait (all / CMG)                   4.62     1.78     6.60  4 (0)
+  M4/7: conv+silu+l2, reduce+combine       1.96     1.64     2.54  12 (1)
+  M4: wait_all                             1.69     1.16     2.05  17 (1)
+  M5: delta rule                           3.79     3.38     4.23  18 (1)
+  M5: wait_all                             1.74     1.06     2.36  0 (0)
+  sum of means                            50.49
+== mixer, share of 1/4, 2 users, 48 threads: 111.3 us
+mixer half node, us per call over 400 calls (48 threads)
+  phase                                    mean      min      max  argmax thread (group)
+  M1: hc mix + wait_all                   29.35    28.82    30.00  0 (0)
+  M2/6: quant x, norm+quant o (+CMG)       5.52     5.19     5.81  8 (0)
+  M3/7: in_proj, ssm_out chunks           18.28    15.81    20.93  2 (0)
+  M3/7: wait (all / CMG)                   5.08     2.37     8.10  16 (1)
+  M4/7: conv+silu+l2, reduce+combine       3.14     2.56     3.83  24 (2)
+  M4: wait_all                             1.84     1.25     2.24  5 (0)
+  M5: delta rule                           7.46     7.01     8.14  27 (2)
+  M5: wait_all                             1.94     1.16     2.42  25 (2)
+  sum of means                            72.60
+== mixer, share of 1/4, 4 users, 48 threads: 151.2 us
+mixer half node, us per call over 400 calls (48 threads)
+  phase                                    mean      min      max  argmax thread (group)
+  M1: hc mix + wait_all                   44.96    44.53    46.02  0 (0)
+  M2/6: quant x, norm+quant o (+CMG)       9.71     9.38    10.11  12 (1)
+  M3/7: in_proj, ssm_out chunks           25.86    23.22    29.61  2 (0)
+  M3/7: wait (all / CMG)                   5.82     2.09     8.55  21 (1)
+  M4/7: conv+silu+l2, reduce+combine       6.02     4.76     7.22  38 (3)
+  M4: wait_all                             1.97     1.16     2.68  22 (1)
+  M5: delta rule                          14.38    13.41    15.71  12 (1)
+  M5: wait_all                             2.61     1.01     3.66  29 (2)
+  sum of means                           111.33
+== mixer, share of 1/4, 8 users, 48 threads: 270.4 us
+mixer half node, us per call over 800 calls (48 threads)
+  phase                                    mean      min      max  argmax thread (group)
+  M1: hc mix + wait_all                   43.25    42.94    43.59  0 (0)
+  M2/6: quant x, norm+quant o (+CMG)       9.59     9.26     9.99  12 (1)
+  M3/7: in_proj, ssm_out chunks           25.79    23.09    29.70  2 (0)
+  M3/7: wait (all / CMG)                   5.73     2.20     8.70  16 (1)
+  M4/7: conv+silu+l2, reduce+combine       6.07     5.22     6.84  38 (3)
+  M4: wait_all                             1.96     1.30     2.54  39 (3)
+  M5: delta rule                          15.09    13.50    17.17  36 (3)
+  M5: wait_all                             3.59     1.29     5.15  37 (3)
+  sum of means                           111.06
+== ffn, share of 1/4, 1 tokens, 48 threads: 130.5 us
+persistent per-phase time, us per call over 400 calls (48 threads, 4 groups of 12; timer 100 MHz)
+  phase                            mean      min      max  argmax thread (group)
+  quant x                          1.82     1.68     2.12  32 (2)
+  A2: router rows (of A)           1.82     0.46     3.26  34 (2)
+  A: wait_all                      3.71     1.12     6.09  20 (1)
+  routing (top-k, weights)         2.64     2.40     2.81  15 (1)
+  B: routed gate/up quarter       30.24    19.48    37.41  23 (1)
+  B: down prefetch                 8.38     1.58    13.56  38 (3)
+  B: wait_all                     11.53     1.93    27.63  10 (0)
+  C: quant h (8 + shexp)           1.97     1.85     2.09  29 (2)
+  C: down + shexp down             8.51     7.59    10.29  44 (3)
+  C: wait_all (end)                0.07     0.06     0.09  1 (0)
+  hc: per-stream rms               2.37     1.33     2.56  14 (1)
+  hc: down/inject matmul           6.39     5.62     9.13  0 (0)
+  hc: wait_all                     3.39     2.16     4.32  17 (1)
+  hc: reduce + silu                1.56     1.50     1.67  34 (2)
+  hc: up + gated mean              4.98     4.31     6.00  32 (2)
+  A1: shared gate/up (of A)        1.19     0.11     4.96  15 (1)
+  sum of means                    90.57
+  per call (thread 0, 400 calls): min 58.7  p10 66.9  p50 71.1  p90 75.6  p99 94.2  max 104.8  mean 71.1 us
+  calls over 2x median: 0 (0.0%), their excess over the median is 0.0% of all time
+== ffn, share of 1/4, 2 tokens, 48 threads: 228.6 us
+persistent per-phase time, us per call over 400 calls (48 threads, 4 groups of 12; timer 100 MHz)
+  phase                            mean      min      max  argmax thread (group)
+  quant x                          2.87     2.70     3.08  32 (2)
+  A2: router rows (of A)           4.17     0.50     7.46  44 (3)
+  A: wait_all                      3.62     1.24     8.89  2 (0)
+  routing (top-k, weights)         5.77     5.61     6.04  17 (1)
+  B: routed gate/up quarter       65.56    24.42    83.11  35 (2)
+  B: down prefetch                18.66     4.77    28.99  32 (2)
+  B: wait_all                     27.16     2.71    81.99  4 (0)
+  C: quant h (8 + shexp)           3.31     3.05     3.49  41 (3)
+  C: down + shexp down            18.42    16.12    22.07  47 (3)
+  C: wait_all (end)                0.00     0.00     0.00  0 (0)
+  hc: per-stream rms               4.31     2.67     4.95  41 (3)
+  hc: down/inject matmul          10.22     9.47    12.18  47 (3)
+  hc: wait_all                     6.94     4.27     9.03  5 (0)
+  hc: reduce + silu                3.59     3.38     3.80  47 (3)
+  hc: up + gated mean              5.30     4.60     6.50  32 (2)
+  A1: shared gate/up (of A)        1.85     0.13     7.73  17 (1)
+  sum of means                   181.75
+  per call (thread 0, 400 calls): min 58.7  p10 66.9  p50 71.1  p90 75.6  p99 94.2  max 104.8  mean 71.1 us
+  calls over 2x median: 0 (0.0%), their excess over the median is 0.0% of all time
+== ffn, share of 1/4, 4 tokens, 48 threads: 434.6 us
+persistent per-phase time, us per call over 400 calls (48 threads, 4 groups of 12; timer 100 MHz)
+  phase                            mean      min      max  argmax thread (group)
+  quant x                          4.89     4.71     5.11  32 (2)
+  A2: router rows (of A)           7.31     0.51    13.42  34 (2)
+  A: wait_all                      5.40     1.40    14.28  13 (1)
+  routing (top-k, weights)        12.04    11.45    12.22  8 (0)
+  B: routed gate/up quarter      129.82    44.73   166.69  39 (3)
+  B: down prefetch                59.35    10.37    88.99  32 (2)
+  B: wait_all                     58.43     1.67   191.00  4 (0)
+  C: quant h (8 + shexp)           6.73     6.06     7.17  11 (0)
+  C: down + shexp down            33.96    29.76    39.70  35 (2)
+  C: wait_all (end)                0.00     0.00     0.00  0 (0)
+  hc: per-stream rms               8.83     4.44    10.47  29 (2)
+  hc: down/inject matmul          16.44    15.07    19.59  34 (2)
+  hc: wait_all                    13.33     8.68    18.39  6 (0)
+  hc: reduce + silu                4.26     3.84     4.56  11 (0)
+  hc: up + gated mean              7.62     6.66     9.11  32 (2)
+  A1: shared gate/up (of A)        2.73     0.26    11.04  17 (1)
+  sum of means                   371.15
+  per call (thread 0, 400 calls): min 58.7  p10 66.9  p50 71.1  p90 75.6  p99 94.2  max 104.8  mean 71.1 us
+  calls over 2x median: 0 (0.0%), their excess over the median is 0.0% of all time
+== ffn, share of 1/4, 8 tokens, 48 threads: 819.9 us
+persistent per-phase time, us per call over 800 calls (48 threads, 4 groups of 12; timer 100 MHz)
+  phase                            mean      min      max  argmax thread (group)
+  quant x                          4.86     4.54     5.12  44 (3)
+  A2: router rows (of A)           7.14     0.51    13.17  34 (2)
+  A: wait_all                      5.32     1.42    14.28  16 (1)
+  routing (top-k, weights)        11.73    11.12    11.95  8 (0)
+  B: routed gate/up quarter      131.31    45.25   168.47  39 (3)
+  B: down prefetch                59.63    10.77    89.58  44 (3)
+  B: wait_all                     59.34     2.30   194.02  4 (0)
+  C: quant h (8 + shexp)           6.86     6.01     7.70  11 (0)
+  C: down + shexp down            33.97    29.37    39.80  23 (1)
+  C: wait_all (end)                0.00     0.00     0.00  0 (0)
+  hc: per-stream rms               7.95     4.99     9.07  25 (2)
+  hc: down/inject matmul          16.38    15.03    20.22  47 (3)
+  hc: wait_all                    12.26     6.86    16.01  6 (0)
+  hc: reduce + silu                4.28     3.86     4.57  11 (0)
+  hc: up + gated mean              7.57     6.64     8.97  32 (2)
+  A1: shared gate/up (of A)        2.68     0.24    10.85  17 (1)
+  sum of means                   371.27
+  per call (thread 0, 800 calls): min 0.0  p10 0.0  p50 58.7  p90 74.6  p99 77.8  max 104.8  mean 35.6 us
+  calls over 2x median: 0 (0.0%), their excess over the median is 0.0% of all time
+persistent per-phase time, us per call over 800 calls (48 threads, 4 groups of 12; timer 100 MHz)
+  phase                            mean      min      max  argmax thread (group)
+  quant x                          4.86     4.54     5.12  44 (3)
+  A2: router rows (of A)           7.14     0.51    13.17  34 (2)
+  A: wait_all                      5.32     1.42    14.28  16 (1)
+  routing (top-k, weights)        11.73    11.12    11.95  8 (0)
+  B: routed gate/up quarter      131.31    45.25   168.47  39 (3)
+  B: down prefetch                59.63    10.77    89.58  44 (3)
+  B: wait_all                     59.34     2.30   194.02  4 (0)
+  C: quant h (8 + shexp)           6.86     6.01     7.70  11 (0)
+  C: down + shexp down            33.97    29.37    39.80  23 (1)
+  C: wait_all (end)                0.00     0.00     0.00  0 (0)
+  hc: per-stream rms               7.95     4.99     9.07  25 (2)
+  hc: down/inject matmul          16.38    15.03    20.22  47 (3)
+  hc: wait_all                    12.26     6.86    16.01  6 (0)
+  hc: reduce + silu                4.28     3.86     4.57  11 (0)
+  hc: up + gated mean              7.57     6.64     8.97  32 (2)
+  A1: shared gate/up (of A)        2.68     0.24    10.85  17 (1)
+  sum of means                   371.27
+  per call (thread 0, 800 calls): min 0.0  p10 0.0  p50 58.7  p90 74.6  p99 77.8  max 104.8  mean 35.6 us
+  calls over 2x median: 0 (0.0%), their excess over the median is 0.0% of all time
+== GGML_MOE_PROF=1 TTP_SAME=1
+== mixer, share of 1/4, 1 users, 48 threads: 85.0 us
+mixer half node, us per call over 400 calls (48 threads)
+  phase                                    mean      min      max  argmax thread (group)
+  M1: hc mix + wait_all                   21.80    20.97    23.23  0 (0)
+  M2/6: quant x, norm+quant o (+CMG)       3.52     3.32     3.75  32 (2)
+  M3/7: in_proj, ssm_out chunks           13.20    10.83    15.74  8 (0)
+  M3/7: wait (all / CMG)                   4.57     2.29     6.73  0 (0)
+  M4/7: conv+silu+l2, reduce+combine       2.14     1.61     2.70  33 (2)
+  M4: wait_all                             1.83     1.21     2.54  11 (0)
+  M5: delta rule                           3.80     3.42     4.23  28 (2)
+  M5: wait_all                             1.68     1.15     2.04  0 (0)
+  sum of means                            52.53
+== mixer, share of 1/4, 2 users, 48 threads: 107.9 us
+mixer half node, us per call over 400 calls (48 threads)
+  phase                                    mean      min      max  argmax thread (group)
+  M1: hc mix + wait_all                   29.29    28.51    30.65  0 (0)
+  M2/6: quant x, norm+quant o (+CMG)       5.56     5.19     5.88  8 (0)
+  M3/7: in_proj, ssm_out chunks           18.67    16.34    21.64  20 (1)
+  M3/7: wait (all / CMG)                   4.70     2.00     6.97  42 (3)
+  M4/7: conv+silu+l2, reduce+combine       3.27     2.74     3.94  20 (1)
+  M4: wait_all                             1.80     1.04     2.37  42 (3)
+  M5: delta rule                           7.50     6.97     8.33  43 (3)
+  M5: wait_all                             2.13     0.98     2.71  9 (0)
+  sum of means                            72.91
+== mixer, share of 1/4, 4 users, 48 threads: 151.3 us
+mixer half node, us per call over 400 calls (48 threads)
+  phase                                    mean      min      max  argmax thread (group)
+  M1: hc mix + wait_all                   44.69    43.72    46.66  0 (0)
+  M2/6: quant x, norm+quant o (+CMG)       9.48     9.02     9.81  32 (2)
+  M3/7: in_proj, ssm_out chunks           26.23    23.52    29.95  36 (3)
+  M3/7: wait (all / CMG)                   6.28     1.94     9.03  15 (1)
+  M4/7: conv+silu+l2, reduce+combine       5.52     4.75     6.39  35 (2)
+  M4: wait_all                             2.06     1.18     3.02  42 (3)
+  M5: delta rule                          14.78    12.60    16.64  12 (1)
+  M5: wait_all                             3.04     0.90     5.38  25 (2)
+  sum of means                           112.07
+== mixer, share of 1/4, 8 users, 48 threads: 269.7 us
+mixer half node, us per call over 800 calls (48 threads)
+  phase                                    mean      min      max  argmax thread (group)
+  M1: hc mix + wait_all                   43.86    43.32    44.90  0 (0)
+  M2/6: quant x, norm+quant o (+CMG)       9.38     9.09     9.64  8 (0)
+  M3/7: in_proj, ssm_out chunks           25.93    23.43    29.98  20 (1)
+  M3/7: wait (all / CMG)                   6.09     2.15     8.33  15 (1)
+  M4/7: conv+silu+l2, reduce+combine       6.01     5.11     6.96  14 (1)
+  M4: wait_all                             1.95     1.22     2.66  22 (1)
+  M5: delta rule                          15.00    13.41    17.03  24 (2)
+  M5: wait_all                             3.68     1.41     5.22  25 (2)
+  sum of means                           111.91
+== ffn, share of 1/4, 1 tokens, 48 threads: 87.1 us
+persistent per-phase time, us per call over 400 calls (48 threads, 4 groups of 12; timer 100 MHz)
+  phase                            mean      min      max  argmax thread (group)
+  quant x                          1.91     1.71     2.17  8 (0)
+  A2: router rows (of A)           1.75     0.43     3.20  30 (2)
+  A: wait_all                      3.10     0.82     5.29  20 (1)
+  routing (top-k, weights)         1.82     1.61     2.00  10 (0)
+  B: routed gate/up quarter       10.87     9.02    12.12  41 (3)
+  B: down prefetch                 0.68     0.60     0.86  41 (3)
+  B: wait_all                      3.33     1.88     4.70  0 (0)
+  C: quant h (8 + shexp)           1.92     1.81     2.04  41 (3)
+  C: down + shexp down             8.19     6.74    10.38  26 (2)
+  C: wait_all (end)                0.08     0.04     0.12  25 (2)
+  hc: per-stream rms               2.72     1.59     2.82  37 (3)
+  hc: down/inject matmul           6.14     5.58     8.43  0 (0)
+  hc: wait_all                     2.70     2.08     3.28  17 (1)
+  hc: reduce + silu                1.53     1.46     1.68  23 (1)
+  hc: up + gated mean              4.92     4.21     5.88  44 (3)
+  A1: shared gate/up (of A)        1.10     0.12     4.23  14 (1)
+  sum of means                    52.75
+  per call (thread 0, 400 calls): min 32.4  p10 33.0  p50 33.4  p90 33.9  p99 34.9  max 56.5  mean 33.5 us
+  calls over 2x median: 0 (0.0%), their excess over the median is 0.0% of all time
+== ffn, share of 1/4, 2 tokens, 48 threads: 147.2 us
+persistent per-phase time, us per call over 400 calls (48 threads, 4 groups of 12; timer 100 MHz)
+  phase                            mean      min      max  argmax thread (group)
+  quant x                          2.94     2.77     3.15  23 (1)
+  A2: router rows (of A)           4.14     0.50     7.48  43 (3)
+  A: wait_all                      3.66     1.23     8.62  6 (0)
+  routing (top-k, weights)         4.81     4.11     5.06  8 (0)
+  B: routed gate/up quarter       28.10    19.39    34.57  38 (3)
+  B: down prefetch                 2.21     1.16     5.29  12 (1)
+  B: wait_all                      8.13     1.69    17.02  4 (0)
+  C: quant h (8 + shexp)           2.87     2.55     3.14  38 (3)
+  C: down + shexp down            17.46    15.43    21.24  47 (3)
+  C: wait_all (end)                0.00     0.00     0.00  0 (0)
+  hc: per-stream rms               4.93     2.61     5.86  24 (2)
+  hc: down/inject matmul           9.86     9.06    11.09  29 (2)
+  hc: wait_all                     4.97     3.08     7.82  5 (0)
+  hc: reduce + silu                3.44     3.29     3.61  29 (2)
+  hc: up + gated mean              5.12     4.44     6.26  32 (2)
+  A1: shared gate/up (of A)        1.79     0.13     7.67  17 (1)
+  sum of means                   104.43
+  per call (thread 0, 400 calls): min 32.4  p10 33.0  p50 33.4  p90 33.9  p99 34.9  max 56.5  mean 33.5 us
+  calls over 2x median: 0 (0.0%), their excess over the median is 0.0% of all time
+== ffn, share of 1/4, 4 tokens, 48 threads: 381.5 us
+persistent per-phase time, us per call over 400 calls (48 threads, 4 groups of 12; timer 100 MHz)
+  phase                            mean      min      max  argmax thread (group)
+  quant x                          5.10     4.86     5.37  32 (2)
+  A2: router rows (of A)           7.37     0.52    13.35  41 (3)
+  A: wait_all                      5.19     1.42    14.21  13 (1)
+  routing (top-k, weights)        10.40     9.95    10.58  12 (1)
+  B: routed gate/up quarter      109.45    41.55   142.05  25 (2)
+  B: down prefetch                49.57     9.56    77.28  38 (3)
+  B: wait_all                     47.35     1.07   154.61  9 (0)
+  C: quant h (8 + shexp)           6.35     5.32     7.39  11 (0)
+  C: down + shexp down            32.31    27.47    38.26  35 (2)
+  C: wait_all (end)                0.00     0.00     0.00  0 (0)
+  hc: per-stream rms               9.02     4.31    10.75  30 (2)
+  hc: down/inject matmul          16.21    14.64    21.25  35 (2)
+  hc: wait_all                    12.39     5.33    17.42  1 (0)
+  hc: reduce + silu                4.20     3.91     4.54  47 (3)
+  hc: up + gated mean              7.75     6.94     9.13  32 (2)
+  A1: shared gate/up (of A)        2.76     0.22    11.50  17 (1)
+  sum of means                   325.41
+  per call (thread 0, 400 calls): min 32.4  p10 33.0  p50 33.4  p90 33.9  p99 34.9  max 56.5  mean 33.5 us
+  calls over 2x median: 0 (0.0%), their excess over the median is 0.0% of all time
+== ffn, share of 1/4, 8 tokens, 48 threads: 786.3 us
+persistent per-phase time, us per call over 800 calls (48 threads, 4 groups of 12; timer 100 MHz)
+  phase                            mean      min      max  argmax thread (group)
+  quant x                          5.01     4.74     5.27  32 (2)
+  A2: router rows (of A)           7.07     0.51    13.05  41 (3)
+  A: wait_all                      5.18     1.33    14.24  20 (1)
+  routing (top-k, weights)        11.01    10.43    11.21  12 (1)
+  B: routed gate/up quarter      127.86    42.54   163.64  25 (2)
+  B: down prefetch                54.88    10.49    81.11  32 (2)
+  B: wait_all                     54.71     1.02   182.71  8 (0)
+  C: quant h (8 + shexp)           6.48     5.67     7.10  11 (0)
+  C: down + shexp down            33.46    27.95    38.92  23 (1)
+  C: wait_all (end)                0.00     0.00     0.00  0 (0)
+  hc: per-stream rms               7.81     4.91     8.96  37 (3)
+  hc: down/inject matmul          16.14    14.88    20.63  23 (1)
+  hc: wait_all                    12.58     6.86    16.48  6 (0)
+  hc: reduce + silu                4.18     3.83     4.50  47 (3)
+  hc: up + gated mean              7.62     6.80     8.99  32 (2)
+  A1: shared gate/up (of A)        2.66     0.24    10.98  17 (1)
+  sum of means                   356.66
+  per call (thread 0, 800 calls): min 0.0  p10 0.0  p50 32.4  p90 33.8  p99 34.4  max 56.5  mean 16.8 us
+  calls over 2x median: 0 (0.0%), their excess over the median is 0.0% of all time
+persistent per-phase time, us per call over 800 calls (48 threads, 4 groups of 12; timer 100 MHz)
+  phase                            mean      min      max  argmax thread (group)
+  quant x                          5.01     4.74     5.27  32 (2)
+  A2: router rows (of A)           7.07     0.51    13.05  41 (3)
+  A: wait_all                      5.18     1.33    14.24  20 (1)
+  routing (top-k, weights)        11.01    10.43    11.21  12 (1)
+  B: routed gate/up quarter      127.86    42.54   163.64  25 (2)
+  B: down prefetch                54.88    10.49    81.11  32 (2)
+  B: wait_all                     54.71     1.02   182.71  8 (0)
+  C: quant h (8 + shexp)           6.48     5.67     7.10  11 (0)
+  C: down + shexp down            33.46    27.95    38.92  23 (1)
+  C: wait_all (end)                0.00     0.00     0.00  0 (0)
+  hc: per-stream rms               7.81     4.91     8.96  37 (3)
+  hc: down/inject matmul          16.14    14.88    20.63  23 (1)
+  hc: wait_all                    12.58     6.86    16.48  6 (0)
+  hc: reduce + silu                4.18     3.83     4.50  47 (3)
+  hc: up + gated mean              7.62     6.80     8.99  32 (2)
+  A1: shared gate/up (of A)        2.66     0.24    10.98  17 (1)
+  sum of means                   356.66
+  per call (thread 0, 800 calls): min 0.0  p10 0.0  p50 32.4  p90 33.8  p99 34.4  max 56.5  mean 16.8 us
+  calls over 2x median: 0 (0.0%), their excess over the median is 0.0% of all time
+== done
