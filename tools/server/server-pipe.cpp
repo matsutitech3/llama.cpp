@@ -81,6 +81,7 @@ void open_ring(llama_context * ctx) {
     const llama_model * model = llama_get_model(ctx);
     n_vocab    = llama_vocab_n_tokens(llama_model_get_vocab(model));
     n_embd_pipe = cfg().tp ? 0 : llama_model_n_embd_pipe(model);
+    if (char b[8]; cfg().tp && llama_model_meta_val_str(model, "general.tp_size", b, sizeof b) < 0) PIPE_DIE("this model cannot be cut by the loader: give a file made by tp-split\n");
     ring.open(cfg().hosts, cfg().port, cfg().s, (int) llama_n_batch(ctx), (int) llama_n_seq_max(ctx), n_embd_pipe, n_vocab);
 }
 
@@ -281,13 +282,14 @@ void server_stages::configure(common_params & params) {
     if (!enabled()) return;
     if (cfg().tp) {   // the same command on every node; -m names the file of node 0 (..-tp0ofE.gguf, a64fx/tools/tp-split.cpp)
         std::string & m = params.model.path; const std::string a = "-tp0of" + std::to_string(cfg().S); const size_t at = m.rfind(a);
-        if (at == std::string::npos) PIPE_DIE("tensor parallelism on %d nodes needs a model file cut for it (-m ..%s.gguf)\n", cfg().S, a.c_str());
-        m.replace(at, a.size(), "-tp" + std::to_string(cfg().s) + "of" + std::to_string(cfg().S));
+        if (at != std::string::npos) m.replace(at, a.size(), "-tp" + std::to_string(cfg().s) + "of" + std::to_string(cfg().S));
+        else setenv("LLAMA_TP", std::to_string(cfg().S).c_str(), 1);   // the whole file: the loader reads this node's share (qwen4exp); checked when it is loaded
         setenv("GGML_XG_HOSTS", getenv("TP_HOSTS"), 1); setenv("GGML_XG_RANK", std::to_string(cfg().s).c_str(), 1);
         if (params.sampling.backend_sampling) { LOG_WRN("tensor parallelism: backend sampling is not supported, off\n"); params.sampling.backend_sampling = false; }
         if (params.ctx_shift) { LOG_WRN("tensor parallelism: context shift is not supported, off\n"); params.ctx_shift = false; }
         params.fit_params = false; params.n_cache_reuse = 0; params.sleep_idle_seconds = -1; if (params.embedding) PIPE_DIE("no embeddings with tensor parallelism\n");
-        if (is_worker()) { params.speculative.types = { COMMON_SPECULATIVE_TYPE_NONE }; params.speculative.draft.mparams = {}; }   // node 0 drafts
+        if (is_worker()) { if (const uint32_t k = params.speculative.need_n_rs_seq(); k > 0) setenv("LLAMA_N_RS_SEQ", std::to_string(k).c_str(), 1);   // recurrent states that can go back as far as those of node 0
+                           params.speculative.types = { COMMON_SPECULATIVE_TYPE_NONE }; params.speculative.draft.mparams = {}; }   // node 0 drafts
         return;
     }
     params.pipe_layer_begin = cfg().l0();

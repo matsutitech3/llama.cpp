@@ -2128,7 +2128,7 @@ static bool sdot_eligible(const struct ggml_tensor * t) {
     } else if (t->type != GGML_TYPE_Q4_0) return false;
     const int64_t K = t->ne[0], M = t->ne[1];
     if (t->ne[3] != 1 || K % 32) return false;
-    if (M % 16 && (t->ne[2] != 1 || M < (sdot_is_q8_type(t->type) ? 17 : 64))) return false;  // ragged M: dense only (expert stride is the q4_0 one), last tile zero-padded
+    if (M % 16 && (t->ne[2] != 1 || M < (sdot_is_q8_type(t->type) ? 12 : 64))) return false;  // ragged M: dense only (expert stride is the q4_0 one), last tile zero-padded
     if ((((M + 15) / 16) * (K / 32)) % 8) return false;  // keeps every expert's tile stream 256 B aligned
     return true;
 }
@@ -4372,6 +4372,16 @@ static const wmat * router_q8_get(const ggml_tensor * r) {
     return &g_rq8[n2].m;
 }
 
+// whole experts shared out over a group of nodes (p042: right, but no gain for Qwen4-35B-A3B): only with GGML_XG_EXPERTS=1
+static bool xg_experts_on() { static const bool v = getenv("GGML_XG_EXPERTS") && atoi(getenv("GGML_XG_EXPERTS")) != 0; return v; }
+// tensor parallelism: every thread has written its tiles of this node's part (n floats) to ggml_xg_send_buf(round); after this the parts of all nodes can be read, in the nodes' order
+struct tp_parts { const float * p[16]; int n; v_f32 sum(int64_t at) const { const svbool_t p32 = svptrue_b32(); v_f32 v = svld1_f32(p32, p[0] + at); for (int q = 1; q < n; q++) v = svadd_f32_x(p32, v, svld1_f32(p32, p[q] + at)); return v; } };
+static tp_parts tp_exchange(ggml_sdot_moe_ctx * c, uint64_t round, size_t n, int ith) {
+    wait_all(c, ith);
+    if (ith == 0) ggml_xg_post(n * sizeof(float)); else while (ggml_xg_next() == round) __asm__ volatile("yield");   // the next call of this node reads the round anew
+    tp_parts r; r.n = c->xg_n; for (int q = 0; q < r.n; q++) r.p[q] = (const float *) ggml_xg_wait(q, round);
+    return r;
+}
 // a per-expert (or per-tensor) factor of a weight, 1 without one (NVFP4: the ".scale" tensors)
 static inline float wscale(const ggml_tensor * t, int64_t e) { return !t || t->ne[1] > 1 ? 1.0f : ((const float *) t->data)[t->ne[0] > 1 ? e : 0]; }
 // the same for the 16 rows of row tile rt, for factors per row and expert ([M, E]), too
@@ -4532,9 +4542,9 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
     const float shw = L->sh_gate_inp ? 1.0f / (1.0f + expf(-c->shg)) : 1.0f;
     // a group of nodes (GGML_XG_HOSTS): every node has made the same selection; it computes every xg_n-th of the selected experts (the first
     // node also the shared expert's down projection), and the parts are summed in rank order on every node: identical everywhere
-    const int xn = c->xg_n, xr_ = c->xg_r; const uint64_t xround = xn > 1 ? ggml_xg_next() : 0;   // read before the sync that this call's post follows
-    if (xn > 1) { int n = 0; for (int s = xr_; s < nu; s += xn) { sel[n] = sel[s]; sw[n] = sw[s]; n++; } nu = n; }
-    const bool sh_here = Fs && xr_ == 0;
+    const int xn = c->xg_n > 1 && (L->tp || xg_experts_on()) ? c->xg_n : 1, xr_ = xn > 1 ? c->xg_r : 0; const uint64_t xround = xn > 1 ? ggml_xg_next() : 0;   // read before the sync that this call's post follows
+    if (xn > 1 && !L->tp) { int n = 0; for (int s = xr_; s < nu; s += xn) { sel[n] = sel[s]; sw[n] = sw[s]; n++; } nu = n; }
+    const bool sh_here = Fs && (L->tp || xr_ == 0);
     P(3);
 
     const int64_t Nf = F / 16, NK = K / 16;
@@ -5879,6 +5889,7 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     const int64_t E = L->router->ne[1], F = L->up ? L->gate->ne[1] : L->gate->ne[1] / 2, Fs = L->sh_gate ? L->sh_gate->ne[1] : 0;
     const int nbx = (int) (K / 32), nbf = (int) (F / 32), nbs = (int) (Fs / 32);
     const svbool_t p32 = svptrue_b32();
+    const uint64_t xround = ex->tp ? ggml_xg_next() : 0; float * const xtx = ex->tp ? (float *) ggml_xg_send_buf(xround) : nullptr;   // read before the syncs that the post follows
     const bool pr = c->prof && moe_prof_live(); uint64_t t_last = pr ? tick() : 0;
     #define FP(k) do { if (pr) { const uint64_t t_ = tick(); c->pt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
     if (pr && ith == 0) c->ncalls++;
@@ -6066,6 +6077,7 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
                 kern_kt<PFD, MS, NT>(md.wq, md.ws, (int) rt, B->hsq[g][0], nbs, 0, nbs, y);
                 for (int t = 0; t < NT; t++) acc[t] = svmla_n_f32_x(p32, acc[t], y[t], shw[t]);
             }
+            if (xtx) { for (int t = 0; t < NT; t++) svst1_f32(p32, xtx + t * K + rt * 16, acc[t]); continue; }
             for (int t = 0; t < NT; t++) {
                 const float * res = (const float *) ((const char *) x0->data + t * x0->nb[2]);
                 float * out = (float *) ((char *) dst->data + t * dst->nb[2]);
@@ -6075,6 +6087,18 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         }
     }
     FP(8);
+    if (xtx) {
+        const tp_parts tp = tp_exchange(c, xround, (size_t) (NT * K), ith);
+        int64_t olo, ohi; group_range(NKt, G, g, olo, ohi);
+        const int64_t ta = olo + (ohi - olo) * w / gsz, tb = olo + (ohi - olo) * (w + 1) / gsz;
+        for (int t = 0; t < NT; t++) {
+            float pv[8]; for (int64_t q = 0; q < hcn; q++) pv[q] = 2.0f / (1.0f + expf(-B->fmix[t][K + q] / (float) hcn));
+            const float * res = (const float *) ((const char *) x0->data + t * x0->nb[2]);
+            float * out = (float *) ((char *) dst->data + t * dst->nb[2]);
+            for (int64_t rt = ta; rt < tb; rt++) { const v_f32 y = tp.sum(t * K + rt * 16);
+                for (int64_t q = 0; q < hcn; q++) svst1_f32(p32, out + q * K + rt * 16, svmla_n_f32_x(p32, svld1_f32(p32, res + q * K + rt * 16), y, pv[q])); }
+        }
+    }
     #undef FP
     // no end sync: the node's barrier follows
 }
@@ -6124,7 +6148,7 @@ static void ffn_half_one(ggml_sdot_moe_ctx * c, struct ggml_tensor * dst, const 
     ggml_sdot_moe_layer L = {};
     L.router = moe_engine::oracle(dst->src[3]); L.gate = dst->src[4]; L.down = dst->src[5];
     L.sh_gate = dst->src[6]; L.sh_up = dst->src[7]; L.sh_down = dst->src[8]; L.sh_gate_inp = ex->sh_gate_inp; L.up = ex->up;
-    L.s_gate = ex->s_gate; L.s_up = ex->s_up; L.s_down = ex->s_down;
+    L.s_gate = ex->s_gate; L.s_up = ex->s_up; L.s_down = ex->s_down; L.tp = (int) ex->tp;
     static const bool apf = getenv("GGML_MOE_APF") && atoi(getenv("GGML_MOE_APF")) != 0;   // phase A prefetch during the mix: off, dsSS A 13.4 -> 11.8 us only
     if (apf) moe_engine::prefetch_phase_a(&L, ith, nth);
     if (sdot_is_g64(wd)) hc_mix_any<2>(c, x, wn, wd, wu, n_lo, eps, mix, ith, nth);
@@ -6148,12 +6172,12 @@ static const ggml_sdot_mixer_extra * mixer_x(const ggml_tensor * op) {
     uintptr_t v = 0; memcpy(&v, &op->op_params[GGML_INTERNAL_OP_PARAMS + 4], sizeof(v));
     return (const ggml_sdot_mixer_extra *) v;
 }
-static bool mixer_mat_ok(const ggml_tensor * t, int64_t K, int64_t M, int md) {
+static bool mixer_mat_ok(const ggml_tensor * t, int64_t K, int64_t M, int md, int64_t part = 16) {   // part: rows that the last tile may hold
     static const ggml_backend_buffer_type_t bt = ggml_backend_cpu_sdot_buffer_type();
     if (!t || !t->extra || !t->buffer || t->buffer->buft != bt || !sdot_eligible(t)) return false;
     // int8 tiles (md 1: Q8_0, BF16, Q6_K): in the 4-bit files the hyper-connections and the delta-net projections cost most of the accuracy (a027, s051)
     if (md == 1 ? !hc_q8_on() || !sdot_is_q8(t) : t->type != (md == 2 ? GGML_TYPE_Q4_G64 : GGML_TYPE_Q4_0)) return false;   // IQ4_NL read as Q4_0 gave NaN, s025 dpE
-    return t->ne[0] == K && t->ne[1] == M && t->ne[2] == 1 && M % 16 == 0 && K % 64 == 0;
+    return t->ne[0] == K && t->ne[1] == M && t->ne[2] == 1 && M % part == 0 && K % 64 == 0;
 }
 static bool f32_host_ok(const ggml_tensor * t, int64_t n) {
     return t && t->type == GGML_TYPE_F32 && ggml_is_contiguous(t) && ggml_nelements(t) == n && t->data &&
@@ -6187,7 +6211,7 @@ extern "C" bool ggml_sdot_mixer_op_supported(const struct ggml_tensor * op) {
     if (!ggml_sdot_hc_mix_op_supported(&hm)) return false;
     const int md = hc_md(wq);
     if (!mixer_mat_ok(wq, E, n_qkv + n_z, md) || !mixer_mat_ok(wo, Kd, E, md) || (Kd / 32) % (2 * moe_engine::MX_KC)) return false;
-    if (!mixer_mat_ok(wba, E, 2 * Hv, md) && !f32_host_ok(wba, E * 2 * Hv)) return false;
+    if (!mixer_mat_ok(wba, E, 2 * Hv, md, 4) && !f32_host_ok(wba, E * 2 * Hv)) return false;
     if (wba->type == GGML_TYPE_F32 && wba->ne[0] != E) return false;
     if (!f32_host_ok(ex->dt, Hv) || !f32_host_ok(ex->a, Hv) || !f32_host_ok(ex->norm_w, S) || !ex->conv_w || ex->conv_w->type != GGML_TYPE_F32 ||
         !ggml_is_contiguous(ex->conv_w) || ex->conv_w->ne[1] != n_qkv || ex->conv_w->ne[0] < 2 || ex->conv_w->ne[0] > 8) return false;
@@ -6208,6 +6232,7 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     float eps; memcpy(&eps, &dst->op_params[GGML_INTERNAL_OP_PARAMS + 3], sizeof(float));
     const int64_t n_qkv = (2 * Hk + Hv) * S, Kd = Hv * S, dc = ex->conv_w->ne[0];
     const svbool_t p32 = svptrue_b32();
+    const uint64_t xround = ex->tp ? ggml_xg_next() : 0; float * const xtx = ex->tp ? (float *) ggml_xg_send_buf(xround) : nullptr;
     const bool pr = c->prof && moe_prof_live(); uint64_t t_last = pr ? tick() : 0;
     #define MP(k) do { if (pr) { const uint64_t t_ = tick(); c->mpt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
     if (pr && ith == 0) c->mcalls++;
@@ -6438,9 +6463,18 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         for (int64_t q = 0; q < hc; q++) pv[q] = 2.0f / (1.0f + expf(-xm[E + q] / (float) hc));
         const float * res = (const float *) x->data; float * out = (float *) dst->data;
         int64_t ta, tb; thread_range(lo, hi, w, gsz, ta, tb);
+        tp_parts tp;
+        if (xtx) {
+            for (int64_t rt = ta; rt < tb; rt++) {
+                v_f32 y = svld1_f32(p32, c->mpart[rt][0]);
+                for (int ch = 1; ch < MX_KC; ch++) y = svadd_f32_x(p32, y, svld1_f32(p32, c->mpart[rt][ch]));
+                svst1_f32(p32, xtx + rt * 16, y);
+            }
+            tp = tp_exchange(c, xround, (size_t) E, ith);
+        }
         for (int64_t rt = ta; rt < tb; rt++) {
-            v_f32 y = svld1_f32(p32, c->mpart[rt][0]);
-            for (int ch = 1; ch < MX_KC; ch++) y = svadd_f32_x(p32, y, svld1_f32(p32, c->mpart[rt][ch]));
+            v_f32 y; if (xtx) y = tp.sum(rt * 16); else y = svld1_f32(p32, c->mpart[rt][0]);
+            if (!xtx) for (int ch = 1; ch < MX_KC; ch++) y = svadd_f32_x(p32, y, svld1_f32(p32, c->mpart[rt][ch]));
             for (int64_t q = 0; q < hc; q++)
                 svst1_f32(p32, out + q * E + rt * 16, svmla_n_f32_x(p32, svld1_f32(p32, res + q * E + rt * 16), y, pv[q]));
         }
@@ -6526,6 +6560,8 @@ static void mixer_rp_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     const int64_t rep = MS ? 0 : std::min<int64_t>(std::max(0, ((const int32_t *) dst->src[8]->data)[0]), n_pend);
     const bool keep = !MS && NT >= (!MS && ex->keep_min == 1 ? 1 : 2) && NT <= n_pend;   // rs_replay_keep: the new tokens stay pending behind the state after the replay
     const svbool_t p32 = svptrue_b32();
+    bool tpn; if constexpr (MS) tpn = mixer_x(dst)->tp != 0; else tpn = ex->tp != 0;
+    const uint64_t xround = tpn ? ggml_xg_next() : 0; float * const xtx = tpn ? (float *) ggml_xg_send_buf(xround) : nullptr;
     const bool pr = c->prof && moe_prof_live(); uint64_t t_last = pr ? tick() : 0;
     #define MP(k) do { if (pr) { const uint64_t t_ = tick(); c->mpt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
     if (pr && ith == 0) c->mcalls++;
@@ -6881,14 +6917,23 @@ static void mixer_rp_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         wait(c->cbar[g], gsz);
         MP(3);
         int64_t ta, tb; thread_range(lo, hi, w, gsz, ta, tb);
+        tp_parts tp;
+        if (xtx) {
+            for (int t = 0; t < NT; t++) for (int64_t rt = ta; rt < tb; rt++) {
+                v_f32 y = svld1_f32(p32, B->part[rt][0][t]);
+                for (int ch = 1; ch < MX_KC; ch++) y = svadd_f32_x(p32, y, svld1_f32(p32, B->part[rt][ch][t]));
+                svst1_f32(p32, xtx + t * E + rt * 16, y);
+            }
+            tp = tp_exchange(c, xround, (size_t) (NT * E), ith);
+        }
         for (int t = 0; t < NT; t++) {
             float pvq[8];
             for (int64_t q = 0; q < hc; q++) pvq[q] = 2.0f / (1.0f + expf(-B->fmix[t][E + q] / (float) hc));
             const float * res = (const float *) ((const char *) x->data + t * x->nb[2]);
             float * out = (float *) ((char *) dst->data + t * dst->nb[2]);
             for (int64_t rt = ta; rt < tb; rt++) {
-                v_f32 y = svld1_f32(p32, B->part[rt][0][t]);
-                for (int ch = 1; ch < MX_KC; ch++) y = svadd_f32_x(p32, y, svld1_f32(p32, B->part[rt][ch][t]));
+                v_f32 y; if (xtx) y = tp.sum(t * E + rt * 16); else y = svld1_f32(p32, B->part[rt][0][t]);
+                if (!xtx) for (int ch = 1; ch < MX_KC; ch++) y = svadd_f32_x(p32, y, svld1_f32(p32, B->part[rt][ch][t]));
                 for (int64_t q = 0; q < hc; q++)
                     svst1_f32(p32, out + q * E + rt * 16, svmla_n_f32_x(p32, svld1_f32(p32, res + q * E + rt * 16), y, pvq[q]));
             }

@@ -1509,6 +1509,28 @@ struct ggml_tensor * llama_model_loader::create_tensor(
     }
 
     LLAMA_LOG_DEBUG("%s: loading tensor %s\n", __func__, tn.str().c_str());
+    if (const auto ct = cuts.find(tn.str()); ct != cuts.end()) {
+        const auto sum = [](const std::vector<std::pair<int64_t, int64_t>> & v) { int64_t n = 0; for (const auto & r : v) n += r.second - r.first; return n; };
+        ggml_tensor m = {}; int64_t rows = 0;
+        for (const auto & p : ct->second.parts) {
+            const ggml_tensor * t = get_tensor_meta(p.name.c_str());
+            if (!t) { if (flags & TENSOR_NOT_REQUIRED) return NULL; throw std::runtime_error(format("tensor parallelism: '%s' is not in the file", p.name.c_str())); }
+            if (rows == 0) m = *t; else GGML_ASSERT(t->type == m.type && t->ne[0] == m.ne[0] && t->ne[2] == m.ne[2]);
+            for (const auto & r : p.rows) GGML_ASSERT(r.first >= 0 && r.second <= t->ne[1]);
+            rows += sum(p.rows);
+        }
+        for (const auto & r : ct->second.cols) GGML_ASSERT(r.first >= 0 && r.second <= m.ne[0] && r.first % ggml_blck_size(m.type) == 0 && r.second % ggml_blck_size(m.type) == 0);
+        m.ne[0] = sum(ct->second.cols); m.ne[1] = rows;
+        m.nb[0] = ggml_type_size(m.type); m.nb[1] = ggml_row_size(m.type, m.ne[0]); m.nb[2] = m.nb[1] * m.ne[1]; m.nb[3] = m.nb[2] * m.ne[2];
+        size_t d = 0; for (int64_t want : ne) { if (m.ne[d++] != want) throw std::runtime_error(format("tensor parallelism: the share of '%s' has another shape than expected", tn.str().c_str())); }
+        ggml_set_name(&m, tn.str().c_str());
+        ggml_backend_buffer_type_t buft = buft_for_tensor(&m);
+        if (buft == nullptr || (use_mmap && buft == ggml_backend_cpu_buffer_type())) throw std::runtime_error("tensor parallelism needs the weights in memory (--load-mode none or dio, no mmap)");
+        ggml_tensor * res = ggml_dup_tensor(ctx_for_buft(buft), &m);
+        ggml_set_name(res, ggml_get_name(&m));
+        n_created += (int) ct->second.parts.size();
+        return res;
+    }
     if (const auto mg = merges.find(tn.str()); mg != merges.end() && !get_tensor_meta(tn.str().c_str())) {
         const ggml_tensor * a = get_tensor_meta(mg->second.first.c_str()), * b = get_tensor_meta(mg->second.second.c_str());
         static const bool on = !(getenv("LLAMA_MERGE_LOAD") && atoi(getenv("LLAMA_MERGE_LOAD")) == 0);
@@ -1798,6 +1820,30 @@ static void preload_mapped_tensor(const char * name, const uint8_t * data, size_
     LLAMA_LOG_INFO("%s: preloaded %s (%.1f MiB)\n", "llama_model_loader", name, n / 1048576.0);
 }
 
+void llama_model_loader::read_cut(const cut & c, const ggml_tensor * dst, std::vector<uint8_t> & out) const {
+    size_t at = 0; std::vector<uint8_t> tmp;
+    for (int64_t e = 0; e < dst->ne[2]; e++) for (const auto & p : c.parts) {
+        const auto & w = require_weight(p.name.c_str());
+        const size_t rs = ggml_row_size(w.tensor->type, w.tensor->ne[0]), mat = rs * (size_t) w.tensor->ne[1];
+        for (const auto & r : p.rows) {
+            const size_t o = w.offs + mat * (size_t) e + rs * (size_t) r.first, n = rs * (size_t) (r.second - r.first); const uint8_t * src;
+            if (use_mmap) { src = (const uint8_t *) mappings.at(w.idx)->addr() + o; }
+            else {
+                const auto & file = files.at(w.idx);
+                const size_t align = file->read_alignment(), o0 = o & ~(align - 1), len = (o - o0 + n + align - 1) & ~(align - 1);
+                if (tmp.size() < len + align) tmp.resize(len + align);
+                uint8_t * d = (uint8_t *) GGML_PAD((uintptr_t) tmp.data(), align);
+                file->seek(o0, SEEK_SET); file->read_raw_unsafe(d, len); src = d + (o - o0);
+            }
+            for (int64_t y = r.first; y < r.second; y++, src += rs) for (const auto & k : c.cols) {
+                const size_t a = ggml_row_size(w.tensor->type, k.first), m = ggml_row_size(w.tensor->type, k.second) - a;
+                GGML_ASSERT(at + m <= out.size()); memcpy(out.data() + at, src + a, m); at += m;
+            }
+        }
+    }
+    GGML_ASSERT(at == out.size());
+}
+
 bool llama_model_loader::load_all_data(
         struct ggml_context * ctx,
         std::vector<ggml_backend_buffer_t> & bufs,
@@ -1934,6 +1980,14 @@ bool llama_model_loader::load_all_data(
     ggml_backend_buffer_ptr read_buf;
     for (struct ggml_tensor * cur : tensors) {
         const auto * weight = get_weight(ggml_get_name(cur));
+        if (const auto ct = cuts.find(ggml_get_name(cur)); ct != cuts.end()) {
+            std::vector<uint8_t> own(ggml_nbytes(cur));
+            read_cut(ct->second, cur, own);
+            ggml_backend_tensor_set(cur, own.data(), 0, own.size());
+            for (const auto & p : ct->second.parts) size_done += ggml_nbytes(require_weight(p.name.c_str()).tensor);
+            if (progress_callback && !progress_callback(std::min(1.0f, (float) size_done / size_data), progress_callback_user_data)) return false;
+            continue;
+        }
         if (weight == nullptr) {
             if (const auto mg = merges.find(ggml_get_name(cur)); mg != merges.end()) {
                 std::vector<uint8_t> both(ggml_nbytes(cur));

@@ -131,6 +131,13 @@ struct llama_model_loader {
     // Used by create_tensor() where the merged tensor is not in the file and the tensor gets a buffer of its own. LLAMA_MERGE_LOAD=0: off
     std::map<std::string, std::pair<std::string, std::string>> merges;
 
+    // tensor parallelism (LLAMA_TP): this node's share of a tensor, put together from ranges of rows (of each matrix of a 3D tensor) of one or more
+    // tensors of the file, one below the other, and from ranges of columns of those rows
+    struct cut_part { std::string name; std::vector<std::pair<int64_t, int64_t>> rows; };
+    struct cut      { std::vector<cut_part> parts; std::vector<std::pair<int64_t, int64_t>> cols; };
+    std::map<std::string, cut> cuts;
+    void read_cut(const cut & c, const ggml_tensor * dst, std::vector<uint8_t> & out) const;
+
     llama_files files;
     llama_ftype ftype;
     llama_fver  fver;

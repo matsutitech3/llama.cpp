@@ -1,4 +1,6 @@
 #include "models.h"
+
+#include "../../ggml/src/ggml-xgroup.h"
 #include "llama-impl.h"
 #include "llama-memory-hybrid-idx.h"
 #include "llama-memory-recurrent.h"
@@ -42,6 +44,12 @@ static void qwen4exp_require_arr_len(llama_model_loader & ml, llm_kv kid, uint32
                                         ml.llm_kv(kid).c_str(), n_arr, n_min));
     }
 }
+
+// tensor parallelism (LLAMA_TP=E, the nodes of GGML_XG_HOSTS): every node runs all layers on a share of the weights. Node r has key heads [r Hk / E, ..) of a delta-net layer with the value
+// heads that use them (h % Hk), query heads [r H / E, ..) of an attention layer with the key / value heads they use, and hidden units [tp_unit(F, r), ..) of every expert and of the
+// shared expert; ssm_out, attn_output and ffn_down then give partial sums, which ggml_xg_sum (prompts) or the one-node steps (decode) add up over the nodes. Hyper-connections, router, indexer
+// and the output head are whole on every node, so all nodes hold the same streams, bit for bit. The loader reads only the share (llama_model_loader::cuts)
+static int64_t tp_unit(int64_t h, int64_t E, int64_t k) { const int64_t u = h % 64 == 0 && h / 64 >= E ? 64 : h % 32 == 0 && h / 32 >= E ? 32 : 1, b = h / u; return (b / E * k + std::min<int64_t>(k, b % E)) * u; }
 
 void llama_model_qwen4exp::load_arch_hparams(llama_model_loader & ml) {
     ml.get_key_or_arr(LLM_KV_EXPERT_FEED_FORWARD_LENGTH, hparams.n_ff_exp_arr, hparams.n_layer_all, false);
@@ -201,6 +209,23 @@ void llama_model_qwen4exp::load_arch_hparams(llama_model_loader & ml) {
         }
     }
 
+    if (const char * e = getenv("LLAMA_TP"); e && atoi(e) > 1 && ml.get_weight("blk.0.hc_attn_norm.weight")) {   // (a file with the MTP head alone stays whole: node 0 drafts)
+        const uint32_t E = (uint32_t) atoi(e), r = (uint32_t) ggml_xg_rank();
+        if ((int) E != ggml_xg_size()) throw std::runtime_error(format("LLAMA_TP=%u, but GGML_XG_HOSTS has %d nodes", E, ggml_xg_size()));
+        if (hparams.ssm_n_group % E || hparams.ssm_dt_rank % hparams.ssm_n_group || hparams.ssm_d_inner != hparams.ssm_dt_rank * hparams.ssm_d_state) throw std::runtime_error("LLAMA_TP: the delta-net heads do not divide");
+        hparams.tp_n = E; hparams.tp_r = r;
+        hparams.ssm_n_group /= E; hparams.ssm_dt_rank /= E; hparams.ssm_d_inner /= E;
+        for (uint32_t il = 0; il < hparams.n_layer_all; il++) {
+            uint32_t & H = hparams.n_head_arr[il], & K = hparams.n_head_kv_arr[il];
+            if (H % E || (K % E && E % K)) throw std::runtime_error("LLAMA_TP: the attention heads do not divide");
+            H /= E; K = K >= E ? K / E : 1;
+            uint32_t & F = hparams.n_ff_exp_arr[il]; F = (uint32_t) (tp_unit(F, E, r + 1) - tp_unit(F, E, r));
+        }
+        hparams.n_ff_shexp = (uint32_t) (tp_unit(hparams.n_ff_shexp, E, r + 1) - tp_unit(hparams.n_ff_shexp, E, r));
+        gguf_kv["general.tp_size"] = std::to_string(E); gguf_kv["general.tp_rank"] = std::to_string(r);
+        LLAMA_LOG_INFO("%s: tensor parallelism: node %u of %u, %u / %u delta-net heads, %u expert hidden units\n", __func__, r, E, hparams.ssm_n_group, hparams.ssm_dt_rank, hparams.n_ff_exp_arr[0]);
+    }
+
     switch (hparams.n_layer()) {
         case 40: type = LLM_TYPE_35B_A3B; break;
         case 48: type = LLM_TYPE_A3B; break;
@@ -286,6 +311,45 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
         const int64_t key_dim    = head_k_dim * n_k_heads;
         const int64_t value_dim  = head_v_dim * n_v_heads;
         const int64_t conv_dim   = key_dim * 2 + value_dim;
+
+        if (hparams.tp_n > 1 && !(flags & TENSOR_SKIP)) {   // which rows and columns of the file are this node's
+            using rg = std::vector<std::pair<int64_t, int64_t>>;
+            const int64_t E = hparams.tp_n, r = hparams.tp_r, S = head_k_dim, hk = n_k_heads, Hk = hk * E, Hv = n_v_heads * E;
+            const auto nm = [&](llm_tensor t, const char * suf = "weight") { return tn(t, suf, il).str(); };
+            const auto at = [&](const char * k) { uint32_t v = 0; ml.get_key(std::string("qwen4exp.") + k, v); return (int64_t) v; };
+            const auto one = [&](const std::string & n, rg rows, rg cols) { ml.cuts[n] = { { { n, std::move(rows) } }, std::move(cols) }; };
+            // rows of [a | b] (n_a rows in a): from the merged tensor of the file or from the two
+            const auto two = [&](llm_tensor t_m, llm_tensor t_a, llm_tensor t_b, int64_t n_a, int64_t n_in, const rg & rows) {
+                llama_model_loader::cut c; c.cols = { { 0, n_in } };
+                if (ml.get_weight(nm(t_m).c_str())) { c.parts = { { nm(t_m), rows } }; }
+                else { rg a, b; for (const auto & x : rows) { if (x.first < n_a) { GGML_ASSERT(x.second <= n_a); a.push_back(x); } else b.push_back({ x.first - n_a, x.second - n_a }); } c.parts = { { nm(t_a), a }, { nm(t_b), b } }; }
+                ml.cuts[nm(t_m)] = c;
+            };
+            const auto heads = [&](int64_t w, int64_t o) { rg v; for (int64_t j = 0; j < Hv / Hk; j++) v.push_back({ o + (j * Hk + r * hk) * w, o + (j * Hk + (r + 1) * hk) * w }); return v; };   // this node's value heads, w values each
+            const auto cat = [](rg a, const rg & b) { a.insert(a.end(), b.begin(), b.end()); return a; };
+            if (hparams.is_recr(il)) {
+                const rg qk = { { r * hk * S, (r + 1) * hk * S }, { (Hk + r * hk) * S, (Hk + (r + 1) * hk) * S } }, qkv = cat(qk, heads(S, 2 * Hk * S));
+                two(LLM_TENSOR_ATTN_QKV_GATE, LLM_TENSOR_ATTN_QKV, LLM_TENSOR_ATTN_GATE, (2 * Hk + Hv) * S, n_embd, cat(qkv, heads(S, (2 * Hk + Hv) * S)));
+                two(LLM_TENSOR_SSM_BETA_ALPHA_CAT, LLM_TENSOR_SSM_BETA, LLM_TENSOR_SSM_ALPHA, Hv, n_embd, cat(heads(1, 0), heads(1, Hv)));
+                one(nm(LLM_TENSOR_SSM_CONV1D), qkv, { { 0, hparams.ssm_d_conv } });
+                one(nm(LLM_TENSOR_SSM_DT, "bias"), { { 0, 1 } }, heads(1, 0));
+                one(tn(LLM_TENSOR_SSM_A_NOSCAN, il).str(), { { 0, 1 } }, heads(1, 0));
+                one(nm(LLM_TENSOR_SSM_OUT), { { 0, n_embd } }, heads(S, 0));
+            } else {
+                const int64_t D = n_embd_head_k, h = hparams.n_head(il), H = h * E, k = hparams.n_head_kv(il), K = at("attention.head_count_kv"), k0 = K >= E ? r * k : r * K / E;
+                const rg q = { { r * h * 2 * D, (r + 1) * h * 2 * D } }, kv = { { k0 * D, (k0 + k) * D } };
+                if (ml.get_weight(nm(LLM_TENSOR_ATTN_QKV).c_str())) { const int64_t o = H * 2 * D, o2 = o + K * D; one(nm(LLM_TENSOR_ATTN_QKV), cat(q, { { o + k0 * D, o + (k0 + k) * D }, { o2 + k0 * D, o2 + (k0 + k) * D } }), { { 0, n_embd } }); }
+                else { one(nm(LLM_TENSOR_ATTN_Q), q, { { 0, n_embd } }); one(nm(LLM_TENSOR_ATTN_K), kv, { { 0, n_embd } }); one(nm(LLM_TENSOR_ATTN_V), kv, { { 0, n_embd } }); }
+                one(nm(LLM_TENSOR_ATTN_OUT), { { 0, n_embd } }, { { r * h * D, (r + 1) * h * D } });
+                if (ml.get_weight(nm(LLM_TENSOR_ATTN_Q, "bias").c_str())) { one(nm(LLM_TENSOR_ATTN_Q, "bias"), { { 0, 1 } }, q); one(nm(LLM_TENSOR_ATTN_K, "bias"), { { 0, 1 } }, kv); one(nm(LLM_TENSOR_ATTN_V, "bias"), { { 0, 1 } }, kv); }
+            }
+            const int64_t F = at("expert_feed_forward_length"), Fs = at("expert_shared_feed_forward_length"), u0 = tp_unit(F, E, r), u1 = tp_unit(F, E, r + 1), s0 = tp_unit(Fs, E, r), s1 = tp_unit(Fs, E, r + 1);
+            if (ml.get_weight(nm(LLM_TENSOR_FFN_GATE_UP_EXPS).c_str())) one(nm(LLM_TENSOR_FFN_GATE_UP_EXPS), { { u0, u1 }, { F + u0, F + u1 } }, { { 0, n_embd } });
+            else for (llm_tensor t : { LLM_TENSOR_FFN_GATE_EXPS, LLM_TENSOR_FFN_UP_EXPS }) one(nm(t), { { u0, u1 } }, { { 0, n_embd } });
+            one(nm(LLM_TENSOR_FFN_DOWN_EXPS), { { 0, n_embd } }, { { u0, u1 } });
+            for (llm_tensor t : { LLM_TENSOR_FFN_GATE_SHEXP, LLM_TENSOR_FFN_UP_SHEXP }) one(nm(t), { { s0, s1 } }, { { 0, n_embd } });
+            one(nm(LLM_TENSOR_FFN_DOWN_SHEXP), { { 0, n_embd } }, { { s0, s1 } });
+        }
 
         // matmuls that read the same input: try the merged [a | b] weight the converter writes, else the separate ones
         auto create_merged = [&](llm_tensor t_merged, llm_tensor t_a, llm_tensor t_b, int64_t n_in, int64_t n_a, int64_t n_b,
@@ -1700,6 +1764,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn(
 
     cur = build_lora_mm(model.layers[il].wo, cur);
     cb(cur, "attn_output", il);
+    if (hparams.tp_n > 1) { cur = ggml_xg_sum(ctx0, cur); }
 
     return cur;
 }
@@ -1930,6 +1995,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn_linear(
 
     cur = build_lora_mm(model.layers[il].ssm_out, final_output);
     cb(cur, "linear_attn_out", il);
+    if (hparams.tp_n > 1) { cur = ggml_xg_sum(ctx0, cur); }
 
     return cur;
 }
@@ -1943,7 +2009,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_moe_engine(ggml_tensor * cur, c
         return nullptr;
     };
     if (!cparams.moe_engine) return nullptr;
-    if (cur->ne[1] != 1) return nullptr;   // decode only
+    if (cur->ne[1] != 1 || hparams.tp_n > 1) return nullptr;   // decode only
     if (cparams.moe_random_routing || moe_cache != nullptr || (loras && !loras->empty())) return no("random routing, MoE cache or LoRA");
     if (cur->type != GGML_TYPE_F32 || ggml_nelements(cur) != cur->ne[0] || !ggml_is_contiguous(cur)) return no("input not a contiguous F32 vector");
     if (!L.ffn_gate_inp || !L.ffn_down_exps || !(L.ffn_gate_up_exps || (L.ffn_gate_exps && L.ffn_up_exps))) return no("missing expert tensors");
@@ -1980,7 +2046,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_moe_engine(ggml_tensor * cur, c
 // three engine/fused nodes with their barriers. Needs the same conditions as the hc mix and MoE engine nodes, merged gate_up experts.
 // LLAMA_FFN_HALF=0 disables.
 // the weights past a custom op's 9 sources, read in place by the node (same layout as ggml_sdot_ffn_half_extra in ggml-cpu/sdot/sdot.h)
-struct qwen4exp_mixer_extra { const ggml_tensor * hc_norm, * dt, * a, * conv_w, * norm_w, * next_wd, * next_wu; };   // = ggml_sdot_mixer_extra
+struct qwen4exp_mixer_extra { const ggml_tensor * hc_norm, * dt, * a, * conv_w, * norm_w, * next_wd, * next_wu; int64_t tp; };   // = ggml_sdot_mixer_extra
 
 ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half(llm_graph_input_rs * inp, ggml_tensor * res_hc, ggml_tensor * inp_out_ids, const int il, bool shadow) {
     static const bool on = !(getenv("LLAMA_MIXER_HALF") && atoi(getenv("LLAMA_MIXER_HALF")) == 0);
@@ -2031,7 +2097,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half(llm_graph_input_rs *
 
     static std::mutex mx; static std::deque<qwen4exp_mixer_extra> pool;
     // the next engine node is this layer's FFN half: its hc mix weights requested into L2 at the end of this node (GGML_HC_NEXT_PF)
-    const qwen4exp_mixer_extra want = { L.hc_attn_norm, L.ssm_dt, L.ssm_a, L.ssm_conv1d, L.ssm_norm, L.hc_ffn_down_inject, L.hc_ffn_up };
+    const qwen4exp_mixer_extra want = { L.hc_attn_norm, L.ssm_dt, L.ssm_a, L.ssm_conv1d, L.ssm_norm, L.hc_ffn_down_inject, L.hc_ffn_up, hparams.tp_n > 1 };
     const qwen4exp_mixer_extra * ex = nullptr;
     {
         std::lock_guard<std::mutex> lk(mx);
@@ -2062,6 +2128,7 @@ struct qwen4exp_mixer_rp_extra {   // = ggml_sdot_mixer_rp_extra
     const ggml_tensor * hc_norm, * dt, * a, * conv_w, * norm_w, * spk, * spv, * spgb;
     int64_t no_pend_store;
     int64_t keep_min;
+    int64_t tp;
 };
 
 // the mixer half for T = 1..4 tokens with rollback by replay (see GGML_SDOT_MIXER_RP_OP_ID in ggml-cpu/sdot/sdot.h): the cell's conv
@@ -2094,7 +2161,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half_rp(llm_graph_input_r
     qwen4exp_mixer_rp_extra want;
     memset(&want, 0, sizeof(want));
     want.hc_norm = L.hc_attn_norm; want.dt = L.ssm_dt; want.a = L.ssm_a; want.conv_w = L.ssm_conv1d; want.norm_w = L.ssm_norm;
-    want.spk = spk; want.spv = spv; want.spgb = spgb; want.no_pend_store = shadow ? 1 : 0; want.keep_min = llama_rs_keep_min();
+    want.spk = spk; want.spv = spv; want.spgb = spgb; want.no_pend_store = shadow ? 1 : 0; want.keep_min = llama_rs_keep_min(); want.tp = hparams.tp_n > 1;
     const qwen4exp_mixer_rp_extra * ex = nullptr;
     {
         std::lock_guard<std::mutex> lk(mx);
@@ -2122,7 +2189,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_mixer_half_rp(llm_graph_input_r
     return node;
 }
 
-struct qwen4exp_ffn_half_extra { const ggml_tensor * sh_gate_inp, * hc_norm, * up, * next_wd, * next_wu, * s_gate, * s_up, * s_down; };   // = ggml_sdot_ffn_half_extra
+struct qwen4exp_ffn_half_extra { const ggml_tensor * sh_gate_inp, * hc_norm, * up, * next_wd, * next_wu, * s_gate, * s_up, * s_down; int64_t tp; };   // = ggml_sdot_ffn_half_extra
 
 ggml_tensor * llama_model_qwen4exp::graph::build_ffn_half(ggml_tensor * res_hc, const int il) {
     static const bool on = !(getenv("LLAMA_FFN_HALF") && atoi(getenv("LLAMA_FFN_HALF")) == 0);
@@ -2160,7 +2227,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_ffn_half(ggml_tensor * res_hc, 
     const bool has_next = il + 1 < n_layer;
     const qwen4exp_ffn_half_extra want = { L.ffn_gate_inp_shexp, L.hc_ffn_norm, L.ffn_gate_up_exps ? nullptr : L.ffn_up_exps,
                                            has_next ? model.layers[il + 1].hc_attn_down_inject : nullptr, has_next ? model.layers[il + 1].hc_attn_up : nullptr,
-                                           L.ffn_gate_exps ? get_weight_scale(L.ffn_gate_exps) : nullptr, L.ffn_up_exps ? get_weight_scale(L.ffn_up_exps) : nullptr, get_weight_scale(L.ffn_down_exps) };
+                                           L.ffn_gate_exps ? get_weight_scale(L.ffn_gate_exps) : nullptr, L.ffn_up_exps ? get_weight_scale(L.ffn_up_exps) : nullptr, get_weight_scale(L.ffn_down_exps), hparams.tp_n > 1 };
     const qwen4exp_ffn_half_extra * ex = nullptr;
     {
         std::lock_guard<std::mutex> lk(mx);
@@ -2238,7 +2305,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_ffn(ggml_tensor * cur, co
         ggml_tensor * shared_gate = build_lora_mm(model.layers[il].ffn_gate_inp_shexp, cur);
         cb(shared_gate, "shared_expert_gate", il);
 
-        if (y_out && g_out && cparams.fused_dsv4_hc_post_x && il >= 0) {
+        if (y_out && g_out && cparams.fused_dsv4_hc_post_x && il >= 0 && hparams.tp_n == 1) {
             // build_hc_combine folds sigmoid(gate) * shared + moe into the hc post
             *y_out = ffn_shexp;
             *g_out = shared_gate;
@@ -2256,6 +2323,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_ffn(ggml_tensor * cur, co
     } else {
         cur = moe_out;
     }
+    if (hparams.tp_n > 1) { cur = ggml_xg_sum(ctx0, cur); }
 
     return cur;
 }

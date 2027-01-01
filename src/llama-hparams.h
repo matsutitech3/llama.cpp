@@ -212,6 +212,7 @@ struct llama_hparams {
     // for State Space Models
     uint32_t ssm_d_conv  = 0;
     uint32_t ssm_d_inner = 0;
+    uint32_t tp_n = 1, tp_r = 0;   // tensor parallelism (LLAMA_TP): nodes, this node. The head and hidden-unit counts above and below are this node's
     uint32_t ssm_d_state = 0;
     uint32_t ssm_dt_rank = 0;
     uint32_t ssm_n_group = 0;

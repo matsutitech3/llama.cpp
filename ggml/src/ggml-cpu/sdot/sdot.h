@@ -40,6 +40,7 @@ struct ggml_sdot_moe_layer {
     // optional hc combine fused into the last phase (FFN half node): comb_dst[s][i] = y[i] * 2 sigmoid(comb_inj[s] / comb_hc)
     // + comb_res[s][i] for the hc streams s; y is then not written. comb_dst NULL: plain y
     const struct ggml_tensor * s_gate, * s_up, * s_down;     // factors of the experts' weights (F32 [E] or [1]), or NULL
+    int tp;                                  // 1: the experts are this node's share of the hidden units; the output is summed over the nodes
     const float * comb_res; float * comb_dst; const float * comb_inj; int comb_hc;
 };
 struct ggml_sdot_moe_ctx;
@@ -73,6 +74,7 @@ struct ggml_sdot_ffn_half_extra {   // same layout as the copy in src/models/qwe
     const struct ggml_tensor * next_wd, * next_wu;
     // factors of the expert gate, up and down weights (NVFP4: the ".scale" tensors), F32 [n_expert] or [1]; or NULL
     const struct ggml_tensor * s_gate, * s_up, * s_down;
+    int64_t tp;                            // as in ggml_sdot_mixer_extra
 };
 #define GGML_SDOT_FFN_HALF_OP_ID "ggml_internal_sdot_ffn_half"
 bool ggml_sdot_ffn_half_op_supported(const struct ggml_tensor * op);
@@ -92,6 +94,7 @@ struct ggml_sdot_mixer_extra {   // same layout as the copy in src/models/qwen4e
     const struct ggml_tensor * conv_w;     // F32 [d_conv, n_qkv]
     const struct ggml_tensor * norm_w;     // F32 [S]
     const struct ggml_tensor * next_wd, * next_wu;   // the next engine node's hc mix weights, or NULL (GGML_HC_NEXT_PF)
+    int64_t tp;                            // 1: the weights are this node's share, the output is summed over the nodes (ggml-xgroup.h)
 };
 #define GGML_SDOT_MIXER_OP_ID "ggml_internal_sdot_mixer"
 bool ggml_sdot_mixer_op_supported(const struct ggml_tensor * op);
@@ -111,6 +114,7 @@ struct ggml_sdot_mixer_rp_extra {   // same layout as the copy in src/models/qwe
     const struct ggml_tensor * spgb;   // pending gates, then betas F32 [Hv*2*n_pend, cells]
     int64_t no_pend_store;             // 1: leave the pending inputs alone (LLAMA_MIXER_HALF=2 shadow node)
     int64_t keep_min;                  // tokens from which a node keeps its new tokens pending: 2, or 1 (LLAMA_RS_KEEP1); 0 = 2
+    int64_t tp;                        // as in ggml_sdot_mixer_extra
 };
 #define GGML_SDOT_MIXER_RP_OP_ID "ggml_internal_sdot_mixer_rp"
 bool ggml_sdot_mixer_rp_op_supported(const struct ggml_tensor * op);

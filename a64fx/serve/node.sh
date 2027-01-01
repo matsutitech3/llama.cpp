@@ -17,7 +17,8 @@ if [ $CARDS -gt 0 ]; then echo "$(date +%T) waiting for the GPU side"; for i in 
 elif [ -s $HOME/.srv-qwen4.key ] && [ -z "${PROD_TEST:-}" ]; then KEYF=$HOME/.srv-qwen4.key; elif [ ! -s $KEYF ]; then head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $KEYF; fi
 export LLAMA_API_KEY=$(head -n 1 $KEYF | tr -d ' \r\n') PD_KEY=; PD_KEY=$LLAMA_API_KEY
 FILE=$MODEL
-if [ $MODE = tp ]; then
+if [ $MODE = tp ] && [ "${CUT:-}" = load ]; then XENV="$XENV TP_HOSTS=$H PIPE_LINK=verbs"   # every node reads its share of the whole file (qwen4exp)
+elif [ $MODE = tp ]; then
   clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/tp-split.cpp $(for k in 1 2; do echo $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a; done) -fopenmp -ldl -lm $([ -e /usr/lib64/libibverbs.so ] && echo -libverbs) -o $R/tps || exit 1
   all bash -c "$R/tps $MODEL $L/m $NODES \$SLURM_PROCID > $L/split.log 2>&1" || { echo "== the file could not be split"; exit 1; }; FILE=$L/m-tp0of$NODES.gguf; XENV="$XENV TP_HOSTS=$H PIPE_LINK=verbs"
 elif [ $MODE = pipe ]; then XENV="$XENV PIPE_HOSTS=$H PIPE_CUTS=$CUTS PIPE_LINK=verbs"; [ -n "$DRAFT" ] && XENV="$XENV PIPE_DSPARK=$DRAFT"; fi
