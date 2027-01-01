@@ -334,8 +334,45 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
         layer.ffn_down_shexp     = create_tensor(tn(LLM_TENSOR_FFN_DOWN_SHEXP,     "weight", il), { n_ff_shexp, n_embd }, flags);
     };
 
+    // A looped model (Agnes 3.1 Flash: layers 16-27 are one 4-layer block applied three times) stores the block once per
+    // pass. Keep one copy in memory: a layer whose router and hyper-connection tensors are byte-identical to those of an
+    // earlier layer uses that layer's weights. The experts of the copies come from the same weights, but an imatrix may
+    // have rounded them differently. LLAMA_SHARE_LAYERS=0 loads every copy.
+    const char * share_env = getenv("LLAMA_SHARE_LAYERS");
+    const bool share = trunk_flags == 0 && n_expert > 0 && !(share_env && strcmp(share_env, "0") == 0);
+    std::unordered_map<std::string, int> seen;
+    int n_shared = 0;
+
     for (int il = 0; il < n_layer; ++il) {
+        if (share && !hparams.is_ple(il)) {
+            std::string key = hparams.is_recr(il) ? "r" : "a";
+            bool ok = true;
+            for (const llm_tensor t : { LLM_TENSOR_FFN_GATE_INP, LLM_TENSOR_HC_ATTN_UP, LLM_TENSOR_HC_FFN_UP }) {
+                const auto * w = ml.get_weight(tn(t, "weight", il).str().c_str());
+                if (!w || w->idx >= ml.files.size()) {
+                    ok = false;
+                    break;
+                }
+                std::string buf(std::min<size_t>(ggml_nbytes(w->tensor), 65536), '\0');
+                ml.files[w->idx]->seek(w->offs, SEEK_SET);
+                ml.files[w->idx]->read_raw(&buf[0], buf.size());
+                key += buf;
+            }
+            if (ok) {
+                const auto it = seen.find(key);
+                if (it != seen.end()) {
+                    load_block(il, TENSOR_SKIP);
+                    layers[il] = layers[it->second];
+                    n_shared++;
+                    continue;
+                }
+                seen.emplace(std::move(key), il);
+            }
+        }
         load_block(il, trunk_flags);
+    }
+    if (n_shared > 0) {
+        LLAMA_LOG_INFO("%s: looped model, %d repeated layers share the weights of an earlier layer\n", __func__, n_shared);
     }
 
     // the MTP block: one full-attention QSA layer fed by [enorm(e) ; hnorm(h)_s] -> eh_proj per hc stream
