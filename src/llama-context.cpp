@@ -4552,6 +4552,16 @@ private:
     std::vector<uint8_t> temp_buffer;
 };
 
+void llama_io_read_i::read_rows(ggml_tensor * tensor, size_t offset, size_t n_rows, size_t row_size, const std::vector<std::pair<uint64_t, uint64_t>> & parts) {
+    size_t n = 0; for (const auto & p : parts) { n += p.second; GGML_ASSERT(p.first + p.second <= row_size); }
+    const size_t step = std::max<size_t>(1, (size_t) (16 << 20) / row_size); std::vector<uint8_t> in, out;
+    for (size_t i = 0; i < n_rows; i += step) {
+        const size_t m = std::min(step, n_rows - i); in.resize(m * row_size); out.resize(m * n); read(in.data(), m * row_size); uint8_t * d = out.data();
+        for (size_t j = 0; j < m; j++) for (const auto & p : parts) { memcpy(d, in.data() + j * row_size + p.first, p.second); d += p.second; }
+        ggml_backend_tensor_set(tensor, out.data(), offset + i * n, m * n);
+    }
+}
+
 class llama_io_read_file : public llama_io_read_i {
 public:
     llama_io_read_file(llama_file * f) : file(f) {}

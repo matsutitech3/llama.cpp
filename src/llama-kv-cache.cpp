@@ -3193,6 +3193,13 @@ bool llama_kv_cache::state_read_data(llama_io_read_i & io, uint32_t strm, uint32
         uint64_t k_size_row_ref;
         io.read(&k_size_row_ref, sizeof(k_size_row_ref));
         const size_t k_size_row = ggml_row_size(k->type, n_embd_k_gqa);
+        if (hparams.tp_n > 1 && k_size_row_ref > k_size_row) {   // a state with all heads: this node's, as the weights are cut (qwen4exp.cpp)
+            const uint64_t h = hparams.n_head_kv(il), E = hparams.tp_n, w = k_size_row / h, H = k_size_row_ref / w, h0 = H >= E ? hparams.tp_r * h : hparams.tp_r * H / E;
+            if (H * w == k_size_row_ref && h0 + h <= H) {
+                for (const auto & r : runs) io.read_rows(k, (size_t) r.from * k_size_row, r.to - r.from, k_size_row_ref, { { h0 * w, k_size_row } });
+                continue;
+            }
+        }
         if (k_size_row != k_size_row_ref) {
             LLAMA_LOG_ERROR("%s: mismatched key row size (%zu != %zu, layer %d)\n", __func__, k_size_row, (size_t) k_size_row_ref, il);
             return false;
@@ -3228,6 +3235,13 @@ bool llama_kv_cache::state_read_data(llama_io_read_i & io, uint32_t strm, uint32
             uint64_t v_size_row_ref;
             io.read(&v_size_row_ref, sizeof(v_size_row_ref));
             const size_t v_size_row = ggml_row_size(v->type, n_embd_v_gqa);
+            if (hparams.tp_n > 1 && v_size_row_ref > v_size_row) {   // a state with all heads: this node's, as the weights are cut (qwen4exp.cpp)
+                const uint64_t h = hparams.n_head_kv(il), E = hparams.tp_n, w = v_size_row / h, H = v_size_row_ref / w, h0 = H >= E ? hparams.tp_r * h : hparams.tp_r * H / E;
+                if (H * w == v_size_row_ref && h0 + h <= H) {
+                    for (const auto & r : runs) io.read_rows(v, (size_t) r.from * v_size_row, r.to - r.from, v_size_row_ref, { { h0 * w, v_size_row } });
+                    continue;
+                }
+            }
             if (v_size_row != v_size_row_ref) {
                 LLAMA_LOG_ERROR("%s: mismatched value row size (%zu != %zu, layer %d)\n", __func__, v_size_row, (size_t) v_size_row_ref, il);
                 return false;

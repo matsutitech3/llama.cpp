@@ -2934,9 +2934,22 @@ qpA)
   for sh in "2560 640 512 10" "640 2560 512 10"; do set -- $sh; sl=; [ $1 = 640 ] && sl=MOEOP_SLOT=1
     for T in 128 512 1024 2048; do for x in "GGML_SDOT_X8=0" "GGML_SDOT_X8=2" "GGML_SDOT_X8=2 GGML_SDOT_X8_PF=1024" "GGML_SDOT_X8=2 GGML_SDOT_X8_PF=4096"; do
       echo "== K $1 M $2, $3 experts, $T tokens, $x"; env $sl $x MOEOP_ONLY=2 GGML_SDOT_X8_STAT=1 timeout -s KILL 300 $B/bench-moeop $T 48 $sh 2>&1 | grep -E "TOPS|X8_STAT" | cut -c1-170; done; done; done ;;
+rwA|rwB)
+  # Flash-Next read by a pipeline (rwA 8 nodes, rwB 4) and written by 4 nodes with tensor parallelism: the state moves between them; without drafts, then with the MTP head                          ~25 min
+  NR=8; RC=6,12,18,24,30,36,42; RX=3; [ $PART = rwB ] && { NR=4; RC=12,24,36; RX=1; }
+  HL=($(scontrol show hostnames "$SLURM_JOB_NODELIST")); HP=$(IFS=,; echo "${HL[*]:0:$NR}"); HD=$(IFS=,; echo "${HL[*]:$NR:4}"); J=/tmp/$USER/prod-$SLURM_JOB_ID; TO=$(for h in ${HL[@]:$NR:4}; do echo $h:18095; done | paste -sd,)
+  for v in "none|" "MTP|LLAMA_N_RS_SEQ=3"; do IFS='|' read dr e <<< "$v"; Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID; rm -rf $Q-r $Q-w; mkdir -p -m 700 $Q-r $Q-w; (umask 077; head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $Q-r/key; cp $Q-r/key $Q-w/key); echo "== $NR nodes read, 4 write, drafts: $dr"
+    nd=1; [ $dr = MTP ] && nd=
+    SRC=$SRC PROD_TEST=1 PROD_HOLD=1 PROD_TAG=-r PROD_NODELIST=$HP PROD_NODES=$NR PROD_NODRAFT=1 PROD_UB=512 PROD_CUTS=$RC PROD_CTX=262144 PROD_USERS=1 PROD_XENV="GGML_SDOT_X8=$RX PD_SEND=$J-r/bin/state-send PD_SEND_ALL=1 PD_TO=$TO $e" PROD_DIR=$Q-r bash a64fx/serve/node.sh flashnext-8 > $Q-r/out 2>&1 & PA=$!
+    SRC=$SRC PROD_TEST=1 PROD_HOLD=1 PROD_TAG=-w PROD_NODELIST=$HD PROD_RECV=$HP PROD_NODRAFT=$nd PROD_CTX=249088 PROD_USERS=1 PROD_DIR=$Q-w bash a64fx/serve/node.sh flashnext-tp4 > $Q-w/out 2>&1 & PB=$!
+    ok=1; for q in r w; do for i in $(seq 900); do [ -s $Q-$q/info ] && break; [ -e $Q-$q/gone ] && break; sleep 1; done; [ -s $Q-$q/info ] || { ok=0; echo "== side $q did not start"; grep -v "first line of\|Bearer" $Q-$q/out | tail -n 12 | cut -c1-220; }; done
+    if [ $ok = 1 ]; then u() { grep -o 'http://[^/]*' $Q-$1/info | head -n 1; }; grep -h "GB left" $Q-r/out $Q-w/out
+      PD_KEY=$(cat $Q-r/key) timeout -s KILL 1500 python3 a64fx/tools/handover.py $(u r) $(u w) ${RWD:-2048,8192,32768,120000,240000} 200 2>&1 | tail -n 24 | cut -c1-330
+      grep -hE "mismatch|do not belong|cannot read|sending .* failed|GGML_ASSERT" $Q-r/server.log $Q-w/server.log | sort | uniq -c | head -n 8 | cut -c1-240; fi
+    touch $Q-r/stop $Q-w/stop; wait $PA $PB; rm -rf $Q-r $Q-w; done ;;
 qpG)
   # Mistral 5 Nano on 8 nodes that only read: experts as bytes too (GGML_SDOT_X8=3), window 262144                                                                                                ~20 min
-  QPM=mistral-4; QPN=8; QPC=5,11,17,22,28,33,39; QPE="GGML_SDOT_X8=1|GGML_SDOT_X8=3" ;;&
+  QPM=mistral-4; QPN=8; QPC=$(. a64fx/serve/profiles.sh; profile mistral-4; python3 a64fx/tools/even-cuts.py $MODEL 8); echo "   cuts $QPC"; QPE="GGML_SDOT_X8=1|GGML_SDOT_X8=3" ;;&
 qpH)
   # Qwen4 on 4 nodes that only read, the same                                                                                                                                                     ~20 min
   QPM=qwen4-4; QPN=4; QPC=10,21,32; QPE="GGML_SDOT_X8=0|GGML_SDOT_X8=1|GGML_SDOT_X8=3" ;;&

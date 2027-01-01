@@ -1305,6 +1305,27 @@ bool llama_memory_recurrent::state_read_meta(llama_io_read_i & io, uint32_t cell
     return true;
 }
 
+// A node of a tensor-parallel group (LLAMA_TP, Qwen4 and its relatives) loads a state with all delta-net heads: which bytes of a row of the file are this node's, as the weights are cut (qwen4exp.cpp).
+// 0: convolution history of the q, k, v channels, 1: one S x S matrix per value head, 2: pending keys, 3: pending values, 4: pending gate and beta. Empty: no such row
+std::vector<std::pair<uint64_t, uint64_t>> llama_memory_recurrent::tp_parts(int kind, uint64_t row_file, uint64_t row, bool replay) const {
+    std::vector<std::pair<uint64_t, uint64_t>> v; const uint64_t E = hparams.tp_n, r = hparams.tp_r;
+    if (E < 2 || row_file != E * row || hparams.ssm_householder_count > 0 || hparams.ssm_n_group == 0) return v;
+    const uint64_t S = hparams.ssm_d_state, hk = hparams.ssm_n_group, hv = hparams.ssm_dt_rank, Hk = hk * E, Hv = hv * E; uint64_t sum = 0;
+    const auto add = [&](uint64_t from, uint64_t n) { v.push_back({ from * 4, n * 4 }); sum += n * 4; };
+    const auto heads = [&](uint64_t w, uint64_t o) { for (uint64_t j = 0; j < hv / hk; j++) add(o + (j * Hk + r * hk) * w, hk * w); };
+    const auto chan  = [&](uint64_t w, uint64_t o) { add(o + r * hk * S * w, hk * S * w); add(o + (Hk + r * hk) * S * w, hk * S * w); heads(S * w, o + 2 * Hk * S * w); };
+    const uint64_t C = (2 * Hk + Hv) * S * 4;   // bytes of one token's channels
+    switch (kind) {
+        case 0: if (!replay) chan(hparams.ssm_d_conv - 1, 0); else for (uint64_t c = 0; c < row_file / C; c++) chan(1, c * (C / 4)); break;
+        case 1: heads(S * S, 0); break;
+        case 2: for (uint64_t c = 0; c < row_file / (Hk * S * 4); c++) add((c * Hk + r * hk) * S, hk * S); break;
+        case 3: for (uint64_t c = 0; c < row_file / (Hv * S * 4); c++) heads(S, c * Hv * S); break;
+        case 4: for (uint64_t c = 0; c < row_file / (Hv * 4); c++) heads(1, c * Hv); break;
+    }
+    if (sum != row) v.clear();
+    return v;
+}
+
 bool llama_memory_recurrent::state_read_data(llama_io_read_i & io, uint32_t cell_count) {
     uint32_t s_trans;
     uint32_t n_layer;
@@ -1343,13 +1364,15 @@ bool llama_memory_recurrent::state_read_data(llama_io_read_i & io, uint32_t cell
         uint64_t r_size_row_ref;
         io.read(&r_size_row_ref, sizeof(r_size_row_ref));
         const size_t r_size_row = r_l[il]->nb[1];
-        if (r_size_row != r_size_row_ref) {
+        const auto r_parts = r_l[il]->type == GGML_TYPE_F32 ? tp_parts(0, r_size_row_ref, r_size_row, rs_replay) : std::vector<std::pair<uint64_t, uint64_t>>();
+        if (r_size_row != r_size_row_ref && r_parts.empty()) {
             LLAMA_LOG_ERROR("%s: mismatched r row size (%zu != %zu, layer %d)\n", __func__, r_size_row, (size_t) r_size_row_ref, il);
             return false;
         }
 
         if (cell_count) {
             // Read and set the keys for the whole cell range
+            if (!r_parts.empty()) io.read_rows(r_l[il], head * r_size_row, cell_count, r_size_row_ref, r_parts); else
             io.read_tensor(r_l[il], head * r_size_row, cell_count * r_size_row);
         }
 
@@ -1388,13 +1411,15 @@ bool llama_memory_recurrent::state_read_data(llama_io_read_i & io, uint32_t cell
             uint64_t s_size_row_ref;
             io.read(&s_size_row_ref, sizeof(s_size_row_ref));
             const size_t s_size_row = ggml_row_size(s_l[il]->type, hparams.n_embd_s());
-            if (s_size_row != s_size_row_ref) {
+            const auto s_parts = s_l[il]->type == GGML_TYPE_F32 ? tp_parts(1, s_size_row_ref, s_size_row, rs_replay) : std::vector<std::pair<uint64_t, uint64_t>>();
+            if (s_size_row != s_size_row_ref && s_parts.empty()) {
                 LLAMA_LOG_ERROR("%s: mismatched s row size (%zu != %zu, layer %d)\n", __func__, s_size_row, (size_t) s_size_row_ref, il);
                 return false;
             }
 
             if (cell_count) {
                 // Read and set the values for the whole cell range
+                if (!s_parts.empty()) io.read_rows(s_l[il], head * s_size_row, cell_count, s_size_row_ref, s_parts); else
                 io.read_tensor(s_l[il], head * s_size_row, cell_count * s_size_row);
             }
         }
@@ -1451,12 +1476,14 @@ bool llama_memory_recurrent::state_read_data(llama_io_read_i & io, uint32_t cell
 
                 uint64_t size_row_ref;
                 io.read(&size_row_ref, sizeof(size_row_ref));
-                if (size_row_ref != t->nb[1]) {
+                const auto parts = t->type == GGML_TYPE_F32 ? tp_parts(t == spk_l[il] ? 2 : t == spv_l[il] ? 3 : 4, size_row_ref, t->nb[1], true) : std::vector<std::pair<uint64_t, uint64_t>>();
+                if (size_row_ref != t->nb[1] && parts.empty()) {
                     LLAMA_LOG_ERROR("%s: mismatched pending row size (%zu != %zu, layer %d)\n", __func__, t->nb[1], (size_t) size_row_ref, il);
                     return false;
                 }
 
                 if (cell_count) {
+                    if (!parts.empty()) io.read_rows(t, head * t->nb[1], cell_count, size_row_ref, parts); else
                     io.read_tensor(t, head * t->nb[1], cell_count * t->nb[1]);
                 }
             }

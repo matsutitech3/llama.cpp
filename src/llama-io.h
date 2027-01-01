@@ -49,6 +49,9 @@ public:
     // a layer count that is the sum over the parts
     virtual uint32_t read_layer_count() { uint32_t n; read(&n, sizeof(n)); return n; }
 
+    // rows of row_size bytes of which the tensor takes the given parts { from, bytes }, one after another (a node of a tensor-parallel group loads a state with all heads)
+    void read_rows(ggml_tensor * tensor, size_t offset, size_t n_rows, size_t row_size, const std::vector<std::pair<uint64_t, uint64_t>> & parts);
+
     // drop tensor data that has been read but not yet applied (e.g. when a restore fails)
     virtual void discard() {}
 

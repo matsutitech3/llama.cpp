@@ -5,18 +5,20 @@
 # $R holds what the two sides tell each other (mode 700). The API key is the first line of $KEYF and is never written to a log
 set -u; umask 077; NAME=${1:-${PROD_NAME:?}}; SRC=${SRC:-$HOME/llama-pipe}; cd "$SRC" || exit 1; . a64fx/serve/profiles.sh; profile "$NAME" || exit 1
 R=${PROD_DIR:-$HOME/.prod/$NAME}; mkdir -p $R; PORT=${PORT:-18091}; [ -n "${PROD_TEST:-}" ] || exec > $R/node.log 2>&1
-B=$SRC/build-sdot; L=/tmp/$USER/prod-$SLURM_JOB_ID; HL=($(scontrol show hostnames "$SLURM_JOB_NODELIST")); HL=(${HL[@]:0:$NODES}); H=$(IFS=,; echo "${HL[*]}")
+B=$SRC/build-sdot; L=/tmp/$USER/prod-$SLURM_JOB_ID${PROD_TAG:-}; HL=($(scontrol show hostnames "${PROD_NODELIST:-$SLURM_JOB_NODELIST}")); HL=(${HL[@]:0:$NODES}); H=$(IFS=,; echo "${HL[*]}")
 [ ${#HL[@]} = $NODES ] || { echo "== $NAME needs $NODES nodes"; exit 1; }
 export OMP_NUM_THREADS=48 OMP_PROC_BIND=close OMP_PLACES=cores OMP_WAIT_POLICY=active GGML_SDOT_Q4=1; unset LLAMA_ARG_LOAD_MODE
 all() { srun --overlap -N $NODES -w $H --ntasks-per-node=1 -c 48 "$@"; }
 stop() { kill -TERM $1 2>/dev/null; for i in $(seq 60); do kill -0 $1 2>/dev/null || return; sleep 1; done; kill -INT $1; sleep 0.3; kill -INT $1; sleep 10; kill -KILL $1 2>/dev/null; }
-all bash -c "find /tmp/$USER -maxdepth 1 -name 'prod-*' -mmin +60 ! -name 'prod-$SLURM_JOB_ID' -exec rm -rf {} + 2>/dev/null; mkdir -p $L/c $L/bin && cp $B/bin/llama-server $L/bin/ && { cp $B/state-send $L/bin/ 2>/dev/null; true; } && { cp $B/bin/*.so* $B/lib/*.so* $L/bin/ 2>/dev/null; true; }" || { echo "== cannot copy the programs"; exit 1; }   # a private copy: the test loop rebuilds in place
+all bash -c "find /tmp/$USER -maxdepth 1 -name 'prod-*' -mmin +60 ! -name 'prod-$SLURM_JOB_ID*' -exec rm -rf {} + 2>/dev/null; mkdir -p $L/c $L/bin && cp $B/bin/llama-server $L/bin/ && { cp $B/state-send $L/bin/ 2>/dev/null; true; } && { cp $B/bin/*.so* $B/lib/*.so* $L/bin/ 2>/dev/null; true; }" || { echo "== cannot copy the programs"; exit 1; }   # a private copy: the test loop rebuilds in place
 KEYF=$R/key; PR=; GI=
 if [ $CARDS -gt 0 ]; then echo "$(date +%T) waiting for the GPU side"; for i in $(seq 7200); do [ -e $R/gpu ] && break; sleep 1; done; [ -e $R/gpu ] || { echo "== it did not come"; exit 1; }
   GI=$(cat $R/gpu.ips); srun --overlap -N $NODES -w $H --ntasks-per-node=1 -c 48 $L/bin/state-send recv 18095 $L $GI > $R/recv.log 2>&1 & PR=$!
 elif [ -s $HOME/.srv-qwen4.key ] && [ -z "${PROD_TEST:-}" ]; then KEYF=$HOME/.srv-qwen4.key; elif [ ! -s $KEYF ]; then head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $KEYF; fi
 export LLAMA_API_KEY=$(head -n 1 $KEYF | tr -d ' \r\n') PD_KEY=; PD_KEY=$LLAMA_API_KEY
 FILE=$MODEL
+# states of prompts that other nodes (PROD_RECV=h0,h1,..) have read
+[ -z "${PROD_RECV:-}" ] || { srun --overlap -N $NODES -w $H --ntasks-per-node=1 -c 48 $L/bin/state-send recv 18095 $L $PROD_RECV > $R/recv.log 2>&1 & PR=$!; }
 if [ $MODE = tp ] && [ "${CUT:-}" = load ]; then XENV="$XENV TP_HOSTS=$H PIPE_LINK=verbs"   # every node reads its share of the whole file (qwen4exp)
 elif [ $MODE = tp ]; then
   clang++ -O2 -mcpu=a64fx -std=c++17 -Iggml/include a64fx/tools/tp-split.cpp $(for k in 1 2; do echo $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a; done) -fopenmp -ldl -lm $([ -e /usr/lib64/libibverbs.so ] && echo -libverbs) -o $R/tps || exit 1
@@ -39,7 +41,7 @@ CT='echo "$(hostname -s) $(for f in /sys/class/infiniband/*/ports/1/hw_counters/
 all bash -c "$CT" > $R/count0 2>/dev/null
 sep=,; [ $MODE = each ] || sep=+; for h in ${HL[@]}; do srun --overlap -N 1 -w $h --ntasks-per-node=1 bash -c 'hostname -I | cut -d" " -f1'; done | paste -sd$sep > $R/d.hosts; echo $GB > $R/d.gb; A=$(cut -d$sep -f1 $R/d.hosts); touch $R/d
 [ $CARDS = 0 ] && { echo "ready: http://$A:$PORT/v1 (model ${NAME%%-*}); key: first line of $KEYF; stop: touch $R/stop"; } | tee $R/info
-if [ -n "${PROD_TEST:-}" ] && [ $CARDS = 0 ]; then export CHAT_KW=$KW; n=1; [ $USERS -ge 2 ] && n=1,2; [ $USERS -ge 4 ] && n=1,2,4; [ $USERS -ge 8 ] && n=1,2,4,8; [ $USERS -ge 32 ] && n=1,2,4,8,16,32
+if [ -n "${PROD_TEST:-}" ] && [ $CARDS = 0 ] && [ -z "${PROD_HOLD:-}" ]; then export CHAT_KW=$KW; n=1; [ $USERS -ge 2 ] && n=1,2; [ $USERS -ge 4 ] && n=1,2,4; [ $USERS -ge 8 ] && n=1,2,4,8; [ $USERS -ge 32 ] && n=1,2,4,8,16,32
   [ -z "${PROD_ASK:-}" ] || for q in "What is the capital of Japan, and what is it known for? Answer in two sentences." "Write a Python function that returns the n-th Fibonacci number, with a test." "A train leaves at 9:40 and arrives at 13:05. How long is the trip? Explain briefly."; do
     curl --noproxy '*' -s -m 300 -H "Authorization: Bearer $PD_KEY" http://127.0.0.1:$PORT/v1/chat/completions -d "$(python3 -c 'import json,sys; print(json.dumps(dict(messages=[dict(role="user",content=sys.argv[1])],temperature=0,max_tokens=250,chat_template_kwargs=json.loads(sys.argv[2]))))' "$q" "$KW")" | python3 -c 'import json,sys; j=json.load(sys.stdin); print("   ANSWER", repr(j["choices"][0]["message"]["content"])[:700], "%.1f tok/s" % j["timings"]["predicted_per_second"])'; done
   [ -z "${PROD_PROBE:-}" ] || timeout -s KILL 900 python3 a64fx/tools/probe.py http://127.0.0.1:$PORT "$PROD_PROBE" ${PROD_PROBE_N:-200} 2>&1 | tail -n 2   # accuracy of reading against another run
