@@ -212,6 +212,12 @@ copy is kept in memory: 22.0 against 25.7 GiB & Both modes, found
 automatically \\
 \end{longtable}
 
+Kit 1.2 also reads long prompts faster through the server, with the
+default model on 48 GB: a 5K-token prompt in 21 s instead of 28, a
+19K-token prompt in 64 s instead of 89 (2 January 2027, two runs each).
+The faster attention path now starts at about 4K tokens of context
+instead of 8K.
+
 \hypertarget{drafts-speculative-decoding}{%
 \subsection{Drafts (speculative
 decoding)}\label{drafts-speculative-decoding}}
@@ -1400,11 +1406,11 @@ What decides the choice on each group:
 RAM matters more than the model letter: the default model needs 22.4 GB
 at 64K context. A 32 GB laptop runs it with
 {\codefont -{}\allowbreak{}c\ \allowbreak{}32768} and one chat (see
-Running in 32 GB); a 16 GB one should use a smaller model. Thin 14-inch
-designs also hold lower sustained power (60 W peak and 31 W sustained in
-the Zenbook A14 with the X2E-88, against 97 W and 72 W in the Zenbook
-A16 with the X2E-94), so expect a larger drop from short-run to
-sustained speed on them.
+Running in 32 GB); a 16 GB one can run the 2-bit file from its SSD (see
+Running in 16 GB). Thin 14-inch designs also hold lower sustained power
+(60 W peak and 31 W sustained in the Zenbook A14 with the X2E-88,
+against 97 W and 72 W in the Zenbook A16 with the X2E-94), so expect a
+larger drop from short-run to sustained speed on them.
 
 \hypertarget{running-in-32-gb}{%
 \subsection{Running in 32 GB}\label{running-in-32-gb}}
@@ -1481,8 +1487,9 @@ Prompt cache
   script then restarts the server and keeps more GPU memory free.
 \item
   On 16--24 GB machines the setup installs, but Windows swaps with the
-  default file. With 24 GB use IQ2\_S (next section); with 16 GB pass a
-  smaller model with {\codefont -{}\allowbreak{}Model}.
+  default file. With 24 GB use IQ2\_S (next section), and with 16 GB the
+  same file from the SSD (see Running in 16 GB). Or pass a smaller model
+  with {\codefont -{}\allowbreak{}Model}.
 \end{itemize}
 
 \hypertarget{which-model-for-which-ram}{%
@@ -1599,6 +1606,66 @@ not tested. On a busier afternoon the same files read 20--26\% slower.
 These limits were measured on the 48 GB laptop with memory held back. No
 real 32 or 24 GB machine has been tested.
 
+\hypertarget{running-in-16-gb-experimental}{%
+\subsection{Running in 16 GB
+(experimental)}\label{running-in-16-gb-experimental}}
+
+The IQ2\_S file needs about 13 GiB, and a 16 GB machine has 10--11 GiB
+free. So its experts stay on the SSD. The GPU reads the prompt while the
+SSD loads the next layers; for the answer, the most used experts are
+kept in RAM.
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\footnotesize,frame=single,rulecolor=\color{rulegray}]
+powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build IQ2_S -Original
+powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -Model <the file it names>
+powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1
+\end{Verbatim}
+
+The setup turns this on by itself below 22 GB of RAM with this file.
+{\codefont -{}\allowbreak{}Stream\ \allowbreak{}on} or
+{\codefont -{}\allowbreak{}Stream\ \allowbreak{}off} overrides it.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3900}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.1550}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.4550}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+IQ2\_S on the 48 GB laptop
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+All in RAM
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+16 GB simulated, from the SSD
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Read a 19K-token prompt & 273 t/s & 272 t/s \\
+Read a 5K-token prompt & 215 t/s & 219 t/s \\
+Write code answers & 34 t/s & 21 t/s \\
+Tasks solved, of 624 & 549 & 549 \\
+\end{longtable}
+
+\begin{itemize}
+\tightlist
+\item
+  No real 16 GB machine was tested. Their chips are slower, and Windows
+  may let the GPU use less memory.
+\item
+  Short prompts (up to a few hundred tokens) read at 20--60 t/s, so a
+  short question waits 2--5 seconds.
+\item
+  The first start writes one extra file of 11.5 GB next to the model.
+  Together with the download, have 40 GB free.
+\item
+  One chat, 32K of context, no drafts. Close other programs: the more
+  RAM is free, the faster it writes. When RAM ran out during our test,
+  writing fell to about 9 t/s for a while.
+\item
+  A fast SSD matters. Ours delivers 3.5--4.6 GB/s for large blocks.
+\end{itemize}
+
 \hypertarget{agnes-3.1-flash}{%
 \subsection{Agnes 3.1 Flash}\label{agnes-3.1-flash}}
 
@@ -1698,8 +1765,9 @@ X2P-42 & 24 GB & HP EliteBook X G2q & IQ2\_S & 35--40 & 12--16 \\
   chips 6. The iq4nl-d4 file also fits with one 32K chat and should
   write at about 28--36 t/s on those two, but memory is tight.
 \item
-  \textbf{16 GB}, a common size, is too small for every Qwen4 file here.
-  Pass a smaller model with {\codefont -{}\allowbreak{}Model}.
+  \textbf{16 GB}, a common size, runs the IQ2\_S file with most of it on
+  the SSD (experimental, see Running in 16 GB). Or pass a smaller model
+  with {\codefont -{}\allowbreak{}Model}.
 \end{itemize}
 
 Each row takes the chip\textquotesingle s range from the table at the

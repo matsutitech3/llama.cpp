@@ -88,6 +88,8 @@ GB</a></li>
 <li><a href="#which-model-for-which-ram" id="toc-which-model-for-which-ram">Which model for which RAM</a></li>
 <li><a href="#smaller-files-for-32-and-24-gb" id="toc-smaller-files-for-32-and-24-gb">Smaller files for 32 and 24
 GB</a></li>
+<li><a href="#running-in-16-gb-experimental" id="toc-running-in-16-gb-experimental">Running in 16 GB
+(experimental)</a></li>
 <li><a href="#agnes-3.1-flash" id="toc-agnes-3.1-flash">Agnes 3.1
 Flash</a></li>
 <li><a href="#laptops-on-sale-what-to-expect" id="toc-laptops-on-sale-what-to-expect">Laptops on sale: what to
@@ -276,6 +278,11 @@ in memory: 22.0 against 25.7 GiB</td>
 </tr>
 </tbody>
 </table>
+<p>Kit 1.2 also reads long prompts faster through the server, with the
+default model on 48 GB: a 5K-token prompt in 21 s instead of 28, a
+19K-token prompt in 64 s instead of 89 (2 January 2027, two runs each).
+The faster attention path now starts at about 4K tokens of context
+instead of 8K.</p>
 <h2 id="drafts-speculative-decoding">Drafts (speculative decoding)</h2>
 <table>
 <colgroup>
@@ -1613,11 +1620,11 @@ steadier but about half as fast.</li>
 </ul>
 <p>RAM matters more than the model letter: the default model needs 22.4
 GB at 64K context. A 32 GB laptop runs it with <code>-c 32768</code> and
-one chat (see Running in 32 GB); a 16 GB one should use a smaller model.
-Thin 14-inch designs also hold lower sustained power (60 W peak and 31 W
-sustained in the Zenbook A14 with the X2E-88, against 97 W and 72 W in
-the Zenbook A16 with the X2E-94), so expect a larger drop from short-run
-to sustained speed on them.</p>
+one chat (see Running in 32 GB); a 16 GB one can run the 2-bit file from
+its SSD (see Running in 16 GB). Thin 14-inch designs also hold lower
+sustained power (60 W peak and 31 W sustained in the Zenbook A14 with
+the X2E-88, against 97 W and 72 W in the Zenbook A16 with the X2E-94),
+so expect a larger drop from short-run to sustained speed on them.</p>
 <h2 id="running-in-32-gb">Running in 32 GB</h2>
 <p>Qwen4 runs in 32 GB at 32K context with one chat at a time, at 37–40
 t/s when about 24.7 GB is free at the start. This was measured on the 48
@@ -1720,8 +1727,9 @@ warns when too little RAM is free.</li>
 <li>Below about 23 GB free, a start or a request can still abort. The
 script then restarts the server and keeps more GPU memory free.</li>
 <li>On 16–24 GB machines the setup installs, but Windows swaps with the
-default file. With 24 GB use IQ2_S (next section); with 16 GB pass a
-smaller model with <code>-Model</code>.</li>
+default file. With 24 GB use IQ2_S (next section), and with 16 GB the
+same file from the SSD (see Running in 16 GB). Or pass a smaller model
+with <code>-Model</code>.</li>
 </ul>
 <h2 id="which-model-for-which-ram">Which model for which RAM</h2>
 <p>Keep the default file with 48 GB: it writes fastest and solved as
@@ -1859,6 +1867,66 @@ quality advantage.</li>
 </ul>
 <p>These limits were measured on the 48 GB laptop with memory held back.
 No real 32 or 24 GB machine has been tested.</p>
+<h2 id="running-in-16-gb-experimental">Running in 16 GB
+(experimental)</h2>
+<p>The IQ2_S file needs about 13 GiB, and a 16 GB machine has 10–11 GiB
+free. So its experts stay on the SSD. The GPU reads the prompt while the
+SSD loads the next layers; for the answer, the most used experts are
+kept in RAM.</p>
+<pre class="powershell"><code>powershell -ExecutionPolicy Bypass -File .\oryon-tune-model.ps1 -Build IQ2_S -Original
+powershell -ExecutionPolicy Bypass -File .\oryon-setup.ps1 -Model &lt;the file it names&gt;
+powershell -ExecutionPolicy Bypass -File .\oryon-serve.ps1</code></pre>
+<p>The setup turns this on by itself below 22 GB of RAM with this file.
+<code>-Stream on</code> or <code>-Stream off</code> overrides it.</p>
+<table>
+<colgroup>
+<col style="width: 39%" />
+<col style="width: 15%" />
+<col style="width: 45%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>IQ2_S on the 48 GB laptop</th>
+<th>All in RAM</th>
+<th>16 GB simulated, from the SSD</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Read a 19K-token prompt</td>
+<td>273 t/s</td>
+<td>272 t/s</td>
+</tr>
+<tr class="even">
+<td>Read a 5K-token prompt</td>
+<td>215 t/s</td>
+<td>219 t/s</td>
+</tr>
+<tr class="odd">
+<td>Write code answers</td>
+<td>34 t/s</td>
+<td>21 t/s</td>
+</tr>
+<tr class="even">
+<td>Tasks solved, of 624</td>
+<td>549</td>
+<td>549</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>No real 16 GB machine was tested. Their chips are slower, and
+Windows may let the GPU use less memory.</li>
+<li>Short prompts (up to a few hundred tokens) read at 20–60 t/s, so a
+short question waits 2–5 seconds.</li>
+<li>The first start writes one extra file of 11.5 GB next to the model.
+Together with the download, have 40 GB free.</li>
+<li>One chat, 32K of context, no drafts. Close other programs: the more
+RAM is free, the faster it writes. When RAM ran out during our test,
+writing fell to about 9 t/s for a while.</li>
+<li>A fast SSD matters. Ours delivers 3.5–4.6 GB/s for large
+blocks.</li>
+</ul>
 <h2 id="agnes-3.1-flash">Agnes 3.1 Flash</h2>
 <p>Agnes AI&#39;s 42B model from Singapore runs with the same programs as
 Qwen4. Take it as a second model for code; Qwen4 stays the better main
@@ -1997,8 +2065,9 @@ on the X2E-90 and 16–19 on the X2E-78.</li>
 <li><strong>32 GB:</strong> the X2E-88 and X2E-90 have 12 prime cores,
 the other chips 6. The iq4nl-d4 file also fits with one 32K chat and
 should write at about 28–36 t/s on those two, but memory is tight.</li>
-<li><strong>16 GB</strong>, a common size, is too small for every Qwen4
-file here. Pass a smaller model with <code>-Model</code>.</li>
+<li><strong>16 GB</strong>, a common size, runs the IQ2_S file with most
+of it on the SSD (experimental, see Running in 16 GB). Or pass a smaller
+model with <code>-Model</code>.</li>
 </ul>
 <p>Each row takes the chip&#39;s range from the table at the start of this
 chapter. The IQ3_XXS and IQ2_S rows multiply it by the speed of that
