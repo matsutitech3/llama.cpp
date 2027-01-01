@@ -273,7 +273,12 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
     hc_head_up   = create_tensor(tn(LLM_TENSOR_HC_HEAD_UP,   "weight"), { hc_lr, hc_dim }, trunk_flags);
 
     if (has_lm_head()) {
-        output = create_tensor(tn(LLM_TENSOR_OUTPUT, "weight"), { n_embd, n_vocab }, TENSOR_NOT_REQUIRED);
+        int64_t n_out = n_vocab;
+        if (hparams.tp_n > 1 && hparams.tp_r > 0 && n_vocab >= 64 * (int64_t) hparams.tp_n && ml.get_weight("output.weight")) {   // tensor parallelism: the logits of the rows [r S, ..), gathered by ggml_xg_gather. Node 0 keeps the whole head for its drafter and uses the first rows
+            const int64_t S = (n_vocab / hparams.tp_n + 63) / 64 * 64, r0 = hparams.tp_r * S, r1 = std::min<int64_t>(n_vocab, r0 + S); GGML_ASSERT(r1 > r0);
+            ml.cuts["output.weight"] = { { { "output.weight", { { r0, r1 } } } }, { { 0, n_embd } } }; n_out = r1 - r0;
+        }
+        output = create_tensor(tn(LLM_TENSOR_OUTPUT, "weight"), { n_embd, n_out }, TENSOR_NOT_REQUIRED);
         if (output == NULL) {
             output = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), { n_embd, n_vocab }, TENSOR_DUPLICATED);
         }
@@ -955,7 +960,13 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
     cb(cur, "result_norm", -1);
     res->t_embd = cur;
 
-    cur = build_lora_mm(model.output, cur);
+    if (const int64_t n_voc = model.tok_embd->ne[1]; hparams.tp_n > 1 && model.output->data != model.tok_embd->data && n_voc >= 64 * (int64_t) hparams.tp_n) {   // a share of the rows on every node
+        ggml_tensor * W = model.output;
+        if (hparams.tp_r == 0) { W = ggml_view_2d(ctx0, W, W->ne[0], (n_voc / hparams.tp_n + 63) / 64 * 64, W->nb[1], 0); }
+        cur = ggml_xg_gather(ctx0, build_lora_mm(W, cur), n_voc);
+    } else {
+        cur = build_lora_mm(model.output, cur);
+    }
     cb(cur, "result_output", -1);
     res->t_logits = cur;
 }
