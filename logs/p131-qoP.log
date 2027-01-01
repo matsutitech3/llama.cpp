@@ -1,0 +1,94 @@
+== node fx04.cloud.r-ccs.riken.jp part qoP commit 53276c452 test part: 1 - 32 users on 8 nodes
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 270G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_13:31:47 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-31_11:44:15 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2027-01-01_21:13:27 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1660607 s ago)
+== stage: untimed load took 48 s
+== flashnext-8-many, X=1
+21:43:15 flashnext-8-many on 8 node(s): fx04,fx05,fx06,fx07,fx08,fx09,fx10,fx11
+21:43:38 ready after 23 s, GB left 1.4 6.2 8.2 8.5 9.0 9.9 10.4 10.6
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern skyscrapers and traditional temples. It is globally recognized as a major hub for technology, fashion, and cuisine, offering a vibrant cultural experience that ranges from historic shrines to bustling neon-lit districts.' 39.5 tok/s
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer representing the position in the Fibonacci sequence.\n        \n    Returns:\n        The n-th Fibonacci number.\n        \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    \n    
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **3 hours and 25 minutes**.' 52.8 tok/s
+   code    1 at once: 62.5 tok/s each (16.0 ms a token), slowest 62.5, longest pause 0.17 s
+   code    2 at once: 44.1 tok/s each (22.7 ms a token), slowest 44.1, longest pause 0.04 s
+   code    4 at once: 41.4 tok/s each (24.2 ms a token), slowest 41.0, longest pause 0.30 s
+   code    8 at once: 31.1 tok/s each (32.1 ms a token), slowest 31.1, longest pause 0.30 s
+   code    16 at once: 21.4 tok/s each (46.7 ms a token), slowest 20.6, longest pause 0.81 s
+   code    32 at once: 13.8 tok/s each (72.5 ms a token), slowest 13.6, longest pause 1.10 s
+   WIN flashnext-8-many       code  depth   2048:   2048 tokens read at  553.5 tok/s, first token after     3.7 s | decode  46.48 tok/s
+   WIN flashnext-8-many       prose depth   2305:    261 tokens read at  249.4 tok/s, first token after     1.0 s | decode  60.04 tok/s
+   WIN flashnext-8-many       code  depth  32768:  30264 tokens read at 1215.9 tok/s, first token after    24.9 s | decode  60.87 tok/s
+   WIN flashnext-8-many       prose depth  33025:    261 tokens read at  212.1 tok/s, first token after     1.2 s | decode  61.19 tok/s
+   WIN flashnext-8-many       code  depth 120000:  86979 tokens read at 1384.7 tok/s, first token after    62.8 s | decode  43.01 tok/s
+   WIN flashnext-8-many       prose depth 120257:    261 tokens read at  180.4 tok/s, first token after     1.4 s | decode  57.24 tok/s
+   counted on fx04: rnr_nak_retry_err=55455 rx_write_requests=147 pswpin=1 pgmajfault=344 numa_hint_faults=11 pgmigrate_success=13293
+   counted on fx05: out_of_buffer=55455 rnr_nak_retry_err=56285 rx_write_requests=260 pswpin=6 pgmajfault=954 pgscan_kswapd=6478 numa_hint_faults=15 pgmigrate_success=6729
+   counted on fx06: out_of_buffer=56285 rnr_nak_retry_err=91364 rx_write_requests=217 pgmajfault=923 pgscan_kswapd=6544 pgmigrate_success=8645
+   counted on fx07: out_of_buffer=91364 rnr_nak_retry_err=91119 rx_write_requests=183 pswpin=1 pgmajfault=726 numa_hint_faults=6 pgmigrate_success=6731
+   counted on fx08: out_of_buffer=91119 rnr_nak_retry_err=123222 rx_write_requests=198 pswpout=1 pgmajfault=924 pgscan_kswapd=8678 numa_hint_faults=8 pgmigrate_success=8638
+   counted on fx09: out_of_buffer=123222 rnr_nak_retry_err=56459 rx_write_requests=284 pswpout=3 pgmajfault=1039 pgscan_kswapd=10303 numa_hint_faults=15 pgmigrate_success=8415
+   counted on fx10: out_of_buffer=56459 rnr_nak_retry_err=113250 rx_write_requests=450 pgmajfault=1615 pgscan_kswapd=13815 pgmigrate_success=8751
+   counted on fx11: out_of_buffer=113250 rx_write_requests=14396 pswpin=13364 pswpout=46166 pgmajfault=50030 pgscan_kswapd=207436 numa_hint_faults=19 pgmigrate_success=5286
+   errors in the server's log: 1
+2027-01-01 21:47:17 stopped
+== flashnext-8, X=1
+21:47:17 flashnext-8 on 8 node(s): fx04,fx05,fx06,fx07,fx08,fx09,fx10,fx11
+21:47:37 ready after 20 s, GB left 5.9 9.7 9.8 9.9 10.3 10.5 11.7 14.7
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern skyscrapers and traditional temples. It is globally recognized as a major hub for technology, fashion, and cuisine, offering a vibrant cultural experience that ranges from historic shrines to bustling neon-lit districts.' 47.5 tok/s
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer representing the position in the Fibonacci sequence.\n        \n    Returns:\n        The n-th Fibonacci number.\n        \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    \n    
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **3 hours and 25 minutes**.' 67.5 tok/s
+   code    1 at once: 85.9 tok/s each (11.6 ms a token), slowest 85.9, longest pause 0.10 s
+   code    2 at once: 43.0 tok/s each (23.3 ms a token), slowest 43.0, longest pause 0.03 s
+   code    4 at once: 41.4 tok/s each (24.1 ms a token), slowest 41.2, longest pause 0.19 s
+   code    8 at once: 28.5 tok/s each (35.0 ms a token), slowest 28.5, longest pause 0.29 s
+   prose   1 at once: 58.4 tok/s each (17.1 ms a token), slowest 58.4, longest pause 0.10 s
+   prose   2 at once: 41.8 tok/s each (23.9 ms a token), slowest 41.8, longest pause 0.04 s
+   prose   4 at once: 41.5 tok/s each (24.1 ms a token), slowest 41.3, longest pause 0.07 s
+   prose   8 at once: 28.6 tok/s each (35.0 ms a token), slowest 28.2, longest pause 0.21 s
+   WIN flashnext-8            code  depth   2048:   2048 tokens read at  672.8 tok/s, first token after     3.0 s | decode  57.38 tok/s
+   WIN flashnext-8            prose depth   2305:    261 tokens read at  225.8 tok/s, first token after     1.2 s | decode  60.06 tok/s
+   WIN flashnext-8            code  depth  32768:  30264 tokens read at 1279.4 tok/s, first token after    23.7 s | decode  67.73 tok/s
+   WIN flashnext-8            prose depth  33025:    261 tokens read at  194.5 tok/s, first token after     1.3 s | decode  65.20 tok/s
+   WIN flashnext-8            code  depth 120000:  86979 tokens read at 1325.9 tok/s, first token after    65.6 s | decode  53.88 tok/s
+   WIN flashnext-8            prose depth 120257:    261 tokens read at  167.9 tok/s, first token after     1.6 s | decode  42.63 tok/s
+   WIN flashnext-8            code  depth 248000: 127747 tokens read at 1272.6 tok/s, first token after   100.4 s | decode  55.02 tok/s
+   WIN flashnext-8            prose depth 248257:    261 tokens read at  142.9 tok/s, first token after     1.8 s | decode  60.94 tok/s
+   counted on d=108003064: pgscan_direct=190783 numa_hint_faults=516884598 pgmigrate_success=3077158
+   counted on fx04: rnr_nak_retry_err=79529 pgmajfault=265 out_of_buffer=555241 resp_cqe_error=60027 resp_cqe_flush_error=59073 rnr_nak_retry_err=950936 rx_dct_connect=3832 rx_write_requests=45976142 pswpin=358785 pswpout=604903 allocstall_normal=400 pgmajfault=10028479 out_of_buffer=4810067 port_xmit_discards=78 resp_cqe_error=6192 resp_cqe_flush_error=6139 rnr_nak_retry_err=5576040 rx_write_requests=46951361 pgmajfault=4288738 out_of_buffer=25644083 resp_cqe_error=57203 resp_cqe_flush_error=56372 rnr_nak_retry_err=21449646 roce_adp_retrans=6 pgmajfault=8087183 out_of_buffer=23602511 resp_cqe
+   counted on pd=100064398: pgscan_direct=902458 numa_hint_faults=434041454 pgmigrate_success=2065199
+   counted on apd=122750080: pgscan_direct=483727 numa_hint_faults=442812074 pgmigrate_success=2785121
+   counted on apd=102499094: pgscan_direct=669747 numa_hint_faults=423578962 pgmigrate_success=2677483
+   counted on fx07: out_of_buffer=66693 rnr_nak_retry_err=110473 rx_write_requests=255 pswpin=1 pgmajfault=831 out_of_buffer=11979168 resp_cqe_error=12378 resp_cqe_flush_error=12221 rnr_nak_retry_err=8510900 pswpin=794716 pswpout=1284129 allocstall_normal=10 pgmajfault=8568214 pgscan_kswpd=98985320 numa_hint_faults=3701 pgmigrate_success=9907
+   counted on kswapd=116617047: pgscan_direct=2027452 numa_hint_faults=495858455 pgmigrate_success=4918662
+   counted on apd=112084440: pgscan_direct=1095878 numa_hint_faults=428941079 pgmigrate_success=3853154
+   errors in the server's log: 1
+2027-01-01 21:52:52 stopped
+== flashnext-8-many, GGML_SDOT_SEG=0
+21:52:53 flashnext-8-many on 8 node(s): fx04,fx05,fx06,fx07,fx08,fx09,fx10,fx11
+21:53:14 ready after 22 s, GB left 1.7 6.3 8.0 8.1 9.0 9.9 10.3 10.5
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern skyscrapers and traditional temples. It is globally recognized as a major hub for technology, fashion, and cuisine, offering a vibrant cultural experience that ranges from historic shrines to bustling neon-lit districts.' 41.1 tok/s
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer representing the position in the Fibonacci sequence.\n        \n    Returns:\n        The n-th Fibonacci number.\n        \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    \n    
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **3 hours and 25 minutes**.' 55.9 tok/s
+   code    1 at once: 64.3 tok/s each (15.5 ms a token), slowest 64.3, longest pause 0.16 s
+   code    2 at once: 43.8 tok/s each (22.8 ms a token), slowest 43.8, longest pause 0.04 s
+   code    4 at once: 41.5 tok/s each (24.1 ms a token), slowest 41.5, longest pause 0.28 s
+   code    8 at once: 31.2 tok/s each (32.1 ms a token), slowest 30.2, longest pause 0.43 s
+   code    16 at once: 21.5 tok/s each (46.4 ms a token), slowest 20.5, longest pause 1.07 s
+   code    32 at once: 14.3 tok/s each (70.1 ms a token), slowest 14.1, longest pause 0.72 s
+   WIN flashnext-8-many       code  depth   2048:   2048 tokens read at  628.9 tok/s, first token after     3.3 s | decode  45.17 tok/s
+   WIN flashnext-8-many       prose depth   2305:    261 tokens read at  252.3 tok/s, first token after     1.0 s | decode  60.05 tok/s
+   counted on fx04: rnr_nak_retry_err=50971 pswpin=1 pgmajfault=323 pgmigrate_success=8002
+   counted on fx05: out_of_buffer=1076165 port_xmit_discards=44 port_xmit_wait=4294967295 resp_cqe_error=77462 resp_cqe_flush_error=76288 rnr_nak_retry_err=3589064 rx_dct_connect=3832 rx_read_requests=44240697 rx_write_requests=255393032 pswpin=877901 pswpout=2042835 allocstall_normal=466 pgmajfault=26989790 pgscan_kswapd=116623982 pgscan_direct=2027452 numa_hint_faults=495858455 pgmigrate_success=4925439
+   counted on fx06: out_of_buffer=51103 rnr_nak_retry_err=43498 rx_write_requests=251 pgmajfault=930 pgscan_kswapd=6812 pgmigrate_success=8265
+   counted on fx07: out_of_buffer=43498 rnr_nak_retry_err=38409 rx_write_requests=199 pgmajfault=723 numa_hint_faults=89 pgmigrate_success=6481
+   counted on fx08: out_of_buffer=38409 rnr_nak_retry_err=33170 rx_write_requests=217 pswpin=1 pgmajfault=792 pgscan_kswapd=4981 pgmigrate_success=8267
+   counted on fx09: out_of_buffer=33170 rnr_nak_retry_err=25839 rx_write_requests=246 pswpout=56 pgmajfault=964 pgscan_kswapd=8839 pgmigrate_success=8053
+   counted on fx10: out_of_buffer=18188148 port_xmit_discards=6 rnr_nak_retry_err=16665209 rx_read_requests=42508327 pgmajfault=2871282 pgscan_kswapd=6152469
+   counted on fx11: out_of_buffer=22595 rx_write_requests=5219 pswpin=10193 pswpout=42170 pgmajfault=19686 pgscan_kswapd=180138 numa_hint_faults=4 pgmigrate_success=5066
+   errors in the server's log: 1
+2027-01-01 21:55:06 stopped
+== done
