@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <sys/resource.h>
 #include <spawn.h>
 #include <sys/wait.h>
@@ -278,6 +279,7 @@ int server_stages::in_flight() {
 bool server_stages::enabled()   { return cfg().S > 1; }
 bool server_stages::is_worker() { return cfg().s > 0; }
 
+static bool tp_mtp = false;   // tensor parallelism: node 0 drafts with an MTP head
 void server_stages::configure(common_params & params) {
     if (!enabled()) return;
     if (cfg().tp) {   // the same command on every node; -m names the file of node 0 (..-tp0ofE.gguf, a64fx/tools/tp-split.cpp)
@@ -288,7 +290,8 @@ void server_stages::configure(common_params & params) {
         if (params.sampling.backend_sampling) { LOG_WRN("tensor parallelism: backend sampling is not supported, off\n"); params.sampling.backend_sampling = false; }
         if (params.ctx_shift) { LOG_WRN("tensor parallelism: context shift is not supported, off\n"); params.ctx_shift = false; }
         params.fit_params = false; params.n_cache_reuse = 0; params.sleep_idle_seconds = -1; if (params.embedding) PIPE_DIE("no embeddings with tensor parallelism\n");
-        if (is_worker()) { if (const uint32_t k = params.speculative.need_n_rs_seq(); k > 0) setenv("LLAMA_N_RS_SEQ", std::to_string(k).c_str(), 1);   // recurrent states that can go back as far as those of node 0
+        if (is_worker()) { tp_mtp = std::count(params.speculative.types.begin(), params.speculative.types.end(), COMMON_SPECULATIVE_TYPE_DRAFT_MTP) > 0;
+                           if (const uint32_t k = params.speculative.need_n_rs_seq(); k > 0) setenv("LLAMA_N_RS_SEQ", std::to_string(k).c_str(), 1);   // recurrent states that can go back as far as those of node 0
                            params.speculative.types = { COMMON_SPECULATIVE_TYPE_NONE }; params.speculative.draft.mparams = {}; }   // node 0 drafts
         return;
     }
@@ -413,6 +416,7 @@ int server_stages::worker(common_params & params) {
     llama_memory_t mem = llama_get_memory(ctx);
     const bool last = cfg().s == cfg().S - 1;
     if (cfg().tp) common_context_can_seq_rm(ctx);   // node 0 tries it too: two decodes
+    if (tp_mtp) llama_set_embeddings_nextn(ctx, true, /*masked*/ false);   // as the MTP drafter of node 0 does: the last layer then runs on all rows, here too
     stage_files files; files.open(llama_get_model(ctx), params);
     pipe_dspark spec; const bool drafts = last && !cfg().tp && pipe_dspark::path();
     if (drafts && !spec.open(ctx, params.cpuparams.n_threads)) PIPE_DIE("the drafter %s does not load\n", pipe_dspark::path());
