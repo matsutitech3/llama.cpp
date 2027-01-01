@@ -1,0 +1,189 @@
+== node fx19.cloud.r-ccs.riken.jp part qoD commit b54c1f66f qwen4exp, tensor parallelism: the larger shares of the experts go roun
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx19-root xfs, free 346G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-18_23:36:01 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2027-01-01_14:03:23 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+    2026-12-19_01:18:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-30032ee6-770a8b080-6b255cb8-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1178365 s ago)
+== stage: untimed load took 51 s
+== flashnext-tp4, no drafts, operations of a token, window 131072
+14:56:17 flashnext-tp4 on 4 node(s): fx19,fx20,fx21,fx22
+== no server on fx19
+srun: error: fx21: task 2: Exited with exit code 1
+srun: error: fx20: task 1: Exited with exit code 1
+srun: error: fx22: task 3: Exited with exit code 1
+0: slurmstepd: error: *** STEP 570351.2 ON fx19 CANCELLED AT 2027-01-01T14:56:19 ***
+srun: error: fx19: task 0: Terminated
+3: pipeline: stage 3: model or context failed
+srun: error: fx21: task 2: Exited with exit code 1
+srun: Terminating StepId=570351.2
+srun: error: fx20: task 1: Exited with exit code 1
+srun: error: fx22: task 3: Exited with exit code 1
+0: slurmstepd: error: *** STEP 570351.2 ON fx19 CANCELLED AT 2027-01-01T14:56:19 ***
+srun: error: fx19: task 0: Terminated
+srun: Force Terminated StepId=570351.2
+0: ggml-xgroup: node 0 of 4
+0: slurmstepd: error: *** STEP 570351.2 ON fx19 CANCELLED AT 2027-01-01T14:56:19 ***
+1: ggml-xgroup: node 1 of 4
+2: 0.01.575.826 E llama_model_load: error loading model: tensor parallelism: the share of 'blk.1.ffn_down_exps.weight' has another shape than expected
+2: ggml-xgroup: node 2 of 4
+3: ggml-xgroup: node 3 of 4
+srun: error: fx19: task 0: Terminated
+srun: error: fx20: task 1: Exited with exit code 1
+srun: error: fx21: task 2: Exited with exit code 1
+srun: error: fx22: task 3: Exited with exit code 1
+== flashnext-tp4, no drafts, operations of a token behind 120k, window 131072
+14:56:19 flashnext-tp4 on 4 node(s): fx19,fx20,fx21,fx22
+== no server on fx19
+srun: error: fx22: task 3: Exited with exit code 1
+0: slurmstepd: error: *** STEP 570351.5 ON fx19 CANCELLED AT 2027-01-01T14:56:21 ***
+srun: error: fx20: task 1: Exited with exit code 1
+srun: error: fx21: task 2: Exited with exit code 1
+srun: error: fx19: task 0: Terminated
+srun: error: fx22: task 3: Exited with exit code 1
+srun: Terminating StepId=570351.5
+2: pipeline: stage 2: model or context failed
+0: slurmstepd: error: *** STEP 570351.5 ON fx19 CANCELLED AT 2027-01-01T14:56:21 ***
+srun: error: fx20: task 1: Exited with exit code 1
+srun: error: fx21: task 2: Exited with exit code 1
+srun: error: fx19: task 0: Terminated
+srun: Force Terminated StepId=570351.5
+0: ggml-xgroup: node 0 of 4
+0: slurmstepd: error: *** STEP 570351.5 ON fx19 CANCELLED AT 2027-01-01T14:56:21 ***
+1: 0.01.516.734 E llama_model_load: error loading model: tensor parallelism: the share of 'blk.2.ffn_down_exps.weight' has another shape than expected
+1: ggml-xgroup: node 1 of 4
+2: ggml-xgroup: node 2 of 4
+3: ggml-xgroup: node 3 of 4
+srun: error: fx19: task 0: Terminated
+srun: error: fx20: task 1: Exited with exit code 1
+srun: error: fx21: task 2: Exited with exit code 1
+srun: error: fx22: task 3: Exited with exit code 1
+== flashnext-tp4, no drafts, window 131072
+14:56:22 flashnext-tp4 on 4 node(s): fx19,fx20,fx21,fx22
+== no server on fx19
+srun: error: fx20: task 1: Exited with exit code 1
+srun: error: fx22: task 3: Exited with exit code 1
+srun: error: fx21: task 2: Exited with exit code 1
+0: slurmstepd: error: *** STEP 570351.8 ON fx19 CANCELLED AT 2027-01-01T14:56:24 ***
+srun: error: fx19: task 0: Terminated
+srun: error: fx20: task 1: Exited with exit code 1
+srun: Terminating StepId=570351.8
+3: 0.01.515.834 
+srun: error: fx22: task 3: Exited with exit code 1
+srun: error: fx21: task 2: Exited with exit code 1
+0: slurmstepd: error: *** STEP 570351.8 ON fx19 CANCELLED AT 2027-01-01T14:56:24 ***
+srun: error: fx19: task 0: Terminated
+srun: Force Terminated StepId=570351.8
+0: ggml-xgroup: node 0 of 4
+0: slurmstepd: error: *** STEP 570351.8 ON fx19 CANCELLED AT 2027-01-01T14:56:24 ***
+1: ggml-xgroup: node 1 of 4
+2: ggml-xgroup: node 2 of 4
+3: ggml-xgroup: node 3 of 4
+srun: error: fx19: task 0: Terminated
+srun: error: fx20: task 1: Exited with exit code 1
+srun: error: fx21: task 2: Exited with exit code 1
+srun: error: fx22: task 3: Exited with exit code 1
+== flashnext-tp4, DFlash-2, window 131072
+14:56:24 flashnext-tp4 on 4 node(s): fx19,fx20,fx21,fx22
+== no server on fx19
+srun: error: fx20: task 1: Exited with exit code 1
+0: slurmstepd: error: *** STEP 570351.11 ON fx19 CANCELLED AT 2027-01-01T14:56:26 ***
+srun: error: fx22: task 3: Exited with exit code 1
+srun: error: fx21: task 2: Exited with exit code 1
+srun: error: fx19: task 0: Terminated
+2: pipeline: stage 2: model or context failed
+srun: error: fx20: task 1: Exited with exit code 1
+srun: Terminating StepId=570351.11
+0: slurmstepd: error: *** STEP 570351.11 ON fx19 CANCELLED AT 2027-01-01T14:56:26 ***
+srun: error: fx22: task 3: Exited with exit code 1
+srun: error: fx21: task 2: Exited with exit code 1
+srun: error: fx19: task 0: Terminated
+srun: Force Terminated StepId=570351.11
+0: ggml-xgroup: node 0 of 4
+0: slurmstepd: error: *** STEP 570351.11 ON fx19 CANCELLED AT 2027-01-01T14:56:26 ***
+1: ggml-xgroup: node 1 of 4
+2: 0.01.513.810 E llama_model_load: error loading model: tensor parallelism: the share of 'blk.1.ffn_down_exps.weight' has another shape than expected
+2: ggml-xgroup: node 2 of 4
+3: 0.01.511.175 E llama_model_load: error loading model: tensor parallelism: the share of 'blk.1.ffn_down_exps.weight' has another shape than expected
+3: ggml-xgroup: node 3 of 4
+srun: error: fx19: task 0: Terminated
+srun: error: fx20: task 1: Exited with exit code 1
+srun: error: fx21: task 2: Exited with exit code 1
+srun: error: fx22: task 3: Exited with exit code 1
+== flashnext-tp4, MTP, window 65536
+14:56:27 flashnext-tp4 on 4 node(s): fx19,fx20,fx21,fx22
+== no server on fx19
+srun: error: fx22: task 3: Exited with exit code 1
+0: slurmstepd: error: *** STEP 570351.14 ON fx19 CANCELLED AT 2027-01-01T14:56:29 ***
+srun: error: fx21: task 2: Exited with exit code 1
+srun: error: fx20: task 1: Exited with exit code 1
+srun: error: fx19: task 0: Terminated
+srun: Terminating StepId=570351.14
+2: pipeline: stage 2: model or context failed
+1: pipeline: stage 1: model or context failed
+0: slurmstepd: error: *** STEP 570351.14 ON fx19 CANCELLED AT 2027-01-01T14:56:29 ***
+srun: error: fx21: task 2: Exited with exit code 1
+srun: error: fx20: task 1: Exited with exit code 1
+srun: error: fx19: task 0: Terminated
+srun: Force Terminated StepId=570351.14
+0: ggml-xgroup: node 0 of 4
+0: slurmstepd: error: *** STEP 570351.14 ON fx19 CANCELLED AT 2027-01-01T14:56:29 ***
+1: ggml-xgroup: node 1 of 4
+2: ggml-xgroup: node 2 of 4
+3: ggml-xgroup: node 3 of 4
+srun: error: fx19: task 0: Terminated
+srun: error: fx20: task 1: Exited with exit code 1
+srun: error: fx21: task 2: Exited with exit code 1
+srun: error: fx22: task 3: Exited with exit code 1
+== flashnext-tp4, no drafts, full window, window 249088
+14:56:29 flashnext-tp4 on 4 node(s): fx19,fx20,fx21,fx22
+== no server on fx19
+srun: error: fx22: task 3: Exited with exit code 1
+0: slurmstepd: error: *** STEP 570351.17 ON fx19 CANCELLED AT 2027-01-01T14:56:31 ***
+srun: error: fx21: task 2: Exited with exit code 1
+srun: error: fx20: task 1: Terminated
+srun: error: fx19: task 0: Terminated
+srun: error: fx22: task 3: Exited with exit code 1
+srun: Terminating StepId=570351.17
+2: pipeline: stage 2: model or context failed
+0: slurmstepd: error: *** STEP 570351.17 ON fx19 CANCELLED AT 2027-01-01T14:56:31 ***
+srun: error: fx21: task 2: Exited with exit code 1
+srun: error: fx20: task 1: Terminated
+srun: error: fx19: task 0: Terminated
+srun: Force Terminated StepId=570351.17
+0: ggml-xgroup: node 0 of 4
+0: slurmstepd: error: *** STEP 570351.17 ON fx19 CANCELLED AT 2027-01-01T14:56:31 ***
+1: ggml-xgroup: node 1 of 4
+2: ggml-xgroup: node 2 of 4
+3: ggml-xgroup: node 3 of 4
+srun: error: fx19: task 0: Terminated
+srun: error: fx20: task 1: Terminated
+srun: error: fx21: task 2: Exited with exit code 1
+srun: error: fx22: task 3: Exited with exit code 1
+== flashnext-tp4, DFlash-2, full window, window 249088
+14:56:32 flashnext-tp4 on 4 node(s): fx19,fx20,fx21,fx22
+== no server on fx19
+srun: error: fx22: task 3: Exited with exit code 1
+srun: error: fx20: task 1: Exited with exit code 1
+0: slurmstepd: error: *** STEP 570351.20 ON fx19 CANCELLED AT 2027-01-01T14:56:33 ***
+srun: error: fx21: task 2: Exited with exit code 1
+srun: error: fx19: task 0: Terminated
+2: pipeline: stage 2: model or context failed
+srun: error: fx22: task 3: Exited with exit code 1
+srun: Terminating StepId=570351.20
+srun: error: fx20: task 1: Exited with exit code 1
+0: slurmstepd: error: *** STEP 570351.20 ON fx19 CANCELLED AT 2027-01-01T14:56:33 ***
+srun: error: fx21: task 2: Exited with exit code 1
+srun: error: fx19: task 0: Terminated
+srun: Force Terminated StepId=570351.20
+0: ggml-xgroup: node 0 of 4
+0: slurmstepd: error: *** STEP 570351.20 ON fx19 CANCELLED AT 2027-01-01T14:56:33 ***
+1: ggml-xgroup: node 1 of 4
+2: ggml-xgroup: node 2 of 4
+3: 0.01.517.397 E llama_model_load: error loading model: tensor parallelism: the share of 'blk.1.ffn_down_exps.weight' has another shape than expected
+3: ggml-xgroup: node 3 of 4
+srun: error: fx19: task 0: Terminated
+srun: error: fx20: task 1: Exited with exit code 1
+srun: error: fx21: task 2: Exited with exit code 1
+srun: error: fx22: task 3: Exited with exit code 1
+== done
