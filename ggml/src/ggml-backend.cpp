@@ -22,6 +22,8 @@
 #include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
+#include <thread>
+#include <cstring>
 #include <vector>
 
 #ifdef __APPLE__
@@ -1326,6 +1328,54 @@ static bool ggml_backend_sched_is_host_weight(const struct ggml_tensor * t) {
         ggml_backend_buffer_is_host(buf);
 }
 
+// weights that the CPU backend keeps in a packed layout, but can hand out in the file layout (x86: see ggml_repack_unpack).
+// A device can take them for a large batch like weights in host memory: they are unpacked on the way to the device.
+// GGML_SCHED_STREAM_PACKED=0: such weights stay on the CPU for every batch size
+static bool ggml_backend_sched_is_packed_weight(const struct ggml_tensor * t) {
+    static const bool on = [] { const char * e = getenv("GGML_SCHED_STREAM_PACKED"); return !(e && e[0] == '0'); }();
+    if (!on || t->view_src != NULL || t->buffer == NULL || t->buffer->iface.get_tensor == NULL ||
+            ggml_backend_buffer_get_usage(t->buffer) != GGML_BACKEND_BUFFER_USAGE_WEIGHTS || ggml_backend_buffer_is_host(t->buffer)) {
+        return false;
+    }
+    if (t->type != GGML_TYPE_IQ4_XS && t->type != GGML_TYPE_IQ4_NL && t->type != GGML_TYPE_Q4_0 && t->type != GGML_TYPE_Q4_K) {
+        return false;
+    }
+    return strcmp(ggml_backend_buffer_name(t->buffer), "CPU_REPACK") == 0;
+}
+
+// unpacks a part of the weights on a second thread while the part before it is uploaded
+static void ggml_backend_sched_stream_packed(const struct ggml_tensor * src, struct ggml_tensor * dst) {
+    const size_t grp   = 8 * src->nb[1];
+    const size_t total = ggml_nbytes(src);
+    const size_t step  = std::max<size_t>((((size_t) 16 << 20) / grp) * grp, grp);
+
+    static thread_local std::vector<uint8_t> buf[2];
+    for (auto & b : buf) {
+        if (b.size() < std::min(step, total)) {
+            b.resize(std::min(step, total));
+        }
+    }
+    uint8_t * p[2] = { buf[0].data(), buf[1].data() };
+
+    auto unpack = [&](int i, size_t offs) { ggml_backend_tensor_get(src, p[i], offs, std::min(step, total - offs)); };
+    unpack(0, 0);
+    for (size_t offs = 0, i = 0; offs < total; offs += step, i ^= 1) {
+        std::thread next;
+        if (offs + step < total) {
+            next = std::thread(unpack, (int) (i ^ 1), offs + step);
+        }
+        ggml_backend_tensor_set(dst, p[i], offs, std::min(step, total - offs));
+        if (next.joinable()) {
+            next.join();
+        }
+    }
+}
+
+// weights that are copied to a device for a large batch
+static bool ggml_backend_sched_is_streamed_weight(const struct ggml_tensor * t) {
+    return ggml_backend_sched_is_host_weight(t) || ggml_backend_sched_is_packed_weight(t);
+}
+
 static void ggml_backend_sched_graph_inputs_grow(ggml_backend_sched_t sched) {
     int new_cap = GGML_SCHED_MAX_SPLIT_INPUTS;
     if (sched->graph_inputs_capacity > 0) {
@@ -1433,7 +1483,8 @@ static int ggml_backend_sched_backend_id_from_cur(ggml_backend_sched_t sched, st
             if (src->buffer != NULL && src->buffer->usage == GGML_BACKEND_BUFFER_USAGE_WEIGHTS) {
                 int src_backend_id = ggml_backend_sched_backend_from_buffer(sched, src, tensor);
                 // check if a backend with higher prio wants to offload the op
-                if (sched->op_offload && src_backend_id == sched->n_backends - 1 && ggml_backend_buffer_is_host(src->buffer)) {
+                if (sched->op_offload && src_backend_id == sched->n_backends - 1 &&
+                        (ggml_backend_buffer_is_host(src->buffer) || ggml_backend_sched_is_packed_weight(src))) {
                     for (int b = 0; b < src_backend_id; b++) {
                         if (ggml_backend_supports_op(sched->backends[b], tensor) && ggml_backend_offload_op(sched->backends[b], tensor)) {
                             SET_CAUSE(tensor, "1.off");
@@ -1857,7 +1908,7 @@ void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgra
                 GGML_ASSERT(src_backend_id != -1); // all inputs should be assigned by now
 
                 if (src_backend_id != cur_backend_id && !ggml_backend_sched_buffer_supported(sched, src, cur_backend_id)) {
-                    const bool is_split_host_copy = sched->n_copies == 1 && ggml_backend_sched_is_host_weight(src);
+                    const bool is_split_host_copy = sched->n_copies == 1 && ggml_backend_sched_is_streamed_weight(src);
                     bool new_copy = tensor_id_copy(src_id, cur_backend_id, 0) == NULL;
                     int split_input_id = -1;
                     // a host weight read by several splits (e.g. a looped layer) gets a new copy in each split
@@ -2298,6 +2349,17 @@ static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggm
         return false;
     }
 
+    if (ggml_backend_sched_is_packed_weight(input)) {
+        // the destination can still be in use by the split before this one
+        if (sched->events[split_backend_id][sched->cur_copy] != NULL) {
+            ggml_backend_event_synchronize(sched->events[split_backend_id][sched->cur_copy]);
+        } else {
+            ggml_backend_synchronize(split_backend);
+        }
+        ggml_backend_sched_stream_packed(input, input_cpy);
+        return false;
+    }
+
     // try async copy, but if not possible, we can still use a sync copy without synchronizing the dst backend, since we handle the synchronization here with multiple copies and events
     // TODO: add public function to facilitate this, since applications do not have direct access to the backend interface
     if (!split_backend->iface.cpy_tensor_async || !split_backend->iface.cpy_tensor_async(input_backend, split_backend, input, input_cpy)) {
@@ -2399,7 +2461,7 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
         bool host_read_pending = false;
         for (int input_id = 0; input_id < split->n_inputs; input_id++) {
             struct ggml_tensor * input = split->inputs[input_id].tensor;
-            if (!ggml_backend_sched_is_host_weight(input) && ggml_backend_sched_split_input_requires_copy(sched, &split->inputs[input_id])) {
+            if (!ggml_backend_sched_is_streamed_weight(input) && ggml_backend_sched_split_input_requires_copy(sched, &split->inputs[input_id])) {
                 host_read_pending |= ggml_backend_sched_copy_input(sched, split, input_id);
             }
         }
@@ -2412,7 +2474,7 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
         ggml_backend_sched_prefetch_inputs(sched, split_id);
         for (int input_id = 0; input_id < split->n_inputs; input_id++) {
             struct ggml_tensor * input = split->inputs[input_id].tensor;
-            if (ggml_backend_sched_is_host_weight(input) && ggml_backend_sched_split_input_requires_copy(sched, &split->inputs[input_id])) {
+            if (ggml_backend_sched_is_streamed_weight(input) && ggml_backend_sched_split_input_requires_copy(sched, &split->inputs[input_id])) {
                 ggml_backend_sched_copy_input(sched, split, input_id);
             }
         }
@@ -2766,6 +2828,11 @@ void ggml_backend_sched_set_realloc_callback(ggml_backend_sched_t sched, ggml_ba
     GGML_ASSERT(sched);
     sched->callback_realloc = callback;
     sched->callback_realloc_user_data = user_data;
+}
+
+void ggml_backend_sched_set_op_offload(ggml_backend_sched_t sched, bool op_offload) {
+    GGML_ASSERT(sched);
+    sched->op_offload = op_offload;
 }
 
 int ggml_backend_sched_get_n_splits(ggml_backend_sched_t sched) {

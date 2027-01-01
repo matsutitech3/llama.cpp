@@ -923,6 +923,19 @@ static void llama_hybrid_set_active(uint32_t n_tokens) {
     }
 }
 
+// LLAMA_STREAM_MIN_TOKENS=N: batches of N or more tokens may run on the GPU from weights in CPU memory (uploaded per batch),
+// smaller ones never do. Without it the backend decides per operation from the tensor shapes, and mistakes the 64 indexer heads of
+// the sparse attention for 64 tokens: these operations then visit the GPU for every generated token.
+static void llama_stream_gate(ggml_backend_sched_t sched, bool op_offload, uint32_t n_tokens) {
+    static const int min_tokens = []() {
+        const char * e = getenv("LLAMA_STREAM_MIN_TOKENS");
+        return e ? atoi(e) : 0;
+    }();
+    if (min_tokens > 0) {
+        ggml_backend_sched_set_op_offload(sched, op_offload && n_tokens >= (uint32_t) min_tokens);
+    }
+}
+
 static void llama_hybrid_prefault() {
     static auto * fn = []() -> void (*)(void) {
         for (size_t i = 0; i < ggml_backend_reg_count(); ++i) {
@@ -2205,6 +2218,7 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
     }
 
     llama_hybrid_set_active(ubatch.n_tokens);
+    llama_stream_gate(sched.get(), cparams.op_offload, ubatch.n_tokens);
     const int64_t sp_t1 = sp ? ggml_time_us() : 0;
     int sp_reused = 0;
 
@@ -3464,6 +3478,7 @@ ggml_cgraph * llama_context::graph_reserve(
     }
 
     llama_hybrid_set_active(n_tokens);
+    llama_stream_gate(sched.get(), cparams.op_offload, n_tokens);
 
     ggml_backend_sched_reset(sched.get());
 

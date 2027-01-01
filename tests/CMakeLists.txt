@@ -391,6 +391,10 @@ llama_build(test-backend-allreduce.cpp LINK ggml)
 # MoE cache internal ops and compute buffer borrowing
 llama_build_and_test(test-moe-cache-ops.cpp)
 
+if (CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND GGML_AVX2 AND NOT BUILD_SHARED_LIBS AND NOT GGML_BACKEND_DL)
+    # uses kernels that the library does not export
+    llama_build_and_test(test-repack-x86.cpp LINK ggml)
+endif()
 llama_build_and_test(test-sleep.cpp LINK ggml)
 llama_build_and_test(test-backend-sched.cpp LINK ggml)
 
