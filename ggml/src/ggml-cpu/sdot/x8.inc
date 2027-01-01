@@ -59,8 +59,11 @@ static void mul_mat_id_x8(const ggml_compute_params * params, const ggml_tensor 
     int32_t * my = cntT + (size_t) ith * E; memset(my, 0, E * 4);
     for (int64_t t = a; t < z; t++) for (int64_t u = 0; u < U; u++) { const int32_t e = eid(t, u); GGML_ASSERT(e >= 0 && e < E); my[e]++; }
     ggml_barrier(params->threadpool);
+    // every thread adds up the counts of its share of the experts (one thread read the other 47's tables: 0.3 ms per call, a044)
+    for (int64_t e = E * ith / nth; e < E * (ith + 1) / nth; e++) { int32_t c = 0; for (int t = 0; t < nth; t++) { int32_t & v = cntT[(size_t) t * E + e]; const int32_t n = v; v = c; c += n; } cnt[e] = c; }
+    ggml_barrier(params->threadpool);
     if (ith == 0) {
-        int32_t s = 0, na = 0; for (int64_t e = 0; e < E; e++) { int32_t c = 0; for (int t = 0; t < nth; t++) { int32_t & v = cntT[(size_t) t * E + e]; const int32_t n = v; v = c; c += n; } cnt[e] = c; start[e] = s; s += c; if (c) act[na++] = (int32_t) e; }
+        int32_t s = 0, na = 0; for (int64_t e = 0; e < E; e++) { start[e] = s; s += cnt[e]; if (cnt[e]) act[na++] = (int32_t) e; }
         act[E] = na; for (int g = 0; g < 8; g++) g_moe_next[g].v.store(0, std::memory_order_relaxed);
     }
     ggml_barrier(params->threadpool); mark(0);
