@@ -1,0 +1,636 @@
+== node fx26.cloud.r-ccs.riken.jp part qoD commit 116e14d95 qwen4exp, tensor parallelism: layers with different shares; test parts
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx26-root xfs, free 283G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-16_09:26:45 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_03:32:22 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2027-01-01_02:28:26 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1406176 s ago)
+== stage: untimed load took 51 s
+== flashnext-tp4, no drafts, operations of a token, window 131072
+16:03:52 flashnext-tp4 on 4 node(s): fx26,fx27,fx28,fx29
+16:06:54 ready after 182 s, GB left 1.4 1.6 1.7 5.9
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern skyscrapers and traditional temples. It is globally recognized as a major economic hub and a cultural center famous for its cutting-edge technology, vibrant pop culture, and exquisite cuisine.' 59.2 tok/s
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer indicating the position in the Fibonacci sequence.\n        \n    Returns:\n        The n-th Fibonacci number.\n        \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n\n\ndef test_fibonacci():\n   61.2 tok/s
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **3 hours and 25 minutes**.' 61.9 tok/s
+   code    1 at once: 59.9 tok/s each (16.7 ms a token), slowest 59.9, longest pause 0.03 s
+   prose   1 at once: 59.5 tok/s each (16.8 ms a token), slowest 59.5, longest pause 0.03 s
+   WIN flashnext-tp4          code  depth   2048:   2048 tokens read at  373.1 tok/s, first token after     5.5 s | decode  58.72 tok/s
+   WIN flashnext-tp4          prose depth   2305:     58 tokens read at   57.3 tok/s, first token after     1.0 s | decode  58.08 tok/s
+   errors in the server's log: 1
+2027-01-01 16:07:34 stopped
+0: 3.01.079.864 I tensor parallelism: 4 nodes connected
+0: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+0: build_ffn_half: layer 0: FFN half as one SDOT node
+0: build_mixer_half: layer 0: mixer half as one SDOT node
+0: ggml-xgroup: node 0 of 4
+0: slurmstepd: error: *** STEP 570524.2 ON fx26 CANCELLED AT 2027-01-01T16:07:32 ***
+1: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+1: build_ffn_half: layer 0: FFN half as one SDOT node
+1: build_mixer_half: layer 0: mixer half as one SDOT node
+1: ggml-xgroup: node 1 of 4
+2: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+2: build_ffn_half: layer 0: FFN half as one SDOT node
+2: build_mixer_half: layer 0: mixer half as one SDOT node
+2: ggml-xgroup: node 2 of 4
+3: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+3: build_ffn_half: layer 0: FFN half as one SDOT node
+3: build_mixer_half: layer 0: mixer half as one SDOT node
+3: ggml-xgroup: node 3 of 4
+srun: error: fx26: task 0: Killed
+srun: error: fx27: task 1: Killed
+srun: error: fx28: task 2: Killed
+srun: error: fx29: task 3: Killed
+0: === GGML_OP_PROF (thread 0): compute 25112.9 ms, barrier-wait 2171.4 ms ===
+0: === per decode graph: wall in ggml_graph_compute 22881 us, host gap between graphs 3555 us (1272 graphs) ===
+0: === per decode graph wall: min 14652  p50 15779  p90 16293  max 1736222 us ===
+0: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+0: CUSTOM[f32,pp]                                                                   13011.7     457.4  107019     125.9   0.00    1093
+0: MAP_CUSTOM1[f32,pp]                                                               4839.2       1.2    1143    4234.8   0.00       1
+0: MUL_MAT[bf16 K=2560 M=248320 T=1,tg]                                              1021.2       0.4    1263     808.9   1.57    1572
+0: MUL_MAT_ID[nvfp4 K=2560 M=128 E=512 used=10 tok=512,pp]                            557.0       2.3     282    1983.3   1.69      48
+0: MAP_CUSTOM1[f32,tg]                                                                521.9      13.8   15084      35.5   0.00       1
+0: GET_ROWS[f8_e4m3 ne=160x16x1x1,pp]                                                 324.8     136.8    1257     367.3   0.00       0
+0: CUSTOM[f32,tg]                                                                     397.1      40.5   15084      29.0   0.00     458
+0: MUL_MAT_ID[nvfp4 K=128 M=2560 E=512 used=10 tok=512,pp]                            303.1       1.5     141    2160.5   1.55      44
+0: LIGHTNING_INDEXER[f32,tg]                                                           18.6     259.9   15084      18.5   0.00    3634
+0: FLASH_ATTN_EXT[D=256 H=6 Hkv=1 Nq=1 Nkv=256 k=f16,pp]                              254.3      10.6   10020      26.4   0.06      10
+0: MUL_MAT[bf16 K=2560 M=3072 T=1,tg]                                                 219.3      36.1   15084      16.9   0.93     929
+0: MUL_MAT[bf16 K=2560 M=256 T=1,tg]                                                   63.4     176.9   30168       8.0   0.16     165
+0: MUL_MAT[bf16 K=1536 M=2560 T=1,tg]                                                 173.4      33.0   15084      13.7   0.57     575
+0: MUL_MAT_ID[nvfp4 K=2560 M=128 E=512 used=10 tok=508,pp]                            184.0       0.7      94    1964.3   1.69      48
+0: MUL_MAT[bf16 K=2560 M=128 T=1,tg]                                                   84.1      96.0   15084      11.9   0.05      55
+0: MUL_MAT[bf16 K=2560 M=4096 T=512,pp]                                               154.5      25.2     108    1663.5   6.45      13
+0: TOP_K[f32,tg]                                                                      134.4      12.8   15084       9.8   0.00       0
+0: MUL_MAT[f32 K=2560 M=512 T=512,pp]                                                 137.6       6.7     141    1023.6   1.31       5
+0: SET_ROWS[f32,pp]                                                                    94.5      41.2   61056       2.2   0.00   60395
+0: MUL_MAT[bf16 K=2560 M=512 T=1,tg]                                                   29.8      96.4   15084       8.4   0.31     313
+0: FLASH_ATTN_EXT[D=256 H=6 Hkv=1 Nq=1 Nkv=2304 k=f16,pp]                             123.5       2.7    2388      52.9   0.27      45
+0: ROPE[f32,pp]                                                                        89.3      30.6   30528       3.9   0.00       6
+0: ROPE[f32,tg]                                                                        81.7      26.7   30528       3.6   0.00       1
+0: GET_ROWS[f8_e4m3 ne=160x8192x1x1,pp]                                                64.3      42.8       3   35692.0   0.00       0
+0: MUL_MAT_ID[nvfp4 K=128 M=2560 E=512 used=10 tok=508,pp]                             99.7       0.4      47    2130.7   1.56      44
+0: TOP_K_MASK[f16,tg]                                                                  65.9      30.4   15084       6.4   0.00       1
+0: SCALE[f32,pp]                                                                        9.4      82.1    3804      24.0   0.00       8
+0: MUL_MAT_ID[nvfp4 K=2560 M=128 E=512 used=10 tok=29,pp]                              88.2       0.3     188     471.0   0.40     113
+0: MUL_MAT[bf16 K=1536 M=2560 T=512,pp]                                                78.9       6.5     144     592.6   6.79      13
+== flashnext-tp4, no drafts, operations of a token behind 120k, window 131072
+16:07:35 flashnext-tp4 on 4 node(s): fx26,fx27,fx28,fx29
+16:09:32 ready after 118 s, GB left 1.6 1.7 1.7 5.8
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern skyscrapers and traditional temples. It is globally recognized as a major economic hub and a cultural center famous for its cutting-edge technology, vibrant pop culture, and exquisite cuisine.' 22.8 tok/s
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer indicating the position in the Fibonacci sequence.\n        \n    Returns:\n        The n-th Fibonacci number.\n        \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n\n\ndef test_fibonacci():\n   57.4 tok/s
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **3 hours and 25 minutes**.' 62.9 tok/s
+   code    1 at once: 52.8 tok/s each (18.9 ms a token), slowest 52.8, longest pause 0.67 s
+   prose   1 at once: 52.8 tok/s each (19.0 ms a token), slowest 52.8, longest pause 0.81 s
+   WIN flashnext-tp4          code  depth 120000: 120000 tokens read at  331.5 tok/s, first token after   362.0 s | decode  34.15 tok/s
+   WIN flashnext-tp4          prose depth 120257:     58 tokens read at   85.0 tok/s, first token after     0.7 s | decode  34.98 tok/s
+   errors in the server's log: 1
+2027-01-01 16:16:18 stopped
+0: 1.56.188.242 I tensor parallelism: 4 nodes connected
+0: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+0: build_ffn_half: layer 0: FFN half as one SDOT node
+0: build_mixer_half: layer 0: mixer half as one SDOT node
+0: ggml-xgroup: node 0 of 4
+0: slurmstepd: error: *** STEP 570524.11 ON fx26 CANCELLED AT 2027-01-01T16:16:16 ***
+1: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+1: build_ffn_half: layer 0: FFN half as one SDOT node
+1: build_mixer_half: layer 0: mixer half as one SDOT node
+1: ggml-xgroup: node 1 of 4
+2: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+2: build_ffn_half: layer 0: FFN half as one SDOT node
+2: build_mixer_half: layer 0: mixer half as one SDOT node
+2: ggml-xgroup: node 2 of 4
+3: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+3: build_ffn_half: layer 0: FFN half as one SDOT node
+3: build_mixer_half: layer 0: mixer half as one SDOT node
+3: ggml-xgroup: node 3 of 4
+srun: error: fx26: task 0: Killed
+srun: error: fx27: task 1: Killed
+srun: error: fx28: task 2: Killed
+srun: error: fx29: task 3: Killed
+0: === GGML_OP_PROF (thread 0): compute 354678.4 ms, barrier-wait 22910.3 ms ===
+0: === per decode graph: wall in ggml_graph_compute 273545 us, host gap between graphs 6713 us (1400 graphs) ===
+0: === per decode graph wall: min 14183  p50 15383  p90 1356039  max 2314437 us ===
+0: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+0: MAP_CUSTOM1[f32,pp]                                                             115443.4      23.4   23149    4988.0   0.00       2
+0: CUSTOM[f32,pp]                                                                   51932.3    2369.4  120493     450.7   0.00     265
+0: MUL_MAT_ID[nvfp4 K=2560 M=128 E=512 used=10 tok=512,pp]                          47403.0     186.6   22306    2133.5   1.57      44
+0: MUL_MAT_ID[nvfp4 K=128 M=2560 E=512 used=10 tok=512,pp]                          23853.3     804.4   11153    2210.9   1.52      43
+0: GET_ROWS[f16 ne=128x12480x1x1,pp]                                                18751.6    4473.0    9068    2561.2  19.22      20
+0: LIGHTNING_INDEXER[f32,pp]                                                        18547.8     210.7    2928    6406.6   0.00       9
+0: MUL_MAT[bf16 K=2560 M=4096 T=512,pp]                                             11942.7    1948.3    8388    1656.1   6.48      13
+0: MUL_MAT[f32 K=2560 M=512 T=512,pp]                                               10447.8    1097.5   11153    1035.2   1.30       5
+0: MUL_MAT[bf16 K=1536 M=2560 T=512,pp]                                              6118.8     509.4   11184     592.7   6.79      13
+0: GET_ROWS[f8_e4m3 ne=160x8192x1x1,pp]                                              3120.7    1695.9     233   20672.1   0.00       0
+0: GATED_DELTA_NET[f32 ne=1536x640x1x1,pp]                                           4309.9     239.5    8388     542.4   0.00      10
+0: DSV4_HC_POST_X[f32 ne=2560x4x512x1,pp]                                            3495.8     824.9   22306     193.7   0.00     244
+0: MUL_MAT[bf16 K=2560 M=192 T=512,pp]                                               3113.8     311.1   22306     153.5   3.28       6
+0: MUL_MAT[bf16 K=2560 M=3072 T=512,pp]                                              3102.9     177.2    2796    1173.1   6.86      13
+0: MUL[f32 ne=2560x10x512x1,pp]                                                      1812.9     570.3   11153     213.7   0.00     491
+0: TOP_K_MASK[f16,pp]                                                                1721.8     195.8    2928     654.9   0.00     138
+0: ADD[f32 ne=2560x512x1x1,pp]                                                       1563.6     181.6  111530      15.6   0.00    4015
+0: TOP_K[f32,pp]                                                                     1441.6     258.3    2928     580.6   0.00      53
+0: MUL_MAT[bf16 K=192 M=2560 T=512,pp]                                               1010.3     128.8   11153     102.1   4.93      10
+0: MUL_MAT[bf16 K=2560 M=256 T=512,pp]                                                892.7      72.7    5592     172.7   3.89       8
+0: MUL_MAT[bf16 K=2560 M=24 T=512,pp]                                                 812.5     151.1    8388     114.9   0.55       1
+0: MUL_MAT[bf16 K=2560 M=248320 T=1,tg]                                               943.5       0.5    1161     813.1   1.56    1564
+0: MUL_MAT[bf16 K=2560 M=10240 T=512,pp]                                              814.0      82.2     233    3846.6   6.98      14
+0: SOFT_MAX[f32,pp]                                                                   850.7      44.1   11437      78.2   0.00      26
+0: DCONV_CAUSAL[f32 ne=2560x512x1x1,pp]                                               792.7      42.3    8388      99.5   0.00     138
+0: MAP_CUSTOM1[f32,tg]                                                                786.2      12.3   13872      57.6   0.00       0
+0: MUL_MAT[bf16 K=2560 M=512 T=512,pp]                                                685.7      64.7    2796     268.4   5.00      10
+0: ROPE[f32,pp]                                                                       633.6      83.9   33600      21.4   0.00      33
+0: CPY[f32,tg]                                                                        603.1      28.5   19333      32.7   0.00      38
+== flashnext-tp4, no drafts, window 131072
+16:16:18 flashnext-tp4 on 4 node(s): fx26,fx27,fx28,fx29
+16:20:04 ready after 226 s, GB left 1.5 1.7 1.8 5.7
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern skyscrapers and traditional temples. It is globally recognized as a major economic hub and a cultural center famous for its cutting-edge technology, vibrant pop culture, and exquisite cuisine.' 56.6 tok/s
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer indicating the position in the Fibonacci sequence.\n        \n    Returns:\n        The n-th Fibonacci number.\n        \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n\n\ndef test_fibonacci():\n   63.4 tok/s
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **3 hours and 25 minutes**.' 59.5 tok/s
+   code    1 at once: 56.7 tok/s each (17.6 ms a token), slowest 56.7, longest pause 0.02 s
+   code    2 at once: 36.2 tok/s each (27.6 ms a token), slowest 36.0, longest pause 0.13 s
+   code    4 at once: 22.8 tok/s each (43.9 ms a token), slowest 22.5, longest pause 0.27 s
+   prose   1 at once: 56.5 tok/s each (17.7 ms a token), slowest 56.5, longest pause 0.02 s
+   prose   2 at once: 36.5 tok/s each (27.4 ms a token), slowest 36.5, longest pause 0.04 s
+   prose   4 at once: 22.8 tok/s each (43.9 ms a token), slowest 22.5, longest pause 0.24 s
+   WIN flashnext-tp4          code  depth   2048:   2048 tokens read at  468.4 tok/s, first token after     4.4 s | decode  60.93 tok/s
+   WIN flashnext-tp4          prose depth   2305:     58 tokens read at  167.7 tok/s, first token after     0.3 s | decode  60.81 tok/s
+   WIN flashnext-tp4          code  depth  32768:  30264 tokens read at  101.0 tok/s, first token after   299.8 s | decode  49.50 tok/s
+   WIN flashnext-tp4          prose depth  33025:     58 tokens read at   11.4 tok/s, first token after     5.1 s | decode  49.74 tok/s
+   WIN flashnext-tp4          code  depth 120000:  86776 tokens read at  195.8 tok/s, first token after   443.2 s | decode  39.51 tok/s
+   WIN flashnext-tp4          prose depth 120257:     58 tokens read at  100.3 tok/s, first token after     0.6 s | decode  38.91 tok/s
+   errors in the server's log: 1
+2027-01-01 16:34:14 stopped
+0: 3.43.860.798 I tensor parallelism: 4 nodes connected
+0: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+0: build_ffn_half: layer 0: FFN half as one SDOT node
+0: build_mixer_half: layer 0: mixer half as one SDOT node
+0: ggml-xgroup: node 0 of 4
+0: slurmstepd: error: *** STEP 570524.20 ON fx26 CANCELLED AT 2027-01-01T16:34:12 ***
+1: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+1: build_ffn_half: layer 0: FFN half as one SDOT node
+1: build_mixer_half: layer 0: mixer half as one SDOT node
+1: ggml-xgroup: node 1 of 4
+2: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+2: build_ffn_half: layer 0: FFN half as one SDOT node
+2: build_mixer_half: layer 0: mixer half as one SDOT node
+2: ggml-xgroup: node 2 of 4
+3: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+3: build_ffn_half: layer 0: FFN half as one SDOT node
+3: build_mixer_half: layer 0: mixer half as one SDOT node
+3: ggml-xgroup: node 3 of 4
+srun: error: fx26: task 0: Killed
+srun: error: fx27: task 1: Killed
+srun: error: fx28: task 2: Killed
+srun: error: fx29: task 3: Killed
+== flashnext-tp4, DFlash-2, window 131072
+16:34:15 flashnext-tp4 on 4 node(s): fx26,fx27,fx28,fx29
+16:36:45 ready after 151 s, GB left 1.6 1.7 1.7 4.2
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern skyscrapers and traditional temples. It is globally recognized as a major economic hub and a cultural center famous for its cutting-edge technology, vibrant pop culture, and exquisite cuisine.' 40.1 tok/s
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer indicating the position in the Fibonacci sequence.\n        \n    Returns:\n        The n-th Fibonacci number.\n        \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n\n\ndef test_fibonacci():\n   62.7 tok/s
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **3 hours and 25 minutes**.' 48.6 tok/s
+   code    1 at once: 49.9 tok/s each (20.0 ms a token), slowest 49.9, longest pause 0.15 s
+   code    2 at once: 31.5 tok/s each (31.7 ms a token), slowest 29.8, longest pause 0.37 s
+   code    4 at once: 19.4 tok/s each (51.5 ms a token), slowest 16.1, longest pause 0.50 s
+   prose   1 at once: 51.1 tok/s each (19.6 ms a token), slowest 51.1, longest pause 0.14 s
+   prose   2 at once: 18.2 tok/s each (55.0 ms a token), slowest 17.7, longest pause 0.22 s
+   prose   4 at once: 14.2 tok/s each (70.6 ms a token), slowest 13.1, longest pause 0.54 s
+   WIN flashnext-tp4          code  depth   2048:   2048 tokens read at  397.7 tok/s, first token after     5.1 s | decode  53.29 tok/s | 45 drafted, 64% accepted
+   WIN flashnext-tp4          prose depth   2305:     58 tokens read at  121.8 tok/s, first token after     0.5 s | decode  54.07 tok/s | 18 drafted, 83% accepted
+   WIN flashnext-tp4          code  depth   8192:   5688 tokens read at  417.5 tok/s, first token after    13.6 s | decode  51.88 tok/s | 40 drafted, 65% accepted
+   WIN flashnext-tp4          prose depth   8449:     58 tokens read at   77.9 tok/s, first token after     0.7 s | decode  46.89 tok/s | 192 drafted, 68% accepted
+   WIN flashnext-tp4          code  depth  32768:  24120 tokens read at  405.3 tok/s, first token after    59.5 s | decode  46.96 tok/s | 174 drafted, 84% accepted
+   WIN flashnext-tp4          prose depth  33025:     58 tokens read at  114.6 tok/s, first token after     0.5 s | decode  42.16 tok/s | 202 drafted, 68% accepted
+   WIN flashnext-tp4          code  depth 120000:  86776 tokens read at  381.0 tok/s, first token after   227.8 s | decode  32.59 tok/s | 124 drafted, 65% accepted
+   WIN flashnext-tp4          prose depth 120257:     58 tokens read at   98.3 tok/s, first token after     0.6 s | decode  31.70 tok/s | 160 drafted, 58% accepted
+   errors in the server's log: 1
+2027-01-01 16:44:14 stopped
+0: 2.28.964.845 I tensor parallelism: 4 nodes connected
+0: 2.32.298.409 I slot print_timing: id  0 | task 0 | draft acceptance = 0.40541 (   15 accepted /    37 generated), mean len =  3.14
+0: 2.37.415.068 I slot print_timing: id  0 | task 44 | draft acceptance = 0.94091 (  207 accepted /   220 generated), mean len =  6.59
+0: 2.40.710.504 I slot print_timing: id  1 | task 89 | draft acceptance = 0.75676 (   84 accepted /   111 generated), mean len =  5.20
+0: 2.47.440.326 I slot print_timing: id  2 | task 117 | draft acceptance = 0.85036 (  233 accepted /   274 generated), mean len =  5.96
+0: 2.57.645.184 I slot print_timing: id  2 | task 186 | draft acceptance = 0.61735 (  242 accepted /   392 generated), mean len =  5.25
+0: 2.59.034.726 I slot print_timing: id  3 | task 187 | draft acceptance = 0.47936 (  209 accepted /   436 generated), mean len =  4.27
+0: 3.13.171.680 I slot print_timing: id  1 | task 282 | draft acceptance = 0.65067 (  244 accepted /   375 generated), mean len =  5.52
+0: 3.16.823.888 I slot print_timing: id  3 | task 280 | draft acceptance = 0.46045 (  227 accepted /   493 generated), mean len =  4.15
+0: 3.19.324.652 I slot print_timing: id  0 | task 281 | draft acceptance = 0.35811 (  212 accepted /   592 generated), mean len =  3.47
+0: 3.20.071.816 I slot print_timing: id  2 | task 283 | draft acceptance = 0.31318 (  202 accepted /   645 generated), mean len =  3.10
+0: 3.26.895.134 I slot print_timing: id  1 | task 383 | draft acceptance = 0.75000 (   51 accepted /    68 generated), mean len =  4.19
+0: 3.43.851.947 I slot print_timing: id  3 | task 635 | draft acceptance = 0.27121 (  195 accepted /   719 generated), mean len =  2.88
+0: 3.44.497.153 I slot print_timing: id  1 | task 634 | draft acceptance = 0.23810 (  180 accepted /   756 generated), mean len =  2.64
+0: 4.05.706.834 I slot print_timing: id  2 | task 758 | draft acceptance = 0.32701 (  207 accepted /   633 generated), mean len =  3.25
+0: 4.06.836.436 I slot print_timing: id  3 | task 759 | draft acceptance = 0.30526 (  203 accepted /   665 generated), mean len =  3.11
+0: 4.07.960.616 I slot print_timing: id  0 | task 757 | draft acceptance = 0.28183 (  197 accepted /   699 generated), mean len =  2.95
+0: 4.08.737.328 I slot print_timing: id  1 | task 756 | draft acceptance = 0.22222 (  160 accepted /   720 generated), mean len =  2.54
+0: 4.20.280.736 I slot print_timing: id  0 | task 900 | draft acceptance = 0.64444 (   29 accepted /    45 generated), mean len =  3.64
+0: 4.24.447.372 I slot print_timing: id  0 | task 1076 | draft acceptance = 0.83333 (   15 accepted /    18 generated), mean len =  4.75
+0: 4.41.923.039 I slot print_timing: id  0 | task 1263 | draft acceptance = 0.65000 (   26 accepted /    40 generated), mean len =  3.89
+0: 4.46.931.555 I slot print_timing: id  0 | task 1450 | draft acceptance = 0.68229 (  131 accepted /   192 generated), mean len =  3.85
+0: 5.50.725.542 I slot print_timing: id  0 | task 1521 | draft acceptance = 0.83908 (  146 accepted /   174 generated), mean len =  4.84
+0: 5.56.006.219 I slot print_timing: id  0 | task 1624 | draft acceptance = 0.67822 (  137 accepted /   202 generated), mean len =  3.91
+0: 9.50.037.129 I slot print_timing: id  0 | task 1689 | draft acceptance = 0.64516 (   80 accepted /   124 generated), mean len =  4.20
+0: 9.57.098.394 I slot print_timing: id  0 | task 1980 | draft acceptance = 0.58125 (   93 accepted /   160 generated), mean len =  3.45
+== flashnext-tp4, MTP, window 65536
+16:44:15 flashnext-tp4 on 4 node(s): fx26,fx27,fx28,fx29
+16:47:44 ready after 210 s, GB left 2.4 2.8 2.8 2.8
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/usr/lib64/python3.6/json/__init__.py", line 299, in load
+    parse_constant=parse_constant, object_pairs_hook=object_pairs_hook, **kw)
+  File "/usr/lib64/python3.6/json/__init__.py", line 354, in loads
+    return _default_decoder.decode(s)
+  File "/usr/lib64/python3.6/json/decoder.py", line 339, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+  File "/usr/lib64/python3.6/json/decoder.py", line 357, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/usr/lib64/python3.6/json/__init__.py", line 299, in load
+    parse_constant=parse_constant, object_pairs_hook=object_pairs_hook, **kw)
+  File "/usr/lib64/python3.6/json/__init__.py", line 354, in loads
+    return _default_decoder.decode(s)
+  File "/usr/lib64/python3.6/json/decoder.py", line 339, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+  File "/usr/lib64/python3.6/json/decoder.py", line 357, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/usr/lib64/python3.6/json/__init__.py", line 299, in load
+    parse_constant=parse_constant, object_pairs_hook=object_pairs_hook, **kw)
+  File "/usr/lib64/python3.6/json/__init__.py", line 354, in loads
+    return _default_decoder.decode(s)
+  File "/usr/lib64/python3.6/json/decoder.py", line 339, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+  File "/usr/lib64/python3.6/json/decoder.py", line 357, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+Exception in thread Thread-1:
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/urllib/request.py", line 1349, in do_open
+    encode_chunked=req.has_header('Transfer-encoding'))
+  File "/usr/lib64/python3.6/http/client.py", line 1279, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1325, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1274, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1050, in _send_output
+    self.send(msg)
+  File "/usr/lib64/python3.6/http/client.py", line 988, in send
+    self.connect()
+  File "/usr/lib64/python3.6/http/client.py", line 960, in connect
+    (self.host,self.port), self.timeout, self.source_address)
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/threading.py", line 937, in _bootstrap_inner
+    self.run()
+  File "/usr/lib64/python3.6/threading.py", line 885, in run
+    self._target(*self._args, **self._kwargs)
+  File "a64fx/tools/at-once.py", line 16, in one
+    r = op.open(urllib.request.Request(U + u, json.dumps(b).encode(), H), timeout=1800)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1351, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+Exception in thread Thread-3:
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/urllib/request.py", line 1349, in do_open
+    encode_chunked=req.has_header('Transfer-encoding'))
+  File "/usr/lib64/python3.6/http/client.py", line 1279, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1325, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1274, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1050, in _send_output
+    self.send(msg)
+  File "/usr/lib64/python3.6/http/client.py", line 988, in send
+    self.connect()
+  File "/usr/lib64/python3.6/http/client.py", line 960, in connect
+    (self.host,self.port), self.timeout, self.source_address)
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/threading.py", line 937, in _bootstrap_inner
+    self.run()
+  File "/usr/lib64/python3.6/threading.py", line 885, in run
+    self._target(*self._args, **self._kwargs)
+  File "a64fx/tools/at-once.py", line 16, in one
+    r = op.open(urllib.request.Request(U + u, json.dumps(b).encode(), H), timeout=1800)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1351, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+Exception in thread Thread-2:
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/urllib/request.py", line 1349, in do_open
+    encode_chunked=req.has_header('Transfer-encoding'))
+  File "/usr/lib64/python3.6/http/client.py", line 1279, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1325, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1274, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1050, in _send_output
+    self.send(msg)
+  File "/usr/lib64/python3.6/http/client.py", line 988, in send
+    self.connect()
+  File "/usr/lib64/python3.6/http/client.py", line 960, in connect
+    (self.host,self.port), self.timeout, self.source_address)
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/threading.py", line 937, in _bootstrap_inner
+    self.run()
+  File "/usr/lib64/python3.6/threading.py", line 885, in run
+    self._target(*self._args, **self._kwargs)
+  File "a64fx/tools/at-once.py", line 16, in one
+    r = op.open(urllib.request.Request(U + u, json.dumps(b).encode(), H), timeout=1800)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1351, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+Exception in thread Thread-4:
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/urllib/request.py", line 1349, in do_open
+    encode_chunked=req.has_header('Transfer-encoding'))
+  File "/usr/lib64/python3.6/http/client.py", line 1279, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1325, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1274, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1050, in _send_output
+    self.send(msg)
+  File "/usr/lib64/python3.6/http/client.py", line 988, in send
+    self.connect()
+  File "/usr/lib64/python3.6/http/client.py", line 960, in connect
+    (self.host,self.port), self.timeout, self.source_address)
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/threading.py", line 937, in _bootstrap_inner
+    self.run()
+  File "/usr/lib64/python3.6/threading.py", line 885, in run
+    self._target(*self._args, **self._kwargs)
+  File "a64fx/tools/at-once.py", line 16, in one
+    r = op.open(urllib.request.Request(U + u, json.dumps(b).encode(), H), timeout=1800)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1351, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+Exception in thread Thread-5:
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/urllib/request.py", line 1349, in do_open
+    encode_chunked=req.has_header('Transfer-encoding'))
+  File "/usr/lib64/python3.6/http/client.py", line 1279, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1325, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1274, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1050, in _send_output
+    self.send(msg)
+  File "/usr/lib64/python3.6/http/client.py", line 988, in send
+    self.connect()
+  File "/usr/lib64/python3.6/http/client.py", line 960, in connect
+    (self.host,self.port), self.timeout, self.source_address)
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/threading.py", line 937, in _bootstrap_inner
+    self.run()
+  File "/usr/lib64/python3.6/threading.py", line 885, in run
+    self._target(*self._args, **self._kwargs)
+  File "a64fx/tools/at-once.py", line 16, in one
+    r = op.open(urllib.request.Request(U + u, json.dumps(b).encode(), H), timeout=1800)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1351, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+Exception in thread Thread-6:
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/urllib/request.py", line 1349, in do_open
+    encode_chunked=req.has_header('Transfer-encoding'))
+  File "/usr/lib64/python3.6/http/client.py", line 1279, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1325, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1274, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/usr/lib64/python3.6/http/client.py", line 1050, in _send_output
+    self.send(msg)
+  File "/usr/lib64/python3.6/http/client.py", line 988, in send
+    self.connect()
+  File "/usr/lib64/python3.6/http/client.py", line 960, in connect
+    (self.host,self.port), self.timeout, self.source_address)
+  File "/usr/lib64/python3.6/socket.py", line 724, in create_connection
+    raise err
+  File "/usr/lib64/python3.6/socket.py", line 713, in create_connection
+    sock.connect(sa)
+ConnectionRefusedError: [Errno 111] Connection refused
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib64/python3.6/threading.py", line 937, in _bootstrap_inner
+    self.run()
+  File "/usr/lib64/python3.6/threading.py", line 885, in run
+    self._target(*self._args, **self._kwargs)
+  File "a64fx/tools/at-once.py", line 16, in one
+    r = op.open(urllib.request.Request(U + u, json.dumps(b).encode(), H), timeout=1800)
+  File "/usr/lib64/python3.6/urllib/request.py", line 526, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.6/urllib/request.py", line 544, in _open
+    '_open', req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 504, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1377, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+  File "/usr/lib64/python3.6/urllib/request.py", line 1351, in do_open
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+
+    code 1 answers: failed
+    code 2 answers: failed
+    prose 1 answers: failed
+    prose 2 answers: failed
+ConnectionRefusedError: [Errno 111] Connection refused
+    raise URLError(err)
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+   errors in the server's log: 1
+2027-01-01 16:49:25 stopped
+0: 3.28.361.469 I tensor parallelism: 4 nodes connected
+0: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+0: build_ffn_half: layer 0: FFN half as one SDOT node
+0: build_ffn_half: layer 48: FFN half not supported, using separate nodes
+0: build_mixer_half_rp: layer 0: T=2: mixer half (replay) as one SDOT node
+0: ggml-xgroup: node 0 of 4
+0: ggml-xgroup: node 1 does not answer
+1: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+1: build_ffn_half: layer 0: FFN half as one SDOT node
+1: build_mixer_half_rp: layer 0: T=2: mixer half (replay) as one SDOT node
+1: ggml-xgroup: node 1 of 4
+2: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+2: build_ffn_half: layer 0: FFN half as one SDOT node
+2: build_mixer_half_rp: layer 0: T=2: mixer half (replay) as one SDOT node
+2: ggml-xgroup: node 2 of 4
+3: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+3: build_ffn_half: layer 0: FFN half as one SDOT node
+3: build_mixer_half_rp: layer 0: T=2: mixer half (replay) as one SDOT node
+3: ggml-xgroup: node 3 of 4
+srun: error: fx26: task 0: Exited with exit code 1
+srun: error: fx27: task 1: Terminated
+srun: error: fx28: task 2: Terminated
+srun: error: fx29: task 3: Terminated
+== flashnext-tp4, no drafts, full window, window 249088
+16:49:26 flashnext-tp4 on 4 node(s): fx26,fx27,fx28,fx29
+== no server on fx26
+srun: error: fx26: task 0: Exited with exit code 1
+srun: error: fx28: task 2: Terminated
+srun: error: fx29: task 3: Terminated
+srun: error: fx27: task 1: Terminated
+3: 1.51.820.102 I cmn          init: llama threadpool init, n_threads = 48
+0: ggml-xgroup: node 1 does not answer
+srun: error: fx26: task 0: Exited with exit code 1
+srun: Terminating StepId=570524.47
+srun: error: fx28: task 2: Terminated
+srun: error: fx29: task 3: Terminated
+srun: error: fx27: task 1: Terminated
+srun: Force Terminated StepId=570524.47
+0: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+0: build_ffn_half: layer 0: FFN half as one SDOT node
+0: build_mixer_half: layer 0: mixer half as one SDOT node
+0: ggml-xgroup: node 0 of 4
+0: ggml-xgroup: node 1 does not answer
+1: ggml-xgroup: node 1 of 4
+2: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+2: build_ffn_half: layer 0: FFN half as one SDOT node
+2: build_mixer_half: layer 0: mixer half as one SDOT node
+2: ggml-xgroup: node 2 of 4
+3: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+3: build_ffn_half: layer 0: FFN half as one SDOT node
+3: build_mixer_half: layer 0: mixer half as one SDOT node
+3: ggml-xgroup: node 3 of 4
+srun: error: fx26: task 0: Exited with exit code 1
+srun: error: fx27: task 1: Terminated
+srun: error: fx28: task 2: Terminated
+srun: error: fx29: task 3: Terminated
+== flashnext-tp4, DFlash-2, full window, window 249088
+16:52:57 flashnext-tp4 on 4 node(s): fx26,fx27,fx28,fx29
+16:56:55 ready after 240 s, GB left 0.0 0.0 0.0 2.4
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern skyscrapers and traditional temples. It is globally recognized as a major economic hub and a cultural center famous for its cutting-edge technology, vibrant pop culture, and exquisite cuisine.' 38.8 tok/s
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer indicating the position in the Fibonacci sequence.\n        \n    Returns:\n        The n-th Fibonacci number.\n        \n    Raises:\n        ValueError: If n is negative.\n    """\n    if n < 0:\n        raise ValueError("n must be a non-negative integer")\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    \n    a, b = 0, 1\n    for _ in range(2, n + 1):\n        a, b = b, a + b\n    return b\n\n\ndef test_fibonacci():\n   56.9 tok/s
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **3 hours and 25 minutes**.' 48.4 tok/s
+   code    1 at once: 57.6 tok/s each (17.3 ms a token), slowest 57.6, longest pause 0.13 s
+   code    2 at once: 31.9 tok/s each (31.4 ms a token), slowest 29.8, longest pause 0.43 s
+   prose   1 at once: 48.0 tok/s each (20.8 ms a token), slowest 48.0, longest pause 0.10 s
+   prose   2 at once: 17.8 tok/s each (56.1 ms a token), slowest 17.2, longest pause 0.52 s
+   WIN flashnext-tp4          code  depth   2048:   2048 tokens read at  328.5 tok/s, first token after     6.2 s | decode  43.00 tok/s | 190 drafted, 58% accepted
+   WIN flashnext-tp4          prose depth   2305:     58 tokens read at   80.3 tok/s, first token after     0.7 s | decode  45.45 tok/s | 60 drafted, 55% accepted
+   WIN flashnext-tp4          code  depth 120000: 117496 tokens read at  271.0 tok/s, first token after   433.5 s | decode  29.81 tok/s | 151 drafted, 76% accepted
+   WIN flashnext-tp4          prose depth 120257:     58 tokens read at   60.7 tok/s, first token after     1.0 s | decode  26.81 tok/s | 176 drafted, 49% accepted
+   WIN flashnext-tp4          code  depth 240000: 119544 tokens read at  311.4 tok/s, first token after   383.9 s | decode  28.36 tok/s | 192 drafted, 81% accepted
+   WIN flashnext-tp4          prose depth 240257:     58 tokens read at   47.7 tok/s, first token after     1.2 s | decode  19.75 tok/s | 199 drafted, 63% accepted
+   errors in the server's log: 1
+2027-01-01 17:12:23 stopped
+0: 12.32.091.568 I slot print_timing: id  0 | task 888 | draft acceptance = 0.76159 (  115 accepted /   151 generated), mean len =  4.97
+0: 12.40.647.934 I slot print_timing: id  0 | task 1204 | draft acceptance = 0.49432 (   87 accepted /   176 generated), mean len =  3.17
+0: 19.11.893.609 I slot print_timing: id  0 | task 1319 | draft acceptance = 0.81250 (  156 accepted /   192 generated), mean len =  5.22
+0: 19.23.551.168 I slot print_timing: id  0 | task 1598 | draft acceptance = 0.63317 (  126 accepted /   199 generated), mean len =  3.86
+0: 3.56.941.835 I tensor parallelism: 4 nodes connected
+0: 4.00.200.870 I slot print_timing: id  0 | task 0 | draft acceptance = 0.39024 (   16 accepted /    41 generated), mean len =  3.00
+0: 4.05.844.006 I slot print_timing: id  0 | task 43 | draft acceptance = 0.93694 (  208 accepted /   222 generated), mean len =  6.78
+0: 4.09.112.128 I slot print_timing: id  1 | task 87 | draft acceptance = 0.75000 (   84 accepted /   112 generated), mean len =  5.20
+0: 4.15.164.682 I slot print_timing: id  0 | task 115 | draft acceptance = 0.85075 (  228 accepted /   268 generated), mean len =  5.65
+0: 4.25.426.943 I slot print_timing: id  0 | task 189 | draft acceptance = 0.69188 (  247 accepted /   357 generated), mean len =  5.75
+0: 4.26.898.488 I slot print_timing: id  1 | task 190 | draft acceptance = 0.53717 (  224 accepted /   417 generated), mean len =  4.50
+0: 4.34.486.463 I slot print_timing: id  0 | task 268 | draft acceptance = 0.55469 (   71 accepted /   128 generated), mean len =  3.37
+0: 4.51.979.579 I slot print_timing: id  1 | task 500 | draft acceptance = 0.29240 (  200 accepted /   684 generated), mean len =  3.02
+0: 4.53.063.906 I slot print_timing: id  0 | task 499 | draft acceptance = 0.24242 (  176 accepted /   726 generated), mean len =  2.64
+0: 5.06.271.687 I slot print_timing: id  0 | task 625 | draft acceptance = 0.58421 (  111 accepted /   190 generated), mean len =  3.47
+0: 5.11.382.919 I slot print_timing: id  0 | task 719 | draft acceptance = 0.55000 (   33 accepted /    60 generated), mean len =  3.20
+0: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+0: build_ffn_half: layer 0: FFN half as one SDOT node
+0: build_mixer_half_rp: layer 0: T=2: mixer half (replay) as one SDOT node
+0: ggml-xgroup: node 0 of 4
+0: slurmstepd: error: *** STEP 570524.50 ON fx26 CANCELLED AT 2027-01-01T17:12:21 ***
+1: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+1: build_ffn_half: layer 0: FFN half as one SDOT node
+1: build_mixer_half_rp: layer 0: T=2: mixer half (replay) as one SDOT node
+1: ggml-xgroup: node 1 of 4
+2: build_ffn_half: experts nvfp4, factors of gate [512, 1], shared expert bf16
+== done
