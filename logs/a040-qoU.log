@@ -1,0 +1,49 @@
+== node fx04.cloud.r-ccs.riken.jp part qoU commit f867aae46 prompts: key selection in fp16, 8 tokens x 4 heads x 16 keys at once (
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx04-root xfs, free 270G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_16:25:40 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_13:31:47 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-31_11:44:15 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2027-01-01_21:13:27 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1666023 s ago)
+== stage: untimed load took 27 s
+/var/spool/slurm/d/job571244/slurm_script: line 258: 925508 Killed                  FA_SP=1 timeout -s KILL 500 $B/test-fa > /tmp/fs-$$ 2>&1
+== test-fa, top-k: exit 137, 10 OK
+== test-li: exit 0, 9 OK
+== attention, 512 tokens, 4096 keys, SP16=0: FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=4096 nth=48: 27866.4 us per call
+== attention, 512 tokens, 4096 keys, SP16=1: FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=4096 nth=48: 28698.5 us per call
+== attention, 512 tokens, 16384 keys, SP16=0: FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=16384 nth=48: 113529.4 us per call
+== attention, 512 tokens, 16384 keys, SP16=1: FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=16384 nth=48: 34678.7 us per call
+== attention, 512 tokens, 60416 keys, SP16=0: FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=60416 nth=48: 33192.6 us per call
+== attention, 512 tokens, 60416 keys, SP16=1: FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=60416 nth=48: 37329.4 us per call
+== attention, 512 tokens, 120000 keys, SP16=0: FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=120000 nth=48: 35096.0 us per call
+== attention, 512 tokens, 120000 keys, SP16=1: FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=120000 nth=48: 39190.2 us per call
+== attention, 512 tokens, 250000 keys, SP16=0: FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=250000 nth=48: 36080.4 us per call
+== attention, 512 tokens, 250000 keys, SP16=1: FA_BENCH D=256 H=24 Hkv=2 N=512 Nkv=250000 nth=48: 39411.6 us per call
+== key selection, H16=0
+LI_BENCH D=128 H=4 T=512 NKV=4096 nth=48: 1588.8 us per call
+LI_BENCH D=128 H=4 T=512 NKV=16384 nth=48: 7605.5 us per call
+LI_BENCH D=128 H=4 T=512 NKV=32768 nth=48: 15574.2 us per call
+LI_BENCH D=128 H=4 T=512 NKV=62000 nth=48: 29477.3 us per call
+== key selection, H16=1
+LI_BENCH D=128 H=4 T=512 NKV=4096 nth=48: 997.6 us per call
+LI_BENCH D=128 H=4 T=512 NKV=16384 nth=48: 4035.6 us per call
+LI_BENCH D=128 H=4 T=512 NKV=32768 nth=48: 8209.5 us per call
+LI_BENCH D=128 H=4 T=512 NKV=62000 nth=48: 14110.9 us per call
+3.48.215.082 I Final estimate: PPL = 2.9517 +/- 0.04975
+-- GGML_FA_SP16=1 GGML_LI_H16=0
+chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+Mean PPL(Q)/PPL(base)         :   1.000592 ±   0.002403
+Mean    KLD:   0.024839 ±   0.000713
+Same top p: 95.892 ± 0.155 %
+-- GGML_FA_SP16=0 GGML_LI_H16=1
+chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+Mean PPL(Q)/PPL(base)         :   0.998866 ±   0.002361
+Mean    KLD:   0.024760 ±   0.000766
+Same top p: 95.703 ± 0.158 %
+-- X=1
+chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+Mean PPL(Q)/PPL(base)         :   1.000210 ±   0.002584
+Mean    KLD:   0.026153 ±   0.000820
+Same top p: 95.965 ± 0.154 %
+== done
