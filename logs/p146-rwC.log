@@ -1,0 +1,34 @@
+== node fx16.cloud.r-ccs.riken.jp part rwC commit d7d989599 states loaded by many threads (LLAMA_STATE_THREADS); several writing g
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx16-root xfs, free 386G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_10:48:36 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2027-01-01_22:17:36 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1712823 s ago)
+== stage: untimed load took 47 s
+== 8 nodes read, 4 write, drafts: DFlash-2
+06:37:06 ready after 40 s, GB left 7.2 7.4 7.6 7.7 7.8 8.0 9.0 9.1
+06:38:43 ready after 137 s, GB left 0.4 0.4 0.5 2.3
+   HANDOVER code  depth   2018:   2017 tokens read at  889.7 tok/s, state sent in  0.15 s, loaded in  0.28 s, first token after   3.66 s in all | 1 read by the writer | writes  57.51 tok/s, drafts taken 118 of 261
+   its answer begins: "Here is a C++ unit test for the `break_str_into_lines` function. This function is a static helper within `common/arg.cpp`, so to test it in isolation, we would "
+   HANDOVER prose depth   2653:    635 tokens read at 1140.8 tok/s, state sent in  0.19 s, loaded in  0.32 s, first token after   1.38 s in all | 1 read by the writer | writes  44.58 tok/s, drafts taken 103 of 240
+   HANDOVER code  depth   8162:   5509 tokens read at 2397.6 tok/s, state sent in  0.22 s, loaded in  0.68 s, first token after   3.42 s in all | 1 read by the writer | writes  48.36 tok/s, drafts taken 111 of 242
+   HANDOVER prose depth   8797:    635 tokens read at 1137.7 tok/s, state sent in  0.22 s, loaded in  1.11 s, first token after   2.76 s in all | 1 read by the writer | writes  46.34 tok/s, drafts taken 106 of 251
+   HANDOVER code  depth  32738:  23941 tokens read at 2867.6 tok/s, state sent in  0.55 s, loaded in  2.84 s, first token after  12.11 s in all | 1 read by the writer | writes  47.11 tok/s, drafts taken 112 of 194
+   HANDOVER prose depth  33373:    635 tokens read at 1081.0 tok/s, state sent in  0.74 s, loaded in  3.08 s, first token after   4.84 s in all | 1 read by the writer | writes  43.33 tok/s, drafts taken 118 of 247
+   HANDOVER code  depth 119970:  86597 tokens read at 2854.4 tok/s, state sent in  1.95 s, loaded in  9.92 s, first token after  42.92 s in all | 1 read by the writer | writes  38.50 tok/s, drafts taken 11 of 38
+   HANDOVER prose depth 120605:    635 tokens read at 1015.9 tok/s, state sent in  2.13 s, loaded in 10.14 s, first token after  13.60 s in all | 1 read by the writer | writes  39.78 tok/s, drafts taken 137 of 245
+   HANDOVER code  depth 239970: 119365 tokens read at 2591.4 tok/s, state sent in  5.22 s, loaded in 19.92 s, first token after  72.28 s in all | 1 read by the writer | writes  34.81 tok/s, drafts taken 9 of 32
+   HANDOVER prose depth 240605:    635 tokens read at  958.2 tok/s, state sent in  4.63 s, loaded in 20.49 s, first token after  26.86 s in all | 1 read by the writer | writes  39.10 tok/s, drafts taken 140 of 219
+== 8 nodes read, 4 write, drafts: MTP
+06:43:19 ready after 38 s, GB left 7.1 7.4 7.7 7.9 7.9 8.2 9.0 9.1
+06:44:57 ready after 136 s, GB left 0.8 2.5 2.5 2.6
+   HANDOVER code  depth   2018:   2017 tokens read at 1054.0 tok/s, state sent in  0.13 s, loaded in  0.18 s, first token after   2.33 s in all | 1 read by the writer | writes  68.25 tok/s, drafts taken 117 of 174
+   its answer begins: "Here is a C++ unit test for the `break_str_into_lines` function. This function is a static helper within `common/arg.cpp`, so to test it in isolation, we would "
+   HANDOVER prose depth   2653:    635 tokens read at 1145.7 tok/s, state sent in  0.14 s, loaded in  0.24 s, first token after   1.00 s in all | 1 read by the writer | writes  65.05 tok/s, drafts taken 114 of 210
+   HANDOVER code  depth   8162:   5509 tokens read at 2397.2 tok/s, state sent in  0.19 s, loaded in  0.61 s, first token after   3.17 s in all | 1 read by the writer | writes  80.98 tok/s, drafts taken 132 of 165
+   HANDOVER prose depth   8797:    635 tokens read at 1151.7 tok/s, state sent in  0.21 s, loaded in  1.02 s, first token after   1.85 s in all | 1 read by the writer | writes  61.13 tok/s, drafts taken 110 of 216
+   HANDOVER code  depth  32738:  23941 tokens read at 2858.8 tok/s, state sent in  0.46 s, loaded in  2.55 s, first token after  11.83 s in all | 1 read by the writer | writes  71.02 tok/s, drafts taken 135 of 177
+   HANDOVER prose depth  33373:    635 tokens read at 1090.0 tok/s, state sent in  0.50 s, loaded in  2.70 s, first token after   4.08 s in all | 1 read by the writer | writes  56.36 tok/s, drafts taken 111 of 222
+   HANDOVER code  depth 119970:  86597 tokens read at 2874.4 tok/s, state sent in  1.65 s, loaded in  9.48 s, first token after  41.92 s in all | 1 read by the writer | writes  54.43 tok/s, drafts taken 130 of 171
+   HANDOVER prose depth 120605:    635 tokens read at 1029.9 tok/s, state sent in  1.62 s, loaded in 10.05 s, first token after  12.87 s in all | 1 read by the writer | writes  43.51 tok/s, drafts taken 113 of 207
+== done
