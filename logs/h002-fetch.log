@@ -73,3 +73,13 @@ index built 11.0 s, 1.20 GB/rank
 {"mode":"hub","scale":25,"ranks":16,"grid":"4x4","threads":12,"hubs":2048,"roots":16,"validated":0,"fail":0,"gamma":2,"GTEPS":4.003,"ms_mean":134.125,"ms_min":27.062,"ms_max":319.578,"levels":5.00,"pulls":0.38,"searched_vertices":5.81e+05,"nonleaf":12830980,"nonisolated":17066523,"frontier_edges":3.376e+07,"graph_s":16.5,"index_s":11.0,"index_GB_rank":1.204,"graph_GB_rank":0.562,"ms":{"row_bcast":0.0343,"index_scan":20.8248,"push_local":9.1410,"push_net":94.0881,"expand_net":0.0546,"pull_local":2.2963,"rotate_net":0.1088,"fold_net":0.0948,"unfinished_set":0.1792,"sync":7.2593},"KB_per_rank":{"row_bcast":0.52,"push_net":8027.93,"expand_net":8.20,"rotate_net":113.04,"fold_net":130.16}}
 exit 0 wall 38 s
 573792          hpb-n4L  COMPLETED   00:01:09       fx[14-17] 
+##### log-n8-573793.txt
+nodes 8: fx[04-11]
+=== 26 1024 64 4 8 1 0.5 1 1
+graph built 16.7 s
+index built 7.0 s, 0.57 GB/rank
+{"mode":"base","scale":26,"ranks":32,"grid":"4x8","threads":12,"hubs":1024,"roots":64,"validated":64,"fail":0,"gamma":1,"GTEPS":5.024,"ms_mean":213.711,"ms_min":80.083,"ms_max":435.962,"levels":6.36,"pulls":2.31,"searched_vertices":2.447e+07,"nonleaf":24472851,"nonisolated":32809582,"frontier_edges":2.087e+09,"graph_s":16.7,"index_s":7.0,"index_GB_rank":0.574,"graph_GB_rank":0.586,"ms":{"row_bcast":0.0232,"index_scan":0.0000,"push_local":3.9123,"push_net":78.9234,"expand_net":5.2290,"pull_local":47.7155,"rotate_net":2.7128,"fold_net":33.8693,"unfinished_set":0.4076,"sync":40.8587},"KB_per_rank":{"push_net":1747.15,"expand_net":516.39,"rotate_net":1550.89,"fold_net":3065.44}}
+{"mode":"hub","scale":26,"ranks":32,"grid":"4x8","threads":12,"hubs":1024,"roots":64,"validated":64,"fail":0,"gamma":0.5,"GTEPS":23.169,"ms_mean":46.344,"ms_min":11.770,"ms_max":216.959,"levels":5.20,"pulls":1.36,"searched_vertices":2.385e+06,"nonleaf":24472851,"nonisolated":32809582,"frontier_edges":1.555e+08,"graph_s":16.7,"index_s":7.0,"index_GB_rank":0.574,"graph_GB_rank":0.586,"ms":{"row_bcast":0.0613,"index_scan":8.4547,"push_local":1.5477,"push_net":11.5995,"expand_net":0.6839,"pull_local":5.9803,"rotate_net":1.0667,"fold_net":7.1672,"unfinished_set":0.3759,"sync":9.3576},"KB_per_rank":{"row_bcast":0.26,"push_net":667.19,"expand_net":213.55,"rotate_net":911.67,"fold_net":407.67}}
+exit 0 wall 80 s
+573793           hpb-n8  COMPLETED   00:01:21       fx[04-11] 
+== done 2027-01-03 03:09:58
