@@ -5770,6 +5770,21 @@ static bool ggml_get_rows_aio(const ggml_compute_params * params, ggml_tensor * 
 }
 #endif
 
+// a thread's rows of a table on the SSD that took long: said at most once a second (GGML_GETROWS_SLOW_MS, 0: never). Some long prompts were read at a third of the speed for no visible reason
+struct ggml_rows_slow {
+    const bool on; const int64_t n, t0;
+    ggml_rows_slow(bool on, int64_t n) : on(on), n(n), t0(on ? ggml_time_us() : 0) {}
+    ~ggml_rows_slow() {
+        static const int64_t lim = [] { const char * e = getenv("GGML_GETROWS_SLOW_MS"); return (int64_t) 1000 * (e ? atoi(e) : 60); }();
+        static std::atomic<int64_t> last{0}, cnt{0}, sum{0};
+        if (!on || lim <= 0) return;
+        const int64_t t1 = ggml_time_us(), d = t1 - t0; if (d < lim) return;
+        cnt++; sum += d; int64_t l = last.load(); if (t1 - l < 1000000 || !last.compare_exchange_strong(l, t1)) return;
+        const int64_t c = cnt.exchange(0), z = sum.exchange(0);
+        GGML_LOG_WARN("SSD SLOW: %lld rows of a table took a thread %.0f ms; %lld such waits since the last line, %.1f s in all\n", (long long) n, d / 1e3, (long long) c, z / 1e6);
+    }
+};
+
 static void ggml_compute_forward_get_rows_q(
         const ggml_compute_params * params,
               ggml_tensor * dst) {
@@ -5806,6 +5821,7 @@ static void ggml_compute_forward_get_rows_q(
     static const int dio_mode = [] { const char * e = getenv("GGML_GETROWS_DIO"); return e ? atoi(e) : 1; }();
     uint64_t foff0 = 0;
     const int dio_fd = (dio_mode && ir0 < ir1) ? ggml_file_range_find(src0->data, &foff0) : -1;
+    ggml_rows_slow slow_rows(dio_fd >= 0, ir1 - ir0);
     alignas(4096) static thread_local uint8_t dio_buf[3 * 4096];
 #endif
 
