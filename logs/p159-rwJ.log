@@ -1,0 +1,10 @@
+no log /home/users/satoshi.matsuoka/sdot-verify-572833.log (job 572833); build log tail:
+##### build log tail (572832)
+BUILD FAILED
+/home/users/satoshi.matsuoka/llama-pipe/ggml/src/ggml-cpu/ops.cpp:5779:21: error: no template named 'atomic' in namespace 'std'
+/home/users/satoshi.matsuoka/llama-pipe/ggml/src/ggml-cpu/ops.cpp:5779:49: error: expected ';' at end of declaration
+/home/users/satoshi.matsuoka/llama-pipe/ggml/src/ggml-cpu/ops.cpp:5782:9: error: use of undeclared identifier 'cnt'
+/home/users/satoshi.matsuoka/llama-pipe/ggml/src/ggml-cpu/ops.cpp:5782:16: error: use of undeclared identifier 'sum'
+/home/users/satoshi.matsuoka/llama-pipe/ggml/src/ggml-cpu/ops.cpp:5783:27: error: use of undeclared identifier 'cnt'
+/home/users/satoshi.matsuoka/llama-pipe/ggml/src/ggml-cpu/ops.cpp:5783:48: error: use of undeclared identifier 'sum'
+6 errors generated.
