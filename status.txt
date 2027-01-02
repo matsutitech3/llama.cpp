@@ -1,11 +1,11 @@
-time    2027-01-03 02:18:19
+time    2027-01-03 02:24:27
 host    login2
 head    fb663b4
 pipe    446f2aa
-home    138T 33% free, used; quota 875G of 1T
+home    138T 33% free, used; quota 875.1G of 1T
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
-    573725     fx700           hpcg-multi  R      31:49  2027-01-03T01:46:30 fx05
+    573756     fx700           hpcg-multi  R       4:41  2027-01-03T02:19:47 fx[00-01,04-12,19-23]
 booked job 551660
 booked job 551811
 booked job 551914
