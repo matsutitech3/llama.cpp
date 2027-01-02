@@ -34,14 +34,15 @@ def text(kind, n, rng):
     t = prose if kind == "prose" else code; k = min(int(n * cpt[kind]), len(t) - 1); a = rng.randrange(len(t) - k); return t[a:a + k]
 ASK = { "code": "Continue this code with further functions in the same style.", "prose": "Write a detailed essay about the ideas in this text.", "edit": "Repeat the last part of this code with every variable renamed to a longer name." }
 def ask(u, msgs, n):
-    t0 = time.time(); ts = []; out = []; use = {}
+    t0 = time.time(); ts = []; out = []; use = {}; tail = b""
     r = op.open(urllib.request.Request(u + "/v1/chat/completions", json.dumps(dict(messages=msgs, max_tokens=n, temperature=0, ignore_eos=True, stream=True, stream_options={ "include_usage": True }, chat_template_kwargs=KW)).encode(), H), timeout=3600)
     for l in r:
+        if l.strip(): tail = l
         if not l.startswith(b"data: {"): continue
         j = json.loads(l[6:].decode()); use = j.get("usage") or use; d = (j.get("choices") or [{}])[0].get("delta", {}); x = (d.get("content") or "") + (d.get("reasoning_content") or "")
         if x: ts.append(time.time()); out.append(x)
         if "error" in j: raise RuntimeError(json.dumps(j["error"])[:200])
-    if not ts or not use: raise RuntimeError("no answer")
+    if not ts or not use: raise RuntimeError("no answer, last line: %r" % tail[:160])
     return t0, ts, "".join(out), use
 q = lambda v, p: sorted(v)[min(len(v) - 1, int(p * len(v)))] if v else float("nan")
 def run(lv, U):
@@ -59,7 +60,7 @@ def run(lv, U):
             except queue.Empty:
                 with lock: t_empty[0] = t_empty[0] or time.time()
                 return
-            g = random.Random(10000 * lv + 7 * i); k = kinds[i]; msgs = [{ "role": "user", "content": "Text %d-%d-%d.\n%s\n\n%s%s" % (lv, U, doc[i], text(k, P[i], random.Random(1000000 * lv + 1000 * U + doc[i])), ASK[k], "" if doc[i] == i else " Take point %d of it first." % i) }]; seen = 0; n = 32 if lv == 8 else A[i]
+            g = random.Random(10000 * lv + 7 * i); k = kinds[i]; msgs = [{ "role": "user", "content": "Text %s%d-%d-%d.\n%s\n\n%s%s" % (os.environ.get("PD_SALT", ""), lv, U, doc[i], text(k, P[i], random.Random(1000000 * lv + 1000 * U + doc[i])), ASK[k], "" if doc[i] == i else " Take point %d of it first." % i) }]; seen = 0; n = 32 if lv == 8 else A[i]
             for turn in range(1 + turns[i]):
                 try: t0, ts, out, use = ask(u, msgs, n)
                 except Exception as e:

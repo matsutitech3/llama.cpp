@@ -122,9 +122,12 @@ std::deque<reply> early;
 
 llama_context * front = nullptr;   // stage 0
 
+std::deque<std::function<void(bool)>> exports;   // states on their way (export_begin): their answers (27) come in this order, before that to any later question
+
 const char * next_logits(hdr & r, reply & hold) {
     while (early.empty()) {
         const char * p = ring.read(r);
+        if (r.kind == 27 && !exports.empty()) { auto f = std::move(exports.front()); exports.pop_front(); f(r.pad != 0); continue; }
         if (r.kind != 25) return p;
         const std::vector<llama_token> z((const llama_token *) p, (const llama_token *) p + r.n);   // a block of drafts: into the pipeline
         llama_pipe_drafts(front, r.seq, r.pos0, z.data(), (int32_t) z.size(), pipe_dspark::block());
@@ -140,6 +143,7 @@ hdr round_trip(const hdr & h) {
         if (r.kind == 11)      early.push_back({ r, std::vector<char>(p, p + sizeof(int32_t) + sizeof(float) * (size_t) n_vocab) });
         else if (r.kind == 16) early.push_back({ r, {} });
         else if (r.kind == 25) continue;   // drafts that nobody waits for
+        else if (r.kind == 27 && !exports.empty()) { auto f = std::move(exports.front()); exports.pop_front(); f(r.pad != 0); }
         else break;
     }
     if (r.kind != h.kind) PIPE_DIE("expected the answer to message %d, got %d\n", h.kind, r.kind);
@@ -376,14 +380,38 @@ static bool send_end(send_jobs & j) {
 }
 static int state_tp() { static const int n = getenv("LLAMA_STATE_TP") ? std::max(1, atoi(getenv("LLAMA_STATE_TP"))) : 1; return n; }
 static std::string rank_file(const std::string & file, int r) { return r ? file + ".s" + std::to_string(r) : file; }   // as llama_state_seq_save_file names them
-bool server_stages::export_state(const std::string & file, int seq, uint64_t key) {
-    if (!ring_up || cfg().tp) return false;   // tp: a share of the heads, not of the layers
+static std::unordered_map<int64_t, bool> export_done;
+int64_t server_stages::export_begin(const std::string & file, int seq, uint64_t key) {
+    if (!ring_up || cfg().tp) return 0;   // tp: a share of the heads, not of the layers
     const hdr h = { 26, (int32_t) file.size(), (int32_t) (uint32_t) (key >> 32), (int32_t) (uint32_t) key, seq, 0 };
     ring.tx.put(pack(arr(&h, 1), arr(file.data(), file.size())));
+    put({ 27, 0, 0, 0, seq, 1 });
     const char * all = getenv("PD_SEND_ALL");   // the first stage's file too: the router runs elsewhere
-    send_jobs j; if (all && atoi(all) != 0) for (int i = 0; i < state_tp(); i++) send_start(j, rank_file(file, i), state_tp() > 1 ? i : -1);
-    const bool mine = send_end(j);
-    return round_trip({ 27, 0, 0, 0, seq, 1 }).pad != 0 && mine;
+    auto j = std::make_shared<send_jobs>(); if (all && atoi(all) != 0) for (int i = 0; i < state_tp(); i++) send_start(*j, rank_file(file, i), state_tp() > 1 ? i : -1);
+    static int64_t last = 0; const int64_t id = ++last;
+    exports.push_back([j, id](bool ok) { const bool mine = send_end(*j); export_done[id] = ok && mine; });
+    return id;
+}
+int server_stages::export_result(int64_t id) {
+    auto it = export_done.find(id); if (it == export_done.end()) return -1;
+    const int v = it->second; export_done.erase(it); return v;
+}
+bool server_stages::export_wait() {
+    if (exports.empty()) return false;
+    const size_t n = exports.size(); hdr r;
+    while (exports.size() == n) {
+        const char * p = ring.read(r);
+        if (r.kind == 27)      { auto f = std::move(exports.front()); exports.pop_front(); f(r.pad != 0); }
+        else if (r.kind == 11) early.push_back({ r, std::vector<char>(p, p + sizeof(int32_t) + sizeof(float) * (size_t) n_vocab) });
+        else if (r.kind == 16) early.push_back({ r, {} });
+        else if (r.kind != 25) PIPE_DIE("expected the end of an export, got message %d\n", r.kind);
+    }
+    return true;
+}
+bool server_stages::export_state(const std::string & file, int seq, uint64_t key) {
+    const int64_t id = export_begin(file, seq, key); if (id == 0) return false;
+    int v; while ((v = export_result(id)) < 0) if (!export_wait()) return false;
+    return v == 1;
 }
 // a worker's part of it
 static bool export_part(llama_context * ctx, const std::string & file, int seq, uint64_t key) {

@@ -157,6 +157,8 @@ def ship(dd, name):   # the state's file to the server's node; D_HOST h0+h1+h2: 
         for i in range(1, len(hs)):
             try: os.unlink(f + ".s%d" % i)
             except OSError: pass
+def whole(r, key, n):   # a server that clears its idle slots (neither LLAMA_SLOT_CACHE=1 nor --cache-ram 0) hands over nothing, and the answering server would read all again
+    if isinstance(r, dict) and r.get(key, n) != n: raise RuntimeError("%s is %d of %d tokens: does the server clear its idle slots? (LLAMA_SLOT_CACHE=1)" % (key, r[key], n))
 def through_p(ids, need, n_out=0):   # -> a server and a slot taken there that holds all of ids but the last token
     q = s = dd = None; remote = os.environ.get("PD_REMOTE") == "1"
     with names_l: k = names.pop(0)   # the oldest name: its file on D's node was loaded long ago
@@ -171,12 +173,12 @@ def through_p(ids, need, n_out=0):   # -> a server and a slot taken there that h
         pp.v.queue(-newp); queued = False; pp.v.saw_work(newp, M["p_read"].get()["busy_s"])
         dd = pick(ids, n_out)
         if len(dds) > 1: name = "pd%d@%d.bin" % (k, dds.index(dd))
-        t.append(time.time()); r = ask(P + "/slots/%d?action=save" % q.i, { "filename": name }); pp.give(q); q = None; t.append(time.time())
+        t.append(time.time()); r = ask(P + "/slots/%d?action=save" % q.i, { "filename": name }); whole(r, "n_saved", len(ids) - 1); pp.give(q); q = None; t.append(time.time())
         if not remote: ship(dd, name)
         t.append(time.time()); M["d_wait"].add(1)
         try: s = dd.take(ids, need, True)
         finally: M["d_wait"].add(-1)
-        t.append(time.time()); s.ids, s.n_gen = [], 0; ask(dd.url + "/slots/%d?action=erase" % s.i, {}); ask(dd.url + "/slots/%d?action=restore" % s.i, { "filename": name }); t.append(time.time()); s.ids = ids[:-1]; dd.v.saw_move(len(ids) / 1000, t[3] - t[2] + t[4] - t[3] + t[6] - t[5])
+        t.append(time.time()); s.ids, s.n_gen = [], 0; ask(dd.url + "/slots/%d?action=erase" % s.i, {}); whole(ask(dd.url + "/slots/%d?action=restore" % s.i, { "filename": name }), "n_restored", len(ids) - 1); t.append(time.time()); s.ids = ids[:-1]; dd.v.saw_move(len(ids) / 1000, t[3] - t[2] + t[4] - t[3] + t[6] - t[5])
         say("prompt of %d tokens through P: waited %.2f s, read %.2f, saved %.2f, moved %.2f, waited for D %.2f, loaded %.2f s, server %d slot %d" % ((len(ids),) + tuple(b - a for a, b in zip(t, t[1:])) + (dds.index(dd), s.i)))
         return dd, s
     except Exception as e:

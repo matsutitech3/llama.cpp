@@ -1241,6 +1241,20 @@ private:
     // the others form the next batch, so the users spread over the stages
     struct pipe_flight { int64_t id; int32_t n_tokens; int32_t off; };
     std::deque<pipe_flight> pipe_flights;
+    // states that the stages are still writing; their requests are answered when all have (PIPE_SAVE_WAIT=1: the server waits for each, as before)
+    struct pipe_saving { int64_t id; int task; std::unique_ptr<server_task_result_slot_save_load> res; int64_t t_start; };
+    std::deque<pipe_saving> pipe_saves;
+    void pipe_saves_answer() {
+        for (auto it = pipe_saves.begin(); it != pipe_saves.end(); ) {
+            const int v = server_stages::export_result(it->id); if (v < 0) { ++it; continue; }
+            if (v == 1) { it->res->t_ms = (ggml_time_us() - it->t_start) / 1000.0; queue_results.send(std::move(it->res)); }
+            else {
+                auto e = std::make_unique<server_task_result_error>(); e->id = it->task; e->err_type = ERROR_TYPE_SERVER; e->err_msg = "Unable to save slot: a stage of the pipeline could not write or send its part";
+                queue_results.send(std::move(e));
+            }
+            it = pipe_saves.erase(it);
+        }
+    }
     int64_t pipe_cur  = -1; // the batch that post_decode() works on
 
     bool pipe_async() const {
@@ -3722,6 +3736,15 @@ private:
                     }
 
                     size_t nwrite_ckpt = 0;
+                    static const bool save_wait = getenv("PIPE_SAVE_WAIT") && atoi(getenv("PIPE_SAVE_WAIT")) != 0;
+                    if (server_stages::enabled() && pipe_async() && !save_wait && slot->can_speculate() == false) {
+                        const int64_t id = server_stages::export_begin(filepath, slot->id, llama_pipe_state_id((const uint8_t *) packed.data(), packed.size()));
+                        if (id == 0) { send_error(task, "Unable to save slot: no pipeline", ERROR_TYPE_SERVER); break; }
+                        auto res = std::make_unique<server_task_result_slot_save_load>();
+                        res->id = task.id; res->id_slot = id_slot; res->filename = filename; res->is_save = true; res->n_tokens = slot->prompt.tokens.size(); res->n_bytes = nwrite;
+                        pipe_saves.push_back({ id, task.id, std::move(res), t_start });
+                        break;
+                    }
                     if (server_stages::enabled()) {   // this file holds the first stage's layers; no checkpoints: they are in pieces too
                         if (!server_stages::export_state(filepath, slot->id, llama_pipe_state_id((const uint8_t *) packed.data(), packed.size()))) {
                             send_error(task, "Unable to save slot: a stage of the pipeline could not write or send its part", ERROR_TYPE_SERVER);
@@ -4046,6 +4069,8 @@ private:
         }
         struct at_end { int64_t & t; ~at_end() { t = ggml_time_us(); } } mark_end { t_last_end };
 
+        if (!pipe_saves.empty()) pipe_saves_answer();
+
         // check if all slots are idle
         // a realtime slot waiting for audio has no work, the next audio control task wakes the loop
         {
@@ -4061,6 +4086,11 @@ private:
             if (all_idle) {
                 while (!pipe_flights.empty()) { // batches of cancelled requests
                     pipe_finish_oldest();
+                }
+                if (!pipe_saves.empty()) {   // nothing else to do: wait for one, then look for new requests
+                    queue_tasks.yield_to_queue([&]() { server_stages::export_wait(); });
+                    pipe_saves_answer();
+                    if (!pipe_saves.empty()) { server_task task(SERVER_TASK_TYPE_NEXT_RESPONSE); task.id = queue_tasks.get_new_id(); queue_tasks.post(std::move(task)); }
                 }
 
                 SRV_TRC("%s", "all slots are idle\n");
@@ -4542,9 +4572,19 @@ private:
         // next, batch any pending prompts without exceeding n_batch
         if (params_base.cont_batching || batch.size() == 0) {
             bool add_ok = true; // false means the batch is full, skip remaining slots
+            // a pipeline with several prompts to read: the others fill the stages, so whole batches, each of one prompt (two in a batch are computed in two streams). PIPE_MIX=1: as before
+            static const bool pipe_mix = getenv("PIPE_MIX") && atoi(getenv("PIPE_MIX")) != 0;
+            int n_reading = 0; bool pipe_read = false;
+            if (pipe_async() && !pipe_mix) {
+                for (const auto & s : slots) {
+                    n_reading += s.state == SLOT_STATE_STARTED || s.state == SLOT_STATE_PROCESSING_PROMPT;
+                    pipe_read |= s.state == SLOT_STATE_GENERATING;
+                }
+                pipe_read = !pipe_read && n_reading > 1;
+            }
 
             iterate(slots, [&](server_slot & slot) {
-                if (!add_ok || batch.size() >= n_batch) {
+                if (!add_ok || batch.size() >= n_batch || (pipe_read && batch.size() > 0)) {
                     return; // batch is full, skip remaining slots
                 }
 
@@ -5052,7 +5092,7 @@ private:
                             const int32_t best = (int32_t) std::sqrt(60.0 * n_left / std::max(1, server_stages::in_flight() - 1));
                             slot.pipe_piece = piece_env == 0 ? n_batch : piece_env > 0 ? piece_env : std::max(128, (best + 63) / 64 * 64);
                         }
-                        n_piece_end = std::min(n_batch, batch.size() + slot.pipe_piece);
+                        n_piece_end = pipe_read ? n_batch : std::min(n_batch, batch.size() + slot.pipe_piece);
                     }
                     while (slot.prompt.n_tokens() < slot.task->n_tokens() && batch.size() < n_piece_end) {
                         // get next token to process

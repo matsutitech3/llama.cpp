@@ -29,7 +29,7 @@ printf '#!/bin/bash\n# the tables read by row (n-grams) go to the SSD once, on t
 # (srun itself in the background, not the function: a signal has to reach it)
 [ -n "${PROD_TEST:-}" ] && [ $MODE = pipe ] && XENV="PIPE_TRACE=2 $XENV"   # seconds in which a stage computed much slower than before, with the busiest programs of its node
 up() { srun --overlap -N $NODES -w $H --ntasks-per-node=1 -c 48 -K -l env MALLOC_ARENA_MAX=2 GGML_SDOT_NUMA_MOVE=1 GGML_MLOCK_BUFFERS=64 LD_LIBRARY_PATH=$L/bin LLAMA_CACHE_DISK=$L/c LLAMA_CACHE_DISK_MIB=$((GB * 1000)) $XENV $R/w.sh $L/bin/llama-server -m $FILE -t 48 -C 0xFFFFFFFFFFFF --cpu-strict 1 --poll 100 -fa on -lzm auto -lm $LOAD \
-    -c $CTX -b $UB -ub $UB -np $USERS $KV --cache-ram $CRAM --ctx-checkpoints $CKPT --jinja --alias ${NAME%%-*} --slot-save-path $L/ --host 0.0.0.0 --port $PORT --threads-http 24 $ARGS > $R/server.log 2>&1 & PB=$!
+    -c $CTX -b $UB -ub $UB -np $USERS $KV --cache-ram ${PROD_CRAM:-$CRAM} --ctx-checkpoints ${PROD_CKPT:-$CKPT} --jinja --alias ${NAME%%-*} --slot-save-path $L/ --host 0.0.0.0 --port $PORT --threads-http 24 $ARGS > $R/server.log 2>&1 & PB=$!
   local hs=${HL[0]} h r; [ $MODE = each ] && hs=${HL[*]}
   for h in $hs; do r=0; for i in $(seq 1800); do [ "$(curl --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' http://$h:$PORT/health)" = 200 ] && { r=1; break; }; kill -0 $PB 2>/dev/null || break; sleep 1; done; [ $r = 1 ] || { echo "== no server on $h"; grep -hE "GGML_ASSERT|GGML_ABORT|terminate called|what\(\)|SIG[A-Z]+|error:|failed to|^[0-9]*: *#[0-9]+ .*(ggml|llama|server|common|sdot|std::)" $R/server.log | grep -v "Bearer" | head -n 30 | cut -c1-220; tail -n 8 $R/server.log | cut -c1-200; return 1; }; done; }
 # one slow node holds up all of them

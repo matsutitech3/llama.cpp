@@ -28,6 +28,10 @@ namespace server_stages {
     // the other stages write their part of a sequence to FILE.part<stage> on their own disks and, with PD_SEND=<state-send> and PD_TO=host:port, send it there (llama_state_seq_load_file
     // of a server with all layers puts the parts together). key: llama_pipe_state_id of the tokens
     bool export_state(const std::string & file, int seq, uint64_t key);
+    // the same without waiting: the stages write their parts when they come to it, behind the batches in flight, and the next prompt can follow at once. -> a number, 0: failed
+    int64_t export_begin(const std::string & file, int seq, uint64_t key);
+    int  export_result(int64_t id);   // -1: not yet, 0: failed, 1: done (asked once). It arrives with the other answers
+    bool export_wait();               // for the oldest one; false: there is none
     // the way back: every stage loads the parts of its layers from FILE, FILE.part1 .. on its own disk; the sender's cuts have to include this pipeline's. PD_TO of the sender lists all nodes
     bool import_state(const std::string & file, int seq);
     void import_begin(const std::string & file, int seq);   // the other nodes start to load; import_end: have they all
