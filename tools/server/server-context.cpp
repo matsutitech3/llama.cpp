@@ -393,6 +393,7 @@ struct server_slot {
     int32_t n_ctx   = 0;  // context size per slot
     int32_t n_keep  = 0;
     int32_t i_batch = -1;
+    int64_t pipe_t_back = 0; // pipeline: when its last token came back
     int64_t pipe_batch = -1; // pipeline: the batch in flight that carries this slot's token, -1: none (the slot is free for the next batch)
 
     // effective generation limit for the current task, -1 means unlimited
@@ -1241,6 +1242,21 @@ private:
     // the others form the next batch, so the users spread over the stages
     struct pipe_flight { int64_t id; int32_t n_tokens; int32_t off; };
     std::deque<pipe_flight> pipe_flights;
+    // PIPE_STAT=s: every so many seconds, what the first stage sent and where its time went
+    struct {
+        int64_t t0 = 0, wait = 0, comp[3] = {}, n[3] = {}, toks[3] = {}, users[3] = {}, fl = 0;   // answers alone, with a piece of a prompt, a piece alone
+        void batch(const std::vector<server_slot> & slots, int64_t id, int n_tokens, int flights, int64_t us) {
+            static const int every = getenv("PIPE_STAT") ? atoi(getenv("PIPE_STAT")) : 0; if (!every) return;
+            int g = 0, run = 0, rd = 0; for (const auto & s : slots) { g += s.pipe_batch == id && s.state == SLOT_STATE_GENERATING; run += s.state == SLOT_STATE_GENERATING; rd += s.state == SLOT_STATE_STARTED || s.state == SLOT_STATE_PROCESSING_PROMPT || s.state == SLOT_STATE_DONE_PROMPT; }
+            const int k = g == 0 ? 2 : n_tokens > g ? 1 : 0; n[k]++; toks[k] += n_tokens - g; users[k] += g; comp[k] += us; fl += flights; const int64_t t = ggml_time_us(); if (!t0) t0 = t;
+            if (t - t0 < every * 1000000ll) return;
+            const double s = (t - t0) / 1e6; const int64_t N = n[0] + n[1] + n[2];
+            SRV_WRN("PIPE_STAT %.1f s, writing %d, reading %d | answers alone: %.1f batches/s of %.1f, %.1f ms each | with a prompt: %.1f/s of %.1f + %.0f, %.1f ms | prompt alone: %.1f/s of %.0f, %.1f ms | in flight %.1f, waited %.0f %%\n", s, run, rd,
+                n[0] / s, users[0] / std::max(1.0, (double) n[0]), comp[0] / 1e3 / std::max(1.0, (double) n[0]), n[1] / s, users[1] / std::max(1.0, (double) n[1]), toks[1] / std::max(1.0, (double) n[1]), comp[1] / 1e3 / std::max(1.0, (double) n[1]),
+                n[2] / s, toks[2] / std::max(1.0, (double) n[2]), comp[2] / 1e3 / std::max(1.0, (double) n[2]), (double) fl / N, wait / 1e4 / s);
+            *this = {}; t0 = t;
+        }
+    } pipe_stat;
     // states that the stages are still writing; their requests are answered when all have (PIPE_SAVE_WAIT=1: the server waits for each, as before)
     struct pipe_saving { int64_t id; int task; std::unique_ptr<server_task_result_slot_save_load> res; int64_t t_start; };
     std::deque<pipe_saving> pipe_saves;
@@ -1255,6 +1271,7 @@ private:
             it = pipe_saves.erase(it);
         }
     }
+    int     pipe_since = 0;  // batches of answers since the last piece of a prompt (PIPE_ALONE)
     int64_t pipe_cur  = -1; // the batch that post_decode() works on
 
     bool pipe_async() const {
@@ -1273,10 +1290,11 @@ private:
 
     // wait for the oldest batch and sample its slots' tokens
     void pipe_finish_oldest() {
-        bool ok = false;
+        bool ok = false; const int64_t t0 = ggml_time_us();
         queue_tasks.yield_to_queue([&]() {
             ok = llama_pipe_collect(ctx_tgt);
         });
+        pipe_stat.wait += ggml_time_us() - t0;
         // with drafts of several users in flight a batch can overtake another
         auto it = pipe_flights.begin();
         if (ok) {
@@ -1292,6 +1310,7 @@ private:
         for (auto & slot : slots) {
             if (slot.pipe_batch == f.id) {
                 slot.pipe_batch = -1;
+                slot.pipe_t_back = ggml_time_us();
             }
         }
     }
@@ -4180,7 +4199,7 @@ private:
         int32_t off_next = 0;
         int32_t n_batch = llama_n_batch(ctx_tgt);
         for (int32_t off = 0; off < batch.size(); off = off_next) {
-            const int32_t n_tokens = std::min(n_batch, batch.size() - off);
+            const int32_t n_tokens = std::min(n_batch, batch.size() - off); const int64_t t_sub = ggml_time_us();
             try {
                 scoped_timer t(t_decode, n_decode);
                 // TODO @ngxson : maybe handle n_batch == 1 here instead of inside decode()
@@ -4215,6 +4234,7 @@ private:
                     }
                 }
                 pipe_flights.push_back({ id, n_tokens, off });
+                pipe_stat.batch(slots, id, n_tokens, (int) pipe_flights.size(), ggml_time_us() - t_sub);
                 continue; // sampled when the logits are back, see pipe_finish_oldest()
             }
 
@@ -4418,10 +4438,21 @@ private:
         std::vector<server_slot *> generating;
         std::vector<server_slot *> drafting;
 
-        const size_t n_generating_max = pipe_async() ? pipe_share() : slots.size();
+        // PIPE_ALONE=n: pieces of prompts travel in batches of their own, one behind every n batches of answers (0: together with answers)
+        static const int pipe_alone = getenv("PIPE_ALONE") ? atoi(getenv("PIPE_ALONE")) : 0;
+        bool alone = false, turn = false;   // somebody reads; it is a prompt's turn
+        if (pipe_alone > 0 && pipe_async()) {
+            for (const auto & s : slots) alone |= s.state == SLOT_STATE_STARTED || s.state == SLOT_STATE_PROCESSING_PROMPT;
+            turn = alone && pipe_since >= pipe_alone; pipe_since = turn ? 0 : pipe_since + 1;
+        }
+        const size_t n_generating_max = turn ? 0 : pipe_async() ? pipe_share() : slots.size();
+
+        // who has waited longest for the next token comes first: in the order of the slots the last ones went without for seconds while others read (p155: pauses of 18 s)
+        std::vector<server_slot *> by_wait; for (auto & slot : slots) by_wait.push_back(&slot);
+        if (pipe_async()) std::stable_sort(by_wait.begin(), by_wait.end(), [](const server_slot * a, const server_slot * b) { return a->pipe_t_back < b->pipe_t_back; });
 
         // determine which slots are generating and drafting
-        iterate(slots, [&](server_slot & slot) {
+        iterate(by_wait, [&](server_slot & slot) {
             if (slot.state != SLOT_STATE_GENERATING || slot.task->type == SERVER_TASK_TYPE_TTS || slot.task->type == SERVER_TASK_TYPE_REALTIME) {
                 return;
             }
@@ -4580,7 +4611,7 @@ private:
                     n_reading += s.state == SLOT_STATE_STARTED || s.state == SLOT_STATE_PROCESSING_PROMPT;
                     pipe_read |= s.state == SLOT_STATE_GENERATING;
                 }
-                pipe_read = !pipe_read && n_reading > 1;
+                pipe_read = alone || (!pipe_read && n_reading > 1);
             }
 
             iterate(slots, [&](server_slot & slot) {
@@ -5092,7 +5123,7 @@ private:
                             const int32_t best = (int32_t) std::sqrt(60.0 * n_left / std::max(1, server_stages::in_flight() - 1));
                             slot.pipe_piece = piece_env == 0 ? n_batch : piece_env > 0 ? piece_env : std::max(128, (best + 63) / 64 * 64);
                         }
-                        n_piece_end = pipe_read ? n_batch : std::min(n_batch, batch.size() + slot.pipe_piece);
+                        n_piece_end = pipe_read && !alone ? n_batch : std::min(n_batch, batch.size() + slot.pipe_piece);
                     }
                     while (slot.prompt.n_tokens() < slot.task->n_tokens() && batch.size() < n_piece_end) {
                         // get next token to process
