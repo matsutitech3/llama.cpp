@@ -3024,7 +3024,7 @@ rwK|rwL)
     for i in $(seq 600); do [ -s $Q-m/info ] && break; [ -e $Q-m/gone ] && break; sleep 1; done
     if [ -s $Q-m/info ]; then U0=$(grep -o 'http://[^/]*' $Q-m/info | head -n 1); export PD_KEY=$(cat $Q-m/key); export CHAT_KW='{ "enable_thinking": false }'
       PD_PAUSE=1 timeout -s KILL 700 python3 a64fx/tools/pd-load.py "chat" $U0 $M 2000 400 65536 1 2>&1 | grep -E "RESULT|first token|per user|failed:" | cut -c1-300; grep -hE 'PIPE_STAT|SSD SLOW|ROWS AHEAD' $Q-m/server.log | sed 's/.*PIPE_STAT/   STAT/; s/.*SSD SLOW/   SSD SLOW/; s/.*ROWS AHEAD/   ROWS AHEAD/' | tail -n 14 | cut -c1-330
-      [ "$v" = "on|1024" ] && [ -z "$SAMED" ] && { SAMED=1; SAME_TEXT=README.md timeout -s KILL 600 python3 a64fx/tools/pipe-same.py $U0 24 $((M < 16 ? M : 16)) 2>&1 | tail -n 2 | cut -c1-500; }
+      [ "$v" = "on|1024" ] && [ -z "${SAMED:-}" ] && { SAMED=1; SAME_TEXT=README.md timeout -s KILL 600 python3 a64fx/tools/pipe-same.py $U0 24 $((M < 16 ? M : 16)) 2>&1 | tail -n 2 | cut -c1-500; }
       true; else tail -n 20 $Q-m/out | cut -c1-220; fi
     touch $Q-m/stop; wait $PA; done; rm -rf $Q-m ;;
 rwI|rwJ)
