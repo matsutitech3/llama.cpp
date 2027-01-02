@@ -3037,6 +3037,13 @@ rwT)
       grep -v Bearer $Q-r/router.log | grep -E "not used|does not hold|repr|rror" | head -n 6 | cut -c1-240; kill $RR; wait $RR 2>/dev/null; done
     grep -hE "mismatch|do not belong|cannot read|sending .* failed|GGML_ASSERT" $Q-?/server.log | sort | uniq -c | head -n 8 | cut -c1-240; fi
   touch $Q-r/stop $Q-w/stop; wait $PA $Pw; rm -rf $Q-r $Q-w ;;
+rwU|rwV)
+  # the launcher's split profiles (serve/split.sh) with limits, 249k windows and conversations on the SSD: rwU qwen4-4-8, rwV flashnext-4-8. Chats, then users behind 100k - 230k each, then more users than windows  (~60 min)
+  [ $PART = rwU ] && { N1=32; N2=8; N3=12; NM=qwen4-4-8; } || { N1=12,16; N2=2; N3=4; NM=flashnext-4-8; }
+  f='grep -E "^==|RESULT|first token|per user|busy|failed:|longest" | cut -c1-330'; LT="python3 a64fx/tools/pd-load.py"
+  SRC=$SRC SPLIT_DIR=$HOME/gpl-rdv/split-$SLURM_JOB_ID SPLIT_ADDR=18099 SPLIT_TEST="PD_PAUSE=4 timeout -s KILL 900 $LT chat \$U0 $N1 3000 300 131072 1 2>&1 | $f
+    PD_PAUSE=8 timeout -s KILL 1800 $LT 'long windows at once' \$U0 $N2 1000 300 ${RWL:-240000} 8 2>&1 | $f
+    PD_PAUSE=20 timeout -s KILL 1800 $LT 'more than fits' \$U0 $N3 110000 300 240000 1 2>&1 | $f" bash a64fx/serve/split.sh $NM 2>&1 | grep -v "Bearer\|first line of" | cut -c1-1300 ;;
 rwF)
   # many short chats: Flash-Next on one pipeline of 8 nodes that reads and writes, under the load of rwD                                                                                            ~25 min
   Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID; rm -rf $Q-m; mkdir -p -m 700 $Q-m; (umask 077; head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $Q-m/key)

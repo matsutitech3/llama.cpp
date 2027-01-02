@@ -36,6 +36,21 @@ One group of nodes reads every prompt as a pipeline and hands the finished state
 `GGML_SDOT_X8=3` (experts as bytes) reads faster from 8k on, but needs about 6.5 GB more a node and writes a third slower: for nodes that only read.
 The router's cost-based choice (`PD_AUTO=1`) gained 7 - 12 % on total speed with Flash-Next and nothing certain with Qwen4: optional.
 
+### Every user at 30 tok/s or more: a limit on the answers at once (p167, 2027-01-02)
+`submit.sh qwen4-4-8` and `submit.sh flashnext-4-8` (12 nodes each, `split.sh`). The router lets a writing server have only as many answers at once as stay fast enough; the others wait with a sign of life, and beyond `PROD_MAX` (64) requests get status 429. Chats with prompts of a few thousand tokens:
+
+| model, writers | limit | users | answers at 30 tok/s or more | median / slowest | first token, median / 95 % |
+|---|---|---|---|---|---|
+| Qwen4, 8 x 1 node | 4 a node | 16 | 100 % | 79 / 47 | 3.6 / 14 s |
+| | | 24 | 99 % | 61 / 29.8 | 2.5 / 23 s |
+| | | 32 | 100 % | 62 / 39 | 2.1 / 27 s |
+| Flash-Next, 2 x 4 nodes | 3 a group | 8 | 78 % | 37 / 21 | 4 / 17 s |
+| | | 16 | 91 % | 33 / 13 | 14 / 43 s |
+| | | 24 | 83 % | 33 / 26 | 24 / 115 s |
+| | 4 a group | 16 | 43 % | 29 / 9 | 9 / 53 s |
+
+Measured with windows of 164k (Qwen4) and 131k (Flash-Next) and no conversation beyond 42k tokens. The profiles have windows of 249k and keep idle conversations on the SSD; that is not measured yet (rwU, rwV).
+
 ## Many short conversations on one pipeline: flashnext-8-many, 32 users
 130 - 167 tok/s in all with prompts of 2,000 and answers of 400 tokens on average (p155 - p164; the same setting varies by about 15 % between runs), 6 - 7 tok/s for each user: far below the target. Up to about 4 users a pipeline of 8 nodes stay inside it.
 No setting tried so far changes the total: prompts mixed or in batches of their own, more prompts in flight, pieces of 192 or 256 tokens, experts as bytes, table rows read early. Every prompt has batches of its own (`PIPE_ALONE=1`): the first token is then exactly that of the prompt read alone.

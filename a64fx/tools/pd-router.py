@@ -138,6 +138,7 @@ def costs(ids, n_out, ways=("here", "moved")):   # -> [(seconds, way, server)]
         v, n, new = d.v, d.load(), d.new(ids); m = v.ms(n + 1); n_ans = min(n_out, v.n_ans * 1.5) if n_out > 0 else v.n_ans; full = max(0, n + 1 - d.run)
         t_slot = full * v.n_ans * v.ms(d.run) / 1000 / d.run; write = n_ans * m / 1000; run = min(n, d.run); slower = run * v.n_ans / 2 * (m - v.ms(n)) / 1000
         slow = 60 * max(0.0, m * FLOOR / 1000 - 1) if n < d.run else 0   # below the floor
+        if len(ids) + max(0, n_out) > d.cap: slow += 1e6   # does not fit there at all: only if it fits nowhere
         if "here" in ways:
             read = new / v.read; t = (v.back + new) / v.read; res.append(((20 * (read - STALL) if run and read > STALL else 0) + slow + t_slot + t + write + WD * max(run, v.crowd) * read + slower + lost(d, ids, len(ids) + n_ans, new < len(ids)), "here", i))
         if "moved" in ways:

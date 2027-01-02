@@ -48,3 +48,17 @@ profile() {
   RENV="PD_MAX=${PROD_MAX:-64} $RENV"; XENV="$XENV ${PROD_XENV:-}"; [ -n "${PROD_NODRAFT:-}" ] && DRAFT=
   [ -s "$MODEL" ] || { echo "model file missing: ${MODEL:-?}" >&2; return 1; }
 }
+
+# Reading nodes + writing servers + router (split.sh). RP, RN, RE, RX: the readers' profile, nodes, settings, environment; WP, WN, WG, WE, WX: the same of the writing servers, WG of WN nodes each; RT: the router's.
+# PD_RUN: answers at once on a server. PD_PASS=A,B,C: a pass takes A + B x answers + C x thousands of tokens of their contexts, ms; an answer starts only if all there stay at PD_TPS
+splits() { echo "qwen4-4-8 flashnext-4-8"; }
+split() {
+  RX="GGML_SDOT_X8=1"; WX="LLAMA_SLOT_CACHE=1 GGML_ROWS_CACHE_MB=16"; SKW='{ "enable_thinking": false }'
+  case $1 in
+    qwen4-4-8)     RP=qwen4-4; RN=4; RE="PROD_CTX=747264 PROD_USERS=8"; WP=qwen4-1; WN=1; WG=8   # 32 users, every answer at 30 tok/s or more with at most 4 a node (p167); every user may fill 249k
+                   WE="PROD_MODEL=${SPLIT_MODEL:-$G/Qwen4-35B-A3B-Q4_G64-HC8.gguf} PROD_CTX=249088 PROD_UB=256 PROD_CKPT=1 PROD_CRAM=1"; RT="PD_RUN=4 PD_TPS=30 PD_PASS=7,5.4,0.031 PD_KB=30 PD_SPEED=2700,680,11.8,5,0.3,0.01,0.4" ;;
+    flashnext-4-8) RP=flashnext-8; RN=4; RE="PROD_UB=512 PROD_CUTS=12,24,36 PROD_CTX=498176 PROD_USERS=8"; RX="$RX LLAMA_STATE_TP=4"; WP=flashnext-tp4; WN=4; WG=2   # at most 3 a group: 83 - 91 % of the answers at 30 or more (p167)
+                   WE="PROD_CTX=249088 PROD_USERS=8 PROD_CKPT=1 PROD_CRAM=1"; RT="PD_RUN=3 PD_TPS=30 PD_PASS=11.2,5.8,0.032 PD_KB=30 PD_SPEED=1400,380,17,6,1.3,0.06,1.2" ;;
+    *) return 1 ;;
+  esac
+}
