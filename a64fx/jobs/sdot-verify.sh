@@ -3016,6 +3016,21 @@ rwH)
       SAME_VOCAB=90000 timeout -s KILL 400 python3 a64fx/tools/pipe-same.py $U0 32 2>&1 | tail -n 1 | sed "s/^/   UNDER LOAD: /" | cut -c1-300
       grep -h PIPE_STAT $Q-m/server.log | sed 's/.*PIPE_STAT/   STAT/' | sed -n '2,6p' | cut -c1-330; else tail -n 20 $Q-m/out | cut -c1-220; fi
     touch $Q-m/stop; wait $PA; done; rm -rf $Q-m ;;
+rwN|rwO)
+  # chats while prompts are read in small pieces: experts take 36 of a piece's 64 ms at 250 of 606 GB/s (p163). rwN: Flash-Next, 8 nodes, 32 users: experts as bytes (twice the speed for few tokens, twice the memory per answer token) and larger pieces (~35 min)
+  # rwO: Mistral, 4 nodes: accuracy of the reading kernels against the older ones, then 1, 4 and 8 users (~35 min)
+  Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID; A="PIPE_ALONE=1 PIPE_STAT=30"
+  if [ $PART = rwN ]; then PF=flashnext-8-many; LV=32; NP=32; CX=498176; KW='{ "enable_thinking": false }'; VV=("as it is|$A" "experts as bytes|$A GGML_SDOT_X8=3" "pieces of 256|$A PIPE_PIECE=256" "both|$A GGML_SDOT_X8=3 PIPE_PIECE=256" "as it is, again|$A" "both, again|$A GGML_SDOT_X8=3 PIPE_PIECE=256")
+  else PF=mistral-4; LV=1,4,8; NP=8; CX=498176; KW='{ "reasoning_effort": "low" }'; VV=("as it is|$A" "dense matrices as bytes|$A GGML_SDOT_X8=1"); PR=$HOME/gpl-rdv/probe-$SLURM_JOB_ID.json; rm -f $PR
+    for e in "GGML_SDOT_X8=0 GGML_FA_SP16=0 GGML_LI_H16=0" "GGML_SDOT_X8=0 GGML_FA_SP16=0 GGML_LI_H16=0 PIPE_PIECE=32" "GGML_SDOT_X8=0" "GGML_SDOT_X8=1" "GGML_SDOT_X8=3"; do rm -rf $Q-f; echo "== accuracy, $e"
+      SRC=$SRC PROD_TEST=1 PROD_PROBE=$PR PROD_NODRAFT=1 PROD_CTX=65536 PROD_USERS=1 PROD_XENV="$e" PROD_MODES=code PROD_DEPTHS=2048 PROD_DIR=$Q-f timeout -s KILL 900 bash a64fx/serve/node.sh $PF 2>&1 | grep -E "PROBE|WIN|ready after|rror" | grep -v counted | cut -c1-200; done; rm -rf $Q-f $PR; fi
+  for v in "${VV[@]}"; do IFS='|' read l e <<< "$v"; echo "== $PF, $l"; rm -rf $Q-m; mkdir -p -m 700 $Q-m; (umask 077; head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $Q-m/key)
+    env SRC=$SRC PROD_TEST=1 PROD_HOLD=1 PROD_TAG=-m PROD_NODRAFT=1 PROD_CRAM=0 PROD_USERS=$NP PROD_CTX=$CX PROD_XENV="$e" PROD_DIR=$Q-m bash a64fx/serve/node.sh $PF > $Q-m/out 2>&1 & PA=$!
+    for i in $(seq 600); do [ -s $Q-m/info ] && break; [ -e $Q-m/gone ] && break; sleep 1; done; grep -h "GB left" $Q-m/out | cut -c1-200
+    if [ -s $Q-m/info ]; then U0=$(grep -o 'http://[^/]*' $Q-m/info | head -n 1); export PD_KEY=$(cat $Q-m/key); export CHAT_KW="$KW"
+      PD_PAUSE=1 timeout -s KILL 900 python3 a64fx/tools/pd-load.py "chat" $U0 $LV 2000 400 65536 1 2>&1 | grep -E "RESULT|first token|per user|failed:" | cut -c1-300; grep -hE 'PIPE_STAT' $Q-m/server.log | sed 's/.*PIPE_STAT/   STAT/' | sed -n '2,7p' | cut -c1-330
+      true; else tail -n 20 $Q-m/out | cut -c1-220; fi
+    touch $Q-m/stop; wait $PA; done; rm -rf $Q-m ;;
 rwM)
   # Flash-Next, 8 nodes: what a small piece of a prompt costs beyond its tokens (p162: about 25 ms and 0.33 ms per token): the same prompt in pieces of 128 and 512 tokens, the work of stages 0, 2 and 7 by kind  (~20 min)
   for n in 128 512; do Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-z$n; rm -rf $Q; echo "== pieces of $n"
