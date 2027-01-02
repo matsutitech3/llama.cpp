@@ -3016,6 +3016,11 @@ rwH)
       SAME_VOCAB=90000 timeout -s KILL 400 python3 a64fx/tools/pipe-same.py $U0 32 2>&1 | tail -n 1 | sed "s/^/   UNDER LOAD: /" | cut -c1-300
       grep -h PIPE_STAT $Q-m/server.log | sed 's/.*PIPE_STAT/   STAT/' | sed -n '2,6p' | cut -c1-330; else tail -n 20 $Q-m/out | cut -c1-220; fi
     touch $Q-m/stop; wait $PA; done; rm -rf $Q-m ;;
+rwM)
+  # Flash-Next, 8 nodes: what a small piece of a prompt costs beyond its tokens (p162: about 25 ms and 0.33 ms per token): the same prompt in pieces of 128 and 512 tokens, the work of stages 0, 2 and 7 by kind  (~20 min)
+  for n in 128 512; do Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-z$n; rm -rf $Q; echo "== pieces of $n"
+    SRC=$SRC PROD_TEST=1 PROD_ASK=1 PROD_NODRAFT=1 PROD_UB=512 PROD_CUTS=6,12,18,24,30,37,43 PROD_CTX=262144 PROD_USERS=1 PROD_XENV="GGML_SDOT_X8=1 PIPE_PIECE=$n GGML_OP_PROF=48 GGML_OP_PROF_WINDOW=1 GGML_OP_PROF_SKIP=12" PROD_MODES=code PROD_DEPTHS=8192,32768 PROD_DIR=$Q timeout -s KILL 1500 bash a64fx/serve/node.sh flashnext-8 2>&1 | grep -v "first line of\|Bearer\|counted on" | cut -c1-260
+    for k in 0 2 7; do echo "== stage $k, pieces of $n"; awk -v k=$k -v u=$n '$0 ~ "^ *" k ":.*=== GGML_OP_PROF"{n++; b[n]=""} $0 ~ "^ *" k ":"{b[n]=b[n]"\n"$0; if ($0 ~ "tok=" u ",pp") h[n]++} END{for (j = 1; j <= n; j++) if (h[j]) m = j; m = m > 2 ? m - 2 : m; c=split(b[m],L,"\n"); for(i=1;i<=c && i<=50;i++) if(L[i]!="") print substr(L[i],1,150)}' $Q/server.log; done; rm -rf $Q; done ;;
 rwK|rwL)
   # the table rows of waiting prompts read from the SSD before their turn (PIPE_ROWS_AHEAD), off and on in turns; chats; rwK: Flash-Next, 8 nodes, 32 users (~40 min); rwL: Qwen4, one node, 4 users (~35 min)
   Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID; [ $PART = rwL ] && { PF=qwen4-1; M=4; } || { PF=flashnext-8-many; M=32; }

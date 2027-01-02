@@ -1277,9 +1277,9 @@ private:
     static int pipe_alone()   { static const int n = getenv("PIPE_ALONE")   ? atoi(getenv("PIPE_ALONE"))   : 0; return n; }
     static int pipe_prompts() { static const int n = getenv("PIPE_PROMPTS") ? atoi(getenv("PIPE_PROMPTS")) : 0; return n; }
     bool pipe_pushing = false;   // several prompts: pipe_prefetch() reads ahead for all of them
-    // the rows of the per-layer embedding table for prompts that wait or are being read, asked for before their turn (PIPE_ROWS_AHEAD=0: off; n: tokens ahead for each)
+    // the rows of the per-layer embedding table for prompts that wait or are being read, asked for before their turn (PIPE_ROWS_AHEAD=n: tokens ahead for each; off by default: no gain with 32 users on 8 nodes, slower on one node, p161, p162, a048, a049)
     void pipe_prefetch() {
-        static const int win = getenv("PIPE_ROWS_AHEAD") ? atoi(getenv("PIPE_ROWS_AHEAD")) : 1024; static bool none = false;
+        static const int win = getenv("PIPE_ROWS_AHEAD") ? atoi(getenv("PIPE_ROWS_AHEAD")) : 0; static bool none = false;
         static const bool single = getenv("PIPE_ROWS_AHEAD") != nullptr;   // a server of one node: only when asked for, until measured
         pipe_pushing = false; if (win <= 0 || none || (!pipe_async() && !single)) return;
         int n = 0, longest = 0;
