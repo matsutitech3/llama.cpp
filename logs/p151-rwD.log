@@ -1,0 +1,52 @@
+== node fx06.cloud.r-ccs.riken.jp part rwD commit 27d3978dd pd-router: PD_AUTO, every way's predicted cost with learned speeds, qu
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 365G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_15:47:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2027-01-02_04:32:58 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d9f0089e9-7b9aacde0-6b3649f5-21210000-2aeaa0000.bin
+    2027-01-01_21:13:26 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1579920 s ago)
+== stage: untimed load took 28 s
+   memory GB/s / arithmetic: fx06=608/164.00 fx07=608/165.45 fx08=608/165.74 fx09=605/165.74
+09:23:48 ready after 38 s, GB left 3.8 4.1 4.2 4.5
+   memory GB/s / arithmetic: fx10=610/165.88 fx11=609/166.65 fx12=607/166.65 fx13=609/165.59
+09:24:54 ready after 104 s, GB left 2.0 2.1 2.3 5.3
+   memory GB/s / arithmetic: fx14=608/166.00 fx15=608/165.10 fx16=609/165.80 fx17=610/163.83
+09:25:03 ready after 113 s, GB left 2.2 2.2 2.2 5.2
+== router, PD_AUTO=0
+== chat, slightly mixed, 8 users: 23 requests in 81 s, 0 failed
+   RESULT chat | level 1 | users 8 | prompt 332 tok/s | answers 107.1 tok/s (while requests were waiting 151.2) | 17.01 requests/min
+   first token: median 5.5 s, 95% 33.4; prompts under 1k new tokens 2.3 / 5.5 (12), longer 19.2 / 36.8; each answer: median 37.5 tok/s, slowest 5% 27.6; pauses between tokens: 99% 0.07 s, longest 1.6
+   per user (wanted: 30 - 50 tok/s): 83% of the answers at 30 tok/s or more, 17% at 50 or more, slowest 26.8; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 4595 tokens of prompt, first token after 1.3 s, 49 tokens of answer at 37.5 tok/s
+== chat, slightly mixed, 32 users: 108 requests in 252 s, 0 failed
+   RESULT chat | level 1 | users 32 | prompt 468 tok/s | answers 161.3 tok/s (while requests were waiting 162.5) | 25.72 requests/min
+   first token: median 4.4 s, 95% 128.7; prompts under 1k new tokens 1.8 / 6.3 (64), longer 92.6 / 214.2; each answer: median 21.8 tok/s, slowest 5% 13.4; pauses between tokens: 99% 0.23 s, longest 5.3
+   per user (wanted: 30 - 50 tok/s): 18% of the answers at 30 tok/s or more, 1% at 50 or more, slowest 5.7; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 5448 tokens of prompt, first token after 1.3 s, 349 tokens of answer at 20.8 tok/s
+== long, mixed, 8 users: 18 requests in 241 s, 2 failed
+   RESULT long | level 2 | users 8 | prompt 1000 tok/s | answers 25.7 tok/s (while requests were waiting 24.8) | 4.48 requests/min
+   first token: median 23.5 s, 95% 229.3; prompts under 1k new tokens 1.3 / 2.3 (8), longer 61.3 / 229.3; each answer: median 62.3 tok/s, slowest 5% 57.7; pauses between tokens: 99% 0.03 s, longest 0.1
+   per user (wanted: 30 - 50 tok/s): 100% of the answers at 30 tok/s or more, 100% at 50 or more, slowest 57.7; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   failed: 9239 tokens, turn 0: RuntimeError('no answer',) b''
+   failed: 9239 tokens, turn 0: RuntimeError('no answer',) b''
+   longest: 41227 tokens of prompt, first token after 1.2 s, 90 tokens of answer at 60.8 tok/s
+   learned: {"P": {"read": 1243, "ms1": 17.0, "ms_more": 4.0, "move0": 0.4, "move_k": 0.02, "answer": 400, "waiting_tokens": 0}, "D": [{"read": 268, "ms1": 16.2, "ms_more": 4.55, "move0": 1.2, "move_k": 0.0598, "answer": 322, "waiting_tokens": 0}, {"read": 299, "ms1": 16.7, "ms_more": 6.68, "move0": 1.74, "move_k": 0.0868, "answer": 321, "waiting_tokens": 0}]} {'here': 0, 'moved': 0, 'home_left': 0}
+== router, PD_AUTO=1
+== chat, slightly mixed, 8 users: 23 requests in 66 s, 0 failed
+   RESULT chat | level 1 | users 8 | prompt 409 tok/s | answers 132.2 tok/s (while requests were waiting 196.8) | 20.99 requests/min
+   first token: median 6.5 s, 95% 14.5; prompts under 1k new tokens 3.9 / 15.2 (12), longer 6.9 / 8.4; each answer: median 36.9 tok/s, slowest 5% 25.7; pauses between tokens: 99% 0.06 s, longest 1.0
+   per user (wanted: 30 - 50 tok/s): 91% of the answers at 30 tok/s or more, 4% at 50 or more, slowest 21.9; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 4594 tokens of prompt, first token after 3.9 s, 49 tokens of answer at 31.2 tok/s
+== chat, slightly mixed, 32 users: 108 requests in 234 s, 0 failed
+   RESULT chat | level 1 | users 32 | prompt 507 tok/s | answers 173.8 tok/s (while requests were waiting 207.0) | 27.72 requests/min
+   first token: median 15.6 s, 95% 41.9; prompts under 1k new tokens 4.2 / 44.8 (64), longer 27.5 / 40.9; each answer: median 9.6 tok/s, slowest 5% 7.4; pauses between tokens: 99% 0.75 s, longest 4.5
+   per user (wanted: 30 - 50 tok/s): 6% of the answers at 30 tok/s or more, 1% at 50 or more, slowest 6.8; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 5448 tokens of prompt, first token after 1.4 s, 349 tokens of answer at 10.7 tok/s
+== long, mixed, 8 users: 20 requests in 70 s, 0 failed
+   RESULT long | level 2 | users 8 | prompt 3736 tok/s | answers 97.7 tok/s (while requests were waiting 106.1) | 17.21 requests/min
+   first token: median 7.5 s, 95% 13.5; prompts under 1k new tokens 4.9 / 9.9 (8), longer 9.2 / 13.5; each answer: median 31.2 tok/s, slowest 5% 22.7; pauses between tokens: 99% 0.19 s, longest 2.7
+   per user (wanted: 30 - 50 tok/s): 50% of the answers at 30 tok/s or more, 5% at 50 or more, slowest 22.4; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 41227 tokens of prompt, first token after 1.6 s, 90 tokens of answer at 34.2 tok/s
+   learned: {"P": {"read": 11719, "ms1": 17.0, "ms_more": 4.0, "move0": 0.4, "move_k": 0.02, "answer": 400, "waiting_tokens": 0}, "D": [{"read": 265, "ms1": 20.5, "ms_more": 7.66, "move0": 1.24, "move_k": 0.0621, "answer": 420, "waiting_tokens": 0}, {"read": 314, "ms1": 19.6, "ms_more": 5.66, "move0": 1.15, "move_k": 0.0575, "answer": 327, "waiting_tokens": 0}]} {'here': 42, 'moved': 109, 'home_left': 19}
+== done
