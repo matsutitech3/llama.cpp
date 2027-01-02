@@ -1,0 +1,522 @@
+== node fx06.cloud.r-ccs.riken.jp part rwP commit 8dcdb3e3a server: a pipeline step of more than 2 s is logged; rwP: tables withou
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 365G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_15:47:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2027-01-02_04:32:58 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d9f0089e9-7b9aacde0-6b3649f5-21210000-2aeaa0000.bin
+    2027-01-01_21:13:26 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1624707 s ago)
+== stage: untimed load took 28 s
+== X=1
+   RESULT short | level 0 | users 1 | prompt 23 tok/s | answers 40.0 tok/s (while requests were waiting 40.1) | 4.91 requests/min
+   STAT 10.0 s, writing 1, reading 0 | answers alone: 36.4 batches/s of 1.0, 3.3 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 0.9/s of 74, 45.2 ms | in flight 1.0, waited 80 %
+   STAT 10.0 s, writing 1, reading 0 | answers alone: 43.7 batches/s of 1.0, 3.3 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 0.0/s of 0, 0.0 ms | in flight 1.0, waited 84 %
+   STAT 10.0 s, writing 1, reading 0 | answers alone: 39.1 batches/s of 1.0, 3.3 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 0.5/s of 62, 60.0 ms | in flight 1.0, waited 81 %
+== 1 users, stage 0 (a table without prompts, 64 graphs)
+   80 of 92 tables
+0: === GGML_OP_PROF (thread 0): compute 133.6 ms, barrier-wait 32.6 ms ===
+0: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+0: CUSTOM[f32,pp]                                                                      96.9       4.1     704     143.6   0.00    4113
+0: GET_ROWS[f8_e4m3 ne=160x16x1x1,pp]                                                   9.9      20.7      64     478.5   0.00       0
+0: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=25088 k=f16,pp]                             5.2       0.1      64      82.0   7.52     627
+0: MUL_MAT[bf16 K=2560 M=12288 T=1,tg]                                                  3.5       0.2      64      57.0   1.10    1104
+0: MUL_MAT[bf16 K=2560 M=10240 T=1,tg]                                                  3.0       0.4      64      53.1   0.99     988
+0: MUL_MAT[bf16 K=6144 M=2560 T=1,tg]                                                   2.1       0.1      64      34.9   0.90     902
+0: MUL_MAT[bf16 K=2560 M=512 T=1,tg]                                                    0.6       1.2     192       9.2   0.29     286
+0: CUSTOM[f32,tg]                                                                       1.5       0.2      64      26.0   0.00     511
+0: ROPE[f32,pp]                                                                         1.4       0.2     192       8.3   0.00       2
+0: MUL_MAT[bf16 K=2560 M=2560 T=1,tg]                                                   1.5       0.1      64      23.9   0.55     548
+0: LIGHTNING_INDEXER[f32,tg]                                                            0.1       1.4      64      23.3   0.00    5769
+0: RMS_NORM[f32 ne=2560x4x1x1,pp]                                                       0.9       0.2     192       5.4   0.00      15
+0: TOP_K[f32,tg]                                                                        1.0       0.0      64      16.2   0.00       0
+0: SUM_ROWS[f32,pp]                                                                     0.0       0.8      64      13.3   0.00       3
+0: MUL_MAT[bf16 K=2560 M=128 T=1,tg]                                                    0.4       0.4      64      12.2   0.05      54
+0: TOP_K_MASK[f16,tg]                                                                   0.2       0.5      64      10.7   0.00      10
+0: SET_ROWS[f32,pp]                                                                     0.4       0.2     256       2.4   0.00  165192
+0: ROPE[f32,tg]                                                                         0.5       0.0      64       8.5   0.00       0
+0: CONV_2D_DW[f32,tg]                                                                   0.4       0.1      64       7.7   0.00      80
+0: SCALE[f32,pp]                                                                        0.4       0.1     128       3.6   0.00       3
+0: CONCAT[f32 ne=10x10240x1x1,pp]                                                       0.3       0.2      64       7.1   0.00     116
+0: MUL[f32 ne=2560x4x1x1,pp]                                                            0.3       0.1     128       3.3   0.00      31
+0: CPY[bf16,tg]                                                                         0.3       0.1      64       6.3   0.00      65
+0: GET_ROWS[q8_0 ne=2560x1x1x1,tg]                                                      0.3       0.0      64       5.6   0.00       0
+0: MUL[f32 ne=256x24x1x1,pp]                                                            0.3       0.1      64       5.1   0.00      14
+0: ADD[f32 ne=2560x4x1x1,pp]                                                            0.2       0.1     128       2.5   0.00      48
+0: ADD[f32 ne=128x1x1x1,tg]                                                             0.2       0.1     192       1.5   0.00       1
+0: REPEAT[f32,pp]                                                                       0.2       0.1     128       2.0   0.00      26
+0: FILL[f32,tg]                                                                         0.1       0.1     128       1.6   0.00       0
+0: UNARY.SIGMOID[ne=1x4x1x1,pp]                                                         0.1       0.1      64       3.2   0.00       0
+0: CPY[f32,tg]                                                                          0.1       0.1      64       3.1   0.00     367
+0: FILL[f16,tg]                                                                         0.1       0.0      64       2.9   0.00      34
+0: CONT[f32,tg]                                                                         0.1       0.1     128       1.3   0.00      31
+0: DSV4_HC_POST_X[f32 ne=2560x4x1x1,pp]                                                 0.1       0.0      64       2.6   0.00      36
+0: UNARY.SILU[ne=10240x1x1x1,tg]                                                        0.1       0.1      64       2.6   0.00      32
+0: UNARY.SGN[ne=1x4x1x1,pp]                                                             0.1       0.0      64       2.5   0.00       0
+0: UNARY.SIGMOID[ne=256x24x1x1,pp]                                                      0.1       0.0      64       2.1   0.00      34
+== 1 users, stage 2 (a table without prompts, 64 graphs)
+   79 of 93 tables
+2: === GGML_OP_PROF (thread 0): compute 116.2 ms, barrier-wait 10.1 ms ===
+2: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+2: CUSTOM[f32,pp]                                                                      98.1       4.6     704     145.8   0.00    4049
+2: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=25088 k=f16,pp]                             5.1       0.1      64      80.5   7.66     638
+2: MUL_MAT[bf16 K=2560 M=12288 T=1,tg]                                                  3.3       0.2      64      54.5   1.15    1154
+2: MUL_MAT[bf16 K=6144 M=2560 T=1,tg]                                                   2.0       0.2      64      33.8   0.93     932
+2: CUSTOM[f32,tg]                                                                       1.5       0.2      64      27.2   0.00     489
+2: MUL_MAT[bf16 K=2560 M=512 T=1,tg]                                                    0.6       1.1     192       8.9   0.29     294
+2: ROPE[f32,pp]                                                                         1.3       0.4     192       8.7   0.00       2
+2: LIGHTNING_INDEXER[f32,tg]                                                            0.1       1.4      64      23.5   0.00    5719
+2: TOP_K[f32,tg]                                                                        1.0       0.0      64      16.4   0.00       0
+2: MUL_MAT[bf16 K=2560 M=128 T=1,tg]                                                    0.6       0.4      64      15.4   0.04      43
+2: TOP_K_MASK[f16,tg]                                                                   0.3       0.4      64      10.3   0.00      10
+2: SET_ROWS[f32,pp]                                                                     0.4       0.2     256       2.5   0.00  159073
+2: ROPE[f32,tg]                                                                         0.5       0.0      64       8.3   0.00       0
+2: MUL[f32 ne=256x24x1x1,pp]                                                            0.3       0.1      64       5.5   0.00      13
+2: ADD[f32 ne=128x1x1x1,tg]                                                             0.2       0.1     192       1.6   0.00       1
+2: FILL[f32,tg]                                                                         0.2       0.1     128       1.8   0.00       0
+2: FILL[f16,tg]                                                                         0.2       0.1      64       3.5   0.00      29
+2: RMS_NORM[f32 ne=128x1x1x1,tg]                                                        0.0       0.1      64       2.8   0.00       0
+2: DSV4_HC_POST_X[f32 ne=2560x4x1x1,pp]                                                 0.1       0.1      64       2.6   0.00      35
+2: UNARY.SIGMOID[ne=256x24x1x1,pp]                                                      0.1       0.0      64       2.5   0.00      29
+2: SCALE[f32,tg]                                                                        0.1       0.1      64       2.4   0.00       0
+2: GET_ROWS[f16 ne=128x4x1x1,pp]                                                        0.1       0.1      64       2.3   0.00       0
+2: CONCAT[f32 ne=256x1x1x1,tg]                                                          0.1       0.0      64       1.9   0.00       1
+2: RMS_NORM[f32 ne=128x4x1x1,pp]                                                        0.0       0.1      64       1.4   0.00       3
+2: CONT[f32,tg]                                                                         0.1       0.0      64       1.4   0.00       1
+2: RMS_NORM[f32 ne=256x2x1x1,pp]                                                        0.0       0.1      64       1.3   0.00       3
+2: RMS_NORM[f32 ne=256x24x1x1,pp]                                                       0.0       0.0      64       1.2   0.00      62
+2: --- roofline (all calls in this dump; ideal = max(bytes/917 GB/s, ops/24.55 TOPS)) ---
+2: category                        ms     calls        GB  ideal_ms    eff%
+2: MUL_MAT dense                  8.3       384      6.59      7.18    86.0
+2: MUL_MAT_ID moe                 0.0         0      0.00      0.00     0.0
+2: FLASH_ATTN                     5.2        64      3.29      3.59    69.6
+2: GATED_DELTA_NET                0.0         0      0.00      0.00     0.0
+2: GET_ROWS                       0.1        64      0.00      0.00     0.0
+2: elementwise/norm/other       112.7      2496    528.19    576.00   511.1
+2: TOTAL                        126.3                        586.76   464.4
+2: 
+== 1 users, stage 7 (a table without prompts, 64 graphs)
+   81 of 92 tables
+7: === GGML_OP_PROF (thread 0): compute 164.2 ms, barrier-wait 14.4 ms ===
+7: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+7: CUSTOM[f32,pp]                                                                      73.6       3.1     512     149.7   0.00    4389
+7: MUL_MAT[bf16 K=2560 M=248320 T=1,tg]                                                52.2       0.0      64     815.4   1.56    1559
+7: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=25088 k=f16,pp]                            10.1       0.1     128      80.2   7.69     641
+7: MUL_MAT[bf16 K=2560 M=12288 T=1,tg]                                                  7.4       0.3     128      59.9   1.05    1050
+7: MUL_MAT[bf16 K=6144 M=2560 T=1,tg]                                                   3.9       0.4     128      33.2   0.95     948
+7: CUSTOM[f32,tg]                                                                       3.5       0.4     128      30.1   0.00     442
+7: MUL_MAT[bf16 K=2560 M=512 T=1,tg]                                                    1.1       2.4     384       9.2   0.29     285
+7: LIGHTNING_INDEXER[f32,tg]                                                            0.2       2.7     128      22.3   0.00    6022
+7: ROPE[f32,pp]                                                                         1.7       0.4     384       5.6   0.00       3
+7: TOP_K[f32,tg]                                                                        2.0       0.1     128      16.0   0.00       0
+7: MUL_MAT[bf16 K=2560 M=128 T=1,tg]                                                    0.8       0.7     128      12.2   0.05      54
+7: MUL_MAT[bf16 K=10240 M=320 T=1,tg]                                                   0.4       1.0      64      21.3   0.31     308
+7: TOP_K_MASK[f16,tg]                                                                   0.8       0.5     128       9.9   0.00      10
+7: SCALE[f32,tg]                                                                        1.0       0.2     256       4.6   0.00       1
+7: SET_ROWS[f32,pp]                                                                     0.8       0.4     512       2.2   0.00  180841
+7: ROPE[f32,tg]                                                                         0.7       0.1     128       5.8   0.00       0
+7: MUL[f32 ne=256x24x1x1,pp]                                                            0.5       0.1     128       5.1   0.00      14
+7: ADD[f32 ne=128x1x1x1,tg]                                                             0.4       0.2     384       1.4   0.00       1
+7: FILL[f16,tg]                                                                         0.4       0.1     128       3.6   0.00      28
+7: FILL[f32,tg]                                                                         0.3       0.1     256       1.6   0.00       0
+7: MUL[f32 ne=10240x1x1x1,tg]                                                           0.4       0.0      64       6.2   0.00      20
+7: ADD[f32 ne=2560x1x1x1,tg]                                                            0.3       0.1     192       1.9   0.00      16
+7: DSV4_HC_POST_X[f32 ne=2560x4x1x1,pp]                                                 0.2       0.1     128       2.5   0.00      38
+7: CONT[f32,tg]                                                                         0.2       0.1     192       1.6   0.00       5
+7: UNARY.SIGMOID[ne=256x24x1x1,pp]                                                      0.2       0.1     128       2.2   0.00      32
+7: GET_ROWS[f16 ne=128x4x1x1,pp]                                                        0.1       0.2     128       2.2   0.00       0
+7: RMS_NORM[f32 ne=128x1x1x1,tg]                                                        0.1       0.2     128       2.2   0.00       0
+7: RMS_NORM[f32 ne=2560x4x1x1,pp]                                                       0.2       0.0      64       4.1   0.00      20
+7: GET_ROWS[f32 ne=10240x1x1x1,tg]                                                      0.2       0.0      64       3.8   0.00      11
+7: CONCAT[f32 ne=256x1x1x1,tg]                                                          0.2       0.0     128       1.7   0.00       1
+7: GET_ROWS[f32 ne=2560x1x1x1,tg]                                                       0.2       0.1      64       3.3   0.00       3
+7: UNARY.SIGMOID[ne=10240x1x1x1,tg]                                                     0.1       0.1      64       2.3   0.00      35
+7: RMS_NORM[f32 ne=256x2x1x1,pp]                                                        0.1       0.1     128       1.1   0.00       4
+7: RMS_NORM[f32 ne=256x24x1x1,pp]                                                       0.1       0.1     128       1.0   0.00      69
+7: RMS_NORM[f32 ne=128x4x1x1,pp]                                                        0.1       0.1     128       1.0   0.00       4
+7: GET_ROWS[f32 ne=4x1x1x1,tg]                                                          0.1       0.1      64       1.6   0.00       0
+7: --- roofline (all calls in this dump; ideal = max(bytes/917 GB/s, ops/24.55 TOPS)) ---
+   RESULT short | level 0 | users 8 | prompt 83 tok/s | answers 133.7 tok/s (while requests were waiting 210.6) | 16.66 requests/min
+   STAT 10.0 s, writing 8, reading 0 | answers alone: 185.8 batches/s of 1.0, 3.5 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 2.8/s of 80, 49.3 ms | in flight 8.0, waited 11 %
+   STAT 10.0 s, writing 3, reading 5 | answers alone: 212.4 batches/s of 1.0, 3.4 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 2.2/s of 56, 39.4 ms | in flight 8.0, waited 7 %
+   STAT 10.0 s, writing 8, reading 0 | answers alone: 177.5 batches/s of 1.0, 3.5 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 2.2/s of 73, 49.9 ms | in flight 8.0, waited 18 %
+== 8 users, stage 0 (a table without prompts, 64 graphs)
+   170 of 183 tables
+0: === GGML_OP_PROF (thread 0): compute 130.8 ms, barrier-wait 25.2 ms ===
+0: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+0: CUSTOM[f32,pp]                                                                      97.2       4.2     704     144.0   0.00    4100
+0: GET_ROWS[f8_e4m3 ne=160x16x1x1,pp]                                                   2.8      13.2      64     250.1   0.00       0
+0: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=107776 k=f16,pp]                            6.5       0.1      64     102.8  25.77    2147
+0: MUL_MAT[bf16 K=2560 M=12288 T=1,tg]                                                  3.4       0.1      64      55.2   1.14    1140
+0: MUL_MAT[bf16 K=2560 M=10240 T=1,tg]                                                  3.0       0.4      64      53.2   0.99     985
+0: TOP_K[f32,tg]                                                                        2.9       0.0      64      45.9   0.00       0
+0: MUL_MAT[bf16 K=6144 M=2560 T=1,tg]                                                   2.2       0.2      64      37.1   0.85     848
+0: MUL_MAT[bf16 K=2560 M=512 T=1,tg]                                                    0.6       1.2     192       9.2   0.28     284
+0: CUSTOM[f32,tg]                                                                       1.5       0.2      64      25.9   0.00     512
+0: ROPE[f32,pp]                                                                         1.4       0.2     192       8.6   0.00       2
+0: LIGHTNING_INDEXER[f32,tg]                                                            0.1       1.5      64      24.9   0.00    5396
+0: MUL_MAT[bf16 K=2560 M=2560 T=1,tg]                                                   1.4       0.1      64      23.2   0.57     566
+0: RMS_NORM[f32 ne=2560x4x1x1,pp]                                                       0.9       0.2     192       5.7   0.00      14
+0: TOP_K_MASK[f16,tg]                                                                   0.4       0.5      64      13.8   0.00      32
+0: SUM_ROWS[f32,pp]                                                                     0.0       0.8      64      12.8   0.00       3
+0: MUL_MAT[bf16 K=2560 M=128 T=1,tg]                                                    0.4       0.4      64      12.4   0.05      53
+0: SET_ROWS[f32,pp]                                                                     0.5       0.2     256       2.6   0.00  156418
+0: FILL[f16,tg]                                                                         0.6       0.0      64       9.5   0.00      45
+0: ROPE[f32,tg]                                                                         0.5       0.0      64       8.1   0.00       0
+0: CONV_2D_DW[f32,tg]                                                                   0.4       0.1      64       7.9   0.00      78
+0: CONCAT[f32 ne=10x10240x1x1,pp]                                                       0.3       0.2      64       7.2   0.00     113
+0: SCALE[f32,pp]                                                                        0.4       0.1     128       3.5   0.00       3
+0: MUL[f32 ne=2560x4x1x1,pp]                                                            0.3       0.1     128       3.2   0.00      32
+0: GET_ROWS[q8_0 ne=2560x1x1x1,tg]                                                      0.4       0.0      64       6.2   0.00       0
+0: CPY[bf16,tg]                                                                         0.3       0.1      64       6.2   0.00      66
+0: ADD[f32 ne=2560x4x1x1,pp]                                                            0.3       0.1     128       2.7   0.00      46
+0: MUL[f32 ne=256x24x1x1,pp]                                                            0.3       0.1      64       5.2   0.00      14
+0: REPEAT[f32,pp]                                                                       0.2       0.1     128       2.2   0.00      23
+0: ADD[f32 ne=128x1x1x1,tg]                                                             0.2       0.1     192       1.4   0.00       1
+0: FILL[f32,tg]                                                                         0.1       0.1     128       1.7   0.00       0
+0: CPY[f32,tg]                                                                          0.1       0.1      64       3.2   0.00     355
+0: CONT[f32,tg]                                                                         0.1       0.1     128       1.4   0.00      30
+0: DSV4_HC_POST_X[f32 ne=2560x4x1x1,pp]                                                 0.1       0.0      64       2.8   0.00      33
+0: UNARY.SGN[ne=1x4x1x1,pp]                                                             0.2       0.0      64       2.6   0.00       0
+0: UNARY.SILU[ne=10240x1x1x1,tg]                                                        0.1       0.1      64       2.5   0.00      33
+0: UNARY.SIGMOID[ne=1x4x1x1,pp]                                                         0.1       0.0      64       2.4   0.00       0
+0: UNARY.SIGMOID[ne=256x24x1x1,pp]                                                      0.1       0.0      64       2.4   0.00      31
+== 8 users, stage 2 (a table without prompts, 64 graphs)
+   170 of 183 tables
+2: === GGML_OP_PROF (thread 0): compute 120.3 ms, barrier-wait 9.3 ms ===
+2: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+2: CUSTOM[f32,pp]                                                                      98.3       3.8     704     145.0   0.00    4073
+2: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=107776 k=f16,pp]                            6.2       0.1      64      98.1  27.00    2250
+2: MUL_MAT[bf16 K=2560 M=12288 T=1,tg]                                                  3.3       0.2      64      54.2   1.16    1162
+2: TOP_K[f32,tg]                                                                        2.9       0.1      64      45.7   0.00       0
+2: MUL_MAT[bf16 K=6144 M=2560 T=1,tg]                                                   2.0       0.3      64      36.4   0.86     864
+2: MUL_MAT[bf16 K=2560 M=512 T=1,tg]                                                    0.6       1.2     192       8.9   0.29     295
+2: ROPE[f32,pp]                                                                         1.4       0.2     192       8.7   0.00       2
+2: CUSTOM[f32,tg]                                                                       1.5       0.2      64      26.1   0.00     509
+2: LIGHTNING_INDEXER[f32,tg]                                                            0.1       1.5      64      24.8   0.00    5413
+2: MUL_MAT[bf16 K=2560 M=128 T=1,tg]                                                    0.6       0.4      64      14.9   0.04      44
+2: TOP_K_MASK[f16,tg]                                                                   0.6       0.3      64      14.2   0.00      31
+2: SET_ROWS[f32,pp]                                                                     0.5       0.2     256       2.7   0.00  147890
+2: FILL[f16,tg]                                                                         0.6       0.1      64       9.6   0.00      45
+2: ROPE[f32,tg]                                                                         0.5       0.0      64       8.0   0.00       0
+2: MUL[f32 ne=256x24x1x1,pp]                                                            0.3       0.1      64       5.8   0.00      13
+2: ADD[f32 ne=128x1x1x1,tg]                                                             0.2       0.1     192       1.5   0.00       1
+2: FILL[f32,tg]                                                                         0.2       0.1     128       1.7   0.00       0
+2: RMS_NORM[f32 ne=128x1x1x1,tg]                                                        0.0       0.1      64       2.8   0.00       0
+2: DSV4_HC_POST_X[f32 ne=2560x4x1x1,pp]                                                 0.1       0.1      64       2.8   0.00      33
+2: UNARY.SIGMOID[ne=256x24x1x1,pp]                                                      0.1       0.1      64       2.7   0.00      27
+2: SCALE[f32,tg]                                                                        0.1       0.1      64       2.6   0.00       0
+2: GET_ROWS[f16 ne=128x4x1x1,pp]                                                        0.1       0.1      64       2.5   0.00       0
+2: CONCAT[f32 ne=256x1x1x1,tg]                                                          0.1       0.0      64       2.0   0.00       1
+2: RMS_NORM[f32 ne=128x4x1x1,pp]                                                        0.0       0.1      64       1.4   0.00       3
+2: CONT[f32,tg]                                                                         0.1       0.0      64       1.3   0.00       1
+2: RMS_NORM[f32 ne=256x2x1x1,pp]                                                        0.0       0.1      64       1.3   0.00       3
+2: RMS_NORM[f32 ne=256x24x1x1,pp]                                                       0.0       0.0      64       1.2   0.00      63
+2: --- roofline (all calls in this dump; ideal = max(bytes/917 GB/s, ops/24.55 TOPS)) ---
+2: category                        ms     calls        GB  ideal_ms    eff%
+2: MUL_MAT dense                  8.5       384      6.59      7.18    84.9
+2: MUL_MAT_ID moe                 0.0         0      0.00      0.00     0.0
+2: FLASH_ATTN                     6.3        64     14.13     15.41   245.4
+2: GATED_DELTA_NET                0.0         0      0.00      0.00     0.0
+2: GET_ROWS                       0.2        64      0.00      0.00     0.0
+2: elementwise/norm/other       114.7      2496    528.23    576.04   502.3
+2: TOTAL                        129.6                        598.63   462.0
+2: 
+== 8 users, stage 7 (a table without prompts, 64 graphs)
+   170 of 183 tables
+7: === GGML_OP_PROF (thread 0): compute 171.1 ms, barrier-wait 15.4 ms ===
+7: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+7: CUSTOM[f32,pp]                                                                      73.4       3.0     512     149.2   0.00    4404
+7: MUL_MAT[bf16 K=2560 M=248320 T=1,tg]                                                51.7       0.0      64     808.2   1.57    1573
+7: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=1 Nkv=107776 k=f16,pp]                           12.6       0.2     128      99.6  26.59    2216
+7: MUL_MAT[bf16 K=2560 M=12288 T=1,tg]                                                  7.4       0.3     128      60.2   1.05    1046
+7: TOP_K[f32,tg]                                                                        5.7       0.1     128      44.8   0.00       0
+7: MUL_MAT[bf16 K=6144 M=2560 T=1,tg]                                                   3.9       0.6     128      34.8   0.90     903
+7: MUL_MAT[bf16 K=2560 M=512 T=1,tg]                                                    1.2       2.8     384      10.3   0.25     253
+7: CUSTOM[f32,tg]                                                                       3.4       0.4     128      29.3   0.00     453
+7: LIGHTNING_INDEXER[f32,tg]                                                            0.2       2.9     128      23.9   0.00    5615
+7: ROPE[f32,pp]                                                                         1.8       0.4     384       5.8   0.00       3
+7: TOP_K_MASK[f16,tg]                                                                   1.1       0.7     128      13.8   0.00      32
+7: FILL[f16,tg]                                                                         1.5       0.1     128      12.7   0.00      34
+7: MUL_MAT[bf16 K=2560 M=128 T=1,tg]                                                    0.8       0.7     128      11.6   0.06      56
+7: MUL_MAT[bf16 K=10240 M=320 T=1,tg]                                                   0.4       1.0      64      21.3   0.31     308
+7: SET_ROWS[f32,pp]                                                                     0.8       0.4     512       2.4   0.00  171228
+7: SCALE[f32,tg]                                                                        1.0       0.2     256       4.5   0.00       1
+7: ROPE[f32,tg]                                                                         0.6       0.1     128       5.8   0.00       0
+7: MUL[f32 ne=256x24x1x1,pp]                                                            0.6       0.1     128       5.2   0.00      14
+7: ADD[f32 ne=128x1x1x1,tg]                                                             0.4       0.2     384       1.5   0.00       1
+7: FILL[f32,tg]                                                                         0.3       0.1     256       1.6   0.00       0
+7: ADD[f32 ne=2560x1x1x1,tg]                                                            0.3       0.1     192       1.9   0.00      16
+7: MUL[f32 ne=10240x1x1x1,tg]                                                           0.3       0.0      64       5.5   0.00      22
+7: UNARY.SIGMOID[ne=256x24x1x1,pp]                                                      0.2       0.1     128       2.4   0.00      30
+7: RMS_NORM[f32 ne=128x1x1x1,tg]                                                        0.1       0.2     128       2.3   0.00       0
+7: CONT[f32,tg]                                                                         0.2       0.0     192       1.5   0.00       5
+7: DSV4_HC_POST_X[f32 ne=2560x4x1x1,pp]                                                 0.2       0.1     128       2.3   0.00      41
+7: GET_ROWS[f16 ne=128x4x1x1,pp]                                                        0.1       0.1     128       2.0   0.00       1
+7: RMS_NORM[f32 ne=2560x4x1x1,pp]                                                       0.2       0.0      64       3.6   0.00      23
+7: GET_ROWS[f32 ne=10240x1x1x1,tg]                                                      0.2       0.0      64       3.5   0.00      12
+7: CONCAT[f32 ne=256x1x1x1,tg]                                                          0.2       0.0     128       1.7   0.00       1
+7: GET_ROWS[f32 ne=2560x1x1x1,tg]                                                       0.2       0.1      64       3.4   0.00       3
+7: UNARY.SIGMOID[ne=10240x1x1x1,tg]                                                     0.1       0.1      64       3.0   0.00      27
+7: RMS_NORM[f32 ne=256x2x1x1,pp]                                                        0.0       0.1     128       1.1   0.00       4
+7: RMS_NORM[f32 ne=128x4x1x1,pp]                                                        0.1       0.1     128       1.0   0.00       4
+7: RMS_NORM[f32 ne=256x24x1x1,pp]                                                       0.0       0.1     128       1.0   0.00      71
+7: GET_ROWS[f32 ne=4x1x1x1,tg]                                                          0.1       0.0      64       1.6   0.00       0
+7: --- roofline (all calls in this dump; ideal = max(bytes/917 GB/s, ops/24.55 TOPS)) ---
+   RESULT short | level 0 | users 32 | prompt 191 tok/s | answers 270.3 tok/s (while requests were waiting 288.4) | 34.23 requests/min
+   STAT 10.3 s, writing 25, reading 7 | answers alone: 8.3 batches/s of 2.3, 10.3 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 9.5/s of 76, 49.5 ms | in flight 7.9, waited 41 %
+   STAT 10.0 s, writing 32, reading 0 | answers alone: 76.1 batches/s of 4.0, 6.9 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 2.0/s of 82, 51.7 ms | in flight 8.0, waited 22 %
+   STAT 10.0 s, writing 32, reading 0 | answers alone: 117.2 batches/s of 4.0, 6.3 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 0.0/s of 0, 0.0 ms | in flight 8.0, waited 5 %
+== 32 users, stage 0 (a table without prompts, 64 graphs)
+   204 of 243 tables
+0: === GGML_OP_PROF (thread 0): compute 319.4 ms, barrier-wait 53.0 ms ===
+0: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+0: CUSTOM[f32,pp]                                                                     234.9       8.7     768     317.2   0.00    1723
+0: GET_ROWS[f8_e4m3 ne=160x64x1x1,pp]                                                   3.7      22.4      64     408.5   0.00       0
+0: CPY[f32,pp]                                                                          9.7      10.1     240      82.7   0.00     288
+0: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=4 Nkv=255744 k=f16,pp]                           19.6       0.1      64     308.6  81.47    1697
+0: GET_ROWS[f32 ne=786432x4x1x1,pp]                                                     8.3       0.1      40     210.4   0.00      60
+0: GET_ROWS[f32 ne=786432x32x1x1,pp]                                                    3.7       3.3       5    1391.8   0.00      72
+0: MUL_MAT[bf16 K=2560 M=12288 T=4,pp]                                                  4.3       0.4      64      74.0   3.40     850
+0: MUL_MAT[bf16 K=2560 M=10240 T=4,pp]                                                  4.0       0.5      64      69.5   3.02     754
+0: MUL_MAT[bf16 K=6144 M=2560 T=4,pp]                                                   3.1       0.3      64      53.4   2.36     589
+0: GET_ROWS[f32 ne=786432x20x1x1,pp]                                                    3.2       0.1       5     654.2   0.00      96
+0: GET_ROWS[f32 ne=786432x16x1x1,pp]                                                    2.8       0.1       5     578.8   0.00      87
+0: ROPE[f32,pp]                                                                         1.4       0.9     192      12.2   0.00       6
+0: MUL_MAT[bf16 K=2560 M=512 T=4,pp]                                                    1.8       0.4     192      11.4   0.92     230
+0: MUL_MAT[bf16 K=2560 M=2560 T=4,pp]                                                   1.8       0.2      64      31.5   1.67     417
+0: CONV_2D_DW[f32,tg]                                                                   1.7       0.1      64      29.0   0.00      68
+0: LIGHTNING_INDEXER[f32,pp]                                                            0.9       0.9      64      28.3   0.00    4747
+0: GET_ROWS[f32 ne=786432x8x1x1,pp]                                                     1.8       0.0       5     359.6   0.00      70
+0: FILL[f16,tg]                                                                         1.6       0.0      64      25.8   0.00      40
+0: TOP_K_MASK[f16,pp]                                                                   1.0       0.6      64      24.4   0.00     106
+0: SET_ROWS[f32,pp]                                                                     0.9       0.2     256       4.3   0.00   93370
+0: RMS_NORM[f32 ne=2560x4x4x1,pp]                                                       0.8       0.3     192       5.6   0.00      58
+0: CONCAT[f32 ne=10x10240x4x1,pp]                                                       0.6       0.4      64      15.4   0.00     213
+0: MUL_MAT[bf16 K=2560 M=128 T=4,pp]                                                    0.8       0.1      64      14.7   0.18      45
+0: TOP_K[f32,pp]                                                                        0.9       0.1      64      14.2   0.00       2
+0: SUM_ROWS[f32,pp]                                                                     0.0       0.8      64      13.0   0.00      13
+0: ROPE[f32,tg]                                                                         0.6       0.1      64      10.0   0.00       1
+0: SCALE[f32,pp]                                                                        0.4       0.1     192       2.7   0.00      11
+0: MUL[f32 ne=2560x4x4x1,pp]                                                            0.3       0.1     128       3.2   0.00     128
+0: ADD[f32 ne=128x5x1x1,pp]                                                             0.3       0.1     192       2.1   0.00       6
+0: GET_ROWS[f32 ne=30720x4x1x1,pp]                                                      0.4       0.0      40       9.9   0.00      50
+0: CPY[bf16,tg]                                                                         0.3       0.1      64       6.0   0.00      68
+0: ADD[f32 ne=2560x4x4x1,pp]                                                            0.3       0.1     128       2.9   0.00     171
+0: GET_ROWS[q8_0 ne=2560x4x1x1,pp]                                                      0.3       0.0      64       5.7   0.00       2
+0: REPEAT[f32,pp]                                                                       0.2       0.1     128       2.7   0.00      75
+0: DSV4_HC_POST_X[f32 ne=2560x4x4x1,pp]                                                 0.2       0.1      64       4.2   0.00      87
+0: FILL[f32,pp]                                                                         0.2       0.1     128       2.0   0.00       1
+0: UNARY.SIGMOID[ne=256x24x4x1,pp]                                                      0.2       0.1      64       3.7   0.00      79
+== 32 users, stage 2 (a table without prompts, 64 graphs)
+   205 of 248 tables
+2: === GGML_OP_PROF (thread 0): compute 271.0 ms, barrier-wait 14.0 ms ===
+2: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+2: CUSTOM[f32,pp]                                                                     232.8       9.2     768     315.1   0.00    1735
+2: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=4 Nkv=255744 k=f16,pp]                           19.7       0.1      64     309.1  81.33    1694
+2: MUL_MAT[bf16 K=2560 M=12288 T=4,pp]                                                  4.3       0.3      64      73.1   3.44     861
+2: MUL_MAT[bf16 K=6144 M=2560 T=4,pp]                                                   3.1       0.2      64      51.2   2.46     614
+2: ROPE[f32,pp]                                                                         1.4       0.9     192      12.0   0.00       6
+2: MUL_MAT[bf16 K=2560 M=512 T=4,pp]                                                    1.8       0.3     192      10.6   0.99     246
+2: LIGHTNING_INDEXER[f32,pp]                                                            0.8       1.0      64      27.9   0.00    4806
+2: TOP_K_MASK[f16,pp]                                                                   1.0       0.5      64      23.8   0.00     109
+2: FILL[f16,tg]                                                                         1.4       0.1      64      22.6   0.00      45
+2: SET_ROWS[f32,pp]                                                                     0.9       0.2     256       4.5   0.00   90027
+2: MUL_MAT[bf16 K=2560 M=128 T=4,pp]                                                    1.0       0.1      64      16.5   0.16      40
+2: TOP_K[f32,pp]                                                                        0.6       0.1      64      11.4   0.00       2
+2: ROPE[f32,tg]                                                                         0.6       0.1      64      10.0   0.00       1
+2: ADD[f32 ne=128x5x1x1,pp]                                                             0.4       0.1     192       2.5   0.00       6
+2: DSV4_HC_POST_X[f32 ne=2560x4x4x1,pp]                                                 0.2       0.1      64       4.4   0.00      84
+2: FILL[f32,pp]                                                                         0.2       0.1     128       2.1   0.00       1
+2: UNARY.SIGMOID[ne=256x24x4x1,pp]                                                      0.2       0.0      64       3.5   0.00      83
+2: MUL[f32 ne=256x24x4x1,pp]                                                            0.1       0.1      64       2.8   0.00     107
+2: RMS_NORM[f32 ne=128x5x1x1,pp]                                                        0.1       0.1      64       2.8   0.00       2
+2: GET_ROWS[f16 ne=128x20x1x1,pp]                                                       0.1       0.1      64       2.8   0.00       2
+2: SCALE[f32,pp]                                                                        0.1       0.1      64       2.7   0.00       2
+2: RMS_NORM[f32 ne=256x24x4x1,pp]                                                       0.1       0.1      64       2.4   0.00     122
+2: CONCAT[f32 ne=256x4x1x1,pp]                                                          0.1       0.0      64       2.4   0.00       3
+2: CONT[f32,pp]                                                                         0.1       0.0      64       2.2   0.00       5
+2: RMS_NORM[f32 ne=256x2x4x1,pp]                                                        0.0       0.1      64       1.5   0.00      11
+2: RMS_NORM[f32 ne=128x4x4x1,pp]                                                        0.0       0.0      64       1.1   0.00      15
+2: --- roofline (all calls in this dump; ideal = max(bytes/917 GB/s, ops/24.55 TOPS)) ---
+2: category                        ms     calls        GB  ideal_ms    eff%
+2: MUL_MAT dense                 11.1       384      6.59      7.18    64.9
+2: MUL_MAT_ID moe                 0.0         0      0.00      0.00     0.0
+2: FLASH_ATTN                    19.8        64     33.52     65.54   331.3
+2: GATED_DELTA_NET                0.0         0      0.00      0.00     0.0
+2: GET_ROWS                       0.2        64      0.00      0.00     0.2
+2: elementwise/norm/other       253.9      2496    531.81    579.95   228.4
+2: TOTAL                        285.0                        652.67   229.0
+2: TRACE 21:55:52 decode stage 2 passes 89 tokens 355 comp 5.19 max 6.66 draft 0.82 wait 5.38 max 103.64 send 0.79 major 0 minor 0 preempted 94 ms 100
+2: 
+== 32 users, stage 7 (a table without prompts, 64 graphs)
+   204 of 243 tables
+7: === GGML_OP_PROF (thread 0): compute 341.5 ms, barrier-wait 17.9 ms ===
+7: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+7: CUSTOM[f32,pp]                                                                     178.8       7.1     640     290.6   0.00    1829
+7: MUL_MAT[bf16 K=2560 M=248320 T=4,pp]                                                76.1       0.0      64    1190.1   4.27    1068
+7: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=4 Nkv=255744 k=f16,pp]                           38.3       0.2     128     300.7  83.62    1742
+7: MUL_MAT[bf16 K=2560 M=12288 T=4,pp]                                                  9.0       0.7     128      76.2   3.30     826
+7: MUL_MAT[bf16 K=6144 M=2560 T=4,pp]                                                   6.2       0.4     128      51.0   2.47     616
+7: GET_ROWS[f32 ne=786432x4x1x1,pp]                                                     5.1       0.1      24     217.2   0.00      58
+7: MUL_MAT[bf16 K=2560 M=512 T=4,pp]                                                    3.5       0.6     384      10.8   0.97     243
+7: TOP_K_MASK[f16,pp]                                                                   2.1       1.2     128      25.5   0.00     102
+7: LIGHTNING_INDEXER[f32,pp]                                                            1.7       1.5     128      25.2   0.00    5335
+7: ROPE[f32,pp]                                                                         1.8       1.2     384       7.9   0.00      10
+7: FILL[f16,tg]                                                                         2.9       0.1     128      23.0   0.00      44
+7: CPY[f32,pp]                                                                          1.5       1.0      60      42.7   0.00     459
+7: SET_ROWS[f32,pp]                                                                     1.8       0.4     512       4.2   0.00   95889
+7: TOP_K[f32,pp]                                                                        1.7       0.1     128      14.6   0.00       2
+7: MUL_MAT[bf16 K=2560 M=128 T=4,pp]                                                    1.4       0.3     128      13.1   0.20      50
+7: MUL_MAT[bf16 K=10240 M=320 T=4,pp]                                                   1.2       0.2      64      22.0   1.19     298
+7: GET_ROWS[f32 ne=786432x8x1x1,pp]                                                     1.1       0.0       3     397.7   0.00      63
+7: MUL_MAT[bf16 K=320 M=10240 T=4,pp]                                                   0.9       0.3      64      18.2   1.44     361
+7: ROPE[f32,tg]                                                                         1.0       0.1     128       9.0   0.00       1
+7: ADD[f32 ne=128x5x1x1,pp]                                                             0.7       0.2     384       2.2   0.00       6
+7: SCALE[f32,pp]                                                                        0.5       0.2     256       2.6   0.00      10
+7: DSV4_HC_POST_X[f32 ne=2560x4x4x1,pp]                                                 0.4       0.3     128       5.1   0.00      73
+7: FILL[f32,pp]                                                                         0.3       0.2     256       1.9   0.00       1
+7: UNARY.SIGMOID[ne=256x24x4x1,pp]                                                      0.4       0.1     128       3.4   0.00      86
+7: ADD[f32 ne=2560x4x1x1,pp]                                                            0.3       0.2     192       2.2   0.00      96
+7: CONT[f32,pp]                                                                         0.3       0.1     192       2.2   0.00      30
+7: MUL[f32 ne=10240x4x1x1,pp]                                                           0.3       0.0      64       6.2   0.00      80
+7: MUL[f32 ne=256x24x4x1,pp]                                                            0.3       0.1     128       2.7   0.00     110
+7: RMS_NORM[f32 ne=128x5x1x1,pp]                                                        0.1       0.2     128       2.5   0.00       2
+7: CONCAT[f32 ne=256x4x1x1,pp]                                                          0.2       0.1     128       2.3   0.00       4
+7: GET_ROWS[f16 ne=128x20x1x1,pp]                                                       0.1       0.1     128       2.2   0.00       2
+7: RMS_NORM[f32 ne=256x24x4x1,pp]                                                       0.2       0.1     128       2.2   0.00     133
+7: GET_ROWS[f32 ne=10240x4x1x1,pp]                                                      0.2       0.0      64       4.1   0.00      40
+7: GET_ROWS[f32 ne=30720x4x1x1,pp]                                                      0.2       0.0      24      10.0   0.00      49
+7: UNARY.SIGMOID[ne=10240x4x1x1,pp]                                                     0.1       0.1      64       3.2   0.00     103
+7: RMS_NORM[f32 ne=2560x4x4x1,pp]                                                       0.2       0.0      64       3.1   0.00     104
+7: RMS_NORM[f32 ne=256x2x4x1,pp]                                                        0.1       0.1     128       1.4   0.00      11
+== GGML_MOE_PROF=1
+   RESULT short | level 0 | users 32 | prompt 169 tok/s | answers 239.3 tok/s (while requests were waiting 268.8) | 30.30 requests/min
+   STAT 10.0 s, writing 32, reading 0 | answers alone: 84.5 batches/s of 4.0, 6.6 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 2.3/s of 70, 48.3 ms | in flight 8.0, waited 16 %
+   STAT 10.0 s, writing 32, reading 0 | answers alone: 116.9 batches/s of 4.0, 6.3 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 0.0/s of 0, 0.0 ms | in flight 8.0, waited 5 %
+   STAT 10.0 s, writing 32, reading 0 | answers alone: 116.1 batches/s of 4.0, 6.2 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 0.0/s of 0, 0.0 ms | in flight 8.0, waited 5 %
+== 32 users, stage 0 (a table without prompts, 64 graphs)
+   202 of 246 tables
+0: === GGML_OP_PROF (thread 0): compute 294.1 ms, barrier-wait 36.7 ms ===
+0: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+0: CUSTOM[f32,pp]                                                                     238.5       8.2     768     321.2   0.00    1702
+0: GET_ROWS[f8_e4m3 ne=160x64x1x1,pp]                                                   5.2      20.0      64     392.9   0.00       0
+0: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=4 Nkv=254464 k=f16,pp]                           20.0       0.1      64     313.8  79.72    1661
+0: MUL_MAT[bf16 K=2560 M=12288 T=4,pp]                                                  4.4       0.3      64      73.3   3.43     858
+0: MUL_MAT[bf16 K=2560 M=10240 T=4,pp]                                                  4.0       0.3      64      66.8   3.14     785
+0: MUL_MAT[bf16 K=6144 M=2560 T=4,pp]                                                   3.0       0.2      64      49.8   2.53     632
+0: ROPE[f32,pp]                                                                         1.4       0.9     192      12.4   0.00       6
+0: MUL_MAT[bf16 K=2560 M=512 T=4,pp]                                                    1.8       0.3     192      10.9   0.96     240
+0: MUL_MAT[bf16 K=2560 M=2560 T=4,pp]                                                   1.9       0.2      64      31.5   1.66     416
+0: CONV_2D_DW[f32,tg]                                                                   1.6       0.2      64      28.1   0.00      70
+0: LIGHTNING_INDEXER[f32,pp]                                                            0.7       1.1      64      28.1   0.00    4784
+0: FILL[f16,tg]                                                                         1.7       0.1      64      27.0   0.00      38
+0: TOP_K_MASK[f16,pp]                                                                   1.1       0.5      64      25.7   0.00     101
+0: CPY[f32,pp]                                                                          0.9       0.4      64      20.7   0.00     222
+0: SET_ROWS[f32,pp]                                                                     0.9       0.2     256       4.4   0.00   90660
+0: RMS_NORM[f32 ne=2560x4x4x1,pp]                                                       0.7       0.4     192       5.6   0.00      58
+0: MUL_MAT[bf16 K=2560 M=128 T=4,pp]                                                    0.8       0.1      64      14.9   0.18      44
+0: CONCAT[f32 ne=10x10240x4x1,pp]                                                       0.6       0.3      64      14.7   0.00     223
+0: SUM_ROWS[f32,pp]                                                                     0.0       0.8      64      13.2   0.00      12
+0: TOP_K[f32,pp]                                                                        0.5       0.2      64      11.8   0.00       2
+0: ROPE[f32,tg]                                                                         0.6       0.1      64      10.0   0.00       1
+0: SCALE[f32,pp]                                                                        0.3       0.1     192       2.5   0.00      11
+0: ADD[f32 ne=2560x4x4x1,pp]                                                            0.3       0.1     128       3.1   0.00     157
+0: ADD[f32 ne=128x5x1x1,pp]                                                             0.3       0.1     192       2.1   0.00       7
+0: MUL[f32 ne=2560x4x4x1,pp]                                                            0.3       0.1     128       3.1   0.00     134
+0: GET_ROWS[q8_0 ne=2560x4x1x1,pp]                                                      0.3       0.1      64       5.7   0.00       2
+0: CPY[bf16,tg]                                                                         0.3       0.1      64       5.6   0.00      73
+0: DSV4_HC_POST_X[f32 ne=2560x4x4x1,pp]                                                 0.2       0.1      64       4.9   0.00      75
+0: REPEAT[f32,pp]                                                                       0.2       0.1     128       2.3   0.00      90
+0: FILL[f32,pp]                                                                         0.2       0.1     128       2.0   0.00       1
+0: UNARY.SIGMOID[ne=256x24x4x1,pp]                                                      0.2       0.1      64       3.6   0.00      82
+0: CONT[f32,tg]                                                                         0.1       0.1      64       3.3   0.00     100
+0: UNARY.SILU[ne=10240x1x4x1,tg]                                                        0.1       0.1      64       3.0   0.00     110
+0: RMS_NORM[f32 ne=128x5x1x1,pp]                                                        0.0       0.1      64       2.6   0.00       2
+0: UNARY.SIGMOID[ne=1x4x4x1,pp]                                                         0.1       0.1      64       2.5   0.00       0
+0: RMS_NORM[f32 ne=256x24x4x1,pp]                                                       0.1       0.0      64       2.4   0.00     124
+0: GET_ROWS[f16 ne=128x20x1x1,pp]                                                       0.1       0.1      64       2.4   0.00       2
+== 32 users, stage 2 (a table without prompts, 64 graphs)
+   203 of 251 tables
+2: === GGML_OP_PROF (thread 0): compute 258.4 ms, barrier-wait 13.3 ms ===
+2: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+2: CUSTOM[f32,pp]                                                                     221.6       8.2     768     299.1   0.00    1826
+2: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=4 Nkv=254464 k=f16,pp]                           14.5       0.1      48     304.2  82.23    1713
+2: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=3 Nkv=254464 k=f16,pp]                            3.8       0.0      16     239.9  78.19    2172
+2: MUL_MAT[bf16 K=2560 M=12288 T=4,pp]                                                  3.3       0.2      48      72.7   3.46     865
+2: MUL_MAT[bf16 K=6144 M=2560 T=4,pp]                                                   2.2       0.2      48      49.4   2.55     637
+2: ROPE[f32,pp]                                                                         1.4       0.9     192      11.9   0.00       6
+2: LIGHTNING_INDEXER[f32,pp]                                                            0.6       1.1      64      26.3   0.00    5102
+2: FILL[f16,tg]                                                                         1.6       0.1      64      25.7   0.00      40
+2: MUL_MAT[bf16 K=2560 M=512 T=4,pp]                                                    1.4       0.2     144      11.2   0.93     234
+2: TOP_K_MASK[f16,pp]                                                                   1.0       0.6      64      25.0   0.00      98
+2: MUL_MAT[bf16 K=2560 M=12288 T=3,pp]                                                  1.1       0.1      16      74.7   2.53     842
+2: SET_ROWS[f32,pp]                                                                     0.9       0.2     256       4.4   0.00   90820
+2: TOP_K[f32,pp]                                                                        0.6       0.3      64      14.1   0.00       2
+2: MUL_MAT[bf16 K=2560 M=128 T=4,pp]                                                    0.7       0.1      48      16.6   0.16      39
+2: MUL_MAT[bf16 K=6144 M=2560 T=3,pp]                                                   0.7       0.0      16      46.7   2.02     674
+2: ROPE[f32,tg]                                                                         0.6       0.1      64       9.9   0.00       0
+2: MUL_MAT[bf16 K=2560 M=512 T=3,pp]                                                    0.4       0.1      48      10.1   0.78     258
+2: ADD[f32 ne=128x5x1x1,pp]                                                             0.3       0.1     144       2.4   0.00       6
+2: MUL_MAT[bf16 K=2560 M=128 T=3,pp]                                                    0.2       0.0      16      16.2   0.12      40
+2: FILL[f32,pp]                                                                         0.2       0.1     128       1.9   0.00       1
+2: DSV4_HC_POST_X[f32 ne=2560x4x4x1,pp]                                                 0.2       0.1      48       4.6   0.00      81
+2: GET_ROWS[f16 ne=128x20x1x1,pp]                                                       0.1       0.2      48       4.4   0.00       1
+2: RMS_NORM[f32 ne=128x5x1x1,pp]                                                        0.0       0.2      48       4.4   0.00       1
+2: UNARY.SIGMOID[ne=256x24x4x1,pp]                                                      0.1       0.0      48       3.7   0.00      79
+2: SCALE[f32,pp]                                                                        0.1       0.1      64       2.8   0.00       2
+2: CONT[f32,pp]                                                                         0.1       0.0      64       2.3   0.00       4
+2: MUL[f32 ne=256x24x4x1,pp]                                                            0.1       0.0      48       2.7   0.00     111
+2: RMS_NORM[f32 ne=256x24x4x1,pp]                                                       0.1       0.0      48       2.5   0.00     117
+2: CONCAT[f32 ne=256x4x1x1,pp]                                                          0.1       0.0      48       2.4   0.00       3
+2: ADD[f32 ne=128x3x1x1,pp]                                                             0.1       0.0      48       2.1   0.00       4
+2: RMS_NORM[f32 ne=256x2x4x1,pp]                                                        0.0       0.1      48       1.5   0.00      11
+2: RMS_NORM[f32 ne=128x4x4x1,pp]                                                        0.0       0.0      48       1.3   0.00      13
+2: UNARY.SIGMOID[ne=256x24x3x1,pp]                                                      0.0       0.0      16       3.7   0.00      60
+2: DSV4_HC_POST_X[f32 ne=2560x4x3x1,pp]                                                 0.0       0.0      16       3.6   0.00      78
+2: RMS_NORM[f32 ne=128x3x1x1,pp]                                                        0.0       0.0      16       3.2   0.00       1
+2: GET_ROWS[f16 ne=128x12x1x1,pp]                                                       0.0       0.0      16       2.9   0.00       1
+2: MUL[f32 ne=256x24x3x1,pp]                                                            0.0       0.0      16       2.5   0.00      88
+== 32 users, stage 7 (a table without prompts, 64 graphs)
+   205 of 246 tables
+7: === GGML_OP_PROF (thread 0): compute 325.4 ms, barrier-wait 17.4 ms ===
+7: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+7: CUSTOM[f32,pp]                                                                     173.0       7.3     640     281.7   0.00    1887
+7: MUL_MAT[bf16 K=2560 M=248320 T=4,pp]                                                65.5       0.0      55    1190.7   4.27    1068
+7: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=4 Nkv=254464 k=f16,pp]                           32.4       0.2     110     295.9  84.55    1761
+7: MUL_MAT[bf16 K=2560 M=248320 T=3,pp]                                                10.8       0.0       9    1205.6   3.16    1055
+7: MUL_MAT[bf16 K=2560 M=12288 T=4,pp]                                                  8.0       0.6     110      77.6   3.24     811
+7: MUL_MAT[bf16 K=6144 M=2560 T=4,pp]                                                   5.1       0.4     110      49.8   2.52     631
+7: FLASH_ATTN_EXT[D=256 H=24 Hkv=2 Nq=3 Nkv=254464 k=f16,pp]                            4.7       0.0      18     262.2  71.55    1987
+7: MUL_MAT[bf16 K=2560 M=512 T=4,pp]                                                    3.0       0.5     330      10.6   0.99     248
+7: LIGHTNING_INDEXER[f32,pp]                                                            1.2       2.1     128      26.1   0.00    5143
+7: TOP_K_MASK[f16,pp]                                                                   2.0       1.0     128      24.0   0.00     105
+7: FILL[f16,tg]                                                                         3.0       0.1     128      23.9   0.00      43
+7: ROPE[f32,pp]                                                                         1.8       1.2     384       7.8   0.00       9
+7: SET_ROWS[f32,pp]                                                                     1.7       0.4     512       4.1   0.00   98406
+7: TOP_K[f32,pp]                                                                        1.1       0.4     128      11.9   0.00       2
+7: MUL_MAT[bf16 K=2560 M=12288 T=3,pp]                                                  1.3       0.1      18      76.5   2.47     822
+7: MUL_MAT[bf16 K=2560 M=128 T=4,pp]                                                    1.2       0.2     110      12.5   0.21      52
+7: MUL_MAT[bf16 K=10240 M=320 T=4,pp]                                                   1.1       0.1      55      22.4   1.17     292
+7: ROPE[f32,tg]                                                                         1.0       0.1     128       8.7   0.00       1
+7: MUL_MAT[bf16 K=320 M=10240 T=4,pp]                                                   0.8       0.2      55      17.6   1.49     373
+7: MUL_MAT[bf16 K=6144 M=2560 T=3,pp]                                                   0.9       0.0      18      49.5   1.91     636
+7: ADD[f32 ne=128x5x1x1,pp]                                                             0.6       0.2     330       2.2   0.00       6
+7: SCALE[f32,pp]                                                                        0.5       0.2     256       2.7   0.00       9
+7: MUL_MAT[bf16 K=2560 M=512 T=3,pp]                                                    0.5       0.1      54       9.9   0.79     264
+7: DSV4_HC_POST_X[f32 ne=2560x4x4x1,pp]                                                 0.3       0.2     110       4.5   0.00      82
+7: FILL[f32,pp]                                                                         0.3       0.1     256       1.9   0.00       1
+7: CONT[f32,pp]                                                                         0.3       0.1     192       2.2   0.00      28
+7: ADD[f32 ne=2560x4x1x1,pp]                                                            0.2       0.1     165       2.3   0.00      95
+7: UNARY.SIGMOID[ne=256x24x4x1,pp]                                                      0.3       0.1     110       3.4   0.00      87
+7: MUL[f32 ne=10240x4x1x1,pp]                                                           0.3       0.0      55       5.9   0.00      83
+7: MUL[f32 ne=256x24x4x1,pp]                                                            0.2       0.1     110       2.7   0.00     107
+7: RMS_NORM[f32 ne=128x5x1x1,pp]                                                        0.1       0.2     110       2.5   0.00       2
+7: RMS_NORM[f32 ne=256x24x4x1,pp]                                                       0.2       0.1     110       2.4   0.00     122
+7: GET_ROWS[f16 ne=128x20x1x1,pp]                                                       0.1       0.1     110       2.3   0.00       2
+7: CONCAT[f32 ne=256x4x1x1,pp]                                                          0.2       0.0     110       2.2   0.00       4
+7: GET_ROWS[f32 ne=10240x4x1x1,pp]                                                      0.2       0.0      55       4.1   0.00      40
+7: MUL_MAT[bf16 K=2560 M=128 T=3,pp]                                                    0.2       0.0      18      12.2   0.16      54
+7: MUL_MAT[bf16 K=10240 M=320 T=3,pp]                                                   0.2       0.0       9      21.8   0.90     301
+== 32 users, stage 0, the experts and mixer nodes by phase
+== 32 users, stage 2, the experts and mixer nodes by phase
+== done
