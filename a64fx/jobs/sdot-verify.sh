@@ -3044,6 +3044,13 @@ rwU|rwV)
   SRC=$SRC SPLIT_DIR=$HOME/gpl-rdv/split-$SLURM_JOB_ID SPLIT_ADDR=18099 SPLIT_TEST="PD_PAUSE=4 timeout -s KILL 900 $LT chat \$U0 $N1 3000 300 131072 1 2>&1 | $f
     PD_PAUSE=8 timeout -s KILL 1800 $LT 'long windows at once' \$U0 $N2 1000 300 ${RWL:-240000} 8 2>&1 | $f
     PD_PAUSE=20 timeout -s KILL 1800 $LT 'more than fits' \$U0 $N3 110000 300 240000 1 2>&1 | $f" bash a64fx/serve/split.sh $NM 2>&1 | grep -v "Bearer\|first line of" | cut -c1-1300 ;;
+rwW)
+  # Flash-Next on a writing group of 4 nodes: what each further user's token costs (15 / 20 / 30 ms for 1 / 2 / 4, s059). Speeds with 1 - 4 at once (also the router in 8 bits), then a pass of 4 by operation and by phase  (~25 min)
+  Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-w
+  for v in "1,2,3,4|X=1" "1,2,3,4|GGML_MOE_ROUTER_Q8=1" "4|GGML_OP_PROF=32 GGML_OP_PROF_WINDOW=1 GGML_OP_PROF_SKIP=8 GGML_OP_PROF_NAMES=1" "4|GGML_MOE_PROF=2 GGML_MOE_PROF_TOK=4 GGML_MOE_PROF_AT=8000 GGML_XG_PROF=4" "4|GGML_MOE_PROF=2 GGML_MOE_PROF_TOK=4 GGML_MOE_PROF_AT=8000 GGML_MOE_ROUTER_Q8=1"; do IFS='|' read n e <<< "$v"; rm -rf $Q; echo "== $n at once, $e"
+    SRC=$SRC PROD_TEST=1 PROD_NODRAFT=1 PROD_CTX=65536 PROD_USERS=4 PROD_AT=$n PROD_XENV="$e" PROD_MODES=code,prose PROD_DEPTHS=2048 PROD_DIR=$Q timeout -s KILL 900 bash a64fx/serve/node.sh flashnext-tp4 2>&1 | grep -E "at once|GB left|ready|== " | cut -c1-240
+    case $e in *OP_PROF=*) awk '/^ *0:.*=== GGML_OP_PROF/{n++; b[n]=""; h[n]=0} /^ *0:/{b[n]=b[n]"\n"$0; if ($0 ~ /T=4,pp|Nq=4 /) h[n]+=1} END{m = 0; for (j = 1; j <= n; j++) if (h[j] >= 2) m = j; c=split(b[m],L,"\n"); for(i=1;i<=c && i<=60;i++) if(L[i]!="") print substr(L[i],1,170)}' $Q/server.log ;;
+      *MOE_PROF=*) for k in 0 2; do echo "== node $k"; grep -E "^ *$k: " $Q/server.log | grep -A 46 "per-phase time" | head -n 48 | cut -c1-150; done; grep -h XG_SUM $Q/server.log | head -n 4 | cut -c1-220 ;; esac; done; rm -rf $Q ;;
 rwF)
   # many short chats: Flash-Next on one pipeline of 8 nodes that reads and writes, under the load of rwD                                                                                            ~25 min
   Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID; rm -rf $Q-m; mkdir -p -m 700 $Q-m; (umask 077; head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $Q-m/key)

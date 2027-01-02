@@ -144,10 +144,11 @@ extern "C" const void * ggml_xg_wait(int, uint64_t) { return nullptr; }
 
 // --- sum over the nodes -------------------------------------------------------------------------------------------------------------------
 // Copy the part out, send, wait for the others, add up in the order of the nodes (so every node gets the same bits and the nodes stay in step).
-// GGML_XG_PROF=1: at exit, per call: copy + send, wait for the slowest node, add
+// GGML_XG_PROF=N: at exit, for sums of N tokens, per call: copy + send, wait for the slowest node, add
 namespace {
-struct xg_prof { bool on = getenv("GGML_XG_PROF") && atoi(getenv("GGML_XG_PROF")) != 0; double t[3] = {}, mx = 0; uint64_t n = 0; std::vector<float> w;
-    ~xg_prof() { if (on && n) { std::vector<float> v = w; size_t k = v.size(); std::sort(v.begin(), v.end()); fprintf(stderr, "XG_SUM node %d: %llu sums of one token; us each: send %.2f, wait mean %.2f p50 %.2f p90 %.2f p99 %.2f max %.0f, add %.2f\n", ggml_xg_rank(), (unsigned long long) n, t[0] / n, t[1] / n, v[k / 2], v[k * 9 / 10], v[k * 99 / 100], mx, t[2] / n); } } };
+struct xg_prof { const int64_t tok = getenv("GGML_XG_PROF") ? atoi(getenv("GGML_XG_PROF")) : 0; bool on = tok != 0; double t[3] = {}, mx = 0; uint64_t n = 0; std::vector<float> w;
+    ~xg_prof() { print(); }
+    void print() { if (on && n) { std::vector<float> v = w; size_t k = v.size(); std::sort(v.begin(), v.end()); fprintf(stderr, "XG_SUM node %d: %llu sums of %d token(s); us each: send %.2f, wait mean %.2f p50 %.2f p90 %.2f p99 %.2f max %.0f, add %.2f\n", ggml_xg_rank(), (unsigned long long) n, (int) tok, t[0] / n, t[1] / n, v[k / 2], v[k * 9 / 10], v[k * 99 / 100], mx, t[2] / n); } } };
 xg_prof & P() { static xg_prof p; return p; }
 double us() { return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 // xg_sum_mt: all threads copy and add, thread 0 sends. Two barriers per chunk; the next chunk goes out only when every thread is done with this one (the slots alternate)
@@ -172,7 +173,7 @@ inline void add16(float * o, const uint16_t * const * p, int E, size_t n) { for 
 int xg_env(const char * n, int d) { const char * e = getenv(n); return e && *e ? atoi(e) : d; }
 void xg_sum_few(struct ggml_tensor * dst, const struct ggml_tensor * a, int ith, int nth) {
     static const int T0 = std::max(1, xg_env("GGML_XG_T", 8)); static const bool half = xg_env("GGML_XG_F16", 1) != 0; const int T = std::min(nth, T0); if (ith >= T) return;
-    const int E = ggml_xg_size(); const size_t n = (size_t) ggml_nelements(dst), CH = 61440, sz = half ? 2 : 4; const float * x = (const float *) a->data; float * y = (float *) dst->data; xg_prof & pr = P(); const bool one = pr.on && ith == 0 && dst->ne[1] == 1;
+    const int E = ggml_xg_size(); const size_t n = (size_t) ggml_nelements(dst), CH = 61440, sz = half ? 2 : 4; const float * x = (const float *) a->data; float * y = (float *) dst->data; xg_prof & pr = P(); const bool one = pr.on && ith == 0 && dst->ne[1] == pr.tok;
     if (ith == 0) { xg_round = ggml_xg_next(); }
     if (T > 1) { S().wait(T); }
     const uint64_t r0 = xg_round;
@@ -186,7 +187,7 @@ void xg_sum_few(struct ggml_tensor * dst, const struct ggml_tensor * a, int ith,
         if (half) { const uint16_t * h[16]; for (int k = 0; k < E; k++) h[k] = (const uint16_t *) p[k] + lo; if (hi > lo) add16(o + lo, h, E, hi - lo); }
         else { const float * p0 = (const float *) p[0], * p1 = (const float *) p[1]; for (size_t j = lo; j < hi; j++) o[j] = p0[j] + p1[j]; for (int k = 2; k < E; k++) { const float * z = (const float *) p[k]; for (size_t j = lo; j < hi; j++) o[j] += z[j]; } }
         if (T > 1) S().wait(T);
-        if (one) { const double t3 = us(); pr.t[0] += t1 - t0; pr.t[1] += t2 - t1; pr.t[2] += t3 - t2; pr.n++; pr.w.push_back((float) (t2 - t1)); if (t2 - t1 > pr.mx) pr.mx = t2 - t1; }
+        if (one) { const double t3 = us(); pr.t[0] += t1 - t0; pr.t[1] += t2 - t1; pr.t[2] += t3 - t2; pr.n++; pr.w.push_back((float) (t2 - t1)); if (t2 - t1 > pr.mx) pr.mx = t2 - t1; if (pr.n == 20000) pr.print(); }
     }
 }
 // prompts: all threads; 16-bit floats halve what goes over the network and through this node's memory (four nodes: 27 MB from each of the others for 1024 tokens of 6656 floats)

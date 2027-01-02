@@ -4263,6 +4263,9 @@ static inline bool moe_prof_live() {
     static thread_local long n = 0;
     return ++n > skip;
 }
+// GGML_MOE_PROF_TOK=N (0: all): only calls with N tokens; GGML_MOE_PROF_AT=N: the tables also after N such calls (a server whose end is a kill prints nothing at exit)
+static inline bool moe_prof_tok(int nt) { static const int n = [] { const char * e = getenv("GGML_MOE_PROF_TOK"); return e ? atoi(e) : 0; }(); return (!n || n == nt) && moe_prof_live(); }
+static inline int64_t moe_prof_at() { static const int64_t n = [] { const char * e = getenv("GGML_MOE_PROF_AT"); return e ? atoll(e) : 0ll; }(); return n; }
 // GGML_ITEM_PROF=1 (with GGML_MOE_PROF=1): time per work item inside the phases, by kind and by order within the call, all threads.
 // dsZz17: the expert kernel alone runs a 256 B line in 21 / 23 / 31 cycles (L1 / L2 / HBM, 48 threads); phase B takes ~60
 struct alignas(256) itprof { uint64_t t[10][16], n[10][16]; };
@@ -4454,7 +4457,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
     const int64_t Fs = L->sh_gate ? L->sh_gate->ne[1] : 0;
     const int nbx = (int) (K / 32);
     const svbool_t p32 = svptrue_b32();
-    const bool pr = c->prof && moe_prof_live(); uint64_t t_last = pr ? tick() : 0;
+    const bool pr = c->prof && moe_prof_tok(1); uint64_t t_last = pr ? tick() : 0;
     const uint64_t t_call = t_last;
     if (pr && ith == 0) c->ncalls++;
 
@@ -6083,8 +6086,9 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     const int nbx = (int) (K / 32), nbf = (int) (F / 32), nbs = (int) (Fs / 32);
     const svbool_t p32 = svptrue_b32();
     const uint64_t xround = ex->tp ? ggml_xg_next() : 0; float * const xtx = ex->tp ? (float *) ggml_xg_send_buf(xround) : nullptr;   // read before the syncs that the post follows
-    const bool pr = c->prof && moe_prof_live(); uint64_t t_last = pr ? tick() : 0;
+    const bool pr = c->prof && moe_prof_tok(NT); uint64_t t_last = pr ? tick() : 0;
     #define FP(k) do { if (pr) { const uint64_t t_ = tick(); c->pt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
+    if (pr && ith == 0 && moe_prof_at() && c->ncalls == moe_prof_at()) { ggml_sdot_moe_prof_print(c); fflush(stdout); }
     if (pr && ith == 0) c->ncalls++;
 
     // 1. hc mix: all NT tokens in one pass (GGML_HC_MIX_NT), else per token (a sync after each: the mix reuses the engine scratch)
@@ -6450,7 +6454,7 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     const int64_t n_qkv = (2 * Hk + Hv) * S, Kd = Hv * S, dc = ex->conv_w->ne[0];
     const svbool_t p32 = svptrue_b32();
     const uint64_t xround = ex->tp ? ggml_xg_next() : 0; float * const xtx = ex->tp ? (float *) ggml_xg_send_buf(xround) : nullptr;
-    const bool pr = c->prof && moe_prof_live(); uint64_t t_last = pr ? tick() : 0;
+    const bool pr = c->prof && moe_prof_tok(1); uint64_t t_last = pr ? tick() : 0;
     #define MP(k) do { if (pr) { const uint64_t t_ = tick(); c->mpt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
     if (pr && ith == 0) c->mcalls++;
 
@@ -6790,7 +6794,7 @@ static void mixer_rp_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     const svbool_t p32 = svptrue_b32();
     bool tpn; if constexpr (MS) tpn = mixer_x(dst)->tp != 0; else tpn = ex->tp != 0;
     const uint64_t xround = tpn ? ggml_xg_next() : 0; float * const xtx = tpn ? (float *) ggml_xg_send_buf(xround) : nullptr;
-    const bool pr = c->prof && moe_prof_live(); uint64_t t_last = pr ? tick() : 0;
+    const bool pr = c->prof && moe_prof_tok(NT); uint64_t t_last = pr ? tick() : 0;
     #define MP(k) do { if (pr) { const uint64_t t_ = tick(); c->mpt[ith].t[k] += t_ - t_last; t_last = t_; } } while (0)
     if (pr && ith == 0) c->mcalls++;
     const int nbx = (int) (E / 32);

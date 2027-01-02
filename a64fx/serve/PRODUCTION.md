@@ -51,6 +51,18 @@ The router's cost-based choice (`PD_AUTO=1`) gained 7 - 12 % on total speed with
 
 Measured with windows of 164k (Qwen4) and 131k (Flash-Next) and no conversation beyond 42k tokens. The profiles have windows of 249k and keep idle conversations on the SSD; that is not measured yet (rwU, rwV).
 
+### Writers in two halves (flashnext-2x4, s059 and p168): for long windows, not for more users
+Eight nodes as two stages of four that work on different users at once. A node holds 1/8 of the weights, so the 8 nodes have one window of 996k with 4.4 - 6.3 GB left on a node. Reading is exact: 200 of 200 places the same, KL divergence 0.0000.
+
+| answers at once | two halves (8 nodes) | two groups of 4 (8 nodes) |
+|---|---|---|
+| 1 | 54 - 64 | 64 - 67 |
+| 2 | 51 - 58 | 64 - 67 |
+| 4 | 36 - 41 | 49 |
+| 8 | 25 | 33 |
+
+In tok/s for each (the groups: one group measured, the answers shared evenly). Under the chats of p167 only 4 - 26 % of the answers reach 30 tok/s, against 78 - 91 % with two groups. Behind about 90k tokens: 4 users all at 40 or more, 8 users 91 % at 30 or more.
+
 ## Many short conversations on one pipeline: flashnext-8-many, 32 users
 130 - 167 tok/s in all with prompts of 2,000 and answers of 400 tokens on average (p155 - p164; the same setting varies by about 15 % between runs), 6 - 7 tok/s for each user: far below the target. Up to about 4 users a pipeline of 8 nodes stay inside it.
 No setting tried so far changes the total: prompts mixed or in batches of their own, more prompts in flight, pieces of 192 or 256 tokens, experts as bytes, table rows read early. Every prompt has batches of its own (`PIPE_ALONE=1`): the first token is then exactly that of the prompt read alone.
