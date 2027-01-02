@@ -1263,6 +1263,8 @@ extern "C" {
     LLAMA_API const float * llama_pipe_out_rows(void);
     // (fork) the tokens that will follow the next batch of a prompt: their rows of a table on the SSD are read while it computes. Advisory; used once
     LLAMA_API void llama_pipe_next_tokens(const llama_token * tokens, int32_t n);
+    // the rows of the per-layer embedding table that n tokens (behind n_hist tokens before them) will need are read from the SSD in the background. 1: on the way, 0: no room now, -1: not for this model
+    LLAMA_API int llama_prefetch_tokens(const llama_token * tokens, int32_t n_hist, int32_t n);
     // drafts only while at most n_users sequences generate (default 1); with several of them, at most n_flight batches in flight in all
     LLAMA_API void llama_pipe_set_spec(struct llama_context * ctx, int32_t n_users, int32_t n_flight);
     // Drafts of the next tokens, while the application waits in llama_pipe_collect(): the link calls this from collect() before it asks for a

@@ -3016,6 +3016,17 @@ rwH)
       SAME_VOCAB=90000 timeout -s KILL 400 python3 a64fx/tools/pipe-same.py $U0 32 2>&1 | tail -n 1 | sed "s/^/   UNDER LOAD: /" | cut -c1-300
       grep -h PIPE_STAT $Q-m/server.log | sed 's/.*PIPE_STAT/   STAT/' | sed -n '2,6p' | cut -c1-330; else tail -n 20 $Q-m/out | cut -c1-220; fi
     touch $Q-m/stop; wait $PA; done; rm -rf $Q-m ;;
+rwK|rwL)
+  # the table rows of waiting prompts read from the SSD before their turn (PIPE_ROWS_AHEAD), off and on in turns; chats; rwK: Flash-Next, 8 nodes, 32 users (~40 min); rwL: Qwen4, one node, 4 users (~35 min)
+  Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID; [ $PART = rwL ] && { PF=qwen4-1; M=4; } || { PF=flashnext-8-many; M=32; }
+  for v in "off|0" "on|1024" "off|0" "on|1024"; do IFS='|' read l w <<< "$v"; echo "== $PF, $M users, rows ahead $l"; rm -rf $Q-m; mkdir -p -m 700 $Q-m; (umask 077; head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $Q-m/key)
+    env SRC=$SRC PROD_TEST=1 PROD_HOLD=1 PROD_TAG=-m PROD_NODRAFT=1 PROD_CRAM=0 PROD_XENV="PIPE_ALONE=1 PIPE_STAT=30 GGML_ROWS_PUSH_STAT=1 PIPE_ROWS_AHEAD=$w" PROD_DIR=$Q-m bash a64fx/serve/node.sh $PF > $Q-m/out 2>&1 & PA=$!
+    for i in $(seq 600); do [ -s $Q-m/info ] && break; [ -e $Q-m/gone ] && break; sleep 1; done
+    if [ -s $Q-m/info ]; then U0=$(grep -o 'http://[^/]*' $Q-m/info | head -n 1); export PD_KEY=$(cat $Q-m/key); export CHAT_KW='{ "enable_thinking": false }'
+      PD_PAUSE=1 timeout -s KILL 700 python3 a64fx/tools/pd-load.py "chat" $U0 $M 2000 400 65536 1 2>&1 | grep -E "RESULT|first token|per user|failed:" | cut -c1-300; grep -hE 'PIPE_STAT|SSD SLOW|ROWS AHEAD' $Q-m/server.log | sed 's/.*PIPE_STAT/   STAT/; s/.*SSD SLOW/   SSD SLOW/; s/.*ROWS AHEAD/   ROWS AHEAD/' | tail -n 14 | cut -c1-330
+      [ "$v" = "on|1024" ] && [ -z "$SAMED" ] && { SAMED=1; SAME_TEXT=README.md timeout -s KILL 600 python3 a64fx/tools/pipe-same.py $U0 24 $((M < 16 ? M : 16)) 2>&1 | tail -n 2 | cut -c1-500; }
+      true; else tail -n 20 $Q-m/out | cut -c1-220; fi
+    touch $Q-m/stop; wait $PA; done; rm -rf $Q-m ;;
 rwI|rwJ)
   # the same answers under load as alone? with texts; rwI: Qwen4 on one node, 4 users (~10 min); rwJ: Flash-Next on the 8-node pipeline, then chats with the SSD's slow moments (~20 min)
   Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID; [ $PART = rwI ] && { PF=qwen4-1; M=4; VV=("as it is|X=1"); } || { PF=flashnext-8-many; M=16; VV=("as it is|PIPE_ALONE=1 PIPE_STAT=30"); }

@@ -17,6 +17,7 @@
 // with the decoded token and its predecessors as context) and starts their direct reads on the read-ahead thread while the host
 // samples and builds the next step; the next gather finds them in flight or landed. A different sampled token reads as before.
 #include <functional>
+std::function<int(const llama_token *, int32_t, int32_t)> g_qwen4exp_ple_push;   // llama_prefetch_tokens
 std::function<void(int32_t)> g_qwen4exp_ple_spec;   // set by set_input (decode), called from llama_context
 static bool qwen4exp_ple_spec_on() {
     static const bool v = getenv("LLAMA_PLE_SPEC") && atoi(getenv("LLAMA_PLE_SPEC")) != 0;
@@ -2489,6 +2490,25 @@ void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
         ggml_tensor * ple = model.per_layer_tok_embd;
 
         const bool prefetch = model.can_prefetch.count(ple);
+        if (prefetch && !g_qwen4exp_ple_push) {
+            const llama_hparams * hp = &hparams;
+            g_qwen4exp_ple_push = [hp, ple, n_gram, n_heads, per_gram, eos](const llama_token * seq, int32_t n_hist, int32_t n) {   // seq: n_hist tokens before them, then the n
+                std::vector<int32_t> r((size_t) n*n_heads); std::vector<int64_t> c(n_gram);
+                for (int64_t i = 0; i < n; ++i) {
+                    bool cut = false; c[0] = seq[n_hist + i];
+                    for (int64_t s = 1; s < n_gram; ++s) {
+                        const int64_t q = n_hist + i - s; const llama_token t = (cut || q < 0) ? LLAMA_TOKEN_NULL : seq[q];
+                        cut = cut || t < 0 || t == eos; c[s] = cut ? eos : t;
+                    }
+                    for (int64_t g = 2; g <= n_gram; ++g) {
+                        uint64_t mixed = (uint64_t) c[0] * hp->ple_layer_multipliers[0];
+                        for (int64_t j = 1; j < g; ++j) mixed ^= (uint64_t) c[j] * hp->ple_layer_multipliers[j];
+                        for (int64_t k = 0; k < per_gram; ++k) { const int64_t h = (g - 2)*per_gram + k; r[i*n_heads + h] = (int32_t) (mixed % hp->ple_head_vocab_sizes[h] + hp->ple_head_offsets[h]); }
+                    }
+                }
+                return ggml_file_rows_push(ple->data, ggml_row_size(ple->type, ple->ne[0]), ple->nb[1], r.data(), (int64_t) r.size());
+            };
+        }
         if (prefetch) {
             // decode: start the direct reads of this token's rows now; the gather in the graph waits for them.
             // LLAMA_PLE_ASYNC=1: prefill too, and the gather node sits in the PLE layer (not first in the graph), so the reads

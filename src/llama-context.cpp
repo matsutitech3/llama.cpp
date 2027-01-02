@@ -5,6 +5,7 @@
 #include "llama-graph.h"
 #include "llama-impl.h"
 #include <functional>
+extern std::function<int(const llama_token *, int32_t, int32_t)> g_qwen4exp_ple_push;   // models/qwen4exp.cpp (llama_prefetch_tokens)
 extern std::function<void(int32_t)> g_qwen4exp_ple_spec;   // models/qwen4exp.cpp (LLAMA_PLE_SPEC)
 #include "llama-batch.h"
 #include "llama-io.h"
@@ -1867,6 +1868,21 @@ void llama_par_copy(void * dst, const void * src, size_t n) {
     }();
     arg = { (char *) dst, (const char *) src, n };
     if (ggml_backend_graph_compute(g_par_backend, g) != GGML_STATUS_SUCCESS) { memcpy(dst, src, n); }
+}
+
+int llama_prefetch_tokens(const llama_token * tokens, int32_t n_hist, int32_t n) {
+    if (!g_qwen4exp_ple_push) { return 0; }   // nothing computed yet
+    const int r = g_qwen4exp_ple_push(tokens, n_hist, n);
+    if (r != 1) { return r; }
+    if (!g_par_backend) { ggml_file_rows_push_submit(0, 1); return 1; }
+    static float dummy[16];
+    static ggml_cgraph * g = [] {
+        ggml_init_params ip = { ggml_tensor_overhead()*8 + ggml_graph_overhead_custom(8, false), nullptr, true };
+        ggml_context * c = ggml_init(ip); ggml_tensor * t = ggml_custom_4d(c, GGML_TYPE_F32, 1, 1, 1, 1, nullptr, 0, [](ggml_tensor *, int ith, int nth, void *) { ggml_file_rows_push_submit(ith, nth); }, GGML_N_TASKS_MAX, nullptr); t->data = dummy;
+        ggml_cgraph * r = ggml_new_graph_custom(c, 8, false); ggml_build_forward_expand(r, t); return r;
+    }();
+    if (ggml_backend_graph_compute(g_par_backend, g) != GGML_STATUS_SUCCESS) { LLAMA_LOG_ERROR("%s: failed\n", __func__); }
+    return 1;
 }
 
 // the rows for the next stage go straight to memory that the front end gives for them (llama_pipe_set_out)

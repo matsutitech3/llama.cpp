@@ -614,6 +614,9 @@ extern "C" {
     // them (ith of nth share) after their own rows; the next gather takes them through ggml_file_rows_cached
     GGML_API void ggml_file_rows_ahead_set(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n);
     GGML_API void ggml_file_rows_ahead_submit(int ith, int nth);
+    // rows of prompts that wait, as soon as they are known: push between graph computes (1: taken, 0: no room now, -1: not available), then submit from all threads
+    GGML_API int  ggml_file_rows_push(const void * base, size_t row_bytes, size_t row_stride, const int32_t * rows, int64_t n);
+    GGML_API void ggml_file_rows_push_submit(int ith, int nth);
     // direct-read syscalls of the PLE table, with optional LLIO (Fugaku SIO) emulation: GGML_IO_EMU="LAT_US,IOPS" (Linux only)
     GGML_API long ggml_io_setup(int nr, unsigned long * ctx);
     GGML_API long ggml_io_submit(unsigned long ctx, long n, void * cbp);

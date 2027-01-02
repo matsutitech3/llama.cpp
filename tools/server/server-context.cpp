@@ -674,6 +674,7 @@ struct server_slot {
     }
 
     int32_t pipe_piece = 0;        // tokens of this slot's prompt in one batch of a pipeline, chosen once per task
+    int     pipe_ahead_task = -1, pipe_ahead = 0;   // tokens of this task's prompt whose table rows have been asked for
     int     pipe_piece_task = -1;
 
     bool can_batch_with(server_slot & other_slot) const {
@@ -1275,6 +1276,30 @@ private:
     // (0: they count as those). The link back has room for a token of every slot, so the first stage can always send
     static int pipe_alone()   { static const int n = getenv("PIPE_ALONE")   ? atoi(getenv("PIPE_ALONE"))   : 0; return n; }
     static int pipe_prompts() { static const int n = getenv("PIPE_PROMPTS") ? atoi(getenv("PIPE_PROMPTS")) : 0; return n; }
+    bool pipe_pushing = false;   // several prompts: pipe_prefetch() reads ahead for all of them
+    // the rows of the per-layer embedding table for prompts that wait or are being read, asked for before their turn (PIPE_ROWS_AHEAD=0: off; n: tokens ahead for each)
+    void pipe_prefetch() {
+        static const int win = getenv("PIPE_ROWS_AHEAD") ? atoi(getenv("PIPE_ROWS_AHEAD")) : 1024; static bool none = false;
+        static const bool single = getenv("PIPE_ROWS_AHEAD") != nullptr;   // a server of one node: only when asked for, until measured
+        pipe_pushing = false; if (win <= 0 || none || (!pipe_async() && !single)) return;
+        int n = 0, longest = 0;
+        for (const auto & s : slots) if (s.state == SLOT_STATE_STARTED || s.state == SLOT_STATE_PROCESSING_PROMPT) { n++; longest = std::max(longest, s.task->n_tokens() - (int) s.prompt.n_tokens()); }
+        if (n == 0 || (n == 1 && longest > 4096)) return;   // one long prompt: each piece names the next (llama_pipe_next_tokens)
+        pipe_pushing = true;
+        for (auto & s : slots) {
+            if ((s.state != SLOT_STATE_STARTED && s.state != SLOT_STATE_PROCESSING_PROMPT) || s.task->type == SERVER_TASK_TYPE_TTS || s.task->type == SERVER_TASK_TYPE_REALTIME) continue;
+            const auto & in = s.task->tokens; const int N = s.task->n_tokens(), at = s.state == SLOT_STATE_STARTED ? (int) s.prompt.tokens.get_common_prefix(in) : (int) s.prompt.n_tokens();
+            if (s.pipe_ahead_task != s.task->id) { s.pipe_ahead_task = s.task->id; s.pipe_ahead = 0; }
+            s.pipe_ahead = std::max(s.pipe_ahead, at);
+            while (s.pipe_ahead < N && s.pipe_ahead < at + win) {
+                const int k = std::min(256, N - s.pipe_ahead), h = std::min(s.pipe_ahead, 8); std::vector<llama_token> t;
+                for (int i = s.pipe_ahead - h; i < s.pipe_ahead + k; i++) t.push_back(in[i]);
+                const int r = llama_prefetch_tokens(t.data(), h, k); if (r < 0) none = true;
+                if (r != 1) return;
+                s.pipe_ahead += k;
+            }
+        }
+    }
     bool pipe_turn = false;  // the batch being built is a prompt's
     bool pipe_reading() const { for (const auto & s : slots) if (s.state == SLOT_STATE_STARTED || s.state == SLOT_STATE_PROCESSING_PROMPT) return true; return false; }
     int  pipe_n(bool prompt) const { int n = 0; for (const auto & f : pipe_flights) n += f.prompt == prompt; return n; }
@@ -4440,6 +4465,8 @@ private:
             }
         });
 
+        pipe_prefetch();
+
         // start populating the batch for this iteration
         batch.clear();
 
@@ -5211,7 +5238,7 @@ private:
                         }
                     }
 
-                    if (pipe_async()) {   // the next piece: its rows of the per-layer embedding table are read while this one computes (21 ms of node 0's 236 per 512 tokens, p136)
+                    if (pipe_async() && !pipe_pushing) {   // the next piece: its rows of the per-layer embedding table are read while this one computes (21 ms of node 0's 236 per 512 tokens, p136)
                         std::vector<llama_token> nx;
                         for (int32_t i = slot.prompt.n_tokens(); i < slot.task->n_tokens() && (int32_t) nx.size() < slot.pipe_piece && input_tokens[i] != LLAMA_TOKEN_NULL; i++) { nx.push_back(input_tokens[i]); }
                         llama_pipe_next_tokens(nx.data(), (int32_t) nx.size());
