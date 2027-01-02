@@ -1240,7 +1240,7 @@ private:
 
     // pipeline (server-pipe.h): batches in flight, oldest first. A slot whose token is in one of them sits out until its logits are back;
     // the others form the next batch, so the users spread over the stages
-    struct pipe_flight { int64_t id; int32_t n_tokens; int32_t off; };
+    struct pipe_flight { int64_t id; int32_t n_tokens; int32_t off; bool prompt; };
     std::deque<pipe_flight> pipe_flights;
     // PIPE_STAT=s: every so many seconds, what the first stage sent and where its time went
     struct {
@@ -1270,6 +1270,17 @@ private:
             }
             it = pipe_saves.erase(it);
         }
+    }
+    // PIPE_ALONE=n: pieces of prompts travel in batches of their own, one behind every n batches of answers (0: together with answers); PIPE_PROMPTS=n: so many of them beside the batches of answers in flight
+    // (0: they count as those). The link back has room for a token of every slot, so the first stage can always send
+    static int pipe_alone()   { static const int n = getenv("PIPE_ALONE")   ? atoi(getenv("PIPE_ALONE"))   : 0; return n; }
+    static int pipe_prompts() { static const int n = getenv("PIPE_PROMPTS") ? atoi(getenv("PIPE_PROMPTS")) : 0; return n; }
+    bool pipe_turn = false;  // the batch being built is a prompt's
+    bool pipe_reading() const { for (const auto & s : slots) if (s.state == SLOT_STATE_STARTED || s.state == SLOT_STATE_PROCESSING_PROMPT) return true; return false; }
+    int  pipe_n(bool prompt) const { int n = 0; for (const auto & f : pipe_flights) n += f.prompt == prompt; return n; }
+    bool pipe_full() const {
+        if (pipe_alone() == 0 || pipe_prompts() == 0) return (int) pipe_flights.size() >= server_stages::in_flight();
+        return pipe_n(false) >= server_stages::in_flight() && (pipe_n(true) >= pipe_prompts() || !pipe_reading());
     }
     int     pipe_since = 0;  // batches of answers since the last piece of a prompt (PIPE_ALONE)
     int64_t pipe_cur  = -1; // the batch that post_decode() works on
@@ -4127,7 +4138,7 @@ private:
             }
         }
 
-        if (pipe_async() && (int) pipe_flights.size() >= server_stages::in_flight()) {
+        if (pipe_async() && pipe_full()) {
             try {
                 pipe_finish_oldest();
             } catch (const std::exception & e) {
@@ -4233,7 +4244,7 @@ private:
                         slot.pipe_batch = id;
                     }
                 }
-                pipe_flights.push_back({ id, n_tokens, off });
+                pipe_flights.push_back({ id, n_tokens, off, pipe_turn });
                 pipe_stat.batch(slots, id, n_tokens, (int) pipe_flights.size(), ggml_time_us() - t_sub);
                 continue; // sampled when the logits are back, see pipe_finish_oldest()
             }
@@ -4438,12 +4449,14 @@ private:
         std::vector<server_slot *> generating;
         std::vector<server_slot *> drafting;
 
-        // PIPE_ALONE=n: pieces of prompts travel in batches of their own, one behind every n batches of answers (0: together with answers)
-        static const int pipe_alone = getenv("PIPE_ALONE") ? atoi(getenv("PIPE_ALONE")) : 0;
-        bool alone = false, turn = false;   // somebody reads; it is a prompt's turn
-        if (pipe_alone > 0 && pipe_async()) {
-            for (const auto & s : slots) alone |= s.state == SLOT_STATE_STARTED || s.state == SLOT_STATE_PROCESSING_PROMPT;
-            turn = alone && pipe_since >= pipe_alone; pipe_since = turn ? 0 : pipe_since + 1;
+        bool alone = false; bool & turn = pipe_turn; turn = false;   // somebody reads; it is a prompt's turn
+        if (pipe_alone() > 0 && pipe_async()) {
+            alone = pipe_reading(); turn = alone && pipe_since >= pipe_alone();
+            if (alone && pipe_prompts() > 0) {
+                bool ready = false; for (const auto & s : slots) ready |= s.state == SLOT_STATE_GENERATING && s.pipe_batch < 0;
+                turn = (turn || !ready || pipe_n(false) >= server_stages::in_flight()) && pipe_n(true) < pipe_prompts();
+            }
+            pipe_since = turn ? 0 : pipe_since + 1;
         }
         const size_t n_generating_max = turn ? 0 : pipe_async() ? pipe_share() : slots.size();
 
@@ -4615,7 +4628,7 @@ private:
             }
 
             iterate(slots, [&](server_slot & slot) {
-                if (!add_ok || batch.size() >= n_batch || (pipe_read && batch.size() > 0)) {
+                if (!add_ok || batch.size() >= n_batch || (pipe_read && (batch.size() > 0 || (alone && pipe_prompts() > 0 && !turn)))) {
                     return; // batch is full, skip remaining slots
                 }
 

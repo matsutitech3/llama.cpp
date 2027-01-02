@@ -3004,6 +3004,18 @@ rwG)
       PD_PAUSE=1 timeout -s KILL 700 python3 a64fx/tools/pd-load.py "chat" $U0 32 2000 400 65536 1 2>&1 | grep -E "RESULT|first token|per user|failed:" | cut -c1-300
       grep -h PIPE_STAT $Q-m/server.log | sed 's/.*PIPE_STAT/   STAT/' | sed -n '2,6p' | cut -c1-330; else tail -n 20 $Q-m/out | cut -c1-220; fi
     touch $Q-m/stop; wait $PA; done; rm -rf $Q-m ;;
+rwH)
+  # as rwG with the rows in the right order; prompts in batches of their own, and beside the answers' limit; answers under load against the same alone                                          ~35 min
+  Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID; n=0
+  for v in "together|X=1|0|40" "own batches|PIPE_ALONE=1|0|40" "own batches, 8 beside the answers|PIPE_ALONE=1 PIPE_PROMPTS=8|0|40" "the same, pieces of 192|PIPE_ALONE=1 PIPE_PROMPTS=8 PIPE_PIECE=192|0|40"; do IFS='|' read l e ck np <<< "$v"; n=$((n + 1)); echo "== $l"
+    rm -rf $Q-m; mkdir -p -m 700 $Q-m; (umask 077; head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $Q-m/key)
+    env SRC=$SRC PROD_TEST=1 PROD_HOLD=1 PROD_TAG=-m PROD_NODRAFT=1 PROD_CRAM=0 PROD_CKPT=$ck PROD_USERS=$np PROD_CTX=262144 PROD_XENV="PIPE_STAT=30 $e" PROD_DIR=$Q-m bash a64fx/serve/node.sh flashnext-8-many > $Q-m/out 2>&1 & PA=$!
+    for i in $(seq 600); do [ -s $Q-m/info ] && break; [ -e $Q-m/gone ] && break; sleep 1; done
+    if [ -s $Q-m/info ]; then U0=$(grep -o 'http://[^/]*' $Q-m/info | head -n 1); export PD_KEY=$(cat $Q-m/key); export CHAT_KW='{ "enable_thinking": false }'
+      PD_PAUSE=1 timeout -s KILL 700 python3 a64fx/tools/pd-load.py "chat" $U0 32 2000 400 65536 1 2>&1 | grep -E "RESULT|first token|per user|failed:" | cut -c1-300
+      SAME_VOCAB=90000 timeout -s KILL 400 python3 a64fx/tools/pipe-same.py $U0 32 2>&1 | tail -n 1 | sed "s/^/   UNDER LOAD: /" | cut -c1-300
+      grep -h PIPE_STAT $Q-m/server.log | sed 's/.*PIPE_STAT/   STAT/' | sed -n '2,6p' | cut -c1-330; else tail -n 20 $Q-m/out | cut -c1-220; fi
+    touch $Q-m/stop; wait $PA; done; rm -rf $Q-m ;;
 qpG)
   # Mistral 5 Nano on 8 nodes that only read: experts as bytes too (GGML_SDOT_X8=3), window 262144                                                                                                ~20 min
   QPM=mistral-4; QPN=8; QPC=$(. a64fx/serve/profiles.sh; profile mistral-4; python3 a64fx/tools/even-cuts.py $MODEL 8); echo "   cuts $QPC"; QPE="GGML_SDOT_X8=1|GGML_SDOT_X8=3" ;;&

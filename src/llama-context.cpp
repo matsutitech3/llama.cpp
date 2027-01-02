@@ -3507,6 +3507,17 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
         n_tokens_prev  += ubatch.n_tokens;
     } while (mctx->next());
 
+    // ubatches of several sequences come in another order than the batch; the next stage takes the rows in the batch's. Without this, two prompts in one batch got each other's rows (a64fx/tools/pipe-same.py)
+    if (g_pipe_rows && cparams.pipe_l1 >= 0 && embd_batch_idxs.size() == (size_t) n_tokens_all) {
+        bool sorted = true; for (size_t i = 0; i < embd_batch_idxs.size() && sorted; i++) { sorted = embd_batch_idxs[i] == (int32_t) i; }
+        if (!sorted) {
+            synchronize();
+            const size_t n_embd = n_embd_nextn_rows(), n = embd_batch_idxs.size();
+            static std::vector<float> tmp; tmp.resize(n*n_embd); llama_par_copy(tmp.data(), g_pipe_rows, n*n_embd*sizeof(float));
+            for (size_t i = 0; i < n; i++) { memcpy(g_pipe_rows + (size_t) embd_batch_idxs[i]*n_embd, tmp.data() + i*n_embd, n_embd*sizeof(float)); }
+        }
+    }
+
     if (layer_inp_dev && ev_layer_inp_written) {
         ggml_backend_event_record(ev_layer_inp_written.get(), layer_inp_backend);
     }
