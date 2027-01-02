@@ -2535,6 +2535,24 @@ mgI)
   for r in 1 2; do for e in GGML_RA=0 GGML_SDOT_SKALL=1 GGML_RA=4 GGML_RA=8 GGML_RA=16 GGML_RA=32 GGML_RA=64 GGML_RA=128 GGML_RA=192 GGML_RA=256 GGML_RA=384; do printf "   %-22s " "$e"; tg $e; done; done
   for e in GGML_SDOT_SKALL=1 GGML_RA=16 GGML_RA=128; do echo "== decode profile $e"
     env $e GGML_OP_PROF=60 GGML_OP_PROF_SKIP=3 timeout -s KILL 600 $mb -p 0 -n 64 -r 1 2>&1 | awk '/=== GGML_OP_PROF \(/{b=""} {b=b"\n"$0} END{print b}' | head -n 16 | cut -c1-135 | sed 's/^/   /'; done ;;
+rmA)
+  # storage: six files by exact name, approved by the user on 2027-01-02, each only if what replaces it is there and no running program of this node or job script of ours uses it; then the results clone packed anew (~10 min)
+  G=$HOME/models; lfs quota -h -u "$USER" "$HOME" 2>/dev/null | awk 'NF>=4{print "   quota before: "$2" of "$3}'
+  : > /tmp/js-$$; for j in $(squeue -h -u "$USER" -o %A); do [ "$j" = "$SLURM_JOB_ID" ] || scontrol write batch_script "$j" - >> /tmp/js-$$ 2>/dev/null; done
+  gone() {   # file, replacement
+    local f=$G/$1 r=$G/$2 b=${1##*/}; [ -f "$f" ] && [ ! -L "$f" ] || { echo "   not there: $1"; return; }; [ -s "$r" ] || { echo "   KEPT $1: $2 is missing"; return; }
+    [ "$b" != model.safetensors ] && grep -v "^ *#" /tmp/js-$$ | grep -q "^ *[A-Z]*MODEL=.*$b" && { echo "   KEPT $1: a job names it"; return; }
+    local n; n=$(stat -c %s "$f"); rm -- "$f" && echo "   deleted $1, $((n / 1048576)) MB"; }
+  gone Qwen4-35B-A3B-BF16.gguf Qwen4-35B-A3B-Q8_0.gguf
+  gone muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf
+  gone muse-glimmer15/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf muse-glimmer15/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf
+  gone nemochonk/dflash2/model.safetensors nemochonk/dflash2/dflash2-q8_0.gguf
+  gone drafters/ggml-mtp-Qwen4-35B-A3B-Q4_0.gguf drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf
+  gone drafters/unsloth-dflash-Qwen4-35B-A3B-Q4_K_M.gguf drafters/unsloth-dflash-Qwen4-35B-A3B-Q8_0.gguf
+  rm -f /tmp/js-$$; R=$HOME/llama-sdot-results; du -sh $R/.git | cut -f 1 | sed 's/^/   results clone before: /'
+  if ls $HOME/*/.git/objects/info/alternates > /dev/null 2>&1 && grep -ls "llama-sdot-results" $HOME/*/.git/objects/info/alternates; then echo "   another clone borrows from it: left as it is"
+  else h=$(git -C $R rev-parse HEAD); time timeout 5400 git -C $R -c pack.threads=12 -c pack.windowMemory=512m -c pack.deltaCacheSize=256m repack -a -d -q; echo "   repack: $?"; git -C $R cat-file -e "$h^{tree}" && git -C $R fsck --connectivity-only HEAD 2>&1 | grep -v dangling | tail -n 3; echo "   check: ${PIPESTATUS[0]}"; fi
+  du -sh $R/.git | cut -f 1 | sed 's/^/   results clone after: /'; lfs quota -h -u "$USER" "$HOME" 2>/dev/null | awk 'NF>=4{print "   quota after: "$2" of "$3}' ;;
 qwA)
   # Prefetch into the next tile / expert (GGML_SDOT_PFX), hc up tiles during the wait (GGML_HC_UPW), the next matrix at a node's end (GGML_NEXT_PF): kernel
   # tests at 48 threads, everything off and everything on; then the raw kernels from HBM                                               ~12 min
