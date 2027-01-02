@@ -1,0 +1,45 @@
+== node fx06.cloud.r-ccs.riken.jp part rwU commit c80e9c2df serve: split.sh, reading nodes + writing servers + router as a launche
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 365G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_15:47:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2027-01-02_04:32:58 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d9f0089e9-7b9aacde0-6b3649f5-21210000-2aeaa0000.bin
+    2027-01-01_21:13:26 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1633256 s ago)
+== stage: untimed load took 28 s
+   memory GB/s / arithmetic: fx06=607/163.81 fx07=608/166.64 fx08=608/166.12 fx09=608/165.94
+00:12:21 ready after 14 s, GB left 11.9 12.0 13.1 15.0
+00:13:27 ready after 80 s, GB left 0.4
+00:13:27 ready after 80 s, GB left 0.4
+00:13:27 ready after 80 s, GB left 0.5
+00:13:27 ready after 80 s, GB left 0.7
+00:13:27 ready after 80 s, GB left 0.4
+00:13:28 ready after 81 s, GB left 0.7
+00:13:28 ready after 81 s, GB left 0.5
+00:13:28 ready after 81 s, GB left 1.2
+== chat, slightly mixed, 32 users: 108 requests in 74 s, 0 failed
+   RESULT chat | level 1 | users 32 | prompt 2255 tok/s | answers 414.3 tok/s (while requests were waiting 452.1) | 88.16 requests/min
+   first token: median 2.2 s, 95% 26.6; prompts under 1k new tokens 1.0 / 3.6 (58), longer 13.6 / 50.6; each answer: median 63.2 tok/s, slowest 5% 37.0; pauses between tokens: 99% 0.04 s, longest 0.7
+   per user (wanted: 30 - 50 tok/s): 99% of the answers at 30 tok/s or more, 81% at 50 or more, slowest 28.1; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   busy: reading 73% of the time (4.2 prompts at once, 4.0 waiting), answering 99% (8.5 at once, 0.0 waiting); conversations sent to the SSD 20, back from it 1, missing there 0
+   longest: 7672 tokens of prompt, first token after 0.6 s, 262 tokens of answer at 55.9 tok/s
+== long windows at once, full windows, answers at the same time, 8 users: 16 requests in 776 s, 0 failed
+   RESULT long windows at once | level 8 | users 8 | prompt 2290 tok/s | answers 3.4 tok/s (while requests were waiting 2.2) | 1.24 requests/min
+   first token: median 114.3 s, 95% 724.9; prompts under 1k new tokens 4.0 / 44.4 (8), longer 429.9 / 724.9; each answer: median 65.6 tok/s, slowest 5% 63.8; pauses between tokens: 99% 0.03 s, longest 0.1
+   per user (wanted: 30 - 50 tok/s): 100% of the answers at 30 tok/s or more, 100% at 50 or more, slowest 63.8; with 64k tokens or more of context: 8 answers, 100% at 30 or more
+   busy: reading 91% of the time (2.3 prompts at once, 1.3 waiting), answering 54% (0.6 at once, 0.1 waiting); conversations sent to the SSD 14, back from it 2, missing there 0
+   longest: 234238 tokens of prompt, first token after 20.0 s, 300 tokens of answer at 65.1 tok/s
+== more than fits, slightly mixed, 12 users: 42 requests in 581 s, 1 failed
+   RESULT more than fits | level 1 | users 12 | prompt 3595 tok/s | answers 19.8 tok/s (while requests were waiting 21.3) | 4.34 requests/min
+   first token: median 2.1 s, 95% 320.9; prompts under 1k new tokens 1.6 / 2.4 (25), longer 191.9 / 539.3; each answer: median 74.8 tok/s, slowest 5% 70.1; pauses between tokens: 99% 0.03 s, longest 0.1
+   per user (wanted: 30 - 50 tok/s): 100% of the answers at 30 tok/s or more, 100% at 50 or more, slowest 66.1; with 64k tokens or more of context: 39 answers, 100% at 30 or more
+   busy: reading 92% of the time (3.4 prompts at once, 0.5 waiting), answering 83% (3.1 at once, 0.1 waiting); conversations sent to the SSD 32, back from it 0, missing there 0
+   failed: 120000 tokens, turn 0: RuntimeError('{"code": 400, "message": "request (276623 tokens) exceeds the available context size (249088 tokens), try increasing it", "type": "exceed_context_size_error", "n_prompt_tokens": 276623, "n_ctx": 24908',) b''
+   longest: 211709 tokens of prompt, first token after 2.4 s, 211 tokens of answer at 67.1 tok/s
+   learned: {"P": {"read": 2426, "ms1": 11.8, "ms_more": 5.0, "move0": 0.3, "move_k": 0.01, "answer": 400, "waiting_tokens": 0}, "D": [{"read": 621, "ms1": 12.9, "ms_more": 5.91, "move0": 1.4, "move_k": 0.0468, "answer": 280, "waiting_tokens": 0}, {"read": 574, "ms1": 13.5, "ms_more": 6.49, "move0": 1.07, "move_k": 0.0356, "answer": 276, "waiting_tokens": 0}, {"read": 636, "ms1": 12.5, "ms_more": 5.09, "move0": 1.76, "move_k": 0.0587, "answer": 294, "waiting_tokens": 0}, {"read": 619, "ms1": 13.1, "ms_more": 5.32, "move0": 1.26, "move_k": 0.0421, "answer": 246, "waiting_tokens": 0}, {"read": 612, "ms1": 13.5, "ms_more": 5.72, "move0": 1.24, "move_k": 0.0412, "answer": 280, "waiting_tokens": 0}, {"read": 573, "ms1": 13.7, "ms_more": 5.86, "move0": 1.02, "move_k": 0.034, "answer": 300, "waiting_tokens": 0}, {"read": 589, "ms1": 13.4, "ms_more": 5.39, "move0": 1.02, "move_k": 0.0341, "answer": 296, "waiting_tokens": 0}, {"read": 582, "ms1": 13.6, "ms_more": 5.8, "move0": 1.12, "move_k": 0.0373, "answer": 273, "waiting_tokens": 0}]} {'here': 114, 'moved': 53, 'home_left': 4} SSD kept 66 back 3 missed 0 turned away 0
+00:32:23 prefill server not used: <HTTPError 400: 'Bad Request (slots/1?action=restore: {"error":{"code":400,"message":"Unable to restore slot: No available space in KV cache or invalid slot save file","type":"invalid_request_error"}})'>
+      1 0: 20.07.965.705 W srv         batch: SLOW STEP: 1024 tokens took this node 2.9 s, 4 batches in flight
+   GB left at the end: 0.4 0.5 0.5 0.5 0.6 0.7 0.8 1.1 11.2 11.3 12.2 14.4
+a64fx/serve/split.sh: line 18: 1645451 Terminated              env PD_AUTO=1 PD_REMOTE=1 PD_ALIVE=10 PD_MAX=${PROD_MAX:-64} PD_CACHE_GB=$((GB * 9 / 10)) $RT python3 a64fx/tools/pd-router.py ${SPLIT_ADDR:-0.0.0.0:18099} $(u r) $UW - 18095 $Q/r 2>> $Q/router.log
+2027-01-03 00:38:03 stopped
+== done
