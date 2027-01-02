@@ -1,0 +1,283 @@
+== node fx06.cloud.r-ccs.riken.jp part rwW commit 446f2aa15 profile of the expert and mixer steps for batches of a given number of
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 365G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_15:47:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2027-01-02_04:32:58 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d9f0089e9-7b9aacde0-6b3649f5-21210000-2aeaa0000.bin
+    2027-01-01_21:13:26 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1635152 s ago)
+== stage: untimed load took 30 s
+== 1,2,3,4 at once, X=1
+00:45:09 ready after 85 s, GB left 3.4 3.5 3.6 6.6
+ready: http://10.129.1.6:18091/v1 (model flashnext); key: first line of /home/users/satoshi.matsuoka/gpl-rdv/prod-573650-w/key; stop: touch /home/users/satoshi.matsuoka/gpl-rdv/prod-573650-w/stop
+   code    1 at once: 66.5 tok/s each (15.0 ms a token), slowest 66.5, longest pause 0.05 s
+   code    2 at once: 49.7 tok/s each (20.1 ms a token), slowest 49.3, longest pause 0.11 s
+   code    3 at once: 39.9 tok/s each (25.0 ms a token), slowest 39.5, longest pause 0.15 s
+   code    4 at once: 33.4 tok/s each (29.9 ms a token), slowest 33.0, longest pause 0.17 s
+   prose   1 at once: 65.1 tok/s each (15.4 ms a token), slowest 65.1, longest pause 0.02 s
+   prose   2 at once: 49.1 tok/s each (20.4 ms a token), slowest 48.9, longest pause 0.08 s
+   prose   3 at once: 40.0 tok/s each (25.0 ms a token), slowest 39.8, longest pause 0.10 s
+   prose   4 at once: 33.1 tok/s each (30.2 ms a token), slowest 32.7, longest pause 0.19 s
+== 1,2,3,4 at once, GGML_MOE_ROUTER_Q8=1
+00:47:51 ready after 85 s, GB left 3.4 3.5 3.6 6.6
+ready: http://10.129.1.6:18091/v1 (model flashnext); key: first line of /home/users/satoshi.matsuoka/gpl-rdv/prod-573650-w/key; stop: touch /home/users/satoshi.matsuoka/gpl-rdv/prod-573650-w/stop
+   code    1 at once: 66.4 tok/s each (15.1 ms a token), slowest 66.4, longest pause 0.05 s
+   code    2 at once: 49.7 tok/s each (20.1 ms a token), slowest 49.3, longest pause 0.11 s
+   code    3 at once: 40.5 tok/s each (24.7 ms a token), slowest 40.1, longest pause 0.15 s
+   code    4 at once: 34.2 tok/s each (29.3 ms a token), slowest 33.7, longest pause 0.18 s
+   prose   1 at once: 65.2 tok/s each (15.3 ms a token), slowest 65.2, longest pause 0.02 s
+   prose   2 at once: 49.8 tok/s each (20.1 ms a token), slowest 49.5, longest pause 0.07 s
+   prose   3 at once: 40.1 tok/s each (24.9 ms a token), slowest 40.1, longest pause 0.08 s
+   prose   4 at once: 33.6 tok/s each (29.7 ms a token), slowest 33.4, longest pause 0.11 s
+== 4 at once, GGML_OP_PROF=32 GGML_OP_PROF_WINDOW=1 GGML_OP_PROF_SKIP=8 GGML_OP_PROF_NAMES=1
+00:50:34 ready after 87 s, GB left 3.4 3.5 3.6 6.6
+ready: http://10.129.1.6:18091/v1 (model flashnext); key: first line of /home/users/satoshi.matsuoka/gpl-rdv/prod-573650-w/key; stop: touch /home/users/satoshi.matsuoka/gpl-rdv/prod-573650-w/stop
+   code    4 at once: 31.6 tok/s each (31.6 ms a token), slowest 31.3, longest pause 0.19 s
+   prose   4 at once: 31.5 tok/s each (31.8 ms a token), slowest 31.5, longest pause 0.04 s
+0: === GGML_OP_PROF (thread 0): compute 643.6 ms, barrier-wait 72.8 ms ===
+0: === per decode graph: wall in ggml_graph_compute 24115 us, host gap between graphs 2193 us (32 graphs) ===
+0: === per decode graph wall: min 14816  p50 15364  p90 16235  max 252764 us ===
+0: op[type,shape,mode]                                                              comp_ms   wait_ms   calls   us/call   TOPS    GB/s
+0: CUSTOM[f32,pp]                                                                     309.6      18.2    2711     120.9   0.00    1103
+0: MAP_CUSTOM1[f32,pp]                                                                 91.0       0.3     143     638.2   0.00       1
+0: MUL_MAT_ID[nvfp4 K=2560 M=128 E=512 used=10 tok=54,pp]                              50.2       0.2      94     536.0   0.66     176
+0: MUL_MAT_ID[nvfp4 K=128 M=2560 E=512 used=10 tok=54,pp]                              28.0       0.2      47     599.5   0.59     157
+0: FLASH_ATTN_EXT[D=256 H=6 Hkv=1 Nq=1 Nkv=2304 k=f16,pp]                              16.8       0.2     192      88.3   0.16      27
+0: FLASH_ATTN_EXT[D=256 H=6 Hkv=1 Nq=1 Nkv=2560 k=f16,pp]                              14.7       0.2     168      88.4   0.18      30
+0: CUSTOM[f32,tg]                                                                      12.6       0.9     391      34.7   0.00     356
+0: MAP_CUSTOM1[f32,tg]                                                                 10.8       0.5     360      31.2   0.00       1
+0: GET_ROWS[f8_e4m3 ne=160x16x1x1,pp]                                                   6.0       4.3      30     340.2   0.00       0
+0: MUL_MAT[bf16 K=2560 M=4096 T=54,pp attn_qkv_gate.weight CPU_SDOT_Q4]                 5.5       3.3      36     243.2   4.66      86
+0: LIGHTNING_INDEXER[f32,tg]                                                            0.6       7.9     360      23.6   0.00    1420
+0: MUL_MAT[bf16 K=2560 M=62080 T=1,tg output.share CPU_SDOT_Q4]                         6.8       0.4      31     232.9   1.36    1365
+0: MUL_MAT[f32 K=2560 M=512 T=54,pp ffn_gate_inp.weight CPU]                            5.7       1.0      47     144.6   0.98      36
+0: GATED_DELTA_NET[f32 ne=1536x182x1x1,pp]                                              5.7       1.0      36     186.9   0.00      14
+0: MUL_MAT[bf16 K=2560 M=3072 T=1,tg attn_q.weight CPU_SDOT_Q4]                         5.5       0.6     360      17.0   0.92     924
+0: FLASH_ATTN_EXT[D=256 H=6 Hkv=1 Nq=54 Nkv=2304 k=f16,pp]                              3.5       2.0      12     456.4   1.67       5
+0: CPY[f32,tg]                                                                          4.9       0.3     176      29.6   0.00      41
+0: MUL_MAT[bf16 K=1536 M=2560 T=1,tg attn_output.weight CPU_SDOT_Q4]                    4.3       0.9     360      14.3   0.55     550
+0: TOP_K[f32,tg]                                                                        4.3       0.2     360      12.6   0.00       0
+0: GET_ROWS[f8_e4m3 ne=160x864x1x1,pp]                                                  3.6       0.6       1    4163.0   0.00       0
+0: MUL_MAT[bf16 K=2560 M=128 T=1,tg indexer.k_proj.weight CPU_SDOT_Q4]                  1.9       2.1     360      11.2   0.06      59
+0: TOP_K_MASK[f16,tg]                                                                   1.8       2.2     360      11.1   0.00       2
+0: MUL_MAT[bf16 K=1536 M=2560 T=54,pp ssm_out.weight CPU_SDOT_Q4]                       2.3       1.3      36      99.8   4.25      79
+0: SET_ROWS[f32,pp]                                                                     2.6       0.9    1536       2.3   0.00   29520
+0: GATED_DELTA_NET[f32 ne=1536x132x1x1,pp]                                              2.9       0.5      36      95.1   0.00      25
+0: MUL_MAT[bf16 K=2560 M=256 T=1,tg attn_v.weight CPU_SDOT_Q4]                          1.0       2.0     360       8.3   0.16     158
+0: ROPE[f32,pp]                                                                         2.3       0.7     768       3.9   0.00       6
+0: MUL_MAT[bf16 K=2560 M=512 T=1,tg indexer.q_proj.weight CPU_SDOT_Q4]                  0.9       2.0     360       8.1   0.32     325
+0: ROPE[f32,tg]                                                                         2.3       0.5     768       3.6   0.00       1
+0: MUL_MAT[bf16 K=2560 M=256 T=1,tg attn_k.weight CPU_SDOT_Q4]                          0.8       1.7     360       6.9   0.19     191
+0: DSV4_HC_POST_X[f32 ne=2560x4x54x1,pp]                                                1.7       0.4      94      22.7   0.00     219
+0: FLASH_ATTN_EXT[D=256 H=6 Hkv=1 Nq=4 Nkv=2560 k=f16,pp]                               2.0       0.0      12     168.0   0.37      16
+0: MUL_MAT[bf16 K=2560 M=192 T=54,pp ffn_gate_shexp.weight CPU_SDOT_Q4]                 0.7       1.0      47      37.0   1.44      27
+0: MUL_MAT[bf16 K=2560 M=3072 T=54,pp attn_q.weight CPU_SDOT_Q4]                        1.6       0.1      12     144.0   5.90     109
+0: ADD[f32 ne=128x1x1x1,tg]                                                             1.2       0.5    1080       1.6   0.00       1
+0: MUL_MAT[bf16 K=2560 M=10240 T=1,tg ple_key.weight CPU_SDOT_Q4]                       1.4       0.2      30      52.9   0.99     990
+0: DSV4_HC_POST_X[f32 ne=2560x4x1x1,pp]                                                 1.1       0.3     361       3.8   0.00      24
+0: MUL_MAT[bf16 K=2560 M=192 T=54,pp ffn_up_shexp.weight CPU_SDOT_Q4]                   0.4       1.0      47      29.5   1.80      33
+0: ADD[f32 ne=2560x54x1x1,pp]                                                           1.0       0.4     470       2.8   0.00    2298
+0: SCALE[f32,tg]                                                                        1.0       0.3     422       3.1   0.00       1
+0: MUL_MAT[bf16 K=2560 M=4096 T=4,pp attn_qkv_gate.weight CPU_SDOT_Q4]                  1.1       0.2      36      35.3   2.38     594
+0: MUL_MAT[bf16 K=1536 M=2560 T=54,pp attn_output.weight CPU_SDOT_Q4]                   0.7       0.4      12      98.1   4.33      80
+0: FILL[f32,tg]                                                                         0.8       0.3     720       1.6   0.00       0
+0: MUL[f32 ne=256x6x1x1,pp]                                                             0.9       0.3     360       3.1   0.00       6
+0: LIGHTNING_INDEXER[f32,pp]                                                            0.1       1.0      24      46.9   0.00     365
+0: MUL_MAT[bf16 K=1536 M=2560 T=4,pp ssm_out.weight CPU_SDOT_Q4]                        1.0       0.0      36      27.8   1.13     283
+0: RMS_NORM[f32 ne=128x1x1x1,tg]                                                        0.3       0.7     360       2.8   0.00       0
+0: TOP_K_MASK[f16,pp]                                                                   0.8       0.2      24      40.6   0.00       7
+0: MUL_MAT[bf16 K=192 M=2560 T=54,pp ffn_down_shexp.weight CPU_SDOT_Q4]                 0.5       0.4      47      20.3   2.62      48
+0: DCONV_CAUSAL[f32 ne=2560x54x1x1,pp]                                                  0.9       0.0      36      26.0   0.00      58
+0: MUL_MAT[bf16 K=2560 M=24 T=54,pp ssm_beta_alpha.weight CPU_SDOT_Q4]                  0.4       0.5      36      25.9   0.26       5
+0: UNARY.SIGMOID[ne=256x6x1x1,pp]                                                       0.6       0.2     360       2.4   0.00       7
+0: MUL[f32 ne=2560x10x54x1,pp]                                                          0.3       0.5      47      16.2   0.00     682
+0: MUL_MAT[bf16 K=2560 M=2560 T=1,tg ple_value.weight CPU_SDOT_Q4]                      0.7       0.1      30      24.5   0.54     536
+0: SOFT_MAX[f32,pp]                                                                     0.7       0.0      47      15.2   0.00      15
+== 4 at once, GGML_MOE_PROF=2 GGML_MOE_PROF_TOK=4 GGML_MOE_PROF_AT=8000 GGML_XG_PROF=4
+00:52:38 ready after 86 s, GB left 3.4 3.6 3.6 6.6
+ready: http://10.129.1.6:18091/v1 (model flashnext); key: first line of /home/users/satoshi.matsuoka/gpl-rdv/prod-573650-w/key; stop: touch /home/users/satoshi.matsuoka/gpl-rdv/prod-573650-w/stop
+   code    4 at once: 32.5 tok/s each (30.8 ms a token), slowest 32.1, longest pause 0.16 s
+   prose   4 at once: 32.1 tok/s each (31.1 ms a token), slowest 32.1, longest pause 0.04 s
+== node 0
+0: persistent per-phase time, us per call over 8000 calls (48 threads, 4 groups of 12; timer 100 MHz)
+0:   phase                            mean      min      max  argmax thread (group)
+0:   quant x                          5.47     5.02     5.70  44 (3)  groups:   5.54   5.64   5.11   5.59
+0:   A2: router rows (of A)          21.96     1.40    29.18  24 (2)  groups:   9.87  25.43  27.20  25.34
+0:   A: wait_all                      6.49     1.70    18.84  2 (0)  groups:  11.82   5.17   3.75   5.22
+0:   routing (top-k, weights)        19.53    18.42    19.86  8 (0)  groups:  19.68  19.56  19.74  19.13
+0:   B: routed gate/up quarter       33.71    28.42    37.63  41 (3)  groups:  30.19  34.00  35.30  35.35
+0:   B: down prefetch                 6.84     6.32     7.46  18 (1)  groups:   6.86   6.99   6.71   6.82
+0:   B: wait_all                      7.43     3.91    12.06  10 (0)  groups:  10.46   7.06   5.88   6.32
+0:   C: quant h (8 + shexp)           5.29     4.99     5.63  35 (2)  groups:   5.20   5.00   5.60   5.33
+0:   C: down + shexp down            28.25    25.30    33.36  11 (0)  groups:  28.56  28.27  28.06  28.12
+0:   C: wait_all (end)                0.00     0.00     0.00  0 (0)  groups:   0.00   0.00   0.00   0.00
+0:   hc: per-stream rms              13.47    12.42    13.99  47 (3)  groups:  12.63  13.67  13.85  13.71
+0:   hc: down/inject matmul          34.05    32.24    35.97  35 (2)  groups:  34.55  33.85  33.81  34.01
+0:   hc: wait_all                    13.82    10.93    15.28  6 (0)  groups:  14.48  13.78  13.44  13.60
+0:   hc: reduce + silu                9.65     8.62    10.30  23 (1)  groups:  10.04  10.09   9.82   8.67
+0:   hc: up + gated mean             15.56    13.97    18.43  44 (3)  groups:  15.55  15.46  15.64  15.59
+0:   A1: shared gate/up (of A)        2.80     0.39    18.79  5 (0)  groups:   9.82   0.41   0.56   0.42
+0:   sum of means                   224.33
+0:   per call (thread 0, 8000 calls): min 0.0  p10 0.0  p50 0.0  p90 0.0  p99 0.0  max 0.0  mean 0.0 us
+0:   calls over 2x median: 0 (0.0%), their excess over the median is nan% of all time
+0: mixer half node, us per call over 5966 calls (48 threads)
+0:   phase                                    mean      min      max  argmax thread (group)
+0:   M1: hc mix + wait_all                   46.81    46.44    47.21  0 (0)  groups:  47.04  46.73  46.62  46.83
+0:   M2/6: quant x, norm+quant o (+CMG)       9.80     8.91    10.23  8 (0)  groups:  10.06   9.95   9.62   9.58
+0:   M3/7: in_proj, ssm_out chunks           30.62    28.56    34.39  23 (1)  groups:  30.63  30.72  30.47  30.65
+0:   M3/7: wait (all / CMG)                   6.68     3.07     9.05  21 (1)  groups:   6.61   6.98   6.99   6.13
+0:   M4/7: conv+silu+l2, reduce+combine      72.36    71.86    74.18  47 (3)  groups:  72.22  72.16  72.53  72.54
+0:   M4: wait_all                             1.95     1.15     2.54  36 (3)  groups:   1.89   1.86   1.81   2.22
+0:   M5: delta rule                          17.34    16.54    19.03  12 (1)  groups:  17.08  17.60  17.62  17.07
+0:   M5: wait_all                             9.14     7.20     9.92  5 (0)  groups:   9.48   8.76   8.90   9.44
+0:   sum of means                           194.70
+0: 1.31.483.812 I slot print_timing: id  0 | task 0 | n_gen =    198, tg =  31.89 t/s, tg_3s =  32.48 t/s
+0: 1.31.515.327 I slot print_timing: id  1 | task 2 | n_gen =    198, tg =  32.56 t/s, tg_3s =  32.46 t/s
+0: 1.31.515.679 I slot print_timing: id  2 | task 4 | n_gen =    198, tg =  32.56 t/s, tg_3s =  32.46 t/s
+0: 1.31.516.031 I slot print_timing: id  3 | task 3 | n_gen =    198, tg =  32.56 t/s, tg_3s =  32.46 t/s
+0: 1.34.511.243 I slot print_timing: id  0 | task 0 | n_gen =    296, tg =  32.05 t/s, tg_3s =  32.37 t/s
+0: 1.34.542.296 I slot print_timing: id  1 | task 2 | n_gen =    296, tg =  32.50 t/s, tg_3s =  32.38 t/s
+0: 1.34.542.651 I slot print_timing: id  2 | task 4 | n_gen =    296, tg =  32.50 t/s, tg_3s =  32.38 t/s
+0: 1.34.542.998 I slot print_timing: id  3 | task 3 | n_gen =    296, tg =  32.50 t/s, tg_3s =  32.38 t/s
+0: 1.34.635.366 I slot print_timing: id  0 | task 0 | prompt eval time =     652.90 ms /    33 tokens (   19.78 ms per token,    50.54 tokens per seco
+0: 1.34.635.381 I slot print_timing: id  0 | task 0 |        eval time =    9329.87 ms /   300 tokens (   31.20 ms per token,    32.05 tokens per seco
+0: 1.34.635.385 I slot print_timing: id  0 | task 0 |       total time =    9982.77 ms /   333 tokens
+0: 1.34.635.387 I slot print_timing: id  0 | task 0 |    graphs reused =        292
+0: 1.34.635.389 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0: 1.34.635.432 I slot      release: id  0 | task 0 | stop processing: n_tokens = 332, truncated = 0
+0: 1.34.666.451 I slot print_timing: id  1 | task 2 | prompt eval time =     613.43 ms /    36 tokens (   17.04 ms per token,    58.69 tokens per seco
+== node 2
+2: persistent per-phase time, us per call over 8000 calls (48 threads, 4 groups of 12; timer 100 MHz)
+2:   phase                            mean      min      max  argmax thread (group)
+2:   quant x                          5.42     4.99     5.69  23 (1)  groups:   5.47   5.65   5.07   5.50
+2:   A2: router rows (of A)          22.09     1.40    27.08  24 (2)  groups:  13.57  25.05  25.63  24.10
+2:   A: wait_all                      5.27     1.62    17.58  1 (0)  groups:   9.45   3.52   3.47   4.65
+2:   routing (top-k, weights)        19.50    18.25    19.83  11 (0)  groups:  19.64  19.55  19.71  19.09
+2:   B: routed gate/up quarter       42.82    36.82    46.59  39 (3)  groups:  38.73  42.91  44.73  44.92
+2:   B: down prefetch                 8.64     7.69    10.16  8 (0)  groups:   8.75   8.58   8.65   8.57
+2:   B: wait_all                      8.59     5.08    13.97  10 (0)  groups:  12.18   8.62   6.52   7.03
+2:   C: quant h (8 + shexp)           6.81     6.60     7.14  39 (3)  groups:   6.62   6.79   6.69   7.12
+2:   C: down + shexp down            32.23    29.06    38.06  8 (0)  groups:  32.54  32.14  32.16  32.10
+2:   C: wait_all (end)                0.00     0.00     0.00  0 (0)  groups:   0.00   0.00   0.00   0.00
+2:   hc: per-stream rms              13.48    12.69    14.22  47 (3)  groups:  12.78  13.49  13.68  13.98
+2:   hc: down/inject matmul          34.03    32.42    36.27  47 (3)  groups:  34.20  33.92  33.97  34.04
+2:   hc: wait_all                    13.50    10.34    15.06  6 (0)  groups:  14.33  13.42  13.31  12.92
+2:   hc: reduce + silu                9.39     8.87     9.90  35 (2)  groups:   8.92   9.66   9.62   9.36
+2:   hc: up + gated mean             15.54    13.86    18.45  8 (0)  groups:  15.69  15.51  15.49  15.47
+2:   A1: shared gate/up (of A)        1.96     0.40    18.13  2 (0)  groups:   6.47   0.44   0.54   0.42
+2:   sum of means                   239.27
+2:   per call (thread 0, 8000 calls): min 0.0  p10 0.0  p50 0.0  p90 0.0  p99 0.0  max 0.0  mean 0.0 us
+2:   calls over 2x median: 0 (0.0%), their excess over the median is nan% of all time
+2: mixer half node, us per call over 5966 calls (48 threads)
+2:   phase                                    mean      min      max  argmax thread (group)
+2:   M1: hc mix + wait_all                   46.65    46.28    47.16  0 (0)  groups:  46.98  46.51  46.49  46.61
+2:   M2/6: quant x, norm+quant o (+CMG)      10.03     8.79    10.61  8 (0)  groups:  10.37  10.27   9.77   9.70
+2:   M3/7: in_proj, ssm_out chunks           30.51    28.50    33.73  35 (2)  groups:  30.44  30.76  30.39  30.46
+2:   M3/7: wait (all / CMG)                   6.40     2.83     8.67  33 (2)  groups:   6.39   6.12   7.01   6.07
+2:   M4/7: conv+silu+l2, reduce+combine      84.14    83.08    85.40  35 (2)  groups:  83.48  83.96  84.30  84.82
+2:   M4: wait_all                             1.96     1.06     2.49  36 (3)  groups:   2.00   1.94   1.73   2.18
+2:   M5: delta rule                          17.32    16.39    18.78  0 (0)  groups:  17.07  17.29  17.66  17.25
+2:   M5: wait_all                             8.84     7.65     9.56  6 (0)  groups:   9.02   8.93   8.56   8.87
+2:   sum of means                           205.85
+== 4 at once, GGML_MOE_PROF=2 GGML_MOE_PROF_TOK=4 GGML_MOE_PROF_AT=8000 GGML_MOE_ROUTER_Q8=1
+00:54:40 ready after 85 s, GB left 3.4 3.5 3.6 6.6
+ready: http://10.129.1.6:18091/v1 (model flashnext); key: first line of /home/users/satoshi.matsuoka/gpl-rdv/prod-573650-w/key; stop: touch /home/users/satoshi.matsuoka/gpl-rdv/prod-573650-w/stop
+   code    4 at once: 33.1 tok/s each (30.2 ms a token), slowest 32.7, longest pause 0.15 s
+   prose   4 at once: 32.8 tok/s each (30.5 ms a token), slowest 32.8, longest pause 0.04 s
+== node 0
+0: persistent per-phase time, us per call over 8000 calls (48 threads, 4 groups of 12; timer 100 MHz)
+0:   phase                            mean      min      max  argmax thread (group)
+0:   quant x                          5.44     5.07     5.82  23 (1)  groups:   5.38   5.77   5.14   5.49
+0:   A2: router rows (of A)           6.17     0.43    13.65  34 (2)  groups:   0.67   3.52  10.56   9.95
+0:   A: wait_all                      7.55     2.79    15.27  4 (0)  groups:   9.12   8.76   6.01   6.31
+0:   routing (top-k, weights)        20.15    18.36    20.39  34 (2)  groups:  20.10  20.19  20.30  20.01
+0:   B: routed gate/up quarter       33.48    28.50    37.50  41 (3)  groups:  30.37  33.66  34.72  35.17
+0:   B: down prefetch                 7.32     6.67     8.00  44 (3)  groups:   7.06   7.43   7.43   7.37
+0:   B: wait_all                      7.34     3.82    12.13  6 (0)  groups:  10.51   7.12   5.95   5.79
+0:   C: quant h (8 + shexp)           5.48     5.36     5.78  47 (3)  groups:   5.38   5.39   5.40   5.77
+0:   C: down + shexp down            28.31    25.45    33.57  11 (0)  groups:  28.71  28.21  28.11  28.20
+0:   C: wait_all (end)                0.00     0.00     0.00  0 (0)  groups:   0.00   0.00   0.00   0.00
+0:   hc: per-stream rms              13.40    12.13    14.42  35 (2)  groups:  12.20  13.43  14.13  13.84
+0:   hc: down/inject matmul          34.24    32.44    36.57  47 (3)  groups:  34.49  34.16  34.06  34.27
+0:   hc: wait_all                    13.39    10.14    15.26  6 (0)  groups:  14.51  13.32  12.81  12.92
+0:   hc: reduce + silu                9.22     8.40     9.98  35 (2)  groups:   8.45   9.62   9.70   9.13
+0:   hc: up + gated mean             15.56    13.97    18.49  8 (0)  groups:  15.68  15.48  15.57  15.50
+0:   A1: shared gate/up (of A)        3.36     0.60    12.08  15 (1)  groups:   7.56   4.38   0.82   0.66
+0:   sum of means                   210.43
+0:   per call (thread 0, 8000 calls): min 0.0  p10 0.0  p50 0.0  p90 0.0  p99 0.0  max 0.0  mean 0.0 us
+0:   calls over 2x median: 0 (0.0%), their excess over the median is nan% of all time
+0: mixer half node, us per call over 5966 calls (48 threads)
+0:   phase                                    mean      min      max  argmax thread (group)
+0:   M1: hc mix + wait_all                   46.69    46.29    47.00  4 (0)  groups:  46.90  46.59  46.49  46.78
+0:   M2/6: quant x, norm+quant o (+CMG)      10.17     9.05    10.96  8 (0)  groups:  10.72  10.35   9.78   9.83
+0:   M3/7: in_proj, ssm_out chunks           30.87    28.77    34.22  35 (2)  groups:  30.68  31.27  30.87  30.68
+0:   M3/7: wait (all / CMG)                   6.72     2.81     9.13  24 (2)  groups:   6.82   6.53   7.20   6.33
+0:   M4/7: conv+silu+l2, reduce+combine      75.69    74.57    77.45  36 (3)  groups:  75.13  74.95  76.00  76.70
+0:   M4: wait_all                             1.91     1.05     2.44  36 (3)  groups:   1.87   1.91   1.76   2.12
+0:   M5: delta rule                          17.17    15.97    18.63  0 (0)  groups:  16.79  17.14  17.54  17.20
+0:   M5: wait_all                             8.88     7.65     9.89  1 (0)  groups:   9.22   8.93   8.57   8.82
+0:   sum of means                           198.11
+0: 1.30.403.007 I slot print_timing: id  0 | task 0 | n_gen =    199, tg =  32.34 t/s, tg_3s =  32.82 t/s
+0: 1.30.463.708 I slot print_timing: id  1 | task 2 | n_gen =    200, tg =  33.05 t/s, tg_3s =  32.84 t/s
+0: 1.30.464.074 I slot print_timing: id  2 | task 3 | n_gen =    200, tg =  33.05 t/s, tg_3s =  32.84 t/s
+0: 1.30.464.433 I slot print_timing: id  3 | task 4 | n_gen =    200, tg =  33.05 t/s, tg_3s =  32.84 t/s
+0: 1.33.424.283 I slot print_timing: id  0 | task 0 | n_gen =    299, tg =  32.59 t/s, tg_3s =  33.10 t/s
+0: 1.33.454.182 I slot print_timing: id  0 | task 0 | prompt eval time =     656.25 ms /    36 tokens (   18.23 ms per token,    54.86 tokens per seco
+0: 1.33.454.199 I slot print_timing: id  0 | task 0 |        eval time =    9173.23 ms /   300 tokens (   30.68 ms per token,    32.59 tokens per seco
+0: 1.33.454.203 I slot print_timing: id  0 | task 0 |       total time =    9829.48 ms /   336 tokens
+0: 1.33.454.208 I slot print_timing: id  0 | task 0 |    graphs reused =        293
+0: 1.33.454.212 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0: 1.33.454.256 I slot      release: id  0 | task 0 | stop processing: n_tokens = 335, truncated = 0
+0: 1.33.485.046 I slot print_timing: id  1 | task 2 | prompt eval time =     615.53 ms /    35 tokens (   17.59 ms per token,    56.86 tokens per seco
+0: 1.33.485.063 I slot print_timing: id  1 | task 2 |        eval time =    9042.51 ms /   300 tokens (   30.24 ms per token,    33.07 tokens per seco
+0: 1.33.485.066 I slot print_timing: id  1 | task 2 |       total time =    9658.04 ms /   335 tokens
+0: 1.33.485.077 I slot print_timing: id  1 | task 2 |    graphs reused =        293
+== node 2
+2: persistent per-phase time, us per call over 8000 calls (48 threads, 4 groups of 12; timer 100 MHz)
+2:   phase                            mean      min      max  argmax thread (group)
+2:   quant x                          5.40     4.98     5.62  44 (3)  groups:   5.41   5.56   5.08   5.54
+2:   A2: router rows (of A)           6.99     0.43    11.11  44 (3)  groups:   0.70   7.01   9.62  10.63
+2:   A: wait_all                      6.51     2.29    14.06  4 (0)  groups:   8.50   7.03   5.93   4.60
+2:   routing (top-k, weights)        20.10    18.32    20.38  2 (0)  groups:  20.16  20.09  20.06  20.08
+2:   B: routed gate/up quarter       43.21    36.98    47.43  27 (2)  groups:  38.81  43.40  45.59  45.05
+2:   B: down prefetch                 9.11     8.01    10.70  44 (3)  groups:   9.07   9.17   9.02   9.19
+2:   B: wait_all                      8.14     4.23    14.19  10 (0)  groups:  12.40   8.01   5.92   6.25
+2:   C: quant h (8 + shexp)           6.09     5.86     6.37  0 (0)  groups:   6.36   5.89   6.01   6.09
+2:   C: down + shexp down            32.27    29.16    37.94  8 (0)  groups:  32.43  32.21  32.24  32.19
+2:   C: wait_all (end)                0.00     0.00     0.00  0 (0)  groups:   0.00   0.00   0.00   0.00
+2:   hc: per-stream rms              13.42    12.57    14.32  47 (3)  groups:  12.69  13.41  13.67  13.92
+2:   hc: down/inject matmul          34.13    32.74    36.41  47 (3)  groups:  34.19  33.93  34.20  34.21
+2:   hc: wait_all                    13.42    10.36    15.00  6 (0)  groups:  14.30  13.56  12.89  12.93
+2:   hc: reduce + silu                8.92     8.35     9.42  35 (2)  groups:   8.40   9.07   9.17   9.05
+2:   hc: up + gated mean             15.65    13.96    18.49  8 (0)  groups:  15.76  15.65  15.67  15.51
+2:   A1: shared gate/up (of A)        2.47     0.56    12.87  13 (1)  groups:   6.86   1.69   0.75   0.58
+2:   sum of means                   225.84
+2:   per call (thread 0, 8000 calls): min 0.0  p10 0.0  p50 0.0  p90 0.0  p99 0.0  max 0.0  mean 0.0 us
+2:   calls over 2x median: 0 (0.0%), their excess over the median is nan% of all time
+2: mixer half node, us per call over 5966 calls (48 threads)
+2:   phase                                    mean      min      max  argmax thread (group)
+2:   M1: hc mix + wait_all                   46.38    45.96    46.72  0 (0)  groups:  46.63  46.30  46.15  46.44
+2:   M2/6: quant x, norm+quant o (+CMG)       9.91     8.82    10.80  8 (0)  groups:  10.58   9.99   9.52   9.54
+2:   M3/7: in_proj, ssm_out chunks           30.80    28.59    34.06  20 (1)  groups:  30.57  31.40  30.64  30.58
+2:   M3/7: wait (all / CMG)                   6.52     2.87     8.68  33 (2)  groups:   6.51   6.23   7.09   6.24
+2:   M4/7: conv+silu+l2, reduce+combine      85.63    84.98    86.92  35 (2)  groups:  85.27  85.42  85.59  86.25
+2:   M4: wait_all                             2.04     1.23     2.64  36 (3)  groups:   1.93   1.99   1.92   2.33
+2:   M5: delta rule                          17.26    16.25    18.83  32 (2)  groups:  16.84  17.37  17.69  17.12
+2:   M5: wait_all                             8.54     6.86    10.15  0 (0)  groups:   9.00   8.46   8.06   8.64
+2:   sum of means                           207.08
+2: ggml-xgroup: round 32114: 42 ms for node 3
+2: ggml-xgroup: round 32114: 42 ms for node 3
+2: ggml-xgroup: round 32114: 42 ms for node 3
+2: ggml-xgroup: round 32114: 42 ms for node 3
+2: ggml-xgroup: round 32114: 42 ms for node 3
+2: ggml-xgroup: round 32114: 42 ms for node 3
+2: ggml-xgroup: round 32114: 42 ms for node 3
+2: ggml-xgroup: round 32114: 42 ms for node 3
+2: ggml-xgroup: round 32114: 42 ms for node 3
+2: ggml-xgroup: round 32114: 42 ms for node 3
+2: ggml-xgroup: round 32114: 42 ms for node 3
+2: ggml-xgroup: round 32114: 42 ms for node 3
+2: ggml-xgroup: round 32114: 42 ms for node 3
+2: ggml-xgroup: round 32114: 42 ms for node 3
+2: ggml-xgroup: round 32114: 42 ms for node 3
+== done
