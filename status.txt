@@ -1,11 +1,10 @@
-time    2027-01-02 15:43:26
+time    2027-01-02 15:49:33
 host    login2
 head    e674daf
 pipe    1439e24
 home    138T 33% free, used; quota 1016G of 1T
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
-    572805      b300             oz25-b04  R       3:17  2027-01-02T15:40:09 b300-00
 booked job 551660
 booked job 551811
 booked job 551914
