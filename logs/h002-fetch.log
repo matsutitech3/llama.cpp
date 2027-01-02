@@ -1,0 +1,42 @@
+== watch, commit 78ab4b3, 2027-01-03 03:03:36
+30
+hpbfs_mpi.cpp:185:48: remark: vectorized loop (vectorization width: 4, bit width: 128, interleaved count: 1) [-Rpass=sve-loop-vectorize]
+/usr/lib/gcc/aarch64-redhat-linux/8/../../../../include/c++/8/bits/stl_algobase.h:176:7: remark: vectorized loop (vectorization width: 4, bit width: 128, interleaved count: 1) [-Rpass=sve-loop-vectorize]
+hpbfs_mpi.cpp:211:83: remark: vectorized loop (vectorization width: 2, bit width: 128, interleaved count: 1) [-Rpass=sve-loop-vectorize]
+##### log-build-573788.txt
+fx27.cloud.r-ccs.riken.jp
+Model name:          A64FX
+always madvise [never]
+mlx5_0
+100 Gb/sec (4X EDR)
+FCC (FCC) 4.11.1 20240117
+simulating gcc version 6.1
+              total        used        free      shared  buff/cache   available
+Mem:             31           1          28           0           0          26
+30
+-rwxrwxr-x 1 satoshi.matsuoka satoshi.matsuoka 475848 Jan  3 02:55 hpbfs
+573788        hpb-build  COMPLETED   00:00:16            fx27 
+##### log-n1-573789.txt
+nodes 1: fx27
+=== 20 1024 16 2 2 1 0.5 1 1
+graph built 1.6 s
+index built 0.4 s, 0.10 GB/rank
+{"mode":"base","scale":20,"ranks":4,"grid":"2x2","threads":12,"hubs":1024,"roots":16,"validated":16,"fail":0,"gamma":1,"GTEPS":1.550,"ms_mean":10.827,"ms_min":10.153,"ms_max":12.429,"levels":5.81,"pulls":2.25,"searched_vertices":5.066e+05,"nonleaf":506600,"nonisolated":646298,"frontier_edges":3.113e+07,"graph_s":1.6,"index_s":0.4,"index_GB_rank":0.096,"graph_GB_rank":0.066,"ms":{"row_bcast":0.0080,"index_scan":0.0000,"push_local":0.7760,"push_net":0.3809,"expand_net":1.0066,"pull_local":7.2237,"rotate_net":0.1076,"fold_net":0.3067,"unfinished_set":0.0924,"sync":0.9013},"KB_per_rank":{"push_net":197.68,"expand_net":29.43,"rotate_net":35.86,"fold_net":153.09}}
+{"mode":"hub","scale":20,"ranks":4,"grid":"2x2","threads":12,"hubs":1024,"roots":16,"validated":16,"fail":0,"gamma":0.5,"GTEPS":4.825,"ms_mean":3.477,"ms_min":2.437,"ms_max":6.494,"levels":4.44,"pulls":0.88,"searched_vertices":1.658e+04,"nonleaf":506600,"nonisolated":646298,"frontier_edges":1.149e+06,"graph_s":1.6,"index_s":0.4,"index_GB_rank":0.096,"graph_GB_rank":0.066,"ms":{"row_bcast":0.0336,"index_scan":2.0223,"push_local":0.4792,"push_net":0.3003,"expand_net":0.0246,"pull_local":0.2748,"rotate_net":0.0123,"fold_net":0.0367,"unfinished_set":0.0562,"sync":0.2162},"KB_per_rank":{"row_bcast":0.26,"push_net":185.01,"expand_net":6.13,"rotate_net":13.94,"fold_net":9.64}}
+exit 0 wall 3 s
+=== 23 1024 64 2 2 1 0.5 1 1
+graph built 14.5 s
+index built 3.0 s, 0.66 GB/rank
+{"mode":"base","scale":23,"ranks":4,"grid":"2x2","threads":12,"hubs":1024,"roots":64,"validated":64,"fail":0,"gamma":1,"GTEPS":1.911,"ms_mean":70.238,"ms_min":65.225,"ms_max":80.056,"levels":5.94,"pulls":2.23,"searched_vertices":3.52e+06,"nonleaf":3519623,"nonisolated":4609726,"frontier_edges":2.565e+08,"graph_s":14.5,"index_s":3.0,"index_GB_rank":0.663,"graph_GB_rank":0.537,"ms":{"row_bcast":0.0074,"index_scan":0.0000,"push_local":6.1014,"push_net":2.0335,"expand_net":6.4912,"pull_local":47.4065,"rotate_net":0.3883,"fold_net":1.6431,"unfinished_set":0.4457,"sync":5.6889},"KB_per_rank":{"push_net":1846.55,"expand_net":195.83,"rotate_net":246.10,"fold_net":1046.84}}
+{"mode":"hub","scale":23,"ranks":4,"grid":"2x2","threads":12,"hubs":1024,"roots":64,"validated":64,"fail":0,"gamma":0.5,"GTEPS":7.239,"ms_mean":18.541,"ms_min":12.266,"ms_max":29.388,"levels":4.81,"pulls":1.28,"searched_vertices":2.668e+05,"nonleaf":3519623,"nonisolated":4609726,"frontier_edges":1.768e+07,"graph_s":14.5,"index_s":3.0,"index_GB_rank":0.663,"graph_GB_rank":0.537,"ms":{"row_bcast":0.0260,"index_scan":10.1225,"push_local":1.8229,"push_net":0.7478,"expand_net":0.3581,"pull_local":4.1890,"rotate_net":0.0438,"fold_net":0.1352,"unfinished_set":0.4030,"sync":0.6665},"KB_per_rank":{"row_bcast":0.26,"push_net":602.59,"expand_net":81.35,"rotate_net":141.12,"fold_net":181.01}}
+exit 0 wall 33 s
+573789           hpb-n1  COMPLETED   00:00:37            fx27 
+##### log-n2-573790.txt
+nodes 2: fx[14-15]
+=== 24 1024 64 2 4 1 0.5 1 1
+graph built 15.2 s
+index built 3.9 s, 0.63 GB/rank
+{"mode":"base","scale":24,"ranks":8,"grid":"2x4","threads":12,"hubs":1024,"roots":64,"validated":64,"fail":0,"gamma":1,"GTEPS":2.816,"ms_mean":95.336,"ms_min":73.040,"ms_max":152.356,"levels":6.08,"pulls":2.31,"searched_vertices":6.715e+06,"nonleaf":6714730,"nonisolated":8872574,"frontier_edges":5.164e+08,"graph_s":15.2,"index_s":3.9,"index_GB_rank":0.632,"graph_GB_rank":0.561,"ms":{"row_bcast":0.0129,"index_scan":0.0000,"push_local":5.2312,"push_net":20.7461,"expand_net":5.7152,"pull_local":48.2647,"rotate_net":1.2286,"fold_net":2.0320,"unfinished_set":0.4370,"sync":11.6288},"KB_per_rank":{"push_net":1966.12,"expand_net":191.69,"rotate_net":729.49,"fold_net":2215.75}}
+{"mode":"hub","scale":24,"ranks":8,"grid":"2x4","threads":12,"hubs":1024,"roots":64,"validated":64,"fail":0,"gamma":0.5,"GTEPS":10.880,"ms_mean":24.672,"ms_min":12.749,"ms_max":66.944,"levels":5.05,"pulls":1.45,"searched_vertices":6.187e+05,"nonleaf":6714730,"nonisolated":8872574,"frontier_edges":3.666e+07,"graph_s":15.2,"index_s":3.9,"index_GB_rank":0.632,"graph_GB_rank":0.561,"ms":{"row_bcast":0.0336,"index_scan":8.9599,"push_local":1.4697,"push_net":5.0761,"expand_net":0.5928,"pull_local":5.6308,"rotate_net":0.5373,"fold_net":0.2825,"unfinished_set":0.4268,"sync":1.6306},"KB_per_rank":{"row_bcast":0.26,"push_net":547.04,"expand_net":85.64,"rotate_net":458.40,"fold_net":350.36}}
+exit 0 wall 46 s
+573790           hpb-n2  COMPLETED   00:00:47       fx[14-15] 

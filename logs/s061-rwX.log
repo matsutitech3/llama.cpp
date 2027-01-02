@@ -1,0 +1,139 @@
+== node fx14.cloud.r-ccs.riken.jp part rwX commit 733f56fe3 one-node steps: partial sums between the nodes in 16-bit floats, route
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx14-root xfs, free 272G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_21:38:37 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-27_15:29:01 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2027-01-02_22:15:28 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d9f0089e9-7b9aacde0-6b3649f5-21210000-2aeaa0000.bin
+    2027-01-01_20:20:34 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1746415 s ago)
+== stage: untimed load took 29 s
+== 1,2,3,4 at once, GGML_TP_F16=0 GGML_MOE_ROUTER_BF16=0
+02:48:00 ready after 119 s, GB left 3.2 3.4 3.7 6.7
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern skyscrapers and traditional temples. It is globally recognized as a major economic hub and a cultural center famous for its cutt
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A n
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hou
+PROBE 200 places up to 11648 tokens: loss 1.2800 (reference)
+   code    1 at once: 64.0 tok/s each (15.6 ms a token), slowest 64.0, longest pause 0.09 s
+   code    2 at once: 47.3 tok/s each (21.1 ms a token), slowest 47.3, longest pause 0.14 s
+   code    3 at once: 38.4 tok/s each (26.0 ms a token), slowest 37.6, longest pause 0.27 s
+   code    4 at once: 32.2 tok/s each (31.1 ms a token), slowest 31.5, longest pause 0.31 s
+   prose   1 at once: 65.0 tok/s each (15.4 ms a token), slowest 65.0, longest pause 0.02 s
+   prose   2 at once: 47.6 tok/s each (21.0 ms a token), slowest 46.9, longest pause 0.18 s
+   prose   3 at once: 38.5 tok/s each (26.0 ms a token), slowest 37.8, longest pause 0.21 s
+   prose   4 at once: 32.6 tok/s each (30.6 ms a token), slowest 32.6, longest pause 0.04 s
+== 1,2,3,4 at once, X=1
+02:52:23 ready after 89 s, GB left 3.1 3.6 3.6 6.6
+   ANSWER "The capital of Japan is Tokyo, a sprawling metropolis that serves as the nation's political and economic hub. It is renowned for its unique blend of ultra-modern skyscrapers and traditional temples, as well as its vibrant pop cul
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A n
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hou
+PROBE 200 places: loss 1.2807, reference 1.2800; same first token 95.5 %; KL divergence over its 40 best 0.0072
+   code    1 at once: 64.0 tok/s each (15.6 ms a token), slowest 64.0, longest pause 0.09 s
+   code    2 at once: 48.4 tok/s each (20.7 ms a token), slowest 47.4, longest pause 0.28 s
+   code    3 at once: 39.3 tok/s each (25.4 ms a token), slowest 38.4, longest pause 0.30 s
+   code    4 at once: 33.4 tok/s each (29.9 ms a token), slowest 32.6, longest pause 0.32 s
+   prose   1 at once: 65.5 tok/s each (15.3 ms a token), slowest 65.5, longest pause 0.02 s
+   prose   2 at once: 48.9 tok/s each (20.4 ms a token), slowest 48.2, longest pause 0.19 s
+   prose   3 at once: 39.7 tok/s each (25.2 ms a token), slowest 39.1, longest pause 0.20 s
+   prose   4 at once: 33.6 tok/s each (29.7 ms a token), slowest 33.0, longest pause 0.25 s
+== 1,2,3,4 at once, GGML_TP_F16=0
+02:57:15 ready after 90 s, GB left 3.2 3.5 3.6 6.7
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern skyscrapers and traditional temples. It is globally recognized as a major economic hub and a cultural center famous for its cutt
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A n
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hou
+PROBE 200 places: loss 1.2800, reference 1.2800; same first token 100.0 %; KL divergence over its 40 best 0.0000
+   code    1 at once: 63.7 tok/s each (15.7 ms a token), slowest 63.7, longest pause 0.11 s
+   code    2 at once: 47.8 tok/s each (20.9 ms a token), slowest 47.2, longest pause 0.17 s
+   code    3 at once: 38.3 tok/s each (26.1 ms a token), slowest 37.5, longest pause 0.27 s
+   code    4 at once: 32.7 tok/s each (30.5 ms a token), slowest 32.1, longest pause 0.27 s
+   prose   1 at once: 64.6 tok/s each (15.5 ms a token), slowest 64.6, longest pause 0.02 s
+   prose   2 at once: 48.3 tok/s each (20.7 ms a token), slowest 48.3, longest pause 0.03 s
+   prose   3 at once: 39.2 tok/s each (25.5 ms a token), slowest 39.2, longest pause 0.03 s
+   prose   4 at once: 32.7 tok/s each (30.6 ms a token), slowest 32.2, longest pause 0.23 s
+== 4 at once, GGML_MOE_PROF=2 GGML_MOE_PROF_TOK=4 GGML_MOE_PROF_AT=8000
+03:01:46 ready after 88 s, GB left 3.5 3.6 3.6 6.6
+   code    4 at once: 33.3 tok/s each (30.1 ms a token), slowest 33.0, longest pause 0.18 s
+   prose   4 at once: 33.4 tok/s each (29.9 ms a token), slowest 33.4, longest pause 0.04 s
+== node 0
+0: persistent per-phase time, us per call over 8000 calls (48 threads, 4 groups of 12; timer 100 MHz)
+0:   phase                            mean      min      max  argmax thread (group)
+0:   quant x                          5.36     4.99     5.64  23 (1)  groups:   5.40   5.59   5.10   5.36
+0:   A2: router rows (of A)          15.05     1.37    23.01  22 (1)  groups:   1.48  18.45  20.20  20.08
+0:   A: wait_all                      6.71     0.70    22.01  8 (0)  groups:  13.67   4.55   4.38   4.25
+0:   routing (top-k, weights)        20.50    19.41    20.78  22 (1)  groups:  20.54  20.65  20.46  20.37
+0:   B: routed gate/up quarter       36.71    31.52    40.68  29 (2)  groups:  34.36  36.48  38.12  37.89
+0:   B: down prefetch                 7.62     6.93     8.33  12 (1)  groups:   7.69   7.72   7.71   7.39
+0:   B: wait_all                      6.74     3.09    10.61  6 (0)  groups:   8.67   7.06   5.28   5.96
+0:   C: quant h (8 + shexp)           5.07     4.92     5.31  17 (1)  groups:   4.95   5.26   4.95   5.13
+0:   C: down + shexp down            28.68    25.56    33.67  11 (0)  groups:  28.93  28.54  28.59  28.64
+0:   C: wait_all (end)                6.32     5.35     7.17  47 (3)  groups:   6.28   5.95   6.50   6.56
+0:   hc: per-stream rms              13.73    12.70    14.43  35 (2)  groups:  12.85  13.80  14.32  13.93
+0:   hc: down/inject matmul          34.12    32.43    36.39  35 (2)  groups:  34.64  33.87  33.97  34.01
+0:   hc: wait_all                    12.60     9.63    13.84  32 (2)  groups:  12.86  12.64  12.31  12.59
+0:   hc: reduce + silu                9.13     8.82     9.80  35 (2)  groups:   9.04   9.07   9.51   8.87
+0:   hc: up + gated mean             15.41    13.61    18.24  8 (0)  groups:  15.55  15.42  15.43  15.23
+0:   A1: shared gate/up (of A)        3.41     0.74    11.62  7 (0)  groups:  10.30   1.63   0.93   0.77
+0:   group: wait_all, send            7.79     2.60    13.96  0 (0)  groups:   7.84   7.58   8.00   7.73
+0:   group: other nodes' parts       48.21    44.25    49.22  7 (0)  groups:  48.11  48.25  48.29  48.17
+0:   sum of means                   283.17
+0:   per call (thread 0, 8000 calls): min 0.0  p10 0.0  p50 0.0  p90 0.0  p99 0.0  max 0.0  mean 0.0 us
+0:   calls over 2x median: 0 (0.0%), their excess over the median is nan% of all time
+0: mixer half node, us per call over 5983 calls (48 threads)
+0:   phase                                    mean      min      max  argmax thread (group)
+0:   M1: hc mix + wait_all                   45.65    45.34    45.92  37 (3)  groups:  45.74  45.57  45.58  45.72
+0:   M2/6: quant x, norm+quant o (+CMG)      10.28     9.14    10.81  8 (0)  groups:  10.58  10.09  10.21  10.27
+0:   M3/7: in_proj, ssm_out chunks           30.73    28.51    33.90  23 (1)  groups:  30.74  31.22  30.66  30.32
+0:   M3/7: wait (all / CMG)                   6.38     2.73     8.50  18 (1)  groups:   6.43   6.52   6.65   5.94
+0:   M4/7: conv+silu+l2, reduce+combine       9.96     9.28    11.58  35 (2)  groups:   9.88   9.73  10.10  10.12
+0:   M4: wait_all                             2.10     0.91     2.76  36 (3)  groups:   2.10   2.00   1.95   2.37
+0:   M5: delta rule                          18.69    17.54    20.36  24 (2)  groups:  18.55  18.74  19.01  18.45
+0:   M5: wait_all                            12.50    10.61    13.71  0 (0)  groups:  12.72  12.47  12.09  12.74
+0:   M7: own part to the buffer               1.08     0.81     1.28  38 (3)  groups:   1.04   1.07   1.09   1.11
+0:   M7: wait_all, send                       2.95     2.10     7.04  0 (0)  groups:   2.70   2.37   3.20   3.51
+0:   M7: other nodes' parts                  28.53    24.75    29.41  18 (1)  groups:  28.43  28.64  28.53  28.51
+0:   sum of means                           168.86
+== node 2
+2: persistent per-phase time, us per call over 8000 calls (48 threads, 4 groups of 12; timer 100 MHz)
+2:   phase                            mean      min      max  argmax thread (group)
+2:   quant x                          5.42     5.01     5.68  23 (1)  groups:   5.47   5.64   5.12   5.46
+2:   A2: router rows (of A)          15.36     1.39    20.61  12 (1)  groups:   4.63  19.43  18.59  18.79
+2:   A: wait_all                      5.53     1.58    20.34  9 (0)  groups:  11.38   2.80   4.22   3.71
+2:   routing (top-k, weights)        20.48    19.33    20.72  2 (0)  groups:  20.51  20.62  20.48  20.31
+2:   B: routed gate/up quarter       47.07    41.34    50.28  27 (2)  groups:  44.18  47.03  48.69  48.39
+2:   B: down prefetch                 9.42     8.30    10.94  20 (1)  groups:   9.37   9.58   9.31   9.42
+2:   B: wait_all                      6.96     3.84    11.01  10 (0)  groups:   9.63   6.89   5.45   5.86
+2:   C: quant h (8 + shexp)           5.72     5.50     5.95  41 (3)  groups:   5.52   5.73   5.69   5.93
+2:   C: down + shexp down            32.90    29.80    38.77  44 (3)  groups:  32.82  32.98  32.83  32.98
+2:   C: wait_all (end)                6.37     5.36     7.14  47 (3)  groups:   6.28   6.04   6.59   6.59
+2:   hc: per-stream rms              13.59    13.23    13.99  36 (3)  groups:  13.33  13.79  13.38  13.88
+2:   hc: down/inject matmul          34.05    32.68    36.59  35 (2)  groups:  34.19  33.93  34.23  33.84
+2:   hc: wait_all                    12.40     9.82    14.09  32 (2)  groups:  12.65  11.97  12.58  12.39
+2:   hc: reduce + silu                8.75     8.03     9.29  35 (2)  groups:   8.09   8.92   9.00   9.00
+2:   hc: up + gated mean             15.55    13.68    18.52  8 (0)  groups:  15.82  15.57  15.39  15.41
+2:   A1: shared gate/up (of A)        2.40     0.67    11.17  5 (0)  groups:   7.40   0.69   0.77   0.72
+2:   group: wait_all, send            8.80     2.66    16.27  0 (0)  groups:   9.22   8.62   8.91   8.46
+2:   group: other nodes' parts       31.33    26.98    32.02  27 (2)  groups:  30.99  31.38  31.52  31.45
+2:   sum of means                   282.11
+2:   per call (thread 0, 8000 calls): min 0.0  p10 0.0  p50 0.0  p90 0.0  p99 0.0  max 0.0  mean 0.0 us
+2:   calls over 2x median: 0 (0.0%), their excess over the median is nan% of all time
+2: mixer half node, us per call over 5983 calls (48 threads)
+2:   phase                                    mean      min      max  argmax thread (group)
+2:   M1: hc mix + wait_all                   45.27    44.98    45.71  0 (0)  groups:  45.55  45.10  45.20  45.26
+2:   M2/6: quant x, norm+quant o (+CMG)      10.14     9.04    10.47  8 (0)  groups:  10.27  10.25  10.11   9.93
+2:   M3/7: in_proj, ssm_out chunks           31.02    28.85    34.31  23 (1)  groups:  30.92  31.55  30.41  31.22
+2:   M3/7: wait (all / CMG)                   6.13     2.94     8.12  9 (0)  groups:   6.54   5.76   6.38   5.86
+2:   M4/7: conv+silu+l2, reduce+combine       9.98     9.25    11.52  35 (2)  groups:   9.84   9.77  10.13  10.20
+2:   M4: wait_all                             2.08     1.13     2.48  39 (3)  groups:   2.15   1.94   2.07   2.15
+2:   M5: delta rule                          18.85    17.65    20.19  35 (2)  groups:  18.54  19.02  19.01  18.86
+2:   M5: wait_all                            12.30    11.01    13.39  5 (0)  groups:  12.62  12.14  12.11  12.31
+2:   M7: own part to the buffer               1.10     0.88     1.44  44 (3)  groups:   1.10   1.02   1.18   1.11
+2:   M7: wait_all, send                       2.92     2.02     6.67  0 (0)  groups:   2.53   2.67   3.39   3.08
+2:   M7: other nodes' parts                  38.76    35.01    39.16  27 (2)  groups:  38.63  38.83  38.81  38.79
+2:   sum of means                           178.58
+2: ggml-xgroup: round 63985: 49 ms for node 3
+== 1 at once, GGML_MOE_PROF=2 GGML_MOE_PROF_TOK=1 GGML_MOE_PROF_AT=12000
+03:03:51 ready after 88 s, GB left 3.5 3.6 3.6 6.6
+   code    1 at once: 65.2 tok/s each (15.3 ms a token), slowest 65.2, longest pause 0.05 s
+   prose   1 at once: 64.1 tok/s each (15.6 ms a token), slowest 64.1, longest pause 0.02 s
+== node 0
+== node 2
+== done
