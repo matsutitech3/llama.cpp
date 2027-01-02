@@ -55,6 +55,8 @@ one_round() {
             local part=${kv%%=*} id=${kv#*=}
             [ "$part" = build ] && continue
             [ -f "$ST/got-$tag-$part" ] && continue
+            # its build failed: this job, submitted here under this id, can never start and would hold up the lane
+            if squeue -h -j "$id" -t PD -o '%r %j' 2>/dev/null | grep -qE '^DependencyNeverSatisfied (sdot|pipe|sync|aux)-verify$'; then log "build of $tag failed: cancelling $part ($id)"; scancel "$id"; sleep 2; fi
             if squeue -h -j "$id" 2>/dev/null | grep -q .; then pending=1; continue; fi
             mkdir -p "$RES/logs"
             local L=$HOME/sdot-verify-$id.log out=$RES/logs/$tag-$part.log
