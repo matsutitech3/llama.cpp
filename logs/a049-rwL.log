@@ -1,0 +1,42 @@
+== node fx19.cloud.r-ccs.riken.jp part rwL commit 864954193 test rwK/rwL: unset variable
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx19-root xfs, free 346G
+== stage: 3 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-18_23:36:01 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2027-01-01_14:03:23 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+    2026-12-19_01:18:17 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-30032ee6-770a8b080-6b255cb8-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1275978 s ago)
+== stage: untimed load took 29 s
+== qwen4-1, 4 users, rows ahead off
+   RESULT chat | level 1 | users 4 | prompt 289 tok/s | answers 66.7 tok/s (while requests were waiting 78.6) | 11.34 requests/min
+   first token: median 2.8 s, 95% 12.7; prompts under 1k new tokens 1.6 / 6.0 (4), longer 3.4 / 12.7; each answer: median 27.0 tok/s, slowest 5% 18.6; pauses between tokens: 99% 0.47 s, longest 1.8
+   per user (wanted: 30 - 50 tok/s): 44% of the answers at 30 tok/s or more, 22% at 50 or more, slowest 18.6; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 3349 tokens of prompt, first token after 1.2 s, 345 tokens of answer at 22.5 tok/s
+== qwen4-1, 4 users, rows ahead on
+   RESULT chat | level 1 | users 4 | prompt 226 tok/s | answers 52.2 tok/s (while requests were waiting 87.3) | 8.87 requests/min
+   first token: median 3.6 s, 95% 24.5; prompts under 1k new tokens 2.7 / 17.7 (4), longer 16.3 / 24.5; each answer: median 26.6 tok/s, slowest 5% 20.1; pauses between tokens: 99% 0.70 s, longest 1.6
+   per user (wanted: 30 - 50 tok/s): 22% of the answers at 30 tok/s or more, 22% at 50 or more, slowest 20.1; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 3349 tokens of prompt, first token after 1.2 s, 345 tokens of answer at 20.6 tok/s
+   ROWS AHEAD: 0 batches, no room 0 times, 0 rows read, 0 taken by the gather before they were in the cache, 0 of them waited for, 0 us in all threads
+   ROWS AHEAD: 4 batches, no room 0 times, 4948 rows read, 0 taken by the gather before they were in the cache, 0 of them waited for, 0 us in all threads
+   ROWS AHEAD: 28 batches, no room 0 times, 27782 rows read, 148 taken by the gather before they were in the cache, 14 of them waited for, 115127 us in all threads
+   ROWS AHEAD: 35 batches, no room 0 times, 38773 rows read, 253 taken by the gather before they were in the cache, 14 of them waited for, 115127 us in all threads
+   ROWS AHEAD: 49 batches, no room 0 times, 56620 rows read, 354 taken by the gather before they were in the cache, 31 of them waited for, 153296 us in all threads
+   ROWS AHEAD: 58 batches, no room 0 times, 67489 rows read, 447 taken by the gather before they were in the cache, 62 of them waited for, 227401 us in all threads
+KL at 47 places | read as a prompt against alone: mean 0.0122 median 0.0021 max 0.175, same best 46 | against under load: mean 0.0218 median 0.0030 max 0.307, same best 43 | alone against under load: mean 0.0178 median 0.0023 max 0.231, same best 44
+same answers 10 of 24, first token 23 | change of a log-probability, first token: median 1.3450 max 2.8424; later: median 1.1649 max 3.6413 | gap of the best two, median 4.7745
+== qwen4-1, 4 users, rows ahead off
+   RESULT chat | level 1 | users 4 | prompt 293 tok/s | answers 67.6 tok/s (while requests were waiting 81.5) | 11.48 requests/min
+   first token: median 2.9 s, 95% 12.5; prompts under 1k new tokens 1.6 / 6.0 (4), longer 3.4 / 12.5; each answer: median 27.1 tok/s, slowest 5% 18.9; pauses between tokens: 99% 0.46 s, longest 1.7
+   per user (wanted: 30 - 50 tok/s): 44% of the answers at 30 tok/s or more, 22% at 50 or more, slowest 18.9; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 3349 tokens of prompt, first token after 1.2 s, 345 tokens of answer at 22.7 tok/s
+== qwen4-1, 4 users, rows ahead on
+   RESULT chat | level 1 | users 4 | prompt 270 tok/s | answers 62.3 tok/s (while requests were waiting 79.8) | 10.58 requests/min
+   first token: median 3.5 s, 95% 15.0; prompts under 1k new tokens 1.6 / 7.6 (4), longer 5.9 / 15.0; each answer: median 26.6 tok/s, slowest 5% 18.7; pauses between tokens: 99% 0.35 s, longest 1.9
+   per user (wanted: 30 - 50 tok/s): 22% of the answers at 30 tok/s or more, 22% at 50 or more, slowest 18.7; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 3349 tokens of prompt, first token after 1.6 s, 345 tokens of answer at 21.9 tok/s
+   ROWS AHEAD: 0 batches, no room 0 times, 0 rows read, 0 taken by the gather before they were in the cache, 0 of them waited for, 0 us in all threads
+   ROWS AHEAD: 28 batches, no room 0 times, 27775 rows read, 235 taken by the gather before they were in the cache, 20 of them waited for, 50916 us in all threads
+   ROWS AHEAD: 35 batches, no room 0 times, 38765 rows read, 329 taken by the gather before they were in the cache, 20 of them waited for, 50916 us in all threads
+   ROWS AHEAD: 47 batches, no room 0 times, 56448 rows read, 446 taken by the gather before they were in the cache, 41 of them waited for, 95058 us in all threads
+   ROWS AHEAD: 56 batches, no room 0 times, 67274 rows read, 539 taken by the gather before they were in the cache, 62 of them waited for, 144328 us in all threads
+== done
