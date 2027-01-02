@@ -1,0 +1,85 @@
+== node fx00.cloud.r-ccs.riken.jp part rwO commit 42e0a174e tests rwN (byte experts and larger pieces under 32 chats), rwO (Mistra
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 273G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-31_14:11:14 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1743116 s ago)
+== stage: untimed load took 30 s
+== accuracy, GGML_SDOT_X8=0 GGML_FA_SP16=0 GGML_LI_H16=0
+19:56:24 ready after 38 s, GB left 8.3 9.9 10.1 16.7
+PROBE 200 places up to 11648 tokens: loss 1.2380 (reference)
+   WIN mistral-4              code  depth   2048:   2048 tokens read at 1020.6 tok/s, first token after     2.0 s | decode  38.00 tok/s
+   WIN mistral-4              prose depth   2306:     59 tokens read at  177.5 tok/s, first token after     0.3 s | decode  39.78 tok/s
+   errors in the server's log: 1
+== accuracy, GGML_SDOT_X8=0 GGML_FA_SP16=0 GGML_LI_H16=0 PIPE_PIECE=32
+19:58:27 ready after 38 s, GB left 7.8 10.0 10.2 16.4
+PROBE 200 places: loss 1.2343, reference 1.2380; same first token 98.0 %; KL divergence over its 40 best 0.0020
+   WIN mistral-4              code  depth   2048:   2048 tokens read at  653.7 tok/s, first token after     3.1 s | decode  39.68 tok/s
+   WIN mistral-4              prose depth   2306:     59 tokens read at   95.9 tok/s, first token after     0.6 s | decode  39.79 tok/s
+   errors in the server's log: 1
+== accuracy, GGML_SDOT_X8=0
+20:00:26 ready after 39 s, GB left 7.5 9.9 10.2 15.5
+PROBE 200 places: loss 1.2435, reference 1.2380; same first token 98.0 %; KL divergence over its 40 best 0.0020
+   WIN mistral-4              code  depth   2048:   2048 tokens read at 1017.2 tok/s, first token after     2.0 s | decode  38.76 tok/s
+   WIN mistral-4              prose depth   2306:     59 tokens read at  106.2 tok/s, first token after     0.6 s | decode  39.53 tok/s
+   errors in the server's log: 1
+== accuracy, GGML_SDOT_X8=1
+20:02:30 ready after 39 s, GB left 6.8 9.2 9.5 16.1
+PROBE 200 places: loss 1.2396, reference 1.2380; same first token 99.0 %; KL divergence over its 40 best 0.0033
+   WIN mistral-4              code  depth   2048:   2048 tokens read at 1168.0 tok/s, first token after     1.8 s | decode  38.13 tok/s
+   WIN mistral-4              prose depth   2306:     59 tokens read at  188.0 tok/s, first token after     0.3 s | decode  39.77 tok/s
+   errors in the server's log: 1
+== accuracy, GGML_SDOT_X8=3
+srun: error: fx02: task 2: Killed
+0: slurmstepd: error: *** STEP 573250.51 ON fx00 CANCELLED AT 2027-01-02T20:04:40 ***
+srun: error: fx17: task 3: Terminated
+srun: error: fx00: task 0: Terminated
+srun: error: fx01: task 1: Terminated
+srun: error: fx02: task 2: Killed
+0: slurmstepd: error: *** STEP 573250.51 ON fx00 CANCELLED AT 2027-01-02T20:04:40 ***
+srun: error: fx17: task 3: Terminated
+srun: error: fx00: task 0: Terminated
+srun: error: fx01: task 1: Terminated
+== mistral-4, as it is
+20:05:23 ready after 41 s, GB left 4.3 6.5 7.9 14.1
+   RESULT chat | level 1 | users 1 | prompt 115 tok/s | answers 28.3 tok/s (while requests were waiting 29.0) | 4.81 requests/min
+   first token: median 2.2 s, 95% 3.4; prompts under 1k new tokens 1.2 / 1.9 (4), longer 2.6 / 3.4; each answer: median 37.5 tok/s, slowest 5% 37.0; pauses between tokens: 99% 0.03 s, longest 0.1
+   per user (wanted: 30 - 50 tok/s): 100% of the answers at 30 tok/s or more, 0% at 50 or more, slowest 37.0; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 4019 tokens of prompt, first token after 0.6 s, 182 tokens of answer at 37.9 tok/s
+   RESULT chat | level 1 | users 4 | prompt 236 tok/s | answers 54.6 tok/s (while requests were waiting 68.5) | 9.28 requests/min
+   first token: median 4.4 s, 95% 12.0; prompts under 1k new tokens 2.4 / 12.0 (4), longer 5.1 / 11.1; each answer: median 21.7 tok/s, slowest 5% 17.7; pauses between tokens: 99% 0.75 s, longest 1.5
+   per user (wanted: 30 - 50 tok/s): 22% of the answers at 30 tok/s or more, 0% at 50 or more, slowest 17.7; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 3334 tokens of prompt, first token after 8.7 s, 584 tokens of answer at 21.5 tok/s
+   RESULT chat | level 1 | users 8 | prompt 207 tok/s | answers 67.7 tok/s (while requests were waiting 91.7) | 10.76 requests/min
+   first token: median 3.8 s, 95% 25.5; prompts under 1k new tokens 2.7 / 25.5 (12), longer 7.7 / 29.0; each answer: median 12.7 tok/s, slowest 5% 8.1; pauses between tokens: 99% 1.15 s, longest 1.9
+   per user (wanted: 30 - 50 tok/s): 9% of the answers at 30 tok/s or more, 0% at 50 or more, slowest 4.4; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 4487 tokens of prompt, first token after 3.0 s, 49 tokens of answer at 4.4 tok/s
+   STAT 30.0 s, writing 1, reading 0 | answers alone: 28.6 batches/s of 1.0, 7.1 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 0.7/s of 133, 116.9 ms | in flight 1.1, waited 58 %
+   STAT 30.0 s, writing 1, reading 0 | answers alone: 27.2 batches/s of 1.0, 7.2 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 0.7/s of 193, 192.3 ms | in flight 1.1, waited 56 %
+   STAT 30.0 s, writing 1, reading 0 | answers alone: 31.1 batches/s of 1.0, 7.1 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 0.6/s of 149, 154.4 ms | in flight 1.0, waited 63 %
+   STAT 30.0 s, writing 4, reading 0 | answers alone: 46.7 batches/s of 1.0, 7.1 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 1.4/s of 206, 199.1 ms | in flight 3.7, waited 22 %
+   STAT 30.5 s, writing 0, reading 1 | answers alone: 57.3 batches/s of 1.0, 7.2 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 1.1/s of 169, 168.1 ms | in flight 3.4, waited 31 %
+   STAT 30.1 s, writing 5, reading 3 | answers alone: 7.2 batches/s of 1.0, 8.1 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 2.2/s of 187, 187.4 ms | in flight 2.1, waited 39 %
+== mistral-4, dense matrices as bytes
+20:11:30 ready after 39 s, GB left 3.7 5.6 6.1 13.5
+   RESULT chat | level 1 | users 1 | prompt 117 tok/s | answers 28.9 tok/s (while requests were waiting 29.5) | 4.92 requests/min
+   first token: median 1.9 s, 95% 3.2; prompts under 1k new tokens 1.1 / 1.5 (4), longer 2.5 / 3.2; each answer: median 37.9 tok/s, slowest 5% 36.3; pauses between tokens: 99% 0.03 s, longest 0.2
+   per user (wanted: 30 - 50 tok/s): 100% of the answers at 30 tok/s or more, 0% at 50 or more, slowest 36.3; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 4019 tokens of prompt, first token after 0.6 s, 182 tokens of answer at 38.4 tok/s
+   RESULT chat | level 1 | users 4 | prompt 242 tok/s | answers 56.1 tok/s (while requests were waiting 68.6) | 9.54 requests/min
+   first token: median 3.9 s, 95% 11.5; prompts under 1k new tokens 2.2 / 11.5 (4), longer 4.4 / 10.6; each answer: median 22.2 tok/s, slowest 5% 18.4; pauses between tokens: 99% 0.71 s, longest 1.3
+   per user (wanted: 30 - 50 tok/s): 22% of the answers at 30 tok/s or more, 0% at 50 or more, slowest 18.4; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 3334 tokens of prompt, first token after 8.3 s, 584 tokens of answer at 21.7 tok/s
+   RESULT chat | level 1 | users 8 | prompt 186 tok/s | answers 60.8 tok/s (while requests were waiting 64.6) | 9.65 requests/min
+   first token: median 3.6 s, 95% 24.0; prompts under 1k new tokens 2.8 / 23.5 (12), longer 10.6 / 26.9; each answer: median 12.7 tok/s, slowest 5% 4.6; pauses between tokens: 99% 1.10 s, longest 16.7
+   per user (wanted: 30 - 50 tok/s): 9% of the answers at 30 tok/s or more, 0% at 50 or more, slowest 1.8; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 4487 tokens of prompt, first token after 3.1 s, 49 tokens of answer at 1.8 tok/s
+   STAT 30.0 s, writing 1, reading 0 | answers alone: 29.2 batches/s of 1.0, 7.0 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 0.7/s of 133, 103.9 ms | in flight 1.1, waited 58 %
+   STAT 30.0 s, writing 1, reading 0 | answers alone: 28.6 batches/s of 1.0, 7.1 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 0.7/s of 193, 152.2 ms | in flight 1.1, waited 58 %
+   STAT 30.0 s, writing 1, reading 0 | answers alone: 31.5 batches/s of 1.0, 7.2 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 0.6/s of 149, 130.9 ms | in flight 1.0, waited 64 %
+   STAT 30.3 s, writing 3, reading 1 | answers alone: 50.2 batches/s of 1.0, 7.7 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 1.5/s of 203, 182.2 ms | in flight 3.9, waited 16 %
+   STAT 30.0 s, writing 1, reading 0 | answers alone: 54.3 batches/s of 1.0, 7.6 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 1.1/s of 163, 152.2 ms | in flight 3.2, waited 35 %
+   STAT 30.2 s, writing 7, reading 1 | answers alone: 4.3 batches/s of 1.2, 9.2 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 2.5/s of 192, 187.5 ms | in flight 2.8, waited 34 %
+== done
