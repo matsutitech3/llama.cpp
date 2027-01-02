@@ -35,7 +35,7 @@ def ask(t, conv, turn, n_ctx, left):
     pp.v.crowd += 0.1 * (len(pq) - pp.v.crowd)
     if pol == "alone": way, i = "here", best if 2 * new < n_ctx else min(range(nd), key=lambda i: dds[i].load())
     elif pol == "fixed": way, i = ("here", best) if new < max(1024, n_ctx // 32) else ("moved", best)
-    else: _, way, i = g["costs"](r.ids, 0)[0]
+    else: _, way, i = g["choose" if os.environ.get("M_OLD") != "1" else "costs"](r.ids, 0)[0]
     ways[way] = ways.get(way, 0) + 1
     if way == "here": enter(t, r, i, dds[i].new(r.ids), False)
     else: pq.append(r); r.newp = min(x.cost(r.ids) for x in pp.slots); pp.v.back += r.newp; s = min(pp.slots, key=lambda s: (s.cost(r.ids), s.used)); s.conv, s.n, s.used = conv, n_ctx, t; start_p(t)

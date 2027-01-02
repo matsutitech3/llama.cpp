@@ -33,7 +33,8 @@ READ = [float(x) for x in os.environ["PD_READ"].split(",")] if os.environ.get("P
 KEY, MIN, SEND = os.environ.get("PD_KEY", ""), int(os.environ.get("PD_MIN", 1024)), os.environ.get("PD_SEND", "state-send")
 op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 def ask(url, body=None, raw=False):
-    r = op.open(urllib.request.Request(url, None if body is None else json.dumps(body).encode(), { "Content-Type": "application/json", "Authorization": "Bearer " + KEY }), timeout=3600)
+    try: r = op.open(urllib.request.Request(url, None if body is None else json.dumps(body).encode(), { "Content-Type": "application/json", "Authorization": "Bearer " + KEY }), timeout=3600)
+    except urllib.error.HTTPError as e: e.msg = "%s (%s: %s)" % (e.msg, url.split("/", 3)[-1], e.read()[:160].decode(errors="replace")); raise
     return r if raw else json.load(r)
 def say(*a): print(time.strftime("%H:%M:%S"), *a, file=sys.stderr, flush=True)
 def common(a, b):
@@ -129,16 +130,23 @@ def lost(d, ids, need, hit):   # seconds of reading that room for this request d
             if have <= room: break
             have -= len(x.ids); out += len(x.ids)
     return out * (0.05 if d.gb else 0.5) / pp.v.read   # half of the conversations go on
+# PD_FLOOR=tok/s: no answer should get slower than this, and a server that writes reads at most PD_STALL s of prompt itself. What breaks that costs extra, so it is taken only where nothing else is left
+FLOOR, STALL = float(os.environ.get("PD_FLOOR", 30)), float(os.environ.get("PD_STALL", 1))
 def costs(ids, n_out, ways=("here", "moved")):   # -> [(seconds, way, server)]
     k = len(ids) / 1000; res = []; newp = min(x.cost(ids) for x in pp.slots); behind = pp.v.crowd   # those who come later wait too: the usual number of requests, where it is more than the present one
     for i, d in enumerate(dds):
         v, n, new = d.v, d.load(), d.new(ids); m = v.ms(n + 1); n_ans = min(n_out, v.n_ans * 1.5) if n_out > 0 else v.n_ans; full = max(0, n + 1 - d.run)
         t_slot = full * v.n_ans * v.ms(d.run) / 1000 / d.run; write = n_ans * m / 1000; run = min(n, d.run); slower = run * v.n_ans / 2 * (m - v.ms(n)) / 1000
+        slow = 60 * max(0.0, m * FLOOR / 1000 - 1) if n < d.run else 0   # below the floor
         if "here" in ways:
-            read = new / v.read; t = (v.back + new) / v.read; res.append((t_slot + t + write + WD * max(run, v.crowd) * read + slower + lost(d, ids, len(ids) + n_ans, new < len(ids)), "here", i))
+            read = new / v.read; t = (v.back + new) / v.read; res.append(((20 * (read - STALL) if run and read > STALL else 0) + slow + t_slot + t + write + WD * max(run, v.crowd) * read + slower + lost(d, ids, len(ids) + n_ans, new < len(ids)), "here", i))
         if "moved" in ways:
-            move = v.h0 + v.h1 * k; res.append((t_slot + pp.v.r0 + (pp.v.back + newp) / pp.v.read + move + write + WP * behind * newp / pp.v.read + max(run, v.crowd) * v.h1 * k + slower + lost(d, ids, len(ids) + n_ans, False), "moved", i))
+            move = v.h0 + v.h1 * k; res.append((slow + t_slot + pp.v.r0 + (pp.v.back + newp) / pp.v.read + move + write + WP * behind * newp / pp.v.read + max(run, v.crowd) * v.h1 * k + slower + lost(d, ids, len(ids) + n_ans, False), "moved", i))
     return sorted(res)
+def choose(ids, n_out):   # -> as costs(): a turn of a conversation that its server still holds stays there, if that is a matter of a moment; all else by cost
+    c = costs(ids, n_out); best = min(range(len(dds)), key=lambda i: (dds[i].new(ids), dds[i].load())); d = dds[best]; new = d.new(ids)
+    if 2 * new < len(ids) and new / d.v.read <= STALL and d.load() < d.run: return [x for x in c if x[1:] == ("here", best)] + [x for x in c if x[1:] != ("here", best)]
+    return c
 def pick(ids=None, n_out=0):   # the answering server with the fewest requests; the caller takes the reservation back
     with pick_l: dd = dds[costs(ids, n_out, ("moved",))[0][2]] if AUTO and ids else min(dds, key=lambda d: d.load()); dd.come(1); return dd
 names = list(range(256)); names_l = threading.Lock()
@@ -285,7 +293,7 @@ class H(BaseHTTPRequestHandler):
                         with pick_l:   # one after another: each sees what the others have chosen
                             for d in dds: d.v.crowd += 0.1 * (min(d.load(), d.run) - d.v.crowd)
                             pp.v.crowd += 0.1 * (M["p_wait"].n + M["p_read"].n - pp.v.crowd)
-                            c = costs(ids, n); _, way, best = c[0]; use_p = way == "moved"; held = dds[best].new(ids); known = not use_p and held < len(ids); chose[way] += 1; chose["home_left"] += new < len(ids) and best != home
+                            c = choose(ids, n); _, way, best = c[0]; use_p = way == "moved"; held = dds[best].new(ids); known = not use_p and held < len(ids); chose[way] += 1; chose["home_left"] += new < len(ids) and best != home
                             lim = max(lim, held + 1) if known else lim; home = best; queued = 0 if use_p else held
                             if queued: dds[home].v.queue(queued); dds[home].come(1)
                         say("cheapest: %s server %d, %.1f s; then %s" % (way, best, c[0][0], ", ".join("%s %d %.1f" % (w, i, t) for t, w, i in c[1:4])))

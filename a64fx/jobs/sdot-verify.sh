@@ -2962,6 +2962,7 @@ rwD)
   if [ $ok = 1 ]; then u() { grep -o 'http://[^/]*' $Q-$1/info | head -n 1; }; export PD_KEY=$(cat $Q-r/key); export CHAT_KW='{ "enable_thinking": false }'; for sv in 0 1; do timeout -s KILL 300 python3 a64fx/tools/pd-read.py $(u r) 2400 1,2,4,8 $sv; done
     for au in 1 0; do export PD_SALT=s$au-; echo "== router, PD_AUTO=$au"; PD_AUTO=$au PD_SPEED=${RWS:-1100,300,17,4,0.4,0.02,1.2} PD_REMOTE=1 python3 a64fx/tools/pd-router.py 18099 $(u r) $(u w),$(u x)${RWM:-} - 18095 $Q-r 2> $Q-r/router.log & RR=$!; sleep 5; U0=http://127.0.0.1:18099
       PD_PAUSE=1 timeout -s KILL 1500 python3 a64fx/tools/pd-load.py "chat" $U0 ${RWU:-8,32} 2000 400 65536 1 2>&1 | grep -E "^==|RESULT|first token|per user|failed:" | cut -c1-300
+      PD_PAUSE=1 timeout -s KILL 1200 python3 a64fx/tools/pd-load.py "short" $U0 16,32 200 300 65536 1 2>&1 | grep -E "^==|RESULT|first token|per user|failed:" | cut -c1-300
       PD_PAUSE=8 timeout -s KILL 1500 python3 a64fx/tools/pd-load.py "long" $U0 8 24000 400 65536 2 2>&1 | grep -E "^==|RESULT|first token|per user|failed:" | cut -c1-300
       curl --noproxy '*' -s $U0/pd-stats | python3 -c 'import json, sys; j = json.load(sys.stdin); print("   learned:", json.dumps(j["speed"]), j["chose"])' | cut -c1-900
       grep -v Bearer $Q-r/router.log | grep -E "not used|does not hold|repr|rror" | head -n 6 | cut -c1-240; kill $RR; wait $RR 2>/dev/null; done
@@ -2983,6 +2984,15 @@ rwE)
       grep -v Bearer $Q-r/router.log | grep -E "not used|does not hold|repr|rror" | head -n 6 | cut -c1-240; kill $RR; wait $RR 2>/dev/null; done
     grep -hE "mismatch|do not belong|cannot read|sending .* failed|GGML_ASSERT" $Q-?/server.log | sort | uniq -c | head -n 8 | cut -c1-240; fi
   for q in r 4 5 6 7; do touch $Q-$q/stop; done; wait $PL; for q in r 4 5 6 7; do rm -rf $Q-$q; done ;;
+rwF)
+  # many short chats: Flash-Next on one pipeline of 8 nodes that reads and writes, under the load of rwD                                                                                            ~25 min
+  Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID; rm -rf $Q-m; mkdir -p -m 700 $Q-m; (umask 077; head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $Q-m/key)
+  env SRC=$SRC PROD_TEST=1 PROD_HOLD=1 PROD_TAG=-m PROD_NODRAFT=1 PROD_CRAM=0 PROD_USERS=32 PROD_CTX=262144 PROD_DIR=$Q-m bash a64fx/serve/node.sh flashnext-8-many > $Q-m/out 2>&1 & PA=$!
+  for i in $(seq 900); do [ -s $Q-m/info ] && break; [ -e $Q-m/gone ] && break; sleep 1; done; grep -hE "GB left|arithmetic|SLOW" $Q-m/out | cut -c1-300
+  if [ -s $Q-m/info ]; then U0=$(grep -o 'http://[^/]*' $Q-m/info | head -n 1); export PD_KEY=$(cat $Q-m/key); export CHAT_KW='{ "enable_thinking": false }'
+    for l in "chat 8,32 2000 400" "short 16,32 200 300"; do set -- $l; PD_SALT=$1- PD_PAUSE=1 timeout -s KILL 1200 python3 a64fx/tools/pd-load.py "$1" $U0 $2 $3 $4 65536 1 2>&1 | grep -E "^==|RESULT|first token|per user|failed:" | cut -c1-300; done
+    grep -hE "rror|GGML_ASSERT" $Q-m/server.log | sort | uniq -c | head -n 6 | cut -c1-240; else tail -n 20 $Q-m/out | cut -c1-220; fi
+  touch $Q-m/stop; wait $PA; rm -rf $Q-m ;;
 qpG)
   # Mistral 5 Nano on 8 nodes that only read: experts as bytes too (GGML_SDOT_X8=3), window 262144                                                                                                ~20 min
   QPM=mistral-4; QPN=8; QPC=$(. a64fx/serve/profiles.sh; profile mistral-4; python3 a64fx/tools/even-cuts.py $MODEL 8); echo "   cuts $QPC"; QPE="GGML_SDOT_X8=1|GGML_SDOT_X8=3" ;;&
