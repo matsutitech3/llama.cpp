@@ -1,0 +1,62 @@
+/home/users/satoshi.matsuoka   1017G       1T      1T       -  215125        0       0       -
+== folders of this project
+   957.9 GB  ./models
+   388.4 GB  ./models/deepseek41
+    56.5 GB  ./models/nemochonk
+    22.3 GB  ./llama-sdot-results
+    22.3 GB  ./llama-sdot-results/.git
+    18.2 GB  ./.cache
+     2.8 GB  ./models/drafters
+     2.1 GB  ./llama-pipe
+     2.1 GB  ./llama-aux
+     2.0 GB  ./llama-sync
+     1.9 GB  ./llama-sdot
+     1.0 GB  ./llama-tp
+     0.7 GB  ./llama-aux/build-cuda
+     0.7 GB  ./llama-sync/build-cuda
+     0.7 GB  ./llama-pipe/build-cuda
+     0.7 GB  ./llama-sdot/build-cuda
+     0.6 GB  ./llama-aux/build-sdot
+     0.6 GB  ./llama-pipe/build-sdot
+     0.6 GB  ./llama-pipe/.git
+     0.5 GB  ./llama-sync/build-sdot
+     0.5 GB  ./llama-sync/.git
+     0.5 GB  ./llama-aux/.git
+     0.5 GB  ./llama-sdot/.git
+     0.4 GB  ./llama-sdot/build-sdot
+== models
+   105.1 GB  written 2026-12-12  read 2026-12-19  models/Qwen4-35B-A3B-BF16.gguf
+   103.0 GB  written 2026-12-26  read 2026-12-31  models/deepseek41/DeepSeek-V4.1-Flash-1214-MXFP4-T4-00008-of-00008.gguf
+    55.9 GB  written 2026-12-19  read 2027-01-01  models/Qwen4-35B-A3B-Q8_0.gguf
+    49.7 GB  written 2026-12-26  read 2027-01-02  models/nemochonk/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf
+    44.8 GB  written 2026-12-26  read 2026-12-31  models/deepseek41/DeepSeek-V4.1-Flash-1214-MXFP4-T4-00007-of-00008.gguf
+    44.8 GB  written 2026-12-26  read 2026-12-31  models/deepseek41/DeepSeek-V4.1-Flash-1214-MXFP4-T4-00006-of-00008.gguf
+    44.8 GB  written 2026-12-26  read 2026-12-31  models/deepseek41/DeepSeek-V4.1-Flash-1214-MXFP4-T4-00005-of-00008.gguf
+    44.8 GB  written 2026-12-26  read 2026-12-31  models/deepseek41/DeepSeek-V4.1-Flash-1214-MXFP4-T4-00004-of-00008.gguf
+    44.8 GB  written 2026-12-26  read 2026-12-31  models/deepseek41/DeepSeek-V4.1-Flash-1214-MXFP4-T4-00003-of-00008.gguf
+    44.8 GB  written 2026-12-26  read 2026-12-31  models/deepseek41/DeepSeek-V4.1-Flash-1214-MXFP4-T4-00002-of-00008.gguf
+    33.0 GB  written 2026-12-29  read 2026-12-31  models/Qwen4-35B-A3B-Q4_G64-in-Q4_1.gguf
+    30.9 GB  written 2026-12-31  read 2027-01-02  models/Qwen4-35B-A3B-Q4_G64-HQ8.gguf
+    29.9 GB  written 2027-01-01  read 2027-01-01  models/Qwen4-35B-A3B-Q4_G64-HC8.gguf
+    29.8 GB  written 2026-12-12  read 2027-01-02  models/Qwen4-35B-A3B-Q4_G64.gguf
+     8.5 GB  written 2026-12-26  read 2026-12-31  models/deepseek41/DeepSeek-V4.1-Flash-1214-MXFP4-T4-00001-of-00008.gguf
+     7.9 GB  written 2026-12-27  read 2026-12-31  models/deepseek41/dspark-DeepSeek-V4.1-Flash-1214-BF16.gguf
+     3.3 GB  written 2026-12-26  read 2026-12-31  models/nemochonk/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf
+     1.7 GB  written 2026-12-28  read 2026-12-28  models/nemochonk/dflash2/model.safetensors
+     1.1 GB  written 2026-12-20  read 2026-12-31  models/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf
+     1.0 GB  written 2026-12-28  read 2026-12-28  models/nemochonk/dflash2/dflash2-q8_0.gguf
+     1.0 GB  written 2026-12-10  read 2026-12-20  models/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_0.gguf
+     0.7 GB  written 2026-12-28  read 2026-12-28  models/nemochonk/dflash2/dflash2-q4_g64.gguf
+     0.4 GB  written 2026-12-10  read 2026-12-31  models/drafters/unsloth-dflash-Qwen4-35B-A3B-Q8_0.gguf
+     0.2 GB  written 2026-12-10  read 2026-12-16  models/drafters/unsloth-dflash-Qwen4-35B-A3B-Q4_K_M.gguf
+   225.7 GB  in 14 other model files (named in ~/storage-report.txt only)
+== our job files directly in the home directory
+    0.01 GB  1127 files sdot-verify-*.log
+    0.01 GB  1364 files sdot-build*-*.log
+== all of the rest, by size (names in ~/storage-report.txt)
+    18.2 GB  other item 1
+     6.2 GB  other item 2
+     1.1 GB  other item 3
+     1.1 GB  other item 4
+    28.1 GB  together
+== done
