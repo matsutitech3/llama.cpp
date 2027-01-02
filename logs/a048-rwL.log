@@ -1,0 +1,32 @@
+== node fx02.cloud.r-ccs.riken.jp part rwL commit c0ca7d922 server: the table rows of waiting prompts are read from the SSD before
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx02-root xfs, free 433G
+== stage: 1 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_20:48:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1543697 s ago)
+== stage: untimed load took 27 s
+== qwen4-1, 4 users, rows ahead off
+   RESULT chat | level 1 | users 4 | prompt 297 tok/s | answers 68.6 tok/s (while requests were waiting 88.0) | 11.66 requests/min
+   first token: median 2.5 s, 95% 11.7; prompts under 1k new tokens 1.7 / 5.3 (4), longer 3.4 / 11.7; each answer: median 26.9 tok/s, slowest 5% 19.2; pauses between tokens: 99% 0.43 s, longest 1.6
+   per user (wanted: 30 - 50 tok/s): 44% of the answers at 30 tok/s or more, 22% at 50 or more, slowest 19.2; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 3349 tokens of prompt, first token after 1.1 s, 345 tokens of answer at 22.5 tok/s
+   SSD SLOW: 313 rows of a table took a thread 61 ms; 1 such waits since the last line, 0.1 s in all
+== qwen4-1, 4 users, rows ahead on
+   RESULT chat | level 1 | users 4 | prompt 285 tok/s | answers 65.8 tok/s (while requests were waiting 75.5) | 11.18 requests/min
+   first token: median 3.6 s, 95% 12.8; prompts under 1k new tokens 1.7 / 6.0 (4), longer 4.2 / 12.8; each answer: median 26.4 tok/s, slowest 5% 19.7; pauses between tokens: 99% 0.35 s, longest 1.9
+   per user (wanted: 30 - 50 tok/s): 22% of the answers at 30 tok/s or more, 22% at 50 or more, slowest 19.7; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 3349 tokens of prompt, first token after 1.2 s, 345 tokens of answer at 21.6 tok/s
+   ROWS AHEAD: 0 batches, no room 0 times, 0 rows read, 0 taken by the gather before they were in the cache, 0 of them waited for, 0 us in all threads
+   ROWS AHEAD: 28 batches, no room 0 times, 27830 rows read, 234 taken by the gather before they were in the cache, 27 of them waited for, 58357 us in all threads
+   ROWS AHEAD: 35 batches, no room 0 times, 38824 rows read, 370 taken by the gather before they were in the cache, 27 of them waited for, 58357 us in all threads
+   ROWS AHEAD: 47 batches, no room 0 times, 56523 rows read, 487 taken by the gather before they were in the cache, 50 of them waited for, 109460 us in all threads
+   ROWS AHEAD: 56 batches, no room 0 times, 67338 rows read, 553 taken by the gather before they were in the cache, 69 of them waited for, 160095 us in all threads
+/var/spool/slurm/d/job572969/slurm_script: line 3027: SAMED: unbound variable
+##### build log tail (572968)
+   19 | #    define GGML_DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                             ^
+3 warnings generated.
+  276 | static int run_rp(int64_t E, int64_t hc, int64_t n_lo, int64_t Hk, int64_t Hv, int64_t S, bool ba_q, std::vector<int> nths) {
+      |                                                                                                                             ^
+2 errors generated.
+c0ca7d922 server: the table rows of waiting prompts are read from the SSD before their turn (PIPE_ROWS_AHEAD); row cache slots as long as a row
+== build done
