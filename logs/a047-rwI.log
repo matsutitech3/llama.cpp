@@ -1,0 +1,13 @@
+== node fx06.cloud.r-ccs.riken.jp part rwI commit bc2a876a3 submit: jobs whose build failed do not stay
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 365G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_15:47:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2027-01-02_04:32:58 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d9f0089e9-7b9aacde0-6b3649f5-21210000-2aeaa0000.bin
+    2027-01-01_21:13:26 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1605405 s ago)
+== stage: untimed load took 29 s
+== qwen4-1, as it is
+KL at 43 places | read as a prompt against alone: mean 0.0262 median 0.0028 max 0.555, same best 41 | against under load: mean 0.0091 median 0.0023 max 0.098, same best 41 | alone against under load: mean 0.0233 median 0.0026 max 0.364, same best 41
+same answers 8 of 24, first token 21 | change of a log-probability, first token: median 1.1557 max 3.0491; later: median 1.1774 max 3.2925 | gap of the best two, median 4.5928
+== done
