@@ -25,7 +25,7 @@
 # its SSD), or reading by P (with what P still holds, and the prompts that wait there) and a hand-over to each of them. Counted are the user's own wait and answer, the standstill and the slower answers of the
 # others on that server, and what has to be dropped there. All speeds are learned from the requests as they run, for each server by itself; PD_SPEED=P,D,T1,T2,H0,H1,P0 is where they start: tokens read a second
 # by P and by D, ms a token with one answer, ms more with each further one, hand-over in s, in s for each 1000 tokens, s that a prompt needs through P beside its tokens. Servers may differ (one node, 4 nodes ...). GET /pd-stats shows the speeds and choices.
-import json, os, re, socketserver, subprocess, sys, threading, time, urllib.error, urllib.request
+import io, json, os, re, socketserver, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 addr, P, D, d_host, d_port, DIR = sys.argv[1:7]
 DS = D.split(","); D = DS[0]; LONG = int(os.environ.get("PD_LONG", 16384))
@@ -34,7 +34,7 @@ KEY, MIN, SEND = os.environ.get("PD_KEY", ""), int(os.environ.get("PD_MIN", 1024
 op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 def ask(url, body=None, raw=False):
     try: r = op.open(urllib.request.Request(url, None if body is None else json.dumps(body).encode(), { "Content-Type": "application/json", "Authorization": "Bearer " + KEY }), timeout=3600)
-    except urllib.error.HTTPError as e: e.msg = "%s (%s: %s)" % (e.msg, url.split("/", 3)[-1], e.read()[:160].decode(errors="replace")); raise
+    except urllib.error.HTTPError as e: b = e.read(); e.msg = "%s (%s: %s)" % (e.msg, url.split("/", 3)[-1], b[:160].decode(errors="replace")); raise urllib.error.HTTPError(url, e.code, e.msg, e.headers, io.BytesIO(b))
     return r if raw else json.load(r)
 def say(*a): print(time.strftime("%H:%M:%S"), *a, file=sys.stderr, flush=True)
 def common(a, b):
