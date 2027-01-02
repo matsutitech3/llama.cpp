@@ -3019,15 +3019,15 @@ rwH)
 rwP)
   # Flash-Next, 8 nodes: what a batch of 4 users' next tokens costs against one user's (8 ms against 2.9 per stage in p164), by kind of work and outside the graph; then the groups of experts in fours  (~20 min)
   Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID
-  for e in "X=1" "GGML_FFN_HALF_BATCH=0"; do echo "== $e"; rm -rf $Q-m; mkdir -p -m 700 $Q-m; (umask 077; head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $Q-m/key)
+  for e in "X=1" "GGML_MOE_PROF=1"; do echo "== $e"; rm -rf $Q-m; mkdir -p -m 700 $Q-m; (umask 077; head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $Q-m/key)
     env SRC=$SRC PROD_TEST=1 PROD_HOLD=1 PROD_TAG=-m PROD_NODRAFT=1 PROD_CRAM=0 PROD_USERS=32 PROD_CTX=262144 PROD_XENV="PIPE_ALONE=1 PIPE_STAT=10 GGML_OP_PROF=64 GGML_OP_PROF_WINDOW=1 GGML_OP_PROF_SKIP=12 $e" PROD_DIR=$Q-m bash a64fx/serve/node.sh flashnext-8-many > $Q-m/out 2>&1 & PA=$!
     for i in $(seq 600); do [ -s $Q-m/info ] && break; [ -e $Q-m/gone ] && break; sleep 1; done
     if [ -s $Q-m/info ]; then U0=$(grep -o 'http://[^/]*' $Q-m/info | head -n 1); export PD_KEY=$(cat $Q-m/key); export CHAT_KW='{ "enable_thinking": false }'
-      for u in 1 8 32; do n0=$(wc -l < $Q-m/server.log); PD_SALT=$u- PD_PAUSE=0.1 timeout -s KILL 500 python3 a64fx/tools/pd-load.py "short" $U0 $u 100 500 65536 0 2>&1 | grep -E "RESULT|failed:" | cut -c1-300; sleep 2; tail -n +$((n0 + 1)) $Q-m/server.log > $Q-m/part
+      for u in $([ "$e" = X=1 ] && echo 1 8 32 || echo 32); do n0=$(wc -l < $Q-m/server.log); PD_SALT=$u- PD_PAUSE=0.1 timeout -s KILL 500 python3 a64fx/tools/pd-load.py "short" $U0 $u 100 500 65536 0 2>&1 | grep -E "RESULT|failed:" | cut -c1-300; sleep 2; tail -n +$((n0 + 1)) $Q-m/server.log > $Q-m/part
         grep -h PIPE_STAT $Q-m/part | sed 's/.*PIPE_STAT/   STAT/' | sed -n '2,4p' | cut -c1-330
-        for k in 0 2 7; do echo "== $u users, stage $k (a table without prompts, 64 graphs)"; awk -v k=$k '$0 ~ "^ *" k ":.*=== GGML_OP_PROF"{n++; b[n]=""} $0 ~ "^ *" k ":" && n {b[n]=b[n]"\n"$0; if ($0 ~ ",pp\\]") h[n]++} END{for (j = 1; j <= n; j++) if (!h[j]) g[++m] = j; if (!m) {print "   none of " n; exit}; j = g[int((m + 1) / 2)]; c = split(b[j], L, "\n"); for (i = 1; i <= c && i <= 34; i++) if (L[i] != "") print substr(L[i], 1, 150)}' $Q-m/part; done; done
+        for k in 0 2 7; do echo "== $u users, stage $k (a table without prompts, 64 graphs)"; awk -v k=$k '$0 ~ "^ *" k ":.*=== GGML_OP_PROF"{n++; b[n]=""} $0 ~ "^ *" k ":" && n {b[n]=b[n]"\n"$0; if ($0 ~ "(tok|T|Nq)=[0-9][0-9]+,") h[n]++; if ($0 ~ "GGML_OP_PROF .thread") ok[n] = 1} END{for (j = 1; j <= n; j++) if (!h[j] && length(b[j]) > 2000) g[++m] = j; print "   " m " of " n " tables"; if (!m) for (j = 1; j <= n; j++) g[++m] = j; j = g[int((m + 1) / 2)]; c = split(b[j], L, "\n"); for (i = 1; i <= c && i <= 40; i++) if (L[i] != "") print substr(L[i], 1, 150)}' $Q-m/part; done; done
       true; else tail -n 20 $Q-m/out | cut -c1-220; fi
-    touch $Q-m/stop; wait $PA; done; rm -rf $Q-m ;;
+    grep -hE 'SLOW STEP|SSD SLOW' $Q-m/server.log | tail -n 8 | cut -c1-200; touch $Q-m/stop; wait $PA; [ "$e" = X=1 ] || for k in 0 2; do echo "== 32 users, stage $k, the experts and mixer nodes by phase"; grep -E "^ *$k: " $Q-m/server.log | grep -A 52 "per-phase time\|mixer half node" | tail -n 56 | cut -c1-130; done; done; rm -rf $Q-m ;;
 rwN|rwO)
   # chats while prompts are read in small pieces: experts take 36 of a piece's 64 ms at 250 of 606 GB/s (p163). rwN: Flash-Next, 8 nodes, 32 users: experts as bytes (twice the speed for few tokens, twice the memory per answer token) and larger pieces (~35 min)
   # rwO: Mistral, 4 nodes: accuracy of the reading kernels against the older ones, then 1, 4 and 8 users (~35 min)
@@ -3040,7 +3040,7 @@ rwN|rwO)
     env SRC=$SRC PROD_TEST=1 PROD_HOLD=1 PROD_TAG=-m PROD_NODRAFT=1 PROD_CRAM=0 PROD_USERS=$NP PROD_CTX=$CX PROD_XENV="$e" PROD_DIR=$Q-m bash a64fx/serve/node.sh $PF > $Q-m/out 2>&1 & PA=$!
     for i in $(seq 600); do [ -s $Q-m/info ] && break; [ -e $Q-m/gone ] && break; sleep 1; done; grep -h "GB left" $Q-m/out | cut -c1-200
     if [ -s $Q-m/info ]; then U0=$(grep -o 'http://[^/]*' $Q-m/info | head -n 1); export PD_KEY=$(cat $Q-m/key); export CHAT_KW="$KW"
-      PD_PAUSE=1 timeout -s KILL 900 python3 a64fx/tools/pd-load.py "chat" $U0 $LV 2000 400 65536 1 2>&1 | grep -E "RESULT|first token|per user|failed:" | cut -c1-300; grep -hE 'PIPE_STAT' $Q-m/server.log | sed 's/.*PIPE_STAT/   STAT/' | sed -n '2,7p' | cut -c1-330
+      PD_PAUSE=1 timeout -s KILL 900 python3 a64fx/tools/pd-load.py "chat" $U0 $LV 2000 400 65536 1 2>&1 | grep -E "RESULT|first token|per user|failed:" | cut -c1-300; grep -hE 'SLOW STEP|SSD SLOW' $Q-m/server.log | tail -n 8 | cut -c1-200; grep -hE 'PIPE_STAT' $Q-m/server.log | sed 's/.*PIPE_STAT/   STAT/' | sed -n '2,7p' | cut -c1-330
       true; else tail -n 20 $Q-m/out | cut -c1-220; fi
     touch $Q-m/stop; wait $PA; done; rm -rf $Q-m ;;
 rwM)

@@ -1247,6 +1247,7 @@ private:
     struct {
         int64_t t0 = 0, wait = 0, comp[3] = {}, n[3] = {}, toks[3] = {}, users[3] = {}, fl = 0;   // answers alone, with a piece of a prompt, a piece alone
         void batch(const std::vector<server_slot> & slots, int64_t id, int n_tokens, int flights, int64_t us) {
+            if (us > 2000000) SRV_WRN("SLOW STEP: %d tokens took this node %.1f s, %d batches in flight\n", n_tokens, us / 1e6, flights);
             static const int every = getenv("PIPE_STAT") ? atoi(getenv("PIPE_STAT")) : 0; if (!every) return;
             int g = 0, run = 0, rd = 0; for (const auto & s : slots) { g += s.pipe_batch == id && s.state == SLOT_STATE_GENERATING; run += s.state == SLOT_STATE_GENERATING; rd += s.state == SLOT_STATE_STARTED || s.state == SLOT_STATE_PROCESSING_PROMPT || s.state == SLOT_STATE_DONE_PROMPT; }
             const int k = g == 0 ? 2 : n_tokens > g ? 1 : 0; n[k]++; toks[k] += n_tokens - g; users[k] += g; comp[k] += us; fl += flights; const int64_t t = ggml_time_us(); if (!t0) t0 = t;
@@ -1331,6 +1332,7 @@ private:
             ok = llama_pipe_collect(ctx_tgt);
         });
         pipe_stat.wait += ggml_time_us() - t0;
+        if (ggml_time_us() - t0 > 2000000) SRV_WRN("SLOW STEP: waited %.1f s for the other nodes, %d batches in flight\n", (ggml_time_us() - t0) / 1e6, (int) pipe_flights.size());
         // with drafts of several users in flight a batch can overtake another
         auto it = pipe_flights.begin();
         if (ok) {
