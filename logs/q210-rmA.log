@@ -1,0 +1,28 @@
+== node fx02.cloud.r-ccs.riken.jp part rmA commit 7bc5c3a59 storage: six unused files deleted by exact name, results clone packed 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx02-root xfs, free 422G
+== stage: 2 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_20:48:41 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2027-01-02_17:37:33 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d9f0089e9-7b9aacde0-6b3649f5-21210000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1547035 s ago)
+== stage: untimed load took 49 s
+   quota before: quotas of for
+   quota before: used of bquota
+   quota before: 1018G of 1T
+   deleted Qwen4-35B-A3B-BF16.gguf, 107584 MB
+   deleted muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf, 14959 MB
+   deleted muse-glimmer15/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf, 1796 MB
+   deleted nemochonk/dflash2/model.safetensors, 1758 MB
+   deleted drafters/ggml-mtp-Qwen4-35B-A3B-Q4_0.gguf, 1036 MB
+   deleted drafters/unsloth-dflash-Qwen4-35B-A3B-Q4_K_M.gguf, 229 MB
+   results clone before: 24G
+
+real	0m8.261s
+user	0m1.470s
+sys	0m3.443s
+   repack: 0
+   check: 0
+   results clone after: 30M
+   quota after: quotas of for
+   quota after: used of bquota
+   quota after: 894.1G of 1T
+== done
