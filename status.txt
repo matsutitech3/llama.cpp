@@ -1,15 +1,12 @@
-time    2027-01-02 21:01:55
+time    2027-01-02 21:08:51
 host    login2
 head    b2da6a0
 pipe    a39e95c
-home    138T 33% free, used; quota 872.5G of 1T
+home    138T 33% free, used; quota 873G of 1T
 queue:
      JOBID PARTITION                 NAME ST       TIME           START_TIME NODELIST(REASON)
-    573346      b300             oz25-b12  R       0:17  2027-01-02T21:01:39 b300-00
-    573287      b300             oz25-b10  R      49:05  2027-01-02T20:12:51 b300-00
-    573345     fx700           hpcg-multi PD       0:00                  N/A (Dependency)
-    573344     fx700           hpcg-multi  R       3:58  2027-01-02T20:57:58 fx27
-    573318     fx700          pipe-verify  R      10:28  2027-01-02T20:51:28 fx[08-15]
+    573370      b300             oz25-b13  R       0:48  2027-01-02T21:08:03 b300-00
+    573346      b300             oz25-b12  R       7:12  2027-01-02T21:01:39 b300-00
 booked job 551660
 booked job 551811
 booked job 551914
