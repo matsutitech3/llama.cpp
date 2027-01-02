@@ -20,3 +20,4 @@ f019 fetch-agnes31-flash.sh
 f020 fetch-storage-report.sh
 f021 fetch-storage-names.sh
 h001 fetch-hpbfs.sh
+h002 fetch-hpbfs.sh
