@@ -1,0 +1,87 @@
+== node fx00.cloud.r-ccs.riken.jp part rwS commit aaf65faf9 pipeline stages of several nodes: PIPE_TP=E splits every stage's layer
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx00-root xfs, free 273G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-13_15:43:21 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-31_14:11:14 14080344064 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019ccd001496-8666d8580-6b26959e-19aa0000-347410000.bin
+    2026-12-26_22:01:03 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2026-12-16_00:43:22 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-3002271b-770a8b080-6b21600a-19aa0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1756527 s ago)
+== stage: untimed load took 27 s
+== flashnext-tp4, window 131072, 4 users
+   memory GB/s / arithmetic: fx00=605/165.19 fx01=610/166.03 fx02=608/165.73 fx14=605/166.65
+23:39:16 flashnext-tp4 on 4 node(s): fx00,fx01,fx02,fx14
+23:41:37 the tables are on the SSD now: starting once more
+23:43:01 ready after 226 s, GB left 2.1 2.2 2.5 5.0
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern skyscrapers and traditional temples. It is globally recognized as a major economic hub and a cultural center famous for its cutting-edge technology,
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer 
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **
+PROBE 200 places up to 11648 tokens: loss 1.2800 (reference)
+   code    1 at once: 64.2 tok/s each (15.6 ms a token), slowest 64.2, longest pause 0.09 s
+   code    2 at once: 48.7 tok/s each (20.5 ms a token), slowest 47.8, longest pause 0.24 s
+   code    4 at once: 33.5 tok/s each (29.8 ms a token), slowest 33.5, longest pause 0.16 s
+   prose   1 at once: 67.2 tok/s each (14.9 ms a token), slowest 67.2, longest pause 0.02 s
+   prose   2 at once: 48.7 tok/s each (20.5 ms a token), slowest 48.1, longest pause 0.16 s
+   prose   4 at once: 33.5 tok/s each (29.9 ms a token), slowest 33.5, longest pause 0.06 s
+   WIN flashnext-tp4          code  depth   2048:   2048 tokens read at  457.0 tok/s, first token after     4.5 s | decode  65.51 tok/s
+   WIN flashnext-tp4          prose depth   2305:     58 tokens read at  127.9 tok/s, first token after     0.5 s | decode  65.85 tok/s
+   0: ggml-xgroup: round 5878: 38 ms for node 1
+   0: ggml-xgroup: round 5878: 38 ms for node 1
+   0: ggml-xgroup: round 5878: 38 ms for node 1
+   0: ggml-xgroup: round 5878: 38 ms for node 1
+   0: ggml-xgroup: round 5878: 38 ms for node 1
+   0: ggml-xgroup: round 5878: 38 ms for node 1
+   0: ggml-xgroup: round 5878: 38 ms for node 1
+   0: ggml-xgroup: round 5878: 38 ms for node 1
+   errors in the server's log: 1
+2027-01-02 23:45:39 stopped
+== flashnext-2x4, window 996352, 8 users
+   memory GB/s / arithmetic: fx00=607/162.58 fx01=608/166.65 fx02=609/165.54 fx14=607/163.85 fx15=608/165.58 fx16=611/164.48 fx17=604/163.95 fx22=609/165.73
+23:45:41 flashnext-2x4 on 8 node(s): fx00,fx01,fx02,fx14,fx15,fx16,fx17,fx22
+23:46:34 ready after 55 s, GB left 4.4 4.7 4.9 4.9 5.0 5.0 5.8 6.3
+   ANSWER 'The capital of Japan is Tokyo, a sprawling metropolis renowned for its seamless blend of ultramodern skyscrapers and traditional temples. It is globally recognized as a major economic hub and a cultural center famous for its cutting-edge technology,
+   ANSWER '```python\ndef fibonacci(n: int) -> int:\n    """\n    Return the n-th Fibonacci number.\n    \n    The Fibonacci sequence is defined as:\n    F(0) = 0, F(1) = 1, F(n) = F(n-1) + F(n-2) for n > 1.\n    \n    Args:\n        n: A non-negative integer 
+   ANSWER 'The trip is **3 hours and 25 minutes** long.\n\n**Explanation:**\n1.  From 9:40 to 12:40 is exactly **3 hours**.\n2.  From 12:40 to 13:05 is **25 minutes** (20 minutes to reach 13:00, plus 5 more minutes).\n3.  Total time = 3 hours + 25 minutes = **
+PROBE 200 places: loss 1.2800, reference 1.2800; same first token 100.0 %; KL divergence over its 40 best 0.0000
+   code    1 at once: 53.5 tok/s each (18.7 ms a token), slowest 53.5, longest pause 0.43 s
+   code    2 at once: 50.8 tok/s each (19.7 ms a token), slowest 48.3, longest pause 0.44 s
+   code    4 at once: 36.4 tok/s each (27.4 ms a token), slowest 34.5, longest pause 0.64 s
+   code    8 at once: 25.0 tok/s each (40.1 ms a token), slowest 23.4, longest pause 0.42 s
+   prose   1 at once: 63.6 tok/s each (15.7 ms a token), slowest 63.6, longest pause 0.02 s
+   prose   2 at once: 57.5 tok/s each (17.4 ms a token), slowest 56.5, longest pause 0.16 s
+   prose   4 at once: 40.6 tok/s each (24.6 ms a token), slowest 39.4, longest pause 0.28 s
+   prose   8 at once: 25.0 tok/s each (40.1 ms a token), slowest 23.2, longest pause 0.61 s
+   WIN flashnext-2x4          code  depth   2048:   2048 tokens read at  711.5 tok/s, first token after     2.9 s | decode  62.57 tok/s
+   WIN flashnext-2x4          prose depth   2305:     58 tokens read at  154.6 tok/s, first token after     0.4 s | decode  62.20 tok/s
+   WIN flashnext-2x4          code  depth 120000: 117496 tokens read at  928.2 tok/s, first token after   126.6 s | decode  52.34 tok/s
+   WIN flashnext-2x4          prose depth 120257:     58 tokens read at  159.0 tok/s, first token after     0.4 s | decode  52.68 tok/s
+   1: ggml-xgroup: round 145: 428 ms for node 2
+   1: ggml-xgroup: round 145: 428 ms for node 2
+   1: ggml-xgroup: round 145: 428 ms for node 2
+   1: ggml-xgroup: round 145: 428 ms for node 2
+   0: ggml-xgroup: round 145: 428 ms for node 2
+   0: ggml-xgroup: round 145: 428 ms for node 2
+   0: ggml-xgroup: round 145: 428 ms for node 2
+   0: ggml-xgroup: round 145: 428 ms for node 2
+   0: TRACE 23:46:41 decode stage 0 passes 27 tokens 27 comp 48.16 max 896.54 draft 0.00 wait 7.43 max 7.80 send 0.00 major 0 minor 316 preempted 227 ms 1456
+   3: TRACE 23:46:41 decode stage 3 passes 27 tokens 27 comp 47.66 max 895.91 draft 0.02 wait 8.01 max 8.38 send 0.01 major 0 minor 261 preempted 203 ms 1456
+   0: TRACE 23:46:41 stage 0 busiest (cpu %, seconds, name):  744 61 llama-server; 1.2 4 python3; 0.2 914375 tuned; 0.2 61 srun; 0.2 4 curl; 0.1 62 bash;
+   3: TRACE 23:46:41 stage 3 busiest (cpu %, seconds, name):  597 61 llama-server; 0.2 122 kworker/5:2-events; 0.1 918147 tuned; 0.1 304 kworker/2:1-events; 0.1 63 kworker/1:1-events; 0.1 61 slurmstepd;
+   0: TRACE 23:46:58 decode stage 0 passes 67 tokens 67 comp 33.08 max 1716.09 draft 0.00 wait 7.35 max 7.93 send 0.00 major 0 minor 401 preempted 185 ms 1008
+   3: TRACE 23:46:58 decode stage 3 passes 67 tokens 67 comp 32.42 max 1704.08 draft 0.02 wait 8.10 max 19.58 send 0.01 major 0 minor 365 preempted 135 ms 1008
+   7: TRACE 23:48:09 decode stage 7 passes 36 tokens 39 comp 13.51 max 126.74 draft 0.11 wait 16.73 max 299.89 send 0.05 major 15 minor 63 preempted 117 ms 1004
+   7: TRACE 23:48:09 stage 7 busiest (cpu %, seconds, name): 2420 149 llama-server; 0.1 986581 tuned; 0.0 986594 systemd; 0.0 986594 kthreadd; 0.0 986594 rcu_gp; 0.0 986594 rcu_par_gp;
+   0: TRACE 23:48:16 decode stage 0 passes 59 tokens 62 comp 15.77 max 267.96 draft 0.00 wait 3.42 max 151.55 send 0.00 major 0 minor 160 preempted 244 ms 1000
+   3: TRACE 23:48:16 decode stage 3 passes 59 tokens 62 comp 14.62 max 229.37 draft 0.04 wait 3.48 max 152.18 send 0.01 major 20 minor 196 preempted 180 ms 1000
+   0: TRACE 23:48:16 stage 0 busiest (cpu %, seconds, name): 3124 155 llama-server; 3.6 9 python3; 0.2 914469 tuned; 0.1 155 srun; 0.1 155 slurmstepd; 0.0 914482 systemd;
+   3: TRACE 23:48:16 stage 3 busiest (cpu %, seconds, name): 3000 155 llama-server; 0.1 918241 tuned; 0.1 216 kworker/5:2-events; 0.0 918254 systemd; 0.0 918254 kthreadd; 0.0 918254 rcu_gp;
+   7: TRACE 23:48:16 decode stage 7 passes 60 tokens 63 comp 10.96 max 158.11 draft 0.15 wait 3.90 max 143.26 send 0.05 major 282 minor 337 preempted 241 ms 1204
+   0: TRACE 23:48:24 decode stage 0 passes 54 tokens 110 comp 13.17 max 39.46 draft 0.00 wait 5.39 max 152.97 send 0.00 major 0 minor 801 preempted 623 ms 1004
+   3: TRACE 23:48:24 decode stage 3 passes 54 tokens 110 comp 11.99 max 32.34 draft 0.06 wait 3.48 max 62.68 send 0.01 major 1 minor 699 preempted 269 ms 1004
+   7: TRACE 23:48:24 decode stage 7 passes 67 tokens 136 comp 13.09 max 78.19 draft 0.23 wait 0.97 max 5.75 send 0.10 major 51 minor 423 preempted 268 ms 1001
+   0: TRACE 23:48:25 decode stage 0 passes 83 tokens 166 comp 11.82 max 13.87 draft 0.00 wait 0.24 max 4.54 send 0.00 major 0 minor 0 preempted 625 ms 1011
+   3: TRACE 23:48:25 decode stage 3 passes 83 tokens 166 comp 10.92 max 13.00 draft 0.03 wait 1.21 max 5.48 send 0.01 major 0 minor 116 preempted 92 ms 1011
+   7: TRACE 23:48:25 decode stage 7 passes 82 tokens 164 comp 10.89 max 16.30 draft 0.21 wait 1.09 max 2.78 send 0.10 major 1 minor 0 preempted 113 ms 1001
+   7: TRACE 23:48:40 stage 7 busiest (cpu %, seconds, name): 2789 179 llama-server; 0.1 986611 tuned; 0.0 986624 systemd; 0.0 986624 kthreadd; 0.0 986624 rcu_gp; 0.0 986624 rcu_par_gp;
+   errors in the server's log: 1
+2027-01-02 23:51:48 stopped
+== done
