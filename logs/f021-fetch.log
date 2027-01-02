@@ -1,0 +1,49 @@
+== models
+   119.7 GB  read 2027-01-02  models/qwen38-fn/Qwen3.8-Flash-Next-NVFP4-00002-of-00002.gguf
+   105.1 GB  read 2026-12-19  models/Qwen4-35B-A3B-BF16.gguf
+    55.9 GB  read 2027-01-01  models/Qwen4-35B-A3B-Q8_0.gguf
+    49.7 GB  read 2027-01-02  models/nemochonk/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf
+    33.0 GB  read 2026-12-31  models/Qwen4-35B-A3B-Q4_G64-in-Q4_1.gguf
+    30.9 GB  read 2027-01-02  models/Qwen4-35B-A3B-Q4_G64-HQ8.gguf
+    30.7 GB  read 2027-01-01  models/agnes31/Agnes-3.1-Flash-Q4_G64-HQ8-loop.gguf
+    29.9 GB  read 2027-01-01  models/Qwen4-35B-A3B-Q4_G64-HC8.gguf
+    29.8 GB  read 2027-01-02  models/Qwen4-35B-A3B-Q4_G64.gguf
+    16.4 GB  read 2026-12-31  models/inkling2-mini/Inkling-2-Mini-NVFP4.gguf
+    16.2 GB  read 2026-12-31  models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64-in-Q4_1.gguf
+    14.6 GB  read 2026-12-31  models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf
+    14.6 GB  read 2026-12-26  models/muse-glimmer15/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
+     3.9 GB  read 2027-01-02  models/qwen38-fn/mtp-Qwen3.8-Flash-Next-Q8_0.gguf
+     3.3 GB  read 2026-12-31  models/nemochonk/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf
+     2.2 GB  read 2027-01-02  models/qwen38-fn/mtp-Qwen3.8-Flash-Next-Q4_G64.gguf
+     1.9 GB  read 2026-12-31  models/kld/ref-2x4096.kld
+     1.8 GB  read 2026-12-31  models/muse-glimmer15/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_G64.gguf
+     1.8 GB  read 2026-12-26  models/muse-glimmer15/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
+     1.7 GB  read 2026-12-28  models/nemochonk/dflash2/model.safetensors
+     1.1 GB  read 2026-12-31  models/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_G64.gguf
+     1.0 GB  read 2026-12-28  models/nemochonk/dflash2/dflash2-q8_0.gguf
+     1.0 GB  read 2026-12-20  models/drafters/ggml-mtp-Qwen4-35B-A3B-Q4_0.gguf
+     0.9 GB  read 2026-12-31  models/kld/ref-8x512.kld
+     0.7 GB  read 2026-12-28  models/nemochonk/dflash2/dflash2-q4_g64.gguf
+     0.6 GB  read 2027-01-02  models/qwen38-fn/Qwen3.8-Flash-Next-DFlash2-Q8_0.gguf
+     0.5 GB  read 2026-12-29  models/inkling2-mini/dspark-Inkling-2-Mini-Q8_0.gguf
+     0.4 GB  read 2026-12-31  models/drafters/unsloth-dflash-Qwen4-35B-A3B-Q8_0.gguf
+     0.2 GB  read 2026-12-16  models/drafters/unsloth-dflash-Qwen4-35B-A3B-Q4_K_M.gguf
+== kld
+2.9G	models/kld
+== results clone
+count: 2161
+size: 11.43 MiB
+in-pack: 6532987
+packs: 48
+size-pack: 22.20 GiB
+prune-packable: 0
+garbage: 20
+size-garbage: 24.30 MiB
+a64fx-results
+1
+20 temporary files, 0.0 GB
+== cache
+    18.2 GB  .cache
+    17.7 GB  llama.cpp
+     0.5 GB  pip
+== done
