@@ -338,7 +338,7 @@ struct stage_cache {
 // pad 0: each stage leaves the ones it has, pad 1: drop all others; 20 ids of the checkpoints that the next saved
 // state takes along
 struct pipe_ring {
-    int S = 1, s = 0, n_embd_out = 0, n_logits = 0, up = -1, down = -1;
+    int S = 1, s = 0, n_embd_out = 0, n_logits = 0, up = -1, down = -1; bool rows_in = true;   // rows_in: false: batches come without rows (the nodes of the first stage, if it has several)
     sender tx;
     std::vector<char> msg;
 
@@ -378,7 +378,7 @@ struct pipe_ring {
         if (g_vup) { const char * p = g_vup->recv(msg); memcpy(&h, p, sizeof h); return p + sizeof h; }
 #endif
         recv_all(up, &h, sizeof h);
-        const size_t rw = s > 0 ? sizeof(float) * (size_t) h.n * n_embd_out : 0;
+        const size_t rw = s > 0 && rows_in ? sizeof(float) * (size_t) h.n * n_embd_out : 0;
         const size_t n = h.kind == 1 ? sizeof(int32_t) * h.n + rw : h.kind == 4 ? 3 * sizeof(int32_t) * h.n + rw :
                          h.kind == 10 ? 4 * sizeof(int32_t) * h.n + rw : h.kind == 11 ? sizeof(int32_t) + sizeof(float) * (size_t) n_logits :
                          h.kind == 5 ? 2 * sizeof(int32_t) * h.n + sizeof(float) * (size_t) n_logits : h.kind == 2 || h.kind == 22 ? sizeof(llama_token) : h.kind == 23 || h.kind == 25 ? sizeof(llama_token) * (size_t) h.n : h.kind == 26 || h.kind == 28 ? (size_t) h.n :

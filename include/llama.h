@@ -1243,6 +1243,8 @@ extern "C" {
         // tensor parallelism: every node runs all layers on its share of the weights and meets the others in the graph (ggml_xg_sum). submit() gets the batch BEFORE this context
         // decodes it (rows: NULL), so that the others start on it too; the logits are here afterwards, collect() is not used
         bool mirror;
+        // stages of several nodes (tensor parallelism within a stage): the batch goes to the other nodes of this stage BEFORE this context decodes it; submit() comes after it as usual. May be NULL
+        bool (*begin)  (void * ud, int32_t n, const llama_token * tok, const llama_seq_id * seq, const llama_pos * pos, const int8_t * output, bool ack);
     };
     LLAMA_API void llama_set_pipe_link(struct llama_context * ctx, const struct llama_pipe_link * link); // NULL: detach
     // the id in a sequence state that a pipeline front end saved (its last 16 bytes are enough); 0: none

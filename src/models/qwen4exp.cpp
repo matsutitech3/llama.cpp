@@ -265,6 +265,13 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
     const int trunk_flags = nf.trunk;
     const int mtp_flags   = nf.mtp;
 
+    // stages of several nodes (PIPE_TP): a node holds its share of its stage's layers alone. LLAMA_TP_LAYERS=first:end
+    int tl0 = 0, tl1 = n_layer;
+    if (const char * e = getenv("LLAMA_TP_LAYERS"); e && hparams.tp_n > 1 && sscanf(e, "%d:%d", &tl0, &tl1) == 2) {
+        if (tl1 < 0) { tl1 = n_layer; }
+        if (tl0 < 0 || tl0 >= tl1 || tl1 > n_layer) { throw std::runtime_error("LLAMA_TP_LAYERS: no such layers"); }
+    } else { tl0 = 0; tl1 = n_layer; }
+
     tok_embd = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), { n_embd, n_vocab }, 0);
 
     // there is no output_norm: the final hyper-connection mixer carries it
@@ -273,7 +280,9 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
     hc_head_down = create_tensor(tn(LLM_TENSOR_HC_HEAD_DOWN, "weight"), { hc_dim, hc_lr }, trunk_flags);
     hc_head_up   = create_tensor(tn(LLM_TENSOR_HC_HEAD_UP,   "weight"), { hc_lr, hc_dim }, trunk_flags);
 
-    if (has_lm_head()) {
+    if (tl1 < n_layer) {   // the last stage alone has logits
+        create_tensor(tn(LLM_TENSOR_OUTPUT, "weight"), { n_embd, n_vocab }, TENSOR_NOT_REQUIRED | TENSOR_SKIP);
+    } else if (has_lm_head()) {
         int64_t n_out = n_vocab;
         if (hparams.tp_n > 1 && hparams.tp_r > 0 && n_vocab >= 64 * (int64_t) hparams.tp_n && ml.get_weight("output.weight")) {   // tensor parallelism: the logits of the rows [r S, ..), gathered by ggml_xg_gather. Node 0 keeps the whole head for its drafter and uses the first rows
             const int64_t S = (n_vocab / hparams.tp_n + 63) / 64 * 64, r0 = hparams.tp_r * S, r1 = std::min<int64_t>(n_vocab, r0 + S); GGML_ASSERT(r1 > r0);
@@ -331,7 +340,7 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
         const int64_t value_dim  = head_v_dim * n_v_heads;
         const int64_t conv_dim   = key_dim * 2 + value_dim;
 
-        if (hparams.tp_n > 1 && !(flags & TENSOR_SKIP)) {   // which rows and columns of the file are this node's
+        if (hparams.tp_n > 1 && (!(flags & TENSOR_SKIP) || il < n_layer)) {   // which rows and columns of the file are this node's
             using rg = std::vector<std::pair<int64_t, int64_t>>;
             const int64_t E = hparams.tp_n, r = hparams.tp_r, S = head_k_dim, hk = n_k_heads, Hk = hk * E, Hv = n_v_heads * E;
             const auto nm = [&](llm_tensor t, const char * suf = "weight") { return tn(t, suf, il).str(); };
@@ -376,6 +385,7 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
             if (flags & TENSOR_SKIP) {
                 const int skip = TENSOR_NOT_REQUIRED | TENSOR_SKIP;
                 create_tensor(tn(t_merged, "weight", il), { n_in, n_a + n_b }, skip | TENSOR_SKIP_IF_VIRTUAL);
+                if (ml.cuts.count(tn(t_merged, "weight", il).str())) { return; }   // both parts are counted
                 create_tensor(tn(t_a,      "weight", il), { n_in, n_a },       skip);
                 create_tensor(tn(t_b,      "weight", il), { n_in, n_b },       skip);
                 return;
@@ -463,7 +473,7 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
             layers[il] = layers[loop[0] + (il - loop[0]) % loop[1]];
             continue;
         }
-        load_block(il, trunk_flags);
+        load_block(il, il >= tl0 && il < tl1 ? trunk_flags : trunk_flags | TENSOR_SKIP);
     }
 
     // the MTP block: one full-attention QSA layer fed by [enorm(e) ; hnorm(h)_s] -> eh_proj per hc stream

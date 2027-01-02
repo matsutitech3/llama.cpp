@@ -2004,6 +2004,9 @@ int llama_context::pipe_submit(const llama_batch_ext & batch_inp, int state) {
     if (pipe_async) {
         llama_memory_recurrent::hist_draft() = state == 1;
     }
+    if (pipe_link.begin && !pipe_link.begin(pipe_link.ud, n, tok.data(), seq.data(), pos.data(), out.data(), pipe_async)) {
+        return -3;
+    }
     const int ret = decode(batch_inp);
     if (ret != 0) {
         return ret;

@@ -1,7 +1,7 @@
 # Production settings, one name per configuration (PRODUCTION.md says when to use which and what was measured). Sourced by node.sh and gpu.sh:  profile NAME
 # NODES A64FX nodes, CARDS L40S (0: none), MODE one|pipe|tp|each (each: NODES servers of their own behind one card), CTX tokens of context in all, USERS conversations at once on a server
 G=$HOME/models
-profiles() { echo "qwen4-1 qwen4-1-solo qwen4-1-solo-hq qwen4-4 qwen4-4-solo qwen4-gpu muse-1 muse-2 muse-4 muse-4-gpu inkling-1 inkling-4 inkling-4-gpu mistral-3 mistral-4 mistral-4-gpu deepseek-14 flashnext-4 flashnext-8 flashnext-8-many flashnext-tp4 flashnext-tp8"; }
+profiles() { echo "qwen4-1 qwen4-1-solo qwen4-1-solo-hq qwen4-4 qwen4-4-solo qwen4-gpu muse-1 muse-2 muse-4 muse-4-gpu inkling-1 inkling-4 inkling-4-gpu mistral-3 mistral-4 mistral-4-gpu deepseek-14 flashnext-4 flashnext-8 flashnext-8-many flashnext-tp4 flashnext-tp8 flashnext-2x4"; }
 profile() {
   CARDS=0; CUTS=; CUT=; DRAFT=; ARGS=; XENV=; KW='{}'; GMODEL=; GARGS=; GENV=; RENV=; CKPT=4; CRAM=1; KV=--kv-unified; STAGE=; LOAD=mlock
   case $1 in
@@ -40,6 +40,7 @@ profile() {
     flashnext-4)   NODES=4; MODE=pipe; CTX=${PROD_CTX:-249088}; USERS=${PROD_USERS:-4}; CUTS=${PROD_CUTS:-13,26,40}; DRAFT=$DF; XENV="$XENV PIPE_SPEC_W=1" ;;   # Qwen3.8-Flash-Next, 4-bit; MTP for a single user: 54 - 66 tok/s behind 2k .. 240k; DFlash-2 is faster on short code only (80), 32 - 46 behind a context (p124). Without them two full windows fit: PROD_NODRAFT=1 PROD_CTX=498176 PROD_CUTS=12,25,37
     flashnext-tp4|flashnext-tp8) NODES=${1#flashnext-tp}; MODE=tp; CUT=load; STAGE=all; CTX=${PROD_CTX:-249088}; USERS=${PROD_USERS:-4}   # every layer split over the nodes, for speed with few users (p125: first test)
                    [ -n "${PROD_NODRAFT:-}" ] || ARGS="-md $DF --spec-type ${PROD_SPEC:-draft-mtp} --spec-draft-n-max ${PROD_NMAX:-3}" ;;
+    flashnext-2x4) NODES=8; MODE=pipe; STAGE=0,1,2,3; CTX=${PROD_CTX:-996352}; USERS=${PROD_USERS:-8}; CUTS=${PROD_CUTS:-24}; XENV="$XENV PIPE_TP=4 PIPE_ALONE=1" ;;   # two stages of 4 nodes that share every layer and work on different users at once; a node holds 1/8 of the weights
     *) echo "unknown configuration '$1'; there are: $(profiles)" >&2; return 1 ;;
   esac
   UB=${PROD_UB:-$UB}

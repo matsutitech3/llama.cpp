@@ -2,7 +2,11 @@
 PP=$1; shift; M=/tmp/m3.gguf; B=/home/claude/build-x86/bin; SV=/tmp/hosv/; rm -rf $SV; mkdir -p $SV; H3=127.0.0.1,127.0.0.1,127.0.0.1; A="-m $M -c 8192 -b 256 -ub 256 -np 4 -kvu --cache-ram 0 -lm none --host 127.0.0.1 -t 1 --no-webui --slot-save-path $SV"
 export LLAMA_KEEP_PARTS=1; P=()
 if [ $PP = 1 ]; then env $PENV $B/llama-server $A --port 18090 > /tmp/ho.p0.log 2>&1 & P+=($!); else for s in 0 1 2; do env $PENV PIPE_STAGE=$s PIPE_HOSTS=$H3 PIPE_CUTS=2,4 PIPE_LINK=tcp PIPE_PORT=29700 $B/llama-server $A --port 1809$s > /tmp/ho.p$s.log 2>&1 & P+=($!); done; fi
+if [ -n "$HALVES" ]; then   # writers in 2 stages of 3 nodes
+rm -f /tmp/hoxg.shm*; for s in 0 1 2 3 4 5; do env $DENV PIPE_HOSTS=$H3,$H3 PIPE_TP=3 PIPE_CUTS=2 PIPE_STAGE=$s SLURM_PROCID=$s PIPE_PORT=29810 PIPE_LINK=tcp GGML_XG_SHM=/tmp/hoxg.shm OMP_WAIT_POLICY=passive $B/llama-server $A --port 1819$s "$@" > /tmp/ho.d$s.log 2>&1 & P+=($!); done
+else
 rm -f /tmp/hoxg.shm; for s in 0 1 2; do env $DENV TP_HOSTS=$H3 PIPE_STAGE=$s SLURM_PROCID=$s PIPE_PORT=29810 PIPE_LINK=tcp GGML_XG_SHM=/tmp/hoxg.shm OMP_WAIT_POLICY=passive $B/llama-server $A --port 1819$s "$@" > /tmp/ho.d$s.log 2>&1 & P+=($!); done
+fi
 for p in 18090 18190; do for i in $(seq 90); do [ "$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$p/health)" = 200 ] && break; sleep 1; done; done
 python3 - <<'Y'
 # many prompts at once: 4 slots read, state saved while the others read on; every answer must be the one that the writers give when they read alone

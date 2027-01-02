@@ -30,6 +30,9 @@ struct setup {
     std::vector<std::string> hosts;
     std::vector<int>         cuts;
     int S = 1, s = 0, port = 29400; bool tp = false;   // tp: tensor parallelism (TP_HOSTS), every node has all layers
+    // PIPE_TP=E with PIPE_HOSTS: every stage is a group of E nodes that share its layers (tensor parallelism), the ring goes through all nodes. Node g E + r is number r of stage g. A batch goes to all
+    // nodes of a stage before they compute, the last of them hands the rows on, and the stages work on batches of different users. The weights and the cache of a node are 1 / (E stages) of the model's
+    int E = 1, g = 0, r = 0, G = 1;
     setup() {
         auto split = [](const char * v) { std::vector<std::string> r; std::stringstream ss(v ? v : ""); std::string t; while (std::getline(ss, t, ',')) if (!t.empty()) r.push_back(t); return r; };
         hosts = split(getenv("PIPE_HOSTS")); const std::vector<std::string> th = split(getenv("TP_HOSTS"));
@@ -40,10 +43,13 @@ struct setup {
         const char * st = getenv("PIPE_STAGE") ? getenv("PIPE_STAGE") : getenv("SLURM_PROCID");
         s = st ? atoi(st) : 0;
         if (getenv("PIPE_PORT")) port = atoi(getenv("PIPE_PORT"));
-        if ((!tp && (int) cuts.size() != S - 1) || s < 0 || s >= S) PIPE_DIE("%d hosts need %d PIPE_CUTS (got %zu), stage %d\n", S, S - 1, cuts.size(), s);
+        if (const char * e = getenv("PIPE_TP"); e && atoi(e) > 1 && !tp) { E = atoi(e); if (S % E || S == E) PIPE_DIE("%d hosts are not stages of %d nodes\n", S, E); }
+        G = S / E; g = s / E; r = s % E;
+        if ((!tp && (int) cuts.size() != G - 1) || s < 0 || s >= S) PIPE_DIE("%d stages need %d PIPE_CUTS (got %zu), node %d\n", G, G - 1, cuts.size(), s);
     }
-    int l0() const { return s == 0 || tp ? 0 : cuts[s - 1]; }
-    int l1() const { return s == S - 1 || tp ? -1 : cuts[s]; }
+    int l0() const { return g == 0 || tp ? 0 : cuts[g - 1]; }
+    int l1() const { return g == G - 1 || tp ? -1 : cuts[g]; }
+    bool hands_on() const { return r == E - 1; }   // the rows or logits of its stage
 };
 const setup & cfg() { static const setup c; return c; }
 
@@ -83,7 +89,7 @@ void open_ring(llama_context * ctx) {
     n_vocab    = llama_vocab_n_tokens(llama_model_get_vocab(model));
     n_embd_pipe = cfg().tp ? 0 : llama_model_n_embd_pipe(model);
     if (char b[8]; cfg().tp && llama_model_meta_val_str(model, "general.tp_size", b, sizeof b) < 0) PIPE_DIE("this model cannot be cut by the loader: give a file made by tp-split\n");
-    ring.open(cfg().hosts, cfg().port, cfg().s, (int) llama_n_batch(ctx), (int) llama_n_seq_max(ctx), n_embd_pipe, n_vocab);
+    ring.open(cfg().hosts, cfg().port, cfg().s, (int) llama_n_batch(ctx), (int) llama_n_seq_max(ctx), n_embd_pipe, n_vocab); ring.rows_in = cfg().E == 1 || cfg().g > 0;
 }
 
 // settings that must be the same on every stage
@@ -101,7 +107,7 @@ char * direct = nullptr;
 size_t rows_at(int32_t n) { return sizeof(hdr) + 4 * sizeof(int32_t) * (size_t) n; }
 bool direct_on() { static const bool v = !(getenv("PIPE_DIRECT") && atoi(getenv("PIPE_DIRECT")) == 0); return v; }
 float * reserve_rows(int32_t n) {
-    direct = nullptr; if (n <= 64 || !direct_on() || cfg().tp || cfg().s == cfg().S - 1) return nullptr;
+    direct = nullptr; if (n <= 64 || !direct_on() || cfg().tp || cfg().s == cfg().S - 1 || !cfg().hands_on()) return nullptr;
     direct = ring.tx.acquire(rows_at(n) + sizeof(float) * (size_t) n * n_embd_pipe);
     return (float *) (direct + rows_at(n));
 }
@@ -113,7 +119,7 @@ void put_batch(int32_t n, const int32_t * seq, const int32_t * pos, const int32_
         for (const int32_t * a : { seq, pos, tok, out }) { memcpy(p, a, sizeof(int32_t) * (size_t) n); p += sizeof(int32_t) * (size_t) n; }
         ring.tx.post(rows_at(n) + sizeof(float) * (size_t) n * n_embd_pipe); return;
     }
-    ring.tx.put(pack(arr(&h, 1), arr(seq, n), arr(pos, n), arr(tok, n), arr(out, n), arr(rows, (size_t) n * n_embd_pipe)), n <= 64);
+    ring.tx.put(pack(arr(&h, 1), arr(seq, n), arr(pos, n), arr(tok, n), arr(out, n), arr(rows, rows ? (size_t) n * n_embd_pipe : 0)), n <= 64);
 }
 
 // logits that arrived while stage 0 waited for the answer to something else
@@ -154,8 +160,13 @@ bool link_submit(void *, int32_t n, const llama_token * tok, const llama_seq_id 
     std::vector<int32_t> out(output, output + n);
     if (trace.left > 0) trace.pass(n, now_ms() - trace.left, trace.wait_0, 0);   // stage 0: from its last hand-over or answer to this one
     trace.wait_0 = 0;
-    put_batch(n, seq, pos, tok, out.data(), rows, ack, flags); trace.left = now_ms();
+    if (cfg().E == 1) put_batch(n, seq, pos, tok, out.data(), rows, ack, flags);   // else the last node of this stage sends the rows
+    trace.left = now_ms();
     return true;
+}
+// before node 0 computes: the other nodes of its stage get the batch
+bool link_begin(void *, int32_t n, const llama_token * tok, const llama_seq_id * seq, const llama_pos * pos, const int8_t * output, bool ack) {
+    std::vector<int32_t> out(output, output + n); put_batch(n, seq, pos, tok, out.data(), nullptr, ack, 0); return true;
 }
 bool link_collect(void *, int32_t n_out, float * (*dst)(void *, int32_t), void * ud) {
     hdr r; reply hold; const double t_in = now_ms();
@@ -293,7 +304,7 @@ struct stage_files {
 }
 
 int server_stages::in_flight() {
-    static const int G = !enabled() || cfg().tp ? 1 : getenv("PIPE_GROUPS") ? std::max(1, atoi(getenv("PIPE_GROUPS"))) : cfg().S;
+    static const int G = !enabled() || cfg().tp ? 1 : getenv("PIPE_GROUPS") ? std::max(1, atoi(getenv("PIPE_GROUPS"))) : cfg().G;
     return G;
 }
 bool server_stages::enabled()   { return cfg().S > 1; }
@@ -315,6 +326,14 @@ void server_stages::configure(common_params & params) {
                            params.speculative.types = { COMMON_SPECULATIVE_TYPE_NONE }; params.speculative.draft.mparams = {}; }   // node 0 drafts
         return;
     }
+    if (cfg().E > 1) {
+        std::string h; for (int i = 0; i < cfg().E; i++) h += (i ? "," : "") + cfg().hosts[cfg().g * cfg().E + i];
+        setenv("LLAMA_TP", std::to_string(cfg().E).c_str(), 1); setenv("GGML_XG_HOSTS", h.c_str(), 1); setenv("GGML_XG_RANK", std::to_string(cfg().r).c_str(), 1);
+        if (const char * m = getenv("GGML_XG_SHM")) setenv("GGML_XG_SHM", (std::string(m) + "." + std::to_string(cfg().g)).c_str(), 1);   // tests on one machine
+        if (pipe_dspark::path()) PIPE_DIE("no drafter with stages of several nodes yet\n");
+        setenv("LLAMA_TP_LAYERS", (std::to_string(cfg().l0()) + ":" + std::to_string(cfg().l1())).c_str(), 1);
+        params.warmup = false;   // the nodes of a stage compute together or not at all
+    }
     params.pipe_layer_begin = cfg().l0();
     params.pipe_layer_end   = cfg().l1();
     auto off = [&](bool & v, const char * name) { if (v) { LOG_WRN("pipeline: %s is not supported, off\n", name); v = false; } };
@@ -331,7 +350,7 @@ void server_stages::configure(common_params & params) {
         if (!pipe_dspark::prepare(cfg().cuts.back(), cfg().s == cfg().S - 1)) PIPE_DIE("cannot read the drafter %s\n", pipe_dspark::path());
     }
     if (is_worker()) params.warmup = false;                      // takes the previous stage's rows as input
-    if (params.tensor_buft_overrides.empty() || params.tensor_buft_overrides.front().pattern == nullptr) {
+    if (cfg().E == 1 && (params.tensor_buft_overrides.empty() || params.tensor_buft_overrides.front().pattern == nullptr)) {
         llama_model_params mp = llama_model_default_params();
         weights.apply(mp, cfg().l0(), cfg().l1());               // only this stage's layers are repacked and kept in memory
         if (!weights.ov.empty()) { params.tensor_buft_overrides = weights.ov; params.load_mode = mp.load_mode; }
@@ -342,7 +361,7 @@ bool server_stages::attach(llama_context * ctx) {
     front = ctx;
     open_ring(ctx);
     if (round_trip(settings(ctx)).pad == 0) { LOG_ERR("pipeline: the stages run with different settings (context, batch, slots)\n"); return false; }
-    const llama_pipe_link link = { nullptr, link_submit, link_collect, link_memory, link_state, cfg().tp };
+    const llama_pipe_link link = { nullptr, link_submit, link_collect, link_memory, link_state, cfg().tp, cfg().E > 1 ? link_begin : nullptr };
     llama_set_pipe_link(ctx, &link); if (!cfg().tp) llama_pipe_set_out(reserve_rows);
     llama_pipe_set_async(ctx, in_flight() > 1);
     if (!cfg().tp && pipe_dspark::path()) llama_pipe_set_spec(ctx, pipe_dspark::users_max(), getenv("PIPE_SPEC_FLIGHT") ? atoi(getenv("PIPE_SPEC_FLIGHT")) : in_flight());
@@ -354,6 +373,7 @@ bool server_stages::attach(llama_context * ctx) {
 }
 
 // PD_SEND=<state-send> PD_TO=host:port: a part goes to the answering node and is gone here; otherwise it stays
+static int state_tp();
 struct send_jobs { std::vector<pid_t> pids; std::vector<std::string> files; bool ok = true; };
 // rank >= 0: to that node of the group alone (LLAMA_STATE_TP: its own share of the heads)
 static void send_start(send_jobs & j, const std::string & name, int rank) {
@@ -365,7 +385,7 @@ static void send_start(send_jobs & j, const std::string & name, int rank) {
     bool any = false;
     for (size_t a = 0, e; (e = l.find(',', a)) != std::string::npos; a = e + 1) {
         const std::string one = l.substr(a, e - a); const size_t c = one.find(':'); if (c == std::string::npos) continue;
-        const int i = k++; if (rank >= 0 ? i != rank : !groups && only >= 0 && i != only) continue;
+        const int i = k++; if (rank >= 0 ? i % std::max(1, state_tp()) != rank : !groups && only >= 0 && i != only) continue;
         const std::string host = one.substr(0, c), port = one.substr(c + 1); const char * argv[] = { send, "send", host.c_str(), port.c_str(), name.c_str(), nullptr }; pid_t pid;
         if (posix_spawn(&pid, send, nullptr, nullptr, (char * const *) argv, environ) == 0) { j.pids.push_back(pid); any = true; } else j.ok = false;
     }
@@ -382,7 +402,7 @@ static int state_tp() { static const int n = getenv("LLAMA_STATE_TP") ? std::max
 static std::string rank_file(const std::string & file, int r) { return r ? file + ".s" + std::to_string(r) : file; }   // as llama_state_seq_save_file names them
 static std::unordered_map<int64_t, bool> export_done;
 int64_t server_stages::export_begin(const std::string & file, int seq, uint64_t key) {
-    if (!ring_up || cfg().tp) return 0;   // tp: a share of the heads, not of the layers
+    if (!ring_up || cfg().tp || cfg().E > 1) return 0;   // tp: a share of the heads, not of the layers
     const hdr h = { 26, (int32_t) file.size(), (int32_t) (uint32_t) (key >> 32), (int32_t) (uint32_t) key, seq, 0 };
     ring.tx.put(pack(arr(&h, 1), arr(file.data(), file.size())));
     put({ 27, 0, 0, 0, seq, 1 });
@@ -444,7 +464,7 @@ void server_stages::import_begin(const std::string & file, int seq) {
 }
 bool server_stages::import_end(int seq) { return ring_up && round_trip({ 27, 0, 0, 0, seq, 1 }).pad != 0; }
 static bool import_part(llama_context * ctx, const std::string & file_all, int seq) {
-    std::string file = file_all + ".s" + std::to_string(cfg().s); if (access(file.c_str(), R_OK) != 0) file = file_all;   // a file for this stage alone, from a server with all layers (LLAMA_STATE_CUTS, LLAMA_STATE_TP)
+    std::string file = file_all + ".s" + std::to_string(cfg().E > 1 ? cfg().r : cfg().s); if (access(file.c_str(), R_OK) != 0) file = file_all;   // a file for this stage alone, from a server with all layers (LLAMA_STATE_CUTS, LLAMA_STATE_TP)
     size_t n = 0; std::vector<llama_token> t;
     if (access(file.c_str(), R_OK) != 0 || llama_state_seq_load_file(ctx, file.c_str(), seq, nullptr, 0, &n) == 0) { LOG_WRN("pipeline: stage %d: cannot read %s\n", cfg().s, file.c_str()); return false; }
     t.resize(std::max<size_t>(1, n)); return llama_state_seq_load_file(ctx, file.c_str(), seq, t.data(), t.size(), &n) != 0;
@@ -454,6 +474,7 @@ std::string server_stages::tag() {
     if (!enabled()) return "";
     if (cfg().tp) return "|tp:" + std::to_string(cfg().S);
     std::string t = "|pipe"; for (int c : cfg().cuts) t += ":" + std::to_string(c);
+    if (cfg().E > 1) t += "|tp:" + std::to_string(cfg().E);
     return t;
 }
 void server_stages::with_checkpoints(const std::vector<uint64_t> & ids) {
@@ -483,7 +504,7 @@ int server_stages::worker(common_params & params) {
     if (!ctx) PIPE_DIE("stage %d: model or context failed\n", cfg().s);
     llama_memory_t mem = llama_get_memory(ctx);
     const bool last = cfg().s == cfg().S - 1;
-    if (cfg().tp) common_context_can_seq_rm(ctx);   // node 0 tries it too: two decodes
+    if (cfg().tp || (cfg().E > 1 && cfg().g == 0)) common_context_can_seq_rm(ctx);   // node 0 tries it too: two decodes
     if (tp_mtp) llama_set_embeddings_nextn(ctx, true, /*masked*/ false);   // as the MTP drafter of node 0 does: the last layer then runs on all rows, here too
     stage_files files; files.open(llama_get_model(ctx), params);
     pipe_dspark spec; const bool drafts = last && !cfg().tp && pipe_dspark::path();
@@ -519,19 +540,23 @@ int server_stages::worker(common_params & params) {
                 const double t0 = now_ms(); const int ret = llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, b); if (ret != 0 && ret != 1) PIPE_DIE("node %d: decode of %d tokens failed (%d)\n", cfg().s, n, ret);   // 1: no room, on node 0 too
                 llama_synchronize(ctx); t_comp += now_ms() - t0; n_batches++; n_tokens += n; continue;
             }
+            const bool first = cfg().g == 0, end = cfg().g == cfg().G - 1;   // first: a node of stage 0, which takes the tokens themselves
+            if (!cfg().hands_on()) put_batch(n, seq, pos, tok, out, first ? nullptr : in, h.pad != 0, h.step);   // to the next node of this stage, which computes the same batch
             for (int32_t i = 0; i < n; i++) {
                 const int idx = llama_batch_ext_add_token(b, seq[i], tok[i]);
                 const llama_pos q = pos[i]; llama_batch_ext_set_pos(b, idx, &q);
-                if (!direct_on()) { const llama_embd e = { in + (size_t) i * n_embd_pipe, 1, (size_t) n_embd_pipe }; llama_batch_ext_set_embd_state(b, idx, e); }
+                if (!first && !direct_on()) { const llama_embd e = { in + (size_t) i * n_embd_pipe, 1, (size_t) n_embd_pipe }; llama_batch_ext_set_embd_state(b, idx, e); }
                 // outputs are the last stage's; the stages between pass every row on
-                if (last && out[i]) llama_batch_ext_set_output_logits(b, idx, true);
+                if (end && out[i]) llama_batch_ext_set_output_logits(b, idx, true);
             }
-            if (direct_on() && !llama_batch_ext_set_state_rows(b, in)) PIPE_DIE("stage %d: no rows in a batch of %d tokens\n", cfg().s, n);
+            if (!first && direct_on() && !llama_batch_ext_set_state_rows(b, in)) PIPE_DIE("stage %d: no rows in a batch of %d tokens\n", cfg().s, n);
             const double t0 = now_ms(), t_got = t0 - t_read; llama_pipe_draft_batch((h.step & 1) != 0);
             const int ret = llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, b);
+            if (ret == 1 && first) continue;   // no room, on node 0 too: it tries again with less
             if (ret != 0) PIPE_DIE("stage %d: decode of %d tokens failed (%d)\n", cfg().s, n, ret);
             llama_synchronize(ctx);
             const double t1 = now_ms(); t_comp += t1 - t0; n_batches++; n_tokens += n;
+            if (!cfg().hands_on()) continue;
             if (const float * sent = last ? nullptr : llama_pipe_out_rows()) put_batch(n, seq, pos, tok, out, sent, h.pad != 0, h.step);
             else if (!last) {
                 rows.resize((size_t) n * n_embd_pipe);

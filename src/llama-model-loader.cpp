@@ -1524,6 +1524,7 @@ struct ggml_tensor * llama_model_loader::create_tensor(
         m.nb[0] = ggml_type_size(m.type); m.nb[1] = ggml_row_size(m.type, m.ne[0]); m.nb[2] = m.nb[1] * m.ne[1]; m.nb[3] = m.nb[2] * m.ne[2];
         size_t d = 0; for (int64_t want : ne) { if (m.ne[d++] != want) throw std::runtime_error(format("tensor parallelism: the share of '%s' has another shape than expected", tn.str().c_str())); }
         ggml_set_name(&m, tn.str().c_str());
+        if (flags & TENSOR_SKIP) { n_created += (int) ct->second.parts.size(); return nullptr; }   // a layer of another stage
         ggml_backend_buffer_type_t buft = buft_for_tensor(&m);
         if (buft == nullptr || (use_mmap && buft == ggml_backend_cpu_buffer_type())) throw std::runtime_error("tensor parallelism needs the weights in memory (--load-mode none or dio, no mmap)");
         ggml_tensor * res = ggml_dup_tensor(ctx_for_buft(buft), &m);
