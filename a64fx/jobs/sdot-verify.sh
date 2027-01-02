@@ -3051,6 +3051,19 @@ rwW)
     SRC=$SRC PROD_TEST=1 PROD_NODRAFT=1 PROD_CTX=65536 PROD_USERS=4 PROD_AT=$n PROD_XENV="$e" PROD_MODES=code,prose PROD_DEPTHS=2048 PROD_DIR=$Q timeout -s KILL 900 bash a64fx/serve/node.sh flashnext-tp4 2>&1 | grep -E "at once|GB left|ready|== " | cut -c1-240
     case $e in *OP_PROF=*) awk '/^ *0:.*=== GGML_OP_PROF/{n++; b[n]=""; h[n]=0} /^ *0:/{b[n]=b[n]"\n"$0; if ($0 ~ /T=4,pp|Nq=4 /) h[n]+=1} END{m = 0; for (j = 1; j <= n; j++) if (h[j] >= 2) m = j; c=split(b[m],L,"\n"); for(i=1;i<=c && i<=60;i++) if(L[i]!="") print substr(L[i],1,170)}' $Q/server.log ;;
       *MOE_PROF=*) for k in 0 2; do echo "== node $k"; grep -E "^ *$k: " $Q/server.log | grep -A 46 "per-phase time" | head -n 48 | cut -c1-150; done; grep -h XG_SUM $Q/server.log | head -n 4 | cut -c1-220 ;; esac; done; rm -rf $Q ;;
+rwX)
+  # Flash-Next on a writing group of 4: the parts between the nodes in 16 bits, routers read as bf16 (the same numbers), the choice of the experts without a scalar pass over all logits. Speeds, accuracy, then a pass of 4 by phase  (~25 min)
+  Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID-w; PR=$HOME/gpl-rdv/probe-$SLURM_JOB_ID.json; rm -f $PR
+  for v in "1,2,3,4|GGML_TP_F16=0 GGML_MOE_ROUTER_BF16=0" "1,2,3,4|X=1" "1,2,3,4|GGML_TP_F16=0" "4|GGML_MOE_PROF=2 GGML_MOE_PROF_TOK=4 GGML_MOE_PROF_AT=8000" "1|GGML_MOE_PROF=2 GGML_MOE_PROF_TOK=1 GGML_MOE_PROF_AT=12000"; do IFS='|' read n e <<< "$v"; rm -rf $Q; echo "== $n at once, $e"
+    P=; case $e in *PROF*) ;; *) P="PROD_PROBE=$PR PROD_ASK=1" ;; esac
+    env SRC=$SRC PROD_TEST=1 PROD_NODRAFT=1 PROD_CTX=65536 PROD_USERS=4 PROD_AT=$n PROD_XENV="$e" PROD_MODES=code,prose PROD_DEPTHS=2048 PROD_DIR=$Q $P timeout -s KILL 900 bash a64fx/serve/node.sh flashnext-tp4 2>&1 | grep -E "at once|GB left|== |PROBE|ANSWER" | cut -c1-240
+    grep -h "routers" $Q/server.log | sort | uniq -c | head -n 4
+    case $e in *MOE_PROF=*) for k in 0 2; do echo "== node $k"; grep -E "^ *$k: " $Q/server.log | grep -A 40 "per-phase time" | grep -v slot | head -n 38 | cut -c1-130; done ;; esac; done; rm -rf $Q $PR ;;
+rwY)
+  # flashnext-4-8 under chats: who reads the short new turns (PD_STALL: seconds of reading that a writing group takes on itself while it writes), and 3 or 4 answers at once on a group  (~35 min)
+  f='grep -E "^==|RESULT|first token|per user|busy|failed:" | cut -c1-330'; LT="python3 a64fx/tools/pd-load.py"
+  SRC=$SRC SPLIT_DIR=$HOME/gpl-rdv/split-$SLURM_JOB_ID SPLIT_ADDR=18099 SPLIT_TEST="RT0=\"\$RT\"; for x in 'PD_STALL=1' 'PD_STALL=0.2' 'PD_STALL=0.2 PD_RUN=4 PD_TPS=25'; do echo \"== \$x\"; kill \$RR; wait \$RR 2>/dev/null; RT=\"\$RT0 \$x\"; router; sleep 5; export PD_SALT=\$(echo \$x | cksum | cut -c1-5)-
+      PD_PAUSE=1 timeout -s KILL 900 $LT chat \$U0 8,16,24 2000 400 65536 1 2>&1 | $f; done" bash a64fx/serve/split.sh flashnext-4-8 2>&1 | grep -v "Bearer\|first line of\|Terminated" | cut -c1-1300 ;;
 rwF)
   # many short chats: Flash-Next on one pipeline of 8 nodes that reads and writes, under the load of rwD                                                                                            ~25 min
   Q=$HOME/gpl-rdv/prod-$SLURM_JOB_ID; rm -rf $Q-m; mkdir -p -m 700 $Q-m; (umask 077; head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > $Q-m/key)

@@ -4211,7 +4211,7 @@ struct ggml_sdot_moe_ctx {
     alignas(256) uint8_t moq[moe_engine::GMAX][moe_engine::MX_O / 32 * 64];
     alignas(256) float mpart[moe_engine::MX_T][moe_engine::MX_KC][16];
     const void * mplaced[1024]; int nmplaced;
-    int64_t mcalls; struct alignas(256) mpl { uint64_t t[8]; } mpt[256];
+    int64_t mcalls; struct alignas(256) mpl { uint64_t t[11]; } mpt[256];
 };
 
 namespace moe_engine {
@@ -4397,6 +4397,50 @@ static void prefetch_phase_a(const ggml_sdot_moe_layer * L, int ith, int nth) {
 // GGML_MOE_ROUTER_Q8=1 (test, default off): the f32 router (256 x 2048, 2 MB per layer) as an int8 SDOT matrix (q8_0 per 32,
 // 0.53 MB), read by kern_k at tile speed. The f32 rows stream at 3-5 GB/s per thread through dot_f32 (phase A, dsST/dsTG/dsTH); the
 // top-8 selection sees logits with ~0.3% weight rounding. Converted once per router, on its first call (a copy beside the f32 one)
+// the nu largest of E logits, largest first, the first of equals first. Blocks of 16 without a candidate are passed over: a scalar pass over 512 logits took 5 us a token, in every thread
+static inline int top_logits(const float * lg, int64_t E, int nu, int32_t * sel, float * tv) {
+    int n = 0; const svbool_t p32 = svptrue_b32();
+    const auto one = [&](int64_t e) {
+        const float v = lg[e]; if (n == nu && !(v > tv[nu - 1])) return;
+        int q = n < nu ? n++ : nu - 1;
+        while (q > 0 && v > tv[q - 1]) { tv[q] = tv[q - 1]; sel[q] = sel[q - 1]; q--; }
+        tv[q] = v; sel[q] = (int32_t) e;
+    };
+    int64_t e = 0; for (; e < E && (n < nu || e % 16); e++) one(e);
+    for (; e + 16 <= E; e += 16) { if (svptest_any(p32, svcmpgt_n_f32(p32, svld1_f32(p32, lg + e), tv[nu - 1]))) for (int j = 0; j < 16; j++) one(e + j); }
+    for (; e < E; e++) one(e);
+    return n;
+}
+// GGML_MOE_ROUTER_BF16 (default 1): an f32 router whose weights are all bf16 numbers (the model's own format) is read from a bf16 copy: the same logits from half the bytes
+struct router_bf { const void * key; uint16_t * w; };   // w: null if the weights need more bits
+static router_bf g_rbf[512]; static std::atomic<int> g_nrbf{0}; static std::mutex g_rbf_mx;
+static const uint16_t * router_bf_get(const ggml_tensor * r) {
+    static const bool on = !(getenv("GGML_MOE_ROUTER_BF16") && atoi(getenv("GGML_MOE_ROUTER_BF16")) == 0); if (!on) return nullptr;
+    const int n = g_nrbf.load(std::memory_order_acquire); for (int i = 0; i < n; i++) if (g_rbf[i].key == r->data) return g_rbf[i].w;
+    std::lock_guard<std::mutex> lk(g_rbf_mx);
+    const int n2 = g_nrbf.load(std::memory_order_relaxed); for (int i = 0; i < n2; i++) if (g_rbf[i].key == r->data) return g_rbf[i].w;
+    if (n2 >= 512 || r->type != GGML_TYPE_F32) return nullptr;
+    const int64_t K = r->ne[0], E = r->ne[1]; bool ok = true; uint32_t lo = 0;
+    for (int64_t e = 0; e < E; e++) { const uint32_t * x = (const uint32_t *) ((const char *) r->data + e * r->nb[1]); for (int64_t k = 0; k < K; k++) lo |= x[k] & 0xffff; }
+    ok = lo == 0; uint16_t * w = ok ? (uint16_t *) aligned_alloc(65536, ((size_t) (K * E) * 2 + 65535) & ~(size_t) 65535) : nullptr;
+    if (w) for (int64_t e = 0; e < E; e++) { const uint32_t * x = (const uint32_t *) ((const char *) r->data + e * r->nb[1]); for (int64_t k = 0; k < K; k++) w[e * K + k] = (uint16_t) (x[k] >> 16); }
+    if (n2 == 0) GGML_LOG_INFO("%s: routers %s\n", __func__, w ? "as bf16, exact" : "stay f32");
+    g_rbf[n2] = { r->data, w }; g_nrbf.store(n2 + 1, std::memory_order_release); return w;
+}
+// one row against NT tokens, added up in the order of dot_f32: the same bits
+template <int NT> static inline void dot_bf(const uint16_t * a, const float * const * b, int64_t n, float * out) {
+    const svbool_t pt = svptrue_b32(); const int64_t vl = svcntw();
+    v_f32 s[4][4]; static_assert(NT <= 4, "registers");
+    for (int t = 0; t < NT; t++) for (int j = 0; j < 4; j++) s[t][j] = svdup_n_f32(0);
+    int64_t i = 0;
+    for (; i + 4 * vl <= n; i += 4 * vl) for (int j = 0; j < 4; j++) {
+        const v_f32 w = svreinterpret_f32_u32(svlsl_n_u32_x(pt, svld1uh_u32(pt, a + i + j * vl), 16));
+        for (int t = 0; t < NT; t++) s[t][j] = svmla_f32_x(pt, s[t][j], w, svld1_f32(pt, b[t] + i + j * vl));
+    }
+    for (; i < n; i += vl) { const svbool_t pg = svwhilelt_b32_s64(i, n); const v_f32 w = svreinterpret_f32_u32(svlsl_n_u32_x(pt, svld1uh_u32(pg, a + i), 16));
+        for (int t = 0; t < NT; t++) s[t][0] = svmla_f32_m(pg, s[t][0], w, svld1_f32(pg, b[t] + i)); }
+    for (int t = 0; t < NT; t++) out[t] = svaddv_f32(pt, svadd_f32_x(pt, svadd_f32_x(pt, s[t][0], s[t][1]), svadd_f32_x(pt, s[t][2], s[t][3])));
+}
 static bool router_q8_on() {
     static const bool v = getenv("GGML_MOE_ROUTER_Q8") && atoi(getenv("GGML_MOE_ROUTER_Q8")) != 0;
     return v;
@@ -4436,11 +4480,23 @@ static const wmat * router_q8_get(const ggml_tensor * r) {
 // whole experts shared out over a group of nodes (p042: right, but no gain for Qwen4-35B-A3B): only with GGML_XG_EXPERTS=1
 static bool xg_experts_on() { static const bool v = getenv("GGML_XG_EXPERTS") && atoi(getenv("GGML_XG_EXPERTS")) != 0; return v; }
 // tensor parallelism: every thread has written its tiles of this node's part (n floats) to ggml_xg_send_buf(round); after this the parts of all nodes can be read, in the nodes' order
-struct tp_parts { const float * p[16]; int n; v_f32 sum(int64_t at) const { const svbool_t p32 = svptrue_b32(); v_f32 v = svld1_f32(p32, p[0] + at); for (int q = 1; q < n; q++) v = svadd_f32_x(p32, v, svld1_f32(p32, p[q] + at)); return v; } };
-static tp_parts tp_exchange(ggml_sdot_moe_ctx * c, uint64_t round, size_t n, int ith) {
+// GGML_TP_F16 (default 1, like GGML_XG_F16 for the sums of ggml-xgroup.cpp): 16-bit floats on the wire. Four users' parts are 41 kB as floats, sent to three nodes each: 10 us of the card's time alone, 84 times a pass.
+// Every node adds its own part as sent, so all get the same bits
+static bool tp_half() { static const bool v = !(getenv("GGML_TP_F16") && atoi(getenv("GGML_TP_F16")) == 0); return v; }
+static inline v_f32 tp_get(const void * b, int64_t at) {
+    const svbool_t p32 = svptrue_b32();
+    return tp_half() ? svcvt_f32_f16_x(p32, svreinterpret_f16_u32(svld1uh_u32(p32, (const uint16_t *) b + at))) : svld1_f32(p32, (const float *) b + at);
+}
+static inline void tp_put(void * b, int64_t at, v_f32 v) {
+    const svbool_t p32 = svptrue_b32();
+    if (tp_half()) svst1h_u32(p32, (uint16_t *) b + at, svreinterpret_u32_f16(svcvt_f16_f32_x(p32, v))); else svst1_f32(p32, (float *) b + at, v);
+}
+struct tp_parts { const void * p[16]; int n; v_f32 sum(int64_t at) const { const svbool_t p32 = svptrue_b32(); v_f32 v = tp_get(p[0], at); for (int q = 1; q < n; q++) v = svadd_f32_x(p32, v, tp_get(p[q], at)); return v; } };
+static tp_parts tp_exchange(ggml_sdot_moe_ctx * c, uint64_t round, size_t n, int ith, uint64_t * sent = nullptr) {
     wait_all(c, ith);
-    if (ith == 0) ggml_xg_post(n * sizeof(float)); else while (ggml_xg_next() == round) __asm__ volatile("yield");   // the next call of this node reads the round anew
-    tp_parts r; r.n = c->xg_n; for (int q = 0; q < r.n; q++) r.p[q] = (const float *) ggml_xg_wait(q, round);
+    if (ith == 0) ggml_xg_post(n * (tp_half() ? 2 : 4)); else while (ggml_xg_next() == round) __asm__ volatile("yield");   // the next call of this node reads the round anew
+    if (sent) *sent = tick();
+    tp_parts r; r.n = c->xg_n; for (int q = 0; q < r.n; q++) r.p[q] = ggml_xg_wait(q, round);
     return r;
 }
 // a per-expert (or per-tensor) factor of a weight, 1 without one (NVFP4: the ".scale" tensors)
@@ -4496,12 +4552,13 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
     // phase A: router rows and the shared expert's gate/up tile pairs, split over all threads by bytes read
     {
         const wmat * rq = router_q8_on() ? router_q8_get(L->router) : nullptr;
+        const uint16_t * const rbf = rq ? nullptr : router_bf_get(L->router);
         // router row (f32), or 16-row int8 tile (GGML_MOE_ROUTER_Q8); shared gate+up tile pair
         // GGML_MOE_A_RW=w (default 1): an f32 router row counts w times its bytes in the split. The rows stream at ~3-5 GB/s per thread
         // through dot_f32 against 15+ GB/s for the SDOT tile pairs, so a split by bytes left the ~30 router threads at ~25 us while
         // the shared-tile threads finished in ~2 us (dsXL: A2 min 0.76 / max 25.9 us, A: wait_all mean 21.6 us per FFN half)
         static const int64_t a_rw = [] { const char * e = getenv("GGML_MOE_A_RW"); const int v = e ? atoi(e) : 1; return (int64_t) (v < 1 ? 1 : v > 16 ? 16 : v); }();
-        const int64_t rb = rq ? (int64_t) nbx * (512 + 32) : K * 4 * a_rw, sb = (int64_t) nbx * 2 * ((MS == 1 ? 512 : 256) + 32);
+        const int64_t rb = rq ? (int64_t) nbx * (512 + 32) : K * (rbf ? 2 : 4) * a_rw, sb = (int64_t) nbx * 2 * ((MS == 1 ? 512 : 256) + 32);
         const int64_t NR = rq ? E / 16 : E;
         const int64_t Ns = Fs / 16, total = Ns * sb + NR * rb + (L->sh_gate_inp ? K * 4 * a_rw : 0);
         const int64_t lo = total * ith / nth, hi = total * (ith + 1) / nth;
@@ -4534,7 +4591,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
         // every GGML_MOE_A_RW): ~85 GB/s aggregate, the bench-numa rate of a matrix on one node (93.7 GB/s), not of local quarters
         static const bool rcopy = getenv("GGML_MOE_ROUTER_COPY") && atoi(getenv("GGML_MOE_ROUTER_COPY")) != 0;
         const float * myrows = nullptr; int64_t e_first = 0;
-        if (rcopy && !rq) {
+        if (rcopy && !rq && !rbf) {
             static thread_local std::unordered_map<const void *, std::pair<float *, int64_t>> tlm;
             auto it = tlm.find(L->router->data);
             if (it == tlm.end()) {
@@ -4553,13 +4610,13 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
         for (int64_t e = 0; e < (rq ? 0 : E); e++) {
             const int64_t off = r0 + e * rb;
             if (off < lo || off >= hi) continue;
-            const char * row = myrows ? (const char *) (myrows + (e - e_first) * K) : (const char *) L->router->data + e * L->router->nb[1];
-            if (place) sdot_move_to_own_node(row, L->router->nb[1], ith, nth);
+            const char * row = rbf ? (const char *) (rbf + e * K) : myrows ? (const char *) (myrows + (e - e_first) * K) : (const char *) L->router->data + e * L->router->nb[1];
+            if (place) sdot_move_to_own_node(row, rbf ? (size_t) K * 2 : L->router->nb[1], ith, nth);
             // GGML_MOE_LOGIT_LOCAL (default 1): this thread's logits kept in registers and stored together after its rows: 8
             // threads' logits share each 256 B line of c->logits, and one store per row pulled that line across CMGs per row
             static const bool ll = !(getenv("GGML_MOE_LOGIT_LOCAL") && atoi(getenv("GGML_MOE_LOGIT_LOCAL")) == 0);
             static const bool xloc = !(getenv("GGML_MOE_XF_CMG") && atoi(getenv("GGML_MOE_XF_CMG")) == 0);
-            const float v = dot_f32((const float *) row, xloc && xq_cmg ? c->xf[g] : x, K);
+            float v; { const float * xs = xloc && xq_cmg ? c->xf[g] : x; if (rbf) dot_bf<1>((const uint16_t *) row, &xs, K, &v); else v = dot_f32((const float *) row, xs, K); }
             if (!ll) { c->logits[e] = v; continue; }
             if (nlg < 64) { lg[nlg] = v; le[nlg] = (int) e; nlg++; } else c->logits[e] = v;
         }
@@ -4588,13 +4645,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
     int32_t sel[NUSED]; float sw[NUSED];
     {
         float tv[NUSED]; int n = 0;
-        for (int64_t e = 0; e < E; e++) {
-            const float v = c->logits[e];
-            if (n == nu && !(v > tv[nu - 1])) continue;
-            int q = n < nu ? n++ : nu - 1;
-            while (q > 0 && v > tv[q - 1]) { tv[q] = tv[q - 1]; sel[q] = sel[q - 1]; q--; }
-            tv[q] = v; sel[q] = (int32_t) e;
-        }
+        n = top_logits(c->logits, E, nu, sel, tv); (void) n;
         float ws = 0;
         for (int q = 0; q < nu; q++) { sw[q] = expf(tv[q] - tv[0]); ws += sw[q]; }
         for (int q = 0; q < nu; q++) sw[q] = sw[q] / ws * L->w_scale;
@@ -4708,7 +4759,7 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
             float pv[8]; const int hcn = L->comb_dst ? L->comb_hc : 0;
             for (int q = 0; q < hcn; q++) pv[q] = 2.0f / (1.0f + expf(-L->comb_inj[q] / (float) hcn));
             auto put = [&](int64_t rt, v_f32 v) {
-                if (xn > 1) { svst1_f32(p32, (float *) ggml_xg_send_buf(xround) + rt * 16, v); return; }
+                if (xn > 1) { tp_put(ggml_xg_send_buf(xround), rt * 16, v); return; }
                 if (!hcn) { svst1_f32(p32, y + rt * 16, v); return; }
                 for (int q = 0; q < hcn; q++)
                     svst1_f32(p32, L->comb_dst + q * K + rt * 16, svmla_n_f32_x(p32, svld1_f32(p32, L->comb_res + q * K + rt * 16), v, pv[q]));
@@ -4758,15 +4809,14 @@ static void decode_t(ggml_sdot_moe_ctx * c, const ggml_sdot_moe_layer * L, const
         P(8);
         if (xn > 1) {   // this node's part is complete: thread 0 sends it, every thread waits for the others' and sums its own tiles
             wait_all(c, ith);
-            if (ith == 0) ggml_xg_post((size_t) K * sizeof(float));
+            if (ith == 0) ggml_xg_post((size_t) K * (tp_half() ? 2 : 4));
             P(16);
-            const float * part[16]; for (int q = 0; q < xn; q++) part[q] = (const float *) ggml_xg_wait(q, xround);
+            tp_parts tp; tp.n = xn; for (int q = 0; q < xn; q++) tp.p[q] = ggml_xg_wait(q, xround);
             P(17);
             float pv[8]; const int hcn = L->comb_dst ? L->comb_hc : 0;
             for (int q = 0; q < hcn; q++) pv[q] = 2.0f / (1.0f + expf(-L->comb_inj[q] / (float) hcn));
             for (int64_t rt = ta; rt < tb; rt++) {
-                v_f32 v = svld1_f32(p32, part[0] + rt * 16);
-                for (int q = 1; q < xn; q++) v = svadd_f32_x(p32, v, svld1_f32(p32, part[q] + rt * 16));
+                const v_f32 v = tp.sum(rt * 16);
                 if (!hcn) { svst1_f32(p32, y + rt * 16, v); continue; }
                 for (int q = 0; q < hcn; q++)
                     svst1_f32(p32, L->comb_dst + q * K + rt * 16, svmla_n_f32_x(p32, svld1_f32(p32, L->comb_res + q * K + rt * 16), v, pv[q]));
@@ -4861,12 +4911,14 @@ extern "C" struct ggml_sdot_moe_ctx * ggml_sdot_moe_ctx_new(int nth) {
 static void ggml_sdot_mixer_prof_print(struct ggml_sdot_moe_ctx * c) {
     if (!c->prof || c->mcalls == 0) return;
     uint64_t f; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
-    static const char * nm[8] = { "M1: hc mix + wait_all", "M2/6: quant x, norm+quant o (+CMG)", "M3/7: in_proj, ssm_out chunks", "M3/7: wait (all / CMG)",
-                                  "M4/7: conv+silu+l2, reduce+combine", "M4: wait_all", "M5: delta rule", "M5: wait_all" };
+    static const char * nm[11] = { "M1: hc mix + wait_all", "M2/6: quant x, norm+quant o (+CMG)", "M3/7: in_proj, ssm_out chunks", "M3/7: wait (all / CMG)",
+                                  "M4/7: conv+silu+l2, reduce+combine", "M4: wait_all", "M5: delta rule", "M5: wait_all",
+                                  "M7: own part to the buffer", "M7: wait_all, send", "M7: other nodes' parts" };
     printf("mixer half node, us per call over %lld calls (%d threads)\n", (long long) c->mcalls, c->nth);
     printf("  %-36s %8s %8s %8s  %s\n", "phase", "mean", "min", "max", "argmax thread (group)");
     double tot = 0;
-    for (int k = 0; k < 8; k++) {
+    for (int k = 0; k < 11; k++) {
+        if (k >= 8 && c->mpt[0].t[k] == 0) continue;
         double sm = 0, mn = 1e30, mx = -1; int am = 0;
         for (int i = 0; i < c->nth; i++) { const double v = (double) c->mpt[i].t[k] / f * 1e6 / c->mcalls; sm += v; mn = std::min(mn, v); if (v > mx) { mx = v; am = i; } }
         tot += sm / c->nth;
@@ -6119,11 +6171,12 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     // 3. phase A: shared expert gate/up tiles (all tokens per tile) and router rows (all tokens per row), split by bytes read
     {
         const wmat * rq = router_q8_on() ? router_q8_get(L->router) : nullptr;
+        const uint16_t * const rbf = rq ? nullptr : router_bf_get(L->router);
         // GGML_MOE_A_RW=w (default 1): an f32 router row counts w times its bytes in the split. The rows stream at ~3-5 GB/s per thread
         // through dot_f32 against 15+ GB/s for the SDOT tile pairs, so a split by bytes left the ~30 router threads at ~25 us while
         // the shared-tile threads finished in ~2 us (dsXL: A2 min 0.76 / max 25.9 us, A: wait_all mean 21.6 us per FFN half)
         static const int64_t a_rw = [] { const char * e = getenv("GGML_MOE_A_RW"); const int v = e ? atoi(e) : 1; return (int64_t) (v < 1 ? 1 : v > 16 ? 16 : v); }();
-        const int64_t rb = rq ? (int64_t) nbx * (512 + 32) : K * 4 * a_rw, sb = (int64_t) nbx * 2 * ((MS == 1 ? 512 : 256) + 32);
+        const int64_t rb = rq ? (int64_t) nbx * (512 + 32) : K * (rbf ? 2 : 4) * a_rw, sb = (int64_t) nbx * 2 * ((MS == 1 ? 512 : 256) + 32);
         const int64_t NR = rq ? E / 16 : E;
         const int64_t Ns = Fs / 16, total = Ns * sb + NR * rb + (L->sh_gate_inp ? K * 4 * a_rw : 0);
         const int64_t lo = total * ith / nth, hi = total * (ith + 1) / nth;
@@ -6154,7 +6207,7 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         // every GGML_MOE_A_RW): ~85 GB/s aggregate, the bench-numa rate of a matrix on one node (93.7 GB/s), not of local quarters
         static const bool rcopy = getenv("GGML_MOE_ROUTER_COPY") && atoi(getenv("GGML_MOE_ROUTER_COPY")) != 0;
         const float * myrows = nullptr; int64_t e_first = 0;
-        if (rcopy && !rq) {
+        if (rcopy && !rq && !rbf) {
             static thread_local std::unordered_map<const void *, std::pair<float *, int64_t>> tlm;
             auto it = tlm.find(L->router->data);
             if (it == tlm.end()) {
@@ -6173,9 +6226,13 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
         for (int64_t e = 0; e < (rq ? 0 : E); e++) {
             const int64_t off = r0 + e * rb;
             if (off < lo || off >= hi) continue;
-            const char * row = myrows ? (const char *) (myrows + (e - e_first) * K) : (const char *) L->router->data + e * L->router->nb[1];
-            if (place) sdot_move_to_own_node(row, L->router->nb[1], ith, nth);
-            for (int t = 0; t < NT; t++) B->logits[t][e] = dot_f32((const float *) row, B->xf[g][t], K);
+            const char * row = rbf ? (const char *) (rbf + e * K) : myrows ? (const char *) (myrows + (e - e_first) * K) : (const char *) L->router->data + e * L->router->nb[1];
+            if (place) sdot_move_to_own_node(row, rbf ? (size_t) K * 2 : L->router->nb[1], ith, nth);
+            if (rbf) {
+                const float * xs[8]; float v[8]; for (int t = 0; t < NT; t++) xs[t] = B->xf[g][t];
+                if constexpr (NT <= 4) dot_bf<NT>((const uint16_t *) row, xs, K, v); else { dot_bf<4>((const uint16_t *) row, xs, K, v); dot_bf<NT - 4>((const uint16_t *) row, xs + 4, K, v + 4); }
+                for (int t = 0; t < NT; t++) B->logits[t][e] = v[t];
+            } else for (int t = 0; t < NT; t++) B->logits[t][e] = dot_f32((const float *) row, B->xf[g][t], K);
         }
         if (L->sh_gate_inp) {
             const int64_t off = r0 + NR * rb;
@@ -6196,13 +6253,7 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     float shw[8];
     for (int t = 0; t < NT; t++) {
         int32_t sel[NUSED]; float sw[NUSED], tv[NUSED]; int n = 0;
-        for (int64_t e = 0; e < E; e++) {
-            const float v = B->logits[t][e];
-            if (n == nu && !(v > tv[nu - 1])) continue;
-            int q = n < nu ? n++ : nu - 1;
-            while (q > 0 && v > tv[q - 1]) { tv[q] = tv[q - 1]; sel[q] = sel[q - 1]; q--; }
-            tv[q] = v; sel[q] = (int32_t) e;
-        }
+        n = top_logits(B->logits[t], E, nu, sel, tv); (void) n;
         float ws = 0;
         for (int q = 0; q < nu; q++) { sw[q] = expf(tv[q] - tv[0]); ws += sw[q]; }
         for (int q = 0; q < nu; q++) {
@@ -6289,7 +6340,7 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
                 kern_kt<PFD, MS, NT>(md.wq, md.ws, (int) rt, B->hsq[g][0], nbs, 0, nbs, y);
                 for (int t = 0; t < NT; t++) ac[t] = svmla_n_f32_x(p32, ac[t], y[t], shw[t]);
             }
-            if (xtx) { for (int t = 0; t < NT; t++) svst1_f32(p32, xtx + t * K + rt * 16, ac[t]); continue; }
+            if (xtx) { for (int t = 0; t < NT; t++) tp_put(xtx, t * K + rt * 16, ac[t]); continue; }
             for (int t = 0; t < NT; t++) {
                 const float * res = (const float *) ((const char *) x0->data + t * x0->nb[2]);
                 float * out = (float *) ((char *) dst->data + t * dst->nb[2]);
@@ -6300,7 +6351,8 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
     }
     FP(8);
     if (xtx) {
-        const tp_parts tp = tp_exchange(c, xround, (size_t) (NT * K), ith);
+        uint64_t ts = 0; const tp_parts tp = tp_exchange(c, xround, (size_t) (NT * K), ith, pr ? &ts : nullptr);
+        if (pr) { c->pt[ith].t[16] += ts - t_last; t_last = ts; } FP(17);
         for (int t = 0; t < NT; t++) {
             float pv[8]; for (int64_t q = 0; q < hcn; q++) pv[q] = 2.0f / (1.0f + expf(-B->fmix[t][K + q] / (float) hcn));
             const float * res = (const float *) ((const char *) x0->data + t * x0->nb[2]);
@@ -6309,6 +6361,7 @@ static void ffn_half_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
                 for (int64_t q = 0; q < hcn; q++) svst1_f32(p32, out + q * K + rt * 16, svmla_n_f32_x(p32, svld1_f32(p32, res + q * K + rt * 16), y, pv[q])); }
         }
     }
+    FP(9);
     #undef FP
     // no end sync: the node's barrier follows
 }
@@ -6689,7 +6742,7 @@ static void mixer_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
             for (int64_t rt = ta; rt < tb; rt++) {
                 v_f32 y = svld1_f32(p32, c->mpart[rt][0]);
                 for (int ch = 1; ch < MX_KC; ch++) y = svadd_f32_x(p32, y, svld1_f32(p32, c->mpart[rt][ch]));
-                svst1_f32(p32, xtx + rt * 16, y);
+                tp_put(xtx, rt * 16, y);
             }
             tp = tp_exchange(c, xround, (size_t) E, ith);
         }
@@ -7159,9 +7212,10 @@ static void mixer_rp_t(ggml_sdot_moe_ctx * c, ggml_tensor * dst, int ith) {
             for (int t = 0; t < NT; t++) for (int64_t rt = ta; rt < tb; rt++) {
                 v_f32 y = svld1_f32(p32, B->part[rt][0][t]);
                 for (int ch = 1; ch < MX_KC; ch++) y = svadd_f32_x(p32, y, svld1_f32(p32, B->part[rt][ch][t]));
-                svst1_f32(p32, xtx + t * E + rt * 16, y);
+                tp_put(xtx, t * E + rt * 16, y);
             }
-            tp = tp_exchange(c, xround, (size_t) (NT * E), ith);
+            uint64_t ts = 0; MP(8); tp = tp_exchange(c, xround, (size_t) (NT * E), ith, pr ? &ts : nullptr);
+            if (pr) { c->mpt[ith].t[9] += ts - t_last; t_last = ts; } MP(10);
         }
         for (int t = 0; t < NT; t++) {
             float pvq[8];

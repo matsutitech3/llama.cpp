@@ -21,6 +21,7 @@ static float frand(float sd) { xs ^= xs << 13; xs ^= xs >> 7; xs ^= xs << 17; re
 static int64_t len(const rg & r) { int64_t n = 0; for (auto & x : r) n += x.second - x.first; return n; }
 static int64_t unit(int64_t h, int64_t E, int64_t k) { const int64_t u = h % 64 == 0 && h / 64 >= E ? 64 : 32, b = h / u; return (b / E * k + std::min<int64_t>(k, b % E)) * u; }
 static uint64_t * shared;   // [step][rank]: a hash of the output
+static const bool bf = getenv("TTP_BF16") != nullptr;   // f32 weights that are bf16 numbers, as in the models: the router is then read from its bf16 copy
 static int E = 2, me = 0, steps = 0, bad = 0, reps = 0;
 extern "C" void ggml_sdot_engine_prof(int nth, int on);
 // TTP_BENCH=n: the time of one node's share alone, without the exchange, with 48 threads and weights from memory
@@ -36,7 +37,8 @@ struct weights {
     weights() { ggml_init_params ip = { 64 * ggml_tensor_overhead(), nullptr, true }; cs = ggml_init(ip); ch = ggml_init(ip); }
     W * add(ggml_type t, int64_t K, int64_t M, int64_t N, const rg & rows, const rg & cols, float m, float sd) {
         W * w = new W; const size_t rs = ggml_row_size(t, K); w->qa.resize(rs * M * N); std::vector<float> f(K);
-        for (int64_t y = 0; y < M * N; y++) { for (auto & x : f) x = m + frand(sd); if (t == GGML_TYPE_F32) memcpy(w->qa.data() + y * rs, f.data(), rs); else ggml_quantize_chunk(t, f.data(), w->qa.data() + y * rs, 0, 1, K, nullptr); }
+        for (int64_t y = 0; y < M * N; y++) { for (auto & x : f) x = m + frand(sd); if (bf) for (auto & x : f) { uint32_t u; memcpy(&u, &x, 4); u &= 0xffff0000u; memcpy(&x, &u, 4); }
+            if (t == GGML_TYPE_F32) memcpy(w->qa.data() + y * rs, f.data(), rs); else ggml_quantize_chunk(t, f.data(), w->qa.data() + y * rs, 0, 1, K, nullptr); }
         for (int64_t e = 0; e < N; e++) for (auto & r : rows) for (int64_t y = r.first; y < r.second; y++) for (auto & c : cols) { const size_t a = ggml_row_size(t, c.first), b = ggml_row_size(t, c.second); const uint8_t * p = w->qa.data() + (e * M + y) * rs; w->qo.insert(w->qo.end(), p + a, p + b); }
         ggml_context * c = t == GGML_TYPE_F32 ? ch : cs; w->all = ggml_new_tensor_3d(c, t, K, M, N); w->own = ggml_new_tensor_3d(c, t, len(cols), len(rows), N); v.push_back(w); return w; }
     void load() { ggml_backend_alloc_ctx_tensors_from_buft(cs, ggml_backend_cpu_sdot_buffer_type()); ggml_backend_alloc_ctx_tensors_from_buft(ch, ggml_backend_cpu_buffer_type());
@@ -46,7 +48,7 @@ static void check(const char * what, const float * a, const float * b, size_t n,
     double se = 0, sr = 0; uint64_t h = 1469598103934665603ull; for (size_t i = 0; i < n; i++) { const double d = (double) a[i] - b[i]; se += d * d; sr += (double) b[i] * b[i]; uint32_t u; memcpy(&u, a + i, 4); h = (h ^ u) * 1099511628211ull; }
     const double r = std::sqrt(se / (sr + 1e-30)); __atomic_store_n(&shared[steps * 16 + me], h | 1, __ATOMIC_RELEASE); bool same = true;
     for (int q = 0; q < E; q++) { uint64_t o; while (!(o = __atomic_load_n(&shared[steps * 16 + q], __ATOMIC_ACQUIRE))) usleep(1000); same = same && o == (h | 1); }
-    steps++; const bool ok = r < 2e-5 && same; if (!ok) bad++; if (me == 0 || !ok) printf("node %d, %d threads, %-34s rel_rms %.2e, %s on all nodes: %s\n", me, nth, what, r, same ? "the same bits" : "DIFFERENT", ok ? "OK" : "FAILED"); fflush(stdout);
+    steps++; static const bool half = !(getenv("GGML_TP_F16") && atoi(getenv("GGML_TP_F16")) == 0); const bool ok = r < (half ? 3e-4 : 2e-5) && same; /* 16-bit floats on the wire */ if (!ok) bad++; if (me == 0 || !ok) printf("node %d, %d threads, %-34s rel_rms %.2e, %s on all nodes: %s\n", me, nth, what, r, same ? "the same bits" : "DIFFERENT", ok ? "OK" : "FAILED"); fflush(stdout);
 }
 
 static void mixer(int64_t n, int64_t hc, int64_t lo, int64_t Hk, int64_t Hv, ggml_type WT, ggml_type HT, int nth) {

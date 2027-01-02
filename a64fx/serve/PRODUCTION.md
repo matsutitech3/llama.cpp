@@ -49,7 +49,21 @@ The router's cost-based choice (`PD_AUTO=1`) gained 7 - 12 % on total speed with
 | | | 24 | 83 % | 33 / 26 | 24 / 115 s |
 | | 4 a group | 16 | 43 % | 29 / 9 | 9 / 53 s |
 
-Measured with windows of 164k (Qwen4) and 131k (Flash-Next) and no conversation beyond 42k tokens. The profiles have windows of 249k and keep idle conversations on the SSD; that is not measured yet (rwU, rwV).
+Measured with windows of 164k (Qwen4) and 131k (Flash-Next) and no conversation beyond 42k tokens.
+
+With windows of 249k on every writing server and idle conversations on the SSD (the launcher, p169 and p170):
+
+| 12 nodes | load | answers at 30 tok/s or more | median / slowest | first token, median / 95 % |
+|---|---|---|---|---|
+| qwen4-4-8 | 32 chat users | 99 % | 63 / 28 | 2.2 / 27 s |
+| | 8 users, each behind 226k - 234k tokens, writing at the same time | 100 % | 66 / 64 | reading 8 such prompts: median 430 s, the last after 725 s; next turn 4 - 44 s |
+| | 12 users, conversations of 110k on average | 100 % | 75 / 66 | 2.1 / 321 s |
+| flashnext-4-8 | 12 chat users | 80 % | 33 / 24 | 6.9 / 58 s |
+| | 16 chat users | 73 % | 34 / 11 | 8.8 / 78 s |
+| | 2 users, each behind 226k - 234k tokens | 100 % | 49 / 47 | 407 s for the slower one; next turn 3.8 s |
+| | 4 users, conversations of 110k on average | 100 % | 54 / 53 | 163 / 360 s |
+
+Only 0.4 - 1.2 GB (Qwen4) and 0.1 - 0.7 GB (Flash-Next) were left on most writing nodes: too little for production. The profiles now have windows of 237,568 tokens, and Flash-Next 4 places a group instead of 8 (not measured yet).
 
 ### Writers in two halves (flashnext-2x4, s059 and p168): for long windows, not for more users
 Eight nodes as two stages of four that work on different users at once. A node holds 1/8 of the weights, so the 8 nodes have one window of 996k with 4.4 - 6.3 GB left on a node. Reading is exact: 200 of 200 places the same, KL divergence 0.0000.

@@ -55,10 +55,10 @@ splits() { echo "qwen4-4-8 flashnext-4-8"; }
 split() {
   RX="GGML_SDOT_X8=1"; WX="LLAMA_SLOT_CACHE=1 GGML_ROWS_CACHE_MB=16"; SKW='{ "enable_thinking": false }'
   case $1 in
-    qwen4-4-8)     RP=qwen4-4; RN=4; RE="PROD_CTX=747264 PROD_USERS=8"; WP=qwen4-1; WN=1; WG=8   # 32 users, every answer at 30 tok/s or more with at most 4 a node (p167); every user may fill 249k
-                   WE="PROD_MODEL=${SPLIT_MODEL:-$G/Qwen4-35B-A3B-Q4_G64-HC8.gguf} PROD_CTX=249088 PROD_UB=256 PROD_CKPT=1 PROD_CRAM=1"; RT="PD_RUN=4 PD_TPS=30 PD_PASS=7,5.4,0.031 PD_KB=30 PD_SPEED=2700,680,11.8,5,0.3,0.01,0.4" ;;
-    flashnext-4-8) RP=flashnext-8; RN=4; RE="PROD_UB=512 PROD_CUTS=12,24,36 PROD_CTX=498176 PROD_USERS=8"; RX="$RX LLAMA_STATE_TP=4"; WP=flashnext-tp4; WN=4; WG=2   # at most 3 a group: 83 - 91 % of the answers at 30 or more (p167)
-                   WE="PROD_CTX=249088 PROD_USERS=8 PROD_CKPT=1 PROD_CRAM=1"; RT="PD_RUN=3 PD_TPS=30 PD_PASS=11.2,5.8,0.032 PD_KB=30 PD_SPEED=1400,380,17,6,1.3,0.06,1.2" ;;
+    qwen4-4-8)     RP=qwen4-4; RN=4; RE="PROD_CTX=747264 PROD_USERS=8"; WP=qwen4-1; WN=1; WG=8   # 32 users, every answer at 30 tok/s or more with at most 4 a node (p167); every user may fill 232k: with 249k only 0.4 GB were left on a node (p169)
+                   WE="PROD_MODEL=${SPLIT_MODEL:-$G/Qwen4-35B-A3B-Q4_G64-HC8.gguf} PROD_CTX=${SPLIT_CTX:-237568} PROD_UB=256 PROD_CKPT=1 PROD_CRAM=1"; RT="PD_RUN=4 PD_TPS=30 PD_PASS=7,5.4,0.031 PD_KB=30 PD_SPEED=2700,680,11.8,5,0.3,0.01,0.4" ;;
+    flashnext-4-8) RP=flashnext-8; RN=4; RE="PROD_UB=512 PROD_CUTS=12,24,36 PROD_CTX=498176 PROD_USERS=8"; RX="$RX LLAMA_STATE_TP=4"; WP=flashnext-tp4; WN=4; WG=2   # at most 3 a group: 73 - 91 % of the answers at 30 or more (p167, p170). PD_STALL: writers read only the shortest turns themselves, every second of reading stops the other answers
+                   WE="PROD_CTX=${SPLIT_CTX:-237568} PROD_USERS=4 PROD_UB=256 PROD_CKPT=1 PROD_CRAM=1"; RT="PD_STALL=0.2 PD_RUN=3 PD_TPS=30 PD_PASS=11.2,5.8,0.032 PD_KB=30 PD_SPEED=1400,380,17,6,1.3,0.06,1.2" ;;
     *) return 1 ;;
   esac
 }
