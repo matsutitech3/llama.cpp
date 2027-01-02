@@ -1,0 +1,54 @@
+== node fx18.cloud.r-ccs.riken.jp part rwH commit 1439e249b pipeline: rows between stages in the batch's order when a batch holds 
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx18-root xfs, free 334G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-19_14:33:26 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2027-01-01_02:34:02 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d9f0089e9-7b9aacde0-6b3649f5-21210000-2aeaa0000.bin
+    2027-01-01_00:38:33 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+    2027-01-01_14:59:59 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-fd00-e720b-7aabc1540-6b3740d5-19ca0000-2aeaa0000.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1211121 s ago)
+== stage: untimed load took 28 s
+== together
+   RESULT chat | level 1 | users 32 | prompt 487 tok/s | answers 167.0 tok/s (while requests were waiting 183.8) | 26.64 requests/min
+   first token: median 1.7 s, 95% 49.5; prompts under 1k new tokens 1.0 / 4.6 (64), longer 18.7 / 53.3; each answer: median 8.4 tok/s, slowest 5% 4.3; pauses between tokens: 99% 1.26 s, longest 6.1
+   per user (wanted: 30 - 50 tok/s): 2% of the answers at 30 tok/s or more, 0% at 50 or more, slowest 4.1; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 5439 tokens of prompt, first token after 0.6 s, 349 tokens of answer at 15.1 tok/s
+   UNDER LOAD: same answers 10 of 32, first token 30 | change of a log-probability, first token: median 0.2438 max 1.3771; later: median 0.7427 max 7.1006 | gap of the best two, median 0.5256
+   STAT 30.0 s, writing 32, reading 0 | answers alone: 18.3 batches/s of 4.0, 6.8 ms each | with a prompt: 1.8/s of 3.0 + 456, 279.3 ms | prompt alone: 0.0/s of 512, 329.4 ms | in flight 8.0, waited 6 %
+   STAT 30.0 s, writing 30, reading 0 | answers alone: 68.1 batches/s of 3.9, 6.8 ms each | with a prompt: 2.2/s of 3.7 + 174, 97.6 ms | prompt alone: 0.0/s of 0, 0.0 ms | in flight 8.0, waited 19 %
+   STAT 30.0 s, writing 31, reading 0 | answers alone: 38.9 batches/s of 3.9, 7.2 ms each | with a prompt: 3.5/s of 3.7 + 203, 113.2 ms | prompt alone: 0.0/s of 0, 0.0 ms | in flight 8.0, waited 24 %
+   STAT 30.0 s, writing 32, reading 0 | answers alone: 50.1 batches/s of 3.9, 7.1 ms each | with a prompt: 3.5/s of 3.8 + 164, 92.6 ms | prompt alone: 0.0/s of 0, 0.0 ms | in flight 8.0, waited 22 %
+   STAT 30.0 s, writing 24, reading 0 | answers alone: 77.4 batches/s of 3.3, 6.2 ms each | with a prompt: 2.5/s of 3.2 + 148, 87.3 ms | prompt alone: 0.0/s of 0, 0.0 ms | in flight 8.0, waited 19 %
+== own batches
+   RESULT chat | level 1 | users 32 | prompt 410 tok/s | answers 140.5 tok/s (while requests were waiting 171.9) | 22.41 requests/min
+   first token: median 2.8 s, 95% 44.2; prompts under 1k new tokens 0.9 / 19.6 (64), longer 15.5 / 50.2; each answer: median 5.6 tok/s, slowest 5% 4.2; pauses between tokens: 99% 1.26 s, longest 14.6
+   per user (wanted: 30 - 50 tok/s): 2% of the answers at 30 tok/s or more, 0% at 50 or more, slowest 2.8; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 5436 tokens of prompt, first token after 5.2 s, 349 tokens of answer at 17.1 tok/s
+   UNDER LOAD: same answers 8 of 32, first token 32 | change of a log-probability, first token: median 0.0000 max 0.0000; later: median 0.7357 max 5.0789 | gap of the best two, median 0.5256
+   STAT 30.0 s, writing 32, reading 0 | answers alone: 26.2 batches/s of 3.9, 7.9 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 5.6/s of 157, 74.7 ms | in flight 8.0, waited 32 %
+   STAT 30.0 s, writing 30, reading 2 | answers alone: 58.5 batches/s of 3.9, 7.4 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 3.0/s of 153, 72.2 ms | in flight 8.0, waited 24 %
+   STAT 30.1 s, writing 27, reading 5 | answers alone: 42.3 batches/s of 3.9, 7.9 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 4.2/s of 145, 73.0 ms | in flight 8.0, waited 28 %
+   STAT 30.1 s, writing 31, reading 1 | answers alone: 42.0 batches/s of 3.9, 7.8 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 4.2/s of 154, 73.4 ms | in flight 8.0, waited 28 %
+   STAT 30.2 s, writing 27, reading 2 | answers alone: 30.3 batches/s of 3.8, 7.4 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 1.4/s of 172, 384.2 ms | in flight 8.0, waited 17 %
+== own batches, 8 beside the answers
+   RESULT chat | level 1 | users 32 | prompt 433 tok/s | answers 148.4 tok/s (while requests were waiting 154.4) | 23.67 requests/min
+   first token: median 1.5 s, 95% 30.2; prompts under 1k new tokens 0.8 / 4.4 (64), longer 11.2 / 34.0; each answer: median 5.9 tok/s, slowest 5% 3.8; pauses between tokens: 99% 0.93 s, longest 14.2
+   per user (wanted: 30 - 50 tok/s): 2% of the answers at 30 tok/s or more, 0% at 50 or more, slowest 2.9; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 5439 tokens of prompt, first token after 0.6 s, 349 tokens of answer at 14.2 tok/s
+   UNDER LOAD: same answers 12 of 32, first token 32 | change of a log-probability, first token: median 0.0000 max 0.0000; later: median 0.5950 max 4.5406 | gap of the best two, median 0.5256
+   STAT 30.3 s, writing 31, reading 0 | answers alone: 75.3 batches/s of 3.5, 7.0 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 3.1/s of 159, 74.7 ms | in flight 9.6, waited 10 %
+   STAT 30.0 s, writing 32, reading 0 | answers alone: 62.6 batches/s of 2.5, 6.7 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 4.9/s of 143, 71.4 ms | in flight 14.1, waited 14 %
+   STAT 30.0 s, writing 31, reading 0 | answers alone: 81.0 batches/s of 2.2, 6.3 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 3.9/s of 150, 73.7 ms | in flight 15.4, waited 11 %
+   STAT 30.3 s, writing 32, reading 0 | answers alone: 24.2 batches/s of 2.0, 23.0 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 1.1/s of 140, 206.7 ms | in flight 16.6, waited 18 %
+   STAT 30.1 s, writing 27, reading 1 | answers alone: 63.0 batches/s of 2.3, 5.9 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 1.2/s of 119, 63.8 ms | in flight 13.3, waited 47 %
+== the same, pieces of 192
+   RESULT chat | level 1 | users 32 | prompt 481 tok/s | answers 164.8 tok/s (while requests were waiting 192.7) | 26.29 requests/min
+   first token: median 1.7 s, 95% 28.2; prompts under 1k new tokens 0.9 / 3.1 (64), longer 9.8 / 32.0; each answer: median 7.1 tok/s, slowest 5% 4.7; pauses between tokens: 99% 0.94 s, longest 1.6
+   per user (wanted: 30 - 50 tok/s): 2% of the answers at 30 tok/s or more, 0% at 50 or more, slowest 4.2; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 5439 tokens of prompt, first token after 0.6 s, 349 tokens of answer at 12.6 tok/s
+   UNDER LOAD: same answers 17 of 32, first token 32 | change of a log-probability, first token: median 0.0000 max 0.0000; later: median 0.6588 max 8.1079 | gap of the best two, median 0.4723
+   STAT 30.1 s, writing 30, reading 2 | answers alone: 86.4 batches/s of 3.2, 6.7 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 2.4/s of 177, 80.2 ms | in flight 10.4, waited 10 %
+   STAT 30.0 s, writing 30, reading 2 | answers alone: 61.5 batches/s of 2.0, 6.8 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 3.8/s of 176, 83.4 ms | in flight 16.8, waited 19 %
+   STAT 30.1 s, writing 31, reading 1 | answers alone: 83.4 batches/s of 1.9, 6.2 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 3.4/s of 182, 83.0 ms | in flight 18.1, waited 11 %
+   STAT 30.0 s, writing 26, reading 0 | answers alone: 100.2 batches/s of 2.2, 6.0 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 1.7/s of 171, 81.1 ms | in flight 14.6, waited 14 %
+   STAT 30.0 s, writing 23, reading 0 | answers alone: 103.4 batches/s of 1.9, 5.7 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 1.8/s of 163, 79.6 ms | in flight 13.7, waited 17 %
+== done
