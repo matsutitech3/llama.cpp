@@ -1,0 +1,73 @@
+== node fx08.cloud.r-ccs.riken.jp part rwP commit a39e95c58 PRODUCTION.md: state of 2027-01-02
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx08-root xfs, free 261G
+== stage: 5 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-12_23:42:52 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-31_14:10:48 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2026-12-26_20:54:34 110595290624 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d840136c6-19bffe3600-6b2f3fe5-0-19bffe3600.bin
+    2027-01-02_09:04:31 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d9f0089e9-7b9aacde0-6b3649f5-21210000-2aeaa0000.bin
+    2027-01-01_20:20:34 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1804119 s ago)
+== stage: untimed load took 27 s
+== X=1
+   RESULT short | level 0 | users 1 | prompt 23 tok/s | answers 39.5 tok/s (while requests were waiting 39.7) | 4.85 requests/min
+   STAT 10.0 s, writing 1, reading 0 | answers alone: 35.3 batches/s of 1.0, 3.5 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 0.9/s of 74, 56.9 ms | in flight 1.0, waited 78 %
+   STAT 10.0 s, writing 1, reading 0 | answers alone: 42.6 batches/s of 1.0, 3.4 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 0.0/s of 0, 0.0 ms | in flight 1.0, waited 84 %
+   STAT 10.0 s, writing 1, reading 0 | answers alone: 38.9 batches/s of 1.0, 3.5 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 0.5/s of 62, 41.4 ms | in flight 1.0, waited 82 %
+== 1 users, stage 0 (a table without prompts, 64 graphs)
+   none of 92
+== 1 users, stage 2 (a table without prompts, 64 graphs)
+   none of 93
+== 1 users, stage 7 (a table without prompts, 64 graphs)
+   none of 92
+   RESULT short | level 0 | users 8 | prompt 107 tok/s | answers 170.7 tok/s (while requests were waiting 206.8) | 21.28 requests/min
+   STAT 10.0 s, writing 8, reading 0 | answers alone: 184.1 batches/s of 1.0, 3.5 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 2.8/s of 80, 48.9 ms | in flight 8.0, waited 11 %
+   STAT 10.1 s, writing 3, reading 5 | answers alone: 212.3 batches/s of 1.0, 3.4 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 2.2/s of 56, 39.0 ms | in flight 8.0, waited 7 %
+   STAT 10.0 s, writing 8, reading 0 | answers alone: 176.8 batches/s of 1.0, 3.5 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 2.2/s of 73, 49.9 ms | in flight 8.0, waited 18 %
+== 8 users, stage 0 (a table without prompts, 64 graphs)
+   none of 183
+== 8 users, stage 2 (a table without prompts, 64 graphs)
+   none of 183
+== 8 users, stage 7 (a table without prompts, 64 graphs)
+   none of 183
+   RESULT short | level 0 | users 32 | prompt 191 tok/s | answers 271.1 tok/s (while requests were waiting 286.2) | 34.33 requests/min
+   STAT 10.5 s, writing 24, reading 8 | answers alone: 8.0 batches/s of 2.2, 10.0 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 9.2/s of 76, 52.4 ms | in flight 7.9, waited 38 %
+   STAT 10.0 s, writing 32, reading 0 | answers alone: 81.0 batches/s of 4.0, 6.8 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 2.2/s of 84, 50.4 ms | in flight 8.0, waited 19 %
+   STAT 10.0 s, writing 32, reading 0 | answers alone: 118.4 batches/s of 4.0, 6.2 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 0.0/s of 0, 0.0 ms | in flight 8.0, waited 5 %
+== 32 users, stage 0 (a table without prompts, 64 graphs)
+   none of 247
+== 32 users, stage 2 (a table without prompts, 64 graphs)
+   none of 251
+== 32 users, stage 7 (a table without prompts, 64 graphs)
+   none of 247
+== GGML_FFN_HALF_BATCH=0
+   RESULT short | level 0 | users 1 | prompt 23 tok/s | answers 39.4 tok/s (while requests were waiting 39.5) | 4.84 requests/min
+   STAT 10.0 s, writing 1, reading 0 | answers alone: 35.4 batches/s of 1.0, 3.4 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 0.9/s of 74, 56.0 ms | in flight 1.0, waited 79 %
+   STAT 10.0 s, writing 1, reading 0 | answers alone: 42.7 batches/s of 1.0, 3.3 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 0.0/s of 0, 0.0 ms | in flight 1.0, waited 84 %
+   STAT 10.0 s, writing 1, reading 0 | answers alone: 38.9 batches/s of 1.0, 3.3 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 0.5/s of 62, 41.4 ms | in flight 1.0, waited 82 %
+== 1 users, stage 0 (a table without prompts, 64 graphs)
+   none of 92
+== 1 users, stage 2 (a table without prompts, 64 graphs)
+   none of 93
+== 1 users, stage 7 (a table without prompts, 64 graphs)
+   none of 92
+   RESULT short | level 0 | users 8 | prompt 106 tok/s | answers 169.8 tok/s (while requests were waiting 204.1) | 21.17 requests/min
+   STAT 10.0 s, writing 8, reading 0 | answers alone: 184.1 batches/s of 1.0, 3.5 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 2.8/s of 80, 47.7 ms | in flight 8.0, waited 12 %
+   STAT 10.0 s, writing 3, reading 5 | answers alone: 214.2 batches/s of 1.0, 3.5 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 2.1/s of 56, 39.2 ms | in flight 8.0, waited 6 %
+   STAT 10.0 s, writing 7, reading 1 | answers alone: 174.6 batches/s of 1.0, 3.6 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 2.3/s of 72, 49.6 ms | in flight 8.0, waited 18 %
+== 8 users, stage 0 (a table without prompts, 64 graphs)
+   none of 183
+== 8 users, stage 2 (a table without prompts, 64 graphs)
+   none of 183
+== 8 users, stage 7 (a table without prompts, 64 graphs)
+   none of 183
+   RESULT short | level 0 | users 32 | prompt 163 tok/s | answers 230.8 tok/s (while requests were waiting 217.0) | 29.23 requests/min
+   STAT 10.3 s, writing 25, reading 7 | answers alone: 8.4 batches/s of 2.3, 10.6 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 9.6/s of 76, 49.9 ms | in flight 7.9, waited 40 %
+   STAT 10.0 s, writing 32, reading 0 | answers alone: 76.3 batches/s of 4.0, 7.7 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 2.0/s of 82, 49.3 ms | in flight 8.0, waited 17 %
+   STAT 10.0 s, writing 32, reading 0 | answers alone: 107.9 batches/s of 4.0, 7.0 ms each | with a prompt: 0.0/s of 0.0 + 0, 0.0 ms | prompt alone: 0.0/s of 0, 0.0 ms | in flight 8.0, waited 5 %
+== 32 users, stage 0 (a table without prompts, 64 graphs)
+   none of 245
+== 32 users, stage 2 (a table without prompts, 64 graphs)
+   none of 250
+== 32 users, stage 7 (a table without prompts, 64 graphs)
+   none of 245
+== done
