@@ -19,3 +19,4 @@ f018 fetch-qwen38-fn-ggml.sh
 f019 fetch-agnes31-flash.sh
 f020 fetch-storage-report.sh
 f021 fetch-storage-names.sh
+h001 fetch-hpbfs.sh
