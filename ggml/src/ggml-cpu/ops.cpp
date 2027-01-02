@@ -1,6 +1,7 @@
 #include "ops.h"
 
 #if defined(__linux__)
+#include <atomic>
 #include <unistd.h>
 #endif
 #include <functional>
