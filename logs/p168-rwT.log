@@ -1,0 +1,76 @@
+== node fx06.cloud.r-ccs.riken.jp part rwT commit aaf65faf9 pipeline stages of several nodes: PIPE_TP=E splits every stage's layer
+== stage dir /tmp/satoshi.matsuoka/llama-stage on /dev/mapper/rhel_fx06-root xfs, free 365G
+== stage: 4 copy(ies) present from an earlier job (NOT cleared between jobs):
+    2026-12-15_02:30:43 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin
+    2026-12-29_15:47:23 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019cc7003f41-7807d0080-6b2695d7-19aa0000-2aeaa0000.bin
+    2027-01-02_04:32:58 11520311296 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019d9f0089e9-7b9aacde0-6b3649f5-21210000-2aeaa0000.bin
+    2027-01-01_21:13:26 51200246272 /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019dd4005559-1defeac200-6b3648fa-1204250000-bebc5c200.bin
+   LLAMA_STAGE: using staged copy /tmp/satoshi.matsuoka/llama-stage/llama-stage-e99e6340-240019c0e000cf3-770a8b080-6b1d33dd-19aa0000-2aeaa0000.bin (10.73 GiB, created 1629692 s ago)
+== stage: untimed load took 29 s
+   memory GB/s / arithmetic: fx06=611/165.54 fx07=608/166.13 fx08=607/165.86 fx09=610/166.65
+23:13:19 ready after 36 s, GB left 2.4 2.8 2.9 3.1
+   memory GB/s / arithmetic: fx10=609/166.13 fx11=609/166.65 fx12=607/164.14 fx13=609/163.84 fx18=607/165.81 fx23=607/164.12 fx25=607/163.91 fx27=608/166.10
+23:13:42 ready after 59 s, GB left 4.1 4.3 4.8 4.9 4.9 5.2 6.1 6.8
+   READ  1 at once,   2400 tokens each:   952.5 tok/s in all, each waited  2.65 s on average
+   READ  2 at once,   2400 tokens each:  1039.8 tok/s in all, each waited  3.77 s on average
+   READ  4 at once,   2400 tokens each:  1116.4 tok/s in all, each waited  5.55 s on average
+   READ  8 at once,   2400 tokens each:  1145.2 tok/s in all, each waited 10.21 s on average
+   READ  1 at once,   2400 tokens each, saved:   782.9 tok/s in all, each waited  3.22 s on average
+   READ  2 at once,   2400 tokens each, saved:   847.2 tok/s in all, each waited  5.02 s on average
+   READ  4 at once,   2400 tokens each, saved:   948.6 tok/s in all, each waited  7.93 s on average
+   READ  8 at once,   2400 tokens each, saved:   987.5 tok/s in all, each waited 13.32 s on average
+== at most 8 answers at once on the 8 writing nodes
+== chat, slightly mixed, 8 users: 23 requests in 78 s, 0 failed
+   RESULT chat | level 1 | users 8 | prompt 344 tok/s | answers 111.1 tok/s (while requests were waiting 127.6) | 17.65 requests/min
+   first token: median 6.6 s, 95% 15.1; prompts under 1k new tokens 2.3 / 10.0 (12), longer 7.9 / 16.5; each answer: median 27.3 tok/s, slowest 5% 23.1; pauses between tokens: 99% 0.15 s, longest 1.0
+   per user (wanted: 30 - 50 tok/s): 17% of the answers at 30 tok/s or more, 9% at 50 or more, slowest 17.0; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 4574 tokens of prompt, first token after 1.8 s, 49 tokens of answer at 27.4 tok/s
+== chat, slightly mixed, 16 users: 44 requests in 126 s, 0 failed
+   RESULT chat | level 1 | users 16 | prompt 489 tok/s | answers 130.4 tok/s (while requests were waiting 138.9) | 20.88 requests/min
+   first token: median 15.6 s, 95% 58.0; prompts under 1k new tokens 8.9 / 22.9 (22), longer 19.9 / 83.3; each answer: median 21.5 tok/s, slowest 5% 17.0; pauses between tokens: 99% 0.23 s, longest 1.3
+   per user (wanted: 30 - 50 tok/s): 9% of the answers at 30 tok/s or more, 2% at 50 or more, slowest 6.3; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 8533 tokens of prompt, first token after 30.0 s, 195 tokens of answer at 22.9 tok/s
+== chat, slightly mixed, 24 users: 76 requests in 221 s, 0 failed
+   RESULT chat | level 1 | users 24 | prompt 427 tok/s | answers 130.1 tok/s (while requests were waiting 118.1) | 20.60 requests/min
+   first token: median 35.2 s, 95% 95.7; prompts under 1k new tokens 35.1 / 71.9 (41), longer 37.6 / 133.5; each answer: median 19.9 tok/s, slowest 5% 10.0; pauses between tokens: 99% 0.20 s, longest 7.0
+   per user (wanted: 30 - 50 tok/s): 4% of the answers at 30 tok/s or more, 1% at 50 or more, slowest 7.8; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 9101 tokens of prompt, first token after 2.1 s, 317 tokens of answer at 29.3 tok/s
+== very long, slightly mixed, 4 users: 9 requests in 480 s, 0 failed
+   RESULT very long | level 1 | users 4 | prompt 1092 tok/s | answers 5.0 tok/s (while requests were waiting 5.6) | 1.13 requests/min
+   first token: median 192.2 s, 95% 309.3; prompts under 1k new tokens 2.3 / 2.4 (3), longer 252.3 / 309.3; each answer: median 52.0 tok/s, slowest 5% 39.9; pauses between tokens: 99% 0.03 s, longest 0.7
+   per user (wanted: 30 - 50 tok/s): 100% of the answers at 30 tok/s or more, 89% at 50 or more, slowest 39.9; with 64k tokens or more of context: 7 answers, 100% at 30 or more
+   longest: 103711 tokens of prompt, first token after 2.0 s, 133 tokens of answer at 52.0 tok/s
+== very long, slightly mixed, 8 users: 23 requests in 829 s, 0 failed
+   RESULT very long | level 1 | users 8 | prompt 1293 tok/s | answers 7.9 tok/s (while requests were waiting 9.1) | 1.66 requests/min
+   first token: median 84.6 s, 95% 701.4; prompts under 1k new tokens 2.0 / 2.4 (11), longer 334.9 / 822.5; each answer: median 51.9 tok/s, slowest 5% 6.2; pauses between tokens: 99% 1.10 s, longest 3.6
+   per user (wanted: 30 - 50 tok/s): 91% of the answers at 30 tok/s or more, 70% at 50 or more, slowest 2.3; with 64k tokens or more of context: 22 answers, 91% at 30 or more
+   longest: 107033 tokens of prompt, first token after 2.0 s, 37 tokens of answer at 51.9 tok/s
+== long, mixed, 8 users: 20 requests in 189 s, 0 failed
+   RESULT long | level 2 | users 8 | prompt 1378 tok/s | answers 36.0 tok/s (while requests were waiting 43.7) | 6.34 requests/min
+   first token: median 31.3 s, 95% 176.9; prompts under 1k new tokens 1.5 / 2.2 (8), longer 55.7 / 176.9; each answer: median 43.3 tok/s, slowest 5% 18.9; pauses between tokens: 99% 0.18 s, longest 3.3
+   per user (wanted: 30 - 50 tok/s): 75% of the answers at 30 tok/s or more, 30% at 50 or more, slowest 7.9; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 41229 tokens of prompt, first token after 1.1 s, 90 tokens of answer at 53.9 tok/s
+   learned: {"P": {"read": 1278, "ms1": 17.0, "ms_more": 4.0, "move0": 0.4, "move_k": 0.02, "answer": 400, "waiting_tokens": 0}, "D": [{"read": 487, "ms1": 13.5, "ms_more": 17.92, "move0": 1.78, "move_k": 0.0889, "answer": 313, "waiting_tokens": 0}]} {'here': 57, 'moved': 138, 'home_left': 0}
+== at most 6 answers at once on the 8 writing nodes
+== chat, slightly mixed, 8 users: 23 requests in 85 s, 0 failed
+   RESULT chat | level 1 | users 8 | prompt 316 tok/s | answers 102.2 tok/s (while requests were waiting 128.6) | 16.23 requests/min
+   first token: median 5.3 s, 95% 23.5; prompts under 1k new tokens 3.8 / 13.6 (12), longer 14.3 / 25.1; each answer: median 26.7 tok/s, slowest 5% 22.9; pauses between tokens: 99% 0.20 s, longest 0.8
+   per user (wanted: 30 - 50 tok/s): 26% of the answers at 30 tok/s or more, 9% at 50 or more, slowest 22.6; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 4574 tokens of prompt, first token after 3.2 s, 49 tokens of answer at 31.6 tok/s
+== chat, slightly mixed, 16 users: 44 requests in 130 s, 0 failed
+   RESULT chat | level 1 | users 16 | prompt 476 tok/s | answers 126.9 tok/s (while requests were waiting 126.4) | 20.32 requests/min
+   first token: median 17.0 s, 95% 58.4; prompts under 1k new tokens 13.4 / 32.1 (22), longer 23.8 / 59.6; each answer: median 24.2 tok/s, slowest 5% 21.0; pauses between tokens: 99% 0.19 s, longest 1.1
+   per user (wanted: 30 - 50 tok/s): 9% of the answers at 30 tok/s or more, 2% at 50 or more, slowest 10.6; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 8534 tokens of prompt, first token after 5.2 s, 195 tokens of answer at 26.1 tok/s
+== chat, slightly mixed, 24 users: 76 requests in 254 s, 0 failed
+   RESULT chat | level 1 | users 24 | prompt 371 tok/s | answers 113.1 tok/s (while requests were waiting 128.9) | 17.92 requests/min
+   first token: median 40.8 s, 95% 90.0; prompts under 1k new tokens 39.0 / 69.8 (41), longer 42.3 / 118.6; each answer: median 23.3 tok/s, slowest 5% 19.4; pauses between tokens: 99% 0.18 s, longest 6.8
+   per user (wanted: 30 - 50 tok/s): 5% of the answers at 30 tok/s or more, 0% at 50 or more, slowest 16.5; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 9101 tokens of prompt, first token after 68.6 s, 317 tokens of answer at 22.5 tok/s
+== long, mixed, 8 users: 20 requests in 223 s, 0 failed
+   RESULT long | level 2 | users 8 | prompt 1169 tok/s | answers 30.5 tok/s (while requests were waiting 32.5) | 5.37 requests/min
+   first token: median 30.3 s, 95% 207.2; prompts under 1k new tokens 1.6 / 2.1 (8), longer 64.0 / 207.2; each answer: median 53.0 tok/s, slowest 5% 23.3; pauses between tokens: 99% 0.08 s, longest 0.4
+   per user (wanted: 30 - 50 tok/s): 90% of the answers at 30 tok/s or more, 75% at 50 or more, slowest 22.6; with 64k tokens or more of context: 0 answers, 0% at 30 or more
+   longest: 41229 tokens of prompt, first token after 1.1 s, 90 tokens of answer at 53.8 tok/s
+   learned: {"P": {"read": 1327, "ms1": 17.0, "ms_more": 4.0, "move0": 0.4, "move_k": 0.02, "answer": 400, "waiting_tokens": 0}, "D": [{"read": 402, "ms1": 18.1, "ms_more": 4.89, "move0": 1.54, "move_k": 0.0768, "answer": 315, "waiting_tokens": 0}]} {'here': 34, 'moved': 129, 'home_left': 0}
+== done
